@@ -118,6 +118,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" run <N> [--dir <path>] [--state me
 
 It reads the `## Log` entries of `init.md`, `plan.md`, `implement.md`, `qc.md` and `close.md` under `.codeo/<N>/` (else `.codeo/done/<N>/`, or `--dir`), and sums them per step. A missing file is a step with no row. Send-back rounds are more entries of the same step and are summed. The state defaults to `in progress`.
 
+- A dossier pruned from `main` has no `.codeo/done/<N>/` to read; `clock.sh run <N>` then reports that, so keep the numbers you want by running it before the prune.
 - An entry with no time part has no clock: it is left out of every sum, never counted as zero. A step whose entries all lack one prints `no clock`; a step with both counts the clocked ones and a footnote says how many Log lines were not counted.
 - A bucket that is `unmeasured` in a counted entry is `unmeasured` in its step and in the Total.
 - Tokens are the sum of every model group's fresh, cached and output figures in the Log line. They are the rounded figures the line recorded, so the sums are approximate.

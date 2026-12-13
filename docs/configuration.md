@@ -62,6 +62,7 @@ The table runs in five groups, in this order: required keys, project and suites,
 | `board.statuses.inReview` | no | `In review` | The name of the column for issues with a pull request open. |
 | `board.statuses.done` | no | `Done` | The name of the column for finished issues. |
 | `issue.priority` | no | off (only `true` turns it on) | `/codeo:issue` assigns one priority label (`priority: blocker`, `priority: high`, `priority: medium` or `priority: low`); `/codeo:doctor` checks the four labels exist. |
+| `prune.keep` | no | `25` | How many of the newest archived dossiers `scripts/prune.sh` keeps; older ones are pruned only when triaged, cleanup-recorded and not linked from a page. |
 | `triage.parkedDays` | no | `7` | Days without a pushed change after which `/codeo:triage` asks about a workflow in flight as parked. |
 
 </details>
