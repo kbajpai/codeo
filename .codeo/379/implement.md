@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1, before any task. The plan (`docs/plans/2026-12-13-codeo-open-attach-vscode-379.md`) is committed and the branch already contains `origin/main`. Two new overlaps appeared since planning, because #381 and #387 have since written their footprints; Q1 and Q2 wait for an answer before the first task is dispatched.
+Round 1, before any task. The plan (`docs/plans/2026-12-13-codeo-open-attach-vscode-379.md`) is committed and the branch already contains `origin/main`. Two new overlaps appeared since planning, because #381 and #387 have since written their footprints; Q1 and Q2 are answered (proceed and coordinate with both); the first task is next.
 
 ## Questions
 
@@ -18,6 +18,7 @@ Round 1, before any task. The plan (`docs/plans/2026-12-13-codeo-open-attach-vsc
 **Options:** *proceed and coordinate* (recommended: different hunks, and the stamp lines are resolved mechanically with `bash scripts/containers.sh --stamp` and `--force`) · *sequence after #381* · *re-scope*.
 
 **Answer:**
+Proceed and coordinate with #381 (matching #381's Q10): different sections of `.devcontainer/README.md` and different rows in `templates/containers.manifest`.
 
 ### Q2 — #387 (`fix/387-close-remaining-gaps-codeo-track`, kbajpai, at `init`, waiting on its own plan questions) also changes `glob:.devcontainer/README.md` and `glob:templates/containers.manifest`. How do we proceed?
 
@@ -25,6 +26,7 @@ Round 1, before any task. The plan (`docs/plans/2026-12-13-codeo-open-attach-vsc
 **Options:** *proceed and coordinate* (recommended) · *sequence after #387* · *re-scope*.
 
 **Answer:**
+Proceed and coordinate with #387 (matching #387's Q7): different sections of `.devcontainer/README.md` and different rows in `templates/containers.manifest`.
 
 ## Notes
 
