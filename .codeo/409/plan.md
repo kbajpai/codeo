@@ -8,10 +8,7 @@
 
 ## Where this stands
 
-Explored and profiled all three files; Q1-Q3 are open and the plan is not drafted until they are
-answered. The profile (every case timed, three runs side by side, so absolute seconds are about
-10% above the issue's solo figures) moved the plan away from the issue's guess for two of the
-three files.
+Q1-Q3 are answered (1a, 2a, 3a). The plan is drafted in `.codeo/409/plan-draft.md` (not committed) and waits for the engineer's approval; nothing is open. After approval it is written to `docs/plans/2026-12-13-speed-up-slow-test-files-409.md`, unstaged.
 
 ## Questions
 
@@ -40,6 +37,7 @@ that file's run too.
   weakest guarantee that a release pull request's tests pass.
 
 **Answer:**
+1(a): the nested run skips the publish section. (The engineer's words, "go with all three of the planner's picks — 1(a), 2(a), 3(a)"; recorded here by the skill.)
 
 ### Q2 — Are `tests/doctor.test.sh` (219s) and `tests/intake-lease.test.sh` (187s) in this change?
 
@@ -54,6 +52,7 @@ three files the acceptance criteria name.
 - **(b) In scope, as a last task, once the three named files meet their targets.**
 
 **Answer:**
+2(a): out of scope; file them as their own issue with `/codeo:issue`. The engineer notes #410 edits `tests/doctor.test.sh`. (Recorded by the skill.)
 
 ### Q3 — How should `tests/codeo-command.test.sh` be split?
 
@@ -77,6 +76,7 @@ the split is what meets the 90s-a-file bound.
   saving alone is larger than the profile says it is.
 
 **Answer:**
+3(a): six files, `update` in two halves, helpers in `tests/fixtures/codeo-command-lib.sh`. The engineer adds: the plan checks for any test or doc naming `tests/codeo-command.test.sh` by exact filename, and checks the lib under `tests/pipefail-safe.test.sh` and shellcheck. (Recorded by the skill.)
 
 ## Notes
 
