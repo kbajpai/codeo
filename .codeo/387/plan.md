@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q5 answered and the plan approved at the review gate (saved, unstaged, as `docs/plans/2026-12-13-close-redaction-gaps-387.md`). The overlap check then printed three more overlaps with workflows that started after the exploration: Q6 (#366), Q7 (#379), Q8 (#367, restated). `## Outcome` stays pending until they are answered.
+Q1-Q5 answered and the plan approved at the review gate (saved, unstaged, as `docs/plans/2026-12-13-close-redaction-gaps-387.md`). Q6-Q8 (overlaps with #366, #379, #367) are answered, all *proceed and coordinate*. A fourth overlap appeared when #381 published its footprint: Q9. `## Outcome` stays pending until it is answered.
 
 ## Questions
 
@@ -91,6 +91,13 @@ Proceed and coordinate with #379, as recommended: different sections of `.devcon
 **Answer:**
 Proceed and coordinate with #367, as recommended, confirming Q4 for `glob:templates/containers.manifest`. (The engineer, 2026-12-13, in the conversation.)
 
+### Q9 — #381 also changes `.devcontainer/README.md` and `templates/containers.manifest`: proceed, sequence after #381, or re-scope?
+
+**Why it matters:** #381 (`fix/381-preserve-docker-desktop-cli-plugins`, assignee kbajpai, at `init` with its footprint now published and questions of its own open) lists `.devcontainer/README.md` and `templates/containers.manifest`; `overlap.sh` printed `glob:.devcontainer/README.md` and `glob:templates/containers.manifest`. #381 edits the README sections on the keychain over SSH on macOS, starting an issue's container from the home container, and the macOS per-platform notes; this plan edits only the tracker paragraph (line 732). The manifest rows differ (`codeo-serve.sh` there, `codeo-track.sh` here), so a conflict is unlikely.
+**Options:** *proceed and coordinate* (recommended; the same answer as Q7) · *sequence after #381* · *re-scope* (not possible without dropping the documentation criterion).
+
+**Answer:**
+
 ## Notes
 
 - 2026-12-13 — explored read-only: `gh_cause` in `.devcontainer/codeo-track.sh` (lines 200-222, six `sed -E` rules, redact then cut at 200) and its template `templates/containers/.devcontainer/codeo-track.sh` (same code, placeholders for the repository name; manifest line `10 <sha> .devcontainer/codeo-track.sh`); `tests/track.test.sh` (`cause_redacts_every_credential_form`, 28 `redact_row` rows, and `cause_cut_never_splits_a_secret`); the one sentence the two pages share (`.devcontainer/README.md` line 732, `docs/home-checkout.md` line 160); `changelog.d/371.md` as the fragment's form; #371's `plan.md` and `qc.md` under `.codeo/done/371/`; #373's `plan.md` on its branch.
@@ -120,3 +127,4 @@ _Pending — written at the hand-off._
 
 - 2026-12-13 — Q1-Q5 raised · cost: codeo 1.1.1 · 2m · fable-5-2 94k in + 566k cached / 14k out · time: model 2m18s · tools 0m10s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m28s · on linux-x86_64
 - 2026-12-13 — plan approved and saved: docs/plans/2026-12-13-close-redaction-gaps-387.md; Q6-Q8 raised (overlaps with #366, #379, #367) · cost: codeo 1.1.1 · 9m · fable-5-2 100k in + 680k cached / 15k out · sonnet-5-5 133k in + 1.4M cached / 25k out · time: model 5m31s · tools 0m37s · network 0m00s · engineer 2m31s · idle 0m00s · wall 8m39s · on linux-x86_64
+- 2026-12-13 — Q6-Q8 answered; Q9 raised (overlap with #381) · cost: codeo 1.1.1 · 10m · fable-5-2 100k in + 680k cached / 15k out · sonnet-5-5 143k in + 2.1M cached / 30k out · time: model 5m55s · tools 0m54s · network 0m00s · engineer 3m33s · idle 0m00s · wall 10m22s · on linux-x86_64
