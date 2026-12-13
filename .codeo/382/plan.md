@@ -233,6 +233,15 @@ Calls made without asking; say so under any answer above if one is wrong.
   again once the footprint is written. #381 and #383 are not in flight.
 - No shared environment is configured, and the `skill` exclusive resource is not touched.
 
+### Footprint
+
+```
+files:      templates/containers/.devcontainer/**, .devcontainer/codeo, .devcontainer/codeo-serve.sh, .devcontainer/codeo-pool.sh, .devcontainer/codeo.1, .devcontainer/README.md, templates/containers.manifest, tests/serve.test.sh, tests/codeo-pool.test.sh, tests/codeo-command.test.sh, tests/codeo-help.test.sh, docs/troubleshooting.md, docs/uninstalling.md, docs/setting-up.md, docs/quickstart.md, changelog.d/382.md, docs/plans/2026-12-13-host-pool-roles-382.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #364 — docs/setting-up.md (Q5); beside #364 — docs/troubleshooting.md (Q6); beside #372 — docs/troubleshooting.md (Q7); beside #377 — docs/troubleshooting.md (Q8)
+```
+
 ## Outcome
 
 | | |
@@ -254,15 +263,6 @@ Calls made without asking; say so under any answer above if one is wrong.
 **Documentation the plan changes:** `.devcontainer/README.md` (*A pool of hosts*, its command table, *Other things to know*, the `home`/`go`/`done` paragraphs), `docs/troubleshooting.md`, `docs/uninstalling.md`, `docs/setting-up.md` (only if a sentence calls `serve install` a step for a pool host), the man page and the `codeo serve` help, `changelog.d/382.md`. No wiki module.
 
 **Intake questions resolved:** none; `init.md` left none open.
-
-### Footprint
-
-```
-files:      templates/containers/.devcontainer/**, .devcontainer/codeo, .devcontainer/codeo-serve.sh, .devcontainer/codeo-pool.sh, .devcontainer/codeo.1, .devcontainer/README.md, templates/containers.manifest, tests/serve.test.sh, tests/codeo-pool.test.sh, tests/codeo-command.test.sh, tests/codeo-help.test.sh, docs/troubleshooting.md, docs/uninstalling.md, docs/setting-up.md, changelog.d/382.md, docs/plans/2026-12-13-host-pool-roles-382.md
-wiki:       none
-exclusive:  none
-sequenced:  beside #364 — docs/setting-up.md (Q5); beside #364 — docs/troubleshooting.md (Q6); beside #372 — docs/troubleshooting.md (Q7); beside #377 — docs/troubleshooting.md (Q8)
-```
 
 ## Log
 
