@@ -344,6 +344,17 @@ qc_workflow_job_is_named_qc_verdict() {
     [[ $(grep -c '^  [a-z-]*:$' <<<"$(sed -n '/^jobs:/,$p' "$qc_wf")") -eq 1 ]] || fail "expected exactly one job"
 }
 
+actions_policy_file_allows_only_pull_request_target_for_the_qc_workflow() {
+    local f="$plugin_root/.github/actions-policies/qc-verdict.json"
+    [[ -f "$f" ]] || fail "$f is missing"
+    jq -e '.enforcement == "active" and (.name | length > 0)
+        and .conditions.workflow_path.include == [".github/workflows/qc-verdict.yml"]
+        and (.conditions.workflow_path | has("exclude") | not)
+        and (.rules | length) == 1 and .rules[0].type == "restrict_action_events"
+        and .rules[0].parameters.allowed_events == ["pull_request_target"]' "$f" >/dev/null \
+        || fail "the policy is not active, scoped to qc-verdict.yml and allowing only pull_request_target"
+}
+
 for c in rulesets_check_passes_when_live_matches rulesets_check_names_a_missing_ruleset \
     rulesets_check_fails_when_the_bypass_differs rulesets_check_fails_when_a_rule_differs \
     rulesets_check_fails_when_codeowners_lacks_a_path \
@@ -354,7 +365,8 @@ for c in rulesets_check_passes_when_live_matches rulesets_check_names_a_missing_
     rulesets_usage_errors_exit_two rulesets_files_keep_main_checks_free_of_a_review_rule \
     rulesets_issue_branches_file_covers_every_prefix_codeo_cuts rulesets_files_are_valid_gh_bodies qc_workflow_triggers_on_pull_request_target \
     qc_workflow_never_checks_out_the_head qc_workflow_passes_untrusted_values_through_env \
-    qc_workflow_job_is_named_qc_verdict qc_workflow_fetch_step_gets_its_token_through_env; do
+    qc_workflow_job_is_named_qc_verdict qc_workflow_fetch_step_gets_its_token_through_env \
+    actions_policy_file_allows_only_pull_request_target_for_the_qc_workflow; do
     "$c"
 done
 echo "all cases passed"
