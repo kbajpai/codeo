@@ -121,6 +121,15 @@ Calls made without a question, each open to correction in an answer above:
 - `engineering:system-design` and `engineering:architecture` are not installed here; their structure is applied directly.
 - Other workflows in flight, all at `init` with no footprint yet: #364 (`qc-verdict` workflow), #372 (`review.sh`), #382. #372 is the likely overlap on `scripts/review.sh`; it is raised at the footprint check.
 
+### Footprint
+
+```
+files:      scripts/github.sh, tests/github.test.sh, .rgignore, tests/rgignore.test.sh, scripts/review.sh, tests/review.test.sh, scripts/triage-scan.sh, tests/triage-scan.test.sh, skills/triage/SKILL.md, tests/triage-skill.test.sh, lib/env.sh, lib/config-keys.tsv, scripts/prune.sh, tests/prune.test.sh, docs/dossier.md, docs/release-checklist.md, docs/skills.md, docs/configuration.md, docs/review-engine.md, docs/clock.md, docs/troubleshooting.md, changelog.d/377.md, tests/doctor.test.sh, tests/readme.test.sh
+wiki:       none
+exclusive:  skill:triage
+sequenced:  beside #364 — docs/release-checklist.md, docs/troubleshooting.md (Q6); beside #372 — scripts/review.sh, tests/review.test.sh, docs/review-engine.md, docs/troubleshooting.md (Q7); beside #382 — docs/troubleshooting.md (Q8)
+```
+
 ## Outcome
 
 Plan: `docs/plans/2026-12-13-reduce-token-consumption-377.md` (nine tasks, approved by the engineer, left unstaged).
@@ -140,15 +149,6 @@ Plan: `docs/plans/2026-12-13-reduce-token-consumption-377.md` (nine tasks, appro
 **Intake questions resolved here.** Both open at intake: `docs/plans/` is pruned from `main` with its dossier (Q1), and the threshold is a count of 25, run as a script before a release (Q2, Q3).
 
 **Lease.** `skill:triage` held for #377.
-
-### Footprint
-
-```
-files:      scripts/github.sh, tests/github.test.sh, .rgignore, tests/rgignore.test.sh, scripts/review.sh, tests/review.test.sh, scripts/triage-scan.sh, tests/triage-scan.test.sh, skills/triage/SKILL.md, tests/triage-skill.test.sh, lib/env.sh, lib/config-keys.tsv, scripts/prune.sh, tests/prune.test.sh, docs/dossier.md, docs/release-checklist.md, docs/skills.md, docs/configuration.md, docs/review-engine.md, docs/clock.md, docs/troubleshooting.md, changelog.d/377.md
-wiki:       none
-exclusive:  skill:triage
-sequenced:  beside #364 — docs/release-checklist.md, docs/troubleshooting.md (Q6); beside #372 — scripts/review.sh, tests/review.test.sh, docs/review-engine.md, docs/troubleshooting.md (Q7); beside #382 — docs/troubleshooting.md (Q8)
-```
 
 ## Log
 
