@@ -33,6 +33,7 @@ branch of `cmd_authorize`, one test and one sentence in the README and man page.
 - **(b) Rename**: keep today's behaviour for the same key, and write the new `name=`.
 
 **Answer:**
+Go with your picks — the recommended option: (a) refuse, touching nothing. (The engineer's words in the session, "go with your picks"; recorded here by the skill.)
 
 ### Q2 — How should a legacy `serve.conf` that fits neither description in the issue be read?
 
@@ -61,6 +62,7 @@ decides whether `install` and `authorize` proceed or refuse on such a host.
   cleans each such host by hand once.
 
 **Answer:**
+Go with your picks — the recommended option: (a) read them by what is still on the host. (The engineer's words in the session, "go with your picks"; recorded here by the skill.)
 
 ### Q3 — A machine that is already both (installed, then authorized by another controller): what happens to the other controller's key?
 
@@ -85,6 +87,7 @@ still start containers there. The answer decides whether `install`/`check` grow 
   follow-up issue is filed for it.
 
 **Answer:**
+Go with your picks — the recommended option: (a) report it, do not remove it. (The engineer's words in the session, "go with your picks"; recorded here by the skill.)
 
 ### Q4 — Should the plan include a live check on a real worker, run by you on your hosts?
 
@@ -100,6 +103,7 @@ command that cannot be written neutrally.
 yes, add one as the last task, and name your shell on the controller.
 
 **Answer:**
+Go with your picks — the recommended option: No live task; the unit tests are the proof. (The engineer's words in the session, "go with your picks"; recorded here by the skill.)
 
 ## Notes
 
@@ -136,6 +140,15 @@ Calls made without asking; say so under any answer above if one is wrong.
   `changed: none`, so there is nothing to compare yet and no overlap question; `overlap.sh` runs
   again once the footprint is written. #381 and #383 are not in flight.
 - No shared environment is configured, and the `skill` exclusive resource is not touched.
+
+### Footprint
+
+```
+files:      templates/containers/.devcontainer/**, .devcontainer/codeo, .devcontainer/codeo-serve.sh, .devcontainer/codeo-pool.sh, .devcontainer/codeo.1, .devcontainer/README.md, templates/containers.manifest, tests/serve.test.sh, tests/codeo-pool.test.sh, tests/codeo-command.test.sh, tests/codeo-help.test.sh, docs/troubleshooting.md, docs/uninstalling.md, docs/setting-up.md, changelog.d/382.md, docs/plans/2026-12-13-host-pool-roles-382.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
 
 ## Outcome
 
