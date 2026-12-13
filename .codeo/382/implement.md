@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 4 fixed QC round 3's F18; round 3 fixed QC round 2's F11 and F12; round 2 fixed QC round 1's F1-F4; nothing is open; the next step is `/codeo:qc`. All seven tasks of `docs/plans/2026-12-13-host-pool-roles-382.md` are built, reviewed and committed, and the whole-branch review is clean. Nothing is open; the next step is `/codeo:qc`.
+Round 5 built plan round 2 (Tasks 8-10), answering qc.md round 4's F22; round 4 fixed QC round 3's F18; earlier rounds fixed QC rounds 1-2. Nothing is open; the next step is `/codeo:qc`.
 
 ## Questions
 
@@ -97,9 +97,26 @@ Build result: `bash tests/run.sh` all cases passed, `bash scripts/containers.sh 
 
 Not changed: F17 (the `serve.known_hosts`-before-`name=` order is the plan's answer to Q2; QC recorded it non-blocking and leaves it to the engineer and `/codeo:plan`), F19-F21, and the earlier non-blocking items. No deviation from the plan.
 
+### Round 5 — 2026-12-13
+
+(after plan.md round 2)
+
+Plan round 2 answered qc.md round 4's F22 (a controller whose `serve.conf` has no name read as an unnamed worker). Tasks 8-10 of `docs/plans/2026-12-13-host-pool-roles-382.md` are built, each reviewed, and a whole-round review ran over `e5f0cfb..95aad1e`. No change on the base branch (`sync-main.sh`: the branch already contains origin/main); `overlap.sh 382` printed nothing.
+
+- **Task 8 (`5ea078a`).** `cmd_install` writes `serve.conf` (`role=controller`, `name=local`) and `serve.known_hosts` right after `conf_inputs`, before the volume and the key line, so an install that dies half way is repaired by the next one. A worker with a name is refused first, as before. An unnamed worker goes on to the docker check and `has_volume`: the key is on the volume, so it completes as a controller; docker or the volume is missing, so it refuses with `run codeo serve uninstall here, then codeo serve install` and writes nothing. Three new tests; two existing tests (`t_install_refuses_on_a_worker_whose_serve_conf_is_gone`, shape 5 of `t_legacy_serve_conf_shapes_get_their_role`) expect the new message because their fixtures have no key volume.
+- **Task 9 (`a2b09d2`, `d61d971`).** `cmd_uninstall` on an unnamed worker removes the key line and `serve.conf`, then clears the volume when gh and Docker answer, and exits 0 with `serve: could not name the volume (gh gave no login?); the volume was not checked: run codeo serve uninstall again once gh answers` when gh gives no login; every other host without a login still stops with `cannot tell who you are` and exit 1 (the whole-round review caught the first version letting a controller through, fixed in `d61d971`). `cmd_check` on an unnamed worker prints `serve.conf name: missing; run codeo serve uninstall here, then codeo serve install` and the same advice for both login messages. Existing test changed: `t_check_on_a_worker_without_a_name`. New: three tests plus `t_uninstall_on_a_controller_without_a_gh_login_still_fails`.
+- **Task 10 (`c18f5db`, `95aad1e`).** The `serve remove` warning reads `did not take the removal (it did not answer, or refused it)`, tested with ssh exit 255 and exit 1. `.devcontainer/README.md`, `docs/troubleshooting.md`, `docs/uninstalling.md`, `codeo.1`, the `codeo serve` help and `changelog.d/382.md`: `sync` is gone from the controller's `serve` commands; the missing-`serve.conf` sentence lists `deauthorize`; the login advice is scoped per message and per role; "needs neither gh nor Docker" holds for a worker with a name only. `docs/quickstart.md` needed no change.
+
+Stamps: `codeo` 94, `codeo.1` 40, `codeo-pool.sh` 31, `codeo-serve.sh` 52.
+
+Build result (a build check only; grading is `/codeo:qc`'s): build `true` exit 0; `bash scripts/containers.sh --check` exit 0; `bash tools/man-embed.sh --check` exit 0. Each task's own suite ran green in its task (`bash tests/run.sh serve` and `codeo-pool`, `codeo-help`, `codeo-command` where touched); the whole suite is `/codeo:qc`'s.
+
+Not built, by Q10 (a): a command that removes one foreign key from a controller (F23's other half, F17), a worker `check` that works without `gh` (F26). Parked minors: no test for the docker-absent arm of an unnamed worker's `install`; `uninstall` asks gh twice on the success path. Deviations from the plan: the scoped re-review of the last fix wave was the controller's read of its three-line code diff, not a dispatch; the final whole-round review ran on the subagent model, as this skill requires.
+
 ## Log
 
 - 2026-12-13 — implemented: docs/plans/2026-12-13-host-pool-roles-382.md, seven tasks, build exit 0 · cost: codeo 1.1.1 · 97m · sonnet-5-5 1.2M in + 33M cached / 161k out · time: model 94m27s · tools 2m18s · network 0m00s · engineer 0m00s · idle 0m00s · wall 96m45s · on linux-x86_64
 - 2026-12-13 — round 2: F1-F4 fixed, build exit 0 · cost: codeo 1.1.1 · 18m · sonnet-5-5 150k in + 4.6M cached / 10k out · time: model 5m14s · tools 12m53s · network 0m00s · engineer 0m00s · idle 0m00s · wall 18m07s · on linux-x86_64
 - 2026-12-13 — round 3: F11, F12 fixed, build exit 0 · cost: codeo 1.1.1 · 22m · sonnet-5-5 29k in + 3.6M cached / 6k out · time: model 1m43s · tools 4m23s · network 0m00s · engineer 15m42s · idle 0m00s · wall 21m48s · on linux-x86_64
 - 2026-12-13 — round 4: F18 fixed, build exit 0 · cost: codeo 1.1.1 · 19m · sonnet-5-5 22k in + 2.8M cached / 5k out · time: model 18m56s · tools 0m08s · network 0m00s · engineer 0m00s · idle 0m00s · wall 19m04s · on linux-x86_64
+- 2026-12-13 — round 5: plan round 2, Tasks 8-10 · cost: codeo 1.1.1 · 23m · sonnet-5-5 570k in + 13.5M cached / 85k out · time: · time: model 22m30s · tools 0m17s · network 0m00s · engineer 0m00s · idle 0m00s · wall 22m47s · on linux-x86_64
