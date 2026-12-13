@@ -524,11 +524,12 @@ fingerprint_bounds_the_walk_of_ignored_ignore_files() {
     mkdir -p "$repo/.venv/lib"
     printf '*\n' > "$repo/.venv/.gitignore"
     # The fingerprint reads names and stat data of ignored paths, not their contents, so empty files do.
-    touch "$repo"/.venv/lib/f{0..4999}.py
+    # The names go through the printf builtin into xargs: one touch with thousands of paths would exceed the exec argument limit (256 KB on macOS).
+    printf '%s\0' "$repo"/.venv/lib/f{0..4999}.py | xargs -0 touch
     # A build tree with 300 ignored .gitignore files.
     mkdir -p "$repo"/build/d{0..299}
     for ((i = 0; i < 300; i++)); do printf '*\n' > "$repo/build/d$i/.gitignore"; done
-    touch "$repo"/build/d{0..299}/o{0..9}.txt
+    printf '%s\0' "$repo"/build/d{0..299}/o{0..9}.txt | xargs -0 touch
     run_wiki stage "$dir" --fresh
     start=$SECONDS
     run_wiki fingerprint "$scratch/fp-v" "$dir"

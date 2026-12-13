@@ -591,8 +591,9 @@ want=$(printf '%s\n' "$from_update" .devcontainer/codeo.1 install.sh | LC_ALL=C 
 assert_eq "covered" "$want" "$(printf '%s\n' "$from_script" | LC_ALL=C sort)"
 assert_eq "covered count" 9 "$(printf '%s\n' "$from_script" | wc -l | tr -d ' ')"
 
-# The nested run takes about a minute; it is skipped inside itself. It runs this file at a repository that has
-# just been prepared as a release, which is what the release pull request's CI runs.
+# The nested run is skipped inside itself. It runs this file's cases up to, not including, the publish section at a
+# repository that has just been prepared as a release; the publish cases build their own repositories, and the release
+# pull request's own CI runs the whole file there.
 case_desc=release_tests_survive_a_release
 if [[ -z ${CODEO_RELEASE_TEST_NESTED:-} ]]; then
     # v98.0.0, not v99.0.0: the nested file cuts v99.0.0 itself and needs a lower current version
