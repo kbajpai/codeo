@@ -76,8 +76,9 @@ in the way (the existing destination, or a source that is missing or untracked) 
 send-back (review feedback, a conflict or a moved base), a stash or an abandon moves it back to
 `.codeo/<N>/` with `archive.sh --undo <N>`; where the directory sits is how `close`
 tells an open PR that is waiting from one whose review work is in flight. What sits at the top
-level is work someone is actively changing. Nothing is ever deleted — a closed issue's dossier is
-the best record of why it closed the way it did.
+level is work someone is actively changing. A finished dossier is kept until it ages out: the newest `prune.keep`
+archives stay, older ones may be pruned once they are triaged and cleanup-recorded (see *Pruning*
+below), and git history keeps every one.
 
 ## Durability
 
@@ -108,6 +109,57 @@ nothing in it left to approve.
 
 `/codeo:issue` cannot do this on a feature branch — it runs before one exists, and nothing here
 ever commits to the base branch. It commits to the intake branch instead, below.
+
+## Pruning
+
+`scripts/prune.sh` lists, and with `--apply` removes from the working tree, the archived dossiers
+that are no longer needed, together with the plan each one names. An archived issue is a numeric
+`.codeo/done/<N>/` directory on `origin/<baseBranch>`. The newest `prune.keep` of them (config key,
+default 25; newest by the commit time of `close.md`, ties to the higher number) are kept without
+being looked at. An older one is pruned only when all four of these hold:
+
+1. It is outside the newest `prune.keep`.
+2. `/codeo:triage` has read it: the triage ledger holds a `scan:<N>` row.
+3. Its container removal is recorded: `cleanup.sh record <N>` wrote a removal record, read from
+   `origin/codeo/intake`. `/codeo:cleanup` finds issues by listing `done/<N>/` on the base branch, so
+   a pruned issue could never be proven again.
+4. No tracked markdown page outside the plans directory, `.codeo/` and `tests/fixtures/` links its
+   `done/<N>/` directory or its plan.
+
+```mermaid
+flowchart TD
+    A["done/N on origin/baseBranch"] --> B{"among the newest prune.keep?"}
+    B -- yes --> K["keep"]
+    B -- no --> C{"scan:N row in the triage ledger?"}
+    C -- no --> H1["keep: no scan row (run /codeo:triage)"]
+    C -- yes --> D{"removal record on codeo/intake?"}
+    D -- no --> H2["keep: no removal record (cleanup.sh record N)"]
+    D -- yes --> E{"linked from a tracked page?"}
+    E -- yes --> H3["keep: linked from the page"]
+    E -- no --> P["prune: git rm the dossier and its plan"]
+```
+
+The commands:
+
+```
+bash scripts/prune.sh            # one line per issue past the newest prune.keep: prune, or keep and why
+bash scripts/prune.sh --apply    # git rm the pruned dossiers and plans from the working tree
+```
+
+`prune.sh` prints `<N>`, a tab, `prune` or `keep`, a tab, and the plan path or the reason, then a
+summary line on stderr. `--apply` refuses on the base branch, removes nothing unless every path is
+tracked in the checkout, and never commits, pushes or rewrites history. Commit the removals on a
+`chore/prune-<date>` branch and open a pull request. A pull request that only deletes under
+`.codeo/done/` needs no `qc.md` and passes `qc-verdict`.
+
+A pruned issue loses its place in the working tree and nothing else in history: `/codeo:cleanup`
+can no longer list it, `clock.sh run <N>` finds no dossier, and a plan it names leaves the plans
+directory with it. `git log` and the older commits still hold every file.
+
+A root `.rgignore` lists `.codeo/done/` and `docs/plans/`, so a ripgrep search skips finished
+history; read a dossier or plan by its path. Only ripgrep reads the file: `find`, `grep` and a
+Glob tool that ignores ignore-files still see both directories. `rg --hidden` searches `.codeo/`
+too, which is why the file names `.codeo/done/` itself.
 
 ## Intake
 

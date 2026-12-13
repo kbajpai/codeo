@@ -57,7 +57,7 @@ expected_sections=("How it works" "Quick start" Documentation "The skills" Contr
 known_keys="schema repo.owner repo.name baseBranch codename plugin.repo plugin.ref plugin.allow plugin.sha tools suites[].name suites[].paths
 suites[].build suites[].test suites[].filter suites[].parallel skipGlobs docsDir plansDir invariants modules
 labelTypes stacks board.owner board.gateProject board.projects board.statuses.backlog board.statuses.ready
-board.statuses.inProgress board.statuses.inReview board.statuses.done issue.priority triage.parkedDays
+board.statuses.inProgress board.statuses.inReview board.statuses.done issue.priority triage.parkedDays prune.keep
 resources[].name resources[].paths resources[].parameterised environment.resource environment.hooks.start
 environment.hooks.preflight environment.hooks.activate environment.hooks.revoke environment.hooks.deploy
 environment.hooks.deployed hooks.onLeaseChange models.subagent models.reviewer review.agy.command review.agy.model review.agy.effort review.agy.timeout review.agy.repoContext review.agy.mapRepos ci.requiredChecks wiki.publish"
