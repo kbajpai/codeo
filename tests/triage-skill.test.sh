@@ -181,13 +181,22 @@ must_contain 'step 6 settles named dossiers' 'scripts/triage-scan.sh" settle <N>
 must_lack 'the old rows call is gone' 'triage-scan.sh" rows <N>'
 must_contain 'the scan row needs every item decided' 'once every item from it has a firm decision'
 must_contain 'a deferred dossier is read again' 'a dossier with a deferred or fix-named item has none and is read again next run'
-must_contain 'step 1.1 notes the dossiers read' '`Dossiers read: <numbers>`'
+must_contain 'step 1.1 notes the dossiers read' '`Dossiers read: <N> (<fingerprint>, <fingerprint>) …`'
+must_contain 'a dossier without items is written empty' 'a dossier with no items is written `<N> ()`'
 must_contain 'step 6 works from the noted line' 'never from a second `list`'
 must_contain 'an empty run still reaches step 6' 'goes straight to step 6 to record the dossiers it read'
 must_lack 'the empty run no longer writes only its log' 'writes only its `## Log` line'
 must_contain 'step 6 withholds an undecided dossier' 'prints no row for a dossier that still has a deferred or fix-named item'
 must_contain 'settle gets only fully decided dossiers' 'whose every item has a recorded firm decision in the ledger'
 must_contain 'an unrecorded item keeps its dossier out' 'left unrecorded at step 5 (a board failure, an exit 4) or deferred stays out of the call'
+must_contain 'dossier items carry qc or implement fingerprints' '`qc:<N>:<slug>` (an item from `qc.md`)'
+must_contain 'promise lines use the implement fingerprint' '`implement:<N>:<slug>` (an item from `implement.md`, `plan.md` or any other dossier file)'
+must_contain 'step 6 checks every listed fingerprint' 'every fingerprint listed beside the number has a firm row in the ledger'
+must_contain 'a fingerprint with no row keeps the dossier out' 'A dossier with a fingerprint that has no row at all stays out of the call.'
+must_contain 'rows are written before settle' 'Write this run'"'"'s decision rows to the local ledger copy before calling `settle`'
+must_contain 'an early settle sees items as open' 'treats every item decided this run as still open'
+must_contain 'list wording covers open items' 'with no scan row or with an undecided item'
+must_contain 'a nothing-new run lists empty dossiers' 'each listed as `<N> ()`'
 
 if ((failures)); then
     echo "$failures case(s) failed"

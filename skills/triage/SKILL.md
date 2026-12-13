@@ -146,17 +146,22 @@ is the container the message names.
    `git ls-tree`, never by switching branches. By default the first three sources; the flags add
    the other two.
 
-   1. **What the dossiers noticed and nobody filed** — in the done dossiers not yet scanned:
+   1. **What the dossiers noticed and nobody filed** — in the done dossiers with no scan row or with an undecided item:
       `bash "${CLAUDE_PLUGIN_ROOT}/scripts/triage-scan.sh" list` prints their numbers (those under
-      `.codeo/done/` on `origin/<base branch>` with no `scan:<N>` ledger row; the base branch is
+      `.codeo/done/` on `origin/<base branch>` with no `scan:<N>` ledger row, and those with an open item even when they have one; the base branch is
       `bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get .baseBranch`); read only those, with
-      `git show origin/<base branch>:.codeo/done/<N>/<file>`. Note the numbers under the run's `## Notes`
-      as `Dossiers read: <numbers>`; step 6 works from that line, never from a second `list`.
+      `git show origin/<base branch>:.codeo/done/<N>/<file>`. Note each dossier under the run's `## Notes`
+      with its item fingerprints, as `Dossiers read: <N> (<fingerprint>, <fingerprint>) …`; a dossier with no items is written `<N> ()`.
+      Step 6 works from that line, never from a second `list`.
       When it prints nothing, no dossier is read and `## Notes` says so.
       - `qc.md`: every finding classified *not blocking*, every "follow-up" or "out of scope" item,
         every recommendation to open an issue.
       - `implement.md`: deviations from the plan and the plan gaps it reported.
       - any `## Outcome` or `## Notes` line promising later work without an issue number next to it.
+
+      Every item collected from a dossier, a promise line included, is recorded with the fingerprint `qc:<N>:<slug>` (an item from `qc.md`)
+      or `implement:<N>:<slug>` (an item from `implement.md`, `plan.md` or any other dossier file), `<N>` being the dossier's issue number
+      and the slug as the fingerprint paragraph above names it; the other source types stay for items that do not come from a dossier.
    2. **Parked work:**
       - `bash "${CLAUDE_PLUGIN_ROOT}/scripts/inflight.sh"` for every workflow on a pushed branch,
         with its last step, assignee and the `touched:`, `waits:` and `verdict:` lines.
@@ -369,7 +374,7 @@ is the container the message names.
    Three items or fewer may go to the
    engineer in the conversation instead, as `${CLAUDE_PLUGIN_ROOT}/docs/dossier.md → Asking in the conversation instead`
    allows; record the answers in the file either way. A run that finds nothing new says so, asks nothing,
-   and goes straight to step 6 to record the dossiers it read.
+   and goes straight to step 6 to record the dossiers it read, each listed as `<N> ()`.
 
 5. **Act on the answers.** Re-read the file; follow-ups get new numbers, as in any dossier. Then,
    for each answered item:
@@ -415,7 +420,11 @@ is the container the message names.
 6. **Record and report.** Append every decision to the ledger — built from the intake branch's
    copy, as above — and, for the dossiers named on the `Dossiers read:` line, the rows
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/triage-scan.sh" settle <N>…` prints (merged into the ledger like any other row).
-   Call `settle` only with the dossiers on the `Dossiers read:` line whose every item has a recorded firm decision in the ledger.
+   Write this run's decision rows to the local ledger copy before calling `settle`, since `settle` reads the local ledger;
+   a `settle` call made earlier treats every item decided this run as still open.
+   Call `settle` only with the dossiers on the `Dossiers read:` line whose every item has a recorded firm decision in the ledger,
+   that is, every fingerprint listed beside the number has a firm row in the ledger, written this run or an earlier one.
+   A dossier with a fingerprint that has no row at all stays out of the call.
    A dossier with any item that is unanswered, left unrecorded at step 5 (a board failure, an exit 4) or deferred stays out of the call.
    `settle` itself prints no row for a dossier that still has a deferred or fix-named item.
    A dossier left out is read again next run, and the report names it; write the run's `## Outcome`, replacing the placeholder (what was found, what was decided, the issue
