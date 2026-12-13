@@ -1,15 +1,24 @@
 #!/usr/bin/env bash
 # Tells /codeo:triage which finished dossiers it has not read yet, and writes the ledger rows that record it has.
 #
-#   triage-scan.sh list      one issue number per line, ascending: the done/<N> directories on origin/<baseBranch>
-#                            with no `scan:<N>` row in the triage ledger
-#   triage-scan.sh scanned   one issue number per line, ascending: every `scan:<N>` row in the ledger
-#   triage-scan.sh rows <N>… the ledger rows to append, one per number:
-#                            | `scan:<N>` | dossier read, nothing left to ask | scanned | <YYYY-MM-DD> |
+#   triage-scan.sh list        one issue number per line, ascending: the done/<N> directories on origin/<baseBranch>
+#                              with no `scan:<N>` row in the triage ledger (intake tip plus the local copy)
+#   triage-scan.sh scanned     one issue number per line, ascending: every `scan:<N>` row of origin/codeo/intake's
+#                              ledger alone (what is pushed; the local copy is not read)
+#   triage-scan.sh open        one issue number per line, ascending: issues with an open fingerprint (`qc:<N>:...`
+#                              or `implement:<N>:...` with a weak row and no firm row) in origin/codeo/intake's
+#                              ledger alone
+#   triage-scan.sh settle <N>… for each number with no open fingerprint in the intake tip plus the local ledger,
+#                              the ledger row to append, in the order given:
+#                              | `scan:<N>` | every item decided | scanned | <YYYY-MM-DD> |
+#                              for each number with one, nothing on stdout and on stderr
+#                              `triage-scan: #<N> has an undecided item; not marked scanned`; exit 0
 #
-# The ledger read is the union of origin/codeo/intake's .codeo/intake/triage/ledger.md and the local copy when present
-# (the intake tip is authoritative, but a run in progress may already hold rows the tip lacks). A missing intake branch
-# and no local ledger means nothing is scanned. Origin is fetched first; a failed fetch is exit 1, never an empty list.
+# A decision starting "deferred" or "fix named" is weak, every other is firm (as intake.sh merges them); a fingerprint
+# is open when it has a weak row and no firm row. `list` and `settle` read the union of origin/codeo/intake's
+# .codeo/intake/triage/ledger.md and the local copy when present (a run in progress may already hold rows the tip
+# lacks); `scanned` and `open` read the tip alone, because prune.sh must act only on what is pushed. A missing intake
+# branch means an empty tip. Origin is fetched first; a failed fetch is exit 1, never an empty list.
 # The date is $CODEO_TODAY when set, else today in UTC. It writes nothing: the caller appends the rows.
 #
 # Config keys read: baseBranch (see lib/env.sh).
@@ -17,12 +26,12 @@ set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
 die() { echo "triage-scan: $*" >&2; exit 1; }
-usage="usage: triage-scan.sh list | scanned | rows <issue>…"
+usage="usage: triage-scan.sh list | scanned | open | settle <issue>…"
 
 mode=${1:-}
 case $mode in
-    list | scanned) (($# == 1)) || die "$usage" ;;
-    rows)
+    list | scanned | open) (($# == 1)) || die "$usage" ;;
+    settle)
         shift
         (($#)) || die "$usage"
         for n; do [[ $n =~ ^[0-9]+$ ]] || die "$usage (not an issue number: $n)"; done
@@ -30,40 +39,67 @@ case $mode in
     *) die "$usage" ;;
 esac
 
-if [[ $mode == rows ]]; then
-    today=${CODEO_TODAY:-$(date -u +%F)}
-    for n; do
-        # shellcheck disable=SC2016
-        printf '| `scan:%s` | dossier read, nothing left to ask | scanned | %s |\n' "$n" "$today"
-    done
-    exit 0
-fi
-
 cd "$(git rev-parse --show-toplevel)"
 base=$(codeo_base_branch)
 state_rel=${CODEO_STATE_DIR#"$CODEO_PROJECT_ROOT"/}
 ledger_rel=$state_rel/intake/triage/ledger.md
 git fetch -q origin || die "fetch failed"
 
-# The scan numbers of the intake tip's ledger and the local one, lexically sorted and unique (comm's order).
-scanned_numbers() {
-    local tip=
+# The ledger text of the intake tip alone (tip) or the tip followed by the local copy (union).
+ledger_text() {
     if git rev-parse -q --verify refs/remotes/origin/codeo/intake >/dev/null; then
-        tip=$(git show "refs/remotes/origin/codeo/intake:$ledger_rel" 2>/dev/null || true)
+        git show "refs/remotes/origin/codeo/intake:$ledger_rel" 2>/dev/null || true
     fi
+    if [[ $1 == union && -f $ledger_rel ]]; then cat "$ledger_rel"; fi
+}
+
+# The scan numbers of the chosen ledger, lexically sorted and unique (comm's order).
+scanned_numbers() {
     # shellcheck disable=SC2016
-    {
-        printf '%s\n' "$tip"
-        if [[ -f $ledger_rel ]]; then cat "$ledger_rel"; fi
-    } | sed -n 's/^| `scan:\([0-9][0-9]*\)`.*/\1/p' | LC_ALL=C sort -u
+    ledger_text "$1" | sed -n 's/^| `scan:\([0-9][0-9]*\)`.*/\1/p' | LC_ALL=C sort -u
+}
+
+# The issue numbers with an open fingerprint in the chosen ledger, lexically sorted and unique: a qc: or implement:
+# fingerprint with a weak row and no firm row.
+open_numbers() {
+    ledger_text "$1" | awk -F'|' '
+        function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+        {
+            fp = trim($2); gsub(/`/, "", fp)
+            if (fp !~ /^(qc|implement):[0-9]+:/) next
+            dec = trim($4)
+            if (dec ~ /^(deferred|fix named)/) weak[fp] = 1; else firm[fp] = 1
+        }
+        END {
+            for (fp in weak) if (!(fp in firm)) { split(fp, p, ":"); print p[2] }
+        }' | LC_ALL=C sort -u
 }
 
 if [[ $mode == scanned ]]; then
-    scanned_numbers | sort -n
+    scanned_numbers tip | sort -n
+    exit 0
+fi
+
+if [[ $mode == open ]]; then
+    open_numbers tip | sort -n
+    exit 0
+fi
+
+if [[ $mode == settle ]]; then
+    today=${CODEO_TODAY:-$(date -u +%F)}
+    open_now=$(open_numbers union)
+    for n; do
+        if printf '%s\n' "$open_now" | grep -qx "$n"; then
+            echo "triage-scan: #$n has an undecided item; not marked scanned" >&2
+        else
+            # shellcheck disable=SC2016
+            printf '| `scan:%s` | every item decided | scanned | %s |\n' "$n" "$today"
+        fi
+    done
     exit 0
 fi
 
 git rev-parse -q --verify "refs/remotes/origin/$base" >/dev/null || die "no origin/$base"
 done_numbers=$(git ls-tree -d --name-only "origin/$base" -- "$state_rel/done/" | sed -n 's|.*/\([0-9][0-9]*\)$|\1|p' | LC_ALL=C sort -u)
 # comm needs lexical order on both sides; the result is put back in numeric order.
-comm -23 <(printf '%s\n' "$done_numbers" | sed '/^$/d') <(scanned_numbers) | sort -n
+comm -23 <(printf '%s\n' "$done_numbers" | sed '/^$/d') <(scanned_numbers union) | sort -n

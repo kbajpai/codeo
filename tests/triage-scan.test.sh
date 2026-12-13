@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercises scripts/triage-scan.sh on a scratch bare origin plus clone: list, scanned and rows, the local ledger union,
+# Exercises scripts/triage-scan.sh on a scratch bare origin plus clone: list, scanned, open and settle, the local ledger union,
 # a missing intake branch, bad arguments and an unreachable origin. Touches no real git config and makes no network call.
 #
 #   triage-scan.test.sh
@@ -71,25 +71,94 @@ assert_eq "list" $'5\n9' "$(run list)"
 case_desc="scanned prints scan rows only"
 assert_eq "scanned" "3" "$(run scanned)"
 
-case_desc="a local ledger row joins the intake tip"
+case_desc="a local ledger row joins the intake tip for list but not for scanned"
 mkdir -p "$REPO_WORK/${ledger_rel%/*}"
 printf '%s\n| `scan:5` | dossier read, nothing left to ask | scanned | 2026-01-15 |\n' "$ledger_head" > "$REPO_WORK/$ledger_rel"
 assert_eq "list" "9" "$(run list)"
-assert_eq "scanned" $'3\n5' "$(run scanned)"
+assert_eq "scanned" "3" "$(run scanned)"
 
 case_desc="no intake branch means nothing scanned"
 setup_repo
 assert_eq "list" $'3\n5\n9' "$(run list)"
 assert_eq "scanned" "" "$(run scanned)"
 
-case_desc="rows prints one ledger row per number"
-out=$(cd "$REPO_WORK" && CODEO_TODAY=2026-01-02 bash "$script" rows 5 9 2>&1)
-assert_eq "rows" '| `scan:5` | dossier read, nothing left to ask | scanned | 2026-01-02 |
-| `scan:9` | dossier read, nothing left to ask | scanned | 2026-01-02 |' "$out"
+case_desc="settle prints one ledger row per number with no open item"
+out=$(cd "$REPO_WORK" && CODEO_TODAY=2026-01-02 bash "$script" settle 5 9 2>&1)
+assert_eq "settle" '| `scan:5` | every item decided | scanned | 2026-01-02 |
+| `scan:9` | every item decided | scanned | 2026-01-02 |' "$out"
 
-case_desc="rows without CODEO_TODAY uses today"
-out=$(cd "$REPO_WORK" && env -u CODEO_TODAY bash "$script" rows 5 2>&1)
-assert_eq "rows" "| \`scan:5\` | dossier read, nothing left to ask | scanned | $(date -u +%F) |" "$out"
+case_desc="settle without CODEO_TODAY uses today"
+out=$(cd "$REPO_WORK" && env -u CODEO_TODAY bash "$script" settle 5 2>&1)
+assert_eq "settle" "| \`scan:5\` | every item decided | scanned | $(date -u +%F) |" "$out"
+
+# Replaces the intake tip's ledger with the given rows (after the header) and removes any local copy.
+set_tip() {
+    rm -rf "$REPO_WORK/.codeo/intake"
+    git -C "$REPO_WORK" checkout -q codeo/intake
+    mkdir -p "$REPO_WORK/${ledger_rel%/*}"
+    printf '%s\n%s\n' "$ledger_head" "$1" > "$REPO_WORK/$ledger_rel"
+    git -C "$REPO_WORK" add -f "$ledger_rel"
+    git -C "$REPO_WORK" commit -q -m tip
+    git -C "$REPO_WORK" push -q origin codeo/intake
+    git -C "$REPO_WORK" checkout -q main
+    rm -rf "$REPO_WORK/.codeo/intake"
+}
+set_local() {
+    mkdir -p "$REPO_WORK/${ledger_rel%/*}"
+    printf '%s\n%s\n' "$ledger_head" "$1" > "$REPO_WORK/$ledger_rel"
+}
+settle() { (cd "$REPO_WORK" && CODEO_TODAY=2026-01-02 bash "$script" settle "$@" 2>"$scratch_root/serr.txt") || true; }
+row() { printf '| `scan:%s` | every item decided | scanned | 2026-01-02 |' "$1"; }
+
+setup_repo intake
+case_desc="settle withholds a number whose only row is deferred"
+set_tip '| `qc:3:N1` | x | deferred | 2026-01-14 |'
+rc=0
+out=$(cd "$REPO_WORK" && bash "$script" settle 3 2>"$scratch_root/serr.txt") || rc=$?
+assert_eq "exit" 0 "$rc"
+assert_eq "stdout" "" "$out"
+assert_eq "stderr" "triage-scan: #3 has an undecided item; not marked scanned" "$(cat "$scratch_root/serr.txt")"
+
+case_desc="settle withholds fix named and implement fingerprints"
+set_tip '| `qc:4:N1` | x | fix named — bash a.sh | 2026-01-14 |
+| `implement:6:slug` | x | deferred | 2026-01-14 |'
+out=$(settle 4 6 7)
+assert_eq "stdout" "$(row 7)" "$out"
+assert_eq "stderr" "triage-scan: #4 has an undecided item; not marked scanned
+triage-scan: #6 has an undecided item; not marked scanned" "$(cat "$scratch_root/serr.txt")"
+
+case_desc="settle prints the row when a firm row for the fingerprint exists (tip weak, local firm)"
+set_tip '| `qc:3:N1` | x | deferred | 2026-01-14 |'
+set_local '| `qc:3:N1` | x | file | 2026-01-15 |'
+assert_eq "stdout" "$(row 3)" "$(settle 3)"
+
+case_desc="settle prints the row when a firm row for the fingerprint exists (tip firm, local weak)"
+set_tip '| `qc:3:N1` | x | file | 2026-01-14 |'
+set_local '| `qc:3:N1` | x | deferred | 2026-01-15 |'
+assert_eq "stdout" "$(row 3)" "$(settle 3)"
+rm -rf "$REPO_WORK/.codeo/intake"
+
+case_desc="settle on mixed numbers prints only settled ones in the order given"
+set_tip '| `qc:5:N1` | x | deferred | 2026-01-14 |
+| `qc:9:N2` | x | file | 2026-01-14 |'
+assert_eq "stdout" "$(row 10)
+$(row 9)" "$(settle 10 5 9)"
+
+case_desc="open prints open numbers ascending across a digit boundary and ignores a local-only weak row"
+set_tip '| `qc:100:N1` | x | deferred | 2026-01-14 |
+| `implement:9:a` | x | fix named — c | 2026-01-14 |
+| `qc:10:N1` | x | deferred | 2026-01-14 |
+| `qc:10:N1` | x | file | 2026-01-15 |
+| `qc:11:N1` | x | deferred | 2026-01-14 |
+| `review:13:1` | x | deferred | 2026-01-14 |'
+set_local '| `qc:50:N1` | x | deferred | 2026-01-14 |'
+assert_eq "open" $'9\n11\n100' "$(run open)"
+
+case_desc="scanned ignores a local-only scan row while list hides that dossier"
+set_tip '| `scan:3` | x | scanned | 2026-01-14 |'
+set_local '| `scan:5` | x | scanned | 2026-01-14 |'
+assert_eq "scanned" "3" "$(run scanned)"
+assert_eq "list" "9" "$(run list)"
 
 case_desc="numbers across a digit boundary are compared and ordered numerically"
 setup_repo intake
@@ -107,13 +176,19 @@ out=$(cd "$REPO_WORK" && bash "$script" list 2>"$scratch_root/err.txt") || rc=$?
 assert_eq "exit" 0 "$rc"
 assert_eq "list" $'5\n9\n100' "$out"
 assert_eq "stderr" "" "$(cat "$scratch_root/err.txt")"
-assert_eq "scanned" $'3\n10\n99' "$(run scanned)"
+assert_eq "scanned" "3" "$(run scanned)"
 
 case_desc="a non-number is a usage error"
 rc=0
-out=$(cd "$REPO_WORK" && bash "$script" rows abc 2>&1) || rc=$?
+out=$(cd "$REPO_WORK" && bash "$script" settle abc 2>&1) || rc=$?
 assert_eq "exit" 1 "$rc"
 [[ $out == triage-scan:* ]] || { echo "FAIL: $case_desc — message: $out"; failures=$((failures + 1)); }
+
+case_desc="rows is a usage error"
+rc=0
+out=$(cd "$REPO_WORK" && bash "$script" rows 5 2>&1) || rc=$?
+assert_eq "exit" 1 "$rc"
+[[ $out == *usage:* ]] || { echo "FAIL: $case_desc — message: $out"; failures=$((failures + 1)); }
 
 case_desc="an unknown argument is a usage error"
 rc=0
