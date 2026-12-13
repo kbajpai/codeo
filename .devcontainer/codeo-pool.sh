@@ -41,6 +41,7 @@ SYNOPSIS
   codeo-pool.sh run <host> shell|rm <N> [--force]
 
 DESCRIPTION
+  add, remove and hosts run only on the controller (the host where codeo serve install ran).
   The pool is pool.conf in the serve home, one "<name> <user> <address> <port>" line per host; blank
   lines and lines starting with # are ignored. <name> is a lowercase letter, then lowercase letters,
   digits and -, at most 24 characters; "local" is reserved for this machine.
@@ -230,14 +231,59 @@ pool_lines() {
     done <"$f"
 }
 
-# local_entry: print "<user> <port>" of this machine's service, or nothing when `install` did not set it up here (a
-# serve.conf written by `authorize` alone has no kind=installed line, and makes the machine a pool host, not a member).
+# machine_role: print this host's role in a pool: unconfigured, controller or worker; always succeeds. Read from serve.conf
+# alone (authorized_keys is never read here). First match wins: no serve.conf is unconfigured; role=controller or
+# role=worker is that role (any other role= value is ignored); kind=installed or a serve.known_hosts file is a controller;
+# name=local is a controller; any other name= is a worker; with no name, unconfigured. A trailing CR is dropped and the file
+# is never rewritten. Keep in step with codeo-serve.sh (which also reads authorized_keys when there is no name).
+machine_role() {
+    local home conf key value role="" kind="" name=""
+    home=$(serve_home)
+    conf="$home/serve.conf"
+    if [[ ! -r "$conf" || ! -f "$conf" ]]; then echo unconfigured; return 0; fi
+    while IFS='=' read -r key value || [[ -n "$key" ]]; do
+        value=${value//$'\r'/}
+        key=${key//$'\r'/}
+        case "$key" in
+            role) if [[ -z "$role" && ( "$value" == controller || "$value" == worker ) ]]; then role=$value; fi ;;
+            kind) [[ -n "$kind" ]] || kind=$value ;;
+            name) [[ -n "$name" ]] || name=$value ;;
+        esac
+    done <"$conf"
+    if [[ -n "$role" ]]; then echo "$role"
+    elif [[ "$kind" == installed || -e "$home/serve.known_hosts" ]]; then echo controller
+    elif [[ "$name" == local ]]; then echo controller
+    elif [[ -n "$name" ]]; then echo worker
+    else echo unconfigured
+    fi
+}
+
+# machine_name: print the name= of serve.conf (CR dropped), or unnamed when there is none.
+machine_name() {
+    local n
+    n=$(conf_value name)
+    n=${n//$'\r'/}
+    printf '%s\n' "${n:-unnamed}"
+}
+
+# need_controller <verb>: die unless this host is the controller; hosts also passes on an unconfigured host.
+need_controller() {
+    local role
+    role=$(machine_role)
+    case "$role" in
+        controller) return 0 ;;
+        worker) die "this host is a worker ($(machine_name)): run codeo serve $1 on the controller" ;;
+        *)
+            [[ "$1" == hosts ]] && return 0
+            die "this host is not a controller: run codeo serve install here first"
+            ;;
+    esac
+}
+
+# local_entry: print "<user> <port>" of this machine's service, or nothing unless this host is the controller.
 local_entry() {
-    local u p k
-    [[ -f "$(serve_home)/serve.conf" ]] || return 0
-    # An install from before kind= was recorded has serve.known_hosts, which only install writes.
-    k=$(conf_value kind)
-    [[ "$k" == installed || ( -z "$k" && -f "$(serve_known_hosts)" ) ]] || return 0
+    local u p
+    [[ $(machine_role) == controller ]] || return 0
     u=$(conf_value user)
     p=$(conf_value port)
     valid_user "$u" && valid_port "$p" || die "serve.conf has no usable user and port"
@@ -327,6 +373,7 @@ end_newline() {
 
 # cmd_add <name> <user>@<address>[:<port>]
 cmd_add() {
+    need_controller add
     local name=$1 target=$2 user address port=22 rest entries answer line platform="" hk_type="" hk_blob="" authorized=""
     valid_pool_name "$name" || die "bad name: a lowercase letter, then lowercase letters, digits and -, at most 24 characters"
     [[ "$name" != local ]] || die "the name local is reserved for this machine"
@@ -402,6 +449,7 @@ cmd_add() {
 
 # cmd_remove <name>
 cmd_remove() {
+    need_controller remove
     local name=$1 entries line n u a p="" found=0 spec new line2 f
     valid_pool_name "$name" || die "bad name"
     entries=$(pool_lines) || exit 1
@@ -443,6 +491,7 @@ cmd_remove() {
 
 # cmd_hosts: print "<name> <user>@<address>:<port>" per host, this machine first when it has serve.conf.
 cmd_hosts() {
+    need_controller hosts
     local entries lu n u a p
     entries=$(pool_lines) || exit 1
     lu=$(local_entry) || exit 1
