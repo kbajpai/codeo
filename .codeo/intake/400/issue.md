@@ -1,4 +1,4 @@
-# Issue draft — codeo-command-wiki-page
+# Issue #400 — issue
 
 Title: Add a wiki page dedicated to the codeo command
 Labels: documentation, enhancement? (proposal: documentation); priority: low
