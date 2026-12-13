@@ -73,6 +73,7 @@ Proceed and coordinate with #367, as recommended: different lines in `templates/
 **Options:** *proceed and coordinate* (recommended) · *sequence after #366* · *re-scope* (not possible without dropping the fix: the rules live in this file).
 
 **Answer:**
+Proceed and coordinate with #366, as recommended: its edits in `codeo-track.sh` (lines 444 and 515) are far from `gh_cause` (200-222), and whoever merges second resolves the stamp and manifest conflict mechanically with `bash tools/man-embed.sh`, `bash scripts/containers.sh --stamp` and `--force`. (The engineer, 2026-12-13, in the conversation.)
 
 ### Q7 — #379 also changes `.devcontainer/README.md` and `templates/containers.manifest`: proceed, sequence after #379, or re-scope?
 
@@ -80,6 +81,7 @@ Proceed and coordinate with #367, as recommended: different lines in `templates/
 **Options:** *proceed and coordinate* (recommended) · *sequence after #379* · *re-scope* (not possible without dropping the documentation criterion).
 
 **Answer:**
+Proceed and coordinate with #379, as recommended: different sections of `.devcontainer/README.md` and different rows of `templates/containers.manifest`. (The engineer, 2026-12-13, in the conversation.)
 
 ### Q8 — #367 and `glob:templates/containers.manifest`: the overlap Q4 settled, restated in the form `overlap.sh` reads
 
@@ -87,6 +89,7 @@ Proceed and coordinate with #367, as recommended: different lines in `templates/
 **Options:** *proceed and coordinate* (recommended; Q4's answer) · *sequence after #367* · *re-scope*.
 
 **Answer:**
+Proceed and coordinate with #367, as recommended, confirming Q4 for `glob:templates/containers.manifest`. (The engineer, 2026-12-13, in the conversation.)
 
 ## Notes
 
@@ -106,7 +109,7 @@ Proceed and coordinate with #367, as recommended: different lines in `templates/
 files:      .devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers.manifest, tests/track.test.sh, .devcontainer/README.md, docs/home-checkout.md, changelog.d/387.md, docs/plans/2026-12-13-close-redaction-gaps-387.md
 wiki:       none
 exclusive:  none
-sequenced:  beside #367 — templates/containers.manifest, different lines (Q4); #387 merges before #373, which copies redact_credentials (Q5)
+sequenced:  beside #367 — templates/containers.manifest, different lines (Q4, Q8); beside #366 — .devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers.manifest (Q6); beside #379 — .devcontainer/README.md, templates/containers.manifest (Q7); #387 merges before #373, which copies redact_credentials (Q5)
 ```
 
 ## Outcome
