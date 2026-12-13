@@ -2,10 +2,12 @@ name: qc-verdict
 
 # Runs from the base branch, never from the pull request: pull_request_target checks out the base by
 # default, so a pull request cannot edit the script that judges it. The head is fetched as data and
-# only read by git; nothing from it executes.
+# only read by git; nothing from it executes. The head is fetched by the SHA the event names, so a
+# later push cannot change which commit is read, and an edited event re-runs the check when the base
+# branch changes.
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
@@ -22,11 +24,11 @@ jobs:
           persist-credentials: false
       - name: Fetch the pull request head as data
         env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           GH_TOKEN: ${{ github.token }}
         run: >
           git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-          fetch --no-tags origin "refs/pull/${PR_NUMBER}/head"
+          fetch --no-tags origin "$HEAD_SHA"
       - name: Read the qc verdict
         env:
           BASE_REF: ${{ github.base_ref }}
