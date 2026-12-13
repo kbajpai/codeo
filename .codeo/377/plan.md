@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q5 answered (the engineer said to go with Claude's picks). The plan was approved and written to `docs/plans/2026-12-13-reduce-token-consumption-377.md` (unstaged). The footprint is committed, and `overlap.sh` found overlaps with #364 and #372 (Q6, Q7). `## Outcome` stays pending until they are answered.
+Q1-Q5 answered (the engineer said to go with Claude's picks). The plan was approved and written to `docs/plans/2026-12-13-reduce-token-consumption-377.md` (unstaged). The footprint is committed, and Q6 and Q7 (the overlaps with #364 and #372) are answered. A new overlap with #382 appeared at the re-check (Q8), answered with the engineer's go-ahead on Claude's pick; the `skill:triage` lease is held. `## Outcome` is written on the next pass, after one more overlap check.
 
 ## Questions
 
@@ -66,6 +66,14 @@ Proceed and coordinate: add the checklist step at the end of the list so nothing
 
 **Answer:**
 Proceed and coordinate: keep the `review.sh` edit inside `export_copy` and add the new test cases as one block, then rebase on whichever merges first (engineer: "go with your picks" — Claude's pick).
+### Q8 — Overlap with #382 on `docs/troubleshooting.md`: proceed, sequence or re-scope?
+
+**Why it matters:** `overlap.sh` found `glob:docs/troubleshooting.md` in #382's footprint (`feat/382-enforce-single-controller-worker-only`, assignee kbajpai, step plan, waiting on `/codeo:implement`) and in this one. Its own `sequenced:` line already says `beside #377 — docs/troubleshooting.md (Q8)`, so it has chosen to proceed alongside; this plan adds one entry to the page (Task 8). The same page is also in #364's and #372's footprints (Q6, Q7), so three other branches may append to it; the only risk is a textual conflict at the end of the file.
+**Options:** proceed and coordinate: add the `prune:` entry as one block at the end of the page and rebase on whichever merges first (my pick) · sequence after #382 · re-scope: drop the troubleshooting entry and describe the `prune:` messages only in `dossier.md`'s Pruning section.
+
+**Answer:**
+Proceed and coordinate: add the `prune:` entry as one block at the end of the page and rebase on whichever merges first (engineer: "go with your picks" — Claude's pick).
+
 ## Notes
 
 Calls made without a question, each open to correction in an answer above:
@@ -84,7 +92,7 @@ Calls made without a question, each open to correction in an answer above:
 files:      scripts/github.sh, tests/github.test.sh, .rgignore, tests/rgignore.test.sh, scripts/review.sh, tests/review.test.sh, scripts/triage-scan.sh, tests/triage-scan.test.sh, skills/triage/SKILL.md, tests/triage-skill.test.sh, lib/env.sh, lib/config-keys.tsv, scripts/prune.sh, tests/prune.test.sh, docs/dossier.md, docs/release-checklist.md, docs/skills.md, docs/configuration.md, docs/review-engine.md, docs/clock.md, docs/troubleshooting.md, changelog.d/377.md
 wiki:       none
 exclusive:  skill:triage
-sequenced:  beside #364 — docs/release-checklist.md, docs/troubleshooting.md (Q6); beside #372 — scripts/review.sh, tests/review.test.sh, docs/review-engine.md, docs/troubleshooting.md (Q7)
+sequenced:  beside #364 — docs/release-checklist.md, docs/troubleshooting.md (Q6); beside #372 — scripts/review.sh, tests/review.test.sh, docs/review-engine.md, docs/troubleshooting.md (Q7); beside #382 — docs/troubleshooting.md (Q8)
 ```
 
 ## Outcome
@@ -96,3 +104,4 @@ _Pending — written at the hand-off._
 - 2026-12-13 — Q1-Q5 raised; engineering:system-design and engineering:architecture unavailable · cost: codeo 1.1.1 · 4m · fable-5-2 101k in + 1.1M cached / 15k out · sonnet-5-5 68k in + 305k cached / 3k out · time: model 2m05s · tools 1m49s · network 0m00s · engineer 0m00s · idle 0m00s · wall 3m54s · on linux-x86_64
 - 2026-12-13 — Q1-Q5 answered; draft written to plan-draft.md for the review gate · cost: codeo 1.1.1 · 3m · sonnet-5-5 35k in + 933k cached / 25k out · time: model 3m08s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 3m12s · on linux-x86_64
 - 2026-12-13 — plan approved and written; Q6-Q7 raised (overlaps with #364, #372) · cost: codeo 1.1.1 · 6m · sonnet-5-5 55k in + 1.8M cached / 31k out · time: model 3m49s · tools 0m16s · network 0m00s · engineer 1m42s · idle 0m00s · wall 5m47s · on linux-x86_64
+- 2026-12-13 — Q6-Q7 answered, footprint amended, lease skill:triage taken; Q8 raised (overlap with #382), answered with the picks · cost: codeo 1.1.1 · 11m · sonnet-5-5 61k in + 2.5M cached / 36k out · time: model 4m21s · tools 0m33s · network 0m00s · engineer 6m35s · idle 0m00s · wall 11m29s · on linux-x86_64
