@@ -8,9 +8,7 @@
 
 ## Where this stands
 
-Round 1, answered; the plan is approved and written at `docs/plans/2026-12-13-shard-ci-test-runs-408.md` (unstaged). The footprint check raised Q5, an overlap with #409 on `CONTRIBUTING.md`; `## Outcome` stays pending until it is answered. Earlier text follows. Round 1, answered. Q1-Q4 are answered below and the draft is written to `.codeo/408/plan-draft.md` for review. The earlier text of this section follows. The code is read and I timed every test file on this 8-core container (all 117 passed, 3,345 s of CPU in total). Four things the issue leaves open would change the plan's tasks: Q1-Q4. No draft is written until they are answered. Of the other workflows in flight, only #409 (at `init`) has no footprint and no changed files yet, so Q4 asks about it rather than assuming it touches nothing.
-
-Measured, per file (seconds, 8 files running at once): `gnu-free` 519, `codeo-command` 377, `release` 337, `doctor` 209, `wiki` 197, `intake-lease` 180, `devcontainer` 131, `dossier-check` 111, `review` 89, `inflight` 88, `serve` 77, `serve-portable` 77; the other 105 files take 55 s or less each. File size does not predict this: `gnu-free` is 3 KB, `serve-portable` 5 KB and `dossier-check` 18 KB, yet each ranks in the top twelve, while `devcontainer` (180 KB) is seventh.
+Finished. Q1-Q5 are answered, the plan is approved and written at `docs/plans/2026-12-13-shard-ci-test-runs-408.md`, unstaged. The footprint check prints nothing and no exclusive resource is named. Next: commit the plan, then `/codeo:implement`. The earlier text of this section, from the question rounds, is superseded.
 
 ## Questions
 
@@ -83,6 +81,30 @@ Decided from the issue and the code, not asked:
 - **Documentation:** `CONTRIBUTING.md` (the Tests section) gains `--shard`, the largest-first order and the weights table; `changelog.d/408.md` is added. No page under `docs/` describes the CI layout.
 - **Out of scope, as in the issue:** #409's file splits and #366's `shellcheck` and `macos-latest` jobs (both touch `ci.yml`; whoever lands second rebases).
 
+
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-13-shard-ci-test-runs-408.md` (unstaged, awaiting the engineer's commit) |
+| Shape | an executable plan under `docs/plans/`, eight TDD tasks, one pull request; no reference doc, since no standing decision outlives the work |
+
+**Decisions.**
+- `tests/run.sh` gains `--shard <k>/<N>` and `--list`. A file's weight is the seconds in the new `tests/weights.tsv`, else size in bytes / 1000; files are dispatched largest-first, ties by name. A shard is a greedy deal of the weighted list to the lightest of N bins, so shards are disjoint and cover every file. A stale, malformed or missing table entry is silently ignored (Q1), so #409's splits break nothing. An invalid shard exits 2; an empty shard passes.
+- `gnu-free.test.sh` keeps the static scan and gains a check that each covered suite has a wrapper; the BSD-stub pass becomes five `tests/gnu-free-<suite>.test.sh` files over a sourced helper `tests/gnu-free-run.sh`, and the `release` wrapper sets `CODEO_RELEASE_TEST_NESTED=1` (Q2).
+- `ci.yml` becomes `containers`, a six-way `shard` matrix (`fail-fast: false`) and `tests` (`needs: [containers, shard]`, `if: always()`, passes only when both results are `success`), so the required check name and the ruleset are unchanged (Q3, six shards because #409 splits `codeo-command`).
+- Proceed beside #409 for the `tests/weights.tsv` names (Q4) and for `CONTRIBUTING.md`, where Task 6 adds a new paragraph and edits no existing line (Q5).
+
+**Options rejected.** File size alone as the weight (starts `gnu-free`, `serve-portable` and `dossier-check` last); parallelising the five suites inside `gnu-free.test.sh`, and dropping its BSD-stub pass (it would drop a stated criterion); four shards; the container check inside the aggregator; sequencing after #409; dropping the `CONTRIBUTING.md` task.
+
+**Added beyond the issue (the engineer approved the plan):** the `--list` flag, which makes the partition tests cheap and lets them check the real tree without running it.
+
+**Documentation pages the plan changes.** `CONTRIBUTING.md` (Tests section); `changelog.d/408.md`. No page under `docs/` and no wiki page describes the CI layout.
+
+**Intake questions resolved.** None were open (`init.md`'s "Open at intake" resolved `gnu-free.test.sh`'s approach: Q2).
+
+**Not provable in the container.** The "under 8 minutes" criterion is read from the first CI run on the pull request; the plan hands it to `/codeo:qc`. The weights of the five wrappers are estimates that Task 8 re-measures.
+
 ### Footprint
 
 ```
@@ -92,11 +114,8 @@ exclusive:  none
 sequenced:  beside #409 — its split of codeo-command, release and wiki tests changes the files tests/weights.tsv names (Q4); beside #409 — both edit the Tests section of CONTRIBUTING.md, ours as a new paragraph (Q5)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-13 — Q1-Q4 raised · cost: codeo 1.1.1 · 32m · fable-5-2 87k in + 661k cached / 7k out · sonnet-5-5 104k in + 708k cached / 8k out · time: model 24m28s · tools 0m07s · network 0m00s · engineer 6m58s · idle 0m00s · wall 31m33s · on linux-x86_64
 - 2026-12-13 — plan approved, written to docs/plans/2026-12-13-shard-ci-test-runs-408.md; footprint overlap Q5 raised · cost: codeo 1.1.1 · 41m · fable-5-2 87k in + 661k cached / 7k out · sonnet-5-5 147k in + 2.5M cached / 45k out · time: model 28m24s · tools 0m32s · network 0m00s · engineer 11m56s · idle 0m00s · wall 40m52s · on linux-x86_64
+- 2026-12-13 — planned: docs/plans/2026-12-13-shard-ci-test-runs-408.md · cost: codeo 1.1.1 · 0m · sonnet-5-5 2k in + 519k cached / 3k out · time: model 0m06s · tools 0m19s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m25s · on linux-x86_64
