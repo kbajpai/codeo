@@ -84,4 +84,53 @@ got=$(jobs_for 3 6 CODEO_TEST_JOBS=5) || fail "CODEO_TEST_JOBS=5: the run should
 got=$(jobs_for 0 '' -u CODEO_TEST_JOBS) || fail "nproc 0: the run should pass"
 [[ "$got" == 2 ]] || fail "nproc 0 with sysctl failing should use 2 workers, got '$got'"
 
+# ---- ordering and sharding: a second scratch tests/ whose stubs have chosen sizes and log their name -------
+sdir="$scratch/shardtests"
+mkdir -p "$sdir/tests"
+cp "$repo_root/tests/run.sh" "$sdir/tests/run.sh"
+# mkstub <name> <kb>: <name>.test.sh of about <kb> KB that appends its own file name to $RAN_LOG.
+mkstub() {
+    {
+        printf '#!/usr/bin/env bash\nbasename "$0" >> "${RAN_LOG:?}"\n# '
+        head -c "$(($2 * 1000))" /dev/zero | tr '\0' x
+        printf '\n'
+    } > "$sdir/tests/$1.test.sh"
+}
+mkstub a-small 1
+mkstub b-big 30
+mkstub c-mid 10
+mkstub d-mid 10
+# lst <run.sh arguments>: the files run.sh would run, in dispatch order, one per line (nothing is run).
+lst() { bash "$sdir/tests/run.sh" --list "$@"; }
+joined() { tr '\n' ' '; }
+
+# Size is the fallback weight, so the biggest file comes first and ties go by name.
+got=$(lst | joined)
+[[ "$got" == "b-big.test.sh c-mid.test.sh d-mid.test.sh a-small.test.sh " ]] || fail "largest-first by size, got '$got'"
+
+# What is dispatched is what --list says, in that order (one worker, so the log is the dispatch order).
+RAN_LOG="$scratch/ran-order"
+export RAN_LOG
+rm -f "$RAN_LOG"
+CODEO_TEST_JOBS=1 bash "$sdir/tests/run.sh" >/dev/null 2>&1 || fail "the ordered stubs should pass"
+got=$(joined < "$RAN_LOG")
+[[ "$got" == "b-big.test.sh c-mid.test.sh d-mid.test.sh a-small.test.sh " ]] || fail "dispatch order, got '$got'"
+
+# A table entry overrides size. A stale name, a comment, a non-integer weight are ignored without a word.
+printf 'a-small.test.sh\t99\ngone.test.sh\t5000\nb-big.test.sh\tnotanumber\n# c-mid.test.sh\t500\nnoise without a tab\n' > "$sdir/tests/weights.tsv"
+err=$(lst 2>&1 >/dev/null) || fail "a stale weights table must not fail the run"
+[[ -z "$err" ]] || fail "a stale weights table must be silent, got '$err'"
+got=$(lst | joined)
+[[ "$got" == "a-small.test.sh b-big.test.sh c-mid.test.sh d-mid.test.sh " ]] || fail "weights.tsv ordering, got '$got'"
+rm -f "$sdir/tests/weights.tsv"
+got=$(lst | joined)
+[[ "$got" == "b-big.test.sh c-mid.test.sh d-mid.test.sh a-small.test.sh " ]] || fail "no weights.tsv falls back to size, got '$got'"
+
+# The pattern still filters, and a pattern that matches nothing is still an error.
+got=$(lst mid | joined)
+[[ "$got" == "c-mid.test.sh d-mid.test.sh " ]] || fail "pattern filter with --list, got '$got'"
+rc=0
+bash "$sdir/tests/run.sh" nothing-matches >/dev/null 2>&1 || rc=$?
+[[ "$rc" -eq 1 ]] || fail "a pattern that matches nothing should exit 1, got $rc"
+
 echo "all cases passed"

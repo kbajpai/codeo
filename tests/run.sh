@@ -2,7 +2,12 @@
 # Runs every tests/*.test.sh whose name contains the optional pattern (all by default), printing
 # the output of each failing file and exiting non-zero if any failed.
 #
-#   run.sh [pattern]
+#   run.sh [--shard <k>/<N>] [--list] [pattern]
+#
+# Files are dispatched largest first, so the long ones start early and do not trail the run. A file's
+# weight is the seconds tests/weights.tsv lists for it (name, TAB, integer), else its size in bytes
+# divided by 1000; ties go by name. --list prints the files that would run, in that order, and runs
+# nothing. A missing table, comments, stale names and malformed lines are ignored without a word.
 #
 # CODEO_GOLDEN_DIR is unset first, so the suite stays hermetic: tests/replay.test.sh replays only
 # its synthetic directory here, whatever the caller's environment holds. To replay a project's
@@ -11,7 +16,14 @@ set -euo pipefail
 unset CODEO_GOLDEN_DIR
 
 dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-pattern="${1:-}"
+pattern=''
+list_only=0
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --list) list_only=1; shift ;;
+        *) [[ -n "$pattern" ]] || pattern="$1"; shift ;;
+    esac
+done
 
 # Files run in parallel (CODEO_TEST_JOBS workers, default one per CPU: nproc, else sysctl -n
 # hw.ncpu on macOS, else 2). Each file's output goes to its own log, so a passing file stays quiet
@@ -35,7 +47,38 @@ for file in "$dir"/*.test.sh; do
     [[ "$name" == *"$pattern"* ]] || continue
     files+=("$file")
 done
-ran="${#files[@]}"
+matched="${#files[@]}"
+# A pattern that matches nothing is a mistake, not a pass.
+if [[ "$matched" -eq 0 ]]; then
+    echo "no tests matched '$pattern'" >&2
+    exit 1
+fi
+
+# schedule: the matched files as "<weight>TAB<name>", largest first, ties by name. A weight is the seconds
+# tests/weights.tsv lists for the name, else the file's size in bytes divided by 1000. Table lines for a
+# file that is gone, comments and lines without an integer weight are skipped without a word, as is a
+# missing table, so renaming or splitting a test never breaks the run.
+schedule() {
+    local file
+    for file in "${files[@]}"; do
+        printf '%s\t%s\n' "$(basename "$file")" "$(wc -c <"$file" | tr -d ' ')"
+    done | awk -F'\t' -v OFS='\t' -v wf="$dir/weights.tsv" '
+        BEGIN { while ((getline line < wf) > 0) { split(line, f, "\t"); if (f[1] !~ /^#/ && f[2] ~ /^[0-9]+$/) w[f[1]] = f[2] } }
+        { print ($1 in w ? w[$1] : int($2 / 1000)), $1 }' |
+        LC_ALL=C sort -t "$(printf '\t')" -k1,1nr -k2,2
+}
+
+selected=$(schedule)
+ordered=()
+while IFS= read -r name; do
+    if [[ -n "$name" ]]; then ordered+=("$dir/${name#*$'\t'}"); fi
+done <<<"$selected"
+
+if [[ "$list_only" -eq 1 ]]; then
+    for file in ${ordered[@]+"${ordered[@]}"}; do basename "$file"; done
+    exit 0
+fi
+ran="${#ordered[@]}"
 
 run_one() {
     local name
@@ -45,7 +88,7 @@ run_one() {
 export -f run_one
 
 if [[ "$ran" -gt 0 ]]; then
-    printf '%s\0' "${files[@]}" | xargs -0 -P "$jobs" -I{} bash -c 'run_one "$1" "$2"' _ {} "$logs"
+    printf '%s\0' "${ordered[@]}" | xargs -0 -P "$jobs" -I{} bash -c 'run_one "$1" "$2"' _ {} "$logs"
 fi
 
 failed=()
@@ -56,12 +99,6 @@ for file in "${files[@]}"; do
         printf '=== FAIL: %s\n%s\n' "$name" "$(cat "$logs/$name.log")"
     fi
 done
-
-# A pattern that matches nothing is a mistake, not a pass.
-if [[ "$ran" -eq 0 ]]; then
-    echo "no tests matched '$pattern'" >&2
-    exit 1
-fi
 
 if [[ "${#failed[@]}" -gt 0 ]]; then
     echo "failed: ${failed[*]}" >&2
