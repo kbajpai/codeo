@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-All seven tasks of `docs/plans/2026-12-13-host-pool-roles-382.md` are built, reviewed and committed, and the whole-branch review is clean. Nothing is open; the next step is `/codeo:qc`.
+Round 2 fixed QC round 1's F1-F4; nothing is open; the next step is `/codeo:qc`. All seven tasks of `docs/plans/2026-12-13-host-pool-roles-382.md` are built, reviewed and committed, and the whole-branch review is clean. Nothing is open; the next step is `/codeo:qc`.
 
 ## Questions
 
@@ -43,6 +43,28 @@ None.
 
 **For `/codeo:qc`:** the review notes deferred as minors: `docs/quickstart.md:62` says `serve uninstall` stops with `cannot tell who you are` when `gh` is signed out, which is untrue on a worker; `docs/setting-up.md:98` does not list the `role:` line; `need_not_worker` re-reads `name=` with `grep -m1`, so on a file that starts with a blank `name=` its message can name a different worker than `machine_role` used; `deauthorize` of any key on a keyless worker tears it down (untested); a few tests could assert more (unnamed uninstall, `$calls` on two check cases, the `controller of a pool` wording of the home/go/done help). The `docs/troubleshooting.md` entry count conflicts with #364, #372 and #377 on merge (settled as proceed and coordinate, Q5-Q8).
 
+### Round 2 — 2026-12-13
+
+(send-back from qc.md round 1)
+
+Round 1's findings F1-F4 were checked against the code and each holds. Merge: `sync-main.sh` merged origin/main with one conflict, `docs/troubleshooting.md`, only the `During a workflow` entry count (this branch 42, main 41 after #364's entry); resolved to 43, which matches the 43 bold entries in the section (`175fa08`). Also changed on main: `.github/workflows/ci.yml`, `.github/workflows/qc-verdict.yml`, `docs/handoff.md`, `docs/release-checklist.md`, `docs/setting-up.md`, `tests/rulesets.test.sh`; none touches this branch's files except `docs/setting-up.md` (merged without conflict, and re-checked here for F4).
+
+Fixed in `1154b2b`:
+
+| Finding | Change |
+|---|---|
+| F1 | `machine_role` reads a missing `serve.conf` with a `codeo-serve` line in `authorized_keys` as `worker`, so `install` refuses instead of dropping the controller's key; new test `t_install_refuses_on_a_worker_whose_serve_conf_is_gone` (refuses, host unchanged, key kept) |
+| F2 | the `authorize` login-mismatch message now ends `run codeo serve uninstall here first`; `docs/setting-up.md` and `tests/serve.test.sh` match |
+| F3 | `docs/uninstalling.md` says a host that ran `serve install` is a controller, that `serve remove` cannot take a key off it, and that `serve uninstall` there is the way out |
+| F4 | `.devcontainer/README.md`, the man page (and its embed in `codeo`), `docs/troubleshooting.md` and `docs/quickstart.md` say `serve uninstall` on a worker does not ask `gh`; `docs/setting-up.md` lists the `role:` line |
+
+Stamps: codeo 93, codeo.1 39, codeo-serve.sh 45 (man-embed, `--stamp`, `--force` in that order).
+
+Build result: `bash tests/run.sh` all cases passed, `bash scripts/containers.sh --check` exit 0, `bash tools/man-embed.sh --check` exit 0 (run here as a build check only; grading is `/codeo:qc`'s).
+
+Not changed, as QC recorded them non-blocking: F5 (the `remove unnamed` wording, pinned by a test), F6 (rename refusal after a half-finished remove), F7 (extra-line check only on controllers), F8 (relative `CODEO_SERVE_HOME`), F9 (dispatcher and pool read a no-name conf as unconfigured). F1's fix makes the install path for a lost conf print the `unnamed` worker message (F5's wording). No deviation from the plan.
+
 ## Log
 
 - 2026-12-13 — implemented: docs/plans/2026-12-13-host-pool-roles-382.md, seven tasks, build exit 0 · cost: codeo 1.1.1 · 97m · sonnet-5-5 1.2M in + 33M cached / 161k out · time: model 94m27s · tools 2m18s · network 0m00s · engineer 0m00s · idle 0m00s · wall 96m45s · on linux-x86_64
+- 2026-12-13 — round 2: F1-F4 fixed, build exit 0 · cost: codeo 1.1.1 · 18m · sonnet-5-5 150k in + 4.6M cached / 10k out · time: model 5m14s · tools 12m53s · network 0m00s · engineer 0m00s · idle 0m00s · wall 18m07s · on linux-x86_64
