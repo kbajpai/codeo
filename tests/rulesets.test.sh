@@ -358,6 +358,13 @@ actions_policy_file_allows_only_pull_request_target_for_the_qc_workflow() {
         || fail "the policy is not active, scoped to qc-verdict.yml and allowing only pull_request_target"
 }
 
+ci_workflow_has_no_head_run_qc_verdict_job() {
+    local ci="$plugin_root/.github/workflows/ci.yml"
+    [[ -f "$ci" ]] || fail "$ci is missing"
+    ! grep -q 'qc-verdict' "$ci" || fail "ci.yml still mentions qc-verdict"
+    grep -q '^  tests:$' "$ci" || fail "ci.yml lost its tests job"
+}
+
 for c in rulesets_check_passes_when_live_matches rulesets_check_names_a_missing_ruleset \
     rulesets_check_fails_when_the_bypass_differs rulesets_check_fails_when_a_rule_differs \
     rulesets_check_fails_when_codeowners_lacks_a_path \
@@ -369,7 +376,8 @@ for c in rulesets_check_passes_when_live_matches rulesets_check_names_a_missing_
     rulesets_issue_branches_file_covers_every_prefix_codeo_cuts rulesets_files_are_valid_gh_bodies qc_workflow_triggers_on_pull_request_target \
     qc_workflow_never_checks_out_the_head qc_workflow_passes_untrusted_values_through_env \
     qc_workflow_job_is_named_qc_verdict qc_workflow_fetch_step_gets_its_token_through_env \
-    actions_policy_file_allows_only_pull_request_target_for_the_qc_workflow; do
+    actions_policy_file_allows_only_pull_request_target_for_the_qc_workflow \
+    ci_workflow_has_no_head_run_qc_verdict_job; do
     "$c"
 done
 echo "all cases passed"
