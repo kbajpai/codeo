@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 45
+# codeo-template: 47
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -610,19 +610,24 @@ our_line_count() {
 }
 
 # machine_role: print this host's role in a pool: unconfigured, controller or worker; always succeeds. First match wins: no
-# serve.conf is a worker when authorized_keys holds a line of ours and unconfigured otherwise; role=controller or
-# role=worker is that role (any other role= value is ignored); kind=installed or a serve.known_hosts file is a controller; name=local is a controller; any other name= is a worker; with no name, a worker
-# when authorized_keys still holds a line of ours and unconfigured otherwise. The file is read with a line loop, a
-# trailing CR dropped, and never rewritten. Keep in step with codeo-pool.sh and the codeo dispatcher (which do not read
-# authorized_keys: with no name they say unconfigured).
+# serve.conf is unconfigured without a line of ours in authorized_keys, a controller with one and a serve.known_hosts
+# file, and a worker with one alone; role=controller or role=worker is that role (any other role= value is ignored);
+# kind=installed or a serve.known_hosts file is a controller; name=local is a controller; any other name= is a worker;
+# with no name, a worker when authorized_keys still holds a line of ours and unconfigured otherwise. The file is read
+# with a line loop, a trailing CR dropped, and never rewritten. Keep in step with codeo-pool.sh and the codeo dispatcher
+# (which do not read authorized_keys: with no name they say unconfigured).
 machine_role() {
     local home conf key value role="" kind="" name=""
     home=$(serve_home)
     conf="$home/serve.conf"
     if [[ ! -r "$conf" || ! -f "$conf" ]]; then
-        # A lost serve.conf with a key of ours still in authorized_keys is a worker whose record was deleted: reading it
-        # as unconfigured would let install drop the controller's key.
-        if [[ $(our_line_count) -gt 0 ]]; then echo worker; else echo unconfigured; fi
+        # A lost serve.conf with a key of ours in authorized_keys: serve.known_hosts (written only by install, and kept by
+        # uninstall) marks a controller whose record was deleted, which install can repair; without it the key is a
+        # worker's, and reading that as unconfigured would let install drop the controller's key. No key is unconfigured.
+        if [[ $(our_line_count) -eq 0 ]]; then echo unconfigured
+        elif [[ -e "$home/serve.known_hosts" ]]; then echo controller
+        else echo worker
+        fi
         return 0
     fi
     while IFS='=' read -r key value || [[ -n "$key" ]]; do

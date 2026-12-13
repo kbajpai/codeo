@@ -1555,6 +1555,19 @@ t_install_refuses_on_a_worker_whose_serve_conf_is_gone() {
     grep -F AAAAPOOLKEY1 "$scratch/ssh/authorized_keys" >/dev/null || fail "the controller's key was dropped"
 }
 
+t_a_controller_whose_serve_conf_is_gone_is_not_a_worker() {
+    inst_reset
+    inst install
+    [[ "$rc" == 0 ]] || fail "install: rc=$rc err=$err"
+    rm -f "$scratch/ihome/serve.conf"
+    local before
+    before=$(snap)
+    verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
+    refused_untouched "$before" "this host is the controller: it cannot also be a pool worker; run codeo serve uninstall here first"
+    inst install
+    [[ "$err" != *"this host is a worker"* ]] || fail "install read the controller as a worker: err=$err"
+}
+
 t_authorize_refuses_on_a_controller() {
     inst_reset
     inst install
@@ -2156,6 +2169,7 @@ cases=(
     t_authorize_refuses_a_different_login
     t_install_refuses_on_a_worker
     t_install_refuses_on_a_worker_whose_serve_conf_is_gone
+    t_a_controller_whose_serve_conf_is_gone_is_not_a_worker
     t_authorize_refuses_on_a_controller
     t_authorize_refuses_another_key_on_a_worker
     t_authorize_refuses_a_rename_on_a_worker
