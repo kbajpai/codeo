@@ -64,7 +64,7 @@
 #     publishes under that cached login, and `clear` and `sweep` use the cache first and ask only when
 #     there is none. With no login at all `beat` publishes nothing, `clear` and `sweep` do nothing and
 #     `others` lists nothing, all silently and with exit 0.
-#   - Without a `timeout` binary (stock macOS) a push or fetch is unbounded.
+#   - Without timeout or gtimeout (stock macOS) a push or fetch is unbounded.
 #   - `beat` is fail-open by design: it is called as `beat "$@" || true`, which turns `set -e` off
 #     inside it, so a failing step never stops the caller.
 #   - The throttle stamp is written before the push, so a failed publish is not retried until the
@@ -110,9 +110,11 @@ warn() { echo "live: $*" >&2; }
 # One line, whatever the command said, for a warning.
 last_line() { tr '\r\n' '\n\n' <<< "$1" | grep . | tail -n 1 || true; }
 
-# Runs a command with the push timeout when `timeout` exists.
+# Runs a command with the push timeout under timeout, or gtimeout when timeout is absent; unbounded with neither.
 bounded() {
-    if command -v timeout > /dev/null 2>&1; then timeout "$push_timeout" "$@"; else "$@"; fi
+    local bin
+    bin=$(codeo_timeout_bin)
+    if [[ -n $bin ]]; then "$bin" "$push_timeout" "$@"; else "$@"; fi
 }
 
 # Printable single-line text of at most <n> characters, with no '@': nothing in a signal can look

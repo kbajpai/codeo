@@ -471,10 +471,13 @@ touched() {
     return 1
 }
 
-# net_git <git args>: git with no credential prompt and a time limit (net_limit seconds, default 60).
+# net_git <git args>: git with no credential prompt and a time limit (net_limit seconds, default 60) under timeout, or
+# gtimeout when timeout is absent; no limit when neither exists.
 net_git() {
-    if command -v timeout > /dev/null 2>&1; then
-        GIT_TERMINAL_PROMPT=0 timeout "${net_limit:-60}" git "$@"
+    local bin
+    bin=$(codeo_timeout_bin)
+    if [[ -n $bin ]]; then
+        GIT_TERMINAL_PROMPT=0 "$bin" "${net_limit:-60}" git "$@"
     else
         GIT_TERMINAL_PROMPT=0 git "$@"
     fi

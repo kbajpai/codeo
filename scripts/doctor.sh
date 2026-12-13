@@ -106,9 +106,10 @@ else
     allow_base=$(git symbolic-ref -q refs/remotes/origin/HEAD 2>/dev/null || true)
     allow_base=${allow_base#refs/remotes/origin/}
     if [[ -z $allow_base ]]; then
-        # Stock macOS has no timeout: the lookup then runs without one.
+        # Bounded by timeout, or gtimeout when timeout is absent; with neither (stock macOS) the lookup runs without a bound.
         allow_bound=()
-        ! command -v timeout >/dev/null 2>&1 || allow_bound=(timeout 20)
+        allow_bin=$(codeo_timeout_bin)
+        [[ -z $allow_bin ]] || allow_bound=("$allow_bin" 20)
         allow_out=$(GIT_TERMINAL_PROMPT=0 ${allow_bound[@]+"${allow_bound[@]}"} git ls-remote --symref origin HEAD 2>/dev/null || true)
         while IFS= read -r allow_line; do
             if [[ $allow_line == 'ref: refs/heads/'*$'\t'HEAD ]]; then allow_line=${allow_line#ref: refs/heads/}; allow_base=${allow_line%$'\t'HEAD}; break; fi
@@ -814,7 +815,8 @@ fi
 # facts come from wiki.sh status (one place for the logic) under a timeout; anything odd reads as "not verified".
 if [[ $config_ok -eq 1 ]] && jq -e '(.wiki // {}) | type == "object" and .publish == true' "$CODEO_STATE_DIR/config.json" >/dev/null 2>&1; then
     wiki_bound=()
-    ! command -v timeout >/dev/null 2>&1 || wiki_bound=(timeout 40)
+    wiki_bin=$(codeo_timeout_bin)
+    [[ -z $wiki_bin ]] || wiki_bound=("$wiki_bin" 40)
     wiki_status=$(${wiki_bound[@]+"${wiki_bound[@]}"} bash "$CODEO_PLUGIN_ROOT/scripts/wiki.sh" status 2>/dev/null </dev/null) || wiki_status=""
     case "$(sed -n 's/^remote=//p' <<<"$wiki_status" | head -n 1)" in
         reachable) report ok wiki "reachable" ;;
