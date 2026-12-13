@@ -115,22 +115,12 @@ under `tests/run.sh`'s parallelism every file is slower (my assumption).
 
 ### Footprint
 
-files:
-- tests/release.test.sh
-- tests/wiki.test.sh
-- tests/fixtures/codeo-command-lib.sh
-- tests/codeo-command.test.sh
-- tests/codeo-command-rm.test.sh
-- tests/codeo-command-check.test.sh
-- tests/codeo-command-go-done-serve.test.sh
-- tests/codeo-command-update.test.sh
-- tests/codeo-command-update-2.test.sh
-- tests/codeo-command-cases.test.sh
-- CONTRIBUTING.md
-- changelog.d/409.md
-wiki: none
-exclusive: none
-sequenced: none
+```
+files:      tests/release.test.sh, tests/wiki.test.sh, tests/fixtures/codeo-command-lib.sh, tests/codeo-command.test.sh, tests/codeo-command-rm.test.sh, tests/codeo-command-check.test.sh, tests/codeo-command-go-done-serve.test.sh, tests/codeo-command-update.test.sh, tests/codeo-command-update-2.test.sh, tests/codeo-command-cases.test.sh, CONTRIBUTING.md, changelog.d/409.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
 
 ## Log
 
