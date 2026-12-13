@@ -89,7 +89,7 @@ QC round 1 sent the change back on two blocking findings; both were reproduced h
 
 **Build result:** the suite's build (`true`) exits 0. The whole `bash tests/run.sh` printed `all cases passed` (exit 0) on `bb7c007`; after `b8fdd3d`, which only removes one assertion, `portable-time` and `gnu-free` were re-run and pass. Review of the round: no Critical or Important findings.
 
-**BSD evidence.** The engineer's `bash tests/mac-check.sh` on the Mac has not been run on this round. jq 1.7.1-apple on the Mac is the first run of the new negative-epoch and round-trip code on BSD.
+**BSD evidence.** The engineer's `bash tests/mac-check.sh` on the Mac (Darwin arm64, GNU bash 5.3.20, jq-1.7.1-apple) printed `ok` for all seven patterns on the round 3 tree (`b8fdd3d`), including the new round-trip and negative-epoch code on jq 1.7.1-apple.
 
 ## Log
 
