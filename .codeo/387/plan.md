@@ -77,6 +77,17 @@ Proceed and coordinate with #367, as recommended: different lines in `templates/
 - 2026-12-13 — other workflows in flight (`inflight.sh --except 387`): #367 has a footprint and shares `templates/containers.manifest` (Q4). #373 shares no file but copies the rules (Q5). #366, #379 and #381 are at `init` with questions open, no footprint and no changed files, so there is nothing to compare yet; that is not the same as touching nothing. Draft footprint: `.devcontainer/codeo-track.sh`, `templates/containers/.devcontainer/codeo-track.sh`, `templates/containers.manifest`, `tests/track.test.sh`, `.devcontainer/README.md`, `docs/home-checkout.md`, `changelog.d/387.md`, the plan file; no wiki page; no exclusive resource.
 - 2026-12-13 — no agy review asked for in this invocation.
 
+- 2026-12-13 — plan approved by the engineer at the review gate; saved, unstaged, as `docs/plans/2026-12-13-close-redaction-gaps-387.md`. The answers to Q1-Q5 were given in the conversation and recorded here by the skill, attributed to the engineer.
+
+### Footprint
+
+```
+files:      .devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers.manifest, tests/track.test.sh, .devcontainer/README.md, docs/home-checkout.md, changelog.d/387.md, docs/plans/2026-12-13-close-redaction-gaps-387.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #367 — templates/containers.manifest, different lines (Q4); #387 merges before #373, which copies redact_credentials (Q5)
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
