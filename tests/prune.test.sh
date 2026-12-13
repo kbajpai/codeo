@@ -35,12 +35,13 @@ ledger_rel=.codeo/intake/triage/ledger.md
 removed_rel=.codeo/intake/cleanup/removed
 
 # setup_repo <keep json value> <spec>…   spec is N:date:plan, plan being
-#   y  docs/plans/<date>-feature-N.md, found by its -N suffix
-#   o  docs/plans/odd-name.md, named by the dossier's plan.md Outcome (so not by suffix)
+#   y  docs/plans/<date>-feature-N.md, named by the dossier's plan.md Outcome
+#   f  docs/plans/<date>-feature-N.md exists but the Outcome does not name it (never guessed from the file name)
+#   o  docs/plans/odd-name.md, named by the Outcome alongside a plan that does not exist
 #   n  no plan
 # A scratch origin whose main archives each issue in its own commit dated <date>, then a codeo/intake branch whose
 # triage ledger holds a scan row and whose cleanup/removed holds a record for every issue except those in SKIP_SCAN and
-# SKIP_REC (space separated). A clone of it in REPO_WORK, on main.
+# SKIP_REC (space separated); EXTRA_ROWS (printf format text, may hold several lines) is appended to that ledger. A clone of it in REPO_WORK, on main.
 setup_repo() {
     local keep=$1 origin work spec n rest date plan
     shift
@@ -63,7 +64,11 @@ setup_repo() {
         printf 'Closed.\n' > "$work/.codeo/done/$n/close.md"
         printf '# Plan\n\n## Outcome\n\n' > "$work/.codeo/done/$n/plan.md"
         case $plan in
-            y) printf 'plan %s\n' "$n" > "$work/docs/plans/$date-feature-$n.md" ;;
+            y)
+                printf 'plan %s\n' "$n" > "$work/docs/plans/$date-feature-$n.md"
+                printf 'Plan: docs/plans/%s-feature-%s.md\n' "$date" "$n" >> "$work/.codeo/done/$n/plan.md"
+                ;;
+            f) printf 'plan %s\n' "$n" > "$work/docs/plans/$date-feature-$n.md" ;;
             o)
                 printf 'plan %s\n' "$n" > "$work/docs/plans/odd-name.md"
                 printf 'Plan: docs/plans/gone.md and docs/plans/odd-name.md\n' >> "$work/.codeo/done/$n/plan.md"
@@ -85,12 +90,16 @@ setup_repo() {
     for n in $nums; do
         if [[ " ${SKIP_SCAN:-} " != *" $n "* ]]; then
             # shellcheck disable=SC2016
-            printf '| `scan:%s` | dossier read, nothing left to ask | scanned | 2026-01-14 |\n' "$n" >> "$work/$ledger_rel"
+            printf '| `scan:%s` | every item decided | scanned | 2026-01-14 |\n' "$n" >> "$work/$ledger_rel"
         fi
         if [[ " ${SKIP_REC:-} " != *" $n "* ]]; then
             printf 'issue:    #%s\nrecorded: 2026-01-15\n' "$n" > "$work/$removed_rel/$n.md"
         fi
     done
+    if [[ -n ${EXTRA_ROWS:-} ]]; then
+        # shellcheck disable=SC2059
+        printf "$EXTRA_ROWS" >> "$work/$ledger_rel"
+    fi
     git -C "$work" add -f .codeo/intake
     git -C "$work" commit -q -m intake
     git -C "$work" push -q origin codeo/intake
@@ -151,7 +160,7 @@ assert_eq "stderr" "prune: 2 newest kept, 3 to prune, 1 held back" "$err"
 case_desc="an issue with no removal record is held back"
 SKIP_REC="4" setup_repo 2 "${base_specs[@]}"
 run_rc
-assert_eq "line" "4${tab}keep${tab}no removal record (bash scripts/cleanup.sh record 4)" "$(grep '^4' <<<"$out")"
+assert_eq "line" "4${tab}keep${tab}no removal record (run /codeo:cleanup, or cleanup.sh record 4 then intake.sh commit cleanup)" "$(grep '^4' <<<"$out")"
 
 case_desc="no scan row is reported before no removal record"
 SKIP_SCAN="4" SKIP_REC="4" setup_repo 2 "${base_specs[@]}"
@@ -209,22 +218,59 @@ setup_repo '"010"' "${base_specs[@]}"
 run_rc
 assert_eq "stderr" "prune: 6 newest kept, 0 to prune, 0 held back" "$err"
 
-case_desc="no codeo/intake branch on origin: every candidate is held back for want of a record, nothing is pruned"
+case_desc="no codeo/intake branch on origin: a scan row kept only in the local ledger does not count, so every candidate is held back"
 setup_repo 2 "${base_specs[@]}"
 git -C "$REPO_WORK" push -q origin --delete codeo/intake
 mkdir -p "$REPO_WORK/${ledger_rel%/*}"
 printf '%s\n' "$ledger_head" > "$REPO_WORK/$ledger_rel"
 for n in 2 3 4 6; do
     # shellcheck disable=SC2016
-    printf '| `scan:%s` | x | scanned | 2026-01-14 |\n' "$n" >> "$REPO_WORK/$ledger_rel"
+    printf '| `scan:%s` | every item decided | scanned | 2026-01-14 |\n' "$n" >> "$REPO_WORK/$ledger_rel"
 done
 run_rc
 assert_eq "exit" 0 "$rc"
-assert_eq "lines" "4${tab}keep${tab}no removal record (bash scripts/cleanup.sh record 4)
-3${tab}keep${tab}no removal record (bash scripts/cleanup.sh record 3)
-2${tab}keep${tab}no removal record (bash scripts/cleanup.sh record 2)
-6${tab}keep${tab}no removal record (bash scripts/cleanup.sh record 6)" "$out"
+assert_eq "lines" "4${tab}keep${tab}no scan row (run /codeo:triage)
+3${tab}keep${tab}no scan row (run /codeo:triage)
+2${tab}keep${tab}no scan row (run /codeo:triage)
+6${tab}keep${tab}no scan row (run /codeo:triage)" "$out"
 assert_eq "stderr" "prune: 2 newest kept, 0 to prune, 4 held back" "$err"
+
+case_desc="an issue with an open qc: row (a weak row, no firm row) is held back as undecided"
+# shellcheck disable=SC2016
+EXTRA_ROWS='| `qc:4:abc` | a finding | deferred | 2026-01-14 |\n' setup_repo 2 "${base_specs[@]}"
+run_rc
+assert_eq "line" "4${tab}keep${tab}undecided triage item (run /codeo:triage)" "$(grep '^4' <<<"$out")"
+assert_eq "stderr" "prune: 2 newest kept, 3 to prune, 1 held back" "$err"
+
+case_desc="an open implement: row holds the issue back too"
+# shellcheck disable=SC2016
+EXTRA_ROWS='| `implement:3:x` | a deviation | fix named | 2026-01-14 |\n' setup_repo 2 "${base_specs[@]}"
+run_rc
+assert_eq "line" "3${tab}keep${tab}undecided triage item (run /codeo:triage)" "$(grep '^3' <<<"$out")"
+
+case_desc="a weak row followed by a firm row for the same fingerprint does not hold the issue back"
+# shellcheck disable=SC2016
+EXTRA_ROWS='| `qc:4:abc` | a finding | deferred | 2026-01-14 |\n| `qc:4:abc` | a finding | filed #9 | 2026-01-15 |\n' setup_repo 2 "${base_specs[@]}"
+run_rc
+assert_eq "line" "4${tab}prune${tab}docs/plans/2026-02-10-feature-4.md" "$(grep '^4' <<<"$out")"
+
+case_desc="no scan row is reported before an undecided item, which is reported before no removal record"
+# shellcheck disable=SC2016
+SKIP_SCAN="4" SKIP_REC="3 4" EXTRA_ROWS='| `qc:4:abc` | a finding | deferred | 2026-01-14 |\n| `qc:3:abc` | a finding | deferred | 2026-01-14 |\n' setup_repo 2 "${base_specs[@]}"
+run_rc
+assert_eq "line 4" "4${tab}keep${tab}no scan row (run /codeo:triage)" "$(grep '^4' <<<"$out")"
+assert_eq "line 3" "3${tab}keep${tab}undecided triage item (run /codeo:triage)" "$(grep '^3' <<<"$out")"
+
+case_desc="a plans-directory file ending -N.md that the Outcome does not name is not guessed: plan -, file left in place"
+setup_repo 1 1:2026-03-01:y 2:2026-01-05:y 3:2026-01-04:f
+git -C "$REPO_WORK" checkout -q -b chore/prune
+run_rc
+assert_eq "lines" "2${tab}prune${tab}docs/plans/2026-01-05-feature-2.md
+3${tab}prune${tab}-" "$out"
+run_rc --apply
+assert_eq "removed" $'removed #2\nremoved #3' "$out"
+[[ -f $REPO_WORK/docs/plans/2026-01-04-feature-3.md ]] || { echo "FAIL: $case_desc — the guessed plan was removed"; failures=$((failures + 1)); }
+assert_eq "removed plans" "D  docs/plans/2026-01-05-feature-2.md" "$(git -C "$REPO_WORK" status --porcelain --untracked-files=no | grep 'docs/plans')"
 
 case_desc="a failing triage-scan.sh stops the run with nothing listed"
 setup_repo 2 "${base_specs[@]}"
@@ -236,6 +282,16 @@ rc=0
 out=$(cd "$REPO_WORK" && bash "$scratch_root/stubplugin.d/scripts/prune.sh" 2>"$scratch_root/err.txt") || rc=$?
 assert_eq "exit" 1 "$rc"
 assert_eq "stdout" "" "$out"
+assert_eq "stderr" "prune: could not read the triage ledger" "$(cat "$scratch_root/err.txt")"
+
+case_desc="a failing triage-scan.sh open stops the run with nothing listed"
+setup_repo 2 "${base_specs[@]}"
+printf '#!/usr/bin/env bash\n[[ $1 == open ]] && exit 1\nexec bash "%s/scripts/triage-scan.sh" "$@"\n' "$plugin_src" > "$scratch_root/stubplugin.d/scripts/triage-scan.sh"
+rc=0
+out=$(cd "$REPO_WORK" && bash "$scratch_root/stubplugin.d/scripts/prune.sh" 2>"$scratch_root/err.txt") || rc=$?
+assert_eq "exit" 1 "$rc"
+assert_eq "stdout" "" "$out"
+assert_eq "stderr" "prune: could not read the triage ledger" "$(cat "$scratch_root/err.txt")"
 
 case_desc="a link to done/40 does not hold back issue 4"
 setup_repo 2 "${base_specs[@]}"

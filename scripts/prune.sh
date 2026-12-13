@@ -5,7 +5,8 @@
 #                           <N> TAB prune TAB <plan path, or ->
 #                           <N> TAB keep  TAB <reason>
 #                       reasons: `no scan row (run /codeo:triage)`,
-#                                `no removal record (bash scripts/cleanup.sh record <N>)`,
+#                                `undecided triage item (run /codeo:triage)`,
+#                                `no removal record (run /codeo:cleanup, or cleanup.sh record <N> then intake.sh commit cleanup)`,
 #                                `linked from <path>`
 #                       and one stderr line: `prune: <k> newest kept, <p> to prune, <q> held back`
 #   prune.sh --apply    refuses on the base branch, then `git rm`s every `prune` line's dossier directory and plan file from
@@ -15,12 +16,14 @@
 # Archived issues are the numeric .codeo/done/<N> directories on origin/<baseBranch> (origin is fetched first; a failed fetch is
 # exit 1). Recency is the commit time of done/<N>/close.md there (a dossier without one: its newest commit), newest first, ties
 # by the higher number first. The first prune.keep (config `prune.keep`, default 25) are kept silently. The rest are pruned
-# only when each of these holds, tested in this order: a `scan:<N>` row in the triage ledger (triage-scan.sh scanned), a removal
+# only when each of these holds, tested in this order: a `scan:<N>` row in the pushed triage ledger (triage-scan.sh scanned;
+# a row only in a local ledger does not count), no open triage item for the issue (triage-scan.sh open: a `qc:<N>:…` or
+# `implement:<N>:…` fingerprint with a weak row and no firm row), a removal
 # record on origin/codeo/intake (as cleanup.sh reads it: /codeo:cleanup finds issues by listing done/<N>, so a pruned issue could
 # never be proven again), and no tracked markdown page outside the plans directory, .codeo/ and tests/fixtures/ naming its
 # done/<N>/ directory or its plan.
 # An issue's plan is the first <plansDir>/….md path in done/<N>/plan.md's `## Outcome` that exists on origin/<baseBranch>, else
-# the single <plansDir>/*-<N>.md there, else `-`.
+# `-`: a plan is never guessed from a file name, so the plans directory is untouched when the Outcome names none.
 #
 # Config keys read: baseBranch, plansDir, prune.keep (see lib/env.sh).
 set -euo pipefail
@@ -62,6 +65,7 @@ if git rev-parse -q --verify "$intake_ref" >/dev/null; then
     recorded=$(git ls-tree --name-only "$intake_ref" -- "$removed_rel/" | sed -n 's|.*/\([0-9][0-9]*\)\.md$|\1|p')
 fi
 scanned=$(bash "$CODEO_PLUGIN_ROOT/scripts/triage-scan.sh" scanned) || die "could not read the triage ledger"
+undecided=$(bash "$CODEO_PLUGIN_ROOT/scripts/triage-scan.sh" open) || die "could not read the triage ledger"
 
 # Every archived issue, newest first: `<epoch> <N>` lines sorted by epoch then number, both descending.
 numbers=$(git ls-tree -d --name-only "$base_sha" -- "$state_rel/done/" | sed -n 's|.*/\([0-9][0-9]*\)$|\1|p')
@@ -97,9 +101,7 @@ plan_of() {
     done < <(git show "$base_sha:$state_rel/done/$n/plan.md" 2>/dev/null |
         awk '/^## /{ inout = ($0 ~ /^## Outcome[ \t]*$/); next } inout' |
         grep -oE "$plans/[A-Za-z0-9._-]+\\.md" || true)
-    local found
-    found=$(git ls-tree --name-only "$base_sha" -- "$plans/" | awk -v s="-$n.md" 'length($0) >= length(s) && substr($0, length($0) - length(s) + 1) == s')
-    if [[ -n $found && $(wc -l <<<"$found") -eq 1 ]]; then echo "$found"; else echo -; fi
+    echo -
 }
 
 # Sets `page` to the first page naming `done/<N>` or the plan's file name, or to nothing.
@@ -128,8 +130,13 @@ while IFS= read -r n; do
         held=$((held + 1))
         continue
     fi
+    if grep -qxF "$n" <<<"$undecided"; then
+        listing+=$(printf '%s\tkeep\tundecided triage item (run /codeo:triage)' "$n")$'\n'
+        held=$((held + 1))
+        continue
+    fi
     if ! grep -qxF "$n" <<<"$recorded"; then
-        listing+=$(printf '%s\tkeep\tno removal record (bash scripts/cleanup.sh record %s)' "$n" "$n")$'\n'
+        listing+=$(printf '%s\tkeep\tno removal record (run /codeo:cleanup, or cleanup.sh record %s then intake.sh commit cleanup)' "$n" "$n")$'\n'
         held=$((held + 1))
         continue
     fi
