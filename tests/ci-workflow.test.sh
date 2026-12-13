@@ -49,7 +49,8 @@ tests_job_requires_every_result_to_be_success() {
     need_job tests || return 0
     grep -Fq 'needs.containers.result' <<<"$b" || fail "tests does not read needs.containers.result"
     grep -Fq 'needs.shard.result' <<<"$b" || fail "tests does not read needs.shard.result"
-    grep -Eq '== success' <<<"$b" || fail "tests does not compare a result to success"
+    grep -Eq '"\$CONTAINERS" == success' <<<"$b" || fail "tests does not compare \$CONTAINERS to success"
+    grep -Eq '"\$SHARDS" == success' <<<"$b" || fail "tests does not compare \$SHARDS to success"
 }
 
 containers_job_checks_the_rendered_files() {
