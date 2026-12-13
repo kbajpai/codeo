@@ -163,6 +163,22 @@ must_contain 'the engine cue points at step 3' 'The mechanics are in step 3.'
 must_lack 'the engine cue no longer points at step 4' 'The mechanics are in step 4.'
 must_contain 'the declined send is recorded' 'records `agy declined by the engineer`'
 
+# Token consumption (#377): only dossiers not yet scanned are read; issue listings are compact.
+must_contain 'step 1.1 lists the unscanned dossiers' 'scripts/triage-scan.sh" list'
+must_contain 'only the listed dossiers are read' 'read only those'
+must_contain 'nothing new reads no dossier and says so in Notes' 'no dossier is read and `## Notes` says so'
+must_contain 'step 6 appends the scan rows' 'scripts/triage-scan.sh" rows <N>'
+must_contain 'the scan rows merge like any other row' 'merged into the ledger like any other row'
+must_contain 'the scan fingerprint is named' '`scan:<N>`'
+must_contain 'open issues come from the compact list' 'scripts/github.sh" issue list`'
+must_contain 'the list is filtered locally to open' 'filtered to `state == "open"`'
+must_contain 'the list is fetched once and reused at step 3' 'fetch it once; step 3 reuses it'
+must_contain 'the duplicate check reads titles first' 'against the titles from the one `issue list` call'
+must_contain 'candidates are searched' 'issue search "<key words>"'
+must_contain 'candidates are viewed' 'issue view <N>'
+must_contain 'only inspected candidates are read in full' 'only the candidates inspected are read in full'
+must_lack 'the old full listing call is gone' 'issue list''-all'
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1

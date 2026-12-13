@@ -101,6 +101,9 @@ A filed issue that was never started
 has one fingerprint, `issue:<N>`, whichever source finds it; `intake:<dir>`
 is only for a `new-<slug>.<login>/` draft.
 
+A done dossier that step 1.1 read has one more fingerprint, `scan:<N>` (dossier `<N>` read),
+recorded at step 6 with the decision `scanned`; it is what keeps the next run from reading it again.
+
 **Engine cue.** The engineer's words in the invocation can add a second opinion on the collected items:
 `agy`, `agy & claude`, `agy and claude` or `both`. Claude drafts as before whatever the words; agy
 only reviews the items. Since Claude drafts anyway, `agy & claude`, `agy and claude` and
@@ -141,8 +144,11 @@ is the container the message names.
    `git ls-tree`, never by switching branches. By default the first three sources; the flags add
    the other two.
 
-   1. **What the dossiers noticed and nobody filed** — under `.codeo/done/*/` on `origin/<base
-      branch>` (the base branch is `bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get .baseBranch`):
+   1. **What the dossiers noticed and nobody filed** — in the done dossiers not yet scanned:
+      `bash "${CLAUDE_PLUGIN_ROOT}/scripts/triage-scan.sh" list` prints their numbers (those under
+      `.codeo/done/` on `origin/<base branch>` with no `scan:<N>` ledger row; the base branch is
+      `bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get .baseBranch`); read only those, with
+      `git show origin/<base branch>:.codeo/done/<N>/<file>`. When it prints nothing, no dossier is read and `## Notes` says so.
       - `qc.md`: every finding classified *not blocking*, every "follow-up" or "out of scope" item,
         every recommendation to open an issue.
       - `implement.md`: deviations from the plan and the plan gaps it reported.
@@ -232,8 +238,8 @@ is the container the message names.
         issue is open with no branch or PR is filed and never started: the same item the next bullet finds,
         under the same fingerprint `issue:<N>`, never a second one.
       - Open issues with no branch or PR at all
-        (`bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue list-all`, filtered to
-        `state == "open"`), for the same reason. For each,
+        (`bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue list`, compact `{number,title,state}`,
+        filtered to `state == "open"`; fetch it once; step 3 reuses it), for the same reason. For each,
         `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" status <N>`: one whose Status is already the
         Ready status (the option `board.statuses.ready` names, else `Ready`) is waiting
         on `/codeo:init`, not on a decision, and is listed as such rather than asked about.
@@ -286,9 +292,9 @@ is the container the message names.
    dismissed, already-tracked and left-in-the-backlog items are not shown again. Deferred ones are shown again, marked
    as such, with the date they were deferred.
 
-3. **Check each against the issues that exist.** Fetch them once —
-   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue list-all` — and match on meaning, not just
-   words: a finding whose substance an issue already covers is
+3. **Check each against the issues that exist.** Match each item on meaning against the titles from the one `issue list` call, not just words; for a candidate,
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue search "<key words>"` and, to read what an
+   issue covers, `bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue view <N>` — only the candidates inspected are read in full. Then: a finding whose substance an issue already covers is
    <!-- rule: triage-04 -->
    "possibly #N", with the line of the issue that covers it. Say "possibly": the engineer confirms.
 
@@ -403,7 +409,8 @@ is the container the message names.
      A script failure is reported and the resume still named.
 
 6. **Record and report.** Append every decision to the ledger — built from the intake branch's
-   copy, as above — write the run's `## Outcome`, replacing the placeholder (what was found, what was decided, the issue
+   copy, as above — and, for every dossier step 1.1 read, the row
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/triage-scan.sh" rows <N>…` prints (merged into the ledger like any other row), so the next run skips it; write the run's `## Outcome`, replacing the placeholder (what was found, what was decided, the issue
    numbers filed, the issues moved to Ready, and any note from `## Notes` it needs) and its `## Log` line
    (`<date> — <event> · cost: <output of bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" triage>`, or
    `cost: unavailable`), and commit both through `intake.sh`. Report the issues filed, the issues
