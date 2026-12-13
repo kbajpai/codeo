@@ -636,6 +636,58 @@ t_check_prints_platform() {
     [[ "$out" == *"platform: linux"* ]] || fail "check: $out"
 }
 
+t_check_on_a_healthy_worker() {
+    worker_fixture box1 AAAAPOOLKEY1
+    inst check
+    [[ "$rc" == 0 ]] || fail "rc=$rc out=$out err=$err"
+    [[ "$out" == "platform: linux"$'\n'"role: worker (box1)"$'\n'* ]] || fail "role line: $out"
+    [[ "$out" != *volume* && "$out" != *"home container"* ]] || fail "worker ran controller checks: $out"
+    ! grep -q -e 'docker volume' -e 'docker run' -e 'docker inspect' "$calls" || fail "worker used docker: $(<"$calls")"
+}
+
+t_check_on_a_worker_without_a_name() {
+    worker_fixture box1 AAAAPOOLKEY1
+    printf 'owner=tester\nrole=worker\n' >"$scratch/ihome/serve.conf"
+    inst check
+    [[ "$rc" == 1 && "$out" == *"serve.conf name: missing; run codeo serve add from the controller"* ]] || fail "rc=$rc out=$out"
+}
+
+t_check_on_a_worker_with_another_login() {
+    worker_fixture box1 AAAAPOOLKEY1
+    sed -i 's/^owner=.*/owner=alice/' "$scratch/ihome/serve.conf"
+    inst check
+    [[ "$rc" == 1 && "$out" == *"serve.conf login: records alice but gh says tester; run codeo serve uninstall here, then codeo serve add from the controller"* ]] || fail "rc=$rc out=$out"
+    sed -i '/^owner=/d' "$scratch/ihome/serve.conf"
+    inst check
+    [[ "$rc" == 1 && "$out" == *"serve.conf login: no login recorded; run codeo serve add from the controller"* ]] || fail "no login: rc=$rc out=$out"
+}
+
+t_check_on_a_controller_prints_its_role_and_keeps_every_check() {
+    inst_reset
+    inst install
+    inst check
+    [[ "$rc" == 0 && "$out" == "platform: linux"$'\n'"role: controller"$'\n'* ]] || fail "rc=$rc out=$out"
+    [[ "$out" == *"volume codeo-serve-tester$vsuf: present"$'\n'"home container: not found" ]] || fail "controller checks: $out"
+}
+
+t_check_on_an_unconfigured_host() {
+    inst_reset
+    inst check
+    [[ "$rc" == 1 && "$out" == "platform: linux"$'\n'"role: unconfigured"$'\n'* ]] || fail "rc=$rc out=$out"
+}
+
+t_check_reports_a_second_codeo_serve_line_on_a_controller() {
+    inst_reset
+    inst install
+    printf 'restrict,command="CODEO_SERVE_HOME=%s bash %s request" ssh-ed25519 AAAAOTHERKEY other codeo-serve\n' "$scratch/ihome" "$serve" >>"$scratch/ssh/authorized_keys"
+    local before
+    before=$(snap)
+    inst check
+    [[ "$rc" == 1 ]] || fail "rc=$rc out=$out"
+    [[ "$out" == *"authorized_keys line: present, and 1 other codeo-serve line(s): another controller's key; delete it from authorized_keys by hand"* ]] || fail "out=$out"
+    [[ "$(snap)" == "$before" ]] || fail "check changed a file"
+}
+
 t_install_writes_one_restricted_line() {
     inst_reset
     inst install
@@ -875,11 +927,11 @@ t_check_reports_missing_parts() {
     inst_reset
     inst check
     [[ "$rc" == 1 ]] || fail "empty: rc=$rc"
-    [[ "$out" == $'platform: linux\nauthorized_keys line: missing\nserve.conf: missing\nvolume codeo-serve-tester'"$vsuf"$': missing\nhome container: not found' ]] || fail "empty: $out"
+    [[ "$out" == $'platform: linux\nrole: unconfigured\nauthorized_keys line: missing\nserve.conf: missing\nvolume codeo-serve-tester'"$vsuf"$': missing\nhome container: not found' ]] || fail "empty: $out"
     inst install
     inst check
     [[ "$rc" == 0 ]] || fail "installed: rc=$rc out=$out"
-    [[ "$out" == $'platform: linux\nauthorized_keys line: present\nserve.conf: present\nvolume codeo-serve-tester'"$vsuf"$': present\nhome container: not found' ]] || fail "installed: $out"
+    [[ "$out" == $'platform: linux\nrole: controller\nauthorized_keys line: present\nserve.conf: present\nvolume codeo-serve-tester'"$vsuf"$': present\nhome container: not found' ]] || fail "installed: $out"
     rm "$SERVE_CTL/volume"
     inst check
     [[ "$rc" == 1 && "$out" == *"volume codeo-serve-tester$vsuf: missing"$'\n'"home container: not found" ]] || fail "no volume: rc=$rc out=$out"
@@ -1004,9 +1056,9 @@ t_two_projects_do_not_break_each_other() {
     inst_as "$scratch/home2" "$d2/codeo-serve.sh" uninstall
     [[ "$rc" == 0 && "$(<"$ak")" == "$first" ]] || fail "second uninstall touched the first line: rc=$rc $(<"$ak")"
     inst_as "$scratch/home2" "$d2/codeo-serve.sh" check
-    [[ "$out" == "platform: linux"$'\n'"authorized_keys line: missing"* ]] || fail "second check: $out"
+    [[ "$out" == "platform: linux"$'\n'"role: unconfigured"$'\n'"authorized_keys line: missing"* ]] || fail "second check: $out"
     inst check
-    [[ "$out" == "platform: linux"$'\n'"authorized_keys line: present"* ]] || fail "first check: $out"
+    [[ "$out" == "platform: linux"$'\n'"role: controller"$'\n'"authorized_keys line: present"* ]] || fail "first check: $out"
 }
 
 t_install_needs_the_pool_script_before_any_change() {
@@ -2117,6 +2169,12 @@ cases=(
     t_status_ignores_a_docker_warning_on_stderr
     t_status_tells_a_missing_container_from_a_docker_that_cannot_answer
     t_authorize_without_docker_refuses_before_writing
+    t_check_on_a_healthy_worker
+    t_check_on_a_worker_without_a_name
+    t_check_on_a_worker_with_another_login
+    t_check_on_a_controller_prints_its_role_and_keeps_every_check
+    t_check_on_an_unconfigured_host
+    t_check_reports_a_second_codeo_serve_line_on_a_controller
 )
 
 for current in "${cases[@]}"; do

@@ -1022,23 +1022,44 @@ cmd_check() {
     need_platform
     caller_login=$(owner_raw) || exit 1
     init_names
-    local ok=0 conf
+    local ok=0 conf role n="" lines
     conf="$(serve_home)/serve.conf"
+    role=$(machine_role)
     echo "platform: $host_platform"
-    if has_line; then echo "authorized_keys line: present"; else echo "authorized_keys line: missing"; ok=1; fi
+    if [[ "$role" == worker ]]; then
+        n=$(conf_value name)
+        n=${n//$'\r'/}
+        if [[ -n "$n" ]]; then echo "role: worker ($n)"; else echo "role: worker"; fi
+    else
+        echo "role: $role"
+    fi
+    lines=$(our_line_count)
+    if ((lines > 1)) && [[ "$role" == controller ]]; then
+        echo "authorized_keys line: present, and $((lines - 1)) other codeo-serve line(s): another controller's key; delete it from authorized_keys by hand"
+        ok=1
+    elif has_line; then echo "authorized_keys line: present"; else echo "authorized_keys line: missing"; ok=1; fi
     if [[ -f "$conf" ]]; then echo "serve.conf: present"; else echo "serve.conf: missing"; ok=1; fi
+    if [[ "$role" == worker && -z "$n" ]]; then
+        echo "serve.conf name: missing; run codeo serve add from the controller"
+        ok=1
+    fi
     if [[ -f "$conf" ]]; then
-        local recorded gh_login
+        local recorded gh_login fix="run codeo serve install" nofix="run codeo serve install"
+        if [[ "$role" == worker ]]; then
+            fix="run codeo serve uninstall here, then codeo serve add from the controller"
+            nofix="run codeo serve add from the controller"
+        fi
         recorded=$(conf_value owner)
         gh_login=$caller_login
         if [[ -z "$recorded" ]]; then
-            echo "serve.conf login: no login recorded; run codeo serve install"
+            echo "serve.conf login: no login recorded; $nofix"
             ok=1
         elif [[ "$recorded" != "$gh_login" ]]; then
-            echo "serve.conf login: records $recorded but gh says $gh_login; run codeo serve install"
+            echo "serve.conf login: records $recorded but gh says $gh_login; $fix"
             ok=1
         fi
     fi
+    if [[ "$role" == worker ]]; then return "$ok"; fi
     if command -v docker >/dev/null 2>&1 && has_volume; then echo "volume $serve_volume: present"; else echo "volume $serve_volume: missing"; ok=1; fi
     if command -v docker >/dev/null 2>&1; then
         local hname="" cand mounts
