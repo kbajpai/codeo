@@ -21,6 +21,7 @@ Explored and brainstormed; Q1-Q5 are open. Nothing is drafted until they are ans
 - **(c) Only the issue's exact line.** The narrowest: that one sentence (any letter case, optional ` (HTTP nnn)`) is left alone and nothing else.
 
 **Answer:**
+(a) A shape rule, as recommended: the text after `Authorization:` is left alone only when it is three or more all-lowercase words to the end of the line, optionally followed by ` (HTTP nnn)`. (The engineer, 2026-12-13, in the conversation.)
 
 ### Q2 — How wide is the URL rule, and what do the pages say?
 
@@ -31,6 +32,7 @@ Explored and brainstormed; Q1-Q5 are open. Nothing is drafted until they are ans
 - **(c) As (a), and a numeric port is not taken for a password.** `host:443/…@…` keeps its host; a password that is digits followed by `/` (`https://user:443/x@host`) would leak. Narrower over-redaction at the cost of a leak the rule can no longer rule out.
 
 **Answer:**
+(a) A `/` is allowed only after a `:` in the URL rule, as recommended; `.devcontainer/README.md` and `docs/home-checkout.md` document the exact behaviour. (The engineer, 2026-12-13, in the conversation.)
 
 ### Q3 — The fifth criterion names a fixture, `marker-cut-long`, that no longer exists: what satisfies it?
 
@@ -41,6 +43,7 @@ Explored and brainstormed; Q1-Q5 are open. Nothing is drafted until they are ans
 - **(c) Rewrite the fixture.** A longer line and new assertions. More than the criterion asks.
 
 **Answer:**
+(a) Keep the existing fixture, add an assertion named `marker-cut-long` that the printed cause is exactly 200 characters, and prove it can fail. (The engineer, 2026-12-13, in the conversation.)
 
 ### Q4 — `templates/containers.manifest` is also in #367's footprint: proceed, sequence after #367, or re-scope?
 
@@ -51,6 +54,7 @@ Explored and brainstormed; Q1-Q5 are open. Nothing is drafted until they are ans
 - **re-scope.** Not possible without dropping the fix: the rules live in the template.
 
 **Answer:**
+Proceed and coordinate with #367, as recommended: different lines in `templates/containers.manifest`, and not waiting keeps #373 unblocked. (The engineer, 2026-12-13, in the conversation.)
 
 ### Q5 — #373 copies these rules into `review.sh`: does #387 merge first?
 
@@ -61,6 +65,7 @@ Explored and brainstormed; Q1-Q5 are open. Nothing is drafted until they are ans
 - **whichever is ready.** The plan carries the `review.sh` task as conditional on the copy being on `main` when the work starts.
 
 **Answer:**
+#387 merges first, as recommended and matching #373's Q4: the rules go into a standalone stdin-to-stdout function so #373 can copy one clean block. (The engineer, 2026-12-13, in the conversation.)
 
 ## Notes
 
