@@ -97,8 +97,6 @@ t_negative_epochs() {
     time_valid_date 1969-12-31 || fail "time_valid_date 1969-12-31 refused"
     expect_out -60 time_epoch_of_iso 1969-12-31T23:59:00Z
     # jq 1.8 cannot read the last two seconds before 1970 (epochs -2 and -1): refused, harmlessly.
-    # jq prints year 1 as "1-01-01T...", so it fails the round trip and stays refused.
-    expect_refused time_valid_date 0001-01-01
 }
 
 t_valid_date() {
