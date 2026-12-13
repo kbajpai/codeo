@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Tasks 1-6 of `docs/plans/2026-12-13-qc-verdict-pull-request-target-364.md` are committed and pushed (`0a855a8` through `b417273`, apart from the plan commit `c16e4b5`). The Actions policy exists on the repository (id 31039). `bash tests/run.sh` ends `all cases passed` and `bash scripts/containers.sh --check` exits 0. Two overlaps appeared at step 2a's second look, with #377 and #382, which have planned since this issue's plan was written: Q1 and Q2. Nothing else is open, so `## Outcome` waits for their answers.
+Tasks 1-6 of `docs/plans/2026-12-13-qc-verdict-pull-request-target-364.md` are built and pushed; the tests and `containers.sh --check` pass. Q1 and Q2 (overlaps with #377 and #382) are answered. Q3 is open: the same overlaps printed as `glob:` tokens, which `overlap.sh` counts as separate until a question names them. Nothing else is open.
 
 ## Questions
 
@@ -19,12 +19,22 @@ Tasks 1-6 of `docs/plans/2026-12-13-qc-verdict-pull-request-target-364.md` are c
 **Options:** proceed and coordinate (my pick: both sides already chose it; different passages) · sequence after #377 · re-scope.
 
 **Answer:**
+Proceed and coordinate (the engineer, in the session on 2026-12-13: "go with your picks").
 
 ### Q2 — #382 changes files this branch also changes. How should the two proceed?
 
 **Why it matters:** `overlap.sh 364` printed, for #382, `docs/setting-up.md` and `docs/troubleshooting.md` (and the same two as `glob:` entries). #382 is on `feat/382-enforce-single-controller-worker-only`, assigned to kbajpai, at step `plan (working)`; its plan is written (`docs/plans/2026-12-13-host-pool-roles-382.md`) and it waits for `/codeo:implement`. Its `sequenced:` line already says `beside #364 — docs/setting-up.md (Q5); beside #364 — docs/troubleshooting.md (Q6)`. This branch changes one sentence in the ruleset paragraph of `docs/setting-up.md` and adds one entry to `docs/troubleshooting.md`; the second to merge rebases.
 
 **Options:** proceed and coordinate (my pick: both sides already chose it; different passages) · sequence after #382 · re-scope.
+
+**Answer:**
+Proceed and coordinate (the engineer, in the session on 2026-12-13: "go with your picks").
+
+### Q3 — The same two overlaps also print as `glob:` entries. Do Q1 and Q2's answers cover them?
+
+**Why it matters:** `overlap.sh 364` still prints four `glob:` lines, because a pair counts as raised only when a question names `#M` and the printed token itself, and Q1 and Q2 named the paths but not these tokens: for #377 `glob:docs/release-checklist.md` and `glob:docs/troubleshooting.md`; for #382 `glob:docs/setting-up.md` and `glob:docs/troubleshooting.md`. They describe the same files as Q1 and Q2 (a footprint glob of theirs against this branch's changed paths), so nothing new is at stake: the branches are #377 (`feat/377-reduce-token-consumption-accumulated-codeo`, assigned to kbajpai, step `plan (working)`) and #382 (`feat/382-enforce-single-controller-worker-only`, assigned to kbajpai, step `plan (working)`).
+
+**Options:** proceed and coordinate with #377 and #382 on these four (my pick: the same as Q1 and Q2) · sequence after #377 or #382 · re-scope.
 
 **Answer:**
 
@@ -43,3 +53,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-13 — Q1-Q2 raised (overlap with #377 and #382) after tasks 1-6 · cost: codeo 1.1.1 · 47m · sonnet-5-5 294k in + 9.8M cached / 36k out · time: model 34m55s · tools 12m14s · network 0m00s · engineer 0m18s · idle 0m00s · wall 47m27s · on linux-x86_64
+- 2026-12-13 — Q1-Q2 answered; Q3 raised (glob tokens of the same overlaps) · cost: codeo 1.1.1 · 53m · sonnet-5-5 299k in + 10.8M cached / 41k out · time: model 35m26s · tools 12m24s · network 0m00s · engineer 4m49s · idle 0m00s · wall 52m39s · on linux-x86_64
