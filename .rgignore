@@ -1,0 +1,4 @@
+# Finished workflow history: read it by path, do not search it (#377).
+# ripgrep only; find and grep do not read this file.
+.codeo/done/
+docs/plans/
