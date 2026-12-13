@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Guards the split of tests/codeo-command.test.sh (issue #409): every t_* function of a tests/codeo-command*.test.sh file is
-# listed in the cases=( ... ) array of its own file and in no other, and a file that sources the helper library does not
-# define the library's cm_setup or cm_run itself. Two cases, each a function named in the final cases=( ... ) array.
+# listed in the cases=( ... ) array of its own file and in no other, a file that sources the helper library does not
+# define the library's cm_setup or cm_run itself, the six expected files exist, and no file lists an empty array. Four
+# cases, each a function named in the final cases=( ... ) array.
 #
 #   bash tests/codeo-command-cases.test.sh
 #
@@ -13,6 +14,8 @@ repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
 failures=0
 current=""
+
+expected_files=(codeo-command.test.sh codeo-command-rm.test.sh codeo-command-check.test.sh codeo-command-go-done-serve.test.sh codeo-command-update.test.sh codeo-command-update-2.test.sh)
 
 # fail <message>: record one failure against the running case.
 fail() {
@@ -37,6 +40,22 @@ defined_names() {
 # listed_names <file>: the t_* names inside its cases=( ... ) array.
 listed_names() {
     sed -n '/^cases=($/,/^)$/p' "$1" | sed -n 's/^[[:space:]]*\(t_[A-Za-z0-9_]*\)[[:space:]]*$/\1/p'
+}
+
+t_the_six_files_exist() {
+    local f
+    for f in "${expected_files[@]}"; do
+        [[ -f "$repo/tests/$f" ]] || fail "tests/$f is missing"
+    done
+}
+
+t_no_file_lists_an_empty_array() {
+    local f n=0
+    while IFS= read -r f; do
+        n=$((n + 1))
+        [[ -n "$(listed_names "$f")" ]] || fail "${f##*/}: its cases=( ... ) array is empty or missing"
+    done < <(case_files)
+    ((n > 0)) || fail "no tests/codeo-command*.test.sh file found"
 }
 
 t_every_case_is_listed_once() {
@@ -68,6 +87,8 @@ t_every_file_sources_the_library_or_is_whole() {
 }
 
 cases=(
+    t_the_six_files_exist
+    t_no_file_lists_an_empty_array
     t_every_case_is_listed_once
     t_every_file_sources_the_library_or_is_whole
 )
