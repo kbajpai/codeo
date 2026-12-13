@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q3 answered (all option (a)). The plan is drafted at `.codeo/373/plan-draft.md` (not committed), but Q4 answered: sequence after #387. The draft is at the review gate, awaiting the engineer's approval; `sequenced:` is written to the footprint at approval.
+Q1-Q3 answered (all option (a)). The plan is drafted at `.codeo/373/plan-draft.md` (not committed), but Planned and approved: `docs/plans/2026-12-13-review-exit14-diagnostics-373.md` (unstaged). No overlap found. Sequenced after #387: next is `/codeo:implement`, once #387 has merged.
 
 ## Questions
 
@@ -68,6 +68,22 @@ Sequence after #387. Wait for #387 to merge before implementing #373, so `review
 - 2026-12-13 — no agy review asked for in this invocation.
 - 2026-12-13 — plan approved by the engineer.
 
+
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-13-review-exit14-diagnostics-373.md` (unstaged, awaiting the engineer's commit) |
+| Shape | an executable plan under `docs/plans/`, three checkbox tasks each with its proof command; no reference doc |
+
+**Decisions.** Q1: the log is `${TMPDIR:-/tmp}/codeo-agy-unusable.XXXXXX`, mode 600, never deleted by codeo. Q2: `review.sh` copies the `gh_cause` rules from `codeo-track.sh` (parity test), adds `ya29.`, `1//`, `AIza` and OAuth query strings, and writes `$HOME` as `~` (skipped when empty or `/`). Q3: `; log: <path>` sits inside the one `codeo: agy not run:` line, no skill text changes. Q4: sequenced after #387, so the copied rules are the fixed ones. Own calls: only exit 14 keeps a log; redact before cut (300 characters in the line, 65536 bytes per stream in the log); stderr quoted only when the response is empty or stdout is not JSON; at most 5 denied actions; a log that cannot be written leaves exit 14 and says `not kept`; one stub variable, `AGY_STUB_STDERR`.
+
+**Rejected.** A 7-day prune; a log under `.codeo/`; the #371 rules alone; cutting paths to base names; a second stderr line; editing seven skills; proceeding without #387; dropping the copied rules; a stub mode per scenario.
+
+**Documentation the plan changes.** `docs/review-engine.md`, `docs/troubleshooting.md`, `changelog.d/373.md`, pinned in `tests/review-docs.test.sh`. No wiki module.
+
+**Open.** Nothing in the plan. `/codeo:implement` must wait until #387 has merged. No intake question resolved here, no `/codeo:issue` filed; `engineering:system-design` and `engineering:architecture` are not installed and were not needed. No agy review requested.
+
 ### Footprint
 
 ```
@@ -77,12 +93,8 @@ exclusive:  none
 sequenced:  after #387 — #387 rewrites the gh_cause rules this plan copies; implement once it has merged (Q4)
 ```
 
-
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-13 — Q1-Q3 raised · cost: codeo 1.1.1 · 2m · fable-5-2 102k in + 876k cached / 9k out · time: model 1m30s · tools 0m07s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m37s · on linux-x86_64
 - 2026-12-13 — Q4 raised (draft written, held back) · cost: codeo 1.1.1 · 12m · fable-5-2 107k in + 997k cached / 10k out · sonnet-5-5 144k in + 862k cached / 23k out · time: model 4m41s · tools 0m18s · network 0m00s · engineer 7m21s · idle 0m00s · wall 12m20s · on linux-x86_64
+- 2026-12-13 — planned: docs/plans/2026-12-13-review-exit14-diagnostics-373.md · cost: codeo 1.1.1 · 17m · fable-5-2 107k in + 997k cached / 10k out · sonnet-5-5 150k in + 1.7M cached / 30k out · time: model 5m24s · tools 0m28s · network 0m00s · engineer 11m07s · idle 0m00s · wall 16m59s · on linux-x86_64
