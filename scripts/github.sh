@@ -11,10 +11,11 @@
 #       reason on stderr and exits non-zero. The repository is repo.owner/repo.name from the
 #       project's .codeo/config.json.
 #
-#   Verbs: issue view|assignee-add|assignee-remove|search|list-all|comment|comments|create|list-label, issue-types (prints nothing
+#   Verbs: issue view|assignee-add|assignee-remove|search|list|comment|comments|create|list-label, issue-types (prints nothing
 #   when the owner is a user, who has none), user login|whoami (whoami: <login><TAB><type>, a person only),
 #   pr list-for-branch|view|get|files|reviews|comments|review-comments|checks|create [--draft]|comment
-#   (issue comment <N> <body-file> prints nothing; issue comments <N> and issue list-label <label>
+#   (issue list [open|closed|all] prints {number,title,state} only; read one issue's body with
+#   issue view <N>; issue comment <N> <body-file> prints nothing; issue comments <N> and issue list-label <label>
 #   print one compact JSON object per line; issue create <title> <body-file> [label...] prints
 #   {number,html_url}; bodies always come from a file),
 #   (files <N>: the changed paths, one per line), run list,
@@ -141,9 +142,11 @@ case $group in
                     [[ -z $out ]] || printf '%s\n' "$out"
                 fi
                 ;;
-            list-all)
-                out=$(gh api -X GET "repos/$repo/issues" -f state=all --paginate \
-                    -q '.[] | select(.pull_request == null) | {number,title,state,body}') \
+            list)
+                state=${1:-all}
+                [[ $state == open || $state == closed || $state == all ]] || die "usage: github.sh issue list [open|closed|all]"
+                out=$(gh api -X GET "repos/$repo/issues" -f "state=$state" --paginate \
+                    -q '.[] | select(.pull_request == null) | {number,title,state}') \
                     || die "issue list failed"
                 [[ -z $out ]] || printf '%s\n' "$out"
                 ;;
@@ -348,6 +351,6 @@ case $group in
         esac
         ;;
     *)
-        die "usage: github.sh issue view|assignee-add|assignee-remove|search|list-all|comment|comments|create|list-label | issue-types | user login | pr list-for-branch|view|get|files|reviews|comments|review-comments|checks|create|comment | run list | workflow dispatch | label list|create | ref put|delete"
+        die "usage: github.sh issue view|assignee-add|assignee-remove|search|list|comment|comments|create|list-label | issue-types | user login | pr list-for-branch|view|get|files|reviews|comments|review-comments|checks|create|comment | run list | workflow dispatch | label list|create | ref put|delete"
         ;;
 esac
