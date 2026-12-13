@@ -415,9 +415,10 @@ is the container the message names.
 6. **Record and report.** Append every decision to the ledger — built from the intake branch's
    copy, as above — and, for the dossiers named on the `Dossiers read:` line, the rows
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/triage-scan.sh" settle <N>…` prints (merged into the ledger like any other row).
-   It prints no row for a dossier that still has a deferred or fix-named item, and
-   a dossier with an item left unrecorded at step 5 (a board failure, an exit 4) is left out of the call;
-   both are read again next run, and the report names them; write the run's `## Outcome`, replacing the placeholder (what was found, what was decided, the issue
+   Call `settle` only with the dossiers on the `Dossiers read:` line whose every item has a recorded firm decision in the ledger.
+   A dossier with any item that is unanswered, left unrecorded at step 5 (a board failure, an exit 4) or deferred stays out of the call.
+   `settle` itself prints no row for a dossier that still has a deferred or fix-named item.
+   A dossier left out is read again next run, and the report names it; write the run's `## Outcome`, replacing the placeholder (what was found, what was decided, the issue
    numbers filed, the issues moved to Ready, and any note from `## Notes` it needs) and its `## Log` line
    (`<date> — <event> · cost: <output of bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" triage>`, or
    `cost: unavailable`), and commit both through `intake.sh`. Report the issues filed, the issues

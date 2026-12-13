@@ -186,7 +186,8 @@ must_contain 'step 6 works from the noted line' 'never from a second `list`'
 must_contain 'an empty run still reaches step 6' 'goes straight to step 6 to record the dossiers it read'
 must_lack 'the empty run no longer writes only its log' 'writes only its `## Log` line'
 must_contain 'step 6 withholds an undecided dossier' 'prints no row for a dossier that still has a deferred or fix-named item'
-must_contain 'an unrecorded item keeps its dossier out' 'a dossier with an item left unrecorded at step 5'
+must_contain 'settle gets only fully decided dossiers' 'whose every item has a recorded firm decision in the ledger'
+must_contain 'an unrecorded item keeps its dossier out' 'left unrecorded at step 5 (a board failure, an exit 4) or deferred stays out of the call'
 
 if ((failures)); then
     echo "$failures case(s) failed"
