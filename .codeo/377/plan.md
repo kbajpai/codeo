@@ -58,14 +58,14 @@ Strict: a removal record on `codeo/intake` is required; `prune.sh` prints the un
 **Options:** proceed and coordinate: add the checklist step at the end of the list so nothing is renumbered, and rebase on whichever merges first (my pick) · sequence after #364 · re-scope: drop the `release-checklist.md` step and describe the prune only in `dossier.md`.
 
 **Answer:**
-
+Proceed and coordinate: add the checklist step at the end of the list so nothing is renumbered, and rebase on whichever merges first (engineer: "go with your picks" — Claude's pick).
 ### Q7 — Overlap with #372 on `review.sh` and its documentation: proceed, sequence or re-scope?
 
 **Why it matters:** `overlap.sh` found `glob:scripts/review.sh`, `glob:tests/review.test.sh`, `glob:docs/review-engine.md` and `glob:docs/troubleshooting.md` in both footprints. #372 (`fix/372-review-sh-tell-agy-staged`, assignee kbajpai, step plan, waiting on `/codeo:implement`) changes what `review.sh` tells agy about staged paths, with its prompts and fixtures. This plan only touches `export_copy` (one pathspec and its comment), a block of new cases in `tests/review.test.sh`, one sentence in `docs/review-engine.md` and one troubleshooting entry. Different functions, so most likely a clean merge, but the test file's case list at the bottom and the troubleshooting page are both appended to by each branch, which is where a textual conflict would appear.
 **Options:** proceed and coordinate: keep the `review.sh` edit inside `export_copy` and add the new test cases as one block, then rebase on whichever merges first (my pick) · sequence after #372 · re-scope: drop the `review.sh` change from this issue and file it separately.
 
 **Answer:**
-
+Proceed and coordinate: keep the `review.sh` edit inside `export_copy` and add the new test cases as one block, then rebase on whichever merges first (engineer: "go with your picks" — Claude's pick).
 ## Notes
 
 Calls made without a question, each open to correction in an answer above:
@@ -84,7 +84,7 @@ Calls made without a question, each open to correction in an answer above:
 files:      scripts/github.sh, tests/github.test.sh, .rgignore, tests/rgignore.test.sh, scripts/review.sh, tests/review.test.sh, scripts/triage-scan.sh, tests/triage-scan.test.sh, skills/triage/SKILL.md, tests/triage-skill.test.sh, lib/env.sh, lib/config-keys.tsv, scripts/prune.sh, tests/prune.test.sh, docs/dossier.md, docs/release-checklist.md, docs/skills.md, docs/configuration.md, docs/review-engine.md, docs/clock.md, docs/troubleshooting.md, changelog.d/377.md
 wiki:       none
 exclusive:  skill:triage
-sequenced:  none
+sequenced:  beside #364 — docs/release-checklist.md, docs/troubleshooting.md (Q6); beside #372 — scripts/review.sh, tests/review.test.sh, docs/review-engine.md, docs/troubleshooting.md (Q7)
 ```
 
 ## Outcome
