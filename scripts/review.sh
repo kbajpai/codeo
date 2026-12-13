@@ -430,13 +430,15 @@ cleanup() {
 }
 
 # export_copy <source> <dest> <what>: the committed tree at HEAD of the repository holding <source>, without
-# .codeo, extracted into the empty directory <dest> and stripped of everything the input guard would refuse.
+# .codeo and the repository's plans directory, extracted into the empty directory <dest> and stripped of everything the input guard would refuse.
 # Sets copy_files and copy_bytes. A repository that cannot be exported exits 1 with "cannot export <what>".
 export_copy() {
-    local src=$1 dest=$2 what=$3 export_err
+    local src=$1 dest=$2 what=$3 export_err plans
     export_err=$(
         top=$(git -C "$src" rev-parse --show-toplevel 2>&1) || { printf '%s\n' "$top"; exit 1; }
-        cd "$top" && git archive --format=tar --output="$dest.tar" HEAD -- . ':(exclude).codeo' 2>&1 \
+        plans=$(git -C "$top" show HEAD:.codeo/config.json 2> /dev/null | jq -r '.plansDir // "docs/plans"' 2> /dev/null || true)
+        case $plans in "" | . | .. | /* | ../* | */.. | */../*) plans=docs/plans ;; esac
+        cd "$top" && git archive --format=tar --output="$dest.tar" HEAD -- . ':(exclude).codeo' ":(exclude)$plans" 2>&1 \
             && tar -x -f "$dest.tar" -C "$dest" 2>&1
     ) || {
         echo "codeo: cannot export $what: $(printf '%s\n' "$export_err" | head -n 1 | sed 's/^fatal: //')" >&2
