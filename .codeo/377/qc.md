@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 stopped at step 2: merging `origin/main` conflicts with #372's merge (`e472b6a`). The merge was aborted and the tree is as before. Sent back to `/codeo:implement` to merge `origin/main` and resolve the two files.
+Round 2 graded the merged tree: build and the whole suite pass, but the scan-row design in the triage skill loses deferred findings and misses quiet runs (F1, F2). Sent back to `/codeo:plan` for a new round.
 
 ## Questions
 
@@ -52,6 +52,52 @@ Findings:
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 2 — 2026-12-13
+
+Graded base: e472b6aae97d889b7550a3b80356b5fb8f551e04
+
+`sync-main.sh --abort-on-conflict` exited 0 (`the branch already contains origin/main`), so round 1's conflict is resolved (merge `c1d74f7`). No `Behind:` line.
+
+Commands and output:
+- `overlap.sh 377`: nothing printed, exit 0.
+- `scope.sh origin/main HEAD`: `suite.shell=true` (unclassified paths `.codeo/377/*.md`, `.rgignore`, `changelog.d/377.md`).
+- Build: the `shell` suite's build command `true`, exit 0.
+- Suite: `bash tests/run.sh` (whole, the diff alters code every criterion depends on): `all cases passed`, `exit=0`.
+- `shellcheck -S warning` on the 13 changed shell files: three warnings, all in `tests/doctor.test.sh` lines 115, 1068, 1098, and the base commit `e472b6a` has the same three. `shellcheck -x` on the new scripts reports only info-level SC1091/SC2016, the same kinds the untouched files carry.
+- `overlap.sh --outside 377`: `tests/doctor.test.sh`, `tests/readme.test.sh`.
+- Diff: 30 files changed, 1608 insertions, 31 deletions against `origin/main`.
+- No `qc/invariants-extra` or `qc/wiki-rules` overlay (exit 3), no invariants file, no shared environment; nothing here about an environment applies.
+
+| # | Acceptance criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | Repeat triage with nothing new reads no scanned dossier; one new merge reads only it | not met — a run that finds nothing new writes no `scan:` rows, so every later run reads the same dossiers again (F2); a deferred finding is never re-shown once its dossier is scanned (F1) | `skills/triage/SKILL.md` step 4 (`writes only its ## Log line`) against step 6 (rows are written only there); `tests/triage-scan.test.sh` proves `list` and `rows` work, not that a run records them |
+| 2 | Open-issue lookup and duplicate check no longer load all closed bodies | met | `scripts/github.sh` `issue list` (no `body`), `tests/github.test.sh`, `tests/triage-skill.test.sh` (the `list-all` must-lack) |
+| 3 | Ripgrep and glob searches skip `.codeo/done/` and `docs/plans/`; reads and scripts unchanged | met — the ripgrep part of the test did not run here (`rg` is not installed); the file's two patterns and its tracking are tested | `.rgignore`, `tests/rgignore.test.sh`; the docs say which tools read it |
+| 4 | `review.sh` copies for `map` and `repoContext` leave `plansDir` out; an input plan is still sent | met | `scripts/review.sh` `export_copy`; the five `plansDir` cases in `tests/review.test.sh`, passing after the merge |
+| 5 | Documented, tested pruning, no `qc-verdict` failure, no lost untriaged or unrecorded issue | not met — `prune.sh` treats a `scan:<N>` row as proof of triage, and F1 shows the row can exist while a finding is still undecided, so a prune can delete a dossier whose finding was never settled | `scripts/prune.sh`, `tests/prune.test.sh` (including a prune-only diff passing `qc-verdict.sh`); F1 |
+| 6 | `bash tests/run.sh` passes and `shellcheck` is clean | met | whole suite `all cases passed`, `exit=0`; shellcheck as above, no new warning |
+
+Documentation check: `docs/dossier.md` (Pruning and its diagram), `docs/skills.md`, `docs/configuration.md`, `docs/release-checklist.md`, `docs/review-engine.md`, `docs/clock.md` and `docs/troubleshooting.md` describe the code as written, in the present tense and without issue numbers; `links`, `readme`, `changelog` and `review-docs` pass. They describe the scan row as "dossier read, nothing left to ask", which is the F1 defect, not a documentation error.
+
+#### Review
+
+Independent review by an opus reviewer given the acceptance criteria and the diff only. Its verdict: not ready to merge. Findings, each checked against the text and the plan before classification:
+
+- **F1 — blocking — `/codeo:plan`'s.** `skills/triage/SKILL.md` step 6 writes a `scan:<N>` row (`dossier read, nothing left to ask`) for every dossier step 1.1 read, whatever the engineer decided about its items, and a scanned dossier is never read again. A finding the engineer *defers*, or leaves unrecorded after a board failure (steps 5 and 6 promise "it comes back next run"), is therefore never shown again, and `prune.sh` then counts the row as triaged and can delete the dossier. Example: `qc.md` of #120 has finding P1, the engineer defers it, step 6 writes `qc:120:P1 | deferred` and `scan:120`, the next `triage-scan.sh list` omits 120. Root cause: the code does what the plan says (plan Task 5 and Task 4: one row per dossier read, text "nothing left to ask"), and that design does not hold for weak decisions. A new plan round has to decide when a dossier counts as scanned: for instance only when every item from it has a firm decision, or re-showing weak ledger rows of scanned dossiers, and what `prune.sh` checks beyond the scan row.
+- **F2 — blocking — `/codeo:plan`'s.** Step 4 says a run that finds nothing new "writes only its `## Log` line", and scan rows are appended only at step 6, so such a run records nothing. The first run after the change reads every archived dossier; if all its findings are already decided there is nothing to ask, no row is written, and every later run reads them all again, defeating criterion 1 in the common steady state. The run file also does not record which dossiers were read, so a run resumed in a later turn that re-runs `list` at step 6 could mark dossiers merged in between as read without reading them. Same root cause as F1: the plan ties the row to a step that a quiet run never reaches.
+- **F3 — non-blocking — `/codeo:implement`'s.** `scripts/prune.sh:132` and `docs/release-checklist.md:239` tell the engineer to run `cleanup.sh record <N>` when a removal record is missing. That verb writes a working-tree file and never commits (`scripts/cleanup.sh:41`), while `prune.sh` reads the records only from `origin/codeo/intake`, so following the hint leaves the issue held back until `intake.sh commit cleanup` runs. The hint should name that step (or `/codeo:cleanup`).
+- **F4 — non-blocking — `/codeo:implement`'s.** `changelog.d/377.md` says `Config schema: unchanged` although the optional key `prune.keep` is added; earlier releases wrote `1 (adds the optional … key; a config without it is unchanged)`. The value must agree with every other fragment (`tools/changelog.sh` refuses a disagreement, as the round 1 suite run showed), so this is a wording matter for the release; the bullet already says the key is added.
+- **F5 — non-blocking — `/codeo:implement`'s.** `prune.sh` `plan_of` falls back to the single plan file ending `-<N>.md` when a dossier has no usable plan path in its `## Outcome`; a file such as `2026-11-14-release-v1-0-6.md` would match issue 6 and `--apply` would stage it for removal. Not triggered by this repository's dossiers, all of which have a plan path that exists.
+- **F6 — non-blocking — `/codeo:implement`'s.** `triage-scan.sh scanned` unions the local ledger with the intake tip, so `prune.sh` can accept a `scan:<N>` row that was never pushed, while the documentation calls the check "the triage ledger".
+- **F7 — non-blocking — `/codeo:plan`'s.** `tests/doctor.test.sh` and `tests/readme.test.sh` are outside the footprint (round 1 deviations). Once `plan.md` has a `### Round 2` this becomes blocking by rule, so the new round's footprint must list both.
+
+Deferred minors already recorded in `implement.md` (the unsafe-`plansDir` values `./`, `*` and `../x/..`, the glob-interpreted exclude pathspec, a detached HEAD at `--apply`, a plan shared by two issues) were not raised again. No issue was filed for this pass.
+
+Routing: F1 and F2 are one design gap in how a dossier is marked as scanned, so the plan needs a new round; F3 to F6 ride along into `/codeo:implement` after it.
+
+**Verdict: back to `/codeo:plan`.**
+
 ## Log
 
 - 2026-12-13 — round 1: stopped at step 2 (conflict with #372 on main), back to /codeo:implement · cost: codeo 1.1.1 · 1m · opus-5-5 341k in + 739k cached / 3k out · time: model 0m27s · tools 0m07s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m34s · on linux-x86_64
+- 2026-12-13 — round 2: whole suite passes, review found two design gaps in the scan watermark (F1, F2), back to /codeo:plan · cost: codeo 1.1.1 · 17m · opus-5-5 313k in + 4.4M cached / 20k out · sonnet-5-5 219k in + 1.4M cached / 7k out · time: model 6m02s · tools 11m16s · network 0m00s · engineer 0m00s · idle 0m00s · wall 17m18s · on linux-x86_64
