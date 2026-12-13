@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Shared setup for tests/wiki.test.sh and tests/wiki-fingerprint.test.sh: the scratch directory and its cleanup, the git and PATH
 # environment, the stub agy, the scratch extension-point registry and the helpers both files use. Sourced; defines, runs nothing.
 # Sets scratch, plugin_root, script, stub, failures and case_desc, and installs the EXIT trap that removes the scratch directory.

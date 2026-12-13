@@ -4,7 +4,7 @@
 # producer is killed by SIGPIPE and the pipeline reports failure, so the test passes or fails on
 # timing. Write `grep -q … <(producer)` or a here-string instead.
 #
-#   bash tests/pipefail-safe.test.sh          scan every tests/*.test.sh except this file
+#   bash tests/pipefail-safe.test.sh          scan every tests/*.test.sh except this file, and the sourced libraries tests/fixtures/*-lib.sh
 #
 # Prints one "FAIL <detail>" line per problem and exits 1; prints "all cases passed" otherwise.
 set -euo pipefail
@@ -60,7 +60,7 @@ for pair in flagged.sh:4 clean.sh:0; do
     [[ "$got" == "$want" ]] || out+="FAIL fixture $fx: $got statements under only=quiet, expected $want"$'\n'
 done
 
-for file in "$repo"/tests/*.test.sh; do
+for file in "$repo"/tests/*.test.sh "$repo"/tests/fixtures/*-lib.sh; do
     name=$(basename "$file")
     [[ "$name" == "$self" ]] && continue
     while IFS= read -r hit; do

@@ -36,7 +36,7 @@ fingerprint_check_names_what_agy_changed() {
     tpl=$(cd "$plugin_root/templates" && find . -type f | LC_ALL=C sort | head -n1)
     # shellcheck disable=SC2088
     for case_name in none commit untracked untrackedrewrite state ref tracked repoconfig repohook repoattributes repoexclude globalignore hookspath globalhooks skipworktree assumeunchanged globalhooksinc globalignoreinc globalhooksincif globalhooksincxdg ignoredgitignore nestedrepo gitconfig xdg plugin pluginhooks plugintemplates pluginlink pluginmode pages sources; do
-        # Each case starts from the same state: a new repository, a copy of the whole plugin root, the git configs and a stage.
+        # Each case starts from the same state: a new repository, a copy of the plugin root without its docs and tests, the git configs and a stage.
         new_repo
         new_wiki
         before=$(wiki_head)
@@ -523,7 +523,7 @@ fingerprint_bounds_the_walk_of_ignored_ignore_files() {
     # A self-ignoring virtual environment: 5000 files, none of them one git or Claude Code acts on by name.
     mkdir -p "$repo/.venv/lib"
     printf '*\n' > "$repo/.venv/.gitignore"
-    # The fingerprint reads names and stat data of ignored paths, not their contents, so empty files do.
+    # The fingerprint reads only the names of ignored paths, never their contents or stat data, so empty files do.
     # The names go through the printf builtin into xargs: one touch with thousands of paths would exceed the exec argument limit (256 KB on macOS).
     printf '%s\0' "$repo"/.venv/lib/f{0..4999}.py | xargs -0 touch
     # A build tree with 300 ignored .gitignore files.
