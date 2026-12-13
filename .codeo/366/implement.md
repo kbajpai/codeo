@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 1. The plan (`docs/plans/2026-12-13-shellcheck-ci-macos-366.md`) is committed, the branch already contains `origin/main`, and no task is started. The overlap check found a new overlap with #379, which planned after this plan did. Q1 asks how to coordinate; the tasks start once it is answered.
+Round 1. The plan (`docs/plans/2026-12-13-shellcheck-ci-macos-366.md`) is committed, the branch already contains `origin/main`, and no task is started. Q1 (overlap with #379) is answered: proceed and coordinate. Tasks run through `superpowers:subagent-driven-development` on the `sonnet` subagent model.
 
 ## Questions
 
@@ -21,6 +21,7 @@ The overlap check printed three lines against #379, and this one question covers
 **Options:** proceed and coordinate: implement as planned and the second to merge re-runs the three commands above (recommended) · sequence after #379: implement Task 3 once it has merged · re-scope: drop the `codeo` template fixes from this issue.
 
 **Answer:**
+Proceed and coordinate with #379 (as recommended, matching #379's Q5) — edits don't collide, and whoever merges second resolves the embedded man page and manifest stamps mechanically via `bash tools/man-embed.sh`, `bash scripts/containers.sh --stamp`, and `bash scripts/containers.sh --force`.
 
 ## Notes
 
