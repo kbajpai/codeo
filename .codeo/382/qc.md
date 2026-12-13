@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is written and goes back to `/codeo:implement`: one key-loss path left open in `serve install`, one advice message and several pages that now say something untrue. Nothing is open for the engineer.
+Round 2 is written and goes back to `/codeo:implement`: a controller that lost `serve.conf` reads as a worker, and two pages repeat advice the code no longer gives. Nothing is open for the engineer.
 
 ## Questions
 
@@ -71,6 +71,57 @@ No issue was filed for this pass.
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 2 — 2026-12-13
+
+Graded base: 25240bf53fecada62a56d5bf218809947c7c6fb1
+The branch already contained origin/main (the merge `175fa08` of #364's changes was made by `/codeo:implement`, which resolved `docs/troubleshooting.md`'s entry count to 43).
+
+**Commands and output.**
+- `sync-main.sh --abort-on-conflict`: exit 0, `sync-main: the branch already contains origin/main`.
+- `overlap.sh 382`: nothing, exit 0. `overlap.sh --outside 382`: `docs/quickstart.md`, exit 0. Plan round 1 only, so the rule makes it non-blocking; see F10.
+- `scope.sh origin/main HEAD`: `suite.shell=true` (unclassified paths: the templates, the manifest, `changelog.d/382.md`, the dossiers).
+- Build (`true`, suite `shell`): exit 0.
+- Suite `shell` (`bash tests/run.sh`, whole, not parallel): `all cases passed`, `suite-exit=0`.
+- `bash scripts/containers.sh --check`: every file `ok`, `containers-exit=0`. `bash tools/man-embed.sh --check`: `man-exit=0`.
+- No invariants file and no overlay rules (`overlay.sh qc invariants-extra` and `wiki-rules` exit 3); no shared environment, so no environment block.
+
+**Criteria.**
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | `install` on an enrolled worker exits 1, touches nothing, explains removal | met | `t_install_refuses_on_a_worker`, `t_install_refuses_on_a_worker_whose_serve_conf_is_gone` |
+| 2 | `authorize` on a controller exits 1, touches nothing | met | `t_authorize_refuses_on_a_controller` |
+| 3 | `authorize` on a worker with another key exits 1, touches nothing; same key and name idempotent | met | `t_authorize_refuses_another_key_on_a_worker`, `t_authorize_same_key_and_name_on_a_worker_changes_nothing` |
+| 4 | `add`, `remove`, `hosts`, `home`, `go`, `done` on a worker exit 1 and direct to the controller | met | `t_add_remove_and_hosts_refuse_on_a_worker`, `t_home_go_and_done_refuse_on_a_worker` |
+| 5 | `check` on a healthy worker prints `role: worker (<name>)`, exit 0, no home container or volume needed | met | `t_check_on_a_healthy_worker` |
+| 6 | Removing a worker (`remove`, or `uninstall` without `gh`/Docker) returns the host to unconfigured | met | `t_uninstall_on_a_worker_needs_neither_gh_nor_docker`, `t_deauthorize_of_the_last_key_returns_a_worker_to_unconfigured` |
+| 7 | Legacy controller and worker files recognised; controller stays in rotation as `local` | met | `t_legacy_serve_conf_shapes_get_their_role` |
+| 8 | Tests cover transitions, refusals, legacy detection, `check` for both roles; three commands pass | met | suite exit 0, `containers.sh --check` exit 0, `man-embed.sh --check` exit 0 |
+
+**Round 1's findings.** F2, F3 and F4 are fixed and read true on the pages named (F2 (blocking in round 1) — fixed by `1154b2b` in the code message, the test and `docs/setting-up.md`, but two more pages repeat the old advice: F12; F3 (blocking in round 1) — fixed by `1154b2b`; F4 (blocking in round 1) — fixed by `1154b2b`). F1 (blocking in round 1) — fixed by `1154b2b` for a worker, but the fix reads a controller that lost `serve.conf` as a worker: F11.
+
+**Documentation check.** The pages touched by `1154b2b` say what the code does, and the added sentences use none of the banned words. Two pages the diff touches or should have touched still describe the old behaviour: F12.
+
+#### Review
+
+Reviewer verdict, in plain text: with fixes. Its two Important items were each checked against the code and the pages here; items 3-6 are recorded as non-blocking.
+
+- **F11 — blocking, `/codeo:implement`'s.** The no-`serve.conf` branch of `machine_role` (`codeo-serve.sh:618-626`) answers `worker` whenever `our_line_count > 0`, without looking at `serve.known_hosts`, which only `install` writes (`codeo-serve.sh:879`) and `uninstall` never removes. A controller whose `serve.conf` was lost therefore reads as `worker (unnamed)`: `install` refuses with `this host is a worker (unnamed) of another controller's pool: run codeo serve remove unnamed on that controller`, though no other controller exists; `check` prints `role: worker (unnamed)`; and `uninstall` takes the worker branch, returns before `init_names` and the volume step, and leaves `codeo-serve-<owner>` with its private key. Before the branch, `install` repaired a lost `serve.conf` (`has_line && has_volume`), and `docs/troubleshooting.md:30` still advises it. The reviewer reproduced it; I read the code and the `known_hosts` write. Root cause: the Round 1 fix for F1 (a worker with a lost `serve.conf`) gave the missing-file branch one signal, the key line, while the file's own rule for a present `serve.conf` already treats `serve.known_hosts` as the controller's mark. The test `t_install_refuses_on_a_worker_whose_serve_conf_is_gone` pins the worker reading but has no controller counterpart. The plan's Q2 answer (a legacy host is read by its signals) covers it.
+- **F12 — blocking, `/codeo:implement`'s.** `.devcontainer/README.md:456` and `docs/troubleshooting.md:29` quote the old refusal (`run codeo serve install here as <sent>, or codeo serve uninstall first`; the code prints `run codeo serve uninstall here first`), and both, with the end of `docs/troubleshooting.md:29`, still say the way out is `codeo serve install` there as the login that owns the key, which on a worker is refused and on any other host makes a controller that `add` then refuses. `docs/troubleshooting.md:30` says to run `codeo serve install` "when it reports something missing", which is refused on a worker. Round 1's F2 named only `codeo-serve.sh:909` and `docs/setting-up.md:105`; these pages carry the same advice. Verified by grep in the files above.
+- **F13 — non-blocking.** The three role readers disagree for a worker with a key line and no `serve.conf`: `codeo-serve.sh` says `worker`, `codeo` and `codeo-pool.sh` say `unconfigured`, so `codeo home`, `go`, `done` run there. `.devcontainer/README.md:424` says roles are read from `serve.conf` only. Same family as round 1's F9.
+- **F14 — non-blocking.** `codeo-pool.sh` `cmd_remove` (~466) reports a refused `deauthorize` on a host that also ran `install` as `did not answer`, and the command it prints is refused too. Documented way out: delete the line by hand.
+- **F15 — non-blocking.** An upgraded host that once installed, was uninstalled and then authorized as a worker by old code keeps `serve.known_hosts` and reads as a controller. Documented way out: `serve uninstall`, then `add`.
+- **F16 — non-blocking.** `codeo-pool.sh` help (~44) says `hosts` runs only on the controller, while it also runs on an unconfigured host (`.devcontainer/README.md:451`); `README.md:450` says `deauthorize` makes the host forget the name, but it now also deletes `serve.conf` and `docker-config` with the last key.
+- **F10 — non-blocking.** `docs/quickstart.md` is outside the plan's footprint (`overlap.sh --outside`), added by `/codeo:implement` round 2 to fix round 1's F4; the plan's round 1 does not name it. The change is right; the footprint is the plan's, and only a plan round 2 could add it, so it is recorded, not routed.
+- Carried from rounds before (non-blocking, already recorded): F5-F9 of round 1 and the deferred minors in `implement.md`.
+
+No issue was filed for this pass.
+
+**Routing.** F11 is a defect in the code `/codeo:implement` wrote in round 2 (a worker/controller reading with one signal); F12 is text the change left untrue. Both are `/codeo:implement`'s; the plan was right.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-13 — round 1: back to implement (F1-F4 blocking) · cost: codeo 1.1.1 · 13m · opus-5-5 326k in + 5.3M cached / 28k out · sonnet-5-5 195k in + 1.3M cached / 6k out · time: model 11m05s · tools 1m59s · network 0m00s · engineer 0m00s · idle 0m00s · wall 13m04s · on linux-x86_64
+- 2026-12-13 — round 2: back to implement (F11, F12 blocking) · cost: codeo 1.1.1 · 13m · opus-5-5 310k in + 4.1M cached / 25k out · sonnet-5-5 191k in + 2.1M cached / 6k out · time: model 12m40s · tools 0m05s · network 0m00s · engineer 0m00s · idle 0m00s · wall 12m45s · on linux-x86_64
