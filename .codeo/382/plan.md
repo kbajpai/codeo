@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2, after the send-back from `qc.md` round 4 (F22: a controller that reads as an unnamed worker). Q9 and Q10 are open; nothing is drafted until they are answered. Whatever the answers, the new footprint adds `docs/quickstart.md`, which the branch already changed.
+Round 2 is planned (Tasks 8-10 in `docs/plans/2026-12-13-host-pool-roles-382.md`, unstaged) and Q1-Q10 are answered. Nothing is open; the next step is `/codeo:implement`.
 
 ## Questions
 
@@ -233,15 +233,6 @@ Calls made without asking; say so under any answer above if one is wrong.
   again once the footprint is written. #381 and #383 are not in flight.
 - No shared environment is configured, and the `skill` exclusive resource is not touched.
 
-### Footprint
-
-```
-files:      templates/containers/.devcontainer/**, .devcontainer/codeo, .devcontainer/codeo-serve.sh, .devcontainer/codeo-pool.sh, .devcontainer/codeo.1, .devcontainer/README.md, templates/containers.manifest, tests/serve.test.sh, tests/codeo-pool.test.sh, tests/codeo-command.test.sh, tests/codeo-help.test.sh, docs/troubleshooting.md, docs/uninstalling.md, docs/setting-up.md, docs/quickstart.md, changelog.d/382.md, docs/plans/2026-12-13-host-pool-roles-382.md
-wiki:       none
-exclusive:  none
-sequenced:  beside #364 — docs/setting-up.md (Q5); beside #364 — docs/troubleshooting.md (Q6); beside #372 — docs/troubleshooting.md (Q7); beside #377 — docs/troubleshooting.md (Q8)
-```
-
 ## Outcome
 
 | | |
@@ -264,9 +255,37 @@ sequenced:  beside #364 — docs/setting-up.md (Q5); beside #364 — docs/troubl
 
 **Intake questions resolved:** none; `init.md` left none open.
 
+### Round 2 — 2026-12-13
+(send-back from qc.md round 4)
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-13-host-pool-roles-382.md`, its `## Round 2` section (Tasks 8-10; unstaged, approved) |
+| Shape | three tasks appended to the existing executable plan, with a Mermaid flowchart of what `install` does on an unnamed worker; no separate reference doc |
+| Result | a controller whose `serve.conf` has no name (installed before the pool, or a first `install` that died after the key) is completed by `install` and cleaned by `uninstall`; three untrue statements from round 4 are corrected |
+
+**Decisions.**
+- Q9 (a): the reading in `machine_role` does not change (a key line with no name is `worker (unnamed)`, since reading it as unconfigured lets `install` drop a real controller's key). `install` writes `serve.conf` with `role=controller` before the volume and the key line; on an unnamed worker it reads the `codeo-serve-<owner>` volume, which only a controller holds the private key on, and completes the install when the key is there, else refuses with advice that works (`uninstall`, then `install`). `uninstall` on an unnamed worker also clears the volume, and exits 0 without `gh` or Docker. `check` gives the same advice. Rejected: (b) always refusing, which gives a half-installed controller a new key; (c) accepting the limit, which QC graded blocking.
+- Q10 (a): the `serve remove` warning, the README's `sync` entry and its missing-`serve.conf` and login-mismatch sentences are corrected. Left out for triage: a command that removes one foreign key from a controller (F23, F17), a worker `check` without `gh` (F26), and a legacy `name=box1` with a stale `serve.known_hosts` (F17).
+- `codeo-pool.sh` and the dispatcher keep reading `serve.conf` alone.
+
+**Documentation the round changes:** `.devcontainer/README.md`, `docs/troubleshooting.md`, `docs/uninstalling.md`, `docs/quickstart.md` only if it repeats the old advice. No wiki module.
+
+**Intake questions resolved:** none.
+
+### Footprint
+
+```
+files:      templates/containers/.devcontainer/**, .devcontainer/codeo, .devcontainer/codeo-serve.sh, .devcontainer/codeo-pool.sh, .devcontainer/codeo.1, .devcontainer/README.md, templates/containers.manifest, tests/serve.test.sh, tests/codeo-pool.test.sh, tests/codeo-command.test.sh, tests/codeo-help.test.sh, docs/troubleshooting.md, docs/uninstalling.md, docs/setting-up.md, docs/quickstart.md, changelog.d/382.md, docs/plans/2026-12-13-host-pool-roles-382.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #364 — docs/setting-up.md (Q5); beside #364 — docs/troubleshooting.md (Q6); beside #372 — docs/troubleshooting.md (Q7); beside #377 — docs/troubleshooting.md (Q8)
+```
+
 ## Log
 
 - 2026-12-13 — Q1-Q4 raised · cost: codeo 1.1.1 · 2m · fable-5-2 125k in + 1.4M cached / 13k out · time: model 2m13s · tools 0m06s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m19s · on linux-x86_64
 - 2026-12-13 — plan approved, written to docs/plans/2026-12-13-host-pool-roles-382.md; overlaps raised, Q5-Q8 · cost: codeo 1.1.1 · 6m · sonnet-5-5 189k in + 2.1M cached / 33k out · time: model 3m21s · tools 0m26s · network 0m00s · engineer 2m18s · idle 0m00s · wall 6m05s · on linux-x86_64
 - 2026-12-13 — planned: docs/plans/2026-12-13-host-pool-roles-382.md · cost: codeo 1.1.1 · 9m · sonnet-5-5 194k in + 2.8M cached / 37k out · time: model 4m00s · tools 0m21s · network 0m00s · engineer 4m08s · idle 0m00s · wall 8m29s · on linux-x86_64
 - 2026-12-13 — Q9-Q10 raised (send-back from qc.md round 4) · cost: codeo 1.1.1 · 1m · fable-5-2 152k in + 505k cached / 6k out · time: model 1m08s · tools 0m03s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m11s · on linux-x86_64
+- 2026-12-13 — planned round 2: docs/plans/2026-12-13-host-pool-roles-382.md (Tasks 8-10) · cost: codeo 1.1.1 · 2m · sonnet-5-5 173k in + 1.9M cached / 13k out · time: · time: model 1m26s · tools 0m15s · network 0m00s · engineer 0m25s · idle 0m00s · wall 2m06s · on linux-x86_64
