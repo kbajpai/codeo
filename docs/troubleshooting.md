@@ -9,7 +9,7 @@ The entries are in three groups. *During a workflow* covers what stops a step wh
 ## During a workflow
 
 <details>
-<summary>During a workflow (40 entries)</summary>
+<summary>During a workflow (42 entries)</summary>
 
 **A role-guard refusal.** The skill guard is the project's own: it is this project's role check, run at the start of each skill. A plain `/codeo:setup` project has none, and `/codeo:setup --containers` installs `.devcontainer/scripts/role.sh` and the role-guard overlays, so such a project can be refused. If you meet a refusal, you are in a project that has added the guard; [docs/home-checkout.md](home-checkout.md) and [.devcontainer/README.md](../.devcontainer/README.md#roles-and-the-guard) describe it. To add a guard to your own project, see [Adopting the guard in your project](home-checkout.md#adopting-the-guard-in-your-project).
 
@@ -52,6 +52,18 @@ The plugin also ships an edit guard, `hooks/home-guard.sh` (registered in `hooks
 - **Symptom.** A request from the home container (`start`, `status` or `holds`) is refused with `serve: no login recorded: run codeo serve install`, or `codeo serve check` exits 1 with `serve.conf login: no login recorded; run codeo serve install` or `serve.conf login: records <login> but gh says <login>; run codeo serve install`.
 - **Cause.** A request names the container for the login `codeo serve install` recorded as `owner=` in `serve.conf`, read from `gh` when `install` ran, not the login `gh` answers; `sshd` sessions often cannot reach `gh`'s credentials. `serve.conf` has no login, or the host's `gh` login changed after `install`.
 - **Fix.** On the host, run `codeo serve install` again, then `codeo serve check`. `check` itself needs `gh` signed in on the host: without it, it stops with `cannot tell who you are: gh could not answer. Sign in with gh auth login; on a macOS host reached over ssh the token must not sit in the locked login keychain (gh auth login --insecure-storage)`.
+
+**`serve: this host is a worker …` or `serve: this host is the controller …`.** This applies to a host that runs the host service or is a pool host.
+
+- **Symptom.** `codeo serve install`, `authorize` or `deauthorize` exits 1 with one of `serve: this host is a worker (<name>) of another controller's pool: run codeo serve remove <name> on that controller, or codeo serve uninstall here, before codeo serve install`, `serve: this host is the controller: it cannot also be a pool worker; run codeo serve uninstall here first`, `serve: this host is already a worker for another controller's key: …`, `serve: this host is already in the pool as <name>: run codeo serve remove <name> on the controller first`, `serve: bad name: local is reserved for the controller` or `serve: this host is the controller: deauthorize is for workers; run codeo serve uninstall to remove the service here`. `codeo serve check` prints `role: worker (<name>)` or `role: controller`, and on a controller it can fail with a second `codeo-serve` line in `authorized_keys`.
+- **Cause.** A pool has one controller; every other host is a worker. A host that `codeo serve add` enrolled is a worker and cannot run `install`; a host that ran `install` is the controller and cannot be enrolled as a worker, given a second key or a new name. The refusal writes nothing. A second `codeo-serve` line on a controller is another controller's key, left by an `authorize` that an older `codeo` accepted; `check` reports it and nothing removes it.
+- **Fix.** To make a worker a controller, run `codeo serve remove <name>` on its controller, or `codeo serve uninstall` on the worker (it needs neither `gh` nor Docker and prints the `remove` to run on the controller), then `codeo serve install`. To make the controller a worker, run `codeo serve uninstall` on it first, then `codeo serve add` from the other controller. For a name change, run `codeo serve remove <name>` on the controller, then `codeo serve add` again. For the second line, open `~/.ssh/authorized_keys`, delete the `codeo-serve` line that `check` names as not this host's own key, and run `codeo serve check` again.
+
+**`codeo: home|go|done: this host is a worker …`, or `pool: this host is a worker …`.** This applies to a pool host.
+
+- **Symptom.** `codeo home`, `codeo go <N>` or `codeo done <N>` prints `codeo: <command>: this host is a worker (<name>); run codeo <command> on the controller`, or `codeo serve add`, `remove` or `hosts` prints `pool: this host is a worker (<name>): run codeo serve <verb> on the controller`, and exits 1. `codeo serve add` and `remove` on a host with no `serve.conf` print `pool: this host is not a controller: run codeo serve install here first`.
+- **Cause.** `add`, `remove`, `hosts`, `home`, `go` and `done` run only on the controller. The host is a worker because `codeo serve add` ran `authorize` on it. On macOS the refusal comes before the keychain check.
+- **Fix.** Run the command on the controller. To use this host as a controller instead, take it out of the pool (`codeo serve remove <name>` on the controller, or `codeo serve uninstall` here) and run `codeo serve install`. `codeo issue`, `shell`, `rm`, `list` and `open` run on a worker.
 
 **A finished issue that `codeo done` will not remove.** This applies to a project with containers.
 
