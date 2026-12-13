@@ -649,7 +649,7 @@ t_check_on_a_worker_without_a_name() {
     worker_fixture box1 AAAAPOOLKEY1
     printf 'owner=tester\nrole=worker\n' >"$scratch/ihome/serve.conf"
     inst check
-    [[ "$rc" == 1 && "$out" == *"serve.conf name: missing; run codeo serve add from the controller"* ]] || fail "rc=$rc out=$out"
+    [[ "$rc" == 1 && "$out" == *"serve.conf name: missing; run codeo serve remove <name>, then codeo serve add, on the controller"* ]] || fail "rc=$rc out=$out"
     [[ "$out" == *"role: worker (unnamed)"* ]] || fail "role line: $out"
 }
 
@@ -657,10 +657,10 @@ t_check_on_a_worker_with_another_login() {
     worker_fixture box1 AAAAPOOLKEY1
     sed 's/^owner=.*/owner=alice/' "$scratch/ihome/serve.conf" >"$scratch/ihome/serve.conf.tmp" && mv "$scratch/ihome/serve.conf.tmp" "$scratch/ihome/serve.conf"
     inst check
-    [[ "$rc" == 1 && "$out" == *"serve.conf login: records alice but gh says tester; run codeo serve uninstall here, then codeo serve add from the controller"* ]] || fail "rc=$rc out=$out"
+    [[ "$rc" == 1 && "$out" == *"serve.conf login: records alice but gh says tester; run codeo serve uninstall here, then codeo serve remove box1 and codeo serve add on the controller"* ]] || fail "rc=$rc out=$out"
     sed '/^owner=/d' "$scratch/ihome/serve.conf" >"$scratch/ihome/serve.conf.tmp" && mv "$scratch/ihome/serve.conf.tmp" "$scratch/ihome/serve.conf"
     inst check
-    [[ "$rc" == 1 && "$out" == *"serve.conf login: no login recorded; run codeo serve add from the controller"* ]] || fail "no login: rc=$rc out=$out"
+    [[ "$rc" == 1 && "$out" == *"serve.conf login: no login recorded; run codeo serve remove box1, then codeo serve add, on the controller"* ]] || fail "no login: rc=$rc out=$out"
 }
 
 t_check_on_a_controller_prints_its_role_and_keeps_every_check() {

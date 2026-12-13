@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 47
+# codeo-template: 48
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -1050,14 +1050,14 @@ cmd_check() {
     elif has_line; then echo "authorized_keys line: present"; else echo "authorized_keys line: missing"; ok=1; fi
     if [[ -f "$conf" ]]; then echo "serve.conf: present"; else echo "serve.conf: missing"; ok=1; fi
     if [[ "$role" == worker && -z "$n" ]]; then
-        echo "serve.conf name: missing; run codeo serve add from the controller"
+        echo "serve.conf name: missing; run codeo serve remove <name>, then codeo serve add, on the controller"
         ok=1
     fi
     if [[ -f "$conf" ]]; then
         local recorded gh_login fix="run codeo serve install" nofix="run codeo serve install"
         if [[ "$role" == worker ]]; then
-            fix="run codeo serve uninstall here, then codeo serve add from the controller"
-            nofix="run codeo serve add from the controller"
+            fix="run codeo serve uninstall here, then codeo serve remove ${n:-<name>} and codeo serve add on the controller"
+            nofix="run codeo serve remove ${n:-<name>}, then codeo serve add, on the controller"
         fi
         recorded=$(conf_value owner)
         gh_login=$caller_login
