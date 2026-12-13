@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 1, Q1-Q7 answered by the engineer in the conversation (recorded under each question). The one-time SC1007 scan found no typo. The draft is `.codeo/366/plan-draft.md` (8 tasks), awaiting the engineer's approval; nothing is open.
+Plan approved by the engineer and written (unstaged) at `docs/plans/2026-12-13-shellcheck-ci-macos-366.md`; the footprint is committed. The overlap check found #367, which has since planned and touches six of the same paths. Q8 asks how to coordinate; the `## Outcome` is written once it is answered.
 
 ## Questions
 
@@ -118,6 +118,15 @@ gets its own issue (recommended) · the curated list; fix every failure in this 
 **Answer:**
 Curated list (tests/mac-check.sh suites under Homebrew bash >= 4.3, plus serve-portable, cmd-mode, host, install, and a /bin/bash 3.2 syntax check on host scripts); any suite that fails on macOS for an outside reason leaves the list and gets its own /codeo:issue.
 
+### Q8 — #367 (`feat/367-use-gtimeout-fallback-across-all`, kbajpai, at `plan`) changes the same files: proceed beside it, wait for it, or re-scope?
+
+The overlap check printed six lines against #367, and this one question covers all six: `glob:.devcontainer/codeo`, `glob:.devcontainer/codeo-serve.sh`, `glob:scripts/doctor.sh`, `glob:templates/containers.manifest`, `glob:templates/containers/.devcontainer/codeo`, `glob:templates/containers/.devcontainer/codeo-serve.sh`.
+
+**Why it matters:** both plans edit the `codeo` and `codeo-serve.sh` templates, their rendered copies, `scripts/doctor.sh` and `templates/containers.manifest`. The line edits are far apart (this plan: `codeo` lines 103, 910, 1002, 1279, 1899, 2990; `codeo-serve.sh` 260 and 447; `doctor.sh` 575-753), so a text merge should be clean. Both bump the template stamps, so whichever merges second hits a conflict in the manifest and the stamp lines, fixed by re-running `bash tools/man-embed.sh`, `bash scripts/containers.sh --stamp` and `bash scripts/containers.sh --force`. Waiting for #367 removes that, but holds Task 3 (and with it Task 4, 5's green `tests`) until #367 is built, graded and merged. Re-scoping would drop the template and `doctor.sh` fixes from this issue, which leaves the gate failing on them.
+**Options:** proceed and coordinate: this plan implements as written and the second to merge re-runs the three commands above (recommended) · sequence after #367: implement Task 3 once #367 has merged · re-scope: drop the `codeo`, `codeo-serve.sh` and `doctor.sh` fixes and give them to #367.
+
+**Answer:**
+
 ## Notes
 
 - Baseline, shellcheck 0.11.0 with `-x --severity=warning`: `scripts/` 65, `.devcontainer/` 35,
@@ -149,3 +158,4 @@ _Pending — written at the hand-off._
 
 - 2026-12-13 — Q1-Q7 raised · cost: codeo 1.1.1 · 5m · fable-5-2 78k in + 872k cached / 6k out · time: model 1m12s · tools 3m28s · network 0m00s · engineer 0m00s · idle 0m00s · wall 4m40s · on linux-x86_64
 - 2026-12-13 — Q1-Q7 answered; draft written, awaiting approval · cost: codeo 1.1.1 · 21m · fable-5-2 88k in + 1.2M cached / 12k out · sonnet-5-5 140k in + 1.8M cached / 35k out · time: model 5m42s · tools 6m53s · network 0m00s · engineer 8m38s · idle 0m00s · wall 21m13s · on linux-x86_64
+- 2026-12-13 — plan approved and written; Q8 raised (overlap with #367) · cost: codeo 1.1.1 · 25m · fable-5-2 88k in + 1.2M cached / 12k out · sonnet-5-5 146k in + 2.6M cached / 40k out · time: model 6m13s · tools 7m13s · network 0m00s · engineer 11m53s · idle 0m00s · wall 25m19s · on linux-x86_64
