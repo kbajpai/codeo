@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Explored and brainstormed; nothing is drafted yet. Three questions (Q1-Q3) decide where the diagnostic log lives, what is redacted, and whether any skill text changes. Each carries a recommendation, so `as recommended` is a full answer. The plan is drafted once they are answered.
+Q1-Q3 answered (all option (a)); no follow-up raised. The plan is drafted at `.codeo/373/plan-draft.md` and waits at the review gate.
 
 ## Questions
 
@@ -21,6 +21,7 @@ Explored and brainstormed; nothing is drafted yet. Three questions (Q1-Q3) decid
 - **(c) One fixed file under the repository's state, `.codeo/agy-unusable.log`, overwritten by each failure.** Easy to find and never piles up, but it puts agy's raw answer (which can quote the diff or the committed tree) inside the checkout, needs an ignore rule so it is never committed, and the input guard and `export_copy` already treat `.codeo` as off limits.
 
 **Answer:**
+(a) A file of its own in `${TMPDIR:-/tmp}` (`codeo-agy-unusable.XXXXXX`, mode 600), outside the repo, never deleted by codeo (the system's temp cleaning, or the engineer, removes it).
 
 ### Q2 — Which redaction rules apply, and what does "sensitive paths" mean?
 
@@ -31,6 +32,7 @@ Explored and brainstormed; nothing is drafted yet. Three questions (Q1-Q3) decid
 - **(c) As (a), and every absolute path is replaced by its base name.** Hides the most, and makes the log much harder to use for the diagnosis it exists for.
 
 **Answer:**
+(a) Copy the #371 rules from `codeo-track.sh` into `review.sh` (with a parity test), add the four Google credential forms (`ya29.`, `1//`, `AIza`, and `accounts.google.com/o/oauth2` query strings), and replace `$HOME` with `~` (guarding against an empty or `/` `$HOME` so it does not rewrite bare slashes).
 
 ### Q3 — Is the log's path part of the one `codeo: agy not run:` line, and do the skills' texts change?
 
@@ -41,6 +43,7 @@ Explored and brainstormed; nothing is drafted yet. Three questions (Q1-Q3) decid
 - **(c) As (a) or (b), and each calling skill's text says to tell the engineer where the log is.** Seven skills edited and seven `skill:<name>` leases taken.
 
 **Answer:**
+(a) Include `; log: <path>` inside the single `codeo: agy not run:` stderr line, with no skill text changes.
 
 ## Notes
 
