@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 finished. The engineer's Task 9 run on a Mac (Darwin arm64, bash 5.3.20, jq-1.7.1-apple) failed three patterns on BSD `wc -l` padding; round 2 fixes them (commit 991a37f) and the whole `bash tests/run.sh` exits 0 on Linux. Next: the engineer runs `bash tests/mac-check.sh` on the Mac again, then `/codeo:qc`.
+Round 3 finished: QC round 1 is answered (F1, F2; commits bb7c007, b8fdd3d), and the whole suite passes. Next: the engineer re-runs `bash tests/mac-check.sh` on the Mac, then `/codeo:qc`. Earlier: round 2 finished. The engineer's Task 9 run on a Mac (Darwin arm64, bash 5.3.20, jq-1.7.1-apple) failed three patterns on BSD `wc -l` padding; round 2 fixes them (commit 991a37f) and the whole `bash tests/run.sh` exits 0 on Linux. Next: the engineer runs `bash tests/mac-check.sh` on the Mac again, then `/codeo:qc`.
 
 ## Questions
 
@@ -50,7 +50,27 @@ None.
 
 **Follow-ups, not in this issue (unfiled).** The same unpadded `wc` pattern exists outside the covered files: `tests/init.test.sh:158`, `tests/containers.test.sh:638`, `tests/skills.test.sh:101`, `tests/manpage.test.sh:161-170` and `scripts/spec-tests.sh:130,164` (`wc -c`; check whether the value is compared as a string or printed). The padding stub is in `make_bsd_stubs`, so a later issue can point the other suites at it. Also `tools/pins.sh` has no `shasum` fallback (as in round 1).
 
+### Round 3
+
+2026-12-13
+(send-back from qc.md round 1)
+
+QC round 1 sent the change back on two blocking findings; both were reproduced here before any code changed.
+
+**F1 — release dropped the executable bit (fixed, commit `bb7c007`).** `move_versions` edited through `sed … > f.new && mv`, which creates the file at the umask mode, so `prepare` would turn the tracked 100755 launcher template into 644 and `chmod --reference` in `tools/man-embed.sh` and `scripts/containers.sh` would copy that to the rendered launcher on Linux. `tools/release.sh` has a `keep_mode` helper (`cat new > target && rm -f new`) used at every temp-file edit: `set_key` (plugin.json and the config), the `del(.plugin.sha)` edit and both `sed` edits. No `mv` is left, and each site removes its `.new` file on failure. Failing first: the new `prepare_keeps_the_file_modes` case in `tests/release.test.sh` showed `mode change 100755 => 100644` on the old code; it checks the mode through git, not only `-x`.
+
+**F2 — impossible ISO times were accepted (fixed, `bb7c007`).** `time_epoch_of_iso` in `lib/time.sh` now round-trips through `time_iso_of_epoch`, as `time_epoch_of_date` does, so `2026-02-30T00:00:00Z`, `2025-02-29` and `…T23:59:60Z` are refused; a valid leap day is still accepted. New cases in `tests/portable-time.test.sh` failed first, and `tests/intake-lease.test.sh` has `steal_reads_an_impossible_since_as_no_sign_of_life` (a `since:` of 2099-02-30 reads as "no sign of life recorded"), which failed on the old code.
+
+**F5 items taken.** `time_iso_of_epoch` accepts negative epochs, so pre-1970 dates validate (`1969-12-31` is -86400). jq 1.8.1 cannot read the two seconds before 1970 (`…23:59:58Z`, `…23:59:59Z`), and those stay refused; no call site can reach them. A year-1 assertion was dropped in `b8fdd3d` because jq's year formatting below 1000 is platform dependent. The `die` inside `sha256_of_stdin` runs in a `$(…)` subshell and can print two messages; left as it is.
+
+**Not taken.** F3 (shellcheck is not clean at base; no new findings kinds) is the issue's wording, not code. F4: `docs/release-checklist.md:202-204` says `prepare` runs `xargs sha256sum > SHA256SUMS`, which no longer describes `write_sums`. The plan names no documentation page and the footprint does not list that page, so editing it needs a `/codeo:plan` round; it is recorded for the engineer to decide (plan round, or its own issue).
+
+**Build result:** the suite's build (`true`) exits 0. The whole `bash tests/run.sh` printed `all cases passed` (exit 0) on `bb7c007`; after `b8fdd3d`, which only removes one assertion, `portable-time` and `gnu-free` were re-run and pass. Review of the round: no Critical or Important findings.
+
+**BSD evidence.** The engineer's `bash tests/mac-check.sh` on the Mac has not been run on this round. jq 1.7.1-apple on the Mac is the first run of the new negative-epoch and round-trip code on BSD.
+
 ## Log
 
 - 2026-12-12 — implemented: plan tasks 1-8 (Task 9 pending the engineer's Mac run) · cost: codeo 1.1.1 · 136m · sonnet-5-5 1.2M in + 35.5M cached / 163k out · time: model 108m23s · tools 0m36s · network 0m00s · engineer 27m28s · idle 0m00s · wall 136m27s · on linux-x86_64
 - 2026-12-12 — round 2: BSD wc padding fix after the Mac run (commit 991a37f) · cost: codeo 1.1.1 · 197m · sonnet-5-5 1.5M in + 43.2M cached / 192k out · time: model 145m41s · tools 0m40s · network 0m00s · engineer 50m40s · idle 0m00s · wall 197m01s · on linux-x86_64
+- 2026-12-13 — round 3: QC send-back, F1 file mode kept in release.sh, F2 impossible ISO times refused (commits bb7c007, b8fdd3d) · cost: codeo 1.1.1 · 50m · sonnet-5-5 246k in + 6M cached / 30k out · time: model 35m15s · tools 10m50s · network 0m00s · engineer 4m07s · idle 0m00s · wall 50m12s · on linux-x86_64
