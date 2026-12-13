@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-The plan is drafted in `.codeo/367/plan-draft.md` (a working file, not committed) and is at the review gate, waiting for the engineer to approve it, ask for changes or reject it. No question is open. After approval the plan is written to `docs/plans/2026-12-13-gtimeout-fallback-remaining-367.md` and the footprint is checked with `overlap.sh`.
+Plan approved by the engineer and written to `docs/plans/2026-12-13-gtimeout-fallback-remaining-367.md` (left unstaged). Nothing is open; the next step is `/codeo:implement`.
 
 ## Questions
 
@@ -24,6 +24,20 @@ None.
 - 2026-12-13 — `engineering:system-design` and `engineering:architecture` were not used: no new component or technology choice, and the plugin is not installed here.
 - 2026-12-13 — footprint draft compared with `inflight.sh --except 367`: #366 (`feat/366-run-shellcheck-ci-add-macos`, kbajpai) is at `init` with no footprint and `changed: none`, so there is nothing to compare yet and no overlap question. It may later touch the same scripts to clear shellcheck findings; `overlap.sh` runs again at the hand-off.
 
+## Outcome
+
+**Plan file:** `docs/plans/2026-12-13-gtimeout-fallback-remaining-367.md` — an implementation plan, five tasks, no separate reference doc.
+
+**Decisions.** Reuse `codeo_timeout_bin` (landed by #355), leaving `lib/env.sh` and `scripts/review.sh` unchanged. The five plugin-side sites (`doctor.sh` plugin-allow and wiki, `wiki.sh` `net_git`, `live.sh` `bounded`, `hooks/live-signal.sh`) take their binary from it; the hook sources `lib/env.sh` only in its no-lock branch and runs unbounded if that fails. The three standalone scripts (`codeo-serve.sh` `git_t`, `codeo` `upd_git`, `install.sh` `remote_git`) carry one identical bash 3.2 inline lookup; the two templates are re-stamped and the manifest rewritten. Each site gets a gtimeout-only, a neither and a prefers-`timeout` test case.
+
+**Rejected.** A new helper (one exists); an inline copy in the hook (a second list inside the plugin); sourcing a shared file from the standalone scripts (`install.sh` is piped from `curl`, the others are installed alone); a bash watchdog as a third fallback (the issue asks for the existing unbounded fallback); touching `.devcontainer/scripts/plugins.sh` (container-only, and the issue rules out new bounds).
+
+**Documentation the plan changes.** `docs/handoff.md` (the hosted-session lock take, `timeout 8`) and `changelog.d/367.md`. No wiki module.
+
+**Intake questions resolved.** The open point at intake, whether #355 had landed, is answered: it has (`42175dc`).
+
+**Shellcheck.** The touched scripts carry 47 findings on `main`, so the plan's closing check is no finding on a line this branch adds or changes.
+
 ### Footprint
 
 ```
@@ -33,10 +47,7 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-13 — draft at the review gate: `.codeo/367/plan-draft.md`, no questions raised; `engineering:*` skills unavailable · cost: codeo 1.1.1 · 5m · fable-5-2 145k in + 1.9M cached / 30k out · time: model 4m20s · tools 0m26s · network 0m00s · engineer 0m00s · idle 0m00s · wall 4m46s · on linux-x86_64
+- 2026-12-13 — planned: docs/plans/2026-12-13-gtimeout-fallback-remaining-367.md · cost: codeo 1.1.1 · 7m · fable-5-2 150k in + 2.4M cached / 33k out · sonnet-5-5 141k in + 20k cached / 628 out · time: model 5m09s · tools 0m19s · network 0m00s · engineer 1m41s · idle 0m00s · wall 7m09s · on linux-x86_64
