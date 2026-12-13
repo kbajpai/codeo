@@ -2,7 +2,8 @@
 # Tells /codeo:triage which finished dossiers it has not read yet, and writes the ledger rows that record it has.
 #
 #   triage-scan.sh list        one issue number per line, ascending: the done/<N> directories on origin/<baseBranch>
-#                              with no `scan:<N>` row in the triage ledger (intake tip plus the local copy)
+#                              with no `scan:<N>` row in the triage ledger (intake tip plus the local copy), plus
+#                              those that have a row but an open fingerprint (so an undecided item is never hidden)
 #   triage-scan.sh scanned     one issue number per line, ascending: every `scan:<N>` row of origin/codeo/intake's
 #                              ledger alone (what is pushed; the local copy is not read)
 #   triage-scan.sh open        one issue number per line, ascending: issues with an open fingerprint (`qc:<N>:...`
@@ -103,5 +104,10 @@ fi
 
 git rev-parse -q --verify "refs/remotes/origin/$base" >/dev/null || die "no origin/$base"
 done_numbers=$(git ls-tree -d --name-only "origin/$base" -- "$state_rel/done/" | sed -n 's|.*/\([0-9][0-9]*\)$|\1|p' | LC_ALL=C sort -u)
-# comm needs lexical order on both sides; the result is put back in numeric order.
-comm -23 <(printf '%s\n' "$done_numbers" | sed '/^$/d') <(scanned_numbers union) | sort -n
+# comm needs lexical order on both sides; the result is put back in numeric order. A dossier with a scan row is still
+# listed while it has an open fingerprint.
+done_sorted=$(printf '%s\n' "$done_numbers" | sed '/^$/d')
+{
+    comm -23 <(printf '%s\n' "$done_sorted") <(scanned_numbers union)
+    comm -12 <(printf '%s\n' "$done_sorted") <(open_numbers union)
+} | sed '/^$/d' | sort -nu

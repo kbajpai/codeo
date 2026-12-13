@@ -171,6 +171,39 @@ set_local '| `scan:5` | x | scanned | 2026-01-14 |'
 assert_eq "scanned" "3" "$(run scanned)"
 assert_eq "list" "9" "$(run list)"
 
+case_desc="list also prints a scanned dossier with an open fingerprint"
+setup_repo intake
+for n in 10 100; do
+    mkdir -p "$REPO_WORK/.codeo/done/$n"
+    echo d > "$REPO_WORK/.codeo/done/$n/close.md"
+done
+git -C "$REPO_WORK" add -A .codeo/done
+git -C "$REPO_WORK" commit -q -m more
+git -C "$REPO_WORK" push -q origin main
+set_tip '| `scan:3` | x | scanned | 2026-01-14 |
+| `scan:9` | x | scanned | 2026-01-14 |
+| `scan:10` | x | scanned | 2026-01-14 |
+| `scan:100` | x | scanned | 2026-01-14 |
+| `qc:9:N1` | x | deferred | 2026-01-14 |
+| `qc:10:N1` | x | deferred | 2026-01-14 |
+| `implement:100:s` | x | fix named — c | 2026-01-14 |
+| `qc:77:N1` | x | deferred | 2026-01-14 |'
+assert_eq "list" $'5\n9\n10\n100' "$(run list)"
+assert_eq "open" $'9\n10\n77\n100' "$(run open)"
+
+case_desc="list drops it once a firm row exists (local, then tip)"
+set_local '| `qc:9:N1` | x | file | 2026-01-15 |'
+assert_eq "list" $'5\n10\n100' "$(run list)"
+set_tip '| `scan:3` | x | scanned | 2026-01-14 |
+| `scan:5` | x | scanned | 2026-01-14 |
+| `scan:9` | x | scanned | 2026-01-14 |
+| `scan:10` | x | scanned | 2026-01-14 |
+| `scan:100` | x | scanned | 2026-01-14 |
+| `qc:9:N1` | x | deferred | 2026-01-14 |
+| `qc:9:N1` | x | file | 2026-01-15 |'
+rm -rf "$REPO_WORK/.codeo/intake"
+assert_eq "list" "" "$(run list)"
+
 case_desc="numbers across a digit boundary are compared and ordered numerically"
 setup_repo intake
 for n in 9 10 99 100; do
