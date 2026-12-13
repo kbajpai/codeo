@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is built, reviewed task by task and as a whole branch, and the build (`true`, the `shell` suite's) passes. Nothing is open; the next step is `/codeo:qc`.
+Round 2 answers QC round 1: F1 to F7 are fixed, `origin/main` (with #408) is merged, and the build (`true`, the `shell` suite's) passes. Nothing is open; the next step is `/codeo:qc`.
 
 ## Questions
 
@@ -48,6 +48,32 @@ None.
 **Deferred minors.** The guard's `case_files` glob with no match; seed logic duplicated between `new_release_repo_scratch` and the template builder (plan-mandated); a blank line after `new_release_repo`; shellcheck notes (SC2154 for variables now defined in the libraries, SC1091 for the `source` path) with no shellcheck gate in the suite.
 **Documentation changed.** `CONTRIBUTING.md` (tests section) and `changelog.d/409.md`. No page under `docs/` moved. The plan's footprint does not list `tests/wiki-fingerprint.test.sh` and `tests/fixtures/wiki-lib.sh`.
 
+### Round 2 — 2026-12-13
+
+(send-back from qc.md round 1)
+
+Each finding was checked against the code and the plan before it was worked; all seven hold, and none needed a question. The cause of F1 was read from the pre-change `cm_sys` (`git show 56f0b67:tests/codeo-command.test.sh`), so no debugging round was needed.
+
+**Base.** `sync-main.sh` merged `origin/main` (1 commit: #408, `74e02b8`), and `also changed on main: CONTRIBUTING.md`. Re-check of that file: #408's two paragraphs sit at old line 30 and this branch's at old lines 44 and 60; the merge is clean and the merged text reads as one section. Beyond that file, #408 added `tests/weights.tsv`, `tests/run.sh --shard`, the `tests/gnu-free-<suite>.test.sh` files and `tests/ci-workflow.test.sh`; none of them names `tests/codeo-command.test.sh`, `tests/wiki.test.sh` or `tests/release.test.sh` except `tests/weights.tsv` (below) and `tests/gnu-free-release.test.sh`, which runs `tests/release.test.sh` and passes (rc 0). `overlap.sh 409` printed nothing.
+
+**What changed**
+
+- **F1** (`75439b8`): `cm_sys` is now `rm -rf "$cm_dir/sys"; cp -a "$cm_sys_shared" "$cm_dir/sys"`, so a second `cm_setup` under one name restores every tool and nests nothing. New case `t_a_second_setup_under_one_name_restores_a_removed_tool` in `tests/codeo-command.test.sh`, listed in its array: red on the old `cm_sys` (two `FAIL` lines: `cmp` missing, nested `sys-shared`), green on the fix. `t_check_failures_are_1_not_100` now reaches the `sha256sum` path in its `nosha` pass.
+- **F6** (`75439b8`): the guard case is now `t_every_file_sources_the_library_and_leaves_its_helpers_there`; it fails a file that does not source `tests/fixtures/codeo-command-lib.sh` (checked by removing the `source` line from one file: `FAIL … codeo-command-check.test.sh: does not source …`, then restored).
+- **F2, F3** (`417e641`): `CONTRIBUTING.md` now says the nested run leaves the publish cases to run once, on the checkout under test, and not again on a prepared release; that `bash tests/run.sh wiki` also runs `tests/wiki-skill.test.sh`; that the two release cases that seed a hook still build from scratch; and that a second setup under one name starts from a whole copy.
+- **F4, F5** (`417e641`): the two comments in `tests/wiki-fingerprint.test.sh` now match `plugin_copy` (no docs, no tests) and `wiki.sh` (names of ignored paths only).
+- **F7** (`417e641`): `tests/pipefail-safe.test.sh` scans `tests/fixtures/*-lib.sh` as well (clean; `all cases passed`), and `tests/fixtures/wiki-lib.sh` opens with `# shellcheck shell=bash`.
+
+**Deviation: two files outside the footprint.** `tests/weights.tsv` and `tests/pipefail-safe.test.sh` are not in the plan's footprint, and with `tests/wiki-fingerprint.test.sh` and `tests/fixtures/wiki-lib.sh` (round 1's note) `overlap.sh --outside 409` now prints four paths.
+- `tests/weights.tsv` is #408's table, merged first. It listed the three files this branch splits (`codeo-command.test.sh` 377, `wiki.test.sh` 197, `release.test.sh` 337), and CI's six shards deal files by those weights, so the table put three files at their old weight and the new files at a size-based guess. QC round 1's Q1 answer (*proceed and coordinate*) left the refresh to whichever branch merged second, and this is that branch. Entries now: `codeo-command` 32, `-rm` 32, `-update-2` 32, `-update` 31, `-check` 29, `-go-done-serve` 21, `wiki` 37, `wiki-fingerprint` 66, `release` 96, `gnu-free-release` 29. They are seconds of one file at a time on an idle machine (QC round 1's table; `gnu-free-release` timed this round), where the table's header says 8 files at once, so they are lower than their neighbours' by the load factor; the order between files is what the dealing reads.
+- `tests/pipefail-safe.test.sh`: F7 asks for the scan to cover the libraries this change moved code into; the alternative, leaving about 700 lines outside the guard, is a regression the change causes.
+Both are small and the plan's `### Footprint` is `/codeo:plan`'s to change; `/codeo:qc` classifies them.
+
+**Build.** `bash -c true` (the `shell` suite's `build`): exit 0. Checked this round, narrowly and not as grading: `tests/codeo-command.test.sh` and `tests/codeo-command-check.test.sh` (`all cases passed`), `tests/codeo-command-cases.test.sh`, `tests/pipefail-safe.test.sh`, `tests/sleep-ledger.test.sh`, `tests/run.test.sh`, `tests/ci-workflow.test.sh`, `tests/changelog.test.sh`, `tests/gnu-free-release.test.sh` (all `all cases passed`). The full suite is `/codeo:qc`'s.
+
+No issue was filed this round. The doctor and intake-lease speed-up (plan Q2) is still the engineer's to file with `/codeo:issue`.
+
 ## Log
 
 - 2026-12-13 — implemented: docs/plans/2026-12-13-speed-up-slow-test-files-409.md, tasks 1-6 and 2b · cost: codeo 1.1.1 · 118m · sonnet-5-5 854k in + 26M cached / 154k out · time: model 105m08s · tools 8m32s · network 0m00s · engineer 4m35s · idle 0m00s · wall 118m15s · on linux-x86_64
+- 2026-12-13 — round 2 (send-back from qc.md round 1): F1-F7 fixed, origin/main merged · cost: codeo 1.1.1 · 5m · sonnet-5-5 181k in + 4.3M cached / 17k out · time: model 2m14s · tools 2m31s · network 0m00s · engineer 0m00s · idle 0m00s · wall 4m45s · on linux-x86_64
