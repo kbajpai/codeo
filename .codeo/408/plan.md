@@ -71,6 +71,7 @@ Proceed and coordinate beside #409 (engineer, in the conversation, 2026-12-13).
 - *Re-scope:* drop the `CONTRIBUTING.md` task and document the new flags in `tests/run.sh`'s header only; the page stays stale until a later issue.
 
 **Answer:**
+Proceed and coordinate beside #409 (engineer, in the conversation, 2026-12-13).
 
 ## Notes
 
@@ -88,7 +89,7 @@ Decided from the issue and the code, not asked:
 files:      .github/workflows/ci.yml, tests/run.sh, tests/run.test.sh, tests/weights.tsv, tests/gnu-free.test.sh, tests/gnu-free-run.sh, tests/gnu-free-inflight.test.sh, tests/gnu-free-intake-lease.test.sh, tests/gnu-free-qc-verdict.test.sh, tests/gnu-free-dossier-check.test.sh, tests/gnu-free-release.test.sh, tests/ci-workflow.test.sh, CONTRIBUTING.md, changelog.d/408.md, docs/plans/2026-12-13-shard-ci-test-runs-408.md
 wiki:       none
 exclusive:  none
-sequenced:  beside #409 — its split of codeo-command, release and wiki tests changes the files tests/weights.tsv names; nothing shared yet (Q4)
+sequenced:  beside #409 — its split of codeo-command, release and wiki tests changes the files tests/weights.tsv names (Q4); beside #409 — both edit the Tests section of CONTRIBUTING.md, ours as a new paragraph (Q5)
 ```
 
 ## Outcome
