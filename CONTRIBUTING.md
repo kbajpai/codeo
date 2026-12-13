@@ -44,6 +44,10 @@ No test writes a system directory (`/usr/bin`, `/bin`, `/usr/sbin`, `/sbin`, `/u
 
 The isolation covers the system, global and XDG configuration: with the three variables set, git reads neither `~/.gitconfig` nor `~/.config/git/ignore`, whatever `HOME` is. `tests/live.test.sh` and `tests/sync-main.test.sh` additionally point `HOME` at a scratch directory; `tests/devcontainer.test.sh` leaves `HOME` as it is.
 
+The host command's tests are six files, `tests/codeo-command.test.sh` (core), `tests/codeo-command-rm.test.sh`, `tests/codeo-command-check.test.sh`, `tests/codeo-command-go-done-serve.test.sh`, `tests/codeo-command-update.test.sh` and `tests/codeo-command-update-2.test.sh`, which share `tests/fixtures/codeo-command-lib.sh` (not a `*.test.sh`, so `tests/run.sh` does not run it); `bash tests/run.sh codeo-command` runs all six and the guard `tests/codeo-command-cases.test.sh`. A new case goes in the file of its command and in that file's `cases=( … )` array, and the guard fails a `t_*` case that is defined but listed in no array, listed twice, or listed in two files. A helper that two files use goes in the library. The library builds the system-tool mirror once, and each case's `cm_setup` copies it with `cp -a` into its own `sys/`, so a case may remove a tool from its own copy.
+
+The wiki tests are two files, `tests/wiki.test.sh` and `tests/wiki-fingerprint.test.sh` (the `fingerprint_*` cases), sharing `tests/fixtures/wiki-lib.sh`; `bash tests/run.sh wiki` runs both. Both wiki files and `tests/release.test.sh` copy a template repository, built once per file, instead of running `git init`, commit and push per case; a case never writes to the template.
+
 A change to a test's timing is checked under load: `taskset -c 0-3 env CODEO_TEST_JOBS=8 bash tests/run.sh <pattern>` for each touched test file, 20 times, and one full-suite run the same way. Each run ends `all cases passed`.
 
 ## Changelog entries
@@ -60,6 +64,7 @@ A release is cut by the engineer, in two commands of `tools/release.sh`: `prepar
 `bash tools/release.sh publish vX.Y.Z --dry-run` runs every check without tagging.
 `docs/release-checklist.md` has the steps in order, with what each command changes and refuses.
 `tests/release.test.sh` is the script's test; `bash tests/run.sh release` runs it.
+Its nested run (`release_tests_survive_a_release`) prepares a release in a scratch repository and runs the file again there; the nested run stops before the `# ---- publish` section and prints `nested: stopped before publish`, because the outer run already ran the publish cases.
 The example versions in `README.md`, `docs/updating.md` and `tests/install.test.sh` are not moved at release time.
 
 ## The skills inventory pin
