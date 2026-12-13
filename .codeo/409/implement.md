@@ -8,11 +8,21 @@
 
 ## Where this stands
 
-Round 2 answers QC round 1: F1 to F7 are fixed, `origin/main` (with #408) is merged, and the build (`true`, the `shell` suite's) passes. Nothing is open; the next step is `/codeo:qc`.
+Round 3 answers QC round 2: F1 to F4 are fixed in `a85061a` and `401a763`, and the build (`true`, the `shell` suite's) passes. F5 waits on Q1: it asks for an edit to a page the plan does not name. F6 and F7 are `/codeo:plan`'s. The round's `## Outcome` is written when Q1 is answered.
 
 ## Questions
 
-None.
+### Q1 — Edit `docs/wiki.md` for F5, a page the plan does not name?
+
+**Why it matters:** QC round 2's F5 says `docs/wiki.md:84` names `tests/wiki.test.sh` as the file that proves agy-change detection with the stub agy. That is now untrue: the case, `fingerprint_check_names_what_agy_changed`, sits in `tests/wiki-fingerprint.test.sh` since the wiki split the engineer chose. The finding holds against the code. But the plan's documentation line says no page under `docs/` names these files, so no task names `docs/wiki.md`, and this skill does not write a page the plan does not name; `docs/wiki.md` is also outside the footprint, where only `/codeo:plan` can add it. The edit itself is one file name in one sentence.
+
+**Options:**
+
+- **(a) Edit it in this round** (recommended): `docs/wiki.md` line 84 then names `tests/wiki-fingerprint.test.sh` for that case. The page joins the footprint gap QC already lists as F7, and `/codeo:qc` classifies it as it does the other four files.
+- **(b) Leave it for a plan round**: nothing is edited here, and QC's F5 stays open until `/codeo:plan` adds the page.
+- **(c) Leave the page as it is** and accept the untrue sentence.
+
+**Answer:**
 
 ## Notes
 
@@ -77,3 +87,4 @@ No issue was filed this round. The doctor and intake-lease speed-up (plan Q2) is
 
 - 2026-12-13 — implemented: docs/plans/2026-12-13-speed-up-slow-test-files-409.md, tasks 1-6 and 2b · cost: codeo 1.1.1 · 118m · sonnet-5-5 854k in + 26M cached / 154k out · time: model 105m08s · tools 8m32s · network 0m00s · engineer 4m35s · idle 0m00s · wall 118m15s · on linux-x86_64
 - 2026-12-13 — round 2 (send-back from qc.md round 1): F1-F7 fixed, origin/main merged · cost: codeo 1.1.1 · 5m · sonnet-5-5 181k in + 4.3M cached / 17k out · time: model 2m14s · tools 2m31s · network 0m00s · engineer 0m00s · idle 0m00s · wall 4m45s · on linux-x86_64
+- 2026-12-13 — Q1 raised (round 3: F1-F4 fixed, F5 waits on Q1) · cost: codeo 1.1.1 · 8m · sonnet-5-5 263k in + 3.9M cached / 14k out · time: model 3m47s · tools 4m12s · network 0m00s · engineer 0m00s · idle 0m00s · wall 7m59s · on linux-x86_64
