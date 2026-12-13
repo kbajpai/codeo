@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Guards the portability of the core scripts and release tooling (issue #365): no GNU-only `date -d`, `sed -i`,
 # `sed ...//I` or bare `sha256sum`. Two cases, each a function named in the final cases=( ... ) array:
-# a scan of the scripts and their tests for the GNU forms, and a run of the five covered tests with a `date`
-# and a `sed` that refuse the GNU flags and with sha256sum hidden (make_bsd_stubs in tests/portable-helpers.sh).
+# a scan of the scripts and their tests for the GNU forms, and a check that each covered suite has its
+# tests/gnu-free-<suite>.test.sh wrapper. The wrappers run the suites under a `date` and a `sed` that refuse
+# the GNU flags and with sha256sum hidden (tests/gnu-free-run.sh); tests/run.sh schedules them as files (#408).
 #
 #   bash tests/gnu-free.test.sh
 #
@@ -11,9 +12,6 @@
 set -euo pipefail
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-bash_abs=$(command -v bash)
-# shellcheck source=tests/portable-helpers.sh
-source "$repo/tests/portable-helpers.sh"
 
 failures=0
 current=""
@@ -23,9 +21,6 @@ fail() {
     printf 'FAIL %s: %s\n' "$current" "$1"
     failures=$((failures + 1))
 }
-
-scratch=$(mktemp -d)
-trap 'rm -rf "$scratch"' EXIT
 
 # GNU-only forms: date -d/-ud/--date, sed -i and clusters such as -Ei/-ri, --in-place. A line with the text
 # "gnu-free: ok" (as a trailing comment) is exempt in every file.
@@ -60,22 +55,23 @@ scan_for_gnu_forms() {
     done
 }
 
-# covered_tests_pass_without_gnu_tools: each covered test file under PATH=<stubs>:<symlinks without sha256sum>.
-covered_tests_pass_without_gnu_tools() {
-    local stubs="$scratch/stubs" name rc out
-    make_bsd_stubs "$stubs"
+# every_covered_suite_has_a_wrapper: the BSD-stub run of each covered suite is its own test file, so
+# tests/run.sh schedules it like any other; this fails when a suite is covered with no wrapper to run it.
+every_covered_suite_has_a_wrapper() {
+    local name wrapper
     for name in "${covered[@]}"; do
-        rc=0
-        out=$(cd "$repo" && PATH=$(bsd_path "$stubs") "$bash_abs" "tests/$name.test.sh" 2>&1) || rc=$?
-        if ((rc != 0)); then
-            fail "tests/$name.test.sh exited $rc under BSD-style tools: $(printf '%s\n' "$out" | grep -m1 -E 'FAIL|illegal|not found' || printf '%s\n' "$out" | tail -n 1)"
+        wrapper="$repo/tests/gnu-free-$name.test.sh"
+        if [[ ! -f "$wrapper" ]]; then
+            fail "tests/gnu-free-$name.test.sh is missing"
+        elif ! grep -Fq "gnu_free_run $name" "$wrapper"; then
+            fail "tests/gnu-free-$name.test.sh does not run $name under gnu_free_run"
         fi
     done
 }
 
 cases=(
     scan_for_gnu_forms
-    covered_tests_pass_without_gnu_tools
+    every_covered_suite_has_a_wrapper
 )
 for current in "${cases[@]}"; do
     "$current"
