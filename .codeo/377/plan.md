@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q5 answered (the engineer said to go with Claude's picks). The plan was approved and written to `docs/plans/2026-12-13-reduce-token-consumption-377.md` (unstaged). The footprint is committed, and Q6 and Q7 (the overlaps with #364 and #372) are answered. A new overlap with #382 appeared at the re-check (Q8), answered with the engineer's go-ahead on Claude's pick; the `skill:triage` lease is held. `## Outcome` is written below.
+Round 1 is planned, built and graded. `/codeo:qc` round 2 sent the change back here: the rule for when a dossier counts as scanned loses deferred findings and misses quiet runs (F1, F2). Q9-Q11 ask how to settle that and which non-blocking findings ride along. They are open; the round 2 plan is drafted once they are answered. The `skill:triage` lease is still held.
 
 ## Questions
 
@@ -74,6 +74,38 @@ Proceed and coordinate: keep the `review.sh` edit inside `export_copy` and add t
 **Answer:**
 Proceed and coordinate: add the `prune:` entry as one block at the end of the page and rebase on whichever merges first (engineer: "go with your picks" — Claude's pick).
 
+### Q9 — When may `/codeo:triage` mark an archived dossier as scanned?
+
+**Why it matters:** QC round 2 (F1, F2) found the first plan's rule wrong: a `scan:<N>` row was written for every dossier read, at step 6 only. So a finding the engineer defers never comes back (the dossier is not read again), and a run that finds nothing new records no rows, so the next run reads the same dossiers again. The rule decides how many dossiers a steady-state run reads and whether a finding can be lost.
+
+**Options:**
+- **A (my pick): scanned means settled.** A dossier gets its `scan:<N>` row only when every item collected from it has a firm decision in the ledger (filed, already #N, dismissed) or it had no item. A dossier with a deferred, fix-named or unrecorded item gets no row and is read again next run, which is how those items come back. The rows are written by every run, a nothing-new run included (it commits the ledger with the rows and its log line). The run file lists the dossier numbers it read under `## Notes`, and step 6 uses that list, never a second `list` call. Cost: dossiers with open items are re-read each run, a handful, not the archive.
+- **B: mark every dossier read, and re-show weak ledger rows.** Keep one row per dossier read; step 2 re-shows `deferred` and `fix named` rows of scanned dossiers from the ledger alone. Fewer reads, but the ledger row does not carry the finding's text, and an item left unrecorded (a board failure) has no row to re-show, so it is still lost.
+- **C: a separate `open:<N>` row** for dossiers with undecided items, read again until cleared. Same effect as A with one more row kind to merge and explain.
+
+**Answer:**
+
+### Q10 — Should `prune.sh` also check the ledger for undecided items, beyond the scan row?
+
+**Why it matters:** With Q9's option A a scan row already means every item is settled. A second check costs a few lines and guards against a row written by an older run or by hand; without it, prune trusts the row alone.
+
+**Options:**
+- **Yes (my pick):** `prune.sh` holds back an issue that has any `deferred` or `fix named` ledger row whose fingerprint names it (`qc:<N>:…`, `implement:<N>:…`), with the reason `undecided triage item (run /codeo:triage)`, through a new `triage-scan.sh open` verb that prints those issue numbers. It also reads the scan rows from the pushed ledger only (`origin/codeo/intake`), never a local copy, which answers QC's F6.
+- **No:** trust the scan row alone; only the F6 change is made.
+
+**Answer:**
+
+### Q11 — QC's non-blocking findings F3, F5 and F4: fix them in this round?
+
+**Why it matters:** They do not block the merge, but each is a small trap for whoever prunes, and a later round costs a whole pass.
+
+**Options:**
+- **Fix F3 and F5, leave F4 (my pick).** F3: the hint for a missing removal record becomes `no removal record (run /codeo:cleanup, or cleanup.sh record <N> then intake.sh commit cleanup)`, and the release checklist says the same. F5: `prune.sh` no longer guesses a plan from a file name ending `-<N>.md`; a dossier whose `## Outcome` names no existing plan is pruned without a plan (`-`), and the plan file stays. F4 stays as it is: `Config schema: unchanged` must agree with every other pending fragment or `tools/changelog.sh` refuses the release, and the bullet already says the key is added.
+- **Fix all three:** as above, and change every pending fragment's schema line to one agreed wording. That edits other issues' changelog fragments, outside this issue.
+- **Fix none now:** leave them for `/codeo:triage`.
+
+**Answer:**
+
 ## Notes
 
 Calls made without a question, each open to correction in an answer above:
@@ -122,3 +154,4 @@ sequenced:  beside #364 — docs/release-checklist.md, docs/troubleshooting.md (
 - 2026-12-13 — plan approved and written; Q6-Q7 raised (overlaps with #364, #372) · cost: codeo 1.1.1 · 6m · sonnet-5-5 55k in + 1.8M cached / 31k out · time: model 3m49s · tools 0m16s · network 0m00s · engineer 1m42s · idle 0m00s · wall 5m47s · on linux-x86_64
 - 2026-12-13 — Q6-Q7 answered, footprint amended, lease skill:triage taken; Q8 raised (overlap with #382), answered with the picks · cost: codeo 1.1.1 · 11m · sonnet-5-5 61k in + 2.5M cached / 36k out · time: model 4m21s · tools 0m33s · network 0m00s · engineer 6m35s · idle 0m00s · wall 11m29s · on linux-x86_64
 - 2026-12-13 — planned: docs/plans/2026-12-13-reduce-token-consumption-377.md · cost: codeo 1.1.1 · 12m · sonnet-5-5 68k in + 3.2M cached / 42k out · time: model 4m50s · tools 0m41s · network 0m00s · engineer 6m35s · idle 0m00s · wall 12m06s · on linux-x86_64
+- 2026-12-13 — send-back from qc.md round 2; Q9-Q11 raised · cost: codeo 1.1.1 · 1m · fable-5-2 248k in + 547k cached / 5k out · time: model 0m48s · tools 0m03s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m51s · on linux-x86_64
