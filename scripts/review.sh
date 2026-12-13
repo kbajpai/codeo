@@ -17,7 +17,8 @@
 #                               outside the repository, and, with repoContext, the committed tree (at map, always, plus a copy of each
 #                               review.agy.mapRepos repository at its committed HEAD); agy
 #                               runs in its plan mode (--mode plan) with slash commands disabled (--disable-slash-commands), and the list ends with a line saying so;
-#                               the prompt ends with the path of every input (input/<name>)
+#                               the prompt ends with the path of every input (input/<name>); when a repository copy is sent, the
+#                               scratch directory also holds repo-files.txt, the list of the copy's paths, which the prompt names
 #
 # Settings come from .codeo/config.json under review.agy: command (default agy), model and effort
 # (default empty: agy's own), timeout (seconds, a positive integer, default 600) and repoContext
@@ -467,6 +468,37 @@ compose_prompt() {
     fi
 }
 
+# write_listing <scratch>: write <scratch>/repo-files.txt, the path of every regular file under <scratch>/repo and
+# <scratch>/repos (whichever exist), relative to <scratch>, one per line, sorted in the C locale. A path with a
+# control character (a line break included) is left out: it cannot sit on one line. Fails closed: when find or
+# sort fails it prints "codeo: cannot list the repository copy" and exits 1, so agy never sees a partial list.
+write_listing() {
+    local dir=$1 raw kept path
+    local -a roots=()
+    [[ ! -d "$dir/repo" ]] || roots+=(repo)
+    [[ ! -d "$dir/repos" ]] || roots+=(repos)
+    if ! raw=$(mktemp) || ! kept=$(mktemp); then
+        rm -f -- "$raw" "$kept"
+        echo "codeo: cannot list the repository copy" >&2
+        exit 1
+    fi
+    if ! (cd "$dir" && find "${roots[@]+"${roots[@]}"}" -type f -print0) > "$raw"; then
+        rm -f -- "$raw" "$kept"
+        echo "codeo: cannot list the repository copy" >&2
+        exit 1
+    fi
+    while IFS= read -r -d '' path; do
+        [[ "$path" != *[[:cntrl:]]* ]] || continue
+        printf '%s\n' "$path"
+    done < "$raw" > "$kept"
+    if ! LC_ALL=C sort "$kept" > "$dir/repo-files.txt"; then
+        rm -f -- "$raw" "$kept" "$dir/repo-files.txt"
+        echo "codeo: cannot list the repository copy" >&2
+        exit 1
+    fi
+    rm -f -- "$raw" "$kept"
+}
+
 # run <point> <file>... (mode run) or manifest <point> <file>... (mode manifest): the guards, the
 # copy and the repository export are the same; manifest prints the list on stdout and stops.
 run() {
@@ -632,6 +664,11 @@ run() {
         total=$((total + copy_bytes))
         lines+=("review:   repository copy $name: $copy_files files, $copy_bytes bytes")
     done
+    local listing=no
+    if [[ "$repo_context" == true || ${#map_entries[@]} -gt 0 ]]; then
+        listing=yes
+        [[ "$mode" == manifest ]] || write_listing "$scratch"
+    fi
     if [[ "$mode" == manifest ]]; then
         echo "review: sending to agy ($point):"
         printf '%s\n' "${lines[@]}"
@@ -659,7 +696,7 @@ run() {
     argv=("$flag_output_format" json "$flag_json_schema" "$(jq -c . "$schema_file")" "$flag_mode" plan "$flag_disable_slash")
     [[ -z "$model" ]] || argv+=("$flag_model" "$model")
     [[ -z "$effort" ]] || argv+=("$flag_effort" "$effort")
-    argv+=("$flag_print_timeout" "${timeout}s" "$flag_print=$(compose_prompt "$prompt_file" no "${bases[@]}")")
+    argv+=("$flag_print_timeout" "${timeout}s" "$flag_print=$(compose_prompt "$prompt_file" "$listing" "${bases[@]}")")
     # Without timeout or gtimeout (stock macOS) agy runs unbounded by the shell; its own --print-timeout still applies.
     local -a bound=()
     local bin
