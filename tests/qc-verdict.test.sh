@@ -14,6 +14,9 @@ trap 'rm -rf "$scratch"' EXIT
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 script="$plugin_root/scripts/qc-verdict.sh"
 
+# shellcheck source=tests/portable-helpers.sh
+source "$plugin_root/tests/portable-helpers.sh"
+
 export GIT_AUTHOR_NAME="Test" GIT_AUTHOR_EMAIL="test@example.com"
 export GIT_COMMITTER_NAME="Test" GIT_COMMITTER_EMAIL="test@example.com"
 
@@ -924,6 +927,36 @@ out=$(cd "$dir" && PATH="$shimdir:$PATH" bash "$script" "$base" "$head" 2>&1) &&
 assert_eq "exit code" 1 "$rc"
 assert_contains "names the failed read" "qc-verdict: cannot read" "$out"
 assert_lacks "no false all-clear" "no archived dossier in this PR" "$out"
+
+# --- cases: the label in any letter case, with a sed that refuses the I flag (as BSD sed does) --
+bsd_dir="$scratch/bsd"
+make_bsd_stubs "$bsd_dir"
+label_case() {
+    local span=$1 want_rc=$2 want_text=$3
+    case_desc="label case, BSD sed: $span"
+    dir=$(new_repo)
+    git -C "$dir" commit -q --allow-empty -m base
+    base=$(git -C "$dir" rev-parse HEAD)
+    mkdir -p "$dir/.codeo/done/1"
+    qc_md "### Round 1 — 2026-09-01
+
+$span" > "$dir/.codeo/done/1/qc.md"
+    git -C "$dir" add .codeo
+    git -C "$dir" commit -q -m head
+    head=$(git -C "$dir" rev-parse HEAD)
+    out=$(cd "$dir" && PATH="$(bsd_path "$bsd_dir")" bash "$script" "$base" "$head" 2>&1) && rc=0 || rc=$?
+    assert_eq "exit code" "$want_rc" "$rc"
+    assert_contains "output" "$want_text" "$out"
+    assert_lacks "no sed complaint" "sed:" "$out"
+}
+label_case '**Verdict: Clear**' 0 "round 1 clear"
+label_case '**VERDICT: Clear**' 0 "round 1 clear"
+label_case '**Verdict: CLEAR.**' 0 "round 1 clear"
+label_case '**ROUTING THEN: clear**' 0 "round 1 clear"
+label_case '**routing then: Clear**' 0 "round 1 clear"
+label_case '**Verdict: not clear**' 1 "round 1 is not clear"
+label_case '**Verdict: clearly fine**' 1 "round 1 is not clear"
+label_case '**Verdict: back to `/codeo:implement`**' 1 "round 1 is not clear"
 
 if ((failures)); then
     echo "$failures case(s) failed"

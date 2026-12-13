@@ -1220,6 +1220,49 @@ git -C "$s_origin" checkout -q main
 s_out=$(run_inflight "$s_clone" --tsv --except 99)
 assert_contains "names the second branch" "feat/solo" "$s_out"
 
+# No GNU-only forms: with a `date` that refuses -d and a `sed` that refuses /I and -i first on PATH (the
+# stubs of tests/portable-helpers.sh, as macOS behaves), touched: and verdict: still print.
+# shellcheck source=tests/portable-helpers.sh
+source "$plugin_src/tests/portable-helpers.sh"
+bsd_dir="$scratch_root/bsd"
+make_bsd_stubs "$bsd_dir"
+for n in 71 72 73; do
+    printf '{"number":%s,"labels":[],"assignees":[]}' "$n" > "$stub_dir/GET_repos_o_n_issues_$n.json"
+done
+b_origin=$(fresh_repo)
+touched_branch "$b_origin" feat/b71
+raw_dossier "$b_origin" 71 init 2026-11-10 "# init
+
+| Updated | 2026-11-14 |"
+touched_branch "$b_origin" feat/b72
+raw_dossier "$b_origin" 72 qc 2026-11-10 "# qc
+
+## Outcome
+
+**VERDICT: Clear** — forward to /codeo:close."
+touched_branch "$b_origin" feat/b73
+raw_dossier "$b_origin" 73 init 2026-11-10 "# init
+
+| Updated | 2026-02-30 |"
+git -C "$b_origin" checkout -q main
+b_clone=$(clone_of "$b_origin")
+b_err="$scratch_root/b.err"
+b_rc=0
+b_out=$(cd "$b_clone" && CODEO_TODAY=2026-11-17 PATH="$(bsd_path "$bsd_dir"):$stub_bin:$PATH" bash "$plugin/scripts/inflight.sh" 2>"$b_err") || b_rc=$?
+b_block() { printf '%s\n' "$b_out" | awk -v h="#$1" '/^#/ { p = ($1 == h) } p'; }
+
+case_desc="bsd_tools_touched_without_date_d"
+assert_eq "exit" 0 "$b_rc"
+assert_contains "line" "  touched:   2026-11-14 (init.md Updated), 3 days ago" "$(b_block 71)"
+
+case_desc="bsd_tools_verdict_label_in_any_case"
+assert_contains "line" "  verdict:   round 1 — Clear" "$(b_block 72)"
+assert_eq "no sed error" 0 "$(grep -c 'sed:' "$b_err" || true)"
+
+case_desc="bsd_tools_impossible_date_is_skipped"
+assert_contains "falls back to the tip" "  touched:   2026-11-10 (branch tip), 7 days ago" "$(b_block 73)"
+assert_eq "no date error" 0 "$(grep -c 'date:' "$b_err" || true)"
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1

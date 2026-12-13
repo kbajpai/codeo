@@ -114,7 +114,8 @@ while IFS= read -r path; do
     # The span's text after the label, with backticks and underscores gone. "clear" must close
     # it — the word, then the end of the span or "." "," ";" ":" "—" "–" — so "clearly", "clear
     # once …", "not clear" and "back to …" all fail.
-    text=$(sed -E 's/\*\*//g; s/[`_]//g; s/^[[:space:]]*(verdict|routing)( then)?:[[:space:]]*//I' <<<"$decision")
+    # no sed I flag: BSD sed rejects it
+    text=$(sed -E 's/\*\*//g; s/[`_]//g; s/^[[:space:]]*([Vv][Ee][Rr][Dd][Ii][Cc][Tt]|[Rr][Oo][Uu][Tt][Ii][Nn][Gg])( [Tt][Hh][Ee][Nn])?:[[:space:]]*//' <<<"$decision")
     if ! grep -q -i -E '^clear[[:space:]]*(\.|,|;|:|—|–|$)' <<<"$text"; then
         fail "$path: round $round_num is not clear: $decision"
         continue

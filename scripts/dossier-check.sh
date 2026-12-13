@@ -128,7 +128,7 @@ headings_of() {
 # or level-2 heading. Prints nothing when the section is absent.
 section_range() {
     local file=$1 name=$2 total
-    total=$(wc -l <"$file")
+    total=$(wc -l <"$file" | tr -d ' ')
     headings_of "$file" | awk -F'\t' -v name="$name" -v total="$total" '
         found { next }
         start && $2 <= 2 { print start " " ($1 - 1); found = 1; next }
@@ -298,7 +298,7 @@ check_round_numbering() {
     numbers=$(rounds_of "$file" | cut -f2)
     [[ -n $numbers ]] || return 0
     if ((strict)) || [[ -z $lead ]]; then start=1; else start=2; fi
-    want=$(seq "$start" $((start + $(wc -l <<<"$numbers") - 1)) | paste -sd, - | sed 's/,/, /g')
+    want=$(seq "$start" $((start + $(wc -l <<<"$numbers" | tr -d ' ') - 1)) | paste -sd, - | sed 's/,/, /g')
     numbers=$(paste -sd, - <<<"$numbers" | sed 's/,/, /g')
     [[ $numbers == "$want" ]] || finding FAIL "$name" round-numbering "round headings run $numbers; expected $want"
 }
@@ -357,7 +357,7 @@ check_footprint_single() {
     [[ $name == plan.md ]] || return 0
     lines=$(footprints_of "$file" | cut -f1)
     [[ -n $lines ]] || return 0
-    count=$(wc -l <<<"$lines")
+    count=$(wc -l <<<"$lines" | tr -d ' ')
     ((count <= 1)) || finding drift "$name" footprint-single "$count ### Footprint blocks (lines $(paste -sd, - <<<"$lines" | sed 's/,/, /g')); expected one"
 }
 
@@ -436,7 +436,8 @@ spans_of() {
 # span_text <span>: the span's text after its label, bold, backticks and underscores gone — the
 # text qc-verdict.sh judges.
 span_text() {
-    sed -E 's/\*\*//g; s/[`_]//g; s/^[[:space:]]*(verdict|routing)( then)?:[[:space:]]*//I' <<<"$1"
+    # no sed I flag: BSD sed rejects it
+    sed -E 's/\*\*//g; s/[`_]//g; s/^[[:space:]]*([Vv][Ee][Rr][Dd][Ii][Cc][Tt]|[Rr][Oo][Uu][Tt][Ii][Nn][Gg])( [Tt][Hh][Ee][Nn])?:[[:space:]]*//' <<<"$1"
 }
 
 # is_clear_text <text>: status 0 when the span text reads clear by qc-verdict.sh's rule: "clear",
@@ -653,8 +654,8 @@ check_criteria_count() {
         rows=$(criteria_of "$file" "$line")
         if [[ -z $rows ]]; then
             finding drift "$name" criteria-count "round $n has no criteria table; init.md lists $want"
-        elif (($(wc -l <<<"$rows") - 1 != want)); then
-            finding drift "$name" criteria-count "round $n maps $(($(wc -l <<<"$rows") - 1)) criteria; init.md lists $want"
+        elif (($(wc -l <<<"$rows" | tr -d ' ') - 1 != want)); then
+            finding drift "$name" criteria-count "round $n maps $(($(wc -l <<<"$rows" | tr -d ' ') - 1)) criteria; init.md lists $want"
         fi
     done < <(rounds_of "$file")
 }
@@ -840,7 +841,7 @@ check_finished_pr() {
     [[ $name == close.md ]] || return 0
     opened=$(opened_rounds_of "$file")
     [[ -n $opened ]] || return 0
-    count=$(wc -l <<<"$opened")
+    count=$(wc -l <<<"$opened" | tr -d ' ')
     ((count == 1)) || finding FAIL "$name" finished-pr "$count rounds headed \"— pull request opened\" (rounds $(cut -f2 <<<"$opened" | paste -sd, - | sed 's/,/, /g')); expected one"
     while IFS=$'\t' read -r line n heading; do
         round_marked_of "$file" "$line" \
