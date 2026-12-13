@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 48
+# codeo-template: 49
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -613,7 +613,8 @@ our_line_count() {
 # serve.conf is unconfigured without a line of ours in authorized_keys, a controller with one and a serve.known_hosts
 # file, and a worker with one alone; role=controller or role=worker is that role (any other role= value is ignored);
 # kind=installed or a serve.known_hosts file is a controller; name=local is a controller; any other name= is a worker;
-# with no name, a worker when authorized_keys still holds a line of ours and unconfigured otherwise. The file is read
+# with no name, a worker when authorized_keys still holds a line of ours and unconfigured otherwise (install refuses a named
+# worker only; an unnamed one is completed as a controller when the key volume is intact). The file is read
 # with a line loop, a trailing CR dropped, and never rewritten. Keep in step with codeo-pool.sh and the codeo dispatcher
 # (which do not read authorized_keys: with no name they say unconfigured).
 machine_role() {
@@ -841,16 +842,27 @@ cmd_install() {
     [[ -f "$(dirname -- "$self")/codeo-pool.sh" ]] || die "codeo-pool.sh is missing beside this script"
     local role
     role=$(machine_role)
-    [[ "$role" != worker ]] || die "this host is a worker ($(machine_name)) of another controller's pool: run codeo serve remove $(machine_name) on that controller, or codeo serve uninstall here, before codeo serve install"
+    # A worker with a name belongs to another controller's pool; one with no name (a lost serve.conf) may be a controller
+    # whose record was damaged, which the volume tells apart below.
+    [[ "$role" != worker || -z "$(conf_value name)" ]] || die "this host is a worker ($(machine_name)) of another controller's pool: run codeo serve remove $(machine_name) on that controller, or codeo serve uninstall here, before codeo serve install"
     init_names
     command -v ssh-keygen >/dev/null 2>&1 || die "ssh-keygen is missing; install the OpenSSH client first"
-    command -v docker >/dev/null 2>&1 || die "docker is missing; install it first"
-    read_hostkey
+    if [[ "$role" == worker ]]; then
+        command -v docker >/dev/null 2>&1 && choose_image && has_volume || die "this host holds a codeo-serve key and no record of its pool: run codeo serve uninstall here, then codeo serve install"
+    else
+        command -v docker >/dev/null 2>&1 || die "docker is missing; install it first"
+    fi
     choose_image || die "the image $home_image (or the older $legacy_home_image) is missing; run codeo home --rebuild first"
+    read_hostkey
     conf_inputs
     local home_d hostspec=host.docker.internal
     [[ "$port" == 22 ]] || hostspec="[host.docker.internal]:$port"
     home_d=$(serve_home)
+    # serve.conf and serve.known_hosts come first: an install that stops half way is then a controller the next install completes.
+    write_conf "$home_d" "$repo_url" "$container_script" "$user" "$port" local "$(owner_raw)" controller
+    # The line install trusts for this host goes to serve.known_hosts; the pool script puts it on the volume with the
+    # pool's own, so a second install or a later pool change keeps both.
+    printf '%s %s %s\n' "$hostspec" "$hk_type" "$hk_blob" >"$home_d/serve.known_hosts"
     if has_line && has_volume; then
         echo "serve: already installed"
     else
@@ -878,10 +890,6 @@ cmd_install() {
         echo "serve: installed"
     fi
     warn_docker_desktop
-    write_conf "$home_d" "$repo_url" "$container_script" "$user" "$port" local "$(owner_raw)" controller
-    # The line install trusts for this host goes to serve.known_hosts; the pool script puts it on the volume with the
-    # pool's own, so a second install or a later pool change keeps both.
-    printf '%s %s %s\n' "$hostspec" "$hk_type" "$hk_blob" >"$home_d/serve.known_hosts"
     bash "$(dirname -- "$self")/codeo-pool.sh" sync || die "could not write the pool to the volume $serve_volume"
 }
 

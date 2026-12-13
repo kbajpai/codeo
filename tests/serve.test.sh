@@ -1550,7 +1550,7 @@ t_install_refuses_on_a_worker_whose_serve_conf_is_gone() {
     before=$(snap)
     inst install
     [[ "$rc" == 1 ]] || fail "rc=$rc err=$err"
-    [[ "$err" == *"this host is a worker"* ]] || fail "err=$err"
+    [[ "$err" == *"holds a codeo-serve key and no record of its pool"* ]] || fail "err=$err"
     [[ "$(snap)" == "$before" ]] || fail "install changed the host"
     grep -F AAAAPOOLKEY1 "$scratch/ssh/authorized_keys" >/dev/null || fail "the controller's key was dropped"
 }
@@ -1612,6 +1612,46 @@ t_authorize_repairs_an_unnamed_worker() {
     [[ "$(grep -c codeo-serve "$scratch/ssh/authorized_keys")" == 1 ]] || fail "key line added twice"
 }
 
+t_install_completes_a_pre_pool_controller() {
+    inst_reset
+    inst install
+    [[ "$rc" == 0 ]] || fail "first install: rc=$rc err=$err"
+    printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=.devcontainer/codeo.sh\nuser=%s\nport=22\nowner=tester\n' "$(id -un)" >"$scratch/ihome/serve.conf"
+    rm -f "$scratch/ihome/serve.known_hosts"
+    inst install
+    [[ "$rc" == 0 && "$out" == "serve: already installed" ]] || fail "rc=$rc out=$out err=$err"
+    grep -qx 'role=controller' "$scratch/ihome/serve.conf" || fail "no role: $(<"$scratch/ihome/serve.conf")"
+    grep -qx 'name=local' "$scratch/ihome/serve.conf" || fail "no name: $(<"$scratch/ihome/serve.conf")"
+}
+
+t_install_refuses_an_unnamed_host_without_the_key_volume() {
+    inst_reset
+    inst install
+    [[ "$rc" == 0 ]] || fail "first install: rc=$rc err=$err"
+    printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=.devcontainer/codeo.sh\nuser=%s\nport=22\nowner=tester\n' "$(id -un)" >"$scratch/ihome/serve.conf"
+    rm -f "$scratch/ihome/serve.known_hosts" "$SERVE_CTL/volume"
+    local before
+    before=$(snap)
+    inst install
+    [[ "$rc" == 1 && "$err" == "serve: this host holds a codeo-serve key and no record of its pool: run codeo serve uninstall here, then codeo serve install" ]] || fail "rc=$rc err=$err"
+    [[ "$(snap)" == "$before" ]] || fail "install changed the host"
+}
+
+t_a_half_done_install_is_repaired_by_the_next_install() {
+    inst_reset
+    echo ssh://me@box >"$SERVE_CTL/context"
+    echo ssh://me@box >"$SERVE_CTL/context_host"
+    inst install
+    [[ "$rc" != 0 ]] || fail "install did not die: out=$out"
+    [[ ! -e "$scratch/ssh/authorized_keys" ]] || ! grep -F codeo-serve "$scratch/ssh/authorized_keys" >/dev/null || fail "a key line was written"
+    [[ ! -e "$SERVE_CTL/volume" ]] || fail "the volume was written"
+    rm -f "$SERVE_CTL/context" "$SERVE_CTL/context_host"
+    inst install
+    [[ "$rc" == 0 ]] || fail "second install: rc=$rc err=$err"
+    inst check
+    [[ "$out" == *"role: controller"* ]] || fail "check: $out"
+}
+
 t_authorize_refuses_the_name_local() {
     inst_reset
     printf 'owner=tester\n' >"$scratch/ihome/serve.conf"
@@ -1668,7 +1708,8 @@ t_legacy_serve_conf_shapes_get_their_role() {
         if [[ "$n" == 4 ]]; then
             refused_untouched "$before" "this host is a worker (box1) of another controller's pool: run codeo serve remove box1 on that controller, or codeo serve uninstall here, before codeo serve install"
         else
-            refused_untouched "$before" "this host is a worker (unnamed) of another controller's pool: run codeo serve remove unnamed on that controller, or codeo serve uninstall here, before codeo serve install"
+            [[ "$rc" == 1 && "$err" == "serve: this host holds a codeo-serve key and no record of its pool: run codeo serve uninstall here, then codeo serve install" ]] || fail "shape 5: rc=$rc err=$err"
+            [[ "$(snap)" == "$before" ]] || fail "shape 5: install changed the host"
         fi
     done
     legacy_shape 6
@@ -2175,6 +2216,9 @@ cases=(
     t_authorize_refuses_a_rename_on_a_worker
     t_authorize_same_key_and_name_on_a_worker_changes_nothing
     t_authorize_repairs_an_unnamed_worker
+    t_install_completes_a_pre_pool_controller
+    t_install_refuses_an_unnamed_host_without_the_key_volume
+    t_a_half_done_install_is_repaired_by_the_next_install
     t_authorize_refuses_the_name_local
     t_install_writes_role_controller
     t_authorize_writes_role_worker
