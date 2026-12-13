@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q3 answered (all option (a)). The plan is drafted at `.codeo/373/plan-draft.md` (not committed), but Q4 is open: #387 is rewriting the redaction rules this plan copies, and the draft is not put to approval until it is answered.
+Q1-Q3 answered (all option (a)). The plan is drafted at `.codeo/373/plan-draft.md` (not committed), but Q4 answered: sequence after #387. The draft is at the review gate, awaiting the engineer's approval; `sequenced:` is written to the footprint at approval.
 
 ## Questions
 
@@ -54,6 +54,7 @@ Q1-Q3 answered (all option (a)). The plan is drafted at `.codeo/373/plan-draft.m
 - **re-scope.** #373 drops the copied rules and the parity test: the redaction function carries only the Google forms and `~`, and the six #371 rules are added by a follow-up after #387. Fastest, but the first release of the log would not redact `Bearer`, `ghp_` and the rest, which fails the issue's third criterion as written.
 
 **Answer:**
+Sequence after #387. Wait for #387 to merge before implementing #373, so `review.sh` copies the fixed redaction rules directly from `codeo-track.sh` (especially the JSON-quoted `Authorization`/`token` fixes, which matter for agy's JSON stdout) and the parity test stays green without forcing #387 to touch `scripts/review.sh`.
 
 ## Notes
 
