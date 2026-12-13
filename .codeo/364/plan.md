@@ -26,6 +26,7 @@ Two things the GitHub pages do not say, which the first attempt will show: wheth
 - *C — a full tool like `tools/rulesets.sh`:* `check` and `apply` for the policy files, with tests, as #310 did for rulesets. About three more tasks, for one policy.
 
 **Answer:**
+Option A, the checked-in request body plus one command, created by `/codeo:implement` after it shows the body and you say yes (the engineer, in the session on 2026-12-13: "go with your picks").
 
 ### Q2 — One pull request for the whole cutover, or two merges?
 
@@ -38,6 +39,7 @@ What one pull request can still prove before merge: once the policy exists, `mai
 - *Two merges:* this pull request fixes the policy and `qc-verdict.yml` and updates the docs, and keeps the `ci.yml` job. A second issue, filed through `/codeo:issue`, removes the job after a later pull request shows the merged copy green. Safer, but #364's fourth criterion is then met by the second issue, as happened with #293, and the gap stays open until it merges.
 
 **Answer:**
+One pull request (the engineer, in the session on 2026-12-13: "go with your picks").
 
 ### Q3 — Should `/codeo:doctor` learn to check this policy, as its own issue?
 
@@ -49,6 +51,7 @@ What one pull request can still prove before merge: once the policy exists, `mai
 - *Put it in this plan:* about three more tasks, and this workflow takes the `skill:doctor` lease.
 
 **Answer:**
+File it through `/codeo:issue` (the engineer, in the session on 2026-12-13: "go with your picks").
 
 ## Notes
 
@@ -61,6 +64,18 @@ What one pull request can still prove before merge: once the policy exists, `mai
   - Pages that change: `docs/handoff.md` ("`qc-verdict` from the base branch", which still says the head-run job stays), `docs/setting-up.md` (the policy a public repository needs), `docs/troubleshooting.md` (a `startup_failure` entry), and `changelog.d/364.md`.
 - 2026-12-13 — The lock's `host` is `container`, so any task you run on your own machine is marked `Runs on: the engineer's host`. The one command in Q1 option A has no quotes, variables or globs, so it needs no shell question.
 - 2026-12-13 — `engineering:system-design` and `engineering:architecture` are not installed here; their structure is applied directly where it fits.
+
+- 2026-12-13 — Follow-up to file: a `/codeo:doctor` row that checks a public repository's Actions policy allows `pull_request_target` for the workflow that reports `qc-verdict` (Q3's answer). `/codeo:issue` refused in this checkout (its role check wants the home checkout), so no issue exists yet: file it with `/codeo:issue` in the home checkout. It changes `scripts/doctor.sh`, `skills/doctor/SKILL.md`, `tests/doctor.test.sh` and docs, and takes the `skill:doctor` lease.
+- 2026-12-13 — Approved by the engineer in the session; the plan is `docs/plans/2026-12-13-qc-verdict-pull-request-target-364.md`, unstaged.
+
+### Footprint
+
+```
+files:      .github/workflows/qc-verdict.yml, .github/workflows/ci.yml, .github/actions-policies/qc-verdict.json, tests/rulesets.test.sh, docs/handoff.md, docs/troubleshooting.md, docs/release-checklist.md, docs/setting-up.md, changelog.d/364.md, docs/plans/2026-12-13-qc-verdict-pull-request-target-364.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
 
 ## Outcome
 
