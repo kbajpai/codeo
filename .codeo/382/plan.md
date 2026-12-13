@@ -191,3 +191,4 @@ _Pending — written at the hand-off._
 
 - 2026-12-13 — Q1-Q4 raised · cost: codeo 1.1.1 · 2m · fable-5-2 125k in + 1.4M cached / 13k out · time: model 2m13s · tools 0m06s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m19s · on linux-x86_64
 - 2026-12-13 — plan approved, written to docs/plans/2026-12-13-host-pool-roles-382.md; overlaps raised, Q5-Q8 · cost: codeo 1.1.1 · 6m · sonnet-5-5 189k in + 2.1M cached / 33k out · time: model 3m21s · tools 0m26s · network 0m00s · engineer 2m18s · idle 0m00s · wall 6m05s · on linux-x86_64
+- 2026-12-13 — planned: docs/plans/2026-12-13-host-pool-roles-382.md · cost: codeo 1.1.1 · 9m · sonnet-5-5 194k in + 2.8M cached / 37k out · time: model 4m00s · tools 0m21s · network 0m00s · engineer 4m08s · idle 0m00s · wall 8m29s · on linux-x86_64
