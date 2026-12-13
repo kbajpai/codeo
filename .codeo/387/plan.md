@@ -97,6 +97,7 @@ Proceed and coordinate with #367, as recommended, confirming Q4 for `glob:templa
 **Options:** *proceed and coordinate* (recommended; the same answer as Q7) · *sequence after #381* · *re-scope* (not possible without dropping the documentation criterion).
 
 **Answer:**
+Proceed and coordinate with #381, as recommended and matching #381's Q11: different sections of `.devcontainer/README.md` (the tracker paragraph at line 732 against the macOS sections) and different rows of `templates/containers.manifest` (`codeo-track.sh` against `codeo-serve.sh`). (The engineer, 2026-12-13, in the conversation.)
 
 ## Notes
 
@@ -116,7 +117,7 @@ Proceed and coordinate with #367, as recommended, confirming Q4 for `glob:templa
 files:      .devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers.manifest, tests/track.test.sh, .devcontainer/README.md, docs/home-checkout.md, changelog.d/387.md, docs/plans/2026-12-13-close-redaction-gaps-387.md
 wiki:       none
 exclusive:  none
-sequenced:  beside #367 — templates/containers.manifest, different lines (Q4, Q8); beside #366 — .devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers.manifest (Q6); beside #379 — .devcontainer/README.md, templates/containers.manifest (Q7); #387 merges before #373, which copies redact_credentials (Q5)
+sequenced:  beside #367 — templates/containers.manifest, different lines (Q4, Q8); beside #366 — .devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers.manifest (Q6); beside #379 — .devcontainer/README.md, templates/containers.manifest (Q7); beside #381 — .devcontainer/README.md, templates/containers.manifest (Q9); #387 merges before #373, which copies redact_credentials (Q5)
 ```
 
 ## Outcome
