@@ -16,7 +16,8 @@
 #                               summary and files, the others findings; map always gets the repository copy, tests never); agy is handed only those files, copied into a scratch directory
 #                               outside the repository, and, with repoContext, the committed tree (at map, always, plus a copy of each
 #                               review.agy.mapRepos repository at its committed HEAD); agy
-#                               runs in its plan mode (--mode plan) with slash commands disabled (--disable-slash-commands), and the list ends with a line saying so
+#                               runs in its plan mode (--mode plan) with slash commands disabled (--disable-slash-commands), and the list ends with a line saying so;
+#                               the prompt ends with the path of every input (input/<name>)
 #
 # Settings come from .codeo/config.json under review.agy: command (default agy), model and effort
 # (default empty: agy's own), timeout (seconds, a positive integer, default 600) and repoContext
@@ -449,6 +450,23 @@ export_copy() {
     copy_bytes=$(find "$dest" -type f -exec cat {} + | wc -c | tr -d ' ')
 }
 
+# compose_prompt <prompt-file> <listing: yes|no> <base>...: print the prompt agy is sent: the file's text, a
+# blank line, a line saying what follows, then input/<base> for each base name in the order given; with yes, one
+# more sentence naming repo-files.txt. Every path is relative to agy's working directory (the scratch directory):
+# none names a location outside it.
+compose_prompt() {
+    local file=$1 listing=$2 b
+    shift 2
+    cat -- "$file"
+    printf '\nThe input files, as paths relative to your working directory:\n'
+    for b in "$@"; do
+        printf 'input/%s\n' "$b"
+    done
+    if [[ "$listing" == yes ]]; then
+        printf 'The file repo-files.txt lists every file of the repository copy, one path per line, relative to your working directory. Read it first, then read the files you need by those paths.\n'
+    fi
+}
+
 # run <point> <file>... (mode run) or manifest <point> <file>... (mode manifest): the guards, the
 # copy and the repository export are the same; manifest prints the list on stdout and stops.
 run() {
@@ -586,11 +604,12 @@ run() {
     out_file=$(mktemp)
     mkdir "$scratch/input"
     local total=0 repo_files=0 repo_bytes=0 copy_files=0 copy_bytes=0
-    local -a lines=()
+    local -a lines=() bases=()
     # Copy first, then judge and measure the copy: what was checked is what is sent.
     for f in "$@"; do
         base=$(basename -- "$f")
         cp -- "$(realpath -- "$f")" "$scratch/input/$base"
+        bases+=("$base")
         guard_header "$scratch/input/$base" "$f"
         bytes=$(wc -c < "$scratch/input/$base" | tr -d ' ')
         total=$((total + bytes))
@@ -640,7 +659,7 @@ run() {
     argv=("$flag_output_format" json "$flag_json_schema" "$(jq -c . "$schema_file")" "$flag_mode" plan "$flag_disable_slash")
     [[ -z "$model" ]] || argv+=("$flag_model" "$model")
     [[ -z "$effort" ]] || argv+=("$flag_effort" "$effort")
-    argv+=("$flag_print_timeout" "${timeout}s" "$flag_print=$(cat "$prompt_file")")
+    argv+=("$flag_print_timeout" "${timeout}s" "$flag_print=$(compose_prompt "$prompt_file" no "${bases[@]}")")
     # Without timeout or gtimeout (stock macOS) agy runs unbounded by the shell; its own --print-timeout still applies.
     local -a bound=()
     local bin
