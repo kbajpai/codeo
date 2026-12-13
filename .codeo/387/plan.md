@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Explored and brainstormed; Q1-Q5 are open. Nothing is drafted until they are answered.
+Q1-Q5 answered and the plan approved at the review gate (saved, unstaged, as `docs/plans/2026-12-13-close-redaction-gaps-387.md`). The overlap check then printed three more overlaps with workflows that started after the exploration: Q6 (#366), Q7 (#379), Q8 (#367, restated). `## Outcome` stays pending until they are answered.
 
 ## Questions
 
@@ -67,6 +67,27 @@ Proceed and coordinate with #367, as recommended: different lines in `templates/
 **Answer:**
 #387 merges first, as recommended and matching #373's Q4: the rules go into a standalone stdin-to-stdout function so #373 can copy one clean block. (The engineer, 2026-12-13, in the conversation.)
 
+### Q6 — #366 also changes both copies of `codeo-track.sh` and `templates/containers.manifest`: proceed, sequence after #366, or re-scope?
+
+**Why it matters:** #366 (`feat/366-run-shellcheck-ci-add-macos`, assignee kbajpai, at `plan` with its plan done) lists `.devcontainer/codeo-track.sh`, `templates/containers/.devcontainer/codeo-track.sh` and `templates/containers.manifest` in its footprint; `overlap.sh` printed `glob:.devcontainer/codeo-track.sh`, `glob:templates/containers/.devcontainer/codeo-track.sh` and `glob:templates/containers.manifest`. Its edits to `codeo-track.sh` are unused-variable fixes at lines 444 and 515 (its plan's SC2034 row), far from `gh_cause` at 200-222, so a text merge of the script should be clean. Both plans re-stamp the same manifest line and the same `# codeo-template:` line of the script (10 to 11 here), so whichever merges second hits a conflict in those two lines, fixed mechanically by `bash tools/man-embed.sh`, `bash scripts/containers.sh --stamp` and `--force`. Sequencing would make this plan wait for #366's implementation and QC.
+**Options:** *proceed and coordinate* (recommended) · *sequence after #366* · *re-scope* (not possible without dropping the fix: the rules live in this file).
+
+**Answer:**
+
+### Q7 — #379 also changes `.devcontainer/README.md` and `templates/containers.manifest`: proceed, sequence after #379, or re-scope?
+
+**Why it matters:** #379 (`feat/379-make-codeo-open-attach-vs`, assignee kbajpai, at `plan` with its plan done) lists `.devcontainer/README.md` and `templates/containers.manifest`; `overlap.sh` printed `glob:.devcontainer/README.md` and `glob:templates/containers.manifest`. #379 edits the command table, the cmd-mode paragraph, the environment table and adds a new section; this plan edits the one tracker paragraph (line 732), so the hunks are apart and the README should merge cleanly. The manifest lines are different ones (`codeo`, `codeo-container.sh` there, `codeo-track.sh` here), so a conflict there is unlikely.
+**Options:** *proceed and coordinate* (recommended) · *sequence after #379* · *re-scope* (not possible without dropping the documentation criterion).
+
+**Answer:**
+
+### Q8 — #367 and `glob:templates/containers.manifest`: the overlap Q4 settled, restated in the form `overlap.sh` reads
+
+**Why it matters:** Q4 answered *proceed and coordinate* for #367 (`feat/367-use-gtimeout-fallback-across-all`, assignee kbajpai, at `plan`, waiting for `/codeo:implement`), but it named the file in prose and `overlap.sh` still prints `glob:templates/containers.manifest` for #367, because only a question that quotes the token verbatim counts as raising it. Nothing new overlaps with #367. Answering here keeps the footprint's `sequenced:` line complete; the recommendation is the one the engineer already gave in Q4.
+**Options:** *proceed and coordinate* (recommended; Q4's answer) · *sequence after #367* · *re-scope*.
+
+**Answer:**
+
 ## Notes
 
 - 2026-12-13 — explored read-only: `gh_cause` in `.devcontainer/codeo-track.sh` (lines 200-222, six `sed -E` rules, redact then cut at 200) and its template `templates/containers/.devcontainer/codeo-track.sh` (same code, placeholders for the repository name; manifest line `10 <sha> .devcontainer/codeo-track.sh`); `tests/track.test.sh` (`cause_redacts_every_credential_form`, 28 `redact_row` rows, and `cause_cut_never_splits_a_secret`); the one sentence the two pages share (`.devcontainer/README.md` line 732, `docs/home-checkout.md` line 160); `changelog.d/371.md` as the fragment's form; #371's `plan.md` and `qc.md` under `.codeo/done/371/`; #373's `plan.md` on its branch.
@@ -95,3 +116,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-13 — Q1-Q5 raised · cost: codeo 1.1.1 · 2m · fable-5-2 94k in + 566k cached / 14k out · time: model 2m18s · tools 0m10s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m28s · on linux-x86_64
+- 2026-12-13 — plan approved and saved: docs/plans/2026-12-13-close-redaction-gaps-387.md; Q6-Q8 raised (overlaps with #366, #379, #367) · cost: codeo 1.1.1 · 9m · fable-5-2 100k in + 680k cached / 15k out · sonnet-5-5 133k in + 1.4M cached / 25k out · time: model 5m31s · tools 0m37s · network 0m00s · engineer 2m31s · idle 0m00s · wall 8m39s · on linux-x86_64
