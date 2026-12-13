@@ -43,6 +43,7 @@ state_rel=${CODEO_STATE_DIR#"$CODEO_PROJECT_ROOT"/}
 
 keep=$(bash "$CODEO_PLUGIN_ROOT/scripts/config.sh" get '.prune.keep // 25') || die "could not read prune.keep"
 [[ $keep =~ ^[0-9]+$ ]] || die "prune.keep must be a whole number"
+keep=$((10#$keep))
 
 if ((apply)); then
     [[ $(git rev-parse --abbrev-ref HEAD) != "$base" ]] || die "on $base; switch to a chore branch first"
@@ -73,9 +74,19 @@ ordered=$(
     done <<<"$numbers" | sort -k1,1nr -k2,2nr | cut -d' ' -f2
 )
 
-# The done/<N> directories and plan files that tracked pages name, one per line (a page outside the plans directory, .codeo/ and fixtures).
+# The done/<N> directories and the file names of plans that tracked pages name, one per line (a page outside the plans
+# directory, .codeo/ and fixtures). A plan is matched on its file name, so `plans/x.md` and a bare `x.md` count as links; the
+# name must not continue a longer one (`y-x.md`), which is what the leading boundary character is for.
 page_specs=('*.md' ":!$plans" ":!$state_rel" ':!tests/fixtures')
-links=$({ git grep -ohE -e 'done/[0-9]+' -e "$plans/[A-Za-z0-9._-]+\\.md" "$base_sha" -- "${page_specs[@]}" || true; } | LC_ALL=C sort -u)
+name_chars='A-Za-z0-9._-'
+# git_grep <args>…: the matches; no match is empty, any other failure ends the run (a swallowed error would read as "no links").
+git_grep() {
+    local rc=0
+    git grep "$@" || rc=$?
+    ((rc <= 1)) || die "git grep failed (exit $rc); nothing listed"
+}
+raw_links=$(git_grep -ohE -e 'done/[0-9]+' -e "(^|[^$name_chars])[$name_chars]+\.md" "$base_sha" -- "${page_specs[@]}") || exit 1
+links=$(printf '%s\n' "$raw_links" | sed "s/^[^$name_chars]//" | LC_ALL=C sort -u)
 
 # The plan path for issue $1 on origin/<base>, or `-`.
 plan_of() {
@@ -91,14 +102,17 @@ plan_of() {
     if [[ -n $found && $(wc -l <<<"$found") -eq 1 ]]; then echo "$found"; else echo -; fi
 }
 
-# The first page naming `done/<N>` or the plan, or nothing.
+# Sets `page` to the first page naming `done/<N>` or the plan's file name, or to nothing.
 linked_from() {
-    local n=$1 plan=$2 hit
+    local n=$1 plan=$2 name='' out
+    page=
+    [[ $plan == - ]] || name=${plan##*/}
+    grep -qxF "done/$n" <<<"$links" || { [[ -n $name ]] && grep -qxF "$name" <<<"$links"; } || return 0
     local pats=(-e "done/$n([^0-9]|\$)")
-    grep -qxF "done/$n" <<<"$links" || { [[ $plan != - ]] && grep -qxF "$plan" <<<"$links"; } || return 0
-    if [[ $plan != - ]]; then pats+=(-e "$(printf '%s' "$plan" | sed 's/[.]/[.]/g')"); fi
-    hit=$({ git grep -lE "${pats[@]}" "$base_sha" -- "${page_specs[@]}" || true; } | sed -n '1s/^[^:]*://p')
-    echo "${hit:-?}"
+    if [[ -n $name ]]; then pats+=(-e "(^|[^$name_chars])$(printf '%s' "$name" | sed 's/[.]/[.]/g')"); fi
+    out=$(git_grep -lE "${pats[@]}" "$base_sha" -- "${page_specs[@]}") || exit 1
+    page=$(printf '%s\n' "$out" | sed -n '1s/^[^:]*://p')
+    page=${page:-?}
 }
 
 kept=0 pruned=0 held=0 listing=
@@ -120,7 +134,7 @@ while IFS= read -r n; do
         continue
     fi
     plan=$(plan_of "$n")
-    page=$(linked_from "$n" "$plan")
+    linked_from "$n" "$plan"
     if [[ -n $page ]]; then
         listing+=$(printf '%s\tkeep\tlinked from %s' "$n" "$page")$'\n'
         held=$((held + 1))

@@ -179,6 +179,64 @@ push_main .codeo/notes.md 'see .codeo/done/6/'
 run_rc
 assert_eq "pruned" $'4\n3\n2\n6' "$(grep prune <<<"$out" | cut -f1)"
 
+case_desc="a page linking the plan by a relative path holds the issue back"
+setup_repo 2 "${base_specs[@]}"
+push_main docs/design.md 'See [x](plans/2026-01-05-feature-3.md).'
+run_rc
+assert_eq "line" "3${tab}keep${tab}linked from docs/design.md" "$(grep '^3' <<<"$out")"
+
+case_desc="a page linking the plan by its bare name holds the issue back"
+setup_repo 2 "${base_specs[@]}"
+push_main docs/bare.md 'See [x](2026-02-10-feature-4.md) too.'
+run_rc
+assert_eq "line" "4${tab}keep${tab}linked from docs/bare.md" "$(grep '^4' <<<"$out")"
+
+case_desc="a longer file name that merely ends like the plan's is not a link"
+setup_repo 2 "${base_specs[@]}"
+push_main docs/decoy.md 'See x-2026-02-10-feature-4.md and [y](other/zz2026-02-10-feature-4.md).'
+run_rc
+assert_eq "line" "4${tab}prune${tab}docs/plans/2026-02-10-feature-4.md" "$(grep '^4' <<<"$out")"
+
+case_desc="prune.keep 08 and 010 are decimal"
+setup_repo '"08"' "${base_specs[@]}"
+run_rc
+assert_eq "exit" 0 "$rc"
+assert_eq "stderr" "prune: 6 newest kept, 0 to prune, 0 held back" "$err"
+setup_repo '"02"' "${base_specs[@]}"
+run_rc
+assert_eq "stderr" "prune: 2 newest kept, 4 to prune, 0 held back" "$err"
+setup_repo '"010"' "${base_specs[@]}"
+run_rc
+assert_eq "stderr" "prune: 6 newest kept, 0 to prune, 0 held back" "$err"
+
+case_desc="no codeo/intake branch on origin: every candidate is held back for want of a record, nothing is pruned"
+setup_repo 2 "${base_specs[@]}"
+git -C "$REPO_WORK" push -q origin --delete codeo/intake
+mkdir -p "$REPO_WORK/${ledger_rel%/*}"
+printf '%s\n' "$ledger_head" > "$REPO_WORK/$ledger_rel"
+for n in 2 3 4 6; do
+    # shellcheck disable=SC2016
+    printf '| `scan:%s` | x | scanned | 2026-01-14 |\n' "$n" >> "$REPO_WORK/$ledger_rel"
+done
+run_rc
+assert_eq "exit" 0 "$rc"
+assert_eq "lines" "4${tab}keep${tab}no removal record (bash scripts/cleanup.sh record 4)
+3${tab}keep${tab}no removal record (bash scripts/cleanup.sh record 3)
+2${tab}keep${tab}no removal record (bash scripts/cleanup.sh record 2)
+6${tab}keep${tab}no removal record (bash scripts/cleanup.sh record 6)" "$out"
+assert_eq "stderr" "prune: 2 newest kept, 0 to prune, 4 held back" "$err"
+
+case_desc="a failing triage-scan.sh stops the run with nothing listed"
+setup_repo 2 "${base_specs[@]}"
+rm -rf "$scratch_root/stubplugin.d"
+mkdir -p "$scratch_root/stubplugin.d"
+cp -R "$plugin_src/scripts" "$plugin_src/lib" "$scratch_root/stubplugin.d/"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$scratch_root/stubplugin.d/scripts/triage-scan.sh"
+rc=0
+out=$(cd "$REPO_WORK" && bash "$scratch_root/stubplugin.d/scripts/prune.sh" 2>"$scratch_root/err.txt") || rc=$?
+assert_eq "exit" 1 "$rc"
+assert_eq "stdout" "" "$out"
+
 case_desc="a link to done/40 does not hold back issue 4"
 setup_repo 2 "${base_specs[@]}"
 push_main docs/z.md 'see .codeo/done/40/'
@@ -249,6 +307,18 @@ assert_eq "exit" 1 "$rc"
 assert_eq "stdout" "" "$out"
 assert_eq "tree" "" "$(git -C "$REPO_WORK" status --porcelain --untracked-files=no)"
 [[ -d $REPO_WORK/.codeo/done/4 ]] || { echo "FAIL: $case_desc — done/4 removed"; failures=$((failures + 1)); }
+
+case_desc="--apply with a locally modified file in a to-be-pruned dossier refuses and removes nothing"
+setup_repo 2 "${base_specs[@]}"
+git -C "$REPO_WORK" checkout -q -b chore/prune
+echo edited >> "$REPO_WORK/.codeo/done/4/close.md"
+run_rc --apply
+assert_eq "exit" 1 "$rc"
+assert_eq "stdout" "" "$out"
+for p in .codeo/done/3 .codeo/done/4 .codeo/done/6 docs/plans/2026-01-05-feature-3.md docs/plans/2026-02-10-feature-4.md; do
+    [[ -e $REPO_WORK/$p ]] || { echo "FAIL: $case_desc — $p was removed"; failures=$((failures + 1)); }
+done
+assert_eq "staged" "" "$(git -C "$REPO_WORK" diff --cached --name-only)"
 
 if ((failures)); then
     echo "$failures case(s) failed"
