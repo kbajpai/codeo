@@ -25,6 +25,8 @@ The review tests replay these through `stub-agy.sh`; no test calls a real agy.
 | `tests-sample.json` | the stub's `reply` answer for the tests point: `{"summary", "files"}`, in the schema of `lib/review/tests.schema.json` | synthetic |
 | `shapes.sh` | the procedure that checks a real agy answers the map and tests schemas in the shape `review.sh` accepts | synthetic |
 | `shapes-result.txt` | its recorded result: the agy version, `map-shape` and `tests-shape`, and the first 200 characters of each answer | real |
+| `paths.sh` | the procedure that checks a real agy, told the staged paths, reviews at plan, with repoContext and at map without a denied shell command | synthetic |
+| `paths-result.txt` | its recorded result: the agy version and, per run, the exit code, whether a structured answer came back and the number of denied actions | real |
 
 Flag names, as `help.txt` shows them:
 

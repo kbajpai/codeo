@@ -1,0 +1,12 @@
+agy-version: 1.5.30
+date: 2026-12-13
+plan-exit: 0
+plan-structured-output: yes
+plan-denied-actions: 0
+repocontext-exit: 0
+repocontext-structured-output: yes
+repocontext-denied-actions: 0
+map-exit: 0
+map-structured-output: yes
+map-denied-actions: 0
+map-cites-extra-repository: yes
