@@ -66,6 +66,17 @@ Sequence after #387. Wait for #387 to merge before implementing #373, so `review
 - 2026-12-13 — other workflows in flight (`inflight.sh --except 373`): #366 (`feat/366-run-shellcheck-ci-add-macos`, kbajpai) is at `init` with questions open, no footprint and no changed files, so there is nothing to compare yet; that is not the same as touching nothing. #367 (`feat/367-use-gtimeout-fallback-across-all`, kbajpai) has a footprint and none of its files is one this plan would change (it has `changelog.d/367.md` and `docs/handoff.md`; this plan has `scripts/review.sh`, `tests/review.test.sh`, `tests/review-docs.test.sh`, `tests/fixtures/agy/stub-agy.sh`, `docs/review-engine.md`, `docs/troubleshooting.md`, `changelog.d/373.md` and the plan file). No overlap question so far; `overlap.sh` runs once the footprint is written.
 - 2026-12-13 — second pass: `inflight.sh --except 373` now also lists #366, #379, #381 (at `init`, questions open) and #387 (at `plan`), none with a footprint or changed files, and #367, whose files share nothing with this plan. #387 is the one that matters (Q4). Draft footprint: `scripts/review.sh`, `tests/review.test.sh`, `tests/review-docs.test.sh`, `tests/fixtures/agy/stub-agy.sh`, `docs/review-engine.md`, `docs/troubleshooting.md`, `changelog.d/373.md`, `docs/plans/2026-12-13-review-exit14-diagnostics-373.md`; no wiki page; no exclusive resource.
 - 2026-12-13 — no agy review asked for in this invocation.
+- 2026-12-13 — plan approved by the engineer.
+
+### Footprint
+
+```
+files:      scripts/review.sh, tests/review.test.sh, tests/review-docs.test.sh, tests/fixtures/agy/stub-agy.sh, docs/review-engine.md, docs/troubleshooting.md, changelog.d/373.md, docs/plans/2026-12-13-review-exit14-diagnostics-373.md
+wiki:       none
+exclusive:  none
+sequenced:  after #387 — #387 rewrites the gh_cause rules this plan copies; implement once it has merged (Q4)
+```
+
 
 ## Outcome
 
