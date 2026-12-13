@@ -95,7 +95,7 @@ cat >"$scratch/bin/ssh" <<'STUB'
     echo
 } >>"$POOL_CALLS"
 case "$*" in
-    *deauthorize*) [[ ! -f "$POOL_CTL/ssh_fail_deauthorize" ]] || exit 255 ;;
+    *deauthorize*) [[ ! -f "$POOL_CTL/ssh_refuse_deauthorize" ]] || exit 1; [[ ! -f "$POOL_CTL/ssh_fail_deauthorize" ]] || exit 255 ;;
 esac
 case "$*" in
     *'serve env'*) [[ ! -f "$POOL_CTL/ssh_env_out" ]] || { cat "$POOL_CTL/ssh_env_out"; exit 0; } ;;
@@ -308,6 +308,20 @@ t_remove_unreachable_host_warns_and_still_removes() {
     [[ ! -s "$home/pool.conf" ]] || fail "the entry is still there: $(cat "$home/pool.conf")"
 }
 
+t_remove_warns_that_the_host_did_not_take_the_removal() {
+    reset
+    run_pool add b eng@10.0.0.5
+    touch "$POOL_CTL/ssh_fail_deauthorize"
+    run_pool remove b
+    [[ "$rc" == 0 && "$err" == *"did not take the removal (it did not answer, or refused it)"* ]] || fail "rc=$rc err=$err"
+    reset
+    run_pool add b eng@10.0.0.5
+    touch "$POOL_CTL/ssh_refuse_deauthorize"
+    run_pool remove b
+    [[ "$rc" == 0 && "$err" == *"did not take the removal (it did not answer, or refused it)"* ]] || fail "refused: rc=$rc err=$err"
+    [[ ! -s "$home/pool.conf" ]] || fail "the entry is still there after a refusal"
+}
+
 t_add_refuses_a_duplicate_address_and_port() {
     reset
     run_pool add b eng@10.0.0.5
@@ -346,10 +360,54 @@ t_an_authorize_only_machine_has_no_local_entry() {
     rm -f "$home/serve.known_hosts"
     printf 'b eng 10.0.0.5 22\n' >"$home/pool.conf"
     run_pool hosts
-    [[ "$out" == "b eng@10.0.0.5:22" ]] || fail "hosts: $out"
+    [[ "$rc" == 1 && "$err" == "pool: this host is a worker (box): run codeo serve hosts on the controller" ]] || fail "legacy worker: rc=$rc err=$err"
+    [[ -z "$out" ]] || fail "legacy worker printed: $out"
     printf 'kind=installed\n' >>"$home/serve.conf"
     run_pool hosts
     [[ "$out" == $'local eng@host.docker.internal:22\nb eng@10.0.0.5:22' ]] || fail "installed: $out"
+}
+
+t_add_remove_and_hosts_refuse_on_a_worker() {
+    reset
+    printf 'repo_url=x\nuser=eng\nport=22\nowner=tester\nname=box\nrole=worker\n' >"$home/serve.conf"
+    printf 'b eng 10.0.0.5 22\n' >"$home/pool.conf"
+    printf 'k\n' >"$home/pool.known_hosts"
+    cp "$home/serve.conf" "$scratch/conf.before"
+    local verb
+    for verb in add remove hosts; do
+        case "$verb" in
+            add) run_pool add c eng@10.0.0.6 ;;
+            remove) run_pool remove b ;;
+            hosts) run_pool hosts ;;
+        esac
+        [[ "$rc" == 1 && "$err" == "pool: this host is a worker (box): run codeo serve $verb on the controller" ]] || fail "$verb: rc=$rc err=$err"
+    done
+    [[ "$(<"$home/pool.conf")" == 'b eng 10.0.0.5 22' && "$(<"$home/pool.known_hosts")" == k ]] || fail "pool files changed"
+    cmp -s "$home/serve.conf" "$scratch/conf.before" || fail "serve.conf changed"
+    [[ ! -s "$POOL_CALLS" ]] || fail "calls made: $(<"$POOL_CALLS")"
+    printf 'repo_url=x\nuser=eng\nport=22\nowner=tester\nrole=worker\n' >"$home/serve.conf"
+    run_pool hosts
+    [[ "$err" == "pool: this host is a worker (unnamed): run codeo serve hosts on the controller" ]] || fail "unnamed: $err"
+}
+
+t_add_and_remove_refuse_on_an_unconfigured_host() {
+    reset
+    rm -f "$home/serve.conf" "$home/serve.known_hosts"
+    printf 'b eng 10.0.0.5 22\n' >"$home/pool.conf"
+    run_pool add c eng@10.0.0.6
+    [[ "$rc" == 1 && "$err" == "pool: this host is not a controller: run codeo serve install here first" ]] || fail "add: rc=$rc err=$err"
+    run_pool remove b
+    [[ "$rc" == 1 && "$err" == "pool: this host is not a controller: run codeo serve install here first" ]] || fail "remove: rc=$rc err=$err"
+    [[ "$(<"$home/pool.conf")" == 'b eng 10.0.0.5 22' ]] || fail "pool.conf changed"
+    [[ ! -s "$POOL_CALLS" ]] || fail "calls made: $(<"$POOL_CALLS")"
+}
+
+t_hosts_on_an_unconfigured_host_lists_the_pool_only() {
+    reset
+    rm -f "$home/serve.conf" "$home/serve.known_hosts"
+    printf 'b eng 10.0.0.5 22\n' >"$home/pool.conf"
+    run_pool hosts
+    [[ "$rc" == 0 && "$out" == "b eng@10.0.0.5:22" ]] || fail "rc=$rc out=$out err=$err"
 }
 
 t_an_install_from_before_kind_keeps_its_local_line() {
@@ -791,6 +849,9 @@ cases=(
     t_add_guards_a_missing_trailing_newline
     t_add_refuses_wsl1
     t_an_authorize_only_machine_has_no_local_entry
+    t_add_remove_and_hosts_refuse_on_a_worker
+    t_add_and_remove_refuse_on_an_unconfigured_host
+    t_hosts_on_an_unconfigured_host_lists_the_pool_only
     t_a_lone_install_writes_no_pool_conf
     t_add_after_install_writes_the_local_line
     t_local_has_counts_a_legacy_container_only_when_it_is_mine
@@ -807,6 +868,7 @@ cases=(
     t_remove_deauthorizes_and_drops
     t_remove_drops_an_indented_entry
     t_remove_unreachable_host_warns_and_still_removes
+    t_remove_warns_that_the_host_did_not_take_the_removal
     t_hosts_lists_local_and_pool
     t_sync_sends_pool_and_known_hosts_on_stdin_only
     t_pool_conf_with_bad_fields_is_refused_on_read

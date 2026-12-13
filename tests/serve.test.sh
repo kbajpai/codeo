@@ -636,6 +636,59 @@ t_check_prints_platform() {
     [[ "$out" == *"platform: linux"* ]] || fail "check: $out"
 }
 
+t_check_on_a_healthy_worker() {
+    worker_fixture box1 AAAAPOOLKEY1
+    inst check
+    [[ "$rc" == 0 ]] || fail "rc=$rc out=$out err=$err"
+    [[ "$out" == "platform: linux"$'\n'"role: worker (box1)"$'\n'* ]] || fail "role line: $out"
+    [[ "$out" != *volume* && "$out" != *"home container"* ]] || fail "worker ran controller checks: $out"
+    ! grep -q -e 'docker volume' -e 'docker run' -e 'docker inspect' "$calls" || fail "worker used docker: $(<"$calls")"
+}
+
+t_check_on_a_worker_without_a_name() {
+    worker_fixture box1 AAAAPOOLKEY1
+    printf 'owner=tester\nrole=worker\n' >"$scratch/ihome/serve.conf"
+    inst check
+    [[ "$rc" == 1 && "$out" == *"serve.conf name: missing; run codeo serve uninstall here, then codeo serve install"* ]] || fail "rc=$rc out=$out"
+    [[ "$out" == *"role: worker (unnamed)"* ]] || fail "role line: $out"
+}
+
+t_check_on_a_worker_with_another_login() {
+    worker_fixture box1 AAAAPOOLKEY1
+    sed 's/^owner=.*/owner=alice/' "$scratch/ihome/serve.conf" >"$scratch/ihome/serve.conf.tmp" && mv "$scratch/ihome/serve.conf.tmp" "$scratch/ihome/serve.conf"
+    inst check
+    [[ "$rc" == 1 && "$out" == *"serve.conf login: records alice but gh says tester; run codeo serve uninstall here, then codeo serve remove box1 and codeo serve add on the controller"* ]] || fail "rc=$rc out=$out"
+    sed '/^owner=/d' "$scratch/ihome/serve.conf" >"$scratch/ihome/serve.conf.tmp" && mv "$scratch/ihome/serve.conf.tmp" "$scratch/ihome/serve.conf"
+    inst check
+    [[ "$rc" == 1 && "$out" == *"serve.conf login: no login recorded; run codeo serve remove box1, then codeo serve add, on the controller"* ]] || fail "no login: rc=$rc out=$out"
+}
+
+t_check_on_a_controller_prints_its_role_and_keeps_every_check() {
+    inst_reset
+    inst install
+    inst check
+    [[ "$rc" == 0 && "$out" == "platform: linux"$'\n'"role: controller"$'\n'* ]] || fail "rc=$rc out=$out"
+    [[ "$out" == *"volume codeo-serve-tester$vsuf: present"$'\n'"home container: not found" ]] || fail "controller checks: $out"
+}
+
+t_check_on_an_unconfigured_host() {
+    inst_reset
+    inst check
+    [[ "$rc" == 1 && "$out" == "platform: linux"$'\n'"role: unconfigured"$'\n'* ]] || fail "rc=$rc out=$out"
+}
+
+t_check_reports_a_second_codeo_serve_line_on_a_controller() {
+    inst_reset
+    inst install
+    printf 'restrict,command="CODEO_SERVE_HOME=%s bash %s request" ssh-ed25519 AAAAOTHERKEY other codeo-serve\n' "$scratch/ihome" "$serve" >>"$scratch/ssh/authorized_keys"
+    local before
+    before=$(snap)
+    inst check
+    [[ "$rc" == 1 ]] || fail "rc=$rc out=$out"
+    [[ "$out" == *"authorized_keys line: present, and 1 other codeo-serve line(s): another controller's key; delete it from authorized_keys by hand"* ]] || fail "out=$out"
+    [[ "$(snap)" == "$before" ]] || fail "check changed a file"
+}
+
 t_install_writes_one_restricted_line() {
     inst_reset
     inst install
@@ -875,11 +928,11 @@ t_check_reports_missing_parts() {
     inst_reset
     inst check
     [[ "$rc" == 1 ]] || fail "empty: rc=$rc"
-    [[ "$out" == $'platform: linux\nauthorized_keys line: missing\nserve.conf: missing\nvolume codeo-serve-tester'"$vsuf"$': missing\nhome container: not found' ]] || fail "empty: $out"
+    [[ "$out" == $'platform: linux\nrole: unconfigured\nauthorized_keys line: missing\nserve.conf: missing\nvolume codeo-serve-tester'"$vsuf"$': missing\nhome container: not found' ]] || fail "empty: $out"
     inst install
     inst check
     [[ "$rc" == 0 ]] || fail "installed: rc=$rc out=$out"
-    [[ "$out" == $'platform: linux\nauthorized_keys line: present\nserve.conf: present\nvolume codeo-serve-tester'"$vsuf"$': present\nhome container: not found' ]] || fail "installed: $out"
+    [[ "$out" == $'platform: linux\nrole: controller\nauthorized_keys line: present\nserve.conf: present\nvolume codeo-serve-tester'"$vsuf"$': present\nhome container: not found' ]] || fail "installed: $out"
     rm "$SERVE_CTL/volume"
     inst check
     [[ "$rc" == 1 && "$out" == *"volume codeo-serve-tester$vsuf: missing"$'\n'"home container: not found" ]] || fail "no volume: rc=$rc out=$out"
@@ -1004,9 +1057,9 @@ t_two_projects_do_not_break_each_other() {
     inst_as "$scratch/home2" "$d2/codeo-serve.sh" uninstall
     [[ "$rc" == 0 && "$(<"$ak")" == "$first" ]] || fail "second uninstall touched the first line: rc=$rc $(<"$ak")"
     inst_as "$scratch/home2" "$d2/codeo-serve.sh" check
-    [[ "$out" == "platform: linux"$'\n'"authorized_keys line: missing"* ]] || fail "second check: $out"
+    [[ "$out" == "platform: linux"$'\n'"role: unconfigured"$'\n'"authorized_keys line: missing"* ]] || fail "second check: $out"
     inst check
-    [[ "$out" == "platform: linux"$'\n'"authorized_keys line: present"* ]] || fail "first check: $out"
+    [[ "$out" == "platform: linux"$'\n'"role: controller"$'\n'"authorized_keys line: present"* ]] || fail "first check: $out"
 }
 
 t_install_needs_the_pool_script_before_any_change() {
@@ -1220,11 +1273,11 @@ t_start_reaches_the_launcher_with_the_recorded_login() {
 t_check_fails_when_login_changed() {
     inst_reset
     inst install
-    sed -i 's/^owner=.*/owner=alice/' "$scratch/ihome/serve.conf"
+    sed 's/^owner=.*/owner=alice/' "$scratch/ihome/serve.conf" >"$scratch/ihome/serve.conf.tmp" && mv "$scratch/ihome/serve.conf.tmp" "$scratch/ihome/serve.conf"
     inst check
     [[ "$rc" != 0 ]] || fail "check passed: $out"
     [[ "$out" == *alice* && "$out" == *tester* ]] || fail "check did not name both logins: $out"
-    sed -i '/^owner=/d' "$scratch/ihome/serve.conf"
+    sed '/^owner=/d' "$scratch/ihome/serve.conf" >"$scratch/ihome/serve.conf.tmp" && mv "$scratch/ihome/serve.conf.tmp" "$scratch/ihome/serve.conf"
     inst check
     [[ "$rc" != 0 && "$out" == *"no login recorded"* ]] || fail "no record: rc=$rc out=$out"
 }
@@ -1233,7 +1286,7 @@ t_check_fails_when_login_changed() {
 # recorded login it refuses and writes nothing.
 t_authorize_keeps_the_recorded_login() {
     inst_reset
-    printf 'owner=alice\nname=local\n' >"$scratch/ihome/serve.conf"
+    printf 'owner=alice\n' >"$scratch/ihome/serve.conf"
     rc=0
     env -u STUB_LOGIN CODEO_SERVE_HOME="$scratch/ihome" CODEO_SSH_DIR="$scratch/ssh" CODEO_SSHD_KEY="$scratch/hostkey.pub" \
         CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" authorize ssh-ed25519 AAAAPOOLKEY1 box1 >"$scratch/out" 2>"$scratch/err" || rc=$?
@@ -1241,10 +1294,10 @@ t_authorize_keeps_the_recorded_login() {
     grep -qx 'owner=alice' "$scratch/ihome/serve.conf" || fail "owner lost: $(<"$scratch/ihome/serve.conf")"
     grep -qx 'name=box1' "$scratch/ihome/serve.conf" || fail "name not recorded: $(<"$scratch/ihome/serve.conf")"
     inst_reset
-    printf 'name=local\n' >"$scratch/ihome/serve.conf"
+    printf 'user=tester\n' >"$scratch/ihome/serve.conf"
     verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
     [[ "$rc" == 1 && "$err" == "serve: no login recorded and none sent: run codeo serve add from the home machine, or codeo serve install here" ]] || fail "rc=$rc err=$err"
-    [[ "$(<"$scratch/ihome/serve.conf")" == "name=local" ]] || fail "serve.conf changed"
+    [[ "$(<"$scratch/ihome/serve.conf")" == "user=tester" ]] || fail "serve.conf changed"
     [[ ! -e "$scratch/ssh/authorized_keys" ]] || fail "a key line was added"
 }
 
@@ -1333,8 +1386,7 @@ t_deauthorize_forgets_the_pool_name() {
     grep -qx 'name=box1' "$scratch/ihome/serve.conf" || fail "name not recorded"
     verb deauthorize ssh-ed25519 AAAAPOOLKEY1
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
-    if grep -q '^name=' "$scratch/ihome/serve.conf"; then fail "name remains: $(<"$scratch/ihome/serve.conf")"; fi
-    grep -qx 'owner=tester' "$scratch/ihome/serve.conf" || fail "owner lost"
+    [[ ! -e "$scratch/ihome/serve.conf" ]] || fail "serve.conf remains: $(<"$scratch/ihome/serve.conf")"
 }
 
 t_authorize_warns_on_docker_desktop_in_wsl2() {
@@ -1367,8 +1419,6 @@ t_install_records_kind_installed() {
     inst_reset
     inst install
     grep -qx 'kind=installed' "$scratch/ihome/serve.conf" || fail "no kind=installed: $(<"$scratch/ihome/serve.conf")"
-    verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
-    grep -qx 'kind=installed' "$scratch/ihome/serve.conf" || fail "authorize dropped kind: $(<"$scratch/ihome/serve.conf")"
 }
 
 t_authorize_adds_one_restricted_line() {
@@ -1444,7 +1494,7 @@ t_authorize_records_the_sent_login() {
 
 t_authorize_accepts_the_login_it_records() {
     inst_reset
-    printf 'owner=alice\nname=local\n' >"$scratch/ihome/serve.conf"
+    printf 'owner=alice\n' >"$scratch/ihome/serve.conf"
     verb authorize ssh-ed25519 AAAAPOOLKEY1 box1 alice
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
     grep -qx 'owner=alice' "$scratch/ihome/serve.conf" || fail "owner changed: $(<"$scratch/ihome/serve.conf")"
@@ -1452,13 +1502,243 @@ t_authorize_accepts_the_login_it_records() {
 
 t_authorize_refuses_a_different_login() {
     inst_reset
-    printf 'owner=alice\nname=local\n' >"$scratch/ihome/serve.conf"
+    printf 'owner=alice\n' >"$scratch/ihome/serve.conf"
     local before
     before=$(<"$scratch/ihome/serve.conf")
     verb authorize ssh-ed25519 AAAAPOOLKEY1 box1 bob
-    [[ "$rc" == 1 && "$err" == "serve: this host records the login alice but the key belongs to bob: run codeo serve install here as bob, or codeo serve uninstall first" ]] || fail "rc=$rc err=$err"
+    [[ "$rc" == 1 && "$err" == "serve: this host records the login alice but the key belongs to bob: run codeo serve uninstall here first" ]] || fail "rc=$rc err=$err"
     [[ "$(<"$scratch/ihome/serve.conf")" == "$before" ]] || fail "serve.conf changed"
     [[ ! -e "$scratch/ssh/authorized_keys" ]] || fail "a key line was added"
+}
+
+# worker_fixture <name> <blob>: a host that is a worker: serve.conf with owner, name and role=worker, and the one key line authorize writes.
+worker_fixture() {
+    inst_reset
+    printf 'owner=tester\nname=%s\nrole=worker\n' "$1" >"$scratch/ihome/serve.conf"
+    mkdir -p "$scratch/ssh"
+    printf 'restrict,command="CODEO_SERVE_HOME=%s bash %s request" ssh-ed25519 %s codeo-serve\n' "$scratch/ihome" "$serve" "$2" >"$scratch/ssh/authorized_keys"
+}
+
+# snap: the authorized_keys and serve.conf of the scratch host, byte for byte (absent files marked), for before/after comparisons.
+snap() {
+    local f
+    for f in "$scratch/ssh/authorized_keys" "$scratch/ihome/serve.conf"; do
+        if [[ -e "$f" ]]; then printf '== %s\n' "$f"; cat "$f"; else printf '== absent %s\n' "$f"; fi
+    done
+    printf '== end\n'
+}
+
+# refused_untouched <before> <message>: the last verb exited 1 with exactly <message>, ran nothing and left both files as they were.
+refused_untouched() {
+    [[ "$rc" == 1 && "$err" == "serve: $2" ]] || fail "rc=$rc err=$err"
+    [[ "$(snap)" == "$1" ]] || fail "a refusal changed a file: $(snap)"
+    [[ ! -s "$calls" ]] || fail "a refusal ran a command: $(<"$calls")"
+}
+
+t_install_refuses_on_a_worker() {
+    worker_fixture box1 AAAAPOOLKEY1
+    local before
+    before=$(snap)
+    inst install
+    refused_untouched "$before" "this host is a worker (box1) of another controller's pool: run codeo serve remove box1 on that controller, or codeo serve uninstall here, before codeo serve install"
+}
+
+t_install_refuses_on_a_worker_whose_serve_conf_is_gone() {
+    worker_fixture box1 AAAAPOOLKEY1
+    rm -f "$scratch/ihome/serve.conf"
+    local before
+    before=$(snap)
+    inst install
+    [[ "$rc" == 1 ]] || fail "rc=$rc err=$err"
+    [[ "$err" == *"holds a codeo-serve key and no record of its pool"* ]] || fail "err=$err"
+    [[ "$(snap)" == "$before" ]] || fail "install changed the host"
+    grep -F AAAAPOOLKEY1 "$scratch/ssh/authorized_keys" >/dev/null || fail "the controller's key was dropped"
+}
+
+t_a_controller_whose_serve_conf_is_gone_is_not_a_worker() {
+    inst_reset
+    inst install
+    [[ "$rc" == 0 ]] || fail "install: rc=$rc err=$err"
+    rm -f "$scratch/ihome/serve.conf"
+    local before
+    before=$(snap)
+    verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
+    refused_untouched "$before" "this host is the controller: it cannot also be a pool worker; run codeo serve uninstall here first"
+    inst install
+    [[ "$err" != *"this host is a worker"* ]] || fail "install read the controller as a worker: err=$err"
+}
+
+t_authorize_refuses_on_a_controller() {
+    inst_reset
+    inst install
+    [[ "$rc" == 0 ]] || fail "install: rc=$rc err=$err"
+    local before
+    before=$(snap)
+    verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
+    refused_untouched "$before" "this host is the controller: it cannot also be a pool worker; run codeo serve uninstall here first"
+}
+
+t_authorize_refuses_another_key_on_a_worker() {
+    worker_fixture box1 AAAAPOOLKEY1
+    local before
+    before=$(snap)
+    verb authorize ssh-ed25519 AAAAPOOLKEY2 box2
+    refused_untouched "$before" "this host is already a worker for another controller's key: run codeo serve remove box1 on that controller, or codeo serve uninstall here, first"
+}
+
+t_authorize_refuses_a_rename_on_a_worker() {
+    worker_fixture box1 AAAAPOOLKEY1
+    local before
+    before=$(snap)
+    verb authorize ssh-ed25519 AAAAPOOLKEY1 box2
+    refused_untouched "$before" "this host is already in the pool as box1: run codeo serve remove box1 on the controller first"
+}
+
+t_authorize_same_key_and_name_on_a_worker_changes_nothing() {
+    worker_fixture box1 AAAAPOOLKEY1
+    verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
+    [[ "$rc" == 0 && "$out" == *"serve: authorized box1" ]] || fail "rc=$rc out=$out err=$err"
+    [[ "$(grep -c codeo-serve "$scratch/ssh/authorized_keys")" == 1 ]] || fail "key line added twice"
+    grep -qx 'name=box1' "$scratch/ihome/serve.conf" && grep -qx 'role=worker' "$scratch/ihome/serve.conf" || fail "serve.conf: $(<"$scratch/ihome/serve.conf")"
+}
+
+t_authorize_repairs_an_unnamed_worker() {
+    worker_fixture box1 AAAAPOOLKEY1
+    printf 'owner=tester\n' >"$scratch/ihome/serve.conf"
+    verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    grep -qx 'name=box1' "$scratch/ihome/serve.conf" || fail "name not recorded: $(<"$scratch/ihome/serve.conf")"
+    grep -qx 'role=worker' "$scratch/ihome/serve.conf" || fail "role not recorded: $(<"$scratch/ihome/serve.conf")"
+    [[ "$(grep -c codeo-serve "$scratch/ssh/authorized_keys")" == 1 ]] || fail "key line added twice"
+}
+
+t_install_completes_a_pre_pool_controller() {
+    inst_reset
+    inst install
+    [[ "$rc" == 0 ]] || fail "first install: rc=$rc err=$err"
+    printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=.devcontainer/codeo.sh\nuser=%s\nport=22\nowner=tester\n' "$(id -un)" >"$scratch/ihome/serve.conf"
+    rm -f "$scratch/ihome/serve.known_hosts"
+    inst install
+    [[ "$rc" == 0 && "$out" == "serve: already installed" ]] || fail "rc=$rc out=$out err=$err"
+    grep -qx 'role=controller' "$scratch/ihome/serve.conf" || fail "no role: $(<"$scratch/ihome/serve.conf")"
+    grep -qx 'name=local' "$scratch/ihome/serve.conf" || fail "no name: $(<"$scratch/ihome/serve.conf")"
+}
+
+t_install_refuses_an_unnamed_host_without_the_key_volume() {
+    inst_reset
+    inst install
+    [[ "$rc" == 0 ]] || fail "first install: rc=$rc err=$err"
+    printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=.devcontainer/codeo.sh\nuser=%s\nport=22\nowner=tester\n' "$(id -un)" >"$scratch/ihome/serve.conf"
+    rm -f "$scratch/ihome/serve.known_hosts" "$SERVE_CTL/volume"
+    local before
+    before=$(snap)
+    inst install
+    [[ "$rc" == 1 && "$err" == "serve: this host holds a codeo-serve key and no record of its pool: run codeo serve uninstall here, then codeo serve install" ]] || fail "rc=$rc err=$err"
+    [[ "$(snap)" == "$before" ]] || fail "install changed the host"
+}
+
+t_a_half_done_install_is_repaired_by_the_next_install() {
+    inst_reset
+    echo ssh://me@box >"$SERVE_CTL/context"
+    echo ssh://me@box >"$SERVE_CTL/context_host"
+    inst install
+    [[ "$rc" != 0 ]] || fail "install did not die: out=$out"
+    [[ ! -e "$scratch/ssh/authorized_keys" ]] || ! grep -F codeo-serve "$scratch/ssh/authorized_keys" >/dev/null || fail "a key line was written"
+    [[ ! -e "$SERVE_CTL/volume" ]] || fail "the volume was written"
+    rm -f "$SERVE_CTL/context" "$SERVE_CTL/context_host"
+    inst install
+    [[ "$rc" == 0 ]] || fail "second install: rc=$rc err=$err"
+    inst check
+    [[ "$out" == *"role: controller"* ]] || fail "check: $out"
+}
+
+t_authorize_refuses_the_name_local() {
+    inst_reset
+    printf 'owner=tester\n' >"$scratch/ihome/serve.conf"
+    local before
+    before=$(snap)
+    verb authorize ssh-ed25519 AAAAPOOLKEY1 local
+    refused_untouched "$before" "bad name: local is reserved for the controller"
+}
+
+t_install_writes_role_controller() {
+    inst_reset
+    inst install
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    grep -qx 'role=controller' "$scratch/ihome/serve.conf" || fail "no role: $(<"$scratch/ihome/serve.conf")"
+    grep -qx 'kind=installed' "$scratch/ihome/serve.conf" || fail "no kind: $(<"$scratch/ihome/serve.conf")"
+    inst install
+    [[ "$rc" == 0 && "$out" == "serve: already installed" ]] || fail "second install: rc=$rc out=$out err=$err"
+}
+
+t_authorize_writes_role_worker() {
+    inst_reset
+    printf 'owner=tester\n' >"$scratch/ihome/serve.conf"
+    verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    grep -qx 'role=worker' "$scratch/ihome/serve.conf" || fail "no role: $(<"$scratch/ihome/serve.conf")"
+    if grep -q '^kind=' "$scratch/ihome/serve.conf"; then fail "kind written: $(<"$scratch/ihome/serve.conf")"; fi
+}
+
+# legacy_shape <n>: set up the n-th legacy serve.conf shape (1 kind=installed, 2 serve.known_hosts only, 3 name=local only, 4 name=box1 only, 5 no name with a key line, 6 no name and no key line).
+legacy_shape() {
+    inst_reset
+    case "$1" in
+        1) printf 'owner=tester\nkind=installed\n' >"$scratch/ihome/serve.conf" ;;
+        2) printf 'owner=tester\n' >"$scratch/ihome/serve.conf"; echo 'host.docker.internal ssh-ed25519 AAAAHOSTKEY' >"$scratch/ihome/serve.known_hosts" ;;
+        3) printf 'owner=tester\nname=local\n' >"$scratch/ihome/serve.conf" ;;
+        4) printf 'owner=tester\nname=box1\n' >"$scratch/ihome/serve.conf" ;;
+        5) worker_fixture box1 AAAAPOOLKEY1; printf 'owner=tester\n' >"$scratch/ihome/serve.conf" ;;
+        6) printf 'owner=tester\n' >"$scratch/ihome/serve.conf" ;;
+    esac
+}
+
+t_legacy_serve_conf_shapes_get_their_role() {
+    local n before
+    for n in 1 2 3; do
+        legacy_shape "$n"
+        before=$(snap)
+        verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
+        refused_untouched "$before" "this host is the controller: it cannot also be a pool worker; run codeo serve uninstall here first"
+    done
+    for n in 4 5; do
+        legacy_shape "$n"
+        before=$(snap)
+        inst install
+        if [[ "$n" == 4 ]]; then
+            refused_untouched "$before" "this host is a worker (box1) of another controller's pool: run codeo serve remove box1 on that controller, or codeo serve uninstall here, before codeo serve install"
+        else
+            [[ "$rc" == 1 && "$err" == "serve: this host holds a codeo-serve key and no record of its pool: run codeo serve uninstall here, then codeo serve install" ]] || fail "shape 5: rc=$rc err=$err"
+            [[ "$(snap)" == "$before" ]] || fail "shape 5: install changed the host"
+        fi
+    done
+    legacy_shape 6
+    verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
+    [[ "$rc" == 0 ]] || fail "shape 6 authorize: rc=$rc err=$err"
+    legacy_shape 6
+    inst install
+    [[ "$rc" == 0 ]] || fail "shape 6 install: rc=$rc err=$err"
+}
+
+t_an_unknown_role_value_is_ignored() {
+    local before
+    inst_reset
+    printf 'owner=tester\nname=box1\nrole=boss\n' >"$scratch/ihome/serve.conf"
+    before=$(snap)
+    inst install
+    refused_untouched "$before" "this host is a worker (box1) of another controller's pool: run codeo serve remove box1 on that controller, or codeo serve uninstall here, before codeo serve install"
+    # CRLF and a blank role=: the legacy rules decide (name=local is a controller).
+    inst_reset
+    printf 'owner=tester\r\nname=local\r\nrole=\r\n' >"$scratch/ihome/serve.conf"
+    before=$(snap)
+    verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
+    refused_untouched "$before" "this host is the controller: it cannot also be a pool worker; run codeo serve uninstall here first"
+    # A CRLF role line is still read.
+    inst_reset
+    printf 'owner=tester\r\nname=box1\r\nrole=controller\r\n' >"$scratch/ihome/serve.conf"
+    before=$(snap)
+    verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
+    refused_untouched "$before" "this host is the controller: it cannot also be a pool worker; run codeo serve uninstall here first"
 }
 
 t_authorize_writes_name_to_serve_conf() {
@@ -1472,13 +1752,155 @@ t_authorize_writes_name_to_serve_conf() {
     grep -qx 'name=local' "$scratch/ihome/serve.conf" || fail "install: no name=local: $(<"$scratch/ihome/serve.conf")"
 }
 
+t_deauthorize_of_the_last_key_returns_a_worker_to_unconfigured() {
+    worker_fixture box1 AAAAPOOLKEY1
+    mkdir -p "$scratch/ihome/docker-config"
+    echo '{}' >"$scratch/ihome/docker-config/config.json"
+    printf 'ssh-rsa AAAAOTHER me@laptop\n' >>"$scratch/ssh/authorized_keys"
+    verb deauthorize ssh-ed25519 AAAAPOOLKEY1
+    [[ "$rc" == 0 && "$out" == "serve: deauthorized" ]] || fail "rc=$rc out=$out err=$err"
+    [[ ! -e "$scratch/ihome/serve.conf" && ! -e "$scratch/ihome/docker-config" ]] || fail "worker files remain"
+    [[ "$(<"$scratch/ssh/authorized_keys")" == "ssh-rsa AAAAOTHER me@laptop" ]] || fail "authorized_keys: $(<"$scratch/ssh/authorized_keys")"
+    printf 'owner=tester\n' >"$scratch/ihome/serve.conf"
+    verb authorize ssh-ed25519 AAAAPOOLKEY2 box2
+    [[ "$rc" == 0 ]] || fail "authorize after: rc=$rc err=$err"
+}
+
+t_deauthorize_keeps_a_worker_that_holds_another_key() {
+    worker_fixture box1 AAAAPOOLKEY1
+    printf 'restrict,command="CODEO_SERVE_HOME=%s bash %s request" ssh-ed25519 AAAAPOOLKEY2 codeo-serve\n' "$scratch/ihome" "$serve" >>"$scratch/ssh/authorized_keys"
+    verb deauthorize ssh-ed25519 AAAAPOOLKEY1
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    grep -q 'AAAAPOOLKEY1' "$scratch/ssh/authorized_keys" && fail "the first key remains"
+    grep -q 'AAAAPOOLKEY2 codeo-serve' "$scratch/ssh/authorized_keys" || fail "the second key is gone"
+    [[ -f "$scratch/ihome/serve.conf" ]] || fail "serve.conf removed"
+}
+
+t_deauthorize_refuses_on_a_controller() {
+    inst_reset
+    inst install
+    [[ "$rc" == 0 ]] || fail "install: rc=$rc err=$err"
+    local before
+    before=$(snap)
+    verb deauthorize ssh-ed25519 AAAAPOOLKEY1
+    refused_untouched "$before" "this host is the controller: deauthorize is for workers; run codeo serve uninstall to remove the service here"
+}
+
+t_deauthorize_on_an_unconfigured_host_succeeds_and_touches_nothing() {
+    inst_reset
+    rm -f "$scratch/ihome/serve.conf"
+    local before
+    before=$(snap)
+    verb deauthorize ssh-ed25519 AAAAPOOLKEY1
+    [[ "$rc" == 0 && "$out" == "serve: deauthorized" ]] || fail "rc=$rc out=$out err=$err"
+    [[ "$(snap)" == "$before" ]] || fail "a file changed: $(snap)"
+    [[ ! -s "$calls" ]] || fail "ran a command: $(<"$calls")"
+}
+
+t_uninstall_on_a_worker_needs_neither_gh_nor_docker() {
+    # shellcheck source=fixtures/path-without.sh
+    source "$repo/tests/fixtures/path-without.sh"
+    worker_fixture box1 AAAAPOOLKEY1
+    mkdir -p "$scratch/ihome/docker-config" "$scratch/onlyuname"
+    echo '{}' >"$scratch/ihome/docker-config/config.json"
+    printf 'ssh-rsa AAAAOTHER me@laptop\n' >>"$scratch/ssh/authorized_keys"
+    ln -sf "$scratch/bin/uname" "$scratch/onlyuname/uname"
+    run_path="$scratch/onlyuname:$(path_without "$scratch/nogh" gh docker)"
+    rc=0
+    CODEO_SERVE_HOME="$scratch/ihome" CODEO_SSH_DIR="$scratch/ssh" PATH="$run_path" \
+        "$bash_abs" "$serve" uninstall >"$scratch/out" 2>"$scratch/err" || rc=$?
+    run_path=
+    out=$(<"$scratch/out")
+    err=$(<"$scratch/err")
+    [[ "$rc" == 0 && "$out" == $'serve: uninstalled\nserve: this host was the worker box1: if its controller is reachable, run codeo serve remove box1 there' ]] || fail "rc=$rc out=$out err=$err"
+    [[ "$(<"$scratch/ssh/authorized_keys")" == "ssh-rsa AAAAOTHER me@laptop" ]] || fail "authorized_keys: $(<"$scratch/ssh/authorized_keys")"
+    [[ ! -e "$scratch/ihome/serve.conf" && ! -e "$scratch/ihome/docker-config" ]] || fail "worker files remain"
+    [[ ! -s "$calls" ]] || fail "ran a command: $(<"$calls")"
+    inst install
+    [[ "$rc" == 0 ]] || fail "install after: rc=$rc err=$err"
+}
+
+t_uninstall_on_an_unnamed_worker_removes_the_volume() {
+    worker_fixture box1 AAAAPOOLKEY1
+    printf 'owner=tester\nrole=worker\n' >"$scratch/ihome/serve.conf"
+    echo files >"$SERVE_CTL/volume"
+    inst uninstall
+    [[ "$rc" == 0 && "$out" == "serve: uninstalled" ]] || fail "rc=$rc out=$out err=$err"
+    [[ ! -e "$scratch/ihome/serve.conf" ]] || fail "serve.conf remains"
+    [[ ! -s "$scratch/ssh/authorized_keys" ]] || fail "the line is still there: $(<"$scratch/ssh/authorized_keys")"
+    grep -q '^docker volume rm codeo-serve-tester'"$vsuf"'$' "$calls" || fail "no volume rm: $(<"$calls")"
+    [[ ! -e "$SERVE_CTL/volume" ]] || fail "volume still there"
+}
+
+t_uninstall_on_an_unnamed_worker_needs_neither_gh_nor_docker() {
+    # shellcheck source=fixtures/path-without.sh
+    source "$repo/tests/fixtures/path-without.sh"
+    worker_fixture box1 AAAAPOOLKEY1
+    printf 'owner=tester\nrole=worker\n' >"$scratch/ihome/serve.conf"
+    mkdir -p "$scratch/onlyuname"
+    ln -sf "$scratch/bin/uname" "$scratch/onlyuname/uname"
+    run_path="$scratch/onlyuname:$(path_without "$scratch/nogh" gh docker)"
+    : >"$calls"
+    rc=0
+    CODEO_SERVE_HOME="$scratch/ihome" CODEO_SSH_DIR="$scratch/ssh" PATH="$run_path" \
+        "$bash_abs" "$serve" uninstall >"$scratch/out" 2>"$scratch/err" || rc=$?
+    run_path=
+    out=$(<"$scratch/out")
+    err=$(<"$scratch/err")
+    [[ "$rc" == 0 && "$out" == *"could not name the volume (gh gave no login?); the volume was not checked"* && "$out" == *"serve: uninstalled" ]] || fail "rc=$rc out=$out err=$err"
+    [[ ! -s "$scratch/ssh/authorized_keys" ]] || fail "the line is still there"
+    [[ ! -e "$scratch/ihome/serve.conf" ]] || fail "serve.conf remains"
+    [[ ! -s "$calls" ]] || fail "ran a command: $(<"$calls")"
+}
+
+t_check_on_an_unnamed_worker_gives_advice_that_works() {
+    worker_fixture box1 AAAAPOOLKEY1
+    printf 'owner=tester\nrole=worker\n' >"$scratch/ihome/serve.conf"
+    inst check
+    [[ "$rc" == 1 && "$out" == *"serve.conf name: missing; run codeo serve uninstall here, then codeo serve install"* ]] || fail "rc=$rc out=$out err=$err"
+    inst uninstall
+    [[ "$rc" == 0 ]] || fail "uninstall: rc=$rc err=$err"
+    inst install
+    [[ "$rc" == 0 ]] || fail "install: rc=$rc err=$err"
+    inst check
+    [[ "$out" == *"role: controller"* ]] || fail "check: rc=$rc out=$out err=$err"
+}
+
+t_uninstall_on_a_controller_without_a_gh_login_still_fails() {
+    # shellcheck source=fixtures/path-without.sh
+    source "$repo/tests/fixtures/path-without.sh"
+    inst_reset
+    inst install
+    [[ "$rc" == 0 ]] || fail "install: rc=$rc err=$err"
+    run_path="$(path_without "$scratch/nogh" gh)"
+    rc=0
+    CODEO_SERVE_HOME="$scratch/ihome" CODEO_SSH_DIR="$scratch/ssh" PATH="$run_path" \
+        "$bash_abs" "$serve" uninstall >"$scratch/out" 2>"$scratch/err" || rc=$?
+    run_path=
+    out=$(<"$scratch/out")
+    err=$(<"$scratch/err")
+    [[ "$rc" == 1 && "$err" == *"cannot tell who you are"* ]] || fail "rc=$rc out=$out err=$err"
+    [[ "$out" != *"serve: uninstalled"* ]] || fail "said uninstalled: $out"
+    [[ ! -e "$scratch/ihome/serve.conf" ]] || fail "serve.conf remains"
+    [[ ! -s "$scratch/ssh/authorized_keys" ]] || fail "the line is still there"
+}
+
+t_uninstall_on_a_controller_is_unchanged() {
+    inst_reset
+    inst install
+    inst uninstall
+    [[ "$rc" == 0 && "$out" == "serve: uninstalled" ]] || fail "rc=$rc out=$out err=$err"
+    [[ ! -e "$scratch/ihome/serve.conf" ]] || fail "serve.conf remains"
+    grep -q '^docker volume rm codeo-serve-tester'"$vsuf"'$' "$calls" || fail "no volume rm: $(<"$calls")"
+}
+
 t_deauthorize_removes_only_that_key() {
     inst_reset
     printf 'owner=tester\n' >"$scratch/ihome/serve.conf"
     mkdir -p "$scratch/ssh"
     printf 'ssh-rsa AAAAPOOLKEY1 me@laptop\n' >"$scratch/ssh/authorized_keys"
     verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
-    verb authorize ssh-ed25519 AAAAPOOLKEY2 box2
+    printf 'restrict,command="CODEO_SERVE_HOME=%s bash %s request" ssh-ed25519 AAAAPOOLKEY2 codeo-serve\n' "$scratch/ihome" "$serve" >>"$scratch/ssh/authorized_keys"
     verb deauthorize ssh-ed25519 AAAAPOOLKEY1
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
     local ak="$scratch/ssh/authorized_keys"
@@ -1851,8 +2273,34 @@ cases=(
     t_authorize_records_the_sent_login
     t_authorize_accepts_the_login_it_records
     t_authorize_refuses_a_different_login
+    t_install_refuses_on_a_worker
+    t_install_refuses_on_a_worker_whose_serve_conf_is_gone
+    t_a_controller_whose_serve_conf_is_gone_is_not_a_worker
+    t_authorize_refuses_on_a_controller
+    t_authorize_refuses_another_key_on_a_worker
+    t_authorize_refuses_a_rename_on_a_worker
+    t_authorize_same_key_and_name_on_a_worker_changes_nothing
+    t_authorize_repairs_an_unnamed_worker
+    t_install_completes_a_pre_pool_controller
+    t_install_refuses_an_unnamed_host_without_the_key_volume
+    t_a_half_done_install_is_repaired_by_the_next_install
+    t_authorize_refuses_the_name_local
+    t_install_writes_role_controller
+    t_authorize_writes_role_worker
+    t_legacy_serve_conf_shapes_get_their_role
+    t_an_unknown_role_value_is_ignored
     t_authorize_writes_name_to_serve_conf
     t_deauthorize_removes_only_that_key
+    t_deauthorize_of_the_last_key_returns_a_worker_to_unconfigured
+    t_deauthorize_keeps_a_worker_that_holds_another_key
+    t_deauthorize_refuses_on_a_controller
+    t_deauthorize_on_an_unconfigured_host_succeeds_and_touches_nothing
+    t_uninstall_on_a_worker_needs_neither_gh_nor_docker
+    t_uninstall_on_an_unnamed_worker_removes_the_volume
+    t_uninstall_on_an_unnamed_worker_needs_neither_gh_nor_docker
+    t_check_on_an_unnamed_worker_gives_advice_that_works
+    t_uninstall_on_a_controller_without_a_gh_login_still_fails
+    t_uninstall_on_a_controller_is_unchanged
     t_holds_reports_present_and_absent
     t_holds_rejects_bad_number
     t_request_refuses_authorize_deauthorize_holds
@@ -1862,6 +2310,12 @@ cases=(
     t_status_ignores_a_docker_warning_on_stderr
     t_status_tells_a_missing_container_from_a_docker_that_cannot_answer
     t_authorize_without_docker_refuses_before_writing
+    t_check_on_a_healthy_worker
+    t_check_on_a_worker_without_a_name
+    t_check_on_a_worker_with_another_login
+    t_check_on_a_controller_prints_its_role_and_keeps_every_check
+    t_check_on_an_unconfigured_host
+    t_check_reports_a_second_codeo_serve_line_on_a_controller
 )
 
 for current in "${cases[@]}"; do

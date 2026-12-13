@@ -1,4 +1,4 @@
-.\" codeo-template: 37
+.\" codeo-template: 40
 .TH CODEO 1 "2026-12-11" "codeo 1.1.1" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container or an sbx sandbox
@@ -37,6 +37,7 @@ after a \fB\-\-\fR, an argument that begins with \- is a usage error.
 \fBcodeo home\fR [\fB\-\-rebuild\fR]
 Start the home dev container from the scripts in \fB$CODEO_HOME\fR, downloading any that are missing.
 It is the container \fBcodeo shell home\fR opens a shell in.
+It runs only on the controller of a pool; a worker refuses it.
 .TP
 \fBcodeo issue\fR \fIN\fR [\fIbranch\fR] [\fB\-\-rebuild\fR] [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-yes\fR] [\fB\-\-override\fR \fIwords\fR]
 Start a dev container (\fBcodeo\-\fIowner\fB\-\fIN\fR) or an sbx sandbox for issue \fIN\fR on its branch.
@@ -77,10 +78,12 @@ It refuses (exit 1, nothing removed) a container that belongs to another owner o
 From the codeo-home clone, take issue \fIN\fR through its steps: keychain, home, branch, board, init, verify, container.
 A failed step prints "codeo: go: \fIstep\fR: \fIreason\fR", followed by the run's result text, indented, for init and verify, and the later steps do not run.
 It ends by printing the kind and name and the branch.
+It runs only on the controller of a pool; a worker refuses it.
 .TP
 \fBcodeo done\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR]
 From the codeo-home clone, prove issue \fIN\fR is finished (issue closed, pull request merged, branch gone from origin) and only then remove its container or sandbox, as \fBcodeo rm\fR does without \fB\-\-force\fR.
 A failed proof names the first check that failed and removes nothing.
+It runs only on the controller of a pool; a worker refuses it.
 .TP
 \fBcodeo default\fR [\fBcontainer\fR|\fBsandbox\fR]
 With no argument, print the saved default kind, container until one is saved.
@@ -124,6 +127,8 @@ The pool is more hosts that start issue containers too.
 \fBremove\fR takes a host out and \fBhosts\fR lists the pool.
 The pool is the file \fBpool.conf\fR in the serve home (\fB$CODEO_HOME\fR), one "\fIname\fR \fIuser\fR \fIaddress\fR \fIport\fR" line per host, kept by \fBcodeo\-pool.sh\fR; \fIname\fR is a lowercase letter, then lowercase letters, digits and \-, at most 24 characters, and \fBlocal\fR is the home machine's own name.
 \fBcodeo shell\fR, \fBrm\fR and \fBdone\fR act on the host that holds the container.
+A host has one role, \fBcontroller\fR, \fBworker\fR or \fBunconfigured\fR: a pool has one controller; every other host is a worker, and \fBadd\fR, \fBremove\fR, \fBhosts\fR, \fBhome\fR, \fBgo\fR and \fBdone\fR run only on the controller.
+\fBcheck\fR prints a \fBrole:\fR line with the role it finds; \fBuninstall\fR on a worker with a name needs neither \fBgh\fR nor Docker, and on an unnamed worker it also clears the volume when \fBgh\fR and Docker answer.
 \fBauthorize\fR \fItype\fR \fIblob\fR \fIname\fR [\fIlogin\fR] and \fBdeauthorize\fR \fItype\fR \fIblob\fR are the verbs \fBadd\fR and \fBremove\fR run over SSH on the other host.
 \fBholds\fR \fIN\fR is what the holder lookup of \fBcodeo shell\fR, \fBrm\fR and \fBdone\fR asks each host.
 \fBenv\fR prints the docker settings the host recorded; \fBshell\fR and \fBrm\fR on a pool host read it over SSH.
@@ -202,7 +207,7 @@ The build says which source it used.
 The directory holding the scripts and sandbox clones (default \fB~/codeo\fR).
 .TP
 .B CODEO_OWNER
-Ignored. Your dev containers belong to your GitHub login (\fBgh api user\fR); with no login \fBlist\fR (when \fBdocker\fR is installed and answers), \fBhome\fR, \fBopen\fR, \fBrm\fR, \fBshell\fR, \fBissue\fR, \fBserve install\fR, \fBserve check\fR, \fBserve uninstall\fR, \fBserve add\fR and \fBserve remove\fR print \fBcannot tell who you are: gh could not answer. Sign in with gh auth login; on a macOS host reached over ssh the token must not sit in the locked login keychain (gh auth login \-\-insecure\-storage)\fR (\fBrm\fR and \fBshell\fR do not ask with \fB\-\-sandbox\fR, \fBopen\fR asks only when neither \fB\-\-sandbox\fR nor \fB\-\-container\fR is given, and \fBissue\fR does not ask with \fB\-\-sandbox\fR or when \fBcodeo default sandbox\fR saved the sandbox as the default and \fB\-\-container\fR is not given). \fBhome\fR and \fBshell home\fR, and \fBissue\fR unless it starts a sandbox, print \fBDocker is not available\fR before they ask, when Docker is missing or does not answer. The other serve verbs (hosts, authorize, deauthorize and holds) do not ask. A refusal prints \fBnote: CODEO_OWNER is ignored\fR when it is set.
+Ignored. Your dev containers belong to your GitHub login (\fBgh api user\fR); with no login \fBlist\fR (when \fBdocker\fR is installed and answers), \fBhome\fR, \fBopen\fR, \fBrm\fR, \fBshell\fR, \fBissue\fR, \fBserve install\fR, \fBserve check\fR, \fBserve uninstall\fR, \fBserve add\fR and \fBserve remove\fR print \fBcannot tell who you are: gh could not answer. Sign in with gh auth login; on a macOS host reached over ssh the token must not sit in the locked login keychain (gh auth login \-\-insecure\-storage)\fR (\fBrm\fR and \fBshell\fR do not ask with \fB\-\-sandbox\fR, \fBopen\fR asks only when neither \fB\-\-sandbox\fR nor \fB\-\-container\fR is given, and \fBissue\fR does not ask with \fB\-\-sandbox\fR or when \fBcodeo default sandbox\fR saved the sandbox as the default and \fB\-\-container\fR is not given). \fBhome\fR and \fBshell home\fR, and \fBissue\fR unless it starts a sandbox, print \fBDocker is not available\fR before they ask, when Docker is missing or does not answer. The other serve verbs (hosts, authorize, deauthorize and holds) do not ask, and neither does \fBserve uninstall\fR on a worker with a name. A refusal prints \fBnote: CODEO_OWNER is ignored\fR when it is set.
 The login names the containers (\fBcodeo\-\fIowner\fB\-\fIN\fR) and the per-owner \fBgh\fR and \fBgit\fR credential volumes (\fBcodeo\-gh\-\fIowner\fR, \fBcodeo\-git\-\fIowner\fR).
 .TP
 .B CODEO_RAW_URL

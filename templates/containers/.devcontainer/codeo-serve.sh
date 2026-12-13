@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 43
+# codeo-template: 52
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -61,6 +61,9 @@ DESCRIPTION
   only A-Z a-z 0-9 . _ / - and has no "..". A control character, a missing or empty request, an
   unknown word or an extra word is refused: one "serve: refused: <reason>" line on stderr, exit
   status 2. A malformed request runs no docker or git command.
+
+  A host has one of three roles in a pool: unconfigured, controller (it ran install) or worker (it ran
+  authorize for a controller's key). install refuses on a worker; authorize refuses on a controller.
 
   install    (on the Linux, macOS or WSL2 host, as the engineer) generate a key pair, add one forced-command line to
              authorized_keys, write serve.conf, and put the private key, known_hosts and client.conf on
@@ -594,6 +597,66 @@ has_key_line() {
     return 1
 }
 
+# our_line_count: print how many lines of authorized_keys our_line accepts (0 when there is no file).
+our_line_count() {
+    local f line n=0
+    f="$(ssh_dir)/authorized_keys"
+    if [[ -r "$f" ]]; then
+        while IFS= read -r line || [[ -n "$line" ]]; do
+            ! our_line "$line" || n=$((n + 1))
+        done <"$f"
+    fi
+    printf '%s\n' "$n"
+}
+
+# machine_role: print this host's role in a pool: unconfigured, controller or worker; always succeeds. First match wins: no
+# serve.conf is unconfigured without a line of ours in authorized_keys, a controller with one and a serve.known_hosts
+# file, and a worker with one alone; role=controller or role=worker is that role (any other role= value is ignored);
+# kind=installed or a serve.known_hosts file is a controller; name=local is a controller; any other name= is a worker;
+# with no name, a worker when authorized_keys still holds a line of ours and unconfigured otherwise (install refuses a named
+# worker only; an unnamed one is completed as a controller when the key volume is intact). The file is read
+# with a line loop, a trailing CR dropped, and never rewritten. Keep in step with codeo-pool.sh and the codeo dispatcher
+# (which do not read authorized_keys: with no name they say unconfigured).
+machine_role() {
+    local home conf key value role="" kind="" name=""
+    home=$(serve_home)
+    conf="$home/serve.conf"
+    if [[ ! -r "$conf" || ! -f "$conf" ]]; then
+        # A lost serve.conf with a key of ours in authorized_keys: serve.known_hosts (written only by install, and kept by
+        # uninstall) marks a controller whose record was deleted, which install can repair; without it the key is a
+        # worker's, and reading that as unconfigured would let install drop the controller's key. No key is unconfigured.
+        if [[ $(our_line_count) -eq 0 ]]; then echo unconfigured
+        elif [[ -e "$home/serve.known_hosts" ]]; then echo controller
+        else echo worker
+        fi
+        return 0
+    fi
+    while IFS='=' read -r key value || [[ -n "$key" ]]; do
+        value=${value//$'\r'/}
+        key=${key//$'\r'/}
+        case "$key" in
+            role) if [[ -z "$role" && ( "$value" == controller || "$value" == worker ) ]]; then role=$value; fi ;;
+            kind) [[ -n "$kind" ]] || kind=$value ;;
+            name) [[ -n "$name" ]] || name=$value ;;
+        esac
+    done <"$conf"
+    if [[ -n "$role" ]]; then echo "$role"
+    elif [[ "$kind" == installed || -e "$home/serve.known_hosts" ]]; then echo controller
+    elif [[ "$name" == local ]]; then echo controller
+    elif [[ -n "$name" ]]; then echo worker
+    elif [[ $(our_line_count) -gt 0 ]]; then echo worker
+    else echo unconfigured
+    fi
+}
+
+# machine_name: print the name= of serve.conf (CR dropped), or unnamed when there is none.
+machine_name() {
+    local n
+    n=$(conf_value name)
+    n=${n//$'\r'/}
+    printf '%s\n' "${n:-unnamed}"
+}
+
 # add_key_line <key-type> <key-blob>: append the forced-command line for that key to authorized_keys (mode 600, directory 700).
 add_key_line() {
     local ssh_d ak
@@ -717,9 +780,11 @@ tool_dirs() {
     printf '%s\n' "$acc"
 }
 
-# write_conf <home> <repo_url> <container_script> <user> <port> <name> <owner> [<kind>]: write serve.conf in the serve home. Everything recorded is validated here and again when read.
+# write_conf <home> <repo_url> <container_script> <user> <port> <name> <owner> <role>: write serve.conf in the serve home; the role is controller (which also records kind=installed) or worker. Everything recorded is validated here and again when read.
 write_conf() {
-    local home_d=$1 repo_url=$2 container_script=$3 user=$4 port=$5 name=$6 owner=$7 kind=${8:-} tools dhost="" dcfg="" ctx
+    local home_d=$1 repo_url=$2 container_script=$3 user=$4 port=$5 name=$6 owner=$7 role=${8:-} kind="" tools dhost="" dcfg="" ctx
+    [[ "$role" == controller || "$role" == worker ]] || die "no role to record"
+    [[ "$role" != controller ]] || kind=installed
     [[ -n "$owner" && "$owner" != *[[:space:]]* && "$owner" != *[[:cntrl:]]* ]] || die "no login to record: run codeo serve install"
     tools=$(tool_dirs)
     if [[ -n "$tools" ]]; then valid_conf_path "$tools" || die "the directories of docker, git and gh ($tools) have characters that cannot be recorded; use A-Z a-z 0-9 . _ / + - only"; fi
@@ -738,6 +803,7 @@ write_conf() {
     mkdir -p "$home_d"
     {
         printf 'repo_url=%s\ncontainer_script=%s\nuser=%s\nport=%s\nowner=%s\nname=%s\n' "$repo_url" "$container_script" "$user" "$port" "$owner" "$name"
+        printf 'role=%s\n' "$role"
         [[ -z "$kind" ]] || printf 'kind=%s\n' "$kind"
         [[ -z "$tools" ]] || printf 'path=%s\n' "$tools"
         [[ -z "$dhost" ]] || printf 'docker_host=%s\n' "$dhost"
@@ -774,15 +840,29 @@ cmd_install() {
     need_platform
     [[ "$host_platform" != wsl1 ]] || die "WSL1 is not supported: the host service needs WSL2, Linux or macOS"
     [[ -f "$(dirname -- "$self")/codeo-pool.sh" ]] || die "codeo-pool.sh is missing beside this script"
+    local role
+    role=$(machine_role)
+    # A worker with a name belongs to another controller's pool; one with no name (a lost serve.conf) may be a controller
+    # whose record was damaged, which the volume tells apart below.
+    [[ "$role" != worker || -z "$(conf_value name)" ]] || die "this host is a worker ($(machine_name)) of another controller's pool: run codeo serve remove $(machine_name) on that controller, or codeo serve uninstall here, before codeo serve install"
     init_names
     command -v ssh-keygen >/dev/null 2>&1 || die "ssh-keygen is missing; install the OpenSSH client first"
-    command -v docker >/dev/null 2>&1 || die "docker is missing; install it first"
-    read_hostkey
+    if [[ "$role" == worker ]]; then
+        command -v docker >/dev/null 2>&1 && choose_image && has_volume || die "this host holds a codeo-serve key and no record of its pool: run codeo serve uninstall here, then codeo serve install"
+    else
+        command -v docker >/dev/null 2>&1 || die "docker is missing; install it first"
+    fi
     choose_image || die "the image $home_image (or the older $legacy_home_image) is missing; run codeo home --rebuild first"
+    read_hostkey
     conf_inputs
     local home_d hostspec=host.docker.internal
     [[ "$port" == 22 ]] || hostspec="[host.docker.internal]:$port"
     home_d=$(serve_home)
+    # serve.conf and serve.known_hosts come first: an install that stops half way is then a controller the next install completes.
+    write_conf "$home_d" "$repo_url" "$container_script" "$user" "$port" local "$(owner_raw)" controller
+    # The line install trusts for this host goes to serve.known_hosts; the pool script puts it on the volume with the
+    # pool's own, so a second install or a later pool change keeps both.
+    printf '%s %s %s\n' "$hostspec" "$hk_type" "$hk_blob" >"$home_d/serve.known_hosts"
     if has_line && has_volume; then
         echo "serve: already installed"
     else
@@ -810,10 +890,6 @@ cmd_install() {
         echo "serve: installed"
     fi
     warn_docker_desktop
-    write_conf "$home_d" "$repo_url" "$container_script" "$user" "$port" local "$(owner_raw)" installed
-    # The line install trusts for this host goes to serve.known_hosts; the pool script puts it on the volume with the
-    # pool's own, so a second install or a later pool change keeps both.
-    printf '%s %s %s\n' "$hostspec" "$hk_type" "$hk_blob" >"$home_d/serve.known_hosts"
     bash "$(dirname -- "$self")/codeo-pool.sh" sync || die "could not write the pool to the volume $serve_volume"
 }
 
@@ -824,8 +900,21 @@ cmd_authorize() {
     [[ "$ktype" =~ ^[a-z0-9@.-]+$ ]] || die "bad key type"
     [[ "$kblob" =~ ^[A-Za-z0-9+/=]+$ ]] || die "bad key"
     valid_pool_name "$name" || die "bad name: a lowercase letter, then lowercase letters, digits and -, at most 24 characters"
+    [[ "$name" != local ]] || die "bad name: local is reserved for the controller"
     if [[ $# -ge 4 ]]; then valid_login "$sent" || die "bad login"; fi
     need_platform
+    local role cur
+    role=$(machine_role)
+    if [[ "$role" == controller ]]; then
+        die "this host is the controller: it cannot also be a pool worker; run codeo serve uninstall here first"
+    elif [[ "$role" == worker ]]; then
+        cur=$(machine_name)
+        if has_key_line "$ktype" "$kblob"; then
+            [[ "$cur" == unnamed || "$cur" == "$name" ]] || die "this host is already in the pool as $cur: run codeo serve remove $cur on the controller first"
+        elif [[ $(our_line_count) -gt 0 ]]; then
+            die "this host is already a worker for another controller's key: run codeo serve remove $cur on that controller, or codeo serve uninstall here, first"
+        fi
+    fi
     # Only install writes owner= (from gh); authorize runs over a non-interactive ssh login where gh may not answer, so it
     # takes the login from serve.conf, or from the one the caller sent when the host has none, and refuses, writing
     # nothing, when the two differ or there is neither.
@@ -835,7 +924,7 @@ cmd_authorize() {
     if [[ -n "$recorded" ]]; then
         [[ "$recorded" != *[[:space:]]* && "$recorded" != *[[:cntrl:]]* ]] || die 'the login recorded in serve.conf is not usable: run codeo serve install'
         if [[ -n "$sent" && "$sent" != "$recorded" ]]; then
-            die "this host records the login $recorded but the key belongs to $sent: run codeo serve install here as $sent, or codeo serve uninstall first"
+            die "this host records the login $recorded but the key belongs to $sent: run codeo serve uninstall here first"
         fi
     elif [[ -n "$sent" ]]; then
         recorded=$sent
@@ -847,31 +936,31 @@ cmd_authorize() {
     # docker is judged as the service will see it (serve.conf's PATH), in a subshell so nothing of that environment stays.
     (apply_host_env && command -v docker >/dev/null 2>&1) || die "docker was not found on the recorded PATH"
     if ! has_key_line "$ktype" "$kblob"; then add_key_line "$ktype" "$kblob"; fi
-    # An installed machine stays installed: kind= is kept, and authorize alone never writes it.
-    write_conf "$(serve_home)" "$repo_url" "$container_script" "$user" "$port" "$name" "$recorded" "$(conf_value kind)"
+    write_conf "$(serve_home)" "$repo_url" "$container_script" "$user" "$port" "$name" "$recorded" worker
     (apply_host_env && warn_docker_desktop)
     echo "serve: platform $host_platform"
     echo "serve: hostkey $hk_type $hk_blob"
     echo "serve: authorized $name"
 }
 
-# forget_name: remove name= from serve.conf (the name the home machine gave this host), keeping every other line.
-forget_name() {
-    local f kept="" line
-    f="$(serve_home)/serve.conf"
-    [[ -f "$f" ]] || return 0
-    while IFS= read -r line || [[ -n "$line" ]]; do
-        case "$line" in name=*) ;; *) kept="$kept$line"$'\n' ;; esac
-    done <"$f"
-    printf '%s' "$kept" >"$f"
+# forget_worker: remove serve.conf and the docker config this host holds, which returns a worker to unconfigured.
+forget_worker() {
+    rm -f "$(serve_home)/serve.conf" "$(serve_home)/docker-config/config.json"
+    rmdir "$(serve_home)/docker-config" 2>/dev/null || true
 }
 
-# cmd_deauthorize <key-type> <key-blob>: remove the line of that key, and no other.
+# cmd_deauthorize <key-type> <key-blob>: remove the line of that key, and no other. A worker whose last line goes is
+# unconfigured again; a controller refuses; an unconfigured host has nothing to remove.
 cmd_deauthorize() {
     [[ "$1" =~ ^[a-z0-9@.-]+$ ]] || die "bad key type"
     [[ "$2" =~ ^[A-Za-z0-9+/=]+$ ]] || die "bad key"
-    drop_line "$1" "$2"
-    forget_name
+    case $(machine_role) in
+        controller) die "this host is the controller: deauthorize is for workers; run codeo serve uninstall to remove the service here" ;;
+        worker)
+            drop_line "$1" "$2"
+            if [[ $(our_line_count) -eq 0 ]]; then forget_worker; fi
+            ;;
+    esac
     echo "serve: deauthorized"
 }
 
@@ -919,13 +1008,32 @@ cmd_env() {
 empty_script='rm -f /d/id_ed25519 /d/known_hosts /d/client.conf'
 
 # cmd_uninstall: remove our authorized_keys line, serve.conf and the volume (or, when a container still
-# uses the volume, the key files on it); touch nothing else. No private key is left behind.
+# uses the volume, the key files on it); touch nothing else. A worker with a name has no volume to clear. An unnamed worker
+# clears the volume it can name and, without a gh login, says the volume was not checked and can be run again. Every other
+# host needs the gh login: without it the command stops with an error and exit 1.
 cmd_uninstall() {
     need_platform
+    local unnamed=0
+    if [[ $(machine_role) == worker && -z "$(conf_value name | tr -d '\r')" ]]; then unnamed=1; fi
+    if [[ $(machine_role) == worker && $unnamed == 0 ]]; then
+        local wname
+        wname=$(machine_name)
+        drop_line
+        forget_worker
+        echo "serve: uninstalled"
+        echo "serve: this host was the worker $wname: if its controller is reachable, run codeo serve remove $wname there"
+        return 0
+    fi
     drop_line
-    rm -f "$(serve_home)/serve.conf" "$(serve_home)/docker-config/config.json"
-    rmdir "$(serve_home)/docker-config" 2>/dev/null || true
-    init_names # the key and serve.conf are gone before this asks gh: no login leaves only the volume
+    forget_worker
+    # The key and serve.conf are gone before this asks gh. init_names exits when gh gives no login; only an unnamed worker
+    # carries on then, so a subshell probes it.
+    if [[ $unnamed == 1 ]] && ! (init_names) >/dev/null 2>&1; then
+        echo "serve: could not name the volume (gh gave no login?); the volume was not checked: run codeo serve uninstall again once gh answers"
+        echo "serve: uninstalled"
+        return 0
+    fi
+    init_names
     if ! command -v docker >/dev/null 2>&1; then
         echo "serve: docker not found; the volume $serve_volume was not checked"
     elif volume_exists; then
@@ -943,23 +1051,48 @@ cmd_check() {
     need_platform
     caller_login=$(owner_raw) || exit 1
     init_names
-    local ok=0 conf
+    local ok=0 conf role n="" lines
     conf="$(serve_home)/serve.conf"
+    role=$(machine_role)
     echo "platform: $host_platform"
-    if has_line; then echo "authorized_keys line: present"; else echo "authorized_keys line: missing"; ok=1; fi
+    if [[ "$role" == worker ]]; then
+        n=$(conf_value name)
+        n=${n//$'\r'/}
+        if [[ -n "$n" ]]; then echo "role: worker ($n)"; else echo "role: worker (unnamed)"; fi
+    else
+        echo "role: $role"
+    fi
+    lines=$(our_line_count)
+    if ((lines > 1)) && [[ "$role" == controller ]]; then
+        echo "authorized_keys line: present, and $((lines - 1)) other codeo-serve line(s): another controller's key; delete it from authorized_keys by hand"
+        ok=1
+    elif has_line; then echo "authorized_keys line: present"; else echo "authorized_keys line: missing"; ok=1; fi
     if [[ -f "$conf" ]]; then echo "serve.conf: present"; else echo "serve.conf: missing"; ok=1; fi
+    if [[ "$role" == worker && -z "$n" ]]; then
+        echo "serve.conf name: missing; run codeo serve uninstall here, then codeo serve install"
+        ok=1
+    fi
     if [[ -f "$conf" ]]; then
-        local recorded gh_login
+        local recorded gh_login fix="run codeo serve install" nofix="run codeo serve install"
+        if [[ "$role" == worker ]]; then
+            fix="run codeo serve uninstall here, then codeo serve remove ${n:-<name>} and codeo serve add on the controller"
+            nofix="run codeo serve remove ${n:-<name>}, then codeo serve add, on the controller"
+        fi
+        if [[ "$role" == worker && -z "$n" ]]; then
+            fix="run codeo serve uninstall here, then codeo serve install"
+            nofix=$fix
+        fi
         recorded=$(conf_value owner)
         gh_login=$caller_login
         if [[ -z "$recorded" ]]; then
-            echo "serve.conf login: no login recorded; run codeo serve install"
+            echo "serve.conf login: no login recorded; $nofix"
             ok=1
         elif [[ "$recorded" != "$gh_login" ]]; then
-            echo "serve.conf login: records $recorded but gh says $gh_login; run codeo serve install"
+            echo "serve.conf login: records $recorded but gh says $gh_login; $fix"
             ok=1
         fi
     fi
+    if [[ "$role" == worker ]]; then return "$ok"; fi
     if command -v docker >/dev/null 2>&1 && has_volume; then echo "volume $serve_volume: present"; else echo "volume $serve_volume: missing"; ok=1; fi
     if command -v docker >/dev/null 2>&1; then
         local hname="" cand mounts

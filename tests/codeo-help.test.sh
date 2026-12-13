@@ -395,6 +395,25 @@ case_serve_login_sentence_is_the_same_everywhere() {
     [[ $raw_man != *'(not \fBcodeo serve install\fR)'* ]] || fail "man page keeps the install parenthesis"
 }
 
+case_serve_roles_sentence_is_the_same_everywhere() {
+    h_setup
+    h_run "$script" help serve
+    [[ "$h_status" -eq 0 ]] || fail "status $h_status"
+    local sentence='a pool has one controller; every other host is a worker, and add, remove, hosts, home, go and done run only on the controller'
+    local man readme help_text c
+    help_text=$(h_norm_login "$h_out")
+    man=$(h_norm_login "$(<"$repo/templates/containers/.devcontainer/codeo.1")")
+    readme=$(h_norm_login "$(<"$repo/.devcontainer/README.md")")
+    [[ $help_text == *"$sentence"* ]] || fail "help serve lacks the roles sentence"
+    [[ $man == *"$sentence"* ]] || fail "man page lacks the roles sentence"
+    [[ $readme == *"$sentence"* ]] || fail "README lacks the roles sentence"
+    for c in home go done; do
+        h_run "$script" help "$c"
+        [[ "$h_status" -eq 0 ]] || fail "help $c status $h_status"
+        [[ $h_out == *controller* ]] || fail "help $c does not say controller"
+    done
+}
+
 cases=(
     case_serve_names_who_runs_the_pool_verbs
     case_overview_forms_agree
@@ -422,6 +441,7 @@ cases=(
     case_overview_and_open_pages_state_status_and_code
     case_command_help_needs_nothing
     case_serve_login_sentence_is_the_same_everywhere
+    case_serve_roles_sentence_is_the_same_everywhere
 )
 for case_name in "${cases[@]}"; do
     "$case_name"
