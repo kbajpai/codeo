@@ -8,9 +8,7 @@
 
 ## Where this stands
 
-Round 1. The root cause is found (see Notes): GitHub blocks `pull_request_target` on public repositories unless an Actions policy allows it, and this repository has no policy. No commit fixes that; a repository setting does. The workflow file changes and the documentation changes are settled (Notes). Three things would change the plan's tasks: Q1-Q3. No draft is written until they are answered.
-
-No other workflow in flight overlaps so far (`inflight.sh --except 364`): #377, #382 and #372 are all at `init (working)` with no footprint and no changed files, so there is nothing to compare yet.
+Round 1. The plan is approved by the engineer and written at `docs/plans/2026-12-13-qc-verdict-pull-request-target-364.md`, unstaged. The footprint check printed one overlap, with #372 on `docs/troubleshooting.md`, now Q4. Nothing else is open, so `## Outcome` stays pending until Q4 is answered. The follow-up issue for a doctor row is still to be filed in the home checkout (see Notes).
 
 ## Questions
 
@@ -53,6 +51,14 @@ One pull request (the engineer, in the session on 2026-12-13: "go with your pick
 **Answer:**
 File it through `/codeo:issue` (the engineer, in the session on 2026-12-13: "go with your picks").
 
+### Q4 — #372 also changes `docs/troubleshooting.md`, which this plan's Task 5 edits. How should the two proceed?
+
+**Why it matters:** `overlap.sh 364` printed `372	glob:docs/troubleshooting.md`. #372 is on `fix/372-review-sh-tell-agy-staged`, assigned to kbajpai, at step `plan (working)`, and waits for `/codeo:implement`; its footprint lists `scripts/review.sh`, `docs/review-engine.md`, `docs/troubleshooting.md` and others, and none of this plan's other files. #372 edits the `agy did not run` entries; Task 5 adds one new entry to "During a workflow" (`startup_failure`), a different passage. The second to merge rebases and re-reads the page; a conflict is possible only if both insert at the same spot. No exclusive resource is involved.
+
+**Options:** proceed and coordinate (my pick: different entries; the second to merge rebases and re-runs `bash tests/run.sh`) · sequence after #372 · re-scope (drop the troubleshooting entry from this plan).
+
+**Answer:**
+
 ## Notes
 
 - 2026-12-13 — **Root cause.** The run page of a failed run (https://github.com/kbajpai/codeo/actions/runs/49049645101) carries one annotation: "GitHub restricts `pull_request_target` on public repositories by default. To allow the event trigger, configure an Actions policy." The repository is public and `GET repos/kbajpai/codeo/actions/policies` returns none, so GitHub's default policy applies. GitHub's page (https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target) says the default was enforced from 2026-12-02; `qc-verdict.yml` arrived with #282 right after, which is why it has never run on a pull request. The workflow file is valid, as #293's `push` probe showed. The API gives no reason for the failure, which is why #293 could not find it.
@@ -84,3 +90,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-13 — Q1-Q3 raised; `engineering:system-design` and `engineering:architecture` unavailable · cost: codeo 1.1.1 · 3m · fable-5-2 95k in + 1.3M cached / 15k out · sonnet-5-5 34k in + 33k cached / 4k out · time: model 3m00s · tools 0m16s · network 0m00s · engineer 0m00s · idle 0m00s · wall 3m16s · on linux-x86_64
+- 2026-12-13 — plan approved and written; Q4 raised (overlap with #372) · cost: codeo 1.1.1 · 5m · sonnet-5-5 153k in + 2.1M cached / 28k out · time: model 3m23s · tools 0m17s · network 0m00s · engineer 1m41s · idle 0m00s · wall 5m21s · on linux-x86_64
