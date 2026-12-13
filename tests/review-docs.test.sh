@@ -6,6 +6,7 @@
 #   manifest         docs/review-engine.md describes the manifest step, and its Limits section holds the same-user limit
 #   handoff          docs/handoff.md says the agy review is not a subagent
 #   roles            the map and spec-test roles are documented in review-engine.md, skills.md and dossier.md
+#   paths            review-engine.md says the prompt names the input paths and repo-files.txt lists the copy; troubleshooting.md names the denied shell command
 #
 #   bash tests/review-docs.test.sh
 #
@@ -221,7 +222,20 @@ roles() {
     grep -qF '## Context map' docs/dossier.md || fail roles "docs/dossier.md does not name the optional ## Context map section of init.md"
 }
 
-for c in headings links troubleshooting limits manifest entries handoff privacy plan_mode boundary_findings limits_match_boundary_findings roles; do "$c"; done
+paths() {
+    local section
+    section=$(awk '/^## What agy receives/{f=1;next}/^## /{f=0}f' "$page")
+    grep -qF 'do not run shell commands' <<< "$section" || fail paths "the What agy receives section does not say agy runs no shell command"
+    grep -qF 'input/<name>' <<< "$section" || fail paths "the What agy receives section does not say the prompt names input/<name>"
+    section=$(awk '/^## The scratch directory and repoContext/{f=1;next}/^## /{f=0}f' "$page")
+    grep -qF 'repo-files.txt' <<< "$section" || fail paths "the scratch section does not name repo-files.txt"
+    section=$(awk '/^## The manifest/{f=1;next}/^## /{f=0}f' "$page")
+    grep -qF 'repo-files.txt' <<< "$section" || fail paths "the manifest section does not say repo-files.txt is not a manifest line"
+    section=$(awk '/^\*\*agy did not run: unusable output\.\*\*/{f=1;next}f&&/^\*\*/{f=0}f' docs/troubleshooting.md)
+    grep -qF 'shell command' <<< "$section" || fail paths "the unusable-output entry does not name the denied shell command"
+}
+
+for c in headings links troubleshooting limits manifest entries handoff privacy plan_mode boundary_findings limits_match_boundary_findings roles paths; do "$c"; done
 
 [[ $failed -eq 0 ]] || exit 1
 echo "all cases passed"
