@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Plan approved by the engineer and written (unstaged) at `docs/plans/2026-12-13-shellcheck-ci-macos-366.md`; the footprint is committed. The overlap check found #367, which has since planned and touches six of the same paths. Q8 asks how to coordinate; the `## Outcome` is written once it is answered.
+Done. Q1-Q8 are answered, the plan is written at `docs/plans/2026-12-13-shellcheck-ci-macos-366.md` (unstaged), and the outcome is written. The next step is `/codeo:implement`.
 
 ## Questions
 
@@ -142,6 +142,21 @@ Proceed and coordinate
 - No invariants document, no shared environment and no `wiki` module are configured; the overlay
   has no `plan-shape`, `proof-of-done` or `wiki-rules` section, so the generic forms apply.
 
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-13-shellcheck-ci-macos-366.md` (unstaged, awaiting the engineer's commit) |
+| Shape | an executable plan under `plansDir`, 8 tasks; no separate reference doc (decisions are recorded in `CONTRIBUTING.md`, Task 7) |
+
+**Decisions** (Q1-Q8, answered by the engineer). Scope is the shipped scripts only (`scripts/`, `lib/`, `hooks/`, `tools/`, `install.sh`, `.devcontainer/`, `.sbx/`, `templates/containers/`); `tests/` is a follow-up issue. SC1007 is disabled once in `.shellcheckrc` after a scan found no typo; the other 32 warnings are fixed. The gate is `--severity=warning`, run by `tools/shellcheck.sh`, which `tests/shellcheck.test.sh` calls (skipping off the 0.11.0 pin). CI gets a `shellcheck` job (0.11.0, SHA-256 checked) inside the `tests` aggregator, so no new required check. A `macos` job runs `tests/mac-check.sh` under Homebrew bash, outside the aggregator, no `continue-on-error`; a suite that fails there for an outside reason leaves the list and is filed. With #367, which touches six of the same paths, the answer is proceed and coordinate: whichever merges second re-runs `man-embed.sh`, `containers.sh --stamp` and `--force`.
+
+**Rejected:** a new required `shellcheck` check (ruleset and docs change); rewriting 108 SC1007 sites; `info`/`style` severity; shellcheck over `tests/` here; making the macOS job required or running all of `tests/run.sh` there; waiting for or re-scoping around #367.
+
+**Documentation moved:** `CONTRIBUTING.md` (new section) and `changelog.d/366.md`. No wiki pages.
+
+**Intake questions resolved here:** none. **Issues filed:** none; the `tests/` follow-up is a note in `## Notes` (this checkout's role refuses `/codeo:issue`). **Optional skills unavailable:** `engineering:system-design` and `engineering:architecture` were not installed, so the plan's Architecture and Global Constraints carry the structure directly.
+
 ### Footprint
 
 ```
@@ -151,12 +166,10 @@ exclusive:  none
 sequenced:  beside #367 — both edit the codeo and codeo-serve.sh templates, their rendered copies, scripts/doctor.sh and templates/containers.manifest (Q8)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
 
 ## Log
 
 - 2026-12-13 — Q1-Q7 raised · cost: codeo 1.1.1 · 5m · fable-5-2 78k in + 872k cached / 6k out · time: model 1m12s · tools 3m28s · network 0m00s · engineer 0m00s · idle 0m00s · wall 4m40s · on linux-x86_64
 - 2026-12-13 — Q1-Q7 answered; draft written, awaiting approval · cost: codeo 1.1.1 · 21m · fable-5-2 88k in + 1.2M cached / 12k out · sonnet-5-5 140k in + 1.8M cached / 35k out · time: model 5m42s · tools 6m53s · network 0m00s · engineer 8m38s · idle 0m00s · wall 21m13s · on linux-x86_64
 - 2026-12-13 — plan approved and written; Q8 raised (overlap with #367) · cost: codeo 1.1.1 · 25m · fable-5-2 88k in + 1.2M cached / 12k out · sonnet-5-5 146k in + 2.6M cached / 40k out · time: model 6m13s · tools 7m13s · network 0m00s · engineer 11m53s · idle 0m00s · wall 25m19s · on linux-x86_64
+- 2026-12-13 — planned: docs/plans/2026-12-13-shellcheck-ci-macos-366.md · engineering skills unavailable · cost: codeo 1.1.1 · 27m · fable-5-2 88k in + 1.2M cached / 12k out · sonnet-5-5 150k in + 3.1M cached / 44k out · time: model 6m55s · tools 7m09s · network 0m00s · engineer 12m28s · idle 0m00s · wall 26m32s · on linux-x86_64
