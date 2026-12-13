@@ -308,6 +308,14 @@ t_remove_unreachable_host_warns_and_still_removes() {
     [[ ! -s "$home/pool.conf" ]] || fail "the entry is still there: $(cat "$home/pool.conf")"
 }
 
+t_remove_warns_that_the_host_did_not_take_the_removal() {
+    reset
+    run_pool add b eng@10.0.0.5
+    touch "$POOL_CTL/ssh_fail_deauthorize"
+    run_pool remove b
+    [[ "$rc" == 0 && "$err" == *"did not take the removal (it did not answer, or refused it)"* ]] || fail "rc=$rc err=$err"
+}
+
 t_add_refuses_a_duplicate_address_and_port() {
     reset
     run_pool add b eng@10.0.0.5
@@ -854,6 +862,7 @@ cases=(
     t_remove_deauthorizes_and_drops
     t_remove_drops_an_indented_entry
     t_remove_unreachable_host_warns_and_still_removes
+    t_remove_warns_that_the_host_did_not_take_the_removal
     t_hosts_lists_local_and_pool
     t_sync_sends_pool_and_known_hosts_on_stdin_only
     t_pool_conf_with_bad_fields_is_refused_on_read

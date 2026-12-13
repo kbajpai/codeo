@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 30
+# codeo-template: 31
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -466,7 +466,7 @@ cmd_remove() {
         [[ "$n2" != "$name" && "$a2" == "$a" && "$p2" == "$p" ]] && shared=1
     done <<<"$entries"
     if [[ "$shared" == 0 ]] && ! remote "$u" "$a" "$p" "deauthorize $pk_type $pk_blob" >/dev/null; then
-        echo "pool: warning: $u@$a did not answer; the entry is removed here, so run this there: codeo serve deauthorize $pk_type $pk_blob" >&2
+        echo "pool: warning: $u@$a did not take the removal (it did not answer, or refused it); the entry is removed here, so run this there: codeo serve deauthorize $pk_type $pk_blob" >&2
     fi
     spec=$(spec_of "$a" "$p")
     new=$(mktemp "$(pool_conf).XXXXXX")

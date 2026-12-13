@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 50
+# codeo-template: 51
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -1025,7 +1025,7 @@ cmd_uninstall() {
     forget_worker
     # The key and serve.conf are gone before this asks gh. init_names exits when gh gives no login, so a subshell probes it.
     if ! (init_names) >/dev/null 2>&1; then
-        echo "serve: gh gave no login; the volume was not checked"
+        echo "serve: could not name the volume (gh gave no login?); the volume was not checked"
         echo "serve: uninstalled"
         return 0
     fi

@@ -1847,7 +1847,7 @@ t_uninstall_on_an_unnamed_worker_needs_neither_gh_nor_docker() {
     run_path=
     out=$(<"$scratch/out")
     err=$(<"$scratch/err")
-    [[ "$rc" == 0 && "$out" == *"the volume was not checked"* && "$out" == *"serve: uninstalled" ]] || fail "rc=$rc out=$out err=$err"
+    [[ "$rc" == 0 && "$out" == *"could not name the volume (gh gave no login?); the volume was not checked"* && "$out" == *"serve: uninstalled" ]] || fail "rc=$rc out=$out err=$err"
     [[ ! -s "$scratch/ssh/authorized_keys" ]] || fail "the line is still there"
     [[ ! -e "$scratch/ihome/serve.conf" ]] || fail "serve.conf remains"
     [[ ! -s "$calls" ]] || fail "ran a command: $(<"$calls")"
