@@ -154,3 +154,88 @@ stateDiagram-v2
 - [ ] **Step 4: Embed, stamp, render.** In this order: `bash tools/man-embed.sh`, `bash scripts/containers.sh --stamp`, `bash scripts/containers.sh --force`.
 - [ ] **Step 5: Proof.** `bash tests/run.sh` exits 0; `bash scripts/containers.sh --check` exits 0; `bash tools/man-embed.sh --check` exits 0.
 - [ ] **Step 6: Commit** staged by name: the template man page, `codeo`, the manifest, the rendered copies and the test: `docs: the man page and help say what each pool role runs (#382)`.
+
+---
+
+## Round 2 — after the send-back from `qc.md` round 4
+
+> Appended to this plan after QC round 4 (F22 blocking). Tasks 1-7 are built and stay as they are; these three tasks change what they built. Decisions: Q9 (a) and Q10 (a) in `.codeo/382/plan.md`.
+
+**Goal:** a controller whose `serve.conf` lacks a name (installed before the pool existed, or whose first `install` died after writing the key) is neither refused as a worker nor left holding a private key by `uninstall`; and three statements round 4 found untrue are corrected.
+
+**Architecture:** the reading in `machine_role` does not change: a `codeo-serve` key line with no name and no `serve.known_hosts` is still `worker (unnamed)` (reading it as `unconfigured` would let `install` drop a real controller's key). What changes is what `install`, `uninstall` and `check` do on that host, and when `install` writes `serve.conf`. The one signal that separates a half-installed or pre-pool controller from a worker whose record was lost is the private key on the `codeo-serve-<owner>` volume (`has_volume`): a controller has it, a worker never does.
+
+```mermaid
+flowchart TD
+    A[serve install, role = worker] --> B{serve.conf has a name?}
+    B -- yes --> R1[refuse: run codeo serve remove NAME on the controller, or uninstall here]
+    B -- no, unnamed --> C{docker answers and has_volume?}
+    C -- yes --> D[a controller: complete the install, write role=controller and name=local]
+    C -- no --> R2[refuse: run codeo serve uninstall here, then codeo serve install]
+```
+
+**Global Constraints (unchanged, restated where they bind):** bash 3.2 and BSD (no `sed -i`, `readlink -f`, `${v,,}`; no `grep -q` after a pipe in tests); edit only `templates/containers/.devcontainer/{codeo-serve.sh,codeo-pool.sh,codeo,codeo.1}` and render with `bash tools/man-embed.sh`, `bash scripts/containers.sh --stamp`, `bash scripts/containers.sh --force`; pages in present tense with no issue numbers and none of "now", "no longer", "yet", "still"; `codeo-pool.sh` and the `codeo` dispatcher keep reading `serve.conf` alone (a nameless host is `unconfigured` to them). No invariants file; no shared environment; no wiki module.
+
+**Review Focus (tests that pin each):**
+- a controller installed before the pool (conf with `repo_url`, `container_script`, `user`, `port`, `owner`; one key line; the volume holding the key; no `name`, `kind` or `serve.known_hosts`): `install` completes and writes `role=controller`, `name=local`; it does not refuse.
+- the same host with no volume (or no docker): `install` refuses and the message works when followed.
+- `uninstall` on an unnamed worker with a volume removes the key line, `serve.conf` and the volume; with no docker or no `gh` it exits 0 and says the volume was not checked.
+- an `install` that dies between the key line and `serve.conf` (a docker context host `ssh://me@box` that `write_conf` rejects) leaves nothing a second `install` cannot repair.
+- a named worker's `install` and `uninstall` are unchanged.
+
+### Task 8: install writes `serve.conf` first, and completes an unnamed host that holds the key
+
+**Files:**
+- Modify: `templates/containers/.devcontainer/codeo-serve.sh` (`cmd_install`, about lines 836-885), then the rendered `.devcontainer/codeo-serve.sh`
+- Test: `tests/serve.test.sh`
+
+**Interfaces:**
+- Consumes: `machine_role`, `machine_name`, `conf_value name`, `init_names`, `has_line`, `has_volume`, `write_conf <home_d> <repo_url> <container_script> <user> <port> local <owner> controller`.
+- Produces: `cmd_install` behaviour: (1) `write_conf ... local "$(owner_raw)" controller` and the `serve.known_hosts` write move to just after `conf_inputs`, before the `has_line && has_volume` block, so `serve.conf` with `role=controller` exists before the volume and the key line; (2) a role of `worker` with `conf_value name` non-empty still dies first, exactly as today; (3) a role of `worker` with no name goes on to `command -v docker`, `init_names` and `choose_image`, then, before `read_hostkey`: when docker is missing or `has_volume` fails it dies with `this host holds a codeo-serve key and no record of its pool: run codeo serve uninstall here, then codeo serve install`; when `has_volume` succeeds it carries on as a controller (the install is already complete, so the existing `has_line && has_volume` branch prints `serve: already installed`).
+
+- [ ] **Step 1: Write the failing tests** in `tests/serve.test.sh`, registered in the run list beside `t_authorize_repairs_an_unnamed_worker`:
+  - `t_install_completes_a_pre_pool_controller`: scratch host with the key line, a stub docker whose volume holds `client.conf` and `id_ed25519`, and a `serve.conf` of only `repo_url`, `container_script`, `user`, `port`, `owner`; `install` exits 0, prints `serve: already installed`, and `serve.conf` then holds `role=controller` and `name=local`.
+  - `t_install_refuses_an_unnamed_host_without_the_key_volume`: the same host with no volume; `install` exits 1 with the message above, and `authorized_keys` and `serve.conf` are byte-identical afterwards.
+  - `t_a_half_done_install_is_repaired_by_the_next_install`: stub `docker context` to answer `ssh://me@box` so `write_conf` dies on the first run; assert `authorized_keys` has no key line and no volume write happened (the conf is written first); then a second `install` with the default context exits 0 and `check` prints `role: controller`.
+- [ ] **Step 2: Run to see them fail.** Run: `bash tests/run.sh serve`. Expected: the three tests fail (the first two with the old `run codeo serve remove unnamed` refusal).
+- [ ] **Step 3: Implement** the `cmd_install` changes above in the template; the unnamed-worker volume check is one `if` after `choose_image`. Update the "keep in step" comment of `machine_role` where it says an unnamed worker is refused by `install`.
+- [ ] **Step 4: Render and prove.** Run: `bash tools/man-embed.sh && bash scripts/containers.sh --stamp && bash scripts/containers.sh --force && bash tests/run.sh serve`. Expected: `all cases passed`, exit 0.
+- [ ] **Step 5: Commit** the template, the rendered copy, the stamp files and the test, staged by name.
+
+### Task 9: uninstall and check on an unnamed worker
+
+**Files:**
+- Modify: `templates/containers/.devcontainer/codeo-serve.sh` (`cmd_uninstall` about line 1006, `cmd_check` about line 1049), the rendered copy
+- Test: `tests/serve.test.sh`
+
+**Interfaces:**
+- Consumes: `machine_role`, `machine_name`, `conf_value name`, `drop_line`, `forget_worker`, `init_names`, `volume_exists`, `choose_image`, `empty_script`.
+- Produces: `cmd_uninstall` branches on `worker` *with* a name only (today's worker branch, unchanged). An unnamed worker takes the controller path after `drop_line` and `forget_worker`, with `init_names` probed first as `(init_names) >/dev/null 2>&1`: when the probe fails (no `gh` login) it prints `serve: gh gave no login; the volume was not checked` and `serve: uninstalled`, exit 0; when it passes `init_names` runs for real and the existing docker and volume lines follow. `cmd_check` on an unnamed worker prints `serve.conf name: missing; run codeo serve uninstall here, then codeo serve install` (the name branch with a name keeps its remove-then-add text).
+
+- [ ] **Step 1: Write the failing tests:**
+  - `t_uninstall_on_an_unnamed_worker_removes_the_volume`: key line, conf without name, stub volume present; `uninstall` exits 0, the key line and `serve.conf` are gone, and the stub records `docker volume rm`.
+  - `t_uninstall_on_an_unnamed_worker_needs_neither_gh_nor_docker`: with `gh` failing and `docker` absent from `PATH`, `uninstall` exits 0, the key line and `serve.conf` are gone, and the output says the volume was not checked.
+  - `t_check_on_an_unnamed_worker_gives_advice_that_works`: `check` prints the new name line and exits 1; following it (`uninstall` then `install`) leaves `check` printing `role: controller`.
+- [ ] **Step 2: Run to see them fail.** Run: `bash tests/run.sh serve`. Expected: the three fail (the volume is untouched; the old advice is printed).
+- [ ] **Step 3: Implement** in the template as above.
+- [ ] **Step 4: Render and prove.** Run: `bash tools/man-embed.sh && bash scripts/containers.sh --stamp && bash scripts/containers.sh --force && bash tests/run.sh serve`. Expected: `all cases passed`.
+- [ ] **Step 5: Commit**, staged by name.
+
+### Task 10: the pages and messages round 4 found untrue
+
+**Files:**
+- Modify: `templates/containers/.devcontainer/codeo-pool.sh` (`cmd_remove` warning, about line 469), `.devcontainer/README.md` (the roles table about line 440, the missing-`serve.conf` sentence about line 424, the login-mismatch line about line 379, the install-on-a-worker bullet about line 529), `docs/troubleshooting.md` and `docs/uninstalling.md` where they describe a host reading `worker (unnamed)`, `docs/quickstart.md` only if it repeats the old advice; the rendered copy of `codeo-pool.sh`
+- Test: `tests/codeo-pool.test.sh`
+
+**Interfaces:**
+- Produces: the warning reads `pool: warning: $u@$a did not take the removal (it did not answer, or refused it); the entry is removed here, so run this there: codeo serve deauthorize $pk_type $pk_blob`. The README lists no `sync` among the controller's `serve` commands. Its missing-`serve.conf` sentence says only `install`, `authorize`, `uninstall` and `check` read such a host by its `authorized_keys` line, and `add`, `remove`, `hosts`, `home`, `go` and `done` read it as unconfigured. Its login-mismatch line gives the worker's advice (`codeo serve uninstall` there, then `remove <name>` and `add` on the controller) beside the controller's. A host that reads `worker (unnamed)` is described as completed by `install` when the volume holds the key, else cleaned by `uninstall`.
+
+- [ ] **Step 1: Write the failing test** `t_remove_warns_that_the_host_did_not_take_the_removal` in `tests/codeo-pool.test.sh`: a stub `ssh` that exits 1 for `deauthorize`; `remove <name>` exits 0 and stderr holds `did not take the removal`.
+- [ ] **Step 2: Run to see it fail.** Run: `bash tests/run.sh codeo-pool`. Expected: FAIL on the old `did not answer` text.
+- [ ] **Step 3: Implement** the message, then edit each page as above.
+- [ ] **Step 4: Render and prove.** Run: `bash tools/man-embed.sh && bash scripts/containers.sh --stamp && bash scripts/containers.sh --force && bash tests/run.sh codeo-pool`; then `bash tests/run.sh serve`, `bash scripts/containers.sh --check` and `bash tools/man-embed.sh --check`. Expected: `all cases passed` and exit 0 each. Also run `grep -nE '\\b(now|no longer|yet|still)\\b|#[0-9]+' ` over the added lines of the pages: no output.
+- [ ] **Step 5: Commit**, staged by name; the stamp files change in each task.
+
+**Not in this round (left to triage):** a command that removes one foreign key from a controller (F23's other half, F17), a worker `check` that works without `gh` (F26), and the reading of a legacy `name=box1` with a stale `serve.known_hosts` (F17).
+
+**Self-review.** Spec coverage: F22 (a, b, uninstall, check, pages) → Tasks 8-10; F23 message, F24, F25 → Task 10. Names used across tasks (`has_volume`, `machine_name`, `forget_worker`, `init_names`) are the ones in `codeo-serve.sh`.
