@@ -17,8 +17,8 @@
 #                               outside the repository, and, with repoContext, the committed tree (at map, always, plus a copy of each
 #                               review.agy.mapRepos repository at its committed HEAD); agy
 #                               runs in its plan mode (--mode plan) with slash commands disabled (--disable-slash-commands), and the list ends with a line saying so;
-#                               the prompt ends with the path of every input (input/<name>); when a repository copy is sent, the
-#                               scratch directory also holds repo-files.txt, the list of the copy's paths, which the prompt names
+#                               the prompt lists the path of every input (input/<name>) and, when a repository copy is sent, then names
+#                               repo-files.txt, the scratch directory's list of the copy's paths
 #
 # Settings come from .codeo/config.json under review.agy: command (default agy), model and effort
 # (default empty: agy's own), timeout (seconds, a positive integer, default 600) and repoContext
@@ -472,12 +472,13 @@ compose_prompt() {
 # <scratch>/repos (whichever exist), relative to <scratch>, one per line, sorted in the C locale. A path with a
 # control character (a line break included) is left out: it cannot sit on one line. Fails closed: when find or
 # sort fails it prints "codeo: cannot list the repository copy" and exits 1, so agy never sees a partial list.
+# Its two temp files live in <scratch> (cleanup removes them on every exit) and are deleted before agy starts.
 write_listing() {
     local dir=$1 raw kept path
     local -a roots=()
     [[ ! -d "$dir/repo" ]] || roots+=(repo)
     [[ ! -d "$dir/repos" ]] || roots+=(repos)
-    if ! raw=$(mktemp) || ! kept=$(mktemp); then
+    if ! raw=$(mktemp "$dir/.raw.XXXXXX") || ! kept=$(mktemp "$dir/.kept.XXXXXX"); then
         rm -f -- "$raw" "$kept"
         echo "codeo: cannot list the repository copy" >&2
         exit 1

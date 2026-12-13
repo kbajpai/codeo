@@ -132,7 +132,7 @@ The `wiki` and `tests` points never receive the repository copy, whatever `revie
 
 Except for the two roles above, codeo asks agy for a review and nothing more: the prompt says to write no file and change nothing, and no skill acts on anything agy does but its answer. That is an instruction, not a boundary (see [Limits](#limits)). It answers one findings document, `{"summary": …, "findings": [{"title", "severity", "where", "detail"}]}`, with `severity` either `blocking` or `non-blocking`; an answer of any other shape is a failure, never an empty "no findings".
 
-Every prompt tells agy to read files with its file-reading tool and `do not run shell commands`, because agy's headless plan mode denies a command and ends the turn with no answer. The helper ends the prompt with the path of every input, `input/<name>`, one per line, since agy can read a file by path but cannot list a directory.
+Every prompt tells agy to read files with its file-reading tool and `do not run shell commands`, because agy's headless plan mode denies a command and ends the turn with no answer. The prompt lists the path of every input, `input/<name>`, one per line, and, when a repository copy is sent, then names `repo-files.txt`, since agy can read a file by path but cannot list a directory.
 
 ## The scratch directory and repoContext
 
