@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is written: the build and every suite pass, and the independent review found one blocking defect (F1: the new `cm_sys` weakens `t_check_failures_are_1_not_100`) and six non-blocking ones. The round routes back to `/codeo:implement`. Q1 (overlap with #408) is answered: proceed and coordinate.
+Round 2 is written: the build and the full suite pass, but the independent review found one blocking defect (F1: the BSD-tools release pass no longer runs the publish section, since #408's `tests/gnu-free-release.test.sh` sets the variable this branch's early stop keys on) and five non-blocking ones. The round routes back to `/codeo:implement`.
 
 ## Questions
 
@@ -104,7 +104,69 @@ No issue was filed from this pass.
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 2 — 2026-12-13
+
+(after implement.md round 2)
+
+Graded base: 74e02b8c00103326c88561e2f521dffba49da923
+
+Step 2: `sync-main.sh --abort-on-conflict` printed `sync-main: the branch already contains origin/main` (exit 0; `implement.md` round 2 had merged #408's `74e02b8`). `overlap.sh 409` printed nothing (exit 0). `scope.sh origin/main HEAD` printed `suite.shell=true` (needed for unclassified paths `.codeo/409/*`, `CONTRIBUTING.md`, `changelog.d/409.md`). Graded head: `b57adca`. Overlays `qc invariants-extra` and `qc wiki-rules` exited 3 (none); no invariants file, no environment.
+
+**Build.** `true` (the `shell` suite's `build`): exit 0.
+
+**Suite.** `bash tests/run.sh`: `all cases passed`, rc 0, 423s wall. That run cannot see F1: the skipped cases pass by not running. Single files were not re-timed this pass.
+
+**Acceptance criteria**
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | `codeo-command*` no longer rebuilds the 32-tool `sys/` mirror per case; no file over 90s | not yet checkable — not re-timed this pass | `tests/fixtures/codeo-command-lib.sh` builds `cm_sys_shared` once, and `cm_sys` is `rm -rf` plus one `cp -a` (line 45). Round 1 timed the six files at 21-32s; the round 2 diff does not change their cost beyond one `rm -rf` per setup. |
+| 2 | `wiki.test.sh` copies a template in `new_repo`; at least 2x faster than 138s, cases passing | not yet checkable — not re-timed this pass | The template copy is unchanged since round 1 (37s and 66s); the full suite passes. |
+| 3 | `release.test.sh` at least 2x faster than 303s, still verifying preparation, publishing, `SHA256SUMS`, release-PR test survival | not met | The plain run still verifies all four, but the BSD-tools run of the same file no longer verifies publishing or `SHA256SUMS` (F1). |
+| 4 | Every existing case preserved, no assertion silently dropped, every case isolated | not met | F1: under `tests/gnu-free-release.test.sh`, 24 `publish_*` cases plus `release_docs_name_the_script`, `prepare_without_sed_i_or_gnu_hash`, `publish_checks_sums_with_shasum_only` and `publish_needs_a_hash_tool` no longer run, and the file still prints `all cases passed`. The reviewer's function-by-function comparison found the codeo-command (364 + 1 new) and wiki (129 + 1 new) cases complete; round 1's F1 (`cm_sys`) is fixed. |
+| 5 | `bash tests/run.sh` passes locally and in CI; no regression in `gnu-free`, `pipefail-safe`, `sleep-ledger` | not met | Locally `all cases passed` (423s), but `gnu-free` regressed (F1). `pipefail-safe` now scans `tests/fixtures/*-lib.sh` as well; `sleep-ledger` passes in the suite. CI runs on the pull request. |
+
+**Documentation check.**
+- `CONTRIBUTING.md` and `changelog.d/409.md` cover the split. Two sentences are untrue (F2, F4).
+- `docs/wiki.md` line 84 says `` `tests/wiki.test.sh` proves the detection with a stub agy that, case by case, commits to the repository … ``. That case, `fingerprint_check_names_what_agy_changed`, is now in `tests/wiki-fingerprint.test.sh` (F5).
+- The plan said "No page under `docs/` names these three files". That was wrong, because `docs/wiki.md` names `tests/wiki.test.sh` twice. It only matters because the engineer's wiki split (Task 2b) moved one of the two cases the page cites.
+
+**Footprint.** `overlap.sh --outside 409` printed four paths: `tests/fixtures/wiki-lib.sh`, `tests/pipefail-safe.test.sh`, `tests/weights.tsv`, `tests/wiki-fingerprint.test.sh` (F7).
+
+#### Review
+
+`superpowers:requesting-code-review`'s reviewer ran on opus with a `QC review:` description. It was given the five criteria verbatim, the base and head above, and a one-line description. It found:
+- `cm_sys` portable and fully resetting;
+- the release template keyed on a directory, so it is safe inside `$(...)`;
+- `release.sh`'s clean-tree check (`git status --porcelain`) immune to copied index stat data;
+- no change under `.devcontainer/`, `scripts/` or `tools/`.
+
+Its verdict, quoted plainly: Ready to merge: With fixes.
+
+**Findings**
+
+- **F1 (blocking in round 1) — fixed by `75439b8`.** `cm_sys` resets `sys/` on a second setup under one name. The new case `t_a_second_setup_under_one_name_restores_a_removed_tool` fails on the old code and passes on the fix (`implement.md` round 2). F2 to F7 of round 1 were fixed by `417e641`; their round-2 counterparts below are new.
+- **F1 — blocking — `/codeo:implement`'s.**
+  - *Where:* `tests/release.test.sh:613-616`: `if [[ -n ${CODEO_RELEASE_TEST_NESTED:-} ]]; then echo "nested: stopped before publish"; finish_cases; fi`.
+  - *Cause (read from the code, no debugging run needed):* `CODEO_RELEASE_TEST_NESTED` meant "skip the nested self-run" (line 598). #408, merged to main and into this branch by `implement.md` round 2, runs `gnu_free_run release CODEO_RELEASE_TEST_NESTED=1` (`tests/gnu-free-release.test.sh:10`) for that purpose. This branch gave the same variable a second meaning: stop before `# ---- publish` (line 618).
+  - *Effect:* under BSD-style tools the file now stops at line 613. It skips the 24 `publish_*` cases, the shasum-only publish (`publish_checks_sums_with_shasum_only`, line 954), `publish_needs_a_hash_tool` (966), `prepare_without_sed_i_or_gnu_hash` (938) and `release_docs_name_the_script` (916), and still prints `all cases passed`. That is #365's BSD coverage of `tools/release.sh publish`. `implement.md` round 2 timed the file at 29s against #408's 130 and wrote 29 into `tests/weights.tsv`, so that weight records the lost coverage, not a speed-up.
+  - *Whose:* the plan (Q1a) stops only the nested run before publish, so the code does not do what the plan says.
+  - *Fix:* gate the early stop on a variable only the nested invocation at line 606 sets, leave `CODEO_RELEASE_TEST_NESTED` meaning what #408's wrapper relies on, then re-time `gnu-free-release` and correct its weight.
+- **F2 — non-blocking — `/codeo:implement`'s.** `CONTRIBUTING.md` (the release paragraph) and the comment at `tests/release.test.sh:594-596` call everything after the marker "the publish cases". `release_docs_name_the_script` (916) and `prepare_without_sed_i_or_gnu_hash` (938) also sit there, so the nested run no longer checks them on a prepared release, which plan Q1a did not choose. Either move the two above the marker, with the setup they need, or name them in the text.
+- **F3 — non-blocking — `/codeo:implement`'s.** `tests/weights.tsv:1` says weights are seconds "8 files at once on 8 cores". The ten rows this branch wrote are one-file-at-a-time times on an idle machine (`implement.md` round 2 says so). `tests/run.sh`'s greedy deal adds weights into bin loads, so magnitudes count, not only order, and these files are under-weighted next to `doctor.test.sh 209`. Re-measure them under the header's conditions, or say in the table which rows differ.
+- **F4 — non-blocking — `/codeo:implement`'s.** `CONTRIBUTING.md` (the host-command paragraph) says "The library builds the system-tool mirror once, and each case's `cm_setup` copies it". The mirror (`system_mirror`) was already built once per file. What the library builds once is `cm_sys_shared`, a directory of tool links built from the mirror, and that is what `cm_setup` copies.
+- **F5 — non-blocking — `/codeo:implement`'s.** `docs/wiki.md:84` names `tests/wiki.test.sh` as the file that proves agy-change detection with the stub agy. That case is now in `tests/wiki-fingerprint.test.sh`. The page needs the new file name. The page is outside the plan's footprint and its documentation task, so adding it is also part of F7.
+- **F6 — non-blocking — `/codeo:plan`'s.** The plan's documentation line ("No page under `docs/` names these three files") is wrong: `docs/wiki.md` names `tests/wiki.test.sh`. Recorded so a later plan round does not repeat the claim.
+- **F7 — non-blocking — `/codeo:plan`'s.** Four changed files are outside the footprint (above), and `docs/wiki.md` would be a fifth. The work needs each of them: the engineer's wiki split, the shard-weight coordination answered in Q1, and round 1's F7. Only a plan round can add them. `plan.md`'s `## Outcome` has no `### Round 2`, so by rule this is not blocking now. It becomes blocking once a later plan round exists.
+
+No issue was filed from this pass.
+
+**Routing.** F1 is blocking, and the code does not do what the plan says. F2 to F5 go back in the same send-back as one fix wave. F6 and F7 are the plan's and do not block on their own: the engineer can take them to `/codeo:plan` once this branch is otherwise clear, or accept the footprint gap at close.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-13 — Q1 raised · cost: codeo 1.1.1 · 1m · opus-5-5 305k in + 989k cached / 3k out · time: model 0m28s · tools 0m08s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m36s · on linux-x86_64
 - 2026-12-13 — round 1: back to /codeo:implement (F1 blocking, F2-F7 non-blocking) · cost: codeo 1.1.1 · 47m · opus-5-5 482k in + 8.7M cached / 41k out · sonnet-5-5 48k in + 4.7M cached / 14k out · time: model 8m05s · tools 14m51s · network 0m00s · engineer 24m19s · idle 0m00s · wall 47m15s · on linux-x86_64
+- 2026-12-13 — round 2: back to /codeo:implement (F1 blocking, F2-F7 non-blocking) · cost: codeo 1.1.1 · 8m · opus-5-5 387k in + 9.4M cached / 45k out · time: model 1m35s · tools 6m40s · network 0m00s · engineer 0m00s · idle 0m00s · wall 8m15s · on linux-x86_64
