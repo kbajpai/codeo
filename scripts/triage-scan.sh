@@ -62,12 +62,14 @@ scanned_numbers() {
 # The issue numbers with an open fingerprint in the chosen ledger, lexically sorted and unique: a qc: or implement:
 # fingerprint with a weak row and no firm row.
 open_numbers() {
-    ledger_text "$1" | awk -F'|' '
+    ledger_text "$1" | awk '
         function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
         {
-            fp = trim($2); gsub(/`/, "", fp)
+            n = split($0, f, "|")
+            if (n < 5) next
+            fp = trim(f[2]); gsub(/`/, "", fp)
             if (fp !~ /^(qc|implement):[0-9]+:/) next
-            dec = trim($4)
+            dec = tolower(trim(f[n - 2]))
             if (dec ~ /^(deferred|fix named)/) weak[fp] = 1; else firm[fp] = 1
         }
         END {

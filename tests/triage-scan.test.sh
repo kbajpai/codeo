@@ -144,6 +144,17 @@ set_tip '| `qc:5:N1` | x | deferred | 2026-01-14 |
 assert_eq "stdout" "$(row 10)
 $(row 9)" "$(settle 10 5 9)"
 
+case_desc="a pipe in a cell cannot flip a decision; decisions are case-insensitive"
+set_tip '| `qc:7:N1` | uses a | b pipe | deferred | 2026-01-14 |
+| `qc:8:N1` | x | Deferred | 2026-01-14 |
+| `qc:12:N1` | x | Fix named — #5 drafted | 2026-01-14 |
+| `qc:14:N1` | uses a | b pipe | filed #9 | 2026-01-14 |'
+assert_eq "open" $'7\n8\n12' "$(run open)"
+assert_eq "settle" "$(row 14)" "$(settle 7 8 12 14)"
+assert_eq "stderr" "triage-scan: #7 has an undecided item; not marked scanned
+triage-scan: #8 has an undecided item; not marked scanned
+triage-scan: #12 has an undecided item; not marked scanned" "$(cat "$scratch_root/serr.txt")"
+
 case_desc="open prints open numbers ascending across a digit boundary and ignores a local-only weak row"
 set_tip '| `qc:100:N1` | x | deferred | 2026-01-14 |
 | `implement:9:a` | x | fix named — c | 2026-01-14 |
