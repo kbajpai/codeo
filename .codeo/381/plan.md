@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. The code, tests and docs are read; nothing is drafted yet. Six questions are open (Q1-Q6): four decide what `codeo serve check` does, one decides how the macOS behaviour is proved on a real Mac, and one is the overlap with #367. The draft starts once they are answered. Each carries a recommendation; "as recommended" is a complete answer.
+Round 1, resumed. Q1-Q6 are answered (all as recommended; Q6 is *proceed and coordinate* beside #367). The plan is drafted in `.codeo/381/plan-draft.md` and waits for the engineer's approval; once approved it is written to `docs/plans/2026-12-13-docker-cli-plugins-serve-check-381.md`, left unstaged, and the footprint and outcome follow.
 
 ## Questions
 
@@ -21,6 +21,7 @@ Round 1. The code, tests and docs are read; nothing is drafted yet. Six question
 - **(c) both:** (a) decides, (b) only adds detail to the message.
 
 **Answer:**
+(a), as recommended. Read gh's hosts.yml ($GH_CONFIG_DIR, else $XDG_CONFIG_HOME/gh, else ~/.config/gh) for a non-empty oauth_token: line rather than parsing gh auth status; fails cleanly when the token lives only in the macOS keychain or terminal GH_TOKEN.
 
 ### Q2 — Which `PATH` does the new `docker info` check in `codeo serve check` run under?
 
@@ -30,6 +31,7 @@ Round 1. The code, tests and docs are read; nothing is drafted yet. Six question
 - **(b) reuse `apply_host_env` as it is:** recorded `path=` in front of the terminal's own `PATH`. Smaller change, but a `docker` the terminal finds and `sshd` would not still passes.
 
 **Answer:**
+(a), as recommended. Imitate sshd: run docker info with PATH=<recorded path>:/usr/bin:/bin:/usr/sbin:/sbin plus recorded DOCKER_HOST and DOCKER_CONFIG (without the terminal's extra PATH), so a moved docker binary fails check with a codeo serve install hint.
 
 ### Q3 — Is the `docker info` in `check` bounded by a timeout?
 
@@ -39,6 +41,7 @@ Round 1. The code, tests and docs are read; nothing is drafted yet. Six question
 - **(b) no bound:** simpler; `check` hangs when Docker does, and the engineer presses Ctrl-C.
 
 **Answer:**
+(a), as recommended. Bound docker info with timeout 20, else gtimeout 20, else unbounded (inline lookup, independent of #367), reporting "Docker did not answer in 20 s" on timeout.
 
 ### Q4 — Does `check` also prove that `buildx` is found, and what do hosts installed before this change see?
 
@@ -50,6 +53,7 @@ Round 1. The code, tests and docs are read; nothing is drafted yet. Six question
 - **(d) no check:** documentation alone tells existing installs to re-run `install`.
 
 **Answer:**
+(a), as recommended. On macOS, run docker buildx version under the Q2 environment after docker info and fail with an actionable message naming codeo serve install (or remove/add on the controller for workers) so existing {} installs know to refresh.
 
 ### Q5 — How is the macOS behaviour proved on a real Mac?
 
@@ -60,6 +64,7 @@ Round 1. The code, tests and docs are read; nothing is drafted yet. Six question
 - **(c) a hand-run checklist:** the commands written into the plan for you to type. Some need `~` or an environment prefix, so say which shell you use on the Mac (zsh assumed) if you pick this.
 
 **Answer:**
+(a), as recommended. Extend tests/serve-live.sh with a macOS case and make the plan's last task running `bash tests/serve-live.sh` on the Mac to verify acceptance criterion 2 and update the README from the real run.
 
 ### Q6 — This plan and #367 both change the serve script and its test file. Proceed beside it, wait for it, or re-scope?
 
@@ -74,6 +79,7 @@ The edits themselves are in different functions (#367 changes `git_t`; this chan
 **Options:** proceed and coordinate (recommended: the second to merge re-stamps, a few minutes' work) · sequence after #367 (this waits for its merge, then plans the stamp on top of it; it also lets Q3 reuse #367's lookup instead of repeating it) · re-scope (not practical: every acceptance criterion needs these files).
 
 **Answer:**
+Proceed and coordinate beside #367 — edits are in separate functions; whoever merges second rebases, re-stamps via containers.sh --stamp/--force, and merges the cases=( ... ) list in tests/serve.test.sh.
 
 ## Notes
 
@@ -98,3 +104,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-13 — Q1-Q6 raised · cost: codeo 1.1.1 · 2m · fable-5-2 83k in + 798k cached / 6k out · time: model 1m26s · tools 0m09s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m35s · on linux-x86_64
+- 2026-12-13 — answers taken, draft written and presented for approval · cost: codeo 1.1.1 · 12m · fable-5-2 101k in + 1.1M cached / 14k out · sonnet-5-5 157k in + 1.7M cached / 31k out · time: model 5m56s · tools 0m14s · network 0m00s · engineer 5m46s · idle 0m00s · wall 11m56s · on linux-x86_64
