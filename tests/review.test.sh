@@ -434,7 +434,7 @@ run_repo_context_drops_symlinks_nested_codeo_and_dossiers() {
     echo c > "$work/criteria.md"
     AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc "$work/criteria.md"
     assert_eq exit 0 "$rc"
-    assert_eq listing $'./input\n./input/criteria.md\n./repo\n./repo/src\n./repo/src/keep.txt' "$(grep '^\./' "$log" | grep -v '^\./repo/\(src/sub\|pkg\)$' | grep -v '^\./repo/\.')"
+    assert_eq listing $'./input\n./input/criteria.md\n./repo\n./repo-files.txt\n./repo/src\n./repo/src/keep.txt' "$(grep '^\./' "$log" | grep -v '^\./repo/\(src/sub\|pkg\)$' | grep -v '^\./repo/\.')"
     for n in abs-link rel-link '\.codeo' 'x\.md' 'plan\.md' 'copy\.txt'; do
         assert_eq "absent $n" 0 "$(grep -c "$n" "$log")"
     done
@@ -815,6 +815,157 @@ run_disables_slash_commands_at_every_point() {
         assert_eq "exit $point" 0 "$rc"
         assert_eq "flag once $point" 1 "$(grep -cx -e '--disable-slash-commands' "$log")"
     done
+}
+
+every_review_prompt_forbids_shell_commands() {
+    local f n=0
+    for f in "$plugin_root"/lib/review/prompt-*.txt; do
+        n=$((n + 1))
+        assert_eq "tool ${f##*/}" 1 "$(grep -c 'with your file-reading tool' "$f")"
+        assert_eq "no-shell ${f##*/}" 1 "$(grep -c 'do not run shell commands' "$f")"
+    done
+    assert_eq prompt-files 6 "$n"
+    assert_eq wiki 1 "$(grep -c 'do not run shell commands' "$plugin_root/lib/wiki/prompt.txt")"
+    # Where a repository copy can exist, the rule that limits reading allows its path list.
+    for f in qc plan issue triage map; do
+        assert_eq "list $f" 1 "$(grep -c 'repo-files\.txt' "$plugin_root/lib/review/prompt-$f.txt")"
+    done
+    assert_eq list-tests 0 "$(grep -c 'repo-files\.txt' "$plugin_root/lib/review/prompt-tests.txt" || true)"
+}
+
+# prompt_of <log>: the --print= argument the stub logged, which may span lines.
+prompt_of() { awk '/^--print=/{p=1} /^\.$/{p=0} p' "$1"; }
+
+run_names_the_input_files_in_the_prompt() {
+    local repo work log out err point prompt
+    for point in qc plan issue triage wiki map tests; do
+        agy_repo '"repoContext":true'
+        commit_file "$repo" README.md
+        echo d > "$work/diff.patch"
+        case "$point" in
+            wiki) AGY_STUB_MODE=pages AGY_STUB_LOG=$log run_split "$repo" "$point" "$work/diff.patch" "$work/criteria.md" ;;
+            map) AGY_STUB_MODE=reply AGY_STUB_REPLY=$fixtures/map-sample.json AGY_STUB_LOG=$log run_split "$repo" "$point" "$work/diff.patch" "$work/criteria.md" ;;
+            tests) AGY_STUB_MODE=reply AGY_STUB_REPLY=$fixtures/tests-sample.json AGY_STUB_LOG=$log run_split "$repo" "$point" "$work/diff.patch" "$work/criteria.md" ;;
+            *) AGY_STUB_MODE=record AGY_STUB_LOG=$log run_split "$repo" "$point" "$work/diff.patch" "$work/criteria.md" ;;
+        esac
+        assert_eq "exit $point" 0 "$rc"
+        prompt=$(prompt_of "$log")
+        # Argument order, not sorted: diff.patch was passed first.
+        assert_eq "paths $point" $'The input files, as paths relative to your working directory:\ninput/diff.patch\ninput/criteria.md' \
+            "$(grep -x -A2 'The input files, as paths relative to your working directory:' <<< "$prompt")"
+        assert_eq "no-absolute $point" 0 "$(grep -c -e "$work" -e "$repo" -e "$(head -n1 "$log")" <<< "$prompt" || true)"
+        # The path block follows the static text; it does not replace it.
+        assert_eq "no-shell $point" 1 "$(grep -c 'do not run shell commands' <<< "$prompt")"
+    done
+}
+
+run_sends_no_path_when_an_input_is_refused() {
+    local repo work log
+    repo_with_stub false
+    echo fine > "$work/ok.txt"
+    printf 'intro\n# Issue #312 — implement\nbody\n' > "$work/copy.txt"
+    AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc "$work/ok.txt" "$work/copy.txt"
+    assert_eq exit 15 "$rc"
+    assert_eq log "" "$(cat "$log")"
+}
+
+run_repo_context_lists_the_copy_in_repo_files() {
+    local repo work log out err list prompt
+    agy_repo '"repoContext":true'
+    list="$work/list"
+    mkdir -p "$repo/src" "$repo/docs" "$repo/pkg/.codeo"
+    echo a > "$repo/src/a.txt"
+    echo b > "$repo/docs/a b.md"
+    echo n > "$repo/src/new"$'\n'"line.txt"
+    echo p > "$repo/src/plan.md"
+    printf 'x\n# Issue #5 — qc\n' > "$repo/src/copy.txt"
+    echo s > "$repo/pkg/.codeo/x.md"
+    ln -s /etc/passwd "$repo/link"
+    git -C "$repo" add -f .
+    git -C "$repo" commit -q -m init
+    AGY_STUB_MODE=record AGY_STUB_LOG=$log AGY_STUB_LIST=$list run_split "$repo" qc "$work/criteria.md"
+    assert_eq exit 0 "$rc"
+    # Sorted in the C locale; the space-named file is one line; the stripped files and the line-break name are absent.
+    assert_eq list $'repo/docs/a b.md\nrepo/src/a.txt' "$(cat "$list")"
+    prompt=$(prompt_of "$log")
+    assert_eq names-the-list 1 "$(grep -c '^The file repo-files\.txt lists every file of the repository copy' <<< "$prompt")"
+    assert_eq no-repo-path-in-prompt 0 "$(grep -c 'repo/src/a\.txt' <<< "$prompt" || true)"
+    assert_eq no-absolute 0 "$(grep -c -e "$repo" -e "$work" -e "$(head -n1 "$log")" "$list" || true)"
+}
+
+map_lists_the_repository_and_each_extra_one() {
+    local repo work log out err list sib name
+    agy_repo
+    sibling_repo
+    name=$(basename "$sib")
+    echo "# plan" > "$sib/plan.md"
+    git -C "$sib" add plan.md
+    git -C "$sib" commit -q -m dossier-named
+    jq -n --arg b "$sib" '{agy: {command: "'"$stub"'", mapRepos: [$b]}}' > "$work/agy.json"
+    repo=$(new_repo "$(cat "$work/agy.json")")
+    commit_file "$repo" README.md
+    list="$work/list"
+    AGY_STUB_MODE=reply AGY_STUB_REPLY=$fixtures/map-sample.json AGY_STUB_LOG=$log AGY_STUB_LIST=$list run_split "$repo" map "$work/criteria.md"
+    assert_eq exit 0 "$rc"
+    assert_eq list "$(printf 'repo/README.md\nrepos/%s/lib.txt' "$name")" "$(cat "$list")"
+    assert_eq no-absolute 0 "$(grep -c -e "$sib" -e "$repo" "$list" || true)"
+}
+
+run_without_a_copy_writes_no_list() {
+    local repo work log out err list point
+    for point in wiki tests; do
+        agy_repo '"repoContext":true'
+        commit_file "$repo" README.md
+        list="$work/list"
+        echo stale > "$list"
+        case "$point" in
+            wiki) AGY_STUB_MODE=pages AGY_STUB_LOG=$log AGY_STUB_LIST=$list run_split "$repo" wiki "$work/criteria.md" ;;
+            tests) AGY_STUB_MODE=reply AGY_STUB_REPLY=$fixtures/tests-sample.json AGY_STUB_LOG=$log AGY_STUB_LIST=$list run_split "$repo" tests "$work/criteria.md" ;;
+        esac
+        assert_eq "exit $point" 0 "$rc"
+        assert_eq "no-list $point" no "$([[ -e "$list" ]] && echo yes || echo no)"
+        assert_eq "not-named $point" 0 "$(grep -c 'repo-files\.txt' <(prompt_of "$log") || true)"
+    done
+}
+
+run_listing_leaves_no_temp_file_in_tmpdir() {
+    local repo work log out err tmp bin
+    agy_repo '"repoContext":true'
+    commit_file "$repo" README.md
+    tmp="$work/tmp"
+    bin="$work/bin"
+    mkdir -p "$tmp" "$bin"
+    # A finished run leaves nothing in TMPDIR.
+    rc=0
+    out=$(cd "$repo" && TMPDIR="$tmp" AGY_STUB_MODE=ok AGY_STUB_LOG=$log bash "$script" run qc "$work/criteria.md" 2> /dev/null) || rc=$?
+    assert_eq exit 0 "$rc"
+    assert_eq left-after-run 0 "$(find "$tmp" -mindepth 1 | wc -l | tr -d ' ')"
+    # A SIGTERM while sort writes the listing: the temp files must go with the scratch directory.
+    printf '#!/bin/bash\nkill -TERM "$PPID"\nexit 0\n' > "$bin/sort"
+    chmod +x "$bin/sort"
+    rc=0
+    out=$(cd "$repo" && PATH="$bin:$PATH" TMPDIR="$tmp" AGY_STUB_MODE=ok AGY_STUB_LOG=$log bash "$script" run qc "$work/criteria.md" 2> /dev/null) || rc=$?
+    assert_eq sigterm-exit 143 "$rc"
+    assert_eq left-after-sigterm 0 "$(find "$tmp" -mindepth 1 | wc -l | tr -d ' ')"
+}
+
+run_lists_a_large_repository_outside_the_prompt() {
+    local repo work log out err list dir i
+    agy_repo '"repoContext":true'
+    list="$work/list"
+    # 800 paths of about 200 bytes: more than one argument may hold (131072 bytes on Linux).
+    dir=$repo/$(printf 'd%.0s' $(seq 100))
+    mkdir "$dir"
+    for i in $(seq 800); do
+        echo x > "$dir/$(printf 'f%.0s' $(seq 85))-$i.txt"
+    done
+    git -C "$repo" add .
+    git -C "$repo" commit -q -m many
+    AGY_STUB_MODE=record AGY_STUB_LOG=$log AGY_STUB_LIST=$list run_split "$repo" qc "$work/criteria.md"
+    assert_eq exit 0 "$rc"
+    assert_eq lines 800 "$(wc -l < "$list" | tr -d ' ')"
+    [[ "$(wc -c < "$list")" -gt 131072 ]] || assert_eq list-bytes "more than 131072" "$(wc -c < "$list")"
+    [[ "$(prompt_of "$log" | wc -c)" -lt 4096 ]] || assert_eq prompt-bytes "under 4096" "$(prompt_of "$log" | wc -c)"
 }
 
 manifest_and_run_name_the_mode() {
@@ -1642,7 +1793,7 @@ map_repository_copies_leave_their_own_plansDir_out() {
     assert_eq keeps-docs-plans 1 "$(grep -c "^\./repos/$sib_name/docs/plans/p\.md\$" "$log")"
 }
 
-for c in run_repo_context_leaves_the_plans_directory_out run_repo_context_honours_a_configured_plansDir run_repo_context_ignores_an_unsafe_plansDir run_still_sends_a_plan_file_passed_as_input map_repository_copies_leave_their_own_plansDir_out map_refuses_an_entry_that_is_not_a_repository_root map_refuses_the_repository_itself_and_a_missing_directory settings_mapRepos_defaults_to_empty settings_rejects_a_mapRepos_that_is_not_a_list_of_strings map_manifest_lists_each_extra_repository map_extra_repository_has_no_dossiers_or_symlinks map_refuses_a_repository_that_is_not_one map_refuses_two_entries_with_one_name qc_never_sends_mapRepos map_point_returns_the_map tests_point_returns_files map_oversize_is_unusable_output tests_oversize_is_unusable_output map_manifest_always_lists_a_repository_copy tests_never_sends_a_repository_copy tests_refuses_an_input_inside_the_repository tests_refuses_when_the_repository_cannot_be_determined tests_refuses_an_input_inside_another_repository tests_refuses_an_input_git_cannot_place map_names_a_subdirectory_and_a_file_entry tests_accepts_an_input_given_as_a_relative_path_outside_the_repository new_points_name_the_six_failures new_points_leave_the_review_points_alone run_removes_its_brain_directory_after_success run_removes_its_brain_directory_after_failure run_removes_its_brain_directory_after_a_helper_timeout run_removes_its_brain_directory_after_a_print_timeout run_removes_its_brain_directory_after_a_sigterm run_removes_nothing_when_a_signal_arrives_before_the_listing_is_complete run_removes_nothing_when_the_before_listing_fails run_keeps_another_sessions_directory_when_the_answer_names_its_own run_removes_every_new_directory_when_there_is_no_answer run_never_removes_a_path_an_answer_names run_without_a_brain_directory_is_unchanged run_passes_agy_the_plan_mode run_disables_slash_commands_at_every_point manifest_and_run_name_the_mode settings_defaults settings_reads_the_keys settings_rejects_a_zero_timeout settings_rejects_a_string_repoContext settings_and_run_resolve_a_relative_command run_repo_export_failure_is_a_codeo_line_and_exit_1 settings_rejects_a_false_or_empty_timeout run_repo_context_counts_without_gnu_find_or_unpadded_wc run_refuses_a_tmpdir_inside_the_repository settings_report_an_unreadable_config_not_a_bad_repoContext run_and_manifest_refuse_when_find_fails_or_leaves_a_link run_refuses_a_link_inside_a_codeo_directory_as_passed usage_error_exits_2 status_reports_not_installed status_installed_with_the_stub status_flags_a_claude_model status_never_exits_non_zero status_without_a_timeout_binary_reads_the_probe status_uses_gtimeout_when_timeout_is_absent status_prefers_timeout_and_keeps_unknown_on_124 run_uses_gtimeout_when_timeout_is_absent run_strips_host_credentials_from_agys_environment status_strips_host_credentials_from_agys_environment path_without_hides_a_stub_named_agy no_agy_on_the_test_path run_refuses_dossier_files run_announces_files_and_bytes_before_calling_agy run_agy_cwd_is_outside_the_repo_and_holds_only_input run_scratch_removed_after_success_failure_and_sigterm run_repo_context_exports_the_committed_tree_only run_repo_context_exports_head_content run_repo_context_drops_symlinks_nested_codeo_and_dossiers run_refuses_header_variants_and_symlinked_names run_does_not_refuse_a_lookalike_directory run_refuses_a_cr_only_header run_repo_context_fails_closed_when_a_header_file_cannot_be_removed run_cleanup_is_bounded_when_agy_ignores_term run_refuses_a_large_file_with_a_header_on_line_one run_repo_context_strips_a_large_header_file run_refuses_when_the_header_check_cannot_run run_repo_context_off_sends_no_repo run_refuses_duplicate_basenames run_success_prints_findings run_not_installed run_not_signed_in run_timed_out_by_agy run_timed_out_by_the_helper run_agy_error run_unusable_output run_failure_messages_are_distinct run_passes_the_configured_flags run_status_error_is_a_failure run_error_detail_has_no_control_characters run_timed_out_when_agy_ignores_term run_rejects_a_bad_timeout_grace run_kills_a_descendant_agy_left_behind run_print_timeout_is_a_timeout_however_it_is_printed manifest_never_calls_agy_and_prints_what_run_prints manifest_refuses_dossier_files_like_run run_works_without_timeout_and_never_calls_it_not_installed run_and_manifest_refuse_a_bad_setting_with_exit_2; do
+for c in run_repo_context_leaves_the_plans_directory_out run_repo_context_honours_a_configured_plansDir run_repo_context_ignores_an_unsafe_plansDir run_still_sends_a_plan_file_passed_as_input map_repository_copies_leave_their_own_plansDir_out map_refuses_an_entry_that_is_not_a_repository_root map_refuses_the_repository_itself_and_a_missing_directory settings_mapRepos_defaults_to_empty settings_rejects_a_mapRepos_that_is_not_a_list_of_strings map_manifest_lists_each_extra_repository map_extra_repository_has_no_dossiers_or_symlinks map_refuses_a_repository_that_is_not_one map_refuses_two_entries_with_one_name qc_never_sends_mapRepos map_point_returns_the_map tests_point_returns_files map_oversize_is_unusable_output tests_oversize_is_unusable_output map_manifest_always_lists_a_repository_copy tests_never_sends_a_repository_copy tests_refuses_an_input_inside_the_repository tests_refuses_when_the_repository_cannot_be_determined tests_refuses_an_input_inside_another_repository tests_refuses_an_input_git_cannot_place map_names_a_subdirectory_and_a_file_entry tests_accepts_an_input_given_as_a_relative_path_outside_the_repository new_points_name_the_six_failures new_points_leave_the_review_points_alone run_removes_its_brain_directory_after_success run_removes_its_brain_directory_after_failure run_removes_its_brain_directory_after_a_helper_timeout run_removes_its_brain_directory_after_a_print_timeout run_removes_its_brain_directory_after_a_sigterm run_removes_nothing_when_a_signal_arrives_before_the_listing_is_complete run_removes_nothing_when_the_before_listing_fails run_keeps_another_sessions_directory_when_the_answer_names_its_own run_removes_every_new_directory_when_there_is_no_answer run_never_removes_a_path_an_answer_names run_without_a_brain_directory_is_unchanged run_passes_agy_the_plan_mode run_disables_slash_commands_at_every_point every_review_prompt_forbids_shell_commands run_names_the_input_files_in_the_prompt run_sends_no_path_when_an_input_is_refused run_repo_context_lists_the_copy_in_repo_files map_lists_the_repository_and_each_extra_one run_without_a_copy_writes_no_list run_lists_a_large_repository_outside_the_prompt run_listing_leaves_no_temp_file_in_tmpdir manifest_and_run_name_the_mode settings_defaults settings_reads_the_keys settings_rejects_a_zero_timeout settings_rejects_a_string_repoContext settings_and_run_resolve_a_relative_command run_repo_export_failure_is_a_codeo_line_and_exit_1 settings_rejects_a_false_or_empty_timeout run_repo_context_counts_without_gnu_find_or_unpadded_wc run_refuses_a_tmpdir_inside_the_repository settings_report_an_unreadable_config_not_a_bad_repoContext run_and_manifest_refuse_when_find_fails_or_leaves_a_link run_refuses_a_link_inside_a_codeo_directory_as_passed usage_error_exits_2 status_reports_not_installed status_installed_with_the_stub status_flags_a_claude_model status_never_exits_non_zero status_without_a_timeout_binary_reads_the_probe status_uses_gtimeout_when_timeout_is_absent status_prefers_timeout_and_keeps_unknown_on_124 run_uses_gtimeout_when_timeout_is_absent run_strips_host_credentials_from_agys_environment status_strips_host_credentials_from_agys_environment path_without_hides_a_stub_named_agy no_agy_on_the_test_path run_refuses_dossier_files run_announces_files_and_bytes_before_calling_agy run_agy_cwd_is_outside_the_repo_and_holds_only_input run_scratch_removed_after_success_failure_and_sigterm run_repo_context_exports_the_committed_tree_only run_repo_context_exports_head_content run_repo_context_drops_symlinks_nested_codeo_and_dossiers run_refuses_header_variants_and_symlinked_names run_does_not_refuse_a_lookalike_directory run_refuses_a_cr_only_header run_repo_context_fails_closed_when_a_header_file_cannot_be_removed run_cleanup_is_bounded_when_agy_ignores_term run_refuses_a_large_file_with_a_header_on_line_one run_repo_context_strips_a_large_header_file run_refuses_when_the_header_check_cannot_run run_repo_context_off_sends_no_repo run_refuses_duplicate_basenames run_success_prints_findings run_not_installed run_not_signed_in run_timed_out_by_agy run_timed_out_by_the_helper run_agy_error run_unusable_output run_failure_messages_are_distinct run_passes_the_configured_flags run_status_error_is_a_failure run_error_detail_has_no_control_characters run_timed_out_when_agy_ignores_term run_rejects_a_bad_timeout_grace run_kills_a_descendant_agy_left_behind run_print_timeout_is_a_timeout_however_it_is_printed manifest_never_calls_agy_and_prints_what_run_prints manifest_refuses_dossier_files_like_run run_works_without_timeout_and_never_calls_it_not_installed run_and_manifest_refuse_a_bad_setting_with_exit_2; do
     case_desc=$c
     "$c"
 done

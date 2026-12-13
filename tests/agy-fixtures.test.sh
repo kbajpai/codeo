@@ -100,5 +100,19 @@ check "map-sample.json is a SUCCESS answer with a summary and a map string" \
 check "tests-sample.json is a SUCCESS answer with a summary and files" \
   jq -e '.status == "SUCCESS" and (.structured_output | (.summary | type == "string") and (.files | length > 0) and all(.files[]; (.path | type == "string") and (.content | type == "string")))' "$fx/tests-sample.json"
 
+# The staged-paths check (#372): a real agy, told the staged paths, reviews without a denied shell command.
+check "paths.sh exists and is not empty" test -s "$fx/paths.sh"
+check "paths.sh passes bash -n" bash -n "$fx/paths.sh"
+check "README.md has a row for paths.sh ending synthetic" grep -Eq '^\| `paths.sh` \|.*\| synthetic \|$' "$fx/README.md"
+check "README.md has a row for paths-result.txt ending real" grep -Eq '^\| `paths-result.txt` \|.*\| real \|$' "$fx/README.md"
+check "paths-result.txt exists and is not empty" test -s "$fx/paths-result.txt"
+for r in plan repocontext map; do
+  check "paths-result.txt records $r-exit: 0" grep -qx "$r-exit: 0" "$fx/paths-result.txt"
+  check "paths-result.txt records $r-structured-output: yes" grep -qx "$r-structured-output: yes" "$fx/paths-result.txt"
+  check "paths-result.txt records $r-denied-actions: 0" grep -qx "$r-denied-actions: 0" "$fx/paths-result.txt"
+done
+check "paths-result.txt records map-cites-extra-repository: yes" grep -qx 'map-cites-extra-repository: yes' "$fx/paths-result.txt"
+check "paths-result.txt holds no /home/, /Users/, /var/folders/ or /tmp/ path" bash -c '! grep -qE "/home/|/Users/|/var/folders/|/tmp/" "$1"' _ "$fx/paths-result.txt"
+
 if [ "$fail" -ne 0 ]; then exit 1; fi
 echo "all cases passed"
