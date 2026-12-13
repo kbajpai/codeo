@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 4 is written and goes back to `/codeo:plan`: a controller installed before the pool, or one whose first install died half way, reads as a worker, and the plan's legacy rule cannot separate it from a nameless worker. Nothing is open for the engineer.
+Round 5 is written and clear: round 4's F22 is fixed, every criterion is met, the whole suite and both checks pass. The non-blocking findings F27-F30 go to the engineer and `/codeo:triage`. The next step is `/codeo:close`.
 
 ## Questions
 
@@ -217,9 +217,57 @@ No issue was filed for this pass.
 
 **Verdict: back to `/codeo:plan`.**
 
+### Round 5 — 2026-12-13
+
+Graded base: 27312a2e4b5da708abf174208398fe7c0bca3699
+Behind: merged 1 commit(s) from origin/main before grading
+
+**Commands and output.**
+- `sync-main.sh --abort-on-conflict`: exit 0, `sync-main: merged origin/main (1 commit(s))`, `also changed on main: docs/troubleshooting.md`. Re-checked against this branch's work: the merge was clean and the section still holds 43 entries (43 bold entries counted under `During a workflow`), the count the branch set.
+- `overlap.sh 382`: nothing, exit 0. `overlap.sh --outside 382`: nothing, exit 0 (round 2's footprint adds `docs/quickstart.md`).
+- `scope.sh origin/main HEAD`: `suite.shell=true`.
+- Build (`true`, suite `shell`): exit 0.
+- Suite `shell` (`bash tests/run.sh`, whole): `all cases passed`, `suite-exit=0`.
+- `bash scripts/containers.sh --check`: `containers-exit=0`. `bash tools/man-embed.sh --check`: `man-exit=0`.
+- No invariants file and no overlay rules (exit 3); no shared environment, so no environment block.
+
+**Criteria.**
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | `install` on an enrolled worker exits 1, touches nothing, explains removal | met | `t_install_refuses_on_a_worker`, `t_install_refuses_an_unnamed_host_without_the_key_volume` |
+| 2 | `authorize` on a controller exits 1, touches nothing | met | `t_authorize_refuses_on_a_controller`, `t_a_controller_whose_serve_conf_is_gone_is_not_a_worker` |
+| 3 | `authorize` on a worker with another key exits 1, touches nothing; same key and name idempotent | met | `t_authorize_refuses_another_key_on_a_worker`, `t_authorize_same_key_and_name_on_a_worker_changes_nothing` |
+| 4 | `add`, `remove`, `hosts`, `home`, `go`, `done` on a worker exit 1 and direct to the controller | met | `t_add_remove_and_hosts_refuse_on_a_worker`, `t_home_go_and_done_refuse_on_a_worker` |
+| 5 | `check` on a healthy worker prints `role: worker (<name>)`, exit 0, no home container or volume needed | met | `t_check_on_a_healthy_worker` |
+| 6 | Removing a worker (`remove`, or `uninstall` without `gh`/Docker) returns the host to unconfigured | met for a worker with a name and an unnamed worker without gh (`t_uninstall_on_a_worker_needs_neither_gh_nor_docker`, `t_uninstall_on_an_unnamed_worker_needs_neither_gh_nor_docker`, `t_deauthorize_of_the_last_key_returns_a_worker_to_unconfigured`) |
+| 7 | Legacy controller and worker files recognised; controller stays in rotation as `local` | met for the shapes the tests pin (`kind=installed`, `role=`, `serve.known_hosts`, `name=local`, a pre-pool controller with no name, an authorize-only worker); one older shape reads as a controller, see F27 | `t_legacy_serve_conf_shapes_get_their_role`, `t_install_completes_a_pre_pool_controller` |
+| 8 | Tests cover transitions, refusals, legacy detection, `check` for both roles; three commands pass | met | suite exit 0, `containers.sh --check` exit 0, `man-embed.sh --check` exit 0 |
+
+**Round 4's finding.** F22 (blocking in round 4) — fixed by `5ea078a`, `a2b09d2` and `d61d971`: `install` writes `serve.conf` first and completes an unnamed host that holds the key volume (`t_install_completes_a_pre_pool_controller`, `t_a_half_done_install_is_repaired_by_the_next_install`), refuses with advice that works when it does not; `uninstall` and `check` on an unnamed worker follow. Read in `codeo-serve.sh` and run through the new tests in the suite.
+
+**Documentation check.** The lines the round adds to the pages, the README, the man page and the changelog carry no issue number and none of "now", "no longer", "yet", "still" (grep of the added lines outside `docs/plans/`: no output). The pages agree with `cmd_install`, `cmd_uninstall` and `cmd_check`: a worker with a name is cleaned without gh or Docker and told to run `remove <name>` on the controller; an unnamed worker clears the volume when they answer; the roles table no longer lists `sync`; the missing-`serve.conf` sentence lists `deauthorize`. Pages that say something untrue or thin: F28 to F30.
+
+#### Review
+
+Reviewer verdict, in plain text: with fixes. Its Important item was reproduced by the reviewer and read against the code here.
+
+- **F27 — non-blocking, `/codeo:plan`'s.** `machine_role` (`codeo-serve.sh:642`, and the same order in `codeo-pool.sh` and the `codeo` dispatcher) reads `kind=installed` or a `serve.known_hosts` file as a controller before it reads `name=`. `uninstall` keeps `serve.known_hosts`, so a host that ran `install`, then `uninstall`, then was added to another controller's pool before the upgrade has `name=foo` with no `kind=` or `role=` and a stale `serve.known_hosts`, and reads as a controller. On it `check` prints `role: controller`, `home`, `go` and `done` are not refused, `deauthorize` is refused (so the other controller's `serve remove foo` fails to take its key off and prints a warning that recommends the same refused command), and `install` is not refused and drops the other controller's key with its own. This is round 3's F17 with the reviewer's reproduction. It is non-blocking because the order is the plan's answer to Q2 and the criteria's own wording of a legacy controller; the `install` that drops the key behaves as `install` did before the change; the shape needs three steps before the upgrade, none of the tests' shapes; and the way out is a manual edit of `authorized_keys` or `serve uninstall` on that host. Two changes would close it: read `name=` (other than `local`) ahead of the `serve.known_hosts` test when `kind=` is absent, and have `uninstall` remove `serve.known_hosts`. Both change the plan's reading of a legacy file, so they are the plan's, and worth a round if the engineer holds hosts like this.
+- **F28 — non-blocking.** `codeo-serve.sh:913-915`: `authorize` of the same key under another name says `run codeo serve remove <cur> on the controller first`; when the controller has already dropped `<cur>` that fails with `<cur> is not in the pool`, and an unnamed worker produces `remove unnamed`, a host that does not exist. `serve uninstall` here works and is not offered.
+- **F29 — non-blocking.** `codeo-serve.sh:1053`: `serve check` asks `gh` before it prints `platform:` and `role:`, so a worker with no `gh` exits 1 without the role line; with a different `gh` login the advised sequence re-records the controller's login and the check keeps failing. This is round 4's F26, unchanged and left out by Q10 (a).
+- **F30 — non-blocking.** `codeo-serve.sh:1067`: with more than one `codeo-serve` line `check` says `delete it from authorized_keys by hand` without saying which line is the controller's own; `uninstall` then `install` is a sequence that works and is not offered.
+- Carried (non-blocking, already recorded): F5-F10, F13-F16, F17 (see F27), F19-F21, F23-F25 in part (F24 fixed, F25 fixed, F23's message fixed by `c18f5db`).
+
+No issue was filed for this pass.
+
+**Routing.** No blocking finding: round 4's F22 is fixed and verified by the whole suite, every criterion is met, and what remains is recorded for the engineer and for `/codeo:triage` (F27 first).
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-13 — round 1: back to implement (F1-F4 blocking) · cost: codeo 1.1.1 · 13m · opus-5-5 326k in + 5.3M cached / 28k out · sonnet-5-5 195k in + 1.3M cached / 6k out · time: model 11m05s · tools 1m59s · network 0m00s · engineer 0m00s · idle 0m00s · wall 13m04s · on linux-x86_64
 - 2026-12-13 — round 2: back to implement (F11, F12 blocking) · cost: codeo 1.1.1 · 13m · opus-5-5 310k in + 4.1M cached / 25k out · sonnet-5-5 191k in + 2.1M cached / 6k out · time: model 12m40s · tools 0m05s · network 0m00s · engineer 0m00s · idle 0m00s · wall 12m45s · on linux-x86_64
 - 2026-12-13 — round 3: back to implement (F18 blocking) · cost: codeo 1.1.1 · 14m · opus-5-5 374k in + 3.1M cached / 20k out · sonnet-5-5 35k in + 1.7M cached / 7k out · time: model 13m54s · tools 0m06s · network 0m00s · engineer 0m00s · idle 0m00s · wall 14m00s · on linux-x86_64
 - 2026-12-13 — round 4: back to plan (F22 blocking) · cost: codeo 1.1.1 · 12m · opus-5-5 458k in + 4.2M cached / 28k out · sonnet-5-5 33k in + 2M cached / 6k out · time: model 12m07s · tools 0m05s · network 0m00s · engineer 0m00s · idle 0m00s · wall 12m12s · on linux-x86_64
+- 2026-12-13 — round 5: clear (F27-F30 non-blocking) · cost: codeo 1.1.1 · 12m · opus-5-5 361k in + 3.3M cached / 22k out · sonnet-5-5 268k in + 1.7M cached / 7k out · time: · time: model 12m00s · tools 0m10s · network 0m00s · engineer 0m00s · idle 0m00s · wall 12m10s · on linux-x86_64
