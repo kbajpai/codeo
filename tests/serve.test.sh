@@ -1506,7 +1506,7 @@ t_authorize_refuses_a_different_login() {
     local before
     before=$(<"$scratch/ihome/serve.conf")
     verb authorize ssh-ed25519 AAAAPOOLKEY1 box1 bob
-    [[ "$rc" == 1 && "$err" == "serve: this host records the login alice but the key belongs to bob: run codeo serve install here as bob, or codeo serve uninstall first" ]] || fail "rc=$rc err=$err"
+    [[ "$rc" == 1 && "$err" == "serve: this host records the login alice but the key belongs to bob: run codeo serve uninstall here first" ]] || fail "rc=$rc err=$err"
     [[ "$(<"$scratch/ihome/serve.conf")" == "$before" ]] || fail "serve.conf changed"
     [[ ! -e "$scratch/ssh/authorized_keys" ]] || fail "a key line was added"
 }
@@ -1541,6 +1541,18 @@ t_install_refuses_on_a_worker() {
     before=$(snap)
     inst install
     refused_untouched "$before" "this host is a worker (box1) of another controller's pool: run codeo serve remove box1 on that controller, or codeo serve uninstall here, before codeo serve install"
+}
+
+t_install_refuses_on_a_worker_whose_serve_conf_is_gone() {
+    worker_fixture box1 AAAAPOOLKEY1
+    rm -f "$scratch/ihome/serve.conf"
+    local before
+    before=$(snap)
+    inst install
+    [[ "$rc" == 1 ]] || fail "rc=$rc err=$err"
+    [[ "$err" == *"this host is a worker"* ]] || fail "err=$err"
+    [[ "$(snap)" == "$before" ]] || fail "install changed the host"
+    grep -F AAAAPOOLKEY1 "$scratch/ssh/authorized_keys" >/dev/null || fail "the controller's key was dropped"
 }
 
 t_authorize_refuses_on_a_controller() {
@@ -2143,6 +2155,7 @@ cases=(
     t_authorize_accepts_the_login_it_records
     t_authorize_refuses_a_different_login
     t_install_refuses_on_a_worker
+    t_install_refuses_on_a_worker_whose_serve_conf_is_gone
     t_authorize_refuses_on_a_controller
     t_authorize_refuses_another_key_on_a_worker
     t_authorize_refuses_a_rename_on_a_worker
