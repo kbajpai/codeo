@@ -570,3 +570,8 @@
 | `issue:391` | Pin-check and image-verification gaps from #344 | backlog | 2026-12-13 |
 | `issue:392` | Example Dockerfile toolchain downloads | backlog | 2026-12-13 |
 | `issue:393` | Clock classifier and compare edge cases from #351 | backlog | 2026-12-13 |
+| `qc:365:release-checklist-sums` | `docs/release-checklist.md:202-204` describes a `prepare` command that no longer exists | filed #397 | 2026-12-13 |
+| `implement:365:wc-pins-leftovers` | `tools/pins.sh` has no `shasum` fallback; unpadded `wc` in five more files | filed #398 | 2026-12-13 |
+| `qc:365:F5-minors` | #365's deferred minors | dismissed — nothing breaks today; pre-1970 refusal unreachable, rest cosmetic (engineer: "go with your picks") | 2026-12-13 |
+| `issue:397` | Correct the stale prepare sentence in docs/release-checklist.md | backlog | 2026-12-13 |
+| `issue:398` | Fix the macOS leftovers #365 left | backlog | 2026-12-13 |
