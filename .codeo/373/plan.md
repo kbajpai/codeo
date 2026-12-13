@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q3 answered (all option (a)); no follow-up raised. The plan is drafted at `.codeo/373/plan-draft.md` and waits at the review gate.
+Q1-Q3 answered (all option (a)). The plan is drafted at `.codeo/373/plan-draft.md` (not committed), but Q4 is open: #387 is rewriting the redaction rules this plan copies, and the draft is not put to approval until it is answered.
 
 ## Questions
 
@@ -45,6 +45,16 @@ Q1-Q3 answered (all option (a)); no follow-up raised. The plan is drafted at `.c
 **Answer:**
 (a) Include `; log: <path>` inside the single `codeo: agy not run:` stderr line, with no skill text changes.
 
+### Q4 — #387 is rewriting the redaction rules this plan copies: proceed, sequence after it, or re-scope?
+
+**Why it matters:** Q2's answer copies the six `gh_cause` rules of `.devcontainer/codeo-track.sh` into `review.sh` and pins them with a parity test. Issue #387 (`fix/387-close-remaining-gaps-codeo-track`, assignee kbajpai, at `plan`, no footprint yet, no changed files) closes five gaps in those same rules (JSON-quoted and space-before-colon `Authorization`, a quoted `token` value, a URL password with `/`, and `authorization: required for this endpoint` losing its words), and says in its own text that #373 "is meant to reuse the same rules, so the gaps should be closed before it builds on them". Nothing in either workflow's files overlaps today, so `overlap.sh` would not flag it; the coupling is the copied text. Whichever merges second has a failing parity test, or a copy of rules that are already out of date.
+**Options:**
+- **sequence after #387 (recommended).** #373 is implemented once #387 has merged, copies the rules as they then stand, and the parity test pins them. Costs waiting for #387's plan, implementation and merge; the plan text stays as drafted (Task 1's rule list is read from the file at that time, not fixed here).
+- **proceed and coordinate.** #373 copies today's rules now. The parity test fails in #387's branch the moment it edits `gh_cause`, so its implementer updates `review.sh`'s copy in the same pull request (a file this plan also changes). Costs a merge conflict risk in `scripts/review.sh` and a note on #387.
+- **re-scope.** #373 drops the copied rules and the parity test: the redaction function carries only the Google forms and `~`, and the six #371 rules are added by a follow-up after #387. Fastest, but the first release of the log would not redact `Bearer`, `ghp_` and the rest, which fails the issue's third criterion as written.
+
+**Answer:**
+
 ## Notes
 
 - 2026-12-13 — explored read-only: `scripts/review.sh` (`agy_failure_cause` and `agy_failure_detail` at 325-362: exit 14 prints one fixed sentence; `cleanup` at 414-432 removes `out_file` and `err_file_global`; `run` classifies at 740-750), `tests/review.test.sh` (cases on one `for c in …` line; exit 14 pinned by the `garbage` and `wrong-shape` stub modes and the map/tests limit cases), `tests/fixtures/agy/stub-agy.sh` (a `reply` mode prints any file as stdout, but no mode writes stderr or a denied action), `.devcontainer/codeo-track.sh` `gh_cause` (the #371 redaction, a `sed -E` list), `docs/review-engine.md` (When agy does not run), `docs/troubleshooting.md` (the unusable-output entry), `tests/review-docs.test.sh` (pins doc wording), `changelog.d/`, and the plan for #372 as the house form.
@@ -53,6 +63,7 @@ Q1-Q3 answered (all option (a)); no follow-up raised. The plan is drafted at `.c
 - 2026-12-13 — not in scope, from the issue: why agy tries a shell command (#372, merged); logging on successful runs.
 - 2026-12-13 — skills: `superpowers:brainstorming` used. `engineering:system-design` and `engineering:architecture` are not installed here and no new component or technology choice calls for them.
 - 2026-12-13 — other workflows in flight (`inflight.sh --except 373`): #366 (`feat/366-run-shellcheck-ci-add-macos`, kbajpai) is at `init` with questions open, no footprint and no changed files, so there is nothing to compare yet; that is not the same as touching nothing. #367 (`feat/367-use-gtimeout-fallback-across-all`, kbajpai) has a footprint and none of its files is one this plan would change (it has `changelog.d/367.md` and `docs/handoff.md`; this plan has `scripts/review.sh`, `tests/review.test.sh`, `tests/review-docs.test.sh`, `tests/fixtures/agy/stub-agy.sh`, `docs/review-engine.md`, `docs/troubleshooting.md`, `changelog.d/373.md` and the plan file). No overlap question so far; `overlap.sh` runs once the footprint is written.
+- 2026-12-13 — second pass: `inflight.sh --except 373` now also lists #366, #379, #381 (at `init`, questions open) and #387 (at `plan`), none with a footprint or changed files, and #367, whose files share nothing with this plan. #387 is the one that matters (Q4). Draft footprint: `scripts/review.sh`, `tests/review.test.sh`, `tests/review-docs.test.sh`, `tests/fixtures/agy/stub-agy.sh`, `docs/review-engine.md`, `docs/troubleshooting.md`, `changelog.d/373.md`, `docs/plans/2026-12-13-review-exit14-diagnostics-373.md`; no wiki page; no exclusive resource.
 - 2026-12-13 — no agy review asked for in this invocation.
 
 ## Outcome
@@ -62,3 +73,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-13 — Q1-Q3 raised · cost: codeo 1.1.1 · 2m · fable-5-2 102k in + 876k cached / 9k out · time: model 1m30s · tools 0m07s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m37s · on linux-x86_64
+- 2026-12-13 — Q4 raised (draft written, held back) · cost: codeo 1.1.1 · 12m · fable-5-2 107k in + 997k cached / 10k out · sonnet-5-5 144k in + 862k cached / 23k out · time: model 4m41s · tools 0m18s · network 0m00s · engineer 7m21s · idle 0m00s · wall 12m20s · on linux-x86_64
