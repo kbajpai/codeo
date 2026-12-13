@@ -97,6 +97,17 @@ Proceed and coordinate beside #367 — edits are in separate functions; whoever 
 - 2026-12-13 — #366 (`feat/366-run-shellcheck-ci-add-macos`), #373 and #379 are in flight at `init` with nothing changed and no footprint yet, so there is nothing to compare; #366 adds a macOS CI run, which would run these new cases on a real BSD userland once both merge.
 - 2026-12-13 — no invariants document, no shared environment and no `wiki` module are configured: no invariant check, no lease marker, and the footprint's `wiki:` line will read `none`.
 
+- 2026-12-13 — plan approved by the engineer and written to `docs/plans/2026-12-13-docker-cli-plugins-serve-check-381.md` (left unstaged).
+
+### Footprint
+
+```
+files:      templates/containers/.devcontainer/codeo-serve.sh, .devcontainer/codeo-serve.sh, templates/containers.manifest, tests/serve.test.sh, tests/serve-live.sh, .devcontainer/README.md, docs/troubleshooting.md, docs/setting-up.md, changelog.d/381.md, docs/plans/2026-12-13-docker-cli-plugins-serve-check-381.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #367 — both change codeo-serve.sh, templates/containers.manifest and tests/serve.test.sh (Q6)
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
