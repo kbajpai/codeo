@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 fixed QC round 1's F1-F4; nothing is open; the next step is `/codeo:qc`. All seven tasks of `docs/plans/2026-12-13-host-pool-roles-382.md` are built, reviewed and committed, and the whole-branch review is clean. Nothing is open; the next step is `/codeo:qc`.
+Round 3 fixed QC round 2's F11 and F12; round 2 fixed QC round 1's F1-F4; nothing is open; the next step is `/codeo:qc`. All seven tasks of `docs/plans/2026-12-13-host-pool-roles-382.md` are built, reviewed and committed, and the whole-branch review is clean. Nothing is open; the next step is `/codeo:qc`.
 
 ## Questions
 
@@ -64,7 +64,29 @@ Build result: `bash tests/run.sh` all cases passed, `bash scripts/containers.sh 
 
 Not changed, as QC recorded them non-blocking: F5 (the `remove unnamed` wording, pinned by a test), F6 (rename refusal after a half-finished remove), F7 (extra-line check only on controllers), F8 (relative `CODEO_SERVE_HOME`), F9 (dispatcher and pool read a no-name conf as unconfigured). F1's fix makes the install path for a lost conf print the `unnamed` worker message (F5's wording). No deviation from the plan.
 
+### Round 3 — 2026-12-13
+
+(send-back from qc.md round 2)
+
+Round 2's findings F11 and F12 were checked against the code and the pages and both hold. No change on the base branch (`sync-main.sh`: the branch already contains origin/main), and `overlap.sh 382` printed nothing.
+
+Fixed in `8c2322a`:
+
+| Finding | Change |
+|---|---|
+| F11 | with no `serve.conf`, `machine_role` answers `unconfigured` without a key of ours in `authorized_keys`, `controller` with a key and a `serve.known_hosts` file, and `worker` with a key alone. `install` therefore repairs a controller whose `serve.conf` was lost (`has_line && has_volume`) and `uninstall` there runs the full path, volume included. New test `t_a_controller_whose_serve_conf_is_gone_is_not_a_worker`; `.devcontainer/README.md` (Roles) states the rule |
+| F12 | `.devcontainer/README.md` and `docs/troubleshooting.md` quote the refusal as the code prints it (`run codeo serve uninstall here first`) and give `serve uninstall` then `serve add` as the way out; the pool-start entry's fix says `serve install` only on a host that is not a worker and `serve add` again from the controller on a worker |
+
+A first attempt that read `serve.known_hosts` alone as a controller broke `t_two_projects_do_not_break_each_other`: `uninstall` keeps `serve.known_hosts`, so an uninstalled host read as a controller. The rule above needs the key line as well; the suite passes with it.
+
+Stamps: codeo-serve.sh 46 (man-embed, `--stamp`, `--force` in that order).
+
+Build result: `bash tests/run.sh` all cases passed, `bash scripts/containers.sh --check` exit 0, `bash tools/man-embed.sh --check` exit 0 (a build check only; grading is `/codeo:qc`'s).
+
+Not changed, as QC recorded them non-blocking: F5-F9, F10 (`docs/quickstart.md` outside the footprint: the plan's), F13-F16. No deviation from the plan.
+
 ## Log
 
 - 2026-12-13 — implemented: docs/plans/2026-12-13-host-pool-roles-382.md, seven tasks, build exit 0 · cost: codeo 1.1.1 · 97m · sonnet-5-5 1.2M in + 33M cached / 161k out · time: model 94m27s · tools 2m18s · network 0m00s · engineer 0m00s · idle 0m00s · wall 96m45s · on linux-x86_64
 - 2026-12-13 — round 2: F1-F4 fixed, build exit 0 · cost: codeo 1.1.1 · 18m · sonnet-5-5 150k in + 4.6M cached / 10k out · time: model 5m14s · tools 12m53s · network 0m00s · engineer 0m00s · idle 0m00s · wall 18m07s · on linux-x86_64
+- 2026-12-13 — round 3: F11, F12 fixed, build exit 0 · cost: codeo 1.1.1 · 22m · sonnet-5-5 29k in + 3.6M cached / 6k out · time: model 1m43s · tools 4m23s · network 0m00s · engineer 15m42s · idle 0m00s · wall 21m48s · on linux-x86_64
