@@ -563,3 +563,10 @@
 | `qc:368:leftovers` | #368 leftovers: HUP trap and temp-dir window in wiki.sh, weak interrupt and CDPATH tests, deferred minors | filed #390 | 2026-12-12 |
 | `issue:390` | Signal-handling and test-strength leftovers from #368 | backlog | 2026-12-12 |
 | `issue:385` | Configure Antigravity permission defaults and sandbox posture in devcontainers | backlog | 2026-12-12 |
+| `qc:344:pins-gaps` | #344 pin-check gaps, minors and deferred tests | filed #391 | 2026-12-13 |
+| `implement:344:example-toolchain-downloads` | The example's own toolchain downloads are unpinned | filed #392 | 2026-12-13 |
+| `qc:351:F1-F6` | Clock classifier and compare edge cases | filed #393 | 2026-12-13 |
+| `qc:363:F1-F2` | home-guard test-style nit and equivalent mutant | dismissed — pure test-style nit with no race risk; the mutant is recorded in implement.md | 2026-12-13 |
+| `issue:391` | Pin-check and image-verification gaps from #344 | backlog | 2026-12-13 |
+| `issue:392` | Example Dockerfile toolchain downloads | backlog | 2026-12-13 |
+| `issue:393` | Clock classifier and compare edge cases from #351 | backlog | 2026-12-13 |
