@@ -1,0 +1,134 @@
+# Issue #366 — plan
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/366 |
+| Branch | `feat/366-run-shellcheck-ci-add-macos` |
+| Owner | kbajpai |
+| Updated | 2026-12-13 |
+
+## Where this stands
+
+Round 1. The code, the CI workflow and its test, the ruleset and the docs were read, and shellcheck
+0.11.0 was run over every tracked shell file to size the work. Nothing is drafted yet: Q1-Q7 below
+decide the scope of the gate and the shape of the macOS job, and the plan is written once they are
+answered.
+
+## Questions
+
+### Q1 — Does the shellcheck gate cover `tests/` in this issue?
+
+**Why it matters:** the issue lists `tests/` only "if already clean or tracked explicitly", and it
+is not clean. At `--severity=warning` the shipped scripts (`scripts/`, `lib/`, `hooks/`, `tools/`,
+`install.sh`, `.devcontainer/`, `.sbx/`, `templates/containers/`; 73 files) have 154 findings, 108
+of them one code (Q2). `tests/` (152 files) has 178 more. Including `tests/` roughly doubles the
+fix work and touches most test files; leaving it out means the plan files a follow-up issue through
+`/codeo:issue` so it is tracked.
+**Options:** shipped scripts only, and file a follow-up issue for `tests/` (recommended) · shipped
+scripts and `tests/` in this issue · no preference, you pick.
+
+**Answer:**
+
+### Q2 — SC1007 (108 of the 154 findings): turn it off project-wide, or rewrite every site?
+
+**Why it matters:** SC1007 fires on two idioms the scripts use on purpose: `local iface= src= dev=`
+(declare several empty locals) and `CDPATH= cd -- "$dir"` (an empty variable for one command). Both
+are correct bash. Turning the code off in a `.shellcheckrc` with a one-line reason is a one-file
+change; rewriting means editing 108 sites across about 15 shipped scripts (`lock.sh`, `meta.sh`,
+`codeo-host.sh` and its template, `tools/changelog.sh`, ...) to `iface='' src=''` and
+`CDPATH='' cd`, and re-rendering the container files. The other 46 findings (SC2034, SC2088,
+SC2178, SC2155, SC2100, ...) are fixed or given an inline disable with a reason either way.
+**Options:** disable SC1007 in `.shellcheckrc` with the reason (recommended) · rewrite all 108
+sites · no preference, you pick.
+
+**Answer:**
+
+### Q3 — Which severity fails the gate?
+
+**Why it matters:** the acceptance criterion says "fails on warnings". `--severity=warning` gives
+the 154 findings above. shellcheck's default also reports `info` and `style` (unquoted variables,
+`read` without `-r`, and the like): 344 findings in the shipped scripts instead of 154, so the fix
+tasks more than double.
+**Options:** `--severity=warning`, errors and warnings fail (recommended, the criterion as written)
+· the default, `info` and `style` fail too · no preference, you pick.
+
+**Answer:**
+
+### Q4 — Is the gate a new required check, or part of the existing `tests` check?
+
+**Why it matters:** `.github/rulesets/main-checks.json` requires `tests` and `qc-verdict`, and
+`ci.requiredChecks` defaults to the same two. A `shellcheck` job that the `tests` aggregator
+`needs:` (beside `containers` and `shard`) blocks merges with no new check name: the ruleset,
+`ci.requiredChecks` and the doctor docs stay as they are, and `tests/ci-workflow.test.sh` gains
+cases for the new job. A separately required `shellcheck` check instead means a ruleset change
+applied with `tools/rulesets.sh apply`, a `ci.requiredChecks` entry, and edits to
+`docs/setting-up.md`, `docs/configuration.md` and `docs/troubleshooting.md`.
+**Options:** a `shellcheck` job inside the `tests` aggregator (recommended) · a new required check
+named `shellcheck` · no preference, you pick.
+
+**Answer:**
+
+### Q5 — Should `bash tests/run.sh` run shellcheck too, and at which version?
+
+**Why it matters:** two linked choices. (a) If the scope and flags live in one script (say
+`tools/shellcheck.sh`) and a `tests/shellcheck.test.sh` calls it, a finding fails locally and in
+`/codeo:qc` before a push, not only in CI; the test must then skip with a note where `shellcheck`
+is not installed (the macOS job, a bare host). Without the test, only CI catches it. (b) The dev
+container has shellcheck 0.11.0; GitHub's `ubuntu-latest` image ships an older one, and versions
+disagree on some codes. CI can install the pinned 0.11.0 release (a download checked against a
+recorded sha256, as the image downloads are) so both agree, or use whatever the runner has, which
+is simpler but can pass locally and fail in CI or the reverse.
+**Options:** one script, a test that calls it, CI pinned to 0.11.0 (recommended) · one script, a
+test that calls it, the runner's own shellcheck · CI only, no test in `tests/run.sh` · no
+preference, you pick.
+
+**Answer:**
+
+### Q6 — Is the macOS job required for merging?
+
+**Why it matters:** the issue asks that it "does not destabilize required Linux checks". Kept out
+of the `tests` aggregator, a red macOS job shows on the pull request but does not block the merge,
+and no ruleset or config changes. Inside the aggregator it blocks every merge, and a macOS runner
+outage or a Homebrew change stops all work. The acceptance criterion ("passes on `main`") holds
+either way.
+**Options:** its own job `macos`, visible but not required, with no `continue-on-error`
+(recommended) · required through the `tests` aggregator · no preference, you pick.
+
+**Answer:**
+
+### Q7 — Which suites does the macOS job run, and what happens to one that fails there?
+
+**Why it matters:** nothing here can run macOS, so the first real result is the job's run on this
+branch's pull request, and the plan has to say what a failure there means. The candidates are the
+set `tests/mac-check.sh` already names (`gnu-free`, `inflight`, `intake`, `qc-verdict`,
+`dossier-check`, `release`, `portable-time`) under Homebrew bash, plus the host-portability suites
+(`serve-portable`, `cmd-mode`, `host`, `install`), with a step that runs the host scripts' syntax
+check under `/bin/bash` 3.2. Running all of `tests/run.sh` on macOS is the other choice; it has
+never been tried and #367 (`gtimeout` fallback, at `init`, no plan yet) covers a known gap it would
+hit. For a listed suite that fails on macOS for a reason outside this issue, the plan can either
+fix it here (scope grows by an unknown amount) or take it off the list and file it through
+`/codeo:issue`.
+**Options:** the curated list above; a suite that fails for an outside reason leaves the list and
+gets its own issue (recommended) · the curated list; fix every failure in this issue · all of
+`tests/run.sh` on macOS · no preference, you pick.
+
+**Answer:**
+
+## Notes
+
+- Baseline, shellcheck 0.11.0 with `-x --severity=warning`: `scripts/` 65, `.devcontainer/` 35,
+  `templates/containers/` 35, `tools/` 14, `lib/` 3, `hooks/` 1, `install.sh` 1, `.sbx/` 0,
+  `examples/` 0; `tests/` 178. Shell files without a `.sh` name: `.devcontainer/codeo`,
+  `templates/containers/.devcontainer/codeo`, `tests/fixtures/codeo-1.0.12`.
+- Other workflow in flight: #367 `feat/367-use-gtimeout-fallback-across-all`, at `init`, no
+  footprint and no changed files yet, so nothing can be compared with it until it has a plan.
+- No invariants document, no shared environment and no `wiki` module are configured; the overlay
+  has no `plan-shape`, `proof-of-done` or `wiki-rules` section, so the generic forms apply.
+
+## Outcome
+
+_Pending — written at the hand-off._
+
+## Log
+
+- 2026-12-13 — Q1-Q7 raised · cost: codeo 1.1.1 · 5m · fable-5-2 78k in + 872k cached / 6k out · time: model 1m12s · tools 3m28s · network 0m00s · engineer 0m00s · idle 0m00s · wall 4m40s · on linux-x86_64
