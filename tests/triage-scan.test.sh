@@ -91,6 +91,24 @@ case_desc="rows without CODEO_TODAY uses today"
 out=$(cd "$REPO_WORK" && env -u CODEO_TODAY bash "$script" rows 5 2>&1)
 assert_eq "rows" "| \`scan:5\` | dossier read, nothing left to ask | scanned | $(date -u +%F) |" "$out"
 
+case_desc="numbers across a digit boundary are compared and ordered numerically"
+setup_repo intake
+for n in 9 10 99 100; do
+    mkdir -p "$REPO_WORK/.codeo/done/$n"
+    echo d > "$REPO_WORK/.codeo/done/$n/close.md"
+done
+git -C "$REPO_WORK" add -A .codeo/done
+git -C "$REPO_WORK" commit -q -m more
+git -C "$REPO_WORK" push -q origin main
+mkdir -p "$REPO_WORK/${ledger_rel%/*}"
+printf '%s\n| `scan:99` | x | scanned | 2026-01-15 |\n| `scan:10` | x | scanned | 2026-01-15 |\n' "$ledger_head" > "$REPO_WORK/$ledger_rel"
+rc=0
+out=$(cd "$REPO_WORK" && bash "$script" list 2>"$scratch_root/err.txt") || rc=$?
+assert_eq "exit" 0 "$rc"
+assert_eq "list" $'5\n9\n100' "$out"
+assert_eq "stderr" "" "$(cat "$scratch_root/err.txt")"
+assert_eq "scanned" $'3\n10\n99' "$(run scanned)"
+
 case_desc="a non-number is a usage error"
 rc=0
 out=$(cd "$REPO_WORK" && bash "$script" rows abc 2>&1) || rc=$?

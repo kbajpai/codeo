@@ -45,7 +45,7 @@ state_rel=${CODEO_STATE_DIR#"$CODEO_PROJECT_ROOT"/}
 ledger_rel=$state_rel/intake/triage/ledger.md
 git fetch -q origin || die "fetch failed"
 
-# The scan numbers of the intake tip's ledger and the local one, sorted and unique.
+# The scan numbers of the intake tip's ledger and the local one, lexically sorted and unique (comm's order).
 scanned_numbers() {
     local tip=
     if git rev-parse -q --verify refs/remotes/origin/codeo/intake >/dev/null; then
@@ -55,14 +55,15 @@ scanned_numbers() {
     {
         printf '%s\n' "$tip"
         if [[ -f $ledger_rel ]]; then cat "$ledger_rel"; fi
-    } | sed -n 's/^| `scan:\([0-9][0-9]*\)`.*/\1/p' | sort -n -u
+    } | sed -n 's/^| `scan:\([0-9][0-9]*\)`.*/\1/p' | LC_ALL=C sort -u
 }
 
 if [[ $mode == scanned ]]; then
-    scanned_numbers
+    scanned_numbers | sort -n
     exit 0
 fi
 
 git rev-parse -q --verify "refs/remotes/origin/$base" >/dev/null || die "no origin/$base"
-done_numbers=$(git ls-tree --name-only "origin/$base" -- "$state_rel/done/" | sed -n 's|.*/\([0-9][0-9]*\)$|\1|p' | sort -n -u)
-comm -23 <(printf '%s\n' "$done_numbers" | sed '/^$/d') <(scanned_numbers)
+done_numbers=$(git ls-tree -d --name-only "origin/$base" -- "$state_rel/done/" | sed -n 's|.*/\([0-9][0-9]*\)$|\1|p' | LC_ALL=C sort -u)
+# comm needs lexical order on both sides; the result is put back in numeric order.
+comm -23 <(printf '%s\n' "$done_numbers" | sed '/^$/d') <(scanned_numbers) | sort -n
