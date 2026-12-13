@@ -8,10 +8,7 @@
 
 ## Where this stands
 
-The issue, `codeo-serve.sh`, `codeo-pool.sh`, the `codeo` dispatcher, their tests and the pages they
-move have been read. The issue settles most of the design; four cases it leaves open are below
-(Q1-Q4). No draft is written until they are answered. The calls I made without asking are under
-`## Notes`, so they can be corrected in the same pass.
+Q1-Q4 are answered and the plan is approved and written to `docs/plans/2026-12-13-host-pool-roles-382.md` (unstaged). The footprint is committed, and `overlap.sh` now reports four overlaps with other workflows' pushed footprints, all on `docs/troubleshooting.md` and `docs/setting-up.md` (Q5-Q8). `## Outcome` stays pending until they are answered; the next step is `/codeo:plan` again, then `/codeo:implement`.
 
 ## Questions
 
@@ -105,6 +102,38 @@ yes, add one as the last task, and name your shell on the controller.
 **Answer:**
 Go with your picks — the recommended option: No live task; the unit tests are the proof. (The engineer's words in the session, "go with your picks"; recorded here by the skill.)
 
+### Q5 — #364 also changes `glob:docs/setting-up.md`; proceed beside it, sequence after it, or re-scope?
+
+**Why it matters:** `overlap.sh` found `364	glob:docs/setting-up.md`: #364 (`fix/364-fix-github-workflows-qc-verdict`, assignee kbajpai, at step plan (waits on /codeo:implement)) lists `glob:docs/setting-up.md` in its footprint, and so does this plan (Task 6). #364 already records `beside #372` for its troubleshooting edit. Here the page is used only if Task 6 Step 1 finds a sentence that calls `serve install` a step for a pool host, so it may not change at all. Proceeding alongside means whichever pull request merges second rebases and keeps both texts; sequencing means this plan's Task 6 waits for #364 to merge; re-scoping drops that page from Task 6 and moves its sentences into the README only.
+
+**Options:** *proceed and coordinate* · *sequence after #364* · *re-scope*. Recommended: proceed and coordinate: this plan only adds entries to the page, in its own section, so the two edits are separate hunks and a rebase takes both.
+
+**Answer:**
+
+### Q6 — #364 also changes `glob:docs/troubleshooting.md`; proceed beside it, sequence after it, or re-scope?
+
+**Why it matters:** `overlap.sh` found `364	glob:docs/troubleshooting.md`: #364 (`fix/364-fix-github-workflows-qc-verdict`, assignee kbajpai, at step plan (waits on /codeo:implement)) lists `glob:docs/troubleshooting.md` in its footprint, and so does this plan (Task 6). Task 6 adds two entries about the role refusals; #364 adds its own entry about the qc-verdict workflow. Proceeding alongside means whichever pull request merges second rebases and keeps both texts; sequencing means this plan's Task 6 waits for #364 to merge; re-scoping drops that page from Task 6 and moves its sentences into the README only.
+
+**Options:** *proceed and coordinate* · *sequence after #364* · *re-scope*. Recommended: proceed and coordinate: this plan only adds entries to the page, in its own section, so the two edits are separate hunks and a rebase takes both.
+
+**Answer:**
+
+### Q7 — #372 also changes `glob:docs/troubleshooting.md`; proceed beside it, sequence after it, or re-scope?
+
+**Why it matters:** `overlap.sh` found `372	glob:docs/troubleshooting.md`: #372 (`fix/372-review-sh-tell-agy-staged`, assignee kbajpai, at step plan (waits on /codeo:implement)) lists `glob:docs/troubleshooting.md` in its footprint, and so does this plan (Task 6). Task 6 adds two entries about the role refusals; #372 changes the agy staged-paths entry. Proceeding alongside means whichever pull request merges second rebases and keeps both texts; sequencing means this plan's Task 6 waits for #372 to merge; re-scoping drops that page from Task 6 and moves its sentences into the README only.
+
+**Options:** *proceed and coordinate* · *sequence after #372* · *re-scope*. Recommended: proceed and coordinate: this plan only adds entries to the page, in its own section, so the two edits are separate hunks and a rebase takes both.
+
+**Answer:**
+
+### Q8 — #377 also changes `glob:docs/troubleshooting.md`; proceed beside it, sequence after it, or re-scope?
+
+**Why it matters:** `overlap.sh` found `377	glob:docs/troubleshooting.md`: #377 (`feat/377-reduce-token-consumption-accumulated-codeo`, assignee kbajpai, at step init (waits on its plan.md Q6, Q7)) lists `glob:docs/troubleshooting.md` in its footprint, and so does this plan (Task 6). Task 6 adds two entries about the role refusals; #377 has no plan yet, so its edit to the page is a guess. Proceeding alongside means whichever pull request merges second rebases and keeps both texts; sequencing means this plan's Task 6 waits for #377 to merge; re-scoping drops that page from Task 6 and moves its sentences into the README only.
+
+**Options:** *proceed and coordinate* · *sequence after #377* · *re-scope*. Recommended: proceed and coordinate: this plan only adds entries to the page, in its own section, so the two edits are separate hunks and a rebase takes both.
+
+**Answer:**
+
 ## Notes
 
 Calls made without asking; say so under any answer above if one is wrong.
@@ -157,3 +186,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-13 — Q1-Q4 raised · cost: codeo 1.1.1 · 2m · fable-5-2 125k in + 1.4M cached / 13k out · time: model 2m13s · tools 0m06s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m19s · on linux-x86_64
+- 2026-12-13 — plan approved, written to docs/plans/2026-12-13-host-pool-roles-382.md; overlaps raised, Q5-Q8 · cost: codeo 1.1.1 · 6m · sonnet-5-5 189k in + 2.1M cached / 33k out · time: model 3m21s · tools 0m26s · network 0m00s · engineer 2m18s · idle 0m00s · wall 6m05s · on linux-x86_64
