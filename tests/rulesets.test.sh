@@ -305,7 +305,7 @@ qc_wf="$plugin_root/.github/workflows/qc-verdict.yml"
 qc_workflow_triggers_on_pull_request_target() {
     [[ -f "$qc_wf" ]] || fail "$qc_wf is missing"
     grep -q '^  pull_request_target:' "$qc_wf" || fail "not triggered by pull_request_target"
-    grep -Eq 'types: \[opened, synchronize, reopened\]' "$qc_wf" || fail "trigger types are not opened, synchronize, reopened"
+    grep -Eq 'types: \[opened, synchronize, reopened, edited\]' "$qc_wf" || fail "trigger types are not opened, synchronize, reopened, edited"
     ! grep -Eq '^  pull_request:' "$qc_wf" || fail "also triggered by pull_request"
     grep -Eq '^  contents: read$' "$qc_wf" || fail "permissions are not contents: read"
 }
@@ -333,7 +333,10 @@ qc_workflow_passes_untrusted_values_through_env() {
 qc_workflow_fetch_step_gets_its_token_through_env() {
     [[ -f "$qc_wf" ]] || fail "$qc_wf is missing"
     grep -q '^          GH_TOKEN: \${{ github.token }}$' "$qc_wf" || fail "GH_TOKEN not bound in an env block"
-    grep -q 'fetch --no-tags origin "refs/pull/\${PR_NUMBER}/head"' "$qc_wf" || fail "head fetch missing"
+    grep -q 'fetch --no-tags origin "\$HEAD_SHA"' "$qc_wf" || fail "head fetch by SHA missing"
+    ! grep -q 'refs/pull' "$qc_wf" || fail "workflow fetches a pull ref"
+    ! grep -q 'PR_NUMBER' "$qc_wf" || fail "workflow still reads the pull request number"
+    [[ $(grep -c 'HEAD_SHA: \${{ github.event.pull_request.head.sha }}' "$qc_wf") -eq 2 ]] || fail "HEAD_SHA is not bound in both steps"
     grep -q 'extraheader=AUTHORIZATION: basic .*\$GH_TOKEN' "$qc_wf" || fail "fetch does not authenticate with GH_TOKEN"
 }
 
@@ -342,6 +345,24 @@ qc_workflow_job_is_named_qc_verdict() {
     grep -q '^name: qc-verdict$' "$qc_wf" || fail "workflow is not named qc-verdict"
     grep -q '^  qc-verdict:$' "$qc_wf" || fail "job is not named qc-verdict"
     [[ $(grep -c '^  [a-z-]*:$' <<<"$(sed -n '/^jobs:/,$p' "$qc_wf")") -eq 1 ]] || fail "expected exactly one job"
+}
+
+actions_policy_file_allows_only_pull_request_target_for_the_qc_workflow() {
+    local f="$plugin_root/.github/actions-policies/qc-verdict.json"
+    [[ -f "$f" ]] || fail "$f is missing"
+    jq -e '.enforcement == "active" and (.name | length > 0)
+        and .conditions.workflow_path.include == [".github/workflows/qc-verdict.yml"]
+        and .conditions.workflow_path.exclude == []
+        and (.rules | length) == 1 and .rules[0].type == "restrict_action_events"
+        and .rules[0].parameters.allowed_events == ["pull_request_target"]' "$f" >/dev/null \
+        || fail "the policy is not active, scoped to qc-verdict.yml and allowing only pull_request_target"
+}
+
+ci_workflow_has_no_head_run_qc_verdict_job() {
+    local ci="$plugin_root/.github/workflows/ci.yml"
+    [[ -f "$ci" ]] || fail "$ci is missing"
+    ! grep -q 'qc-verdict' "$ci" || fail "ci.yml still mentions qc-verdict"
+    grep -q '^  tests:$' "$ci" || fail "ci.yml lost its tests job"
 }
 
 for c in rulesets_check_passes_when_live_matches rulesets_check_names_a_missing_ruleset \
@@ -354,7 +375,9 @@ for c in rulesets_check_passes_when_live_matches rulesets_check_names_a_missing_
     rulesets_usage_errors_exit_two rulesets_files_keep_main_checks_free_of_a_review_rule \
     rulesets_issue_branches_file_covers_every_prefix_codeo_cuts rulesets_files_are_valid_gh_bodies qc_workflow_triggers_on_pull_request_target \
     qc_workflow_never_checks_out_the_head qc_workflow_passes_untrusted_values_through_env \
-    qc_workflow_job_is_named_qc_verdict qc_workflow_fetch_step_gets_its_token_through_env; do
+    qc_workflow_job_is_named_qc_verdict qc_workflow_fetch_step_gets_its_token_through_env \
+    actions_policy_file_allows_only_pull_request_target_for_the_qc_workflow \
+    ci_workflow_has_no_head_run_qc_verdict_job; do
     "$c"
 done
 echo "all cases passed"
