@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Guards the split of tests/codeo-command.test.sh (issue #409): every t_* function of a tests/codeo-command*.test.sh file is
+# listed in the cases=( ... ) array of its own file and in no other, and a file that sources the helper library does not
+# define the library's cm_setup or cm_run itself. Two cases, each a function named in the final cases=( ... ) array.
+#
+#   bash tests/codeo-command-cases.test.sh
+#
+# Exits 0 and prints "all cases passed" when every case holds; prints one "FAIL <case>: <detail>"
+# line per problem and exits 1 otherwise.
+set -euo pipefail
+
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+
+failures=0
+current=""
+
+# fail <message>: record one failure against the running case.
+fail() {
+    printf 'FAIL %s: %s\n' "$current" "$1"
+    failures=$((failures + 1))
+}
+
+# case_files: the split files, one path per line; this guard matches the glob and is skipped.
+case_files() {
+    local f
+    for f in "$repo"/tests/codeo-command*.test.sh; do
+        [[ "$f" != "$repo/tests/codeo-command-cases.test.sh" ]] || continue
+        printf '%s\n' "$f"
+    done
+}
+
+# defined_names <file>: the names of its top-level t_* functions.
+defined_names() {
+    sed -n 's/^\(t_[A-Za-z0-9_]*\)() .*/\1/p' "$1"
+}
+
+# listed_names <file>: the t_* names inside its cases=( ... ) array.
+listed_names() {
+    sed -n '/^cases=($/,/^)$/p' "$1" | sed -n 's/^[[:space:]]*\(t_[A-Za-z0-9_]*\)[[:space:]]*$/\1/p'
+}
+
+t_every_case_is_listed_once() {
+    local f name all_listed="" dup
+    local -a defined listed
+    while IFS= read -r f; do
+        mapfile -t defined < <(defined_names "$f")
+        mapfile -t listed < <(listed_names "$f")
+        for name in ${defined[@]+"${defined[@]}"}; do
+            [[ " ${listed[*]-} " == *" $name "* ]] || fail "${f##*/}: $name is defined but not in its cases array"
+        done
+        for name in ${listed[@]+"${listed[@]}"}; do
+            [[ " ${defined[*]-} " == *" $name "* ]] || fail "${f##*/}: $name is listed but not defined in the file"
+            all_listed+="$name"$'\n'
+        done
+    done < <(case_files)
+    dup=$(printf '%s' "$all_listed" | sort | uniq -d)
+    [[ -z "$dup" ]] || fail "listed more than once: $(printf '%s' "$dup" | tr '\n' ' ')"
+}
+
+t_every_file_sources_the_library_or_is_whole() {
+    local f
+    while IFS= read -r f; do
+        if grep -q 'source .*codeo-command-lib\.sh' "$f"; then
+            ! grep -q '^cm_setup()' "$f" || fail "${f##*/}: sources the library and defines cm_setup"
+            ! grep -q '^cm_run()' "$f" || fail "${f##*/}: sources the library and defines cm_run"
+        fi
+    done < <(case_files)
+}
+
+cases=(
+    t_every_case_is_listed_once
+    t_every_file_sources_the_library_or_is_whole
+)
+
+for current in "${cases[@]}"; do
+    "$current"
+done
+
+if ((failures > 0)); then
+    exit 1
+fi
+echo "all cases passed"
