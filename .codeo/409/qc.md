@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 is written: the build and the full suite pass, but the independent review found one blocking defect (F1: the BSD-tools release pass no longer runs the publish section, since #408's `tests/gnu-free-release.test.sh` sets the variable this branch's early stop keys on) and five non-blocking ones. The round routes back to `/codeo:implement`.
+Round 3 is written: the build and the full suite pass, round 2's blocking finding is fixed, and the independent review found no blocking defect, only four documentation or comment slips and one optional robustness note. The verdict is clear.
 
 ## Questions
 
@@ -165,8 +165,77 @@ No issue was filed from this pass.
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 3 — 2026-12-13
+
+(after implement.md round 3)
+
+Graded base: 74e02b8c00103326c88561e2f521dffba49da923
+
+Step 2: `sync-main.sh --abort-on-conflict` printed `sync-main: the branch already contains origin/main` (exit 0), so there is no `Behind:` line. `overlap.sh 409` printed nothing (exit 0). `scope.sh origin/main HEAD` printed `suite.shell=true` (needed for unclassified paths `.codeo/409/*`, `CONTRIBUTING.md`, `changelog.d/409.md`). Graded head: `17f9387`. Overlays `qc invariants-extra` and `qc wiki-rules` exited 3 (none); no invariants file, no environment.
+
+**Build.** `true` (the `shell` suite's `build`): exit 0.
+
+**Suite.** `bash tests/run.sh`: `all cases passed`, rc 0, 428s wall. Each touched file solo, on an idle machine, after the suite:
+
+| File | Wall | Last line |
+|---|--:|---|
+| `tests/release.test.sh` | 100s | `all cases passed` |
+| `tests/gnu-free-release.test.sh` | 79s | `all cases passed` |
+| `tests/wiki.test.sh` | 38s | `all cases passed` |
+| `tests/wiki-fingerprint.test.sh` | 65s | `all cases passed` |
+| `tests/codeo-command.test.sh` | 34s | `all cases passed` |
+| `tests/codeo-command-rm.test.sh` | 32s | `all cases passed` |
+| `tests/codeo-command-check.test.sh` | 29s | `all cases passed` |
+| `tests/codeo-command-go-done-serve.test.sh` | 20s | `all cases passed` |
+| `tests/codeo-command-update.test.sh` | 32s | `all cases passed` |
+| `tests/codeo-command-update-2.test.sh` | 31s | `all cases passed` |
+
+`gnu-free-release` took 79s here against 29s in round 2's tree, which skipped the publish cases; that is the restored coverage. `tests/pipefail-safe.test.sh` and `tests/sleep-ledger.test.sh` ran in the suite and passed; `tests/gnu-free.test.sh` is now `tests/gnu-free-<suite>.test.sh` on main.
+
+**Acceptance criteria**
+
+| # | Criterion | Verdict | Settled by |
+|---|---|--:|---|
+| 1 | `codeo-command*` no longer rebuilds the 32-tool `sys/` mirror per case; no file over 90s | met | `tests/fixtures/codeo-command-lib.sh` builds `cm_sys_shared` once and `cm_sys` is `rm -rf` plus `cp -a`; the six files take 20-34s solo (table); the new case `t_a_second_setup_under_one_name_restores_a_removed_tool` pins that a second setup restores a removed tool. |
+| 2 | `wiki.test.sh` copies a template in `new_repo`; at least 2x faster than 138s, cases passing | met — per file | `new_repo` and `new_wiki` copy a template (`tests/fixtures/wiki-lib.sh`; case `new_repo_copies_a_template_and_repoints_origin`); `wiki.test.sh` 38s (3.6x) and `wiki-fingerprint.test.sh` 65s (2.1x). Together 103s against 138s, about 1.3x of the total work; the split is the engineer's decision (`implement.md` Notes). |
+| 3 | `release.test.sh` at least 2x faster than 303s, still verifying preparation, publishing, `SHA256SUMS`, release-PR test survival | met | 100s (3.0x). The plain run keeps every `prepare_*` and `publish_*` case, `SHA256SUMS` (`publish_refuses_stale_sums`, `publish_checks_sums_with_shasum_only`), and the nested `release_tests_survive_a_release`, which runs the pre-publish cases on a prepared release (plan Q1a: the nested run no longer runs the publish section). |
+| 4 | Every existing case preserved, no assertion dropped, every case isolated | met | The reviewer compared 432 codeo-command functions and 145 wiki functions byte for byte against `74e02b8`: only `cm_sys`, `repo_root`, `new_repo`, `new_wiki`, `plugin_copy` and the bulk `touch` differ. The codeo-command arrays hold the original 364 cases plus one, the wiki lists 128 plus one, and the guard `tests/codeo-command-cases.test.sh` fails a case listed twice or not at all. In the BSD-tools run (`NESTED=1`, `STOP` unset) the publish cases run again. |
+| 5 | `bash tests/run.sh` passes locally and in CI; no regression in `gnu-free`, `pipefail-safe`, `sleep-ledger` | met locally — CI runs on the pull request | `bash tests/run.sh` rc 0, `all cases passed`, 428s. |
+
+**Documentation check.** `CONTRIBUTING.md` and `changelog.d/409.md` describe the split, the library, the guard, the template copies and the nested run; three sentences still overstate (F3, F4 below), and `docs/wiki.md:84` now has a sentence whose subject is the wrong file (F2). The plan's claim that no page under `docs/` names these files was wrong; `docs/wiki.md` names `tests/wiki.test.sh`, and the engineer approved editing it (Q1, `implement.md`).
+
+**Footprint.** `overlap.sh --outside 409` printed five paths: `docs/wiki.md`, `tests/fixtures/wiki-lib.sh`, `tests/pipefail-safe.test.sh`, `tests/weights.tsv`, `tests/wiki-fingerprint.test.sh`. The plan has no `### Round 2`, so this is not blocking by rule (F7).
+
+#### Review
+
+`superpowers:requesting-code-review`'s reviewer ran on opus with a `QC review:` description, handed the five criteria verbatim, the base and head above and a one-line description. It found no Critical or Important defect. It confirmed:
+- `cm_sys` resets `sys/` on a second setup;
+- the release template is built inside `$(...)` safely because its sentinel is a directory on disk;
+- `tools/release.sh prepare` uses neither `gh` nor the test overrides, so the moved BSD prepare case needs no stub `gh`;
+- under `gnu-free-release.test.sh` the file runs every pre-publish case, skips only the nested run, and runs all publish cases;
+- no production file changed.
+
+Its verdict, quoted plainly: Ready to merge: With fixes (the four documentation or comment slips below).
+
+**Findings**
+
+- **F1 (blocking in round 2) — fixed by `a85061a`.** The BSD-tools run stops before the publish section only when `CODEO_RELEASE_TEST_STOP_AT_PUBLISH` is set, which the nested invocation alone sets; `gnu-free-release.test.sh` took 79s here with the publish cases back. F2 to F5 of round 2 were fixed by `a85061a`, `401a763` and the `docs/wiki.md` edit; F6 and F7 of round 2 are carried below as F6 and F7.
+- **F2 — non-blocking — `/codeo:implement`'s.** `docs/wiki.md:84`: the edit made `tests/wiki-fingerprint.test.sh` the subject of the next sentence, "It proves the fresh clone with a stub that plants a commit and a replace ref in the first clone". That case, `generate_cannot_plant_what_the_fresh_clone_would_push`, is `tests/wiki.test.sh:1043`. That sentence needs `tests/wiki.test.sh` as its subject.
+- **F3 — non-blocking — `/codeo:implement`'s.** `CONTRIBUTING.md:53` says "`bash tests/run.sh wiki` runs both and `tests/wiki-skill.test.sh`". `run.sh` matches by substring, so `tests/review-wiki.test.sh` runs too (four files).
+- **F4 — non-blocking — `/codeo:implement`'s.** `CONTRIBUTING.md:71` says the nested run leaves the publish cases to "run once, on the checkout under test", but a full `bash tests/run.sh` runs them twice there: in `tests/release.test.sh` and again under BSD-style tools in `tests/gnu-free-release.test.sh`, as the parenthetical just before it says.
+- **F5 — non-blocking — `/codeo:implement`'s.** `tests/fixtures/wiki-lib.sh:3` says "Sourced; defines, runs nothing", but lines 6-24 run when it is sourced (`mktemp`, the `EXIT` trap, exports, `mkdir`, the `points.tsv` write); line 4 of the same header says it installs the trap.
+- **F6 — non-blocking — `/codeo:implement`'s, optional.** `tests/release.test.sh:116-136`: the template build runs inside `$(...)`, where `-e` is off, and its "already built" sentinel (`$tpl.origin.git`) exists before `remote add`, `fetch` and `--set-upstream-to` run. A failure at one of them once would leave a half-built template for every later case; those cases would then fail loudly, none would pass silently. Not a defect today (the template built in every run of this pass).
+- **F7 — non-blocking — `/codeo:plan`'s.** Round 2's F6 and F7 stand: the plan's documentation line is wrong about `docs/wiki.md`, and five changed files are outside the footprint (above). Only a `/codeo:plan` round can add them; the engineer approved each cause (wiki split, shard weights in `qc.md` Q1, `docs/wiki.md` in `implement.md` Q1).
+
+No issue was filed from this pass.
+
+**Routing.** No blocking finding. F2 to F6 are non-blocking polish and do not send the change back; the engineer can take them in a later change or ask for a further `/codeo:implement` round. F7 is the plan's and does not block on its own.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-13 — Q1 raised · cost: codeo 1.1.1 · 1m · opus-5-5 305k in + 989k cached / 3k out · time: model 0m28s · tools 0m08s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m36s · on linux-x86_64
 - 2026-12-13 — round 1: back to /codeo:implement (F1 blocking, F2-F7 non-blocking) · cost: codeo 1.1.1 · 47m · opus-5-5 482k in + 8.7M cached / 41k out · sonnet-5-5 48k in + 4.7M cached / 14k out · time: model 8m05s · tools 14m51s · network 0m00s · engineer 24m19s · idle 0m00s · wall 47m15s · on linux-x86_64
 - 2026-12-13 — round 2: back to /codeo:implement (F1 blocking, F2-F7 non-blocking) · cost: codeo 1.1.1 · 8m · opus-5-5 387k in + 9.4M cached / 45k out · time: model 1m35s · tools 6m40s · network 0m00s · engineer 0m00s · idle 0m00s · wall 8m15s · on linux-x86_64
+- 2026-12-13 — round 3: clear, forward to /codeo:close (F2-F6 non-blocking) · cost: codeo 1.1.1 · 16m · opus-5-5 228k in + 9.5M cached / 44k out · sonnet-5-5 31k in + 1M cached / 6k out · time: model 7m52s · tools 7m55s · network 0m00s · engineer 0m00s · idle 0m00s · wall 15m47s · on linux-x86_64
