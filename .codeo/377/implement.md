@@ -42,8 +42,6 @@ None.
 
 **Deferred, for `/codeo:triage`:** `review.sh`'s unsafe-`plansDir` check misses `./`, `*` and `../x/..` (the export then fails loudly) and the exclude pathspec is glob-interpreted (`:(exclude,literal)` would be exact); `prune.sh` can stage a plan shared by a kept and a pruned issue, and accepts a detached HEAD; the dossier page omits the fallback for a `close.md`-less dossier and `docs/review-engine.md` omits the unsafe-`plansDir` fallback; triage step 6 does not say what a run abandoned before step 6 leaves (safe: the dossiers are read again).
 
-**Deployed revision:** none; there is no shared environment.
-
 ## Log
 
 - 2026-12-13 — implemented plan docs/plans/2026-12-13-reduce-token-consumption-377.md (9 tasks, 12 commits) · cost: codeo 1.1.1 · 107m · sonnet-5-5 1.1M in + 34.3M cached / 161k out · time: model 101m46s · tools 5m09s · network 0m00s · engineer 0m00s · idle 0m00s · wall 106m55s · on linux-x86_64
