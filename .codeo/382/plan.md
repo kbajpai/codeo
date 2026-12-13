@@ -174,6 +174,7 @@ has the private key on it, a worker never does.
   `install`, which QC graded blocking.
 
 **Answer:**
+Go with your picks — the recommended option: (a) close the gap at its source, and let the volume settle what is left. (The engineer's words in the session, "go with your picks"; recorded here by the skill.)
 
 ### Q10 — Which of round 4's non-blocking findings go into this round?
 
@@ -194,6 +195,7 @@ each is a statement that is untrue today. Anything left out is noted for `/codeo
   worker `check`. That is new behaviour the issue does not ask for.
 
 **Answer:**
+Go with your picks — the recommended option: (a) the three one-line corrections. (The engineer's words in the session, "go with your picks"; recorded here by the skill.)
 
 ## Notes
 
