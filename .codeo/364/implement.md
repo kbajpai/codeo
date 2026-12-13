@@ -1,0 +1,45 @@
+# Issue #364 — implement
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/364 |
+| Branch | `fix/364-fix-github-workflows-qc-verdict` |
+| Updated | 2026-12-13 |
+
+## Where this stands
+
+Tasks 1-6 of `docs/plans/2026-12-13-qc-verdict-pull-request-target-364.md` are committed and pushed (`0a855a8` through `b417273`, apart from the plan commit `c16e4b5`). The Actions policy exists on the repository (id 31039). `bash tests/run.sh` ends `all cases passed` and `bash scripts/containers.sh --check` exits 0. Two overlaps appeared at step 2a's second look, with #377 and #382, which have planned since this issue's plan was written: Q1 and Q2. Nothing else is open, so `## Outcome` waits for their answers.
+
+## Questions
+
+### Q1 — #377 changes files this branch also changes. How should the two proceed?
+
+**Why it matters:** `overlap.sh 364` printed, for #377, `docs/release-checklist.md` and `docs/troubleshooting.md` (and the same two as `glob:` entries). #377 is on `feat/377-reduce-token-consumption-accumulated-codeo`, assigned to kbajpai, at step `plan (working)`; its plan is written (`docs/plans/2026-12-13-reduce-token-consumption-377.md`) and it waits for `/codeo:implement`. Its footprint holds many files of its own and the lease `exclusive:skill:triage`, which this branch does not need. Its `sequenced:` line already says `beside #364 — docs/release-checklist.md, docs/troubleshooting.md (Q6)`. This branch adds one bullet to step 4's list in `docs/release-checklist.md` and one entry at the end of the "During a workflow" block of `docs/troubleshooting.md` (with its entry count); whichever merges second rebases and re-reads both pages.
+
+**Options:** proceed and coordinate (my pick: both sides already chose it; different passages) · sequence after #377 · re-scope.
+
+**Answer:**
+
+### Q2 — #382 changes files this branch also changes. How should the two proceed?
+
+**Why it matters:** `overlap.sh 364` printed, for #382, `docs/setting-up.md` and `docs/troubleshooting.md` (and the same two as `glob:` entries). #382 is on `feat/382-enforce-single-controller-worker-only`, assigned to kbajpai, at step `plan (working)`; its plan is written (`docs/plans/2026-12-13-host-pool-roles-382.md`) and it waits for `/codeo:implement`. Its `sequenced:` line already says `beside #364 — docs/setting-up.md (Q5); beside #364 — docs/troubleshooting.md (Q6)`. This branch changes one sentence in the ruleset paragraph of `docs/setting-up.md` and adds one entry to `docs/troubleshooting.md`; the second to merge rebases.
+
+**Options:** proceed and coordinate (my pick: both sides already chose it; different passages) · sequence after #382 · re-scope.
+
+**Answer:**
+
+## Notes
+
+- 2026-12-13 — Task 2 ruling: the plan's re-run of failed run 49049645101 is impossible (GitHub: "This workflow run cannot be retried"; no pull request is open to fire a new `pull_request_target` run). The proof that the workflow now starts moves to the pull request `/codeo:close` opens: its `qc-verdict` check now comes only from the base branch's copy, so `/codeo:qc` and `/codeo:close` must read `gh run list --workflow qc-verdict.yml --event pull_request_target --branch fix/364-fix-github-workflows-qc-verdict -L 1 --json conclusion`. A `startup_failure` there means the policy is not in force; revert `2f75b95` (the `ci.yml` removal) to unblock the pull request.
+- 2026-12-13 — Task 1/2 deviation: the first `POST` of the policy was refused (422, `/conditions`); GitHub's schema requires `conditions.workflow_path.exclude` (an empty array is accepted). The file and its test were fixed test first (`066c30c`) and the retry created the policy.
+- 2026-12-13 — `shellcheck tests/rulesets.test.sh` was not silent before this issue (SC1010 warnings, SC2012, SC2016, SC1091). This branch adds one info-level SC2016 in the new `grep` patterns, the same form as lines already in the file.
+- 2026-12-13 — Probe: `.github/workflows/qc-verdict-probe.yml` (a `push` workflow on this branch) fetched the head SHA of #394, a commit reachable only through its pull ref, with the token header; run 49055617152 ended `success`. The probe is deleted (`7e0385d`).
+- 2026-12-13 — No whole-branch subagent review here: `/codeo:qc` reviews independently.
+
+## Outcome
+
+_Pending — written at the hand-off._
+
+## Log
+
+- 2026-12-13 — Q1-Q2 raised (overlap with #377 and #382) after tasks 1-6 · cost: codeo 1.1.1 · 47m · sonnet-5-5 294k in + 9.8M cached / 36k out · time: model 34m55s · tools 12m14s · network 0m00s · engineer 0m18s · idle 0m00s · wall 47m27s · on linux-x86_64
