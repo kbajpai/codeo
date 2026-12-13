@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q5 answered (the engineer said to go with Claude's picks). The plan is drafted at `.codeo/377/plan-draft.md` and waits at the review gate for approval, a change request or a rejection.
+Q1-Q5 answered (the engineer said to go with Claude's picks). The plan was approved and written to `docs/plans/2026-12-13-reduce-token-consumption-377.md` (unstaged). The footprint is committed, and `overlap.sh` found overlaps with #364 and #372 (Q6, Q7). `## Outcome` stays pending until they are answered.
 
 ## Questions
 
@@ -52,6 +52,20 @@ Ship `.rgignore` as asked, test it as described, document that it covers ripgrep
 **Answer:**
 Strict: a removal record on `codeo/intake` is required; `prune.sh` prints the unrecorded ones with the `cleanup.sh record` command (engineer: "go with your picks" — Claude's pick).
 
+### Q6 — Overlap with #364 on two documentation pages: proceed, sequence or re-scope?
+
+**Why it matters:** `overlap.sh` found `glob:docs/release-checklist.md` and `glob:docs/troubleshooting.md` in both footprints. #364 (`fix/364-fix-github-workflows-qc-verdict`, assignee kbajpai, step plan, waiting on `/codeo:implement`) rewrites the qc-verdict workflow and its docs; this plan adds one numbered step to the release checklist (Task 8, which renumbers the steps after it) and one entry to the troubleshooting page. Edits to different sections merge cleanly, but a renumbered checklist can conflict with any step #364 adds or edits there. Sequencing means one of the two waits for the other's merge; re-scoping would drop the checklist step or the troubleshooting entry from this plan.
+**Options:** proceed and coordinate: add the checklist step at the end of the list so nothing is renumbered, and rebase on whichever merges first (my pick) · sequence after #364 · re-scope: drop the `release-checklist.md` step and describe the prune only in `dossier.md`.
+
+**Answer:**
+
+### Q7 — Overlap with #372 on `review.sh` and its documentation: proceed, sequence or re-scope?
+
+**Why it matters:** `overlap.sh` found `glob:scripts/review.sh`, `glob:tests/review.test.sh`, `glob:docs/review-engine.md` and `glob:docs/troubleshooting.md` in both footprints. #372 (`fix/372-review-sh-tell-agy-staged`, assignee kbajpai, step plan, waiting on `/codeo:implement`) changes what `review.sh` tells agy about staged paths, with its prompts and fixtures. This plan only touches `export_copy` (one pathspec and its comment), a block of new cases in `tests/review.test.sh`, one sentence in `docs/review-engine.md` and one troubleshooting entry. Different functions, so most likely a clean merge, but the test file's case list at the bottom and the troubleshooting page are both appended to by each branch, which is where a textual conflict would appear.
+**Options:** proceed and coordinate: keep the `review.sh` edit inside `export_copy` and add the new test cases as one block, then rebase on whichever merges first (my pick) · sequence after #372 · re-scope: drop the `review.sh` change from this issue and file it separately.
+
+**Answer:**
+
 ## Notes
 
 Calls made without a question, each open to correction in an answer above:
@@ -81,3 +95,4 @@ _Pending — written at the hand-off._
 
 - 2026-12-13 — Q1-Q5 raised; engineering:system-design and engineering:architecture unavailable · cost: codeo 1.1.1 · 4m · fable-5-2 101k in + 1.1M cached / 15k out · sonnet-5-5 68k in + 305k cached / 3k out · time: model 2m05s · tools 1m49s · network 0m00s · engineer 0m00s · idle 0m00s · wall 3m54s · on linux-x86_64
 - 2026-12-13 — Q1-Q5 answered; draft written to plan-draft.md for the review gate · cost: codeo 1.1.1 · 3m · sonnet-5-5 35k in + 933k cached / 25k out · time: model 3m08s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 3m12s · on linux-x86_64
+- 2026-12-13 — plan approved and written; Q6-Q7 raised (overlaps with #364, #372) · cost: codeo 1.1.1 · 6m · sonnet-5-5 55k in + 1.8M cached / 31k out · time: model 3m49s · tools 0m16s · network 0m00s · engineer 1m42s · idle 0m00s · wall 5m47s · on linux-x86_64
