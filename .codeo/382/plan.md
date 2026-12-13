@@ -109,6 +109,7 @@ Go with your picks — the recommended option: No live task; the unit tests are 
 **Options:** *proceed and coordinate* · *sequence after #364* · *re-scope*. Recommended: proceed and coordinate: this plan only adds entries to the page, in its own section, so the two edits are separate hunks and a rebase takes both.
 
 **Answer:**
+Go with your picks — proceed and coordinate. (The engineer's words in the session, "Go with your picks"; recorded here by the skill.)
 
 ### Q6 — #364 also changes `glob:docs/troubleshooting.md`; proceed beside it, sequence after it, or re-scope?
 
@@ -117,6 +118,7 @@ Go with your picks — the recommended option: No live task; the unit tests are 
 **Options:** *proceed and coordinate* · *sequence after #364* · *re-scope*. Recommended: proceed and coordinate: this plan only adds entries to the page, in its own section, so the two edits are separate hunks and a rebase takes both.
 
 **Answer:**
+Go with your picks — proceed and coordinate. (The engineer's words in the session, "Go with your picks"; recorded here by the skill.)
 
 ### Q7 — #372 also changes `glob:docs/troubleshooting.md`; proceed beside it, sequence after it, or re-scope?
 
@@ -125,6 +127,7 @@ Go with your picks — the recommended option: No live task; the unit tests are 
 **Options:** *proceed and coordinate* · *sequence after #372* · *re-scope*. Recommended: proceed and coordinate: this plan only adds entries to the page, in its own section, so the two edits are separate hunks and a rebase takes both.
 
 **Answer:**
+Go with your picks — proceed and coordinate. (The engineer's words in the session, "Go with your picks"; recorded here by the skill.)
 
 ### Q8 — #377 also changes `glob:docs/troubleshooting.md`; proceed beside it, sequence after it, or re-scope?
 
@@ -133,6 +136,7 @@ Go with your picks — the recommended option: No live task; the unit tests are 
 **Options:** *proceed and coordinate* · *sequence after #377* · *re-scope*. Recommended: proceed and coordinate: this plan only adds entries to the page, in its own section, so the two edits are separate hunks and a rebase takes both.
 
 **Answer:**
+Go with your picks — proceed and coordinate. (The engineer's words in the session, "Go with your picks"; recorded here by the skill.)
 
 ## Notes
 
@@ -176,7 +180,7 @@ Calls made without asking; say so under any answer above if one is wrong.
 files:      templates/containers/.devcontainer/**, .devcontainer/codeo, .devcontainer/codeo-serve.sh, .devcontainer/codeo-pool.sh, .devcontainer/codeo.1, .devcontainer/README.md, templates/containers.manifest, tests/serve.test.sh, tests/codeo-pool.test.sh, tests/codeo-command.test.sh, tests/codeo-help.test.sh, docs/troubleshooting.md, docs/uninstalling.md, docs/setting-up.md, changelog.d/382.md, docs/plans/2026-12-13-host-pool-roles-382.md
 wiki:       none
 exclusive:  none
-sequenced:  none
+sequenced:  beside #364 — docs/setting-up.md (Q5); beside #364 — docs/troubleshooting.md (Q6); beside #372 — docs/troubleshooting.md (Q7); beside #377 — docs/troubleshooting.md (Q8)
 ```
 
 ## Outcome
