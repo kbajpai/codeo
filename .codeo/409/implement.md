@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3 answers QC round 2: F1 to F4 are fixed in `a85061a` and `401a763`, and the build (`true`, the `shell` suite's) passes. F5 waits on Q1: it asks for an edit to a page the plan does not name. F6 and F7 are `/codeo:plan`'s. The round's `## Outcome` is written when Q1 is answered.
+Round 3 answers QC round 2: F1 to F5 are fixed, Q1 is answered, `origin/main` is already merged, and the build (`true`, the `shell` suite's) passes. F6 and F7 are `/codeo:plan`'s. Nothing is open; the next step is `/codeo:qc`.
 
 ## Questions
 
@@ -23,6 +23,7 @@ Round 3 answers QC round 2: F1 to F4 are fixed in `a85061a` and `401a763`, and t
 - **(c) Leave the page as it is** and accept the untrue sentence.
 
 **Answer:**
+(a) Edit it in this round. (The engineer's words, "Q1 - (a)"; recorded here by the skill.)
 
 ## Notes
 
@@ -83,8 +84,32 @@ Both are small and the plan's `### Footprint` is `/codeo:plan`'s to change; `/co
 
 No issue was filed this round. The doctor and intake-lease speed-up (plan Q2) is still the engineer's to file with `/codeo:issue`.
 
+### Round 3 — 2026-12-13
+
+(send-back from qc.md round 2)
+
+Each finding was checked against the code before it was worked; F1 to F5 hold. F6 and F7 are classified `/codeo:plan`'s and non-blocking, and are not changed here.
+
+**Base.** `sync-main.sh` printed `sync-main: the branch already contains origin/main`; `overlap.sh 409` printed nothing.
+
+**What changed**
+
+- **F1** (`a85061a`): the early stop in `tests/release.test.sh` keys on `CODEO_RELEASE_TEST_STOP_AT_PUBLISH`, which only the nested invocation sets, and `CODEO_RELEASE_TEST_NESTED` goes back to meaning "skip the nested run", as #408's `tests/gnu-free-release.test.sh` uses it. The cause was read from the code: both files keyed on one variable. `tests/gnu-free-release.test.sh` took 83s (it took 29s while it skipped the publish section) and `tests/release.test.sh` 105s, both `all cases passed` with the two run at once.
+- **F1, a regression the fix first caused, found and fixed in the same commit:** moving the BSD stub setup above the publish section made the stubs link the real `gh` instead of the stub `gh`, so `publish_checks_sums_with_shasum_only` failed with `gh is not logged in`. The prepare case now has its own stubs (`bsd_prep_dir`) and the publish cases make theirs after the stub `gh` is on `PATH`.
+- **F2** (`a85061a`): `release_docs_name_the_script` and `prepare_without_sed_i_or_gnu_hash` moved above the stop, so the nested run still runs them on a prepared release.
+- **F3** (`401a763`): `tests/weights.tsv` holds timings of the ten files taken eight at a time on eight cores, the table header's conditions: `codeo-command` 57, `-rm` 58, `-update-2` 58, `-update` 55, `-check` 41, `-go-done-serve` 31, `wiki` 66, `wiki-fingerprint` 106, `release` 139, `gnu-free-release` 117 (all ten `rc=0`).
+- **F4** (`401a763`): `CONTRIBUTING.md` says the library builds a shared directory of tool links once, from the mirror, and names `CODEO_RELEASE_TEST_STOP_AT_PUBLISH` and what `CODEO_RELEASE_TEST_NESTED` alone does.
+- **F5** (Q1 (a), the engineer's answer): `docs/wiki.md` line 84 names `tests/wiki-fingerprint.test.sh` for the detection case; the sentence before it, about the whole flow, still names `tests/wiki.test.sh`, where that case is. `tests/wiki.test.sh` still `all cases passed`.
+
+**Deviation: footprint.** `docs/wiki.md` joins the four paths of round 2 outside the plan's footprint (`overlap.sh --outside 409`): `tests/fixtures/wiki-lib.sh`, `tests/pipefail-safe.test.sh`, `tests/weights.tsv`, `tests/wiki-fingerprint.test.sh`. The plan's footprint is `/codeo:plan`'s to change (QC round 2's F6 and F7).
+
+**Build.** `bash -c true` (the `shell` suite's `build`): exit 0. Checked narrowly this round, not as grading: `tests/release.test.sh`, `tests/gnu-free-release.test.sh`, `tests/wiki.test.sh`, `tests/run.test.sh`, `tests/ci-workflow.test.sh`, `tests/changelog.test.sh`, `tests/pipefail-safe.test.sh`, `tests/codeo-command-cases.test.sh` (all `all cases passed`). The full suite is `/codeo:qc`'s.
+
+No issue was filed this round. The doctor and intake-lease speed-up (plan Q2) is still the engineer's to file with `/codeo:issue`.
+
 ## Log
 
 - 2026-12-13 — implemented: docs/plans/2026-12-13-speed-up-slow-test-files-409.md, tasks 1-6 and 2b · cost: codeo 1.1.1 · 118m · sonnet-5-5 854k in + 26M cached / 154k out · time: model 105m08s · tools 8m32s · network 0m00s · engineer 4m35s · idle 0m00s · wall 118m15s · on linux-x86_64
 - 2026-12-13 — round 2 (send-back from qc.md round 1): F1-F7 fixed, origin/main merged · cost: codeo 1.1.1 · 5m · sonnet-5-5 181k in + 4.3M cached / 17k out · time: model 2m14s · tools 2m31s · network 0m00s · engineer 0m00s · idle 0m00s · wall 4m45s · on linux-x86_64
 - 2026-12-13 — Q1 raised (round 3: F1-F4 fixed, F5 waits on Q1) · cost: codeo 1.1.1 · 8m · sonnet-5-5 263k in + 3.9M cached / 14k out · time: model 3m47s · tools 4m12s · network 0m00s · engineer 0m00s · idle 0m00s · wall 7m59s · on linux-x86_64
+- 2026-12-13 — round 3 (send-back from qc.md round 2): F1-F5 fixed, Q1 (a) · cost: codeo 1.1.1 · 1m · sonnet-5-5 24k in + 1.2M cached / 4k out · time: model 0m21s · tools 0m41s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m02s · on linux-x86_64
