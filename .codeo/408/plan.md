@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1, answered. Q1-Q4 are answered below and the draft is written to `.codeo/408/plan-draft.md` for review. The earlier text of this section follows. The code is read and I timed every test file on this 8-core container (all 117 passed, 3,345 s of CPU in total). Four things the issue leaves open would change the plan's tasks: Q1-Q4. No draft is written until they are answered. Of the other workflows in flight, only #409 (at `init`) has no footprint and no changed files yet, so Q4 asks about it rather than assuming it touches nothing.
+Round 1, answered; the plan is approved and written at `docs/plans/2026-12-13-shard-ci-test-runs-408.md` (unstaged). The footprint check raised Q5, an overlap with #409 on `CONTRIBUTING.md`; `## Outcome` stays pending until it is answered. Earlier text follows. Round 1, answered. Q1-Q4 are answered below and the draft is written to `.codeo/408/plan-draft.md` for review. The earlier text of this section follows. The code is read and I timed every test file on this 8-core container (all 117 passed, 3,345 s of CPU in total). Four things the issue leaves open would change the plan's tasks: Q1-Q4. No draft is written until they are answered. Of the other workflows in flight, only #409 (at `init`) has no footprint and no changed files yet, so Q4 asks about it rather than assuming it touches nothing.
 
 Measured, per file (seconds, 8 files running at once): `gnu-free` 519, `codeo-command` 377, `release` 337, `doctor` 209, `wiki` 197, `intake-lease` 180, `devcontainer` 131, `dossier-check` 111, `review` 89, `inflight` 88, `serve` 77, `serve-portable` 77; the other 105 files take 55 s or less each. File size does not predict this: `gnu-free` is 3 KB, `serve-portable` 5 KB and `dossier-check` 18 KB, yet each ranks in the top twelve, while `devcontainer` (180 KB) is seventh.
 
@@ -61,6 +61,17 @@ Six shards, not four, plus a separate `containers` job and a `tests` aggregator 
 **Answer:**
 Proceed and coordinate beside #409 (engineer, in the conversation, 2026-12-13).
 
+### Q5 — Both #408 and #409 edit `CONTRIBUTING.md`. Proceed beside it, sequence after #409, or re-scope?
+
+**Why it matters:** `overlap.sh` found `glob:CONTRIBUTING.md` in the footprints of #408 (this plan, Task 6) and #409 (`feat/409-speed-up-split-slowest-monolithic`, assignee kbajpai, step `plan`, plan at `docs/plans/2026-12-13-speed-up-slow-test-files-409.md`, waiting on `/codeo:implement`). Both edit the Tests section: ours adds `--shard`, `--list`, the weights table and the `gnu-free-<suite>` files; #409 will describe its split files. Two edits to nearby lines of one file usually merge, but they conflict if both touch the same paragraph, and whoever lands second must resolve it. #409's footprint also lists `tests/release.test.sh`, `tests/wiki.test.sh` and `tests/codeo-command.test.sh` by name: our plan reads their names only in `tests/weights.tsv`, and `tests/gnu-free-release.test.sh` runs `release.test.sh` without editing it, so no test file overlaps. Both also add a `changelog.d/<issue>.md` of their own, which cannot conflict.
+
+**Options:**
+- *Proceed and coordinate* (recommended): our Task 6 adds its text as a new paragraph after the `bash tests/run.sh [pattern]` block and touches no existing line; whoever lands second rebases the one file. It matches Q4's answer.
+- *Sequence after #409:* our edit lands on #409's final text, but this change waits for #409 to merge.
+- *Re-scope:* drop the `CONTRIBUTING.md` task and document the new flags in `tests/run.sh`'s header only; the page stays stale until a later issue.
+
+**Answer:**
+
 ## Notes
 
 Decided from the issue and the code, not asked:
@@ -87,3 +98,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-13 — Q1-Q4 raised · cost: codeo 1.1.1 · 32m · fable-5-2 87k in + 661k cached / 7k out · sonnet-5-5 104k in + 708k cached / 8k out · time: model 24m28s · tools 0m07s · network 0m00s · engineer 6m58s · idle 0m00s · wall 31m33s · on linux-x86_64
+- 2026-12-13 — plan approved, written to docs/plans/2026-12-13-shard-ci-test-runs-408.md; footprint overlap Q5 raised · cost: codeo 1.1.1 · 41m · fable-5-2 87k in + 661k cached / 7k out · sonnet-5-5 147k in + 2.5M cached / 45k out · time: model 28m24s · tools 0m32s · network 0m00s · engineer 11m56s · idle 0m00s · wall 40m52s · on linux-x86_64
