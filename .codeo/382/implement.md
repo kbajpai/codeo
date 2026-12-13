@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3 fixed QC round 2's F11 and F12; round 2 fixed QC round 1's F1-F4; nothing is open; the next step is `/codeo:qc`. All seven tasks of `docs/plans/2026-12-13-host-pool-roles-382.md` are built, reviewed and committed, and the whole-branch review is clean. Nothing is open; the next step is `/codeo:qc`.
+Round 4 fixed QC round 3's F18; round 3 fixed QC round 2's F11 and F12; round 2 fixed QC round 1's F1-F4; nothing is open; the next step is `/codeo:qc`. All seven tasks of `docs/plans/2026-12-13-host-pool-roles-382.md` are built, reviewed and committed, and the whole-branch review is clean. Nothing is open; the next step is `/codeo:qc`.
 
 ## Questions
 
@@ -85,8 +85,21 @@ Build result: `bash tests/run.sh` all cases passed, `bash scripts/containers.sh 
 
 Not changed, as QC recorded them non-blocking: F5-F9, F10 (`docs/quickstart.md` outside the footprint: the plan's), F13-F16. No deviation from the plan.
 
+### Round 4 — 2026-12-13
+
+(send-back from qc.md round 3)
+
+Round 3's F18 was checked against the code and holds: `cmd_add` (`codeo-pool.sh:402`) stops with `the name <name> is already in the pool` before it contacts the host, so "uninstall there, then `serve add`" fails while the controller still lists the worker. No change on the base branch (`sync-main.sh`: the branch already contains origin/main); `overlap.sh 382` printed nothing.
+
+Fixed in `795fe30`: the `check` fix text on a worker (`codeo-serve.sh`: `serve.conf name: missing`, `login: records … but gh says …`, `no login recorded`) now names the working sequence, `serve uninstall` here where the login differs, then `serve remove <name>` and `serve add` on the controller; `docs/setting-up.md`, `.devcontainer/README.md` (the login-mismatch sentence) and `docs/troubleshooting.md` (the refusal sentence and the pool-start fix) say the same. The three `check` assertions in `tests/serve.test.sh` match. Stamps: codeo-serve.sh 47.
+
+Build result: `bash tests/run.sh` all cases passed, `bash scripts/containers.sh --check` exit 0, `bash tools/man-embed.sh --check` exit 0 (a build check only; grading is `/codeo:qc`'s).
+
+Not changed: F17 (the `serve.known_hosts`-before-`name=` order is the plan's answer to Q2; QC recorded it non-blocking and leaves it to the engineer and `/codeo:plan`), F19-F21, and the earlier non-blocking items. No deviation from the plan.
+
 ## Log
 
 - 2026-12-13 — implemented: docs/plans/2026-12-13-host-pool-roles-382.md, seven tasks, build exit 0 · cost: codeo 1.1.1 · 97m · sonnet-5-5 1.2M in + 33M cached / 161k out · time: model 94m27s · tools 2m18s · network 0m00s · engineer 0m00s · idle 0m00s · wall 96m45s · on linux-x86_64
 - 2026-12-13 — round 2: F1-F4 fixed, build exit 0 · cost: codeo 1.1.1 · 18m · sonnet-5-5 150k in + 4.6M cached / 10k out · time: model 5m14s · tools 12m53s · network 0m00s · engineer 0m00s · idle 0m00s · wall 18m07s · on linux-x86_64
 - 2026-12-13 — round 3: F11, F12 fixed, build exit 0 · cost: codeo 1.1.1 · 22m · sonnet-5-5 29k in + 3.6M cached / 6k out · time: model 1m43s · tools 4m23s · network 0m00s · engineer 15m42s · idle 0m00s · wall 21m48s · on linux-x86_64
+- 2026-12-13 — round 4: F18 fixed, build exit 0 · cost: codeo 1.1.1 · 19m · sonnet-5-5 22k in + 2.8M cached / 5k out · time: model 18m56s · tools 0m08s · network 0m00s · engineer 0m00s · idle 0m00s · wall 19m04s · on linux-x86_64
