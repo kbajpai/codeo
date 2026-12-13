@@ -240,8 +240,8 @@ Another `lock: TODO` line, specific to a container lock, is `--sandbox needs a n
 **agy did not run: unusable output.**
 
 - **Symptom.** A review step shows the warning `codeo: agy not run: unusable output — <detail>` and asks what to do (`review.sh` exits 14).
-- **Cause.** agy answered, but not with the document the step asked for: a findings document (a summary and a findings list in the expected shape); a map of more than 30000 characters, or an empty one; a set of tests with no files, more than 20 files, a file with no path or no content, or more than 100000 bytes of content in all; or, for the wiki, a pages document with no pages, a page without a name or a string `content`, or two pages of one name.
-- **Fix.** Retry. If it repeats, try another `review.agy.model`; the answer is never treated as an empty review. A review that asked for agy alone never passes without an independent review; with `agy & claude`, or at `plan`, `issue` and `triage`, you can go on without agy. See [the second reviewer](review-engine.md#when-agy-does-not-run).
+- **Cause.** agy answered, but not with the document the step asked for: a findings document (a summary and a findings list in the expected shape); a map of more than 30000 characters, or an empty one; a set of tests with no files, more than 20 files, a file with no path or no content, or more than 100000 bytes of content in all; or, for the wiki, a pages document with no pages, a page without a name or a string `content`, or two pages of one name; or agy ended its turn with no answer because it tried a shell command, which its plan mode denies when no one can be asked.
+- **Fix.** Retry. If it repeats, try another `review.agy.model`; the answer is never treated as an empty review. A review that asked for agy alone never passes without an independent review; with `agy & claude`, or at `plan`, `issue` and `triage`, you can go on without agy. The prompts tell agy to run no shell command and name every file to read; an empty answer after that is agy's own, and a retry is the remedy. See [the second reviewer](review-engine.md#when-agy-does-not-run).
 
 **agy did not run: refused input.**
 

@@ -39,7 +39,7 @@ sequenceDiagram
     S->>E: these files, these bytes, go to agy
     S->>R: run qc criteria.md diff.patch description.txt
     R->>R: the same checks and copies again
-    R->>A: agy --mode plan --disable-slash-commands --print=… (cwd = scratch directory, environment stripped)
+    R->>A: agy --mode plan --disable-slash-commands --print=<prompt with the input paths> (cwd = scratch directory, environment stripped)
     A-->>R: JSON
     R->>R: validate, remove scratch and the run's plan state
     Note over R: the scratch directory and the run's plan state are removed on every exit: success, failure, timeout and signal
@@ -132,13 +132,15 @@ The `wiki` and `tests` points never receive the repository copy, whatever `revie
 
 Except for the two roles above, codeo asks agy for a review and nothing more: the prompt says to write no file and change nothing, and no skill acts on anything agy does but its answer. That is an instruction, not a boundary (see [Limits](#limits)). It answers one findings document, `{"summary": …, "findings": [{"title", "severity", "where", "detail"}]}`, with `severity` either `blocking` or `non-blocking`; an answer of any other shape is a failure, never an empty "no findings".
 
+Every prompt tells agy to read files with its file-reading tool and `do not run shell commands`, because agy's headless plan mode denies a command and ends the turn with no answer. The prompt lists the path of every input, `input/<name>`, one per line, and, when a repository copy is sent, then names `repo-files.txt`, since agy can read a file by path but cannot list a directory.
+
 ## The scratch directory and repoContext
 
 agy runs from a directory made by `mktemp -d` outside the repository, with the input files in it. The directory is where codeo puts what it hands agy; agy runs as the same user and is not confined to it (see [Limits](#limits)). The directory is removed when the helper ends, whether it succeeded, failed, timed out or was signalled (not after SIGKILL, which no process can handle). The helper's own limit is `review.agy.timeout` plus a grace period, so agy's `--print-timeout` fires first; a run that outlives both is killed together with every process it started in its process group (not a descendant that makes its own session). agy is started without the `CODEO_*`, `CLAUDE_*` and `ANTHROPIC_*` variables, the four GitHub token variables and `OLDPWD` (see [Limits](#limits)).
 
 agy in plan mode writes a plan file per run under `~/.gemini/antigravity-cli/brain/<id>/`. The helper lists that `brain/` directory before the call and, on every ending the helper can handle (success, failure, timeout, signal), removes the directory the run created: the one named by the `conversation_id` in agy's answer when that is a new uuid-shaped directory, otherwise every new uuid-named directory. It touches nothing else under `~/.gemini`. When a run ends without an answer naming a new directory of its own, the helper removes every directory created since the listing, so a concurrent agy session of the same user that started during the review can lose its directory; the exposure lasts as long as the review (up to `review.agy.timeout`, 600 s by default). `conversations/<id>.db` is agy's own file: agy leaves one per run, the helper does not remove it, and the files accumulate. After a SIGKILL of the helper, which no process can handle, neither the scratch directory nor the run's `brain/` directory is removed.
 
-With `review.agy.repoContext` set to `true`, the directory also holds a copy of the committed tree at `HEAD` (`git archive`), so the code around the diff is in the directory agy runs from. agy is not confined to the copy either way (see [Limits](#limits)). The copy has no `.codeo/`, no symlinks, no file named like a dossier anywhere in the tree (a project's own `plan.md`, for example) and no file with a dossier header line; the manifest shows counts, not names. If any of those cannot be removed from the copy, the run is refused. Uncommitted files are never in it. The default is `false`, and with it agy is handed only the input files. The `map` point ignores the setting and always sends the copy, with the `mapRepos` copies beside it.
+With `review.agy.repoContext` set to `true`, the directory also holds a copy of the committed tree at `HEAD` (`git archive`), so the code around the diff is in the directory agy runs from. agy is not confined to the copy either way (see [Limits](#limits)). The copy has no `.codeo/`, no symlinks, no file named like a dossier anywhere in the tree (a project's own `plan.md`, for example) and no file with a dossier header line; the manifest shows counts, not names. If any of those cannot be removed from the copy, the run is refused. Uncommitted files are never in it. The directory then also holds `repo-files.txt`, the path of every file in the copy (`repo/…`, and `repos/<name>/…` at the map point), one per line, sorted. The prompt names that file and not the paths, so a large repository does not make the prompt too long. A path with a control character is left out of the list, and no path in the prompt or the list is absolute. The default is `false`, and with it agy is handed only the input files. The `map` point ignores the setting and always sends the copy, with the `mapRepos` copies beside it.
 
 ## The manifest
 
@@ -153,7 +155,7 @@ review:   total 21158 bytes
 review:   agy mode: plan
 ```
 
-The example is a `qc` manifest. A `map` manifest also lists the repository copy and each `mapRepos` copy with file and byte counts, because the map always carries them.
+The example is a `qc` manifest. A `map` manifest also lists the repository copy and each `mapRepos` copy with file and byte counts, because the map always carries them. `repo-files.txt` is not a manifest line and adds nothing to the total, because it holds only the paths of files the manifest already counts.
 
 Before `run`, the skill tells the engineer in prose which files and how many bytes will be sent. When `repoContext` is true it also says that the whole committed tree at `HEAD` goes to Google, and the skill waits for an explicit yes before it runs `run`; the `map` and `tests` roles always wait for that yes, whatever `repoContext` says, because the engineer asked for them in words and what they send is not a review's diff; when it is false at a review point the skill tells the engineer what is sent and runs, and a *no* the engineer gives still means agy did not run. The manifest is measured on the copies in the scratch directory, so it lists what is sent, not what was handed over.
 
