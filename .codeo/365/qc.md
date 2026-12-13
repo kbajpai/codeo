@@ -8,15 +8,36 @@
 
 ## Where this stands
 
-Round 1 is graded and sent back to `/codeo:implement`: a release regression (F1) and an invalid-time gap against criterion 1 (F2). Nothing is open.
+Round 2 is graded up to the verdict and waits on two questions. Round 1 sent the change back on F1 and F2; both are fixed and verified (commits `bb7c007`, `b8fdd3d`). On the merged tree the build exits 0 and the whole `bash tests/run.sh` prints `all cases passed` (exit 0); the independent review has no Critical finding; the engineer's Mac run on the round 3 tree printed `ok` for all seven patterns. Q1 and Q2 below decide whether round 2 is clear, so no verdict is written yet.
 
 ## Questions
 
-None.
+### Q1 — Is "shellcheck is clean" met by "no new shellcheck findings against the base branch"?
+
+**Why it matters:** the fourth acceptance criterion reads "`bash tests/run.sh` passes and `shellcheck` is clean". The suite passes, but the scripts the issue names already carried findings before this change (inflight 8, intake 10, dossier-check 61, release 5, at base), and `shellcheck` is not clean on them now. This change adds no finding to any script, no new finding kind, and one SC2016 note each in `tests/qc-verdict.test.sh` and `tests/dossier-check.test.sh` (the same note those files already carry 21 and 2 times). Read strictly the criterion is not met and the change goes back to `/codeo:implement` to clear every existing finding in five scripts, which the issue does not name as work. Read as "no new findings" it is met.
+
+**Options:**
+- *Accept "no new findings against base" as the reading* (recommended): the round is clear on this criterion, and the legacy findings are triaged separately.
+- *Hold to the strict reading:* the round goes back to `/codeo:implement` to clear all findings in the five scripts and their tests (a large change the plan did not call for; it may need `/codeo:plan` first).
+
+**Answer:**
+
+### Q2 — What happens to the stale sentence in `docs/release-checklist.md`?
+
+**Why it matters:** lines 202-204 say the command `prepare` runs is `printf … | LC_ALL=C sort | xargs sha256sum > SHA256SUMS`. `prepare` now hashes each covered file through a helper that uses `sha256sum` or else `shasum -a 256`, so the sentence is untrue, and the manual recovery recipe it gives fails on a stock Mac (no `sha256sum`). The output format is unchanged, so lines 163-167 (`sha256sum -c SHA256SUMS` verifies it) are still true. The plan named no documentation page and its footprint does not list this one, so editing it here needs a new `/codeo:plan` round that adds it; no code is wrong.
+
+**Options:**
+- *Fix it in this change:* the round goes back through `/codeo:plan` (footprint gains `docs/release-checklist.md`) and `/codeo:implement`, then QC again.
+- *File it as its own issue* (recommended): the sentence is a doc about a manual recovery path; the verdict stays clear and the issue is filed through `/codeo:issue` after the engineer's answer.
+- *Leave it:* recorded as a non-blocking finding and nothing is filed.
+
+**Answer:**
 
 ## Notes
 
 - Out of scope, not yet filed (the engineer asked for triage to collect them): `tools/pins.sh` has no `shasum` fallback at lines 162 and 235; the same unpadded `wc` pattern exists in `tests/init.test.sh:158`, `tests/containers.test.sh:638`, `tests/skills.test.sh:101`, `tests/manpage.test.sh:161-170` and `scripts/spec-tests.sh:130,164`.
+
+- Round 2 evidence so far (pass 2026-12-13): sync `sync-main: the branch already contains origin/main`; Graded base `24e3014b194b8735984cc4f1b0526e898b21c095`; `overlap.sh 365` and `overlap.sh --outside 365` print nothing; `scope.sh` gives `suite.shell=true`; build exit 0; `bash tests/run.sh` prints `all cases passed`, exit 0; no `date -d`, no `//I` sed and no `sed -i` in the covered scripts; the independent opus review has no Critical finding and no Important finding other than F4 (Q2); the Minor items are a stale header comment in `tests/portable-helpers.sh:9` that says `mv` where the code uses `cat`, the two epoch seconds before 1970 that jq 1.8.1 refuses, jq 1.6 never run, and `keep_mode` being non-atomic.
 
 ## Outcome
 
@@ -64,3 +85,4 @@ Declined by the reviewer, recorded: `date +%s%N` (`scripts/intake.sh:327`, out o
 ## Log
 
 - 2026-12-12 — round 1: back to implement (F1 launcher mode lost by temp-file-and-mv, F2 impossible ISO times accepted) · cost: codeo 1.1.1 · 12m · opus-5-5 218k in + 2M cached / 17k out · sonnet-5-5 144k in + 1.3M cached / 8k out · time: model 2m44s · tools 9m39s · network 0m00s · engineer 0m00s · idle 0m00s · wall 12m23s · on linux-x86_64
+- 2026-12-13 — round 2 graded up to the verdict; Q1-Q2 raised (shellcheck reading; release-checklist sentence) · cost: codeo 1.1.1 · 12m · opus-5-5 367k in + 3.9M cached / 27k out · sonnet-5-5 35k in + 724k cached / 5k out · time: model 5m50s · tools 6m40s · network 0m00s · engineer 0m00s · idle 0m00s · wall 12m30s · on linux-x86_64
