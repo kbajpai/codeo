@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+> **Round 2 (after `/codeo:qc` round 2):** Tasks 1-9 are built, reviewed and merged on the branch. A round 2 run executes **only Tasks 10-14**, under `## Round 2` at the end of this file, and never re-runs Tasks 1-9.
+
 **Goal:** Stop finished workflow history (`.codeo/done/`, `docs/plans/`) and full-body issue listings from growing the context every triage, planning, review and search run reads, and give the repository a documented way to prune what is no longer needed.
 
 **Architecture:** Five independent leaks, five small changes, one new script each where logic is needed. (1) `/codeo:triage` records each done dossier it has read as a `scan:<N>` row in its existing ledger and reads only dossiers without one, through a new `scripts/triage-scan.sh`. (2) `github.sh issue list-all` becomes `issue list [open|closed|all]` and prints `{number,title,state}` only. (3) A root `.rgignore` hides the two directories from ripgrep. (4) `review.sh`'s `export_copy` leaves the exported repository's own `plansDir` out. (5) A new `scripts/prune.sh` lists, and with `--apply` removes from the working tree, the archived dossiers (and the plan each names) past a `prune.keep` count (default 25), only those already triaged, cleanup-recorded and not linked from a page.
@@ -235,3 +237,106 @@ Rules, in order: archived issues are the numeric `done/<N>` directories on `orig
 | `tests/run.sh` passes, `shellcheck` clean | 9 |
 
 **Not covered, by the engineer's answers:** Glob/`find`/`grep` in Claude Code sessions on Linux and macOS read no ignore file, so `.rgignore` does not reach them; only pruning shrinks what they walk. Adding `.rgignore` to adopting projects through `/codeo:setup` is the follow-up the issue already names.
+
+## Round 2 — a dossier is scanned only when it is settled
+
+**Why:** QC round 2 found that `triage-scan.sh rows` wrote a `scan:<N>` row for every dossier read, at step 6 only. A finding the engineer deferred never came back (its dossier is not read again, and `prune.sh` counted the row as triaged), and a run that found nothing new wrote no rows, so the next run read the same dossiers again.
+
+**Decision (Q9-Q11):** a `scan:<N>` row means *every item from that dossier has a firm decision*. A dossier with a `deferred` or `fix named` item gets no row and is read again, which is how its items come back. Every run writes the rows, a nothing-new run included, from the list of dossiers it recorded as read. `prune.sh` also holds back an issue with an undecided item and reads scan rows from the pushed ledger only. Two small fixes ride along: the removal-record hint, and the plan lookup that guessed from a file name.
+
+```mermaid
+flowchart TD
+    A[triage-scan.sh list] --> B[read those dossiers; note the numbers under Notes]
+    B --> C[collect items, ask, record answers]
+    C --> D[triage-scan.sh settle N…]
+    D -->|every item of N has a firm decision| E[append scan:N row]
+    D -->|N has a deferred or fix-named item| F[no row: N is read again next run]
+    E --> G[prune.sh: scan row from the pushed ledger]
+    G --> H{triage-scan.sh open lists N?}
+    H -->|yes| I[keep: undecided triage item]
+    H -->|no| J[removal record and link checks as before]
+```
+
+**Ledger vocabulary used below.** A row is `| <fingerprint> | <what> | <decision> | <date> |`. An item of a done dossier has the fingerprint `qc:<N>:<id>` or `implement:<N>:<slug>`. A decision is *weak* when it is `deferred` or `fix named`, otherwise *firm*. A fingerprint is *open* when it has a weak row and no firm row (`intake.sh`'s merge never lets a weak row replace a firm one, so a firm row wins). An issue is *open* when any of its fingerprints is open.
+
+**Footprint change:** the round 2 footprint is round 1's plus `tests/doctor.test.sh` and `tests/readme.test.sh` (QC F7, the two deviations already recorded in `implement.md`). Every other file of Tasks 10-14 is already in it.
+
+**Documentation moved by round 2:** `docs/dossier.md` (Pruning), `docs/skills.md` (triage), `docs/release-checklist.md` (step 9), `docs/troubleshooting.md` (the `prune:` block), `changelog.d/377.md`. No other page changes.
+
+**Order:** Task 10, then 11 and 12 (independent of each other), then 13, then 14.
+
+### Task 10: `triage-scan.sh settle` and `open`; `scanned` reads the pushed ledger only
+
+**Files:** Modify `scripts/triage-scan.sh`, `tests/triage-scan.test.sh`.
+
+Interface (replaces `rows`):
+
+```
+triage-scan.sh list        unchanged: done dossiers on origin/<base> with no scan row (tip + local ledger)
+triage-scan.sh scanned     CHANGED: scan rows of origin/codeo/intake's ledger only, ascending (no local copy)
+triage-scan.sh open        issue numbers, ascending, with an open fingerprint (`qc:<N>:…`, `implement:<N>:…`),
+                           read from origin/codeo/intake's ledger only
+triage-scan.sh settle <N>… for each number with no open fingerprint in the tip + local ledger, the row
+                           | `scan:<N>` | every item decided | scanned | <YYYY-MM-DD> |
+                           for each one that has an open fingerprint, no row and, on stderr,
+                           `triage-scan: #<N> has an undecided item; not marked scanned`; exit 0
+```
+
+`rows` is removed (an unknown verb gives the usage line). `settle` reads the union because the run may already hold rows the tip lacks; `scanned` and `open` read the tip alone because `prune.sh` must act only on what is pushed.
+
+- [ ] **Step 1: Write the failing tests** in `tests/triage-scan.test.sh` (its scratch origin and clone; ledger rows committed on `codeo/intake`): `settle` prints a row for a number with no weak row; withholds, with the stderr line, a number whose only row is `| \`qc:3:N1\` | x | deferred | … |`; withholds for `fix named` and for `implement:<N>:<slug>`; prints the row when a later firm row for the same fingerprint exists (tip weak, local firm, and the reverse); mixed numbers print only the settled ones in the order given; `open` prints the open numbers ascending across a digit boundary (9, 10, 100) and ignores a local-only weak row; `scanned` no longer lists a local-only scan row while `list` still hides that dossier; `rows` is a usage error. Update the existing `rows` cases (lines 87-92) to `settle` with the new row text.
+- [ ] **Step 2: Run it and see it fail.** `bash tests/run.sh triage-scan.test` → FAIL (`settle` unknown).
+- [ ] **Step 3: Implement.** Keep `LC_ALL=C sort -u` into `comm` as now. Parse a row with `awk -F'|'` (trim each field); fingerprint is field 2 stripped of backticks, decision is field 4. Build `weak_fps` and `firm_fps` from the chosen ledger text, `open = weak − firm`, then the issue numbers from `qc:`/`implement:` prefixes. Refactor `scanned_numbers` to take `tip` or `union`. Update the header comment and usage string.
+- [ ] **Step 4: Proof of done.** `bash tests/run.sh triage-scan.test` prints `all cases passed`; `shellcheck -x scripts/triage-scan.sh tests/triage-scan.test.sh` prints no warning.
+
+### Task 11: `/codeo:triage` marks a dossier scanned only when settled, and every run writes its rows
+
+**Files:** Modify `skills/triage/SKILL.md`, `tests/triage-skill.test.sh`. Do not touch any `<!-- rule: -->` paragraph's text; only the sentences below.
+
+- [ ] **Step 1: Write the failing wording tests** (`must_contain` / `must_lack`): step 6 names `scripts/triage-scan.sh" settle <N>` and no longer `rows <N>`; the fingerprint paragraph says the `scan:<N>` row is written only when every item from the dossier has a firm decision; step 1.1 says the numbers `list` printed are noted under the run's `## Notes` as `Dossiers read:` and that step 6 uses that line; step 4 says a run that finds nothing new asks nothing and still goes to step 6, and no longer says it "writes only its `## Log` line"; step 6 says a dossier with a deferred or fix-named item gets no row and is read again, and that an item left unrecorded at step 5 keeps its dossier out of the `settle` call.
+- [ ] **Step 2: Run it and see it fail.** `bash tests/run.sh triage-skill.test` → FAIL.
+- [ ] **Step 3: Edit the skill.**
+  1. Fingerprint paragraph (the `scan:<N>` one, outside the pinned `triage-02` rule): "A done dossier that step 1.1 read has one more fingerprint, `scan:<N>`, recorded at step 6 with the decision `scanned` once every item from it has a firm decision; a dossier with a deferred or fix-named item has none and is read again next run, which is how the item comes back."
+  2. Step 1.1: after "read only those, with `git show …`", add: "Note the numbers under the run's `## Notes` as `Dossiers read: <numbers>`; step 6 works from that line, never from a second `list`."
+  3. Step 4 last sentence becomes: "A run that finds nothing new says so, asks nothing, and goes straight to step 6 to record the dossiers it read."
+  4. Step 6: replace the `triage-scan.sh rows <N>…` clause with: "and, for the dossiers named on the `Dossiers read:` line, the rows `bash "${CLAUDE_PLUGIN_ROOT}/scripts/triage-scan.sh" settle <N>…` prints (merged into the ledger like any other row). It prints no row for a dossier that still has a deferred or fix-named item, and a dossier with an item left unrecorded at step 5 (a board failure, an exit 4) is left out of the call; both are read again next run, and the report names them."
+- [ ] **Step 4: Proof of done.** `bash tests/run.sh triage-skill.test` prints `all cases passed`; `bash tests/run.sh skills-lint` and `bash tests/run.sh triage` print `all cases passed`.
+
+### Task 12: `prune.sh` holds back undecided issues; the removal-record hint; no plan guessed from a file name
+
+**Files:** Modify `scripts/prune.sh`, `tests/prune.test.sh`.
+
+- [ ] **Step 1: Write the failing tests** in `tests/prune.test.sh` (its scratch repo and ledger helper): an issue with a scan row and an open `qc:<N>:…` row is `keep` with reason `undecided triage item (run /codeo:triage)`, reported after `no scan row` and before `no removal record`; one whose weak row has a later firm row is not held back; a scan row present only in the local ledger gives `no scan row (run /codeo:triage)`; a failing `triage-scan.sh open` stops the run with nothing listed and `prune: could not read the triage ledger`; the missing-record reason reads `no removal record (run /codeo:cleanup, or cleanup.sh record <N> then intake.sh commit cleanup)`; a dossier whose `plan.md` `## Outcome` names no existing plan is listed `prune` with plan `-`, and a file named `…-<N>.md` in the plans directory is left in place and absent from `prune_files`. Update every existing case that asserted the old reason text or relied on the file-name fallback.
+- [ ] **Step 2: Run it and see it fail.** `bash tests/run.sh prune.test` → FAIL.
+- [ ] **Step 3: Implement.** After reading `scanned`, read `undecided=$(bash "$CODEO_PLUGIN_ROOT/scripts/triage-scan.sh" open) || die "could not read the triage ledger"`; in the loop add the check between the scan-row and removal-record checks; change the removal-record message; in `plan_of` delete the `found=…` fallback so it prints `-` when no path from the Outcome exists. Update the header comment (reasons, order, the plan rule).
+- [ ] **Step 4: Proof of done.** `bash tests/run.sh prune.test` prints `all cases passed`; `shellcheck -x scripts/prune.sh tests/prune.test.sh` prints no warning.
+
+### Task 13: Documentation
+
+**Files:** Modify `docs/dossier.md`, `docs/skills.md`, `docs/release-checklist.md`, `docs/troubleshooting.md`, `changelog.d/377.md`. Present tense, no issue numbers, no "now" or history; draw nothing new except the Pruning flowchart change.
+
+- [ ] **`docs/dossier.md`, Pruning.** Condition 2 reads: "`/codeo:triage` has settled it: the pushed triage ledger holds a `scan:<N>` row, which triage writes only when every item from the dossier has a firm decision, and no item of it is deferred or fix-named." The flowchart gains a node between the scan check and the removal-record check, `keep: undecided triage item (run /codeo:triage)`, and the removal-record node's text becomes `keep: no removal record (run /codeo:cleanup)`. Say a prune reads the ledger on `origin/codeo/intake` only, and that a dossier whose `## Outcome` names no existing plan is pruned without a plan, the plans directory untouched. Check the diagram parses as before.
+- [ ] **`docs/skills.md`, triage section.** The `scan:<N>` row is written per dossier whose items are all decided, in every run including one that asks nothing; a dossier with a deferred or fix-named item is read again until it is decided; the run file's `Dossiers read:` line.
+- [ ] **`docs/release-checklist.md`, step 9.** The missing-record instruction names `/codeo:cleanup` (which proves a container is gone first) and, for a record written by hand, `cleanup.sh record <N>` followed by `intake.sh commit cleanup`; a held-back issue with an undecided triage item is resolved by running `/codeo:triage`.
+- [ ] **`docs/troubleshooting.md`, the `prune:` block (the existing block, one place).** Add the `undecided triage item (run /codeo:triage)` message with what it means and the fix, and the new removal-record text, quoting what `prune.sh` prints.
+- [ ] **`changelog.d/377.md`.** One sentence added to the bullet: triage marks a dossier scanned only when every item from it is decided, so a deferred item is still read again. The three header lines stay as they are (`Config schema: unchanged` must agree with the other fragments).
+- [ ] **Proof of done.** `bash tests/run.sh links`, `readme`, `changelog` and `review-docs` each print `all cases passed`.
+
+### Task 14: The whole suite
+
+- [ ] **Step 1:** `bash tests/run.sh` → `all cases passed` (run in the background and wait for it; `tests/gnu-free.test.sh` takes over ten minutes).
+- [ ] **Step 2:** `shellcheck -x scripts/triage-scan.sh scripts/prune.sh tests/triage-scan.test.sh tests/prune.test.sh tests/triage-skill.test.sh` → no warning (info-level SC1091 and SC2016 appear on untouched files too).
+- [ ] **Step 3: Spot-check the real repository, read-only.** `bash scripts/triage-scan.sh open | wc -l` runs without error; `bash scripts/prune.sh 2>&1 | tail -3` runs without error and still shows 0 to prune (nothing is outside the newest 25 that is also scanned, recorded and unlinked).
+- [ ] **Proof of done.** `bash tests/run.sh` prints `all cases passed`.
+
+### Round 2 self-review against QC round 2
+
+| QC finding | Task |
+|---|---|
+| F1: a deferred finding never comes back, and prune can delete its dossier | 10 (`settle`, `open`), 11, 12 |
+| F2: a run that finds nothing new records no rows; the read list is not recorded | 11 |
+| F3: the removal-record hint omits the push | 12, 13 |
+| F5: a plan guessed from a file name | 12 |
+| F6: the local ledger feeds prune | 10 (`scanned` reads the tip only), 12 |
+| F7: two files outside the footprint | footprint, written at the hand-off |
+| F4: `Config schema: unchanged` | left as is (Q11) |
