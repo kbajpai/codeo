@@ -63,6 +63,7 @@
 #   invariants              path to the project's invariants document
 #   triage{parkedDays}      optional; days without a pushed change after which /codeo:triage asks
 #                           about an in-flight workflow (default 7; more than this is parked)
+#   prune{keep}             optional; how many of the newest archived dossiers scripts/prune.sh keeps (default 25)
 #   models{subagent,reviewer}
 #   review{agy{command,model,effort,timeout,repoContext,mapRepos}}  optional; agy, the Antigravity CLI, as a second
 #                           reviewer (scripts/review.sh): command (default agy), model and effort (default

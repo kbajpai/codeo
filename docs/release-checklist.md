@@ -239,3 +239,10 @@ row.
 A pushed tag is never moved. A fix ships as the next version. The tag ruleset's admin bypass would
 let the owner move one by mistake, so this rule is a convention that GitHub does not enforce.
 `publish` is the engineer's action, never an agent's.
+
+9. Housekeeping, any time after a release: run `bash scripts/prune.sh`; for an issue held back with
+   `no removal record`, run `/codeo:cleanup` (it proves a container is gone first), or for a record
+   written by hand `bash scripts/cleanup.sh record <N>` followed by `bash scripts/intake.sh commit cleanup`;
+   for one held back with `undecided triage item`, run `/codeo:triage` and decide the item; then run
+   `bash scripts/prune.sh --apply`, commit on a `chore/prune-<date>` branch and merge it. See
+   [Pruning](dossier.md#pruning).

@@ -198,7 +198,7 @@ assert_eq "second title" unrelated "$(printf '%s\n' "$out" | sed -n '2p' | jq -r
 assert_contains "call carries the query" "FIELD=q=repo:$repo is:issue web session" "$(cat "$calls_log")"
 assert_contains "sent as GET" "METHOD=GET PATH=search/issues" "$(cat "$calls_log")"
 
-case_desc='issue search "web session" (search refused, list-all answers)'
+case_desc='issue search "web session" (search refused, local list answers)'
 reset_case
 mark_fail GET "search/issues"
 write_fixture GET "repos/$repo/issues" <<'JSON'
@@ -220,22 +220,50 @@ assert_eq "exit code" 1 "$rc"
 assert_contains "stderr reason" "search failed" "$(cat "$err_file")"
 assert_eq "stdout empty" "" "$out"
 
-case_desc="issue list-all"
+case_desc="issue list (default all, titles and states only)"
 reset_case
 write_fixture GET "repos/$repo/issues" <<'JSON'
 [{"number":1,"title":"A pull request","state":"open","body":"pr body","pull_request":{"url":"x"}},{"number":2,"title":"A real issue","state":"open","body":"issue body","pull_request":null}]
 JSON
-if out=$(bash "$script" issue list-all 2>"$err_file"); then rc=0; else rc=$?; fi
+if out=$(bash "$script" issue list 2>"$err_file"); then rc=0; else rc=$?; fi
 assert_eq "exit code" 0 "$rc"
 assert_eq "line count" 1 "$(printf '%s\n' "$out" | grep -c .)"
 assert_eq "number" 2 "$(jq -r '.number' <<<"$out")"
 assert_eq "title" "A real issue" "$(jq -r '.title' <<<"$out")"
+assert_eq "state" open "$(jq -r '.state' <<<"$out")"
+assert_eq "no body key" false "$(jq -r 'has("body")' <<<"$out")"
+assert_contains "state sent" "FIELD=state=all" "$(cat "$calls_log")"
 assert_contains "sent as GET" "METHOD=GET PATH=repos/$repo/issues" "$(cat "$calls_log")"
 
-case_desc="issue list-all (fixture 404s)"
+case_desc="issue list open"
+reset_case
+write_fixture GET "repos/$repo/issues" <<'JSON'
+[{"number":2,"title":"A real issue","state":"open","body":"b"}]
+JSON
+if out=$(bash "$script" issue list open 2>"$err_file"); then rc=0; else rc=$?; fi
+assert_eq "exit code" 0 "$rc"
+assert_contains "state sent" "FIELD=state=open" "$(cat "$calls_log")"
+
+case_desc="issue list closed"
+reset_case
+write_fixture GET "repos/$repo/issues" <<'JSON'
+[{"number":3,"title":"Done","state":"closed","body":"b"}]
+JSON
+if out=$(bash "$script" issue list closed 2>"$err_file"); then rc=0; else rc=$?; fi
+assert_eq "exit code" 0 "$rc"
+assert_contains "state sent" "FIELD=state=closed" "$(cat "$calls_log")"
+
+case_desc="issue list bogus"
+reset_case
+if out=$(bash "$script" issue list bogus 2>"$err_file"); then rc=0; else rc=$?; fi
+assert_eq "exit code" 1 "$rc"
+assert_contains "stderr usage" "usage" "$(cat "$err_file")"
+assert_eq "stdout empty" "" "$out"
+
+case_desc="issue list (fixture 404s)"
 reset_case
 mark_fail GET "repos/$repo/issues"
-if out=$(bash "$script" issue list-all 2>"$err_file"); then rc=0; else rc=$?; fi
+if out=$(bash "$script" issue list 2>"$err_file"); then rc=0; else rc=$?; fi
 assert_eq "exit code" 1 "$rc"
 assert_eq "stdout empty" "" "$out"
 assert_contains "stderr reason" "issue list failed" "$(cat "$err_file")"
