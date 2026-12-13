@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is planned, built and graded. `/codeo:qc` round 2 sent the change back here: the rule for when a dossier counts as scanned loses deferred findings and misses quiet runs (F1, F2). Q9-Q11 ask how to settle that and which non-blocking findings ride along. They are answered with Claude's picks (A, yes, fix F3 and F5); the round 2 plan is drafted at `.codeo/377/plan-draft.md` and waits for the engineer's approval. The `skill:triage` lease is still held.
+Round 2 is planned: Q9-Q11 are answered, the engineer approved the draft, and Tasks 10-14 are in `docs/plans/2026-12-13-reduce-token-consumption-377.md` (unstaged, awaiting commit). Next is `/codeo:implement`. The `skill:triage` lease is still held.
 
 ## Questions
 
@@ -121,15 +121,6 @@ Calls made without a question, each open to correction in an answer above:
 - `engineering:system-design` and `engineering:architecture` are not installed here; their structure is applied directly.
 - Other workflows in flight, all at `init` with no footprint yet: #364 (`qc-verdict` workflow), #372 (`review.sh`), #382. #372 is the likely overlap on `scripts/review.sh`; it is raised at the footprint check.
 
-### Footprint
-
-```
-files:      scripts/github.sh, tests/github.test.sh, .rgignore, tests/rgignore.test.sh, scripts/review.sh, tests/review.test.sh, scripts/triage-scan.sh, tests/triage-scan.test.sh, skills/triage/SKILL.md, tests/triage-skill.test.sh, lib/env.sh, lib/config-keys.tsv, scripts/prune.sh, tests/prune.test.sh, docs/dossier.md, docs/release-checklist.md, docs/skills.md, docs/configuration.md, docs/review-engine.md, docs/clock.md, docs/troubleshooting.md, changelog.d/377.md, tests/doctor.test.sh, tests/readme.test.sh
-wiki:       none
-exclusive:  skill:triage
-sequenced:  beside #364 — docs/release-checklist.md, docs/troubleshooting.md (Q6); beside #372 — scripts/review.sh, tests/review.test.sh, docs/review-engine.md, docs/troubleshooting.md (Q7); beside #382 — docs/troubleshooting.md (Q8)
-```
-
 ## Outcome
 
 Plan: `docs/plans/2026-12-13-reduce-token-consumption-377.md` (nine tasks, approved by the engineer, left unstaged).
@@ -150,6 +141,31 @@ Plan: `docs/plans/2026-12-13-reduce-token-consumption-377.md` (nine tasks, appro
 
 **Lease.** `skill:triage` held for #377.
 
+### Round 2 — 2026-12-13
+(send-back from qc.md round 2)
+
+Plan: `docs/plans/2026-12-13-reduce-token-consumption-377.md`, the same file; its new `## Round 2` section holds Tasks 10-14 (approved by the engineer, left unstaged), and a banner under the title tells `/codeo:implement` that Tasks 1-9 are built and are not run again.
+
+**What went wrong in round 1.** The plan wrote a `scan:<N>` row for every dossier read, at step 6 only. A deferred finding was never shown again and `prune.sh` still counted the row as triaged (F1); a run that found nothing new wrote no rows, so the next run read the same dossiers again (F2).
+
+**Decisions (Q9-Q11, all the engineer's "go with your picks").**
+- A `scan:<N>` row means every item from that dossier has a firm decision. A dossier with a `deferred` or `fix named` item gets no row and is read again, which is how its items come back. Every run, a nothing-new one included, writes its rows, from a `Dossiers read:` line in the run file's `## Notes`. Rejected: marking every dossier read and re-showing weak ledger rows (an item left unrecorded after a board failure has no row to show), and a separate `open:<N>` row (one more row kind for the same effect).
+- `triage-scan.sh` gets `settle <N>…` (replacing `rows`) and `open`; `scanned` and `open` read the pushed ledger only (F6). `prune.sh` holds back an issue `open` lists, with the reason `undecided triage item (run /codeo:triage)`.
+- F3 and F5 ride along: the removal-record hint names `/codeo:cleanup` and `intake.sh commit cleanup`, and `prune.sh` no longer guesses a plan from a file name ending `-<N>.md`. F4 stays: `Config schema: unchanged` must agree with every other pending fragment.
+
+**Documentation the round changes.** `docs/dossier.md` (Pruning and its flowchart), `docs/skills.md` (triage), `docs/release-checklist.md` (step 9), `docs/troubleshooting.md` (the `prune:` block), `changelog.d/377.md`.
+
+**Lease.** `skill:triage` is still held for #377.
+
+### Footprint
+
+```
+files:      scripts/github.sh, tests/github.test.sh, .rgignore, tests/rgignore.test.sh, scripts/review.sh, tests/review.test.sh, scripts/triage-scan.sh, tests/triage-scan.test.sh, skills/triage/SKILL.md, tests/triage-skill.test.sh, lib/env.sh, lib/config-keys.tsv, scripts/prune.sh, tests/prune.test.sh, docs/dossier.md, docs/release-checklist.md, docs/skills.md, docs/configuration.md, docs/review-engine.md, docs/clock.md, docs/troubleshooting.md, changelog.d/377.md, tests/doctor.test.sh, tests/readme.test.sh
+wiki:       none
+exclusive:  skill:triage
+sequenced:  beside #364 — docs/release-checklist.md, docs/troubleshooting.md (Q6); beside #372 — scripts/review.sh, tests/review.test.sh, docs/review-engine.md, docs/troubleshooting.md (Q7); beside #382 — docs/troubleshooting.md (Q8)
+```
+
 ## Log
 
 - 2026-12-13 — Q1-Q5 raised; engineering:system-design and engineering:architecture unavailable · cost: codeo 1.1.1 · 4m · fable-5-2 101k in + 1.1M cached / 15k out · sonnet-5-5 68k in + 305k cached / 3k out · time: model 2m05s · tools 1m49s · network 0m00s · engineer 0m00s · idle 0m00s · wall 3m54s · on linux-x86_64
@@ -159,3 +175,4 @@ Plan: `docs/plans/2026-12-13-reduce-token-consumption-377.md` (nine tasks, appro
 - 2026-12-13 — planned: docs/plans/2026-12-13-reduce-token-consumption-377.md · cost: codeo 1.1.1 · 12m · sonnet-5-5 68k in + 3.2M cached / 42k out · time: model 4m50s · tools 0m41s · network 0m00s · engineer 6m35s · idle 0m00s · wall 12m06s · on linux-x86_64
 - 2026-12-13 — send-back from qc.md round 2; Q9-Q11 raised · cost: codeo 1.1.1 · 1m · fable-5-2 248k in + 547k cached / 5k out · time: model 0m48s · tools 0m03s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m51s · on linux-x86_64
 - 2026-12-13 — Q9-Q11 answered with the picks; round 2 draft written, waiting for approval · cost: codeo 1.1.1 · 2m · sonnet-5-5 52k in + 2.2M cached / 15k out · time: model 1m46s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m50s · on linux-x86_64
+- 2026-12-13 — planned round 2: docs/plans/2026-12-13-reduce-token-consumption-377.md (Tasks 10-14) · cost: codeo 1.1.1 · 4m · sonnet-5-5 58k in + 4M cached / 20k out · time: model 2m25s · tools 0m10s · network 0m00s · engineer 1m40s · idle 0m00s · wall 4m15s · on linux-x86_64
