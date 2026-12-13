@@ -624,9 +624,23 @@ What is enforced is what the project's ruleset on the base branch requires — o
   (`chore/**` and one per `labelTypes` value: `feat/**`, `fix/**` and `docs/**` by default) for anyone but an admin (`ruleset-branches`), so
   `/codeo:close` treats a refusal of its branch deletion as expected and names the admin's command.
 - **`qc-verdict` from the base branch.** The `qc-verdict` workflow runs on `pull_request_target`
-  and executes the base branch's script, so a pull request cannot change what that workflow runs. The older
-  head-run job of the same name in `ci.yml` stays until a follow-up removes it; once it is gone, a pull
-  request cannot change the check that grades it. The ruleset requires the check from GitHub Actions.
+  (opened, synchronize, reopened and edited) from the base branch's copy, so a pull request cannot
+  change what that workflow runs. It fetches the head by the event's SHA and reads it as data only;
+  nothing in the pull request runs, and `ci.yml` has no job named `qc-verdict`. On a public repository
+  GitHub runs `pull_request_target` only when an Actions policy allows it
+  (`.github/actions-policies/qc-verdict.json`); see
+  [Troubleshooting](troubleshooting.md). The ruleset requires the check from GitHub Actions.
+
+  ```mermaid
+  flowchart TD
+      PR[pull request opened, pushed, reopened or edited] --> EV{pull_request_target allowed for qc-verdict.yml?}
+      EV -->|no policy| SF[startup_failure, no job, no check]
+      EV -->|policy| RUN[runs the base branch's copy of qc-verdict.yml]
+      RUN --> CO[checkout of the base branch, fetch-depth 0]
+      CO --> FE[fetch the head by its SHA, read as data only]
+      FE --> SC[the base branch's scripts/qc-verdict.sh origin/base head-sha]
+      SC --> CK[required check qc-verdict, from GitHub Actions]
+  ```
 - **The plugin allow-list.** The dev container installs codeo only from a repository in the default
   branch's `plugin.allow`, at a `vN.N.N` tag, checked against `plugin.sha` when set
   (`plugin-allow`).
