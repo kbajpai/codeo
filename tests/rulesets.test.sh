@@ -305,7 +305,7 @@ qc_wf="$plugin_root/.github/workflows/qc-verdict.yml"
 qc_workflow_triggers_on_pull_request_target() {
     [[ -f "$qc_wf" ]] || fail "$qc_wf is missing"
     grep -q '^  pull_request_target:' "$qc_wf" || fail "not triggered by pull_request_target"
-    grep -Eq 'types: \[opened, synchronize, reopened\]' "$qc_wf" || fail "trigger types are not opened, synchronize, reopened"
+    grep -Eq 'types: \[opened, synchronize, reopened, edited\]' "$qc_wf" || fail "trigger types are not opened, synchronize, reopened, edited"
     ! grep -Eq '^  pull_request:' "$qc_wf" || fail "also triggered by pull_request"
     grep -Eq '^  contents: read$' "$qc_wf" || fail "permissions are not contents: read"
 }
@@ -333,7 +333,10 @@ qc_workflow_passes_untrusted_values_through_env() {
 qc_workflow_fetch_step_gets_its_token_through_env() {
     [[ -f "$qc_wf" ]] || fail "$qc_wf is missing"
     grep -q '^          GH_TOKEN: \${{ github.token }}$' "$qc_wf" || fail "GH_TOKEN not bound in an env block"
-    grep -q 'fetch --no-tags origin "refs/pull/\${PR_NUMBER}/head"' "$qc_wf" || fail "head fetch missing"
+    grep -q 'fetch --no-tags origin "\$HEAD_SHA"' "$qc_wf" || fail "head fetch by SHA missing"
+    ! grep -q 'refs/pull' "$qc_wf" || fail "workflow fetches a pull ref"
+    ! grep -q 'PR_NUMBER' "$qc_wf" || fail "workflow still reads the pull request number"
+    [[ $(grep -c 'HEAD_SHA: \${{ github.event.pull_request.head.sha }}' "$qc_wf") -eq 2 ]] || fail "HEAD_SHA is not bound in both steps"
     grep -q 'extraheader=AUTHORIZATION: basic .*\$GH_TOKEN' "$qc_wf" || fail "fetch does not authenticate with GH_TOKEN"
 }
 
