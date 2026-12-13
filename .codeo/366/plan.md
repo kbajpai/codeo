@@ -132,6 +132,15 @@ Curated list (tests/mac-check.sh suites under Homebrew bash >= 4.3, plus serve-p
 - No invariants document, no shared environment and no `wiki` module are configured; the overlay
   has no `plan-shape`, `proof-of-done` or `wiki-rules` section, so the generic forms apply.
 
+### Footprint
+
+```
+files:      .shellcheckrc, tools/shellcheck.sh, tools/changelog.sh, tools/release.sh, tests/shellcheck.test.sh, tests/ci-workflow.test.sh, tests/mac-check.sh, .github/workflows/ci.yml, scripts/doctor.sh, scripts/dossier-check.sh, scripts/inflight.sh, scripts/intake.sh, scripts/scope.sh, lib/container-stamp.sh, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo-host.sh, templates/containers/.devcontainer/codeo-pool.sh, templates/containers/.devcontainer/codeo-serve.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo-host.sh, .devcontainer/codeo-pool.sh, .devcontainer/codeo-serve.sh, .devcontainer/codeo-track.sh, CONTRIBUTING.md, changelog.d/366.md, docs/plans/2026-12-13-shellcheck-ci-macos-366.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
