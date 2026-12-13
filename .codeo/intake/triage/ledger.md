@@ -575,3 +575,12 @@
 | `qc:365:F5-minors` | #365's deferred minors | dismissed — nothing breaks today; pre-1970 refusal unreachable, rest cosmetic (engineer: "go with your picks") | 2026-12-13 |
 | `issue:397` | Correct the stale prepare sentence in docs/release-checklist.md | backlog | 2026-12-13 |
 | `issue:398` | Fix the macOS leftovers #365 left | backlog | 2026-12-13 |
+| `qc:364:F4` | #364: no doctor check that the live Actions policy matches the file | filed #410 | 2026-12-13 |
+| `qc:364:F2` | #364: no concurrency group on qc-verdict.yml | filed #410 | 2026-12-13 |
+| `qc:372:F1-F8` | #372: eight review.sh and doc leftovers | filed #411 | 2026-12-13 |
+| `qc:377:round3-leftovers` | #377: triage-scan, prune and plansDir leftovers | filed #412 | 2026-12-13 |
+| `qc:382:round5-leftovers` | #382: pool role and codeo serve leftovers | filed #413 | 2026-12-13 |
+| `issue:410` | Guard the qc-verdict Actions policy and add a concurrency group | backlog | 2026-12-13 |
+| `issue:411` | Close the eight review.sh and doc leftovers from #372 | backlog | 2026-12-13 |
+| `issue:412` | Close the triage-scan, prune and plansDir leftovers from #377 | backlog | 2026-12-13 |
+| `issue:413` | Close the pool role and codeo serve leftovers from #382 | backlog | 2026-12-13 |
