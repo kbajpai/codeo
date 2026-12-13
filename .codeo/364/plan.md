@@ -1,0 +1,71 @@
+# Issue #364 — plan
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/364 |
+| Branch | `fix/364-fix-github-workflows-qc-verdict` |
+| Updated | 2026-12-13 |
+
+## Where this stands
+
+Round 1. The root cause is found (see Notes): GitHub blocks `pull_request_target` on public repositories unless an Actions policy allows it, and this repository has no policy. No commit fixes that; a repository setting does. The workflow file changes and the documentation changes are settled (Notes). Three things would change the plan's tasks: Q1-Q3. No draft is written until they are answered.
+
+No other workflow in flight overlaps so far (`inflight.sh --except 364`): #377, #382 and #372 are all at `init (working)` with no footprint and no changed files, so there is nothing to compare yet.
+
+## Questions
+
+### Q1 — Who creates the Actions policy that allows `pull_request_target`, and is it kept in the repository?
+
+**Why it matters:** the policy is the fix for the first acceptance criterion, and it is a security setting of the repository, not a file. It decides the plan's first task: a browser step for you, a command, or a checked-in file with a tool. It has to exist before any task can show the workflow green. I plan to scope it to `.github/workflows/qc-verdict.yml` only, so every other workflow stays under GitHub's default block.
+
+Two things the GitHub pages do not say, which the first attempt will show: whether a repository under a personal account can create a policy through the API (the pages say "enterprise, organization, and repository levels" and nothing about personal accounts), and whether the policy's allowed-events list must name only `pull_request_target` or every event the targeted workflow uses. If the API refuses, the Settings page is the fallback in every option.
+
+**Options:**
+- *A — a checked-in request body plus one command* (recommended): the plan adds `.github/actions-policies/qc-verdict.json` (name, `enforcement: active`, `workflow_path` including only `qc-verdict.yml`, a `restrict_action_events` rule allowing `pull_request_target`) and a test that it is valid and scoped to that one file. The policy is created with one command, `gh api --method POST repos/kbajpai/codeo/actions/policies --input .github/actions-policies/qc-verdict.json`. Say who runs it: you on your host, or `/codeo:implement` in this container after it shows you the body and you say yes. The setup page documents the command for a new clone or fork.
+- *B — you create it in the browser:* Settings → Actions → Policies, a policy that restricts events for `qc-verdict.yml` and allows `pull_request_target`. Nothing is checked in; the docs describe the setting in words. The plan's first task is yours and has no command.
+- *C — a full tool like `tools/rulesets.sh`:* `check` and `apply` for the policy files, with tests, as #310 did for rulesets. About three more tasks, for one policy.
+
+**Answer:**
+
+### Q2 — One pull request for the whole cutover, or two merges?
+
+**Why it matters:** a `pull_request_target` run uses `main`'s copy of the workflow, so this branch's edits to `qc-verdict.yml` (the event-SHA fetch and the `edited` trigger) first run under that event only after they merge. `main-checks` has no bypass actor. If the merged copy were broken and the `ci.yml` job were already gone, no pull request could pass `qc-verdict`, the fixing one included, until you disabled the ruleset by hand.
+
+What one pull request can still prove before merge: once the policy exists, `main`'s current copy runs on this pull request and reports `qc-verdict` from the base branch, which is the live proof the second criterion asks for. The new steps themselves are proven by a temporary probe workflow on this branch that runs the same steps on `pull_request` under another job name, and is deleted before merge. What stays unproven is only that the edited file starts under `pull_request_target`.
+
+**Options:**
+- *One pull request* (recommended): tasks in order: policy, show `main`'s copy green on this pull request, edit `qc-verdict.yml` with the probe, remove the `ci.yml` job, docs. All five acceptance criteria close with #364. The remaining risk is the one above; the plan's Global Constraints name the recovery (set `main-checks` to disabled, merge the fix, enable it again).
+- *Two merges:* this pull request fixes the policy and `qc-verdict.yml` and updates the docs, and keeps the `ci.yml` job. A second issue, filed through `/codeo:issue`, removes the job after a later pull request shows the merged copy green. Safer, but #364's fourth criterion is then met by the second issue, as happened with #293, and the gap stays open until it merges.
+
+**Answer:**
+
+### Q3 — Should `/codeo:doctor` learn to check this policy, as its own issue?
+
+**Why it matters:** every public repository that runs `qc-verdict` from the base branch hits the same block, and nothing in codeo reports it: the run ends `startup_failure` with the reason only on the run's web page. A doctor row (`pull_request_target` allowed for the workflow that reports `qc-verdict`, on a public repository) would catch it. It is new behaviour in `scripts/doctor.sh` with its own tests and would hold the `skill:doctor` lease, so it does not belong in this fix. In this plan I only document the cause: `docs/handoff.md`, `docs/setting-up.md` and an entry in `docs/troubleshooting.md`.
+
+**Options:**
+- *File it* (recommended): I call `/codeo:issue` for the doctor row and record the number here; this plan stays as it is.
+- *Do not file it:* the documentation is the whole answer.
+- *Put it in this plan:* about three more tasks, and this workflow takes the `skill:doctor` lease.
+
+**Answer:**
+
+## Notes
+
+- 2026-12-13 — **Root cause.** The run page of a failed run (https://github.com/kbajpai/codeo/actions/runs/49049645101) carries one annotation: "GitHub restricts `pull_request_target` on public repositories by default. To allow the event trigger, configure an Actions policy." The repository is public and `GET repos/kbajpai/codeo/actions/policies` returns none, so GitHub's default policy applies. GitHub's page (https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target) says the default was enforced from 2026-12-02; `qc-verdict.yml` arrived with #282 right after, which is why it has never run on a pull request. The workflow file is valid, as #293's `push` probe showed. The API gives no reason for the failure, which is why #293 could not find it.
+- 2026-12-13 — **Settled without a question.**
+  - `qc-verdict.yml` fetches the event's SHA (`github.event.pull_request.head.sha`) in place of `refs/pull/<N>/head`, so the commit judged is the commit of the event, not whatever the ref points to by the time the step runs.
+  - `edited` is added to the trigger types. The script judges the head against `origin/<base>`, and changing a pull request's base branch fires only `edited`. The job runs in full on every `edited` event, title and body edits included. I will not add an `if:` that skips it for those: a skipped job reports as passing and would replace a failing verdict on the same commit.
+  - `tests/rulesets.test.sh`'s `qc_workflow_triggers_on_pull_request_target` pins the old trigger list; it changes first, with new assertions for the SHA fetch and for `ci.yml` having no `qc-verdict` job.
+  - `scripts/qc-verdict.sh` is not changed (out of scope in the issue).
+  - Pages that change: `docs/handoff.md` ("`qc-verdict` from the base branch", which still says the head-run job stays), `docs/setting-up.md` (the policy a public repository needs), `docs/troubleshooting.md` (a `startup_failure` entry), and `changelog.d/364.md`.
+- 2026-12-13 — The lock's `host` is `container`, so any task you run on your own machine is marked `Runs on: the engineer's host`. The one command in Q1 option A has no quotes, variables or globs, so it needs no shell question.
+- 2026-12-13 — `engineering:system-design` and `engineering:architecture` are not installed here; their structure is applied directly where it fits.
+
+## Outcome
+
+_Pending — written at the hand-off._
+
+## Log
+
+- 2026-12-13 — Q1-Q3 raised; `engineering:system-design` and `engineering:architecture` unavailable · cost: codeo 1.1.1 · 3m · fable-5-2 95k in + 1.3M cached / 15k out · sonnet-5-5 34k in + 33k cached / 4k out · time: model 3m00s · tools 0m16s · network 0m00s · engineer 0m00s · idle 0m00s · wall 3m16s · on linux-x86_64
