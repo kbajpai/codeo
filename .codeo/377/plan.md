@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is planned, built and graded. `/codeo:qc` round 2 sent the change back here: the rule for when a dossier counts as scanned loses deferred findings and misses quiet runs (F1, F2). Q9-Q11 ask how to settle that and which non-blocking findings ride along. They are open; the round 2 plan is drafted once they are answered. The `skill:triage` lease is still held.
+Round 1 is planned, built and graded. `/codeo:qc` round 2 sent the change back here: the rule for when a dossier counts as scanned loses deferred findings and misses quiet runs (F1, F2). Q9-Q11 ask how to settle that and which non-blocking findings ride along. They are answered with Claude's picks (A, yes, fix F3 and F5); the round 2 plan is drafted at `.codeo/377/plan-draft.md` and waits for the engineer's approval. The `skill:triage` lease is still held.
 
 ## Questions
 
@@ -84,6 +84,7 @@ Proceed and coordinate: add the `prune:` entry as one block at the end of the pa
 - **C: a separate `open:<N>` row** for dossiers with undecided items, read again until cleared. Same effect as A with one more row kind to merge and explain.
 
 **Answer:**
+A: scanned means settled, with a nothing-new run still writing its rows and the run file listing the dossiers it read (engineer: "go with your picks" — Claude's pick).
 
 ### Q10 — Should `prune.sh` also check the ledger for undecided items, beyond the scan row?
 
@@ -94,6 +95,7 @@ Proceed and coordinate: add the `prune:` entry as one block at the end of the pa
 - **No:** trust the scan row alone; only the F6 change is made.
 
 **Answer:**
+Yes: `prune.sh` also holds back an issue with an undecided triage item, and reads scan rows from the pushed ledger only (engineer: "go with your picks" — Claude's pick).
 
 ### Q11 — QC's non-blocking findings F3, F5 and F4: fix them in this round?
 
@@ -105,6 +107,7 @@ Proceed and coordinate: add the `prune:` entry as one block at the end of the pa
 - **Fix none now:** leave them for `/codeo:triage`.
 
 **Answer:**
+Fix F3 and F5, leave F4 (engineer: "go with your picks" — Claude's pick).
 
 ## Notes
 
@@ -155,3 +158,4 @@ sequenced:  beside #364 — docs/release-checklist.md, docs/troubleshooting.md (
 - 2026-12-13 — Q6-Q7 answered, footprint amended, lease skill:triage taken; Q8 raised (overlap with #382), answered with the picks · cost: codeo 1.1.1 · 11m · sonnet-5-5 61k in + 2.5M cached / 36k out · time: model 4m21s · tools 0m33s · network 0m00s · engineer 6m35s · idle 0m00s · wall 11m29s · on linux-x86_64
 - 2026-12-13 — planned: docs/plans/2026-12-13-reduce-token-consumption-377.md · cost: codeo 1.1.1 · 12m · sonnet-5-5 68k in + 3.2M cached / 42k out · time: model 4m50s · tools 0m41s · network 0m00s · engineer 6m35s · idle 0m00s · wall 12m06s · on linux-x86_64
 - 2026-12-13 — send-back from qc.md round 2; Q9-Q11 raised · cost: codeo 1.1.1 · 1m · fable-5-2 248k in + 547k cached / 5k out · time: model 0m48s · tools 0m03s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m51s · on linux-x86_64
+- 2026-12-13 — Q9-Q11 answered with the picks; round 2 draft written, waiting for approval · cost: codeo 1.1.1 · 2m · sonnet-5-5 52k in + 2.2M cached / 15k out · time: model 1m46s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m50s · on linux-x86_64
