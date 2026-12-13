@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q8 are answered, the plan is approved and written to `docs/plans/2026-12-13-host-pool-roles-382.md` (unstaged), and the footprint is committed with its overlaps settled. Nothing is open; the next step is `/codeo:implement`.
+Round 2, after the send-back from `qc.md` round 4 (F22: a controller that reads as an unnamed worker). Q9 and Q10 are open; nothing is drafted until they are answered. Whatever the answers, the new footprint adds `docs/quickstart.md`, which the branch already changed.
 
 ## Questions
 
@@ -138,6 +138,63 @@ Go with your picks — proceed and coordinate. (The engineer's words in the sess
 **Answer:**
 Go with your picks — proceed and coordinate. (The engineer's words in the session, "Go with your picks"; recorded here by the skill.)
 
+### Q9 — A host with a `codeo-serve` key line and no name: how is it read, and what do `install` and `uninstall` do there?
+
+**Why it matters:** this is what `qc.md` round 4 sent back (F22). Q2's rule reads such a host as an
+unnamed worker, and no file on the host separates the three things it can be: a worker whose
+`serve.conf` was lost, a controller whose first `serve install` died after writing the key and before
+writing `serve.conf` (`add_key_line` runs before `write_conf`), and a controller installed in the one
+day before the pool existed (4 to 5 December; no `name`, no `serve.known_hosts`). On the two
+controllers, `install` refuses with `run codeo serve remove unnamed on that controller`, `serve add`
+says to run `install` first, and `uninstall` takes the worker branch and leaves the private key on
+the `codeo-serve-<owner>` volume. The one signal that does separate them is that volume: a controller
+has the private key on it, a worker never does.
+
+**Options:**
+
+- **(a) Close the gap at its source, and let the volume settle what is left** (recommended).
+  1. `install` records `role=controller` in `serve.conf` *before* it writes the volume and the key
+     line, so an install that dies half way leaves a controller that the next `install` completes.
+  2. The reading stays as it is (key line and no name is `worker (unnamed)`), because reading it as
+     unconfigured would let `install` drop a real controller's key. But on an unnamed worker
+     `install` looks at the volume, which it needs Docker and `gh` for anyway: the private key is
+     there → this host is a controller, and `install` completes it and writes `serve.conf`; it is not
+     there → refuse with advice that works: `this host holds a codeo-serve key and no record of its
+     pool: run codeo serve uninstall here, then codeo serve install` (no `remove unnamed`).
+  3. `uninstall` on an unnamed worker also removes or empties the volume when Docker and `gh` answer,
+     and says the volume was not checked when they do not; it exits 0 either way, so a worker without
+     `gh` or Docker is still cleaned. A named worker's `uninstall` is unchanged.
+  4. `check` on an unnamed worker gives that same advice.
+  `codeo-pool.sh` and the dispatcher keep reading `serve.conf` alone.
+- **(b) The same without step 2's volume read:** `install` always refuses on an unnamed worker with
+  the uninstall-then-install advice. Simpler by one branch; a half-installed or pre-pool controller
+  then needs two commands where (a) needs one, and gets a new key.
+- **(c) Accept it as a known limit:** code unchanged, the pages say that a host reading
+  `worker (unnamed)` is cleaned with `uninstall`. The private key stays on the volume until the next
+  `install`, which QC graded blocking.
+
+**Answer:**
+
+### Q10 — Which of round 4's non-blocking findings go into this round?
+
+**Why it matters:** none of them blocks on its own, but the branch is open on the same lines, and
+each is a statement that is untrue today. Anything left out is noted for `/codeo:triage`.
+
+**Options:**
+
+- **(a) The three that are one-line corrections** (recommended): the `serve remove` warning says the
+  host *refused* when it answered and refused, in place of `did not answer` (F23, the message only);
+  `.devcontainer/README.md` drops `sync` from the controller's `serve` commands (F24); the README's
+  missing-`serve.conf` sentence says it holds for `install`, `authorize`, `uninstall` and `check`
+  only, and its login-mismatch line gives the worker's advice beside the controller's (F25). Left
+  out: a command that removes one foreign key from a controller (F23's other half, and F17), and a
+  worker's `check` without `gh` (F26; the first plan round left `gh` readiness to #381).
+- **(b) None:** only Q9's work; all of F23 to F26 wait for triage.
+- **(c) All of them**, including a way for a controller to drop a foreign key and a `gh`-free
+  worker `check`. That is new behaviour the issue does not ask for.
+
+**Answer:**
+
 ## Notes
 
 Calls made without asking; say so under any answer above if one is wrong.
@@ -210,3 +267,4 @@ sequenced:  beside #364 — docs/setting-up.md (Q5); beside #364 — docs/troubl
 - 2026-12-13 — Q1-Q4 raised · cost: codeo 1.1.1 · 2m · fable-5-2 125k in + 1.4M cached / 13k out · time: model 2m13s · tools 0m06s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m19s · on linux-x86_64
 - 2026-12-13 — plan approved, written to docs/plans/2026-12-13-host-pool-roles-382.md; overlaps raised, Q5-Q8 · cost: codeo 1.1.1 · 6m · sonnet-5-5 189k in + 2.1M cached / 33k out · time: model 3m21s · tools 0m26s · network 0m00s · engineer 2m18s · idle 0m00s · wall 6m05s · on linux-x86_64
 - 2026-12-13 — planned: docs/plans/2026-12-13-host-pool-roles-382.md · cost: codeo 1.1.1 · 9m · sonnet-5-5 194k in + 2.8M cached / 37k out · time: model 4m00s · tools 0m21s · network 0m00s · engineer 4m08s · idle 0m00s · wall 8m29s · on linux-x86_64
+- 2026-12-13 — Q9-Q10 raised (send-back from qc.md round 4) · cost: codeo 1.1.1 · 1m · fable-5-2 152k in + 505k cached / 6k out · time: · time: model 1m08s · tools 0m03s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m11s · on linux-x86_64
