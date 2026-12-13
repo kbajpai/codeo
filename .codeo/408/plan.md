@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. The code is read and I timed every test file on this 8-core container (all 117 passed, 3,345 s of CPU in total). Four things the issue leaves open would change the plan's tasks: Q1-Q4. No draft is written until they are answered. Of the other workflows in flight, only #409 (at `init`) has no footprint and no changed files yet, so Q4 asks about it rather than assuming it touches nothing.
+Round 1, answered. Q1-Q4 are answered below and the draft is written to `.codeo/408/plan-draft.md` for review. The earlier text of this section follows. The code is read and I timed every test file on this 8-core container (all 117 passed, 3,345 s of CPU in total). Four things the issue leaves open would change the plan's tasks: Q1-Q4. No draft is written until they are answered. Of the other workflows in flight, only #409 (at `init`) has no footprint and no changed files yet, so Q4 asks about it rather than assuming it touches nothing.
 
 Measured, per file (seconds, 8 files running at once): `gnu-free` 519, `codeo-command` 377, `release` 337, `doctor` 209, `wiki` 197, `intake-lease` 180, `devcontainer` 131, `dossier-check` 111, `review` 89, `inflight` 88, `serve` 77, `serve-portable` 77; the other 105 files take 55 s or less each. File size does not predict this: `gnu-free` is 3 KB, `serve-portable` 5 KB and `dossier-check` 18 KB, yet each ranks in the top twelve, while `devcontainer` (180 KB) is seventh.
 
@@ -23,6 +23,7 @@ Measured, per file (seconds, 8 files running at once): `gnu-free` 519, `codeo-co
 - *File size only:* nothing new to maintain, but the three files above start last and a shard can end up with two of the slowest files.
 
 **Answer:**
+Weights table plus size fallback (engineer, in the conversation, 2026-12-13: accepted the recommendation, and asked that a stale or missing file name in `tests/weights.tsv` is silently ignored, so #409's split of `codeo-command.test.sh` breaks nothing). So the plan carries no test that a table entry names an existing file.
 
 ### Q2 — How should `gnu-free.test.sh` stop running five suites one after another?
 
@@ -34,6 +35,7 @@ Measured, per file (seconds, 8 files running at once): `gnu-free` 519, `codeo-co
 - *Static scan only, relying on each suite's own BSD cases:* fastest, but it drops the "BSD-stub execution of all 5 covered suites" the third criterion keeps, so it needs your say-so.
 
 **Answer:**
+Five thin `tests/gnu-free-<suite>.test.sh` wrappers, `CODEO_RELEASE_TEST_NESTED=1` for `release`, static scan kept in `gnu-free.test.sh` (engineer, in the conversation, 2026-12-13: accepted the recommendation).
 
 ### Q3 — How many CI shards, and how are jobs arranged so the required check stays named `tests`?
 
@@ -45,6 +47,7 @@ Measured, per file (seconds, 8 files running at once): `gnu-free` 519, `codeo-co
 - *Keep `containers.sh --check` inside the `tests` aggregator instead of its own job:* one job fewer, but the aggregator then does real work and a runner cancelled mid-check looks like a test failure.
 
 **Answer:**
+Six shards, not four, plus a separate `containers` job and a `tests` aggregator with `if: always()` (engineer, in the conversation, 2026-12-13: #409 is splitting `codeo-command.test.sh` into six files of about 60 s, so six shards pay off once it lands).
 
 ### Q4 — #409 is at `init` and will change the same test files. How do we coordinate?
 
@@ -56,6 +59,7 @@ Measured, per file (seconds, 8 files running at once): `gnu-free` 519, `codeo-co
 - *Re-scope:* drop the weights table and use size only.
 
 **Answer:**
+Proceed and coordinate beside #409 (engineer, in the conversation, 2026-12-13).
 
 ## Notes
 
@@ -66,6 +70,15 @@ Decided from the issue and the code, not asked:
 - **Timing caveat:** the numbers were taken with 8 files running at once on 8 cores; CI runners have 4, so absolute times differ. The criterion "under 8 minutes" can only be read from a real pull request run, so it is proved by the first CI run on this branch's pull request, and `/codeo:qc` should take it from there; no task can prove it in the container.
 - **Documentation:** `CONTRIBUTING.md` (the Tests section) gains `--shard`, the largest-first order and the weights table; `changelog.d/408.md` is added. No page under `docs/` describes the CI layout.
 - **Out of scope, as in the issue:** #409's file splits and #366's `shellcheck` and `macos-latest` jobs (both touch `ci.yml`; whoever lands second rebases).
+
+### Footprint
+
+```
+files:      .github/workflows/ci.yml, tests/run.sh, tests/run.test.sh, tests/weights.tsv, tests/gnu-free.test.sh, tests/gnu-free-run.sh, tests/gnu-free-inflight.test.sh, tests/gnu-free-intake-lease.test.sh, tests/gnu-free-qc-verdict.test.sh, tests/gnu-free-dossier-check.test.sh, tests/gnu-free-release.test.sh, tests/ci-workflow.test.sh, CONTRIBUTING.md, changelog.d/408.md, docs/plans/2026-12-13-shard-ci-test-runs-408.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #409 — its split of codeo-command, release and wiki tests changes the files tests/weights.tsv names; nothing shared yet (Q4)
+```
 
 ## Outcome
 
