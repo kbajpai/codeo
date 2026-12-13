@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q4 are answered and the plan is approved and written to `docs/plans/2026-12-13-host-pool-roles-382.md` (unstaged). The footprint is committed, and `overlap.sh` now reports four overlaps with other workflows' pushed footprints, all on `docs/troubleshooting.md` and `docs/setting-up.md` (Q5-Q8). `## Outcome` stays pending until they are answered; the next step is `/codeo:plan` again, then `/codeo:implement`.
+Q1-Q8 are answered, the plan is approved and written to `docs/plans/2026-12-13-host-pool-roles-382.md` (unstaged), and the footprint is committed with its overlaps settled. Nothing is open; the next step is `/codeo:implement`.
 
 ## Questions
 
@@ -174,6 +174,28 @@ Calls made without asking; say so under any answer above if one is wrong.
   again once the footprint is written. #381 and #383 are not in flight.
 - No shared environment is configured, and the `skill` exclusive resource is not touched.
 
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-13-host-pool-roles-382.md` (unstaged, approved) |
+| Shape | an executable plan under `docs/plans/`, seven tasks, no separate reference doc; a Mermaid state diagram of the role transitions in the plan header |
+| Result | #382 enforces one controller and worker-only hosts: `unconfigured`, `controller`, `worker` read from `serve.conf` (`role=`, legacy shapes still read), guarded transitions, role-aware `serve check` |
+
+**Decisions.**
+- One `machine_role` function written three times (`codeo-serve.sh`, `codeo-pool.sh`, the `codeo` dispatcher), "keep in step" comments, as `valid_pool_name` is. Rejected: one script the others call (the dispatcher tests stub the scripts, and each file is installed separately).
+- `install` writes `role=controller` and keeps `kind=installed`; `authorize` writes `role=worker`. Nothing rewrites a legacy file on read.
+- Q1: a worker asked to `authorize` its own key under another name is refused. Rejected: rename, which lets `serve.conf` and `pool.conf` disagree.
+- Q2: a legacy file is read by what is still on the host (`name=local` is a controller; no name and no key line is unconfigured; no name with a key line is an unnamed worker). Rejected: treat every unrecognised file as an error.
+- Q3: `serve check` on a controller reports a second `codeo-serve` line and fails; nothing removes it. Rejected: `install` removing foreign keys, and leaving it unmentioned.
+- Q4: unit tests are the proof; no live task on the engineer's host.
+- Q5-Q8: proceed beside #364, #372 and #377 on `docs/troubleshooting.md` and `docs/setting-up.md`; the plan only adds entries.
+- My own calls: `authorize` refuses the name `local`; `codeo-pool.sh` and the dispatcher read `serve.conf` only, so the unnamed-worker edge is judged by `codeo-serve.sh` alone; `check` prints `role:` right after `platform:`.
+
+**Documentation the plan changes:** `.devcontainer/README.md` (*A pool of hosts*, its command table, *Other things to know*, the `home`/`go`/`done` paragraphs), `docs/troubleshooting.md`, `docs/uninstalling.md`, `docs/setting-up.md` (only if a sentence calls `serve install` a step for a pool host), the man page and the `codeo serve` help, `changelog.d/382.md`. No wiki module.
+
+**Intake questions resolved:** none; `init.md` left none open.
+
 ### Footprint
 
 ```
@@ -182,10 +204,6 @@ wiki:       none
 exclusive:  none
 sequenced:  beside #364 — docs/setting-up.md (Q5); beside #364 — docs/troubleshooting.md (Q6); beside #372 — docs/troubleshooting.md (Q7); beside #377 — docs/troubleshooting.md (Q8)
 ```
-
-## Outcome
-
-_Pending — written at the hand-off._
 
 ## Log
 
