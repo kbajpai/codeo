@@ -20,6 +20,7 @@ Stopped at step 2: `overlap.sh 372` printed overlaps with three workflows that h
 **Options:** proceed and coordinate · sequence after #377 · re-scope.
 
 **Answer:**
+Proceed and coordinate. (The engineer, in the conversation: "go with your picks"; the pick was proceed and coordinate. Recorded here by the skill on their word.)
 
 ### Q2 — Overlap with #364: proceed and coordinate, sequence after #364, or re-scope?
 
@@ -29,6 +30,7 @@ Stopped at step 2: `overlap.sh 372` printed overlaps with three workflows that h
 **Options:** proceed and coordinate · sequence after #364 · re-scope.
 
 **Answer:**
+Proceed and coordinate. (The engineer, in the conversation: "go with your picks"; the pick was proceed and coordinate. Recorded here by the skill on their word.)
 
 ### Q3 — Overlap with #382: proceed and coordinate, sequence after #382, or re-scope?
 
@@ -38,6 +40,7 @@ Stopped at step 2: `overlap.sh 372` printed overlaps with three workflows that h
 **Options:** proceed and coordinate · sequence after #382 · re-scope.
 
 **Answer:**
+Proceed and coordinate. (The engineer, in the conversation: "go with your picks"; the pick was proceed and coordinate. Recorded here by the skill on their word.)
 
 ## Notes
 
