@@ -94,7 +94,7 @@ Q6 settled this as *proceed and coordinate*; this restates it with the exact pat
 **Options:** proceed and coordinate · sequence after #367 · re-scope. **Recommended:** proceed and coordinate, as Q6 answered: the second to merge rebases, re-stamps and keeps both `cases=( … )` lists.
 
 **Answer:**
-
+Proceed and coordinate with #367 (as recommended), confirming Q6 for codeo-serve.sh, templates/containers.manifest, and tests/serve.test.sh.
 ### Q8 — Overlap with #366: proceed beside it, sequence after it, or re-scope?
 
 **Why it matters:** #366 (`feat/366-run-shellcheck-ci-add-macos`, assignee kbajpai, step: plan finished, now in implement) and this plan both change:
@@ -107,7 +107,7 @@ Q6 settled this as *proceed and coordinate*; this restates it with the exact pat
 **Options:** proceed and coordinate · sequence after #366 · re-scope. **Recommended:** proceed and coordinate: the second to merge rebases, re-stamps with `containers.sh --stamp` and `--force`, and re-runs `shellcheck` on the new functions (#366's check will fail the pull request if they do not pass).
 
 **Answer:**
-
+Proceed and coordinate with #366 (as recommended): whoever merges second re-stamps and verifies the new codeo-serve.sh functions pass shellcheck.
 ### Q9 — Overlap with #373: proceed beside it, sequence after it, or re-scope?
 
 **Why it matters:** #373 (`feat/373-review-sh-surface-cause-exit`, assignee kbajpai, step: plan finished, waiting for implement) and this plan both change:
@@ -118,7 +118,7 @@ Q6 settled this as *proceed and coordinate*; this restates it with the exact pat
 **Options:** proceed and coordinate · sequence after #373 · re-scope. **Recommended:** proceed and coordinate: the second to merge recounts the entries and fixes the number in `<summary>During a workflow (N entries)</summary>`.
 
 **Answer:**
-
+Proceed and coordinate with #373 (as recommended): whoever merges second updates the `(N entries)` count in docs/troubleshooting.md and verifies tests/review-docs.test.sh passes.
 ### Q10 — Overlap with #379: proceed beside it, sequence after it, or re-scope?
 
 **Why it matters:** #379 (`feat/379-make-codeo-open-attach-vs`, assignee kbajpai, step: plan finished, waiting for implement) and this plan both change:
@@ -130,7 +130,7 @@ Different sections of the README (this plan edits *The keychain over SSH on macO
 **Options:** proceed and coordinate · sequence after #379 · re-scope. **Recommended:** proceed and coordinate.
 
 **Answer:**
-
+Proceed and coordinate with #379 (as recommended): different sections of .devcontainer/README.md and a mechanical manifest re-stamp.
 ### Q11 — Overlap with #387: proceed beside it, sequence after it, or re-scope?
 
 **Why it matters:** #387 (`fix/387-close-remaining-gaps-codeo-track`, assignee kbajpai, step: init, waiting for its plan) and this plan both change:
@@ -142,7 +142,7 @@ Different sections of the README (this plan edits *The keychain over SSH on macO
 **Options:** proceed and coordinate · sequence after #387 · re-scope. **Recommended:** proceed and coordinate.
 
 **Answer:**
-
+Proceed and coordinate with #387 (as recommended): different sections of .devcontainer/README.md and a mechanical manifest re-stamp.
 ## Notes
 
 - 2026-12-13 — what the code does today, for the draft:
@@ -167,7 +167,7 @@ Different sections of the README (this plan edits *The keychain over SSH on macO
 files:      templates/containers/.devcontainer/codeo-serve.sh, .devcontainer/codeo-serve.sh, templates/containers.manifest, tests/serve.test.sh, tests/serve-live.sh, .devcontainer/README.md, docs/troubleshooting.md, docs/setting-up.md, changelog.d/381.md, docs/plans/2026-12-13-docker-cli-plugins-serve-check-381.md
 wiki:       none
 exclusive:  none
-sequenced:  beside #367 — both change codeo-serve.sh, templates/containers.manifest and tests/serve.test.sh (Q6)
+sequenced:  beside #367 — both change codeo-serve.sh, templates/containers.manifest and tests/serve.test.sh (Q6, Q7); beside #366 — codeo-serve.sh and templates/containers.manifest, shellcheck (Q8); beside #373 — docs/troubleshooting.md, entry count (Q9); beside #379 — .devcontainer/README.md, templates/containers.manifest (Q10); beside #387 — .devcontainer/README.md, templates/containers.manifest (Q11)
 ```
 
 ## Outcome
