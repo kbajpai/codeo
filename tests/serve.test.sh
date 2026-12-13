@@ -649,7 +649,7 @@ t_check_on_a_worker_without_a_name() {
     worker_fixture box1 AAAAPOOLKEY1
     printf 'owner=tester\nrole=worker\n' >"$scratch/ihome/serve.conf"
     inst check
-    [[ "$rc" == 1 && "$out" == *"serve.conf name: missing; run codeo serve remove <name>, then codeo serve add, on the controller"* ]] || fail "rc=$rc out=$out"
+    [[ "$rc" == 1 && "$out" == *"serve.conf name: missing; run codeo serve uninstall here, then codeo serve install"* ]] || fail "rc=$rc out=$out"
     [[ "$out" == *"role: worker (unnamed)"* ]] || fail "role line: $out"
 }
 
@@ -1820,6 +1820,52 @@ t_uninstall_on_a_worker_needs_neither_gh_nor_docker() {
     [[ "$rc" == 0 ]] || fail "install after: rc=$rc err=$err"
 }
 
+t_uninstall_on_an_unnamed_worker_removes_the_volume() {
+    worker_fixture box1 AAAAPOOLKEY1
+    printf 'owner=tester\nrole=worker\n' >"$scratch/ihome/serve.conf"
+    echo files >"$SERVE_CTL/volume"
+    inst uninstall
+    [[ "$rc" == 0 && "$out" == "serve: uninstalled" ]] || fail "rc=$rc out=$out err=$err"
+    [[ ! -e "$scratch/ihome/serve.conf" ]] || fail "serve.conf remains"
+    [[ ! -s "$scratch/ssh/authorized_keys" ]] || fail "the line is still there: $(<"$scratch/ssh/authorized_keys")"
+    grep -q '^docker volume rm codeo-serve-tester'"$vsuf"'$' "$calls" || fail "no volume rm: $(<"$calls")"
+    [[ ! -e "$SERVE_CTL/volume" ]] || fail "volume still there"
+}
+
+t_uninstall_on_an_unnamed_worker_needs_neither_gh_nor_docker() {
+    # shellcheck source=fixtures/path-without.sh
+    source "$repo/tests/fixtures/path-without.sh"
+    worker_fixture box1 AAAAPOOLKEY1
+    printf 'owner=tester\nrole=worker\n' >"$scratch/ihome/serve.conf"
+    mkdir -p "$scratch/onlyuname"
+    ln -sf "$scratch/bin/uname" "$scratch/onlyuname/uname"
+    run_path="$scratch/onlyuname:$(path_without "$scratch/nogh" gh docker)"
+    : >"$calls"
+    rc=0
+    CODEO_SERVE_HOME="$scratch/ihome" CODEO_SSH_DIR="$scratch/ssh" PATH="$run_path" \
+        "$bash_abs" "$serve" uninstall >"$scratch/out" 2>"$scratch/err" || rc=$?
+    run_path=
+    out=$(<"$scratch/out")
+    err=$(<"$scratch/err")
+    [[ "$rc" == 0 && "$out" == *"the volume was not checked"* && "$out" == *"serve: uninstalled" ]] || fail "rc=$rc out=$out err=$err"
+    [[ ! -s "$scratch/ssh/authorized_keys" ]] || fail "the line is still there"
+    [[ ! -e "$scratch/ihome/serve.conf" ]] || fail "serve.conf remains"
+    [[ ! -s "$calls" ]] || fail "ran a command: $(<"$calls")"
+}
+
+t_check_on_an_unnamed_worker_gives_advice_that_works() {
+    worker_fixture box1 AAAAPOOLKEY1
+    printf 'owner=tester\nrole=worker\n' >"$scratch/ihome/serve.conf"
+    inst check
+    [[ "$rc" == 1 && "$out" == *"serve.conf name: missing; run codeo serve uninstall here, then codeo serve install"* ]] || fail "rc=$rc out=$out err=$err"
+    inst uninstall
+    [[ "$rc" == 0 ]] || fail "uninstall: rc=$rc err=$err"
+    inst install
+    [[ "$rc" == 0 ]] || fail "install: rc=$rc err=$err"
+    inst check
+    [[ "$out" == *"role: controller"* ]] || fail "check: rc=$rc out=$out err=$err"
+}
+
 t_uninstall_on_a_controller_is_unchanged() {
     inst_reset
     inst install
@@ -2231,6 +2277,9 @@ cases=(
     t_deauthorize_refuses_on_a_controller
     t_deauthorize_on_an_unconfigured_host_succeeds_and_touches_nothing
     t_uninstall_on_a_worker_needs_neither_gh_nor_docker
+    t_uninstall_on_an_unnamed_worker_removes_the_volume
+    t_uninstall_on_an_unnamed_worker_needs_neither_gh_nor_docker
+    t_check_on_an_unnamed_worker_gives_advice_that_works
     t_uninstall_on_a_controller_is_unchanged
     t_holds_reports_present_and_absent
     t_holds_rejects_bad_number

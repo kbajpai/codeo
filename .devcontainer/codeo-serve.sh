@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 49
+# codeo-template: 50
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -1008,10 +1008,11 @@ cmd_env() {
 empty_script='rm -f /d/id_ed25519 /d/known_hosts /d/client.conf'
 
 # cmd_uninstall: remove our authorized_keys line, serve.conf and the volume (or, when a container still
-# uses the volume, the key files on it); touch nothing else. No private key is left behind.
+# uses the volume, the key files on it); touch nothing else. A worker with a name has no volume to clear; every other host
+# clears the volume it can name, and without a gh login it says the volume was not checked.
 cmd_uninstall() {
     need_platform
-    if [[ $(machine_role) == worker ]]; then
+    if [[ $(machine_role) == worker && -n "$(conf_value name | tr -d '\r')" ]]; then
         local wname
         wname=$(machine_name)
         drop_line
@@ -1022,7 +1023,13 @@ cmd_uninstall() {
     fi
     drop_line
     forget_worker
-    init_names # the key and serve.conf are gone before this asks gh: no login leaves only the volume
+    # The key and serve.conf are gone before this asks gh. init_names exits when gh gives no login, so a subshell probes it.
+    if ! (init_names) >/dev/null 2>&1; then
+        echo "serve: gh gave no login; the volume was not checked"
+        echo "serve: uninstalled"
+        return 0
+    fi
+    init_names
     if ! command -v docker >/dev/null 2>&1; then
         echo "serve: docker not found; the volume $serve_volume was not checked"
     elif volume_exists; then
@@ -1058,7 +1065,7 @@ cmd_check() {
     elif has_line; then echo "authorized_keys line: present"; else echo "authorized_keys line: missing"; ok=1; fi
     if [[ -f "$conf" ]]; then echo "serve.conf: present"; else echo "serve.conf: missing"; ok=1; fi
     if [[ "$role" == worker && -z "$n" ]]; then
-        echo "serve.conf name: missing; run codeo serve remove <name>, then codeo serve add, on the controller"
+        echo "serve.conf name: missing; run codeo serve uninstall here, then codeo serve install"
         ok=1
     fi
     if [[ -f "$conf" ]]; then
@@ -1066,6 +1073,10 @@ cmd_check() {
         if [[ "$role" == worker ]]; then
             fix="run codeo serve uninstall here, then codeo serve remove ${n:-<name>} and codeo serve add on the controller"
             nofix="run codeo serve remove ${n:-<name>}, then codeo serve add, on the controller"
+        fi
+        if [[ "$role" == worker && -z "$n" ]]; then
+            fix="run codeo serve uninstall here, then codeo serve install"
+            nofix=$fix
         fi
         recorded=$(conf_value owner)
         gh_login=$caller_login
