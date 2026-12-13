@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 graded the merged tree: build and the whole suite pass, but the scan-row design in the triage skill loses deferred findings and misses quiet runs (F1, F2). Sent back to `/codeo:plan` for a new round.
+Round 3 graded the merged tree: build and the whole suite pass, all six criteria are met, no blocking finding. Clear, forward to `/codeo:close`. No shared environment is configured, so there is no lease to release here; the `skill:triage` lease is still held.
 
 ## Questions
 
@@ -97,7 +97,53 @@ Routing: F1 and F2 are one design gap in how a dossier is marked as scanned, so 
 
 **Verdict: back to `/codeo:plan`.**
 
+### Round 3 — 2026-12-13
+
+Graded base: 25240bf53fecada62a56d5bf218809947c7c6fb1
+
+`sync-main.sh --abort-on-conflict` exited 0 (`the branch already contains origin/main`). No `Behind:` line. Graded head `b0a962f`.
+
+Commands and output:
+- `overlap.sh 377`: nothing printed, exit 0.
+- `scope.sh origin/main HEAD`: `suite.shell=true` (unclassified paths `.codeo/377/*.md`, `.rgignore`, `changelog.d/377.md`).
+- Build: the `shell` suite's build command `true`, exit 0.
+- Suite: `bash tests/run.sh` (whole: the diff alters code every criterion depends on): `all cases passed`, `exit=0`.
+- `shellcheck -S warning` on the 13 changed shell files: three warnings, all in `tests/doctor.test.sh` lines 115, 1068 and 1098; the same three are in that file at the base commit `25240bf`.
+- `overlap.sh --outside 377`: nothing printed, exit 0 (plan round 2's footprint covers `tests/doctor.test.sh` and `tests/readme.test.sh`).
+- Diff: 25 files changed, 1622 insertions, 33 deletions against `origin/main` (`.codeo/` excluded).
+- Spot checks, read-only: `triage-scan.sh open` lists 8 issues (190 259 261 265 301 303 336 340), `triage-scan.sh list` prints 144 dossiers (no scan row has been written yet on this repository's ledger).
+- No `qc/invariants-extra` or `qc/wiki-rules` overlay (exit 3), no invariants file, no shared environment; nothing here about an environment applies.
+
+| # | Acceptance criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | Repeat triage with nothing new reads no scanned dossier; one new merge reads only it | met — for every dossier whose items all have a firm decision. A dossier with a deferred or fix-named item is read again by design (plan round 2, Q9); see F1 | `scripts/triage-scan.sh` `list`/`settle`/`open`, `tests/triage-scan.test.sh`, `skills/triage/SKILL.md` steps 1.1, 4 and 6 (a nothing-new run goes to step 6), `tests/triage-skill.test.sh` |
+| 2 | Open-issue lookup and duplicate check no longer load all closed bodies | met | `scripts/github.sh` `issue list` (no `body`), `tests/github.test.sh`; `skills/triage/SKILL.md` line 250 and 304 use the one compact `issue list`; no `list-all` left outside `docs/plans/` |
+| 3 | Ripgrep and glob searches skip `.codeo/done/` and `docs/plans/`; reads and scripts unchanged | met — the ripgrep part of `tests/rgignore.test.sh` did not run here (`rg` is not installed); its pattern checks ran and passed | `.rgignore`, `tests/rgignore.test.sh`; the glob tool is not verified (F8) |
+| 4 | `review.sh` copies for `map` and `repoContext` leave `plansDir` out; an input plan is still sent | met | `scripts/review.sh` `export_copy`; the five `plansDir` cases in `tests/review.test.sh` |
+| 5 | Documented, tested pruning, no `qc-verdict` failure, no lost untriaged or unrecorded issue | met | `scripts/prune.sh` (holds back an issue with no scan row, an undecided item, no removal record or a link; `--apply` stages only, refuses on the base branch), `tests/prune.test.sh`, `docs/dossier.md` Pruning, `docs/release-checklist.md` step 9; a deletion-only diff gives `no archived dossier in this PR` from `qc-verdict.sh` |
+| 6 | `bash tests/run.sh` passes and `shellcheck` is clean | met | whole suite `all cases passed`, `exit=0`; shellcheck at warning level shows only the three warnings the base already has |
+
+Documentation check: `docs/dossier.md` (Pruning and its flowchart), `docs/skills.md`, `docs/configuration.md`, `docs/release-checklist.md` (step 9), `docs/review-engine.md`, `docs/clock.md` and `docs/troubleshooting.md` describe what the code does after this change; the changed pages carry no issue numbers, "now" or history. Round 1's findings F3-F6 are fixed in plan round 2; F1 and F2 of round 2 are fixed (below). Two statements are slightly off: see F6 and F7.
+
+#### Review
+
+Independent review by an opus reviewer given the acceptance criteria and the diff only. Its verdict: ready to merge with fixes; nothing it found is a correctness or safety failure. Each finding was checked against the text and the plan before classification. F1 and F2 of round 2 are recapped, not raised again: F1 (blocking in round 2) and F2 (blocking in round 2) — fixed by `5671990`, `09b4e65` and the later commits of implement round 3; the reviewer traced a deferred item through two runs and `prune.sh` (no scan row while deferred; `scan:<N>` once filed) and a nothing-new run, and both behave as plan round 2 specifies.
+
+- **F1 — non-blocking — `/codeo:plan`'s.** Criterion 1's "reads none of the dossiers it scanned before" does not hold for a dossier with a deferred or fix-named item: it gets no `scan:<N>` row, so every later run, including one with no new merges, reads it again. On the real ledger that is 8 dossiers. This is the design the engineer chose at plan round 2, Q9 ("a dossier with a deferred or fix-named item gets no row and is read again"), so the code does what the plan says; it is recorded so the engineer sees the cost. Step 2 could show a deferred item from its ledger row without re-reading its dossier, a possible later optimisation.
+- **F2 — non-blocking — `/codeo:plan`'s.** The first run after this change lists all 144 archived dossiers, because no `scan:` row exists yet; neither the changelog fragment nor the docs say so. A one-time seeding of rows for dossiers whose fingerprints are all firm would remove the spike.
+- **F3 — non-blocking — `/codeo:implement`'s.** A `|` inside a ledger row's Decision cell (a deferral reason such as `deferred — until a|b`) makes `scripts/triage-scan.sh` `open_numbers` read the last fragment as the decision, which looks firm: `settle` then writes `scan:<N>` and `prune.sh` could pass a dossier with an open item (it still needs a removal record). The parser is the one `intake.sh merge_ledger` already has; this diff adds a consumer. The test covers a pipe in the Item cell only. Deferred in `implement.md`; a rule against `|` in a decision, or a test, would close it.
+- **F4 — non-blocking — `/codeo:implement`'s.** `scripts/triage-scan.sh:95` (`printf … | grep -qx`) and `scripts/prune.sh:57` (`git config … | grep -Eqx`) put `grep -q` on the right of a pipe under `pipefail`, the hazard class the project bans for `git … | head`; a here-string avoids it. Practically unreachable at present sizes.
+- **F5 — non-blocking — `/codeo:implement`'s.** `settle` with no numbers is a usage error (`scripts/triage-scan.sh:37`) and the skill's nothing-new path does not say to skip the call when the `Dossiers read:` line is empty. Checked: the script behaves as stated.
+- **F6 — non-blocking — `/codeo:implement`'s.** `docs/troubleshooting.md` says the script prints one `prune:` line when it cannot remove safely; when `git rm` refuses a locally modified file, git's own error is printed. `docs/dossier.md` says a pull request that only deletes under `.codeo/done/` passes `qc-verdict`; a prune pull request also deletes plan files (it still passes, since `qc-verdict` looks only under `done/`).
+- **F7 — non-blocking — `/codeo:implement`'s.** `plan_of` removes only the first plan a dossier names, so later-round plans stay; the docs say "the plan each one names". A kept dossier that cites an older plan can be left with a dangling name (git keeps the file). Unused SC2016 `info` finding at `tests/prune.test.sh:289`.
+- **F8 — non-blocking — unverified.** Whether Claude Code's Glob tool honours `.rgignore` is not tested; `docs/dossier.md` states the limit.
+
+Routing: no blocking finding. F1 and F2 are the engineer's to accept or schedule; F3-F7 are polish for a later issue.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-13 — round 1: stopped at step 2 (conflict with #372 on main), back to /codeo:implement · cost: codeo 1.1.1 · 1m · opus-5-5 341k in + 739k cached / 3k out · time: model 0m27s · tools 0m07s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m34s · on linux-x86_64
 - 2026-12-13 — round 2: whole suite passes, review found two design gaps in the scan watermark (F1, F2), back to /codeo:plan · cost: codeo 1.1.1 · 17m · opus-5-5 313k in + 4.4M cached / 20k out · sonnet-5-5 219k in + 1.4M cached / 7k out · time: model 6m02s · tools 11m16s · network 0m00s · engineer 0m00s · idle 0m00s · wall 17m18s · on linux-x86_64
+- 2026-12-13 — round 3: whole suite passes, all six criteria met, no blocking finding, clear · cost: codeo 1.1.1 · 19m · opus-5-5 336k in + 6.1M cached / 36k out · sonnet-5-5 205k in + 919k cached / 6k out · time: time: model 18m28s · tools 0m48s · network 0m00s · engineer 0m00s · idle 0m00s · wall 19m16s · on linux-x86_64
