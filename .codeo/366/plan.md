@@ -126,6 +126,7 @@ The overlap check printed six lines against #367, and this one question covers a
 **Options:** proceed and coordinate: this plan implements as written and the second to merge re-runs the three commands above (recommended) · sequence after #367: implement Task 3 once #367 has merged · re-scope: drop the `codeo`, `codeo-serve.sh` and `doctor.sh` fixes and give them to #367.
 
 **Answer:**
+Proceed and coordinate
 
 ## Notes
 
@@ -147,7 +148,7 @@ The overlap check printed six lines against #367, and this one question covers a
 files:      .shellcheckrc, tools/shellcheck.sh, tools/changelog.sh, tools/release.sh, tests/shellcheck.test.sh, tests/ci-workflow.test.sh, tests/mac-check.sh, .github/workflows/ci.yml, scripts/doctor.sh, scripts/dossier-check.sh, scripts/inflight.sh, scripts/intake.sh, scripts/scope.sh, lib/container-stamp.sh, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo-host.sh, templates/containers/.devcontainer/codeo-pool.sh, templates/containers/.devcontainer/codeo-serve.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo-host.sh, .devcontainer/codeo-pool.sh, .devcontainer/codeo-serve.sh, .devcontainer/codeo-track.sh, CONTRIBUTING.md, changelog.d/366.md, docs/plans/2026-12-13-shellcheck-ci-macos-366.md
 wiki:       none
 exclusive:  none
-sequenced:  none
+sequenced:  beside #367 — both edit the codeo and codeo-serve.sh templates, their rendered copies, scripts/doctor.sh and templates/containers.manifest (Q8)
 ```
 
 ## Outcome
