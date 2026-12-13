@@ -1,0 +1,100 @@
+# Issue #381 — plan
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/381 |
+| Branch | `fix/381-preserve-docker-desktop-cli-plugins` |
+| Updated | 2026-12-13 |
+
+## Where this stands
+
+Round 1. The code, tests and docs are read; nothing is drafted yet. Six questions are open (Q1-Q6): four decide what `codeo serve check` does, one decides how the macOS behaviour is proved on a real Mac, and one is the overlap with #367. The draft starts once they are answered. Each carries a recommendation; "as recommended" is a complete answer.
+
+## Questions
+
+### Q1 — How does `codeo serve check` tell, on macOS, that `gh` will not work under `sshd`?
+
+**Why it matters:** `check` is run in a GUI terminal, where the login keychain is unlocked and `gh api user` answers, so asking `gh` proves nothing about a session under `sshd`. Nothing run from that terminal can lock the keychain to imitate one, so the check has to infer where the token is kept. The choice decides the code, the stub in `tests/serve.test.sh` and how the check ages with new `gh` releases.
+**Options:**
+- **(a) read `gh`'s hosts file (recommended):** the token is usable under `sshd` only when `hosts.yml` (in `$GH_CONFIG_DIR`, else `$XDG_CONFIG_HOME/gh`, else `~/.config/gh`) holds an `oauth_token:` line; `gh auth login --insecure-storage` writes one, the keychain default writes none. No `gh` call, bash 3.2 and `grep` only, and it also catches a terminal where `gh` answers only because `GH_TOKEN` is exported (which `sshd` would not have). Cost: it depends on the file's layout, which has been stable since `gh` 2.24 added the keyring.
+- **(b) parse `gh auth status`:** fail when its github.com line says `(keyring)`. Uses `gh`'s own answer, but the wording is not a stable interface and has changed between releases.
+- **(c) both:** (a) decides, (b) only adds detail to the message.
+
+**Answer:**
+
+### Q2 — Which `PATH` does the new `docker info` check in `codeo serve check` run under?
+
+**Why it matters:** the issue says "under `serve.conf`'s recorded `PATH`, `DOCKER_HOST` and `DOCKER_CONFIG`". A request under `sshd` gets the recorded `path=` in front of sshd's minimal `PATH`; `check` is run from the engineer's terminal, whose `PATH` already finds `docker`. So the two readings catch different faults.
+**Options:**
+- **(a) imitate `sshd` (recommended):** run `docker info` with `PATH=<recorded path>:/usr/bin:/bin:/usr/sbin:/sbin`, the recorded `DOCKER_HOST` and `DOCKER_CONFIG`, and nothing else from the terminal. `check` then also fails when `docker` has moved since `install` (a Homebrew prefix change, a rootless install), with a message that names `codeo serve install`.
+- **(b) reuse `apply_host_env` as it is:** recorded `path=` in front of the terminal's own `PATH`. Smaller change, but a `docker` the terminal finds and `sshd` would not still passes.
+
+**Answer:**
+
+### Q3 — Is the `docker info` in `check` bounded by a timeout?
+
+**Why it matters:** a stopped Docker Desktop makes `docker info` fail at once, but an engine that is starting, or a dead remote `DOCKER_HOST`, can make it hang, and `check` would hang with it. macOS has no `timeout`; #367 (in flight) puts an inline `timeout`, else `gtimeout`, else no bound lookup into `git_t` in the same script.
+**Options:**
+- **(a) bound it the same way (recommended):** `timeout 20`, else `gtimeout 20`, else unbounded, with the same inline lookup #367 uses, written here independently so neither change waits on the other. A timed-out probe reads as "Docker did not answer in 20 s".
+- **(b) no bound:** simpler; `check` hangs when Docker does, and the engineer presses Ctrl-C.
+
+**Answer:**
+
+### Q4 — Does `check` also prove that `buildx` is found, and what do hosts installed before this change see?
+
+**Why it matters:** a Mac installed today keeps its `{}` `config.json` until `codeo serve install` or `authorize` runs again, so the fix reaches nobody who does not re-run it, and nothing tells them to. `codeo-container.sh` needs BuildKit (`docker build -f- -o type=local,…`), so a host where the service cannot find `buildx` fails at the first remote build, which is the late failure the issue wants `check` to surface.
+**Options:**
+- **(a) check it on macOS, and fail (recommended):** after `docker info`, `check` runs `docker buildx version` under the same environment as Q2; when it fails, `check` prints `docker buildx: not found under the service's Docker config; run codeo serve install` (the worker wording names `remove` and `add` on the controller, as the login lines do) and exits 1.
+- **(b) check it on every platform:** the same line on Linux and WSL2 too. Wider than the issue, which is about the macOS config.
+- **(c) warn only:** print the line, keep the exit status.
+- **(d) no check:** documentation alone tells existing installs to re-run `install`.
+
+**Answer:**
+
+### Q5 — How is the macOS behaviour proved on a real Mac?
+
+**Why it matters:** this workflow runs in a Linux container, so the suite can only prove the generated JSON and the stubbed checks. Acceptance criterion 2 (no `docker-credential-desktop` call for a public base image, `docker buildx` still found under `DOCKER_CONFIG=~/codeo/docker-config`) is a claim about Docker Desktop itself. A task run on your Mac is marked `Runs on: the engineer's host`, and its command has to be one a shell passes through unchanged.
+**Options:**
+- **(a) extend `tests/serve-live.sh` and run it once on the Mac (recommended):** the script gains a macOS-only case that reads the installed `docker-config/config.json` (no `credsStore`, `cliPluginsExtraDirs` present), runs `docker buildx version` and a one-line public-image `docker build` under the recorded environment, and runs `codeo serve check`. The plan's last task is `bash tests/serve-live.sh` on the Mac, one command that needs no shell question, and the README's "has run on a real Mac" sentence is updated from its result.
+- **(b) stub tests only:** no host task; the README says the Docker Desktop behaviour is not verified on a real Mac.
+- **(c) a hand-run checklist:** the commands written into the plan for you to type. Some need `~` or an environment prefix, so say which shell you use on the Mac (zsh assumed) if you pick this.
+
+**Answer:**
+
+### Q6 — This plan and #367 both change the serve script and its test file. Proceed beside it, wait for it, or re-scope?
+
+**Why it matters:** #367 (`feat/367-use-gtimeout-fallback-across-all`, assignee kbajpai, step: plan finished, waiting for `/codeo:implement`) lists these paths in its footprint, and this plan cannot avoid them:
+
+- `.devcontainer/codeo-serve.sh`
+- `templates/containers/.devcontainer/codeo-serve.sh`
+- `templates/containers.manifest`
+- `tests/serve.test.sh`
+
+The edits themselves are in different functions (#367 changes `git_t`; this changes `write_conf` and `cmd_check`), so the text merges. What collides is mechanical: both give `codeo-serve.sh` its next revision stamp (the stamp line and its `templates/containers.manifest` row), and both append to the `cases=( … )` list at the end of `tests/serve.test.sh`. Whichever merges second rebases, runs `bash scripts/containers.sh --stamp` and `--force` again, and re-lists its cases.
+**Options:** proceed and coordinate (recommended: the second to merge re-stamps, a few minutes' work) · sequence after #367 (this waits for its merge, then plans the stamp on top of it; it also lets Q3 reuse #367's lookup instead of repeating it) · re-scope (not practical: every acceptance criterion needs these files).
+
+**Answer:**
+
+## Notes
+
+- 2026-12-13 — what the code does today, for the draft:
+  - `write_conf` (`codeo-serve.sh`) writes `printf '{}\n'` to `<serve home>/docker-config/config.json` on macOS only, for both roles (`install` and `authorize` both call it), and records `docker_config=` in `serve.conf`. `forget_worker` and `uninstall` remove it.
+  - `cmd_check` returns before any Docker call on a worker (#382's split), and on a controller only asks Docker for the serve volume and the home container, under the terminal's own environment. Its first line, `owner_raw`, already dies when `gh` cannot answer at all, with the `--insecure-storage` hint.
+  - Docker's CLI looks for plugins in `$DOCKER_CONFIG/cli-plugins` and the system directories; moving `DOCKER_CONFIG` loses `~/.docker/cli-plugins`, where Docker Desktop links `buildx` and `compose` into its app bundle.
+- 2026-12-13 — calls made without a question (say so under any answer to change one):
+  - **One pull request.** The config, the two checks, the tests and the docs ship together.
+  - **Candidate plugin directories**, each listed only when it exists as a directory at install time, in this order: `~/.docker/cli-plugins`, `/Applications/Docker.app/Contents/Resources/cli-plugins`, `~/Applications/Docker.app/Contents/Resources/cli-plugins` (a per-user Docker Desktop), `/opt/homebrew/lib/docker/cli-plugins` (Homebrew's `docker-buildx`, which Colima users install). `/usr/local/lib/docker/cli-plugins` is not listed: Docker searches it by default.
+  - **A directory whose path fails `valid_conf_setting`** (a space, a quote) is left out with one `serve: warning:` line on stderr; `install` does not die over it. The same character rule is what makes it safe to write the JSON with `printf`, with no `jq` on the host.
+  - **With no directory present** the file stays `{}`, byte for byte as today.
+  - **Both checks run for both roles**: the Docker (and Q4) lines move above the worker's early return in `cmd_check`; the `gh` line is macOS-only and fails the check, because every start on the host asks `gh`.
+  - **A changelog fragment** `changelog.d/381.md`, and the template is the source: the edit lands in `templates/containers/.devcontainer/codeo-serve.sh`, then `tools/man-embed.sh`, `containers.sh --stamp` and `--force`.
+- 2026-12-13 — #366 (`feat/366-run-shellcheck-ci-add-macos`), #373 and #379 are in flight at `init` with nothing changed and no footprint yet, so there is nothing to compare; #366 adds a macOS CI run, which would run these new cases on a real BSD userland once both merge.
+- 2026-12-13 — no invariants document, no shared environment and no `wiki` module are configured: no invariant check, no lease marker, and the footprint's `wiki:` line will read `none`.
+
+## Outcome
+
+_Pending — written at the hand-off._
+
+## Log
+
+- 2026-12-13 — Q1-Q6 raised · cost: codeo 1.1.1 · 2m · fable-5-2 83k in + 798k cached / 6k out · time: model 1m26s · tools 0m09s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m35s · on linux-x86_64
