@@ -61,6 +61,7 @@ One pull request.
 **Options:** *proceed and coordinate* (recommended: the conflict is mechanical) · *sequence after #366* · *re-scope*.
 
 **Answer:**
+Proceed and coordinate with #366: different hunks in `codeo`, and whoever merges second resolves the manifest stamp lines mechanically with `bash scripts/containers.sh --stamp` and `--force`.
 
 ### Q6 — #367 (`feat/367-use-gtimeout-fallback-across-all`, kbajpai, at `plan`) also changes `.devcontainer/codeo`, `templates/containers/.devcontainer/codeo` and `templates/containers.manifest`. How do we proceed?
 
@@ -68,6 +69,9 @@ One pull request.
 **Options:** *proceed and coordinate* (recommended) · *sequence after #367* · *re-scope*.
 
 **Answer:**
+Proceed and coordinate with #367: the same mechanical re-stamp resolution in `templates/containers.manifest`.
+
+Draft approval (engineer, 2026-12-13): approved as written, including Task 8's `Shell: bash or zsh` and leaving `devcontainer-start.sh` untouched for Issue B.
 
 ## Notes
 
@@ -77,7 +81,7 @@ One pull request.
 files:      .devcontainer/codeo, .devcontainer/codeo-container.sh, .devcontainer/codeo.1, .devcontainer/devcontainer.json, .devcontainer/README.md, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo.1, templates/containers/.devcontainer/devcontainer.json, templates/containers.manifest, tests/cmd-mode.test.sh, tests/owner.test.sh, tests/codeo-command.test.sh, tests/devcontainer.test.sh, lib/issue-start.md, changelog.d/379.md, docs/plans/2026-12-13-codeo-open-attach-vscode-379.md
 wiki:       none
 exclusive:  none
-sequenced:  none
+sequenced:  beside #366 — .devcontainer/codeo, templates/containers/.devcontainer/codeo, templates/containers.manifest (Q5); beside #367 — .devcontainer/codeo, templates/containers/.devcontainer/codeo, templates/containers.manifest (Q6)
 ```
 
 - 2026-12-13 — Q1-Q4 answered by the engineer in the conversation; copied above. The draft is `.codeo/379/plan-draft.md`. Task 8 is labelled `Shell: bash or zsh` from the machines named in Q2 (a Mac and a Linux host), not asked as a question; correct it at approval if wrong.
