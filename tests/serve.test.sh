@@ -1866,6 +1866,25 @@ t_check_on_an_unnamed_worker_gives_advice_that_works() {
     [[ "$out" == *"role: controller"* ]] || fail "check: rc=$rc out=$out err=$err"
 }
 
+t_uninstall_on_a_controller_without_a_gh_login_still_fails() {
+    # shellcheck source=fixtures/path-without.sh
+    source "$repo/tests/fixtures/path-without.sh"
+    inst_reset
+    inst install
+    [[ "$rc" == 0 ]] || fail "install: rc=$rc err=$err"
+    run_path="$(path_without "$scratch/nogh" gh)"
+    rc=0
+    CODEO_SERVE_HOME="$scratch/ihome" CODEO_SSH_DIR="$scratch/ssh" PATH="$run_path" \
+        "$bash_abs" "$serve" uninstall >"$scratch/out" 2>"$scratch/err" || rc=$?
+    run_path=
+    out=$(<"$scratch/out")
+    err=$(<"$scratch/err")
+    [[ "$rc" == 1 && "$err" == *"cannot tell who you are"* ]] || fail "rc=$rc out=$out err=$err"
+    [[ "$out" != *"serve: uninstalled"* ]] || fail "said uninstalled: $out"
+    [[ ! -e "$scratch/ihome/serve.conf" ]] || fail "serve.conf remains"
+    [[ ! -s "$scratch/ssh/authorized_keys" ]] || fail "the line is still there"
+}
+
 t_uninstall_on_a_controller_is_unchanged() {
     inst_reset
     inst install
@@ -2280,6 +2299,7 @@ cases=(
     t_uninstall_on_an_unnamed_worker_removes_the_volume
     t_uninstall_on_an_unnamed_worker_needs_neither_gh_nor_docker
     t_check_on_an_unnamed_worker_gives_advice_that_works
+    t_uninstall_on_a_controller_without_a_gh_login_still_fails
     t_uninstall_on_a_controller_is_unchanged
     t_holds_reports_present_and_absent
     t_holds_rejects_bad_number

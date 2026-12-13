@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 51
+# codeo-template: 52
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -1008,11 +1008,14 @@ cmd_env() {
 empty_script='rm -f /d/id_ed25519 /d/known_hosts /d/client.conf'
 
 # cmd_uninstall: remove our authorized_keys line, serve.conf and the volume (or, when a container still
-# uses the volume, the key files on it); touch nothing else. A worker with a name has no volume to clear; every other host
-# clears the volume it can name, and without a gh login it says the volume was not checked.
+# uses the volume, the key files on it); touch nothing else. A worker with a name has no volume to clear. An unnamed worker
+# clears the volume it can name and, without a gh login, says the volume was not checked and can be run again. Every other
+# host needs the gh login: without it the command stops with an error and exit 1.
 cmd_uninstall() {
     need_platform
-    if [[ $(machine_role) == worker && -n "$(conf_value name | tr -d '\r')" ]]; then
+    local unnamed=0
+    if [[ $(machine_role) == worker && -z "$(conf_value name | tr -d '\r')" ]]; then unnamed=1; fi
+    if [[ $(machine_role) == worker && $unnamed == 0 ]]; then
         local wname
         wname=$(machine_name)
         drop_line
@@ -1023,9 +1026,10 @@ cmd_uninstall() {
     fi
     drop_line
     forget_worker
-    # The key and serve.conf are gone before this asks gh. init_names exits when gh gives no login, so a subshell probes it.
-    if ! (init_names) >/dev/null 2>&1; then
-        echo "serve: could not name the volume (gh gave no login?); the volume was not checked"
+    # The key and serve.conf are gone before this asks gh. init_names exits when gh gives no login; only an unnamed worker
+    # carries on then, so a subshell probes it.
+    if [[ $unnamed == 1 ]] && ! (init_names) >/dev/null 2>&1; then
+        echo "serve: could not name the volume (gh gave no login?); the volume was not checked: run codeo serve uninstall again once gh answers"
         echo "serve: uninstalled"
         return 0
     fi
