@@ -1,0 +1,68 @@
+# Issue #377 — plan
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/377 |
+| Branch | `feat/377-reduce-token-consumption-accumulated-codeo` |
+| Updated | 2026-12-13 |
+
+## Where this stands
+
+Round 1. The five leaks are traced in the code and four of them need no decision from you (see `## Notes` for the calls I made). Drafting waits on Q1-Q5: the two questions intake left open (Q1-Q3), and two things exploration turned up that change what the pruning and the ignore file can deliver (Q4, Q5).
+
+## Questions
+
+### Q1 — Are an issue's plan files pruned from `main` together with its dossier, or only hidden from search and exports?
+
+**Why it matters:** decides whether the pruning script touches `docs/plans/` at all. One fact intake did not have: the installed plugin ships both directories to every adopter (the 1.1.1 install holds 162 plan files and 130 done dossiers), so hiding them here does nothing for an adopter's checkout of the plugin, and pruning does. Against it: 27 of the 174 plans carry no issue number in their name, so "the plan of issue N" has to be read from `done/<N>/plan.md`'s outcome, and a plan no dossier names would stay.
+**Options:** prune a plan with the dossier that names it, same rule, one command (my pick) · exclude only, never prune plans · prune plans by their own age rule, independent of dossiers.
+
+**Answer:**
+
+### Q2 — What is the retention rule?
+
+**Why it matters:** sets the script's eligibility test, its config key and its tests. Measured today: 142 done dossiers in about five weeks (88 added in November, 54 so far in December), so a 30-day age rule would keep roughly 100 of them, and a count rule keeps exactly what you name. A count is also testable without a clock; an age needs a date read from each dossier.
+**Options:** keep the newest 25 archived dossiers, by the date of their `close.md`, configurable as `prune.keep` (my pick) · keep everything archived in the last 30 days, configurable · keep whichever of the two keeps more · another number.
+
+**Answer:**
+
+### Q3 — How is a prune run, and how does it reach `main`?
+
+**Why it matters:** decides whether this issue adds a script and a documented procedure, or also a skill (with its inventory entry, tests and `skill:` lease). Either way the deletion reaches `main` through a pull request: `qc-verdict.sh` already reports "no archived dossier in this PR" and exits 0 for a diff that only deletes under `done/`, so a prune-only pull request passes the required check as it stands.
+**Options:** `scripts/prune.sh` lists what is eligible and why each kept one is kept, `prune.sh --apply` does the `git rm` in the working tree, and you commit it on a `chore/prune-…` branch and open the pull request yourself; documented in `docs/` and added as a step of `docs/release-checklist.md` (my pick) · the same script, offered by `/codeo:cleanup` at the end of its run · a new `/codeo:prune` skill that runs it and opens the pull request.
+
+**Answer:**
+
+### Q4 — The ignore file only reaches ripgrep. Is that enough for this issue?
+
+**Why it matters:** acceptance criterion 3 asks that "broad ripgrep and glob searches" skip the two directories. A `.rgignore` (or `.ignore`) does that for `rg`, and for Claude Code's Grep tool where it exists. But per Claude Code's tools reference, on Linux and macOS sessions the Grep and Glob tools are absent by default and searches go through `find` and `grep` in Bash, which read no ignore file; and the Glob tool, where present, ignores even `.gitignore` unless `CLAUDE_CODE_GLOB_NO_IGNORE=false` is set. A `permissions.deny` rule would cover both tools but blocks direct reads too, which the criterion forbids. So the file is cheap and correct for `rg`, and pruning (Q1-Q3) is what actually shrinks what `find` and `grep` walk. `rg` is also not installed in this container, so the test would assert the file's lines always and `rg`'s behaviour only where `rg` exists.
+**Options:** ship `.rgignore` as asked, test it as above, and say in the docs that it covers ripgrep only (my pick) · the same, plus `CLAUDE_CODE_GLOB_NO_IGNORE=false` and the two paths in `.gitignore`-style form are not possible for tracked files, so nothing more for Glob · drop the ignore file and rely on pruning alone (changes criterion 3).
+
+**Answer:**
+
+### Q5 — What counts as "cleanup-recorded" for the 110 dossiers that have no removal record?
+
+**Why it matters:** the criterion says pruning must not lose an issue that is not cleanup-recorded, because `/codeo:cleanup` finds its issues by listing `done/<N>/` on `main` and proves the merge from `done/<N>/close.md`: a pruned issue can never be listed again. Today 32 of the 142 have a record under `codeo/intake`'s `cleanup/removed/`. With the strict reading the first prune removes at most those 32 until you run `cleanup.sh record` for the rest; the loose reading prunes more but can orphan a container nobody removed.
+**Options:** strict: a removal record on `codeo/intake` is required, and `prune.sh` prints the unrecorded ones with the `cleanup.sh record` command that would release them (my pick) · loose: a record, or `cleanup.sh prove <N>` passes and the project has no removal-command overlay · no cleanup condition at all for issues older than a number you name.
+
+**Answer:**
+
+## Notes
+
+Calls made without a question, each open to correction in an answer above:
+
+- **Triage watermark.** The set of dossier numbers a finished triage run scanned is kept on `codeo/intake` beside the ledger and merged by union, as the ledger is merged by fingerprint; a helper prints only the `done/<N>/` not yet in it, and the run adds them when it records its outcome. No watermark means a full scan, once.
+- **Issue listing.** `github.sh issue list-all` is replaced by a listing of `{number,title,state}` with an optional state filter; triage's duplicate check then reads titles, uses `issue search` for candidates and `issue view <N>` for the ones it inspects. `list-all` has no other caller.
+- **`review.sh`.** `export_copy` also excludes the exported repository's own `plansDir` (`docs/plans` when it has no config); files passed as input are copied separately and are unaffected.
+- **Linked dossiers stay.** `docs/first-workflow.md` links into `.codeo/done/143/`; any dossier or plan a tracked page links to is kept whatever the rule says.
+- **`docs/dossier.md`** says "Nothing is ever deleted"; that sentence and the pages naming `done/` as a complete record get a documentation task.
+- `engineering:system-design` and `engineering:architecture` are not installed here; their structure is applied directly.
+- Other workflows in flight, all at `init` with no footprint yet: #364 (`qc-verdict` workflow), #372 (`review.sh`), #382. #372 is the likely overlap on `scripts/review.sh`; it is raised at the footprint check.
+
+## Outcome
+
+_Pending — written at the hand-off._
+
+## Log
+
+- 2026-12-13 — Q1-Q5 raised; engineering:system-design and engineering:architecture unavailable · cost: codeo 1.1.1 · 4m · fable-5-2 101k in + 1.1M cached / 15k out · sonnet-5-5 68k in + 305k cached / 3k out · time: model 2m05s · tools 1m49s · network 0m00s · engineer 0m00s · idle 0m00s · wall 3m54s · on linux-x86_64
