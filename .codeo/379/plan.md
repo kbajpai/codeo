@@ -29,6 +29,7 @@ Two facts could not be confirmed from documentation and can only be proved again
 **Options:** (a) a variable, `CODEO_SSH_HOST`, that you set once on the host (in your shell profile); in a Remote-SSH terminal without it, `codeo open` stops with one line saying to set it (recommended: never opens a window that fails) · (b) the same variable, with the host's own `hostname` as the guess when it is unset · (c) something else you already use to name the host.
 
 **Answer:**
+(a) Use `CODEO_SSH_HOST`; in a Remote-SSH terminal without it set, stop with a one-line message telling the user to set it, rather than guessing the hostname and opening a failing window.
 
 ### Q2 — Which machines do you run `codeo open` on, and can the last task be a check you run by hand there?
 
@@ -36,6 +37,7 @@ Two facts could not be confirmed from documentation and can only be proved again
 **Options:** name the machines (macOS · Linux · Remote-SSH to a Linux host · WSL2 with Docker Desktop · WSL2 with Docker Engine in the distribution), and say yes or no to the hand-run task. Recommended: handle macOS, Linux and Remote-SSH; treat WSL2 like local and file the `@wsl+` case as its own issue if you use Docker Engine there.
 
 **Answer:**
+Handle macOS, Linux and Remote-SSH; treat WSL2 like local and file `@wsl+` as a follow-up if Docker Engine inside WSL2 is needed. The engineer's machines: macOS and Remote-SSH to a Linux host. Yes to the final hand-run VS Code verification task on the host (it confirms that an attach reads `devcontainer.metadata` and the exact Remote-SSH URI).
 
 ### Q3 — What should `codeo open` do with a container made before this change?
 
@@ -43,6 +45,7 @@ Two facts could not be confirmed from documentation and can only be proved again
 **Options:** (a) open it anyway and print one note that extensions and settings need `codeo issue <N> --rebuild` (recommended) · (b) refuse until it is rebuilt · (c) open it and say nothing.
 
 **Answer:**
+(a) Open pre-existing containers anyway and print one note that extensions and settings need a rebuild (`codeo issue <N> --rebuild` / `codeo home --rebuild`).
 
 ### Q4 — One pull request, or two?
 
@@ -50,9 +53,34 @@ Two facts could not be confirmed from documentation and can only be proved again
 **Options:** one pull request (recommended) · two, the container half first.
 
 **Answer:**
+One pull request.
+
+### Q5 — #366 (`feat/366-run-shellcheck-ci-add-macos`, kbajpai, at `init`) also changes `.devcontainer/codeo`, `templates/containers/.devcontainer/codeo` and `templates/containers.manifest`. How do we proceed?
+
+**Why it matters:** #366's footprint lists the same three files (shellcheck fixes across the command). This plan changes `cmd_open`, the help text and the embedded man page in `codeo`, and the stamp line of each managed file in `templates/containers.manifest`. The edits are in different places, so a merge of the `codeo` files should be clean; the manifest's stamp lines for `codeo` and `codeo-container.sh` are the same lines on both branches and will conflict, and whichever merges second re-runs `bash scripts/containers.sh --stamp` to resolve it.
+**Options:** *proceed and coordinate* (recommended: the conflict is mechanical) · *sequence after #366* · *re-scope*.
+
+**Answer:**
+
+### Q6 — #367 (`feat/367-use-gtimeout-fallback-across-all`, kbajpai, at `plan`) also changes `.devcontainer/codeo`, `templates/containers/.devcontainer/codeo` and `templates/containers.manifest`. How do we proceed?
+
+**Why it matters:** the same three files as Q5, from #367's timeout fallback in `codeo`. Different hunks of `codeo`; the manifest lines are the same ones, with the same mechanical resolution.
+**Options:** *proceed and coordinate* (recommended) · *sequence after #367* · *re-scope*.
+
+**Answer:**
 
 ## Notes
 
+### Footprint
+
+```
+files:      .devcontainer/codeo, .devcontainer/codeo-container.sh, .devcontainer/codeo.1, .devcontainer/devcontainer.json, .devcontainer/README.md, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo.1, templates/containers/.devcontainer/devcontainer.json, templates/containers.manifest, tests/cmd-mode.test.sh, tests/owner.test.sh, tests/codeo-command.test.sh, tests/devcontainer.test.sh, lib/issue-start.md, changelog.d/379.md, docs/plans/2026-12-13-codeo-open-attach-vscode-379.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
+- 2026-12-13 — Q1-Q4 answered by the engineer in the conversation; copied above. The draft is `.codeo/379/plan-draft.md`. Task 8 is labelled `Shell: bash or zsh` from the machines named in Q2 (a Mac and a Linux host), not asked as a question; correct it at approval if wrong.
 - 2026-12-13 — sources for the design points: VS Code "Attach to a running container" (attach configuration supports `workspaceFolder`, `extensions`, `settings`, `remoteUser`, `postAttachCommand` and port keys; empty window when no folder is set), the Dev Container specification's image metadata section (`devcontainer.metadata` is an array or one object; `workspaceFolder` is not among its listed properties, so the URI carries the folder and the label's copy is there for the acceptance criterion), and https://antigravity.google/docs/ide/extensions/vscode (extension id). VS Code's "Develop on a remote Docker host" page did not load.
 - The `engineering:system-design` and `engineering:architecture` skills are not installed here; their structure is applied directly in the draft.
 
@@ -63,3 +91,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-13 — Q1-Q4 raised; engineering:system-design and engineering:architecture unavailable · cost: codeo 1.1.1 · 3m · fable-5-2 120k in + 1.4M cached / 14k out · sonnet-5-5 40k in + 43k cached / 5k out · time: model 2m53s · tools 0m10s · network 0m00s · engineer 0m00s · idle 0m00s · wall 3m03s · on linux-x86_64
+- 2026-12-13 — Q1-Q4 answered; draft written to .codeo/379/plan-draft.md; Q5-Q6 raised (overlap with #366, #367) · cost: codeo 1.1.1 · 15m · fable-5-2 124k in + 1.5M cached / 15k out · sonnet-5-5 220k in + 1.5M cached / 36k out · time: model 6m42s · tools 0m19s · network 0m00s · engineer 8m07s · idle 0m00s · wall 15m08s · on linux-x86_64
