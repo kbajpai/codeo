@@ -24,6 +24,17 @@ None.
 - 2026-12-13 — other workflows in flight (`inflight.sh --except 372`): #377 (`feat/377-reduce-token-consumption-accumulated-codeo`, kbajpai), #382 (`feat/382-enforce-single-controller-worker-only`, kbajpai) and #364 (`fix/364-fix-github-workflows-qc-verdict`, kbajpai) are all at `init` with no footprint and no changed files, so there is nothing to compare yet; that is not the same as touching nothing. `overlap.sh` runs once this plan's footprint is written. Draft footprint: `scripts/review.sh`, `lib/review/prompt-*.txt`, `tests/review.test.sh`, `tests/review-docs.test.sh`, `tests/agy-fixtures.test.sh`, `tests/fixtures/agy/stub-agy.sh`, `tests/fixtures/agy/paths.sh`, `tests/fixtures/agy/paths-result.txt`, `tests/fixtures/agy/README.md`, `docs/review-engine.md`, `docs/troubleshooting.md`, `changelog.d/372.md`, the plan file; no wiki page; no exclusive resource (nothing under `skills/**` or `tests/*-skill.test.sh`).
 - 2026-12-13 — no agy review asked for in this invocation.
 
+- 2026-12-13 — plan approved by the engineer.
+
+### Footprint
+
+```
+files:      scripts/review.sh, lib/review/prompt-*.txt, tests/review.test.sh, tests/review-docs.test.sh, tests/agy-fixtures.test.sh, tests/fixtures/agy/stub-agy.sh, tests/fixtures/agy/paths.sh, tests/fixtures/agy/paths-result.txt, tests/fixtures/agy/README.md, docs/review-engine.md, docs/troubleshooting.md, changelog.d/372.md, docs/plans/2026-12-13-agy-staged-paths-372.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
