@@ -133,4 +133,58 @@ rc=0
 bash "$sdir/tests/run.sh" nothing-matches >/dev/null 2>&1 || rc=$?
 [[ "$rc" -eq 1 ]] || fail "a pattern that matches nothing should exit 1, got $rc"
 
+# Every shard count: the shards are disjoint and their union is every matching file.
+all=$(lst | LC_ALL=C sort)
+for n in 1 2 3 4 7 10; do
+    union=$(for ((k = 1; k <= n; k++)); do lst --shard "$k/$n"; done | LC_ALL=C sort)
+    [[ "$union" == "$all" ]] || fail "shards of $n do not partition the files: got '$(printf '%s' "$union" | joined)'"
+done
+got=$(lst --shard=2/2 | joined)
+[[ "$got" == "$(lst --shard 2/2 | joined)" ]] || fail "--shard=k/N and --shard k/N should agree"
+
+# The deal is greedy by weight (30, 10, 10, 1): bin 1 takes the 30; the others go to the lighter bin.
+got=$(lst --shard 1/2 | joined)
+[[ "$got" == "b-big.test.sh " ]] || fail "shard 1/2, got '$got'"
+got=$(lst --shard 2/2 | joined)
+[[ "$got" == "c-mid.test.sh d-mid.test.sh a-small.test.sh " ]] || fail "shard 2/2 keeps the largest-first order, got '$got'"
+
+# A pattern narrows the files first, then they are dealt.
+got=$(lst --shard 1/2 mid | joined)
+[[ "$got" == "c-mid.test.sh " ]] || fail "shard of a pattern, got '$got'"
+
+# A shard with no file passes and runs nothing; a shard dispatches only its own files.
+rm -f "$RAN_LOG"
+out=$(bash "$sdir/tests/run.sh" --shard 6/6 2>&1) || fail "an empty shard should exit 0: $out"
+[[ "$out" == *"all cases passed"* ]] || fail "an empty shard should print 'all cases passed'"
+[[ ! -e "$RAN_LOG" ]] || fail "an empty shard must run nothing"
+CODEO_TEST_JOBS=1 bash "$sdir/tests/run.sh" --shard 2/2 >/dev/null 2>&1 || fail "shard 2/2 should pass"
+got=$(joined < "$RAN_LOG")
+[[ "$got" == "c-mid.test.sh d-mid.test.sh a-small.test.sh " ]] || fail "shard 2/2 dispatch, got '$got'"
+
+# An invalid shard exits 2, says why on stderr and runs nothing.
+for bad in 0/4 5/4 a/b 1/0 1 '' 1/ /4 -1/4 1/2/3; do
+    rm -f "$RAN_LOG"
+    rc=0
+    err=$(bash "$sdir/tests/run.sh" --shard "$bad" 2>&1 >/dev/null) || rc=$?
+    [[ "$rc" -eq 2 ]] || fail "--shard '$bad' should exit 2, got $rc"
+    [[ "$err" == *"--shard"* ]] || fail "--shard '$bad' should say what is wrong, got '$err'"
+    [[ ! -e "$RAN_LOG" ]] || fail "--shard '$bad' must run nothing"
+done
+rc=0
+bash "$sdir/tests/run.sh" --shard >/dev/null 2>&1 || rc=$?
+[[ "$rc" -eq 2 ]] || fail "--shard with no value should exit 2, got $rc"
+
+# The real tree: six shards partition every tests/*.test.sh, and none is empty. Nothing runs (--list).
+real_all=$(bash "$repo_root/tests/run.sh" --list | LC_ALL=C sort)
+real_files=$(cd "$repo_root/tests" && for f in *.test.sh; do printf '%s\n' "$f"; done | LC_ALL=C sort)
+[[ "$real_all" == "$real_files" ]] || fail "--list should name every test file"
+union=''
+for k in 1 2 3 4 5 6; do
+    part=$(bash "$repo_root/tests/run.sh" --shard "$k/6" --list)
+    [[ -n "$part" ]] || fail "real shard $k/6 is empty"
+    union=$(printf '%s\n%s\n' "$union" "$part")
+done
+union=$(printf '%s\n' "$union" | sed '/^$/d' | LC_ALL=C sort)
+[[ "$union" == "$real_files" ]] || fail "the six real shards are not a partition of tests/*.test.sh"
+
 echo "all cases passed"

@@ -7,7 +7,8 @@
 # Files are dispatched largest first, so the long ones start early and do not trail the run. A file's
 # weight is the seconds tests/weights.tsv lists for it (name, TAB, integer), else its size in bytes
 # divided by 1000; ties go by name. --list prints the files that would run, in that order, and runs
-# nothing. A missing table, comments, stale names and malformed lines are ignored without a word.
+# nothing. --shard k/N keeps bin k of a greedy deal of those files into N bins (invalid: exit 2). A
+# missing table, comments, stale names and malformed lines are ignored without a word.
 #
 # CODEO_GOLDEN_DIR is unset first, so the suite stays hermetic: tests/replay.test.sh replays only
 # its synthetic directory here, whatever the caller's environment holds. To replay a project's
@@ -18,12 +19,28 @@ unset CODEO_GOLDEN_DIR
 dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 pattern=''
 list_only=0
+shard_set=0
+shard=''
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --list) list_only=1; shift ;;
+        --shard)
+            [[ $# -ge 2 ]] || { echo "run.sh: --shard takes <k>/<N>, with 1 <= k <= N" >&2; exit 2; }
+            shard_set=1 shard="$2"; shift 2 ;;
+        --shard=*) shard_set=1 shard="${1#--shard=}"; shift ;;
         *) [[ -n "$pattern" ]] || pattern="$1"; shift ;;
     esac
 done
+
+shard_k=1 shard_n=1
+if [[ "$shard_set" -eq 1 ]]; then
+    if [[ "$shard" =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] && [[ "${BASH_REMATCH[1]}" -le "${BASH_REMATCH[2]}" ]]; then
+        shard_k="${BASH_REMATCH[1]}" shard_n="${BASH_REMATCH[2]}"
+    else
+        echo "run.sh: --shard takes <k>/<N>, with 1 <= k <= N; got '$shard'" >&2
+        exit 2
+    fi
+fi
 
 # Files run in parallel (CODEO_TEST_JOBS workers, default one per CPU: nproc, else sysctl -n
 # hw.ncpu on macOS, else 2). Each file's output goes to its own log, so a passing file stays quiet
@@ -68,7 +85,12 @@ schedule() {
         LC_ALL=C sort -t "$(printf '\t')" -k1,1nr -k2,2
 }
 
-selected=$(schedule)
+# A shard is the files a greedy deal gives bin k: each file, largest first, goes to the lightest of the N bins
+# (the lowest-numbered on a tie); a weight under 1 counts as 1, so equal weights still spread out.
+selected=$(schedule | awk -F'\t' -v k="$shard_k" -v n="$shard_n" '
+    BEGIN { for (i = 1; i <= n; i++) load[i] = 0 }
+    { best = 1; for (i = 2; i <= n; i++) if (load[i] < load[best]) best = i
+      load[best] += ($1 < 1 ? 1 : $1); if (best == k) print }')
 ordered=()
 while IFS= read -r name; do
     if [[ -n "$name" ]]; then ordered+=("$dir/${name#*$'\t'}"); fi
