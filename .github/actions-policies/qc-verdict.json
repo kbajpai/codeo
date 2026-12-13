@@ -3,7 +3,8 @@
   "enforcement": "active",
   "conditions": {
     "workflow_path": {
-      "include": [".github/workflows/qc-verdict.yml"]
+      "include": [".github/workflows/qc-verdict.yml"],
+      "exclude": []
     }
   },
   "rules": [

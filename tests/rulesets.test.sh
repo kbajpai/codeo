@@ -349,7 +349,7 @@ actions_policy_file_allows_only_pull_request_target_for_the_qc_workflow() {
     [[ -f "$f" ]] || fail "$f is missing"
     jq -e '.enforcement == "active" and (.name | length > 0)
         and .conditions.workflow_path.include == [".github/workflows/qc-verdict.yml"]
-        and (.conditions.workflow_path | has("exclude") | not)
+        and .conditions.workflow_path.exclude == []
         and (.rules | length) == 1 and .rules[0].type == "restrict_action_events"
         and .rules[0].parameters.allowed_events == ["pull_request_target"]' "$f" >/dev/null \
         || fail "the policy is not active, scoped to qc-verdict.yml and allowing only pull_request_target"
