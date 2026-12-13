@@ -62,6 +62,9 @@ DESCRIPTION
   unknown word or an extra word is refused: one "serve: refused: <reason>" line on stderr, exit
   status 2. A malformed request runs no docker or git command.
 
+  A host has one of three roles in a pool: unconfigured, controller (it ran install) or worker (it ran
+  authorize for a controller's key). install refuses on a worker; authorize refuses on a controller.
+
   install    (on the Linux, macOS or WSL2 host, as the engineer) generate a key pair, add one forced-command line to
              authorized_keys, write serve.conf, and put the private key, known_hosts and client.conf on
              the docker volume codeo-serve-<owner>; a second run changes nothing
@@ -594,6 +597,55 @@ has_key_line() {
     return 1
 }
 
+# our_line_count: print how many lines of authorized_keys our_line accepts (0 when there is no file).
+our_line_count() {
+    local f line n=0
+    f="$(ssh_dir)/authorized_keys"
+    if [[ -r "$f" ]]; then
+        while IFS= read -r line || [[ -n "$line" ]]; do
+            ! our_line "$line" || n=$((n + 1))
+        done <"$f"
+    fi
+    printf '%s\n' "$n"
+}
+
+# machine_role: print this host's role in a pool: unconfigured, controller or worker; always succeeds. First match wins: no
+# serve.conf is unconfigured; role=controller or role=worker is that role (any other role= value is ignored); kind=installed or a
+# serve.known_hosts file is a controller; name=local is a controller; any other name= is a worker; with no name, a worker
+# when authorized_keys still holds a line of ours and unconfigured otherwise. The file is read with a line loop, a
+# trailing CR dropped, and never rewritten. Keep in step with codeo-pool.sh and the codeo dispatcher (which do not read
+# authorized_keys: with no name they say unconfigured).
+machine_role() {
+    local home conf key value role="" kind="" name=""
+    home=$(serve_home)
+    conf="$home/serve.conf"
+    if [[ ! -r "$conf" || ! -f "$conf" ]]; then echo unconfigured; return 0; fi
+    while IFS='=' read -r key value || [[ -n "$key" ]]; do
+        value=${value//$'\r'/}
+        key=${key//$'\r'/}
+        case "$key" in
+            role) if [[ -z "$role" && ( "$value" == controller || "$value" == worker ) ]]; then role=$value; fi ;;
+            kind) [[ -n "$kind" ]] || kind=$value ;;
+            name) [[ -n "$name" ]] || name=$value ;;
+        esac
+    done <"$conf"
+    if [[ -n "$role" ]]; then echo "$role"
+    elif [[ "$kind" == installed || -e "$home/serve.known_hosts" ]]; then echo controller
+    elif [[ "$name" == local ]]; then echo controller
+    elif [[ -n "$name" ]]; then echo worker
+    elif [[ $(our_line_count) -gt 0 ]]; then echo worker
+    else echo unconfigured
+    fi
+}
+
+# machine_name: print the name= of serve.conf (CR dropped), or unnamed when there is none.
+machine_name() {
+    local n
+    n=$(conf_value name)
+    n=${n//$'\r'/}
+    printf '%s\n' "${n:-unnamed}"
+}
+
 # add_key_line <key-type> <key-blob>: append the forced-command line for that key to authorized_keys (mode 600, directory 700).
 add_key_line() {
     local ssh_d ak
@@ -717,9 +769,11 @@ tool_dirs() {
     printf '%s\n' "$acc"
 }
 
-# write_conf <home> <repo_url> <container_script> <user> <port> <name> <owner> [<kind>]: write serve.conf in the serve home. Everything recorded is validated here and again when read.
+# write_conf <home> <repo_url> <container_script> <user> <port> <name> <owner> <role>: write serve.conf in the serve home; the role is controller (which also records kind=installed) or worker. Everything recorded is validated here and again when read.
 write_conf() {
-    local home_d=$1 repo_url=$2 container_script=$3 user=$4 port=$5 name=$6 owner=$7 kind=${8:-} tools dhost="" dcfg="" ctx
+    local home_d=$1 repo_url=$2 container_script=$3 user=$4 port=$5 name=$6 owner=$7 role=${8:-} kind="" tools dhost="" dcfg="" ctx
+    [[ "$role" == controller || "$role" == worker ]] || die "no role to record"
+    [[ "$role" != controller ]] || kind=installed
     [[ -n "$owner" && "$owner" != *[[:space:]]* && "$owner" != *[[:cntrl:]]* ]] || die "no login to record: run codeo serve install"
     tools=$(tool_dirs)
     if [[ -n "$tools" ]]; then valid_conf_path "$tools" || die "the directories of docker, git and gh ($tools) have characters that cannot be recorded; use A-Z a-z 0-9 . _ / + - only"; fi
@@ -738,6 +792,7 @@ write_conf() {
     mkdir -p "$home_d"
     {
         printf 'repo_url=%s\ncontainer_script=%s\nuser=%s\nport=%s\nowner=%s\nname=%s\n' "$repo_url" "$container_script" "$user" "$port" "$owner" "$name"
+        printf 'role=%s\n' "$role"
         [[ -z "$kind" ]] || printf 'kind=%s\n' "$kind"
         [[ -z "$tools" ]] || printf 'path=%s\n' "$tools"
         [[ -z "$dhost" ]] || printf 'docker_host=%s\n' "$dhost"
@@ -774,6 +829,9 @@ cmd_install() {
     need_platform
     [[ "$host_platform" != wsl1 ]] || die "WSL1 is not supported: the host service needs WSL2, Linux or macOS"
     [[ -f "$(dirname -- "$self")/codeo-pool.sh" ]] || die "codeo-pool.sh is missing beside this script"
+    local role
+    role=$(machine_role)
+    [[ "$role" != worker ]] || die "this host is a worker ($(machine_name)) of another controller's pool: run codeo serve remove $(machine_name) on that controller, or codeo serve uninstall here, before codeo serve install"
     init_names
     command -v ssh-keygen >/dev/null 2>&1 || die "ssh-keygen is missing; install the OpenSSH client first"
     command -v docker >/dev/null 2>&1 || die "docker is missing; install it first"
@@ -810,7 +868,7 @@ cmd_install() {
         echo "serve: installed"
     fi
     warn_docker_desktop
-    write_conf "$home_d" "$repo_url" "$container_script" "$user" "$port" local "$(owner_raw)" installed
+    write_conf "$home_d" "$repo_url" "$container_script" "$user" "$port" local "$(owner_raw)" controller
     # The line install trusts for this host goes to serve.known_hosts; the pool script puts it on the volume with the
     # pool's own, so a second install or a later pool change keeps both.
     printf '%s %s %s\n' "$hostspec" "$hk_type" "$hk_blob" >"$home_d/serve.known_hosts"
@@ -824,8 +882,21 @@ cmd_authorize() {
     [[ "$ktype" =~ ^[a-z0-9@.-]+$ ]] || die "bad key type"
     [[ "$kblob" =~ ^[A-Za-z0-9+/=]+$ ]] || die "bad key"
     valid_pool_name "$name" || die "bad name: a lowercase letter, then lowercase letters, digits and -, at most 24 characters"
+    [[ "$name" != local ]] || die "bad name: local is reserved for the controller"
     if [[ $# -ge 4 ]]; then valid_login "$sent" || die "bad login"; fi
     need_platform
+    local role cur
+    role=$(machine_role)
+    if [[ "$role" == controller ]]; then
+        die "this host is the controller: it cannot also be a pool worker; run codeo serve uninstall here first"
+    elif [[ "$role" == worker ]]; then
+        cur=$(machine_name)
+        if has_key_line "$ktype" "$kblob"; then
+            [[ "$cur" == unnamed || "$cur" == "$name" ]] || die "this host is already in the pool as $cur: run codeo serve remove $cur on the controller first"
+        elif [[ $(our_line_count) -gt 0 ]]; then
+            die "this host is already a worker for another controller's key: run codeo serve remove $cur on that controller, or codeo serve uninstall here, first"
+        fi
+    fi
     # Only install writes owner= (from gh); authorize runs over a non-interactive ssh login where gh may not answer, so it
     # takes the login from serve.conf, or from the one the caller sent when the host has none, and refuses, writing
     # nothing, when the two differ or there is neither.
@@ -847,8 +918,7 @@ cmd_authorize() {
     # docker is judged as the service will see it (serve.conf's PATH), in a subshell so nothing of that environment stays.
     (apply_host_env && command -v docker >/dev/null 2>&1) || die "docker was not found on the recorded PATH"
     if ! has_key_line "$ktype" "$kblob"; then add_key_line "$ktype" "$kblob"; fi
-    # An installed machine stays installed: kind= is kept, and authorize alone never writes it.
-    write_conf "$(serve_home)" "$repo_url" "$container_script" "$user" "$port" "$name" "$recorded" "$(conf_value kind)"
+    write_conf "$(serve_home)" "$repo_url" "$container_script" "$user" "$port" "$name" "$recorded" worker
     (apply_host_env && warn_docker_desktop)
     echo "serve: platform $host_platform"
     echo "serve: hostkey $hk_type $hk_blob"
