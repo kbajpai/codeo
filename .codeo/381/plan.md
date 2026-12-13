@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1, resumed. Q1-Q6 are answered (all as recommended; Q6 is *proceed and coordinate* beside #367). The plan is drafted in `.codeo/381/plan-draft.md` and waits for the engineer's approval; once approved it is written to `docs/plans/2026-12-13-docker-cli-plugins-serve-check-381.md`, left unstaged, and the footprint and outcome follow.
+Round 1, resumed. The plan is approved and written (left unstaged); `overlap.sh` then printed pairs with five other workflows that now have footprints, raised as Q7-Q11, so `## Outcome` stays pending until they are answered. Q1-Q6 are answered (all as recommended; Q6 is *proceed and coordinate* beside #367). The plan is drafted in `.codeo/381/plan-draft.md` and waits for the engineer's approval; once approved it is written to `docs/plans/2026-12-13-docker-cli-plugins-serve-check-381.md`, left unstaged, and the footprint and outcome follow.
 
 ## Questions
 
@@ -81,6 +81,68 @@ The edits themselves are in different functions (#367 changes `git_t`; this chan
 **Answer:**
 Proceed and coordinate beside #367 — edits are in separate functions; whoever merges second rebases, re-stamps via containers.sh --stamp/--force, and merges the cases=( ... ) list in tests/serve.test.sh.
 
+### Q7 — Overlap with #367: proceed beside it, sequence after it, or re-scope?
+
+**Why it matters:** #367 (`feat/367-use-gtimeout-fallback-across-all`, assignee kbajpai, step: plan finished, waiting for implement) and this plan both change:
+
+- `glob:.devcontainer/codeo-serve.sh`
+- `glob:templates/containers.manifest`
+- `glob:templates/containers/.devcontainer/codeo-serve.sh`
+- `glob:tests/serve.test.sh`
+
+Q6 settled this as *proceed and coordinate*; this restates it with the exact paths `overlap.sh` prints, so that it is recorded as raised. #367 edits `git_t`; this plan edits `write_conf` and `cmd_check`.
+**Options:** proceed and coordinate · sequence after #367 · re-scope. **Recommended:** proceed and coordinate, as Q6 answered: the second to merge rebases, re-stamps and keeps both `cases=( … )` lists.
+
+**Answer:**
+
+### Q8 — Overlap with #366: proceed beside it, sequence after it, or re-scope?
+
+**Why it matters:** #366 (`feat/366-run-shellcheck-ci-add-macos`, assignee kbajpai, step: plan finished, now in implement) and this plan both change:
+
+- `glob:.devcontainer/codeo-serve.sh`
+- `glob:templates/containers.manifest`
+- `glob:templates/containers/.devcontainer/codeo-serve.sh`
+
+#366 runs `shellcheck` over the managed container scripts and may change lines anywhere in `codeo-serve.sh` (quoting, `# shellcheck` directives); this plan adds functions to the same file. The text usually merges; the revision stamp always collides.
+**Options:** proceed and coordinate · sequence after #366 · re-scope. **Recommended:** proceed and coordinate: the second to merge rebases, re-stamps with `containers.sh --stamp` and `--force`, and re-runs `shellcheck` on the new functions (#366's check will fail the pull request if they do not pass).
+
+**Answer:**
+
+### Q9 — Overlap with #373: proceed beside it, sequence after it, or re-scope?
+
+**Why it matters:** #373 (`feat/373-review-sh-surface-cause-exit`, assignee kbajpai, step: plan finished, waiting for implement) and this plan both change:
+
+- `glob:docs/troubleshooting.md`
+
+#373 adds or extends entries in *During a workflow*; this plan does the same and raises the same `(N entries)` count in the `<summary>` line, which `tests/review-docs.test.sh` checks. Two branches each adding one entry both say `44`, and the count is wrong after the second merge.
+**Options:** proceed and coordinate · sequence after #373 · re-scope. **Recommended:** proceed and coordinate: the second to merge recounts the entries and fixes the number in `<summary>During a workflow (N entries)</summary>`.
+
+**Answer:**
+
+### Q10 — Overlap with #379: proceed beside it, sequence after it, or re-scope?
+
+**Why it matters:** #379 (`feat/379-make-codeo-open-attach-vs`, assignee kbajpai, step: plan finished, waiting for implement) and this plan both change:
+
+- `glob:.devcontainer/README.md`
+- `glob:templates/containers.manifest`
+
+Different sections of the README (this plan edits *The keychain over SSH on macOS*, step 6 of *Starting an issue's container from the home container* and *Per platform → macOS*); the manifest row collides only through the revision stamp.
+**Options:** proceed and coordinate · sequence after #379 · re-scope. **Recommended:** proceed and coordinate.
+
+**Answer:**
+
+### Q11 — Overlap with #387: proceed beside it, sequence after it, or re-scope?
+
+**Why it matters:** #387 (`fix/387-close-remaining-gaps-codeo-track`, assignee kbajpai, step: init, waiting for its plan) and this plan both change:
+
+- `glob:.devcontainer/README.md`
+- `glob:templates/containers.manifest`
+
+#387 has no plan text yet, only a footprint; it changes `codeo-track.sh` and a README passage about the tracking comment, not the macOS sections this plan edits. The manifest collides only through the stamp.
+**Options:** proceed and coordinate · sequence after #387 · re-scope. **Recommended:** proceed and coordinate.
+
+**Answer:**
+
 ## Notes
 
 - 2026-12-13 — what the code does today, for the draft:
@@ -116,3 +178,4 @@ _Pending — written at the hand-off._
 
 - 2026-12-13 — Q1-Q6 raised · cost: codeo 1.1.1 · 2m · fable-5-2 83k in + 798k cached / 6k out · time: model 1m26s · tools 0m09s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m35s · on linux-x86_64
 - 2026-12-13 — answers taken, draft written and presented for approval · cost: codeo 1.1.1 · 12m · fable-5-2 101k in + 1.1M cached / 14k out · sonnet-5-5 157k in + 1.7M cached / 31k out · time: model 5m56s · tools 0m14s · network 0m00s · engineer 5m46s · idle 0m00s · wall 11m56s · on linux-x86_64
+- 2026-12-13 — plan approved and written; Q7-Q11 raised · cost: codeo 1.1.1 · 14m · fable-5-2 101k in + 1.1M cached / 14k out · sonnet-5-5 163k in + 2.6M cached / 37k out · time: model 6m18s · tools 0m47s · network 0m00s · engineer 7m00s · idle 0m00s · wall 14m05s · on linux-x86_64
