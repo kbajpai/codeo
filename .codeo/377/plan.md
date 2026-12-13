@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. The five leaks are traced in the code and four of them need no decision from you (see `## Notes` for the calls I made). Drafting waits on Q1-Q5: the two questions intake left open (Q1-Q3), and two things exploration turned up that change what the pruning and the ignore file can deliver (Q4, Q5).
+Q1-Q5 answered (the engineer said to go with Claude's picks). The plan is drafted at `.codeo/377/plan-draft.md` and waits at the review gate for approval, a change request or a rejection.
 
 ## Questions
 
@@ -18,6 +18,7 @@ Round 1. The five leaks are traced in the code and four of them need no decision
 **Options:** prune a plan with the dossier that names it, same rule, one command (my pick) · exclude only, never prune plans · prune plans by their own age rule, independent of dossiers.
 
 **Answer:**
+Prune a plan with the dossier that names it, same rule, one command (engineer: "go with your picks" — Claude's pick).
 
 ### Q2 — What is the retention rule?
 
@@ -25,6 +26,7 @@ Round 1. The five leaks are traced in the code and four of them need no decision
 **Options:** keep the newest 25 archived dossiers, by the date of their `close.md`, configurable as `prune.keep` (my pick) · keep everything archived in the last 30 days, configurable · keep whichever of the two keeps more · another number.
 
 **Answer:**
+Keep the newest 25 archived dossiers by the date of their `close.md`, configurable as `prune.keep` (engineer: "go with your picks" — Claude's pick).
 
 ### Q3 — How is a prune run, and how does it reach `main`?
 
@@ -32,6 +34,7 @@ Round 1. The five leaks are traced in the code and four of them need no decision
 **Options:** `scripts/prune.sh` lists what is eligible and why each kept one is kept, `prune.sh --apply` does the `git rm` in the working tree, and you commit it on a `chore/prune-…` branch and open the pull request yourself; documented in `docs/` and added as a step of `docs/release-checklist.md` (my pick) · the same script, offered by `/codeo:cleanup` at the end of its run · a new `/codeo:prune` skill that runs it and opens the pull request.
 
 **Answer:**
+`scripts/prune.sh` lists, `--apply` removes in the working tree; the engineer commits on a `chore/prune-…` branch and opens the PR; documented in `docs/` and added to `docs/release-checklist.md` (engineer: "go with your picks" — Claude's pick).
 
 ### Q4 — The ignore file only reaches ripgrep. Is that enough for this issue?
 
@@ -39,6 +42,7 @@ Round 1. The five leaks are traced in the code and four of them need no decision
 **Options:** ship `.rgignore` as asked, test it as above, and say in the docs that it covers ripgrep only (my pick) · the same, plus `CLAUDE_CODE_GLOB_NO_IGNORE=false` and the two paths in `.gitignore`-style form are not possible for tracked files, so nothing more for Glob · drop the ignore file and rely on pruning alone (changes criterion 3).
 
 **Answer:**
+Ship `.rgignore` as asked, test it as described, document that it covers ripgrep only (engineer: "go with your picks" — Claude's pick).
 
 ### Q5 — What counts as "cleanup-recorded" for the 110 dossiers that have no removal record?
 
@@ -46,6 +50,7 @@ Round 1. The five leaks are traced in the code and four of them need no decision
 **Options:** strict: a removal record on `codeo/intake` is required, and `prune.sh` prints the unrecorded ones with the `cleanup.sh record` command that would release them (my pick) · loose: a record, or `cleanup.sh prove <N>` passes and the project has no removal-command overlay · no cleanup condition at all for issues older than a number you name.
 
 **Answer:**
+Strict: a removal record on `codeo/intake` is required; `prune.sh` prints the unrecorded ones with the `cleanup.sh record` command (engineer: "go with your picks" — Claude's pick).
 
 ## Notes
 
@@ -66,3 +71,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-13 — Q1-Q5 raised; engineering:system-design and engineering:architecture unavailable · cost: codeo 1.1.1 · 4m · fable-5-2 101k in + 1.1M cached / 15k out · sonnet-5-5 68k in + 305k cached / 3k out · time: model 2m05s · tools 1m49s · network 0m00s · engineer 0m00s · idle 0m00s · wall 3m54s · on linux-x86_64
+- 2026-12-13 — Q1-Q5 answered; draft written to plan-draft.md for the review gate · cost: codeo 1.1.1 · 3m · sonnet-5-5 35k in + 933k cached / 25k out · time: model 3m08s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 3m12s · on linux-x86_64
