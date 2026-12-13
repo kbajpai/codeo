@@ -68,12 +68,13 @@ new_repo() {
     git -C "$repo" remote set-url origin "$origin"
 }
 
-# plugin_copy <dest>: makes <dest> a copy of the plugin root without .git, .superpowers and .codeo; the tree is
+# plugin_copy <dest>: makes <dest> a copy of the plugin root without .git, .superpowers, .codeo, docs and tests (the cases that use it
+# change the plugin's scripts, hooks, templates and top-level files, never docs or tests, and the fingerprint hashes what is copied); the tree is
 # copied from the plugin root once, into $scratch/plugin-pristine, and every call copies that.
 plugin_copy() {
     if [[ ! -d "$scratch/plugin-pristine" ]]; then
         mkdir -p "$scratch/plugin-pristine"
-        (cd "$plugin_root" && tar --exclude=.git --exclude=.superpowers --exclude=.codeo -cf - .) | tar -xf - -C "$scratch/plugin-pristine"
+        (cd "$plugin_root" && tar --exclude=.git --exclude=.superpowers --exclude=.codeo --exclude=docs --exclude=tests -cf - .) | tar -xf - -C "$scratch/plugin-pristine"
     fi
     mkdir -p "$1"
     cp -a "$scratch/plugin-pristine/." "$1/"
@@ -472,17 +473,24 @@ touched_reports_an_unreadable_list() {
 # https wiki URL resolves to through git's own config; sets wbare.
 new_wiki() {
     local w
+    if [[ -z "${tpl_wiki:-}" ]]; then
+        # Built once, copied by every call; no case writes to the template.
+        tpl_wiki="$scratch/wiki-template"
+        mkdir -p "$tpl_wiki"
+        git init -q --bare -b master "$tpl_wiki"
+        w=$(mktemp -d -p "$scratch")
+        git -C "$w" init -q -b master
+        printf 'old home\n' > "$w/Home.md"
+        printf 'gone soon\n' > "$w/Old.md"
+        printf 'old side\n' > "$w/_Sidebar.md"
+        printf 'keep me\n' > "$w/notes.txt"
+        git -C "$w" add -A
+        git -C "$w" commit -q -m seed
+        git -C "$w" push -q "$tpl_wiki" master
+        rm -rf "$w"
+    fi
     wbare=$(mktemp -d -p "$scratch")
-    git init -q --bare -b master "$wbare"
-    w=$(mktemp -d -p "$scratch")
-    git -C "$w" init -q -b master
-    printf 'old home\n' > "$w/Home.md"
-    printf 'gone soon\n' > "$w/Old.md"
-    printf 'old side\n' > "$w/_Sidebar.md"
-    printf 'keep me\n' > "$w/notes.txt"
-    git -C "$w" add -A
-    git -C "$w" commit -q -m seed
-    git -C "$w" push -q "$wbare" master
+    cp -a "$tpl_wiki/." "$wbare/"
     point_wiki_at "$wbare"
 }
 
