@@ -168,7 +168,7 @@ cm_run() {
     (cd "${cm_cwd:-.}" && env -i HOME="$cm_dir/h" STUB_LOGIN="${STUB_LOGIN-alice}" ${STUB_OSUSER:+STUB_OSUSER="$STUB_OSUSER"} "${home_arg[@]}" PATH="$cm_dir/bin:$cm_dir/sys" \
         ${repo_url:+CODEO_REPO_URL="$repo_url"} ${CODEO_RAW_URL:+CODEO_RAW_URL="$CODEO_RAW_URL"} ${CODEO_SBX:+CODEO_SBX="$CODEO_SBX"} \
         ${CODEO_CHECKOUT:+CODEO_CHECKOUT="$CODEO_CHECKOUT"} ${CODEO_CONTEXT:+CODEO_CONTEXT="$CODEO_CONTEXT"} ${CODEO_SBX_IMAGE:+CODEO_SBX_IMAGE="$CODEO_SBX_IMAGE"} \
-        ${CODEO_HOME_CLONE:+CODEO_HOME_CLONE="$CODEO_HOME_CLONE"} \
+        ${CODEO_HOME_CLONE:+CODEO_HOME_CLONE="$CODEO_HOME_CLONE"} ${CODEO_SERVE_HOME:+CODEO_SERVE_HOME="$CODEO_SERVE_HOME"} \
         ${CODEO_ROOT:+CODEO_ROOT="$CODEO_ROOT"} ${cm_tmp:+TMPDIR="$cm_tmp"} ${CM_CDPATH:+CDPATH="$CM_CDPATH"} \
         "$bash_abs" "${cm_script:-$script}" "$@") >"$cm_dir/out" 2>"$cm_dir/err" || cm_status=$?
     cm_out=$(cat "$cm_dir/out")
@@ -3905,6 +3905,65 @@ t_keychain_locked_stops_before_any_call() {
         fail "calls: $(cat "$cm_dir/calls")"
 }
 
+t_home_go_and_done_refuse_on_a_worker() {
+    cm_setup "$current"
+    cm_keychain
+    echo Darwin >"$cm_dir/uname_out"
+    printf 'name=w1\n' >"$cm_home/serve.conf"
+    local c
+    for c in "home" "home --rebuild" "go 5" "done 5"; do
+        # shellcheck disable=SC2086
+        cm_run $c
+        [[ $cm_status -eq 1 ]] || fail "$c: status $cm_status"
+        local want="codeo: ${c%% *}: this host is a worker (w1); run codeo ${c%% *} on the controller"
+        [[ "$cm_err" == "$want" ]] || fail "$c: stderr: $cm_err"
+        [[ -z "$cm_out" ]] || fail "$c: stdout: $cm_out"
+    done
+    expect_no_script
+    [[ ! -s "$cm_dir/calls" ]] || fail "calls: $(cat "$cm_dir/calls")"
+    printf 'role=worker\n' >"$cm_home/serve.conf"
+    cm_run done 5
+    [[ "$cm_err" == "codeo: done: this host is a worker (unnamed); run codeo done on the controller" ]] || fail "unnamed: $cm_err"
+}
+
+t_home_go_and_done_go_on_on_a_controller_and_an_unconfigured_host() {
+    cm_setup "$current"
+    printf 'kind=installed\nname=local\n' >"$cm_home/serve.conf"
+    cm_run home
+    [[ $cm_status -eq 0 ]] || fail "controller home: $cm_status: $cm_err"
+    expect_call "codeo-container.sh home pwd=$cm_home"
+    cm_run go 5
+    if grep -q 'this host is a worker' <<<"$cm_err"; then fail "controller go refused: $cm_err"; fi
+    cm_run done 5
+    if grep -q 'this host is a worker' <<<"$cm_err"; then fail "controller done refused: $cm_err"; fi
+    cm_setup "$current-u"
+    cm_run home
+    [[ $cm_status -eq 0 ]] || fail "unconfigured home: $cm_status: $cm_err"
+    cm_run done 5
+    if grep -q 'this host is a worker' <<<"$cm_err"; then fail "unconfigured done refused: $cm_err"; fi
+}
+
+t_a_worker_still_runs_issue_shell_and_rm() {
+    cm_setup "$current"
+    printf 'name=w1\n' >"$cm_home/serve.conf"
+    local c
+    for c in "issue 5" "shell 5" "rm 5"; do
+        # shellcheck disable=SC2086
+        cm_run $c
+        if grep -q 'this host is a worker' <<<"$cm_err"; then fail "$c refused: $cm_err"; fi
+    done
+}
+
+t_serve_home_beats_codeo_home_for_the_role() {
+    cm_setup "$current"
+    mkdir -p "$cm_dir/sh"
+    printf 'name=w1\n' >"$cm_dir/sh/serve.conf"
+    CODEO_SERVE_HOME="$cm_dir/sh" cm_run home
+    [[ $cm_status -eq 1 ]] || fail "status $cm_status"
+    [[ "$cm_err" == "codeo: home: this host is a worker (w1); run codeo home on the controller" ]] || fail "stderr: $cm_err"
+    expect_no_script
+}
+
 t_keychain_unlocked_goes_on() {
     cm_setup "$current"
     cm_keychain
@@ -5890,6 +5949,10 @@ cases=(
     t_version_extra_args_usage
     t_help_and_usage_list_version
     t_keychain_locked_stops_before_any_call
+    t_home_go_and_done_refuse_on_a_worker
+    t_home_go_and_done_go_on_on_a_controller_and_an_unconfigured_host
+    t_a_worker_still_runs_issue_shell_and_rm
+    t_serve_home_beats_codeo_home_for_the_role
     t_keychain_unlocked_goes_on
     t_keychain_skipped_off_macos
     t_home_clone_refuses_a_non_home_checkout

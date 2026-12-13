@@ -1337,8 +1337,47 @@ pool_run() {
     return "$rc"
 }
 
+# serve_role: print this host's role in a pool: unconfigured, controller or worker; always succeeds. Read from
+# serve.conf alone, in the serve home (CODEO_SERVE_HOME, else CODEO_HOME, else ~/@CODENAME@; never home_dir, which
+# dies on a git checkout). First match wins: no serve.conf is unconfigured; role=controller or role=worker is that
+# role (any other role= value is ignored); kind=installed or a serve.known_hosts file is a controller; name=local is
+# a controller; any other name= is a worker; with no name, unconfigured. A trailing CR is dropped. Keep in step with
+# codeo-pool.sh.
+serve_role() {
+    local home conf key value role="" kind="" name=""
+    home="${CODEO_SERVE_HOME:-${CODEO_HOME:-${HOME:-/nonexistent}/@CODENAME@}}"
+    conf="$home/serve.conf"
+    if [[ ! -r "$conf" || ! -f "$conf" ]]; then echo unconfigured; return 0; fi
+    while IFS='=' read -r key value || [[ -n "$key" ]]; do
+        value=${value//$'\r'/}
+        key=${key//$'\r'/}
+        case "$key" in
+            role) if [[ -z "$role" && ( "$value" == controller || "$value" == worker ) ]]; then role=$value; fi ;;
+            kind) [[ -n "$kind" ]] || kind=$value ;;
+            name) [[ -n "$name" ]] || name=$value ;;
+        esac
+    done <"$conf"
+    if [[ -n "$role" ]]; then echo "$role"
+    elif [[ "$kind" == installed || -e "$home/serve.known_hosts" ]]; then echo controller
+    elif [[ "$name" == local ]]; then echo controller
+    elif [[ -n "$name" ]]; then echo worker
+    else echo unconfigured
+    fi
+}
+
+# need_not_worker <command>: die unless this host may run <command>: a worker never does, it runs on the controller.
+need_not_worker() {
+    [[ "$(serve_role)" == worker ]] || return 0
+    local name
+    name=$(grep -m1 '^name=' "${CODEO_SERVE_HOME:-${CODEO_HOME:-${HOME:-/nonexistent}/@CODENAME@}}/serve.conf" 2>/dev/null || true)
+    name=${name#name=}
+    name=${name//$'\r'/}
+    die "$1: this host is a worker (${name:-unnamed}); run codeo $1 on the controller"
+}
+
 # cmd_home [--rebuild]: start the home dev container; at most one argument.
 cmd_home() {
+    need_not_worker home
     [[ $# -le 1 ]] || short_usage
     local a
     for a in "$@"; do
@@ -2814,6 +2853,7 @@ cmd_go() {
         esac
     done
     [[ -n "$n" ]] && valid_number "$n" || short_usage
+    need_not_worker go
     keychain_check
     errf=$(mktemp) || go_fail home "could not create a temporary file"
     clone=$(home_clone 2>"$errf") || {
@@ -2939,6 +2979,7 @@ cmd_done() {
         esac
     done
     [[ -n "$n" ]] && valid_number "$n" || short_usage
+    need_not_worker done
     keychain_check
     clone=$(home_clone)
     root=$(plugin_root "$clone")
