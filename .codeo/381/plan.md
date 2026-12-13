@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1, resumed. The plan is approved and written (left unstaged); `overlap.sh` then printed pairs with five other workflows that now have footprints, raised as Q7-Q11, so `## Outcome` stays pending until they are answered. Q1-Q6 are answered (all as recommended; Q6 is *proceed and coordinate* beside #367). The plan is drafted in `.codeo/381/plan-draft.md` and waits for the engineer's approval; once approved it is written to `docs/plans/2026-12-13-docker-cli-plugins-serve-check-381.md`, left unstaged, and the footprint and outcome follow.
+Planned. Q1-Q11 are answered and nothing is open. The plan is written to `docs/plans/2026-12-13-docker-cli-plugins-serve-check-381.md` (unstaged); the next step is `/codeo:implement`.
 
 ## Questions
 
@@ -161,6 +161,25 @@ Proceed and coordinate with #387 (as recommended): different sections of .devcon
 
 - 2026-12-13 — plan approved by the engineer and written to `docs/plans/2026-12-13-docker-cli-plugins-serve-check-381.md` (left unstaged).
 
+
+## Outcome
+
+Plan: `docs/plans/2026-12-13-docker-cli-plugins-serve-check-381.md`, left unstaged for review. Shape: an executable plan under `docs/plans/` (six checkbox tasks, each with its own proof command; no separate reference doc, since there is no standing architectural decision beyond the plan).
+
+**Decisions** (Q1-Q6, all as recommended):
+- `gh` readiness on macOS is read from `hosts.yml` (`$GH_CONFIG_DIR`, else `$XDG_CONFIG_HOME/gh`, else `~/.config/gh`) for a non-empty `oauth_token:`, never from `gh auth status` and never counting a terminal `GH_TOKEN`.
+- `serve check` runs `docker info` under `serve.conf`'s recorded `PATH`, `DOCKER_HOST` and `DOCKER_CONFIG` plus only the four system directories (imitating `sshd`), bounded by `timeout 20`, else `gtimeout 20`, else unbounded, with an inline lookup independent of #367.
+- On macOS `check` also runs `docker buildx version` in that environment and fails with a line naming `codeo serve install` (or the worker's `uninstall`, `remove`, `add` sequence), so installs that still hold a `{}` config learn to refresh.
+- `config.json` gets `cliPluginsExtraDirs` from the candidate directories that exist (`~/.docker/cli-plugins`, Docker Desktop's `cli-plugins` in `/Applications` or `~/Applications`, Homebrew's `/opt/homebrew/lib/docker/cli-plugins`); no `credsStore`; an unrecordable path is skipped with a warning.
+- The macOS behaviour is proved by a new block in `tests/serve-live.sh`, and the last task runs it on the engineer's Mac (`Runs on: the engineer's host`, one neutral command, no shell question).
+- Proceed and coordinate beside #367 (Q6, Q7), #366 (Q8), #373 (Q9), #379 (Q10) and #387 (Q11): the overlaps are the revision stamp and `templates/containers.manifest`, the `cases=( … )` list, one README, and the troubleshooting entry count; whoever merges second re-stamps and recounts.
+
+**Rejected:** parsing `gh auth status` (wording not stable); reusing the terminal's `PATH` for the Docker probe; an unbounded `docker info`; a `buildx` warning only, or no `buildx` check; stub tests alone with no Mac run; a hand-run checklist; sequencing after #367 (it would have saved repeating the timeout lookup).
+
+**Intake questions resolved here:** none. #382's split `check` is already on `main`, so both new checks run on both roles.
+
+**Documentation the plan will change:** `.devcontainer/README.md` (*The keychain over SSH on macOS*, step 6 of *Starting an issue's container from the home container*, *Per platform → macOS*), `docs/troubleshooting.md` (the owner entry, one new entry and its count), `docs/setting-up.md` (what `serve check` prints), and `changelog.d/381.md`. No Mermaid change beyond the diagram in the plan.
+
 ### Footprint
 
 ```
@@ -170,12 +189,10 @@ exclusive:  none
 sequenced:  beside #367 — both change codeo-serve.sh, templates/containers.manifest and tests/serve.test.sh (Q6, Q7); beside #366 — codeo-serve.sh and templates/containers.manifest, shellcheck (Q8); beside #373 — docs/troubleshooting.md, entry count (Q9); beside #379 — .devcontainer/README.md, templates/containers.manifest (Q10); beside #387 — .devcontainer/README.md, templates/containers.manifest (Q11)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
 
 ## Log
 
 - 2026-12-13 — Q1-Q6 raised · cost: codeo 1.1.1 · 2m · fable-5-2 83k in + 798k cached / 6k out · time: model 1m26s · tools 0m09s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m35s · on linux-x86_64
 - 2026-12-13 — answers taken, draft written and presented for approval · cost: codeo 1.1.1 · 12m · fable-5-2 101k in + 1.1M cached / 14k out · sonnet-5-5 157k in + 1.7M cached / 31k out · time: model 5m56s · tools 0m14s · network 0m00s · engineer 5m46s · idle 0m00s · wall 11m56s · on linux-x86_64
 - 2026-12-13 — plan approved and written; Q7-Q11 raised · cost: codeo 1.1.1 · 14m · fable-5-2 101k in + 1.1M cached / 14k out · sonnet-5-5 163k in + 2.6M cached / 37k out · time: model 6m18s · tools 0m47s · network 0m00s · engineer 7m00s · idle 0m00s · wall 14m05s · on linux-x86_64
+- 2026-12-13 — planned: docs/plans/2026-12-13-docker-cli-plugins-serve-check-381.md · cost: codeo 1.1.1 · 17m · fable-5-2 101k in + 1.1M cached / 14k out · sonnet-5-5 167k in + 3.1M cached / 41k out · time: model 6m49s · tools 1m00s · network 0m00s · engineer 9m25s · idle 0m00s · wall 17m14s · on linux-x86_64
