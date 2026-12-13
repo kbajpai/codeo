@@ -650,14 +650,15 @@ t_check_on_a_worker_without_a_name() {
     printf 'owner=tester\nrole=worker\n' >"$scratch/ihome/serve.conf"
     inst check
     [[ "$rc" == 1 && "$out" == *"serve.conf name: missing; run codeo serve add from the controller"* ]] || fail "rc=$rc out=$out"
+    [[ "$out" == *"role: worker (unnamed)"* ]] || fail "role line: $out"
 }
 
 t_check_on_a_worker_with_another_login() {
     worker_fixture box1 AAAAPOOLKEY1
-    sed -i 's/^owner=.*/owner=alice/' "$scratch/ihome/serve.conf"
+    sed 's/^owner=.*/owner=alice/' "$scratch/ihome/serve.conf" >"$scratch/ihome/serve.conf.tmp" && mv "$scratch/ihome/serve.conf.tmp" "$scratch/ihome/serve.conf"
     inst check
     [[ "$rc" == 1 && "$out" == *"serve.conf login: records alice but gh says tester; run codeo serve uninstall here, then codeo serve add from the controller"* ]] || fail "rc=$rc out=$out"
-    sed -i '/^owner=/d' "$scratch/ihome/serve.conf"
+    sed '/^owner=/d' "$scratch/ihome/serve.conf" >"$scratch/ihome/serve.conf.tmp" && mv "$scratch/ihome/serve.conf.tmp" "$scratch/ihome/serve.conf"
     inst check
     [[ "$rc" == 1 && "$out" == *"serve.conf login: no login recorded; run codeo serve add from the controller"* ]] || fail "no login: rc=$rc out=$out"
 }
@@ -1272,11 +1273,11 @@ t_start_reaches_the_launcher_with_the_recorded_login() {
 t_check_fails_when_login_changed() {
     inst_reset
     inst install
-    sed -i 's/^owner=.*/owner=alice/' "$scratch/ihome/serve.conf"
+    sed 's/^owner=.*/owner=alice/' "$scratch/ihome/serve.conf" >"$scratch/ihome/serve.conf.tmp" && mv "$scratch/ihome/serve.conf.tmp" "$scratch/ihome/serve.conf"
     inst check
     [[ "$rc" != 0 ]] || fail "check passed: $out"
     [[ "$out" == *alice* && "$out" == *tester* ]] || fail "check did not name both logins: $out"
-    sed -i '/^owner=/d' "$scratch/ihome/serve.conf"
+    sed '/^owner=/d' "$scratch/ihome/serve.conf" >"$scratch/ihome/serve.conf.tmp" && mv "$scratch/ihome/serve.conf.tmp" "$scratch/ihome/serve.conf"
     inst check
     [[ "$rc" != 0 && "$out" == *"no login recorded"* ]] || fail "no record: rc=$rc out=$out"
 }

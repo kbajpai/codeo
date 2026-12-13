@@ -1029,7 +1029,7 @@ cmd_check() {
     if [[ "$role" == worker ]]; then
         n=$(conf_value name)
         n=${n//$'\r'/}
-        if [[ -n "$n" ]]; then echo "role: worker ($n)"; else echo "role: worker"; fi
+        if [[ -n "$n" ]]; then echo "role: worker ($n)"; else echo "role: worker (unnamed)"; fi
     else
         echo "role: $role"
     fi
