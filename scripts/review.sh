@@ -417,6 +417,49 @@ unusable_detail() {
     echo "${text:0:300}"
 }
 
+# log_stream <file>: the file redacted, then cut at 65536 bytes, with the count of bytes cut.
+log_stream() {
+    local red total
+    red=$(redact_text < "$1") || return 1
+    total=$(printf '%s' "$red" | wc -c | tr -d ' ')
+    printf '%s' "$red" | head -c 65536
+    printf '\n'
+    if [[ $total -gt 65536 ]]; then
+        printf '[cut: %s more bytes]\n' "$((total - 65536))"
+    fi
+}
+
+# write_unusable_log <exit-code> <point> <detail> <stdout-file> <stderr-file>: keeps agy's two streams, redacted and each
+# cut at 65536 bytes, in a new mode-600 file under ${TMPDIR:-/tmp}; prints its path, or `not kept (<why>)`. Always returns 0.
+write_unusable_log() {
+    local rc=$1 point=$2 detail=$3 dir=${TMPDIR:-/tmp} path why
+    path=$(mktemp "${dir%/}/codeo-agy-unusable.XXXXXX" 2>&1) || {
+        why=${path%%$'\n'*}
+        why=${why//[^[:print:]]/ }
+        echo "not kept (${why:0:200})"
+        return 0
+    }
+    if why=$(
+        {
+            printf 'codeo agy diagnostic log — %s — point %s — agy exit %s\n' "$(date -u '+%Y-%m-%d %H:%M:%SZ')" "$point" "$rc"
+            printf 'cause: %s\n' "$detail"
+            printf 'The text below is redacted, and each stream is cut at 65536 bytes.\n'
+            printf '== stdout ==\n'
+            log_stream "$4"
+            printf '== stderr ==\n'
+            log_stream "$5"
+        } 2>&1 > "$path"
+    ); then
+        echo "$path"
+    else
+        rm -f -- "$path"
+        why=${why%%$'\n'*}
+        why=${why//[^[:print:]]/ }
+        echo "not kept (${why:0:200})"
+    fi
+    return 0
+}
+
 # agy_failure_detail <cause> <exit-code> <stdout-file> <stderr-file>: the text after the dash.
 agy_failure_detail() {
     local cause=$1 rc=$2 text
@@ -802,6 +845,9 @@ run() {
     fi
     cause=$(agy_failure_cause "$rc" "$out_file" "$err_file")
     detail=$(agy_failure_detail "$cause" "$rc" "$out_file" "$err_file")
+    if [[ $cause == "unusable output" ]]; then
+        detail="$detail; log: $(write_unusable_log "$rc" "$point" "$detail" "$out_file" "$err_file")"
+    fi
     echo "codeo: agy not run: $cause — $detail" >&2
     case "$cause" in
         "not installed") exit 10 ;;
