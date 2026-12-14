@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 10
+# codeo-template: 14
 # Records an issue's branch, containers, images, volumes and sandboxes, and their removal, in ONE
 # comment on the issue (found by its hidden marker, created once, then edited). Bash 3.2 and
 # macOS portable; needs only `gh` (api, --paginate, --jq, -F body=@file, -X PATCH, -X DELETE), `hostname`,
@@ -313,18 +313,18 @@ load() {
 # row of that kind, name and host; for mark no active row of that kind and name (on this host unless a
 # branch) is left. It is a check of the effect, not of the bytes, so a later writer that merged our row
 # keeps it true. `wrote` is 1 once this run has written the comment.
-eff_cmd=; eff_kind=; eff_name=; eff_host=; eff_status=
+eff_cmd=; eff_kind=; eff_name=; eff_host=
 eff_line=; eff_before=0
 wrote=0
 effect_present() {
-    local r k nm h s c rm found=0 l n=0
+    local r k nm h s c found=0 l n=0
     if [[ $eff_cmd == override ]]; then
         while IFS= read -r l || [[ -n $l ]]; do [[ ${l%$'\r'} == "$eff_line" ]] && n=$((n + 1)); done <<< "$tail_text"
         [[ $n -gt $eff_before ]]
         return
     fi
     for r in ${rows[@]+"${rows[@]}"}; do
-        IFS='|' read -r k nm h s c rm <<< "$r"
+        IFS='|' read -r k nm h s c _ <<< "$r"
         [[ $k == "$eff_kind" && $nm == "$eff_name" ]] || continue
         case $eff_cmd in
             add) [[ $h == "$eff_host" && $s == active ]] && found=1 ;;
@@ -402,7 +402,7 @@ valid_num() { case $1 in ''|*[!0-9]*) return 1 ;; esac; return 0; }
 
 cmd_add() {
     [[ $# -eq 3 ]] || usage
-    local n=$1 kind=$2 name=$3 host= created row r k nm h s c rm hint
+    local n=$1 kind=$2 name=$3 host= created row r k nm h s c hint
     valid_num "$n" && valid_kind "$kind" && valid_text "$name" || usage
     [[ $kind == branch ]] || host=$(this_host)
     created=$(now)
@@ -416,7 +416,7 @@ cmd_add() {
         load "$n" "$hint"
         dup=0
         for r in ${rows[@]+"${rows[@]}"}; do
-            IFS='|' read -r k nm h s c rm <<< "$r"
+            IFS='|' read -r k nm h s c _ <<< "$r"
             if [[ $k == "$kind" && $nm == "$name" && $h == "$host" && $s == active ]]; then dup=1; fi
         done
         [[ $dup -eq 0 ]] || return 0
@@ -429,7 +429,7 @@ cmd_add() {
 
 cmd_mark() {
     [[ $# -eq 4 ]] || usage
-    local n=$1 kind=$2 name=$3 status=$4 host mhost removed r k nm h s c rm changed=0 i=0 hint note
+    local n=$1 kind=$2 name=$3 status=$4 host mhost removed r k nm h s c changed=0 i=0 hint note
     valid_num "$n" && valid_kind "$kind" && valid_text "$name" || usage
     case $status in
         removed) ;;
@@ -441,14 +441,14 @@ cmd_mark() {
     hint="set $kind \`$name\` to $status ($removed) in the tracking comment by hand"
     local attempt=0 rc
     note="track: no active $kind $name row on $host in #$n's tracking comment; nothing changed"
-    eff_cmd=mark; eff_kind=$kind; eff_name=$name; eff_host=$host; eff_status=$status
+    eff_cmd=mark; eff_kind=$kind; eff_name=$name; eff_host=$host
     while [[ $attempt -lt $max_attempts ]]; do
         attempt=$((attempt + 1))
         changed=0; i=0
         load "$n" "$hint"
         [[ -n $cid ]] || { printf '%s\n' "$note"; return 0; }
         for r in ${rows[@]+"${rows[@]}"}; do
-            IFS='|' read -r k nm h s c rm <<< "$r"
+            IFS='|' read -r k nm h s c _ <<< "$r"
             if [[ $k == "$kind" && $nm == "$name" && $s == active ]] && { [[ $kind == branch ]] || [[ $h == "$host" || $h == "$mhost" ]]; }; then
                 rows[$i]="$k|$nm|$h|$status|$c|$removed"
                 changed=1
@@ -465,7 +465,7 @@ cmd_mark() {
 
 cmd_confirm() {
     [[ $# -ge 1 ]] || usage
-    local n=$1 yes=0 local_text= lines= r k nm h s c rm ans body
+    local n=$1 yes=0 local_text= lines= r k nm h s c ans body
     shift
     valid_num "$n" || usage
     while [[ $# -gt 0 ]]; do
@@ -478,7 +478,7 @@ cmd_confirm() {
     slug=; cid=
     if slug=$(repo_slug) && find_comment "$n" && { [[ -z $cid ]] || { body=$(read_body "$cid") && { parse_body "$body"; [[ $? -eq 0 ]]; }; }; }; then
         for r in ${rows[@]+"${rows[@]}"}; do
-            IFS='|' read -r k nm h s c rm <<< "$r"
+            IFS='|' read -r k nm h s c _ <<< "$r"
             [[ $s == active && ( $k == container || $k == sandbox ) ]] || continue
             lines="$lines  - $k \`$nm\` on host ${h:-unknown}, created $c, status $s$nl"
         done
@@ -509,10 +509,10 @@ cmd_confirm() {
 cmd_holder() {
     [[ $# -eq 1 ]] || usage
     valid_num "$1" || usage
-    local r k nm h s c rm best= best_c=
+    local r k nm h s c best= best_c=
     load "$1" "see the tracking comment of #$1 by hand"
     for r in ${rows[@]+"${rows[@]}"}; do
-        IFS='|' read -r k nm h s c rm <<< "$r"
+        IFS='|' read -r k nm h s c _ <<< "$r"
         [[ $k == container && $s == active ]] || continue
         if [[ -z $best_c || ! $c < $best_c ]]; then best=$h; best_c=$c; fi
     done

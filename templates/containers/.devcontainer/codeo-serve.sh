@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 52
+# codeo-template: 53
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -257,7 +257,9 @@ cleanup_exit() {
 # lock is checked to be the stale one still (not a live lock another request made in between) before it is removed.
 # start_lock is set only once this request made the lock and wrote its pid, so no request releases a lock it does not own.
 take_start_lock() {
-    local lock="$(serve_home)/.start-$1.lock" holder="" again="" i nap=${CODEO_SERVE_LOCK_SLEEP:-1} moved="$(serve_home)/.start-$1.lock.stale.$$"
+    local lock holder="" again="" i nap=${CODEO_SERVE_LOCK_SLEEP:-1} moved
+    lock="$(serve_home)/.start-$1.lock"
+    moved="$(serve_home)/.start-$1.lock.stale.$$"
     [[ "$nap" =~ ^[0-9]+$ ]] || nap=1
     nap=$((10#$nap))
     if ! mkdir "$lock" 2>/dev/null; then
@@ -444,7 +446,7 @@ inspect_state() {
 # legacy @CODENAME@-<N> when its owner label is the caller's): missing, stopped or running (with its lock), or docker
 # unavailable when docker cannot answer (a stopped daemon, no docker on the PATH): that is not "missing".
 do_status() {
-    local name cand mine rc
+    local name cand rc
     apply_host_env
     name=$(serve_name "$1")
     for cand in "$name" "@CODENAME@-$1"; do
