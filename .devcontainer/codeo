@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 95
+# codeo-template: 96
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -182,7 +182,7 @@ ENVIRONMENT
   CODEO_SBX_IMAGE   a file holding the one-line image pin a sandbox starts from
   CODEO_HOME_CLONE  the home checkout codeo go and codeo done work in
   CODEO_CODE        the VS Code program codeo open runs, instead of code
-  CODEO_SSH_HOST    the host name VS Code reaches this machine by; codeo open uses it only in an SSH session, where it is required
+  CODEO_SSH_HOST    the host name VS Code reaches this machine by; codeo open uses it only in an SSH session, where it must be set whenever a VS Code program is found
   CODEO_ROOT        the installed plugin's directory (it holds scripts/lock.sh); codeo update reads it for the plugin version
 
 EXAMPLES
@@ -437,7 +437,8 @@ EXIT STATUS
   0  success
   1  no container or sandbox codeo-N was found; both a container and a sandbox codeo-N exist and no
      flag picks one; the container is on a pool host, or belongs to another owner; could not ask docker or sbx
-     whether codeo-N exists and no flag names the kind; in an SSH session CODEO_SSH_HOST is not set;
+     whether codeo-N exists and no flag names the kind; in an SSH session CODEO_SSH_HOST is not set or is not a plain host name;
+     no VS Code program was found (after the container is started);
      could not download a script, or could not create CODEO_HOME
   2  usage error
   otherwise the status of the script that ran
@@ -3101,7 +3102,7 @@ When both kinds exist for \fIN\fR, say which with \fB\-\-container\fR or \fB\-\-
 It starts a stopped container, and refuses (exit 1), starting nothing, a container that belongs to another owner or another repository; \fB\-\-override\fR \fIwords\fR acts on another owner's container, as for \fBcodeo shell\fR (not for \fBhome\fR or a sandbox).
 A container on a remote pool host is not supported.
 A container built before images carried a \fBdevcontainer.metadata\fR label opens without its extensions and settings, and \fBcodeo open\fR prints one note naming \fBcodeo issue\fR \fIN\fR \fB\-\-rebuild\fR (\fBcodeo home \-\-rebuild\fR for home).
-In an SSH session (\fBSSH_CONNECTION\fR set) the window opens through Remote\-SSH, to the host \fBCODEO_SSH_HOST\fR names, which is then required.
+In an SSH session (\fBSSH_CONNECTION\fR set) the window opens through Remote\-SSH, to the host \fBCODEO_SSH_HOST\fR names. When a VS Code program is found, \fBCODEO_SSH_HOST\fR must be set and hold only letters, digits, \fB.\fR, \fB_\fR and \fB\-\fR, else \fBcodeo open\fR exits 1 before it starts anything; with no VS Code program it prints the message for attaching by hand and exits 1, after it has started a stopped container and written the window title.
 The VS Code program is \fBCODEO_CODE\fR when set, else \fBcode\fR on the \fBPATH\fR.
 .TP
 \fBcodeo list\fR
@@ -3252,7 +3253,7 @@ The build says which source it used.
 The directory holding the scripts and sandbox clones (default \fB~/codeo\fR).
 .TP
 .B CODEO_OWNER
-Ignored. Your dev containers belong to your GitHub login (\fBgh api user\fR); with no login \fBlist\fR (when \fBdocker\fR is installed and answers), \fBhome\fR, \fBopen\fR, \fBrm\fR, \fBshell\fR, \fBissue\fR, \fBserve install\fR, \fBserve check\fR, \fBserve uninstall\fR, \fBserve add\fR and \fBserve remove\fR print \fBcannot tell who you are: gh could not answer. Sign in with gh auth login; on a macOS host reached over ssh the token must not sit in the locked login keychain (gh auth login \-\-insecure\-storage)\fR (\fBrm\fR and \fBshell\fR do not ask with \fB\-\-sandbox\fR, \fBopen\fR asks only when neither \fB\-\-sandbox\fR nor \fB\-\-container\fR is given, and \fBissue\fR does not ask with \fB\-\-sandbox\fR or when \fBcodeo default sandbox\fR saved the sandbox as the default and \fB\-\-container\fR is not given). \fBhome\fR and \fBshell home\fR, and \fBissue\fR unless it starts a sandbox, print \fBDocker is not available\fR before they ask, when Docker is missing or does not answer. The other serve verbs (hosts, authorize, deauthorize and holds) do not ask, and neither does \fBserve uninstall\fR on a worker with a name. A refusal prints \fBnote: CODEO_OWNER is ignored\fR when it is set.
+Ignored. Your dev containers belong to your GitHub login (\fBgh api user\fR); with no login \fBlist\fR (when \fBdocker\fR is installed and answers), \fBhome\fR, \fBopen\fR, \fBrm\fR, \fBshell\fR, \fBissue\fR, \fBserve install\fR, \fBserve check\fR, \fBserve uninstall\fR, \fBserve add\fR and \fBserve remove\fR print \fBcannot tell who you are: gh could not answer. Sign in with gh auth login; on a macOS host reached over ssh the token must not sit in the locked login keychain (gh auth login \-\-insecure\-storage)\fR (\fBrm\fR and \fBshell\fR do not ask with \fB\-\-sandbox\fR, \fBopen\fR does not ask with \fB\-\-sandbox\fR, and \fBissue\fR does not ask with \fB\-\-sandbox\fR or when \fBcodeo default sandbox\fR saved the sandbox as the default and \fB\-\-container\fR is not given). \fBhome\fR and \fBshell home\fR, and \fBissue\fR unless it starts a sandbox, print \fBDocker is not available\fR before they ask, when Docker is missing or does not answer. The other serve verbs (hosts, authorize, deauthorize and holds) do not ask, and neither does \fBserve uninstall\fR on a worker with a name. A refusal prints \fBnote: CODEO_OWNER is ignored\fR when it is set.
 The login names the containers (\fBcodeo\-\fIowner\fB\-\fIN\fR) and the per-owner \fBgh\fR and \fBgit\fR credential volumes (\fBcodeo\-gh\-\fIowner\fR, \fBcodeo\-git\-\fIowner\fR).
 .TP
 .B CODEO_RAW_URL
@@ -3293,7 +3294,7 @@ The VS Code program \fBcodeo open\fR starts, instead of \fBcode\fR.
 .TP
 .B CODEO_SSH_HOST
 The host name VS Code reaches this machine by.
-\fBcodeo open\fR of a container uses it only in an SSH session, where it is required.
+\fBcodeo open\fR of a container uses it only in an SSH session, where it must be set whenever a VS Code program is found.
 .TP
 .B CODEO_ROOT
 The installed plugin's directory (it holds \fBscripts/lock.sh\fR); \fBcodeo update\fR reads it for the plugin version.

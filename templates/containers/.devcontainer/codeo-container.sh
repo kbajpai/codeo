@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 35
+# codeo-template: 36
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -929,7 +929,7 @@ check_ssh_host() {
     [[ -n "${SSH_CONNECTION:-}" ]] || return 0
     [[ -n "${CODEO_SSH_HOST:-}" ]] || die "in an SSH session, set CODEO_SSH_HOST to the name your VS Code uses for this host"
     case "$CODEO_SSH_HOST" in
-        *[!A-Za-z0-9._-]*) die "CODEO_SSH_HOST holds characters a host name does not: use letters, digits, . _ and - only" ;;
+        *[!A-Za-z0-9._-]*) die "CODEO_SSH_HOST holds characters a host name does not: use letters, digits, . _ and - only (a host name from ~/.ssh/config, not user@host)" ;;
     esac
 }
 
