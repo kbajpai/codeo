@@ -1841,6 +1841,82 @@ doctor_skill_runs_the_script_with_the_flag() {
     grep -qF 'Report its output verbatim' "$f" || fail "skill lost the verbatim sentence"
 }
 
+# host-service: a stub home-launch.sh in the scratch project; hs_stub <exit> <stdout> <stderr> writes it and logs each call.
+hs_stub() {
+    mkdir -p .devcontainer/scripts "$work/hs-serve"; : > "$work/in-container"; : > "$work/hs.log"
+    printf '#!/usr/bin/env bash\necho "$*" >> "%s"\n[[ -z %q ]] || printf "%%s\\n" %q\n[[ -z %q ]] || printf "%%s\\n" %q >&2\nexit %s\n' \
+        "$work/hs.log" "$2" "$2" "$3" "$3" "$1" > .devcontainer/scripts/home-launch.sh
+}
+hs_run() { CODEO_DOCKERENV="$work/in-container" CODEO_SERVE_DIR="$work/hs-serve" run "$@"; }
+hs_cleanup() { rm -rf .devcontainer "$work/hs-serve"; }
+
+doctor_host_service_answered_is_ok() {
+    echo "$healthy" > .codeo/config.json
+    hs_stub 0 'mac: serve: ready' ''
+    hs_run
+    grep -qxF 'ok host-service: mac: serve: ready' <<<"$out" || fail "no ok row: $out"
+    grep -qx 'ping' "$work/hs.log" || fail "ping not called: $(cat "$work/hs.log")"
+    hs_cleanup
+}
+
+doctor_host_service_pool_names_hosts_that_did_not_answer() {
+    echo "$healthy" > .codeo/config.json
+    hs_stub 0 'a: serve: ready' 'b: did not answer'
+    hs_run
+    grep -qxF 'ok host-service: a: serve: ready; b: did not answer' <<<"$out" || fail "detail wrong: $out"
+    hs_cleanup
+}
+
+doctor_host_service_silent_is_unverified_not_a_failure() {
+    echo "$healthy" > .codeo/config.json
+    run; local base=$rc
+    hs_stub 3 '' ''
+    hs_run
+    grep -qxF 'ok host-service: no host answered; /codeo:init falls back to the manual start' <<<"$out" || fail "silent row wrong: $out"
+    [[ $rc -eq $base ]] || fail "rc $rc differs from baseline $base"
+    hs_run --markdown
+    grep -qF '| host-service | ⚠️ |' <<<"$out" || fail "no warning mark: $out"
+    hs_cleanup
+}
+
+doctor_host_service_refused_fails() {
+    echo "$healthy" > .codeo/config.json
+    hs_stub 1 '' 'home-launch: bad pool.conf'
+    hs_run
+    grep -qxF 'fail host-service: home-launch: bad pool.conf' <<<"$out" || fail "no fail row: $out"
+    [[ $rc -ne 0 ]] || fail "expected non-zero"
+    hs_cleanup
+}
+
+doctor_host_service_prints_nothing_outside_a_container_or_without_the_serve_directory() {
+    echo "$healthy" > .codeo/config.json
+    hs_stub 0 'mac: serve: ready' ''
+    CODEO_DOCKERENV="$work/absent" CODEO_SERVE_DIR="$work/hs-serve" run
+    ! grep -q ' host-service:' <<<"$out" || fail "row outside a container: $out"
+    CODEO_DOCKERENV="$work/in-container" CODEO_SERVE_DIR="$work/hs-absent" run
+    ! grep -q ' host-service:' <<<"$out" || fail "row without the serve dir: $out"
+    [[ ! -s $work/hs.log ]] || fail "script ran: $(cat "$work/hs.log")"
+    rm .devcontainer/scripts/home-launch.sh
+    hs_run
+    ! grep -q ' host-service:' <<<"$out" || fail "row without the script: $out"
+    hs_cleanup
+}
+
+doctor_host_service_without_timeout_runs_nothing() {
+    echo "$healthy" > .codeo/config.json
+    hs_stub 0 'mac: serve: ready' ''
+    local saved=$PATH; PATH=$(path_without "$work/no-timeouts-hs" timeout gtimeout)
+    hs_run
+    local plain=$out
+    hs_run --markdown
+    local md=$out
+    PATH=$saved
+    grep -qxF 'ok host-service: not checked: no timeout or gtimeout on PATH' <<<"$plain" || fail "row wrong: $plain"
+    [[ ! -s $work/hs.log ]] || fail "script ran without a bound: $(cat "$work/hs.log")"
+    grep -qF '| host-service | ⚠️ |' <<<"$md" || fail "no warning mark: $md"
+    hs_cleanup
+}
+
 # Runs doctor as if in a dev container (a file stands in for /.dockerenv), outside a sandbox.
 tools_run() {
     : > "$work/fake-dockerenv"
@@ -1985,7 +2061,8 @@ for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_al
     doctor_priority_create_command_works_with_a_space_in_the_plugin_path \
     doctor_superpowers_reads_claude_config_dir doctor_superpowers_unreadable_file_under_claude_config_dir_cannot_verify \
     doctor_suites_resolves_the_word_after_env_assignments \
-    doctor_markdown_marks_an_unverified_row doctor_markdown_keeps_an_informational_row_verified; do
+    doctor_markdown_marks_an_unverified_row doctor_markdown_keeps_an_informational_row_verified \
+    doctor_host_service_answered_is_ok doctor_host_service_pool_names_hosts_that_did_not_answer doctor_host_service_silent_is_unverified_not_a_failure doctor_host_service_refused_fails doctor_host_service_prints_nothing_outside_a_container_or_without_the_serve_directory doctor_host_service_without_timeout_runs_nothing; do
     "$c"
 done
 echo "all cases passed"

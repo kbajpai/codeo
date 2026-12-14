@@ -13,7 +13,7 @@
 # Each row is ok, unverified (the check could not prove anything; printed as `ok` in plain text, so the exit status is
 # untouched, and marked ⚠️ in the --markdown table, where ok is ✅ and fail is ❌) or fail.
 #
-# Checks: config, schema, plugin-pin (the running plugin against plugin.ref), plugin-allow (the pin against the default branch's allow-list), codename, config-keys (every key in the config against lib/config-keys.tsv), gh-auth, gh-scopes, board, priority-labels (only when issue.priority is true), ruleset, ruleset-base, ruleset-review, ruleset-bypass, ruleset-branches, ruleset-tags (judged only when plugin.repo names this repository), suites, tools (only in a dev container, and only when the config lists tools), deps, git-identity (user.name and user.email, as git sees them in the project), overlays, superpowers, agy (only when the configured review.agy.command is found or any review.agy.* key is set; informational, always ok: installed or not, signed in or not verified, the model, a warning for a Claude model), wiki (only when wiki.publish is true; informational, always ok: whether the wiki repository answers, from wiki.sh status), containers (only when the project has .devcontainer/ or .sbx/ scripts; tells files older, locally edited, newer than the plugin's templates, or missing), image (inside a container, whether the image was built from the Dockerfile in the clone).
+# Checks: config, schema, plugin-pin (the running plugin against plugin.ref), plugin-allow (the pin against the default branch's allow-list), codename, config-keys (every key in the config against lib/config-keys.tsv), gh-auth, gh-scopes, board, priority-labels (only when issue.priority is true), ruleset, ruleset-base, ruleset-review, ruleset-bypass, ruleset-branches, ruleset-tags (judged only when plugin.repo names this repository), suites, tools (only in a dev container, and only when the config lists tools), deps, git-identity (user.name and user.email, as git sees them in the project), overlays, superpowers, agy (only when the configured review.agy.command is found or any review.agy.* key is set; informational, always ok: installed or not, signed in or not verified, the model, a warning for a Claude model), wiki (only when wiki.publish is true; informational, always ok: whether the wiki repository answers, from wiki.sh status), containers (only when the project has .devcontainer/ or .sbx/ scripts; tells files older, locally edited, newer than the plugin's templates, or missing), host-service (only inside a container whose project has home-launch.sh and a serve directory; whether a host answers, unverified when none does), image (inside a container, whether the image was built from the Dockerfile in the clone).
 # Every GitHub read is `gh api` except the board check's `gh project view`, which is GraphQL-backed; nothing uses the
 # GraphQL-backed `gh issue|pr|run`.
 # The ruleset check reads the effective rules for the base branch from
@@ -946,6 +946,34 @@ if [[ -e $CODEO_PROJECT_ROOT/.devcontainer/codeo-container.sh || -e $CODEO_PROJE
         else
             report ok containers "managed scripts match the templates"
         fi
+    fi
+fi
+
+# host-service: only inside a container (not a sandbox) whose clone ships home-launch.sh and whose serve directory exists.
+# `home-launch.sh ping` asks every configured host (exit 0 when one answers, 3 when no service answers, 1 when refused or
+# misconfigured). Silence is unverified (a sleeping worker is not a broken setup); a refused or malformed configuration fails.
+hs_script="$CODEO_PROJECT_ROOT/.devcontainer/scripts/home-launch.sh"
+if [[ -e ${CODEO_DOCKERENV:-/.dockerenv} || -e ${CODEO_CONTAINERENV:-/run/.containerenv} ]] \
+    && [[ ! -e ${CODEO_SANDBOX_MARK:-${HOME:-}/.codeo-sandbox} && -d ${CODEO_SERVE_DIR:-${HOME:-}/.config/codeo-serve} && -f $hs_script ]]; then
+    hs_bin=$(codeo_timeout_bin)
+    if [[ -z $hs_bin ]]; then
+        report unverified host-service "not checked: no timeout or gtimeout on PATH"
+    else
+        hs_err=$(mktemp)
+        hs_rc=0
+        hs_out=$(CODEO_POOL_TIMEOUT=10 "$hs_bin" 40 bash "$hs_script" ping 2>"$hs_err" </dev/null) || hs_rc=$?
+        hs_errout=$(cat "$hs_err"); rm -f "$hs_err"
+        case $hs_rc in
+            0)
+                hs_all=$hs_out
+                [[ -z $hs_errout ]] || hs_all="${hs_all:+$hs_all$'\n'}$hs_errout"
+                hs_all=${hs_all//$'\n'/; }
+                report ok host-service "$hs_all"
+                ;;
+            3) report unverified host-service "no host answered; /codeo:init falls back to the manual start" ;;
+            124 | 137) report unverified host-service "no answer within 40 s" ;;
+            *) report fail host-service "$(head -n 1 <<<"${hs_errout:-home-launch.sh ping exited $hs_rc}")" ;;
+        esac
     fi
 fi
 
