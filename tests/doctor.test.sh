@@ -1444,30 +1444,46 @@ doctor_plugin_allow_uses_gtimeout_when_timeout_is_absent() {
 }
 
 doctor_wiki_uses_gtimeout_when_timeout_is_absent() {
-    local saved=$PATH tlog="$work/wiki-gtimeout.log"
-    rm -rf "$work/gt"; mkdir -p "$work/gt"; : > "$tlog"
+    local saved=$PATH tlog="$work/wiki-gtimeout.log" wbare="$work/wiki-gt-bare.git"
+    rm -rf "$work/gt" "$wbare"; mkdir -p "$work/gt"; : > "$tlog"
+    git init -q --bare "$wbare"
     ln -s "$plugin_root/tests/fixtures/stub-timeout.sh" "$work/gt/gtimeout"
     jq '.wiki = {publish: true}' <<<"$healthy" > .codeo/config.json
     PATH="$work/gt:$(path_without "$work/no-timeouts-wg" timeout gtimeout)"
-    TIMEOUT_STUB_LOG=$tlog run
+    GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.$wbare.insteadOf" GIT_CONFIG_VALUE_0="https://github.com/acme/widgets.wiki.git" TIMEOUT_STUB_LOG=$tlog run
     PATH=$saved
     grep -q '^gtimeout 40 bash .*/scripts/wiki\.sh status$' "$tlog" || fail "wiki check did not use gtimeout: $(cat "$tlog")"
     ! grep -q '^timeout ' "$tlog" || fail "timeout was called: $(cat "$tlog")"
-    grep -q '^ok wiki: ' <<<"$out" || fail "no ok wiki row: $out"
+    grep -qxF 'ok wiki: reachable' <<<"$out" || fail "no reachable wiki row: $out"
+}
+
+doctor_wiki_runs_without_a_timeout_binary() {
+    local saved=$PATH wbare="$work/wiki-neither-bare.git" p
+    rm -rf "$wbare"; git init -q --bare "$wbare"
+    jq '.wiki = {publish: true}' <<<"$healthy" > .codeo/config.json
+    p=$(path_without "$work/no-timeouts-wn" timeout gtimeout)
+    ! PATH=$p command -v timeout >/dev/null 2>&1 || fail "timeout still on PATH"
+    ! PATH=$p command -v gtimeout >/dev/null 2>&1 || fail "gtimeout still on PATH"
+    PATH=$p
+    GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.$wbare.insteadOf" GIT_CONFIG_VALUE_0="https://github.com/acme/widgets.wiki.git" run
+    PATH=$saved
+    grep -qxF 'ok wiki: reachable' <<<"$out" || fail "no reachable wiki row without a timeout binary: $out"
 }
 
 doctor_bounds_prefer_timeout() {
-    local saved=$PATH tlog="$work/prefer.log"
+    local saved=$PATH tlog="$work/prefer.log" wbare="$work/wiki-prefer-bare.git"
+    rm -rf "$wbare"; git init -q --bare "$wbare"
     plugin_allow_origin_setup
     rm -rf "$work/gt"; mkdir -p "$work/gt"; : > "$tlog"
     ln -s "$plugin_root/tests/fixtures/stub-timeout.sh" "$work/gt/gtimeout"
     ln -s "$plugin_root/tests/fixtures/stub-timeout.sh" "$work/gt/timeout"
     jq '.plugin = {repo: "o/codeo", ref: "v1.0.0"} | .wiki = {publish: true}' <<<"$healthy" > .codeo/config.json
     PATH="$work/gt:$(path_without "$work/no-timeouts-pf" timeout gtimeout)"
-    TIMEOUT_STUB_LOG=$tlog origin_head_unset=1 base_json='{"plugin":{"repo":"o/codeo"}}' run
+    GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.$wbare.insteadOf" GIT_CONFIG_VALUE_0="https://github.com/acme/widgets.wiki.git" TIMEOUT_STUB_LOG=$tlog origin_head_unset=1 base_json='{"plugin":{"repo":"o/codeo"}}' run
     PATH=$saved
     origin_head_unset=""; base_json=""
     git remote remove origin
+    grep -qxF 'ok wiki: reachable' <<<"$out" || fail "no reachable wiki row: $out"
     grep -q '^timeout 20 git ls-remote' "$tlog" || fail "plugin-allow did not use timeout: $(cat "$tlog")"
     grep -q '^timeout 40 bash' "$tlog" || fail "wiki did not use timeout: $(cat "$tlog")"
     ! grep -q '^gtimeout ' "$tlog" || fail "gtimeout was called: $(cat "$tlog")"
@@ -1827,7 +1843,7 @@ for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_al
     doctor_plugin_pin_is_skipped_when_the_config_is_unusable doctor_plugin_pin_cannot_verify_an_unreadable_plugin_version doctor_plugin_pin_cannot_verify_a_development_plugin_version \
     doctor_markdown_has_a_plugin_pin_row \
     doctor_plugin_allow_is_ok_when_not_pinned doctor_plugin_allow_is_ok_for_an_allowed_pin doctor_plugin_allow_fails_a_repo_off_the_base_allow_list \
-    doctor_plugin_allow_fails_when_the_base_config_is_unreadable doctor_plugin_allow_asks_origin_when_origin_head_is_unset doctor_plugin_allow_asks_origin_without_timeout doctor_plugin_allow_uses_gtimeout_when_timeout_is_absent doctor_wiki_uses_gtimeout_when_timeout_is_absent doctor_bounds_prefer_timeout doctor_plugin_allow_fails_when_origin_cannot_say doctor_plugin_allow_fails_a_malformed_plugin_sha doctor_plugin_allow_gives_the_verdicts_in_the_shared_table \
+    doctor_plugin_allow_fails_when_the_base_config_is_unreadable doctor_plugin_allow_asks_origin_when_origin_head_is_unset doctor_plugin_allow_asks_origin_without_timeout doctor_plugin_allow_uses_gtimeout_when_timeout_is_absent doctor_wiki_uses_gtimeout_when_timeout_is_absent doctor_wiki_runs_without_a_timeout_binary doctor_bounds_prefer_timeout doctor_plugin_allow_fails_when_origin_cannot_say doctor_plugin_allow_fails_a_malformed_plugin_sha doctor_plugin_allow_gives_the_verdicts_in_the_shared_table \
     doctor_plugin_allow_fails_a_sha_the_tag_does_not_resolve_to doctor_plugin_allow_cannot_verify_the_sha_when_the_tag_cannot_be_looked_up \
     doctor_markdown_prints_one_row_per_check doctor_markdown_marks_a_failing_check \
     doctor_markdown_keeps_a_pipe_in_one_cell doctor_without_the_flag_is_unchanged doctor_rejects_an_unknown_argument \
