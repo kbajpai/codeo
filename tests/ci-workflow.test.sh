@@ -40,7 +40,7 @@ need_job() {
 
 tests_job_is_an_aggregator_that_always_runs() {
     need_job tests || return 0
-    grep -Eq '^    needs: \[containers, shard\]$' <<<"$b" || fail "tests does not have needs: [containers, shard]"
+    grep -Eq '^    needs: \[containers, shard, shellcheck\]$' <<<"$b" || fail "tests does not have needs: [containers, shard, shellcheck]"
     grep -Eq '^    if: always\(\)$' <<<"$b" || fail "tests does not have if: always()"
     ! grep -q 'continue-on-error' <<<"$b" || fail "tests sets continue-on-error"
 }
@@ -51,6 +51,8 @@ tests_job_requires_every_result_to_be_success() {
     grep -Fq 'needs.shard.result' <<<"$b" || fail "tests does not read needs.shard.result"
     grep -Eq '"\$CONTAINERS" == success' <<<"$b" || fail "tests does not compare \$CONTAINERS to success"
     grep -Eq '"\$SHARDS" == success' <<<"$b" || fail "tests does not compare \$SHARDS to success"
+    grep -Fq 'needs.shellcheck.result' <<<"$b" || fail "tests does not read needs.shellcheck.result"
+    grep -Eq '"\$SHELLCHECK" == success' <<<"$b" || fail "tests does not compare \$SHELLCHECK to success"
 }
 
 containers_job_checks_the_rendered_files() {
@@ -91,9 +93,30 @@ main_checks_ruleset_still_requires_tests() {
         || fail "main-checks.json does not require the context tests"
 }
 
+shellcheck_job_runs_the_pinned_release_with_a_checksum() {
+    local ver pin sha
+    need_job shellcheck || return 0
+    grep -Eq '^    runs-on: ubuntu-latest$' <<<"$b" || fail "shellcheck does not run on ubuntu-latest"
+    ver=$(sed -n 's/^ *SHELLCHECK_VERSION: *//p' <<<"$b")
+    pin=$(bash "$repo/tools/shellcheck.sh" --pin) || pin=""
+    [[ -n $ver && $ver == "$pin" ]] || fail "SHELLCHECK_VERSION '$ver' is not the tools/shellcheck.sh --pin '$pin'"
+    sha=$(sed -n 's/^ *SHELLCHECK_SHA256: *//p' <<<"$b")
+    [[ $sha =~ ^[0-9a-f]{64}$ ]] || fail "SHELLCHECK_SHA256 is not 64 hex digits"
+    grep -Fq 'sha256sum -c' <<<"$b" || fail "shellcheck has no sha256sum -c line"
+    grep -Eq 'run: bash tools/shellcheck\.sh$' <<<"$b" || fail "shellcheck does not run bash tools/shellcheck.sh"
+    ! grep -q 'continue-on-error' <<<"$b" || fail "shellcheck sets continue-on-error"
+}
+
+ruleset_requires_no_new_check() {
+    [[ -f $ruleset ]] || { fail "$ruleset is missing"; return 0; }
+    jq -e '[.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context] | sort == ["qc-verdict", "tests"]' "$ruleset" >/dev/null \
+        || fail "main-checks.json does not require exactly tests and qc-verdict"
+}
+
 cases=(tests_job_is_an_aggregator_that_always_runs tests_job_requires_every_result_to_be_success
     containers_job_checks_the_rendered_files shard_job_is_a_six_way_matrix_of_run_sh
-    every_shard_number_is_listed_once main_checks_ruleset_still_requires_tests)
+    every_shard_number_is_listed_once main_checks_ruleset_still_requires_tests
+    shellcheck_job_runs_the_pinned_release_with_a_checksum ruleset_requires_no_new_check)
 for c in "${cases[@]}"; do
     current=$c
     "$c"
