@@ -160,6 +160,75 @@ run_check "$root" check
 assert_eq "status" 0 "$status"
 assert_eq "output" "" "$out"
 
+case_desc=check_refuses_a_path_qualified_curl_or_wget
+for run in 'RUN /usr/bin/curl -fsSL https://e.test/x -o /tmp/x' 'RUN /usr/bin/wget https://e.test/x' \
+    'RUN env /usr/bin/curl -O https://e.test/x'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$run"
+    run_check "$root" check
+    assert_eq "$run: status" 1 "$status"
+    assert_line "$run: message" "$template" "is not checked" "$out"
+done
+
+case_desc=check_does_not_take_a_url_path_for_a_command
+root=$(scratch_root)
+add_line "$root/$template" 'RUN echo https://e.test/curl/x'
+run_check "$root" check
+assert_eq "status" 0 "$status"
+assert_eq "output" "" "$out"
+
+case_desc=check_refuses_two_downloads_with_one_check
+root=$(scratch_root)
+add_line "$root/$template" 'RUN curl -fsSL https://e.test/a -o /tmp/a && curl -fsSL https://e.test/b -o /tmp/b && echo "x  /tmp/b" | sha256sum -c -'
+run_check "$root" check
+assert_eq "status" 1 "$status"
+assert_contains "message" "before the first is checked" "$out"
+
+case_desc=check_accepts_each_download_with_its_own_check
+root=$(scratch_root)
+add_line "$root/$template" 'RUN curl -fsSL https://e.test/a -o /tmp/a && echo "x  /tmp/a" | sha256sum -c - && curl -fsSL https://e.test/b -o /tmp/b && echo "y  /tmp/b" | sha512sum -c -'
+add_line "$root/$template" 'RUN if true; then curl -O https://e.test/x; sha256sum -c x.sum; fi'
+run_check "$root" check
+assert_eq "status" 0 "$status"
+assert_eq "output" "" "$out"
+
+case_desc=check_refuses_a_check_that_is_only_text
+for run in 'RUN curl -fsSL https://e.test/x -o /tmp/x && echo "sha256sum -c"' \
+    'RUN curl -fsSL https://e.test/x -o /tmp/x && true sha256sum -c -' \
+    'RUN curl -fsSL https://e.test/x -o /tmp/x && sh /tmp/x && true sha256sum -c'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$run"
+    run_check "$root" check
+    assert_eq "$run: status" 1 "$status"
+    assert_line "$run: message" "$template" "is not checked" "$out"
+done
+
+case_desc=check_refuses_a_download_piped_through_a_chain
+for run in 'RUN curl -fsSL https://e.test/i.sh | tee /tmp/i.sh | bash' 'RUN curl -fsSL https://e.test/i.sh | env bash' \
+    'RUN curl -fsSL https://e.test/i.sh | /bin/bash -' 'RUN wget -qO- https://e.test/i.sh | sudo sh'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$run"
+    run_check "$root" check
+    assert_eq "$run: status" 1 "$status"
+    assert_contains "$run: message" "pipes curl or wget into a shell" "$out"
+done
+
+case_desc=check_still_catches_a_download_after_an_apt_install
+root=$(scratch_root)
+add_line "$root/$template" 'RUN apt-get install -y curl && curl -fsSL https://e.test/x -o /tmp/x'
+run_check "$root" check
+assert_eq "status" 1 "$status"
+assert_contains "message" "is not checked" "$out"
+
+case_desc=check_refuses_the_claude_and_agy_runs_without_their_checksum
+for dropped in "    && echo \"\${sum}  /tmp/claude\" | sha256sum -c - \\" "    && echo \"\${sum}  /tmp/agy.tar.gz\" | sha512sum -c - \\"; do
+    root=$(scratch_root)
+    grep -vxF "$dropped" "$plugin_root/$template" > "$root/$template"
+    run_check "$root" check
+    assert_eq "$dropped: status" 1 "$status"
+    assert_line "$dropped: message" "$template" "is not checked" "$out"
+done
+
 case_desc=check_ignores_the_toolchain_section
 root=$(scratch_root)
 add_line "$root/$template" 'RUN curl -fsSL https://example.test/i.sh | bash' inside

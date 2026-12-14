@@ -66,23 +66,106 @@ key_fingerprints() { awk -F: '$1=="pub"{n=1} $1=="fpr"&&n{print $10;n=0}'; }
 faults=0
 fault() { echo "pins: $1: $2"; faults=$((faults + 1)); }
 
+# lead_strip <stage>: sets LEAD to the stage without its leading shell glue: then, else, do, {, (, !, a NAME= assignment
+# prefix and a "$( or $( opener. What is left starts with the command word.
+LEAD=""
+lead_strip() {
+    local s=$1 w rest q1="\"\$(" q2="\$("
+    while :; do
+        s=${s#"${s%%[![:space:]]*}"}
+        read -r w rest <<<"$s" || true
+        case "$w" in
+            then|else|do|'{'|'('|'!') s=$rest; continue ;;
+        esac
+        if [[ $w =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then
+            s=${s#*=}
+            if [[ $s == "$q1"* ]]; then s=${s#"$q1"}; elif [[ $s == "$q2"* ]]; then s=${s#"$q2"}
+            else read -r w rest <<<"$s" || true; s=$rest; fi
+            continue
+        fi
+        if [[ $s == "$q1"* ]]; then s=${s#"$q1"}; continue; fi
+        if [[ $s == "$q2"* ]]; then s=${s#"$q2"}; continue; fi
+        break
+    done
+    LEAD=$s
+}
+
+# is_check <stage>: a command that checks a download: sha256sum or sha512sum with -c, or gpg with --show-keys.
+is_check() {
+    local w rest
+    lead_strip "$1"
+    read -r w rest <<<"$LEAD" || true
+    case "$w" in
+        sha256sum|sha512sum) [[ " $rest " == *" -c "* ]] ;;
+        gpg) [[ " $rest " == *" --show-keys "* ]] ;;
+        *) return 1 ;;
+    esac
+}
+
+# is_shell <stage>: the command word, after sudo, env and its NAME= words, exec, command, time and nice, is a shell.
+is_shell() {
+    local s=$1 w rest stripped=0
+    while :; do
+        read -r w rest <<<"$s" || true
+        case "$w" in
+            sudo|env|exec|command|time|nice) s=$rest; stripped=1; continue ;;
+        esac
+        if [[ $w =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then s=$rest; continue; fi
+        if [[ $stripped -eq 1 && $w == -* ]]; then s=$rest; continue; fi
+        break
+    done
+    case "${w##*/}" in sh|bash|dash|zsh|ash|ksh) return 0 ;; *) return 1 ;; esac
+}
+
+# check_run <rel> <start-line> <instruction>: judges one RUN instruction command by command. It is a text lint, not a
+# shell parser: it cuts at &&, ||, ; and | wherever they stand, so a quoted separator is not seen as quoted. A download
+# (curl or wget as a command word, path-qualified or not; a URL is not one) must be followed by a check before the next
+# download and before the instruction ends; a download piped on to a shell, through any chain, is refused.
+check_run() {
+    local rel=$1 start=$2 text=$3
+    local run_re='(^|[[:space:]"'\''(`=])(/[^[:space:]"'\'']*/)?(curl|wget)([^[:alnum:]_.-]|$)'
+    local apt_re='(apt-get|apt)[[:space:]]+install[^;&|]*' url_re='[A-Za-z][A-Za-z0-9+.-]*://[^[:space:]"'\'';&|]*'
+    local stages=() seps=() cur="" sep="" i c two pending=0 piped=0 k stage
+    while [[ $text =~ $apt_re ]]; do text=${text/"${BASH_REMATCH[0]}"/ }; done
+    while [[ $text =~ $url_re ]]; do text=${text/"${BASH_REMATCH[0]}"/URL}; done
+    for ((i = 0; i < ${#text}; i++)); do
+        c=${text:i:1} two=${text:i:2}
+        if [[ $two == '&&' || $two == '||' ]]; then
+            stages+=("$cur"); seps+=("$sep"); cur="" sep=$two; i=$((i + 1))
+        elif [[ $c == ';' || $c == '|' ]]; then
+            stages+=("$cur"); seps+=("$sep"); cur="" sep=$c
+        else
+            cur+=$c
+        fi
+    done
+    stages+=("$cur"); seps+=("$sep")
+    for k in "${!stages[@]}"; do
+        stage=${stages[k]}
+        [[ ${seps[k]} == '|' ]] || piped=0
+        [[ $stage =~ [^[:space:]] ]] || continue
+        if is_check "$stage"; then
+            pending=0
+        elif [[ $stage =~ $run_re ]]; then
+            if [[ $pending -eq 1 ]]; then
+                fault "$rel" "line $start starts a second download before the first is checked"
+            fi
+            pending=1 piped=1
+        elif [[ $piped -eq 1 && ${seps[k]} == '|' ]] && is_shell "$stage"; then
+            fault "$rel" "line $start pipes curl or wget into a shell"
+        fi
+    done
+    if [[ $pending -eq 1 ]]; then
+        fault "$rel" "line $start downloads with curl or wget and the download is not checked (sha256sum -c, sha512sum -c or gpg --show-keys)"
+    fi
+}
+
 # check_instructions <relative path>: the FROM line and the download rules, on the file outside its toolchain section.
 check_instructions() {
     local rel=$1 line instr="" start=0 n=0 in_section=0 seen_from=0
-    local run_re='(^|[^[:alnum:]_./-])(curl|wget)([^[:alnum:]_.-]|$)' apt_re='(apt-get|apt)[[:space:]]+install[^;&|]*' stripped
-    # curl or wget as a command word anywhere, except as a package name in an apt-get install argument list.
-    local pipe_re='(curl|wget)[^|]*\|[[:space:]]*(sudo[[:space:]]+)?(ba|da|z)?sh([[:space:];&]|$)'
     flush() {
         [[ -n $instr ]] || return 0
-        stripped=$instr
-        while [[ $stripped =~ $apt_re ]]; do stripped=${stripped/"${BASH_REMATCH[0]}"/ }; done
-        if [[ $stripped =~ $run_re ]]; then
-            if [[ $instr =~ $pipe_re ]]; then
-                fault "$rel" "line $start pipes curl or wget into a shell"
-            fi
-            if [[ $instr != *"sha256sum -c"* && $instr != *"sha512sum -c"* && $instr != *"gpg --show-keys"* ]]; then
-                fault "$rel" "line $start downloads with curl or wget and the download is not checked (sha256sum -c, sha512sum -c or gpg --show-keys)"
-            fi
+        if [[ $instr =~ ^[[:space:]]*[Rr][Uu][Nn][[:space:]] ]]; then
+            check_run "$rel" "$start" "${instr#"${BASH_REMATCH[0]}"}"
         fi
         instr=""
     }
