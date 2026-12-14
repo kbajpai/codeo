@@ -4,11 +4,11 @@
 |---|---|
 | Issue | https://github.com/kbajpai/codeo/issues/379 |
 | Branch | `feat/379-make-codeo-open-attach-vs` |
-| Updated | 2026-12-13 |
+| Updated | 2026-12-14 |
 
 ## Where this stands
 
-Round 1 done. Q1-Q6 answered, the plan approved as written and saved as `docs/plans/2026-12-13-codeo-open-attach-vscode-379.md` (unstaged). Nothing is open; the next step is `/codeo:implement`.
+Round 2 (send-back from `qc.md` round 3) in progress: Q7-Q9 are open, and the round-2 draft is at `.codeo/379/plan-draft.md` awaiting approval. Round 1\'s plan stands as written.
 
 ## Questions
 
@@ -64,6 +64,31 @@ Proceed and coordinate with #367: the same mechanical re-stamp resolution in `te
 
 Draft approval (engineer, 2026-12-13): approved as written, including Task 8's `Shell: bash or zsh` and leaving `devcontainer-start.sh` untouched for Issue B.
 
+### Q7 — #381 (`fix/381-preserve-docker-desktop-cli-plugins`, kbajpai, at `qc`, sent back to `/codeo:plan`) also changes `docs/setting-up.md` and `docs/troubleshooting.md`. How do we proceed?
+
+**Why it matters:** QC round 3 (F17) found pages round 1 never named that still describe `codeo open` as sandbox-only; two of them are in #381's footprint. This round changes one sentence in each: the list of commands that stop on a git-checkout `~/<codename>` in `docs/setting-up.md` (near line 119), and the list of commands behind the `codeo-container:` prefix in `docs/troubleshooting.md` (near line 88). #381's edits are in the `serve` entries, so a merge should be clean.
+**Options:** *proceed and coordinate* (recommended: one sentence each, in sections #381 does not touch) · *sequence after #381* · *re-scope* (leave the two pages untrue and file them).
+**Overlap tokens (as `overlap.sh` prints them):** #381 `docs/setting-up.md`, `docs/troubleshooting.md`.
+
+**Answer:**
+
+### Q8 — #373 (`feat/373-review-sh-surface-cause-exit`, kbajpai, at `plan`, waiting for `/codeo:implement`) also changes `docs/troubleshooting.md`. How do we proceed?
+
+**Why it matters:** the same one-sentence edit near line 88 of `docs/troubleshooting.md` as Q7; #373 adds an entry about `review.sh` and (per #381's Q9) counts the page's entries. This round adds no entry, so the count does not move.
+**Options:** *proceed and coordinate* (recommended) · *sequence after #373* · *re-scope*.
+**Overlap tokens (as `overlap.sh` prints them):** #373 `docs/troubleshooting.md`.
+
+**Answer:**
+
+### Q9 — Should this round also change the rebuild note for a container opened with `--override`?
+
+**Why it matters:** QC recorded two non-blocking remarks on the note `codeo open` prints for a container without the metadata label (F14, F21): it suggests `codeo issue <N> --rebuild`, which refuses another owner's container unless `--override` is repeated, and it also prints when `docker inspect` itself fails. Fixing the first means deciding what the note should tell someone who is in another owner's container on an override: rebuild it with `--override`, or ask its owner to. Neither blocks the merge.
+**Options:** *leave both for `/codeo:triage`* (recommended: the draft does this; no behaviour is wrong, only a hint incomplete) · *have the note add `--override "<words>"` when `open` was run with one* · *have the note say to ask the owner to rebuild*.
+
+**Answer:**
+
+**Draft (round 2):** `.codeo/379/plan-draft.md` — two tasks: the pages (with a guard test), and the jq note. Approve, request changes, or reject, together with the answers above.
+
 ## Notes
 
 - 2026-12-13 — Q1-Q4 answered by the engineer in the conversation; copied above. The draft is `.codeo/379/plan-draft.md`. Task 8 is labelled `Shell: bash or zsh` from the machines named in Q2 (a Mac and a Linux host), not asked as a question; correct it at approval if wrong.
@@ -104,3 +129,4 @@ sequenced:  beside #366 — .devcontainer/codeo, templates/containers/.devcontai
 - 2026-12-13 — Q1-Q4 raised; engineering:system-design and engineering:architecture unavailable · cost: codeo 1.1.1 · 3m · fable-5-2 120k in + 1.4M cached / 14k out · sonnet-5-5 40k in + 43k cached / 5k out · time: model 2m53s · tools 0m10s · network 0m00s · engineer 0m00s · idle 0m00s · wall 3m03s · on linux-x86_64
 - 2026-12-13 — Q1-Q4 answered; draft written to .codeo/379/plan-draft.md; Q5-Q6 raised (overlap with #366, #367) · cost: codeo 1.1.1 · 15m · fable-5-2 124k in + 1.5M cached / 15k out · sonnet-5-5 220k in + 1.5M cached / 36k out · time: model 6m42s · tools 0m19s · network 0m00s · engineer 8m07s · idle 0m00s · wall 15m08s · on linux-x86_64
 - 2026-12-13 — planned: docs/plans/2026-12-13-codeo-open-attach-vscode-379.md; engineering:system-design and engineering:architecture unavailable · cost: codeo 1.1.1 · 17m · fable-5-2 124k in + 1.5M cached / 15k out · sonnet-5-5 228k in + 2.9M cached / 43k out · time: model 7m27s · tools 0m32s · network 0m00s · engineer 9m13s · idle 0m00s · wall 17m12s · on linux-x86_64
+- 2026-12-14 — Q7-Q9 raised (round 2, send-back from qc.md round 3); engineering skills not needed (no design choice) · cost: codeo 1.1.1 · 2m · fable-5-2 327k in + 1.7M cached / 9k out · time: model 1m29s · tools 0m13s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m42s · on linux-x86_64
