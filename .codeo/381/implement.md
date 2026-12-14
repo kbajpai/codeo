@@ -9,8 +9,7 @@
 
 ## Where this stands
 
-Round 2 (send-back from qc.md round 1): Tasks 1-4 of `docs/plans/2026-12-14-docker-config-auths-381.md` are built, reviewed and committed (`17ff448`, `62dd50c`, `d8b7bf2`, `e674bd2`, final-review fixes `2e917ae`). The whole-change proof: `bash scripts/containers.sh --check` and `bash tools/man-embed.sh --check` exit 0; `bash tests/run.sh` passes 129 of 130 files (`wiki-fingerprint.test.sh` fails on a wall-clock bound under the parallel run and passes alone). The build (`true`) exits 0. Task 5, `bash tests/serve-live.sh` on the engineer\'s Mac, is not done and is the engineer\'s. Q1 (an overlap with #379 that appeared at the end of the round) is open; the round\'s `## Outcome` waits for it.
-
+Round 2 done (send-back from qc.md round 1): Tasks 1-4 of `docs/plans/2026-12-14-docker-config-auths-381.md` are built, reviewed and committed; the build (`true`) exits 0. Task 5, `bash tests/serve-live.sh` on the engineer\'s Mac, is the engineer\'s and is not done. Nothing is open; next is `/codeo:qc`.
 ## Questions
 
 ### Q1 — Overlap with #379: proceed beside it, sequence after it, or re-scope?
@@ -26,6 +25,7 @@ Round 2 (send-back from qc.md round 1): Tasks 1-4 of `docs/plans/2026-12-14-dock
 **Options:** proceed and coordinate · sequence after #379 · re-scope. **Recommended:** proceed and coordinate (the edits are to different entries; the second to merge re-counts and re-stamps).
 
 **Answer:**
+Proceed and coordinate with #379 (as recommended): different entries on the two pages; the second to merge re-counts and re-stamps.
 
 
 ## Notes
@@ -57,7 +57,36 @@ Round 2 (send-back from qc.md round 1): Tasks 1-4 of `docs/plans/2026-12-14-dock
 
 **Deferred minors** (reviewers' Minor findings, not fixed): Task 1: five cases each repeat `rm -rf "$scratch/hhome" "$scratch/root" "$scratch/h h"`; Task 2: the worker `<fix>` text is asserted only when the host has no system `docker`, a docker exiting 127 reads as not found, `service_path`/`service_docker` still drop an invalid value silently (guarded by `check_docker`), no test pins the worker fix string for a bad recorded value; Task 3: `gh_token_fixture ""` then deleting `hosts.yml` is roundabout, an early failing case skips the `rm` of the `uname`/`buildx_rc` stubs; `check_gh_token` accepts a token for any host and honours the terminal's `GH_CONFIG_DIR`/`XDG_CONFIG_HOME` (a heuristic the plan accepts); Task 4: dangling build cache is not pruned. No `Ruling:` was needed.
 
+### Round 2
+
+2026-12-14
+(send-back from qc.md round 1)
+
+Plan: `docs/plans/2026-12-14-docker-config-auths-381.md`, Tasks 1-4 (Task 5 `Runs on: the engineer's host`, not dispatched). `main` was merged in at the start of the round (#387; one conflict in `templates/containers.manifest`, resolved by keeping this branch's `codeo-serve.sh` row and `main`'s `codeo-track.sh` row; `containers.sh --check` exit 0).
+
+**Built** (one commit per task, each through its own review):
+- Task 1 (`17ff448`): `write_docker_config` always writes `{"auths":{"codeo.invalid":{}}}`, plus `,"cliPluginsExtraDirs":[…]` for the directories that exist; never a `credsStore`. Answers qc F1.
+- Task 2 (`62dd50c`): on macOS, controllers and workers, `codeo serve check` prints `docker config: has auths, so Docker does not ask the keychain` or fails with `docker config: serve.conf records no docker_config`, `… config.json is missing` or `… has no "auths", so Docker may ask the keychain under sshd`, each with the `<fix>`; read-only.
+- Task 3 (`d8b7bf2`): `tests/serve-live.sh` exports the recorded `DOCKER_HOST` for its buildx and build calls, expects `auths` and the `docker config:` line, and fails a precondition when the installed serve script differs from the clone's; the two silent tests print a skip line. Answers qc F9 and F5.
+- Task 4 (`e674bd2`): `.devcontainer/README.md`, `docs/setting-up.md`, `docs/troubleshooting.md` and `changelog.d/381.md`. Answers qc F3, F4.
+- Final-review fixes (`2e917ae`): the live precondition compares `${CODEO_HOME:-$HOME/codeo}/codeo-serve.sh` (the launcher's home), an unrecordable `docker_config` is reported once (a new case), a punctuation slip and history words in the pages. A scoped re-review passed.
+
+**Documentation changed:** `.devcontainer/README.md` (*The keychain over SSH on macOS*, step 7, *Per platform → macOS*), `docs/setting-up.md` (step 3), `docs/troubleshooting.md` (the serve-check entry; the count stays 44), `changelog.d/381.md`.
+
+**Build result:** the `shell` suite's `build` is `true`: exit 0. Not graded here. For the record, the plan's whole-change proof on the final tree: `bash scripts/containers.sh --check` and `bash tools/man-embed.sh --check` exit 0; `bash tests/run.sh` passed 129 of 130 files, and `wiki-fingerprint.test.sh` failed on a wall-clock bound under the parallel run (`fast: want [yes] got [no]`) and passes alone.
+
+**Overlap:** Q1, #379 (`docs/setting-up.md`, `docs/troubleshooting.md`): proceed and coordinate. `main` gained #367 (`.devcontainer/codeo-serve.sh`, `.devcontainer/codeo`) after this round began; `/codeo:qc` merges it, and the second branch to merge re-stamps.
+
+**Deviations from the plan:** none. The plan's footprint covers every changed file (`overlap.sh --outside 381` printed nothing).
+
+**Open for the engineer:** Task 5, `bash tests/serve-live.sh` on the Mac, after copying this branch's `.devcontainer/codeo-serve.sh` to `~/codeo/codeo-serve.sh` (the script's precondition names the `cp`). Acceptance criterion 2 is proved only there; the pages keep round 1's statement of what has run on a real Mac until it does, and Task 5's second step updates it.
+
+**Rulings:** leave `grep -q '"auths"'` as the check's test (a hand-edited `{"auths":{}}` shows a false pass on the line; the live probe's `credsStore` assertion catches a helper), and leave Task 5 to the engineer.
+
+**Deferred minors:** Task 1: the test name `…with_no_plugin_dirs_writes_an_empty_config` says empty. Task 2: a worker-on-macOS `gh` token test's `rc 1` is also satisfied by the `docker config:` failure. Task 3: an unreadable `serve.conf` exits the live probe silently under `pipefail`. Task 4: the unnamed worker's fix sentence is simplified in the pages, `docker buildx:` is printed only once `docker` has answered, and "fails" in the troubleshooting Cause is ambiguous.
+
 ## Log
 
 - 2026-12-14 — implemented: Tasks 1-5 (Task 6 is the engineer's, on a Mac) · cost: codeo 1.1.1 · 118m · sonnet-5-5 995k in + 36.8M cached / 147k out · time: model 80m40s · tools 5m22s · network 0m00s · engineer 32m16s · idle 0m00s · wall 118m18s · on linux-x86_64
 - 2026-12-14 — round 2 built; Q1 raised (overlap with #379) · cost: codeo 1.1.1 · 59m · sonnet-5-5 686k in + 25.5M cached / 93k out · time: model 54m18s · tools 3m52s · network 0m00s · engineer 1m03s · idle 0m00s · wall 59m13s · on linux-x86_64
+- 2026-12-14 — round 2 implemented: Tasks 1-4 (Task 5 is the engineer's, on a Mac) · cost: codeo 1.1.1 · 62m · sonnet-5-5 691k in + 26.5M cached / 97k out · time: model 54m48s · tools 4m07s · network 0m00s · engineer 2m48s · idle 0m00s · wall 61m43s · on linux-x86_64
