@@ -79,8 +79,31 @@ Commits: `d5b5687` (fixes, tests, stamp `codeo-container.sh` 35), `c006f1e` (che
 
 **Still the engineer's.** Plan Task 8 (hand-run VS Code check) as before. Deferred minors from round 1 unchanged, minus the one on `open` with no argument and the one on a bad `CODEO_SSH_HOST`, which are fixed.
 
+### Round 3 — 2026-12-14
+
+(send-back from qc.md round 2)
+
+Base sync: `sync-main.sh` conflicted on `templates/containers.manifest` (origin/main re-stamped `codeo-track.sh` to 12 and `codeo.1` to 40 for #387; this branch had `codeo.1` at 41). Resolved mechanically as the plan's coordination answer says: took the incoming lines, re-embedded the man page, re-rendered the copies and re-stamped; `containers.sh --check` exit 0. Merge commit `81dac40`. `also changed on origin/main` for #387: `.devcontainer/README.md`, `codeo-track.sh` and its template, `docs/home-checkout.md`, `tests/track.test.sh`, the #387 dossier and plan; none touches `open`, the ownership-gate paragraph, or the sections edited here (re-checked: the README merged without a conflict).
+
+Checked each finding against the code before touching it. F10 and F11 hold (confirmed `cmd_open` calls `need_login` unless `--sandbox`, and `ready_container` applies `owner_gate`, so `codeo open` refuses an unlabelled container like `shell`). F12, F13 and F15 hold. F14 is not taken: the note suggests the plain rebuild, and what a rebuild of another owner's container needs is for the engineer to say; recorded as a deferred minor.
+
+- **F10 (blocking)** — three statements (README **The ownership gate**, the man text, and its embedded copy in `codeo`) now read "`open` does not ask with `--sandbox`", and `open` joins `rm`, `shell` and `issue` in "these four except with `--sandbox`".
+- **F11 (blocking)** — the README list of commands that refuse a container with no `codeo.owner` label now includes `codeo open`.
+- **F12** — the `codeo open` exit-1 list in the help names an invalid `CODEO_SSH_HOST` and the no-CLI fallback; `CODEO_SSH_HOST` is "required" nowhere: it "must be set whenever a VS Code program is found" in the help, the man page and the README (the README row, the section bullet and the help line).
+- **F13** — the README bullet on the no-CLI exit and the man page say it exits 1 after a stopped container is started, any `--override` recorded and the window title written.
+- **F15** — the `CODEO_SSH_HOST` error says to use a host name from `~/.ssh/config`, not `user@host`. The dangling-image remark is cosmetic and left.
+
+Commits: `81dac40` (merge), `e2a586a` (docs, the one code string in `codeo-container.sh`, stamps `codeo` 96, `codeo.1` 42, `codeo-container.sh` 36, copies re-rendered).
+
+**Build.** The `shell` suite's `build` is `true`: nothing to build. `bash scripts/containers.sh --check` exit 0. Targeted files `codeo-help`, `cmd-mode`, `codeo-command`, the man-page test, `template-manifest`, `containers` and `devcontainer` each print `all cases passed`.
+
+**Whole suite (a regression check, not a grade).** `bash tests/run.sh` fails only `wiki-fingerprint.test.sh`, the F7 timing case, as in every earlier full run.
+
+**Deferred minors** (recorded for QC, unchanged): F14; the dangling unlabelled image; no positive test that a remote-export build gets the label; jq's stderr dropped from the note; `remoteUser` null when absent; the un-narrowed `build -t` grep in `crlf_dockerfile_hashes_like_lf`; no test for the other-repo refusal of `open` or `open N --override` on a sandbox. Plan Task 8 remains the engineer's.
+
 ## Log
 
 - 2026-12-13 — Q1-Q2 raised · cost: codeo 1.1.1 · 1m · sonnet-5-5 18k in + 879k cached / 3k out · time: model 0m06s · tools 0m25s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m31s · on linux-x86_64
 - 2026-12-14 — implemented Tasks 1-7 (Task 8 is the engineer's hand-run check) · cost: codeo 1.1.1 · 69m · sonnet-5-5 607k in + 18.4M cached / 91k out · time: model 50m45s · tools 14m44s · network 0m00s · engineer 3m46s · idle 0m00s · wall 69m15s · on linux-x86_64
 - 2026-12-14 — round 2: qc round 1 findings F1-F5, F9 fixed · cost: codeo 1.1.1 · 35m · sonnet-5-5 179k in + 3.8M cached / 14k out · time: model 17m42s · tools 17m40s · network 0m00s · engineer 0m00s · idle 0m00s · wall 35m22s · on linux-x86_64
+- 2026-12-14 — round 3: qc round 2 findings F10-F13, F15 fixed; origin/main merged · cost: codeo 1.1.1 · 29m · sonnet-5-5 27k in + 3.4M cached / 8k out · time: model 12m19s · tools 16m14s · network 0m00s · engineer 0m00s · idle 0m00s · wall 28m33s · on linux-x86_64
