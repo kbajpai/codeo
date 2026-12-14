@@ -577,6 +577,11 @@ STUB
 # $d/clone, so the plugin-root stubs answer as they do in clone mode.
 done_container_setup() {
     done_setup "$1"
+    done_container_stubs
+}
+
+# done_container_stubs: turn a done_setup host into one whose home is the container (the part done_container_setup adds).
+done_container_stubs() {
     unset CODEO_HOME_CLONE
     printf 'codeo-alice-5\ncodeo-alice-home\n' >"$cm_dir/psnames"
     cat >"$cm_home/codeo-container.sh" <<'STUB'

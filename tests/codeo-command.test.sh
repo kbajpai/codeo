@@ -1269,7 +1269,7 @@ t_home_clone_env_wins_over_cwd() {
     pushd "$cm_dir/cwd" >/dev/null
     cm_run go 5
     popd >/dev/null
-    grep -qF "$cm_dir/cwd is not a codeo home checkout (its role is stray)" <<<"$cm_err" || fail "cwd not used: $cm_err"
+    [[ "$cm_err" == "codeo: go: home: no home container and no home checkout: "* ]] || fail "cwd not checked: $cm_err"
 }
 
 t_bad_arguments_are_usage_before_the_keychain() {

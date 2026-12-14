@@ -2833,27 +2833,6 @@ keychain_check() {
         die "the login keychain is locked, and claude and docker read it; unlock it, then run this again: security -v unlock-keychain ~/Library/Keychains/login.keychain-db"
 }
 
-# home_clone: print the absolute path of the home clone ($CODEO_HOME_CLONE, else $PWD); die unless its role is home.
-# In $(home_clone) the die ends only the subshell, so callers assign the result.
-home_clone() {
-    local c=${CODEO_HOME_CLONE:-$PWD} role
-    role=$(bash "$c/.devcontainer/scripts/role.sh" "$c" 2>/dev/null) || role=unknown
-    [[ "$role" == home ]] ||
-        die "$c is not a codeo home checkout (its role is ${role:-unknown}); run this in your codeo-home clone or set CODEO_HOME_CLONE"
-    printf '%s\n' "$c"
-}
-
-# plugin_root <clone>: print the installed plugin root, as the clone's codeo-root.sh finds it.
-plugin_root() {
-    local out errf msg rc=0
-    errf=$(mktemp) || die "could not create a temporary file"
-    out=$(cd "$1" && bash .devcontainer/scripts/codeo-root.sh 2>"$errf") || rc=$?
-    msg=$(<"$errf")
-    rm -f "$errf"
-    [[ $rc -eq 0 ]] || die "${msg:-${out:-codeo-root: no output}}"
-    printf '%s\n' "$out"
-}
-
 # home_pick: choose where the project's scripts run. Sets hm_mode (clone or container) and, for a clone, hm_clone
 # (absolute path), and returns 0; or returns 1 with hm_err set to the one-line reason. It never calls die, so go
 # can word the reason as one of its steps. Order: CODEO_HOME_CLONE (must be a home checkout); else the home
@@ -2909,7 +2888,8 @@ home_root() {
     out=$(home_exec bash .devcontainer/scripts/codeo-root.sh 2>"$errf") || rc=$?
     msg=$(<"$errf")
     rm -f "$errf"
-    [[ $rc -eq 0 ]] || die "${msg:-${out:-codeo-root: no output}}"
+    msg=${msg:-${out:-codeo-root: no output}}
+    [[ $rc -eq 0 ]] || die "${msg#codeo: }"
     printf '%s\n' "$out"
 }
 
@@ -2934,13 +2914,52 @@ go_branches() {
     printf '%s\n' "$out"
 }
 
-# cmd_go <N> [--container|--sandbox] [--yes]: start issue N and open its container from the home clone, in
-# steps (keychain, home, branch, board, init, verify, container); a failed step prints "go: <step>: <reason>"
-# (and, for init and verify, the run's result text) and the later steps do not run.
-# Prints "container: <name>" ("sandbox:" for a sandbox) and "branch: <branch>"; the name is the one codeo found.
+# go_start_container <N> <branch> <yes> <kind>: start issue N's container or sandbox and set go_host (the pool host's
+# name, or local) and go_name. A sandbox, and a container where home-launch.sh has no service (exit 3), start through
+# codeo issue on this machine; a container where it answers is started by it on the host it picks. Any other status
+# stops go at the container step.
+go_start_container() {
+    local n=$1 branch=$2 yes=$3 kind=$4 out errf rc=0 line reason
+    local -a issue_args=(issue "$n" "$branch")
+    [[ -z "$kind_flag" ]] || issue_args+=("--$kind_flag")
+    [[ -z "$yes" ]] || issue_args+=(--yes)
+    go_host=local go_name=""
+    if [[ "$kind" == container ]]; then
+        errf=$(mktemp) || go_fail container "could not create a temporary file"
+        out=$(home_exec bash .devcontainer/scripts/home-launch.sh start "$n" "$branch" 2>"$errf") || rc=$?
+        cat "$errf" >&2
+        if [[ $rc -eq 0 ]]; then
+            line=$(grep -h -m1 '^home-launch: started on ' <<<"$out"$'\n'"$(<"$errf")") || line=""
+            rm -f "$errf"
+            go_host=${line#home-launch: started on }
+            [[ -n "$line" && -n "$go_host" ]] || go_fail container "home-launch.sh did not say where it started the container; the branch is pushed: retry with codeo issue $n $branch"
+            go_name=$(container_name "$n") || exit 1
+            return 0
+        fi
+        if [[ $rc -ne 3 ]]; then
+            reason=$(grep -h -E '^(home-launch|serve):' <<<"$out"$'\n'"$(<"$errf")" | tail -n 1) || reason=""
+            rm -f "$errf"
+            go_fail container "${reason:-home-launch.sh exited $rc}; the branch is pushed: retry with codeo issue $n $branch"
+        fi
+        rm -f "$errf"
+    fi
+    "$BASH" "${BASH_SOURCE[0]}" "${issue_args[@]}" >&2 || go_fail container "codeo ${issue_args[*]} failed; the branch is pushed: retry with codeo ${issue_args[*]}"
+    if [[ "$kind" == container ]]; then
+        go_name=$(find_container "$n") || go_fail container "the container started; see the line above; the branch is pushed, run codeo go $n again"
+    else
+        go_name=codeo-$n
+    fi
+}
+
+# cmd_go <N> [--container|--sandbox] [--yes]: start issue N and open its container, running the project's scripts in
+# the home (home_pick), in steps (keychain, home, branch, board, leases, init, verify, container); a failed step prints
+# "go: <step>: <reason>" (and, for init and verify, the run's result text) and the later steps do not run. Only a
+# Ready card starts; init runs with CODEO_LAUNCH=caller, so the container is started here by go_start_container.
+# Prints "container: <name>" ("sandbox:" for a sandbox), "branch: <branch>" and "host: <name>" (local, or the pool
+# host); everything else goes to stderr.
 cmd_go() {
-    local n="" arg yes="" clone root dir out rc status ready backlog result branch errf berr kind name
-    local -a found=() issue_args=()
+    local n="" arg yes="" root dir out rc status ready result branch errf berr kind row state res issue
+    local -a found=()
     kind_flag=""
     for arg in "$@"; do
         case "$arg" in
@@ -2953,13 +2972,9 @@ cmd_go() {
     [[ -n "$n" ]] && valid_number "$n" || short_usage
     need_not_worker go
     keychain_check
+    home_pick || go_fail home "${hm_err}"
     errf=$(mktemp) || go_fail home "could not create a temporary file"
-    clone=$(home_clone 2>"$errf") || {
-        out=$(<"$errf")
-        rm -f "$errf"
-        go_fail home "${out#codeo: }"
-    }
-    root=$(plugin_root "$clone" 2>"$errf") || {
+    root=$(home_root 2>"$errf") || {
         out=$(<"$errf")
         rm -f "$errf"
         go_fail home "${out#codeo: }"
@@ -2972,17 +2987,22 @@ cmd_go() {
     rm -f "$errf"
     mkdir -p "$dir" 2>/dev/null || go_fail home "could not create $dir"
     command -v jq >/dev/null 2>&1 || go_fail home "jq is not installed"
-    command -v claude >/dev/null 2>&1 || go_fail home "claude is not installed"
+    if ! home_exec bash -c 'command -v claude' >/dev/null 2>&1; then
+        if [[ "$hm_mode" == container ]]; then
+            go_fail home "claude is not installed in the home container; run codeo home --rebuild"
+        fi
+        go_fail home "claude is not installed"
+    fi
 
     out=$(go_branches "$n" branch) || exit 1
     if [[ -n "$out" ]]; then
         mapfile -t found <<<"$out"
-        go_fail branch "#$n already has ${found[*]}; for a lost container run: codeo issue $n ${found[0]}; for a stashed workflow run /codeo:init #$n in $clone"
+        go_fail branch "#$n already has ${found[*]}; for a lost container run: codeo issue $n ${found[0]}; for a stashed workflow run /codeo:init #$n in ${hm_clone:-the home container}"
     fi
 
     rc=0
     berr=$(mktemp) || go_fail board "could not create a temporary file"
-    status=$(cd "$clone" && bash "$root/scripts/board.sh" status "$n" 2>"$berr" </dev/null) || rc=$?
+    status=$(home_exec bash "$root/scripts/board.sh" status "$n" 2>"$berr") || rc=$?
     status=${status%%$'\n'*}
     if [[ $rc -eq 3 ]]; then
         rm -f "$berr"
@@ -2993,49 +3013,60 @@ cmd_go() {
         go_fail board "could not read the card of #$n: ${status:-${out:-board.sh exited $rc}}"
     else
         rm -f "$berr"
-        ready=$(cd "$clone" && bash "$root/scripts/config.sh" get '.board.statuses.ready // "Ready"' 2>/dev/null </dev/null) || ready=Ready
+        ready=$(home_exec bash "$root/scripts/config.sh" get '.board.statuses.ready // "Ready"' 2>/dev/null) || ready=Ready
         ready=${ready:-Ready}
-        backlog=$(cd "$clone" && bash "$root/scripts/config.sh" get '.board.statuses.backlog // "Backlog"' 2>/dev/null </dev/null) || backlog=Backlog
-        backlog=${backlog:-Backlog}
-        if [[ "$status" == "$ready" ]]; then
-            backlog=""
-        elif [[ "$status" == none || "$status" == unset || "$status" == "$backlog" ]]; then
-            backlog=1
-        else
-            go_fail board "the card of #$n is $status, not $ready or $backlog; nothing started"
-        fi
-        if [[ -n "$backlog" ]]; then
-            rc=0
-            out=$(cd "$clone" && bash "$root/scripts/board.sh" set "$n" ready --from backlog 2>&1 </dev/null) || rc=$?
-            if [[ $rc -eq 4 ]]; then
-                echo "codeo: note: the card of #$n is not in Backlog; it was left where it is" >&2
-            elif [[ $rc -ne 0 ]]; then
-                go_fail board "could not move #$n to Ready: ${out%%$'\n'*}"
-            fi
+        if [[ "$status" != "$ready" ]]; then
+            state=$status
+            [[ "$status" != none ]] || state="not on the board"
+            [[ "$status" != unset ]] || state="without a status"
+            go_fail board "the card of #$n is $state, not $ready; nothing started: run /codeo:triage and mark it Ready"
         fi
     fi
 
+    rc=0
+    errf=$(mktemp) || go_fail leases "could not create a temporary file"
+    res=$(home_exec bash "$root/scripts/intake.sh" lease list --tsv 2>"$errf") || rc=$?
+    if [[ $rc -ne 0 ]]; then
+        out=$(grep -v '^[[:space:]]*$' <<<"$res"$'\n'"$(<"$errf")" | head -n 1) || out=""
+        echo "codeo: note: go: leases: could not read the leases: ${out:-intake.sh exited $rc}" >&2
+    else
+        while IFS=$'\t' read -r state row issue _; do
+            [[ "$issue" != "$n" ]] || continue
+            case "$state" in
+                held) echo "codeo: note: #$issue holds $row" >&2 ;;
+                waiting) echo "codeo: note: #$issue waits for $row" >&2 ;;
+            esac
+        done <<<"$res"
+    fi
+    rm -f "$errf"
+
     errf=$(mktemp) || go_fail init "could not create a temporary file"
     rc=0
-    out=$(cd "$clone" && claude -p "/codeo:init #$n --approved" --output-format json --permission-prompts none \
-        --allowedTools Skill Read Glob Grep Write Edit Bash 2>"$errf" </dev/null) || rc=$?
+    out=$(home_exec env CODEO_LAUNCH=caller claude -p "/codeo:init #$n --approved" --output-format json --permission-prompts none \
+        --allowedTools Skill Read Glob Grep Write Edit Bash 2>"$errf") || rc=$?
     berr=$(grep -v '^[[:space:]]*$' "$errf" | tail -n 1) || berr=""
     rm -f "$errf"
     result=$(jq -r 'if (.result | type) == "string" then .result else "" end' <<<"$out" 2>/dev/null) || result=""
-    [[ $rc -eq 0 ]] || go_fail init "claude exited $rc${berr:+: $berr}" "$result"
-    jq -e . >/dev/null 2>&1 <<<"$out" || go_fail init "claude's output is not JSON"
-    jq -e 'type == "object"' >/dev/null 2>&1 <<<"$out" || go_fail init "claude's output is not a JSON object"
+    go_init_fail() {
+        printf 'codeo: go: init: %s\n' "$1" >&2
+        [[ -z "$result" ]] || sed 's/^/    /' <<<"$result" >&2
+        [[ "$hm_mode" != container ]] || echo "codeo: go: init: if claude is signed out, sign in with codeo shell home" >&2
+        exit 1
+    }
+    [[ $rc -eq 0 ]] || go_init_fail "claude exited $rc${berr:+: $berr}"
+    jq -e . >/dev/null 2>&1 <<<"$out" || go_init_fail "claude's output is not JSON"
+    jq -e 'type == "object"' >/dev/null 2>&1 <<<"$out" || go_init_fail "claude's output is not a JSON object"
     local subtype is_error denied
-    subtype=$(jq -r 'if (.subtype | type) == "string" then .subtype else "" end' <<<"$out") || go_fail init "could not read subtype from claude's output"
-    is_error=$(jq -r 'if .is_error == true then "true" else "false" end' <<<"$out") || go_fail init "could not read is_error from claude's output"
+    subtype=$(jq -r 'if (.subtype | type) == "string" then .subtype else "" end' <<<"$out") || go_init_fail "could not read subtype from claude's output"
+    is_error=$(jq -r 'if .is_error == true then "true" else "false" end' <<<"$out") || go_init_fail "could not read is_error from claude's output"
     if [[ "$subtype" != success || "$is_error" == true ]]; then
-        go_fail init "the run did not succeed (${subtype:-no subtype})" "$result"
+        go_init_fail "the run did not succeed (${subtype:-no subtype})"
     fi
     jq -e '(.permission_denials // []) | type == "array"' >/dev/null 2>&1 <<<"$out" ||
-        go_fail init "permission_denials in claude's output is not a list" "$result"
+        go_init_fail "permission_denials in claude's output is not a list"
     denied=$(jq -r '[(.permission_denials // [])[] | if type == "object" and (.tool_name | type) == "string" then .tool_name else "unknown" end] | join(", ")' <<<"$out") ||
-        go_fail init "could not read permission_denials from claude's output"
-    [[ -z "$denied" ]] || go_fail init "the run was denied permission (${denied})" "$result"
+        go_init_fail "could not read permission_denials from claude's output"
+    [[ -z "$denied" ]] || go_init_fail "the run was denied permission (${denied})"
 
     out=$(go_branches "$n" verify) || exit 1
     [[ -n "$out" ]] || go_fail verify "the run pushed no branch holding .codeo/$n/init.md; nothing started" "$result"
@@ -3044,15 +3075,11 @@ cmd_go() {
         go_fail verify "several branches hold .codeo/$n/init.md (${found[*]}); pass one: codeo issue $n <branch>" "$result"
     branch=${found[0]}
 
-    issue_args=(issue "$n" "$branch")
-    [[ -z "$kind_flag" ]] || issue_args+=("--$kind_flag")
-    [[ -z "$yes" ]] || issue_args+=(--yes)
-    "$BASH" "${BASH_SOURCE[0]}" "${issue_args[@]}" >&2 || go_fail container "codeo ${issue_args[*]} failed; the branch is pushed: retry with codeo ${issue_args[*]}"
     kind=$kind_flag
     [[ -n "$kind" ]] || kind=$(saved_default)
     [[ "$kind" == sandbox ]] || kind=container
-    if [[ "$kind" == container ]]; then name=$(find_container "$n") || go_fail container "the container started; see the line above; the branch is pushed, run codeo go $n again"; else name=codeo-$n; fi
-    printf '%s: %s\nbranch: %s\n' "$kind" "$name" "$branch"
+    go_start_container "$n" "$branch" "$yes" "$kind"
+    printf '%s: %s\nbranch: %s\nhost: %s\n' "$kind" "$go_name" "$branch" "$go_host"
 }
 
 # cmd_done <N> [--container|--sandbox]: remove a finished issue's container from the home clone. Every
