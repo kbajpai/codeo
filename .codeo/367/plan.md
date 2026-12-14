@@ -5,11 +5,11 @@
 | Issue | https://github.com/kbajpai/codeo/issues/367 |
 | Branch | `feat/367-use-gtimeout-fallback-across-all` |
 | Owner | kbajpai |
-| Updated | 2026-12-13 |
+| Updated | 2026-12-14 |
 
 ## Where this stands
 
-Plan approved by the engineer and written to `docs/plans/2026-12-13-gtimeout-fallback-remaining-367.md` (left unstaged). Nothing is open; the next step is `/codeo:implement`.
+Round 2, after `qc.md` round 1 sent the plan back. The amended plan is drafted in `.codeo/367/plan-draft.md` (a working file, not committed) and is at the review gate, waiting for the engineer to approve it, ask for changes or reject it. No question is open.
 
 ## Questions
 
@@ -23,6 +23,19 @@ None.
 - 2026-12-13 — `shellcheck` prints 47 findings on the scripts this plan touches as they stand on `main`, so the plan's closing check is "no finding on a line this branch adds or changes", not a clean run; shellcheck in CI is #366's.
 - 2026-12-13 — `engineering:system-design` and `engineering:architecture` were not used: no new component or technology choice, and the plugin is not installed here.
 - 2026-12-13 — footprint draft compared with `inflight.sh --except 367`: #366 (`feat/366-run-shellcheck-ci-add-macos`, kbajpai) is at `init` with no footprint and `changed: none`, so there is nothing to compare yet and no overlap question. It may later touch the same scripts to clear shellcheck findings; `overlap.sh` runs again at the hand-off.
+
+- 2026-12-14 — sent back by `qc.md` round 1. F1 (plan's): `docs/wiki.md:114` and `docs/updating.md:221` still describe the bound by `timeout` alone, and the plan wrongly said no other page did. The amended plan adds Task 7 for the two pages and Task 6 for QC's test findings F2 to F4 (the doctor and wiki cases use a local wiki, and gain neither cases). F5 (shellcheck debt on `main`) and F6 (a wall-clock case in `wiki-fingerprint.test.sh`) need no task; Task 7 says how to read F6 if it recurs.
+- 2026-12-14 — the amended draft is `.codeo/367/plan-draft.md`: the committed plan plus Tasks 6 and 7, a corrected documentation constraint and a no-network constraint. Tasks 1 to 5 are unchanged and already built.
+- 2026-12-14 — footprint draft compared with `inflight.sh --except 367`: the two added pages, `docs/wiki.md` and `docs/updating.md`, are in no other workflow's footprint or changed files (#366, #373, #379, #381, #387). The overlaps on the other files were raised and answered as Q1 to Q4 in `qc.md`; the footprint's `sequenced:` line records them.
+
+### Footprint
+
+```
+files:      scripts/doctor.sh, scripts/wiki.sh, scripts/live.sh, hooks/live-signal.sh, install.sh, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo-serve.sh, .devcontainer/codeo, .devcontainer/codeo-serve.sh, templates/containers.manifest, tests/doctor.test.sh, tests/wiki.test.sh, tests/live.test.sh, tests/live-signal.test.sh, tests/serve.test.sh, tests/codeo-command-update-2.test.sh, tests/install.test.sh, docs/handoff.md, docs/wiki.md, docs/updating.md, changelog.d/367.md, docs/plans/2026-12-13-gtimeout-fallback-remaining-367.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #366 — the codeo and codeo-serve.sh templates, their copies, scripts/doctor.sh and templates/containers.manifest (qc.md Q1); beside #379 — the codeo template, its copy and templates/containers.manifest (qc.md Q2); beside #381 — the codeo-serve.sh template, its copy, templates/containers.manifest and tests/serve.test.sh (qc.md Q3); beside #387 — templates/containers.manifest, different lines (qc.md Q4)
+```
 
 ## Outcome
 
@@ -38,16 +51,8 @@ None.
 
 **Shellcheck.** The touched scripts carry 47 findings on `main`, so the plan's closing check is no finding on a line this branch adds or changes.
 
-### Footprint
-
-```
-files:      scripts/doctor.sh, scripts/wiki.sh, scripts/live.sh, hooks/live-signal.sh, install.sh, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo-serve.sh, .devcontainer/codeo, .devcontainer/codeo-serve.sh, templates/containers.manifest, tests/doctor.test.sh, tests/wiki.test.sh, tests/live.test.sh, tests/live-signal.test.sh, tests/serve.test.sh, tests/codeo-command-update-2.test.sh, tests/install.test.sh, docs/handoff.md, changelog.d/367.md, docs/plans/2026-12-13-gtimeout-fallback-remaining-367.md
-wiki:       none
-exclusive:  none
-sequenced:  none
-```
-
 ## Log
 
 - 2026-12-13 — draft at the review gate: `.codeo/367/plan-draft.md`, no questions raised; `engineering:*` skills unavailable · cost: codeo 1.1.1 · 5m · fable-5-2 145k in + 1.9M cached / 30k out · time: model 4m20s · tools 0m26s · network 0m00s · engineer 0m00s · idle 0m00s · wall 4m46s · on linux-x86_64
 - 2026-12-13 — planned: docs/plans/2026-12-13-gtimeout-fallback-remaining-367.md · cost: codeo 1.1.1 · 7m · fable-5-2 150k in + 2.4M cached / 33k out · sonnet-5-5 141k in + 20k cached / 628 out · time: model 5m09s · tools 0m19s · network 0m00s · engineer 1m41s · idle 0m00s · wall 7m09s · on linux-x86_64
+- 2026-12-14 — round 2 draft at the review gate: `.codeo/367/plan-draft.md`, no questions raised · cost: codeo 1.1.1 · 1m · fable-5-2 347k in + 1.4M cached / 8k out · time: model 1m13s · tools 0m07s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m20s · on linux-x86_64
