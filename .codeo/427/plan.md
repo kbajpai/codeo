@@ -81,6 +81,19 @@ Proceed & Coordinate
 - Design settled for the draft, so a resumed pass need not redo it: (1) `tests/run.sh` takes several patterns, a file matching any runs once, a pattern matching nothing exits 1 naming it, covered by new cases in `tests/run.test.sh`; (2) `tests/mac-check.sh` keeps a `patterns=(...)` array, makes one `run.sh` call, prints the suites' seconds (`SECONDS`), and `tests/ci-workflow.test.sh` is updated to read the array and to require exactly one call; (3) `tests/cmd-mode.test.sh`: the `sed -i` at line 655 becomes `edit_in_place`, the hash and the stubbed tool list use `sha256_of` and whichever of `sha256sum`/`shasum` exists, and `cm_calls` also rewrites the directory the stubbed `mktemp` really used (probed once in `cm_setup`), reproduced on Linux by a `mktemp` stub that unsets `TMPDIR`; (4) `tests/serve.test.sh` line 46 and 1455 likewise; (5) `tests/gnu-free.test.sh` scans `cmd-mode`, `serve` and `serve-portable` tests for `sed -i`/`date -d` and for a piped `sha256sum`, written first so it fails until (3) and (4); (6) `CONTRIBUTING.md` macOS paragraph and `changelog.d/427.md`; `ci.yml` keeps `timeout-minutes: 30`. The GitHub runner may carry GNU tools a stock Mac lacks (its `sha256sum` ran), so a green job does not by itself prove stock macOS; the static scan is what holds criterion 4.
 - A case that still fails after the fixes leaves `mac-check.sh`'s list with the reason beside the entry and an issue of its own (criterion 2), after at most three read-and-fix rounds.
 
+
+## Outcome
+
+**Plan:** `docs/plans/2026-12-14-fix-red-macos-ci-job-427.md` (a plan under `docs/plans`, nine tasks, left unstaged for the engineer's review). No separate reference doc: the decisions are small and go into `CONTRIBUTING.md`.
+
+**Causes shown from the four `macos` job logs** (CI runs 49220957513, 49275722033, 49308782576, 49323078286): `sed -i` without a suffix in `tests/serve.test.sh` (reached through `serve-portable`) and in `tests/cmd-mode.test.sh`; eight `cmd-mode` cases that fail because macOS's `mktemp -d` did not use the `TMPDIR` the test hands the script (the mechanism is a reading of the log, reproduced on Linux by Task 5 before it is fixed); eleven separate `tests/run.sh` calls that run five files twice. #366's predicted `sha256sum` cause is not what failed.
+
+**Decisions.** Q1: `tests/run.sh` takes several patterns and `mac-check.sh` makes one parallel call, `timeout-minutes` stays 30, the bar is a wall time of at most 900 s read from the pull request's run (rejected: only removing the double runs, only raising the timeout). Q2: #434 (`review.test.sh`) waits. Q3 and Q4: proof is the pull request's `macos` job, and a draft pull request is opened as Task 1 so every push runs it (rejected: no early pull request, with `qc` marking criteria 1 and 3 not yet checkable; the engineer's Mac for the loop); `/codeo:close` takes the pull request on its first-open-resumed path, and the engineer marks it ready and refreshes its body afterwards. Q5 and Q6: proceed beside #405, which also edits `tests/cmd-mode.test.sh`; whichever merges second rebases (rejected: sequencing after #405, leaving `cmd-mode` out of the list). Fixed in tests only, never in `codeo-container.sh` or `codeo-serve.sh`. A static scan in `tests/gnu-free.test.sh` holds criterion 4. A case still failing after three read-and-fix rounds leaves the list with its reason beside the entry and an issue of its own.
+
+**Documentation pages the plan changes:** `CONTRIBUTING.md` (`## Shellcheck and the macOS job`) and the fragment `changelog.d/427.md`. No wiki module; no other page describes `mac-check.sh`.
+
+**Intake questions resolved here:** init's open points ("choosing the fix for each failure") are answered above; nothing was left open.
+
 ### Footprint
 
 ```
@@ -90,13 +103,10 @@ exclusive:  none
 sequenced:  beside #405 — tests/cmd-mode.test.sh (Q5, Q6)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-14 — Q1-Q3 raised · cost: codeo 1.1.1 · 3m · fable-5-2 129k in + 1.4M cached / 16k out · time: model 2m44s · tools 0m27s · network 0m00s · engineer 0m00s · idle 0m00s · wall 3m11s · on linux-x86_64
 - 2026-12-14 — Q1-Q3 answered, Q4 raised · cost: codeo 1.1.1 · 7m · fable-5-2 133k in + 1.5M cached / 17k out · sonnet-5-5 140k in + 464k cached / 8k out · time: model 5m11s · tools 0m38s · network 0m00s · engineer 1m32s · idle 0m00s · wall 7m21s · on linux-x86_64
 - 2026-12-14 — Q4 answered, draft written, Q5 raised · cost: codeo 1.1.1 · 103m · fable-5-2 133k in + 1.5M cached / 17k out · sonnet-5-5 331k in + 1.7M cached / 33k out · time: model 7m36s · tools 0m52s · network 0m00s · engineer 94m14s · idle 0m00s · wall 102m42s · on linux-x86_64
 - 2026-12-14 — plan approved and written; Q6 raised (overlap #405 glob:tests/cmd-mode.test.sh) · cost: codeo 1.1.1 · 111m · fable-5-2 133k in + 1.5M cached / 17k out · sonnet-5-5 340k in + 2.7M cached / 40k out · time: model 8m17s · tools 1m02s · network 0m00s · engineer 101m50s · idle 0m00s · wall 111m09s · on linux-x86_64
+- 2026-12-14 — planned: docs/plans/2026-12-14-fix-red-macos-ci-job-427.md · cost: codeo 1.1.1 · 112m · fable-5-2 133k in + 1.5M cached / 17k out · sonnet-5-5 344k in + 3.4M cached / 43k out · time: model 8m38s · tools 1m10s · network 0m00s · engineer 102m20s · idle 0m00s · wall 112m08s · on linux-x86_64
