@@ -32,7 +32,7 @@ usage_error() { echo "shellcheck.sh: $*" >&2; usage_text >&2; exit 2; }
 scope() {
     local f
     git -C "$root" ls-files -- "${roots[@]}" | while IFS= read -r f; do
-        if [[ $f == *.sh ]] || head -n 1 -- "$root/$f" 2>/dev/null | grep -qE '^#!.*(bash|sh)'; then
+        if [[ $f == *.sh ]] || grep -qE '^#!.*(bash|sh)' <(head -n 1 -- "$root/$f" 2>/dev/null); then
             printf '%s\n' "$f"
         fi
     done | LC_ALL=C sort

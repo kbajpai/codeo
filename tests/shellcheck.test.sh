@@ -27,7 +27,9 @@ fail() {
 
 # at_pin: true when the installed shellcheck is exactly the pinned 0.11.0.
 at_pin() {
-    shellcheck --version 2>/dev/null | grep -qx 'version: 0\.11\.0'
+    local v
+    v=$(shellcheck --version 2>/dev/null) || return 1
+    grep -qx 'version: 0\.11\.0' <<<"$v"
 }
 
 # skip_note: prints the skip line naming the installed version.
@@ -67,7 +69,7 @@ scope_holds_every_tracked_shell_file_under_the_roots() {
     local out expected f
     out=$(scope)
     expected=$(cd "$repo" && git ls-files -- "${roots[@]}" | while IFS= read -r f; do
-        if [[ $f == *.sh ]] || head -n1 -- "$f" 2>/dev/null | grep -qE '^#!.*(bash|sh)'; then
+        if [[ $f == *.sh ]] || grep -qE '^#!.*(bash|sh)' <(head -n1 -- "$f" 2>/dev/null); then
             printf '%s\n' "$f"
         fi
     done | LC_ALL=C sort)
