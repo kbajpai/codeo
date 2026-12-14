@@ -529,6 +529,7 @@ grep -qF 'not Ready; nothing started' docs/troubleshooting.md || fail home-conta
 grep -qF 'no home container and no home checkout' docs/troubleshooting.md || fail home-container "docs/troubleshooting.md has no entry for no home container and no home checkout"
 ! grep -qF 'run from the home clone' docs/setting-up.md || fail home-container "docs/setting-up.md still says go and done run from the home clone"
 ! grep -qF 'go <N>` starts issue N from the home clone' docs/setting-up.md || fail home-container "docs/setting-up.md still starts issue N from the home clone"
+! grep -qF 'unrestricted `Bash` on the host' docs/setting-up.md || fail home-container "docs/setting-up.md still puts the headless run's reach on the host"
 
 if [[ $failed -ne 0 ]]; then
     exit 1
