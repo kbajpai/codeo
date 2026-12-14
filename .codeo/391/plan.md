@@ -94,6 +94,17 @@ One pull request, so the Dockerfiles, `pins.sh` and the tests stay consistent at
 - 2026-12-14 — Other workflows in flight: #405 and #417, both at `init` with no footprint and no changed files yet, so there is nothing to compare; the footprint check runs again at the hand-off.
 - 2026-12-14 — Decided without a question, to be stated in the plan: `refresh` will accept both an OCI index and a Docker manifest list from the registry (N5); the Dockerfile's fingerprint sort becomes `sort -u` (M4); the line-4 comment will say apt packages are signature-checked, not version-pinned (N4); the `pins.sh` header will state bash 4.3 or later (N6), the repository's floor, after the one 4.4-only construct (the empty `"${STAGED[@]}"` in the EXIT trap) is fixed; the `docs/installing.md` note about `install` fetching files moves to a build-time row and the page gains the hand-copy step for `GH_APT_FINGERPRINTS` (M3, M5).
 
+- 2026-12-14 — Approved by the engineer at the review gate ("Approved").
+
+### Footprint
+
+```
+files:      tools/pins.sh, tests/pins.test.sh, tests/image-verify.test.sh, templates/containers/.devcontainer/Dockerfile, .devcontainer/Dockerfile, examples/csharp-angular/.devcontainer/Dockerfile, docs/installing.md, changelog.d/391.md, docs/plans/2026-12-14-close-pin-check-image-verification-391.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
