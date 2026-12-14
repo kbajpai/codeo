@@ -960,7 +960,7 @@ script_uses_only_bash_3_2_and_bsd_constructs() {
     code=$(grep -vE '^[[:space:]]*(#|$)' "$target") || code=''
     # shellcheck disable=SC2016  # the patterns are literal text, not expansions
     local fixed=('declare -A' 'declare -n' 'local -n' 'mapfile' 'readarray' 'coproc' '&>' '|&' ';&' ';;&'
-        '[[ -v' 'readlink -f' 'sed -i' 'stat -c' 'date -d' 'grep -P' 'xargs -r' '=(' '$EPOCHSECONDS' '$BASHPID')
+        '[[ -v' 'readlink -f' 'sed -i' 'stat -c' 'date -d' 'grep -P' 'xargs -r' '=(' '$EPOCHSECONDS' '$BASHPID') # gnu-free: ok
     for pat in "${fixed[@]}"; do
         hit=$(printf '%s\n' "$code" | grep -nF -- "$pat") || hit=''
         [[ -z "$hit" ]] || fail "uses '$pat' (bash 4+ or GNU-only): $hit"
