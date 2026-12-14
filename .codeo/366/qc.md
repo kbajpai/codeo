@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 1 graded: clear, forward to `/codeo:close`. No blocking finding. One acceptance criterion (the macOS job passing) can only be checked by its first run on the pull request, and one test case fails in this environment on `origin/main` too.
+Round 2 graded: back to `/codeo:implement` — the merge with `main` dropped the executable bit on `codeo-track.sh` (F1). Everything else is clear; round 1 F2-F5 are still open as non-blocking.
 
 ## Questions
 
@@ -61,6 +61,42 @@ No blocking finding.
 
 **Verdict: clear — forward to `/codeo:close`.**
 
+### Round 2 — 2026-12-14
+
+Graded base: b830b4c1800d52f5084a91e9234c1c07bca43238
+
+Synced: `sync-main: the branch already contains origin/main` (the merge is fd55234, from implement round 2). Overlap check (`overlap.sh 366`): no lines, exit 0. Footprint check (`overlap.sh --outside 366`): no lines, exit 0.
+
+**Scope.** `scope.sh origin/main HEAD` ended `suite.shell=true`, exit 0. **Build.** The `shell` suite's `build` is `true`; exit 0.
+
+**Tests.**
+- `bash tools/shellcheck.sh`: exit 0, no output. `bash scripts/containers.sh --check`: exit 0.
+- `bash tests/run.sh` (full suite, serial): exit 1. The only failure is `wiki-fingerprint.test.sh`: `FAIL: fingerprint_bounds_the_walk_of_ignored_ignore_files — fast: want [yes] got [no]` (1 case failed). Round 1 showed the identical failure and exit 1 on `origin/main` itself, and the file is not in the diff, so it is not from this change.
+- The reviewer also ran `bash tests/shellcheck.test.sh` and `bash tests/ci-workflow.test.sh` (both `all cases passed`) and checked the pinned 0.11.0 tarball's SHA-256 against `ci.yml`.
+
+| Criterion | Settled by | Verdict |
+|---|---|---|
+| `ci.yml` runs `shellcheck` on every pull request and push to `main`, and fails on warnings | the `shellcheck` job runs `bash tools/shellcheck.sh` (`--severity=warning`); `tests` needs it; `tests/ci-workflow.test.sh` cases pass | met |
+| Every script in the configured shellcheck scope passes cleanly | `bash tools/shellcheck.sh` exit 0; `tests/shellcheck.test.sh` case `shipped_scripts_are_shellcheck_clean` | met |
+| `ci.yml` runs a `macos-latest` portability job that passes on `main` | the `macos` job exists, outside `tests`' `needs`, no `continue-on-error`; no run exists on GitHub yet | not yet checkable — the job's first result is its run on the pull request (round 1 F1 still stands) |
+| `bash tests/run.sh` passes and `bash scripts/containers.sh --check` is green | `--check` exit 0; `tests/run.sh` exit 1 on the one case that also fails on `origin/main` here | not yet checkable — CI's own run settles the one case that fails on `origin/main` too |
+
+**Documentation.** `CONTRIBUTING.md`'s shellcheck section was re-read by the reviewer against the scripts and workflow and holds; nothing in this round changes a documented behaviour.
+
+**Review (independent, Claude on `opus`).** Ready to merge: with fixes. It confirmed the merged `codeo-track.sh` keeps both `main`'s #387 changes and this branch's, that the template and rendered copies and the manifest agree, and found F1 below. I verified F1 with `git ls-tree`.
+
+**Findings**
+- F1 — blocking, `/codeo:implement`'s. The merge commit fd55234 dropped the executable bit on `codeo-track.sh`: `.devcontainer/codeo-track.sh` and `templates/containers/.devcontainer/codeo-track.sh` are 100755 on `origin/main` and in both parents of fd55234, and 100644 at HEAD (`git diff --summary origin/main HEAD` prints both mode changes). `containers.sh` renders with `chmod --reference`, so projects rendering the templates get a non-executable tracker, whose usage text documents running it directly. Restore the mode on both paths (`git update-index --chmod=+x`), then `bash scripts/containers.sh --check` must stay green.
+- F2 — non-blocking, `/codeo:implement`'s, carried from round 1 F1. `tests/mac-check.sh` lists `cmd-mode`, and `tests/cmd-mode.test.sh` needs `sha256sum` with no `shasum -a 256` fallback; it fails only if the macOS runner lacks it, which the first PR run shows.
+- F3 — non-blocking, `/codeo:implement`'s, carried from round 1 F2. `codeo-track.sh` and `codeo-host.sh` claim bash 3.2 portability but are not in `tests/mac-check.sh`'s `/bin/bash -n` loop.
+- F4 — non-blocking, `/codeo:implement`'s, carried from round 1 F3. The comment at `codeo-track.sh:325-326` (template and rendered copy) still documents the removed `eff_status`.
+- F5 — non-blocking, `/codeo:implement`'s, carried from round 1 F4 and F5. `tests/shellcheck.test.sh` calls `fail` inside `$(scope)`, so a failure is lost, and `tools/shellcheck.sh` is committed non-executable with a looser exit-code contract than documented.
+- F6 — non-blocking, `/codeo:implement`'s, new. The header comment of `tools/shellcheck.sh` says it works from the repository root "so `.shellcheckrc` is found"; shellcheck finds the rc by searching up from each file's directory, so only the wording is off.
+- F7 — non-blocking, pre-existing, not this change's. The `wiki-fingerprint` timing case; recorded under `## Notes`.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-14 — graded round 1: clear · cost: codeo 1.1.1 · 54m · opus-5-5 394k in + 3.8M cached / 21k out · sonnet-5-5 40k in + 3M cached / 9k out · time: model 43m17s · tools 10m23s · network 0m00s · engineer 0m00s · idle 0m00s · wall 53m40s · on linux-x86_64
+- 2026-12-14 — graded round 2: back to /codeo:implement (F1: merge dropped exec bit on codeo-track.sh) · cost: codeo 1.1.1 · 22m · opus-5-5 326k in + 3.3M cached / 17k out · sonnet-5-5 33k in + 1.8M cached / 5k out · time: model 12m56s · tools 1m16s · network 0m00s · engineer 8m04s · idle 0m00s · wall 22m16s · on linux-x86_64
