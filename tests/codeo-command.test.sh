@@ -1718,6 +1718,79 @@ t_issue_passes_the_clone_for_a_container_not_a_sandbox() {
     [[ -z "$(cm_checkout)" ]] || fail "sandbox: checkout is '$(cm_checkout)'"
 }
 
+t_issue_notes_the_local_start_on_a_controller() {
+    cm_setup "$current"
+    pool_stub
+    printf 'role=controller\n' >"$cm_home/serve.conf"
+    printf 'b eng 10.0.0.2 22\n' >"$cm_home/pool.conf"
+    cm_run issue 5 fix/x
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$cm_err" == *"codeo: note: starting on this machine; codeo go 5 or /codeo:init starts it on a pool host"* ]] || fail "no note: $cm_err"
+    expect_call "codeo-container.sh issue 5 fix/x pwd=$cm_home"
+}
+
+t_issue_prints_no_note_without_a_pool() {
+    cm_setup "$current"
+    pool_stub
+    printf 'role=controller\n' >"$cm_home/serve.conf"
+    cm_run issue 5 fix/x
+    [[ "$cm_status" -eq 0 && "$cm_err" != *"note: starting"* ]] || fail "no pool.conf: exit $cm_status err=$cm_err"
+    : >"$cm_home/pool.conf"
+    cm_run issue 5 fix/x
+    [[ "$cm_err" != *"note: starting"* ]] || fail "empty pool.conf: $cm_err"
+    cm_setup "$current-2"
+    pool_stub
+    printf 'b eng 10.0.0.2 22\n' >"$cm_home/pool.conf"
+    cm_run issue 5 fix/x
+    [[ "$cm_status" -eq 0 && "$cm_err" != *"note: starting"* ]] || fail "unconfigured: exit $cm_status err=$cm_err"
+    expect_call "codeo-container.sh issue 5 fix/x pwd=$cm_home"
+}
+
+t_issue_prints_no_note_for_a_sandbox() {
+    cm_setup "$current"
+    pool_stub
+    printf 'role=controller\n' >"$cm_home/serve.conf"
+    printf 'b eng 10.0.0.2 22\n' >"$cm_home/pool.conf"
+    cm_run issue 5 fix/x --sandbox
+    [[ "$cm_status" -eq 0 && "$cm_err" != *"note: starting"* ]] || fail "exit $cm_status err=$cm_err"
+    expect_call "codeo-sandbox.sh issue 5 fix/x pwd=$cm_home"
+    ! grep -q '^codeo-pool.sh' "$cm_dir/calls" || fail "asked the pool"
+}
+
+t_issue_refuses_when_a_pool_host_holds_it() {
+    cm_setup "$current"
+    pool_stub
+    echo pool2 >"$cm_dir/holder_out"
+    cm_run issue 5 fix/x
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
+    [[ "$cm_err" == *"codeo: issue: #5's container is on pool2; enter it with codeo shell 5"* ]] || fail "err: $cm_err"
+    ! grep -q '^codeo-container.sh' "$cm_dir/calls" || fail "ran locally: $(cat "$cm_dir/calls")"
+}
+
+t_issue_goes_on_when_no_host_holds_it() {
+    local rc
+    for rc in 3 4; do
+        cm_setup "$current-$rc"
+        pool_stub
+        echo "$rc" >"$cm_dir/holder_rc"
+        : >"$cm_dir/holder_out"
+        cm_run issue 5 fix/x
+        [[ "$cm_status" -eq 0 ]] || fail "holder $rc: exit $cm_status err=$cm_err"
+        expect_call "codeo-container.sh issue 5 fix/x pwd=$cm_home"
+    done
+}
+
+t_issue_stops_when_a_host_does_not_answer() {
+    cm_setup "$current"
+    pool_stub
+    echo "pool: host b did not answer" >"$cm_dir/holder_err"
+    echo 5 >"$cm_dir/holder_rc"
+    : >"$cm_dir/holder_out"
+    cm_run issue 5 fix/x
+    [[ "$cm_status" -eq 1 && "$cm_err" == *"host b did not answer"* ]] || fail "exit $cm_status err=$cm_err"
+    ! grep -q '^codeo-container.sh' "$cm_dir/calls" || fail "went local"
+}
+
 t_an_inherited_codeo_checkout_is_dropped() {
     cm_setup "$current"
     CODEO_CHECKOUT=/some/where cm_run home
@@ -1769,6 +1842,12 @@ cases=(
     t_home_passes_nothing_when_repo_url_is_set
     t_issue_passes_the_clone_for_a_container_not_a_sandbox
     t_an_inherited_codeo_checkout_is_dropped
+    t_issue_notes_the_local_start_on_a_controller
+    t_issue_prints_no_note_without_a_pool
+    t_issue_prints_no_note_for_a_sandbox
+    t_issue_refuses_when_a_pool_host_holds_it
+    t_issue_goes_on_when_no_host_holds_it
+    t_issue_stops_when_a_host_does_not_answer
     t_no_args_usage
     t_unknown_command_usage
     t_bad_number_usage

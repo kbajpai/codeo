@@ -1640,7 +1640,15 @@ cmd_issue() {
             die "branch $branch found on origin is not a name codeo accepts; pass a branch: codeo issue $n <branch>"
     fi
     if [[ "$kind" == container ]]; then
-        local checkout
+        local checkout pool_home
+        # A pool host that holds the container is refused (a second one here would duplicate it); with none, the
+        # start is local, and a controller with a pool says so.
+        pool_holder "$n" force
+        [[ "$holder_host" == local ]] || die "issue: #$n's container is on $holder_host; enter it with codeo shell $n"
+        pool_home="${CODEO_SERVE_HOME:-${CODEO_HOME:-${HOME:-/nonexistent}/codeo}}"
+        if [[ "$(serve_role)" == controller && -s "$pool_home/pool.conf" ]]; then
+            echo "codeo: note: starting on this machine; codeo go $n or /codeo:init starts it on a pool host" >&2
+        fi
         checkout=$(local_checkout)
         if [[ -n "$checkout" ]]; then export CODEO_CHECKOUT="$checkout"; else unset CODEO_CHECKOUT; fi
     else
