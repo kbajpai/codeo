@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 1 is written: back to `/codeo:plan`. Two blocking findings (F1, F2) are leaks the base code did not have, and both come from rules the plan wrote verbatim; F3 is the pages saying something the code does not do. Nothing is open as a question.
+Round 2 is written: every criterion is met, nothing blocking, verdict clear. Next step: `/codeo:close`.
 
 ## Questions
 
@@ -61,6 +61,51 @@ Graded base: 508162f19444ad90cccc09caeb9152d8c69843bd
 
 **Verdict: back to `/codeo:plan`.**
 
+### Round 2 — 2026-12-14
+
+Graded base: 508162f19444ad90cccc09caeb9152d8c69843bd
+
+`sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main` (exit 0, nothing merged, so no `Behind:` line). `overlap.sh 387` and `overlap.sh --outside 387`: nothing printed, exit 0. The `invariants-extra` and `wiki-rules` overlays exit 3 (none). No shared environment is configured, so there is no environment block and no lease to release.
+
+**Scope.** `git diff origin/main...HEAD --stat`: 13 files, 646 insertions, 30 deletions; the code is `.devcontainer/codeo-track.sh`, its template, `templates/containers.manifest`, `tests/track.test.sh`, `.devcontainer/README.md`, `docs/home-checkout.md`, `changelog.d/387.md`; the rest is dossier and plan files. `scope.sh origin/main HEAD`: `suite.shell=true` (unclassified paths listed).
+
+**Build.** The `shell` suite's `build` is `true`; it exits 0.
+
+**Suite.** `bash tests/run.sh` (the `shell` suite, whole): exit 1, one failure, `wiki-fingerprint.test.sh` — `FAIL: fingerprint_bounds_the_walk_of_ignored_ignore_files — fast: want [yes] got [no]`; every other file passed. Re-run alone: `bash tests/run.sh wiki-fingerprint` prints `all cases passed`. See F6. `bash tests/run.sh track`: `all cases passed`. `bash scripts/containers.sh --check`: `containers: ok` for `codeo-serve.sh`, `codeo-track.sh` and `codeo-sandbox.sh`; line 2 of both copies of `codeo-track.sh` reads `# codeo-template: 12`.
+
+**Criteria**
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | Each input in the table prints without the credential; `authorization: required for this endpoint` prints unchanged | met | rows `auth-json`, `auth-space-colon`, `token-quoted`, `url-slash` and `auth-prose` in `tests/track.test.sh` (`bash tests/run.sh track`: `all cases passed`); the reviewer ran each table input through the head program and confirmed the outputs `"Authorization":"Basic <redacted>`, `Authorization : Basic <redacted>`, `token "<redacted>"`, `https://<redacted>@github.com/x`, and the prose line unchanged |
+| 2 | The existing redaction cases in `tests/track.test.sh` still pass | met | `bash tests/run.sh track`: `all cases passed`; the only existing row changed is `auth-prose`, which the issue changes |
+| 3 | A fixture for each new shape fails against the code before the change | met | the branch's `tests/track.test.sh` copied onto a detached worktree of `508162f`: `bash tests/run.sh track` exit 1, 25 failing assertions, among them `auth-json`, `auth-space-colon`, `token-quoted`, `token-json`, `url-slash`, `url-port-query`, `auth-prose-http`, `auth-prose-hinted`, `auth-prose-prefixed`, `token-single` and `auth-single` (the rows `url-user-at`, `url-pw-at`, `url-two`, `auth-glued`, `auth-glued-a`, `auth-prose-twice`, `auth-scheme-lower`, `auth-scheme-token` guard what the base code already did or what round 1 got wrong, and pass on the base) |
+| 4 | `.devcontainer/README.md` and `docs/home-checkout.md` describe what is redacted as the code does it | met | the reworded sentence (README line 732, home-checkout line 160) is byte-identical in both and was checked clause by clause against `redact_credentials` by the reviewer and by the implementation review: the name once, unquoted, at most one space either side of the colon; three or more lowercase words, first word not `bearer`, `basic` or `token`; the name twice or a name followed by a quote always redacted; the URL clause (last `@` before the first `/` or space, with a `:` before that `/` up to the last `@` before the next space, port plus later `@` loses its host). Two wording gaps are recorded as F8 and F9 (non-blocking: no credential is exposed by either) |
+| 5 | The `marker-cut-long` fixture holds enough characters to reach the 200-character cut, so it can fail | met | `assert_eq marker-cut-long 200 "${#c}"` at `tests/track.test.sh:883`; with the fixture shortened by ten characters in a scratch worktree of this branch, `bash tests/run.sh track` fails `cause_cut_never_splits_a_secret - marker-cut-long: want [200] got [196]` (and `marker-cut`) |
+
+**Documentation check.** The plan names `.devcontainer/README.md` and `docs/home-checkout.md` (the same sentence) and `changelog.d/387.md`; all three are changed, the changelog reads `template revision 12`, and no page talks about the issue ("now" appears only in unrelated text of the README line). `docs/troubleshooting.md` states no redaction rule. The rendered `.devcontainer/codeo-track.sh` differs from its template only in the `@REPO_SLUG@` and `@CODENAME@` placeholder lines.
+
+**Review.** An independent review ran on the criteria and the diff (reviewer model `opus`, description `QC review:`, range `508162f..ea4a3d5`, `.codeo` and `docs/plans` excluded, no agy). It built the base and head programs and compared about 85 adversarial lines and the 22 new rows on both: no Critical or Important; "Ready to merge: Yes, with optional fixes". It confirms F1 to F4 of round 1 closed, no leak outside the plan's accepted limits (the prose exemption), the BSD `sed` reasoning (labels and `b` on their own lines, POSIX ERE only; not run), and the rendered copy and manifest consistent. Its five Minors are F7 to F10 below and the locale note under F10.
+
+**Findings**
+
+- F1 (blocking in round 1) — the URL rule stopped at the first `@`: fixed by `2a45ff1`; `https://me@corp.com:hunter2@github.com/o/r.git` and `https://user:p@ss@github.com/x` are fully redacted (rows `url-user-at`, `url-pw-at`).
+- F2 (blocking in round 1) — the prose-exemption guard bypass: fixed by `2a45ff1`; a name twice on the line is always redacted (rows `auth-glued`, `auth-glued-a`, `auth-prose-twice`).
+- F3 (blocking in round 1) — the pages overclaimed: fixed by `2a45ff1` (row `auth-prose-prefixed`, and the reworded sentence).
+- F4 (non-blocking in round 1) — a lowercase scheme word passed as prose: fixed by `2a45ff1` (rows `auth-scheme-lower`, `auth-scheme-token`).
+- F5 — closed in part: the single-quote fixtures `token-single` and `auth-single` exist; `authorization="…"` (an `=` for the colon) is still not redacted, as the base code did not redact it (non-blocking, pre-existing, for `/codeo:triage`).
+- F6 — non-blocking, pre-existing and unrelated (nothing this change touches: `git diff --name-only origin/main...HEAD` lists no wiki or fingerprint file). `wiki-fingerprint.test.sh` failed again in the whole-suite run on its `fast:` timing bound (a walk of 300 ignored files must finish in 8 seconds), the same assertion as in round 1 and in the implementer's run; it passes alone each time (this round on this branch: `all cases passed`). Three whole-suite runs have now each failed on it, so it is a recurring timing flake of a suite run under load, not this change's; for `/codeo:triage`.
+- F7 — non-blocking, `/codeo:plan`'s (the accepted limit of Q1). The prose exemption prints some lines the base code redacted, for example `Authorization: correct horse battery staple`, `authorization: negotiate abc def`, `proxy-authorization: hunter two three` (`templates/containers/.devcontainer/codeo-track.sh:214`). It is the trade-off the engineer chose at Q1 and both pages state it ("a credential written as three or more such lowercase words is not recognised"); real header values (base64, digest parameters, `AWS4-…`) do not take that shape.
+- F8 — non-blocking, `/codeo:plan`'s. The pages' "a quoted name is always redacted" does not cover a name quoted only on its left: `"authorization: abc def ghi` prints unchanged (the base code redacted it). No credential-shaped value is exposed; "a quote between the name and the colon" would be exact.
+- F9 — non-blocking, wording only. The pages' "the name `Authorization` occurs once" counts the name as a substring: `reauthorization: abc def ghi` prints unchanged. Consistent with the rule; the safe direction when the name is doubled.
+- F10 — non-blocking, `/codeo:implement`'s, cosmetic. The comment above `redact_credentials` (`codeo-track.sh:200-207`) says a quote or spaces may come before the colon and a quote after it, but the rule also allows spaces after the colon (the pages are right). Related, theoretical and not reproduced: the prose rule uses `[a-z]`, which in a locale whose ranges collate could match capitals; `[[:lower:]]` or `LC_ALL=C` would remove the doubt (on this host `C`, `C.UTF-8` and `en_US.UTF-8` behave correctly).
+
+**Routing.** No blocking finding: all five criteria are met with this pass's evidence, F1 to F4 of round 1 are fixed, and what remains (F5 in part, F6 to F10) is non-blocking and recorded for `/codeo:triage`. The change is clear to merge.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
+
 ## Log
 
 - 2026-12-14 — round 1: back to /codeo:plan (F1, F2, F3 blocking) · cost: codeo 1.1.1 · 36m · opus-5-5 316k in + 1.8M cached / 16k out · sonnet-5-5 41k in + 3M cached / 12k out · time: model 8m32s · tools 27m25s · network 0m00s · engineer 0m00s · idle 0m00s · wall 35m57s · on linux-x86_64
+- 2026-12-14 — round 2: clear, forward to /codeo:close (no blocking finding; F6 recurring flaky wiki-fingerprint timing, F7-F10 minors) · cost: codeo 1.1.1 · 33m · opus-5-5 256k in + 2.5M cached / 22k out · sonnet-5-5 190k in + 1.5M cached / 6k out · time: model 28m38s · tools 4m27s · network 0m00s · engineer 0m00s · idle 0m00s · wall 33m05s · on linux-x86_64
