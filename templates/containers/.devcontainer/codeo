@@ -2854,6 +2854,65 @@ plugin_root() {
     printf '%s\n' "$out"
 }
 
+# home_pick: choose where the project's scripts run. Sets hm_mode (clone or container) and, for a clone, hm_clone
+# (absolute path), and returns 0; or returns 1 with hm_err set to the one-line reason. It never calls die, so go
+# can word the reason as one of its steps. Order: CODEO_HOME_CLONE (must be a home checkout); else the home
+# container (codeo-<owner>-home or the legacy codeo-home in docker ps -a; a docker that is missing or silent is no
+# container); else the current directory when its role is home; else none.
+home_pick() {
+    local c role listing name
+    hm_mode="" hm_clone="" hm_err=""
+    if [[ -n "${CODEO_HOME_CLONE:-}" ]]; then
+        c=$CODEO_HOME_CLONE
+        role=$(bash "$c/.devcontainer/scripts/role.sh" "$c" 2>/dev/null </dev/null) || role=unknown
+        if [[ "$role" != home ]]; then
+            hm_err="$c is not a codeo home checkout (its role is ${role:-unknown}); run this in your @CODENAME@-home clone or set CODEO_HOME_CLONE"
+            return 1
+        fi
+        hm_mode=clone
+        hm_clone=$c
+        return 0
+    fi
+    if listing=$(docker ps -a --format '{{.Names}}' 2>/dev/null </dev/null); then
+        name=$(container_name home 2>/dev/null) || name=""
+        if [[ -n "$name" ]] && grep -qxF -- "$name" <<<"$listing" || grep -qxF -- "$(legacy_name home)" <<<"$listing"; then
+            hm_mode=container
+            return 0
+        fi
+    fi
+    role=$(bash "$PWD/.devcontainer/scripts/role.sh" "$PWD" 2>/dev/null </dev/null) || role=unknown
+    if [[ "$role" == home ]]; then
+        hm_mode=clone
+        hm_clone=$PWD
+        return 0
+    fi
+    hm_err="no home container and no home checkout: run codeo home, sign in to claude in it with codeo shell home, then run this again"
+    return 1
+}
+
+# home_exec <command> [<arg>...]: run a command where home_pick put the home: in the clone, or in the home
+# container through codeo-container.sh exec (which starts a stopped one). Its stdin is /dev/null unless the caller
+# redirects it; the status is the command's.
+home_exec() {
+    if [[ "$hm_mode" == container ]]; then
+        ensure_home
+        (cd "$(home_dir)" && bash codeo-container.sh exec home "$@" </dev/null)
+    else
+        (cd "$hm_clone" && "$@" </dev/null)
+    fi
+}
+
+# home_root: print the installed plugin root, as the home's codeo-root.sh finds it; dies with its message.
+home_root() {
+    local out errf msg rc=0
+    errf=$(mktemp) || die "could not create a temporary file"
+    out=$(home_exec bash .devcontainer/scripts/codeo-root.sh 2>"$errf") || rc=$?
+    msg=$(<"$errf")
+    rm -f "$errf"
+    [[ $rc -eq 0 ]] || die "${msg:-${out:-codeo-root: no output}}"
+    printf '%s\n' "$out"
+}
+
 # go_fail <step> <reason> [<result text>]: print "codeo: go: <step>: <reason>", then the run's result text
 # indented when there is one, and exit 1.
 go_fail() {
@@ -3001,8 +3060,8 @@ cmd_go() {
 # remove nothing; then cmd_rm, which never gets --force here; and only after it returns, the record
 # (cleanup.sh record, intake.sh commit), whose failure is a warning and does not change the exit.
 cmd_done() {
-    local n="" arg clone root out line
-    local -a rm_args=()
+    local n="" arg root out line
+    local -a rm_args=() fetch=(git fetch -q origin)
     kind_flag=""
     for arg in "$@"; do
         case "$arg" in
@@ -3020,10 +3079,11 @@ cmd_done() {
     [[ -n "$n" ]] && valid_number "$n" || short_usage
     need_not_worker "done"
     keychain_check
-    clone=$(home_clone)
-    root=$(plugin_root "$clone")
-    git -C "$clone" fetch -q origin >/dev/null 2>&1 </dev/null || die "done: could not fetch in $clone; nothing removed"
-    out=$(cd "$clone" && bash "$root/scripts/cleanup.sh" prove "$n" 2>&1 </dev/null) ||
+    home_pick || die "done: ${hm_err}"
+    root=$(home_root)
+    [[ "$hm_mode" == container ]] || fetch=(git -C "$hm_clone" fetch -q origin)
+    home_exec "${fetch[@]}" >/dev/null 2>&1 || die "done: could not fetch in ${hm_clone:-the home container}; nothing removed"
+    out=$(home_exec bash "$root/scripts/cleanup.sh" prove "$n" 2>&1) ||
         die "done: could not prove #$n finished: ${out%%$'\n'*}"
     line=$(grep -m1 -E "^$n"$'\t'"(proven|failed)" <<<"$out") || line=""
     case "$line" in
@@ -3040,8 +3100,8 @@ cmd_done() {
         # A subshell contains the exit, cd and traps of cmd_rm (its sandbox branch always exits); set -e still applies.
         ( cmd_rm "$n" ${rm_args[@]+"${rm_args[@]}"} )
     fi
-    if ! out=$(cd "$clone" && bash "$root/scripts/cleanup.sh" record "$n" 2>&1 </dev/null &&
-        bash "$root/scripts/intake.sh" commit cleanup "docs(codeo): cleanup removal recorded for #$n" 2>&1 </dev/null); then
+    if ! out=$(home_exec bash "$root/scripts/cleanup.sh" record "$n" 2>&1 &&
+        home_exec bash "$root/scripts/intake.sh" commit cleanup "docs(codeo): cleanup removal recorded for #$n" 2>&1); then
         echo "codeo: warning: #$n was removed but the removal was not recorded: ${out%%$'\n'*}" >&2
     fi
 }

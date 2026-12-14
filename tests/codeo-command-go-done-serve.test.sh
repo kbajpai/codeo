@@ -261,6 +261,91 @@ t_done_dies_with_codeo_roots_line() {
     ! grep -q '^docker' "$cm_dir/calls" || fail "docker called"
 }
 
+# execs: the "exec home" calls of the run, one per line, without their pwd.
+done_execs() { grep '^codeo-container.sh exec home ' "$cm_dir/calls" | sed -e 's/^codeo-container.sh exec home //' -e 's/ pwd=.*$//' || true; }
+
+t_done_runs_in_the_home_container() {
+    done_container_setup "$current"
+    cm_cwd="$cm_dir/h"
+    done_run done 5 --container
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    local root="$cm_dir/plug" got want
+    got=$(done_execs)
+    want="bash .devcontainer/scripts/codeo-root.sh"$'\n'"git fetch -q origin"$'\n'"bash $root/scripts/cleanup.sh prove 5"$'\n'"bash $root/scripts/cleanup.sh record 5"$'\n'"bash $root/scripts/intake.sh commit cleanup docs(codeo): cleanup removal recorded for #5"
+    [[ "$got" == "$want" ]] || fail "exec calls: $got"
+    [[ "$(grep -m1 '^docker ' "$cm_dir/calls")" == "docker ps -a --format {{.Names}}" ]] || fail "first docker call: $(cat "$cm_dir/calls")"
+    expect_call "docker rm -f codeo-alice-5"
+    [[ "$(grep -n -m1 'docker rm -f' "$cm_dir/calls" | cut -d: -f1)" -lt "$(grep -n -m1 'cleanup.sh record' "$cm_dir/calls" | cut -d: -f1)" ]] || fail "removal not before record"
+    ! grep -qE '^(claude|gh) ' "$cm_dir/calls" || fail "claude or gh called"
+}
+
+t_done_precedence_explicit_clone_beats_the_container() {
+    done_container_setup "$current"
+    CODEO_HOME_CLONE="$cm_dir/clone"
+    cm_cwd="$cm_dir/h"
+    done_run done 5 --container
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ -z "$(done_execs)" ]] || fail "used the container: $(done_execs)"
+    expect_call "cleanup.sh prove 5 pwd=$cm_dir/clone"
+}
+
+t_done_precedence_container_beats_the_current_directory() {
+    done_container_setup "$current"
+    cm_cwd="$cm_dir/clone"
+    done_run done 5 --container
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$(done_execs)" == *"cleanup.sh prove 5"* ]] || fail "not the container: $(cat "$cm_dir/calls")"
+}
+
+t_done_uses_the_current_directory_without_a_container() {
+    done_container_setup "$current"
+    : >"$cm_dir/psnames"
+    cm_cwd="$cm_dir/clone"
+    done_run done 5 --sandbox
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ -z "$(done_execs)" ]] || fail "used the container: $(done_execs)"
+    expect_call "cleanup.sh prove 5 pwd=$cm_dir/clone"
+}
+
+t_done_stopped_home_is_started_by_exec() {
+    done_container_setup "$current"
+    echo exited >"$cm_dir/dstate"
+    cm_cwd="$cm_dir/h"
+    done_run done 5 --container
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ -n "$(done_execs)" ]] || fail "no exec home call"
+    ! grep -qE '^docker (start|restart) codeo-alice-home' "$cm_dir/calls" || fail "done started the home itself: $(cat "$cm_dir/calls")"
+}
+
+t_done_without_any_home_says_what_to_run() {
+    done_container_setup "$current"
+    : >"$cm_dir/psnames"
+    cm_cwd="$cm_dir/h"
+    done_run done 5
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
+    [[ "$cm_err" == "codeo: done: no home container and no home checkout: run codeo home, sign in to claude in it with codeo shell home, then run this again" ]] || fail "stderr: $cm_err"
+    ! grep -q 'cleanup.sh' "$cm_dir/calls" || fail "cleanup called"
+}
+
+t_done_docker_down_falls_to_the_clone() {
+    done_container_setup "$current"
+    touch "$cm_dir/ps_fail"
+    cm_cwd="$cm_dir/clone"
+    done_run done 5 --sandbox
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ -z "$(done_execs)" ]] || fail "used the container: $(done_execs)"
+    expect_call "cleanup.sh prove 5 pwd=$cm_dir/clone"
+}
+
+t_done_legacy_home_name_is_found() {
+    done_container_setup "$current"
+    printf 'codeo-5\ncodeo-home\n' >"$cm_dir/psnames"
+    cm_cwd="$cm_dir/h"
+    done_run done 5 --sandbox
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$(done_execs)" == *"cleanup.sh prove 5"* ]] || fail "not the container: $(cat "$cm_dir/calls")"
+}
+
 # go_setup: done_setup's home clone and stub plugin root, plus real jq, a claude stub (prints $d/claude_out,
 # exits $d/claude_rc, and when it runs moves the lookup state to has_after/branches_after, as a pushed branch
 # would) and board.sh/config.sh stubs (board.sh prints $d/board_status, exits $d/board_rc).
@@ -640,6 +725,14 @@ cases=(
     t_done_sandbox_end_failure_records_nothing
     t_done_never_passes_force
     t_done_dies_with_codeo_roots_line
+    t_done_runs_in_the_home_container
+    t_done_precedence_explicit_clone_beats_the_container
+    t_done_precedence_container_beats_the_current_directory
+    t_done_uses_the_current_directory_without_a_container
+    t_done_stopped_home_is_started_by_exec
+    t_done_without_any_home_says_what_to_run
+    t_done_docker_down_falls_to_the_clone
+    t_done_legacy_home_name_is_found
     t_go_runs_the_steps_in_order
     t_go_ready_card_is_not_moved
     t_go_missing_jq_stops_before_the_board

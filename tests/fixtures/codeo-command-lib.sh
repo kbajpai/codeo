@@ -571,6 +571,27 @@ STUB
     CODEO_ROOT="$cm_dir/plug"
 }
 
+# done_container_setup <name>: done_setup's stubs without CODEO_HOME_CLONE, for a host whose home is the container.
+# docker ps -a lists codeo-alice-5 and codeo-alice-home (file psnames; a case rewrites it); the home's
+# codeo-container.sh logs "codeo-container.sh <args> pwd=<cwd>" and, for "exec home <cmd...>", runs the command in
+# $d/clone, so the plugin-root stubs answer as they do in clone mode.
+done_container_setup() {
+    done_setup "$1"
+    unset CODEO_HOME_CLONE
+    printf 'codeo-alice-5\ncodeo-alice-home\n' >"$cm_dir/psnames"
+    cat >"$cm_home/codeo-container.sh" <<'STUB'
+#!/bin/bash
+d=${PWD%/home} # run as: bash codeo-container.sh, from the home
+echo "${0##*/} $* pwd=$(pwd)" >>"$d/calls"
+if [[ "${1-}" == exec && "${2-}" == home ]]; then
+    shift 2
+    cd "$d/clone" && exec "$@"
+fi
+exit "$(cat "$d/status" 2>/dev/null || echo 0)"
+STUB
+    chmod +x "$cm_home/codeo-container.sh"
+}
+
 # done_run <args...>: cm_run with the clone and plugin root, then forget them.
 done_run() {
     cm_run "$@"
