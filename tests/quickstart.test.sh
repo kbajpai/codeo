@@ -43,7 +43,7 @@ codeo_lines() {
 case_the_guide_exists_with_its_sections() {
     [[ -f $guide ]] || { fail "$guide: No such file"; return 0; }
     local want got
-    want=$'Contents\nBefore you start\n1. Prerequisites\n2. Log in\n3. Install the plugins\n4. Install the codeo command\n5. Start the home container\n6. Your first issue\nOr use a sandbox\nWhen something fails'
+    want=$'Contents\nBefore you start\n1. Prerequisites\n2. Log in\n3. Install the codeo command\n4. Start the home container\n5. Your first issue\nOr use a sandbox\nA home checkout on the host instead\nWhen something fails'
     got=$(prose "$guide" | sed -n 's/^## \(.*\)$/\1/p')
     [[ "$got" == "$want" ]] || fail "the ## headings are: $(tr '\n' '|' <<<"$got")"
     [[ "$(prose "$guide" | sed -n '1,/^## /p' | grep -c 'Status')" -ge 1 ]] || fail "no status banner before Contents"
@@ -101,6 +101,19 @@ case_install_line_matches_the_man_page_path() {
     grep -qF -- 'mkdir -p ~/.local/bin ~/.local/share/man/man1 ~/.local/share/bash-completion/completions ~/.local/share/zsh/site-functions && ' <<<"$line" || fail "the install line does not make the completion directories"
     grep -qF -- 'autoload -U compinit && compinit' "$guide" || fail "the quick start does not show the compinit line for zsh"
     grep -qF -- 'source ~/.local/share/bash-completion/completions/codeo' "$guide" || fail "the quick start does not give the bash source fallback"
+}
+
+case_the_clone_comes_after_its_heading() {
+    [[ -f $guide ]] || { fail "$guide: No such file"; return 0; }
+    local heading='## A home checkout on the host instead' h before
+    h=$(grep -nxF -- "$heading" "$guide" | head -1 | cut -d: -f1 || true)
+    [[ -n $h ]] || { fail "the guide has no '$heading' heading"; return 0; }
+    before=$(head -n "$((h - 1))" "$guide")
+    if grep -qE 'git clone .*~/codeo-home' <<<"$before"; then fail "a git clone of ~/codeo-home comes before '$heading'"; fi
+    if grep -qF 'export CODEO_HOME_CLONE' <<<"$before"; then fail "export CODEO_HOME_CLONE comes before '$heading'"; fi
+    grep -qE 'git clone .*~/codeo-home' "$guide" || fail "the guide never shows the home clone"
+    grep -qF 'export CODEO_HOME_CLONE' "$guide" || fail "the guide never shows export CODEO_HOME_CLONE"
+    if grep -qE '^\| `claude`' "$guide"; then fail "the prerequisites table still has a claude row"; fi
 }
 
 case_go_and_done_name_their_home_clone() {
@@ -206,6 +219,7 @@ cases=(
     case_every_codeo_command_is_accepted
     case_commands_are_in_help
     case_install_line_matches_the_man_page_path
+    case_the_clone_comes_after_its_heading
     case_go_and_done_name_their_home_clone
     case_links_resolve
     case_devcontainer_readme_describes_the_help
