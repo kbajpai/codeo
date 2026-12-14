@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 98
+# codeo-template: 99
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -181,7 +181,7 @@ ENVIRONMENT
   CODEO_SERVE_HOME  where serve.conf and pool.conf live (default $CODEO_HOME, else ~/@CODENAME@); the role of this host is read from it
   CODEO_SBX         the sbx program to run
   CODEO_SBX_IMAGE   a file holding the one-line image pin a sandbox starts from
-  CODEO_HOME_CLONE  the home checkout codeo go and codeo done work in
+  CODEO_HOME_CLONE  the explicit fallback home checkout; without it go and done use the home container
   CODEO_CODE        the VS Code program codeo open runs, instead of code
   CODEO_SSH_HOST    the host name VS Code reaches this machine by; codeo open uses it only in an SSH session, where it must be set whenever a VS Code program is found
   CODEO_ROOT        the installed plugin's directory (it holds scripts/lock.sh); codeo update reads it for the plugin version
@@ -335,7 +335,9 @@ SYNOPSIS
 DESCRIPTION
   Start a dev container (@CODENAME@-<owner>-<N>) or an sbx sandbox for issue N on its branch. Without <branch>
   codeo looks the branch up on origin. Without --container or --sandbox it uses the kind saved by
-  codeo default, container until one is saved.
+  codeo default, container until one is saved. A container is started on this machine: when the issue's
+  container is already on a pool host, codeo issue refuses and names that host, and on a controller
+  with a pool it prints a note that codeo go starts it on a pool host.
 
 OPTIONS
   <branch>      the branch to work on, when it cannot be found from the issue number
@@ -547,11 +549,14 @@ SYNOPSIS
   codeo go <N> [--container|--sandbox] [--yes]
 
 DESCRIPTION
-  From the @CODENAME@-home clone, take issue N through its steps: keychain, home, branch, board, init,
-  verify, container. A failed step prints codeo: go: <step>: <reason> (an init or verify failure
+  Take issue N through its steps: keychain, home, branch, board, init, verify, container. The home,
+  board and init steps run in the home container (@CODENAME@-<owner>-home), which starts when it is
+  stopped; a home checkout takes its place only when CODEO_HOME_CLONE names one, or when there is no
+  home container and the current directory is one. The issue's card must be Ready on the board, and
+  nothing else starts it. A failed step prints codeo: go: <step>: <reason> (an init or verify failure
   adds the run's result text, indented) and the later steps do not run. It ends by printing the
-  kind and name (container: @CODENAME@-<owner>-<N>) and the branch. It runs only on the controller of a pool;
-  a worker refuses it.
+  kind and name (container: @CODENAME@-<owner>-<N>), the branch and a host: line, the pool host the
+  container started on or local. It runs only on the controller of a pool; a worker refuses it.
 
 OPTIONS
   --container  start a dev container
@@ -566,7 +571,7 @@ EXIT STATUS
   2  usage error
 
 ENVIRONMENT
-  CODEO_HOME_CLONE  the home checkout codeo go and codeo done work in
+  CODEO_HOME_CLONE  the explicit fallback home checkout; without it go and done use the home container
   CODEO_OWNER       not read: you are your GitHub login (gh auth login)
   CODEO_HOME        the directory holding the scripts and sandbox clones (default ~/@CODENAME@)
   CODEO_RAW_URL     the base URL the scripts are downloaded from
@@ -590,8 +595,9 @@ SYNOPSIS
   codeo done <N> [--container|--sandbox]
 
 DESCRIPTION
-  From the @CODENAME@-home clone, prove issue N is finished (issue closed, pull request merged, branch
-  gone from origin) and only then remove its container or sandbox, as codeo rm does without
+  Prove issue N is finished (issue closed, pull request merged, branch gone from origin), in the home
+  container (a home checkout when CODEO_HOME_CLONE names one), and only then remove its container or
+  sandbox, as codeo rm does without
   --force. A failed proof names the first check that failed and removes nothing. It runs only on the
   controller of a pool; a worker refuses it.
 
@@ -608,7 +614,7 @@ EXIT STATUS
   otherwise the status codeo rm gives
 
 ENVIRONMENT
-  CODEO_HOME_CLONE  the home checkout codeo go and codeo done work in
+  CODEO_HOME_CLONE  the explicit fallback home checkout; without it go and done use the home container
   CODEO_HOME        the directory holding the scripts and sandbox clones (default ~/@CODENAME@)
   CODEO_RAW_URL     the base URL the scripts are downloaded from
   CODEO_REPO_URL    the repository codeo clones and records removals against
@@ -3192,6 +3198,7 @@ A container named \fB@CODENAME@\-\fIN\fR is found only when its owner label is y
 \fB\-\-rebuild\fR builds the new image before it removes the old container.
 Without \fIbranch\fR codeo looks the branch up on origin.
 Without \fB\-\-container\fR or \fB\-\-sandbox\fR it uses the kind saved by \fBcodeo default\fR, container until one is saved.
+A container starts on this machine: when the issue's container is already on a pool host, the command refuses and names that host, and on a controller with a pool it prints a note that \fBcodeo go\fR starts it on a pool host.
 .TP
 \fBcodeo shell\fR \fBhome\fR|\fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-override\fR \fIwords\fR]
 Open a shell in the home dev container, or in the container or sandbox of issue \fIN\fR.
@@ -3225,13 +3232,15 @@ It refuses (exit 1, nothing removed) a container that belongs to another owner o
 \fB\-\-force\fR does not replace it, \fBcodeo home\fR has none, it is not forwarded to a pool host (run the command there), and with a sandbox it is a usage error.
 .TP
 \fBcodeo go\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-yes\fR]
-From the @CODENAME@-home clone, take issue \fIN\fR through its steps: keychain, home, branch, board, init, verify, container.
+Take issue \fIN\fR through its steps: keychain, home, branch, board, init, verify, container.
+The home, board and init steps run in the home container (\fB@CODENAME@\-\fIowner\fB\-home\fR), which starts when it is stopped; a home checkout takes its place only when \fBCODEO_HOME_CLONE\fR names one, or when there is no home container and the current directory is one.
+The issue's card must be Ready on the board, and nothing else starts it.
 A failed step prints "codeo: go: \fIstep\fR: \fIreason\fR", followed by the run's result text, indented, for init and verify, and the later steps do not run.
-It ends by printing the kind and name and the branch.
+It ends by printing the kind and name, the branch and a \fBhost:\fR line, the pool host the container started on or \fBlocal\fR.
 It runs only on the controller of a pool; a worker refuses it.
 .TP
 \fBcodeo done\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR]
-From the @CODENAME@-home clone, prove issue \fIN\fR is finished (issue closed, pull request merged, branch gone from origin) and only then remove its container or sandbox, as \fBcodeo rm\fR does without \fB\-\-force\fR.
+Prove issue \fIN\fR is finished (issue closed, pull request merged, branch gone from origin), in the home container (a home checkout when \fBCODEO_HOME_CLONE\fR names one), and only then remove its container or sandbox, as \fBcodeo rm\fR does without \fB\-\-force\fR.
 A failed proof names the first check that failed and removes nothing.
 It runs only on the controller of a pool; a worker refuses it.
 .TP
@@ -3391,7 +3400,7 @@ The sbx program to run.
 A file holding the one-line image pin a sandbox starts from.
 .TP
 .B CODEO_HOME_CLONE
-The home checkout \fBcodeo go\fR and \fBcodeo done\fR work in.
+The explicit fallback home checkout; without it \fBcodeo go\fR and \fBcodeo done\fR use the home container.
 .TP
 .B CODEO_CODE
 The VS Code program \fBcodeo open\fR starts, instead of \fBcode\fR.

@@ -414,6 +414,24 @@ case_serve_roles_sentence_is_the_same_everywhere() {
     done
 }
 
+case_single_home_wording() {
+    h_setup
+    local page
+    h_run "$script" help go
+    page=$h_out
+    grep -qF 'home container' <<<"$page" || fail "help go does not name the home container"
+    grep -qF 'host:' <<<"$page" || fail "help go does not name the host: line"
+    grep -qF 'Ready' <<<"$page" || fail "help go does not name Ready"
+    ! grep -qF 'Backlog' <<<"$page" || fail "help go names Backlog"
+    h_run "$script" help done
+    grep -qF 'home container' <<<"$h_out" || fail "help done does not name the home container"
+    h_run "$script" help issue
+    grep -qF 'pool' <<<"$h_out" || fail "help issue does not name the pool"
+    h_run "$script" help
+    grep -qF 'the explicit fallback home checkout; without it go and done use the home container' <<<"$h_out" ||
+        fail "overview lists CODEO_HOME_CLONE with the old wording"
+}
+
 cases=(
     case_serve_names_who_runs_the_pool_verbs
     case_overview_forms_agree
@@ -442,6 +460,7 @@ cases=(
     case_command_help_needs_nothing
     case_serve_login_sentence_is_the_same_everywhere
     case_serve_roles_sentence_is_the_same_everywhere
+    case_single_home_wording
 )
 for case_name in "${cases[@]}"; do
     "$case_name"
