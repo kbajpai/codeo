@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 5 done: clear, forward to `/codeo:close`. The merge with `main` (#366) lost nothing, the suite and shellcheck pass, and no blocking finding remains. Criteria 1, 6 and 8 wait for plan Task 8 on the engineer's host; F22-F25 and the earlier minors go to `/codeo:triage`.
+Round 6 done: clear, forward to `/codeo:close`. The merge with `main` (#381) lost nothing, the suite and shellcheck pass, and no blocking finding remains. Criteria 1, 6 and 8 wait for plan Task 8 on the engineer's host; F22-F28 and the earlier minors go to `/codeo:triage`.
 
 ## Questions
 
@@ -256,6 +256,51 @@ Graded head: `9166446` (30 files changed against `origin/main`). `sync-main.sh -
 
 **Verdict: clear — forward to `/codeo:close`.**
 
+### Round 6 — 2026-12-14
+
+Graded base: 99749b5352eabced2107ee9198e5a605a68d2536
+
+Graded head: `5df597f` (24 files changed against `origin/main`, excluding `.codeo/`). `sync-main.sh --abort-on-conflict` printed `sync-main: the branch already contains origin/main` (exit 0), so there is no `Behind:` line. The base moved since round 5: #381 (`99749b5`) merged and `/codeo:close` sent the branch back as `close.md` round 3, "base moved", naming `.devcontainer/README.md`, `docs/setting-up.md`, `docs/troubleshooting.md` and `templates/containers.manifest`; `/codeo:implement` round 6 merged `main` (`2ec2444`) with no conflict. Those four files are re-checked below. Role guard exit 0, lock verified. `overlap.sh 379` printed nothing (exit 0); `overlap.sh --outside 379` printed nothing (exit 0). `scope.sh origin/main HEAD` printed `suite.shell=true`. The `qc/invariants-extra` and `qc/wiki-rules` overlay points exit 3 (none), and there is no invariants file, environment or wiki module.
+
+**Build.** The `shell` suite's `build` is `true`: exit 0. `bash scripts/containers.sh --check` exit 0. `bash tools/shellcheck.sh` exit 0.
+
+**Suite.** `bash tests/run.sh` exit 0: `all cases passed`. The `wiki-fingerprint` timing case (F7) passed.
+
+**The four files #381 changed, re-checked.** The reviewer confirmed every line `99749b5` added to `.devcontainer/README.md`, `docs/setting-up.md`, `docs/troubleshooting.md` and `templates/containers.manifest` is present at `HEAD`, `codeo-serve.sh` is identical to `main`'s, and the manifest differs from `main`'s only for the three files this branch changes (`codeo` 96→98, `codeo-container.sh` 33→37, `codeo.1` 40→42), with every other stamp and hash equal. None of the sentences round 4 removed has come back.
+
+**Acceptance criteria.**
+
+| # | Criterion | Settled by | Verdict |
+|---|---|---|---|
+| 1 | `open <N>` / `home` opens VS Code at the clone folder, no second reload, locally and from Remote-SSH | `open_attaches_at_the_clone_folder`, `open_over_ssh_names_the_host_in_the_uri`; the attach URI is the documented nested `attached-container+<hex>@ssh-remote+<host>` form; a real attach and a single window load are not visible here | not yet checkable — needs plan Task 8 on the engineer's host |
+| 2 | starts a stopped container; refuses another owner as `shell` does; `--override` | `open_starts_a_stopped_container_first`, `open_of_another_owners_container_is_refused`, `open_override_is_recorded_before_the_launch` | met |
+| 3 | sbx sandbox as today | `t_open_sandbox_is_unchanged`, `t_open_sandbox_without_a_flag_asks_for_the_login_as_before` (F6 recorded) | met |
+| 4 | remote pool host: one line, not supported, nothing changed | `t_open_pool_host_is_not_supported` | met |
+| 5 | no VS Code CLI: fallback message, non-zero exit | `open_without_a_vscode_cli_prints_the_fallback_and_exits_1`, `open_over_ssh_with_no_vscode_cli_prints_the_fallback_not_the_host_demand` | met |
+| 6 | after attaching, extensions install and settings apply | the label carries them (7); `Google.google-antigravity` exists on the Marketplace and Open VSX (the reviewer checked); that an attach reads the label is not visible here | not yet checkable — needs plan Task 8 |
+| 7 | the image carries `devcontainer.metadata` with `remoteUser`, `workspaceFolder`, extensions, settings | `build_adds_the_devcontainer_metadata_label`, `devcontainer_metadata_filter_builds_the_label` | met |
+| 8 | the `codeo` window title set once VS Code attaches | `open_writes_the_window_title_in_the_container` (the `codeo open` path, written before the launch); the label's `postAttachCommand` covers later attaches; a hand attach is not visible here | not yet checkable — `codeo open` path met; hand attach needs plan Task 8 |
+| 9 | Workspace Trust unchanged | `no_workspace_trust_setting_in_devcontainer_json`; no trust key in the diff | met |
+| 10 | `containers.sh --check` and `bash tests/run.sh` pass, with new tests for the five areas | `--check` exit 0; `tests/run.sh` exit 0 (`all cases passed`); new cases for each area | met |
+
+**Documentation.** Every page that mentions `codeo open` was read against `cmd_open` in `codeo` and `codeo-container.sh`. None says anything untrue; the gaps are all omissions, recorded as F22, F23, F25, F26 and F27 below. No wiki module.
+
+**Review (Claude, Opus, independent).** It found no critical or important defect. Strengths: `cmd_open` follows `cmd_shell` (argument parsing, home short-circuit, override validation, pool check before the login and `detect_kind`); `ready_container` is the one front half of `shell` and `open` (owner gate, override record, start, host record); `check_ssh_host` runs before anything is started or recorded; the label is built by the image's own `jq`, every failure is one note, and it is added before `cleanup_export`; no Workspace Trust setting exists. Its assessment was "With fixes", on small documentation gaps only; none blocks the feature.
+
+**Findings.**
+
+- F25 — non-blocking, `/codeo:implement`'s. `docs/troubleshooting.md:94` lists the `pool:` refusal prefix for `rm <N>` and `shell <N>` only; `open <N>` without `--sandbox` asks the pool first too (`local_has` calls `owner_raw`, `codeo-pool.sh:510`), so its refusal can carry `pool:`.
+- F26 — non-blocking, `/codeo:implement`'s. `.devcontainer/README.md:569` (the host record) says `codeo home` and `codeo shell home|<N>` write a late record into a container that has none; container `open` does the same through `ensure_record` in `ready_container` (`codeo-container.sh:909`) and is not named.
+- F27 — non-blocking, `/codeo:implement`'s. The pool lookup's message (`codeo` help ~line 427) and the README text that quotes it (`.devcontainer/README.md:549`) name `shell|rm|done … --sandbox` and not `open`, which `--sandbox` also lets past the lookup.
+- F28 — non-blocking, `/codeo:triage`'s. `codeo-container.sh open`, run directly in an SSH session with `code` on `PATH` and no `CODEO_SSH_HOST`, reports the missing host before a usage error for a malformed call such as `open abc` (exit 1, not 2); `codeo` validates first, so only direct script use is affected.
+- F22 and F23 stand as recorded in round 4 (the README opening paragraph, the man page and the help name only `/workspaces/codeo-<N>`, not `/workspaces/codeo-home`; the `Docker is not available` lists omit `open home`).
+- F6 stands: flagless `open N` asks every pool host first, as `shell` does; an unanswering pool host stops opening a local sandbox, for pool users only.
+- F24, F14, F21, F7 and F8 stand as recorded.
+
+**Still owed regardless of this round.** Plan Task 8 on the engineer's host settles criteria 1, 6 and 8 (the real attach, the single window load, the nested Remote-SSH URI, the label read on attach, the title, the trust prompt). This verdict clears the code and the documentation; it does not claim the attach works on a real VS Code. The `close.md` note about a stale `~/codeo/codeo-container.sh` is for `/codeo:triage`.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-14 — round 1: back to /codeo:implement (F1 blocking) · cost: codeo 1.1.1 · 33m · opus-5-5 433k in + 3.1M cached / 23k out · sonnet-5-5 46k in + 2.4M cached / 9k out · time: model 23m01s · tools 10m18s · network 0m00s · engineer 0m00s · idle 0m00s · wall 33m19s · on linux-x86_64
@@ -263,3 +308,4 @@ Graded head: `9166446` (30 files changed against `origin/main`). `sync-main.sh -
 - 2026-12-14 — round 3: back to /codeo:plan (F17 blocking, plan's; F16 blocking, implement's) · cost: codeo 1.1.1 · 18m · opus-5-5 425k in + 3.8M cached / 24k out · sonnet-5-5 36k in + 2.1M cached / 7k out · time: model 12m13s · tools 5m19s · network 0m00s · engineer 0m16s · idle 0m00s · wall 17m48s · on linux-x86_64
 - 2026-12-14 — round 4: clear, forward to /codeo:close · cost: codeo 1.1.1 · 24m · opus-5-5 320k in + 4M cached / 24k out · sonnet-5-5 205k in + 1.6M cached / 6k out · time: model 22m29s · tools 1m42s · network 0m00s · engineer 0m00s · idle 0m00s · wall 24m11s · on linux-x86_64
 - 2026-12-14 — round 5: clear, forward to /codeo:close · cost: codeo 1.1.1 · 10m · opus-5-5 436k in + 3.5M cached / 23k out · sonnet-5-5 31k in + 1.3M cached / 5k out · time: model 9m55s · tools 0m31s · network 0m00s · engineer 0m00s · idle 0m00s · wall 10m26s · on linux-x86_64
+- 2026-12-14 — round 6: clear, forward to /codeo:close · cost: codeo 1.1.1 · 9m · opus-5-5 297k in + 3.2M cached / 18k out · sonnet-5-5 184k in + 830k cached / 5k out · time: model 8m37s · tools 0m31s · network 0m00s · engineer 0m00s · idle 0m00s · wall 9m08s · on linux-x86_64
