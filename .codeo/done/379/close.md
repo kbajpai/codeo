@@ -58,8 +58,23 @@ The `qc-verdict` check on the PR fails while the dossier is live under `.codeo/3
 
 qc round at review: 5
 
+### Round 4 — pull request updated
+
+2026-12-14
+
+(send-back from close.md round 3)
+
+#424 https://github.com/kbajpai/codeo/pull/424
+
+Answers round 3 ("base moved", #381). `/codeo:implement` round 6 merged `main` (`2ec2444`) with no conflict and re-checked the four named files (`.devcontainer/README.md`, `docs/setting-up.md`, `docs/troubleshooting.md`, `templates/containers.manifest`); `/codeo:qc` round 6 graded the merged tree against base `99749b5352eabced2107ee9198e5a605a68d2536` and cleared it: `**Verdict: clear — forward to /codeo:close.**` (qc round 6, newer than `qc round at review: 5`). The dossier is archived again under `.codeo/done/379/`, so the `qc-verdict` check runs on a head that carries no live dossier.
+
+The `macos` job on the pull request is cancelled at its 30-minute `timeout-minutes` in "Run the portability suites"; the same job was cancelled the same way on `main`'s latest `ci` run (`99749b5`), and it is not part of the required `tests` check. It is not caused by this branch, and is for `/codeo:triage`.
+
+Task 8 of the plan (the real attach on the engineer's host) is still owed; QC criteria 1, 6 and 8 read "not yet checkable" until it is run.
+
 ## Log
 
 - 2026-12-14 — archived and opened #424; board: board.sh: #379 In progress → In review on #3 Codeo · cost: codeo 1.1.1 · 1m · sonnet-5-5 38k in + 1.8M cached / 5k out · time: model 0m36s · tools 0m18s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m54s · on linux-x86_64
 - 2026-12-14 — sent back: conflicts with main (#366); board: board.sh: #379 In review → In progress on #3 Codeo · cost: codeo 1.1.1 · 33m · sonnet-5-5 53k in + 6.3M cached / 16k out · time: model 2m00s · tools 0m36s · network 0m00s · engineer 30m07s · idle 0m00s · wall 32m43s · on linux-x86_64
 - 2026-12-14 — sent back: base moved under graded files (#381); board: board.sh: #379 In progress → In progress on #3 Codeo · cost: codeo 1.1.1 · 383m · opus-5-5 436k in + 3.5M cached / 23k out · sonnet-5-5 455k in + 15M cached / 36k out · time: model 31m55s · tools 2m23s · network 0m00s · engineer 348m32s · idle 0m00s · wall 382m50s · on linux-x86_64
+- 2026-12-14 — pull request updated (#424): archived the dossier after qc round 6; board: board.sh: #379 In progress → In review on #3 Codeo · cost: codeo 1.1.1 · 0m · sonnet-5-5 36k in + 675k cached / 3k out · time: model 0m16s · tools 0m10s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m26s · on linux-x86_64
