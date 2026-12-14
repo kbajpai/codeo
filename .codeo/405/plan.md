@@ -140,6 +140,28 @@ Proceed and coordinate. #405's edits (`## During a workflow` and `host-command-g
 - 2026-12-14 — Decided without asking, because the issue or the code settles them: the Ready gate applies in both paths (host clone and home container), so the `Backlog` promotion and its `--from backlog` call are removed outright; `codeo done` proves and records in the home (`cleanup.sh prove`, `cleanup.sh record`, `intake.sh commit cleanup`) and removes on the host or the pool host, as it does now; a home container whose `claude` is signed out stops `go` at `init` with a line naming `codeo shell home`; `codeo list` (#383), `codeo open` (#379) and sign-in persistence (#358) stay out.
 - 2026-12-14 — Other workflows in flight (`inflight.sh --except 405`): #391 `feat/391-close-pin-check-image-verification` (the pin-check and image-verification gaps left by #344), #417 `fix/417-fix-codeo-doctor-bugs-claude` and #427 `fix/427-fix-red-macos-ci-job`, all kbajpai's and at init or plan. None has a footprint or a changed file, so there is nothing to compare, which is not the same as touching nothing. An earlier note here said #391 concerned `/codeo:close`; that was a misreading of its branch name, and the engineer corrected it.
 
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-14-home-container-single-home-405.md` (unstaged, awaiting the engineer's commit) |
+| Shape | a plan under `docs/plans/` of nine tasks; no reference doc (the issue and Q1-Q9 are the design) |
+| Approved | 2026-12-14 |
+
+**Decisions.**
+- *The home.* `home_pick` (explicit `CODEO_HOME_CLONE`, then the home container, then the current directory when it is a home checkout; a stopped container is started, none at all stops the command) and `home_exec`, which runs a command in the clone or through a new `codeo-container.sh exec home <cmd>`; `go` and `done` call `home_exec` instead of `cd "$clone"`, so there is one code path (Q1, Q2).
+- *Launch.* `go` runs init with `CODEO_LAUNCH=caller`, which makes `home-launch.sh start` exit 3 with `left to the caller`, then starts the container itself with `home-launch.sh start`, which owns the pool round-robin, and reads the host from `home-launch: started on <name>`; exit 3 falls back to a local `codeo issue`, a sandbox never calls it (Q3).
+- *Board.* Ready is the only gate: the Backlog promotion and the `--from backlog` call are deleted, and `Backlog`, `none` and `unset` stop `go` at `board` with `/codeo:triage` named.
+- *Intake questions resolved here.* Lease warnings: `go` reads `intake.sh lease list --tsv` itself and prints `codeo: note:` lines on stderr (Q4). `codeo issue`: stays local, notes it on a controller with a pool, and refuses when a pool host already holds the issue (Q5). Output: a third stdout line, `host: <name>` or `local` (Q6).
+- *Close overlay.* Finished closes print `codeo done <N>` (stash and abandon keep `codeo rm <N>`), and the volume rule accepts `codeo-<slug>-<N>` as well as `codeo-<N>`, in both the project and the template overlay (Q7).
+- *Pages.* The quick start becomes home-container-first, with host `claude`, plugin install and the `~/codeo-home` clone in one optional last section (Q8). One pull request (Q9). Overlaps with #417 on `docs/troubleshooting.md` and `tests/readme.test.sh`: proceed and coordinate (Q10, Q11).
+
+**Options rejected.** The current directory beating the container (Q1 b); building a missing home container inside `go` (Q2 b); init starting the container, or a new `--no-launch` argument that would tie the launcher to a newer plugin (Q3 a, c); parsing lease lines out of init's prose (Q4 c); a pool-aware `codeo issue` with `--local` (Q5 b); a `host:` line only for remote hosts (Q6 b); two pull requests (Q9 b).
+
+**Documentation the plan changes.** `docs/quickstart.md`, `docs/first-workflow.md`, `docs/home-checkout.md`, `docs/setting-up.md`, `docs/troubleshooting.md`, `.devcontainer/README.md`, the man page and `codeo help`, `lib/issue-start.md`, and the close and init overlays. No wiki module is configured.
+
+**Left out, for later.** `/codeo:cleanup`'s removal command (`codeo rm {N}` in `.codeo/overlays/cleanup.md`) records nothing in the ledger either; changing it touches `tests/cleanup-skill.test.sh` (the `skill` exclusive resource), so it is listed under "Not in this plan" and not filed yet, on the engineer's say-so.
+
 ### Footprint
 
 ```
@@ -149,12 +171,9 @@ exclusive:  none
 sequenced:  beside #417 — docs/troubleshooting.md and tests/readme.test.sh are in both footprints, edits in disjoint sections (Q10, Q11)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-14 — Q1-Q9 raised · cost: codeo 1.1.1 · 3m · fable-5-2 141k in + 1.7M cached / 15k out · time: model 2m43s · tools 0m09s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m52s · on linux-x86_64
 - 2026-12-14 — Q1-Q9 answered; draft written to .codeo/405/plan-draft.md and presented for approval (engineering skills unavailable: structure applied directly) · cost: codeo 1.1.1 · 12m · fable-5-2 147k in + 1.9M cached / 16k out · sonnet-5-5 208k in + 2M cached / 35k out · time: model 7m50s · tools 0m20s · network 0m00s · engineer 3m31s · idle 0m00s · wall 11m41s · on linux-x86_64
 - 2026-12-14 — plan approved and written to docs/plans/2026-12-14-home-container-single-home-405.md; Q10-Q11 raised (overlap with #417) · cost: codeo 1.1.1 · 106m · fable-5-2 147k in + 1.9M cached / 16k out · sonnet-5-5 431k in + 3.2M cached / 42k out · time: model 8m50s · tools 0m32s · network 0m00s · engineer 96m10s · idle 0m00s · wall 105m32s · on linux-x86_64
+- 2026-12-14 — planned: docs/plans/2026-12-14-home-container-single-home-405.md; Q10-Q11 answered (beside #417); no issue filed; engineering skills unavailable, structure applied directly · cost: codeo 1.1.1 · 115m · fable-5-2 147k in + 1.9M cached / 16k out · sonnet-5-5 435k in + 3.9M cached / 46k out · time: model 9m30s · tools 0m39s · network 0m00s · engineer 104m37s · idle 0m00s · wall 114m46s · on linux-x86_64
