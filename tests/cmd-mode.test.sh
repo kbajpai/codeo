@@ -1476,7 +1476,8 @@ metadata_is_skipped_with_one_note_when_jq_fails() {
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
     [[ "$(cm_calls)" != *"--label devcontainer.metadata="* ]] || fail "a label was built: $(cm_calls)"
     [[ "$(printf '%s\n' "$cm_err" | grep -c 'note: no devcontainer.metadata')" == 1 ]] || fail "not one note: $cm_err"
-    [[ "$cm_err" == *"extensions and settings arrive only after a rebuild"* ]] || fail "note text: $cm_err"
+    [[ "$cm_err" == *"plain JSON"* ]] || fail "note text: $cm_err"
+    [[ "$cm_err" != *"arrive only after a rebuild"* ]] || fail "note still advises a rebuild alone: $cm_err"
     cm_setup metamissing
     STUB_EXPORT_NO_DEVCONTAINER=1 cm_run issue 5 feat/x
     ((cm_rc == 0)) || fail "missing file exited $cm_rc: $cm_err"

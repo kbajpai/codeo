@@ -3358,6 +3358,18 @@ docs_readme_describes_folder_trust() {
     grep -q 'Trust this folder' "$readme" || fail 'the README lacks "Trust this folder"'
 }
 
+docs_describe_open_of_a_container() {
+    local f
+    for f in .devcontainer/README.md docs/container-templates.md docs/setting-up.md docs/quickstart.md docs/troubleshooting.md .sbx/README.md; do
+        if grep -q 'open works on sandboxes only' "$repo/$f"; then fail "$f: still says open works on sandboxes only"; fi
+        if grep -q 'works on a sandbox only' "$repo/$f"; then fail "$f: still says open works on a sandbox only"; fi
+        if grep -q 'the sandbox forms of `open`' "$repo/$f"; then fail "$f: still lists only the sandbox forms of open"; fi
+        if grep -q '`open` asks only when neither' "$repo/$f"; then fail "$f: still says open asks only without a kind flag"; fi
+    done
+    grep -q -- '--override "<words>"` on `codeo rm`, `codeo shell`, `codeo open` and `codeo issue`' "$repo/.devcontainer/README.md" || fail 'the README override paragraph does not name codeo open'
+    if grep -q 'where it is required' "$repo/.devcontainer/codeo"; then fail 'the codeo help still calls CODEO_SSH_HOST required'; fi
+}
+
 docs_changelog_names_folder_trust() {
     grep -q 'Trust this folder' "$repo/CHANGELOG.md" || fail 'CHANGELOG.md lacks "Trust this folder"'
 }
@@ -3609,6 +3621,7 @@ cases=(
     docs_say_two_same_named_containers_cannot_both_exist
     docs_changelog_names_the_replay_sed_and_the_folder_limit
     docs_readme_describes_folder_trust
+    docs_describe_open_of_a_container
     docs_changelog_names_folder_trust
     every_plugins_test_is_listed
 )

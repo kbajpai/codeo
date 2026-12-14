@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 36
+# codeo-template: 37
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -629,7 +629,7 @@ add_metadata() {
         return 0
     fi
     if ! json=$(devcontainer_metadata "@CODENAME@-dev:$name" "$build_context/devcontainer.json" "$folder") || [[ -z "$json" ]]; then
-        echo "codeo-container: note: no devcontainer.metadata: jq could not read devcontainer.json; extensions and settings arrive only after a rebuild" >&2
+        echo "codeo-container: note: no devcontainer.metadata: jq could not read devcontainer.json (it must be plain JSON, without comments); VS Code installs no extensions until that is fixed and the container rebuilt" >&2
         return 0
     fi
     if ! printf 'FROM @CODENAME@-dev:%s\n' "$name" | docker build -t "@CODENAME@-dev:$name" --label "devcontainer.metadata=$json" - >/dev/null 2>&1; then

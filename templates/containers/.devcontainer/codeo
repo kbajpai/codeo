@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 97
+# codeo-template: 98
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -452,7 +452,7 @@ ENVIRONMENT
   CODEO_SBX_IMAGE  a file holding the one-line image pin a sandbox starts from
   CODEO_CODE       the VS Code program codeo open runs, instead of code
   CODEO_SSH_HOST   the host name VS Code reaches this machine by; used only in an SSH session,
-                   where it is required
+                   where it must be set whenever a VS Code program is found
 
 EXAMPLES
   codeo open home
