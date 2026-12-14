@@ -16,7 +16,7 @@ fail() { echo "FAIL: $1" >&2; exit 1; }
 rc=0
 out=$(bash scripts/overlay.sh close host-workflow 2>/dev/null) || rc=$?
 [[ "$rc" -eq 0 ]] || fail "overlay.sh close host-workflow exited $rc"
-for needle in 'codeo rm <N>' '^codeo-[0-9]+$' 'unknown' 'docker ps' \
+for needle in 'codeo rm <N>' 'codeo done <N>' '^codeo-([a-z0-9][a-z0-9-]{0,23}-)?<N>$' 'unknown' 'docker ps' \
     'not inside this container' 'git status' 'bash shell on the host (Linux, macOS, or WSL2 on Windows)' 'docker rm -f codeo-<N>' 'docker volume rm codeo-<N>' 'does not check for unpushed work' \
     'When the lock'"'"'s `host` is `container`' 'no checkout to remove' '/codeo:triage' '/codeo:cleanup' 'home checkout' 'the host clone named `codeo-home`' \
     'After a finished close' 'After a stash:' 'After an abandon:' \
@@ -39,10 +39,10 @@ done
 
 # Structural checks on the overlay text, in one function so a scratch copy can be fed to it.
 check_overlay() {
-    local text=$1 fin rest stash aband part name needle cmd='codeo rm <N>'
+    local text=$1 fin rest stash aband part name needle cmd='codeo done <N>'
     fin=${text#*'After a finished close'}
     fin=${fin%%'After a stash:'*}
-    [[ "$fin" == *"$cmd"* ]] \
+    [[ "$fin" == *"$cmd"* && "$fin" != *'codeo rm <N>'* ]] \
         || { echo "check a: finished-close paragraph lacks the removal command"; return 1; }
     [[ "$fin" == *'docker rm -f codeo-<N>'* ]] \
         || { echo "check a: finished-close paragraph lacks the docker fallback"; return 1; }
@@ -75,8 +75,8 @@ check_overlay() {
     fi
     local sfin
     sfin=${sbx%%'After a stash:'*}
-    [[ "$sfin" == *'codeo rm <N>'* && "$sfin" != *'codeo-sandbox.sh end'* ]] \
-        || { echo "check g: the sandbox finished paragraph does not print codeo rm <N>"; return 1; }
+    [[ "$sfin" == *'codeo done <N>'* && "$sfin" != *'codeo rm <N>'* && "$sfin" != *'codeo-sandbox.sh end'* ]] \
+        || { echo "check g: the sandbox finished paragraph does not print codeo done <N>"; return 1; }
     local sstash saband
     sstash='After a stash:'${sbx#*'After a stash:'}
     sstash=${sstash%%'After an abandon:'*}
@@ -113,7 +113,36 @@ After an abandon:"}" 'check b: the stash'
 mutant 'the sandbox abandon paragraph without --force' \
     "${out/'refuses without `--force`'/'refuses'}" 'check f: the sandbox abandon'
 mutant 'the removal command deleted from the finished paragraph' \
-    "${out/'codeo rm <N>'/'(removed)'}" 'check a:'
+    "${out/'codeo done <N>'/'(removed)'}" 'check a:'
+mutant 'codeo rm <N> back in the finished paragraph' \
+    "${out/'print `codeo done <N>`'/'print `codeo rm <N>`'}" 'check a:'
+
+# The volume rule: the overlay's stated regex, mirrored in a bash helper, over a table of locks.
+volume_rule_prints() { # $1 the volume: value, $2 the lock's issue
+    local re="^codeo-([a-z0-9][a-z0-9-]{0,23}-)?$2\$"
+    [[ "$1" == "codeo-$2" || "$1" =~ $re ]]
+}
+while IFS='|' read -r vol issue want; do
+    rc=0; volume_rule_prints "$vol" "$issue" || rc=$?
+    [[ ($want == yes && $rc -eq 0) || ($want == no && $rc -ne 0) ]] || fail "volume rule: '$vol' for #$issue should be $want"
+done <<'TABLE'
+codeo-405|405|yes
+codeo-kbajpai-405|405|yes
+codeo-bob-4-405|405|yes
+codeo-kbajpai-404|405|no
+codeo-home|405|no
+unknown|405|no
+TABLE
+for f in .codeo/overlays/close.md templates/containers/.codeo/overlays/close.md; do
+    fin=$(awk '/^After a finished close/ {print}' "$f")
+    [[ "$(grep -c 'print `codeo done <N>`' <<<"$fin")" -eq 2 ]] || fail "$f: both finished-close paragraphs must print codeo done <N>"
+    [[ "$fin" != *'print `codeo rm <N>`'* ]] || fail "$f: a finished-close paragraph still prints codeo rm <N>"
+    for needle in 'proves the issue finished' 'removes it' 'records the removal for `/codeo:cleanup`' 'runs on the host'; do
+        [[ "$fin" == *"$needle"* ]] || fail "$f: finished-close paragraphs lack: $needle"
+    done
+    stashab=$(grep -E '^After an? (stash|abandon):' "$f")
+    [[ "$stashab" == *'codeo rm <N>'* && "$stashab" != *'codeo done'* ]] || fail "$f: stash and abandon paragraphs must keep codeo rm <N> and not name codeo done"
+done
 
 rc=0
 bash scripts/overlay.sh close role-guard >/dev/null 2>&1 || rc=$?

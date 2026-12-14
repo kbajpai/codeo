@@ -32,6 +32,11 @@ for f in .codeo/overlays/init.md templates/containers/.codeo/overlays/init.md; d
     done
 done
 for f in .codeo/overlays/init.md templates/containers/.codeo/overlays/init.md; do
+    for needle in 'home-launch: left to the caller' 'print no command for the engineer to run' 'the caller (`codeo go`) starts the container' "exit 3's other lines are unchanged"; do
+        grep -qF -- "$needle" "$f" || fail "$f lacks the left-to-the-caller needle: $needle"
+    done
+done
+for f in .codeo/overlays/init.md templates/containers/.codeo/overlays/init.md; do
     ! grep -qF "Starting an issue's container" "$f" || fail "$f points at a README section a project lacks"
 done
 for f in .codeo/overlays/init.md templates/containers/.codeo/overlays/init.md; do
