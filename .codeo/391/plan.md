@@ -1,0 +1,96 @@
+# Issue #391 — plan
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/391 |
+| Branch | `feat/391-close-pin-check-image-verification` |
+| Updated | 2026-12-14 |
+
+## Where this stands
+
+Explored `tools/pins.sh`, the three Dockerfiles, `tests/pins.test.sh`, `docs/installing.md` and the #344 dossiers. Nothing is drafted yet: Q1-Q7 decide what the plan's tasks are. Q1 and Q2 matter most, because the fix the issue leads with (N1) cannot be proved in this container, which has no Docker.
+
+## Questions
+
+### Q1 — How should the build make sure the `claude` on `PATH` is the checked binary (N1)?
+
+**Why it matters:** it decides what the Claude `RUN` in all three Dockerfiles looks like, and what the test for criterion 2 asserts.
+**Options:**
+- (a) Keep `/tmp/claude install "${CLAUDE_VERSION}"`, and add a second check after it: resolve the installed file (`readlink -f "$(command -v claude)"`) and run `sha256sum -c` on it with the same `${sum}`, before `claude --version`. If the installer fetched its own copy and it differs, the build stops. **Recommended**: smallest change, keeps the layout Claude's own updater expects.
+- (b) Stop running `claude install`; copy the checked `/tmp/claude` into `~/.local/bin` ourselves. Nothing unverified can land, but the layout is then ours to keep in step with Claude Code's updater.
+
+One risk with (a): if the installer writes something other than a byte-for-byte copy (a wrapper, say), the new check fails every build. Only a real build shows which; see Q2.
+
+**Answer:**
+
+### Q2 — Will you run the Docker builds on your host again, as for #344?
+
+**Why it matters:** this container has no Docker, so no test here can show that Q1's new check passes on a real image. With your builds, the plan ends with one host task (marked `Runs on: the engineer's host`); without them, N1's fix ships proved by text tests only.
+**Options:**
+- (a) Yes: two one-line `docker build` commands against the branch's remote context (one must succeed, one with a wrong `CLAUDE_SHA256_AMD64` must fail), plus one `docker run` to print the checksum of the installed binary. Each is a single command with no quoting or shell syntax, so it runs unchanged in bash, PowerShell or cmd. **Recommended.**
+- (b) No: text and stub tests only, and `docs/installing.md` keeps saying the `install` step may fetch files codeo does not check.
+
+**Answer:**
+
+### Q3 — How executable should the test for "a build fails when a pin does not match" be (N3)?
+
+**Why it matters:** it sets the size of the test work, and how brittle the tests are when a Dockerfile line is reworded.
+**Options:**
+- (a) Run the `gh` fingerprint snippet, taken from the Dockerfile text, under `sh` against a generated keyring (right key passes; missing, extra and unreadable fail). For Claude and agy, text tests that fail when `${sum}` or the `sha*sum -c` line is dropped, or when it comes after `chmod`, `tar` or the install. **Recommended.**
+- (b) As (a), and also run the Claude and agy `RUN` text under `sh` with stub `curl`, `dpkg` and `claude` on `PATH` and its `/tmp` and `/home` paths rewritten to a scratch directory. Closer to a real build, but the rewriting is fragile and the instruction runs `rm -rf` on a path from a variable.
+- (c) Text tests only, for all three.
+
+**Answer:**
+
+### Q4 — `{ agy install || true; }` (M2): explain it, or drop the `|| true`?
+
+**Why it matters:** dropping it makes every image build fail when `agy install` fails, for a tool the image calls optional; keeping it hides that failure.
+**Options:**
+- (a) Keep it and add a comment saying why: agy is optional, the vendor's own installer runs it the same way, and the `agy --version` on the next line is what fails the build when the binary is unusable. **Recommended**: I cannot see here what `agy install` does or when it fails.
+- (b) Drop `|| true`, so a failing `agy install` fails the build.
+
+**Answer:**
+
+### Q5 — Is this the rule set `pins.sh check` should enforce?
+
+**Why it matters:** the issue lists shapes to refuse; the rule behind them decides what else is refused or let through. `check` stays a text lint: it cannot be made bypass-proof, and the plan will say so in its header.
+**Proposed rules:**
+1. `curl` and `wget` count as downloads when path-qualified too (`/usr/bin/curl`).
+2. Inside one instruction, every download must be followed by its own check before the next download or the end of the instruction. Two downloads and one `sha*sum -c` is a fault.
+3. A check counts only as a command: `sha256sum -c` or `sha512sum -c` at the start of a pipeline segment, or `gpg --show-keys` run on a file. The words inside `echo`, after `true`, or in a comment do not count.
+4. A download piped to a shell is a fault through any chain: `| tee f | bash`, `| env bash`, `| sudo sh`.
+5. `ADD <url>` is a fault, unless it carries `--checksum=sha256:<64 hex>` (BuildKit then checks it).
+6. Every `FROM` needs a digest (`@sha256:…` or `@${ARG}`), unless it names an earlier stage or `scratch`. The first must still be `FROM ubuntu:<tag>@${UBUNTU_DIGEST}`, and the tag must be the same in all three files (M6).
+7. Rules 1-5 apply outside the Project toolchain section, as today. Rule 6 applies to the whole file, because a later `FROM` replaces the checked base wherever it stands.
+
+**Options:** as proposed · as proposed, but rule 6 also stops at the toolchain section · as proposed, without the `ADD --checksum` exception · something else (say what).
+
+**Answer:**
+
+### Q6 — Two of #344's deferred minors are not in #391's list. Take them here?
+
+**Why it matters:** `implement.md` for #344 deferred nine minors; #391 names seven. The other two are: the "CHANGED under the same version" note in `refresh` compares against the template's old value only, and the seed-file doc test in `tests/pins.test.sh` is scoped to the whole page, not its section. Both are in files this plan already changes.
+**Options:** take both here (**recommended**, a few lines each) · file them as their own issue through `/codeo:issue` · leave them.
+
+**Answer:**
+
+### Q7 — One pull request, or two?
+
+**Why it matters:** the issue has about twenty items across `tools/pins.sh`, three Dockerfiles, two doc pages and three test files. Any Dockerfile change also makes every existing container report an image mismatch until it is rebuilt.
+**Options:** one pull request (**recommended**: the Dockerfile, the checker and their tests have to agree at every commit) · two, the checker and its tests first, then the Dockerfiles and docs.
+
+**Answer:**
+
+## Notes
+
+- 2026-12-14 — No invariants document, no shared environment and no `wiki` module are configured; the one suite is `shell` (`bash tests/run.sh`, no `filter`). The lock's `host` is `container`, so any Docker build is a task for the engineer's host.
+- 2026-12-14 — Other workflows in flight: #405 and #417, both at `init` with no footprint and no changed files yet, so there is nothing to compare; the footprint check runs again at the hand-off.
+- 2026-12-14 — Decided without a question, to be stated in the plan: `refresh` will accept both an OCI index and a Docker manifest list from the registry (N5); the Dockerfile's fingerprint sort becomes `sort -u` (M4); the line-4 comment will say apt packages are signature-checked, not version-pinned (N4); the `pins.sh` header will state bash 4.4 or later (N6); the `docs/installing.md` note about `install` fetching files moves to a build-time row and the page gains the hand-copy step for `GH_APT_FINGERPRINTS` (M3, M5).
+
+## Outcome
+
+_Pending — written at the hand-off._
+
+## Log
+
+- 2026-12-14 — Q1-Q7 raised · cost: codeo 1.1.1 · 2m · fable-5-2 110k in + 992k cached / 11k out · time: model 1m57s · tools 0m06s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m03s · on linux-x86_64
