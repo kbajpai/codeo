@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 (send-back from `qc.md` round 3) in progress: Q7-Q9 are open, and the round-2 draft is at `.codeo/379/plan-draft.md` awaiting approval. Round 1\'s plan stands as written.
+Round 2 draft approved; Q7-Q9 answered. The footprint is committed; the round-2 outcome follows once `overlap.sh` is clean.
 
 ## Questions
 
@@ -71,6 +71,7 @@ Draft approval (engineer, 2026-12-13): approved as written, including Task 8's `
 **Overlap tokens (as `overlap.sh` prints them):** #381 `docs/setting-up.md`, `docs/troubleshooting.md`.
 
 **Answer:**
+Proceed and coordinate with #381: disjoint one-sentence edits in `docs/setting-up.md` and `docs/troubleshooting.md`.
 
 ### Q8 — #373 (`feat/373-review-sh-surface-cause-exit`, kbajpai, at `plan`, waiting for `/codeo:implement`) also changes `docs/troubleshooting.md`. How do we proceed?
 
@@ -79,6 +80,7 @@ Draft approval (engineer, 2026-12-13): approved as written, including Task 8's `
 **Overlap tokens (as `overlap.sh` prints them):** #373 `docs/troubleshooting.md`.
 
 **Answer:**
+Proceed and coordinate with #373: no new troubleshooting entry is added, so the entry count is unchanged.
 
 ### Q9 — Should this round also change the rebuild note for a container opened with `--override`?
 
@@ -86,14 +88,26 @@ Draft approval (engineer, 2026-12-13): approved as written, including Task 8's `
 **Options:** *leave both for `/codeo:triage`* (recommended: the draft does this; no behaviour is wrong, only a hint incomplete) · *have the note add `--override "<words>"` when `open` was run with one* · *have the note say to ask the owner to rebuild*.
 
 **Answer:**
+Leave both (F14, F21) for `/codeo:triage`.
 
 **Draft (round 2):** `.codeo/379/plan-draft.md` — two tasks: the pages (with a guard test), and the jq note. Approve, request changes, or reject, together with the answers above.
+
+Draft approval (engineer, 2026-12-14, round 2): approved as written.
 
 ## Notes
 
 - 2026-12-13 — Q1-Q4 answered by the engineer in the conversation; copied above. The draft is `.codeo/379/plan-draft.md`. Task 8 is labelled `Shell: bash or zsh` from the machines named in Q2 (a Mac and a Linux host), not asked as a question; correct it at approval if wrong.
 - 2026-12-13 — sources for the design points: VS Code "Attach to a running container" (attach configuration supports `workspaceFolder`, `extensions`, `settings`, `remoteUser`, `postAttachCommand` and port keys; empty window when no folder is set), the Dev Container specification's image metadata section (`devcontainer.metadata` is an array or one object; `workspaceFolder` is not among its listed properties, so the URI carries the folder and the label's copy is there for the acceptance criterion), and https://antigravity.google/docs/ide/extensions/vscode (extension id). VS Code's "Develop on a remote Docker host" page did not load.
 - The `engineering:system-design` and `engineering:architecture` skills are not installed here; their structure is applied directly in the draft.
+
+### Footprint
+
+```
+files:      .devcontainer/codeo, .devcontainer/codeo-container.sh, .devcontainer/codeo.1, .devcontainer/devcontainer.json, .devcontainer/README.md, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo.1, templates/containers/.devcontainer/devcontainer.json, templates/containers.manifest, tests/cmd-mode.test.sh, tests/owner.test.sh, tests/codeo-command.test.sh, tests/devcontainer.test.sh, lib/issue-start.md, changelog.d/379.md, docs/plans/2026-12-13-codeo-open-attach-vscode-379.md, tests/codeo-help.test.sh, docs/container-templates.md, docs/setting-up.md, docs/quickstart.md, docs/troubleshooting.md, .sbx/README.md, docs/plans/2026-12-14-codeo-open-docs-followup-379.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #366 — .devcontainer/codeo, templates/containers/.devcontainer/codeo, templates/containers.manifest (Q5); beside #367 — .devcontainer/codeo, templates/containers/.devcontainer/codeo, templates/containers.manifest (Q6); beside #381 — docs/setting-up.md, docs/troubleshooting.md (Q7); beside #373 — docs/troubleshooting.md (Q8)
+```
 
 ## Outcome
 
@@ -115,14 +129,6 @@ Draft approval (engineer, 2026-12-13): approved as written, including Task 8's `
 
 **Overlaps.** #366 and #367 also change `.devcontainer/codeo`, its template copy and `templates/containers.manifest`; both answered *proceed and coordinate* (Q5, Q6). The later merge re-runs `bash scripts/containers.sh --stamp` and `--force`.
 
-### Footprint
-
-```
-files:      .devcontainer/codeo, .devcontainer/codeo-container.sh, .devcontainer/codeo.1, .devcontainer/devcontainer.json, .devcontainer/README.md, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo.1, templates/containers/.devcontainer/devcontainer.json, templates/containers.manifest, tests/cmd-mode.test.sh, tests/owner.test.sh, tests/codeo-command.test.sh, tests/devcontainer.test.sh, lib/issue-start.md, changelog.d/379.md, docs/plans/2026-12-13-codeo-open-attach-vscode-379.md
-wiki:       none
-exclusive:  none
-sequenced:  beside #366 — .devcontainer/codeo, templates/containers/.devcontainer/codeo, templates/containers.manifest (Q5); beside #367 — .devcontainer/codeo, templates/containers/.devcontainer/codeo, templates/containers.manifest (Q6)
-```
 
 ## Log
 
