@@ -308,6 +308,9 @@ case_desc=the_fingerprint_pipeline_is_the_same_text_in_the_dockerfile_and_the_to
 awk_program='awk -F: '\''$1=="pub"{n=1} $1=="fpr"&&n{print $10;n=0}'\'
 grep -qF -- "$awk_program" "$pins" || fail "awk program missing from tools/pins.sh"
 grep -qF -- "$awk_program" "$plugin_root/$template" || fail "awk program missing from the template Dockerfile"
+sort_text='LC_ALL=C sort -u | paste -sd,'
+grep -qF -- "$sort_text" "$pins" || fail "[$sort_text] missing from tools/pins.sh"
+grep -qF -- "$sort_text" "$plugin_root/$template" || fail "[$sort_text] missing from the template Dockerfile"
 
 case_desc=bad_calls_exit_2
 root=$(scratch_root)

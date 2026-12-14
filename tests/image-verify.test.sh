@@ -116,7 +116,76 @@ header_comment_says_apt_is_signature_checked() {
     [[ $l == *signature-checked* && $l == *'not version-pinned'* ]] || fail "$1: line 4 does not say apt is signature-checked, not version-pinned"
 }
 
+# The shell text of the gh RUN from fp="$(...) through the end of the compare group, with the keyring path made a variable.
+gh_snippet() {
+    local t rest
+    t=$(instructions "$1" | grep -F 'gh-keyring.gpg' || true)
+    [[ $t == *'fp="$('* ]] || return 1
+    rest=fp=\"\$\(${t#*'fp="$('}
+    rest=${rest%%'exit 1; }; }'*}'exit 1; }; }'
+    echo -n "${rest//\/tmp\/gh-keyring.gpg/\"\$KEYRING\"}"
+}
+
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+mkdir -m 700 "$scratch/gnupg"
+export GNUPGHOME=$scratch/gnupg
+new_key() { # name -> $scratch/<name>.gpg and fingerprint in $scratch/<name>.fp
+    gpg --batch --quiet --pinentry-mode loopback --passphrase '' --quick-gen-key "t-$1 <$1@example.test>" ed25519 sign never 2>/dev/null
+    gpg --batch --export "$1@example.test" 2>/dev/null > "$scratch/$1.gpg"
+    gpg --batch --with-colons --fingerprint "$1@example.test" 2>/dev/null | awk -F: '$1=="fpr"{print $10; exit}' > "$scratch/$1.fp"
+}
+new_key a
+new_key b
+fp_a=$(cat "$scratch/a.fp")
+fp_b=$(cat "$scratch/b.fp")
+cat "$scratch/a.gpg" "$scratch/a.gpg" > "$scratch/aa.gpg"
+cat "$scratch/a.gpg" "$scratch/b.gpg" > "$scratch/ab.gpg"
+
+# Runs the snippet under sh with list $2 and keyring $3; sets status and err.
+run_gh() {
+    local snippet
+    snippet=$(gh_snippet "$1") || { status=99; err="no gh snippet in $1"; return 0; }
+    status=0
+    err=$(GH_APT_FINGERPRINTS=$2 KEYRING=$3 sh -c "$snippet" 2>&1 >/dev/null) || status=$?
+}
+
+gh_snippet_passes_when_the_keyring_matches() {
+    run_gh "$1" "$fp_a" "$scratch/a.gpg"
+    [[ $status == 0 ]] || fail "$1: exit $status: $err"
+}
+
+gh_snippet_fails_on_an_extra_or_missing_fingerprint() {
+    run_gh "$1" "$fp_a,$fp_b" "$scratch/a.gpg"
+    [[ $status == 1 && $err == *'gh keyring: fingerprints are'* ]] || fail "$1: extra fingerprint: exit $status: $err"
+    run_gh "$1" "$fp_a" "$scratch/ab.gpg"
+    [[ $status == 1 && $err == *'gh keyring: fingerprints are'* ]] || fail "$1: missing fingerprint: exit $status: $err"
+}
+
+gh_snippet_fails_on_an_unreadable_keyring() {
+    run_gh "$1" "$fp_a" "$scratch/no-such.gpg"
+    [[ $status == 1 ]] || fail "$1: exit $status: $err"
+}
+
+gh_snippet_accepts_a_keyring_that_lists_a_key_twice() {
+    run_gh "$1" "$fp_a" "$scratch/aa.gpg"
+    [[ $status == 0 ]] || fail "$1: exit $status: $err"
+}
+
+gh_run_removes_the_downloaded_keyring_after_installing_it() {
+    local t inst rm_at
+    t=$(instructions "$1" | grep -F 'gh-keyring.gpg' || true)
+    inst=$(pos "$t" 'install -m 0644 /tmp/gh-keyring.gpg')
+    rm_at=$(pos "$t" 'rm -f /tmp/gh-keyring.gpg')
+    ((inst >= 0 && rm_at > inst)) || fail "$1: rm -f /tmp/gh-keyring.gpg is not after install -m 0644 /tmp/gh-keyring.gpg"
+}
+
 for f in "${files[@]}"; do
+    for current in gh_snippet_passes_when_the_keyring_matches gh_snippet_fails_on_an_extra_or_missing_fingerprint \
+        gh_snippet_fails_on_an_unreadable_keyring gh_snippet_accepts_a_keyring_that_lists_a_key_twice \
+        gh_run_removes_the_downloaded_keyring_after_installing_it; do
+        "$current" "$f"
+    done
     for current in claude_run_checks_the_download_then_the_installed_binary claude_verified_fails_when_the_checksum_is_dropped \
         agy_run_checks_before_it_unpacks_or_installs agy_install_failure_is_explained header_comment_says_apt_is_signature_checked; do
         "$current" "$f"
