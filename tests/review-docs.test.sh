@@ -7,6 +7,7 @@
 #   handoff          docs/handoff.md says the agy review is not a subagent
 #   roles            the map and spec-test roles are documented in review-engine.md, skills.md and dossier.md
 #   paths            review-engine.md says the prompt names the input paths and repo-files.txt lists the copy; troubleshooting.md names the denied shell command
+#   diagnostics      review-engine.md and troubleshooting.md document the exit-14 line, its log and the auto-denied tool
 #
 #   bash tests/review-docs.test.sh
 #
@@ -235,7 +236,22 @@ paths() {
     grep -qF 'shell command' <<< "$section" || fail paths "the unusable-output entry does not name the denied shell command"
 }
 
-for c in headings links troubleshooting limits manifest entries handoff privacy plan_mode boundary_findings limits_match_boundary_findings roles paths; do "$c"; done
+diagnostics() {
+    local section s
+    section=$(awk '/^## When agy does not run/{f=1;next}/^## /{f=0}f' "$page")
+    for s in 'denied_actions' 'codeo-agy-unusable.' '65536' 'log: <path>' 'redacted'; do
+        grep -qF -- "$s" <<< "$section" || fail diagnostics "the When agy does not run section does not hold '$s'"
+    done
+    grep -qF 'Only exit 14 keeps a log' <<< "$section" || fail diagnostics "the When agy does not run section does not name exit 14 as the only ending that keeps a log"
+    section=$(awk '/^## Privacy/{f=1;next}/^## /{f=0}f' "$page")
+    grep -qF 'never sent' <<< "$section" || fail diagnostics "the Privacy section does not say the log is never sent"
+    section=$(awk '/^\*\*agy did not run: unusable output\.\*\*/{f=1;next}f&&/^\*\*/{f=0}f' docs/troubleshooting.md)
+    for s in 'codeo-agy-unusable.' 'denied' 'auto-denied'; do
+        grep -qF -- "$s" <<< "$section" || fail diagnostics "the unusable-output entry does not hold '$s'"
+    done
+}
+
+for c in headings links troubleshooting limits manifest entries handoff privacy plan_mode boundary_findings limits_match_boundary_findings roles paths diagnostics; do "$c"; done
 
 [[ $failed -eq 0 ]] || exit 1
 echo "all cases passed"

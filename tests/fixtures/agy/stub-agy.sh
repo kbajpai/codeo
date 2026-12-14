@@ -23,6 +23,7 @@
 #                   pages does. Verbs: commit (an empty commit in the git repository at the path), untracked (a new file in
 #                   it), ref (a new branch in it), append (a line appended to the file at the path), create (a new file at the
 #                   path, its directory made), config (a valid setting in the repository's .git/config), symlink (a new symlink at the path), chmod (the file at the path made executable)
+#   AGY_STUB_STDERR  a file; every print run writes it to stderr before answering
 #   AGY_STUB_LIST  a file path; a print run copies ./repo-files.txt there when it exists and removes that path when it does not
 #
 # `usage` is agy's sign-in probe: exit 0, or exit 1 in not-signed-in mode. Any other call is a
@@ -48,6 +49,8 @@ if [[ "${1:-}" == usage ]]; then
     [[ "$mode" == not-signed-in ]] && exit 1
     exit 0
 fi
+
+[[ -z "${AGY_STUB_STDERR:-}" ]] || cat "$AGY_STUB_STDERR" >&2
 
 if [[ -n "${AGY_STUB_LIST:-}" ]]; then
     if [[ -e ./repo-files.txt ]]; then
