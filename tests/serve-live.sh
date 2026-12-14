@@ -42,7 +42,8 @@
 # Docker config under <serve home>/docker-config (CODEO_SERVE_HOME, else CODEO_HOME, else ~/codeo):
 #   docker-config/config.json has no credsStore (and names ~/.docker/cli-plugins when that directory exists);
 #   docker buildx answers under the service's config; a public build (FROM busybox:1.36) never calls the
-#   credential helper (a stand-in docker-credential-desktop first on PATH writes a marker and fails; the
+#   credential helper (stand-ins docker-credential-desktop and docker-credential-osxkeychain first on PATH
+#   write a marker and fail; the build uses --pull --no-cache so it really reaches the registry; the
 #   probe image and temporary directories are removed on every exit path); serve check prints
 #   "docker: answers", "docker buildx: found" and "gh token: stored in gh's hosts file". The gh token line
 #   needs a token kept in gh's hosts file: gh auth login --insecure-storage.
@@ -378,15 +379,17 @@ macos_docker_config() {
     ctx=$(mktemp -d)
     probe_dirs="${probe_dirs}${ctx}"$'\n'
     marker="$bin/called"
+    # Under both names: with an empty config the CLI may fall back to its default helper, osxkeychain.
     printf '#!/bin/sh\ntouch "%s"\nexit 1\n' "$marker" >"$bin/docker-credential-desktop"
-    chmod +x "$bin/docker-credential-desktop"
+    cp "$bin/docker-credential-desktop" "$bin/docker-credential-osxkeychain"
+    chmod +x "$bin/docker-credential-desktop" "$bin/docker-credential-osxkeychain"
     printf 'FROM busybox:1.36\n' >"$ctx/Dockerfile"
     probe_image="codeo-serve-live-probe-$$"
-    run env "PATH=$bin:$PATH" "DOCKER_CONFIG=$home_d" docker build -q -t "$probe_image" "$ctx"
+    run env "PATH=$bin:$PATH" "DOCKER_CONFIG=$home_d" docker build -q --pull --no-cache -t "$probe_image" "$ctx"
     if ((rc != 0)); then
         fail "a public build never calls the credential helper" "docker build exited $rc: $out"
     elif [[ -e "$marker" ]]; then
-        fail "a public build never calls the credential helper" "docker-credential-desktop was called"
+        fail "a public build never calls the credential helper" "a docker-credential stand-in (desktop or osxkeychain) was called"
     else
         pass "a public build never calls the credential helper"
     fi

@@ -54,6 +54,7 @@ cat >"$scratch/bin/docker" <<'STUB'
 #!/bin/bash
 echo "docker $*" >>"$SERVE_CALLS"
 echo "docker_env HOST=${DOCKER_HOST-unset} CONFIG=${DOCKER_CONFIG-unset} PATH=${PATH%%:*}" >>"$SERVE_CALLS"
+echo "docker_env2 CONTEXT=${DOCKER_CONTEXT-unset} TLS=${DOCKER_TLS_VERIFY-unset} CERT=${DOCKER_CERT_PATH-unset}" >>"$SERVE_CALLS"
 case "$1" in
     context)
         case "$2" in
@@ -389,7 +390,7 @@ t_start_runs_only_container_issue() {
     n=$(grep -c '^codeo-container.sh ' "$calls" || true)
     [[ "$n" == 1 ]] || fail "container script ran $n times"
     grep -qx 'codeo-container.sh issue 5 feat/5-x --login-from-serve' "$calls" || fail "wrong container call: $(<"$calls")"
-    if grep -v -e '^codeo-container.sh issue 5 feat/5-x --login-from-serve$' -e '^stdin=' -e '^trackhost=' -e '^git ' -e '^git_env ' -e '^env ' -e '^docker_env ' -e '^docker inspect ' -e '^docker exec codeo-tester-5 grep ' "$calls"; then
+    if grep -v -e '^codeo-container.sh issue 5 feat/5-x --login-from-serve$' -e '^stdin=' -e '^trackhost=' -e '^git ' -e '^git_env ' -e '^env ' -e '^docker_env ' -e '^docker_env2 ' -e '^docker inspect ' -e '^docker exec codeo-tester-5 grep ' "$calls"; then
         fail "an unexpected command ran"
     fi
     grep -q 'ls-remote' "$calls" || fail "no ls-remote"
@@ -985,6 +986,14 @@ t_check_docker_refuses_a_bad_recorded_docker_host() {
 
 t_check_docker_refuses_a_bad_recorded_docker_config() {
     bad_recorded_value docker_config "/h/docker config"
+}
+
+t_check_docker_does_not_inherit_the_terminals_docker_variables() {
+    inst_reset
+    inst install
+    DOCKER_CONTEXT=terminal-ctx DOCKER_TLS_VERIFY=1 DOCKER_CERT_PATH=/terminal/certs inst check
+    [[ "$rc" == 0 && "$out" == *$'\ndocker: answers\n'* ]] || fail "rc=$rc out=$out"
+    [[ "$(grep -A2 '^docker info$' "$calls")" == *"docker_env2 CONTEXT=unset TLS=unset CERT=unset" ]] || fail "docker info saw the terminal's variables: $(<"$calls")"
 }
 
 t_check_without_serve_conf_skips_the_docker_probe() {
@@ -2552,6 +2561,7 @@ cases=(
     t_check_docker_refuses_a_bad_recorded_path
     t_check_docker_refuses_a_bad_recorded_docker_host
     t_check_docker_refuses_a_bad_recorded_docker_config
+    t_check_docker_does_not_inherit_the_terminals_docker_variables
     t_check_without_serve_conf_skips_the_docker_probe
     t_install_writes_one_restricted_line
     t_default_home_keeps_the_volume_name

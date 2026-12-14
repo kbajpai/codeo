@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 56
+# codeo-template: 57
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -1093,7 +1093,7 @@ service_docker() {
     (
         local v d
         PATH=$sp
-        unset DOCKER_HOST DOCKER_CONFIG
+        unset DOCKER_HOST DOCKER_CONFIG DOCKER_CONTEXT DOCKER_TLS_VERIFY DOCKER_CERT_PATH
         v=$(conf_value docker_host)
         v=${v//$'\r'/}
         if [[ -n "$v" ]] && valid_conf_setting "$v"; then export DOCKER_HOST=$v; fi
