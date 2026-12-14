@@ -2,7 +2,10 @@
 # Checks the project is ready to run codeo. Prints one `ok|fail <check>: <detail>` line per check,
 # runs every check even after a failure, and exits non-zero if any failed.
 #
-#   doctor.sh [--markdown]
+#   doctor.sh [--markdown] [-h|--help]
+#
+# --help (or -h) prints the usage and the exit statuses on stdout and exits 0; an unknown argument prints
+# `usage: doctor.sh [--markdown]` on stderr and exits 2.
 #
 # With --markdown nothing is printed per check; after the last check the checks are printed once as a
 # Markdown table (Check, Status, Detail), one row per check in the order they ran. The exit status is the same.
@@ -16,13 +19,33 @@
 # (default: tests, qc-verdict).
 set -uo pipefail
 
+help_text() {
+    cat <<'HELP'
+usage: doctor.sh [--markdown]
+
+Checks the project is ready to run codeo and prints one `ok|fail <check>: <detail>` line per check.
+
+  --markdown   print the checks once, after the last one, as a Markdown table (Check, Status, Detail)
+  -h, --help   print this help and exit
+
+Exit status: 0 all rows ok or unverified, 1 a check failed, 2 usage.
+HELP
+}
+
 markdown=0
-if [[ $# -eq 1 && $1 == --markdown ]]; then
-    markdown=1
-elif [[ $# -ne 0 ]]; then
-    echo "usage: doctor.sh [--markdown]" >&2
-    exit 2
-fi
+for arg in "$@"; do
+    case $arg in
+    --markdown) markdown=1 ;;
+    -h | --help)
+        help_text
+        exit 0
+        ;;
+    *)
+        echo "usage: doctor.sh [--markdown]" >&2
+        exit 2
+        ;;
+    esac
+done
 
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/codename.sh"

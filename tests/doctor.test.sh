@@ -1614,6 +1614,19 @@ doctor_rejects_an_unknown_argument() {
     [[ $se == "usage: doctor.sh"* ]] || fail "no usage on stderr"
 }
 
+doctor_help_prints_usage_and_exits_zero() {
+    echo "$healthy" > .codeo/config.json
+    local a so
+    for a in --help -h "--markdown --help"; do
+        # shellcheck disable=SC2086
+        so=$(bash "$script" $a 2>"$work/stderr") && rc=0 || rc=$?
+        [[ $rc -eq 0 ]] || fail "$a: expected exit 0, got $rc"
+        [[ $so == *"usage: doctor.sh [--markdown]"* ]] || fail "$a: no usage on stdout"
+        [[ ! -s $work/stderr ]] || fail "$a: stderr not empty"
+    done
+    out=$so
+}
+
 # config-keys: the config is read as written and every key checked against lib/config-keys.tsv.
 keys_line() { grep '^\(ok\|fail\) config-keys: ' <<<"$out" || fail "no config-keys line: $out"; }
 
@@ -1873,7 +1886,7 @@ for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_al
     doctor_plugin_allow_fails_when_the_base_config_is_unreadable doctor_plugin_allow_asks_origin_when_origin_head_is_unset doctor_plugin_allow_asks_origin_without_timeout doctor_plugin_allow_uses_gtimeout_when_timeout_is_absent doctor_wiki_uses_gtimeout_when_timeout_is_absent doctor_wiki_runs_without_a_timeout_binary doctor_bounds_prefer_timeout doctor_plugin_allow_fails_when_origin_cannot_say doctor_plugin_allow_fails_a_malformed_plugin_sha doctor_plugin_allow_gives_the_verdicts_in_the_shared_table \
     doctor_plugin_allow_fails_a_sha_the_tag_does_not_resolve_to doctor_plugin_allow_cannot_verify_the_sha_when_the_tag_cannot_be_looked_up \
     doctor_markdown_prints_one_row_per_check doctor_markdown_marks_a_failing_check \
-    doctor_markdown_keeps_a_pipe_in_one_cell doctor_without_the_flag_is_unchanged doctor_rejects_an_unknown_argument \
+    doctor_markdown_keeps_a_pipe_in_one_cell doctor_without_the_flag_is_unchanged doctor_rejects_an_unknown_argument doctor_help_prints_usage_and_exits_zero \
     doctor_skill_runs_the_script_with_the_flag \
     doctor_without_a_base_branch_key_says_config_is_unusable \
     doctor_with_a_todo_config_reports_schema_ok_and_no_priority_labels doctor_fails_containers_without_the_plugin_pin doctor_containers_newer_only_is_ok_and_names_no_force doctor_containers_older_names_the_refresh doctor_containers_edited_is_named doctor_containers_newer_and_older_names_no_force doctor_containers_newer_and_missing_names_the_plain_run doctor_overlays_ok_with_trailing_whitespace_and_crlf doctor_overlays_fail_on_a_duplicate_section \
