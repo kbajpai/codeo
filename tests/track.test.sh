@@ -845,6 +845,17 @@ redact_row auth-prose-http 'gh: authorization: required for this endpoint (HTTP 
 redact_row auth-prose-hinted 'gh: HTTP 403: authorization: required for this endpoint' 'HTTP 403: authorization: required for this endpoint; a fine-grained token needs Issues: Read and write' '<redacted>'
 redact_row auth-prose-after-secret 'gh: authorization: abc authorization: required for this endpoint' 'authorization: <redacted>' abc
 redact_row auth-hawk 'gh: authorization: hawk abcdef' 'authorization: <redacted>' abcdef
+redact_row url-user-at 'gh: https://me@corp.com:hunter2@github.com/o/r.git' 'https://<redacted>@github.com/o/r.git' hunter2 corp.com
+redact_row url-pw-at 'gh: https://user:p@ss@github.com/x' 'https://<redacted>@github.com/x' 'p@ss' 'ss@'
+redact_row url-two 'gh: a https://u:p@h/x and https://github.com/x?q=a@b.com' 'a https://<redacted>@h/x and https://github.com/x?q=a@b.com' 'u:p'
+redact_row auth-glued 'gh: metaAuthorization: s3cr3tvalue authorization: required for this endpoint' 'metaAuthorization: <redacted>' s3cr3tvalue
+redact_row auth-glued-a 'gh: aAuthorization: s3cr3tvalue authorization: required for this endpoint' 'aAuthorization: <redacted>' s3cr3tvalue
+redact_row auth-prose-prefixed 'gh: unauthorized: authorization: required for this endpoint' 'unauthorized: authorization: required for this endpoint' '<redacted>'
+redact_row auth-prose-twice 'gh: authorization header missing; authorization: required for this endpoint' 'authorization header missing; authorization: <redacted>' 'required for'
+redact_row auth-scheme-lower 'gh: authorization: basic secret word here' 'authorization: basic <redacted>' 'secret word'
+redact_row auth-scheme-token 'gh: authorization: token abc def ghi' 'authorization: token <redacted>' 'abc def'
+redact_row token-single "gh: token='abcdefghijklmnopqrstuvwxyz0123'" "token='<redacted>'" abcdefghij
+redact_row auth-single "gh: Authorization: 'abc123secret'" "Authorization: '<redacted>" abc123secret
 cause_fixture
 printf '%s\n' 'gh: token authentication failed for alice (HTTP 401)' > "$state/errtext"
 run add 336 container codeo-alice-337

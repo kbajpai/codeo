@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 11
+# codeo-template: 12
 # Records an issue's branch, containers, images, volumes and sandboxes, and their removal, in ONE
 # comment on the issue (found by its hidden marker, created once, then edited). Bash 3.2 and
 # macOS portable; needs only `gh` (api, --paginate, --jq, -F body=@file, -X PATCH, -X DELETE), `hostname`,
@@ -200,16 +200,23 @@ gh_call() {
 # redact_credentials: standard input to standard output, each credential replaced by `<redacted>`. The one place the
 # rules live; it reads no variable and writes nothing else. The rules run in this order: GitHub token prefixes; the word
 # after `Bearer`; everything after an `Authorization` header name (a quote or spaces may come before the colon, a quote
-# after it) to the end of the line, a `Bearer`, `Basic` or `token` scheme word kept, except a line whose tail is three
-# or more lowercase words (prose); 20 or more token characters after `token` and a space, `=`, `:` or quote that do not
-# start like a path; the userinfo of a URL (a `/` only after its `:`); 40 or more hex digits. Keywords match in any case.
+# after it) to the end of the line, a `Bearer`, `Basic` or `token` scheme word kept, except when the name occurs once on
+# the line and its tail is three or more lowercase words (prose) whose first is not `bearer`, `basic` or `token`; 20 or
+# more token characters after `token` and a space, `=`, `:` or quote that do not start like a path; the userinfo of a
+# URL, up to the last `@` before the first `/` or, when a `:` comes first, before the next space; 40 or more hex digits.
+# Keywords match in any case.
 redact_credentials() {
     sed -E '
         s/(ghp_|gho_|ghu_|ghs_|ghr_|github_pat_)[A-Za-z0-9_]*/<redacted>/g
         s/([Bb][Ee][Aa][Rr][Ee][Rr]) +[^ ]+/\1 <redacted>/g
-        /^([^Aa]|[Aa][^Uu])*[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn] ?: ?([a-z]+ +){2,}[a-z]+( \(HTTP [0-9]{3}\))?$/!s/([Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn]["'"'"']? *: *["'"'"']?)(([Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc]|[Tt][Oo][Kk][Ee][Nn]) +)?[^ ].*/\1\2<redacted>/
+        /[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn].*[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn]/b header
+        /[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn] ?: ?(bearer|basic|token) /b header
+        /[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn] ?: ?([a-z]+ +){2,}[a-z]+( \(HTTP [0-9]{3}\))?$/b rest
+        :header
+        s/([Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn]["'"'"']? *: *["'"'"']?)(([Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc]|[Tt][Oo][Kk][Ee][Nn]) +)?[^ ].*/\1\2<redacted>/
+        :rest
         s#([Tt][Oo][Kk][Ee][Nn])([ =:"'"'"']+)[A-Za-z0-9_+-][A-Za-z0-9_.~+/=-]{19,}#\1\2<redacted>#g
-        s#://[^/@ ]*(:[^@ ]*)?@#://<redacted>@#g
+        s#://[^/ ]*(:[^ ]*)?@#://<redacted>@#g
         s/[0-9A-Fa-f]{40,}/<redacted>/g'
 }
 
