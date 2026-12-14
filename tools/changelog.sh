@@ -66,7 +66,7 @@ assemble)
         exit 1
     fi
 
-    schema= schema_from= safe= yes_notes= shared= safe_no= safe_reasons= safe_other= lc= yes_lc= shared_none=
+    schema= schema_from= yes_notes= shared= safe_no= safe_reasons= safe_other= lc= yes_lc= shared_none=
     body=
     blank_tail=$'\n''[[:blank:]]*'$'\n''$'
     for f in "${frags[@]}"; do

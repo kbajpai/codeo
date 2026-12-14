@@ -155,6 +155,7 @@ else
     done <"$diff_file"
 fi
 
+skip_res=()   # filled through the nameref in read_globs
 read_globs skip_res '.skipGlobs[]?'
 
 remaining=()

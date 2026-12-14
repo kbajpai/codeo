@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 1
+# codeo-template: 2
 # Prints a record of the host machine's facts (name, user, OS, CPUs, memory, LAN address, Wi-Fi)
 # for the launchers to store in the host's home directory. Bash 3.2 and macOS portable; reads
 # local commands and files only, never a network service, and never evals or sources anything.
@@ -314,7 +314,7 @@ lan_pick() {
 # without a usable one, the global addresses of the interfaces that are not Docker/libvirt bridges;
 # without `ip`, `hostname -I` minus 172.17.*. macOS: the default route's interface, else en0 then en1.
 fact_lan() {
-    local out w prev line iface= src= a dev= e0= e1=
+    local out w prev line iface= src= a dev= e0=
     local -a cands=()
     val=
     if is_macos; then
@@ -329,7 +329,7 @@ fact_lan() {
             if probe ipconfig getifaddr "$iface"; then cands=("$val"); fi
         else
             if probe ipconfig getifaddr en0; then e0=$val; cands=("$val"); fi
-            if probe ipconfig getifaddr en1; then e1=$val; cands=(${cands[@]+"${cands[@]}"} "$val"); fi
+            if probe ipconfig getifaddr en1; then cands=(${cands[@]+"${cands[@]}"} "$val"); fi
         fi
         lan_pick ${cands[@]+"${cands[@]}"} || true
         if [[ -z $iface && -n $val ]]; then

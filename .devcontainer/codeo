@@ -99,6 +99,7 @@ home_dir() {
         [[ -n "${HOME:-}" ]] || die "set CODEO_HOME or HOME"
         d=$HOME/codeo
         # In $(home_dir) this die ends only the subshell: callers must assign the result, or run ensure_home first.
+        # shellcheck disable=SC2088 # the tilde is message text, not a path
         [[ ! -e "$d/.git" ]] ||
             die "~/codeo is a git checkout; set CODEO_HOME to the directory codeo should keep its files in"
     fi
@@ -916,6 +917,7 @@ cmd_help() {
     [[ $# -le 1 ]] || short_usage
     if [[ $# -eq 0 ]]; then
         help_text overview
+        # shellcheck disable=SC2088 # the tilde in the message is text, not a path
         case ":$PATH:" in
             *":${HOME:-}/.local/bin:"*) ;;
             *) printf '%s\n' '' '~/.local/bin is not on your PATH; add this line to your shell profile:' 'export PATH="$HOME/.local/bin:$PATH"' ;;
@@ -1010,7 +1012,7 @@ branches_for() {
     while IFS= read -r b; do
         [[ -n "$b" ]] || continue
         if git -C "$dir/.lookup.git" rev-parse -q --verify "refs/heads/$b:.codeo/$n/init.md" >/dev/null 2>&1; then
-            found+=("$b")
+            found[${#found[@]}]=$b
         fi
     done <<<"$refs"
     ((${#found[@]} == 0)) || printf '%s\n' "${found[@]}"
@@ -1287,7 +1289,10 @@ run_script() {
 holder_errf=""
 holder_restore() {
     trap - EXIT INT TERM
-    if [[ -s "$holder_errf.traps" ]]; then . "$holder_errf.traps"; fi
+    if [[ -s "$holder_errf.traps" ]]; then
+        # shellcheck source=/dev/null
+        . "$holder_errf.traps"
+    fi
     rm -f "$holder_errf" "$holder_errf.traps"
 }
 # pool_holder <N> [force]: set holder_host to local, or to the pool host that holds issue N's container, asking
@@ -1918,6 +1923,7 @@ workspace_mount() {
 track_note=""
 track_mark() {
     local home tracker
+    # shellcheck disable=SC2088 # the tilde is text for the message below; the fallback is not expanded
     home=$(home_dir 2>/dev/null) || home="~/codeo" # a refused home directory must not stop a removal
     tracker=${CODEO_TRACK:-$home/codeo-track.sh}
     if [[ ! -f "$tracker" ]]; then
@@ -3012,7 +3018,7 @@ cmd_done() {
         esac
     done
     [[ -n "$n" ]] && valid_number "$n" || short_usage
-    need_not_worker done
+    need_not_worker "done"
     keychain_check
     clone=$(home_clone)
     root=$(plugin_root "$clone")

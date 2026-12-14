@@ -1,0 +1,3 @@
+# SC1007 is off: the empty multi-assignments `local a= b=` and `CDPATH= cd` are deliberate, not typos.
+disable=SC1007
+external-sources=true

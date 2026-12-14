@@ -54,6 +54,20 @@ The wiki tests are two files, `tests/wiki.test.sh` and `tests/wiki-fingerprint.t
 
 A change to a test's timing is checked under load: `taskset -c 0-3 env CODEO_TEST_JOBS=8 bash tests/run.sh <pattern>` for each touched test file, 20 times, and one full-suite run the same way. Each run ends `all cases passed`.
 
+## Shellcheck and the macOS job
+
+```bash
+bash tools/shellcheck.sh [--list | --pin | <file>...]
+```
+
+`bash tools/shellcheck.sh` runs `shellcheck --severity=warning` over every tracked shell file under `scripts/`, `lib/`, `hooks/`, `tools/`, `install.sh`, `.devcontainer/`, `.sbx/` and `templates/containers/`: a file whose name ends `.sh`, or whose first line is a bash or sh shebang (so the extensionless `codeo` in `.devcontainer/` is in). A new shell file in one of those places is picked up with no list to edit. `tests/`, `examples/`, `.claude/hooks/` and files that are not shell (`hooks/hooks.json`, `lib/clock.jq`) are out. `--list` prints the scope, one path per line; `--pin` prints the pinned version; with files named, it checks exactly those. It exits 0 clean, 1 on a finding (printed as `file:line:col`) and 2 on a usage error or when `shellcheck` is not installed.
+
+Severity `warning` means errors and warnings fail and `info` and `style` do not. `.shellcheckrc` sets `external-sources=true`, so no `-x` flag is needed, and disables SC1007 once: the empty assignments `local a= b=` and `CDPATH= cd` are deliberate, not a missing value. Any other warning is fixed, or, where the code is right and the tool is wrong, silenced on the line above it with `# shellcheck disable=SCnnnn # reason`, the reason always given.
+
+The version is pinned to 0.11.0, so a newer release cannot fail a pull request on a check nobody changed. `tests/shellcheck.test.sh` runs the gate only when the installed `shellcheck` reports exactly 0.11.0; otherwise it prints a skip note and passes. The `shellcheck` job in `.github/workflows/ci.yml` never skips: it installs the pinned release tarball, checks it against its SHA-256 and runs `bash tools/shellcheck.sh`. It is part of the required `tests` check, which fails unless it succeeds, so there is no separate required check to configure.
+
+The `macos` job runs `bash tests/mac-check.sh` under Homebrew bash (4.3 or later, the version the repository requires): a `/bin/bash -n` syntax check of four host scripts under `.devcontainer/` with the system bash, which is 3.2 on a Mac, then the portability suites the file lists. It is visible on pull requests and on `main` but is not required and `tests` does not wait for it. A suite that fails there for a reason outside the change is removed from `mac-check.sh` and filed as an issue of its own; a failure the change caused is fixed in the change.
+
 ## Changelog entries
 
 An issue's entry is the file `changelog.d/<issue>.md`: optional header lines `Config schema:`, `Shared state:` and `Safe to bump mid-workflow:` before the first blank line, then the bullets. `CHANGELOG.md` is edited only by `tools/changelog.sh assemble`, which folds the fragments into a release section at release time. A test that looks for an entry reads `bash tools/changelog.sh cat`.

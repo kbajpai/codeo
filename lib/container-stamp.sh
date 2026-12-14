@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Template stamps: the revision a managed container file carries, and how a project's copy compares with the plugin's.
 # Does nothing when sourced.
 
