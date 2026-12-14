@@ -23,6 +23,7 @@ cd "$work/repo"
 cat > "$work/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >> "${GH_LOG:-/dev/null}"
+[[ -z ${GH_DELAY:-} ]] || sleep "$GH_DELAY"
 # A paginated rulesets list: GH_RULESET_PAGES answers two arrays one after another, as gh does for two pages.
 if [[ "$*" == "api --paginate repos/"*"/rulesets" ]]; then
     [[ -z "${GH_RULESET_PAGES:-}" ]] || {
@@ -850,6 +851,47 @@ doctor_requires_bash_4_3() {
     printf 'BASH_VERSION=4.3.0\(1\)-release\n' > "$work/old-bash-env"
     out=$(BASH_ENV="$work/old-bash-env" bash "$script" 2>&1) && rc=0 || rc=$?
     [[ $rc -eq 0 ]] || fail "bash 4.3 refused: $out"
+}
+
+# The network reads run in the background: with every gh call taking a second, the run takes well under the sum.
+doctor_network_reads_run_in_parallel() {
+    local calls elapsed
+    echo "$healthy" > .codeo/config.json
+    : > "$work/gh.log"
+    SECONDS=0
+    GH_DELAY=1 GH_LOG="$work/gh.log" run
+    elapsed=$SECONDS
+    calls=$(wc -l < "$work/gh.log")
+    [[ $calls -ge 6 ]] || fail "expected the stub gh to be called at least 6 times, got $calls: $out"
+    (( 2 * elapsed < calls )) || fail "the reads ran in series: $calls calls took $elapsed s"
+}
+
+doctor_output_is_the_same_with_parallel_reads() {
+    local fast slow
+    echo "$pinned" > .codeo/config.json
+    GH_DELAY=0 run; fast=$out
+    GH_DELAY=1 run; slow=$out
+    [[ $fast == "$slow" ]] || fail "plain output differs with slow reads: $(diff <(echo "$fast") <(echo "$slow"))"
+    GH_DELAY=0 run --markdown; fast=$out
+    GH_DELAY=1 run --markdown; slow=$out
+    [[ $fast == "$slow" ]] || fail "markdown output differs with slow reads: $(diff <(echo "$fast") <(echo "$slow"))"
+}
+
+doctor_a_failed_background_read_gives_the_same_fail_rows() {
+    echo "$healthy" > .codeo/config.json
+    GH_AUTH_FAIL=1 run
+    grep -q '^fail gh-auth: gh api user failed: ' <<<"$out" || fail "no gh-auth failure: $out"
+    GH_RULESET_LIST_FAIL=1 run
+    grep -q '^fail ruleset-bypass: could not read rulesets' <<<"$out" || fail "no ruleset-bypass failure: $out"
+    GH_FIELDS_FAIL=1 run
+    grep -q '^fail board: cannot read the fields' <<<"$out" || fail "no board failure: $out"
+}
+
+doctor_removes_its_scratch_directory() {
+    echo "$healthy" > .codeo/config.json
+    rm -rf "$work/tmp"; mkdir "$work/tmp"
+    TMPDIR="$work/tmp" run
+    [[ -z $(ls -A "$work/tmp") ]] || fail "doctor left files in TMPDIR: $(ls -A "$work/tmp")"
 }
 
 # Overlay and plugin checks. Each case clears what it made so the others see a bare project.
@@ -2062,7 +2104,8 @@ for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_al
     doctor_superpowers_reads_claude_config_dir doctor_superpowers_unreadable_file_under_claude_config_dir_cannot_verify \
     doctor_suites_resolves_the_word_after_env_assignments \
     doctor_markdown_marks_an_unverified_row doctor_markdown_keeps_an_informational_row_verified \
-    doctor_host_service_answered_is_ok doctor_host_service_pool_names_hosts_that_did_not_answer doctor_host_service_silent_is_unverified_not_a_failure doctor_host_service_refused_fails doctor_host_service_prints_nothing_outside_a_container_or_without_the_serve_directory doctor_host_service_without_timeout_runs_nothing; do
+    doctor_host_service_answered_is_ok doctor_host_service_pool_names_hosts_that_did_not_answer doctor_host_service_silent_is_unverified_not_a_failure doctor_host_service_refused_fails doctor_host_service_prints_nothing_outside_a_container_or_without_the_serve_directory doctor_host_service_without_timeout_runs_nothing \
+    doctor_network_reads_run_in_parallel doctor_output_is_the_same_with_parallel_reads doctor_a_failed_background_read_gives_the_same_fail_rows doctor_removes_its_scratch_directory; do
     "$c"
 done
 echo "all cases passed"

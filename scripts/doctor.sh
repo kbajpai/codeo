@@ -88,6 +88,138 @@ fi
 
 cfg() { jq -r "$1" "$CODEO_STATE_DIR/config.json" 2>/dev/null; }
 
+# The fetch phase. Every independent network read starts here, in the background, into a scratch directory; each
+# check then reads its answer with fetch_get at the place the call used to be, so the rows, their order and their
+# text do not change, only the waiting. A read whose check would not run is never started (same guard as the check).
+#   fetch_start [-q] <name> <command...>   runs the command with stdin from /dev/null; its output goes to
+#                                          $fetch_dir/<name>.out (stderr merged, or dropped with -q) and its status
+#                                          to <name>.rc; the pid is kept in fetch_pid[<name>]
+#   fetch_get <name>                       waits for that read and sets fetch_out and fetch_rc
+# A background read that fails never ends the script (it runs `set -uo pipefail`, not -e); the EXIT trap waits for
+# any read nobody asked for, so nothing outlives the run, and removes the directory.
+fetch_dir=$(mktemp -d "${TMPDIR:-/tmp}/doctor-fetch.XXXXXX") || { echo "doctor.sh: cannot create a scratch directory" >&2; exit 1; }
+trap 'wait; rm -rf "$fetch_dir"' EXIT
+declare -A fetch_pid=()
+fetch_out="" fetch_rc=0
+fetch_start() {
+    local quiet=0 name key
+    if [[ ${1:-} == -q ]]; then quiet=1; shift; fi
+    name=$1
+    shift
+    key=${name//[^A-Za-z0-9._-]/_}
+    if [[ $quiet -eq 1 ]]; then
+        ("$@" >"$fetch_dir/$key.out" 2>/dev/null </dev/null; echo $? >"$fetch_dir/$key.rc") &
+    else
+        ("$@" >"$fetch_dir/$key.out" 2>&1 </dev/null; echo $? >"$fetch_dir/$key.rc") &
+    fi
+    fetch_pid[$name]=$!
+}
+fetch_get() {
+    local key=${1//[^A-Za-z0-9._-]/_}
+    [[ -z ${fetch_pid[$1]:-} ]] || wait "${fetch_pid[$1]}" 2>/dev/null || true
+    fetch_out=$(cat "$fetch_dir/$key.out" 2>/dev/null) || fetch_out=""
+    fetch_rc=$(cat "$fetch_dir/$key.rc" 2>/dev/null) || fetch_rc=1
+    [[ -n $fetch_rc ]] || fetch_rc=1
+}
+
+# Wave 1: what the config allows to be read now. Values are computed once here and the checks below reuse them.
+fetch_gh=0
+command -v gh >/dev/null 2>&1 && fetch_gh=1
+[[ $fetch_gh -eq 0 ]] || fetch_start user gh api -i user
+
+board_owner="" projects="" gate="" has_board=0
+repo="" base="" base_enc=""
+allow_repo="" allow_ref="" allow_sha="" allow_has_sha="" allow_base=""
+agy_settings="" agy_settings_rc=0 agy_diag="" agy_cmd="" agy_found=0 agy_keys=0
+hs_script="$CODEO_PROJECT_ROOT/.devcontainer/scripts/home-launch.sh" hs_bin="" hs_start=0
+if [[ $config_ok -eq 1 ]]; then
+    board_owner=$(cfg '.board.owner // empty')
+    projects=$(cfg '.board.projects[]?')
+    has_board=0
+    [[ -n "$board_owner" || -n "$projects" ]] && has_board=1
+    gate=$(cfg '.board.gateProject // empty')
+    [[ -z "$gate" ]] || projects=$(printf '%s\n%s\n' "$projects" "$gate" | awk 'NF && !seen[$0]++')
+    repo="$(cfg .repo.owner)/$(cfg .repo.name)"
+    base=$(cfg .baseBranch)
+    # A base branch such as release/1.x holds a "/" that would split the URL path.
+    base_enc=$(jq -rn --arg b "$base" '$b | @uri')
+    if [[ $fetch_gh -eq 1 ]]; then
+        if [[ $has_board -eq 1 ]]; then
+            while IFS= read -r p; do
+                [[ -n "$p" ]] || continue
+                fetch_start -q "view-$p" gh project view "$p" --owner "$board_owner" --format json
+                fetch_start -q "fields-$p" gh project field-list "$p" --owner "$board_owner" --format json
+            done <<<"$projects"
+        fi
+        [[ $(cfg '.issue.priority == true') != true ]] || fetch_start -q labels gh api --paginate "repos/$repo/labels" -q '.[].name'
+        fetch_start rules gh api "repos/$repo/rules/branches/$base_enc"
+        fetch_start rulesets gh api --paginate "repos/$repo/rulesets"
+    fi
+
+    # plugin-allow: the default branch (origin/HEAD, else asked of origin) and the commit the tag resolves to.
+    allow_repo=$(cfg '.plugin.repo // empty | select(type == "string")')
+    allow_ref=$(cfg '.plugin.ref // empty | select(type == "string")')
+    allow_sha=$(cfg '.plugin.sha // empty')
+    allow_has_sha=$(cfg '.plugin | objects | has("sha") and .sha != null and .sha != ""')
+    allow_base=$(git symbolic-ref -q refs/remotes/origin/HEAD 2>/dev/null || true)
+    allow_base=${allow_base#refs/remotes/origin/}
+    if [[ -z $allow_base ]]; then
+        # Bounded by timeout, or gtimeout when timeout is absent; with neither (stock macOS) the lookup runs without a bound.
+        allow_bound=()
+        allow_bin=$(codeo_timeout_bin)
+        [[ -z $allow_bin ]] || allow_bound=("$allow_bin" 20)
+        fetch_start -q lsremote env GIT_TERMINAL_PROMPT=0 ${allow_bound[@]+"${allow_bound[@]}"} git ls-remote --symref origin HEAD
+    fi
+    if [[ -n $allow_repo && -n $allow_ref && $allow_repo =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ && $allow_repo != ./* && $allow_repo != ../* && $allow_repo != */. && $allow_repo != */.. \
+        && $allow_ref =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && $allow_has_sha == true && $allow_sha =~ ^[0-9a-f]{40}$ ]]; then
+        fetch_start -q pinsha codeo_pin_sha "$allow_repo" "$allow_ref"
+    fi
+
+    # agy: the settings are local and stay inline (one call, stdout and stderr kept apart: a non-zero status is a
+    # malformed review.agy.* setting, and stderr names it); the status read starts when the check would run it.
+    agy_err=$(mktemp "$fetch_dir/agy.XXXXXX") || agy_err=/dev/null
+    agy_settings=$(bash "$CODEO_PLUGIN_ROOT/scripts/review.sh" settings 2>"$agy_err") || agy_settings_rc=$?
+    agy_diag=$(head -n 1 "$agy_err" 2>/dev/null) || agy_diag=""
+    [[ $agy_err == /dev/null ]] || rm -f "$agy_err"
+    agy_cmd=$(sed -n 's/^command=//p' <<<"$agy_settings")
+    if [[ $agy_settings_rc -eq 0 ]]; then
+        agy_keys=$(jq -r '(.review.agy // {}) | if type == "object" then keys | length else 0 end' "$CODEO_STATE_DIR/config.json" 2>/dev/null) || agy_keys=0
+        if [[ -n "$agy_cmd" ]]; then
+            if [[ "$agy_cmd" == */* ]]; then
+                [[ -f "$agy_cmd" && -x "$agy_cmd" ]] && agy_found=1
+            elif command -v -- "$agy_cmd" >/dev/null 2>&1; then
+                agy_found=1
+            fi
+        fi
+        if [[ $agy_found -eq 1 || "${agy_keys:-0}" =~ ^[1-9][0-9]*$ ]]; then
+            # Bounded by timeout, or gtimeout when timeout is absent; with neither (stock macOS) review.sh status runs unbounded, as its own probe does.
+            agy_bound=()
+            agy_bin=$(codeo_timeout_bin)
+            [[ -z $agy_bin ]] || agy_bound=("$agy_bin" 40)
+            fetch_start -q agy-status ${agy_bound[@]+"${agy_bound[@]}"} bash "$CODEO_PLUGIN_ROOT/scripts/review.sh" status
+        fi
+    fi
+
+    # wiki: only when wiki.publish is true.
+    if jq -e '(.wiki // {}) | type == "object" and .publish == true' "$CODEO_STATE_DIR/config.json" >/dev/null 2>&1; then
+        wiki_bound=()
+        wiki_bin=$(codeo_timeout_bin)
+        [[ -z $wiki_bin ]] || wiki_bound=("$wiki_bin" 40)
+        fetch_start -q wiki-status ${wiki_bound[@]+"${wiki_bound[@]}"} bash "$CODEO_PLUGIN_ROOT/scripts/wiki.sh" status
+    fi
+fi
+
+# host-service: only inside a container (not a sandbox) whose clone ships home-launch.sh and whose serve directory exists;
+# the ping is bounded, and with neither timeout nor gtimeout on PATH it is not run.
+if [[ -e ${CODEO_DOCKERENV:-/.dockerenv} || -e ${CODEO_CONTAINERENV:-/run/.containerenv} ]] \
+    && [[ ! -e ${CODEO_SANDBOX_MARK:-${HOME:-}/.codeo-sandbox} && -d ${CODEO_SERVE_DIR:-${HOME:-}/.config/codeo-serve} && -f $hs_script ]]; then
+    hs_start=1
+    hs_bin=$(codeo_timeout_bin)
+    # stdout is the read's output; stderr goes to its own file, because the row tells the two apart.
+    hs_run() { CODEO_POOL_TIMEOUT=10 "$hs_bin" 40 bash "$hs_script" ping 2>"$fetch_dir/hostservice.err"; }
+    [[ -z $hs_bin ]] || fetch_start -q hostservice hs_run
+fi
+
 # exec_word <command>: the first word after any leading KEY=VAL assignments; nothing when none is left.
 exec_word() {
     local w
@@ -137,18 +269,10 @@ fi
 if [[ $config_ok -eq 0 ]]; then
     report fail plugin-allow "skipped: config is unusable"
 else
-    allow_repo=$(cfg '.plugin.repo // empty | select(type == "string")')
-    allow_ref=$(cfg '.plugin.ref // empty | select(type == "string")')
-    allow_sha=$(cfg '.plugin.sha // empty')
-    allow_has_sha=$(cfg '.plugin | objects | has("sha") and .sha != null and .sha != ""')
-    allow_base=$(git symbolic-ref -q refs/remotes/origin/HEAD 2>/dev/null || true)
-    allow_base=${allow_base#refs/remotes/origin/}
+    # The values and the two reads (lsremote, pinsha) come from the fetch phase above.
     if [[ -z $allow_base ]]; then
-        # Bounded by timeout, or gtimeout when timeout is absent; with neither (stock macOS) the lookup runs without a bound.
-        allow_bound=()
-        allow_bin=$(codeo_timeout_bin)
-        [[ -z $allow_bin ]] || allow_bound=("$allow_bin" 20)
-        allow_out=$(GIT_TERMINAL_PROMPT=0 ${allow_bound[@]+"${allow_bound[@]}"} git ls-remote --symref origin HEAD 2>/dev/null || true)
+        fetch_get lsremote
+        allow_out=$fetch_out
         while IFS= read -r allow_line; do
             if [[ $allow_line == 'ref: refs/heads/'*$'\t'HEAD ]]; then allow_line=${allow_line#ref: refs/heads/}; allow_base=${allow_line%$'\t'HEAD}; break; fi
         done <<<"$allow_out"
@@ -166,7 +290,7 @@ else
         report fail plugin-allow "plugin.ref $allow_ref is not a vN.N.N tag"
     elif [[ $allow_has_sha == true && ! $allow_sha =~ ^[0-9a-f]{40}$ ]]; then
         report fail plugin-allow "plugin.sha is not 40 hex characters"
-    elif [[ $allow_has_sha == true ]] && ! tag_sha=$(codeo_pin_sha "$allow_repo" "$allow_ref"); then
+    elif [[ $allow_has_sha == true ]] && { fetch_get pinsha; tag_sha=$fetch_out; [[ $fetch_rc -ne 0 ]]; }; then
         report unverified plugin-allow "$allow_repo@$allow_ref, cannot verify plugin.sha (the tag could not be looked up)"
     elif [[ $allow_has_sha == true && $allow_sha != "$tag_sha" ]]; then
         report fail plugin-allow "plugin.sha does not match the tag $allow_ref (it resolves to $tag_sha); set plugin.sha to it or remove plugin.sha"
@@ -328,20 +452,14 @@ fi
 if ! command -v gh >/dev/null 2>&1; then
     report fail gh-auth "gh is not installed"
     response=""
-elif response=$(gh api -i user 2>&1); then
+elif fetch_get user; response=$fetch_out; [[ $fetch_rc -eq 0 ]]; then
     report ok gh-auth "gh api user succeeded"
 else
     report fail gh-auth "gh api user failed: $(printf '%s' "$response" | head -n 1)"
     response=""
 fi
 
-board_owner="" projects=""
-if [[ $config_ok -eq 1 ]]; then
-    board_owner=$(cfg '.board.owner // empty')
-    projects=$(cfg '.board.projects[]?')
-fi
-has_board=0
-[[ -n "$board_owner" || -n "$projects" ]] && has_board=1
+# board_owner, projects and has_board come from the fetch phase above.
 
 if [[ $config_ok -eq 0 ]]; then
     # An unusable config says nothing about the board, so "no board configured" would be a false ok.
@@ -375,16 +493,16 @@ else
         name=$(cfg ".board.statuses.${pair%%:*} // empty")
         want+=("${name:-${pair#*:}}")
     done
-    gate=$(cfg '.board.gateProject // empty')
-    [[ -z "$gate" ]] || projects=$(printf '%s\n%s\n' "$projects" "$gate" | awk 'NF && !seen[$0]++')
     bad=() lacking=() nostatus=() unreadfields=() notes=()
     while IFS= read -r p; do
         [[ -n "$p" ]] || continue
-        if ! gh project view "$p" --owner "$board_owner" --format json >/dev/null 2>&1; then
+        fetch_get "view-$p"
+        if [[ $fetch_rc -ne 0 ]]; then
             bad+=("$p"); continue
         fi
-        if ! fields=$(gh project field-list "$p" --owner "$board_owner" --format json 2>/dev/null) \
-            || ! jq -e . >/dev/null 2>&1 <<<"$fields"; then
+        fetch_get "fields-$p"
+        fields=$fetch_out
+        if [[ $fetch_rc -ne 0 ]] || ! jq -e . >/dev/null 2>&1 <<<"$fields"; then
             unreadfields+=("$p"); continue
         fi
         if [[ $(jq -r '[.fields[]? | select(.name == "Status" and .options != null)] | length' <<<"$fields") -eq 0 ]]; then
@@ -432,8 +550,7 @@ fi
 # config, prints nothing. Reads the repository's labels with plain `gh api`.
 if [[ $config_ok -eq 1 && $(cfg '.issue.priority == true') == true ]]; then
     priority_labels=("priority: blocker" "priority: high" "priority: medium" "priority: low")
-    repo="$(cfg .repo.owner)/$(cfg .repo.name)"
-    if ! command -v gh >/dev/null 2>&1 || ! labels=$(gh api --paginate "repos/$repo/labels" -q '.[].name' 2>/dev/null); then
+    if [[ $fetch_gh -eq 0 ]] || { fetch_get labels; labels=$fetch_out; [[ $fetch_rc -ne 0 ]]; }; then
         report fail priority-labels "cannot read the repository's labels"
     else
         missing=()
@@ -486,13 +603,12 @@ elif ! command -v gh >/dev/null 2>&1; then
     report fail ruleset "gh is not installed"
     ruleset_skip "gh is not installed" "$(cfg .repo.owner)/$(cfg .repo.name)"
 else
-    repo="$(cfg .repo.owner)/$(cfg .repo.name)"
-    base=$(cfg .baseBranch)
     required=$(cfg '.ci.requiredChecks[]?')
     [[ -n "$required" ]] || required=$'tests\nqc-verdict'
-    # A base branch such as release/1.x holds a "/" that would split the URL path.
-    base_enc=$(jq -rn --arg b "$base" '$b | @uri')
-    if rules=$(gh api "repos/$repo/rules/branches/$base_enc" 2>&1) && jq -e 'type == "array"' >/dev/null 2>&1 <<<"$rules"; then
+    # repo, base and base_enc (the base branch percent-encoded for the URL path) come from the fetch phase above.
+    fetch_get rules
+    rules=$fetch_out
+    if [[ $fetch_rc -eq 0 ]] && jq -e 'type == "array"' >/dev/null 2>&1 <<<"$rules"; then
         have=$(jq -r '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context' <<<"$rules")
         missing=() wrongid=()
         while IFS= read -r c; do
@@ -547,8 +663,14 @@ else
         if [[ $approvals -ge 1 && $owner == on ]]; then
             # Code-owner review needs a CODEOWNERS file on the base branch; GitHub reads the first of these.
             codeowners=none cerr="" cbody=""
+            # Wave 2: the three paths are read together, then judged in this order.
             for cpath in .github/CODEOWNERS CODEOWNERS docs/CODEOWNERS; do
-                if cout=$(gh api "repos/$repo/contents/$cpath?ref=$base_enc" 2>&1); then
+                fetch_start "contents-$cpath" gh api "repos/$repo/contents/$cpath?ref=$base_enc"
+            done
+            for cpath in .github/CODEOWNERS CODEOWNERS docs/CODEOWNERS; do
+                fetch_get "contents-$cpath"
+                cout=$fetch_out
+                if [[ $fetch_rc -eq 0 ]]; then
                     codeowners=$cpath; cbody=$cout; break
                 elif ! grep -Eqi '404|not found' <<<"$cout"; then
                     cerr="could not read $cpath of $repo@$base: $(printf '%s' "$cout" | head -n 1)"; break
@@ -588,10 +710,19 @@ else
     # visible to repository admins only; a ruleset without the key was read by a non-admin.
     rs_err=""
     rs_all='[]'
-    if rs_list=$(gh api --paginate "repos/$repo/rulesets" 2>&1) && ids=$(jq -r '.[].id' <<<"$rs_list" 2>/dev/null); then
+    fetch_get rulesets
+    rs_list=$fetch_out
+    if [[ $fetch_rc -eq 0 ]] && ids=$(jq -r '.[].id' <<<"$rs_list" 2>/dev/null); then
+        # Wave 2: one read per ruleset, all started before any is read.
         while IFS= read -r id; do
             [[ -n "$id" ]] || continue
-            if one=$(gh api "repos/$repo/rulesets/$id" 2>&1) && jq -e 'type == "object"' >/dev/null 2>&1 <<<"$one"; then
+            fetch_start "ruleset-$id" gh api "repos/$repo/rulesets/$id"
+        done <<<"$ids"
+        while IFS= read -r id; do
+            [[ -n "$id" ]] || continue
+            fetch_get "ruleset-$id"
+            one=$fetch_out
+            if [[ $fetch_rc -eq 0 ]] && jq -e 'type == "object"' >/dev/null 2>&1 <<<"$one"; then
                 rs_all=$(jq --argjson o "$one" '. + [$o]' <<<"$rs_all")
             else
                 rs_err="could not read ruleset $id of $repo: $(printf '%s' "$one" | head -n 1)"
@@ -830,32 +961,15 @@ fi
 # set. It is informational: an absent, signed-out or failing agy never fails doctor, but a malformed review.agy.* setting does (the diagnostic of review.sh settings). The facts come from
 # review.sh status (one place for the logic) under a timeout; anything odd reads as "sign-in not verified".
 if [[ $config_ok -eq 1 ]]; then
-    # One call, stdout and stderr kept apart: a non-zero status is a malformed review.agy.* setting, and stderr names it.
-    agy_err=$(mktemp "${TMPDIR:-/tmp}/doctor-agy.XXXXXX") || agy_err=/dev/null
-    agy_settings_rc=0
-    agy_settings=$(bash "$CODEO_PLUGIN_ROOT/scripts/review.sh" settings 2>"$agy_err") || agy_settings_rc=$?
-    agy_diag=$(head -n 1 "$agy_err" 2>/dev/null) || agy_diag=""
-    [[ $agy_err == /dev/null ]] || rm -f "$agy_err"
-    agy_cmd=$(sed -n 's/^command=//p' <<<"$agy_settings")
+    # The settings, agy_found and agy_keys come from the fetch phase above.
     if [[ $agy_settings_rc -ne 0 ]]; then
         [[ -n "$agy_diag" ]] || agy_diag="review.sh settings failed"
         report fail agy "${agy_diag#codeo: }"
     else
-        agy_keys=$(jq -r '(.review.agy // {}) | if type == "object" then keys | length else 0 end' "$CODEO_STATE_DIR/config.json" 2>/dev/null) || agy_keys=0
-        agy_found=0
-        if [[ -n "$agy_cmd" ]]; then
-            if [[ "$agy_cmd" == */* ]]; then
-                [[ -f "$agy_cmd" && -x "$agy_cmd" ]] && agy_found=1
-            elif command -v -- "$agy_cmd" >/dev/null 2>&1; then
-                agy_found=1
-            fi
-        fi
         if [[ $agy_found -eq 1 || "${agy_keys:-0}" =~ ^[1-9][0-9]*$ ]]; then
-            # Bounded by timeout, or gtimeout when timeout is absent; with neither (stock macOS) review.sh status runs unbounded, as its own probe does.
-            agy_bound=()
-            agy_bin=$(codeo_timeout_bin)
-            [[ -z $agy_bin ]] || agy_bound=("$agy_bin" 40)
-            agy_status=$(${agy_bound[@]+"${agy_bound[@]}"} bash "$CODEO_PLUGIN_ROOT/scripts/review.sh" status 2>/dev/null </dev/null) || agy_status=""
+            fetch_get agy-status
+            agy_status=$fetch_out
+            [[ $fetch_rc -eq 0 ]] || agy_status=""
             agy_get() { sed -n "s/^$1=//p" <<<"$agy_status" | head -n 1; }
             agy_installed=$(agy_get installed)
             # No answer from status, but the command resolved above: it is installed, only its sign-in is unknown.
@@ -879,10 +993,9 @@ fi
 # wiki: printed only when wiki.publish is true, and always ok: an absent or unreachable wiki never fails doctor. The
 # facts come from wiki.sh status (one place for the logic) under a timeout; anything odd reads as "not verified".
 if [[ $config_ok -eq 1 ]] && jq -e '(.wiki // {}) | type == "object" and .publish == true' "$CODEO_STATE_DIR/config.json" >/dev/null 2>&1; then
-    wiki_bound=()
-    wiki_bin=$(codeo_timeout_bin)
-    [[ -z $wiki_bin ]] || wiki_bound=("$wiki_bin" 40)
-    wiki_status=$(${wiki_bound[@]+"${wiki_bound[@]}"} bash "$CODEO_PLUGIN_ROOT/scripts/wiki.sh" status 2>/dev/null </dev/null) || wiki_status=""
+    fetch_get wiki-status
+    wiki_status=$fetch_out
+    [[ $fetch_rc -eq 0 ]] || wiki_status=""
     case "$(sed -n 's/^remote=//p' <<<"$wiki_status" | head -n 1)" in
         reachable) report ok wiki "reachable" ;;
         missing)
@@ -952,17 +1065,13 @@ fi
 # host-service: only inside a container (not a sandbox) whose clone ships home-launch.sh and whose serve directory exists.
 # `home-launch.sh ping` asks every configured host (exit 0 when one answers, 3 when no service answers, 1 when refused or
 # misconfigured). Silence is unverified (a sleeping worker is not a broken setup); a refused or malformed configuration fails.
-hs_script="$CODEO_PROJECT_ROOT/.devcontainer/scripts/home-launch.sh"
-if [[ -e ${CODEO_DOCKERENV:-/.dockerenv} || -e ${CODEO_CONTAINERENV:-/run/.containerenv} ]] \
-    && [[ ! -e ${CODEO_SANDBOX_MARK:-${HOME:-}/.codeo-sandbox} && -d ${CODEO_SERVE_DIR:-${HOME:-}/.config/codeo-serve} && -f $hs_script ]]; then
-    hs_bin=$(codeo_timeout_bin)
+if [[ $hs_start -eq 1 ]]; then
     if [[ -z $hs_bin ]]; then
         report unverified host-service "not checked: no timeout or gtimeout on PATH"
     else
-        hs_err=$(mktemp)
-        hs_rc=0
-        hs_out=$(CODEO_POOL_TIMEOUT=10 "$hs_bin" 40 bash "$hs_script" ping 2>"$hs_err" </dev/null) || hs_rc=$?
-        hs_errout=$(cat "$hs_err"); rm -f "$hs_err"
+        fetch_get hostservice
+        hs_out=$fetch_out hs_rc=$fetch_rc
+        hs_errout=$(cat "$fetch_dir/hostservice.err" 2>/dev/null)
         case $hs_rc in
             0)
                 hs_all=$hs_out
