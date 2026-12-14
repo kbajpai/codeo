@@ -436,9 +436,9 @@ OPTIONS
 EXIT STATUS
   0  success
   1  no container or sandbox codeo-N was found; both a container and a sandbox codeo-N exist and no
-     flag picks one; the container is on a pool host, or belongs to another owner; could not ask
-     docker or sbx whether codeo-N exists and no flag names the kind; in an SSH session
-     CODEO_SSH_HOST is not set; could not download a script, or could not create CODEO_HOME
+     flag picks one; the container is on a pool host, or belongs to another owner; could not ask docker or sbx
+     whether codeo-N exists and no flag names the kind; in an SSH session CODEO_SSH_HOST is not set;
+     could not download a script, or could not create CODEO_HOME
   2  usage error
   otherwise the status of the script that ran
 
@@ -457,7 +457,7 @@ EXAMPLES
   codeo open home
   codeo open 42
   codeo open 42 --sandbox
-  codeo open 42 --override "pairing with Sam"
+  codeo open 42 --container --override pairing
 HELP
             ;;
         list)
