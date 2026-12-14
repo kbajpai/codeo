@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 96
+# codeo-template: 97
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -2191,10 +2191,13 @@ upd_parse_args() {
         short_usage "this project does not publish codeo releases; --version is for codeo's own command"
 }
 
-# upd_git <args...>: git against the network, never prompting, never reading from stdin, giving up after 20 s.
+# upd_git <args...>: git against the network, never prompting, never reading from stdin, giving up after 20 s
+# under timeout, or gtimeout when timeout is absent (no limit with neither).
 upd_git() {
-    if command -v timeout >/dev/null 2>&1; then
-        GIT_TERMINAL_PROMPT=0 timeout 20 git "$@" </dev/null
+    local t=""
+    if command -v timeout >/dev/null 2>&1; then t=timeout; elif command -v gtimeout >/dev/null 2>&1; then t=gtimeout; fi
+    if [[ -n "$t" ]]; then
+        GIT_TERMINAL_PROMPT=0 "$t" 20 git "$@" </dev/null
     else
         GIT_TERMINAL_PROMPT=0 git "$@" </dev/null
     fi

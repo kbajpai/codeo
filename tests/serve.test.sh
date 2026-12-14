@@ -348,6 +348,47 @@ t_lsremote_failure_message_hides_credentials() {
     [[ "$err" != *SECRET* ]] || fail "a credential reached the message: $err"
 }
 
+# git_t_stubs <name>...: sets git_stub_path to a directory with the logging stand-in under each name, ahead of the stub
+# git and a system PATH without timeout and gtimeout; sets git_stub_log to its empty log.
+git_t_stubs() {
+    # shellcheck source=fixtures/path-without.sh
+    source "$repo/tests/fixtures/path-without.sh"
+    local d="$scratch/tstubs.$RANDOM" n
+    mkdir -p "$d"
+    for n in "$@"; do ln -s "$repo/tests/fixtures/stub-timeout.sh" "$d/$n"; done
+    git_stub_path="$d:$scratch/bin:$(path_without "$d.mirror" timeout gtimeout)"
+    git_stub_log="$d.log"
+    : >"$git_stub_log"
+}
+
+t_git_checks_run_under_gtimeout_when_timeout_is_absent() {
+    git_t_stubs gtimeout
+    run_path=$git_stub_path TIMEOUT_STUB_LOG=$git_stub_log req "start 5 feat/5-x"
+    run_path=
+    grep -qxF 'gtimeout 60 git ls-remote --exit-code --heads -- https://example.invalid/codeo.git refs/heads/feat/5-x' "$git_stub_log" ||
+        fail "no gtimeout 60 ls-remote line: $(<"$git_stub_log")"
+    ! grep -q '^timeout ' "$git_stub_log" || fail "timeout was called: $(<"$git_stub_log")"
+    grep -q 'git ls-remote' "$calls" || fail "ls-remote did not run: $(<"$calls")"
+}
+
+t_git_checks_run_without_a_timeout_binary() {
+    req "start 5 feat/5-x"
+    local want=$rc
+    git_t_stubs
+    run_path=$git_stub_path TIMEOUT_STUB_LOG=$git_stub_log req "start 5 feat/5-x"
+    run_path=
+    grep -q 'git ls-remote' "$calls" || fail "ls-remote did not run: $(<"$calls")"
+    [[ "$rc" == "$want" ]] || fail "rc=$rc, with a timeout binary it was $want"
+}
+
+t_git_checks_prefer_timeout() {
+    git_t_stubs timeout gtimeout
+    run_path=$git_stub_path TIMEOUT_STUB_LOG=$git_stub_log req "start 5 feat/5-x"
+    run_path=
+    grep -q '^timeout 60 git ls-remote ' "$git_stub_log" || fail "timeout 60 not used: $(<"$git_stub_log")"
+    ! grep -q '^gtimeout ' "$git_stub_log" || fail "gtimeout was called: $(<"$git_stub_log")"
+}
+
 t_lsremote_missing_ref_is_still_refused() {
     echo 2 >"$SERVE_CTL/lsremote_rc"
     req "start 5 feat/5-x"
@@ -2167,6 +2208,9 @@ t_the_loser_of_a_stale_takeover_leaves_the_winners_lock() {
 
 cases=(
     t_lsremote_failure_message_hides_credentials
+    t_git_checks_run_under_gtimeout_when_timeout_is_absent
+    t_git_checks_run_without_a_timeout_binary
+    t_git_checks_prefer_timeout
     t_status_finds_a_legacy_container_of_mine
     t_holds_finds_a_legacy_container_of_mine
     t_a_legacy_container_of_another_owner_is_not_held
