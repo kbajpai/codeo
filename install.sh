@@ -157,10 +157,13 @@ die() {
 repo_url="https://github.com/kbajpai/codeo"
 tag=""
 
-# remote_git <args...>: git against the network, never prompting, never reading the script from stdin.
+# remote_git <args...>: git against the network, never prompting, never reading the script from stdin,
+# giving up after 20 s under timeout, or gtimeout when timeout is absent (no limit with neither).
 remote_git() {
-    if command -v timeout >/dev/null 2>&1; then
-        GIT_TERMINAL_PROMPT=0 timeout 20 git "$@" </dev/null
+    local t=""
+    if command -v timeout >/dev/null 2>&1; then t=timeout; elif command -v gtimeout >/dev/null 2>&1; then t=gtimeout; fi
+    if [[ -n $t ]]; then
+        GIT_TERMINAL_PROMPT=0 "$t" 20 git "$@" </dev/null
     else
         GIT_TERMINAL_PROMPT=0 git "$@" </dev/null
     fi

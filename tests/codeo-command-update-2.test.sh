@@ -596,6 +596,45 @@ t_update_adopted_project_sums_500_refuses() {
     [[ "$(update_snapshot)" == "$before" ]] || fail "installed files changed"
 }
 
+# update_timeout_stub <name>...: a stand-in under each name in $cm_dir/bin that logs "<name> <args>" to calls, then runs the command.
+update_timeout_stub() {
+    local n
+    for n in "$@"; do
+        # shellcheck disable=SC2016
+        printf '#!/bin/bash\necho "${0##*/} $*" >>"%s/calls"\nshift\nexec "$@"\n' "$cm_dir" >"$cm_dir/bin/$n"
+        chmod +x "$cm_dir/bin/$n"
+    done
+}
+
+t_update_release_lookup_uses_gtimeout_when_timeout_is_absent() {
+    update_setup "$current"
+    rm -f "$cm_dir/sys/timeout" "$cm_dir/sys/gtimeout"
+    update_timeout_stub gtimeout
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    grep -q '^gtimeout 20 git ls-remote ' "$cm_dir/calls" || fail "calls: $(cat "$cm_dir/calls")"
+    ! grep -q '^timeout ' "$cm_dir/calls" || fail "timeout was called"
+}
+
+t_update_release_lookup_runs_without_a_timeout_binary() {
+    update_setup "$current"
+    rm -f "$cm_dir/sys/timeout" "$cm_dir/sys/gtimeout"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    grep -q '^git ls-remote ' "$cm_dir/calls" || fail "calls: $(cat "$cm_dir/calls")"
+    ! grep -q '^timeout \|^gtimeout ' "$cm_dir/calls" || fail "a timeout binary was called"
+}
+
+t_update_release_lookup_prefers_timeout() {
+    update_setup "$current"
+    rm -f "$cm_dir/sys/timeout" "$cm_dir/sys/gtimeout"
+    update_timeout_stub timeout gtimeout
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    grep -q '^timeout 20 git ls-remote ' "$cm_dir/calls" || fail "calls: $(cat "$cm_dir/calls")"
+    ! grep -q '^gtimeout ' "$cm_dir/calls" || fail "gtimeout was called"
+}
+
 cases=(
     t_update_through_symlink
     t_update_through_symlink_without_readlink_f
@@ -609,6 +648,9 @@ cases=(
     t_update_version_older_than_the_pool_keeps_the_installed_script
     t_update_version_still_dies_for_another_missing_file
     t_update_unreadable_releases_refused
+    t_update_release_lookup_uses_gtimeout_when_timeout_is_absent
+    t_update_release_lookup_runs_without_a_timeout_binary
+    t_update_release_lookup_prefers_timeout
     t_update_raw_url_is_the_whole_base
     t_update_adopted_project_follows_its_base_branch
     t_update_adopted_project_ignores_its_own_tags

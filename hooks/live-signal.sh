@@ -12,10 +12,11 @@
 #       the claim is a file <git dir>/codeo-live-lock-try.<now / CODEO_LIVE_REFRESH_SECONDS>
 #       (default 300) created with noclobber, so one of two simultaneous hooks proceeds. The
 #       winner runs `lock.sh take web` (session id minus its cse_ prefix, CODEO_LOCK_SKIP_PARKED=1
-#       so a stashed or abandoned dossier gets no lock) in the foreground, bounded by `timeout 8`
-#       when that exists, then beats if a lock now exists. With a lock, `beat` starts live.sh in
-#       the background with every stream closed, so the hook returns at once; `clear` runs in the
-#       foreground and still needs a lock. Always exits 0 and prints nothing: a signal must
+#       so a stashed or abandoned dossier gets no lock) in the foreground, bounded by `timeout 8`,
+#       or `gtimeout 8` when `timeout` is absent (unbounded with neither), then beats if a lock
+#       now exists. With a lock, `beat` starts live.sh in the background with every stream
+#       closed, so the hook returns at once; `clear` runs in the foreground and still needs a
+#       lock. Always exits 0 and prints nothing: a signal must
 #       never break a tool call.
 # No `set -e`: every failure below is swallowed on purpose.
 
@@ -40,7 +41,10 @@ if [[ ! -f $root/.codeo/active ]]; then
     (set -C; : > "$claim") 2> /dev/null || exit 0
     for old in "$prefix".*; do [[ $old == "$claim" ]] || rm -f "$old" 2> /dev/null; done
     bound=()
-    command -v timeout > /dev/null 2>&1 && bound=(timeout 8)
+    # shellcheck source=../lib/env.sh
+    source "$here/lib/env.sh" 2> /dev/null
+    bin=$(codeo_timeout_bin 2> /dev/null) || bin=
+    [[ -z $bin ]] || bound=("$bin" 8)
     CODEO_LOCK_SKIP_PARKED=1 "${bound[@]}" bash "$here/scripts/lock.sh" take web \
         "${CLAUDE_CODE_REMOTE_SESSION_ID#cse_}" < /dev/null > /dev/null 2>&1
     [[ -f $root/.codeo/active ]] || exit 0

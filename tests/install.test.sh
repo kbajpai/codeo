@@ -1720,6 +1720,51 @@ t_readme_restore_blocks_do_not_replace() {
     [[ -z $bad ]] || fail "a README restore block runs the installer: $bad"
 }
 
+# in_timeout_stub <name>...: a stand-in under each name in the scratch bin/ that logs "<name> <args>" to
+# $STUB_DIR/timeout-calls, then runs the command.
+in_timeout_stub() {
+    local n
+    for n in "$@"; do
+        # shellcheck disable=SC2016
+        printf '#!/bin/bash\necho "${0##*/} $*" >>"%s/timeout-calls"\nshift\nexec "$@"\n' "$STUB_DIR" >"$in_dir/bin/$n"
+        chmod +x "$in_dir/bin/$n"
+    done
+}
+
+t_release_lookup_uses_gtimeout_when_timeout_is_absent() {
+    in_setup lookup-gtimeout
+    printf 'a\trefs/tags/v1.0.9\nb\trefs/tags/v99.0.0\nc\trefs/tags/v1.0.8\nd\trefs/tags/v2.0.0-rc1\ne\trefs/tags/nightly\n' >"$STUB_DIR/tags"
+    in_hide timeout
+    in_timeout_stub gtimeout
+    in_run
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ $in_out == 'install: release v99.0.0'* ]] || fail "stdout: $in_out"
+    grep -qxF 'gtimeout 20 git ls-remote --tags --refs https://github.com/kbajpai/codeo v*' "$STUB_DIR/timeout-calls" \
+        || fail "timeout-calls: $(cat "$STUB_DIR/timeout-calls" 2>&1)"
+}
+
+t_release_lookup_runs_without_a_timeout_binary() {
+    in_setup lookup-none
+    printf 'a\trefs/tags/v1.0.9\nb\trefs/tags/v99.0.0\nc\trefs/tags/v1.0.8\nd\trefs/tags/v2.0.0-rc1\ne\trefs/tags/nightly\n' >"$STUB_DIR/tags"
+    in_hide timeout
+    in_run
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ $in_out == 'install: release v99.0.0'* ]] || fail "stdout: $in_out"
+    grep -q 'ls-remote --tags --refs https://github.com/kbajpai/codeo v\*' "$STUB_DIR/git-calls" \
+        || fail "ls-remote call: $(cat "$STUB_DIR/git-calls")"
+}
+
+t_release_lookup_prefers_timeout() {
+    in_setup lookup-both
+    printf 'a\trefs/tags/v1.0.9\nb\trefs/tags/v99.0.0\nc\trefs/tags/v1.0.8\nd\trefs/tags/v2.0.0-rc1\ne\trefs/tags/nightly\n' >"$STUB_DIR/tags"
+    in_hide timeout
+    in_timeout_stub timeout gtimeout
+    in_run
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    grep -q '^timeout 20 git ls-remote ' "$STUB_DIR/timeout-calls" || fail "timeout-calls: $(cat "$STUB_DIR/timeout-calls" 2>&1)"
+    ! grep -q '^gtimeout ' "$STUB_DIR/timeout-calls" || fail "gtimeout was called"
+}
+
 cases=(
     t_two_superpowers_entries_first_disabled_enables_the_first
     t_list_with_a_notice_before_the_json
@@ -1736,6 +1781,9 @@ cases=(
     t_failure_before_the_remove_names_nothing
     t_given_tag_other_git_failure_is_cannot_read
     t_latest_is_highest_release
+    t_release_lookup_uses_gtimeout_when_timeout_is_absent
+    t_release_lookup_runs_without_a_timeout_binary
+    t_release_lookup_prefers_timeout
     t_given_tag_checked
     t_bare_version_gets_v
     t_missing_tag_stops
