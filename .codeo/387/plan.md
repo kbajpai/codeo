@@ -101,6 +101,17 @@ Proceed and coordinate with #381, as recommended and matching #381's Q11: differ
 
 ## Notes
 
+- 2026-12-14 — plan round 2 (send-back from qc.md round 1, F1-F4): the round-1 footprint block moved here from `## Outcome`; the plan file `docs/plans/2026-12-13-close-redaction-gaps-387.md` was amended in place (Task 3 added), approved by the engineer 2026-12-14. No new file is touched, so the footprint and the answers to Q4-Q9 stand.
+
+### Footprint
+
+```
+files:      .devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers.manifest, tests/track.test.sh, .devcontainer/README.md, docs/home-checkout.md, changelog.d/387.md, docs/plans/2026-12-13-close-redaction-gaps-387.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #367 — templates/containers.manifest, different lines (Q4, Q8); beside #366 — .devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers.manifest (Q6); beside #379 — .devcontainer/README.md, templates/containers.manifest (Q7); beside #381 — .devcontainer/README.md, templates/containers.manifest (Q9); #387 merges before #373, which copies redact_credentials (Q5)
+```
+
 - 2026-12-13 — explored read-only: `gh_cause` in `.devcontainer/codeo-track.sh` (lines 200-222, six `sed -E` rules, redact then cut at 200) and its template `templates/containers/.devcontainer/codeo-track.sh` (same code, placeholders for the repository name; manifest line `10 <sha> .devcontainer/codeo-track.sh`); `tests/track.test.sh` (`cause_redacts_every_credential_form`, 28 `redact_row` rows, and `cause_cut_never_splits_a_secret`); the one sentence the two pages share (`.devcontainer/README.md` line 732, `docs/home-checkout.md` line 160); `changelog.d/371.md` as the fragment's form; #371's `plan.md` and `qc.md` under `.codeo/done/371/`; #373's `plan.md` on its branch.
 - 2026-12-13 — candidate rules tried with GNU `sed -E` on the issue's five lines and thirteen others: the four leaking shapes are redacted, the prose line is unchanged, and the existing behaviours checked (`token: /home/…`, "personal access token (HTTP 403)", `ssh://git@…`, `Digest`) hold. The results are quoted in Q1 and Q2.
 - 2026-12-13 — my calls, each open to the engineer at the gate: (1) the JSON-quoted and space-before-colon headers are matched by allowing an optional quote and spaces between the name and the colon and an optional quote after it, and the value is still redacted to the end of the line; (2) a quote is added to the separators after `token`, so `token "…"` and `"token":"…"` are redacted and the quote is kept; (3) the rules move into one function of their own (stdin to stdout, nothing else in it) that `gh_cause` calls, which is the "one shared piece of code" #373 copies; (4) only constructs both GNU and BSD `sed -E` accept; (5) one pull request, a `changelog.d/387.md` fragment, template revision 11.
@@ -127,14 +138,6 @@ Proceed and coordinate with #381, as recommended and matching #381's Q11: differ
 **Intake questions resolved.** None open at intake. Out-of-scope work filed: none.
 **Optional skills.** `engineering:system-design` and `engineering:architecture` were not used (no new component or technology choice); `superpowers:brainstorming` and `superpowers:writing-plans` were.
 
-### Footprint
-
-```
-files:      .devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers.manifest, tests/track.test.sh, .devcontainer/README.md, docs/home-checkout.md, changelog.d/387.md, docs/plans/2026-12-13-close-redaction-gaps-387.md
-wiki:       none
-exclusive:  none
-sequenced:  beside #367 — templates/containers.manifest, different lines (Q4, Q8); beside #366 — .devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers.manifest (Q6); beside #379 — .devcontainer/README.md, templates/containers.manifest (Q7); beside #381 — .devcontainer/README.md, templates/containers.manifest (Q9); #387 merges before #373, which copies redact_credentials (Q5)
-```
 
 ## Log
 
