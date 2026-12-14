@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Explored read-only; nothing is drafted. Q1-Q5 are open and decide the shape of the tasks: the marker for rows that proved nothing, the skill's model, how the network checks get faster, whether an unreachable host service fails, and which row carries a bad `review.agy.*` setting. The decisions taken without a question are listed under Notes and are open to correction at the review gate.
+Q1-Q5 answered (all option (a)). The plan is drafted at `.codeo/417/plan-draft.md` (not committed) and waits for the engineer's approval at the review gate; then it is written to `docs/plans/2026-12-14-fix-doctor-bugs-417.md`, the footprint is committed and checked with `overlap.sh`, and the `skill:doctor` lease is taken. Nothing is open.
 
 ## Questions
 
@@ -22,6 +22,7 @@ Explored read-only; nothing is drafted. Q1-Q5 are open and decide the shape of t
 - **(d) ⚠️ for both kinds.** One new status; a project with no board or no codename then shows warnings it can do nothing about.
 
 **Answer:**
+(a) `⚠️` for unverified rows only (`cannot verify` / `not verified`); informational rows with a real answer (`codename: not set`, `no board configured`) keep `✅`. Plain-text `ok <check>:` and exit 0 stay unchanged.
 
 ### Q2 — Does `/codeo:doctor` move to `model: haiku`, and does it stop reading `docs/handoff.md`?
 
@@ -32,6 +33,7 @@ Explored read-only; nothing is drafted. Q1-Q5 are open and decide the shape of t
 - **(c) `haiku`, still reading `docs/handoff.md`.** No test or skill-text change beyond the model line, but the read stays and so does most of the token cost.
 
 **Answer:**
+(a) `model: haiku`; the closing block's three labels and rules are written into `skills/doctor/SKILL.md`, which keeps the `docs/handoff.md → Closing block` pointer with "do not read it"; `tests/closing-block.test.sh` is updated.
 
 ### Q3 — How do the network checks get faster: parallel reads, `--offline`, or both?
 
@@ -42,6 +44,7 @@ Explored read-only; nothing is drafted. Q1-Q5 are open and decide the shape of t
 - **(c) Both.** (a), plus `--offline` skips the fetch phase. Most complete; adds a flag, about fifteen offline row wordings, their tests and their documentation for a case nobody has asked for.
 
 **Answer:**
+(a) Parallel reads only: a fetch phase into a `mktemp -d` directory in two waves, the checks then run in today's order. No `--offline` flag.
 
 ### Q4 — In a home container, does a host service that does not answer fail doctor?
 
@@ -54,6 +57,7 @@ Explored read-only; nothing is drafted. Q1-Q5 are open and decide the shape of t
 In each option, in a pool, hosts that did not answer are named in the detail while one that answered keeps the row ✅.
 
 **Answer:**
+(a) `host-service`: `✅` when a host answers; unverified (`⚠️`, exit 0, naming the manual fallback) when silent or the bound is reached; fails only on a malformed or refused configuration (exit 1).
 
 ### Q5 — Which row fails for a malformed `review.agy.*` setting?
 
@@ -64,6 +68,7 @@ In each option, in a pool, hosts that did not answer are named in the detail whi
 - **(c) The `config` row fails.** Puts it with the other config faults, but `config.sh validate` does not judge `review.agy.*` today, so every later row would then print `skipped: config is unusable` over an optional reviewer's setting.
 
 **Answer:**
+(a) The existing `agy` row fails for an invalid `review.agy.*` setting only (the diagnostic from `review.sh settings`); an absent, signed-out or unanswering agy never fails. `doctor_agy_invalid_settings_never_fail_doctor` is rewritten.
 
 ## Notes
 
@@ -82,6 +87,18 @@ In each option, in a pool, hosts that did not answer are named in the detail whi
 - 2026-12-14 — skills: `superpowers:brainstorming` used. `engineering:system-design` and `engineering:architecture` are not installed here; no new component or technology choice calls for them so far.
 - 2026-12-14 — other workflows in flight (`inflight.sh --except 417`): #391 (`feat/391-close-pin-check-image-verification`, kbajpai, at `plan` with Q1-Q7 open), #405 (`feat/405-make-codeo-home-single-home`, kbajpai, at `init`) and #427 (`fix/427-fix-red-macos-ci-job`, kbajpai, at `init`). None has a footprint or a changed file yet, so there is nothing to compare; that is not the same as touching nothing. #391's title names an image check, which may reach doctor's `image` row; the footprint check at the hand-off decides. The plan's files fall under the exclusive resource `skill:doctor` (`skills/doctor/SKILL.md`).
 - 2026-12-14 — no agy review asked for in this invocation.
+- 2026-12-14 — Q1-Q5 answered, all option (a); every decision listed above taken without a question was accepted as written. The engineer's reply also notes #391 touches only `tools/pins.sh`, the Dockerfiles and `docs/installing.md`; `inflight.sh` shows no changed files for it yet, so this is rechecked at the footprint step.
+
+- 2026-12-14 — plan approved by the engineer; written to `docs/plans/2026-12-14-fix-doctor-bugs-417.md` (unstaged).
+
+### Footprint
+
+```
+files:      scripts/doctor.sh, skills/doctor/SKILL.md, tests/doctor.test.sh, tests/closing-block.test.sh, tests/readme.test.sh, docs/skills.md, docs/troubleshooting.md, changelog.d/417.md, docs/plans/2026-12-14-fix-doctor-bugs-417.md
+wiki:       none
+exclusive:  skill:doctor
+sequenced:  none
+```
 
 ## Outcome
 
