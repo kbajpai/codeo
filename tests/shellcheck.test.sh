@@ -106,9 +106,16 @@ a_warning_fails_the_gate_and_a_clean_file_passes() {
     [[ $rc -eq 0 ]] || fail "a clean file exited $rc, expected 0: $out"
 }
 
+shipped_scripts_are_shellcheck_clean() {
+    local out rc=0
+    at_pin || { skip_note; return 0; }
+    out=$(bash "$gate" 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || fail "bash tools/shellcheck.sh exited $rc: $(head -n 20 <<<"$out")"
+}
+
 cases=(scope_lists_each_kind_of_shipped_shell_file scope_leaves_out_tests_examples_and_non_shell_files
     scope_holds_every_tracked_shell_file_under_the_roots shellcheckrc_disables_exactly_sc1007_with_a_reason
-    pin_is_printed a_warning_fails_the_gate_and_a_clean_file_passes)
+    pin_is_printed a_warning_fails_the_gate_and_a_clean_file_passes shipped_scripts_are_shellcheck_clean)
 for c in "${cases[@]}"; do
     current=$c
     "$c"
