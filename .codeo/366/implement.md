@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 1. The plan (`docs/plans/2026-12-13-shellcheck-ci-macos-366.md`) is committed, the branch already contains `origin/main`, and no task is started. Q1 (overlap with #379) is answered: proceed and coordinate. Tasks run through `superpowers:subagent-driven-development` on the `sonnet` subagent model.
+All 8 tasks are built and reviewed (a draft of the outcome is under `## Notes`). The overlap check at the end found #381 and #387; Q2 asks how to coordinate. The outcome is written once it is answered.
 
 ## Questions
 
@@ -23,9 +23,42 @@ The overlap check printed three lines against #379, and this one question covers
 **Answer:**
 Proceed and coordinate with #379 (as recommended, matching #379's Q5) — edits don't collide, and whoever merges second resolves the embedded man page and manifest stamps mechanically via `bash tools/man-embed.sh`, `bash scripts/containers.sh --stamp`, and `bash scripts/containers.sh --force`.
 
+### Q2 — #381 and #387 now overlap on the manifest and two more templates: proceed beside them, wait, or re-scope?
+
+The overlap check, run before the hand-off, printed twelve lines, and this one question covers all of them. Against #381 (`fix/381-preserve-docker-desktop-cli-plugins`, kbajpai, at `implement`): `.devcontainer/codeo-serve.sh`, `glob:.devcontainer/codeo-serve.sh`, `glob:templates/containers.manifest`, `glob:templates/containers/.devcontainer/codeo-serve.sh`, `templates/containers.manifest`, `templates/containers/.devcontainer/codeo-serve.sh`. Against #387 (`fix/387-close-remaining-gaps-codeo-track`, kbajpai, at `qc`): `.devcontainer/codeo-track.sh`, `glob:.devcontainer/codeo-track.sh`, `glob:templates/containers.manifest`, `glob:templates/containers/.devcontainer/codeo-track.sh`, `templates/containers.manifest`, `templates/containers/.devcontainer/codeo-track.sh`. Neither was in flight with a footprint when the plan was written or when this round started.
+
+**Why it matters:** all six workflows that touch the container templates (#367, #379, #381, #387 and this one) bump the same `templates/containers.manifest`, so the later merges each conflict there and in the stamp lines of the templates they share. Here that is `codeo-serve.sh` (with #381 and #367) and `codeo-track.sh` (with #387, whose branch is already at `qc`). The line edits do not collide on a text merge as far as the footprints show (this change edits `codeo-serve.sh` lines 260 and 447 and five places in `codeo-track.sh`), but whoever merges second must re-run `bash tools/man-embed.sh`, `bash scripts/containers.sh --stamp` and `bash scripts/containers.sh --force`. Waiting would hold a finished, reviewed branch behind workflows that may take days; re-scoping would drop the `codeo-serve.sh` and `codeo-track.sh` fixes from this issue and leave the shellcheck gate failing on them.
+**Options:** proceed and coordinate, the second to merge re-runs the three commands above (recommended, as for #367 and #379) · sequence after #381 and #387 · re-scope.
+
+**Answer:**
+
 ## Notes
 
 - Role check passed; lock verified; `sync-main.sh`: the branch already contains `origin/main`.
+
+### Draft outcome (written before Q2 was raised; becomes `## Outcome` once Q2 is answered)
+
+Round 1. Plan `docs/plans/2026-12-13-shellcheck-ci-macos-366.md`, 8 tasks, built through `superpowers:subagent-driven-development` on the `sonnet` subagent model (every implementer, reviewer and fix dispatch); each task had its own spec and quality review, all approved, and a whole-branch review said ready to merge with no critical or important findings.
+
+**What was built**
+- Task 1 (`8bcba73`): `tools/shellcheck.sh` (scope from `git ls-files` over eight roots; `--list`, `--pin`, `<file>...`), `.shellcheckrc` (`external-sources=true`, `disable=SC1007` with its reason), `tests/shellcheck.test.sh`.
+- Task 2 (`63b8832`): the 18 warnings in `scripts/`, `tools/` and `lib/` fixed. `scope.sh` `skip_res` was a false positive (filled through a nameref), and `release.sh` `keep` is read by an EXIT trap, so both are an initialisation or an inline disable with the reason.
+- Task 3 (`9a11d22`): the container-template warnings fixed in `templates/containers/.devcontainer/` and re-rendered; stamps and manifest updated. `codeo-track.sh` had four more discarded `read` fields than the plan listed; all five became `_`.
+- Task 4 (`b218ef2`): the case `shipped_scripts_are_shellcheck_clean`, proved to fail by a temporary mutation of `lib/machine.sh`.
+- Task 5 (`ead1e83`): the `shellcheck` job in `ci.yml` (0.11.0, SHA-256 checked) and `tests` now needs `[containers, shard, shellcheck]`; no new required check name.
+- Task 6 (`0543eff`): the `macos` job (outside the aggregator, no `continue-on-error`) and `tests/mac-check.sh` (`/bin/bash -n` on four host scripts, then eleven suite patterns).
+- Task 7 (`640e9c0`): `CONTRIBUTING.md` section `## Shellcheck and the macOS job` and `changelog.d/366.md`.
+- Fix round (`aa3cdf0`): the full suite found two `producer | grep -q` pipelines in the new test that `tests/pipefail-safe.test.sh` rejects; rewritten as `grep -q … <(producer)`.
+
+**Documentation pages changed:** `CONTRIBUTING.md` only, as planned. No wiki pages.
+
+**Build result:** the configured `shell` suite's `build` is `true` and exits 0. `bash tools/shellcheck.sh` exits 0 over 75 files; `bash scripts/containers.sh --check` is green. Full `bash tests/run.sh`: run 1 failed only `pipefail-safe` (fixed in `aa3cdf0`); run 2, after the fix, failed one case, `fingerprint_bounds_the_walk_of_ignored_ignore_files` in `tests/wiki-fingerprint.test.sh`, an 8-second wall-clock assertion (`fast: want [yes] got [no]`). That file is untouched by this branch and passes 3 of 3 when run alone, so it is a timing flake under full-suite load; there is no green full-suite run on record from this round, and `/codeo:qc` runs the suites itself.
+
+**Deviations from the plan:** none in scope. Two findings differed from the plan's table (above). `docs/plans/` file and `.codeo/` untouched by the tasks. The macOS job cannot run here; its first result is its run on the pull request. A suite that fails there for a reason outside this issue leaves `tests/mac-check.sh`'s list and is filed with `/codeo:issue`.
+
+**Overlap:** #367 and #379 touch the `codeo`, `codeo-serve.sh` templates and the manifest (plan Q8, implement Q1: proceed and coordinate). Whichever merges second re-runs `bash tools/man-embed.sh`, `bash scripts/containers.sh --stamp` and `bash scripts/containers.sh --force`.
+
+**Deferred minors:** `codeo-track.sh:311` comment still names the removed `eff_status`; `codeo-track.sh`'s stamp went 10 to 14 from repeated `--stamp` runs; no retry on the shellcheck download; `flock` Homebrew formula unverified (guarded by `command -v`); the shebang regex also matches zsh and similar; no tests for the exit-2 paths; the ordering check in `tests/ci-workflow.test.sh` uses the first line naming each file.
 
 ## Outcome
 
@@ -34,3 +67,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-13 — Q1 raised (overlap with #379) · cost: codeo 1.1.1 · 1m · sonnet-5-5 18k in + 932k cached / 3k out · time: model 0m07s · tools 0m25s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m32s · on linux-x86_64
+- 2026-12-14 — built 8 tasks; Q2 raised (overlap with #381, #387) · cost: codeo 1.1.1 · 138m · sonnet-5-5 791k in + 26.1M cached / 124k out · time: model 98m33s · tools 10m12s · network 0m00s · engineer 29m20s · idle 0m00s · wall 138m05s · on linux-x86_64
