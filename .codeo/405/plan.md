@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. The code, the overlays and the pages the issue names are read; nothing is drafted yet. Nine questions are open below, each with the answer I would pick. Q3 (who starts the issue's container when `codeo go` runs through the home container) shapes most of the tasks, and Q7 is a finding the issue does not mention. The draft starts once all nine are answered.
+Round 1. Q1-Q9 are answered and the plan is approved and written to `docs/plans/2026-12-14-home-container-single-home-405.md` (unstaged, for your review). The footprint check found two overlaps with #417 (`docs/troubleshooting.md`, `tests/readme.test.sh`); Q10 and Q11 ask how to handle them. The outcome stays pending until both are answered.
 
 ## Questions
 
@@ -115,6 +115,22 @@ Round 1. The code, the overlays and the pages the issue names are read; nothing 
 **Answer:**
 (a). One pull request.
 
+### Q10 — Overlap with #417 on `docs/troubleshooting.md`
+
+**Why it matters:** #417 (`fix/417-fix-codeo-doctor-bugs-claude`, assignee kbajpai, at plan, waiting for `/codeo:implement`) lists `docs/troubleshooting.md` in its footprint, and this plan edits it too (Task 8 rewrites the two `codeo go` entries and adds a `no home container` entry). Two branches changing one file merge cleanly only when the edits sit in different places; neither branch has changed a file yet, so nothing can be diffed. Printed by `overlap.sh` as `417<TAB>glob:docs/troubleshooting.md`.
+**Options:** proceed and coordinate · sequence after #417 · re-scope.
+My pick: proceed and coordinate: the edits are in different sections (#417 is about `/codeo:doctor`), so a merge conflict is unlikely and only needs whoever merges second to rebase.
+
+**Answer:**
+
+### Q11 — Overlap with #417 on `tests/readme.test.sh`
+
+**Why it matters:** #417 (`fix/417-fix-codeo-doctor-bugs-claude`, assignee kbajpai, at plan, waiting for `/codeo:implement`) lists `tests/readme.test.sh` in its footprint, and this plan edits it too (Task 8 adds assertions about the one-command README section and the troubleshooting wording). Two branches changing one file merge cleanly only when the edits sit in different places; neither branch has changed a file yet, so nothing can be diffed. Printed by `overlap.sh` as `417<TAB>glob:tests/readme.test.sh`.
+**Options:** proceed and coordinate · sequence after #417 · re-scope.
+My pick: proceed and coordinate: the edits are in different sections (#417 is about `/codeo:doctor`), so a merge conflict is unlikely and only needs whoever merges second to rebase.
+
+**Answer:**
+
 ## Notes
 
 - 2026-12-14 — `superpowers:brainstorming` ran before the questions; under `/codeo:plan` its questions are the numbered ones above.
@@ -139,3 +155,4 @@ _Pending — written at the hand-off._
 
 - 2026-12-14 — Q1-Q9 raised · cost: codeo 1.1.1 · 3m · fable-5-2 141k in + 1.7M cached / 15k out · time: model 2m43s · tools 0m09s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m52s · on linux-x86_64
 - 2026-12-14 — Q1-Q9 answered; draft written to .codeo/405/plan-draft.md and presented for approval (engineering skills unavailable: structure applied directly) · cost: codeo 1.1.1 · 12m · fable-5-2 147k in + 1.9M cached / 16k out · sonnet-5-5 208k in + 2M cached / 35k out · time: model 7m50s · tools 0m20s · network 0m00s · engineer 3m31s · idle 0m00s · wall 11m41s · on linux-x86_64
+- 2026-12-14 — plan approved and written to docs/plans/2026-12-14-home-container-single-home-405.md; Q10-Q11 raised (overlap with #417) · cost: codeo 1.1.1 · 106m · fable-5-2 147k in + 1.9M cached / 16k out · sonnet-5-5 431k in + 3.2M cached / 42k out · time: model 8m50s · tools 0m32s · network 0m00s · engineer 96m10s · idle 0m00s · wall 105m32s · on linux-x86_64
