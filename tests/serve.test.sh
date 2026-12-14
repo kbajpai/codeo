@@ -789,7 +789,10 @@ t_check_docker_answers_under_the_recorded_environment() {
 }
 
 t_check_docker_does_not_use_the_terminals_path() {
-    if docker_in_system_path; then return 0; fi
+    if docker_in_system_path; then
+        echo "skip t_check_docker_does_not_use_the_terminals_path: a real docker sits in a system directory, so the not-found branch cannot be reached" >&2
+        return 0
+    fi
     inst_reset
     inst install
     conf_set path /nonexistent-codeo-dir
@@ -1023,7 +1026,10 @@ t_check_worker_runs_the_docker_probe_with_its_own_fix() {
     rm -f "$SERVE_CTL/docker_info_rc" "$SERVE_CTL/docker_info_err"
     [[ "$rc" == 1 && "$out" == *$'\ndocker: Docker does not answer'* ]] || fail "rc=$rc out=$out"
     if grep -q -e 'docker volume' -e 'docker run' -e 'docker inspect' "$calls"; then fail "worker used docker: $(<"$calls")"; fi
-    if docker_in_system_path; then return 0; fi
+    if docker_in_system_path; then
+        echo "skip t_check_worker_runs_the_docker_probe_with_its_own_fix (not-found half): a real docker sits in a system directory, so the not-found branch cannot be reached" >&2
+        return 0
+    fi
     conf_set path /nonexistent-codeo-dir
     inst check
     [[ "$rc" == 1 && "$out" == *"docker: not found on the service's PATH ("*"); run codeo serve uninstall here, then codeo serve remove box1 and codeo serve add on the controller" ]] || fail "rc=$rc out=$out"

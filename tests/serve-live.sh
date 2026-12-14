@@ -40,12 +40,14 @@
 #
 # Cases on a macOS host only (after serve check; "skip macOS docker config" elsewhere), proving the service's
 # Docker config under <serve home>/docker-config (CODEO_SERVE_HOME, else CODEO_HOME, else ~/codeo):
-#   docker-config/config.json has no credsStore (and names ~/.docker/cli-plugins when that directory exists);
-#   docker buildx answers under the service's config; a public build (FROM busybox:1.36) never calls the
+#   docker-config/config.json has no credsStore and holds "auths" (so Docker never asks the keychain), and names
+#   ~/.docker/cli-plugins when that directory exists;
+#   docker buildx answers under the service's config and the DOCKER_HOST that serve.conf records (docker_host=; none
+#   when absent, whatever the terminal exports); a public build (FROM busybox:1.36) never calls the
 #   credential helper (stand-ins docker-credential-desktop and docker-credential-osxkeychain first on PATH
 #   write a marker and fail; the build uses --pull --no-cache so it really reaches the registry; the
 #   probe image and temporary directories are removed on every exit path); serve check prints
-#   "docker: answers", "docker buildx: found" and "gh token: stored in gh's hosts file". The gh token line
+#   "docker: answers", "docker buildx: found", "docker config: has auths" and "gh token: stored in gh's hosts file". The gh token line
 #   needs a token kept in gh's hosts file: gh auth login --insecure-storage.
 #
 # The two setups answer differently, and the script holds each to its own wording. Without a pool a ping
@@ -76,6 +78,10 @@
 # run added are removed.
 #
 # The real-start checks leave codeo-<owner>-<issue> running; remove it yourself with `codeo rm <issue>`.
+#
+# When the run goes through the installed codeo (CODEO_BIN set or codeo on PATH), the launcher runs the copy it
+# downloaded into <serve home>/codeo-serve.sh, not the clone's; a differing copy fails a precondition (fix:
+# cp .devcontainer/codeo-serve.sh <serve home>/codeo-serve.sh).
 #
 # Exit status: 0 every check passed (skips are not failures); 1 a check failed, or a precondition is missing
 # (no usable gh login, sshd not installed: each fails once with one FAIL precondition: line and stops);
@@ -344,6 +350,13 @@ hostkey=${CODEO_SSHD_KEY:-/etc/ssh/ssh_host_ed25519_key.pub}
 [[ -r "$hostkey" && -f "$hostkey" ]] || need "the host key $hostkey is not readable; install sshd (openssh-server) and start it once so it makes the key"
 docker image inspect "$image" >/dev/null 2>&1 || need "the image $image does not exist; run 'codeo home' once"
 [[ -f "$launch" && -f "$serve_sh" ]] || need "the clone lacks .devcontainer/codeo-serve.sh or scripts/home-launch.sh"
+# The installed codeo runs <serve home>/codeo-serve.sh, so a stale copy would test the wrong code.
+if [[ -n "${CODEO_BIN:-}" ]] || command -v codeo >/dev/null 2>&1; then
+    installed_sh="${CODEO_SERVE_HOME:-${CODEO_HOME:-$HOME/codeo}}/codeo-serve.sh"
+    if [[ -f "$installed_sh" ]] && ! cmp -s "$installed_sh" "$serve_sh"; then
+        need "$installed_sh differs from the clone's .devcontainer/codeo-serve.sh, and codeo runs that copy, so this run would test the wrong code; fix: cp .devcontainer/codeo-serve.sh $installed_sh"
+    fi
+fi
 pass "preconditions"
 
 # 2. install, then check.
@@ -353,20 +366,30 @@ check_run "serve check after install" 0 "volume $serve_volume: present" serve_cm
 
 # 2a. macOS only: the service's Docker config keeps the CLI plugins and never names a credential helper.
 macos_docker_config() {
-    local home_d cfg bin ctx marker
-    home_d="${CODEO_SERVE_HOME:-${CODEO_HOME:-$HOME/codeo}}/docker-config"
+    local home_d cfg bin ctx marker serve_home conf_host
+    serve_home="${CODEO_SERVE_HOME:-${CODEO_HOME:-$HOME/codeo}}"
+    home_d="$serve_home/docker-config"
+    # The engine may be reached through a Docker context: use the DOCKER_HOST serve.conf records, none when absent.
+    conf_host=""
+    if [[ -f "$serve_home/serve.conf" ]]; then
+        conf_host=$(sed -n 's/^docker_host=//p' "$serve_home/serve.conf" | head -n 1)
+    fi
+    local -a host_env=(env -u DOCKER_HOST)
+    if [[ -n "$conf_host" ]]; then host_env=(env "DOCKER_HOST=$conf_host"); fi
     cfg="$home_d/config.json"
     if [[ ! -f "$cfg" ]]; then
         fail "docker-config/config.json has no credsStore" "$cfg does not exist"
     elif grep -q 'credsStore' "$cfg"; then
         fail "docker-config/config.json has no credsStore" "$cfg names credsStore: $(cat "$cfg")"
+    elif ! grep -q '"auths"' "$cfg"; then
+        fail "docker-config/config.json has no credsStore" "$cfg has no \"auths\", so Docker may ask the keychain: $(cat "$cfg")"
     elif [[ -d "$HOME/.docker/cli-plugins" ]] && ! grep -qF -- "$HOME/.docker/cli-plugins" "$cfg"; then
         fail "docker-config/config.json has no credsStore" "$cfg does not list $HOME/.docker/cli-plugins: $(cat "$cfg")"
     else
         pass "docker-config/config.json has no credsStore"
     fi
 
-    run env "DOCKER_CONFIG=$home_d" docker buildx version
+    run "${host_env[@]}" "DOCKER_CONFIG=$home_d" docker buildx version
     if ((rc == 0)); then
         pass "docker buildx under the service's config"
     else
@@ -385,7 +408,7 @@ macos_docker_config() {
     chmod +x "$bin/docker-credential-desktop" "$bin/docker-credential-osxkeychain"
     printf 'FROM busybox:1.36\n' >"$ctx/Dockerfile"
     probe_image="codeo-serve-live-probe-$$"
-    run env "PATH=$bin:$PATH" "DOCKER_CONFIG=$home_d" docker build -q --pull --no-cache -t "$probe_image" "$ctx"
+    run "${host_env[@]}" "PATH=$bin:$PATH" "DOCKER_CONFIG=$home_d" docker build -q --pull --no-cache -t "$probe_image" "$ctx"
     if ((rc != 0)); then
         fail "a public build never calls the credential helper" "docker build exited $rc: $out"
     elif [[ -e "$marker" ]]; then
@@ -402,6 +425,8 @@ macos_docker_config() {
         fail "serve check prints the docker and gh lines" "no 'docker: answers'; output: $out"
     elif ! grep -q '^docker buildx: found' <<<"$out"; then
         fail "serve check prints the docker and gh lines" "no 'docker buildx: found'; output: $out"
+    elif ! grep -q '^docker config: has auths' <<<"$out"; then
+        fail "serve check prints the docker and gh lines" "no 'docker config: has auths'; output: $out"
     elif ! grep -q "^gh token: stored in gh's hosts file" <<<"$out"; then
         fail "serve check prints the docker and gh lines" "no gh token line (gh auth login --insecure-storage); output: $out"
     else
