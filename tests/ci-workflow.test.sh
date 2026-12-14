@@ -40,7 +40,7 @@ need_job() {
 
 tests_job_is_an_aggregator_that_always_runs() {
     need_job tests || return 0
-    grep -Eq '^    needs: \[containers, shard\]$' <<<"$b" || fail "tests does not have needs: [containers, shard]"
+    grep -Eq '^    needs: \[containers, shard, shellcheck\]$' <<<"$b" || fail "tests does not have needs: [containers, shard, shellcheck]"
     grep -Eq '^    if: always\(\)$' <<<"$b" || fail "tests does not have if: always()"
     ! grep -q 'continue-on-error' <<<"$b" || fail "tests sets continue-on-error"
 }
@@ -51,6 +51,8 @@ tests_job_requires_every_result_to_be_success() {
     grep -Fq 'needs.shard.result' <<<"$b" || fail "tests does not read needs.shard.result"
     grep -Eq '"\$CONTAINERS" == success' <<<"$b" || fail "tests does not compare \$CONTAINERS to success"
     grep -Eq '"\$SHARDS" == success' <<<"$b" || fail "tests does not compare \$SHARDS to success"
+    grep -Fq 'needs.shellcheck.result' <<<"$b" || fail "tests does not read needs.shellcheck.result"
+    grep -Eq '"\$SHELLCHECK" == success' <<<"$b" || fail "tests does not compare \$SHELLCHECK to success"
 }
 
 containers_job_checks_the_rendered_files() {
@@ -91,9 +93,71 @@ main_checks_ruleset_still_requires_tests() {
         || fail "main-checks.json does not require the context tests"
 }
 
+shellcheck_job_runs_the_pinned_release_with_a_checksum() {
+    local ver pin sha
+    need_job shellcheck || return 0
+    grep -Eq '^    runs-on: ubuntu-latest$' <<<"$b" || fail "shellcheck does not run on ubuntu-latest"
+    ver=$(sed -n 's/^ *SHELLCHECK_VERSION: *//p' <<<"$b")
+    pin=$(bash "$repo/tools/shellcheck.sh" --pin) || pin=""
+    [[ -n $ver && $ver == "$pin" ]] || fail "SHELLCHECK_VERSION '$ver' is not the tools/shellcheck.sh --pin '$pin'"
+    sha=$(sed -n 's/^ *SHELLCHECK_SHA256: *//p' <<<"$b")
+    [[ $sha =~ ^[0-9a-f]{64}$ ]] || fail "SHELLCHECK_SHA256 is not 64 hex digits"
+    grep -Fq 'sha256sum -c' <<<"$b" || fail "shellcheck has no sha256sum -c line"
+    grep -Eq 'run: bash tools/shellcheck\.sh$' <<<"$b" || fail "shellcheck does not run bash tools/shellcheck.sh"
+    ! grep -q 'continue-on-error' <<<"$b" || fail "shellcheck sets continue-on-error"
+}
+
+ruleset_requires_no_new_check() {
+    [[ -f $ruleset ]] || { fail "$ruleset is missing"; return 0; }
+    jq -e '[.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context] | sort == ["qc-verdict", "tests"]' "$ruleset" >/dev/null \
+        || fail "main-checks.json does not require exactly tests and qc-verdict"
+}
+
+macos_job_is_outside_the_aggregator() {
+    local needs
+    need_job macos || return 0
+    grep -Eq '^    runs-on: macos-latest$' <<<"$b" || fail "macos does not run on macos-latest"
+    grep -Eq '^    timeout-minutes: [0-9]+$' <<<"$b" || fail "macos has no timeout-minutes"
+    ! grep -q 'continue-on-error' <<<"$b" || fail "macos sets continue-on-error"
+    grep -Fq 'brew install bash' <<<"$b" || fail "macos does not brew install bash"
+    grep -Fq '$(brew --prefix)/bin' <<<"$b" || fail "macos does not put the brew prefix bin on the path"
+    grep -Fq 'GITHUB_PATH' <<<"$b" || fail "macos does not append to GITHUB_PATH"
+    grep -Fq 'BASH_VERSINFO' <<<"$b" || fail "macos has no bash 4.3 version check"
+    grep -Eq 'run: bash tests/mac-check\.sh$' <<<"$b" || fail "macos does not run bash tests/mac-check.sh"
+    need_job tests || return 0
+    needs=$(grep -E '^    needs:' <<<"$b" || true)
+    ! grep -Fq 'macos' <<<"$needs" || fail "the tests job needs macos"
+}
+
+mac_check_patterns_each_select_a_test_file() {
+    local line pattern out
+    line=$(grep -E '^for pattern in ' "$repo/tests/mac-check.sh" || true)
+    [[ -n $line ]] || { fail "tests/mac-check.sh has no for pattern in line"; return 0; }
+    line=${line#for pattern in }
+    line=${line%%;*}
+    for pattern in $line; do
+        out=$(cd "$repo" && bash tests/run.sh --list "$pattern" 2>/dev/null || true)
+        [[ -n $out ]] || fail "mac-check pattern '$pattern' selects no test file"
+    done
+}
+
+mac_check_checks_host_scripts_with_bin_bash_first() {
+    local f n_loop n_file
+    n_loop=$(grep -n '^for pattern in ' "$repo/tests/mac-check.sh" | head -1 | cut -d: -f1)
+    for f in .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/scripts/home-launch.sh .devcontainer/codeo-container.sh; do
+        grep -Fq "$f" "$repo/tests/mac-check.sh" || { fail "mac-check.sh does not check $f"; continue; }
+        n_file=$(grep -nF "$f" "$repo/tests/mac-check.sh" | head -1 | cut -d: -f1)
+        [[ -n $n_loop && $n_file -lt $n_loop ]] || fail "$f is not checked before the pattern loop"
+    done
+    grep -Fq '/bin/bash -n' "$repo/tests/mac-check.sh" || fail "mac-check.sh does not run /bin/bash -n"
+}
+
 cases=(tests_job_is_an_aggregator_that_always_runs tests_job_requires_every_result_to_be_success
     containers_job_checks_the_rendered_files shard_job_is_a_six_way_matrix_of_run_sh
-    every_shard_number_is_listed_once main_checks_ruleset_still_requires_tests)
+    every_shard_number_is_listed_once main_checks_ruleset_still_requires_tests
+    shellcheck_job_runs_the_pinned_release_with_a_checksum ruleset_requires_no_new_check
+    macos_job_is_outside_the_aggregator mac_check_patterns_each_select_a_test_file
+    mac_check_checks_host_scripts_with_bin_bash_first)
 for c in "${cases[@]}"; do
     current=$c
     "$c"

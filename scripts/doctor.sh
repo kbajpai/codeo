@@ -573,10 +573,10 @@ else
         # Rulesets that are active branch rulesets applying to the base branch.
         on_base=$(jq -c -L "$rl" --arg base "$base" 'include "refmatch"; [.[] | select(.target == "branch" and .enforcement == "active"
             and rs_applies(.; "refs/heads/" + $base; $base))]' <<<"$rs_all")
-        bad=$(jq -r '.[] | .name as $n | (.bypass_actors // [])[] | select(.bypass_mode == "always" or .bypass_mode == "exempt")
+        bypass_bad=$(jq -r '.[] | .name as $n | (.bypass_actors // [])[] | select(.bypass_mode == "always" or .bypass_mode == "exempt")
             | "\($n) lets \(.actor_type) \(.actor_id) bypass \(.bypass_mode): set bypass_mode to pull_request"' <<<"$on_base")
-        if [[ -n "$bad" ]]; then
-            report fail ruleset-bypass "$(tr '\n' ';' <<<"$bad" | sed 's/;$//; s/;/; /g')"
+        if [[ -n "$bypass_bad" ]]; then
+            report fail ruleset-bypass "$(tr '\n' ';' <<<"$bypass_bad" | sed 's/;$//; s/;/; /g')"
         elif [[ $(jq length <<<"$on_base") -eq 0 ]]; then
             report fail ruleset-bypass "no active ruleset targets $base"
         elif [[ $(jq '[.[] | select(has("bypass_actors") | not)] | length' <<<"$on_base") -gt 0 ]]; then
@@ -722,13 +722,13 @@ if [[ ! -d "$overlay_dir" ]]; then
 elif [[ ! -r "$registry" ]]; then
     report fail overlays "extension-point registry not readable: $registry"
 else
-    bad=() sections=0 files=0
+    bad=() sections=0 nfiles=0
     for f in "$overlay_dir"/*.md; do
         [[ -f "$f" ]] || continue
-        files=$((files + 1))
+        nfiles=$((nfiles + 1))
         skill=$(basename "$f" .md)
-        known=$(awk -F'\t' -v s="$skill" '$1 == s { print $2 }' "$registry" | paste -sd, - | sed 's/,/, /g')
-        if [[ -z "$known" ]]; then
+        known_pts=$(awk -F'\t' -v s="$skill" '$1 == s { print $2 }' "$registry" | paste -sd, - | sed 's/,/, /g')
+        if [[ -z "$known_pts" ]]; then
             bad+=("$(basename "$f"): no extension points for skill $skill")
             continue
         fi
@@ -744,14 +744,14 @@ else
         done <<<"$dups"
         while IFS= read -r name; do
             sections=$((sections + 1))
-            [[ ",$(sed 's/, /,/g' <<<"$known")," == *",$name,"* ]] && continue
+            [[ ",$(sed 's/, /,/g' <<<"$known_pts")," == *",$name,"* ]] && continue
             hint=""
             [[ "$name" == " "* ]] && hint="; a heading is exactly '## <point>' with one space"
-            bad+=("$(basename "$f"): ## $name is not an extension point of $skill (known: $known$hint)")
+            bad+=("$(basename "$f"): ## $name is not an extension point of $skill (known: $known_pts$hint)")
         done <<<"$names"
     done
     if [[ ${#bad[@]} -eq 0 ]]; then
-        report ok overlays "$sections section(s) in $files file(s)"
+        report ok overlays "$sections section(s) in $nfiles file(s)"
     else
         joined=$(printf '%s; ' "${bad[@]}")
         report fail overlays "${joined%; }"

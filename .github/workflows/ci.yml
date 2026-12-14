@@ -35,17 +35,54 @@ jobs:
       - name: Run test shard ${{ matrix.shard }} of 6
         run: bash tests/run.sh --shard ${{ matrix.shard }}/6
 
-  # The required check `tests`: the suite `.codeo/config.json` names for every path. It passes only when the
-  # container check and every shard succeeded; a failed, cancelled or skipped job fails it.
-  tests:
-    if: always()
-    needs: [containers, shard]
+  # shellcheck 0.11.0, the release pinned in tools/shellcheck.sh, over every shipped shell script.
+  shellcheck:
     runs-on: ubuntu-latest
     steps:
-      - name: Require the container check and every shard to have succeeded
+      - uses: actions/checkout@v7
+      - name: Install the pinned shellcheck release, verified by checksum
+        env:
+          SHELLCHECK_VERSION: 0.11.0
+          SHELLCHECK_SHA256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
+        run: |
+          file="shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"
+          curl -fsSL -o "$RUNNER_TEMP/$file" "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/$file"
+          echo "$SHELLCHECK_SHA256  $RUNNER_TEMP/$file" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/$file" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/shellcheck-v${SHELLCHECK_VERSION}" >> "$GITHUB_PATH"
+      - name: Run shellcheck over the shipped scripts
+        run: bash tools/shellcheck.sh
+
+  # Deliberately not part of the required `tests` check: visible on pull requests and `main`, not required.
+  # It runs the portability suites under Homebrew bash on a Mac runner; `tests` does not wait for it.
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install bash, and flock when it is missing
+        run: |
+          brew install bash
+          command -v flock >/dev/null || brew install flock
+      - name: Put Homebrew first on the path for the later steps
+        run: echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
+      - name: Require bash 4.3 or later
+        run: bash -c '((BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 3)))'
+      - name: Run the portability suites
+        run: bash tests/mac-check.sh
+
+  # The required check `tests`: the suite `.codeo/config.json` names for every path. It passes only when the
+  # container check, every shard and shellcheck succeeded; a failed, cancelled or skipped job fails it.
+  tests:
+    if: always()
+    needs: [containers, shard, shellcheck]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require the container check, every shard and shellcheck to have succeeded
         env:
           CONTAINERS: ${{ needs.containers.result }}
           SHARDS: ${{ needs.shard.result }}
+          SHELLCHECK: ${{ needs.shellcheck.result }}
         run: |
-          echo "containers: $CONTAINERS, shards: $SHARDS"
-          [[ "$CONTAINERS" == success && "$SHARDS" == success ]]
+          echo "containers: $CONTAINERS, shards: $SHARDS, shellcheck: $SHELLCHECK"
+          [[ "$CONTAINERS" == success && "$SHARDS" == success && "$SHELLCHECK" == success ]]

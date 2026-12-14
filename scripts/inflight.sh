@@ -139,9 +139,9 @@ touched_of() {
 
 # Whole calendar days from a YYYY-MM-DD to today (CODEO_TODAY, else `date +%F`), never below 0.
 days_since() {
-    local then now today=${CODEO_TODAY:-$(date +%F)}
-    then=$(time_epoch_of_date "$1") now=$(time_epoch_of_date "$today")
-    echo $(((now - then) / 86400 > 0 ? (now - then) / 86400 : 0))
+    local before now today=${CODEO_TODAY:-$(date +%F)}
+    before=$(time_epoch_of_date "$1") now=$(time_epoch_of_date "$today")
+    echo $(((now - before) / 86400 > 0 ? (now - before) / 86400 : 0))
 }
 
 # The awk every reader of a dossier shares: sets t to the line and f to 1 when it is a ``` or ~~~ fence

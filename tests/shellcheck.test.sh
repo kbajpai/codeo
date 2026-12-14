@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# Checks on tools/shellcheck.sh and .shellcheckrc (issue #366): the shellcheck scope holds every tracked
+# shipped shell file and nothing else, the config disables exactly SC1007, and the gate fails a file with a
+# warning. The gate cases run only when shellcheck is the pinned version, otherwise they print a skip note.
+# Each case is a function named in the final cases=( ... ) array.
+#
+#   bash tests/shellcheck.test.sh
+#
+# Exits 0 and prints "all cases passed" when every case holds; prints one "FAIL <case>: <detail>"
+# line per problem and exits 1 otherwise.
+set -euo pipefail
+
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+gate="$repo/tools/shellcheck.sh"
+roots=(scripts lib hooks tools install.sh .devcontainer .sbx templates/containers)
+
+failures=0
+current=""
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+
+# fail <message>: record one failure against the running case.
+fail() {
+    printf 'FAIL %s: %s\n' "$current" "$1"
+    failures=$((failures + 1))
+}
+
+# at_pin: true when the installed shellcheck is exactly the pinned 0.11.0.
+at_pin() {
+    local v
+    v=$(shellcheck --version 2>/dev/null) || return 1
+    grep -qx 'version: 0\.11\.0' <<<"$v"
+}
+
+# skip_note: prints the skip line naming the installed version.
+skip_note() {
+    local v
+    v=$(shellcheck --version 2>/dev/null | sed -n 's/^version: //p') || v=""
+    printf 'shellcheck test: skipped (shellcheck %s is not the pinned 0.11.0)\n' "${v:-not installed}"
+}
+
+# scope: the gate's --list output, or empty (with a failure) when it cannot run.
+scope() {
+    bash "$gate" --list 2>&1 || fail "bash tools/shellcheck.sh --list exited $?"
+}
+
+scope_lists_each_kind_of_shipped_shell_file() {
+    local out want
+    out=$(scope)
+    for want in scripts/lock.sh lib/container-stamp.sh hooks/home-guard.sh tools/release.sh install.sh \
+        .devcontainer/codeo .devcontainer/scripts/home-launch.sh .sbx/codeo-sandbox.sh \
+        templates/containers/.devcontainer/codeo-serve.sh; do
+        grep -qxF "$want" <<<"$out" || fail "the scope does not list $want"
+    done
+}
+
+scope_leaves_out_tests_examples_and_non_shell_files() {
+    local out
+    out=$(scope)
+    if grep -E '^(tests/|examples/|\.claude/)' <<<"$out" >/dev/null; then
+        fail "the scope holds a path under tests/, examples/ or .claude/"
+    fi
+    if grep -xE 'hooks/hooks\.json|lib/clock\.jq|lib/config-keys\.tsv' <<<"$out" >/dev/null; then
+        fail "the scope holds a non-shell file"
+    fi
+}
+
+scope_holds_every_tracked_shell_file_under_the_roots() {
+    local out expected f
+    out=$(scope)
+    expected=$(cd "$repo" && git ls-files -- "${roots[@]}" | while IFS= read -r f; do
+        if [[ $f == *.sh ]] || grep -qE '^#!.*(bash|sh)' <(head -n1 -- "$f" 2>/dev/null); then
+            printf '%s\n' "$f"
+        fi
+    done | LC_ALL=C sort)
+    [[ $out == "$expected" ]] || fail "the scope differs from the independent list: $(diff <(printf '%s\n' "$expected") <(printf '%s\n' "$out") | head -n 6 | tr '\n' ' ')"
+}
+
+shellcheckrc_disables_exactly_sc1007_with_a_reason() {
+    local rc="$repo/.shellcheckrc" n line prev
+    [[ -f $rc ]] || { fail ".shellcheckrc is missing"; return 0; }
+    n=$(grep -c '^disable=' "$rc") || n=0
+    [[ $n -eq 1 ]] || { fail ".shellcheckrc has $n disable= lines, expected 1"; return 0; }
+    line=$(grep -n '^disable=' "$rc" | cut -d: -f1)
+    [[ $(sed -n "${line}p" "$rc") == "disable=SC1007" ]] || fail "the disable= line is not disable=SC1007"
+    prev=$(sed -n "$((line - 1))p" "$rc")
+    [[ $prev == '#'* ]] || fail "the line above disable=SC1007 is not a comment"
+    grep -qx 'external-sources=true' "$rc" || fail ".shellcheckrc lacks external-sources=true"
+}
+
+pin_is_printed() {
+    local out
+    out=$(bash "$gate" --pin 2>&1) || fail "--pin exited $?"
+    [[ $out == "0.11.0" ]] || fail "--pin printed '$out', expected 0.11.0"
+}
+
+a_warning_fails_the_gate_and_a_clean_file_passes() {
+    local out rc
+    at_pin || { skip_note; return 0; }
+    printf '#!/usr/bin/env bash\nunused=1\n' >"$scratch/bad.sh"
+    printf '#!/usr/bin/env bash\necho ok\n' >"$scratch/good.sh"
+    rc=0
+    out=$(bash "$gate" "$scratch/bad.sh" 2>&1) || rc=$?
+    [[ $rc -eq 1 ]] || fail "a file with a warning exited $rc, expected 1"
+    grep -q 'bad\.sh' <<<"$out" || fail "the output does not name bad.sh: $out"
+    rc=0
+    out=$(bash "$gate" "$scratch/good.sh" 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || fail "a clean file exited $rc, expected 0: $out"
+}
+
+shipped_scripts_are_shellcheck_clean() {
+    local out rc=0
+    at_pin || { skip_note; return 0; }
+    out=$(bash "$gate" 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || fail "bash tools/shellcheck.sh exited $rc: $(head -n 20 <<<"$out")"
+}
+
+cases=(scope_lists_each_kind_of_shipped_shell_file scope_leaves_out_tests_examples_and_non_shell_files
+    scope_holds_every_tracked_shell_file_under_the_roots shellcheckrc_disables_exactly_sc1007_with_a_reason
+    pin_is_printed a_warning_fails_the_gate_and_a_clean_file_passes shipped_scripts_are_shellcheck_clean)
+for c in "${cases[@]}"; do
+    current=$c
+    "$c"
+done
+
+if [[ $failures -ne 0 ]]; then
+    exit 1
+fi
+echo "all cases passed"
