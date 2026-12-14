@@ -418,16 +418,14 @@ unusable_detail() {
 }
 
 # log_stream <file>: the file redacted, then cut at 65536 bytes, with the count of bytes cut. Fails when any step fails.
+# The cut is a bash substring, not a pipe into head: a writer into a reader that closes early dies of SIGPIPE, or, where
+# SIGPIPE is ignored (a GitHub Actions step), fails with EPIPE, and the log would be lost for any long stream.
 log_stream() {
     local red total
-    local -a st
     red=$(redact_text < "$1") || return 1
     total=$(printf '%s' "$red" | wc -c | tr -d ' ') || return 1
-    printf '%s' "$red" | head -c 65536
-    st=("${PIPESTATUS[@]}")
-    # printf may be ended by head's early close (141) on a long stream; any other failure counts.
-    [[ ${st[1]} -eq 0 && (${st[0]} -eq 0 || ${st[0]} -eq 141) ]] || return 1
-    printf '\n' || return 1
+    local LC_ALL=C # after the redaction: the substring below counts bytes, not characters
+    printf '%s\n' "${red:0:65536}" || return 1
     if [[ $total -gt 65536 ]]; then
         printf '[cut: %s more bytes]\n' "$((total - 65536))" || return 1
     fi
