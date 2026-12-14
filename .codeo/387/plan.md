@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q9 answered; the plan is approved and saved (unstaged) and the footprint is written. Nothing is open; the next step is `/codeo:implement`.
+Plan round 2 (send-back from `qc.md` round 1) is written and approved; the plan file is amended in place and left unstaged. Nothing is open; the next step is to commit the plan file and run `/codeo:implement`.
 
 ## Questions
 
@@ -103,14 +103,6 @@ Proceed and coordinate with #381, as recommended and matching #381's Q11: differ
 
 - 2026-12-14 — plan round 2 (send-back from qc.md round 1, F1-F4): the round-1 footprint block moved here from `## Outcome`; the plan file `docs/plans/2026-12-13-close-redaction-gaps-387.md` was amended in place (Task 3 added), approved by the engineer 2026-12-14. No new file is touched, so the footprint and the answers to Q4-Q9 stand.
 
-### Footprint
-
-```
-files:      .devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers.manifest, tests/track.test.sh, .devcontainer/README.md, docs/home-checkout.md, changelog.d/387.md, docs/plans/2026-12-13-close-redaction-gaps-387.md
-wiki:       none
-exclusive:  none
-sequenced:  beside #367 — templates/containers.manifest, different lines (Q4, Q8); beside #366 — .devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers.manifest (Q6); beside #379 — .devcontainer/README.md, templates/containers.manifest (Q7); beside #381 — .devcontainer/README.md, templates/containers.manifest (Q9); #387 merges before #373, which copies redact_credentials (Q5)
-```
 
 - 2026-12-13 — explored read-only: `gh_cause` in `.devcontainer/codeo-track.sh` (lines 200-222, six `sed -E` rules, redact then cut at 200) and its template `templates/containers/.devcontainer/codeo-track.sh` (same code, placeholders for the repository name; manifest line `10 <sha> .devcontainer/codeo-track.sh`); `tests/track.test.sh` (`cause_redacts_every_credential_form`, 28 `redact_row` rows, and `cause_cut_never_splits_a_secret`); the one sentence the two pages share (`.devcontainer/README.md` line 732, `docs/home-checkout.md` line 160); `changelog.d/371.md` as the fragment's form; #371's `plan.md` and `qc.md` under `.codeo/done/371/`; #373's `plan.md` on its branch.
 - 2026-12-13 — candidate rules tried with GNU `sed -E` on the issue's five lines and thirteen others: the four leaking shapes are redacted, the prose line is unchanged, and the existing behaviours checked (`token: /home/…`, "personal access token (HTTP 403)", `ssh://git@…`, `Digest`) hold. The results are quoted in Q1 and Q2.
@@ -127,7 +119,7 @@ sequenced:  beside #367 — templates/containers.manifest, different lines (Q4, 
 
 | | |
 |---|---|
-| Plan | `docs/plans/2026-12-13-close-redaction-gaps-387.md` (unstaged, approved by the engineer 2026-12-13) |
+| Plan | `docs/plans/2026-12-13-close-redaction-gaps-387.md` (committed `5765b79`, round 1; round 2 amends it in place, unstaged) |
 | Shape | An executable plan with checkbox tasks and a Mermaid flow; no reference doc (a bug fix; the reasoning is in the plan and this dossier) |
 | Tasks | 1. `redact_credentials` and its failing rows first (`tests/track.test.sh`, the template and `.devcontainer/` copy, the manifest stamp 10 → 11); 2. the two pages, `changelog.d/387.md` and the whole suite |
 
@@ -138,6 +130,30 @@ sequenced:  beside #367 — templates/containers.manifest, different lines (Q4, 
 **Intake questions resolved.** None open at intake. Out-of-scope work filed: none.
 **Optional skills.** `engineering:system-design` and `engineering:architecture` were not used (no new component or technology choice); `superpowers:brainstorming` and `superpowers:writing-plans` were.
 
+### Round 2 — 2026-12-14
+(send-back from qc.md round 1)
+
+**Plan.** `docs/plans/2026-12-13-close-redaction-gaps-387.md`, amended in place (left unstaged, approved by the engineer 2026-12-14): a header note on the rounds, Tasks 1 and 2 ticked, the revised rule table (rules 3 and 5), five round-2 decisions, five Review Focus lines and Task 3.
+
+**Decisions.** F1: rule 5 runs to the last `@` again, with a `/` allowed only after a `:` (Q2's answer stands), so a user or password holding an `@` is redacted as before this issue; the accepted over-redaction grows to a URL with a `:` before its first `/` and any later `@`. F2 and F3: the prose exemption needs the name `authorization` once on the line, with no prefix class (the glued `metaAuthorization: … authorization: …` leak is closed, and `unauthorized: authorization: required for this endpoint` is kept, so the pages' sentence is true). F4: a tail that starts `bearer `, `basic ` or `token ` is redacted. F5: single-quote rows added; the `=`-for-colon form and the `)` assumption of `marker-cut-long` are not taken. F6 (the `wiki-fingerprint` timing failure) is not this change's; Task 3 says how to report it. No question was raised: the issue's rule "where a rule cannot tell, it keeps redacting" settles each, and Q1 and Q2 stand.
+
+**Tasks.** 3: eleven rows in `tests/track.test.sh` (seven fail before the change), the rule 3 branch lines and rule 5 in the template, stamp 11 to 12 and refresh, the two clauses of the pages' sentence, the fragment's revision, the whole suite.
+
+**Documentation pages the plan changes.** `.devcontainer/README.md`, `docs/home-checkout.md` (the same sentence); `changelog.d/387.md`. No others.
+
+**Checks.** The round-2 program was run with GNU `sed -E` on the 28 rows that predate this issue, round 1's rows and round 2's rows, all pass; BSD `sed` was not run (POSIX labels and branches only). `overlap.sh --outside 387` and `overlap.sh 387` print nothing, so the footprint and the answers to Q4-Q9 stand.
+
+**agy.** Not asked for. No `/codeo:issue` filed; optional `engineering` skills not used.
+
+### Footprint
+
+```
+files:      .devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers.manifest, tests/track.test.sh, .devcontainer/README.md, docs/home-checkout.md, changelog.d/387.md, docs/plans/2026-12-13-close-redaction-gaps-387.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #367 — templates/containers.manifest, different lines (Q4, Q8); beside #366 — .devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers.manifest (Q6); beside #379 — .devcontainer/README.md, templates/containers.manifest (Q7); beside #381 — .devcontainer/README.md, templates/containers.manifest (Q9); #387 merges before #373, which copies redact_credentials (Q5)
+```
+
 
 ## Log
 
@@ -145,3 +161,4 @@ sequenced:  beside #367 — templates/containers.manifest, different lines (Q4, 
 - 2026-12-13 — plan approved and saved: docs/plans/2026-12-13-close-redaction-gaps-387.md; Q6-Q8 raised (overlaps with #366, #379, #367) · cost: codeo 1.1.1 · 9m · fable-5-2 100k in + 680k cached / 15k out · sonnet-5-5 133k in + 1.4M cached / 25k out · time: model 5m31s · tools 0m37s · network 0m00s · engineer 2m31s · idle 0m00s · wall 8m39s · on linux-x86_64
 - 2026-12-13 — Q6-Q8 answered; Q9 raised (overlap with #381) · cost: codeo 1.1.1 · 10m · fable-5-2 100k in + 680k cached / 15k out · sonnet-5-5 143k in + 2.1M cached / 30k out · time: model 5m55s · tools 0m54s · network 0m00s · engineer 3m33s · idle 0m00s · wall 10m22s · on linux-x86_64
 - 2026-12-13 — planned: docs/plans/2026-12-13-close-redaction-gaps-387.md (Q9 answered, overlaps settled) · cost: codeo 1.1.1 · 14m · fable-5-2 100k in + 680k cached / 15k out · sonnet-5-5 146k in + 2.6M cached / 32k out · time: model 6m16s · tools 1m07s · network 0m00s · engineer 6m29s · idle 0m00s · wall 13m52s · on linux-x86_64
+- 2026-12-14 — planned round 2: docs/plans/2026-12-13-close-redaction-gaps-387.md (send-back from qc.md round 1) · cost: codeo 1.1.1 · 6m · fable-5-2 310k in + 1.3M cached / 14k out · sonnet-5-5 35k in + 931k cached / 4k out · time: model 2m35s · tools 0m46s · network 0m00s · engineer 2m45s · idle 0m00s · wall 6m06s · on linux-x86_64
