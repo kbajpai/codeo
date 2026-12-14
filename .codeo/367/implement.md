@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-All five tasks of `docs/plans/2026-12-13-gtimeout-fallback-remaining-367.md` are built, reviewed and committed. Nothing is open; the next step is `/codeo:qc`.
+Round 2 is built: Tasks 6 and 7 of `docs/plans/2026-12-13-gtimeout-fallback-remaining-367.md` are done, reviewed and committed, on top of Tasks 1 to 5. Nothing is open; the next step is `/codeo:qc`.
 
 ## Questions
 
@@ -32,6 +32,22 @@ None.
 
 **Reviews.** Each task passed a spec and quality review on the subagent model; the whole-branch review found no Critical or Important issue. Minors left as they are: short `-ge 1` log checks (Task 1), one short line in the hook's header comment (Task 2), `path_without` alone proving a binary absent (Task 3), a line-prefix match in the update test and a hard-coded `v*` in the install test (Task 4), one long comment line on `git_t` (Task 3).
 
+### Round 2
+
+2026-12-14
+(after plan.md round 2)
+
+**Built.** Task 6 `b987fb1` (tests only): `doctor_wiki_uses_gtimeout_when_timeout_is_absent` and `doctor_bounds_prefer_timeout` point the wiki URL at a local bare repository and assert the whole row `ok wiki: reachable`; new `doctor_wiki_runs_without_a_timeout_binary`; `net_git_uses_gtimeout_when_timeout_is_absent` and `net_git_prefers_timeout` call `new_wiki` (so they no longer depend on variables an earlier case exported) and assert `remote=reachable`; new `net_git_succeeds_without_a_timeout_binary`. They answer `qc.md` round 1 F2, F3 and F4. Task 7 `e19b1df`: `docs/wiki.md` and `docs/updating.md` name `timeout`, or `gtimeout` when `timeout` is absent, and say the call is not bounded with neither (F1).
+
+**Documentation pages changed.** `docs/wiki.md`, `docs/updating.md`. No wiki module.
+
+**Build.** The `shell` suite's build command is `true`; it exits 0. Beyond the build, the Task 6 implementer ran `bash tests/run.sh doctor` and `bash tests/wiki.test.sh` (both `all cases passed`, the new wiki cases also alone with `GIT_CONFIG_*` unset); the Task 7 grep for the old wording prints nothing, `bash tests/run.sh links` and `bash scripts/containers.sh --check` pass; `bash tests/serve-portable.test.sh` prints `all cases passed`. The full `bash tests/run.sh` failed twice on the same case, `wiki-fingerprint.test.sh` `fingerprint_bounds_the_walk_of_ignored_ignore_files` (an 8-second wall-clock bound, load average 15 to 50), and `bash tests/wiki-fingerprint.test.sh` alone prints `all cases passed` each time: `qc.md` round 1 F6, unrelated to this change. Grading is `/codeo:qc`'s.
+
+**Deviations from the plan.** None. No task touched production code in this round.
+
+**Reviews.** Each task passed a spec and quality review on the subagent model with no Critical or Important finding. No whole-branch review was repeated: this round adds two commits, both reviewed, and `qc.md` round 1's independent review covered the rest. Minors left as they are: a `PATH` restore that a failing `fail` would skip, in the new doctor neither case (it matches its sibling cases); two parentheticals side by side in `docs/updating.md` (the plan fixes the wording).
+
 ## Log
 
 - 2026-12-14 — implemented: five tasks, build exits 0 · cost: codeo 1.1.1 · 60m · sonnet-5-5 689k in + 15.4M cached / 79k out · time: model 50m10s · tools 1m17s · network 0m00s · engineer 8m49s · idle 0m00s · wall 60m16s · on linux-x86_64
+- 2026-12-14 — implemented (round 2): Tasks 6 and 7, build exits 0 · cost: codeo 1.1.1 · 62m · sonnet-5-5 230k in + 8.2M cached / 29k out · time: model 47m48s · tools 13m45s · network 0m00s · engineer 0m00s · idle 0m00s · wall 61m33s · on linux-x86_64
