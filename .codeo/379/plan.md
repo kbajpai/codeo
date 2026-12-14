@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 draft approved; Q7-Q9 answered. The footprint is committed; the round-2 outcome follows once `overlap.sh` is clean.
+Round 2 done: Q7-Q9 answered, the plan approved as written and saved as `docs/plans/2026-12-14-codeo-open-docs-followup-379.md` (unstaged). Nothing is open; the next step is `/codeo:implement`.
 
 ## Questions
 
@@ -68,7 +68,7 @@ Draft approval (engineer, 2026-12-13): approved as written, including Task 8's `
 
 **Why it matters:** QC round 3 (F17) found pages round 1 never named that still describe `codeo open` as sandbox-only; two of them are in #381's footprint. This round changes one sentence in each: the list of commands that stop on a git-checkout `~/<codename>` in `docs/setting-up.md` (near line 119), and the list of commands behind the `codeo-container:` prefix in `docs/troubleshooting.md` (near line 88). #381's edits are in the `serve` entries, so a merge should be clean.
 **Options:** *proceed and coordinate* (recommended: one sentence each, in sections #381 does not touch) · *sequence after #381* · *re-scope* (leave the two pages untrue and file them).
-**Overlap tokens (as `overlap.sh` prints them):** #381 `docs/setting-up.md`, `docs/troubleshooting.md`.
+**Overlap tokens (as `overlap.sh` prints them):** #381 `glob:docs/setting-up.md`, `glob:docs/troubleshooting.md`.
 
 **Answer:**
 Proceed and coordinate with #381: disjoint one-sentence edits in `docs/setting-up.md` and `docs/troubleshooting.md`.
@@ -77,7 +77,7 @@ Proceed and coordinate with #381: disjoint one-sentence edits in `docs/setting-u
 
 **Why it matters:** the same one-sentence edit near line 88 of `docs/troubleshooting.md` as Q7; #373 adds an entry about `review.sh` and (per #381's Q9) counts the page's entries. This round adds no entry, so the count does not move.
 **Options:** *proceed and coordinate* (recommended) · *sequence after #373* · *re-scope*.
-**Overlap tokens (as `overlap.sh` prints them):** #373 `docs/troubleshooting.md`.
+**Overlap tokens (as `overlap.sh` prints them):** #373 `glob:docs/troubleshooting.md`.
 
 **Answer:**
 Proceed and coordinate with #373: no new troubleshooting entry is added, so the entry count is unchanged.
@@ -100,15 +100,6 @@ Draft approval (engineer, 2026-12-14, round 2): approved as written.
 - 2026-12-13 — sources for the design points: VS Code "Attach to a running container" (attach configuration supports `workspaceFolder`, `extensions`, `settings`, `remoteUser`, `postAttachCommand` and port keys; empty window when no folder is set), the Dev Container specification's image metadata section (`devcontainer.metadata` is an array or one object; `workspaceFolder` is not among its listed properties, so the URI carries the folder and the label's copy is there for the acceptance criterion), and https://antigravity.google/docs/ide/extensions/vscode (extension id). VS Code's "Develop on a remote Docker host" page did not load.
 - The `engineering:system-design` and `engineering:architecture` skills are not installed here; their structure is applied directly in the draft.
 
-### Footprint
-
-```
-files:      .devcontainer/codeo, .devcontainer/codeo-container.sh, .devcontainer/codeo.1, .devcontainer/devcontainer.json, .devcontainer/README.md, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo.1, templates/containers/.devcontainer/devcontainer.json, templates/containers.manifest, tests/cmd-mode.test.sh, tests/owner.test.sh, tests/codeo-command.test.sh, tests/devcontainer.test.sh, lib/issue-start.md, changelog.d/379.md, docs/plans/2026-12-13-codeo-open-attach-vscode-379.md, tests/codeo-help.test.sh, docs/container-templates.md, docs/setting-up.md, docs/quickstart.md, docs/troubleshooting.md, .sbx/README.md, docs/plans/2026-12-14-codeo-open-docs-followup-379.md
-wiki:       none
-exclusive:  none
-sequenced:  beside #366 — .devcontainer/codeo, templates/containers/.devcontainer/codeo, templates/containers.manifest (Q5); beside #367 — .devcontainer/codeo, templates/containers/.devcontainer/codeo, templates/containers.manifest (Q6); beside #381 — docs/setting-up.md, docs/troubleshooting.md (Q7); beside #373 — docs/troubleshooting.md (Q8)
-```
-
 ## Outcome
 
 | | |
@@ -129,6 +120,34 @@ sequenced:  beside #366 — .devcontainer/codeo, templates/containers/.devcontai
 
 **Overlaps.** #366 and #367 also change `.devcontainer/codeo`, its template copy and `templates/containers.manifest`; both answered *proceed and coordinate* (Q5, Q6). The later merge re-runs `bash scripts/containers.sh --stamp` and `--force`.
 
+### Round 2 — 2026-12-14
+
+(send-back from qc.md round 3)
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-14-codeo-open-docs-followup-379.md` (unstaged, awaiting the engineer's commit) |
+| Shape | a plan under `docs/plans/`: two tasks, no reference document |
+| Approved | by the engineer, 2026-12-14, as written |
+
+**Decisions.** QC round 3 found that round 1 named too few pages: `codeo open` of a container changed what four live pages say (`docs/quickstart.md`, `docs/setting-up.md`, `docs/container-templates.md`, `.sbx/README.md`) and left two passages of `.devcontainer/README.md` and one sentence of `docs/troubleshooting.md` untrue. Task 1 corrects them, guarded by one test (`docs_describe_open_of_a_container`) that fails while an old sentence remains, and fixes the last "`CODEO_SSH_HOST` is required" help line. Task 2 makes the `jq` failure note say the file must be plain JSON, because a rebuild never fixes it.
+
+**Rejected.** Editing `docs/dev-environment-sbx-evaluation.md` (a record of a past evaluation); changing the rebuild note for a container opened with `--override`, and its printing when `docker inspect` itself fails (F14, F21: left for `/codeo:triage`, Q9).
+
+**Documentation the plan changes.** `.devcontainer/README.md`, `docs/container-templates.md`, `docs/setting-up.md`, `docs/quickstart.md`, `docs/troubleshooting.md`, `.sbx/README.md`, and the help text of `codeo`. No wiki module.
+
+**Unconfirmed until Task 8** (round 1, still owed): that an attach reads `devcontainer.metadata`, the exact Remote-SSH URI form, and that `Google.google-antigravity` is a live extension id.
+
+**Overlaps.** #381 (`docs/setting-up.md`, `docs/troubleshooting.md`) and #373 (`docs/troubleshooting.md`): both answered *proceed and coordinate* (Q7, Q8); one sentence each, no new entry.
+
+### Footprint
+
+```
+files:      .devcontainer/codeo, .devcontainer/codeo-container.sh, .devcontainer/codeo.1, .devcontainer/devcontainer.json, .devcontainer/README.md, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo.1, templates/containers/.devcontainer/devcontainer.json, templates/containers.manifest, tests/cmd-mode.test.sh, tests/owner.test.sh, tests/codeo-command.test.sh, tests/devcontainer.test.sh, lib/issue-start.md, changelog.d/379.md, docs/plans/2026-12-13-codeo-open-attach-vscode-379.md, tests/codeo-help.test.sh, docs/container-templates.md, docs/setting-up.md, docs/quickstart.md, docs/troubleshooting.md, .sbx/README.md, docs/plans/2026-12-14-codeo-open-docs-followup-379.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #366 — .devcontainer/codeo, templates/containers/.devcontainer/codeo, templates/containers.manifest (Q5); beside #367 — .devcontainer/codeo, templates/containers/.devcontainer/codeo, templates/containers.manifest (Q6); beside #381 — docs/setting-up.md, docs/troubleshooting.md (Q7); beside #373 — docs/troubleshooting.md (Q8)
+```
 
 ## Log
 
@@ -136,3 +155,4 @@ sequenced:  beside #366 — .devcontainer/codeo, templates/containers/.devcontai
 - 2026-12-13 — Q1-Q4 answered; draft written to .codeo/379/plan-draft.md; Q5-Q6 raised (overlap with #366, #367) · cost: codeo 1.1.1 · 15m · fable-5-2 124k in + 1.5M cached / 15k out · sonnet-5-5 220k in + 1.5M cached / 36k out · time: model 6m42s · tools 0m19s · network 0m00s · engineer 8m07s · idle 0m00s · wall 15m08s · on linux-x86_64
 - 2026-12-13 — planned: docs/plans/2026-12-13-codeo-open-attach-vscode-379.md; engineering:system-design and engineering:architecture unavailable · cost: codeo 1.1.1 · 17m · fable-5-2 124k in + 1.5M cached / 15k out · sonnet-5-5 228k in + 2.9M cached / 43k out · time: model 7m27s · tools 0m32s · network 0m00s · engineer 9m13s · idle 0m00s · wall 17m12s · on linux-x86_64
 - 2026-12-14 — Q7-Q9 raised (round 2, send-back from qc.md round 3); engineering skills not needed (no design choice) · cost: codeo 1.1.1 · 2m · fable-5-2 327k in + 1.7M cached / 9k out · time: model 1m29s · tools 0m13s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m42s · on linux-x86_64
+- 2026-12-14 — planned (round 2): docs/plans/2026-12-14-codeo-open-docs-followup-379.md · cost: codeo 1.1.1 · 6m · fable-5-2 330k in + 2.1M cached / 11k out · sonnet-5-5 332k in + 1.1M cached / 5k out · time: model 2m14s · tools 0m38s · network 0m00s · engineer 3m01s · idle 0m00s · wall 5m53s · on linux-x86_64
