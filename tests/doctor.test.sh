@@ -447,6 +447,18 @@ doctor_fails_when_a_suite_command_is_not_installed() {
     grep -q '^fail suites: .*no-such-tool-xyz' <<<"$out" || fail "no suites failure"
 }
 
+doctor_suites_resolves_the_word_after_env_assignments() {
+    jq '.suites[0].test = "CI=1 jq --version" | .suites[0].build = "A=1 B=2 git status"' <<<"$healthy" > .codeo/config.json
+    run
+    grep -q '^ok suites: 1 suite(s), every build and test command resolves' <<<"$out" || fail "prefixed commands not resolved"
+    jq '.suites[0].test = "CI=1 nosuchtool-x"' <<<"$healthy" > .codeo/config.json
+    run
+    grep -q '^fail suites: not installed or unset: s:nosuchtool-x' <<<"$out" || fail "stray tool not named"
+    jq '.suites[0].build = "CI=1"' <<<"$healthy" > .codeo/config.json
+    run
+    grep -q '^fail suites: .*s:(no command)' <<<"$out" || fail "assignments-only not reported as no command"
+}
+
 doctor_fails_when_the_ruleset_lacks_a_required_check() {
     echo "$healthy" > .codeo/config.json
     GH_CHECKS="tests" run
@@ -1916,7 +1928,8 @@ for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_al
     doctor_priority_labels_say_nothing_when_the_config_is_unusable \
     doctor_image_fails_on_a_dockerfile_mismatch_with_the_fix doctor_image_is_ok_when_the_hashes_match doctor_image_unrecorded_is_ok_and_says_a_rebuild_adds_it doctor_image_other_route_is_ok_and_says_why doctor_prints_no_image_row_outside_a_container doctor_prints_no_image_row_in_a_sandbox doctor_prints_no_image_row_without_the_script \
     doctor_priority_create_command_works_with_a_space_in_the_plugin_path \
-    doctor_superpowers_reads_claude_config_dir doctor_superpowers_unreadable_file_under_claude_config_dir_cannot_verify; do
+    doctor_superpowers_reads_claude_config_dir doctor_superpowers_unreadable_file_under_claude_config_dir_cannot_verify \
+    doctor_suites_resolves_the_word_after_env_assignments; do
     "$c"
 done
 echo "all cases passed"

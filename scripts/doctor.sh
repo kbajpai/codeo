@@ -83,6 +83,16 @@ fi
 
 cfg() { jq -r "$1" "$CODEO_STATE_DIR/config.json" 2>/dev/null; }
 
+# exec_word <command>: the first word after any leading KEY=VAL assignments; nothing when none is left.
+exec_word() {
+    local w
+    for w in $1; do
+        [[ $w =~ ^[A-Za-z_][A-Za-z0-9_]*= ]] && continue
+        printf '%s' "$w"
+        return 0
+    done
+}
+
 # plugin-pin: the running plugin must be the release plugin.ref pins, else the project's teammates and
 # container run another codeo than the one it names. Only a ref of exactly vX.Y.Z can be compared; a branch
 # or SHA is "cannot verify", and no plugin.ref is "not pinned".
@@ -675,7 +685,7 @@ else
         [[ -n "$sname" ]] || continue
         count=$((count + 1))
         for cmd in "$build" "$test"; do
-            word=${cmd%% *}
+            word=$(set -f; exec_word "$cmd")
             if [[ -z "$word" ]]; then
                 missing+=("$sname:(no command)")
             elif ! command -v "$word" >/dev/null 2>&1; then
