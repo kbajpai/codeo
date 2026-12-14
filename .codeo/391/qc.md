@@ -1,0 +1,78 @@
+# Issue #391 — qc
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/391 |
+| Branch | `feat/391-close-pin-check-image-verification` |
+| Updated | 2026-12-14 |
+
+## Where this stands
+
+Round 1 is graded but its verdict is held: two findings from the independent review (F1, F2) turn on how strict `pins.sh check` must be, which the diff does not settle. Q1-Q2 below need your answers. Everything else is classified in `## Notes`.
+
+## Questions
+
+### Q1 — Must `pins.sh check` refuse a download that is used before it is checked (F1)?
+
+**Why it matters:** decides whether this change goes to `/codeo:close` or back. Probed on a scratch copy of the template: `RUN curl -fsSL https://e.test/x -o /tmp/x && sh /tmp/x && echo "s  /tmp/x" | sha256sum -c -` exits 0, because the approved rule (Q5 rule 2: a check "before the next download or the end of the instruction") only wants some real check after the download. A bare `curl` with no check is refused (control probe, exit 1). This is the shape #344's QC called M1 (`curl … && sh … && … sha256sum -c`) and the intake's "a sha256sum -c that only appears somewhere in the instruction": the new fixtures refuse the text-only form (`true sha256sum -c`), not a real check that runs after the use. All three shipped `RUN`s already satisfy the stricter rule (curl, then its check as the next command). A fix is one rule: the first command after a download, outside its own pipe, must be its check.
+**Options:**
+- (a) blocking, back to `/codeo:implement` with your answer as the ruling that amends Q5 rule 2 (the plan's Task 1 stays as written; the round adds the rule and a fixture). **Recommended.**
+- (b) blocking, back to `/codeo:plan`: a new plan round rewrites Task 1's rules first.
+- (c) non-blocking: the approved rule stands, the header names this as a blind spot, the finding goes to `/codeo:triage`.
+
+**Answer:**
+
+### Q2 — Must a check that cannot fail (`… sha256sum -c - || true`) be refused (F2)?
+
+**Why it matters:** probed on scratch copies: `pins.sh check` exits 0 for a download followed by `echo … | sha256sum -c - || true`, and the reviewer found `tests/image-verify.test.sh` also passes when both Claude checks end `|| true`. The shipped Dockerfiles never write it; it is an edit that turns verification off without deleting it, which criterion 2 ("a test fails when the checksum is dropped") does not name. The fix is small: refuse a check stage whose separator is `||` in `check_run`, and refuse `||` after each check in `claude_verified`.
+**Options:**
+- (a) blocking, fold it into the same send-back as Q1. **Recommended if Q1 is (a) or (b).**
+- (b) non-blocking: the header names it as a blind spot; the finding goes to `/codeo:triage`. **Recommended if Q1 is (c).**
+
+**Answer:**
+
+## Notes
+
+Graded base `421fced6884f05610757a413ff5620ee15bf8a5c` (`sync-main.sh --abort-on-conflict`: the branch already contains origin/main). Graded head `1992d4d`.
+
+**Commands run and their output**
+- `overlap.sh 391`: exit 0, nothing printed. `overlap.sh --outside 391`: exit 0, nothing printed (every changed path is inside the footprint).
+- `scope.sh origin/main HEAD`: exit 0, `suite.shell=true` (unclassified paths: the `.codeo/391` dossiers, `changelog.d/391.md`, the template and example Dockerfiles, `tools/pins.sh`); no `deploy=` line, and no environment is configured.
+- Build (`true`, suite `shell`): exit 0.
+- Test, `bash tests/run.sh`, whole, twice: both exit 1 with exactly one failing file, `wiki-fingerprint.test.sh` (`fingerprint_bounds_the_walk_of_ignored_ignore_files — fast: want [yes] got [no]`, an 8 s budget), every other file passed both times. `bash tests/run.sh wiki-fingerprint` alone, three times: `all cases passed`. The machine's load average was 25.6, 37.0 and 39.4 (1, 5 and 15 minutes) at the second failure. The diff touches nothing the wiki fingerprint reads; the same load-dependent class as #363, so recorded as load flakiness, not a finding against this change.
+- `bash tools/pins.sh check`: exit 0, nothing printed. The reviewer ran `pins`, `image-verify`, `template-manifest`, `devcontainer`, `agy-image` and `example` and shellcheck on the three scripts: all clean.
+- Probes on scratch copies of the three Dockerfiles (inserted before the toolchain marker): download then `sh` then a real check: exit 0 (Q1); a check ending `|| true`: exit 0 (Q2); a bare download: exit 1.
+
+**Criteria** (round not yet written; the table goes in `## Outcome` with the verdict)
+
+| # | Criterion | Settled by | Verdict |
+|---|---|---|---|
+| 1 | Each `pins.sh check` shape has a fixture that fails the check | `tests/pins.test.sh`: `check_refuses_a_remote_add`, `check_refuses_a_path_qualified_curl_or_wget`, `check_refuses_two_downloads_with_one_check`, `check_refuses_a_second_from_without_a_digest`, `check_refuses_a_check_that_is_only_text`, `check_refuses_a_download_piped_through_a_chain` | met as the shapes are worded; F1 is the same shape with a real check after the use (Q1) |
+| 2 | A test fails when the checksum is dropped from the `claude install` path | `tests/image-verify.test.sh` `claude_verified_fails_when_the_checksum_is_dropped` (four mutants) and, at the checker, the pins mutation case | met for a dropped check; a check neutralised with `|| true` is not caught (Q2) |
+| 3 | N3-N6 each covered by a test or a doc line | N3 `gh_snippet_*` (run under `sh`); N4 line 4 and `header_comment_says_apt_is_signature_checked`; N5 `refresh_asks_the_registry_for_both_manifest_list_types`; N6 the header line and `pins_sh_header_states_its_floor_and_its_rules` | met |
+| 4 | `bash tests/run.sh` passes | see above | not yet checkable: two whole-suite runs failed only on `wiki-fingerprint`'s timing case under load, and that file passes alone; a clean whole run is owed in the next round |
+
+**Documentation check.** `docs/installing.md` describes the new build-time row, the key-rotation hand copy and the diagram's second check, in present tense with no history words or issue numbers; `docs/container-templates.md` already names `tools/pins.sh` and `seed`. No wiki module. See F4, F6 and F7.
+
+**Review.** Independent review by an opus reviewer on the criteria and the diff, without the implementer's account. No Critical finding; verdict "with fixes".
+
+**Findings** (classified; F1 and F2 await Q1 and Q2)
+- **F1 — pending Q1, a download used before its check passes** (`tools/pins.sh` `check_run`, about lines 155-172). Reproduced. Cause: the approved rule asks for a check before the next download or the end of the instruction, not before use. Not yet classified.
+- **F2 — pending Q2, a check neutralised with `|| true` is accepted** by `check_run` and `claude_verified`. Reproduced by the reviewer on scratch copies. Not yet classified.
+- **F3 — non-blocking, `/codeo:implement`'s.** A heredoc `RUN <<EOT` body is not read, and the header's blind-spot list does not say so (reviewer probe: `RUN <<EOT / curl … | bash / EOT` exits 0).
+- **F4 — non-blocking, `/codeo:implement`'s.** `changelog.d/391.md` says refresh "keeps a Dockerfile's final newline"; the old code kept an existing one and added one where none existed, so the change is "leaves the last line as it was, with or without a final newline".
+- **F5 — non-blocking, `/codeo:implement`'s.** The bash 4.3 floor is stated only under `refresh` (`tools/pins.sh:31`); `check` needs it too (`local -A`, `${w,,}`).
+- **F6 — non-blocking, `/codeo:implement`'s.** `docs/installing.md:167` reads as if the agy binary on `PATH` is checked like Claude's; only the archive is checked, before `agy install` runs.
+- **F7 — non-blocking, `/codeo:implement`'s.** Line 4 of the three Dockerfiles still says every download outside the toolchain section is "pinned and checked" while `docs/installing.md` says what `claude install` and `agy install` fetch besides the binary is not.
+- **F8 — non-blocking, `/codeo:implement`'s.** `is_check` rejects `sha256sum --check` and a check after `if`/`while`/`until` (documented as "sha256sum -c"); a false positive, not a hole.
+- **Task 8 is still the engineer's.** The second `sha256sum -c` on `readlink -f "$(command -v claude)"` assumes `claude install` leaves a byte-identical binary; no test here can show it, and it fails closed (a broken template build, not an unverified binary). Its three host commands are in `implement.md` and must be run before merge.
+- The #344 deferred minors `implement.md` already lists stay promised for `/codeo:triage`.
+- Promised later work (no issue number yet, for `/codeo:triage`): `wiki-fingerprint.test.sh`'s 8 s timing case fails in a whole-suite run under heavy machine load; the non-blocking findings F3-F8 if they are not fixed in a later round.
+
+## Outcome
+
+_Pending — written at the hand-off._
+
+## Log
+
+- 2026-12-14 — qc round 1 held: Q1-Q2 raised (F1, F2); build and tests run, criteria mapped, independent review done · cost: codeo 1.1.1 · 54m · opus-5-5 436k in + 3.3M cached / 26k out · sonnet-5-5 47k in + 4.9M cached / 12k out · time: model 51m59s · tools 2m21s · network 0m00s · engineer 0m00s · idle 0m00s · wall 54m20s · on linux-x86_64
