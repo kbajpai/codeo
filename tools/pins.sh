@@ -20,8 +20,9 @@
 #           second download nothing else checks. ADD of a local file and COPY are never refused.
 #       What it cannot see: an && or | inside quotes is cut like any other; a check behind a case branch label
 #       (a) sha256sum -c ...) is not a command word and does not count; sudo with options before a shell
-#       (| sudo -u root bash) is not seen as a shell. Prints one "pins: <path>: <what is wrong>" line per fault; prints
-#       nothing when all is well.
+#       (| sudo -u root bash) is not seen as a shell; an indented FROM and the JSON form of ADD are not read; and any
+#       stage that holds curl or wget as a word, such as "which curl" or "ls /usr/bin/curl", is judged a download.
+#       Prints one "pins: <path>: <what is wrong>" line per fault; prints nothing when all is well.
 #   pins.sh refresh [--accept-key]
 #       Network. Reads every pin from its vendor (the registry digest of the template's ubuntu tag, the Claude Code and agy
 #       manifests, the gh keyring), checks all of them first, and only then rewrites the three Dockerfiles. Prints one line
