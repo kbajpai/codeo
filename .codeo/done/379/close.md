@@ -16,7 +16,7 @@ None.
 
 ## Notes
 
-None.
+- 2026-12-14 — To file with `/codeo:issue` at triage, separate from #379: the `codeo` command runs `codeo-container.sh` from `$CODEO_HOME` (default `~/codeo`), a copy downloaded once, from the base branch, and never refreshed. After the script gains a verb, the old copy answers `codeo open <N>` with its usage line (found in plan Task 8: `usage: codeo-container.sh home | issue | shell`, no `open`), where it should say the script is out of date and to run `codeo update`. Plan Task 8 of this workflow did not say to copy the branch's `codeo-container.sh` into `~/codeo` before trying a branch-only verb.
 
 ## Outcome
 
