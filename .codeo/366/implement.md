@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Done. Round 2 merged `main` and resolved the stamp conflicts the close step found; the earlier 8 tasks stand. The next step is `/codeo:qc`.
+Done. Round 3 restored the executable bit on `codeo-track.sh` that the round 2 merge dropped; rounds 1 and 2 stand. The next step is `/codeo:qc`.
 
 ## Questions
 
@@ -74,9 +74,22 @@ Re-check of the files `main` changed that this branch also touched: `codeo-track
 
 No code change beyond the merge. QC's non-blocking findings F1-F5 from round 1 are not taken in this round: none was blocking, and the plan's scope is unchanged. They stay recorded in `qc.md`.
 
+### Round 3 — 2026-12-14
+
+(send-back from qc.md round 2)
+
+`sync-main.sh`: the branch already contains `origin/main` (b830b4c); nothing to merge, so no `also changed on main:` lines.
+
+F1 (blocking): checked against git before acting — `.devcontainer/codeo-track.sh` and `templates/containers/.devcontainer/codeo-track.sh` are 100755 on `origin/main` and in both parents of the merge commit fd55234, and were 100644 at HEAD; `git diff --summary origin/main HEAD` printed exactly those two mode changes. It holds. Fixed in 7e8a691: `git update-index --chmod=+x` on both paths. Afterwards `git diff --summary origin/main HEAD` prints no mode change, and `git ls-files -s` shows 100755 for both.
+
+Checks: build (the `shell` suite's `build` is `true`) exit 0; `bash scripts/containers.sh --check` exit 0; `bash tools/shellcheck.sh` exit 0; `tests/template-manifest.test.sh`, `tests/containers.test.sh`, `tests/shellcheck.test.sh` and `tests/track.test.sh` each end `all cases passed`; `overlap.sh 366` prints nothing. The commit changes file modes only, so no stamp or manifest hash moves.
+
+Not taken, all non-blocking and unchanged from `qc.md` round 2: F2 (`cmd-mode` needs `sha256sum`, shows only on the first macOS run), F3 (`codeo-track.sh` and `codeo-host.sh` outside the `/bin/bash -n` loop), F4 (stale `eff_status` comment, which needs a restamp and re-render), F5 (the `fail`-in-subshell test helper, `tools/shellcheck.sh` mode 100644 and its looser exit-code contract) and F6 (header wording). They stay recorded for the engineer; none changes what the pull request does.
+
 ## Log
 
 - 2026-12-13 — Q1 raised (overlap with #379) · cost: codeo 1.1.1 · 1m · sonnet-5-5 18k in + 932k cached / 3k out · time: model 0m07s · tools 0m25s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m32s · on linux-x86_64
 - 2026-12-14 — built 8 tasks; Q2 raised (overlap with #381, #387) · cost: codeo 1.1.1 · 138m · sonnet-5-5 791k in + 26.1M cached / 124k out · time: model 98m33s · tools 10m12s · network 0m00s · engineer 29m20s · idle 0m00s · wall 138m05s · on linux-x86_64
 - 2026-12-14 — Q2 answered; implemented plan docs/plans/2026-12-13-shellcheck-ci-macos-366.md (8 tasks, build ok) · cost: codeo 1.1.1 · 142m · sonnet-5-5 795k in + 27M cached / 127k out · time: model 98m50s · tools 10m33s · network 0m00s · engineer 32m53s · idle 0m00s · wall 142m16s · on linux-x86_64
 - 2026-12-14 — round 2: merged origin/main, resolved 3 stamp conflicts, restamped codeo-track.sh to 15; build ok · cost: codeo 1.1.1 · 7m · sonnet-5-5 22k in + 1.6M cached / 5k out · time: model 0m39s · tools 6m34s · network 0m00s · engineer 0m00s · idle 0m00s · wall 7m13s · on linux-x86_64
+- 2026-12-14 — round 3: restored exec bit on both codeo-track.sh copies (qc round 2 F1); build ok · cost: codeo 1.1.1 · 4m · sonnet-5-5 21k in + 839k cached / 3k out · time: model 0m24s · tools 3m48s · network 0m00s · engineer 0m00s · idle 0m00s · wall 4m12s · on linux-x86_64
