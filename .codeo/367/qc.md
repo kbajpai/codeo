@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 1 graded the branch and sent it back to `/codeo:plan`: two documentation pages that still describe the old bound are missing from the plan and its footprint (F1), and that needs a new plan round. F2 to F5 are `/codeo:implement`'s once the plan is amended. Q1 to Q4 are answered (proceed and coordinate). Nothing is open in this file.
+Round 2 stopped at step 2: merging `origin/main` conflicts in `templates/containers.manifest`, after #387 merged to `main` (`b830b4c`). The merge was aborted and the tree is as it was. The branch goes back to `/codeo:implement` to merge `main` and resolve the conflict; the full pass runs again as round 3.
 
 ## Questions
 
@@ -107,7 +107,33 @@ Graded base: 508162f19444ad90cccc09caeb9152d8c69843bd
 
 **Verdict: back to `/codeo:plan`.**
 
+### Round 2 — 2026-12-14
+
+(after `plan.md` round 2 and `implement.md` round 2)
+
+**Commands and output.**
+- `bash .devcontainer/scripts/role.sh --check qc`: exit 0. `lock.sh verify`: `lock: verified #367 as kbajpai`.
+- `bash "$P/scripts/sync-main.sh" --abort-on-conflict`: `sync-main: conflict: templates/containers.manifest`, exit 2. The merge was aborted and `git status --short` prints nothing. No base was graded, so this round has no `Graded base:` line.
+- `origin/main` gained one commit since round 1's base `508162f`: `b830b4c fix: close the remaining gaps in the tracker's cause-line credential redaction (#387) (#419)`. It re-stamps `.devcontainer/codeo-track.sh` in the manifest (`10 03e1669d…` → `12 bb808eea…`). That line sits right below this branch's re-stamped `.devcontainer/codeo-serve.sh` line (`52 2ab54ca3…` → `53 e12c5aa3…`), so git cannot merge the two hunks. `qc.md` Q4 recorded this overlap as *proceed and coordinate*.
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| Only `gtimeout` on `PATH`: each of the seven call sites runs its bounded command under `gtimeout` | not yet checkable — pass stopped at step 2 | — |
+| Neither binary on `PATH`: each site still succeeds unbounded | not yet checkable — pass stopped at step 2 | — |
+| `timeout` on `PATH`: behaviour unchanged | not yet checkable — pass stopped at step 2 | — |
+| `containers.sh --check`, `serve-portable.test.sh` and `run.sh` pass with new cases, and `shellcheck` is clean | not yet checkable — pass stopped at step 2 | — |
+
+**Documentation.** Not reached: the pass stopped at step 2.
+
+**Findings.**
+- F7 — blocking, `/codeo:implement`'s: `templates/containers.manifest` conflicts with `origin/main` (`b830b4c`, #387). Both sides re-stamp different entries in a generated file. The likely way to resolve it, for implement to confirm: merge `origin/main`, keep both stamps (`53 … codeo-serve.sh` from this branch, `12 … codeo-track.sh` from `main`), then regenerate with `bash scripts/containers.sh --stamp` and check with `bash scripts/containers.sh --check`, rather than editing hashes by hand.
+- F1 to F4 (F1 and F2 blocking in round 1): implement round 2 reports them done (`b987fb1`, `e19b1df`). This round did not re-grade them, because the pass stopped first; round 3 checks them.
+- F5 and F6 (non-blocking) stand as recorded in round 1.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-14 — Q1-Q4 raised · cost: codeo 1.1.1 · 1m · opus-5-5 264k in + 857k cached / 2k out · time: model 0m16s · tools 0m29s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m45s · on linux-x86_64
 - 2026-12-14 — round 1: back to `/codeo:plan` · cost: codeo 1.1.1 · 39m · opus-5-5 119k in + 3.5M cached / 21k out · sonnet-5-5 59k in + 5.7M cached / 10k out · time: model 29m41s · tools 8m59s · network 0m00s · engineer 0m00s · idle 0m00s · wall 38m40s · on linux-x86_64
+- 2026-12-14 — round 2: stopped at step 2, merge conflict in `templates/containers.manifest` with `origin/main` (#387); back to `/codeo:implement` · cost: codeo 1.1.1 · 1m · opus-5-5 215k in + 714k cached / 3k out · time: model 0m27s · tools 0m12s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m39s · on linux-x86_64
