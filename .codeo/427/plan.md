@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Explored; the cause of each failure is read from the four `macos` job logs on `main` (see `## Notes`). Nothing is drafted. Q1-Q4 are answered and the plan is drafted (`.codeo/427/plan-draft.md`, uncommitted). Q5 is open: #405's footprint also lists `tests/cmd-mode.test.sh`. The draft is not presented for approval until it is answered, because the answer goes into the footprint's `sequenced:` line and may change Tasks 4-5.
+Explored; the cause of each failure is read from the four `macos` job logs on `main` (see `## Notes`). Nothing is drafted. Q1-Q4 are answered and the plan is drafted (`.codeo/427/plan-draft.md`, uncommitted). Q5 is answered (proceed and coordinate with #405 on `tests/cmd-mode.test.sh`); the draft is presented for approval.
 
 ## Questions
 
@@ -59,6 +59,7 @@ With (a) the per-pattern `mac-check: <pattern> ok` lines become one result plus 
 **Options:** *proceed and coordinate* (recommended: record `beside #405`; say in the draft pull request that #405 touches the same file, and whichever merges second rebases) · *sequence after #405* (this plan waits until #405 has merged) · *re-scope* (leave `cmd-mode` out of `mac-check.sh`'s list with the reason written beside it, and fix the file in a later issue once #405 has merged; criterion 2 allows this, and Tasks 4 and 5 shrink to `serve`).
 
 **Answer:**
+Proceed & Coordinate
 
 ## Notes
 
@@ -71,6 +72,15 @@ With (a) the per-pattern `mac-check: <pattern> ok` lines become one result plus 
 - Other workflows in flight (#391, #405, #417) are at `init` with no footprint and no changed paths, so no overlap question arises yet; re-checked at the footprint step.
 - Design settled for the draft, so a resumed pass need not redo it: (1) `tests/run.sh` takes several patterns, a file matching any runs once, a pattern matching nothing exits 1 naming it, covered by new cases in `tests/run.test.sh`; (2) `tests/mac-check.sh` keeps a `patterns=(...)` array, makes one `run.sh` call, prints the suites' seconds (`SECONDS`), and `tests/ci-workflow.test.sh` is updated to read the array and to require exactly one call; (3) `tests/cmd-mode.test.sh`: the `sed -i` at line 655 becomes `edit_in_place`, the hash and the stubbed tool list use `sha256_of` and whichever of `sha256sum`/`shasum` exists, and `cm_calls` also rewrites the directory the stubbed `mktemp` really used (probed once in `cm_setup`), reproduced on Linux by a `mktemp` stub that unsets `TMPDIR`; (4) `tests/serve.test.sh` line 46 and 1455 likewise; (5) `tests/gnu-free.test.sh` scans `cmd-mode`, `serve` and `serve-portable` tests for `sed -i`/`date -d` and for a piped `sha256sum`, written first so it fails until (3) and (4); (6) `CONTRIBUTING.md` macOS paragraph and `changelog.d/427.md`; `ci.yml` keeps `timeout-minutes: 30`. The GitHub runner may carry GNU tools a stock Mac lacks (its `sha256sum` ran), so a green job does not by itself prove stock macOS; the static scan is what holds criterion 4.
 - A case that still fails after the fixes leaves `mac-check.sh`'s list with the reason beside the entry and an issue of its own (criterion 2), after at most three read-and-fix rounds.
+
+### Footprint
+
+```
+files:      tests/run.sh, tests/run.test.sh, tests/mac-check.sh, tests/ci-workflow.test.sh, tests/portable-helpers.sh, tests/portable-time.test.sh, tests/gnu-free.test.sh, tests/cmd-mode.test.sh, tests/serve.test.sh, tests/serve-portable.test.sh, CONTRIBUTING.md, changelog.d/427.md, docs/plans/2026-12-14-fix-red-macos-ci-job-427.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #405 — tests/cmd-mode.test.sh (Q5)
+```
 
 ## Outcome
 
