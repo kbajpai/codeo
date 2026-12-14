@@ -9,15 +9,28 @@
 
 ## Where this stands
 
-Round 2 stopped at step 2: merging `origin/main` (#367) conflicts in three files. Verdict: back to `/codeo:implement` to merge `main` in. Nothing is open for the engineer to answer.
-
+Round 3 is graded up to the verdict and waits on Q1: build `true` exit 0; `bash tests/run.sh` 129 of 130 files (`wiki-fingerprint.test.sh` fails under the parallel run and passes alone, as in every earlier full run; this branch changes no wiki code); `containers.sh --check` and `man-embed.sh --check` exit 0; the independent review found no Critical issue. Criterion 2 is provable only on the engineer\'s Mac, and the round-2 script has not been run there. No verdict is written while Q1 is open.
 ## Questions
 
-None.
+### Q1 — Must the Mac run (Task 5) happen before the verdict, or does the earlier manual proof settle criterion 2?
+
+**Why it matters:** criterion 2 ("under `DOCKER_CONFIG=~/codeo/docker-config`, `docker build` does not invoke `docker-credential-desktop` / the Keychain for public base images, and `docker buildx` plugins remain discoverable") cannot be run in this container. What exists on a real Mac:
+- Round 1's `tests/serve-live.sh` run (19 ok, 1 FAIL, 1 skip): config, `buildx` and the `check` lines held; the one FAIL was the probe not exporting the recorded `DOCKER_HOST`, fixed since in `d8b7bf2`.
+- The manual keychain test: under `{}` a pull called a stand-in helper; under `{"auths":{"codeo.invalid":{}}}` the same pull called none.
+Not yet run: the current script (stamp 61) with the fixed probe. If this stands as settled, the criterion is `met` on that evidence and the verdict can be clear. If the engineer wants the live run first, the criterion is `not yet checkable`, the verdict waits, and the hand-off after your run is `/codeo:qc` again (or `/codeo:close`, if you answer that the recorded run is enough).
+**Options:** (a) accept the earlier evidence, clear verdict now, the README's *Per platform → macOS* sentence updated by the engineer's Task 5 commit afterwards · (b) run `bash tests/serve-live.sh` first and answer here with the result. **Recommended:** (b). Copy `.devcontainer/codeo-serve.sh` to `~/codeo/codeo-serve.sh`, run the script, paste the output: it is five minutes, it tests the final script, and it is the only evidence for the fixed probe.
+
+**Answer:**
 
 ## Notes
 
-- 2026-12-14 — step 9 does not apply: no shared environment is configured. No `agy` cue, so the review is Claude's alone.
+Findings so far in round 3 (they go into the round with the verdict):
+- Independent review (opus, `QC review:`): no Critical issue; "ready to merge: with fixes".
+- F1 non-blocking, `/codeo:plan`'s (the plan's Task 4 Step 3 dictated the wording): `changelog.d/381.md` says to run `codeo serve install` on every Mac pool host, which `cmd_install` refuses on a named worker; the README and troubleshooting pages give the right path (`uninstall` there, `remove` and `add` on the controller), and the refusal itself names it.
+- F2 non-blocking, `/codeo:implement`'s: `check_docker` prints the last non-empty stderr line of `docker info`, which on some Docker versions is `errors pretty printing info`, hiding the socket path. Unverified here (no Docker).
+- F3 non-blocking, `/codeo:plan`'s: `check_gh_token` accepts any nested `oauth_token:` in `hosts.yml`, so a second keychain-only account can show a false pass; it also honours the terminal's `GH_CONFIG_DIR`. The plan accepted the heuristic (round 1 Q1).
+- F4 non-blocking, `/codeo:implement`'s: README step 6 says `codeo serve check` "never calls `gh`"; `cmd_check` calls `gh api user` for the login. Only the token test avoids `gh`.
+- `wiki-fingerprint.test.sh` (`fast: want [yes] got [no]`, an 8-second wall bound) fails in each full run and passes alone. Root cause so far: the bound is wall-clock against a parallel suite; `scripts/wiki.sh` and the test are untouched by this branch (`git diff a970720..HEAD` over both is empty). Not this change's; non-blocking.
 
 ## Outcome
 
@@ -104,3 +117,4 @@ No issue was filed for this pass.
 
 - 2026-12-14 — qc round 1: not clear, back to /codeo:plan (F1, F2) · cost: codeo 1.1.1 · 30m · opus-5-5 617k in + 2.5M cached / 26k out · sonnet-5-5 170k in + 956k cached / 6k out · time: · time: model 26m21s · tools 3m38s · network 0m00s · engineer 0m00s · idle 0m00s · wall 29m59s · on linux-x86_64
 - 2026-12-14 — qc round 2: stopped at step 2 (conflict with main), back to /codeo:implement · cost: codeo 1.1.1 · 0m · opus-5-5 347k in + 386k cached / 2k out · time: model 0m19s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m23s · on linux-x86_64
+- 2026-12-14 — qc round 3 graded up to the verdict; Q1 raised · cost: codeo 1.1.1 · 24m · opus-5-5 316k in + 2.8M cached / 17k out · sonnet-5-5 221k in + 1.7M cached / 6k out · time: model 22m50s · tools 1m37s · network 0m00s · engineer 0m00s · idle 0m00s · wall 24m27s · on linux-x86_64
