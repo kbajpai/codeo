@@ -123,12 +123,34 @@ ran="${#ordered[@]}"
 run_one() {
     local name
     name=$(basename "$1")
+    local t0
+    t0=$(date +%s)
     bash "$1" >"$2/$name.log" 2>&1 || : >"$2/$name.failed"
+    if [[ -n "${CODEO_TEST_TIMES:-}" ]]; then
+        echo $(( $(date +%s) - t0 )) >"$2/$name.secs"
+    fi
 }
 export -f run_one
 
 if [[ "$ran" -gt 0 ]]; then
     printf '%s\0' "${ordered[@]}" | xargs -0 -P "$jobs" -I{} bash -c 'run_one "$1" "$2"' _ {} "$logs"
+fi
+
+# CODEO_TEST_TIMES=<non-empty>: print the ten slowest files (seconds, slowest first, ties by name) and totals.
+if [[ -n "${CODEO_TEST_TIMES:-}" ]]; then
+    echo "run.sh: slowest files:"
+    total=0
+    for file in "${ordered[@]}"; do
+        name=$(basename "$file")
+        secs=0
+        [[ -e "$logs/$name.secs" ]] && secs=$(cat "$logs/$name.secs")
+        printf '%s %s\n' "$secs" "$name"
+    done | LC_ALL=C sort -k1,1nr -k2,2 | head -10 | while read -r secs name; do echo "${secs}s $name"; done
+    for file in "${ordered[@]}"; do
+        name=$(basename "$file")
+        [[ -e "$logs/$name.secs" ]] && total=$((total + $(cat "$logs/$name.secs")))
+    done
+    echo "run.sh: files $ran, workers $jobs, total file seconds $total"
 fi
 
 failed=()

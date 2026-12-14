@@ -62,6 +62,16 @@ got1=$(bash "$runner" --shard 1/2 --list alpha gamma | tr '\n' ' ')
 got2=$(bash "$runner" --shard 2/2 --list alpha gamma | tr '\n' ' ')
 [[ "$got1" == "alpha.test.sh " && "$got2" == "gamma.test.sh " ]] || fail "two patterns are dealt as one union, got '$got1' / '$got2'"
 
+# CODEO_TEST_TIMES: opt-in per-file seconds, slowest first, before the success line.
+printf '#!/usr/bin/env bash\nsleep 1\n' > "$scratch/tests/slowpoke.test.sh"
+out=$(CODEO_TEST_TIMES=1 bash "$runner" alpha slowpoke 2>&1) || fail "timed run should exit 0"
+[[ "$out" == *"run.sh: slowest files:"* ]] || fail "CODEO_TEST_TIMES prints the slowest-files header, got '$out'"
+[[ "$out" =~ [0-9]+s\ slowpoke\.test\.sh ]] || fail "the slow stub is listed with its seconds, got '$out'"
+[[ "$out" == *"run.sh: files 2, workers "* && "$out" == *"total file seconds "* ]] || fail "the totals line is printed, got '$out'"
+out=$(bash "$runner" alpha slowpoke 2>&1) || fail "untimed run should exit 0"
+[[ "$out" != *"slowest files"* && "$out" != *"slowpoke"* && "$out" != *"total file seconds"* ]] || fail "without CODEO_TEST_TIMES nothing is printed, got '$out'"
+rm -f "$scratch/tests/slowpoke.test.sh"
+
 # Worker count: nproc, else sysctl -n hw.ncpu (macOS has no nproc), else 2. The mirror holds every
 # command on PATH except nproc and sysctl; a stub xargs records the number after -P.
 # shellcheck disable=SC1091  # the fixture is not followed without -x

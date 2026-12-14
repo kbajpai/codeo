@@ -27,7 +27,7 @@ done
 # BSD stubs, which the real BSD tools on a Mac make redundant; they still run in the CI shards on Linux.
 patterns=(gnu-free.test inflight intake qc-verdict dossier-check release portable-time serve-portable cmd-mode host.test install.test)
 
-if bash tests/run.sh "${patterns[@]}"; then
+if CODEO_TEST_TIMES=1 bash tests/run.sh "${patterns[@]}"; then
   echo "mac-check: suites ok (${SECONDS}s)"
 else
   echo "mac-check: suites FAILED (${SECONDS}s)"
