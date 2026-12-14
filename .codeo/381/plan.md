@@ -196,6 +196,16 @@ Proceed and coordinate with #387 (as recommended): different sections of .devcon
 - 2026-12-13 — plan approved by the engineer and written to `docs/plans/2026-12-13-docker-cli-plugins-serve-check-381.md` (left unstaged).
 
 
+### Footprint
+
+```
+files:      templates/containers/.devcontainer/codeo-serve.sh, .devcontainer/codeo-serve.sh, templates/containers.manifest, tests/serve.test.sh, tests/serve-live.sh, .devcontainer/README.md, docs/troubleshooting.md, docs/setting-up.md, changelog.d/381.md, docs/plans/2026-12-13-docker-cli-plugins-serve-check-381.md, docs/plans/2026-12-14-docker-config-auths-381.md, tests/env-allow.tsv
+wiki:       none
+exclusive:  none
+sequenced:  beside #367 — both change codeo-serve.sh, templates/containers.manifest and tests/serve.test.sh (Q6, Q7); beside #366 — codeo-serve.sh and templates/containers.manifest, shellcheck (Q8); beside #373 — docs/troubleshooting.md, entry count (Q9); beside #379 — .devcontainer/README.md, templates/containers.manifest (Q10); beside #387 — .devcontainer/README.md, templates/containers.manifest (Q11)
+```
+
+
 ## Outcome
 
 Plan: `docs/plans/2026-12-13-docker-cli-plugins-serve-check-381.md`, left unstaged for review. Shape: an executable plan under `docs/plans/` (six checkbox tasks, each with its own proof command; no separate reference doc, since there is no standing architectural decision beyond the plan).
@@ -213,16 +223,6 @@ Plan: `docs/plans/2026-12-13-docker-cli-plugins-serve-check-381.md`, left unstag
 **Intake questions resolved here:** none. #382's split `check` is already on `main`, so both new checks run on both roles.
 
 **Documentation the plan will change:** `.devcontainer/README.md` (*The keychain over SSH on macOS*, step 6 of *Starting an issue's container from the home container*, *Per platform → macOS*), `docs/troubleshooting.md` (the owner entry, one new entry and its count), `docs/setting-up.md` (what `serve check` prints), and `changelog.d/381.md`. No Mermaid change beyond the diagram in the plan.
-
-### Footprint
-
-```
-files:      templates/containers/.devcontainer/codeo-serve.sh, .devcontainer/codeo-serve.sh, templates/containers.manifest, tests/serve.test.sh, tests/serve-live.sh, .devcontainer/README.md, docs/troubleshooting.md, docs/setting-up.md, changelog.d/381.md, docs/plans/2026-12-13-docker-cli-plugins-serve-check-381.md
-wiki:       none
-exclusive:  none
-sequenced:  beside #367 — both change codeo-serve.sh, templates/containers.manifest and tests/serve.test.sh (Q6, Q7); beside #366 — codeo-serve.sh and templates/containers.manifest, shellcheck (Q8); beside #373 — docs/troubleshooting.md, entry count (Q9); beside #379 — .devcontainer/README.md, templates/containers.manifest (Q10); beside #387 — .devcontainer/README.md, templates/containers.manifest (Q11)
-```
-
 
 ## Log
 
