@@ -106,7 +106,7 @@ Inputs the criteria imply but do not spell out; each has its assertion in the ta
   s/AIza[A-Za-z0-9_-]{20,}/<redacted>/g
   s#(accounts\.google\.com/o/oauth2/[A-Za-z0-9_/.-]*\?)[^ "<>]*#\1<redacted>#g
   ```
-  Then the home rule in a final `sed`: only when `${HOME:-}` is neither empty nor `/`, with one trailing `/` removed and sed metacharacters escaped, `s#<home>([^A-Za-z0-9_.-]|$)#~\1#g`; otherwise `cat`. A comment above the function names `gh_cause` as the source of the copied lines and says the parity test keeps them in step.
+  Then the home rule in a final `sed`: only when `${HOME:-}` is neither empty nor `/`, with one trailing `/` removed and sed metacharacters escaped, `s#<home>([^A-Za-z0-9_.-]|$)#~\1#g`; otherwise `cat`. The comment above the copied function names `codeo-track.sh` as its source and says the parity test keeps the two in step.
 
 - [ ] **Step 5: Implement `unusable_detail <stdout-file> <stderr-file>`.** From stdout, `jq` reads the denied actions (an array only; each entry rendered `<display_name> (<action>)`, a missing or non-string part replaced by the other, then `?`; first 5, then `and N more`) and whether `.response` is a non-empty string; every `jq` failure is swallowed (stdout may not be JSON). The text is `agy denied: <list>` when there are any; when the response is not a non-empty string it adds the first non-empty line of stderr, joined by `; `. With neither, the generic sentence `agy_failure_detail` prints today. The assembled text goes through `redact_text`, then the newline, CR and non-printable flattening `agy_failure_detail` already applies, then `${text:0:300}`. Change the `unusable output` branch of `agy_failure_detail` to `unusable_detail "$3" "$4"`.
 
