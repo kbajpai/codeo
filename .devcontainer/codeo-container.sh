@@ -910,7 +910,7 @@ ready_container() {
     [[ "$resolved_state" != missing ]] || die "no container $ready_name: create it with '$create'"
     owner_gate "$ready_name"
     commit_override "$suffix"
-    if [[ "$resolved_state" == stopped ]]; then docker start "$ready_name"; fi
+    if [[ "$resolved_state" == stopped ]]; then docker start "$ready_name" >&2; fi
     ensure_record "$ready_name" "codeo-dev:$ready_name" 0
 }
 

@@ -116,7 +116,7 @@ case "$1" in
                 exit 0 ;;
         esac
         echo running >"$d/state" ;;
-    start) echo running >"$d/state" ;;
+    start) echo running >"$d/state"; [[ -z "${STUB_START_ECHO:-}" ]] || echo "$2" ;;
     rm) echo missing >"$d/state" ;;
     exec)
         case "$*" in
@@ -1557,6 +1557,20 @@ exec_returns_the_commands_status() {
     ((cm_rc == 7)) || fail "exited $cm_rc, not 7"
 }
 
+exec_keeps_stdout_clean_when_it_starts_a_stopped_home() {
+    local calls start_at exec_at
+    cm_setup execstdout
+    echo stopped >"$cm_dir/state"
+    STUB_START_ECHO=1 cm_run exec home true
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ -z "$cm_out" ]] || fail "stdout was: $cm_out"
+    [[ "$cm_err" == *codeo-tester-home* ]] || fail "docker start's output was lost: $cm_err"
+    calls=$(cm_calls)
+    [[ "$calls" == *$'\nstart codeo-tester-home\n'* ]] || fail "no start call: $calls"
+    [[ "${calls%%$'\nstart codeo-tester-home\n'*}" != *$'\nexec '* ]] || fail "an exec precedes the start: $calls"
+    [[ "${calls##*$'\n'}" == "exec -i -w /workspaces/codeo-home codeo-tester-home true" ]] || fail "the exec is not last: $calls"
+}
+
 cases=(
     build_adds_the_devcontainer_metadata_label
     metadata_is_skipped_with_one_note_when_jq_fails
@@ -1669,6 +1683,7 @@ cases=(
     exec_refuses_another_owners_home
     exec_takes_only_home_and_a_command
     exec_returns_the_commands_status
+    exec_keeps_stdout_clean_when_it_starts_a_stopped_home
 )
 
 for current in "${cases[@]}"; do
