@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Planned. Q1-Q11 are answered and nothing is open. The plan is written to `docs/plans/2026-12-13-docker-cli-plugins-serve-check-381.md` (unstaged); the next step is `/codeo:implement`.
+Round 2, after the send-back in qc.md round 1: Q12-Q14 are open. Round 1 (Q1-Q11, the plan `docs/plans/2026-12-13-docker-cli-plugins-serve-check-381.md`) stands as written below.
 
 ## Questions
 
@@ -143,6 +143,37 @@ Proceed and coordinate with #379 (as recommended): different sections of .devcon
 
 **Answer:**
 Proceed and coordinate with #387 (as recommended): different sections of .devcontainer/README.md and a mechanical manifest re-stamp.
+### Q12 — What does the macOS Docker config hold so that Docker never asks the keychain?
+
+**Why it matters:** `/codeo:qc` round 1 sent the plan back (F1). A config with no `credsStore`, no `credHelpers` and no `auths` (`{}` or `{"cliPluginsExtraDirs":[…]}`) makes the Docker CLI fall back to `docker-credential-osxkeychain`. On the engineer's Mac a `docker pull busybox:1.36` under such a config called the helper and failed with `error getting credentials`. The same pull under `{"auths":{"codeo.invalid":{}}}` succeeded and called no helper.
+**Options:**
+- (a) Always write a placeholder `auths` entry: `{"auths":{"codeo.invalid":{}}}`, plus `"cliPluginsExtraDirs":[…]` when a plugin directory exists. No `credsStore`, as the issue asks. Tested on the Mac with a pull.
+- (b) Name a `credsStore` whose helper is a no-op script the service installs. It contradicts the issue's "no `credsStore`" and adds a file to install and keep.
+**Recommended:** (a).
+
+**Answer:**
+
+### Q13 — Does `codeo serve check` on macOS also fail when the Docker config has no `auths`?
+
+**Why it matters:** a Mac installed before this change holds `{}`. Its `docker buildx` check can pass (Docker also finds plugins in its default directories), so nothing tells the engineer to run `codeo serve install`, and builds under `sshd` keep asking the keychain.
+**Options:**
+- (a) Yes: on macOS `check` reads `docker-config/config.json` and fails with a line naming `codeo serve install` (the worker sequence on a worker) when it has no `"auths"`; it prints a success line otherwise. One more line of output, three or four tests, and a clause in the docs.
+- (b) No: only a fresh `install` or `authorize` gets the new config; the changelog tells engineers to run `codeo serve install` on each Mac.
+**Recommended:** (a).
+
+**Answer:**
+
+### Q14 — Which of QC's non-blocking findings does this round fix?
+
+**Why it matters:** each one is a task and review time. F9 (the live probe builds without the `DOCKER_HOST` that `serve.conf` records, so it failed on the engineer's Mac) and F6 (`tests/env-allow.tsv` missing from the footprint) are fixed whatever the answer.
+**Options:**
+- (a) F3, F4 and F5: the README sentence that still calls the config empty and says `install` rewrites it on a worker; the exit-1 causes in `docs/setting-up.md` and README step 7; the two tests that return silently when a real `docker` is in a system directory. Leave F7 (the `gh` token check honours the terminal's `GH_CONFIG_DIR` and accepts any host's token), which Q1 accepted.
+- (b) All of F3, F4, F5 and F7: F7 then reads only `~/.config/gh/hosts.yml` and only the `github.com` block, which reverses part of Q1.
+- (c) None: only F1, F9 and F6.
+**Recommended:** (a).
+
+**Answer:**
+
 ## Notes
 
 - 2026-12-13 — what the code does today, for the draft:
@@ -196,3 +227,4 @@ sequenced:  beside #367 — both change codeo-serve.sh, templates/containers.man
 - 2026-12-13 — answers taken, draft written and presented for approval · cost: codeo 1.1.1 · 12m · fable-5-2 101k in + 1.1M cached / 14k out · sonnet-5-5 157k in + 1.7M cached / 31k out · time: model 5m56s · tools 0m14s · network 0m00s · engineer 5m46s · idle 0m00s · wall 11m56s · on linux-x86_64
 - 2026-12-13 — plan approved and written; Q7-Q11 raised · cost: codeo 1.1.1 · 14m · fable-5-2 101k in + 1.1M cached / 14k out · sonnet-5-5 163k in + 2.6M cached / 37k out · time: model 6m18s · tools 0m47s · network 0m00s · engineer 7m00s · idle 0m00s · wall 14m05s · on linux-x86_64
 - 2026-12-13 — planned: docs/plans/2026-12-13-docker-cli-plugins-serve-check-381.md · cost: codeo 1.1.1 · 17m · fable-5-2 101k in + 1.1M cached / 14k out · sonnet-5-5 167k in + 3.1M cached / 41k out · time: model 6m49s · tools 1m00s · network 0m00s · engineer 9m25s · idle 0m00s · wall 17m14s · on linux-x86_64
+- 2026-12-14 — Q12-Q14 raised (send-back from qc.md round 1) · cost: codeo 1.1.1 · 1m · fable-5-2 217k in + 716k cached / 4k out · time: model 0m39s · tools 0m06s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m45s · on linux-x86_64
