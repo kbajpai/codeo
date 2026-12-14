@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 96
+# codeo-template: 98
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -146,7 +146,7 @@ DESCRIPTION
     home        start the home dev container
     issue       start work on issue N
     shell       open a shell in the home or issue environment
-    open        open the issue's sandbox in VS Code
+    open        open the issue's container or sandbox in VS Code
     list        list issue containers and sandboxes
     rm          remove the issue's container or sandbox
     go          start the issue and open its container
@@ -183,6 +183,7 @@ ENVIRONMENT
   CODEO_SBX_IMAGE   a file holding the one-line image pin a sandbox starts from
   CODEO_HOME_CLONE  the home checkout codeo go and codeo done work in
   CODEO_CODE        the VS Code program codeo open runs, instead of code
+  CODEO_SSH_HOST    the host name VS Code reaches this machine by; codeo open uses it only in an SSH session, where it must be set whenever a VS Code program is found
   CODEO_ROOT        the installed plugin's directory (it holds scripts/lock.sh); codeo update reads it for the plugin version
 
 EXAMPLES
@@ -415,40 +416,50 @@ HELP
         open)
             cat <<'HELP'
 NAME
-  codeo open - open the issue's sandbox in VS Code
+  codeo open - open the issue's container or sandbox in VS Code
 
 SYNOPSIS
-  codeo open <N> [--container|--sandbox]
+  codeo open home|<N> [--container|--sandbox] [--override <words>]
 
 DESCRIPTION
-  Open the sbx sandbox of issue N in VS Code. It works on sandboxes only. The VS Code program is
-  CODEO_CODE when set; codeo-sandbox.sh reads it.
+  Open the home dev container (home) or the container or sandbox of issue N in VS Code. For a
+  container, VS Code attaches to it at its clone folder, /workspaces/codeo-N. When both kinds exist
+  for N, say which with --container or --sandbox. A container on a remote pool host is not
+  supported. The VS Code program is CODEO_CODE when set.
 
 OPTIONS
-  --container  look for the issue's container; open then refuses, as a container has no sandbox
+  --container  the issue's container
   --sandbox    the issue's sandbox
+  --override <words>  open another owner's container anyway; the words are recorded on the issue first (not for home or a sandbox)
   -h, --help   print this help and exit
   --           end of options; an argument after it that begins with - is a usage error
 
 EXIT STATUS
   0  success
-  1  the issue has no sandbox, or it is a container; no container or sandbox codeo-N was found;
-     both a container and a sandbox codeo-N exist and no flag picks one; could not ask docker or sbx
-     whether codeo-N exists and no flag names the kind; could not download a script, or
-     could not create CODEO_HOME
+  1  no container or sandbox codeo-N was found; both a container and a sandbox codeo-N exist and no
+     flag picks one; the container is on a pool host, or belongs to another owner; could not ask docker or sbx
+     whether codeo-N exists and no flag names the kind; in an SSH session CODEO_SSH_HOST is not set or is not a plain host name;
+     no VS Code program was found (after the container is started);
+     could not download a script, or could not create CODEO_HOME
   2  usage error
   otherwise the status of the script that ran
 
 ENVIRONMENT
+  CODEO_OWNER      not read: you are your GitHub login (gh auth login)
   CODEO_HOME       the directory holding the scripts and sandbox clones (default ~/codeo)
   CODEO_RAW_URL    the base URL the scripts are downloaded from
+  CODEO_REPO_URL   the repository codeo records overrides against
   CODEO_SBX        the sbx program to run
   CODEO_SBX_IMAGE  a file holding the one-line image pin a sandbox starts from
   CODEO_CODE       the VS Code program codeo open runs, instead of code
+  CODEO_SSH_HOST   the host name VS Code reaches this machine by; used only in an SSH session,
+                   where it must be set whenever a VS Code program is found
 
 EXAMPLES
+  codeo open home
   codeo open 42
   codeo open 42 --sandbox
+  codeo open 42 --container --override pairing
 HELP
             ;;
         list)
@@ -1688,16 +1699,27 @@ cmd_shell() {
     run_script "codeo-$kind.sh" shell "$target" ${extra[@]+"${extra[@]}"}
 }
 
-# cmd_open <N> [--container|--sandbox]: open the issue's sandbox in VS Code.
+# cmd_open home|<N> [--container|--sandbox] [--override <words>]: open the home or issue container, or the issue's
+# sandbox, in VS Code.
 cmd_open() {
     parse_target "$@"
-    [[ -z "$override_words" ]] || short_usage
+    if [[ "$target" == home ]]; then
+        [[ -z "$kind_flag" && -z "$override_words" ]] || short_usage
+        ensure_home
+        run_script codeo-container.sh open home
+    fi
     valid_number "$target" || short_usage
-    local kind
-    kind=$(detect_kind "$target" "$kind_flag")
-    [[ "$kind" == sandbox ]] || die "codeo-$target is a container; open works on sandboxes only"
+    [[ "$kind_flag" != sandbox || -z "$override_words" ]] || short_usage "--override applies only to a container, and the kind here is a sandbox"
     ensure_home
-    run_script codeo-sandbox.sh open "$target"
+    pool_holder "$target"
+    [[ "$holder_host" == local ]] || die "codeo-$target is on pool host $holder_host; open does not support pool hosts"
+    local kind
+    if [[ "$kind_flag" != sandbox ]]; then need_login; fi
+    kind=$(detect_kind "$target" "$kind_flag")
+    [[ "$kind" != sandbox || -z "$override_words" ]] || short_usage "--override applies only to a container, and the kind here is a sandbox"
+    local -a extra=()
+    if [[ -n "$override_words" ]]; then extra=(--override "$override_words"); fi
+    run_script "codeo-$kind.sh" open "$target" ${extra[@]+"${extra[@]}"}
 }
 
 # print_sorted <rows>: print "<N>\t<row>" lines sorted by N, without the number column; return 1 when
@@ -3082,10 +3104,15 @@ When both kinds exist for \fIN\fR, say which with \fB\-\-container\fR or \fB\-\-
 It refuses (exit 1), starting nothing, a container that belongs to another owner or another repository; \fB\-\-override\fR \fIwords\fR acts on another owner's container, as for \fBcodeo rm\fR (not for \fBhome\fR).
 The home container is \fBcodeo\-\fIowner\fB\-home\fR, and \fBcodeo home\fR refuses another owner's in the same way.
 .TP
-\fBcodeo open\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR]
-Open the sbx sandbox of issue \fIN\fR in VS Code.
-It works on sandboxes only; \fB\-\-container\fR makes it refuse.
-The VS Code program is \fBCODEO_CODE\fR when set.
+\fBcodeo open\fR \fBhome\fR|\fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-override\fR \fIwords\fR]
+Open the home dev container, or the container or sandbox of issue \fIN\fR, in VS Code.
+For a container, VS Code attaches to it at its clone folder, \fB/workspaces/codeo\-\fIN\fR, in one window load.
+When both kinds exist for \fIN\fR, say which with \fB\-\-container\fR or \fB\-\-sandbox\fR.
+It starts a stopped container, and refuses (exit 1), starting nothing, a container that belongs to another owner or another repository; \fB\-\-override\fR \fIwords\fR acts on another owner's container, as for \fBcodeo shell\fR (not for \fBhome\fR or a sandbox).
+A container on a remote pool host is not supported.
+A container built before images carried a \fBdevcontainer.metadata\fR label opens without its extensions and settings, and \fBcodeo open\fR prints one note naming \fBcodeo issue\fR \fIN\fR \fB\-\-rebuild\fR (\fBcodeo home \-\-rebuild\fR for home).
+In an SSH session (\fBSSH_CONNECTION\fR set) the window opens through Remote\-SSH, to the host \fBCODEO_SSH_HOST\fR names. When a VS Code program is found, \fBCODEO_SSH_HOST\fR must be set and hold only letters, digits, \fB.\fR, \fB_\fR and \fB\-\fR, else \fBcodeo open\fR exits 1 before it starts anything; with no VS Code program it prints the message for attaching by hand and exits 1, after it has started a stopped container and written the window title.
+The VS Code program is \fBCODEO_CODE\fR when set, else \fBcode\fR on the \fBPATH\fR.
 .TP
 \fBcodeo list\fR
 Print one row per issue container or sandbox, "#\fIN\fR  \fIkind\fR  \fIstate\fR  \fIbranch\fR", containers first, each kind by number.
@@ -3235,7 +3262,7 @@ The build says which source it used.
 The directory holding the scripts and sandbox clones (default \fB~/codeo\fR).
 .TP
 .B CODEO_OWNER
-Ignored. Your dev containers belong to your GitHub login (\fBgh api user\fR); with no login \fBlist\fR (when \fBdocker\fR is installed and answers), \fBhome\fR, \fBopen\fR, \fBrm\fR, \fBshell\fR, \fBissue\fR, \fBserve install\fR, \fBserve check\fR, \fBserve uninstall\fR, \fBserve add\fR and \fBserve remove\fR print \fBcannot tell who you are: gh could not answer. Sign in with gh auth login; on a macOS host reached over ssh the token must not sit in the locked login keychain (gh auth login \-\-insecure\-storage)\fR (\fBrm\fR and \fBshell\fR do not ask with \fB\-\-sandbox\fR, \fBopen\fR asks only when neither \fB\-\-sandbox\fR nor \fB\-\-container\fR is given, and \fBissue\fR does not ask with \fB\-\-sandbox\fR or when \fBcodeo default sandbox\fR saved the sandbox as the default and \fB\-\-container\fR is not given). \fBhome\fR and \fBshell home\fR, and \fBissue\fR unless it starts a sandbox, print \fBDocker is not available\fR before they ask, when Docker is missing or does not answer. The other serve verbs (hosts, authorize, deauthorize and holds) do not ask, and neither does \fBserve uninstall\fR on a worker with a name. A refusal prints \fBnote: CODEO_OWNER is ignored\fR when it is set.
+Ignored. Your dev containers belong to your GitHub login (\fBgh api user\fR); with no login \fBlist\fR (when \fBdocker\fR is installed and answers), \fBhome\fR, \fBopen\fR, \fBrm\fR, \fBshell\fR, \fBissue\fR, \fBserve install\fR, \fBserve check\fR, \fBserve uninstall\fR, \fBserve add\fR and \fBserve remove\fR print \fBcannot tell who you are: gh could not answer. Sign in with gh auth login; on a macOS host reached over ssh the token must not sit in the locked login keychain (gh auth login \-\-insecure\-storage)\fR (\fBrm\fR and \fBshell\fR do not ask with \fB\-\-sandbox\fR, \fBopen\fR does not ask with \fB\-\-sandbox\fR, and \fBissue\fR does not ask with \fB\-\-sandbox\fR or when \fBcodeo default sandbox\fR saved the sandbox as the default and \fB\-\-container\fR is not given). \fBhome\fR and \fBshell home\fR, and \fBissue\fR unless it starts a sandbox, print \fBDocker is not available\fR before they ask, when Docker is missing or does not answer. The other serve verbs (hosts, authorize, deauthorize and holds) do not ask, and neither does \fBserve uninstall\fR on a worker with a name. A refusal prints \fBnote: CODEO_OWNER is ignored\fR when it is set.
 The login names the containers (\fBcodeo\-\fIowner\fB\-\fIN\fR) and the per-owner \fBgh\fR and \fBgit\fR credential volumes (\fBcodeo\-gh\-\fIowner\fR, \fBcodeo\-git\-\fIowner\fR).
 .TP
 .B CODEO_RAW_URL
@@ -3272,7 +3299,11 @@ A file holding the one-line image pin a sandbox starts from.
 The home checkout \fBcodeo go\fR and \fBcodeo done\fR work in.
 .TP
 .B CODEO_CODE
-The VS Code program \fBcodeo open\fR starts.
+The VS Code program \fBcodeo open\fR starts, instead of \fBcode\fR.
+.TP
+.B CODEO_SSH_HOST
+The host name VS Code reaches this machine by.
+\fBcodeo open\fR of a container uses it only in an SSH session, where it must be set whenever a VS Code program is found.
 .TP
 .B CODEO_ROOT
 The installed plugin's directory (it holds \fBscripts/lock.sh\fR); \fBcodeo update\fR reads it for the plugin version.

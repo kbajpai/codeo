@@ -39,6 +39,7 @@ trap 'rm -rf "$scratch"' EXIT
 cm_setup() {
     cm_dir="$scratch/$1"
     cm_git_bin=""
+    CM_CODE=""
     mkdir -p "$cm_dir/bin"
     : >"$cm_dir/calls"
     : >"$cm_dir/all"
@@ -58,6 +59,7 @@ case "$1" in
         exit "${STUB_INFO_RC:-0}" ;;
     inspect)
         case "$*" in
+            *devcontainer.metadata*) if [[ -n "${STUB_META+x}" ]]; then echo "$STUB_META"; else echo "[]"; fi; exit 0 ;;
             *codeo.owner*) echo "${STUB_OWNER-tester}"; exit 0 ;;
             *codeo.repo*) echo "${STUB_REPO-kbajpai/codeo}"; exit 0 ;;
         esac
@@ -95,13 +97,26 @@ case "$1" in
                 elif [[ -z "${STUB_EXPORT_NO_DOCKERFILE:-}" ]]; then
                     printf "FROM scratch\n" >"$dest/Dockerfile"
                 fi
+                [[ -n "${STUB_EXPORT_NO_DEVCONTAINER:-}" ]] || echo '{}' >"$dest/devcontainer.json"
                 exit 0 ;;
         esac
         [[ -z "${STUB_BUILD_KILL:-}" ]] || { kill -s "$STUB_BUILD_KILL" "$PPID"; exit 1; }
         [[ -z "${STUB_BUILD_RC:-}" ]] || exit "$STUB_BUILD_RC"
         : >"$d/image" ;;
     volume) case "$2" in inspect) exit 1 ;; esac ;;
-    run | start) echo running >"$d/state" ;;
+    run)
+        case "$*" in
+            *"--entrypoint jq"*)
+                # The label's JSON: jq runs in the image, reading devcontainer.json on stdin.
+                [[ -z "${STUB_JQ_RC:-}" ]] || exit "$STUB_JQ_RC"
+                all=$*
+                wf=${all##*--arg wf }
+                wf=${wf%% *}
+                echo "[{\"remoteUser\":\"dev\",\"workspaceFolder\":\"$wf\",\"customizations\":{\"vscode\":{\"extensions\":[],\"settings\":{}}}}]"
+                exit 0 ;;
+        esac
+        echo running >"$d/state" ;;
+    start) echo running >"$d/state" ;;
     rm) echo missing >"$d/state" ;;
     exec)
         case "$*" in
@@ -112,6 +127,7 @@ case "$1" in
                 exit "$rc"
                 ;;
             *" branch --show-current"*) echo "${STUB_BRANCH:-}" ;;
+            *window-title.sh*) exit "${STUB_TITLE_RC:-0}" ;;
             *devcontainer-start.sh*)
                 echo "devcontainer-start: ready"
                 case "$*" in *codeo-tester-113*) echo "lock: took the lock for #113 on ${STUB_BRANCH:-}" ;; esac
@@ -124,7 +140,7 @@ STUB
     chmod +x "$cm_dir/bin/docker"
     # The script itself calls these (the record is hashed, the export made in a scratch directory); the stub docker stays builtins only.
     local tool
-    for tool in mktemp tr sha256sum rm sed; do ln -sf "$(command -v "$tool")" "$cm_dir/bin/$tool"; done
+    for tool in mktemp tr sha256sum rm sed od; do ln -sf "$(command -v "$tool")" "$cm_dir/bin/$tool"; done
     # gh answers `api user -q .login` from STUB_LOGIN (the caller's GitHub login); id -un answers STUB_OSUSER.
     printf '#!/bin/bash\n[[ -n "${STUB_LOGIN:-}" ]] || exit 1\necho "$STUB_LOGIN"\n' >"$cm_dir/bin/gh"
     printf '#!/bin/bash\necho "${STUB_OSUSER:-tester}"\n' >"$cm_dir/bin/id"
@@ -149,7 +165,7 @@ cm_run() {
     # The script runs from a copy in s/, so no Dockerfile sits beside it unless a case creates one there.
     mkdir -p "$cm_dir/s"
     cp "$script" "$cm_dir/s/codeo-container.sh"
-    env -u GIT_SSH -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_REPO_URL -u GIT_SSH_COMMAND -u GIT_TERMINAL_PROMPT TMPDIR="$cm_dir/tmp" GIT_ALLOW_PROTOCOL=file GIT_CONFIG_NOSYSTEM=1 ${CM_REPO:+CODEO_REPO_URL="$CM_REPO"} ${CM_SSH:+GIT_SSH_COMMAND="$CM_SSH"} ${CM_GIT_SSH:+GIT_SSH="$CM_GIT_SSH"} \
+    env -u GIT_SSH -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_REPO_URL -u GIT_SSH_COMMAND -u GIT_TERMINAL_PROMPT -u SSH_CONNECTION -u CODEO_SSH_HOST -u CODEO_CODE ${CM_CODE:+CODEO_CODE="$CM_CODE"} ${CM_SSH_CONN:+SSH_CONNECTION="$CM_SSH_CONN"} ${CM_SSH_HOST:+CODEO_SSH_HOST="$CM_SSH_HOST"} TMPDIR="$cm_dir/tmp" GIT_ALLOW_PROTOCOL=file GIT_CONFIG_NOSYSTEM=1 ${CM_REPO:+CODEO_REPO_URL="$CM_REPO"} ${CM_SSH:+GIT_SSH_COMMAND="$CM_SSH"} ${CM_GIT_SSH:+GIT_SSH="$CM_GIT_SSH"} \
         CODEO_TRACK="${CM_TRACK-$cm_dir/track.sh}" PATH="$cm_dir/bin${cm_git_bin:+:$cm_git_bin}" HOME="$cm_dir" GIT_CONFIG_GLOBAL="$cm_dir/gitconfig" \
         ${CM_GIT_NAME:+GIT_AUTHOR_NAME="$CM_GIT_NAME"} ${CM_GIT_EMAIL:+GIT_AUTHOR_EMAIL="$CM_GIT_EMAIL"} \
         ${CM_CONTEXT:+CODEO_CONTEXT="$CM_CONTEXT"} ${CM_CHECKOUT:+CODEO_CHECKOUT="$CM_CHECKOUT"} \
@@ -185,6 +201,8 @@ l_image="image inspect codeo-dev:codeo-tester-home"
 l_export="build -f- -o type=local,dest=TMPDIR $url#main:.devcontainer"
 def_sha=$(printf 'FROM scratch\n' | sha256sum | cut -d" " -f1)
 l_build="build -t codeo-dev:codeo-tester-home --label codeo.dockerfile.sha256=$def_sha --label codeo.ref=unknown --label codeo.owner=tester --label codeo.repo=kbajpai/codeo TMPDIR"
+l_jq='run --rm -i --entrypoint jq codeo-dev:codeo-tester-home -c --arg wf /workspaces/codeo-home [{remoteUser: .remoteUser, workspaceFolder: $wf, customizations: {vscode: {extensions: (.customizations.vscode.extensions // []), settings: (.customizations.vscode.settings // {})}}, postAttachCommand: "bash .devcontainer/scripts/window-title.sh || true"}]'
+l_meta='build -t codeo-dev:codeo-tester-home --label devcontainer.metadata=[{"remoteUser":"dev","workspaceFolder":"/workspaces/codeo-home","customizations":{"vscode":{"extensions":[],"settings":{}}}}] -'
 l_iown='image inspect --format {{index .Config.Labels "codeo.owner"}} codeo-dev:codeo-tester-home'
 l_irepo='image inspect --format {{index .Config.Labels "codeo.repo"}} codeo-dev:codeo-tester-home'
 l_lsha='image inspect --format {{index .Config.Labels "codeo.dockerfile.sha256"}} codeo-dev:codeo-tester-home'
@@ -203,7 +221,7 @@ lines() { printf '%s\n' "$@"; }
 
 usage_errors_exit_2_and_run_no_docker() {
     local args
-    for args in "" "frobnicate" "home --nope" "issue"; do
+    for args in "" "frobnicate" "home --nope" "issue" "open"; do
         cm_setup usage
         # shellcheck disable=SC2086
         cm_run $args
@@ -226,7 +244,7 @@ home_creates_builds_clones_and_starts() {
     cm_setup fresh
     cm_run home
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
-    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_ps" "$l_legacy" "$l_ps" "$l_image" "$l_export" "$l_build" "$l_lsha" "$l_lref" "$l_vol" "$l_run" "$l_chown" "$l_test" "$l_clone" "$l_start")" ]] \
+    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_ps" "$l_legacy" "$l_ps" "$l_image" "$l_export" "$l_build" "$l_jq" "$l_meta" "$l_lsha" "$l_lref" "$l_vol" "$l_run" "$l_chown" "$l_test" "$l_clone" "$l_start")" ]] \
         || fail "calls were: $(cm_calls)"
     [[ "$cm_out" == *"devcontainer-start: ready"* ]] || fail "start script output missing: $cm_out"
 }
@@ -257,7 +275,7 @@ rebuild_removes_the_container_and_keeps_the_volumes() {
     calls=$(cm_calls)
     rm_at=$(printf '%s\n' "$calls" | grep -n '^rm -f codeo-tester-home$' | head -n 1 | cut -d: -f1) || true
     build_at=$(printf '%s\n' "$calls" | grep -n '^build ' | head -n 1 | cut -d: -f1) || true
-    run_at=$(printf '%s\n' "$calls" | grep -n '^run ' | head -n 1 | cut -d: -f1) || true
+    run_at=$(printf '%s\n' "$calls" | grep -n '^run -d ' | head -n 1 | cut -d: -f1) || true
     if [[ -z "$rm_at" || -z "$build_at" || -z "$run_at" ]] || ((build_at > rm_at || rm_at > run_at)); then
         fail "expected build, then rm, then run; calls were: $calls"
     fi
@@ -304,7 +322,7 @@ identity_is_passed_to_the_start_script_only() {
     cm_run home
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
     local want="exec -e GIT_AUTHOR_NAME=Ada O'Neil -e GIT_AUTHOR_EMAIL=ada@example.com $l_start_id"
-    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_ps" "$l_legacy" "$l_ps" "$l_image" "$l_export" "$l_build" "$l_lsha" "$l_lref" "$l_vol" "$l_run" "$l_chown" "$l_test" "$l_clone" "$want")" ]] \
+    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_ps" "$l_legacy" "$l_ps" "$l_image" "$l_export" "$l_build" "$l_jq" "$l_meta" "$l_lsha" "$l_lref" "$l_vol" "$l_run" "$l_chown" "$l_test" "$l_clone" "$want")" ]] \
         || fail "calls were: $(cm_calls)"
     if grep -q GIT_AUTHOR <(cm_calls | grep '^run '); then fail "run carries the identity"; fi
 }
@@ -348,6 +366,8 @@ issue_uses_the_numbered_name_and_the_branch() {
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
     want=$(lines "$l_info" 'inspect --format {{.State.Running}} codeo-tester-113' "$l_ps" 'inspect --format {{.State.Running}} codeo-113' "$l_ps" 'image inspect codeo-dev:codeo-tester-113' \
         "build -f- -o type=local,dest=TMPDIR $url#$b:.devcontainer" "build -t codeo-dev:codeo-tester-113 --label codeo.dockerfile.sha256=$def_sha --label codeo.ref=unknown --label codeo.owner=tester --label codeo.repo=kbajpai/codeo TMPDIR" \
+        'run --rm -i --entrypoint jq codeo-dev:codeo-tester-113 -c --arg wf /workspaces/codeo-113 '"${l_jq#* /workspaces/codeo-home }" \
+        'build -t codeo-dev:codeo-tester-113 --label devcontainer.metadata=[{"remoteUser":"dev","workspaceFolder":"/workspaces/codeo-113","customizations":{"vscode":{"extensions":[],"settings":{}}}}] -' \
         "image inspect --format {{index .Config.Labels \"codeo.dockerfile.sha256\"}} codeo-dev:codeo-tester-113" "image inspect --format {{index .Config.Labels \"codeo.ref\"}} codeo-dev:codeo-tester-113" \
         'volume inspect codeo-tester-113' 'volume ls --format {{.Name}}' "volume create --label codeo.owner=tester --label codeo.repo=kbajpai/codeo --label codeo.branch=$b codeo-tester-113" \
         'run -d --init --name codeo-tester-113 --hostname codeo-tester-113 --memory=4g --label codeo.owner=tester --label codeo.repo=kbajpai/codeo --label codeo.kind=issue -v codeo-tester-113:/workspaces -v codeo-gh-tester:/home/dev/.config/gh -v codeo-git-tester:/home/dev/.config/git -e GIT_CONFIG_GLOBAL=/home/dev/.config/git/config -e CLAUDE_CONFIG_DIR=/workspaces/.claude -e CODEO_CMD_MODE=1 -e CODEO_IMAGE_DOCKERFILE_SHA256= -e CODEO_IMAGE_REF= codeo-dev:codeo-tester-113 sleep infinity' \
@@ -472,6 +492,187 @@ shell_opens_bash_in_the_clone() {
     done
 }
 
+# cm_code: a stub VS Code CLI at $cm_dir/code (CM_CODE): it logs "code <args>" in all and each argument on its own line in code.args.
+cm_code() {
+    CM_CODE="$cm_dir/code"
+    cat >"$CM_CODE" <<'CODE'
+#!/bin/bash
+d=${0%/code}
+echo "code $*" >>"$d/all"
+printf '%s\n' "$@" >>"$d/code.args"
+CODE
+    chmod +x "$CM_CODE"
+}
+
+# cm_hex <string>: the lowercase hex of the string.
+cm_hex() { printf %s "$1" | od -An -v -tx1 | tr -d ' \n'; }
+
+open_attaches_at_the_clone_folder() {
+    cm_setup openrun
+    echo running >"$cm_dir/state"
+    cm_code
+    cm_run open 5
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$(grep -c '^code ' "$cm_dir/all")" == 1 ]] || fail "launches: $(<"$cm_dir/all")"
+    [[ "$(sed -n 1p "$cm_dir/code.args")" == --folder-uri ]] || fail "argument 1 was: $(<"$cm_dir/code.args")"
+    [[ "$(sed -n 2p "$cm_dir/code.args")" == "vscode-remote://attached-container+$(cm_hex '{"containerName":"/codeo-tester-5"}')/workspaces/codeo-5" ]] \
+        || fail "uri was: $(<"$cm_dir/code.args")"
+    [[ "$(wc -l <"$cm_dir/code.args" | tr -d ' ')" == 2 ]] || fail "extra arguments: $(<"$cm_dir/code.args")"
+}
+
+open_starts_a_stopped_container_first() {
+    cm_setup openstopped
+    echo stopped >"$cm_dir/state"
+    cm_code
+    cm_run open 5
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    local s c
+    s=$(grep -n '^start codeo-tester-5$' "$cm_dir/all" | cut -d: -f1)
+    c=$(grep -n '^code ' "$cm_dir/all" | cut -d: -f1)
+    [[ -n "$s" && -n "$c" ]] && ((s < c)) || fail "start did not precede the launch: $(<"$cm_dir/all")"
+}
+
+open_writes_the_window_title_in_the_container() {
+    cm_setup opentitle
+    echo running >"$cm_dir/state"
+    cm_code
+    cm_run open 5
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    grep -qx 'exec -w /workspaces/codeo-5 codeo-tester-5 bash .devcontainer/scripts/window-title.sh' <(cm_calls) || fail "calls were: $(cm_calls)"
+    # a title that cannot be written (no clone) warns and still launches
+    cm_setup opentitlefail
+    echo running >"$cm_dir/state"
+    cm_code
+    STUB_TITLE_RC=1 cm_run open 5
+    ((cm_rc == 0)) || fail "failed title: exited $cm_rc: $cm_err"
+    [[ "$cm_err" == *"window title"* ]] || fail "no warning: $cm_err"
+    grep -q '^code ' "$cm_dir/all" || fail "failed title: no launch"
+}
+
+open_of_a_container_without_metadata_prints_one_rebuild_note() {
+    cm_setup opennometa
+    echo running >"$cm_dir/state"
+    cm_code
+    STUB_META='' cm_run open 5
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$cm_err" == *"codeo issue 5 --rebuild"* && "$cm_err" != *$'\n'*$'\n'* ]] || fail "stderr was: $cm_err"
+    [[ "$(printf '%s\n' "$cm_err" | grep -c 'rebuild')" == 1 ]] || fail "not one note: $cm_err"
+    cm_setup openmeta
+    echo running >"$cm_dir/state"
+    cm_code
+    cm_run open 5
+    [[ "$cm_err" != *rebuild* ]] || fail "a note for a labelled container: $cm_err"
+    cm_setup opennometahome
+    echo running >"$cm_dir/state"
+    cm_code
+    STUB_META='' cm_run open home
+    [[ "$cm_err" == *"codeo home --rebuild"* ]] || fail "home note: $cm_err"
+}
+
+open_over_ssh_without_codeo_ssh_host_stops_in_one_line() {
+    cm_setup opensshnohost
+    echo running >"$cm_dir/state"
+    cm_code
+    CM_SSH_CONN='1.2.3.4 5 6.7.8.9 22' cm_run open 5
+    ((cm_rc == 1)) || fail "exited $cm_rc, not 1"
+    [[ -n "$cm_err" && "$cm_err" != *$'\n'* && "$cm_err" == *CODEO_SSH_HOST* ]] || fail "stderr was: $cm_err"
+    if grep -q '^code ' "$cm_dir/all"; then fail "launched: $(<"$cm_dir/all")"; fi
+}
+
+open_over_ssh_names_the_host_in_the_uri() {
+    cm_setup opensshhost
+    echo running >"$cm_dir/state"
+    cm_code
+    CM_SSH_CONN='1.2.3.4 5 6.7.8.9 22' CM_SSH_HOST=devbox cm_run open 5
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$(sed -n 2p "$cm_dir/code.args")" == "vscode-remote://attached-container+$(cm_hex '{"containerName":"/codeo-tester-5"}')@ssh-remote+devbox/workspaces/codeo-5" ]] \
+        || fail "uri was: $(<"$cm_dir/code.args")"
+}
+
+open_rejects_a_bad_codeo_ssh_host() {
+    local bad n=0
+    for bad in 'a b' 'a/b' 'a@b' 'a+b'; do
+        n=$((n + 1))
+        cm_setup "openbadhost$n"
+        echo running >"$cm_dir/state"
+        cm_code
+        CM_SSH_CONN='1.2.3.4 5 6.7.8.9 22' CM_SSH_HOST=$bad cm_run open 5
+        ((cm_rc == 1)) || fail "'$bad': exited $cm_rc, not 1"
+        [[ -n "$cm_err" && "$cm_err" != *$'\n'* ]] || fail "'$bad': stderr was: $cm_err"
+        if grep -q '^code ' "$cm_dir/all"; then fail "'$bad': launched"; fi
+    done
+}
+
+open_without_a_vscode_cli_prints_the_fallback_and_exits_1() {
+    cm_setup opennocode
+    echo running >"$cm_dir/state"
+    cm_run open 5
+    ((cm_rc == 1)) || fail "exited $cm_rc, not 1"
+    [[ "$cm_err" == *"attach VS Code to codeo-tester-5 and open /workspaces/codeo-5"* ]] || fail "stderr was: $cm_err"
+}
+
+open_of_a_container_whose_label_docker_reports_as_no_value_prints_the_rebuild_note() {
+    cm_setup opennovalue
+    echo running >"$cm_dir/state"
+    cm_code
+    STUB_META='<no value>' cm_run open 5
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$cm_err" == *"codeo issue 5 --rebuild"* ]] || fail "no note for the <no value> label: $cm_err"
+}
+
+open_with_a_bad_codeo_ssh_host_starts_nothing_and_records_nothing() {
+    cm_setup openbadhoststopped
+    echo stopped >"$cm_dir/state"
+    cm_code
+    CM_SSH_CONN='1.2.3.4 5 6.7.8.9 22' CM_SSH_HOST='a b' cm_run open 5
+    ((cm_rc == 1)) || fail "exited $cm_rc, not 1"
+    if grep -q '^start ' "$cm_dir/all"; then fail "started the container: $(<"$cm_dir/all")"; fi
+    [[ -z "$(cm_calls)" ]] || fail "called docker: $(cm_calls)"
+}
+
+open_over_ssh_with_no_vscode_cli_prints_the_fallback_not_the_host_demand() {
+    cm_setup opensshnocode
+    echo running >"$cm_dir/state"
+    CM_SSH_CONN='1.2.3.4 5 6.7.8.9 22' cm_run open 5
+    ((cm_rc == 1)) || fail "exited $cm_rc, not 1"
+    [[ "$cm_err" == *"attach VS Code to codeo-tester-5 and open /workspaces/codeo-5"* && "$cm_err" != *CODEO_SSH_HOST* ]] || fail "stderr was: $cm_err"
+}
+
+open_with_a_codeo_code_that_is_not_a_program_prints_the_fallback() {
+    cm_setup opennotprogram
+    echo running >"$cm_dir/state"
+    CM_CODE="$cm_dir/no-such-code" cm_run open 5
+    ((cm_rc == 1)) || fail "exited $cm_rc, not 1"
+    [[ "$cm_err" == *"attach VS Code to codeo-tester-5 and open /workspaces/codeo-5"* ]] || fail "stderr was: $cm_err"
+}
+
+open_runs_a_codeo_code_path_with_spaces_quoted() {
+    cm_setup openspaces
+    echo running >"$cm_dir/state"
+    mkdir -p "$cm_dir/with space"
+    cm_code
+    mv "$cm_dir/code" "$cm_dir/with space/code"
+    sed -i "s#^d=.*#d=$cm_dir#" "$cm_dir/with space/code"
+    CM_CODE="$cm_dir/with space/code"
+    cm_run open 5
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$(sed -n 1p "$cm_dir/code.args")" == --folder-uri ]] || fail "not launched: $(<"$cm_dir/all")"
+}
+
+open_of_a_missing_container_names_the_create_command() {
+    cm_setup openmissing
+    cm_code
+    cm_run open 5
+    ((cm_rc == 1)) || fail "exited $cm_rc, not 1"
+    [[ -n "$cm_err" && "$cm_err" != *$'\n'* && "$cm_err" == *"no container codeo-tester-5: create it with 'bash codeo-container.sh issue 5 <branch>'"* ]] || fail "stderr was: $cm_err"
+    if grep -q '^code ' "$cm_dir/all"; then fail "launched"; fi
+    cm_setup openmissinghome
+    cm_code
+    cm_run open home
+    ((cm_rc == 1)) || fail "home exited $cm_rc, not 1"
+    [[ "$cm_err" == *"create it with 'bash codeo-container.sh home'"* ]] || fail "home stderr was: $cm_err"
+}
+
 shell_starts_a_stopped_container_first() {
     cm_setup shellstopped
     echo stopped >"$cm_dir/state"
@@ -590,8 +791,8 @@ issue_records_the_rows_after_the_container_is_made() {
         'track add 152 container codeo-tester-152' 'track add 152 volume codeo-tester-152')" ]] || fail "tracker calls: $all"
     local c_at b_at r_at x_at a_at
     c_at=$(printf '%s\n' "$all" | grep -n '^track confirm' | cut -d: -f1)
-    b_at=$(printf '%s\n' "$all" | grep -n '^build -t ' | cut -d: -f1)
-    r_at=$(printf '%s\n' "$all" | grep -n '^run ' | cut -d: -f1)
+    b_at=$(printf '%s\n' "$all" | grep -n '^build -t ' | head -n1 | cut -d: -f1)
+    r_at=$(printf '%s\n' "$all" | grep -n '^run -d ' | cut -d: -f1)
     x_at=$(printf '%s\n' "$all" | grep -n '^exec -u root' | cut -d: -f1)
     a_at=$(printf '%s\n' "$all" | grep -n '^track add 152 image' | cut -d: -f1)
     ((c_at < b_at && b_at < r_at && r_at < x_at && x_at < a_at)) || fail "order was: $all"
@@ -642,7 +843,7 @@ rebuild_own_container_does_not_prompt() {
     local all rm_at b_at
     all=$(cm_all)
     rm_at=$(printf '%s\n' "$all" | grep -n '^rm -f codeo-tester-152' | cut -d: -f1)
-    b_at=$(printf '%s\n' "$all" | grep -n '^build -t ' | cut -d: -f1)
+    b_at=$(printf '%s\n' "$all" | grep -n '^build -t ' | head -n1 | cut -d: -f1)
     if [[ -z "$rm_at" || -z "$b_at" ]] || ((b_at > rm_at)); then fail "no build then rm -f: $all"; fi
 }
 
@@ -856,7 +1057,7 @@ home_says_the_remote_when_there_is_no_local_checkout() {
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
     [[ "$cm_err" == *"codeo-container: building codeo-dev:codeo-tester-home from $url#main:.devcontainer (the remote: no local checkout)"* ]] \
         || fail "stderr was: $cm_err"
-    [[ "$(cm_calls | grep '^build -t ')" == "$l_build" ]] || fail "calls were: $(cm_calls)"
+    [[ "$(cm_calls | grep '^build -t .*--label codeo\.')" == "$l_build" ]] || fail "calls were: $(cm_calls)"
 }
 
 home_builds_from_the_dockerfile_beside_the_script() {
@@ -867,13 +1068,13 @@ home_builds_from_the_dockerfile_beside_the_script() {
     GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 XDG_CONFIG_HOME=/dev/null git -C "$cm_dir" init -q -b main
     cm_run home
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
-    [[ "$(cm_calls | grep '^build -t ')" == "build -t codeo-dev:codeo-tester-home $(cm_labels "$cm_dir/s/Dockerfile" unknown) $cm_dir/s" ]] || fail "calls were: $(cm_calls)"
+    [[ "$(cm_calls | grep '^build -t .*--label codeo\.')" == "build -t codeo-dev:codeo-tester-home $(cm_labels "$cm_dir/s/Dockerfile" unknown) $cm_dir/s" ]] || fail "calls were: $(cm_calls)"
     [[ "$cm_err" == *"codeo-container: building codeo-dev:codeo-tester-home from $cm_dir/s (the local checkout)"* ]] || fail "stderr was: $cm_err"
     printf 'FROM scratch\nRUN true\n' >"$cm_dir/s/Dockerfile"
     : >"$cm_dir/calls"
     cm_run home --rebuild
     ((cm_rc == 0)) || fail "rebuild exited $cm_rc: $cm_err"
-    [[ "$(cm_calls | grep '^build -t ')" == "build -t codeo-dev:codeo-tester-home $(cm_labels "$cm_dir/s/Dockerfile" unknown) $cm_dir/s" ]] || fail "rebuild calls were: $(cm_calls)"
+    [[ "$(cm_calls | grep '^build -t .*--label codeo\.')" == "build -t codeo-dev:codeo-tester-home $(cm_labels "$cm_dir/s/Dockerfile" unknown) $cm_dir/s" ]] || fail "rebuild calls were: $(cm_calls)"
 }
 
 codeo_checkout_names_the_clone() {
@@ -882,7 +1083,7 @@ codeo_checkout_names_the_clone() {
     cm_local_clone main
     CM_CHECKOUT="$cm_dir/checkout" cm_run home
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
-    [[ "$(cm_calls | grep '^build -t ')" == "build -t codeo-dev:codeo-tester-home $(cm_labels "$cm_dir/checkout/.devcontainer/Dockerfile" unknown) $cm_dir/checkout/.devcontainer" ]] || fail "calls were: $(cm_calls)"
+    [[ "$(cm_calls | grep '^build -t .*--label codeo\.')" == "build -t codeo-dev:codeo-tester-home $(cm_labels "$cm_dir/checkout/.devcontainer/Dockerfile" unknown) $cm_dir/checkout/.devcontainer" ]] || fail "calls were: $(cm_calls)"
     [[ "$cm_err" == *"(the local checkout)"* ]] || fail "stderr was: $cm_err"
 }
 
@@ -893,7 +1094,7 @@ codeo_context_wins_over_a_local_checkout() {
     echo 'FROM scratch' >"$cm_dir/s/Dockerfile"
     CM_CONTEXT=/x CM_CHECKOUT="$cm_dir/checkout" cm_run home
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
-    [[ "$(cm_calls | grep '^build -t ')" == "build -t codeo-dev:codeo-tester-home --label codeo.ref=unknown --label codeo.owner=tester --label codeo.repo=kbajpai/codeo /x" ]] || fail "calls were: $(cm_calls)"
+    [[ "$(cm_calls | grep '^build -t .*--label codeo\.')" == "build -t codeo-dev:codeo-tester-home --label codeo.ref=unknown --label codeo.owner=tester --label codeo.repo=kbajpai/codeo /x" ]] || fail "calls were: $(cm_calls)"
     [[ "$cm_err" == *"building codeo-dev:codeo-tester-home from /x (CODEO_CONTEXT)"* ]] || fail "stderr was: $cm_err"
 }
 
@@ -903,7 +1104,7 @@ an_explicit_repo_url_skips_the_local_checkout() {
     echo 'FROM scratch' >"$cm_dir/s/Dockerfile"
     CM_REPO=https://example.com/r.git cm_run home
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
-    [[ "$(cm_calls | grep '^build -t ')" == "build -t codeo-dev:codeo-tester-home --label codeo.dockerfile.sha256=$def_sha --label codeo.ref=unknown --label codeo.owner=tester --label codeo.repo=example.com/r TMPDIR" ]] || fail "calls were: $(cm_calls)"
+    [[ "$(cm_calls | grep '^build -t .*--label codeo\.')" == "build -t codeo-dev:codeo-tester-home --label codeo.dockerfile.sha256=$def_sha --label codeo.ref=unknown --label codeo.owner=tester --label codeo.repo=example.com/r TMPDIR" ]] || fail "calls were: $(cm_calls)"
     [[ "$cm_err" == *"(the remote: CODEO_REPO_URL is set)"* ]] || fail "stderr was: $cm_err"
 }
 
@@ -913,14 +1114,14 @@ issue_builds_locally_only_on_the_checkouts_branch() {
     cm_local_clone feat/1
     CM_CHECKOUT="$cm_dir/checkout" cm_run issue 1 feat/1
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
-    [[ "$(cm_calls | grep '^build -t ')" == "build -t codeo-dev:codeo-tester-1 $(cm_labels "$cm_dir/checkout/.devcontainer/Dockerfile" unknown) $cm_dir/checkout/.devcontainer" ]] || fail "same branch calls were: $(cm_calls)"
+    [[ "$(cm_calls | grep '^build -t .*--label codeo\.')" == "build -t codeo-dev:codeo-tester-1 $(cm_labels "$cm_dir/checkout/.devcontainer/Dockerfile" unknown) $cm_dir/checkout/.devcontainer" ]] || fail "same branch calls were: $(cm_calls)"
     [[ "$cm_err" == *"(the local checkout)"* ]] || fail "same branch stderr was: $cm_err"
     cm_setup issuebranch2
     cm_with_git
     cm_local_clone feat/1
     CM_CHECKOUT="$cm_dir/checkout" cm_run issue 1 feat/2
     ((cm_rc == 0)) || fail "other exited $cm_rc: $cm_err"
-    [[ "$(cm_calls | grep '^build -t ')" == "build -t codeo-dev:codeo-tester-1 --label codeo.dockerfile.sha256=$def_sha --label codeo.ref=unknown --label codeo.owner=tester --label codeo.repo=kbajpai/codeo TMPDIR" ]] || fail "other branch calls were: $(cm_calls)"
+    [[ "$(cm_calls | grep '^build -t .*--label codeo\.')" == "build -t codeo-dev:codeo-tester-1 --label codeo.dockerfile.sha256=$def_sha --label codeo.ref=unknown --label codeo.owner=tester --label codeo.repo=kbajpai/codeo TMPDIR" ]] || fail "other branch calls were: $(cm_calls)"
     [[ "$cm_err" == *"from $url#feat/2:.devcontainer (the remote branch feat/2: the local checkout is on feat/1)"* ]] || fail "stderr was: $cm_err"
 }
 
@@ -937,7 +1138,7 @@ home_off_the_base_branch_builds_from_the_remote() {
     cm_local_clone pr-branch
     CM_CONTEXT="$cm_dir/checkout/.devcontainer" CM_CHECKOUT="$cm_dir/checkout" cm_run home
     ((cm_rc == 0)) || fail "context exited $cm_rc: $cm_err"
-    [[ "$(cm_calls | grep '^build -t ')" == *" $cm_dir/checkout/.devcontainer" ]] || fail "context calls were: $(cm_calls)"
+    [[ "$(cm_calls | grep '^build -t .*--label codeo\.')" == *" $cm_dir/checkout/.devcontainer" ]] || fail "context calls were: $(cm_calls)"
     [[ "$cm_err" == *"(CODEO_CONTEXT)"* ]] || fail "context stderr was: $cm_err"
 }
 
@@ -982,7 +1183,7 @@ a_checkout_path_with_a_space_builds_locally() {
     cm_local_clone main "$cm_dir/my clone"
     CM_CHECKOUT="$cm_dir/my clone" cm_run home
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
-    [[ "$(cm_calls | grep '^build -t ')" == *" $cm_dir/my clone/.devcontainer" ]] || fail "calls were: $(cm_calls)"
+    [[ "$(cm_calls | grep '^build -t .*--label codeo\.')" == *" $cm_dir/my clone/.devcontainer" ]] || fail "calls were: $(cm_calls)"
     [[ "$cm_err" == *"(the local checkout)"* ]] || fail "stderr was: $cm_err"
 }
 
@@ -1029,7 +1230,7 @@ build_labels_the_image_with_the_dockerfile_hash_and_ref() {
     local sha head
     sha=$(cm_sha "$cm_dir/checkout/.devcontainer/Dockerfile")
     head=$(cm_head "$cm_dir/checkout")
-    [[ "$(cm_calls | grep '^build -t ')" == "build -t codeo-dev:codeo-tester-home --label codeo.dockerfile.sha256=$sha --label codeo.ref=$head --label codeo.owner=tester --label codeo.repo=kbajpai/codeo $cm_dir/checkout/.devcontainer" ]] \
+    [[ "$(cm_calls | grep '^build -t .*--label codeo\.')" == "build -t codeo-dev:codeo-tester-home --label codeo.dockerfile.sha256=$sha --label codeo.ref=$head --label codeo.owner=tester --label codeo.repo=kbajpai/codeo $cm_dir/checkout/.devcontainer" ]] \
         || fail "calls were: $(cm_calls)"
     [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || fail "the hash is not 64 hex: $sha"
 }
@@ -1058,8 +1259,8 @@ dirty_checkout_appends_dirty() {
     local head sha
     head=$(cm_head "$cm_dir/checkout")
     sha=$(cm_sha "$cm_dir/checkout/.devcontainer/Dockerfile")
-    [[ "$(cm_calls | grep '^build -t ')" == *"--label codeo.ref=$head-dirty "* ]] || fail "calls were: $(cm_calls)"
-    [[ "$(cm_calls | grep '^build -t ')" == *"--label codeo.dockerfile.sha256=$sha "* ]] || fail "the hash is not of the edited file: $(cm_calls)"
+    [[ "$(cm_calls | grep '^build -t .*--label codeo\.')" == *"--label codeo.ref=$head-dirty "* ]] || fail "calls were: $(cm_calls)"
+    [[ "$(cm_calls | grep '^build -t .*--label codeo\.')" == *"--label codeo.dockerfile.sha256=$sha "* ]] || fail "the hash is not of the edited file: $(cm_calls)"
     [[ "$cm_err" == *"built from ${head:0:12}-dirty, Dockerfile ${sha:0:12}"* ]] || fail "stderr was: $cm_err"
 }
 
@@ -1097,7 +1298,7 @@ remote_build_exports_then_builds_from_the_export() {
     local sha head
     sha=$(cm_sha "$cm_dir/remote-dockerfile")
     head=$(cm_head "$cm_dir/remote")
-    [[ "$(cm_calls | grep '^build ')" == "$(lines "build -f- -o type=local,dest=TMPDIR $cm_remote_url#main:.devcontainer" \
+    [[ "$(cm_calls | grep '^build ' | grep -v devcontainer.metadata)" == "$(lines "build -f- -o type=local,dest=TMPDIR $cm_remote_url#main:.devcontainer" \
         "build -t codeo-dev:codeo-tester-home --label codeo.dockerfile.sha256=$sha --label codeo.ref=$head --label codeo.owner=tester --label codeo.repo=$cm_remote_id TMPDIR")" ]] \
         || fail "calls were: $(cm_calls)"
     [[ "$(<"$cm_dir/export-stdin")" == $'FROM scratch\nCOPY . /' ]] || fail "the export Dockerfile was: $(<"$cm_dir/export-stdin")"
@@ -1113,7 +1314,7 @@ failed_export_builds_from_the_remote_with_the_ref_label_only() {
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
     local head
     head=$(cm_head "$cm_dir/remote")
-    [[ "$(cm_calls | grep '^build -t ')" == "build -t codeo-dev:codeo-tester-home --label codeo.ref=$head --label codeo.owner=tester --label codeo.repo=$cm_remote_id $cm_remote_url#main:.devcontainer" ]] \
+    [[ "$(cm_calls | grep '^build -t .*--label codeo\.')" == "build -t codeo-dev:codeo-tester-home --label codeo.ref=$head --label codeo.owner=tester --label codeo.repo=$cm_remote_id $cm_remote_url#main:.devcontainer" ]] \
         || fail "calls were: $(cm_calls)"
     [[ "$cm_err" == *"codeo-container: note: could not fetch $cm_remote_url#main:.devcontainer"*"building from the remote, the image will carry no Dockerfile hash"* ]] \
         || fail "no note: $cm_err"
@@ -1128,7 +1329,7 @@ codeo_context_directory_outside_git_records_ref_unknown() {
     printf 'FROM scratch\n' >"$cm_dir/ctx/Dockerfile"
     CM_CONTEXT="$cm_dir/ctx" cm_run home
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
-    [[ "$(cm_calls | grep '^build -t ')" == "build -t codeo-dev:codeo-tester-home $(cm_labels "$cm_dir/ctx/Dockerfile" unknown) $cm_dir/ctx" ]] \
+    [[ "$(cm_calls | grep '^build -t .*--label codeo\.')" == "build -t codeo-dev:codeo-tester-home $(cm_labels "$cm_dir/ctx/Dockerfile" unknown) $cm_dir/ctx" ]] \
         || fail "calls were: $(cm_calls)"
     [[ "$cm_err" == *"built from unknown, Dockerfile $(cm_sha "$cm_dir/ctx/Dockerfile" | cut -c1-12)"* ]] || fail "stderr was: $cm_err"
 }
@@ -1183,7 +1384,7 @@ remote_ref_runs_git_with_prompts_off() {
     CM_REPO=https://example.com/r.git cm_run home
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
     [[ "$(<"$cm_dir/git-env")" == "0|ssh -oBatchMode=yes" ]] || fail "git-env was: $(<"$cm_dir/git-env")"
-    [[ "$(cm_calls | grep '^build -t ')" == *"--label codeo.ref=0123456789abcdef0123456789abcdef01234567"* ]] || fail "calls were: $(cm_calls)"
+    [[ "$(cm_calls | grep '^build -t .*--label codeo\.')" == *"--label codeo.ref=0123456789abcdef0123456789abcdef01234567"* ]] || fail "calls were: $(cm_calls)"
 }
 
 remote_ref_keeps_the_engineers_ssh_command() {
@@ -1225,7 +1426,7 @@ an_export_without_a_dockerfile_builds_from_the_remote() {
     cm_setup nodockerfile
     STUB_EXPORT_NO_DOCKERFILE=1 cm_run home
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
-    [[ "$(cm_calls | grep '^build -t ')" == "build -t codeo-dev:codeo-tester-home --label codeo.ref=unknown --label codeo.owner=tester --label codeo.repo=kbajpai/codeo $url#main:.devcontainer" ]] \
+    [[ "$(cm_calls | grep '^build -t .*--label codeo\.')" == "build -t codeo-dev:codeo-tester-home --label codeo.ref=unknown --label codeo.owner=tester --label codeo.repo=kbajpai/codeo $url#main:.devcontainer" ]] \
         || fail "calls were: $(cm_calls)"
     [[ "$cm_err" == *"codeo-container: note: the fetched $url#main:.devcontainer holds no Dockerfile (a .dockerignore may exclude it); building from the remote, the image will carry no Dockerfile hash"* ]] \
         || fail "no note: $cm_err"
@@ -1251,10 +1452,50 @@ remote_ref_leaves_git_ssh_alone() {
     CM_GIT_SSH=/opt/myssh CM_REPO=https://example.com/r.git cm_run home
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
     [[ "$(<"$cm_dir/git-env")" == "0|unset" ]] || fail "git-env was: $(<"$cm_dir/git-env")"
-    [[ "$(cm_calls | grep '^build -t ')" == *"--label codeo.ref=0123456789abcdef0123456789abcdef01234567"* ]] || fail "calls were: $(cm_calls)"
+    [[ "$(cm_calls | grep '^build -t .*--label codeo\.')" == *"--label codeo.ref=0123456789abcdef0123456789abcdef01234567"* ]] || fail "calls were: $(cm_calls)"
+}
+
+build_adds_the_devcontainer_metadata_label() {
+    cm_setup meta
+    cm_run issue 5 feat/x
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    local calls label_at build_at run_at
+    calls=$(cm_calls)
+    build_at=$(printf '%s\n' "$calls" | grep -n '^build -t .*--label codeo\.' | head -n1 | cut -d: -f1)
+    label_at=$(printf '%s\n' "$calls" | grep -n '^build -t .*--label devcontainer.metadata=' | head -n1 | cut -d: -f1)
+    run_at=$(printf '%s\n' "$calls" | grep -n '^run -d ' | head -n1 | cut -d: -f1)
+    if [[ -z "$label_at" || -z "$build_at" || -z "$run_at" ]] || ((label_at <= build_at || label_at >= run_at)); then fail "no label build between build and run: $calls"; fi
+    [[ "$calls" == *'--label devcontainer.metadata=[{"remoteUser":"dev","workspaceFolder":"/workspaces/codeo-5"'* ]] || fail "label was wrong: $calls"
+    [[ "$calls" == *'run --rm -i --entrypoint jq codeo-dev:codeo-tester-5 -c --arg wf /workspaces/codeo-5 '* ]] || fail "no jq run: $calls"
+    [[ "$cm_err" != *"note: no devcontainer.metadata"* ]] || fail "unexpected note: $cm_err"
+}
+
+metadata_is_skipped_with_one_note_when_jq_fails() {
+    cm_setup metafail
+    STUB_JQ_RC=5 cm_run issue 5 feat/x
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$(cm_calls)" != *"--label devcontainer.metadata="* ]] || fail "a label was built: $(cm_calls)"
+    [[ "$(printf '%s\n' "$cm_err" | grep -c 'note: no devcontainer.metadata')" == 1 ]] || fail "not one note: $cm_err"
+    [[ "$cm_err" == *"plain JSON"* ]] || fail "note text: $cm_err"
+    [[ "$cm_err" != *"arrive only after a rebuild"* ]] || fail "note still advises a rebuild alone: $cm_err"
+    cm_setup metamissing
+    STUB_EXPORT_NO_DEVCONTAINER=1 cm_run issue 5 feat/x
+    ((cm_rc == 0)) || fail "missing file exited $cm_rc: $cm_err"
+    [[ "$(cm_calls)" != *"--entrypoint jq"* ]] || fail "jq ran without a file: $(cm_calls)"
+    [[ "$(printf '%s\n' "$cm_err" | grep -c 'note: no devcontainer.metadata')" == 1 ]] || fail "not one note (missing file): $cm_err"
+}
+
+a_reused_image_is_not_rebuilt_for_metadata() {
+    cm_setup metareuse
+    STUB_IMAGE=present cm_run home
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$(cm_calls)" != *"devcontainer.metadata"* && "$(cm_calls)" != *"--entrypoint jq"* ]] || fail "calls were: $(cm_calls)"
 }
 
 cases=(
+    build_adds_the_devcontainer_metadata_label
+    metadata_is_skipped_with_one_note_when_jq_fails
+    a_reused_image_is_not_rebuilt_for_metadata
     an_interrupted_build_leaves_no_export_directory
     a_failed_final_build_keeps_its_status_and_cleans_up
     an_export_without_a_dockerfile_builds_from_the_remote
@@ -1262,6 +1503,20 @@ cases=(
     remote_ref_leaves_git_ssh_alone
     shell_opens_bash_in_the_clone
     shell_starts_a_stopped_container_first
+    open_attaches_at_the_clone_folder
+    open_starts_a_stopped_container_first
+    open_writes_the_window_title_in_the_container
+    open_of_a_container_without_metadata_prints_one_rebuild_note
+    open_over_ssh_without_codeo_ssh_host_stops_in_one_line
+    open_over_ssh_names_the_host_in_the_uri
+    open_rejects_a_bad_codeo_ssh_host
+    open_without_a_vscode_cli_prints_the_fallback_and_exits_1
+    open_of_a_container_whose_label_docker_reports_as_no_value_prints_the_rebuild_note
+    open_with_a_bad_codeo_ssh_host_starts_nothing_and_records_nothing
+    open_over_ssh_with_no_vscode_cli_prints_the_fallback_not_the_host_demand
+    open_with_a_codeo_code_that_is_not_a_program_prints_the_fallback
+    open_runs_a_codeo_code_path_with_spaces_quoted
+    open_of_a_missing_container_names_the_create_command
     shell_on_a_missing_container_names_the_command_that_creates_it
     shell_rejects_anything_but_home_or_a_number
     usage_errors_exit_2_and_run_no_docker

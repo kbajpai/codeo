@@ -18,6 +18,7 @@
     "vscode": {
       "extensions": [
         "anthropic.claude-code",
+        "Google.google-antigravity",
         "bierner.markdown-mermaid"
       ],
       "settings": {
