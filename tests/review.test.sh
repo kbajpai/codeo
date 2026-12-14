@@ -1878,11 +1878,12 @@ run_unusable_output_redacts_every_credential_form() {
 run_unusable_output_redacts_before_it_cuts() {
     local repo work log out err line
     agy_repo
-    line="$(printf 'x%.0s' $(seq 1 285))ghp_$(printf 'A%.0s' $(seq 1 30))"
+    # A refresh token needs 20 or more token characters to match; the cut at 300 would leave 11 of its 25.
+    line="$(printf 'x%.0s' $(seq 1 285)) 1//ABCDEFGHIJKLMNOPQRSTUVWXY"
     unusable_case '{"status":"SUCCESS","response":""}' "$line"
     assert_eq exit 14 "$rc"
-    [[ "$err" != *ghp_* ]] || assert_eq no-prefix absent "$err"
-    [[ "$err" != *AAAAA* ]] || assert_eq no-fragment absent "$err"
+    [[ "$err" != *"1//"* ]] || assert_eq no-prefix absent "$err"
+    [[ "$err" != *ABCDEFGHIJ* ]] || assert_eq no-fragment absent "$err"
 }
 
 run_unusable_output_rewrites_only_the_home_directory() {
