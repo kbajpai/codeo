@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is done and the verdict is clear: nothing blocking, six non-blocking findings (F1-F6). Q1 (overlap with #379) is answered. Next: `/codeo:close`.
+Round 2 is done and the verdict is clear: nothing blocking. Round 1's non-blocking findings F1-F6 stand, and round 2 adds F7 and F8, also non-blocking. The CI failure that sent the branch back (round 1's test depended on SIGPIPE) is fixed by `c2cfafa`. No question is open. Next: `/codeo:close`.
 
 ## Questions
 
@@ -78,7 +78,57 @@ An independent review on opus (no invariants file and no further overlay rules a
 
 **Verdict: clear — forward to `/codeo:close`.**
 
+### Round 2 — 2026-12-14
+
+Graded base: 80595bbcbd5116682f97887c9a71d3a03d960b38
+
+Behind: merged 1 commit(s) from origin/main before grading
+
+`sync-main.sh --abort-on-conflict` exit 0: `sync-main: merged origin/main (1 commit(s))`; `sync-main: also changed on main: docs/troubleshooting.md` (80595bb, #424, `open home` added to the `codeo-container:` prefix list in the `cannot tell who you are` entry). Re-checked: that is a different entry from ours, and the section header still reads `(44 entries)`; our unusable-output entry (line 246) is intact and this branch adds no entry. `overlap.sh 373` printed nothing, exit 0. `overlap.sh --outside 373` printed `tests/agy-roles.test.sh`, `tests/fixtures/wiki-lib.sh`, `tests/review-wiki.test.sh` (round 1's F6, unchanged: plan.md has no `### Round 2`, so non-blocking). This round answers close.md round 2 (PR #426 CI failure) and implement.md round 2 (`c2cfafa`).
+
+#### Commands and output
+
+- `scope.sh origin/main HEAD`: `changelog.d/373.md` listed, `suite.shell=true`. No environment configured: no step 9, no lease.
+- Build (`true`): exit 0.
+- Full suite `bash tests/run.sh`: `all cases passed`, `rc=0`. No `/tmp/codeo-agy-unusable.*` left behind (count 0).
+- Not in this pass's own runs but reproduced by the reviewer: `tests/review.test.sh` and `review-docs`, `review-wiki`, `agy-roles` pass with SIGPIPE ignored (`trap -p` printed `trap -- '' SIGPIPE`); `tools/shellcheck.sh` exit 0.
+- Overlay rules (`qc invariants-extra`, `qc wiki-rules`): none (exit 3); no invariants file configured.
+
+#### Acceptance criteria
+
+| # | Criterion | Settled by | Verdict |
+|---|---|---|---|
+| 1 | exit 0, no `structured_output`, non-empty `.denied_actions`: the denied action(s) are in the stderr message | `run_unusable_output_names_the_denied_actions`, `…survives_odd_denied_actions` | met |
+| 2 | exit 14 keeps a redacted log and prints its path on stderr | `run_unusable_output_keeps_a_redacted_log` (one log, mode `-rw-------`, line ends `; log: <path>`), `…bounds_the_log`, `…keeps_the_log_when_sigpipe_is_ignored`, `…without_a_writable_log_still_exits_14`, `…without_a_complete_log_is_not_kept` | met |
+| 3 | secrets redacted before the log and before the stderr detail | `…redacts_every_credential_form`, `…redacts_before_it_cuts`, `…rewrites_only_the_home_directory`, `review_redaction_keeps_the_codeo_track_rules` | met |
+| 4 | successful runs leave no log | `run_other_endings_leave_no_log` (ok, 10, 11, 12, 13, status error, 15 each leave an empty `TMPDIR`) | met |
+| 5 | `tests/review.test.sh` covers the four cases | the cases above, all in `tests/review.test.sh` and all in its `for c in …` list | met |
+| 6 | `docs/review-engine.md` and `docs/troubleshooting.md` document the log and auto-denied tools | `docs/review-engine.md` lines 180-205 (the exit-14 line and log, plan-mode auto-denial, the log never sent anywhere); `docs/troubleshooting.md` lines 246-250 | met |
+
+The CI failure that sent the branch back: `run_unusable_output_bounds_the_log` failed on `shard 4/6` because `log_stream` piped into `head -c`, and under GitHub Actions SIGPIPE is ignored, so the writer returned 1 and the log was dropped. `c2cfafa` cuts with a bash substring under `LC_ALL=C` and no longer pipes into an early-closing reader; the new case `run_unusable_output_keeps_the_log_when_sigpipe_is_ignored` pins it. The reviewer re-ran the suite with SIGPIPE ignored and it passes. close.md's `macos` failures (`serve-portable.test.sh`, `cmd-mode.test.sh`) are not in this diff and fail on main too; not a finding against this change.
+
+#### Documentation check
+
+The two pages the plan named say what the code does: the exit-14 line, the five-action cap with `and N more`, `log: not kept (<why>)`, the mode-600 `codeo-agy-unusable.XXXXXX` file in `${TMPDIR:-/tmp}`, the 65536-byte per-stream cut, and that codeo never deletes the log. No issue number, "now" or "no longer" in the new text. The merged #424 edit does not touch our entry. No diagram involved.
+
+#### Review
+
+Independent review by opus (no agy cue): no Critical, no Important. Verdict quoted in plain text: ready to merge. It verified the byte-exact cut on multibyte text and that nothing on the exit-14 path pipes into an early-closing reader. Two minors, below.
+
+#### Findings
+
+All non-blocking, and none sends the change back.
+
+- F1-F6 from round 1 stand as recorded there (F1 redaction coverage beyond `codeo-track.sh` parity, F2 a signal mid-write leaves a log, F3 `Authorization` blanks a JSON line, F4 `$HOME` escape on macOS `sed`, F5 whole stream in memory, F6 three files outside the footprint).
+- F7 (non-blocking, `/codeo:implement`'s): one `Authorization:` in agy's one-line JSON stdout blanks the rest of that line in the log, `denied_actions` included, which `docs/troubleshooting.md:250` tells the reader to read there; a 40-hex string such as a commit id also becomes `<redacted>`. It over-redacts (the safe side) and the stderr line still names the denied actions. This is F3 seen from the doc's promise: a doc caveat or per-field rules would close it. Evidence: reviewer's reproduction on `log_stream`.
+- F8 (non-blocking, `/codeo:plan`'s if filed, outside this diff): `tests/mac-check.sh:25` does not list `review.test.sh`, so `redact_credentials` and the `$HOME` escape never run under BSD tools in CI (this is F4's evidence gap). Any failure there is graceful: `log_stream` fails and the line says `log: not kept (…)`, with nothing unredacted written.
+
+Everything round 1 promised for `/codeo:triage` still stands. No issue filed by this pass.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-14 — Q1 raised (overlap with #379) · cost: codeo 1.1.1 · 1m · opus-5-5 333k in + 1.1M cached / 3k out · time: model 0m26s · tools 0m15s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m41s · on linux-x86_64
 - 2026-12-14 — round 1: build exit 0, full suite passed, six non-blocking findings, verdict clear · cost: codeo 1.1.1 · 11m · opus-5-5 420k in + 2.5M cached / 21k out · sonnet-5-5 200k in + 4.8M cached / 16k out · time: model 8m29s · tools 2m08s · network 0m00s · engineer 0m43s · idle 0m00s · wall 11m20s · on linux-x86_64
+- 2026-12-14 — round 2: merged origin/main (#424), build exit 0, full suite passed, opus review clean, verdict clear · cost: codeo 1.1.1 · 10m · opus-5-5 628k in + 2.7M cached / 22k out · sonnet-5-5 195k in + 662k cached / 4k out · time: model 10m02s · tools 0m11s · network 0m00s · engineer 0m00s · idle 0m00s · wall 10m13s · on linux-x86_64
