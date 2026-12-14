@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 10
+# codeo-template: 12
 # Records an issue's branch, containers, images, volumes and sandboxes, and their removal, in ONE
 # comment on the issue (found by its hidden marker, created once, then edited). Bash 3.2 and
 # macOS portable; needs only `gh` (api, --paginate, --jq, -F body=@file, -X PATCH, -X DELETE), `hostname`,
@@ -197,25 +197,40 @@ gh_call() {
     return $rc
 }
 
+# redact_credentials: standard input to standard output, each credential replaced by `<redacted>`. The one place the
+# rules live; it reads no variable and writes nothing else. The rules run in this order: GitHub token prefixes; the word
+# after `Bearer`; everything after an `Authorization` header name (a quote or spaces may come before the colon, a quote
+# after it) to the end of the line, a `Bearer`, `Basic` or `token` scheme word kept, except when the name occurs once on
+# the line and its tail is three or more lowercase words (prose) whose first is not `bearer`, `basic` or `token`; 20 or
+# more token characters after `token` and a space, `=`, `:` or quote that do not start like a path; the userinfo of a
+# URL, up to the last `@` before the first `/` or, when a `:` comes first, before the next space; 40 or more hex digits.
+# Keywords match in any case.
+redact_credentials() {
+    sed -E '
+        s/(ghp_|gho_|ghu_|ghs_|ghr_|github_pat_)[A-Za-z0-9_]*/<redacted>/g
+        s/([Bb][Ee][Aa][Rr][Ee][Rr]) +[^ ]+/\1 <redacted>/g
+        /[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn].*[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn]/b header
+        /[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn] ?: ?(bearer|basic|token) /b header
+        /[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn] ?: ?([a-z]+ +){2,}[a-z]+( \(HTTP [0-9]{3}\))?$/b rest
+        :header
+        s/([Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn]["'"'"']? *: *["'"'"']?)(([Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc]|[Tt][Oo][Kk][Ee][Nn]) +)?[^ ].*/\1\2<redacted>/
+        :rest
+        s#([Tt][Oo][Kk][Ee][Nn])([ =:"'"'"']+)[A-Za-z0-9_+-][A-Za-z0-9_.~+/=-]{19,}#\1\2<redacted>#g
+        s#://[^/ ]*(:[^ ]*)?@#://<redacted>@#g
+        s/[0-9A-Fa-f]{40,}/<redacted>/g'
+}
+
 # gh_cause [write]: print ` (gh: <cause>)` for the last failed gh_call, or nothing. The first line only, one leading
-# `gh: ` dropped, a tab counted as a space, other control characters dropped, credentials replaced: GitHub token
-# prefixes; the word after `Bearer`; everything after `Authorization:` to the end of the line, a `Bearer`, `Basic` or
-# `token` scheme word kept; 20 or more token characters after `token` that do not start like a path; the userinfo of
-# a URL; 40 or more hex digits. The keywords match in any letter case. At most 200 characters. With `write`, a 403 or
-# 404 adds what a fine-grained token needs.
+# `gh: ` dropped, a tab counted as a space, other control characters dropped, credentials replaced by
+# redact_credentials (the forms are listed there), then at most 200 characters. With `write`, a 403 or 404 adds what a
+# fine-grained token needs.
 gh_cause() {
     local raw c
     [[ -n $err_file ]] || return 0
     raw=$(head -n 1 "$err_file" 2>/dev/null | tr '\t' ' ' | tr -d '\000-\037')
     raw=${raw#gh: }
     [[ -n $raw ]] || return 0
-    c=$(printf '%s' "$raw" | sed -E '
-        s/(ghp_|gho_|ghu_|ghs_|ghr_|github_pat_)[A-Za-z0-9_]*/<redacted>/g
-        s/([Bb][Ee][Aa][Rr][Ee][Rr]) +[^ ]+/\1 <redacted>/g
-        s/([Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn]: *)(([Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc]|[Tt][Oo][Kk][Ee][Nn]) +)?[^ ].*/\1\2<redacted>/g
-        s#([Tt][Oo][Kk][Ee][Nn])([ =:]+)[A-Za-z0-9_+-][A-Za-z0-9_.~+/=-]{19,}#\1\2<redacted>#g
-        s#://[^/ ]*@#://<redacted>@#g
-        s/[0-9A-Fa-f]{40,}/<redacted>/g')
+    c=$(printf '%s' "$raw" | redact_credentials)
     c=${c:0:200}
     if [[ ${1:-} == write && $raw =~ (HTTP\ 40[34]|Resource\ not\ accessible) ]]; then
         c="$c; a fine-grained token needs Issues: Read and write"
