@@ -62,6 +62,21 @@ got1=$(bash "$runner" --shard 1/2 --list alpha gamma | tr '\n' ' ')
 got2=$(bash "$runner" --shard 2/2 --list alpha gamma | tr '\n' ' ')
 [[ "$got1" == "alpha.test.sh " && "$got2" == "gamma.test.sh " ]] || fail "two patterns are dealt as one union, got '$got1' / '$got2'"
 
+# A pattern starting with ^ matches only names that start with the rest; others stay substrings.
+printf '#!/usr/bin/env bash\necho ok\n' > "$scratch/tests/gamma.test.sh"
+printf '#!/usr/bin/env bash\necho ok\n' > "$scratch/tests/x-gamma.test.sh"
+got=$(bash "$runner" --list '^gamma' | tr '\n' ' ')
+[[ "$got" == "gamma.test.sh " ]] || fail "^gamma lists only the file that starts with gamma, got '$got'"
+got=$(bash "$runner" --list gamma | sort | tr '\n' ' ')
+[[ "$got" == "gamma.test.sh x-gamma.test.sh " ]] || fail "gamma stays a substring, got '$got'"
+rc=0
+out=$(bash "$runner" --list '^nosuch' 2>&1) || rc=$?
+[[ "$rc" -eq 1 && "$out" == *"'^nosuch'"* ]] || fail "an anchored pattern matching nothing exits 1 naming it, got $rc '$out'"
+rc=0
+out=$(bash "$runner" --list '^amma' 2>&1) || rc=$?
+[[ "$rc" -eq 1 ]] || fail "^amma matches no file name start, got $rc"
+rm -f "$scratch/tests/gamma.test.sh" "$scratch/tests/x-gamma.test.sh"
+
 # CODEO_TEST_TIMES: opt-in per-file seconds, slowest first, before the success line.
 printf '#!/usr/bin/env bash\nsleep 1\n' > "$scratch/tests/slowpoke.test.sh"
 out=$(CODEO_TEST_TIMES=1 bash "$runner" alpha slowpoke 2>&1) || fail "timed run should exit 0"

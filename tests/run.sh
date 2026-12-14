@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Runs every tests/*.test.sh whose name contains any of the optional patterns (all by default), each
 # file once however many patterns match it, printing the output of each failing file and exiting
-# non-zero if any failed. A pattern that matches no file exits 1 naming it.
+# non-zero if any failed. A pattern that matches no file exits 1 naming it. A pattern is a substring of
+# the file name; one that starts with ^ matches only names that start with the rest (^inflight selects
+# inflight.test.sh, not gnu-free-inflight.test.sh).
 #
 #   run.sh [--shard <k>/<N>] [--list] [pattern...]
 #
@@ -58,6 +60,14 @@ jobs="${CODEO_TEST_JOBS:-$(cpu_count)}"
 logs=$(mktemp -d)
 trap 'rm -rf "$logs"' EXIT
 
+# name_matches <name> <pattern>: substring, or prefix when the pattern starts with ^.
+name_matches() {
+    case "$2" in
+        '^'*) [[ "$1" == "${2#?}"* ]] ;;
+        *) [[ "$1" == *"$2"* ]] ;;
+    esac
+}
+
 files=()
 for file in "$dir"/*.test.sh; do
     [[ -e "$file" ]] || continue
@@ -66,7 +76,7 @@ for file in "$dir"/*.test.sh; do
     if [[ "${#patterns[@]}" -gt 0 ]]; then
         keep=0
         for pattern in "${patterns[@]}"; do
-            [[ "$name" == *"$pattern"* ]] && keep=1
+            if name_matches "$name" "$pattern"; then keep=1; fi
         done
     fi
     [[ "$keep" -eq 1 ]] || continue
@@ -77,7 +87,7 @@ unmatched=0
 for pattern in ${patterns[@]+"${patterns[@]}"}; do
     hit=0
     for file in ${files[@]+"${files[@]}"}; do
-        [[ "$(basename "$file")" == *"$pattern"* ]] && hit=1
+        if name_matches "$(basename "$file")" "$pattern"; then hit=1; fi
     done
     if [[ "$hit" -eq 0 ]]; then
         echo "no tests matched '$pattern'" >&2
