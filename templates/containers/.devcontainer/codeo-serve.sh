@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 55
+# codeo-template: 56
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -1149,6 +1149,24 @@ check_docker() {
     return 0
 }
 
+# gh_hosts_file: print the path of gh's hosts file as gh itself would find it (GH_CONFIG_DIR, else XDG_CONFIG_HOME/gh, else ~/.config/gh).
+gh_hosts_file() {
+    printf '%s/hosts.yml\n' "${GH_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/gh}"
+}
+
+# check_gh_token: print the gh token: line; return 1 when gh's hosts file holds no token a session under sshd could read (a token
+# kept only in the macOS keychain, or only in GH_TOKEN, is not readable there). Never calls gh; writes nothing.
+check_gh_token() {
+    local f
+    f=$(gh_hosts_file)
+    if [[ -f "$f" ]] && grep -Eq "^[[:space:]]+oauth_token:[[:space:]]*[^[:space:]\"']" "$f" 2>/dev/null; then
+        echo "gh token: stored in gh's hosts file"
+        return 0
+    fi
+    echo "gh token: not in gh's hosts file ($f), so a session under sshd cannot read it; run gh auth login --insecure-storage"
+    return 1
+}
+
 # cmd_check: print one line per part and succeed only when all are present.
 cmd_check() {
     need_platform
@@ -1195,6 +1213,7 @@ cmd_check() {
             ok=1
         fi
         check_docker "$fix" || ok=1
+        if [[ "$host_platform" == macos ]]; then check_gh_token || ok=1; fi
     fi
     if [[ "$role" == worker ]]; then return "$ok"; fi
     if command -v docker >/dev/null 2>&1 && has_volume; then echo "volume $serve_volume: present"; else echo "volume $serve_volume: missing"; ok=1; fi

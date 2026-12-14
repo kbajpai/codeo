@@ -871,6 +871,82 @@ t_check_linux_never_probes_buildx() {
     if grep -q '^docker buildx' "$calls"; then fail "probed buildx: $(<"$calls")"; fi
 }
 
+# gh_token_fixture <hosts.yml text>: an installed macOS host whose docker and buildx answer, and a gh config directory holding the text.
+gh_token_fixture() {
+    inst_reset
+    echo Darwin >"$SERVE_CTL/uname"
+    inst install
+    echo 0 >"$SERVE_CTL/buildx_rc"
+    mkdir -p "$scratch/gh"
+    printf '%s' "$1" >"$scratch/gh/hosts.yml"
+}
+
+gh_token_missing_line() {
+    printf "gh token: not in gh's hosts file (%s), so a session under sshd cannot read it; run gh auth login --insecure-storage" "$1"
+}
+
+t_check_macos_gh_token_in_hosts_file_passes() {
+    gh_token_fixture $'github.com:\n    user: tester\n    oauth_token: gho_abc\n'
+    GH_CONFIG_DIR="$scratch/gh" inst check
+    rm -f "$SERVE_CTL/uname" "$SERVE_CTL/buildx_rc"
+    [[ "$rc" == 0 && "$out" == *$'\ngh token: stored in gh\'s hosts file'* ]] || fail "rc=$rc out=$out"
+}
+
+t_check_macos_gh_token_only_in_the_keychain_fails() {
+    gh_token_fixture $'github.com:\n    user: tester\n'
+    GH_CONFIG_DIR="$scratch/gh" inst check
+    rm -f "$SERVE_CTL/uname" "$SERVE_CTL/buildx_rc"
+    [[ "$rc" == 1 && "$out" == *$'\n'"$(gh_token_missing_line "$scratch/gh/hosts.yml")"* ]] || fail "rc=$rc out=$out"
+}
+
+t_check_macos_gh_token_ignores_gh_token_in_the_terminal() {
+    gh_token_fixture ""
+    rm -f "$scratch/gh/hosts.yml"
+    GH_TOKEN=gho_x GH_CONFIG_DIR="$scratch/gh" inst check
+    rm -f "$SERVE_CTL/uname" "$SERVE_CTL/buildx_rc"
+    [[ "$rc" == 1 && "$out" == *$'\n'"$(gh_token_missing_line "$scratch/gh/hosts.yml")"* ]] || fail "rc=$rc out=$out"
+}
+
+t_check_macos_gh_empty_token_value_fails() {
+    gh_token_fixture $'github.com:\n    oauth_token: ""\n'
+    GH_CONFIG_DIR="$scratch/gh" inst check
+    rm -f "$SERVE_CTL/uname" "$SERVE_CTL/buildx_rc"
+    [[ "$rc" == 1 && "$out" == *$'\n'"$(gh_token_missing_line "$scratch/gh/hosts.yml")"* ]] || fail "rc=$rc out=$out"
+}
+
+t_check_gh_config_dir_falls_back_to_xdg_then_home() {
+    gh_token_fixture ""
+    rm -rf "$scratch/gh" "$scratch/xdg" "$scratch/hhome"
+    mkdir -p "$scratch/xdg/gh" "$scratch/hhome/.config/gh"
+    printf 'github.com:\n    oauth_token: gho_x\n' >"$scratch/xdg/gh/hosts.yml"
+    GH_CONFIG_DIR="" XDG_CONFIG_HOME="$scratch/xdg" HOME="$scratch/hhome" inst check
+    [[ "$rc" == 0 && "$out" == *$'\ngh token: stored in gh\'s hosts file'* ]] || { rm -f "$SERVE_CTL/uname" "$SERVE_CTL/buildx_rc"; fail "xdg: rc=$rc out=$out"; }
+    GH_CONFIG_DIR="" XDG_CONFIG_HOME="$scratch/xdg-none" HOME="$scratch/hhome" inst check
+    [[ "$rc" == 1 && "$out" == *$'\n'"$(gh_token_missing_line "$scratch/xdg-none/gh/hosts.yml")"* ]] || { rm -f "$SERVE_CTL/uname" "$SERVE_CTL/buildx_rc"; fail "xdg-none: rc=$rc out=$out"; }
+    printf 'github.com:\n    oauth_token: gho_x\n' >"$scratch/hhome/.config/gh/hosts.yml"
+    GH_CONFIG_DIR="" XDG_CONFIG_HOME="" HOME="$scratch/hhome" inst check
+    rm -f "$SERVE_CTL/uname" "$SERVE_CTL/buildx_rc"
+    [[ "$rc" == 0 && "$out" == *$'\ngh token: stored in gh\'s hosts file'* ]] || fail "home: rc=$rc out=$out"
+}
+
+t_check_linux_does_not_look_at_gh_hosts() {
+    inst_reset
+    inst install
+    mkdir -p "$scratch/gh"
+    GH_CONFIG_DIR="$scratch/gh" inst check
+    [[ "$rc" == 0 && "$out" != *"gh token:"* ]] || fail "rc=$rc out=$out"
+}
+
+t_check_worker_on_macos_gets_the_gh_token_line() {
+    worker_fixture box1 AAAAPOOLKEY1
+    echo Darwin >"$SERVE_CTL/uname"
+    echo 0 >"$SERVE_CTL/buildx_rc"
+    mkdir -p "$scratch/gh"
+    GH_CONFIG_DIR="$scratch/gh" inst check
+    rm -f "$SERVE_CTL/uname" "$SERVE_CTL/buildx_rc"
+    [[ "$rc" == 1 && "$out" == *$'\n'"$(gh_token_missing_line "$scratch/gh/hosts.yml")"* ]] || fail "rc=$rc out=$out"
+}
+
 t_check_worker_runs_the_docker_probe_with_its_own_fix() {
     worker_fixture box1 AAAAPOOLKEY1
     echo 1 >"$SERVE_CTL/docker_info_rc"
@@ -2465,6 +2541,13 @@ cases=(
     t_check_macos_buildx_found
     t_check_linux_never_probes_buildx
     t_check_worker_runs_the_docker_probe_with_its_own_fix
+    t_check_macos_gh_token_in_hosts_file_passes
+    t_check_macos_gh_token_only_in_the_keychain_fails
+    t_check_macos_gh_token_ignores_gh_token_in_the_terminal
+    t_check_macos_gh_empty_token_value_fails
+    t_check_gh_config_dir_falls_back_to_xdg_then_home
+    t_check_linux_does_not_look_at_gh_hosts
+    t_check_worker_on_macos_gets_the_gh_token_line
     t_check_docker_refuses_a_bad_recorded_path
     t_check_docker_refuses_a_bad_recorded_docker_host
     t_check_docker_refuses_a_bad_recorded_docker_config
