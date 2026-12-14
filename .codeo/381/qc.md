@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 1 done. Verdict: back to `/codeo:plan`. The plan's mechanism for criterion 2 (a Docker config with no `credsStore` and no `auths`) probably does not keep Docker away from the macOS keychain. Nothing is open for the engineer to answer.
+Round 2 stopped at step 2: merging `origin/main` (#367) conflicts in three files. Verdict: back to `/codeo:implement` to merge `main` in. Nothing is open for the engineer to answer.
 
 ## Questions
 
@@ -68,6 +68,39 @@ No issue was filed for this pass.
 
 **Verdict: back to `/codeo:plan`.**
 
+### Round 2 — 2026-12-14
+
+(after implement.md round 2)
+
+**Commands and output**
+- `sync-main.sh --abort-on-conflict` (exit 2; the merge was aborted and the tree is as before):
+  - `sync-main: conflict: .devcontainer/codeo-serve.sh`
+  - `sync-main: conflict: templates/containers.manifest`
+  - `sync-main: conflict: templates/containers/.devcontainer/codeo-serve.sh`
+- `origin/main` is at `a970720` (#367, `fix: use timeout, then gtimeout, then no bound across the remaining timeout-guarded scripts`), which changes `codeo-serve.sh` and its manifest row, the overlap Q6/Q7 of `plan.md` planned for ("whoever merges second rebases, re-stamps").
+
+The pass stopped here: no build, suites, criteria check or review ran on a tree a merge would replace.
+
+**Criteria**
+
+| # | Criterion | Settled by | Verdict |
+|---|---|---|---|
+| 1 | macOS `install`/`authorize` write a config with no `credsStore` and `cliPluginsExtraDirs` | — | not yet checkable — pass stopped at step 2 |
+| 2 | Under that config `docker build` does not invoke the credential helper / keychain, and buildx stays discoverable | — | not yet checkable — pass stopped at step 2 |
+| 3 | `check` tests Docker under the recorded `PATH`, `DOCKER_HOST`, `DOCKER_CONFIG` and fails clearly | — | not yet checkable — pass stopped at step 2 |
+| 4 | macOS `check` catches a keychain-only `gh` token and points at `--insecure-storage` | — | not yet checkable — pass stopped at step 2 |
+| 5 | Existing cases pass and new tests cover generation, Docker verification and the `gh` check | — | not yet checkable — pass stopped at step 2 |
+| 6 | README and troubleshooting updated; `run.sh`, `containers.sh --check`, `man-embed.sh --check` pass | — | not yet checkable — pass stopped at step 2 |
+
+**Findings**
+
+- **F1 — blocking — `/codeo:implement`'s.** The branch does not merge with `origin/main`: `.devcontainer/codeo-serve.sh`, `templates/containers/.devcontainer/codeo-serve.sh` and `templates/containers.manifest` conflict with #367. Resolve against both changes' intent (keep #367's `timeout`/`gtimeout` lookup and this branch's Docker checks), re-stamp with `bash scripts/containers.sh --stamp` and `--force`, and re-run the managed-file checks.
+
+No issue was filed for this pass.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-14 — qc round 1: not clear, back to /codeo:plan (F1, F2) · cost: codeo 1.1.1 · 30m · opus-5-5 617k in + 2.5M cached / 26k out · sonnet-5-5 170k in + 956k cached / 6k out · time: · time: model 26m21s · tools 3m38s · network 0m00s · engineer 0m00s · idle 0m00s · wall 29m59s · on linux-x86_64
+- 2026-12-14 — qc round 2: stopped at step 2 (conflict with main), back to /codeo:implement · cost: codeo 1.1.1 · 0m · opus-5-5 347k in + 386k cached / 2k out · time: model 0m19s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m23s · on linux-x86_64
