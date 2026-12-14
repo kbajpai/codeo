@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Sent back to `/codeo:implement`: the branch conflicts with `main` in three files, so no pull request is open. QC cleared round 1 against base 508162f; `main` has since moved to b830b4c.
+Round 2: pull request #423 is open and waiting on review, opened on qc round 4 (clear). Merging is the engineer's; run `/codeo:close` again afterwards.
 
 ## Questions
 
