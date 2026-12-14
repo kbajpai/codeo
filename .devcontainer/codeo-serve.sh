@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 52
+# codeo-template: 53
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -780,6 +780,33 @@ tool_dirs() {
     printf '%s\n' "$acc"
 }
 
+# docker_cli_plugin_dirs: print each Docker CLI plugin directory that exists, one per line (the user's, Docker Desktop's, Homebrew's); one that serve.conf cannot record is left out with a warning. CODEO_HOST_ROOT prefixes the system ones (a test seam; empty in real use).
+docker_cli_plugin_dirs() {
+    local root=${CODEO_HOST_ROOT:-} d
+    for d in "$HOME/.docker/cli-plugins" "$root/Applications/Docker.app/Contents/Resources/cli-plugins" \
+        "$HOME/Applications/Docker.app/Contents/Resources/cli-plugins" "$root/opt/homebrew/lib/docker/cli-plugins"; do
+        [[ -d "$d" ]] || continue
+        if valid_conf_setting "$d"; then
+            printf '%s\n' "$d"
+        else
+            echo "serve: warning: $d has characters that cannot be recorded; its Docker plugins are not available to the service" >&2
+        fi
+    done
+    return 0
+}
+
+# write_docker_config <dir>: write <dir>/config.json with no credential helper, listing the existing Docker CLI plugin directories.
+write_docker_config() {
+    local dir=$1 d list="" sep=""
+    while IFS= read -r d; do
+        [[ -n "$d" ]] || continue
+        list="$list$sep\"$d\""
+        sep=,
+    done < <(docker_cli_plugin_dirs)
+    mkdir -p "$dir"
+    if [[ -n "$list" ]]; then printf '{"cliPluginsExtraDirs":[%s]}\n' "$list" >"$dir/config.json"; else printf '{}\n' >"$dir/config.json"; fi
+}
+
 # write_conf <home> <repo_url> <container_script> <user> <port> <name> <owner> <role>: write serve.conf in the serve home; the role is controller (which also records kind=installed) or worker. Everything recorded is validated here and again when read.
 write_conf() {
     local home_d=$1 repo_url=$2 container_script=$3 user=$4 port=$5 name=$6 owner=$7 role=${8:-} kind="" tools dhost="" dcfg="" ctx
@@ -794,11 +821,10 @@ write_conf() {
         [[ -z "$dhost" ]] || valid_conf_setting "$dhost" || die "the docker host of the context $ctx has characters that cannot be recorded"
     fi
     if [[ "$host_platform" == macos ]]; then
-        # An empty config (no credential helper): a build under sshd must not need the locked keychain.
+        # A config with no credential helper (and the CLI plugin directories that exist): a build under sshd must not need the locked keychain.
         dcfg="$home_d/docker-config"
         valid_conf_setting "$dcfg" || die "the docker config directory $dcfg has characters that cannot be recorded"
-        mkdir -p "$dcfg"
-        printf '{}\n' >"$dcfg/config.json"
+        write_docker_config "$dcfg"
     fi
     mkdir -p "$home_d"
     {

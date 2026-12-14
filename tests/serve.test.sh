@@ -581,6 +581,72 @@ t_install_macos_writes_a_credential_free_docker_config() {
     [[ "$(<"$scratch/ihome/docker-config/config.json")" == "{}" ]] || fail "config.json is not {}"
 }
 
+# The Docker config the service gets on macOS lists the CLI plugin directories that exist (#381); candidates are
+# $HOME/.docker/cli-plugins, Docker.app's (system and per-user) and Homebrew's, the system ones under $CODEO_HOST_ROOT.
+t_install_macos_lists_existing_cli_plugin_dirs() {
+    inst_reset
+    rm -rf "$scratch/hhome" "$scratch/root" "$scratch/h h"
+    echo Darwin >"$SERVE_CTL/uname"
+    local d1="$scratch/hhome/.docker/cli-plugins" d2="$scratch/root/Applications/Docker.app/Contents/Resources/cli-plugins"
+    mkdir -p "$d1" "$d2"
+    HOME="$scratch/hhome" CODEO_HOST_ROOT="$scratch/root" inst install
+    rm -f "$SERVE_CTL/uname"
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    local got
+    got=$(<"$scratch/ihome/docker-config/config.json")
+    [[ "$got" == "{\"cliPluginsExtraDirs\":[\"$d1\",\"$d2\"]}" ]] || fail "config.json is: $got"
+    [[ "$got" != *credsStore* ]] || fail "credsStore in config.json"
+}
+
+t_install_macos_lists_only_the_dirs_that_exist() {
+    inst_reset
+    rm -rf "$scratch/hhome" "$scratch/root" "$scratch/h h"
+    echo Darwin >"$SERVE_CTL/uname"
+    local d3="$scratch/hhome/Applications/Docker.app/Contents/Resources/cli-plugins" d4="$scratch/root/opt/homebrew/lib/docker/cli-plugins"
+    mkdir -p "$d3" "$d4"
+    HOME="$scratch/hhome" CODEO_HOST_ROOT="$scratch/root" inst install
+    rm -f "$SERVE_CTL/uname"
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    [[ "$(<"$scratch/ihome/docker-config/config.json")" == "{\"cliPluginsExtraDirs\":[\"$d3\",\"$d4\"]}" ]] || fail "config.json is: $(<"$scratch/ihome/docker-config/config.json")"
+}
+
+t_install_macos_with_no_plugin_dirs_writes_an_empty_config() {
+    inst_reset
+    rm -rf "$scratch/hhome" "$scratch/root" "$scratch/h h"
+    echo Darwin >"$SERVE_CTL/uname"
+    mkdir -p "$scratch/hhome" "$scratch/root"
+    HOME="$scratch/hhome" CODEO_HOST_ROOT="$scratch/root" inst install
+    rm -f "$SERVE_CTL/uname"
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    [[ "$(<"$scratch/ihome/docker-config/config.json")" == "{}" ]] || fail "config.json is: $(<"$scratch/ihome/docker-config/config.json")"
+}
+
+t_install_macos_leaves_out_an_unrecordable_plugin_dir() {
+    inst_reset
+    rm -rf "$scratch/hhome" "$scratch/root" "$scratch/h h"
+    echo Darwin >"$SERVE_CTL/uname"
+    local d1="$scratch/h h/.docker/cli-plugins" d4="$scratch/root/opt/homebrew/lib/docker/cli-plugins"
+    mkdir -p "$d1" "$d4"
+    HOME="$scratch/h h" CODEO_HOST_ROOT="$scratch/root" inst install
+    rm -f "$SERVE_CTL/uname"
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    [[ "$err" == *"serve: warning: $d1 has characters that cannot be recorded"* ]] || fail "no warning: $err"
+    [[ "$(<"$scratch/ihome/docker-config/config.json")" == "{\"cliPluginsExtraDirs\":[\"$d4\"]}" ]] || fail "config.json is: $(<"$scratch/ihome/docker-config/config.json")"
+}
+
+t_authorize_macos_lists_existing_cli_plugin_dirs() {
+    inst_reset
+    rm -rf "$scratch/hhome" "$scratch/root" "$scratch/h h"
+    echo Darwin >"$SERVE_CTL/uname"
+    printf 'owner=tester\n' >"$scratch/ihome/serve.conf"
+    local d1="$scratch/hhome/.docker/cli-plugins" d2="$scratch/root/Applications/Docker.app/Contents/Resources/cli-plugins"
+    mkdir -p "$d1" "$d2"
+    HOME="$scratch/hhome" CODEO_HOST_ROOT="$scratch/root" verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
+    rm -f "$SERVE_CTL/uname"
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    [[ "$(<"$scratch/ihome/docker-config/config.json")" == "{\"cliPluginsExtraDirs\":[\"$d1\",\"$d2\"]}" ]] || fail "config.json is: $(<"$scratch/ihome/docker-config/config.json")"
+}
+
 t_install_warns_on_docker_desktop_in_wsl2() {
     inst_reset
     echo "Linux version 5.15.0-microsoft-standard-WSL2 (gcc)" >"$scratch/proc_version"
@@ -2219,6 +2285,11 @@ cases=(
     t_install_records_kind_installed
     t_install_records_path_and_docker_host
     t_install_macos_writes_a_credential_free_docker_config
+    t_install_macos_lists_existing_cli_plugin_dirs
+    t_install_macos_lists_only_the_dirs_that_exist
+    t_install_macos_with_no_plugin_dirs_writes_an_empty_config
+    t_install_macos_leaves_out_an_unrecordable_plugin_dir
+    t_authorize_macos_lists_existing_cli_plugin_dirs
     t_install_warns_on_docker_desktop_in_wsl2
     t_request_applies_recorded_path_and_docker_env
     t_conf_values_with_bad_characters_are_refused
