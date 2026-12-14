@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 54
+# codeo-template: 61
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -784,6 +784,33 @@ tool_dirs() {
     printf '%s\n' "$acc"
 }
 
+# docker_cli_plugin_dirs: print each Docker CLI plugin directory that exists, one per line (the user's, Docker Desktop's, Homebrew's); one that serve.conf cannot record is left out with a warning. CODEO_HOST_ROOT prefixes the system ones (a test seam; empty in real use).
+docker_cli_plugin_dirs() {
+    local root=${CODEO_HOST_ROOT:-} d
+    for d in "$HOME/.docker/cli-plugins" "$root/Applications/Docker.app/Contents/Resources/cli-plugins" \
+        "$HOME/Applications/Docker.app/Contents/Resources/cli-plugins" "$root/opt/homebrew/lib/docker/cli-plugins"; do
+        [[ -d "$d" ]] || continue
+        if valid_conf_setting "$d"; then
+            printf '%s\n' "$d"
+        else
+            echo "serve: warning: $d has characters that cannot be recorded; its Docker plugins are not available to the service" >&2
+        fi
+    done
+    return 0
+}
+
+# write_docker_config <dir>: write <dir>/config.json with no credential helper, a placeholder auths entry (a config with no credsStore, credHelpers or auths makes the Docker CLI fall back to docker-credential-osxkeychain) and the existing Docker CLI plugin directories.
+write_docker_config() {
+    local dir=$1 d list="" sep=""
+    while IFS= read -r d; do
+        [[ -n "$d" ]] || continue
+        list="$list$sep\"$d\""
+        sep=,
+    done < <(docker_cli_plugin_dirs)
+    mkdir -p "$dir"
+    if [[ -n "$list" ]]; then printf '{"auths":{"codeo.invalid":{}},"cliPluginsExtraDirs":[%s]}\n' "$list" >"$dir/config.json"; else printf '{"auths":{"codeo.invalid":{}}}\n' >"$dir/config.json"; fi
+}
+
 # write_conf <home> <repo_url> <container_script> <user> <port> <name> <owner> <role>: write serve.conf in the serve home; the role is controller (which also records kind=installed) or worker. Everything recorded is validated here and again when read.
 write_conf() {
     local home_d=$1 repo_url=$2 container_script=$3 user=$4 port=$5 name=$6 owner=$7 role=${8:-} kind="" tools dhost="" dcfg="" ctx
@@ -798,11 +825,10 @@ write_conf() {
         [[ -z "$dhost" ]] || valid_conf_setting "$dhost" || die "the docker host of the context $ctx has characters that cannot be recorded"
     fi
     if [[ "$host_platform" == macos ]]; then
-        # An empty config (no credential helper): a build under sshd must not need the locked keychain.
+        # A config with no credential helper (and the CLI plugin directories that exist): a build under sshd must not need the locked keychain.
         dcfg="$home_d/docker-config"
         valid_conf_setting "$dcfg" || die "the docker config directory $dcfg has characters that cannot be recorded"
-        mkdir -p "$dcfg"
-        printf '{}\n' >"$dcfg/config.json"
+        write_docker_config "$dcfg"
     fi
     mkdir -p "$home_d"
     {
@@ -1050,12 +1076,130 @@ cmd_uninstall() {
     echo "serve: uninstalled"
 }
 
+# service_path: the PATH sshd gives the service: serve.conf's path= ahead of the four system directories (just those when
+# path= is absent or unusable). Prints it.
+service_path() {
+    local p
+    p=$(conf_value path)
+    p=${p//$'\r'/}
+    if [[ -n "$p" ]] && valid_conf_path "$p"; then printf '%s:/usr/bin:/bin:/usr/sbin:/sbin\n' "$p"; else printf '/usr/bin:/bin:/usr/sbin:/sbin\n'; fi
+}
+
+# service_docker <docker args...>: run docker as the service would under sshd: the absolute docker found on service_path, in a
+# subshell with that PATH, DOCKER_HOST and DOCKER_CONFIG from serve.conf only and nothing else from the terminal, bounded by 20 s
+# through timeout or gtimeout (found on the terminal's PATH, absolute) when there is one. Returns docker's status, 124 or 137 when
+# the bound struck, 127 when there is no docker; stdout and stderr are the caller's.
+service_docker() {
+    local bound="" sp
+    sp=$(service_path)
+    bound=$(command -v timeout 2>/dev/null || command -v gtimeout 2>/dev/null) || bound=""
+    [[ "$bound" == /* ]] || bound=""
+    (
+        local v d
+        PATH=$sp
+        unset DOCKER_HOST DOCKER_CONFIG DOCKER_CONTEXT DOCKER_TLS_VERIFY DOCKER_CERT_PATH
+        v=$(conf_value docker_host)
+        v=${v//$'\r'/}
+        if [[ -n "$v" ]] && valid_conf_setting "$v"; then export DOCKER_HOST=$v; fi
+        v=$(conf_value docker_config)
+        v=${v//$'\r'/}
+        if [[ -n "$v" ]] && valid_conf_setting "$v"; then export DOCKER_CONFIG=$v; fi
+        d=$(command -v docker 2>/dev/null) || exit 127
+        [[ "$d" == /* ]] || exit 127
+        if [[ -n "$bound" ]]; then exec "$bound" 20 "$d" "$@"; fi
+        exec "$d" "$@"
+    )
+}
+
+# check_docker <fix>: print the docker: line (and, on macOS once docker answered, the docker buildx: line) for the service's
+# environment; return 1 when any is a failure. <fix> is the advice that names the way out. Writes nothing.
+check_docker() {
+    local fix=$1 errs rc=0 line last="" cfg key v bad=0
+    # A recorded value the service itself refuses (apply_host_env) is a failure here, never a reason to fall back.
+    for key in path docker_host docker_config; do
+        v=$(conf_value "$key")
+        v=${v//$'\r'/}
+        [[ -n "$v" ]] || continue
+        if [[ "$key" == path ]]; then valid_conf_path "$v" && continue; else valid_conf_setting "$v" && continue; fi
+        echo "docker: serve.conf has a bad $key; $fix"
+        bad=1
+    done
+    [[ "$bad" == 0 ]] || return 1
+    errs=$(service_docker info 2>&1 >/dev/null) || rc=$?
+    if [[ "$rc" == 127 ]]; then
+        echo "docker: not found on the service's PATH ($(service_path)); $fix"
+        return 1
+    elif [[ "$rc" == 124 || "$rc" == 137 ]]; then
+        echo "docker: Docker did not answer in 20 s; start Docker Desktop (or the engine) and run codeo serve check again"
+        return 1
+    elif [[ "$rc" != 0 ]]; then
+        while IFS= read -r line || [[ -n "$line" ]]; do
+            line=${line//$'\r'/}
+            [[ -z "${line//[[:space:]]/}" ]] || last=$line
+        done <<<"$errs"
+        echo "docker: Docker does not answer under the PATH, DOCKER_HOST and DOCKER_CONFIG serve.conf records: ${last:-no output}; start Docker Desktop (or the engine) and run codeo serve check again"
+        return 1
+    fi
+    echo "docker: answers"
+    if [[ "$host_platform" == macos ]]; then
+        if service_docker buildx version >/dev/null 2>&1; then
+            echo "docker buildx: found"
+        else
+            cfg=$(conf_value docker_config)
+            echo "docker buildx: not found under the service's Docker config (${cfg:-unset}); $fix"
+            return 1
+        fi
+    fi
+    return 0
+}
+
+# check_docker_config <fix>: print the docker config: line (macOS only); return 1 unless the Docker config serve.conf records holds
+# "auths", without which the Docker CLI asks the macOS keychain (which sshd cannot unlock). Reads only; writes nothing.
+check_docker_config() {
+    local fix=$1 dir
+    dir=$(conf_value docker_config)
+    dir=${dir//$'\r'/}
+    if [[ -z "$dir" ]]; then
+        echo "docker config: serve.conf records no docker_config; $fix"
+        return 1
+    fi
+    # check_docker has already printed the bad docker_config line; say nothing again.
+    valid_conf_setting "$dir" || return 1
+    if [[ ! -f "$dir/config.json" ]]; then
+        echo "docker config: $dir/config.json is missing; $fix"
+        return 1
+    fi
+    if ! grep -q '"auths"' "$dir/config.json" 2>/dev/null; then
+        echo "docker config: $dir/config.json has no \"auths\", so Docker may ask the keychain under sshd; $fix"
+        return 1
+    fi
+    echo "docker config: has auths, so Docker does not ask the keychain"
+}
+
+# gh_hosts_file: print the path of gh's hosts file as gh itself would find it (GH_CONFIG_DIR, else XDG_CONFIG_HOME/gh, else ~/.config/gh).
+gh_hosts_file() {
+    printf '%s/hosts.yml\n' "${GH_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/gh}"
+}
+
+# check_gh_token: print the gh token: line; return 1 when gh's hosts file holds no token a session under sshd could read (a token
+# kept only in the macOS keychain, or only in GH_TOKEN, is not readable there). Never calls gh; writes nothing.
+check_gh_token() {
+    local f
+    f=$(gh_hosts_file)
+    if [[ -f "$f" ]] && grep -Eq "^[[:space:]]+oauth_token:[[:space:]]*[^[:space:]\"']" "$f" 2>/dev/null; then
+        echo "gh token: stored in gh's hosts file"
+        return 0
+    fi
+    echo "gh token: not in gh's hosts file ($f), so a session under sshd cannot read it; run gh auth login --insecure-storage"
+    return 1
+}
+
 # cmd_check: print one line per part and succeed only when all are present.
 cmd_check() {
     need_platform
     caller_login=$(owner_raw) || exit 1
     init_names
-    local ok=0 conf role n="" lines
+    local ok=0 conf role n="" lines fix="run codeo serve install" nofix="run codeo serve install"
     conf="$(serve_home)/serve.conf"
     role=$(machine_role)
     echo "platform: $host_platform"
@@ -1077,7 +1221,7 @@ cmd_check() {
         ok=1
     fi
     if [[ -f "$conf" ]]; then
-        local recorded gh_login fix="run codeo serve install" nofix="run codeo serve install"
+        local recorded gh_login
         if [[ "$role" == worker ]]; then
             fix="run codeo serve uninstall here, then codeo serve remove ${n:-<name>} and codeo serve add on the controller"
             nofix="run codeo serve remove ${n:-<name>}, then codeo serve add, on the controller"
@@ -1094,6 +1238,11 @@ cmd_check() {
         elif [[ "$recorded" != "$gh_login" ]]; then
             echo "serve.conf login: records $recorded but gh says $gh_login; $fix"
             ok=1
+        fi
+        check_docker "$fix" || ok=1
+        if [[ "$host_platform" == macos ]]; then
+            check_docker_config "$fix" || ok=1
+            check_gh_token || ok=1
         fi
     fi
     if [[ "$role" == worker ]]; then return "$ok"; fi

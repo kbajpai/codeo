@@ -54,6 +54,7 @@ cat >"$scratch/bin/docker" <<'STUB'
 #!/bin/bash
 echo "docker $*" >>"$SERVE_CALLS"
 echo "docker_env HOST=${DOCKER_HOST-unset} CONFIG=${DOCKER_CONFIG-unset} PATH=${PATH%%:*}" >>"$SERVE_CALLS"
+echo "docker_env2 CONTEXT=${DOCKER_CONTEXT-unset} TLS=${DOCKER_TLS_VERIFY-unset} CERT=${DOCKER_CERT_PATH-unset}" >>"$SERVE_CALLS"
 case "$1" in
     context)
         case "$2" in
@@ -61,7 +62,14 @@ case "$1" in
             inspect) cat "$SERVE_CTL/context_host" 2>/dev/null || echo "unix:///run/user/1000/docker.sock" ;;
         esac
         ;;
-    info) cat "$SERVE_CTL/os" 2>/dev/null || echo "Ubuntu 24.04" ;;
+    info)
+        if [[ -f "$SERVE_CTL/docker_info_rc" ]]; then
+            cat "$SERVE_CTL/docker_info_err" >&2 2>/dev/null || true
+            exit "$(cat "$SERVE_CTL/docker_info_rc")"
+        fi
+        cat "$SERVE_CTL/os" 2>/dev/null || echo "Ubuntu 24.04"
+        ;;
+    buildx) exit "$(cat "$SERVE_CTL/buildx_rc" 2>/dev/null || echo 0)" ;;
     inspect)
         # An owner label read: the content of $SERVE_CTL/label (none: an empty label). $SERVE_CTL/only names the one
         # container that exists; without it the state answers for whatever name is asked.
@@ -423,7 +431,7 @@ t_start_runs_only_container_issue() {
     n=$(grep -c '^codeo-container.sh ' "$calls" || true)
     [[ "$n" == 1 ]] || fail "container script ran $n times"
     grep -qx 'codeo-container.sh issue 5 feat/5-x --login-from-serve' "$calls" || fail "wrong container call: $(<"$calls")"
-    if grep -v -e '^codeo-container.sh issue 5 feat/5-x --login-from-serve$' -e '^stdin=' -e '^trackhost=' -e '^git ' -e '^git_env ' -e '^env ' -e '^docker_env ' -e '^docker inspect ' -e '^docker exec codeo-tester-5 grep ' "$calls"; then
+    if grep -v -e '^codeo-container.sh issue 5 feat/5-x --login-from-serve$' -e '^stdin=' -e '^trackhost=' -e '^git ' -e '^git_env ' -e '^env ' -e '^docker_env ' -e '^docker_env2 ' -e '^docker inspect ' -e '^docker exec codeo-tester-5 grep ' "$calls"; then
         fail "an unexpected command ran"
     fi
     grep -q 'ls-remote' "$calls" || fail "no ls-remote"
@@ -619,7 +627,73 @@ t_install_macos_writes_a_credential_free_docker_config() {
     local conf="$scratch/ihome/serve.conf"
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
     grep -qx "docker_config=$scratch/ihome/docker-config" "$conf" || fail "no docker_config: $(<"$conf")"
-    [[ "$(<"$scratch/ihome/docker-config/config.json")" == "{}" ]] || fail "config.json is not {}"
+    [[ "$(<"$scratch/ihome/docker-config/config.json")" == "{\"auths\":{\"codeo.invalid\":{}}}" ]] || fail "config.json is: $(<"$scratch/ihome/docker-config/config.json")"
+}
+
+# The Docker config the service gets on macOS lists the CLI plugin directories that exist (#381); candidates are
+# $HOME/.docker/cli-plugins, Docker.app's (system and per-user) and Homebrew's, the system ones under $CODEO_HOST_ROOT.
+t_install_macos_lists_existing_cli_plugin_dirs() {
+    inst_reset
+    rm -rf "$scratch/hhome" "$scratch/root" "$scratch/h h"
+    echo Darwin >"$SERVE_CTL/uname"
+    local d1="$scratch/hhome/.docker/cli-plugins" d2="$scratch/root/Applications/Docker.app/Contents/Resources/cli-plugins"
+    mkdir -p "$d1" "$d2"
+    HOME="$scratch/hhome" CODEO_HOST_ROOT="$scratch/root" inst install
+    rm -f "$SERVE_CTL/uname"
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    local got
+    got=$(<"$scratch/ihome/docker-config/config.json")
+    [[ "$got" == "{\"auths\":{\"codeo.invalid\":{}},\"cliPluginsExtraDirs\":[\"$d1\",\"$d2\"]}" ]] || fail "config.json is: $got"
+    [[ "$got" != *credsStore* ]] || fail "credsStore in config.json"
+}
+
+t_install_macos_lists_only_the_dirs_that_exist() {
+    inst_reset
+    rm -rf "$scratch/hhome" "$scratch/root" "$scratch/h h"
+    echo Darwin >"$SERVE_CTL/uname"
+    local d3="$scratch/hhome/Applications/Docker.app/Contents/Resources/cli-plugins" d4="$scratch/root/opt/homebrew/lib/docker/cli-plugins"
+    mkdir -p "$d3" "$d4"
+    HOME="$scratch/hhome" CODEO_HOST_ROOT="$scratch/root" inst install
+    rm -f "$SERVE_CTL/uname"
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    [[ "$(<"$scratch/ihome/docker-config/config.json")" == "{\"auths\":{\"codeo.invalid\":{}},\"cliPluginsExtraDirs\":[\"$d3\",\"$d4\"]}" ]] || fail "config.json is: $(<"$scratch/ihome/docker-config/config.json")"
+}
+
+t_install_macos_with_no_plugin_dirs_writes_an_empty_config() {
+    inst_reset
+    rm -rf "$scratch/hhome" "$scratch/root" "$scratch/h h"
+    echo Darwin >"$SERVE_CTL/uname"
+    mkdir -p "$scratch/hhome" "$scratch/root"
+    HOME="$scratch/hhome" CODEO_HOST_ROOT="$scratch/root" inst install
+    rm -f "$SERVE_CTL/uname"
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    [[ "$(<"$scratch/ihome/docker-config/config.json")" == "{\"auths\":{\"codeo.invalid\":{}}}" ]] || fail "config.json is: $(<"$scratch/ihome/docker-config/config.json")"
+}
+
+t_install_macos_leaves_out_an_unrecordable_plugin_dir() {
+    inst_reset
+    rm -rf "$scratch/hhome" "$scratch/root" "$scratch/h h"
+    echo Darwin >"$SERVE_CTL/uname"
+    local d1="$scratch/h h/.docker/cli-plugins" d4="$scratch/root/opt/homebrew/lib/docker/cli-plugins"
+    mkdir -p "$d1" "$d4"
+    HOME="$scratch/h h" CODEO_HOST_ROOT="$scratch/root" inst install
+    rm -f "$SERVE_CTL/uname"
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    [[ "$err" == *"serve: warning: $d1 has characters that cannot be recorded"* ]] || fail "no warning: $err"
+    [[ "$(<"$scratch/ihome/docker-config/config.json")" == "{\"auths\":{\"codeo.invalid\":{}},\"cliPluginsExtraDirs\":[\"$d4\"]}" ]] || fail "config.json is: $(<"$scratch/ihome/docker-config/config.json")"
+}
+
+t_authorize_macos_lists_existing_cli_plugin_dirs() {
+    inst_reset
+    rm -rf "$scratch/hhome" "$scratch/root" "$scratch/h h"
+    echo Darwin >"$SERVE_CTL/uname"
+    printf 'owner=tester\n' >"$scratch/ihome/serve.conf"
+    local d1="$scratch/hhome/.docker/cli-plugins" d2="$scratch/root/Applications/Docker.app/Contents/Resources/cli-plugins"
+    mkdir -p "$d1" "$d2"
+    HOME="$scratch/hhome" CODEO_HOST_ROOT="$scratch/root" verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
+    rm -f "$SERVE_CTL/uname"
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    [[ "$(<"$scratch/ihome/docker-config/config.json")" == "{\"auths\":{\"codeo.invalid\":{}},\"cliPluginsExtraDirs\":[\"$d1\",\"$d2\"]}" ]] || fail "config.json is: $(<"$scratch/ihome/docker-config/config.json")"
 }
 
 t_install_warns_on_docker_desktop_in_wsl2() {
@@ -728,6 +802,333 @@ t_check_reports_a_second_codeo_serve_line_on_a_controller() {
     [[ "$rc" == 1 ]] || fail "rc=$rc out=$out"
     [[ "$out" == *"authorized_keys line: present, and 1 other codeo-serve line(s): another controller's key; delete it from authorized_keys by hand"* ]] || fail "out=$out"
     [[ "$(snap)" == "$before" ]] || fail "check changed a file"
+}
+
+# conf_set <key> <value>: replace (or add) one line of the scratch serve.conf, leaving the others as install wrote them.
+conf_set() {
+    local c="$scratch/ihome/serve.conf"
+    { grep -v "^$1=" "$c" || true; printf '%s=%s\n' "$1" "$2"; } >"$c.new"
+    mv "$c.new" "$c"
+}
+
+# docker_in_system_path: succeed when a docker is found on the four system directories of the imitated service PATH.
+sshd_dirs=/usr/bin:/bin:/usr/sbin:/sbin
+docker_in_system_path() {
+    PATH=$sshd_dirs command -v docker >/dev/null 2>&1
+}
+
+t_check_docker_answers_under_the_recorded_environment() {
+    inst_reset
+    inst install
+    conf_set path "$scratch/bin"
+    conf_set docker_host unix:///h/d.sock
+    conf_set docker_config /h/docker-config
+    inst check
+    [[ "$rc" == 0 ]] || fail "rc=$rc out=$out err=$err"
+    [[ "$out" == *$'\nserve.conf: present\ndocker: answers\n'* ]] || fail "no docker line: $out"
+    [[ "$(grep -A1 '^docker info$' "$calls")" == *"docker_env HOST=unix:///h/d.sock CONFIG=/h/docker-config PATH=$scratch/bin" ]] || fail "docker info ran under: $(<"$calls")"
+}
+
+t_check_docker_does_not_use_the_terminals_path() {
+    if docker_in_system_path; then
+        echo "skip t_check_docker_does_not_use_the_terminals_path: a real docker sits in a system directory, so the not-found branch cannot be reached" >&2
+        return 0
+    fi
+    inst_reset
+    inst install
+    conf_set path /nonexistent-codeo-dir
+    inst check
+    [[ "$rc" == 1 ]] || fail "rc=$rc out=$out"
+    [[ "$out" == *$'\n'"docker: not found on the service's PATH (/nonexistent-codeo-dir:$sshd_dirs); run codeo serve install"$'\n'* ]] || fail "out=$out"
+}
+
+t_check_docker_stopped_fails_with_its_message() {
+    inst_reset
+    inst install
+    echo 1 >"$SERVE_CTL/docker_info_rc"
+    echo "Cannot connect to the Docker daemon" >"$SERVE_CTL/docker_info_err"
+    inst check
+    rm -f "$SERVE_CTL/docker_info_rc" "$SERVE_CTL/docker_info_err"
+    [[ "$rc" == 1 ]] || fail "rc=$rc out=$out"
+    [[ "$out" == *$'\ndocker: Docker does not answer under the PATH, DOCKER_HOST and DOCKER_CONFIG serve.conf records: Cannot connect to the Docker daemon; start Docker Desktop (or the engine) and run codeo serve check again\n'* ]] || fail "out=$out"
+}
+
+t_check_docker_timeout_says_20_seconds() {
+    inst_reset
+    inst install
+    local d="$scratch/tmo" log="$scratch/tmo.log"
+    rm -rf "$d" "$log"
+    mkdir -p "$d"
+    ln -s "$repo/tests/fixtures/stub-timeout.sh" "$d/timeout"
+    PATH="$d:$PATH" TIMEOUT_STUB_EXIT=124 TIMEOUT_STUB_LOG="$log" inst check
+    [[ "$rc" == 1 ]] || fail "rc=$rc out=$out"
+    [[ "$out" == *$'\ndocker: Docker did not answer in 20 s; start Docker Desktop (or the engine) and run codeo serve check again\n'* ]] || fail "out=$out"
+    [[ "$(<"$log")" == "timeout 20 $scratch/bin/docker info" ]] || fail "bound log: $(cat "$log")"
+}
+
+t_check_docker_bound_falls_back_to_gtimeout_then_none() {
+    inst_reset
+    inst install
+    local d="$scratch/gtmo" log="$scratch/gtmo.log" nt="$scratch/notimeout" pw
+    rm -rf "$d" "$log" "$nt"
+    # shellcheck source=fixtures/path-without.sh
+    source "$repo/tests/fixtures/path-without.sh"
+    pw=$(path_without "$nt" timeout gtimeout)
+    mkdir -p "$d"
+    ln -s "$repo/tests/fixtures/stub-timeout.sh" "$d/gtimeout"
+    PATH="$d:$pw" TIMEOUT_STUB_EXIT=124 TIMEOUT_STUB_LOG="$log" inst check
+    [[ "$rc" == 1 && "$out" == *"did not answer in 20 s"* ]] || fail "gtimeout: rc=$rc out=$out"
+    [[ "$(<"$log")" == "gtimeout 20 "* ]] || fail "gtimeout log: $(cat "$log")"
+    PATH="$pw" inst check
+    [[ "$rc" == 0 && "$out" == *$'\ndocker: answers\n'* ]] || fail "neither: rc=$rc out=$out"
+}
+
+t_check_macos_buildx_missing_fails_and_names_install() {
+    inst_reset
+    echo Darwin >"$SERVE_CTL/uname"
+    inst install
+    mkdir -p "$scratch/ghcfg"
+    printf 'github.com:\n    oauth_token: gho_stub\n' >"$scratch/ghcfg/hosts.yml"
+    echo 1 >"$SERVE_CTL/buildx_rc"
+    local before
+    before=$(<"$scratch/ihome/docker-config/config.json")
+    GH_CONFIG_DIR="$scratch/ghcfg" inst check
+    rm -f "$SERVE_CTL/uname" "$SERVE_CTL/buildx_rc"
+    [[ "$rc" == 1 ]] || fail "rc=$rc out=$out"
+    [[ "$out" == *$'\ndocker: answers\n'"docker buildx: not found under the service's Docker config ($scratch/ihome/docker-config); run codeo serve install"$'\n'* ]] || fail "out=$out"
+    [[ "$(<"$scratch/ihome/docker-config/config.json")" == "$before" ]] || fail "check rewrote the config"
+}
+
+t_check_macos_buildx_found() {
+    inst_reset
+    echo Darwin >"$SERVE_CTL/uname"
+    inst install
+    inst check
+    rm -f "$SERVE_CTL/uname"
+    [[ "$out" == *$'\ndocker: answers\ndocker buildx: found\n'* ]] || fail "out=$out"
+    grep -qx 'docker buildx version' "$calls" || fail "no buildx call: $(<"$calls")"
+}
+
+# The macOS service's Docker config must hold "auths" (#381): without it Docker asks the keychain, which sshd cannot unlock.
+t_check_macos_docker_config_with_auths_passes() {
+    inst_reset
+    echo Darwin >"$SERVE_CTL/uname"
+    inst install
+    inst check
+    rm -f "$SERVE_CTL/uname"
+    [[ "$out" == *$'\ndocker buildx: found\ndocker config: has auths, so Docker does not ask the keychain\n'* ]] || fail "out=$out"
+}
+
+t_check_macos_docker_config_without_auths_fails_and_names_install() {
+    inst_reset
+    echo Darwin >"$SERVE_CTL/uname"
+    inst install
+    printf '{}\n' >"$scratch/ihome/docker-config/config.json"
+    inst check
+    rm -f "$SERVE_CTL/uname"
+    [[ "$rc" == 1 ]] || fail "rc=$rc out=$out"
+    [[ "$out" == *$'\ndocker config: '"$scratch/ihome/docker-config"$'/config.json has no "auths", so Docker may ask the keychain under sshd; run codeo serve install\n'* ]] || fail "out=$out"
+    [[ "$(<"$scratch/ihome/docker-config/config.json")" == "{}" ]] || fail "check rewrote the config"
+}
+
+t_check_macos_docker_config_missing_file_fails() {
+    inst_reset
+    echo Darwin >"$SERVE_CTL/uname"
+    inst install
+    rm -f "$scratch/ihome/docker-config/config.json"
+    inst check
+    rm -f "$SERVE_CTL/uname"
+    [[ "$rc" == 1 ]] || fail "rc=$rc out=$out"
+    [[ "$out" == *$'\ndocker config: '"$scratch/ihome/docker-config"$'/config.json is missing; run codeo serve install\n'* ]] || fail "out=$out"
+    [[ ! -e "$scratch/ihome/docker-config/config.json" ]] || fail "check wrote the config"
+}
+
+t_check_macos_no_docker_config_recorded_fails() {
+    inst_reset
+    echo Darwin >"$SERVE_CTL/uname"
+    inst install
+    grep -v '^docker_config=' "$scratch/ihome/serve.conf" >"$scratch/conf.new"
+    cp "$scratch/conf.new" "$scratch/ihome/serve.conf"
+    inst check
+    rm -f "$SERVE_CTL/uname"
+    [[ "$rc" == 1 ]] || fail "rc=$rc out=$out"
+    [[ "$out" == *$'\ndocker config: serve.conf records no docker_config; run codeo serve install\n'* ]] || fail "out=$out"
+}
+
+t_check_macos_bad_docker_config_value_is_reported_once() {
+    inst_reset
+    echo Darwin >"$SERVE_CTL/uname"
+    inst install
+    grep -v '^docker_config=' "$scratch/ihome/serve.conf" >"$scratch/conf.new"
+    printf 'docker_config=%s\n' "/bad dir" >>"$scratch/conf.new"
+    cp "$scratch/conf.new" "$scratch/ihome/serve.conf"
+    inst check
+    rm -f "$SERVE_CTL/uname"
+    [[ "$rc" == 1 ]] || fail "rc=$rc out=$out"
+    local line="docker: serve.conf has a bad docker_config; run codeo serve install" n
+    n=$(grep -cxF "$line" <<<"$out")
+    [[ "$n" == 1 ]] || fail "the line appears $n times: out=$out"
+}
+
+t_check_worker_on_macos_gets_the_docker_config_line() {
+    worker_fixture box1 AAAAPOOLKEY1
+    echo Darwin >"$SERVE_CTL/uname"
+    echo 0 >"$SERVE_CTL/buildx_rc"
+    mkdir -p "$scratch/wcfg"
+    printf '{}\n' >"$scratch/wcfg/config.json"
+    printf 'docker_config=%s\n' "$scratch/wcfg" >>"$scratch/ihome/serve.conf"
+    inst check
+    rm -f "$SERVE_CTL/uname" "$SERVE_CTL/buildx_rc"
+    [[ "$rc" == 1 ]] || fail "rc=$rc out=$out"
+    [[ "$out" == *$'\ndocker config: '"$scratch/wcfg"$'/config.json has no "auths", so Docker may ask the keychain under sshd; run codeo serve uninstall here, then codeo serve remove box1 and codeo serve add on the controller\n'* ]] || fail "out=$out"
+}
+
+t_check_linux_prints_no_docker_config_line() {
+    inst_reset
+    inst install
+    inst check
+    [[ "$rc" == 0 && "$out" != *"docker config:"* ]] || fail "rc=$rc out=$out"
+}
+
+t_check_linux_never_probes_buildx() {
+    inst_reset
+    inst install
+    inst check
+    [[ "$out" == *$'\ndocker: answers\n'* ]] || fail "out=$out"
+    if grep -q '^docker buildx' "$calls"; then fail "probed buildx: $(<"$calls")"; fi
+}
+
+# gh_token_fixture <hosts.yml text>: an installed macOS host whose docker and buildx answer, and a gh config directory holding the text.
+gh_token_fixture() {
+    inst_reset
+    echo Darwin >"$SERVE_CTL/uname"
+    inst install
+    echo 0 >"$SERVE_CTL/buildx_rc"
+    mkdir -p "$scratch/gh"
+    printf '%s' "$1" >"$scratch/gh/hosts.yml"
+}
+
+gh_token_missing_line() {
+    printf "gh token: not in gh's hosts file (%s), so a session under sshd cannot read it; run gh auth login --insecure-storage" "$1"
+}
+
+t_check_macos_gh_token_in_hosts_file_passes() {
+    gh_token_fixture $'github.com:\n    user: tester\n    oauth_token: gho_abc\n'
+    GH_CONFIG_DIR="$scratch/gh" inst check
+    rm -f "$SERVE_CTL/uname" "$SERVE_CTL/buildx_rc"
+    [[ "$rc" == 0 && "$out" == *$'\ngh token: stored in gh\'s hosts file'* ]] || fail "rc=$rc out=$out"
+}
+
+t_check_macos_gh_token_only_in_the_keychain_fails() {
+    gh_token_fixture $'github.com:\n    user: tester\n'
+    GH_CONFIG_DIR="$scratch/gh" inst check
+    rm -f "$SERVE_CTL/uname" "$SERVE_CTL/buildx_rc"
+    [[ "$rc" == 1 && "$out" == *$'\n'"$(gh_token_missing_line "$scratch/gh/hosts.yml")"* ]] || fail "rc=$rc out=$out"
+}
+
+t_check_macos_gh_token_ignores_gh_token_in_the_terminal() {
+    gh_token_fixture ""
+    rm -f "$scratch/gh/hosts.yml"
+    GH_TOKEN=gho_x GH_CONFIG_DIR="$scratch/gh" inst check
+    rm -f "$SERVE_CTL/uname" "$SERVE_CTL/buildx_rc"
+    [[ "$rc" == 1 && "$out" == *$'\n'"$(gh_token_missing_line "$scratch/gh/hosts.yml")"* ]] || fail "rc=$rc out=$out"
+}
+
+t_check_macos_gh_empty_token_value_fails() {
+    gh_token_fixture $'github.com:\n    oauth_token: ""\n'
+    GH_CONFIG_DIR="$scratch/gh" inst check
+    rm -f "$SERVE_CTL/uname" "$SERVE_CTL/buildx_rc"
+    [[ "$rc" == 1 && "$out" == *$'\n'"$(gh_token_missing_line "$scratch/gh/hosts.yml")"* ]] || fail "rc=$rc out=$out"
+}
+
+t_check_gh_config_dir_falls_back_to_xdg_then_home() {
+    gh_token_fixture ""
+    rm -rf "$scratch/gh" "$scratch/xdg" "$scratch/hhome"
+    mkdir -p "$scratch/xdg/gh" "$scratch/hhome/.config/gh"
+    printf 'github.com:\n    oauth_token: gho_x\n' >"$scratch/xdg/gh/hosts.yml"
+    GH_CONFIG_DIR="" XDG_CONFIG_HOME="$scratch/xdg" HOME="$scratch/hhome" inst check
+    [[ "$rc" == 0 && "$out" == *$'\ngh token: stored in gh\'s hosts file'* ]] || { rm -f "$SERVE_CTL/uname" "$SERVE_CTL/buildx_rc"; fail "xdg: rc=$rc out=$out"; }
+    GH_CONFIG_DIR="" XDG_CONFIG_HOME="$scratch/xdg-none" HOME="$scratch/hhome" inst check
+    [[ "$rc" == 1 && "$out" == *$'\n'"$(gh_token_missing_line "$scratch/xdg-none/gh/hosts.yml")"* ]] || { rm -f "$SERVE_CTL/uname" "$SERVE_CTL/buildx_rc"; fail "xdg-none: rc=$rc out=$out"; }
+    printf 'github.com:\n    oauth_token: gho_x\n' >"$scratch/hhome/.config/gh/hosts.yml"
+    GH_CONFIG_DIR="" XDG_CONFIG_HOME="" HOME="$scratch/hhome" inst check
+    rm -f "$SERVE_CTL/uname" "$SERVE_CTL/buildx_rc"
+    [[ "$rc" == 0 && "$out" == *$'\ngh token: stored in gh\'s hosts file'* ]] || fail "home: rc=$rc out=$out"
+}
+
+t_check_linux_does_not_look_at_gh_hosts() {
+    inst_reset
+    inst install
+    mkdir -p "$scratch/gh"
+    GH_CONFIG_DIR="$scratch/gh" inst check
+    [[ "$rc" == 0 && "$out" != *"gh token:"* ]] || fail "rc=$rc out=$out"
+}
+
+t_check_worker_on_macos_gets_the_gh_token_line() {
+    worker_fixture box1 AAAAPOOLKEY1
+    echo Darwin >"$SERVE_CTL/uname"
+    echo 0 >"$SERVE_CTL/buildx_rc"
+    mkdir -p "$scratch/gh"
+    GH_CONFIG_DIR="$scratch/gh" inst check
+    rm -f "$SERVE_CTL/uname" "$SERVE_CTL/buildx_rc"
+    [[ "$rc" == 1 && "$out" == *$'\n'"$(gh_token_missing_line "$scratch/gh/hosts.yml")"* ]] || fail "rc=$rc out=$out"
+}
+
+t_check_worker_runs_the_docker_probe_with_its_own_fix() {
+    worker_fixture box1 AAAAPOOLKEY1
+    echo 1 >"$SERVE_CTL/docker_info_rc"
+    echo "Cannot connect to the Docker daemon" >"$SERVE_CTL/docker_info_err"
+    inst check
+    rm -f "$SERVE_CTL/docker_info_rc" "$SERVE_CTL/docker_info_err"
+    [[ "$rc" == 1 && "$out" == *$'\ndocker: Docker does not answer'* ]] || fail "rc=$rc out=$out"
+    if grep -q -e 'docker volume' -e 'docker run' -e 'docker inspect' "$calls"; then fail "worker used docker: $(<"$calls")"; fi
+    if docker_in_system_path; then
+        echo "skip t_check_worker_runs_the_docker_probe_with_its_own_fix (not-found half): a real docker sits in a system directory, so the not-found branch cannot be reached" >&2
+        return 0
+    fi
+    conf_set path /nonexistent-codeo-dir
+    inst check
+    [[ "$rc" == 1 && "$out" == *"docker: not found on the service's PATH ("*"); run codeo serve uninstall here, then codeo serve remove box1 and codeo serve add on the controller" ]] || fail "rc=$rc out=$out"
+}
+
+# bad_recorded_value <key> <value>: serve.conf records a value the service itself refuses; check reports it and runs no docker.
+bad_recorded_value() {
+    inst_reset
+    inst install
+    conf_set path "$scratch/bin"
+    conf_set "$1" "$2"
+    inst check
+    [[ "$rc" == 1 ]] || fail "$1: rc=$rc out=$out"
+    [[ "$out" == *$'\n'"docker: serve.conf has a bad $1; run codeo serve install"$'\n'* ]] || fail "$1: out=$out"
+    [[ "$out" != *"docker: answers"* ]] || fail "$1: answered: $out"
+    if grep -q '^docker info' "$calls"; then fail "$1: ran docker info: $(<"$calls")"; fi
+}
+
+t_check_docker_refuses_a_bad_recorded_path() {
+    bad_recorded_value path "/bad dir"
+}
+
+t_check_docker_refuses_a_bad_recorded_docker_host() {
+    bad_recorded_value docker_host "-unix:///h/d.sock"
+}
+
+t_check_docker_refuses_a_bad_recorded_docker_config() {
+    bad_recorded_value docker_config "/h/docker config"
+}
+
+t_check_docker_does_not_inherit_the_terminals_docker_variables() {
+    inst_reset
+    inst install
+    DOCKER_CONTEXT=terminal-ctx DOCKER_TLS_VERIFY=1 DOCKER_CERT_PATH=/terminal/certs inst check
+    [[ "$rc" == 0 && "$out" == *$'\ndocker: answers\n'* ]] || fail "rc=$rc out=$out"
+    [[ "$(grep -A2 '^docker info$' "$calls")" == *"docker_env2 CONTEXT=unset TLS=unset CERT=unset" ]] || fail "docker info saw the terminal's variables: $(<"$calls")"
+}
+
+t_check_without_serve_conf_skips_the_docker_probe() {
+    inst_reset
+    inst check
+    [[ "$out" != *"docker:"* ]] || fail "out=$out"
+    if grep -q '^docker info' "$calls"; then fail "ran docker info: $(<"$calls")"; fi
 }
 
 t_install_writes_one_restricted_line() {
@@ -973,7 +1374,7 @@ t_check_reports_missing_parts() {
     inst install
     inst check
     [[ "$rc" == 0 ]] || fail "installed: rc=$rc out=$out"
-    [[ "$out" == $'platform: linux\nrole: controller\nauthorized_keys line: present\nserve.conf: present\nvolume codeo-serve-tester'"$vsuf"$': present\nhome container: not found' ]] || fail "installed: $out"
+    [[ "$out" == $'platform: linux\nrole: controller\nauthorized_keys line: present\nserve.conf: present\ndocker: answers\nvolume codeo-serve-tester'"$vsuf"$': present\nhome container: not found' ]] || fail "installed: $out"
     rm "$SERVE_CTL/volume"
     inst check
     [[ "$rc" == 1 && "$out" == *"volume codeo-serve-tester$vsuf: missing"$'\n'"home container: not found" ]] || fail "no volume: rc=$rc out=$out"
@@ -1555,7 +1956,7 @@ t_authorize_refuses_a_different_login() {
 # worker_fixture <name> <blob>: a host that is a worker: serve.conf with owner, name and role=worker, and the one key line authorize writes.
 worker_fixture() {
     inst_reset
-    printf 'owner=tester\nname=%s\nrole=worker\n' "$1" >"$scratch/ihome/serve.conf"
+    printf 'owner=tester\nname=%s\nrole=worker\npath=%s\n' "$1" "$scratch/bin" >"$scratch/ihome/serve.conf"
     mkdir -p "$scratch/ssh"
     printf 'restrict,command="CODEO_SERVE_HOME=%s bash %s request" ssh-ed25519 %s codeo-serve\n' "$scratch/ihome" "$serve" "$2" >"$scratch/ssh/authorized_keys"
 }
@@ -2263,10 +2664,43 @@ cases=(
     t_install_records_kind_installed
     t_install_records_path_and_docker_host
     t_install_macos_writes_a_credential_free_docker_config
+    t_install_macos_lists_existing_cli_plugin_dirs
+    t_install_macos_lists_only_the_dirs_that_exist
+    t_install_macos_with_no_plugin_dirs_writes_an_empty_config
+    t_install_macos_leaves_out_an_unrecordable_plugin_dir
+    t_authorize_macos_lists_existing_cli_plugin_dirs
     t_install_warns_on_docker_desktop_in_wsl2
     t_request_applies_recorded_path_and_docker_env
     t_conf_values_with_bad_characters_are_refused
     t_check_prints_platform
+    t_check_docker_answers_under_the_recorded_environment
+    t_check_docker_does_not_use_the_terminals_path
+    t_check_docker_stopped_fails_with_its_message
+    t_check_docker_timeout_says_20_seconds
+    t_check_docker_bound_falls_back_to_gtimeout_then_none
+    t_check_macos_buildx_missing_fails_and_names_install
+    t_check_macos_buildx_found
+    t_check_macos_docker_config_with_auths_passes
+    t_check_macos_docker_config_without_auths_fails_and_names_install
+    t_check_macos_docker_config_missing_file_fails
+    t_check_macos_no_docker_config_recorded_fails
+    t_check_macos_bad_docker_config_value_is_reported_once
+    t_check_worker_on_macos_gets_the_docker_config_line
+    t_check_linux_prints_no_docker_config_line
+    t_check_linux_never_probes_buildx
+    t_check_worker_runs_the_docker_probe_with_its_own_fix
+    t_check_macos_gh_token_in_hosts_file_passes
+    t_check_macos_gh_token_only_in_the_keychain_fails
+    t_check_macos_gh_token_ignores_gh_token_in_the_terminal
+    t_check_macos_gh_empty_token_value_fails
+    t_check_gh_config_dir_falls_back_to_xdg_then_home
+    t_check_linux_does_not_look_at_gh_hosts
+    t_check_worker_on_macos_gets_the_gh_token_line
+    t_check_docker_refuses_a_bad_recorded_path
+    t_check_docker_refuses_a_bad_recorded_docker_host
+    t_check_docker_refuses_a_bad_recorded_docker_config
+    t_check_docker_does_not_inherit_the_terminals_docker_variables
+    t_check_without_serve_conf_skips_the_docker_probe
     t_install_writes_one_restricted_line
     t_default_home_keeps_the_volume_name
     t_a_second_codeo_home_gets_its_own_volume
