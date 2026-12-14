@@ -67,6 +67,7 @@ Proceed & Coordinate
 **Options:** *proceed and coordinate* (recommended, as at Q5) · *sequence after #405* · *re-scope*.
 
 **Answer:**
+Proceed & Coordinate
 
 ## Notes
 
