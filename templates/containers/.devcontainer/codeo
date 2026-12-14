@@ -2844,7 +2844,7 @@ keychain_check() {
 # home_pick: choose where the project's scripts run. Sets hm_mode (clone or container) and, for a clone, hm_clone
 # (absolute path), and returns 0; or returns 1 with hm_err set to the one-line reason. It never calls die, so go
 # can word the reason as one of its steps. Order: CODEO_HOME_CLONE (must be a home checkout); else the home
-# container (codeo-<owner>-home or the legacy codeo-home in docker ps -a; a docker that is missing or silent is no
+# container (@CODENAME@-<owner>-home or the legacy @CODENAME@-home in docker ps -a; a docker that is missing or silent is no
 # container); else the current directory when its role is home; else none.
 home_pick() {
     local c role listing name
