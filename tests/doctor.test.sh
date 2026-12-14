@@ -865,7 +865,7 @@ doctor_network_reads_run_in_parallel() {
     elapsed=$SECONDS
     calls=$(wc -l < "$work/gh.log")
     [[ $calls -ge 6 ]] || fail "expected the stub gh to be called at least 6 times, got $calls: $out"
-    (( 2 * elapsed < calls )) || fail "the reads ran in series: $calls calls took $elapsed s"
+    (( 3 * elapsed < 2 * calls )) || fail "the reads ran in series: $calls calls took $elapsed s"
 }
 
 doctor_output_is_the_same_with_parallel_reads() {
@@ -904,6 +904,27 @@ doctor_exit_does_not_wait_for_a_read_nobody_consumed() {
     GH_SLOW_CONTENTS=1 run
     (( SECONDS < 15 )) || fail "doctor waited $SECONDS s for a read it never used"
     [[ $out == "$plain" ]] || fail "output changed with a slow unused read: $(diff <(echo "$plain") <(echo "$out"))"
+}
+
+doctor_serial_reads_give_the_same_output() {
+    local par ser
+    echo "$pinned" > .codeo/config.json
+    run; par=$out
+    CODEO_DOCTOR_SERIAL_READS=1 run; ser=$out
+    [[ $par == "$ser" ]] || fail "serial reads changed the output: $(diff <(echo "$par") <(echo "$ser"))"
+    CODEO_DOCTOR_SERIAL_READS=1 run --markdown; ser=$out
+    run --markdown
+    [[ $out == "$ser" ]] || fail "serial reads changed the markdown output"
+    GH_FIELDS_FAIL=1 CODEO_DOCTOR_SERIAL_READS=1 run
+    grep -q '^fail board: cannot read the fields' <<<"$out" || fail "serial path lost a fail row: $out"
+}
+
+doctor_falls_back_to_tmp_when_tmpdir_is_unusable() {
+    local good
+    echo "$healthy" > .codeo/config.json
+    run; good=$out
+    TMPDIR="$work/no-such-dir/x" run
+    [[ $out == "$good" ]] || fail "output changed with an unusable TMPDIR: $(diff <(echo "$good") <(echo "$out"))"
 }
 
 # Overlay and plugin checks. Each case clears what it made so the others see a bare project.

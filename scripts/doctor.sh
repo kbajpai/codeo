@@ -116,8 +116,16 @@ cfg() { jq -r "$1" "$CODEO_STATE_DIR/config.json" 2>/dev/null; }
 #   fetch_get <name>                       waits for that read and sets fetch_out and fetch_rc
 # A background read that fails never ends the script (it runs `set -uo pipefail`, not -e); the EXIT trap stops any read nobody
 # asked for (never waiting on it), so nothing outlives the run, and removes the directory.
-fetch_dir=$(mktemp -d "${TMPDIR:-/tmp}/doctor-fetch.XXXXXX") || { echo "doctor.sh: cannot create a scratch directory" >&2; exit 1; }
-declare -A fetch_pid=()
+# On bash older than 4 (stock macOS), which the deps row reports as a failure, nothing here may abort before that row prints:
+# there is no `declare -A`, so the reads run in the foreground, one after the other (CODEO_DOCTOR_SERIAL_READS=1 forces that).
+fetch_dir=$(mktemp -d "${TMPDIR:-/tmp}/doctor-fetch.XXXXXX" 2>/dev/null) || fetch_dir=$(mktemp -d /tmp/codeo-doctor.XXXXXX 2>/dev/null) \
+    || { echo "fail doctor: cannot create a scratch directory"; exit 1; }
+fetch_parallel_ok() { [[ -z ${CODEO_DOCTOR_SERIAL_READS:-} && ${BASH_VERSINFO[0]:-0} -ge 4 ]]; }
+fetch_parallel=0
+if fetch_parallel_ok; then
+    fetch_parallel=1
+    declare -A fetch_pid=()
+fi
 fetch_cleanup() { # stop the reads nobody consumed (and their child) without waiting for them, then remove the directory
     local pid
     for pid in ${fetch_pid[@]+"${fetch_pid[@]}"}; do
@@ -138,6 +146,14 @@ fetch_start() {
     name=$1
     shift
     key=${name//[^A-Za-z0-9._-]/_}
+    if [[ $fetch_parallel -eq 0 ]]; then
+        if [[ $quiet -eq 1 ]]; then
+            ("$@" >"$fetch_dir/$key.out" 2>/dev/null </dev/null; echo $? >"$fetch_dir/$key.rc")
+        else
+            ("$@" >"$fetch_dir/$key.out" 2>&1 </dev/null; echo $? >"$fetch_dir/$key.rc")
+        fi
+        return 0
+    fi
     if [[ $quiet -eq 1 ]]; then
         ("$@" >"$fetch_dir/$key.out" 2>/dev/null </dev/null; echo $? >"$fetch_dir/$key.rc") 2>/dev/null &
     else
@@ -147,7 +163,10 @@ fetch_start() {
 }
 fetch_get() {
     local key=${1//[^A-Za-z0-9._-]/_}
-    [[ -z ${fetch_pid[$1]:-} ]] || wait "${fetch_pid[$1]}" 2>/dev/null || true
+    if [[ $fetch_parallel -eq 1 && -n ${fetch_pid[$1]:-} ]]; then
+        wait "${fetch_pid[$1]}" 2>/dev/null || true
+        unset 'fetch_pid[$1]' # reaped: cleanup must not signal a pid that may be reused
+    fi
     fetch_out=$(cat "$fetch_dir/$key.out" 2>/dev/null) || fetch_out=""
     fetch_rc=$(cat "$fetch_dir/$key.rc" 2>/dev/null) || fetch_rc=1
     [[ -n $fetch_rc ]] || fetch_rc=1
