@@ -236,7 +236,7 @@
 | `issue:201` | multi-user audit issue #201; board Status Backlog | backlog | 2026-11-27 |
 | `qc:192:F15-F19` | #192 non-blocking guard gaps: `--am` abbreviation, quoted `-C`/`cd` targets, rename sources, unlisted writes, per-call cost (F5/F13 left as an open question) | filed #205 | 2026-11-27 |
 | `qc:190:N1-N5-K-L-M-leftovers` | #190 non-blocking fixes and doc slips: codename on rerun, rename re-seed, `perl` requirement, refusals before writes, symlink on `--force`, wording | filed #205 | 2026-11-27 |
-| `qc:190:promised` | #190 promised design work: one `codeo` host command per machine, sbx toolchain, `sort -V` on old macOS, private repositories, per-project command name, plugin pin (G7) | deferred | 2026-11-27 |
+| `qc:190:promised` | #190 promised design work | dismissed — aged out / superseded by subsequent work (engineer: "Go with your picks") | 2026-12-14 |
 | `issue:204` | /codeo:close opens the PR before archiving the dossier; not on the board → `Ready` on the engineer's say-so | ready | 2026-11-27 |
 | `issue:205` | Close the #190 and #192 QC leftovers; filed 2026-11-27, board Status Backlog | backlog | 2026-11-27 |
 | `issue:206` | /codeo:cleanup prints `codeo rm {N}` unexpanded and lists issues again after removal; board Status Backlog → `Ready` on the engineer's say-so | ready | 2026-11-27 |
@@ -446,26 +446,26 @@
 | `issue:297` | tests/sandbox.test.sh fails with a real sbx on PATH | ready | 2026-12-06 |
 | `issue:301` | docs: every CODEO_* variable plus a drift test | ready | 2026-12-07 |
 | `issue:302` | Lined up to start: "How to start this issue" section | ready | 2026-12-08 |
-| `qc:259:F3` | #259 container-stamp findings | deferred | 2026-12-07 |
-| `qc:259:F4` | #259 container-stamp findings | deferred | 2026-12-07 |
-| `qc:259:F5` | #259 container-stamp findings | deferred | 2026-12-07 |
-| `qc:259:F6` | #259 container-stamp findings | deferred | 2026-12-07 |
-| `qc:259:F7` | #259 container-stamp findings | deferred | 2026-12-07 |
-| `qc:261:F3` | #261 docs wording and test gaps | deferred | 2026-12-07 |
-| `qc:261:F4` | #261 docs wording and test gaps | deferred | 2026-12-07 |
-| `qc:261:F5` | #261 docs wording and test gaps | deferred | 2026-12-07 |
-| `qc:261:F6` | #261 docs wording and test gaps | deferred | 2026-12-07 |
-| `qc:261:F7` | #261 docs wording and test gaps | deferred | 2026-12-07 |
-| `qc:261:F9` | #261 docs wording and test gaps | deferred | 2026-12-07 |
-| `qc:261:F10` | #261 docs wording and test gaps | deferred | 2026-12-07 |
-| `qc:261:F11` | #261 docs wording and test gaps | deferred | 2026-12-07 |
-| `qc:261:F12` | #261 docs wording and test gaps | deferred | 2026-12-07 |
+| `qc:259:F3` | #259 container-stamp findings | dismissed — aged out / superseded (engineer: "Go with your picks") | 2026-12-14 |
+| `qc:259:F4` | #259 container-stamp findings | dismissed — aged out / superseded (engineer: "Go with your picks") | 2026-12-14 |
+| `qc:259:F5` | #259 container-stamp findings | dismissed — aged out / superseded (engineer: "Go with your picks") | 2026-12-14 |
+| `qc:259:F6` | #259 container-stamp findings | dismissed — aged out / superseded (engineer: "Go with your picks") | 2026-12-14 |
+| `qc:259:F7` | #259 container-stamp findings | dismissed — aged out / superseded (engineer: "Go with your picks") | 2026-12-14 |
+| `qc:261:F3` | #261 docs wording and test gaps | dismissed — aged out / superseded (engineer: "Go with your picks") | 2026-12-14 |
+| `qc:261:F4` | #261 docs wording and test gaps | dismissed — aged out / superseded (engineer: "Go with your picks") | 2026-12-14 |
+| `qc:261:F5` | #261 docs wording and test gaps | dismissed — aged out / superseded (engineer: "Go with your picks") | 2026-12-14 |
+| `qc:261:F6` | #261 docs wording and test gaps | dismissed — aged out / superseded (engineer: "Go with your picks") | 2026-12-14 |
+| `qc:261:F7` | #261 docs wording and test gaps | dismissed — aged out / superseded (engineer: "Go with your picks") | 2026-12-14 |
+| `qc:261:F9` | #261 docs wording and test gaps | dismissed — aged out / superseded (engineer: "Go with your picks") | 2026-12-14 |
+| `qc:261:F10` | #261 docs wording and test gaps | dismissed — aged out / superseded (engineer: "Go with your picks") | 2026-12-14 |
+| `qc:261:F11` | #261 docs wording and test gaps | dismissed — aged out / superseded (engineer: "Go with your picks") | 2026-12-14 |
+| `qc:261:F12` | #261 docs wording and test gaps | dismissed — aged out / superseded (engineer: "Go with your picks") | 2026-12-14 |
 | `qc:265:F3` | CODEO_RELEASE_TEST_CMD silently skips the suite gate | dismissed — already fixed (warning at tools/release.sh:276-277, pinned by tests/release.test.sh:767-768) | 2026-12-07 |
-| `qc:265:F4` | #265 release checklist and tooling findings | deferred | 2026-12-07 |
-| `qc:265:F5` | #265 release checklist and tooling findings | deferred | 2026-12-07 |
-| `qc:265:F6` | #265 release checklist and tooling findings | deferred | 2026-12-07 |
-| `qc:265:F9` | #265 release checklist and tooling findings | deferred | 2026-12-07 |
-| `qc:265:F10` | #265 release checklist and tooling findings | deferred | 2026-12-07 |
+| `qc:265:F4` | #265 release checklist and tooling findings | dismissed — aged out / superseded (engineer: "Go with your picks") | 2026-12-14 |
+| `qc:265:F5` | #265 release checklist and tooling findings | dismissed — aged out / superseded (engineer: "Go with your picks") | 2026-12-14 |
+| `qc:265:F6` | #265 release checklist and tooling findings | dismissed — aged out / superseded (engineer: "Go with your picks") | 2026-12-14 |
+| `qc:265:F9` | #265 release checklist and tooling findings | dismissed — aged out / superseded (engineer: "Go with your picks") | 2026-12-14 |
+| `qc:265:F10` | #265 release checklist and tooling findings | dismissed — aged out / superseded (engineer: "Go with your picks") | 2026-12-14 |
 | `qc:265:F7` | tools/release.sh pattern matches too loose | filed #303 | 2026-12-07 |
 | `qc:265:F8` | tools/release.sh pattern matches too loose | filed #303 | 2026-12-07 |
 | `issue:298` | stale doc statements after the #286 README pass | ready | 2026-12-07 |
@@ -484,14 +484,14 @@
 | `implement:297:pathleak` | #297 PATH leak in eight test files; test wording notes | filed #308 | 2026-12-07 |
 | `qc:297:F2` | #297 PATH leak in eight test files; test wording notes | filed #308 | 2026-12-07 |
 | `qc:297:F3` | #297 PATH leak in eight test files; test wording notes | filed #308 | 2026-12-07 |
-| `qc:301:F4` | #301 CODEO_* docs notes | deferred | 2026-12-07 |
-| `qc:301:F7` | #301 CODEO_* docs notes | deferred | 2026-12-07 |
-| `qc:301:F8` | #301 CODEO_* docs notes | deferred | 2026-12-07 |
-| `qc:303:F4` | #303 release-tool notes | deferred | 2026-12-07 |
-| `qc:303:F6` | #303 release-tool notes | deferred | 2026-12-07 |
-| `qc:303:F7` | #303 release-tool notes | deferred | 2026-12-07 |
-| `qc:303:F8` | #303 release-tool notes | deferred | 2026-12-07 |
-| `qc:303:F9` | #303 release-tool notes | deferred | 2026-12-07 |
+| `qc:301:F4` | #301 CODEO_* docs notes | dismissed — aged out / superseded (engineer: "Go with your picks") | 2026-12-14 |
+| `qc:301:F7` | #301 CODEO_* docs notes | dismissed — aged out / superseded (engineer: "Go with your picks") | 2026-12-14 |
+| `qc:301:F8` | #301 CODEO_* docs notes | dismissed — aged out / superseded (engineer: "Go with your picks") | 2026-12-14 |
+| `qc:303:F4` | #303 release-tool notes | dismissed — aged out / superseded (engineer: "Go with your picks") | 2026-12-14 |
+| `qc:303:F6` | #303 release-tool notes | dismissed — aged out / superseded (engineer: "Go with your picks") | 2026-12-14 |
+| `qc:303:F7` | #303 release-tool notes | dismissed — aged out / superseded (engineer: "Go with your picks") | 2026-12-14 |
+| `qc:303:F8` | #303 release-tool notes | dismissed — aged out / superseded (engineer: "Go with your picks") | 2026-12-14 |
+| `qc:303:F9` | #303 release-tool notes | dismissed — aged out / superseded (engineer: "Go with your picks") | 2026-12-14 |
 | `qc:298:F13` | #298 wording notes | filed #309 | 2026-12-07 |
 | `qc:298:F16` | #298 wording notes | filed #309 | 2026-12-07 |
 | `qc:298:F17` | #298 wording notes | filed #309 | 2026-12-07 |
@@ -536,8 +536,8 @@
 | `issue:351` | Clock leftovers: network bucket, docs, compare | ready | 2026-12-11 |
 | `qc:338:home-guard-flake` | home-guard.test.sh SIGPIPE race, about 2 full runs in 5 | filed #363 | 2026-12-12 |
 | `qc:336:F1` | Token redaction in codeo-track.sh misses `token <x>`, bare 40-hex and `user:pass@` | filed #371 | 2026-12-12 |
-| `qc:336:test-wording` | Small test-fixture and wording leftovers from #336 and #338 | deferred | 2026-12-12 |
-| `qc:340:docs-accuracy` | Docs-accuracy leftovers from #340 (F2-F5, F7-F10, F12-F14) | deferred | 2026-12-12 |
+| `qc:336:test-wording` | Small test-fixture and wording leftovers from #336 and #338 | dismissed — minor test-fixture/wording leftovers (engineer: "Go with your picks") | 2026-12-14 |
+| `qc:340:docs-accuracy` | Docs-accuracy leftovers from #340 (F2-F5, F7-F10, F12-F14) | dismissed — swept by #407 docs consolidation (engineer: "Go with your picks") | 2026-12-14 |
 | `issue:352` | Leftovers from the wiki and agy-roles work | ready | 2026-12-12 |
 | `issue:355` | review.sh status reports sign-in=unknown on macOS | ready | 2026-12-12 |
 | `issue:357` | Strip host credentials from agy's environment | ready | 2026-12-12 |
@@ -584,3 +584,21 @@
 | `issue:411` | Close the eight review.sh and doc leftovers from #372 | backlog | 2026-12-13 |
 | `issue:412` | Close the triage-scan, prune and plansDir leftovers from #377 | backlog | 2026-12-13 |
 | `issue:413` | Close the pool role and codeo serve leftovers from #382 | backlog | 2026-12-13 |
+| `qc:387:F6` | #387: recurring tests/wiki-fingerprint.test.sh 8s fast timing flake under parallel load | filed #420 | 2026-12-14 |
+| `implement:409:doctor-intake-lease-speedup` | #409 plan Q2 promised follow-up to speed up tests/doctor.test.sh and tests/intake-lease.test.sh | filed #421 | 2026-12-14 |
+| `qc:387:F5-F10` | #387: non-blocking redaction wording, comment, and = form minors | dismissed — low-risk wording/comment precision and pre-existing = edge case (engineer: "Go with your picks") | 2026-12-14 |
+| `qc:409:F2-F6` | #409: non-blocking doc/comment slips and template-sentinel note | dismissed — minor doc/comment precision and unhit loud-failing edge case (engineer: "Go with your picks") | 2026-12-14 |
+| `qc:408:F1-F4` | #408: non-blocking sharding doc and test-harness notes | dismissed — harmless test-harness polish and minor doc precision (engineer: "Go with your picks") | 2026-12-14 |
+| `issue:420` | Fix flaky 8-second timing assertion in tests/wiki-fingerprint.test.sh under load | backlog | 2026-12-14 |
+| `issue:421` | Speed up or split tests/doctor.test.sh and tests/intake-lease.test.sh | backlog | 2026-12-14 |
+| `issue:402` | Install the codeo host command, man page and completions in install.sh | backlog | 2026-12-14 |
+| `issue:403` | Auto-fast-forward the home checkout on entry and home skills | backlog | 2026-12-14 |
+| `issue:404` | Move internal codeo host state from ~/codeo to ~/.local/share/codeo with seamless fallback | backlog | 2026-12-14 |
+| `issue:406` | Make codeo update a single-command updater with host plugin sync and drift summary | backlog | 2026-12-14 |
+| `issue:407` | Consolidate user documentation and refresh the GitHub Wiki after #402-#406 | backlog | 2026-12-14 |
+| `issue:415` | Fix codeo shell completion bugs and close man page (codeo.1) gaps | backlog | 2026-12-14 |
+| `issue:416` | Improve /codeo:meta with pool role, live container context, lower token cost, and polish fixes | backlog | 2026-12-14 |
+| `issue:400` | Add a wiki page dedicated to the codeo command | backlog | 2026-12-14 |
+| `scan:387` | every item decided | scanned | 2026-12-14 |
+| `scan:408` | every item decided | scanned | 2026-12-14 |
+| `scan:409` | every item decided | scanned | 2026-12-14 |
