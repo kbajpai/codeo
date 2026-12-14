@@ -58,7 +58,29 @@ Round 1. Plan: `docs/plans/2026-12-13-codeo-open-attach-vscode-379.md`. Tasks 1-
 
 **Still to do.** Task 8 (plan): on the engineer's host, `bash .devcontainer/codeo issue 379 feat/379-make-codeo-open-attach-vs --rebuild --yes`, then `bash .devcontainer/codeo open 379`, then the Remote-SSH steps, and record each result here. It settles whether an attach reads the `devcontainer.metadata` label and the exact Remote-SSH URI form.
 
+### Round 2 — 2026-12-14
+
+(send-back from qc.md round 1)
+
+Checked each finding against the code (`templates/containers/.devcontainer/codeo-container.sh`) before touching it; F1-F5 and F9 all hold. F6 and F8 are the plan's and F7 is for `/codeo:triage`: nothing to do here. Done directly, not through subagents: six small edits in one function group and their tests.
+
+- **F1 (blocking)** — `cmd_open` read the label with a bare `docker inspect`, which prints `<no value>` for a missing label. It now reads it with `container_label`, which turns `<no value>` into empty; test `open_of_a_container_whose_label_docker_reports_as_no_value_prints_the_rebuild_note` feeds the stub `<no value>`.
+- **F2** — `cmd_open` uses `${1:-}`, so `codeo-container.sh open` with no argument reaches `ready_container`'s usage error (exit 2, no docker); `open` is added to `usage_errors_exit_2_and_run_no_docker`.
+- **F3** — the VS Code CLI is looked for first; with none, `open` skips the `CODEO_SSH_HOST` check and prints the fallback (test `open_over_ssh_with_no_vscode_cli_prints_the_fallback_not_the_host_demand`).
+- **F4** — with a CLI in reach, `check_ssh_host` (split out of `attach_uri`) runs before `ready_container`, so a bad host starts nothing and records no override (test `open_with_a_bad_codeo_ssh_host_starts_nothing_and_records_nothing`: no docker call at all).
+- **F5** — `find_code` checks `CODEO_CODE` with `command -v`; a name that is not a program gets the fallback (test `open_with_a_codeo_code_that_is_not_a_program_prints_the_fallback`).
+- **F9** — `devcontainer_metadata_filter_builds_the_label` in `tests/devcontainer.test.sh` pulls the real jq filter out of `codeo-container.sh` and runs it with the host `jq` over both `devcontainer.json` files.
+
+Commits: `d5b5687` (fixes, tests, stamp `codeo-container.sh` 35), `c006f1e` (checked-in copy re-rendered to stamp 35). Documentation: none changed; the pages already promise what F1 now delivers.
+
+**Build.** The `shell` suite's `build` is `true`: nothing to build. `bash scripts/containers.sh --check` exit 0. Touched files' own tests: `cmd-mode.test.sh` and `devcontainer.test.sh` print `all cases passed`; `owner.test.sh` too.
+
+**Whole suite (not a grade, a regression check).** `bash tests/run.sh` again fails only `wiki-fingerprint.test.sh` (the F7 timing case); every other file passes. Once `cmd-mode.test.sh` failed `issue_rebuild_on_another_branch_is_refused` while a second copy of the suite ran beside it; run alone, with and without these edits, it passes.
+
+**Still the engineer's.** Plan Task 8 (hand-run VS Code check) as before. Deferred minors from round 1 unchanged, minus the one on `open` with no argument and the one on a bad `CODEO_SSH_HOST`, which are fixed.
+
 ## Log
 
 - 2026-12-13 — Q1-Q2 raised · cost: codeo 1.1.1 · 1m · sonnet-5-5 18k in + 879k cached / 3k out · time: model 0m06s · tools 0m25s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m31s · on linux-x86_64
 - 2026-12-14 — implemented Tasks 1-7 (Task 8 is the engineer's hand-run check) · cost: codeo 1.1.1 · 69m · sonnet-5-5 607k in + 18.4M cached / 91k out · time: model 50m45s · tools 14m44s · network 0m00s · engineer 3m46s · idle 0m00s · wall 69m15s · on linux-x86_64
+- 2026-12-14 — round 2: qc round 1 findings F1-F5, F9 fixed · cost: codeo 1.1.1 · 35m · sonnet-5-5 179k in + 3.8M cached / 14k out · time: model 17m42s · tools 17m40s · network 0m00s · engineer 0m00s · idle 0m00s · wall 35m22s · on linux-x86_64
