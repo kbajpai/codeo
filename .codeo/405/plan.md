@@ -21,6 +21,7 @@ Round 1. The code, the overlays and the pages the issue names are read; nothing 
 - (b) the current directory wins over the container whenever its role is `home` (today's behaviour is kept wherever a host clone is in use, and the container is used only from elsewhere).
 
 **Answer:**
+(a). Precedence: explicit `CODEO_HOME_CLONE` → home container (auto-started if stopped) → current dir if its role is `home` → error naming `codeo home`.
 
 ### Q2 — When there is no home container at all and no host clone, does `codeo go` build one or stop?
 
@@ -31,6 +32,7 @@ Round 1. The code, the overlays and the pages the issue names are read; nothing 
 - (b) a missing one is built by `go` itself (`codeo home`), and `go` then stops at `init` with the sign-in message.
 
 **Answer:**
+(a). Auto-start a stopped home container; if missing, fail fast with the one-line message pointing to `codeo home` and `codeo shell home`.
 
 ### Q3 — In the home-container path, who starts the issue's container: init, or `codeo go` itself?
 
@@ -42,6 +44,7 @@ Round 1. The code, the overlays and the pages the issue names are read; nothing 
 - (c) as (b), but init is told through a new `--no-launch` argument. Changes `skills/init/SKILL.md`, so the launcher would depend on a plugin release newer than the pinned one.
 
 **Answer:**
+(b). `codeo go` sets `CODEO_LAUNCH=caller` for the headless init so `home-launch.sh` skips the launch, then `go` runs `home-launch.sh start` itself.
 
 ### Q4 — How does `codeo go` show the leases other issues hold? (open at intake)
 
@@ -53,6 +56,7 @@ Round 1. The code, the overlays and the pages the issue names are read; nothing 
 - (c) pick the `holds` / `waits for` lines out of the result text. Depends on Claude's wording.
 
 **Answer:**
+(a). `go` runs `intake.sh lease list --tsv` itself and prints deterministic `codeo: note:` lines on stderr.
 
 ### Q5 — Does `codeo issue <N>` send the container to a pool host? (open at intake)
 
@@ -64,6 +68,7 @@ Round 1. The code, the overlays and the pages the issue names are read; nothing 
 - (c) stays local with the note only, no holder check (no network call added to `codeo issue`).
 
 **Answer:**
+(a). `codeo issue` stays local with a stderr note pointing to `codeo go` / `/codeo:init` on pool controllers, and refuses via the `holder` lookup if a pool host already holds #<N>.
 
 ### Q6 — What does `codeo go` print on stdout once the host is known?
 
@@ -75,6 +80,7 @@ Round 1. The code, the overlays and the pages the issue names are read; nothing 
 - (c) the host goes to stderr as a `note:` and stdout stays two lines.
 
 **Answer:**
+(a). Always print `host: <name>` (`local` when local) as a third stdout line after `container:` and `branch:`.
 
 ### Q7 — The close overlay prints no removal command for an owner-named container. Fix it here?
 
@@ -85,6 +91,7 @@ Round 1. The code, the overlays and the pages the issue names are read; nothing 
 - (b) only swap the command name here and file the volume rule as its own issue through `/codeo:issue`.
 
 **Answer:**
+(a). Fix the owner-named volume rule (`codeo-<N>` or `codeo-<slug>-<N>`) in both `.codeo/overlays/close.md` and `templates/containers/.codeo/overlays/close.md` here.
 
 ### Q8 — How far does the quick start drop the host's `claude` and plugin steps?
 
@@ -95,6 +102,7 @@ Round 1. The code, the overlays and the pages the issue names are read; nothing 
 - (b) keep steps 2 and 3 as they are and only remove the mandatory clone from step 6.
 
 **Answer:**
+(a). Make `docs/quickstart.md` home-container-first; host `claude`, plugin install and `~/codeo-home` move to an optional section at the end.
 
 ### Q9 — One pull request, or two?
 
@@ -105,12 +113,14 @@ Round 1. The code, the overlays and the pages the issue names are read; nothing 
 - (b) two: behaviour and tests first, pages and the man page second.
 
 **Answer:**
+(a). One pull request.
 
 ## Notes
 
 - 2026-12-14 — `superpowers:brainstorming` ran before the questions; under `/codeo:plan` its questions are the numbered ones above.
+- 2026-12-14 — Answers Q1-Q9 were given in chat (all the recommended options) and copied into the Answer fields above.
 - 2026-12-14 — Decided without asking, because the issue or the code settles them: the Ready gate applies in both paths (host clone and home container), so the `Backlog` promotion and its `--from backlog` call are removed outright; `codeo done` proves and records in the home (`cleanup.sh prove`, `cleanup.sh record`, `intake.sh commit cleanup`) and removes on the host or the pool host, as it does now; a home container whose `claude` is signed out stops `go` at `init` with a line naming `codeo shell home`; `codeo list` (#383), `codeo open` (#379) and sign-in persistence (#358) stay out.
-- 2026-12-14 — Other workflows in flight (`inflight.sh --except 405`): #391 `feat/391-close-pin-check-image-verification` (kbajpai, at plan with Q1-Q7 open) and #417 `fix/417-fix-codeo-doctor-bugs-claude` (kbajpai, at init, waiting for `/codeo:plan`). Neither has a footprint or a changed file yet, so there is nothing to compare; that is not the same as "touches nothing". #391 concerns `/codeo:close`, and this plan changes the close overlay, so the comparison is made again at the footprint step.
+- 2026-12-14 — Other workflows in flight (`inflight.sh --except 405`): #391 `feat/391-close-pin-check-image-verification` (the pin-check and image-verification gaps left by #344), #417 `fix/417-fix-codeo-doctor-bugs-claude` and #427 `fix/427-fix-red-macos-ci-job`, all kbajpai's and at init or plan. None has a footprint or a changed file, so there is nothing to compare, which is not the same as touching nothing. An earlier note here said #391 concerned `/codeo:close`; that was a misreading of its branch name, and the engineer corrected it.
 
 ## Outcome
 
@@ -119,3 +129,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-14 — Q1-Q9 raised · cost: codeo 1.1.1 · 3m · fable-5-2 141k in + 1.7M cached / 15k out · time: model 2m43s · tools 0m09s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m52s · on linux-x86_64
+- 2026-12-14 — Q1-Q9 answered; draft written to .codeo/405/plan-draft.md and presented for approval (engineering skills unavailable: structure applied directly) · cost: codeo 1.1.1 · 12m · fable-5-2 147k in + 1.9M cached / 16k out · sonnet-5-5 208k in + 2M cached / 35k out · time: model 7m50s · tools 0m20s · network 0m00s · engineer 3m31s · idle 0m00s · wall 11m41s · on linux-x86_64
