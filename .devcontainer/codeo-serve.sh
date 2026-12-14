@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 57
+# codeo-template: 58
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -795,7 +795,7 @@ docker_cli_plugin_dirs() {
     return 0
 }
 
-# write_docker_config <dir>: write <dir>/config.json with no credential helper, listing the existing Docker CLI plugin directories.
+# write_docker_config <dir>: write <dir>/config.json with no credential helper, a placeholder auths entry (a config with no credsStore, credHelpers or auths makes the Docker CLI fall back to docker-credential-osxkeychain) and the existing Docker CLI plugin directories.
 write_docker_config() {
     local dir=$1 d list="" sep=""
     while IFS= read -r d; do
@@ -804,7 +804,7 @@ write_docker_config() {
         sep=,
     done < <(docker_cli_plugin_dirs)
     mkdir -p "$dir"
-    if [[ -n "$list" ]]; then printf '{"cliPluginsExtraDirs":[%s]}\n' "$list" >"$dir/config.json"; else printf '{}\n' >"$dir/config.json"; fi
+    if [[ -n "$list" ]]; then printf '{"auths":{"codeo.invalid":{}},"cliPluginsExtraDirs":[%s]}\n' "$list" >"$dir/config.json"; else printf '{"auths":{"codeo.invalid":{}}}\n' >"$dir/config.json"; fi
 }
 
 # write_conf <home> <repo_url> <container_script> <user> <port> <name> <owner> <role>: write serve.conf in the serve home; the role is controller (which also records kind=installed) or worker. Everything recorded is validated here and again when read.

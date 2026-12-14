@@ -586,7 +586,7 @@ t_install_macos_writes_a_credential_free_docker_config() {
     local conf="$scratch/ihome/serve.conf"
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
     grep -qx "docker_config=$scratch/ihome/docker-config" "$conf" || fail "no docker_config: $(<"$conf")"
-    [[ "$(<"$scratch/ihome/docker-config/config.json")" == "{}" ]] || fail "config.json is not {}"
+    [[ "$(<"$scratch/ihome/docker-config/config.json")" == "{\"auths\":{\"codeo.invalid\":{}}}" ]] || fail "config.json is: $(<"$scratch/ihome/docker-config/config.json")"
 }
 
 # The Docker config the service gets on macOS lists the CLI plugin directories that exist (#381); candidates are
@@ -602,7 +602,7 @@ t_install_macos_lists_existing_cli_plugin_dirs() {
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
     local got
     got=$(<"$scratch/ihome/docker-config/config.json")
-    [[ "$got" == "{\"cliPluginsExtraDirs\":[\"$d1\",\"$d2\"]}" ]] || fail "config.json is: $got"
+    [[ "$got" == "{\"auths\":{\"codeo.invalid\":{}},\"cliPluginsExtraDirs\":[\"$d1\",\"$d2\"]}" ]] || fail "config.json is: $got"
     [[ "$got" != *credsStore* ]] || fail "credsStore in config.json"
 }
 
@@ -615,7 +615,7 @@ t_install_macos_lists_only_the_dirs_that_exist() {
     HOME="$scratch/hhome" CODEO_HOST_ROOT="$scratch/root" inst install
     rm -f "$SERVE_CTL/uname"
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
-    [[ "$(<"$scratch/ihome/docker-config/config.json")" == "{\"cliPluginsExtraDirs\":[\"$d3\",\"$d4\"]}" ]] || fail "config.json is: $(<"$scratch/ihome/docker-config/config.json")"
+    [[ "$(<"$scratch/ihome/docker-config/config.json")" == "{\"auths\":{\"codeo.invalid\":{}},\"cliPluginsExtraDirs\":[\"$d3\",\"$d4\"]}" ]] || fail "config.json is: $(<"$scratch/ihome/docker-config/config.json")"
 }
 
 t_install_macos_with_no_plugin_dirs_writes_an_empty_config() {
@@ -626,7 +626,7 @@ t_install_macos_with_no_plugin_dirs_writes_an_empty_config() {
     HOME="$scratch/hhome" CODEO_HOST_ROOT="$scratch/root" inst install
     rm -f "$SERVE_CTL/uname"
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
-    [[ "$(<"$scratch/ihome/docker-config/config.json")" == "{}" ]] || fail "config.json is: $(<"$scratch/ihome/docker-config/config.json")"
+    [[ "$(<"$scratch/ihome/docker-config/config.json")" == "{\"auths\":{\"codeo.invalid\":{}}}" ]] || fail "config.json is: $(<"$scratch/ihome/docker-config/config.json")"
 }
 
 t_install_macos_leaves_out_an_unrecordable_plugin_dir() {
@@ -639,7 +639,7 @@ t_install_macos_leaves_out_an_unrecordable_plugin_dir() {
     rm -f "$SERVE_CTL/uname"
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
     [[ "$err" == *"serve: warning: $d1 has characters that cannot be recorded"* ]] || fail "no warning: $err"
-    [[ "$(<"$scratch/ihome/docker-config/config.json")" == "{\"cliPluginsExtraDirs\":[\"$d4\"]}" ]] || fail "config.json is: $(<"$scratch/ihome/docker-config/config.json")"
+    [[ "$(<"$scratch/ihome/docker-config/config.json")" == "{\"auths\":{\"codeo.invalid\":{}},\"cliPluginsExtraDirs\":[\"$d4\"]}" ]] || fail "config.json is: $(<"$scratch/ihome/docker-config/config.json")"
 }
 
 t_authorize_macos_lists_existing_cli_plugin_dirs() {
@@ -652,7 +652,7 @@ t_authorize_macos_lists_existing_cli_plugin_dirs() {
     HOME="$scratch/hhome" CODEO_HOST_ROOT="$scratch/root" verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
     rm -f "$SERVE_CTL/uname"
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
-    [[ "$(<"$scratch/ihome/docker-config/config.json")" == "{\"cliPluginsExtraDirs\":[\"$d1\",\"$d2\"]}" ]] || fail "config.json is: $(<"$scratch/ihome/docker-config/config.json")"
+    [[ "$(<"$scratch/ihome/docker-config/config.json")" == "{\"auths\":{\"codeo.invalid\":{}},\"cliPluginsExtraDirs\":[\"$d1\",\"$d2\"]}" ]] || fail "config.json is: $(<"$scratch/ihome/docker-config/config.json")"
 }
 
 t_install_warns_on_docker_desktop_in_wsl2() {
