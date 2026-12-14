@@ -659,6 +659,22 @@ for s in UBUNTU_DIGEST GH_APT_FINGERPRINTS CLAUDE_VERSION 'tools/pins.sh refresh
     assert_contains "pinned section" "$s" "$sec"
 done
 
+case_desc=installing_md_says_what_the_install_steps_fetch
+sec=$(doc_section docs/installing.md "## What is downloaded and not verified")
+rows=$(grep '^|' <<<"$sec" || true)
+for s in 'claude install' 'agy install' 'image build'; do
+    assert_contains "rows" "$s" "$rows"
+done
+assert_not_contains "rows" "may fetch files itself" "$rows"
+
+case_desc=installing_md_says_how_a_seed_dockerfile_gets_a_new_key
+sec=$(awk 'index($0, "What is pinned") == 1 {on=1} on && /^## / {exit} on' "$plugin_root/docs/installing.md")
+for s in GH_APT_FINGERPRINTS seed 'by hand'; do
+    assert_contains "pinned section" "$s" "$sec"
+done
+diagram=$(awk '/^```mermaid/ {on=1; next} /^```/ {on=0} on' <<<"$sec")
+assert_contains "diagram" "installed binary" "$diagram"
+
 case_desc=release_checklist_has_the_refresh_step_before_prepare
 rc="$plugin_root/docs/release-checklist.md"
 refresh_line=$(grep -n 'bash tools/pins.sh refresh' "$rc" | head -1 | cut -d: -f1 || true)
@@ -671,7 +687,7 @@ else
 fi
 
 case_desc=container_templates_md_says_the_pins_are_a_seed_file
-ct=$(<"$plugin_root/docs/container-templates.md")
+ct=$(doc_section docs/container-templates.md "## Managed and seed files")
 grep -qF "tools/pins.sh" <<<"$ct" || fail "page lacks tools/pins.sh"
 grep -qF "seed" <<<"$ct" || fail "page lacks seed"
 
