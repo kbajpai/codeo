@@ -13,7 +13,26 @@
 # Each row is ok, unverified (the check could not prove anything; printed as `ok` in plain text, so the exit status is
 # untouched, and marked ⚠️ in the --markdown table, where ok is ✅ and fail is ❌) or fail.
 #
-# Checks: config, schema, plugin-pin (the running plugin against plugin.ref), plugin-allow (the pin against the default branch's allow-list), codename, config-keys (every key in the config against lib/config-keys.tsv), gh-auth, gh-scopes, board, priority-labels (only when issue.priority is true), ruleset, ruleset-base, ruleset-review, ruleset-bypass, ruleset-branches, ruleset-tags (judged only when plugin.repo names this repository), suites, tools (only in a dev container, and only when the config lists tools), deps, git-identity (user.name and user.email, as git sees them in the project), overlays, superpowers, agy (only when the configured review.agy.command is found or any review.agy.* key is set; informational, always ok: installed or not, signed in or not verified, the model, a warning for a Claude model), wiki (only when wiki.publish is true; informational, always ok: whether the wiki repository answers, from wiki.sh status), containers (only when the project has .devcontainer/ or .sbx/ scripts; tells files older, locally edited, newer than the plugin's templates, or missing), host-service (only inside a container whose project has home-launch.sh and a serve directory; whether a host answers, unverified when none does), image (inside a container, whether the image was built from the Dockerfile in the clone).
+# Checks, in the order they run. Always printed: config, schema, plugin-pin (the running plugin against plugin.ref),
+# plugin-allow (the pin against the default branch's allow-list), codename, config-keys (every key in the config
+# against lib/config-keys.tsv), gh-auth, gh-scopes, board, ruleset, ruleset-base, ruleset-review, ruleset-bypass,
+# ruleset-branches, ruleset-tags (judged only when plugin.repo names this repository), ruleset-claims (no active
+# branch ruleset blocks codeo-claim/** or codeo-live/**), suites, deps, git-identity (user.name and user.email, as git
+# sees them in the project), overlays and superpowers (found under CLAUDE_CONFIG_DIR).
+# Printed only when they apply:
+#   priority-labels  only when issue.priority is true.
+#   tools            only in a dev container, and only when the config lists tools.
+#   agy              only when the configured review.agy.command is found or any review.agy.* key is set. Fails only
+#                    for an invalid review.agy.* setting; installed or not, signed in or not and the model are
+#                    reported, with a warning for a Claude model, and it is unverified when agy cannot be asked.
+#   wiki             only when wiki.publish is true. Whether the wiki repository answers, from wiki.sh status;
+#                    unverified when that cannot be read.
+#   containers       only when the project has .devcontainer/ or .sbx/ scripts; tells files older, locally edited,
+#                    newer than the plugin's templates, or missing.
+#   host-service     only inside a container (not a sandbox) whose project has home-launch.sh and a serve
+#                    directory; ok when a host answers, unverified when none does, fail on a malformed or refused
+#                    configuration.
+#   image            inside a container, whether the image was built from the Dockerfile in the clone.
 # Every GitHub read is `gh api` except the board check's `gh project view`, which is GraphQL-backed; nothing uses the
 # GraphQL-backed `gh issue|pr|run`.
 # The ruleset check reads the effective rules for the base branch from
