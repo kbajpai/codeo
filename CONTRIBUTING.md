@@ -27,8 +27,10 @@ If the `/codeo:*` commands are not listed after the hook ran, start a new sessio
 ## Tests
 
 ```bash
-bash tests/run.sh [pattern]   # runs tests/*.test.sh whose name contains the pattern
+bash tests/run.sh [pattern...]   # runs tests/*.test.sh whose name contains any pattern
 ```
+
+Several patterns select the union of their files, and a file runs once however many patterns match it. A pattern that matches no file makes the run exit 1 and names it. A pattern that starts with `^` matches only the start of the file name (`^inflight` leaves out `gnu-free-inflight.test.sh`). With `CODEO_TEST_TIMES=1` the run ends with `run.sh: slowest files:` (up to ten lines, `<secs>s <name>`) and a line giving the file count, the worker count and the total seconds.
 
 `bash tests/run.sh --shard <k>/<N> [pattern]` runs the k-th of N balanced shards of the matching files (CI runs six), and `bash tests/run.sh --list [pattern]` prints the files that would run, in dispatch order, without running them.
 
@@ -66,7 +68,7 @@ Severity `warning` means errors and warnings fail and `info` and `style` do not.
 
 The version is pinned to 0.11.0, so a newer release cannot fail a pull request on a check nobody changed. `tests/shellcheck.test.sh` runs the gate only when the installed `shellcheck` reports exactly 0.11.0; otherwise it prints a skip note and passes. The `shellcheck` job in `.github/workflows/ci.yml` never skips: it installs the pinned release tarball, checks it against its SHA-256 and runs `bash tools/shellcheck.sh`. It is part of the required `tests` check, which fails unless it succeeds, so there is no separate required check to configure.
 
-The `macos` job runs `bash tests/mac-check.sh` under Homebrew bash (4.3 or later, the version the repository requires): a `/bin/bash -n` syntax check of four host scripts under `.devcontainer/` with the system bash, which is 3.2 on a Mac, then the portability suites the file lists. It is visible on pull requests and on `main` but is not required and `tests` does not wait for it. A suite that fails there for a reason outside the change is removed from `mac-check.sh` and filed as an issue of its own; a failure the change caused is fixed in the change.
+The `macos` job runs `bash tests/mac-check.sh` under Homebrew bash (4.3 or later, the version the repository requires): a `/bin/bash -n` syntax check of four host scripts under `.devcontainer/` with the system bash, which is 3.2 on a Mac, then one parallel call, `CODEO_TEST_TIMES=1 bash tests/run.sh "${patterns[@]}"`, over the `patterns` array in the file (12 files), and it prints `mac-check: suites ok` or `mac-check: suites FAILED` with the seconds. The job takes about six minutes (measured 341 s on a pull request: suites 324 s, 12 files, 5 workers) against a 30-minute timeout; the bar the project uses is at most 900 s, and runner speed varies about twofold between runs. The `tests/gnu-free-<suite>.test.sh` wrappers are left out of the list on purpose: they rerun each suite under Linux-side BSD stubs, which the real BSD tools on a Mac make redundant, and they still run in the Linux CI shards; only the static scan `tests/gnu-free.test.sh` stays. A case that is taken out of the list keeps its reason in a comment beside its entry. The runner image carries tools a stock Mac lacks (its `sha256sum` runs), so a green job does not by itself prove stock macOS: `tests/gnu-free.test.sh` also scans `tests/cmd-mode.test.sh`, `tests/serve.test.sh` and `tests/serve-portable.test.sh` for `sed -i`, `date -d` and a piped `sha256sum`, and those tests use `edit_in_place`, `sha256_of` and `sha256_text` from `tests/portable-helpers.sh` instead. The job is visible on pull requests and on `main` but is not required and `tests` does not wait for it. A suite that fails there for a reason outside the change is removed from `mac-check.sh` and filed as an issue of its own; a failure the change caused is fixed in the change.
 
 ## Changelog entries
 
