@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Plan `docs/plans/2026-12-13-review-exit14-diagnostics-373.md` is committed; the branch contains `origin/main` at `b830b4c` (#387 merged). No task is dispatched yet: Q1 (an overlap with #381 on `docs/troubleshooting.md`) is open.
+Plan `docs/plans/2026-12-13-review-exit14-diagnostics-373.md` is committed; the branch contains `origin/main` at `b830b4c` (#387 merged). Q1 (overlap with #381 on `docs/troubleshooting.md`) answered: proceed and coordinate. Tasks 1-3 are being dispatched.
 
 ## Questions
 
@@ -18,6 +18,7 @@ Plan `docs/plans/2026-12-13-review-exit14-diagnostics-373.md` is committed; the 
 **Options:** proceed and coordinate (recommended: this plan leaves the count alone; if #381 merges first this branch picks its count up through step 2a, and if this one merges first #381 recounts) · sequence after #381 · re-scope.
 
 **Answer:**
+Proceed and coordinate. This plan leaves the `(N entries)` count alone; whoever merges second recounts and checks `tests/review-docs.test.sh`.
 
 ## Notes
 
