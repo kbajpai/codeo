@@ -19,6 +19,8 @@ set -euo pipefail
 repo_root() { cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd; }
 repo=$(repo_root)
 script="$repo/.devcontainer/codeo-container.sh"
+# shellcheck source=portable-helpers.sh
+source "$repo/tests/portable-helpers.sh"
 bash_abs=$(command -v bash)
 
 failures=0
@@ -140,7 +142,17 @@ STUB
     chmod +x "$cm_dir/bin/docker"
     # The script itself calls these (the record is hashed, the export made in a scratch directory); the stub docker stays builtins only.
     local tool
-    for tool in mktemp tr sha256sum rm sed od; do ln -sf "$(command -v "$tool")" "$cm_dir/bin/$tool"; done
+    for tool in tr sha256sum shasum rm sed od; do
+        if command -v "$tool" >/dev/null 2>&1; then ln -sf "$(command -v "$tool")" "$cm_dir/bin/$tool"; fi
+    done
+    # mktemp ignores TMPDIR here, as the stock macOS one does when the stub's environment lacks it.
+    printf '#!/bin/bash\nunset TMPDIR\nexec %s "$@"\n' "$(command -v mktemp)" >"$cm_dir/bin/mktemp"
+    chmod +x "$cm_dir/bin/mktemp"
+    # The directory the stub really makes exports in (TMPDIR is ignored, so not $cm_dir/tmp), probed once.
+    local probe
+    probe=$("$cm_dir/bin/mktemp" -d)
+    cm_mkroot=$(dirname "$probe")
+    rm -rf "$probe"
     # gh answers `api user -q .login` from STUB_LOGIN (the caller's GitHub login); id -un answers STUB_OSUSER.
     printf '#!/bin/bash\n[[ -n "${STUB_LOGIN:-}" ]] || exit 1\necho "$STUB_LOGIN"\n' >"$cm_dir/bin/gh"
     printf '#!/bin/bash\necho "${STUB_OSUSER:-tester}"\n' >"$cm_dir/bin/id"
@@ -182,10 +194,11 @@ cm_with_git() {
 }
 
 # cm_calls: the docker calls the stub logged, one per line.
-cm_calls() { sed "s#$cm_dir/tmp/[A-Za-z0-9._]*#TMPDIR#g" "$cm_dir/calls"; }
+# A directory under cm_mkroot counts only when a space or the line's end follows it, so $scratch (followed by /) stays.
+cm_calls() { sed -e "s#$cm_dir/tmp/[A-Za-z0-9._]*#TMPDIR#g" -e "s#$cm_mkroot/tmp\.[A-Za-z0-9._]*\( \|\$\)#TMPDIR\1#g" "$cm_dir/calls"; }
 
 # cm_sha <file>: the SHA-256 of the file with CRs removed, as the record holds it.
-cm_sha() { tr -d "\r" <"$1" | sha256sum | cut -d" " -f1; }
+cm_sha() { tr -d "\r" <"$1" >"$scratch/sha-in"; sha256_of "$scratch/sha-in"; }
 
 # cm_labels <Dockerfile> <ref>: the --label arguments docker build is expected to get.
 cm_labels() { echo "--label codeo.dockerfile.sha256=$(cm_sha "$1") --label codeo.ref=$2 --label codeo.owner=tester --label codeo.repo=kbajpai/codeo"; }
@@ -199,7 +212,7 @@ l_gate='inspect --format {{index .Config.Labels "codeo.owner"}} codeo-tester-hom
 inspect --format {{index .Config.Labels "codeo.repo"}} codeo-tester-home'
 l_image="image inspect codeo-dev:codeo-tester-home"
 l_export="build -f- -o type=local,dest=TMPDIR $url#main:.devcontainer"
-def_sha=$(printf 'FROM scratch\n' | sha256sum | cut -d" " -f1)
+def_sha=$(sha256_text $'FROM scratch\n')
 l_build="build -t codeo-dev:codeo-tester-home --label codeo.dockerfile.sha256=$def_sha --label codeo.ref=unknown --label codeo.owner=tester --label codeo.repo=kbajpai/codeo TMPDIR"
 l_jq='run --rm -i --entrypoint jq codeo-dev:codeo-tester-home -c --arg wf /workspaces/codeo-home [{remoteUser: .remoteUser, workspaceFolder: $wf, customizations: {vscode: {extensions: (.customizations.vscode.extensions // []), settings: (.customizations.vscode.settings // {})}}, postAttachCommand: "bash .devcontainer/scripts/window-title.sh || true"}]'
 l_meta='build -t codeo-dev:codeo-tester-home --label devcontainer.metadata=[{"remoteUser":"dev","workspaceFolder":"/workspaces/codeo-home","customizations":{"vscode":{"extensions":[],"settings":{}}}}] -'
@@ -652,7 +665,7 @@ open_runs_a_codeo_code_path_with_spaces_quoted() {
     mkdir -p "$cm_dir/with space"
     cm_code
     mv "$cm_dir/code" "$cm_dir/with space/code"
-    sed -i "s#^d=.*#d=$cm_dir#" "$cm_dir/with space/code"
+    edit_in_place "s#^d=.*#d=$cm_dir#" "$cm_dir/with space/code"
     CM_CODE="$cm_dir/with space/code"
     cm_run open 5
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
