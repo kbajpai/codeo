@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. Q1-Q9 are answered and the plan is approved and written to `docs/plans/2026-12-14-home-container-single-home-405.md` (unstaged, for your review). The footprint check found two overlaps with #417 (`docs/troubleshooting.md`, `tests/readme.test.sh`); Q10 and Q11 ask how to handle them. The outcome stays pending until both are answered.
+Round 1. Q1-Q9 are answered and the plan is approved and written to `docs/plans/2026-12-14-home-container-single-home-405.md` (unstaged, for your review). The footprint check found two overlaps with #417 (`docs/troubleshooting.md`, `tests/readme.test.sh`); Q10 and Q11 ask how to handle them. Both are answered (proceed and coordinate), the footprint records it, and the outcome below is written.
 
 ## Questions
 
@@ -122,6 +122,7 @@ Round 1. Q1-Q9 are answered and the plan is approved and written to `docs/plans/
 My pick: proceed and coordinate: the edits are in different sections (#417 is about `/codeo:doctor`), so a merge conflict is unlikely and only needs whoever merges second to rebase.
 
 **Answer:**
+Proceed and coordinate. #405's edits (`## During a workflow` and `host-command-go-done`) and #417's edits (`## Checks from /codeo:doctor` and `doctor_checks`) are in disjoint sections, so whichever merges second can rebase cleanly.
 
 ### Q11 — Overlap with #417 on `tests/readme.test.sh`
 
@@ -130,6 +131,7 @@ My pick: proceed and coordinate: the edits are in different sections (#417 is ab
 My pick: proceed and coordinate: the edits are in different sections (#417 is about `/codeo:doctor`), so a merge conflict is unlikely and only needs whoever merges second to rebase.
 
 **Answer:**
+Proceed and coordinate. #405's edits (`## During a workflow` and `host-command-go-done`) and #417's edits (`## Checks from /codeo:doctor` and `doctor_checks`) are in disjoint sections, so whichever merges second can rebase cleanly.
 
 ## Notes
 
@@ -144,7 +146,7 @@ My pick: proceed and coordinate: the edits are in different sections (#417 is ab
 files:      .devcontainer/codeo, .devcontainer/codeo-container.sh, .devcontainer/codeo.1, .devcontainer/scripts/home-launch.sh, .devcontainer/README.md, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo.1, templates/containers/.codeo/overlays/close.md, templates/containers/.codeo/overlays/init.md, templates/containers.manifest, .codeo/overlays/close.md, .codeo/overlays/init.md, lib/issue-start.md, docs/quickstart.md, docs/first-workflow.md, docs/home-checkout.md, docs/setting-up.md, docs/troubleshooting.md, docs/plans/2026-12-14-home-container-single-home-405.md, changelog.d/405.md, tests/cmd-mode.test.sh, tests/home-launch.test.sh, tests/codeo-command-go-done-serve.test.sh, tests/codeo-command.test.sh, tests/codeo-help.test.sh, tests/close-removal.test.sh, tests/init-overlay.test.sh, tests/quickstart.test.sh, tests/issue-start.test.sh, tests/readme.test.sh, tests/fixtures/codeo-command-lib.sh
 wiki:       none
 exclusive:  none
-sequenced:  none
+sequenced:  beside #417 — docs/troubleshooting.md and tests/readme.test.sh are in both footprints, edits in disjoint sections (Q10, Q11)
 ```
 
 ## Outcome
