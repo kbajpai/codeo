@@ -145,7 +145,7 @@ DESCRIPTION
     home        start the home dev container
     issue       start work on issue N
     shell       open a shell in the home or issue environment
-    open        open the issue's sandbox in VS Code
+    open        open the issue's container or sandbox in VS Code
     list        list issue containers and sandboxes
     rm          remove the issue's container or sandbox
     go          start the issue and open its container
@@ -182,6 +182,7 @@ ENVIRONMENT
   CODEO_SBX_IMAGE   a file holding the one-line image pin a sandbox starts from
   CODEO_HOME_CLONE  the home checkout codeo go and codeo done work in
   CODEO_CODE        the VS Code program codeo open runs, instead of code
+  CODEO_SSH_HOST    the host name VS Code reaches this machine by; codeo open uses it only in an SSH session, where it is required
   CODEO_ROOT        the installed plugin's directory (it holds scripts/lock.sh); codeo update reads it for the plugin version
 
 EXAMPLES
@@ -414,40 +415,49 @@ HELP
         open)
             cat <<'HELP'
 NAME
-  codeo open - open the issue's sandbox in VS Code
+  codeo open - open the issue's container or sandbox in VS Code
 
 SYNOPSIS
-  codeo open <N> [--container|--sandbox]
+  codeo open home|<N> [--container|--sandbox] [--override <words>]
 
 DESCRIPTION
-  Open the sbx sandbox of issue N in VS Code. It works on sandboxes only. The VS Code program is
-  CODEO_CODE when set; codeo-sandbox.sh reads it.
+  Open the home dev container (home) or the container or sandbox of issue N in VS Code. For a
+  container, VS Code attaches to it at its clone folder, /workspaces/codeo-N. When both kinds exist
+  for N, say which with --container or --sandbox. A container on a remote pool host is not
+  supported. The VS Code program is CODEO_CODE when set.
 
 OPTIONS
-  --container  look for the issue's container; open then refuses, as a container has no sandbox
+  --container  the issue's container
   --sandbox    the issue's sandbox
+  --override <words>  open another owner's container anyway; the words are recorded on the issue first (not for home or a sandbox)
   -h, --help   print this help and exit
   --           end of options; an argument after it that begins with - is a usage error
 
 EXIT STATUS
   0  success
-  1  the issue has no sandbox, or it is a container; no container or sandbox codeo-N was found;
-     both a container and a sandbox codeo-N exist and no flag picks one; could not ask docker or sbx
-     whether codeo-N exists and no flag names the kind; could not download a script, or
-     could not create CODEO_HOME
+  1  no container or sandbox codeo-N was found; both a container and a sandbox codeo-N exist and no
+     flag picks one; the container is on a pool host, or belongs to another owner; could not ask
+     docker or sbx whether codeo-N exists and no flag names the kind; in an SSH session
+     CODEO_SSH_HOST is not set; could not download a script, or could not create CODEO_HOME
   2  usage error
   otherwise the status of the script that ran
 
 ENVIRONMENT
+  CODEO_OWNER      not read: you are your GitHub login (gh auth login)
   CODEO_HOME       the directory holding the scripts and sandbox clones (default ~/codeo)
   CODEO_RAW_URL    the base URL the scripts are downloaded from
+  CODEO_REPO_URL   the repository codeo records overrides against
   CODEO_SBX        the sbx program to run
   CODEO_SBX_IMAGE  a file holding the one-line image pin a sandbox starts from
   CODEO_CODE       the VS Code program codeo open runs, instead of code
+  CODEO_SSH_HOST   the host name VS Code reaches this machine by; used only in an SSH session,
+                   where it is required
 
 EXAMPLES
+  codeo open home
   codeo open 42
   codeo open 42 --sandbox
+  codeo open 42 --override "pairing with Sam"
 HELP
             ;;
         list)
@@ -1683,16 +1693,27 @@ cmd_shell() {
     run_script "codeo-$kind.sh" shell "$target" ${extra[@]+"${extra[@]}"}
 }
 
-# cmd_open <N> [--container|--sandbox]: open the issue's sandbox in VS Code.
+# cmd_open home|<N> [--container|--sandbox] [--override <words>]: open the home or issue container, or the issue's
+# sandbox, in VS Code.
 cmd_open() {
     parse_target "$@"
-    [[ -z "$override_words" ]] || short_usage
+    if [[ "$target" == home ]]; then
+        [[ -z "$kind_flag" && -z "$override_words" ]] || short_usage
+        ensure_home
+        run_script codeo-container.sh open home
+    fi
     valid_number "$target" || short_usage
-    local kind
-    kind=$(detect_kind "$target" "$kind_flag")
-    [[ "$kind" == sandbox ]] || die "codeo-$target is a container; open works on sandboxes only"
+    [[ "$kind_flag" != sandbox || -z "$override_words" ]] || short_usage "--override applies only to a container, and the kind here is a sandbox"
     ensure_home
-    run_script codeo-sandbox.sh open "$target"
+    pool_holder "$target"
+    [[ "$holder_host" == local ]] || die "codeo-$target is on pool host $holder_host; open does not support pool hosts"
+    local kind
+    if [[ "$kind_flag" != sandbox ]]; then need_login; fi
+    kind=$(detect_kind "$target" "$kind_flag")
+    [[ "$kind" != sandbox || -z "$override_words" ]] || short_usage "--override applies only to a container, and the kind here is a sandbox"
+    local -a extra=()
+    if [[ -n "$override_words" ]]; then extra=(--override "$override_words"); fi
+    run_script "codeo-$kind.sh" open "$target" ${extra[@]+"${extra[@]}"}
 }
 
 # print_sorted <rows>: print "<N>\t<row>" lines sorted by N, without the number column; return 1 when

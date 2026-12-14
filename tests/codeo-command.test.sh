@@ -405,18 +405,66 @@ t_open_sandbox() {
     expect_call "codeo-sandbox.sh open 5 pwd=$cm_home"
 }
 
-t_open_container_refused() {
+t_open_container_runs_codeo_container_open() {
     cm_setup "$current"
     printf 'codeo-alice-5\n' >"$cm_dir/docker_out"
     cm_run open 5
+    expect_call "codeo-container.sh open 5 pwd=$cm_home"
+    cm_run open --container 5
+    expect_call "codeo-container.sh open 5 pwd=$cm_home"
+}
+
+t_open_home_runs_codeo_container_open_home() {
+    cm_setup "$current"
+    cm_run open home
+    expect_call "codeo-container.sh open home pwd=$cm_home"
+    ! grep -q '^\(git\|docker\|sbx\) ' "$cm_dir/calls" || fail "lookup called for open home"
+}
+
+t_open_container_passes_override() {
+    cm_setup "$current"
+    printf 'codeo-alice-5\n' >"$cm_dir/docker_out"
+    cm_run open 5 --override "pairing with Sam"
+    expect_call "codeo-container.sh open 5 --override pairing with Sam pwd=$cm_home"
+}
+
+t_open_pool_host_is_not_supported() {
+    cm_setup "$current"
+    cp "$repo/.devcontainer/codeo-pool.sh" "$cm_home/codeo-pool.sh"
+    printf 'b eng 10.0.0.2 22\n' >"$cm_home/pool.conf"
+    printf 'serve: holds codeo-alice-5\n' >"$cm_dir/ssh_out"
+    cat >"$cm_dir/bin/ssh" <<'STUB'
+#!/bin/bash
+d=${0%/bin/*}
+echo "ssh $*" >>"$d/calls"
+case "$*" in *'serve env'*) exit 0 ;; esac
+cat "$d/ssh_out"
+STUB
+    chmod +x "$cm_dir/bin/ssh"
+    cm_run open 5
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
-    [[ "$(wc -l <"$cm_dir/err")" -eq 1 && "$cm_err" == "codeo: "* ]] || fail "not one line: $cm_err"
-    [[ "$cm_err" == *"is a container; open works on sandboxes only"* ]] || fail "wrong text: $cm_err"
+    [[ "$(wc -l <"$cm_dir/err")" -eq 1 ]] || fail "not one line: $cm_err"
+    [[ "$cm_err" == "codeo: codeo-5 is on pool host b; open does not support pool hosts" ]] || fail "wrong text: $cm_err"
+    grep -q '^ssh ' "$cm_dir/calls" || fail "the pool was not asked"
+    ! grep -q "bash -lc 'codeo open" "$cm_dir/calls" || fail "open was run on the holder"
     expect_no_script
-    cm_run open 5 --container
-    [[ "$cm_status" -eq 1 ]] || fail "--container: exit $cm_status, want 1"
-    [[ "$cm_err" == *"is a container; open works on sandboxes only"* ]] || fail "--container: wrong text: $cm_err"
-    expect_no_script
+}
+
+t_open_sandbox_is_unchanged() {
+    cm_setup "$current"
+    printf 'NAME AGENT STATUS\ncodeo-5 claude running\n' >"$cm_dir/sbx_out"
+    cm_run open 5 --sandbox
+    expect_call "codeo-sandbox.sh open 5 pwd=$cm_home"
+}
+
+t_open_home_with_a_flag_is_usage() {
+    expect_usage open home --sandbox
+    expect_usage open home --container
+    expect_usage open home --override why
+}
+
+t_open_sandbox_with_override_is_usage() {
+    expect_usage open 5 --sandbox --override why
 }
 
 t_run_path_has_no_host_programs() {
@@ -614,7 +662,7 @@ t_help_names_kind_flags() {
         cm_run "$w" --help
         case "$w" in
             shell) c='shell home|<N> [--container|--sandbox]' ;;
-            open) c='open <N> [--container|--sandbox]' ;;
+            open) c='open home|<N> [--container|--sandbox] [--override <words>]' ;;
             rm) c='rm <N> [--force] [--container|--sandbox]' ;;
         esac
         grep -qF -- "$c" <<<"$cm_out" || fail "help $w lacks '$c'"
@@ -1748,7 +1796,13 @@ cases=(
     t_shell_both
     t_shell_container_found
     t_open_sandbox
-    t_open_container_refused
+    t_open_container_runs_codeo_container_open
+    t_open_home_runs_codeo_container_open_home
+    t_open_container_passes_override
+    t_open_pool_host_is_not_supported
+    t_open_sandbox_is_unchanged
+    t_open_home_with_a_flag_is_usage
+    t_open_sandbox_with_override_is_usage
     t_run_path_has_no_host_programs
     t_no_docker_program
     t_sandbox_uses_home_clone
