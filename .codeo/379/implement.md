@@ -139,6 +139,23 @@ Merge commit `a7f2da8`. Also changed on `main` and re-checked against this branc
 
 **Deferred** (unchanged, for `/codeo:triage`): F6, F14, F21–F24 and the earlier minors; the stale `~/codeo/codeo-container.sh` note recorded in `close.md`. Plan Task 8 remains the engineer's.
 
+### Round 6 — 2026-12-14
+
+(send-back from close.md round 3)
+
+The send-back is a moved base, not a conflict: after QC round 5, #381 (`99749b5`) merged to `main`, and `base-moved.sh 379` printed four graded files it changed: `.devcontainer/README.md`, `docs/setting-up.md`, `docs/troubleshooting.md` and `templates/containers.manifest`. `sync-main.sh` merged `origin/main` cleanly (1 commit, merge commit `2ec2444`), with no conflict and no overlap (`overlap.sh 379` printed nothing).
+
+Re-checked each named file against the plan:
+
+- `.devcontainer/README.md`, `docs/setting-up.md`, `docs/troubleshooting.md` — #381's hunks are in its own sections (`serve check` and the macOS docker-config); none of the lines it added or removed mentions `open`, and none of the sentences round 4 removed has come back (a grep of the six pages for `open works on sandboxes only`, `works on a sandbox only` and `the sandbox forms of \`open\`` prints 0 in each).
+- `templates/containers.manifest` — merged without a conflict; `codeo-serve.sh` carries #381's stamp (61) and the three files this branch changes keep theirs (`codeo` 98, `codeo-container.sh` 37, `codeo.1` 42); `bash scripts/containers.sh --stamp` prints `stamp ok` and `--check` exits 0.
+
+No code or documentation change was needed.
+
+**Build.** The `shell` suite's `build` is `true`: exit 0. `bash scripts/containers.sh --check` exit 0; `bash tools/shellcheck.sh` exit 0. The `codeo-help`, `cmd-mode`, `devcontainer`, `containers` and `template-manifest` test files each print `all cases passed`. No full-suite run this round: the merge brought in one docs-and-serve commit, and `/codeo:qc` runs the whole suite on the merged tree.
+
+**Deferred** (unchanged, for `/codeo:triage`): F6, F14, F21-F25 and the earlier minors; the stale `~/codeo/codeo-container.sh` note in `close.md`. Plan Task 8 remains the engineer's.
+
 ## Log
 
 - 2026-12-13 — Q1-Q2 raised · cost: codeo 1.1.1 · 1m · sonnet-5-5 18k in + 879k cached / 3k out · time: model 0m06s · tools 0m25s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m31s · on linux-x86_64
@@ -147,3 +164,4 @@ Merge commit `a7f2da8`. Also changed on `main` and re-checked against this branc
 - 2026-12-14 — round 3: qc round 2 findings F10-F13, F15 fixed; origin/main merged · cost: codeo 1.1.1 · 29m · sonnet-5-5 27k in + 3.4M cached / 8k out · time: model 12m19s · tools 16m14s · network 0m00s · engineer 0m00s · idle 0m00s · wall 28m33s · on linux-x86_64
 - 2026-12-14 — round 4 (after plan.md round 2): Tasks 1-2, merge of origin/main · cost: codeo 1.1.1 · 26m · sonnet-5-5 170k in + 7.6M cached / 15k out · time: model 18m02s · tools 2m23s · network 0m00s · engineer 5m39s · idle 0m00s · wall 26m04s · on linux-x86_64
 - 2026-12-14 — round 5 (send-back from close.md round 2): merged main (#366), resolved three stamp conflicts · cost: codeo 1.1.1 · 17m · sonnet-5-5 25k in + 4.3M cached / 7k out · time: model 16m58s · tools 0m17s · network 0m00s · engineer 0m00s · idle 0m00s · wall 17m15s · on linux-x86_64
+- 2026-12-14 — round 6 (send-back from close.md round 3): merged main (#381), re-checked four pages and the manifest, no change needed · cost: codeo 1.1.1 · 348m · opus-5-5 436k in + 3.5M cached / 23k out · sonnet-5-5 402k in + 8.8M cached / 20k out · time: model 29m58s · tools 1m47s · network 0m00s · engineer 316m22s · idle 0m00s · wall 348m07s · on linux-x86_64
