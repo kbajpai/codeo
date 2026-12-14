@@ -26,6 +26,9 @@ export HOME="$scratch_root/home"
 mkdir -p "$HOME"
 export GIT_CONFIG_NOSYSTEM=1
 
+# shellcheck disable=SC1091  # a path built from a variable
+source "$plugin_src/tests/fixtures/path-without.sh"
+
 # isolate_git_config: git reads no config of the machine's (global, system or XDG), only empty ones in scratch.
 isolate_git_config() {
     : >"$scratch_root/gitconfig-global"
@@ -420,6 +423,41 @@ elapsed=$(( $(date +%s) - start ))
 assert_eq "exit" 0 "$rc"
 assert_eq "one stderr line" 1 "$(grep -c . <<< "$err" || true)"
 assert_eq "within timeout + 8s" 1 "$(( elapsed <= 10 ? 1 : 0 ))"
+
+# timeout_stubs <name>...: a directory with the logging stand-in under each name, a PATH of it ahead of the
+# system's without timeout and gtimeout, and an empty log; sets stub_path and timeout_log.
+timeout_stubs() {
+    local d="$scratch_root/stubs.$RANDOM" n
+    mkdir -p "$d"
+    for n in "$@"; do ln -s "$plugin_src/tests/fixtures/stub-timeout.sh" "$d/$n"; done
+    stub_path="$d:$(path_without "$d.mirror" timeout gtimeout)"
+    timeout_log="$d.log"
+    : > "$timeout_log"
+}
+
+case_desc=beat_bounds_with_gtimeout_when_timeout_is_absent
+new_world; clone_with_lock 104 container codeo-104
+timeout_stubs gtimeout
+PATH=$stub_path TIMEOUT_STUB_LOG=$timeout_log CODEO_LIVE_PUSH_TIMEOUT=7 run beat --force
+assert_eq "exit" 0 "$rc"
+assert_eq "bounded by gtimeout" 1 "$([[ $(grep -c '^gtimeout 7 ' "$timeout_log" || true) -ge 1 ]] && echo 1 || echo 0)"
+assert_eq "timeout never called" 0 "$(grep -c '^timeout ' "$timeout_log" || true)"
+
+case_desc=beat_publishes_without_a_timeout_binary
+new_world; clone_with_lock 104 container codeo-104
+timeout_stubs
+PATH=$stub_path run beat --force
+assert_eq "exit" 0 "$rc"
+assert_eq "stderr" "" "$err"
+assert_eq "published" 1 "$([[ -n $(signals) ]] && echo 1 || echo 0)"
+
+case_desc=beat_prefers_timeout
+new_world; clone_with_lock 104 container codeo-104
+timeout_stubs timeout gtimeout
+PATH=$stub_path TIMEOUT_STUB_LOG=$timeout_log CODEO_LIVE_PUSH_TIMEOUT=7 run beat --force
+assert_eq "exit" 0 "$rc"
+assert_eq "bounded by timeout" 1 "$([[ $(grep -c '^timeout 7 ' "$timeout_log" || true) -ge 1 ]] && echo 1 || echo 0)"
+assert_eq "gtimeout never called" 0 "$(grep -c '^gtimeout ' "$timeout_log" || true)"
 
 case_desc=beat_does_not_stall_on_a_hung_login_lookup
 new_world; clone_with_lock 104 container codeo-104

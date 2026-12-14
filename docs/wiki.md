@@ -111,7 +111,7 @@ Home, Getting-started, Troubleshooting and `_Sidebar` by default (`lib/wiki/defa
 
 ## Settings
 
-`wiki.publish` (default `false`, a JSON boolean) makes the offer in `/codeo:close` appear and lets `/codeo:wiki` run; it never starts a refresh by itself. `/codeo:doctor` prints a `wiki` row only when it is true. agy's command, model, effort and timeout are `review.agy.*` ([Configuration](configuration.md)); each git call to the wiki (the clone, the push) is cut off after 60 seconds where `timeout` exists, and is otherwise not bounded.
+`wiki.publish` (default `false`, a JSON boolean) makes the offer in `/codeo:close` appear and lets `/codeo:wiki` run; it never starts a refresh by itself. `/codeo:doctor` prints a `wiki` row only when it is true. agy's command, model, effort and timeout are `review.agy.*` ([Configuration](configuration.md)); each git call to the wiki (the clone, the push) is cut off after 60 seconds under `timeout`, or `gtimeout` when `timeout` is absent, and is not bounded when neither exists.
 
 ## Limits
 
