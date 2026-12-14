@@ -39,6 +39,7 @@ trap 'rm -rf "$scratch"' EXIT
 cm_setup() {
     cm_dir="$scratch/$1"
     cm_git_bin=""
+    CM_CODE=""
     mkdir -p "$cm_dir/bin"
     : >"$cm_dir/calls"
     : >"$cm_dir/all"
@@ -58,6 +59,7 @@ case "$1" in
         exit "${STUB_INFO_RC:-0}" ;;
     inspect)
         case "$*" in
+            *devcontainer.metadata*) if [[ -n "${STUB_META+x}" ]]; then echo "$STUB_META"; else echo "[]"; fi; exit 0 ;;
             *codeo.owner*) echo "${STUB_OWNER-tester}"; exit 0 ;;
             *codeo.repo*) echo "${STUB_REPO-kbajpai/codeo}"; exit 0 ;;
         esac
@@ -125,6 +127,7 @@ case "$1" in
                 exit "$rc"
                 ;;
             *" branch --show-current"*) echo "${STUB_BRANCH:-}" ;;
+            *window-title.sh*) exit "${STUB_TITLE_RC:-0}" ;;
             *devcontainer-start.sh*)
                 echo "devcontainer-start: ready"
                 case "$*" in *codeo-tester-113*) echo "lock: took the lock for #113 on ${STUB_BRANCH:-}" ;; esac
@@ -137,7 +140,7 @@ STUB
     chmod +x "$cm_dir/bin/docker"
     # The script itself calls these (the record is hashed, the export made in a scratch directory); the stub docker stays builtins only.
     local tool
-    for tool in mktemp tr sha256sum rm sed; do ln -sf "$(command -v "$tool")" "$cm_dir/bin/$tool"; done
+    for tool in mktemp tr sha256sum rm sed od; do ln -sf "$(command -v "$tool")" "$cm_dir/bin/$tool"; done
     # gh answers `api user -q .login` from STUB_LOGIN (the caller's GitHub login); id -un answers STUB_OSUSER.
     printf '#!/bin/bash\n[[ -n "${STUB_LOGIN:-}" ]] || exit 1\necho "$STUB_LOGIN"\n' >"$cm_dir/bin/gh"
     printf '#!/bin/bash\necho "${STUB_OSUSER:-tester}"\n' >"$cm_dir/bin/id"
@@ -162,7 +165,7 @@ cm_run() {
     # The script runs from a copy in s/, so no Dockerfile sits beside it unless a case creates one there.
     mkdir -p "$cm_dir/s"
     cp "$script" "$cm_dir/s/codeo-container.sh"
-    env -u GIT_SSH -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_REPO_URL -u GIT_SSH_COMMAND -u GIT_TERMINAL_PROMPT TMPDIR="$cm_dir/tmp" GIT_ALLOW_PROTOCOL=file GIT_CONFIG_NOSYSTEM=1 ${CM_REPO:+CODEO_REPO_URL="$CM_REPO"} ${CM_SSH:+GIT_SSH_COMMAND="$CM_SSH"} ${CM_GIT_SSH:+GIT_SSH="$CM_GIT_SSH"} \
+    env -u GIT_SSH -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_REPO_URL -u GIT_SSH_COMMAND -u GIT_TERMINAL_PROMPT -u SSH_CONNECTION -u CODEO_SSH_HOST -u CODEO_CODE ${CM_CODE:+CODEO_CODE="$CM_CODE"} ${CM_SSH_CONN:+SSH_CONNECTION="$CM_SSH_CONN"} ${CM_SSH_HOST:+CODEO_SSH_HOST="$CM_SSH_HOST"} TMPDIR="$cm_dir/tmp" GIT_ALLOW_PROTOCOL=file GIT_CONFIG_NOSYSTEM=1 ${CM_REPO:+CODEO_REPO_URL="$CM_REPO"} ${CM_SSH:+GIT_SSH_COMMAND="$CM_SSH"} ${CM_GIT_SSH:+GIT_SSH="$CM_GIT_SSH"} \
         CODEO_TRACK="${CM_TRACK-$cm_dir/track.sh}" PATH="$cm_dir/bin${cm_git_bin:+:$cm_git_bin}" HOME="$cm_dir" GIT_CONFIG_GLOBAL="$cm_dir/gitconfig" \
         ${CM_GIT_NAME:+GIT_AUTHOR_NAME="$CM_GIT_NAME"} ${CM_GIT_EMAIL:+GIT_AUTHOR_EMAIL="$CM_GIT_EMAIL"} \
         ${CM_CONTEXT:+CODEO_CONTEXT="$CM_CONTEXT"} ${CM_CHECKOUT:+CODEO_CHECKOUT="$CM_CHECKOUT"} \
@@ -487,6 +490,152 @@ shell_opens_bash_in_the_clone() {
             "inspect --format {{index .Config.Labels \"codeo.owner\"}} codeo-tester-$n" "inspect --format {{index .Config.Labels \"codeo.repo\"}} codeo-tester-$n" \
             "exec -i -w /workspaces/codeo-$n codeo-tester-$n bash -l")" ]] || fail "shell $n calls were: $(cm_calls)"
     done
+}
+
+# cm_code: a stub VS Code CLI at $cm_dir/code (CM_CODE): it logs "code <args>" in all and each argument on its own line in code.args.
+cm_code() {
+    CM_CODE="$cm_dir/code"
+    cat >"$CM_CODE" <<'CODE'
+#!/bin/bash
+d=${0%/code}
+echo "code $*" >>"$d/all"
+printf '%s\n' "$@" >>"$d/code.args"
+CODE
+    chmod +x "$CM_CODE"
+}
+
+# cm_hex <string>: the lowercase hex of the string.
+cm_hex() { printf %s "$1" | od -An -v -tx1 | tr -d ' \n'; }
+
+open_attaches_at_the_clone_folder() {
+    cm_setup openrun
+    echo running >"$cm_dir/state"
+    cm_code
+    cm_run open 5
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$(grep -c '^code ' "$cm_dir/all")" == 1 ]] || fail "launches: $(<"$cm_dir/all")"
+    [[ "$(sed -n 1p "$cm_dir/code.args")" == --folder-uri ]] || fail "argument 1 was: $(<"$cm_dir/code.args")"
+    [[ "$(sed -n 2p "$cm_dir/code.args")" == "vscode-remote://attached-container+$(cm_hex '{"containerName":"/codeo-tester-5"}')/workspaces/codeo-5" ]] \
+        || fail "uri was: $(<"$cm_dir/code.args")"
+    [[ "$(wc -l <"$cm_dir/code.args" | tr -d ' ')" == 2 ]] || fail "extra arguments: $(<"$cm_dir/code.args")"
+}
+
+open_starts_a_stopped_container_first() {
+    cm_setup openstopped
+    echo stopped >"$cm_dir/state"
+    cm_code
+    cm_run open 5
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    local s c
+    s=$(grep -n '^start codeo-tester-5$' "$cm_dir/all" | cut -d: -f1)
+    c=$(grep -n '^code ' "$cm_dir/all" | cut -d: -f1)
+    [[ -n "$s" && -n "$c" ]] && ((s < c)) || fail "start did not precede the launch: $(<"$cm_dir/all")"
+}
+
+open_writes_the_window_title_in_the_container() {
+    cm_setup opentitle
+    echo running >"$cm_dir/state"
+    cm_code
+    cm_run open 5
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    grep -qx 'exec -w /workspaces/codeo-5 codeo-tester-5 bash .devcontainer/scripts/window-title.sh' <(cm_calls) || fail "calls were: $(cm_calls)"
+    # a title that cannot be written (no clone) warns and still launches
+    cm_setup opentitlefail
+    echo running >"$cm_dir/state"
+    cm_code
+    STUB_TITLE_RC=1 cm_run open 5
+    ((cm_rc == 0)) || fail "failed title: exited $cm_rc: $cm_err"
+    [[ "$cm_err" == *"window title"* ]] || fail "no warning: $cm_err"
+    grep -q '^code ' "$cm_dir/all" || fail "failed title: no launch"
+}
+
+open_of_a_container_without_metadata_prints_one_rebuild_note() {
+    cm_setup opennometa
+    echo running >"$cm_dir/state"
+    cm_code
+    STUB_META='' cm_run open 5
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$cm_err" == *"codeo issue 5 --rebuild"* && "$cm_err" != *$'\n'*$'\n'* ]] || fail "stderr was: $cm_err"
+    [[ "$(printf '%s\n' "$cm_err" | grep -c 'rebuild')" == 1 ]] || fail "not one note: $cm_err"
+    cm_setup openmeta
+    echo running >"$cm_dir/state"
+    cm_code
+    cm_run open 5
+    [[ "$cm_err" != *rebuild* ]] || fail "a note for a labelled container: $cm_err"
+    cm_setup opennometahome
+    echo running >"$cm_dir/state"
+    cm_code
+    STUB_META='' cm_run open home
+    [[ "$cm_err" == *"codeo home --rebuild"* ]] || fail "home note: $cm_err"
+}
+
+open_over_ssh_without_codeo_ssh_host_stops_in_one_line() {
+    cm_setup opensshnohost
+    echo running >"$cm_dir/state"
+    cm_code
+    CM_SSH_CONN='1.2.3.4 5 6.7.8.9 22' cm_run open 5
+    ((cm_rc == 1)) || fail "exited $cm_rc, not 1"
+    [[ -n "$cm_err" && "$cm_err" != *$'\n'* && "$cm_err" == *CODEO_SSH_HOST* ]] || fail "stderr was: $cm_err"
+    if grep -q '^code ' "$cm_dir/all"; then fail "launched: $(<"$cm_dir/all")"; fi
+}
+
+open_over_ssh_names_the_host_in_the_uri() {
+    cm_setup opensshhost
+    echo running >"$cm_dir/state"
+    cm_code
+    CM_SSH_CONN='1.2.3.4 5 6.7.8.9 22' CM_SSH_HOST=devbox cm_run open 5
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$(sed -n 2p "$cm_dir/code.args")" == "vscode-remote://attached-container+$(cm_hex '{"containerName":"/codeo-tester-5"}')@ssh-remote+devbox/workspaces/codeo-5" ]] \
+        || fail "uri was: $(<"$cm_dir/code.args")"
+}
+
+open_rejects_a_bad_codeo_ssh_host() {
+    local bad n=0
+    for bad in 'a b' 'a/b' 'a@b' 'a+b'; do
+        n=$((n + 1))
+        cm_setup "openbadhost$n"
+        echo running >"$cm_dir/state"
+        cm_code
+        CM_SSH_CONN='1.2.3.4 5 6.7.8.9 22' CM_SSH_HOST=$bad cm_run open 5
+        ((cm_rc == 1)) || fail "'$bad': exited $cm_rc, not 1"
+        [[ -n "$cm_err" && "$cm_err" != *$'\n'* ]] || fail "'$bad': stderr was: $cm_err"
+        if grep -q '^code ' "$cm_dir/all"; then fail "'$bad': launched"; fi
+    done
+}
+
+open_without_a_vscode_cli_prints_the_fallback_and_exits_1() {
+    cm_setup opennocode
+    echo running >"$cm_dir/state"
+    cm_run open 5
+    ((cm_rc == 1)) || fail "exited $cm_rc, not 1"
+    [[ "$cm_err" == *"attach VS Code to codeo-tester-5 and open /workspaces/codeo-5"* ]] || fail "stderr was: $cm_err"
+}
+
+open_runs_a_codeo_code_path_with_spaces_quoted() {
+    cm_setup openspaces
+    echo running >"$cm_dir/state"
+    mkdir -p "$cm_dir/with space"
+    cm_code
+    mv "$cm_dir/code" "$cm_dir/with space/code"
+    sed -i "s#^d=.*#d=$cm_dir#" "$cm_dir/with space/code"
+    CM_CODE="$cm_dir/with space/code"
+    cm_run open 5
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$(sed -n 1p "$cm_dir/code.args")" == --folder-uri ]] || fail "not launched: $(<"$cm_dir/all")"
+}
+
+open_of_a_missing_container_names_the_create_command() {
+    cm_setup openmissing
+    cm_code
+    cm_run open 5
+    ((cm_rc == 1)) || fail "exited $cm_rc, not 1"
+    [[ -n "$cm_err" && "$cm_err" != *$'\n'* && "$cm_err" == *"no container codeo-tester-5: create it with 'bash codeo-container.sh issue 5 <branch>'"* ]] || fail "stderr was: $cm_err"
+    if grep -q '^code ' "$cm_dir/all"; then fail "launched"; fi
+    cm_setup openmissinghome
+    cm_code
+    cm_run open home
+    ((cm_rc == 1)) || fail "home exited $cm_rc, not 1"
+    [[ "$cm_err" == *"create it with 'bash codeo-container.sh home'"* ]] || fail "home stderr was: $cm_err"
 }
 
 shell_starts_a_stopped_container_first() {
@@ -1318,6 +1467,16 @@ cases=(
     remote_ref_leaves_git_ssh_alone
     shell_opens_bash_in_the_clone
     shell_starts_a_stopped_container_first
+    open_attaches_at_the_clone_folder
+    open_starts_a_stopped_container_first
+    open_writes_the_window_title_in_the_container
+    open_of_a_container_without_metadata_prints_one_rebuild_note
+    open_over_ssh_without_codeo_ssh_host_stops_in_one_line
+    open_over_ssh_names_the_host_in_the_uri
+    open_rejects_a_bad_codeo_ssh_host
+    open_without_a_vscode_cli_prints_the_fallback_and_exits_1
+    open_runs_a_codeo_code_path_with_spaces_quoted
+    open_of_a_missing_container_names_the_create_command
     shell_on_a_missing_container_names_the_command_that_creates_it
     shell_rejects_anything_but_home_or_a_number
     usage_errors_exit_2_and_run_no_docker

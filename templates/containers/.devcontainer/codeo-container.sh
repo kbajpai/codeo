@@ -43,6 +43,7 @@ usage() {
         echo 'usage: codeo-container.sh home [--rebuild]'
         echo '       codeo-container.sh issue <N> <branch> [--rebuild] [--yes] [--override <words>]'
         echo '       codeo-container.sh shell home|<N> [--override <words>]'
+        echo '       codeo-container.sh open home|<N> [--override <words>]'
         echo "Try 'codeo-container.sh --help' for more information."
     } >&2
     exit 2
@@ -58,6 +59,7 @@ SYNOPSIS
   codeo-container.sh home [--rebuild]
   codeo-container.sh issue <N> <branch> [--rebuild] [--yes] [--override <words>]
   codeo-container.sh shell home|<N> [--override <words>]
+  codeo-container.sh open home|<N> [--override <words>]
 
 DESCRIPTION
   Build the dev container image from the repository's .devcontainer/, run the container with the
@@ -71,6 +73,8 @@ DESCRIPTION
     home    start your home container, @CODENAME@-<owner>-home, on the base branch
     issue   start your container @CODENAME@-<owner>-<N> for issue N on <branch>; refuses one that exists
     shell   open a login shell in your home container or in @CODENAME@-<owner>-<N>, starting it when stopped
+    open    start VS Code attached to that container at its clone folder (CODEO_CODE names the CLI; in an
+            SSH session CODEO_SSH_HOST names the host for VS Code), starting the container when stopped
 
   -h or --help among a command's arguments, before any --, prints this help; after a --, an
   argument that begins with - is a usage error. A bad or missing argument, or an unknown command,
@@ -80,7 +84,7 @@ OPTIONS
   --rebuild   (home, issue) remove the container and build its image again; volumes are kept
   --yes       (issue) answer yes to the question about a duplicate on another host
   --override <words>
-              (issue, shell) act on the container of another owner anyway: the override and the
+              (issue, shell, open) act on the container of another owner anyway: the override and the
               words, which may not be empty, are recorded on the issue first, and when that fails
               nothing is touched; home takes none. --force never lifts a refusal
   --          end of options; an argument after it that begins with - is a usage error
@@ -111,6 +115,8 @@ ENVIRONMENT
                   its image and volume are recorded on the issue, and a duplicate on another host is
                   asked about first
   CODEO_HOST      the host-record script (default: codeo-host.sh beside this script)
+  CODEO_CODE      (open) the VS Code CLI to run (default: code on PATH)
+  CODEO_SSH_HOST  (open) in an SSH session, the host name your VS Code knows this machine by
   Who you are is your GitHub login, as gh api user answers it (gh auth login); CODEO_OWNER is
   not read. Names carry the login lowercased, the label holds it as given.
 
@@ -869,10 +875,12 @@ cmd_issue() {
     bring_up "$num" "$branch" "$rebuild" 1 "$yes"
 }
 
-# cmd_shell <args...>: shell home|<N>. Opens a login bash in the container's clone, starting the container
-# first when it is stopped. N is as for issue. The container's shell status becomes the script's.
-cmd_shell() {
-    local name title create flags='' suffix=${1:-} folder
+# ready_container <suffix> [--override <words>]: the front half of shell and open. It validates <suffix> (home or an issue
+# number), needs Docker, finds the container, refuses a missing one with the command that creates it and an owner_gate
+# refusal, records the override, starts a stopped container and ensures the host record. It sets ready_name, ready_folder
+# (@CODENAME@-<suffix>) and ready_title (the terminal title of shell).
+ready_container() {
+    local suffix=${1:-} create
     [[ $# -ge 1 ]] || usage
     if [[ $# -gt 1 ]]; then
         [[ $# -eq 3 && "$2" == --override && "$1" != home ]] || usage
@@ -880,30 +888,89 @@ cmd_shell() {
     fi
     case "$1" in
         home)
-            title='@CODENAME@ [home]'
+            ready_title='@CODENAME@ [home]'
             create="bash codeo-container.sh home"
             ;;
         '' | 0* | *[!0-9]*) usage ;;
         *)
-            title="@CODENAME@ [#$1]"
+            ready_title="@CODENAME@ [#$1]"
             create="bash codeo-container.sh issue $1 <branch>"
             ;;
     esac
     require_docker
     caller_login=$(owner_raw) || exit 1
     resolve_name "$suffix"
-    name=$resolved_name
-    folder=@CODENAME@-$suffix
-    [[ "$resolved_state" != missing ]] || die "no container $name: create it with '$create'"
-    owner_gate "$name"
+    ready_name=$resolved_name
+    ready_folder=@CODENAME@-$suffix
+    [[ "$resolved_state" != missing ]] || die "no container $ready_name: create it with '$create'"
+    owner_gate "$ready_name"
     commit_override "$suffix"
-    if [[ "$resolved_state" == stopped ]]; then docker start "$name"; fi
-    ensure_record "$name" "@CODENAME@-dev:$name" 0
-    if [ -t 1 ]; then printf '\033]0;%s\007' "$title"; fi
+    if [[ "$resolved_state" == stopped ]]; then docker start "$ready_name"; fi
+    ensure_record "$ready_name" "@CODENAME@-dev:$ready_name" 0
+}
+
+# cmd_shell <args...>: shell home|<N>. Opens a login bash in the container's clone, starting the container
+# first when it is stopped. N is as for issue. The container's shell status becomes the script's.
+cmd_shell() {
+    local flags=''
+    ready_container "$@"
+    if [ -t 1 ]; then printf '\033]0;%s\007' "$ready_title"; fi
     flags=-i
     if [ -t 0 ] && [ -t 1 ]; then flags=-it; fi
     # shellcheck disable=SC2086
-    exec docker exec $flags -w "/workspaces/$folder" "$name" bash -l
+    exec docker exec $flags -w "/workspaces/$ready_folder" "$ready_name" bash -l
+}
+
+# hex_of <string>: the lowercase hex of the string's bytes.
+hex_of() { printf %s "$1" | od -An -v -tx1 | tr -d ' \n'; }
+
+# attach_uri <name> <folder>: the folder URI that attaches VS Code to container <name> at /workspaces/<folder>. In an SSH
+# session (SSH_CONNECTION set) the attach nests under Remote-SSH: the host is CODEO_SSH_HOST, a name VS Code knows.
+attach_uri() {
+    local host=''
+    if [[ -n "${SSH_CONNECTION:-}" ]]; then
+        [[ -n "${CODEO_SSH_HOST:-}" ]] || die "in an SSH session, set CODEO_SSH_HOST to the name your VS Code uses for this host"
+        case "$CODEO_SSH_HOST" in
+            *[!A-Za-z0-9._-]*) die "CODEO_SSH_HOST holds characters a host name does not: use letters, digits, . _ and - only" ;;
+        esac
+        host=@ssh-remote+$CODEO_SSH_HOST
+    fi
+    printf 'vscode-remote://attached-container+%s%s/workspaces/%s\n' "$(hex_of "{\"containerName\":\"/$1\"}")" "$host" "$2"
+}
+
+# find_code: print the VS Code CLI: CODEO_CODE, else code when it is on PATH; exit 1 when neither.
+find_code() {
+    if [[ -n "${CODEO_CODE:-}" ]]; then
+        printf '%s\n' "$CODEO_CODE"
+        return 0
+    fi
+    if command -v code >/dev/null 2>&1; then
+        echo code
+        return 0
+    fi
+    return 1
+}
+
+# cmd_open <args...>: open home|<N> [--override <words>]. Does what shell does up to the shell, writes the window title in
+# the container and starts VS Code attached to the container at its clone folder.
+cmd_open() {
+    local code uri meta again="codeo issue $1 --rebuild"
+    [[ "$1" != home ]] || again="codeo home --rebuild"
+    ready_container "$@"
+    # Resolve the URI first: a bad CODEO_SSH_HOST stops before the container is asked to do anything more.
+    uri=$(attach_uri "$ready_name" "$ready_folder") || exit 1
+    meta=$(docker inspect --format '{{index .Config.Labels "devcontainer.metadata"}}' "$ready_name" 2>/dev/null) || meta=''
+    if [[ -z "$meta" ]]; then
+        echo "codeo-container: $ready_name has no devcontainer.metadata label, so VS Code installs no extensions in it; rebuild it with '$again' to add it" >&2
+    fi
+    if ! docker exec -w "/workspaces/$ready_folder" "$ready_name" bash .devcontainer/scripts/window-title.sh >/dev/null 2>&1; then
+        echo "codeo-container: could not write the window title in $ready_name" >&2
+    fi
+    if ! code=$(find_code); then
+        echo "codeo-container: no VS Code CLI (code) found; attach VS Code to $ready_name and open /workspaces/$ready_folder" >&2
+        exit 1
+    fi
+    exec "$code" --folder-uri "$uri"
 }
 
 main() {
@@ -916,7 +983,7 @@ main() {
             help_text
             return 0
             ;;
-        home | issue | shell) ;;
+        home | issue | shell | open) ;;
         *) usage ;;
     esac
     if wants_help "$@"; then
@@ -941,6 +1008,7 @@ main() {
         home) cmd_home "$@" ;;
         issue) cmd_issue "$@" ;;
         shell) cmd_shell "$@" ;;
+        open) cmd_open "$@" ;;
     esac
 }
 
