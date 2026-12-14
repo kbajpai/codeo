@@ -95,11 +95,23 @@ cfg() { jq -r "$1" "$CODEO_STATE_DIR/config.json" 2>/dev/null; }
 #                                          $fetch_dir/<name>.out (stderr merged, or dropped with -q) and its status
 #                                          to <name>.rc; the pid is kept in fetch_pid[<name>]
 #   fetch_get <name>                       waits for that read and sets fetch_out and fetch_rc
-# A background read that fails never ends the script (it runs `set -uo pipefail`, not -e); the EXIT trap waits for
-# any read nobody asked for, so nothing outlives the run, and removes the directory.
+# A background read that fails never ends the script (it runs `set -uo pipefail`, not -e); the EXIT trap stops any read nobody
+# asked for (never waiting on it), so nothing outlives the run, and removes the directory.
 fetch_dir=$(mktemp -d "${TMPDIR:-/tmp}/doctor-fetch.XXXXXX") || { echo "doctor.sh: cannot create a scratch directory" >&2; exit 1; }
-trap 'wait; rm -rf "$fetch_dir"' EXIT
 declare -A fetch_pid=()
+fetch_cleanup() { # stop the reads nobody consumed (and their child) without waiting for them, then remove the directory
+    local pid
+    for pid in ${fetch_pid[@]+"${fetch_pid[@]}"}; do
+        if kill -0 "$pid" 2>/dev/null; then
+            pkill -P "$pid" 2>/dev/null || true
+            kill "$pid" 2>/dev/null || true
+            wait "$pid" 2>/dev/null || true
+        fi
+    done
+    rm -rf "$fetch_dir"
+}
+trap fetch_cleanup EXIT
+trap 'exit 130' INT TERM
 fetch_out="" fetch_rc=0
 fetch_start() {
     local quiet=0 name key
@@ -108,9 +120,9 @@ fetch_start() {
     shift
     key=${name//[^A-Za-z0-9._-]/_}
     if [[ $quiet -eq 1 ]]; then
-        ("$@" >"$fetch_dir/$key.out" 2>/dev/null </dev/null; echo $? >"$fetch_dir/$key.rc") &
+        ("$@" >"$fetch_dir/$key.out" 2>/dev/null </dev/null; echo $? >"$fetch_dir/$key.rc") 2>/dev/null &
     else
-        ("$@" >"$fetch_dir/$key.out" 2>&1 </dev/null; echo $? >"$fetch_dir/$key.rc") &
+        ("$@" >"$fetch_dir/$key.out" 2>&1 </dev/null; echo $? >"$fetch_dir/$key.rc") 2>/dev/null &
     fi
     fetch_pid[$name]=$!
 }

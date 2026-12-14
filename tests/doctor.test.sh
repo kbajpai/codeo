@@ -68,6 +68,8 @@ case "$1 ${2:-}" in
     "api repos/"*"/contents/"*)
         # CODEOWNERS is at GH_CODEOWNERS_AT (default .github/CODEOWNERS); GH_NO_CODEOWNERS has none.
         path=${2#repos/*/contents/}; path=${path%%\?*}
+        # GH_SLOW_CONTENTS makes every path but .github/CODEOWNERS hang for 30 s.
+        [[ -z "${GH_SLOW_CONTENTS:-}" || "$path" == .github/CODEOWNERS ]] || sleep 30
         [[ -z "${GH_CODEOWNERS_ERR:-}" ]] || { echo "gh: Internal Server Error (HTTP 500)" >&2; exit 1; }
         [[ -z "${GH_NO_CODEOWNERS:-}" && "$path" == "${GH_CODEOWNERS_AT:-.github/CODEOWNERS}" ]] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
         # GH_CODEOWNERS_BODY is the file's text; GH_CODEOWNERS_NOBODY answers a file with no readable content.
@@ -892,6 +894,16 @@ doctor_removes_its_scratch_directory() {
     rm -rf "$work/tmp"; mkdir "$work/tmp"
     TMPDIR="$work/tmp" run
     [[ -z $(ls -A "$work/tmp") ]] || fail "doctor left files in TMPDIR: $(ls -A "$work/tmp")"
+}
+
+doctor_exit_does_not_wait_for_a_read_nobody_consumed() {
+    local plain
+    echo "$healthy" > .codeo/config.json
+    run; plain=$out
+    SECONDS=0
+    GH_SLOW_CONTENTS=1 run
+    (( SECONDS < 15 )) || fail "doctor waited $SECONDS s for a read it never used"
+    [[ $out == "$plain" ]] || fail "output changed with a slow unused read: $(diff <(echo "$plain") <(echo "$out"))"
 }
 
 # Overlay and plugin checks. Each case clears what it made so the others see a bare project.
@@ -2105,7 +2117,7 @@ for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_al
     doctor_suites_resolves_the_word_after_env_assignments \
     doctor_markdown_marks_an_unverified_row doctor_markdown_keeps_an_informational_row_verified \
     doctor_host_service_answered_is_ok doctor_host_service_pool_names_hosts_that_did_not_answer doctor_host_service_silent_is_unverified_not_a_failure doctor_host_service_refused_fails doctor_host_service_prints_nothing_outside_a_container_or_without_the_serve_directory doctor_host_service_without_timeout_runs_nothing \
-    doctor_network_reads_run_in_parallel doctor_output_is_the_same_with_parallel_reads doctor_a_failed_background_read_gives_the_same_fail_rows doctor_removes_its_scratch_directory; do
+    doctor_network_reads_run_in_parallel doctor_output_is_the_same_with_parallel_reads doctor_a_failed_background_read_gives_the_same_fail_rows doctor_removes_its_scratch_directory doctor_exit_does_not_wait_for_a_read_nobody_consumed; do
     "$c"
 done
 echo "all cases passed"
