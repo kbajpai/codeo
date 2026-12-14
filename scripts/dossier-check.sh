@@ -225,7 +225,7 @@ finding() {
 check_title() {
     local file=$1 name=$2 step=${2%.md} first re
     first=$(head -n1 "$file")
-    re="^# Issue #[0-9]+ — $step[[:space:]]*\$"
+    re="^# Issue #[0-9]+ — ${step}[[:space:]]*\$"
     [[ $first =~ $re ]] || finding FAIL "$name" title "first line is not \"# Issue #<n> — $step\""
 }
 
@@ -851,10 +851,10 @@ check_finished_pr() {
 }
 
 check_env_form() {
-    local file=$1 name=$2 line f text bare want lead_re='^[[:space:]>*_+-]'
+    local file=$1 name=$2 line text bare want lead_re='^[[:space:]>*_+-]'
     [[ $name == implement.md || $name == qc.md ]] || return 0
     # Only lines that could be form lines reach the per-line test: a fork per line is slow.
-    while IFS=$'\t' read -r line f text; do
+    while IFS=$'\t' read -r line _ text; do
         # A line that reads as a form line once list, quote and bold markers are set aside.
         bare=$text; while [[ $bare =~ $lead_re ]]; do bare=${bare:1}; done
         bare=${bare,,}
