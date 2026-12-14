@@ -10,6 +10,9 @@
 # With --markdown nothing is printed per check; after the last check the checks are printed once as a
 # Markdown table (Check, Status, Detail), one row per check in the order they ran. The exit status is the same.
 #
+# Each row is ok, unverified (the check could not prove anything; printed as `ok` in plain text, so the exit status is
+# untouched, and marked ⚠️ in the --markdown table, where ok is ✅ and fail is ❌) or fail.
+#
 # Checks: config, schema, plugin-pin (the running plugin against plugin.ref), plugin-allow (the pin against the default branch's allow-list), codename, config-keys (every key in the config against lib/config-keys.tsv), gh-auth, gh-scopes, board, priority-labels (only when issue.priority is true), ruleset, ruleset-base, ruleset-review, ruleset-bypass, ruleset-branches, ruleset-tags (judged only when plugin.repo names this repository), suites, tools (only in a dev container, and only when the config lists tools), deps, overlays, superpowers, agy (only when the configured review.agy.command is found or any review.agy.* key is set; informational, always ok: installed or not, signed in or not verified, the model, a warning for a Claude model), wiki (only when wiki.publish is true; informational, always ok: whether the wiki repository answers, from wiki.sh status), containers (only when the project has .devcontainer/ or .sbx/ scripts; tells files older, locally edited, newer than the plugin's templates, or missing), image (inside a container, whether the image was built from the Dockerfile in the clone).
 # Every GitHub read is `gh api` except the board check's `gh project view`, which is GraphQL-backed; nothing uses the
 # GraphQL-backed `gh issue|pr|run`.
@@ -54,13 +57,15 @@ source "$(dirname "${BASH_SOURCE[0]}")/../lib/version.sh"
 
 failed=0
 row_status=() row_check=() row_detail=()
-report() { # status check detail
+report() { # status (ok|unverified|fail) check detail; unverified prints as ok and never fails
     if [[ $markdown -eq 1 ]]; then
         row_status+=("$1") row_check+=("$2") row_detail+=("$3")
     else
-        printf '%s %s: %s\n' "$1" "$2" "$3"
+        local shown=$1
+        [[ $shown != unverified ]] || shown=ok
+        printf '%s %s: %s\n' "$shown" "$2" "$3"
     fi
-    [[ "$1" == ok ]] || failed=1
+    [[ "$1" == ok || "$1" == unverified ]] || failed=1
 }
 
 # Probe the config in a subshell: codeo_die exits, and doctor must carry on past it.
@@ -103,11 +108,11 @@ else
     if [[ -z $pin_ref ]]; then
         report ok plugin-pin "not pinned"
     elif [[ ! $pin_ref =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-        report ok plugin-pin "cannot verify, plugin.ref \"$pin_ref\" is not a vX.Y.Z tag"
+        report unverified plugin-pin "cannot verify, plugin.ref \"$pin_ref\" is not a vX.Y.Z tag"
     elif ! running=$(codeo_version); then
-        report ok plugin-pin "cannot verify, this plugin's version is unreadable"
+        report unverified plugin-pin "cannot verify, this plugin's version is unreadable"
     elif ! codeo_version_stampable; then
-        report ok plugin-pin "cannot verify, this plugin's version ($running) is not a release version"
+        report unverified plugin-pin "cannot verify, this plugin's version ($running) is not a release version"
     elif [[ $(codeo_version_cmp "$running" "${pin_ref#v}") == 0 ]]; then
         report ok plugin-pin "this plugin is $running, as plugin.ref pins"
     else
@@ -162,7 +167,7 @@ else
     elif [[ $allow_has_sha == true && ! $allow_sha =~ ^[0-9a-f]{40}$ ]]; then
         report fail plugin-allow "plugin.sha is not 40 hex characters"
     elif [[ $allow_has_sha == true ]] && ! tag_sha=$(codeo_pin_sha "$allow_repo" "$allow_ref"); then
-        report ok plugin-allow "$allow_repo@$allow_ref, cannot verify plugin.sha (the tag could not be looked up)"
+        report unverified plugin-allow "$allow_repo@$allow_ref, cannot verify plugin.sha (the tag could not be looked up)"
     elif [[ $allow_has_sha == true && $allow_sha != "$tag_sha" ]]; then
         report fail plugin-allow "plugin.sha does not match the tag $allow_ref (it resolves to $tag_sha); set plugin.sha to it or remove plugin.sha"
     elif [[ $allow_has_sha == true ]]; then
@@ -349,7 +354,7 @@ else
     scopes=$(printf '%s\n' "$response" | tr -d '\r' | grep -i '^x-oauth-scopes:' | head -n 1 | cut -d: -f2- || true)
     if ! printf '%s\n' "$response" | grep -i '^x-oauth-scopes:' >/dev/null; then
         # Fine-grained PATs and App/Actions tokens send no scopes header; the board check decides.
-        report ok gh-scopes "cannot verify scopes for this token type; the board check decides"
+        report unverified gh-scopes "cannot verify scopes for this token type; the board check decides"
     elif [[ ",$(printf '%s' "$scopes" | tr -d ' ')," == *,project,* ]]; then
         report ok gh-scopes "the project scope is granted"
     else
@@ -613,7 +618,7 @@ else
         elif [[ $(jq length <<<"$on_base") -eq 0 ]]; then
             report fail ruleset-bypass "no active ruleset targets $base"
         elif [[ $(jq '[.[] | select(has("bypass_actors") | not)] | length' <<<"$on_base") -gt 0 ]]; then
-            report ok ruleset-bypass "cannot verify, bypass actors are visible to repository admins only"
+            report unverified ruleset-bypass "cannot verify, bypass actors are visible to repository admins only"
         else
             report ok ruleset-bypass "no actor bypasses $base always or exempt"
         fi
@@ -802,7 +807,7 @@ if [[ -r "$plugins_file" ]] && jq -e '.plugins | type == "object"' "$plugins_fil
         report fail superpowers "not installed; install it with: claude plugin install superpowers@superpowers-marketplace"
     fi
 else
-    report ok superpowers "cannot verify"
+    report unverified superpowers "cannot verify"
 fi
 
 # agy: the optional second reviewer. Printed only when the configured command is found or any review.agy.* key is
@@ -850,7 +855,7 @@ if [[ $config_ok -eq 1 ]]; then
             esac
             agy_msg="$agy_msg; model $agy_model"
             [[ "$(agy_get claude-model)" != yes ]] || agy_msg="$agy_msg; warning: the model is a Claude model, which defeats an independent review"
-            report ok agy "$agy_msg"
+            if [[ $agy_signin == yes || $agy_signin == no ]]; then report ok agy "$agy_msg"; else report unverified agy "$agy_msg"; fi
         fi
     fi
 fi
@@ -871,7 +876,7 @@ if [[ $config_ok -eq 1 ]] && jq -e '(.wiki // {}) | type == "object" and .publis
                 report ok wiki "no wiki repository yet: save a first page in GitHub's wiki editor, then /codeo:wiki"
             fi
             ;;
-        *) report ok wiki "not verified (checked on first use)" ;;
+        *) report unverified wiki "not verified (checked on first use)" ;;
     esac
 fi
 
@@ -938,7 +943,7 @@ if [[ -e ${CODEO_DOCKERENV:-/.dockerenv} || -e ${CODEO_CONTAINERENV:-/run/.conta
         case $img_line in
             mismatch:\ *) report fail image "${img_line#mismatch: }" ;;
             match:\ *) report ok image "${img_line#match: }" ;;
-            unverifiable:\ * | other-route:\ *) report ok image "cannot verify, ${img_line#*: }" ;;
+            unverifiable:\ * | other-route:\ *) report unverified image "cannot verify, ${img_line#*: }" ;;
             no-dockerfile:*) ;;
             *) report fail image "the image check failed: ${img_out//$'\n'/ / }" ;;
         esac
@@ -950,8 +955,11 @@ fi
 if [[ $markdown -eq 1 ]]; then
     printf '%s\n' '| Check | Status | Detail |' '|---|---|---|'
     for i in "${!row_check[@]}"; do
-        mark='❌'
-        [[ ${row_status[i]} == ok ]] && mark='✅'
+        case ${row_status[i]} in
+            ok) mark='✅' ;;
+            unverified) mark='⚠️' ;;
+            *) mark='❌' ;;
+        esac
         printf '| %s | %s | %s |\n' "${row_check[i]}" "$mark" "$(codeo_md_cell "${row_detail[i]}")"
     done
 fi

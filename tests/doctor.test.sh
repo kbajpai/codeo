@@ -290,8 +290,8 @@ doctor_wiki_reports_each_state_as_ok() {
     chmod +x "$work/tbin/timeout"
     PATH="$work/tbin:$PATH" run
     grep -qxF 'ok wiki: not verified (checked on first use)' <<<"$out" || fail "no unknown row: $out"
-    run --markdown
-    grep -qF '| wiki | ✅ |' <<<"$out" || fail "no markdown wiki row: $out"
+    PATH="$work/tbin:$PATH" run --markdown
+    grep -qF '| wiki | ⚠️ |' <<<"$out" || fail "no markdown wiki row: $out"
 }
 
 doctor_agy_absent_prints_nothing() {
@@ -1585,10 +1585,30 @@ doctor_markdown_prints_one_row_per_check() {
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc"
     [[ $(sed -n 1p <<<"$out") == '| Check | Status | Detail |' ]] || fail "no header: $out"
     [[ $(sed -n 2p <<<"$out") == '|---|---|---|' ]] || fail "no separator: $out"
-    [[ $(grep -c '^| .* | ✅ |' <<<"$out") -eq 20 ]] || fail "expected twenty ok rows: $out"
+    [[ $(grep -c '^| .* | \(✅\|⚠️\) |' <<<"$out") -eq 20 ]] || fail "expected twenty ok rows: $out"
     [[ $(grep -c '^ok ' <<<"$out") -eq 0 ]] || fail "plain lines leaked: $out"
     local order; order=$(sed -n '3,$p' <<<"$out" | cut -d'|' -f2 | tr -d ' ' | paste -sd, -)
     [[ $order == config,schema,plugin-pin,plugin-allow,codename,config-keys,gh-auth,gh-scopes,board,ruleset,ruleset-base,ruleset-review,ruleset-bypass,ruleset-branches,ruleset-tags,ruleset-claims,suites,deps,overlays,superpowers ]] || fail "wrong order: $order"
+}
+
+doctor_markdown_marks_an_unverified_row() {
+    echo "$healthy" > .codeo/config.json
+    CODEO_PLUGINS_FILE="$work/absent-plugins.json" run
+    local base_rc=$rc
+    grep -qxF 'ok superpowers: cannot verify' <<<"$out" || fail "plain run does not print ok for an unverified row: $out"
+    CODEO_PLUGINS_FILE="$work/absent-plugins.json" run --markdown
+    grep -qxF '| superpowers | ⚠️ | cannot verify |' <<<"$out" || fail "no warning row: $out"
+    [[ $rc -eq $base_rc ]] || fail "markdown exit $rc differs from plain exit $base_rc"
+    echo '{"version":2,"plugins":{"superpowers@superpowers-marketplace":[{}]}}' > "$work/plugins.json"
+    CODEO_PLUGINS_FILE="$work/plugins.json" run
+    [[ $rc -eq $base_rc ]] || fail "an unverified row changed the exit status: $rc vs $base_rc"
+}
+
+doctor_markdown_keeps_an_informational_row_verified() {
+    echo "$healthy" > .codeo/config.json
+    run --markdown
+    grep -qxF '| codename | ✅ | not set |' <<<"$out" || fail "codename row not verified: $out"
+    grep -qxF '| plugin-pin | ✅ | not pinned |' <<<"$out" || fail "plugin-pin row not verified: $out"
 }
 
 doctor_markdown_marks_a_failing_check() {
@@ -1599,7 +1619,7 @@ doctor_markdown_marks_a_failing_check() {
     out=$md_out
     grep -qxF '| ruleset | ❌ | main does not require: qc-verdict |' <<<"$md_out" || fail "no failing row"
     [[ $(grep -c '^| .* | ❌ |' <<<"$md_out") -eq 1 ]] || fail "expected exactly one failing row"
-    [[ $(grep -c '^| .* | ✅ |' <<<"$md_out") -eq 19 ]] || fail "other rows not ok"
+    [[ $(grep -c '^| .* | \(✅\|⚠️\) |' <<<"$md_out") -eq 19 ]] || fail "other rows not ok"
     GH_CHECKS="tests" run
     [[ $rc -eq $md_rc ]] || fail "plain exit $rc differs from markdown exit $md_rc"
 }
@@ -1935,7 +1955,8 @@ for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_al
     doctor_image_fails_on_a_dockerfile_mismatch_with_the_fix doctor_image_is_ok_when_the_hashes_match doctor_image_unrecorded_is_ok_and_says_a_rebuild_adds_it doctor_image_other_route_is_ok_and_says_why doctor_prints_no_image_row_outside_a_container doctor_prints_no_image_row_in_a_sandbox doctor_prints_no_image_row_without_the_script \
     doctor_priority_create_command_works_with_a_space_in_the_plugin_path \
     doctor_superpowers_reads_claude_config_dir doctor_superpowers_unreadable_file_under_claude_config_dir_cannot_verify \
-    doctor_suites_resolves_the_word_after_env_assignments; do
+    doctor_suites_resolves_the_word_after_env_assignments \
+    doctor_markdown_marks_an_unverified_row doctor_markdown_keeps_an_informational_row_verified; do
     "$c"
 done
 echo "all cases passed"
