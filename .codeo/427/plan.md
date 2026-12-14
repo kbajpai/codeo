@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Explored; the cause of each failure is read from the four `macos` job logs on `main` (see `## Notes`). Nothing is drafted. Q1-Q3 are answered. Q4 is open: the `macos` job does not start on a branch push, so how the first macOS result is obtained decides the plan's first task. Draft follows its answer.
+Explored; the cause of each failure is read from the four `macos` job logs on `main` (see `## Notes`). Nothing is drafted. Q1-Q4 are answered and the plan is drafted (`.codeo/427/plan-draft.md`, uncommitted). Q5 is open: #405's footprint also lists `tests/cmd-mode.test.sh`. The draft is not presented for approval until it is answered, because the answer goes into the footprint's `sequenced:` line and may change Tasks 4-5.
 
 ## Questions
 
@@ -53,6 +53,13 @@ With (a) the per-pattern `mac-check: <pattern> ok` lines become one result plus 
 **Answer:**
 (a) — write it in. Open a draft PR (gh pr create --draft) as task 1 so every push triggers the macos job and /codeo:qc grades a real run; /codeo:close will pick it up on the "first open resumed" path (I'll mark it ready for review and refresh the PR body after /codeo:close archives the dossier).
 
+### Q5 — #405 also changes `tests/cmd-mode.test.sh`: proceed beside it, wait for it, or give up that file?
+
+**Why it matters:** the overlap is the file `tests/cmd-mode.test.sh`. #405 (`feat/405-make-codeo-home-single-home`, assignee kbajpai, at `init`, still planning, nothing changed on its branch yet) lists it with `.devcontainer/codeo-container.sh`, `home-launch.sh` and eight other test files in its footprint, and it rewrites what that script does, so it will edit many of the expected docker-call lines in the file. My edits there are small and local: the stub setup (`mktemp` wrapper, tool linking), `cm_calls`, the `sed -i` in `open_runs_a_codeo_code_path_with_spaces_quoted`, two hash lines and one scan-marker comment. Whichever pull request merges second rebases over the other; the cost is a handful of conflict hunks, not a logic clash. `tests/cmd-mode.test.sh` is not an `exclusive` resource in the config, so no lock applies. Waiting is expensive here because #405 is large and has nine open questions of its own while `main` stays red.
+**Options:** *proceed and coordinate* (recommended: record `beside #405`; say in the draft pull request that #405 touches the same file, and whichever merges second rebases) · *sequence after #405* (this plan waits until #405 has merged) · *re-scope* (leave `cmd-mode` out of `mac-check.sh`'s list with the reason written beside it, and fix the file in a later issue once #405 has merged; criterion 2 allows this, and Tasks 4 and 5 shrink to `serve`).
+
+**Answer:**
+
 ## Notes
 
 - Evidence, from the `macos` job logs of CI runs 49220957513 (`35e07b3`, failed 17m38s), 49275722033 (`99749b5`, cancelled at 30m), 49308782576 (`80595bb`, failed 19m26s), 49323078286 (`421fced`, cancelled at 30m, still in `release`):
@@ -73,3 +80,4 @@ _Pending — written at the hand-off._
 
 - 2026-12-14 — Q1-Q3 raised · cost: codeo 1.1.1 · 3m · fable-5-2 129k in + 1.4M cached / 16k out · time: model 2m44s · tools 0m27s · network 0m00s · engineer 0m00s · idle 0m00s · wall 3m11s · on linux-x86_64
 - 2026-12-14 — Q1-Q3 answered, Q4 raised · cost: codeo 1.1.1 · 7m · fable-5-2 133k in + 1.5M cached / 17k out · sonnet-5-5 140k in + 464k cached / 8k out · time: model 5m11s · tools 0m38s · network 0m00s · engineer 1m32s · idle 0m00s · wall 7m21s · on linux-x86_64
+- 2026-12-14 — Q4 answered, draft written, Q5 raised · cost: codeo 1.1.1 · 103m · fable-5-2 133k in + 1.5M cached / 17k out · sonnet-5-5 331k in + 1.7M cached / 33k out · time: model 7m36s · tools 0m52s · network 0m00s · engineer 94m14s · idle 0m00s · wall 102m42s · on linux-x86_64
