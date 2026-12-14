@@ -602,3 +602,19 @@
 | `scan:387` | every item decided | scanned | 2026-12-14 |
 | `scan:408` | every item decided | scanned | 2026-12-14 |
 | `scan:409` | every item decided | scanned | 2026-12-14 |
+| `qc:366:N1` | The new `macos` CI job is red on `main` (serve-portable, cmd-mode, 30-minute cancel) | filed #427 | 2026-12-14 |
+| `qc:381:F2` | `t_install_macos_writes_a_credential_free_docker_config` is not isolated from the host's Docker plugin directories | filed #428 | 2026-12-14 |
+| `qc:381:F1+F3` | Changelog, man page and README wording about `serve install` and `check` | dismissed — the refusal names the right path; #413, #415 and #407 sweep codeo serve, codeo.1 and the docs | 2026-12-14 |
+| `qc:366:N2-N5` | shellcheck test that cannot fail, two scripts outside the bash -n loop, tools/shellcheck.sh mode and header, stale comment | filed #429 | 2026-12-14 |
+| `qc:381:heuristics` | `check_gh_token` heuristic and the `docker info` error line | dismissed — accepted by the plan | 2026-12-14 |
+| `qc:367:F4+F8` | No neither-binary case for doctor's wiki check; 60-second bound caveat | dismissed — low value | 2026-12-14 |
+| `unclosed:381` | #381 merged (PR #425), branch and claim ref still on origin | fix named — `/codeo:close` in #381's checkout | 2026-12-14 |
+| `qc:366:N6` | The wiki-fingerprint 8-second timing flake | already #420 | 2026-12-14 |
+| `qc:367:F6` | The wiki-fingerprint 8-second timing flake | already #420 | 2026-12-14 |
+| `qc:381:F8` | The wiki-fingerprint 8-second timing flake | already #420 | 2026-12-14 |
+| `issue:427` | Fix the red macos CI job on main | backlog | 2026-12-14 |
+| `issue:428` | Isolate HOME and CODEO_HOST_ROOT in the macOS docker-config install test | backlog | 2026-12-14 |
+| `issue:429` | Close the shellcheck test-strength and macOS portability leftovers from #366 | backlog | 2026-12-14 |
+| `scan:366` | every item decided | scanned | 2026-12-14 |
+| `scan:367` | every item decided | scanned | 2026-12-14 |
+| `scan:381` | every item decided | scanned | 2026-12-14 |
