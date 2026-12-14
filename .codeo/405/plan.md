@@ -1,0 +1,121 @@
+# Issue #405 — plan
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/405 |
+| Branch | `feat/405-make-codeo-home-single-home` |
+| Updated | 2026-12-14 |
+
+## Where this stands
+
+Round 1. The code, the overlays and the pages the issue names are read; nothing is drafted yet. Nine questions are open below, each with the answer I would pick. Q3 (who starts the issue's container when `codeo go` runs through the home container) shapes most of the tasks, and Q7 is a finding the issue does not mention. The draft starts once all nine are answered.
+
+## Questions
+
+### Q1 — Which home do `codeo go` and `codeo done` use when more than one is available?
+
+**Why it matters:** it is the first branch in both commands and every test fixture is built around it. The fourth acceptance criterion says a host clone still works "with an explicit `$CODEO_HOME_CLONE` (or inside a host `codeo-home` checkout without a home container)", which leaves one case open: you are standing in a host home checkout *and* `codeo-<owner>-home` exists.
+
+**Options:**
+- **(a) recommended** — in this order: `CODEO_HOME_CLONE` set → that host clone (explicit always wins); else the home container exists → the container (started first when it is stopped); else the current directory's role is `home` → that host clone; else stop with one `go: home:` line naming `codeo home`.
+- (b) the current directory wins over the container whenever its role is `home` (today's behaviour is kept wherever a host clone is in use, and the container is used only from elsewhere).
+
+**Answer:**
+
+### Q2 — When there is no home container at all and no host clone, does `codeo go` build one or stop?
+
+**Why it matters:** the issue says "starting it if stopped, or prompting/running `codeo home` as appropriate". A first `codeo home` builds an image for minutes, and the new container's `claude` is signed out (its config lives on its own volume), so a `go` that built it could still not run init.
+
+**Options:**
+- **(a) recommended** — a stopped home container is started without asking; a missing one stops `go` and `done` with one line: `no home container; run codeo home, then sign in to claude there (codeo shell home)`.
+- (b) a missing one is built by `go` itself (`codeo home`), and `go` then stops at `init` with the sign-in message.
+
+**Answer:**
+
+### Q3 — In the home-container path, who starts the issue's container: init, or `codeo go` itself?
+
+**Why it matters:** inside the home container, `/codeo:init`'s overlay already runs `home-launch.sh start <N> <branch>` when the host service is installed. If `go` simply runs init there, three things go wrong: (1) a first image build outlasts the headless run's 10-minute tool limit, init reports "not started" and `go` would then start a second container locally while the first is still building; (2) `codeo go <N> --sandbox` would get a dev container from init *and* a sandbox from `go`; (3) the host name the third criterion asks `go` to print would have to be scraped from Claude's prose.
+
+**Options:**
+- (a) init starts it, as in `codeo shell home`; `go` afterwards asks the pool which host holds it (`codeo-pool.sh holder`). Least new code; the three problems above stay and need guards.
+- **(b) recommended** — `go` starts it. `go` runs the headless init in the home container with one environment variable set (`CODEO_LAUNCH=caller`), which makes `home-launch.sh start` answer "left to the caller" (exit 3, the existing no-service status) so init starts nothing. Then `go` itself runs `home-launch.sh start <N> <branch>` in the home container, with no time limit, and reads the host from its `home-launch: started on <name>` line. Exit 3 there (no host service) falls back to `codeo issue <N> <branch>` on this machine, as today; a sandbox kind skips the service and goes straight to `codeo issue --sandbox`. Same pool path and same round-robin as init's; changes `home-launch.sh` (a template file) and not the init skill.
+- (c) as (b), but init is told through a new `--no-launch` argument. Changes `skills/init/SKILL.md`, so the launcher would depend on a plugin release newer than the pinned one.
+
+**Answer:**
+
+### Q4 — How does `codeo go` show the leases other issues hold? (open at intake)
+
+**Why it matters:** init prints `#<M> holds <resource>` / `#<M> waits for <resource>`, but only inside the headless run's result text, which a successful `go` discards. stdout has to stay `container:` / `branch:` lines only.
+
+**Options:**
+- **(a) recommended** — `go` reads them itself: a new `leases` step after `board` runs `intake.sh lease list --tsv` in the home (container or clone) and prints one `codeo: note: #<M> holds <resource>` or `… waits for <resource>` line per other issue on stderr. Deterministic, never blocks, and a failed read is one `note:` line, as in init.
+- (b) on success, print init's whole result text on stderr, indented, as the failures already do. Nothing is parsed, but every `go` prints a paragraph of prose.
+- (c) pick the `holds` / `waits for` lines out of the result text. Depends on Claude's wording.
+
+**Answer:**
+
+### Q5 — Does `codeo issue <N>` send the container to a pool host? (open at intake)
+
+**Why it matters:** `codeo issue` always starts on the machine it runs on, even on a controller with a pool. Making it pool-aware duplicates what `codeo go` and `/codeo:init` do through the home container; leaving it silent keeps the surprise the issue complains about.
+
+**Options:**
+- **(a) recommended** — it stays local, and says so: on a controller whose `pool.conf` names other hosts it prints `codeo: note: starting on this machine; codeo go <N> or /codeo:init schedules on the pool` on stderr, and it refuses with the holder's name when a pool host already holds `#<N>`'s container (the same `holder` lookup `shell` and `rm` use), so it can no longer create a duplicate. No new flag. Documented as the container-only escape hatch.
+- (b) pool-aware by default with a `--local` flag: it asks the home container to schedule the start, and `--local` keeps today's behaviour. Needs a running home container for a command that today needs none.
+- (c) stays local with the note only, no holder check (no network call added to `codeo issue`).
+
+**Answer:**
+
+### Q6 — What does `codeo go` print on stdout once the host is known?
+
+**Why it matters:** the third criterion says it "prints the host and container name"; scripts read stdout by its `container:` and `branch:` keys today.
+
+**Options:**
+- **(a) recommended** — a third line, always, after the two that exist: `host: <name>`, with `local` when the container is on this machine. Keyed readers are unaffected and the output has one shape.
+- (b) the `host:` line only when the container is on another machine.
+- (c) the host goes to stderr as a `note:` and stdout stays two lines.
+
+**Answer:**
+
+### Q7 — The close overlay prints no removal command for an owner-named container. Fix it here?
+
+**Why it matters:** `.codeo/overlays/close.md` prints its command only when the lock's `volume:` line is exactly `codeo-<N>`. Containers have been named `codeo-<owner>-<N>` for some time; this checkout's own lock reads `volume: codeo-kbajpai-405`, so after a merge `/codeo:close` would say "find the container with `docker ps`" and name no command. Swapping `codeo rm <N>` for `codeo done <N>` in that sentence (the fifth criterion) changes nothing an engineer sees unless the rule also accepts the owner-named volume.
+
+**Options:**
+- **(a) recommended** — fix it here: the finished-close paragraph prints `codeo done <N>` when `volume:` is `codeo-<N>` or `codeo-<slug>-<N>` with `<N>` the lock's issue (the slug rule is the one `container_name` uses), for the container and the sandbox paragraphs alike; stash and abandon keep `codeo rm <N>`. Same change in `templates/containers/.codeo/overlays/close.md`, pinned in `tests/close-removal.test.sh`.
+- (b) only swap the command name here and file the volume rule as its own issue through `/codeo:issue`.
+
+**Answer:**
+
+### Q8 — How far does the quick start drop the host's `claude` and plugin steps?
+
+**Why it matters:** `docs/quickstart.md` lists `claude` as a prerequisite, signs it in on the host in step 2 and installs the plugins on the host in step 3. With `go` and `done` running in the home container, none of that is needed on the host; the first criterion says "no host `claude` install". The sixth asks for "one clear home-container-first setup".
+
+**Options:**
+- **(a) recommended** — the main path becomes: prerequisites (no `claude`) → `gh auth login` → install the `codeo` command → `codeo home` → sign in to `claude` once inside `codeo shell home` → first issue with `codeo go <N>` … `codeo done <N>`. The host `claude`, the host plugin install and the `~/codeo-home` clone move to one optional section at the end, "A home checkout on the host instead", which links to `docs/home-checkout.md`. `docs/first-workflow.md`, `docs/home-checkout.md`, `.devcontainer/README.md`, `codeo.1` (and its embedded copy) and `lib/issue-start.md`'s path 3 are brought in line.
+- (b) keep steps 2 and 3 as they are and only remove the mandatory clone from step 6.
+
+**Answer:**
+
+### Q9 — One pull request, or two?
+
+**Why it matters:** the change touches the launcher and its template copy, `home-launch.sh`, two overlays, six pages and the tests. `tests/quickstart.test.sh`, `tests/codeo-help.test.sh` and `tools/man-embed.sh --check` tie the pages and the man page to the launcher's text, so a split leaves one half failing its own checks unless the docs half lands second and quickly.
+
+**Options:**
+- **(a) recommended** — one pull request; the plan orders the tasks launcher → overlays → pages, each proved by its own test.
+- (b) two: behaviour and tests first, pages and the man page second.
+
+**Answer:**
+
+## Notes
+
+- 2026-12-14 — `superpowers:brainstorming` ran before the questions; under `/codeo:plan` its questions are the numbered ones above.
+- 2026-12-14 — Decided without asking, because the issue or the code settles them: the Ready gate applies in both paths (host clone and home container), so the `Backlog` promotion and its `--from backlog` call are removed outright; `codeo done` proves and records in the home (`cleanup.sh prove`, `cleanup.sh record`, `intake.sh commit cleanup`) and removes on the host or the pool host, as it does now; a home container whose `claude` is signed out stops `go` at `init` with a line naming `codeo shell home`; `codeo list` (#383), `codeo open` (#379) and sign-in persistence (#358) stay out.
+- 2026-12-14 — Other workflows in flight (`inflight.sh --except 405`): #391 `feat/391-close-pin-check-image-verification` (kbajpai, at plan with Q1-Q7 open) and #417 `fix/417-fix-codeo-doctor-bugs-claude` (kbajpai, at init, waiting for `/codeo:plan`). Neither has a footprint or a changed file yet, so there is nothing to compare; that is not the same as "touches nothing". #391 concerns `/codeo:close`, and this plan changes the close overlay, so the comparison is made again at the footprint step.
+
+## Outcome
+
+_Pending — written at the hand-off._
+
+## Log
+
+- 2026-12-14 — Q1-Q9 raised · cost: codeo 1.1.1 · 3m · fable-5-2 141k in + 1.7M cached / 15k out · time: model 2m43s · tools 0m09s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m52s · on linux-x86_64
