@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 3 is clear: forward to `/codeo:close`. Q1 was answered (a): the earlier Mac evidence settles criterion 2. Task 5 (`bash tests/serve-live.sh` on the Mac with the final script) is still the engineer\'s to run and then record in the README\'s *Per platform → macOS* sentence.
+Round 4 is clear: forward to `/codeo:close`. `main` (#366) is merged and graded; build, the full suite, `containers.sh --check` and `man-embed.sh --check` all exit 0; the independent review found no Critical issue. Four non-blocking findings are recorded. Task 5 (`bash tests/serve-live.sh` on the Mac) is still the engineer\'s.
 ## Questions
 
 ### Q1 — Must the Mac run (Task 5) happen before the verdict, or does the earlier manual proof settle criterion 2?
@@ -158,9 +158,56 @@ No issue was filed for this pass; F1–F4 are under `## Notes`' former wording a
 
 **Verdict: clear — forward to `/codeo:close`.**
 
+### Round 4 — 2026-12-14
+
+(after implement.md round 4; the send-back from close.md round 1)
+
+Graded base: 35e07b36b8c336d0e6afafef50d3f5fb11105c9d
+
+`sync-main.sh --abort-on-conflict`: "the branch already contains origin/main" (exit 0), at the start and again before this verdict. The graded tree is `f591be6`; `main` is at `35e07b3` (#366).
+
+**Commands and output**
+- `overlap.sh 381`: nothing (exit 0). `overlap.sh --outside 381`: nothing (exit 0).
+- `scope.sh origin/main HEAD`: `suite.shell=true`.
+- Build: the `shell` suite's `build` is `true`: exit 0.
+- `bash tests/run.sh`: `all cases passed`, suite exit 0 (the `wiki-fingerprint.test.sh` timing case that failed under load in rounds 1 and 3 passed this time).
+- `bash scripts/containers.sh --check`: exit 0. `bash tools/man-embed.sh --check`: exit 0.
+- Overlay rules: `qc invariants-extra` and `qc wiki-rules` exit 3 (none), as in round 3; no invariants file and no shared environment are configured, so step 9 does not apply.
+- Merge check: against `git show 35e07b3:templates/containers/.devcontainer/codeo-serve.sh` the template removes only the `{}` config lines and the `local` declarations this branch moved; `templates/containers.manifest` differs from `main` in the `codeo-serve.sh` row alone (stamp 54 → 61, new hash).
+
+**Criteria**
+
+| # | Criterion | Settled by | Verdict |
+|---|---|---|---|
+| 1 | `install` and `authorize` write a config with no `credsStore` and `cliPluginsExtraDirs` for existing plugin dirs | `write_docker_config` (`templates/containers/.devcontainer/codeo-serve.sh:801`); `t_install_macos_writes_a_credential_free_docker_config`, `t_install_macos_lists_existing_cli_plugin_dirs`, `t_install_macos_leaves_out_an_unrecordable_plugin_dir`, `t_authorize_macos_lists_existing_cli_plugin_dirs` | met |
+| 2 | Under that config `docker build` calls no credential helper or Keychain and `buildx` stays discoverable | the `"auths"` placeholder entry; `tests/serve-live.sh`'s probe; the engineer's Mac evidence from round 1's live run and the manual pull test, accepted in round 3 Q1 (a) | met — on the engineer's Mac evidence (round 3 Q1 (a)); the final script's live run (Task 5) has not been run |
+| 3 | `check` tests Docker under the recorded `PATH`, `DOCKER_HOST`, `DOCKER_CONFIG` and fails clearly | `check_docker`, `service_docker`; `t_check_docker_answers_under_the_recorded_environment`, `t_check_docker_does_not_use_the_terminals_path`, `t_check_docker_does_not_inherit_the_terminals_docker_variables`, `t_check_docker_stopped_fails_with_its_message`, `t_check_docker_timeout_says_`, `t_check_docker_refuses_a_bad_recorded_{path,docker_host,docker_config}` | met |
+| 4 | On macOS `check` detects a `gh` token not usable non-interactively and points at `gh auth login --insecure-storage` | `check_gh_token`; `t_check_macos_gh_token_only_in_the_keychain_fails`, `t_check_macos_gh_token_in_hosts_file_passes`, `t_check_macos_gh_token_ignores_gh_token_in_the_terminal`, `t_check_worker_on_macos_gets_the_gh_token_line` | met |
+| 5 | Existing cases pass, plus new tests for plugin dirs, Docker verification and the `gh` check | `bash tests/run.sh`: all cases passed, suite exit 0; the new cases listed in rows 1, 3 and 4 plus `t_check_macos_docker_config_*` and `t_check_macos_bad_docker_config_value_is_reported_once` | met |
+| 6 | README and `docs/troubleshooting.md` updated; `run.sh`, `containers.sh --check`, `man-embed.sh --check` pass | `.devcontainer/README.md`, `docs/setting-up.md`, `docs/troubleshooting.md`, `changelog.d/381.md`; the three commands exit 0 | met |
+
+**Documentation check:** the pages describe the `docker config:`, `docker:`, `docker buildx:` and `gh token:` lines and the `auths` placeholder as the code prints them; troubleshooting still reads `During a workflow (44 entries)`; added lines hold no "now", "no longer" or issue number. The changelog line in F1 is inexact; F4 below is a page-level inexactness carried from round 3.
+
+#### Review
+
+Independent review (opus, `QC review:`) of `35e07b3..f591be6` without the dossiers: no Critical issue; "ready to merge: with fixes". It ran `containers.sh --check`, `man-embed.sh --check`, `tools/shellcheck.sh` on both copies, `tests/serve.test.sh` and `tests/serve-portable.test.sh` (all passed), and confirmed the rendered `.devcontainer/codeo-serve.sh` differs from the template only by the placeholder substitution.
+
+**Findings** (none blocking)
+- F1 — non-blocking, `/codeo:plan`'s (carried from round 3 F1; the plan's Task 4 Step 3 dictated the wording): `changelog.d/381.md` says to run `codeo serve install` on every Mac pool host; `cmd_install` refuses a named worker. The README, troubleshooting page and the refusal itself name the right path (`uninstall` on the worker, then `remove` and `add` on the controller). Both independent reviews raised it; it stays non-blocking because the failing command's own error names the way out.
+- F2 — non-blocking, `/codeo:implement`'s: `t_install_macos_writes_a_credential_free_docker_config` (`tests/serve.test.sh:620`) runs with the real `HOME` and `CODEO_HOST_ROOT`, and asserts the exact bytes with no plugin directories; on a machine with `~/.docker/cli-plugins`, `/Applications/Docker.app/...` or `/opt/homebrew/lib/docker/cli-plugins` it fails. Confirmed in `docker_cli_plugin_dirs` (`codeo-serve.sh:788`). CI and this container have none of those directories, so the suite passes here. The fix is the isolation the newer cases use (`HOME="$scratch/hhome" CODEO_HOST_ROOT="$scratch/root"`).
+- F3 — non-blocking, `/codeo:plan`'s: `codeo.1` and the `usage` text still describe `check` as reporting the line, `serve.conf` and the volume, and do not mention the Docker, buildx, Docker-config and `gh` token checks. The plan chose not to edit the man page and the criteria name only the README and troubleshooting.
+- F4 — non-blocking, `/codeo:plan`'s (carried from round 3 F3, F4): `check_gh_token` follows the terminal's `GH_CONFIG_DIR`/`XDG_CONFIG_HOME` and accepts any nested `oauth_token:`; README step 6 says `check` "never calls `gh`" although `cmd_check` calls `gh api user` for the login.
+- Round 3's F2 (the `errors pretty printing info` last line) stands as recorded there; the reviewer here did not raise it.
+- Earlier rounds' blocking findings: round 1 F1, F3, F4, F5, F6, F9 (blocking in round 1) — fixed by `17ff448`, `e674bd2`, `d8b7bf2`, `2e917ae`; round 2's conflict with `main` (blocking in round 2) — fixed by `33bf92c`; `/codeo:close` round 1's conflict with `main` after #366 — fixed by `da88076`.
+
+No issue was filed for this pass; the non-blocking findings go to `/codeo:triage` as loose ends once this dossier is archived. Pending for the engineer, not a finding: Task 5, `bash tests/serve-live.sh` on the Mac with the final script (stamp 61), then the README *Per platform → macOS* sentence updated in its own commit.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-14 — qc round 1: not clear, back to /codeo:plan (F1, F2) · cost: codeo 1.1.1 · 30m · opus-5-5 617k in + 2.5M cached / 26k out · sonnet-5-5 170k in + 956k cached / 6k out · time: · time: model 26m21s · tools 3m38s · network 0m00s · engineer 0m00s · idle 0m00s · wall 29m59s · on linux-x86_64
 - 2026-12-14 — qc round 2: stopped at step 2 (conflict with main), back to /codeo:implement · cost: codeo 1.1.1 · 0m · opus-5-5 347k in + 386k cached / 2k out · time: model 0m19s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m23s · on linux-x86_64
 - 2026-12-14 — qc round 3 graded up to the verdict; Q1 raised · cost: codeo 1.1.1 · 24m · opus-5-5 316k in + 2.8M cached / 17k out · sonnet-5-5 221k in + 1.7M cached / 6k out · time: model 22m50s · tools 1m37s · network 0m00s · engineer 0m00s · idle 0m00s · wall 24m27s · on linux-x86_64
 - 2026-12-14 — qc round 3: clear, forward to /codeo:close · cost: codeo 1.1.1 · 39m · opus-5-5 316k in + 2.8M cached / 17k out · sonnet-5-5 227k in + 2.4M cached / 11k out · time: model 23m25s · tools 1m43s · network 0m00s · engineer 14m22s · idle 0m00s · wall 39m30s · on linux-x86_64
+- 2026-12-14 — qc round 4: clear, forward to /codeo:close · cost: codeo 1.1.1 · 15m · opus-5-5 451k in + 4M cached / 18k out · sonnet-5-5 33k in + 1.7M cached / 5k out · time: model 14m28s · tools 0m11s · network 0m00s · engineer 0m00s · idle 0m00s · wall 14m39s · on linux-x86_64
