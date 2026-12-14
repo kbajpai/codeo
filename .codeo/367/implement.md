@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 2 is built: Tasks 6 and 7 of `docs/plans/2026-12-13-gtimeout-fallback-remaining-367.md` are done, reviewed and committed, on top of Tasks 1 to 5. Nothing is open; the next step is `/codeo:qc`.
+Round 3 merged `origin/main` (#387, `b830b4c`) into the branch and resolved the one conflict, in `templates/containers.manifest`. Nothing is open; the next step is `/codeo:qc`.
 
 ## Questions
 
@@ -47,7 +47,21 @@ None.
 
 **Reviews.** Each task passed a spec and quality review on the subagent model with no Critical or Important finding. No whole-branch review was repeated: this round adds two commits, both reviewed, and `qc.md` round 1's independent review covered the rest. Minors left as they are: a `PATH` restore that a failing `fail` would skip, in the new doctor neither case (it matches its sibling cases); two parentheticals side by side in `docs/updating.md` (the plan fixes the wording).
 
+### Round 3
+
+2026-12-14
+(send-back from qc.md round 2)
+
+**Merge with `origin/main`.** `sync-main.sh` merged `origin/main` (one commit, `b830b4c`, #387) and stopped on one conflict, `templates/containers.manifest`: this branch re-stamped the `.devcontainer/codeo-serve.sh` line (`52` to `53`) and `main` re-stamped the `.devcontainer/codeo-track.sh` line (`10` to `12`), two adjacent lines. Resolved by keeping both: `53 e12c5aa3… .devcontainer/codeo-serve.sh` from this branch and `12 bb808eea… .devcontainer/codeo-track.sh` from `main`. Merge commit `4623cc6`. No hash was typed by hand: both lines are the values each side already generated, and `bash scripts/containers.sh --check` confirms every entry is `ok` (exit 0).
+
+`also changed on main:` `.devcontainer/README.md`, `.devcontainer/codeo-track.sh`, `docs/home-checkout.md`, `templates/containers/.devcontainer/codeo-track.sh`, `tests/track.test.sh`, `changelog.d/387.md`, `docs/plans/2026-12-13-close-redaction-gaps-387.md` and #387's dossier under `.codeo/done/387/`. None is a file this branch changed, so only the manifest needed re-checking against the plan; `overlap.sh 367` and `overlap.sh --outside 367` print nothing.
+
+**Built.** No code or documentation changed in this round beyond the manifest resolution. The `shell` suite's build command is `true`; it exits 0. After the merge, `bash scripts/containers.sh --check`, `bash tests/serve-portable.test.sh`, `bash tests/run.sh containers` and `bash tests/track.test.sh` each pass. Grading, including the full suite, is `/codeo:qc`'s.
+
+**Deviations from the plan.** None.
+
 ## Log
 
 - 2026-12-14 — implemented: five tasks, build exits 0 · cost: codeo 1.1.1 · 60m · sonnet-5-5 689k in + 15.4M cached / 79k out · time: model 50m10s · tools 1m17s · network 0m00s · engineer 8m49s · idle 0m00s · wall 60m16s · on linux-x86_64
 - 2026-12-14 — implemented (round 2): Tasks 6 and 7, build exits 0 · cost: codeo 1.1.1 · 62m · sonnet-5-5 230k in + 8.2M cached / 29k out · time: model 47m48s · tools 13m45s · network 0m00s · engineer 0m00s · idle 0m00s · wall 61m33s · on linux-x86_64
+- 2026-12-14 — implemented (round 3): merged origin/main, resolved templates/containers.manifest, build exits 0 · cost: codeo 1.1.1 · 3m · sonnet-5-5 48k in + 1.5M cached / 3k out · time: model 0m30s · tools 2m51s · network 0m00s · engineer 0m00s · idle 0m00s · wall 3m21s · on linux-x86_64
