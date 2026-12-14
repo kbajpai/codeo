@@ -118,7 +118,7 @@ STUB
     chmod +x "$ow_dir/bin/gh" "$ow_dir/bin/id"
     # The tracker: logs into calls, so its place among the docker calls shows; STUB_TRACK_RC is its exit status.
     printf '#!/bin/bash\necho "track $*" >>"%s/calls"\nexit "${STUB_TRACK_RC:-0}"\n' "$ow_dir" >"$ow_dir/track.sh"
-    for tool in mktemp sha256sum rm sed; do ln -sf "$(command -v "$tool")" "$ow_dir/bin/$tool"; done
+    for tool in mktemp sha256sum rm sed od; do ln -sf "$(command -v "$tool")" "$ow_dir/bin/$tool"; done
     : >"$ow_dir/gitconfig"
     cp "$script" "$ow_dir/s/codeo-container.sh"
 }
@@ -129,7 +129,7 @@ ow_run() {
     local owner=$1
     shift
     ow_rc=0
-    env -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_REPO_URL -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u STUB_LOGIN \
+    env -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_REPO_URL -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u STUB_LOGIN -u SSH_CONNECTION -u CODEO_SSH_HOST \
         ${owner:+STUB_LOGIN="$owner"} TMPDIR="$ow_dir/tmp" CODEO_TRACK="$(if [[ -n "${OW_TRACK:-}" ]]; then echo "$ow_dir/track.sh"; else echo /nonexistent; fi)" CODEO_CONTEXT=/x \
         PATH="$ow_dir/bin" HOME="$ow_dir" GIT_CONFIG_GLOBAL="$ow_dir/gitconfig" \
         "$bash_abs" "$ow_dir/s/codeo-container.sh" "$@" >"$ow_dir/out" 2>"$ow_dir/err" || ow_rc=$?
@@ -457,6 +457,44 @@ shell_of_another_owners_container_is_refused() {
     ((ow_rc == 1)) || fail "exited $ow_rc, not 1"
     [[ "$ow_err" == *"codeo-alice-12 belongs to bob; nothing was touched"* ]] || fail "stderr was: $ow_err"
     ow_only_reads || fail "more than info and inspect ran: $(<"$ow_dir/calls")"
+}
+
+# ow_code: a stub VS Code CLI at $ow_dir/code that logs "code <args>" in calls; export CODEO_CODE for the run.
+ow_code() {
+    printf '#!/bin/bash\necho "code $*" >>"%s/calls"\n' "$ow_dir" >"$ow_dir/code"
+    chmod +x "$ow_dir/code"
+}
+
+open_of_another_owners_container_is_refused() {
+    ow_setup openforeign
+    echo running >"$ow_dir/state"
+    echo bob >"$ow_dir/owner.codeo-alice-12"
+    ow_code
+    CODEO_CODE="$ow_dir/code" ow_run alice open 12
+    ((ow_rc == 1)) || fail "exited $ow_rc, not 1"
+    [[ "$ow_err" == *"codeo-alice-12 belongs to bob; nothing was touched"* ]] || fail "stderr was: $ow_err"
+    ow_only_reads || fail "more than info and inspect ran: $(<"$ow_dir/calls")"
+}
+
+open_override_is_recorded_before_the_launch() {
+    ow_setup openoverride
+    echo stopped >"$ow_dir/state"
+    echo alice >"$ow_dir/owner.codeo-bob-12"
+    ow_code
+    CODEO_CODE="$ow_dir/code" ow_run bob open 12 --override "alice is out"
+    ((ow_rc == 0)) || fail "exited $ow_rc: $ow_err"
+    local rec start launch
+    rec=$(grep -n '^track override 12 alice alice is out$' "$ow_dir/calls" | head -n 1 | cut -d: -f1)
+    start=$(grep -n '^start ' "$ow_dir/calls" | head -n 1 | cut -d: -f1)
+    launch=$(grep -n '^code ' "$ow_dir/calls" | head -n 1 | cut -d: -f1)
+    [[ -n "$rec" && -n "$start" && -n "$launch" ]] && ((rec < start && start < launch)) || fail "order wrong: $(<"$ow_dir/calls")"
+    ow_setup openoverridefail
+    echo stopped >"$ow_dir/state"
+    echo alice >"$ow_dir/owner.codeo-bob-12"
+    ow_code
+    STUB_TRACK_RC=3 CODEO_CODE="$ow_dir/code" ow_run bob open 12 --override "alice is out"
+    ((ow_rc == 1)) || fail "failed record: exited $ow_rc, not 1"
+    if grep -Eq '^(start|code) ' "$ow_dir/calls"; then fail "failed record, but something ran: $(<"$ow_dir/calls")"; fi
 }
 
 another_repos_container_is_refused() {
@@ -887,7 +925,7 @@ credentials_in_the_repo_url_never_reach_a_label_or_a_message() {
     done
 }
 
-cases=(an_image_with_matching_labels_is_reused an_image_of_another_owner_is_rebuilt an_image_of_another_repository_is_rebuilt an_unlabelled_image_is_rebuilt a_built_image_carries_both_labels names_carry_the_owner two_users_two_names owner_is_sanitised labels_on_run no_owner_dies legacy_is_found fresh_volume_is_created_labeled own_volume_of_another_repository_is_not_ask_yourself foreign_volume_is_not_reused other_repo_volume_is_not_reused other_branch_volume_is_not_reused volume_refusal_names_removal_only_for_the_callers_own override_volume_refusal_does_not_say_it_is_yours own_volume_is_reused unlabeled_volume_is_refused_even_when_rebuilding no_value_owner_is_no_owner failed_label_read_is_refused rebuild_builds_before_it_removes failed_build_keeps_the_container refused_volume_keeps_the_container_on_rebuild rebuild_of_another_owners_container_is_refused shell_of_another_owners_container_is_refused another_repos_container_is_refused unlabeled_container_is_refused owner_is_mine_ignores_case_on_a_real_container labelled_legacy_of_another_owner_is_not_picked_up another_owners_legacy_home_does_not_block_home legacy_labelled_for_the_caller_in_another_case_is_chosen helper_parity failed_owner_read_is_refused failed_legacy_owner_read_is_refused unreadable_volume_is_refused unreadable_container_is_refused owner_is_the_github_login owner_env_is_not_a_bypass override_requires_words override_acts_and_records no_login_refuses container_made_before_owners_is_refused_with_the_inspect_hint a_label_naming_the_os_user_is_not_mine owner_is_mine_ignores_case login_from_serve home_has_no_override owner_slug_is_ascii_whatever_the_locale every_tr_in_the_owner_helpers_runs_under_lc_all_c repo_id_gives_one_label_for_equivalent_spellings repo_id_of_another_host_keeps_the_host sandbox_repo_norm_agrees_with_repo_id redact_url_drops_userinfo credentials_in_the_repo_url_never_reach_a_label_or_a_message)
+cases=(an_image_with_matching_labels_is_reused an_image_of_another_owner_is_rebuilt an_image_of_another_repository_is_rebuilt an_unlabelled_image_is_rebuilt a_built_image_carries_both_labels names_carry_the_owner two_users_two_names owner_is_sanitised labels_on_run no_owner_dies legacy_is_found fresh_volume_is_created_labeled own_volume_of_another_repository_is_not_ask_yourself foreign_volume_is_not_reused other_repo_volume_is_not_reused other_branch_volume_is_not_reused volume_refusal_names_removal_only_for_the_callers_own override_volume_refusal_does_not_say_it_is_yours own_volume_is_reused unlabeled_volume_is_refused_even_when_rebuilding no_value_owner_is_no_owner failed_label_read_is_refused rebuild_builds_before_it_removes failed_build_keeps_the_container refused_volume_keeps_the_container_on_rebuild rebuild_of_another_owners_container_is_refused shell_of_another_owners_container_is_refused open_of_another_owners_container_is_refused open_override_is_recorded_before_the_launch another_repos_container_is_refused unlabeled_container_is_refused owner_is_mine_ignores_case_on_a_real_container labelled_legacy_of_another_owner_is_not_picked_up another_owners_legacy_home_does_not_block_home legacy_labelled_for_the_caller_in_another_case_is_chosen helper_parity failed_owner_read_is_refused failed_legacy_owner_read_is_refused unreadable_volume_is_refused unreadable_container_is_refused owner_is_the_github_login owner_env_is_not_a_bypass override_requires_words override_acts_and_records no_login_refuses container_made_before_owners_is_refused_with_the_inspect_hint a_label_naming_the_os_user_is_not_mine owner_is_mine_ignores_case login_from_serve home_has_no_override owner_slug_is_ascii_whatever_the_locale every_tr_in_the_owner_helpers_runs_under_lc_all_c repo_id_gives_one_label_for_equivalent_spellings repo_id_of_another_host_keeps_the_host sandbox_repo_norm_agrees_with_repo_id redact_url_drops_userinfo credentials_in_the_repo_url_never_reach_a_label_or_a_message)
 for current in "${cases[@]}"; do
     "$current"
 done
