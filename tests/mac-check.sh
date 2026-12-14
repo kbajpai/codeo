@@ -21,11 +21,13 @@ for file in .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontain
   fi
 done
 
-# A pattern that selects no test file makes the runner exit 1 and name it. To take an entry out of the
-# list, write the reason beside it here and file an issue for the case; never drop it silently.
-# gnu-free.test selects only the static scan: the gnu-free-<suite> wrappers rerun each suite under Linux-side
-# BSD stubs, which the real BSD tools on a Mac make redundant; they still run in the CI shards on Linux.
-patterns=(gnu-free.test inflight intake qc-verdict dossier-check release portable-time serve-portable cmd-mode host.test install.test)
+# A pattern that selects no test file makes the runner exit 1 and name it.
+# A leading ^ anchors the name, so ^inflight selects inflight.test.sh and not gnu-free-inflight.test.sh. The
+# gnu-free-<suite> wrappers are left out on purpose: each reruns a whole suite under Linux-side BSD stubs,
+# which the real BSD tools on a Mac make redundant, and they still run in the CI shards on Linux.
+# Unanchored entries would select them again. To take an entry out of the list, write the reason beside it
+# here and file an issue for the case; never drop it silently.
+patterns=(^gnu-free.test ^inflight ^intake ^qc-verdict ^dossier-check ^release ^portable-time ^serve-portable ^cmd-mode ^host.test ^install.test)
 
 if CODEO_TEST_TIMES=1 bash tests/run.sh "${patterns[@]}"; then
   echo "mac-check: suites ok (${SECONDS}s)"
