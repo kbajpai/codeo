@@ -434,6 +434,51 @@ assert_eq "files" "$before" "$(tree_sum "$root")"
 assert_not_contains "no change lines" "->" "$out"
 assert_contains "names the fault" "pins:" "$out"
 
+case_desc=refresh_asks_the_registry_for_both_manifest_list_types
+root=$(scratch_root); set_tag "$root"; fx6="$scratch_base/fx6"; make_fixtures "$fx6"
+run_refresh "$root" "$fx6" --accept-key
+assert_eq "status ($out)" 0 "$status"
+assert_contains "oci index" "application/vnd.oci.image.index.v1+json" "$curl_args"
+assert_contains "docker list" "application/vnd.docker.distribution.manifest.list.v2+json" "$curl_args"
+
+case_desc=refresh_keeps_a_missing_final_newline
+root=$(scratch_root); set_tag "$root"; fx7="$scratch_base/fx7"; make_fixtures "$fx7"
+ex="$root/examples/csharp-angular/.devcontainer/Dockerfile"
+printf '%s' "$(<"$ex")" > "$ex"; cp "$ex" "$scratch_base/ex.before"
+run_refresh "$root" "$fx7" --accept-key
+assert_eq "status ($out)" 0 "$status"
+last=$(tail -c1 "$ex"; echo x); last=${last%x}
+assert_eq "example still ends without a newline" "no" "$([[ $last == $'\n' ]] && echo yes || echo no)"
+last=$(tail -c1 "$root/$template"; echo x); last=${last%x}
+assert_eq "template still ends with a newline" "yes" "$([[ $last == $'\n' ]] && echo yes || echo no)"
+d=$(diff "$scratch_base/ex.before" "$ex" | grep '^[<>]' | grep -vcE '^[<>] ARG [A-Z0-9_]+=' || true)
+assert_eq "only pin lines differ" 0 "${d:-0}"
+
+case_desc=refresh_notes_a_checksum_that_moved_under_an_unmoved_version_in_any_file
+root=$(scratch_root); set_tag "$root"; fx8="$scratch_base/fx8"; make_fixtures "$fx8"
+sed -i 's|^ARG CLAUDE_VERSION=.*|ARG CLAUDE_VERSION=9.9.9|' "$root/examples/csharp-angular/.devcontainer/Dockerfile"
+run_refresh "$root" "$fx8" --accept-key
+assert_eq "status ($out)" 0 "$status"
+assert_line "flagged" "CLAUDE_SHA256_AMD64" "CHANGED under the same version" "$out"
+
+case_desc=refresh_trap_survives_an_empty_staged_list
+# shellcheck disable=SC2016 # the expansion is literal text of pins.sh
+grep -qF '${STAGED[@]+"${STAGED[@]}"}' "$pins" || fail "the EXIT trap expands STAGED unsafely under set -u"
+
+case_desc=check_survives_a_from_and_an_add_with_nothing_after_them
+for line in 'FROM ' 'ADD '; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$line"
+    run_check "$root" check
+    [[ $status -eq 0 || $status -eq 1 ]] || fail "[$line] status $status"
+    assert_not_contains "[$line] unbound" "unbound variable" "$out$err"
+    assert_not_contains "[$line] bash error" "line " "$err"
+done
+
+case_desc=pins_sh_header_states_its_floor_and_its_rules
+header=$(awk '/^#/ {print; next} NR > 1 {exit}' "$pins")
+for word in 'bash 4.3' 'ADD' 'FROM' 'second download'; do assert_contains "header" "$word" "$header"; done
+
 # refuse_case <mutation function, called with the fixture dir> <text the output must hold>
 refuse_case() {
     local fxr="$scratch_base/fxr"

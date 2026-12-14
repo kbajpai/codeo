@@ -27,7 +27,7 @@
 #       manifests, the gh keyring), checks all of them first, and only then rewrites the three Dockerfiles. Prints one line
 #       per pin: "pins: <NAME> unchanged" or "pins: <NAME> <old> -> <new>" (with "CHANGED under the same version" for a
 #       checksum that moved under an unmoved version). A changed gh key set stops with exit 1 and writes nothing unless
-#       --accept-key is given. Needs curl, jq, gpg and sha256sum.
+#       --accept-key is given. Needs bash 4.3 or later, and curl, jq, gpg and sha256sum.
 #
 # PINS_ROOT names the repository root (default: the parent of this script's directory); tests set it to a scratch copy.
 # Exit codes: 0 ok, 1 a fault found, 2 a bad call (a "usage: pins.sh ..." line on stderr).
@@ -179,7 +179,7 @@ STAGES=" "
 check_from() {
     local rel=$1 n=$2 words image="" w prev="" as_name=""
     read -ra words <<<"$3" || true
-    for w in "${words[@]}"; do
+    for w in ${words[@]+"${words[@]}"}; do
         if [[ $prev == [Aa][Ss] && -z $as_name ]]; then as_name=${w,,}
         elif [[ -z $image && $w != --* ]]; then image=$w; fi
         prev=$w
@@ -196,10 +196,11 @@ check_from() {
 check_add() {
     local rel=$1 n=$2 words w ok=0
     read -ra words <<<"$3" || true
-    for w in "${words[@]}"; do
+    for w in ${words[@]+"${words[@]}"}; do
         [[ $w =~ ^--checksum=sha256:[0-9a-f]{64}$ ]] && ok=1
     done
     [[ $ok -eq 0 ]] || return 0
+    [[ ${#words[@]} -gt 1 ]] || return 0
     for w in "${words[@]:1}"; do
         if [[ $w =~ ^https?:// ]]; then
             fault "$rel" "line $n: ADD $w fetches a download nothing checks (use --checksum=sha256:<64 hex>, or curl and sha256sum -c)"
@@ -302,7 +303,8 @@ fetch_ubuntu() {
     [[ -n $token ]] || { echo "pins: the registry answered with no token"; return 1; }
     body="$tmp/ubuntu-index.json"
     get "https://registry-1.docker.io/v2/library/ubuntu/manifests/$tag" -o "$body" \
-        -H "Authorization: Bearer $token" -H "Accept: application/vnd.oci.image.index.v1+json" || return 1
+        -H "Authorization: Bearer $token" -H "Accept: application/vnd.oci.image.index.v1+json" \
+        -H "Accept: application/vnd.docker.distribution.manifest.list.v2+json" || return 1
     jq -e '.manifests | type == "array"' "$body" >/dev/null 2>&1 \
         || { echo "pins: ubuntu:$tag is not a multi-architecture index (no .manifests array)"; return 1; }
     digest="sha256:$(sha256sum "$body" | cut -d' ' -f1)"
@@ -361,27 +363,29 @@ STAGED=()
 # stage_file <rel> <NAME>...: writes the whole new text of one Dockerfile (every listed pin rewritten in one pass, from
 # NEW) to a temp file beside it, keeping its mode, and records it in STAGED.
 stage_file() {
-    local rel=$1 file="$PINS_ROOT/$1" staged line name; shift
+    local rel=$1 file="$PINS_ROOT/$1" staged line name had_newline; shift
     staged=$(mktemp "$file.XXXXXX") || { echo "pins: $rel: cannot write beside it"; return 1; }
     STAGED+=("$staged")
     cp -p "$file" "$staged" || { echo "pins: $rel: cannot copy it"; return 1; }
-    while IFS= read -r line || [[ -n $line ]]; do
+    while :; do
+        had_newline=1
+        IFS= read -r line || { had_newline=0; [[ -n $line ]] || break; }
         for name in "$@"; do
             if [[ $line == "ARG $name="* ]]; then line="ARG $name=${NEW[$name]}"; break; fi
         done
-        printf '%s\n' "$line"
+        if [[ $had_newline -eq 1 ]]; then printf '%s\n' "$line"; else printf '%s' "$line"; fi
     done < "$file" > "$staged"
 }
 
 refresh() {
-    local accept=0 arg tool missing=() name new note changed=0 rel value first_old
+    local accept=0 arg tool missing=() name new note changed=0 rel value first_old companion
     for arg in "$@"; do
         if [[ $arg == --accept-key ]]; then accept=1; else usage_error; fi
     done
     for tool in curl jq gpg sha256sum; do command -v "$tool" >/dev/null 2>&1 || missing+=("$tool"); done
     if [[ ${#missing[@]} -gt 0 ]]; then echo "pins: needs ${missing[*]}"; exit 1; fi
     tmp=$(mktemp -d)
-    trap 'rm -rf "${tmp:?}"; rm -f "${STAGED[@]}"' EXIT
+    trap 'rm -rf "${tmp:?}"; rm -f ${STAGED[@]+"${STAGED[@]}"}' EXIT
     export GNUPGHOME="$tmp/gnupg"; mkdir -m 700 "$GNUPGHOME"
     local files=() template
     mapfile -t files < <(pin_files)
@@ -393,15 +397,24 @@ refresh() {
     fetch_ubuntu && fetch_claude && fetch_agy && fetch_gh_key || exit 1
 
     # Every file's value of every pin: a missing or doubled ARG line in any file stops the run before anything is written.
-    local -A OLD=() LINE=() DIFFERS=()
+    local -A LINE=() DIFFERS=()
     for name in "${PIN_NAMES[@]}"; do
-        OLD[$name]=$(pin_value "$template" "$name") || { echo "pins: ${files[0]}: want exactly one ARG $name= line"; exit 1; }
-        new=${NEW[$name]} first_old=""
+        pin_value "$template" "$name" >/dev/null || { echo "pins: ${files[0]}: want exactly one ARG $name= line"; exit 1; }
+        new=${NEW[$name]} first_old="" note=""
         for rel in "${files[@]}"; do
             value=$(pin_value "$PINS_ROOT/$rel" "$name") || { echo "pins: $rel: want exactly one ARG $name= line"; exit 1; }
             if [[ $value != "$new" ]]; then
                 DIFFERS[$rel]+=" $name"
                 [[ -n $first_old ]] || first_old=$value
+                # The checksum moved while its companion (the version, or the agy url) in the same file is already the new one.
+                companion=""
+                case "$name" in
+                    CLAUDE_SHA256_*) companion=CLAUDE_VERSION ;;
+                    AGY_SHA512_*) companion=AGY_URL_${name#AGY_SHA512_} ;;
+                esac
+                if [[ -n $companion && $(pin_value "$PINS_ROOT/$rel" "$companion") == "${NEW[$companion]}" ]]; then
+                    note=" CHANGED under the same version"
+                fi
             fi
         done
         if [[ -z $first_old ]]; then
@@ -409,12 +422,6 @@ refresh() {
             continue
         fi
         changed=1
-        note=""
-        case "$name" in
-            CLAUDE_SHA256_*) [[ ${OLD[CLAUDE_VERSION]} == "${NEW[CLAUDE_VERSION]}" ]] && note=" CHANGED under the same version" ;;
-            AGY_SHA512_*) [[ ${OLD[AGY_URL_${name#AGY_SHA512_}]} == "${NEW[AGY_URL_${name#AGY_SHA512_}]}" ]] \
-                && note=" CHANGED under the same version" ;;
-        esac
         LINE[$name]="pins: $name $first_old -> $new$note"
     done
     if [[ ${LINE[GH_APT_FINGERPRINTS]} != *" unchanged" && $accept -eq 0 ]]; then
