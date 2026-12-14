@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Explored; the cause of each failure is read from the four `macos` job logs on `main` (see `## Notes`). Nothing is drafted. Blocked on Q1-Q3; the plan is drafted once they are answered.
+Explored; the cause of each failure is read from the four `macos` job logs on `main` (see `## Notes`). Nothing is drafted. Q1-Q3 are answered. Q4 is open: the `macos` job does not start on a branch push, so how the first macOS result is obtained decides the plan's first task. Draft follows its answer.
 
 ## Questions
 
@@ -24,6 +24,7 @@ Explored; the cause of each failure is read from the four `macos` job logs on `m
 With (a) the per-pattern `mac-check: <pattern> ok` lines become one result plus `run.sh`'s own `=== FAIL: <file>` blocks. I would call "comfortably below" a slowest observed run at or under half the timeout; say so if you want another bar.
 
 **Answer:**
+**(a)** Run each test file once via a single parallel `tests/run.sh` call (multi-pattern support); keep the 30-minute timeout (target ≤ 15 min).
 
 ### Q2 — Does #434 (`review.test.sh` in the macOS list, `review.sh`'s `$HOME` escape made BSD-safe) go into this plan or wait for it?
 
@@ -31,11 +32,23 @@ With (a) the per-pattern `mac-check: <pattern> ok` lines become one result plus 
 **Options:** wait, #434 follows this fix (recommended) · go with it here.
 
 **Answer:**
+**Wait** — let #434 follow separately.
 
 ### Q3 — How is the macOS result proved before the merge: your Mac, the pull request's `macos` job, or both?
 
 **Why it matters:** nothing in this container can run macOS, and both failing files stopped at their first BSD failure, so what lies after `tests/serve.test.sh:1455` and `tests/cmd-mode.test.sh:655` on macOS is not yet known; the plan needs a loop that runs, reads the next failure and fixes it. With your Mac, the plan gets a task marked `Runs on: the engineer's host` (`bash tests/mac-check.sh`, as in #365) before the push; with the job only, the implementer pushes and reads the `macos` job through `gh`, one round per push at 10-20 minutes each. It also settles where criteria 1 and 3 are recorded: they speak of `main`, which only exists after the merge, so I propose the pull request's `macos` run (result and wall time) is the evidence `/codeo:qc` grades, the wall time is written into `CONTRIBUTING.md`'s macOS section, and `/codeo:close` notes the first `main` run after the merge.
 **Options:** the pull request's job only (recommended: it is the runner the criteria name, and needs nobody at a Mac) · your Mac first, then the job · your Mac only.
+
+**Answer:**
+**PR `macos` job only** — use the PR run for `/codeo:qc` and `CONTRIBUTING.md`, and note the first post-merge `main` run in `/codeo:close`.
+
+### Q4 — The `macos` job does not run on a branch push: how does the implementer get its first macOS result?
+
+**Why it matters:** your Q3 answer (the pull request's `macos` job only) assumed a push starts it. `ci.yml` runs on `pull_request` and on pushes to `main`, nothing else, and `/codeo:close` opens the pull request only after `/codeo:qc` is clear. So with no pull request there is no macOS result to read while implementing, and the loop (fix the first BSD failure, read the next one that was hiding behind it) would only start after `qc`, one full implement-qc-close round per push. It decides whether the plan carries a first task that opens the pull request, and whether `/codeo:qc` can grade criteria 1 and 3 at all.
+**Options:**
+- (a) a draft pull request is opened before implementing (plan task 1, run by `/codeo:implement` with your yes at that moment, `gh pr create --draft`); every push re-runs `macos`, the implementer reads it with `gh run watch` and fixes the next failure, `qc` grades the real run, and `/codeo:close` finds the pull request already open (recommended; the dossier rules already allow a pull request opened before the archive).
+- (b) no early pull request: `qc` marks criteria 1 and 3 `not yet checkable`, `/codeo:close` opens the pull request, and a red `macos` comes back as review feedback, one round per push.
+- (c) your Mac for the loop, as in #365 (reverses Q3): a task `Runs on: the engineer's host` running `bash tests/mac-check.sh`, then the pull request job as the final proof.
 
 **Answer:**
 
@@ -47,6 +60,9 @@ With (a) the per-pattern `mac-check: <pattern> ok` lines become one result plus 
   - `cmd-mode`, from `80595bb` on: #379 added `sed -i` at `tests/cmd-mode.test.sh:655` in the first case of the list, so the file now dies there before the eight cases run. Both causes need a fix.
 - Decided without a question: `sha256sum` in `tests/cmd-mode.test.sh` (lines 143, 188, 202) gets the `shasum -a 256` fallback anyway, because criterion 4 names it; the `mktemp` difference is fixed in the test, not in `.devcontainer/codeo-container.sh`, since the script's own use of the system temp directory is not a defect.
 - The engineer has run `bash tests/mac-check.sh` on a Mac before (#365).
+- Other workflows in flight (#391, #405, #417) are at `init` with no footprint and no changed paths, so no overlap question arises yet; re-checked at the footprint step.
+- Design settled for the draft, so a resumed pass need not redo it: (1) `tests/run.sh` takes several patterns, a file matching any runs once, a pattern matching nothing exits 1 naming it, covered by new cases in `tests/run.test.sh`; (2) `tests/mac-check.sh` keeps a `patterns=(...)` array, makes one `run.sh` call, prints the suites' seconds (`SECONDS`), and `tests/ci-workflow.test.sh` is updated to read the array and to require exactly one call; (3) `tests/cmd-mode.test.sh`: the `sed -i` at line 655 becomes `edit_in_place`, the hash and the stubbed tool list use `sha256_of` and whichever of `sha256sum`/`shasum` exists, and `cm_calls` also rewrites the directory the stubbed `mktemp` really used (probed once in `cm_setup`), reproduced on Linux by a `mktemp` stub that unsets `TMPDIR`; (4) `tests/serve.test.sh` line 46 and 1455 likewise; (5) `tests/gnu-free.test.sh` scans `cmd-mode`, `serve` and `serve-portable` tests for `sed -i`/`date -d` and for a piped `sha256sum`, written first so it fails until (3) and (4); (6) `CONTRIBUTING.md` macOS paragraph and `changelog.d/427.md`; `ci.yml` keeps `timeout-minutes: 30`. The GitHub runner may carry GNU tools a stock Mac lacks (its `sha256sum` ran), so a green job does not by itself prove stock macOS; the static scan is what holds criterion 4.
+- A case that still fails after the fixes leaves `mac-check.sh`'s list with the reason beside the entry and an issue of its own (criterion 2), after at most three read-and-fix rounds.
 
 ## Outcome
 
@@ -55,3 +71,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-14 — Q1-Q3 raised · cost: codeo 1.1.1 · 3m · fable-5-2 129k in + 1.4M cached / 16k out · time: model 2m44s · tools 0m27s · network 0m00s · engineer 0m00s · idle 0m00s · wall 3m11s · on linux-x86_64
+- 2026-12-14 — Q1-Q3 answered, Q4 raised · cost: codeo 1.1.1 · 7m · fable-5-2 133k in + 1.5M cached / 17k out · sonnet-5-5 140k in + 464k cached / 8k out · time: model 5m11s · tools 0m38s · network 0m00s · engineer 1m32s · idle 0m00s · wall 7m21s · on linux-x86_64
