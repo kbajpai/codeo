@@ -422,7 +422,10 @@ case_single_home_wording() {
     grep -qF 'home container' <<<"$page" || fail "help go does not name the home container"
     grep -qF 'host:' <<<"$page" || fail "help go does not name the host: line"
     grep -qF 'Ready' <<<"$page" || fail "help go does not name Ready"
+    page=$(tr -s ' \n' '  ' <<<"$page")
+    grep -qF 'Ready on the board when a board is configured' <<<"$page" || fail "help go does not say Ready only when a board is configured"
     ! grep -qF 'Backlog' <<<"$page" || fail "help go names Backlog"
+    grep -qF 'when a board is configured' "$repo/templates/containers/.devcontainer/codeo.1" || fail "man page does not say Ready only when a board is configured"
     h_run "$script" help done
     grep -qF 'home container' <<<"$h_out" || fail "help done does not name the home container"
     h_run "$script" help issue

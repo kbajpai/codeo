@@ -523,6 +523,7 @@ one_cmd=$(awk '/^### Starting and finishing an issue with one command$/ {on=1; n
 for w in 'codeo-<owner>-home' 'CODEO_LAUNCH' 'host:' 'leases' 'not <Ready>; nothing started' 'CODEO_HOME_CLONE'; do
     grep -qF -- "$w" <<<"$one_cmd" || fail home-container "the one-command section of .devcontainer/README.md does not name $w"
 done
+grep -qF 'needs only the `codeo` command, `docker`, `gh` and `jq`' <<<"$one_cmd" || fail home-container "the one-command section does not list gh among the host's needs"
 ! grep -qF 'moved to Ready' <<<"$one_cmd" || fail home-container "the one-command section of .devcontainer/README.md still says a card is moved to Ready"
 grep -qF 'not Ready; nothing started' docs/troubleshooting.md || fail home-container "docs/troubleshooting.md does not say not Ready; nothing started"
 ! grep -qF 'not Ready or Backlog' docs/troubleshooting.md || fail home-container "docs/troubleshooting.md still says not Ready or Backlog"

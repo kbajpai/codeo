@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 99
+# codeo-template: 104
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -552,9 +552,9 @@ DESCRIPTION
   Take issue N through its steps: keychain, home, branch, board, init, verify, container. The home,
   board and init steps run in the home container (codeo-<owner>-home), which starts when it is
   stopped; a home checkout takes its place only when CODEO_HOME_CLONE names one, or when there is no
-  home container and the current directory is one. The issue's card must be Ready on the board, and
-  nothing else starts it. A failed step prints codeo: go: <step>: <reason> (an init or verify failure
-  adds the run's result text, indented) and the later steps do not run. It ends by printing the
+  home container and the current directory is one. The issue's card must be Ready on the board when a board is
+  configured, and nothing else starts it. A failed step prints codeo: go: <step>: <reason> (an init or verify
+  failure adds the run's result text, indented) and the later steps do not run. It ends by printing the
   kind and name (container: codeo-<owner>-<N>), the branch and a host: line, the pool host the
   container started on or local. It runs only on the controller of a pool; a worker refuses it.
 
@@ -1652,7 +1652,8 @@ cmd_issue() {
         pool_holder "$n" force
         [[ "$holder_host" == local ]] || die "issue: #$n's container is on $holder_host; enter it with codeo shell $n"
         pool_home="${CODEO_SERVE_HOME:-${CODEO_HOME:-${HOME:-/nonexistent}/codeo}}"
-        if [[ "$(serve_role)" == controller && -s "$pool_home/pool.conf" ]]; then
+        # go's fallback passes CODEO_ISSUE_QUIET_POOL_NOTE: it has just tried the pool, so the note would mislead.
+        if [[ "$(serve_role)" == controller && -s "$pool_home/pool.conf" && ! -v CODEO_ISSUE_QUIET_POOL_NOTE ]]; then
             echo "codeo: note: starting on this machine; codeo go $n or /codeo:init starts it on a pool host" >&2
         fi
         checkout=$(local_checkout)
@@ -2946,7 +2947,7 @@ go_start_container() {
             line=$(grep -h -m1 '^home-launch: started on ' <<<"$out"$'\n'"$(<"$errf")") || line=""
             rm -f "$errf"
             go_host=${line#home-launch: started on }
-            [[ -n "$line" && -n "$go_host" ]] || go_fail container "home-launch.sh did not say where it started the container; the branch is pushed: retry with codeo issue $n $branch"
+            [[ -n "$line" && -n "$go_host" ]] || go_fail container "home-launch.sh did not say where it started the container; the branch is pushed: it may be running: enter it with codeo shell $n, or see codeo list"
             go_name=$(container_name "$n") || exit 1
             return 0
         fi
@@ -2957,7 +2958,7 @@ go_start_container() {
         fi
         rm -f "$errf"
     fi
-    "$BASH" "${BASH_SOURCE[0]}" "${issue_args[@]}" >&2 || go_fail container "codeo ${issue_args[*]} failed; the branch is pushed: retry with codeo ${issue_args[*]}"
+    CODEO_ISSUE_QUIET_POOL_NOTE=1 "$BASH" "${BASH_SOURCE[0]}" "${issue_args[@]}" >&2 || go_fail container "codeo ${issue_args[*]} failed; the branch is pushed: retry with codeo ${issue_args[*]}"
     if [[ "$kind" == container ]]; then
         go_name=$(find_container "$n") || go_fail container "the container started; see the line above; the branch is pushed, run codeo go $n again"
     else
@@ -3096,10 +3097,11 @@ cmd_go() {
     printf '%s: %s\nbranch: %s\nhost: %s\n' "$kind" "$go_name" "$branch" "$go_host"
 }
 
-# cmd_done <N> [--container|--sandbox]: remove a finished issue's container from the home clone. Every
-# step stops the command on failure: the proofs (cleanup.sh prove) name the first one that failed and
-# remove nothing; then cmd_rm, which never gets --force here; and only after it returns, the record
-# (cleanup.sh record, intake.sh commit), whose failure is a warning and does not change the exit.
+# cmd_done <N> [--container|--sandbox]: remove a finished issue's container, running in the home (the home
+# container, or the home checkout when CODEO_HOME_CLONE names one). Every step stops the command on failure:
+# the proofs (cleanup.sh prove) name the first one that failed and remove nothing; then cmd_rm, which never gets
+# --force here; and only after it returns, the record (cleanup.sh record, intake.sh commit), whose failure is a
+# warning and does not change the exit.
 cmd_done() {
     local n="" arg root out line
     local -a rm_args=() fetch=(git fetch -q origin)
@@ -3234,7 +3236,7 @@ It refuses (exit 1, nothing removed) a container that belongs to another owner o
 \fBcodeo go\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-yes\fR]
 Take issue \fIN\fR through its steps: keychain, home, branch, board, init, verify, container.
 The home, board and init steps run in the home container (\fBcodeo\-\fIowner\fB\-home\fR), which starts when it is stopped; a home checkout takes its place only when \fBCODEO_HOME_CLONE\fR names one, or when there is no home container and the current directory is one.
-The issue's card must be Ready on the board, and nothing else starts it.
+The issue's card must be Ready on the board when a board is configured, and nothing else starts it.
 A failed step prints "codeo: go: \fIstep\fR: \fIreason\fR", followed by the run's result text, indented, for init and verify, and the later steps do not run.
 It ends by printing the kind and name, the branch and a \fBhost:\fR line, the pool host the container started on or \fBlocal\fR.
 It runs only on the controller of a pool; a worker refuses it.

@@ -746,6 +746,33 @@ t_go_exit_3_falls_back_to_codeo_issue() {
     [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: local' ]] || fail "stdout: $cm_out"
 }
 
+t_go_fallback_prints_no_pool_note() {
+    go_setup "$current"
+    printf 'role=controller\n' >"$cm_home/serve.conf"
+    printf 'b eng 10.0.0.2 22\n' >"$cm_home/pool.conf"
+    echo 3 >"$cm_dir/hl_rc"
+    done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    expect_call "codeo-container.sh issue 5 feat/5-x pwd=$cm_home"
+    [[ "$cm_err" != *"note: starting on this machine"* ]] || fail "pool note printed: $cm_err"
+}
+
+t_go_started_without_a_started_on_line_points_at_shell() {
+    go_setup "$current"
+    echo 0 >"$cm_dir/hl_rc"
+    done_run go 5
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$cm_err" == "codeo: go: container: home-launch.sh did not say where it started the container; the branch is pushed: it may be running: enter it with codeo shell 5, or see codeo list" ]] || fail "stderr: $cm_err"
+}
+
+t_go_other_exit_code_names_the_status() {
+    go_setup "$current"
+    echo 7 >"$cm_dir/hl_rc"
+    done_run go 5
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$cm_err" == "codeo: go: container: home-launch.sh exited 7; the branch is pushed: retry with codeo issue 5 feat/5-x" ]] || fail "stderr: $cm_err"
+}
+
 t_go_exit_1_stops_at_container() {
     go_setup "$current"
     echo 1 >"$cm_dir/hl_rc"
@@ -862,6 +889,9 @@ cases=(
     t_go_existing_branch_stops_before_the_board
     t_go_stops_on_each_init_failure
     t_go_container_failure_says_how_to_retry
+    t_go_fallback_prints_no_pool_note
+    t_go_started_without_a_started_on_line_points_at_shell
+    t_go_other_exit_code_names_the_status
     t_go_names_the_retry_when_the_label_read_fails_after_the_start
     t_go_names_the_refusal_when_the_started_container_is_not_the_callers
     t_go_passes_kind_and_yes_to_issue

@@ -1,4 +1,4 @@
-.\" codeo-template: 43
+.\" codeo-template: 44
 .TH CODEO 1 "2026-12-11" "codeo 1.1.1" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container or an sbx sandbox
@@ -83,7 +83,7 @@ It refuses (exit 1, nothing removed) a container that belongs to another owner o
 \fBcodeo go\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-yes\fR]
 Take issue \fIN\fR through its steps: keychain, home, branch, board, init, verify, container.
 The home, board and init steps run in the home container (\fBcodeo\-\fIowner\fB\-home\fR), which starts when it is stopped; a home checkout takes its place only when \fBCODEO_HOME_CLONE\fR names one, or when there is no home container and the current directory is one.
-The issue's card must be Ready on the board, and nothing else starts it.
+The issue's card must be Ready on the board when a board is configured, and nothing else starts it.
 A failed step prints "codeo: go: \fIstep\fR: \fIreason\fR", followed by the run's result text, indented, for init and verify, and the later steps do not run.
 It ends by printing the kind and name, the branch and a \fBhost:\fR line, the pool host the container started on or \fBlocal\fR.
 It runs only on the controller of a pool; a worker refuses it.
