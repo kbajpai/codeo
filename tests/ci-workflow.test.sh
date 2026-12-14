@@ -131,23 +131,30 @@ macos_job_is_outside_the_aggregator() {
 
 mac_check_patterns_each_select_a_test_file() {
     local line pattern out
-    line=$(grep -E '^for pattern in ' "$repo/tests/mac-check.sh" || true)
-    [[ -n $line ]] || { fail "tests/mac-check.sh has no for pattern in line"; return 0; }
-    line=${line#for pattern in }
-    line=${line%%;*}
+    line=$(grep -E '^patterns=\(' "$repo/tests/mac-check.sh" || true)
+    [[ -n $line ]] || { fail "tests/mac-check.sh has no patterns=( line"; return 0; }
+    line=${line#patterns=(}
+    line=${line%%)*}
     for pattern in $line; do
         out=$(cd "$repo" && bash tests/run.sh --list "$pattern" 2>/dev/null || true)
         [[ -n $out ]] || fail "mac-check pattern '$pattern' selects no test file"
     done
 }
 
+mac_check_runs_every_pattern_in_one_call() {
+    local n
+    n=$(grep -c 'tests/run\.sh' "$repo/tests/mac-check.sh" || true)
+    [[ $n -eq 1 ]] || fail "tests/mac-check.sh has $n lines naming tests/run.sh, want exactly 1"
+    grep 'tests/run\.sh' "$repo/tests/mac-check.sh" | grep -Fq '"${patterns[@]}"' || fail 'the tests/run.sh call does not pass "${patterns[@]}"'
+}
+
 mac_check_checks_host_scripts_with_bin_bash_first() {
-    local f n_loop n_file
-    n_loop=$(grep -n '^for pattern in ' "$repo/tests/mac-check.sh" | head -1 | cut -d: -f1)
+    local f n_call n_file
+    n_call=$(grep -n 'tests/run\.sh' "$repo/tests/mac-check.sh" | head -1 | cut -d: -f1)
     for f in .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/scripts/home-launch.sh .devcontainer/codeo-container.sh; do
         grep -Fq "$f" "$repo/tests/mac-check.sh" || { fail "mac-check.sh does not check $f"; continue; }
         n_file=$(grep -nF "$f" "$repo/tests/mac-check.sh" | head -1 | cut -d: -f1)
-        [[ -n $n_loop && $n_file -lt $n_loop ]] || fail "$f is not checked before the pattern loop"
+        [[ -n $n_call && $n_file -lt $n_call ]] || fail "$f is not checked before the suites call"
     done
     grep -Fq '/bin/bash -n' "$repo/tests/mac-check.sh" || fail "mac-check.sh does not run /bin/bash -n"
 }
@@ -157,7 +164,7 @@ cases=(tests_job_is_an_aggregator_that_always_runs tests_job_requires_every_resu
     every_shard_number_is_listed_once main_checks_ruleset_still_requires_tests
     shellcheck_job_runs_the_pinned_release_with_a_checksum ruleset_requires_no_new_check
     macos_job_is_outside_the_aggregator mac_check_patterns_each_select_a_test_file
-    mac_check_checks_host_scripts_with_bin_bash_first)
+    mac_check_runs_every_pattern_in_one_call mac_check_checks_host_scripts_with_bin_bash_first)
 for c in "${cases[@]}"; do
     current=$c
     "$c"
