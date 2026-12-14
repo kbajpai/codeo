@@ -42,7 +42,24 @@ The plan's coordination answer for #366 (Q5) applies: different hunks in `codeo`
 
 qc round at review: 4
 
+### Round 3 — base moved
+
+2026-12-14
+
+PR #424 is mergeable, but `main` moved again after QC round 5 graded it: #381 (`99749b5`, "preserve Docker Desktop CLI plugins in the macOS docker-config and verify Docker and gh in serve check (#381) (#425)") merged. `git merge-tree --write-tree --name-only origin/main HEAD` exits 0 (a clean merge), and `base-moved.sh 379` exits 3 printing the files this branch changed that `main` changed since QC graded them:
+
+Base moved under graded files:
+- `.devcontainer/README.md`
+- `docs/setting-up.md`
+- `docs/troubleshooting.md`
+- `templates/containers.manifest`
+
+The `qc-verdict` check on the PR fails while the dossier is live under `.codeo/379/`; `/codeo:close` archives it again once QC clears the merged tree.
+
+qc round at review: 5
+
 ## Log
 
 - 2026-12-14 — archived and opened #424; board: board.sh: #379 In progress → In review on #3 Codeo · cost: codeo 1.1.1 · 1m · sonnet-5-5 38k in + 1.8M cached / 5k out · time: model 0m36s · tools 0m18s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m54s · on linux-x86_64
 - 2026-12-14 — sent back: conflicts with main (#366); board: board.sh: #379 In review → In progress on #3 Codeo · cost: codeo 1.1.1 · 33m · sonnet-5-5 53k in + 6.3M cached / 16k out · time: model 2m00s · tools 0m36s · network 0m00s · engineer 30m07s · idle 0m00s · wall 32m43s · on linux-x86_64
+- 2026-12-14 — sent back: base moved under graded files (#381); board: board.sh: #379 In progress → In progress on #3 Codeo · cost: codeo 1.1.1 · 383m · opus-5-5 436k in + 3.5M cached / 23k out · sonnet-5-5 455k in + 15M cached / 36k out · time: model 31m55s · tools 2m23s · network 0m00s · engineer 348m32s · idle 0m00s · wall 382m50s · on linux-x86_64
