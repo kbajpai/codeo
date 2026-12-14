@@ -13,7 +13,9 @@ trap 'rm -rf "$scratch"' EXIT
 # The machine's git configuration (a signing key, a template directory) must not change a result.
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 XDG_CONFIG_HOME="$scratch/xdg"
 export HOME="$scratch/home"
-mkdir -p "$HOME"
+# The exit-14 runs keep a diagnostic log in TMPDIR: keep them out of the machine's own.
+export TMPDIR="$scratch/tmp"
+mkdir -p "$HOME" "$TMPDIR"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)

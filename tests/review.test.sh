@@ -1938,9 +1938,11 @@ run_unusable_output_keeps_a_redacted_log() {
     logs=$(unusable_logs "$work/tmp")
     assert_eq one-log 1 "$(grep -c . <<< "$logs")"
     [[ "$err" == *"; log: $logs" ]] || assert_eq line-ends-with-path "...; log: $logs" "$err"
+    # shellcheck disable=SC2012 # the mode string of one known file; find -perm has no portable equivalent of ls -l's text
     mode=$(ls -l "$logs" 2> /dev/null | cut -c1-10 || true)
     assert_eq mode "-rw-------" "$mode"
     body=$(cat "$logs" 2> /dev/null || true)
+    # shellcheck disable=SC2088 # '~/' is the literal text the log must hold, not a path to expand
     for s in '== stdout ==' '== stderr ==' 'agy exit 0' 'point qc' 'denied_actions' '<redacted>' '~/'; do
         [[ "$body" == *"$s"* ]] || assert_eq "log has $s" present "$body"
     done
@@ -2006,9 +2008,10 @@ run_other_endings_leave_no_log() {
     local repo work log out err mode
     agy_repo
     mkdir -p "$work/tmp"
-    for mode in ok not-signed-in timeout error status-error; do
-        TMPDIR=$work/tmp AGY_STUB_MODE=$mode run_split "$repo" qc "$work/criteria.md"
-        assert_eq "left by $mode" "" "$(find "$work/tmp" -mindepth 1)"
+    for mode in ok:0 not-signed-in:11 timeout:12 error:13 status-error:13; do
+        TMPDIR=$work/tmp AGY_STUB_MODE=${mode%:*} run_split "$repo" qc "$work/criteria.md"
+        assert_eq "exit ${mode%:*}" "${mode#*:}" "$rc"
+        assert_eq "left by ${mode%:*}" "" "$(find "$work/tmp" -mindepth 1)"
     done
     TMPDIR=$work/tmp run_split "$(new_repo "{\"agy\":{\"command\":\"$scratch/no-such-agy\"}}")" qc "$work/criteria.md"
     assert_eq exit-10 10 "$rc"
