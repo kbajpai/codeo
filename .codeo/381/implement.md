@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 3 done (send-back from qc.md round 2): `main` (#367) is merged in; the three conflicts are resolved and re-stamped. The build (`true`) exits 0. Task 5, `bash tests/serve-live.sh` on the engineer\'s Mac, is still the engineer\'s. Nothing is open; next is `/codeo:qc`.
+Round 4 done (send-back from close.md round 1): `main` (#366) is merged in; the three conflicts are resolved and re-stamped. The build (`true`) exits 0. Task 5, `bash tests/serve-live.sh` on the engineer\'s Mac, is still the engineer\'s. Nothing is open; next is `/codeo:qc`.
 ## Questions
 
 ### Q1 — Overlap with #379: proceed beside it, sequence after it, or re-scope?
@@ -107,9 +107,33 @@ Plan: `docs/plans/2026-12-14-docker-config-auths-381.md`, Tasks 1-4 (Task 5 `Run
 
 **Open for the engineer:** Task 5, `bash tests/serve-live.sh` on the Mac, after copying the merged `.devcontainer/codeo-serve.sh` (stamp 61) to `~/codeo/codeo-serve.sh`.
 
+### Round 4
+
+2026-12-14
+(send-back from close.md round 1)
+
+**Built:** nothing new. `/codeo:close` found a conflict with `origin/main` before opening the pull request: #366 (`35e07b3`, shellcheck in CI and a macOS portability job) changed `codeo-serve.sh` and its manifest rows. The merge is committed.
+
+**Conflicts and how each was resolved:**
+- `templates/containers/.devcontainer/codeo-serve.sh`: the stamp line only (`61` here, `54` on `main`). I kept this branch's `61`, which is higher; #366's edits to the script body merged without conflict.
+- `templates/containers.manifest`: the hunk covering the `codeo-host.sh`, `codeo-pool.sh`, `codeo-serve.sh` and `codeo-track.sh` rows. I took `main`'s rows, then `bash scripts/containers.sh --stamp` rewrote the `codeo-serve.sh` row to stamp 61 with the merged body's hash; the other three rows match `main`.
+- `.devcontainer/codeo-serve.sh` (rendered copy): `main`'s side to clear the conflict, then rewritten by `bash tools/man-embed.sh`, `containers.sh --stamp` and `containers.sh --force`.
+- Checks: `bash scripts/containers.sh --check` and `bash tools/man-embed.sh --check` exit 0; no conflict markers remain; `git merge-tree --write-tree origin/main HEAD` exits 0; the template keeps `check_docker_config` and #366's edits; `bash tests/run.sh shellcheck`, `serve`, `serve-portable`, `system-path` and `env-docs` exit 0.
+
+**Documentation changed:** none this round.
+
+**Build result:** the `shell` suite's `build` is `true`: exit 0. Not graded here.
+
+**Overlap:** `overlap.sh 381` and `overlap.sh --outside 381` print nothing.
+
+**Deviations from the plan:** none.
+
+**Open for the engineer:** Task 5, `bash tests/serve-live.sh` on the Mac after copying the merged `.devcontainer/codeo-serve.sh` (stamp 61) to `~/codeo/codeo-serve.sh`; qc round 3 accepted the earlier Mac evidence for criterion 2 (Q1 answered (a)), so it no longer gates the merge.
+
 ## Log
 
 - 2026-12-14 — implemented: Tasks 1-5 (Task 6 is the engineer's, on a Mac) · cost: codeo 1.1.1 · 118m · sonnet-5-5 995k in + 36.8M cached / 147k out · time: model 80m40s · tools 5m22s · network 0m00s · engineer 32m16s · idle 0m00s · wall 118m18s · on linux-x86_64
 - 2026-12-14 — round 2 built; Q1 raised (overlap with #379) · cost: codeo 1.1.1 · 59m · sonnet-5-5 686k in + 25.5M cached / 93k out · time: model 54m18s · tools 3m52s · network 0m00s · engineer 1m03s · idle 0m00s · wall 59m13s · on linux-x86_64
 - 2026-12-14 — round 2 implemented: Tasks 1-4 (Task 5 is the engineer's, on a Mac) · cost: codeo 1.1.1 · 62m · sonnet-5-5 691k in + 26.5M cached / 97k out · time: model 54m48s · tools 4m07s · network 0m00s · engineer 2m48s · idle 0m00s · wall 61m43s · on linux-x86_64
 - 2026-12-14 — round 3 implemented: merged main (#367), resolved three conflicts · cost: codeo 1.1.1 · 6m · sonnet-5-5 176k in + 1.8M cached / 4k out · time: model 5m04s · tools 1m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 6m08s · on linux-x86_64
+- 2026-12-14 — round 4 implemented: merged main (#366), resolved three conflicts · cost: codeo 1.1.1 · 4m · sonnet-5-5 22k in + 2.2M cached / 4k out · time: model 0m30s · tools 3m39s · network 0m00s · engineer 0m00s · idle 0m00s · wall 4m09s · on linux-x86_64
