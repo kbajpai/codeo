@@ -885,6 +885,31 @@ t_check_worker_runs_the_docker_probe_with_its_own_fix() {
     [[ "$rc" == 1 && "$out" == *"docker: not found on the service's PATH ("*"); run codeo serve uninstall here, then codeo serve remove box1 and codeo serve add on the controller" ]] || fail "rc=$rc out=$out"
 }
 
+# bad_recorded_value <key> <value>: serve.conf records a value the service itself refuses; check reports it and runs no docker.
+bad_recorded_value() {
+    inst_reset
+    inst install
+    conf_set path "$scratch/bin"
+    conf_set "$1" "$2"
+    inst check
+    [[ "$rc" == 1 ]] || fail "$1: rc=$rc out=$out"
+    [[ "$out" == *$'\n'"docker: serve.conf has a bad $1; run codeo serve install"$'\n'* ]] || fail "$1: out=$out"
+    [[ "$out" != *"docker: answers"* ]] || fail "$1: answered: $out"
+    if grep -q '^docker info' "$calls"; then fail "$1: ran docker info: $(<"$calls")"; fi
+}
+
+t_check_docker_refuses_a_bad_recorded_path() {
+    bad_recorded_value path "/bad dir"
+}
+
+t_check_docker_refuses_a_bad_recorded_docker_host() {
+    bad_recorded_value docker_host "-unix:///h/d.sock"
+}
+
+t_check_docker_refuses_a_bad_recorded_docker_config() {
+    bad_recorded_value docker_config "/h/docker config"
+}
+
 t_check_without_serve_conf_skips_the_docker_probe() {
     inst_reset
     inst check
@@ -2440,6 +2465,9 @@ cases=(
     t_check_macos_buildx_found
     t_check_linux_never_probes_buildx
     t_check_worker_runs_the_docker_probe_with_its_own_fix
+    t_check_docker_refuses_a_bad_recorded_path
+    t_check_docker_refuses_a_bad_recorded_docker_host
+    t_check_docker_refuses_a_bad_recorded_docker_config
     t_check_without_serve_conf_skips_the_docker_probe
     t_install_writes_one_restricted_line
     t_default_home_keeps_the_volume_name

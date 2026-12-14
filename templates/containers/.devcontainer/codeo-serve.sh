@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 54
+# codeo-template: 55
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -1110,7 +1110,17 @@ service_docker() {
 # check_docker <fix>: print the docker: line (and, on macOS once docker answered, the docker buildx: line) for the service's
 # environment; return 1 when any is a failure. <fix> is the advice that names the way out. Writes nothing.
 check_docker() {
-    local fix=$1 errs rc=0 line last="" cfg
+    local fix=$1 errs rc=0 line last="" cfg key v bad=0
+    # A recorded value the service itself refuses (apply_host_env) is a failure here, never a reason to fall back.
+    for key in path docker_host docker_config; do
+        v=$(conf_value "$key")
+        v=${v//$'\r'/}
+        [[ -n "$v" ]] || continue
+        if [[ "$key" == path ]]; then valid_conf_path "$v" && continue; else valid_conf_setting "$v" && continue; fi
+        echo "docker: serve.conf has a bad $key; $fix"
+        bad=1
+    done
+    [[ "$bad" == 0 ]] || return 1
     errs=$(service_docker info 2>&1 >/dev/null) || rc=$?
     if [[ "$rc" == 127 ]]; then
         echo "docker: not found on the service's PATH ($(service_path)); $fix"
