@@ -91,6 +91,20 @@ In each option, in a pool, hosts that did not answer are named in the detail whi
 
 - 2026-12-14 — plan approved by the engineer; written to `docs/plans/2026-12-14-fix-doctor-bugs-417.md` (unstaged).
 
+## Outcome
+
+**Plan:** `docs/plans/2026-12-14-fix-doctor-bugs-417.md` (unstaged, awaiting the engineer's commit). Shape: an executable plan under `docs/plans/`, twelve tasks, each with a runnable proof; no separate reference document, since nothing here is a standing architectural decision.
+
+**Decisions.** Q1-Q5 all option (a): ⚠️ for unverified rows only; `/codeo:doctor` on `haiku` with the closing block written into the skill; parallel fetch phase, no `--offline`; `host-service` row (answered ✅, silent ⚠️, malformed or refused ❌); the `agy` row fails for an invalid `review.agy.*` setting. Plan calls: `superpowers` reads `${CODEO_PLUGINS_FILE:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json}`; `git-identity` is an always-printed row after `deps` (the line count goes from twenty to twenty-one); a leading `KEY=VAL` is skipped in a suite command, a value with a space is unsupported.
+
+**Rejected.** ℹ️ as a fourth mark; `sonnet` or a `haiku` that still reads `docs/handoff.md`; `--offline` (alone or with parallel reads); failing on a silent host service, or never failing; a separate `agy-settings` row or failing `config`.
+
+**Already met.** The shellcheck criterion holds on this branch (#366 renamed the colliding variables); the plan adds no rename task and gates it in Task 12.
+
+**Documentation moved.** `docs/skills.md` (doctor section, Task 10) and `docs/troubleshooting.md` (*Checks from /codeo:doctor*, Task 11, with `tests/readme.test.sh`). No wiki module.
+
+**Overlap.** `overlap.sh 417` printed nothing; #391, #405 and #427 had no footprint or changed files. The lease `skill:doctor` is held. No `/codeo:issue` was filed; the engineering skills (`system-design`, `architecture`) were not installed and no technology choice called for them.
+
 ### Footprint
 
 ```
@@ -100,10 +114,7 @@ exclusive:  skill:doctor
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-14 — Q1-Q5 raised · cost: codeo 1.1.1 · 3m · fable-5-2 137k in + 1.5M cached / 15k out · time: model 2m33s · tools 0m27s · network 0m00s · engineer 0m00s · idle 0m00s · wall 3m00s · on linux-x86_64
+- 2026-12-14 — planned: docs/plans/2026-12-14-fix-doctor-bugs-417.md · cost: codeo 1.1.1 · 102m · fable-5-2 144k in + 1.6M cached / 17k out · sonnet-5-5 371k in + 1.3M cached / 30k out · time: model 6m39s · tools 0m45s · network 0m00s · engineer 94m07s · idle 0m00s · wall 101m31s · on linux-x86_64
