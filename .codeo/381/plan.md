@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2, after the send-back in qc.md round 1: Q12-Q14 are open. Round 1 (Q1-Q11, the plan `docs/plans/2026-12-13-docker-cli-plugins-serve-check-381.md`) stands as written below.
+Round 2 planned. Q12-Q14 are answered and nothing is open. The plan is written to `docs/plans/2026-12-14-docker-config-auths-381.md` (unstaged); the next step is `/codeo:implement`.
 
 ## Questions
 
@@ -195,17 +195,6 @@ Proceed and coordinate with #387 (as recommended): different sections of .devcon
 
 - 2026-12-13 — plan approved by the engineer and written to `docs/plans/2026-12-13-docker-cli-plugins-serve-check-381.md` (left unstaged).
 
-
-### Footprint
-
-```
-files:      templates/containers/.devcontainer/codeo-serve.sh, .devcontainer/codeo-serve.sh, templates/containers.manifest, tests/serve.test.sh, tests/serve-live.sh, .devcontainer/README.md, docs/troubleshooting.md, docs/setting-up.md, changelog.d/381.md, docs/plans/2026-12-13-docker-cli-plugins-serve-check-381.md, docs/plans/2026-12-14-docker-config-auths-381.md, tests/env-allow.tsv
-wiki:       none
-exclusive:  none
-sequenced:  beside #367 — both change codeo-serve.sh, templates/containers.manifest and tests/serve.test.sh (Q6, Q7); beside #366 — codeo-serve.sh and templates/containers.manifest, shellcheck (Q8); beside #373 — docs/troubleshooting.md, entry count (Q9); beside #379 — .devcontainer/README.md, templates/containers.manifest (Q10); beside #387 — .devcontainer/README.md, templates/containers.manifest (Q11)
-```
-
-
 ## Outcome
 
 Plan: `docs/plans/2026-12-13-docker-cli-plugins-serve-check-381.md`, left unstaged for review. Shape: an executable plan under `docs/plans/` (six checkbox tasks, each with its own proof command; no separate reference doc, since there is no standing architectural decision beyond the plan).
@@ -224,6 +213,31 @@ Plan: `docs/plans/2026-12-13-docker-cli-plugins-serve-check-381.md`, left unstag
 
 **Documentation the plan will change:** `.devcontainer/README.md` (*The keychain over SSH on macOS*, step 6 of *Starting an issue's container from the home container*, *Per platform → macOS*), `docs/troubleshooting.md` (the owner entry, one new entry and its count), `docs/setting-up.md` (what `serve check` prints), and `changelog.d/381.md`. No Mermaid change beyond the diagram in the plan.
 
+### Round 2
+
+2026-12-14
+(send-back from qc.md round 1)
+
+Plan: `docs/plans/2026-12-14-docker-config-auths-381.md`, left unstaged for review. Shape: an executable plan under `docs/plans/` (five tasks, each with a proof command; round 1's plan stays the spec for what this round does not change).
+
+**Decisions** (Q12-Q14, all as recommended):
+- The macOS Docker config always holds a placeholder `auths` entry (`{"auths":{"codeo.invalid":{}}}`, plus `cliPluginsExtraDirs` when a plugin directory exists) and never a `credsStore`: tested on the engineer's Mac, a pull under `{}` called a credential helper and a pull under that `auths` config did not.
+- `codeo serve check` on macOS, controllers and workers, prints a `docker config:` line and fails when the recorded config has no `"auths"`, so a Mac installed before this round learns to run `codeo serve install`.
+- Fixed with it: F9 (the live probe exports the recorded `DOCKER_HOST`), F5 (two silent tests say they skipped), F3 and F4 (documentation), F6 (footprint). F7 stays as Q1 accepted it. Added by the planner: the live probe fails a precondition when the installed serve script differs from the clone's.
+
+**Rejected:** a `credsStore` naming a no-op helper the service installs (contradicts the issue, adds a file); no `check` line, leaving older Macs to the changelog; fixing F7 (reverses part of Q1).
+
+**Documentation the round changes:** `.devcontainer/README.md`, `docs/troubleshooting.md` (entry count stays 44), `docs/setting-up.md`, `changelog.d/381.md`.
+
+### Footprint
+
+```
+files:      templates/containers/.devcontainer/codeo-serve.sh, .devcontainer/codeo-serve.sh, templates/containers.manifest, tests/serve.test.sh, tests/serve-live.sh, .devcontainer/README.md, docs/troubleshooting.md, docs/setting-up.md, changelog.d/381.md, docs/plans/2026-12-13-docker-cli-plugins-serve-check-381.md, docs/plans/2026-12-14-docker-config-auths-381.md, tests/env-allow.tsv
+wiki:       none
+exclusive:  none
+sequenced:  beside #367 — both change codeo-serve.sh, templates/containers.manifest and tests/serve.test.sh (Q6, Q7); beside #366 — codeo-serve.sh and templates/containers.manifest, shellcheck (Q8); beside #373 — docs/troubleshooting.md, entry count (Q9); beside #379 — .devcontainer/README.md, templates/containers.manifest (Q10); beside #387 — .devcontainer/README.md, templates/containers.manifest (Q11)
+```
+
 ## Log
 
 - 2026-12-13 — Q1-Q6 raised · cost: codeo 1.1.1 · 2m · fable-5-2 83k in + 798k cached / 6k out · time: model 1m26s · tools 0m09s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m35s · on linux-x86_64
@@ -231,3 +245,4 @@ Plan: `docs/plans/2026-12-13-docker-cli-plugins-serve-check-381.md`, left unstag
 - 2026-12-13 — plan approved and written; Q7-Q11 raised · cost: codeo 1.1.1 · 14m · fable-5-2 101k in + 1.1M cached / 14k out · sonnet-5-5 163k in + 2.6M cached / 37k out · time: model 6m18s · tools 0m47s · network 0m00s · engineer 7m00s · idle 0m00s · wall 14m05s · on linux-x86_64
 - 2026-12-13 — planned: docs/plans/2026-12-13-docker-cli-plugins-serve-check-381.md · cost: codeo 1.1.1 · 17m · fable-5-2 101k in + 1.1M cached / 14k out · sonnet-5-5 167k in + 3.1M cached / 41k out · time: model 6m49s · tools 1m00s · network 0m00s · engineer 9m25s · idle 0m00s · wall 17m14s · on linux-x86_64
 - 2026-12-14 — Q12-Q14 raised (send-back from qc.md round 1) · cost: codeo 1.1.1 · 1m · fable-5-2 217k in + 716k cached / 4k out · time: model 0m39s · tools 0m06s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m45s · on linux-x86_64
+- 2026-12-14 — planned round 2: docs/plans/2026-12-14-docker-config-auths-381.md (send-back from qc.md round 1) · cost: codeo 1.1.1 · 7m · fable-5-2 220k in + 953k cached / 5k out · sonnet-5-5 44k in + 2M cached / 11k out · time: model 2m17s · tools 0m25s · network 0m00s · engineer 4m19s · idle 0m00s · wall 7m01s · on linux-x86_64
