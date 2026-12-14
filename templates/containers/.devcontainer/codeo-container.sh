@@ -44,6 +44,7 @@ usage() {
         echo '       codeo-container.sh issue <N> <branch> [--rebuild] [--yes] [--override <words>]'
         echo '       codeo-container.sh shell home|<N> [--override <words>]'
         echo '       codeo-container.sh open home|<N> [--override <words>]'
+        echo '       codeo-container.sh exec home <command> [<arg>...]'
         echo "Try 'codeo-container.sh --help' for more information."
     } >&2
     exit 2
@@ -60,6 +61,7 @@ SYNOPSIS
   codeo-container.sh issue <N> <branch> [--rebuild] [--yes] [--override <words>]
   codeo-container.sh shell home|<N> [--override <words>]
   codeo-container.sh open home|<N> [--override <words>]
+  codeo-container.sh exec home <command> [<arg>...]
 
 DESCRIPTION
   Build the dev container image from the repository's .devcontainer/, run the container with the
@@ -75,6 +77,9 @@ DESCRIPTION
     shell   open a login shell in your home container or in @CODENAME@-<owner>-<N>, starting it when stopped
     open    start VS Code attached to that container at its clone folder (CODEO_CODE names the CLI; in an
             SSH session CODEO_SSH_HOST names the host for VS Code), starting the container when stopped
+    exec    run a command, without a terminal, in your home container's clone, starting it when stopped, and exit
+            with its status; every word after home goes to the command as it is. It is how codeo go and codeo
+            done run the project's scripts in the home container
 
   -h or --help among a command's arguments, before any --, prints this help; after a --, an
   argument that begins with - is a usage error. A bad or missing argument, or an unknown command,
@@ -921,6 +926,16 @@ cmd_shell() {
     exec docker exec $flags -w "/workspaces/$ready_folder" "$ready_name" bash -l
 }
 
+# cmd_exec <args...>: exec home <command> [<arg>...]. Runs the command, without a terminal, in the clone of your home
+# container, starting the container first when it is stopped, and exits with the command's status. Every word after
+# home reaches the command as it is, one that begins with - included.
+cmd_exec() {
+    [[ $# -ge 2 && "$1" == home ]] || usage
+    ready_container home
+    shift
+    exec docker exec -i -w "/workspaces/$ready_folder" "$ready_name" "$@"
+}
+
 # hex_of <string>: the lowercase hex of the string's bytes.
 hex_of() { printf %s "$1" | od -An -v -tx1 | tr -d ' \n'; }
 
@@ -989,6 +1004,7 @@ main() {
             help_text
             return 0
             ;;
+        exec) cmd_exec "$@" ;;
         home | issue | shell | open) ;;
         *) usage ;;
     esac

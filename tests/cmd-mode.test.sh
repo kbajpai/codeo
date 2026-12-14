@@ -128,6 +128,7 @@ case "$1" in
                 ;;
             *" branch --show-current"*) echo "${STUB_BRANCH:-}" ;;
             *window-title.sh*) exit "${STUB_TITLE_RC:-0}" ;;
+            *" exit-with-7") exit 7 ;;
             *devcontainer-start.sh*)
                 echo "devcontainer-start: ready"
                 case "$*" in *codeo-tester-113*) echo "lock: took the lock for #113 on ${STUB_BRANCH:-}" ;; esac
@@ -1492,6 +1493,70 @@ a_reused_image_is_not_rebuilt_for_metadata() {
     [[ "$(cm_calls)" != *"devcontainer.metadata"* && "$(cm_calls)" != *"--entrypoint jq"* ]] || fail "calls were: $(cm_calls)"
 }
 
+exec_runs_the_command_in_the_home_clone() {
+    cm_setup execrun
+    echo running >"$cm_dir/state"
+    cm_run exec home bash -c 'echo hi'
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$(cm_calls)" == "$(lines info "inspect --format {{.State.Running}} codeo-tester-home" \
+        "inspect --format {{index .Config.Labels \"codeo.owner\"}} codeo-tester-home" "inspect --format {{index .Config.Labels \"codeo.repo\"}} codeo-tester-home" \
+        "exec -i -w /workspaces/codeo-home codeo-tester-home bash -c echo hi")" ]] || fail "calls were: $(cm_calls)"
+}
+
+exec_passes_dash_arguments_verbatim() {
+    cm_setup execdash
+    echo running >"$cm_dir/state"
+    cm_run exec home claude -p /codeo:init
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$(cm_calls | tail -n 1)" == "exec -i -w /workspaces/codeo-home codeo-tester-home claude -p /codeo:init" ]] || fail "calls were: $(cm_calls)"
+}
+
+exec_starts_a_stopped_home() {
+    cm_setup execstopped
+    echo stopped >"$cm_dir/state"
+    cm_run exec home true
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$(cm_calls | grep -n '^start codeo-tester-home$' | cut -d: -f1)" == "$(($(cm_calls | grep -c '^inspect') + 2))" ]] || fail "start is not before the exec: $(cm_calls)"
+    [[ "$(cm_calls | tail -n 1)" == "exec -i -w /workspaces/codeo-home codeo-tester-home true" ]] || fail "calls were: $(cm_calls)"
+}
+
+exec_on_a_missing_home_names_the_command() {
+    cm_setup execmissing
+    cm_run exec home true
+    ((cm_rc == 1)) || fail "exited $cm_rc, not 1"
+    [[ -n "$cm_err" && "$cm_err" != *$'\n'* && "$cm_err" == *"no container codeo-tester-home: create it with 'bash codeo-container.sh home'"* ]] \
+        || fail "stderr was: $cm_err"
+    if grep -q '^exec' <(cm_calls); then fail "exec ran on a missing home: $(cm_calls)"; fi
+}
+
+exec_refuses_another_owners_home() {
+    cm_setup execowner
+    echo running >"$cm_dir/state"
+    STUB_OWNER=someone-else cm_run exec home true
+    ((cm_rc == 1)) || fail "exited $cm_rc, not 1"
+    [[ "$cm_err" == *"codeo-tester-home belongs to someone-else; nothing was touched"* ]] || fail "stderr was: $cm_err"
+    if grep -q '^exec' <(cm_calls); then fail "exec ran in another owner's home: $(cm_calls)"; fi
+}
+
+exec_takes_only_home_and_a_command() {
+    local args
+    for args in "" "home" "5 true" "issue true"; do
+        cm_setup execbad
+        # shellcheck disable=SC2086
+        cm_run exec $args
+        ((cm_rc == 2)) || fail "'$args' exited $cm_rc, not 2"
+        [[ "$cm_err" == *"usage: codeo-container.sh home"* ]] || fail "'$args' printed no usage: $cm_err"
+        [[ -z "$(cm_calls)" ]] || fail "'$args' called docker: $(cm_calls)"
+    done
+}
+
+exec_returns_the_commands_status() {
+    cm_setup execstatus
+    echo running >"$cm_dir/state"
+    cm_run exec home exit-with-7
+    ((cm_rc == 7)) || fail "exited $cm_rc, not 7"
+}
+
 cases=(
     build_adds_the_devcontainer_metadata_label
     metadata_is_skipped_with_one_note_when_jq_fails
@@ -1597,6 +1662,13 @@ cases=(
     docs_readme_states_the_order_of_the_three_sources
     docs_readme_lists_init_among_the_differences
     docs_changelog_names_cmd_mode
+    exec_runs_the_command_in_the_home_clone
+    exec_passes_dash_arguments_verbatim
+    exec_starts_a_stopped_home
+    exec_on_a_missing_home_names_the_command
+    exec_refuses_another_owners_home
+    exec_takes_only_home_and_a_command
+    exec_returns_the_commands_status
 )
 
 for current in "${cases[@]}"; do
