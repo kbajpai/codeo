@@ -865,6 +865,72 @@ t_check_macos_buildx_found() {
     grep -qx 'docker buildx version' "$calls" || fail "no buildx call: $(<"$calls")"
 }
 
+# The macOS service's Docker config must hold "auths" (#381): without it Docker asks the keychain, which sshd cannot unlock.
+t_check_macos_docker_config_with_auths_passes() {
+    inst_reset
+    echo Darwin >"$SERVE_CTL/uname"
+    inst install
+    inst check
+    rm -f "$SERVE_CTL/uname"
+    [[ "$out" == *$'\ndocker buildx: found\ndocker config: has auths, so Docker does not ask the keychain\n'* ]] || fail "out=$out"
+}
+
+t_check_macos_docker_config_without_auths_fails_and_names_install() {
+    inst_reset
+    echo Darwin >"$SERVE_CTL/uname"
+    inst install
+    printf '{}\n' >"$scratch/ihome/docker-config/config.json"
+    inst check
+    rm -f "$SERVE_CTL/uname"
+    [[ "$rc" == 1 ]] || fail "rc=$rc out=$out"
+    [[ "$out" == *$'\ndocker config: '"$scratch/ihome/docker-config"$'/config.json has no "auths", so Docker may ask the keychain under sshd; run codeo serve install\n'* ]] || fail "out=$out"
+    [[ "$(<"$scratch/ihome/docker-config/config.json")" == "{}" ]] || fail "check rewrote the config"
+}
+
+t_check_macos_docker_config_missing_file_fails() {
+    inst_reset
+    echo Darwin >"$SERVE_CTL/uname"
+    inst install
+    rm -f "$scratch/ihome/docker-config/config.json"
+    inst check
+    rm -f "$SERVE_CTL/uname"
+    [[ "$rc" == 1 ]] || fail "rc=$rc out=$out"
+    [[ "$out" == *$'\ndocker config: '"$scratch/ihome/docker-config"$'/config.json is missing; run codeo serve install\n'* ]] || fail "out=$out"
+    [[ ! -e "$scratch/ihome/docker-config/config.json" ]] || fail "check wrote the config"
+}
+
+t_check_macos_no_docker_config_recorded_fails() {
+    inst_reset
+    echo Darwin >"$SERVE_CTL/uname"
+    inst install
+    grep -v '^docker_config=' "$scratch/ihome/serve.conf" >"$scratch/conf.new"
+    cp "$scratch/conf.new" "$scratch/ihome/serve.conf"
+    inst check
+    rm -f "$SERVE_CTL/uname"
+    [[ "$rc" == 1 ]] || fail "rc=$rc out=$out"
+    [[ "$out" == *$'\ndocker config: serve.conf records no docker_config; run codeo serve install\n'* ]] || fail "out=$out"
+}
+
+t_check_worker_on_macos_gets_the_docker_config_line() {
+    worker_fixture box1 AAAAPOOLKEY1
+    echo Darwin >"$SERVE_CTL/uname"
+    echo 0 >"$SERVE_CTL/buildx_rc"
+    mkdir -p "$scratch/wcfg"
+    printf '{}\n' >"$scratch/wcfg/config.json"
+    printf 'docker_config=%s\n' "$scratch/wcfg" >>"$scratch/ihome/serve.conf"
+    inst check
+    rm -f "$SERVE_CTL/uname" "$SERVE_CTL/buildx_rc"
+    [[ "$rc" == 1 ]] || fail "rc=$rc out=$out"
+    [[ "$out" == *$'\ndocker config: '"$scratch/wcfg"$'/config.json has no "auths", so Docker may ask the keychain under sshd; run codeo serve uninstall here, then codeo serve remove box1 and codeo serve add on the controller\n'* ]] || fail "out=$out"
+}
+
+t_check_linux_prints_no_docker_config_line() {
+    inst_reset
+    inst install
+    inst check
+    [[ "$rc" == 0 && "$out" != *"docker config:"* ]] || fail "rc=$rc out=$out"
+}
+
 t_check_linux_never_probes_buildx() {
     inst_reset
     inst install
@@ -2549,6 +2615,12 @@ cases=(
     t_check_docker_bound_falls_back_to_gtimeout_then_none
     t_check_macos_buildx_missing_fails_and_names_install
     t_check_macos_buildx_found
+    t_check_macos_docker_config_with_auths_passes
+    t_check_macos_docker_config_without_auths_fails_and_names_install
+    t_check_macos_docker_config_missing_file_fails
+    t_check_macos_no_docker_config_recorded_fails
+    t_check_worker_on_macos_gets_the_docker_config_line
+    t_check_linux_prints_no_docker_config_line
     t_check_linux_never_probes_buildx
     t_check_worker_runs_the_docker_probe_with_its_own_fix
     t_check_macos_gh_token_in_hosts_file_passes
