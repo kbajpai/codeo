@@ -87,6 +87,11 @@ out=$(bash "$runner" alpha slowpoke 2>&1) || fail "untimed run should exit 0"
 [[ "$out" != *"slowest files"* && "$out" != *"slowpoke"* && "$out" != *"total file seconds"* ]] || fail "without CODEO_TEST_TIMES nothing is printed, got '$out'"
 rm -f "$scratch/tests/slowpoke.test.sh"
 
+# An empty shard with timing on: no unbound variable, exit 0.
+rc=0
+out=$(CODEO_TEST_TIMES=1 bash "$runner" --shard 2/2 alpha 2>&1) || rc=$?
+[[ "$rc" -eq 0 && "$out" != *"unbound"* && "$out" == *"files 0,"* ]] || fail "an empty shard with CODEO_TEST_TIMES exits 0 cleanly, got $rc '$out'"
+
 # Worker count: nproc, else sysctl -n hw.ncpu (macOS has no nproc), else 2. The mirror holds every
 # command on PATH except nproc and sysctl; a stub xargs records the number after -P.
 # shellcheck disable=SC1091  # the fixture is not followed without -x

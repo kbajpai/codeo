@@ -150,16 +150,19 @@ fi
 if [[ -n "${CODEO_TEST_TIMES:-}" ]]; then
     echo "run.sh: slowest files:"
     total=0
-    for file in "${ordered[@]}"; do
+    timing=''
+    for file in ${ordered[@]+"${ordered[@]}"}; do
         name=$(basename "$file")
         secs=0
         [[ -e "$logs/$name.secs" ]] && secs=$(cat "$logs/$name.secs")
-        printf '%s %s\n' "$secs" "$name"
-    done | LC_ALL=C sort -k1,1nr -k2,2 | head -10 | while read -r secs name; do echo "${secs}s $name"; done
-    for file in "${ordered[@]}"; do
-        name=$(basename "$file")
-        [[ -e "$logs/$name.secs" ]] && total=$((total + $(cat "$logs/$name.secs")))
+        total=$((total + secs))
+        timing="$timing$secs $name"$'\n'
     done
+    # sort to a variable first, so no later stage closes a pipe that sort is still writing to
+    timing=$(printf '%s' "$timing" | LC_ALL=C sort -k1,1nr -k2,2)
+    while read -r secs name; do
+        [[ -n "$name" ]] && echo "${secs}s $name"
+    done < <(printf '%s\n' "$timing" | awk 'NR <= 10')
     echo "run.sh: files $ran, workers $jobs, total file seconds $total"
 fi
 
