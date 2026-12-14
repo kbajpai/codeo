@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Done. All 8 tasks built and reviewed, Q1 and Q2 answered (proceed and coordinate), the outcome is written. The next step is `/codeo:qc`.
+Done. Round 2 merged `main` and resolved the stamp conflicts the close step found; the earlier 8 tasks stand. The next step is `/codeo:qc`.
 
 ## Questions
 
@@ -62,8 +62,21 @@ Round 1. Plan `docs/plans/2026-12-13-shellcheck-ci-macos-366.md`, 8 tasks, built
 **Deferred minors:** `codeo-track.sh:311` comment still names the removed `eff_status`; `codeo-track.sh`'s stamp went 10 to 14 from repeated `--stamp` runs; no retry on the shellcheck download; `flock` Homebrew formula unverified (guarded by `command -v`); the shebang regex also matches zsh and similar; no tests for the exit-2 paths; the ordering check in `tests/ci-workflow.test.sh` uses the first line naming each file.
 
 
+### Round 2 — 2026-12-14
+
+(send-back from close.md round 1)
+
+`sync-main.sh` merged `origin/main` (b830b4c, the #387 credential-redaction fix) and stopped on three conflicts, all from that commit: `.devcontainer/codeo-track.sh`, `templates/containers/.devcontainer/codeo-track.sh` and `templates/containers.manifest`. Each conflict was only a stamp: `main` raised the `codeo-track.sh` stamp 11 → 12 and the manifest row, while this branch raised it to 14. Every other change to `codeo-track.sh` from both sides merged without a conflict.
+
+How each was resolved: kept this branch's side of each conflicted hunk (the higher stamps, the host, pool and serve rows included), then ran `bash tools/man-embed.sh`, `bash scripts/containers.sh --stamp` (restamped `codeo-track.sh` to 15, above `main`'s 12) and `bash scripts/containers.sh --force`. The merge is committed as fd55234.
+
+Re-check of the files `main` changed that this branch also touched: `codeo-track.sh` (template and rendered copy) and the manifest. `bash -n` passes on both script copies; `bash tools/shellcheck.sh` exits 0; `bash scripts/containers.sh --check` exits 0; `tests/template-manifest.test.sh`, `tests/containers.test.sh`, `tests/shellcheck.test.sh`, `tests/ci-workflow.test.sh`, `tests/track.test.sh` and `tests/track-holder.test.sh` each end `all cases passed`. `overlap.sh 366` prints nothing. Build: the `shell` suite's build is `true`, exit 0.
+
+No code change beyond the merge. QC's non-blocking findings F1-F5 from round 1 are not taken in this round: none was blocking, and the plan's scope is unchanged. They stay recorded in `qc.md`.
+
 ## Log
 
 - 2026-12-13 — Q1 raised (overlap with #379) · cost: codeo 1.1.1 · 1m · sonnet-5-5 18k in + 932k cached / 3k out · time: model 0m07s · tools 0m25s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m32s · on linux-x86_64
 - 2026-12-14 — built 8 tasks; Q2 raised (overlap with #381, #387) · cost: codeo 1.1.1 · 138m · sonnet-5-5 791k in + 26.1M cached / 124k out · time: model 98m33s · tools 10m12s · network 0m00s · engineer 29m20s · idle 0m00s · wall 138m05s · on linux-x86_64
 - 2026-12-14 — Q2 answered; implemented plan docs/plans/2026-12-13-shellcheck-ci-macos-366.md (8 tasks, build ok) · cost: codeo 1.1.1 · 142m · sonnet-5-5 795k in + 27M cached / 127k out · time: model 98m50s · tools 10m33s · network 0m00s · engineer 32m53s · idle 0m00s · wall 142m16s · on linux-x86_64
+- 2026-12-14 — round 2: merged origin/main, resolved 3 stamp conflicts, restamped codeo-track.sh to 15; build ok · cost: codeo 1.1.1 · 7m · sonnet-5-5 22k in + 1.6M cached / 5k out · time: model 0m39s · tools 6m34s · network 0m00s · engineer 0m00s · idle 0m00s · wall 7m13s · on linux-x86_64
