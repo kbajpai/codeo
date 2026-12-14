@@ -118,6 +118,8 @@ stub_agy="$plugin_root/tests/fixtures/agy/stub-agy.sh"
 export CODEO_DOCKERENV="$work/no-dockerenv" CODEO_CONTAINERENV="$work/no-containerenv" CODEO_SANDBOX_MARK="$work/no-sandbox-mark"
 # No case reaches the network: a tag lookup goes to a repository that does not exist unless a case points it elsewhere.
 export CODEO_PLUGIN_URL="$work/no-such-release.git"
+# No case reads the real CLAUDE_CONFIG_DIR: the superpowers lookup falls back to $HOME unless a case sets it.
+unset CLAUDE_CONFIG_DIR
 
 fail() { echo "FAIL: $1" >&2; echo "$out" >&2; exit 1; }
 
@@ -920,6 +922,31 @@ doctor_superpowers_json_without_plugins_key_is_not_a_fail() {
     echo '{"version":2}' > "$work/plugins.json"
     CODEO_PLUGINS_FILE="$work/plugins.json" run
     grep -q '^ok superpowers: cannot verify$' <<<"$out" || fail "no-plugins-key: $out"
+}
+
+doctor_superpowers_reads_claude_config_dir() {
+    echo "$healthy" > .codeo/config.json
+    mkdir -p "$work/cc/plugins"
+    echo '{"plugins":{"superpowers@x":[]}}' > "$work/cc/plugins/installed_plugins.json"
+    CLAUDE_CONFIG_DIR="$work/cc" run
+    grep -q '^ok superpowers: installed$' <<<"$out" || fail "not installed under CLAUDE_CONFIG_DIR: $out"
+    echo '{"plugins":{"other@x":[]}}' > "$work/cc/plugins/installed_plugins.json"
+    CLAUDE_CONFIG_DIR="$work/cc" run
+    grep -q '^fail superpowers: not installed' <<<"$out" || fail "no not-installed line: $out"
+}
+
+doctor_superpowers_unreadable_file_under_claude_config_dir_cannot_verify() {
+    echo "$healthy" > .codeo/config.json
+    CODEO_PLUGINS_FILE="$work/plugins-ok.json"
+    echo '{"plugins":{"superpowers@x":[]}}' > "$CODEO_PLUGINS_FILE"
+    run
+    local base=$rc
+    unset CODEO_PLUGINS_FILE
+    mkdir -p "$work/cc2/plugins"
+    echo 'not json' > "$work/cc2/plugins/installed_plugins.json"
+    CLAUDE_CONFIG_DIR="$work/cc2" run
+    grep -q '^ok superpowers: cannot verify$' <<<"$out" || fail "bad json under CLAUDE_CONFIG_DIR: $out"
+    [[ $rc -eq $base ]] || fail "rc $rc differs from healthy baseline $base: $out"
 }
 
 codename_line() { # $1 = JSON for .codename, or "" for none; runs doctor, sets out and rc
@@ -1875,7 +1902,8 @@ for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_al
     doctor_priority_labels_fail_when_labels_cannot_be_read doctor_priority_labels_say_nothing_when_off \
     doctor_priority_labels_say_nothing_when_the_config_is_unusable \
     doctor_image_fails_on_a_dockerfile_mismatch_with_the_fix doctor_image_is_ok_when_the_hashes_match doctor_image_unrecorded_is_ok_and_says_a_rebuild_adds_it doctor_image_other_route_is_ok_and_says_why doctor_prints_no_image_row_outside_a_container doctor_prints_no_image_row_in_a_sandbox doctor_prints_no_image_row_without_the_script \
-    doctor_priority_create_command_works_with_a_space_in_the_plugin_path; do
+    doctor_priority_create_command_works_with_a_space_in_the_plugin_path \
+    doctor_superpowers_reads_claude_config_dir doctor_superpowers_unreadable_file_under_claude_config_dir_cannot_verify; do
     "$c"
 done
 echo "all cases passed"

@@ -760,8 +760,8 @@ fi
 
 # superpowers: plan and implement call its skills. The source of truth is the installed-plugins file
 # the claude CLI keeps; claude itself is never run (slow, may prompt). CODEO_PLUGINS_FILE overrides
-# the path and exists for the tests only. A file we cannot read or parse is "cannot verify", never a fail.
-plugins_file=${CODEO_PLUGINS_FILE:-$HOME/.claude/plugins/installed_plugins.json}
+# the path and exists for the tests only; otherwise it is $CLAUDE_CONFIG_DIR/plugins (default ~/.claude), as plugins.sh does. A file we cannot read or parse is "cannot verify", never a fail.
+plugins_file=${CODEO_PLUGINS_FILE:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json}
 if [[ -r "$plugins_file" ]] && jq -e '.plugins | type == "object"' "$plugins_file" >/dev/null 2>&1; then
     if jq -e '.plugins | keys | any(startswith("superpowers@"))' "$plugins_file" >/dev/null 2>&1; then
         report ok superpowers "installed"
