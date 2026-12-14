@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 59
+# codeo-template: 60
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -1159,10 +1159,8 @@ check_docker_config() {
         echo "docker config: serve.conf records no docker_config; $fix"
         return 1
     fi
-    if ! valid_conf_setting "$dir"; then
-        echo "docker: serve.conf has a bad docker_config; $fix"
-        return 1
-    fi
+    # check_docker has already printed the bad docker_config line; say nothing again.
+    valid_conf_setting "$dir" || return 1
     if [[ ! -f "$dir/config.json" ]]; then
         echo "docker config: $dir/config.json is missing; $fix"
         return 1

@@ -914,6 +914,21 @@ t_check_macos_no_docker_config_recorded_fails() {
     [[ "$out" == *$'\ndocker config: serve.conf records no docker_config; run codeo serve install\n'* ]] || fail "out=$out"
 }
 
+t_check_macos_bad_docker_config_value_is_reported_once() {
+    inst_reset
+    echo Darwin >"$SERVE_CTL/uname"
+    inst install
+    grep -v '^docker_config=' "$scratch/ihome/serve.conf" >"$scratch/conf.new"
+    printf 'docker_config=%s\n' "/bad dir" >>"$scratch/conf.new"
+    cp "$scratch/conf.new" "$scratch/ihome/serve.conf"
+    inst check
+    rm -f "$SERVE_CTL/uname"
+    [[ "$rc" == 1 ]] || fail "rc=$rc out=$out"
+    local line="docker: serve.conf has a bad docker_config; run codeo serve install" n
+    n=$(grep -cxF "$line" <<<"$out")
+    [[ "$n" == 1 ]] || fail "the line appears $n times: out=$out"
+}
+
 t_check_worker_on_macos_gets_the_docker_config_line() {
     worker_fixture box1 AAAAPOOLKEY1
     echo Darwin >"$SERVE_CTL/uname"
@@ -2625,6 +2640,7 @@ cases=(
     t_check_macos_docker_config_without_auths_fails_and_names_install
     t_check_macos_docker_config_missing_file_fails
     t_check_macos_no_docker_config_recorded_fails
+    t_check_macos_bad_docker_config_value_is_reported_once
     t_check_worker_on_macos_gets_the_docker_config_line
     t_check_linux_prints_no_docker_config_line
     t_check_linux_never_probes_buildx

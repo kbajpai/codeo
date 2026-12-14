@@ -80,8 +80,8 @@
 # The real-start checks leave codeo-<owner>-<issue> running; remove it yourself with `codeo rm <issue>`.
 #
 # When the run goes through the installed codeo (CODEO_BIN set or codeo on PATH), the launcher runs the copy it
-# downloaded into <serve home>/codeo-serve.sh, not the clone's; a differing copy fails a precondition (fix:
-# cp .devcontainer/codeo-serve.sh <serve home>/codeo-serve.sh).
+# downloaded into $CODEO_HOME/codeo-serve.sh (default ~/codeo), not the clone's; a differing copy fails a
+# precondition (fix: cp .devcontainer/codeo-serve.sh $CODEO_HOME/codeo-serve.sh).
 #
 # Exit status: 0 every check passed (skips are not failures); 1 a check failed, or a precondition is missing
 # (no usable gh login, sshd not installed: each fails once with one FAIL precondition: line and stops);
@@ -352,7 +352,8 @@ docker image inspect "$image" >/dev/null 2>&1 || need "the image $image does not
 [[ -f "$launch" && -f "$serve_sh" ]] || need "the clone lacks .devcontainer/codeo-serve.sh or scripts/home-launch.sh"
 # The installed codeo runs <serve home>/codeo-serve.sh, so a stale copy would test the wrong code.
 if [[ -n "${CODEO_BIN:-}" ]] || command -v codeo >/dev/null 2>&1; then
-    installed_sh="${CODEO_SERVE_HOME:-${CODEO_HOME:-$HOME/codeo}}/codeo-serve.sh"
+    installed_sh="${CODEO_HOME:-$HOME/codeo}/codeo-serve.sh"
+    case $installed_sh in /*) ;; *) installed_sh=$PWD/$installed_sh ;; esac
     if [[ -f "$installed_sh" ]] && ! cmp -s "$installed_sh" "$serve_sh"; then
         need "$installed_sh differs from the clone's .devcontainer/codeo-serve.sh, and codeo runs that copy, so this run would test the wrong code; fix: cp .devcontainer/codeo-serve.sh $installed_sh"
     fi
