@@ -4,12 +4,24 @@
 # the shipped plugin scripts. Run it from any directory; it works at the repository root, or at PINS_ROOT when that is set.
 #
 #   pins.sh check
-#       Read-only. For each of templates/containers/.devcontainer/Dockerfile, .devcontainer/Dockerfile and
-#       examples/csharp-angular/.devcontainer/Dockerfile: all nine pins are present once and well formed; the three files
-#       agree on every value; the first FROM is "FROM ubuntu:<tag>@${UBUNTU_DIGEST}"; and, outside the toolchain section,
-#       no line pipes curl or wget into a shell and every instruction that runs curl or wget also checks what it fetched
-#       (sha256sum -c, sha512sum -c or gpg --show-keys). Prints one "pins: <path>: <what is wrong>" line per fault;
-#       prints nothing when all is well.
+#       Read-only; a text lint, not a Dockerfile or shell parser. For each of templates/containers/.devcontainer/Dockerfile,
+#       .devcontainer/Dockerfile and examples/csharp-angular/.devcontainer/Dockerfile it requires:
+#         - all nine pins present once and well formed, and the three files agreeing on every value;
+#         - the first FROM is "FROM ubuntu:<tag>@${UBUNTU_DIGEST}", and the three files carry the same <tag>;
+#         - every later FROM, the toolchain section included, names @sha256:<64 hex> or @${NAME}, except FROM scratch and a
+#           FROM of a stage defined earlier with AS (flags such as --platform and a trailing AS name are ignored);
+#       and, outside the Project toolchain section only:
+#         - a RUN is judged command by command, cut at &&, ||, ; and |: every download (curl or wget as a command word,
+#           path-qualified or not; a URL is not one) must be followed by its own check (sha256sum -c, sha512sum -c or
+#           gpg --show-keys, as a command, not as text) before the next download and before the RUN ends, so a second
+#           download in a RUN that checks only one is refused;
+#         - a download piped on to a shell, through any chain (tee, env, sudo, a path-qualified shell), is refused;
+#         - an ADD of an http:// or https:// source is refused unless its flags hold --checksum=sha256:<64 hex>: it is a
+#           second download nothing else checks. ADD of a local file and COPY are never refused.
+#       What it cannot see: an && or | inside quotes is cut like any other; a check behind a case branch label
+#       (a) sha256sum -c ...) is not a command word and does not count; sudo with options before a shell
+#       (| sudo -u root bash) is not seen as a shell. Prints one "pins: <path>: <what is wrong>" line per fault; prints
+#       nothing when all is well.
 #   pins.sh refresh [--accept-key]
 #       Network. Reads every pin from its vendor (the registry digest of the template's ubuntu tag, the Claude Code and agy
 #       manifests, the gh keyring), checks all of them first, and only then rewrites the three Dockerfiles. Prints one line
@@ -159,13 +171,54 @@ check_run() {
     fi
 }
 
-# check_instructions <relative path>: the FROM line and the download rules, on the file outside its toolchain section.
+# STAGES: the stage names (AS <name>, lowercased) defined so far in the file being read.
+STAGES=" "
+
+# check_from <rel> <line> <text> [quiet]: <text> is what follows FROM. Records an AS name, and faults when the image has no
+# digest (@sha256:<64 hex> or @${NAME}); scratch and an earlier stage need none. With a fourth argument it only records.
+check_from() {
+    local rel=$1 n=$2 words image="" w prev="" as_name=""
+    read -ra words <<<"$3" || true
+    for w in "${words[@]}"; do
+        if [[ $prev == [Aa][Ss] && -z $as_name ]]; then as_name=${w,,}
+        elif [[ -z $image && $w != --* ]]; then image=$w; fi
+        prev=$w
+    done
+    if [[ $# -lt 4 && -n $image && $image != scratch && $STAGES != *" ${image,,} "* \
+        && ! $image =~ @(sha256:[0-9a-f]{64}|\$\{[A-Za-z_][A-Za-z0-9_]*\})$ ]]; then
+        fault "$rel" "line $n: FROM $image has no digest (@sha256:<64 hex> or @\${NAME})"
+    fi
+    [[ -z $as_name ]] || STAGES+="$as_name "
+}
+
+# check_add <rel> <line> <instruction>: faults on an ADD with an http:// or https:// source unless its flags hold
+# --checksum=sha256: and 64 lowercase hex digits. A local source never faults.
+check_add() {
+    local rel=$1 n=$2 words w ok=0
+    read -ra words <<<"$3" || true
+    for w in "${words[@]}"; do
+        [[ $w =~ ^--checksum=sha256:[0-9a-f]{64}$ ]] && ok=1
+    done
+    [[ $ok -eq 0 ]] || return 0
+    for w in "${words[@]:1}"; do
+        if [[ $w =~ ^https?:// ]]; then
+            fault "$rel" "line $n: ADD $w fetches a download nothing checks (use --checksum=sha256:<64 hex>, or curl and sha256sum -c)"
+        fi
+    done
+}
+
+# check_instructions <relative path>: the FROM rules on the whole file, and the ADD and download rules outside its
+# toolchain section. Sets FIRST_TAG to the tag of the first FROM ("" when it has none).
+FIRST_TAG=""
 check_instructions() {
-    local rel=$1 line instr="" start=0 n=0 in_section=0 seen_from=0
+    local rel=$1 line instr="" start=0 n=0 in_section=0 seen_from=0 from_re='^[Ff][Rr][Oo][Mm][[:space:]]+' rest
+    FIRST_TAG="" STAGES=" "
     flush() {
         [[ -n $instr ]] || return 0
         if [[ $instr =~ ^[[:space:]]*[Rr][Uu][Nn][[:space:]] ]]; then
             check_run "$rel" "$start" "${instr#"${BASH_REMATCH[0]}"}"
+        elif [[ $instr =~ ^[[:space:]]*[Aa][Dd][Dd][[:space:]] ]]; then
+            check_add "$rel" "$start" "$instr"
         fi
         instr=""
     }
@@ -173,12 +226,18 @@ check_instructions() {
         n=$((n + 1))
         if [[ $line == "# ---- Project toolchain"* ]]; then flush; in_section=1; continue; fi
         if [[ $line == "# ---- End project toolchain"* ]]; then in_section=0; continue; fi
-        [[ $in_section -eq 0 ]] || continue
-        if [[ $seen_from -eq 0 && $line == FROM\ * ]]; then
-            seen_from=1
-            [[ $line =~ ^FROM\ ubuntu:[^@[:space:]]+@\$\{UBUNTU_DIGEST\}$ ]] \
-                || fault "$rel" "line $n: the first FROM must be FROM ubuntu:<tag>@\${UBUNTU_DIGEST}"
+        if [[ $line =~ $from_re ]]; then
+            rest=${line#"${BASH_REMATCH[0]}"}
+            if [[ $seen_from -eq 0 ]]; then
+                seen_from=1
+                if [[ $line =~ ^FROM\ ubuntu:([^@[:space:]]+)@\$\{UBUNTU_DIGEST\}$ ]]; then FIRST_TAG=${BASH_REMATCH[1]}
+                else fault "$rel" "line $n: the first FROM must be FROM ubuntu:<tag>@\${UBUNTU_DIGEST}"; fi
+                check_from "$rel" "$n" "$rest" quiet
+            else
+                check_from "$rel" "$n" "$rest"
+            fi
         fi
+        [[ $in_section -eq 0 ]] || continue
         [[ $line =~ ^[[:space:]]*# ]] && continue
         [[ -n $instr ]] || start=$n
         if [[ $line == *\\ ]]; then
@@ -193,7 +252,7 @@ check_instructions() {
 }
 
 check() {
-    local rel name value
+    local rel name value tag="" tag_in=""
     local -A seen=() seen_in=()
     while IFS= read -r rel; do
         if [[ ! -f $PINS_ROOT/$rel ]]; then fault "$rel" "file not found"; continue; fi
@@ -213,6 +272,10 @@ check() {
             fi
         done
         check_instructions "$rel"
+        if [[ -z $tag_in ]]; then tag=$FIRST_TAG tag_in=$rel
+        elif [[ -n $FIRST_TAG && -n $tag && $FIRST_TAG != "$tag" ]]; then
+            fault "$rel" "the first FROM tag is [$FIRST_TAG] but $tag_in has [$tag]"
+        fi
     done < <(pin_files)
     [[ $faults -eq 0 ]]
 }

@@ -244,6 +244,65 @@ run_check "$root" check
 assert_eq "status" 1 "$status"
 assert_contains "path" "$template" "$out"
 
+case_desc=check_refuses_a_remote_add
+for add in 'ADD https://e.test/x.tar.gz /tmp/' 'ADD --chown=dev:dev http://e.test/x /tmp/x'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$add"
+    run_check "$root" check
+    assert_eq "$add: status" 1 "$status"
+    assert_line "$add: message" "$template" "ADD" "$out"
+done
+
+case_desc=check_accepts_a_remote_add_with_a_checksum_and_local_adds
+sum64=$(printf 'a%.0s' {1..64})
+root=$(scratch_root)
+add_line "$root/$template" "ADD --checksum=sha256:$sum64 https://e.test/x /tmp/x"
+add_line "$root/$template" 'ADD x.tar.gz /tmp/'
+add_line "$root/$template" 'COPY x /tmp/x'
+run_check "$root" check
+assert_eq "status" 0 "$status"
+assert_eq "output" "" "$out"
+root=$(scratch_root)
+add_line "$root/$template" 'ADD --checksum=sha256:abc https://e.test/x /tmp/x'
+run_check "$root" check
+assert_eq "short checksum status" 1 "$status"
+assert_line "short checksum message" "$template" "ADD" "$out"
+
+case_desc=check_refuses_a_second_from_without_a_digest
+for from in 'FROM alpine:3.20' 'FROM alpine:3.20 AS build' 'FROM --platform=linux/amd64 alpine'; do
+    for where in above inside; do
+        root=$(scratch_root)
+        add_line "$root/$template" "$from" "$where"
+        run_check "$root" check
+        assert_eq "[$from] $where status" 1 "$status"
+        assert_contains "[$from] $where message" "has no digest" "$out"
+    done
+done
+
+case_desc=check_accepts_a_second_from_with_a_digest_a_scratch_or_a_stage
+sum64b=$(printf 'b%.0s' {1..64})
+root=$(scratch_root)
+add_line "$root/$template" "FROM alpine:3.20@sha256:$sum64b"
+# shellcheck disable=SC2016 # the ${UBUNTU_DIGEST} is literal Dockerfile text
+add_line "$root/$template" 'FROM ubuntu:26.04@${UBUNTU_DIGEST} AS two'
+add_line "$root/$template" 'FROM scratch'
+run_check "$root" check
+assert_eq "status ($out)" 0 "$status"
+assert_eq "output" "" "$out"
+root=$(scratch_root)
+add_line "$root/$template" "FROM alpine:3.20@sha256:$sum64b AS build"
+add_line "$root/$template" 'FROM build'
+run_check "$root" check
+assert_eq "stage status ($out)" 0 "$status"
+assert_eq "stage output" "" "$out"
+
+case_desc=check_wants_the_same_ubuntu_tag_in_all_three_files
+root=$(scratch_root)
+sed -i 's|^FROM ubuntu:[^@]*@|FROM ubuntu:24.04@|' "$root/examples/csharp-angular/.devcontainer/Dockerfile"
+run_check "$root" check
+assert_eq "status" 1 "$status"
+assert_line "path and tag" examples/csharp-angular/.devcontainer/Dockerfile tag "$out"
+
 case_desc=the_fingerprint_pipeline_is_the_same_text_in_the_dockerfile_and_the_tool
 # shellcheck disable=SC2016 # the awk program is literal text
 awk_program='awk -F: '\''$1=="pub"{n=1} $1=="fpr"&&n{print $10;n=0}'\'
