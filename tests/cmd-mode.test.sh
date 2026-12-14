@@ -221,7 +221,7 @@ lines() { printf '%s\n' "$@"; }
 
 usage_errors_exit_2_and_run_no_docker() {
     local args
-    for args in "" "frobnicate" "home --nope" "issue"; do
+    for args in "" "frobnicate" "home --nope" "issue" "open"; do
         cm_setup usage
         # shellcheck disable=SC2086
         cm_run $args
@@ -607,6 +607,41 @@ open_without_a_vscode_cli_prints_the_fallback_and_exits_1() {
     cm_setup opennocode
     echo running >"$cm_dir/state"
     cm_run open 5
+    ((cm_rc == 1)) || fail "exited $cm_rc, not 1"
+    [[ "$cm_err" == *"attach VS Code to codeo-tester-5 and open /workspaces/codeo-5"* ]] || fail "stderr was: $cm_err"
+}
+
+open_of_a_container_whose_label_docker_reports_as_no_value_prints_the_rebuild_note() {
+    cm_setup opennovalue
+    echo running >"$cm_dir/state"
+    cm_code
+    STUB_META='<no value>' cm_run open 5
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$cm_err" == *"codeo issue 5 --rebuild"* ]] || fail "no note for the <no value> label: $cm_err"
+}
+
+open_with_a_bad_codeo_ssh_host_starts_nothing_and_records_nothing() {
+    cm_setup openbadhoststopped
+    echo stopped >"$cm_dir/state"
+    cm_code
+    CM_SSH_CONN='1.2.3.4 5 6.7.8.9 22' CM_SSH_HOST='a b' cm_run open 5
+    ((cm_rc == 1)) || fail "exited $cm_rc, not 1"
+    if grep -q '^start ' "$cm_dir/all"; then fail "started the container: $(<"$cm_dir/all")"; fi
+    [[ -z "$(cm_calls)" ]] || fail "called docker: $(cm_calls)"
+}
+
+open_over_ssh_with_no_vscode_cli_prints_the_fallback_not_the_host_demand() {
+    cm_setup opensshnocode
+    echo running >"$cm_dir/state"
+    CM_SSH_CONN='1.2.3.4 5 6.7.8.9 22' cm_run open 5
+    ((cm_rc == 1)) || fail "exited $cm_rc, not 1"
+    [[ "$cm_err" == *"attach VS Code to codeo-tester-5 and open /workspaces/codeo-5"* && "$cm_err" != *CODEO_SSH_HOST* ]] || fail "stderr was: $cm_err"
+}
+
+open_with_a_codeo_code_that_is_not_a_program_prints_the_fallback() {
+    cm_setup opennotprogram
+    echo running >"$cm_dir/state"
+    CM_CODE="$cm_dir/no-such-code" cm_run open 5
     ((cm_rc == 1)) || fail "exited $cm_rc, not 1"
     [[ "$cm_err" == *"attach VS Code to codeo-tester-5 and open /workspaces/codeo-5"* ]] || fail "stderr was: $cm_err"
 }
@@ -1475,6 +1510,10 @@ cases=(
     open_over_ssh_names_the_host_in_the_uri
     open_rejects_a_bad_codeo_ssh_host
     open_without_a_vscode_cli_prints_the_fallback_and_exits_1
+    open_of_a_container_whose_label_docker_reports_as_no_value_prints_the_rebuild_note
+    open_with_a_bad_codeo_ssh_host_starts_nothing_and_records_nothing
+    open_over_ssh_with_no_vscode_cli_prints_the_fallback_not_the_host_demand
+    open_with_a_codeo_code_that_is_not_a_program_prints_the_fallback
     open_runs_a_codeo_code_path_with_spaces_quoted
     open_of_a_missing_container_names_the_create_command
     shell_on_a_missing_container_names_the_command_that_creates_it

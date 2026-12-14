@@ -120,6 +120,20 @@ devcontainer_json_lists_claude_and_antigravity() {
     done
 }
 
+# devcontainer_metadata_filter_builds_the_label: the jq filter codeo-container.sh builds the devcontainer.metadata label with, run by the host's jq over both devcontainer.json files, gives remoteUser, workspaceFolder, the extensions, the settings and the title command.
+devcontainer_metadata_filter_builds_the_label() {
+    local f filter out
+    filter=$(sed -n "s/.*--entrypoint jq .* -c --arg wf \"\$folder\" '\(.*\)' <\"\$file\".*/\1/p" "$repo/templates/containers/.devcontainer/codeo-container.sh")
+    [[ -n "$filter" ]] || { fail "found no jq filter in codeo-container.sh"; return 0; }
+    for f in "$repo/.devcontainer/devcontainer.json" "$repo/templates/containers/.devcontainer/devcontainer.json"; do
+        out=$(jq -c --arg wf /workspaces/codeo-9 "$filter" "$f") || { fail "$f: the filter failed"; continue; }
+        jq -e '.[0] | .remoteUser == "dev" and .workspaceFolder == "/workspaces/codeo-9"
+            and (.customizations.vscode.extensions | index("anthropic.claude-code") and index("Google.google-antigravity"))
+            and (.customizations.vscode.settings | type == "object" and length > 0)
+            and (.postAttachCommand | test("window-title.sh"))' <<<"$out" >/dev/null || fail "$f: the label was: $out"
+    done
+}
+
 # no_workspace_trust_setting_in_devcontainer_json: neither devcontainer.json touches VS Code's Workspace Trust.
 no_workspace_trust_setting_in_devcontainer_json() {
     local f
@@ -3374,6 +3388,7 @@ cases=(
     git_config_global_points_into_the_git_volume
     no_bind_mounts_or_secrets
     devcontainer_json_lists_claude_and_antigravity
+    devcontainer_metadata_filter_builds_the_label
     no_workspace_trust_setting_in_devcontainer_json
     dockerfile_is_ubuntu_2604_with_the_tools
     dockerfile_trusts_the_gh_key_only_after_comparing_fingerprints

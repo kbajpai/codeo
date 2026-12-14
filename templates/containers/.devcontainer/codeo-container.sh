@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 34
+# codeo-template: 35
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -924,23 +924,28 @@ cmd_shell() {
 # hex_of <string>: the lowercase hex of the string's bytes.
 hex_of() { printf %s "$1" | od -An -v -tx1 | tr -d ' \n'; }
 
+# check_ssh_host: in an SSH session (SSH_CONNECTION set) CODEO_SSH_HOST must name the host to VS Code, as a plain host name; die otherwise.
+check_ssh_host() {
+    [[ -n "${SSH_CONNECTION:-}" ]] || return 0
+    [[ -n "${CODEO_SSH_HOST:-}" ]] || die "in an SSH session, set CODEO_SSH_HOST to the name your VS Code uses for this host"
+    case "$CODEO_SSH_HOST" in
+        *[!A-Za-z0-9._-]*) die "CODEO_SSH_HOST holds characters a host name does not: use letters, digits, . _ and - only" ;;
+    esac
+}
+
 # attach_uri <name> <folder>: the folder URI that attaches VS Code to container <name> at /workspaces/<folder>. In an SSH
 # session (SSH_CONNECTION set) the attach nests under Remote-SSH: the host is CODEO_SSH_HOST, a name VS Code knows.
 attach_uri() {
     local host=''
-    if [[ -n "${SSH_CONNECTION:-}" ]]; then
-        [[ -n "${CODEO_SSH_HOST:-}" ]] || die "in an SSH session, set CODEO_SSH_HOST to the name your VS Code uses for this host"
-        case "$CODEO_SSH_HOST" in
-            *[!A-Za-z0-9._-]*) die "CODEO_SSH_HOST holds characters a host name does not: use letters, digits, . _ and - only" ;;
-        esac
-        host=@ssh-remote+$CODEO_SSH_HOST
-    fi
+    check_ssh_host
+    if [[ -n "${SSH_CONNECTION:-}" ]]; then host=@ssh-remote+$CODEO_SSH_HOST; fi
     printf 'vscode-remote://attached-container+%s%s/workspaces/%s\n' "$(hex_of "{\"containerName\":\"/$1\"}")" "$host" "$2"
 }
 
-# find_code: print the VS Code CLI: CODEO_CODE, else code when it is on PATH; exit 1 when neither.
+# find_code: print the VS Code CLI: CODEO_CODE, else code when it is on PATH; exit 1 when neither is a program that can run.
 find_code() {
     if [[ -n "${CODEO_CODE:-}" ]]; then
+        command -v "$CODEO_CODE" >/dev/null 2>&1 || return 1
         printf '%s\n' "$CODEO_CODE"
         return 0
     fi
@@ -954,22 +959,23 @@ find_code() {
 # cmd_open <args...>: open home|<N> [--override <words>]. Does what shell does up to the shell, writes the window title in
 # the container and starts VS Code attached to the container at its clone folder.
 cmd_open() {
-    local code uri meta again="codeo issue $1 --rebuild"
-    [[ "$1" != home ]] || again="codeo home --rebuild"
+    local code='' uri meta again="codeo issue ${1:-} --rebuild"
+    [[ "${1:-}" != home ]] || again="codeo home --rebuild"
+    # With a VS Code CLI in reach, a bad CODEO_SSH_HOST stops before an override is recorded or a container is started.
+    if code=$(find_code); then check_ssh_host; else code=''; fi
     ready_container "$@"
-    # Resolve the URI first: a bad CODEO_SSH_HOST stops before the container is asked to do anything more.
-    uri=$(attach_uri "$ready_name" "$ready_folder") || exit 1
-    meta=$(docker inspect --format '{{index .Config.Labels "devcontainer.metadata"}}' "$ready_name" 2>/dev/null) || meta=''
+    meta=$(container_label "$ready_name" devcontainer.metadata) || meta=''
     if [[ -z "$meta" ]]; then
         echo "codeo-container: $ready_name has no devcontainer.metadata label, so VS Code installs no extensions in it; rebuild it with '$again' to add it" >&2
     fi
     if ! docker exec -w "/workspaces/$ready_folder" "$ready_name" bash .devcontainer/scripts/window-title.sh >/dev/null 2>&1; then
         echo "codeo-container: could not write the window title in $ready_name" >&2
     fi
-    if ! code=$(find_code); then
+    if [[ -z "$code" ]]; then
         echo "codeo-container: no VS Code CLI (code) found; attach VS Code to $ready_name and open /workspaces/$ready_folder" >&2
         exit 1
     fi
+    uri=$(attach_uri "$ready_name" "$ready_folder") || exit 1
     exec "$code" --folder-uri "$uri"
 }
 
