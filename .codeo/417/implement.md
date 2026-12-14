@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1, stopped before any task. The branch already contains `origin/main`. `overlap.sh 417` raised two overlaps with #405 (`feat/405-make-codeo-home-single-home`, kbajpai, at `init`, waiting on its own plan questions Q10-Q11), both in files this plan changes (Task 11 for the first, Tasks 10-11 for the second). #405 has a footprint (it lists both files) and no changed files yet. Nothing is built; tasks start when Q1 and Q2 are answered.
+Round 1. Q1-Q2 answered: proceed and coordinate for both overlaps with #405. Tasks start now.
 
 ## Questions
 
@@ -21,6 +21,7 @@ Round 1, stopped before any task. The branch already contains `origin/main`. `ov
 - **re-scope.** Drop Task 11 from this plan and file the troubleshooting entries as a follow-up. Leaves `tests/readme.test.sh` (Q2) and the `doctor_checks` list out of step, so not advised.
 
 **Answer:**
+proceed and coordinate. Implement now; whichever of #417 and #405 merges second merges the base branch in and re-reads the page; a note for #405 that Task 11 adds a `host-service.` entry.
 
 ### Q2 — #405 also plans to change `glob:tests/readme.test.sh`: proceed and coordinate, sequence after #405, or re-scope?
 
@@ -31,6 +32,7 @@ Round 1, stopped before any task. The branch already contains `origin/main`. `ov
 - **re-scope.** Leave the `doctor_checks` list and the count to a follow-up; `bash tests/readme.test.sh` would then fail for the two new rows, so the new rows would have to go too.
 
 **Answer:**
+proceed and coordinate. Implement now; the second to merge resolves any conflict.
 
 ## Notes
 
