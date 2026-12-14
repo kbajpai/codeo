@@ -39,6 +39,29 @@ out=$(bash "$runner" 2>&1) || rc=$?
 printf '#!/usr/bin/env bash\n[[ -z ${CODEO_GOLDEN_DIR+set} ]] || { echo "golden dir leaked"; exit 1; }\n' > "$scratch/tests/gamma.test.sh"
 out=$(CODEO_GOLDEN_DIR=/nowhere bash "$runner" gamma 2>&1) || fail "CODEO_GOLDEN_DIR must be unset for the tests: $out"
 
+# Several patterns run the union of the files they select, each file once; one that selects nothing is an error.
+printf '#!/usr/bin/env bash\necho one >> "%s"\n' "$scratch/multi-ran" > "$scratch/tests/mone.test.sh"
+printf '#!/usr/bin/env bash\necho two >> "%s"\n' "$scratch/multi-ran" > "$scratch/tests/mtwo.test.sh"
+rm -f "$scratch/multi-ran"
+out=$(bash "$runner" mone mtwo 2>&1) || fail "two matching patterns should exit 0: $out"
+[[ "$(sort "$scratch/multi-ran" | tr '\n' ' ')" == "one two " ]] || fail "both patterns' files should run"
+rm -f "$scratch/multi-ran"
+bash "$runner" mone m >/dev/null 2>&1 || fail "overlapping patterns should exit 0"
+[[ "$(wc -l < "$scratch/multi-ran" | tr -d ' ')" == 2 ]] || fail "a file selected by two patterns runs once"
+rm -f "$scratch/multi-ran" "$scratch/tests/mone.test.sh" "$scratch/tests/mtwo.test.sh"
+got=$(bash "$runner" --list alpha gamma | sort | tr '\n' ' ')
+[[ "$got" == "alpha.test.sh gamma.test.sh " ]] || fail "--list with two patterns, got '$got'"
+got=$(bash "$runner" --list alpha a | tr '\n' ' ')
+[[ "$got" == "alpha.test.sh "* && "$got" != *"alpha.test.sh alpha.test.sh"* ]] || fail "overlapping patterns list a file once, got '$got'"
+[[ "$(bash "$runner" --list alpha a | grep -c '^alpha.test.sh$')" == 1 ]] || fail "alpha.test.sh should be listed once"
+rc=0
+out=$(bash "$runner" alpha nosuch 2>&1) || rc=$?
+[[ "$rc" -eq 1 ]] || fail "a pattern that matches nothing among several should exit 1, got $rc"
+[[ "$out" == *"nosuch"* ]] || fail "the unmatched pattern should be named, got '$out'"
+got1=$(bash "$runner" --shard 1/2 --list alpha gamma | tr '\n' ' ')
+got2=$(bash "$runner" --shard 2/2 --list alpha gamma | tr '\n' ' ')
+[[ "$got1" == "alpha.test.sh " && "$got2" == "gamma.test.sh " ]] || fail "two patterns are dealt as one union, got '$got1' / '$got2'"
+
 # Worker count: nproc, else sysctl -n hw.ncpu (macOS has no nproc), else 2. The mirror holds every
 # command on PATH except nproc and sysctl; a stub xargs records the number after -P.
 # shellcheck disable=SC1091  # the fixture is not followed without -x

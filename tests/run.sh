@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Runs every tests/*.test.sh whose name contains the optional pattern (all by default), printing
-# the output of each failing file and exiting non-zero if any failed.
+# Runs every tests/*.test.sh whose name contains any of the optional patterns (all by default), each
+# file once however many patterns match it, printing the output of each failing file and exiting
+# non-zero if any failed. A pattern that matches no file exits 1 naming it.
 #
-#   run.sh [--shard <k>/<N>] [--list] [pattern]
+#   run.sh [--shard <k>/<N>] [--list] [pattern...]
 #
 # Files are dispatched largest first, so the long ones start early and do not trail the run. A file's
 # weight is the seconds tests/weights.tsv lists for it (name, TAB, integer), else its size in bytes
@@ -17,7 +18,7 @@ set -euo pipefail
 unset CODEO_GOLDEN_DIR
 
 dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-pattern=''
+patterns=()
 list_only=0
 shard_set=0
 shard=''
@@ -28,7 +29,7 @@ while [[ $# -gt 0 ]]; do
             [[ $# -ge 2 ]] || { echo "run.sh: --shard takes <k>/<N>, with 1 <= k <= N" >&2; exit 2; }
             shard_set=1 shard="$2"; shift 2 ;;
         --shard=*) shard_set=1 shard="${1#--shard=}"; shift ;;
-        *) [[ -n "$pattern" ]] || pattern="$1"; shift ;;
+        *) patterns+=("$1"); shift ;;
     esac
 done
 
@@ -61,13 +62,30 @@ files=()
 for file in "$dir"/*.test.sh; do
     [[ -e "$file" ]] || continue
     name=$(basename "$file")
-    [[ "$name" == *"$pattern"* ]] || continue
+    keep=1
+    if [[ "${#patterns[@]}" -gt 0 ]]; then
+        keep=0
+        for pattern in "${patterns[@]}"; do
+            [[ "$name" == *"$pattern"* ]] && keep=1
+        done
+    fi
+    [[ "$keep" -eq 1 ]] || continue
     files+=("$file")
 done
-matched="${#files[@]}"
 # A pattern that matches nothing is a mistake, not a pass.
-if [[ "$matched" -eq 0 ]]; then
-    echo "no tests matched '$pattern'" >&2
+unmatched=0
+for pattern in ${patterns[@]+"${patterns[@]}"}; do
+    hit=0
+    for file in ${files[@]+"${files[@]}"}; do
+        [[ "$(basename "$file")" == *"$pattern"* ]] && hit=1
+    done
+    if [[ "$hit" -eq 0 ]]; then
+        echo "no tests matched '$pattern'" >&2
+        unmatched=1
+    fi
+done
+if [[ "$unmatched" -eq 1 || "${#files[@]}" -eq 0 ]]; then
+    [[ "$unmatched" -eq 1 ]] || echo "no tests matched ''" >&2
     exit 1
 fi
 
