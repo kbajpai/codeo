@@ -120,6 +120,25 @@ Checked the QC round 3 findings against the code before touching anything: F16, 
 
 **Deferred** (recorded for QC, unchanged): F14 and F21 (Q9); the dangling unlabelled image; no positive test that a remote-export build gets the label; jq's stderr dropped from the note; `remoteUser` null when absent; the un-narrowed `build -t` grep in `crlf_dockerfile_hashes_like_lf`; no test for the other-repo refusal of `open` or `open N --override` on a sandbox. Plan Task 8 remains the engineer's.
 
+### Round 5 — 2026-12-14
+
+(send-back from close.md round 2)
+
+The send-back is a conflict with `main`, not review feedback: PR #424 turned `CONFLICTING` after #366 (`35e07b3`, shellcheck in CI and a macOS portability job) merged. `sync-main.sh` exited 2 on three files; the conflicting hunks were the stamp lines only, so the rest of `codeo` merged cleanly as the plan's coordination answer (Q5) said it would.
+
+- `.devcontainer/codeo` and `templates/containers/.devcontainer/codeo` — kept this branch's stamp line (`98`) and let #366's other changes in; the stamp was then re-derived below.
+- `templates/containers.manifest` — took `main`'s side whole, not this branch's, because `main` also re-stamped `codeo-host.sh` (2), `codeo-pool.sh` (32), `codeo-serve.sh` (54) and `codeo-track.sh` (15), files this branch does not change. Taking this branch's lines would have reverted those stamps. Then `bash tools/man-embed.sh`, `--force`, `--stamp`, `--force`: `codeo` 98, `codeo-container.sh` 37, `codeo.1` 42, all above `main`'s; `bash scripts/containers.sh --check` exit 0 and `--stamp` prints `stamp ok`.
+
+Merge commit `a7f2da8`. Also changed on `main` and re-checked against this branch's work: `.shellcheckrc`, `tools/shellcheck.sh`, `.github/workflows/ci.yml`, `tests/shellcheck.test.sh`, `tests/mac-check.sh`, `scripts/doctor.sh`, `lib/container-stamp.sh` and the `codeo-host.sh`, `codeo-pool.sh`, `codeo-serve.sh` and `codeo-track.sh` templates and copies. The new shellcheck gate covers `.devcontainer/` and `templates/containers/`, so it now covers this branch's `codeo` and `codeo-container.sh`: `bash tools/shellcheck.sh` on the four files (the two scripts and their templates) exits 0 with shellcheck 0.11.0, the pinned version. No code change was needed.
+
+**Build.** The `shell` suite's `build` is `true`: exit 0. `bash scripts/containers.sh --check` exit 0. `shellcheck`, `codeo-help`, `cmd-mode`, `devcontainer` and `containers` test files each print `all cases passed`.
+
+**Whole suite (a regression check, not a grade).** `bash tests/run.sh` fails only `wiki-fingerprint.test.sh: fingerprint_bounds_the_walk_of_ignored_ignore_files — fast: want [yes] got [no]`, the F7 timing case, as in every earlier full run here.
+
+**Deviation from the plan.** None. No overlap with another workflow (`overlap.sh 379` printed nothing).
+
+**Deferred** (unchanged, for `/codeo:triage`): F6, F14, F21–F24 and the earlier minors; the stale `~/codeo/codeo-container.sh` note recorded in `close.md`. Plan Task 8 remains the engineer's.
+
 ## Log
 
 - 2026-12-13 — Q1-Q2 raised · cost: codeo 1.1.1 · 1m · sonnet-5-5 18k in + 879k cached / 3k out · time: model 0m06s · tools 0m25s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m31s · on linux-x86_64
@@ -127,3 +146,4 @@ Checked the QC round 3 findings against the code before touching anything: F16, 
 - 2026-12-14 — round 2: qc round 1 findings F1-F5, F9 fixed · cost: codeo 1.1.1 · 35m · sonnet-5-5 179k in + 3.8M cached / 14k out · time: model 17m42s · tools 17m40s · network 0m00s · engineer 0m00s · idle 0m00s · wall 35m22s · on linux-x86_64
 - 2026-12-14 — round 3: qc round 2 findings F10-F13, F15 fixed; origin/main merged · cost: codeo 1.1.1 · 29m · sonnet-5-5 27k in + 3.4M cached / 8k out · time: model 12m19s · tools 16m14s · network 0m00s · engineer 0m00s · idle 0m00s · wall 28m33s · on linux-x86_64
 - 2026-12-14 — round 4 (after plan.md round 2): Tasks 1-2, merge of origin/main · cost: codeo 1.1.1 · 26m · sonnet-5-5 170k in + 7.6M cached / 15k out · time: model 18m02s · tools 2m23s · network 0m00s · engineer 5m39s · idle 0m00s · wall 26m04s · on linux-x86_64
+- 2026-12-14 — round 5 (send-back from close.md round 2): merged main (#366), resolved three stamp conflicts · cost: codeo 1.1.1 · 17m · sonnet-5-5 25k in + 4.3M cached / 7k out · time: model 16m58s · tools 0m17s · network 0m00s · engineer 0m00s · idle 0m00s · wall 17m15s · on linux-x86_64
