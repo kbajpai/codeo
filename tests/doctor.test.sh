@@ -1895,6 +1895,15 @@ doctor_skill_runs_the_script_with_the_flag() {
     grep -qF 'Report its output verbatim' "$f" || fail "skill lost the verbatim sentence"
 }
 
+doctor_skill_is_cheap_and_names_no_row_counts() {
+    local f="$plugin_root/skills/doctor/SKILL.md"
+    grep -qx 'model: haiku' "$f" || fail "doctor skill is not on haiku"
+    local bad
+    for bad in 'twenty' 'six that print' 'always print'; do
+        ! grep -qF "$bad" "$f" || fail "doctor skill still says: $bad"
+    done
+}
+
 # host-service: a stub home-launch.sh in the scratch project; hs_stub <exit> <stdout> <stderr> writes it and logs each call.
 hs_stub() {
     mkdir -p .devcontainer/scripts "$work/hs-serve"; : > "$work/in-container"; : > "$work/hs.log"
@@ -2117,7 +2126,8 @@ for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_al
     doctor_suites_resolves_the_word_after_env_assignments \
     doctor_markdown_marks_an_unverified_row doctor_markdown_keeps_an_informational_row_verified \
     doctor_host_service_answered_is_ok doctor_host_service_pool_names_hosts_that_did_not_answer doctor_host_service_silent_is_unverified_not_a_failure doctor_host_service_refused_fails doctor_host_service_prints_nothing_outside_a_container_or_without_the_serve_directory doctor_host_service_without_timeout_runs_nothing \
-    doctor_network_reads_run_in_parallel doctor_output_is_the_same_with_parallel_reads doctor_a_failed_background_read_gives_the_same_fail_rows doctor_removes_its_scratch_directory doctor_exit_does_not_wait_for_a_read_nobody_consumed; do
+    doctor_network_reads_run_in_parallel doctor_output_is_the_same_with_parallel_reads doctor_a_failed_background_read_gives_the_same_fail_rows doctor_removes_its_scratch_directory doctor_exit_does_not_wait_for_a_read_nobody_consumed \
+    doctor_skill_is_cheap_and_names_no_row_counts; do
     "$c"
 done
 echo "all cases passed"
