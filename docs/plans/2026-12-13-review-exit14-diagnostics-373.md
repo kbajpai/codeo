@@ -4,7 +4,7 @@
 
 **Goal:** When `agy` exits 0 without a usable answer, `scripts/review.sh` (exit 14) says why in its one `codeo: agy not run:` line (agy's denied actions, or its stderr diagnostic when the response is empty) and keeps a redacted, size-bounded log of agy's stdout and stderr whose path the same line carries, so the failure can be diagnosed without re-running agy.
 
-**Architecture:** Three new functions in `scripts/review.sh`. `redact_text` (stdin to stdout) is the repository's #371 redaction rules, copied, plus four Google credential forms and the home directory written as `~`. `unusable_detail <stdout-file> <stderr-file>` builds the cause text from `.denied_actions` and, when `.response` is empty, the first stderr line; it redacts, flattens, then cuts at 300 characters (redact before cut, so a cut never leaves half a secret). `write_unusable_log` writes the log (redacted, each stream cut at 65536 bytes) to a `mktemp` file in `${TMPDIR:-/tmp}` and prints its path. `run` appends `; log: <path>` only for cause `unusable output`; `cleanup` is untouched, so the log outlives the run and no other ending creates one.
+**Architecture:** Three new functions in `scripts/review.sh`. `redact_credentials` (stdin to stdout) is `codeo-track.sh`'s function of that name as #387 left it, copied verbatim; `redact_text` (stdin to stdout) pipes through it, then applies four Google credential forms and the home directory written as `~`. `unusable_detail <stdout-file> <stderr-file>` builds the cause text from `.denied_actions` and, when `.response` is empty, the first stderr line; it redacts, flattens, then cuts at 300 characters (redact before cut, so a cut never leaves half a secret). `write_unusable_log` writes the log (redacted, each stream cut at 65536 bytes) to a `mktemp` file in `${TMPDIR:-/tmp}` and prints its path. `run` appends `; log: <path>` only for cause `unusable output`; `cleanup` is untouched, so the log outlives the run and no other ending creates one.
 
 ```mermaid
 flowchart TD
@@ -18,7 +18,7 @@ flowchart TD
     L -->|cannot write| N["... ; log: not kept (why)<br/>exit 14"]
 ```
 
-**Sequencing (Q4).** This plan is implemented only after #387 (`codeo-track.sh`'s `gh_cause` gaps) has merged: `/codeo:implement` for #373 starts from a branch that contains #387's rules, and Task 1 copies `gh_cause`'s rule lines as they then stand (the count and form may differ from today's six). The parity test reads the file, so it needs no edit when #387 changes the rules.
+**Sequencing (Q4).** #387 merged on 2026-12-14 (PR #419, `b830b4c`) and this branch contains it. It moved the rules out of `gh_cause` into a standalone function `redact_credentials` in `.devcontainer/codeo-track.sh` (a `sed -E` script with `b header` / `:header` / `:rest` branch labels), so Task 1 copies that whole function, not rule lines. The parity test reads the file, so a later change to the rules fails it rather than drifting.
 
 **Tech Stack:** Bash, `jq`, `sed -E` (the forms the repository already uses), the `shell` suite (`tests/review.test.sh`, `tests/review-docs.test.sh`), the agy stub `tests/fixtures/agy/stub-agy.sh`, `shellcheck`.
 
@@ -29,7 +29,7 @@ flowchart TD
 | Choice | Decision | Rejected, and why |
 |---|---|---|
 | Where the log lives (Q1) | `mktemp "${TMPDIR:-/tmp}/codeo-agy-unusable.XXXXXX"`, mode 600, outside the repository, never removed by codeo | A 7-day prune (`review.sh` deleting files it did not make); a fixed `.codeo/agy-unusable.log` (agy's raw answer inside the checkout, needs an ignore rule) |
-| Redaction (Q2, Q4) | The `gh_cause` rules as #387 leaves them, copied into `review.sh`, plus `ya29.`, `1//`, `AIza` and the query string of an `accounts.google.com/o/oauth2` URL, plus `$HOME` written as `~` (skipped when `HOME` is empty or `/`); a parity test keeps the copied rules identical to `codeo-track.sh`'s | The #371 rules alone (a Google token would reach the log); every absolute path cut to its base name (the log would stop being usable) |
+| Redaction (Q2, Q4) | `redact_credentials` as #387 left it, copied verbatim into `review.sh`, plus `ya29.`, `1//`, `AIza` and the query string of an `accounts.google.com/o/oauth2` URL, plus `$HOME` written as `~` (skipped when `HOME` is empty or `/`); a parity test keeps the copied rules identical to `codeo-track.sh`'s | The #371 rules alone (a Google token would reach the log); every absolute path cut to its base name (the log would stop being usable) |
 | Where the path goes (Q3) | `; log: <path>` inside the single `codeo: agy not run:` line; no skill text changes | A second stderr line (a skill that shows only the `agy not run` line drops it); editing seven skills (seven `skill:<name>` leases) |
 | Which endings keep a log | Only exit 14 | Exits 10-13 and 15 already carry agy's own message or need none; the issue scopes the log to exit 14 and forbids logs on success |
 | Order of redact and cut | Redact the whole text, then cut (300 characters in the line, 65536 bytes per stream in the log) | Cut then redact: a secret straddling the cut survives as a partial token (the question #371 left open) |
@@ -44,8 +44,8 @@ flowchart TD
 - **`run` keeps its contract:** the same exit codes, the same stdout, the same manifest lines and totals, the same guards, the same scratch isolation and `cleanup`. The only visible changes are the text after the dash on exit 14 and the log file that exit leaves.
 - **No credential in the line or the log.** Every byte of agy's output that reaches the stderr line or the log passes through `redact_text` first. Nothing is written to the log before it is redacted, and nothing unredacted is kept in a variable that is later printed.
 - **Successful runs and every ending other than exit 14 leave nothing behind** in `${TMPDIR:-/tmp}`: Task 2 proves it for exits 0, 10, 11, 12, 13 and 15.
-- **Sequenced after #387 (Q4).** No task starts before #387 has merged into `main` and this branch has been brought up to date with it.
-- **#371/#387's copy stays one text.** `.devcontainer/codeo-track.sh` and its template copy are not edited (a managed template: editing it would re-stamp the manifest); the parity test in Task 1 fails if the two sets of rules drift.
+- **Sequenced after #387 (Q4).** Satisfied: #387 is merged and this branch was brought up to date with `main` at `b830b4c` before implementation.
+- **#371/#387's copy stays one text.** `.devcontainer/codeo-track.sh` and its template copy are not edited (a managed template: editing it would re-stamp the manifest); the parity test in Task 1 fails if `review.sh`'s `redact_credentials` drifts from either.
 - **Out of scope** (from the issue): why agy tries a shell command (#372, merged), and logging on successful runs. Also not changed: `agy_failure_cause`'s classification, the skills' text, `cleanup`.
 - **Suite stays green on every commit:** a failing test is committed together with the code that makes it pass.
 - **Environment.** No shared environment is configured: no task needs a lease, and every task is proved in this checkout. No task runs on the engineer's host. There is no wiki module: no wiki page changes. agy is not called: the stub replays every case, and nothing goes to Google.
@@ -93,20 +93,20 @@ Inputs the criteria imply but do not spell out; each has its assertion in the ta
   - `run_unusable_output_redacts_before_it_cuts`: a stderr line of 285 `x` characters followed by `ghp_` and 30 token characters: the line holds no `ghp_` and no run of the token characters.
   - `run_unusable_output_rewrites_only_the_home_directory`: with `HOME=<dir>` exported to the run, stderr `cannot read <dir>/.gemini/x and <dir>2/y`: the line holds `~/.gemini/x` and `<dir>2/y`. With `HOME=/` and with `HOME=` unset-to-empty, stderr `see /tmp/x`: unchanged.
   - `run_unusable_output_survives_odd_denied_actions`: replies whose `denied_actions` is a string, is `[1,null,"x"]`, is `[{"action":null,"display_name":null}]`, or `[{"display_name":"Bash"}]`: exit 14, one line, no `jq:` text in `$err`; the last prints `Bash`, the third `?`.
-  - `review_redaction_keeps_the_codeo_track_rules`: take the `sed -E` rule lines of `gh_cause` in `.devcontainer/codeo-track.sh` (the lines between `gh_cause() {` and its closing `}` that start, after blanks, with `s/` or `s#`, with leading blanks and a trailing `')` removed) and assert each is, after the same trimming, a line of `redact_text` in `scripts/review.sh`; assert the template copy `templates/containers/.devcontainer/codeo-track.sh` holds the same rule lines.
+  - `review_redaction_keeps_the_codeo_track_rules`: take the body of `redact_credentials` in `.devcontainer/codeo-track.sh` (from its `redact_credentials() {` line to the closing `}` at column 0, comments above it excluded) and assert it is byte-identical to the same function in `scripts/review.sh`; assert the template copy `templates/containers/.devcontainer/codeo-track.sh` holds the same body.
 
 - [ ] **Step 3: Run them to see them fail.**
   Run: `bash tests/run.sh review`
   Expected: FAIL — `run_unusable_output_names_the_denied_actions` reports the line `codeo: agy not run: unusable output — agy answered, but not with the expected document …`; the parity test fails with "no such function".
 
-- [ ] **Step 4: Implement `redact_text`.** Signature `redact_text()`: reads stdin, writes stdout. One `sed -E` script of single-quoted lines: every rule line of `gh_cause` as it stands when this task runs (after #387), copied character for character, then these four, in this order and form:
+- [ ] **Step 4: Implement `redact_credentials` and `redact_text`.** First copy `redact_credentials()` character for character from `.devcontainer/codeo-track.sh` (a comment above it names the source and the parity test). Then `redact_text()`, stdin to stdout: `redact_credentials`, piped into one `sed -E` script of these four rules, in this order and form:
   ```
   s/ya29\.[A-Za-z0-9_.-]+/<redacted>/g
   s#(^|[^A-Za-z0-9])1//[A-Za-z0-9_-]{20,}#\1<redacted>#g
   s/AIza[A-Za-z0-9_-]{20,}/<redacted>/g
   s#(accounts\.google\.com/o/oauth2/[A-Za-z0-9_/.-]*\?)[^ "<>]*#\1<redacted>#g
   ```
-  Then the home rule in a second `sed`: only when `${HOME:-}` is neither empty nor `/`, with one trailing `/` removed and sed metacharacters escaped, `s#<home>([^A-Za-z0-9_.-]|$)#~\1#g`; otherwise `cat`. A comment above the function names `gh_cause` as the source of the copied lines and says the parity test keeps them in step.
+  Then the home rule in a final `sed`: only when `${HOME:-}` is neither empty nor `/`, with one trailing `/` removed and sed metacharacters escaped, `s#<home>([^A-Za-z0-9_.-]|$)#~\1#g`; otherwise `cat`. A comment above the function names `gh_cause` as the source of the copied lines and says the parity test keeps them in step.
 
 - [ ] **Step 5: Implement `unusable_detail <stdout-file> <stderr-file>`.** From stdout, `jq` reads the denied actions (an array only; each entry rendered `<display_name> (<action>)`, a missing or non-string part replaced by the other, then `?`; first 5, then `and N more`) and whether `.response` is a non-empty string; every `jq` failure is swallowed (stdout may not be JSON). The text is `agy denied: <list>` when there are any; when the response is not a non-empty string it adds the first non-empty line of stderr, joined by `; `. With neither, the generic sentence `agy_failure_detail` prints today. The assembled text goes through `redact_text`, then the newline, CR and non-printable flattening `agy_failure_detail` already applies, then `${text:0:300}`. Change the `unusable output` branch of `agy_failure_detail` to `unusable_detail "$3" "$4"`.
 

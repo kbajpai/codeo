@@ -67,6 +67,7 @@ Sequence after #387. Wait for #387 to merge before implementing #373, so `review
 - 2026-12-13 — second pass: `inflight.sh --except 373` now also lists #366, #379, #381 (at `init`, questions open) and #387 (at `plan`), none with a footprint or changed files, and #367, whose files share nothing with this plan. #387 is the one that matters (Q4). Draft footprint: `scripts/review.sh`, `tests/review.test.sh`, `tests/review-docs.test.sh`, `tests/fixtures/agy/stub-agy.sh`, `docs/review-engine.md`, `docs/troubleshooting.md`, `changelog.d/373.md`, `docs/plans/2026-12-13-review-exit14-diagnostics-373.md`; no wiki page; no exclusive resource.
 - 2026-12-13 — no agy review asked for in this invocation.
 - 2026-12-13 — plan approved by the engineer.
+- 2026-12-14 — #387 merged (PR #419, `b830b4c`); the branch was brought up to date with `main`. #387 moved the rules into a standalone `redact_credentials` function in `codeo-track.sh`, so Task 1 of the plan now copies that function and the parity test compares the function body (a mechanical adaptation within Q4's answer; no scope change).
 
 
 ## Outcome
