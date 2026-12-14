@@ -457,6 +457,19 @@ t_open_sandbox_is_unchanged() {
     expect_call "codeo-sandbox.sh open 5 pwd=$cm_home"
 }
 
+t_open_sandbox_without_a_flag_asks_for_the_login_as_before() {
+    # detect_kind builds the container name from the login, so a flagless open needs it, as it did before this change;
+    # --sandbox does not.
+    cm_setup "$current"
+    printf 'NAME AGENT STATUS\ncodeo-5 claude running\n' >"$cm_dir/sbx_out"
+    STUB_LOGIN= cm_run open 5
+    [[ "$cm_status" -eq 1 && "$cm_err" == *"cannot tell who you are"* ]] || fail "exit $cm_status, err: $cm_err"
+    expect_no_script
+    STUB_LOGIN= cm_run open 5 --sandbox
+    [[ "$cm_status" -eq 0 ]] || fail "--sandbox: exit $cm_status, err: $cm_err"
+    expect_call "codeo-sandbox.sh open 5 pwd=$cm_home"
+}
+
 t_open_home_with_a_flag_is_usage() {
     expect_usage open home --sandbox
     expect_usage open home --container
@@ -1801,6 +1814,7 @@ cases=(
     t_open_container_passes_override
     t_open_pool_host_is_not_supported
     t_open_sandbox_is_unchanged
+    t_open_sandbox_without_a_flag_asks_for_the_login_as_before
     t_open_home_with_a_flag_is_usage
     t_open_sandbox_with_override_is_usage
     t_run_path_has_no_host_programs
