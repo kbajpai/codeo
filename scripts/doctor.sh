@@ -806,41 +806,52 @@ else
 fi
 
 # agy: the optional second reviewer. Printed only when the configured command is found or any review.agy.* key is
-# set, and always ok: it is informational, so an absent, signed-out or failing agy never fails doctor. The facts come from
+# set. It is informational: an absent, signed-out or failing agy never fails doctor, but a malformed review.agy.* setting does (the diagnostic of review.sh settings). The facts come from
 # review.sh status (one place for the logic) under a timeout; anything odd reads as "sign-in not verified".
 if [[ $config_ok -eq 1 ]]; then
-    agy_cmd=$(bash "$CODEO_PLUGIN_ROOT/scripts/review.sh" settings 2>/dev/null | sed -n 's/^command=//p') || agy_cmd=""
-    agy_keys=$(jq -r '(.review.agy // {}) | if type == "object" then keys | length else 0 end' "$CODEO_STATE_DIR/config.json" 2>/dev/null) || agy_keys=0
-    agy_found=0
-    if [[ -n "$agy_cmd" ]]; then
-        if [[ "$agy_cmd" == */* ]]; then
-            [[ -f "$agy_cmd" && -x "$agy_cmd" ]] && agy_found=1
-        elif command -v -- "$agy_cmd" >/dev/null 2>&1; then
-            agy_found=1
+    # One call, stdout and stderr kept apart: a non-zero status is a malformed review.agy.* setting, and stderr names it.
+    agy_err=$(mktemp "${TMPDIR:-/tmp}/doctor-agy.XXXXXX") || agy_err=/dev/null
+    agy_settings_rc=0
+    agy_settings=$(bash "$CODEO_PLUGIN_ROOT/scripts/review.sh" settings 2>"$agy_err") || agy_settings_rc=$?
+    agy_diag=$(head -n 1 "$agy_err" 2>/dev/null) || agy_diag=""
+    [[ $agy_err == /dev/null ]] || rm -f "$agy_err"
+    agy_cmd=$(sed -n 's/^command=//p' <<<"$agy_settings")
+    if [[ $agy_settings_rc -ne 0 ]]; then
+        [[ -n "$agy_diag" ]] || agy_diag="review.sh settings failed"
+        report fail agy "${agy_diag#codeo: }"
+    else
+        agy_keys=$(jq -r '(.review.agy // {}) | if type == "object" then keys | length else 0 end' "$CODEO_STATE_DIR/config.json" 2>/dev/null) || agy_keys=0
+        agy_found=0
+        if [[ -n "$agy_cmd" ]]; then
+            if [[ "$agy_cmd" == */* ]]; then
+                [[ -f "$agy_cmd" && -x "$agy_cmd" ]] && agy_found=1
+            elif command -v -- "$agy_cmd" >/dev/null 2>&1; then
+                agy_found=1
+            fi
         fi
-    fi
-    if [[ $agy_found -eq 1 || "${agy_keys:-0}" =~ ^[1-9][0-9]*$ ]]; then
-        # Bounded by timeout, or gtimeout when timeout is absent; with neither (stock macOS) review.sh status runs unbounded, as its own probe does.
-        agy_bound=()
-        agy_bin=$(codeo_timeout_bin)
-        [[ -z $agy_bin ]] || agy_bound=("$agy_bin" 40)
-        agy_status=$(${agy_bound[@]+"${agy_bound[@]}"} bash "$CODEO_PLUGIN_ROOT/scripts/review.sh" status 2>/dev/null </dev/null) || agy_status=""
-        agy_get() { sed -n "s/^$1=//p" <<<"$agy_status" | head -n 1; }
-        agy_installed=$(agy_get installed)
-        # No answer from status, but the command resolved above: it is installed, only its sign-in is unknown.
-        [[ -n "$agy_installed" || $agy_found -ne 1 ]] || agy_installed=yes
-        agy_signin=$(agy_get sign-in)
-        agy_model=$(agy_get model)
-        [[ -n "$agy_model" ]] || agy_model=default
-        if [[ "$agy_installed" == yes ]]; then agy_msg="installed"; else agy_msg="not found"; fi
-        case "$agy_signin" in
-            yes) agy_msg="$agy_msg; sign-in yes" ;;
-            no) agy_msg="$agy_msg; sign-in no" ;;
-            *) agy_msg="$agy_msg; sign-in not verified (checked on first use)" ;;
-        esac
-        agy_msg="$agy_msg; model $agy_model"
-        [[ "$(agy_get claude-model)" != yes ]] || agy_msg="$agy_msg; warning: the model is a Claude model, which defeats an independent review"
-        report ok agy "$agy_msg"
+        if [[ $agy_found -eq 1 || "${agy_keys:-0}" =~ ^[1-9][0-9]*$ ]]; then
+            # Bounded by timeout, or gtimeout when timeout is absent; with neither (stock macOS) review.sh status runs unbounded, as its own probe does.
+            agy_bound=()
+            agy_bin=$(codeo_timeout_bin)
+            [[ -z $agy_bin ]] || agy_bound=("$agy_bin" 40)
+            agy_status=$(${agy_bound[@]+"${agy_bound[@]}"} bash "$CODEO_PLUGIN_ROOT/scripts/review.sh" status 2>/dev/null </dev/null) || agy_status=""
+            agy_get() { sed -n "s/^$1=//p" <<<"$agy_status" | head -n 1; }
+            agy_installed=$(agy_get installed)
+            # No answer from status, but the command resolved above: it is installed, only its sign-in is unknown.
+            [[ -n "$agy_installed" || $agy_found -ne 1 ]] || agy_installed=yes
+            agy_signin=$(agy_get sign-in)
+            agy_model=$(agy_get model)
+            [[ -n "$agy_model" ]] || agy_model=default
+            if [[ "$agy_installed" == yes ]]; then agy_msg="installed"; else agy_msg="not found"; fi
+            case "$agy_signin" in
+                yes) agy_msg="$agy_msg; sign-in yes" ;;
+                no) agy_msg="$agy_msg; sign-in no" ;;
+                *) agy_msg="$agy_msg; sign-in not verified (checked on first use)" ;;
+            esac
+            agy_msg="$agy_msg; model $agy_model"
+            [[ "$(agy_get claude-model)" != yes ]] || agy_msg="$agy_msg; warning: the model is a Claude model, which defeats an independent review"
+            report ok agy "$agy_msg"
+        fi
     fi
 fi
 

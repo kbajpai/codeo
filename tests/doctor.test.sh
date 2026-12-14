@@ -366,15 +366,21 @@ doctor_agy_uses_gtimeout_when_timeout_is_absent() {
     ! grep -q '^timeout ' "$tlog" || fail "timeout was called: $(cat "$tlog")"
 }
 
-doctor_agy_invalid_settings_never_fail_doctor() {
-    local base_rc
-    echo "$healthy" > .codeo/config.json
-    run; base_rc=$rc
+doctor_agy_invalid_settings_fail_naming_the_diagnostic() {
+    jq --arg c "$stub_agy" '.review = {agy: {command: $c, timeout: "90"}}' <<<"$healthy" > .codeo/config.json
+    AGY_STUB_MODE=ok run
+    grep -qxF 'fail agy: review.agy.timeout must be a positive integer' <<<"$out" || fail "no fail agy for a string timeout: $out"
+    [[ $rc -eq 1 ]] || fail "expected exit 1, got $rc"
     jq --arg c "$stub_agy" '.review = {agy: {command: $c, timeout: 0, repoContext: "yes"}}' <<<"$healthy" > .codeo/config.json
     AGY_STUB_MODE=ok run
-    grep -q '^ok agy: ' <<<"$out" || fail "no ok agy row for invalid settings: $out"
-    ! grep -q '^fail agy' <<<"$out" || fail "agy failed: $out"
-    [[ $rc -eq $base_rc ]] || fail "the agy row changed doctor's exit status: $rc vs $base_rc"
+    grep -qxF 'fail agy: review.agy.timeout must be a positive integer' <<<"$out" || fail "no fail agy naming the first bad setting: $out"
+    jq '.review = {agy: "x"}' <<<"$healthy" > .codeo/config.json
+    run
+    grep -qxF 'fail agy: cannot read review.agy settings from the config' <<<"$out" || fail "no fail agy for a non-object: $out"
+    jq --arg c "$stub_agy" '.review = {agy: {command: $c}}' <<<"$healthy" > .codeo/config.json
+    AGY_STUB_MODE=ok run
+    grep -q '^ok agy: installed; ' <<<"$out" || fail "valid settings no longer ok: $out"
+    [[ $rc -eq 0 ]] || fail "valid agy failed doctor: $rc"
 }
 
 doctor_passes_a_healthy_project() {
@@ -1907,7 +1913,7 @@ for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_al
     doctor_overlays_fail_names_file_section_and_known_points doctor_superpowers_fail_with_install_command \
     doctor_superpowers_ok_when_present doctor_superpowers_undetectable_is_not_a_fail \
     doctor_wiki_prints_no_row_unless_publish_is_true doctor_wiki_reports_each_state_as_ok \
-    doctor_agy_absent_prints_nothing doctor_agy_installed_reports_ok doctor_agy_configured_but_missing_is_ok_not_fail doctor_agy_claude_model_warns_and_stays_ok doctor_agy_never_fails_when_the_stub_errors doctor_agy_without_timeout_still_reports_installed doctor_agy_uses_gtimeout_when_timeout_is_absent doctor_agy_invalid_settings_never_fail_doctor \
+    doctor_agy_absent_prints_nothing doctor_agy_installed_reports_ok doctor_agy_configured_but_missing_is_ok_not_fail doctor_agy_claude_model_warns_and_stays_ok doctor_agy_never_fails_when_the_stub_errors doctor_agy_without_timeout_still_reports_installed doctor_agy_uses_gtimeout_when_timeout_is_absent doctor_agy_invalid_settings_fail_naming_the_diagnostic \
     doctor_reports_an_unauthenticated_gh_without_hanging \
     doctor_outside_a_repository_prints_twenty_lines_and_fails_cleanly \
     doctor_does_not_call_an_unusable_config_no_board doctor_accepts_a_token_that_sends_no_scopes_header \
