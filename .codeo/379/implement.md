@@ -101,9 +101,29 @@ Commits: `81dac40` (merge), `e2a586a` (docs, the one code string in `codeo-conta
 
 **Deferred minors** (recorded for QC, unchanged): F14; the dangling unlabelled image; no positive test that a remote-export build gets the label; jq's stderr dropped from the note; `remoteUser` null when absent; the un-narrowed `build -t` grep in `crlf_dockerfile_hashes_like_lf`; no test for the other-repo refusal of `open` or `open N --override` on a sandbox. Plan Task 8 remains the engineer's.
 
+### Round 4 — 2026-12-14
+
+(after plan.md round 2)
+
+Base sync: `sync-main.sh` conflicted on `.devcontainer/codeo`, `templates/containers/.devcontainer/codeo` and `templates/containers.manifest`: origin/main brought #367's timeout fallback and its re-stamp (`codeo` 95, `codeo-container.sh` 33) against this branch's 96 and 36. The only conflicting hunks were the stamp lines, so I took this branch's side, re-embedded the man page, re-rendered the copies and re-stamped (`codeo` 98, `codeo-container.sh` 37); `containers.sh --check` exit 0. Merge commit `c70c285`. Also changed on origin/main and unrelated to this branch's work: `scripts/wiki.sh`, `scripts/live.sh`, `hooks/live-signal.sh`, `scripts/doctor.sh`, `install.sh`, `codeo-serve.sh` and their tests.
+
+Checked the QC round 3 findings against the code before touching anything: F16, F17, F18, F19 and F20 hold; F21 and F14 are left to `/codeo:triage` as the engineer answered at plan Q9.
+
+- **Task 1 (F16, F17, F18, F19)** — one commit, `16beeaa`. `open` is listed unqualified among the commands that stop with "is a git checkout; set CODEO_HOME", and the "open works on sandboxes only" clause is gone, in `.devcontainer/README.md` (two places), `docs/container-templates.md` and `docs/setting-up.md`. `docs/quickstart.md` says `rm`, `shell` and `open` do not ask with `--sandbox`. `docs/troubleshooting.md` lists `open home` under the `codeo-container:` prefix. `.sbx/README.md` maps `codeo open <N> [--sandbox]` and says `open` opens the sandbox or the issue's dev container. The README override paragraph and the list of commands that read the owner labels name `codeo open`; its pool sentence says the refusal follows any `skipped <host>: did not answer` line. The `codeo` help line for `CODEO_SSH_HOST` says "must be set whenever a VS Code program is found". The new test `docs_describe_open_of_a_container` guards all of it.
+- **Task 2 (F20)** — the note printed when `jq` cannot read `devcontainer.json` says the file must be plain JSON, without comments, and that VS Code installs no extensions until it is fixed and the container rebuilt; `metadata_is_skipped_with_one_note_when_jq_fails` asserts it.
+
+**Deviation from the plan.** None in scope. The plan's Task 1 named a copy of the test; it went into `tests/devcontainer.test.sh` beside the other documentation cases, as specified.
+
+**Build.** The `shell` suite's `build` is `true`: exit 0. `bash scripts/containers.sh --check` exit 0. `devcontainer`, `cmd-mode` and `codeo-help` print `all cases passed`.
+
+**Whole suite (a regression check, not a grade).** `bash tests/run.sh` exit 1, only `wiki-fingerprint.test.sh: fingerprint_bounds_the_walk_of_ignored_ignore_files — fast: want [yes] got [no]`, the F7 timing case that failed in every earlier full run here and passed when QC ran alone.
+
+**Deferred** (recorded for QC, unchanged): F14 and F21 (Q9); the dangling unlabelled image; no positive test that a remote-export build gets the label; jq's stderr dropped from the note; `remoteUser` null when absent; the un-narrowed `build -t` grep in `crlf_dockerfile_hashes_like_lf`; no test for the other-repo refusal of `open` or `open N --override` on a sandbox. Plan Task 8 remains the engineer's.
+
 ## Log
 
 - 2026-12-13 — Q1-Q2 raised · cost: codeo 1.1.1 · 1m · sonnet-5-5 18k in + 879k cached / 3k out · time: model 0m06s · tools 0m25s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m31s · on linux-x86_64
 - 2026-12-14 — implemented Tasks 1-7 (Task 8 is the engineer's hand-run check) · cost: codeo 1.1.1 · 69m · sonnet-5-5 607k in + 18.4M cached / 91k out · time: model 50m45s · tools 14m44s · network 0m00s · engineer 3m46s · idle 0m00s · wall 69m15s · on linux-x86_64
 - 2026-12-14 — round 2: qc round 1 findings F1-F5, F9 fixed · cost: codeo 1.1.1 · 35m · sonnet-5-5 179k in + 3.8M cached / 14k out · time: model 17m42s · tools 17m40s · network 0m00s · engineer 0m00s · idle 0m00s · wall 35m22s · on linux-x86_64
 - 2026-12-14 — round 3: qc round 2 findings F10-F13, F15 fixed; origin/main merged · cost: codeo 1.1.1 · 29m · sonnet-5-5 27k in + 3.4M cached / 8k out · time: model 12m19s · tools 16m14s · network 0m00s · engineer 0m00s · idle 0m00s · wall 28m33s · on linux-x86_64
+- 2026-12-14 — round 4 (after plan.md round 2): Tasks 1-2, merge of origin/main · cost: codeo 1.1.1 · 26m · sonnet-5-5 170k in + 7.6M cached / 15k out · time: model 18m02s · tools 2m23s · network 0m00s · engineer 5m39s · idle 0m00s · wall 26m04s · on linux-x86_64
