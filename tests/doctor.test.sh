@@ -1904,6 +1904,15 @@ doctor_skill_is_cheap_and_names_no_row_counts() {
     done
 }
 
+doctor_docs_describe_the_new_rows() {
+    local sect
+    sect=$(awk '/^## doctor$/{f=1;next} /^## meta$/{f=0} f' "$plugin_root/docs/skills.md")
+    local want
+    for want in 'git-identity' 'host-service' '⚠️' 'CLAUDE_CONFIG_DIR'; do
+        grep -qF -- "$want" <<<"$sect" || fail "docs/skills.md doctor section does not mention $want"
+    done
+}
+
 # host-service: a stub home-launch.sh in the scratch project; hs_stub <exit> <stdout> <stderr> writes it and logs each call.
 hs_stub() {
     mkdir -p .devcontainer/scripts "$work/hs-serve"; : > "$work/in-container"; : > "$work/hs.log"
@@ -2127,7 +2136,7 @@ for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_al
     doctor_markdown_marks_an_unverified_row doctor_markdown_keeps_an_informational_row_verified \
     doctor_host_service_answered_is_ok doctor_host_service_pool_names_hosts_that_did_not_answer doctor_host_service_silent_is_unverified_not_a_failure doctor_host_service_refused_fails doctor_host_service_prints_nothing_outside_a_container_or_without_the_serve_directory doctor_host_service_without_timeout_runs_nothing \
     doctor_network_reads_run_in_parallel doctor_output_is_the_same_with_parallel_reads doctor_a_failed_background_read_gives_the_same_fail_rows doctor_removes_its_scratch_directory doctor_exit_does_not_wait_for_a_read_nobody_consumed \
-    doctor_skill_is_cheap_and_names_no_row_counts; do
+    doctor_skill_is_cheap_and_names_no_row_counts doctor_docs_describe_the_new_rows; do
     "$c"
 done
 echo "all cases passed"
