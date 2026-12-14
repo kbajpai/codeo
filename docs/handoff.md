@@ -339,7 +339,7 @@ it.
   whatever its lock's `host` says. In a hosted web session the beat hook takes the lock itself, so no
   separate lock step is needed: on a `UserPromptSubmit` event, when the project has a `.codeo/`
   directory and there is no `.codeo/active`, the hook runs `lock.sh take web` with the session id
-  without its `cse_` prefix and `CODEO_LOCK_SKIP_PARKED=1`, in the foreground, bounded by `timeout 8` where `timeout` exists (without it the take is unbounded and the
+  without its `cse_` prefix and `CODEO_LOCK_SKIP_PARKED=1`, in the foreground, bounded by `timeout 8`, or `gtimeout 8` when `timeout` is absent (with neither the take is unbounded and the
   harness's 10-second limit ends it), at most once per `CODEO_LIVE_REFRESH_SECONDS` window (an atomic
   claim file settles which prompt takes it), and then beats, detached. A prompt in a session that
   already has a lock skips the take and beats. The take is never for a parked dossier: a stash

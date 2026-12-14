@@ -9,6 +9,7 @@ set -euo pipefail
 
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 hook="$plugin_root/hooks/live-signal.sh"
+source "$plugin_root/tests/fixtures/path-without.sh"
 
 scratch_root=$(mktemp -d)
 trap 'rm -rf "$scratch_root"' EXIT
@@ -538,9 +539,72 @@ for n in 1 2 3 4 5; do
     assert_eq "pair $n lock.sh calls" 1 "$(wc -l < "$stub/log" | tr -d ' ')"
 done
 
+# timeout_stubs <name>...: a directory with the logging stand-in under each name, a PATH of it ahead of the
+# system's without timeout and gtimeout, and an empty log; sets stub_path and timeout_log.
+timeout_stubs() {
+    local d="$scratch_root/tstubs.$RANDOM" n
+    mkdir -p "$d"
+    for n in "$@"; do ln -s "$plugin_root/tests/fixtures/stub-timeout.sh" "$d/$n"; done
+    stub_path="$d:$(path_without "$d.mirror" timeout gtimeout)"
+    timeout_log="$scratch_root/tlog"
+    : > "$timeout_log"
+}
+
+case_desc=hook_takes_under_gtimeout_when_timeout_is_absent
+new_world_with_dossier
+stub_plugin
+timeout_stubs gtimeout
+(export CLAUDE_CODE_REMOTE=true CLAUDE_CODE_REMOTE_SESSION_ID=cse_abcdef0123456789
+    export PATH=$stub_path TIMEOUT_STUB_LOG=$timeout_log
+    hook=$stub/hooks/live-signal.sh
+    hook beat "$(ups "$clone")")
+assert_eq "exit" 0 "$rc"
+assert_eq "timeout log" "gtimeout 8 bash $stub/hooks/../scripts/lock.sh take web abcdef0123456789" "$(cat "$timeout_log")"
+assert_eq "lock.sh calls" 1 "$(wc -l < "$stub/log" | tr -d ' ')"
+
+case_desc=hook_takes_unbounded_without_a_timeout_binary
+new_world_with_dossier
+stub_plugin
+timeout_stubs
+(export CLAUDE_CODE_REMOTE=true CLAUDE_CODE_REMOTE_SESSION_ID=cse_abcdef0123456789
+    export PATH=$stub_path TIMEOUT_STUB_LOG=$timeout_log
+    hook=$stub/hooks/live-signal.sh
+    hook beat "$(ups "$clone")")
+assert_eq "exit" 0 "$rc"
+assert_eq "stdout" "" "$out"
+assert_eq "stderr" "" "$err"
+assert_eq "lock.sh log" "take web abcdef0123456789" "$(cat "$stub/log")"
+
+case_desc=hook_take_prefers_timeout
+new_world_with_dossier
+stub_plugin
+timeout_stubs timeout gtimeout
+(export CLAUDE_CODE_REMOTE=true CLAUDE_CODE_REMOTE_SESSION_ID=cse_abcdef0123456789
+    export PATH=$stub_path TIMEOUT_STUB_LOG=$timeout_log
+    hook=$stub/hooks/live-signal.sh
+    hook beat "$(ups "$clone")")
+assert_eq "exit" 0 "$rc"
+assert_eq "timeout lines" 1 "$(grep -c '^timeout 8 bash ' "$timeout_log" || true)"
+assert_eq "gtimeout lines" 0 "$(grep -c '^gtimeout ' "$timeout_log" || true)"
+
+case_desc=hook_takes_unbounded_when_the_library_is_missing
+new_world_with_dossier
+stub_plugin
+rm "$stub/lib/env.sh"
+timeout_stubs gtimeout
+(export CLAUDE_CODE_REMOTE=true CLAUDE_CODE_REMOTE_SESSION_ID=cse_abcdef0123456789
+    export PATH=$stub_path TIMEOUT_STUB_LOG=$timeout_log
+    hook=$stub/hooks/live-signal.sh
+    hook beat "$(ups "$clone")")
+assert_eq "exit" 0 "$rc"
+assert_eq "stdout" "" "$out"
+assert_eq "stderr" "" "$err"
+assert_eq "lock.sh calls" 1 "$(wc -l < "$stub/log" | tr -d ' ')"
+assert_eq "timeout log empty" 0 "$(wc -c < "$timeout_log" | tr -d ' ')"
+
 case_desc=hook_bounds_the_take
-if ! command -v timeout > /dev/null 2>&1; then
-    echo "SKIP: $case_desc — no timeout binary installed"
+if ! command -v timeout > /dev/null 2>&1 && ! command -v gtimeout > /dev/null 2>&1; then
+    echo "SKIP: $case_desc — no timeout or gtimeout binary installed"
 else
     new_world_with_dossier
     stub_plugin
