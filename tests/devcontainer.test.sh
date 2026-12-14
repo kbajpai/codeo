@@ -111,6 +111,25 @@ post_start_command_reruns_the_title() {
         || fail 'postStartCommand is not "bash .devcontainer/scripts/window-title.sh || true"'
 }
 
+# devcontainer_json_lists_claude_and_antigravity: both devcontainer.json files (the checked-in seed and the template) list the Claude Code and Antigravity extensions.
+devcontainer_json_lists_claude_and_antigravity() {
+    local f
+    for f in "$repo/.devcontainer/devcontainer.json" "$repo/templates/containers/.devcontainer/devcontainer.json"; do
+        jq -e '.customizations.vscode.extensions | index("anthropic.claude-code") and index("Google.google-antigravity")' "$f" >/dev/null \
+            || fail "$f does not list anthropic.claude-code and Google.google-antigravity"
+    done
+}
+
+# no_workspace_trust_setting_in_devcontainer_json: neither devcontainer.json touches VS Code's Workspace Trust.
+no_workspace_trust_setting_in_devcontainer_json() {
+    local f
+    for f in "$repo/.devcontainer/devcontainer.json" "$repo/templates/containers/.devcontainer/devcontainer.json"; do
+        if grep -q 'workspace.trust' "$f"; then
+            fail "$f sets a workspace.trust setting"
+        fi
+    done
+}
+
 volumes_hold_the_gh_login_and_the_git_config() {
     jq -e '.mounts == ["source=codeo-gh,target=/home/dev/.config/gh,type=volume","source=codeo-git,target=/home/dev/.config/git,type=volume"]' "$(dc_json)" >/dev/null \
         || fail 'mounts is not the codeo-gh volume at /home/dev/.config/gh then the codeo-git volume at /home/dev/.config/git'
@@ -3354,6 +3373,8 @@ cases=(
     volumes_hold_the_gh_login_and_the_git_config
     git_config_global_points_into_the_git_volume
     no_bind_mounts_or_secrets
+    devcontainer_json_lists_claude_and_antigravity
+    no_workspace_trust_setting_in_devcontainer_json
     dockerfile_is_ubuntu_2604_with_the_tools
     dockerfile_trusts_the_gh_key_only_after_comparing_fingerprints
     dockerfile_creates_dev_uid_1000_and_the_gh_dir
