@@ -821,7 +821,7 @@ redact_row auth-bare 'Authorization: s3cr3tvalue' 'Authorization: <redacted>' s3
 redact_row auth-bare-tail 'gh: Authorization: abcdefXYZ rejected' 'Authorization: <redacted>' abcdefXYZ
 redact_row auth-nospace 'Authorization:s3cr3t' 'Authorization:<redacted>' s3cr3t
 redact_row auth-lower 'authorization: bearer abc123' 'authorization: bearer <redacted>' abc123
-redact_row auth-prose 'gh: authorization: required for this endpoint' 'authorization: <redacted>'
+redact_row auth-prose 'gh: authorization: required for this endpoint' 'authorization: required for this endpoint' '<redacted>'
 redact_row token-b64 'gh: token=abcd+efgh/ijkl+mnop/qrst== refused' 'token=<redacted> refused' 'abcd+efgh' 'mnop/qrst'
 redact_row path-abs 'gh: could not read token: /home/alice/.config/gh/hosts.yml' 'could not read token: /home/alice/.config/gh/hosts.yml' '<redacted>'
 redact_row path-home 'gh: could not read token: ~/.config/gh/hosts.yml' 'could not read token: ~/.config/gh/hosts.yml' '<redacted>'
@@ -834,6 +834,17 @@ redact_row auth-hinted 'gh: HTTP 403: Authorization: Negotiate YIIsecretblob123'
 redact_row bearer-upper 'gh: BEARER abc123secret was refused' 'BEARER <redacted> was refused' abc123secret
 redact_row token-tab "$(printf 'gh: the token\tglpat-AbCdEfGhIjKlMnOpQrSt was refused')" 'the token <redacted> was refused' glpat-AbCdEf
 redact_row bearer-tab "$(printf 'gh: Bearer\tabc123secret')" 'Bearer <redacted>' abc123secret
+redact_row auth-json 'gh: "Authorization":"Basic dXNlcjpwdw=="' '"Authorization":"Basic <redacted>' dXNlcjpwdw
+redact_row auth-space-colon 'gh: Authorization : Basic dXNlcjpwdw==' 'Authorization : Basic <redacted>' dXNlcjpwdw
+redact_row token-quoted 'gh: token "abcdefghijklmnopqrstuvwxyz0123"' 'token "<redacted>"' abcdefghij
+redact_row token-json 'gh: {"token":"abcdefghijklmnopqrstuvwxyz0123"}' '{"token":"<redacted>"}' abcdefghij
+redact_row url-slash 'gh: https://user:pa/ss@github.com/x' 'https://<redacted>@github.com/x' pa/ss 'user:'
+redact_row url-port-query 'gh: see https://github.com:443/x?q=a@b.com' 'see https://<redacted>@b.com' github.com:443
+redact_row url-query-kept 'gh: see https://github.com/x/y?q=a@b.com now' 'see https://github.com/x/y?q=a@b.com now' '<redacted>'
+redact_row auth-prose-http 'gh: authorization: required for this endpoint (HTTP 401)' 'authorization: required for this endpoint (HTTP 401)' '<redacted>'
+redact_row auth-prose-hinted 'gh: HTTP 403: authorization: required for this endpoint' 'HTTP 403: authorization: required for this endpoint; a fine-grained token needs Issues: Read and write' '<redacted>'
+redact_row auth-prose-after-secret 'gh: authorization: abc authorization: required for this endpoint' 'authorization: <redacted>' abc
+redact_row auth-hawk 'gh: authorization: hawk abcdef' 'authorization: <redacted>' abcdef
 cause_fixture
 printf '%s\n' 'gh: token authentication failed for alice (HTTP 401)' > "$state/errtext"
 run add 336 container codeo-alice-337
@@ -856,6 +867,9 @@ printf '%s\n' "gh: ${pad}xxxxxxxxxxxxxxx $hex40" > "$state/errtext"
 run add 336 container codeo-alice-337
 assert_has marker-cut 'x <red)' "$out"
 assert_not marker-cut-secret 'x 0123' "$out"
+c=${out#*'(gh: '}
+c=${c%%')'*}
+assert_eq marker-cut-long 200 "${#c}"
 
 case_desc=failed_reads_name_their_cause
 read_fixture() {
