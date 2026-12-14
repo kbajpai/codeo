@@ -628,3 +628,9 @@
 | `issue:431` | Run and record the real VS Code attach check | backlog | 2026-12-14 |
 | `issue:432` | Fix the misleading run-time notes of codeo open | backlog | 2026-12-14 |
 | `scan:379` | every item decided | scanned | 2026-12-14 |
+| `qc:373:F1` | The exit-14 diagnostic log leaves generic credential forms unredacted | filed #433 | 2026-12-14 |
+| `qc:373:F4+F8` | BSD sed may reject review.sh's HOME escape; review.test.sh is not in the macOS job | filed #434 | 2026-12-14 |
+| `qc:373:F2-F7` | Narrow review.sh log leftovers (signal window, Authorization over-redaction, stream size, footprint) | dismissed — narrow edge cases, fail-safe over-redaction, no leaks | 2026-12-14 |
+| `issue:433` | Redact generic credential forms in the review.sh exit-14 log | backlog | 2026-12-14 |
+| `issue:434` | Make review.sh's HOME escape BSD-sed safe and run review.test.sh in the macOS job | backlog | 2026-12-14 |
+| `scan:373` | every item decided | scanned | 2026-12-14 |
