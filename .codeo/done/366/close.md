@@ -19,6 +19,9 @@ None.
 
 - `archive.sh 366` ran once before the conflict check and was undone with `--undo` before anything was committed; the dossier never left `.codeo/366/`.
 
+- Later work, no issue yet: `tests/serve-portable.test.sh` fails on the `macos` job of pull request #423 (CI run 49212892595, head 2fbf4e6). Case `t_the_service_tests_pass_without_hostname_and_pgrep` (`serve.test.sh` without `hostname` and `pgrep`) exits 1 with `sed: 1: "/var/folders/jn/h2s6tv7 ...": invalid command code f`: a `sed` command takes a path under macOS's `$TMPDIR` into a `/`-delimited expression. The failing line and whether the test or a shipped script is at fault are not yet traced. `/codeo:issue` is refused in this checkout (role `issue:366`); file it with `/codeo:issue` in the home checkout, or, if #423 drops the suite from `tests/mac-check.sh` (plan Q7), as the issue that puts it back.
+- Later work, no issue yet: `tests/cmd-mode.test.sh` fails on the same `macos` run, 8 cases (`home_creates_builds_clones_and_starts`, `home_says_the_remote_when_there_is_no_local_checkout`, `an_explicit_repo_url_skips_the_local_checkout`, `issue_builds_locally_only_on_the_checkouts_branch`, `remote_build_exports_then_builds_from_the_export`, `identity_is_passed_to_the_start_script_only`, `issue_uses_the_numbered_name_and_the_branch`, `issue_rebuild_and_rerun_follow_home`), each showing only the stubbed container engine's `info` call before stopping. It is the case `qc.md` round 4 N1 anticipated (`sha256sum` with no `shasum -a 256` fallback at lines 127, 172, 186), but the cause is not yet confirmed from the log. File it with `/codeo:issue` in the home checkout.
+
 ## Outcome
 
 ### Round 1 — conflicts with main
