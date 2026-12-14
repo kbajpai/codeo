@@ -98,7 +98,7 @@ The container is the VS Code route's, with a 4 GB memory cap, and these differ:
 
 - The hostname is the container's name, so the prompt reads `dev@codeo-<owner>-<N>`. The VS Code route sets none.
 - The container runs with `--init`, which the VS Code route does not set.
-- The script sets `CODEO_CMD_MODE`. The start script then writes no `.vscode/settings.json`, because no VS Code is there to name, and does not wait for a host `~/.gitconfig`, because none is copied in.
+- The script sets `CODEO_CMD_MODE`. The start script then writes no `.vscode/settings.json`, because no VS Code is there to name; `codeo open` and the image label's `postAttachCommand` write the window title instead (see *Opening a container in VS Code*). It does not wait for a host `~/.gitconfig`, because none is copied in.
 - The git identity comes from the host's `git config --global user.name` and `--global user.email` (read only where git is usable: on a Mac, once `xcode-select -p` succeeds, so the Command Line Tools install dialog never opens; a repository's own setting is never used), else from `GIT_AUTHOR_NAME` and `GIT_AUTHOR_EMAIL` in the host's environment, each on its own. They are passed to the start script's run only, as `GIT_AUTHOR_NAME` and `GIT_AUTHOR_EMAIL`, so the start script's seeding applies: it fills a key the container's `codeo-git-<owner>` volume lacks and never overwrites one it has.
 - Claude Code's login and sessions live on the container's own volume, at `/workspaces/.claude` (`CLAUDE_CONFIG_DIR`). A rebuild keeps them. `docker volume rm codeo-<owner>-<N>` removes them.
 - The terminal's title is set once by `shell`, and the prompt `dev@codeo-<owner>-<N>` names the terminal after that. The session title is set by the same hook as in VS Code: `<window title> · <NN>-<id8>` (`<id8>` is the first eight characters of the session id), for example `codeo [home] · 1A-2cb71525`. `<NN>` is a two-digit hex count per container that goes up by one for each new session id (a fresh start, `/clear`, a fork); a resume keeps its number, and after `FF` it is `00`. The count lives in the clone's git directory (`codeo/session-seq`), so it survives a restart, starts at `00` in a fresh clone, and is not shared between the home container and an issue container. A `/rename`d title is left alone, an old `<window title> · <id8>` title is moved to the new shape, and when the counter cannot be used a session with no number of its own (an inherited one from another session does not count) gets the old shape, `<window title> · <id8>`, while one that already carries its own number keeps it.
@@ -215,6 +215,33 @@ sequenceDiagram
     C-->>C: doctor.sh: image row
 ```
 
+## Opening a container in VS Code
+
+`codeo open home` and `codeo open <N>` attach VS Code to the container at its clone folder, `/workspaces/codeo-<N>`, in one window load. `codeo open` applies the same ownership gate and `--override <words>` record as `codeo shell`, starts a stopped container, and refuses a container on a remote pool host in one line.
+
+```mermaid
+sequenceDiagram
+    participant U as engineer (terminal)
+    participant C as codeo
+    participant S as codeo-container.sh open
+    participant D as docker
+    participant V as code (VS Code CLI)
+    U->>C: codeo open 379
+    C->>C: pool_holder (remote host: one line, stop)
+    C->>S: open 379 [--override words]
+    S->>D: owner_gate, docker start if stopped
+    S->>D: exec window-title.sh in /workspaces/codeo-379
+    S->>V: --folder-uri vscode-remote://attached-container+hex[@ssh-remote+host]/workspaces/codeo-379
+    V->>D: attach; read devcontainer.metadata (extensions, settings, postAttachCommand)
+```
+
+- The VS Code program is `CODEO_CODE`, else `code` on `PATH`; with neither, `open` prints a message naming the container and the folder and exits 1.
+- In an SSH session (`SSH_CONNECTION` set) the URI carries `@ssh-remote+<host>`, where `<host>` is `CODEO_SSH_HOST`, which is then required: with it unset, or holding anything but letters, digits, `.`, `_` and `-`, `open` prints one line and launches nothing.
+- `codeo-container.sh` builds each image with a `devcontainer.metadata` label made from the clone's `devcontainer.json` (read by `jq` inside the new image): `remoteUser`, `workspaceFolder`, the extensions, the settings, and a `postAttachCommand` that runs `window-title.sh`. An attach reads it, so VS Code installs the extensions and applies the settings. When `jq` cannot read the file, the build goes on with one note and no label.
+- A container built before the label existed has none: `open` still opens it and prints one note naming `codeo issue <N> --rebuild` (`codeo home --rebuild` for home).
+- Workspace Trust is not changed: VS Code asks once for each new container.
+- Nothing is shared between owners, and no `.vscode-server` volume is kept.
+
 ## Installing the `codeo` command
 
 `codeo` is a host command that wraps `codeo-container.sh` and `codeo-sandbox.sh`, so `codeo issue 133` replaces `bash codeo-container.sh issue 133 <branch>` and finds the branch itself. It is one bash script, `.devcontainer/codeo`. The host is Linux or macOS with bash 4.3 or later, `curl`, `git` and `flock` (util-linux on Linux, `brew install flock` on macOS); a sandbox needs Linux, macOS or WSL2 (`.sbx/README.md`). `docker` and `sbx` are each optional, and a missing one counts as none of that kind.
@@ -238,7 +265,7 @@ Ask `codeo` for help three ways: `codeo --help` (or `codeo -h`) prints the overv
 | `codeo home [--rebuild]` | `bash codeo-container.sh home [--rebuild]` | Opens the home container; controller or unconfigured host only. |
 | `codeo issue <N> [<branch>] [--rebuild] [--container\|--sandbox] [--yes] [--override <words>]` | `bash codeo-container.sh issue <N> <branch> [--rebuild] [--yes] [--override <words>]` | Opens the issue container `codeo-<owner>-<N>`, or the issue's sandbox with `--sandbox` or when the saved default is a sandbox. |
 | `codeo shell home` or `codeo shell <N> [--container\|--sandbox] [--override <words>]` | `bash codeo-container.sh shell home` or `shell <N> [--override <words>]` | Opens a shell in the home container, or in the issue's container or sandbox. |
-| `codeo open <N> [--container\|--sandbox]` | `bash codeo-sandbox.sh open <N>` | Opens the issue's sandbox in VS Code; sandbox only. |
+| `codeo open home` or `codeo open <N> [--container\|--sandbox] [--override <words>]` | `bash codeo-container.sh open home` or `open <N> [--override <words>]`; `bash codeo-sandbox.sh open <N>` | Opens the home container, or the issue's container or sandbox, in VS Code; a container opens attached, at its clone folder, in one window load. |
 | `codeo list` | none | Lists your issue containers, any container with no owner label (kind `unowned`), and the sandboxes; not another owner's containers. Needs `gh` signed in. |
 | `codeo rm <N> [--force] [--container\|--sandbox] [--override <words>]` | `docker rm -f codeo-<owner>-<N>; docker volume rm codeo-<owner>-<N>` | Removes the issue's container after an ownership check and a safe check (see *Removing a finished container*). |
 | `codeo go <N> [--container\|--sandbox] [--yes]` | none | Starts issue N from the home clone, prints the container name it resolved, and opens its container (see *Starting and finishing an issue with one command*). |
@@ -299,6 +326,7 @@ These variables change what the tools read or run. `codeo --help` lists them und
 | `CODEO_SBX_IMAGE` | A file holding the one-line image pin a sandbox starts from, instead of `.sbx/claude-image` in the clone. |
 | `CODEO_HOME_CLONE` | The home checkout `codeo go` and `codeo done` work in. |
 | `CODEO_CODE` | The VS Code program `codeo open` runs, instead of `code`. |
+| `CODEO_SSH_HOST` | The host name VS Code reaches this machine by. `codeo open` of a container uses it only in an SSH session (`SSH_CONNECTION` set), where it is required. |
 
 `man codeo` prints one manual that describes the same commands, where `man` finds the page, and `codeo update` refreshes it. Any `codeo` command except `update` installs the page when it is missing, without a message and without touching a page that exists.
 

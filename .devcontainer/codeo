@@ -3094,10 +3094,15 @@ When both kinds exist for \fIN\fR, say which with \fB\-\-container\fR or \fB\-\-
 It refuses (exit 1), starting nothing, a container that belongs to another owner or another repository; \fB\-\-override\fR \fIwords\fR acts on another owner's container, as for \fBcodeo rm\fR (not for \fBhome\fR).
 The home container is \fBcodeo\-\fIowner\fB\-home\fR, and \fBcodeo home\fR refuses another owner's in the same way.
 .TP
-\fBcodeo open\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR]
-Open the sbx sandbox of issue \fIN\fR in VS Code.
-It works on sandboxes only; \fB\-\-container\fR makes it refuse.
-The VS Code program is \fBCODEO_CODE\fR when set.
+\fBcodeo open\fR \fBhome\fR|\fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-override\fR \fIwords\fR]
+Open the home dev container, or the container or sandbox of issue \fIN\fR, in VS Code.
+For a container, VS Code attaches to it at its clone folder, \fB/workspaces/codeo\-\fIN\fR, in one window load.
+When both kinds exist for \fIN\fR, say which with \fB\-\-container\fR or \fB\-\-sandbox\fR.
+It starts a stopped container, and refuses (exit 1), starting nothing, a container that belongs to another owner or another repository; \fB\-\-override\fR \fIwords\fR acts on another owner's container, as for \fBcodeo shell\fR (not for \fBhome\fR or a sandbox).
+A container on a remote pool host is not supported.
+A container built before images carried a \fBdevcontainer.metadata\fR label opens without its extensions and settings, and \fBcodeo open\fR prints one note naming \fBcodeo issue\fR \fIN\fR \fB\-\-rebuild\fR (\fBcodeo home \-\-rebuild\fR for home).
+In an SSH session (\fBSSH_CONNECTION\fR set) the window opens through Remote\-SSH, to the host \fBCODEO_SSH_HOST\fR names, which is then required.
+The VS Code program is \fBCODEO_CODE\fR when set, else \fBcode\fR on the \fBPATH\fR.
 .TP
 \fBcodeo list\fR
 Print one row per issue container or sandbox, "#\fIN\fR  \fIkind\fR  \fIstate\fR  \fIbranch\fR", containers first, each kind by number.
@@ -3284,7 +3289,11 @@ A file holding the one-line image pin a sandbox starts from.
 The home checkout \fBcodeo go\fR and \fBcodeo done\fR work in.
 .TP
 .B CODEO_CODE
-The VS Code program \fBcodeo open\fR starts.
+The VS Code program \fBcodeo open\fR starts, instead of \fBcode\fR.
+.TP
+.B CODEO_SSH_HOST
+The host name VS Code reaches this machine by.
+\fBcodeo open\fR of a container uses it only in an SSH session, where it is required.
 .TP
 .B CODEO_ROOT
 The installed plugin's directory (it holds \fBscripts/lock.sh\fR); \fBcodeo update\fR reads it for the plugin version.
