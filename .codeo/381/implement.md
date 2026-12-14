@@ -9,11 +9,24 @@
 
 ## Where this stands
 
-Round 1 done: Tasks 1-5 of `docs/plans/2026-12-13-docker-cli-plugins-serve-check-381.md` are built, reviewed and committed; the build (`true`, the `shell` suite's) exits 0. Task 6, the live run of `bash tests/serve-live.sh` on the engineer's Mac, is marked `Runs on: the engineer's host` and is not done; it is the engineer's. Nothing is open for the engineer to answer here; next is `/codeo:qc`.
+Round 2 (send-back from qc.md round 1): Tasks 1-4 of `docs/plans/2026-12-14-docker-config-auths-381.md` are built, reviewed and committed (`17ff448`, `62dd50c`, `d8b7bf2`, `e674bd2`, final-review fixes `2e917ae`). The whole-change proof: `bash scripts/containers.sh --check` and `bash tools/man-embed.sh --check` exit 0; `bash tests/run.sh` passes 129 of 130 files (`wiki-fingerprint.test.sh` fails on a wall-clock bound under the parallel run and passes alone). The build (`true`) exits 0. Task 5, `bash tests/serve-live.sh` on the engineer\'s Mac, is not done and is the engineer\'s. Q1 (an overlap with #379 that appeared at the end of the round) is open; the round\'s `## Outcome` waits for it.
 
 ## Questions
 
-None.
+### Q1 — Overlap with #379: proceed beside it, sequence after it, or re-scope?
+
+**Why it matters:** `overlap.sh 381` printed, at the end of round 2:
+
+- `379	docs/setting-up.md`
+- `379	docs/troubleshooting.md`
+- `379	glob:docs/setting-up.md`
+- `379	glob:docs/troubleshooting.md`
+
+#379 (`feat/379-make-codeo-open-attach-vs`, assignee kbajpai, step: qc, working) and this branch both change those two pages. #379's own footprint already records `beside #381 — docs/setting-up.md, docs/troubleshooting.md`; this dossier does not. Whichever merges second merges the other's edits to the same pages (and re-counts `docs/troubleshooting.md`'s `During a workflow (N entries)`). `main` also gained #367 (`.devcontainer/codeo-serve.sh` and `.devcontainer/codeo`) after this round began, which `/codeo:qc`'s sync will merge into this branch.
+**Options:** proceed and coordinate · sequence after #379 · re-scope. **Recommended:** proceed and coordinate (the edits are to different entries; the second to merge re-counts and re-stamps).
+
+**Answer:**
+
 
 ## Notes
 
@@ -47,3 +60,4 @@ None.
 ## Log
 
 - 2026-12-14 — implemented: Tasks 1-5 (Task 6 is the engineer's, on a Mac) · cost: codeo 1.1.1 · 118m · sonnet-5-5 995k in + 36.8M cached / 147k out · time: model 80m40s · tools 5m22s · network 0m00s · engineer 32m16s · idle 0m00s · wall 118m18s · on linux-x86_64
+- 2026-12-14 — round 2 built; Q1 raised (overlap with #379) · cost: codeo 1.1.1 · 59m · sonnet-5-5 686k in + 25.5M cached / 93k out · time: model 54m18s · tools 3m52s · network 0m00s · engineer 1m03s · idle 0m00s · wall 59m13s · on linux-x86_64
