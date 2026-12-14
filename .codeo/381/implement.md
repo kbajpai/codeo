@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 2 done (send-back from qc.md round 1): Tasks 1-4 of `docs/plans/2026-12-14-docker-config-auths-381.md` are built, reviewed and committed; the build (`true`) exits 0. Task 5, `bash tests/serve-live.sh` on the engineer\'s Mac, is the engineer\'s and is not done. Nothing is open; next is `/codeo:qc`.
+Round 3 done (send-back from qc.md round 2): `main` (#367) is merged in; the three conflicts are resolved and re-stamped. The build (`true`) exits 0. Task 5, `bash tests/serve-live.sh` on the engineer\'s Mac, is still the engineer\'s. Nothing is open; next is `/codeo:qc`.
 ## Questions
 
 ### Q1 — Overlap with #379: proceed beside it, sequence after it, or re-scope?
@@ -85,8 +85,31 @@ Plan: `docs/plans/2026-12-14-docker-config-auths-381.md`, Tasks 1-4 (Task 5 `Run
 
 **Deferred minors:** Task 1: the test name `…with_no_plugin_dirs_writes_an_empty_config` says empty. Task 2: a worker-on-macOS `gh` token test's `rc 1` is also satisfied by the `docker config:` failure. Task 3: an unreadable `serve.conf` exits the live probe silently under `pipefail`. Task 4: the unnamed worker's fix sentence is simplified in the pages, `docker buildx:` is printed only once `docker` has answered, and "fails" in the troubleshooting Cause is ambiguous.
 
+### Round 3
+
+2026-12-14
+(send-back from qc.md round 2)
+
+**Built:** nothing new. QC round 2 stopped because `origin/main` (`a970720`, #367) conflicted with this branch. The merge is committed (`33bf92c`).
+
+**Conflicts and how each was resolved:**
+- `templates/containers/.devcontainer/codeo-serve.sh`, `templates/containers.manifest`: only the stamp line and the `codeo-serve.sh` manifest row conflicted (`60` here, `53` on `main`). I kept this branch's side, since its stamp is higher, and let `main`'s #367 edits to the script body stand, as git merged them without conflict.
+- `.devcontainer/codeo-serve.sh`: the rendered copy. I took `main`'s side to clear the conflict, then rewrote it with `bash tools/man-embed.sh`, `bash scripts/containers.sh --stamp` (stamp 61, so the managed file reads as newer than both parents) and `bash scripts/containers.sh --force`.
+- Checks: `bash scripts/containers.sh --check` and `bash tools/man-embed.sh --check` exit 0, no conflict markers remain, the template holds both #367's `gtimeout` lookup and this branch's `check_docker_config`, and `bash tests/run.sh serve`, `serve-portable` and `system-path` exit 0 on the merged tree.
+
+**Documentation changed:** none this round.
+
+**Build result:** the `shell` suite's `build` is `true`: exit 0. Not graded here.
+
+**Overlap:** `overlap.sh 381` and `overlap.sh --outside 381` print nothing.
+
+**Deviations from the plan:** none.
+
+**Open for the engineer:** Task 5, `bash tests/serve-live.sh` on the Mac, after copying the merged `.devcontainer/codeo-serve.sh` (stamp 61) to `~/codeo/codeo-serve.sh`.
+
 ## Log
 
 - 2026-12-14 — implemented: Tasks 1-5 (Task 6 is the engineer's, on a Mac) · cost: codeo 1.1.1 · 118m · sonnet-5-5 995k in + 36.8M cached / 147k out · time: model 80m40s · tools 5m22s · network 0m00s · engineer 32m16s · idle 0m00s · wall 118m18s · on linux-x86_64
 - 2026-12-14 — round 2 built; Q1 raised (overlap with #379) · cost: codeo 1.1.1 · 59m · sonnet-5-5 686k in + 25.5M cached / 93k out · time: model 54m18s · tools 3m52s · network 0m00s · engineer 1m03s · idle 0m00s · wall 59m13s · on linux-x86_64
 - 2026-12-14 — round 2 implemented: Tasks 1-4 (Task 5 is the engineer's, on a Mac) · cost: codeo 1.1.1 · 62m · sonnet-5-5 691k in + 26.5M cached / 97k out · time: model 54m48s · tools 4m07s · network 0m00s · engineer 2m48s · idle 0m00s · wall 61m43s · on linux-x86_64
+- 2026-12-14 — round 3 implemented: merged main (#367), resolved three conflicts · cost: codeo 1.1.1 · 6m · sonnet-5-5 176k in + 1.8M cached / 4k out · time: model 5m04s · tools 1m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 6m08s · on linux-x86_64
