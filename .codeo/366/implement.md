@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Done. Round 3 restored the executable bit on `codeo-track.sh` that the round 2 merge dropped; rounds 1 and 2 stand. The next step is `/codeo:qc`.
+Done. Round 4 merged `main` (#367) and restamped `codeo` and `codeo-serve.sh` above its stamps; rounds 1-3 stand. The next step is `/codeo:qc`.
 
 ## Questions
 
@@ -86,6 +86,18 @@ Checks: build (the `shell` suite's `build` is `true`) exit 0; `bash scripts/cont
 
 Not taken, all non-blocking and unchanged from `qc.md` round 2: F2 (`cmd-mode` needs `sha256sum`, shows only on the first macOS run), F3 (`codeo-track.sh` and `codeo-host.sh` outside the `/bin/bash -n` loop), F4 (stale `eff_status` comment, which needs a restamp and re-render), F5 (the `fail`-in-subshell test helper, `tools/shellcheck.sh` mode 100644 and its looser exit-code contract) and F6 (header wording). They stay recorded for the engineer; none changes what the pull request does.
 
+### Round 4 — 2026-12-14
+
+(send-back from qc.md round 3)
+
+`sync-main.sh` merged `origin/main` (a970720, the #367 timeout-wrapper fix) and stopped on one conflict: `templates/containers.manifest`. `git merge-tree` listed no other conflicting file; the template bodies, the rendered `.devcontainer/` copies and the scripts `main` changed merged without conflict.
+
+The finding (qc round 3 F2) held: `main` stamped `.devcontainer/codeo` 95 and `codeo-serve.sh` 53, the same numbers this branch used for its own edits to those two templates, with different contents on each side. Resolution: kept this branch's side of the conflicted hunk, then `bash tools/man-embed.sh`, `bash scripts/containers.sh --stamp` (restamped `codeo` to 96 and `codeo-serve.sh` to 54, above `main`'s 95 and 53) and `bash scripts/containers.sh --force`. The merge is 0bd559e. The two `codeo-track.sh` copies are still 100755, and `git diff --summary origin/main HEAD` prints no mode change.
+
+Checks: build (the `shell` suite's `build` is `true`) exit 0; `bash scripts/containers.sh --check` exit 0; `bash tools/shellcheck.sh` exit 0; `tests/template-manifest.test.sh`, `tests/containers.test.sh`, `tests/shellcheck.test.sh`, `tests/ci-workflow.test.sh`, `tests/track.test.sh` and `tests/serve-portable.test.sh` each end `all cases passed`; `overlap.sh 366` and `overlap.sh --outside 366` print nothing.
+
+Not taken, all non-blocking and unchanged in `qc.md` round 2: F2-F6.
+
 ## Log
 
 - 2026-12-13 — Q1 raised (overlap with #379) · cost: codeo 1.1.1 · 1m · sonnet-5-5 18k in + 932k cached / 3k out · time: model 0m07s · tools 0m25s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m32s · on linux-x86_64
@@ -93,3 +105,4 @@ Not taken, all non-blocking and unchanged from `qc.md` round 2: F2 (`cmd-mode` n
 - 2026-12-14 — Q2 answered; implemented plan docs/plans/2026-12-13-shellcheck-ci-macos-366.md (8 tasks, build ok) · cost: codeo 1.1.1 · 142m · sonnet-5-5 795k in + 27M cached / 127k out · time: model 98m50s · tools 10m33s · network 0m00s · engineer 32m53s · idle 0m00s · wall 142m16s · on linux-x86_64
 - 2026-12-14 — round 2: merged origin/main, resolved 3 stamp conflicts, restamped codeo-track.sh to 15; build ok · cost: codeo 1.1.1 · 7m · sonnet-5-5 22k in + 1.6M cached / 5k out · time: model 0m39s · tools 6m34s · network 0m00s · engineer 0m00s · idle 0m00s · wall 7m13s · on linux-x86_64
 - 2026-12-14 — round 3: restored exec bit on both codeo-track.sh copies (qc round 2 F1); build ok · cost: codeo 1.1.1 · 4m · sonnet-5-5 21k in + 839k cached / 3k out · time: model 0m24s · tools 3m48s · network 0m00s · engineer 0m00s · idle 0m00s · wall 4m12s · on linux-x86_64
+- 2026-12-14 — round 4: merged origin/main (a970720), resolved the manifest, restamped codeo to 96 and codeo-serve.sh to 54; build ok · cost: codeo 1.1.1 · 6m · sonnet-5-5 47k in + 1.6M cached / 4k out · time: model 0m27s · tools 6m00s · network 0m00s · engineer 0m00s · idle 0m00s · wall 6m27s · on linux-x86_64
