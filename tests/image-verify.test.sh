@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# The dev container image checks the claude binary that ends up on PATH, not only the file it downloaded, and says why agy's
+# install may fail. The mutation cases prove the checks notice a dropped or misplaced checksum. Run: bash tests/run.sh image-verify
+# shellcheck disable=SC2016  # the Dockerfile text holds literal ${sum} and $(...), which must not expand
+set -euo pipefail
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+files=(
+    "$repo/templates/containers/.devcontainer/Dockerfile"
+    "$repo/.devcontainer/Dockerfile"
+    "$repo/examples/csharp-angular/.devcontainer/Dockerfile"
+)
+failures=0
+fail() { echo "FAIL ${current:-}: $*"; failures=$((failures + 1)); }
+
+# Dockerfile text with each RUN's continuation lines joined, comments dropped: one line per instruction.
+instructions() { sed -e '/^[[:space:]]*#/d' -e ':a' -e '/\\$/{N;s/\\\n[[:space:]]*/ /;ba' -e '}' "$1"; }
+
+# The joined RUN that installs Claude Code.
+claude_run() { instructions "$1" | grep -F '/tmp/claude install' || true; }
+
+# Offset of the first $2 in $1 at or after offset $3 (default 0); prints -1 when there is none.
+pos() {
+    local text=${1:$((${3:-0}))} rest
+    [[ $text == *"$2"* ]] || { echo -1; return 0; }
+    rest=${text#*"$2"}
+    echo $((${3:-0} + ${#text} - ${#rest} - ${#2}))
+}
+
+# 0 when the instruction checks the download, then installs, then checks the binary on PATH; else 1, printing the rule broken.
+claude_verified() {
+    local t=$1 c1 chmod inst c2 ver between
+    c1=$(pos "$t" 'sha256sum -c -')
+    chmod=$(pos "$t" 'chmod +x /tmp/claude')
+    inst=$(pos "$t" '/tmp/claude install')
+    if ((c1 < 0 || chmod < 0 || inst < 0)); then echo "a step is missing (check $c1, chmod $chmod, install $inst)"; return 1; fi
+    if ! ((c1 < chmod && chmod < inst)); then echo "the first sha256sum -c - is not before chmod +x, then install"; return 1; fi
+    [[ ${t:0:c1} == *'"${sum}  /tmp/claude"'* ]] || { echo 'the first check does not echo "${sum}  /tmp/claude"'; return 1; }
+    c2=$(pos "$t" 'sha256sum -c -' $((inst + 1)))
+    ver=$(pos "$t" 'claude --version')
+    if ((c2 < 0 || ver < 0 || c2 > ver)); then echo "no second sha256sum -c - between install and claude --version"; return 1; fi
+    between=${t:inst:c2-inst}
+    [[ $between == *'"${sum}  '* && $between == *'readlink -f "$(command -v claude)"'* ]] ||
+        { echo 'the second check does not echo "${sum}  ... readlink -f "$(command -v claude)""'; return 1; }
+}
+
+# 0 when agy's SHA512 is checked before the archive is unpacked and before the binary is installed; else 1.
+agy_verified() {
+    local t=$1 c tar inst
+    c=$(pos "$t" 'sha512sum -c -')
+    tar=$(pos "$t" 'tar -xzf')
+    inst=$(pos "$t" 'install -D')
+    ((c >= 0 && tar >= 0 && inst >= 0 && c < tar && tar < inst)) || { echo "sha512sum -c - is not before tar -xzf, then install -D"; return 1; }
+}
+
+# $1 with its first $2 cut out.
+cut_out() { echo -n "${1%%"$2"*}${1#*"$2"}"; }
+
+# The comment lines directly above the first AGY ARG.
+agy_comment() {
+    local n
+    n=$(grep -n '^ARG AGY_URL_AMD64=' "$1" | head -n1 | cut -d: -f1)
+    head -n $((n - 1)) "$1" | tac | awk '/^#/ { print; next } { exit }'
+}
+
+claude_run_checks_the_download_then_the_installed_binary() {
+    local out
+    out=$(claude_verified "$(claude_run "$1")") || fail "$1: $out"
+}
+
+claude_verified_fails_when_the_checksum_is_dropped() {
+    local t s1 s2 chmod sum_ref head tail m name
+    t=$(claude_run "$1")
+    [[ -n $t ]] || { fail "$1: no RUN installs Claude Code"; return 0; }
+    s1='&& echo "${sum}  /tmp/claude" | sha256sum -c - '
+    s2='&& echo "${sum}  $(readlink -f "$(command -v claude)")" | sha256sum -c - '
+    chmod='&& chmod +x /tmp/claude '
+    sum_ref='${sum}'
+    declare -A mutants
+    mutants[first_removed]=$(cut_out "$t" "$s1")
+    mutants[second_removed]=$(cut_out "$t" "$s2")
+    mutants[sum_replaced]=${t//"$sum_ref"/x}
+    m=$(cut_out "$t" "$s1")
+    head=${m%%"$chmod"*}
+    tail=${m#*"$chmod"}
+    mutants[first_after_chmod]="$head$chmod$s1$tail"
+    for name in first_removed second_removed sum_replaced first_after_chmod; do
+        [[ ${mutants[$name]} != "$t" ]] || { fail "$1: mutation $name changed nothing"; continue; }
+        if claude_verified "${mutants[$name]}" >/dev/null; then fail "$1: claude_verified still passes with $name"; fi
+    done
+}
+
+agy_run_checks_before_it_unpacks_or_installs() {
+    local t s out
+    t=$(instructions "$1" | grep -F 'sha512sum -c -' || true)
+    out=$(agy_verified "$t") || { fail "$1: $out"; return 0; }
+    s='&& echo "${sum}  /tmp/agy.tar.gz" | sha512sum -c - '
+    [[ $t == *"$s"* ]] || { fail "$1: the agy check segment is not '$s'"; return 0; }
+    if agy_verified "$(cut_out "$t" "$s")" >/dev/null; then fail "$1: agy_verified passes with the check removed"; fi
+    local m=${t%%"$s"*}
+    m=$m${t#*"$s"}
+    local tarseg='&& tar -xzf /tmp/agy.tar.gz -C /tmp antigravity '
+    [[ $m == *"$tarseg"* ]] || { fail "$1: no tar segment to move"; return 0; }
+    m="${m%%"$tarseg"*}$tarseg$s${m#*"$tarseg"}"
+    if agy_verified "$m" >/dev/null; then fail "$1: agy_verified passes with the check after tar -xzf"; fi
+}
+
+agy_install_failure_is_explained() {
+    local c
+    c=$(agy_comment "$1")
+    [[ $c == *'|| true'* && $c == *optional* ]] || fail "$1: the comment above the agy RUN does not explain '|| true' and 'optional'"
+}
+
+header_comment_says_apt_is_signature_checked() {
+    local l
+    l=$(sed -n 4p "$1")
+    [[ $l == *signature-checked* && $l == *'not version-pinned'* ]] || fail "$1: line 4 does not say apt is signature-checked, not version-pinned"
+}
+
+for f in "${files[@]}"; do
+    for current in claude_run_checks_the_download_then_the_installed_binary claude_verified_fails_when_the_checksum_is_dropped \
+        agy_run_checks_before_it_unpacks_or_installs agy_install_failure_is_explained header_comment_says_apt_is_signature_checked; do
+        "$current" "$f"
+    done
+done
+((failures == 0)) || exit 1
+echo "all cases passed"
