@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-The QC pass is stopped at step 2. `overlap.sh 367` reports four other workflows that now touch files this branch changes, and none of the four has been raised in #367's own dossiers. Q1 to Q4 are open. No build, suite, criterion or review has run yet. Re-invoke `/codeo:qc` once they are answered.
+The QC pass is stopped at step 2. `overlap.sh 367` reports four other workflows that now touch files this branch changes, and none of the four has been raised in #367's own dossiers. Q1 to Q4 are answered (proceed and coordinate). No build, suite, criterion or review has run yet. Re-invoke `/codeo:qc` once they are answered.
 
 ## Questions
 
@@ -23,6 +23,8 @@ The overlap check printed these lines against #366: `.devcontainer/codeo`, `.dev
 
 **Answer:**
 
+proceed and coordinate (the engineer's words: "Proceed and coordinate for all four (Q1–Q4)", 2026-12-14; recorded here at their request).
+
 ### Q2 — #379 (`feat/379-make-codeo-open-attach-vs`, kbajpai, at `plan`, waits for `/codeo:implement`) changes the same files: proceed beside it, sequence after #379, or re-scope?
 
 The overlap check printed these lines against #379: `.devcontainer/codeo`, `templates/containers.manifest`, `templates/containers/.devcontainer/codeo`, and `glob:.devcontainer/codeo`, `glob:templates/containers.manifest`, `glob:templates/containers/.devcontainer/codeo`.
@@ -32,6 +34,8 @@ The overlap check printed these lines against #379: `.devcontainer/codeo`, `temp
 **Options:** *proceed and coordinate* (recommended: different hunks, and the manifest line has a mechanical resolution) · *sequence after #379* · *re-scope*.
 
 **Answer:**
+
+proceed and coordinate (the engineer's words: "Proceed and coordinate for all four (Q1–Q4)", 2026-12-14; recorded here at their request).
 
 ### Q3 — #381 (`fix/381-preserve-docker-desktop-cli-plugins`, kbajpai, at `plan`, waits for `/codeo:implement`) changes the same files: proceed beside it, sequence after #381, or re-scope?
 
@@ -43,6 +47,8 @@ The overlap check printed these lines against #381: `.devcontainer/codeo-serve.s
 
 **Answer:**
 
+proceed and coordinate (the engineer's words: "Proceed and coordinate for all four (Q1–Q4)", 2026-12-14; recorded here at their request).
+
 ### Q4 — #387 (`fix/387-close-remaining-gaps-codeo-track`, kbajpai, at `implement`, waits for `/codeo:qc`) changes the same file: proceed beside it, sequence after #387, or re-scope?
 
 The overlap check printed these lines against #387: `templates/containers.manifest` and `glob:templates/containers.manifest`.
@@ -52,6 +58,8 @@ The overlap check printed these lines against #387: `templates/containers.manife
 **Options:** *proceed and coordinate* (recommended: different lines) · *sequence after #387* · *re-scope*.
 
 **Answer:**
+
+proceed and coordinate (the engineer's words: "Proceed and coordinate for all four (Q1–Q4)", 2026-12-14; recorded here at their request).
 
 ## Notes
 
