@@ -195,7 +195,7 @@ cm_with_git() {
 
 # cm_calls: the docker calls the stub logged, one per line.
 # A directory under cm_mkroot counts only when a space or the line's end follows it, so $scratch (followed by /) stays.
-cm_calls() { sed -e "s#$cm_dir/tmp/[A-Za-z0-9._]*#TMPDIR#g" -e "s#$cm_mkroot/tmp\.[A-Za-z0-9._]*\( \|\$\)#TMPDIR\1#g" "$cm_dir/calls"; }
+cm_calls() { sed -e "s#$cm_dir/tmp/[A-Za-z0-9._]*#TMPDIR#g" -e "s#$cm_mkroot/tmp\.[A-Za-z0-9._]* #TMPDIR #g" -e "s#$cm_mkroot/tmp\.[A-Za-z0-9._]*\$#TMPDIR#" "$cm_dir/calls"; }
 
 # cm_sha <file>: the SHA-256 of the file with CRs removed, as the record holds it.
 cm_sha() { tr -d "\r" <"$1" >"$scratch/sha-in"; sha256_of "$scratch/sha-in"; }
