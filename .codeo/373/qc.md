@@ -18,6 +18,7 @@ Round 1 started: the sync merged `origin/main` (#366, shellcheck in CI) and the 
 **Options:** proceed and coordinate (recommended: the edits are in different entries; if #379 merges first, this branch's next sync picks it up, and the qc-verdict and close steps re-check) · sequence after #379 · re-scope.
 
 **Answer:**
+Proceed and coordinate.
 
 ## Notes
 
