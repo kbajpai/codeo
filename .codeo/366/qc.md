@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 2 graded: back to `/codeo:implement` — the merge with `main` dropped the executable bit on `codeo-track.sh` (F1). Everything else is clear; round 1 F2-F5 are still open as non-blocking.
+Round 3: back to `/codeo:implement` — `main` moved to a970720 (#367) and the branch conflicts with it in `templates/containers.manifest` (stamps 95 and 53 claimed by both sides). Round 2 F1 is fixed; round 2 F2-F6 are still open as non-blocking.
 
 ## Questions
 
@@ -96,7 +96,32 @@ Synced: `sync-main: the branch already contains origin/main` (the merge is fd552
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 3 — 2026-12-14
+
+`sync-main.sh --abort-on-conflict` exited 2 with `sync-main: conflict: templates/containers.manifest`; the merge was aborted and the tree is as before (`git status --porcelain` prints nothing). `main` moved from b830b4c to a970720 since round 2, by one commit, which is the only change on `main` to the conflicting file:
+
+- `templates/containers.manifest` — a970720 fix: use timeout, then gtimeout, then no bound across the remaining timeout-guarded scripts (#367) (#422)
+
+That commit raised the `.devcontainer/codeo` stamp 94 → 95 and the `.devcontainer/codeo-serve.sh` stamp 52 → 53, the same numbers this branch gave its own edits to those two templates (#367 is the overlap answered "proceed and coordinate" in `plan.md` Q8). Both sides now claim stamps 95 and 53 for different contents, so after the merge both templates need stamps above `main`'s, through `bash tools/man-embed.sh`, `bash scripts/containers.sh --stamp` and `bash scripts/containers.sh --force`, and `bash scripts/containers.sh --check` must pass. `git merge-tree` lists only the manifest as conflicting; the template bodies themselves merge.
+
+The pass stopped here, at step 2: no build, suite or review ran on this round's tree.
+
+| Criterion | Settled by | Verdict |
+|---|---|---|
+| `ci.yml` runs `shellcheck` on every pull request and push to `main`, and fails on warnings | — | not yet checkable — pass stopped at step 2 |
+| Every script in the configured shellcheck scope passes cleanly | — | not yet checkable — pass stopped at step 2 |
+| `ci.yml` runs a `macos-latest` portability job that passes on `main` | — | not yet checkable — pass stopped at step 2 |
+| `bash tests/run.sh` passes and `bash scripts/containers.sh --check` is green | — | not yet checkable — pass stopped at step 2 |
+
+**Findings**
+- F1 (blocking in round 2) — fixed by 7e8a691: `git diff --summary origin/main...HEAD` prints no mode change; both `codeo-track.sh` copies are 100755.
+- F2 — blocking, `/codeo:implement`'s. The branch conflicts with `main` (a970720, #367) in `templates/containers.manifest`, with the stamp collision on `codeo` (95) and `codeo-serve.sh` (53) described above. Merge `main`, restamp and re-render.
+- Round 2's non-blocking F2–F6 are unchanged and still recorded there.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-14 — graded round 1: clear · cost: codeo 1.1.1 · 54m · opus-5-5 394k in + 3.8M cached / 21k out · sonnet-5-5 40k in + 3M cached / 9k out · time: model 43m17s · tools 10m23s · network 0m00s · engineer 0m00s · idle 0m00s · wall 53m40s · on linux-x86_64
 - 2026-12-14 — graded round 2: back to /codeo:implement (F1: merge dropped exec bit on codeo-track.sh) · cost: codeo 1.1.1 · 22m · opus-5-5 326k in + 3.3M cached / 17k out · sonnet-5-5 33k in + 1.8M cached / 5k out · time: model 12m56s · tools 1m16s · network 0m00s · engineer 8m04s · idle 0m00s · wall 22m16s · on linux-x86_64
+- 2026-12-14 — round 3: stopped at step 2, conflict with main (a970720) in templates/containers.manifest; back to /codeo:implement · cost: codeo 1.1.1 · 1m · opus-5-5 293k in + 648k cached / 3k out · time: model 0m26s · tools 0m11s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m37s · on linux-x86_64
