@@ -618,3 +618,13 @@
 | `scan:366` | every item decided | scanned | 2026-12-14 |
 | `scan:367` | every item decided | scanned | 2026-12-14 |
 | `scan:381` | every item decided | scanned | 2026-12-14 |
+| `implement:379:stale-container-script-usage` | A stale ~/codeo/codeo-container.sh answers a new verb with only its usage line | filed #430 | 2026-12-14 |
+| `qc:379:macos-cancel` | The macos job is cancelled at its 30-minute limit | already #427 | 2026-12-14 |
+| `qc:379:F7` | The wiki-fingerprint 8-second timing flake | already #420 | 2026-12-14 |
+| `implement:379:task8-hand-check` | Plan Task 8, the real VS Code attach, was never run | filed #431 | 2026-12-14 |
+| `qc:379:F14-F24` | codeo open's misleading run-time notes (rebuild hint, docker inspect, CODEO_CODE, remoteUser) | filed #432 | 2026-12-14 |
+| `qc:379:F22-F28` | Documentation and help slips around codeo open | dismissed — #407 and #415 sweep these pages | 2026-12-14 |
+| `issue:430` | Tell the engineer when codeo-container.sh is out of date | backlog | 2026-12-14 |
+| `issue:431` | Run and record the real VS Code attach check | backlog | 2026-12-14 |
+| `issue:432` | Fix the misleading run-time notes of codeo open | backlog | 2026-12-14 |
+| `scan:379` | every item decided | scanned | 2026-12-14 |
