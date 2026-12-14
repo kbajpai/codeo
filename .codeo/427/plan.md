@@ -51,6 +51,7 @@ With (a) the per-pattern `mac-check: <pattern> ok` lines become one result plus 
 - (c) your Mac for the loop, as in #365 (reverses Q3): a task `Runs on: the engineer's host` running `bash tests/mac-check.sh`, then the pull request job as the final proof.
 
 **Answer:**
+(a) — write it in. Open a draft PR (gh pr create --draft) as task 1 so every push triggers the macos job and /codeo:qc grades a real run; /codeo:close will pick it up on the "first open resumed" path (I'll mark it ready for review and refresh the PR body after /codeo:close archives the dossier).
 
 ## Notes
 
