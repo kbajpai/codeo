@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 31
+# codeo-template: 32
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -397,8 +397,8 @@ cmd_add() {
     valid_port "$port" || die "bad port"
     entries=$(pool_lines) || exit 1
     need_local_key
-    local en eu ea ep
-    while read -r en eu ea ep; do
+    local en ea ep
+    while read -r en _ ea ep; do
         [[ "$en" != "$name" ]] || die "the name $name is already in the pool"
         [[ -z "$en" || "$(printf '%s' "$ea" | tr 'A-Z' 'a-z')" != "$(printf '%s' "$address" | tr 'A-Z' 'a-z')" || "$ep" != "$port" ]] || die "$address:$port is already in the pool as $en"
     done <<<"$entries"
@@ -461,8 +461,8 @@ cmd_remove() {
     need_docker
     public_key
     # Another entry on the same address and port still needs the shared key there and the host key here.
-    local shared=0 n2 u2 a2 p2
-    while read -r n2 u2 a2 p2; do
+    local shared=0 n2 a2 p2
+    while read -r n2 _ a2 p2; do
         [[ "$n2" != "$name" && "$a2" == "$a" && "$p2" == "$p" ]] && shared=1
     done <<<"$entries"
     if [[ "$shared" == 0 ]] && ! remote "$u" "$a" "$p" "deauthorize $pk_type $pk_blob" >/dev/null; then

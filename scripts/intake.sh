@@ -636,7 +636,7 @@ run_file() {
     (($# == 1)) && [[ $dir == triage || $dir == cleanup ]] || die "usage: intake.sh run-file <triage|cleanup>"
     who=$(me) || exit 1
     today=${CODEO_TODAY:-$(date -u +%F)}
-    fetch_mode=stale-ok
+    fetch_mode='stale-ok'
     from=$(tip)
     local -A seen=()
     while IFS= read -r name; do
@@ -690,7 +690,7 @@ commit() {
     local who=
     if [[ $dir == triage || $dir == cleanup ]]; then who=$(me) || exit 1; fi
 
-    fetch_mode=stale-ok
+    fetch_mode='stale-ok'
     local attempt parent new
     for ((attempt = 1; attempt <= attempts; attempt++)); do
         parent=$(tip "$base/$dir" ${drop:+"$base/$drop"})
@@ -720,7 +720,7 @@ commit() {
 
 restore() {
     local dir=${1:?dir} from path
-    fetch_mode=stale-ok
+    fetch_mode='stale-ok'
     from=$(tip)
     [[ -n $from ]] || die "no $branch branch, locally or on origin"
     git cat-file -e "$from:$base/$dir" 2>/dev/null || die "$branch has no $base/$dir"
@@ -1389,7 +1389,7 @@ lease() {
                 --tsv) tsv=1 ;;
                 *) die "usage: intake.sh lease list [--tsv]" ;;
             esac
-            fetch_mode=stale-ok
+            fetch_mode='stale-ok'
             parent=$(tip)
             if [[ -n $parent ]]; then
                 for file in $(git ls-tree --name-only "$parent" -- "$base/leases/"); do

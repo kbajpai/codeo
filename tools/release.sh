@@ -388,6 +388,7 @@ cmd_publish() {
         [[ $got == "$hash" ]] ||
             die "$path as published at $base/$tag/$path does not match SHA256SUMS; $after"
     done < <(sed 's/^\([0-9a-f]*\)  \(.*\)$/\1 \2/' "$clone/SHA256SUMS")
+    # shellcheck disable=SC2034 # read by the EXIT trap set in this function
     keep=0
     echo "release: published $tag; SHA256SUMS and every covered file match the published copies"
 }
