@@ -607,6 +607,30 @@ serve_suffix() {
     printf -- '-%s' "${sum:0:8}"
 }
 
+# devcontainer_metadata <image> <devcontainer.json> <folder>: print the devcontainer.metadata label's JSON, built from the file by
+# jq inside <image> (the host needs no jq). Exit 1 with nothing on stdout when jq fails, JSONC included.
+devcontainer_metadata() {
+    local image=$1 file=$2 folder=$3
+    docker run --rm -i --entrypoint jq "$image" -c --arg wf "$folder" '[{remoteUser: .remoteUser, workspaceFolder: $wf, customizations: {vscode: {extensions: (.customizations.vscode.extensions // []), settings: (.customizations.vscode.settings // {})}}, postAttachCommand: "bash .devcontainer/scripts/window-title.sh || true"}]' <"$file" 2>/dev/null
+}
+
+# add_metadata <name> <folder>: add the devcontainer.metadata label to the image just built, from $build_context/devcontainer.json
+# (build_context is the caller's). Any failure is one note on stderr and the build goes on without the label.
+add_metadata() {
+    local name=$1 folder=$2 json
+    if [[ ! -f "$build_context/devcontainer.json" ]]; then
+        echo "codeo-container: note: no devcontainer.metadata: no devcontainer.json in the build context; extensions and settings arrive only after a rebuild" >&2
+        return 0
+    fi
+    if ! json=$(devcontainer_metadata "codeo-dev:$name" "$build_context/devcontainer.json" "$folder") || [[ -z "$json" ]]; then
+        echo "codeo-container: note: no devcontainer.metadata: jq could not read devcontainer.json; extensions and settings arrive only after a rebuild" >&2
+        return 0
+    fi
+    if ! printf 'FROM codeo-dev:%s\n' "$name" | docker build -t "codeo-dev:$name" --label "devcontainer.metadata=$json" - >/dev/null 2>&1; then
+        echo "codeo-container: note: no devcontainer.metadata: the label build failed; extensions and settings arrive only after a rebuild" >&2
+    fi
+}
+
 # ensure_container <name> <suffix> <ref> <rebuild:0|1> <fresh_only:0|1> <yes:0|1> <state>: leave the container <name>
 # (found by resolve_name for <suffix>, home or an issue number; <state> is what it found) running, creating it
 # (and its image) when missing. --rebuild builds the new image and checks the volume first, then removes the old
@@ -660,6 +684,7 @@ ensure_container() {
         else
             { docker build -t "codeo-dev:$name" --label "codeo.ref=$label_ref" --label "codeo.owner=$owner" --label "codeo.repo=$(repo_id)" "$build_context" 2>&1 1>&3 | redact_stream >&2; } 3>&1 || rc=$?
         fi
+        if [[ "$rc" -eq 0 ]]; then add_metadata "$name" "/workspaces/codeo-$suffix"; fi
         cleanup_export
         if [[ "$rc" -ne 0 ]]; then exit "$rc"; fi
         echo "codeo-container: $(short_record "$label_ref" "${label_sha:-unknown}")" >&2
