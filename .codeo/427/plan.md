@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Explored; the cause of each failure is read from the four `macos` job logs on `main` (see `## Notes`). Nothing is drafted. Q1-Q4 are answered and the plan is drafted (`.codeo/427/plan-draft.md`, uncommitted). Q5 is answered (proceed and coordinate with #405 on `tests/cmd-mode.test.sh`); the draft is presented for approval.
+Explored; the cause of each failure is read from the four `macos` job logs on `main` (see `## Notes`). Nothing is drafted. Q1-Q4 are answered and the plan is drafted (`.codeo/427/plan-draft.md`, uncommitted). The plan is approved and written (`docs/plans/2026-12-14-fix-red-macos-ci-job-427.md`, unstaged). Q6 is open: `overlap.sh` still prints #405 `glob:tests/cmd-mode.test.sh` because Q5 did not quote that token; it asks to confirm Q5's answer. Then the hand-off is written.
 
 ## Questions
 
@@ -61,6 +61,13 @@ With (a) the per-pattern `mac-check: <pattern> ok` lines become one result plus 
 **Answer:**
 Proceed & Coordinate
 
+### Q6 — Confirm Q5 for the overlap `overlap.sh` printed: #405, `glob:tests/cmd-mode.test.sh`
+
+**Why it matters:** `overlap.sh` only counts an overlap as already raised when a question quotes both the other issue and the token it prints, and Q5 named the file without the `glob:` prefix, so the check still reports the pair. It is the same overlap as Q5: #405 (`feat/405-make-codeo-home-single-home`, assignee kbajpai, step `init`, working) lists `tests/cmd-mode.test.sh` in its footprint, and this plan edits that file. Your Q5 answer was *proceed and coordinate*; confirming it here lets the footprint's `sequenced:` line stand as written (`beside #405 — tests/cmd-mode.test.sh (Q5)`, to read `(Q5, Q6)`) and the hand-off be written, with no change to the plan.
+**Options:** *proceed and coordinate* (recommended, as at Q5) · *sequence after #405* · *re-scope*.
+
+**Answer:**
+
 ## Notes
 
 - Evidence, from the `macos` job logs of CI runs 49220957513 (`35e07b3`, failed 17m38s), 49275722033 (`99749b5`, cancelled at 30m), 49308782576 (`80595bb`, failed 19m26s), 49323078286 (`421fced`, cancelled at 30m, still in `release`):
@@ -79,7 +86,7 @@ Proceed & Coordinate
 files:      tests/run.sh, tests/run.test.sh, tests/mac-check.sh, tests/ci-workflow.test.sh, tests/portable-helpers.sh, tests/portable-time.test.sh, tests/gnu-free.test.sh, tests/cmd-mode.test.sh, tests/serve.test.sh, tests/serve-portable.test.sh, CONTRIBUTING.md, changelog.d/427.md, docs/plans/2026-12-14-fix-red-macos-ci-job-427.md
 wiki:       none
 exclusive:  none
-sequenced:  beside #405 — tests/cmd-mode.test.sh (Q5)
+sequenced:  beside #405 — tests/cmd-mode.test.sh (Q5, Q6)
 ```
 
 ## Outcome
@@ -91,3 +98,4 @@ _Pending — written at the hand-off._
 - 2026-12-14 — Q1-Q3 raised · cost: codeo 1.1.1 · 3m · fable-5-2 129k in + 1.4M cached / 16k out · time: model 2m44s · tools 0m27s · network 0m00s · engineer 0m00s · idle 0m00s · wall 3m11s · on linux-x86_64
 - 2026-12-14 — Q1-Q3 answered, Q4 raised · cost: codeo 1.1.1 · 7m · fable-5-2 133k in + 1.5M cached / 17k out · sonnet-5-5 140k in + 464k cached / 8k out · time: model 5m11s · tools 0m38s · network 0m00s · engineer 1m32s · idle 0m00s · wall 7m21s · on linux-x86_64
 - 2026-12-14 — Q4 answered, draft written, Q5 raised · cost: codeo 1.1.1 · 103m · fable-5-2 133k in + 1.5M cached / 17k out · sonnet-5-5 331k in + 1.7M cached / 33k out · time: model 7m36s · tools 0m52s · network 0m00s · engineer 94m14s · idle 0m00s · wall 102m42s · on linux-x86_64
+- 2026-12-14 — plan approved and written; Q6 raised (overlap #405 glob:tests/cmd-mode.test.sh) · cost: codeo 1.1.1 · 111m · fable-5-2 133k in + 1.5M cached / 17k out · sonnet-5-5 340k in + 2.7M cached / 40k out · time: model 8m17s · tools 1m02s · network 0m00s · engineer 101m50s · idle 0m00s · wall 111m09s · on linux-x86_64
