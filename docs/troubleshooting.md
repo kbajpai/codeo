@@ -161,15 +161,21 @@ Another `lock: TODO` line, specific to a container lock, is `--sandbox needs a n
 
 **A `codeo go` whose headless init or verify failed.** `codeo go` prints `codeo: go: init: <reason>` or `codeo: go: verify: <reason>`, then the run's result text.
 
-- **Symptom.** `go: init:` says the run did not succeed or was denied permission, and `go: home:` says `jq` or `claude` is not installed; `go: verify:` says the run pushed no branch holding `.codeo/<N>/init.md`, or that several branches hold it.
-- **Cause.** Either `jq` or `claude` is not installed, and `codeo go` stops at the `home` step before it writes to the board or starts the headless run (but a host without `jq` rarely reaches that line: with `CODEO_ROOT` unset, `codeo go` and `codeo done` meet `codeo-root: no installed codeo@codeo … install it or set CODEO_ROOT` first, because the plugin registry cannot be read without `jq`, and on a `<codename>-home` clone whose codename could not be read they stop even earlier, with `is not a codeo home checkout`; install `jq` and run the command again); or the headless `/codeo:init #<N> --approved` stopped before it pushed the branch: a question in `init.md`, a closed issue, another assignee or a failed script still stops it, because nobody can answer a headless run.
-- **Fix.** Read the result text under the line, then run `/codeo:init #<N>` in the home clone and answer what it asks, or install `jq` and `claude`. For several branches, run `codeo issue <N> <branch>` with the one you mean.
+- **Symptom.** `go: init:` says the run did not succeed or was denied permission, and `go: home:` says `jq` is not installed or `claude` is not installed in the home container; `go: verify:` says the run pushed no branch holding `.codeo/<N>/init.md`, or that several branches hold it.
+- **Cause.** Either `jq` is not installed on the host or `claude` is not installed in the home container, and `codeo go` stops at the `home` step before it reads the board or starts the headless run (but a host without `jq` rarely reaches that line: with `CODEO_ROOT` unset, `codeo go` and `codeo done` meet `codeo-root: no installed codeo@codeo … install it or set CODEO_ROOT` first, because the plugin registry cannot be read without `jq`, and on a `<codename>-home` clone whose codename could not be read they stop even earlier, with `is not a codeo home checkout`; install `jq` and run the command again); or the headless `/codeo:init #<N> --approved` stopped before it pushed the branch: the home container's `claude` is signed out, a question is open in `init.md`, the issue is closed, another assignee holds it or a script failed, because nobody can answer a headless run. When the home is a container and the run fails, `go` adds `if claude is signed out, sign in with codeo shell home`.
+- **Fix.** Read the result text under the line, then run `/codeo:init #<N>` in the home container (`codeo shell home`) and answer what it asks, or install `jq`. When `claude` is signed out, run `codeo shell home`, then `claude`, and sign in; when it is missing, run `codeo home --rebuild`. For several branches, run `codeo issue <N> <branch>` with the one you mean.
 
 **A `codeo go` that stopped at the card.** This applies when the project has a board.
 
-- **Symptom.** `codeo go <N>` prints `the card of #<N> is <status>, not Ready or Backlog; nothing started`, or `could not read the card of #<N>`.
-- **Cause.** `codeo go` starts only an issue whose card is in Ready, and it moves a card in Backlog, unset or off the board to Ready first. Any other column stops it, and so does a board script that fails.
-- **Fix.** For the first, move the card to Backlog or Ready by hand, or run `/codeo:triage`, then run `codeo go <N>` again. For the second, read the rest of the line, and see "A card that is not Ready" below for a refused token.
+- **Symptom.** `codeo go <N>` prints `the card of #<N> is <state>, not Ready; nothing started`, or `could not read the card of #<N>`.
+- **Cause.** `go` starts only Ready issues; it never moves a card. A card in any other column, off the board (`not on the board`) or with no status (`without a status`) stops it, and so does a board script that fails.
+- **Fix.** For the first, run `/codeo:triage` and mark it Ready, then run `codeo go <N>` again. For the second, read the rest of the line, and see "A card that is not Ready" below for a refused token.
+
+**A `codeo go` or `codeo done` that found no home.** `codeo go <N>` and `codeo done <N>` run in the home container.
+
+- **Symptom.** `codeo go` prints `codeo: go: home: no home container and no home checkout: run codeo home, sign in to claude in it with codeo shell home, then run this again`; `codeo done` prints the same line starting `codeo: done:`.
+- **Cause.** No container named `codeo-<owner>-home` (or the legacy `codeo-home`) is listed by `docker ps -a`, `CODEO_HOME_CLONE` is not set, and the current directory is not a home checkout. A `docker` that is missing or does not answer counts as no container.
+- **Fix.** Run `codeo home` to make the home container, then `codeo shell home` and `claude` to sign in, and run the command again. To work in a home clone instead, set `CODEO_HOME_CLONE` to it, or run the command inside it.
 
 **A card that is not Ready.** This applies when the project has a board.
 

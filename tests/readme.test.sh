@@ -518,6 +518,18 @@ grep -qF 'The assignees are re-read before the claim push and you are added to t
 
 grep -qF 'releases the issue'"'"'s `codeo-claim/<N>` branch with `claim.sh --release` on a merge and an abandon, never on a stash' "$repo/docs/first-workflow.md" || fail readme-close-claim "docs/first-workflow.md close walk-through does not name the claim branch release"
 
+# home-container: the one-command section of .devcontainer/README.md says go and done run in the home container, Ready only.
+one_cmd=$(awk '/^### Starting and finishing an issue with one command$/ {on=1; next} /^##+ / {on=0} on' .devcontainer/README.md)
+for w in 'codeo-<owner>-home' 'CODEO_LAUNCH' 'host:' 'leases' 'not <Ready>; nothing started' 'CODEO_HOME_CLONE'; do
+    grep -qF -- "$w" <<<"$one_cmd" || fail home-container "the one-command section of .devcontainer/README.md does not name $w"
+done
+! grep -qF 'moved to Ready' <<<"$one_cmd" || fail home-container "the one-command section of .devcontainer/README.md still says a card is moved to Ready"
+grep -qF 'not Ready; nothing started' docs/troubleshooting.md || fail home-container "docs/troubleshooting.md does not say not Ready; nothing started"
+! grep -qF 'not Ready or Backlog' docs/troubleshooting.md || fail home-container "docs/troubleshooting.md still says not Ready or Backlog"
+grep -qF 'no home container and no home checkout' docs/troubleshooting.md || fail home-container "docs/troubleshooting.md has no entry for no home container and no home checkout"
+! grep -qF 'run from the home clone' docs/setting-up.md || fail home-container "docs/setting-up.md still says go and done run from the home clone"
+! grep -qF 'go <N>` starts issue N from the home clone' docs/setting-up.md || fail home-container "docs/setting-up.md still starts issue N from the home clone"
+
 if [[ $failed -ne 0 ]]; then
     exit 1
 fi
