@@ -61,7 +61,14 @@ case "$1" in
             inspect) cat "$SERVE_CTL/context_host" 2>/dev/null || echo "unix:///run/user/1000/docker.sock" ;;
         esac
         ;;
-    info) cat "$SERVE_CTL/os" 2>/dev/null || echo "Ubuntu 24.04" ;;
+    info)
+        if [[ -f "$SERVE_CTL/docker_info_rc" ]]; then
+            cat "$SERVE_CTL/docker_info_err" >&2 2>/dev/null || true
+            exit "$(cat "$SERVE_CTL/docker_info_rc")"
+        fi
+        cat "$SERVE_CTL/os" 2>/dev/null || echo "Ubuntu 24.04"
+        ;;
+    buildx) exit "$(cat "$SERVE_CTL/buildx_rc" 2>/dev/null || echo 0)" ;;
     inspect)
         # An owner label read: the content of $SERVE_CTL/label (none: an empty label). $SERVE_CTL/only names the one
         # container that exists; without it the state answers for whatever name is asked.
@@ -755,6 +762,136 @@ t_check_reports_a_second_codeo_serve_line_on_a_controller() {
     [[ "$(snap)" == "$before" ]] || fail "check changed a file"
 }
 
+# conf_set <key> <value>: replace (or add) one line of the scratch serve.conf, leaving the others as install wrote them.
+conf_set() {
+    local c="$scratch/ihome/serve.conf"
+    { grep -v "^$1=" "$c" || true; printf '%s=%s\n' "$1" "$2"; } >"$c.new"
+    mv "$c.new" "$c"
+}
+
+# docker_in_system_path: succeed when a docker is found on the four system directories of the imitated service PATH.
+docker_in_system_path() {
+    PATH=/usr/bin:/bin:/usr/sbin:/sbin command -v docker >/dev/null 2>&1
+}
+
+t_check_docker_answers_under_the_recorded_environment() {
+    inst_reset
+    inst install
+    conf_set path "$scratch/bin"
+    conf_set docker_host unix:///h/d.sock
+    conf_set docker_config /h/docker-config
+    inst check
+    [[ "$rc" == 0 ]] || fail "rc=$rc out=$out err=$err"
+    [[ "$out" == *$'\nserve.conf: present\ndocker: answers\n'* ]] || fail "no docker line: $out"
+    [[ "$(grep -A1 '^docker info$' "$calls")" == *"docker_env HOST=unix:///h/d.sock CONFIG=/h/docker-config PATH=$scratch/bin" ]] || fail "docker info ran under: $(<"$calls")"
+}
+
+t_check_docker_does_not_use_the_terminals_path() {
+    if docker_in_system_path; then return 0; fi
+    inst_reset
+    inst install
+    conf_set path /nonexistent-codeo-dir
+    inst check
+    [[ "$rc" == 1 ]] || fail "rc=$rc out=$out"
+    [[ "$out" == *$'\n'"docker: not found on the service's PATH (/nonexistent-codeo-dir:/usr/bin:/bin:/usr/sbin:/sbin); run codeo serve install"$'\n'* ]] || fail "out=$out"
+}
+
+t_check_docker_stopped_fails_with_its_message() {
+    inst_reset
+    inst install
+    echo 1 >"$SERVE_CTL/docker_info_rc"
+    echo "Cannot connect to the Docker daemon" >"$SERVE_CTL/docker_info_err"
+    inst check
+    rm -f "$SERVE_CTL/docker_info_rc" "$SERVE_CTL/docker_info_err"
+    [[ "$rc" == 1 ]] || fail "rc=$rc out=$out"
+    [[ "$out" == *$'\ndocker: Docker does not answer under the PATH, DOCKER_HOST and DOCKER_CONFIG serve.conf records: Cannot connect to the Docker daemon; start Docker Desktop (or the engine) and run codeo serve check again\n'* ]] || fail "out=$out"
+}
+
+t_check_docker_timeout_says_20_seconds() {
+    inst_reset
+    inst install
+    local d="$scratch/tmo" log="$scratch/tmo.log"
+    rm -rf "$d" "$log"
+    mkdir -p "$d"
+    ln -s "$repo/tests/fixtures/stub-timeout.sh" "$d/timeout"
+    PATH="$d:$PATH" TIMEOUT_STUB_EXIT=124 TIMEOUT_STUB_LOG="$log" inst check
+    [[ "$rc" == 1 ]] || fail "rc=$rc out=$out"
+    [[ "$out" == *$'\ndocker: Docker did not answer in 20 s; start Docker Desktop (or the engine) and run codeo serve check again\n'* ]] || fail "out=$out"
+    [[ "$(<"$log")" == "timeout 20 $scratch/bin/docker info" ]] || fail "bound log: $(cat "$log")"
+}
+
+t_check_docker_bound_falls_back_to_gtimeout_then_none() {
+    inst_reset
+    inst install
+    local d="$scratch/gtmo" log="$scratch/gtmo.log" nt="$scratch/notimeout" pw
+    rm -rf "$d" "$log" "$nt"
+    # shellcheck source=fixtures/path-without.sh
+    source "$repo/tests/fixtures/path-without.sh"
+    pw=$(path_without "$nt" timeout gtimeout)
+    mkdir -p "$d"
+    ln -s "$repo/tests/fixtures/stub-timeout.sh" "$d/gtimeout"
+    PATH="$d:$pw" TIMEOUT_STUB_EXIT=124 TIMEOUT_STUB_LOG="$log" inst check
+    [[ "$rc" == 1 && "$out" == *"did not answer in 20 s"* ]] || fail "gtimeout: rc=$rc out=$out"
+    [[ "$(<"$log")" == "gtimeout 20 "* ]] || fail "gtimeout log: $(cat "$log")"
+    PATH="$pw" inst check
+    [[ "$rc" == 0 && "$out" == *$'\ndocker: answers\n'* ]] || fail "neither: rc=$rc out=$out"
+}
+
+t_check_macos_buildx_missing_fails_and_names_install() {
+    inst_reset
+    echo Darwin >"$SERVE_CTL/uname"
+    inst install
+    mkdir -p "$scratch/ghcfg"
+    printf 'github.com:\n    oauth_token: gho_stub\n' >"$scratch/ghcfg/hosts.yml"
+    echo 1 >"$SERVE_CTL/buildx_rc"
+    local before
+    before=$(<"$scratch/ihome/docker-config/config.json")
+    GH_CONFIG_DIR="$scratch/ghcfg" inst check
+    rm -f "$SERVE_CTL/uname" "$SERVE_CTL/buildx_rc"
+    [[ "$rc" == 1 ]] || fail "rc=$rc out=$out"
+    [[ "$out" == *$'\ndocker: answers\n'"docker buildx: not found under the service's Docker config ($scratch/ihome/docker-config); run codeo serve install"$'\n'* ]] || fail "out=$out"
+    [[ "$(<"$scratch/ihome/docker-config/config.json")" == "$before" ]] || fail "check rewrote the config"
+}
+
+t_check_macos_buildx_found() {
+    inst_reset
+    echo Darwin >"$SERVE_CTL/uname"
+    inst install
+    inst check
+    rm -f "$SERVE_CTL/uname"
+    [[ "$out" == *$'\ndocker: answers\ndocker buildx: found\n'* ]] || fail "out=$out"
+    grep -qx 'docker buildx version' "$calls" || fail "no buildx call: $(<"$calls")"
+}
+
+t_check_linux_never_probes_buildx() {
+    inst_reset
+    inst install
+    inst check
+    [[ "$out" == *$'\ndocker: answers\n'* ]] || fail "out=$out"
+    if grep -q '^docker buildx' "$calls"; then fail "probed buildx: $(<"$calls")"; fi
+}
+
+t_check_worker_runs_the_docker_probe_with_its_own_fix() {
+    worker_fixture box1 AAAAPOOLKEY1
+    echo 1 >"$SERVE_CTL/docker_info_rc"
+    echo "Cannot connect to the Docker daemon" >"$SERVE_CTL/docker_info_err"
+    inst check
+    rm -f "$SERVE_CTL/docker_info_rc" "$SERVE_CTL/docker_info_err"
+    [[ "$rc" == 1 && "$out" == *$'\ndocker: Docker does not answer'* ]] || fail "rc=$rc out=$out"
+    if grep -q -e 'docker volume' -e 'docker run' -e 'docker inspect' "$calls"; then fail "worker used docker: $(<"$calls")"; fi
+    if docker_in_system_path; then return 0; fi
+    conf_set path /nonexistent-codeo-dir
+    inst check
+    [[ "$rc" == 1 && "$out" == *"docker: not found on the service's PATH ("*"); run codeo serve uninstall here, then codeo serve remove box1 and codeo serve add on the controller" ]] || fail "rc=$rc out=$out"
+}
+
+t_check_without_serve_conf_skips_the_docker_probe() {
+    inst_reset
+    inst check
+    [[ "$out" != *"docker:"* ]] || fail "out=$out"
+    if grep -q '^docker info' "$calls"; then fail "ran docker info: $(<"$calls")"; fi
+}
+
 t_install_writes_one_restricted_line() {
     inst_reset
     inst install
@@ -998,7 +1135,7 @@ t_check_reports_missing_parts() {
     inst install
     inst check
     [[ "$rc" == 0 ]] || fail "installed: rc=$rc out=$out"
-    [[ "$out" == $'platform: linux\nrole: controller\nauthorized_keys line: present\nserve.conf: present\nvolume codeo-serve-tester'"$vsuf"$': present\nhome container: not found' ]] || fail "installed: $out"
+    [[ "$out" == $'platform: linux\nrole: controller\nauthorized_keys line: present\nserve.conf: present\ndocker: answers\nvolume codeo-serve-tester'"$vsuf"$': present\nhome container: not found' ]] || fail "installed: $out"
     rm "$SERVE_CTL/volume"
     inst check
     [[ "$rc" == 1 && "$out" == *"volume codeo-serve-tester$vsuf: missing"$'\n'"home container: not found" ]] || fail "no volume: rc=$rc out=$out"
@@ -1580,7 +1717,7 @@ t_authorize_refuses_a_different_login() {
 # worker_fixture <name> <blob>: a host that is a worker: serve.conf with owner, name and role=worker, and the one key line authorize writes.
 worker_fixture() {
     inst_reset
-    printf 'owner=tester\nname=%s\nrole=worker\n' "$1" >"$scratch/ihome/serve.conf"
+    printf 'owner=tester\nname=%s\nrole=worker\npath=%s\n' "$1" "$scratch/bin" >"$scratch/ihome/serve.conf"
     mkdir -p "$scratch/ssh"
     printf 'restrict,command="CODEO_SERVE_HOME=%s bash %s request" ssh-ed25519 %s codeo-serve\n' "$scratch/ihome" "$serve" "$2" >"$scratch/ssh/authorized_keys"
 }
@@ -2294,6 +2431,16 @@ cases=(
     t_request_applies_recorded_path_and_docker_env
     t_conf_values_with_bad_characters_are_refused
     t_check_prints_platform
+    t_check_docker_answers_under_the_recorded_environment
+    t_check_docker_does_not_use_the_terminals_path
+    t_check_docker_stopped_fails_with_its_message
+    t_check_docker_timeout_says_20_seconds
+    t_check_docker_bound_falls_back_to_gtimeout_then_none
+    t_check_macos_buildx_missing_fails_and_names_install
+    t_check_macos_buildx_found
+    t_check_linux_never_probes_buildx
+    t_check_worker_runs_the_docker_probe_with_its_own_fix
+    t_check_without_serve_conf_skips_the_docker_probe
     t_install_writes_one_restricted_line
     t_default_home_keeps_the_volume_name
     t_a_second_codeo_home_gets_its_own_volume

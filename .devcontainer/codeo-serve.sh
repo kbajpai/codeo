@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 53
+# codeo-template: 54
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -1072,12 +1072,79 @@ cmd_uninstall() {
     echo "serve: uninstalled"
 }
 
+# service_path: the PATH sshd gives the service: serve.conf's path= ahead of the four system directories (just those when
+# path= is absent or unusable). Prints it.
+service_path() {
+    local p
+    p=$(conf_value path)
+    p=${p//$'\r'/}
+    if [[ -n "$p" ]] && valid_conf_path "$p"; then printf '%s:/usr/bin:/bin:/usr/sbin:/sbin\n' "$p"; else printf '/usr/bin:/bin:/usr/sbin:/sbin\n'; fi
+}
+
+# service_docker <docker args...>: run docker as the service would under sshd: the absolute docker found on service_path, in a
+# subshell with that PATH, DOCKER_HOST and DOCKER_CONFIG from serve.conf only and nothing else from the terminal, bounded by 20 s
+# through timeout or gtimeout (found on the terminal's PATH, absolute) when there is one. Returns docker's status, 124 or 137 when
+# the bound struck, 127 when there is no docker; stdout and stderr are the caller's.
+service_docker() {
+    local bound="" sp
+    sp=$(service_path)
+    bound=$(command -v timeout 2>/dev/null || command -v gtimeout 2>/dev/null) || bound=""
+    [[ "$bound" == /* ]] || bound=""
+    (
+        local v d
+        PATH=$sp
+        unset DOCKER_HOST DOCKER_CONFIG
+        v=$(conf_value docker_host)
+        v=${v//$'\r'/}
+        if [[ -n "$v" ]] && valid_conf_setting "$v"; then export DOCKER_HOST=$v; fi
+        v=$(conf_value docker_config)
+        v=${v//$'\r'/}
+        if [[ -n "$v" ]] && valid_conf_setting "$v"; then export DOCKER_CONFIG=$v; fi
+        d=$(command -v docker 2>/dev/null) || exit 127
+        [[ "$d" == /* ]] || exit 127
+        if [[ -n "$bound" ]]; then exec "$bound" 20 "$d" "$@"; fi
+        exec "$d" "$@"
+    )
+}
+
+# check_docker <fix>: print the docker: line (and, on macOS once docker answered, the docker buildx: line) for the service's
+# environment; return 1 when any is a failure. <fix> is the advice that names the way out. Writes nothing.
+check_docker() {
+    local fix=$1 errs rc=0 line last="" cfg
+    errs=$(service_docker info 2>&1 >/dev/null) || rc=$?
+    if [[ "$rc" == 127 ]]; then
+        echo "docker: not found on the service's PATH ($(service_path)); $fix"
+        return 1
+    elif [[ "$rc" == 124 || "$rc" == 137 ]]; then
+        echo "docker: Docker did not answer in 20 s; start Docker Desktop (or the engine) and run codeo serve check again"
+        return 1
+    elif [[ "$rc" != 0 ]]; then
+        while IFS= read -r line || [[ -n "$line" ]]; do
+            line=${line//$'\r'/}
+            [[ -z "${line//[[:space:]]/}" ]] || last=$line
+        done <<<"$errs"
+        echo "docker: Docker does not answer under the PATH, DOCKER_HOST and DOCKER_CONFIG serve.conf records: ${last:-no output}; start Docker Desktop (or the engine) and run codeo serve check again"
+        return 1
+    fi
+    echo "docker: answers"
+    if [[ "$host_platform" == macos ]]; then
+        if service_docker buildx version >/dev/null 2>&1; then
+            echo "docker buildx: found"
+        else
+            cfg=$(conf_value docker_config)
+            echo "docker buildx: not found under the service's Docker config (${cfg:-unset}); $fix"
+            return 1
+        fi
+    fi
+    return 0
+}
+
 # cmd_check: print one line per part and succeed only when all are present.
 cmd_check() {
     need_platform
     caller_login=$(owner_raw) || exit 1
     init_names
-    local ok=0 conf role n="" lines
+    local ok=0 conf role n="" lines fix="run codeo serve install" nofix="run codeo serve install"
     conf="$(serve_home)/serve.conf"
     role=$(machine_role)
     echo "platform: $host_platform"
@@ -1099,7 +1166,7 @@ cmd_check() {
         ok=1
     fi
     if [[ -f "$conf" ]]; then
-        local recorded gh_login fix="run codeo serve install" nofix="run codeo serve install"
+        local recorded gh_login
         if [[ "$role" == worker ]]; then
             fix="run codeo serve uninstall here, then codeo serve remove ${n:-<name>} and codeo serve add on the controller"
             nofix="run codeo serve remove ${n:-<name>}, then codeo serve add, on the controller"
@@ -1117,6 +1184,7 @@ cmd_check() {
             echo "serve.conf login: records $recorded but gh says $gh_login; $fix"
             ok=1
         fi
+        check_docker "$fix" || ok=1
     fi
     if [[ "$role" == worker ]]; then return "$ok"; fi
     if command -v docker >/dev/null 2>&1 && has_volume; then echo "volume $serve_volume: present"; else echo "volume $serve_volume: missing"; ok=1; fi
