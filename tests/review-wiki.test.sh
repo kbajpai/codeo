@@ -12,7 +12,9 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 XDG_CONFIG_HOME="$scratch/xdg"
 export HOME="$scratch/home"
-mkdir -p "$HOME"
+# The exit-14 runs keep a diagnostic log in TMPDIR: keep them out of the machine's own.
+export TMPDIR="$scratch/tmp"
+mkdir -p "$HOME" "$TMPDIR"
 
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 script="$plugin_root/scripts/review.sh"

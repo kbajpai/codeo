@@ -417,16 +417,21 @@ unusable_detail() {
     echo "${text:0:300}"
 }
 
-# log_stream <file>: the file redacted, then cut at 65536 bytes, with the count of bytes cut.
+# log_stream <file>: the file redacted, then cut at 65536 bytes, with the count of bytes cut. Fails when any step fails.
 log_stream() {
     local red total
+    local -a st
     red=$(redact_text < "$1") || return 1
-    total=$(printf '%s' "$red" | wc -c | tr -d ' ')
+    total=$(printf '%s' "$red" | wc -c | tr -d ' ') || return 1
     printf '%s' "$red" | head -c 65536
-    printf '\n'
+    st=("${PIPESTATUS[@]}")
+    # printf may be ended by head's early close (141) on a long stream; any other failure counts.
+    [[ ${st[1]} -eq 0 && (${st[0]} -eq 0 || ${st[0]} -eq 141) ]] || return 1
+    printf '\n' || return 1
     if [[ $total -gt 65536 ]]; then
-        printf '[cut: %s more bytes]\n' "$((total - 65536))"
+        printf '[cut: %s more bytes]\n' "$((total - 65536))" || return 1
     fi
+    return 0
 }
 
 # write_unusable_log <exit-code> <point> <detail> <stdout-file> <stderr-file>: keeps agy's two streams, redacted and each
@@ -441,14 +446,14 @@ write_unusable_log() {
     }
     if why=$(
         {
-            printf 'codeo agy diagnostic log — %s — point %s — agy exit %s\n' "$(date -u '+%Y-%m-%d %H:%M:%SZ')" "$point" "$rc"
-            printf 'cause: %s\n' "$detail"
-            printf 'The text below is redacted, and each stream is cut at 65536 bytes.\n'
-            printf '== stdout ==\n'
-            log_stream "$4"
-            printf '== stderr ==\n'
-            log_stream "$5"
-        } 2>&1 > "$path"
+            printf 'codeo agy diagnostic log — %s — point %s — agy exit %s\n' "$(date -u '+%Y-%m-%d %H:%M:%SZ')" "$point" "$rc" &&
+                printf 'cause: %s\n' "$detail" &&
+                printf 'The text below is redacted, and each stream is cut at 65536 bytes.\n' &&
+                printf '== stdout ==\n' &&
+                log_stream "$4" &&
+                printf '== stderr ==\n' &&
+                log_stream "$5"
+        } 2>&1 > "$path" || { echo "a step failed writing the log"; exit 1; }
     ); then
         echo "$path"
     else
