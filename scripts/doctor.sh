@@ -13,7 +13,7 @@
 # Each row is ok, unverified (the check could not prove anything; printed as `ok` in plain text, so the exit status is
 # untouched, and marked ⚠️ in the --markdown table, where ok is ✅ and fail is ❌) or fail.
 #
-# Checks: config, schema, plugin-pin (the running plugin against plugin.ref), plugin-allow (the pin against the default branch's allow-list), codename, config-keys (every key in the config against lib/config-keys.tsv), gh-auth, gh-scopes, board, priority-labels (only when issue.priority is true), ruleset, ruleset-base, ruleset-review, ruleset-bypass, ruleset-branches, ruleset-tags (judged only when plugin.repo names this repository), suites, tools (only in a dev container, and only when the config lists tools), deps, overlays, superpowers, agy (only when the configured review.agy.command is found or any review.agy.* key is set; informational, always ok: installed or not, signed in or not verified, the model, a warning for a Claude model), wiki (only when wiki.publish is true; informational, always ok: whether the wiki repository answers, from wiki.sh status), containers (only when the project has .devcontainer/ or .sbx/ scripts; tells files older, locally edited, newer than the plugin's templates, or missing), image (inside a container, whether the image was built from the Dockerfile in the clone).
+# Checks: config, schema, plugin-pin (the running plugin against plugin.ref), plugin-allow (the pin against the default branch's allow-list), codename, config-keys (every key in the config against lib/config-keys.tsv), gh-auth, gh-scopes, board, priority-labels (only when issue.priority is true), ruleset, ruleset-base, ruleset-review, ruleset-bypass, ruleset-branches, ruleset-tags (judged only when plugin.repo names this repository), suites, tools (only in a dev container, and only when the config lists tools), deps, git-identity (user.name and user.email, as git sees them in the project), overlays, superpowers, agy (only when the configured review.agy.command is found or any review.agy.* key is set; informational, always ok: installed or not, signed in or not verified, the model, a warning for a Claude model), wiki (only when wiki.publish is true; informational, always ok: whether the wiki repository answers, from wiki.sh status), containers (only when the project has .devcontainer/ or .sbx/ scripts; tells files older, locally edited, newer than the plugin's templates, or missing), image (inside a container, whether the image was built from the Dockerfile in the clone).
 # Every GitHub read is `gh api` except the board check's `gh project view`, which is GraphQL-backed; nothing uses the
 # GraphQL-backed `gh issue|pr|run`.
 # The ruleset check reads the effective rules for the base branch from
@@ -748,6 +748,22 @@ if [[ ${#missing[@]} -eq 0 ]]; then
     report ok deps "jq, git, bash $BASH_VERSION"
 else
     report fail deps "missing: ${missing[*]}"
+fi
+
+# git-identity: every dossier commit needs user.name and user.email; read where the project's commits are made.
+# Independent of the config, so it prints even when the config is unusable.
+gi_git=(git)
+[[ -z ${CODEO_PROJECT_ROOT:-} ]] || gi_git=(git -C "$CODEO_PROJECT_ROOT")
+gi_name=$("${gi_git[@]}" config user.name 2>/dev/null || true)
+gi_email=$("${gi_git[@]}" config user.email 2>/dev/null || true)
+gi_missing=()
+[[ -n $gi_name ]] || gi_missing+=('user.name is not set; run: git config --global user.name "Your Name"')
+[[ -n $gi_email ]] || gi_missing+=('user.email is not set; run: git config --global user.email "you@example.com"')
+if [[ ${#gi_missing[@]} -eq 0 ]]; then
+    report ok git-identity "$gi_name <$gi_email>"
+else
+    gi_detail=$(printf '%s; ' "${gi_missing[@]}")
+    report fail git-identity "${gi_detail%; }"
 fi
 
 # overlays: every "## <name>" in $CODEO_STATE_DIR/overlays/<skill>.md must be a registered

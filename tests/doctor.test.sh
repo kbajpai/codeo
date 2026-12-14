@@ -13,6 +13,8 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export HOME="$work/home"
 mkdir -p "$HOME" "$work/bin" "$work/repo/.codeo"
+git config --global user.name tester
+git config --global user.email tester@example.com
 git init -q "$work/repo"
 cd "$work/repo"
 
@@ -298,10 +300,10 @@ doctor_agy_absent_prints_nothing() {
     echo "$healthy" > .codeo/config.json
     run
     ! grep -q '^[a-z]* agy:' <<<"$out" || fail "agy printed though absent and unconfigured: $out"
-    [[ $(grep -c '^ok ' <<<"$out") -eq 20 ]] || fail "expected twenty ok lines: $out"
+    [[ $(grep -c '^ok ' <<<"$out") -eq 21 ]] || fail "expected twenty-one ok lines: $out"
     run --markdown
     local order; order=$(sed -n '3,$p' <<<"$out" | cut -d'|' -f2 | tr -d ' ' | paste -sd, -)
-    [[ $order == config,schema,plugin-pin,plugin-allow,codename,config-keys,gh-auth,gh-scopes,board,ruleset,ruleset-base,ruleset-review,ruleset-bypass,ruleset-branches,ruleset-tags,ruleset-claims,suites,deps,overlays,superpowers ]] || fail "wrong order: $order"
+    [[ $order == config,schema,plugin-pin,plugin-allow,codename,config-keys,gh-auth,gh-scopes,board,ruleset,ruleset-base,ruleset-review,ruleset-bypass,ruleset-branches,ruleset-tags,ruleset-claims,suites,deps,git-identity,overlays,superpowers ]] || fail "wrong order: $order"
 }
 
 doctor_agy_installed_reports_ok() {
@@ -387,7 +389,7 @@ doctor_passes_a_healthy_project() {
     echo "$healthy" > .codeo/config.json
     run
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc"
-    [[ $(grep -c '^ok ' <<<"$out") -eq 20 ]] || fail "expected twenty ok lines"
+    [[ $(grep -c '^ok ' <<<"$out") -eq 21 ]] || fail "expected twenty-one ok lines"
 }
 
 board_status_options_are_checked() {
@@ -620,7 +622,7 @@ doctor_reports_every_new_row_on_a_repository_with_no_rulesets() {
     grep -q '^ok ruleset-claims: ' <<<"$out" || fail "claims row missing when no ruleset exists: $out"
     grep -qxF 'fail ruleset-base: main lacks: pull_request, non_fast_forward, deletion' <<<"$out" || fail "base lacks wrong: $out"
     ! grep -Eqi 'unbound|syntax error|line [0-9]+:' <<<"$out" || fail "crash leaked: $out"
-    [[ $(wc -l <<<"$out") -eq 20 ]] || fail "expected one line per check: $out"
+    [[ $(wc -l <<<"$out") -eq 21 ]] || fail "expected one line per check: $out"
 }
 
 doctor_ruleset_branches_wants_only_cut_prefixes() {
@@ -761,14 +763,14 @@ doctor_reports_every_failure_not_only_the_first() {
     for c in gh-scopes board ruleset suites; do
         grep -q "^fail $c: " <<<"$out" || fail "missing failure for $c"
     done
-    [[ $(wc -l <<<"$out") -eq 20 ]] || fail "expected one line per check"
+    [[ $(wc -l <<<"$out") -eq 21 ]] || fail "expected one line per check"
 }
 
 doctor_survives_an_unusable_config() {
     echo '{"schema":9,"repo":{"owner":"a","name":"b"},"baseBranch":"main"}' > .codeo/config.json
     run
     grep -q '^fail config: ' <<<"$out" && grep -q '^fail schema: ' <<<"$out" || fail "config/schema failures"
-    [[ $(wc -l <<<"$out") -eq 20 ]] || fail "later checks did not run"
+    [[ $(wc -l <<<"$out") -eq 21 ]] || fail "later checks did not run"
 }
 
 doctor_reports_a_todo_marker_as_a_config_failure_and_skips_the_ruleset() {
@@ -801,14 +803,14 @@ doctor_reports_an_unauthenticated_gh_without_hanging() {
     out=$(GH_AUTH_FAIL=1 timeout 20 bash "$script" 2>&1) && rc=0 || rc=$?
     [[ $rc -ne 0 && $rc -ne 124 ]] || fail "expected a prompt non-zero exit, got $rc"
     grep -q '^fail gh-auth: ' <<<"$out" || fail "no gh-auth failure"
-    [[ $(wc -l <<<"$out") -eq 20 ]] || fail "expected one line per check"
+    [[ $(wc -l <<<"$out") -eq 21 ]] || fail "expected one line per check"
 }
 
-doctor_outside_a_repository_prints_twenty_lines_and_fails_cleanly() {
+doctor_outside_a_repository_prints_twenty_one_lines_and_fails_cleanly() {
     local outside; outside=$(mktemp -d "$work/outside.XXXXXX")
     out=$(cd "$outside" && bash "$script" 2>&1) && rc=0 || rc=$?
     [[ $rc -ne 0 ]] || fail "expected non-zero"
-    [[ $(wc -l <<<"$out") -eq 20 ]] || fail "expected one line per check"
+    [[ $(wc -l <<<"$out") -eq 21 ]] || fail "expected one line per check"
     ! grep -Eqi 'unbound|traceback|syntax error|line [0-9]+:' <<<"$out" || fail "stack trace leaked"
 }
 
@@ -880,7 +882,7 @@ doctor_overlays_fail_names_file_section_and_known_points() {
     [[ $rc -ne 0 ]] || fail "expected non-zero"
     grep -q '^fail overlays: .*plan.md: ## plan-shpae is not an extension point of plan (known: plan-shape, wiki-rules)' <<<"$out" || fail "no section failure: $out"
     grep -q 'nosuch.md: no extension points for skill nosuch' <<<"$out" || fail "no unknown-skill failure: $out"
-    [[ $(wc -l <<<"$out") -eq 20 ]] || fail "overlays must stay one line: $out"
+    [[ $(wc -l <<<"$out") -eq 21 ]] || fail "overlays must stay one line: $out"
 }
 
 doctor_superpowers_fail_with_install_command() {
@@ -923,7 +925,7 @@ doctor_overlays_fail_on_a_duplicate_section() {
     CODEO_EXTENSION_POINTS="$reg" run
     rm -rf .codeo/overlays
     grep -q '^fail overlays: plan.md: duplicate section ## plan-shape' <<<"$out" || fail "no duplicate failure: $out"
-    [[ $(wc -l <<<"$out") -eq 20 ]] || fail "overlays must stay one line: $out"
+    [[ $(wc -l <<<"$out") -eq 21 ]] || fail "overlays must stay one line: $out"
 }
 
 doctor_overlays_hint_at_a_double_space_heading() {
@@ -1014,7 +1016,7 @@ doctor_priority_labels_ok_when_all_four_exist() {
     run
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
     grep -q '^ok priority-labels: all four exist' <<<"$out" || fail "no priority-labels line: $out"
-    [[ $(wc -l <<<"$out") -eq 21 ]] || fail "expected twenty-one lines: $out"
+    [[ $(wc -l <<<"$out") -eq 22 ]] || fail "expected twenty-two lines: $out"
 }
 
 doctor_priority_labels_fail_names_the_missing_one() {
@@ -1040,7 +1042,7 @@ doctor_priority_labels_say_nothing_when_off() {
         GH_LABELS_FAIL=1 run
         [[ $rc -eq 0 ]] || fail "expected exit 0 for '$v', got $rc: $out"
         ! grep -q 'priority-labels' <<<"$out" || fail "line printed for '$v': $out"
-        [[ $(wc -l <<<"$out") -eq 20 ]] || fail "expected twenty lines for '$v': $out"
+        [[ $(wc -l <<<"$out") -eq 21 ]] || fail "expected twenty-one lines for '$v': $out"
     done
 }
 
@@ -1260,7 +1262,7 @@ doctor_plugin_pin_fails_on_an_older_or_newer_pin() {
             [[ $line != *curl* && $line != *"install the pinned release"* ]] || fail "newer plugin told to downgrade: $line"
             [[ $line == *"the pin is behind, so move it forward instead of downgrading: set plugin.ref to v$plugin_version; when plugin.sha is set, set it to the commit v$plugin_version points at (not to the tag), or remove it; set ref under extraKnownMarketplaces.codeo.source in .claude/settings.json to v$plugin_version; commit (see docs/updating.md, Moving a project's pin)" ]] || fail "behind message differs: $line"
         fi
-        [[ $(wc -l <<<"$out") -eq 20 ]] || fail "other checks did not print: $out"
+        [[ $(wc -l <<<"$out") -eq 21 ]] || fail "other checks did not print: $out"
         grep -q '^ok config: ' <<<"$out" || fail "config line missing: $out"
     done
 }
@@ -1585,10 +1587,10 @@ doctor_markdown_prints_one_row_per_check() {
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc"
     [[ $(sed -n 1p <<<"$out") == '| Check | Status | Detail |' ]] || fail "no header: $out"
     [[ $(sed -n 2p <<<"$out") == '|---|---|---|' ]] || fail "no separator: $out"
-    [[ $(grep -c '^| .* | \(✅\|⚠️\) |' <<<"$out") -eq 20 ]] || fail "expected twenty ok rows: $out"
+    [[ $(grep -c '^| .* | \(✅\|⚠️\) |' <<<"$out") -eq 21 ]] || fail "expected twenty-one ok rows: $out"
     [[ $(grep -c '^ok ' <<<"$out") -eq 0 ]] || fail "plain lines leaked: $out"
     local order; order=$(sed -n '3,$p' <<<"$out" | cut -d'|' -f2 | tr -d ' ' | paste -sd, -)
-    [[ $order == config,schema,plugin-pin,plugin-allow,codename,config-keys,gh-auth,gh-scopes,board,ruleset,ruleset-base,ruleset-review,ruleset-bypass,ruleset-branches,ruleset-tags,ruleset-claims,suites,deps,overlays,superpowers ]] || fail "wrong order: $order"
+    [[ $order == config,schema,plugin-pin,plugin-allow,codename,config-keys,gh-auth,gh-scopes,board,ruleset,ruleset-base,ruleset-review,ruleset-bypass,ruleset-branches,ruleset-tags,ruleset-claims,suites,deps,git-identity,overlays,superpowers ]] || fail "wrong order: $order"
 }
 
 doctor_markdown_marks_an_unverified_row() {
@@ -1619,7 +1621,7 @@ doctor_markdown_marks_a_failing_check() {
     out=$md_out
     grep -qxF '| ruleset | ❌ | main does not require: qc-verdict |' <<<"$md_out" || fail "no failing row"
     [[ $(grep -c '^| .* | ❌ |' <<<"$md_out") -eq 1 ]] || fail "expected exactly one failing row"
-    [[ $(grep -c '^| .* | \(✅\|⚠️\) |' <<<"$md_out") -eq 19 ]] || fail "other rows not ok"
+    [[ $(grep -c '^| .* | \(✅\|⚠️\) |' <<<"$md_out") -eq 20 ]] || fail "other rows not ok"
     GH_CHECKS="tests" run
     [[ $rc -eq $md_rc ]] || fail "plain exit $rc differs from markdown exit $md_rc"
 }
@@ -1639,7 +1641,34 @@ doctor_without_the_flag_is_unchanged() {
     run
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc"
     ! grep -q '^|' <<<"$out" || fail "a table line in plain output"
-    [[ $(grep -c '^ok ' <<<"$out") -eq 20 ]] || fail "expected twenty ok lines"
+    [[ $(grep -c '^ok ' <<<"$out") -eq 21 ]] || fail "expected twenty-one ok lines"
+}
+
+doctor_git_identity_ok_when_both_are_set() {
+    echo "$healthy" > .codeo/config.json
+    run
+    grep -qxF 'ok git-identity: tester <tester@example.com>' <<<"$out" || fail "no git-identity ok line: $out"
+}
+
+doctor_git_identity_names_only_what_is_missing() {
+    echo "$healthy" > .codeo/config.json
+    git config --global --unset user.email
+    run
+    grep -qxF 'fail git-identity: user.email is not set; run: git config --global user.email "you@example.com"' <<<"$out" || fail "no email failure: $out"
+    ! grep 'git-identity' <<<"$out" | grep -q 'user.name' || fail "user.name named although set: $out"
+    git config --global user.email tester@example.com
+    git config --global --unset user.name
+    run
+    grep -qxF 'fail git-identity: user.name is not set; run: git config --global user.name "Your Name"' <<<"$out" || fail "no name failure: $out"
+    ! grep 'git-identity' <<<"$out" | grep -q 'user.email' || fail "user.email named although set: $out"
+    git config --global --unset user.email
+    run
+    grep -qxF 'fail git-identity: user.name is not set; run: git config --global user.name "Your Name"; user.email is not set; run: git config --global user.email "you@example.com"' <<<"$out" || fail "no combined failure: $out"
+    [[ $(grep -c '^fail git-identity' <<<"$out") -eq 1 ]] || fail "not one line: $out"
+    run --markdown
+    grep -q '^| git-identity | ❌ |' <<<"$out" || fail "no failing markdown row: $out"
+    git config --global user.name tester
+    git config --global user.email tester@example.com
 }
 
 doctor_rejects_an_unknown_argument() {
@@ -1725,7 +1754,7 @@ doctor_config_keys_names_a_misspelt_key_with_its_nearest_known_key() {
     run
     line=$(keys_line)
     [[ $line == 'fail config-keys: unknown key environment.hooks.preflght (misspelt, or written for a newer codeo); did you mean environment.hooks.preflight?' ]] || fail "hooks: $line"
-    [[ $(wc -l <<<"$out") -eq 20 ]] || fail "other checks did not print: $out"
+    [[ $(wc -l <<<"$out") -eq 21 ]] || fail "other checks did not print: $out"
 }
 
 doctor_config_keys_reaches_into_arrays_of_objects() {
@@ -1934,8 +1963,8 @@ for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_al
     doctor_superpowers_ok_when_present doctor_superpowers_undetectable_is_not_a_fail \
     doctor_wiki_prints_no_row_unless_publish_is_true doctor_wiki_reports_each_state_as_ok \
     doctor_agy_absent_prints_nothing doctor_agy_installed_reports_ok doctor_agy_configured_but_missing_is_ok_not_fail doctor_agy_claude_model_warns_and_stays_ok doctor_agy_never_fails_when_the_stub_errors doctor_agy_without_timeout_still_reports_installed doctor_agy_uses_gtimeout_when_timeout_is_absent doctor_agy_invalid_settings_fail_naming_the_diagnostic \
-    doctor_reports_an_unauthenticated_gh_without_hanging \
-    doctor_outside_a_repository_prints_twenty_lines_and_fails_cleanly \
+    doctor_reports_an_unauthenticated_gh_without_hanging doctor_git_identity_ok_when_both_are_set doctor_git_identity_names_only_what_is_missing \
+    doctor_outside_a_repository_prints_twenty_one_lines_and_fails_cleanly \
     doctor_does_not_call_an_unusable_config_no_board doctor_accepts_a_token_that_sends_no_scopes_header \
     doctor_names_the_right_command_when_build_is_empty doctor_encodes_a_slash_in_the_base_branch \
     doctor_requires_bash_4_3 doctor_codename_ok_when_valid doctor_codename_ok_when_not_set \
