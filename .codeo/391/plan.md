@@ -96,6 +96,17 @@ One pull request, so the Dockerfiles, `pins.sh` and the tests stay consistent at
 
 - 2026-12-14 — Approved by the engineer at the review gate ("Approved").
 
+
+## Outcome
+
+**Plan:** `docs/plans/2026-12-14-close-pin-check-image-verification-391.md` (unstaged for the engineer's review), approved at the gate. Shape: an executable plan under `docs/plans`, eight tasks, one pull request (Q7); no separate reference doc.
+
+**Decisions.** Q1 a: keep `claude install` and add a second `sha256sum -c` on `readlink -f "$(command -v claude)"`; rejected: copying the checked binary into `~/.local/bin` ourselves. Q2 a: the engineer runs three Docker commands on their host as the last task. Q3 a: run the `gh` fingerprint snippet under `sh` against generated keyrings and mutate the Claude and agy `RUN` text; rejected: running whole `RUN`s under stubs. Q4 a: keep `{ agy install || true; }` with a comment. Q5: the seven rules as proposed (path-qualified downloads, a check per download, a check counts only as a command, a download piped through any chain, remote `ADD` unless `--checksum=sha256:`, a digest on every `FROM`, one tag in all three files). Q6: both extra deferred minors taken. Decided without a question: `refresh` accepts a Docker manifest list (N5), `sort -u` in the Dockerfile (M4), the line-4 comment says apt is signature-checked (N4), the header states bash 4.3 after the trap fix (N6), and the install-step note moves to a build-time row (M3, M5).
+
+**Documentation the plan changes:** `docs/installing.md` (the unverified table, the key-rotation paragraph and the build-flow diagram) and `changelog.d/391.md`. No wiki module.
+
+**Questions this skill resolved from intake:** none were open. No `/codeo:issue` was filed; no optional skill was missing except `engineering:architecture` and `engineering:system-design`, whose structure was applied directly.
+
 ### Footprint
 
 ```
@@ -105,11 +116,8 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-14 — Q1-Q7 raised · cost: codeo 1.1.1 · 2m · fable-5-2 110k in + 992k cached / 11k out · time: model 1m57s · tools 0m06s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m03s · on linux-x86_64
 - 2026-12-14 — Q1-Q7 answered (all recommendations taken); draft written to plan-draft.md and held at the review gate; engineering:architecture and system-design not installed, structure applied directly; the bash floor is 4.3, not the 4.4 the Notes first assumed, because Task 3 fixes the one 4.4-only construct · cost: codeo 1.1.1 · 12m · fable-5-2 116k in + 1.1M cached / 12k out · sonnet-5-5 170k in + 1M cached / 40k out · time: model 7m02s · tools 0m09s · network 0m00s · engineer 5m02s · idle 0m00s · wall 12m13s · on linux-x86_64
+- 2026-12-14 — planned: docs/plans/2026-12-14-close-pin-check-image-verification-391.md · cost: codeo 1.1.1 · 92m · fable-5-2 116k in + 1.1M cached / 12k out · sonnet-5-5 349k in + 1.4M cached / 44k out · time: model 7m20s · tools 0m25s · network 0m00s · engineer 83m46s · idle 0m00s · wall 91m31s · on linux-x86_64
