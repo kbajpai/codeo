@@ -142,10 +142,11 @@ mac_check_patterns_each_select_a_test_file() {
 }
 
 mac_check_runs_every_pattern_in_one_call() {
-    local n
+    local n call
     n=$(grep -c 'tests/run\.sh' "$repo/tests/mac-check.sh" || true)
     [[ $n -eq 1 ]] || fail "tests/mac-check.sh has $n lines naming tests/run.sh, want exactly 1"
-    grep 'tests/run\.sh' "$repo/tests/mac-check.sh" | grep -Fq '"${patterns[@]}"' || fail 'the tests/run.sh call does not pass "${patterns[@]}"'
+    call=$(grep 'tests/run\.sh' "$repo/tests/mac-check.sh" || true)
+    grep -Fq '"${patterns[@]}"' <<<"$call" || fail 'the tests/run.sh call does not pass "${patterns[@]}"'
 }
 
 mac_check_checks_host_scripts_with_bin_bash_first() {
