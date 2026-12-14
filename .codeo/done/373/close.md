@@ -53,7 +53,20 @@ docs/troubleshooting.md
 
 qc round at review: 1
 
+### Round 3 — pull request updated
+
+2026-12-14
+
+(send-back from close.md round 2)
+
+PR #426 https://github.com/kbajpai/codeo/pull/426 updated. Cleared by `qc.md` round 2: `**Verdict: clear — forward to `/codeo:close`.**` (round 2 is newer than `qc round at review: 1`). Graded base `80595bbcbd5116682f97887c9a71d3a03d960b38`; `base-moved.sh` exit 0, nothing moved under a graded file. The branch merges cleanly with `origin/main` (`git merge-tree` exit 0). `overlap.sh` printed nothing.
+
+Fixes carried: `c2cfafa` (the exit-14 log no longer depends on SIGPIPE; shard 4/6 failure) and the merges of #425 and #424.
+
+Not ours: the `macos` job fails on `main` too (`serve-portable`, `cmd-mode`); it is not a required check and is tracked as #427. QC finding F8 (`tests/mac-check.sh` does not run `tests/review.test.sh`) is not covered by #427 and is left for `/codeo:triage`.
+
 ## Log
 
 - 2026-12-14 — archived the dossier and opened #426; board: In review on #373 · cost: codeo 1.1.1 · 1m · sonnet-5-5 231k in + 1.2M cached / 6k out · time: model 1m04s · tools 0m15s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m19s · on linux-x86_64
 - 2026-12-14 — send-back: PR #426 CI failed (shard 4/6, ours; macos, not ours); un-archived, board: In progress on #373 · cost: codeo 1.1.1 · 111m · sonnet-5-5 483k in + 4.9M cached / 18k out · time: model 2m49s · tools 0m45s · network 0m00s · engineer 107m28s · idle 0m00s · wall 111m02s · on linux-x86_64
+- 2026-12-14 — return from review: QC round 2 clear; archived and updated #426; board: board.sh: #373 In progress → In review on #3 Codeo  · cost: codeo 1.1.1 · 1m · sonnet-5-5 36k in + 1.1M cached / 3k out · time: model 0m20s · tools 0m17s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m37s · on linux-x86_64
