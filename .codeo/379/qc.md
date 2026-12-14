@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 done: back to `/codeo:implement` for one blocking finding (F1) and a short list of cheap fixes beside it. Task 8 of the plan (the VS Code check on the engineer's host) has not been run; four criteria wait on it. Nothing is open.
+Round 2 done: back to `/codeo:implement` for two blocking documentation findings (F10, F11) and a few cheap fixes beside them. All round-1 findings are fixed. Task 8 of the plan (the VS Code check on the engineer\'s host) has not been run; criteria 1, 6 and 8 wait on it. Nothing is open.
 
 ## Questions
 
@@ -78,6 +78,54 @@ suite.shell=true
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 2 — 2026-12-14
+
+Graded base: 508162f19444ad90cccc09caeb9152d8c69843bd
+
+Graded head: `8b31fae` (23 files changed; the round-1 fixes are `d5b5687` and `c006f1e`). The branch already contained `origin/main`, so the sync merged nothing and there is no `Behind:` line. `overlap.sh 379` printed nothing. `overlap.sh --outside 379` printed `tests/codeo-help.test.sh` again (F8, the plan's, first plan round, recorded in round 1, still non-blocking). `scope.sh origin/main HEAD` printed `suite.shell=true` for the same unclassified paths as round 1.
+
+**Build.** The `shell` suite's `build` is `true`: exit 0. `bash scripts/containers.sh --check` exit 0.
+
+**Suite.** `bash tests/run.sh` exit 1: `wiki-fingerprint.test.sh` — `FAIL: fingerprint_bounds_the_walk_of_ignored_ignore_files — fast: want [yes] got [no]`, `1 case(s) failed`; every other file passed, the new cases in `cmd-mode.test.sh` and `devcontainer.test.sh` among them. The same case failed in `/codeo:implement` round 1 and in QC round 1, and passes alone; this branch touches no wiki file (F7, for `/codeo:triage`).
+
+**Round-1 findings, rechecked against this tree.** F1 (blocking in round 1) — fixed by `d5b5687`: `cmd_open` reads the label with `container_label`, and `open_of_a_container_whose_label_docker_reports_as_no_value_prints_the_rebuild_note` feeds `<no value>`. F2, F3, F4, F5 and F9 — fixed by `d5b5687`, each with a case (`usage_errors_exit_2_and_run_no_docker` now lists `open`; `open_over_ssh_with_no_vscode_cli_prints_the_fallback_not_the_host_demand`; `open_with_a_bad_codeo_ssh_host_starts_nothing_and_records_nothing`; `open_with_a_codeo_code_that_is_not_a_program_prints_the_fallback`; `devcontainer_metadata_filter_builds_the_label`). F6, F7, F8 stand as recorded.
+
+**Acceptance criteria.**
+
+| # | Criterion | Settled by | Verdict |
+|---|---|---|---|
+| 1 | `open <N>` / `home` opens VS Code at the clone folder, no second reload, locally and from Remote-SSH | `open_attaches_at_the_clone_folder`, `open_over_ssh_names_the_host_in_the_uri`; the real attach and the single window load are not visible here | not yet checkable — needs plan Task 8 on the engineer's host |
+| 2 | starts a stopped container; refuses another owner as `shell` does; `--override` | `open_starts_a_stopped_container_first`, `open_of_another_owners_container_is_refused`, `open_override_is_recorded_before_the_launch` | met |
+| 3 | sbx sandbox as today | `t_open_sandbox_is_unchanged`, `t_open_sandbox_without_a_flag_asks_for_the_login_as_before` (F6 recorded) | met |
+| 4 | remote pool host: one line, not supported, nothing changed | `t_open_pool_host_is_not_supported` | met |
+| 5 | no VS Code CLI: fallback message, non-zero exit | `open_without_a_vscode_cli_prints_the_fallback_and_exits_1`, `open_over_ssh_with_no_vscode_cli_prints_the_fallback_not_the_host_demand`, `open_with_a_codeo_code_that_is_not_a_program_prints_the_fallback` | met |
+| 6 | after attaching, extensions install and settings apply | the label carries them (7); that an attach reads the label is VS Code behaviour not visible here | not yet checkable — needs plan Task 8 |
+| 7 | the image carries `devcontainer.metadata` with `remoteUser`, `workspaceFolder`, extensions, settings | `build_adds_the_devcontainer_metadata_label`, `devcontainer_metadata_filter_builds_the_label` (the real filter, both `devcontainer.json` files) | met |
+| 8 | the `codeo` window title set once VS Code attaches | `open_writes_the_window_title_in_the_container` (the `codeo open` path); a hand attach via the label's `postAttachCommand` is not visible here | not yet checkable — `codeo open` path met; hand attach needs plan Task 8 |
+| 9 | Workspace Trust unchanged | `no_workspace_trust_setting_in_devcontainer_json`; no trust key in the diff | met |
+| 10 | `containers.sh --check` and `bash tests/run.sh` pass, with new tests for the five areas | `--check` exit 0; new cases for each area; `tests/run.sh` exit 1 on `wiki-fingerprint` only (F7) | not met — `bash tests/run.sh` exits 1 on an unrelated timing case that passes alone |
+
+**Documentation.** Pages touched: `.devcontainer/README.md`, `codeo.1` (and the man text embedded in `codeo`), `lib/issue-start.md`, `changelog.d/379.md`. The new section and the `CODEO_SSH_HOST` row match the code. Three older statements no longer do (F10, F11). The sequence diagram is Mermaid source and was not rendered here. No wiki module.
+
+**Review (Claude, Opus, independent).** Strengths: `open` reuses the front half of `shell` through `ready_container`; the order of effects is sound (a bad `CODEO_SSH_HOST` stops before any docker call when a CLI is found; the pool refusal comes before any login or docker lookup); quoting and injection are handled; the hex form matches VS Code's own; no bash-4 construct in `codeo-container.sh`; templates and checked-in copies agree; the metadata test runs the real jq filter. The reviewer ran `cmd-mode`, `codeo-command`, `devcontainer`, `owner`, `codeo-help` and `containers.sh --check`: all passed. Could not verify: that an attach reads `devcontainer.metadata` and where `postAttachCommand` runs; the Remote-SSH nesting `attached-container+<hex>@ssh-remote+<host>`; the single window load; that `Google.google-antigravity` is a live Marketplace id; that `add_metadata`'s `FROM <local tag>` build resolves under other buildx drivers.
+
+**Findings.**
+
+- **F10 — blocking — `/codeo:implement`'s.** Three existing statements say `open` asks for the GitHub login "only when neither `--sandbox` nor `--container` is given": `.devcontainer/README.md:694` (**The ownership gate**), the man text at `templates/containers/.devcontainer/codeo:3255` and `codeo.1:215` (and their checked-in copies). `cmd_open` now calls `need_login` whenever the kind is not `--sandbox` (`codeo:1688`), so `codeo open <N> --container` and `codeo open home` ask too. Confirmed on `origin/main`: the same README sentence is there and was true of the old `open`. Fix: reword to "except with `--sandbox`", as for `rm` and `shell`, in the three places, and re-embed and re-stamp.
+- **F11 — blocking — `/codeo:implement`'s.** `.devcontainer/README.md:803`, the list of commands that refuse a container or volume with no `codeo.owner` label (`codeo rm`, `codeo shell`, `codeo home` and `codeo issue`), leaves out `codeo open`, which now refuses one the same way (`ready_container` → `owner_gate`, as `shell`). Fix: add `codeo open`.
+- **F12 — non-blocking — `/codeo:implement`'s.** The exit-1 list of `codeo open` in `templates/containers/.devcontainer/codeo:440` (and the man text) names "`CODEO_SSH_HOST` is not set" but not an invalid `CODEO_SSH_HOST` or the no-CLI fallback (both exit 1); and `CODEO_SSH_HOST` is called "required" in an SSH session where it is checked only when a CLI is found.
+- **F13 — non-blocking — `/codeo:implement`'s.** The no-CLI path still records `--override`, starts a stopped container and writes the title before exiting 1 (`codeo-container.sh:961-965`); defensible (the fallback says to attach by hand) but unstated in the help.
+- **F14 — non-blocking — `/codeo:implement`'s.** The rebuild note for a container opened with `--override` suggests `codeo issue N --rebuild` without `--override`, which will refuse.
+- **F15 — non-blocking — `/codeo:implement`'s.** The `CODEO_SSH_HOST` error does not say that a `user@host` target needs a `~/.ssh/config` alias, and `add_metadata`'s second build leaves the unlabelled image dangling (cosmetic).
+- F6, F7, F8 and the round-1 deferred minors stand as recorded in round 1.
+
+**Still owed regardless of this round.** Plan Task 8 on the engineer's host settles criteria 1, 6 and 8.
+
+**Routing:** F10 and F11 are untrue documentation of behaviour this change altered, so they block; the code is right and the fix is two wording changes, a re-embed and a re-stamp. F12-F15 may ride in the same pass but never send the change back alone.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-14 — round 1: back to /codeo:implement (F1 blocking) · cost: codeo 1.1.1 · 33m · opus-5-5 433k in + 3.1M cached / 23k out · sonnet-5-5 46k in + 2.4M cached / 9k out · time: model 23m01s · tools 10m18s · network 0m00s · engineer 0m00s · idle 0m00s · wall 33m19s · on linux-x86_64
+- 2026-12-14 — round 2: back to /codeo:implement (F10, F11 blocking) · cost: codeo 1.1.1 · 23m · opus-5-5 309k in + 3M cached / 22k out · sonnet-5-5 33k in + 903k cached / 6k out · time: model 16m47s · tools 5m50s · network 0m00s · engineer 0m00s · idle 0m00s · wall 22m37s · on linux-x86_64
