@@ -342,6 +342,81 @@ agy_failure_cause() {
     fi
 }
 
+# Copied byte for byte from .devcontainer/codeo-track.sh (the parity test in tests/review.test.sh keeps the two in step).
+# redact_credentials: standard input to standard output, each credential replaced by `<redacted>`. The one place the
+# rules live; it reads no variable and writes nothing else. The rules run in this order: GitHub token prefixes; the word
+# after `Bearer`; everything after an `Authorization` header name (a quote or spaces may come before the colon, a quote
+# after it) to the end of the line, a `Bearer`, `Basic` or `token` scheme word kept, except when the name occurs once on
+# the line and its tail is three or more lowercase words (prose) whose first is not `bearer`, `basic` or `token`; 20 or
+# more token characters after `token` and a space, `=`, `:` or quote that do not start like a path; the userinfo of a
+# URL, up to the last `@` before the first `/` or, when a `:` comes first, before the next space; 40 or more hex digits.
+# Keywords match in any case.
+redact_credentials() {
+    sed -E '
+        s/(ghp_|gho_|ghu_|ghs_|ghr_|github_pat_)[A-Za-z0-9_]*/<redacted>/g
+        s/([Bb][Ee][Aa][Rr][Ee][Rr]) +[^ ]+/\1 <redacted>/g
+        /[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn].*[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn]/b header
+        /[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn] ?: ?(bearer|basic|token) /b header
+        /[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn] ?: ?([a-z]+ +){2,}[a-z]+( \(HTTP [0-9]{3}\))?$/b rest
+        :header
+        s/([Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn]["'"'"']? *: *["'"'"']?)(([Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc]|[Tt][Oo][Kk][Ee][Nn]) +)?[^ ].*/\1\2<redacted>/
+        :rest
+        s#([Tt][Oo][Kk][Ee][Nn])([ =:"'"'"']+)[A-Za-z0-9_+-][A-Za-z0-9_.~+/=-]{19,}#\1\2<redacted>#g
+        s#://[^/ ]*(:[^ ]*)?@#://<redacted>@#g
+        s/[0-9A-Fa-f]{40,}/<redacted>/g'
+}
+
+# redact_text: standard input to standard output: redact_credentials, then Google credential forms (an OAuth access
+# token `ya29.`, a refresh token `1//`, an API key `AIza`, the query of an accounts.google.com/o/oauth2 URL), then the
+# home directory written as `~` (skipped when HOME is empty or `/`).
+redact_text() {
+    local home=${HOME:-} esc
+    redact_credentials | sed -E '
+        s/ya29\.[A-Za-z0-9_.-]+/<redacted>/g
+        s#(^|[^A-Za-z0-9])1//[A-Za-z0-9_-]{20,}#\1<redacted>#g
+        s/AIza[A-Za-z0-9_-]{20,}/<redacted>/g
+        s#(accounts\.google\.com/o/oauth2/[A-Za-z0-9_/.-]*\?)[^ "<>]*#\1<redacted>#g' |
+        if [[ -n $home && $home != / ]]; then
+            home=${home%/}
+            esc=$(printf '%s' "$home" | sed 's/[][\.*^$+?(){}|#\\/]/\\&/g')
+            sed -E "s#${esc}([^A-Za-z0-9_.-]|\$)#~\\1#g"
+        else
+            cat
+        fi
+}
+
+# unusable_detail <stdout-file> <stderr-file>: the text after the dash for cause `unusable output`: agy's denied
+# actions (at most 5), then, when .response is not a non-empty string, the first non-empty stderr line; the generic
+# sentence when there is neither. Redacted, flattened to one line, then cut at 300 characters.
+unusable_detail() {
+    local denied has_resp=false line text="" generic
+    generic="agy answered, but not with the expected document (summary and findings, pages, a map or files, as the point asks)"
+    denied=$(jq -r '
+        (.denied_actions | if type == "array" then . else [] end) as $d
+        | ($d[:5] | map(
+            (if type == "object" then . else {} end) as $o
+            | ($o.display_name | if type == "string" and length > 0 then . else null end) as $n
+            | ($o.action | if type == "string" and length > 0 then . else null end) as $a
+            | if $n != null and $a != null then "\($n) (\($a))" else ($n // $a // "?") end)
+          | join(", "))
+          + (if ($d | length) > 5 then ", and \(($d | length) - 5) more" else "" end)
+        | select(length > 0)' "$1" 2> /dev/null | head -n 1) || denied=""
+    [[ "$(jq -r '(.response | type == "string" and length > 0)' "$1" 2> /dev/null)" == true ]] && has_resp=true
+    [[ -z $denied ]] || text="agy denied: $denied"
+    if [[ $has_resp == false ]]; then
+        line=$(grep -m1 '[^[:space:]]' "$2" 2> /dev/null) || line=""
+        if [[ -n $line ]]; then
+            text="${text:+$text; }$line"
+        fi
+    fi
+    [[ -n $text ]] || text=$generic
+    text=$(printf '%s' "$text" | redact_text)
+    text=${text//$'\n'/ }
+    text=${text//$'\r'/ }
+    text=${text//[^[:print:]]/ }
+    echo "${text:0:300}"
+}
+
 # agy_failure_detail <cause> <exit-code> <stdout-file> <stderr-file>: the text after the dash.
 agy_failure_detail() {
     local cause=$1 rc=$2 text
@@ -349,7 +424,7 @@ agy_failure_detail() {
         "not installed") echo "the command could not be run (exit $rc)" ;;
         "not signed in") echo "agy asked for a sign-in; run agy once in a terminal to sign in" ;;
         "timed out") echo "no answer within the review.agy.timeout limit (exit $rc)" ;;
-        "unusable output") echo "agy answered, but not with the expected document (summary and findings, pages, a map or files, as the point asks)" ;;
+        "unusable output") unusable_detail "$3" "$4" ;;
         *)
             text=$(status_error_text "$3" || cat "$3" "$4")
             text=${text//$'\n'/ }
