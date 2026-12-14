@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 2 stopped at step 2: merging `origin/main` conflicts in `templates/containers.manifest`, after #387 merged to `main` (`b830b4c`). The merge was aborted and the tree is as it was. The branch goes back to `/codeo:implement` to merge `main` and resolve the conflict; the full pass runs again as round 3.
+Round 3 graded the merged branch (`83dd33b`, containing `origin/main` at `b830b4c`) and is clear: no blocking finding. The one full-suite failure is the unrelated 8-second wall-clock case (F6), which passes alone. Next: `/codeo:close`.
 
 ## Questions
 
@@ -132,8 +132,55 @@ Graded base: 508162f19444ad90cccc09caeb9152d8c69843bd
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 3 — 2026-12-14
+
+(after `implement.md` round 3, which merged `origin/main`)
+
+Graded base: b830b4c1800d52f5084a91e9234c1c07bca43238
+
+**Commands and output.**
+- Role check exit 0; `lock.sh verify`: `lock: verified #367 as kbajpai`.
+- `bash "$P/scripts/sync-main.sh" --abort-on-conflict`: `sync-main: the branch already contains origin/main`, exit 0. No `Behind:` line.
+- `overlap.sh 367`: nothing, exit 0. `overlap.sh --outside 367`: nothing, exit 0 (the footprint covers `docs/wiki.md` and `docs/updating.md` since plan round 2).
+- `git diff origin/main...HEAD --stat` (dossiers excluded): 22 files, 674 insertions, 41 deletions.
+- `scope.sh origin/main HEAD`: `suite.shell=true` (unclassified paths: `changelog.d/367.md`, `install.sh`, `templates/containers.manifest`, `templates/containers/.devcontainer/codeo`, `templates/containers/.devcontainer/codeo-serve.sh`, the dossiers). No environment is configured, so there is no `deploy=` line and step 9 does not apply.
+- Build (`shell` suite): `true`, exit 0.
+- `bash tests/run.sh`: `1 case(s) failed`, `failed: wiki-fingerprint.test.sh` (`fingerprint_bounds_the_walk_of_ignored_ignore_files — fast: want [yes] got [no]`), every other file passed. The machine's load average was 17 to 31. `bash tests/wiki-fingerprint.test.sh` alone: `all cases passed`, exit 0 (F6, non-blocking, unrelated: an 8-second wall-clock bound).
+- `bash scripts/containers.sh --check`: exit 0, every entry `ok` (including `.devcontainer/codeo-serve.sh` at stamp 53 and `.devcontainer/codeo-track.sh` at stamp 12). `bash tests/serve-portable.test.sh`: `all cases passed`.
+- `shellcheck -S warning` on the 14 touched scripts and tests: 46 warnings in all, none on a line this branch adds or changes (the same 46 as on `main`).
+- Old wording: `grep -rnE 'where .timeout. (exists|is installed|is not installed)'` over `docs/*.md`, `README.md`, `CONTRIBUTING.md` and `.devcontainer/README.md` prints nothing.
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| Only `gtimeout` on `PATH`: each of the seven call sites runs its bounded command under `gtimeout` | met | `doctor_plugin_allow_uses_gtimeout_when_timeout_is_absent`, `doctor_wiki_uses_gtimeout_when_timeout_is_absent` (tests/doctor.test.sh); `net_git_uses_gtimeout_when_timeout_is_absent` (tests/wiki.test.sh); `beat_bounds_with_gtimeout_when_timeout_is_absent` (tests/live.test.sh); `hook_takes_under_gtimeout_when_timeout_is_absent` (tests/live-signal.test.sh); `t_git_checks_run_under_gtimeout_when_timeout_is_absent` (tests/serve.test.sh); `t_update_release_lookup_uses_gtimeout_when_timeout_is_absent` (tests/codeo-command-update-2.test.sh); `t_release_lookup_uses_gtimeout_when_timeout_is_absent` (tests/install.test.sh); all in the full run, which passed every file but `wiki-fingerprint.test.sh` |
+| Neither binary on `PATH`: each site still succeeds unbounded | met | the `…without_a_timeout_binary` / `…runs_unbounded…` cases of the same files, now including doctor's `wiki` check (`doctor_wiki_runs_without_a_timeout_binary`) and `net_git_succeeds_without_a_timeout_binary`; the reviewer notes they assert success, which is what the criterion asks |
+| `timeout` on `PATH`: behaviour unchanged | met | the `…prefer(s)_timeout` cases of every file, and the diff: with `timeout` present `codeo_timeout_bin` prints `timeout` and each inline lookup sets `t=timeout`, so every command line and duration is as before |
+| `containers.sh --check`, `serve-portable.test.sh` and `run.sh` pass with new cases, and `shellcheck` is clean | untestable as written: `containers.sh --check` and `serve-portable` met; `run.sh` met apart from the unrelated timing case F6, which passes alone | the outputs above. `shellcheck` is not clean on `main` for these files (46 warnings), so "clean" cannot hold without fixing debt this change did not add; the branch adds none (F5) |
+
+**Documentation.** `docs/handoff.md:342`, `docs/wiki.md:114` and `docs/updating.md:221` each say the bound is `timeout`, or `gtimeout` when `timeout` is absent, and what happens with neither, which matches the code at the seven call sites. The three pages read in the present tense with no issue number; `changelog.d/367.md` carries `(#367)`, as changelog fragments do. `docs/troubleshooting.md:35` and `.devcontainer/README.md:404` say "a git call that ran over 60 seconds" without naming a binary and without a caveat for a host with neither (F8).
+
+#### Review
+
+The independent reviewer (opus) found no Critical or Important issue. It confirmed all seven sites use `timeout`, then `gtimeout`, then no bound; the helper always exits 0, so `$(…)` is safe under `set -e`; the hook's `lib/env.sh` sourcing changes no shell options and runs unbounded if the file is missing (a test covers it); the templates match their `.devcontainer` copies; and no new test reaches the network. Its minor notes:
+- Two pages state the 60-second bound with no caveat for a host with neither binary: `.devcontainer/README.md:404` and `docs/troubleshooting.md:35` (recorded as F8).
+- Four "neither binary" cases only check the command still succeeds, which is what the criterion asks, since nothing else could be called with no binary on `PATH` (no finding).
+- `hooks/live-signal.sh:44` adds an SC1091 info note of a kind the base already has (no finding).
+
+**Findings.**
+- F1 (blocking in round 1) — fixed by `e19b1df` (`docs/wiki.md`, `docs/updating.md`).
+- F2 (blocking in round 1) — fixed by `b987fb1` (the two doctor cases use a local wiki and assert `ok wiki: reachable`).
+- F3 — fixed by `b987fb1` (the `net_git` cases call `new_wiki`).
+- F4 — fixed by `b987fb1` (`doctor_wiki_runs_without_a_timeout_binary`).
+- F5 — non-blocking, `/codeo:plan`'s: criterion 4's "shellcheck is clean" cannot hold on files that carry 46 warnings on `main`; the branch adds none. Unchanged from round 1.
+- F6 — non-blocking, unrelated: `wiki-fingerprint.test.sh` `fingerprint_bounds_the_walk_of_ignored_ignore_files` is bounded by 8 wall-clock seconds and fails on a loaded machine; it passes alone. Unchanged from round 1. It looks like debt worth its own issue; none was filed here.
+- F7 (blocking in round 2) — fixed by merge `4623cc6` (`templates/containers.manifest` keeps both stamps; `containers.sh --check` exit 0).
+- F8 — non-blocking, `/codeo:plan`'s: `docs/troubleshooting.md:35` and `.devcontainer/README.md:404` describe the 60-second git bound without the caveat the wiki and updating pages now carry. They predate the change, are accurate where a bound binary exists, and the plan named them as left as they are, so this is optional polish and does not send the change back.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-14 — Q1-Q4 raised · cost: codeo 1.1.1 · 1m · opus-5-5 264k in + 857k cached / 2k out · time: model 0m16s · tools 0m29s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m45s · on linux-x86_64
 - 2026-12-14 — round 1: back to `/codeo:plan` · cost: codeo 1.1.1 · 39m · opus-5-5 119k in + 3.5M cached / 21k out · sonnet-5-5 59k in + 5.7M cached / 10k out · time: model 29m41s · tools 8m59s · network 0m00s · engineer 0m00s · idle 0m00s · wall 38m40s · on linux-x86_64
 - 2026-12-14 — round 2: stopped at step 2, merge conflict in `templates/containers.manifest` with `origin/main` (#387); back to `/codeo:implement` · cost: codeo 1.1.1 · 1m · opus-5-5 215k in + 714k cached / 3k out · time: model 0m27s · tools 0m12s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m39s · on linux-x86_64
+- 2026-12-14 — round 3: clear, forward to `/codeo:close`; no environment configured · cost: codeo 1.1.1 · 27m · opus-5-5 381k in + 4.7M cached / 16k out · sonnet-5-5 36k in + 2.6M cached / 6k out · time: model 18m41s · tools 8m03s · network 0m00s · engineer 0m00s · idle 0m00s · wall 26m44s · on linux-x86_64
