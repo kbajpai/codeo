@@ -770,8 +770,9 @@ conf_set() {
 }
 
 # docker_in_system_path: succeed when a docker is found on the four system directories of the imitated service PATH.
+sshd_dirs=/usr/bin:/bin:/usr/sbin:/sbin
 docker_in_system_path() {
-    PATH=/usr/bin:/bin:/usr/sbin:/sbin command -v docker >/dev/null 2>&1
+    PATH=$sshd_dirs command -v docker >/dev/null 2>&1
 }
 
 t_check_docker_answers_under_the_recorded_environment() {
@@ -793,7 +794,7 @@ t_check_docker_does_not_use_the_terminals_path() {
     conf_set path /nonexistent-codeo-dir
     inst check
     [[ "$rc" == 1 ]] || fail "rc=$rc out=$out"
-    [[ "$out" == *$'\n'"docker: not found on the service's PATH (/nonexistent-codeo-dir:/usr/bin:/bin:/usr/sbin:/sbin); run codeo serve install"$'\n'* ]] || fail "out=$out"
+    [[ "$out" == *$'\n'"docker: not found on the service's PATH (/nonexistent-codeo-dir:$sshd_dirs); run codeo serve install"$'\n'* ]] || fail "out=$out"
 }
 
 t_check_docker_stopped_fails_with_its_message() {
