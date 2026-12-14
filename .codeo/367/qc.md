@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-The QC pass is stopped at step 2. `overlap.sh 367` reports four other workflows that now touch files this branch changes, and none of the four has been raised in #367's own dossiers. Q1 to Q4 are answered (proceed and coordinate). No build, suite, criterion or review has run yet. Re-invoke `/codeo:qc` once they are answered.
+Round 1 graded the branch and sent it back to `/codeo:plan`: two documentation pages that still describe the old bound are missing from the plan and its footprint (F1), and that needs a new plan round. F2 to F5 are `/codeo:implement`'s once the plan is amended. Q1 to Q4 are answered (proceed and coordinate). Nothing is open in this file.
 
 ## Questions
 
@@ -70,8 +70,44 @@ proceed and coordinate (the engineer's words: "Proceed and coordinate for all fo
 
 ## Outcome
 
-_Pending — written at the hand-off._
+### Round 1 — 2026-12-14
+
+Graded base: 508162f19444ad90cccc09caeb9152d8c69843bd
+
+**What ran.**
+- `lock.sh verify` → `lock: verified #367 as kbajpai`. `sync-main.sh --abort-on-conflict` → `sync-main: the branch already contains origin/main` (exit 0), so no `Behind:` line.
+- `overlap.sh 367` → nothing (exit 0) after Q1-Q4. `overlap.sh --outside 367` → nothing (exit 0): every changed path is in the footprint.
+- `scope.sh origin/main HEAD` → `suite.shell=true` (the dossiers, `changelog.d/367.md`, `install.sh`, `templates/containers.manifest` and the two templates are unclassified paths, which need the suite). No `deploy=` line: no shared environment is configured.
+- Build: the `shell` suite's `build` is `true` → exit 0.
+- Suite: `bash tests/run.sh` → one failing file, `wiki-fingerprint.test.sh`: `FAIL: fingerprint_bounds_the_walk_of_ignored_ignore_files — fast: want [yes] got [no]` (`suite_rc=1`). That case asserts a walk finishes within 8 wall-clock seconds, the run shared the machine with an agy-free review agent and a shellcheck comparison, and the file is not in this branch's diff. Run alone, `bash tests/wiki-fingerprint.test.sh` → `all cases passed`. Recorded as F6, non-blocking. Every other file passed.
+- `bash scripts/containers.sh --check` → every line `ok` (exit 0). `bash tests/serve-portable.test.sh` → `all cases passed`.
+- `shellcheck`, touched files at warning level and above, base → head: 46 → 46, so the branch adds no warning. Counting every note, `hooks/live-signal.sh` 0 → 1, `tests/serve.test.sh` 17 → 18, `tests/live-signal.test.sh` 62 → 91; the added ones are info-level SC1091 (the new `# shellcheck source=` directives, as in `hooks/subagent-model.sh`) and SC2030/SC2031 from the `( export … )` subshell pattern that file already used. The files carry pre-existing findings; those are not this change's (F5).
+- Overlays: `qc invariants-extra` and `qc wiki-rules` exit 3 (none). No invariants file, no wiki module, no shared environment.
+
+**Acceptance criteria.**
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| Only `gtimeout` on `PATH`: each of the seven call sites runs its bounded command under `gtimeout` | met | `doctor_plugin_allow_uses_gtimeout_when_timeout_is_absent`, `doctor_wiki_uses_gtimeout_when_timeout_is_absent` (tests/doctor.test.sh); `net_git_uses_gtimeout_when_timeout_is_absent` (tests/wiki.test.sh); `beat_bounds_with_gtimeout_when_timeout_is_absent` (tests/live.test.sh); `hook_takes_under_gtimeout_when_timeout_is_absent` (tests/live-signal.test.sh); `t_git_checks_run_under_gtimeout_when_timeout_is_absent` (tests/serve.test.sh); `t_update_release_lookup_uses_gtimeout_when_timeout_is_absent`; `t_release_lookup_uses_gtimeout_when_timeout_is_absent` (tests/install.test.sh); all pass in the files' runs |
+| Neither binary on `PATH`: each site still succeeds unbounded | met | the `…without_a_timeout_binary` / `…runs_unbounded…` cases of the same files, plus the tightened `doctor_plugin_allow_asks_origin_without_timeout`; doctor's `wiki` site has no neither-case of its own (F4, non-blocking) |
+| `timeout` on `PATH`: behaviour unchanged | met | the `…prefer(s)_timeout` cases of every file, and the diff: with `timeout` present `codeo_timeout_bin` prints `timeout` and each inline lookup sets `t=timeout`, so every command line, `GIT_TERMINAL_PROMPT=0`, `</dev/null` and the durations are as before |
+| `containers.sh --check`, `serve-portable.test.sh` and `run.sh` pass with new cases, and `shellcheck` is clean | untestable as written: `containers.sh --check` and `serve-portable` met; `run.sh` met apart from the unrelated timing case F6, which passes alone | the outputs above. `shellcheck` is not clean on `main` for these files (46 warnings), so "clean" cannot hold without fixing debt this change did not add; the branch adds no warning (F5) |
+
+**Documentation.** `docs/handoff.md:342` now says the hosted-session lock take is bounded by `timeout 8`, or `gtimeout 8` when `timeout` is absent, which matches `hooks/live-signal.sh`; `changelog.d/367.md` is in the house form. Two more pages describe these bounds and now say something untrue, and the plan named neither (F1): `docs/wiki.md:114` ("each git call to the wiki … is cut off after 60 seconds where `timeout` exists, and is otherwise not bounded") and `docs/updating.md:221` ("gives up after 20 seconds where `timeout` is installed"). The plan's Global Constraints say no other page names these bounds by binary; that claim does not hold.
+
+**Review.** The independent reviewer (opus, Claude alone: no agy cue) found no Critical issue, and answered "Ready to merge: with fixes" on F1 and F2 (its items 1 and 2); F3-F5 are its Minor items 3-5 plus the shellcheck note. It confirmed the three inline lookups are bash 3.2 safe, the hook stays silent and exits 0 when `lib/env.sh` is missing, and the templates, stamps (53, 95) and manifest are consistent.
+
+**Findings.**
+- F1 — blocking, `/codeo:plan`'s. `docs/wiki.md:114` and `docs/updating.md:221` still say these git calls are bounded only where `timeout` exists, which is untrue with `gtimeout`. The plan named only `docs/handoff.md`, and its footprint lacks both pages, so the fix needs a plan round that adds them (`overlap.sh --outside` blocks from the second plan round on).
+- F2 — blocking, `/codeo:implement`'s. `doctor_wiki_uses_gtimeout_when_timeout_is_absent` and `doctor_bounds_prefer_timeout` (`tests/doctor.test.sh:1446`, `:1458`) set `wiki.publish` true without pointing the wiki URL at a local bare repository, so `wiki.sh status` runs a real `git ls-remote https://github.com/acme/widgets.wiki.git`. That breaks the file's own rule at `tests/doctor.test.sh:119` ("No case reaches the network"), and passes offline only because `^ok wiki: ` also matches "not verified". The plan's step said to use the config of `doctor_wiki_reports_each_state_as_ok`, which carries the `GIT_CONFIG_COUNT`/`insteadOf` pointing at `$wbare`; the cases omitted it. Fix: add the same three `GIT_CONFIG_*` variables and assert `ok wiki: reachable`.
+- F3 — non-blocking, `/codeo:implement`'s. `net_git_uses_gtimeout_when_timeout_is_absent` and `net_git_prefers_timeout` (`tests/wiki.test.sh:509`, `:532`) avoid the network only through `GIT_CONFIG_*` variables an earlier case exported and never unset; run alone or reordered they reach github.com. Call `new_wiki` or `point_wiki_at "$wbare"` in each.
+- F4 — non-blocking, `/codeo:implement`'s. No neither-binary case for doctor's `wiki` check (`scripts/doctor.sh:817-819`); the code path is an empty array expanded with `+`.
+- F5 — non-blocking, `/codeo:plan`'s. The criterion "`shellcheck` is clean" cannot hold for files that carry 46 warnings on `main`; the plan already narrowed it to "no finding on a line this branch adds", and that holds at warning level. Clearing the debt belongs to #366.
+- F6 — non-blocking, unrelated to this change. `wiki-fingerprint.test.sh` `fingerprint_bounds_the_walk_of_ignored_ignore_files` failed its 8-second wall-clock bound once under a loaded machine and passes alone. The file is not in the diff.
+
+**Verdict: back to `/codeo:plan`.**
 
 ## Log
 
 - 2026-12-14 — Q1-Q4 raised · cost: codeo 1.1.1 · 1m · opus-5-5 264k in + 857k cached / 2k out · time: model 0m16s · tools 0m29s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m45s · on linux-x86_64
+- 2026-12-14 — round 1: back to `/codeo:plan` · cost: codeo 1.1.1 · 39m · opus-5-5 119k in + 3.5M cached / 21k out · sonnet-5-5 59k in + 5.7M cached / 10k out · time: model 29m41s · tools 8m59s · network 0m00s · engineer 0m00s · idle 0m00s · wall 38m40s · on linux-x86_64
