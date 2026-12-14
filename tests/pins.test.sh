@@ -221,9 +221,18 @@ assert_eq "status" 1 "$status"
 assert_contains "message" "is not checked" "$out"
 
 case_desc=check_refuses_the_claude_and_agy_runs_without_their_checksum
-for dropped in "    && echo \"\${sum}  /tmp/claude\" | sha256sum -c - \\" "    && echo \"\${sum}  /tmp/agy.tar.gz\" | sha512sum -c - \\"; do
+# pins.sh check wants some check after the download; the order against chmod and install is image-verify's job, so drop both Claude checks.
+# shellcheck disable=SC2016,SC1003 # the Dockerfile lines are literal text ending in a backslash
+claude_checks=('    && echo "${sum}  /tmp/claude" | sha256sum -c - \' '    && echo "${sum}  $(readlink -f "$(command -v claude)")" | sha256sum -c - \')
+# shellcheck disable=SC2016,SC1003
+agy_check='    && echo "${sum}  /tmp/agy.tar.gz" | sha512sum -c - \'
+for dropped in "${claude_checks[0]}" "$agy_check"; do
     root=$(scratch_root)
-    grep -vxF "$dropped" "$plugin_root/$template" > "$root/$template"
+    if [[ $dropped == "$agy_check" ]]; then
+        grep -vxF -e "$agy_check" "$plugin_root/$template" > "$root/$template"
+    else
+        grep -vxF -e "${claude_checks[0]}" -e "${claude_checks[1]}" "$plugin_root/$template" > "$root/$template"
+    fi
     run_check "$root" check
     assert_eq "$dropped: status" 1 "$status"
     assert_line "$dropped: message" "$template" "is not checked" "$out"
