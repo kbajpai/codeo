@@ -152,6 +152,7 @@ Proceed and coordinate with #387 (as recommended): different sections of .devcon
 **Recommended:** (a).
 
 **Answer:**
+(a) as recommended: always write a placeholder `auths` entry; no `credsStore`.
 
 ### Q13 — Does `codeo serve check` on macOS also fail when the Docker config has no `auths`?
 
@@ -162,6 +163,7 @@ Proceed and coordinate with #387 (as recommended): different sections of .devcon
 **Recommended:** (a).
 
 **Answer:**
+(a) as recommended: macOS `check` fails when the Docker config has no `auths`.
 
 ### Q14 — Which of QC's non-blocking findings does this round fix?
 
@@ -173,6 +175,7 @@ Proceed and coordinate with #387 (as recommended): different sections of .devcon
 **Recommended:** (a).
 
 **Answer:**
+(a) as recommended: fix F3, F4 and F5; leave F7.
 
 ## Notes
 
