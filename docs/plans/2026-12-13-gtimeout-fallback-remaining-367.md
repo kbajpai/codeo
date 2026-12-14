@@ -50,7 +50,8 @@ flowchart TD
 - **Each new case is registered** where its file lists cases (the `for c in …` list, the `cases=( … )` array, or straight-line `case_desc=` blocks), or the file's guard fails.
 - **Suite stays green on every commit:** a failing test is committed together with the code that makes it pass.
 - **Environment.** No shared environment is configured, so no task needs a lease and every task is proved in this checkout. No task runs on the engineer's host. There is no wiki module: no wiki page changes.
-- **Documentation moved by the change** (Task 5): `docs/handoff.md` (the sentence on the hosted-session lock take, which names `timeout 8`) and the changelog fragment `changelog.d/367.md`. No other page under `docs/` names one of these seven bounds by binary.
+- **Documentation moved by the change:** `docs/handoff.md` (the sentence on the hosted-session lock take, which names `timeout 8`) and the changelog fragment `changelog.d/367.md` (Task 5); `docs/wiki.md` (the sentence on the 60-second cut-off of each wiki git call) and `docs/updating.md` (the sentence on the 20-second release lookup) (Task 7). No other page under `docs/`, the README or the man page says one of these seven calls is bounded by `timeout` alone; `docs/troubleshooting.md` and `.devcontainer/README.md` name a 60-second git call without naming a binary and stay as they are.
+- **No test reaches the network.** A case that makes `wiki.sh status` or doctor's `wiki` check run points the wiki URL at a local bare repository first, as the file's existing cases do (Task 6).
 - **Proof of done** for every task is a command of the `shell` suite. The suite has no `filter`; its `test` command is `bash tests/run.sh`, whose optional pattern argument runs only the test files whose name contains it. The full `bash tests/run.sh`, `scripts/containers.sh --check` and `shellcheck` close Task 5.
 - **Out of scope** (from the issue): the `review.sh status` exit-127 bug (#355, landed); adding a bound to any command that has none today.
 
@@ -71,7 +72,7 @@ Inputs the criteria imply but do not spell out; each has its assertion in the ta
 | `scripts/doctor.sh` | the `plugin-allow` and `wiki` bounds come from `codeo_timeout_bin`; the stale comment |
 | `scripts/wiki.sh` | `net_git` takes its binary from `codeo_timeout_bin` |
 | `scripts/live.sh` | `bounded` takes its binary from `codeo_timeout_bin` |
-| `tests/doctor.test.sh`, `tests/wiki.test.sh`, `tests/live.test.sh` | new cases; one existing doctor case tightened |
+| `tests/doctor.test.sh`, `tests/wiki.test.sh`, `tests/live.test.sh` | new cases; one existing doctor case tightened; the doctor and wiki cases use a local wiki (Task 6) |
 | `hooks/live-signal.sh` | sources `lib/env.sh` in the no-lock branch; bound from the helper; header comment |
 | `tests/live-signal.test.sh` | three new cases; the skip condition of `hook_bounds_the_take` |
 | `templates/containers/.devcontainer/codeo-serve.sh`, `.devcontainer/codeo-serve.sh` | `git_t` inline lookup; next revision |
@@ -80,6 +81,7 @@ Inputs the criteria imply but do not spell out; each has its assertion in the ta
 | `install.sh` | `remote_git` inline lookup |
 | `tests/serve.test.sh`, `tests/codeo-command-update-2.test.sh`, `tests/install.test.sh` | three new cases each |
 | `docs/handoff.md` | the hosted-session take is bounded by `timeout 8`, or `gtimeout 8` |
+| `docs/wiki.md`, `docs/updating.md` | the wiki git calls and the release lookup are bounded by `timeout`, or `gtimeout` (Task 7) |
 | `changelog.d/367.md` | the changelog fragment |
 
 ---
@@ -199,11 +201,39 @@ Safe to bump mid-workflow: yes
 
 **Proof of done:** `bash tests/run.sh` prints `all cases passed` and exits 0, `bash scripts/containers.sh --check` exits 0, and `bash tests/run.sh links` prints `all cases passed` (the documentation's links resolve).
 
+### Task 6: The new doctor and wiki cases stay off the network
+
+Runs in this checkout. Files: `tests/doctor.test.sh`, `tests/wiki.test.sh`. Test-only: no script changes, so there is no failing-first step; each changed case must pass with its stricter assertion.
+
+**Interfaces.** Consumes, in `tests/doctor.test.sh`: the wiki redirect of `doctor_wiki_reports_each_state_as_ok` (a bare repository `wbare="$work/wiki-bare.git"` made with `git init -q --bare`, and `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.$wbare.insteadOf" GIT_CONFIG_VALUE_0="https://github.com/acme/widgets.wiki.git"` set for the `run`). In `tests/wiki.test.sh`: `new_wiki` (`tests/fixtures/wiki-lib.sh`), which builds a local wiki, sets `wbare` and points the wiki URL at it, and the file's `timeout_stubs`.
+
+- [ ] **Step 1: `doctor_wiki_uses_gtimeout_when_timeout_is_absent` and `doctor_bounds_prefer_timeout`.** Each makes the bare repository (a fresh directory under `$work`, declared `local`) and runs with the three `GIT_CONFIG_*` variables above. The assertion `grep -q '^ok wiki: '` becomes `grep -qxF 'ok wiki: reachable'` in the first, and the second gains the same assertion. The log assertions stay as they are.
+- [ ] **Step 2: A neither case for doctor's `wiki` check.** Add and register `doctor_wiki_runs_without_a_timeout_binary`: `wiki.publish` true, the same redirect, `PATH=$(path_without "$work/<fresh dir>" timeout gtimeout)`, no stub. Asserts `timeout` and `gtimeout` are not found on that `PATH`, and the row `ok wiki: reachable` (whole line).
+- [ ] **Step 3: `net_git_uses_gtimeout_when_timeout_is_absent` and `net_git_prefers_timeout`.** Each declares `wbare` among its locals and calls `new_wiki` after `new_repo`, so it no longer depends on variables an earlier case exported. Each also asserts `remote=reachable` in `$out`. The log assertions stay as they are.
+- [ ] **Step 4: A success path for the neither case.** Add and register `net_git_succeeds_without_a_timeout_binary`: `new_repo`, `new_wiki`, `wiki.publish` true, `timeout_stubs` with no names, `PATH=$stub_path run_wiki status`. Asserts exit 0 and `remote=reachable` in `$out`. `net_git_runs_unbounded_without_a_timeout_binary` stays as it is.
+- [ ] **Step 5: Prove the cases are self-contained.** Run each changed or new wiki case alone the way the file's `for c in …` loop runs one (the file's own single-case form if it has one; otherwise a temporary one-name loop that is not committed), with `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_0` and `GIT_CONFIG_VALUE_0` unset in the calling shell — expected: each passes.
+- [ ] **Step 6: Run.** `bash tests/run.sh doctor` and `bash tests/wiki.test.sh` — expected: `all cases passed`.
+- [ ] **Step 7: Commit** `test: the gtimeout cases of doctor and wiki.sh use a local wiki and cover the neither path (#367)` — the two files, staged by name.
+
+**Proof of done:** `bash tests/run.sh doctor` and `bash tests/wiki.test.sh` each print `all cases passed` and exit 0, and `grep -c 'ok wiki: reachable' tests/doctor.test.sh` prints a number at least 3 higher than `git show main:tests/doctor.test.sh | grep -c 'ok wiki: reachable'`.
+
+### Task 7: The wiki and updating pages name both binaries
+
+Runs in this checkout. Files: `docs/wiki.md`, `docs/updating.md`. Documentation task; the *why* stays in this plan. Present tense, no issue number, no "now".
+
+- [ ] **Step 1: `docs/wiki.md`** (line 114): `is cut off after 60 seconds where `timeout` exists, and is otherwise not bounded` becomes `is cut off after 60 seconds under `timeout`, or `gtimeout` when `timeout` is absent, and is not bounded when neither exists`.
+- [ ] **Step 2: `docs/updating.md`** (line 221): `which gives up after 20 seconds where `timeout` is installed` becomes `which gives up after 20 seconds under `timeout`, or `gtimeout` when `timeout` is absent (with neither it is not bounded)`.
+- [ ] **Step 3: No page is left.** `grep -rnE 'where .timeout. (exists|is installed)' docs/*.md README.md CONTRIBUTING.md .devcontainer/README.md` — expected: no output.
+- [ ] **Step 4: Run everything.** `bash tests/run.sh` — expected: `all cases passed`. `tests/wiki-fingerprint.test.sh` has a case bounded by 8 wall-clock seconds that can fail on a loaded machine; if it alone fails, run `bash tests/wiki-fingerprint.test.sh` by itself and report both results. `bash scripts/containers.sh --check` — expected: exit 0.
+- [ ] **Step 5: Commit** `docs: the wiki git calls and the release lookup are bounded by timeout or gtimeout (#367)` — the two files, staged by name.
+
+**Proof of done:** `bash tests/run.sh links` prints `all cases passed` and exits 0, the `grep` of Step 3 prints nothing, and `bash tests/run.sh` prints `all cases passed`.
+
 ## Acceptance criteria → tasks
 
 | Criterion | Where |
 |---|---|
 | Only `gtimeout` on `PATH`: each of the seven call sites runs under `gtimeout` | Task 1 (doctor ×2, `wiki.sh`, `live.sh`), Task 2 (hook), Task 3 (`codeo-serve.sh`), Task 4 (`codeo`, `install.sh`): the `…gtimeout_when_timeout_is_absent` cases |
-| Neither on `PATH`: each site still succeeds unbounded | The `…without_a_timeout_binary` cases of Tasks 1 to 4, and the tightened `doctor_plugin_allow_asks_origin_without_timeout` |
+| Neither on `PATH`: each site still succeeds unbounded | The `…without_a_timeout_binary` cases of Tasks 1 to 4 and Task 6, and the tightened `doctor_plugin_allow_asks_origin_without_timeout` |
 | `timeout` on `PATH`: unchanged | The `…prefer(s)_timeout` cases of Tasks 1 to 4, and every existing case |
 | `scripts/containers.sh --check`, `bash tests/serve-portable.test.sh`, `bash tests/run.sh` pass with new cases; `shellcheck` clean | Task 3 and Task 4 (stamp, `--check`, `serve`), Task 5 Step 4 |
