@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Explored `tools/pins.sh`, the three Dockerfiles, `tests/pins.test.sh`, `docs/installing.md` and the #344 dossiers. Nothing is drafted yet: Q1-Q7 decide what the plan's tasks are. Q1 and Q2 matter most, because the fix the issue leads with (N1) cannot be proved in this container, which has no Docker.
+Explored `tools/pins.sh`, the three Dockerfiles, `tests/pins.test.sh`, `docs/installing.md` and the #344 dossiers. Q1-Q7 are answered. The draft is `.codeo/391/plan-draft.md`, held at the review gate for the engineer's approval. Its last task is the engineer's Docker builds (Q2), the only proof of the N1 fix.
 
 ## Questions
 
@@ -22,6 +22,7 @@ Explored `tools/pins.sh`, the three Dockerfiles, `tests/pins.test.sh`, `docs/ins
 One risk with (a): if the installer writes something other than a byte-for-byte copy (a wrapper, say), the new check fails every build. Only a real build shows which; see Q2.
 
 **Answer:**
+(a) Keep `/tmp/claude install "${CLAUDE_VERSION}"` and add the second `sha256sum -c` on `readlink -f "$(command -v claude)"` before `claude --version`. If the host build in Q2 shows a wrapper instead of a byte-for-byte binary, adjust then.
 
 ### Q2 — Will you run the Docker builds on your host again, as for #344?
 
@@ -31,6 +32,7 @@ One risk with (a): if the installer writes something other than a byte-for-byte 
 - (b) No: text and stub tests only, and `docs/installing.md` keeps saying the `install` step may fetch files codeo does not check.
 
 **Answer:**
+(a) Yes. Include the three one-line host commands: a passing build, a failing build with a wrong `CLAUDE_SHA256_AMD64`, and a `docker run` printing the installed binary's checksum.
 
 ### Q3 — How executable should the test for "a build fails when a pin does not match" be (N3)?
 
@@ -41,6 +43,7 @@ One risk with (a): if the installer writes something other than a byte-for-byte 
 - (c) Text tests only, for all three.
 
 **Answer:**
+(a) Run the `gh` fingerprint snippet under `sh` against a generated keyring; text and order tests for Claude and agy, avoiding brittle path rewriting around `rm -rf`.
 
 ### Q4 — `{ agy install || true; }` (M2): explain it, or drop the `|| true`?
 
@@ -50,6 +53,7 @@ One risk with (a): if the installer writes something other than a byte-for-byte 
 - (b) Drop `|| true`, so a failing `agy install` fails the build.
 
 **Answer:**
+(a) Keep `{ agy install || true; }` and add a comment saying why: agy is optional, it matches the vendor installer, and `agy --version` checks usability.
 
 ### Q5 — Is this the rule set `pins.sh check` should enforce?
 
@@ -66,6 +70,7 @@ One risk with (a): if the installer writes something other than a byte-for-byte 
 **Options:** as proposed · as proposed, but rule 6 also stops at the toolchain section · as proposed, without the `ADD --checksum` exception · something else (say what).
 
 **Answer:**
+As proposed: all seven rules, with the `ADD --checksum=sha256:...` exception, and rule 6 enforced across the whole Dockerfile.
 
 ### Q6 — Two of #344's deferred minors are not in #391's list. Take them here?
 
@@ -73,6 +78,7 @@ One risk with (a): if the installer writes something other than a byte-for-byte 
 **Options:** take both here (**recommended**, a few lines each) · file them as their own issue through `/codeo:issue` · leave them.
 
 **Answer:**
+Take both here: they are small changes in files already being touched (`tools/pins.sh`, `tests/pins.test.sh`).
 
 ### Q7 — One pull request, or two?
 
@@ -80,12 +86,13 @@ One risk with (a): if the installer writes something other than a byte-for-byte 
 **Options:** one pull request (**recommended**: the Dockerfile, the checker and their tests have to agree at every commit) · two, the checker and its tests first, then the Dockerfiles and docs.
 
 **Answer:**
+One pull request, so the Dockerfiles, `pins.sh` and the tests stay consistent at every commit.
 
 ## Notes
 
 - 2026-12-14 — No invariants document, no shared environment and no `wiki` module are configured; the one suite is `shell` (`bash tests/run.sh`, no `filter`). The lock's `host` is `container`, so any Docker build is a task for the engineer's host.
 - 2026-12-14 — Other workflows in flight: #405 and #417, both at `init` with no footprint and no changed files yet, so there is nothing to compare; the footprint check runs again at the hand-off.
-- 2026-12-14 — Decided without a question, to be stated in the plan: `refresh` will accept both an OCI index and a Docker manifest list from the registry (N5); the Dockerfile's fingerprint sort becomes `sort -u` (M4); the line-4 comment will say apt packages are signature-checked, not version-pinned (N4); the `pins.sh` header will state bash 4.4 or later (N6); the `docs/installing.md` note about `install` fetching files moves to a build-time row and the page gains the hand-copy step for `GH_APT_FINGERPRINTS` (M3, M5).
+- 2026-12-14 — Decided without a question, to be stated in the plan: `refresh` will accept both an OCI index and a Docker manifest list from the registry (N5); the Dockerfile's fingerprint sort becomes `sort -u` (M4); the line-4 comment will say apt packages are signature-checked, not version-pinned (N4); the `pins.sh` header will state bash 4.3 or later (N6), the repository's floor, after the one 4.4-only construct (the empty `"${STAGED[@]}"` in the EXIT trap) is fixed; the `docs/installing.md` note about `install` fetching files moves to a build-time row and the page gains the hand-copy step for `GH_APT_FINGERPRINTS` (M3, M5).
 
 ## Outcome
 
@@ -94,3 +101,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-14 — Q1-Q7 raised · cost: codeo 1.1.1 · 2m · fable-5-2 110k in + 992k cached / 11k out · time: model 1m57s · tools 0m06s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m03s · on linux-x86_64
+- 2026-12-14 — Q1-Q7 answered (all recommendations taken); draft written to plan-draft.md and held at the review gate; engineering:architecture and system-design not installed, structure applied directly; the bash floor is 4.3, not the 4.4 the Notes first assumed, because Task 3 fixes the one 4.4-only construct · cost: codeo 1.1.1 · 12m · fable-5-2 116k in + 1.1M cached / 12k out · sonnet-5-5 170k in + 1M cached / 40k out · time: model 7m02s · tools 0m09s · network 0m00s · engineer 5m02s · idle 0m00s · wall 12m13s · on linux-x86_64
