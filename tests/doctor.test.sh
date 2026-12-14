@@ -1709,12 +1709,12 @@ doctor_git_identity_names_only_what_is_missing() {
     git config --global --unset user.email
     run
     grep -qxF 'fail git-identity: user.email is not set; run: git config --global user.email "you@example.com"' <<<"$out" || fail "no email failure: $out"
-    ! grep 'git-identity' <<<"$out" | grep -q 'user.name' || fail "user.name named although set: $out"
+    ! grep -q "git-identity.*user.name" <<<"$out" || fail "user.name named although set: $out"
     git config --global user.email tester@example.com
     git config --global --unset user.name
     run
     grep -qxF 'fail git-identity: user.name is not set; run: git config --global user.name "Your Name"' <<<"$out" || fail "no name failure: $out"
-    ! grep 'git-identity' <<<"$out" | grep -q 'user.email' || fail "user.email named although set: $out"
+    ! grep -q "git-identity.*user.email" <<<"$out" || fail "user.email named although set: $out"
     git config --global --unset user.email
     run
     grep -qxF 'fail git-identity: user.name is not set; run: git config --global user.name "Your Name"; user.email is not set; run: git config --global user.email "you@example.com"' <<<"$out" || fail "no combined failure: $out"
