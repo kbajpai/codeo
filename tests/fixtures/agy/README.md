@@ -27,6 +27,9 @@ The review tests replay these through `stub-agy.sh`; no test calls a real agy.
 | `shapes-result.txt` | its recorded result: the agy version, `map-shape` and `tests-shape`, and the first 200 characters of each answer | real |
 | `paths.sh` | the procedure that checks a real agy, told the staged paths, reviews at plan, with repoContext and at map without a denied shell command | synthetic |
 | `paths-result.txt` | its recorded result: the agy version and, per run, the exit code, whether a structured answer came back and the number of denied actions | real |
+| `cache.sh` | the procedure that sends one short fixed prompt twice and records whether `input_tokens` includes `cache_read_tokens` (#359) | synthetic |
+| `cached-sample.json` | the second of those two runs, as agy printed it | real |
+| `cache-result.txt` | its recorded result: the agy version, the usage numbers and `input-includes-cache: yes\|no\|unverified` | real |
 
 Flag names, as `help.txt` shows them:
 
@@ -48,6 +51,7 @@ Other behaviour recorded here:
 - A bad model exits 1 with `status` `ERROR` and an `error` that lists the available models.
 - A success has `status` `SUCCESS`, the schema-checked answer in `structured_output` and the same text, as a string, in `response`.
 - `agy models` lists the model names `--model` takes, for example `gemini-4-neon-high`.
+- `input_tokens` does not include `cache_read_tokens`: the recorded cached run (agy 1.5.31) had `cache_read_tokens` 18253 above `input_tokens` 14842, and `total_tokens` 19744 is `input_tokens` + `output_tokens`; `thinking_tokens` is inside `output_tokens`. `cache.sh` does the check (two short prompts, no repository content; it removes the brain and conversation entries it created, as `canary.sh` does, so run it with no other agy session active).
 
 ## The canary
 

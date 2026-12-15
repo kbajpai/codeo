@@ -114,5 +114,17 @@ done
 check "paths-result.txt records map-cites-extra-repository: yes" grep -qx 'map-cites-extra-repository: yes' "$fx/paths-result.txt"
 check "paths-result.txt holds no /home/, /Users/, /var/folders/ or /tmp/ path" bash -c '! grep -qE "/home/|/Users/|/var/folders/|/tmp/" "$1"' _ "$fx/paths-result.txt"
 
+# The cache check (#359): does input_tokens include cache_read_tokens? cache.sh records the answer.
+for f in cache.sh cached-sample.json cache-result.txt; do
+  check "$f exists and is not empty" test -s "$fx/$f"
+done
+check "cache.sh passes bash -n" bash -n "$fx/cache.sh"
+check "cache-result.txt has input-includes-cache: yes, no or unverified" grep -Eq '^input-includes-cache: (yes|no|unverified)$' "$fx/cache-result.txt"
+check "cached-sample.json has a numeric usage.cache_read_tokens" jq -e '.usage.cache_read_tokens | type == "number"' "$fx/cached-sample.json"
+check "README.md has a row for cache.sh ending synthetic" grep -Eq '^\| `cache.sh` \|.*\| synthetic \|$' "$fx/README.md"
+for f in cached-sample.json cache-result.txt; do
+  check "README.md has a row for $f ending real" grep -Eq "^\| \`$f\` \|.*\| real \|\$" "$fx/README.md"
+done
+
 if [ "$fail" -ne 0 ]; then exit 1; fi
 echo "all cases passed"
