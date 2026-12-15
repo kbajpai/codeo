@@ -45,6 +45,26 @@ None.
 
 Deployed revision: none (no shared environment).
 
+### Round 2 — 2026-12-15
+(send-back from qc.md round 1)
+
+**Findings checked against the code.** F1 held (read the stub, the `cm_mkroot` probe and the five `ls -A "$cm_dir/tmp"` assertions; a mutation run showed it). F2, F3 and F5 held. F4 and F6 were not acted on (below).
+
+**Built.** F1: the stub `mktemp` logs each path it makes to `$cm_dir/mktemp-made`; a new `cm_export_gone` helper replaces the five vacuous assertions in `tests/cmd-mode.test.sh`, requires at least one logged path and that none still exists, and removes leftovers. Checked by mutation (I removed the `rm -rf` from `cleanup_export()` in a scratch worktree): all five cases now FAIL (`remote_build_exports_then_builds_from_the_export`, `failed_export_builds_from_the_remote_with_the_ref_label_only`, `an_interrupted_build_leaves_no_export_directory` twice (TERM, INT), `a_failed_final_build_keeps_its_status_and_cleans_up`, `an_export_without_a_dockerfile_builds_from_the_remote`); before, they passed. F2/F3: `CONTRIBUTING.md` gives the measured range as 341 s to 679 s over three runs, says the timing block comes before the success line, and `--shard`/`--list` take `[pattern...]`. F5: `tests/run.sh` timing loop uses `if [[ -n "$name" ]]; then …; fi`.
+
+**Documentation pages changed:** `CONTRIBUTING.md`.
+
+**Build result:** the shell suite's `build` is `true`: exit 0. No environment, so no redeploy check.
+
+**Not done, and why.**
+- F4 (extend the GNU-form scan to the whole macOS list and mark `tests/intake.test.sh:851`): `tests/intake.test.sh` is outside the plan's footprint and the line has a fallback; widening criterion 4's scan is a plan change, left to `/codeo:qc` to rule on or to a new issue.
+- F6 (`cm_calls` cannot show the export destination and the build context are the same directory): the old rule had the same blind spot; recorded, no work.
+
+**Deferred minors** (unchanged from round 1, plus F4, F6): the broader `sha_pipe_re` and `gnu_re` gaps; a redundant ordering assertion and a shard-weight comment in `tests/run.test.sh`; an inline `rm` instead of a trap in the `sha256_text` case; the single-line `patterns=(` parse.
+
+Commits: `7d2face`, `7342611`, `d863883`. Not proved here: bash 4.3 behaviour of F5's loop.
+
 ## Log
 
 - 2026-12-14 — implemented docs/plans/2026-12-14-fix-red-macos-ci-job-427.md, 9 tasks, draft PR #435 · cost: codeo 1.1.1 · 155m · sonnet-5-5 1M in + 30.2M cached / 106k out · time: model 153m01s · tools 1m43s · network 0m00s · engineer 0m00s · idle 0m00s · wall 154m44s · on linux-x86_64
+- 2026-12-15 — round 2: fixed qc round 1 F1, F2, F3, F5 (F4, F6 not acted on) · cost: codeo 1.1.1 · 4m · sonnet-5-5 82k in + 1.9M cached / 12k out · time: model 3m00s · tools 0m32s · network 0m00s · engineer 0m00s · idle 0m00s · wall 3m32s · on linux-x86_64
