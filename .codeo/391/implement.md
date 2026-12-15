@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3 done: F9 (a check whose exit status is thrown away) is fixed with F10-F13. Task 8 (the engineer's Docker builds on their host) is still not run. The next step is `/codeo:qc`, round 3, with a clean whole-suite run.
+Round 4 done: F14 and F15 (a negated or group-wrapped check that cannot fail) are fixed with F16 and F17. Task 8 (the engineer's Docker builds on their host) is still not run. The next step is `/codeo:qc`, round 4, with a clean whole-suite run.
 
 ## Questions
 
@@ -77,8 +77,30 @@ None.
 
 **Deviations from the plan.** (1) The fix was made directly in this session, not through task dispatch: one function, one test helper and fixtures, under Q3's ruling that extends Q2's. (2) F8 stays deferred. (3) `COPY --from=<image>` without a digest is named in the header, not refused: the intake names only `FROM`. (4) Task 8 is still the engineer's, with the commands in round 1.
 
+### Round 4 — 2026-12-15
+
+(send-back from qc.md round 3)
+
+| | |
+|---|---|
+| Commits | `8eff560` |
+| Build | `true` (the `shell` suite's build): exit 0. Not graded here: the suites, criteria and review are `/codeo:qc`'s |
+
+**Base sync.** `sync-main.sh` merged 1 commit from origin/main (#435, the macOS CI job; merge commit `eb901e2`). None of its files is one this branch touches, so nothing to re-check; no overlap with another workflow.
+
+**Findings checked against the code.** F14 and F15 reproduced here before any change: `&& ! echo "s  /a" | sha256sum -c - && chmod +x /a`, `{ ! sha256sum -c /a.sha; }`, `{ ...; } || true`, `( ...; ) | cat` and `{ ...; } ; chmod +x /a` all exited 0 on a scratch copy. F16 (`ADD ${AGY_URL_AMD64} ...` exits 0) and F17 (`; done` after a check) are true as written.
+
+**Built.** F14: new `has_bang` in `tools/pins.sh` strips group openers (`{`, `(`, `if`, `then`, `do`, `else`, `elif`, `while`, `until`) and looks for `!`; `check_run` applies it to the check's own stage and to the first stage of the pipeline that feeds it, so the `! echo ... | sha256sum -c -` form and `{ ! ...; }` are refused. F15: a `;` that closes a group (`}`, `)`, `fi`) no longer exempts the check: the loop walks past the closers and judges the separator after the group, so `{ ...; } || true`, `( ...; ) | cat` and `{ ...; } ; chmod` are refused while `{ ...; } && chmod` still passes. F17: `; done` is no longer a closer, so a check at the end of a loop body is refused; the header says why. F16: `check_add` refuses an `ADD` source that starts with `$` (all non-flag words but the destination), unless `--checksum=sha256:<64 hex>` is given; the header says a variable source is not read. New fixtures: seven forms in `check_refuses_a_check_whose_status_is_thrown_away` and the new `check_refuses_an_add_whose_source_is_a_variable`; the header test also looks for `loop body` and `a variable`. With the new `tools/pins.sh` stashed, the new fixtures fail (13 failures); with it, `pins` passes. The Claude check in `tests/image-verify.test.sh` already refuses a leading `!` and anything after the check up to the next `&&` (its `first_negated` mutant is the `! echo | sha256sum -c -` form), so it needed no change.
+
+**Documentation changed.** `changelog.d/391.md` (the refusals bullet) and the `tools/pins.sh` header (rules and blind spots). No page under `docs/` describes `pins.sh check`'s rules.
+
+**Checked here.** `bash tests/run.sh pins`, `image-verify` and `template-manifest`: `all cases passed`. `bash tools/pins.sh check`: no output, exit 0. `shellcheck` on `tools/pins.sh`, `tests/pins.test.sh` and `tests/image-verify.test.sh`: clean. Probes on scratch copies: the F14, F15 and F17 forms refused with one line each; `{ ...; } && chmod`, `{ ...; } 2>&1`, `if true; then curl ...; sha256sum -c x.sum; fi` and a check followed by a redirection accepted. The whole `bash tests/run.sh` is `/codeo:qc`'s.
+
+**Deviations from the plan.** (1) As in rounds 2 and 3, the fix was made directly in this session, not through task dispatch: one function, one helper and fixtures, under Q3's ruling. (2) F8 stays deferred. (3) The header lists what the lint still misses (a `$(...)` or backtick body is cut like any stage, a quoted separator is cut, a check inside `if`, `while` or `until` is refused though it works); per the note in qc round 3, a further spelling of "a check that cannot fail" is the engineer's to rule a documented blind spot. (4) Task 8 is still the engineer's, with the commands in round 1.
+
 ## Log
 
 - 2026-12-14 — implemented: Tasks 1-7 (Task 8 left for the engineer's host), 8 commits 5b313b8..802c4af · cost: codeo 1.1.1 · 52m · sonnet-5-5 834k in + 19.4M cached / 124k out · time: model 50m38s · tools 1m47s · network 0m00s · engineer 0m00s · idle 0m00s · wall 52m25s · on linux-x86_64
 - 2026-12-15 — round 2 (send-back from qc.md round 1): F1, F2 fixed, F3-F7 done, 2 commits 995012c..6aed7df · cost: codeo 1.1.1 · 15m · sonnet-5-5 216k in + 4.9M cached / 20k out · time: model 4m10s · tools 10m53s · network 0m00s · engineer 0m00s · idle 0m00s · wall 15m03s · on linux-x86_64
 - 2026-12-15 — round 3 (send-back from qc.md round 2): F9 fixed, F10-F13 done, commit 7a1ba79 · cost: codeo 1.1.1 · 7m · sonnet-5-5 39k in + 3.1M cached / 19k out · time: model 2m07s · tools 4m59s · network 0m00s · engineer 0m00s · idle 0m00s · wall 7m06s · on linux-x86_64
+- 2026-12-15 — round 4 (send-back from qc.md round 3): F14, F15 fixed, F16, F17 done, commit 8eff560 · cost: codeo 1.1.1 · 5m · sonnet-5-5 192k in + 2.6M cached / 17k out · time: model 1m54s · tools 3m19s · network 0m00s · engineer 0m00s · idle 0m00s · wall 5m13s · on linux-x86_64
