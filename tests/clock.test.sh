@@ -308,6 +308,78 @@ got=$(run 244 --dir "$dossiers/run-mixed")
 assert_eq "plan row" '| plan | 4m 00s | 0m 30s | 0m 10s | 5m 00s | 0m 00s | 9m 40s | 72k |' "$(grep '^| plan ' <<<"$got")"
 assert_eq "last line" '1 Log line(s) had no clock and are not counted.' "$(tail -n1 <<<"$got")"
 
+# agy rows on Log lines (#359): a clocked line's agy rows are in its step; a cost-only line counts only when every group is agy
+T=' · time: model 0m20s · tools 0m05s · network 0m15s · engineer 0m30s · idle 0m00s · wall 1m10s · on linux-x86_64'
+AGY='agy gemini-4-neon-high 20k in + 0 cached / 2k out (1k thinking, 1m04s, 2 runs)'
+agy_dir() {   # agy_dir <name>: a scratch dossier dir; the caller writes <name>/<step>.md
+    mkdir -p "$scratch_root/$1"
+    echo "$scratch_root/$1"
+}
+
+case_desc=clock_run_mixed_old_and_new_lines
+d=$(agy_dir mixed-agy)
+{
+    printf '## Log\n\n'
+    printf -- '- 2026-12-01 — old: x · cost: codeo 1.0.0 · 3m · fable-5-2 5k in + 10k cached / 1k out%s\n' "$T"
+    printf -- '- 2026-12-02 — new: x · cost: codeo 1.1.1 · 3m · fable-5-2 5k in + 10k cached / 1k out · %s%s\n' "$AGY" "$T"
+} >"$d/init.md"
+for s in plan implement qc close; do
+    printf '## Log\n\n- 2026-12-03 — %s: x · cost: codeo 1.1.1 · 3m · fable-5-2 1k in + 1k cached / 1k out%s\n' "$s" "$T" >"$d/$s.md"
+done
+out=$(run 244 --dir "$d" --json 2>&1) && rc=0 || rc=$?
+assert_eq "exit" 0 "$rc"
+assert_eq "init tokens include the agy row" '{"model":40,"tools":10,"network":30,"engineer":60,"idle":0,"wall":140,"tokens":54000,"clocked":2,"unclocked":0}' "$(jq -c .steps.init <<<"$out")"
+assert_eq "no agyLines on a clocked line" null "$(jq .total.agyLines <<<"$out")"
+
+case_desc=clock_run_init_map_line_counted
+d=$(agy_dir map-agy)
+{
+    printf '## Log\n\n'
+    printf -- '- 2026-12-01 — started: x · cost: codeo 1.1.0 · 3m · fable-5-2 5k in + 10k cached / 1k out%s\n' "$T"
+    printf -- '- 2026-12-01 — context map by agy · cost: codeo 1.1.1 · %s\n' "$AGY"
+} >"$d/init.md"
+out=$(run 244 --dir "$d" --json)
+assert_eq "init" '{"model":20,"tools":5,"network":15,"engineer":30,"idle":0,"wall":70,"tokens":38000,"clocked":1,"unclocked":1,"agyLines":1}' "$(jq -c .steps.init <<<"$out")"
+assert_eq "total" '{"model":20,"tools":5,"network":15,"engineer":30,"idle":0,"wall":70,"tokens":38000,"clocked":1,"unclocked":1,"agyLines":1}' "$(jq -c .total <<<"$out")"
+
+case_desc=clock_run_spec_tests_line_still_excluded
+d=$(agy_dir spec-agy)
+{
+    printf '## Log\n\n'
+    printf -- '- 2026-12-01 — built: x · cost: codeo 1.1.1 · 3m · fable-5-2 5k in + 10k cached / 1k out%s\n' "$T"
+    printf -- '- 2026-12-01 — spec tests by agy · cost: codeo 1.1.1 · fable-5-2 9k in + 9k cached / 9k out · %s\n' "$AGY"
+} >"$d/implement.md"
+out=$(run 244 --dir "$d" --json)
+assert_eq "implement" '{"model":20,"tools":5,"network":15,"engineer":30,"idle":0,"wall":70,"tokens":16000,"clocked":1,"unclocked":1}' "$(jq -c .steps.implement <<<"$out")"
+
+case_desc=clock_run_footnote_wording
+got=$(run 244 --dir "$scratch_root/map-agy")
+assert_eq "new wording" '1 Log line(s) had no clock and are not counted, except the agy tokens on 1 of them.' "$(tail -n1 <<<"$got")"
+assert_eq "init row" '| init | 0m 20s | 0m 05s | 0m 15s | 0m 30s | 0m 00s | 1m 10s | 38k |' "$(grep '^| init ' <<<"$got")"
+got=$(run 244 --dir "$scratch_root/spec-agy")
+assert_eq "old wording" '1 Log line(s) had no clock and are not counted.' "$(tail -n1 <<<"$got")"
+d=$(agy_dir only-agy)
+printf '## Log\n\n- 2026-12-01 — context map by agy · cost: codeo 1.1.1 · %s\n' "$AGY" >"$d/init.md"
+got=$(run 244 --dir "$d")
+assert_eq "all-unclocked step reads no clock" '| init | no clock | no clock | no clock | no clock | no clock | no clock | no clock |' "$(grep '^| init ' <<<"$got")"
+assert_eq "its tokens are in the total (json)" 22000 "$(run 244 --dir "$d" --json | jq .total.tokens)"
+assert_eq "step json tokens" 22000 "$(run 244 --dir "$d" --json | jq .steps.init.tokens)"
+
+case_desc=clock_run_comment_then_compare
+d=$(agy_dir cmp-agy)
+{
+    printf '## Log\n\n'
+    printf -- '- 2026-12-01 — started: x · cost: codeo 1.1.0 · 3m · fable-5-2 5k in + 10k cached / 1k out%s\n' "$T"
+    printf -- '- 2026-12-01 — context map by agy · cost: codeo 1.1.1 · %s\n' "$AGY"
+} >"$d/init.md"
+for s in plan implement qc close; do
+    printf '## Log\n\n- 2026-12-03 — %s: x · cost: codeo 1.1.1 · 3m · fable-5-2 1k in + 1k cached / 1k out · %s%s\n' "$s" "$AGY" "$T" >"$d/$s.md"
+done
+run 244 --dir "$d" --comment >"$scratch_root/agy-comment.md"
+out=$("$clock" compare --file "$scratch_root/agy-comment.md" 2>&1) && rc=0 || rc=$?
+assert_eq "compare exit" 0 "$rc"
+assert_eq "compare prints its table" 1 "$(grep -c 'Compared total' <<<"$out")"
+
 case_desc=clock_run_unmeasured_bucket_makes_cell_and_total_unmeasured
 got=$(run 244 --dir "$dossiers/run-unmeasured")
 assert_eq "qc row" '| qc | unmeasured | 0m 10s | 0m 10s | 0m 30s | 0m 00s | 1m 40s | 125k |' "$(grep '^| qc ' <<<"$got")"
