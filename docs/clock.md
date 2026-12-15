@@ -55,7 +55,9 @@ Each of the five skills prints two Markdown tables above its closing block, from
 
 **Performance: `/codeo:<skill>` · wall time.** One row per bucket with its time, its share of the wall time and a bar of ten blocks. Shares are whole percents that add up to 100. An Unmeasured row appears only when there is a remainder to show, and the last row is the wall time in bold.
 
-**Tokens.** One row per model for the main thread, one row per model for the subagents (marked `(subagents)`) and an All models row. The columns are input (fresh), cached and output tokens and their total, rounded (`14k`, `1.2M`). Tokens are counted as `scripts/usage.sh` counts them. There is no money in either table: a price changes, a time and a token count do not.
+**Tokens.** One row per model for the main thread, one row per model for the subagents (marked `(subagents)`), one row per agy model (below) and an All models row, which includes the agy rows. The columns are input (fresh), cached and output tokens and their total, rounded (`14k`, `1.2M`). Tokens are counted as `scripts/usage.sh` counts them. There is no money in either table: a price changes, a time and a token count do not.
+
+**agy rows.** Each headless agy run that [`review.sh run` recorded](review-engine.md#what-is-recorded-of-a-run) for this session, inside the snapshot's window, adds to one row per agy model, after the subagents rows. The row's label is `agy <model>` (`agy` when no model is known) followed by `(<n> run|runs, <m>m <ss>s)`: how many runs it sums and the agy seconds they took, shown beside the tokens and nowhere else. The five columns are the Claude rows' columns, filled like this: input is agy's `input_tokens`, cached is its `cache_read_tokens`, output is its `output_tokens`, and the total is the three added. agy's `input_tokens` does not contain the cache reads, and its own `total_tokens` leaves them out, which is why the total is not agy's (the check is recorded in [`tests/fixtures/agy/cache-result.txt`](../tests/fixtures/agy/cache-result.txt)). `thinking_tokens` is already part of the output, so the Log line shows it and nothing adds it. In `snap`'s JSON each agy row has `scope: "agy"` and the extra fields `thinking`, `duration` and `runs`.
 
 ```
 **⏱️ Performance: `/codeo:qc` · 12m 35s**
@@ -75,7 +77,8 @@ Each of the five skills prints two Markdown tables above its closing block, from
 |---|--:|--:|--:|--:|
 | opus-5-5 | 14k | 110k | 1k | 125k |
 | sonnet-5-5 (subagents) | 22k | 40k | 3k | 65k |
-| **All models** | **36k** | **150k** | **4k** | **190k** |
+| agy gemini-4-neon-high (2 runs, 1m 04s) | 15k | 18k | 5k | 38k |
+| **All models** | **51k** | **168k** | **9k** | **228k** |
 ```
 
 When `clock.sh` cannot run, the skill prints `clock: unavailable — <the one line it printed>` in place of the tables.
@@ -86,6 +89,12 @@ When `clock.sh` cannot run, the skill prints `clock: unavailable — <the one li
 
 ```
 - 2026-03-04 — Plan written · cost: codeo 1.0.14 · 14m · fable-5-2 96k in + 1.2M cached / 18k out · time: model 4m12s · tools 1m05s · network 0m38s · engineer 6m40s · idle 0m00s · wall 12m35s · on linux-x86_64
+```
+
+When agy ran inside the invocation, `usage.sh` puts one group per agy model after the Claude groups: `agy <model> <in> in + <cached> cached / <out> out (<t> thinking, <m>m<ss>s, <n> run|runs)`, rounded like the Claude groups (9928 prints `10k`). A line without an agy run is exactly the line without this group.
+
+```
+- 2026-03-04 — Tests written · cost: codeo 1.0.14 · 14m · fable-5-2 96k in + 1.2M cached / 18k out · agy gemini-4-neon-high 15k in + 18k cached / 5k out (1k thinking, 1m04s, 2 runs) · time: model 4m12s · tools 1m05s · network 0m38s · engineer 6m40s · idle 0m00s · wall 12m35s · on linux-x86_64
 ```
 
 A snapshot whose model time is unmeasured reads ` · time: model unmeasured · tools 0m10s · network 0m10s · engineer 0m30s · idle 0m00s · unmeasured 0m50s · wall 1m40s · on linux-x86_64`.
@@ -121,7 +130,9 @@ It reads the `## Log` entries of `init.md`, `plan.md`, `implement.md`, `qc.md` a
 - A dossier pruned from `main` has no `.codeo/done/<N>/` to read; `clock.sh run <N>` then reports that, so keep the numbers you want by running it before the prune.
 - An entry with no time part has no clock: it is left out of every sum, never counted as zero. A step whose entries all lack one prints `no clock`; a step with both counts the clocked ones and a footnote says how many Log lines were not counted.
 - A bucket that is `unmeasured` in a counted entry is `unmeasured` in its step and in the Total.
-- Tokens are the sum of every model group's fresh, cached and output figures in the Log line. They are the rounded figures the line recorded, so the sums are approximate.
+- Tokens are the sum of every model group's fresh, cached and output figures in the Log line, the agy groups included. They are the rounded figures the line recorded, so the sums are approximate.
+- A line with no clock still adds its tokens when every group on it is an agy group, which is the shape of init's `context map by agy` line (written with `usage.sh init --agy-only`). The line stays `unclocked`, and `--json` counts it in `agyLines` (a field present only when it is above 0), on its step and in the total. An unclocked line that also has Claude groups, such as implement's `spec tests by agy` line, adds nothing: the step's final clocked line already holds those runs. A step whose only lines are unclocked agy lines prints `no clock` in its table row, with its tokens; the Total row prints `no clock` when nothing in the run is clocked, and `--json`'s totals carry the tokens all the same.
+- The footnote reads `N Log line(s) had no clock and are not counted.`; when some of those lines were agy-only lines, it reads `N Log line(s) had no clock and are not counted, except the agy tokens on K of them.`
 - `--json` prints one JSON object (the issue, the state, the machine, the tags of the counted entries, a figure set per step and the total, seconds as integers, `null` for unmeasured). `--comment` prints the comment body described above.
 
 ```
@@ -186,7 +197,7 @@ One rule: a stop that writes no Log line takes no snapshot, writes no time part 
 - `/codeo:qc`: a role-guard or lock stop;
 - `/codeo:close`: a role-guard or lock stop.
 
-Every other stop that writes a Log line is clocked: `/codeo:plan`'s and `/codeo:implement`'s question stops, `/codeo:init`'s resume, `/codeo:qc`'s question stop, overlap stop and step-9 stop, and `/codeo:close`'s question stop and overlap stop each take the snapshot right before the Log line, end it with the time part and print the tables. The `agy` lines of `/codeo:implement` and `/codeo:init` (the spec tests and the context map) carry the cost part only: each is written inside an invocation, and the time of the first sits in that invocation's one snapshot, while the second is written after init's snapshot (see Limits).
+Every other stop that writes a Log line is clocked: `/codeo:plan`'s and `/codeo:implement`'s question stops, `/codeo:init`'s resume, `/codeo:qc`'s question stop, overlap stop and step-9 stop, and `/codeo:close`'s question stop and overlap stop each take the snapshot right before the Log line, end it with the time part and print the tables. The `agy` lines of `/codeo:implement` and `/codeo:init` (the spec tests and the context map) carry the cost part only: each is written inside an invocation, and the time of the first sits in that invocation's one snapshot, while the second is written after init's snapshot (see Limits). The spec-tests line carries the Claude groups and then the agy groups of the invocation; its agy runs are also in the step's final clocked line, so `clock.sh run` does not add them twice. The map line carries only the agy groups (`usage.sh init --agy-only`), because the Claude tokens since init's invocation are in init's own clocked line; `clock.sh run` adds those agy tokens, since no clocked line holds them.
 
 The time of an exit without a clock is lost. It appears in no Log line, no table and no workflow total: such an exit ends before a snapshot is taken, and the next invocation of a skill measures from its own start, so the interval before it belongs to no one. `clock.sh run` leaves an entry with no time part out of every sum.
 
@@ -207,6 +218,11 @@ A bucket is `unmeasured` when the transcript cannot show it, and it is never pri
 - Model time is the time spent waiting on the model service, and also the waits on subagents and background tasks. GPU or accelerator time is not measured, on any machine.
 - A run, on a machine, counts for the comparison only when each of the five steps (init, plan, implement, qc, close) has at least one clocked Log entry: `compare` skips a run with a step that has none, or that never ran, and says so on stderr. A cost-only line in a step that also has a clocked entry does not drop the run. `run` still totals the clocked entries of such a run and footnotes the rest.
 - The snapshot ends right before the Log line, so what follows it belongs to no bucket: the commit, the push, the final report and any later step of the skill (init's `agy map` run is one). The five buckets sum to the snapshot's wall time, which is shorter than the step's.
+- agy's seconds stay in the Tools bucket: the snapshot does not move them to Model, so the buckets and `compare` mean what they meant without agy. The duration beside an agy row is shown there and added to no bucket.
+- There is no money for agy, in any line or table.
+- Only a successful `review.sh run` is recorded. A run that failed, timed out or answered unusably adds no row and no tokens.
+- An agy run counts for a skill's snapshot when it is in the same repository, has the same session and its time lies inside the window (`clock.sh snap` also ends it at the snapshot's end time). The review point is not the skill: the map runs under init, the spec tests under implement, the wiki pages under close or wiki.
+- The token formula is applied when a record is read, from the one check in `cache-result.txt` (agy 1.5.31, 2026-12-15): `input_tokens` 14842 and `cache_read_tokens` 18253 were separate, and `total_tokens` 19744 is the input and output only. The formula is verified for that agy version; a later agy that changes the meaning of its figures changes it.
 - A figure is a measure of this session: the time before the skill's invocation and any other session on the workflow are not in it.
 
 ## Platforms
@@ -245,6 +261,10 @@ flowchart LR
     C --> M["clock.sh compare"]
     H["Host record"] --> L
     H --> R
+    A["review.sh run (agy)"] --> J["agy-runs.jsonl in the git common directory"]
+    J --> S
+    J --> U["usage.sh"]
+    U --> D
 ```
 
-The snapshot is taken once per invocation, so the Log line and the tables of one step carry the same figures. `run` reads only what the dossiers recorded, which is why a step whose Log line says `time: unavailable` has no clock. See [the benchmark issue](benchmark-issue.md), [the dossier](dossier.md) and [the hand-off protocol](handoff.md).
+The snapshot is taken once per invocation, so the Log line and the tables of one step carry the same figures. The agy path joins at two points: `review.sh run` appends one record per successful run, and both `clock.sh snap` (for the tables) and `usage.sh` (for the Log line) read the records of the session and window, so the tables and the Log line carry the same agy figures; the Log line then carries them to `run`. `run` reads only what the dossiers recorded, which is why a step whose Log line says `time: unavailable` has no clock. See [the benchmark issue](benchmark-issue.md), [the dossier](dossier.md) and [the hand-off protocol](handoff.md).

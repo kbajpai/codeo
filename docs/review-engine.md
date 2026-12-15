@@ -17,6 +17,7 @@ agy, the Antigravity CLI, as an optional second reviewer beside Claude at four r
 | [The scratch directory and repoContext](#the-scratch-directory-and-repocontext) | Where agy runs, and the opt-in copy of the committed tree |
 | [The manifest](#the-manifest) | The list of files and byte counts, printed by `review.sh manifest` before the engineer is asked and again by `run` |
 | [When agy does not run](#when-agy-does-not-run) | The six causes, their exit codes and the question asked for each |
+| [What is recorded of a run](#what-is-recorded-of-a-run) | The record of each successful run: where, which fields, what is never recorded, how the clock selects runs |
 | [Privacy](#privacy) | What leaves the machine |
 | [Settings](#settings) | The six `review.agy.*` keys |
 | [Limits](#limits) | What plan mode does and does not prevent, the read-only boundary the canaries recorded, what agy is not, and where its sign-in lives |
@@ -197,6 +198,23 @@ The other choice depends on the skill:
 A *no* to the send, at any skill, is treated as agy not having run: at `qc` the cause is `declined by the engineer` and the choices above follow; at `plan`, `issue` and `triage` the skill goes on without agy, sends nothing, and the dossier says agy was declined.
 
 [Troubleshooting](troubleshooting.md#during-a-workflow) has an entry for each cause.
+
+## What is recorded of a run
+
+Every successful `review.sh run`, at any review point, appends one JSON line to `<git common directory>/codeo/agy-runs.jsonl`: one file per repository, shared by its linked worktrees, outside git, outside `.codeo/` and outside the working tree, so `wiki.sh fingerprint-check` never sees it and a scratch worktree's runs outlive the worktree.
+
+| Field | Holds |
+|---|---|
+| `ts` | When the run finished, in UTC |
+| `point` | The review point (`plan`, `qc`, `map`, `tests`, `wiki` and the like) |
+| `session` | `CLAUDE_CODE_SESSION_ID`, empty when unset |
+| `model` | agy's own `.model`, else `review.agy.model`, else empty |
+| `duration_seconds`, `num_turns` | As agy printed them |
+| `usage` | agy's `usage` object as it printed it |
+
+`review.sh run`'s stdout and exit codes are as they are without the record. A record that cannot be written (not a repository, a directory that cannot be created or written) gives one line on stderr, `codeo: agy run not recorded: <why>`, and changes neither the output nor the exit code. A run that failed, timed out or answered unusably records nothing. There is no money in a record, and agy's seconds are not moved out of the clock's Tools bucket.
+
+The clock and `usage.sh` read the file to show agy's tokens ([the clock](clock.md#the-step-tables)). A run counts for a skill when it is in the same repository, has the same session and its `ts` lies inside the skill's window: since the invocation, and for `clock.sh snap` also up to its end time. The review point does not decide it, since the map runs under `init`, the spec tests under `implement` and the wiki pages under `close` or `wiki`. Tokens are read as `input = input_tokens`, `cached = cache_read_tokens`, `output = output_tokens` and a total of the three; `thinking_tokens` is part of the output and is shown, never added.
 
 ## Privacy
 
