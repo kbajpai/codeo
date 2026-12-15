@@ -463,7 +463,10 @@ is the container the message names.
     go line by line with no regard to sections or code fences, so a map line such as
     `- <date> — resumed: by <login> after the stash of <date>` or `## Notes` at column 0 could change
     the owner, the parked state or the override record; an indented block is inert to them. Append to `## Log` the line `- <date> — context map by agy · cost: ` and
-    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" init`'s output (or `cost: unavailable`). The
+    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" init --agy-only`'s output (or `cost: unavailable`).
+    The line carries only the agy rows, because the Claude tokens since the invocation are already in
+    the clocked Log line above it (and `clock.sh run` counts an unclocked line's tokens only when every
+    group on it is an agy row). The
     old section, when the engineer chose to replace it (asked above), is replaced
     only now that agy has answered. Commit that file
     alone, staged by name, with the subject `docs(codeo): context map for #<N>`, push it, remove the
