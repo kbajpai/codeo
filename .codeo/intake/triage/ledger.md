@@ -642,7 +642,7 @@
 | `qc:417:bash32-ahead-of-deps` | doctor.sh bash 4 constructs ahead of the deps row | filed #443 | 2026-12-15 |
 | `qc:427:F7-F11` | #427 test-strength and doc leftovers | filed #444 | 2026-12-15 |
 | `qc:391:F23` | The wiki-fingerprint 8-second timing flake (also seen in #405, #417, #427) | already #420 | 2026-12-15 |
-| `issue:439` | image-verify SIGPIPE race on main | backlog | 2026-12-15 |
+| `issue:439` | image-verify SIGPIPE race on main | ready | 2026-12-15 |
 | `issue:440` | #405 leftovers | backlog | 2026-12-15 |
 | `issue:441` | pins.sh lint gaps | backlog | 2026-12-15 |
 | `issue:442` | doctor leftovers from #417 | backlog | 2026-12-15 |
