@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 4
+# codeo-template: 5
 # Prints a record of the host machine's facts (name, user, OS, CPUs, memory, LAN address, Wi-Fi)
 # for the launchers to store in the host's home directory. Bash 3.2 and macOS portable; reads
 # local commands and files only, never a network service, and never evals or sources anything.
@@ -178,10 +178,10 @@ fact_name() {
 # fact_pool: pool_role (controller, worker or none) and pool_name (the serve name, unnamed when a role has none, none exactly
 # when pool_role is none). A copy of machine_role in codeo-pool.sh, written for bash 3.2 and standing alone: keep it in step
 # with codeo-pool.sh. serve.conf is read with a line loop (never sourced), a trailing CR dropped, under CODEO_SERVE_HOME,
-# else CODEO_HOME, else $HOME/codeo. First match wins: role= controller or worker (any other value ignored); kind=installed
+# else CODEO_HOME, else $HOME/@CODENAME@. First match wins: role= controller or worker (any other value ignored); kind=installed
 # or a serve.known_hosts file is a controller; name=local is a controller; any other name= is a worker; else none.
 fact_pool() {
-    local home=${CODEO_SERVE_HOME:-${CODEO_HOME:-${HOME:-}/codeo}} conf key value role= kind= name= prole=none pname=none
+    local home=${CODEO_SERVE_HOME:-${CODEO_HOME:-${HOME:-}/@CODENAME@}} conf key value role= kind= name= prole=none pname=none
     conf=$home/serve.conf
     if [[ -r $conf && -f $conf ]]; then
         while IFS='=' read -r key value || [[ -n $key ]]; do

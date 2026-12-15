@@ -157,6 +157,16 @@ t_pool_controller_from_name_local() {
     want 'pool_role=controller'; want 'pool_name=local'
 }
 
+t_pool_controller_from_the_default_home() {
+    current=pool_controller_from_the_default_home
+    hs_setup poolhome linux
+    mkdir -p "$hs_dir/home/codeo"
+    printf 'name=local\n' >"$hs_dir/home/codeo/serve.conf"
+    HS_ENV="CODEO_SERVE_HOME=" hs_capture
+    want "pool_role=controller"
+    want "pool_name=local"
+}
+
 t_pool_worker_from_a_name() {
     current=pool_worker_from_a_name
     hs_setup pw linux
@@ -588,7 +598,8 @@ t_file_is_executable_and_matches_template() {
     current=file_is_executable_and_matches_template
     [[ -x $script ]] || fail "not executable"
     [[ $(head -n 1 "$script") == '#!/usr/bin/env bash' ]] || fail "shebang"
-    cmp -s "$script" "$repo/templates/containers/.devcontainer/codeo-host.sh" || fail "template differs"
+    sed 's|@CODENAME@|codeo|g' "$repo/templates/containers/.devcontainer/codeo-host.sh" >"$scratch/rendered-host.sh"
+    cmp -s "$script" "$scratch/rendered-host.sh" || fail "template differs"
 }
 
 t_private_address_is_recorded() {
@@ -1017,6 +1028,7 @@ cases=(
     t_linux_record_reads_os_release_and_meminfo
     t_pool_none_without_serve_conf
     t_pool_controller_from_name_local
+    t_pool_controller_from_the_default_home
     t_pool_worker_from_a_name
     t_pool_role_key_wins_over_name
     t_pool_unknown_role_value_is_ignored
