@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# Runs every tests/*.test.sh whose name contains the optional pattern (all by default), printing
-# the output of each failing file and exiting non-zero if any failed.
+# Runs every tests/*.test.sh whose name contains any of the optional patterns (all by default), each
+# file once however many patterns match it, printing the output of each failing file and exiting
+# non-zero if any failed. A pattern that matches no file exits 1 naming it. A pattern is a substring of
+# the file name; one that starts with ^ matches only names that start with the rest (^inflight selects
+# inflight.test.sh, not gnu-free-inflight.test.sh).
 #
-#   run.sh [--shard <k>/<N>] [--list] [pattern]
+#   run.sh [--shard <k>/<N>] [--list] [pattern...]
 #
 # Files are dispatched largest first, so the long ones start early and do not trail the run. A file's
 # weight is the seconds tests/weights.tsv lists for it (name, TAB, integer), else its size in bytes
@@ -17,7 +20,7 @@ set -euo pipefail
 unset CODEO_GOLDEN_DIR
 
 dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-pattern=''
+patterns=()
 list_only=0
 shard_set=0
 shard=''
@@ -28,7 +31,7 @@ while [[ $# -gt 0 ]]; do
             [[ $# -ge 2 ]] || { echo "run.sh: --shard takes <k>/<N>, with 1 <= k <= N" >&2; exit 2; }
             shard_set=1 shard="$2"; shift 2 ;;
         --shard=*) shard_set=1 shard="${1#--shard=}"; shift ;;
-        *) [[ -n "$pattern" ]] || pattern="$1"; shift ;;
+        *) patterns+=("$1"); shift ;;
     esac
 done
 
@@ -57,17 +60,42 @@ jobs="${CODEO_TEST_JOBS:-$(cpu_count)}"
 logs=$(mktemp -d)
 trap 'rm -rf "$logs"' EXIT
 
+# name_matches <name> <pattern>: substring, or prefix when the pattern starts with ^.
+name_matches() {
+    case "$2" in
+        '^'*) [[ "$1" == "${2#?}"* ]] ;;
+        *) [[ "$1" == *"$2"* ]] ;;
+    esac
+}
+
 files=()
 for file in "$dir"/*.test.sh; do
     [[ -e "$file" ]] || continue
     name=$(basename "$file")
-    [[ "$name" == *"$pattern"* ]] || continue
+    keep=1
+    if [[ "${#patterns[@]}" -gt 0 ]]; then
+        keep=0
+        for pattern in "${patterns[@]}"; do
+            if name_matches "$name" "$pattern"; then keep=1; fi
+        done
+    fi
+    [[ "$keep" -eq 1 ]] || continue
     files+=("$file")
 done
-matched="${#files[@]}"
 # A pattern that matches nothing is a mistake, not a pass.
-if [[ "$matched" -eq 0 ]]; then
-    echo "no tests matched '$pattern'" >&2
+unmatched=0
+for pattern in ${patterns[@]+"${patterns[@]}"}; do
+    hit=0
+    for file in ${files[@]+"${files[@]}"}; do
+        if name_matches "$(basename "$file")" "$pattern"; then hit=1; fi
+    done
+    if [[ "$hit" -eq 0 ]]; then
+        echo "no tests matched '$pattern'" >&2
+        unmatched=1
+    fi
+done
+if [[ "$unmatched" -eq 1 || "${#files[@]}" -eq 0 ]]; then
+    [[ "$unmatched" -eq 1 ]] || echo "no tests matched ''" >&2
     exit 1
 fi
 
@@ -105,12 +133,37 @@ ran="${#ordered[@]}"
 run_one() {
     local name
     name=$(basename "$1")
+    local t0
+    t0=$(date +%s)
     bash "$1" >"$2/$name.log" 2>&1 || : >"$2/$name.failed"
+    if [[ -n "${CODEO_TEST_TIMES:-}" ]]; then
+        echo $(( $(date +%s) - t0 )) >"$2/$name.secs"
+    fi
 }
 export -f run_one
 
 if [[ "$ran" -gt 0 ]]; then
     printf '%s\0' "${ordered[@]}" | xargs -0 -P "$jobs" -I{} bash -c 'run_one "$1" "$2"' _ {} "$logs"
+fi
+
+# CODEO_TEST_TIMES=<non-empty>: print the ten slowest files (seconds, slowest first, ties by name) and totals.
+if [[ -n "${CODEO_TEST_TIMES:-}" ]]; then
+    echo "run.sh: slowest files:"
+    total=0
+    timing=''
+    for file in ${ordered[@]+"${ordered[@]}"}; do
+        name=$(basename "$file")
+        secs=0
+        [[ -e "$logs/$name.secs" ]] && secs=$(cat "$logs/$name.secs")
+        total=$((total + secs))
+        timing="$timing$secs $name"$'\n'
+    done
+    # sort to a variable first, so no later stage closes a pipe that sort is still writing to
+    timing=$(printf '%s' "$timing" | LC_ALL=C sort -k1,1nr -k2,2)
+    while read -r secs name; do
+        if [[ -n "$name" ]]; then echo "${secs}s $name"; fi
+    done < <(printf '%s\n' "$timing" | awk 'NR <= 10')
+    echo "run.sh: files $ran, workers $jobs, total file seconds $total"
 fi
 
 failed=()

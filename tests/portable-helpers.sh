@@ -8,6 +8,7 @@
 # iso_epoch <iso>         epoch seconds of a YYYY-MM-DDTHH:MM:SSZ time
 # edit_in_place [-E] <sed script> <file>   sed through a temp file and mv, keeping the file's mode
 # sha256_of <file>        the bare SHA-256 hash, by sha256sum or shasum -a 256
+# sha256_text <string>    the bare SHA-256 of exactly the string given (a trailing newline in it counts), same tools
 # make_bsd_stubs <dir>    stub date, sed, shasum and wc in <dir>, and <dir>/nosha256, symlinks to the other tools;
 #                         the wc stub pads each leading count to width 8 with spaces, as BSD wc does
 # bsd_path <dir>          the PATH value that puts the stubs first and leaves sha256sum out
@@ -38,6 +39,16 @@ sha256_of() {
         out=$(sha256sum < "$1")
     else
         out=$(shasum -a 256 < "$1")
+    fi
+    printf '%s\n' "${out%% *}"
+}
+
+sha256_text() {
+    local out
+    if command -v sha256sum > /dev/null 2>&1; then
+        out=$(printf '%s' "$1" | sha256sum)
+    else
+        out=$(printf '%s' "$1" | shasum -a 256)
     fi
     printf '%s\n' "${out%% *}"
 }

@@ -11,6 +11,8 @@ set -euo pipefail
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck source=../lib/time.sh
 source "$repo/lib/time.sh"
+# shellcheck source=portable-helpers.sh
+source "$repo/tests/portable-helpers.sh"
 
 failures=0
 current=""
@@ -116,6 +118,18 @@ t_no_date_call() {
     fi
 }
 
+t_sha256_text() {
+    local f
+    expect_out ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad sha256_text abc
+    f=$(mktemp)
+    printf 'abc' > "$f"
+    expect_out "$(sha256_of "$f")" sha256_text abc
+    # a trailing newline in the argument is part of the input
+    printf 'abc\n' > "$f"
+    expect_out "$(sha256_of "$f")" sha256_text $'abc\n'
+    rm -f "$f"
+}
+
 cases=(
     t_epoch_of_iso
     t_epoch_of_iso_rejects_impossible_times
@@ -127,6 +141,7 @@ cases=(
     t_negative_epochs
     t_valid_date
     t_no_date_call
+    t_sha256_text
 )
 
 for current in "${cases[@]}"; do

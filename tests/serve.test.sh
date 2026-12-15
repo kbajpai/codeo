@@ -31,6 +31,8 @@ trap 'rm -rf "$scratch"' EXIT
 
 # shellcheck source=fixtures/system-mirror.sh
 source "$repo/tests/fixtures/system-mirror.sh"
+# shellcheck source=portable-helpers.sh
+source "$repo/tests/portable-helpers.sh"
 mirror="$scratch/system"
 system_mirror "$mirror"
 
@@ -43,7 +45,7 @@ echo "Linux version 6.1.0 (gcc)" >"$scratch/proc_version"
 export CODEO_PROC_VERSION="$scratch/proc_version"
 calls="$scratch/calls"
 # vsuf: the volume suffix of the scratch serve home inst uses (not the default home): -<first 8 hex of its SHA-256>.
-vsuf=-$(printf '%s' "$scratch/ihome" | sha256sum | cut -c1-8)
+vsuf=-$(sha256_text "$scratch/ihome" | cut -c1-8)
 export SERVE_CALLS="$calls" SERVE_CTL="$scratch/ctl"
 serve_home="$scratch/home"
 # The stubs log every call and take their behaviour from files in $SERVE_CTL: state (what docker inspect
@@ -1452,7 +1454,7 @@ t_request_finds_conf_through_the_baked_home() {
     cmd=$(installed_command "$scratch/ssh/authorized_keys")
     [[ "$cmd" == "CODEO_SERVE_HOME=$home bash $serve request" ]] || fail "command: $cmd"
     var=${cmd%% *}
-    sed -i "s#^container_script=.*#container_script=$scratch/home/codeo-container.sh#" "$home/serve.conf"
+    edit_in_place "s#^container_script=.*#container_script=$scratch/home/codeo-container.sh#" "$home/serve.conf"
     : >"$SERVE_CTL/lock"
     for c in ping "status 5" "start 5 feat/5-x"; do
         : >"$calls"
