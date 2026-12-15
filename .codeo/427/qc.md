@@ -47,7 +47,7 @@ suite.shell=true
 | 1 | `macos` job green on `main` for a push that changes nothing else | PR #435 `macos` job green on head `8baa167` (run 49424492642, 679 s) and on earlier runs 49413709298 (341 s) and 49422540738 (662 s); a push to `main` cannot be shown before merge | met in substance — the `main` run is for `/codeo:close` to note |
 | 2 | `serve-portable` and `cmd-mode` pass on the macOS runner or leave the list with the reason | both stay in `patterns=` in `tests/mac-check.sh` and pass on the runner (169 s and 47 s); but `cmd-mode`'s cleanup checks cannot fail (F1) | met, with F1 against the strength of that pass |
 | 3 | Wall time recorded and comfortably below the timeout | `CONTRIBUTING.md:71`; 341 s to 679 s against `timeout-minutes: 30` and a 900 s bar | met (the range in the doc is stale, F2) |
-| 4 | No GNU-only tool or flag in a case that stays | `tests/gnu-free.test.sh` scan passes; reviewer's grep of every listed test and what they source found only `intake.test.sh:851`, a `date -d` with a `|| echo` fallback (F4) | met |
+| 4 | No GNU-only tool or flag in a case that stays | `tests/gnu-free.test.sh` scan passes; reviewer's grep of every listed test and what they source found only `intake.test.sh:851`, a `date -d` with an echo fallback (F4) | met |
 
 #### Review
 
