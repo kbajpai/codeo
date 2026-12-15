@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 4 done: F14 and F15 (a negated or group-wrapped check that cannot fail) are fixed with F16 and F17. Task 8 (the engineer's Docker builds on their host) is still not run. The next step is `/codeo:qc`, round 4, with a clean whole-suite run.
+Round 5 done: F18 (a later `|| …` or `&` ending a check's RUN) is fixed in both checkers with F19-F22. Task 8 (the engineer's Docker builds on their host) is still not run. The next step is `/codeo:qc`, round 5, with a clean whole-suite run.
 
 ## Questions
 
@@ -98,9 +98,31 @@ None.
 
 **Deviations from the plan.** (1) As in rounds 2 and 3, the fix was made directly in this session, not through task dispatch: one function, one helper and fixtures, under Q3's ruling. (2) F8 stays deferred. (3) The header lists what the lint still misses (a `$(...)` or backtick body is cut like any stage, a quoted separator is cut, a check inside `if`, `while` or `until` is refused though it works); per the note in qc round 3, a further spelling of "a check that cannot fail" is the engineer's to rule a documented blind spot. (4) Task 8 is still the engineer's, with the commands in round 1.
 
+### Round 5 — 2026-12-15
+
+(send-back from qc.md round 4)
+
+| | |
+|---|---|
+| Commits | the fix (subject: "fix: refuse a check whose RUN ends in || or &, and an unclosed toolchain section") |
+| Build | `true` (the `shell` suite's build): exit 0. Not graded here: the suites, criteria and review are `/codeo:qc`'s |
+
+**Base sync.** `sync-main.sh`: the branch already contains origin/main; no overlap with another workflow.
+
+**Findings checked against the code.** F18 reproduced here before any change (the four probes exit 0 on a scratch copy): `check && chmod +x /a || true`, `echo | sha256sum -c - && tar … || echo optional`, `( … && check && sh /a ) || true`, `check && sh /a &`. F19 (the header's `if` sentence) is untrue: the suite's own fixture `if …; then curl …; sha256sum -c x.sum; fi` is accepted. F20-F22 are true as written.
+
+**Built.** F18, `pins.sh`: after a `sha256sum` or `sha512sum` check, `check_run` scans the rest of the RUN: a `;` that closes no group is refused; a `||` or lone `&` is refused when no `&&` follows the last one. The exception is deliberate and found by running the check on the repository: the shipped agy RUN keeps `agy install || true && agy --version` because agy is optional, and its final `&&` command fails the build when nothing installed, so a `||` before a later `&&` is not refused (`check && x || true && y` passes when `y` cannot tell; the header says so). F18, `tests/image-verify.test.sh`: `cannot_fail` is stricter than `pins.sh` because the Claude RUN has no `||`, lone `&` or `;` after its checks: any of them anywhere after a check refuses it. New mutants `trailing_or_true`, `wrapped_or_true`, `trailing_background` and `later_semicolon`; with the new guard line removed, the first three pass in all three Dockerfiles (`later_semicolon` was already caught by the older segment rule). F19-F22: the header now says only a check in the condition of an `if`, `while` or `until` is refused (a check inside an `if` body is allowed), names a `&` or `;` inside a quoted URL as cutting it, and names `echo "$(… | sha256sum -c -)"` as counted a check; F20: `check_instructions` faults a toolchain section with no `# ---- End project toolchain` line. New fixtures: five more forms in `check_refuses_a_check_whose_status_is_thrown_away`, `check_accepts_a_later_or_that_a_final_and_still_guards` (the agy shape), `check_refuses_a_toolchain_section_that_is_not_closed`; the header test also looks for `quoted URL`, `condition of an if` and `End project toolchain`. With the new `tools/pins.sh` stashed, the new `pins` fixtures fail; with it, they pass.
+
+**Documentation changed.** The `tools/pins.sh` header (rules and blind spots). `changelog.d/391.md` is unchanged: its bullet already says a check that cannot fail is refused (`||`, `|`, `&`, `;`, `!`, also after a closing `}` or `)`), which is now true of a later `||` or `&`. No page under `docs/` describes the lint's rules.
+
+**Checked here.** `bash tests/run.sh pins`, `image-verify` and `template-manifest`: `all cases passed`. `bash tools/pins.sh check`: no output, exit 0. `shellcheck` on `tools/pins.sh`, `tests/pins.test.sh` and `tests/image-verify.test.sh`: clean. The whole `bash tests/run.sh` is `/codeo:qc`'s; the `wiki-fingerprint` timing case (F23) is `/codeo:triage`'s.
+
+**Deviations from the plan.** (1) As in rounds 2-4, the fix was made directly in this session, not through task dispatch: one function, one helper and fixtures, under Q4's ruling. (2) F18's rule stops at "no `&&` after the last `||` or `&`", not at any later `||`, because the shipped agy RUN is built that way on purpose. (3) F8 stays deferred. (4) Task 8 is still the engineer's, with the commands in round 1.
+
 ## Log
 
 - 2026-12-14 — implemented: Tasks 1-7 (Task 8 left for the engineer's host), 8 commits 5b313b8..802c4af · cost: codeo 1.1.1 · 52m · sonnet-5-5 834k in + 19.4M cached / 124k out · time: model 50m38s · tools 1m47s · network 0m00s · engineer 0m00s · idle 0m00s · wall 52m25s · on linux-x86_64
 - 2026-12-15 — round 2 (send-back from qc.md round 1): F1, F2 fixed, F3-F7 done, 2 commits 995012c..6aed7df · cost: codeo 1.1.1 · 15m · sonnet-5-5 216k in + 4.9M cached / 20k out · time: model 4m10s · tools 10m53s · network 0m00s · engineer 0m00s · idle 0m00s · wall 15m03s · on linux-x86_64
 - 2026-12-15 — round 3 (send-back from qc.md round 2): F9 fixed, F10-F13 done, commit 7a1ba79 · cost: codeo 1.1.1 · 7m · sonnet-5-5 39k in + 3.1M cached / 19k out · time: model 2m07s · tools 4m59s · network 0m00s · engineer 0m00s · idle 0m00s · wall 7m06s · on linux-x86_64
 - 2026-12-15 — round 4 (send-back from qc.md round 3): F14, F15 fixed, F16, F17 done, commit 8eff560 · cost: codeo 1.1.1 · 5m · sonnet-5-5 192k in + 2.6M cached / 17k out · time: model 1m54s · tools 3m19s · network 0m00s · engineer 0m00s · idle 0m00s · wall 5m13s · on linux-x86_64
+- 2026-12-15 — round 5 (send-back from qc.md round 4): F18 fixed, F19-F22 done · cost: codeo 1.1.1 · 4m · sonnet-5-5 37k in + 2.3M cached / 15k out · time: model 1m44s · tools 2m35s · network 0m00s · engineer 0m00s · idle 0m00s · wall 4m19s · on linux-x86_64
