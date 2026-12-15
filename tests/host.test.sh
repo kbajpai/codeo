@@ -804,6 +804,44 @@ t_macos_memory_rounds_like_linux() {
     want 'host_memory=4 GiB'
 }
 
+t_host_source_needs_no_name_or_image() {
+    current=host_source_needs_no_name_or_image
+    hs_setup hostsrc linux
+    hs_run capture --source host
+    [[ $hs_status -eq 0 ]] || fail "exit $hs_status"
+    want 'source=host'
+    grep -q '^host_name=' <<<"$hs_out_text" || fail "no host_name line"
+    ! grep -q '^container=' <<<"$hs_out_text" || fail "container= line present"
+    ! grep -q '^image=' <<<"$hs_out_text" || fail "image= line present"
+}
+
+t_host_source_keeps_a_given_name() {
+    current=host_source_keeps_a_given_name
+    hs_setup hostname linux
+    hs_run capture --name n --image i --source host
+    [[ $hs_status -eq 0 ]] || fail "exit $hs_status"
+    want 'source=host'
+    want 'container=n'
+    want 'image=i'
+}
+
+t_host_source_refuses_late() {
+    current=host_source_refuses_late
+    hs_setup hostlate linux
+    hs_run capture --source host --late
+    [[ $hs_status -eq 2 ]] || fail "exit $hs_status"
+    [[ -z $hs_out_text ]] || fail "record printed: $hs_out_text"
+}
+
+t_other_sources_still_need_name_and_image() {
+    current=other_sources_still_need_name_and_image
+    hs_setup needni linux
+    hs_run capture --source sandbox
+    [[ $hs_status -eq 2 ]] || fail "sandbox alone: exit $hs_status"
+    hs_run capture --source host-command --name n
+    [[ $hs_status -eq 2 ]] || fail "host-command without image: exit $hs_status"
+}
+
 cases=(
     t_private_address_is_recorded
     t_public_address_is_not_recorded
@@ -864,6 +902,10 @@ cases=(
     t_failing_command_with_output_is_not_a_fact
     t_failing_command_with_no_output_keeps_printed_nothing
     t_macos_memory_rounds_like_linux
+    t_host_source_needs_no_name_or_image
+    t_host_source_keeps_a_given_name
+    t_host_source_refuses_late
+    t_other_sources_still_need_name_and_image
     t_file_is_executable_and_matches_template
 )
 
