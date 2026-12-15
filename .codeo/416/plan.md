@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1, Q1-Q3 answered; the plan is approved and written to `docs/plans/2026-12-15-improve-codeo-meta-416.md` (unstaged). The footprint check against #402 found two shared files, Q4-Q5 below, which are open: no outcome is written until they are answered. The `skill:meta` lease is held. Earlier: Q1-Q3 answered (all option (a), with two refinements recorded under Q2 and one under Q3). The plan is drafted at `.codeo/416/plan-draft.md` (not committed) and waits for the engineer's approval at the review gate. Earlier: the code is read (`scripts/meta.sh`, `.devcontainer/codeo-host.sh`, `skills/meta/SKILL.md`, the record writers in `codeo-container.sh`, `codeo-sandbox.sh` and `devcontainer-start.sh`, `machine_role` in `codeo-pool.sh`, `role.sh`, `image-check.sh`, the four test files). Three choices change what the plan's tasks say, and they are Q1-Q3 below; the two left open at intake are Q1 and Q2. Nothing is drafted until they are answered. The calls the plan makes on its own are listed under `## Notes`, so they can be corrected in the same round.
+Round 1 is complete. Q1-Q5 are answered (Q4-Q5 *proceed and coordinate* with #402), the plan is approved and written to `docs/plans/2026-12-15-improve-codeo-meta-416.md` (unstaged until the engineer commits it), the footprint is recorded and the `skill:meta` lease is held. Nothing is open; the next step is `/codeo:implement`.
 
 ## Questions
 
@@ -146,14 +146,14 @@ In (a) the LAN IP and Wi-Fi name are read by local commands only, as at capture;
 
 ### Q4 — #402 (`feat/402-install-codeo-host-command-man`, kbajpai, at `plan`) also changes `.devcontainer/README.md`: proceed, sequence or re-scope?
 
-**Why it matters:** `overlap.sh` reports `402	.devcontainer/README.md`. #402's footprint lists this path (the install and host-command text). Two branches editing one file merge cleanly only when they touch different parts; deciding now sets whether this plan's Task 10 or Task 2/3 waits for #402, edits a different section, or drops the edit.
+**Why it matters:** `overlap.sh` reports `402	glob:.devcontainer/README.md`. #402's footprint lists this path (the install and host-command text). Two branches editing one file merge cleanly only when they touch different parts; deciding now sets whether this plan's Task 10 or Task 2/3 waits for #402, edits a different section, or drops the edit.
 **Options:** proceed and coordinate · sequence after #402 · re-scope. I recommend proceed and coordinate: #402 documents installing the host command (an install section), this plan adds the pool keys to the record paragraph and a `CODEO_*` list line, and the two are different regions; whichever merges second rebases.
 
 **Answer:**
 
 ### Q5 — #402 (`feat/402-install-codeo-host-command-man`, kbajpai, at `plan`) also changes `tests/script-help.test.sh`: proceed, sequence or re-scope?
 
-**Why it matters:** `overlap.sh` reports `402	tests/script-help.test.sh`. #402's footprint lists this path (its tool lists and per-tool data, where this plan adds `scripts/meta.sh` and new `tool_env` names). Two branches editing one file merge cleanly only when they touch different parts; deciding now sets whether this plan's Task 10 or Task 2/3 waits for #402, edits a different section, or drops the edit.
+**Why it matters:** `overlap.sh` reports `402	glob:tests/script-help.test.sh`. #402's footprint lists this path (its tool lists and per-tool data, where this plan adds `scripts/meta.sh` and new `tool_env` names). Two branches editing one file merge cleanly only when they touch different parts; deciding now sets whether this plan's Task 10 or Task 2/3 waits for #402, edits a different section, or drops the edit.
 **Options:** proceed and coordinate · sequence after #402 · re-scope. I recommend proceed and coordinate: #402 documents installing the host command (an install section), this plan adds the pool keys to the record paragraph and a `CODEO_*` list line, and the two are different regions; whichever merges second rebases.
 
 **Answer:**
@@ -171,6 +171,26 @@ Calls the plan makes unless an answer above or a note here says otherwise:
 - **One pull request**, no split: the record's new keys and their display are not useful apart.
 - **Other workflows in flight** (`inflight.sh --except 416`, 2026-12-15): #359, #402 and #420 are all at `init` with no footprint and no changed paths yet, so there is nothing to compare; the check runs again on the written footprint at the hand-off. #402 (install the `codeo` host command and its man page) is the one most likely to touch `.devcontainer/` beside this change.
 
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-15-improve-codeo-meta-416.md` (approved by the engineer; unstaged until the engineer commits it) |
+| Shape | A plan under `docs/plans/` (11 test-first tasks); the standing reference is `docs/skills.md`'s `meta` section, so no separate `docs/<slug>.md` |
+
+**Decisions** (Q1-Q3 answered option (a); Q4-Q5 *proceed and coordinate*):
+- `/codeo:meta` moves to `model: haiku` with the closing block inlined, as `/codeo:doctor` did in #417. Rejected: staying on `sonnet`.
+- Two tables: the host snapshot (15 rows, adding `Pool role` and `Pool host`) and a live `This container, now` / `This sandbox, now` table. Rejected: live rows appended to one table.
+- A host checkout prints `codeo-host.sh capture --source host` (name and image optional for that source) plus a checkout table, and the checkout table alone when the script is absent. Rejected: checkout facts only; a second set of probes inside `meta.sh`.
+- `pool_name=none` whenever `pool_role=none`; the cgroup v1 uncapped sentinel counts as no limit, not only v2 `max`.
+- The plan's own calls: `wifi=none` on a wired Linux host (needs a non-`lo` interface in `/sys/class/net` as evidence); no ⚠️ on `none` or `unknown:` values; the live table also follows the missing-record hint; `meta.sh --bogus` is the one non-zero exit (2); one pull request.
+
+**Intake questions resolved here:** `model: haiku` (Q1) and a second table below the snapshot (Q2) — `init.md` still records both as open at intake, because they were.
+
+**Documentation the plan changes (Task 10):** `docs/skills.md` (`meta` section, with a Mermaid flowchart of the three modes), `docs/setting-up.md` (host record paragraph), `.devcontainer/README.md` (record keys, and the capture diagram if it lists them), `.sbx/README.md`. No wiki module; `docs/handoff.md` unchanged.
+
+**Overlap:** #402 (`feat/402-install-codeo-host-command-man`, kbajpai) also edits `.devcontainer/README.md` and `tests/script-help.test.sh`, in other regions: proceed and coordinate (Q4, Q5). The `skill:meta` lease is held.
+
 ### Footprint
 
 ```
@@ -180,11 +200,8 @@ exclusive:  skill:meta
 sequenced:  beside #402 — .devcontainer/README.md, different regions (Q4); beside #402 — tests/script-help.test.sh, different regions (Q5)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-15 — Q1-Q3 raised · cost: codeo 1.1.1 · 1m · fable-5-2 94k in + 842k cached / 5k out · time: model 0m56s · tools 0m12s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m08s · on linux-x86_64
 - 2026-12-15 — Q4-Q5 raised (overlap with #402); plan approved and written · cost: codeo 1.1.1 · 40m · fable-5-2 112k in + 1.2M cached / 11k out · sonnet-5-5 172k in + 2.2M cached / 37k out · time: model 5m57s · tools 0m41s · network 0m00s · engineer 33m17s · idle 0m00s · wall 39m55s · on linux-x86_64
+- 2026-12-15 — planned: docs/plans/2026-12-15-improve-codeo-meta-416.md · cost: codeo 1.1.1 · 114m · fable-5-2 112k in + 1.2M cached / 11k out · sonnet-5-5 351k in + 2.8M cached / 41k out · time: model 6m39s · tools 0m43s · network 0m00s · engineer 106m33s · idle 0m00s · wall 113m55s · on linux-x86_64
