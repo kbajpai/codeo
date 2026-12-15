@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is done: all seven tasks of `docs/plans/2026-12-15-pipefail-awk-sigpipe-439.md` are committed. Nothing is open. Next: `/codeo:qc`.
+Round 2 is done: both of Copilot's comments from `close.md` round 2 are fixed in commit `a510bbd`. Round 1's seven tasks stand. Nothing is open. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -35,6 +35,26 @@ Built the plan's seven tasks. Commits: `0db685b` guard (Task 2), `de0d41c` `agy_
 
 **Deferred minors (whole-branch review, not fixed):** `| { awk … }`, `| (awk …)`, `| env awk` and `| command awk` consumers are not seen (the `Limits:` text covers `command grep` and `sudo grep` only); the "4 kB" in `CONTRIBUTING.md` is the atomic-write size, the kernel pipe buffer is larger, so the sentence errs on the safe side; one sentence in `CONTRIBUTING.md` reads awkwardly and does not say that `exit` inside `END` is exempt. BSD awk and gawk were not run here (only mawk is installed); the `macos` CI job runs `hits.awk` on BSD awk.
 
+### Round 2
+
+2026-12-15
+(send-back from close.md round 2)
+
+Checked both of Copilot's inline comments on `tests/fixtures/pipefail-safe/hits.awk` against the code before acting (`superpowers:receiving-code-review`); both held, and a probe reproduced them: `p | awk -v APPEND=1 'APPEND { print; exit }'` was not flagged, and `p | sed 'a q'` and `p | sed '1i q'` were. `sync-main.sh` said the branch already contains `origin/main`; `overlap.sh 439` printed nothing; `base-moved.sh` exit 0.
+
+**What changed.** Commit `a510bbd`, one sonnet implementer, test-first (RED then GREEN): (1) the `END` exemption in `marks()` now needs a non-identifier character before `END`, so `APPEND` no longer hides an `exit`; (2) the text of a sed `a`, `i` or `c` command is dropped before `q` is looked for, so `sed 'a q'` and `sed '1i q'` are clean. `flagged.sh` gains the `APPEND` line (ten statements, eight under `only=hard`), `clean.sh` gains `sed 'a q'` and `sed '1i q'`, the self-check sample gains one flagged and four clean lines (twelve flagged), `readme.test.sh` expects `flagged.sh:10`, and the three `Limits:` comments name both changes.
+
+**Documentation changed:** the `Limits:` comments in `hits.awk`, `tests/pipefail-safe.test.sh` and `tests/readme.test.sh`. No page under `docs/` moves.
+
+**Build result:** the `shell` suite's `build` is `true`; it exits 0.
+
+**Proofs run by this skill:** `bash tests/pipefail-safe.test.sh` and `bash tests/readme.test.sh` print `all cases passed`; an 8-line probe file flags exactly the expected lines; `hits.awk` in `only=hard` mode finds nothing in `image-verify.test.sh`, `pins.test.sh` or `cleanup-skill.test.sh`. A sonnet task reviewer approved spec and quality with no Critical or Important findings, and found nothing the old code flagged that is now hidden except `sed 'a foo;q'`-style text, which is correct. The full suite is `/codeo:qc`'s.
+
+**Deviations from the plan:** none. The brief said "four files" but named five; all five are in the plan's File Structure.
+
+**Deferred minors:** the `Limits:` comments now carry two long lines each, unwrapped (cosmetic); a multi-line `a`/`i` text is not read, which is the existing multi-line limit.
+
 ## Log
 
 - 2026-12-15 — implemented: seven tasks, build exit 0 · cost: codeo 1.1.1 · 31m · sonnet-5-5 392k in + 9.7M cached / 48k out · time: model 24m25s · tools 6m26s · network 0m00s · engineer 0m00s · idle 0m00s · wall 30m51s · on linux-x86_64
+- 2026-12-15 — implemented send-back round 2 (Copilot, 2 comments), build exit 0 · cost: codeo 1.1.1 · 2m · sonnet-5-5 294k in + 3.8M cached / 17k out · time: model 2m16s · tools 0m16s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m32s · on linux-x86_64
