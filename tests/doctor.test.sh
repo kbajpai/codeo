@@ -13,6 +13,8 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export HOME="$work/home"
 mkdir -p "$HOME" "$work/bin" "$work/repo/.codeo"
+git config --global user.name tester
+git config --global user.email tester@example.com
 git init -q "$work/repo"
 cd "$work/repo"
 
@@ -21,6 +23,7 @@ cd "$work/repo"
 cat > "$work/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >> "${GH_LOG:-/dev/null}"
+[[ -z ${GH_DELAY:-} ]] || sleep "$GH_DELAY"
 # A paginated rulesets list: GH_RULESET_PAGES answers two arrays one after another, as gh does for two pages.
 if [[ "$*" == "api --paginate repos/"*"/rulesets" ]]; then
     [[ -z "${GH_RULESET_PAGES:-}" ]] || {
@@ -65,6 +68,8 @@ case "$1 ${2:-}" in
     "api repos/"*"/contents/"*)
         # CODEOWNERS is at GH_CODEOWNERS_AT (default .github/CODEOWNERS); GH_NO_CODEOWNERS has none.
         path=${2#repos/*/contents/}; path=${path%%\?*}
+        # GH_SLOW_CONTENTS makes every path but .github/CODEOWNERS hang for 30 s.
+        [[ -z "${GH_SLOW_CONTENTS:-}" || "$path" == .github/CODEOWNERS ]] || sleep 30
         [[ -z "${GH_CODEOWNERS_ERR:-}" ]] || { echo "gh: Internal Server Error (HTTP 500)" >&2; exit 1; }
         [[ -z "${GH_NO_CODEOWNERS:-}" && "$path" == "${GH_CODEOWNERS_AT:-.github/CODEOWNERS}" ]] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
         # GH_CODEOWNERS_BODY is the file's text; GH_CODEOWNERS_NOBODY answers a file with no readable content.
@@ -118,6 +123,8 @@ stub_agy="$plugin_root/tests/fixtures/agy/stub-agy.sh"
 export CODEO_DOCKERENV="$work/no-dockerenv" CODEO_CONTAINERENV="$work/no-containerenv" CODEO_SANDBOX_MARK="$work/no-sandbox-mark"
 # No case reaches the network: a tag lookup goes to a repository that does not exist unless a case points it elsewhere.
 export CODEO_PLUGIN_URL="$work/no-such-release.git"
+# No case reads the real CLAUDE_CONFIG_DIR: the superpowers lookup falls back to $HOME unless a case sets it.
+unset CLAUDE_CONFIG_DIR
 
 fail() { echo "FAIL: $1" >&2; echo "$out" >&2; exit 1; }
 
@@ -288,18 +295,18 @@ doctor_wiki_reports_each_state_as_ok() {
     chmod +x "$work/tbin/timeout"
     PATH="$work/tbin:$PATH" run
     grep -qxF 'ok wiki: not verified (checked on first use)' <<<"$out" || fail "no unknown row: $out"
-    run --markdown
-    grep -qF '| wiki | ✅ |' <<<"$out" || fail "no markdown wiki row: $out"
+    PATH="$work/tbin:$PATH" run --markdown
+    grep -qF '| wiki | ⚠️ |' <<<"$out" || fail "no markdown wiki row: $out"
 }
 
 doctor_agy_absent_prints_nothing() {
     echo "$healthy" > .codeo/config.json
     run
     ! grep -q '^[a-z]* agy:' <<<"$out" || fail "agy printed though absent and unconfigured: $out"
-    [[ $(grep -c '^ok ' <<<"$out") -eq 20 ]] || fail "expected twenty ok lines: $out"
+    [[ $(grep -c '^ok ' <<<"$out") -eq 21 ]] || fail "expected twenty-one ok lines: $out"
     run --markdown
     local order; order=$(sed -n '3,$p' <<<"$out" | cut -d'|' -f2 | tr -d ' ' | paste -sd, -)
-    [[ $order == config,schema,plugin-pin,plugin-allow,codename,config-keys,gh-auth,gh-scopes,board,ruleset,ruleset-base,ruleset-review,ruleset-bypass,ruleset-branches,ruleset-tags,ruleset-claims,suites,deps,overlays,superpowers ]] || fail "wrong order: $order"
+    [[ $order == config,schema,plugin-pin,plugin-allow,codename,config-keys,gh-auth,gh-scopes,board,ruleset,ruleset-base,ruleset-review,ruleset-bypass,ruleset-branches,ruleset-tags,ruleset-claims,suites,deps,git-identity,overlays,superpowers ]] || fail "wrong order: $order"
 }
 
 doctor_agy_installed_reports_ok() {
@@ -364,22 +371,28 @@ doctor_agy_uses_gtimeout_when_timeout_is_absent() {
     ! grep -q '^timeout ' "$tlog" || fail "timeout was called: $(cat "$tlog")"
 }
 
-doctor_agy_invalid_settings_never_fail_doctor() {
-    local base_rc
-    echo "$healthy" > .codeo/config.json
-    run; base_rc=$rc
+doctor_agy_invalid_settings_fail_naming_the_diagnostic() {
+    jq --arg c "$stub_agy" '.review = {agy: {command: $c, timeout: "90"}}' <<<"$healthy" > .codeo/config.json
+    AGY_STUB_MODE=ok run
+    grep -qxF 'fail agy: review.agy.timeout must be a positive integer' <<<"$out" || fail "no fail agy for a string timeout: $out"
+    [[ $rc -eq 1 ]] || fail "expected exit 1, got $rc"
     jq --arg c "$stub_agy" '.review = {agy: {command: $c, timeout: 0, repoContext: "yes"}}' <<<"$healthy" > .codeo/config.json
     AGY_STUB_MODE=ok run
-    grep -q '^ok agy: ' <<<"$out" || fail "no ok agy row for invalid settings: $out"
-    ! grep -q '^fail agy' <<<"$out" || fail "agy failed: $out"
-    [[ $rc -eq $base_rc ]] || fail "the agy row changed doctor's exit status: $rc vs $base_rc"
+    grep -qxF 'fail agy: review.agy.timeout must be a positive integer' <<<"$out" || fail "no fail agy naming the first bad setting: $out"
+    jq '.review = {agy: "x"}' <<<"$healthy" > .codeo/config.json
+    run
+    grep -qxF 'fail agy: cannot read review.agy settings from the config' <<<"$out" || fail "no fail agy for a non-object: $out"
+    jq --arg c "$stub_agy" '.review = {agy: {command: $c}}' <<<"$healthy" > .codeo/config.json
+    AGY_STUB_MODE=ok run
+    grep -q '^ok agy: installed; ' <<<"$out" || fail "valid settings no longer ok: $out"
+    [[ $rc -eq 0 ]] || fail "valid agy failed doctor: $rc"
 }
 
 doctor_passes_a_healthy_project() {
     echo "$healthy" > .codeo/config.json
     run
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc"
-    [[ $(grep -c '^ok ' <<<"$out") -eq 20 ]] || fail "expected twenty ok lines"
+    [[ $(grep -c '^ok ' <<<"$out") -eq 21 ]] || fail "expected twenty-one ok lines"
 }
 
 board_status_options_are_checked() {
@@ -443,6 +456,18 @@ doctor_fails_when_a_suite_command_is_not_installed() {
     jq '.suites[0].build = "no-such-tool-xyz --go"' <<<"$healthy" > .codeo/config.json
     run
     grep -q '^fail suites: .*no-such-tool-xyz' <<<"$out" || fail "no suites failure"
+}
+
+doctor_suites_resolves_the_word_after_env_assignments() {
+    jq '.suites[0].test = "CI=1 jq --version" | .suites[0].build = "A=1 B=2 git status"' <<<"$healthy" > .codeo/config.json
+    run
+    grep -q '^ok suites: 1 suite(s), every build and test command resolves' <<<"$out" || fail "prefixed commands not resolved"
+    jq '.suites[0].test = "CI=1 nosuchtool-x"' <<<"$healthy" > .codeo/config.json
+    run
+    grep -q '^fail suites: not installed or unset: s:nosuchtool-x' <<<"$out" || fail "stray tool not named"
+    jq '.suites[0].build = "CI=1"' <<<"$healthy" > .codeo/config.json
+    run
+    grep -q '^fail suites: .*s:(no command)' <<<"$out" || fail "assignments-only not reported as no command"
 }
 
 doctor_fails_when_the_ruleset_lacks_a_required_check() {
@@ -600,7 +625,7 @@ doctor_reports_every_new_row_on_a_repository_with_no_rulesets() {
     grep -q '^ok ruleset-claims: ' <<<"$out" || fail "claims row missing when no ruleset exists: $out"
     grep -qxF 'fail ruleset-base: main lacks: pull_request, non_fast_forward, deletion' <<<"$out" || fail "base lacks wrong: $out"
     ! grep -Eqi 'unbound|syntax error|line [0-9]+:' <<<"$out" || fail "crash leaked: $out"
-    [[ $(wc -l <<<"$out") -eq 20 ]] || fail "expected one line per check: $out"
+    [[ $(wc -l <<<"$out") -eq 21 ]] || fail "expected one line per check: $out"
 }
 
 doctor_ruleset_branches_wants_only_cut_prefixes() {
@@ -741,14 +766,14 @@ doctor_reports_every_failure_not_only_the_first() {
     for c in gh-scopes board ruleset suites; do
         grep -q "^fail $c: " <<<"$out" || fail "missing failure for $c"
     done
-    [[ $(wc -l <<<"$out") -eq 20 ]] || fail "expected one line per check"
+    [[ $(wc -l <<<"$out") -eq 21 ]] || fail "expected one line per check"
 }
 
 doctor_survives_an_unusable_config() {
     echo '{"schema":9,"repo":{"owner":"a","name":"b"},"baseBranch":"main"}' > .codeo/config.json
     run
     grep -q '^fail config: ' <<<"$out" && grep -q '^fail schema: ' <<<"$out" || fail "config/schema failures"
-    [[ $(wc -l <<<"$out") -eq 20 ]] || fail "later checks did not run"
+    [[ $(wc -l <<<"$out") -eq 21 ]] || fail "later checks did not run"
 }
 
 doctor_reports_a_todo_marker_as_a_config_failure_and_skips_the_ruleset() {
@@ -781,14 +806,14 @@ doctor_reports_an_unauthenticated_gh_without_hanging() {
     out=$(GH_AUTH_FAIL=1 timeout 20 bash "$script" 2>&1) && rc=0 || rc=$?
     [[ $rc -ne 0 && $rc -ne 124 ]] || fail "expected a prompt non-zero exit, got $rc"
     grep -q '^fail gh-auth: ' <<<"$out" || fail "no gh-auth failure"
-    [[ $(wc -l <<<"$out") -eq 20 ]] || fail "expected one line per check"
+    [[ $(wc -l <<<"$out") -eq 21 ]] || fail "expected one line per check"
 }
 
-doctor_outside_a_repository_prints_twenty_lines_and_fails_cleanly() {
+doctor_outside_a_repository_prints_twenty_one_lines_and_fails_cleanly() {
     local outside; outside=$(mktemp -d "$work/outside.XXXXXX")
     out=$(cd "$outside" && bash "$script" 2>&1) && rc=0 || rc=$?
     [[ $rc -ne 0 ]] || fail "expected non-zero"
-    [[ $(wc -l <<<"$out") -eq 20 ]] || fail "expected one line per check"
+    [[ $(wc -l <<<"$out") -eq 21 ]] || fail "expected one line per check"
     ! grep -Eqi 'unbound|traceback|syntax error|line [0-9]+:' <<<"$out" || fail "stack trace leaked"
 }
 
@@ -830,6 +855,78 @@ doctor_requires_bash_4_3() {
     [[ $rc -eq 0 ]] || fail "bash 4.3 refused: $out"
 }
 
+# The network reads run in the background: with every gh call taking a second, the run takes well under the sum.
+doctor_network_reads_run_in_parallel() {
+    local calls elapsed
+    echo "$healthy" > .codeo/config.json
+    : > "$work/gh.log"
+    SECONDS=0
+    GH_DELAY=1 GH_LOG="$work/gh.log" run
+    elapsed=$SECONDS
+    calls=$(wc -l < "$work/gh.log")
+    [[ $calls -ge 6 ]] || fail "expected the stub gh to be called at least 6 times, got $calls: $out"
+    (( 3 * elapsed < 2 * calls )) || fail "the reads ran in series: $calls calls took $elapsed s"
+}
+
+doctor_output_is_the_same_with_parallel_reads() {
+    local fast slow
+    echo "$pinned" > .codeo/config.json
+    GH_DELAY=0 run; fast=$out
+    GH_DELAY=1 run; slow=$out
+    [[ $fast == "$slow" ]] || fail "plain output differs with slow reads: $(diff <(echo "$fast") <(echo "$slow"))"
+    GH_DELAY=0 run --markdown; fast=$out
+    GH_DELAY=1 run --markdown; slow=$out
+    [[ $fast == "$slow" ]] || fail "markdown output differs with slow reads: $(diff <(echo "$fast") <(echo "$slow"))"
+}
+
+doctor_a_failed_background_read_gives_the_same_fail_rows() {
+    echo "$healthy" > .codeo/config.json
+    GH_AUTH_FAIL=1 run
+    grep -q '^fail gh-auth: gh api user failed: ' <<<"$out" || fail "no gh-auth failure: $out"
+    GH_RULESET_LIST_FAIL=1 run
+    grep -q '^fail ruleset-bypass: could not read rulesets' <<<"$out" || fail "no ruleset-bypass failure: $out"
+    GH_FIELDS_FAIL=1 run
+    grep -q '^fail board: cannot read the fields' <<<"$out" || fail "no board failure: $out"
+}
+
+doctor_removes_its_scratch_directory() {
+    echo "$healthy" > .codeo/config.json
+    rm -rf "$work/tmp"; mkdir "$work/tmp"
+    TMPDIR="$work/tmp" run
+    [[ -z $(ls -A "$work/tmp") ]] || fail "doctor left files in TMPDIR: $(ls -A "$work/tmp")"
+}
+
+doctor_exit_does_not_wait_for_a_read_nobody_consumed() {
+    local plain
+    echo "$healthy" > .codeo/config.json
+    run; plain=$out
+    SECONDS=0
+    GH_SLOW_CONTENTS=1 run
+    (( SECONDS < 15 )) || fail "doctor waited $SECONDS s for a read it never used"
+    [[ $out == "$plain" ]] || fail "output changed with a slow unused read: $(diff <(echo "$plain") <(echo "$out"))"
+}
+
+doctor_serial_reads_give_the_same_output() {
+    local par ser
+    echo "$pinned" > .codeo/config.json
+    run; par=$out
+    CODEO_DOCTOR_SERIAL_READS=1 run; ser=$out
+    [[ $par == "$ser" ]] || fail "serial reads changed the output: $(diff <(echo "$par") <(echo "$ser"))"
+    CODEO_DOCTOR_SERIAL_READS=1 run --markdown; ser=$out
+    run --markdown
+    [[ $out == "$ser" ]] || fail "serial reads changed the markdown output"
+    GH_FIELDS_FAIL=1 CODEO_DOCTOR_SERIAL_READS=1 run
+    grep -q '^fail board: cannot read the fields' <<<"$out" || fail "serial path lost a fail row: $out"
+}
+
+doctor_falls_back_to_tmp_when_tmpdir_is_unusable() {
+    local good
+    echo "$healthy" > .codeo/config.json
+    run; good=$out
+    TMPDIR="$work/no-such-dir/x" run
+    [[ $out == "$good" ]] || fail "output changed with an unusable TMPDIR: $(diff <(echo "$good") <(echo "$out"))"
+}
+
 # Overlay and plugin checks. Each case clears what it made so the others see a bare project.
 reg="$work/points.tsv"
 printf 'plan\tplan-shape\tdefault\nplan\twiki-rules\tdefault\ninit\thost-workflow\tdefault\n' > "$reg"
@@ -860,7 +957,7 @@ doctor_overlays_fail_names_file_section_and_known_points() {
     [[ $rc -ne 0 ]] || fail "expected non-zero"
     grep -q '^fail overlays: .*plan.md: ## plan-shpae is not an extension point of plan (known: plan-shape, wiki-rules)' <<<"$out" || fail "no section failure: $out"
     grep -q 'nosuch.md: no extension points for skill nosuch' <<<"$out" || fail "no unknown-skill failure: $out"
-    [[ $(wc -l <<<"$out") -eq 20 ]] || fail "overlays must stay one line: $out"
+    [[ $(wc -l <<<"$out") -eq 21 ]] || fail "overlays must stay one line: $out"
 }
 
 doctor_superpowers_fail_with_install_command() {
@@ -903,7 +1000,7 @@ doctor_overlays_fail_on_a_duplicate_section() {
     CODEO_EXTENSION_POINTS="$reg" run
     rm -rf .codeo/overlays
     grep -q '^fail overlays: plan.md: duplicate section ## plan-shape' <<<"$out" || fail "no duplicate failure: $out"
-    [[ $(wc -l <<<"$out") -eq 20 ]] || fail "overlays must stay one line: $out"
+    [[ $(wc -l <<<"$out") -eq 21 ]] || fail "overlays must stay one line: $out"
 }
 
 doctor_overlays_hint_at_a_double_space_heading() {
@@ -920,6 +1017,32 @@ doctor_superpowers_json_without_plugins_key_is_not_a_fail() {
     echo '{"version":2}' > "$work/plugins.json"
     CODEO_PLUGINS_FILE="$work/plugins.json" run
     grep -q '^ok superpowers: cannot verify$' <<<"$out" || fail "no-plugins-key: $out"
+}
+
+doctor_superpowers_reads_claude_config_dir() {
+    echo "$healthy" > .codeo/config.json
+    mkdir -p "$work/cc/plugins"
+    echo '{"plugins":{"superpowers@x":[]}}' > "$work/cc/plugins/installed_plugins.json"
+    CLAUDE_CONFIG_DIR="$work/cc" run
+    grep -q '^ok superpowers: installed$' <<<"$out" || fail "not installed under CLAUDE_CONFIG_DIR: $out"
+    echo '{"plugins":{"other@x":[]}}' > "$work/cc/plugins/installed_plugins.json"
+    CLAUDE_CONFIG_DIR="$work/cc" run
+    grep -q '^fail superpowers: not installed' <<<"$out" || fail "no not-installed line: $out"
+}
+
+doctor_superpowers_unreadable_file_under_claude_config_dir_cannot_verify() {
+    echo "$healthy" > .codeo/config.json
+    export CODEO_PLUGINS_FILE="$work/plugins-ok.json"
+    echo '{"plugins":{"superpowers@x":[]}}' > "$CODEO_PLUGINS_FILE"
+    run
+    grep -q '^ok superpowers: installed$' <<<"$out" || fail "baseline does not see superpowers installed: $out"
+    local base=$rc
+    unset CODEO_PLUGINS_FILE
+    mkdir -p "$work/cc2/plugins"
+    echo 'not json' > "$work/cc2/plugins/installed_plugins.json"
+    CLAUDE_CONFIG_DIR="$work/cc2" run
+    grep -q '^ok superpowers: cannot verify$' <<<"$out" || fail "bad json under CLAUDE_CONFIG_DIR: $out"
+    [[ $rc -eq $base ]] || fail "rc $rc differs from healthy baseline $base: $out"
 }
 
 codename_line() { # $1 = JSON for .codename, or "" for none; runs doctor, sets out and rc
@@ -969,7 +1092,7 @@ doctor_priority_labels_ok_when_all_four_exist() {
     run
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
     grep -q '^ok priority-labels: all four exist' <<<"$out" || fail "no priority-labels line: $out"
-    [[ $(wc -l <<<"$out") -eq 21 ]] || fail "expected twenty-one lines: $out"
+    [[ $(wc -l <<<"$out") -eq 22 ]] || fail "expected twenty-two lines: $out"
 }
 
 doctor_priority_labels_fail_names_the_missing_one() {
@@ -995,7 +1118,7 @@ doctor_priority_labels_say_nothing_when_off() {
         GH_LABELS_FAIL=1 run
         [[ $rc -eq 0 ]] || fail "expected exit 0 for '$v', got $rc: $out"
         ! grep -q 'priority-labels' <<<"$out" || fail "line printed for '$v': $out"
-        [[ $(wc -l <<<"$out") -eq 20 ]] || fail "expected twenty lines for '$v': $out"
+        [[ $(wc -l <<<"$out") -eq 21 ]] || fail "expected twenty-one lines for '$v': $out"
     done
 }
 
@@ -1215,7 +1338,7 @@ doctor_plugin_pin_fails_on_an_older_or_newer_pin() {
             [[ $line != *curl* && $line != *"install the pinned release"* ]] || fail "newer plugin told to downgrade: $line"
             [[ $line == *"the pin is behind, so move it forward instead of downgrading: set plugin.ref to v$plugin_version; when plugin.sha is set, set it to the commit v$plugin_version points at (not to the tag), or remove it; set ref under extraKnownMarketplaces.codeo.source in .claude/settings.json to v$plugin_version; commit (see docs/updating.md, Moving a project's pin)" ]] || fail "behind message differs: $line"
         fi
-        [[ $(wc -l <<<"$out") -eq 20 ]] || fail "other checks did not print: $out"
+        [[ $(wc -l <<<"$out") -eq 21 ]] || fail "other checks did not print: $out"
         grep -q '^ok config: ' <<<"$out" || fail "config line missing: $out"
     done
 }
@@ -1540,10 +1663,30 @@ doctor_markdown_prints_one_row_per_check() {
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc"
     [[ $(sed -n 1p <<<"$out") == '| Check | Status | Detail |' ]] || fail "no header: $out"
     [[ $(sed -n 2p <<<"$out") == '|---|---|---|' ]] || fail "no separator: $out"
-    [[ $(grep -c '^| .* | ✅ |' <<<"$out") -eq 20 ]] || fail "expected twenty ok rows: $out"
+    [[ $(grep -c '^| .* | \(✅\|⚠️\) |' <<<"$out") -eq 21 ]] || fail "expected twenty-one ok rows: $out"
     [[ $(grep -c '^ok ' <<<"$out") -eq 0 ]] || fail "plain lines leaked: $out"
     local order; order=$(sed -n '3,$p' <<<"$out" | cut -d'|' -f2 | tr -d ' ' | paste -sd, -)
-    [[ $order == config,schema,plugin-pin,plugin-allow,codename,config-keys,gh-auth,gh-scopes,board,ruleset,ruleset-base,ruleset-review,ruleset-bypass,ruleset-branches,ruleset-tags,ruleset-claims,suites,deps,overlays,superpowers ]] || fail "wrong order: $order"
+    [[ $order == config,schema,plugin-pin,plugin-allow,codename,config-keys,gh-auth,gh-scopes,board,ruleset,ruleset-base,ruleset-review,ruleset-bypass,ruleset-branches,ruleset-tags,ruleset-claims,suites,deps,git-identity,overlays,superpowers ]] || fail "wrong order: $order"
+}
+
+doctor_markdown_marks_an_unverified_row() {
+    echo "$healthy" > .codeo/config.json
+    CODEO_PLUGINS_FILE="$work/absent-plugins.json" run
+    local base_rc=$rc
+    grep -qxF 'ok superpowers: cannot verify' <<<"$out" || fail "plain run does not print ok for an unverified row: $out"
+    CODEO_PLUGINS_FILE="$work/absent-plugins.json" run --markdown
+    grep -qxF '| superpowers | ⚠️ | cannot verify |' <<<"$out" || fail "no warning row: $out"
+    [[ $rc -eq $base_rc ]] || fail "markdown exit $rc differs from plain exit $base_rc"
+    echo '{"version":2,"plugins":{"superpowers@superpowers-marketplace":[{}]}}' > "$work/plugins.json"
+    CODEO_PLUGINS_FILE="$work/plugins.json" run
+    [[ $rc -eq $base_rc ]] || fail "an unverified row changed the exit status: $rc vs $base_rc"
+}
+
+doctor_markdown_keeps_an_informational_row_verified() {
+    echo "$healthy" > .codeo/config.json
+    run --markdown
+    grep -qxF '| codename | ✅ | not set |' <<<"$out" || fail "codename row not verified: $out"
+    grep -qxF '| plugin-pin | ✅ | not pinned |' <<<"$out" || fail "plugin-pin row not verified: $out"
 }
 
 doctor_markdown_marks_a_failing_check() {
@@ -1554,7 +1697,7 @@ doctor_markdown_marks_a_failing_check() {
     out=$md_out
     grep -qxF '| ruleset | ❌ | main does not require: qc-verdict |' <<<"$md_out" || fail "no failing row"
     [[ $(grep -c '^| .* | ❌ |' <<<"$md_out") -eq 1 ]] || fail "expected exactly one failing row"
-    [[ $(grep -c '^| .* | ✅ |' <<<"$md_out") -eq 19 ]] || fail "other rows not ok"
+    [[ $(grep -c '^| .* | \(✅\|⚠️\) |' <<<"$md_out") -eq 20 ]] || fail "other rows not ok"
     GH_CHECKS="tests" run
     [[ $rc -eq $md_rc ]] || fail "plain exit $rc differs from markdown exit $md_rc"
 }
@@ -1574,7 +1717,34 @@ doctor_without_the_flag_is_unchanged() {
     run
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc"
     ! grep -q '^|' <<<"$out" || fail "a table line in plain output"
-    [[ $(grep -c '^ok ' <<<"$out") -eq 20 ]] || fail "expected twenty ok lines"
+    [[ $(grep -c '^ok ' <<<"$out") -eq 21 ]] || fail "expected twenty-one ok lines"
+}
+
+doctor_git_identity_ok_when_both_are_set() {
+    echo "$healthy" > .codeo/config.json
+    run
+    grep -qxF 'ok git-identity: tester <tester@example.com>' <<<"$out" || fail "no git-identity ok line: $out"
+}
+
+doctor_git_identity_names_only_what_is_missing() {
+    echo "$healthy" > .codeo/config.json
+    git config --global --unset user.email
+    run
+    grep -qxF 'fail git-identity: user.email is not set; run: git config --global user.email "you@example.com"' <<<"$out" || fail "no email failure: $out"
+    ! grep -q "git-identity.*user.name" <<<"$out" || fail "user.name named although set: $out"
+    git config --global user.email tester@example.com
+    git config --global --unset user.name
+    run
+    grep -qxF 'fail git-identity: user.name is not set; run: git config --global user.name "Your Name"' <<<"$out" || fail "no name failure: $out"
+    ! grep -q "git-identity.*user.email" <<<"$out" || fail "user.email named although set: $out"
+    git config --global --unset user.email
+    run
+    grep -qxF 'fail git-identity: user.name is not set; run: git config --global user.name "Your Name"; user.email is not set; run: git config --global user.email "you@example.com"' <<<"$out" || fail "no combined failure: $out"
+    [[ $(grep -c '^fail git-identity' <<<"$out") -eq 1 ]] || fail "not one line: $out"
+    run --markdown
+    grep -q '^| git-identity | ❌ |' <<<"$out" || fail "no failing markdown row: $out"
+    git config --global user.name tester
+    git config --global user.email tester@example.com
 }
 
 doctor_rejects_an_unknown_argument() {
@@ -1585,6 +1755,19 @@ doctor_rejects_an_unknown_argument() {
     [[ $rc -eq 2 ]] || fail "expected exit 2, got $rc"
     [[ -z $so ]] || fail "stdout not empty"
     [[ $se == "usage: doctor.sh"* ]] || fail "no usage on stderr"
+}
+
+doctor_help_prints_usage_and_exits_zero() {
+    echo "$healthy" > .codeo/config.json
+    local a so
+    for a in --help -h "--markdown --help"; do
+        # shellcheck disable=SC2086
+        so=$(bash "$script" $a 2>"$work/stderr") && rc=0 || rc=$?
+        [[ $rc -eq 0 ]] || fail "$a: expected exit 0, got $rc"
+        [[ $so == *"usage: doctor.sh [--markdown]"* ]] || fail "$a: no usage on stdout"
+        [[ ! -s $work/stderr ]] || fail "$a: stderr not empty"
+    done
+    out=$so
 }
 
 # config-keys: the config is read as written and every key checked against lib/config-keys.tsv.
@@ -1647,7 +1830,7 @@ doctor_config_keys_names_a_misspelt_key_with_its_nearest_known_key() {
     run
     line=$(keys_line)
     [[ $line == 'fail config-keys: unknown key environment.hooks.preflght (misspelt, or written for a newer codeo); did you mean environment.hooks.preflight?' ]] || fail "hooks: $line"
-    [[ $(wc -l <<<"$out") -eq 20 ]] || fail "other checks did not print: $out"
+    [[ $(wc -l <<<"$out") -eq 21 ]] || fail "other checks did not print: $out"
 }
 
 doctor_config_keys_reaches_into_arrays_of_objects() {
@@ -1732,6 +1915,129 @@ doctor_skill_runs_the_script_with_the_flag() {
     local f="$plugin_root/skills/doctor/SKILL.md"
     grep -qF 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/doctor.sh" --markdown' "$f" || fail "skill does not pass --markdown"
     grep -qF 'Report its output verbatim' "$f" || fail "skill lost the verbatim sentence"
+}
+
+doctor_skill_is_cheap_and_names_no_row_counts() {
+    local f="$plugin_root/skills/doctor/SKILL.md"
+    grep -qx 'model: haiku' "$f" || fail "doctor skill is not on haiku"
+    local bad
+    for bad in 'twenty' 'six that print' 'always print'; do
+        ! grep -qF "$bad" "$f" || fail "doctor skill still says: $bad"
+    done
+}
+
+doctor_docs_describe_the_new_rows() {
+    local sect
+    sect=$(awk '/^## doctor$/{f=1;next} /^## meta$/{f=0} f' "$plugin_root/docs/skills.md")
+    local want
+    for want in 'git-identity' 'host-service' '⚠️' 'CLAUDE_CONFIG_DIR'; do
+        grep -qF -- "$want" <<<"$sect" || fail "docs/skills.md doctor section does not mention $want"
+    done
+}
+
+# host-service: a stub home-launch.sh in the scratch project; hs_stub <exit> <stdout> <stderr> writes it and logs each call.
+hs_stub() {
+    mkdir -p .devcontainer/scripts "$work/hs-serve"; : > "$work/in-container"; : > "$work/hs.log"
+    printf '#!/usr/bin/env bash\necho "$*" >> "%s"\n[[ -z %q ]] || printf "%%s\\n" %q\n[[ -z %q ]] || printf "%%s\\n" %q >&2\nexit %s\n' \
+        "$work/hs.log" "$2" "$2" "$3" "$3" "$1" > .devcontainer/scripts/home-launch.sh
+}
+hs_run() { CODEO_DOCKERENV="$work/in-container" CODEO_SERVE_DIR="$work/hs-serve" run "$@"; }
+hs_cleanup() { rm -rf .devcontainer "$work/hs-serve"; }
+
+doctor_host_service_answered_is_ok() {
+    echo "$healthy" > .codeo/config.json
+    hs_stub 0 'mac: serve: ready' ''
+    hs_run
+    grep -qxF 'ok host-service: mac: serve: ready' <<<"$out" || fail "no ok row: $out"
+    grep -qx 'ping' "$work/hs.log" || fail "ping not called: $(cat "$work/hs.log")"
+    hs_cleanup
+}
+
+doctor_host_service_pool_names_hosts_that_did_not_answer() {
+    echo "$healthy" > .codeo/config.json
+    hs_stub 0 'a: serve: ready' 'b: did not answer'
+    hs_run
+    grep -qxF 'ok host-service: a: serve: ready; b: did not answer' <<<"$out" || fail "detail wrong: $out"
+    hs_cleanup
+}
+
+doctor_host_service_silent_is_unverified_not_a_failure() {
+    echo "$healthy" > .codeo/config.json
+    run; local base=$rc
+    hs_stub 3 '' ''
+    hs_run
+    grep -qxF 'ok host-service: no host answered; /codeo:init falls back to the manual start' <<<"$out" || fail "silent row wrong: $out"
+    [[ $rc -eq $base ]] || fail "rc $rc differs from baseline $base"
+    hs_run --markdown
+    grep -qF '| host-service | ⚠️ |' <<<"$out" || fail "no warning mark: $out"
+    hs_cleanup
+}
+
+doctor_host_service_refused_fails() {
+    echo "$healthy" > .codeo/config.json
+    hs_stub 1 '' 'home-launch: bad pool.conf'
+    hs_run
+    grep -qxF 'fail host-service: home-launch: bad pool.conf' <<<"$out" || fail "no fail row: $out"
+    [[ $rc -ne 0 ]] || fail "expected non-zero"
+    hs_cleanup
+}
+
+doctor_host_service_pool_refused_by_every_host_fails() {
+    echo "$healthy" > .codeo/config.json
+    hs_stub 0 $'a: serve: refused: key not accepted\nb: serve: refused' ''
+    hs_run
+    grep -qxF 'fail host-service: a: serve: refused: key not accepted' <<<"$out" || fail "no fail row: $out"
+    [[ $rc -ne 0 ]] || fail "expected non-zero"
+    hs_stub 0 'a: serve: refused' 'b: did not answer'
+    hs_run
+    grep -qxF 'fail host-service: a: serve: refused' <<<"$out" || fail "refusal beside a silent host did not fail: $out"
+    hs_stub 0 $'a: serve: refused\nb: serve: ready' ''
+    hs_run
+    grep -qxF 'ok host-service: a: serve: refused; b: serve: ready' <<<"$out" || fail "a usable host did not keep the row ok: $out"
+    hs_cleanup
+}
+
+doctor_host_service_silent_names_a_broken_setup() {
+    local msg
+    echo "$healthy" > .codeo/config.json
+    for msg in 'home-launch: no host service configured' 'home-launch: ssh is not installed'; do
+        hs_stub 3 '' "$msg"
+        hs_run
+        grep -qxF "ok host-service: ${msg#home-launch: }; /codeo:init falls back to the manual start" <<<"$out" || fail "reason lost for $msg: $out"
+    done
+    hs_stub 3 '' 'a: did not answer'
+    hs_run
+    grep -qxF 'ok host-service: no host answered; /codeo:init falls back to the manual start' <<<"$out" || fail "plain silence changed: $out"
+    hs_cleanup
+}
+
+doctor_host_service_prints_nothing_outside_a_container_or_without_the_serve_directory() {
+    echo "$healthy" > .codeo/config.json
+    hs_stub 0 'mac: serve: ready' ''
+    CODEO_DOCKERENV="$work/absent" CODEO_SERVE_DIR="$work/hs-serve" run
+    ! grep -q ' host-service:' <<<"$out" || fail "row outside a container: $out"
+    CODEO_DOCKERENV="$work/in-container" CODEO_SERVE_DIR="$work/hs-absent" run
+    ! grep -q ' host-service:' <<<"$out" || fail "row without the serve dir: $out"
+    [[ ! -s $work/hs.log ]] || fail "script ran: $(cat "$work/hs.log")"
+    rm .devcontainer/scripts/home-launch.sh
+    hs_run
+    ! grep -q ' host-service:' <<<"$out" || fail "row without the script: $out"
+    hs_cleanup
+}
+
+doctor_host_service_without_timeout_runs_nothing() {
+    echo "$healthy" > .codeo/config.json
+    hs_stub 0 'mac: serve: ready' ''
+    local saved=$PATH; PATH=$(path_without "$work/no-timeouts-hs" timeout gtimeout)
+    hs_run
+    local plain=$out
+    hs_run --markdown
+    local md=$out
+    PATH=$saved
+    grep -qxF 'ok host-service: not checked: no timeout or gtimeout on PATH' <<<"$plain" || fail "row wrong: $plain"
+    [[ ! -s $work/hs.log ]] || fail "script ran without a bound: $(cat "$work/hs.log")"
+    grep -qF '| host-service | ⚠️ |' <<<"$md" || fail "no warning mark: $md"
+    hs_cleanup
 }
 
 # Runs doctor as if in a dev container (a file stands in for /.dockerenv), outside a sandbox.
@@ -1846,7 +2152,7 @@ for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_al
     doctor_plugin_allow_fails_when_the_base_config_is_unreadable doctor_plugin_allow_asks_origin_when_origin_head_is_unset doctor_plugin_allow_asks_origin_without_timeout doctor_plugin_allow_uses_gtimeout_when_timeout_is_absent doctor_wiki_uses_gtimeout_when_timeout_is_absent doctor_wiki_runs_without_a_timeout_binary doctor_bounds_prefer_timeout doctor_plugin_allow_fails_when_origin_cannot_say doctor_plugin_allow_fails_a_malformed_plugin_sha doctor_plugin_allow_gives_the_verdicts_in_the_shared_table \
     doctor_plugin_allow_fails_a_sha_the_tag_does_not_resolve_to doctor_plugin_allow_cannot_verify_the_sha_when_the_tag_cannot_be_looked_up \
     doctor_markdown_prints_one_row_per_check doctor_markdown_marks_a_failing_check \
-    doctor_markdown_keeps_a_pipe_in_one_cell doctor_without_the_flag_is_unchanged doctor_rejects_an_unknown_argument \
+    doctor_markdown_keeps_a_pipe_in_one_cell doctor_without_the_flag_is_unchanged doctor_rejects_an_unknown_argument doctor_help_prints_usage_and_exits_zero \
     doctor_skill_runs_the_script_with_the_flag \
     doctor_without_a_base_branch_key_says_config_is_unusable \
     doctor_with_a_todo_config_reports_schema_ok_and_no_priority_labels doctor_fails_containers_without_the_plugin_pin doctor_containers_newer_only_is_ok_and_names_no_force doctor_containers_older_names_the_refresh doctor_containers_edited_is_named doctor_containers_newer_and_older_names_no_force doctor_containers_newer_and_missing_names_the_plain_run doctor_overlays_ok_with_trailing_whitespace_and_crlf doctor_overlays_fail_on_a_duplicate_section \
@@ -1855,9 +2161,9 @@ for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_al
     doctor_overlays_fail_names_file_section_and_known_points doctor_superpowers_fail_with_install_command \
     doctor_superpowers_ok_when_present doctor_superpowers_undetectable_is_not_a_fail \
     doctor_wiki_prints_no_row_unless_publish_is_true doctor_wiki_reports_each_state_as_ok \
-    doctor_agy_absent_prints_nothing doctor_agy_installed_reports_ok doctor_agy_configured_but_missing_is_ok_not_fail doctor_agy_claude_model_warns_and_stays_ok doctor_agy_never_fails_when_the_stub_errors doctor_agy_without_timeout_still_reports_installed doctor_agy_uses_gtimeout_when_timeout_is_absent doctor_agy_invalid_settings_never_fail_doctor \
-    doctor_reports_an_unauthenticated_gh_without_hanging \
-    doctor_outside_a_repository_prints_twenty_lines_and_fails_cleanly \
+    doctor_agy_absent_prints_nothing doctor_agy_installed_reports_ok doctor_agy_configured_but_missing_is_ok_not_fail doctor_agy_claude_model_warns_and_stays_ok doctor_agy_never_fails_when_the_stub_errors doctor_agy_without_timeout_still_reports_installed doctor_agy_uses_gtimeout_when_timeout_is_absent doctor_agy_invalid_settings_fail_naming_the_diagnostic \
+    doctor_reports_an_unauthenticated_gh_without_hanging doctor_git_identity_ok_when_both_are_set doctor_git_identity_names_only_what_is_missing \
+    doctor_outside_a_repository_prints_twenty_one_lines_and_fails_cleanly \
     doctor_does_not_call_an_unusable_config_no_board doctor_accepts_a_token_that_sends_no_scopes_header \
     doctor_names_the_right_command_when_build_is_empty doctor_encodes_a_slash_in_the_base_branch \
     doctor_requires_bash_4_3 doctor_codename_ok_when_valid doctor_codename_ok_when_not_set \
@@ -1875,7 +2181,15 @@ for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_al
     doctor_priority_labels_fail_when_labels_cannot_be_read doctor_priority_labels_say_nothing_when_off \
     doctor_priority_labels_say_nothing_when_the_config_is_unusable \
     doctor_image_fails_on_a_dockerfile_mismatch_with_the_fix doctor_image_is_ok_when_the_hashes_match doctor_image_unrecorded_is_ok_and_says_a_rebuild_adds_it doctor_image_other_route_is_ok_and_says_why doctor_prints_no_image_row_outside_a_container doctor_prints_no_image_row_in_a_sandbox doctor_prints_no_image_row_without_the_script \
-    doctor_priority_create_command_works_with_a_space_in_the_plugin_path; do
+    doctor_priority_create_command_works_with_a_space_in_the_plugin_path \
+    doctor_superpowers_reads_claude_config_dir doctor_superpowers_unreadable_file_under_claude_config_dir_cannot_verify \
+    doctor_suites_resolves_the_word_after_env_assignments \
+    doctor_markdown_marks_an_unverified_row doctor_markdown_keeps_an_informational_row_verified \
+    doctor_host_service_answered_is_ok doctor_host_service_pool_names_hosts_that_did_not_answer doctor_host_service_silent_is_unverified_not_a_failure doctor_host_service_refused_fails doctor_host_service_prints_nothing_outside_a_container_or_without_the_serve_directory doctor_host_service_without_timeout_runs_nothing \
+    doctor_network_reads_run_in_parallel doctor_output_is_the_same_with_parallel_reads doctor_a_failed_background_read_gives_the_same_fail_rows doctor_removes_its_scratch_directory doctor_exit_does_not_wait_for_a_read_nobody_consumed \
+    doctor_serial_reads_give_the_same_output doctor_falls_back_to_tmp_when_tmpdir_is_unusable \
+    doctor_host_service_pool_refused_by_every_host_fails doctor_host_service_silent_names_a_broken_setup \
+    doctor_skill_is_cheap_and_names_no_row_counts doctor_docs_describe_the_new_rows; do
     "$c"
 done
 echo "all cases passed"
