@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is graded and sent back to `/codeo:plan`. Q1 (overlap with #427) is answered, proceed and coordinate. Three blocking findings: F1 and F2 are the plan's (a local fallback the plan's own Task 4 and Task 5 make impossible when a pool host is down, and a pinned "needs only the codeo command and Docker" sentence that is untrue), F3 is `/codeo:implement`'s (a wrong home order in `docs/setting-up.md`). A plan round must settle F1 and F2; `/codeo:implement` then fixes F3 and the non-blocking items worth taking.
+Round 2 is graded and sent back to `/codeo:implement`. The full suite, the build and the three checks pass on the merged tree; the opus review found two blocking defects in round 2's own change to `go`'s local fallback: its stdout leaks onto `go`'s stdout (F13) and its progress is held back until it exits (F14). F15-F19 are non-blocking.
 
 ## Questions
 
@@ -95,7 +95,73 @@ Back to `/codeo:plan` for F1 and F2; once the plan round settles them, `/codeo:i
 
 **Verdict: back to `/codeo:plan`.**
 
+### Round 2 — 2026-12-15
+
+Graded base: 254a59359ec4ba5efb6e24944ba9b2fe976b782b
+
+Behind: merged 1 commit(s) from origin/main before grading
+
+`sync-main.sh --abort-on-conflict` merged `origin/main` (#417's doctor change, `639bd57`'s successor) and printed `also changed on main: docs/troubleshooting.md` and `tests/readme.test.sh`, both files this branch edits. Re-check: the edits are in different sections; after the merge `docs/troubleshooting.md` has 46, 28 and 3 entries, matching each `<summary>` count, and `readme` and `review-docs` pass in the full run. Graded head: `745e18b` (merge), implement round 2 at `d6c0ede`. `overlap.sh 405` → nothing printed (Q1's overlap with #427 was answered; #427 has since merged).
+
+#### Commands and output
+
+- `bash scripts/containers.sh --check` → exit 0 (every file `ok`).
+- `bash tools/man-embed.sh --check` → exit 0.
+- `bash tools/shellcheck.sh` → exit 0.
+- `scope.sh origin/main HEAD` → `suite.shell=true` (unclassified paths: the dossiers, `changelog.d/405.md`, `templates/containers.manifest`, and the launcher, `codeo-container.sh`, `codeo.1` and the two overlays under `templates/containers/`).
+- `overlap.sh --outside 405` → exit 0, nothing printed.
+- `overlay.sh qc invariants-extra` and `wiki-rules` → exit 3 (no further rules); no invariants file and no shared environment are configured, so step 9 does not apply.
+- Build: the `shell` suite's `build` is `true`; exit 0.
+- Full suite `bash tests/run.sh` on the merged tree → **exit 0**, `all cases passed` (including `cmd-mode` and `wiki-fingerprint`, which failed under load in round 1).
+
+#### Criteria
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | No host clone, no host `claude`: `go` and `done` succeed by running in `codeo-<owner>-home` | met | `home_pick`/`home_exec`/`home_root`; `t_go_runs_in_the_home_container`, `t_done_runs_in_the_home_container`, and round 2's `t_go_uses_the_claude_in_the_home_not_the_host`. The stdout contract of the local fallback is F13. |
+| 2 | Ready-only gate: Backlog, none, unset refused before `claude`, naming the status and `/codeo:triage`; Ready starts | met | `cmd_go` board step; `t_go_refuses_a_card_that_is_not_ready` and the other board cases in `tests/codeo-command-go-done-serve.test.sh`. |
+| 3 | With a pool, `go` starts on the next healthy host and prints host and container | met | `go_start_container`; `t_go_starts_the_container_through_home_launch`, `tests/home-launch.test.sh`; the pool-down case now ends in `t_go_fallback_names_an_unanswering_pool_host`. |
+| 4 | Explicit `CODEO_HOME_CLONE`, or a home checkout in the current directory with no container, still works | met | `home_pick`; `t_done_precedence_explicit_clone_beats_the_container`, `t_done_uses_the_current_directory_without_a_container`, `t_go_with_the_current_directory_as_the_home`. |
+| 5 | `/codeo:close` recommends `codeo done <N>` for finished issues, `codeo rm <N>` kept for stash/abandon | met | `templates/containers/.codeo/overlays/close.md`; `tests/close-removal.test.sh`. (F11, left out, concerns the branch-gone precondition.) |
+| 6 | `docs/quickstart.md` is home-container-first with no contradictory host-clone requirement | met | `docs/quickstart.md` (the clone appears only under *A home checkout on the host instead*); `tests/quickstart.test.sh`. |
+| 7 | `containers.sh --check`, `man-embed.sh --check` and `tests/run.sh` pass, with tests covering container-delegated `go`/`done`, the Ready gate, pool scheduling and host-clone fallback | met | The three commands exit 0 this pass. The tests do not cover stdout when the fallback's `codeo issue` prints to stdout (F13). |
+
+#### Documentation check
+
+Round 1's blocking page defects are fixed: no page says `go` "needs only the codeo command and Docker" (the `grep` finds the phrase only in unrelated lines); `docs/setting-up.md:193` gives the home order the code uses; the README, quick start, troubleshooting, changelog, help and man all describe the pool-down refusal with `codeo serve remove <name>`, and the troubleshooting entry quotes the line `go` prints (`templates/containers/.devcontainer/codeo:2970-2983`). The added text has no issue numbers, "now" or "no longer". Two statements are untrue on the fallback path: the README's "prints three lines on stdout and nothing else" and the `cmd_go` header comment (F13).
+
+#### Review
+
+The reviewer ran on opus (`QC review: #405 round 2 whole branch`). It found no Critical defect and two Important ones, F13 and F14, both verified against the code by this pass (old code at `254a593`-era `codeo:2991` ran the call with `>&2` and no stderr capture; the new call at `codeo:2971` has neither). Its minor items are F15-F19. Quoted in plain text, its verdict was "Not ready to merge", for F13 and F14.
+
+#### Findings
+
+Round 1's findings: F1 (blocking in round 1) — fixed by `3b086c0` and `7cb8173` (message, exit 127, tests) and the pages of `5e12acb`, `9066189`, `7c56c6a`; F2 (blocking in round 1) — fixed by `5e12acb`; F3 (blocking in round 1) — fixed by `9066189`; F5, F6, F8, F9, F10 (part) and F12 are fixed by the same commits; F4 passed in this pass's full run. F7 and F11 stay left out (Q14).
+
+**F13 — blocking, `/codeo:implement`'s.** `go`'s local fallback prints `codeo issue`'s stdout on `go`'s own stdout. Task 1's rewrite of `go_start_container` (`templates/containers/.devcontainer/codeo:2971`) dropped the `>&2` the call had (`CODEO_ISSUE_QUIET_POOL_NOTE=1 "$BASH" "${BASH_SOURCE[0]}" "${issue_args[@]}" 2>"$errf"`); the plan asked only for the stderr to be captured and still relayed. `codeo-container.sh issue` writes to stdout (`docker run -d` prints the container id, `run_start`, `track_confirm`, `docker build`, `ensure_container`'s `docker start`), so on the ordinary host with no service and no pool, `codeo go 5` prints a container id and the start script's output before `container:`, `branch:` and `host:`. `.devcontainer/README.md:366` and the `cmd_go` header comment promise three lines and everything else on stderr. The tests miss it because the stubs print nothing to stdout. Cause: the dropped redirect; the code does not do what the plan and the README say. The fix is to put `>&2` back and add a case whose stub prints to stdout.
+
+**F14 — blocking, `/codeo:implement`'s.** The fallback's progress is held back until the command exits. The same call, and the `home-launch.sh` call above it, now send stderr to a temp file that is printed only after the command ends (`codeo:2950-2951`, `:2971-2972`). `codeo-container.sh` sends the BuildKit log to stderr, so the first container build (minutes) shows nothing and `go` looks hung, after the branch is already pushed; the old fallback streamed it. Cause: capturing stderr for the "did not answer" lookup instead of copying it as it arrives. The fix is to copy stderr to the terminal as it is produced (`tee` through a process substitution) and keep the file for the lookup, and to do the same where the pool path's `home-launch.sh` output is captured, or to say in the dossier why that stays hidden (F7 left it out for round 1).
+
+**F15 — non-blocking, `/codeo:implement`'s.** The refusal ends "mark it Ready" even when `board.statuses.ready` has another name (`codeo:3060`, pinned by `t_go_custom_ready_name_is_named_in_the_refusal`).
+
+**F16 — non-blocking, `/codeo:implement`'s.** The `go` help and man list seven steps; `leases` is the eighth (`codeo:553`).
+
+**F17 — non-blocking, `/codeo:implement`'s.** With a pool but a host clone as the home, `home-launch.sh` runs on the host, exits 3, and the container starts locally with the pool note suppressed (`codeo:1661`); the quick start (line 116) and `docs/setting-up.md:193` say `go` starts it on a pool host without that qualification.
+
+**F18 — non-blocking, `/codeo:implement`'s.** When `CODEO_HOME_CLONE` is set but is not a home checkout, `home_pick`'s message ends "or set CODEO_HOME_CLONE" and does not say that unsetting it lets the home container be used.
+
+**F19 — non-blocking, `/codeo:implement`'s.** The README's `go` flowchart lacks the exit-127 path and the pool-down refusal; and the close overlay's `codeo done` advice does not warn that it needs the branch gone from origin (the same cause as F11, left out).
+
+No issue was filed by this pass.
+
+#### Routing
+
+Two blocking findings, both the code's and neither the plan's (the plan said to relay the fallback's stderr and Q12 kept the refusal; neither asked for stdout or buffered output). Back to `/codeo:implement` for F13 and F14; F15-F19 may ride along or wait.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-14 — Q1 raised (overlap with #427) · cost: codeo 1.1.1 · 1m · opus-5-5 223k in + 1.2M cached / 4k out · time: model 0m37s · tools 0m12s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m49s · on linux-x86_64
 - 2026-12-15 — graded round 1: back to /codeo:plan (F1, F2 blocking plan; F3 blocking implement) · cost: codeo 1.1.1 · 32m · opus-5-5 172k in + 5.2M cached / 33k out · sonnet-5-5 258k in + 6.3M cached / 20k out · time: model 25m14s · tools 6m32s · network 0m00s · engineer 0m00s · idle 0m00s · wall 31m46s · on linux-x86_64
+- 2026-12-15 — round 2 graded: back to /codeo:implement (F13, F14) · cost: codeo 1.1.1 · 10m · opus-5-5 408k in + 7.3M cached / 38k out · sonnet-5-5 251k in + 1.6M cached / 7k out · time: model 8m26s · tools 1m37s · network 0m00s · engineer 0m00s · idle 0m00s · wall 10m03s · on linux-x86_64
