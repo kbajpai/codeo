@@ -26,4 +26,4 @@ Report its output verbatim, then end with the closing block and nothing else. Th
 - **Next goal** is one sentence naming the outcome, not the command.
 - **Steps** are two to five numbered actions; the first is an exact command. No step is "decide what to do".
 - If the script exits zero, the goal is filing or starting an issue: the first step is `/codeo:issue` or `/codeo:init #<N>`.
-- If it exits non-zero, say so, and make the goal fixing the failures: one step per ❌ row the table named, ending with re-running `/codeo:doctor`.
+- If it exits non-zero, say so, and make the goal fixing the failures: one step per ❌ row the table named, ending with re-running `/codeo:doctor`; when more than four rows fail, group them so the list stays within five steps.

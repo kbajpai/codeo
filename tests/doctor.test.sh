@@ -1032,9 +1032,10 @@ doctor_superpowers_reads_claude_config_dir() {
 
 doctor_superpowers_unreadable_file_under_claude_config_dir_cannot_verify() {
     echo "$healthy" > .codeo/config.json
-    CODEO_PLUGINS_FILE="$work/plugins-ok.json"
+    export CODEO_PLUGINS_FILE="$work/plugins-ok.json"
     echo '{"plugins":{"superpowers@x":[]}}' > "$CODEO_PLUGINS_FILE"
     run
+    grep -q '^ok superpowers: installed$' <<<"$out" || fail "baseline does not see superpowers installed: $out"
     local base=$rc
     unset CODEO_PLUGINS_FILE
     mkdir -p "$work/cc2/plugins"

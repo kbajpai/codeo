@@ -116,8 +116,9 @@ cfg() { jq -r "$1" "$CODEO_STATE_DIR/config.json" 2>/dev/null; }
 #   fetch_get <name>                       waits for that read and sets fetch_out and fetch_rc
 # A background read that fails never ends the script (it runs `set -uo pipefail`, not -e); the EXIT trap stops any read nobody
 # asked for (never waiting on it), so nothing outlives the run, and removes the directory.
-# On bash older than 4 (stock macOS), which the deps row reports as a failure, nothing here may abort before that row prints:
-# there is no `declare -A`, so the reads run in the foreground, one after the other (CODEO_DOCTOR_SERIAL_READS=1 forces that).
+# The fetch phase needs no bash 4: on bash older than 4 (stock macOS) there is no `declare -A`, so the reads run in the foreground,
+# one after the other (CODEO_DOCTOR_SERIAL_READS=1 forces that). Other bash-4 constructs ahead of the deps row (`mapfile`, `${x,,}`)
+# are not covered, so bash 3.2 can still abort before that row prints.
 fetch_dir=$(mktemp -d "${TMPDIR:-/tmp}/doctor-fetch.XXXXXX" 2>/dev/null) || fetch_dir=$(mktemp -d /tmp/codeo-doctor.XXXXXX 2>/dev/null) \
     || { echo "fail doctor: cannot create a scratch directory"; exit 1; }
 fetch_parallel_ok() { [[ -z ${CODEO_DOCTOR_SERIAL_READS:-} && ${BASH_VERSINFO[0]:-0} -ge 4 ]]; }
