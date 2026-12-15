@@ -32,7 +32,7 @@ system_mirror "$mirror"
 cm_sys_shared="$scratch/sys-shared"
 mkdir -p "$cm_sys_shared"
 for cm_t in bash env cat grep sed sort cut head tail tr wc mkdir mv cp rm chmod mktemp readlink \
-    dirname basename ls sleep date find id flock cmp jq sha256sum awk; do
+    dirname basename ls sleep date find id flock cmp jq sha256sum awk tee; do
     # A fixed list of plain tools, never a host-only sbx, docker or code, so the mirror's copy is the same one.
     cm_p=$(PATH="$mirror" command -v "$cm_t" 2>/dev/null) || continue
     ln -sf "$cm_p" "$cm_sys_shared/$cm_t"

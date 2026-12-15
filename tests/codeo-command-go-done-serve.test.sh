@@ -809,6 +809,18 @@ t_go_exit_3_falls_back_to_codeo_issue() {
     [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: local' ]] || fail "stdout: $cm_out"
 }
 
+t_go_fallback_keeps_stdout_clean_and_streams_stderr() {
+    go_setup "$current"
+    echo 3 >"$cm_dir/hl_rc"
+    echo "container-id-abc" >"$cm_dir/stdout_text"
+    echo "build step 1" >"$cm_dir/stderr_text"
+    done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: local' ]] || fail "stdout: $cm_out"
+    grep -qxF 'container-id-abc' "$cm_dir/err" || fail "stub stdout not on stderr: $cm_err"
+    grep -qxF 'build step 1' "$cm_dir/err" || fail "stub stderr not relayed: $cm_err"
+}
+
 t_go_fallback_prints_no_pool_note() {
     go_setup "$current"
     printf 'role=controller\n' >"$cm_home/serve.conf"
@@ -954,6 +966,7 @@ cases=(
     t_go_container_failure_says_how_to_retry
     t_go_fallback_prints_no_pool_note
     t_go_fallback_names_an_unanswering_pool_host
+    t_go_fallback_keeps_stdout_clean_and_streams_stderr
     t_go_fallback_failure_without_a_host_that_did_not_answer_is_unchanged
     t_go_started_without_a_started_on_line_points_at_shell
     t_go_other_exit_code_names_the_status
