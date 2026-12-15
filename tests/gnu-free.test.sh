@@ -23,10 +23,14 @@ fail() {
 }
 
 # GNU-only forms: date -d/-ud/--date, sed -i and clusters such as -Ei/-ri, --in-place. A line with the text
-# "gnu-free: ok" (as a trailing comment) is exempt in every file.
+# "gnu-free: ok" (as a trailing comment) is exempt in every file. The tests listed in macos_tests run on the
+# macOS job (issue #427): they are scanned with the same pattern, and a pipeline use of sha256sum
+# (`sha256sum |` or `| sha256sum`) is a hit there too; a tool-name list such as `... shasum sha256sum; do` is not.
 gnu_re='date +(-[a-zA-Z]+ +)*(-[a-zA-Z]*d|--date)|sed +(-[a-zA-Z]+ +)*(-[a-zA-Z]*i|--in-place)'
 scripts=(scripts/inflight.sh scripts/intake.sh scripts/qc-verdict.sh scripts/dossier-check.sh tools/release.sh)
 covered=(inflight intake-lease qc-verdict dossier-check release)
+macos_tests=(cmd-mode serve serve-portable)
+sha_pipe_re='sha256sum[[:space:]]*\||\|[[:space:]]*sha256sum'
 
 # scan_for_gnu_forms: comments and blank lines are dropped; each hit is named by file and line.
 scan_for_gnu_forms() {
@@ -50,6 +54,18 @@ scan_for_gnu_forms() {
             [[ $line == *'gnu-free: ok'* ]] && continue
             if [[ $line =~ $gnu_re ]]; then
                 fail "tests/$f.test.sh:$n holds a GNU-only form: ${line#*:}"
+            fi
+        done < <(grep -n '' "$repo/tests/$f.test.sh")
+    done
+    for f in "${macos_tests[@]}"; do
+        while IFS= read -r line; do
+            n=${line%%:*}
+            [[ $line =~ ^[0-9]+:[[:space:]]*(#|$) ]] && continue
+            [[ $line == *'gnu-free: ok'* ]] && continue
+            if [[ $line =~ $gnu_re ]]; then
+                fail "tests/$f.test.sh:$n holds a GNU-only form: ${line#*:}"
+            elif [[ $line =~ $sha_pipe_re ]]; then
+                fail "tests/$f.test.sh:$n pipes through sha256sum: ${line#*:}"
             fi
         done < <(grep -n '' "$repo/tests/$f.test.sh")
     done

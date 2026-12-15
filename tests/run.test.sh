@@ -39,6 +39,59 @@ out=$(bash "$runner" 2>&1) || rc=$?
 printf '#!/usr/bin/env bash\n[[ -z ${CODEO_GOLDEN_DIR+set} ]] || { echo "golden dir leaked"; exit 1; }\n' > "$scratch/tests/gamma.test.sh"
 out=$(CODEO_GOLDEN_DIR=/nowhere bash "$runner" gamma 2>&1) || fail "CODEO_GOLDEN_DIR must be unset for the tests: $out"
 
+# Several patterns run the union of the files they select, each file once; one that selects nothing is an error.
+printf '#!/usr/bin/env bash\necho one >> "%s"\n' "$scratch/multi-ran" > "$scratch/tests/mone.test.sh"
+printf '#!/usr/bin/env bash\necho two >> "%s"\n' "$scratch/multi-ran" > "$scratch/tests/mtwo.test.sh"
+rm -f "$scratch/multi-ran"
+out=$(bash "$runner" mone mtwo 2>&1) || fail "two matching patterns should exit 0: $out"
+[[ "$(sort "$scratch/multi-ran" | tr '\n' ' ')" == "one two " ]] || fail "both patterns' files should run"
+rm -f "$scratch/multi-ran"
+bash "$runner" mone m >/dev/null 2>&1 || fail "overlapping patterns should exit 0"
+[[ "$(wc -l < "$scratch/multi-ran" | tr -d ' ')" == 2 ]] || fail "a file selected by two patterns runs once"
+rm -f "$scratch/multi-ran" "$scratch/tests/mone.test.sh" "$scratch/tests/mtwo.test.sh"
+got=$(bash "$runner" --list alpha gamma | sort | tr '\n' ' ')
+[[ "$got" == "alpha.test.sh gamma.test.sh " ]] || fail "--list with two patterns, got '$got'"
+got=$(bash "$runner" --list alpha a | tr '\n' ' ')
+[[ "$got" == "alpha.test.sh "* && "$got" != *"alpha.test.sh alpha.test.sh"* ]] || fail "overlapping patterns list a file once, got '$got'"
+[[ "$(bash "$runner" --list alpha a | grep -c '^alpha.test.sh$')" == 1 ]] || fail "alpha.test.sh should be listed once"
+rc=0
+out=$(bash "$runner" alpha nosuch 2>&1) || rc=$?
+[[ "$rc" -eq 1 ]] || fail "a pattern that matches nothing among several should exit 1, got $rc"
+[[ "$out" == *"nosuch"* ]] || fail "the unmatched pattern should be named, got '$out'"
+got1=$(bash "$runner" --shard 1/2 --list alpha gamma | tr '\n' ' ')
+got2=$(bash "$runner" --shard 2/2 --list alpha gamma | tr '\n' ' ')
+[[ "$got1" == "alpha.test.sh " && "$got2" == "gamma.test.sh " ]] || fail "two patterns are dealt as one union, got '$got1' / '$got2'"
+
+# A pattern starting with ^ matches only names that start with the rest; others stay substrings.
+printf '#!/usr/bin/env bash\necho ok\n' > "$scratch/tests/gamma.test.sh"
+printf '#!/usr/bin/env bash\necho ok\n' > "$scratch/tests/x-gamma.test.sh"
+got=$(bash "$runner" --list '^gamma' | tr '\n' ' ')
+[[ "$got" == "gamma.test.sh " ]] || fail "^gamma lists only the file that starts with gamma, got '$got'"
+got=$(bash "$runner" --list gamma | sort | tr '\n' ' ')
+[[ "$got" == "gamma.test.sh x-gamma.test.sh " ]] || fail "gamma stays a substring, got '$got'"
+rc=0
+out=$(bash "$runner" --list '^nosuch' 2>&1) || rc=$?
+[[ "$rc" -eq 1 && "$out" == *"'^nosuch'"* ]] || fail "an anchored pattern matching nothing exits 1 naming it, got $rc '$out'"
+rc=0
+out=$(bash "$runner" --list '^amma' 2>&1) || rc=$?
+[[ "$rc" -eq 1 ]] || fail "^amma matches no file name start, got $rc"
+rm -f "$scratch/tests/gamma.test.sh" "$scratch/tests/x-gamma.test.sh"
+
+# CODEO_TEST_TIMES: opt-in per-file seconds, slowest first, before the success line.
+printf '#!/usr/bin/env bash\nsleep 1\n' > "$scratch/tests/slowpoke.test.sh"
+out=$(CODEO_TEST_TIMES=1 bash "$runner" alpha slowpoke 2>&1) || fail "timed run should exit 0"
+[[ "$out" == *"run.sh: slowest files:"* ]] || fail "CODEO_TEST_TIMES prints the slowest-files header, got '$out'"
+[[ "$out" =~ [0-9]+s\ slowpoke\.test\.sh ]] || fail "the slow stub is listed with its seconds, got '$out'"
+[[ "$out" == *"run.sh: files 2, workers "* && "$out" == *"total file seconds "* ]] || fail "the totals line is printed, got '$out'"
+out=$(bash "$runner" alpha slowpoke 2>&1) || fail "untimed run should exit 0"
+[[ "$out" != *"slowest files"* && "$out" != *"slowpoke"* && "$out" != *"total file seconds"* ]] || fail "without CODEO_TEST_TIMES nothing is printed, got '$out'"
+rm -f "$scratch/tests/slowpoke.test.sh"
+
+# An empty shard with timing on: no unbound variable, exit 0.
+rc=0
+out=$(CODEO_TEST_TIMES=1 bash "$runner" --shard 2/2 alpha 2>&1) || rc=$?
+[[ "$rc" -eq 0 && "$out" != *"unbound"* && "$out" == *"files 0,"* ]] || fail "an empty shard with CODEO_TEST_TIMES exits 0 cleanly, got $rc '$out'"
+
 # Worker count: nproc, else sysctl -n hw.ncpu (macOS has no nproc), else 2. The mirror holds every
 # command on PATH except nproc and sysctl; a stub xargs records the number after -P.
 # shellcheck disable=SC1091  # the fixture is not followed without -x
