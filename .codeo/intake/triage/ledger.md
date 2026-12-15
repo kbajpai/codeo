@@ -634,3 +634,21 @@
 | `issue:433` | Redact generic credential forms in the review.sh exit-14 log | backlog | 2026-12-14 |
 | `issue:434` | Make review.sh's HOME escape BSD-sed safe and run review.test.sh in the macOS job | backlog | 2026-12-14 |
 | `scan:373` | every item decided | scanned | 2026-12-14 |
+| `qc:ci:image-verify-tac-sigpipe` | `main` red: image-verify.test.sh `tac | awk` SIGPIPE race | filed #439 | 2026-12-15 |
+| `review:438:4928622339` | Copilot: GNU `sed -i` in tests/codeo-command-go-done-serve.test.sh:775 | filed #440 (as a line in it) | 2026-12-15 |
+| `qc:405:leftovers` | #405 non-blocking findings F4-F22 and `codeo rm {N}` | filed #440 | 2026-12-15 |
+| `qc:391:F29-F33` | tools/pins.sh check lint gaps (F27-F33, F8, minors) | filed #441 | 2026-12-15 |
+| `qc:417:H1-G7` | /codeo:doctor leftovers: H1, G1-G7, wording | filed #442 | 2026-12-15 |
+| `qc:417:bash32-ahead-of-deps` | doctor.sh bash 4 constructs ahead of the deps row | filed #443 | 2026-12-15 |
+| `qc:427:F7-F11` | #427 test-strength and doc leftovers | filed #444 | 2026-12-15 |
+| `qc:391:F23` | The wiki-fingerprint 8-second timing flake (also seen in #405, #417, #427) | already #420 | 2026-12-15 |
+| `issue:439` | image-verify SIGPIPE race on main | backlog | 2026-12-15 |
+| `issue:440` | #405 leftovers | backlog | 2026-12-15 |
+| `issue:441` | pins.sh lint gaps | backlog | 2026-12-15 |
+| `issue:442` | doctor leftovers from #417 | backlog | 2026-12-15 |
+| `issue:443` | doctor bash 3.2 | backlog | 2026-12-15 |
+| `issue:444` | #427 leftovers | backlog | 2026-12-15 |
+| `scan:391` | every item decided | scanned | 2026-12-15 |
+| `scan:405` | every item decided | scanned | 2026-12-15 |
+| `scan:417` | every item decided | scanned | 2026-12-15 |
+| `scan:427` | every item decided | scanned | 2026-12-15 |
