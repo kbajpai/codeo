@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 graded `495a27b`. Two blocking findings (F1, F2); routed back to `/codeo:implement`. Nothing is open for the engineer.
+Round 2 graded `3855d78`. No blocking finding: the full suite passes. Verdict clear; forward to `/codeo:close`. Nothing is open for the engineer.
 
 ## Questions
 
@@ -92,6 +92,59 @@ Parked from `implement.md` and not re-raised: the bash 3.2 `${x,,}` near the rul
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 2 — 2026-12-15
+
+Graded base: 421fced6884f05610757a413ff5620ee15bf8a5c
+
+Round 2 re-ran the whole pass on `3855d78` after the send-back (`implement.md` round 2, commits `5a40cb1`..`feedb87` and the round 2 dossier). `sync-main.sh --abort-on-conflict`: the branch already contains `origin/main`. `overlap.sh 417`: nothing printed. `overlap.sh --outside 417` printed `tests/env-allow.tsv`: the file F2 needed outside the plan's footprint; the plan is on its first round, so by rule this is not blocking. `scope.sh origin/main HEAD`: `suite.shell=true` (the same unclassified paths as round 1, plus `.codeo/417/qc.md`). 14 files, 1376 insertions, 150 deletions.
+
+**Build** — suite `shell`, `build: true`: exit 0.
+
+**Suites** — `bash tests/run.sh`, whole:
+
+```
+all cases passed
+exit=0
+```
+
+`shellcheck -S warning scripts/doctor.sh`: no output, exit 0. `bash scripts/doctor.sh --help` prints `usage: doctor.sh [--markdown] [-h|--help]` and exits 0; `-h` exits 0. Every `doctor_*` test function in `tests/doctor.test.sh` is now in its run list (checked by name).
+
+**Acceptance criteria**
+
+| # | Criterion | Settled by | Verdict |
+|---|---|---|---|
+| 1 | `superpowers` verified under `CLAUDE_CONFIG_DIR` | `doctor_superpowers_reads_claude_config_dir`; the baseline assertion added in round 2 | met |
+| 2 | `shellcheck -S warning scripts/doctor.sh` clean | the command above, no output | met |
+| 3 | malformed `review.agy.*` fails with the diagnostic | `doctor_agy_invalid_settings_fail_naming_the_diagnostic` | met |
+| 4 | `--help` and `-h` print help, exit 0 | the commands above; `doctor_help_prints_usage_and_exits_zero` | met |
+| 5 | suite command with `KEY=VAL` prefixes resolves the executable word | `doctor_suites_resolves_the_word_after_env_assignments` | met |
+| 6 | git identity; host-service/pool check under a bounded timeout | `doctor_git_identity_*`, `doctor_host_service_*` including the two added in round 2 (a pool answered only with refusals; the two exit-3 causes) | met |
+| 7 | reads faster with deterministic order; ⚠️ for unverified rows, exit 0 | `doctor_network_reads_run_in_parallel`, `doctor_output_is_the_same_with_parallel_reads`, `doctor_serial_reads_give_the_same_output` (now in the run list), `doctor_markdown_marks_an_unverified_row`; the reviewer ran four of these in a scratch copy | met |
+| 8 | skill without row counts; docs and tests pass; `bash tests/run.sh` passes | `doctor_skill_is_cheap_and_names_no_row_counts`, `doctor_docs_describe_the_new_rows`, and the full suite exit 0 above | met |
+
+**Documentation check.** The pages in the plan (`docs/skills.md` `## doctor`, the doctor group of `docs/troubleshooting.md`) match the code for the always-printed (21) and conditional (7) rows, the ⚠️ rows (including plugin-pin and plugin-allow, added in round 2) and the host-service outcomes, apart from the wording gaps in G2. No issue number, "now" or "no longer" in the added lines. `CODEO_DOCTOR_SERIAL_READS` is allowlisted as a test seam (`tests/env-allow.tsv`), not documented.
+
+**Review** (independent code review, Opus; unlabelled, no cue). All eight criteria met; four focused tests run in a scratch copy passed; it reproduced G1 with a two-host `pool.conf` and an `ssh` that sleeps.
+
+**Findings**
+
+Recap: F1 (blocking in round 1) — fixed by `5a40cb1`; F2 (blocking in round 1) — fixed by `5a40cb1`; F3-F9 — fixed by `5d28c79` and `feedb87` (the round 2 review approved the range).
+
+- G1 — non-blocking, `/codeo:plan`'s. `scripts/doctor.sh` host-service block (≈lines 1118-1135): `home-launch.sh ping` counts a host whose ssh did not return within `CODEO_POOL_TIMEOUT` as answered (`serve: docker did not answer`, `home-launch.sh:223-227`, exit 0), so a pool where every host hung shows ✅ although `/codeo:init` would fall back to the manual start. The code does what the plan decided (✅ when a host answers); the plan did not say what a hung host is. Worth its own issue; the row stays exit 0 either way.
+- G2 — non-blocking, `/codeo:implement`'s. Wording in the new text: `docs/skills.md:377` says an answer "names the hosts" (only a pool does; a single host prints `ok host-service: serve: ok`) and lists three of the five ⚠️ outcomes (it omits "no answer within 40 s" and "not checked: no timeout or gtimeout"); `docs/troubleshooting.md` host-service entry says "every host of a pool answered with a refusal", while the code also fails a pool where one host refuses and the rest are silent; the "Reads and writes" bullet does not name the serve directory or `home-launch.sh ping`.
+- G3 — non-blocking, `/codeo:implement`'s. No test for the host-service 124/137 path or that `CODEO_POOL_TIMEOUT=10` reaches `home-launch.sh` (already parked from round 1).
+- G4 — non-blocking, `/codeo:implement`'s. `doctor_network_reads_run_in_parallel` rests on integer seconds (`3 * elapsed < 2 * calls`); it passed in the full run, and the margin is a few seconds under load.
+- G5 — non-blocking, `/codeo:implement`'s. `scripts/doctor.sh` git-identity row says `user.name is not set` when `git` is missing; the `deps` row names the real cause.
+- G6 — non-blocking, `/codeo:implement`'s. One `gh api` per ruleset is started at once, so a repository with many rulesets could meet GitHub's secondary rate limit; no cap.
+- G7 — non-blocking, `/codeo:implement`'s. Cleanup signals only the direct child of an unused read, so a grandchild such as `git-remote-https` can outlive the run; it holds no pipe and nothing waits for it.
+
+Carried, not re-raised: `docs/configuration.md:32` says `cannot verify` without the ⚠️ mark (outside the plan's footprint: a later plan round or its own issue); the bash 3.2 constructs (`mapfile`, `${x,,}`) ahead of `deps` (own issue); `tests/wiki-fingerprint.test.sh` is a load flake that failed in round 1 and passed in this round's full run (it is not touched by the branch). No issue was filed in this pass: G1 and the bash 3.2 constructs are suggested for `/codeo:issue`.
+
+**Routing.** No blocking finding: the build passes, the whole suite passes, and all eight criteria are met. The non-blocking findings are recorded here and do not send the change back. No shared environment is configured, so there is no lease to release.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-15 — qc round 1: back to implement (2 blocking, 8 non-blocking) · cost: codeo 1.1.1 · 30m · opus-5-5 328k in + 3.9M cached / 27k out · sonnet-5-5 197k in + 889k cached / 3k out · time: model 26m46s · tools 2m56s · network 0m00s · engineer 0m00s · idle 0m00s · wall 29m42s · on linux-x86_64
+- 2026-12-15 — qc round 2: clear (0 blocking, 7 non-blocking) · cost: codeo 1.1.1 · 9m · opus-5-5 409k in + 4.5M cached / 24k out · sonnet-5-5 34k in + 1.2M cached / 5k out · time: model 9m10s · tools 0m16s · network 0m00s · engineer 0m00s · idle 0m00s · wall 9m26s · on linux-x86_64
