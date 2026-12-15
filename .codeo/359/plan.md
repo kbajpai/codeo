@@ -8,7 +8,9 @@
 
 ## Where this stands
 
-Round 1. The code is read (`scripts/review.sh`, `scripts/usage.sh`, `scripts/clock.sh`, `lib/clock.jq`, `docs/clock.md`, `docs/review-engine.md`, the agy fixtures and the `init` and `implement` skills). Nothing is drafted yet: Q1-Q3 decide the shape of `clock.sh run`, the token formula and the Tokens table. The calls that need no answer are listed under Notes; correct any of them in an answer.
+Plan approved and saved (unstaged) at `docs/plans/2026-12-15-record-agy-tokens-duration-359.md`; the `skill:init` lease is taken. Blocked on Q4, an overlap with #420 on `tests/wiki-fingerprint.test.sh`; `## Outcome` stays pending until it is answered.
+
+Earlier, round 1. The code is read (`scripts/review.sh`, `scripts/usage.sh`, `scripts/clock.sh`, `lib/clock.jq`, `docs/clock.md`, `docs/review-engine.md`, the agy fixtures and the `init` and `implement` skills). Nothing is drafted yet: Q1-Q3 decide the shape of `clock.sh run`, the token formula and the Tokens table. The calls that need no answer are listed under Notes; correct any of them in an answer.
 
 ## Questions
 
@@ -53,6 +55,13 @@ Option A (run the two short live prompts during `/codeo:implement` with no repo 
 **Answer:**
 Option A (put run count and duration in the Model label, with proper singular/plural `1 run` / `2 runs` and summing `duration_seconds` floats before rounding).
 
+### Q4 — #420 also changes `tests/wiki-fingerprint.test.sh`: proceed, sequence after it, or re-scope?
+
+**Why it matters:** the approved plan's Task 3 adds one case, `fingerprint_survives_agy_run`, to `tests/wiki-fingerprint.test.sh`. #420 (`fix/420-fix-flaky-8-second-timing`, assignee kbajpai, at `plan`, plan `docs/plans/2026-12-15-deterministic-fingerprint-walk-bound-420.md`) plans changes to the same file, so the two branches may conflict there on merge. The overlap is `glob:tests/wiki-fingerprint.test.sh`; no `exclusive` resource is involved.
+**Options:** proceed and coordinate (recommended: Task 3 adds one self-contained case at the end of the file, so a conflict would be small and mechanical, and `/codeo:close` re-grades after a moved base) · sequence after #420 · re-scope (move the fingerprint case into `tests/agy-usage.test.sh`, which drops the overlap; the fingerprint criterion is still proved there by running `wiki.sh fingerprint-check`).
+
+**Answer:**
+
 ## Notes
 
 Calls made without a question. Each is open to correction in an answer above.
@@ -85,3 +94,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-15 — Q1-Q3 raised (engineering:system-design and engineering:architecture unavailable; structure applied directly) · cost: codeo 1.1.1 · 2m · fable-5-2 121k in + 1.1M cached / 11k out · time: model 1m55s · tools 0m11s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m06s · on linux-x86_64
+- 2026-12-15 — Q4 raised (overlap with #420 on tests/wiki-fingerprint.test.sh); plan approved and saved, lease skill:init taken · cost: codeo 1.1.1 · 32m · fable-5-2 127k in + 1.2M cached / 12k out · sonnet-5-5 168k in + 1.2M cached / 32k out · time: model 6m00s · tools 0m31s · network 0m00s · engineer 25m19s · idle 0m00s · wall 31m50s · on linux-x86_64
