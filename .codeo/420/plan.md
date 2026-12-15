@@ -26,6 +26,17 @@ None.
 - 2026-12-15 — Other workflows in flight (#359, #402, #416) are at `init` with no footprint and no changed paths, so no overlap question arises yet; checked again with `overlap.sh` at the footprint step.
 - 2026-12-15 — The `engineering` plugin's `system-design` and `architecture` skills are not installed; the change has no new component or boundary, and the options table in the draft carries the architecture structure directly.
 
+- 2026-12-15 — Plan approved by the engineer ("Approved"), including replacing the sibling 15-second assertion; written to `docs/plans/2026-12-15-deterministic-fingerprint-walk-bound-420.md`, unstaged.
+
+### Footprint
+
+```
+files:      tests/wiki-fingerprint.test.sh, changelog.d/420.md, docs/plans/2026-12-15-deterministic-fingerprint-walk-bound-420.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
