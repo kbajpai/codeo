@@ -1,20 +1,25 @@
 #!/usr/bin/env bash
-# Shows the record of the host that created this container: the machine, its OS, resources and network.
+# Shows the record of the host that created this container or sandbox: the machine, its OS, resources and network.
 # It only reads the record file; it needs no git repository, .codeo/, lock or network, and never evals or
-# sources the record. Always exits 0.
+# sources the record. Exits 0 after printing a record, a "No host record" line or the help, and 2 on a usage error
+# (the only non-zero exit).
 #
 #   meta.sh [-h | --help] [--] [record-path]
 #       -h or --help prints the help and exits 0 before any record is read; -- ends the options; any other
-#       argument that begins with - and a second record path are usage errors (exit 2, the only non-zero exit).
+#       argument that begins with - and a second record path are usage errors (exit 2).
 #       record-path defaults to ${CODEO_HOST_RECORD:-$HOME/.codeo-host}.
 #       With a record: a heading (`Host that created this container`, or `Host record, written after this
-#       container was created` for a late record), for a late record `Captured after creation: yes — …`, then a
-#       Markdown table `| Fact | Value | Likely stale |` with one row per fact, `Captured` first (a fact the file
-#       lacks reads `unknown: not recorded`; the second row is `Created by`, or `Recorded by` for a late record).
+#       container was created` for a late record; `sandbox` replaces `container` when the record's source is
+#       sandbox), for a late record `Captured after creation: yes — …`, then a Markdown table
+#       `| Fact | Value | Likely stale |` of 15 rows in this order: Captured, Created by (Recorded by for a late
+#       record), Container, Image, Host name, Pool role, Pool host, Host user, Host OS, Architecture, CPUs, Memory,
+#       Engine, LAN IP, Wi-Fi. A fact the file lacks reads `unknown: not recorded`. Captured reads
+#       `<time> (<age> ago)` (just now, n minutes, hours or days ago) when the time parses and is not in the
+#       future; "now" is ${CODEO_NOW:-the current epoch}, and the age is computed in bash arithmetic.
 #       A cell escapes only `|` and `\`; the stale column holds `⚠️` on Host OS, Engine, LAN IP and Wi-Fi, the
-#       facts most likely to have changed, and is empty on the rest. A last line says the record is a snapshot
-#       and that ⚠️ marks those facts (worded for a late record as taken when the record was written). CRLF line
-#       endings are tolerated.
+#       facts most likely to have changed, but only when the value is neither `none` nor `unknown: …`, and is
+#       empty on the rest. A last line says the record is a snapshot and that ⚠️ marks those facts (worded for a
+#       late record as taken when the record was written). CRLF line endings are tolerated.
 #       A record that exists but cannot be read prints `No host record: <path> exists but cannot be read.`
 #       Without one, a single `No host record: …` line (the wording depends on whether the sandbox marker
 #       ${CODEO_SANDBOX_MARK:-$HOME/.codeo-sandbox} exists, else on whether /.dockerenv or /run/.containerenv
@@ -67,6 +72,7 @@ ENVIRONMENT
   CODEO_SANDBOX_MARK   the file whose presence marks a sandbox (default ~/.codeo-sandbox)
   CODEO_DOCKERENV      the file whose presence marks a Docker container (default /.dockerenv)
   CODEO_CONTAINERENV   the file whose presence marks a Podman container (default /run/.containerenv)
+  CODEO_NOW            the current time in epoch seconds, for the age after Captured (default: the clock)
 
 EXAMPLES
   meta.sh
@@ -114,7 +120,7 @@ fi
 # reset_facts: every fact starts empty, so a key the record lacks reads "unknown: not recorded".
 reset_facts() {
     local v
-    for v in captured source after container image host_name host_user host_os host_arch host_cpus host_memory engine lan_ip wifi; do
+    for v in captured source after container image host_name pool_role pool_name host_user host_os host_arch host_cpus host_memory engine lan_ip wifi; do
         printf -v "$v" '%s' ''
     done
 }
@@ -131,6 +137,8 @@ while IFS= read -r line || [[ -n $line ]]; do
         container) container=$value ;;
         image) image=$value ;;
         host_name) host_name=$value ;;
+        pool_role) pool_role=$value ;;
+        pool_name) pool_name=$value ;;
         host_user) host_user=$value ;;
         host_os) host_os=$value ;;
         host_arch) host_arch=$value ;;
@@ -145,12 +153,39 @@ done < "$record"
 # shellcheck source=../lib/mdcell.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/mdcell.sh"
 
-# row <fact> <value> [stale]: one table row; the third cell is the stale marker for the facts likely to change.
+# row <fact> <value> [stale]: one table row; the third cell is the stale marker for the facts likely to change,
+# kept off a value that is none or unknown (a fact never read cannot have gone stale).
 row() {
     local cell mark=
     cell=$(codeo_md_cell "${2:-unknown: not recorded}")
-    [[ ${3:-} == stale ]] && mark=' ⚠️'
+    if [[ ${3:-} == stale && -n ${2:-} && $2 != none && $2 != unknown:* ]]; then mark=' ⚠️'; fi
     printf '| %s | %s |%s |\n' "$1" "$cell" "$mark"
+}
+
+# age_text <captured-utc>: "just now", "<n> minute(s) ago", "<n> hour(s) ago" or "<n> day(s) ago"; nothing for a
+# value that is not YYYY-MM-DDTHH:MM:SSZ or lies in the future. Pure bash: a days-from-civil count, no date -d.
+age_text() {
+    local t=$1 y m d hh mm ss era yoe doy doe days at now diff n unit
+    [[ $t =~ ^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})Z$ ]] || return 0
+    y=$((10#${BASH_REMATCH[1]})); m=$((10#${BASH_REMATCH[2]})); d=$((10#${BASH_REMATCH[3]}))
+    hh=$((10#${BASH_REMATCH[4]})); mm=$((10#${BASH_REMATCH[5]})); ss=$((10#${BASH_REMATCH[6]}))
+    ((m >= 1 && m <= 12 && d >= 1 && d <= 31 && hh < 24 && mm < 60 && ss < 61)) || return 0
+    ((m <= 2)) && y=$((y - 1))
+    era=$((y / 400)); yoe=$((y - era * 400))
+    doy=$(((153 * (m > 2 ? m - 3 : m + 9) + 2) / 5 + d - 1))
+    doe=$((yoe * 365 + yoe / 4 - yoe / 100 + doy))
+    days=$((era * 146097 + doe - 719468))
+    at=$((days * 86400 + hh * 3600 + mm * 60 + ss))
+    now=${CODEO_NOW:-$(date +%s)}
+    [[ $now =~ ^[0-9]+$ ]] || return 0
+    diff=$((now - at))
+    ((diff >= 0)) || return 0
+    if ((diff < 60)); then echo 'just now'; return 0; fi
+    if ((diff < 3600)); then n=$((diff / 60)); unit=minute
+    elif ((diff < 86400)); then n=$((diff / 3600)); unit=hour
+    else n=$((diff / 86400)); unit=day; fi
+    ((n == 1)) || unit=${unit}s
+    echo "$n $unit ago"
 }
 
 case $source in
@@ -159,18 +194,25 @@ case $source in
     dev-container) created='a VS Code dev container' ;;
     *) created=$source ;;
 esac
+noun=container
+[[ $source == sandbox ]] && noun=sandbox
 
-if [[ $after == yes ]]; then echo 'Host record, written after this container was created'; else echo 'Host that created this container'; fi
+captured_cell=$captured
+if [[ -n $captured ]] && age=$(age_text "$captured") && [[ -n $age ]]; then captured_cell="$captured ($age)"; fi
+
+if [[ $after == yes ]]; then echo "Host record, written after this $noun was created"; else echo "Host that created this $noun"; fi
 [[ $after == yes ]] && echo
-[[ $after == yes ]] && echo 'Captured after creation: yes — this record was written after the container already existed, so it may not describe the host that created it.'
+[[ $after == yes ]] && echo "Captured after creation: yes — this record was written after the $noun already existed, so it may not describe the host that created it."
 echo
 echo '| Fact | Value | Likely stale |'
 echo '|---|---|---|'
-row 'Captured' "$captured"
+row 'Captured' "$captured_cell"
 if [[ $after == yes ]]; then row 'Recorded by' "$created"; else row 'Created by' "$created"; fi
 row 'Container' "$container"
 row 'Image' "$image"
 row 'Host name' "$host_name"
+row 'Pool role' "$pool_role"
+row 'Pool host' "$pool_name"
 row 'Host user' "$host_user"
 row 'Host OS' "$host_os" stale
 row 'Architecture' "$host_arch"
@@ -181,7 +223,7 @@ row 'LAN IP' "$lan_ip" stale
 row 'Wi-Fi' "$wifi" stale
 echo
 if [[ $after == yes ]]; then
-    echo 'This is a snapshot taken when the record was written, after the container was created, not a live reading; ⚠️ marks the facts most likely to have changed since.'
+    echo "This is a snapshot taken when the record was written, after the $noun was created, not a live reading; ⚠️ marks the facts most likely to have changed since."
 else
-    echo 'This is a snapshot taken when the container was created, not a live reading; ⚠️ marks the facts most likely to have changed since.'
+    echo "This is a snapshot taken when the $noun was created, not a live reading; ⚠️ marks the facts most likely to have changed since."
 fi

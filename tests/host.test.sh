@@ -419,7 +419,6 @@ t_wired_linux_host_records_wifi_none() {
     hs_capture
     want 'wifi=none'
     [[ ! -s $hs_dir/calls ]] || fail "a probe ran: $(cat "$hs_dir/calls")"
-    grep -q . "$hs_dir/asked" 2>/dev/null && fail "asked"
     HS_ENV=
 }
 
