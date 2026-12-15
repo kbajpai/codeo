@@ -74,7 +74,7 @@ tool_variables() { # the CODEO_* names the tool documents
     case "$1" in
         .devcontainer/codeo-container.sh) printf '%s\n' CODEO_REPO_URL CODEO_TRACK CODEO_CONTEXT CODEO_HOST ;;
         .sbx/codeo-sandbox.sh) printf '%s\n' CODEO_SBX CODEO_REPO_URL CODEO_TRACK CODEO_HOST CODEO_SBX_IMAGE CODEO_CODE ;;
-        .devcontainer/codeo-host.sh) printf '%s\n' CODEO_OS_RELEASE CODEO_MEMINFO ;;
+        .devcontainer/codeo-host.sh) printf '%s\n' CODEO_OS_RELEASE CODEO_MEMINFO CODEO_SERVE_HOME CODEO_HOME ;;
         .devcontainer/codeo-track.sh) printf '%s\n' CODEO_REPO_URL CODEO_TRACK_HOST CODEO_TRACK_NOW CODEO_TRACK_TTY ;;
         .devcontainer/codeo-pool.sh) printf '%s\n' CODEO_SERVE_HOME CODEO_HOME CODEO_OWNER ;;
         install.sh) printf '%s\n' CLAUDE_CONFIG_DIR ;;

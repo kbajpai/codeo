@@ -109,7 +109,7 @@ hs_run() {
     hs_status=0
     hs_err="$hs_dir/err"
     hs_out_text=$(cd "$hs_dir" && env -i PATH="${HS_PATH-$hs_dir/bin:$hs_dir/sys}" HOME="$hs_dir/home" \
-        CODEO_OS_RELEASE="$hs_dir/os-release" CODEO_MEMINFO="$hs_dir/meminfo" ${HS_ENV:-} \
+        CODEO_OS_RELEASE="$hs_dir/os-release" CODEO_MEMINFO="$hs_dir/meminfo" CODEO_SERVE_HOME="$hs_dir/no-serve" ${HS_ENV:-} \
         "$bash_abs" "$script" "$@" 2>"$hs_err") || hs_status=$?
 }
 hs_capture() { hs_run capture --name c1 --image img:1 --source host-command "$@"; }
@@ -125,7 +125,7 @@ t_macos_record_has_every_key_in_order() {
     [[ $hs_status -eq 0 ]] || fail "exit $hs_status"
     local keys
     keys=$(printf '%s\n' "$hs_out_text" | sed -n 's/^\([a-z_]*\)=.*/\1/p' | tr '\n' ' ')
-    [[ $keys == "captured source container image host_name host_user host_os host_arch host_cpus host_memory engine lan_ip wifi " ]] || fail "keys: $keys"
+    [[ $keys == "captured source container image host_name pool_role pool_name host_user host_os host_arch host_cpus host_memory engine lan_ip wifi " ]] || fail "keys: $keys"
     [[ $(printf '%s\n' "$hs_out_text" | head -n 1) == '#'* ]] || fail "first line is not a comment"
     grep -Eq '^captured=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$' <<<"$hs_out_text" || fail "captured format"
     want 'source=host-command'; want 'container=c1'; want 'image=img:1'
@@ -133,6 +133,86 @@ t_macos_record_has_every_key_in_order() {
     want 'host_arch=arm64'; want 'host_cpus=10'; want 'host_memory=16 GiB'
     want 'engine=Docker Desktop 4.5.0'; want 'lan_ip=192.168.1.20 (on en0, the default route was not read)'; want 'wifi=HomeNet'
     ! grep -q '^after_creation=' <<<"$hs_out_text" || fail "after_creation present"
+}
+
+# pool_conf <name> <content>: a serve home hs_dir/<name> holding serve.conf with the printf-style content; sets HS_ENV to it.
+pool_conf() {
+    mkdir -p "$hs_dir/$1"
+    printf "$2" >"$hs_dir/$1/serve.conf"
+    HS_ENV="CODEO_SERVE_HOME=$hs_dir/$1"
+}
+
+t_pool_none_without_serve_conf() {
+    current=pool_none_without_serve_conf
+    hs_setup pn linux
+    hs_capture
+    want 'pool_role=none'; want 'pool_name=none'
+}
+
+t_pool_controller_from_name_local() {
+    current=pool_controller_from_name_local
+    hs_setup pc linux
+    pool_conf sv 'name=local\n'
+    hs_capture
+    want 'pool_role=controller'; want 'pool_name=local'
+}
+
+t_pool_worker_from_a_name() {
+    current=pool_worker_from_a_name
+    hs_setup pw linux
+    pool_conf sv 'name=w1\n'
+    hs_capture
+    want 'pool_role=worker'; want 'pool_name=w1'
+}
+
+t_pool_role_key_wins_over_name() {
+    current=pool_role_key_wins_over_name
+    hs_setup pr linux
+    pool_conf sv 'role=worker\nname=local\n'
+    hs_capture
+    want 'pool_role=worker'; want 'pool_name=local'
+}
+
+t_pool_unknown_role_value_is_ignored() {
+    current=pool_unknown_role_value_is_ignored
+    hs_setup pu linux
+    pool_conf sv 'role=boss\nname=b1\n'
+    hs_capture
+    want 'pool_role=worker'; want 'pool_name=b1'
+}
+
+t_pool_installed_kind_is_controller() {
+    current=pool_installed_kind_is_controller
+    hs_setup pi linux
+    pool_conf sv 'kind=installed\nname=box\n'
+    hs_capture
+    want 'pool_role=controller'; want 'pool_name=box'
+}
+
+t_pool_known_hosts_file_is_controller() {
+    current=pool_known_hosts_file_is_controller
+    hs_setup pk linux
+    pool_conf sv 'name=box\n'
+    : >"$hs_dir/sv/serve.known_hosts"
+    hs_capture
+    want 'pool_role=controller'; want 'pool_name=box'
+}
+
+t_pool_worker_without_a_name_is_unnamed() {
+    current=pool_worker_without_a_name_is_unnamed
+    hs_setup pa linux
+    pool_conf sv 'role=worker\n'
+    hs_capture
+    want 'pool_role=worker'; want 'pool_name=unnamed'
+}
+
+t_pool_conf_with_crlf() {
+    current=pool_conf_with_crlf
+    hs_setup px linux
+    pool_conf sv 'role=worker\r\nname=w2\r\n'
+    hs_capture
+    want 'pool_role=worker'; want 'pool_name=w2'
+    ! grep -q $'\r' <<<"$hs_out_text" || fail "a CR reached the record"
 }
 
 t_linux_record_reads_os_release_and_meminfo() {
@@ -376,7 +456,7 @@ t_empty_path_gives_unknown_everywhere_and_exits_0() {
     [[ ! -s $hs_err ]] || fail "stderr not empty: $(cat "$hs_err")"
     local keys line
     keys=$(printf '%s\n' "$hs_out_text" | sed -n 's/^\([a-z_]*\)=.*/\1/p' | tr '\n' ' ')
-    [[ $keys == "captured source container image host_name host_user host_os host_arch host_cpus host_memory engine lan_ip wifi " ]] || fail "keys: $keys"
+    [[ $keys == "captured source container image host_name pool_role pool_name host_user host_os host_arch host_cpus host_memory engine lan_ip wifi " ]] || fail "keys: $keys"
     while IFS= read -r line; do
         case $line in '#'*) continue ;; *=) fail "empty value: $line" ;; esac
     done <<<"$hs_out_text"
@@ -872,6 +952,15 @@ cases=(
     t_global_ipv6_is_still_public
     t_macos_record_has_every_key_in_order
     t_linux_record_reads_os_release_and_meminfo
+    t_pool_none_without_serve_conf
+    t_pool_controller_from_name_local
+    t_pool_worker_from_a_name
+    t_pool_role_key_wins_over_name
+    t_pool_unknown_role_value_is_ignored
+    t_pool_installed_kind_is_controller
+    t_pool_known_hosts_file_is_controller
+    t_pool_worker_without_a_name_is_unnamed
+    t_pool_conf_with_crlf
     t_wsl2_address_and_memory_carry_the_vm_caveat
     t_wsl2_mirrored_networking_drops_the_vm_note_from_the_address
     t_wsl1_is_not_called_wsl2
