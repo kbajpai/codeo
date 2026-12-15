@@ -43,7 +43,7 @@ set -uo pipefail
 
 help_text() {
     cat <<'HELP'
-usage: doctor.sh [--markdown]
+usage: doctor.sh [--markdown] [-h|--help]
 
 Checks the project is ready to run codeo and prints one `ok|fail <check>: <detail>` line per check.
 
@@ -1124,12 +1124,33 @@ if [[ $hs_start -eq 1 ]]; then
         hs_errout=$(cat "$fetch_dir/hostservice.err" 2>/dev/null)
         case $hs_rc in
             0)
-                hs_all=$hs_out
-                [[ -z $hs_errout ]] || hs_all="${hs_all:+$hs_all$'\n'}$hs_errout"
-                hs_all=${hs_all//$'\n'/; }
-                report ok host-service "$hs_all"
+                # A pool exits 0 when any host answers, a refusing host included: every answer a refusal is a failure.
+                hs_refusal="" hs_usable=0
+                while IFS= read -r hs_line; do
+                    [[ -n $hs_line ]] || continue
+                    if [[ $hs_line =~ ^([^:]+:\ )?serve:\ refused(:\ .*)?$ ]]; then
+                        [[ -n $hs_refusal ]] || hs_refusal=$hs_line
+                    else
+                        hs_usable=1
+                    fi
+                done <<<"$hs_out"
+                if [[ -n $hs_refusal && $hs_usable -eq 0 ]]; then
+                    report fail host-service "$hs_refusal"
+                else
+                    hs_all=$hs_out
+                    [[ -z $hs_errout ]] || hs_all="${hs_all:+$hs_all$'\n'}$hs_errout"
+                    hs_all=${hs_all//$'\n'/; }
+                    report ok host-service "$hs_all"
+                fi
                 ;;
-            3) report unverified host-service "no host answered; /codeo:init falls back to the manual start" ;;
+            3)
+                hs_first=$(head -n 1 <<<"$hs_errout")
+                case $hs_first in
+                    "home-launch: no host service configured" | "home-launch: ssh is not installed")
+                        report unverified host-service "${hs_first#home-launch: }; /codeo:init falls back to the manual start" ;;
+                    *) report unverified host-service "no host answered; /codeo:init falls back to the manual start" ;;
+                esac
+                ;;
             124 | 137) report unverified host-service "no answer within 40 s" ;;
             *) report fail host-service "$(head -n 1 <<<"${hs_errout:-home-launch.sh ping exited $hs_rc}")" ;;
         esac

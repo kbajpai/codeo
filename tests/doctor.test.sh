@@ -1981,6 +1981,35 @@ doctor_host_service_refused_fails() {
     hs_cleanup
 }
 
+doctor_host_service_pool_refused_by_every_host_fails() {
+    echo "$healthy" > .codeo/config.json
+    hs_stub 0 $'a: serve: refused: key not accepted\nb: serve: refused' ''
+    hs_run
+    grep -qxF 'fail host-service: a: serve: refused: key not accepted' <<<"$out" || fail "no fail row: $out"
+    [[ $rc -ne 0 ]] || fail "expected non-zero"
+    hs_stub 0 'a: serve: refused' 'b: did not answer'
+    hs_run
+    grep -qxF 'fail host-service: a: serve: refused' <<<"$out" || fail "refusal beside a silent host did not fail: $out"
+    hs_stub 0 $'a: serve: refused\nb: serve: ready' ''
+    hs_run
+    grep -qxF 'ok host-service: a: serve: refused; b: serve: ready' <<<"$out" || fail "a usable host did not keep the row ok: $out"
+    hs_cleanup
+}
+
+doctor_host_service_silent_names_a_broken_setup() {
+    local msg
+    echo "$healthy" > .codeo/config.json
+    for msg in 'home-launch: no host service configured' 'home-launch: ssh is not installed'; do
+        hs_stub 3 '' "$msg"
+        hs_run
+        grep -qxF "ok host-service: ${msg#home-launch: }; /codeo:init falls back to the manual start" <<<"$out" || fail "reason lost for $msg: $out"
+    done
+    hs_stub 3 '' 'a: did not answer'
+    hs_run
+    grep -qxF 'ok host-service: no host answered; /codeo:init falls back to the manual start' <<<"$out" || fail "plain silence changed: $out"
+    hs_cleanup
+}
+
 doctor_host_service_prints_nothing_outside_a_container_or_without_the_serve_directory() {
     echo "$healthy" > .codeo/config.json
     hs_stub 0 'mac: serve: ready' ''
@@ -2158,6 +2187,7 @@ for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_al
     doctor_host_service_answered_is_ok doctor_host_service_pool_names_hosts_that_did_not_answer doctor_host_service_silent_is_unverified_not_a_failure doctor_host_service_refused_fails doctor_host_service_prints_nothing_outside_a_container_or_without_the_serve_directory doctor_host_service_without_timeout_runs_nothing \
     doctor_network_reads_run_in_parallel doctor_output_is_the_same_with_parallel_reads doctor_a_failed_background_read_gives_the_same_fail_rows doctor_removes_its_scratch_directory doctor_exit_does_not_wait_for_a_read_nobody_consumed \
     doctor_serial_reads_give_the_same_output doctor_falls_back_to_tmp_when_tmpdir_is_unusable \
+    doctor_host_service_pool_refused_by_every_host_fails doctor_host_service_silent_names_a_broken_setup \
     doctor_skill_is_cheap_and_names_no_row_counts doctor_docs_describe_the_new_rows; do
     "$c"
 done
