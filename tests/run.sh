@@ -161,7 +161,7 @@ if [[ -n "${CODEO_TEST_TIMES:-}" ]]; then
     # sort to a variable first, so no later stage closes a pipe that sort is still writing to
     timing=$(printf '%s' "$timing" | LC_ALL=C sort -k1,1nr -k2,2)
     while read -r secs name; do
-        [[ -n "$name" ]] && echo "${secs}s $name"
+        if [[ -n "$name" ]]; then echo "${secs}s $name"; fi
     done < <(printf '%s\n' "$timing" | awk 'NR <= 10')
     echo "run.sh: files $ran, workers $jobs, total file seconds $total"
 fi
