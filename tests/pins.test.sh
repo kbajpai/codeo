@@ -263,7 +263,13 @@ for run in 'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c
     'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c -; chmod +x /a' \
     'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - & chmod +x /a' \
     'RUN curl -fsSL https://e.test/x -o /a && ! sha256sum -c /a.sha && chmod +x /a' \
-    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha512sum -c - ; true'; do
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha512sum -c - ; true' \
+    'RUN curl -fsSL https://e.test/x -o /a && ! echo "s  /a" | sha256sum -c - && chmod +x /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && { ! sha256sum -c /a.sha; } && chmod +x /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && { echo "s  /a" | sha256sum -c -; } || true' \
+    'RUN curl -fsSL https://e.test/x -o /a && ( echo "s  /a" | sha256sum -c - ; ) | cat && chmod +x /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && { echo "s  /a" | sha256sum -c -; } ; chmod +x /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && for u in a b; do echo "s  /a" | sha256sum -c -; done'; do
     root=$(scratch_root)
     add_line "$root/$template" "$run"
     run_check "$root" check
@@ -282,6 +288,19 @@ for run in 'RUN curl -fsSL https://e.test/x -o /a && { echo "s  /a" | sha256sum 
     assert_eq "$run: status" 0 "$status"
     assert_eq "$run: output" "" "$out"
 done
+
+case_desc=check_refuses_an_add_whose_source_is_a_variable
+root=$(scratch_root)
+add_line "$root/$template" "ADD \${AGY_URL_AMD64} /tmp/agy.tar.gz"
+run_check "$root" check
+assert_eq "ADD variable: status" 1 "$status"
+assert_contains "ADD variable: message" "from a variable" "$out"
+root=$(scratch_root)
+add_line "$root/$template" "ADD --checksum=sha256:$(printf 'a%.0s' {1..64}) \${URL} /tmp/x"
+add_line "$root/$template" "ADD x.tar.gz \${DEST}"
+run_check "$root" check
+assert_eq "ADD variable with a checksum or as the destination: status" 0 "$status"
+assert_eq "ADD variable with a checksum or as the destination: output" "" "$out"
 
 case_desc=check_refuses_a_backslash_curl_and_a_git_add
 root=$(scratch_root)
@@ -580,7 +599,7 @@ done
 
 case_desc=pins_sh_header_states_its_floor_and_its_rules
 header=$(awk '/^#/ {print; next} NR > 1 {exit}' "$pins")
-for word in 'bash 4.3' 'ADD' 'FROM' 'second download' 'heredoc' 'cannot fail' 'verifies nothing' 'COPY --from'; do assert_contains "header" "$word" "$header"; done
+for word in 'bash 4.3' 'ADD' 'FROM' 'second download' 'heredoc' 'cannot fail' 'verifies nothing' 'COPY --from' 'loop body' 'a variable'; do assert_contains "header" "$word" "$header"; done
 assert_contains "floor covers check" 'bash 4.3' "${header%%pins.sh check*}"
 
 # refuse_case <mutation function, called with the fixture dir> <text the output must hold>

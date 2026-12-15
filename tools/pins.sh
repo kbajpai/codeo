@@ -17,12 +17,16 @@
 #           gpg --show-keys, as a command, not as text) before the next download and before the RUN ends, so a second
 #           download in a RUN that checks only one is refused; the first command after a download must be its check (or
 #           an echo or printf piped straight into one), so a download that is run or unpacked first is refused; and a
-#           check (sha256sum or sha512sum, also spelled --check) followed by ||, |, & or ;, or negated by !, is refused
-#           since it cannot fail the build (a RUN is sh -c with no -e and no pipefail); a ; that closes a group (; } ; ) ;
-#           fi ; done) is allowed, and so is a gpg --show-keys whose output is piped on;
+#           check (sha256sum or sha512sum, also spelled --check) followed by ||, |, & or ;, or negated by ! (on the check,
+#           on the echo or printf piped into it, or on a { ( if or then before them), is refused since it cannot fail the
+#           build (a RUN is sh -c with no -e and no pipefail); a ; that closes a group or an if (; } ; ) ; fi) is allowed
+#           and what follows the group is judged in its place, so { ... ; } || true is refused; a check at the end of a
+#           loop body (; done) is refused, since a loop's status is its last pass's; a gpg --show-keys whose output is
+#           piped on is allowed, a || after it is not;
 #         - a download piped on to a shell, through any chain (tee, env, sudo, a path-qualified shell), is refused;
-#         - an ADD of an http:// or https:// source is refused unless its flags hold --checksum=sha256:<64 hex>: it is a
-#           second download nothing else checks. ADD of a local file and COPY are never refused.
+#         - an ADD of an http://, https://, git://, ssh:// or user@host: source, or of a source that starts with $ (a variable
+#           is not read), is refused unless its flags hold --checksum=sha256:<64 hex>: it is a second download nothing else
+#           checks. ADD of a local file and COPY are never refused.
 #       What it cannot see: an && or | inside quotes is cut like any other; a check behind a case branch label
 #       (a) sha256sum -c ...) is not a command word and does not count; sudo with options before a shell
 #       (| sudo -u root bash) is not seen as a shell; an indented FROM and the JSON form of ADD are not read; and any
@@ -139,6 +143,20 @@ is_shell() {
     case "${w##*/}" in sh|bash|dash|zsh|ash|ksh) return 0 ;; *) return 1 ;; esac
 }
 
+# has_bang <stage>: true when the stage starts with ! once any group opener ({, (, if, then, do, else, elif, while, until) is stripped.
+has_bang() {
+    local s=$1
+    while :; do
+        s=${s#"${s%%[![:space:]]*}"}
+        case $s in
+            '!'*) return 0 ;;
+            '{'* | '('*) s=${s:1} ;;
+            if[[:space:]]* | then[[:space:]]* | do[[:space:]]* | else[[:space:]]* | elif[[:space:]]* | while[[:space:]]* | until[[:space:]]*) s=${s#* } ;;
+            *) return 1 ;;
+        esac
+    done
+}
+
 # check_run <rel> <start-line> <instruction>: judges one RUN instruction command by command. It is a text lint, not a
 # shell parser: it cuts at &&, ||, ; and | wherever they stand, so a quoted separator is not seen as quoted. A download
 # (curl or wget as a command word, path-qualified or not; a URL is not one) must be followed by a check before the next
@@ -147,7 +165,7 @@ check_run() {
     local rel=$1 start=$2 text=$3
     local run_re='(^|[[:space:]"'\''(`=\\])(/[^[:space:]"'\'']*/)?(curl|wget)([^[:alnum:]_.-]|$)'
     local apt_re='(apt-get|apt)[[:space:]]+install[^;&|]*' url_re='[A-Za-z][A-Za-z0-9+.-]*://[^[:space:]"'\'';&|]*'
-    local stages=() seps=() cur="" sep="" i c two pending=0 piped=0 used=0 k stage w nxt
+    local stages=() seps=() cur="" sep="" i c two pending=0 piped=0 used=0 k stage w nxt j e
     while [[ $text =~ $apt_re ]]; do text=${text/"${BASH_REMATCH[0]}"/ }; done
     while [[ $text =~ $url_re ]]; do text=${text/"${BASH_REMATCH[0]}"/URL}; done
     for ((i = 0; i < ${#text}; i++)); do
@@ -169,20 +187,21 @@ check_run() {
         if is_check "$stage"; then
             # lead_strip (inside is_check) left the command word at the start of $LEAD.
             read -r w _ <<<"$LEAD" || true
-            nxt=${seps[k + 1]:-}
-            if [[ ${stage#"${stage%%[![:space:]]*}"} == '!'* ]]; then
+            # A ! on the check, on the echo or printf piped into it, or on a group opener before either, negates the pipeline.
+            j=$k
+            while [[ $j -gt 0 && ${seps[j]} == '|' ]]; do j=$((j - 1)); done
+            # The separator that follows the check; a ; that closes a group (} or ) or fi) hands over to what follows the group.
+            e=$k nxt=${seps[k + 1]:-}
+            while [[ $nxt == ';' && ${stages[e + 1]:-} =~ ^[[:space:]]*(\}|\)|fi([[:space:]]|$)) ]]; do
+                e=$((e + 1)); nxt=${seps[e + 1]:-}
+            done
+            if has_bang "${stages[j]}" || has_bang "$stage"; then
                 fault "$rel" "line $start: a check is negated by !, which cannot fail the build"
             elif [[ $nxt == '||' ]]; then
                 fault "$rel" "line $start: a check is followed by ||, which cannot fail the build"
-            elif [[ $w == sha256sum || $w == sha512sum ]]; then
-                # A sha*sum check must end its pipeline and be followed by && (or close a group: ; } or ; ) or ; fi or ; done).
-                if [[ $nxt == '|' || $nxt == '&' ]]; then
-                    fault "$rel" "line $start: a check is followed by $nxt, which cannot fail the build"
-                elif [[ $nxt == ';' ]]; then
-                    nxt=${stages[k + 1]:-}; nxt=${nxt#"${nxt%%[![:space:]]*}"}
-                    [[ $nxt =~ ^(\}|\)|fi([[:space:]]|$)|done([[:space:]]|$)) ]] ||
-                        fault "$rel" "line $start: a check is followed by ;, which cannot fail the build"
-                fi
+            elif [[ ($w == sha256sum || $w == sha512sum) && ($nxt == '|' || $nxt == '&' || $nxt == ';') ]]; then
+                # A sha*sum check must end its pipeline and be followed by && (or end the RUN, or close a group or an if).
+                fault "$rel" "line $start: a check is followed by $nxt, which cannot fail the build"
             fi
             pending=0
         elif [[ $stage =~ $run_re ]]; then
@@ -239,6 +258,12 @@ check_add() {
     done
     [[ $ok -eq 0 ]] || return 0
     [[ ${#words[@]} -gt 1 ]] || return 0
+    local srcs=() si
+    for w in "${words[@]:1}"; do [[ $w == --* ]] || srcs+=("$w"); done
+    for ((si = 0; si < ${#srcs[@]} - 1; si++)); do
+        [[ ${srcs[si]} == '$'* ]] || continue
+        fault "$rel" "line $n: ADD ${srcs[si]} takes its source from a variable, which is not read (use --checksum=sha256:<64 hex>, or curl and sha256sum -c)"
+    done
     for w in "${words[@]:1}"; do
         if [[ $w =~ ^(https?|git|ssh):// || $w =~ ^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+: ]]; then
             fault "$rel" "line $n: ADD $w fetches a download nothing checks (use --checksum=sha256:<64 hex>, or curl and sha256sum -c)"
