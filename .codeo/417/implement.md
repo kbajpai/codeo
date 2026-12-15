@@ -100,8 +100,21 @@ Each finding was checked against the code first; all held, none was pushed back.
 - The pre-existing bash 3.2 constructs (`mapfile`, `${x,,}`) before the `deps` row (F3) need their own issue (`/codeo:issue`).
 - Two review minors, not fixed: the `docs/skills.md` host-service sentence does not say a pool where every host refuses fails; the refusal pattern misses a host name that contains a colon.
 
+### Round 3
+
+2026-12-15
+(send-back from close.md round 2)
+
+The finding was checked against the code first and held: `scripts/doctor.sh`'s `git-identity` row reads `git config user.name` and `user.email` in the project clone, `tests/init.test.sh` exports an isolated `HOME`, and its scratch clone had no identity, so on a CI runner with none the row failed and the case `an_unattended_run_adopts_another_project` saw an eighth fail row. It passed in QC only because this machine supplies an identity from outside `HOME`. Reproduced red under `env -i PATH="$PATH" HOME=/nonexistent GIT_CONFIG_NOSYSTEM=1`.
+
+- **Fix** — `0f2dfdf`: `new_clone` in `tests/init.test.sh` sets `user.name` and `user.email` in the scratch clone (+3 lines, test only). The seven-fail-rows assertion is unchanged. The same stripped-environment run is green.
+- **Sibling tests** — the eight other tests that run `scripts/doctor.sh` (doctor, containers, example, issue-skill, meta-skill, devcontainer, rulesets, readme) were run under the same stripped environment and all pass; none changed.
+- **Base** — step 2a merged one commit from `origin/main` (`639bd57`, the macOS CI job, #435) cleanly as `1da5182`.
+- **Build** — `true`, exit 0.
+
 ## Log
 
 - 2026-12-14 — Q1-Q2 raised · cost: codeo 1.1.1 · 1m · sonnet-5-5 18k in + 646k cached / 1k out · time: model 0m24s · tools 0m14s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m38s · on linux-x86_64
 - 2026-12-14 — built: 12 tasks, build clean · cost: codeo 1.1.1 · 164m · sonnet-5-5 1.9M in + 41.9M cached / 241k out · time: model 163m06s · tools 0m22s · network 0m00s · engineer 0m00s · idle 0m00s · wall 163m28s · on linux-x86_64
 - 2026-12-15 — built round 2 (qc round 1 fixes), build clean · cost: codeo 1.1.1 · 8m · sonnet-5-5 151k in + 4M cached / 26k out · time: model 7m17s · tools 0m12s · network 0m00s · engineer 0m00s · idle 0m00s · wall 7m29s · on linux-x86_64
+- 2026-12-15 — built round 3 (close.md round 2: CI fix), build clean · cost: codeo 1.1.1 · 7m · sonnet-5-5 63k in + 2.4M cached / 8k out · time: model 7m06s · tools 0m07s · network 0m00s · engineer 0m00s · idle 0m00s · wall 7m13s · on linux-x86_64
