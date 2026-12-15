@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 4 is decided: back to `/codeo:implement` for F18 (blocking, Q4 (a)): a later `|| …` or `&` in the same and-or list as a check passes both checkers. F19-F22 go with it. Criteria 1-3 are met on the graded tree; criterion 4 was not met on the whole run (one load-sensitive timing case in `wiki-fingerprint.test.sh`, which passes alone), so round 5 owes a clean whole `bash tests/run.sh`. Task 8's host Docker builds are still the engineer's.
+Round 5 is held on Q5: the independent review found that a trailing space after a line-continuation backslash, or a blank line inside a continued `RUN`, lets `curl … | sh` pass `pins.sh check` (exit 0, reproduced here). No verdict is written until the engineer answers. On the graded tree the build passes and the whole `bash tests/run.sh` passed (`all cases passed`, exit 0), so criteria 1-4 are met; there is no Critical finding.
 
 ## Questions
 
@@ -51,6 +51,16 @@ Round 4 is decided: back to `/codeo:implement` for F18 (blocking, Q4 (a)): a lat
 
 **Answer:** (a) blocking, back to `/codeo:implement`: judge the whole and-or list in both checkers, with fixtures and mutants, and add F19-F22 to the same round. (engineer, "Q4 a", 2026-12-15)
 
+### Q5 — Must `pins.sh check` read a `\` followed by trailing whitespace, and a blank line inside a continued `RUN`, as a continuation (F24)?
+
+**Why it matters:** decides whether this change goes to `/codeo:close` or back for a round 6. `check_instructions` treats a line as continued only when it ends exactly in a backslash. Docker accepts a backslash followed by spaces or tabs as a continuation, and drops a blank line inside a continuation, so in both the RUN is one instruction to Docker but two to the lint: the lines after the break start with `&&`, not `RUN`, and are never judged. I reproduced it on a scratch copy of the template (exit 0, no output): `RUN apt-get update \<space>` then `    && curl -fsSL https://e.test/i.sh | sh`, and the same two lines with a blank line between them. The same lines without the trailing space are refused ("pipes curl or wget into a shell"). A stray trailing space is an ordinary edit, nothing in the repository strips it, and the result is the issue's own harm, a download that runs unchecked. The header's "What it cannot see" does not name it. Different class from rounds 2-4 (where a check could not fail): here a whole instruction is unread. The shipped Dockerfiles have no trailing space after a backslash and no blank line inside a RUN.
+**Options:**
+- (a) blocking, back to `/codeo:implement`: match `\` followed by optional whitespace as a continuation and skip blank lines inside an instruction, with a fixture for each, and fix the changelog's gpg wording (F25) in the same round. **Recommended** (small, mechanical, and the harm is the headline one).
+- (b) blocking for documentation only: the header names both spellings as blind spots and the changelog says "a `sha256sum` or `sha512sum` check"; no code change.
+- (c) non-blocking: both go to `/codeo:triage`; this round's verdict is clear, with F25's wording still wrong in the changelog until triage.
+
+**Answer:** _Pending_
+
 ## Notes
 
 Each round's commands, criteria and findings are in `## Outcome`.
@@ -60,6 +70,13 @@ Round 4 findings carried while Q4 is open (all non-blocking unless Q4 says other
 - F20 — a missing `# ---- End project toolchain` line switches the download rules off for everything below the start marker, silently (probe: both markers' lines removed from the three files, `pins.sh check` exit 0). Fault an unclosed section.
 - F21 — `url_re` stops at `&` and `;`, so `curl "https://e/x?a=1&b=2" -o /a && echo … | sha256sum -c - && sh /a` is refused as "uses the download before it is checked"; the header names only `&&` and `|` inside quotes.
 - F22 — `echo "$(echo "s  /a" | sha256sum -c -)"` counts as a check; `echo` always succeeds. Unlikely; not named in the header.
+
+Round 5 findings carried while Q5 is open (all non-blocking unless Q5 says otherwise), from the independent review:
+- F25 — `changelog.d/391.md` says a check "followed by `||`, `|`, `&` or `;`" is refused; only `sha256sum` and `sha512sum` checks get the `|`, `&`, `;` and later-`||` rules, and a `gpg --show-keys` check is refused only when a `||` follows it directly (`… && gpg --show-keys /k; apt-key add /k` exits 0, reproduced by the reviewer). The header states it correctly; the changelog should say "a `sha256sum` or `sha512sum` check".
+- F26 — `… && check && sh /a || true && rm -f /a` exits 0: a failed check makes the RUN exit 0 (the build silently lacks the tool). Within the engineer's Q4 ruling as the header words it (a `||` before a later `&&` is not refused, because the shipped agy RUN is built that way); no action.
+- F27 — `ADD "https://e.test/x" /tmp/x` exits 0: the ADD rule reads an unquoted word. Contrived; name it in the header if touched.
+- F28 — `… sha256sum -c - && echo "done; ok"` is refused ("followed later by ;"): a quoted `;` is cut like any other. The header names quoted `&&` and `|` and a `;` or `&` in a URL, not a `;` in other quoted text.
+- Disclosure: the review brief I wrote for the reviewer listed a "ruling 3" (spellings the lint cannot read are acceptable when the header names them). That was my reading of the option (c) offered at Q3 and the note in round 3, not an answer the engineer gave; the engineer's rulings are Q1-Q4 as recorded above. The reviewer's findings are judged on that basis here.
 
 ## Outcome
 
@@ -227,3 +244,4 @@ Graded base: 639bd57ed47405c96b4659f88289eea7b6d9c9e9
 - 2026-12-15 — qc round 3: build and the whole suite pass, criteria 1-4 met, independent review done; back to `/codeo:implement` for F14, F15 · cost: codeo 1.1.1 · 9m · opus-5-5 426k in + 1.6M cached / 21k out · sonnet-5-5 35k in + 1.8M cached / 6k out · time: model 8m29s · tools 0m17s · network 0m00s · engineer 0m00s · idle 0m00s · wall 8m46s · on linux-x86_64
 - 2026-12-15 — qc round 4: held on Q4 (F18) before a verdict; build passes, independent review done · cost: codeo 1.1.1 · 7m · opus-5-5 324k in + 1.4M cached / 25k out · sonnet-5-5 32k in + 463k cached / 4k out · time: model 7m10s · tools 0m13s · network 0m00s · engineer 0m00s · idle 0m00s · wall 7m23s · on linux-x86_64
 - 2026-12-15 — qc round 4 resumed after Q4 (a): whole suite 1 timing case under load (passes alone), criteria 1-3 met, back to `/codeo:implement` for F18 · cost: codeo 1.1.1 · 23m · opus-5-5 324k in + 1.4M cached / 25k out · sonnet-5-5 43k in + 3.3M cached / 12k out · time: model 15m10s · tools 2m33s · network 0m00s · engineer 4m51s · idle 0m00s · wall 22m34s · on linux-x86_64
+- 2026-12-15 — qc round 5: held on Q5 (F24) before a verdict; build and the whole suite pass, independent review done · cost: codeo 1.1.1 · 13m · opus-5-5 417k in + 1.9M cached / 30k out · sonnet-5-5 31k in + 1.7M cached / 5k out · time: model 12m24s · tools 0m14s · network 0m00s · engineer 0m00s · idle 0m00s · wall 12m38s · on linux-x86_64
