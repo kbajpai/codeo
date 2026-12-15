@@ -139,6 +139,20 @@ for page in docs/setting-up.md .devcontainer/README.md; do
     ! grep -qF 'only where `hostname -I` is the probe' "$repo/$page" || check_fail "$page restricts IPv6 to hostname -I"
 done
 
+# The meta row, the skills page and the WSL exception tell the truth about what /codeo:meta reads.
+meta_row=$(grep -F '[`/codeo:meta`]' "$repo/README.md" || true)
+[[ -n $meta_row ]] || check_fail "README.md has no /codeo:meta row"
+! grep -qF 'reads one file' <<<"$meta_row" || check_fail "the README.md /codeo:meta row still says it reads one file"
+meta_sec=$(awk '/^## meta$/{f=1;next} /^## /{f=0} f' "$repo/docs/skills.md")
+grep -qF 'markers decide which answer is printed' <<<"$meta_sec" || check_fail "docs/skills.md meta does not say the markers decide the answer"
+! grep -qF "to word its one-line answer" <<<"$meta_sec" || check_fail "docs/skills.md meta still words the answer from markers"
+grep -qF 'No host record: … host checkout' <<<"$meta_sec" || check_fail "docs/skills.md meta does not name the host-checkout No host record line"
+grep -qF "serve home comes from the project's codename" <<<"$meta_sec" || check_fail "docs/skills.md meta lacks the serve home from the codename"
+for page in docs/setting-up.md .devcontainer/README.md; do
+    grep -qF 'on WSL the Wi-Fi value is an `unknown:` value' "$repo/$page" || check_fail "$page lacks the WSL exception for wifi=none"
+    grep -qF 'but no wireless one and is not WSL' "$repo/$page" || check_fail "$page wifi=none lacks the not-WSL condition"
+done
+
 # has_does_not_depend_on_pipe_timing: under pipefail, a pipe into an early-exit grep can report 141 (SIGPIPE) when
 # grep quits at its first match, so a present line looks missing (and a negation can wrongly pass).
 # These tests read from a here-string or a file instead.
