@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. The code is read (`scripts/meta.sh`, `.devcontainer/codeo-host.sh`, `skills/meta/SKILL.md`, the record writers in `codeo-container.sh`, `codeo-sandbox.sh` and `devcontainer-start.sh`, `machine_role` in `codeo-pool.sh`, `role.sh`, `image-check.sh`, the four test files). Three choices change what the plan's tasks say, and they are Q1-Q3 below; the two left open at intake are Q1 and Q2. Nothing is drafted until they are answered. The calls the plan makes on its own are listed under `## Notes`, so they can be corrected in the same round.
+Round 1, Q1-Q3 answered (all option (a), with two refinements recorded under Q2 and one under Q3). The plan is drafted at `.codeo/416/plan-draft.md` (not committed) and waits for the engineer's approval at the review gate. Earlier: the code is read (`scripts/meta.sh`, `.devcontainer/codeo-host.sh`, `skills/meta/SKILL.md`, the record writers in `codeo-container.sh`, `codeo-sandbox.sh` and `devcontainer-start.sh`, `machine_role` in `codeo-pool.sh`, `role.sh`, `image-check.sh`, the four test files). Three choices change what the plan's tasks say, and they are Q1-Q3 below; the two left open at intake are Q1 and Q2. Nothing is drafted until they are answered. The calls the plan makes on its own are listed under `## Notes`, so they can be corrected in the same round.
 
 ## Questions
 
@@ -20,6 +20,7 @@ Round 1. The code is read (`scripts/meta.sh`, `.devcontainer/codeo-host.sh`, `sk
 - **(b) Stay on `sonnet`, block inlined as in (a).** Removes the large read and keeps the model; costs more per run for a relay job, and the two relay skills then differ for no stated reason.
 
 **Answer:**
+(a) `haiku`; the closing block's three labels and meta's fixed next goal written into the skill, with the `docs/handoff.md → Closing block` pointer kept as "not to be read", matching `skills/doctor/SKILL.md`.
 
 ### Q2 — Is the live context a second table under the host snapshot, or more rows in the one table?
 
@@ -60,6 +61,7 @@ This container, now
 ```
 
 **Answer:**
+(a) Two tables: the host snapshot (with `Pool role` and `Pool host`) and a live `This container, now` / `This sandbox, now` table. Two additions: write `pool_name=none` whenever `pool_role=none`, so `meta.sh` never shows `unknown: not recorded` for a host with no pool; and for cgroup v1 `memory.limit_in_bytes`, treat the uncapped huge-integer sentinel as no limit, not only the v2 word `max`.
 
 ### Q3 — On a host checkout, what does `scripts/meta.sh` print?
 
@@ -72,6 +74,7 @@ This container, now
 In (a) the LAN IP and Wi-Fi name are read by local commands only, as at capture; no network call is made and the public address is never read, so the issue's out-of-scope line holds.
 
 **Answer:**
+(a) The live two-table output via `codeo-host.sh capture --source host`: `--name` and `--image` become optional for `--source host`, and the host table omits the container and image rows. When `codeo-host.sh` is absent, the checkout table prints alone.
 
 ## Notes
 
