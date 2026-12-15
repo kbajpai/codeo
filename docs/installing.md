@@ -42,10 +42,11 @@ flowchart TD
   I --> J
 ```
 
-The host command half prints the release, then one line for each file it writes, in install order. When `~/.local/bin` is not on `PATH` it prints two lines that say how to add it, and when it wrote the man page or a completion it prints one line pointing at the shell setup; its summary joins to the plugin summary. On a host without `claude`:
+A plain run prints the release, then (on a host without `claude`) one note that the plugins were skipped, then one line for each host command file it writes, in install order. When `~/.local/bin` is not on `PATH` it prints two lines that say how to add it, and when it wrote the man page or a completion it prints one line pointing at the shell setup; its summary joins to the plugin summary. On a host without `claude`:
 
 ```
-# install: release v1.0.14 and the note that the plugins were skipped come first
+install: release v1.0.14
+install: host Claude plugins skipped: claude is not installed (the containers install their own)
 install: wrote /home/you/.local/bin/codeo
 install: wrote /home/you/codeo/codeo-container.sh
 install: wrote /home/you/codeo/codeo-sandbox.sh
@@ -62,7 +63,7 @@ install: for man codeo and tab completion, set your shell up once: see docs/quic
 install: done - codeo command v1.0.14
 ```
 
-Run it again at the same release and it prints `install: nothing changed - codeo command v1.0.14` (with the plugins, `install: nothing changed - codeo command v1.0.14, codeo v1.0.14, user scope, superpowers 7.0.2`) and exits 0, and no file's modification time moves.
+Run it again at the same release and it exits 0 and no file's modification time moves. It prints the release line, the skip note (without `claude`), the two `PATH` lines while `~/.local/bin` is still not on `PATH`, and then `install: nothing changed - codeo command v1.0.14` (with the plugins, `install: nothing changed - codeo command v1.0.14, codeo v1.0.14, user scope, superpowers 7.0.2`).
 
 <details>
 <summary>What the plugin half prints (the whole output of a `--plugin-only` run)</summary>

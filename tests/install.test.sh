@@ -1701,10 +1701,10 @@ readme_install_blocks() {
 # readme_install_prose: every README line outside fenced blocks that starts "install: ", and every
 # inline code span there that starts "install: " (backticks stripped), one per line.
 readme_install_prose() {
-    awk '/^```/ { f = !f; next } !f' "$repo/docs/installing.md" "$repo/docs/updating.md" | {
-        grep -E '^install: ' || true
-        grep -oE '`install: [^`]*`' | tr -d '`' || true
-    }
+    local text
+    text=$(awk '/^```/ { f = !f; next } !f' "$repo/docs/installing.md" "$repo/docs/updating.md")
+    grep -E '^install: ' <<<"$text" || true
+    { grep -oE '`install: [^`]*`' <<<"$text" || true; } | tr -d '`'
 }
 
 # scenario_lines <name>: the "install:" lines (stdout, then stderr) of a stubbed run.
@@ -1771,9 +1771,17 @@ scenario_lines() {
             seed_codeo 1.0.13
             : >"$STUB_DIR/add-fail"
             in_run ;;
+        # the host command half: the lines the pages quote in prose
+        cli-noclaude) in_mode=''; in_release v1.0.14; in_hide claude; in_run ;;
+        cli-noclaude-rerun) in_mode=''; in_release v1.0.14; in_hide claude; in_run; in_run ;;
+        cli-all-rerun) in_mode=''; in_release v1.0.14; in_run; in_run ;;
+        cli-all-fresh) in_mode=''; in_release v1.0.14; in_run ;;
+        cli-missing-tools) in_mode=''; in_release v1.0.14; in_hide jq; in_run ;;
+        cli-git-home) in_mode=''; in_release v1.0.14; mkdir -p "$in_dir/home/codeo/.git"; in_run --cli-only ;;
+        cli-nosums) in_mode=''; in_release v1.0.14 --no-sums; in_run --cli-only ;;
         *) fail "unknown scenario $n" ;;
     esac
-    { printf '%s\n' "$in_out"; printf '%s\n' "$in_err"; } | grep -E '^install: ' || true
+    { printf '%s\n' "$in_out"; printf '%s\n' "$in_err"; } | grep -E '^install: ' | sed "s#$in_dir/home#/home/you#g" || true
 }
 
 # norm_block: install lines with each project path and the failure message replaced by a placeholder.
@@ -1790,9 +1798,15 @@ t_readme_install_blocks_match_the_script() {
         user-replace-in-pinned-project project-replace-with-user-copy user-replace-two-projects
         project-replace-other-project user-replace-local restore-project user-replace-disabled
         # a failed run is compared as a block too: the README shows one, its dropped lines before the error
-        replace-add-fails-with-drops)
+        replace-add-fails-with-drops
+        # the host command transcript of a plain run on a host without claude
+        cli-noclaude)
     local -a fail_names=(replace-add-fails replace-add-fails-with-drops project-replace-user-install-fails project-replace-project-install-fails)
+    local -a cli_names=(cli-all-fresh cli-noclaude cli-noclaude-rerun cli-all-rerun cli-missing-tools cli-git-home cli-nosums)
     local -a got_blocks=()
+    for s in "${cli_names[@]}"; do
+        all+="$(scenario_lines "$s")"$'\n'
+    done
     for s in "${ok_names[@]}"; do
         got_blocks+=("$(scenario_lines "$s")")
         all+="${got_blocks[-1]}"$'\n'
@@ -1831,7 +1845,7 @@ t_readme_install_blocks_match_the_script() {
 
 # t_installing_transcript_lists_files_in_install_order: the host command transcript in docs/installing.md (the
 # fenced block that holds "install: wrote" lines) has the install lines a fixture run of the default mode on a
-# host without claude prints after its release line and skip note: the same files in the same order, the PATH
+# host without claude prints: the release line, the skip note, the same files in the same order, the PATH
 # hint, the shell hint and the summary.
 t_installing_transcript_lists_files_in_install_order() {
     in_setup doc_order; in_mode=''
@@ -1840,7 +1854,7 @@ t_installing_transcript_lists_files_in_install_order() {
     in_run
     [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
     local want got
-    want=$(printf '%s\n' "$in_out" | grep -E '^install: ' | grep -vE '^install: (release |host Claude plugins skipped)' \
+    want=$(printf '%s\n' "$in_out" | grep -E '^install: ' \
         | sed "s#$in_dir/home#/home/you#")
     got=$(awk '/^```/ { if (on) { if (has) { printf "%s", buf; exit } on = 0; has = 0; buf = "" } else { on = 1 } next }
         on && /^install: / { buf = buf $0 "\n"; if ($0 ~ /^install: wrote /) has = 1 }' "$repo/docs/installing.md")
