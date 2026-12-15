@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 4 is held on Q4: the independent review found that a `|| true` or `&` later in the same and-or list as a check (`check && x || true`) still passes both checkers, which the header and changelog describe as refused. No verdict is written until the engineer answers. Criteria 1-4 are met on the graded tree so far (`pins`, `image-verify` and the round 3 fixtures pass; the whole run was started and its result is taken again when the round resumes).
+Round 4 is decided: back to `/codeo:implement` for F18 (blocking, Q4 (a)): a later `|| …` or `&` in the same and-or list as a check passes both checkers. F19-F22 go with it. Criteria 1-3 are met on the graded tree; criterion 4 was not met on the whole run (one load-sensitive timing case in `wiki-fingerprint.test.sh`, which passes alone), so round 5 owes a clean whole `bash tests/run.sh`. Task 8's host Docker builds are still the engineer's.
 
 ## Questions
 
@@ -49,7 +49,7 @@ Round 4 is held on Q4: the independent review found that a `|| true` or `&` late
 - (b) blocking for the Claude RUN only: `claude_verified` in `tests/image-verify.test.sh` refuses a trailing `||` or `&` (the check that guards the shipped file), and the `pins.sh` header names the later `||` or `&` as a blind spot of the lint.
 - (c) non-blocking: the header and changelog name it as a blind spot and the finding goes to `/codeo:triage`; this round's verdict is clear apart from F19 (the header's untrue `if` sentence), which still goes back for a one-line fix.
 
-**Answer:** _Pending_
+**Answer:** (a) blocking, back to `/codeo:implement`: judge the whole and-or list in both checkers, with fixtures and mutants, and add F19-F22 to the same round. (engineer, "Q4 a", 2026-12-15)
 
 ## Notes
 
@@ -182,6 +182,42 @@ Graded base: 421fced6884f05610757a413ff5620ee15bf8a5c
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 4 — 2026-12-15
+
+Graded base: 639bd57ed47405c96b4659f88289eea7b6d9c9e9
+
+`sync-main.sh --abort-on-conflict`: the branch already contains origin/main (run again after Q4 was answered: same). Graded code head `8eff560`; the dossier commits after it change no code. Q4 was raised and answered in this round, before this verdict.
+
+**Commands run and their output**
+- `overlap.sh 391` and `overlap.sh --outside 391`: exit 0, nothing printed. `scope.sh origin/main HEAD`: exit 0, `suite.shell=true`. Overlays `invariants-extra` and `wiki-rules`: none.
+- Build `true`: exit 0. Whole `bash tests/run.sh` (load average 29-35 from the machine's other work, the reviewer's probes included): `=== FAIL: wiki-fingerprint.test.sh`, `FAIL: fingerprint_bounds_the_walk_of_ignored_ignore_files — fast: want [yes] got [no]`, `1 case(s) failed`, exit 1; every other file passed. `bash tests/run.sh wiki-fingerprint` alone, load average 22-28: `all cases passed`. This is the 8-second timing case recorded in round 1 (F23 below), in a file this change does not touch.
+- Probes on scratch copies of the three Dockerfiles: refused with one line each, as round 3 left them: negated echo-piped check, `{ ! sha256sum -c …; }`, `{ …; } || true`, `( …; ) | cat`, `{ …; } ; chmod`, a check ending a loop, `ADD ${VAR}`. Passing, as they should: `{ …; } && chmod`, a redirection after a check, `if …; then curl …; sha256sum -c x.sum; fi`. Passing, which they should not (F18, exit 0 each): `… && sha256sum -c /a.sha && chmod +x /a || true`; `… && echo "s  /a" | sha256sum -c - && tar -xzf /a -C /opt || echo optional`; `( … && sha256sum -c /a.sha && sh /a ) || true`; `… && sha256sum -c /a.sha && sh /a &`.
+- Documentation: `docs/installing.md`, Dockerfile line 4 and `changelog.d/391.md` are present tense with no history words; the three Dockerfiles are identical outside the toolchain section. The `tools/pins.sh` header and the changelog say a check followed by `||`, `|`, `&` or `;` is refused: not true for F18 (and the header's `if` sentence is untrue, F19).
+- Review: independent opus reviewer, criteria and diff only. No Critical finding; verdict "with fixes".
+
+**Criteria**
+
+| # | Criterion | Settled by | Verdict |
+|---|---|---|---|
+| 1 | Each `pins.sh check` shape has a fixture that fails the check | the six round 1 fixtures, `check_refuses_a_download_used_before_its_check`, `check_refuses_a_check_that_cannot_fail`, `check_refuses_a_check_whose_status_is_thrown_away`, `check_refuses_an_add_whose_source_is_a_variable` | met |
+| 2 | A test fails when the checksum is dropped from the `claude install` path | `tests/image-verify.test.sh` `claude_verified_fails_when_the_checksum_is_dropped` (eleven mutants) | met |
+| 3 | N3-N6 each covered by a test or a doc line | N3 `gh_snippet_*`; N4 line 4 and `header_comment_says_apt_is_signature_checked`; N5 `refresh_asks_the_registry_for_both_manifest_list_types`; N6 `pins_sh_header_states_its_floor_and_its_rules` | met |
+| 4 | `bash tests/run.sh` passes | the whole run above: exit 1 on one timing case under load; `pins`, `image-verify`, `template-manifest` and the changed files pass; the case passes alone | not met on this run (load flake, F23); a clean whole run is owed |
+
+**Findings**
+- **F1-F9 (blocking in rounds 1-3), F10-F13, F14, F15** — fixed by 995012c, 6aed7df, 7a1ba79 and 8eff560.
+- **F18 — blocking, `/codeo:implement`'s (engineer's Q4 (a)):** a `||` or `&` after a later `&&` in the same and-or list, or after a group that holds the check, makes the check unable to fail and passes both checkers. The four probes above reproduce it; appending ` || true` to the Claude RUN's last line in the three Dockerfiles leaves `pins.sh check` at exit 0, and `claude_verified` accepts it. Must change: after a check, judge the whole and-or list to its end (and past a closing `}` or `)`): refuse when it ends in `||` or `&`, in `check_run` and in `cannot_fail`; a fixture for each form above; `trailing_or_true` and `wrapped_or_true` mutants for the Claude RUN, shown to pass in all three Dockerfiles with the guard removed.
+- **F19 — non-blocking, `/codeo:implement`'s:** the `tools/pins.sh` header says a check inside `if`, `while` or `until` is refused though it works; only a check in the condition, or one ending a loop body, is refused (`if …; then …; sha256sum -c …; fi` is accepted). Correct the sentence.
+- **F20 — non-blocking, `/codeo:implement`'s:** a missing `# ---- End project toolchain` line silently switches the download rules off below the start marker. Fault an unclosed section, with a fixture.
+- **F21 — non-blocking, `/codeo:implement`'s:** a quoted URL holding `&` or `;` is falsely refused ("uses the download before it is checked"); name it in the header.
+- **F22 — non-blocking, `/codeo:implement`'s:** a check inside `echo "$(… | sha256sum -c -)"` counts as a check; name it in the header.
+- **F23 — non-blocking, not this change's (qc-02):** the `wiki-fingerprint` 8-second case fails under load average above about 25; passes alone. Promised for `/codeo:triage`; no issue filed here.
+- **Task 8 is still the engineer's** before merge: the host Docker builds, and the check that `claude install` leaves a byte-identical binary at `readlink -f "$(command -v claude)"`.
+
+**Routing.** Back to `/codeo:implement`: fix F18 (blocking), with F19-F22. Round 5 owes a clean whole `bash tests/run.sh`; if the timing case recurs under load, QC re-runs it alone and says so.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-14 — qc round 1 held: Q1-Q2 raised (F1, F2); build and tests run, criteria mapped, independent review done · cost: codeo 1.1.1 · 54m · opus-5-5 436k in + 3.3M cached / 26k out · sonnet-5-5 47k in + 4.9M cached / 12k out · time: model 51m59s · tools 2m21s · network 0m00s · engineer 0m00s · idle 0m00s · wall 54m20s · on linux-x86_64
@@ -190,3 +226,4 @@ Graded base: 421fced6884f05610757a413ff5620ee15bf8a5c
 - 2026-12-15 — qc round 2: Q3 answered (blocking); back to `/codeo:implement` for F9 · cost: codeo 1.1.1 · 22m · opus-5-5 357k in + 2.4M cached / 29k out · sonnet-5-5 43k in + 2.2M cached / 10k out · time: model 15m52s · tools 0m35s · network 0m00s · engineer 5m15s · idle 0m00s · wall 21m42s · on linux-x86_64
 - 2026-12-15 — qc round 3: build and the whole suite pass, criteria 1-4 met, independent review done; back to `/codeo:implement` for F14, F15 · cost: codeo 1.1.1 · 9m · opus-5-5 426k in + 1.6M cached / 21k out · sonnet-5-5 35k in + 1.8M cached / 6k out · time: model 8m29s · tools 0m17s · network 0m00s · engineer 0m00s · idle 0m00s · wall 8m46s · on linux-x86_64
 - 2026-12-15 — qc round 4: held on Q4 (F18) before a verdict; build passes, independent review done · cost: codeo 1.1.1 · 7m · opus-5-5 324k in + 1.4M cached / 25k out · sonnet-5-5 32k in + 463k cached / 4k out · time: model 7m10s · tools 0m13s · network 0m00s · engineer 0m00s · idle 0m00s · wall 7m23s · on linux-x86_64
+- 2026-12-15 — qc round 4 resumed after Q4 (a): whole suite 1 timing case under load (passes alone), criteria 1-3 met, back to `/codeo:implement` for F18 · cost: codeo 1.1.1 · 23m · opus-5-5 324k in + 1.4M cached / 25k out · sonnet-5-5 43k in + 3.3M cached / 12k out · time: model 15m10s · tools 2m33s · network 0m00s · engineer 4m51s · idle 0m00s · wall 22m34s · on linux-x86_64
