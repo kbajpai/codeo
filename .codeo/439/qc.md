@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is written and the verdict is clear: no blocking finding. Next: `/codeo:close`.
+Round 2 is written (after the Copilot send-back, `close.md` round 2) and the verdict is clear: no blocking finding. Next: `/codeo:close`.
 
 ## Questions
 
@@ -52,6 +52,43 @@ Graded base: e10ce4b16df58fef6877f1fee7ebb7bd1cb210ad
 
 **Verdict: clear — forward to `/codeo:close`.**
 
+### Round 2 — 2026-12-15
+
+Graded base: e10ce4b16df58fef6877f1fee7ebb7bd1cb210ad
+
+`sync-main.sh --abort-on-conflict` printed `sync-main: the branch already contains origin/main`; no `Behind:` line. `overlap.sh 439` printed nothing (exit 0); `overlap.sh --outside 439` printed nothing (exit 0). Graded head: `4dc60a08f23515adb236500946f76e6a5602002f`, which includes implement round 2's commit `a510bbd` (both Copilot comments).
+
+**Scope** (`scope.sh origin/main HEAD`, exit 0): `suite shell needed for unclassified paths: .codeo/439/*.md, CONTRIBUTING.md, changelog.d/439.md`, `suite.shell=true`. No environment is configured, so there is no `deploy=` line and step 9 does not apply. No invariants file and no overlay rules (`overlay.sh qc invariants-extra` and `qc wiki-rules` exit 3).
+
+**Build.** `shell` suite `build` is `true`: exit 0.
+
+**Tests.** `bash tests/run.sh` (the `shell` suite, whole): exit 0, no failed case; the `wiki-fingerprint` flake did not fire this time. `bash tests/pipefail-safe.test.sh` and `bash tests/readme.test.sh` each print `all cases passed`. 200 runs of `bash tests/image-verify.test.sh`, 16 at a time: `failures=0`.
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| `tests/image-verify.test.sh` passes 200 runs in a row under parallel load | met | 200 runs, 16 at a time, 0 failures this pass. The proof the race is gone is structural: `agy_comment` (`tests/image-verify.test.sh:79-81`) is one `awk` over the file with no pipe, and the guard keeps a pipe like it from coming back |
+| `agy_comment` returns the same comment lines as before for the three Dockerfiles | met | this pass ran the function on the three Dockerfiles and `cmp`ed the output with the pre-change baseline: identical; the reviewer ran old and new and found the same |
+| A test or a scan fails if a `producer \| awk … exit` pipe is added to a test file that runs under `pipefail` | met | `tests/pipefail-safe.test.sh` runs `hits.awk` (`only=hard`) over every test file; this pass added `x=$(cat f \| awk '{ print; exit }')` to a scratch file and `hits.awk` flagged it; the fixtures `flagged.sh` (8 under `only=hard`, 10 by default, including the new `APPEND` line) and `clean.sh` (0, including `sed 'a q'` and `sed '1i q'`) are checked by the test |
+| The CI run on `main` after the fix is green | not yet checkable — it needs the CI run on `main` after the merge; `/codeo:close` records it | — |
+
+**Copilot's two comments (`close.md` round 2).** Both fixed in `a510bbd` and checked by this pass: `p | awk -v APPEND=1 'APPEND { print; exit }'` is flagged (fixture line, self-check sample); `p | sed 'a q'`, `sed '1i q'`, `sed '$a q'` and `sed '/x/c q'` are clean (fixture and sample), while `sed '/x/q'`, `sed -n '3q'` and `sed -n '/x/{p;q}'` are still flagged. The reviewer probed about 35 more statements; every true early-exit consumer was flagged except the ones under F1 and F2.
+
+**Documentation.** The change moves one page, `CONTRIBUTING.md`'s pipefail paragraph (line 39), as in round 1; it states what the scanner does, with the limits below. The `Limits:` comments in `hits.awk`, `tests/pipefail-safe.test.sh` and `tests/readme.test.sh` agree with each other and name both of round 2's changes.
+
+**Review** (opus, `QC review:`, given the acceptance criteria and the issue title only; no dossier or plan text). Critical: none. Its verdict: ready to merge with fixes. Findings:
+- F1 — non-blocking; `/codeo:implement`'s. Reviewer's Important. `tests/fixtures/pipefail-safe/hits.awk:20`, `marks()`: a quoted `sed` program that contains the text `exit` gets the awk marker and never the sed one, so `p | sed '/exit/q'` and `p | sed -n '/^exit:/{p;q}'` are not flagged (reproduced by the reviewer). It is the same gap round 1 recorded as F1 and `implement.md` deferred. Not blocking: criterion 3 is about `awk … exit`, and a documented limit may stand; the fix is one line (return both markers) plus a sample line, and the `Limits:` text should list it until then.
+- F2 — non-blocking; `/codeo:implement`'s. `hits.awk:12`, `early()`: an environment-assignment prefix (`p | LC_ALL=C awk '{ exit }'`) hides the consumer; the `Limits:` text does not list it. Same as round 1's F2.
+- F3 — non-blocking; `/codeo:implement`'s. `Limits:` wording in the three files: `-v x=exit` is flagged only when quoted (`-v 'x=exit'`), and the check is the text `exit`, so `awk '/exited/'` and `awk '{ n = exitcode }'` are flagged too (a false positive, loud and easy to rewrite). Say "the text `exit`" and "a quoted `-v 'x=exit'`".
+- F4 — non-blocking; `/codeo:plan`'s. `docs/plans/2026-12-15-pipefail-awk-sigpipe-439.md` (Tech Stack and Portability lines) says the `macos` CI job runs `hits.awk` on BSD awk, and `hits.awk:4` says the same. Verified: `tests/mac-check.sh:30` lists only `^gnu-free.test ^inflight ^intake ^qc-verdict ^dossier-check ^release ^portable-time ^serve-portable ^cmd-mode ^host.test ^install.test`, so neither `pipefail-safe` nor `readme` runs on BSD awk, and the regexes round 2 added (`[[:space:]]` inside a bracket list) are checked only on mawk. Nothing breaks, since macOS CI does not run these two tests; the claim is untrue and BSD portability is untested. Fix the text, or add `^pipefail-safe` to `mac-check.sh` (a footprint change).
+- F5 — non-blocking; `/codeo:implement`'s. `CONTRIBUTING.md:39`: "safe only while the producer's output fits one pipe write (4 kB)" holds only when the producer writes it in one `write()`; say so.
+- F6 — non-blocking; neither skill's. Pre-existing and outside the diff, recorded under `## Notes`: `scripts/inflight.sh:128`. Also pre-existing and out of scope: the `| head -1` statements (`qc-skill.test.sh:202`), which #220 Q9 declined to guard.
+- Already recorded earlier: the `| {awk}`, `| (awk)`, `| env awk` wrappers.
+
+**Routing.** No blocking finding: F1-F5 are recorded and do not send the change back; together they are one small follow-up on the scanner's text and one marker line, and the engineer may fold it into a new issue through `/codeo:issue`. The criterion that cannot be read yet is the post-merge CI run, which `/codeo:close` owns. No `/codeo:issue` was filed by this pass.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-15 — round 1: clear · cost: codeo 1.1.1 · 31m · opus-5-5 304k in + 1.6M cached / 13k out · sonnet-5-5 36k in + 1.9M cached / 6k out · time: model 16m47s · tools 1m38s · network 0m00s · engineer 13m03s · idle 0m00s · wall 31m28s · on linux-x86_64
+- 2026-12-15 — round 2: clear · cost: codeo 1.1.1 · 10m · opus-5-5 287k in + 2.3M cached / 20k out · sonnet-5-5 219k in + 1.2M cached / 5k out · time: model 3m22s · tools 6m54s · network 0m00s · engineer 0m00s · idle 0m00s · wall 10m16s · on linux-x86_64
