@@ -19,6 +19,8 @@ set -euo pipefail
 repo_root() { cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd; }
 repo=$(repo_root)
 script="$repo/.devcontainer/codeo-container.sh"
+# shellcheck source=portable-helpers.sh
+source "$repo/tests/portable-helpers.sh"
 bash_abs=$(command -v bash)
 
 failures=0
@@ -140,7 +142,18 @@ STUB
     chmod +x "$cm_dir/bin/docker"
     # The script itself calls these (the record is hashed, the export made in a scratch directory); the stub docker stays builtins only.
     local tool
-    for tool in mktemp tr sha256sum rm sed od; do ln -sf "$(command -v "$tool")" "$cm_dir/bin/$tool"; done
+    for tool in tr sha256sum shasum rm sed od; do
+        if command -v "$tool" >/dev/null 2>&1; then ln -sf "$(command -v "$tool")" "$cm_dir/bin/$tool"; fi
+    done
+    # mktemp ignores TMPDIR here, as the stock macOS one does when the stub's environment lacks it.
+    # It logs each path it makes to $cm_dir/mktemp-made, so the cleanup checks know where to look.
+    printf '#!/bin/bash\nunset TMPDIR\nout=$(%s "$@") || exit $?\necho "$out" >>"%s/mktemp-made"\necho "$out"\n' "$(command -v mktemp)" "$cm_dir" >"$cm_dir/bin/mktemp"
+    chmod +x "$cm_dir/bin/mktemp"
+    # The directory the stub really makes exports in (TMPDIR is ignored, so not $cm_dir/tmp), probed once.
+    local probe
+    probe=$("$cm_dir/bin/mktemp" -d)
+    cm_mkroot=$(dirname "$probe")
+    rm -rf "$probe"
     # gh answers `api user -q .login` from STUB_LOGIN (the caller's GitHub login); id -un answers STUB_OSUSER.
     printf '#!/bin/bash\n[[ -n "${STUB_LOGIN:-}" ]] || exit 1\necho "$STUB_LOGIN"\n' >"$cm_dir/bin/gh"
     printf '#!/bin/bash\necho "${STUB_OSUSER:-tester}"\n' >"$cm_dir/bin/id"
@@ -153,6 +166,19 @@ echo "track $*" >>"$d/all"
 [[ "$1" != confirm ]] || exit "${STUB_CONFIRM_RC:-0}"
 exit 0
 TRK
+}
+
+# cm_export_gone <label>: fail unless the stub mktemp made at least one export directory and none of them is left.
+cm_export_gone() {
+    local made=() path left=''
+    if [[ -f "$cm_dir/mktemp-made" ]]; then
+        while IFS= read -r path; do made+=("$path"); done <"$cm_dir/mktemp-made"
+    fi
+    ((${#made[@]} > 0)) || fail "$1: no export directory was made, so nothing was checked"
+    for path in "${made[@]}"; do
+        if [[ -e "$path" ]]; then left="$left $path"; rm -rf "$path"; fi
+    done
+    [[ -z "$left" ]] || fail "$1: the export directory was left behind:$left"
 }
 
 # cm_run <args...>: run the script with only the stub on PATH; sets cm_rc, cm_out, cm_err.
@@ -182,10 +208,11 @@ cm_with_git() {
 }
 
 # cm_calls: the docker calls the stub logged, one per line.
-cm_calls() { sed "s#$cm_dir/tmp/[A-Za-z0-9._]*#TMPDIR#g" "$cm_dir/calls"; }
+# A directory under cm_mkroot counts only when a space or the line's end follows it, so $scratch (followed by /) stays.
+cm_calls() { sed -e "s#$cm_dir/tmp/[A-Za-z0-9._]*#TMPDIR#g" -e "s#$cm_mkroot/tmp\.[A-Za-z0-9._]* #TMPDIR #g" -e "s#$cm_mkroot/tmp\.[A-Za-z0-9._]*\$#TMPDIR#" "$cm_dir/calls"; }
 
 # cm_sha <file>: the SHA-256 of the file with CRs removed, as the record holds it.
-cm_sha() { tr -d "\r" <"$1" | sha256sum | cut -d" " -f1; }
+cm_sha() { tr -d "\r" <"$1" >"$scratch/sha-in"; sha256_of "$scratch/sha-in"; }
 
 # cm_labels <Dockerfile> <ref>: the --label arguments docker build is expected to get.
 cm_labels() { echo "--label codeo.dockerfile.sha256=$(cm_sha "$1") --label codeo.ref=$2 --label codeo.owner=tester --label codeo.repo=kbajpai/codeo"; }
@@ -199,7 +226,7 @@ l_gate='inspect --format {{index .Config.Labels "codeo.owner"}} codeo-tester-hom
 inspect --format {{index .Config.Labels "codeo.repo"}} codeo-tester-home'
 l_image="image inspect codeo-dev:codeo-tester-home"
 l_export="build -f- -o type=local,dest=TMPDIR $url#main:.devcontainer"
-def_sha=$(printf 'FROM scratch\n' | sha256sum | cut -d" " -f1)
+def_sha=$(sha256_text $'FROM scratch\n')
 l_build="build -t codeo-dev:codeo-tester-home --label codeo.dockerfile.sha256=$def_sha --label codeo.ref=unknown --label codeo.owner=tester --label codeo.repo=kbajpai/codeo TMPDIR"
 l_jq='run --rm -i --entrypoint jq codeo-dev:codeo-tester-home -c --arg wf /workspaces/codeo-home [{remoteUser: .remoteUser, workspaceFolder: $wf, customizations: {vscode: {extensions: (.customizations.vscode.extensions // []), settings: (.customizations.vscode.settings // {})}}, postAttachCommand: "bash .devcontainer/scripts/window-title.sh || true"}]'
 l_meta='build -t codeo-dev:codeo-tester-home --label devcontainer.metadata=[{"remoteUser":"dev","workspaceFolder":"/workspaces/codeo-home","customizations":{"vscode":{"extensions":[],"settings":{}}}}] -'
@@ -652,7 +679,7 @@ open_runs_a_codeo_code_path_with_spaces_quoted() {
     mkdir -p "$cm_dir/with space"
     cm_code
     mv "$cm_dir/code" "$cm_dir/with space/code"
-    sed -i "s#^d=.*#d=$cm_dir#" "$cm_dir/with space/code"
+    edit_in_place "s#^d=.*#d=$cm_dir#" "$cm_dir/with space/code"
     CM_CODE="$cm_dir/with space/code"
     cm_run open 5
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
@@ -960,7 +987,7 @@ script_uses_only_bash_3_2_and_bsd_constructs() {
     code=$(grep -vE '^[[:space:]]*(#|$)' "$target") || code=''
     # shellcheck disable=SC2016  # the patterns are literal text, not expansions
     local fixed=('declare -A' 'declare -n' 'local -n' 'mapfile' 'readarray' 'coproc' '&>' '|&' ';&' ';;&'
-        '[[ -v' 'readlink -f' 'sed -i' 'stat -c' 'date -d' 'grep -P' 'xargs -r' '=(' '$EPOCHSECONDS' '$BASHPID')
+        '[[ -v' 'readlink -f' 'sed -i' 'stat -c' 'date -d' 'grep -P' 'xargs -r' '=(' '$EPOCHSECONDS' '$BASHPID') # gnu-free: ok
     for pat in "${fixed[@]}"; do
         hit=$(printf '%s\n' "$code" | grep -nF -- "$pat") || hit=''
         [[ -z "$hit" ]] || fail "uses '$pat' (bash 4+ or GNU-only): $hit"
@@ -1302,7 +1329,7 @@ remote_build_exports_then_builds_from_the_export() {
         "build -t codeo-dev:codeo-tester-home --label codeo.dockerfile.sha256=$sha --label codeo.ref=$head --label codeo.owner=tester --label codeo.repo=$cm_remote_id TMPDIR")" ]] \
         || fail "calls were: $(cm_calls)"
     [[ "$(<"$cm_dir/export-stdin")" == $'FROM scratch\nCOPY . /' ]] || fail "the export Dockerfile was: $(<"$cm_dir/export-stdin")"
-    [[ -z "$(ls -A "$cm_dir/tmp")" ]] || fail "the export directory was left behind: $(ls -A "$cm_dir/tmp")"
+    cm_export_gone "export"
     [[ "$cm_err" == *"built from ${head:0:12}, Dockerfile ${sha:0:12}"* ]] || fail "stderr was: $cm_err"
 }
 
@@ -1319,7 +1346,7 @@ failed_export_builds_from_the_remote_with_the_ref_label_only() {
     [[ "$cm_err" == *"codeo-container: note: could not fetch $cm_remote_url#main:.devcontainer"*"building from the remote, the image will carry no Dockerfile hash"* ]] \
         || fail "no note: $cm_err"
     [[ "$cm_err" == *"built from ${head:0:12}, Dockerfile unknown"* ]] || fail "stderr was: $cm_err"
-    [[ -z "$(ls -A "$cm_dir/tmp")" ]] || fail "the export directory was left behind: $(ls -A "$cm_dir/tmp")"
+    cm_export_gone "export"
 }
 
 codeo_context_directory_outside_git_records_ref_unknown() {
@@ -1409,7 +1436,7 @@ an_interrupted_build_leaves_no_export_directory() {
         STUB_BUILD_KILL=${sig%%:*} cm_run home
         rc=${sig##*:}
         ((cm_rc == rc)) || fail "${sig%%:*}: exited $cm_rc, want $rc: $cm_err"
-        [[ -z "$(ls -A "$cm_dir/tmp")" ]] || fail "${sig%%:*}: the export directory was left behind: $(ls -A "$cm_dir/tmp")"
+        cm_export_gone "${sig%%:*}"
         [[ "$(cm_calls)" != *$'\nrun '* ]] || fail "${sig%%:*}: a container was run: $(cm_calls)"
     done
 }
@@ -1418,7 +1445,7 @@ a_failed_final_build_keeps_its_status_and_cleans_up() {
     cm_setup buildrc
     STUB_BUILD_RC=7 cm_run home
     ((cm_rc == 7)) || fail "exited $cm_rc, want 7: $cm_err"
-    [[ -z "$(ls -A "$cm_dir/tmp")" ]] || fail "the export directory was left behind: $(ls -A "$cm_dir/tmp")"
+    cm_export_gone "export"
     [[ "$(cm_calls)" != *$'\nrun '* ]] || fail "a container was run: $(cm_calls)"
 }
 
@@ -1430,7 +1457,7 @@ an_export_without_a_dockerfile_builds_from_the_remote() {
         || fail "calls were: $(cm_calls)"
     [[ "$cm_err" == *"codeo-container: note: the fetched $url#main:.devcontainer holds no Dockerfile (a .dockerignore may exclude it); building from the remote, the image will carry no Dockerfile hash"* ]] \
         || fail "no note: $cm_err"
-    [[ -z "$(ls -A "$cm_dir/tmp")" ]] || fail "the export directory was left behind: $(ls -A "$cm_dir/tmp")"
+    cm_export_gone "export"
 }
 
 remote_ref_uses_core_sshcommand() {
