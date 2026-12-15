@@ -1652,6 +1652,32 @@ STUB
     ((plain && ver && proj)) || fail "README lacks a plain, a --version and a --scope project install line"
 }
 
+t_quickstart_has_one_install_command() {
+    local step
+    step=$(awk '/^## 3\. Install the codeo command/ { on = 1; next } on && /^## / { exit } on' "$repo/docs/quickstart.md")
+    [[ -n $step ]] || { fail "docs/quickstart.md has no step 3 heading"; return 0; }
+    [[ $step == *'install.sh | bash'* ]] || fail "quickstart step 3 has no install.sh | bash command"
+    [[ $step != *'-o ~/.local/bin/codeo'* ]] || fail "quickstart step 3 still downloads codeo by hand"
+    ! grep -q 'raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo ' "$repo/docs/quickstart.md" \
+        || fail "docs/quickstart.md still has the hand-written download"
+}
+
+t_installing_documents_the_modes() {
+    local w f=$repo/docs/installing.md
+    for w in '--cli-only' '--plugin-only' 'SHA256SUMS' 'CODEO_HOME'; do
+        grep -qF -- "$w" "$f" || fail "docs/installing.md does not mention $w"
+    done
+    ! grep -qF 'installs the two plugins and not the `codeo` host command' "$f" \
+        || fail "docs/installing.md still says install.sh does not install the host command"
+}
+
+t_devcontainer_readme_install_uses_installer() {
+    local f=$repo/.devcontainer/README.md
+    ! grep -q 'raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo ' "$f" \
+        || fail ".devcontainer/README.md still has the hand-written download"
+    grep -qF 'install.sh | bash -s -- --cli-only' "$f" || fail ".devcontainer/README.md has no install.sh --cli-only line"
+}
+
 t_readme_names_only_real_options() {
     local help line opt
     help=$(bash "$script" --help)
@@ -2501,6 +2527,9 @@ cases=(
     t_contributing_sections
     t_readme_links_resolve
     t_readme_install_command_runs
+    t_quickstart_has_one_install_command
+    t_installing_documents_the_modes
+    t_devcontainer_readme_install_uses_installer
     t_readme_names_only_real_options
     t_readme_install_blocks_match_the_script
     t_readme_has_no_offered_again_claim
