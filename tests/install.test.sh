@@ -295,7 +295,7 @@ in_hide() {
 # Sets in_rc, in_out and in_err. CODEO_TEST_BASH_VERSION passes through when set by the caller.
 in_run() {
     in_rc=0
-    (cd "${in_cwd:-$in_dir/work}" && env -i PATH="$in_dir/bin" HOME="$in_dir/home" STUB_DIR="$STUB_DIR" \
+    (cd "${in_cwd:-$in_dir/work}" && env -i PATH="$in_dir/bin${IN_PATH_EXTRA:+:$IN_PATH_EXTRA}" HOME="$in_dir/home" STUB_DIR="$STUB_DIR" \
         CLAUDE_CONFIG_DIR="$CLAUDE_CONFIG_DIR" ${CODEO_TEST_BASH_VERSION:+CODEO_TEST_BASH_VERSION="$CODEO_TEST_BASH_VERSION"} \
         ${CODEO_HOME:+CODEO_HOME="$CODEO_HOME"} "$bash_abs" "$script" "$@") >"$in_dir/out" 2>"$in_dir/err" || in_rc=$?
     in_out=$(cat "$in_dir/out")
@@ -2058,6 +2058,160 @@ t_cli_home_is_git_checkout_refused() {
     [[ -x $in_dir/elsewhere/codeo-host.sh ]] || fail "helpers not in CODEO_HOME"
 }
 
+# cli_all_dests: the ten installed files under the scratch home (nine for a release without codeo.1).
+cli_all_dests() {
+    local f
+    for f in "${cli_paths[@]}"; do cli_dest "$f"; done
+    echo "$in_dir/home/.local/share/bash-completion/completions/codeo"
+    echo "$in_dir/home/.local/share/zsh/site-functions/_codeo"
+}
+
+# mtime <file>: modification time in seconds.
+mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1"; }
+
+t_cli_completions_written() {
+    in_setup cli_completions
+    in_release v1.1.1
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    local b="$in_dir/home/.local/share/bash-completion/completions/codeo" z="$in_dir/home/.local/share/zsh/site-functions/_codeo"
+    [[ $(head -n1 "$b") == '# bash completion for codeo 1.1.1' ]] || fail "bash completion: $(cat "$b")"
+    [[ $(head -n1 "$z") == '#compdef codeo' ]] || fail "zsh completion: $(cat "$z")"
+    [[ $in_out == *"install: wrote $b"* && $in_out == *"install: wrote $z"* ]] || fail "no wrote lines: $in_out"
+}
+
+t_cli_completion_failure_is_a_note() {
+    in_setup cli_completion_fail
+    in_release v1.1.1 --no-sums
+    sed -i 's|"completion zsh") echo "#compdef codeo" ;;|"completion zsh") exit 1 ;;|' "$STUB_DIR/release/v1.1.1/.devcontainer/codeo"
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ $in_err == *'install: the zsh completion was not written: '* ]] || fail "stderr: $in_err"
+    [[ ! -e $in_dir/home/.local/share/zsh ]] || fail "zsh completion written"
+    [[ -f $in_dir/home/.local/share/bash-completion/completions/codeo ]] || fail "bash completion missing"
+    # a result that does not start with # is a note too
+    in_setup cli_completion_junk
+    in_release v1.1.1 --no-sums
+    sed -i 's|"completion bash") echo "# bash completion for codeo \(.*\)" ;;|"completion bash") echo "oops" ;;|' "$STUB_DIR/release/v1.1.1/.devcontainer/codeo"
+    in_run --cli-only
+    [[ $in_rc -eq 0 && $in_err == *'install: the bash completion was not written: '* ]] || fail "junk: rc $in_rc stderr: $in_err"
+    [[ ! -e $in_dir/home/.local/share/bash-completion ]] || fail "junk bash completion written"
+}
+
+t_cli_rerun_is_a_noop() {
+    in_setup cli_rerun
+    in_release v1.1.1
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "first run: exit $in_rc (stderr: $in_err)"
+    local d before="" after=""
+    # age every file so a rewrite shows in the mtime
+    while read -r d; do touch -t 202001010000 "$d"; done < <(cli_all_dests)
+    while read -r d; do before+="$d $(mtime "$d")"$'\n'; done < <(cli_all_dests)
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "second run: exit $in_rc (stderr: $in_err)"
+    [[ $in_out == *'install: nothing changed - codeo command v1.1.1'* ]] || fail "stdout: $in_out"
+    [[ $in_out != *'install: wrote'* ]] || fail "a wrote line on a no-op: $in_out"
+    while read -r d; do after+="$d $(mtime "$d")"$'\n'; done < <(cli_all_dests)
+    [[ $before == "$after" ]] || fail "mtimes moved: $before vs $after"
+    [[ $(cli_all_dests | wc -l) -eq 10 ]] || fail "not ten destinations"
+}
+
+t_cli_different_file_is_replaced() {
+    in_setup cli_different
+    in_release v1.1.1
+    in_run --cli-only
+    local d before=""
+    while read -r d; do touch -t 202001010000 "$d"; done < <(cli_all_dests)
+    echo old >"$in_dir/home/.local/bin/codeo"
+    chmod 755 "$in_dir/home/.local/bin/codeo"
+    touch -t 202001010000 "$in_dir/home/.local/bin/codeo"
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    cmp -s "$STUB_DIR/release/v1.1.1/.devcontainer/codeo" "$in_dir/home/.local/bin/codeo" || fail "codeo not replaced"
+    [[ $in_out == *"install: wrote $in_dir/home/.local/bin/codeo"* && $in_out == *'install: done - '* ]] || fail "stdout: $in_out"
+    while read -r d; do
+        [[ $d == "$in_dir/home/.local/bin/codeo" ]] && continue
+        [[ $(mtime "$d") == "$(mtime "$in_dir/home/codeo/codeo-host.sh")" ]] || fail "$d was touched"
+        [[ $in_out != *"wrote $d"* ]] || fail "wrote line for untouched $d"
+    done < <(cli_all_dests)
+}
+
+t_cli_executable_bit_restored() {
+    in_setup cli_exec_bit
+    in_release v1.1.1
+    in_run --cli-only
+    chmod 644 "$in_dir/home/codeo/codeo-host.sh"
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ -x $in_dir/home/codeo/codeo-host.sh ]] || fail "exec bit not restored"
+    [[ $in_out == *"install: wrote $in_dir/home/codeo/codeo-host.sh"* ]] || fail "no wrote line: $in_out"
+}
+
+t_cli_symlink_is_replaced() {
+    in_setup cli_symlink
+    in_release v1.1.1
+    mkdir -p "$in_dir/home/.local/bin" "$in_dir/elsewhere"
+    cp "$STUB_DIR/release/v1.1.1/.devcontainer/codeo" "$in_dir/elsewhere/codeo-real"
+    touch -t 202001010000 "$in_dir/elsewhere/codeo-real"
+    local want
+    want=$(mtime "$in_dir/elsewhere/codeo-real")
+    ln -s "$in_dir/elsewhere/codeo-real" "$in_dir/home/.local/bin/codeo"
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ ! -L $in_dir/home/.local/bin/codeo && -f $in_dir/home/.local/bin/codeo ]] || fail "still a symlink"
+    cmp -s "$STUB_DIR/release/v1.1.1/.devcontainer/codeo" "$in_dir/elsewhere/codeo-real" || fail "link target changed"
+    [[ $(mtime "$in_dir/elsewhere/codeo-real") == "$want" ]] || fail "link target touched"
+    [[ $in_out == *"install: $in_dir/home/.local/bin/codeo was a symbolic link to $in_dir/elsewhere/codeo-real; replaced by a regular file"* ]] || fail "stdout: $in_out"
+    [[ $(printf '%s\n' "$in_out" | grep -c 'symbolic link') == 1 ]] || fail "more than one link note"
+}
+
+t_cli_path_hint() {
+    in_setup cli_hint
+    in_release v1.1.1
+    local lines='install: ~/.local/bin is not on your PATH; add this line to your shell profile:'
+    local setup='install: for man codeo and tab completion, set your shell up once: see docs/quickstart.md#3-install-the-codeo-command'
+    in_run --cli-only
+    [[ $in_out == *"$lines"* && $in_out == *'install: export PATH="$HOME/.local/bin:$PATH"'* ]] || fail "no PATH hint: $in_out"
+    [[ $in_out == *"$setup"* ]] || fail "no set-up hint: $in_out"
+    # a no-op re-run: PATH hint again, no set-up line
+    in_run --cli-only
+    [[ $in_out == *"$lines"* ]] || fail "no PATH hint on re-run: $in_out"
+    [[ $in_out != *"$setup"* ]] || fail "set-up hint on a no-op: $in_out"
+    # with ~/.local/bin on PATH
+    IN_PATH_EXTRA="$in_dir/home/.local/bin" in_run --cli-only
+    [[ $in_out != *'is not on your PATH'* && $in_out != *'export PATH'* ]] || fail "PATH hint with the dir on PATH: $in_out"
+    # no profile was written: only the ten files
+    local n
+    n=$(find "$in_dir/home" -type f | wc -l)
+    [[ $n -eq 10 ]] || fail "$n files under home, want 10: $(find "$in_dir/home" -type f)"
+}
+
+t_cli_sums_crlf_and_star_entries() {
+    in_setup cli_crlf
+    in_release v1.1.1
+    sed -i 's/  / */;s/$/\r/' "$STUB_DIR/release/v1.1.1/SHA256SUMS"
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ -x $in_dir/home/.local/bin/codeo ]] || fail "codeo not installed"
+    in_setup cli_crlf_bad
+    in_release v1.1.1 --bad-hash .devcontainer/codeo-pool.sh
+    sed -i 's/  / */;s/$/\r/' "$STUB_DIR/release/v1.1.1/SHA256SUMS"
+    in_run --cli-only
+    [[ $in_rc -eq 1 && $in_err == *'codeo-pool.sh does not match SHA256SUMS'* ]] || fail "bad hash with CRLF: rc $in_rc, $in_err"
+}
+
+t_cli_relative_codeo_home() {
+    in_setup cli_rel_home
+    in_release v1.1.1
+    in_cwd=$in_dir CODEO_HOME=rel/dir in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ -x $in_dir/rel/dir/codeo-host.sh ]] || fail "not installed under \$PWD/rel/dir"
+    [[ $in_out == *"install: wrote $in_dir/rel/dir/codeo-host.sh"* ]] || fail "stdout: $in_out"
+    in_cwd=$in_dir CODEO_HOME=./rel2/dir/ in_run --cli-only
+    [[ $in_out == *"install: wrote $in_dir/rel2/dir/codeo-host.sh"* ]] || fail "unnormalised: $in_out"
+    [[ $in_out != *'/./'* ]] || fail "dot segment in: $in_out"
+}
+
 cases=(
     t_fixture_serves_a_release
     t_cli_only_conflicts
@@ -2072,6 +2226,15 @@ cases=(
     t_cli_old_release_skips_serve_and_pool
     t_cli_version_applies
     t_cli_home_is_git_checkout_refused
+    t_cli_completions_written
+    t_cli_completion_failure_is_a_note
+    t_cli_rerun_is_a_noop
+    t_cli_different_file_is_replaced
+    t_cli_executable_bit_restored
+    t_cli_symlink_is_replaced
+    t_cli_path_hint
+    t_cli_sums_crlf_and_star_entries
+    t_cli_relative_codeo_home
     t_help_lists_modes_and_codeo_home
     t_two_superpowers_entries_first_disabled_enables_the_first
     t_list_with_a_notice_before_the_json

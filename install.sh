@@ -233,6 +233,7 @@ raw_url="https://raw.githubusercontent.com/kbajpai/codeo"
 cli_stage_dir=""
 cli_tmps=()
 cli_changed=0
+cli_newdoc=0
 cli_version=""
 cli_have_sums=0
 declare -A cli_sums=()
@@ -250,11 +251,17 @@ cli_cleanup() {
 # cli_home: print the directory the helper scripts go in: CODEO_HOME (absolute against $PWD), else ~/codeo,
 # which must not be a git checkout when CODEO_HOME is unset.
 cli_home() {
+    local h
     if [[ -n ${CODEO_HOME:-} ]]; then
-        case $CODEO_HOME in
-            /*) printf '%s\n' "$CODEO_HOME" ;;
-            *) printf '%s\n' "$PWD/$CODEO_HOME" ;;
+        h=$CODEO_HOME
+        while [[ $h == ./* ]]; do h=${h#./}; done
+        while [[ $h == */ && $h != / ]]; do h=${h%/}; done
+        case $h in
+            /*) ;;
+            "" | .) h=$PWD ;;
+            *) h=$PWD/$h ;;
         esac
+        printf '%s\n' "$h"
         return 0
     fi
     # shellcheck disable=SC2088
@@ -373,6 +380,44 @@ cli_stage() {
     cli_version=$(sed -n 's/^CODEO_VERSION=//p' "$stage/codeo" | head -n 1)
     cli_version=${cli_version//[\"\']/}
     [[ -n $cli_version ]] || cli_version=unknown
+    cli_completions "$stage"
+}
+
+# cli_completions <stage>: run the staged codeo for each shell's completion into <stage>/completion.<shell>.
+# A result that is empty or does not start with # is a note, and the file is skipped.
+cli_completions() {
+    local sh out rc why
+    for sh in bash zsh; do
+        rc=0
+        out=$(CODEO_NO_MAN_PAGE=1 bash "$1/codeo" completion "$sh" </dev/null 2>/dev/null) || rc=$?
+        why=""
+        if [[ $rc -ne 0 ]]; then
+            why="codeo completion $sh exited $rc"
+        elif [[ ${out:0:1} != '#' ]]; then
+            why="codeo completion $sh printed no script"
+        fi
+        if [[ -n $why ]]; then
+            say "the $sh completion was not written: $why" >&2
+            cli_skip[completion.$sh]=1
+        else
+            printf '%s\n' "$out" >"$1/completion.$sh"
+        fi
+    done
+}
+
+# cli_hints: how to put ~/.local/bin on PATH and set the shell up; never edits a profile.
+cli_hints() {
+    case ":$PATH:" in
+        *":$HOME/.local/bin:"*) ;;
+        *)
+            # shellcheck disable=SC2088
+            say '~/.local/bin is not on your PATH; add this line to your shell profile:'
+            # shellcheck disable=SC2016
+            say 'export PATH="$HOME/.local/bin:$PATH"' ;;
+    esac
+    if [[ $cli_newdoc -eq 1 ]]; then
+        say "for man codeo and tab completion, set your shell up once: see docs/quickstart.md#3-install-the-codeo-command"
+    fi
 }
 
 # cli_dest <name>: the installed path of a staged file, under home <home>.
@@ -380,21 +425,25 @@ cli_dest() {
     case $2 in
         codeo) echo "$HOME/.local/bin/codeo" ;;
         codeo.1) echo "$HOME/.local/share/man/man1/codeo.1" ;;
+        completion.bash) echo "$HOME/.local/share/bash-completion/completions/codeo" ;;
+        completion.zsh) echo "$HOME/.local/share/zsh/site-functions/_codeo" ;;
         *) echo "$1/$2" ;;
     esac
 }
 
-# install_cli: stage and verify everything, then put the files in place (a temporary file in each destination's
-# directory, then one rename loop), so a refusal changes nothing. Sets cli_version and cli_changed.
+# install_cli: stage and verify everything, then put the changed files in place (a temporary file in each
+# destination's directory, then one rename loop), so a refusal changes nothing. A destination that is a regular
+# file with the same bytes (and, for scripts, the executable bit) is left alone; a symbolic link is always
+# replaced by a regular file. Sets cli_version and cli_changed.
 install_cli() {
-    local home stage f name dest mode_bits i
-    local -a names=() dests=() tmps=()
+    local home stage f name dest bits i
+    local -a names=() dests=() tmps=() links=()
     home=$(cli_home)
     stage=$(mktemp -d "${TMPDIR:-/tmp}/codeo-install.XXXXXX") || die "could not create a temporary directory"
     cli_stage_dir=$stage
     trap cli_cleanup EXIT
     cli_stage "$stage"
-    for f in "${cli_paths[@]}"; do
+    for f in "${cli_paths[@]}" completion.bash completion.zsh; do
         name=${f##*/}
         [[ -z ${cli_skip[$name]-} ]] || continue
         names+=("$name")
@@ -402,20 +451,36 @@ install_cli() {
     done
     for i in "${!names[@]}"; do
         name=${names[i]} dest=${dests[i]}
+        tmps[i]="" links[i]=""
+        bits=755
+        case $name in codeo.1 | completion.*) bits=644 ;; esac
+        if [[ -L $dest ]]; then
+            links[i]=$(readlink "$dest") || links[i]="?"
+        elif [[ -d $dest ]]; then
+            die "could not write $dest: it is a directory"
+        elif [[ -f $dest ]] && cmp -s "$stage/$name" "$dest" && { [[ $bits -ne 755 ]] || [[ -x $dest ]]; }; then
+            continue
+        fi
         mkdir -p "${dest%/*}" || die "could not create ${dest%/*}"
         tmps[i]=$(mktemp "${dest%/*}/.${name}.XXXXXX") || die "could not write in ${dest%/*}"
         cli_tmps+=("${tmps[i]}")
         cat "$stage/$name" >"${tmps[i]}" || die "could not write ${tmps[i]}"
-        mode_bits=755
-        [[ $name != codeo.1 ]] || mode_bits=644
-        chmod "$mode_bits" "${tmps[i]}" || die "could not set the mode of ${tmps[i]}"
+        chmod "$bits" "${tmps[i]}" || die "could not set the mode of ${tmps[i]}"
     done
     for i in "${!names[@]}"; do
-        mv -f "${tmps[i]}" "${dests[i]}" || die "could not install ${dests[i]}"
-        say "wrote ${dests[i]}"
+        [[ -n ${tmps[i]} ]] || continue
+        dest=${dests[i]}
+        if [[ -n ${links[i]} ]]; then
+            say "$dest was a symbolic link to ${links[i]}; replaced by a regular file"
+            rm -f "$dest" || die "could not write $dest"
+        fi
+        mv -f "${tmps[i]}" "$dest" || die "could not write $dest"
+        say "wrote $dest"
+        cli_changed=1
+        case ${names[i]} in codeo.1 | completion.*) cli_newdoc=1 ;; esac
     done
     cli_tmps=()
-    cli_changed=1
+    cli_hints
 }
 
 # project_root: the project's git top level; fails outside a git repository.
