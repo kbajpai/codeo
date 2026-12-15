@@ -20,9 +20,11 @@
 #           check (sha256sum or sha512sum, also spelled --check) followed by ||, |, & or ;, or negated by ! (on the check,
 #           on the echo or printf piped into it, or on a { ( if or then before them), is refused since it cannot fail the
 #           build (a RUN is sh -c with no -e and no pipefail); a ; that closes a group or an if (; } ; ) ; fi) is allowed
-#           and what follows the group is judged in its place, so { ... ; } || true is refused; a check at the end of a
-#           loop body (; done) is refused, since a loop's status is its last pass's; a gpg --show-keys whose output is
-#           piped on is allowed, a || after it is not;
+#           and what follows the group is judged in its place, so { ... ; } || true is refused; a || or a lone & later
+#           in the RUN, after a && chain or a group, is refused when no && follows it (check && x || true, ( ... ) || true,
+#           check && x &; the shipped agy RUN keeps its || true before a final && agy --version, which fails the build), and
+#           so is a ; later in the RUN that closes no group; a check at the end of a loop body (; done) is refused, since a
+#           loop's status is its last pass's; a gpg --show-keys whose output is piped on is allowed, a || directly after it is not;
 #         - a download piped on to a shell, through any chain (tee, env, sudo, a path-qualified shell), is refused;
 #         - an ADD of an http://, https://, git://, ssh:// or user@host: source, or of a source that starts with $ (a variable
 #           is not read), is refused unless its flags hold --checksum=sha256:<64 hex>: it is a second download nothing else
@@ -34,7 +36,10 @@
 #       heredoc (RUN <<EOT) body is not read; COPY --from=<image> without a digest is not read; gpg --show-keys
 #       counts as a check but verifies nothing by itself
 #       (the shipped gh RUN compares the fingerprints it prints, which tests/image-verify.test.sh runs); and a check
-#       inside if, while or until, or a download piped through "tee file" before its check, is refused though it works.
+#       in the condition of an if, while or until, or a download piped through "tee file" before its check, is refused though
+#       it works (a check inside the body of an if is allowed); a & or ; inside a quoted URL cuts it, so such a download is
+#       refused as used before its check; a check inside an echo "$(...)" counts as a check though echo always succeeds; a
+#       missing "# ---- End project toolchain" line is a fault.
 #       Prints one "pins: <path>: <what is wrong>" line per fault; prints nothing when all is well.
 #   pins.sh refresh [--accept-key]
 #       Network. Reads every pin from its vendor (the registry digest of the template's ubuntu tag, the Claude Code and agy
@@ -165,7 +170,7 @@ check_run() {
     local rel=$1 start=$2 text=$3
     local run_re='(^|[[:space:]"'\''(`=\\])(/[^[:space:]"'\'']*/)?(curl|wget)([^[:alnum:]_.-]|$)'
     local apt_re='(apt-get|apt)[[:space:]]+install[^;&|]*' url_re='[A-Za-z][A-Za-z0-9+.-]*://[^[:space:]"'\'';&|]*'
-    local stages=() seps=() cur="" sep="" i c two pending=0 piped=0 used=0 k stage w nxt j e
+    local stages=() seps=() cur="" sep="" i c two pending=0 piped=0 used=0 k stage w nxt j e m bad lastor
     while [[ $text =~ $apt_re ]]; do text=${text/"${BASH_REMATCH[0]}"/ }; done
     while [[ $text =~ $url_re ]]; do text=${text/"${BASH_REMATCH[0]}"/URL}; done
     for ((i = 0; i < ${#text}; i++)); do
@@ -195,6 +200,21 @@ check_run() {
             while [[ $nxt == ';' && ${stages[e + 1]:-} =~ ^[[:space:]]*(\}|\)|fi([[:space:]]|$)) ]]; do
                 e=$((e + 1)); nxt=${seps[e + 1]:-}
             done
+            # For a sha*sum check, a ; later in the RUN that closes no group, or a || or & that ends the RUN's and-or list (no &&
+            # after the last one), throws a failed check away: check && x || true, ( ... ) || true, check && x &.
+            bad="" lastor=-1
+            if [[ $w == sha256sum || $w == sha512sum ]]; then
+                for ((m = e + 1; m < ${#seps[@]}; m++)); do
+                    case ${seps[m]} in
+                        '||' | '&') lastor=$m ;;
+                        ';') ! [[ ${stages[m]:-} =~ ^[[:space:]]*(\}|\)|fi([[:space:]]|$)) ]] && { bad=';'; break; } ;;
+                    esac
+                done
+                if [[ -z $bad && $lastor -ge 0 ]]; then
+                    bad=${seps[lastor]}
+                    for ((m = lastor + 1; m < ${#seps[@]}; m++)); do [[ ${seps[m]} == '&&' ]] && { bad=""; break; }; done
+                fi
+            fi
             if has_bang "${stages[j]}" || has_bang "$stage"; then
                 fault "$rel" "line $start: a check is negated by !, which cannot fail the build"
             elif [[ $nxt == '||' ]]; then
@@ -202,6 +222,8 @@ check_run() {
             elif [[ ($w == sha256sum || $w == sha512sum) && ($nxt == '|' || $nxt == '&' || $nxt == ';') ]]; then
                 # A sha*sum check must end its pipeline and be followed by && (or end the RUN, or close a group or an if).
                 fault "$rel" "line $start: a check is followed by $nxt, which cannot fail the build"
+            elif [[ -n $bad ]]; then
+                fault "$rel" "line $start: a check is followed later by $bad, which cannot fail the build"
             fi
             pending=0
         elif [[ $stage =~ $run_re ]]; then
@@ -312,6 +334,7 @@ check_instructions() {
         fi
     done < "$PINS_ROOT/$rel"
     flush
+    [[ $in_section -eq 0 ]] || fault "$rel" "the Project toolchain section has no \"# ---- End project toolchain\" line, so nothing below its start is checked"
     [[ $seen_from -eq 1 ]] || fault "$rel" "no FROM line"
 }
 

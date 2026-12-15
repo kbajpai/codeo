@@ -26,11 +26,15 @@ pos() {
     echo $((${3:-0} + ${#text} - ${#rest} - ${#2}))
 }
 
-# 0 when the check at offset $2 of $1 can fail the build: no ||, |, ; or & stands between it and the next &&, and no ! negates it.
+# 0 when the check at offset $2 of $1 can fail the build: no |, ; or & stands between it and the next &&, no || or lone & or ; follows it
+# anywhere later in the RUN, and no ! negates it.
 # A RUN is "sh -c" with no -e and no pipefail, so each of those throws the check's exit status away.
 cannot_fail() {
-    local t=$1 off=$2 after before
+    local t=$1 off=$2 after before rest
     after=${t:off+${#CHECK}}
+    # Nothing later in the RUN may end it in a ||, a lone & or a ; either: the shipped Claude RUN has none, and one would throw the check away.
+    rest=${after//'&&'/}; rest=${rest//'>&'/}; rest=${rest//'&>'/}
+    [[ $after != *'||'* && $rest != *['&;']* ]] || return 1
     after=${after%%'&&'*}
     [[ $after != *['|;&']* ]] || return 1
     before=${t:0:off}
@@ -52,8 +56,8 @@ claude_verified() {
     c2=$(pos "$t" 'sha256sum -c -' $((inst + 1)))
     ver=$(pos "$t" 'claude --version')
     if ((c2 < 0 || ver < 0 || c2 > ver)); then echo "no second sha256sum -c - between install and claude --version"; return 1; fi
-    cannot_fail "$t" "$c1" || { echo "the first sha256sum -c - cannot fail the build (a ||, |, ; or & follows it, or a ! negates it)"; return 1; }
-    cannot_fail "$t" "$c2" || { echo "the second sha256sum -c - cannot fail the build (a ||, |, ; or & follows it, or a ! negates it)"; return 1; }
+    cannot_fail "$t" "$c1" || { echo "the first sha256sum -c - cannot fail the build (a ||, |, ; or & follows it anywhere later, or a ! negates it)"; return 1; }
+    cannot_fail "$t" "$c2" || { echo "the second sha256sum -c - cannot fail the build (a ||, |, ; or & follows it anywhere later, or a ! negates it)"; return 1; }
     between=${t:inst:c2-inst}
     [[ $between == *'"${sum}  '* && $between == *'readlink -f "$(command -v claude)"'* ]] ||
         { echo 'the second check does not echo "${sum}  ... readlink -f "$(command -v claude)""'; return 1; }
@@ -106,7 +110,11 @@ claude_verified_fails_when_the_checksum_is_dropped() {
     mutants[first_background]=${t//"$s1"/'&& echo "${sum}  /tmp/claude" | sha256sum -c - & '}
     mutants[first_negated]=${t//"$s1"/'&& ! echo "${sum}  /tmp/claude" | sha256sum -c - '}
     mutants[second_or_echo]=${t//"$s2"/'&& { echo "${sum}  $(readlink -f "$(command -v claude)")" | sha256sum -c - || echo warn; } '}
-    for name in first_removed second_removed sum_replaced first_after_chmod first_or_true second_or_true second_or_echo first_pipe_cat second_semicolon_true first_background first_negated; do
+    mutants[trailing_or_true]="$t || true"
+    mutants[wrapped_or_true]="( $t ) || true"
+    mutants[trailing_background]="$t & wait"
+    mutants[later_semicolon]=${t//'&& rm -f /tmp/claude '/'; rm -f /tmp/claude '}
+    for name in first_removed second_removed sum_replaced first_after_chmod first_or_true second_or_true second_or_echo first_pipe_cat second_semicolon_true first_background first_negated trailing_or_true wrapped_or_true trailing_background later_semicolon; do
         [[ ${mutants[$name]} != "$t" ]] || { fail "$1: mutation $name changed nothing"; continue; }
         if claude_verified "${mutants[$name]}" >/dev/null; then fail "$1: claude_verified still passes with $name"; fi
     done

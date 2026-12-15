@@ -269,13 +269,33 @@ for run in 'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c
     'RUN curl -fsSL https://e.test/x -o /a && { echo "s  /a" | sha256sum -c -; } || true' \
     'RUN curl -fsSL https://e.test/x -o /a && ( echo "s  /a" | sha256sum -c - ; ) | cat && chmod +x /a' \
     'RUN curl -fsSL https://e.test/x -o /a && { echo "s  /a" | sha256sum -c -; } ; chmod +x /a' \
-    'RUN curl -fsSL https://e.test/x -o /a && for u in a b; do echo "s  /a" | sha256sum -c -; done'; do
+    'RUN curl -fsSL https://e.test/x -o /a && for u in a b; do echo "s  /a" | sha256sum -c -; done' \
+    'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && chmod +x /a || true' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && tar -xzf /a -C /opt || echo optional' \
+    'RUN ( curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && sh /a ) || true' \
+    'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && sh /a &' \
+    'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && chmod +x /a; true'; do
     root=$(scratch_root)
     add_line "$root/$template" "$run"
     run_check "$root" check
     assert_eq "$run: status" 1 "$status"
     assert_line "$run: message" "$template" "cannot fail the build" "$out"
 done
+
+case_desc=check_accepts_a_later_or_that_a_final_and_still_guards
+# The shipped agy RUN keeps "|| true" mid-chain; a && after it makes the last command the RUN's status.
+root=$(scratch_root)
+add_line "$root/$template" 'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && sh /a || true && test -x /usr/bin/agy'
+run_check "$root" check
+assert_eq "status" 0 "$status"
+assert_eq "output" "" "$out"
+
+case_desc=check_refuses_a_toolchain_section_that_is_not_closed
+root=$(scratch_root)
+for f in "${dockerfiles[@]}"; do sed -i '/^# ---- End project toolchain/d' "$root/$f"; done
+run_check "$root" check
+assert_eq "status" 1 "$status"
+assert_contains "message" "End project toolchain" "$out"
 
 case_desc=check_accepts_a_check_that_ends_a_group_or_is_spelled_check
 for run in 'RUN curl -fsSL https://e.test/x -o /a && { echo "s  /a" | sha256sum -c -; } && chmod +x /a' \
@@ -599,7 +619,7 @@ done
 
 case_desc=pins_sh_header_states_its_floor_and_its_rules
 header=$(awk '/^#/ {print; next} NR > 1 {exit}' "$pins")
-for word in 'bash 4.3' 'ADD' 'FROM' 'second download' 'heredoc' 'cannot fail' 'verifies nothing' 'COPY --from' 'loop body' 'a variable'; do assert_contains "header" "$word" "$header"; done
+for word in 'bash 4.3' 'ADD' 'FROM' 'second download' 'heredoc' 'cannot fail' 'verifies nothing' 'COPY --from' 'loop body' 'a variable' 'quoted URL' 'condition of an if' 'End project toolchain'; do assert_contains "header" "$word" "$header"; done
 assert_contains "floor covers check" 'bash 4.3' "${header%%pins.sh check*}"
 
 # refuse_case <mutation function, called with the fixture dir> <text the output must hold>
