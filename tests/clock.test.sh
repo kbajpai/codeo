@@ -352,6 +352,26 @@ d=$(agy_dir spec-agy)
 out=$(run 244 --dir "$d" --json)
 assert_eq "implement" '{"model":20,"tools":5,"network":15,"engineer":30,"idle":0,"wall":70,"tokens":16000,"clocked":1,"unclocked":1}' "$(jq -c .steps.implement <<<"$out")"
 
+case_desc=run_unstamped_cost_segment_counted
+d=$(agy_dir unstamped-agy)
+{
+    printf '## Log\n\n'
+    printf -- '- 2026-12-01 — started: x · cost: codeo 1.1.0 · 3m · fable-5-2 5k in + 10k cached / 1k out%s\n' "$T"
+    printf -- '- 2026-12-01 — context map by agy · cost: agy gemini-4-neon-high 20k in + 0 cached / 2k out (1k thinking, 1m04s, 2 runs)\n'
+} >"$d/init.md"
+out=$(run 244 --dir "$d" --json)
+assert_eq "agyLines" 1 "$(jq .steps.init.agyLines <<<"$out")"
+assert_eq "tokens include the unstamped agy line" 38000 "$(jq .steps.init.tokens <<<"$out")"
+d=$(agy_dir unstamped-claude)
+{
+    printf '## Log\n\n'
+    printf -- '- 2026-12-01 — started: x · cost: codeo 1.1.0 · 3m · fable-5-2 5k in + 10k cached / 1k out%s\n' "$T"
+    printf -- '- 2026-12-01 — other · cost: fable-5-2 5k in + 0 cached / 1k out\n'
+} >"$d/init.md"
+out=$(run 244 --dir "$d" --json)
+assert_eq "unstamped claude line adds nothing" 16000 "$(jq .steps.init.tokens <<<"$out")"
+assert_eq "no agyLines" null "$(jq .steps.init.agyLines <<<"$out")"
+
 case_desc=clock_run_footnote_wording
 got=$(run 244 --dir "$scratch_root/map-agy")
 assert_eq "new wording" '1 Log line(s) had no clock and are not counted, except the agy tokens on 1 of them.' "$(tail -n1 <<<"$got")"

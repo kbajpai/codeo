@@ -540,7 +540,7 @@ hand-off, and `## Log`.
 
 **The log carries the cost.** Every invocation appends one line to `## Log` in its own dossier,
 ending with ` · cost: ` and the output of `bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" <your-step>`
-— wall time since this invocation began and tokens per model, subagents and agy runs included. Model tiers are a
+— wall time since this invocation began and tokens per model, subagents included. Model tiers are a
 guess until a few issues' worth of these lines say where the time and the money actually go; a line
 without it is a data point lost. If the script cannot find the invocation (a resumed session), pass
 `--since <ISO-8601>`; if it cannot run at all, write `cost: unavailable` and why, never an estimate.

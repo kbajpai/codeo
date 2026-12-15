@@ -140,6 +140,7 @@ if [[ ${1:-} == run ]]; then
             [[ $seg =~ $re_tok ]] || continue
             label=${seg%%"${BASH_REMATCH[0]}"*}
             label=${label% }
+            label=${label#cost: }   # the first segment of the cost part has no stamp before it when the plugin version is unstampable
             seg_tok=0
             while [[ $seg =~ $re_tok ]]; do
                 a=$(num "${BASH_REMATCH[1]}") b=$(num "${BASH_REMATCH[2]}") c=$(num "${BASH_REMATCH[3]}")

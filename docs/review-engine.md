@@ -208,8 +208,8 @@ Every successful `review.sh run`, at any review point, appends one JSON line to 
 | `ts` | When the run finished, in UTC |
 | `point` | The review point (`plan`, `qc`, `map`, `tests`, `wiki` and the like) |
 | `session` | `CLAUDE_CODE_SESSION_ID`, empty when unset |
-| `model` | agy's own `.model`, else `review.agy.model`, else empty |
-| `duration_seconds`, `num_turns` | As agy printed them |
+| `model` | agy's own `.model`, else `review.agy.model`, else empty. The record keeps it as given; a row label shows it with characters outside `[A-Za-z0-9._:/-]` turned into `_`, at most 64 characters |
+| `duration_seconds`, `num_turns` | Numbers: as agy printed them when they are numbers, else 0 |
 | `usage` | agy's `usage` object as it printed it |
 
 `review.sh run`'s stdout and exit codes are as they are without the record. A record that cannot be written (not a repository, a directory that cannot be created or written) gives one line on stderr, `codeo: agy run not recorded: <why>`, and changes neither the output nor the exit code. A run that failed, timed out or answered unusably records nothing. There is no money in a record, and agy's seconds are not moved out of the clock's Tools bucket.
