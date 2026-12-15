@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2, after the send-back from `qc.md` round 1 (two plan findings, F1 and F2, and a list of smaller ones). Round 1's plan and outcome stand as written. Q12-Q14 below ask how to settle F1, how to word F2, and which of the smaller findings this round takes; they are open. Nothing is drafted until they are answered.
+Round 2, after the send-back from `qc.md` round 1. Q12-Q14 are answered, the round-2 plan is approved and written to `docs/plans/2026-12-15-home-container-single-home-405-round-2.md` (unstaged, for your review), and the footprint covers the whole branch with `beside #417` and `beside #427` recorded. Nothing is open; the next step is `/codeo:implement`.
 
 ## Questions
 
@@ -183,15 +183,6 @@ Proceed and coordinate. #405's edits (`## During a workflow` and `host-command-g
 - 2026-12-14 — Decided without asking, because the issue or the code settles them: the Ready gate applies in both paths (host clone and home container), so the `Backlog` promotion and its `--from backlog` call are removed outright; `codeo done` proves and records in the home (`cleanup.sh prove`, `cleanup.sh record`, `intake.sh commit cleanup`) and removes on the host or the pool host, as it does now; a home container whose `claude` is signed out stops `go` at `init` with a line naming `codeo shell home`; `codeo list` (#383), `codeo open` (#379) and sign-in persistence (#358) stay out.
 - 2026-12-14 — Other workflows in flight (`inflight.sh --except 405`): #391 `feat/391-close-pin-check-image-verification` (the pin-check and image-verification gaps left by #344), #417 `fix/417-fix-codeo-doctor-bugs-claude` and #427 `fix/427-fix-red-macos-ci-job`, all kbajpai's and at init or plan. None has a footprint or a changed file, so there is nothing to compare, which is not the same as touching nothing. An earlier note here said #391 concerned `/codeo:close`; that was a misreading of its branch name, and the engineer corrected it.
 
-### Footprint
-
-```
-files:      .devcontainer/codeo, .devcontainer/codeo-container.sh, .devcontainer/codeo.1, .devcontainer/scripts/home-launch.sh, .devcontainer/README.md, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo.1, templates/containers/.codeo/overlays/close.md, templates/containers/.codeo/overlays/init.md, templates/containers.manifest, .codeo/overlays/close.md, .codeo/overlays/init.md, lib/issue-start.md, docs/quickstart.md, docs/first-workflow.md, docs/home-checkout.md, docs/setting-up.md, docs/troubleshooting.md, docs/plans/2026-12-14-home-container-single-home-405.md, changelog.d/405.md, tests/cmd-mode.test.sh, tests/home-launch.test.sh, tests/codeo-command-go-done-serve.test.sh, tests/codeo-command.test.sh, tests/codeo-help.test.sh, tests/close-removal.test.sh, tests/init-overlay.test.sh, tests/quickstart.test.sh, tests/issue-start.test.sh, tests/readme.test.sh, tests/fixtures/codeo-command-lib.sh, docs/plans/2026-12-15-home-container-single-home-405-round-2.md, tests/codeo-command-go-done-serve.test.sh, tests/issue-start.test.sh, tests/readme.test.sh, tests/codeo-help.test.sh, tests/quickstart.test.sh
-wiki:       none
-exclusive:  none
-sequenced:  beside #417 — docs/troubleshooting.md and tests/readme.test.sh are in both footprints, edits in disjoint sections (Q10, Q11); beside #427 — tests/cmd-mode.test.sh is in both footprints (Q1)
-```
-
 ## Outcome
 
 | | |
@@ -215,6 +206,40 @@ sequenced:  beside #417 — docs/troubleshooting.md and tests/readme.test.sh are
 **Left out, for later.** `/codeo:cleanup`'s removal command (`codeo rm {N}` in `.codeo/overlays/cleanup.md`) records nothing in the ledger either; changing it touches `tests/cleanup-skill.test.sh` (the `skill` exclusive resource), so it is listed under "Not in this plan" and not filed yet, on the engineer's say-so.
 
 
+### Round 2
+
+2026-12-15
+(send-back from qc.md round 1)
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-15-home-container-single-home-405-round-2.md` (unstaged, awaiting the engineer's commit) |
+| Shape | a plan under `docs/plans/` of six tasks that corrects round 1; round 1's plan and Global Constraints still bind |
+| Approved | 2026-12-15 |
+
+**Decisions.**
+- *F1 (qc round 1, blocking, the plan's).* The refusal stays: when a pool is configured and a host did not answer, `codeo issue` refuses, because a second container here could duplicate the one on that host. `go` says so instead of promising a fallback: its `container` line names the host the lookup printed and `codeo serve remove <name>` (not `codeo serve hosts`, which only lists), and every page and help text describes the fallback as "no service, or no pool host left unanswered" (Q12 a).
+- *F2 (blocking, the plan's).* No page says `go` "needs only the codeo command and Docker": `lib/issue-start.md`, `docs/first-workflow.md`, `docs/home-checkout.md`, the quick start and the README say it needs no host clone and no host `claude`, linking the quick start's prerequisites; the pinned needle in `tests/issue-start.test.sh` changes with it (Q13 a).
+- *F3 (blocking, `/codeo:implement`'s).* `docs/setting-up.md` states the code's home order: `CODEO_HOME_CLONE`, then the container, then the current directory.
+- *Smaller findings taken (Q14 a).* F5 (the `jq` parenthetical holds only for a clone home), F6 (a home whose clone has no `home-launch.sh` starts locally, with one stderr note), F8 (`host:` is the pool host's name, the single-host service's address, or `local`; documentation only), F9 (help and man gaps for `done`, `go` and `issue`), F10 in part (a `go` test with the current directory as the home, one with a host that has no `claude` while the home has one), F12 (the README's container example is `codeo-<owner>-<N>`).
+
+**Options rejected.** Always skipping the pool lookup in `go`'s fallback, which risks a duplicate when the chosen host died mid-start (Q12 b); skipping it only after a new "nothing started" exit status from `home-launch.sh` (Q12 c); listing the host's tools in every page, which goes stale (Q13 b); taking only the blocking findings, or every finding (Q14 b, c).
+
+**Documentation the plan changes.** `lib/issue-start.md`, `docs/first-workflow.md`, `docs/home-checkout.md`, `docs/quickstart.md`, `docs/setting-up.md`, `docs/troubleshooting.md`, `.devcontainer/README.md`, the man page and `codeo help`. No wiki module is configured.
+
+**Intake questions resolved here.** None.
+
+**Left out, for later.** F4 (load-dependent failures in `cmd-mode` and `wiki-fingerprint`, which pass alone; `/codeo:qc` re-runs the suite), F7 (pool-start progress is hidden while `go` captures it), F11 (the close overlay's manual `docker rm -f codeo-<N>` name, and `codeo done` refusing while the branch still exists on origin), and `.codeo/overlays/cleanup.md`'s `codeo rm {N}`; none is filed yet.
+
+### Footprint
+
+```
+files:      .devcontainer/codeo, .devcontainer/codeo-container.sh, .devcontainer/codeo.1, .devcontainer/scripts/home-launch.sh, .devcontainer/README.md, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo.1, templates/containers/.codeo/overlays/close.md, templates/containers/.codeo/overlays/init.md, templates/containers.manifest, .codeo/overlays/close.md, .codeo/overlays/init.md, lib/issue-start.md, docs/quickstart.md, docs/first-workflow.md, docs/home-checkout.md, docs/setting-up.md, docs/troubleshooting.md, docs/plans/2026-12-14-home-container-single-home-405.md, changelog.d/405.md, tests/cmd-mode.test.sh, tests/home-launch.test.sh, tests/codeo-command-go-done-serve.test.sh, tests/codeo-command.test.sh, tests/codeo-help.test.sh, tests/close-removal.test.sh, tests/init-overlay.test.sh, tests/quickstart.test.sh, tests/issue-start.test.sh, tests/readme.test.sh, tests/fixtures/codeo-command-lib.sh, docs/plans/2026-12-15-home-container-single-home-405-round-2.md, tests/codeo-command-go-done-serve.test.sh, tests/issue-start.test.sh, tests/readme.test.sh, tests/codeo-help.test.sh, tests/quickstart.test.sh
+wiki:       none
+exclusive:  none
+sequenced:  beside #417 — docs/troubleshooting.md and tests/readme.test.sh are in both footprints, edits in disjoint sections (Q10, Q11); beside #427 — tests/cmd-mode.test.sh is in both footprints (Q1)
+```
+
 ## Log
 
 - 2026-12-14 — Q1-Q9 raised · cost: codeo 1.1.1 · 3m · fable-5-2 141k in + 1.7M cached / 15k out · time: model 2m43s · tools 0m09s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m52s · on linux-x86_64
@@ -222,3 +247,4 @@ sequenced:  beside #417 — docs/troubleshooting.md and tests/readme.test.sh are
 - 2026-12-14 — plan approved and written to docs/plans/2026-12-14-home-container-single-home-405.md; Q10-Q11 raised (overlap with #417) · cost: codeo 1.1.1 · 106m · fable-5-2 147k in + 1.9M cached / 16k out · sonnet-5-5 431k in + 3.2M cached / 42k out · time: model 8m50s · tools 0m32s · network 0m00s · engineer 96m10s · idle 0m00s · wall 105m32s · on linux-x86_64
 - 2026-12-14 — planned: docs/plans/2026-12-14-home-container-single-home-405.md; Q10-Q11 answered (beside #417); no issue filed; engineering skills unavailable, structure applied directly · cost: codeo 1.1.1 · 115m · fable-5-2 147k in + 1.9M cached / 16k out · sonnet-5-5 435k in + 3.9M cached / 46k out · time: model 9m30s · tools 0m39s · network 0m00s · engineer 104m37s · idle 0m00s · wall 114m46s · on linux-x86_64
 - 2026-12-15 — round 2 (send-back from qc.md round 1): Q12-Q14 raised · cost: codeo 1.1.1 · 1m · fable-5-2 292k in + 634k cached / 7k out · time: model 1m08s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m12s · on linux-x86_64
+- 2026-12-15 — planned round 2: docs/plans/2026-12-15-home-container-single-home-405-round-2.md; Q12-Q14 answered (a); overlaps with #417 and #427 stay beside; no issue filed; engineering skills unavailable, structure applied directly · cost: codeo 1.1.1 · 15m · fable-5-2 296k in + 1.3M cached / 8k out · sonnet-5-5 60k in + 5.9M cached / 23k out · time: model 4m09s · tools 0m35s · network 0m00s · engineer 10m51s · idle 0m00s · wall 15m35s · on linux-x86_64
