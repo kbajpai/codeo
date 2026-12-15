@@ -4,7 +4,7 @@
 # for the launchers to store in the host's home directory. Bash 3.2 and macOS portable; reads
 # local commands and files only, never a network service, and never evals or sources anything.
 #
-#   codeo-host.sh capture --name <container> --image <image> --source host-command|sandbox
+#   codeo-host.sh capture --name <container> --image <image> --source host-command|sandbox|host
 #                         [--late] [--engine <text>]
 #
 # Prints the record on stdout and exits 0 whatever the host can or cannot tell. A fact it cannot
@@ -17,7 +17,7 @@ set -uo pipefail
 
 usage() {
     {
-        echo 'usage: codeo-host.sh capture --name <container> --image <image> --source host-command|sandbox [--late] [--engine <text>]'
+        echo 'usage: codeo-host.sh capture --name <container> --image <image> --source host-command|sandbox|host [--late] [--engine <text>]'
         echo "Try 'codeo-host.sh --help' for more information."
     } >&2
     exit 2
@@ -30,7 +30,7 @@ NAME
   codeo-host.sh - print a record of the machine that runs the containers
 
 SYNOPSIS
-  codeo-host.sh capture --name <container> --image <image> --source host-command|sandbox
+  codeo-host.sh capture --name <container> --image <image> --source host-command|sandbox|host
                 [--late] [--engine <text>]
 
 DESCRIPTION
@@ -48,9 +48,10 @@ DESCRIPTION
   An option value that is -h or --help is not taken as a value: it prints this help.
 
 OPTIONS
-  --name <container>   the name of the container or sandbox the record belongs to (required)
-  --image <image>      the image it runs (required)
-  --source <source>    who asks: host-command or sandbox (required)
+  --name <container>   the name of the container or sandbox the record belongs to (required, unless --source host)
+  --image <image>      the image it runs (required, unless --source host)
+  --source <source>    who asks: host-command, sandbox or host (required); host prints a live record
+                       with no container or image, so --name and --image are optional and --late is refused
   --late               mark a record written after the container already existed (after_creation=yes)
   --engine <text>      the container engine to record, instead of asking Docker (the sandbox launcher
                        passes sbx and its version)
@@ -453,8 +454,7 @@ capture() {
             *) usage ;;
         esac
     done
-    [[ -n $got_name && -n $got_image ]] || usage
-    case $source in host-command|sandbox) ;; *) usage ;; esac
+    case $source in host-command|sandbox) [[ -n $got_name && -n $got_image ]] || usage ;; host) [[ -z $late ]] || usage ;; *) usage ;; esac
     [[ -n $have_engine ]] || engine=
 
     local now
@@ -465,8 +465,8 @@ capture() {
     printf 'source=%s\n' "$source"
     [[ -z $late ]] || echo 'after_creation=yes'
     name=$(clean "$name"); image=$(clean "$image")
-    printf 'container=%s\n' "${name:-unknown: not given}"
-    printf 'image=%s\n' "${image:-unknown: not given}"
+    if [[ $source != host || -n $got_name ]]; then printf 'container=%s\n' "${name:-unknown: not given}"; fi
+    if [[ $source != host || -n $got_image ]]; then printf 'image=%s\n' "${image:-unknown: not given}"; fi
     fact_name
     fact_user
     fact_os
