@@ -325,9 +325,12 @@ check_instructions() {
         fi
         [[ $in_section -eq 0 ]] || continue
         [[ $line =~ ^[[:space:]]*# ]] && continue
+        # Docker joins a line ending in a backslash and trailing blanks, and drops a blank line inside a continuation.
+        [[ -n $instr && ! $line =~ [^[:space:]] ]] && continue
         [[ -n $instr ]] || start=$n
-        if [[ $line == *\\ ]]; then
-            instr+="${line%\\} "
+        if [[ $line =~ \\[[:space:]]*$ ]]; then
+            line=${line%\\*}
+            instr+="$line "
         else
             instr+="$line"
             flush

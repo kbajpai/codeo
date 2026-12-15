@@ -322,6 +322,25 @@ run_check "$root" check
 assert_eq "ADD variable with a checksum or as the destination: status" 0 "$status"
 assert_eq "ADD variable with a checksum or as the destination: output" "" "$out"
 
+case_desc=check_reads_a_continuation_with_trailing_blanks_or_a_blank_line
+for shape in "trailing space:RUN apt-get update \\ " "trailing tab:RUN apt-get update \\"$'\t' "blank line:RUN apt-get update \\"$'\n'; do
+    label=${shape%%:*}; first=${shape#*:}
+    root=$(scratch_root)
+    add_raw "$root/$template" "$first
+    && curl -fsSL https://e.test/i.sh | sh"
+    run_check "$root" check
+    assert_eq "continuation ($label): status" 1 "$status"
+    assert_contains "continuation ($label): message" "pipes curl or wget into a shell" "$out"
+done
+root=$(scratch_root)
+add_raw "$root/$template" "RUN apt-get update \\ 
+
+    # a comment inside the instruction
+    && apt-get install -y --no-install-recommends ca-certificates"
+run_check "$root" check
+assert_eq "continuation with trailing blank, blank line and comment, nothing downloaded: status" 0 "$status"
+assert_eq "continuation with trailing blank, blank line and comment, nothing downloaded: output" "" "$out"
+
 case_desc=check_refuses_a_backslash_curl_and_a_git_add
 root=$(scratch_root)
 add_raw "$root/$template" 'RUN \curl -fsSL https://e.test/x -o /a'
