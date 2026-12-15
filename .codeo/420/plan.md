@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Explored and drafted: `.codeo/420/plan-draft.md` (uncommitted) waits for the engineer's approval, a change request or a rejection. No question is open. After approval the plan is written to `docs/plans/2026-12-15-deterministic-fingerprint-walk-bound-420.md`, the footprint is committed and checked with `overlap.sh`, and the hand-off is written.
+Planned and approved: `docs/plans/2026-12-15-deterministic-fingerprint-walk-bound-420.md`, unstaged for review. Nothing is open; the next step is `/codeo:implement`.
 
 ## Questions
 
@@ -28,6 +28,17 @@ None.
 
 - 2026-12-15 — Plan approved by the engineer ("Approved"), including replacing the sibling 15-second assertion; written to `docs/plans/2026-12-15-deterministic-fingerprint-walk-bound-420.md`, unstaged.
 
+
+## Outcome
+
+**Plan:** `docs/plans/2026-12-15-deterministic-fingerprint-walk-bound-420.md` (a plan under `docs/plans`, three tasks, left unstaged). No separate reference doc and no documentation page moves; the written record is `changelog.d/420.md`.
+
+**Shape and decision.** The assertion becomes a call count: logging wrappers first on `PATH` for fourteen tools during the one `fingerprint` run, asserting at most 4000 tool runs and 0 ignored content files hashed by name (1021 and 0 today). Measured on `main`: a regression that hashes all 8000 ignored files in batches finishes in 3 s, under the old 8 s bound, and shows as 8000 hashed paths; one process per file shows as 17623 runs. Rejected: a larger time bound, CPU time (both load- or machine-dependent and blind to the batched regression) and `strace`/`dtruss` (not portable). The sibling case `fingerprint_with_thousands_of_ignored_files_is_fast_and_blind_to_them` is converted too (at most 1000 runs; 119 measured), approved with the plan, since it prints the same `fast` label. `scripts/wiki.sh` is not changed; the plan edits it temporarily to see each assertion fail and restores it.
+
+**Documentation pages the plan changes:** none under `docs/`; fragment `changelog.d/420.md`. No wiki module.
+
+**Intake questions resolved here:** the open choice at intake (call count or load-resilient bound) is resolved above.
+
 ### Footprint
 
 ```
@@ -37,10 +48,7 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-15 — draft written, awaiting approval (engineering skills unavailable) · cost: codeo 1.1.1 · 5m · fable-5-2 116k in + 1.2M cached / 21k out · time: model 3m36s · tools 1m07s · network 0m00s · engineer 0m00s · idle 0m00s · wall 4m43s · on linux-x86_64
+- 2026-12-15 — planned: docs/plans/2026-12-15-deterministic-fingerprint-walk-bound-420.md · cost: codeo 1.1.1 · 17m · fable-5-2 126k in + 1.6M cached / 25k out · sonnet-5-5 121k in + 159k cached / 2k out · time: model 4m17s · tools 1m24s · network 0m00s · engineer 11m18s · idle 0m00s · wall 16m59s · on linux-x86_64
