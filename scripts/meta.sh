@@ -57,7 +57,8 @@ DESCRIPTION
   Print the host record (the machine, its OS, architecture, CPUs, memory, container engine and network)
   as a Markdown table `| Fact | Value | Likely stale |`, one row per fact, with a closing line saying the
   record is a snapshot. A fact the record lacks reads "unknown: not recorded"; the stale column holds a
-  warning mark on Host OS, Engine, LAN IP and Wi-Fi, the facts most likely to have changed. A record
+  warning mark on Host OS, Engine, LAN IP and Wi-Fi, the facts most likely to have changed, and the mark
+  appears only on a real value, never on "none" or "unknown: ...". A record
   written after the container was created says so. CRLF line endings are tolerated.
 
   Without a readable record in a container or sandbox it prints one "No host record: ..." line, worded by
@@ -65,7 +66,7 @@ DESCRIPTION
   table. With none of those (a host checkout) it prints the facts of this machine read now: the host
   table, then a checkout table. It only reads files, plus that one host script (CODEO_HOST, capture
   --source host) on a host checkout: it needs no git repository, lock or network, and never evals or
-  sources the record.
+  sources the record. A record that exists but cannot be read prints one line and no live table.
 
   -h or --help among the arguments, before any --, prints this help and reads no record. After a --, an
   argument that begins with - is a usage error.
@@ -87,6 +88,8 @@ ENVIRONMENT
   CODEO_NOW            the current time in epoch seconds, for the age after Captured (default: the clock)
   CODEO_CGROUP         the cgroup mount read for the live Memory limit and CPU limit rows (default /sys/fs/cgroup)
   CODEO_HOST           the host-record script run on a host checkout (default <plugin>/.devcontainer/codeo-host.sh)
+  CODEO_SERVE_HOME     the serve home that script reads serve.conf under; on a host checkout, when this and
+                       CODEO_HOME are unset, it is ~/<codename> from the project's config
 
 EXAMPLES
   meta.sh
@@ -321,17 +324,30 @@ render_live() {
 tmp=
 trap '[[ -z ${tmp:-} ]] || rm -f "$tmp"' EXIT
 render_host_checkout() {
-    local host_script=${CODEO_HOST:-$plugin_root/.devcontainer/codeo-host.sh} ok=
-    echo 'No host record: no record, sandbox marker, /.dockerenv or /run/.containerenv was found here, so this is a host checkout; the facts below were read from this machine now.'
+    local host_script=${CODEO_HOST:-$plugin_root/.devcontainer/codeo-host.sh} ok= codename= serve_home=
+    echo 'No host record: no record, sandbox marker, /.dockerenv or /run/.containerenv was found here, so this is a host checkout; the facts below were read from this machine now. A sandbox whose start script has not run looks the same: run codeo issue <N> --sandbox on the host to write its record.'
     echo
+    # The plugin's own codeo-host.sh is unrendered, so the project's serve home comes from its codename.
+    if [[ -z ${CODEO_SERVE_HOME:-} && -z ${CODEO_HOME:-} ]]; then
+        codename=$(bash "$plugin_root/scripts/config.sh" get .codename 2>/dev/null) || codename=
+        codename=${codename%%$'\n'*}
+        if [[ $codename =~ ^[a-z][a-z0-9-]*$ ]]; then serve_home="${HOME:-}/$codename"; else serve_home=; fi
+    fi
     tmp=$(mktemp 2>/dev/null) || tmp=
-    if [[ -n $tmp && -f $host_script && -r $host_script ]] \
-        && bash "$host_script" capture --source host < /dev/null > "$tmp" 2>/dev/null && [[ -s $tmp ]]; then ok=1; fi
+    if [[ -n $tmp && -f $host_script && -r $host_script ]]; then
+        if [[ -n $serve_home ]]; then
+            CODEO_SERVE_HOME=$serve_home bash "$host_script" capture --source host < /dev/null > "$tmp" 2>/dev/null && [[ -s $tmp ]] && ok=1
+        else
+            bash "$host_script" capture --source host < /dev/null > "$tmp" 2>/dev/null && [[ -s $tmp ]] && ok=1
+        fi
+    fi
     if [[ -n $ok ]]; then
         parse_record "$tmp"
         echo 'This host, now'
         echo
         render_host_table
+    elif [[ -z $tmp ]]; then
+        echo 'Host facts unavailable: no temporary file could be created.'
     else
         echo "Host facts unavailable: $host_script was not found, did not run or printed nothing."
     fi

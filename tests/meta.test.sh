@@ -19,7 +19,7 @@ mirror="$scratch/system"
 system_mirror "$mirror"
 mkdir -p "$scratch/home" "$scratch/work"
 export HOME="$scratch/home"
-unset CODEO_HOST_RECORD
+unset CODEO_HOST_RECORD CODEO_SERVE_HOME CODEO_HOME
 # No case reads the real cgroup of the machine running it: the default is an empty directory.
 mkdir -p "$scratch/cg-empty"
 export CODEO_CGROUP="$scratch/cg-empty"
@@ -28,6 +28,7 @@ export CODEO_CGROUP="$scratch/cg-empty"
 cat > "$scratch/host-stub.sh" <<STUB
 #!/usr/bin/env bash
 echo "\$*" >> "$scratch/host-calls"
+echo "CODEO_SERVE_HOME=\${CODEO_SERVE_HOME-<unset>} CODEO_HOME=\${CODEO_HOME-<unset>}" >> "$scratch/serve-calls"
 cat <<'REC'
 # codeo host record
 captured=2026-12-15T08:00:00Z
@@ -361,7 +362,7 @@ no_record_in_a_container_still_names_shell_home_rebuild() {
 
 no_record_on_the_host_says_not_a_container() {
     run "$scratch/absent"
-    has 'No host record: no record, sandbox marker, /.dockerenv or /run/.containerenv was found here, so this is a host checkout; the facts below were read from this machine now.'
+    has 'No host record: no record, sandbox marker, /.dockerenv or /run/.containerenv was found here, so this is a host checkout; the facts below were read from this machine now. A sandbox whose start script has not run looks the same: run codeo issue <N> --sandbox on the host to write its record.'
     not_has 'does not look like a codeo container'
     has 'This host, now'
     has 'This checkout, now'
@@ -643,7 +644,7 @@ live_failing_helpers_never_break_the_script() {
 host_run() {
     out=$(cd "${live_cwd:-$scratch/work}" && env CODEO_NOW="$now_epoch" CODEO_DOCKERENV="$scratch/none" CODEO_CONTAINERENV="$scratch/none" CODEO_SANDBOX_MARK="$scratch/no-sandbox-mark" CODEO_HOST="${1:-$scratch/host-stub.sh}" bash "$script" "$scratch/absent" 2>"$scratch/host-err")
 }
-host_note='No host record: no record, sandbox marker, /.dockerenv or /run/.containerenv was found here, so this is a host checkout; the facts below were read from this machine now.'
+host_note='No host record: no record, sandbox marker, /.dockerenv or /run/.containerenv was found here, so this is a host checkout; the facts below were read from this machine now. A sandbox whose start script has not run looks the same: run codeo issue <N> --sandbox on the host to write its record.'
 
 host_checkout_prints_local_facts() {
     local want_out d=$scratch/repos/odd
@@ -732,8 +733,67 @@ host_checkout_with_an_unwritable_tmpdir() {
     out=$(cd "$scratch/work" && env TMPDIR="$scratch/no-such-tmp" CODEO_DOCKERENV="$scratch/none" CODEO_CONTAINERENV="$scratch/none" CODEO_SANDBOX_MARK="$scratch/no-sandbox-mark" CODEO_HOST="$scratch/host-stub.sh" bash "$script" "$scratch/absent" 2>"$scratch/host-err") || st=$?
     [[ $st -eq 0 ]] || fail "status $st"
     [[ ! -s $scratch/host-err ]] || fail "stderr: $(cat "$scratch/host-err")"
-    has "Host facts unavailable: $scratch/host-stub.sh was not found, did not run or printed nothing."
+    has 'Host facts unavailable: no temporary file could be created.'
+    not_has "$scratch/host-stub.sh"
     has 'This checkout, now'
+}
+
+# serve_repo <dir> [codename]: a scratch repository whose config holds the given codename (or none).
+serve_repo() {
+    git_repo "$1" main
+    mkdir -p "$1/.codeo"
+    printf '{"schema":1%s}\n' "${2:+,\"codename\":\"$2\"}" > "$1/.codeo/config.json"
+}
+# serve_seen [env...]: run in $live_cwd with the extra env; the stub's last CODEO_SERVE_HOME / CODEO_HOME line.
+serve_seen() {
+    : > "$scratch/serve-calls"
+    (cd "$live_cwd" && env "$@" CODEO_DOCKERENV="$scratch/none" CODEO_CONTAINERENV="$scratch/none" CODEO_SANDBOX_MARK="$scratch/no-sandbox-mark" CODEO_HOST="$scratch/host-stub.sh" bash "$script" "$scratch/absent" >/dev/null 2>&1)
+    tail -n1 "$scratch/serve-calls"
+}
+
+host_checkout_passes_the_project_serve_home() {
+    local d=$scratch/repos/shop got
+    serve_repo "$d" shop
+    live_cwd=$d; got=$(serve_seen A=1); unset live_cwd
+    [[ $got == "CODEO_SERVE_HOME=$HOME/shop CODEO_HOME=<unset>" ]] || fail "got: $got"
+}
+
+host_checkout_keeps_a_given_serve_home() {
+    local d=$scratch/repos/shop2 got
+    serve_repo "$d" shop
+    live_cwd=$d
+    got=$(serve_seen CODEO_SERVE_HOME=/given/serve)
+    [[ $got == 'CODEO_SERVE_HOME=/given/serve CODEO_HOME=<unset>' ]] || fail "serve home: $got"
+    got=$(serve_seen CODEO_HOME=/given/home)
+    [[ $got == 'CODEO_SERVE_HOME=<unset> CODEO_HOME=/given/home' ]] || fail "home: $got"
+    unset live_cwd
+}
+
+host_checkout_without_a_codename_passes_nothing() {
+    local d=$scratch/repos/nocode got
+    live_cwd=$scratch/work; got=$(serve_seen A=1)
+    [[ $got == 'CODEO_SERVE_HOME=<unset> CODEO_HOME=<unset>' ]] || fail "no config: $got"
+    serve_repo "$d"
+    live_cwd=$d; got=$(serve_seen A=1)
+    [[ $got == 'CODEO_SERVE_HOME=<unset> CODEO_HOME=<unset>' ]] || fail "no codename: $got"
+    serve_repo "$d" '../x'
+    got=$(serve_seen A=1)
+    [[ $got == 'CODEO_SERVE_HOME=<unset> CODEO_HOME=<unset>' ]] || fail "invalid codename: $got"
+    unset live_cwd
+}
+
+host_checkout_names_the_sandbox_pointer() {
+    host_run
+    grep -qF 'A sandbox whose start script has not run looks the same' <<<"$out" || fail "no sandbox sentence: $out"
+    grep -qF 'codeo issue <N> --sandbox' <<<"$out" || fail "no recovery pointer: $out"
+    grep -qF 'so this is a host checkout' <<<"$out" || fail "host checkout text lost: $out"
+}
+
+help_text_matches_the_marks_and_the_unreadable_record() {
+    run -h
+    grep -qF 'only on a real value' <<<"$out" || fail "no real-value wording"
+    grep -qF 'one line and no live table' <<<"$out" || fail "no unreadable-record wording"
+    grep -qF 'CODEO_SERVE_HOME' <<<"$out" || fail "no CODEO_SERVE_HOME"
 }
 
 host_mode_never_runs_when_a_record_exists() {
@@ -809,6 +869,8 @@ cases=(prints_every_fact_and_the_capture_time output_is_unchanged_by_the_restruc
     host_checkout_prints_local_facts host_checkout_without_the_script host_checkout_with_a_silent_script host_checkout_with_a_failing_script
     host_values_are_escaped host_values_escape_backslashes host_checkout_with_an_unwritable_tmpdir host_mode_never_runs_when_a_record_exists container_without_a_record_never_runs_the_script
     host_table_has_exactly_the_host_rows host_checkout_real_script
+    host_checkout_passes_the_project_serve_home host_checkout_keeps_a_given_serve_home host_checkout_without_a_codename_passes_nothing
+    host_checkout_names_the_sandbox_pointer help_text_matches_the_marks_and_the_unreadable_record
     help_exits_zero_and_is_not_a_record bad_option_is_a_usage_error double_dash_ends_options two_paths_are_a_usage_error)
 for current in "${cases[@]}"; do "$current"; done
 
