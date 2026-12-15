@@ -12,7 +12,8 @@
 # -h or --help prints the help on stdout (exit 0).
 # --late marks a record written after the container already existed (after_creation=yes).
 # --engine replaces the Docker lookup (the sandbox launcher passes `sbx <version>`).
-# Seams: CODEO_OS_RELEASE (default /etc/os-release), CODEO_MEMINFO (default /proc/meminfo).
+# Seams: CODEO_OS_RELEASE (default /etc/os-release), CODEO_MEMINFO (default /proc/meminfo), CODEO_SERVE_HOME / CODEO_HOME
+# (where serve.conf lives, default ~/codeo).
 set -uo pipefail
 
 usage() {
@@ -65,6 +66,8 @@ EXIT STATUS
 ENVIRONMENT
   CODEO_OS_RELEASE  the file read for the OS name (default /etc/os-release)
   CODEO_MEMINFO     the file read for the memory size (default /proc/meminfo)
+  CODEO_SERVE_HOME  the directory holding serve.conf, read for pool_role and pool_name (default CODEO_HOME, else ~/codeo)
+  CODEO_HOME        the same directory when CODEO_SERVE_HOME is not set
 
 EXAMPLES
   codeo-host.sh capture --name issue-42 --image app-image --source host-command
@@ -168,6 +171,34 @@ fact_name() {
     if is_macos; then probe scutil --get ComputerName; fi
     [[ -n $val ]] || probe hostname
     emit host_name
+}
+
+# fact_pool: pool_role (controller, worker or none) and pool_name (the serve name, unnamed when a role has none, none exactly
+# when pool_role is none). A copy of machine_role in codeo-pool.sh, written for bash 3.2 and standing alone: keep it in step
+# with codeo-pool.sh. serve.conf is read with a line loop (never sourced), a trailing CR dropped, under CODEO_SERVE_HOME,
+# else CODEO_HOME, else $HOME/codeo. First match wins: role= controller or worker (any other value ignored); kind=installed
+# or a serve.known_hosts file is a controller; name=local is a controller; any other name= is a worker; else none.
+fact_pool() {
+    local home=${CODEO_SERVE_HOME:-${CODEO_HOME:-${HOME:-}/codeo}} conf key value role= kind= name= prole=none pname=none
+    conf=$home/serve.conf
+    if [[ -r $conf && -f $conf ]]; then
+        while IFS='=' read -r key value || [[ -n $key ]]; do
+            key=${key//$'\r'/}
+            value=$(clean "$value")
+            case $key in
+                role) if [[ -z $role && ( $value == controller || $value == worker ) ]]; then role=$value; fi ;;
+                kind) [[ -n $kind ]] || kind=$value ;;
+                name) [[ -n $name ]] || name=$value ;;
+            esac
+        done <"$conf"
+        if [[ -n $role ]]; then prole=$role
+        elif [[ $kind == installed || -e $home/serve.known_hosts ]]; then prole=controller
+        elif [[ $name == local ]]; then prole=controller
+        elif [[ -n $name ]]; then prole=worker
+        fi
+        if [[ $prole != none ]]; then pname=${name:-unnamed}; fi
+    fi
+    printf 'pool_role=%s\npool_name=%s\n' "$prole" "$pname"
 }
 
 fact_user() { probe id -un; emit host_user; }
@@ -468,6 +499,7 @@ capture() {
     if [[ $source != host || -n $got_name ]]; then printf 'container=%s\n' "${name:-unknown: not given}"; fi
     if [[ $source != host || -n $got_image ]]; then printf 'image=%s\n' "${image:-unknown: not given}"; fi
     fact_name
+    fact_pool
     fact_user
     fact_os
     fact_arch
