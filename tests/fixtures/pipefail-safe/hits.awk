@@ -15,11 +15,24 @@
 # `awk -f`/`sed -f` programs are not read; a quoted string with the word `exit` anywhere outside a one-level
 # `END { … }` block that stands alone (not the tail of an identifier) flags an `awk` consumer (`BEGIN { exit }` and `-v x=exit` included); `sed` with a delimiter other
 # than `/` in `s` or `y` is read as code; the text of a sed `a`, `i` or `c` command is left out of the `q` test; a `}` nested inside an `END` block can leave an `exit` visible.
+# Awk string literals are blanked before `exit` and `END` are looked for; sed `s` and `y` are read only at a command start (after `;`, `{`, `}`, `!`, an address or the start), then `/…/` addresses are removed; a `)` after `3q` closes a command substitution.
+function cut(b, re,    out, lead) {
+    out = ""
+    while (match(b, re)) {
+        lead = substr(b, RSTART, 1)
+        out = out substr(b, 1, RSTART - 1) (lead == "s" || lead == "y" ? "" : lead)
+        b = substr(b, RSTART + RLENGTH)
+    }
+    return out b
+}
 function marks(body,    b) {
     b = " " body
+    gsub(/"[^"]*"/, "\"\"", b)
     if (b ~ /exit/) { gsub(/[^A-Za-z0-9_]END[ \t]*\{[^}]*\}/, " ", b); if (b ~ /exit/) return " AWKEXIT_ " }
     b = body
-    gsub(/s\/[^\/]*\/[^\/]*\/[a-zA-Z]*/, "", b); gsub(/y\/[^\/]*\/[^\/]*\//, "", b); gsub(/\/[^\/]*\//, "", b)
+    b = cut(b, "(^|[;{}!0-9$,[:space:]])s/[^/]*/[^/]*/[a-zA-Z]*")
+    b = cut(b, "(^|[;{}!0-9$,[:space:]])y/[^/]*/[^/]*/")
+    gsub(/\/[^\/]*\//, "", b)
     gsub(/(^|[;{}0-9$,[:space:]])[aic]([ \t\\].*)?$/, "", b)
     if (b ~ /(^|[^A-Za-z0-9_])[0-9$]*[qQ][0-9]*[ \t]*(;|}|$)/) return " SEDQ_ "
     return " "
@@ -46,7 +59,7 @@ function early(seg,    t, k, n, w) {
     n = split(seg, t, /[ \t]+/)
     if (t[1] == "head") return only == "hard" ? 0 : 1
     if (t[1] ~ /^[gmn]?awk$/) return seg ~ /AWKEXIT_/
-    if (t[1] == "sed") { for (k = 2; k <= n; k++) if (t[k] ~ /^[0-9$]*[qQ][0-9]*$/) return 1; return seg ~ /SEDQ_/ }
+    if (t[1] == "sed") { for (k = 2; k <= n; k++) if (t[k] ~ /^[0-9$]*[qQ][0-9]*\)*$/) return 1; return seg ~ /SEDQ_/ }
     if (t[1] != "grep") return 0
     for (k = 2; k <= n; k++) {
         w = t[k]

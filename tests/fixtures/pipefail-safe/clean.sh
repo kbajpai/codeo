@@ -13,3 +13,5 @@ awk '{ exit }' file
 produce | awk '{ print }'
 produce | sed 'a q'
 produce | sed '1i q'
+produce | sed -n '/s/p;s/a/q/'
+produce | awk 'END { print "}"; exit }'
