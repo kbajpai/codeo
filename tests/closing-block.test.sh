@@ -22,10 +22,17 @@ for skill in "$root"/skills/*/SKILL.md; do
         fail "docs/skills.md still says $name adds nothing after its output"
 done
 
-for name in doctor setup; do
+for name in setup; do
     grep -qF 'Read the template with the Read tool, not with a Bash command.' "$root/skills/$name/SKILL.md" ||
         fail "skills/$name/SKILL.md does not tell the model to read the closing-block template with the Read tool"
 done
+
+# The doctor skill runs on a small model and writes the block out itself, so it must not send the model to read the template.
+doc_skill="$root/skills/doctor/SKILL.md"
+for label in '**Done:**' '**Next goal:**' '**Steps:**'; do
+    grep -qF -- "$label" "$doc_skill" || fail "skills/doctor/SKILL.md lacks the closing-block label $label"
+done
+! grep -qF 'Read the template' "$doc_skill" || fail "skills/doctor/SKILL.md still tells the model to read the template"
 
 [ "$status" -eq 0 ] && echo "all cases passed"
 exit "$status"
