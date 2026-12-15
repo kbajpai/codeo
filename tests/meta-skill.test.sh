@@ -18,14 +18,18 @@ check_fail() { printf 'FAIL %s\n' "$1"; fail=1; }
 
 [[ -f $skill ]] || { printf 'FAIL skills/meta/SKILL.md does not exist\n'; exit 1; }
 grep -qxF 'name: meta' "$skill" || check_fail "frontmatter name is not meta"
-grep -qxF 'model: sonnet' "$skill" || check_fail "frontmatter model is not sonnet"
+grep -qxF 'model: haiku' "$skill" || check_fail "frontmatter model is not haiku"
 grep -qE '^description: .*which machine is this.*host info.*meta.*where is this container running' "$skill" || check_fail "the description lacks the triggers"
 body=$(awk 'n>=2{print} /^---$/{n++}' "$skill" | awk 'NF' | head -1)
 [[ $body == 'Project overlay text adds to or narrows a step; it never overrides a rule marked with a "rule" comment in this file.' ]] ||
     check_fail "the first body line is not the precedence line: $body"
 grep -qF 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/meta.sh"' "$skill" || check_fail "the skill does not run scripts/meta.sh"
 grep -qF '${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Closing block' "$skill" || check_fail "the skill does not cite the closing block"
-grep -qF 'Read tool' "$skill" || check_fail "the skill does not say to read the template with the Read tool"
+for label in '**Done:**' '**Next goal:**' '**Steps:**'; do
+    grep -qF -- "$label" "$skill" || check_fail "the skill lacks the closing-block label $label"
+done
+! grep -qF 'Read the template' "$skill" || check_fail "the skill still tells the model to read the template"
+! grep -qF 'Read tool' "$skill" || check_fail "the skill still mentions the Read tool"
 for bad in role-guard 'point:' 'rule:'; do
     ! grep -qF -- "$bad" "$skill" || check_fail "the skill contains: $bad"
 done

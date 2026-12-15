@@ -27,12 +27,14 @@ for name in setup; do
         fail "skills/$name/SKILL.md does not tell the model to read the closing-block template with the Read tool"
 done
 
-# The doctor skill runs on a small model and writes the block out itself, so it must not send the model to read the template.
-doc_skill="$root/skills/doctor/SKILL.md"
-for label in '**Done:**' '**Next goal:**' '**Steps:**'; do
-    grep -qF -- "$label" "$doc_skill" || fail "skills/doctor/SKILL.md lacks the closing-block label $label"
+# The doctor and meta skills run on a small model and write the block out themselves, so they must not send the model to read the template.
+for name in doctor meta; do
+    wskill="$root/skills/$name/SKILL.md"
+    for label in '**Done:**' '**Next goal:**' '**Steps:**'; do
+        grep -qF -- "$label" "$wskill" || fail "skills/$name/SKILL.md lacks the closing-block label $label"
+    done
+    ! grep -qF 'Read the template' "$wskill" || fail "skills/$name/SKILL.md still tells the model to read the template"
 done
-! grep -qF 'Read the template' "$doc_skill" || fail "skills/doctor/SKILL.md still tells the model to read the template"
 
 [ "$status" -eq 0 ] && echo "all cases passed"
 exit "$status"
