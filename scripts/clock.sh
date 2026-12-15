@@ -284,13 +284,15 @@ if [[ ${1:-} == log || ${1:-} == table ]]; then
     echo '| Model | Input | Cached | Output | Total |'
     echo '|---|--:|--:|--:|--:|'
     # n is usage.sh's rounding: 14000 -> 14k, 1234567 -> 1.2M.
-    jq -r '
+    jq -r "$defs"'
         def n: if . >= 1e6 then "\(. / 1e5 | round / 10)M" elif . >= 1e3 then "\(. / 1e3 | round)k" else tostring end;
         (.tokens // []) as $t
-        | ($t | map(select(.scope == "main"))) + ($t | map(select(.scope == "subagents"))) + ($t | map(select(.scope == "all")))
+        | ($t | map(select(.scope == "main"))) + ($t | map(select(.scope == "subagents"))) + ($t | map(select(.scope == "agy"))) + ($t | map(select(.scope == "all")))
         | .[]
         | [ (.scope == "all" | tostring),
-            (if .scope == "all" then "-" elif .scope == "subagents" then "\(.model) (subagents)" else .model end),
+            (if .scope == "all" then "-" elif .scope == "subagents" then "\(.model) (subagents)"
+             elif .scope == "agy" then "\(.model) (\(.runs // 0) \(if (.runs // 0) == 1 then "run" else "runs" end), \((.duration // 0) | dur(true)))"
+             else .model end),
             (.input | n), (.cached | n), (.output | n), (.total | n) ] | @tsv' <<<"$snap" |
         while IFS=$'\t' read -r total label input cached output sum; do
             if [[ $total == true ]]; then
@@ -497,6 +499,9 @@ end=${CODEO_CLOCK_NOW:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}
 # main one, and the subagents' lines go in separately as $sub, for the token rows alone.
 shopt -s nullglob
 subagents=("${transcript%.jsonl}"/subagents/*.jsonl)
+# shellcheck source=../lib/agy-runs.sh
+source "$plugin_lib/agy-runs.sh"
+agy_rows=$(codeo_agy_rows "$sid" "$since" "$end")
 jq -s -L "$(dirname "${BASH_SOURCE[0]}")/../lib" -f "$(dirname "${BASH_SOURCE[0]}")/../lib/clock.jq" \
     --arg skill "$skill" --arg since "$since" --arg end "$end" \
-    --slurpfile sub <(cat /dev/null ${subagents[@]+"${subagents[@]}"}) "$transcript"
+    --argjson agy "$agy_rows" --slurpfile sub <(cat /dev/null ${subagents[@]+"${subagents[@]}"}) "$transcript"

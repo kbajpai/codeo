@@ -129,6 +129,77 @@ for model in sonnet-5-5 opus-5-5; do
     assert_eq "usage.sh text for $model" "$model $want" "$(grep -oE "$model [0-9.]+[kM]? in \+ [0-9.]+[kM]? cached / [0-9.]+[kM]? out" <<<"$line")"
 done
 
+# --- agy rows: recorded review.sh runs join the snapshot's tokens -----------------------------------
+# Records are written by hand into a scratch repository's .git/codeo/agy-runs.jsonl; clock.sh snap runs inside it.
+agyrepo="$scratch_root/agyrepo"
+mkdir -p "$agyrepo"
+git -C "$agyrepo" init -q
+mkdir -p "$agyrepo/.git/codeo"
+agyfile="$agyrepo/.git/codeo/agy-runs.jsonl"
+agy_usage=$(jq -c .usage "$plugin_root/tests/fixtures/agy/ok-sample.json")
+# agy_record <session> <ts> <model> <duration> [usage-json]
+agy_record() {
+    jq -nc --arg s "$1" --arg t "$2" --arg m "$3" --argjson d "$4" --argjson u "${5:-$agy_usage}" \
+        '{ts:$t, point:"review", session:$s, model:$m, duration_seconds:$d, num_turns:1, usage:$u}' >>"$agyfile"
+}
+agy_snap() { (cd "$agyrepo" && snap_fixture "$1"); }
+
+: >"$agyfile"
+base_snap=$(agy_snap subagent)
+
+case_desc=clock_snap_agy_row
+agy_record sess-1 2026-01-01T00:00:30Z gemini-4-flash 11.8
+agy_record sess-1 2026-01-01T00:00:40Z gemini-4-neon-high 30.2
+agy_record sess-1 2026-01-01T00:00:50Z gemini-4-neon-high 33.8
+agy_snap_json=$(agy_snap subagent)
+assert_eq "flash row" '{"model":"agy gemini-4-flash","scope":"agy","input":9928,"cached":0,"output":982,"total":10910,"thinking":965,"duration":12,"runs":1}' "$(jq -c '.tokens[] | select(.model == "agy gemini-4-flash")' <<<"$agy_snap_json")"
+assert_eq "neon row" '{"model":"agy gemini-4-neon-high","scope":"agy","input":19856,"cached":0,"output":1964,"total":21820,"thinking":1930,"duration":64,"runs":2}' "$(jq -c '.tokens[] | select(.model == "agy gemini-4-neon-high")' <<<"$agy_snap_json")"
+assert_eq "no first field leaks" 0 "$(jq '[.tokens[] | select(has("first"))] | length' <<<"$agy_snap_json")"
+assert_eq "row order" 'main subagents agy agy all' "$(jq -r '[.tokens[].scope] | join(" ")' <<<"$agy_snap_json")"
+assert_eq "all row is Claude plus agy" '{"model":"all","scope":"all","input":33414,"cached":7000,"output":3658,"total":44072}' "$(jq -c '.tokens[] | select(.scope == "all")' <<<"$agy_snap_json")"
+
+case_desc=clock_snap_agy_buckets_still_sum_to_wall
+assert_eq "buckets equal the no-agy snapshot's" "$(jq -c '[.wall, .buckets, .unmeasured]' <<<"$base_snap")" "$(jq -c '[.wall, .buckets, .unmeasured]' <<<"$agy_snap_json")"
+assert_eq "sum" "$(jq .wall <<<"$agy_snap_json")" "$(jq '([.buckets[] | numbers] | add // 0) + ([.unmeasured[]?.seconds] | add // 0)' <<<"$agy_snap_json")"
+
+case_desc=clock_snap_no_agy_identical
+: >"$agyfile"
+assert_eq "empty record" "$(jq -S . <<<"$base_snap")" "$(jq -S . <<<"$(agy_snap subagent)")"
+rm -f "$agyfile"
+assert_eq "no record file" "$(jq -S . <<<"$base_snap")" "$(jq -S . <<<"$(agy_snap subagent)")"
+assert_eq "same as outside a repository" "$(jq -S . <<<"$base_snap")" "$(jq -S . <<<"$(cd "$scratch_root" && snap_fixture subagent)")"
+
+case_desc=clock_snap_agy_window_excludes_run_after_end_and_other_session
+: >"$agyfile"
+agy_record sess-1 2026-01-01T00:02:00Z gemini-4-flash 5
+agy_record sess-2 2026-01-01T00:00:30Z gemini-4-flash 5
+agy_record sess-1 2025-12-31T23:59:00Z gemini-4-flash 5
+assert_eq "no agy rows" "$(jq -S . <<<"$base_snap")" "$(jq -S . <<<"$(agy_snap subagent)")"
+
+case_desc=clock_table_agy_row
+: >"$agyfile"
+agy_record sess-1 2026-01-01T00:00:30Z gemini-4-flash 11.8
+agy_record sess-1 2026-01-01T00:00:40Z gemini-4-neon-high 30.2
+agy_record sess-1 2026-01-01T00:00:50Z gemini-4-neon-high 33.8
+agy_table=$(agy_snap subagent | "$clock" table -)
+assert_eq "singular" '| agy gemini-4-flash (1 run, 0m 12s) | 10k | 0 | 982 | 11k |' "$(grep 'gemini-4-flash' <<<"$agy_table")"
+assert_eq "plural" '| agy gemini-4-neon-high (2 runs, 1m 04s) | 20k | 0 | 2k | 22k |' "$(grep 'gemini-4-neon-high' <<<"$agy_table")"
+assert_eq "all models sums agy" '| **All models** | **33k** | **7k** | **4k** | **44k** |' "$(grep 'All models' <<<"$agy_table")"
+assert_eq "agy rows between the subagent row and All models" 'opus-5-5 (subagents) agy gemini-4-flash (1 run, 0m 12s) agy gemini-4-neon-high (2 runs, 1m 04s) **All models**' \
+    "$(grep -A4 'opus-5-5 (subagents)' <<<"$agy_table" | cut -d'|' -f2 | sed 's/^ *//; s/ *$//' | paste -sd' ')"
+assert_eq "no ragged rows" "" "$(awk -F'|' '/^\| (agy|\*\*All)/ { if (NF != 7) print }' <<<"$agy_table")"
+
+case_desc=clock_table_renders_a_snapshot_without_agy_rows
+assert_eq "table without agy equals the old one" "$("$clock" table - <<<"$base_snap")" "$("$clock" table - <<<"$(jq -c '.tokens |= map(select(.scope != "agy"))' <<<"$base_snap")")"
+assert_eq "no agy text" 0 "$("$clock" table - <<<"$base_snap" | grep -c agy || true)"
+
+case_desc=clock_log_unchanged_by_agy_rows
+host="$fixtures"
+agy_snap subagent >"$scratch_root/agy-snap.json"
+assert_eq "no agy text" 0 "$(CODEO_HOST_RECORD=$host/host-linux "$clock" log "$scratch_root/agy-snap.json" | grep -c agy || true)"
+printf '%s' "$base_snap" >"$scratch_root/base-snap.json"
+assert_eq "same time line" "$(CODEO_HOST_RECORD=$host/host-linux "$clock" log "$scratch_root/base-snap.json")" "$(CODEO_HOST_RECORD=$host/host-linux "$clock" log "$scratch_root/agy-snap.json")"
+
 # --- clock.sh log and table: render a snapshot file (or stdin) -------------------------------------
 host="$fixtures"
 log_of() { CODEO_HOST_RECORD=${2:-$host/host-linux} "$clock" log "$fixtures/$1"; }
