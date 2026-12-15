@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 7
+# codeo-template: 8
 # The dev container's postCreateCommand. Trusts the clone (and takes ownership of it when it is on a Docker volume), records the clone as trusted in Claude Code, installs the Claude Code
 # plugins, writes the window title, turns on Claude Code Remote Control (remoteControlAtStartup in the user
 # settings), restores the executable bit the index records on tracked files and turns core.fileMode back on, only on a clone on a Docker volume where the filesystem keeps the bit as set, wires git to the GitHub login, and prints what is still left for the engineer to do
@@ -325,7 +325,7 @@ if [[ -z ${CODEO_CMD_MODE:-} && ! -e $mark && ! -e $host_record ]]; then
         if {
             echo '# codeo host record: facts about the machine that runs the containers. Never committed.'
             printf 'captured=%s\nsource=dev-container\ncontainer=unknown: not known inside the container (clone folder %s)\nimage=unknown: not known inside the container\n' "$host_now" "$(basename "$clone")"
-            for host_key in host_name host_user host_os host_arch host_cpus host_memory engine lan_ip wifi; do
+            for host_key in host_name pool_role pool_name host_user host_os host_arch host_cpus host_memory engine lan_ip wifi; do
                 printf '%s=%s\n' "$host_key" "$host_why"
             done
         } > "$host_tmp" 2>/dev/null && mv -f "$host_tmp" "$host_record" 2>/dev/null; then

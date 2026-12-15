@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 2
+# codeo-template: 3
 # Prints a record of the host machine's facts (name, user, OS, CPUs, memory, LAN address, Wi-Fi)
 # for the launchers to store in the host's home directory. Bash 3.2 and macOS portable; reads
 # local commands and files only, never a network service, and never evals or sources anything.
@@ -13,7 +13,7 @@
 # --late marks a record written after the container already existed (after_creation=yes).
 # --engine replaces the Docker lookup (the sandbox launcher passes `sbx <version>`).
 # Seams: CODEO_OS_RELEASE (default /etc/os-release), CODEO_MEMINFO (default /proc/meminfo), CODEO_SERVE_HOME / CODEO_HOME
-# (where serve.conf lives, default ~/codeo), CODEO_SYS_NET (default /sys/class/net).
+# (where serve.conf lives, default the codeo home directory), CODEO_SYS_NET (default /sys/class/net).
 set -uo pipefail
 
 usage() {
@@ -66,7 +66,7 @@ EXIT STATUS
 ENVIRONMENT
   CODEO_OS_RELEASE  the file read for the OS name (default /etc/os-release)
   CODEO_MEMINFO     the file read for the memory size (default /proc/meminfo)
-  CODEO_SERVE_HOME  the directory holding serve.conf, read for pool_role and pool_name (default CODEO_HOME, else ~/codeo)
+  CODEO_SERVE_HOME  the directory holding serve.conf, read for pool_role and pool_name (default CODEO_HOME, else the codeo home directory)
   CODEO_HOME        the same directory when CODEO_SERVE_HOME is not set
   CODEO_SYS_NET     the directory listing the network interfaces (default /sys/class/net); a Linux host with an
                     interface other than lo and none wireless records wifi=none
