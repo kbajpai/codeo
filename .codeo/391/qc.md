@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 is graded but its verdict is held on Q3: the independent review found that a check whose exit status is thrown away by a pipe, a `;`, an `&` or a `!` still passes both checkers, the same hole as F2 for other spellings. F1 and F2 are fixed, the whole suite passes. Q3 below needs your answer.
+Round 2 is decided: back to `/codeo:implement` for F9 (blocking, per Q3), with F10-F13 beside it. Criteria 1-4 are met on the graded tree; a clean whole `bash tests/run.sh` and the engineer's Task 8 host builds are still owed after the fix.
 
 ## Questions
 
@@ -39,41 +39,12 @@ Round 2 is graded but its verdict is held on Q3: the independent review found th
 - (b) blocking for `|` and `;` only (the two a Dockerfile edit would plausibly write); the header names `&` and `!` as blind spots.
 - (c) non-blocking: the header names all four as blind spots and the finding goes to `/codeo:triage`; this round's verdict is clear.
 
-**Answer:**
+**Answer:** (a) blocking, back to `/codeo:implement`: refuse all four forms in both checkers, with fixtures and mutants, and add F10-F13 to the same round. (engineer, "go with your picks", 2026-12-15)
 
 ## Notes
 
-Round 1's commands, criteria and findings are in `## Outcome`.
+Each round's commands, criteria and findings are in `## Outcome`.
 
-**Round 2 pass (graded head `e2136cb`, held on Q3).**
-
-Graded base: 421fced6884f05610757a413ff5620ee15bf8a5c (`sync-main.sh --abort-on-conflict`: the branch already contains origin/main).
-- `overlap.sh 391` and `overlap.sh --outside 391`: exit 0, nothing printed. `scope.sh origin/main HEAD`: exit 0, `suite.shell=true`. Overlays `invariants-extra` and `wiki-rules`: exit 3 (none).
-- Build `true`: exit 0. Whole `bash tests/run.sh` on a quieter machine (load average 10.0, 18.7, 25.5 at the end): `all cases passed`, exit 0, no `=== FAIL` line. Round 1's `wiki-fingerprint` timing failure did not recur.
-- Probes on scratch copies of the three Dockerfiles: round 1's F1 line exits 1 (`uses the download before it is checked`); F2's line exits 1 (`a check is followed by ||, which cannot fail the build`); the correct form (`… | sha256sum -c - && sh /tmp/x`) exits 0. Q3's three probe lines each exit 0.
-- Documentation: `docs/installing.md`'s new row, the `pins.sh` header, Dockerfile line 4 and `changelog.d/391.md` describe the code in present tense with no history words or issue numbers in the page; the three Dockerfiles are identical outside the toolchain section.
-- Review: independent opus reviewer, criteria and diff only. No Critical finding; verdict "with fixes".
-
-**Criteria (round 2, held)**
-
-| # | Criterion | Settled by | Verdict |
-|---|---|---|---|
-| 1 | Each `pins.sh check` shape has a fixture that fails the check | the six round 1 fixtures, plus `check_refuses_a_download_used_before_its_check` and `check_refuses_a_check_that_cannot_fail` | met |
-| 2 | A test fails when the checksum is dropped from the `claude install` path | `tests/image-verify.test.sh` `claude_verified_fails_when_the_checksum_is_dropped` (seven mutants, three of them `\|\| true` and `\|\| echo`) and the pins mutation case | met for a dropped check and for `\|\|`; Q3 asks about `\|`, `;`, `&`, `!` |
-| 3 | N3-N6 each covered by a test or a doc line | N3 `gh_snippet_*`; N4 line 4 and `header_comment_says_apt_is_signature_checked`; N5 `refresh_asks_the_registry_for_both_manifest_list_types`; N6 `pins_sh_header_states_its_floor_and_its_rules` | met |
-| 4 | `bash tests/run.sh` passes | the whole run above: `all cases passed`, exit 0 | met |
-
-**Findings**
-- **F1, F2 (blocking in round 1)** — fixed by 995012c, both reproduced as refused above.
-- **F3-F7 (non-blocking in round 1)** — fixed by 995012c and 6aed7df; F8 stays deferred.
-- **F9 — pending Q3, `/codeo:implement`'s if blocking:** a check whose status is thrown away by `|`, `;`, `&` or `!` passes `check_run` and `cannot_fail` (`tools/pins.sh` about lines 166-170, `tests/image-verify.test.sh` lines 31-35). Reproduced.
-- **F10 — non-blocking, `/codeo:implement`'s:** `gpg --show-keys` counts as a check but verifies nothing; in the gh `RUN` the real check is the `[ "$fp" = … ]` compare, and deleting it leaves `pins.sh check` at exit 0 (image-verify's gh snippet tests do catch it in the shipped files). The header could say `gpg --show-keys` counts only together with that compare.
-- **F11 — non-blocking, `/codeo:implement`'s:** `RUN \curl -o /a https://x/a` passes (`run_re` has no `\` in its prefix class); `ADD git@github.com:x/y.git /y` and `COPY --from=<image>` without a digest are not read (the intake names only `FROM`).
-- **F12 — non-blocking, `/codeo:implement`'s:** false positives: `sha256sum --check` is not a check; `if ! echo … | sha256sum -c -; then exit 1; fi` and `curl … | tee /tmp/a >/dev/null && echo … | sha256sum -c -` are refused.
-- **F13 — non-blocking, `/codeo:implement`'s:** a single fault can print several lines (`| tee f | bash` prints three); the faults are right, the output is noisy.
-- **N3 is executable only for the gh fingerprint;** the Claude and agy mismatches are shown by text and order checks, which criterion 3 allows ("a test or a doc line"). Not a finding.
-- **Task 8 is still the engineer's** before merge (commands in `implement.md` round 1); the reviewer notes the second check fails closed.
-- Promised later work (no issue number, for `/codeo:triage`): F8 and F10-F13 if not fixed in a later round.
 
 ## Outcome
 
@@ -121,8 +92,45 @@ Graded base: 421fced6884f05610757a413ff5620ee15bf8a5c
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 2 — 2026-12-15
+
+Graded base: 421fced6884f05610757a413ff5620ee15bf8a5c
+
+`sync-main.sh --abort-on-conflict` at the start of the pass and again when Q3 was answered: the branch already contains origin/main both times. Graded head `e2136cb` (only `qc.md` changed since).
+- `overlap.sh 391` and `overlap.sh --outside 391`: exit 0, nothing printed. `scope.sh origin/main HEAD`: exit 0, `suite.shell=true`. Overlays `invariants-extra` and `wiki-rules`: exit 3 (none).
+- Build `true`: exit 0. Whole `bash tests/run.sh` on a quieter machine (load average 10.0, 18.7, 25.5 at the end): `all cases passed`, exit 0, no `=== FAIL` line. Round 1's `wiki-fingerprint` timing failure did not recur.
+- Probes on scratch copies of the three Dockerfiles: round 1's F1 line exits 1 (`uses the download before it is checked`); F2's line exits 1 (`a check is followed by ||, which cannot fail the build`); the correct form (`… | sha256sum -c - && sh /tmp/x`) exits 0. Q3's three probe lines each exit 0.
+- Documentation: `docs/installing.md`'s new row, the `pins.sh` header, Dockerfile line 4 and `changelog.d/391.md` describe the code in present tense with no history words or issue numbers in the page; the three Dockerfiles are identical outside the toolchain section.
+- Review: independent opus reviewer, criteria and diff only. No Critical finding; verdict "with fixes".
+
+**Criteria**
+
+| # | Criterion | Settled by | Verdict |
+|---|---|---|---|
+| 1 | Each `pins.sh check` shape has a fixture that fails the check | the six round 1 fixtures, plus `check_refuses_a_download_used_before_its_check` and `check_refuses_a_check_that_cannot_fail` | met |
+| 2 | A test fails when the checksum is dropped from the `claude install` path | `tests/image-verify.test.sh` `claude_verified_fails_when_the_checksum_is_dropped` (seven mutants, three of them `\|\| true` and `\|\| echo`) and the pins mutation case | met for a dropped check and for `\|\|`; Q3 asks about `\|`, `;`, `&`, `!` |
+| 3 | N3-N6 each covered by a test or a doc line | N3 `gh_snippet_*`; N4 line 4 and `header_comment_says_apt_is_signature_checked`; N5 `refresh_asks_the_registry_for_both_manifest_list_types`; N6 `pins_sh_header_states_its_floor_and_its_rules` | met |
+| 4 | `bash tests/run.sh` passes | the whole run above: `all cases passed`, exit 0 | met |
+
+**Findings**
+- **F1, F2 (blocking in round 1)** — fixed by 995012c, both reproduced as refused above.
+- **F3-F7 (non-blocking in round 1)** — fixed by 995012c and 6aed7df; F8 stays deferred.
+- **F9 — blocking, `/codeo:implement`'s (Q3, extends the Q2 ruling):** a check whose status is thrown away by `|`, `;`, `&` or `!` passes `check_run` and `cannot_fail` (`tools/pins.sh` about lines 166-170, `tests/image-verify.test.sh` lines 31-35). Reproduced. Must change: `check_run` faults a check whose next separator is `|` or `&`, or a `;` that is not closing a group, or that has a `!` before it; `cannot_fail` in `claude_verified` refuses the same; a fixture and a mutant for each form; the header drops these from its blind spots.
+- **F10 — non-blocking, `/codeo:implement`'s:** `gpg --show-keys` counts as a check but verifies nothing; in the gh `RUN` the real check is the `[ "$fp" = … ]` compare, and deleting it leaves `pins.sh check` at exit 0 (image-verify's gh snippet tests do catch it in the shipped files). The header could say `gpg --show-keys` counts only together with that compare.
+- **F11 — non-blocking, `/codeo:implement`'s:** `RUN \curl -o /a https://x/a` passes (`run_re` has no `\` in its prefix class); `ADD git@github.com:x/y.git /y` and `COPY --from=<image>` without a digest are not read (the intake names only `FROM`).
+- **F12 — non-blocking, `/codeo:implement`'s:** false positives: `sha256sum --check` is not a check; `if ! echo … | sha256sum -c -; then exit 1; fi` and `curl … | tee /tmp/a >/dev/null && echo … | sha256sum -c -` are refused.
+- **F13 — non-blocking, `/codeo:implement`'s:** a single fault can print several lines (`| tee f | bash` prints three); the faults are right, the output is noisy.
+- **N3 is executable only for the gh fingerprint;** the Claude and agy mismatches are shown by text and order checks, which criterion 3 allows ("a test or a doc line"). Not a finding.
+- **Task 8 is still the engineer's** before merge (commands in `implement.md` round 1); the reviewer notes the second check fails closed.
+- Promised later work (no issue number, for `/codeo:triage`): F8 and F10-F13 if not fixed in a later round.
+
+**Routing.** Back to `/codeo:implement`: fix F9 (blocking) in `check_run` and `cannot_fail`, and F10-F13 in the same round. The next QC round owes a clean whole `bash tests/run.sh`; Task 8's host builds stay the engineer's before merge.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-14 — qc round 1 held: Q1-Q2 raised (F1, F2); build and tests run, criteria mapped, independent review done · cost: codeo 1.1.1 · 54m · opus-5-5 436k in + 3.3M cached / 26k out · sonnet-5-5 47k in + 4.9M cached / 12k out · time: model 51m59s · tools 2m21s · network 0m00s · engineer 0m00s · idle 0m00s · wall 54m20s · on linux-x86_64
 - 2026-12-14 — qc round 1: Q1-Q2 answered (blocking); back to `/codeo:implement` for F1, F2 · cost: codeo 1.1.1 · 1m · opus-5-5 159k in + 894k cached / 5k out · time: model 0m42s · tools 0m03s · network 0m00s · engineer 0m18s · idle 0m00s · wall 1m03s · on linux-x86_64
 - 2026-12-15 — qc round 2 held: Q3 raised (F9); build and the whole suite pass, criteria 1-4 met, independent review done · cost: codeo 1.1.1 · 16m · opus-5-5 357k in + 2.4M cached / 29k out · sonnet-5-5 35k in + 1.3M cached / 6k out · time: model 15m23s · tools 0m27s · network 0m00s · engineer 0m00s · idle 0m00s · wall 15m50s · on linux-x86_64
+- 2026-12-15 — qc round 2: Q3 answered (blocking); back to `/codeo:implement` for F9 · cost: codeo 1.1.1 · 22m · opus-5-5 357k in + 2.4M cached / 29k out · sonnet-5-5 43k in + 2.2M cached / 10k out · time: model 15m52s · tools 0m35s · network 0m00s · engineer 5m15s · idle 0m00s · wall 21m42s · on linux-x86_64
