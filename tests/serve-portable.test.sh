@@ -39,7 +39,7 @@ scripts=(
 scripts_use_only_bash_3_2_and_bsd_constructs() {
     local target code pat hit
     local fixed=('declare -A' 'declare -n' 'local -n' 'mapfile' 'readarray' 'coproc' '&>' '|&' ';&' ';;&'
-        '[[ -v' 'readlink -f' 'sed -i' 'stat -c' 'date -d' 'grep -P' 'xargs -r' '=(' '$EPOCHSECONDS' '$BASHPID'
+        '[[ -v' 'readlink -f' 'sed -i' 'stat -c' 'date -d' 'grep -P' 'xargs -r' '=(' '$EPOCHSECONDS' '$BASHPID' # gnu-free: ok
         '--pid' 'tail -F' 'local -a x=(')
     for target in "${scripts[@]}"; do
         # Whole-line comments and blank lines are dropped; a trailing comment is still scanned.
