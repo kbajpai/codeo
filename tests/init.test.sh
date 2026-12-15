@@ -43,6 +43,9 @@ fail() { echo "FAIL: $1" >&2; exit 1; }
 new_clone() { # <name> [origin]
     local d="$work/$1"
     git init -q "$d"
+    # doctor's git-identity row reads the clone's identity; HOME is a scratch dir, so a CI runner has none.
+    git -C "$d" config user.name "codeo test"
+    git -C "$d" config user.email "test@example.invalid"
     [[ -z ${2:-} ]] || git -C "$d" remote add origin "$2"
     git -C "$d" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
     echo "$d"
