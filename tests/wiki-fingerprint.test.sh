@@ -514,7 +514,7 @@ fingerprint_leaves_ignored_files_out_when_the_plugin_root_is_the_project() {
 }
 
 fingerprint_with_thousands_of_ignored_files_is_fast_and_blind_to_them() {
-    local repo origin dir i start
+    local repo origin dir i
     new_repo
     cp -R "$plugin_root/scripts" "$plugin_root/lib" "$repo/"
     printf '*.log\n' > "$repo/.gitignore"
@@ -523,10 +523,13 @@ fingerprint_with_thousands_of_ignored_files_is_fast_and_blind_to_them() {
     for ((i = 0; i < 2000; i++)); do echo "$i" > "$repo/ignored-$i.log"; done
     dir=$(mktemp -d)
     wiki_script=$repo/scripts/wiki.sh run_wiki stage "$dir" --fresh
-    start=$SECONDS
+    watch_calls
     wiki_script=$repo/scripts/wiki.sh run_wiki fingerprint "$scratch/fp-big" "$dir"
+    unwatch_calls
     assert_eq fingerprint-exit 0 "$rc"
-    assert_eq fast yes "$( ((SECONDS - start <= 15)) && echo yes || echo no)"
+    assert_eq watched yes "$(grep -q '^call git$' "$scratch/watch/log" && echo yes || echo no)"
+    # 2000 ignored files: a process per file is over 2000 runs; one awk pass over git's list is about 120 whatever their number.
+    assert_eq calls-bounded yes "$( ((calls <= 1000)) && echo yes || echo no)"
     echo more >> "$repo/ignored-7.log"
     echo new > "$repo/ignored-new.log"
     wiki_script=$repo/scripts/wiki.sh run_wiki fingerprint-check "$scratch/fp-big" "$dir"
