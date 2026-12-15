@@ -17,7 +17,9 @@
 #           gpg --show-keys, as a command, not as text) before the next download and before the RUN ends, so a second
 #           download in a RUN that checks only one is refused; the first command after a download must be its check (or
 #           an echo or printf piped straight into one), so a download that is run or unpacked first is refused; and a
-#           check followed by || (|| true, || echo warn) is refused, since it cannot fail the build;
+#           check (sha256sum or sha512sum, also spelled --check) followed by ||, |, & or ;, or negated by !, is refused
+#           since it cannot fail the build (a RUN is sh -c with no -e and no pipefail); a ; that closes a group (; } ; ) ;
+#           fi ; done) is allowed, and so is a gpg --show-keys whose output is piped on;
 #         - a download piped on to a shell, through any chain (tee, env, sudo, a path-qualified shell), is refused;
 #         - an ADD of an http:// or https:// source is refused unless its flags hold --checksum=sha256:<64 hex>: it is a
 #           second download nothing else checks. ADD of a local file and COPY are never refused.
@@ -25,7 +27,10 @@
 #       (a) sha256sum -c ...) is not a command word and does not count; sudo with options before a shell
 #       (| sudo -u root bash) is not seen as a shell; an indented FROM and the JSON form of ADD are not read; and any
 #       stage that holds curl or wget as a word, such as "which curl" or "ls /usr/bin/curl", is judged a download; a RUN
-#       heredoc (RUN <<EOT) body is not read; and a check followed by ; is not refused.
+#       heredoc (RUN <<EOT) body is not read; COPY --from=<image> without a digest is not read; gpg --show-keys
+#       counts as a check but verifies nothing by itself
+#       (the shipped gh RUN compares the fingerprints it prints, which tests/image-verify.test.sh runs); and a check
+#       inside if, while or until, or a download piped through "tee file" before its check, is refused though it works.
 #       Prints one "pins: <path>: <what is wrong>" line per fault; prints nothing when all is well.
 #   pins.sh refresh [--accept-key]
 #       Network. Reads every pin from its vendor (the registry digest of the template's ubuntu tag, the Claude Code and agy
@@ -113,7 +118,7 @@ is_check() {
     lead_strip "$1"
     read -r w rest <<<"$LEAD" || true
     case "$w" in
-        sha256sum|sha512sum) [[ " $rest " == *" -c "* ]] ;;
+        sha256sum|sha512sum) [[ " $rest " == *" -c "* || " $rest " == *" --check "* ]] ;;
         gpg) [[ " $rest " == *" --show-keys "* ]] ;;
         *) return 1 ;;
     esac
@@ -140,16 +145,17 @@ is_shell() {
 # download and before the instruction ends; a download piped on to a shell, through any chain, is refused.
 check_run() {
     local rel=$1 start=$2 text=$3
-    local run_re='(^|[[:space:]"'\''(`=])(/[^[:space:]"'\'']*/)?(curl|wget)([^[:alnum:]_.-]|$)'
+    local run_re='(^|[[:space:]"'\''(`=\\])(/[^[:space:]"'\'']*/)?(curl|wget)([^[:alnum:]_.-]|$)'
     local apt_re='(apt-get|apt)[[:space:]]+install[^;&|]*' url_re='[A-Za-z][A-Za-z0-9+.-]*://[^[:space:]"'\'';&|]*'
-    local stages=() seps=() cur="" sep="" i c two pending=0 piped=0 k stage w
+    local stages=() seps=() cur="" sep="" i c two pending=0 piped=0 used=0 k stage w nxt
     while [[ $text =~ $apt_re ]]; do text=${text/"${BASH_REMATCH[0]}"/ }; done
     while [[ $text =~ $url_re ]]; do text=${text/"${BASH_REMATCH[0]}"/URL}; done
     for ((i = 0; i < ${#text}; i++)); do
         c=${text:i:1} two=${text:i:2}
         if [[ $two == '&&' || $two == '||' ]]; then
             stages+=("$cur"); seps+=("$sep"); cur="" sep=$two; i=$((i + 1))
-        elif [[ $c == ';' || $c == '|' ]]; then
+        elif [[ $c == ';' || $c == '|' ]] ||
+            [[ $c == '&' && ${text:i-1:1} != [\<\>] && ${text:i+1:1} != '>' ]]; then
             stages+=("$cur"); seps+=("$sep"); cur="" sep=$c
         else
             cur+=$c
@@ -161,15 +167,29 @@ check_run() {
         [[ ${seps[k]} == '|' ]] || piped=0
         [[ $stage =~ [^[:space:]] ]] || continue
         if is_check "$stage"; then
-            if [[ ${seps[k + 1]:-} == '||' ]]; then
+            # lead_strip (inside is_check) left the command word at the start of $LEAD.
+            read -r w _ <<<"$LEAD" || true
+            nxt=${seps[k + 1]:-}
+            if [[ ${stage#"${stage%%[![:space:]]*}"} == '!'* ]]; then
+                fault "$rel" "line $start: a check is negated by !, which cannot fail the build"
+            elif [[ $nxt == '||' ]]; then
                 fault "$rel" "line $start: a check is followed by ||, which cannot fail the build"
+            elif [[ $w == sha256sum || $w == sha512sum ]]; then
+                # A sha*sum check must end its pipeline and be followed by && (or close a group: ; } or ; ) or ; fi or ; done).
+                if [[ $nxt == '|' || $nxt == '&' ]]; then
+                    fault "$rel" "line $start: a check is followed by $nxt, which cannot fail the build"
+                elif [[ $nxt == ';' ]]; then
+                    nxt=${stages[k + 1]:-}; nxt=${nxt#"${nxt%%[![:space:]]*}"}
+                    [[ $nxt =~ ^(\}|\)|fi([[:space:]]|$)|done([[:space:]]|$)) ]] ||
+                        fault "$rel" "line $start: a check is followed by ;, which cannot fail the build"
+                fi
             fi
             pending=0
         elif [[ $stage =~ $run_re ]]; then
             if [[ $pending -eq 1 ]]; then
                 fault "$rel" "line $start starts a second download before the first is checked"
             fi
-            pending=1 piped=1
+            pending=1 piped=1 used=0
         elif [[ $piped -eq 1 && ${seps[k]} == '|' ]] && is_shell "$stage"; then
             fault "$rel" "line $start pipes curl or wget into a shell"
         elif [[ $pending -eq 1 ]]; then
@@ -178,7 +198,8 @@ check_run() {
             read -r w _ <<<"$LEAD" || true
             if [[ $w == echo || $w == printf ]] && [[ ${seps[k + 1]:-} == '|' ]] && is_check "${stages[k + 1]}"; then
                 :
-            else
+            elif [[ $used -eq 0 ]]; then
+                used=1
                 fault "$rel" "line $start uses the download before it is checked"
             fi
         fi
@@ -208,7 +229,7 @@ check_from() {
     [[ -z $as_name ]] || STAGES+="$as_name "
 }
 
-# check_add <rel> <line> <instruction>: faults on an ADD with an http:// or https:// source unless its flags hold
+# check_add <rel> <line> <instruction>: faults on an ADD with an http://, https://, git://, ssh:// or user@host: source unless its flags hold
 # --checksum=sha256: and 64 lowercase hex digits. A local source never faults.
 check_add() {
     local rel=$1 n=$2 words w ok=0
@@ -219,7 +240,7 @@ check_add() {
     [[ $ok -eq 0 ]] || return 0
     [[ ${#words[@]} -gt 1 ]] || return 0
     for w in "${words[@]:1}"; do
-        if [[ $w =~ ^https?:// ]]; then
+        if [[ $w =~ ^(https?|git|ssh):// || $w =~ ^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+: ]]; then
             fault "$rel" "line $n: ADD $w fetches a download nothing checks (use --checksum=sha256:<64 hex>, or curl and sha256sum -c)"
         fi
     done

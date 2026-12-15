@@ -69,6 +69,13 @@ add_line() {
     fi
 }
 
+# Insert the given line, verbatim (backslashes and all), before the toolchain section's start marker.
+add_raw() {
+    local file=$1 tmp="$scratch_base/raw"
+    LINE=$2 awk '/^# ---- Project toolchain/ && !done { print ENVIRON["LINE"]; done = 1 } { print }' "$file" > "$tmp"
+    cat "$tmp" > "$file"
+}
+
 case_desc=check_passes_on_this_repository
 status=0
 out=$(cd "$plugin_root" && bash tools/pins.sh check 2>&1) || status=$?
@@ -248,6 +255,54 @@ for run in 'RUN curl -fsSL https://e.test/x -o /tmp/x && echo "s  /tmp/x" | sha2
     assert_eq "$run: status" 1 "$status"
     assert_line "$run: message" "$template" "cannot fail the build" "$out"
 done
+
+case_desc=check_refuses_a_check_whose_status_is_thrown_away
+# A RUN is "sh -c" with no -e and no pipefail: a check piped on, backgrounded, followed by ; or negated by ! cannot fail the build.
+for run in 'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - | tee /log && chmod +x /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - | cat && chmod +x /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c -; chmod +x /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - & chmod +x /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && ! sha256sum -c /a.sha && chmod +x /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha512sum -c - ; true'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$run"
+    run_check "$root" check
+    assert_eq "$run: status" 1 "$status"
+    assert_line "$run: message" "$template" "cannot fail the build" "$out"
+done
+
+case_desc=check_accepts_a_check_that_ends_a_group_or_is_spelled_check
+for run in 'RUN curl -fsSL https://e.test/x -o /a && { echo "s  /a" | sha256sum -c -; } && chmod +x /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && ( echo "s  /a" | sha256sum -c - ; ) && chmod +x /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && sha256sum --check /a.sha && chmod +x /a' \
+    'RUN curl -fsSL https://e.test/x -o /a 2>&1 && echo "s  /a" | sha256sum -c - >/dev/null 2>&1 && chmod +x /a'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$run"
+    run_check "$root" check
+    assert_eq "$run: status" 0 "$status"
+    assert_eq "$run: output" "" "$out"
+done
+
+case_desc=check_refuses_a_backslash_curl_and_a_git_add
+root=$(scratch_root)
+add_raw "$root/$template" 'RUN \curl -fsSL https://e.test/x -o /a'
+run_check "$root" check
+assert_eq "backslash curl: status" 1 "$status"
+assert_contains "backslash curl: message" "is not checked" "$out"
+for src in 'git@github.com:x/y.git' 'git://e.test/y.git' 'ssh://git@e.test/y.git'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "ADD $src /y"
+    run_check "$root" check
+    assert_eq "ADD $src: status" 1 "$status"
+    assert_contains "ADD $src: message" "ADD $src" "$out"
+done
+
+case_desc=check_prints_one_line_for_a_download_used_before_its_check
+root=$(scratch_root)
+add_line "$root/$template" 'RUN curl -fsSL https://e.test/x -o /a && chmod +x /a && sh /a && echo "s  /a" | sha256sum -c -'
+run_check "$root" check
+assert_eq "status" 1 "$status"
+assert_eq "one used-before line" 1 "$(grep -c 'uses the download before it is checked' <<<"$out")"
 
 case_desc=check_still_catches_a_download_after_an_apt_install
 root=$(scratch_root)
@@ -525,7 +580,7 @@ done
 
 case_desc=pins_sh_header_states_its_floor_and_its_rules
 header=$(awk '/^#/ {print; next} NR > 1 {exit}' "$pins")
-for word in 'bash 4.3' 'ADD' 'FROM' 'second download' 'heredoc' 'cannot fail'; do assert_contains "header" "$word" "$header"; done
+for word in 'bash 4.3' 'ADD' 'FROM' 'second download' 'heredoc' 'cannot fail' 'verifies nothing' 'COPY --from'; do assert_contains "header" "$word" "$header"; done
 assert_contains "floor covers check" 'bash 4.3' "${header%%pins.sh check*}"
 
 # refuse_case <mutation function, called with the fixture dir> <text the output must hold>
