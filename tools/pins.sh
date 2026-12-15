@@ -2,6 +2,7 @@
 # Checks the pins of the dev container image: the nine ARG lines (the base image digest, the gh key fingerprints, and the
 # Claude Code and agy downloads with their checksums) that the three Dockerfiles hold. This repository only, not part of
 # the shipped plugin scripts. Run it from any directory; it works at the repository root, or at PINS_ROOT when that is set.
+# Needs bash 4.3 or later; refresh also needs curl, jq, gpg and sha256sum.
 #
 #   pins.sh check
 #       Read-only; a text lint, not a Dockerfile or shell parser. For each of templates/containers/.devcontainer/Dockerfile,
@@ -14,21 +15,24 @@
 #         - a RUN is judged command by command, cut at &&, ||, ; and |: every download (curl or wget as a command word,
 #           path-qualified or not; a URL is not one) must be followed by its own check (sha256sum -c, sha512sum -c or
 #           gpg --show-keys, as a command, not as text) before the next download and before the RUN ends, so a second
-#           download in a RUN that checks only one is refused;
+#           download in a RUN that checks only one is refused; the first command after a download must be its check (or
+#           an echo or printf piped straight into one), so a download that is run or unpacked first is refused; and a
+#           check followed by || (|| true, || echo warn) is refused, since it cannot fail the build;
 #         - a download piped on to a shell, through any chain (tee, env, sudo, a path-qualified shell), is refused;
 #         - an ADD of an http:// or https:// source is refused unless its flags hold --checksum=sha256:<64 hex>: it is a
 #           second download nothing else checks. ADD of a local file and COPY are never refused.
 #       What it cannot see: an && or | inside quotes is cut like any other; a check behind a case branch label
 #       (a) sha256sum -c ...) is not a command word and does not count; sudo with options before a shell
 #       (| sudo -u root bash) is not seen as a shell; an indented FROM and the JSON form of ADD are not read; and any
-#       stage that holds curl or wget as a word, such as "which curl" or "ls /usr/bin/curl", is judged a download.
+#       stage that holds curl or wget as a word, such as "which curl" or "ls /usr/bin/curl", is judged a download; a RUN
+#       heredoc (RUN <<EOT) body is not read; and a check followed by ; is not refused.
 #       Prints one "pins: <path>: <what is wrong>" line per fault; prints nothing when all is well.
 #   pins.sh refresh [--accept-key]
 #       Network. Reads every pin from its vendor (the registry digest of the template's ubuntu tag, the Claude Code and agy
 #       manifests, the gh keyring), checks all of them first, and only then rewrites the three Dockerfiles. Prints one line
 #       per pin: "pins: <NAME> unchanged" or "pins: <NAME> <old> -> <new>" (with "CHANGED under the same version" for a
 #       checksum that moved under an unmoved version). A changed gh key set stops with exit 1 and writes nothing unless
-#       --accept-key is given. Needs bash 4.3 or later, and curl, jq, gpg and sha256sum.
+#       --accept-key is given.
 #
 # PINS_ROOT names the repository root (default: the parent of this script's directory); tests set it to a scratch copy.
 # Exit codes: 0 ok, 1 a fault found, 2 a bad call (a "usage: pins.sh ..." line on stderr).
@@ -138,7 +142,7 @@ check_run() {
     local rel=$1 start=$2 text=$3
     local run_re='(^|[[:space:]"'\''(`=])(/[^[:space:]"'\'']*/)?(curl|wget)([^[:alnum:]_.-]|$)'
     local apt_re='(apt-get|apt)[[:space:]]+install[^;&|]*' url_re='[A-Za-z][A-Za-z0-9+.-]*://[^[:space:]"'\'';&|]*'
-    local stages=() seps=() cur="" sep="" i c two pending=0 piped=0 k stage
+    local stages=() seps=() cur="" sep="" i c two pending=0 piped=0 k stage w
     while [[ $text =~ $apt_re ]]; do text=${text/"${BASH_REMATCH[0]}"/ }; done
     while [[ $text =~ $url_re ]]; do text=${text/"${BASH_REMATCH[0]}"/URL}; done
     for ((i = 0; i < ${#text}; i++)); do
@@ -157,6 +161,9 @@ check_run() {
         [[ ${seps[k]} == '|' ]] || piped=0
         [[ $stage =~ [^[:space:]] ]] || continue
         if is_check "$stage"; then
+            if [[ ${seps[k + 1]:-} == '||' ]]; then
+                fault "$rel" "line $start: a check is followed by ||, which cannot fail the build"
+            fi
             pending=0
         elif [[ $stage =~ $run_re ]]; then
             if [[ $pending -eq 1 ]]; then
@@ -165,6 +172,15 @@ check_run() {
             pending=1 piped=1
         elif [[ $piped -eq 1 && ${seps[k]} == '|' ]] && is_shell "$stage"; then
             fault "$rel" "line $start pipes curl or wget into a shell"
+        elif [[ $pending -eq 1 ]]; then
+            # The first command after a download is its check, or an echo or printf piped straight into one.
+            lead_strip "$stage"
+            read -r w _ <<<"$LEAD" || true
+            if [[ $w == echo || $w == printf ]] && [[ ${seps[k + 1]:-} == '|' ]] && is_check "${stages[k + 1]}"; then
+                :
+            else
+                fault "$rel" "line $start uses the download before it is checked"
+            fi
         fi
     done
     if [[ $pending -eq 1 ]]; then

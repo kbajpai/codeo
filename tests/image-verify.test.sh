@@ -26,6 +26,14 @@ pos() {
     echo $((${3:-0} + ${#text} - ${#rest} - ${#2}))
 }
 
+# 0 when no || stands between the check at offset $2 of $1 and the next &&: a check followed by || (|| true, || echo warn)
+# cannot fail the build.
+cannot_fail() {
+    local seg=${1:$2}
+    seg=${seg%%'&&'*}
+    [[ $seg != *'||'* ]]
+}
+
 # 0 when the instruction checks the download, then installs, then checks the binary on PATH; else 1, printing the rule broken.
 claude_verified() {
     local t=$1 c1 chmod inst c2 ver between
@@ -38,6 +46,8 @@ claude_verified() {
     c2=$(pos "$t" 'sha256sum -c -' $((inst + 1)))
     ver=$(pos "$t" 'claude --version')
     if ((c2 < 0 || ver < 0 || c2 > ver)); then echo "no second sha256sum -c - between install and claude --version"; return 1; fi
+    cannot_fail "$t" "$c1" || { echo "the first sha256sum -c - is followed by ||, so it cannot fail the build"; return 1; }
+    cannot_fail "$t" "$c2" || { echo "the second sha256sum -c - is followed by ||, so it cannot fail the build"; return 1; }
     between=${t:inst:c2-inst}
     [[ $between == *'"${sum}  '* && $between == *'readlink -f "$(command -v claude)"'* ]] ||
         { echo 'the second check does not echo "${sum}  ... readlink -f "$(command -v claude)""'; return 1; }
@@ -83,7 +93,10 @@ claude_verified_fails_when_the_checksum_is_dropped() {
     head=${m%%"$chmod"*}
     tail=${m#*"$chmod"}
     mutants[first_after_chmod]="$head$chmod$s1$tail"
-    for name in first_removed second_removed sum_replaced first_after_chmod; do
+    mutants[first_or_true]=${t//"$s1"/'&& echo "${sum}  /tmp/claude" | sha256sum -c - || true '}
+    mutants[second_or_true]=${t//"$s2"/'&& echo "${sum}  $(readlink -f "$(command -v claude)")" | sha256sum -c - || true '}
+    mutants[second_or_echo]=${t//"$s2"/'&& { echo "${sum}  $(readlink -f "$(command -v claude)")" | sha256sum -c - || echo warn; } '}
+    for name in first_removed second_removed sum_replaced first_after_chmod first_or_true second_or_true second_or_echo; do
         [[ ${mutants[$name]} != "$t" ]] || { fail "$1: mutation $name changed nothing"; continue; }
         if claude_verified "${mutants[$name]}" >/dev/null; then fail "$1: claude_verified still passes with $name"; fi
     done
@@ -114,6 +127,7 @@ header_comment_says_apt_is_signature_checked() {
     local l
     l=$(sed -n 4p "$1")
     [[ $l == *signature-checked* && $l == *'not version-pinned'* ]] || fail "$1: line 4 does not say apt is signature-checked, not version-pinned"
+    [[ $l == *'claude install'* && $l == *'agy install'* ]] || fail "$1: line 4 does not say what claude install and agy install fetch is not checked"
 }
 
 # The shell text of the gh RUN from fp="$(...) through the end of the compare group, with the keyring path made a variable.

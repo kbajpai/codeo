@@ -213,6 +213,42 @@ for run in 'RUN curl -fsSL https://e.test/i.sh | tee /tmp/i.sh | bash' 'RUN curl
     assert_contains "$run: message" "pipes curl or wget into a shell" "$out"
 done
 
+case_desc=check_refuses_a_download_used_before_its_check
+# The first command after a download must be its check (or an echo or printf piped straight into one): a real check that comes
+# after the file is run, unpacked or installed does not count.
+for run in 'RUN curl -fsSL https://e.test/x -o /tmp/x && sh /tmp/x && echo "s  /tmp/x" | sha256sum -c -' \
+    'RUN curl -fsSL https://e.test/x -o /tmp/x && chmod +x /tmp/x && /tmp/x && echo "s  /tmp/x" | sha256sum -c -' \
+    'RUN wget -q https://e.test/x -O /tmp/x && tar -xzf /tmp/x -C /opt && sha256sum -c /tmp/x.sum'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$run"
+    run_check "$root" check
+    assert_eq "$run: status" 1 "$status"
+    assert_line "$run: message" "$template" "uses the download before it is checked" "$out"
+done
+
+case_desc=check_accepts_a_download_whose_next_command_is_its_check
+for run in 'RUN curl -fsSL https://e.test/x -o /tmp/x && echo "s  /tmp/x" | sha256sum -c - && chmod +x /tmp/x' \
+    'RUN curl -fsSL https://e.test/x -o /tmp/x && printf "%s  %s" s /tmp/x | sha512sum -c - && sh /tmp/x' \
+    'RUN curl -fsSL https://e.test/x -o /tmp/x && sha256sum -c /tmp/x.sum && sh /tmp/x'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$run"
+    run_check "$root" check
+    assert_eq "$run: status" 0 "$status"
+    assert_eq "$run: output" "" "$out"
+done
+
+case_desc=check_refuses_a_check_that_cannot_fail
+for run in 'RUN curl -fsSL https://e.test/x -o /tmp/x && echo "s  /tmp/x" | sha256sum -c - || true' \
+    'RUN curl -fsSL https://e.test/x -o /tmp/x && echo "s  /tmp/x" | sha256sum -c - || echo warn' \
+    'RUN curl -fsSL https://e.test/x -o /tmp/x && { echo "s  /tmp/x" | sha512sum -c - || :; } && sh /tmp/x' \
+    'RUN curl -fsSL https://e.test/x -o /tmp/x && ( echo "s  /tmp/x" | sha256sum -c - || true ) && sh /tmp/x'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$run"
+    run_check "$root" check
+    assert_eq "$run: status" 1 "$status"
+    assert_line "$run: message" "$template" "cannot fail the build" "$out"
+done
+
 case_desc=check_still_catches_a_download_after_an_apt_install
 root=$(scratch_root)
 add_line "$root/$template" 'RUN apt-get install -y curl && curl -fsSL https://e.test/x -o /tmp/x'
@@ -489,7 +525,8 @@ done
 
 case_desc=pins_sh_header_states_its_floor_and_its_rules
 header=$(awk '/^#/ {print; next} NR > 1 {exit}' "$pins")
-for word in 'bash 4.3' 'ADD' 'FROM' 'second download'; do assert_contains "header" "$word" "$header"; done
+for word in 'bash 4.3' 'ADD' 'FROM' 'second download' 'heredoc' 'cannot fail'; do assert_contains "header" "$word" "$header"; done
+assert_contains "floor covers check" 'bash 4.3' "${header%%pins.sh check*}"
 
 # refuse_case <mutation function, called with the fixture dir> <text the output must hold>
 refuse_case() {
@@ -662,7 +699,8 @@ done
 case_desc=installing_md_says_what_the_install_steps_fetch
 sec=$(doc_section docs/installing.md "## What is downloaded and not verified")
 rows=$(grep '^|' <<<"$sec" || true)
-for s in 'claude install' 'agy install' 'image build'; do
+# shellcheck disable=SC2016 # the backticks are literal text in the docs row
+for s in 'claude install' 'agy install' 'image build' 'before `agy install` runs'; do
     assert_contains "rows" "$s" "$rows"
 done
 assert_not_contains "rows" "may fetch files itself" "$rows"
