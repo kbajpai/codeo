@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is complete: all 11 plan tasks are built, each task and the whole branch reviewed, and the build passes. Nothing is open. Next step is `/codeo:qc`.
+Round 2 is complete: `/codeo:qc` round 1 sent back F1 and F2, both fixed and re-reviewed, and the build passes. Nothing is open. Next step is `/codeo:qc`.
 
 ## Questions
 
@@ -48,6 +48,28 @@ None.
 - `README.md:72` left stale, as a plan gap (R5, see Notes).
 - One full-suite run failed once in `doctor.test.sh` while a reviewer ran in parallel; the file passed on re-run and the later full run was clean (R7).
 
+### Round 2
+
+2026-12-15
+
+(send-back from qc.md round 1)
+
+Sync: `sync-main: the branch already contains origin/main`; `overlap.sh 416` printed nothing.
+
+Each finding was checked against the code and held.
+
+- **F1 (WSL `wifi=none`)** — fixed in `cdfe087`. `fact_wifi` in `.devcontainer/codeo-host.sh` applies the wired-only shortcut only when `WSL_DISTRO_NAME` is unset or empty; on WSL it falls through to the `iwgetid`/`nmcli` probing and its honest `unknown: …` text. The template copy is byte-identical, `codeo-template` is revision 4, `templates/containers.manifest` matches, and `scripts/containers.sh --check` exits 0. New test `t_wired_wsl_host_does_not_record_wifi_none` in `tests/host.test.sh`, seen failing before the fix.
+- **F2 (stale paragraph)** — fixed in `ec09b38`. The first bullet of "Reads and writes" in `docs/skills.md` no longer lists the neither-marker case as a `No host record` hint, says the live table follows the snapshot and the container and sandbox hints, and describes the no-record, no-marker case as the host checkout. No other page carried the stale text.
+- **F3 (`README.md:72`)** — not done. The page is outside the plan's footprint; implement-08 forbids writing a page the plan does not name. It stays a plan gap for `/codeo:plan` or a follow-up issue.
+- **F5-F10** — non-blocking, left as recorded in `qc.md`. The re-reviewer noted that the host-checkout sentence in `docs/skills.md:401` omits the leading `No host record: … host checkout` line (Minor, optional).
+
+**Documentation pages changed:** `docs/skills.md`.
+
+**Build:** the one suite, `shell`, has `build` = `true`; it exited 0. Proof from the fix: `tests/host.test.sh`, `meta-skill`, `devcontainer`, `containers`, `links` and `readme` each `all cases passed`, `tools/shellcheck.sh` silent. A scoped re-review of both commits returned Approved.
+
+**Deviations from the plan:** the fix is not a plan task; it answers QC's send-back. `/codeo:qc` grades the full suite again.
+
 ## Log
 
 - 2026-12-15 — implemented: 11 tasks, build passed · cost: codeo 1.1.1 · 102m · sonnet-5-5 1.6M in + 35.3M cached / 199k out · time: model 82m47s · tools 18m50s · network 0m00s · engineer 0m00s · idle 0m00s · wall 101m37s · on linux-x86_64
+- 2026-12-15 — round 2: QC F1 and F2 fixed, build passed · cost: codeo 1.1.1 · 11m · sonnet-5-5 163k in + 3M cached / 14k out · time: model 10m50s · tools 0m14s · network 0m00s · engineer 0m00s · idle 0m00s · wall 11m04s · on linux-x86_64
