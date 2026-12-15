@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is complete. Q1-Q5 are answered (Q4-Q5 *proceed and coordinate* with #402), the plan is approved and written to `docs/plans/2026-12-15-improve-codeo-meta-416.md` (unstaged until the engineer commits it), the footprint is recorded and the `skill:meta` lease is held. Nothing is open; the next step is `/codeo:implement`.
+Round 2, after the send-back from `qc.md` round 2. The new footprint is under `## Notes`. Q6 (overlap with #402 on `README.md`) is open; the round-2 plan document is written once it is answered.
 
 ## Questions
 
@@ -158,6 +158,13 @@ In (a) the LAN IP and Wi-Fi name are read by local commands only, as at capture;
 
 **Answer:**
 
+### Q6 — #402 (`feat/402-install-codeo-host-command-man`, kbajpai, at `qc`, sent back to `/codeo:implement`) also changes `README.md`: proceed, sequence or re-scope?
+
+**Why it matters:** `overlap.sh` reports `402	README.md` and `402	glob:README.md`. QC round 2 sent this plan back, and round 2 of the plan adds `README.md` to the footprint to correct one table row, the `/codeo:meta` row at line 72 (it says the skill "reads one file and writes nothing"). #402's branch adds one paragraph near the top of `README.md` about `install.sh` and touches no table row. Two branches editing one file merge cleanly only when they touch different parts.
+**Options:** proceed and coordinate · sequence after #402 · re-scope. I recommend proceed and coordinate: the two edits are a paragraph in the install text and one row of the skills table, far apart, and whichever merges second takes the other's change in a clean merge. Re-scope would leave the README row untrue (QC finding F3).
+
+**Answer:**
+
 ## Notes
 
 Calls the plan makes unless an answer above or a note here says otherwise:
@@ -205,3 +212,4 @@ sequenced:  beside #402 — .devcontainer/README.md, different regions (Q4); bes
 - 2026-12-15 — Q1-Q3 raised · cost: codeo 1.1.1 · 1m · fable-5-2 94k in + 842k cached / 5k out · time: model 0m56s · tools 0m12s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m08s · on linux-x86_64
 - 2026-12-15 — Q4-Q5 raised (overlap with #402); plan approved and written · cost: codeo 1.1.1 · 40m · fable-5-2 112k in + 1.2M cached / 11k out · sonnet-5-5 172k in + 2.2M cached / 37k out · time: model 5m57s · tools 0m41s · network 0m00s · engineer 33m17s · idle 0m00s · wall 39m55s · on linux-x86_64
 - 2026-12-15 — planned: docs/plans/2026-12-15-improve-codeo-meta-416.md · cost: codeo 1.1.1 · 114m · fable-5-2 112k in + 1.2M cached / 11k out · sonnet-5-5 351k in + 2.8M cached / 41k out · time: model 6m39s · tools 0m43s · network 0m00s · engineer 106m33s · idle 0m00s · wall 113m55s · on linux-x86_64
+- 2026-12-15 — round 2: Q6 raised (overlap with #402 on README.md) · cost: codeo 1.1.1 · 3m · fable-5-2 315k in + 2.6M cached / 10k out · time: model 1m38s · tools 0m38s · network 0m00s · engineer 0m28s · idle 0m00s · wall 2m44s · on linux-x86_64
