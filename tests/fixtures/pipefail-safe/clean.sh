@@ -7,3 +7,7 @@ x=1 # a | grep -q b
 grep -q x <(produce)
 grep -q x <<<"$v"
 produce | grep -c x
+produce | awk 'END { exit !f }'
+produce | sed 's/q/x/'
+awk '{ exit }' file
+produce | awk '{ print }'

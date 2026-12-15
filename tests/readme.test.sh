@@ -488,10 +488,13 @@ grep -qF '23 written' "$readme" docs/setting-up.md && fail quick-start "README.m
 # Limits: `|&`, `| command grep -q`, `| sudo grep -q` and `xargs`/`egrep`/`fgrep` consumers are missed;
 # `grep -e -q x` is flagged although -q is the pattern; lines inside a multi-line quoted string or a heredoc
 # body are read as code, so they can be flagged; an unmatched quote hides a later consumer.
+# `awk -f`/`sed -f` programs are not read; a quoted string with the word `exit` anywhere outside a one-level `END {
+# … }` block flags an `awk` consumer (`BEGIN { exit }` and `-v x=exit` included); `sed` with a delimiter other than
+# `/` in `s` or `y` is read as code; a `}` nested inside an `END` block can leave an `exit` visible.
 pipefail_hits() {
     awk -f tests/fixtures/pipefail-safe/hits.awk "$1"
 }
-for pair in flagged.sh:6 clean.sh:0; do
+for pair in flagged.sh:9 clean.sh:0; do
     f=tests/fixtures/pipefail-safe/${pair%%:*}
     got=$(pipefail_hits "$f" | wc -l | tr -d ' ')
     [[ $got -eq ${pair##*:} ]] || fail pipefail-safe-self "$f gives $got hits, want ${pair##*:}"

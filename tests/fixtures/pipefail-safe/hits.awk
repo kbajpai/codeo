@@ -1,25 +1,38 @@
 # Used by pipefail_hits in tests/readme.test.sh and tests/pipefail-safe.test.sh: prints "<line>:<text>" for each
 # statement that ends a pipeline in an early-exit consumer (grep with -q, --quiet, --silent, -m or --max-count
-# among its options, or head), <line> being the statement's first physical line. POSIX awk only (BSD awk, mawk, gawk).
+# among its options, head, awk with exit outside END, or sed with a q command), <line> being the statement's
+# first physical line. POSIX awk only (BSD awk, mawk, gawk).
 #
-# Variable only: unset, every early-exit consumer above is reported. -v only=quiet narrows it to grep with -q, a
-# flag cluster containing q, --quiet or --silent; head and grep -m / --max-count are then not reported.
+# Variable only: unset, every early-exit consumer above is reported. -v only=hard narrows it to grep with -q, a
+# flag cluster containing q, --quiet or --silent, awk with exit and sed with q; head and grep -m / --max-count are
+# then not reported.
 #
 # A physical line ending in a single | is joined with the next. Full-line comments are dropped; single- and
 # double-quoted strings and a trailing " #" comment are blanked before the test.
 # Limits: `|&`, `| command grep -q`, `| sudo grep -q` and `xargs`/`egrep`/`fgrep` consumers are missed;
 # `grep -e -q x` is flagged although -q is the pattern; lines inside a multi-line quoted string or a heredoc
 # body are read as code, so they can be flagged; an unmatched quote hides a later consumer.
-function strip(s,    out, i, c, q, n) {
-    out = ""; q = ""; n = length(s)
+# `awk -f`/`sed -f` programs are not read; a quoted string with the word `exit` anywhere outside a one-level
+# `END { … }` block flags an `awk` consumer (`BEGIN { exit }` and `-v x=exit` included); `sed` with a delimiter other
+# than `/` in `s` or `y` is read as code; a `}` nested inside an `END` block can leave an `exit` visible.
+function marks(body,    b) {
+    if (body ~ /exit/) { b = body; gsub(/END[ \t]*\{[^}]*\}/, "", b); if (b ~ /exit/) return " AWKEXIT_ " }
+    b = body
+    gsub(/s\/[^\/]*\/[^\/]*\/[a-zA-Z]*/, "", b); gsub(/y\/[^\/]*\/[^\/]*\//, "", b); gsub(/\/[^\/]*\//, "", b)
+    if (b ~ /(^|[^A-Za-z0-9_])[0-9$]*[qQ][0-9]*[ \t]*(;|}|$)/) return " SEDQ_ "
+    return " "
+}
+function strip(s,    out, i, c, q, n, body) {
+    out = ""; q = ""; n = length(s); body = ""
     for (i = 1; i <= n; i++) {
         c = substr(s, i, 1)
         if (q != "") {
             if (q == "\"" && c == "\\") { i++; continue }
-            if (c == q) q = ""
+            if (c == q) { q = ""; out = out marks(body); body = ""; continue }
+            body = body c
             continue
         }
-        if (c == "'" || c == "\"") { q = c; out = out " "; continue }
+        if (c == "'" || c == "\"") { q = c; body = ""; continue }
         if (c == "#" && (i == 1 || substr(s, i - 1, 1) ~ /[ \t]/)) break
         out = out c
     }
@@ -29,14 +42,16 @@ function early(seg,    t, k, n, w) {
     sub(/^[ \t]+/, "", seg)
     sub(/[;&].*$/, "", seg)
     n = split(seg, t, /[ \t]+/)
-    if (t[1] == "head") return only == "quiet" ? 0 : 1
+    if (t[1] == "head") return only == "hard" ? 0 : 1
+    if (t[1] ~ /^[gmn]?awk$/) return seg ~ /AWKEXIT_/
+    if (t[1] == "sed") { for (k = 2; k <= n; k++) if (t[k] ~ /^[0-9$]*[qQ][0-9]*$/) return 1; return seg ~ /SEDQ_/ }
     if (t[1] != "grep") return 0
     for (k = 2; k <= n; k++) {
         w = t[k]
         if (w ~ /^--(quiet|silent)/) return 1
-        if (only != "quiet" && w ~ /^--max-count/) return 1
+        if (only != "hard" && w ~ /^--max-count/) return 1
         if (w ~ /^-[a-zA-Z0-9]*q/) return 1
-        if (only != "quiet" && w ~ /^-[a-zA-Z0-9]*m/) return 1
+        if (only != "hard" && w ~ /^-[a-zA-Z0-9]*m/) return 1
     }
     return 0
 }
