@@ -143,6 +143,7 @@ Proceed and coordinate. #405's edits (`## During a workflow` and `host-command-g
 - (c) `go`'s fallback skips the lookup only when `home-launch.sh` reported that nothing was started (`no host answered`, `no host service configured`), and keeps the refusal when a chosen host went quiet. Needs a new, distinct exit status from `home-launch.sh start` for "nothing started" (today all three are 3), so `/codeo:init`'s overlay learns it too.
 
 **Answer:**
+(a). Keep the refusal and update `go`'s message, the docs and a test. Name `codeo serve remove <name>` (not `codeo serve hosts`, which only lists hosts) as the command that drops an unreachable host from the pool.
 
 ### Q13 — What do the pages say the host needs for `codeo go`? (qc F2)
 
@@ -153,6 +154,7 @@ Proceed and coordinate. #405's edits (`## During a workflow` and `host-command-g
 - (b) list the tools everywhere: "the `codeo` command, Docker, `gh` and `jq`" in the two pages that are wrong, leaving the others as they are.
 
 **Answer:**
+(a). Say "no host clone and no host `claude`", linking to the quick start's prerequisites.
 
 ### Q14 — Which of qc's non-blocking findings does this round take?
 
@@ -172,6 +174,7 @@ Proceed and coordinate. #405's edits (`## During a workflow` and `host-command-g
 - (c) everything, F7 and F11 included.
 
 **Answer:**
+(a). Take F5, F6, F8 (docs), F9, a partial F10 and F12; leave F4, F7 and F11.
 
 ## Notes
 
