@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. The lock, the plan (`docs/plans/2026-12-15-install-host-command-402.md`, committed in `2727f97`) and the base (`origin/main` already merged) are checked. No task is started: `overlap.sh 402` found two overlaps with #416, a workflow that pushed its footprint after this plan was approved. Q1-Q2 below decide whether to go on beside it.
+Round 1. The lock, the plan (`docs/plans/2026-12-15-install-host-command-402.md`, committed in `2727f97`) and the base (`origin/main` already merged) are checked. No task is started: `overlap.sh 402` found two overlaps with #416, a workflow that pushed its footprint after this plan was approved. Q1-Q2 were answered *proceed and coordinate*: go on beside it.
 
 ## Questions
 
@@ -17,14 +17,14 @@ Round 1. The lock, the plan (`docs/plans/2026-12-15-install-host-command-402.md`
 **Why it matters:** #416 (branch `feat/416-improve-codeo-meta-pool-role`, assignee kbajpai, step `init`, waiting on its plan questions Q4-Q5) lists `.devcontainer/README.md` in its footprint, and so does this plan (Task 6). This plan rewrites only the install one-liner under *Installing the `codeo` command* (line ~252); #416 is about `codeo meta` and the pool role, so its edits are most likely in other sections. The answer decides whether Task 6 touches that file or leaves it, and whether this branch waits.
 **Options:** proceed and coordinate (recommended: the two edits are in different sections and git merges them) · sequence after #416 · re-scope (drop `.devcontainer/README.md` from this plan and leave its one-liner for later).
 
-**Answer:**
+**Answer:** Proceed & Coordinate for both
 
 ### Q2 — `glob:tests/script-help.test.sh`: proceed beside #416, sequence after it, or re-scope?
 
 **Why it matters:** #416 also lists `tests/script-help.test.sh`. This plan changes two lines in it (Task 1: the `install.sh` environment list at line 80 and its reader at line 86); #416 most likely edits the `codeo-host.sh` entries. The answer decides whether Task 1 edits the file now.
 **Options:** proceed and coordinate (recommended: different lines, a clean merge) · sequence after #416 · re-scope (leave `CODEO_HOME` out of the `install.sh` environment list, which the help text would then contradict).
 
-**Answer:**
+**Answer:** Proceed & Coordinate for both
 
 ## Notes
 
