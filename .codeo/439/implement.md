@@ -8,11 +8,20 @@
 
 ## Where this stands
 
-Round 3 is done: Copilot's three comments from `close.md` round 4 are fixed in commit `9f2f07f`. Rounds 1 and 2 stand. Nothing is open. Next: `/codeo:qc`.
+Round 4 (send-back from `qc.md` round 3) is waiting on Q1: how far the guard goes for a pipe inside a double-quoted `"$(…)"`. Rounds 1-3 stand. Nothing else is open.
 
 ## Questions
 
-None.
+### Q1 — Does the guard read a pipe inside a double-quoted `"$(…)"`, or do we document that it does not?
+
+**Why it matters:** `qc.md` round 3's blocking finding F1. `strip()` in `tests/fixtures/pipefail-safe/hits.awk` blanks everything between double quotes, so `assert_eq a b "$(p | awk '/x/{print; exit}')"`, `[[ "$(p | sed 3q)" == x ]]` and `echo "$(p | awk '{ exit }')"` are not flagged, while the unquoted `x=$(p | awk …)` is. That is how the repository usually captures output (45 lines in 17 test files; none is an early-exiting `awk` or `sed` today). Acceptance criterion 3 says a scan fails when such a pipe is added, and `CONTRIBUTING.md:39` says the test does so with no caveat. The answer decides whether this round changes the scanner (and its fixtures) or only three comments and one paragraph, and so how likely another review round finds an edge in new code.
+**Options:**
+- **(a) Scan it (recommended).** When `strip()` meets `$(` inside a double-quoted string it hands the text up to the matching `)` to the same pipeline check as code, tracking quotes and nesting inside it, and blanks only the rest of the string. Fixtures: the three forms above go in `flagged.sh` (count 13 to 16, `only=hard` 11 to 14) and the self-check sample; one clean case (`"$(p | awk '{ print }')"`) goes in `clean.sh`. Criterion 3 then holds for the usual form. Cost: about 20 lines of awk with a quote stack, and the most room for an edge case nobody has probed (backticks, `$((…))`, an escaped `\"`), which stay in `Limits:`.
+- **(b) Document it.** The `Limits:` comments in the three files and `CONTRIBUTING.md:39` say a pipe inside a double-quoted `"$(…)"` is not read, and the reason is recorded here and in `changelog.d/439.md`: a lexical scanner cannot read nested shell quoting reliably, and the safe form (`producer > file` or a here-string) is what `CONTRIBUTING.md` already prescribes. No scanner change; criterion 3 holds only for bare and unquoted forms, on the "or the issue records why that is not worth guarding" clause.
+
+Either way this round also corrects the `Limits:` wording on `exit` (QC's F3: the check is the text `exit`, not a whole word), since it is the same three comments. F2, F4, F5 and F6 stay recorded as non-blocking and are not touched.
+
+**Answer:**
 
 ## Notes
 
@@ -78,3 +87,4 @@ Checked the three Copilot comments on `tests/fixtures/pipefail-safe/hits.awk` ag
 - 2026-12-15 — implemented: seven tasks, build exit 0 · cost: codeo 1.1.1 · 31m · sonnet-5-5 392k in + 9.7M cached / 48k out · time: model 24m25s · tools 6m26s · network 0m00s · engineer 0m00s · idle 0m00s · wall 30m51s · on linux-x86_64
 - 2026-12-15 — implemented send-back round 2 (Copilot, 2 comments), build exit 0 · cost: codeo 1.1.1 · 2m · sonnet-5-5 294k in + 3.8M cached / 17k out · time: model 2m16s · tools 0m16s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m32s · on linux-x86_64
 - 2026-12-15 — implemented send-back round 3 (Copilot, 3 comments), build exit 0 · cost: codeo 1.1.1 · 4m · sonnet-5-5 129k in + 4.4M cached / 25k out · time: model 3m03s · tools 0m30s · network 0m00s · engineer 0m00s · idle 0m00s · wall 3m33s · on linux-x86_64
+- 2026-12-15 — implement round 4: Q1 raised (send-back from qc.md round 3, F1) · cost: codeo 1.1.1 · 1m · sonnet-5-5 25k in + 931k cached / 3k out · time: model 0m25s · tools 0m09s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m34s · on linux-x86_64
