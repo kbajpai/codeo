@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-The plan (`docs/plans/2026-12-15-deterministic-fingerprint-walk-bound-420.md`) is committed and the branch already contains `origin/main`. `overlap.sh` found one overlap, raised as Q1. No task has been dispatched; the step waits for Q1.
+The plan (`docs/plans/2026-12-15-deterministic-fingerprint-walk-bound-420.md`) is committed and the branch already contains `origin/main`. `overlap.sh` found one overlap with #359 on `tests/wiki-fingerprint.test.sh`; Q1 is answered (proceed and coordinate). Tasks are being built.
 
 ## Questions
 
@@ -23,7 +23,7 @@ The plan (`docs/plans/2026-12-15-deterministic-fingerprint-walk-bound-420.md`) i
 - **(c) Re-scope:** drop the sibling case's conversion (Task 2), halving the edit. Cost: criterion 3 then depends on the 15-second bound.
 
 **Answer:**
-_Pending._
+(a) Proceed and coordinate. (The engineer's words, "Proceed & Coordinate"; recorded here by the skill.) Whichever of #359 and #420 merges second rebases; the pull request body says so.
 
 ## Notes
 
