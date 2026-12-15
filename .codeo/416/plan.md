@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2, after the send-back from `qc.md` round 2. The new footprint is under `## Notes`. Q6 (overlap with #402 on `README.md`) is open; the round-2 plan document is written once it is answered.
+Round 2 is complete: Q6 is answered (proceed and coordinate) and the round-2 plan is written to `docs/plans/2026-12-15-improve-codeo-meta-416-round-2.md`. Next step is `/codeo:implement`.
 
 ## Questions
 
@@ -178,15 +178,6 @@ Calls the plan makes unless an answer above or a note here says otherwise:
 - **One pull request**, no split: the record's new keys and their display are not useful apart.
 - **Other workflows in flight** (`inflight.sh --except 416`, 2026-12-15): #359, #402 and #420 are all at `init` with no footprint and no changed paths yet, so there is nothing to compare; the check runs again on the written footprint at the hand-off. #402 (install the `codeo` host command and its man page) is the one most likely to touch `.devcontainer/` beside this change.
 
-### Footprint
-
-```
-files:      scripts/meta.sh, .devcontainer/codeo-host.sh, templates/containers/.devcontainer/codeo-host.sh, templates/containers.manifest, .devcontainer/scripts/devcontainer-start.sh, skills/meta/SKILL.md, tests/host.test.sh, tests/devcontainer.test.sh, tests/meta.test.sh, tests/meta-skill.test.sh, tests/script-help.test.sh, tests/closing-block.test.sh, docs/skills.md, docs/setting-up.md, .devcontainer/README.md, .sbx/README.md, changelog.d/416.md, docs/plans/2026-12-15-improve-codeo-meta-416.md, README.md, tests/containers.test.sh, docs/plans/2026-12-15-improve-codeo-meta-416-round-2.md
-wiki:       none
-exclusive:  skill:meta
-sequenced:  beside #402 — .devcontainer/README.md, different regions (Q4); beside #402 — tests/script-help.test.sh, different regions (Q5)
-```
-
 ## Outcome
 
 | | |
@@ -207,9 +198,42 @@ sequenced:  beside #402 — .devcontainer/README.md, different regions (Q4); bes
 
 **Overlap:** #402 (`feat/402-install-codeo-host-command-man`, kbajpai) also edits `.devcontainer/README.md` and `tests/script-help.test.sh`, in other regions: proceed and coordinate (Q4, Q5). The `skill:meta` lease is held.
 
+### Round 2
+
+2026-12-15
+
+(send-back from qc.md round 2)
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-15-improve-codeo-meta-416-round-2.md` (unstaged until the engineer commits it) |
+| Shape | A plan under `docs/plans/`, 4 test-first tasks; the standing reference stays `docs/skills.md`'s `meta` section |
+
+**Why.** QC round 2 found that round 1's plan told `fact_pool` to read `serve.conf` under a hardcoded `$HOME/codeo`, where every other managed script uses `@CODENAME@`. In a project whose codename is not `codeo`, a pool controller records `pool_role=none` (acceptance criterion 1), and `meta.sh` on a host checkout, which runs the plugin's own copy, has the same blind spot. The code did what the plan said; the plan was wrong.
+
+**Decisions** (settled with the engineer):
+- The managed template says `@CODENAME@`; this repository's rendered copy keeps `codeo`, and `tests/host.test.sh` compares the script with the template rendered for `codeo`.
+- `meta.sh` on a host checkout reads `.codename` through `config.sh` and passes `CODEO_SERVE_HOME=$HOME/<codename>` to the plugin's own `codeo-host.sh`, unless `CODEO_SERVE_HOME` or `CODEO_HOME` is set. Rejected: running the checkout's own copy; fixing the template only.
+- Polish folded in: the `mktemp` failure message (F6), the sandbox pointer on the host-checkout line (F5), the `--help` corrections (F12), the `docs/skills.md` bullet (F13), the WSL exception for `wifi=none` in two pages (F18), and the `README.md` row (F3). Left for `/codeo:triage`: F7 (cgroup v1 CPU limit), F8, F9, F10, F14 and the two load-dependent test failures.
+- Q6 (overlap with #402 on `README.md`): proceed and coordinate; the engineer's answer was given in the conversation.
+
+**Documentation the plan changes (Task 3):** `README.md` (the `/codeo:meta` row), `docs/skills.md` (`meta`), `docs/setting-up.md`, `.devcontainer/README.md`. No wiki module.
+
+**Overlap:** #402 (`feat/402-install-codeo-host-command-man`) also edits `.devcontainer/README.md`, `tests/script-help.test.sh` (round 1, Q4 and Q5) and `README.md` (Q6), in other regions. The `skill:meta` lease is held.
+
+### Footprint
+
+```
+files:      scripts/meta.sh, .devcontainer/codeo-host.sh, templates/containers/.devcontainer/codeo-host.sh, templates/containers.manifest, .devcontainer/scripts/devcontainer-start.sh, skills/meta/SKILL.md, tests/host.test.sh, tests/devcontainer.test.sh, tests/meta.test.sh, tests/meta-skill.test.sh, tests/script-help.test.sh, tests/closing-block.test.sh, docs/skills.md, docs/setting-up.md, .devcontainer/README.md, .sbx/README.md, changelog.d/416.md, docs/plans/2026-12-15-improve-codeo-meta-416.md, README.md, tests/containers.test.sh, docs/plans/2026-12-15-improve-codeo-meta-416-round-2.md
+wiki:       none
+exclusive:  skill:meta
+sequenced:  beside #402 — .devcontainer/README.md, different regions (Q4); beside #402 — tests/script-help.test.sh, different regions (Q5); beside #402 — README.md, a skills-table row against an install paragraph (Q6)
+```
+
 ## Log
 
 - 2026-12-15 — Q1-Q3 raised · cost: codeo 1.1.1 · 1m · fable-5-2 94k in + 842k cached / 5k out · time: model 0m56s · tools 0m12s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m08s · on linux-x86_64
 - 2026-12-15 — Q4-Q5 raised (overlap with #402); plan approved and written · cost: codeo 1.1.1 · 40m · fable-5-2 112k in + 1.2M cached / 11k out · sonnet-5-5 172k in + 2.2M cached / 37k out · time: model 5m57s · tools 0m41s · network 0m00s · engineer 33m17s · idle 0m00s · wall 39m55s · on linux-x86_64
 - 2026-12-15 — planned: docs/plans/2026-12-15-improve-codeo-meta-416.md · cost: codeo 1.1.1 · 114m · fable-5-2 112k in + 1.2M cached / 11k out · sonnet-5-5 351k in + 2.8M cached / 41k out · time: model 6m39s · tools 0m43s · network 0m00s · engineer 106m33s · idle 0m00s · wall 113m55s · on linux-x86_64
 - 2026-12-15 — round 2: Q6 raised (overlap with #402 on README.md) · cost: codeo 1.1.1 · 3m · fable-5-2 315k in + 2.6M cached / 10k out · time: model 1m38s · tools 0m38s · network 0m00s · engineer 0m28s · idle 0m00s · wall 2m44s · on linux-x86_64
+- 2026-12-15 — round 2 planned: docs/plans/2026-12-15-improve-codeo-meta-416-round-2.md · cost: codeo 1.1.1 · 9m · fable-5-2 317k in + 2.9M cached / 11k out · sonnet-5-5 325k in + 1.7M cached / 9k out · time: model 2m52s · tools 1m01s · network 0m00s · engineer 4m49s · idle 0m00s · wall 8m42s · on linux-x86_64
