@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is written. Verdict: back to `/codeo:implement` for two blocking findings (F1 WSL2 `wifi=none`, F2 a stale paragraph in `docs/skills.md`). Nothing is open.
+Round 2 is written. Verdict: back to `/codeo:plan` for F1, the serve home hardcoded as `codeo`, with `README.md:72` (F3) added to the footprint. Nothing is open.
 
 ## Questions
 
@@ -91,6 +91,73 @@ Routing: F1 and F2 are blocking and go back to implement; the rest are recorded 
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 2 — 2026-12-15
+
+(after implement.md round 2)
+
+Sync: `sync-main: the branch already contains origin/main` (exit 0).
+
+Graded base: e10ce4b16df58fef6877f1fee7ebb7bd1cb210ad
+
+Overlap: `overlap.sh 416` printed nothing. `overlap.sh --outside 416` printed nothing.
+
+`scope.sh origin/main HEAD`: `suite.shell=true` (unclassified paths: the four `.codeo/416` dossiers, `changelog.d/416.md`, `templates/containers.manifest`, `templates/containers/.devcontainer/codeo-host.sh`).
+
+#### Build
+
+Suite `shell`: `build` is `true`, exit 0.
+
+#### Suites
+
+`bash tests/run.sh` (suite `shell`, whole): `failed: doctor.test.sh wiki-fingerprint.test.sh`, with
+`FAIL: expected exit 0, got 1` in `doctor.test.sh` (its output shows `fail git-identity: user.name is not set …`) and
+`FAIL: fingerprint_bounds_the_walk_of_ignored_ignore_files — fast: want [yes] got [no]` in `wiki-fingerprint.test.sh`. Every other file passed. Run alone, `bash tests/doctor.test.sh` and `bash tests/wiki-fingerprint.test.sh` each printed `all cases passed` (exit 0); `git config user.name` here is `tester`. The branch touches neither file, nor the doctor script or the wiki fingerprint code (`git diff origin/main...HEAD --stat`). Recorded as F4 (the wiki case failed the same way in round 1) and F11: environment- and load-dependent failures in the full run, non-blocking, not this change's. A maintainer may want them in `/codeo:triage`.
+
+Direct checks, this pass: `bash tools/shellcheck.sh` exit 0, no output; `bash scripts/containers.sh --check` exit 0; `bash scripts/meta.sh --help` and `-h` exit 0; `cmp .devcontainer/codeo-host.sh templates/containers/.devcontainer/codeo-host.sh` identical; `skills/meta/SKILL.md` line 4 is `model: haiku`; `grep -n 'neither marker\|does not look like a codeo' docs/*.md .devcontainer/README.md .sbx/README.md scripts/meta.sh` finds nothing.
+
+#### Acceptance criteria
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | Pool role and host name recorded and shown; old records render cleanly | not met — only where the project's codename is `codeo` | `fact_pool` reads `serve.conf` under `${CODEO_SERVE_HOME:-${CODEO_HOME:-${HOME:-}/codeo}}` (`.devcontainer/codeo-host.sh:184`); the sibling managed scripts use `@CODENAME@` (`codeo-container.sh:235`). For a project with another codename the controller's record says `pool_role=none`. Old records render `unknown: not recorded` cleanly (`tests/meta.test.sh`). See F1. Tests pass because they set `CODEO_SERVE_HOME` |
+| 2 | Live container context beside the snapshot | met | `render_live` in `scripts/meta.sh`; `tests/meta.test.sh` live-table cases; reviewer's runs with cgroup v2 `memory.max` and `cpu.max` |
+| 3 | Host checkout prints local info; a container or sandbox with no record still prints its hint | met | `render_host_checkout`; `tests/meta.test.sh` host-checkout and hint cases |
+| 4 | `source=sandbox` says "this sandbox" in heading, late note, footer | met | `tests/meta.test.sh` sandbox cases; reviewer ran a late sandbox record |
+| 5 | `--help` and `-h` print help and exit 0 | met | exit 0 above; `tests/script-help.test.sh` |
+| 6 | ⚠️ not on `unknown:`/`none`; a wired Linux host reports a clean value | met | `tests/host.test.sh` wired-only cases (WSL now excluded, `t_wired_wsl_host_does_not_record_wifi_none`); `tests/meta.test.sh` mark cases |
+| 7 | `/codeo:meta` no longer loads `docs/handoff.md` on sonnet | met | `skills/meta/SKILL.md` `model: haiku`, closing block inline; `tests/meta-skill.test.sh`, `tests/closing-block.test.sh` |
+| 8 | shellcheck clean; `containers.sh --check` and `tests/run.sh` pass | not met — `tests/run.sh` failed in two files unrelated to the change; both pass alone | shellcheck and `--check` exit 0 above; full suite output above (F4, F11) |
+
+#### Documentation
+
+The pages the plan named describe the new behaviour. Untrue or stale statements remain: `README.md:72` (F3, outside the plan's footprint); `scripts/meta.sh --help` and `docs/skills.md` (F12, F13); `docs/setting-up.md` and `.devcontainer/README.md` say "a Linux host" for `wifi=none` without the WSL exception (F18). The `CODEO_*` variables the code reads are all documented (`env-docs.test.sh` passes).
+
+#### Review
+
+Independent review by an Opus reviewer given the acceptance criteria and the diff only. The reviewer's verdict, in plain text: ready to merge with fixes. Its manual runs covered cgroup v2 and v1 values, a CRLF sandbox record with `|` and `\` in values, the record age at several offsets, `-h`, `--help`, `-x`, two paths, `-- -h`, and the host checkout.
+
+#### Findings
+
+- **F1 — blocking, `/codeo:plan`'s.** `.devcontainer/codeo-host.sh:184` and the template copy hardcode the serve home as `${HOME:-}/codeo`. Every sibling managed script writes `@CODENAME@` there (`codeo-container.sh:235`, `codeo-serve.sh`, the `codeo` wrapper). `codeo-host.sh` has no `@CODENAME@` at all, and the `codeo` wrapper does not export `CODEO_HOME` to the launchers that run the capture. Effect: on a pool controller in any project whose codename is not `codeo`, a container started with `codeo issue <N>` or `codeo home` records `pool_role=none` although `~/<codename>/serve.conf` exists; workers are fine because `codeo-serve.sh` passes `CODEO_SERVE_HOME`. Reproduced by the reviewer: with `HOME=<tmp>` and `<tmp>/myproj/serve.conf` holding `name=local`, `capture --source host` gives `pool_role=none`; with `CODEO_HOME=<tmp>/myproj` it gives `controller`. I read the code and the plan: the code does what the plan says (the plan's Task 2 text names `${HOME:-}/codeo`), and the plan was wrong, which makes the finding the plan's. `scripts/meta.sh`'s host-checkout path runs the plugin's own copy, so it has the same blind spot for another project's serve home. What the plan must settle: the codename placeholder in the managed template (this repository's rendered copy keeps `codeo`), how `meta.sh` on a host checkout learns the project's serve home, and the test (a serve.conf under a non-`codeo` home with only `HOME` set).
+- **F3 — non-blocking, `/codeo:plan`'s.** `README.md:72` still says `/codeo:meta` "reads one file and writes nothing". The plan did not name the page. Carry it into the new plan round's footprint.
+- **F4 — non-blocking.** `wiki-fingerprint.test.sh` timing case failed in both full runs and passes alone.
+- **F11 — non-blocking.** `doctor.test.sh` failed in the full run on its `git-identity` check and passes alone; the identity is set here. Not this change's.
+- **F5 — non-blocking, `/codeo:implement`'s.** `scripts/meta.sh:351-359`: a sandbox with no marker is told "this is a host checkout" and loses the `codeo issue <N> --sandbox` hint (also reviewer item 3).
+- **F6 — non-blocking, `/codeo:implement`'s.** `scripts/meta.sh:323-327`: a `mktemp` failure is reported as "the host script was not found, did not run or printed nothing".
+- **F7 — non-blocking.** No CPU limit row on cgroup v1; the help, header comment and `docs/skills.md` say "the cgroup limits" without "v2 only".
+- **F8 — non-blocking.** Image freshness from a directory that is not a clone reports `no-dockerfile: this clone has no .devcontainer/Dockerfile`.
+- **F9 — non-blocking.** An explicit record path on a host gets a live table titled "This container, now".
+- **F10 — non-blocking.** `fact_pool` trims whitespace where `machine_role` does not.
+- **F12 — non-blocking, `/codeo:implement`'s.** `scripts/meta.sh --help` says the stale column's mark covers Host OS, Engine, LAN IP and Wi-Fi without the `none`/`unknown:` exemption, and says that without a readable record it prints one line "then the live table" although an unreadable record prints the line and exits with no live table (`scripts/meta.sh:345-348`).
+- **F13 — non-blocking, `/codeo:implement`'s.** `docs/skills.md` "Reads and writes": it still says the markers are read "to word its one-line answer"; the sentence "says whether it is a sandbox (…), a container (…)." is left dangling after the third alternative was removed; the host-checkout sentence omits the leading `No host record: … so this is a host checkout` line.
+- **F14 — non-blocking.** `skills/meta/SKILL.md`: the closing block has one step where `docs/handoff.md` asks for two to five.
+- **F18 — non-blocking, `/codeo:implement`'s.** `docs/setting-up.md` and `.devcontainer/README.md` say `wifi=none` for "a Linux host" and omit that WSL records an `unknown:` value.
+
+Routing: F1 is blocking and the plan's, so the plan needs a new round; F3 goes into the same round's footprint. The non-blocking `/codeo:implement` items ride the next implement round and need no round of their own.
+
+**Verdict: back to `/codeo:plan`.**
+
 ## Log
 
 - 2026-12-15 — round 1: back to implement · cost: codeo 1.1.1 · 31m · opus-5-5 278k in + 3.5M cached / 21k out · sonnet-5-5 185k in + 2.8M cached / 7k out · time: model 21m52s · tools 8m41s · network 0m00s · engineer 0m00s · idle 0m00s · wall 30m33s · on linux-x86_64
+- 2026-12-15 — round 2: back to plan · cost: codeo 1.1.1 · 32m · opus-5-5 353k in + 3.3M cached / 23k out · sonnet-5-5 40k in + 3.9M cached / 9k out · time: model 13m22s · tools 3m24s · network 0m00s · engineer 15m46s · idle 0m00s · wall 32m32s · on linux-x86_64
