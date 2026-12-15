@@ -29,3 +29,46 @@ codeo_agy_rows() {
     jq -nR -L "$_codeo_agy_lib" -f "$_codeo_agy_lib/agy-rows.jq" \
         --arg sid "$sid" --arg since "$since" --arg end "$end" <"$file"
 }
+
+# codeo_agy_record <point> <agy-output-file> <configured-model>
+#   Appends one line {ts, point, session, model, duration_seconds, num_turns, usage} to the record of the repository
+#   containing the current directory, from agy's own JSON output: usage as agy printed it ({} when absent), model from
+#   its .model, else the configured model, else "". The session is CLAUDE_CODE_SESSION_ID (or ""). One printf, so
+#   concurrent appends do not interleave. Exit 0 when written; else exit 1 and one stderr line
+#   `codeo: agy run not recorded: <why>` (not a repository, not writable, unreadable output). Callers under set -e
+#   write `codeo_agy_record ... || true`.
+codeo_agy_record() {
+    local why
+    if why=$(_codeo_agy_append "$@"); then
+        return 0
+    fi
+    printf 'codeo: agy run not recorded: %s\n' "$why" >&2
+    return 1
+}
+
+# _codeo_agy_append: the work of codeo_agy_record; prints the reason on stdout and returns 1 when it cannot write.
+_codeo_agy_append() {
+    local point=${1-} file=${2-} model=${3-} runs line
+    runs=$(codeo_agy_runs_file) || {
+        echo "not inside a git repository"
+        return 1
+    }
+    line=$(jq -c --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg point "$point" \
+        --arg session "${CLAUDE_CODE_SESSION_ID-}" --arg cfg "$model" '
+        {ts: $ts, point: $point, session: $session,
+         model: (if (.model | type) == "string" and .model != "" then .model else $cfg end),
+         duration_seconds: (if (.duration_seconds | type) == "number" then .duration_seconds else 0 end),
+         num_turns: (if (.num_turns | type) == "number" then .num_turns else 0 end),
+         usage: (if (.usage | type) == "object" then .usage else {} end)}' "$file" 2>/dev/null) || {
+        echo "agy's output could not be read"
+        return 1
+    }
+    mkdir -p "${runs%/*}" 2>/dev/null || {
+        echo "cannot create ${runs%/*}"
+        return 1
+    }
+    { printf '%s\n' "$line" >>"$runs"; } 2>/dev/null || {
+        echo "cannot write $runs"
+        return 1
+    }
+}

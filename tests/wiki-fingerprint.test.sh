@@ -554,6 +554,30 @@ for c in fingerprint_is_stable_when_nothing_changes fingerprint_takes_the_plugin
     "$c"
 done
 
+# The record of an agy run lives in the git directory, outside what the fingerprint watches: a real review.sh run wiki
+# (through wiki.sh generate) that records a line must not fail the check.
+fingerprint_survives_agy_run() {
+    local repo origin wbare dir record
+    new_repo
+    new_wiki
+    dir=$(mktemp -d)
+    run_wiki stage "$dir" --fresh
+    assert_eq stage-exit 0 "$rc"
+    run_wiki fingerprint "$scratch/fp-agy" "$dir"
+    assert_eq fingerprint-exit 0 "$rc"
+    AGY_STUB_MODE=pages run_wiki generate "$dir"
+    assert_eq generate-exit 0 "$rc"
+    record=$(cd "$repo/.git" && pwd -P)/codeo/agy-runs.jsonl
+    assert_eq "the run was recorded" 1 "$(wc -l < "$record" 2> /dev/null | tr -d ' ')"
+    assert_eq "recorded point" wiki "$(jq -r .point "$record")"
+    run_wiki fingerprint-check "$scratch/fp-agy" "$dir"
+    assert_eq check-exit 0 "$rc"
+    assert_eq check-silent "" "$out$err"
+    rm -rf "$dir"
+}
+case_desc=fingerprint_survives_agy_run
+fingerprint_survives_agy_run
+
 if [[ $failures -gt 0 ]]; then
     echo "$failures case(s) failed"
     exit 1

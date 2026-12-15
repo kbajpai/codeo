@@ -150,6 +150,163 @@ out=$(codeo_agy_runs_file "$scratch_root/plain") || status=$?
 assert_eq "exit status" 1 "$status"
 assert_eq "no output" "" "$out"
 
+# ---- the writer: review.sh run -> codeo_agy_record, driven through the stub agy ----------------------------------
+
+review_script="$plugin_root/scripts/review.sh"
+fixtures="$plugin_root/tests/fixtures/agy"
+stub="$fixtures/stub-agy.sh"
+export TMPDIR="$scratch_root/tmp"
+mkdir -p "$TMPDIR"
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+
+# run_repo [model]: a repository with a committed README and a committed config whose agy is the stub.
+run_repo() {
+    local dir
+    dir=$(mktemp -d -p "$scratch_root")
+    git -C "$dir" -c init.defaultBranch=main init -q
+    mkdir "$dir/.codeo"
+    jq -n --arg c "$stub" --arg m "${1:-}" \
+        '{schema: 1, repo: {owner: "o", name: "n"}, baseBranch: "main", review: {agy: ({command: $c} + (if $m == "" then {} else {model: $m} end))}}' \
+        >"$dir/.codeo/config.json"
+    echo tracked >"$dir/README.md"
+    git -C "$dir" add README.md .codeo/config.json
+    git -C "$dir" commit -q -m init
+    echo "$dir"
+}
+# make_reply <file> <findings-or-map-sample> <model|""> <usage-json|"">: the sample as agy prints it, with the figures the record keeps.
+make_reply() {
+    jq -c --arg m "$3" --arg u "$4" \
+        '. + {duration_seconds: 11.817843635, num_turns: 1}
+         + (if $m == "" then {} else {model: $m} end)
+         + (if $u == "" then {} else {usage: ($u | fromjson)} end)' "$2" >"$1"
+}
+# review_run <dir> <point> <file>...: runs review.sh from dir; sets out (stdout), err (stderr) and rc.
+review_run() {
+    local dir=$1
+    shift
+    rc=0
+    out=$(cd "$dir" && bash "$review_script" run "$@" 2>"$scratch_root/review.err") || rc=$?
+    err=$(<"$scratch_root/review.err")
+}
+warn_lines() { grep -c '^codeo: agy run not recorded:' <<<"$err" || true; }
+record_lines() { # dir: how many lines the record has
+    local f
+    f=$(codeo_agy_runs_file "$1") || { echo 0; return; }
+    if [[ -f $f ]]; then wc -l <"$f" | tr -d ' '; else echo 0; fi
+}
+want_ok_usage=$ok_usage
+input_dir=$(mktemp -d -p "$scratch_root")
+echo criteria >"$input_dir/criteria.md"
+since=2000-01-01T00:00:00Z
+make_reply "$scratch_root/reply-m1.json" "$fixtures/findings-sample.json" m1 "$want_ok_usage"
+make_reply "$scratch_root/reply-nomodel.json" "$fixtures/findings-sample.json" "" "$want_ok_usage"
+wsid=sess-writer
+
+case_desc=success_records_one_line
+wrepo=$(run_repo)
+AGY_STUB_MODE=reply AGY_STUB_REPLY="$scratch_root/reply-m1.json" CLAUDE_CODE_SESSION_ID=$wsid review_run "$wrepo" qc "$input_dir/criteria.md"
+assert_eq "exit" 0 "$rc"
+assert_eq "one line" 1 "$(record_lines "$wrepo")"
+line=$(cat "$(codeo_agy_runs_file "$wrepo")" 2>/dev/null || true)
+assert_eq "point" qc "$(jq -r .point <<<"$line")"
+assert_eq "session" "$wsid" "$(jq -r .session <<<"$line")"
+assert_eq "duration" 11.817843635 "$(jq .duration_seconds <<<"$line")"
+assert_eq "turns" 1 "$(jq .num_turns <<<"$line")"
+assert_eq "usage intact" "$want_ok_usage" "$(jq -c .usage <<<"$line")"
+assert_eq "ts format" 1 "$(jq -r '.ts | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$") | if . then 1 else 0 end' <<<"$line")"
+assert_eq "no stderr warning" 0 "$(warn_lines)"
+
+case_desc=stdout_unchanged
+assert_eq "stdout is the structured_output" "$(jq .structured_output "$scratch_root/reply-m1.json")" "$out"
+
+case_desc=model_precedence
+r1=$(run_repo m2)
+AGY_STUB_MODE=reply AGY_STUB_REPLY="$scratch_root/reply-m1.json" CLAUDE_CODE_SESSION_ID=$wsid review_run "$r1" qc "$input_dir/criteria.md"
+assert_eq ".model wins over the configured model" '["agy m1"]' "$(cd "$r1" && codeo_agy_rows "$wsid" "$since" | jq -c 'map(.model)')"
+r2=$(run_repo m2)
+AGY_STUB_MODE=reply AGY_STUB_REPLY="$scratch_root/reply-nomodel.json" CLAUDE_CODE_SESSION_ID=$wsid review_run "$r2" qc "$input_dir/criteria.md"
+assert_eq "configured model when .model is absent" '["agy m2"]' "$(cd "$r2" && codeo_agy_rows "$wsid" "$since" | jq -c 'map(.model)')"
+r3=$(run_repo)
+AGY_STUB_MODE=reply AGY_STUB_REPLY="$scratch_root/reply-nomodel.json" CLAUDE_CODE_SESSION_ID=$wsid review_run "$r3" qc "$input_dir/criteria.md"
+assert_eq "empty when neither" '["agy"]' "$(cd "$r3" && codeo_agy_rows "$wsid" "$since" | jq -c 'map(.model)')"
+
+case_desc=failure_records_nothing
+rf=$(run_repo)
+for pair in error:13 timeout:12 garbage:14 wrong-shape:14; do
+    AGY_STUB_MODE=${pair%%:*} CLAUDE_CODE_SESSION_ID=$wsid review_run "$rf" qc "$input_dir/criteria.md"
+    assert_eq "exit of ${pair%%:*}" "${pair##*:}" "$rc"
+    assert_eq "no line after ${pair%%:*}" 0 "$(record_lines "$rf")"
+    assert_eq "no warning after ${pair%%:*}" 0 "$(warn_lines)"
+done
+
+case_desc=usage_missing_fields_are_zero
+ru=$(run_repo)
+make_reply "$scratch_root/reply-nousage.json" "$fixtures/findings-sample.json" "" ""
+make_reply "$scratch_root/reply-partial.json" "$fixtures/findings-sample.json" "" '{"input_tokens":7}'
+AGY_STUB_MODE=reply AGY_STUB_REPLY="$scratch_root/reply-nousage.json" CLAUDE_CODE_SESSION_ID=$wsid review_run "$ru" qc "$input_dir/criteria.md"
+assert_eq "exit without usage" 0 "$rc"
+assert_eq "usage recorded as {}" '{}' "$(tail -n1 "$(codeo_agy_runs_file "$ru")" 2>/dev/null | jq -c .usage || true)"
+out2=$(cd "$ru" && codeo_agy_rows "$wsid" "$since")
+assert_eq "run counted" 1 "$(jq '.[0].runs' <<<"$out2")"
+assert_eq "zeros" '[0,0,0,0]' "$(jq -c '.[0] | [.input, .cached, .output, .total]' <<<"$out2")"
+assert_eq "duration kept" 12 "$(jq '.[0].duration' <<<"$out2")"
+ru2=$(run_repo)
+AGY_STUB_MODE=reply AGY_STUB_REPLY="$scratch_root/reply-partial.json" CLAUDE_CODE_SESSION_ID=$wsid review_run "$ru2" qc "$input_dir/criteria.md"
+out2=$(cd "$ru2" && codeo_agy_rows "$wsid" "$since")
+assert_eq "partial usage" '[7,0,0,7]' "$(jq -c '.[0] | [.input, .cached, .output, .total]' <<<"$out2")"
+assert_eq "partial usage run counted" 1 "$(jq '.[0].runs' <<<"$out2")"
+
+case_desc=unwritable_record_warns
+rw=$(run_repo)
+mkdir "$rw/.git/codeo"
+chmod a-w "$rw/.git/codeo"
+if [[ -w $rw/.git/codeo ]]; then # root ignores the mode: make the directory impossible to create into instead
+    chmod u+w "$rw/.git/codeo"
+    rmdir "$rw/.git/codeo"
+    : >"$rw/.git/codeo"
+fi
+AGY_STUB_MODE=reply AGY_STUB_REPLY="$scratch_root/reply-m1.json" CLAUDE_CODE_SESSION_ID=$wsid review_run "$rw" qc "$input_dir/criteria.md"
+assert_eq "exit" 0 "$rc"
+assert_eq "stdout" "$(jq .structured_output "$scratch_root/reply-m1.json")" "$out"
+assert_eq "one warning line" 1 "$(warn_lines)"
+chmod -R u+w "$rw/.git/codeo" 2>/dev/null || true
+
+case_desc=outside_repo_warns
+# review.sh run cannot reach agy outside a repository (its settings need .codeo/config.json: exit 2), so the writer is
+# called directly, as review.sh calls it, from a directory that is not a repository.
+rn="$scratch_root/not-a-repo"
+mkdir -p "$rn"
+rc=0
+out=$(cd "$rn" && CLAUDE_CODE_SESSION_ID=$wsid codeo_agy_record qc "$scratch_root/reply-m1.json" m2 2>"$scratch_root/review.err") || rc=$?
+err=$(<"$scratch_root/review.err")
+assert_eq "exit" 1 "$rc"
+assert_eq "stdout" "" "$out"
+assert_eq "one warning line" 1 "$(warn_lines)"
+assert_eq "nothing written beside it" "" "$(ls -A "$rn")"
+rc=0
+(cd "$rn" && codeo_agy_record qc "$scratch_root/reply-m1.json" m2 2>/dev/null) || rc=$?
+assert_eq "safe under set -e with || true" 1 "$rc"
+
+case_desc=worktree_run_visible_in_main
+rm_main=$(run_repo)
+git -C "$rm_main" worktree add -q "$scratch_root/wt-map" -b mapwt
+make_reply "$scratch_root/reply-map.json" "$fixtures/map-sample.json" m1 "$want_ok_usage"
+AGY_STUB_MODE=reply AGY_STUB_REPLY="$scratch_root/reply-map.json" CLAUDE_CODE_SESSION_ID=$wsid review_run "$scratch_root/wt-map" map "$input_dir/criteria.md"
+assert_eq "exit" 0 "$rc"
+out2=$(cd "$rm_main" && codeo_agy_rows "$wsid" "$since")
+assert_eq "visible from the main checkout" '["agy m1"]' "$(jq -c 'map(.model)' <<<"$out2")"
+assert_eq "one run" 1 "$(jq '.[0].runs' <<<"$out2")"
+assert_eq "point map" map "$(jq -r .point "$(codeo_agy_runs_file "$rm_main")" 2>/dev/null || true)"
+
+case_desc=no_writes_in_tree
+rt=$(run_repo)
+tree_state() { (cd "$1" && git status --porcelain && find .codeo -type f | LC_ALL=C sort | xargs cksum); }
+before=$(tree_state "$rt")
+AGY_STUB_MODE=reply AGY_STUB_REPLY="$scratch_root/reply-m1.json" CLAUDE_CODE_SESSION_ID=$wsid review_run "$rt" qc "$input_dir/criteria.md"
+assert_eq "exit" 0 "$rc"
+assert_eq "recorded" 1 "$(record_lines "$rt")"
+assert_eq "git status and .codeo unchanged" "$before" "$(tree_state "$rt")"
+
 if [[ $failures -gt 0 ]]; then
     echo "$failures failure(s)"
     exit 1

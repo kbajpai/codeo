@@ -31,6 +31,8 @@ set -euo pipefail
 
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 source "$plugin_root/lib/env.sh"
+# shellcheck source=../lib/agy-runs.sh
+source "$plugin_root/lib/agy-runs.sh"
 
 # agy's flag names, as tests/fixtures/agy/README.md records them for agy 1.5.25, plus --mode (accept-edits, auto, plan) and --disable-slash-commands ("Disable slash command and skill expansion in print mode"), which help.txt there lists too. The prompt is the
 # single argument --print=<prompt>.
@@ -843,6 +845,7 @@ run() {
     [[ ${#group[@]} -eq 0 ]] || kill -KILL -- "-$child" 2> /dev/null || true
     child=
     if [[ $rc -eq 0 ]] && "$valid_fn" "$out_file"; then
+        codeo_agy_record "$point" "$out_file" "$model" || true
         jq '.structured_output' < "$out_file"
         return 0
     fi
