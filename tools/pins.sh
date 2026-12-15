@@ -2,20 +2,51 @@
 # Checks the pins of the dev container image: the nine ARG lines (the base image digest, the gh key fingerprints, and the
 # Claude Code and agy downloads with their checksums) that the three Dockerfiles hold. This repository only, not part of
 # the shipped plugin scripts. Run it from any directory; it works at the repository root, or at PINS_ROOT when that is set.
+# Needs bash 4.3 or later; refresh also needs curl, jq, gpg and sha256sum.
 #
 #   pins.sh check
-#       Read-only. For each of templates/containers/.devcontainer/Dockerfile, .devcontainer/Dockerfile and
-#       examples/csharp-angular/.devcontainer/Dockerfile: all nine pins are present once and well formed; the three files
-#       agree on every value; the first FROM is "FROM ubuntu:<tag>@${UBUNTU_DIGEST}"; and, outside the toolchain section,
-#       no line pipes curl or wget into a shell and every instruction that runs curl or wget also checks what it fetched
-#       (sha256sum -c, sha512sum -c or gpg --show-keys). Prints one "pins: <path>: <what is wrong>" line per fault;
-#       prints nothing when all is well.
+#       Read-only; a text lint, not a Dockerfile or shell parser. For each of templates/containers/.devcontainer/Dockerfile,
+#       .devcontainer/Dockerfile and examples/csharp-angular/.devcontainer/Dockerfile it requires:
+#         - all nine pins present once and well formed, and the three files agreeing on every value;
+#         - the first FROM is "FROM ubuntu:<tag>@${UBUNTU_DIGEST}", and the three files carry the same <tag>;
+#         - every later FROM, the toolchain section included, names @sha256:<64 hex> or @${NAME}, except FROM scratch and a
+#           FROM of a stage defined earlier with AS (flags such as --platform and a trailing AS name are ignored);
+#       and, outside the Project toolchain section only:
+#         - a RUN is judged command by command, cut at &&, ||, ; and |: every download (curl or wget as a command word,
+#           path-qualified or not; a URL is not one) must be followed by its own check (sha256sum -c, sha512sum -c or
+#           gpg --show-keys, as a command, not as text) before the next download and before the RUN ends, so a second
+#           download in a RUN that checks only one is refused; the first command after a download must be its check (or
+#           an echo or printf piped straight into one), so a download that is run or unpacked first is refused; and a
+#           check (sha256sum or sha512sum, also spelled --check) followed by ||, |, & or ;, or negated by ! (on the check,
+#           on the echo or printf piped into it, or on a { ( if or then before them), is refused since it cannot fail the
+#           build (a RUN is sh -c with no -e and no pipefail); a ; that closes a group or an if (; } ; ) ; fi) is allowed
+#           and what follows the group is judged in its place, so { ... ; } || true is refused; a || or a lone & later
+#           in the RUN, after a && chain or a group, is refused when no && follows it (check && x || true, ( ... ) || true,
+#           check && x &; the shipped agy RUN keeps its || true before a final && agy --version, which fails the build), and
+#           so is a ; later in the RUN that closes no group; a check at the end of a loop body (; done) is refused, since a
+#           loop's status is its last pass's; a gpg --show-keys whose output is piped on is allowed, a || directly after it is not;
+#         - a download piped on to a shell, through any chain (tee, env, sudo, a path-qualified shell), is refused;
+#         - an ADD of an http://, https://, git://, ssh:// or user@host: source, or of a source that starts with $ (a variable
+#           is not read), is refused unless its flags hold --checksum=sha256:<64 hex>: it is a second download nothing else
+#           checks. ADD of a local file and COPY are never refused.
+#       What it cannot see: an && or | inside quotes is cut like any other; a check behind a case branch label
+#       (a) sha256sum -c ...) is not a command word and does not count; sudo with options before a shell
+#       (| sudo -u root bash) is not seen as a shell; an indented FROM and the JSON form of ADD are not read; and any
+#       stage that holds curl or wget as a word, such as "which curl" or "ls /usr/bin/curl", is judged a download; a RUN
+#       heredoc (RUN <<EOT) body is not read; COPY --from=<image> without a digest is not read; gpg --show-keys
+#       counts as a check but verifies nothing by itself
+#       (the shipped gh RUN compares the fingerprints it prints, which tests/image-verify.test.sh runs); and a check
+#       in the condition of an if, while or until, or a download piped through "tee file" before its check, is refused though
+#       it works (a check inside the body of an if is allowed); a & or ; inside a quoted URL cuts it, so such a download is
+#       refused as used before its check; a check inside an echo "$(...)" counts as a check though echo always succeeds; a
+#       missing "# ---- End project toolchain" line is a fault.
+#       Prints one "pins: <path>: <what is wrong>" line per fault; prints nothing when all is well.
 #   pins.sh refresh [--accept-key]
 #       Network. Reads every pin from its vendor (the registry digest of the template's ubuntu tag, the Claude Code and agy
 #       manifests, the gh keyring), checks all of them first, and only then rewrites the three Dockerfiles. Prints one line
 #       per pin: "pins: <NAME> unchanged" or "pins: <NAME> <old> -> <new>" (with "CHANGED under the same version" for a
 #       checksum that moved under an unmoved version). A changed gh key set stops with exit 1 and writes nothing unless
-#       --accept-key is given. Needs curl, jq, gpg and sha256sum.
+#       --accept-key is given.
 #
 # PINS_ROOT names the repository root (default: the parent of this script's directory); tests set it to a scratch copy.
 # Exit codes: 0 ok, 1 a fault found, 2 a bad call (a "usage: pins.sh ..." line on stderr).
@@ -66,23 +97,214 @@ key_fingerprints() { awk -F: '$1=="pub"{n=1} $1=="fpr"&&n{print $10;n=0}'; }
 faults=0
 fault() { echo "pins: $1: $2"; faults=$((faults + 1)); }
 
-# check_instructions <relative path>: the FROM line and the download rules, on the file outside its toolchain section.
+# lead_strip <stage>: sets LEAD to the stage without its leading shell glue: then, else, do, {, (, !, a NAME= assignment
+# prefix and a "$( or $( opener. What is left starts with the command word.
+LEAD=""
+lead_strip() {
+    local s=$1 w rest q1="\"\$(" q2="\$("
+    while :; do
+        s=${s#"${s%%[![:space:]]*}"}
+        read -r w rest <<<"$s" || true
+        case "$w" in
+            then|else|do|'{'|'('|'!') s=$rest; continue ;;
+        esac
+        if [[ $w =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then
+            s=${s#*=}
+            if [[ $s == "$q1"* ]]; then s=${s#"$q1"}; elif [[ $s == "$q2"* ]]; then s=${s#"$q2"}
+            else read -r w rest <<<"$s" || true; s=$rest; fi
+            continue
+        fi
+        if [[ $s == "$q1"* ]]; then s=${s#"$q1"}; continue; fi
+        if [[ $s == "$q2"* ]]; then s=${s#"$q2"}; continue; fi
+        break
+    done
+    LEAD=$s
+}
+
+# is_check <stage>: a command that checks a download: sha256sum or sha512sum with -c, or gpg with --show-keys.
+is_check() {
+    local w rest
+    lead_strip "$1"
+    read -r w rest <<<"$LEAD" || true
+    case "$w" in
+        sha256sum|sha512sum) [[ " $rest " == *" -c "* || " $rest " == *" --check "* ]] ;;
+        gpg) [[ " $rest " == *" --show-keys "* ]] ;;
+        *) return 1 ;;
+    esac
+}
+
+# is_shell <stage>: the command word, after sudo, env and its NAME= words, exec, command, time and nice, is a shell.
+is_shell() {
+    local s=$1 w rest stripped=0
+    while :; do
+        read -r w rest <<<"$s" || true
+        case "$w" in
+            sudo|env|exec|command|time|nice) s=$rest; stripped=1; continue ;;
+        esac
+        if [[ $w =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then s=$rest; continue; fi
+        if [[ $stripped -eq 1 && $w == -* ]]; then s=$rest; continue; fi
+        break
+    done
+    case "${w##*/}" in sh|bash|dash|zsh|ash|ksh) return 0 ;; *) return 1 ;; esac
+}
+
+# has_bang <stage>: true when the stage starts with ! once any group opener ({, (, if, then, do, else, elif, while, until) is stripped.
+has_bang() {
+    local s=$1
+    while :; do
+        s=${s#"${s%%[![:space:]]*}"}
+        case $s in
+            '!'*) return 0 ;;
+            '{'* | '('*) s=${s:1} ;;
+            if[[:space:]]* | then[[:space:]]* | do[[:space:]]* | else[[:space:]]* | elif[[:space:]]* | while[[:space:]]* | until[[:space:]]*) s=${s#* } ;;
+            *) return 1 ;;
+        esac
+    done
+}
+
+# check_run <rel> <start-line> <instruction>: judges one RUN instruction command by command. It is a text lint, not a
+# shell parser: it cuts at &&, ||, ; and | wherever they stand, so a quoted separator is not seen as quoted. A download
+# (curl or wget as a command word, path-qualified or not; a URL is not one) must be followed by a check before the next
+# download and before the instruction ends; a download piped on to a shell, through any chain, is refused.
+check_run() {
+    local rel=$1 start=$2 text=$3
+    local run_re='(^|[[:space:]"'\''(`=\\])(/[^[:space:]"'\'']*/)?(curl|wget)([^[:alnum:]_.-]|$)'
+    local apt_re='(apt-get|apt)[[:space:]]+install[^;&|]*' url_re='[A-Za-z][A-Za-z0-9+.-]*://[^[:space:]"'\'';&|]*'
+    local stages=() seps=() cur="" sep="" i c two pending=0 piped=0 used=0 k stage w nxt j e m bad lastor
+    while [[ $text =~ $apt_re ]]; do text=${text/"${BASH_REMATCH[0]}"/ }; done
+    while [[ $text =~ $url_re ]]; do text=${text/"${BASH_REMATCH[0]}"/URL}; done
+    for ((i = 0; i < ${#text}; i++)); do
+        c=${text:i:1} two=${text:i:2}
+        if [[ $two == '&&' || $two == '||' ]]; then
+            stages+=("$cur"); seps+=("$sep"); cur="" sep=$two; i=$((i + 1))
+        elif [[ $c == ';' || $c == '|' ]] ||
+            [[ $c == '&' && ${text:i-1:1} != [\<\>] && ${text:i+1:1} != '>' ]]; then
+            stages+=("$cur"); seps+=("$sep"); cur="" sep=$c
+        else
+            cur+=$c
+        fi
+    done
+    stages+=("$cur"); seps+=("$sep")
+    for k in "${!stages[@]}"; do
+        stage=${stages[k]}
+        [[ ${seps[k]} == '|' ]] || piped=0
+        [[ $stage =~ [^[:space:]] ]] || continue
+        if is_check "$stage"; then
+            # lead_strip (inside is_check) left the command word at the start of $LEAD.
+            read -r w _ <<<"$LEAD" || true
+            # A ! on the check, on the echo or printf piped into it, or on a group opener before either, negates the pipeline.
+            j=$k
+            while [[ $j -gt 0 && ${seps[j]} == '|' ]]; do j=$((j - 1)); done
+            # The separator that follows the check; a ; that closes a group (} or ) or fi) hands over to what follows the group.
+            e=$k nxt=${seps[k + 1]:-}
+            while [[ $nxt == ';' && ${stages[e + 1]:-} =~ ^[[:space:]]*(\}|\)|fi([[:space:]]|$)) ]]; do
+                e=$((e + 1)); nxt=${seps[e + 1]:-}
+            done
+            # For a sha*sum check, a ; later in the RUN that closes no group, or a || or & that ends the RUN's and-or list (no &&
+            # after the last one), throws a failed check away: check && x || true, ( ... ) || true, check && x &.
+            bad="" lastor=-1
+            if [[ $w == sha256sum || $w == sha512sum ]]; then
+                for ((m = e + 1; m < ${#seps[@]}; m++)); do
+                    case ${seps[m]} in
+                        '||' | '&') lastor=$m ;;
+                        ';') ! [[ ${stages[m]:-} =~ ^[[:space:]]*(\}|\)|fi([[:space:]]|$)) ]] && { bad=';'; break; } ;;
+                    esac
+                done
+                if [[ -z $bad && $lastor -ge 0 ]]; then
+                    bad=${seps[lastor]}
+                    for ((m = lastor + 1; m < ${#seps[@]}; m++)); do [[ ${seps[m]} == '&&' ]] && { bad=""; break; }; done
+                fi
+            fi
+            if has_bang "${stages[j]}" || has_bang "$stage"; then
+                fault "$rel" "line $start: a check is negated by !, which cannot fail the build"
+            elif [[ $nxt == '||' ]]; then
+                fault "$rel" "line $start: a check is followed by ||, which cannot fail the build"
+            elif [[ ($w == sha256sum || $w == sha512sum) && ($nxt == '|' || $nxt == '&' || $nxt == ';') ]]; then
+                # A sha*sum check must end its pipeline and be followed by && (or end the RUN, or close a group or an if).
+                fault "$rel" "line $start: a check is followed by $nxt, which cannot fail the build"
+            elif [[ -n $bad ]]; then
+                fault "$rel" "line $start: a check is followed later by $bad, which cannot fail the build"
+            fi
+            pending=0
+        elif [[ $stage =~ $run_re ]]; then
+            if [[ $pending -eq 1 ]]; then
+                fault "$rel" "line $start starts a second download before the first is checked"
+            fi
+            pending=1 piped=1 used=0
+        elif [[ $piped -eq 1 && ${seps[k]} == '|' ]] && is_shell "$stage"; then
+            fault "$rel" "line $start pipes curl or wget into a shell"
+        elif [[ $pending -eq 1 ]]; then
+            # The first command after a download is its check, or an echo or printf piped straight into one.
+            lead_strip "$stage"
+            read -r w _ <<<"$LEAD" || true
+            if [[ $w == echo || $w == printf ]] && [[ ${seps[k + 1]:-} == '|' ]] && is_check "${stages[k + 1]}"; then
+                :
+            elif [[ $used -eq 0 ]]; then
+                used=1
+                fault "$rel" "line $start uses the download before it is checked"
+            fi
+        fi
+    done
+    if [[ $pending -eq 1 ]]; then
+        fault "$rel" "line $start downloads with curl or wget and the download is not checked (sha256sum -c, sha512sum -c or gpg --show-keys)"
+    fi
+}
+
+# STAGES: the stage names (AS <name>, lowercased) defined so far in the file being read.
+STAGES=" "
+
+# check_from <rel> <line> <text> [quiet]: <text> is what follows FROM. Records an AS name, and faults when the image has no
+# digest (@sha256:<64 hex> or @${NAME}); scratch and an earlier stage need none. With a fourth argument it only records.
+check_from() {
+    local rel=$1 n=$2 words image="" w prev="" as_name=""
+    read -ra words <<<"$3" || true
+    for w in ${words[@]+"${words[@]}"}; do
+        if [[ $prev == [Aa][Ss] && -z $as_name ]]; then as_name=${w,,}
+        elif [[ -z $image && $w != --* ]]; then image=$w; fi
+        prev=$w
+    done
+    if [[ $# -lt 4 && -n $image && $image != scratch && $STAGES != *" ${image,,} "* \
+        && ! $image =~ @(sha256:[0-9a-f]{64}|\$\{[A-Za-z_][A-Za-z0-9_]*\})$ ]]; then
+        fault "$rel" "line $n: FROM $image has no digest (@sha256:<64 hex> or @\${NAME})"
+    fi
+    [[ -z $as_name ]] || STAGES+="$as_name "
+}
+
+# check_add <rel> <line> <instruction>: faults on an ADD with an http://, https://, git://, ssh:// or user@host: source unless its flags hold
+# --checksum=sha256: and 64 lowercase hex digits. A local source never faults.
+check_add() {
+    local rel=$1 n=$2 words w ok=0
+    read -ra words <<<"$3" || true
+    for w in ${words[@]+"${words[@]}"}; do
+        [[ $w =~ ^--checksum=sha256:[0-9a-f]{64}$ ]] && ok=1
+    done
+    [[ $ok -eq 0 ]] || return 0
+    [[ ${#words[@]} -gt 1 ]] || return 0
+    local srcs=() si
+    for w in "${words[@]:1}"; do [[ $w == --* ]] || srcs+=("$w"); done
+    for ((si = 0; si < ${#srcs[@]} - 1; si++)); do
+        [[ ${srcs[si]} == '$'* ]] || continue
+        fault "$rel" "line $n: ADD ${srcs[si]} takes its source from a variable, which is not read (use --checksum=sha256:<64 hex>, or curl and sha256sum -c)"
+    done
+    for w in "${words[@]:1}"; do
+        if [[ $w =~ ^(https?|git|ssh):// || $w =~ ^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+: ]]; then
+            fault "$rel" "line $n: ADD $w fetches a download nothing checks (use --checksum=sha256:<64 hex>, or curl and sha256sum -c)"
+        fi
+    done
+}
+
+# check_instructions <relative path>: the FROM rules on the whole file, and the ADD and download rules outside its
+# toolchain section. Sets FIRST_TAG to the tag of the first FROM ("" when it has none).
+FIRST_TAG=""
 check_instructions() {
-    local rel=$1 line instr="" start=0 n=0 in_section=0 seen_from=0
-    local run_re='(^|[^[:alnum:]_./-])(curl|wget)([^[:alnum:]_.-]|$)' apt_re='(apt-get|apt)[[:space:]]+install[^;&|]*' stripped
-    # curl or wget as a command word anywhere, except as a package name in an apt-get install argument list.
-    local pipe_re='(curl|wget)[^|]*\|[[:space:]]*(sudo[[:space:]]+)?(ba|da|z)?sh([[:space:];&]|$)'
+    local rel=$1 line instr="" start=0 n=0 in_section=0 seen_from=0 from_re='^[Ff][Rr][Oo][Mm][[:space:]]+' rest
+    FIRST_TAG="" STAGES=" "
     flush() {
         [[ -n $instr ]] || return 0
-        stripped=$instr
-        while [[ $stripped =~ $apt_re ]]; do stripped=${stripped/"${BASH_REMATCH[0]}"/ }; done
-        if [[ $stripped =~ $run_re ]]; then
-            if [[ $instr =~ $pipe_re ]]; then
-                fault "$rel" "line $start pipes curl or wget into a shell"
-            fi
-            if [[ $instr != *"sha256sum -c"* && $instr != *"sha512sum -c"* && $instr != *"gpg --show-keys"* ]]; then
-                fault "$rel" "line $start downloads with curl or wget and the download is not checked (sha256sum -c, sha512sum -c or gpg --show-keys)"
-            fi
+        if [[ $instr =~ ^[[:space:]]*[Rr][Uu][Nn][[:space:]] ]]; then
+            check_run "$rel" "$start" "${instr#"${BASH_REMATCH[0]}"}"
+        elif [[ $instr =~ ^[[:space:]]*[Aa][Dd][Dd][[:space:]] ]]; then
+            check_add "$rel" "$start" "$instr"
         fi
         instr=""
     }
@@ -90,27 +312,37 @@ check_instructions() {
         n=$((n + 1))
         if [[ $line == "# ---- Project toolchain"* ]]; then flush; in_section=1; continue; fi
         if [[ $line == "# ---- End project toolchain"* ]]; then in_section=0; continue; fi
-        [[ $in_section -eq 0 ]] || continue
-        if [[ $seen_from -eq 0 && $line == FROM\ * ]]; then
-            seen_from=1
-            [[ $line =~ ^FROM\ ubuntu:[^@[:space:]]+@\$\{UBUNTU_DIGEST\}$ ]] \
-                || fault "$rel" "line $n: the first FROM must be FROM ubuntu:<tag>@\${UBUNTU_DIGEST}"
+        if [[ $line =~ $from_re ]]; then
+            rest=${line#"${BASH_REMATCH[0]}"}
+            if [[ $seen_from -eq 0 ]]; then
+                seen_from=1
+                if [[ $line =~ ^FROM\ ubuntu:([^@[:space:]]+)@\$\{UBUNTU_DIGEST\}$ ]]; then FIRST_TAG=${BASH_REMATCH[1]}
+                else fault "$rel" "line $n: the first FROM must be FROM ubuntu:<tag>@\${UBUNTU_DIGEST}"; fi
+                check_from "$rel" "$n" "$rest" quiet
+            else
+                check_from "$rel" "$n" "$rest"
+            fi
         fi
+        [[ $in_section -eq 0 ]] || continue
         [[ $line =~ ^[[:space:]]*# ]] && continue
+        # Docker joins a line ending in a backslash and trailing blanks, and drops a blank line inside a continuation.
+        [[ -n $instr && ! $line =~ [^[:space:]] ]] && continue
         [[ -n $instr ]] || start=$n
-        if [[ $line == *\\ ]]; then
-            instr+="${line%\\} "
+        if [[ $line =~ \\[[:space:]]*$ ]]; then
+            line=${line%\\*}
+            instr+="$line "
         else
             instr+="$line"
             flush
         fi
     done < "$PINS_ROOT/$rel"
     flush
+    [[ $in_section -eq 0 ]] || fault "$rel" "the Project toolchain section has no \"# ---- End project toolchain\" line, so nothing below its start is checked"
     [[ $seen_from -eq 1 ]] || fault "$rel" "no FROM line"
 }
 
 check() {
-    local rel name value
+    local rel name value tag="" tag_in=""
     local -A seen=() seen_in=()
     while IFS= read -r rel; do
         if [[ ! -f $PINS_ROOT/$rel ]]; then fault "$rel" "file not found"; continue; fi
@@ -130,6 +362,10 @@ check() {
             fi
         done
         check_instructions "$rel"
+        if [[ -z $tag_in ]]; then tag=$FIRST_TAG tag_in=$rel
+        elif [[ -n $FIRST_TAG && -n $tag && $FIRST_TAG != "$tag" ]]; then
+            fault "$rel" "the first FROM tag is [$FIRST_TAG] but $tag_in has [$tag]"
+        fi
     done < <(pin_files)
     [[ $faults -eq 0 ]]
 }
@@ -156,7 +392,8 @@ fetch_ubuntu() {
     [[ -n $token ]] || { echo "pins: the registry answered with no token"; return 1; }
     body="$tmp/ubuntu-index.json"
     get "https://registry-1.docker.io/v2/library/ubuntu/manifests/$tag" -o "$body" \
-        -H "Authorization: Bearer $token" -H "Accept: application/vnd.oci.image.index.v1+json" || return 1
+        -H "Authorization: Bearer $token" -H "Accept: application/vnd.oci.image.index.v1+json" \
+        -H "Accept: application/vnd.docker.distribution.manifest.list.v2+json" || return 1
     jq -e '.manifests | type == "array"' "$body" >/dev/null 2>&1 \
         || { echo "pins: ubuntu:$tag is not a multi-architecture index (no .manifests array)"; return 1; }
     digest="sha256:$(sha256sum "$body" | cut -d' ' -f1)"
@@ -215,27 +452,29 @@ STAGED=()
 # stage_file <rel> <NAME>...: writes the whole new text of one Dockerfile (every listed pin rewritten in one pass, from
 # NEW) to a temp file beside it, keeping its mode, and records it in STAGED.
 stage_file() {
-    local rel=$1 file="$PINS_ROOT/$1" staged line name; shift
+    local rel=$1 file="$PINS_ROOT/$1" staged line name had_newline; shift
     staged=$(mktemp "$file.XXXXXX") || { echo "pins: $rel: cannot write beside it"; return 1; }
     STAGED+=("$staged")
     cp -p "$file" "$staged" || { echo "pins: $rel: cannot copy it"; return 1; }
-    while IFS= read -r line || [[ -n $line ]]; do
+    while :; do
+        had_newline=1
+        IFS= read -r line || { had_newline=0; [[ -n $line ]] || break; }
         for name in "$@"; do
             if [[ $line == "ARG $name="* ]]; then line="ARG $name=${NEW[$name]}"; break; fi
         done
-        printf '%s\n' "$line"
+        if [[ $had_newline -eq 1 ]]; then printf '%s\n' "$line"; else printf '%s' "$line"; fi
     done < "$file" > "$staged"
 }
 
 refresh() {
-    local accept=0 arg tool missing=() name new note changed=0 rel value first_old
+    local accept=0 arg tool missing=() name new note changed=0 rel value first_old companion
     for arg in "$@"; do
         if [[ $arg == --accept-key ]]; then accept=1; else usage_error; fi
     done
     for tool in curl jq gpg sha256sum; do command -v "$tool" >/dev/null 2>&1 || missing+=("$tool"); done
     if [[ ${#missing[@]} -gt 0 ]]; then echo "pins: needs ${missing[*]}"; exit 1; fi
     tmp=$(mktemp -d)
-    trap 'rm -rf "${tmp:?}"; rm -f "${STAGED[@]}"' EXIT
+    trap 'rm -rf "${tmp:?}"; rm -f ${STAGED[@]+"${STAGED[@]}"}' EXIT
     export GNUPGHOME="$tmp/gnupg"; mkdir -m 700 "$GNUPGHOME"
     local files=() template
     mapfile -t files < <(pin_files)
@@ -247,15 +486,24 @@ refresh() {
     fetch_ubuntu && fetch_claude && fetch_agy && fetch_gh_key || exit 1
 
     # Every file's value of every pin: a missing or doubled ARG line in any file stops the run before anything is written.
-    local -A OLD=() LINE=() DIFFERS=()
+    local -A LINE=() DIFFERS=()
     for name in "${PIN_NAMES[@]}"; do
-        OLD[$name]=$(pin_value "$template" "$name") || { echo "pins: ${files[0]}: want exactly one ARG $name= line"; exit 1; }
-        new=${NEW[$name]} first_old=""
+        pin_value "$template" "$name" >/dev/null || { echo "pins: ${files[0]}: want exactly one ARG $name= line"; exit 1; }
+        new=${NEW[$name]} first_old="" note=""
         for rel in "${files[@]}"; do
             value=$(pin_value "$PINS_ROOT/$rel" "$name") || { echo "pins: $rel: want exactly one ARG $name= line"; exit 1; }
             if [[ $value != "$new" ]]; then
                 DIFFERS[$rel]+=" $name"
                 [[ -n $first_old ]] || first_old=$value
+                # The checksum moved while its companion (the version, or the agy url) in the same file is already the new one.
+                companion=""
+                case "$name" in
+                    CLAUDE_SHA256_*) companion=CLAUDE_VERSION ;;
+                    AGY_SHA512_*) companion=AGY_URL_${name#AGY_SHA512_} ;;
+                esac
+                if [[ -n $companion && $(pin_value "$PINS_ROOT/$rel" "$companion") == "${NEW[$companion]}" ]]; then
+                    note=" CHANGED under the same version"
+                fi
             fi
         done
         if [[ -z $first_old ]]; then
@@ -263,12 +511,6 @@ refresh() {
             continue
         fi
         changed=1
-        note=""
-        case "$name" in
-            CLAUDE_SHA256_*) [[ ${OLD[CLAUDE_VERSION]} == "${NEW[CLAUDE_VERSION]}" ]] && note=" CHANGED under the same version" ;;
-            AGY_SHA512_*) [[ ${OLD[AGY_URL_${name#AGY_SHA512_}]} == "${NEW[AGY_URL_${name#AGY_SHA512_}]}" ]] \
-                && note=" CHANGED under the same version" ;;
-        esac
         LINE[$name]="pins: $name $first_old -> $new$note"
     done
     if [[ ${LINE[GH_APT_FINGERPRINTS]} != *" unchanged" && $accept -eq 0 ]]; then

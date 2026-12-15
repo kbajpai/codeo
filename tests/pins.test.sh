@@ -69,6 +69,13 @@ add_line() {
     fi
 }
 
+# Insert the given line, verbatim (backslashes and all), before the toolchain section's start marker.
+add_raw() {
+    local file=$1 tmp="$scratch_base/raw"
+    LINE=$2 awk '/^# ---- Project toolchain/ && !done { print ENVIRON["LINE"]; done = 1 } { print }' "$file" > "$tmp"
+    cat "$tmp" > "$file"
+}
+
 case_desc=check_passes_on_this_repository
 status=0
 out=$(cd "$plugin_root" && bash tools/pins.sh check 2>&1) || status=$?
@@ -160,6 +167,226 @@ run_check "$root" check
 assert_eq "status" 0 "$status"
 assert_eq "output" "" "$out"
 
+case_desc=check_refuses_a_path_qualified_curl_or_wget
+for run in 'RUN /usr/bin/curl -fsSL https://e.test/x -o /tmp/x' 'RUN /usr/bin/wget https://e.test/x' \
+    'RUN env /usr/bin/curl -O https://e.test/x'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$run"
+    run_check "$root" check
+    assert_eq "$run: status" 1 "$status"
+    assert_line "$run: message" "$template" "is not checked" "$out"
+done
+
+case_desc=check_does_not_take_a_url_path_for_a_command
+root=$(scratch_root)
+add_line "$root/$template" 'RUN echo https://e.test/curl/x'
+run_check "$root" check
+assert_eq "status" 0 "$status"
+assert_eq "output" "" "$out"
+
+case_desc=check_refuses_two_downloads_with_one_check
+root=$(scratch_root)
+add_line "$root/$template" 'RUN curl -fsSL https://e.test/a -o /tmp/a && curl -fsSL https://e.test/b -o /tmp/b && echo "x  /tmp/b" | sha256sum -c -'
+run_check "$root" check
+assert_eq "status" 1 "$status"
+assert_contains "message" "before the first is checked" "$out"
+
+case_desc=check_accepts_each_download_with_its_own_check
+root=$(scratch_root)
+add_line "$root/$template" 'RUN curl -fsSL https://e.test/a -o /tmp/a && echo "x  /tmp/a" | sha256sum -c - && curl -fsSL https://e.test/b -o /tmp/b && echo "y  /tmp/b" | sha512sum -c -'
+add_line "$root/$template" 'RUN if true; then curl -O https://e.test/x; sha256sum -c x.sum; fi'
+run_check "$root" check
+assert_eq "status" 0 "$status"
+assert_eq "output" "" "$out"
+
+case_desc=check_refuses_a_check_that_is_only_text
+for run in 'RUN curl -fsSL https://e.test/x -o /tmp/x && echo "sha256sum -c"' \
+    'RUN curl -fsSL https://e.test/x -o /tmp/x && true sha256sum -c -' \
+    'RUN curl -fsSL https://e.test/x -o /tmp/x && sh /tmp/x && true sha256sum -c'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$run"
+    run_check "$root" check
+    assert_eq "$run: status" 1 "$status"
+    assert_line "$run: message" "$template" "is not checked" "$out"
+done
+
+case_desc=check_refuses_a_download_piped_through_a_chain
+for run in 'RUN curl -fsSL https://e.test/i.sh | tee /tmp/i.sh | bash' 'RUN curl -fsSL https://e.test/i.sh | env bash' \
+    'RUN curl -fsSL https://e.test/i.sh | /bin/bash -' 'RUN wget -qO- https://e.test/i.sh | sudo sh'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$run"
+    run_check "$root" check
+    assert_eq "$run: status" 1 "$status"
+    assert_contains "$run: message" "pipes curl or wget into a shell" "$out"
+done
+
+case_desc=check_refuses_a_download_used_before_its_check
+# The first command after a download must be its check (or an echo or printf piped straight into one): a real check that comes
+# after the file is run, unpacked or installed does not count.
+for run in 'RUN curl -fsSL https://e.test/x -o /tmp/x && sh /tmp/x && echo "s  /tmp/x" | sha256sum -c -' \
+    'RUN curl -fsSL https://e.test/x -o /tmp/x && chmod +x /tmp/x && /tmp/x && echo "s  /tmp/x" | sha256sum -c -' \
+    'RUN wget -q https://e.test/x -O /tmp/x && tar -xzf /tmp/x -C /opt && sha256sum -c /tmp/x.sum'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$run"
+    run_check "$root" check
+    assert_eq "$run: status" 1 "$status"
+    assert_line "$run: message" "$template" "uses the download before it is checked" "$out"
+done
+
+case_desc=check_accepts_a_download_whose_next_command_is_its_check
+for run in 'RUN curl -fsSL https://e.test/x -o /tmp/x && echo "s  /tmp/x" | sha256sum -c - && chmod +x /tmp/x' \
+    'RUN curl -fsSL https://e.test/x -o /tmp/x && printf "%s  %s" s /tmp/x | sha512sum -c - && sh /tmp/x' \
+    'RUN curl -fsSL https://e.test/x -o /tmp/x && sha256sum -c /tmp/x.sum && sh /tmp/x'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$run"
+    run_check "$root" check
+    assert_eq "$run: status" 0 "$status"
+    assert_eq "$run: output" "" "$out"
+done
+
+case_desc=check_refuses_a_check_that_cannot_fail
+for run in 'RUN curl -fsSL https://e.test/x -o /tmp/x && echo "s  /tmp/x" | sha256sum -c - || true' \
+    'RUN curl -fsSL https://e.test/x -o /tmp/x && echo "s  /tmp/x" | sha256sum -c - || echo warn' \
+    'RUN curl -fsSL https://e.test/x -o /tmp/x && { echo "s  /tmp/x" | sha512sum -c - || :; } && sh /tmp/x' \
+    'RUN curl -fsSL https://e.test/x -o /tmp/x && ( echo "s  /tmp/x" | sha256sum -c - || true ) && sh /tmp/x'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$run"
+    run_check "$root" check
+    assert_eq "$run: status" 1 "$status"
+    assert_line "$run: message" "$template" "cannot fail the build" "$out"
+done
+
+case_desc=check_refuses_a_check_whose_status_is_thrown_away
+# A RUN is "sh -c" with no -e and no pipefail: a check piped on, backgrounded, followed by ; or negated by ! cannot fail the build.
+for run in 'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - | tee /log && chmod +x /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - | cat && chmod +x /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c -; chmod +x /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - & chmod +x /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && ! sha256sum -c /a.sha && chmod +x /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha512sum -c - ; true' \
+    'RUN curl -fsSL https://e.test/x -o /a && ! echo "s  /a" | sha256sum -c - && chmod +x /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && { ! sha256sum -c /a.sha; } && chmod +x /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && { echo "s  /a" | sha256sum -c -; } || true' \
+    'RUN curl -fsSL https://e.test/x -o /a && ( echo "s  /a" | sha256sum -c - ; ) | cat && chmod +x /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && { echo "s  /a" | sha256sum -c -; } ; chmod +x /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && for u in a b; do echo "s  /a" | sha256sum -c -; done' \
+    'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && chmod +x /a || true' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && tar -xzf /a -C /opt || echo optional' \
+    'RUN ( curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && sh /a ) || true' \
+    'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && sh /a &' \
+    'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && chmod +x /a; true'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$run"
+    run_check "$root" check
+    assert_eq "$run: status" 1 "$status"
+    assert_line "$run: message" "$template" "cannot fail the build" "$out"
+done
+
+case_desc=check_accepts_a_later_or_that_a_final_and_still_guards
+# The shipped agy RUN keeps "|| true" mid-chain; a && after it makes the last command the RUN's status.
+root=$(scratch_root)
+add_line "$root/$template" 'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && sh /a || true && test -x /usr/bin/agy'
+run_check "$root" check
+assert_eq "status" 0 "$status"
+assert_eq "output" "" "$out"
+
+case_desc=check_refuses_a_toolchain_section_that_is_not_closed
+root=$(scratch_root)
+for f in "${dockerfiles[@]}"; do sed -i '/^# ---- End project toolchain/d' "$root/$f"; done
+run_check "$root" check
+assert_eq "status" 1 "$status"
+assert_contains "message" "End project toolchain" "$out"
+
+case_desc=check_accepts_a_check_that_ends_a_group_or_is_spelled_check
+for run in 'RUN curl -fsSL https://e.test/x -o /a && { echo "s  /a" | sha256sum -c -; } && chmod +x /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && ( echo "s  /a" | sha256sum -c - ; ) && chmod +x /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && sha256sum --check /a.sha && chmod +x /a' \
+    'RUN curl -fsSL https://e.test/x -o /a 2>&1 && echo "s  /a" | sha256sum -c - >/dev/null 2>&1 && chmod +x /a'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$run"
+    run_check "$root" check
+    assert_eq "$run: status" 0 "$status"
+    assert_eq "$run: output" "" "$out"
+done
+
+case_desc=check_refuses_an_add_whose_source_is_a_variable
+root=$(scratch_root)
+add_line "$root/$template" "ADD \${AGY_URL_AMD64} /tmp/agy.tar.gz"
+run_check "$root" check
+assert_eq "ADD variable: status" 1 "$status"
+assert_contains "ADD variable: message" "from a variable" "$out"
+root=$(scratch_root)
+add_line "$root/$template" "ADD --checksum=sha256:$(printf 'a%.0s' {1..64}) \${URL} /tmp/x"
+add_line "$root/$template" "ADD x.tar.gz \${DEST}"
+run_check "$root" check
+assert_eq "ADD variable with a checksum or as the destination: status" 0 "$status"
+assert_eq "ADD variable with a checksum or as the destination: output" "" "$out"
+
+case_desc=check_reads_a_continuation_with_trailing_blanks_or_a_blank_line
+for shape in "trailing space:RUN apt-get update \\ " "trailing tab:RUN apt-get update \\"$'\t' "blank line:RUN apt-get update \\"$'\n'; do
+    label=${shape%%:*}; first=${shape#*:}
+    root=$(scratch_root)
+    add_raw "$root/$template" "$first
+    && curl -fsSL https://e.test/i.sh | sh"
+    run_check "$root" check
+    assert_eq "continuation ($label): status" 1 "$status"
+    assert_contains "continuation ($label): message" "pipes curl or wget into a shell" "$out"
+done
+root=$(scratch_root)
+add_raw "$root/$template" "RUN apt-get update \\ 
+
+    # a comment inside the instruction
+    && apt-get install -y --no-install-recommends ca-certificates"
+run_check "$root" check
+assert_eq "continuation with trailing blank, blank line and comment, nothing downloaded: status" 0 "$status"
+assert_eq "continuation with trailing blank, blank line and comment, nothing downloaded: output" "" "$out"
+
+case_desc=check_refuses_a_backslash_curl_and_a_git_add
+root=$(scratch_root)
+add_raw "$root/$template" 'RUN \curl -fsSL https://e.test/x -o /a'
+run_check "$root" check
+assert_eq "backslash curl: status" 1 "$status"
+assert_contains "backslash curl: message" "is not checked" "$out"
+for src in 'git@github.com:x/y.git' 'git://e.test/y.git' 'ssh://git@e.test/y.git'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "ADD $src /y"
+    run_check "$root" check
+    assert_eq "ADD $src: status" 1 "$status"
+    assert_contains "ADD $src: message" "ADD $src" "$out"
+done
+
+case_desc=check_prints_one_line_for_a_download_used_before_its_check
+root=$(scratch_root)
+add_line "$root/$template" 'RUN curl -fsSL https://e.test/x -o /a && chmod +x /a && sh /a && echo "s  /a" | sha256sum -c -'
+run_check "$root" check
+assert_eq "status" 1 "$status"
+assert_eq "one used-before line" 1 "$(grep -c 'uses the download before it is checked' <<<"$out")"
+
+case_desc=check_still_catches_a_download_after_an_apt_install
+root=$(scratch_root)
+add_line "$root/$template" 'RUN apt-get install -y curl && curl -fsSL https://e.test/x -o /tmp/x'
+run_check "$root" check
+assert_eq "status" 1 "$status"
+assert_contains "message" "is not checked" "$out"
+
+case_desc=check_refuses_the_claude_and_agy_runs_without_their_checksum
+# pins.sh check wants some check after the download; the order against chmod and install is image-verify's job, so drop both Claude checks.
+# shellcheck disable=SC2016,SC1003 # the Dockerfile lines are literal text ending in a backslash
+claude_checks=('    && echo "${sum}  /tmp/claude" | sha256sum -c - \' '    && echo "${sum}  $(readlink -f "$(command -v claude)")" | sha256sum -c - \')
+# shellcheck disable=SC2016,SC1003
+agy_check='    && echo "${sum}  /tmp/agy.tar.gz" | sha512sum -c - \'
+for dropped in "${claude_checks[0]}" "$agy_check"; do
+    root=$(scratch_root)
+    if [[ $dropped == "$agy_check" ]]; then
+        grep -vxF -e "$agy_check" "$plugin_root/$template" > "$root/$template"
+    else
+        grep -vxF -e "${claude_checks[0]}" -e "${claude_checks[1]}" "$plugin_root/$template" > "$root/$template"
+    fi
+    run_check "$root" check
+    assert_eq "$dropped: status" 1 "$status"
+    assert_line "$dropped: message" "$template" "is not checked" "$out"
+done
+
 case_desc=check_ignores_the_toolchain_section
 root=$(scratch_root)
 add_line "$root/$template" 'RUN curl -fsSL https://example.test/i.sh | bash' inside
@@ -175,11 +402,73 @@ run_check "$root" check
 assert_eq "status" 1 "$status"
 assert_contains "path" "$template" "$out"
 
+case_desc=check_refuses_a_remote_add
+for add in 'ADD https://e.test/x.tar.gz /tmp/' 'ADD --chown=dev:dev http://e.test/x /tmp/x'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$add"
+    run_check "$root" check
+    assert_eq "$add: status" 1 "$status"
+    assert_line "$add: message" "$template" "ADD" "$out"
+done
+
+case_desc=check_accepts_a_remote_add_with_a_checksum_and_local_adds
+sum64=$(printf 'a%.0s' {1..64})
+root=$(scratch_root)
+add_line "$root/$template" "ADD --checksum=sha256:$sum64 https://e.test/x /tmp/x"
+add_line "$root/$template" 'ADD x.tar.gz /tmp/'
+add_line "$root/$template" 'COPY x /tmp/x'
+run_check "$root" check
+assert_eq "status" 0 "$status"
+assert_eq "output" "" "$out"
+root=$(scratch_root)
+add_line "$root/$template" 'ADD --checksum=sha256:abc https://e.test/x /tmp/x'
+run_check "$root" check
+assert_eq "short checksum status" 1 "$status"
+assert_line "short checksum message" "$template" "ADD" "$out"
+
+case_desc=check_refuses_a_second_from_without_a_digest
+for from in 'FROM alpine:3.20' 'FROM alpine:3.20 AS build' 'FROM --platform=linux/amd64 alpine'; do
+    for where in above inside; do
+        root=$(scratch_root)
+        add_line "$root/$template" "$from" "$where"
+        run_check "$root" check
+        assert_eq "[$from] $where status" 1 "$status"
+        assert_contains "[$from] $where message" "has no digest" "$out"
+    done
+done
+
+case_desc=check_accepts_a_second_from_with_a_digest_a_scratch_or_a_stage
+sum64b=$(printf 'b%.0s' {1..64})
+root=$(scratch_root)
+add_line "$root/$template" "FROM alpine:3.20@sha256:$sum64b"
+# shellcheck disable=SC2016 # the ${UBUNTU_DIGEST} is literal Dockerfile text
+add_line "$root/$template" 'FROM ubuntu:26.04@${UBUNTU_DIGEST} AS two'
+add_line "$root/$template" 'FROM scratch'
+run_check "$root" check
+assert_eq "status ($out)" 0 "$status"
+assert_eq "output" "" "$out"
+root=$(scratch_root)
+add_line "$root/$template" "FROM alpine:3.20@sha256:$sum64b AS build"
+add_line "$root/$template" 'FROM build'
+run_check "$root" check
+assert_eq "stage status ($out)" 0 "$status"
+assert_eq "stage output" "" "$out"
+
+case_desc=check_wants_the_same_ubuntu_tag_in_all_three_files
+root=$(scratch_root)
+sed -i 's|^FROM ubuntu:[^@]*@|FROM ubuntu:24.04@|' "$root/examples/csharp-angular/.devcontainer/Dockerfile"
+run_check "$root" check
+assert_eq "status" 1 "$status"
+assert_line "path and tag" examples/csharp-angular/.devcontainer/Dockerfile tag "$out"
+
 case_desc=the_fingerprint_pipeline_is_the_same_text_in_the_dockerfile_and_the_tool
 # shellcheck disable=SC2016 # the awk program is literal text
 awk_program='awk -F: '\''$1=="pub"{n=1} $1=="fpr"&&n{print $10;n=0}'\'
 grep -qF -- "$awk_program" "$pins" || fail "awk program missing from tools/pins.sh"
 grep -qF -- "$awk_program" "$plugin_root/$template" || fail "awk program missing from the template Dockerfile"
+sort_text='LC_ALL=C sort -u | paste -sd,'
+grep -qF -- "$sort_text" "$pins" || fail "[$sort_text] missing from tools/pins.sh"
+grep -qF -- "$sort_text" "$plugin_root/$template" || fail "[$sort_text] missing from the template Dockerfile"
 
 case_desc=bad_calls_exit_2
 root=$(scratch_root)
@@ -305,6 +594,52 @@ assert_eq "status" 1 "$status"
 assert_eq "files" "$before" "$(tree_sum "$root")"
 assert_not_contains "no change lines" "->" "$out"
 assert_contains "names the fault" "pins:" "$out"
+
+case_desc=refresh_asks_the_registry_for_both_manifest_list_types
+root=$(scratch_root); set_tag "$root"; fx6="$scratch_base/fx6"; make_fixtures "$fx6"
+run_refresh "$root" "$fx6" --accept-key
+assert_eq "status ($out)" 0 "$status"
+assert_contains "oci index" "application/vnd.oci.image.index.v1+json" "$curl_args"
+assert_contains "docker list" "application/vnd.docker.distribution.manifest.list.v2+json" "$curl_args"
+
+case_desc=refresh_keeps_a_missing_final_newline
+root=$(scratch_root); set_tag "$root"; fx7="$scratch_base/fx7"; make_fixtures "$fx7"
+ex="$root/examples/csharp-angular/.devcontainer/Dockerfile"
+printf '%s' "$(<"$ex")" > "$ex"; cp "$ex" "$scratch_base/ex.before"
+run_refresh "$root" "$fx7" --accept-key
+assert_eq "status ($out)" 0 "$status"
+last=$(tail -c1 "$ex"; echo x); last=${last%x}
+assert_eq "example still ends without a newline" "no" "$([[ $last == $'\n' ]] && echo yes || echo no)"
+last=$(tail -c1 "$root/$template"; echo x); last=${last%x}
+assert_eq "template still ends with a newline" "yes" "$([[ $last == $'\n' ]] && echo yes || echo no)"
+d=$(diff "$scratch_base/ex.before" "$ex" | grep '^[<>]' | grep -vcE '^[<>] ARG [A-Z0-9_]+=' || true)
+assert_eq "only pin lines differ" 0 "${d:-0}"
+
+case_desc=refresh_notes_a_checksum_that_moved_under_an_unmoved_version_in_any_file
+root=$(scratch_root); set_tag "$root"; fx8="$scratch_base/fx8"; make_fixtures "$fx8"
+sed -i 's|^ARG CLAUDE_VERSION=.*|ARG CLAUDE_VERSION=9.9.9|' "$root/examples/csharp-angular/.devcontainer/Dockerfile"
+run_refresh "$root" "$fx8" --accept-key
+assert_eq "status ($out)" 0 "$status"
+assert_line "flagged" "CLAUDE_SHA256_AMD64" "CHANGED under the same version" "$out"
+
+case_desc=refresh_trap_survives_an_empty_staged_list
+# shellcheck disable=SC2016 # the expansion is literal text of pins.sh
+grep -qF '${STAGED[@]+"${STAGED[@]}"}' "$pins" || fail "the EXIT trap expands STAGED unsafely under set -u"
+
+case_desc=check_survives_a_from_and_an_add_with_nothing_after_them
+for line in 'FROM ' 'ADD '; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$line"
+    run_check "$root" check
+    [[ $status -eq 0 || $status -eq 1 ]] || fail "[$line] status $status"
+    assert_not_contains "[$line] unbound" "unbound variable" "$out$err"
+    assert_not_contains "[$line] bash error" "line " "$err"
+done
+
+case_desc=pins_sh_header_states_its_floor_and_its_rules
+header=$(awk '/^#/ {print; next} NR > 1 {exit}' "$pins")
+for word in 'bash 4.3' 'ADD' 'FROM' 'second download' 'heredoc' 'cannot fail' 'verifies nothing' 'COPY --from' 'loop body' 'a variable' 'quoted URL' 'condition of an if' 'End project toolchain'; do assert_contains "header" "$word" "$header"; done
+assert_contains "floor covers check" 'bash 4.3' "${header%%pins.sh check*}"
 
 # refuse_case <mutation function, called with the fixture dir> <text the output must hold>
 refuse_case() {
@@ -474,6 +809,23 @@ for s in UBUNTU_DIGEST GH_APT_FINGERPRINTS CLAUDE_VERSION 'tools/pins.sh refresh
     assert_contains "pinned section" "$s" "$sec"
 done
 
+case_desc=installing_md_says_what_the_install_steps_fetch
+sec=$(doc_section docs/installing.md "## What is downloaded and not verified")
+rows=$(grep '^|' <<<"$sec" || true)
+# shellcheck disable=SC2016 # the backticks are literal text in the docs row
+for s in 'claude install' 'agy install' 'image build' 'before `agy install` runs'; do
+    assert_contains "rows" "$s" "$rows"
+done
+assert_not_contains "rows" "may fetch files itself" "$rows"
+
+case_desc=installing_md_says_how_a_seed_dockerfile_gets_a_new_key
+sec=$(awk 'index($0, "What is pinned") == 1 {on=1} on && /^## / {exit} on' "$plugin_root/docs/installing.md")
+for s in GH_APT_FINGERPRINTS seed 'by hand'; do
+    assert_contains "pinned section" "$s" "$sec"
+done
+diagram=$(awk '/^```mermaid/ {on=1; next} /^```/ {on=0} on' <<<"$sec")
+assert_contains "diagram" "installed binary" "$diagram"
+
 case_desc=release_checklist_has_the_refresh_step_before_prepare
 rc="$plugin_root/docs/release-checklist.md"
 refresh_line=$(grep -n 'bash tools/pins.sh refresh' "$rc" | head -1 | cut -d: -f1 || true)
@@ -486,7 +838,7 @@ else
 fi
 
 case_desc=container_templates_md_says_the_pins_are_a_seed_file
-ct=$(<"$plugin_root/docs/container-templates.md")
+ct=$(doc_section docs/container-templates.md "## Managed and seed files")
 grep -qF "tools/pins.sh" <<<"$ct" || fail "page lacks tools/pins.sh"
 grep -qF "seed" <<<"$ct" || fail "page lacks seed"
 

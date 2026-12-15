@@ -1,7 +1,7 @@
 # Development image: Ubuntu with git, jq, gh and Claude Code, running as the non-root user dev. It is
 # stack-neutral on purpose: no language runtimes, SDKs or cloud CLIs. Add yours in the "Project toolchain"
 # section below, and nowhere else, so an update of this template stays a small diff.
-# Every download outside the "Project toolchain" section is pinned and checked: the pins are the ARG lines (UBUNTU_DIGEST, GH_APT_FINGERPRINTS, ...). What you add there is yours to pin and check.
+# Every download outside the "Project toolchain" section is pinned and checked, except what claude install and agy install fetch themselves (apt packages are signature-checked, not version-pinned): the pins are the ARG lines (UBUNTU_DIGEST, GH_APT_FINGERPRINTS, ...). What you add there is yours to pin and check.
 # Overriding one with --build-arg is only for proving that a build fails when a pin is wrong; never to move a pin.
 # To move a pin, change the ARG line itself.
 ARG UBUNTU_DIGEST=sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
@@ -22,7 +22,7 @@ RUN apt-get update \
 ARG GH_APT_FINGERPRINTS=2C6106201985B60E6C7AC87323F3D4EA75716059,7F38BBB59D064DBCB3D84D725612B36462313325
 RUN install -d -m 0755 /etc/apt/keyrings \
     && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /tmp/gh-keyring.gpg \
-    && fp="$(gpg --show-keys --with-colons /tmp/gh-keyring.gpg | awk -F: '$1=="pub"{n=1} $1=="fpr"&&n{print $10;n=0}' | LC_ALL=C sort | paste -sd,)" \
+    && fp="$(gpg --show-keys --with-colons /tmp/gh-keyring.gpg | awk -F: '$1=="pub"{n=1} $1=="fpr"&&n{print $10;n=0}' | LC_ALL=C sort -u | paste -sd,)" \
     && { [ "$fp" = "${GH_APT_FINGERPRINTS}" ] || { echo "gh keyring: fingerprints are ${fp}, expected ${GH_APT_FINGERPRINTS}" >&2; exit 1; }; } \
     && install -m 0644 /tmp/gh-keyring.gpg /etc/apt/keyrings/githubcli-archive-keyring.gpg \
     && rm -f /tmp/gh-keyring.gpg \
@@ -103,7 +103,8 @@ ENV CLAUDE_CONFIG_DIR=/home/${USERNAME}/.claude \
 
 # Claude Code is left to update itself in a running container, and so is agy. The installer's first run writes state
 # (including a machine id) into the config directory; keep only settings.json so none of it is baked in.
-# Each download is pinned by version and checked against a recorded checksum before it runs. The last step, `claude install`,
+# Each download is pinned by version and checked against a recorded checksum before it runs. The build checks the downloaded binary,
+# then the installed one: the file `claude install` put on PATH must match the same checksum. The last step, `claude install`,
 # is what claude.ai/install.sh ran as it stood on 2026-12-11. The final claude --version fails the build if nothing installed.
 ARG CLAUDE_VERSION=2.1.346
 ARG CLAUDE_SHA256_AMD64=b76dfbed1b73751a5485bb8d44ea15325854909ac82010a77143b6210c220d06
@@ -117,6 +118,7 @@ RUN case "$(dpkg --print-architecture)" in \
     && echo "${sum}  /tmp/claude" | sha256sum -c - \
     && chmod +x /tmp/claude \
     && /tmp/claude install "${CLAUDE_VERSION}" \
+    && echo "${sum}  $(readlink -f "$(command -v claude)")" | sha256sum -c - \
     && rm -f /tmp/claude \
     && find "${CLAUDE_CONFIG_DIR}" -mindepth 1 -maxdepth 1 ! -name settings.json -exec rm -rf {} + \
     && claude --version
@@ -125,7 +127,8 @@ RUN case "$(dpkg --print-architecture)" in \
 # it so an engineer can sign in later; signing in is never required, and codeo reviews with Claude alone without it. It lands in
 # dev's ~/.local/bin, on PATH above. The download is checked against its recorded SHA512 before it is unpacked; `agy install` is
 # the last step of antigravity.google/cli/install.sh as it stood on 2026-12-11. The final agy --version fails the build if
-# nothing was installed.
+# nothing was installed. `agy install || true` is kept because agy is optional and the vendor's own installer ignores a failure of
+# that step the same way; the agy --version on the last line fails the build when no usable binary exists.
 ARG AGY_URL_AMD64=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.29-4984632496750592/linux-x64/cli_linux_x64.tar.gz
 ARG AGY_SHA512_AMD64=c1a8daa2fba8a7e03d2281c524bf48ff8f76d83d8f91b8dda24d9638b913eed3c98a83bc7b2d3e46ca285ce908bc363ac0d04332a37b53ffa24bab989f892c26
 ARG AGY_URL_ARM64=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.29-4984632496750592/linux-arm/cli_linux_arm64.tar.gz
