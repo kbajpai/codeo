@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is built. All nine tasks of the plan (`docs/plans/2026-12-14-home-container-single-home-405.md`) are done, task-reviewed and passed a whole-branch review; the shell suite's build is `true` and exits 0. Nothing is open: Q1 (overlap with #427) is answered, proceed and coordinate. Next is `/codeo:qc`.
+Round 2 is built. All six tasks of `docs/plans/2026-12-15-home-container-single-home-405-round-2.md` are done, task-reviewed and passed a whole-round review; the shell suite's build is `true` and exited 0. Nothing is open. The next step is `/codeo:qc`, which must re-run the full suite.
 
 ## Questions
 
@@ -56,7 +56,38 @@ Proceed and coordinate.
 
 **Left for later (not blocking):** `.codeo/overlays/cleanup.md` still prints `codeo rm {N}` (named under *Not in this plan*; not filed yet, per the engineer); `.codeo/overlays/close.md` stash and abandon paragraphs still say "the `codeo-home` container" (pre-existing); the whole-branch review's remaining minors (test naming, weak tokens, untested `--rebuild` on holder 3/4) were left.
 
+### Round 2
+
+2026-12-15
+(send-back from qc.md round 1)
+
+Plan: `docs/plans/2026-12-15-home-container-single-home-405-round-2.md` (six tasks, all done, each task-reviewed, then one whole-round review).
+
+**Merged from main first.** `sync-main.sh` merged `origin/main` (1 commit, #427's macOS CI change). It also changed `tests/cmd-mode.test.sh`, a file this branch edits; the two edits are in different functions, the merge was clean, and `bash tests/run.sh cmd-mode` passes on the merged tree. `overlap.sh 405` printed nothing.
+
+**Built.**
+1. `go`'s container step names the cause when its local fallback fails because a pool host did not answer (`a pool host did not answer (<names>): retry with codeo issue <N> <branch> once it does, or drop it from the pool with codeo serve remove <first>`); any other failure keeps the old line (F1, Q12).
+2. A home with no `home-launch.sh` (exit 127) starts locally after one stderr note; two new `go` tests: the current directory as the home, and `claude` only in the home (F6, F10).
+3. Five pages and the pinned tests say `go` needs no host clone and no host `claude`, linking the quick start's prerequisites; the README's `container:` example is `codeo-<owner>-<N>` (F2, F12, Q13).
+4. `docs/setting-up.md` gives the home order the code uses; the `jq` parenthetical in `docs/troubleshooting.md` holds only for a clone home; a new troubleshooting entry for the pool-down line (count 45 → 46); `host:` has its three meanings in the README and the quick start (F3, F5, F8, F1).
+5. Help and man for `done`, `go` and `issue` say what they do in the home, what `host:` is, and that a pool host that did not answer stops the local start (F9).
+6. `changelog.d/405.md`; help and man wording tidied; stamped in order (`containers.sh --force`, `man-embed.sh`, `containers.sh --stamp`, `--force`).
+
+**Documentation pages changed:** `docs/quickstart.md`, `docs/first-workflow.md`, `docs/home-checkout.md`, `docs/setting-up.md`, `docs/troubleshooting.md`, `.devcontainer/README.md`, `lib/issue-start.md`, the man page and `codeo help`.
+
+**Build:** the `shell` suite's build is `true`; it exited 0. At the end of Task 6 the implementer's `bash tests/run.sh` exited 0 after a re-run (the first run failed `codeo-help`, from a rewording of mine fixed in the same task, and `wiki-fingerprint`, a load-dependent failure that passes alone); `containers.sh --check`, `man-embed.sh --check` and `shellcheck.sh` exited 0. The grading suite run is `/codeo:qc`'s.
+
+**Deviations from the plan:**
+- `docs/setting-up.md` line ~193 also points at the quick start's prerequisites instead of listing host tools (a Task 3 review note, folded into Task 4).
+- The Task 5 help wording was reworded in Task 6 (a reviewer found it circular), with one test needle changed to the same facts.
+- `tests/readme.test.sh` lost its old assertion that listed `gh` among the host's needs, replaced by the `no host clone` / `no host claude` / link checks.
+
+**Parked minors (non-blocking):** `docs/troubleshooting.md:48` mentions `codeo serve hosts` only to say it lists; the 127 test does not count the notes; the `host:` and pool-down assertions are loose; the 127 note follows bash's own "No such file" line; one help line in `go` is longer than its neighbours.
+
+**Left for later (not blocking):** F4, F7 and F11 from `qc.md` round 1, and `.codeo/overlays/cleanup.md`'s `codeo rm {N}`; none is filed. No environment is configured, so there is no deploy.
+
 ## Log
 
 - 2026-12-14 — Q1 raised (overlap with #427) · cost: codeo 1.1.1 · 1m · sonnet-5-5 18k in + 754k cached / 1k out · time: model 0m20s · tools 0m13s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m33s · on linux-x86_64
 - 2026-12-14 — implemented: 9 tasks, 22 commits, build `true` ok · cost: codeo 1.1.1 · 133m · sonnet-5-5 1.9M in + 47.9M cached / 255k out · time: model 129m41s · tools 2m39s · network 0m00s · engineer 0m30s · idle 0m00s · wall 132m50s · on linux-x86_64
+- 2026-12-15 — round 2: 6 tasks, 6 commits, build `true` ok · cost: codeo 1.1.1 · 56m · sonnet-5-5 924k in + 15.9M cached / 85k out · time: model 51m08s · tools 0m32s · network 0m00s · engineer 4m21s · idle 0m00s · wall 56m01s · on linux-x86_64
