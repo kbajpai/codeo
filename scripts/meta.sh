@@ -25,6 +25,11 @@
 #       ${CODEO_SANDBOX_MARK:-$HOME/.codeo-sandbox} exists, else on whether /.dockerenv or /run/.containerenv
 #       exists, else says nothing was found and does not call a sandbox a non-container; CODEO_DOCKERENV and
 #       CODEO_CONTAINERENV override those two).
+#       In a container or sandbox (a readable record, or either no-record hint) a second table follows,
+#       `This container, now` or `This sandbox, now`, `| Fact | Value |`, read when the command runs; a row appears
+#       only when its source answers: Memory limit and CPU limit (cgroup files under ${CODEO_CGROUP:-/sys/fs/cgroup},
+#       none when uncapped), Checkout (the role of the current directory by the plugin's role.sh, and its branch),
+#       codeo (the plugin's version) and Image freshness (the line of the plugin's image-check.sh).
 set -euo pipefail
 
 usage() {
@@ -73,6 +78,7 @@ ENVIRONMENT
   CODEO_DOCKERENV      the file whose presence marks a Docker container (default /.dockerenv)
   CODEO_CONTAINERENV   the file whose presence marks a Podman container (default /run/.containerenv)
   CODEO_NOW            the current time in epoch seconds, for the age after Captured (default: the clock)
+  CODEO_CGROUP         the cgroup mount read for the live Memory limit and CPU limit rows (default /sys/fs/cgroup)
 
 EXAMPLES
   meta.sh
@@ -99,8 +105,9 @@ for arg in "$@"; do
     path=$arg
 done
 
+plugin_root=$(dirname "${BASH_SOURCE[0]}")/..
 # shellcheck source=../lib/mdcell.sh
-source "$(dirname "${BASH_SOURCE[0]}")/../lib/mdcell.sh"
+source "$plugin_root/lib/mdcell.sh"
 
 # reset_facts: every fact starts empty, so a key the record lacks reads "unknown: not recorded".
 reset_facts() {
@@ -198,6 +205,7 @@ render_snapshot() {
     else
         echo "This is a snapshot taken when the $noun was created, not a live reading; ⚠️ marks the facts most likely to have changed since."
     fi
+    render_live "$noun"
 }
 
 # render_host_table: the host rows as a two-column `Fact | Value` table, no marks (the host-checkout table, Task 8).
@@ -235,6 +243,70 @@ age_text() {
     echo "$n $unit ago"
 }
 
+# first_line <file>: the first line of a readable file, else nothing; never fails.
+first_line() {
+    local l=
+    [[ -r $1 && ! -d $1 ]] && { IFS= read -r l < "$1" || true; }
+    printf '%s' "${l%$'\r'}"
+}
+
+# gib_text <bytes>: "<n> GiB" rounded to one decimal with a .0 dropped, in integer arithmetic that cannot overflow
+# (the whole GiB and the remainder are rounded apart). Nothing unless the value is 1 to 18 digits.
+gib_text() {
+    local b=$1 gib=1073741824 whole rem tenths
+    [[ $b =~ ^[0-9]{1,18}$ ]] || return 0
+    b=$((10#$b))
+    whole=$((b / gib)); rem=$((b % gib))
+    tenths=$((whole * 10 + (rem * 10 + gib / 2) / gib))
+    if ((tenths % 10 == 0)); then echo "$((tenths / 10)) GiB"; else echo "$((tenths / 10)).$((tenths % 10)) GiB"; fi
+}
+
+# cpu_text <quota> <period>: "<quota/period> CPUs" to one decimal with a .0 dropped; nothing for a non-number or a
+# zero period.
+cpu_text() {
+    local q=$1 p=$2 tenths
+    [[ $q =~ ^[0-9]{1,15}$ && $p =~ ^[0-9]{1,15}$ ]] || return 0
+    q=$((10#$q)); p=$((10#$p))
+    ((p > 0)) || return 0
+    tenths=$(((q * 10 + p / 2) / p))
+    if ((tenths % 10 == 0)); then echo "$((tenths / 10)) CPUs"; else echo "$((tenths / 10)).$((tenths % 10)) CPUs"; fi
+}
+
+# render_live <noun>: the live table of a container or sandbox; each row only when its source answers.
+render_live() {
+    local noun=$1 cg=${CODEO_CGROUP:-/sys/fs/cgroup} v mem= cpu= quota period role branch checkout= ver img
+    mem=
+    v=$(first_line "$cg/memory.max")
+    [[ -n $v ]] || v=$(first_line "$cg/memory/memory.limit_in_bytes")
+    mem=$(gib_text "$v")
+    v=$(first_line "$cg/cpu.max")
+    quota=${v%% *}; period=${v#* }
+    [[ $v == *' '* ]] && cpu=$(cpu_text "$quota" "$period")
+    role=$(bash "$plugin_root/.devcontainer/scripts/role.sh" . 2>/dev/null) || role=
+    role=${role%%$'\n'*}
+    branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null) || branch=
+    branch=${branch%%$'\n'*}
+    if [[ $role == issue:* ]]; then role="issue #${role#issue:}"; fi
+    if [[ -n $role && -n $branch ]]; then checkout="$role on $branch"
+    elif [[ -n $role ]]; then checkout=$role
+    elif [[ -n $branch ]]; then checkout="branch $branch"; fi
+    ver=$(sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$plugin_root/.claude-plugin/plugin.json" 2>/dev/null | head -n 1) || ver=
+    img=$(bash "$plugin_root/.devcontainer/scripts/image-check.sh" . 2>/dev/null | head -n 1) || img=
+
+    row_marks=no
+    echo
+    echo "This $noun, now"
+    echo
+    echo '| Fact | Value |'
+    echo '|---|---|'
+    [[ -z $mem ]] || row 'Memory limit' "$mem"
+    [[ -z $cpu ]] || row 'CPU limit' "$cpu"
+    [[ -z $checkout ]] || row 'Checkout' "$checkout"
+    [[ -z $ver ]] || row 'codeo' "$ver"
+    [[ -z $img ]] || row 'Image freshness' "$img"
+    return 0
+}
+
 record=${path:-${CODEO_HOST_RECORD:-${HOME:-}/.codeo-host}}
 
 if [[ -e $record && ! -d $record && ! -r $record ]]; then
@@ -245,8 +317,10 @@ fi
 if [[ ! -r $record || -d $record ]]; then
     if [[ -e ${CODEO_SANDBOX_MARK:-${HOME:-}/.codeo-sandbox} ]]; then
         echo 'No host record: this sandbox was created without a record. Run codeo issue <N> --sandbox on the host to write one.'
+        render_live sandbox
     elif [[ -e ${CODEO_DOCKERENV:-/.dockerenv} || -e ${CODEO_CONTAINERENV:-/run/.containerenv} ]]; then
         echo 'No host record: this container has none. If a codeo command started it, run codeo shell <N> (an issue container) or codeo home (the home container) on the host to write one (run codeo update first if the host scripts are older than this feature); if VS Code started it, run bash .devcontainer/scripts/devcontainer-start.sh from the clone'\''s root in it.'
+        render_live container
     else
         echo 'No host record: no record, sandbox marker, /.dockerenv or /run/.containerenv was found here, so this does not look like a codeo container or sandbox. /codeo:meta reports the host of a codeo container or sandbox; a sandbox whose start script has not run looks the same, and codeo issue <N> --sandbox on the host writes its record.'
     fi

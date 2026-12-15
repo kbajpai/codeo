@@ -20,6 +20,9 @@ system_mirror "$mirror"
 mkdir -p "$scratch/home" "$scratch/work"
 export HOME="$scratch/home"
 unset CODEO_HOST_RECORD
+# No case reads the real cgroup of the machine running it: the default is an empty directory.
+mkdir -p "$scratch/cg-empty"
+export CODEO_CGROUP="$scratch/cg-empty"
 
 failures=0
 current=
@@ -51,7 +54,7 @@ REC
 captured_epoch=$(date -u -d 2026-11-28T10:15:30Z +%s 2>/dev/null || date -ju -f %Y-%m-%dT%H:%M:%SZ 2026-11-28T10:15:30Z +%s)
 now_epoch=$((captured_epoch + 3 * 86400))
 
-run() { out=$(cd "$scratch/work" && CODEO_NOW="$now_epoch" CODEO_DOCKERENV="$scratch/no-dockerenv" CODEO_CONTAINERENV="$scratch/no-containerenv" CODEO_SANDBOX_MARK="$scratch/no-sandbox-mark" bash "$script" "$@"); }
+run() { out=$(cd "$scratch/work" && CODEO_NOW="$now_epoch" CODEO_DOCKERENV="$scratch/no-dockerenv" CODEO_CONTAINERENV="$scratch/no-containerenv" CODEO_SANDBOX_MARK="$scratch/no-sandbox-mark" bash "$script" "$@"); snap=$(sed '/^This .*, now$/,$d' <<<"$out"); }
 has() { grep -qxF -- "$1" <<<"$out" || fail "missing line: $1"; }
 not_has() { ! grep -qF -- "$1" <<<"$out" || fail "unexpected text: $1"; }
 row() { if [[ ${3:-} == stale ]]; then has "| $1 | $2 | ⚠️ |"; else has "| $1 | $2 | |"; fi; }
@@ -76,7 +79,7 @@ prints_every_fact_and_the_capture_time() {
     row 'Engine' 'Docker Desktop 4.5.0' stale
     row 'LAN IP' '192.168.1.20' stale
     row 'Wi-Fi' 'HomeNet' stale
-    [[ $(grep -c '^| ' <<<"$out") == 16 ]] || fail "want 15 rows plus the header: $out"
+    [[ $(grep -c '^| ' <<<"$snap") == 16 ]] || fail "want 15 rows plus the header: $out"
     [[ $(grep '^|' <<<"$out" | sed -n 8,9p | cut -d'|' -f2 | tr -d '\n') == ' Pool role  Pool host ' ]] || fail "pool rows not after Host name: $out"
     if grep -q 'after creation' <<<"$out"; then fail "late line on a timely record"; fi
 }
@@ -118,7 +121,7 @@ Host that created this container
 This is a snapshot taken when the container was created, not a live reading; ⚠️ marks the facts most likely to have changed since.
 GOLD
 )
-    [[ $out == "$want_out" ]] || fail "normal record differs: $out"
+    [[ $snap == "$want_out" ]] || fail "normal record differs: $out"
     sed -i 's/^source=.*/source=sandbox\nafter_creation=yes/' "$record"; run "$record"
     want_out=$(cat <<'GOLD'
 Host record, written after this sandbox was created
@@ -146,7 +149,7 @@ Captured after creation: yes — this record was written after the sandbox alrea
 This is a snapshot taken when the record was written, after the sandbox was created, not a live reading; ⚠️ marks the facts most likely to have changed since.
 GOLD
 )
-    [[ $out == "$want_out" ]] || fail "late sandbox record differs: $out"
+    [[ $snap == "$want_out" ]] || fail "late sandbox record differs: $out"
 }
 
 pool_none_is_a_clean_value() {
@@ -179,14 +182,13 @@ sandbox_source_says_sandbox() {
     write_record
     sed -i 's/^source=.*/source=sandbox/' "$record"; run "$record"
     has 'Host that created this sandbox'
-    [[ $(tail -n 1 <<<"$out") == 'This is a snapshot taken when the sandbox was created, not a live reading; ⚠️ marks the facts most likely to have changed since.' ]] || fail "footer: $out"
-    not_has 'container was'
-    not_has 'this container'
+    [[ $(tail -n 1 <<<"$snap") == 'This is a snapshot taken when the sandbox was created, not a live reading; ⚠️ marks the facts most likely to have changed since.' ]] || fail "footer: $out"
+    [[ $snap != *'container was'* && $snap != *'this container'* ]] || fail "container wording: $snap"
     sed -i 's/^source=.*/&\nafter_creation=yes/' "$record"; run "$record"
     has 'Host record, written after this sandbox was created'
     grep -q '^Captured after creation: yes — this record was written after the sandbox already existed, so it may not describe the host that created it\.$' <<<"$out" || fail "late note: $out"
-    [[ $(tail -n 1 <<<"$out") == 'This is a snapshot taken when the record was written, after the sandbox was created, not a live reading; ⚠️ marks the facts most likely to have changed since.' ]] || fail "late footer: $out"
-    not_has 'container'
+    [[ $(tail -n 1 <<<"$snap") == 'This is a snapshot taken when the record was written, after the sandbox was created, not a live reading; ⚠️ marks the facts most likely to have changed since.' ]] || fail "late footer: $out"
+    [[ $snap != *container* ]] || fail "container in a sandbox snapshot: $snap"
 }
 
 captured_shows_its_age() {
@@ -218,12 +220,12 @@ unknown_fact_prints_its_reason() {
 
 stale_column_marks_exactly_four_rows() {
     write_record; run "$record"
-    local marked f last; marked=$(grep '^| ' <<<"$out" | grep '⚠️' || true)
+    local marked f last; marked=$(grep '^| ' <<<"$snap" | grep '⚠️' || true)
     [[ $(grep -c '' <<<"$marked") == 4 ]] || fail "expected 4 marked rows: $marked"
     for f in 'Host OS' 'Engine' 'LAN IP' 'Wi-Fi'; do
         [[ $marked == *"| $f |"* ]] || fail "$f not marked: $marked"
     done
-    last=$(tail -n 1 <<<"$out")
+    last=$(tail -n 1 <<<"$snap")
     [[ $last == 'This is a snapshot taken when the container was created, not a live reading; ⚠️ marks the facts most likely to have changed since.' ]] || fail "timely note wrong: $last"
     not_has 'Most likely stale'
 }
@@ -233,7 +235,7 @@ late_record_says_captured_after_creation() {
     sed -i 's/^source=.*/&\nafter_creation=yes/' "$record"; run "$record"
     grep -q '^Captured after creation: yes — ' <<<"$out" || fail "no late line: $out"
     local line2 line3 line4 tablelines first
-    line2=$(sed -n 2p <<<"$out"); line3=$(sed -n 3p <<<"$out"); line4=$(sed -n 4p <<<"$out"); tablelines=$(grep -c '^| ' <<<"$out")
+    line2=$(sed -n 2p <<<"$out"); line3=$(sed -n 3p <<<"$out"); line4=$(sed -n 4p <<<"$out"); tablelines=$(grep -c '^| ' <<<"$snap")
     [[ -z $line2 ]] || fail "line 2 of a late record is not empty: '$line2'"
     [[ $line3 == 'Captured after creation: yes — '* ]] || fail "line 3 of a late record is: '$line3'"
     [[ -z $line4 ]] || fail "line 4 of a late record is not empty: '$line4'"
@@ -266,7 +268,7 @@ late_record_heading_and_footer_say_after_creation() {
     sed -i 's/^source=.*/&\nafter_creation=yes/' "$record"; run "$record"
     has 'Host record, written after this container was created'
     not_has 'Host that created this container'
-    local last; last=$(tail -n 1 <<<"$out")
+    local last; last=$(tail -n 1 <<<"$snap")
     [[ $last == 'This is a snapshot taken when the record was written, after the container was created, not a live reading; ⚠️ marks the facts most likely to have changed since.' ]] || fail "late note wrong: $last"
 }
 
@@ -308,6 +310,7 @@ no_record_in_a_container_says_created_before() {
     has 'No host record: this container has none. If a codeo command started it, run codeo shell <N> (an issue container) or codeo home (the home container) on the host to write one (run codeo update first if the host scripts are older than this feature); if VS Code started it, run bash .devcontainer/scripts/devcontainer-start.sh from the clone'\''s root in it.'
     not_has 'codeo issue'
     not_has 'created before'
+    has '| Fact | Value |'
 }
 
 no_record_advice_says_where_devcontainer_start_runs() {
@@ -364,8 +367,8 @@ a_pipe_or_backslash_stays_in_one_cell() {
     while IFS= read -r line; do
         got=$(sed 's/\\.//g' <<<"$line" | tr -cd '|' | wc -c)
         [[ $got == 4 ]] || fail "table line has $got unescaped pipes, wanted 4: $line"
-    done < <(grep '^|' <<<"$out")
-    [[ $(grep -c '^|' <<<"$out") == 17 ]] || fail "expected 17 table lines: $out"
+    done < <(grep '^|' <<<"$snap")
+    [[ $(grep -c '^|' <<<"$snap") == 17 ]] || fail "expected 17 table lines: $out"
 }
 
 no_record_cases_print_no_table() {
@@ -373,9 +376,9 @@ no_record_cases_print_no_table() {
     run "$scratch/absent"
     [[ $(grep -c '^|' <<<"$out" || true) == 0 ]] || fail "table on the host case"
     out=$(cd "$scratch/work" && CODEO_NOW="$now_epoch" CODEO_DOCKERENV="$scratch/dockerenv2" CODEO_CONTAINERENV="$scratch/none" CODEO_SANDBOX_MARK="$scratch/no-sandbox-mark" bash "$script" "$scratch/absent")
-    [[ $(grep -c '^|' <<<"$out" || true) == 0 ]] || fail "table on the container case"
+    [[ $(grep -c '^| Fact | Value |$' <<<"$out" || true) == 1 && $out != *'Likely stale'* ]] || fail "container case: want the live table alone: $out"
     out=$(cd "$scratch/work" && CODEO_NOW="$now_epoch" CODEO_DOCKERENV="$scratch/none" CODEO_CONTAINERENV="$scratch/none" CODEO_SANDBOX_MARK="$scratch/mark2" bash "$script" "$scratch/absent")
-    [[ $(grep -c '^|' <<<"$out" || true) == 0 ]] || fail "table on the sandbox case"
+    [[ $(grep -c '^| Fact | Value |$' <<<"$out" || true) == 1 && $out != *'Likely stale'* ]] || fail "sandbox case: want the live table alone: $out"
 }
 
 public_ip_never_appears() {
@@ -481,6 +484,132 @@ two_paths_are_a_usage_error() {
     grep -q '^usage: meta.sh' "$scratch/err" || fail "no usage line"
 }
 
+# live_run <cgroup-dir-or-empty> [extra env...]: a container record run (the dockerenv seam set), the live table in $live.
+: > "$scratch/dockerenv-live"
+live_run() {
+    local cg=$1; shift
+    out=$(cd "${live_cwd:-$scratch/work}" && env CODEO_NOW="$now_epoch" CODEO_DOCKERENV="$scratch/dockerenv-live" CODEO_CONTAINERENV="$scratch/none" CODEO_SANDBOX_MARK="$scratch/no-sandbox-mark" CODEO_CGROUP="${cg:-$scratch/cg-empty}" "$@" bash "$script" "$record")
+    live=$(sed -n '/^This .*, now$/,$p' <<<"$out")
+}
+mkcg() { rm -rf "$scratch/cg"; mkdir -p "$scratch/cg/memory"; printf '%s' "$scratch/cg"; }
+live_has() { grep -qxF -- "$1" <<<"$live" || fail "live table lacks: $1 in: $live"; }
+live_lacks() { ! grep -qF -- "$1" <<<"$live" || fail "live table has: $1"; }
+
+live_table_follows_the_snapshot() {
+    local cg; cg=$(mkcg); write_record
+    printf '4294967296\n' > "$cg/memory.max"
+    live_run "$cg"
+    [[ $(grep -n -m1 '^This is a snapshot' <<<"$out" | cut -d: -f1) -lt $(grep -n '^This container, now$' <<<"$out" | cut -d: -f1) ]] || fail "live heading not after the footer: $out"
+    [[ $(sed -n '/^This container, now$/,$p' <<<"$out" | sed -n 1,5p) == $'This container, now\n\n| Fact | Value |\n|---|---|\n| Memory limit | 4 GiB |' ]] || fail "live shape: $live"
+    [[ $(grep -B1 '^This container, now$' <<<"$out" | head -n1) == '' ]] || fail "no blank line before the heading"
+}
+
+memory_limit_from_cgroup_v2() {
+    local cg; cg=$(mkcg); write_record
+    printf '4294967296\n' > "$cg/memory.max"; live_run "$cg"; live_has '| Memory limit | 4 GiB |'
+    printf '1610612736\n' > "$cg/memory.max"; live_run "$cg"; live_has '| Memory limit | 1.5 GiB |'
+    printf '536870912\n' > "$cg/memory.max"; live_run "$cg"; live_has '| Memory limit | 0.5 GiB |'
+}
+
+memory_max_word_shows_no_row() {
+    local cg; cg=$(mkcg); write_record
+    printf 'max\n' > "$cg/memory.max"; live_run "$cg"; live_lacks 'Memory limit'
+}
+
+memory_limit_from_cgroup_v1() {
+    local cg; cg=$(mkcg); write_record
+    printf '2147483648\n' > "$cg/memory/memory.limit_in_bytes"; live_run "$cg"; live_has '| Memory limit | 2 GiB |'
+}
+
+v1_uncapped_sentinel_shows_no_row() {
+    local cg; cg=$(mkcg); write_record
+    printf '9223372036854771712\n' > "$cg/memory/memory.limit_in_bytes"; live_run "$cg"; live_lacks 'Memory limit'
+}
+
+non_numeric_limit_shows_no_row() {
+    local cg; cg=$(mkcg); write_record
+    printf 'lots\n' > "$cg/memory.max"; live_run "$cg"; live_lacks 'Memory limit'
+    printf '12abc\n' > "$cg/memory.max"; live_run "$cg"; live_lacks 'Memory limit'
+    printf '1 GiB\n' > "$cg/memory.max"; live_run "$cg"; live_lacks 'Memory limit'
+}
+
+cpu_limit_from_cpu_max() {
+    local cg; cg=$(mkcg); write_record
+    printf '150000 100000\n' > "$cg/cpu.max"; live_run "$cg"; live_has '| CPU limit | 1.5 CPUs |'
+    printf '200000 100000\n' > "$cg/cpu.max"; live_run "$cg"; live_has '| CPU limit | 2 CPUs |'
+    printf 'max 100000\n' > "$cg/cpu.max"; live_run "$cg"; live_lacks 'CPU limit'
+    printf '100000 0\n' > "$cg/cpu.max"; live_run "$cg"; live_lacks 'CPU limit'
+    printf 'x y\n' > "$cg/cpu.max"; live_run "$cg"; live_lacks 'CPU limit'
+}
+
+# git_repo <dir> <branch>: a scratch repository on that branch with one commit.
+git_repo() {
+    mkdir -p "$1"
+    git -C "$1" init -q -b "$2" 2>/dev/null || { git -C "$1" init -q; git -C "$1" checkout -q -b "$2"; }
+    git -C "$1" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
+}
+
+checkout_row_in_a_clone() {
+    local d=$scratch/repos/codeo-home cg; cg=$(mkcg); write_record
+    git_repo "$d" main
+    mkdir -p "$d/.codeo"; printf '{"codename":"codeo"}\n' > "$d/.codeo/config.json"
+    live_cwd=$d live_run "$cg"; live_has '| Checkout | home on main |'
+    d=$scratch/repos/codeo-416
+    git_repo "$d" feat/x
+    mkdir -p "$d/.codeo"; printf '{"codename":"codeo"}\n' > "$d/.codeo/config.json"; printf 'issue: 416\n' > "$d/.codeo/active"
+    live_cwd=$d live_run "$cg"; live_has '| Checkout | issue #416 on feat/x |'
+    unset live_cwd
+}
+
+no_checkout_row_outside_a_repository() {
+    local cg; cg=$(mkcg); write_record
+    mkdir -p "$scratch/norepo"
+    GIT_CEILING_DIRECTORIES=$scratch live_cwd=$scratch/norepo live_run "$cg" GIT_CEILING_DIRECTORIES="$scratch"
+    live_lacks 'Checkout'
+    unset live_cwd
+}
+
+branch_alone_reads_branch() {
+    local cg d=$scratch/repos/odd; cg=$(mkcg); write_record
+    git_repo "$d" topic
+    # A folder whose name role.sh cannot place still has a branch; whatever the role says, the branch is shown.
+    live_cwd=$d live_run "$cg"; live_has '| Checkout | unguarded on topic |'
+    unset live_cwd
+}
+
+codeo_version_row() {
+    local v; write_record; live_run ""
+    v=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$repo/.claude-plugin/plugin.json" | head -n1)
+    [[ -n $v ]] || fail "no version in plugin.json"
+    live_has "| codeo | $v |"
+}
+
+sandbox_heading_for_a_sandbox_record() {
+    write_record; sed -i 's/^source=.*/source=sandbox/' "$record"; live_run ""
+    has 'This sandbox, now'
+    [[ $out != *'This container, now'* ]] || fail "container heading on a sandbox"
+}
+
+live_table_after_the_missing_record_hint() {
+    local hint first
+    : > "$scratch/sandbox-mark"
+    out=$(cd "$scratch/work" && CODEO_DOCKERENV="$scratch/none" CODEO_CONTAINERENV="$scratch/none" CODEO_SANDBOX_MARK="$scratch/sandbox-mark" bash "$script" "$scratch/absent")
+    first=$(head -n1 <<<"$out")
+    [[ $first == 'No host record: this sandbox was created without a record. Run codeo issue <N> --sandbox on the host to write one.' ]] || fail "sandbox hint first: $first"
+    [[ $(sed -n 2,6p <<<"$out") == $'\nThis sandbox, now\n\n| Fact | Value |\n|---|---|' ]] || fail "sandbox table shape: $out"
+    out=$(cd "$scratch/work" && CODEO_DOCKERENV="$scratch/dockerenv-live" CODEO_CONTAINERENV="$scratch/none" CODEO_SANDBOX_MARK="$scratch/no-sandbox-mark" bash "$script" "$scratch/absent")
+    first=$(head -n1 <<<"$out")
+    [[ $first == 'No host record: this container has none.'* ]] || fail "container hint first: $first"
+    [[ $(sed -n 2,6p <<<"$out") == $'\nThis container, now\n\n| Fact | Value |\n|---|---|' ]] || fail "container table shape: $out"
+}
+
+live_failing_helpers_never_break_the_script() {
+    local d=$scratch/nogit; mkdir -p "$d"; write_record
+    live_cwd=$d live_run "" GIT_CEILING_DIRECTORIES="$scratch"
+    unset live_cwd
+    has 'This container, now'
+}
+
 cases=(prints_every_fact_and_the_capture_time output_is_unchanged_by_the_restructure pool_rows_of_an_old_record pool_none_is_a_clean_value
     pool_name_is_escaped no_warning_on_none_or_unknown sandbox_source_says_sandbox captured_shows_its_age source_labels unknown_fact_prints_its_reason
     stale_column_marks_exactly_four_rows late_record_says_captured_after_creation
@@ -492,6 +621,10 @@ cases=(prints_every_fact_and_the_capture_time output_is_unchanged_by_the_restruc
     real_capture_round_trips_through_the_display late_record_heading_and_footer_say_after_creation
     crlf_record_prints_clean_values unreadable_record_says_so a_pipe_or_backslash_stays_in_one_cell no_record_cases_print_no_table
     no_record_text_never_claims_a_sandbox_is_not_a_container
+    live_table_follows_the_snapshot memory_limit_from_cgroup_v2 memory_max_word_shows_no_row memory_limit_from_cgroup_v1
+    v1_uncapped_sentinel_shows_no_row non_numeric_limit_shows_no_row cpu_limit_from_cpu_max checkout_row_in_a_clone
+    no_checkout_row_outside_a_repository branch_alone_reads_branch codeo_version_row sandbox_heading_for_a_sandbox_record
+    live_table_after_the_missing_record_hint live_failing_helpers_never_break_the_script
     help_exits_zero_and_is_not_a_record bad_option_is_a_usage_error double_dash_ends_options two_paths_are_a_usage_error)
 for current in "${cases[@]}"; do "$current"; done
 
