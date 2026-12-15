@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 5 is decided: back to `/codeo:implement` for F24 (blocking, Q5 (a)): a trailing space after a continuation backslash, or a blank line inside a continued `RUN`, lets `curl … | sh` pass `pins.sh check`. F25 goes with it. Criteria 1-4 are met on the graded tree, the whole suite passed, and there is no Critical finding. Task 8's host Docker builds are still the engineer's.
+Round 6 is held on Q6: the independent review found that an ungrouped `check && x || true && y` passes `pins.sh check` (exit 0, reproduced by the reviewer under sh: the `|| true` swallows a failed check and `y` runs on the unverified file). F24 and F25 are fixed (`cc3a6b2`): my probes refuse a trailing space or tab after the backslash, a blank line and a whitespace-only line inside a continued RUN, and CRLF. The build passes and the whole `bash tests/run.sh` passed (`all cases passed`, exit 0). No verdict is written until the engineer answers.
 
 ## Questions
 
@@ -61,6 +61,16 @@ Round 5 is decided: back to `/codeo:implement` for F24 (blocking, Q5 (a)): a tra
 
 **Answer:** (a) blocking, back to `/codeo:implement`: match `\` plus optional whitespace as a continuation and skip blank lines inside an instruction, with a fixture for each, and fix the changelog's gpg wording (F25) in the same round. (engineer, "Q5 - a", 2026-12-15)
 
+### Q6 — Must `pins.sh check` refuse an ungrouped `||` after a check even when a `&&` follows it (F29)?
+
+**Why it matters:** decides whether this change goes to `/codeo:close` or back for a round 7. Q4 ruled that the whole and-or list after a check is judged. Round 5's fix (45b4934) excused a later `||` or lone `&` whenever a `&&` follows it, because the lint cannot tell a grouped `||` from an ungrouped one and the shipped agy RUN has `&& { agy install || true; } && agy --version`. The excuse is wider than that RUN: under `sh -c`, `check && a || true && b` is `((check && a) || true) && b`, so a failed check is swallowed and `b` runs on the unverified file. The reviewer's probe, exit 0 with no output: `RUN curl -fsSL https://x/a.tgz -o /tmp/a.tgz && echo "$S  /tmp/a.tgz" | sha256sum -c - && rm -rf /opt/a || true && tar -xzf /tmp/a.tgz -C /opt`; under sh, `echo '000…0  file' | sha256sum -c - && echo x || true && echo UNVERIFIED-STEP-RAN` prints `UNVERIFIED-STEP-RAN` and exits 0. `rm -rf X || true && …` is a plausible idiom. I carried this as F26 in round 5 ("within Q4 as the header words it, no action"); that reading was mine, not yours, and the header does state the exemption (line 24), so nothing in it is untrue. The shipped Dockerfiles are not affected, and `tests/image-verify.test.sh` refuses any later `||` in the Claude RUN. The fix is to track `{`/`(` depth in `check_run`, and excuse a `||` or `&` only when it sits inside a group the check is not in.
+**Options:**
+- (a) blocking, back to `/codeo:implement`: group-depth tracking, with a fixture for the probe above and a fixture that the shipped agy shape still passes; header updated to say what is excused. The three false positives below (F30-F32) can ride along. **Recommended** (Q4 is the engineer's own ruling and this is a plausible edit, not a contrived spelling).
+- (b) blocking for documentation only: the header's "What it cannot see" names the ungrouped `|| x && y` form as a blind spot, with no code change.
+- (c) non-blocking: F29 goes to `/codeo:triage`; this round's verdict is clear.
+
+**Answer:** _Pending_
+
 ## Notes
 
 Each round's commands, criteria and findings are in `## Outcome`.
@@ -77,6 +87,14 @@ Round 5 findings carried while Q5 is open (all non-blocking unless Q5 says other
 - F27 — `ADD "https://e.test/x" /tmp/x` exits 0: the ADD rule reads an unquoted word. Contrived; name it in the header if touched.
 - F28 — `… sha256sum -c - && echo "done; ok"` is refused ("followed later by ;"): a quoted `;` is cut like any other. The header names quoted `&&` and `|` and a `;` or `&` in a URL, not a `;` in other quoted text.
 - Disclosure: the review brief I wrote for the reviewer listed a "ruling 3" (spellings the lint cannot read are acceptable when the header names them). That was my reading of the option (c) offered at Q3 and the note in round 3, not an answer the engineer gave; the engineer's rulings are Q1-Q4 as recorded above. The reviewer's findings are judged on that basis here.
+
+Round 6 findings carried while Q6 is open (non-blocking unless Q6 says otherwise), from the independent review, which also found no Critical issue and confirmed F24/F25 fixed:
+- F29 — see Q6 (the same case as round 5's F26, which Q6 reclassifies from "no action").
+- F30 — `tools/pins.sh:172,174`: `RUN curl -o /a.deb … && echo "$S  /a.deb" | sha256sum -c - && apt-get install -y /a.deb >/dev/null 2>&1` is refused ("a check is followed later by &"): `apt_re` strips up to the first `&`, the one in `2>&1`. Fails closed; the message is untrue; `… >/dev/null 2>&1 && tar` without apt passes.
+- F31 — `tools/pins.sh:207-211`: a `;` after a check inside a later `if …; then …; fi` or `{ a; b; }` is refused ("followed later by ;"), e.g. `check && if [ -d /x ]; then rm -rf /x; fi && tar xf /a`, `check && { tar xf /a; rm -f /a; } && true`, and `if …; then curl … && check; else curl … && check; fi && tar xf /a`. None can mask the check; the header states the rule, so only the message is untrue. Fails closed.
+- F32 — `tools/pins.sh:103-122`: `lead_strip` does not strip a `(` glued to the command word, so `curl … && (echo "$S  /a" | sha256sum -c -) && tar xf /a` is refused as "uses the download before it is checked" (`has_bang` handles glued `{`/`(`). Fails closed.
+- F33 — header "What it cannot see": `ONBUILD RUN curl …` is not read (exit 0; implausible in this image), and the ungrouped `|| x && y` gap (Q6) is not listed.
+- Carried from round 5, non-blocking: F27 (`ADD "https://…"` quoted), F28 (a quoted `;` after a check is falsely refused), F8, F23.
 
 ## Outcome
 
@@ -282,3 +300,4 @@ Graded base: 639bd57ed47405c96b4659f88289eea7b6d9c9e9
 - 2026-12-15 — qc round 4 resumed after Q4 (a): whole suite 1 timing case under load (passes alone), criteria 1-3 met, back to `/codeo:implement` for F18 · cost: codeo 1.1.1 · 23m · opus-5-5 324k in + 1.4M cached / 25k out · sonnet-5-5 43k in + 3.3M cached / 12k out · time: model 15m10s · tools 2m33s · network 0m00s · engineer 4m51s · idle 0m00s · wall 22m34s · on linux-x86_64
 - 2026-12-15 — qc round 5: held on Q5 (F24) before a verdict; build and the whole suite pass, independent review done · cost: codeo 1.1.1 · 13m · opus-5-5 417k in + 1.9M cached / 30k out · sonnet-5-5 31k in + 1.7M cached / 5k out · time: model 12m24s · tools 0m14s · network 0m00s · engineer 0m00s · idle 0m00s · wall 12m38s · on linux-x86_64
 - 2026-12-15 — qc round 5 resumed after Q5 (a): build and whole suite pass, criteria 1-4 met, back to `/codeo:implement` for F24, F25 · cost: codeo 1.1.1 · 15m · opus-5-5 417k in + 1.9M cached / 30k out · sonnet-5-5 35k in + 2.4M cached / 10k out · time: model 12m54s · tools 0m23s · network 0m00s · engineer 1m20s · idle 0m00s · wall 14m37s · on linux-x86_64
+- 2026-12-15 — qc round 6: held on Q6 (F29) before a verdict; build and the whole suite pass, independent review done, F24 and F25 confirmed fixed · cost: codeo 1.1.1 · 16m · opus-5-5 285k in + 2.1M cached / 32k out · sonnet-5-5 35k in + 1.6M cached / 5k out · time: model 15m21s · tools 0m14s · network 0m00s · engineer 0m00s · idle 0m00s · wall 15m35s · on linux-x86_64
