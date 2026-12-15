@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. Q1-Q9 are answered and the plan is approved and written to `docs/plans/2026-12-14-home-container-single-home-405.md` (unstaged, for your review). The footprint check found two overlaps with #417 (`docs/troubleshooting.md`, `tests/readme.test.sh`); Q10 and Q11 ask how to handle them. Both are answered (proceed and coordinate), the footprint records it, and the outcome below is written.
+Round 2, after the send-back from `qc.md` round 1 (two plan findings, F1 and F2, and a list of smaller ones). Round 1's plan and outcome stand as written. Q12-Q14 below ask how to settle F1, how to word F2, and which of the smaller findings this round takes; they are open. Nothing is drafted until they are answered.
 
 ## Questions
 
@@ -133,6 +133,46 @@ My pick: proceed and coordinate: the edits are in different sections (#417 is ab
 **Answer:**
 Proceed and coordinate. #405's edits (`## During a workflow` and `host-command-go-done`) and #417's edits (`## Checks from /codeo:doctor` and `doctor_checks`) are in disjoint sections, so whichever merges second can rebase cleanly.
 
+### Q12 — When a pool host does not answer, does `codeo go` still start the container on this machine? (qc F1)
+
+**Why it matters:** `go` falls back to `codeo issue` when `home-launch.sh` exits 3. On a pool, exit 3 means *no host answered*, or *the chosen host stopped answering during the start*. `codeo issue` first asks the pool who holds #N (`codeo-pool.sh holder`), and that lookup exits 5 when a host does not answer and none of the others holds it; `codeo issue` then refuses. So today the fallback fails in exactly the pool case, `go` says `retry with codeo issue <N> <branch>`, and the retry is refused too until the host answers. The README and changelog promise a local start. The refusal has a real reason in one case: when the chosen host went quiet *during* the start, its container may exist, and a second one here would duplicate it. When *no host answered at all*, nothing was started anywhere, and `go`'s `branch` step has already proved the issue was unclaimed.
+
+**Options:**
+- **(a) recommended** — keep the refusal, and make everything say so. `go`'s `container` failure names the cause (`a pool host did not answer`) and the true ways forward: `codeo issue <N> <branch>` once the host answers, or after taking it out of the pool with `codeo serve hosts`. The README, the `go`/`issue` help and man text, the troubleshooting page and the changelog say the local start happens only when no pool host is unanswered. One new test combines `home-launch` exit 3 with holder exit 5. Smallest change, no duplicate container possible, same rule `codeo shell` and `codeo rm` already follow.
+- (b) `go`'s fallback skips the holder lookup, always. The local start then works with the pool down, as the README says today, at the price of a possible duplicate when the chosen host died mid-start.
+- (c) `go`'s fallback skips the lookup only when `home-launch.sh` reported that nothing was started (`no host answered`, `no host service configured`), and keeps the refusal when a chosen host went quiet. Needs a new, distinct exit status from `home-launch.sh start` for "nothing started" (today all three are 3), so `/codeo:init`'s overlay learns it too.
+
+**Answer:**
+
+### Q13 — What do the pages say the host needs for `codeo go`? (qc F2)
+
+**Why it matters:** `lib/issue-start.md` (embedded in every filed issue) and `docs/first-workflow.md` say `codeo go` "needs only the codeo command and Docker". It also needs `jq` and a signed-in `gh` on the host, and the launcher itself needs bash 4.3, `flock`, `git` and `curl` (the quick start's prerequisites table). The README, quick start and `home-checkout.md` say "`codeo`, Docker, `gh` and `jq`", which is closer but is still a list that can go stale.
+
+**Options:**
+- **(a) recommended** — say what it does *not* need, which is the point of the change and cannot go stale: "It needs no host clone and no host `claude`: …", with a link to the quick start's prerequisites where a page has room for one. `lib/issue-start.md`, `docs/first-workflow.md` and the pinned needle in `tests/issue-start.test.sh` change; the README, quick start and `home-checkout.md` sentences are aligned to the same wording.
+- (b) list the tools everywhere: "the `codeo` command, Docker, `gh` and `jq`" in the two pages that are wrong, leaving the others as they are.
+
+**Answer:**
+
+### Q14 — Which of qc's non-blocking findings does this round take?
+
+**Why it matters:** F3 (the wrong home order in `docs/setting-up.md:193`) is blocking and is fixed whatever is answered here. F4-F12 are not blocking; each one taken is another task and another review.
+
+**Options:**
+- **(a) recommended** — take the ones that are untrue text or a cheap, real gap, leave the rest:
+  - take F5 (`docs/troubleshooting.md:165`: the `jq` parenthetical is true only for a clone home);
+  - take F6 (a home whose clone has no `home-launch.sh` stops `go` with exit 127; treat a missing script as "no service", as the init overlay does);
+  - take F8 as a documentation fix (the `host:` line is the pool host's name, the service's host address for a single-host service, or `local`); no code change;
+  - take F9 (help and man: `done`'s current-directory fallback, `go`'s leases and container start in the home, `issue`'s refusal);
+  - take F10 in part (one `go` test with the current directory as the home; one test where the host has no `claude` and the home has one);
+  - take F12 (`.devcontainer/README.md:366` and its diagram: `codeo-<owner>-<N>`);
+  - leave F7 (the pool start's progress is hidden while `go` captures it) and F11 (the close overlay's manual `docker rm -f codeo-<N>` name, and `codeo done` refusing while the branch still exists), both recorded under *Not in this plan* beside the cleanup-overlay item;
+  - leave F4 (two load-dependent test failures in code this branch does not touch): `/codeo:qc` re-runs the suite, and it goes to `/codeo:triage` if it recurs.
+- (b) only the blocking ones: F1, F2, F3.
+- (c) everything, F7 and F11 included.
+
+**Answer:**
+
 ## Notes
 
 - 2026-12-14 — `superpowers:brainstorming` ran before the questions; under `/codeo:plan` its questions are the numbered ones above.
@@ -177,3 +217,4 @@ sequenced:  beside #417 — docs/troubleshooting.md and tests/readme.test.sh are
 - 2026-12-14 — Q1-Q9 answered; draft written to .codeo/405/plan-draft.md and presented for approval (engineering skills unavailable: structure applied directly) · cost: codeo 1.1.1 · 12m · fable-5-2 147k in + 1.9M cached / 16k out · sonnet-5-5 208k in + 2M cached / 35k out · time: model 7m50s · tools 0m20s · network 0m00s · engineer 3m31s · idle 0m00s · wall 11m41s · on linux-x86_64
 - 2026-12-14 — plan approved and written to docs/plans/2026-12-14-home-container-single-home-405.md; Q10-Q11 raised (overlap with #417) · cost: codeo 1.1.1 · 106m · fable-5-2 147k in + 1.9M cached / 16k out · sonnet-5-5 431k in + 3.2M cached / 42k out · time: model 8m50s · tools 0m32s · network 0m00s · engineer 96m10s · idle 0m00s · wall 105m32s · on linux-x86_64
 - 2026-12-14 — planned: docs/plans/2026-12-14-home-container-single-home-405.md; Q10-Q11 answered (beside #417); no issue filed; engineering skills unavailable, structure applied directly · cost: codeo 1.1.1 · 115m · fable-5-2 147k in + 1.9M cached / 16k out · sonnet-5-5 435k in + 3.9M cached / 46k out · time: model 9m30s · tools 0m39s · network 0m00s · engineer 104m37s · idle 0m00s · wall 114m46s · on linux-x86_64
+- 2026-12-15 — round 2 (send-back from qc.md round 1): Q12-Q14 raised · cost: codeo 1.1.1 · 1m · fable-5-2 292k in + 634k cached / 7k out · time: model 1m08s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m12s · on linux-x86_64
