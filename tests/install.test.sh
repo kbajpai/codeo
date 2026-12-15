@@ -57,7 +57,7 @@ in_setup() {
     mkdir -p "$in_dir/bin" "$in_dir/work" "$in_dir/home" "$STUB_DIR" "$CLAUDE_CONFIG_DIR/plugins"
     local n p
     for n in bash env cat grep sed awk sort mkdir rm cp mv date tr head tail cut dirname basename \
-        mktemp jq ls wc printf uname timeout; do
+        mktemp jq ls wc printf uname timeout cmp chmod ln readlink touch stat sha256sum shasum; do
         p=$(command -v "$n" 2>/dev/null || true)
         [[ -z $p || $p != /* ]] || ln -s "$p" "$in_dir/bin/$n"
     done
@@ -73,6 +73,45 @@ in_setup() {
 echo "${0##*/} $*" >>"$STUB_DIR/pkg-calls"
 STUB
     done
+    cat >"$in_dir/bin/curl" <<'STUB'
+#!/usr/bin/env bash
+# Stub curl: maps https://raw.githubusercontent.com/kbajpai/codeo/<tag>/<path> to $STUB_DIR/release/<tag>/<path>.
+echo "$*" >>"$STUB_DIR/curl-calls"
+out="" fmt="" fail=0 url=""
+args=("$@")
+for ((i = 0; i < ${#args[@]}; i++)); do
+    case ${args[i]} in
+        -o) out=${args[i + 1]}; i=$((i + 1)) ;;
+        -w) fmt=${args[i + 1]}; i=$((i + 1)) ;;
+        --connect-timeout | --max-time) i=$((i + 1)) ;;
+        -*f*) fail=1 ;;
+        -*) ;;
+        *) url=${args[i]} ;;
+    esac
+done
+path=${url#https://raw.githubusercontent.com/kbajpai/codeo/}
+# lookup <file>: the value on the line of $STUB_DIR/<file> whose first word is a suffix of the path.
+lookup() {
+    [[ -f $STUB_DIR/$1 ]] || return 0
+    local k v
+    while read -r k v; do
+        [[ -z $k || $path != *"$k" ]] || { echo "$v"; return 0; }
+    done <"$STUB_DIR/$1"
+}
+code=$(lookup curl-exit)
+[[ -z $code ]] || exit "$code"
+code=$(lookup curl-http)
+file="$STUB_DIR/release/$path"
+if [[ -z $code ]]; then
+    if [[ -f $file ]]; then code=200; else code=404; fi
+fi
+if ((code < 400)); then
+    if [[ -n $out ]]; then cat "$file" >"$out"; else cat "$file"; fi
+fi
+[[ -z $fmt ]] || printf '%s' "${fmt//%\{http_code\}/$code}"
+if ((fail && code >= 400)); then exit 22; fi
+exit 0
+STUB
     cat >"$in_dir/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 echo "gh $*" >>"$STUB_DIR/gh-calls"
@@ -196,7 +235,54 @@ case "${1:-} ${2:-} ${3:-}" in
     *) echo "stub claude: unexpected: $*" >&2; exit 1 ;;
 esac
 STUB
-    chmod +x "$in_dir/bin/"{apt-get,brew,dnf,pacman,sudo,gh,git,claude}
+    chmod +x "$in_dir/bin/"{apt-get,brew,dnf,pacman,sudo,gh,git,claude,curl}
+}
+
+# in_release <tag> [--no-sums] [--omit <repo-path>] [--bad-hash <repo-path>]: after in_setup, a scratch
+# release $STUB_DIR/release/<tag>/ holding the nine repo paths and a SHA256SUMS over them, and <tag> added
+# to the stub git's tag list. --omit leaves a file absent but still listed in the sums.
+in_release() {
+    local tag=$1 ver=${1#v} no_sums=0 omit="" bad="" f dir sums hash
+    shift
+    while (($#)); do
+        case $1 in
+            --no-sums) no_sums=1 ;;
+            --omit) omit=$2; shift ;;
+            --bad-hash) bad=$2; shift ;;
+        esac
+        shift
+    done
+    dir="$STUB_DIR/release/$tag"
+    mkdir -p "$dir/.devcontainer" "$dir/.sbx"
+    cat >"$dir/.devcontainer/codeo" <<FAKE
+#!/usr/bin/env bash
+CODEO_VERSION=$ver
+case "\${1:-} \${2:-}" in
+    "completion bash") echo "# bash completion for codeo $ver" ;;
+    "completion zsh") echo "#compdef codeo" ;;
+esac
+FAKE
+    for f in .devcontainer/codeo-container.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh \
+        .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .sbx/codeo-sandbox.sh; do
+        printf '#!/usr/bin/env bash\n# %s at %s\n' "${f##*/}" "$tag" >"$dir/$f"
+    done
+    printf '.TH CODEO 1\n.SH NAME\ncodeo \\- test\n' >"$dir/.devcontainer/codeo.1"
+    cp "$script" "$dir/install.sh"
+    sums=""
+    for f in .devcontainer/codeo .devcontainer/codeo-container.sh .devcontainer/codeo-host.sh \
+        .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh \
+        .sbx/codeo-sandbox.sh .devcontainer/codeo.1 install.sh; do
+        if command -v sha256sum >/dev/null 2>&1; then
+            hash=$(sha256sum "$dir/$f" | cut -d' ' -f1)
+        else
+            hash=$(shasum -a 256 "$dir/$f" | cut -d' ' -f1)
+        fi
+        [[ $f != "$bad" ]] || hash=$(printf '%064d' 0)
+        sums+="$hash  $f"$'\n'
+    done
+    [[ $no_sums == 1 ]] || printf '%s' "$sums" >"$dir/SHA256SUMS"
+    [[ -z $omit ]] || rm -f "$dir/$omit"
+    printf 'x\trefs/tags/%s\n' "$tag" >>"$STUB_DIR/tags"
 }
 
 # in_hide <name>...: remove those tools from the scratch PATH, so `command -v` fails for them.
@@ -1792,7 +1878,37 @@ t_release_lookup_prefers_timeout() {
     ! grep -q '^gtimeout ' "$STUB_DIR/timeout-calls" || fail "gtimeout was called"
 }
 
+t_fixture_serves_a_release() {
+    in_setup fixture
+    in_release v1.1.1
+    local rc=0 base=https://raw.githubusercontent.com/kbajpai/codeo
+    STUB_DIR="$STUB_DIR" PATH="$in_dir/bin" curl -fsSL -o "$in_dir/x" "$base/v1.1.1/.devcontainer/codeo" || rc=$?
+    [[ $rc == 0 ]] || fail "curl of a present file exited $rc"
+    [[ $(head -c2 "$in_dir/x") == '#!' ]] || fail "the fetched codeo does not start with #!"
+    rc=0
+    STUB_DIR="$STUB_DIR" PATH="$in_dir/bin" curl -fsSL -o "$in_dir/y" "$base/v9.9.9/install.sh" || rc=$?
+    [[ $rc == 22 ]] || fail "curl of an absent file exited $rc, not 22"
+    echo 'SHA256SUMS 500' >"$STUB_DIR/curl-http"
+    local code
+    code=$(STUB_DIR="$STUB_DIR" PATH="$in_dir/bin" curl -sSL -o "$in_dir/z" -w '%{http_code}' "$base/v1.1.1/SHA256SUMS")
+    [[ $code == 500 ]] || fail "curl-http gave $code, not 500"
+    rm -f "$STUB_DIR/curl-http"
+    echo 'SHA256SUMS 28' >"$STUB_DIR/curl-exit"
+    rc=0
+    STUB_DIR="$STUB_DIR" PATH="$in_dir/bin" curl -fsSL -o "$in_dir/z" "$base/v1.1.1/SHA256SUMS" || rc=$?
+    [[ $rc == 28 ]] || fail "curl-exit gave $rc, not 28"
+    [[ $(wc -l <"$STUB_DIR/curl-calls") == 4 ]] || fail "curl-calls does not hold the four calls"
+    [[ $(wc -l <"$STUB_DIR/release/v1.1.1/SHA256SUMS") == 9 ]] || fail "SHA256SUMS does not list nine files"
+    grep -q 'refs/tags/v1.1.1$' "$STUB_DIR/tags" || fail "tag not appended"
+    if command -v sha256sum >/dev/null 2>&1; then
+        (cd "$STUB_DIR/release/v1.1.1" && sha256sum -c SHA256SUMS >/dev/null) || fail "sha256sum -c failed"
+    else
+        (cd "$STUB_DIR/release/v1.1.1" && shasum -a 256 -c SHA256SUMS >/dev/null) || fail "shasum -c failed"
+    fi
+}
+
 cases=(
+    t_fixture_serves_a_release
     t_cli_only_conflicts
     t_cli_only_rejects_scope
     t_help_lists_modes_and_codeo_home
