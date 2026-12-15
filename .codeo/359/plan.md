@@ -8,9 +8,7 @@
 
 ## Where this stands
 
-Plan approved and saved (unstaged) at `docs/plans/2026-12-15-record-agy-tokens-duration-359.md`; the `skill:init` lease is taken. Blocked on Q4, an overlap with #420 on `tests/wiki-fingerprint.test.sh`; `## Outcome` stays pending until it is answered.
-
-Earlier, round 1. The code is read (`scripts/review.sh`, `scripts/usage.sh`, `scripts/clock.sh`, `lib/clock.jq`, `docs/clock.md`, `docs/review-engine.md`, the agy fixtures and the `init` and `implement` skills). Nothing is drafted yet: Q1-Q3 decide the shape of `clock.sh run`, the token formula and the Tokens table. The calls that need no answer are listed under Notes; correct any of them in an answer.
+Done. Q1-Q4 answered; the plan is approved and saved (unstaged) at `docs/plans/2026-12-15-record-agy-tokens-duration-359.md`; the `skill:init` lease is held. Next: review and commit the plan, then `/codeo:implement`.
 
 ## Questions
 
@@ -79,6 +77,25 @@ Calls made without a question. Each is open to correction in an answer above.
 - **Other workflows in flight** (`inflight.sh`): #402, #416 and #420 are all at `init` with no footprint and no changed files yet, so there is nothing to compare; `overlap.sh` runs again once this plan's footprint is committed.
 - The `engineering:system-design` and `engineering:architecture` skills are not installed here; their structure is applied directly in the draft.
 
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-15-record-agy-tokens-duration-359.md` (unstaged, approved by the engineer) |
+| Shape | an executable plan under `docs/plans/` (8 checkbox tasks, TDD, a proof of done each); no separate reference document, since there is no standing architectural choice beyond the plan's Decisions table |
+| Documentation moved | `docs/clock.md`, `docs/review-engine.md`, `docs/dossier.md` (Task 8); no wiki module, so no wiki page |
+
+**Decisions.**
+- Each successful `review.sh run` appends one raw JSON line to `<git common dir>/codeo/agy-runs.jsonl`: outside git, `.codeo/` and the working tree, shared by linked worktrees. Rejected: `.codeo/` (fingerprint, deleted scratch worktree), per-worktree `.git/`.
+- Runs are matched to a skill by session and time window, not by review point. The token formula is applied when read, by one jq filter (`lib/agy-rows.jq`); `thinking_tokens` is shown and never added. Rejected: computing at write time, mapping point to skill.
+- Time is untouched: agy seconds stay in `tools`; the duration is shown beside the tokens only.
+- Q1 (A): `usage.sh <skill> --agy-only` for init's map line; `clock.sh run` counts an unclocked line's tokens only when every group on it is an agy group, with a reworded footnote and `agyLines` in the JSON when above 0; `ts` compared by epoch seconds through a shared `lib/epoch.jq`. Rejected: a rule naming step `init` (B), leaving cost-only lines out (C).
+- Q2 (A): Task 1 runs two short live prompts with no repository content and records the finding; falls back to "cached tokens are inside `input_tokens`", marked unverified, if `cache_read_tokens` stays 0. Rejected: assuming without a run (B), the engineer running it (C).
+- Q3 (A): the agy row's Model label carries `(<n> run(s), <duration>)`, durations summed as floats before rounding; the five columns stay. Rejected: a sixth `Time` column (B, C).
+- Q4: overlap with #420 on `tests/wiki-fingerprint.test.sh`: proceed and coordinate. Task 3's one new case goes at the end of the file; reconcile at merge if needed. Rejected: sequence after #420, re-scope the case into `tests/agy-usage.test.sh`.
+
+**Intake questions resolved here:** both items left open at intake. Cost-only agy Log lines: tokens counted only when every group is agy (Q1). Whether `input_tokens` includes `cache_read_tokens`: settled by Task 1's live run, with the stated fallback.
+
 ### Footprint
 
 ```
@@ -88,11 +105,8 @@ exclusive:  skill:init
 sequenced:  beside #420 — tests/wiki-fingerprint.test.sh (Q4)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-15 — Q1-Q3 raised (engineering:system-design and engineering:architecture unavailable; structure applied directly) · cost: codeo 1.1.1 · 2m · fable-5-2 121k in + 1.1M cached / 11k out · time: model 1m55s · tools 0m11s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m06s · on linux-x86_64
 - 2026-12-15 — Q4 raised (overlap with #420 on tests/wiki-fingerprint.test.sh); plan approved and saved, lease skill:init taken · cost: codeo 1.1.1 · 32m · fable-5-2 127k in + 1.2M cached / 12k out · sonnet-5-5 168k in + 1.2M cached / 32k out · time: model 6m00s · tools 0m31s · network 0m00s · engineer 25m19s · idle 0m00s · wall 31m50s · on linux-x86_64
+- 2026-12-15 — planned: docs/plans/2026-12-15-record-agy-tokens-duration-359.md (engineering:system-design and engineering:architecture unavailable; structure applied directly) · cost: codeo 1.1.1 · 46m · fable-5-2 127k in + 1.2M cached / 12k out · sonnet-5-5 171k in + 1.8M cached / 35k out · time: model 6m26s · tools 0m40s · network 0m00s · engineer 39m17s · idle 0m00s · wall 46m23s · on linux-x86_64
