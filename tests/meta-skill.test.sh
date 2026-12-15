@@ -105,6 +105,17 @@ doctor_sec=$(sed -n '/^## doctor$/,/^## meta$/p' "$repo/docs/skills.md")
 grep -qF -- '--markdown' "$cl" || check_fail "the changelog lacks doctor.sh --markdown"
 sk=$(sed -n '/^## meta$/,$p' "$repo/docs/skills.md")
 [[ $sk == *'.codeo-sandbox'* ]] || check_fail "docs/skills.md meta section does not name .codeo-sandbox"
+for needle in 'Pool role' 'This container, now' 'This sandbox, now' 'This host, now' 'haiku'; do
+    [[ $sk == *"$needle"* ]] || check_fail "docs/skills.md meta section does not name $needle"
+done
+for page in .devcontainer/README.md docs/setting-up.md; do
+    grep -qF 'pool_role' "$repo/$page" || check_fail "$page does not name pool_role"
+    grep -qF 'pool_name' "$repo/$page" || check_fail "$page does not name pool_name"
+done
+grep -qF 'pool_role' "$repo/.sbx/README.md" || check_fail ".sbx/README.md does not name pool_role"
+for page in README.md docs/skills.md docs/setting-up.md .devcontainer/README.md .sbx/README.md; do
+    ! grep -qF 'thirteen rows' "$repo/$page" || check_fail "$page still says thirteen rows"
+done
 grep -qF 'image pin is not read for an existing sandbox' "$repo/.sbx/README.md" || check_fail ".sbx/README.md lacks the late-image sentence"
 grep -qF 'the interface the default route uses' "$cl" || check_fail "the changelog lacks the default-route rule"
 grep -qF 'replaced by the real record' "$cl" || check_fail "the changelog lacks the placeholder-replacement rule"
