@@ -82,10 +82,71 @@ prints_every_fact_and_the_capture_time() {
 }
 
 pool_rows_of_an_old_record() {
+    local st=0
     write_record
-    sed -i '/^pool_/d' "$record"; run "$record"
+    sed -i '/^pool_/d' "$record"
+    out=$(cd "$scratch/work" && CODEO_NOW="$now_epoch" CODEO_DOCKERENV="$scratch/no-dockerenv" CODEO_CONTAINERENV="$scratch/no-containerenv" CODEO_SANDBOX_MARK="$scratch/no-sandbox-mark" bash "$script" "$record" 2>&1) || st=$?
+    [[ $st -eq 0 ]] || fail "status $st, want 0: $out"
     row 'Pool role' 'unknown: not recorded'
     row 'Pool host' 'unknown: not recorded'
+}
+
+output_is_unchanged_by_the_restructure() {
+    local want_out
+    write_record; run "$record"
+    want_out=$(cat <<'GOLD'
+Host that created this container
+
+| Fact | Value | Likely stale |
+|---|---|---|
+| Captured | 2026-11-28T10:15:30Z (3 days ago) | |
+| Created by | the codeo host command | |
+| Container | codeo-223 | |
+| Image | codeo-img:1 | |
+| Host name | Kunal's Mac | |
+| Pool role | worker | |
+| Pool host | buildbox-2 | |
+| Host user | dev | |
+| Host OS | macOS 15.1 | ⚠️ |
+| Architecture | arm64 | |
+| CPUs | 10 | |
+| Memory | 16 GiB | |
+| Engine | Docker Desktop 4.5.0 | ⚠️ |
+| LAN IP | 192.168.1.20 | ⚠️ |
+| Wi-Fi | HomeNet | ⚠️ |
+
+This is a snapshot taken when the container was created, not a live reading; ⚠️ marks the facts most likely to have changed since.
+GOLD
+)
+    [[ $out == "$want_out" ]] || fail "normal record differs: $out"
+    sed -i 's/^source=.*/source=sandbox\nafter_creation=yes/' "$record"; run "$record"
+    want_out=$(cat <<'GOLD'
+Host record, written after this sandbox was created
+
+Captured after creation: yes — this record was written after the sandbox already existed, so it may not describe the host that created it.
+
+| Fact | Value | Likely stale |
+|---|---|---|
+| Captured | 2026-11-28T10:15:30Z (3 days ago) | |
+| Recorded by | an sbx sandbox | |
+| Container | codeo-223 | |
+| Image | codeo-img:1 | |
+| Host name | Kunal's Mac | |
+| Pool role | worker | |
+| Pool host | buildbox-2 | |
+| Host user | dev | |
+| Host OS | macOS 15.1 | ⚠️ |
+| Architecture | arm64 | |
+| CPUs | 10 | |
+| Memory | 16 GiB | |
+| Engine | Docker Desktop 4.5.0 | ⚠️ |
+| LAN IP | 192.168.1.20 | ⚠️ |
+| Wi-Fi | HomeNet | ⚠️ |
+
+This is a snapshot taken when the record was written, after the sandbox was created, not a live reading; ⚠️ marks the facts most likely to have changed since.
+GOLD
+)
+    [[ $out == "$want_out" ]] || fail "late sandbox record differs: $out"
 }
 
 pool_none_is_a_clean_value() {
@@ -420,7 +481,7 @@ two_paths_are_a_usage_error() {
     grep -q '^usage: meta.sh' "$scratch/err" || fail "no usage line"
 }
 
-cases=(prints_every_fact_and_the_capture_time pool_rows_of_an_old_record pool_none_is_a_clean_value
+cases=(prints_every_fact_and_the_capture_time output_is_unchanged_by_the_restructure pool_rows_of_an_old_record pool_none_is_a_clean_value
     pool_name_is_escaped no_warning_on_none_or_unknown sandbox_source_says_sandbox captured_shows_its_age source_labels unknown_fact_prints_its_reason
     stale_column_marks_exactly_four_rows late_record_says_captured_after_creation
     late_record_says_recorded_by timely_record_still_says_created_by

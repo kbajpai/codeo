@@ -14,8 +14,8 @@
 #       `| Fact | Value | Likely stale |` of 15 rows in this order: Captured, Created by (Recorded by for a late
 #       record), Container, Image, Host name, Pool role, Pool host, Host user, Host OS, Architecture, CPUs, Memory,
 #       Engine, LAN IP, Wi-Fi. A fact the file lacks reads `unknown: not recorded`. Captured reads
-#       `<time> (<age> ago)` (just now, n minutes, hours or days ago) when the time parses and is not in the
-#       future; "now" is ${CODEO_NOW:-the current epoch}, and the age is computed in bash arithmetic.
+#       `<time> (<age>)`, the age being `just now` or `n minute(s)`, `hour(s)` or `day(s) ago`, when the time parses
+#       and is not in the future; "now" is ${CODEO_NOW:-the current epoch}, and the age is computed in bash arithmetic.
 #       A cell escapes only `|` and `\`; the stale column holds `⚠️` on Host OS, Engine, LAN IP and Wi-Fi, the
 #       facts most likely to have changed, but only when the value is neither `none` nor `unknown: …`, and is
 #       empty on the rest. A last line says the record is a snapshot and that ⚠️ marks those facts (worded for a
@@ -99,23 +99,8 @@ for arg in "$@"; do
     path=$arg
 done
 
-record=${path:-${CODEO_HOST_RECORD:-${HOME:-}/.codeo-host}}
-
-if [[ -e $record && ! -d $record && ! -r $record ]]; then
-    echo "No host record: $record exists but cannot be read."
-    exit 0
-fi
-
-if [[ ! -r $record || -d $record ]]; then
-    if [[ -e ${CODEO_SANDBOX_MARK:-${HOME:-}/.codeo-sandbox} ]]; then
-        echo 'No host record: this sandbox was created without a record. Run codeo issue <N> --sandbox on the host to write one.'
-    elif [[ -e ${CODEO_DOCKERENV:-/.dockerenv} || -e ${CODEO_CONTAINERENV:-/run/.containerenv} ]]; then
-        echo 'No host record: this container has none. If a codeo command started it, run codeo shell <N> (an issue container) or codeo home (the home container) on the host to write one (run codeo update first if the host scripts are older than this feature); if VS Code started it, run bash .devcontainer/scripts/devcontainer-start.sh from the clone'\''s root in it.'
-    else
-        echo 'No host record: no record, sandbox marker, /.dockerenv or /run/.containerenv was found here, so this does not look like a codeo container or sandbox. /codeo:meta reports the host of a codeo container or sandbox; a sandbox whose start script has not run looks the same, and codeo issue <N> --sandbox on the host writes its record.'
-    fi
-    exit 0
-fi
+# shellcheck source=../lib/mdcell.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/mdcell.sh"
 
 # reset_facts: every fact starts empty, so a key the record lacks reads "unknown: not recorded".
 reset_facts() {
@@ -124,42 +109,103 @@ reset_facts() {
         printf -v "$v" '%s' ''
     done
 }
-reset_facts
-while IFS= read -r line || [[ -n $line ]]; do
-    line=${line%$'\r'}
-    [[ $line == '#'* || $line != *=* ]] && continue
-    key=${line%%=*}
-    value=${line#*=}
-    case $key in
-        captured) captured=$value ;;
-        source) source=$value ;;
-        after_creation) after=$value ;;
-        container) container=$value ;;
-        image) image=$value ;;
-        host_name) host_name=$value ;;
-        pool_role) pool_role=$value ;;
-        pool_name) pool_name=$value ;;
-        host_user) host_user=$value ;;
-        host_os) host_os=$value ;;
-        host_arch) host_arch=$value ;;
-        host_cpus) host_cpus=$value ;;
-        host_memory) host_memory=$value ;;
-        engine) engine=$value ;;
-        lan_ip) lan_ip=$value ;;
-        wifi) wifi=$value ;;
-    esac
-done < "$record"
 
-# shellcheck source=../lib/mdcell.sh
-source "$(dirname "${BASH_SOURCE[0]}")/../lib/mdcell.sh"
+# parse_record <file>: read the record with a line loop into the fact variables (never eval or source); CRLF is tolerated.
+parse_record() {
+    local line key value
+    reset_facts
+    while IFS= read -r line || [[ -n $line ]]; do
+        line=${line%$'\r'}
+        [[ $line == '#'* || $line != *=* ]] && continue
+        key=${line%%=*}
+        value=${line#*=}
+        case $key in
+            captured) captured=$value ;;
+            source) source=$value ;;
+            after_creation) after=$value ;;
+            container) container=$value ;;
+            image) image=$value ;;
+            host_name) host_name=$value ;;
+            pool_role) pool_role=$value ;;
+            pool_name) pool_name=$value ;;
+            host_user) host_user=$value ;;
+            host_os) host_os=$value ;;
+            host_arch) host_arch=$value ;;
+            host_cpus) host_cpus=$value ;;
+            host_memory) host_memory=$value ;;
+            engine) engine=$value ;;
+            lan_ip) lan_ip=$value ;;
+            wifi) wifi=$value ;;
+        esac
+    done < "$1"
+}
 
-# row <fact> <value> [stale]: one table row; the third cell is the stale marker for the facts likely to change,
-# kept off a value that is none or unknown (a fact never read cannot have gone stale).
+# row <fact> <value> [stale]: one table row. With row_marks=yes (the snapshot table) there is a third cell, the stale
+# marker for the facts likely to change, kept off a value that is none or unknown (a fact never read cannot have gone
+# stale); otherwise the table has two columns.
+row_marks=yes
 row() {
     local cell mark=
     cell=$(codeo_md_cell "${2:-unknown: not recorded}")
+    if [[ $row_marks != yes ]]; then printf '| %s | %s |\n' "$1" "$cell"; return 0; fi
     if [[ ${3:-} == stale && -n ${2:-} && $2 != none && $2 != unknown:* ]]; then mark=' ⚠️'; fi
     printf '| %s | %s |%s |\n' "$1" "$cell" "$mark"
+}
+
+# host_rows: the rows describing the host, shared by the snapshot and the host table.
+host_rows() {
+    row 'Host name' "$host_name"
+    row 'Pool role' "$pool_role"
+    row 'Pool host' "$pool_name"
+    row 'Host user' "$host_user"
+    row 'Host OS' "$host_os" stale
+    row 'Architecture' "$host_arch"
+    row 'CPUs' "$host_cpus"
+    row 'Memory' "$host_memory"
+    row 'Engine' "$engine" stale
+    row 'LAN IP' "$lan_ip" stale
+    row 'Wi-Fi' "$wifi" stale
+}
+
+# render_snapshot: heading, the late note, the three-column table and the footer, from the parsed record.
+render_snapshot() {
+    local created noun=container captured_cell age
+    case $source in
+        host-command) created='the codeo host command' ;;
+        sandbox) created='an sbx sandbox' ;;
+        dev-container) created='a VS Code dev container' ;;
+        *) created=$source ;;
+    esac
+    [[ $source == sandbox ]] && noun=sandbox
+    captured_cell=$captured
+    if [[ -n $captured ]] && age=$(age_text "$captured") && [[ -n $age ]]; then captured_cell="$captured ($age)"; fi
+
+    row_marks=yes
+    if [[ $after == yes ]]; then echo "Host record, written after this $noun was created"; else echo "Host that created this $noun"; fi
+    [[ $after == yes ]] && echo
+    [[ $after == yes ]] && echo "Captured after creation: yes — this record was written after the $noun already existed, so it may not describe the host that created it."
+    echo
+    echo '| Fact | Value | Likely stale |'
+    echo '|---|---|---|'
+    row 'Captured' "$captured_cell"
+    if [[ $after == yes ]]; then row 'Recorded by' "$created"; else row 'Created by' "$created"; fi
+    row 'Container' "$container"
+    row 'Image' "$image"
+    host_rows
+    echo
+    if [[ $after == yes ]]; then
+        echo "This is a snapshot taken when the record was written, after the $noun was created, not a live reading; ⚠️ marks the facts most likely to have changed since."
+    else
+        echo "This is a snapshot taken when the $noun was created, not a live reading; ⚠️ marks the facts most likely to have changed since."
+    fi
+}
+
+# render_host_table: the host rows as a two-column `Fact | Value` table, no marks (the host-checkout table, Task 8).
+render_host_table() {
+    row_marks=no
+    echo '| Fact | Value |'
+    echo '|---|---|'
+    host_rows
 }
 
 # age_text <captured-utc>: "just now", "<n> minute(s) ago", "<n> hour(s) ago" or "<n> day(s) ago"; nothing for a
@@ -178,6 +224,7 @@ age_text() {
     at=$((days * 86400 + hh * 3600 + mm * 60 + ss))
     now=${CODEO_NOW:-$(date +%s)}
     [[ $now =~ ^[0-9]+$ ]] || return 0
+    now=$((10#$now))
     diff=$((now - at))
     ((diff >= 0)) || return 0
     if ((diff < 60)); then echo 'just now'; return 0; fi
@@ -188,42 +235,23 @@ age_text() {
     echo "$n $unit ago"
 }
 
-case $source in
-    host-command) created='the codeo host command' ;;
-    sandbox) created='an sbx sandbox' ;;
-    dev-container) created='a VS Code dev container' ;;
-    *) created=$source ;;
-esac
-noun=container
-[[ $source == sandbox ]] && noun=sandbox
+record=${path:-${CODEO_HOST_RECORD:-${HOME:-}/.codeo-host}}
 
-captured_cell=$captured
-if [[ -n $captured ]] && age=$(age_text "$captured") && [[ -n $age ]]; then captured_cell="$captured ($age)"; fi
-
-if [[ $after == yes ]]; then echo "Host record, written after this $noun was created"; else echo "Host that created this $noun"; fi
-[[ $after == yes ]] && echo
-[[ $after == yes ]] && echo "Captured after creation: yes — this record was written after the $noun already existed, so it may not describe the host that created it."
-echo
-echo '| Fact | Value | Likely stale |'
-echo '|---|---|---|'
-row 'Captured' "$captured_cell"
-if [[ $after == yes ]]; then row 'Recorded by' "$created"; else row 'Created by' "$created"; fi
-row 'Container' "$container"
-row 'Image' "$image"
-row 'Host name' "$host_name"
-row 'Pool role' "$pool_role"
-row 'Pool host' "$pool_name"
-row 'Host user' "$host_user"
-row 'Host OS' "$host_os" stale
-row 'Architecture' "$host_arch"
-row 'CPUs' "$host_cpus"
-row 'Memory' "$host_memory"
-row 'Engine' "$engine" stale
-row 'LAN IP' "$lan_ip" stale
-row 'Wi-Fi' "$wifi" stale
-echo
-if [[ $after == yes ]]; then
-    echo "This is a snapshot taken when the record was written, after the $noun was created, not a live reading; ⚠️ marks the facts most likely to have changed since."
-else
-    echo "This is a snapshot taken when the $noun was created, not a live reading; ⚠️ marks the facts most likely to have changed since."
+if [[ -e $record && ! -d $record && ! -r $record ]]; then
+    echo "No host record: $record exists but cannot be read."
+    exit 0
 fi
+
+if [[ ! -r $record || -d $record ]]; then
+    if [[ -e ${CODEO_SANDBOX_MARK:-${HOME:-}/.codeo-sandbox} ]]; then
+        echo 'No host record: this sandbox was created without a record. Run codeo issue <N> --sandbox on the host to write one.'
+    elif [[ -e ${CODEO_DOCKERENV:-/.dockerenv} || -e ${CODEO_CONTAINERENV:-/run/.containerenv} ]]; then
+        echo 'No host record: this container has none. If a codeo command started it, run codeo shell <N> (an issue container) or codeo home (the home container) on the host to write one (run codeo update first if the host scripts are older than this feature); if VS Code started it, run bash .devcontainer/scripts/devcontainer-start.sh from the clone'\''s root in it.'
+    else
+        echo 'No host record: no record, sandbox marker, /.dockerenv or /run/.containerenv was found here, so this does not look like a codeo container or sandbox. /codeo:meta reports the host of a codeo container or sandbox; a sandbox whose start script has not run looks the same, and codeo issue <N> --sandbox on the host writes its record.'
+    fi
+    exit 0
+fi
+
+parse_record "$record"
+render_snapshot
