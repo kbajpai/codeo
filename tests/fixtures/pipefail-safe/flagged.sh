@@ -1,4 +1,4 @@
-# Read by the pipefail-safe guard in tests/readme.test.sh; never run. Sixteen statements, each ending a pipeline in an early-exit consumer.
+# Read by the pipefail-safe guard in tests/readme.test.sh; never run. Nineteen statements, each ending a pipeline in an early-exit consumer.
 produce | grep -q x
 produce |
     grep -q x
@@ -16,3 +16,6 @@ produce | awk '$0 == "END {" { print; exit }'
 assert_eq a b "$(produce | awk '/x/ { print; exit }')"
 [[ "$(produce | sed 3q)" == x ]]
 echo "$(produce | awk '{ exit }')" > out
+produce | grep "$(f)" -q
+produce | awk "{ print \"$(echo 1)\" ; exit }"
+echo "$(echo "$(produce | awk '{print ")"}')")" | awk '{ exit }'

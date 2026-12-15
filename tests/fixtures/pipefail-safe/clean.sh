@@ -18,3 +18,4 @@ produce | awk 'END { print "}"; exit }'
 echo "$(produce | awk '{ print }')"
 echo "$(produce | grep -c x) | grep -q y"
 echo "$((1 | 2))"
+echo "$(echo "$(produce | sed -n 1p)")"

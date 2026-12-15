@@ -24,14 +24,14 @@ self=$(basename "${BASH_SOURCE[0]}")
 # … }` block flags an `awk` consumer, as a word, in an identifier or in a `/regex/` (`awk '{ n_exit++ }'` and `awk '/exited/'` are flagged) (`BEGIN { exit }` and `-v x=exit` included); `sed` with a delimiter other than
 # `/` in `s` or `y` is read as code; the text of a sed `a`, `i` or `c` command is left out of the `q` test; a `}` nested inside an `END` block can leave an `exit` visible.
 # Awk string literals are blanked before `exit` and `END` are looked for; sed `s` and `y` are read only at a command start (after `;`, `{`, `}`, `!`, an address or the start), then `/…/` addresses are removed; a `)` after `3q` closes a command substitution.
-# A double-quoted `$(…)` is read as code up to its matching `)`, so a pipe inside it is checked; backtick substitutions and `$((…))` are not read, and in a double-quoted string, text after a `$(…)` is not read as an `awk` or `sed` program.
+# A double-quoted `$(…)` is read as a statement of its own up to its matching `)`, so a pipe inside it is checked; backtick substitutions and `$((…))` are not read.
 pipefail_hits() {
     awk -v only=hard -f "$repo/tests/fixtures/pipefail-safe/hits.awk" "$1"
 }
 
 out=""
 
-# The self-check: the sample below must flag exactly the eighteen statements that pipe into a quiet grep, an awk with exit or a sed with q.
+# The self-check: the sample below must flag exactly the twenty-one statements that pipe into a quiet grep, an awk with exit or a sed with q.
 sample=$(mktemp)
 trap 'rm -f "$sample"' EXIT
 cat >"$sample" <<'SAMPLE'
@@ -39,6 +39,7 @@ p | grep -q x
 p | grep -F -q x
 p | grep -qF -- x
 p | grep --quiet x
+p | grep "$(f)" -q
 p |
     grep -q x
 grep -q x <(p)
@@ -67,9 +68,12 @@ p | awk 'END { print "}"; exit }'
 assert_eq a b "$(p | awk '/x/ { print; exit }')"
 [[ "$(p | sed 3q)" == x ]]
 echo "$(p | awk '{ exit }')" > out
+p | awk "{ print \"$(echo 1)\" ; exit }"
+echo "$(echo "$(p | awk '{print ")"}')")" | awk '{ exit }'
 echo "$(p | awk '{ print }')"
 echo "$(p | grep -c x) | grep -q y"
 echo "$((1 | 2))"
+echo "$(echo "$(p | sed -n 1p)")"
 p | awk '/a|b/ { print }'
 p | sed 's/q/x/'
 p | sed 'y/q/x/'
@@ -81,13 +85,13 @@ p | sed '$a q'
 p | sed '/x/c q'
 awk '{ exit }' file
 SAMPLE
-expected=$'p | grep -q x\np | grep -F -q x\np | grep -qF -- x\np | grep --quiet x\np |\np | awk \'{ exit }\'\np | awk -F: \'$1=="x" {print; exit}\'\np | awk -v APPEND=1 \'APPEND { print; exit }\'\np | sed -n 3q\nv=$(p | sed -n 3q)\np | sed \'/x/q\'\np | sed -n \'/x/{p;q}\'\np | sed \'/s/q; /x/p\'\np |\np | awk \'$0 == "END {" { print; exit }\'\nassert_eq a b "$(p | awk \'/x/ { print; exit }\')"\n[[ "$(p | sed 3q)" == x ]]\necho "$(p | awk \'{ exit }\')" > out'
+expected=$'p | grep -q x\np | grep -F -q x\np | grep -qF -- x\np | grep --quiet x\np | grep "$(f)" -q\np |\np | awk \'{ exit }\'\np | awk -F: \'$1=="x" {print; exit}\'\np | awk -v APPEND=1 \'APPEND { print; exit }\'\np | sed -n 3q\nv=$(p | sed -n 3q)\np | sed \'/x/q\'\np | sed -n \'/x/{p;q}\'\np | sed \'/s/q; /x/p\'\np |\np | awk \'$0 == "END {" { print; exit }\'\nassert_eq a b "$(p | awk \'/x/ { print; exit }\')"\n[[ "$(p | sed 3q)" == x ]]\necho "$(p | awk \'{ exit }\')" > out\np | awk "{ print \\"$(echo 1)\\" ; exit }"\necho "$(echo "$(p | awk \'{print ")"}\')")" | awk \'{ exit }\''
 flagged=$(pipefail_hits "$sample" | sed 's/^[0-9]*://')
 if [[ "$flagged" != "$expected" ]]; then
     out+="FAIL self-check: the sample is flagged as:"$'\n'"$flagged"$'\n'
 fi
 
-for pair in flagged.sh:14 clean.sh:0; do
+for pair in flagged.sh:17 clean.sh:0; do
     fx=${pair%%:*}
     want=${pair##*:}
     got=$(pipefail_hits "$repo/tests/fixtures/pipefail-safe/$fx" | wc -l | tr -d ' ')
