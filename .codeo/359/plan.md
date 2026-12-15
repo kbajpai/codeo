@@ -61,6 +61,7 @@ Option A (put run count and duration in the Model label, with proper singular/pl
 **Options:** proceed and coordinate (recommended: Task 3 adds one self-contained case at the end of the file, so a conflict would be small and mechanical, and `/codeo:close` re-grades after a moved base) · sequence after #420 · re-scope (move the fingerprint case into `tests/agy-usage.test.sh`, which drops the overlap; the fingerprint criterion is still proved there by running `wiki.sh fingerprint-check`).
 
 **Answer:**
+Proceed and coordinate — keep the new test case at the end of `tests/wiki-fingerprint.test.sh` and reconcile with #420 at merge time if needed.
 
 ## Notes
 
@@ -84,7 +85,7 @@ Calls made without a question. Each is open to correction in an answer above.
 files:      lib/epoch.jq, lib/agy-rows.jq, lib/agy-runs.sh, lib/clock.jq, scripts/review.sh, scripts/usage.sh, scripts/clock.sh, skills/init/SKILL.md, tests/agy-usage.test.sh, tests/clock.test.sh, tests/usage.test.sh, tests/init-skill.test.sh, tests/agy-fixtures.test.sh, tests/wiki-fingerprint.test.sh, tests/fixtures/agy/**, tests/skills-inventory.rules.sha256, docs/clock.md, docs/review-engine.md, docs/dossier.md, changelog.d/359.md, docs/plans/2026-12-15-record-agy-tokens-duration-359.md
 wiki:       none
 exclusive:  skill:init
-sequenced:  none
+sequenced:  beside #420 — tests/wiki-fingerprint.test.sh (Q4)
 ```
 
 ## Outcome
