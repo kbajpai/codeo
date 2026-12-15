@@ -77,9 +77,7 @@ cut_out() { echo -n "${1%%"$2"*}${1#*"$2"}"; }
 
 # The comment lines directly above the first AGY ARG.
 agy_comment() {
-    local n
-    n=$(grep -n '^ARG AGY_URL_AMD64=' "$1" | head -n1 | cut -d: -f1)
-    head -n $((n - 1)) "$1" | tac | awk '/^#/ { print; next } { exit }'
+    awk '/^#/ { c[++n] = $0; next } /^ARG AGY_URL_AMD64=/ { while (n > 0) print c[n--]; exit } { n = 0 }' "$1"
 }
 
 claude_run_checks_the_download_then_the_installed_binary() {
@@ -165,7 +163,7 @@ export GNUPGHOME=$scratch/gnupg
 new_key() { # name -> $scratch/<name>.gpg and fingerprint in $scratch/<name>.fp
     gpg --batch --quiet --pinentry-mode loopback --passphrase '' --quick-gen-key "t-$1 <$1@example.test>" ed25519 sign never 2>/dev/null
     gpg --batch --export "$1@example.test" 2>/dev/null > "$scratch/$1.gpg"
-    gpg --batch --with-colons --fingerprint "$1@example.test" 2>/dev/null | awk -F: '$1=="fpr"{print $10; exit}' > "$scratch/$1.fp"
+    gpg --batch --with-colons --fingerprint "$1@example.test" 2>/dev/null | awk -F: '$1=="fpr" && !f { print $10; f = 1 }' > "$scratch/$1.fp"
 }
 new_key a
 new_key b
