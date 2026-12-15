@@ -505,7 +505,7 @@ key_a="$scratch_base/key-a.gpg"
 GNUPGHOME=$keygnupg gpg --batch --quiet --pinentry-mode loopback --passphrase '' \
     --quick-gen-key 'pins-test <t@example.test>' ed25519 sign never 2>/dev/null
 GNUPGHOME=$keygnupg gpg --batch --export > "$key_a"
-fixture_fp=$(GNUPGHOME=$keygnupg gpg --batch --with-colons --fingerprint | awk -F: '$1=="fpr"{print $10; exit}')
+fixture_fp=$(GNUPGHOME=$keygnupg gpg --batch --with-colons --fingerprint | awk -F: '$1=="fpr" && !f { print $10; f = 1 }')
 assert_eq "fixture fingerprint length" 40 "${#fixture_fp}"
 
 claude_amd=$(printf 'a%.0s' {1..64})

@@ -137,8 +137,8 @@ done
 
 # Wording pins: a commit never deletes, record does not restore, the undo is by hand.
 step3=$(awk '/^3\. \*\*Record what was printed/{f=1} /^4\. \*\*Close/{f=0} f' "$skill")
-p1=$(printf '%s\n' "$step3" | awk 'NR>1 && /^$/{exit} {print}')
-p2=$(printf '%s\n' "$step3" | awk '/Record a removal the engineer says/{f=1} f&&/^$/{exit} f')
+p1=$(awk 'NR>1 && /^$/{exit} {print}' <<<"$step3")
+p2=$(awk '/Record a removal the engineer says/{f=1} f&&/^$/{exit} f' <<<"$step3")
 [[ $p1 != *'Nothing else is written.' ]] || check_fail "step 3's first paragraph still ends Nothing else is written."
 [[ $p2 == *'Nothing else is written outside the run record and the removal records.' ]] || check_fail "step 3's record paragraph lacks its closing sentence"
 [[ $(<"$skill") != *"restores origin's"* ]] || check_fail "the skill still says record restores origin's records"

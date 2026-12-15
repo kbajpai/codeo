@@ -487,11 +487,16 @@ grep -qF '23 written' "$readme" docs/setting-up.md && fail quick-start "README.m
 # hits.awk joins a line ending in a single | with the next, blanks quoted strings and comments.
 # Limits: `|&`, `| command grep -q`, `| sudo grep -q` and `xargs`/`egrep`/`fgrep` consumers are missed;
 # `grep -e -q x` is flagged although -q is the pattern; lines inside a multi-line quoted string or a heredoc
-# body are read as code, so they can be flagged; an unmatched quote hides a later consumer.
+# body are read as code, so they can be flagged; an unmatched quote hides a later consumer, and an awk or sed program that spans several lines is not read.
+# `awk -f`/`sed -f` programs are not read; a quoted string with the text `exit` anywhere outside a one-level `END {
+# … }` block flags an `awk` consumer, as a word, in an identifier or in a `/regex/` (`awk '{ n_exit++ }'` and `awk '/exited/'` are flagged) (`BEGIN { exit }` and `-v x=exit` included); `sed` with a delimiter other than
+# `/` in `s` or `y` is read as code; the text of a sed `a`, `i` or `c` command is left out of the `q` test; a `}` nested inside an `END` block can leave an `exit` visible.
+# Awk string literals are blanked before `exit` and `END` are looked for; sed `s` and `y` are read only at a command start (after `;`, `{`, `}`, `!`, an address or the start), then `/…/` addresses are removed; a `)` after `3q` closes a command substitution.
+# A double-quoted `$(…)` is read as a statement of its own up to its matching `)`, so a pipe inside it is checked; backtick substitutions and `$((…))` are not read.
 pipefail_hits() {
     awk -f tests/fixtures/pipefail-safe/hits.awk "$1"
 }
-for pair in flagged.sh:6 clean.sh:0; do
+for pair in flagged.sh:19 clean.sh:0; do
     f=tests/fixtures/pipefail-safe/${pair%%:*}
     got=$(pipefail_hits "$f" | wc -l | tr -d ' ')
     [[ $got -eq ${pair##*:} ]] || fail pipefail-safe-self "$f gives $got hits, want ${pair##*:}"
