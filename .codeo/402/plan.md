@@ -8,7 +8,16 @@
 
 ## Where this stands
 
-Round 1, second pass. Q1 and Q2 are answered (option A each). The plan is drafted in `.codeo/402/plan-draft.md` and waits for the engineer's approval; the footprint and `## Outcome` are written once it is approved.
+Round 1, second pass. Q1 and Q2 are answered (option A each). The plan is drafted in `.codeo/402/plan-draft.md` and waits for the engineer's approval; the footprint and `### Footprint
+
+```
+files:      install.sh, tests/install.test.sh, tests/script-help.test.sh, docs/quickstart.md, docs/installing.md, docs/updating.md, docs/home-checkout.md, README.md, .devcontainer/README.md, changelog.d/402.md, docs/plans/2026-12-15-install-host-command-402.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
+## Outcome` are written once it is approved.
 
 ## Questions
 
