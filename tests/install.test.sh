@@ -282,7 +282,7 @@ FAKE
     done
     [[ $no_sums == 1 ]] || printf '%s' "$sums" >"$dir/SHA256SUMS"
     [[ -z $omit ]] || rm -f "$dir/$omit"
-    printf 'x\trefs/tags/%s\n' "$tag" >>"$STUB_DIR/tags"
+    printf 'a\trefs/tags/%s\n' "$tag" >>"$STUB_DIR/tags"
 }
 
 # in_hide <name>...: remove those tools from the scratch PATH, so `command -v` fails for them.
@@ -297,7 +297,7 @@ in_run() {
     in_rc=0
     (cd "${in_cwd:-$in_dir/work}" && env -i PATH="$in_dir/bin" HOME="$in_dir/home" STUB_DIR="$STUB_DIR" \
         CLAUDE_CONFIG_DIR="$CLAUDE_CONFIG_DIR" ${CODEO_TEST_BASH_VERSION:+CODEO_TEST_BASH_VERSION="$CODEO_TEST_BASH_VERSION"} \
-        "$bash_abs" "$script" "$@") >"$in_dir/out" 2>"$in_dir/err" || in_rc=$?
+        ${CODEO_HOME:+CODEO_HOME="$CODEO_HOME"} "$bash_abs" "$script" "$@") >"$in_dir/out" 2>"$in_dir/err" || in_rc=$?
     in_out=$(cat "$in_dir/out")
     in_err=$(cat "$in_dir/err")
 }
@@ -1907,10 +1907,171 @@ t_fixture_serves_a_release() {
     fi
 }
 
+# cli_paths: the eight repo paths the CLI half fetches, and cli_dests: where each lands under $in_dir/home.
+cli_paths=(.devcontainer/codeo .devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh .devcontainer/codeo-host.sh
+    .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo.1)
+
+# cli_dest <repo-path>: the installed path of a repo path under the scratch home.
+cli_dest() {
+    case $1 in
+        .devcontainer/codeo) echo "$in_dir/home/.local/bin/codeo" ;;
+        .devcontainer/codeo.1) echo "$in_dir/home/.local/share/man/man1/codeo.1" ;;
+        *) echo "$in_dir/home/codeo/${1##*/}" ;;
+    esac
+}
+
+# expect_cli_untouched: nothing was written under the scratch home besides what the case pre-created.
+expect_cli_untouched() {
+    [[ ! -e $in_dir/home/codeo ]] || fail "home/codeo exists"
+    [[ ! -e $in_dir/home/.local/share ]] || fail "home/.local/share exists"
+}
+
+t_cli_only_installs_without_claude_or_jq() {
+    in_setup cli_install
+    in_release v1.1.1
+    in_hide claude jq
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    local f d
+    for f in "${cli_paths[@]}"; do
+        d=$(cli_dest "$f")
+        cmp -s "$STUB_DIR/release/v1.1.1/$f" "$d" || fail "$d differs from the release's $f"
+        [[ $in_out == *"install: wrote $d"* ]] || fail "no wrote line for $d: $in_out"
+        [[ $f == .devcontainer/codeo.1 || -x $d ]] || fail "$d is not executable"
+    done
+    [[ $in_out == *'install: release v1.1.1'* ]] || fail "stdout: $in_out"
+    [[ $in_out == *'install: done - codeo command v1.1.1'* ]] || fail "no summary: $in_out"
+    [[ ! -s $STUB_DIR/calls ]] || fail "claude was called"
+    [[ -z $in_err ]] || fail "stderr: $in_err"
+}
+
+t_cli_sums_mismatch_changes_nothing() {
+    local bad
+    for bad in .devcontainer/codeo-pool.sh .devcontainer/codeo.1; do
+        in_setup cli_mismatch
+        in_release v1.1.1 --bad-hash "$bad"
+        mkdir -p "$in_dir/home/.local/bin"
+        echo old >"$in_dir/home/.local/bin/codeo"
+        in_run --cli-only
+        [[ $in_rc -eq 1 ]] || fail "$bad: exit $in_rc, want 1"
+        [[ $in_err == *"install: $bad does not match SHA256SUMS; nothing changed"* ]] || fail "$bad: stderr: $in_err"
+        [[ $(cat "$in_dir/home/.local/bin/codeo") == old ]] || fail "$bad: codeo was changed"
+        expect_cli_untouched
+    done
+}
+
+t_cli_sums_unlisted_file_refused() {
+    in_setup cli_unlisted
+    in_release v1.1.1
+    sed -i '\|codeo-track.sh|d' "$STUB_DIR/release/v1.1.1/SHA256SUMS"
+    in_run --cli-only
+    [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1"
+    [[ $in_err == *'install: .devcontainer/codeo-track.sh is not listed in SHA256SUMS; nothing changed'* ]] || fail "stderr: $in_err"
+    [[ ! -e $in_dir/home/.local ]] || fail "the .local directory was created"
+    expect_cli_untouched
+}
+
+t_cli_sums_404_notes_and_goes_on() {
+    in_setup cli_nosums
+    in_release v1.1.1 --no-sums
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ $in_err == *'install: this release publishes no SHA256SUMS; the downloads were not verified'* ]] || fail "stderr: $in_err"
+    [[ -x $in_dir/home/.local/bin/codeo ]] || fail "codeo not installed"
+}
+
+t_cli_sums_other_failures_refuse() {
+    local mode want
+    for mode in "curl-http|SHA256SUMS 500|HTTP 500" "curl-exit|SHA256SUMS 28|timed out" "curl-exit|SHA256SUMS 6|curl exit 6"; do
+        in_setup cli_sums_fail
+        in_release v1.1.1
+        IFS='|' read -r mode line want <<<"$mode"
+        echo "$line" >"$STUB_DIR/$mode"
+        in_run --cli-only
+        [[ $in_rc -eq 1 ]] || fail "$want: exit $in_rc, want 1"
+        [[ $in_err == *"install: could not fetch SHA256SUMS: $want; nothing changed"* ]] || fail "$want: stderr: $in_err"
+        [[ ! -e $in_dir/home/.local ]] || fail "$want: ~/.local was created"
+        expect_cli_untouched
+    done
+}
+
+t_cli_no_hash_tool_refused() {
+    in_setup cli_nohash
+    in_release v1.1.1
+    in_hide sha256sum shasum
+    in_run --cli-only
+    [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1"
+    [[ $in_err == *'install: neither sha256sum nor shasum is installed; nothing changed'* ]] || fail "stderr: $in_err"
+    expect_cli_untouched
+    in_setup cli_nohash_nosums
+    in_release v1.1.1 --no-sums
+    in_hide sha256sum shasum
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "--no-sums: exit $in_rc (stderr: $in_err)"
+}
+
+t_cli_missing_required_file_refused() {
+    in_setup cli_missing_required
+    in_release v1.1.1 --omit .devcontainer/codeo-host.sh
+    in_run --cli-only
+    [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1"
+    [[ $in_err == *'nothing changed'* ]] || fail "stderr: $in_err"
+    [[ ! -e $in_dir/home/.local ]] || fail "the .local directory was created"
+    expect_cli_untouched
+}
+
+t_cli_old_release_skips_serve_and_pool() {
+    in_setup cli_old_release
+    in_release v1.1.1 --omit .devcontainer/codeo-serve.sh
+    local f
+    for f in .devcontainer/codeo-pool.sh .devcontainer/codeo.1; do rm -f "$STUB_DIR/release/v1.1.1/$f"; done
+    sed -i '/codeo-serve.sh/d;/codeo-pool.sh/d;/codeo.1/d' "$STUB_DIR/release/v1.1.1/SHA256SUMS"
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    for f in codeo-serve.sh codeo-pool.sh codeo.1; do
+        [[ $in_err == *"install: $f is not in v1.1.1; skipped"* ]] || fail "no skip note for $f: $in_err"
+    done
+    [[ -x $in_dir/home/codeo/codeo-host.sh && -x $in_dir/home/.local/bin/codeo ]] || fail "other files not installed"
+    [[ ! -e $in_dir/home/codeo/codeo-pool.sh && ! -e $in_dir/home/.local/share/man ]] || fail "a skipped file was written"
+}
+
+t_cli_version_applies() {
+    in_setup cli_version
+    in_release v1.0.13
+    in_run --cli-only --version v1.0.13
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    grep -q '/v1.0.13/' "$STUB_DIR/curl-calls" || fail "no fetch from v1.0.13"
+    ! grep -q '/main/' "$STUB_DIR/curl-calls" || fail "fetched from main"
+    [[ $in_out == *'done - codeo command v1.0.13'* ]] || fail "stdout: $in_out"
+}
+
+t_cli_home_is_git_checkout_refused() {
+    in_setup cli_git_home
+    in_release v1.1.1
+    mkdir -p "$in_dir/home/codeo/.git"
+    in_run --cli-only
+    [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1"
+    [[ $in_err == *'install: ~/codeo is a git checkout; set CODEO_HOME to the directory codeo should keep its files in'* ]] || fail "stderr: $in_err"
+    [[ ! -e $in_dir/home/.local ]] || fail "the .local directory was created"
+    CODEO_HOME="$in_dir/elsewhere" in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "CODEO_HOME: exit $in_rc (stderr: $in_err)"
+    [[ -x $in_dir/elsewhere/codeo-host.sh ]] || fail "helpers not in CODEO_HOME"
+}
+
 cases=(
     t_fixture_serves_a_release
     t_cli_only_conflicts
     t_cli_only_rejects_scope
+    t_cli_only_installs_without_claude_or_jq
+    t_cli_sums_mismatch_changes_nothing
+    t_cli_sums_unlisted_file_refused
+    t_cli_sums_404_notes_and_goes_on
+    t_cli_sums_other_failures_refuse
+    t_cli_no_hash_tool_refused
+    t_cli_missing_required_file_refused
+    t_cli_old_release_skips_serve_and_pool
+    t_cli_version_applies
+    t_cli_home_is_git_checkout_refused
     t_help_lists_modes_and_codeo_home
     t_two_superpowers_entries_first_disabled_enables_the_first
     t_list_with_a_notice_before_the_json

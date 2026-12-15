@@ -153,14 +153,24 @@ if [ "$bash_major" -lt 4 ] || { [ "$bash_major" -eq 4 ] && [ "$bash_minor" -lt 3
     missing="${missing}install: bash 4.3 or later is required (found ${bash_major}.${bash_minor})
 "
 fi
-command -v jq >/dev/null 2>&1 || missing="${missing}install: jq is not installed
+if [ "$mode" != cli ]; then
+    command -v jq >/dev/null 2>&1 || missing="${missing}install: jq is not installed
 "
+fi
 command -v git >/dev/null 2>&1 || missing="${missing}install: git is not installed
 "
-command -v gh >/dev/null 2>&1 || missing="${missing}install: gh is not installed
+if [ "$mode" = cli ]; then
+    # --cli-only needs bash, git, curl and cmp (a hash tool is checked once the sums are known); never jq, gh or claude.
+    command -v curl >/dev/null 2>&1 || missing="${missing}install: curl is not installed
 "
-command -v claude >/dev/null 2>&1 || missing="${missing}install: claude (Claude Code) is not installed
+    command -v cmp >/dev/null 2>&1 || missing="${missing}install: cmp is not installed
 "
+else
+    command -v gh >/dev/null 2>&1 || missing="${missing}install: gh is not installed
+"
+    command -v claude >/dev/null 2>&1 || missing="${missing}install: claude (Claude Code) is not installed
+"
+fi
 if [ -n "$missing" ]; then
     printf '%s' "$missing" >&2
     echo "install: nothing was installed. Install the tools above with your system's package manager, then run this again." >&2
@@ -215,6 +225,197 @@ resolve_release() {
         [[ -n $tag ]] || die "cannot read the latest release: check the network and try again"
     fi
     say "release $tag"
+}
+
+# ---- the CLI half: the codeo command, its man page and its helpers ----
+
+raw_url="https://raw.githubusercontent.com/kbajpai/codeo"
+cli_stage_dir=""
+cli_tmps=()
+cli_changed=0
+cli_version=""
+cli_have_sums=0
+declare -A cli_sums=()
+declare -A cli_skip=()
+cli_code=""
+cli_rc=0
+
+# cli_cleanup: remove the stage directory and any temporary file not yet renamed into place.
+cli_cleanup() {
+    local f
+    [[ -z $cli_stage_dir ]] || rm -rf "$cli_stage_dir"
+    for f in "${cli_tmps[@]+"${cli_tmps[@]}"}"; do rm -f "$f"; done
+}
+
+# cli_home: print the directory the helper scripts go in: CODEO_HOME (absolute against $PWD), else ~/codeo,
+# which must not be a git checkout when CODEO_HOME is unset.
+cli_home() {
+    if [[ -n ${CODEO_HOME:-} ]]; then
+        case $CODEO_HOME in
+            /*) printf '%s\n' "$CODEO_HOME" ;;
+            *) printf '%s\n' "$PWD/$CODEO_HOME" ;;
+        esac
+        return 0
+    fi
+    # shellcheck disable=SC2088
+    [[ ! -e $HOME/codeo/.git ]] \
+        || die "~/codeo is a git checkout; set CODEO_HOME to the directory codeo should keep its files in"
+    printf '%s\n' "$HOME/codeo"
+}
+
+# cli_curl <args...>: curl with the timeouts, quiet, following redirects, failing on HTTP errors, stdin from /dev/null.
+cli_curl() {
+    curl --connect-timeout 10 --max-time 60 -fsSL "$@" </dev/null
+}
+
+# cli_get <repo-path> <dest>: fetch the file. Returns 0 on success; 2 on HTTP 404; 1 otherwise. Sets cli_code
+# (the HTTP status) and cli_rc (curl's exit status) for the caller's message.
+cli_get() {
+    cli_rc=0
+    cli_code=$(cli_curl -o "$2" -w '%{http_code}' "$raw_url/$tag/$1" 2>/dev/null) || cli_rc=$?
+    if [[ $cli_rc -eq 0 ]]; then
+        [[ $cli_code == 200 ]] && return 0
+        rm -f "$2"
+        return 1
+    fi
+    rm -f "$2"
+    [[ $cli_rc -eq 22 && $cli_code == 404 ]] && return 2
+    return 1
+}
+
+# cli_why: why the last cli_get failed, for a message.
+cli_why() {
+    if [[ $cli_rc -eq 28 ]]; then
+        echo "timed out"
+    elif [[ $cli_rc -eq 22 && -n $cli_code ]]; then
+        echo "HTTP $cli_code"
+    elif [[ $cli_rc -ne 0 ]]; then
+        echo "curl exit $cli_rc"
+    else
+        echo "HTTP $cli_code"
+    fi
+}
+
+# cli_hash <file>: print the sha256 of the file, by sha256sum or else shasum -a 256.
+cli_hash() {
+    local out
+    if command -v sha256sum >/dev/null 2>&1; then
+        out=$(sha256sum "$1" 2>/dev/null) || return 1
+    elif command -v shasum >/dev/null 2>&1; then
+        out=$(shasum -a 256 "$1" 2>/dev/null) || return 1
+    else
+        return 1
+    fi
+    printf '%s\n' "${out%% *}"
+}
+
+# cli_fetch_sums <stage>: load the release's SHA256SUMS. Returns 0 when loaded, 1 when the release has none
+# (HTTP 404); any other failure dies. A release's sums that cannot be told from a missing file must not turn
+# verification off.
+cli_fetch_sums() {
+    local rc=0 line re='^([0-9A-Fa-f]{64})[[:space:]]+\*?(.+)$'
+    cli_get SHA256SUMS "$1/SHA256SUMS" || rc=$?
+    case $rc in
+        0) ;;
+        2) return 1 ;;
+        *) die "could not fetch SHA256SUMS: $(cli_why); nothing changed" ;;
+    esac
+    command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1 \
+        || die "neither sha256sum nor shasum is installed; nothing changed"
+    while IFS= read -r line || [[ -n $line ]]; do
+        line=${line%$'\r'}
+        [[ $line =~ $re ]] || continue
+        cli_sums[${BASH_REMATCH[2]}]=${BASH_REMATCH[1],,}
+    done <"$1/SHA256SUMS"
+    cli_have_sums=1
+}
+
+# cli_verify <repo-path> <file>: with sums loaded, die unless they list <repo-path> with <file>'s hash.
+cli_verify() {
+    local want got
+    [[ $cli_have_sums -eq 1 ]] || return 0
+    want=${cli_sums[$1]-}
+    [[ -n $want ]] || die "$1 is not listed in SHA256SUMS; nothing changed"
+    got=$(cli_hash "$2") || die "could not hash $1; nothing changed"
+    [[ $got == "$want" ]] || die "$1 does not match SHA256SUMS; nothing changed"
+}
+
+# cli_paths: the repo paths the CLI half fetches, in install order.
+cli_paths=(.devcontainer/codeo .devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh .devcontainer/codeo-host.sh
+    .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo.1)
+
+# cli_stage <stage>: download every file into <stage>/<name>, check each against the sums and its content, and
+# die on the first refusal. Nothing outside <stage> is touched.
+cli_stage() {
+    local stage=$1 f name rc
+    cli_fetch_sums "$stage" || say "this release publishes no SHA256SUMS; the downloads were not verified" >&2
+    for f in "${cli_paths[@]}"; do
+        name=${f##*/}
+        rc=0
+        cli_get "$f" "$stage/$name" || rc=$?
+        if [[ $rc -eq 2 ]]; then
+            case $name in
+                codeo-serve.sh | codeo-pool.sh | codeo.1)
+                    say "$name is not in $tag; skipped" >&2
+                    cli_skip[$name]=1
+                    continue ;;
+            esac
+        fi
+        [[ $rc -eq 0 ]] || die "could not fetch $f: $(cli_why); nothing changed"
+        cli_verify "$f" "$stage/$name"
+        if [[ $name == codeo.1 ]]; then
+            [[ -s $stage/$name && $(head -c1 "$stage/$name") == . ]] || die "$f is not a man page; nothing changed"
+        else
+            [[ -s $stage/$name ]] || die "$f is empty; nothing changed"
+            [[ $(head -c2 "$stage/$name") == '#!' ]] || die "$f is not a script; nothing changed"
+        fi
+    done
+    cli_version=$(sed -n 's/^CODEO_VERSION=//p' "$stage/codeo" | head -n 1)
+    cli_version=${cli_version//[\"\']/}
+    [[ -n $cli_version ]] || cli_version=unknown
+}
+
+# cli_dest <name>: the installed path of a staged file, under home <home>.
+cli_dest() {
+    case $2 in
+        codeo) echo "$HOME/.local/bin/codeo" ;;
+        codeo.1) echo "$HOME/.local/share/man/man1/codeo.1" ;;
+        *) echo "$1/$2" ;;
+    esac
+}
+
+# install_cli: stage and verify everything, then put the files in place (a temporary file in each destination's
+# directory, then one rename loop), so a refusal changes nothing. Sets cli_version and cli_changed.
+install_cli() {
+    local home stage f name dest mode_bits i
+    local -a names=() dests=() tmps=()
+    home=$(cli_home)
+    stage=$(mktemp -d "${TMPDIR:-/tmp}/codeo-install.XXXXXX") || die "could not create a temporary directory"
+    cli_stage_dir=$stage
+    trap cli_cleanup EXIT
+    cli_stage "$stage"
+    for f in "${cli_paths[@]}"; do
+        name=${f##*/}
+        [[ -z ${cli_skip[$name]-} ]] || continue
+        names+=("$name")
+        dests+=("$(cli_dest "$home" "$name")")
+    done
+    for i in "${!names[@]}"; do
+        name=${names[i]} dest=${dests[i]}
+        mkdir -p "${dest%/*}" || die "could not create ${dest%/*}"
+        tmps[i]=$(mktemp "${dest%/*}/.${name}.XXXXXX") || die "could not write in ${dest%/*}"
+        cli_tmps+=("${tmps[i]}")
+        cat "$stage/$name" >"${tmps[i]}" || die "could not write ${tmps[i]}"
+        mode_bits=755
+        [[ $name != codeo.1 ]] || mode_bits=644
+        chmod "$mode_bits" "${tmps[i]}" || die "could not set the mode of ${tmps[i]}"
+    done
+    for i in "${!names[@]}"; do
+        mv -f "${tmps[i]}" "${dests[i]}" || die "could not install ${dests[i]}"
+        say "wrote ${dests[i]}"
+    done
+    cli_tmps=()
+    cli_changed=1
 }
 
 # project_root: the project's git top level; fails outside a git repository.
@@ -498,6 +699,11 @@ summary() {
 main() {
     enter_project
     resolve_release
+    if [[ $want_cli -eq 1 && $want_plugins -eq 0 ]]; then
+        install_cli
+        if [[ $cli_changed -eq 1 ]]; then say "done - codeo command v$cli_version"; else say "nothing changed - codeo command v$cli_version"; fi
+        return 0
+    fi
     ensure_superpowers
     ensure_codeo
     summary
