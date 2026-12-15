@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q4 are answered (all four recommended options). The draft is at `.codeo/439/plan-draft.md` awaiting approval; nothing is open. The fix itself is small and understood (Notes has the cause and a reproduction); the questions decide how `agy_comment` is rewritten, how far the guard goes, which other pipes are changed, and what counts as proof. The footprint check against #359, #402, #416 and #420 waits for these answers, because they decide which test files the plan touches.
+Q1-Q4 are answered (all four recommended options). The plan is approved and written to `docs/plans/2026-12-15-pipefail-awk-sigpipe-439.md` (unstaged); nothing is open. Next: `/codeo:implement`. The fix itself is small and understood (Notes has the cause and a reproduction); the questions decide how `agy_comment` is rewritten, how far the guard goes, which other pipes are changed, and what counts as proof. The footprint check against #359, #402, #416 and #420 waits for these answers, because they decide which test files the plan touches.
 
 ## Questions
 
@@ -66,6 +66,20 @@ Structural red through the Q2 guard, a byte-identical comparison of `agy_comment
 - 2026-12-15 — Other workflows in flight: #359, #402 and #416 at `implement`, #420 at `close` (PR open). None lists `tests/image-verify.test.sh`, `tests/pins.test.sh`, `tests/pipefail-safe.test.sh` or `hits.awk` in the footprint lines read so far; the full comparison runs once Q1-Q4 fix the file list.
 - 2026-12-15 — No invariants document, no shared environment, no `wiki` module; the `plan/plan-shape`, `plan/proof-of-done` and `plan/wiki-rules` overlay points do not exist (exit 3). Expected output shape: a plan under `docs/plans/`, no reference doc. Documentation the change moves: `CONTRIBUTING.md`'s pipefail paragraph, with Q2 (a) or (b).
 
+## Outcome
+
+Plan: `docs/plans/2026-12-15-pipefail-awk-sigpipe-439.md` (unstaged, for the engineer to commit). Shape: an executable plan under `docs/plans/`, no reference doc.
+
+**Decisions** (Q1-Q4, "go with all four picks"): `agy_comment` becomes one `awk` over the file, with no pipe and no `tac` (Q1); `hits.awk` and `tests/pipefail-safe.test.sh` learn `producer | awk … exit` (outside `END`) and `producer | sed … q`, matching `sed`'s `q` command only, and `| head` / `grep -m` stay out of the guard (Q2); the four other `awk … exit` statements (`image-verify.test.sh:168`, `pins.test.sh:508`, `cleanup-skill.test.sh:140-141`) are fixed and the 85 `head` / `grep -m` statements are listed as audited and safe (Q3); the guard is the red step, `agy_comment`'s output is compared byte for byte with a baseline, 200 parallel runs are the final check, and the post-merge `main` CI check is left to `/codeo:close` (Q4).
+
+**Rejected:** `tac | awk` without the exit; capture then here-string; guarding `head` and `grep -m` suite-wide; no guard; a permanent slow-pipe test.
+
+**Documentation the plan changes:** `CONTRIBUTING.md`'s pipefail paragraph, and the `Limits:` comments in `hits.awk`, `tests/pipefail-safe.test.sh` and `tests/readme.test.sh`. No page under `docs/` describes the guard; no wiki module.
+
+**Intake questions resolved:** none. No `/codeo:issue` filed. The optional `engineering:system-design` and `engineering:architecture` skills were not used: no new component and no technology choice.
+
+**Lease:** `skill:cleanup` taken (`tests/cleanup-skill.test.sh`); `overlap.sh 439` printed nothing against #359, #402, #416 and #420.
+
 ### Footprint
 
 ```
@@ -75,10 +89,7 @@ exclusive:  skill:cleanup
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-15 — Q1-Q4 raised · cost: codeo 1.1.1 · 8m · fable-5-2 105k in + 1.5M cached / 17k out · time: model 2m59s · tools 5m02s · network 0m00s · engineer 0m00s · idle 0m00s · wall 8m01s · on linux-x86_64
+- 2026-12-15 — planned: docs/plans/2026-12-15-pipefail-awk-sigpipe-439.md · cost: codeo 1.1.1 · 16m · fable-5-2 110k in + 1.6M cached / 19k out · sonnet-5-5 141k in + 1.3M cached / 27k out · time: model 6m19s · tools 5m39s · network 0m00s · engineer 3m58s · idle 0m00s · wall 15m56s · on linux-x86_64
