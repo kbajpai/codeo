@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# install.sh: installs the codeo and superpowers Claude Code plugins in one command.
-# codeo counts as installed when the marketplace is pinned at the release and codeo has an entry at the
-# asked scope; a pin at another ref or repo is replaced, writing only the asked scope (a user-scope run
+# install.sh: installs the codeo host command (with its man page, completions and helper scripts) and the
+# codeo and superpowers Claude Code plugins in one command; --cli-only and --plugin-only narrow it to one half.
+# The plugin half: codeo counts as installed when the marketplace is pinned at the release and codeo has an
+# entry at the asked scope; a pin at another ref or repo is replaced, writing only the asked scope (a user-scope run
 # never touches a project's .claude/settings.json; a project-scope run also moves a user-scope copy).
 # A replace drops every codeo install the machine holds, so it names each project or local install it
 # dropped and does not reinstall, with the command that restores it.
@@ -10,7 +11,10 @@
 #   install.sh -h | --help
 #
 # Exit codes: 0 done; 1 a prerequisite is missing or another failure; 2 a usage error, before any
-# command runs. Every message line starts with "install: ". It never installs a system package.
+# command runs. Every message line starts with "install: ". It never installs a system package. The
+# prerequisites depend on the mode: --plugin-only needs bash 4.3, jq, git, gh and claude; --cli-only needs
+# bash 4.3, git, curl, cmp and a hash tool; the default mode needs the CLI's tools, and the plugin tools too
+# when claude is on PATH.
 
 # The arguments are parsed before the prerequisite check, so a usage error exits 2 and --help exits 0
 # whatever else is missing. set -u is not on yet, so every variable is set; no [[ =~ ]] (the head test bans it).
@@ -26,7 +30,7 @@ want_plugins=1
 help_text() {
     cat <<'HELP'
 NAME
-  install.sh - install the codeo and superpowers Claude Code plugins in one command
+  install.sh - install the codeo host command and the codeo and superpowers Claude Code plugins in one command
 
 SYNOPSIS
   install.sh [--version vX.Y.Z] [--scope user|project] [--cli-only | --plugin-only]
@@ -37,16 +41,19 @@ DESCRIPTION
   marketplace is pinned at the release and codeo has an entry at the asked scope; a pin at another
   ref or repo is replaced, and a replace drops every codeo install the machine holds, naming each
   one and the command that restores it. It never installs a system package, and a user-scope run
-  never touches a project's .claude/settings.json. It needs bash 4.3 or later, jq, git, gh and
-  claude. Every message line starts with "install: ".
+  never touches a project's .claude/settings.json. What it needs depends on the half it runs: see
+  the modes below. Every message line starts with "install: ".
 
   Two independent halves. The CLI half installs the codeo host command: ~/.local/bin/codeo, its man
   page ~/.local/share/man/man1/codeo.1, its bash and zsh completions and its six helper scripts in
   ${CODEO_HOME:-$HOME/codeo}. Every file is checked against the release's SHA256SUMS before the first
   one is written. The plugin half is the Claude Code plugins above. With neither --cli-only nor
   --plugin-only it installs the CLI, and the plugins too when claude is on PATH. --cli-only needs
-  bash 4.3, git, curl, cmp and sha256sum or shasum, never jq, gh or claude. --plugin-only is what
-  this script did before the CLI half existed and writes nothing under ~/.local.
+  bash 4.3, git, curl, cmp and sha256sum or shasum, never jq, gh or claude. The plugin half needs
+  bash 4.3, jq, git, gh and claude: with claude on PATH the default mode needs jq and gh too and
+  names every missing tool before installing anything; without claude it skips the plugins with one
+  note. --plugin-only is what this script did before the CLI half existed and writes nothing under
+  ~/.local.
 
   Run it as: curl -fsSL <url>/install.sh | bash -s -- [options]
 
@@ -153,27 +160,38 @@ if [ "$bash_major" -lt 4 ] || { [ "$bash_major" -eq 4 ] && [ "$bash_minor" -lt 3
     missing="${missing}install: bash 4.3 or later is required (found ${bash_major}.${bash_minor})
 "
 fi
-if [ "$mode" != cli ]; then
+# The default mode installs the plugins only when claude is on PATH; then it needs jq, git and gh as well.
+skip_note=0
+if [ "$mode" = all ] && ! command -v claude >/dev/null 2>&1; then
+    want_plugins=0
+    skip_note=1
+fi
+if [ "$want_plugins" = 1 ]; then
     command -v jq >/dev/null 2>&1 || missing="${missing}install: jq is not installed
 "
 fi
 command -v git >/dev/null 2>&1 || missing="${missing}install: git is not installed
 "
-if [ "$mode" = cli ]; then
-    # --cli-only needs bash, git, curl and cmp (a hash tool is checked once the sums are known); never jq, gh or claude.
+if [ "$want_cli" = 1 ]; then
+    # The CLI half needs git, curl and cmp (a hash tool is checked once the sums are known); never jq, gh or claude.
     command -v curl >/dev/null 2>&1 || missing="${missing}install: curl is not installed
 "
     command -v cmp >/dev/null 2>&1 || missing="${missing}install: cmp is not installed
 "
-else
+fi
+if [ "$want_plugins" = 1 ]; then
     command -v gh >/dev/null 2>&1 || missing="${missing}install: gh is not installed
 "
-    command -v claude >/dev/null 2>&1 || missing="${missing}install: claude (Claude Code) is not installed
+    [ "$mode" = all ] || command -v claude >/dev/null 2>&1 || missing="${missing}install: claude (Claude Code) is not installed
 "
 fi
 if [ -n "$missing" ]; then
     printf '%s' "$missing" >&2
-    echo "install: nothing was installed. Install the tools above with your system's package manager, then run this again." >&2
+    if [ "$mode" = all ]; then
+        echo "install: nothing was installed. Install the tools above with your system's package manager, or run install.sh --cli-only to install the codeo command alone." >&2
+    else
+        echo "install: nothing was installed. Install the tools above with your system's package manager, then run this again." >&2
+    fi
     exit 1
 fi
 unset bash_major bash_minor missing
@@ -492,7 +510,7 @@ enter_project() {
     project_root >/dev/null || die "project scope must run inside the project's git repository"
 }
 
-changed=0
+plugins_changed=0
 
 # claude_at <scope> <args...>: claude, never reading the script from stdin. User scope runs from $HOME,
 # so no project's settings are involved; project scope always runs from the project's top level,
@@ -600,7 +618,7 @@ ensure_superpowers() {
     if [[ -n $have ]]; then
         if [[ $on == false ]]; then
             claude_step "cannot enable superpowers" "$scope" plugin enable "$id" --scope "$scope"
-            changed=1
+            plugins_changed=1
             say "superpowers enabled ($scope scope)"
             return 0
         fi
@@ -613,7 +631,7 @@ ensure_superpowers() {
         claude_step "superpowers is not installed" "$scope" plugin marketplace add obra/superpowers-marketplace
     fi
     claude_step "superpowers is not installed" "$scope" plugin install superpowers@superpowers-marketplace --scope "$scope"
-    changed=1
+    plugins_changed=1
     say "superpowers installed ($scope scope)"
 }
 
@@ -671,7 +689,7 @@ replace_codeo() {
         out=$(claude_at user plugin marketplace add "kbajpai/codeo@$tag" 2>&1) || replace_failed "$out" "$user_e" "$restored" user "$lost"
         out=$(claude_at user plugin install codeo@codeo --scope user 2>&1) || replace_failed "$out" "$user_e" "$restored" user "$lost"
     fi
-    changed=1
+    plugins_changed=1
     [[ -z $user_e ]] || read -r _ user_on _ <<<"$user_e"
     if [[ $scope == user && $user_on == false ]]; then
         say "codeo $old -> $tag (user scope) (it was disabled; it is enabled now)"
@@ -720,7 +738,7 @@ ensure_codeo() {
     if [[ $pin == "kbajpai/codeo $tag" && -n $entry ]]; then
         if [[ $have_on == false ]]; then
             claude_step "cannot enable codeo" "$scope" plugin enable codeo@codeo --scope "$scope"
-            changed=1
+            plugins_changed=1
             say "codeo $tag enabled ($scope scope)"
             return 0
         fi
@@ -745,32 +763,41 @@ ensure_codeo() {
         claude_step "codeo is not installed" "$scope" plugin marketplace add "kbajpai/codeo@$tag"
     fi
     claude_step "codeo is not installed" "$scope" plugin install codeo@codeo --scope "$scope"
-    changed=1
+    plugins_changed=1
     say "codeo $tag installed ($scope scope)"
 }
 
+# install_plugins: the plugin half: superpowers, then codeo.
+install_plugins() {
+    ensure_superpowers
+    ensure_codeo
+}
+
+# summary: the one closing line, and the restart hint after a plugin change. The CLI part leads when the
+# CLI half ran; a --plugin-only run prints exactly what it always did.
 summary() {
-    local codeo_v sp_v
-    codeo_v=$(installed_version codeo@codeo "$scope") || exit 1
-    sp_v=$(installed_version 'superpowers@*' "$scope") || exit 1
-    if [[ $changed -eq 1 ]]; then
-        say "done - codeo v$codeo_v, $scope scope, superpowers $sp_v"
+    local parts="" codeo_v sp_v verb
+    if [[ $want_plugins -eq 1 ]]; then
+        codeo_v=$(installed_version codeo@codeo "$scope") || exit 1
+        sp_v=$(installed_version 'superpowers@*' "$scope") || exit 1
+        parts="codeo v$codeo_v, $scope scope, superpowers $sp_v"
+    fi
+    if [[ $want_cli -eq 1 ]]; then
+        parts="codeo command v$cli_version${parts:+, $parts}"
+    fi
+    if [[ $cli_changed -eq 1 || $plugins_changed -eq 1 ]]; then verb="done"; else verb="nothing changed"; fi
+    say "$verb - $parts"
+    if [[ $plugins_changed -eq 1 ]]; then
         say "restart any Claude Code sessions already open to load the plugins"
-    else
-        say "nothing changed - codeo v$codeo_v, $scope scope, superpowers $sp_v"
     fi
 }
 
 main() {
-    enter_project
+    [[ $want_plugins -eq 0 ]] || enter_project
     resolve_release
-    if [[ $want_cli -eq 1 && $want_plugins -eq 0 ]]; then
-        install_cli
-        if [[ $cli_changed -eq 1 ]]; then say "done - codeo command v$cli_version"; else say "nothing changed - codeo command v$cli_version"; fi
-        return 0
-    fi
-    ensure_superpowers
-    ensure_codeo
+    [[ $skip_note -eq 0 ]] || say "host Claude plugins skipped: claude is not installed (the containers install their own)"
+    [[ $want_cli -eq 0 ]] || install_cli
+    [[ $want_plugins -eq 0 ]] || install_plugins
     summary
 }
 
