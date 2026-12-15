@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 1 sent the change back to `/codeo:implement`: the new `mktemp` stub in `tests/cmd-mode.test.sh` leaves five cleanup assertions unable to fail.
+Round 2 is clear: the cleanup assertions round 1 sent back now bite, the full suite passed and the `macos` job is green on the graded head. Five non-blocking findings (F7-F11) go forward.
 
 ## Questions
 
@@ -69,6 +69,48 @@ Pre-existing, left out: `intake-lease` takes 511 s and is the critical path of t
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 2 — 2026-12-15
+
+Graded base: 421fced6884f05610757a413ff5620ee15bf8a5c
+
+`sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main` (exit 0). Graded head `2a3d1f8`. `overlap.sh 427` and `overlap.sh --outside 427` printed nothing, exit 0. `scope.sh origin/main HEAD` ended `suite.shell=true`.
+
+**Build.** The shell suite's `build` is `true`: exit 0.
+
+**Suite.** `bash tests/run.sh` (the whole `test`; the diff alters `tests/run.sh` itself): `all cases passed`, exit 0. The `wiki-fingerprint` timing case that failed in round 1 passed.
+
+**CI at the graded head.** Run 49432929708 on `2a3d1f8`: `macos` success in 670 s (job 152162608892: `files 12, workers 3, total file seconds 1844`, `mac-check: suites ok (638s)`), `containers`, `tests` and shards 1/6 to 6/6 all success.
+
+**Round 1 findings.** F1 (blocking in round 1) — fixed by `7d2face`: the independent reviewer removed `rm -rf` from `cleanup_export()` in a scratch worktree and all four cases it ran failed; I ran the same mutation and all five cleanup cases failed (`remote_build_exports_then_builds_from_the_export`, `failed_export_builds_from_the_remote_with_the_ref_label_only`, `an_interrupted_build_leaves_no_export_directory` twice, `a_failed_final_build_keeps_its_status_and_cleans_up`, `an_export_without_a_dockerfile_builds_from_the_remote`). F2 and F3 fixed by `7342611` (`CONTRIBUTING.md` range 341 s to 679 s, timing sentence, `[pattern...]`). F5 fixed by `d863883`. F4 and F6 were left, with reasons, in `implement.md` round 2; they stay non-blocking (see F9 and F7 below).
+
+**Acceptance criteria**
+
+| # | Criterion | Settled by | Verdict |
+|---|---|---|---|
+| 1 | `macos` job green on `main` for a push that changes nothing else | PR #435 `macos` job green on head `2a3d1f8` (run 49432929708, 670 s) and on four earlier runs; a push to `main` cannot be shown before merge | met in substance — `/codeo:close` notes the first run on `main` |
+| 2 | `serve-portable` and `cmd-mode` pass on the macOS runner or leave the list with the reason | both stay in `patterns=` in `tests/mac-check.sh` and pass in the run above (166 s and 44 s) | met |
+| 3 | Wall time recorded and comfortably below the timeout | `CONTRIBUTING.md` macOS paragraph: 341 s to 679 s over three runs, 670 s at the head, against `timeout-minutes: 30` and a 900 s bar | met |
+| 4 | No GNU-only tool or flag in a case that stays | `bash tests/gnu-free.test.sh` passes; the reviewer found no GNU-only use in the 12 selected files or the scripts they run (the only `date -d` is `tests/intake.test.sh:851`, with an echo fallback) | met today |
+
+#### Review
+
+Independent review by an opus reviewer (no agy cue). Verdict: ready to merge with fixes.
+
+All findings are non-blocking. The change does what the plan says, the criteria hold, and a real cleanup regression is caught by the cleanup tests, so none of them stops the merge.
+
+- **F7 — non-blocking, `/codeo:implement`'s.** `tests/cmd-mode.test.sh:152-156` with `:171-177`: `cm_export_gone`'s "no export directory was made" guard can never fire, because `cm_setup` probes `cm_mkroot` through the logging stub, so `mktemp-made` always holds the probe path. Confirmed by reading the stub and the probe. The reviewer set `export_dir=''` in `codeo-container.sh` and `a_failed_final_build_keeps_its_status_and_cleans_up` and `an_interrupted_build_leaves_no_export_directory` still passed. It does not let a cleanup regression through (nothing is made, so nothing is left); it only makes the helper's comment claim more than it checks. Truncating `mktemp-made` after the probe, or probing with the real `mktemp`, would restore it.
+- **F8 — non-blocking, `/codeo:implement`'s.** `CONTRIBUTING.md:39` says `serve-portable.test.sh` uses `edit_in_place`, `sha256_of` and `sha256_text`, and `changelog.d/427.md:5` says it "no longer uses BSD-incompatible forms"; its only change is a `# gnu-free: ok` marker on a scan-list literal.
+- **F9 — non-blocking, `/codeo:implement`'s.** `tests/gnu-free.test.sh:33`: `sha_pipe_re` flags only `sha256sum |` and `| sha256sum` and misses `sha256sum "$f" | cut` and `$(sha256sum <"$f")` (the reviewer appended one to `tests/serve.test.sh`; the scan stayed green); the scan skips `host`, `install`, `intake`, `portable-time` and the scripts they run, which are clean today. Same gap as round 1's F4.
+- **F10 — non-blocking.** `tests/mac-check.sh:34-36`: the seconds printed by `suites ok` are the script's `SECONDS`, so they include the toolchain prints and the `/bin/bash -n` checks (a few seconds); `CONTRIBUTING.md`'s "suites" figures are that number.
+- **F11 — non-blocking.** `tests/run.sh:157`: an empty `.secs` file would break the total; unreachable in practice (`date +%s` always writes a value).
+
+⚠️ Cannot verify here: the `shasum` branch of the helpers and BSD `mktemp`/`sed` behaviour on a real Mac (the runner image has a `sha256sum`), and bash 4.3 behaviour of the `run.sh` timing loop.
+
+Pre-existing, left out: `intake-lease` takes 497 s and is the critical path of the macOS job; the job stays within both bars.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-15 — round 1: back to /codeo:implement (F1 blocking; F2-F6 non-blocking) · cost: codeo 1.1.1 · 30m · opus-5-5 609k in + 3.8M cached / 26k out · sonnet-5-5 158k in + 1.1M cached / 5k out · time: model 27m06s · tools 2m38s · network 0m00s · engineer 0m00s · idle 0m00s · wall 29m44s · on linux-x86_64
+- 2026-12-15 — round 2: clear, forward to /codeo:close (F7-F11 non-blocking) · cost: codeo 1.1.1 · 12m · opus-5-5 435k in + 4.8M cached / 26k out · sonnet-5-5 33k in + 1.7M cached / 4k out · time: model 11m46s · tools 0m12s · network 0m00s · engineer 0m00s · idle 0m00s · wall 11m58s · on linux-x86_64
