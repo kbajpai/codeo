@@ -69,6 +69,15 @@ Calls made without a question. Each is open to correction in an answer above.
 - **Other workflows in flight** (`inflight.sh`): #402, #416 and #420 are all at `init` with no footprint and no changed files yet, so there is nothing to compare; `overlap.sh` runs again once this plan's footprint is committed.
 - The `engineering:system-design` and `engineering:architecture` skills are not installed here; their structure is applied directly in the draft.
 
+### Footprint
+
+```
+files:      lib/epoch.jq, lib/agy-rows.jq, lib/agy-runs.sh, lib/clock.jq, scripts/review.sh, scripts/usage.sh, scripts/clock.sh, skills/init/SKILL.md, tests/agy-usage.test.sh, tests/clock.test.sh, tests/usage.test.sh, tests/init-skill.test.sh, tests/agy-fixtures.test.sh, tests/wiki-fingerprint.test.sh, tests/fixtures/agy/**, tests/skills-inventory.rules.sha256, docs/clock.md, docs/review-engine.md, docs/dossier.md, changelog.d/359.md, docs/plans/2026-12-15-record-agy-tokens-duration-359.md
+wiki:       none
+exclusive:  skill:init
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
