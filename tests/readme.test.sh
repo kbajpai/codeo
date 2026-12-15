@@ -539,6 +539,30 @@ grep -qF 'no home container and no home checkout' docs/troubleshooting.md || fai
 ! grep -qF 'go <N>` starts issue N from the home clone' docs/setting-up.md || fail home-container "docs/setting-up.md still starts issue N from the home clone"
 ! grep -qF 'unrestricted `Bash` on the host' docs/setting-up.md || fail home-container "docs/setting-up.md still puts the headless run's reach on the host"
 
+# round 2: the home order, the pool-down fallback, what host: is, and the jq line
+grep -qF 'Both use `CODEO_HOME_CLONE` when it is set, else the home container, else the current directory when its role is `home`' docs/setting-up.md || fail home-order "docs/setting-up.md does not state the home order CODEO_HOME_CLONE, container, current directory"
+! grep -qF 'Both use the home container, else a home clone' docs/setting-up.md || fail home-order "docs/setting-up.md still puts the container before CODEO_HOME_CLONE"
+! grep -qF 'Both need `docker` and `jq` on the host' docs/setting-up.md || fail home-order "docs/setting-up.md still lists the host's tools instead of the quick start's prerequisites"
+for page in .devcontainer/README.md docs/quickstart.md; do
+    if [[ $page == docs/quickstart.md ]]; then
+        host_sentence=$(sentence_with "$(prose "$page")" 'the pool host')
+    else
+        host_sentence=$(sentence_with "$one_cmd" 'the pool host')
+    fi
+    for word in 'service' 'pool host' 'local'; do
+        grep -qF -- "$word" <<<"$host_sentence" || fail host-meaning "$page: the sentence on host: lacks '$word'"
+    done
+    page_text=$(prose "$page")
+    grep -qF 'a pool host did not answer' <<<"$page_text" || fail pool-down "$page does not say a pool host did not answer"
+    grep -qF 'codeo serve remove' <<<"$page_text" || fail pool-down "$page does not name codeo serve remove"
+done
+pool_down=$(entry "$(prose docs/troubleshooting.md)" 'A `codeo go` whose container step')
+grep -qF 'a pool host did not answer' <<<"$pool_down" || fail pool-down "docs/troubleshooting.md has no entry for a pool host that did not answer"
+grep -qF 'codeo serve remove <name>' <<<"$pool_down" || fail pool-down "the pool-down entry does not name codeo serve remove <name>"
+grep -qF 'codeo issue <N> <branch>' <<<"$pool_down" || fail pool-down "the pool-down entry does not name codeo issue <N> <branch>"
+jq_cause=$(sentence_with "$(prose docs/troubleshooting.md)" 'a host without `jq` rarely reaches that line')
+grep -qF 'only when the home is a clone' <<<"$jq_cause" || fail jq-clone "the jq parenthetical does not say it holds only when the home is a clone"
+
 if [[ $failed -ne 0 ]]; then
     exit 1
 fi

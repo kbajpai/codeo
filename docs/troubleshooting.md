@@ -9,7 +9,7 @@ The entries are in three groups. *During a workflow* covers what stops a step wh
 ## During a workflow
 
 <details>
-<summary>During a workflow (45 entries)</summary>
+<summary>During a workflow (46 entries)</summary>
 
 **A role-guard refusal.** The skill guard is the project's own: it is this project's role check, run at the start of each skill. A plain `/codeo:setup` project has none, and `/codeo:setup --containers` installs `.devcontainer/scripts/role.sh` and the role-guard overlays, so such a project can be refused. If you meet a refusal, you are in a project that has added the guard; [docs/home-checkout.md](home-checkout.md) and [.devcontainer/README.md](../.devcontainer/README.md#roles-and-the-guard) describe it. To add a guard to your own project, see [Adopting the guard in your project](home-checkout.md#adopting-the-guard-in-your-project).
 
@@ -40,6 +40,12 @@ The plugin also ships an edit guard, `hooks/home-guard.sh` (registered in `hooks
 - **Symptom.** A container starts, but its rows are missing from the issue's tracking comment, and the start printed `track: could not update tracking comment <id> on #<N> (gh: Resource not accessible by personal access token (HTTP 403); a fine-grained token needs Issues: Read and write); add this row by hand: | container | ... |`.
 - **Cause.** The token `gh` uses is a fine-grained token that can read the repository but not write issue comments. A public repository can be read with no permission at all, so reads work while the write is refused. The text in the parentheses is the first line of `gh`'s own answer, with credentials replaced by `<redacted>`.
 - **Fix.** Give the token *Issues: Read and write* on the repository, or sign in with a classic token (`gh auth login`, with `--insecure-storage` on a host reached over ssh). Then add the rows the line printed by hand.
+
+**A `codeo go` whose container step found a pool host that did not answer.** `codeo go` prints `codeo: go: container: codeo issue <N> <branch> failed; the branch is pushed: a pool host did not answer (<names>): retry with codeo issue <N> <branch> once it does, or drop it from the pool with codeo serve remove <first>`.
+
+- **Symptom.** `go` stops at `container` with that line, after `home-launch.sh` found no service or no host that answered and `go` tried to start the container on this machine.
+- **Cause.** A pool is configured and a host did not answer when `codeo issue` looked for the container. A second container here could duplicate the one on that host, so `codeo issue` refuses and `go` names the hosts that did not answer. The branch is pushed.
+- **Fix.** Wait for the host and run `codeo issue <N> <branch>`, or drop it from the pool with `codeo serve remove <name>` (`codeo serve hosts` only lists the pool) and then run `codeo issue <N> <branch>`.
 
 **`home-launch: skipped <name>: docker did not answer`.** This applies to a pool of hosts.
 
@@ -162,7 +168,7 @@ Another `lock: TODO` line, specific to a container lock, is `--sandbox needs a n
 **A `codeo go` whose headless init or verify failed.** `codeo go` prints `codeo: go: init: <reason>` or `codeo: go: verify: <reason>`, then the run's result text.
 
 - **Symptom.** `go: init:` says the run did not succeed or was denied permission, and `go: home:` says `jq` is not installed or `claude` is not installed in the home container; `go: verify:` says the run pushed no branch holding `.codeo/<N>/init.md`, or that several branches hold it.
-- **Cause.** Either `jq` is not installed on the host or `claude` is not installed in the home container, and `codeo go` stops at the `home` step before it reads the board or starts the headless run (but a host without `jq` rarely reaches that line: with `CODEO_ROOT` unset, `codeo go` and `codeo done` meet `codeo-root: no installed codeo@codeo … install it or set CODEO_ROOT` first, because the plugin registry cannot be read without `jq`, and on a `<codename>-home` clone whose codename could not be read they stop even earlier, with `is not a codeo home checkout`; install `jq` and run the command again); or the headless `/codeo:init #<N> --approved` stopped before it pushed the branch: the home container's `claude` is signed out, a question is open in `init.md`, the issue is closed, another assignee holds it or a script failed, because nobody can answer a headless run. When the home is a container and the run fails, `go` adds `if claude is signed out, sign in with codeo shell home`.
+- **Cause.** Either `jq` is not installed on the host or `claude` is not installed in the home container, and `codeo go` stops at the `home` step before it reads the board or starts the headless run (but a host without `jq` rarely reaches that line, and that holds only when the home is a clone: with `CODEO_ROOT` unset, `codeo go` and `codeo done` meet `codeo-root: no installed codeo@codeo … install it or set CODEO_ROOT` first, because the plugin registry cannot be read without `jq`, and on a `<codename>-home` clone whose codename could not be read they stop even earlier, with `is not a codeo home checkout`; install `jq` and run the command again; with a home container `codeo-root.sh` runs in the container, so none of that applies and `jq is not installed` is the first line); or the headless `/codeo:init #<N> --approved` stopped before it pushed the branch: the home container's `claude` is signed out, a question is open in `init.md`, the issue is closed, another assignee holds it or a script failed, because nobody can answer a headless run. When the home is a container and the run fails, `go` adds `if claude is signed out, sign in with codeo shell home`.
 - **Fix.** Read the result text under the line, then run `/codeo:init #<N>` in the home container (`codeo shell home`) and answer what it asks, or install `jq`. When `claude` is signed out, run `codeo shell home`, then `claude`, and sign in; when it is missing, run `codeo home --rebuild`. For several branches, run `codeo issue <N> <branch>` with the one you mean.
 
 **A `codeo go` that stopped at the card.** This applies when the project has a board.
