@@ -37,7 +37,8 @@ SYNOPSIS
   install.sh -h | --help
 
 DESCRIPTION
-  Install the codeo host command, and the codeo and superpowers plugins into Claude Code. The plugin half counts codeo as installed when its
+  Install the codeo host command and the codeo and superpowers plugins into Claude Code.
+  The plugin half counts codeo as installed when its
   marketplace is pinned at the release and codeo has an entry at the asked scope; a pin at another
   ref or repo is replaced, and a replace drops every codeo install the machine holds, naming each
   one and the command that restores it. It never installs a system package, and a user-scope run

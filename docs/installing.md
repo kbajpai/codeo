@@ -31,7 +31,7 @@ flowchart TD
   B -- fail --> X[name every missing tool, exit 1]
   B --> C[resolve release once]
   C --> D{CLI wanted?}
-  D -- yes --> E[stage: fetch SHA256SUMS and 12 files, verify all]
+  D -- yes --> E[stage: fetch SHA256SUMS and the 8 files, verify all, generate 2 completions]
   E -- refusal --> Y[exit 1, nothing written]
   E --> F[rename into place, completions from staged codeo]
   D -- no --> G
@@ -62,7 +62,7 @@ install: done - codeo command v1.0.14
 Run it again at the same release and it prints `install: nothing changed - codeo command v1.0.14` (with the plugins, `install: nothing changed - codeo command v1.0.14, codeo v1.0.14, user scope, superpowers 7.0.2`) and exits 0, and no file's modification time moves.
 
 <details>
-<summary>What it prints</summary>
+<summary>What the plugin half prints (the whole output of a `--plugin-only` run)</summary>
 
 ```
 install: release v1.0.14
@@ -123,7 +123,7 @@ Installed plugins:
 curl -fsSL https://raw.githubusercontent.com/kbajpai/codeo/main/install.sh | bash -s -- --version v1.0.13
 ```
 
-`--cli-only` installs the `codeo` host command alone: no `claude`, `jq` or `gh` is needed or looked at, and it cannot be combined with `--plugin-only` or `--scope`. `--plugin-only` installs the Claude Code plugins alone, as the installer did before it installed the host command: it needs `jq`, `git`, `gh` and `claude` but not `curl`, it does not look at `CODEO_HOME` or `~/codeo`, and it writes nothing under `~/.local`. With neither option the installer installs the host command and, when `claude` is on `PATH`, the plugins; with `claude` present and any of `jq`, `git` or `gh` missing it names every missing tool, installs nothing and exits 1, ending with `install: nothing was installed. Install the tools above with your system's package manager, or run install.sh --cli-only to install the codeo command alone.`
+`--cli-only` installs the `codeo` host command alone: no `claude`, `jq` or `gh` is needed or looked at, and it cannot be combined with `--plugin-only` or `--scope`. `--plugin-only` installs the Claude Code plugins alone, and is the mode that touches nothing outside Claude Code's configuration: it needs `jq`, `git`, `gh` and `claude` but not `curl`, it does not look at `CODEO_HOME` or `~/codeo`, and it writes nothing under `~/.local`. With neither option the installer installs the host command and, when `claude` is on `PATH`, the plugins; with `claude` present and any of `jq`, `git` or `gh` missing it names every missing tool, installs nothing and exits 1, ending with `install: nothing was installed. Install the tools above with your system's package manager, or run install.sh --cli-only to install the codeo command alone.`
 
 The host command half writes these files, each with the executable bit where it is a script:
 
@@ -146,7 +146,7 @@ curl -fsSL https://raw.githubusercontent.com/kbajpai/codeo/main/install.sh | bas
 ```
 
 <details>
-<summary>What it prints</summary>
+<summary>What the plugin half prints for a project install (the whole output of a `--plugin-only --scope project` run)</summary>
 
 ```
 install: release v1.0.14
