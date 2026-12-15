@@ -536,6 +536,30 @@ t_go_container_failure_says_how_to_retry() {
     [[ "$cm_err" == *"codeo: go: container: codeo issue 5 feat/5-x failed; the branch is pushed: retry with codeo issue 5 feat/5-x" ]] || fail "stderr: $cm_err"
 }
 
+t_go_fallback_names_an_unanswering_pool_host() {
+    go_setup "$current"
+    pool_stub
+    printf 'role=controller\n' >"$cm_home/serve.conf"
+    printf 'b eng 10.0.0.2 22\n' >"$cm_home/pool.conf"
+    echo 3 >"$cm_dir/hl_rc"
+    echo "home-launch: no host answered" >"$cm_dir/hl_err"
+    echo 5 >"$cm_dir/holder_rc"
+    echo "codeo: no pool host holds #5 (it may be on a host that did not answer: b); codeo shell|rm|done 5 --sandbox acts on a local sandbox" >"$cm_dir/holder_err"
+    done_run go 5
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$(tail -n 1 "$cm_dir/err")" == "codeo: go: container: codeo issue 5 feat/5-x failed; the branch is pushed: a pool host did not answer (b): retry with codeo issue 5 feat/5-x once it does, or drop it from the pool with codeo serve remove b" ]] || fail "stderr: $cm_err"
+    grep -q 'no pool host holds #5' "$cm_dir/err" || fail "lookup text not relayed: $cm_err"
+}
+
+t_go_fallback_failure_without_a_host_that_did_not_answer_is_unchanged() {
+    go_setup "$current"
+    echo 3 >"$cm_dir/hl_rc"
+    echo 1 >"$cm_dir/status"
+    done_run go 5
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$(tail -n 1 "$cm_dir/err")" == "codeo: go: container: codeo issue 5 feat/5-x failed; the branch is pushed: retry with codeo issue 5 feat/5-x" ]] || fail "stderr: $cm_err"
+}
+
 t_go_passes_kind_and_yes_to_issue() {
     go_setup "$current"
     done_run go 5 --sandbox --yes
@@ -890,6 +914,8 @@ cases=(
     t_go_stops_on_each_init_failure
     t_go_container_failure_says_how_to_retry
     t_go_fallback_prints_no_pool_note
+    t_go_fallback_names_an_unanswering_pool_host
+    t_go_fallback_failure_without_a_host_that_did_not_answer_is_unchanged
     t_go_started_without_a_started_on_line_points_at_shell
     t_go_other_exit_code_names_the_status
     t_go_names_the_retry_when_the_label_read_fails_after_the_start

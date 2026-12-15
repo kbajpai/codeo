@@ -2958,7 +2958,22 @@ go_start_container() {
         fi
         rm -f "$errf"
     fi
-    CODEO_ISSUE_QUIET_POOL_NOTE=1 "$BASH" "${BASH_SOURCE[0]}" "${issue_args[@]}" >&2 || go_fail container "codeo ${issue_args[*]} failed; the branch is pushed: retry with codeo ${issue_args[*]}"
+    errf=$(mktemp) || go_fail container "could not create a temporary file"
+    rc=0
+    CODEO_ISSUE_QUIET_POOL_NOTE=1 "$BASH" "${BASH_SOURCE[0]}" "${issue_args[@]}" 2>"$errf" || rc=$?
+    cat "$errf" >&2
+    if [[ $rc -ne 0 ]]; then
+        reason=$(grep -h -m1 'it may be on a host that did not answer:' "$errf") || reason=""
+        rm -f "$errf"
+        if [[ -n "$reason" ]]; then
+            reason=${reason#*did not answer:}
+            reason=${reason%%)*}
+            reason=${reason# }
+            go_fail container "codeo ${issue_args[*]} failed; the branch is pushed: a pool host did not answer ($reason): retry with codeo ${issue_args[*]} once it does, or drop it from the pool with codeo serve remove ${reason%% *}"
+        fi
+        go_fail container "codeo ${issue_args[*]} failed; the branch is pushed: retry with codeo ${issue_args[*]}"
+    fi
+    rm -f "$errf"
     if [[ "$kind" == container ]]; then
         go_name=$(find_container "$n") || go_fail container "the container started; see the line above; the branch is pushed, run codeo go $n again"
     else
