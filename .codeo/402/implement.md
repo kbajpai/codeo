@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 done: QC round 1's documentation findings F1-F3 are fixed; hand off to `/codeo:qc`. Q1-Q2 (overlaps with #416) were answered *proceed and coordinate*.
+Round 3 done: QC round 2's findings G1-G3 are fixed; hand off to `/codeo:qc`. Q1-Q2 (overlaps with #416) were answered *proceed and coordinate*.
 
 ## Questions
 
@@ -81,8 +81,30 @@ QC round 1 sent back three blocking documentation findings (F1-F3). Each was che
 
 **Known gap:** the updating.md note says a plain re-run prints `wrote` lines "for each file that changed (or none when nothing changed)" and does not mention the PATH hint a re-run prints when `~/.local/bin` is off `PATH`.
 
+### Round 3
+
+2026-12-15
+
+(send-back from qc.md round 2)
+
+QC round 2 sent back two blocking findings (G1, G2) and one non-blocking one (G3) for this round. Each was checked against `install.sh` and the pages before any change; all held. Fixed in `a9ed3f9` (`docs(install): show what a plain run prints, and check the inline install lines (#402)`).
+
+- **G1** `docs/updating.md`: the note now says a plain run prints `install: release v1.0.14` first, then one `wrote` line per changed host file, then the two PATH lines (whenever `~/.local/bin` is off `PATH`, even when nothing changed) and the shell set-up line (after the man page or a completion is written), then the plugin half's lines without a second release line, ending in the `install: done - codeo command v1.0.14, codeo v1.0.14, …` summary. This also closes round 2's known gap.
+- **G2** `docs/installing.md`: the host-command transcript opens with the two real lines (`install: release v1.0.14` and the skip note) in place of the made-up comment line; the sentence above it names the skip note; the same-version re-run sentence says what a re-run prints (release, skip note, PATH lines, then `nothing changed`). `t_installing_transcript_lists_files_in_install_order` no longer drops the release and skip lines before comparing.
+- **G3** `tests/install.test.sh`: `readme_install_prose` read the whole pipe in its first `grep`, so the inline-code spans were never checked. It now reads from a variable, and `t_readme_install_blocks_match_the_script` has seven host-command scenarios (fresh and re-run, with and without `claude`, missing tool, `~/codeo` a git checkout, release without `SHA256SUMS`), so every inline `install:` line in `docs/installing.md` and `docs/updating.md` is checked against a run. One sentence in `docs/updating.md` that quoted a bare `install: done` was reworded to name the summary line, since no run prints that bare text. Scenario output now shows the scratch home as `/home/you`.
+
+**Not done, and why:**
+- G4 (the missing-tools message always suggests `--cli-only`, which needs `git`, `curl` and `cmp` too) and G5 (a plain run with `--version` of a release up to v1.0.8 fails on the missing `codeo-track.sh`): QC marked both `/codeo:plan`'s; the text and the required file set are the plan's and pinned by tests. Left for the engineer to decide on a plan round or an issue.
+- G6 (the set-up hint reprints whenever a completion or the man page is rewritten) is F4 of round 1 again; the plan fixes it.
+- F5, F6, F7 of round 1 stand as recorded.
+
+**Documentation pages changed:** `docs/installing.md`, `docs/updating.md`.
+
+**Build:** the `shell` suite's `build` is `true`; exit 0. `bash tests/install.test.sh` ran whole: `all cases passed`. The full suites are `/codeo:qc`'s to run, on a quiet machine, since round 2's full run failed two load-dependent cases that pass alone.
+
 ## Log
 
 - 2026-12-15 — Q1-Q2 raised · cost: codeo 1.1.1 · 1m · sonnet-5-5 18k in + 773k cached / 3k out · time: model 0m06s · tools 0m24s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m30s · on linux-x86_64
 - 2026-12-15 — implemented: 6 tasks, 9 commits · cost: codeo 1.1.1 · 168m · sonnet-5-5 1.2M in + 24.1M cached / 148k out · time: model 97m25s · tools 1m00s · network 0m00s · engineer 69m25s · idle 0m00s · wall 167m50s · on linux-x86_64
 - 2026-12-15 — round 2: QC F1-F3 fixed (b0668c6) · cost: codeo 1.1.1 · 9m · sonnet-5-5 107k in + 3.1M cached / 13k out · time: model 8m39s · tools 0m14s · network 0m00s · engineer 0m00s · idle 0m00s · wall 8m53s · on linux-x86_64
+- 2026-12-15 — round 3: QC G1-G3 fixed (a9ed3f9) · cost: codeo 1.1.1 · 7m · sonnet-5-5 172k in + 5M cached / 12k out · time: model 3m34s · tools 3m39s · network 0m00s · engineer 0m00s · idle 0m00s · wall 7m13s · on linux-x86_64
