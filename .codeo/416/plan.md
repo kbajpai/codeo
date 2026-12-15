@@ -171,6 +171,15 @@ Calls the plan makes unless an answer above or a note here says otherwise:
 - **One pull request**, no split: the record's new keys and their display are not useful apart.
 - **Other workflows in flight** (`inflight.sh --except 416`, 2026-12-15): #359, #402 and #420 are all at `init` with no footprint and no changed paths yet, so there is nothing to compare; the check runs again on the written footprint at the hand-off. #402 (install the `codeo` host command and its man page) is the one most likely to touch `.devcontainer/` beside this change.
 
+### Footprint
+
+```
+files:      scripts/meta.sh, .devcontainer/codeo-host.sh, templates/containers/.devcontainer/codeo-host.sh, templates/containers.manifest, .devcontainer/scripts/devcontainer-start.sh, skills/meta/SKILL.md, tests/host.test.sh, tests/devcontainer.test.sh, tests/meta.test.sh, tests/meta-skill.test.sh, tests/script-help.test.sh, tests/closing-block.test.sh, docs/skills.md, docs/setting-up.md, .devcontainer/README.md, .sbx/README.md, changelog.d/416.md, docs/plans/2026-12-15-improve-codeo-meta-416.md, README.md, tests/containers.test.sh, docs/plans/2026-12-15-improve-codeo-meta-416-round-2.md
+wiki:       none
+exclusive:  skill:meta
+sequenced:  beside #402 — .devcontainer/README.md, different regions (Q4); beside #402 — tests/script-help.test.sh, different regions (Q5)
+```
+
 ## Outcome
 
 | | |
@@ -190,15 +199,6 @@ Calls the plan makes unless an answer above or a note here says otherwise:
 **Documentation the plan changes (Task 10):** `docs/skills.md` (`meta` section, with a Mermaid flowchart of the three modes), `docs/setting-up.md` (host record paragraph), `.devcontainer/README.md` (record keys, and the capture diagram if it lists them), `.sbx/README.md`. No wiki module; `docs/handoff.md` unchanged.
 
 **Overlap:** #402 (`feat/402-install-codeo-host-command-man`, kbajpai) also edits `.devcontainer/README.md` and `tests/script-help.test.sh`, in other regions: proceed and coordinate (Q4, Q5). The `skill:meta` lease is held.
-
-### Footprint
-
-```
-files:      scripts/meta.sh, .devcontainer/codeo-host.sh, templates/containers/.devcontainer/codeo-host.sh, templates/containers.manifest, .devcontainer/scripts/devcontainer-start.sh, skills/meta/SKILL.md, tests/host.test.sh, tests/devcontainer.test.sh, tests/meta.test.sh, tests/meta-skill.test.sh, tests/script-help.test.sh, tests/closing-block.test.sh, docs/skills.md, docs/setting-up.md, .devcontainer/README.md, .sbx/README.md, changelog.d/416.md, docs/plans/2026-12-15-improve-codeo-meta-416.md
-wiki:       none
-exclusive:  skill:meta
-sequenced:  beside #402 — .devcontainer/README.md, different regions (Q4); beside #402 — tests/script-help.test.sh, different regions (Q5)
-```
 
 ## Log
 
