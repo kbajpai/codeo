@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 is built. All six tasks of `docs/plans/2026-12-15-home-container-single-home-405-round-2.md` are done, task-reviewed and passed a whole-round review; the shell suite's build is `true` and exited 0. Nothing is open. The next step is `/codeo:qc`, which must re-run the full suite.
+Round 3 is built: the two blocking findings of `qc.md` round 2 (F13, F14) are fixed in `8da9791`; the shell suite's build is `true` and exited 0. Nothing is open. The next step is `/codeo:qc`, which must re-run the full suite.
 
 ## Questions
 
@@ -86,8 +86,28 @@ Plan: `docs/plans/2026-12-15-home-container-single-home-405-round-2.md` (six tas
 
 **Left for later (not blocking):** F4, F7 and F11 from `qc.md` round 1, and `.codeo/overlays/cleanup.md`'s `codeo rm {N}`; none is filed. No environment is configured, so there is no deploy.
 
+### Round 3
+
+2026-12-15
+(send-back from qc.md round 2)
+
+`sync-main.sh` reported the branch already contains `origin/main`; `overlap.sh 405` printed nothing.
+
+**Checked against the code first (`superpowers:receiving-code-review`).** F13 and F14 both hold: the fallback call in `go_start_container` had lost the original `>&2` and sent stderr to a temp file that was printed only after the command exited. F15-F19 are non-blocking and are not taken (see below).
+
+**Built.** One fix task, committed as `8da9791`: the fallback `codeo issue` now runs as `{ CODEO_ISSUE_QUIET_POOL_NOTE=1 "$BASH" "${BASH_SOURCE[0]}" "${issue_args[@]}" >&2; } 2>&1 | tee "$errf" >&2 || rc=${PIPESTATUS[0]}`, so both of its streams reach stderr as they arrive, `go`'s stdout stays the three lines, a copy is kept for the "did not answer" lookup, and `rc` is `codeo issue`'s own status (the launcher runs with `pipefail`). New test `t_go_fallback_keeps_stdout_clean_and_streams_stderr` (a stub that prints to stdout and stderr; it failed before the change); `tee` added to the test fixture's tool list. The launcher template stamp moved to 107 and the manifest was re-stamped in order.
+
+**Documentation pages changed:** none (the README's three-line stdout promise is true again).
+
+**Build:** the `shell` suite's build is `true`; it exited 0. The implementer's full `bash tests/run.sh` exited 0, and `containers.sh --check`, `man-embed.sh --check` and `shellcheck.sh` exited 0. The grading run is `/codeo:qc`'s.
+
+**Deviations from the plan:** none. The task is outside the plan's six tasks; it is the code correction `qc.md` round 2 asked for, within Task 1's intent (relay the fallback's stderr). The fix commit was read by the controller instead of a separate reviewer dispatch: it is a one-line change plus a test.
+
+**Left for later (not blocking):** F15-F19 from `qc.md` round 2 (the refusal's "mark it Ready" with a custom column name; `leases` missing from the help's step list; the pool note suppressed with a host-clone home; the `CODEO_HOME_CLONE` error advice; the README flowchart's 127 and pool-down paths); the pool path's capture of `home-launch.sh` output (F7 from round 1); F4 and F11; `.codeo/overlays/cleanup.md`'s `codeo rm {N}`. None is filed.
+
 ## Log
 
 - 2026-12-14 — Q1 raised (overlap with #427) · cost: codeo 1.1.1 · 1m · sonnet-5-5 18k in + 754k cached / 1k out · time: model 0m20s · tools 0m13s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m33s · on linux-x86_64
 - 2026-12-14 — implemented: 9 tasks, 22 commits, build `true` ok · cost: codeo 1.1.1 · 133m · sonnet-5-5 1.9M in + 47.9M cached / 255k out · time: model 129m41s · tools 2m39s · network 0m00s · engineer 0m30s · idle 0m00s · wall 132m50s · on linux-x86_64
 - 2026-12-15 — round 2: 6 tasks, 6 commits, build `true` ok · cost: codeo 1.1.1 · 56m · sonnet-5-5 924k in + 15.9M cached / 85k out · time: model 51m08s · tools 0m32s · network 0m00s · engineer 4m21s · idle 0m00s · wall 56m01s · on linux-x86_64
+- 2026-12-15 — round 3: F13, F14 fixed (1 task, 1 commit), build `true` ok · cost: codeo 1.1.1 · 19m · sonnet-5-5 171k in + 5.2M cached / 16k out · time: model 19m12s · tools 0m06s · network 0m00s · engineer 0m00s · idle 0m00s · wall 19m18s · on linux-x86_64
