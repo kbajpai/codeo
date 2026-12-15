@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3 stopped at step 2: `overlap.sh 402` printed a new overlap with #416 on `README.md` (Q1). The round's checks wait for the answer; nothing was graded yet.
+Round 3 done: the build passes, the second full run is clean (the first failed only the load-dependent `wiki-fingerprint` case, which passes alone), criteria 1-6 are met, and one untrue sentence in `docs/updating.md` (H1) keeps criterion 7 open. Verdict: back to `/codeo:implement`.
 
 ## Questions
 
@@ -149,8 +149,63 @@ Root cause (Phase 1): the machine was overloaded while the suite ran (`uptime` p
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 3 — 2026-12-15
+
+(after implement.md round 3, `a9ed3f9`)
+
+Graded base: e10ce4b16df58fef6877f1fee7ebb7bd1cb210ad
+
+`sync-main.sh --abort-on-conflict` exit 0: `sync-main: the branch already contains origin/main`. `overlap.sh 402` printed `416	README.md` and `416	glob:README.md` on the first pass of this round; Q1 asked, you answered *Proceed & Coordinate*, and on this pass it printed nothing. `overlap.sh --outside 402` printed `tests/quickstart.test.sh` (F7 of round 1, unchanged; `plan.md` has one round, so not blocking).
+
+**Scope.** `scope.sh origin/main HEAD` exit 0: `suite.shell=true` (unclassified paths: `install.sh`, `README.md`, `changelog.d/402.md` and the dossiers). No `deploy=` line: no shared environment. `git diff origin/main...HEAD --stat`: 16 files changed, 1758 insertions, 86 deletions.
+
+**Build.** Suite `shell`, `build` is `true`: exit 0.
+
+**Tests.** Suite `shell`, `bash tests/run.sh`, whole suite, twice:
+- First run, started at `load average: 22.93` (other sessions on the machine): exit 1, one file failed: `=== FAIL: wiki-fingerprint.test.sh` / `FAIL: fingerprint_bounds_the_walk_of_ignored_ignore_files — fast: want [yes] got [no]`. Root cause (Phase 1): the case times a walk of 300 ignored `.gitignore` files against an 8-second wall-clock bound (`tests/wiki-fingerprint.test.sh:537`), and the machine was oversubscribed; the diff touches neither this test nor any script it runs (`git diff e10ce4b..HEAD --stat -- tests/wiki-fingerprint.test.sh scripts` is empty). `bash tests/run.sh wiki-fingerprint` alone at `load average: 7.31` printed `all cases passed` (1m10s). It is the same case that failed in round 1 and, with `doctor`, in round 2.
+- Second full run, started at `load average: 3.39`: `all cases passed`, exit 0 (7m 40s; `load average: 7.96` at the end).
+`bash tests/install.test.sh` is part of that run: passed.
+
+**Acceptance criteria.**
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | With `claude`: CLI, man page, completions and both plugins at one tag, verified against `SHA256SUMS` | met | `t_default_installs_cli_and_plugins`, `t_cli_version_matches_plugin_version`; the review ran a default install with stubs and a bad hash over a good install (exit 1, old files kept) |
+| 2 | `--cli-only` succeeds without `claude` or `jq` | met | `t_cli_only_installs_without_claude_or_jq` |
+| 3 | No `claude`, plain run: CLI, man page, completions and one skip note | met | `t_default_without_claude_skips_plugins` |
+| 4 | `--plugin-only`: plugins only, nothing under `~/.local/bin` or `~/.local/share` | met | `t_plugin_only_writes_nothing_else` |
+| 5 | `SHA256SUMS` mismatch or non-404 failure: non-zero, installed files unchanged | met | `t_cli_sums_mismatch_changes_nothing`, `t_cli_sums_other_failures_refuse`; the review's run: `does not match SHA256SUMS; nothing changed`, exit 1, installed `codeo` still v1.0.14 |
+| 6 | Re-run at the same version is a no-op, exit 0 | met | `t_cli_rerun_is_a_noop`, `t_default_rerun_is_a_noop` |
+| 7 | `docs/quickstart.md` and `docs/installing.md` use `install.sh` as the single command; `tests/install.test.sh` and `bash tests/run.sh` pass cleanly | not met — the pages name `install.sh` and the second full run is clean, but `docs/updating.md:9` still says something untrue about a plain run's output (H1) | H1; the second full run above |
+
+**Documentation check.** G1, G2 and G3 of round 2 are fixed: the `docs/installing.md` plain-run block opens with the real release line and skip note and matches a run exactly, the re-run sentence names the lines a re-run prints, and `readme_install_prose` now reads the inline `install:` spans (seven host-command scenarios feed them). The reviewer ran a stubbed plain run and confirmed the `docs/installing.md` block, in order. The added page text has no issue number, "now", "no longer" or "used to" (grep over the added lines). What is still untrue is H1.
+
+**Review (independent, opus; unlabelled, no agy cue).** No Critical defect. It confirmed all-or-nothing verification with a stubbed bad hash, the mode-dependent prerequisites, that completions are built by the staged `codeo` with `CODEO_NO_MAN_PAGE=1` and write nothing outside the stage directory, and that the `docs/installing.md` plain-run transcript matches a run.
+
+**Fixed findings, recapped.**
+- G1 (blocking in round 2) — fixed by a9ed3f9: `docs/updating.md` now says what a plain run prints and in what order.
+- G2 (blocking in round 2) — fixed by a9ed3f9: `docs/installing.md` shows the real first two lines and says what a re-run prints.
+- G3 (non-blocking in round 2) — fixed by a9ed3f9: the inline `install:` spans are now checked against runs.
+
+**Findings.**
+- **H1 — blocking, `/codeo:implement`'s.** `docs/updating.md:9` says of a plain run: "Its last line is `install: done - codeo command v1.0.14, codeo v1.0.14, user scope, superpowers 7.0.2`". A plain run that changes the plugins ends with `install: restart any Claude Code sessions already open to load the plugins` after the `done` line (the transcripts on the same page and in `docs/installing.md` show it), and the `done` line's versions follow the run (v1.0.13 on the page's downgrade example). A reader comparing an update's output line by line is told the wrong last line. Evidence: the review's stubbed v1.0.13 to v1.0.14 plain run ended `install: codeo v1.0.13 -> v1.0.14 (user scope)` / `install: done - codeo command v1.0.14, codeo v1.0.14, user scope, superpowers 7.0.2` / `install: restart any Claude Code sessions already open to load the plugins`; my own read of `docs/updating.md:12-21` shows the same order. `t_readme_install_blocks_match_the_script` checks only that the quoted line appears in some run, not a claim about which line is last. Say "its summary line is" instead of "its last line is".
+- **H2 — non-blocking, `/codeo:implement`'s.** `install.sh:50`, the `--help` text, says "Every file is checked against the release's SHA256SUMS before the first one is written". The completions are generated from the staged `codeo`, not checked, and a release whose `SHA256SUMS` answers 404 is not checked at all (a note says so). `docs/installing.md` states this correctly; the help overstates.
+- **H3 — non-blocking, `/codeo:implement`'s.** In the default mode on a host without `claude`, `--scope project` is accepted and silently ignored (`want_plugins=0` skips `enter_project`, `install.sh:797`); only the skip note prints.
+- **H4 — non-blocking, `/codeo:implement`'s (tests).** `t_installing_transcript_lists_files_in_install_order` compares stdout only and never asserts that stderr is empty, so a stderr note the page leaves out would not fail it; `t_readme_install_command_runs` rewrites the README's plain command to `--plugin-only`, so the documented plain command is never run as written (the plain run is covered by `t_default_*`).
+- **H5 — non-blocking, `/codeo:implement`'s.** The pages' example transcripts say `release v1.0.14`; the real v1.0.14 has no `SHA256SUMS`, `codeo-serve.sh`, `codeo-pool.sh` or `completion` subcommand, so a real run of it prints the no-sums note and "not in v1.0.14; skipped" notes the pages leave out. The fixture's synthetic v1.0.14 has all of them, which is why the tests pass. Only matters to a reader who takes the version literally.
+- **G5 of round 2, widened — non-blocking, `/codeo:plan`'s.** A plain `install.sh --version vX` fails for every release before v1.0.12, not only up to v1.0.8: `.devcontainer/codeo` is missing before v1.0.8 and `codeo-host.sh` before v1.0.12 (`git cat-file -e v1.0.10:.devcontainer/codeo-host.sh` fails), so `cli_stage` exits 1 with `could not fetch .devcontainer/codeo-host.sh: HTTP 404; nothing changed` and the plugin half never runs. `docs/updating.md:24` still presents `--version` as how you go back to an older release; the documented example (v1.0.13) works and `--plugin-only --version` still works. The plan's required file set causes it.
+- **G4, F4 (the relative `docs/quickstart.md` path in the set-up hint, also G6), F5, F6, F7** stand as written in earlier rounds (non-blocking, the plan's, except F7's footprint note).
+- Considered and not raised: the all-or-nothing guarantee does not cover an `mv` failing partway through the rename loop (F6); plugins are installed from `claude`'s marketplaces, not checked against `SHA256SUMS`: the criterion reads as the CLI files, and the docs say so.
+
+**Issues filed:** none.
+
+**Routing.** H1 is one untrue sentence in a page this change wrote; it goes back to `/codeo:implement` together with H2 (one help sentence) and H4 (test assertions) so the next pass is the last. H5 is page wording that can ride along. H3 and the widened G5 are for the engineer to decide on: G5 needs a plan round or an issue, since the plan fixes the required file set.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-15 — round 1: back to implement (F1-F3 blocking) · cost: codeo 1.1.1 · 33m · opus-5-5 346k in + 4.1M cached / 21k out · sonnet-5-5 249k in + 2.7M cached / 8k out · time: model 28m59s · tools 4m19s · network 0m00s · engineer 0m00s · idle 0m00s · wall 33m18s · on linux-x86_64
 - 2026-12-15 — round 2: back to implement (G1-G2 blocking) · cost: codeo 1.1.1 · 36m · opus-5-5 435k in + 3.6M cached / 24k out · sonnet-5-5 38k in + 4.4M cached / 9k out · time: model 33m37s · tools 2m11s · network 0m00s · engineer 0m00s · idle 0m00s · wall 35m48s · on linux-x86_64
 - 2026-12-15 — round 3: Q1 raised (overlap with #416 on README.md) · cost: codeo 1.1.1 · 1m · opus-5-5 201k in + 676k cached / 2k out · time: model 0m21s · tools 0m13s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m34s · on linux-x86_64
+- 2026-12-15 — round 3: back to implement (H1 blocking) · cost: codeo 1.1.1 · 25m · opus-5-5 145k in + 3M cached / 21k out · sonnet-5-5 36k in + 2.8M cached / 7k out · time: model 19m37s · tools 5m06s · network 0m00s · engineer 0m00s · idle 0m00s · wall 24m43s · on linux-x86_64
