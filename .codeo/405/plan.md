@@ -183,6 +183,15 @@ Proceed and coordinate. #405's edits (`## During a workflow` and `host-command-g
 - 2026-12-14 — Decided without asking, because the issue or the code settles them: the Ready gate applies in both paths (host clone and home container), so the `Backlog` promotion and its `--from backlog` call are removed outright; `codeo done` proves and records in the home (`cleanup.sh prove`, `cleanup.sh record`, `intake.sh commit cleanup`) and removes on the host or the pool host, as it does now; a home container whose `claude` is signed out stops `go` at `init` with a line naming `codeo shell home`; `codeo list` (#383), `codeo open` (#379) and sign-in persistence (#358) stay out.
 - 2026-12-14 — Other workflows in flight (`inflight.sh --except 405`): #391 `feat/391-close-pin-check-image-verification` (the pin-check and image-verification gaps left by #344), #417 `fix/417-fix-codeo-doctor-bugs-claude` and #427 `fix/427-fix-red-macos-ci-job`, all kbajpai's and at init or plan. None has a footprint or a changed file, so there is nothing to compare, which is not the same as touching nothing. An earlier note here said #391 concerned `/codeo:close`; that was a misreading of its branch name, and the engineer corrected it.
 
+### Footprint
+
+```
+files:      .devcontainer/codeo, .devcontainer/codeo-container.sh, .devcontainer/codeo.1, .devcontainer/scripts/home-launch.sh, .devcontainer/README.md, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo.1, templates/containers/.codeo/overlays/close.md, templates/containers/.codeo/overlays/init.md, templates/containers.manifest, .codeo/overlays/close.md, .codeo/overlays/init.md, lib/issue-start.md, docs/quickstart.md, docs/first-workflow.md, docs/home-checkout.md, docs/setting-up.md, docs/troubleshooting.md, docs/plans/2026-12-14-home-container-single-home-405.md, changelog.d/405.md, tests/cmd-mode.test.sh, tests/home-launch.test.sh, tests/codeo-command-go-done-serve.test.sh, tests/codeo-command.test.sh, tests/codeo-help.test.sh, tests/close-removal.test.sh, tests/init-overlay.test.sh, tests/quickstart.test.sh, tests/issue-start.test.sh, tests/readme.test.sh, tests/fixtures/codeo-command-lib.sh, docs/plans/2026-12-15-home-container-single-home-405-round-2.md, tests/codeo-command-go-done-serve.test.sh, tests/issue-start.test.sh, tests/readme.test.sh, tests/codeo-help.test.sh, tests/quickstart.test.sh
+wiki:       none
+exclusive:  none
+sequenced:  beside #417 — docs/troubleshooting.md and tests/readme.test.sh are in both footprints, edits in disjoint sections (Q10, Q11); beside #427 — tests/cmd-mode.test.sh is in both footprints (Q1)
+```
+
 ## Outcome
 
 | | |
@@ -205,14 +214,6 @@ Proceed and coordinate. #405's edits (`## During a workflow` and `host-command-g
 
 **Left out, for later.** `/codeo:cleanup`'s removal command (`codeo rm {N}` in `.codeo/overlays/cleanup.md`) records nothing in the ledger either; changing it touches `tests/cleanup-skill.test.sh` (the `skill` exclusive resource), so it is listed under "Not in this plan" and not filed yet, on the engineer's say-so.
 
-### Footprint
-
-```
-files:      .devcontainer/codeo, .devcontainer/codeo-container.sh, .devcontainer/codeo.1, .devcontainer/scripts/home-launch.sh, .devcontainer/README.md, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo.1, templates/containers/.codeo/overlays/close.md, templates/containers/.codeo/overlays/init.md, templates/containers.manifest, .codeo/overlays/close.md, .codeo/overlays/init.md, lib/issue-start.md, docs/quickstart.md, docs/first-workflow.md, docs/home-checkout.md, docs/setting-up.md, docs/troubleshooting.md, docs/plans/2026-12-14-home-container-single-home-405.md, changelog.d/405.md, tests/cmd-mode.test.sh, tests/home-launch.test.sh, tests/codeo-command-go-done-serve.test.sh, tests/codeo-command.test.sh, tests/codeo-help.test.sh, tests/close-removal.test.sh, tests/init-overlay.test.sh, tests/quickstart.test.sh, tests/issue-start.test.sh, tests/readme.test.sh, tests/fixtures/codeo-command-lib.sh
-wiki:       none
-exclusive:  none
-sequenced:  beside #417 — docs/troubleshooting.md and tests/readme.test.sh are in both footprints, edits in disjoint sections (Q10, Q11)
-```
 
 ## Log
 
