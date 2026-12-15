@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 done. All 12 tasks of the plan are built, reviewed and committed; the build command ran clean. Nothing is open. Next: `/codeo:qc`.
+Round 2 done (send-back from `qc.md` round 1). The two blocking findings and the non-blocking ones are fixed and reviewed; the build command ran clean. Nothing is open. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -74,7 +74,34 @@ proceed and coordinate. Implement now; the second to merge resolves any conflict
 
 **Parked (not fixed, for `/codeo:qc` to see or `/codeo:issue` to file):** pre-existing bash 3.2 hazards in `scripts/doctor.sh` (`${x,,}` near the ruleset-tags row, `mapfile` near the ruleset-branches row) can still skip the `deps` row on stock bash 3.2 when `plugin.repo` is set; a handful of missing test assertions (markdown ⚠️ for several rows; the host-service 124/137 mapping and sandbox exclusion; a repeated-prefix `suites` case); the skill omits the handoff rule "names only a command that can run"; every CODEOWNERS path and ruleset id is always fetched (a few extra API calls).
 
+### Round 2
+
+2026-12-15
+(send-back from qc.md round 1)
+
+Each finding was checked against the code first; all held, none was pushed back. One implementer fixed them (three commits, `5a40cb1`..`feedb87`) and a task review approved the range.
+
+- **F1** — `doctor_serial_reads_give_the_same_output` and `doctor_falls_back_to_tmp_when_tmpdir_is_unusable` are in the final run list of `tests/doctor.test.sh`.
+- **F2** — `CODEO_DOCTOR_SERIAL_READS` is allowlisted in `tests/env-allow.tsv` as a test seam (sorted, with a reason); `tests/env-docs.test.sh` passes.
+- **F3** — the comment in `scripts/doctor.sh` now says the fetch phase needs no bash 4 and that other bash 4 constructs ahead of `deps` (`mapfile`, `${x,,}`) are not covered. Those constructs are not rewritten: they stay out of this plan's scope.
+- **F4** — a pool whose every answered line is `serve: refused…` fails `host-service` with the first refusal; a mixed pool stays `ok`. A pool answering `docker unavailable` stays `ok` (the finding covered refusals only).
+- **F5** — exit 3 with `home-launch: no host service configured` or `home-launch: ssh is not installed` as the first stderr line names that cause in the ⚠️ detail; any other exit 3 keeps the old text. The host-service entry of `docs/troubleshooting.md` and `docs/skills.md` say so.
+- **F6** — usage reads `usage: doctor.sh [--markdown] [-h|--help]`.
+- **F7** — the `CODEO_PLUGINS_FILE` baseline in the superpowers test is exported and asserted.
+- **F8** — the `plugin-pin`/`plugin-allow` entries of `docs/troubleshooting.md` and the plugin-pin sentence of `docs/skills.md` say the table shows ⚠️.
+- **F9** — `skills/doctor/SKILL.md` groups failing rows when more than four fail, keeping the steps within five.
+
+**Documentation pages changed:** `docs/skills.md`, `docs/troubleshooting.md`. Tests: `tests/doctor.test.sh`, `tests/env-allow.tsv`.
+
+**Build:** suite `shell`, `build: true` — exit 0. The implementer ran `doctor.test.sh`, `env-docs`, `readme`, `skills-doc`, `meta-skill`, `closing-block`, `close-skill`, `pipefail-safe`, `skills`, `skills-lint` and both shellcheck runs: all clean. `bash tests/run.sh` was not run (qc's job).
+
+**Not done, on purpose:**
+- `docs/configuration.md:32` (F8) says `cannot verify` without the ⚠️ mark: the page is outside this plan's footprint, so it is a plan gap to take up in a later plan round or its own issue.
+- The pre-existing bash 3.2 constructs (`mapfile`, `${x,,}`) before the `deps` row (F3) need their own issue (`/codeo:issue`).
+- Two review minors, not fixed: the `docs/skills.md` host-service sentence does not say a pool where every host refuses fails; the refusal pattern misses a host name that contains a colon.
+
 ## Log
 
 - 2026-12-14 — Q1-Q2 raised · cost: codeo 1.1.1 · 1m · sonnet-5-5 18k in + 646k cached / 1k out · time: model 0m24s · tools 0m14s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m38s · on linux-x86_64
 - 2026-12-14 — built: 12 tasks, build clean · cost: codeo 1.1.1 · 164m · sonnet-5-5 1.9M in + 41.9M cached / 241k out · time: model 163m06s · tools 0m22s · network 0m00s · engineer 0m00s · idle 0m00s · wall 163m28s · on linux-x86_64
+- 2026-12-15 — built round 2 (qc round 1 fixes), build clean · cost: codeo 1.1.1 · 8m · sonnet-5-5 151k in + 4M cached / 26k out · time: model 7m17s · tools 0m12s · network 0m00s · engineer 0m00s · idle 0m00s · wall 7m29s · on linux-x86_64
