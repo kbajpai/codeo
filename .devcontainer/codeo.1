@@ -1,4 +1,4 @@
-.\" codeo-template: 42
+.\" codeo-template: 46
 .TH CODEO 1 "2026-12-11" "codeo 1.1.1" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container or an sbx sandbox
@@ -47,6 +47,7 @@ A container named \fBcodeo\-\fIN\fR is found only when its owner label is your l
 \fB\-\-rebuild\fR builds the new image before it removes the old container.
 Without \fIbranch\fR codeo looks the branch up on origin.
 Without \fB\-\-container\fR or \fB\-\-sandbox\fR it uses the kind saved by \fBcodeo default\fR, container until one is saved.
+A container starts on this machine: \fBcodeo issue\fR refuses when a pool host holds the container or did not answer, and names that host (a second container here could duplicate the one there; \fBcodeo serve remove\fR \fIname\fR drops an unreachable host), and on a controller with a pool it prints a note that \fBcodeo go\fR starts it on a pool host.
 .TP
 \fBcodeo shell\fR \fBhome\fR|\fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-override\fR \fIwords\fR]
 Open a shell in the home dev container, or in the container or sandbox of issue \fIN\fR.
@@ -80,13 +81,17 @@ It refuses (exit 1, nothing removed) a container that belongs to another owner o
 \fB\-\-force\fR does not replace it, \fBcodeo home\fR has none, it is not forwarded to a pool host (run the command there), and with a sandbox it is a usage error.
 .TP
 \fBcodeo go\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-yes\fR]
-From the codeo-home clone, take issue \fIN\fR through its steps: keychain, home, branch, board, init, verify, container.
+Take issue \fIN\fR through its steps: keychain, home, branch, board, init, verify, container.
+The home, board and init steps run in the home container (\fBcodeo\-\fIowner\fB\-home\fR), which starts when it is stopped; a home checkout takes its place only when \fBCODEO_HOME_CLONE\fR names one, or when there is no home container and the current directory is one.
+The leases and the container start also run in the home.
+The issue's card must be Ready on the board when a board is configured, and nothing else starts it.
 A failed step prints "codeo: go: \fIstep\fR: \fIreason\fR", followed by the run's result text, indented, for init and verify, and the later steps do not run.
-It ends by printing the kind and name and the branch.
+It ends by printing the kind and name, the branch and a \fBhost:\fR line, the pool host's name, the address a single-host service answers on, or \fBlocal\fR when the container started here without a service.
+Without a service and with no pool, \fBcodeo go\fR starts the container on this machine. When a pool host did not answer, \fBcodeo issue\fR refuses (a second container here could duplicate the one on that host) and \fBcodeo go\fR stops at the container step, naming the host and \fBcodeo serve remove\fR \fIname\fR, which drops it from the pool.
 It runs only on the controller of a pool; a worker refuses it.
 .TP
 \fBcodeo done\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR]
-From the codeo-home clone, prove issue \fIN\fR is finished (issue closed, pull request merged, branch gone from origin) and only then remove its container or sandbox, as \fBcodeo rm\fR does without \fB\-\-force\fR.
+Prove issue \fIN\fR is finished (issue closed, pull request merged, branch gone from origin), in the home container (a home checkout when \fBCODEO_HOME_CLONE\fR names one; the current directory when it is a home checkout and there is no home container), and only then remove its container or sandbox, as \fBcodeo rm\fR does without \fB\-\-force\fR.
 A failed proof names the first check that failed and removes nothing.
 It runs only on the controller of a pool; a worker refuses it.
 .TP
@@ -246,7 +251,7 @@ The sbx program to run.
 A file holding the one-line image pin a sandbox starts from.
 .TP
 .B CODEO_HOME_CLONE
-The home checkout \fBcodeo go\fR and \fBcodeo done\fR work in.
+The explicit fallback home checkout; without it \fBcodeo go\fR and \fBcodeo done\fR use the home container.
 .TP
 .B CODEO_CODE
 The VS Code program \fBcodeo open\fR starts, instead of \fBcode\fR.

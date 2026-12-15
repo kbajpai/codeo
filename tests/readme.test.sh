@@ -518,6 +518,51 @@ grep -qF 'The assignees are re-read before the claim push and you are added to t
 
 grep -qF 'releases the issue'"'"'s `codeo-claim/<N>` branch with `claim.sh --release` on a merge and an abandon, never on a stash' "$repo/docs/first-workflow.md" || fail readme-close-claim "docs/first-workflow.md close walk-through does not name the claim branch release"
 
+# home-container: the one-command section of .devcontainer/README.md says go and done run in the home container, Ready only.
+one_cmd=$(awk '/^### Starting and finishing an issue with one command$/ {on=1; next} /^##+ / {on=0} on' .devcontainer/README.md)
+for w in 'codeo-<owner>-home' 'CODEO_LAUNCH' 'host:' 'leases' 'not <Ready>; nothing started' 'CODEO_HOME_CLONE'; do
+    grep -qF -- "$w" <<<"$one_cmd" || fail home-container "the one-command section of .devcontainer/README.md does not name $w"
+done
+for page in .devcontainer/README.md docs/first-workflow.md docs/home-checkout.md lib/issue-start.md; do
+    if grep -qF 'needs only the' "$page"; then fail home-needs "$page still says 'needs only the'"; fi
+    grep -qF 'no host clone' "$page" || fail home-needs "$page does not say go needs no host clone"
+    grep -qF 'no host `claude`' "$page" || fail home-needs "$page does not say go needs no host claude"
+done
+grep -qF '(../docs/quickstart.md#1-prerequisites)' <<<"$one_cmd" || fail home-container "the one-command section does not link the quick start's prerequisites"
+grep -qF 'container: codeo-<owner>-<N>' .devcontainer/README.md || fail home-container "the README's container: example is not codeo-<owner>-<N>"
+if grep -qF 'container: codeo-<N>' .devcontainer/README.md; then fail home-container "the README still shows container: codeo-<N>"; fi
+! grep -qF 'moved to Ready' <<<"$one_cmd" || fail home-container "the one-command section of .devcontainer/README.md still says a card is moved to Ready"
+grep -qF 'not Ready; nothing started' docs/troubleshooting.md || fail home-container "docs/troubleshooting.md does not say not Ready; nothing started"
+! grep -qF 'not Ready or Backlog' docs/troubleshooting.md || fail home-container "docs/troubleshooting.md still says not Ready or Backlog"
+grep -qF 'no home container and no home checkout' docs/troubleshooting.md || fail home-container "docs/troubleshooting.md has no entry for no home container and no home checkout"
+! grep -qF 'run from the home clone' docs/setting-up.md || fail home-container "docs/setting-up.md still says go and done run from the home clone"
+! grep -qF 'go <N>` starts issue N from the home clone' docs/setting-up.md || fail home-container "docs/setting-up.md still starts issue N from the home clone"
+! grep -qF 'unrestricted `Bash` on the host' docs/setting-up.md || fail home-container "docs/setting-up.md still puts the headless run's reach on the host"
+
+# round 2: the home order, the pool-down fallback, what host: is, and the jq line
+grep -qF 'Both use `CODEO_HOME_CLONE` when it is set, else the home container, else the current directory when its role is `home`' docs/setting-up.md || fail home-order "docs/setting-up.md does not state the home order CODEO_HOME_CLONE, container, current directory"
+! grep -qF 'Both use the home container, else a home clone' docs/setting-up.md || fail home-order "docs/setting-up.md still puts the container before CODEO_HOME_CLONE"
+! grep -qF 'Both need `docker` and `jq` on the host' docs/setting-up.md || fail home-order "docs/setting-up.md still lists the host's tools instead of the quick start's prerequisites"
+for page in .devcontainer/README.md docs/quickstart.md; do
+    if [[ $page == docs/quickstart.md ]]; then
+        host_sentence=$(sentence_with "$(prose "$page")" 'the pool host')
+    else
+        host_sentence=$(sentence_with "$one_cmd" 'the pool host')
+    fi
+    for word in 'service' 'pool host' 'local'; do
+        grep -qF -- "$word" <<<"$host_sentence" || fail host-meaning "$page: the sentence on host: lacks '$word'"
+    done
+    page_text=$(prose "$page")
+    grep -qF 'a pool host did not answer' <<<"$page_text" || fail pool-down "$page does not say a pool host did not answer"
+    grep -qF 'codeo serve remove' <<<"$page_text" || fail pool-down "$page does not name codeo serve remove"
+done
+pool_down=$(entry "$(prose docs/troubleshooting.md)" 'A `codeo go` whose container step')
+grep -qF 'a pool host did not answer' <<<"$pool_down" || fail pool-down "docs/troubleshooting.md has no entry for a pool host that did not answer"
+grep -qF 'codeo serve remove <name>' <<<"$pool_down" || fail pool-down "the pool-down entry does not name codeo serve remove <name>"
+grep -qF 'codeo issue <N> <branch>' <<<"$pool_down" || fail pool-down "the pool-down entry does not name codeo issue <N> <branch>"
+jq_cause=$(sentence_with "$(prose docs/troubleshooting.md)" 'a host without `jq` rarely reaches that line')
+grep -qF 'only when the home is a clone' <<<"$jq_cause" || fail jq-clone "the jq parenthetical does not say it holds only when the home is a clone"
+
 if [[ $failed -ne 0 ]]; then
     exit 1
 fi

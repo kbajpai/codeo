@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 11
+# codeo-template: 12
 # The home container's client for the host service (codeo-serve.sh on the host). It asks the host over
 # ssh to start or report an issue's dev container, with the key, known_hosts and client.conf that the
 # host's `codeo-serve.sh install` put on the volume mounted at ~/.config/codeo-serve. It needs only ssh
@@ -46,11 +46,13 @@ OPTIONS
   -h, --help  print this help and exit
 
 EXIT STATUS
-  0  the service answered: serve: started (start), or a serve: line (status, ping)
+  0  the service answered: serve: started (start, then "home-launch: started on <host>"), or a serve: line
+     (status, ping)
   1  the request was refused here (a malformed client.conf included) or by the service, or the service
      failed; the reason is on stderr
   2  a usage error
-  3  no service: nothing is configured, ssh is not installed, or the host did not answer
+  3  no service: nothing is configured, ssh is not installed, or the host did not answer; also start
+     with CODEO_LAUNCH=caller, which leaves the start to the caller ("home-launch: left to the caller")
 
 ENVIRONMENT
   CODEO_SERVE_DIR  the directory holding client.conf or pool.conf, id_ed25519 and known_hosts
@@ -58,6 +60,9 @@ ENVIRONMENT
   CODEO_POOL_TIMEOUT seconds a pool host gets to answer status or ping (a positive number; default 20, 0 and anything else is 20)
   CODEO_POOL_STATE the file holding the name of the pool host used last (default /workspaces/.codeo-pool);
                    an unreadable file or unknown name starts from the first host, a failed write is a warning
+  CODEO_LAUNCH     "caller": start prints "home-launch: left to the caller" and exits 3 before reading any
+                   configuration, so a caller that starts the container itself (codeo go) is not preempted;
+                   status and ping ignore it, and any other value or none changes nothing
 
 EXAMPLES
   home-launch.sh ping
@@ -104,6 +109,10 @@ case "$verb" in
         valid_number "$2" || refuse "the issue number must be a positive integer"
         valid_branch "$3" || refuse "the branch name is not valid"
         words[0]=$verb words[1]=$2 words[2]=$3
+        if [[ "${CODEO_LAUNCH:-}" == caller ]]; then
+            echo 'home-launch: left to the caller' >&2
+            exit 3
+        fi
         ;;
     status)
         [[ $# -eq 2 ]] || usage
@@ -361,6 +370,7 @@ cat "$err" >&2
 if ((rc != 0)); then exit 1; fi
 if [[ "$verb" == start ]]; then
     grep -q '^serve: started ' <<<"$out" || { echo "home-launch: the host service did not report a start" >&2; exit 1; }
+    echo "home-launch: started on $host"
 else
     grep -q '^serve: ' <<<"$out" || { echo "home-launch: the host service gave no answer" >&2; exit 1; }
     if [[ "$verb" == status ]] && dline=$(grep -m 1 '^serve: .* docker unavailable$' <<<"$out"); then

@@ -73,7 +73,7 @@ STUB
 # hl_run <args...>: run the script; sets hl_rc, hl_out, hl_err.
 hl_run() {
     hl_rc=0
-    env -i HOME="$hl_dir/home" PATH="$hl_dir/bin:$mirror" CODEO_SERVE_DIR="$hl_dir/serve" \
+    env -i HOME="$hl_dir/home" PATH="$hl_dir/bin:$mirror" CODEO_SERVE_DIR="$hl_dir/serve" ${hl_launch:+CODEO_LAUNCH=$hl_launch} \
         "$bash_abs" "$script" "$@" >"$hl_dir/out" 2>"$hl_dir/err" || hl_rc=$?
     hl_out=$(cat "$hl_dir/out")
     hl_err=$(cat "$hl_dir/err")
@@ -292,7 +292,7 @@ hp_answer() { printf '%s\n' "$3" >"$hl_dir/ans/$1.$2"; }
 hp_run() {
     hl_rc=0
     env -i HOME="$hl_dir/home" PATH="$hl_dir/bin:$mirror" CODEO_SERVE_DIR="$hl_dir/serve" \
-        CODEO_POOL_STATE="${hp_state:-$hl_dir/state}" "$bash_abs" "$script" "$@" >"$hl_dir/out" 2>"$hl_dir/err" || hl_rc=$?
+        CODEO_POOL_STATE="${hp_state:-$hl_dir/state}" ${hl_launch:+CODEO_LAUNCH=$hl_launch} "$bash_abs" "$script" "$@" >"$hl_dir/out" 2>"$hl_dir/err" || hl_rc=$?
     hl_out=$(cat "$hl_dir/out")
     hl_err=$(cat "$hl_dir/err")
 }
@@ -469,7 +469,7 @@ t_no_pool_file_behaves_as_before() {
     echo "serve: started codeo-5" >"$hl_dir/ssh_out"
     hl_run start 5 feat/5-x
     expect_rc 0
-    [[ "$hl_out" == "serve: started codeo-5" ]] || fail "stdout: $hl_out"
+    [[ "$hl_out" == "serve: started codeo-5"$'\n'"home-launch: started on host.docker.internal" ]] || fail "stdout: $hl_out"
     [[ "$(cat "$hl_dir/calls")" == *" -p 2222 eng@host.docker.internal start 5 feat/5-x" ]] || fail "call: $(cat "$hl_dir/calls")"
     [[ "$(wc -l <"$hl_dir/calls" | tr -d ' ')" == 1 ]] || fail "more than one call"
 }
@@ -664,6 +664,75 @@ t_the_straggler_check_ignores_sleeps_it_did_not_start() {
     wait "$d" 2>/dev/null || true
 }
 
+t_caller_launch_leaves_start_to_the_caller() {
+    hp_three callerl
+    hl_launch=caller hp_run start 5 feat/5-x
+    expect_rc 3
+    [[ "$hl_err" == "home-launch: left to the caller" ]] || fail "stderr: $hl_err"
+    [[ -z "$hl_out" ]] || fail "stdout: $hl_out"
+    no_calls
+    hl_setup callers
+    hl_launch=caller hl_run start 5 feat/5-x
+    expect_rc 3
+    [[ "$hl_err" == "home-launch: left to the caller" ]] || fail "single-host stderr: $hl_err"
+    no_calls
+}
+
+t_caller_launch_does_not_touch_status_or_ping() {
+    hp_three callersp
+    hp_answer ua@ha status "serve: codeo-5 running"
+    hl_launch=caller hp_run status 5
+    expect_rc 0
+    [[ "$hl_out" == *"a: serve: codeo-5 running"* ]] || fail "status: $hl_out"
+    hp_answer ua@ha ping "serve: ok"
+    hl_launch=caller hp_run ping
+    expect_rc 0
+    [[ "$hl_out" == *"a: serve: ok"* ]] || fail "ping: $hl_out"
+    hl_setup callersp1
+    echo "serve: codeo-5 missing" >"$hl_dir/ssh_out"
+    hl_launch=caller hl_run status 5
+    expect_rc 0
+    [[ "$hl_out" == *"serve: codeo-5 missing"* ]] || fail "single status: $hl_out"
+}
+
+t_other_launch_values_change_nothing() {
+    local v
+    for v in x "" ; do
+        hl_setup "otherl-${v:-unset}"
+        echo "serve: started codeo-5" >"$hl_dir/ssh_out"
+        hl_launch=$v hl_run start 5 feat/5-x
+        expect_rc 0
+        [[ -s "$hl_dir/calls" ]] || fail "'$v': start did not reach ssh"
+    done
+    hp_three otherp
+    hl_launch=x hp_run start 5 feat/5-x
+    expect_rc 0
+    [[ "$(hp_starts)" == "ua@ha " ]] || fail "pool starts: $(hp_starts)"
+}
+
+t_caller_launch_still_validates_words() {
+    hl_setup callerv
+    hl_launch=caller hl_run start 0 b
+    expect_rc 1
+    [[ "$hl_err" == "home-launch: refused: "* ]] || fail "stderr: $hl_err"
+    hl_launch=caller hl_run start 5 "a..b"
+    expect_rc 1
+    no_calls
+}
+
+t_single_host_start_names_the_host() {
+    hl_setup namehost
+    printf 'user=eng\nhost=build1\nport=2222\n' >"$hl_dir/serve/client.conf"
+    printf 'building\nserve: started codeo-5\n' >"$hl_dir/ssh_out"
+    hl_run start 5 feat/5-x
+    expect_rc 0
+    [[ "$hl_out" == *"serve: started codeo-5"$'\n'"home-launch: started on build1" ]] || fail "stdout: $hl_out"
+    hl_setup namehost2
+    echo "serve: codeo-5 missing" >"$hl_dir/ssh_out"
+    hl_run status 5
+    [[ "$hl_out" != *"started on"* ]] || fail "status named a host: $hl_out"
+}
+
 cases=(
     t_stub_logs_a_call
     t_no_config_falls_back
@@ -705,6 +774,11 @@ cases=(
     t_a_bad_timeout_value_means_20
     t_bounded_never_runs_the_callers_exit_trap
     t_the_straggler_check_ignores_sleeps_it_did_not_start
+    t_caller_launch_leaves_start_to_the_caller
+    t_caller_launch_does_not_touch_status_or_ping
+    t_other_launch_values_change_nothing
+    t_caller_launch_still_validates_words
+    t_single_host_start_names_the_host
 )
 for current in "${cases[@]}"; do
     "$current"

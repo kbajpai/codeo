@@ -32,7 +32,7 @@ system_mirror "$mirror"
 cm_sys_shared="$scratch/sys-shared"
 mkdir -p "$cm_sys_shared"
 for cm_t in bash env cat grep sed sort cut head tail tr wc mkdir mv cp rm chmod mktemp readlink \
-    dirname basename ls sleep date find id flock cmp jq sha256sum awk; do
+    dirname basename ls sleep date find id flock cmp jq sha256sum awk tee; do
     # A fixed list of plain tools, never a host-only sbx, docker or code, so the mirror's copy is the same one.
     cm_p=$(PATH="$mirror" command -v "$cm_t" 2>/dev/null) || continue
     ln -sf "$cm_p" "$cm_sys_shared/$cm_t"
@@ -569,6 +569,32 @@ exit 0
 STUB
     CODEO_HOME_CLONE="$cm_dir/clone"
     CODEO_ROOT="$cm_dir/plug"
+}
+
+# done_container_setup <name>: done_setup's stubs without CODEO_HOME_CLONE, for a host whose home is the container.
+# docker ps -a lists codeo-alice-5 and codeo-alice-home (file psnames; a case rewrites it); the home's
+# codeo-container.sh logs "codeo-container.sh <args> pwd=<cwd>" and, for "exec home <cmd...>", runs the command in
+# $d/clone, so the plugin-root stubs answer as they do in clone mode.
+done_container_setup() {
+    done_setup "$1"
+    done_container_stubs
+}
+
+# done_container_stubs: turn a done_setup host into one whose home is the container (the part done_container_setup adds).
+done_container_stubs() {
+    unset CODEO_HOME_CLONE
+    printf 'codeo-alice-5\ncodeo-alice-home\n' >"$cm_dir/psnames"
+    cat >"$cm_home/codeo-container.sh" <<'STUB'
+#!/bin/bash
+d=${PWD%/home} # run as: bash codeo-container.sh, from the home
+echo "${0##*/} $* pwd=$(pwd)" >>"$d/calls"
+if [[ "${1-}" == exec && "${2-}" == home ]]; then
+    shift 2
+    cd "$d/clone" && exec "$@"
+fi
+exit "$(cat "$d/status" 2>/dev/null || echo 0)"
+STUB
+    chmod +x "$cm_home/codeo-container.sh"
 }
 
 # done_run <args...>: cm_run with the clone and plugin root, then forget them.

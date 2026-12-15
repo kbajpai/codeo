@@ -414,6 +414,48 @@ case_serve_roles_sentence_is_the_same_everywhere() {
     done
 }
 
+case_single_home_wording() {
+    h_setup
+    local page
+    h_run "$script" help go
+    page=$h_out
+    grep -qF 'home container' <<<"$page" || fail "help go does not name the home container"
+    grep -qF 'host:' <<<"$page" || fail "help go does not name the host: line"
+    grep -qF 'Ready' <<<"$page" || fail "help go does not name Ready"
+    page=$(tr -s ' \n' '  ' <<<"$page")
+    grep -qF 'Ready on the board when a board is configured' <<<"$page" || fail "help go does not say Ready only when a board is configured"
+    ! grep -qF 'Backlog' <<<"$page" || fail "help go names Backlog"
+    grep -qF 'when a board is configured' "$repo/templates/containers/.devcontainer/codeo.1" || fail "man page does not say Ready only when a board is configured"
+    local man
+    man=$(sed -e 's/\\f[BIRP]//g' -e 's/\\-/-/g' "$repo/templates/containers/.devcontainer/codeo.1" | tr -s ' \n' '  ')
+    local go_needles=(
+        'leases and the container start also run in the home'
+        "host: line, the pool host's name, the address a single-host service answers on, or local"
+        'codeo issue refuses (a second container here could duplicate the one on that host)'
+        'codeo serve remove'
+    )
+    local needle
+    for needle in "${go_needles[@]}"; do
+        grep -qF -- "$needle" <<<"$page" || fail "help go lacks: $needle"
+        grep -qF -- "$needle" <<<"$man" || fail "man page go lacks: $needle"
+    done
+    h_run "$script" help done
+    grep -qF 'home container' <<<"$h_out" || fail "help done does not name the home container"
+    page=$(tr -s ' \n' '  ' <<<"$h_out")
+    needle='the current directory when it is a home checkout and there is no home container'
+    grep -qF -- "$needle" <<<"$page" || fail "help done lacks: $needle"
+    grep -qF -- "$needle" <<<"$man" || fail "man page done lacks: $needle"
+    h_run "$script" help issue
+    grep -qF 'pool' <<<"$h_out" || fail "help issue does not name the pool"
+    page=$(tr -s ' \n' '  ' <<<"$h_out")
+    needle='refuses when a pool host holds the container or did not answer'
+    grep -qF -- "$needle" <<<"$page" || fail "help issue lacks: $needle"
+    grep -qF -- "$needle" <<<"$man" || fail "man page issue lacks: $needle"
+    h_run "$script" help
+    grep -qF 'the explicit fallback home checkout; without it go and done use the home container' <<<"$h_out" ||
+        fail "overview lists CODEO_HOME_CLONE with the old wording"
+}
+
 cases=(
     case_serve_names_who_runs_the_pool_verbs
     case_overview_forms_agree
@@ -442,6 +484,7 @@ cases=(
     case_command_help_needs_nothing
     case_serve_login_sentence_is_the_same_everywhere
     case_serve_roles_sentence_is_the_same_everywhere
+    case_single_home_wording
 )
 for case_name in "${cases[@]}"; do
     "$case_name"

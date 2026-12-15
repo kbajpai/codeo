@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 37
+# codeo-template: 38
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -44,6 +44,7 @@ usage() {
         echo '       codeo-container.sh issue <N> <branch> [--rebuild] [--yes] [--override <words>]'
         echo '       codeo-container.sh shell home|<N> [--override <words>]'
         echo '       codeo-container.sh open home|<N> [--override <words>]'
+        echo '       codeo-container.sh exec home <command> [<arg>...]'
         echo "Try 'codeo-container.sh --help' for more information."
     } >&2
     exit 2
@@ -60,6 +61,7 @@ SYNOPSIS
   codeo-container.sh issue <N> <branch> [--rebuild] [--yes] [--override <words>]
   codeo-container.sh shell home|<N> [--override <words>]
   codeo-container.sh open home|<N> [--override <words>]
+  codeo-container.sh exec home <command> [<arg>...]
 
 DESCRIPTION
   Build the dev container image from the repository's .devcontainer/, run the container with the
@@ -75,6 +77,9 @@ DESCRIPTION
     shell   open a login shell in your home container or in @CODENAME@-<owner>-<N>, starting it when stopped
     open    start VS Code attached to that container at its clone folder (CODEO_CODE names the CLI; in an
             SSH session CODEO_SSH_HOST names the host for VS Code), starting the container when stopped
+    exec    run a command, without a terminal, in your home container's clone, starting it when stopped, and exit
+            with its status; every word after home goes to the command as it is. It is how codeo go and codeo
+            done run the project's scripts in the home container
 
   -h or --help among a command's arguments, before any --, prints this help; after a --, an
   argument that begins with - is a usage error. A bad or missing argument, or an unknown command,
@@ -905,7 +910,7 @@ ready_container() {
     [[ "$resolved_state" != missing ]] || die "no container $ready_name: create it with '$create'"
     owner_gate "$ready_name"
     commit_override "$suffix"
-    if [[ "$resolved_state" == stopped ]]; then docker start "$ready_name"; fi
+    if [[ "$resolved_state" == stopped ]]; then docker start "$ready_name" >&2; fi
     ensure_record "$ready_name" "@CODENAME@-dev:$ready_name" 0
 }
 
@@ -919,6 +924,16 @@ cmd_shell() {
     if [ -t 0 ] && [ -t 1 ]; then flags=-it; fi
     # shellcheck disable=SC2086
     exec docker exec $flags -w "/workspaces/$ready_folder" "$ready_name" bash -l
+}
+
+# cmd_exec <args...>: exec home <command> [<arg>...]. Runs the command, without a terminal, in the clone of your home
+# container, starting the container first when it is stopped, and exits with the command's status. Every word after
+# home reaches the command as it is, one that begins with - included.
+cmd_exec() {
+    [[ $# -ge 2 && "$1" == home ]] || usage
+    ready_container home
+    shift
+    exec docker exec -i -w "/workspaces/$ready_folder" "$ready_name" "$@"
 }
 
 # hex_of <string>: the lowercase hex of the string's bytes.
@@ -989,6 +1004,7 @@ main() {
             help_text
             return 0
             ;;
+        exec) cmd_exec "$@" ;;
         home | issue | shell | open) ;;
         *) usage ;;
     esac
