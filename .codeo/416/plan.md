@@ -1,0 +1,95 @@
+# Issue #416 — plan
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/416 |
+| Branch | `feat/416-improve-codeo-meta-pool-role` |
+| Updated | 2026-12-15 |
+
+## Where this stands
+
+Round 1. The code is read (`scripts/meta.sh`, `.devcontainer/codeo-host.sh`, `skills/meta/SKILL.md`, the record writers in `codeo-container.sh`, `codeo-sandbox.sh` and `devcontainer-start.sh`, `machine_role` in `codeo-pool.sh`, `role.sh`, `image-check.sh`, the four test files). Three choices change what the plan's tasks say, and they are Q1-Q3 below; the two left open at intake are Q1 and Q2. Nothing is drafted until they are answered. The calls the plan makes on its own are listed under `## Notes`, so they can be corrected in the same round.
+
+## Questions
+
+### Q1 — Does `/codeo:meta` move to `model: haiku`, with the closing block written into the skill?
+
+**Why it matters:** left open at intake. Today the skill runs on `sonnet` and must read `docs/handoff.md` (about 770 lines) to print a closing block whose next goal is "nothing further". #417 settled the same question for `/codeo:doctor` (its Q2, option (a)) and said `/codeo:meta` should be aligned with it. The answer decides the skill's text, the model line `tests/meta-skill.test.sh` pins (`model: sonnet`, and the `Read tool` line), and whether `tests/closing-block.test.sh` gains `meta` beside `doctor` in its "writes the block out itself" checks.
+**Options:**
+- **(a) `haiku`; the block's three labels written in the skill with meta's fixed next goal; `docs/handoff.md → Closing block` stays as a pointer that is "not to be read" (recommended).** The same form `skills/doctor/SKILL.md` has now. The skill only relays the script's output, so nothing needs the larger model. `tests/meta-skill.test.sh` pins `model: haiku` and the absence of `Read the template`; `tests/closing-block.test.sh` checks meta's labels as it checks doctor's.
+- **(b) Stay on `sonnet`, block inlined as in (a).** Removes the large read and keeps the model; costs more per run for a relay job, and the two relay skills then differ for no stated reason.
+
+**Answer:**
+
+### Q2 — Is the live context a second table under the host snapshot, or more rows in the one table?
+
+**Why it matters:** left open at intake. The live facts (cgroup memory and CPU limit when capped, checkout role, issue and branch, `codeo` version, image freshness, the record's age) are read when the command runs; the host facts are a snapshot from creation. The answer decides the output's shape, every row assertion in `tests/meta.test.sh`, the `Fact | Value | Likely stale` sentence `tests/meta-skill.test.sh` and `docs/skills.md` pin ("a table of thirteen rows"), and whether the `Likely stale` column has to be explained for rows that cannot be stale.
+**Options:**
+- **(a) Two tables (recommended).** The host snapshot keeps its heading and its `Fact | Value | Likely stale` table, with `Pool role` and `Pool host` added after `Host name` (fifteen rows). Below it, a second heading, `This container, now` (`This sandbox, now` for a sandbox), over a two-column `Fact | Value` table of the live facts. The closing note stays under the snapshot table, so "a snapshot, not a live reading" sits beside the table it describes. A reader can tell at a glance which facts are old.
+- **(b) One table.** The live facts are appended as rows with an empty `Likely stale` cell. Shorter output; the closing note then has to say which rows are live, and a row such as `Memory | 31 GiB` (host, at creation) sits a few lines from `Memory limit | 8 GiB` (container, now) with nothing but the wording to tell them apart.
+
+A sketch of (a) inside an issue container on a pool worker:
+
+```
+Host that created this container
+
+| Fact | Value | Likely stale |
+|---|---|---|
+| Captured | 2026-12-12T09:14:03Z (3 days ago) | |
+| Created by | the codeo host command | |
+| Container | codeo-kbajpai-416 | |
+| Image | codeo:e10ce4b | |
+| Host name | buildbox | |
+| Pool role | worker | |
+| Pool host | buildbox-2 | |
+| Host user | kbajpai | |
+| Host OS | Ubuntu 24.04.1 LTS | ⚠️ |
+| … | | |
+| Wi-Fi | none | |
+
+This is a snapshot taken when the container was created, not a live reading; ⚠️ marks the facts most likely to have changed since.
+
+This container, now
+
+| Fact | Value |
+|---|---|
+| Memory limit | 8 GiB |
+| Checkout | issue #416 on feat/416-improve-codeo-meta-pool-role |
+| codeo | 1.1.1 |
+| Image | built from this clone's Dockerfile |
+```
+
+**Answer:**
+
+### Q3 — On a host checkout, what does `scripts/meta.sh` print?
+
+**Why it matters:** the criterion asks for "useful local host/checkout info rather than only a dead-end `No host record` message" and does not say which facts. The answer decides whether `meta.sh` gains a live-host path at all, where its facts come from, and one or two tasks with their tests. A container or sandbox missing its record keeps today's recovery hint in every option; that part is fixed by the criterion.
+**Options:**
+- **(a) The same two tables, read live (recommended).** Heading `This host, now (no container or sandbox)`. The host table is the output of `.devcontainer/codeo-host.sh capture`, which ships beside `scripts/` in the plugin, run by `meta.sh` with a new `--source host` and rendered by the same code that renders a record: name, pool role and host, user, OS, architecture, CPUs, memory, engine, LAN IP, Wi-Fi, with no `Likely stale` marks since nothing is stale. Under it the same live table as Q2 minus the container rows: checkout role, issue and branch, `codeo` version. One line first says there is no host record because this is not a container or sandbox. No fact is probed twice in two scripts. When `codeo-host.sh` is not beside the plugin's scripts, the host table is left out and the checkout table still prints.
+- **(b) Checkout facts only.** One line saying this is a host checkout, then the live table (checkout role, issue and branch, `codeo` version). No machine facts: `meta.sh` stays a pure reader and never runs another script for them. Smaller change; "which machine is this" goes unanswered on the host, where the engineer can already see it.
+- **(c) (a), but `meta.sh` probes the host facts itself.** No dependency on `codeo-host.sh`; duplicates its OS, memory, LAN and Wi-Fi probes in a second script that has to be kept in step.
+
+In (a) the LAN IP and Wi-Fi name are read by local commands only, as at capture; no network call is made and the public address is never read, so the issue's out-of-scope line holds.
+
+**Answer:**
+
+## Notes
+
+Calls the plan makes unless an answer above or a note here says otherwise:
+
+- **Pool facts in the record.** `codeo-host.sh capture` writes two new keys, `pool_role` and `pool_name`, read from `serve.conf` under `${CODEO_SERVE_HOME:-${CODEO_HOME:-$HOME/codeo}}` with a line loop (never sourced), by the same first-match rule as `machine_role` in `codeo-pool.sh` and `codeo-serve.sh` (a third copy, marked "keep in step", because `codeo-host.sh` must stand alone on a bare host). A host with no `serve.conf` writes `pool_role=none`; `meta.sh` shows `none` for it and `unknown: not recorded` for a record written before the keys existed. Both rows are unmarked.
+- **`none` as a clean value.** A wired Linux host with no wireless interface (no `/sys/class/net/*/wireless`, seam `CODEO_SYS_NET`) records `wifi=none`, without running `iwgetid` or `nmcli`. `meta.sh` prints ⚠️ only on a stale-prone row whose value is neither `none` nor `unknown: …`.
+- **Sandbox wording.** `source=sandbox` says "this sandbox" in the heading, the late-record note and the footer; every other source keeps "this container".
+- **Live facts and their sources.** Memory limit from cgroup v2 `memory.max` (v1 `memory.limit_in_bytes`), shown only when capped; CPU limit from `cpu.max` likewise. Checkout role from the clone's own `.devcontainer/scripts/role.sh` when the working directory is in a repository that has it, else branch alone from `git`. `codeo` version from `.claude-plugin/plugin.json` beside the script. Image freshness from the clone's `image-check.sh` when present. A fact with no source here is left out, not printed as unknown. The record's age is appended to `Captured`.
+- **`--help`.** `meta.sh -h` and `--help` print a help text in the NAME / SYNOPSIS form the host scripts use and exit 0; `scripts/meta.sh` joins `tests/script-help.test.sh`. Any other argument beginning with `-` is a usage error, exit 2; the record path stays the one positional argument.
+- **ShellCheck.** `scripts/meta.sh:41` (SC1007) becomes one assignment per variable.
+- **One pull request**, no split: the record's new keys and their display are not useful apart.
+- **Other workflows in flight** (`inflight.sh --except 416`, 2026-12-15): #359, #402 and #420 are all at `init` with no footprint and no changed paths yet, so there is nothing to compare; the check runs again on the written footprint at the hand-off. #402 (install the `codeo` host command and its man page) is the one most likely to touch `.devcontainer/` beside this change.
+
+## Outcome
+
+_Pending — written at the hand-off._
+
+## Log
+
+- 2026-12-15 — Q1-Q3 raised · cost: codeo 1.1.1 · 1m · fable-5-2 94k in + 842k cached / 5k out · time: model 0m56s · tools 0m12s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m08s · on linux-x86_64
