@@ -18,7 +18,7 @@ self=$(basename "${BASH_SOURCE[0]}")
 # only=hard. Quoted strings and comments are blanked before the test.
 # Limits: `|&`, `| command grep -q`, `| sudo grep -q` and `xargs`/`egrep`/`fgrep` consumers are missed;
 # `grep -e -q x` is flagged although -q is the pattern; lines inside a multi-line quoted string or a heredoc
-# body are read as code, so they can be flagged; an unmatched quote hides a later consumer. Consumers that exit
+# body are read as code, so they can be flagged; an unmatched quote hides a later consumer, and an awk or sed program that spans several lines is not read. Consumers that exit
 # early without -q (`head`, `grep -m`) are not covered.
 # `awk -f`/`sed -f` programs are not read; a quoted string with the word `exit` anywhere outside a one-level `END {
 # … }` block flags an `awk` consumer (`BEGIN { exit }` and `-v x=exit` included); `sed` with a delimiter other than

@@ -487,7 +487,7 @@ grep -qF '23 written' "$readme" docs/setting-up.md && fail quick-start "README.m
 # hits.awk joins a line ending in a single | with the next, blanks quoted strings and comments.
 # Limits: `|&`, `| command grep -q`, `| sudo grep -q` and `xargs`/`egrep`/`fgrep` consumers are missed;
 # `grep -e -q x` is flagged although -q is the pattern; lines inside a multi-line quoted string or a heredoc
-# body are read as code, so they can be flagged; an unmatched quote hides a later consumer.
+# body are read as code, so they can be flagged; an unmatched quote hides a later consumer, and an awk or sed program that spans several lines is not read.
 # `awk -f`/`sed -f` programs are not read; a quoted string with the word `exit` anywhere outside a one-level `END {
 # … }` block flags an `awk` consumer (`BEGIN { exit }` and `-v x=exit` included); `sed` with a delimiter other than
 # `/` in `s` or `y` is read as code; a `}` nested inside an `END` block can leave an `exit` visible.
