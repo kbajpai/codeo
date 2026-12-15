@@ -65,6 +65,8 @@ install: done - codeo command v1.0.14
 
 Run it again at the same release and it exits 0 and no file's modification time moves. It prints the release line, the skip note (without `claude`), the two `PATH` lines while `~/.local/bin` is still not on `PATH`, and then `install: nothing changed - codeo command v1.0.14` (with the plugins, `install: nothing changed - codeo command v1.0.14, codeo v1.0.14, user scope, superpowers 7.0.2`).
 
+The transcripts on this page show a release that publishes every file. A release that lacks `codeo-serve.sh`, `codeo-pool.sh` or `codeo.1` prints `install: <file> is not in <tag>; skipped` for each one it lacks and installs the rest, and a release that publishes no `SHA256SUMS` prints the note described below.
+
 <details>
 <summary>What the plugin half prints (the whole output of a `--plugin-only` run)</summary>
 

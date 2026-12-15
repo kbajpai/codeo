@@ -1779,6 +1779,7 @@ scenario_lines() {
         cli-missing-tools) in_mode=''; in_release v1.0.14; in_hide jq; in_run ;;
         cli-git-home) in_mode=''; in_release v1.0.14; mkdir -p "$in_dir/home/codeo/.git"; in_run --cli-only ;;
         cli-nosums) in_mode=''; in_release v1.0.14 --no-sums; in_run --cli-only ;;
+        cli-old-release) in_mode=''; in_release v1.0.14 --omit .devcontainer/codeo-serve.sh --no-sums; in_run --cli-only ;;
         *) fail "unknown scenario $n" ;;
     esac
     { printf '%s\n' "$in_out"; printf '%s\n' "$in_err"; } | grep -E '^install: ' | sed "s#$in_dir/home#/home/you#g" || true
@@ -1802,7 +1803,7 @@ t_readme_install_blocks_match_the_script() {
         # the host command transcript of a plain run on a host without claude
         cli-noclaude)
     local -a fail_names=(replace-add-fails replace-add-fails-with-drops project-replace-user-install-fails project-replace-project-install-fails)
-    local -a cli_names=(cli-all-fresh cli-noclaude cli-noclaude-rerun cli-all-rerun cli-missing-tools cli-git-home cli-nosums)
+    local -a cli_names=(cli-all-fresh cli-noclaude cli-noclaude-rerun cli-all-rerun cli-missing-tools cli-git-home cli-nosums cli-old-release)
     local -a got_blocks=()
     for s in "${cli_names[@]}"; do
         all+="$(scenario_lines "$s")"$'\n'
@@ -1853,6 +1854,7 @@ t_installing_transcript_lists_files_in_install_order() {
     in_hide claude
     in_run
     [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ -z $in_err ]] || fail "stderr is not empty, so the transcript omits lines: $in_err"
     local want got
     want=$(printf '%s\n' "$in_out" | grep -E '^install: ' \
         | sed "s#$in_dir/home#/home/you#")
