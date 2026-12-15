@@ -497,6 +497,6 @@ end=${CODEO_CLOCK_NOW:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}
 # main one, and the subagents' lines go in separately as $sub, for the token rows alone.
 shopt -s nullglob
 subagents=("${transcript%.jsonl}"/subagents/*.jsonl)
-jq -s -f "$(dirname "${BASH_SOURCE[0]}")/../lib/clock.jq" \
+jq -s -L "$(dirname "${BASH_SOURCE[0]}")/../lib" -f "$(dirname "${BASH_SOURCE[0]}")/../lib/clock.jq" \
     --arg skill "$skill" --arg since "$since" --arg end "$end" \
     --slurpfile sub <(cat /dev/null ${subagents[@]+"${subagents[@]}"}) "$transcript"

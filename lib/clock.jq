@@ -28,17 +28,7 @@
 # Time arithmetic is jq's fromdateiso8601 on timestamps stripped of fractional seconds (Z or a +HH:MM offset), never
 # date(1); every comparison is on epoch seconds. A time that is not ISO-8601 stops with a message naming it.
 
-def epoch:
-    . as $in
-    | sub("\\.[0-9]+"; "")
-    | if test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(Z|[+-][0-9]{2}:?[0-9]{2})$") | not
-      then error("not an ISO-8601 time: \($in)")
-      else capture("^(?<b>.{19})(?<o>.*)$")
-           | (.b + "Z" | fromdateiso8601)
-             - (if .o == "Z" then 0
-                else ((.o[0:1] | if . == "-" then -1 else 1 end)
-                      * ((.o[1:3] | tonumber) * 3600 + (.o | gsub(":"; "") | .[3:5] | tonumber) * 60)) end)
-      end;
+include "epoch";
 def blocks: .message.content | if type == "array" then . else [] end;
 def text_of: .message.content | if type == "string" then . else ([.[]? | .text? // empty] | join(" ")) end;
 def network($c):
