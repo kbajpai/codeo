@@ -11,3 +11,5 @@ produce | awk 'END { exit !f }'
 produce | sed 's/q/x/'
 awk '{ exit }' file
 produce | awk '{ print }'
+produce | sed 'a q'
+produce | sed '1i q'

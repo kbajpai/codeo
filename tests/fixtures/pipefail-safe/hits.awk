@@ -13,12 +13,14 @@
 # `grep -e -q x` is flagged although -q is the pattern; lines inside a multi-line quoted string or a heredoc
 # body are read as code, so they can be flagged; an unmatched quote hides a later consumer, and an awk or sed program that spans several lines is not read.
 # `awk -f`/`sed -f` programs are not read; a quoted string with the word `exit` anywhere outside a one-level
-# `END { … }` block flags an `awk` consumer (`BEGIN { exit }` and `-v x=exit` included); `sed` with a delimiter other
-# than `/` in `s` or `y` is read as code; a `}` nested inside an `END` block can leave an `exit` visible.
+# `END { … }` block that stands alone (not the tail of an identifier) flags an `awk` consumer (`BEGIN { exit }` and `-v x=exit` included); `sed` with a delimiter other
+# than `/` in `s` or `y` is read as code; the text of a sed `a`, `i` or `c` command is left out of the `q` test; a `}` nested inside an `END` block can leave an `exit` visible.
 function marks(body,    b) {
-    if (body ~ /exit/) { b = body; gsub(/END[ \t]*\{[^}]*\}/, "", b); if (b ~ /exit/) return " AWKEXIT_ " }
+    b = " " body
+    if (b ~ /exit/) { gsub(/[^A-Za-z0-9_]END[ \t]*\{[^}]*\}/, " ", b); if (b ~ /exit/) return " AWKEXIT_ " }
     b = body
     gsub(/s\/[^\/]*\/[^\/]*\/[a-zA-Z]*/, "", b); gsub(/y\/[^\/]*\/[^\/]*\//, "", b); gsub(/\/[^\/]*\//, "", b)
+    gsub(/(^|[;{}0-9$,[:space:]])[aic]([ \t\\].*)?$/, "", b)
     if (b ~ /(^|[^A-Za-z0-9_])[0-9$]*[qQ][0-9]*[ \t]*(;|}|$)/) return " SEDQ_ "
     return " "
 }

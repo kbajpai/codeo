@@ -21,15 +21,15 @@ self=$(basename "${BASH_SOURCE[0]}")
 # body are read as code, so they can be flagged; an unmatched quote hides a later consumer, and an awk or sed program that spans several lines is not read. Consumers that exit
 # early without -q (`head`, `grep -m`) are not covered.
 # `awk -f`/`sed -f` programs are not read; a quoted string with the word `exit` anywhere outside a one-level `END {
-# … }` block flags an `awk` consumer (`BEGIN { exit }` and `-v x=exit` included); `sed` with a delimiter other than
-# `/` in `s` or `y` is read as code; a `}` nested inside an `END` block can leave an `exit` visible.
+# … }` block that stands alone (not the tail of an identifier) flags an `awk` consumer (`BEGIN { exit }` and `-v x=exit` included); `sed` with a delimiter other than
+# `/` in `s` or `y` is read as code; the text of a sed `a`, `i` or `c` command is left out of the `q` test; a `}` nested inside an `END` block can leave an `exit` visible.
 pipefail_hits() {
     awk -v only=hard -f "$repo/tests/fixtures/pipefail-safe/hits.awk" "$1"
 }
 
 out=""
 
-# The self-check: the sample below must flag exactly the eleven statements that pipe into a quiet grep, an awk with exit or a sed with q.
+# The self-check: the sample below must flag exactly the twelve statements that pipe into a quiet grep, an awk with exit or a sed with q.
 sample=$(mktemp)
 trap 'rm -f "$sample"' EXIT
 cat >"$sample" <<'SAMPLE'
@@ -51,6 +51,7 @@ p | head -1
 p | grep -m1 x
 p | awk '{ exit }'
 p | awk -F: '$1=="x" {print; exit}'
+p | awk -v APPEND=1 'APPEND { print; exit }'
 p | sed -n 3q
 p | sed '/x/q'
 p | sed -n '/x/{p;q}'
@@ -61,15 +62,19 @@ p | awk '/a|b/ { print }'
 p | sed 's/q/x/'
 p | sed 'y/q/x/'
 p | sed -n '/q/p'
+p | sed 'a q'
+p | sed '1i q'
+p | sed '$a q'
+p | sed '/x/c q'
 awk '{ exit }' file
 SAMPLE
-expected=$'p | grep -q x\np | grep -F -q x\np | grep -qF -- x\np | grep --quiet x\np |\np | awk \'{ exit }\'\np | awk -F: \'$1=="x" {print; exit}\'\np | sed -n 3q\np | sed \'/x/q\'\np | sed -n \'/x/{p;q}\'\np |'
+expected=$'p | grep -q x\np | grep -F -q x\np | grep -qF -- x\np | grep --quiet x\np |\np | awk \'{ exit }\'\np | awk -F: \'$1=="x" {print; exit}\'\np | awk -v APPEND=1 \'APPEND { print; exit }\'\np | sed -n 3q\np | sed \'/x/q\'\np | sed -n \'/x/{p;q}\'\np |'
 flagged=$(pipefail_hits "$sample" | sed 's/^[0-9]*://')
 if [[ "$flagged" != "$expected" ]]; then
     out+="FAIL self-check: the sample is flagged as:"$'\n'"$flagged"$'\n'
 fi
 
-for pair in flagged.sh:7 clean.sh:0; do
+for pair in flagged.sh:8 clean.sh:0; do
     fx=${pair%%:*}
     want=${pair##*:}
     got=$(pipefail_hits "$repo/tests/fixtures/pipefail-safe/$fx" | wc -l | tr -d ' ')
