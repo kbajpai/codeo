@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 done: F1 and F2 from `qc.md` round 1 are fixed, with F3-F7 beside them. Task 8 (the engineer's Docker builds on their host) is still not run. The next step is `/codeo:qc`, round 2, with a clean whole-suite run.
+Round 3 done: F9 (a check whose exit status is thrown away) is fixed with F10-F13. Task 8 (the engineer's Docker builds on their host) is still not run. The next step is `/codeo:qc`, round 3, with a clean whole-suite run.
 
 ## Questions
 
@@ -58,7 +58,27 @@ None.
 
 **Deviations from the plan.** (1) The two fixes were made directly in this session rather than through task dispatch: they are two small edits to one function and one test helper, and the engineer's Q1 answer amends plan Q5 rule 2 (the first command after a download must be its check) without changing the plan's tasks. (2) F3-F7 were done in this round, not left for triage. (3) Task 8 is still the engineer's, with the commands in round 1.
 
+### Round 3 — 2026-12-15
+
+(send-back from qc.md round 2)
+
+| | |
+|---|---|
+| Commits | `7a1ba79` |
+| Build | `true` (the `shell` suite's build): exit 0. Not graded here: the suites, criteria and review are `/codeo:qc`'s |
+
+**Findings checked against the code.** F9 reproduced here before any change: `... | sha256sum -c - & chmod +x /a` and `... && ! sha256sum -c /a.sha && chmod +x /a` both exit 0 on a scratch copy, as do a trailing `| tee` and a `;`; it stands under the engineer's answer to Q3. F10-F13 are true as written.
+
+**Built.** F9: in `check_run`, a `sha256sum` or `sha512sum` check followed by `|` or `&`, or by a `;` that does not close a group (`; }`, `; )`, `; fi`, `; done`), or negated by a leading `!`, faults with `a check is followed by <sep>, which cannot fail the build` (`a check is negated by !` for `!`); `||` after any check still faults. A `gpg --show-keys` whose output is piped on is exempt, because the shipped `gh` RUN pipes it by design. A lone `&` now cuts a stage (not `>&`, `<&` or `&>`). `cannot_fail` in `tests/image-verify.test.sh` refuses the same after either Claude check, and a `!` before it. F10: the header says `gpg --show-keys` counts as a check but verifies nothing by itself. F11: `run_re` accepts a backslash before `curl` or `wget`; `check_add` refuses `git://`, `ssh://` and `user@host:` sources like `http(s)://`; the header names `COPY --from=<image>` without a digest as unread. F12: `sha256sum --check` counts as a check; a check inside `if`, `while` or `until`, and a download piped through `tee file` before its check, stay refused and the header says so (accepting `if sha256sum -c x; then :; fi` would reopen the hole). F13: `uses the download before it is checked` prints once per download. New fixtures: `check_refuses_a_check_whose_status_is_thrown_away` (six forms), `check_accepts_a_check_that_ends_a_group_or_is_spelled_check` (four), `check_refuses_a_backslash_curl_and_a_git_add`, `check_prints_one_line_for_a_download_used_before_its_check`; new mutants `first_pipe_cat`, `second_semicolon_true`, `first_background`, `first_negated`, shown to pass in all three Dockerfiles when the guard is removed.
+
+**Documentation changed.** `changelog.d/391.md` (the refusals bullet). The `tools/pins.sh` header states the rules and the blind spots. No page under `docs/` describes `pins.sh check`'s rules, so none moved.
+
+**Checked here.** `bash tests/run.sh pins`, `image-verify` and `template-manifest`: `all cases passed`. `bash tools/pins.sh check`: no output, exit 0. `shellcheck` on `tools/pins.sh`, `tests/pins.test.sh` and `tests/image-verify.test.sh`: clean. The whole `bash tests/run.sh` is `/codeo:qc`'s.
+
+**Deviations from the plan.** (1) The fix was made directly in this session, not through task dispatch: one function, one test helper and fixtures, under Q3's ruling that extends Q2's. (2) F8 stays deferred. (3) `COPY --from=<image>` without a digest is named in the header, not refused: the intake names only `FROM`. (4) Task 8 is still the engineer's, with the commands in round 1.
+
 ## Log
 
 - 2026-12-14 — implemented: Tasks 1-7 (Task 8 left for the engineer's host), 8 commits 5b313b8..802c4af · cost: codeo 1.1.1 · 52m · sonnet-5-5 834k in + 19.4M cached / 124k out · time: model 50m38s · tools 1m47s · network 0m00s · engineer 0m00s · idle 0m00s · wall 52m25s · on linux-x86_64
 - 2026-12-15 — round 2 (send-back from qc.md round 1): F1, F2 fixed, F3-F7 done, 2 commits 995012c..6aed7df · cost: codeo 1.1.1 · 15m · sonnet-5-5 216k in + 4.9M cached / 20k out · time: model 4m10s · tools 10m53s · network 0m00s · engineer 0m00s · idle 0m00s · wall 15m03s · on linux-x86_64
+- 2026-12-15 — round 3 (send-back from qc.md round 2): F9 fixed, F10-F13 done, commit 7a1ba79 · cost: codeo 1.1.1 · 7m · sonnet-5-5 39k in + 3.1M cached / 19k out · time: model 2m07s · tools 4m59s · network 0m00s · engineer 0m00s · idle 0m00s · wall 7m06s · on linux-x86_64
