@@ -21,6 +21,7 @@ Round 1. The code is read (`scripts/review.sh`, `scripts/usage.sh`, `scripts/clo
 - **C — leave cost-only lines out.** No tokens from any line without a time part, as today; `docs/clock.md` says the map's agy tokens are in the Log line but not in the workflow total. Smallest; the total stays short by one map run.
 
 **Answer:**
+Option A (`usage.sh --agy-only` for init's map line; `clock.sh run` counts tokens on cost-only lines only when every row is `agy`). Also update the `clock.sh run` unclocked footnote wording so it doesn't say token-counted agy lines weren't counted, and compare `agy-runs.jsonl` `ts` by epoch seconds in `usage.sh` (matching `lib/clock.jq`).
 
 ### Q2 — May the build send two short prompts to a live agy to settle whether `input_tokens` includes `cache_read_tokens`?
 
@@ -31,6 +32,7 @@ Round 1. The code is read (`scripts/review.sh`, `scripts/usage.sh`, `scripts/clo
 - **C — you run it yourself** and paste agy's JSON from the second run here; the plan then states the finding as fact.
 
 **Answer:**
+Option A (run the two short live prompts during `/codeo:implement` with no repo content, falling back to Option B if `cache_read_tokens` stays 0).
 
 ### Q3 — Where does agy's duration go in the Tokens table?
 
@@ -49,6 +51,7 @@ Round 1. The code is read (`scripts/review.sh`, `scripts/usage.sh`, `scripts/clo
 - **C — a sixth column only when the snapshot has an agy row.**
 
 **Answer:**
+Option A (put run count and duration in the Model label, with proper singular/plural `1 run` / `2 runs` and summing `duration_seconds` floats before rounding).
 
 ## Notes
 
