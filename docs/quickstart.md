@@ -98,7 +98,7 @@ Open a new terminal, and `codeo <Tab>` completes the commands. `codeo` never edi
 
 ## 4. Start the home container
 
-`codeo` downloads its scripts into `~/codeo` the first time it needs them. `codeo home` and `codeo shell home` need no clone of the project on the host, because the home container clones `main` itself:
+The installer in step 3 already put the six scripts in `~/codeo`; `codeo` downloads one only when it is missing. `codeo home` and `codeo shell home` need no clone of the project on the host, because the home container clones `main` itself:
 
 ```bash
 codeo home

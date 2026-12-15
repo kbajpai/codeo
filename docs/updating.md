@@ -4,7 +4,9 @@ This page covers what happens when you run the install command again: an update 
 
 ## Updating
 
-Run the install command again. It moves the host command as well as the plugins; `codeo update` moves the host command and its helpers only. With no `--version` it installs the latest release; if that differs from what you have, it removes the codeo marketplace, which uninstalls codeo at every scope on the machine, adds the marketplace back at the new tag, and installs codeo at the scope you asked for. A plain run installs it for you; a run with `--scope project` installs it for the project:
+Run the install command again, with `--plugin-only` when you want the transcripts below. It moves the host command as well as the plugins; `codeo update` moves the host command and its helpers only. With no `--version` it installs the latest release; if that differs from what you have, it removes the codeo marketplace, which uninstalls codeo at every scope on the machine, adds the marketplace back at the new tag, and installs codeo at the scope you asked for. A plain run installs it for you; a run with `--scope project` installs it for the project:
+
+Every transcript on this page is the plugin half's output, what `install.sh --plugin-only` prints. A plain run prints the same lines, preceded by the host command's `install: wrote <path>` lines for each file that changed (or none when nothing changed), and its `install: done` line begins `codeo command v<ver>, `: `install: done - codeo command v1.0.14, codeo v1.0.14, user scope, superpowers 7.0.2`.
 
 ```
 install: release v1.0.14

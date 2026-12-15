@@ -42,20 +42,23 @@ flowchart TD
   I --> J
 ```
 
-The host command half prints the release, then one line for each file it writes, and its summary joins to the plugin summary:
+The host command half prints the release, then one line for each file it writes, in install order. When `~/.local/bin` is not on `PATH` it prints two lines that say how to add it, and when it wrote the man page or a completion it prints one line pointing at the shell setup; its summary joins to the plugin summary. On a host without `claude`:
 
 ```
-# install: release v1.0.14, then one line per file written
+# install: release v1.0.14 and the note that the plugins were skipped come first
 install: wrote /home/you/.local/bin/codeo
-install: wrote /home/you/.local/share/man/man1/codeo.1
-install: wrote /home/you/.local/share/bash-completion/completions/codeo
-install: wrote /home/you/.local/share/zsh/site-functions/_codeo
 install: wrote /home/you/codeo/codeo-container.sh
 install: wrote /home/you/codeo/codeo-sandbox.sh
 install: wrote /home/you/codeo/codeo-host.sh
 install: wrote /home/you/codeo/codeo-track.sh
 install: wrote /home/you/codeo/codeo-serve.sh
 install: wrote /home/you/codeo/codeo-pool.sh
+install: wrote /home/you/.local/share/man/man1/codeo.1
+install: wrote /home/you/.local/share/bash-completion/completions/codeo
+install: wrote /home/you/.local/share/zsh/site-functions/_codeo
+install: ~/.local/bin is not on your PATH; add this line to your shell profile:
+install: export PATH="$HOME/.local/bin:$PATH"
+install: for man codeo and tab completion, set your shell up once: see docs/quickstart.md#3-install-the-codeo-command
 install: done - codeo command v1.0.14
 ```
 
@@ -90,7 +93,7 @@ install: restart any Claude Code sessions already open to load the plugins
 
 The `codeo` host command opens the containers from a terminal; the [quick start](quickstart.md) walks through installing it from a bare host, and [Installing the `codeo` command](../.devcontainer/README.md#installing-the-codeo-command) has the details.
 
-Run it again and nothing changes:
+Run it again with `--plugin-only` and nothing changes:
 
 ```
 install: release v1.0.14

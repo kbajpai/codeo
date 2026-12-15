@@ -1829,6 +1829,26 @@ t_readme_install_blocks_match_the_script() {
     done < <(readme_install_prose)
 }
 
+# t_installing_transcript_lists_files_in_install_order: the host command transcript in docs/installing.md (the
+# fenced block that holds "install: wrote" lines) has the install lines a fixture run of the default mode on a
+# host without claude prints after its release line and skip note: the same files in the same order, the PATH
+# hint, the shell hint and the summary.
+t_installing_transcript_lists_files_in_install_order() {
+    in_setup doc_order; in_mode=''
+    in_release v1.0.14
+    in_hide claude
+    in_run
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    local want got
+    want=$(printf '%s\n' "$in_out" | grep -E '^install: ' | grep -vE '^install: (release |host Claude plugins skipped)' \
+        | sed "s#$in_dir/home#/home/you#")
+    got=$(awk '/^```/ { if (on) { if (has) { printf "%s", buf; exit } on = 0; has = 0; buf = "" } else { on = 1 } next }
+        on && /^install: / { buf = buf $0 "\n"; if ($0 ~ /^install: wrote /) has = 1 }' "$repo/docs/installing.md")
+    got=${got%$'\n'}
+    [[ -n $got ]] || fail "docs/installing.md has no transcript block with install: wrote lines"
+    [[ $got == "$want" ]] || fail "docs/installing.md transcript differs from a run:"$'\n'"--- doc"$'\n'"$got"$'\n'"--- run"$'\n'"$want"
+}
+
 # t_readme_has_no_offered_again_claim: neither the README nor the CHANGELOG says another project's install
 # is offered again.
 t_readme_has_no_offered_again_claim() {
@@ -2532,6 +2552,7 @@ cases=(
     t_devcontainer_readme_install_uses_installer
     t_readme_names_only_real_options
     t_readme_install_blocks_match_the_script
+    t_installing_transcript_lists_files_in_install_order
     t_readme_has_no_offered_again_claim
     t_readme_names_the_restore_command
     t_readme_restore_blocks_do_not_replace
