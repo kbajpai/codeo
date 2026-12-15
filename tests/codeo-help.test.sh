@@ -431,7 +431,7 @@ case_single_home_wording() {
     local go_needles=(
         'leases and the container start also run in the home'
         "host: line, the pool host's name, the address a single-host service answers on, or local"
-        'a pool host that did not answer stops the local fallback'
+        'codeo issue refuses (a second container here could duplicate the one on that host)'
         'codeo serve remove'
     )
     local needle

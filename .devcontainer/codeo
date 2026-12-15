@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 104
+# codeo-template: 106
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -335,10 +335,10 @@ SYNOPSIS
 DESCRIPTION
   Start a dev container (codeo-<owner>-<N>) or an sbx sandbox for issue N on its branch. Without <branch>
   codeo looks the branch up on origin. Without --container or --sandbox it uses the kind saved by
-  codeo default, container until one is saved. A container is started on this machine: when the issue's
-  container is already on a pool host, codeo issue refuses and names that host; it also
-  refuses when a pool host holds the container or did not answer (a second container here could duplicate the
-  one there; codeo serve remove <name> drops an unreachable host), and on a controller with a pool it prints a note that codeo go starts it on a pool host.
+  codeo default, container until one is saved. A container is started on this machine: codeo issue
+  refuses when a pool host holds the container or did not answer, and names that host (a second container here
+  could duplicate the one there; codeo serve remove <name> drops an unreachable host), and on a controller with
+  a pool it prints a note that codeo go starts it on a pool host.
 
 OPTIONS
   <branch>      the branch to work on, when it cannot be found from the issue number
@@ -559,9 +559,9 @@ DESCRIPTION
   failure adds the run's result text, indented) and the later steps do not run. It ends by printing the
   kind and name (container: codeo-<owner>-<N>), the branch and a host: line, the pool host's name, the
   address a single-host service answers on, or local when the container started here without a service.
-  Without a service, and with no pool, go starts the container on this machine; when a pool host did not
-  answer, a pool host that did not answer stops the local fallback (a second container here could duplicate
-  the one on that host), go stops at the container step, and codeo serve remove <name> drops the host. It runs only on the controller of a pool; a worker refuses it.
+  Without a service and with no pool, go starts the container on this machine. When a pool host did not
+  answer, codeo issue refuses (a second container here could duplicate the one on that host) and go stops at
+  the container step, naming the host and codeo serve remove <name>, which drops it from the pool. It runs only on the controller of a pool; a worker refuses it.
 
 OPTIONS
   --container  start a dev container
@@ -3223,7 +3223,7 @@ A container named \fBcodeo\-\fIN\fR is found only when its owner label is your l
 \fB\-\-rebuild\fR builds the new image before it removes the old container.
 Without \fIbranch\fR codeo looks the branch up on origin.
 Without \fB\-\-container\fR or \fB\-\-sandbox\fR it uses the kind saved by \fBcodeo default\fR, container until one is saved.
-A container starts on this machine: when the issue's container is already on a pool host, the command refuses and names that host; it also refuses when a pool host holds the container or did not answer (a second container here could duplicate the one there; \fBcodeo serve remove\fR \fIname\fR drops an unreachable host), and on a controller with a pool it prints a note that \fBcodeo go\fR starts it on a pool host.
+A container starts on this machine: \fBcodeo issue\fR refuses when a pool host holds the container or did not answer, and names that host (a second container here could duplicate the one there; \fBcodeo serve remove\fR \fIname\fR drops an unreachable host), and on a controller with a pool it prints a note that \fBcodeo go\fR starts it on a pool host.
 .TP
 \fBcodeo shell\fR \fBhome\fR|\fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-override\fR \fIwords\fR]
 Open a shell in the home dev container, or in the container or sandbox of issue \fIN\fR.
@@ -3263,7 +3263,7 @@ The leases and the container start also run in the home.
 The issue's card must be Ready on the board when a board is configured, and nothing else starts it.
 A failed step prints "codeo: go: \fIstep\fR: \fIreason\fR", followed by the run's result text, indented, for init and verify, and the later steps do not run.
 It ends by printing the kind and name, the branch and a \fBhost:\fR line, the pool host's name, the address a single-host service answers on, or \fBlocal\fR when the container started here without a service.
-Without a service, and with no pool, \fBcodeo go\fR starts the container on this machine; a pool host that did not answer stops the local fallback (a second container here could duplicate the one on that host), \fBcodeo go\fR stops at the container step, and \fBcodeo serve remove\fR \fIname\fR drops the host.
+Without a service and with no pool, \fBcodeo go\fR starts the container on this machine. When a pool host did not answer, \fBcodeo issue\fR refuses (a second container here could duplicate the one on that host) and \fBcodeo go\fR stops at the container step, naming the host and \fBcodeo serve remove\fR \fIname\fR, which drops it from the pool.
 It runs only on the controller of a pool; a worker refuses it.
 .TP
 \fBcodeo done\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR]
