@@ -60,6 +60,7 @@ assert_eq "output" 982 "$(jq .[0].output <<<"$out")"
 assert_eq "thinking" 965 "$(jq .[0].thinking <<<"$out")"
 assert_eq "input" 9928 "$(jq .[0].input <<<"$out")"
 assert_eq "total = input + cached + output = total_tokens (cached is 0)" 10910 "$(jq .[0].total <<<"$out")"
+assert_eq "first = the earliest included run's ts" '"2026-01-01T00:30:00Z"' "$(jq -c .[0].first <<<"$out")"
 
 case_desc=cached_split
 repo2="$scratch_root/repo2"
@@ -306,6 +307,116 @@ AGY_STUB_MODE=reply AGY_STUB_REPLY="$scratch_root/reply-m1.json" CLAUDE_CODE_SES
 assert_eq "exit" 0 "$rc"
 assert_eq "recorded" 1 "$(record_lines "$rt")"
 assert_eq "git status and .codeo unchanged" "$before" "$(tree_state "$rt")"
+
+# ---- usage.sh: agy rows after the Claude groups, and --agy-only --------------------------------------------------------
+
+usage_script="$plugin_root/scripts/usage.sh"
+ver=$(jq -r .version "$plugin_root/.claude-plugin/plugin.json")
+stamp="codeo $ver · "
+mkdir -p "$CLAUDE_CONFIG_DIR/projects/p"
+iso() { jq -nr --argjson t "$1" '$t | todate'; }
+asst() { # timestamp id model in out
+    jq -nc --arg t "$1" --arg id "$2" --arg m "$3" --argjson i "$4" --argjson o "$5" \
+        '{type:"assistant",timestamp:$t,message:{id:$id,model:$m,usage:{input_tokens:$i,output_tokens:$o}}}'
+}
+cmd() { jq -nc --arg t "$1" '{type:"user",timestamp:$t,message:{content:"<command-name>/codeo:qc</command-name>"}}'; }
+# transcript <sid>: a /codeo:qc invocation at 01:00 and one sonnet turn at 02:00 on 2026-01-01.
+transcript() {
+    { cmd 2026-01-01T01:00:00Z; asst 2026-01-01T02:00:00Z m1 claude-sonnet-5-5 2000 500; } >"$CLAUDE_CONFIG_DIR/projects/p/$1.jsonl"
+}
+# run_usage <repo> <sid> args...: runs usage.sh from repo; sets uout, uerr, urc.
+run_usage() {
+    local dir=$1 s=$2
+    shift 2
+    urc=0
+    uout=$(cd "$dir" && CLAUDE_CODE_SESSION_ID=$s bash "$usage_script" "$@" 2>"$scratch_root/usage.err") || urc=$?
+    uerr=$(<"$scratch_root/usage.err")
+}
+nomin() { sed -E "s/^(codeo [^ ]+ · )?[0-9]+m/\\1Nm/" <<<"$1"; } # elapsed minutes tick with the clock
+agy_ok='agy 10k in + 0 cached / 982 out (965 thinking, 0m12s, 1 run)'
+claude_ok='sonnet-5-5 2k in + 0 cached / 500 out'
+
+ur=$(run_repo)
+usid=usage-1
+transcript "$usid"
+run_usage "$ur" "$usid" qc
+base=$uout
+assert_eq "baseline exit" 0 "$urc"
+assert_eq "baseline has the Claude group, no agy" 1 "$([[ $base == *"$claude_ok" && $base != *agy* ]] && echo 1 || echo 0)"
+
+case_desc=usage_adds_agy_row
+record "$ur" "$usid" 2026-01-01T02:30:00Z "" 11.817843635 "$ok_usage"
+run_usage "$ur" "$usid" qc
+assert_eq "exit" 0 "$urc"
+assert_eq "the line ends with the agy group" 1 "$([[ $uout == *" · $claude_ok · $agy_ok" ]] && echo 1 || echo 0)"
+assert_eq "the Claude part is unchanged" "$(nomin "$base")" "$(nomin "${uout% · $agy_ok}")"
+assert_eq "opens with the version" "$stamp" "${uout:0:${#stamp}}"
+
+case_desc=usage_no_agy_run_identical
+for variant in before-since other-session other-repo; do
+    vr=$(run_repo)
+    case $variant in
+    before-since) record "$vr" "$usid" 2026-01-01T00:30:00Z "" 1 "$ok_usage" ;;
+    other-session) record "$vr" other-sid 2026-01-01T02:30:00Z "" 1 "$ok_usage" ;;
+    other-repo) record "$(run_repo)" "$usid" 2026-01-01T02:30:00Z "" 1 "$ok_usage" ;;
+    esac
+    run_usage "$vr" "$usid" qc
+    assert_eq "$variant: same line as without a record" "$(nomin "$base")" "$(nomin "$uout")"
+done
+
+case_desc=usage_two_runs_two_labels
+tr=$(run_repo)
+record "$tr" "$usid" 2026-01-01T02:10:00Z gemini-4 61.6 '{"input_tokens":1500,"cache_read_tokens":2500,"output_tokens":40,"thinking_tokens":10}'
+record "$tr" "$usid" 2026-01-01T02:20:00Z "" 2 '{"input_tokens":5,"output_tokens":1}'
+record "$tr" "$usid" 2026-01-01T02:25:00Z "" 3 '{"input_tokens":6,"output_tokens":2}'
+run_usage "$tr" "$usid" qc
+assert_eq "two agy groups, sorted by label, joined by ·" 1 \
+    "$([[ $uout == *" · agy 11 in + 0 cached / 3 out (0 thinking, 0m05s, 2 runs) · agy gemini-4 2k in + 3k cached / 40 out (10 thinking, 1m02s, 1 run)" ]] && echo 1 || echo 0)"
+
+case_desc=usage_elapsed_starts_at_earliest_agy_run
+now=$(date +%s)
+esid=usage-2
+{ cmd "$(iso $((now - 1800)))"; asst "$(iso $((now - 600)))" e1 claude-sonnet-5-5 10 5; } >"$CLAUDE_CONFIG_DIR/projects/p/$esid.jsonl"
+er=$(run_repo)
+record "$er" "$esid" "$(iso $((now - 1200)))" "" 1 '{"input_tokens":1}'
+run_usage "$er" "$esid" qc --since "$(iso $((now - 1800)))"
+assert_eq "elapsed counts from the agy run 20 minutes ago" 1 "$([[ $uout == "$stamp"20m\ ·* ]] && echo 1 || echo 0)"
+
+case_desc=usage_agy_without_claude_entries
+nsid=usage-3
+cmd "$(iso $((now - 1800)))" >"$CLAUDE_CONFIG_DIR/projects/p/$nsid.jsonl"
+nr=$(run_repo)
+record "$nr" "$nsid" "$(iso $((now - 1200)))" "" 3 '{"input_tokens":1,"output_tokens":2}'
+run_usage "$nr" "$nsid" qc
+assert_eq "not 'nothing recorded'" 1 "$([[ $uout == "$stamp"20m\ ·\ agy\ 1\ in\ +\ 0\ cached\ /\ 2\ out\ \(0\ thinking,\ 0m03s,\ 1\ run\) ]] && echo 1 || echo 0)"
+
+case_desc=agy_only_prints_only_agy
+run_usage "$ur" "$usid" qc --agy-only
+assert_eq "ver plus the agy group alone" "${stamp}$agy_ok" "$uout"
+run_usage "$tr" "$usid" qc --agy-only
+assert_eq "two groups joined" \
+    "${stamp}agy 11 in + 0 cached / 3 out (0 thinking, 0m05s, 2 runs) · agy gemini-4 2k in + 3k cached / 40 out (10 thinking, 1m02s, 1 run)" "$uout"
+
+case_desc=agy_only_none
+vr=$(run_repo)
+run_usage "$vr" "$usid" qc --agy-only
+assert_eq "nothing recorded" "${stamp}nothing recorded since 2026-01-01T01:00:00Z" "$uout"
+
+case_desc=agy_only_with_since_either_order
+run_usage "$ur" "$usid" qc --agy-only --since 2026-01-01T00:00:00Z
+assert_eq "agy-only first" "${stamp}$agy_ok" "$uout"
+run_usage "$ur" "$usid" qc --since 2026-01-01T00:00:00Z --agy-only
+assert_eq "since first" "${stamp}$agy_ok" "$uout"
+run_usage "$ur" "$usid" qc --since 2026-01-01T03:00:00Z --agy-only
+assert_eq "since after the run" "${stamp}nothing recorded since 2026-01-01T03:00:00Z" "$uout"
+
+case_desc=usage_argument_errors
+run_usage "$ur" "$usid" qc --since
+assert_eq "--since without a value fails" 1 "$([[ $urc -ne 0 && $uerr == *"--since needs a timestamp"* ]] && echo 1 || echo 0)"
+run_usage "$ur" "$usid" qc --bogus
+assert_eq "unknown argument fails" 1 "$([[ $urc -ne 0 && $uerr == *"--bogus"* ]] && echo 1 || echo 0)"
+run_usage "$ur" "$usid"
+assert_eq "no skill fails" 1 "$([[ $urc -ne 0 && $uerr == *"name the skill"* ]] && echo 1 || echo 0)"
 
 if [[ $failures -gt 0 ]]; then
     echo "$failures failure(s)"

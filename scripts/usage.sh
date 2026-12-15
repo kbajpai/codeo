@@ -4,20 +4,41 @@
 # The line opens with `codeo <version> · ` (this plugin's version, from lib/version.sh), so the Log
 # line records which codeo wrote it; with no readable version the line is printed without it.
 #
-#   usage.sh <skill> [--since <ISO-8601 UTC>]
+#   usage.sh <skill> [--since <ISO-8601 UTC>] [--agy-only]
 #       <skill> is the bare name (qc, not /codeo:qc). The start is the latest invocation of
 #       /codeo:<skill> in this session's transcript; --since overrides it when there is none,
-#       e.g. after the session was resumed from another one.
+#       e.g. after the session was resumed from another one. --since and --agy-only come in either order.
+#       Headless agy runs recorded in the window (lib/agy-runs.sh) follow the Claude groups, one group per
+#       model label: `agy <model> <in> in + <cached> cached / <out> out (<t> thinking, <m>m<ss>s, <n> runs)`.
+#       --agy-only prints only those groups, with no elapsed minutes, or `nothing recorded since <since>`.
 set -euo pipefail
 
+# shellcheck source=../lib/version.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/version.sh"
+# shellcheck source=../lib/agy-runs.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/agy-runs.sh"
 
 die() { echo "usage.sh: $*" >&2; exit 1; }
 
 skill=${1:-}
-[[ -n $skill ]] || die "name the skill: usage.sh <skill> [--since <ISO-8601>]"
+[[ -n $skill ]] || die "name the skill: usage.sh <skill> [--since <ISO-8601>] [--agy-only]"
+shift
 since=
-[[ ${2:-} == --since ]] && since=${3:?--since needs a timestamp}
+agy_only=false
+while [[ $# -gt 0 ]]; do
+    case $1 in
+    --since)
+        [[ $# -ge 2 ]] || die "--since needs a timestamp"
+        since=$2
+        shift 2
+        ;;
+    --agy-only)
+        agy_only=true
+        shift
+        ;;
+    *) die "unknown argument: $1" ;;
+    esac
+done
 
 sid=${CLAUDE_CODE_SESSION_ID:-}
 [[ -n $sid ]] || die "CLAUDE_CODE_SESSION_ID is unset — run this from inside Claude Code"
@@ -40,19 +61,29 @@ files=("$transcript" "${transcript%.jsonl}"/subagents/*.jsonl)
 
 ver=; if codeo_version_stampable; then ver="codeo $(codeo_version) · "; fi
 
-cat "${files[@]}" | jq -rs --arg since "$since" --arg ver "$ver" '
+agy_rows=$(codeo_agy_rows "$sid" "$since")
+
+cat "${files[@]}" | jq -rs --arg since "$since" --arg ver "$ver" --argjson agy "$agy_rows" \
+    --argjson only "$agy_only" '
     def n: if . >= 1e6 then "\(. / 1e5 | round / 10)M"
            elif . >= 1e3 then "\(. / 1e3 | round)k" else tostring end;
     def epoch: sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601;
-    [ .[] | select(.type == "assistant" and .timestamp >= $since and .message.usage != null
+    def dur: "\(. / 60 | floor)m\(. % 60 | tostring | if length < 2 then "0" + . else . end)s";
+    ($agy | map("\(.model) \(.input | n) in + \(.cached | n) cached / \(.output | n) out ("
+                + "\(.thinking | n) thinking, \(.duration | dur), \(.runs) run\(if .runs == 1 then "" else "s" end))")) as $agyg
+    | ($agy | map(.first | epoch) | min) as $agystart
+    | [ .[] | select(.type == "assistant" and .timestamp >= $since and .message.usage != null
                    and (.message.model // "<synthetic>") != "<synthetic>") ]
     | unique_by(.message.id)
-    | (map(.timestamp) | min) as $start
+    | (map(.timestamp) | min | if . == null then null else epoch end) as $cstart
+    | ([$cstart, $agystart] | map(select(. != null)) | min) as $start
     | group_by(.message.model)
     | map({ model: (.[0].message.model | sub("^claude-"; "")),
             fresh: (map(.message.usage | (.input_tokens // 0) + (.cache_creation_input_tokens // 0)) | add),
             cached: (map(.message.usage.cache_read_input_tokens // 0) | add),
             out: (map(.message.usage.output_tokens // 0) | add) })
     | map("\(.model) \(.fresh | n) in + \(.cached | n) cached / \(.out | n) out")
-    | if $start == null then $ver + "nothing recorded since \($since)"
-      else $ver + (["\((now - ($start | epoch)) / 60 | round)m"] + . | join(" · ")) end'
+    | if $only then
+        (if ($agyg | length) == 0 then $ver + "nothing recorded since \($since)" else $ver + ($agyg | join(" · ")) end)
+      elif $start == null then $ver + "nothing recorded since \($since)"
+      else $ver + (["\((now - $start) / 60 | round)m"] + . + $agyg | join(" · ")) end'

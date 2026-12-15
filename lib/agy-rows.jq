@@ -2,7 +2,7 @@
 # one time window, applying the one token formula. Run as
 #   jq -nR -L lib -f lib/agy-rows.jq --arg sid S --arg since ISO --arg end ISO < agy-runs.jsonl
 # ($end empty: no upper bound). Prints [{model, scope:"agy", input, cached, output, thinking, total, duration, runs}],
-# one row per label, sorted by label; duration is whole seconds, the runs' duration_seconds summed then rounded once.
+# one row per label, sorted by label; first is the earliest included run's ts (a string); duration is whole seconds, the runs' duration_seconds summed then rounded once.
 include "epoch";
 
 # Whether agy's input_tokens already contains cache_read_tokens. Source: tests/fixtures/agy/cache-result.txt
@@ -29,11 +29,12 @@ def tokens:
     | . as $r
     | (try ($r.ts | epoch) catch null) as $t
     | select($t != null and $t >= $lo and ($hi == null or $t <= $hi))
-    | $r + {label: ($r | row_label), tk: ($r | tokens),
+    | $r + {t: $t, label: ($r | row_label), tk: ($r | tokens),
             dur: ($r.duration_seconds | if type == "number" then . else 0 end)} ]
 | group_by(.label)
 | map(. as $g
       | ($g | map(.tk.input) | add) as $in | ($g | map(.tk.cached) | add) as $ca | ($g | map(.tk.output) | add) as $out
       | {model: $g[0].label, scope: "agy", input: $in, cached: $ca, output: $out,
          thinking: ($g | map(.tk.thinking) | add), total: ($in + $ca + $out),
-         duration: ($g | map(.dur) | add | round), runs: ($g | length)})
+         duration: ($g | map(.dur) | add | round), runs: ($g | length),
+         first: ($g | min_by(.t) | .ts)})
