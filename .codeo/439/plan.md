@@ -66,6 +66,15 @@ Structural red through the Q2 guard, a byte-identical comparison of `agy_comment
 - 2026-12-15 — Other workflows in flight: #359, #402 and #416 at `implement`, #420 at `close` (PR open). None lists `tests/image-verify.test.sh`, `tests/pins.test.sh`, `tests/pipefail-safe.test.sh` or `hits.awk` in the footprint lines read so far; the full comparison runs once Q1-Q4 fix the file list.
 - 2026-12-15 — No invariants document, no shared environment, no `wiki` module; the `plan/plan-shape`, `plan/proof-of-done` and `plan/wiki-rules` overlay points do not exist (exit 3). Expected output shape: a plan under `docs/plans/`, no reference doc. Documentation the change moves: `CONTRIBUTING.md`'s pipefail paragraph, with Q2 (a) or (b).
 
+### Footprint
+
+```
+files:      tests/image-verify.test.sh, tests/pins.test.sh, tests/cleanup-skill.test.sh, tests/pipefail-safe.test.sh, tests/readme.test.sh, tests/fixtures/pipefail-safe/**, CONTRIBUTING.md, changelog.d/439.md, docs/plans/2026-12-15-pipefail-awk-sigpipe-439.md
+wiki:       none
+exclusive:  skill:cleanup
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
