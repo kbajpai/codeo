@@ -239,7 +239,7 @@ Graded base: 639bd57ed47405c96b4659f88289eea7b6d9c9e9
 
 Graded base: 639bd57ed47405c96b4659f88289eea7b6d9c9e9
 
-`sync-main.sh --abort-on-conflict`: the branch already contains origin/main (run again after Q5 was answered: same). Graded code head `45b4934`; the dossier commits after it change no code. Q5 was raised and answered in this round, before this verdict.
+`sync-main.sh --abort-on-conflict` at the start of the round: the branch already contained origin/main, and the build, the whole suite and the review graded that tree. Run again after Q5 was answered it merged one new commit from origin/main (`254a593`, #417, doctor fixes; changed files: `scripts/doctor.sh`, `skills/doctor/SKILL.md`, `docs/skills.md`, `docs/troubleshooting.md`, `changelog.d/417.md`, `.codeo/done/417/*`, and the tests `closing-block`, `doctor`, `init`, `readme` and `env-allow.tsv`), none of them a file this branch touches, so the grade above stands for this branch's own files; the merged tree was not graded and round 6 grades it. Graded code head `45b4934`; the dossier commits after it change no code. Q5 was raised and answered in this round, before this verdict.
 
 **Commands run and their output**
 - `overlap.sh 391` and `overlap.sh --outside 391`: exit 0, nothing printed. `scope.sh origin/main HEAD`: exit 0, `suite.shell=true`. Overlays `invariants-extra` and `wiki-rules`: none.
