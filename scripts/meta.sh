@@ -3,7 +3,9 @@
 # It only reads the record file; it needs no git repository, .codeo/, lock or network, and never evals or
 # sources the record. Always exits 0.
 #
-#   meta.sh [record-path]
+#   meta.sh [-h | --help] [--] [record-path]
+#       -h or --help prints the help and exits 0 before any record is read; -- ends the options; any other
+#       argument that begins with - and a second record path are usage errors (exit 2, the only non-zero exit).
 #       record-path defaults to ${CODEO_HOST_RECORD:-$HOME/.codeo-host}.
 #       With a record: a heading (`Host that created this container`, or `Host record, written after this
 #       container was created` for a late record), for a late record `Captured after creation: yes — …`, then a
@@ -20,7 +22,78 @@
 #       CODEO_CONTAINERENV override those two).
 set -euo pipefail
 
-record=${1:-${CODEO_HOST_RECORD:-${HOME:-}/.codeo-host}}
+usage() {
+    {
+        echo 'usage: meta.sh [-h | --help] [--] [record-path]'
+        echo "Try 'meta.sh --help' for more information."
+    } >&2
+    exit 2
+}
+
+# help_text: print the help of the script on stdout.
+help_text() {
+    cat <<'HELP'
+NAME
+  meta.sh - show the record of the host that created this container or sandbox
+
+SYNOPSIS
+  meta.sh [-h | --help] [--] [record-path]
+
+DESCRIPTION
+  Print the host record (the machine, its OS, architecture, CPUs, memory, container engine and network)
+  as a Markdown table `| Fact | Value | Likely stale |`, one row per fact, with a closing line saying the
+  record is a snapshot. A fact the record lacks reads "unknown: not recorded"; the stale column holds a
+  warning mark on Host OS, Engine, LAN IP and Wi-Fi, the facts most likely to have changed. A record
+  written after the container was created says so. CRLF line endings are tolerated.
+
+  Without a readable record it prints one "No host record: ..." line, worded by whether the sandbox
+  marker exists, else whether /.dockerenv or /run/.containerenv exists. It only reads files: it needs no
+  git repository, lock or network, and never evals or sources the record.
+
+  -h or --help among the arguments, before any --, prints this help and reads no record. After a --, an
+  argument that begins with - is a usage error.
+
+OPTIONS
+  record-path   the record to show (default CODEO_HOST_RECORD, else ~/.codeo-host); at most one
+  --            end of options
+  -h, --help    print this help and exit
+
+EXIT STATUS
+  0  the record, or the line saying there is none, was printed
+  2  usage error: an unknown option, or more than one record path
+
+ENVIRONMENT
+  CODEO_HOST_RECORD    the record to show when no path is given (default ~/.codeo-host)
+  CODEO_SANDBOX_MARK   the file whose presence marks a sandbox (default ~/.codeo-sandbox)
+  CODEO_DOCKERENV      the file whose presence marks a Docker container (default /.dockerenv)
+  CODEO_CONTAINERENV   the file whose presence marks a Podman container (default /run/.containerenv)
+
+EXAMPLES
+  meta.sh
+  meta.sh ~/.codeo-host
+  meta.sh -- ./record
+HELP
+}
+
+# Options first, before anything is read: help wins over every other check, then -- and the one path.
+for arg in "$@"; do
+    case $arg in
+        --) break ;;
+        -h | --help) help_text; exit 0 ;;
+    esac
+done
+path=
+ended=
+count=0
+for arg in "$@"; do
+    if [[ -z $ended && $arg == -- ]]; then ended=1; continue; fi
+    [[ $arg != -* ]] || usage
+    [[ $count -eq 0 ]] || usage
+    count=1
+    path=$arg
+done
+
+record=${path:-${CODEO_HOST_RECORD:-${HOME:-}/.codeo-host}}
 
 if [[ -e $record && ! -d $record && ! -r $record ]]; then
     echo "No host record: $record exists but cannot be read."
@@ -38,7 +111,14 @@ if [[ ! -r $record || -d $record ]]; then
     exit 0
 fi
 
-captured= source= after= container= image= host_name= host_user= host_os= host_arch= host_cpus= host_memory= engine= lan_ip= wifi=
+# reset_facts: every fact starts empty, so a key the record lacks reads "unknown: not recorded".
+reset_facts() {
+    local v
+    for v in captured source after container image host_name host_user host_os host_arch host_cpus host_memory engine lan_ip wifi; do
+        printf -v "$v" '%s' ''
+    done
+}
+reset_facts
 while IFS= read -r line || [[ -n $line ]]; do
     line=${line%$'\r'}
     [[ $line == '#'* || $line != *=* ]] && continue

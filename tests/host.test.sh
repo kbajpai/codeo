@@ -109,7 +109,7 @@ hs_run() {
     hs_status=0
     hs_err="$hs_dir/err"
     hs_out_text=$(cd "$hs_dir" && env -i PATH="${HS_PATH-$hs_dir/bin:$hs_dir/sys}" HOME="$hs_dir/home" \
-        CODEO_OS_RELEASE="$hs_dir/os-release" CODEO_MEMINFO="$hs_dir/meminfo" CODEO_SERVE_HOME="$hs_dir/no-serve" ${HS_ENV:-} \
+        CODEO_OS_RELEASE="$hs_dir/os-release" CODEO_MEMINFO="$hs_dir/meminfo" CODEO_SERVE_HOME="$hs_dir/no-serve" CODEO_SYS_NET="$hs_dir/no-net" ${HS_ENV:-} \
         "$bash_abs" "$script" "$@" 2>"$hs_err") || hs_status=$?
 }
 hs_capture() { hs_run capture --name c1 --image img:1 --source host-command "$@"; }
@@ -406,6 +406,53 @@ t_nmcli_with_iwgetid_silent_names_both() {
     hs_stub nmcli
     hs_out nmcli $'no:Neighbour\nno:Cafe'
     hs_stub iwgetid
+    hs_capture
+    want 'wifi=unknown: neither iwgetid nor nmcli reported a network'
+}
+
+t_wired_linux_host_records_wifi_none() {
+    current=wired_linux_host_records_wifi_none
+    hs_setup wired linux
+    hs_stub nmcli; hs_stub iwgetid
+    mkdir -p "$hs_dir/net/lo" "$hs_dir/net/eth0"
+    HS_ENV="CODEO_SYS_NET=$hs_dir/net"
+    hs_capture
+    want 'wifi=none'
+    [[ ! -s $hs_dir/calls ]] || fail "a probe ran: $(cat "$hs_dir/calls")"
+    grep -q . "$hs_dir/asked" 2>/dev/null && fail "asked"
+    HS_ENV=
+}
+
+t_wireless_interface_keeps_the_probes() {
+    current=wireless_interface_keeps_the_probes
+    hs_setup wless linux
+    hs_stub nmcli; hs_stub iwgetid
+    mkdir -p "$hs_dir/net/eth0" "$hs_dir/net/wlan0/wireless"
+    HS_ENV="CODEO_SYS_NET=$hs_dir/net"
+    hs_capture
+    want 'wifi=unknown: neither iwgetid nor nmcli reported a network'
+    mkdir -p "$hs_dir/net2/eth0" "$hs_dir/net2/wlp2/phy80211"
+    HS_ENV="CODEO_SYS_NET=$hs_dir/net2"
+    hs_capture
+    want 'wifi=unknown: neither iwgetid nor nmcli reported a network'
+    HS_ENV=
+}
+
+t_loopback_only_is_no_evidence() {
+    current=loopback_only_is_no_evidence
+    hs_setup lo linux
+    hs_stub nmcli; hs_stub iwgetid
+    mkdir -p "$hs_dir/net/lo"
+    HS_ENV="CODEO_SYS_NET=$hs_dir/net"
+    hs_capture
+    want 'wifi=unknown: neither iwgetid nor nmcli reported a network'
+    HS_ENV=
+}
+
+t_missing_sys_net_is_no_evidence() {
+    current=missing_sys_net_is_no_evidence
+    hs_setup nonet linux
+    hs_stub nmcli; hs_stub iwgetid
     hs_capture
     want 'wifi=unknown: neither iwgetid nor nmcli reported a network'
 }
@@ -923,6 +970,10 @@ t_other_sources_still_need_name_and_image() {
 }
 
 cases=(
+    t_wired_linux_host_records_wifi_none
+    t_wireless_interface_keeps_the_probes
+    t_loopback_only_is_no_evidence
+    t_missing_sys_net_is_no_evidence
     t_private_address_is_recorded
     t_public_address_is_not_recorded
     t_private_wins_over_a_public_first_address

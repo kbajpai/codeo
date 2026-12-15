@@ -13,7 +13,7 @@
 # --late marks a record written after the container already existed (after_creation=yes).
 # --engine replaces the Docker lookup (the sandbox launcher passes `sbx <version>`).
 # Seams: CODEO_OS_RELEASE (default /etc/os-release), CODEO_MEMINFO (default /proc/meminfo), CODEO_SERVE_HOME / CODEO_HOME
-# (where serve.conf lives, default ~/codeo).
+# (where serve.conf lives, default ~/codeo), CODEO_SYS_NET (default /sys/class/net).
 set -uo pipefail
 
 usage() {
@@ -68,6 +68,8 @@ ENVIRONMENT
   CODEO_MEMINFO     the file read for the memory size (default /proc/meminfo)
   CODEO_SERVE_HOME  the directory holding serve.conf, read for pool_role and pool_name (default CODEO_HOME, else ~/codeo)
   CODEO_HOME        the same directory when CODEO_SERVE_HOME is not set
+  CODEO_SYS_NET     the directory listing the network interfaces (default /sys/class/net); a Linux host with an
+                    interface other than lo and none wireless records wifi=none
 
 EXAMPLES
   codeo-host.sh capture --name issue-42 --image app-image --source host-command
@@ -432,6 +434,20 @@ mac_wifi_device() {
     val=$dev
 }
 
+# wired_only: succeed when CODEO_SYS_NET (default /sys/class/net) lists at least one interface that is not lo
+# and none of them is wireless (a wireless or phy80211 subdirectory); a missing directory is no evidence.
+wired_only() {
+    local d i seen=
+    d=${CODEO_SYS_NET:-/sys/class/net}
+    for i in "$d"/*; do
+        [[ -e $i ]] || continue
+        [[ ${i##*/} == lo ]] && continue
+        [[ -d $i/wireless || -d $i/phy80211 ]] && return 1
+        seen=1
+    done
+    [[ -n $seen ]]
+}
+
 fact_wifi() {
     local line dev out rest
     if is_macos; then
@@ -451,6 +467,8 @@ fact_wifi() {
             done <<<"$out"
             [[ -n $val ]] || miss=$wifi_withheld
         fi
+    elif wired_only; then
+        val=none
     else
         local have_iw= have_nm=
         command -v iwgetid >/dev/null 2>&1 && have_iw=1

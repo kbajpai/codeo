@@ -305,6 +305,49 @@ STUB
     row 'LAN IP' 'unknown: not recorded' stale
 }
 
+help_exits_zero_and_is_not_a_record() {
+    local a st
+    write_record
+    for a in -h --help "$record -h" "$record --help"; do
+        st=0
+        # shellcheck disable=SC2086
+        run $a || st=$?
+        [[ $st -eq 0 ]] || fail "$a: status $st"
+        grep -qx 'NAME' <<<"$out" || fail "$a: no NAME section"
+        not_has '| Captured |'
+    done
+    run -h
+    for a in SYNOPSIS DESCRIPTION OPTIONS 'EXIT STATUS' ENVIRONMENT EXAMPLES; do has "$a"; done
+}
+
+bad_option_is_a_usage_error() {
+    local st=0 err
+    write_record
+    out=$(cd "$scratch/work" && bash "$script" --bogus "$record" 2>"$scratch/err") || st=$?
+    err=$(cat "$scratch/err")
+    [[ $st -eq 2 ]] || fail "status $st, want 2"
+    [[ -z $out ]] || fail "stdout: $out"
+    grep -q '^usage: meta.sh' <<<"$err" || fail "no usage line: $err"
+    [[ $(tail -n1 <<<"$err") == "Try 'meta.sh --help' for more information." ]] || fail "last line: $err"
+}
+
+double_dash_ends_options() {
+    write_record; run -- "$record"
+    row 'Container' 'codeo-223'
+    local st=0
+    out=$(cd "$scratch/work" && bash "$script" -- -h 2>/dev/null) || st=$?
+    [[ $st -eq 2 ]] || fail "-- -h: status $st, want 2"
+}
+
+two_paths_are_a_usage_error() {
+    local st=0
+    write_record
+    out=$(cd "$scratch/work" && bash "$script" "$record" "$record" 2>"$scratch/err") || st=$?
+    [[ $st -eq 2 ]] || fail "status $st, want 2"
+    [[ -z $out ]] || fail "stdout: $out"
+    grep -q '^usage: meta.sh' "$scratch/err" || fail "no usage line"
+}
+
 cases=(prints_every_fact_and_the_capture_time source_labels unknown_fact_prints_its_reason
     stale_column_marks_exactly_four_rows late_record_says_captured_after_creation
     late_record_says_recorded_by timely_record_still_says_created_by
@@ -314,7 +357,8 @@ cases=(prints_every_fact_and_the_capture_time source_labels unknown_fact_prints_
     value_is_printed_verbatim_not_evaluated public_ip_never_appears
     real_capture_round_trips_through_the_display late_record_heading_and_footer_say_after_creation
     crlf_record_prints_clean_values unreadable_record_says_so a_pipe_or_backslash_stays_in_one_cell no_record_cases_print_no_table
-    no_record_text_never_claims_a_sandbox_is_not_a_container)
+    no_record_text_never_claims_a_sandbox_is_not_a_container
+    help_exits_zero_and_is_not_a_record bad_option_is_a_usage_error double_dash_ends_options two_paths_are_a_usage_error)
 for current in "${cases[@]}"; do "$current"; done
 
 if ((failures)); then echo "$failures failure(s)"; exit 1; fi
