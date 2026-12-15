@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1, Q1-Q3 answered (all option (a), with two refinements recorded under Q2 and one under Q3). The plan is drafted at `.codeo/416/plan-draft.md` (not committed) and waits for the engineer's approval at the review gate. Earlier: the code is read (`scripts/meta.sh`, `.devcontainer/codeo-host.sh`, `skills/meta/SKILL.md`, the record writers in `codeo-container.sh`, `codeo-sandbox.sh` and `devcontainer-start.sh`, `machine_role` in `codeo-pool.sh`, `role.sh`, `image-check.sh`, the four test files). Three choices change what the plan's tasks say, and they are Q1-Q3 below; the two left open at intake are Q1 and Q2. Nothing is drafted until they are answered. The calls the plan makes on its own are listed under `## Notes`, so they can be corrected in the same round.
+Round 1, Q1-Q3 answered; the plan is approved and written to `docs/plans/2026-12-15-improve-codeo-meta-416.md` (unstaged). The footprint check against #402 found two shared files, Q4-Q5 below, which are open: no outcome is written until they are answered. The `skill:meta` lease is held. Earlier: Q1-Q3 answered (all option (a), with two refinements recorded under Q2 and one under Q3). The plan is drafted at `.codeo/416/plan-draft.md` (not committed) and waits for the engineer's approval at the review gate. Earlier: the code is read (`scripts/meta.sh`, `.devcontainer/codeo-host.sh`, `skills/meta/SKILL.md`, the record writers in `codeo-container.sh`, `codeo-sandbox.sh` and `devcontainer-start.sh`, `machine_role` in `codeo-pool.sh`, `role.sh`, `image-check.sh`, the four test files). Three choices change what the plan's tasks say, and they are Q1-Q3 below; the two left open at intake are Q1 and Q2. Nothing is drafted until they are answered. The calls the plan makes on its own are listed under `## Notes`, so they can be corrected in the same round.
 
 ## Questions
 
@@ -76,6 +76,20 @@ In (a) the LAN IP and Wi-Fi name are read by local commands only, as at capture;
 **Answer:**
 (a) The live two-table output via `codeo-host.sh capture --source host`: `--name` and `--image` become optional for `--source host`, and the host table omits the container and image rows. When `codeo-host.sh` is absent, the checkout table prints alone.
 
+### Q4 — #402 (`feat/402-install-codeo-host-command-man`, kbajpai, at `plan`) also changes `.devcontainer/README.md`: proceed, sequence or re-scope?
+
+**Why it matters:** `overlap.sh` reports `402	.devcontainer/README.md`. #402's footprint lists this path (the install and host-command text). Two branches editing one file merge cleanly only when they touch different parts; deciding now sets whether this plan's Task 10 or Task 2/3 waits for #402, edits a different section, or drops the edit.
+**Options:** proceed and coordinate · sequence after #402 · re-scope. I recommend proceed and coordinate: #402 documents installing the host command (an install section), this plan adds the pool keys to the record paragraph and a `CODEO_*` list line, and the two are different regions; whichever merges second rebases.
+
+**Answer:**
+
+### Q5 — #402 (`feat/402-install-codeo-host-command-man`, kbajpai, at `plan`) also changes `tests/script-help.test.sh`: proceed, sequence or re-scope?
+
+**Why it matters:** `overlap.sh` reports `402	tests/script-help.test.sh`. #402's footprint lists this path (its tool lists and per-tool data, where this plan adds `scripts/meta.sh` and new `tool_env` names). Two branches editing one file merge cleanly only when they touch different parts; deciding now sets whether this plan's Task 10 or Task 2/3 waits for #402, edits a different section, or drops the edit.
+**Options:** proceed and coordinate · sequence after #402 · re-scope. I recommend proceed and coordinate: #402 documents installing the host command (an install section), this plan adds the pool keys to the record paragraph and a `CODEO_*` list line, and the two are different regions; whichever merges second rebases.
+
+**Answer:**
+
 ## Notes
 
 Calls the plan makes unless an answer above or a note here says otherwise:
@@ -105,3 +119,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-15 — Q1-Q3 raised · cost: codeo 1.1.1 · 1m · fable-5-2 94k in + 842k cached / 5k out · time: model 0m56s · tools 0m12s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m08s · on linux-x86_64
+- 2026-12-15 — Q4-Q5 raised (overlap with #402); plan approved and written · cost: codeo 1.1.1 · 40m · fable-5-2 112k in + 1.2M cached / 11k out · sonnet-5-5 172k in + 2.2M cached / 37k out · time: model 5m57s · tools 0m41s · network 0m00s · engineer 33m17s · idle 0m00s · wall 39m55s · on linux-x86_64
