@@ -2212,6 +2212,18 @@ t_cli_relative_codeo_home() {
     [[ $in_out != *'/./'* ]] || fail "dot segment in: $in_out"
 }
 
+t_cli_unwritable_destination_names_the_destination() {
+    in_setup cli_unwritable
+    in_release v1.1.1
+    mkdir -p "$in_dir/home/.local"
+    echo file >"$in_dir/home/.local/share"
+    in_run --cli-only
+    [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1"
+    [[ $in_err == *"install: could not write $in_dir/home/.local/share/man/man1/codeo.1"* ]] || fail "stderr: $in_err"
+    [[ -z $(find "$in_dir/home" -name '.*.??????') ]] || fail "temp files left: $(find "$in_dir/home" -name '.*.??????')"
+    [[ ! -e $in_dir/home/.local/bin/codeo ]] || fail "a file was installed"
+}
+
 cases=(
     t_fixture_serves_a_release
     t_cli_only_conflicts
@@ -2235,6 +2247,7 @@ cases=(
     t_cli_path_hint
     t_cli_sums_crlf_and_star_entries
     t_cli_relative_codeo_home
+    t_cli_unwritable_destination_names_the_destination
     t_help_lists_modes_and_codeo_home
     t_two_superpowers_entries_first_disabled_enables_the_first
     t_list_with_a_notice_before_the_json

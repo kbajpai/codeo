@@ -461,11 +461,11 @@ install_cli() {
         elif [[ -f $dest ]] && cmp -s "$stage/$name" "$dest" && { [[ $bits -ne 755 ]] || [[ -x $dest ]]; }; then
             continue
         fi
-        mkdir -p "${dest%/*}" || die "could not create ${dest%/*}"
-        tmps[i]=$(mktemp "${dest%/*}/.${name}.XXXXXX") || die "could not write in ${dest%/*}"
+        mkdir -p "${dest%/*}" || die "could not write $dest"
+        tmps[i]=$(mktemp "${dest%/*}/.${name}.XXXXXX") || die "could not write $dest"
         cli_tmps+=("${tmps[i]}")
-        cat "$stage/$name" >"${tmps[i]}" || die "could not write ${tmps[i]}"
-        chmod "$bits" "${tmps[i]}" || die "could not set the mode of ${tmps[i]}"
+        cat "$stage/$name" >"${tmps[i]}" || die "could not write $dest"
+        chmod "$bits" "${tmps[i]}" || die "could not write $dest"
     done
     for i in "${!names[@]}"; do
         [[ -n ${tmps[i]} ]] || continue
