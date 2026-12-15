@@ -318,11 +318,13 @@ render_live() {
 }
 
 # render_host_checkout: no record anywhere, so read this machine now: the host script's live record, then the checkout.
+tmp=
+trap '[[ -z ${tmp:-} ]] || rm -f "$tmp"' EXIT
 render_host_checkout() {
-    local host_script=${CODEO_HOST:-$plugin_root/.devcontainer/codeo-host.sh} tmp ok=
+    local host_script=${CODEO_HOST:-$plugin_root/.devcontainer/codeo-host.sh} ok=
     echo 'No host record: no record, sandbox marker, /.dockerenv or /run/.containerenv was found here, so this is a host checkout; the facts below were read from this machine now.'
     echo
-    tmp=$(mktemp) || tmp=
+    tmp=$(mktemp 2>/dev/null) || tmp=
     if [[ -n $tmp && -f $host_script && -r $host_script ]] \
         && bash "$host_script" capture --source host < /dev/null > "$tmp" 2>/dev/null && [[ -s $tmp ]]; then ok=1; fi
     if [[ -n $ok ]]; then
@@ -334,6 +336,7 @@ render_host_checkout() {
         echo "Host facts unavailable: $host_script was not found, did not run or printed nothing."
     fi
     [[ -z $tmp ]] || rm -f "$tmp"
+    tmp=
     render_live checkout
 }
 

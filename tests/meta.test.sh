@@ -721,6 +721,21 @@ host_values_are_escaped() {
     has '| Pool role | unknown: not recorded |'
 }
 
+host_values_escape_backslashes() {
+    printf '#!/usr/bin/env bash\necho "host_name=a\\\\b|c"\n' > "$scratch/bs.sh"
+    host_run "$scratch/bs.sh"
+    has '| Host name | a\\b\|c |'
+}
+
+host_checkout_with_an_unwritable_tmpdir() {
+    local st=0
+    out=$(cd "$scratch/work" && env TMPDIR="$scratch/no-such-tmp" CODEO_DOCKERENV="$scratch/none" CODEO_CONTAINERENV="$scratch/none" CODEO_SANDBOX_MARK="$scratch/no-sandbox-mark" CODEO_HOST="$scratch/host-stub.sh" bash "$script" "$scratch/absent" 2>"$scratch/host-err") || st=$?
+    [[ $st -eq 0 ]] || fail "status $st"
+    [[ ! -s $scratch/host-err ]] || fail "stderr: $(cat "$scratch/host-err")"
+    has "Host facts unavailable: $scratch/host-stub.sh was not found, did not run or printed nothing."
+    has 'This checkout, now'
+}
+
 host_mode_never_runs_when_a_record_exists() {
     write_record
     : > "$scratch/host-calls"
@@ -792,7 +807,7 @@ cases=(prints_every_fact_and_the_capture_time output_is_unchanged_by_the_restruc
     no_checkout_row_outside_a_repository checkout_reads_role_and_branch_outside_home codeo_version_row sandbox_heading_for_a_sandbox_record
     live_table_after_the_missing_record_hint live_failing_helpers_never_break_the_script
     host_checkout_prints_local_facts host_checkout_without_the_script host_checkout_with_a_silent_script host_checkout_with_a_failing_script
-    host_values_are_escaped host_mode_never_runs_when_a_record_exists container_without_a_record_never_runs_the_script
+    host_values_are_escaped host_values_escape_backslashes host_checkout_with_an_unwritable_tmpdir host_mode_never_runs_when_a_record_exists container_without_a_record_never_runs_the_script
     host_table_has_exactly_the_host_rows host_checkout_real_script
     help_exits_zero_and_is_not_a_record bad_option_is_a_usage_error double_dash_ends_options two_paths_are_a_usage_error)
 for current in "${cases[@]}"; do "$current"; done
