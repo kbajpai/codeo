@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 is done: both of Copilot's comments from `close.md` round 2 are fixed in commit `a510bbd`. Round 1's seven tasks stand. Nothing is open. Next: `/codeo:qc`.
+Round 3 is done: Copilot's three comments from `close.md` round 4 are fixed in commit `9f2f07f`. Rounds 1 and 2 stand. Nothing is open. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -54,7 +54,27 @@ Checked both of Copilot's inline comments on `tests/fixtures/pipefail-safe/hits.
 
 **Deferred minors:** the `Limits:` comments now carry two long lines each, unwrapped (cosmetic); a multi-line `a`/`i` text is not read, which is the existing multi-line limit.
 
+### Round 3
+
+2026-12-15
+(send-back from close.md round 4)
+
+Checked the three Copilot comments on `tests/fixtures/pipefail-safe/hits.awk` against the code before acting (`superpowers:receiving-code-review`); all three held and were reproduced: `p | sed '/s/q; /x/p'` and `p | awk '$0 == "END {" { print; exit }'` were not flagged, and `value=$(producer | sed -n 3q)` was not flagged while the bare `producer | sed -n 3q` was. `sync-main.sh` said the branch already contains `origin/main`; `overlap.sh 439` printed nothing.
+
+**What changed.** Commit `9f2f07f`, one sonnet implementer, test-first (RED then GREEN): (1) `s` and `y` sed commands are cut only at a command start (after `;`, `{`, `}`, `!`, an address or the start) by a new `cut()` helper, and `/…/` addresses are removed after that, so `/s/q` keeps its `q`; (2) awk string literals are blanked before `exit` and `END` are looked for, so `"END {"` no longer hides a real `exit`; (3) a `)` after `3q` is accepted, so `$(… | sed -n 3q)` is flagged. `flagged.sh` gains the three statements (thirteen, eleven under `only=hard`), `clean.sh` gains `sed -n '/s/p;s/a/q/'` and `awk 'END { print "}"; exit }'` (still 0), the self-check sample flags fifteen, `readme.test.sh` expects `flagged.sh:13`, `pipefail-safe.test.sh` expects `flagged.sh:11`, and the three `Limits:` comments carry one new sentence.
+
+**Documentation changed:** the `Limits:` comments in `hits.awk`, `tests/pipefail-safe.test.sh` and `tests/readme.test.sh`. No page under `docs/` moves.
+
+**Build result:** the `shell` suite's `build` is `true`; it exits 0.
+
+**Proofs run by this skill:** `bash tests/pipefail-safe.test.sh` and `bash tests/readme.test.sh` print `all cases passed`; a 22-line probe file flags exactly the expected lines; `hits.awk` in `only=hard` mode finds nothing in the existing test files except the guard's own sample. A sonnet task reviewer approved spec and quality with no Critical or Important findings; it compared old and new on 49 statements: the three cases are newly flagged, `awk '{ print "exit" }'` and `awk '$1=="exit"'` are no longer flagged (correct), and everything else is unchanged. The full suite is `/codeo:qc`'s.
+
+**Deviations from the plan:** none. The CI run in flight on the send-back commit was cancelled at the engineer's request before this round's push.
+
+**Deferred minors:** (1) a `"` inside an awk regex literal pairs with the next `"`, so `p | awk '{ if ($0 ~ /"/) exit; print "a" }'` is no longer flagged (it was before); rare and not in the Limits yet. (2) A multi-line sed program is not read (existing limit). BSD awk and gawk were not run here; the reviewer read the code for portability.
+
 ## Log
 
 - 2026-12-15 — implemented: seven tasks, build exit 0 · cost: codeo 1.1.1 · 31m · sonnet-5-5 392k in + 9.7M cached / 48k out · time: model 24m25s · tools 6m26s · network 0m00s · engineer 0m00s · idle 0m00s · wall 30m51s · on linux-x86_64
 - 2026-12-15 — implemented send-back round 2 (Copilot, 2 comments), build exit 0 · cost: codeo 1.1.1 · 2m · sonnet-5-5 294k in + 3.8M cached / 17k out · time: model 2m16s · tools 0m16s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m32s · on linux-x86_64
+- 2026-12-15 — implemented send-back round 3 (Copilot, 3 comments), build exit 0 · cost: codeo 1.1.1 · 4m · sonnet-5-5 129k in + 4.4M cached / 25k out · time: model 3m03s · tools 0m30s · network 0m00s · engineer 0m00s · idle 0m00s · wall 3m33s · on linux-x86_64
