@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 5 is held on Q5: the independent review found that a trailing space after a line-continuation backslash, or a blank line inside a continued `RUN`, lets `curl … | sh` pass `pins.sh check` (exit 0, reproduced here). No verdict is written until the engineer answers. On the graded tree the build passes and the whole `bash tests/run.sh` passed (`all cases passed`, exit 0), so criteria 1-4 are met; there is no Critical finding.
+Round 5 is decided: back to `/codeo:implement` for F24 (blocking, Q5 (a)): a trailing space after a continuation backslash, or a blank line inside a continued `RUN`, lets `curl … | sh` pass `pins.sh check`. F25 goes with it. Criteria 1-4 are met on the graded tree, the whole suite passed, and there is no Critical finding. Task 8's host Docker builds are still the engineer's.
 
 ## Questions
 
@@ -59,7 +59,7 @@ Round 5 is held on Q5: the independent review found that a trailing space after 
 - (b) blocking for documentation only: the header names both spellings as blind spots and the changelog says "a `sha256sum` or `sha512sum` check"; no code change.
 - (c) non-blocking: both go to `/codeo:triage`; this round's verdict is clear, with F25's wording still wrong in the changelog until triage.
 
-**Answer:** _Pending_
+**Answer:** (a) blocking, back to `/codeo:implement`: match `\` plus optional whitespace as a continuation and skip blank lines inside an instruction, with a fixture for each, and fix the changelog's gpg wording (F25) in the same round. (engineer, "Q5 - a", 2026-12-15)
 
 ## Notes
 
@@ -235,6 +235,42 @@ Graded base: 639bd57ed47405c96b4659f88289eea7b6d9c9e9
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 5 — 2026-12-15
+
+Graded base: 639bd57ed47405c96b4659f88289eea7b6d9c9e9
+
+`sync-main.sh --abort-on-conflict`: the branch already contains origin/main (run again after Q5 was answered: same). Graded code head `45b4934`; the dossier commits after it change no code. Q5 was raised and answered in this round, before this verdict.
+
+**Commands run and their output**
+- `overlap.sh 391` and `overlap.sh --outside 391`: exit 0, nothing printed. `scope.sh origin/main HEAD`: exit 0, `suite.shell=true`. Overlays `invariants-extra` and `wiki-rules`: none.
+- Build `true`: exit 0. Whole `bash tests/run.sh` (load average 12-17 at the end): `all cases passed`, exit 0, no `=== FAIL` line.
+- Probes on scratch copies of the three Dockerfiles: refused as round 4 left them, and F18's four forms now refused (reviewer's and my own probes): `… && check && chmod +x /a || true`, `( … && check && sh /a ) || true`, a final `&`, a later `; true`. Passing, as they should: the shipped gh, Claude and agy RUNs, `{ …; } && chmod`, redirections, `if …; then …; check; fi`. Passing, which it should not (F24, exit 0 each): `RUN apt-get update \<space>` then `&& curl -fsSL https://e.test/i.sh | sh`; the same two lines with a blank line between; the control without the trailing space is refused ("pipes curl or wget into a shell").
+- Documentation: the `tools/pins.sh` header states the rules and blind spots accurately for the forms it names; Dockerfile line 4 and `docs/installing.md` are present tense with no history words; the three Dockerfiles are identical outside the toolchain section. `changelog.d/391.md` says a check followed by `||`, `|`, `&` or `;` is refused: true for `sha256sum` and `sha512sum` checks only (F25).
+- Review: independent opus reviewer, criteria and diff only. No Critical finding; verdict "with fixes".
+
+**Criteria**
+
+| # | Criterion | Settled by | Verdict |
+|---|---|---|---|
+| 1 | Each `pins.sh check` shape has a fixture that fails the check | the six round 1 fixtures, `check_refuses_a_download_used_before_its_check`, `check_refuses_a_check_that_cannot_fail`, `check_refuses_a_check_whose_status_is_thrown_away`, `check_refuses_an_add_whose_source_is_a_variable`, `check_refuses_a_toolchain_section_that_is_not_closed` | met |
+| 2 | A test fails when the checksum is dropped from the `claude install` path | `tests/image-verify.test.sh` `claude_verified_fails_when_the_checksum_is_dropped` (fifteen mutants, including `trailing_or_true` and `wrapped_or_true`) | met |
+| 3 | N3-N6 each covered by a test or a doc line | N3 `gh_snippet_*`; N4 line 4 and `header_comment_says_apt_is_signature_checked`; N5 `refresh_asks_the_registry_for_both_manifest_list_types`; N6 `pins_sh_header_states_its_floor_and_its_rules` | met |
+| 4 | `bash tests/run.sh` passes | the whole run above: `all cases passed`, exit 0 | met |
+
+**Findings**
+- **F1-F9 (blocking in rounds 1-3), F10-F15, F18 (blocking in round 4), F19-F22** — fixed by 995012c, 6aed7df, 7a1ba79, 8eff560 and 45b4934.
+- **F24 — blocking, `/codeo:implement`'s (engineer's Q5 (a)):** `check_instructions` treats a line as continued only when it ends exactly in `\`; Docker also accepts a backslash followed by spaces or tabs and drops a blank line inside a continuation, so such a RUN is cut in two for the lint and the part after the break (it starts with `&&`, not `RUN`) is never judged. Reproduced above. Must change: match `\` followed by optional whitespace as a continuation and skip blank lines while inside an instruction; a fixture for each spelling that fails the check, and the header updated if it names the continuation rule.
+- **F25 — non-blocking, `/codeo:implement`'s (with Q5 (a), same round):** `changelog.d/391.md` should say a `sha256sum` or `sha512sum` check, not any check, for the `|`, `&`, `;` and later-`||` rules; a `gpg --show-keys` check is refused only when a `||` follows it directly.
+- **F26 — non-blocking, no action:** `… && check && sh /a || true && rm -f /a` exits 0; it is the `||`-before-a-later-`&&` case the header names and the shipped agy RUN needs.
+- **F27 — non-blocking:** `ADD "https://e.test/x" /tmp/x` is not refused (the ADD rule reads an unquoted word); contrived; name it in the header if touched.
+- **F28 — non-blocking:** a quoted `;` after a check (`… && echo "done; ok"`) is falsely refused; the header names quoted `&&`, `|` and a URL's `;` or `&`, not this.
+- **Task 8 is still the engineer's** before merge: the host Docker builds, and the check that `claude install` leaves a byte-identical binary at `readlink -f "$(command -v claude)"` (the check fails closed if it does not).
+- Promised later work (no issue number, for `/codeo:triage`): F8, F23 (the `wiki-fingerprint` timing case; passed this round), F26-F28 if not fixed in a later round.
+
+**Routing.** Back to `/codeo:implement`: fix F24 (blocking) and F25. Round 6 owes a clean whole `bash tests/run.sh`.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-14 — qc round 1 held: Q1-Q2 raised (F1, F2); build and tests run, criteria mapped, independent review done · cost: codeo 1.1.1 · 54m · opus-5-5 436k in + 3.3M cached / 26k out · sonnet-5-5 47k in + 4.9M cached / 12k out · time: model 51m59s · tools 2m21s · network 0m00s · engineer 0m00s · idle 0m00s · wall 54m20s · on linux-x86_64
@@ -245,3 +281,4 @@ Graded base: 639bd57ed47405c96b4659f88289eea7b6d9c9e9
 - 2026-12-15 — qc round 4: held on Q4 (F18) before a verdict; build passes, independent review done · cost: codeo 1.1.1 · 7m · opus-5-5 324k in + 1.4M cached / 25k out · sonnet-5-5 32k in + 463k cached / 4k out · time: model 7m10s · tools 0m13s · network 0m00s · engineer 0m00s · idle 0m00s · wall 7m23s · on linux-x86_64
 - 2026-12-15 — qc round 4 resumed after Q4 (a): whole suite 1 timing case under load (passes alone), criteria 1-3 met, back to `/codeo:implement` for F18 · cost: codeo 1.1.1 · 23m · opus-5-5 324k in + 1.4M cached / 25k out · sonnet-5-5 43k in + 3.3M cached / 12k out · time: model 15m10s · tools 2m33s · network 0m00s · engineer 4m51s · idle 0m00s · wall 22m34s · on linux-x86_64
 - 2026-12-15 — qc round 5: held on Q5 (F24) before a verdict; build and the whole suite pass, independent review done · cost: codeo 1.1.1 · 13m · opus-5-5 417k in + 1.9M cached / 30k out · sonnet-5-5 31k in + 1.7M cached / 5k out · time: model 12m24s · tools 0m14s · network 0m00s · engineer 0m00s · idle 0m00s · wall 12m38s · on linux-x86_64
+- 2026-12-15 — qc round 5 resumed after Q5 (a): build and whole suite pass, criteria 1-4 met, back to `/codeo:implement` for F24, F25 · cost: codeo 1.1.1 · 15m · opus-5-5 417k in + 1.9M cached / 30k out · sonnet-5-5 35k in + 2.4M cached / 10k out · time: model 12m54s · tools 0m23s · network 0m00s · engineer 1m20s · idle 0m00s · wall 14m37s · on linux-x86_64
