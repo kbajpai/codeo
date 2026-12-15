@@ -1,0 +1,75 @@
+# Issue #359 — plan
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/359 |
+| Branch | `feat/359-record-agy-tokens-duration-review` |
+| Updated | 2026-12-15 |
+
+## Where this stands
+
+Round 1. The code is read (`scripts/review.sh`, `scripts/usage.sh`, `scripts/clock.sh`, `lib/clock.jq`, `docs/clock.md`, `docs/review-engine.md`, the agy fixtures and the `init` and `implement` skills). Nothing is drafted yet: Q1-Q3 decide the shape of `clock.sh run`, the token formula and the Tokens table. The calls that need no answer are listed under Notes; correct any of them in an answer.
+
+## Questions
+
+### Q1 — How does `clock.sh run` count the agy tokens of `/codeo:init`'s context map line?
+
+**Why it matters:** this is the question intake left open. The two cost-only agy lines differ. `/codeo:implement`'s `spec tests by agy` line is written mid-invocation, so the step's final clocked line (same window, later end) already holds its agy row: counting the cost-only line too would double it. `/codeo:init`'s `context map by agy` line is written after init's snapshot, so no clocked line ever holds the map's tokens: skipping it loses them. Its Claude figures, though, are cumulative since the invocation and repeat the clocked line's. `clock.sh run` cannot tell the two lines apart by position (a later resume line may follow the map line) or by time (a Log line carries only a date). The answer decides whether `skills/init/SKILL.md` changes (which adds the `skill:init` lease to the footprint) and what rule `run` applies.
+**Options:**
+- **A — an agy-only cost line (recommended).** `usage.sh` gains `--agy-only`, which prints the version stamp and the agy rows alone. `/codeo:init` writes the map line with it. `clock.sh run` adds the tokens of a cost-only line only when every model group on it is an agy row; it adds no time, and the line still counts as `unclocked`. `implement`'s line keeps its Claude rows and stays out, as today. The rule is general and reads off the line itself. Cost: one edit to `skills/init/SKILL.md` and its skill test; map lines written before this change keep being skipped.
+- **B — a rule for the step.** No skill change. In step `init` only, `clock.sh run` adds the agy rows of a cost-only line and ignores its Claude rows. Smaller, but the rule names a step and would be wrong for any later cost-only agy line in another step.
+- **C — leave cost-only lines out.** No tokens from any line without a time part, as today; `docs/clock.md` says the map's agy tokens are in the Log line but not in the workflow total. Smallest; the total stays short by one map run.
+
+**Answer:**
+
+### Q2 — May the build send two short prompts to a live agy to settle whether `input_tokens` includes `cache_read_tokens`?
+
+**Why it matters:** the issue requires this to be verified on a cached run before the formula is fixed, and `ok-sample.json` cannot show it (`cache_read_tokens` is 0). agy is installed and signed in in this container (`review.sh status`: `installed=yes`, `sign-in=yes`). With a yes, the plan gets one task that adds a procedure beside `capture.sh` (the same short schema prompt run twice, no repository content, nothing but that prompt sent to Google), records `cached-sample.json` and a `cache-result.txt` with the finding in `tests/fixtures/agy/`, and the formula follows the finding: fresh input is `input_tokens − cache_read_tokens` when cached tokens are inside `input_tokens`, else `input_tokens` as it stands. If the second run reports no cached tokens either, the task records that and falls back to option B's assumption, marked unverified. With a no, the plan has no live task.
+**Options:**
+- **A — yes, run it during `/codeo:implement` (recommended).** The task is the first one, so every later task builds on the recorded finding.
+- **B — no live run; assume cached tokens are inside `input_tokens`.** That is how Google's API reports them (`cachedContentTokenCount` is part of `promptTokenCount`). `docs/clock.md` and the fixtures README say the assumption is unverified.
+- **C — you run it yourself** and paste agy's JSON from the second run here; the plan then states the finding as fact.
+
+**Answer:**
+
+### Q3 — Where does agy's duration go in the Tokens table?
+
+**Why it matters:** the criterion asks for the agy row "with its input, cached and output figures and its duration". The table is printed by every step, so its shape is yours to choose; the two forms need different code in `clock.sh table` and different text in `docs/clock.md`.
+**Options:**
+- **A — in the row's label (recommended).** The five columns stay as they are for every run without agy:
+
+  ```
+  | Model | Input | Cached | Output | Total |
+  |---|--:|--:|--:|--:|
+  | fable-5-2 | 96k | 1.2M | 18k | 1.3M |
+  | agy gemini-4-neon-high (2 runs, 1m 04s) | 20k | 0 | 2k | 22k |
+  | **All models** | **116k** | **1.2M** | **20k** | **1.3M** |
+  ```
+- **B — a sixth column, `Time`**, filled only on agy rows and `–` on the others. Always present, so every step's table changes shape.
+- **C — a sixth column only when the snapshot has an agy row.**
+
+**Answer:**
+
+## Notes
+
+Calls made without a question. Each is open to correction in an answer above.
+
+- **Where the record lives.** One file per repository, `<git common dir>/codeo/agy-runs.jsonl` (`git rev-parse --git-common-dir`), one JSON line appended per successful run: `ts` (UTC, when agy returned), `point`, `session` (`CLAUDE_CODE_SESSION_ID`, read before agy's environment is stripped; empty when unset), `model`, `duration_seconds`, `num_turns` and agy's `usage` object as agy printed it. The formula is applied when the file is read, not when it is written, so a later correction needs no migration. A linked worktree shares the common directory, so init's scratch-worktree map run is visible from the main checkout; nothing is written under `.codeo/` or the working tree. Outside a git repository nothing is recorded.
+- **A record that cannot be written never fails the review.** `review.sh run` prints one `codeo:` warning on stderr and still prints the structured output and exits 0. Failed and timed-out runs are not recorded.
+- **Which runs a line counts.** Same repository (the file), same session, and `ts` inside the window: from the skill's invocation to now for `usage.sh`, to `CODEO_CLOCK_NOW` for `clock.sh snap`. A run with no session id is recorded and counted by nobody.
+- **The model label** is `agy <model>`: agy's `.model` when present, else `review.agy.model`, else nothing, giving plain `agy`. The `agy` prefix is what marks a row as agy's wherever a line or a table is read back.
+- **The cost line's agy row** is `agy <model> <in> in + <cached> cached / <out> out (<n> thinking, <duration>, <k> run(s))`, one row per label, after the Claude rows. Thinking tokens are shown and never added: they are already inside `out`. The parenthesis holds no ` · ` and no `in + … cached / … out` text, so `clock.sh run`'s existing pattern reads the row unchanged. With no agy run in the window the line is byte-for-byte today's.
+- **The snapshot** gains one row per agy label in `tokens`, scope `agy`, with `duration`, `runs` and `thinking` beside the five existing fields, and the `all` row includes them. `clock.sh log` and the five buckets are untouched: agy's seconds stay in `tools`.
+- **`clock.sh run --json`** keeps its shape; `tokens` simply includes the agy rows of the lines it counts, so `clock.sh compare` reads the records as before.
+- **No pruning** of the record file: one short line per agy run.
+- **One pull request.** Output shape: a plan under `docs/plans/`, with documentation tasks for `docs/clock.md` and `docs/review-engine.md`; no separate reference document.
+- **Other workflows in flight** (`inflight.sh`): #402, #416 and #420 are all at `init` with no footprint and no changed files yet, so there is nothing to compare; `overlap.sh` runs again once this plan's footprint is committed.
+- The `engineering:system-design` and `engineering:architecture` skills are not installed here; their structure is applied directly in the draft.
+
+## Outcome
+
+_Pending — written at the hand-off._
+
+## Log
+
+- 2026-12-15 — Q1-Q3 raised (engineering:system-design and engineering:architecture unavailable; structure applied directly) · cost: codeo 1.1.1 · 2m · fable-5-2 121k in + 1.1M cached / 11k out · time: model 1m55s · tools 0m11s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m06s · on linux-x86_64
