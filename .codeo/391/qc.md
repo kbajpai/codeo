@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3 is decided: back to `/codeo:implement` for F14 and F15 (blocking): two forms the engineer's Q2 and Q3 rulings name still pass `pins.sh check`, and the header and changelog say they are refused. Criteria 1-4 are met on the graded tree and the whole suite passes. A clean whole `bash tests/run.sh` after the fix and the engineer's Task 8 host builds are still owed.
+Round 4 is held on Q4: the independent review found that a `|| true` or `&` later in the same and-or list as a check (`check && x || true`) still passes both checkers, which the header and changelog describe as refused. No verdict is written until the engineer answers. Criteria 1-4 are met on the graded tree so far (`pins`, `image-verify` and the round 3 fixtures pass; the whole run was started and its result is taken again when the round resumes).
 
 ## Questions
 
@@ -41,10 +41,25 @@ Round 3 is decided: back to `/codeo:implement` for F14 and F15 (blocking): two f
 
 **Answer:** (a) blocking, back to `/codeo:implement`: refuse all four forms in both checkers, with fixtures and mutants, and add F10-F13 to the same round. (engineer, "go with your picks", 2026-12-15)
 
+### Q4 — Must a check be refused when a later `|| …` or `&` in the same and-or list makes the RUN unable to fail (F18)?
+
+**Why it matters:** decides whether this change goes to `/codeo:close` or back for a round 5. Round 3's fixes cover the separator directly after the check (and after a closing `}` or `)`), but not a `||` or `&` that comes after a later `&&`. The reviewer found it and I reproduced all four on a scratch copy of the template; each exits 0 from `pins.sh check`: `… && sha256sum -c /a.sha && chmod +x /a || true`; `… && echo "s  /a" | sha256sum -c - && tar -xzf /a -C /opt || echo optional`; `( … && sha256sum -c /a.sha && sh /a ) || true`; `… && sha256sum -c /a.sha && sh /a &`. A `RUN` runs under `/bin/sh -c` with no `-e`, so in each a failed check does not fail the build; a trailing `|| true` is the commonest way to write that. The reviewer also showed that appending ` || true` to the Claude RUN's last line in all three Dockerfiles leaves `pins.sh check` at exit 0, and `claude_verified` in `tests/image-verify.test.sh` accepts it (its mutants stop at the separator next to the check). Your Q2 ruling named "a check followed by `||`"; read literally these are not followed by it, read by purpose they are. The shipped Dockerfiles write none of these. This is the fourth spelling of the same class; the fix is to judge the whole and-or list from the check to its end (and past a closing `}` or `)`): refuse when it ends in `||` or `&`, with a fixture for each form and a `trailing_or_true` and a `wrapped_or_true` mutant for the Claude RUN.
+**Options:**
+- (a) blocking, back to `/codeo:implement`: judge the whole and-or list in both checkers, with fixtures and mutants, and add the non-blocking F19-F22 below to the same round. **Recommended** (it is the exact thing the ruling exists to stop, and the Claude path is the issue's headline).
+- (b) blocking for the Claude RUN only: `claude_verified` in `tests/image-verify.test.sh` refuses a trailing `||` or `&` (the check that guards the shipped file), and the `pins.sh` header names the later `||` or `&` as a blind spot of the lint.
+- (c) non-blocking: the header and changelog name it as a blind spot and the finding goes to `/codeo:triage`; this round's verdict is clear apart from F19 (the header's untrue `if` sentence), which still goes back for a one-line fix.
+
+**Answer:** _Pending_
+
 ## Notes
 
 Each round's commands, criteria and findings are in `## Outcome`.
 
+Round 4 findings carried while Q4 is open (all non-blocking unless Q4 says otherwise), from the independent review, each reproduced or read in the diff:
+- F19 — `tools/pins.sh` header line 37 says a check inside `if`, `while` or `until` is refused though it works; the suite's own fixture `if true; then curl …; sha256sum -c x.sum; fi` is accepted and the header's rules say `; fi` is allowed. Only a check in the `if` or `while` condition, or one ending a loop body, is refused. The sentence is untrue as written (the header is the engineer's to correct in `/codeo:implement`).
+- F20 — a missing `# ---- End project toolchain` line switches the download rules off for everything below the start marker, silently (probe: both markers' lines removed from the three files, `pins.sh check` exit 0). Fault an unclosed section.
+- F21 — `url_re` stops at `&` and `;`, so `curl "https://e/x?a=1&b=2" -o /a && echo … | sha256sum -c - && sh /a` is refused as "uses the download before it is checked"; the header names only `&&` and `|` inside quotes.
+- F22 — `echo "$(echo "s  /a" | sha256sum -c -)"` counts as a check; `echo` always succeeds. Unlikely; not named in the header.
 
 ## Outcome
 
@@ -174,3 +189,4 @@ Graded base: 421fced6884f05610757a413ff5620ee15bf8a5c
 - 2026-12-15 — qc round 2 held: Q3 raised (F9); build and the whole suite pass, criteria 1-4 met, independent review done · cost: codeo 1.1.1 · 16m · opus-5-5 357k in + 2.4M cached / 29k out · sonnet-5-5 35k in + 1.3M cached / 6k out · time: model 15m23s · tools 0m27s · network 0m00s · engineer 0m00s · idle 0m00s · wall 15m50s · on linux-x86_64
 - 2026-12-15 — qc round 2: Q3 answered (blocking); back to `/codeo:implement` for F9 · cost: codeo 1.1.1 · 22m · opus-5-5 357k in + 2.4M cached / 29k out · sonnet-5-5 43k in + 2.2M cached / 10k out · time: model 15m52s · tools 0m35s · network 0m00s · engineer 5m15s · idle 0m00s · wall 21m42s · on linux-x86_64
 - 2026-12-15 — qc round 3: build and the whole suite pass, criteria 1-4 met, independent review done; back to `/codeo:implement` for F14, F15 · cost: codeo 1.1.1 · 9m · opus-5-5 426k in + 1.6M cached / 21k out · sonnet-5-5 35k in + 1.8M cached / 6k out · time: model 8m29s · tools 0m17s · network 0m00s · engineer 0m00s · idle 0m00s · wall 8m46s · on linux-x86_64
+- 2026-12-15 — qc round 4: held on Q4 (F18) before a verdict; build passes, independent review done · cost: codeo 1.1.1 · 7m · opus-5-5 324k in + 1.4M cached / 25k out · sonnet-5-5 32k in + 463k cached / 4k out · time: model 7m10s · tools 0m13s · network 0m00s · engineer 0m00s · idle 0m00s · wall 7m23s · on linux-x86_64
