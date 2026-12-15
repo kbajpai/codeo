@@ -8,11 +8,17 @@
 
 ## Where this stands
 
-Round 2 done: the build passes, the full suite fails two load-dependent cases that pass alone, criteria 1-6 are met, and two documentation spots still misdescribe a plain run's output (G1, G2). Verdict: back to `/codeo:implement`.
+Round 3 stopped at step 2: `overlap.sh 402` printed a new overlap with #416 on `README.md` (Q1). The round's checks wait for the answer; nothing was graded yet.
 
 ## Questions
 
-None.
+### Q1 — `README.md` / `glob:README.md`: proceed beside #416, sequence after it, or re-scope?
+
+`overlap.sh 402` printed two lines for #416: `416	README.md` and `416	glob:README.md`. #416 (branch `feat/416-improve-codeo-meta-pool-role`, assignee kbajpai, step `qc (working)`, its latest QC round back to `/codeo:plan`) names `README.md` in its footprint; this branch adds two lines to `README.md`'s install paragraph (`git diff e10ce4b..HEAD --stat -- README.md`: 2 insertions). #416's own footprint already records `beside #402 — README.md, a skills-table row against an install paragraph (Q6)`, so the two edits are in different regions.
+
+Options: *proceed and coordinate* (recommended: different regions of the file; whichever merges second re-runs `sync-main.sh`) · *sequence after #416* · *re-scope*.
+
+**Answer:**
 
 ## Notes
 
@@ -147,3 +153,4 @@ Root cause (Phase 1): the machine was overloaded while the suite ran (`uptime` p
 
 - 2026-12-15 — round 1: back to implement (F1-F3 blocking) · cost: codeo 1.1.1 · 33m · opus-5-5 346k in + 4.1M cached / 21k out · sonnet-5-5 249k in + 2.7M cached / 8k out · time: model 28m59s · tools 4m19s · network 0m00s · engineer 0m00s · idle 0m00s · wall 33m18s · on linux-x86_64
 - 2026-12-15 — round 2: back to implement (G1-G2 blocking) · cost: codeo 1.1.1 · 36m · opus-5-5 435k in + 3.6M cached / 24k out · sonnet-5-5 38k in + 4.4M cached / 9k out · time: model 33m37s · tools 2m11s · network 0m00s · engineer 0m00s · idle 0m00s · wall 35m48s · on linux-x86_64
+- 2026-12-15 — round 3: Q1 raised (overlap with #416 on README.md) · cost: codeo 1.1.1 · 1m · opus-5-5 201k in + 676k cached / 2k out · time: model 0m21s · tools 0m13s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m34s · on linux-x86_64
