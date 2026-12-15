@@ -23,8 +23,12 @@
 #       A record that exists but cannot be read prints `No host record: <path> exists but cannot be read.`
 #       Without one, a single `No host record: …` line (the wording depends on whether the sandbox marker
 #       ${CODEO_SANDBOX_MARK:-$HOME/.codeo-sandbox} exists, else on whether /.dockerenv or /run/.containerenv
-#       exists, else says nothing was found and does not call a sandbox a non-container; CODEO_DOCKERENV and
-#       CODEO_CONTAINERENV override those two).
+#       exists; CODEO_DOCKERENV and CODEO_CONTAINERENV override those two). When none of the three exists this
+#       is a host checkout: the line says so, then `This host, now` (the two-column host table, no marks) and
+#       `This checkout, now` (Checkout and codeo rows), the host facts being the output of
+#       `bash ${CODEO_HOST:-<plugin>/.devcontainer/codeo-host.sh} capture --source host` parsed as a record (never run
+#       when a record exists or in a container or sandbox); a script that is missing, fails or prints nothing gives
+#       `Host facts unavailable: <path> was not found, did not run or printed nothing.` in place of the host table.
 #       In a container or sandbox (a readable record, or either no-record hint) a second table follows,
 #       `This container, now` or `This sandbox, now`, `| Fact | Value |`, read when the command runs; a row appears
 #       only when its source answers: Memory limit and CPU limit (cgroup files under ${CODEO_CGROUP:-/sys/fs/cgroup},
@@ -56,9 +60,12 @@ DESCRIPTION
   warning mark on Host OS, Engine, LAN IP and Wi-Fi, the facts most likely to have changed. A record
   written after the container was created says so. CRLF line endings are tolerated.
 
-  Without a readable record it prints one "No host record: ..." line, worded by whether the sandbox
-  marker exists, else whether /.dockerenv or /run/.containerenv exists. It only reads files: it needs no
-  git repository, lock or network, and never evals or sources the record.
+  Without a readable record in a container or sandbox it prints one "No host record: ..." line, worded by
+  whether the sandbox marker exists, else whether /.dockerenv or /run/.containerenv exists, then the live
+  table. With none of those (a host checkout) it prints the facts of this machine read now: the host
+  table, then a checkout table. It only reads files, plus that one host script (CODEO_HOST, capture
+  --source host) on a host checkout: it needs no git repository, lock or network, and never evals or
+  sources the record.
 
   -h or --help among the arguments, before any --, prints this help and reads no record. After a --, an
   argument that begins with - is a usage error.
@@ -79,6 +86,7 @@ ENVIRONMENT
   CODEO_CONTAINERENV   the file whose presence marks a Podman container (default /run/.containerenv)
   CODEO_NOW            the current time in epoch seconds, for the age after Captured (default: the clock)
   CODEO_CGROUP         the cgroup mount read for the live Memory limit and CPU limit rows (default /sys/fs/cgroup)
+  CODEO_HOST           the host-record script run on a host checkout (default <plugin>/.devcontainer/codeo-host.sh)
 
 EXAMPLES
   meta.sh
@@ -208,7 +216,7 @@ render_snapshot() {
     render_live "$noun"
 }
 
-# render_host_table: the host rows as a two-column `Fact | Value` table, no marks (the host-checkout table, Task 8).
+# render_host_table: the host rows as a two-column `Fact | Value` table, no marks (the host-checkout table).
 render_host_table() {
     row_marks=no
     echo '| Fact | Value |'
@@ -272,16 +280,19 @@ cpu_text() {
     if ((tenths % 10 == 0)); then echo "$((tenths / 10)) CPUs"; else echo "$((tenths / 10)).$((tenths % 10)) CPUs"; fi
 }
 
-# render_live <noun>: the live table of a container or sandbox; each row only when its source answers.
+# render_live <noun>: the live table headed `This <noun>, now`; each row only when its source answers. The noun
+# `checkout` is the host-checkout table: only Checkout and codeo (no cgroup limits, no image freshness).
 render_live() {
-    local noun=$1 cg=${CODEO_CGROUP:-/sys/fs/cgroup} v mem= cpu= quota period role branch checkout= ver img
-    mem=
-    v=$(first_line "$cg/memory.max")
-    [[ -n $v ]] || v=$(first_line "$cg/memory/memory.limit_in_bytes")
-    mem=$(gib_text "$v")
-    v=$(first_line "$cg/cpu.max")
-    quota=${v%% *}; period=${v#* }
-    [[ $v == *' '* ]] && cpu=$(cpu_text "$quota" "$period")
+    local noun=$1 cg=${CODEO_CGROUP:-/sys/fs/cgroup} v mem= cpu= quota period role branch checkout= ver img=
+    if [[ $noun != checkout ]]; then
+        v=$(first_line "$cg/memory.max")
+        [[ -n $v ]] || v=$(first_line "$cg/memory/memory.limit_in_bytes")
+        mem=$(gib_text "$v")
+        v=$(first_line "$cg/cpu.max")
+        quota=${v%% *}; period=${v#* }
+        [[ $v == *' '* ]] && cpu=$(cpu_text "$quota" "$period")
+        img=$(bash "$plugin_root/.devcontainer/scripts/image-check.sh" . 2>/dev/null | head -n 1) || img=
+    fi
     role=$(bash "$plugin_root/.devcontainer/scripts/role.sh" . 2>/dev/null) || role=
     role=${role%%$'\n'*}
     branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null) || branch=
@@ -291,7 +302,6 @@ render_live() {
     elif [[ -n $role ]]; then checkout=$role
     elif [[ -n $branch ]]; then checkout="branch $branch"; fi
     ver=$(sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$plugin_root/.claude-plugin/plugin.json" 2>/dev/null | head -n 1) || ver=
-    img=$(bash "$plugin_root/.devcontainer/scripts/image-check.sh" . 2>/dev/null | head -n 1) || img=
 
     row_marks=no
     echo
@@ -305,6 +315,26 @@ render_live() {
     [[ -z $ver ]] || row 'codeo' "$ver"
     [[ -z $img ]] || row 'Image freshness' "$img"
     return 0
+}
+
+# render_host_checkout: no record anywhere, so read this machine now: the host script's live record, then the checkout.
+render_host_checkout() {
+    local host_script=${CODEO_HOST:-$plugin_root/.devcontainer/codeo-host.sh} tmp ok=
+    echo 'No host record: no record, sandbox marker, /.dockerenv or /run/.containerenv was found here, so this is a host checkout; the facts below were read from this machine now.'
+    echo
+    tmp=$(mktemp) || tmp=
+    if [[ -n $tmp && -f $host_script && -r $host_script ]] \
+        && bash "$host_script" capture --source host < /dev/null > "$tmp" 2>/dev/null && [[ -s $tmp ]]; then ok=1; fi
+    if [[ -n $ok ]]; then
+        parse_record "$tmp"
+        echo 'This host, now'
+        echo
+        render_host_table
+    else
+        echo "Host facts unavailable: $host_script was not found, did not run or printed nothing."
+    fi
+    [[ -z $tmp ]] || rm -f "$tmp"
+    render_live checkout
 }
 
 record=${path:-${CODEO_HOST_RECORD:-${HOME:-}/.codeo-host}}
@@ -322,7 +352,7 @@ if [[ ! -r $record || -d $record ]]; then
         echo 'No host record: this container has none. If a codeo command started it, run codeo shell <N> (an issue container) or codeo home (the home container) on the host to write one (run codeo update first if the host scripts are older than this feature); if VS Code started it, run bash .devcontainer/scripts/devcontainer-start.sh from the clone'\''s root in it.'
         render_live container
     else
-        echo 'No host record: no record, sandbox marker, /.dockerenv or /run/.containerenv was found here, so this does not look like a codeo container or sandbox. /codeo:meta reports the host of a codeo container or sandbox; a sandbox whose start script has not run looks the same, and codeo issue <N> --sandbox on the host writes its record.'
+        render_host_checkout
     fi
     exit 0
 fi

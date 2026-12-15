@@ -83,7 +83,7 @@ tool_variables() { # the CODEO_* names the tool documents
         .devcontainer/codeo-track.sh) printf '%s\n' CODEO_REPO_URL CODEO_TRACK_HOST CODEO_TRACK_NOW CODEO_TRACK_TTY ;;
         .devcontainer/codeo-pool.sh) printf '%s\n' CODEO_SERVE_HOME CODEO_HOME CODEO_OWNER ;;
         install.sh) printf '%s\n' CLAUDE_CONFIG_DIR ;;
-        scripts/meta.sh) printf '%s\n' CODEO_HOST_RECORD CODEO_SANDBOX_MARK CODEO_DOCKERENV CODEO_CONTAINERENV CODEO_NOW CODEO_CGROUP ;;
+        scripts/meta.sh) printf '%s\n' CODEO_HOST_RECORD CODEO_SANDBOX_MARK CODEO_DOCKERENV CODEO_CONTAINERENV CODEO_NOW CODEO_CGROUP CODEO_HOST ;;
     esac
 }
 
