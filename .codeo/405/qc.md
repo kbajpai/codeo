@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 is graded and sent back to `/codeo:implement`. The full suite, the build and the three checks pass on the merged tree; the opus review found two blocking defects in round 2's own change to `go`'s local fallback: its stdout leaks onto `go`'s stdout (F13) and its progress is held back until it exits (F14). F15-F19 are non-blocking.
+Round 3 is graded clear. The full suite, the build and the three checks pass on the tree with the F13/F14 fix; the opus review found no blocking defect. The non-blocking findings (F15-F19, and the round-3 reviewer's F20-F22) are recorded and none is filed. Next step: `/codeo:close`.
 
 ## Questions
 
@@ -160,8 +160,68 @@ Two blocking findings, both the code's and neither the plan's (the plan said to 
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 3 — 2026-12-15
+
+Graded base: 254a59359ec4ba5efb6e24944ba9b2fe976b782b
+
+`sync-main.sh --abort-on-conflict` → exit 0, "the branch already contains origin/main", so no `Behind:` line. Graded head: `2d2492b` (fix commit `8da9791`, dossier). `overlap.sh 405` → nothing printed.
+
+#### Commands and output
+
+- `bash scripts/containers.sh --check` → exit 0.
+- `bash tools/man-embed.sh --check` → exit 0.
+- `bash tools/shellcheck.sh` → exit 0.
+- `scope.sh origin/main HEAD` → `suite.shell=true` (unclassified paths: the dossiers, `changelog.d/405.md`, `templates/containers.manifest`, the launcher, `codeo-container.sh`, `codeo.1` and the two overlays under `templates/containers/`).
+- `overlap.sh --outside 405` → exit 0, nothing printed.
+- `overlay.sh qc invariants-extra` and `wiki-rules` → exit 3 (no further rules); no invariants file and no shared environment, so step 9 does not apply.
+- Build: the `shell` suite's `build` is `true`; exit 0.
+- Full suite `bash tests/run.sh` → **exit 0**, `all cases passed`.
+
+#### Criteria
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | No host clone, no host `claude`: `go` and `done` succeed by running in `codeo-<owner>-home` | met | `t_go_runs_in_the_home_container`, `t_done_runs_in_the_home_container`, `t_go_uses_the_claude_in_the_home_not_the_host`. |
+| 2 | Ready-only gate: Backlog, none, unset refused before `claude`, naming the status and `/codeo:triage`; Ready starts | met | `t_go_refuses_a_card_that_is_not_ready` and the other board cases in `tests/codeo-command-go-done-serve.test.sh`. |
+| 3 | With a pool, `go` starts on the next healthy host and prints host and container | met | `go_start_container`; `t_go_starts_the_container_through_home_launch`, `tests/home-launch.test.sh`, `t_go_fallback_names_an_unanswering_pool_host`. |
+| 4 | Explicit `CODEO_HOME_CLONE`, or a home checkout in the current directory with no container, still works | met | `home_pick`; `t_done_precedence_explicit_clone_beats_the_container`, `t_done_uses_the_current_directory_without_a_container`, `t_go_with_the_current_directory_as_the_home`. |
+| 5 | `/codeo:close` recommends `codeo done <N>` for finished issues, `codeo rm <N>` kept for stash/abandon | met | `templates/containers/.codeo/overlays/close.md`; `tests/close-removal.test.sh`. |
+| 6 | `docs/quickstart.md` is home-container-first with no contradictory host-clone requirement | met | `docs/quickstart.md`; `tests/quickstart.test.sh`. |
+| 7 | The three commands pass, with tests for container-delegated `go`/`done`, the Ready gate, pool scheduling and host-clone fallback | met | The three commands exit 0 this pass; the fallback's stdout contract is now pinned by `t_go_fallback_keeps_stdout_clean_and_streams_stderr`. |
+
+#### Documentation check
+
+The round-3 change touches no page. The README's "three lines on stdout and nothing else" is true again for the local fallback (`codeo:2971` sends both streams of `codeo issue` to stderr; the new test stubs stdout and stderr and asserts stdout is exactly `container:`, `branch:`, `host:`). One sentence in `docs/setting-up.md` is loose (F22). The added text has no issue numbers, "now" or "no longer".
+
+#### Review
+
+The reviewer ran on opus (`QC review: #405 round 3 whole branch`). It found no Critical defect and three Important ones, all on the pool path or its edges and none in the round-3 change; this pass re-classified them below. Quoted in plain text, its verdict was "not ready to merge" for the pool-path items. It confirmed F13 and F14 are fixed (the fallback streams through `tee`).
+
+#### Findings
+
+Round 2's F13 (blocking in round 2) and F14 (blocking in round 2) — fixed by `8da9791`; this pass read the one-line change and its test, and the new test fails on the old code.
+
+**F20 — non-blocking, `/codeo:implement`'s (same as round 1's F7).** `go` captures `home-launch.sh`'s stdout (the remote build log) and holds its stderr until it exits, so a first pool start shows nothing for minutes and a failed one shows a single line (`codeo:2951-2957`). The reviewer called it Important; it is the item the engineer chose to leave out (`plan.md` Q14 a), the contract on stdout holds, and it is not a regression of the round-3 fix. Not blocking.
+
+**F21 — non-blocking, `/codeo:plan`'s.** `home-launch.sh` exits 3 (`no host answered`) also when every pool host answers but refuses the start (`pdown` 2 or 3), so `go` then starts on this machine and ends with `host: local`; the refusal lines stay on stderr. `plan.md` Q12 settled the fallback and the refusal only for a host that did not answer the lookup; a refused start was not part of it. The output says `host: local` honestly, so the change is not wrong as planned.
+
+**F17 (recap, non-blocking)** — extended by the reviewer's third point: with a host clone as the home, or a home volume with no `pool.conf`, `home-launch.sh` exits 3 without trying the pool and the container starts locally with the pool note suppressed (`codeo:1661`).
+
+**F22 — non-blocking, `/codeo:implement`'s.** `docs/setting-up.md` says `go` and `done` both run `claude` in the home container (`done` does not), and says `go` starts on "the pool" without "when there is one".
+
+Smaller points from the reviewer, none blocking: the `find_container` failure says "see the line above" when no specific line precedes it; `go_name` comes from the host's `gh` login, not the serve host's `started <name>`; a home clone older than template 12 would start the container twice; a single-host service that does not answer falls back to the controller. F15, F16, F18, F19 stand from round 2.
+
+No issue was filed by this pass.
+
+#### Routing
+
+No blocking finding. The two defects round 2 found are fixed and graded on a green full suite, and every criterion is met. The remaining findings are left to the engineer and `/codeo:triage`.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-14 — Q1 raised (overlap with #427) · cost: codeo 1.1.1 · 1m · opus-5-5 223k in + 1.2M cached / 4k out · time: model 0m37s · tools 0m12s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m49s · on linux-x86_64
 - 2026-12-15 — graded round 1: back to /codeo:plan (F1, F2 blocking plan; F3 blocking implement) · cost: codeo 1.1.1 · 32m · opus-5-5 172k in + 5.2M cached / 33k out · sonnet-5-5 258k in + 6.3M cached / 20k out · time: model 25m14s · tools 6m32s · network 0m00s · engineer 0m00s · idle 0m00s · wall 31m46s · on linux-x86_64
 - 2026-12-15 — round 2 graded: back to /codeo:implement (F13, F14) · cost: codeo 1.1.1 · 10m · opus-5-5 408k in + 7.3M cached / 38k out · sonnet-5-5 251k in + 1.6M cached / 7k out · time: model 8m26s · tools 1m37s · network 0m00s · engineer 0m00s · idle 0m00s · wall 10m03s · on linux-x86_64
+- 2026-12-15 — round 3 graded: clear, forward to /codeo:close (no blocking finding; F20-F22 non-blocking) · cost: codeo 1.1.1 · 9m · opus-5-5 260k in + 4.1M cached / 22k out · sonnet-5-5 162k in + 738k cached / 2k out · time: model 7m53s · tools 1m06s · network 0m00s · engineer 0m00s · idle 0m00s · wall 8m59s · on linux-x86_64
