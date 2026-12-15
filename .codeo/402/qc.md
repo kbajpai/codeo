@@ -18,7 +18,7 @@ Round 3 stopped at step 2: `overlap.sh 402` printed a new overlap with #416 on `
 
 Options: *proceed and coordinate* (recommended: different regions of the file; whichever merges second re-runs `sync-main.sh`) · *sequence after #416* · *re-scope*.
 
-**Answer:**
+**Answer:** Proceed & Coordinate
 
 ## Notes
 
