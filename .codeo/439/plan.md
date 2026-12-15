@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Explored and brainstormed; nothing is drafted. Q1-Q4 are open. The fix itself is small and understood (Notes has the cause and a reproduction); the questions decide how `agy_comment` is rewritten, how far the guard goes, which other pipes are changed, and what counts as proof. The footprint check against #359, #402, #416 and #420 waits for these answers, because they decide which test files the plan touches.
+Q1-Q4 are answered (all four recommended options). The draft is at `.codeo/439/plan-draft.md` awaiting approval; nothing is open. The fix itself is small and understood (Notes has the cause and a reproduction); the questions decide how `agy_comment` is rewritten, how far the guard goes, which other pipes are changed, and what counts as proof. The footprint check against #359, #402, #416 and #420 waits for these answers, because they decide which test files the plan touches.
 
 ## Questions
 
@@ -21,6 +21,7 @@ Explored and brainstormed; nothing is drafted. Q1-Q4 are open. The fix itself is
 - **(c) Capture first, then a here-string:** `rev=$(head … | tac)`, then `awk '…exit' <<<"$rev"`. The form `CONTRIBUTING.md` prescribes for `grep -q`; two statements, keeps `tac`.
 
 **Answer:**
+Option (a) (the engineer, in the conversation, 2026-12-15, "go with all four picks"): one `awk` that reads the file itself, no pipe, no `tac`; same lines in the same order as before.
 
 ### Q2 — Does the guard learn `producer | awk … exit`, and how far does it go?
 
@@ -31,6 +32,7 @@ Explored and brainstormed; nothing is drafted. Q1-Q4 are open. The fix itself is
 - **(c) No guard; record why.** The reason would be that the quoted-program limit makes the rule approximate. I do not recommend it: the approximation errs towards flagging, and this defect has now cost two red runs on `main` (#363, #439).
 
 **Answer:**
+Option (a) (the engineer, in the conversation, 2026-12-15, "go with all four picks"): extend `tests/pipefail-safe.test.sh` / `hits.awk` to flag `| awk … exit` (outside `END`) and `| sed … q`; `| head` and `grep -m` stay out. Update `CONTRIBUTING.md` and the `Limits:` comments. The engineer's note: match `sed`'s `q` command only, never the letter `q` inside a pattern or substitution.
 
 ### Q3 — Which of the other early-exit pipes in `tests/` are changed?
 
@@ -41,6 +43,7 @@ Explored and brainstormed; nothing is drafted. Q1-Q4 are open. The fix itself is
 - **Convert the `| head` statements too.** Only with Q2 (b).
 
 **Answer:**
+Fix the four other `| awk … exit` statements (`tests/image-verify.test.sh:168`, `tests/pins.test.sh:508`, `tests/cleanup-skill.test.sh:140-141`, the last under the `skill:cleanup` lease) (the engineer, in the conversation, 2026-12-15, "go with all four picks"), and list the 85 `| head` / `grep -m` statements as audited and safe.
 
 ### Q4 — What proves the fix, given the race does not show on this machine?
 
@@ -53,6 +56,7 @@ Explored and brainstormed; nothing is drafted. Q1-Q4 are open. The fix itself is
 The fourth criterion (the CI run on `main` after the fix is green) can only be read after the merge, so the plan names it as `/codeo:close`'s check, not a task; say so here if you want it handled differently.
 
 **Answer:**
+Structural red through the Q2 guard, a byte-identical comparison of `agy_comment`'s output for the three Dockerfiles, a 200-run parallel pass as the final check; the post-merge `main` CI check is left to `/codeo:close` (the engineer, in the conversation, 2026-12-15, "go with all four picks").
 
 ## Notes
 
