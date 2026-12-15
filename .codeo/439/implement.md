@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 4 (send-back from `qc.md` round 3) is waiting on Q1: how far the guard goes for a pipe inside a double-quoted `"$(…)"`. Rounds 1-3 stand. Nothing else is open.
+Round 4 is done: `qc.md` round 3's blocking finding F1 is fixed in commits `f44910e` and `df96b32`, as Q1 (a) decided, and F3's wording is corrected with it. Rounds 1-3 stand. Nothing is open. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -22,6 +22,7 @@ Round 4 (send-back from `qc.md` round 3) is waiting on Q1: how far the guard goe
 Either way this round also corrects the `Limits:` wording on `exit` (QC's F3: the check is the text `exit`, not a whole word), since it is the same three comments. F2, F4, F5 and F6 stay recorded as non-blocking and are not touched.
 
 **Answer:**
+Option (a) (the engineer, in the conversation, 2026-12-15, "Q1 - (a)"): scan the text of a double-quoted `$(…)` as code; criterion 3 then holds for the usual capture form.
 
 ## Notes
 
@@ -82,9 +83,27 @@ Checked the three Copilot comments on `tests/fixtures/pipefail-safe/hits.awk` ag
 
 **Deferred minors:** (1) a `"` inside an awk regex literal pairs with the next `"`, so `p | awk '{ if ($0 ~ /"/) exit; print "a" }'` is no longer flagged (it was before); rare and not in the Limits yet. (2) A multi-line sed program is not read (existing limit). BSD awk and gawk were not run here; the reviewer read the code for portability.
 
+### Round 4
+
+2026-12-15
+(send-back from qc.md round 3)
+
+Checked F1 against the code before acting (`superpowers:receiving-code-review`): it held. `strip()` blanked everything between double quotes, so `assert_eq a b "$(p | awk '/x/ { print; exit }')"`, `[[ "$(p | sed 3q)" == x ]]` and `echo "$(p | awk '{ exit }')" > out` were not flagged. `sync-main.sh` said the branch already contains `origin/main`; `overlap.sh 439` printed nothing. The choice between scanning and documenting was Q1; the engineer answered (a), scan it.
+
+**What changed.** Two commits, each by a sonnet implementer, test-first (RED then GREEN). `f44910e`: a new `subend()` finds the `)` that closes a double-quoted `$(…)`, and `strip()` reads the text inside as code. The task reviewer approved the spec and found two regressions in that design: the ` ; ` it spliced in after a substitution made `early()` cut the segment, so `p | grep "$(f)" -q` and an `exit` after a `$(…)` in a double-quoted awk program stopped being flagged; and `subend()` did not skip a nested `$(…)` inside a double-quoted string, so nested quotes could desynchronise it. `df96b32` fixes both: `strip()` blanks the substitution in the statement and pushes its stripped text to `subs[]`; a new `report()` checks the statement and then each pushed text as a statement of its own and prints one hit per statement; `subend()` skips a nested quoted `$(…)` as a unit. `flagged.sh` now holds nineteen statements (seventeen under `only=hard`) with the three F1 forms, `grep "$(f)" -q`, an awk program with an `exit` after a `$(…)`, and the nested form; `clean.sh` holds three more correct forms and still gives 0; the self-check sample flags twenty-one statements; the pairs are `flagged.sh:17` (`pipefail-safe.test.sh`) and `flagged.sh:19` (`readme.test.sh`). F3: the `Limits:` wording now says the check is the text `exit` anywhere in the program, identifiers and `/regex/` included; the three `Limits:` comments say a double-quoted `$(…)` is read as a statement of its own, and backtick substitutions and `$((…))` are not read. `CONTRIBUTING.md` line 39 says the test also reads a pipe inside a double-quoted `"$(…)"`.
+
+**Documentation changed:** `CONTRIBUTING.md`'s pipefail paragraph; the `Limits:` comments in `hits.awk`, `tests/pipefail-safe.test.sh` and `tests/readme.test.sh`. No other page moves.
+
+**Build result:** the `shell` suite's `build` is `true`; it exits 0.
+
+**Proofs run by this skill:** `bash tests/pipefail-safe.test.sh` and `bash tests/readme.test.sh` print `all cases passed`; `awk -v only=hard -f hits.awk` over every other `tests/*.test.sh` and `tests/fixtures/*-lib.sh` prints nothing; the 22-line probe file from round 3 and the QC probe file flag exactly the expected lines. The task reviewer's 58-statement scratch files, scanned with the scanner before this round and with `df96b32`: nothing flagged before is missed now, and every statement newly flagged contains an early-exit `awk` or `sed` or a `grep -q` inside a quoted `$(…)`. The second commit had no second reviewer pass: its check is that comparison. The full suite is `/codeo:qc`'s.
+
+**Deviations from the plan:** none. F2 (a `sed` program containing the text `exit`), F4 (env or command prefixes), F5 (stale figures in the plan document) and F6 (a `"` inside an awk regex literal) stay recorded as non-blocking and are untouched. BSD awk and gawk were not run here; mawk only.
+
 ## Log
 
 - 2026-12-15 — implemented: seven tasks, build exit 0 · cost: codeo 1.1.1 · 31m · sonnet-5-5 392k in + 9.7M cached / 48k out · time: model 24m25s · tools 6m26s · network 0m00s · engineer 0m00s · idle 0m00s · wall 30m51s · on linux-x86_64
 - 2026-12-15 — implemented send-back round 2 (Copilot, 2 comments), build exit 0 · cost: codeo 1.1.1 · 2m · sonnet-5-5 294k in + 3.8M cached / 17k out · time: model 2m16s · tools 0m16s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m32s · on linux-x86_64
 - 2026-12-15 — implemented send-back round 3 (Copilot, 3 comments), build exit 0 · cost: codeo 1.1.1 · 4m · sonnet-5-5 129k in + 4.4M cached / 25k out · time: model 3m03s · tools 0m30s · network 0m00s · engineer 0m00s · idle 0m00s · wall 3m33s · on linux-x86_64
 - 2026-12-15 — implement round 4: Q1 raised (send-back from qc.md round 3, F1) · cost: codeo 1.1.1 · 1m · sonnet-5-5 25k in + 931k cached / 3k out · time: model 0m25s · tools 0m09s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m34s · on linux-x86_64
+- 2026-12-15 — implemented send-back round 4 (qc.md round 3, F1 per Q1 (a)), build exit 0 · cost: codeo 1.1.1 · 6m · sonnet-5-5 195k in + 5.2M cached / 44k out · time: model 5m33s · tools 0m23s · network 0m00s · engineer 0m36s · idle 0m00s · wall 6m32s · on linux-x86_64
