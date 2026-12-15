@@ -523,7 +523,14 @@ one_cmd=$(awk '/^### Starting and finishing an issue with one command$/ {on=1; n
 for w in 'codeo-<owner>-home' 'CODEO_LAUNCH' 'host:' 'leases' 'not <Ready>; nothing started' 'CODEO_HOME_CLONE'; do
     grep -qF -- "$w" <<<"$one_cmd" || fail home-container "the one-command section of .devcontainer/README.md does not name $w"
 done
-grep -qF 'needs only the `codeo` command, `docker`, `gh` and `jq`' <<<"$one_cmd" || fail home-container "the one-command section does not list gh among the host's needs"
+for page in .devcontainer/README.md docs/first-workflow.md docs/home-checkout.md lib/issue-start.md; do
+    if grep -qF 'needs only the' "$page"; then fail home-needs "$page still says 'needs only the'"; fi
+    grep -qF 'no host clone' "$page" || fail home-needs "$page does not say go needs no host clone"
+    grep -qF 'no host `claude`' "$page" || fail home-needs "$page does not say go needs no host claude"
+done
+grep -qF '(../docs/quickstart.md#1-prerequisites)' <<<"$one_cmd" || fail home-container "the one-command section does not link the quick start's prerequisites"
+grep -qF 'container: codeo-<owner>-<N>' .devcontainer/README.md || fail home-container "the README's container: example is not codeo-<owner>-<N>"
+if grep -qF 'container: codeo-<N>' .devcontainer/README.md; then fail home-container "the README still shows container: codeo-<N>"; fi
 ! grep -qF 'moved to Ready' <<<"$one_cmd" || fail home-container "the one-command section of .devcontainer/README.md still says a card is moved to Ready"
 grep -qF 'not Ready; nothing started' docs/troubleshooting.md || fail home-container "docs/troubleshooting.md does not say not Ready; nothing started"
 ! grep -qF 'not Ready or Backlog' docs/troubleshooting.md || fail home-container "docs/troubleshooting.md still says not Ready or Backlog"

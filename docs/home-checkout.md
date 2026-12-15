@@ -4,7 +4,7 @@
 
 The home role runs `/codeo:issue`, `/codeo:init`, `/codeo:triage`, `/codeo:cleanup` and `/codeo:wiki`: the steps that work on the project rather than inside one issue's workflow. It runs on your machine in a clone named `<codename>-home` (for this repository, `codeo-home`) that sits on the base branch, or in your home dev container, `codeo-<owner>-home` ([`.devcontainer/README.md`](../.devcontainer/README.md)). `<codename>` is the optional `codename` in `.codeo/config.json` (this repository sets `codeo`); without one it is the clone's own folder name, so a host clone named `<project>-home` needs `codename` set to `<project>` to be recognised as home.
 
-The home container is the home environment: `codeo go` and `codeo done` run in it, and the host needs only the `codeo` command, Docker, `gh` and `jq`. A host clone is the fallback. They pick the home in this order:
+The home container is the home environment: `codeo go` and `codeo done` run in it, and the host needs no host clone and no host `claude` (the prerequisites are in the [quick start](quickstart.md#1-prerequisites)). A host clone is the fallback. They pick the home in this order:
 
 1. `CODEO_HOME_CLONE`, when it is set: that clone, which must be a home checkout.
 2. The home container `codeo-<owner>-home` (or the older `codeo-home`), when there is one; it is started when stopped.

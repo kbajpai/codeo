@@ -214,6 +214,14 @@ case_docs_do_not_ask_for_a_second_update() {
     done
 }
 
+case_go_needs_no_host_clone_and_no_host_claude() {
+    local f=docs/quickstart.md
+    if grep -qF 'needs only the' "$f"; then fail "$f still says 'needs only the'"; fi
+    grep -qF 'no host clone' "$f" || fail "$f does not say go needs no host clone"
+    grep -qF 'no host `claude`' "$f" || fail "$f does not say go needs no host claude"
+    grep -qF '(#1-prerequisites)' "$f" || fail "$f does not link its prerequisites from the one-command paragraph"
+}
+
 cases=(
     case_the_guide_exists_with_its_sections
     case_every_codeo_command_is_accepted
@@ -222,6 +230,7 @@ cases=(
     case_the_clone_comes_after_its_heading
     case_go_and_done_name_their_home_clone
     case_links_resolve
+    case_go_needs_no_host_clone_and_no_host_claude
     case_devcontainer_readme_describes_the_help
     case_sbx_readme_names_the_help
     case_container_templates_lists_the_man_page

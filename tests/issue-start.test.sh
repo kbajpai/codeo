@@ -91,7 +91,7 @@ fill_replaces_the_number_in_the_section_only() {
     section=${section%%"$close_marker"*}
     [[ "$section" != *'<N>'* ]] || fail "section still holds <N>"
     local want
-    for want in '/codeo:init #302' 'codeo go 302' 'codeo issue 302 --sandbox' 'needs only the codeo command and Docker'; do
+    for want in '/codeo:init #302' 'codeo go 302' 'codeo issue 302 --sandbox' 'needs no host clone and no host' 'https://github.com/kbajpai/codeo/blob/main/docs/quickstart.md#1-prerequisites'; do
         [[ "$section" == *"$want"* ]] || fail "section lacks: $want"
     done
     [[ "$out" == *'### Reference'* && "$out" == *"$close_marker"* ]] || fail "rest of the body lost"

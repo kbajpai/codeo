@@ -113,7 +113,7 @@ In the shell of the home container, start `claude` and file the issue:
 /codeo:issue
 ```
 
-Then run these on the host, with no clone and no `CODEO_HOME_CLONE`. `codeo go` and `codeo done` run in the home container `codeo-<owner>-home`, and start it when it is stopped. With no home container and no home checkout they stop with `codeo: go: home: no home container and no home checkout: run codeo home, sign in to claude in it with codeo shell home, then run this again` (`codeo: done: no home container and no home checkout: …` for `done`). The host needs only the `codeo` command, Docker, `gh` and `jq`.
+Then run these on the host, with no clone and no `CODEO_HOME_CLONE`. `codeo go` and `codeo done` run in the home container `codeo-<owner>-home`, and start it when it is stopped. With no home container and no home checkout they stop with `codeo: go: home: no home container and no home checkout: run codeo home, sign in to claude in it with codeo shell home, then run this again` (`codeo: done: no home container and no home checkout: …` for `done`). The host needs no host clone and no host `claude`; its prerequisites are the ones in [1. Prerequisites](#1-prerequisites).
 
 The one-command route starts issue N, which must be Ready on the board, runs its init step in the home container and starts the issue's container on a pool host when there is a pool, otherwise on this machine. It prints the container, the branch and the host (`local` when it started here):
 
