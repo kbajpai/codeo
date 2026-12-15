@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. The code is read (`install.sh`, `tests/install.test.sh`, `cmd_update`, `ensure_home` and `home_dir` in `.devcontainer/codeo`, `tools/release.sh`, `docs/quickstart.md`, `docs/installing.md`, `.devcontainer/README.md`). Nothing is drafted yet: Q1 and Q2 decide which files the installer writes and what its prerequisite check does. The calls that need no answer are listed under Notes; correct any of them in an answer.
+Round 1, second pass. Q1 and Q2 are answered (option A each). The plan is drafted in `.codeo/402/plan-draft.md` and waits for the engineer's approval; the footprint and `## Outcome` are written once it is approved.
 
 ## Questions
 
@@ -21,6 +21,8 @@ Round 1. The code is read (`install.sh`, `tests/install.test.sh`, `cmd_update`, 
 - **C — none; keep the lazy download.** `install.sh` writes only `~/.local/bin` and `~/.local/share`, as the acceptance criteria list. Smallest, and no second copy of the runtime-directory rule; the docs then say to run `codeo update` after installing to get verified helpers.
 
 **Answer:**
+Q1: Option A (install all six helpers verified at the release tag into ${CODEO_HOME:-$HOME/codeo}, skipping 404 helpers on older --version tags with a note). Make sure --plugin-only skips the CODEO_HOME / ~/codeo check and --help lists CODEO_HOME.
+(relayed by the engineer in the session, 2026-12-15)
 
 ### Q2 — On a plain `install.sh` run where `claude` is installed but `jq`, `git` or `gh` is missing, what happens?
 
@@ -33,6 +35,8 @@ Round 1. The code is read (`install.sh`, `tests/install.test.sh`, `cmd_update`, 
 (`git` is needed in every mode, `--cli-only` included: the release tag is resolved with `git ls-remote`, as `codeo update` does. `--cli-only` on a host without `git` stops with exit 1 either way.)
 
 **Answer:**
+Q2: Option A (when claude is present and jq, git or gh is missing, list every missing tool, install nothing, point to --cli-only, and exit 1; when claude is absent on a plain run, missing jq/gh should not block the CLI install). One note on byte comparison: check -L before cmp so a symlink to an identical file is still replaced by a regular file as intended.
+(relayed by the engineer in the session, 2026-12-15)
 
 ## Notes
 
