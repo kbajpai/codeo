@@ -6,7 +6,7 @@
 # A replace drops every codeo install the machine holds, so it names each project or local install it
 # dropped and does not reinstall, with the command that restores it.
 #
-#   install.sh [--version vX.Y.Z] [--scope user|project]
+#   install.sh [--version vX.Y.Z] [--scope user|project] [--cli-only | --plugin-only]
 #   install.sh -h | --help
 #
 # Exit codes: 0 done; 1 a prerequisite is missing or another failure; 2 a usage error, before any
@@ -14,9 +14,13 @@
 
 # The arguments are parsed before the prerequisite check, so a usage error exits 2 and --help exits 0
 # whatever else is missing. set -u is not on yet, so every variable is set; no [[ =~ ]] (the head test bans it).
-usage_text='install: usage: install.sh [--version vX.Y.Z] [--scope user|project]'
+usage_text='install: usage: install.sh [--version vX.Y.Z] [--scope user|project] [--cli-only | --plugin-only]'
 want_version=""
 scope="user"
+scope_given=0
+mode="all"
+want_cli=1
+want_plugins=1
 
 # help_text: the help of the script on stdout.
 help_text() {
@@ -25,7 +29,7 @@ NAME
   install.sh - install the codeo and superpowers Claude Code plugins in one command
 
 SYNOPSIS
-  install.sh [--version vX.Y.Z] [--scope user|project]
+  install.sh [--version vX.Y.Z] [--scope user|project] [--cli-only | --plugin-only]
   install.sh -h | --help
 
 DESCRIPTION
@@ -36,6 +40,14 @@ DESCRIPTION
   never touches a project's .claude/settings.json. It needs bash 4.3 or later, jq, git, gh and
   claude. Every message line starts with "install: ".
 
+  Two independent halves. The CLI half installs the codeo host command: ~/.local/bin/codeo, its man
+  page ~/.local/share/man/man1/codeo.1, its bash and zsh completions and its six helper scripts in
+  ${CODEO_HOME:-$HOME/codeo}. Every file is checked against the release's SHA256SUMS before the first
+  one is written. The plugin half is the Claude Code plugins above. With neither --cli-only nor
+  --plugin-only it installs the CLI, and the plugins too when claude is on PATH. --cli-only needs
+  bash 4.3, git, curl, cmp and sha256sum or shasum, never jq, gh or claude. --plugin-only is what
+  this script did before the CLI half existed and writes nothing under ~/.local.
+
   Run it as: curl -fsSL <url>/install.sh | bash -s -- [options]
 
   -h or --help among the arguments, before any --, prints this help and exits 0 before anything else
@@ -45,6 +57,8 @@ OPTIONS
   --version vX.Y.Z    install this release (default: the highest vX.Y.Z tag)
   --scope user|project
                       where codeo is installed (default: user)
+  --cli-only          install the codeo host command only; cannot be used with --plugin-only or --scope
+  --plugin-only       install the Claude Code plugins only; cannot be used with --cli-only
   --                  end of options; an argument after it is a usage error
   -h, --help          print this help and exit
 
@@ -55,6 +69,7 @@ EXIT STATUS
 
 ENVIRONMENT
   CLAUDE_CONFIG_DIR  Claude Code's configuration directory (default: $HOME/.claude)
+  CODEO_HOME         the directory the six helper scripts are installed in (default: $HOME/codeo)
 
 EXAMPLES
   install.sh
@@ -100,13 +115,23 @@ parse_args() {
                     user | project) scope=$2 ;;
                     *) usage "malformed scope: $2 (want user or project)" ;;
                 esac
+                scope_given=1
                 shift 2 ;;
+            --cli-only | --plugin-only)
+                new_mode=${1#--}
+                new_mode=${new_mode%-only}
+                [ "$mode" = all ] || [ "$mode" = "$new_mode" ] || usage "--cli-only and --plugin-only cannot be used together"
+                mode=$new_mode
+                shift ;;
             *) usage "unknown option: $1" ;;
         esac
     done
+    [ "$mode" != cli ] || [ "$scope_given" != 1 ] || usage "--cli-only takes no --scope"
+    [ "$mode" != plugin ] || want_cli=0
+    [ "$mode" != cli ] || want_plugins=0
 }
 parse_args "$@"
-unset version_re
+unset version_re new_mode
 
 # The prerequisite check comes next and uses only syntax bash 3.2 can parse (no [[ -v, associative
 # arrays, ${var,,}, mapfile, &>>), so an old bash reaches the message below instead of a syntax error.

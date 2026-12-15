@@ -33,7 +33,7 @@ fail() {
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 
-usage_line='install: usage: install.sh [--version vX.Y.Z] [--scope user|project]'
+usage_line='install: usage: install.sh [--version vX.Y.Z] [--scope user|project] [--cli-only | --plugin-only]'
 closing='install: nothing was installed. Install the tools above with your system'"'"'s package manager, then run this again.'
 
 # in_setup <name>: a scratch directory in_dir whose bin/ is the whole PATH: stubs for claude, git
@@ -323,6 +323,33 @@ t_help_prints_usage() {
         expect_sectioned_help "$flag"
         [[ -z $in_err ]] || fail "$flag: stderr is: $in_err"
     done
+}
+
+t_cli_only_conflicts() {
+    in_setup cli_only_conflicts
+    in_run --cli-only --plugin-only
+    expect_usage_error
+    in_run --plugin-only --cli-only
+    expect_usage_error
+}
+
+t_cli_only_rejects_scope() {
+    in_setup cli_only_scope
+    in_run --cli-only --scope user
+    expect_usage_error
+    in_run --plugin-only --scope project
+    [[ $in_rc -ne 2 ]] || fail "--plugin-only --scope project is a usage error: $in_err"
+}
+
+t_help_lists_modes_and_codeo_home() {
+    local want
+    in_setup help_modes
+    in_run --help
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc, want 0"
+    for want in --cli-only --plugin-only CODEO_HOME '~/.local/bin/codeo'; do
+        [[ $in_out == *"$want"* ]] || fail "help lacks $want: $in_out"
+    done
+    expect_sectioned_help modes
 }
 
 t_unknown_option_usage() {
@@ -1766,6 +1793,9 @@ t_release_lookup_prefers_timeout() {
 }
 
 cases=(
+    t_cli_only_conflicts
+    t_cli_only_rejects_scope
+    t_help_lists_modes_and_codeo_home
     t_two_superpowers_entries_first_disabled_enables_the_first
     t_list_with_a_notice_before_the_json
     t_list_with_a_notice_after_the_json
