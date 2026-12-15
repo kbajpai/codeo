@@ -422,6 +422,18 @@ t_wired_linux_host_records_wifi_none() {
     HS_ENV=
 }
 
+t_wired_wsl_host_does_not_record_wifi_none() {
+    current=wired_wsl_host_does_not_record_wifi_none
+    hs_setup wiredwsl linux
+    hs_stub nmcli; hs_stub iwgetid
+    mkdir -p "$hs_dir/net/lo" "$hs_dir/net/eth0"
+    HS_ENV="WSL_DISTRO_NAME=Ubuntu CODEO_SYS_NET=$hs_dir/net"
+    hs_capture
+    ! grep -qxF 'wifi=none' <<<"$hs_out_text" || fail "a WSL host recorded wifi=none from its virtual eth0"
+    grep -q '^wifi=unknown:' <<<"$hs_out_text" || fail "wifi line is not unknown: (got: $(grep '^wifi=' <<<"$hs_out_text"))"
+    HS_ENV=
+}
+
 t_wireless_interface_keeps_the_probes() {
     current=wireless_interface_keeps_the_probes
     hs_setup wless linux
@@ -970,6 +982,7 @@ t_other_sources_still_need_name_and_image() {
 
 cases=(
     t_wired_linux_host_records_wifi_none
+    t_wired_wsl_host_does_not_record_wifi_none
     t_wireless_interface_keeps_the_probes
     t_loopback_only_is_no_evidence
     t_missing_sys_net_is_no_evidence

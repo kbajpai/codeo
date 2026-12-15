@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 3
+# codeo-template: 4
 # Prints a record of the host machine's facts (name, user, OS, CPUs, memory, LAN address, Wi-Fi)
 # for the launchers to store in the host's home directory. Bash 3.2 and macOS portable; reads
 # local commands and files only, never a network service, and never evals or sources anything.
@@ -436,6 +436,7 @@ mac_wifi_device() {
 
 # wired_only: succeed when CODEO_SYS_NET (default /sys/class/net) lists at least one interface that is not lo
 # and none of them is wireless (a wireless or phy80211 subdirectory); a missing directory is no evidence.
+# fact_wifi skips it on WSL, where the interfaces are the VM's virtual ones and say nothing about the host's Wi-Fi.
 wired_only() {
     local d i seen=
     d=${CODEO_SYS_NET:-/sys/class/net}
@@ -467,7 +468,7 @@ fact_wifi() {
             done <<<"$out"
             [[ -n $val ]] || miss=$wifi_withheld
         fi
-    elif wired_only; then
+    elif [[ -z ${WSL_DISTRO_NAME:-} ]] && wired_only; then
         val=none
     else
         local have_iw= have_nm=
