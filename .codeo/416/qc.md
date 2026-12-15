@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 is written. Verdict: back to `/codeo:plan` for F1, the serve home hardcoded as `codeo`, with `README.md:72` (F3) added to the footprint. Nothing is open.
+Round 3 is written. Verdict: clear, forward to `/codeo:close`. Nothing is open.
 
 ## Questions
 
@@ -157,7 +157,67 @@ Routing: F1 is blocking and the plan's, so the plan needs a new round; F3 goes i
 
 **Verdict: back to `/codeo:plan`.**
 
+### Round 3 — 2026-12-15
+
+(after implement.md round 3)
+
+Sync: `sync-main: merged origin/main (1 commit(s))` (exit 0); the merge brought #439's pipefail fixture and test changes, `CONTRIBUTING.md`, `tests/cleanup-skill.test.sh`, `tests/image-verify.test.sh`, `tests/pins.test.sh` and `tests/readme.test.sh`, none of which this branch touches.
+
+Behind: merged 1 commit(s) from origin/main before grading
+
+Graded base: 3a444d6ff53c9c0185684fae5ece9e8f79c34c43
+
+Overlap: `overlap.sh 416` printed nothing. `overlap.sh --outside 416` printed nothing.
+
+`scope.sh origin/main HEAD`: `suite.shell=true` (unclassified paths: the four `.codeo/416` dossiers, `README.md`, `changelog.d/416.md`, `templates/containers.manifest`, `templates/containers/.devcontainer/codeo-host.sh`).
+
+#### Build
+
+Suite `shell`: `build` is `true`, exit 0.
+
+#### Suites
+
+`bash tests/run.sh` (suite `shell`, whole, on the merged tree): `all cases passed`, exit 0.
+
+Direct checks, this pass: `bash tools/shellcheck.sh` exit 0, no output; `bash scripts/containers.sh --check` exit 0; `bash scripts/meta.sh --help` and `-h` exit 0; `sed 's|@CODENAME@|codeo|g' templates/containers/.devcontainer/codeo-host.sh` is byte-identical to `.devcontainer/codeo-host.sh`; `skills/meta/SKILL.md` has `model: haiku`.
+
+#### Acceptance criteria
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | Pool role and host name recorded and shown; old records render cleanly | met | `fact_pool` reads `serve.conf` under `${HOME:-}/@CODENAME@` in the template (rendered per project); `tests/host.test.sh` `t_pool_controller_from_the_default_home`; `tests/containers.test.sh` pins `/shop}` and no `/codeo}` in a `shop` project; `tests/meta.test.sh` `pool_rows_of_an_old_record`, `pool_none_is_a_clean_value`; reviewer's run of a `shop` host checkout shows Pool role `controller`, Pool host `local` |
+| 2 | Live container context beside the snapshot | met | `render_live` in `scripts/meta.sh`; `tests/meta.test.sh` live-table cases; reviewer's run in a container |
+| 3 | Host checkout prints local facts; container or sandbox without a record keeps its hint | met | `render_host_checkout` and `tests/meta.test.sh` `host_checkout_prints_local_facts`, `no_record_in_a_sandbox_names_issue_sandbox`, `host_checkout_passes_the_project_serve_home` |
+| 4 | `source=sandbox` says "this sandbox" in heading, late note and footer | met | `tests/meta.test.sh` `sandbox_source_says_sandbox`, `sandbox_heading_for_a_sandbox_record`; reviewer's run of a late sandbox record |
+| 5 | `--help` and `-h` print help, exit 0, not a record file | met | `help_exits_zero_and_is_not_a_record`; both exit 0 in this pass |
+| 6 | No ⚠️ on `unknown:` or `none`; wired Linux host without Wi-Fi clean | met | `no_warning_on_none_or_unknown`; `fact_wifi` gives `none` only when `WSL_DISTRO_NAME` is unset and the host is wired-only (`t_wired_wsl_host_does_not_record_wifi_none`) |
+| 7 | `/codeo:meta` no longer loads `docs/handoff.md` on `sonnet` for the closing block | met | `skills/meta/SKILL.md` is `model: haiku` with the block written out; `tests/meta-skill.test.sh`; `docs/skills.md` |
+| 8 | shellcheck clean, `containers.sh --check` and `tests/run.sh` pass | met | shellcheck exit 0, `--check` exit 0, `tests/run.sh` `all cases passed` in this pass |
+
+#### Documentation check
+
+`docs/skills.md` (meta), `docs/setting-up.md`, `.devcontainer/README.md` and `README.md` (the `/codeo:meta` row) describe what the code does: markers choose the answer, the host-checkout line, the serve home from the project's codename, the WSL rule for `wifi=none` (never `none` on WSL; the network name or an `unknown:` value). No page carries an issue number or "no longer"; the one "now" in the meta page means the live state at the time of the run. `README.md` changes only the `/codeo:meta` row.
+
+#### Review
+
+The Opus reviewer (a fresh dispatch on the criteria and the diff) found no Critical or Important defect. Its four Minor items are findings F19-F22 below.
+
+#### Findings
+
+Every blocking finding from earlier rounds is closed: F1 (blocking in round 1) — fixed by `cdfe087`; F2 (blocking in round 1) — fixed by `ec09b38`; F1 (blocking in round 2) — fixed by `4875303` and `6cdbfb1`. F3, F5, F6, F12, F13 and F18 from round 2 are fixed by `6cdbfb1`, `34355aa` and `26e857a`.
+
+- **F19 — non-blocking, `/codeo:implement`'s.** `scripts/meta.sh:67-68` (the `--help` DESCRIPTION) says "It only reads files, plus that one host script …", but every run also executes the plugin's `role.sh` and `image-check.sh`, runs `git rev-parse`, and a host checkout runs `config.sh get .codename`. Scenario: `meta.sh --help` says files only while a run executes four helpers.
+- **F20 — non-blocking, `/codeo:implement`'s.** `scripts/meta.sh:331-335`: outside a checkout with a codename (`cd ~ && meta.sh` on a `shop` controller) no `CODEO_SERVE_HOME` is passed, the plugin's `codeo-host.sh` (rendered for `codeo`) reads `~/codeo/serve.conf`, and the table shows `Pool role | none`. The help and `docs/skills.md` say the serve home "is ~/<codename> from the project's config" without the fallback.
+- **F21 — non-blocking.** `fact_pool` trims whitespace from `serve.conf` values and `machine_role` in `codeo-pool.sh` does not (the same item as F10 of round 2).
+- **F22 — non-blocking, `/codeo:implement`'s.** `.devcontainer/README.md` (the `Likely stale` paragraph) lists the marked rows without saying the mark is skipped on `none` and `unknown:` values, which `docs/skills.md` and the `--help` text do say.
+- **Carried from round 2, unchanged and non-blocking:** F7 (no CPU limit row on cgroup v1; docs do not say v2 only), F8 (Image freshness outside a clone), F9 (an explicit record path on a host is titled "This container, now"), F10 (as F21), F14 (the closing block has one step), and the load-dependent test failures F4/F11, which did not recur in this pass.
+
+Routing: no blocking finding. F19-F22 and the carried items go to `/codeo:triage`; none is a reason to open another round.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-15 — round 1: back to implement · cost: codeo 1.1.1 · 31m · opus-5-5 278k in + 3.5M cached / 21k out · sonnet-5-5 185k in + 2.8M cached / 7k out · time: model 21m52s · tools 8m41s · network 0m00s · engineer 0m00s · idle 0m00s · wall 30m33s · on linux-x86_64
 - 2026-12-15 — round 2: back to plan · cost: codeo 1.1.1 · 32m · opus-5-5 353k in + 3.3M cached / 23k out · sonnet-5-5 40k in + 3.9M cached / 9k out · time: model 13m22s · tools 3m24s · network 0m00s · engineer 15m46s · idle 0m00s · wall 32m32s · on linux-x86_64
+- 2026-12-15 — round 3: clear, forward to close · cost: codeo 1.1.1 · 10m · opus-5-5 335k in + 4.9M cached / 20k out · sonnet-5-5 238k in + 1.1M cached / 5k out · time: model 9m47s · tools 0m42s · network 0m00s · engineer 0m00s · idle 0m00s · wall 10m29s · on linux-x86_64
