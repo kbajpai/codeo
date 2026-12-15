@@ -13,7 +13,7 @@ repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 self=$(basename "${BASH_SOURCE[0]}")
 
 # pipefail_hits <file>: prints "<line>:<text>" for each statement whose pipeline ends in a quiet grep
-# (-q, a flag cluster containing q, --quiet, --silent), on one line or across a line ending in "|".
+# (-q, a flag cluster containing q, --quiet, --silent), an awk with exit outside END, or a sed with a q command, on one line or across a line ending in "|".
 # <line> is the statement's first physical line. It runs fixtures/pipefail-safe/hits.awk with
 # only=hard. Quoted strings and comments are blanked before the test.
 # Limits: `|&`, `| command grep -q`, `| sudo grep -q` and `xargs`/`egrep`/`fgrep` consumers are missed;
@@ -81,7 +81,7 @@ for file in "$repo"/tests/*.test.sh "$repo"/tests/fixtures/*-lib.sh; do
     [[ "$name" == "$self" ]] && continue
     while IFS= read -r hit; do
         [[ -n "$hit" ]] || continue
-        out+="FAIL pipefail-safe $name:${hit%%:*}: ${hit#*:} — use grep -q … <(producer) or a here-string"$'\n'
+        out+="FAIL pipefail-safe $name:${hit%%:*}: ${hit#*:} — stop the early-exiting reader: read the file directly, use <(producer) or a here-string, or let it read to the end"$'\n'
     done < <(pipefail_hits "$file")
 done
 
