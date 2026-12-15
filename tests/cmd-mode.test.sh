@@ -146,7 +146,8 @@ STUB
         if command -v "$tool" >/dev/null 2>&1; then ln -sf "$(command -v "$tool")" "$cm_dir/bin/$tool"; fi
     done
     # mktemp ignores TMPDIR here, as the stock macOS one does when the stub's environment lacks it.
-    printf '#!/bin/bash\nunset TMPDIR\nexec %s "$@"\n' "$(command -v mktemp)" >"$cm_dir/bin/mktemp"
+    # It logs each path it makes to $cm_dir/mktemp-made, so the cleanup checks know where to look.
+    printf '#!/bin/bash\nunset TMPDIR\nout=$(%s "$@") || exit $?\necho "$out" >>"%s/mktemp-made"\necho "$out"\n' "$(command -v mktemp)" "$cm_dir" >"$cm_dir/bin/mktemp"
     chmod +x "$cm_dir/bin/mktemp"
     # The directory the stub really makes exports in (TMPDIR is ignored, so not $cm_dir/tmp), probed once.
     local probe
@@ -165,6 +166,19 @@ echo "track $*" >>"$d/all"
 [[ "$1" != confirm ]] || exit "${STUB_CONFIRM_RC:-0}"
 exit 0
 TRK
+}
+
+# cm_export_gone <label>: fail unless the stub mktemp made at least one export directory and none of them is left.
+cm_export_gone() {
+    local made=() path left=''
+    if [[ -f "$cm_dir/mktemp-made" ]]; then
+        while IFS= read -r path; do made+=("$path"); done <"$cm_dir/mktemp-made"
+    fi
+    ((${#made[@]} > 0)) || fail "$1: no export directory was made, so nothing was checked"
+    for path in "${made[@]}"; do
+        if [[ -e "$path" ]]; then left="$left $path"; rm -rf "$path"; fi
+    done
+    [[ -z "$left" ]] || fail "$1: the export directory was left behind:$left"
 }
 
 # cm_run <args...>: run the script with only the stub on PATH; sets cm_rc, cm_out, cm_err.
@@ -1315,7 +1329,7 @@ remote_build_exports_then_builds_from_the_export() {
         "build -t codeo-dev:codeo-tester-home --label codeo.dockerfile.sha256=$sha --label codeo.ref=$head --label codeo.owner=tester --label codeo.repo=$cm_remote_id TMPDIR")" ]] \
         || fail "calls were: $(cm_calls)"
     [[ "$(<"$cm_dir/export-stdin")" == $'FROM scratch\nCOPY . /' ]] || fail "the export Dockerfile was: $(<"$cm_dir/export-stdin")"
-    [[ -z "$(ls -A "$cm_dir/tmp")" ]] || fail "the export directory was left behind: $(ls -A "$cm_dir/tmp")"
+    cm_export_gone "export"
     [[ "$cm_err" == *"built from ${head:0:12}, Dockerfile ${sha:0:12}"* ]] || fail "stderr was: $cm_err"
 }
 
@@ -1332,7 +1346,7 @@ failed_export_builds_from_the_remote_with_the_ref_label_only() {
     [[ "$cm_err" == *"codeo-container: note: could not fetch $cm_remote_url#main:.devcontainer"*"building from the remote, the image will carry no Dockerfile hash"* ]] \
         || fail "no note: $cm_err"
     [[ "$cm_err" == *"built from ${head:0:12}, Dockerfile unknown"* ]] || fail "stderr was: $cm_err"
-    [[ -z "$(ls -A "$cm_dir/tmp")" ]] || fail "the export directory was left behind: $(ls -A "$cm_dir/tmp")"
+    cm_export_gone "export"
 }
 
 codeo_context_directory_outside_git_records_ref_unknown() {
@@ -1422,7 +1436,7 @@ an_interrupted_build_leaves_no_export_directory() {
         STUB_BUILD_KILL=${sig%%:*} cm_run home
         rc=${sig##*:}
         ((cm_rc == rc)) || fail "${sig%%:*}: exited $cm_rc, want $rc: $cm_err"
-        [[ -z "$(ls -A "$cm_dir/tmp")" ]] || fail "${sig%%:*}: the export directory was left behind: $(ls -A "$cm_dir/tmp")"
+        cm_export_gone "${sig%%:*}"
         [[ "$(cm_calls)" != *$'\nrun '* ]] || fail "${sig%%:*}: a container was run: $(cm_calls)"
     done
 }
@@ -1431,7 +1445,7 @@ a_failed_final_build_keeps_its_status_and_cleans_up() {
     cm_setup buildrc
     STUB_BUILD_RC=7 cm_run home
     ((cm_rc == 7)) || fail "exited $cm_rc, want 7: $cm_err"
-    [[ -z "$(ls -A "$cm_dir/tmp")" ]] || fail "the export directory was left behind: $(ls -A "$cm_dir/tmp")"
+    cm_export_gone "export"
     [[ "$(cm_calls)" != *$'\nrun '* ]] || fail "a container was run: $(cm_calls)"
 }
 
@@ -1443,7 +1457,7 @@ an_export_without_a_dockerfile_builds_from_the_remote() {
         || fail "calls were: $(cm_calls)"
     [[ "$cm_err" == *"codeo-container: note: the fetched $url#main:.devcontainer holds no Dockerfile (a .dockerignore may exclude it); building from the remote, the image will carry no Dockerfile hash"* ]] \
         || fail "no note: $cm_err"
-    [[ -z "$(ls -A "$cm_dir/tmp")" ]] || fail "the export directory was left behind: $(ls -A "$cm_dir/tmp")"
+    cm_export_gone "export"
 }
 
 remote_ref_uses_core_sshcommand() {
