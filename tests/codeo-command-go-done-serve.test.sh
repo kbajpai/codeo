@@ -742,6 +742,45 @@ t_go_lease_read_failure_is_one_note() {
     [[ "$(grep -c '^codeo: note: go: leases:' "$cm_dir/err")" -eq 1 ]] || fail "stderr: $cm_err"
     grep -qxF 'codeo: note: go: leases: could not read the leases: lease: no origin' "$cm_dir/err" || fail "stderr: $cm_err"
 }
+t_go_missing_home_launch_script_falls_back_to_codeo_issue() {
+    go_setup "$current"
+    echo 127 >"$cm_dir/hl_rc"
+    echo "bash: .devcontainer/scripts/home-launch.sh: No such file or directory" >"$cm_dir/hl_err"
+    done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    grep -qxF "codeo: note: go: container: home-launch.sh is not in the home; starting on this machine" "$cm_dir/err" || fail "stderr: $cm_err"
+    [[ "$(go_calls | tail -n 1)" == "codeo-container.sh issue 5 feat/5-x pwd=$cm_home" ]] || fail "calls: $(go_calls)"
+    [[ "$cm_err" != *"note: starting on this machine"* ]] || fail "pool note printed: $cm_err"
+    [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: local' ]] || fail "stdout: $cm_out"
+}
+
+t_go_with_the_current_directory_as_the_home() {
+    go_container_setup "$current"
+    : >"$cm_dir/psnames"
+    cm_cwd="$cm_dir/clone"
+    done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ -z "$(done_execs)" ]] || fail "used the container: $(done_execs)"
+    expect_call "board.sh status 5 pwd=$cm_dir/clone"
+    expect_call "claude -p /codeo:init #5 --approved --output-format json --permission-prompts none --allowedTools Skill Read Glob Grep Write Edit Bash pwd=$cm_dir/clone"
+    expect_call "home-launch.sh start 5 feat/5-x pwd=$cm_dir/clone"
+}
+
+t_go_uses_the_claude_in_the_home_not_the_host() {
+    go_container_setup "$current"
+    mkdir -p "$cm_dir/homebin"
+    mv "$cm_dir/bin/claude" "$cm_dir/bin/claude.home"
+    printf '#!/bin/bash\nexec "%s/bin/claude.home" "$@"\n' "$cm_dir" >"$cm_dir/homebin/claude"
+    chmod +x "$cm_dir/homebin/claude"
+    sed -i 's|cd "\$d/clone" \&\& exec "\$@"|cd "$d/clone" \&\& PATH="$d/homebin:$PATH" exec "$@"|' "$cm_home/codeo-container.sh"
+    grep -q homebin "$cm_home/codeo-container.sh" || fail "stub not patched"
+    cm_cwd="$cm_dir/h"
+    done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$(done_execs)" == *"claude -p /codeo:init #5"* ]] || fail "claude not run through the home: $(done_execs)"
+    expect_call "claude -p /codeo:init #5 --approved --output-format json --permission-prompts none --allowedTools Skill Read Glob Grep Write Edit Bash pwd=$cm_dir/clone"
+}
+
 
 t_go_init_runs_without_launching() {
     go_setup "$current"
@@ -939,6 +978,9 @@ cases=(
     t_go_init_runs_without_launching
     t_go_starts_the_container_through_home_launch
     t_go_exit_3_falls_back_to_codeo_issue
+    t_go_missing_home_launch_script_falls_back_to_codeo_issue
+    t_go_with_the_current_directory_as_the_home
+    t_go_uses_the_claude_in_the_home_not_the_host
     t_go_exit_1_stops_at_container
     t_go_sandbox_never_calls_home_launch
     t_go_passes_yes_to_issue_on_the_fallback

@@ -2930,9 +2930,9 @@ go_branches() {
 }
 
 # go_start_container <N> <branch> <yes> <kind>: start issue N's container or sandbox and set go_host (the pool host's
-# name, or local) and go_name. A sandbox, and a container where home-launch.sh has no service (exit 3), start through
-# codeo issue on this machine; a container where it answers is started by it on the host it picks. Any other status
-# stops go at the container step.
+# name, or local) and go_name. A sandbox, and a container where home-launch.sh has no service (exit 3) or is not in
+# the home (exit 127), start through codeo issue on this machine; a container where it answers is started by it on the
+# host it picks. Any other status stops go at the container step.
 go_start_container() {
     local n=$1 branch=$2 yes=$3 kind=$4 out errf rc=0 line reason
     local -a issue_args=(issue "$n" "$branch")
@@ -2951,7 +2951,9 @@ go_start_container() {
             go_name=$(container_name "$n") || exit 1
             return 0
         fi
-        if [[ $rc -ne 3 ]]; then
+        if [[ $rc -eq 127 ]]; then
+            echo "codeo: note: go: container: home-launch.sh is not in the home; starting on this machine" >&2
+        elif [[ $rc -ne 3 ]]; then
             reason=$(grep -h -E '^(home-launch|serve):' <<<"$out"$'\n'"$(<"$errf")" | tail -n 1) || reason=""
             rm -f "$errf"
             go_fail container "${reason:-home-launch.sh exited $rc}; the branch is pushed: retry with codeo issue $n $branch"
