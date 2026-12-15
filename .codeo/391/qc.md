@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 6 is held on Q6: the independent review found that an ungrouped `check && x || true && y` passes `pins.sh check` (exit 0, reproduced by the reviewer under sh: the `|| true` swallows a failed check and `y` runs on the unverified file). F24 and F25 are fixed (`cc3a6b2`): my probes refuse a trailing space or tab after the backslash, a blank line and a whitespace-only line inside a continued RUN, and CRLF. The build passes and the whole `bash tests/run.sh` passed (`all cases passed`, exit 0). No verdict is written until the engineer answers.
+Round 6 is clear: Q6 was answered (c), so F29 is non-blocking and goes to `/codeo:triage` with F30-F33. F24 and F25 are fixed (`cc3a6b2`). The build passes and the whole `bash tests/run.sh` passed (`all cases passed`, exit 0) on the code head `cc3a6b2`; nothing but dossiers has changed since. Next: `/codeo:close`, after the engineer's Task 8 host Docker builds.
 
 ## Questions
 
@@ -69,7 +69,7 @@ Round 6 is held on Q6: the independent review found that an ungrouped `check && 
 - (b) blocking for documentation only: the header's "What it cannot see" names the ungrouped `|| x && y` form as a blind spot, with no code change.
 - (c) non-blocking: F29 goes to `/codeo:triage`; this round's verdict is clear.
 
-**Answer:** _Pending_
+**Answer:** (c) non-blocking: all four criteria are met, the shipped Dockerfiles are unaffected and the header already documents the exemption; F29 with F30-F33 go to `/codeo:triage` and this round is clear so Task 8 and the merge can follow. (engineer, "Q6: (c)", 2026-12-15)
 
 ## Notes
 
@@ -289,6 +289,43 @@ Graded base: 639bd57ed47405c96b4659f88289eea7b6d9c9e9
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 6 — 2026-12-15
+
+Graded base: 254a59359ec4ba5efb6e24944ba9b2fe976b782b
+
+`sync-main.sh --abort-on-conflict` at the start of the round and again after Q6 was answered: the branch already contained origin/main both times, so no `Behind:` line. The build, the whole suite and the review graded the merged tree that round 5's sync produced, at code head `cc3a6b2`; `git diff cc3a6b2 HEAD` outside `.codeo` is empty, so they stand. Q6 was raised and answered (c) in this round, before this verdict.
+
+**Commands run and their output**
+- Preflight: role check, `lock.sh verify` and the `role-guard` overlay exit 0. `overlap.sh 391` and `overlap.sh --outside 391`: exit 0, nothing printed. `scope.sh origin/main HEAD`: `suite.shell=true`. Overlays `invariants-extra` and `wiki-rules`: none (exit 3).
+- Build `true`: exit 0. Whole `bash tests/run.sh` (load average 17-24 while the reviewer probed): `all cases passed`, exit 0, no `=== FAIL` line.
+- Probes on scratch copies of the three Dockerfiles, as expected: refused, a trailing space or tab after the continuation backslash, a blank line, a whitespace-only line, a comment line inside a continuation, a CRLF continuation, and F18's `… sha256sum -c - && chmod +x /a || true` ("followed later by ||"). Passing, as they should: a legitimate continued check with a trailing space and a blank line, and `echo a\\ `.
+- Documentation: the `tools/pins.sh` header states the rules and the exemption accurately for the forms it names (it says a later `||` or lone `&` is refused only when no `&&` follows it); `changelog.d/391.md` now says a `sha256sum` or `sha512sum` check, with the gpg case apart (F25 fixed); Dockerfile line 4 and `docs/installing.md` are present tense with no history words; the three Dockerfiles are identical outside the toolchain section.
+- Review: independent opus reviewer, criteria and diff only. No Critical finding; it confirmed F24 and F25 fixed, that the mutation tests are not vacuous, that no bash 4.4+ feature is used, and that about sixty probes behaved. It declined to judge whether `claude install` leaves a byte-identical binary, and real bash 4.3 behaviour.
+
+**Criteria**
+
+| # | Criterion | Settled by | Verdict |
+|---|---|---|---|
+| 1 | Each `pins.sh check` shape has a fixture that fails the check | the round 1 fixtures plus `check_refuses_a_download_used_before_its_check`, `check_refuses_a_check_that_cannot_fail`, `check_refuses_a_check_whose_status_is_thrown_away`, `check_refuses_an_add_whose_source_is_a_variable`, `check_refuses_a_toolchain_section_that_is_not_closed`, and round 6's `check_reads_a_continuation_with_trailing_blanks_or_a_blank_line` | met |
+| 2 | A test fails when the checksum is dropped from the `claude install` path | `tests/image-verify.test.sh` `claude_verified_fails_when_the_checksum_is_dropped` (fifteen mutants) | met |
+| 3 | N3-N6 each covered by a test or a doc line | N3 `gh_snippet_*`; N4 Dockerfile line 4 and `header_comment_says_apt_is_signature_checked`; N5 `refresh_asks_the_registry_for_both_manifest_list_types`; N6 `pins_sh_header_states_its_floor_and_its_rules` | met |
+| 4 | `bash tests/run.sh` passes | the whole run above: `all cases passed`, exit 0 | met |
+
+**Findings**
+- **F1-F22 (blocking in rounds 1-4 where marked)** — fixed, as recorded in rounds 1-5.
+- **F24 (blocking in round 5)** — fixed by `cc3a6b2`: `\` plus optional whitespace is a continuation and a blank line inside an instruction is skipped; the fixtures fail on the old `pins.sh`.
+- **F25 (blocking in round 5, with F24)** — fixed by `cc3a6b2`: the changelog names `sha256sum` and `sha512sum` checks.
+- **F29 — non-blocking, `/codeo:implement`'s, deferred to triage (engineer's Q6 (c)):** `check && x || true && y` passes `pins.sh check` because a later `||` is excused whenever a `&&` follows it, and the lint cannot tell a grouped `||` from an ungrouped one. Under sh a failed check is then swallowed and `y` runs on the unverified file. The shipped Dockerfiles are not affected (the shipped agy RUN has its `||` inside `{ … }`, and `tests/image-verify.test.sh` refuses any later `||` in the Claude RUN); the header states the exemption.
+- **F30-F32 — non-blocking, all fail closed:** F30 `2>&1` after an `apt-get install` that follows a check is refused as a lone `&` (untrue message); F31 a `;` inside a later `if …; fi` or `{ a; b; }` is refused; F32 a `(` glued to the check's `echo` is refused as "used before checked".
+- **F33 — non-blocking:** the header's "What it cannot see" omits `ONBUILD RUN curl …` and the ungrouped `|| x && y` gap.
+- **F27, F28, F8, F23 — non-blocking, carried:** `ADD "https://…"` quoted is not refused; a quoted `;` after a check is falsely refused; the `wiki-fingerprint` timing case (passed this round).
+- Promised later work (no issue number, for `/codeo:triage`): F29, F30, F31, F32 and F33 (group-depth tracking in `check_run`, a fixture for the probe and one that the shipped agy shape passes, then the three messages and the header's blind spots); F27, F28, F8 and F23.
+- **Task 8 is still the engineer's** before merge: the host Docker builds, and the check that `claude install` leaves a byte-identical binary at `readlink -f "$(command -v claude)"` (the check fails closed if it does not).
+
+**Routing.** No blocking finding; forward to `/codeo:close`, after Task 8.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-14 — qc round 1 held: Q1-Q2 raised (F1, F2); build and tests run, criteria mapped, independent review done · cost: codeo 1.1.1 · 54m · opus-5-5 436k in + 3.3M cached / 26k out · sonnet-5-5 47k in + 4.9M cached / 12k out · time: model 51m59s · tools 2m21s · network 0m00s · engineer 0m00s · idle 0m00s · wall 54m20s · on linux-x86_64
@@ -301,3 +338,4 @@ Graded base: 639bd57ed47405c96b4659f88289eea7b6d9c9e9
 - 2026-12-15 — qc round 5: held on Q5 (F24) before a verdict; build and the whole suite pass, independent review done · cost: codeo 1.1.1 · 13m · opus-5-5 417k in + 1.9M cached / 30k out · sonnet-5-5 31k in + 1.7M cached / 5k out · time: model 12m24s · tools 0m14s · network 0m00s · engineer 0m00s · idle 0m00s · wall 12m38s · on linux-x86_64
 - 2026-12-15 — qc round 5 resumed after Q5 (a): build and whole suite pass, criteria 1-4 met, back to `/codeo:implement` for F24, F25 · cost: codeo 1.1.1 · 15m · opus-5-5 417k in + 1.9M cached / 30k out · sonnet-5-5 35k in + 2.4M cached / 10k out · time: model 12m54s · tools 0m23s · network 0m00s · engineer 1m20s · idle 0m00s · wall 14m37s · on linux-x86_64
 - 2026-12-15 — qc round 6: held on Q6 (F29) before a verdict; build and the whole suite pass, independent review done, F24 and F25 confirmed fixed · cost: codeo 1.1.1 · 16m · opus-5-5 285k in + 2.1M cached / 32k out · sonnet-5-5 35k in + 1.6M cached / 5k out · time: model 15m21s · tools 0m14s · network 0m00s · engineer 0m00s · idle 0m00s · wall 15m35s · on linux-x86_64
+- 2026-12-15 — qc round 6 resumed after Q6 (c): code unchanged since the graded head `cc3a6b2`, criteria 1-4 met, clear; F29-F33 to `/codeo:triage` · cost: codeo 1.1.1 · 479m · opus-5-5 285k in + 2.1M cached / 32k out · sonnet-5-5 157k in + 2.1M cached / 8k out · time: model 15m43s · tools 0m29s · network 0m00s · engineer 463m02s · idle 0m00s · wall 479m14s · on linux-x86_64
