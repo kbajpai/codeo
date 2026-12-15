@@ -12,10 +12,11 @@
 # Limits: `|&`, `| command grep -q`, `| sudo grep -q` and `xargs`/`egrep`/`fgrep` consumers are missed;
 # `grep -e -q x` is flagged although -q is the pattern; lines inside a multi-line quoted string or a heredoc
 # body are read as code, so they can be flagged; an unmatched quote hides a later consumer, and an awk or sed program that spans several lines is not read.
-# `awk -f`/`sed -f` programs are not read; a quoted string with the word `exit` anywhere outside a one-level
-# `END { … }` block that stands alone (not the tail of an identifier) flags an `awk` consumer (`BEGIN { exit }` and `-v x=exit` included); `sed` with a delimiter other
+# `awk -f`/`sed -f` programs are not read; a quoted string with the text `exit` anywhere outside a one-level
+# `END { … }` block flags an `awk` consumer, as a word, in an identifier or in a `/regex/` (`awk '{ n_exit++ }'` and `awk '/exited/'` are flagged) (`BEGIN { exit }` and `-v x=exit` included); `sed` with a delimiter other
 # than `/` in `s` or `y` is read as code; the text of a sed `a`, `i` or `c` command is left out of the `q` test; a `}` nested inside an `END` block can leave an `exit` visible.
 # Awk string literals are blanked before `exit` and `END` are looked for; sed `s` and `y` are read only at a command start (after `;`, `{`, `}`, `!`, an address or the start), then `/…/` addresses are removed; a `)` after `3q` closes a command substitution.
+# A double-quoted `$(…)` is read as code up to its matching `)`, so a pipe inside it is checked; backtick substitutions and `$((…))` are not read, and in a double-quoted string, text after a `$(…)` is not read as an `awk` or `sed` program.
 function cut(b, re,    out, lead) {
     out = ""
     while (match(b, re)) {
@@ -37,12 +38,28 @@ function marks(body,    b) {
     if (b ~ /(^|[^A-Za-z0-9_])[0-9$]*[qQ][0-9]*[ \t]*(;|}|$)/) return " SEDQ_ "
     return " "
 }
-function strip(s,    out, i, c, q, n, body) {
+function subend(s, k,    n, depth, iq, c) {
+    n = length(s); depth = 1; iq = ""
+    for (; k <= n; k++) {
+        c = substr(s, k, 1)
+        if (iq == "\"" && c == "\\") { k++; continue }
+        if (iq != "") { if (c == iq) iq = ""; continue }
+        if (c == "'" || c == "\"") { iq = c; continue }
+        if (c == "(") depth++
+        else if (c == ")" && --depth == 0) return k
+    }
+    return 0
+}
+function strip(s,    out, i, c, q, n, body, j) {
     out = ""; q = ""; n = length(s); body = ""
     for (i = 1; i <= n; i++) {
         c = substr(s, i, 1)
         if (q != "") {
             if (q == "\"" && c == "\\") { i++; continue }
+            if (q == "\"" && c == "$" && substr(s, i + 1, 1) == "(" && substr(s, i + 2, 1) != "(") {
+                j = subend(s, i + 2)
+                if (j > 0) { out = out marks(body) " " strip(substr(s, i + 2, j - i - 2)) " ; "; body = ""; i = j; continue }
+            }
             if (c == q) { q = ""; out = out marks(body); body = ""; continue }
             body = body c
             continue
