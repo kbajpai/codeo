@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 done. The six tasks are built and reviewed; hand off to `/codeo:qc`. Q1-Q2 (overlaps with #416) were answered *proceed and coordinate*.
+Round 2 done: QC round 1's documentation findings F1-F3 are fixed; hand off to `/codeo:qc`. Q1-Q2 (overlaps with #416) were answered *proceed and coordinate*.
 
 ## Questions
 
@@ -58,7 +58,31 @@ Built the plan's six tasks through `superpowers:subagent-driven-development`, ev
 
 **Deferred minors (from the task reviews, none blocks merge):** the help text and `cli_dest` comment wording; the sums stub's robustness nits; no test asserts the CLI half runs before the plugin half; a plugin failure after the CLI was installed prints claude's last line without saying the CLI stayed (the plan fixes that behaviour); `docs/updating.md` ~L192 "even then" is about `codeo update` and is accurate.
 
+### Round 2
+
+2026-12-15
+
+(send-back from qc.md round 1)
+
+QC round 1 sent back three blocking documentation findings (F1-F3). Each was checked against `install.sh` before any change: all three held. Fixed in `b0668c6` (`docs(install): make the install transcripts match what install.sh prints (#402)`), by a `sonnet` implementer; this skill reviewed the diff.
+
+- **F1** `docs/installing.md`: the host-command transcript now lists the `wrote` lines in install order (`codeo`, the six helpers, `codeo.1`, then the two completions) and the PATH and set-up hint lines, labelled as a run without `claude`. A new test, `t_installing_transcript_lists_files_in_install_order`, failed on the old page (RED) and passes.
+- **F2** `docs/updating.md` and `docs/installing.md`: the transcripts are the plugin half's output, what `install.sh --plugin-only` prints; each page says so, and says what a plain run adds (the host command's `wrote` lines and `codeo command v<ver>, ` at the head of the `done` line). The installing.md re-run example says `--plugin-only`. The wider search the QC finding did not name (every `install: done` block in `docs/*.md` and `README.md`) found the same transcripts in `docs/updating.md` (four) and `docs/installing.md` (project scope); all are covered.
+- **F3** `docs/quickstart.md` step 4 says the installer in step 3 already put the six scripts in `~/codeo` and that `codeo` downloads one only when it is missing.
+
+**Not done, and why:**
+- F4 (the set-up hint reprints on every upgrade, and links a repository path): the hint's text and the `cli_newdoc` rule are fixed by the plan's Global Constraints and pinned by tests; changing them is a plan change.
+- F5 (a `~/codeo` git checkout also blocks the plugin half of a plain run) and F6 (the rename loop has no rollback): both are what the plan specifies; left for the engineer to decide whether they deserve an issue.
+- F7 (`tests/quickstart.test.sh` outside the plan's footprint): recorded in round 1's deviations; the plan is not edited here.
+
+**Documentation pages changed:** `docs/installing.md`, `docs/updating.md`, `docs/quickstart.md`.
+
+**Build:** the `shell` suite's `build` is `true`; exit 0. The implementer ran `bash tests/install.test.sh`, `bash tests/quickstart.test.sh` and `bash tests/run.sh shellcheck`: all passed. The full suites are `/codeo:qc`'s to run.
+
+**Known gap:** the updating.md note says a plain re-run prints `wrote` lines "for each file that changed (or none when nothing changed)" and does not mention the PATH hint a re-run prints when `~/.local/bin` is off `PATH`.
+
 ## Log
 
 - 2026-12-15 — Q1-Q2 raised · cost: codeo 1.1.1 · 1m · sonnet-5-5 18k in + 773k cached / 3k out · time: model 0m06s · tools 0m24s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m30s · on linux-x86_64
 - 2026-12-15 — implemented: 6 tasks, 9 commits · cost: codeo 1.1.1 · 168m · sonnet-5-5 1.2M in + 24.1M cached / 148k out · time: model 97m25s · tools 1m00s · network 0m00s · engineer 69m25s · idle 0m00s · wall 167m50s · on linux-x86_64
+- 2026-12-15 — round 2: QC F1-F3 fixed (b0668c6) · cost: codeo 1.1.1 · 9m · sonnet-5-5 107k in + 3.1M cached / 13k out · time: model 8m39s · tools 0m14s · network 0m00s · engineer 0m00s · idle 0m00s · wall 8m53s · on linux-x86_64
