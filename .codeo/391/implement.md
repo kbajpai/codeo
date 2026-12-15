@@ -119,6 +119,25 @@ None.
 
 **Deviations from the plan.** (1) As in rounds 2-4, the fix was made directly in this session, not through task dispatch: one function, one helper and fixtures, under Q4's ruling. (2) F18's rule stops at "no `&&` after the last `||` or `&`", not at any later `||`, because the shipped agy RUN is built that way on purpose. (3) F8 stays deferred. (4) Task 8 is still the engineer's, with the commands in round 1.
 
+### Round 6 — 2026-12-15
+
+(send-back from qc.md round 5)
+
+Base sync: `sync-main.sh` reported the branch already contains origin/main (the #417 merge was made at the end of QC round 5). `overlap.sh 391`: nothing printed, exit 0.
+
+**Checked each finding against the code first.** F24 holds: `check_instructions` read a line as continued only when it ended exactly in a backslash, so a trailing space or tab after it, or a blank line inside the instruction, ended the RUN early and the `&& curl … | sh` lines after it were never judged (reproduced on a scratch copy before the change). F25 holds: only `sha256sum` and `sha512sum` checks get the `|`, `&`, `;` and later-`||` rules.
+
+**Built.** Commit cc3a6b2.
+- F24 (blocking): `check_instructions` in `tools/pins.sh` joins a line that ends in a backslash followed by optional blanks, and skips a blank line while inside an instruction (Docker drops it too; a comment line inside one was already skipped). Fixtures in `tests/pins.test.sh` `check_reads_a_continuation_with_trailing_blanks_or_a_blank_line`: `curl … | sh` after a backslash with a trailing space, with a trailing tab, and after a blank line, each refused with "pipes curl or wget into a shell"; and a continuation with a trailing blank, a blank line and a comment, with nothing downloaded, passes. With the old `pins.sh` the fixtures fail.
+- F25: `changelog.d/391.md` says a `sha256sum` or `sha512sum` check cannot fail when followed by `||`, `|`, `&` or `;` and that a `gpg --show-keys` check is refused when `||` follows it directly.
+- F26 (no action, as QC said), F27 and F28 stay non-blocking for `/codeo:triage`: they were not asked for here.
+
+**Checked here.** `bash tests/pins.test.sh`, `image-verify.test.sh`, `template-manifest.test.sh`: `all cases passed`. `bash tools/pins.sh check`: no output, exit 0. `shellcheck` on `tools/pins.sh` and `tests/pins.test.sh`: clean. Build (`true`): exit 0. The whole `bash tests/run.sh` is `/codeo:qc`'s.
+
+**Documentation.** No page changes: the Dockerfiles, `docs/installing.md` and the `pins.sh` header are as before; the header names no continuation rule, so nothing in it was untrue.
+
+**Deviations from the plan.** As in rounds 2-5, the fix was made directly in this session, not through task dispatch: one loop and fixtures. Task 8 (host Docker builds, and that `claude install` leaves a byte-identical binary) is still the engineer's.
+
 ## Log
 
 - 2026-12-14 — implemented: Tasks 1-7 (Task 8 left for the engineer's host), 8 commits 5b313b8..802c4af · cost: codeo 1.1.1 · 52m · sonnet-5-5 834k in + 19.4M cached / 124k out · time: model 50m38s · tools 1m47s · network 0m00s · engineer 0m00s · idle 0m00s · wall 52m25s · on linux-x86_64
@@ -126,3 +145,4 @@ None.
 - 2026-12-15 — round 3 (send-back from qc.md round 2): F9 fixed, F10-F13 done, commit 7a1ba79 · cost: codeo 1.1.1 · 7m · sonnet-5-5 39k in + 3.1M cached / 19k out · time: model 2m07s · tools 4m59s · network 0m00s · engineer 0m00s · idle 0m00s · wall 7m06s · on linux-x86_64
 - 2026-12-15 — round 4 (send-back from qc.md round 3): F14, F15 fixed, F16, F17 done, commit 8eff560 · cost: codeo 1.1.1 · 5m · sonnet-5-5 192k in + 2.6M cached / 17k out · time: model 1m54s · tools 3m19s · network 0m00s · engineer 0m00s · idle 0m00s · wall 5m13s · on linux-x86_64
 - 2026-12-15 — round 5 (send-back from qc.md round 4): F18 fixed, F19-F22 done · cost: codeo 1.1.1 · 4m · sonnet-5-5 37k in + 2.3M cached / 15k out · time: model 1m44s · tools 2m35s · network 0m00s · engineer 0m00s · idle 0m00s · wall 4m19s · on linux-x86_64
+- 2026-12-15 — round 6 (send-back from qc.md round 5): F24 fixed, F25 done, commit cc3a6b2 · cost: codeo 1.1.1 · 3m · sonnet-5-5 151k in + 862k cached / 5k out · time: model 0m35s · tools 2m10s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m45s · on linux-x86_64
