@@ -149,7 +149,7 @@ grep -qF 'markers decide which answer is printed' <<<"$meta_sec" || check_fail "
 grep -qF 'No host record: … host checkout' <<<"$meta_sec" || check_fail "docs/skills.md meta does not name the host-checkout No host record line"
 grep -qF "serve home comes from the project's codename" <<<"$meta_sec" || check_fail "docs/skills.md meta lacks the serve home from the codename"
 for page in docs/setting-up.md .devcontainer/README.md; do
-    grep -qF 'on WSL the Wi-Fi value is an `unknown:` value' "$repo/$page" || check_fail "$page lacks the WSL exception for wifi=none"
+    grep -qF 'on WSL it is never `none`' "$repo/$page" || check_fail "$page lacks the WSL exception for wifi=none"
     grep -qF 'but no wireless one and is not WSL' "$repo/$page" || check_fail "$page wifi=none lacks the not-WSL condition"
 done
 
