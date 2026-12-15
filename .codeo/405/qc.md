@@ -19,6 +19,7 @@ Round 1, stopped at step 2 before any build or test: `overlap.sh 405` printed on
 My pick: proceed and coordinate, as at `/codeo:implement`'s Q1. The merge is clean, and the only coupling is that the second to merge re-runs `cmd-mode`.
 
 **Answer:**
+Proceed and coordinate.
 
 ## Notes
 
