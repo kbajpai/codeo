@@ -1,0 +1,7 @@
+agy-version: 1.5.31
+date: 2026-12-15
+cache-read-tokens: 18253
+input-tokens: 14842
+total-tokens: 19744
+output-tokens: 4902
+input-includes-cache: no

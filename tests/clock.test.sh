@@ -129,6 +129,77 @@ for model in sonnet-5-5 opus-5-5; do
     assert_eq "usage.sh text for $model" "$model $want" "$(grep -oE "$model [0-9.]+[kM]? in \+ [0-9.]+[kM]? cached / [0-9.]+[kM]? out" <<<"$line")"
 done
 
+# --- agy rows: recorded review.sh runs join the snapshot's tokens -----------------------------------
+# Records are written by hand into a scratch repository's .git/codeo/agy-runs.jsonl; clock.sh snap runs inside it.
+agyrepo="$scratch_root/agyrepo"
+mkdir -p "$agyrepo"
+git -C "$agyrepo" init -q
+mkdir -p "$agyrepo/.git/codeo"
+agyfile="$agyrepo/.git/codeo/agy-runs.jsonl"
+agy_usage=$(jq -c .usage "$plugin_root/tests/fixtures/agy/ok-sample.json")
+# agy_record <session> <ts> <model> <duration> [usage-json]
+agy_record() {
+    jq -nc --arg s "$1" --arg t "$2" --arg m "$3" --argjson d "$4" --argjson u "${5:-$agy_usage}" \
+        '{ts:$t, point:"review", session:$s, model:$m, duration_seconds:$d, num_turns:1, usage:$u}' >>"$agyfile"
+}
+agy_snap() { (cd "$agyrepo" && snap_fixture "$1"); }
+
+: >"$agyfile"
+base_snap=$(agy_snap subagent)
+
+case_desc=clock_snap_agy_row
+agy_record sess-1 2026-01-01T00:00:30Z gemini-4-flash 11.8
+agy_record sess-1 2026-01-01T00:00:40Z gemini-4-neon-high 30.2
+agy_record sess-1 2026-01-01T00:00:50Z gemini-4-neon-high 33.8
+agy_snap_json=$(agy_snap subagent)
+assert_eq "flash row" '{"model":"agy gemini-4-flash","scope":"agy","input":9928,"cached":0,"output":982,"total":10910,"thinking":965,"duration":12,"runs":1}' "$(jq -c '.tokens[] | select(.model == "agy gemini-4-flash")' <<<"$agy_snap_json")"
+assert_eq "neon row" '{"model":"agy gemini-4-neon-high","scope":"agy","input":19856,"cached":0,"output":1964,"total":21820,"thinking":1930,"duration":64,"runs":2}' "$(jq -c '.tokens[] | select(.model == "agy gemini-4-neon-high")' <<<"$agy_snap_json")"
+assert_eq "no first field leaks" 0 "$(jq '[.tokens[] | select(has("first"))] | length' <<<"$agy_snap_json")"
+assert_eq "row order" 'main subagents agy agy all' "$(jq -r '[.tokens[].scope] | join(" ")' <<<"$agy_snap_json")"
+assert_eq "all row is Claude plus agy" '{"model":"all","scope":"all","input":33414,"cached":7000,"output":3658,"total":44072}' "$(jq -c '.tokens[] | select(.scope == "all")' <<<"$agy_snap_json")"
+
+case_desc=clock_snap_agy_buckets_still_sum_to_wall
+assert_eq "buckets equal the no-agy snapshot's" "$(jq -c '[.wall, .buckets, .unmeasured]' <<<"$base_snap")" "$(jq -c '[.wall, .buckets, .unmeasured]' <<<"$agy_snap_json")"
+assert_eq "sum" "$(jq .wall <<<"$agy_snap_json")" "$(jq '([.buckets[] | numbers] | add // 0) + ([.unmeasured[]?.seconds] | add // 0)' <<<"$agy_snap_json")"
+
+case_desc=clock_snap_no_agy_identical
+: >"$agyfile"
+assert_eq "empty record" "$(jq -S . <<<"$base_snap")" "$(jq -S . <<<"$(agy_snap subagent)")"
+rm -f "$agyfile"
+assert_eq "no record file" "$(jq -S . <<<"$base_snap")" "$(jq -S . <<<"$(agy_snap subagent)")"
+assert_eq "same as outside a repository" "$(jq -S . <<<"$base_snap")" "$(jq -S . <<<"$(cd "$scratch_root" && snap_fixture subagent)")"
+
+case_desc=clock_snap_agy_window_excludes_run_after_end_and_other_session
+: >"$agyfile"
+agy_record sess-1 2026-01-01T00:02:00Z gemini-4-flash 5
+agy_record sess-2 2026-01-01T00:00:30Z gemini-4-flash 5
+agy_record sess-1 2025-12-31T23:59:00Z gemini-4-flash 5
+assert_eq "no agy rows" "$(jq -S . <<<"$base_snap")" "$(jq -S . <<<"$(agy_snap subagent)")"
+
+case_desc=clock_table_agy_row
+: >"$agyfile"
+agy_record sess-1 2026-01-01T00:00:30Z gemini-4-flash 11.8
+agy_record sess-1 2026-01-01T00:00:40Z gemini-4-neon-high 30.2
+agy_record sess-1 2026-01-01T00:00:50Z gemini-4-neon-high 33.8
+agy_table=$(agy_snap subagent | "$clock" table -)
+assert_eq "singular" '| agy gemini-4-flash (1 run, 0m 12s) | 10k | 0 | 982 | 11k |' "$(grep 'gemini-4-flash' <<<"$agy_table")"
+assert_eq "plural" '| agy gemini-4-neon-high (2 runs, 1m 04s) | 20k | 0 | 2k | 22k |' "$(grep 'gemini-4-neon-high' <<<"$agy_table")"
+assert_eq "all models sums agy" '| **All models** | **33k** | **7k** | **4k** | **44k** |' "$(grep 'All models' <<<"$agy_table")"
+assert_eq "agy rows between the subagent row and All models" 'opus-5-5 (subagents) agy gemini-4-flash (1 run, 0m 12s) agy gemini-4-neon-high (2 runs, 1m 04s) **All models**' \
+    "$(grep -A4 'opus-5-5 (subagents)' <<<"$agy_table" | cut -d'|' -f2 | sed 's/^ *//; s/ *$//' | paste -sd' ')"
+assert_eq "no ragged rows" "" "$(awk -F'|' '/^\| (agy|\*\*All)/ { if (NF != 7) print }' <<<"$agy_table")"
+
+case_desc=clock_table_renders_a_snapshot_without_agy_rows
+assert_eq "table without agy equals the old one" "$("$clock" table - <<<"$base_snap")" "$("$clock" table - <<<"$(jq -c '.tokens |= map(select(.scope != "agy"))' <<<"$base_snap")")"
+assert_eq "no agy text" 0 "$("$clock" table - <<<"$base_snap" | grep -c agy || true)"
+
+case_desc=clock_log_unchanged_by_agy_rows
+host="$fixtures"
+agy_snap subagent >"$scratch_root/agy-snap.json"
+assert_eq "no agy text" 0 "$(CODEO_HOST_RECORD=$host/host-linux "$clock" log "$scratch_root/agy-snap.json" | grep -c agy || true)"
+printf '%s' "$base_snap" >"$scratch_root/base-snap.json"
+assert_eq "same time line" "$(CODEO_HOST_RECORD=$host/host-linux "$clock" log "$scratch_root/base-snap.json")" "$(CODEO_HOST_RECORD=$host/host-linux "$clock" log "$scratch_root/agy-snap.json")"
+
 # --- clock.sh log and table: render a snapshot file (or stdin) -------------------------------------
 host="$fixtures"
 log_of() { CODEO_HOST_RECORD=${2:-$host/host-linux} "$clock" log "$fixtures/$1"; }
@@ -236,6 +307,98 @@ case_desc=clock_run_mixed_step_sums_clocked_lines_and_footnotes
 got=$(run 244 --dir "$dossiers/run-mixed")
 assert_eq "plan row" '| plan | 4m 00s | 0m 30s | 0m 10s | 5m 00s | 0m 00s | 9m 40s | 72k |' "$(grep '^| plan ' <<<"$got")"
 assert_eq "last line" '1 Log line(s) had no clock and are not counted.' "$(tail -n1 <<<"$got")"
+
+# agy rows on Log lines (#359): a clocked line's agy rows are in its step; a cost-only line counts only when every group is agy
+T=' · time: model 0m20s · tools 0m05s · network 0m15s · engineer 0m30s · idle 0m00s · wall 1m10s · on linux-x86_64'
+AGY='agy gemini-4-neon-high 20k in + 0 cached / 2k out (1k thinking, 1m04s, 2 runs)'
+agy_dir() {   # agy_dir <name>: a scratch dossier dir; the caller writes <name>/<step>.md
+    mkdir -p "$scratch_root/$1"
+    echo "$scratch_root/$1"
+}
+
+case_desc=clock_run_mixed_old_and_new_lines
+d=$(agy_dir mixed-agy)
+{
+    printf '## Log\n\n'
+    printf -- '- 2026-12-01 — old: x · cost: codeo 1.0.0 · 3m · fable-5-2 5k in + 10k cached / 1k out%s\n' "$T"
+    printf -- '- 2026-12-02 — new: x · cost: codeo 1.1.1 · 3m · fable-5-2 5k in + 10k cached / 1k out · %s%s\n' "$AGY" "$T"
+} >"$d/init.md"
+for s in plan implement qc close; do
+    printf '## Log\n\n- 2026-12-03 — %s: x · cost: codeo 1.1.1 · 3m · fable-5-2 1k in + 1k cached / 1k out%s\n' "$s" "$T" >"$d/$s.md"
+done
+out=$(run 244 --dir "$d" --json 2>&1) && rc=0 || rc=$?
+assert_eq "exit" 0 "$rc"
+assert_eq "init tokens include the agy row" '{"model":40,"tools":10,"network":30,"engineer":60,"idle":0,"wall":140,"tokens":54000,"clocked":2,"unclocked":0}' "$(jq -c .steps.init <<<"$out")"
+assert_eq "no agyLines on a clocked line" null "$(jq .total.agyLines <<<"$out")"
+
+case_desc=clock_run_init_map_line_counted
+d=$(agy_dir map-agy)
+{
+    printf '## Log\n\n'
+    printf -- '- 2026-12-01 — started: x · cost: codeo 1.1.0 · 3m · fable-5-2 5k in + 10k cached / 1k out%s\n' "$T"
+    printf -- '- 2026-12-01 — context map by agy · cost: codeo 1.1.1 · %s\n' "$AGY"
+} >"$d/init.md"
+out=$(run 244 --dir "$d" --json)
+assert_eq "init" '{"model":20,"tools":5,"network":15,"engineer":30,"idle":0,"wall":70,"tokens":38000,"clocked":1,"unclocked":1,"agyLines":1}' "$(jq -c .steps.init <<<"$out")"
+assert_eq "total" '{"model":20,"tools":5,"network":15,"engineer":30,"idle":0,"wall":70,"tokens":38000,"clocked":1,"unclocked":1,"agyLines":1}' "$(jq -c .total <<<"$out")"
+
+case_desc=clock_run_spec_tests_line_still_excluded
+d=$(agy_dir spec-agy)
+{
+    printf '## Log\n\n'
+    printf -- '- 2026-12-01 — built: x · cost: codeo 1.1.1 · 3m · fable-5-2 5k in + 10k cached / 1k out%s\n' "$T"
+    printf -- '- 2026-12-01 — spec tests by agy · cost: codeo 1.1.1 · fable-5-2 9k in + 9k cached / 9k out · %s\n' "$AGY"
+} >"$d/implement.md"
+out=$(run 244 --dir "$d" --json)
+assert_eq "implement" '{"model":20,"tools":5,"network":15,"engineer":30,"idle":0,"wall":70,"tokens":16000,"clocked":1,"unclocked":1}' "$(jq -c .steps.implement <<<"$out")"
+
+case_desc=run_unstamped_cost_segment_counted
+d=$(agy_dir unstamped-agy)
+{
+    printf '## Log\n\n'
+    printf -- '- 2026-12-01 — started: x · cost: codeo 1.1.0 · 3m · fable-5-2 5k in + 10k cached / 1k out%s\n' "$T"
+    printf -- '- 2026-12-01 — context map by agy · cost: agy gemini-4-neon-high 20k in + 0 cached / 2k out (1k thinking, 1m04s, 2 runs)\n'
+} >"$d/init.md"
+out=$(run 244 --dir "$d" --json)
+assert_eq "agyLines" 1 "$(jq .steps.init.agyLines <<<"$out")"
+assert_eq "tokens include the unstamped agy line" 38000 "$(jq .steps.init.tokens <<<"$out")"
+d=$(agy_dir unstamped-claude)
+{
+    printf '## Log\n\n'
+    printf -- '- 2026-12-01 — started: x · cost: codeo 1.1.0 · 3m · fable-5-2 5k in + 10k cached / 1k out%s\n' "$T"
+    printf -- '- 2026-12-01 — other · cost: fable-5-2 5k in + 0 cached / 1k out\n'
+} >"$d/init.md"
+out=$(run 244 --dir "$d" --json)
+assert_eq "unstamped claude line adds nothing" 16000 "$(jq .steps.init.tokens <<<"$out")"
+assert_eq "no agyLines" null "$(jq .steps.init.agyLines <<<"$out")"
+
+case_desc=clock_run_footnote_wording
+got=$(run 244 --dir "$scratch_root/map-agy")
+assert_eq "new wording" '1 Log line(s) had no clock and are not counted, except the agy tokens on 1 of them.' "$(tail -n1 <<<"$got")"
+assert_eq "init row" '| init | 0m 20s | 0m 05s | 0m 15s | 0m 30s | 0m 00s | 1m 10s | 38k |' "$(grep '^| init ' <<<"$got")"
+got=$(run 244 --dir "$scratch_root/spec-agy")
+assert_eq "old wording" '1 Log line(s) had no clock and are not counted.' "$(tail -n1 <<<"$got")"
+d=$(agy_dir only-agy)
+printf '## Log\n\n- 2026-12-01 — context map by agy · cost: codeo 1.1.1 · %s\n' "$AGY" >"$d/init.md"
+got=$(run 244 --dir "$d")
+assert_eq "all-unclocked step reads no clock" '| init | no clock | no clock | no clock | no clock | no clock | no clock | no clock |' "$(grep '^| init ' <<<"$got")"
+assert_eq "its tokens are in the total (json)" 22000 "$(run 244 --dir "$d" --json | jq .total.tokens)"
+assert_eq "step json tokens" 22000 "$(run 244 --dir "$d" --json | jq .steps.init.tokens)"
+
+case_desc=clock_run_comment_then_compare
+d=$(agy_dir cmp-agy)
+{
+    printf '## Log\n\n'
+    printf -- '- 2026-12-01 — started: x · cost: codeo 1.1.0 · 3m · fable-5-2 5k in + 10k cached / 1k out%s\n' "$T"
+    printf -- '- 2026-12-01 — context map by agy · cost: codeo 1.1.1 · %s\n' "$AGY"
+} >"$d/init.md"
+for s in plan implement qc close; do
+    printf '## Log\n\n- 2026-12-03 — %s: x · cost: codeo 1.1.1 · 3m · fable-5-2 1k in + 1k cached / 1k out · %s%s\n' "$s" "$AGY" "$T" >"$d/$s.md"
+done
+run 244 --dir "$d" --comment >"$scratch_root/agy-comment.md"
+out=$("$clock" compare --file "$scratch_root/agy-comment.md" 2>&1) && rc=0 || rc=$?
+assert_eq "compare exit" 0 "$rc"
+assert_eq "compare prints its table" 1 "$(grep -c 'Compared total' <<<"$out")"
 
 case_desc=clock_run_unmeasured_bucket_makes_cell_and_total_unmeasured
 got=$(run 244 --dir "$dossiers/run-unmeasured")

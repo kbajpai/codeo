@@ -191,6 +191,13 @@ step_contains "a resume reads exit 4 as skipped" 6 'board: skipped — #<N> is <
 
 step_contains "the status block defines BACKLOG for the resume --from list" 3 'BACKLOG=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get '"'"'.board.statuses.backlog // "Backlog"'"'"')'
 
+# Task 7 (#359): the map's Log line carries only the agy rows; the clocked Log lines keep the full cost.
+whole=$(tr '\n' ' ' <"$skill" | tr -s ' ')
+grep -qF -- 'context map by agy · cost: ` and `bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" init --agy-only`' <<<"$whole" || fail "the map Log line does not use usage.sh init --agy-only"
+grep -qF -- '(or `cost: unavailable`)' <<<"$whole" || fail "the map Log line lost cost: unavailable"
+[[ $(grep -cF -- 'scripts/usage.sh" init --agy-only' "$skill") -eq 1 ]] || fail "--agy-only is not on exactly the map line"
+step_contains "the clocked init line still uses plain usage.sh" 9 'scripts/usage.sh" init>`'
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1
