@@ -161,6 +161,24 @@ No other GNU-only `sed -i` is left in `tests/install.test.sh` (`grep -n "sed -i"
 
 **Build:** the `shell` suite's `build` is `true`; exit 0. `bash tests/install.test.sh` ran whole: `all cases passed`; `bash tests/run.sh shellcheck gnu-free`: `all cases passed`. The full suites are `/codeo:qc`'s to run.
 
+### Round 7
+
+2026-12-16
+
+(send-back from qc.md round 6)
+
+QC round 6 sent back one blocking finding (L1). Checked against the code and by reproduction before any change: it holds. `in_run` starts `install.sh` under `env -i`, which drops `PWD`, so the child bash takes `PWD` from `getcwd()`, the physical path; `$scratch` came from `mktemp -d` and kept its logical path, which on macOS is under `/var`, a symbolic link to `/private/var`. `t_cli_relative_codeo_home` builds its expected `install: wrote` lines from `$in_dir`, so they differ from `install.sh`'s (which is right: it is the same directory). Fixed in `064ee23`:
+
+- **L1** — `scratch=$(cd "$(mktemp -d)" && pwd -P)` in `tests/install.test.sh`, so every path the file builds from `$scratch` is the physical one `install.sh` reports. One line at the source, not a change to the case.
+
+Reproduced without a Mac: with `TMPDIR` set to a symbolic link, the file at the previous head fails `t_cli_relative_codeo_home` twice (`stdout:` and `unnormalised:`, the two lines the `macos` job printed); with the change it prints `all cases passed` under the same `TMPDIR` and under the default one. `install.sh` is unchanged. The `macos` job on the pushed head is the check on a real Mac, which `/codeo:qc` reads.
+
+L2 (the `docs/installing.md` sentence on placement failures, J5 again) is non-blocking and left as recorded.
+
+**Documentation pages changed:** none.
+
+**Build:** the `shell` suite's `build` is `true`; exit 0. `bash tests/install.test.sh` ran whole: `all cases passed`; `bash tests/run.sh shellcheck`: `all cases passed`. The full suites are `/codeo:qc`'s to run.
+
 ## Log
 
 - 2026-12-15 — Q1-Q2 raised · cost: codeo 1.1.1 · 1m · sonnet-5-5 18k in + 773k cached / 3k out · time: model 0m06s · tools 0m24s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m30s · on linux-x86_64
@@ -170,3 +188,4 @@ No other GNU-only `sed -i` is left in `tests/install.test.sh` (`grep -n "sed -i"
 - 2026-12-15 — round 4: QC H1, H2, H4, H5 fixed (d1e2177) · cost: codeo 1.1.1 · 6m · sonnet-5-5 27k in + 5.5M cached / 8k out · time: model 1m56s · tools 4m14s · network 0m00s · engineer 0m00s · idle 0m00s · wall 6m10s · on linux-x86_64
 - 2026-12-16 — round 5: merged origin/main, resolved tests/script-help.test.sh (e9ddf2b) · cost: codeo 1.1.1 · 1m · sonnet-5-5 22k in + 1.2M cached / 2k out · time: model 0m18s · tools 0m37s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m55s · on macos-arm64
 - 2026-12-16 — round 6: QC K1 fixed, BSD-safe sed in install.test.sh (602ad92) · cost: codeo 1.1.1 · 2m · sonnet-5-5 19k in + 1.3M cached / 4k out · time: model 0m26s · tools 1m37s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m03s · on macos-arm64
+- 2026-12-16 — round 7: QC L1 fixed, physical scratch directory in install.test.sh (064ee23) · cost: codeo 1.1.1 · 2m · sonnet-5-5 18k in + 948k cached / 1k out · time: model 0m20s · tools 1m24s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m44s · on macos-arm64
