@@ -143,7 +143,7 @@ Open a shell in the issue's container and continue the workflow there:
 codeo shell <N>
 ```
 
-To work in VS Code instead, run `codeo open <N>` (or `codeo open home` for the home container). It attaches VS Code to the container at its clone folder, `/workspaces/codeo-<N>`, in one window load; `codeo open <N>` applies the ownership gate and the `--override` of `codeo shell`. A project whose own `devcontainer.json` was written before the seed listed `Google.google-antigravity` adds it to its extensions by hand, because codeo does not rewrite a seed. See [.devcontainer/README.md](../.devcontainer/README.md#opening-a-container-in-vs-code).
+To work in VS Code instead, run `codeo open <N>` (or `codeo open home` for the home container). It attaches VS Code to the container at its clone folder, `/workspaces/codeo-<N>`, in one window load; `codeo open <N>` applies the ownership gate and the `--override` of `codeo shell`, and refuses a container that another pool host holds (open it on that host). A project whose own `devcontainer.json` was written before the seed listed `Google.google-antigravity` adds it to its extensions by hand, because codeo does not rewrite a seed. See [.devcontainer/README.md](../.devcontainer/README.md#opening-a-container-in-vs-code).
 
 When the pull request is merged, `codeo done <N>`, run on the host, proves the issue finished and removes its container:
 
