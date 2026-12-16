@@ -613,8 +613,11 @@ t_serve_live_header_names_gh_and_sshd() {
     ex=$(grep -A2 '^Exit status:' <<<"$out")
     grep -qF 'gh login' <<<"$ex" || fail 'the Exit status line does not name the gh login'
     grep -qF 'sshd' <<<"$ex" || fail 'the Exit status line does not name sshd'
-    [[ -f "$repo/changelog.d/335.md" ]] || fail 'changelog.d/335.md is missing'
-    grep -qF '#335' "$repo/changelog.d/335.md" || fail 'changelog.d/335.md does not cite #335'
+    if [[ -f "$repo/changelog.d/335.md" ]]; then
+        grep -qF '#335' "$repo/changelog.d/335.md" || fail 'changelog.d/335.md does not cite #335'
+    else
+        grep -qF '(#335)' "$repo/CHANGELOG.md" 2>/dev/null || fail 'neither changelog.d/335.md nor CHANGELOG.md cites (#335)'
+    fi
 }
 
 t_serve_live_header_names_both_setups() {
@@ -709,8 +712,11 @@ t_readme_gives_one_answer_per_setup() {
     [[ -n "$bullet" ]] || fail 'the Rotation bullet holding is already on <name> is missing'
     [[ "$bullet" == *'without a pool'* ]] || fail 'the Rotation bullet does not name the setup without a pool'
     [[ "$bullet" == *'serve: failed:'* ]] || fail 'the Rotation bullet does not give serve: failed:'
-    [[ -f "$repo/changelog.d/334.md" ]] || fail 'changelog.d/334.md is missing'
-    grep -qF '#334' "$repo/changelog.d/334.md" || fail 'changelog.d/334.md does not cite #334'
+    if [[ -f "$repo/changelog.d/334.md" ]]; then
+        grep -qF '#334' "$repo/changelog.d/334.md" || fail 'changelog.d/334.md does not cite #334'
+    else
+        grep -qF '(#334)' "$repo/CHANGELOG.md" 2>/dev/null || fail 'neither changelog.d/334.md nor CHANGELOG.md cites (#334)'
+    fi
 }
 
 cases=(
