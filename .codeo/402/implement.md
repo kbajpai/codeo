@@ -145,6 +145,22 @@ No code change beyond the conflict. Also in this round's tree, from the pull req
 
 **Build:** the `shell` suite's `build` is `true`; exit 0. Checked the resolution with `bash tests/run.sh script-help readme install`: `all cases passed`. The full suites are `/codeo:qc`'s to run.
 
+### Round 6
+
+2026-12-16
+
+(send-back from qc.md round 5)
+
+QC round 5 sent back one blocking finding (K1). Checked against the code before any change: it holds. `tests/install.test.sh` had six `sed -i '<script>' <file>` calls (the `SHA256SUMS` edits at the release fixtures and the two `codeo` completion edits); BSD `sed` reads the script as `-i`'s backup suffix, so the first one aborts the file under `set -euo pipefail`, which is what the `macos` job's log shows. Fixed in `602ad92`:
+
+- **K1** — a new helper `in_sed <sed args> <file>` (above `in_setup`) writes `sed`'s output to a scratch file and copies it back with `cat`, which keeps the file's mode (the staged `codeo` is executable). All six calls use it. The two CRLF edits (`s/$/\r/`) also relied on GNU `sed` expanding `\r` in a replacement, which BSD `sed` does not; they now pass a literal carriage return from `printf '\r'`.
+
+No other GNU-only `sed -i` is left in `tests/install.test.sh` (`grep -n "sed -i" tests/install.test.sh` prints nothing). I cannot run the `macos` job here, so the proof that the file now passes there is that job's result on the pushed head, which `/codeo:qc` reads.
+
+**Documentation pages changed:** none.
+
+**Build:** the `shell` suite's `build` is `true`; exit 0. `bash tests/install.test.sh` ran whole: `all cases passed`; `bash tests/run.sh shellcheck gnu-free`: `all cases passed`. The full suites are `/codeo:qc`'s to run.
+
 ## Log
 
 - 2026-12-15 — Q1-Q2 raised · cost: codeo 1.1.1 · 1m · sonnet-5-5 18k in + 773k cached / 3k out · time: model 0m06s · tools 0m24s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m30s · on linux-x86_64
@@ -153,3 +169,4 @@ No code change beyond the conflict. Also in this round's tree, from the pull req
 - 2026-12-15 — round 3: QC G1-G3 fixed (a9ed3f9) · cost: codeo 1.1.1 · 7m · sonnet-5-5 172k in + 5M cached / 12k out · time: model 3m34s · tools 3m39s · network 0m00s · engineer 0m00s · idle 0m00s · wall 7m13s · on linux-x86_64
 - 2026-12-15 — round 4: QC H1, H2, H4, H5 fixed (d1e2177) · cost: codeo 1.1.1 · 6m · sonnet-5-5 27k in + 5.5M cached / 8k out · time: model 1m56s · tools 4m14s · network 0m00s · engineer 0m00s · idle 0m00s · wall 6m10s · on linux-x86_64
 - 2026-12-16 — round 5: merged origin/main, resolved tests/script-help.test.sh (e9ddf2b) · cost: codeo 1.1.1 · 1m · sonnet-5-5 22k in + 1.2M cached / 2k out · time: model 0m18s · tools 0m37s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m55s · on macos-arm64
+- 2026-12-16 — round 6: QC K1 fixed, BSD-safe sed in install.test.sh (602ad92) · cost: codeo 1.1.1 · 2m · sonnet-5-5 19k in + 1.3M cached / 4k out · time: model 0m26s · tools 1m37s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m03s · on macos-arm64
