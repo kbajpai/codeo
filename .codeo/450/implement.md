@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Part 1 of the plan (Tasks 1-8) is built, reviewed and builds; round 2 answered `/codeo:qc` round 1 (F1 and F2 fixed); round 3 answered round 2 (F3, F4 and F5 fixed). Part 2 (Tasks 9-13: the release PR from `release/v1.2.0`, the merge, `publish`, the tag and Release proofs, the container rebuild) runs after this branch's pull request merges; `publish` and the tag push are the engineer's own actions.
+Part 1 of the plan (Tasks 1-8) is built, reviewed and builds; round 2 answered `/codeo:qc` round 1 (F1 and F2 fixed); round 3 answered round 2 (F3, F4 and F5 fixed); round 4 answered round 3 (F6 to F9 fixed). Part 2 (Tasks 9-13: the release PR from `release/v1.2.0`, the merge, `publish`, the tag and Release proofs, the container rebuild) runs after this branch's pull request merges; `publish` and the tag push are the engineer's own actions.
 
 ## Questions
 
@@ -61,8 +61,23 @@ Sync: `sync-main: the branch already contains origin/main`; `overlap.sh 450`: no
 - **Not changed:** the two promises under `## Notes` (the `405.md` seed-overlay note, the `every pool host` wording) and the `tests/host-launch.test.sh` if/else nit stay for `/codeo:triage`; the nit works on both trees.
 - **Documentation pages changed:** `docs/uninstalling.md`, `docs/quickstart.md`. No environment work: no shared environment is configured.
 
+### Round 4 — 2026-12-16
+
+(send-back from qc.md round 3)
+
+Sync: `sync-main: the branch already contains origin/main`; `overlap.sh 450`: no output, exit 0. Each finding was checked against the code before any edit (`scripts/doctor.sh:58-70`, `templates/containers/.devcontainer/codeo:1735`, `.devcontainer/README.md:220`, `scripts/doctor.sh:945`) and all four held.
+
+- **F6 (blocking) fixed:** `docs/setting-up.md` says `-h` or `--help` prints the help on stdout and exits 0, and any other argument prints `usage: doctor.sh [--markdown]` on stderr and exits 2 (06dae35). The round-1 promise for this line is now done, so it leaves the `## Notes` list below.
+- **F7 (blocking) fixed:** the three `codeo open` sentences (`docs/quickstart.md`, `docs/setting-up.md`, `docs/first-workflow.md`) say `codeo open` refuses a container that another pool host holds (b6a2be6).
+- **F8 (non-blocking) fixed:** the `git-identity` table cell and its transcript line show `Jane Doe <jane@example.com>`, the table cell in backticks; the transcript block stays 30 lines (d0608c5).
+- **F9 (non-blocking) fixed:** the placeholders and commands in the `Shared state:` and `Safe to bump mid-workflow:` lines of `changelog.d/359.md`, `377.md` and `381.md` are in backticks (7546700). On a scratch assembly lines 5-7 hold no bare `<` outside backticks, line 7 still starts `Safe to bump mid-workflow: yes` and `containers.sh --force` appears once; `bash tests/changelog.test.sh`, `tests/readme.test.sh`, `tests/links.test.sh` and `tests/host-launch.test.sh` end `all cases passed`.
+- **Build result:** the `shell` suite's build is `true` and exits 0. Task review of all four commits: approved, no Critical or Important finding.
+- **Left as is:** the two parentheticals that sit back to back in the `docs/setting-up.md` and `docs/first-workflow.md` `codeo open` sentences read clumsily but are correct (the reviewer's optional merge); the `405.md` seed-overlay note, the `every pool host` wording and the `tests/host-launch.test.sh` if/else nit stay for `/codeo:triage`.
+- **Documentation pages changed:** `docs/setting-up.md`, `docs/quickstart.md`, `docs/first-workflow.md`. No environment work: no shared environment is configured.
+
 ## Log
 
 - 2026-12-16 — implemented: Tasks 1-8 of docs/plans/2026-12-16-release-v1-2-0-450.md · cost: codeo 1.1.1 · 24m · sonnet-5-5 430k in + 13M cached / 59k out · time: model 23m31s · tools 0m17s · network 0m00s · engineer 0m23s · idle 0m00s · wall 24m11s · on linux-x86_64
 - 2026-12-16 — implemented round 2 (send-back from qc.md round 1): F1, F2 · cost: codeo 1.1.1 · 2m · sonnet-5-5 117k in + 2.6M cached / 12k out · time: model 1m29s · tools 0m05s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m34s · on linux-x86_64
 - 2026-12-16 — implemented round 3 (send-back from qc.md round 2): F3, F4, F5 · cost: codeo 1.1.1 · 2m · sonnet-5-5 123k in + 2.1M cached / 14k out · time: model 1m39s · tools 0m05s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m44s · on linux-x86_64
+- 2026-12-16 — implemented round 4 (send-back from qc.md round 3): F6, F7, F8, F9 · cost: codeo 1.1.1 · 2m · sonnet-5-5 128k in + 2.5M cached / 15k out · time: model 2m08s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m12s · on linux-x86_64
