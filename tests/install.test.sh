@@ -49,6 +49,17 @@ closing='install: nothing was installed. Install the tools above with your syste
 # $STUB_DIR/list-fail makes `plugin list` exit 1; a file $STUB_DIR/drain makes every call read stdin
 # to the end. `plugin marketplace add ... --scope project` of a marketplace already known is a no-op
 # ("already on disk"); every call's $PWD is logged to $STUB_DIR/pwds. `plugin marketplace remove codeo` drops the marketplace and every codeo@codeo entry. The stub also models settings files: marketplace add writes extraKnownMarketplaces and install writes enabledPlugins into $PWD/.claude/settings.json (--scope project) or $CLAUDE_CONFIG_DIR/settings.json; remove strips codeo from the user file and from $PWD/.claude/settings.json when present; a path in $STUB_DIR/watch-settings is copied to $STUB_DIR/settings-at-remove after each remove.
+# in_sed <sed args> <file>: edit <file> in place with sed. `sed -i` takes a backup suffix on BSD sed and not on GNU, so write to a
+# scratch file and copy it back (cat keeps the file's mode).
+in_sed() {
+    local file=${!#} tmp
+    tmp=$(mktemp "${file}.XXXXXX") || return 1
+    sed "${@:1:$#-1}" "$file" >"$tmp" && cat "$tmp" >"$file"
+    local rc=$?
+    rm -f "$tmp"
+    return $rc
+}
+
 in_setup() {
     in_dir="$scratch/$1"
     in_mode=--plugin-only
@@ -2028,7 +2039,7 @@ t_cli_sums_mismatch_changes_nothing() {
 t_cli_sums_unlisted_file_refused() {
     in_setup cli_unlisted; in_mode=''
     in_release v1.1.1
-    sed -i '\|codeo-track.sh|d' "$STUB_DIR/release/v1.1.1/SHA256SUMS"
+    in_sed '\|codeo-track.sh|d' "$STUB_DIR/release/v1.1.1/SHA256SUMS"
     in_run --cli-only
     [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1"
     [[ $in_err == *'install: .devcontainer/codeo-track.sh is not listed in SHA256SUMS; nothing changed'* ]] || fail "stderr: $in_err"
@@ -2090,7 +2101,7 @@ t_cli_old_release_skips_serve_and_pool() {
     in_release v1.1.1 --omit .devcontainer/codeo-serve.sh
     local f
     for f in .devcontainer/codeo-pool.sh .devcontainer/codeo.1; do rm -f "$STUB_DIR/release/v1.1.1/$f"; done
-    sed -i '/codeo-serve.sh/d;/codeo-pool.sh/d;/codeo.1/d' "$STUB_DIR/release/v1.1.1/SHA256SUMS"
+    in_sed '/codeo-serve.sh/d;/codeo-pool.sh/d;/codeo.1/d' "$STUB_DIR/release/v1.1.1/SHA256SUMS"
     in_run --cli-only
     [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
     for f in codeo-serve.sh codeo-pool.sh codeo.1; do
@@ -2148,7 +2159,7 @@ t_cli_completions_written() {
 t_cli_completion_failure_is_a_note() {
     in_setup cli_completion_fail; in_mode=''
     in_release v1.1.1 --no-sums
-    sed -i 's|"completion zsh") echo "#compdef codeo" ;;|"completion zsh") exit 1 ;;|' "$STUB_DIR/release/v1.1.1/.devcontainer/codeo"
+    in_sed 's|"completion zsh") echo "#compdef codeo" ;;|"completion zsh") exit 1 ;;|' "$STUB_DIR/release/v1.1.1/.devcontainer/codeo"
     in_run --cli-only
     [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
     [[ $in_err == *'install: the zsh completion was not written: '* ]] || fail "stderr: $in_err"
@@ -2157,7 +2168,7 @@ t_cli_completion_failure_is_a_note() {
     # a result that does not start with # is a note too
     in_setup cli_completion_junk; in_mode=''
     in_release v1.1.1 --no-sums
-    sed -i 's|"completion bash") echo "# bash completion for codeo \(.*\)" ;;|"completion bash") echo "oops" ;;|' "$STUB_DIR/release/v1.1.1/.devcontainer/codeo"
+    in_sed 's|"completion bash") echo "# bash completion for codeo \(.*\)" ;;|"completion bash") echo "oops" ;;|' "$STUB_DIR/release/v1.1.1/.devcontainer/codeo"
     in_run --cli-only
     [[ $in_rc -eq 0 && $in_err == *'install: the bash completion was not written: '* ]] || fail "junk: rc $in_rc stderr: $in_err"
     [[ ! -e $in_dir/home/.local/share/bash-completion ]] || fail "junk bash completion written"
@@ -2254,13 +2265,13 @@ t_cli_path_hint() {
 t_cli_sums_crlf_and_star_entries() {
     in_setup cli_crlf; in_mode=''
     in_release v1.1.1
-    sed -i 's/  / */;s/$/\r/' "$STUB_DIR/release/v1.1.1/SHA256SUMS"
+    in_sed 's/  / */;s/$/'"$(printf '\r')"'/' "$STUB_DIR/release/v1.1.1/SHA256SUMS"
     in_run --cli-only
     [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
     [[ -x $in_dir/home/.local/bin/codeo ]] || fail "codeo not installed"
     in_setup cli_crlf_bad; in_mode=''
     in_release v1.1.1 --bad-hash .devcontainer/codeo-pool.sh
-    sed -i 's/  / */;s/$/\r/' "$STUB_DIR/release/v1.1.1/SHA256SUMS"
+    in_sed 's/  / */;s/$/'"$(printf '\r')"'/' "$STUB_DIR/release/v1.1.1/SHA256SUMS"
     in_run --cli-only
     [[ $in_rc -eq 1 && $in_err == *'codeo-pool.sh does not match SHA256SUMS'* ]] || fail "bad hash with CRLF: rc $in_rc, $in_err"
 }
