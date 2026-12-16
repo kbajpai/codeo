@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Part 1 of the plan (Tasks 1-8) is built, reviewed and builds; round 2 answered `/codeo:qc` round 1 (F1 and F2 fixed); round 3 answered round 2 (F3, F4 and F5 fixed); round 4 answered round 3 (F6 to F9 fixed). Part 2 (Tasks 9-13: the release PR from `release/v1.2.0`, the merge, `publish`, the tag and Release proofs, the container rebuild) runs after this branch's pull request merges; `publish` and the tag push are the engineer's own actions.
+Part 1 of the plan (Tasks 1-8) is built, reviewed and builds; round 2 answered `/codeo:qc` round 1 (F1 and F2 fixed); round 3 answered round 2 (F3, F4 and F5 fixed); round 4 answered round 3 (F6 to F9 fixed); round 5 answered round 4 (F10 and F11 fixed). Part 2 (Tasks 9-13: the release PR from `release/v1.2.0`, the merge, `publish`, the tag and Release proofs, the container rebuild) runs after this branch's pull request merges; `publish` and the tag push are the engineer's own actions.
 
 ## Questions
 
@@ -75,9 +75,22 @@ Sync: `sync-main: the branch already contains origin/main`; `overlap.sh 450`: no
 - **Left as is:** the two parentheticals that sit back to back in the `docs/setting-up.md` and `docs/first-workflow.md` `codeo open` sentences read clumsily but are correct (the reviewer's optional merge); the `405.md` seed-overlay note, the `every pool host` wording and the `tests/host-launch.test.sh` if/else nit stay for `/codeo:triage`.
 - **Documentation pages changed:** `docs/setting-up.md`, `docs/quickstart.md`, `docs/first-workflow.md`. No environment work: no shared environment is configured.
 
+### Round 5 — 2026-12-16
+
+(send-back from qc.md round 4)
+
+Sync: `sync-main: the branch already contains origin/main`; `overlap.sh 450`: no output, exit 0. Both findings were checked against the code before any edit (`codeo-pool.sh:374-381` and the `remove` path, `codeo-serve.sh` `cmd_deauthorize`, `forget_worker`, `cmd_authorize`, `write_conf`, `scripts/doctor.sh:10-12,1116-1157`) and both held.
+
+- **F10 (blocking) fixed:** `changelog.d/381.md`'s `Safe to bump mid-workflow:` line keeps its leading `yes, with a step:` and now says, after `codeo update` on each host, on a Mac controller run `codeo serve install`, and for each Mac worker run `codeo serve remove <name>` and then `codeo serve add <name> <user>@<address>[:<port>]` on the controller (`codeo serve hosts` lists them), so each host's Docker config holds `auths` (7904a6e). The worker-side `codeo serve uninstall` is dropped: `serve remove` runs `deauthorize` on the worker, which calls `forget_worker` when its last key goes, and `serve add` runs `authorize`, which ends in `write_conf … worker` and rewrites `docker-config/config.json` with `auths` on macOS. The reviewer traced that path, including a worker that is unreachable during `remove`. On a scratch assembly line 7 holds `codeo serve add <name>` once and no `serve uninstall`, still starts `Safe to bump mid-workflow: yes`, `containers.sh --force` appears once and lines 5-7 hold no bare `<`; `bash tests/changelog.test.sh` ends `all cases passed`.
+- **F11 (non-blocking) fixed:** `docs/setting-up.md` reads the `host-service` row as the table shows it: ✅ (`ok`) when a host answers, ⚠️ (plain text `ok`) when none does, ❌ (`fail`) on a malformed or refused configuration (0414d83). `bash tests/readme.test.sh` and `bash tests/links.test.sh` end `all cases passed`.
+- **Build result:** the `shell` suite's build is `true` and exits 0. Task review of both commits: approved, no Critical or Important finding.
+- **Left as is:** the reviewer's optional wording point that `when none does` does not cover the two `unverified` cases where no host was asked (no `timeout` or `gtimeout` on `PATH`, no host service configured); the unusual case of two pool names on one address and port, where `serve remove` skips the remote `deauthorize`. The `405.md` seed-overlay note, the `every pool host` wording and the `tests/host-launch.test.sh` if/else nit stay for `/codeo:triage`.
+- **Documentation pages changed:** `docs/setting-up.md`. No environment work: no shared environment is configured.
+
 ## Log
 
 - 2026-12-16 — implemented: Tasks 1-8 of docs/plans/2026-12-16-release-v1-2-0-450.md · cost: codeo 1.1.1 · 24m · sonnet-5-5 430k in + 13M cached / 59k out · time: model 23m31s · tools 0m17s · network 0m00s · engineer 0m23s · idle 0m00s · wall 24m11s · on linux-x86_64
 - 2026-12-16 — implemented round 2 (send-back from qc.md round 1): F1, F2 · cost: codeo 1.1.1 · 2m · sonnet-5-5 117k in + 2.6M cached / 12k out · time: model 1m29s · tools 0m05s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m34s · on linux-x86_64
 - 2026-12-16 — implemented round 3 (send-back from qc.md round 2): F3, F4, F5 · cost: codeo 1.1.1 · 2m · sonnet-5-5 123k in + 2.1M cached / 14k out · time: model 1m39s · tools 0m05s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m44s · on linux-x86_64
 - 2026-12-16 — implemented round 4 (send-back from qc.md round 3): F6, F7, F8, F9 · cost: codeo 1.1.1 · 2m · sonnet-5-5 128k in + 2.5M cached / 15k out · time: model 2m08s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m12s · on linux-x86_64
+- 2026-12-16 — implemented round 5 (send-back from qc.md round 4): F10, F11 · cost: codeo 1.1.1 · 2m · sonnet-5-5 124k in + 3.2M cached / 16k out · time: model 2m00s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m04s · on linux-x86_64
