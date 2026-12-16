@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 5 graded the branch at `5addf33`: round 4's F10 and F11 are fixed, the build and the whole suite pass, and one blocking finding remains (F12, the shared `Safe to bump` step in five fragments omits the commit and push that `codeo update` depends on in an adopted project). Round 4 graded the branch at `667bf0b`: round 3's F6 to F9 are fixed, the build and the whole suite pass, and one blocking finding remains (F10, `changelog.d/381.md` names `codeo serve add` without its arguments) with one cheap wording fix (F11) for the same round. Round 3 graded the branch at `7351edc`: round 2's F3, F4 and F5 are fixed, the build and the whole suite pass, and two blocking documentation findings remain (F6, `docs/setting-up.md:79` misstates `doctor.sh`'s arguments; F7, the `codeo open` sentences omit the pool-host refusal) with two cheap fixes (F8, F9) for the same round. Round 2 graded the branch at `b7cdaf8`: round 1's F1 and F2 are fixed, the build and the whole suite pass, and one blocking finding remains (F3, `changelog.d/381.md` tells Mac workers to run `codeo serve install`, which a worker refuses) with two cheap documentation fixes (F4, F5) for the same round. Round 1 graded the branch at `26fa1f0` and sent it back to `/codeo:implement`: one blocking finding (F1, the `Shared state:` line of `changelog.d/359.md` omits a Log-line convention that `scripts/clock.sh run` reads back) and one cheap non-blocking documentation fix (F2) to make in the same round. The build and the whole suite pass. Criteria 3 and 5-8 belong to the release pull request and to `publish`, which come after the merge.
+Round 6 graded the branch at `63b4706` and is clear: F12 is fixed, the build and the whole suite pass, and no blocking finding remains. The release-time criteria (3 and 5 to 8) are for the release pull request and `publish`, after the merge. Round 5 graded the branch at `5addf33`: round 4's F10 and F11 are fixed, the build and the whole suite pass, and one blocking finding remains (F12, the shared `Safe to bump` step in five fragments omits the commit and push that `codeo update` depends on in an adopted project). Round 4 graded the branch at `667bf0b`: round 3's F6 to F9 are fixed, the build and the whole suite pass, and one blocking finding remains (F10, `changelog.d/381.md` names `codeo serve add` without its arguments) with one cheap wording fix (F11) for the same round. Round 3 graded the branch at `7351edc`: round 2's F3, F4 and F5 are fixed, the build and the whole suite pass, and two blocking documentation findings remain (F6, `docs/setting-up.md:79` misstates `doctor.sh`'s arguments; F7, the `codeo open` sentences omit the pool-host refusal) with two cheap fixes (F8, F9) for the same round. Round 2 graded the branch at `b7cdaf8`: round 1's F1 and F2 are fixed, the build and the whole suite pass, and one blocking finding remains (F3, `changelog.d/381.md` tells Mac workers to run `codeo serve install`, which a worker refuses) with two cheap documentation fixes (F4, F5) for the same round. Round 1 graded the branch at `26fa1f0` and sent it back to `/codeo:implement`: one blocking finding (F1, the `Shared state:` line of `changelog.d/359.md` omits a Log-line convention that `scripts/clock.sh run` reads back) and one cheap non-blocking documentation fix (F2) to make in the same round. The build and the whole suite pass. Criteria 3 and 5-8 belong to the release pull request and to `publish`, which come after the merge.
 
 ## Questions
 
@@ -225,6 +225,45 @@ The independent review ran on `opus`, given the criteria verbatim and a one-line
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 6 — 2026-12-16
+
+Graded base: 9c30fbf5a2b9c96ca54974d2e3945af4f67bb971
+
+Sync: `sync-main: the branch already contains origin/main` (exit 0, no `Behind:` line). `overlap.sh 450` and `overlap.sh --outside 450`: no output, exit 0.
+
+**Scope.** `git diff origin/main...HEAD --shortstat`: 34 files changed, 732 insertions(+), 63 deletions(-). `scope.sh origin/main HEAD`: `suite.shell=true`. The round-6 delivery since round 5 is five one-line fragment edits (e4e0c40).
+
+**Build.** The `shell` suite's build is `true`; it exited 0.
+
+**Suite.** `bash tests/run.sh` on HEAD `63b4706`: `all cases passed`, `suite exit=0`. `bash tools/pins.sh check`: exit 0. `gh issue view 402`: `CLOSED`. `git ls-remote --tags origin v1.2.0`: no output. `changelog.sh assemble v1.2.0 2026-12-16` on a scratch copy: exit 0; `containers.sh --force` appears once on line 7; lines 5-7 hold no angle-bracket text outside backticks.
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| #402 (PR #449) is merged and closed before the release pull request opens | met — #402 `CLOSED` | `gh issue view 402` |
+| `bash tools/pins.sh check` passes | met — exit 0 | `bash tools/pins.sh check` |
+| The `release/v1.2.0` pull request is merged: versions, `plugin.ref`, changelog section, fragments removed, `SHA256SUMS` | not yet checkable — plan Task 9, after this branch merges; the fragments assemble, the three header lines are true against the code and runnable in order, and the changelog-sensitive tests pass on an assembled tree with the fragments deleted (reviewer) | scratch `assemble`, reviewer |
+| `README.md` and `docs/` match what v1.2.0 does | met — the reviewer found every changed page true against `doctor.sh`, `cmd_open`, `install.sh` and `docs/skills.md`; this pass did not audit every page | reviewer, spot checks here |
+| `bash tools/release.sh publish v1.2.0` completes | not yet checkable — the engineer's, after the merge (plan Task 11); the suite passes on this tree | — |
+| `git ls-remote --tags origin` lists `v1.2.0` at the release commit | not yet checkable — no tag yet (plan Task 12) | — |
+| `gh release view v1.2.0` shows the release built from the changelog section, with `SHA256SUMS` | not yet checkable — no release yet (plan Task 12) | — |
+| After a rebuild the installed codeo command and plugin report `1.2.0` | not yet checkable — after the release (plan Task 13) | — |
+
+**Documentation check.** The pages this diff changes (`docs/setting-up.md`, `docs/quickstart.md`, `docs/first-workflow.md`, `docs/uninstalling.md`) match the code the reviewer traced; the plan names no other page. This pass did not audit every page.
+
+**Findings:**
+
+- F12 (blocking in round 5) — fixed by e4e0c40: the shared Safe step now says `bash <plugin>/scripts/containers.sh --force`, then commit and push in a project that adopted codeo, then `codeo update` on every host; identical in all five fragments, so the assembled section prints it once. F10 and F11 (blocking and non-blocking in round 4) and every earlier finding are fixed and recapped in their rounds.
+- No blocking finding. The reviewer returned no Critical or Important finding and its verdict is "Yes".
+- Non-blocking, `/codeo:implement`'s, recorded and routed to `/codeo:triage` (wording; none sends the branch back): `changelog.d/405.md`'s Safe line does not tell adopters to refresh their seed `.codeo/overlays/init.md` (already a promise under `implement.md`'s `## Notes`) and says `pull it there` without naming `git pull` in the home container's clone; `changelog.d/379.md`'s hand edit of `devcontainer.json` is never said to be committed and pushed, and in the assembled line it follows the commit-and-push step; `docs/setting-up.md:73` backticks the git-identity example that `doctor.sh --markdown` prints bare (a deliberate choice, recorded in round 5). Plan drift: `docs/plans/2026-12-16-release-v1-2-0-450.md` Task 3 still lists the Safe texts that F3, F10 and F12 replaced, which the dossier records; nobody runs that task after the merge.
+
+Declined to judge (the reviewer's list, adopted): the release-time criteria; the full `tests/run.sh` on a prepared release commit (this pass ran it on the branch); changelog bullet text this diff did not change; whether `Shared state:` should list host-local files (an earlier convention); the plan's deferred group C pages (`.devcontainer/README.md`, `docs/skills-inventory.md`). The reviewer's criterion 1 was not checked by it; this pass checked it.
+
+#### Review
+
+The independent review ran on `opus`, given the criteria verbatim and a one-line description. It assembled the changelog on a scratch copy, checked every header clause against the code, and ran the changelog-sensitive tests on an assembled tree with the fragments deleted (all pass). Its verdict was "Ready to merge: Yes", with three optional one-line fragment edits.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-16 — qc round 1: back to implement (F1 blocking) · cost: codeo 1.1.1 · 10m · opus-5-5 400k in + 5.1M cached / 22k out · sonnet-5-5 43k in + 1.4M cached / 8k out · time: model 6m12s · tools 4m10s · network 0m00s · engineer 0m00s · idle 0m00s · wall 10m22s · on linux-x86_64
@@ -232,3 +271,4 @@ The independent review ran on `opus`, given the criteria verbatim and a one-line
 - 2026-12-16 — qc round 3: back to implement (F6, F7 blocking) · cost: codeo 1.1.1 · 16m · opus-5-5 369k in + 6M cached / 26k out · sonnet-5-5 33k in + 1.2M cached / 6k out · time: model 5m40s · tools 10m05s · network 0m00s · engineer 0m00s · idle 0m00s · wall 15m45s · on linux-x86_64
 - 2026-12-16 — qc round 4: back to implement (F10 blocking) · cost: codeo 1.1.1 · 9m · opus-5-5 457k in + 6.1M cached / 24k out · sonnet-5-5 35k in + 1.9M cached / 6k out · time: model 5m06s · tools 3m45s · network 0m00s · engineer 0m00s · idle 0m00s · wall 8m51s · on linux-x86_64
 - 2026-12-16 — qc round 5: back to implement (F12 blocking) · cost: codeo 1.1.1 · 9m · opus-5-5 327k in + 7.3M cached / 29k out · sonnet-5-5 187k in + 434k cached / 5k out · time: model 5m42s · tools 3m15s · network 0m00s · engineer 0m00s · idle 0m00s · wall 8m57s · on linux-x86_64
+- 2026-12-16 — qc round 6: clear, forward to close · cost: codeo 1.1.1 · 10m · opus-5-5 390k in + 5.6M cached / 24k out · sonnet-5-5 31k in + 1M cached / 4k out · time: model 10m18s · tools 0m05s · network 0m00s · engineer 0m00s · idle 0m00s · wall 10m23s · on linux-x86_64
