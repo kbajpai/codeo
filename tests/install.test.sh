@@ -30,7 +30,9 @@ fail() {
     failures=$((failures + 1))
 }
 
-scratch=$(mktemp -d)
+# The physical path: install.sh runs under env -i, which drops PWD, so its bash reports the physical directory, and a scratch
+# directory under a symbolic link (macOS's /var -> /private/var) would not match the paths the tests build from it.
+scratch=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$scratch"' EXIT
 
 usage_line='install: usage: install.sh [--version vX.Y.Z] [--scope user|project] [--cli-only | --plugin-only]'
