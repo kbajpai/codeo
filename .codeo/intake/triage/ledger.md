@@ -680,3 +680,6 @@
 | `scan:416` | every item decided | scanned | 2026-12-16 |
 | `scan:420` | every item decided | scanned | 2026-12-16 |
 | `scan:439` | every item decided | scanned | 2026-12-16 |
+| `issue:455` | Add cross-cutting agy PR-diff review point (pr) to scripts/review.sh; board Status `Ready` when triaged, no branch | ready | 2026-12-16 |
+| `issue:456` | Support authenticated GitHub fetches and clones for private repositories; board Status `Ready` when triaged, no branch | ready | 2026-12-16 |
+| `issue:457` | Add codeo gate local serialized merge-queue orchestrator (Linux primary, Mac Studio worker; board Status `Ready` when triaged, no branch | ready | 2026-12-16 |
