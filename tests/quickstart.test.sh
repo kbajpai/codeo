@@ -84,21 +84,10 @@ case_commands_are_in_help() {
 
 case_install_line_matches_the_man_page_path() {
     [[ -f $guide ]] || { fail "$guide: No such file"; return 0; }
-    local line
-    line=$(grep -F 'curl -fsSL -o ~/.local/bin/codeo' "$guide" || true)
-    [[ -n $line ]] || { fail "no install line"; return 0; }
-    grep -qF -- '-o ~/.local/share/man/man1/codeo.1' <<<"$line" || fail "the install line does not write ~/.local/share/man/man1/codeo.1"
-    grep -qF -- 'main/.devcontainer/codeo.1' <<<"$line" || fail "the install line does not fetch .devcontainer/codeo.1"
+    local step
+    step=$(awk '/^## 3\. Install the codeo command/ { on = 1; next } on && /^## / { exit } on' "$guide")
+    [[ $step == *'install.sh | bash -s -- --cli-only'* ]] || fail "step 3 does not run install.sh --cli-only"
     [[ -f .devcontainer/codeo.1 ]] || fail ".devcontainer/codeo.1 does not exist"
-    # chmod follows the codeo download and precedes the page download, so a page that cannot be fetched leaves codeo executable.
-    grep -qF -- '/.devcontainer/codeo && chmod +x ~/.local/bin/codeo && curl -fsSL -o ~/.local/share/man/man1/codeo.1 ' <<<"$line" || fail "the install line does not chmod codeo before it fetches the page"
-    if [[ $line == *codeo.1*"chmod +x"* ]]; then fail "the install line has chmod after the page download"; fi
-    grep -qF -- 'codeo completion bash > ~/.local/share/bash-completion/completions/codeo' <<<"$line" || fail "the install line does not write the bash completion"
-    grep -qF -- 'codeo completion zsh > ~/.local/share/zsh/site-functions/_codeo' <<<"$line" || fail "the install line does not write the zsh completion"
-    [[ $line == *codeo.1*"codeo completion bash"*"codeo completion zsh"* ]] || fail "the install line writes the completions before the page or out of order"
-    grep -qF -- '/codeo.1; ~/.local/bin/codeo completion bash > ' <<<"$line" || fail "the install line does not write the completions after a failed page fetch"
-    grep -qF -- '/codeo && ~/.local/bin/codeo completion zsh > ' <<<"$line" || fail "the zsh completion does not follow the bash one with &&"
-    grep -qF -- 'mkdir -p ~/.local/bin ~/.local/share/man/man1 ~/.local/share/bash-completion/completions ~/.local/share/zsh/site-functions && ' <<<"$line" || fail "the install line does not make the completion directories"
     grep -qF -- 'autoload -U compinit && compinit' "$guide" || fail "the quick start does not show the compinit line for zsh"
     grep -qF -- 'source ~/.local/share/bash-completion/completions/codeo' "$guide" || fail "the quick start does not give the bash source fallback"
 }
@@ -145,7 +134,7 @@ case_links_resolve() {
 case_devcontainer_readme_describes_the_help() {
     local readme=.devcontainer/README.md needle h
     [[ -f $readme ]] || { fail "$readme: No such file"; return 0; }
-    for needle in 'codeo help <command>' 'man codeo' '-o ~/.local/share/man/man1/codeo.1' 'main/.devcontainer/codeo.1' \
+    for needle in 'codeo help <command>' 'man codeo' '~/.local/share/man/man1/codeo.1' \
         CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_CONTEXT CODEO_SBX CODEO_SBX_IMAGE CODEO_HOME_CLONE CODEO_CODE; do
         grep -qF -- "$needle" "$readme" || fail "$readme lacks '$needle'"
     done

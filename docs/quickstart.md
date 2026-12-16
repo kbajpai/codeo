@@ -61,8 +61,10 @@ gh auth login
 ## 3. Install the codeo command
 
 ```bash
-mkdir -p ~/.local/bin ~/.local/share/man/man1 ~/.local/share/bash-completion/completions ~/.local/share/zsh/site-functions && curl -fsSL -o ~/.local/bin/codeo https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo && chmod +x ~/.local/bin/codeo && curl -fsSL -o ~/.local/share/man/man1/codeo.1 https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo.1; ~/.local/bin/codeo completion bash > ~/.local/share/bash-completion/completions/codeo && ~/.local/bin/codeo completion zsh > ~/.local/share/zsh/site-functions/_codeo
+curl -fsSL https://raw.githubusercontent.com/kbajpai/codeo/main/install.sh | bash -s -- --cli-only
 ```
+
+`install.sh` installs the `codeo` command, its man page, its bash and zsh completions and its six helper scripts, and checks every file against the release's `SHA256SUMS` before it writes the first one. `--cli-only` needs no `claude` and no `jq`; a host that also runs `claude` runs the same command without `--cli-only` to get the plugins in the same run.
 
 Put `~/.local/bin` on `PATH`. In zsh, add this line to `~/.zshrc`; in bash, add it to `~/.bashrc`, or to `~/.bash_profile` on macOS:
 
@@ -96,7 +98,7 @@ Open a new terminal, and `codeo <Tab>` completes the commands. `codeo` never edi
 
 ## 4. Start the home container
 
-`codeo` downloads its scripts into `~/codeo` the first time it needs them. `codeo home` and `codeo shell home` need no clone of the project on the host, because the home container clones `main` itself:
+The installer in step 3 already put the six scripts in `~/codeo`; `codeo` downloads one only when it is missing. `codeo home` and `codeo shell home` need no clone of the project on the host, because the home container clones `main` itself:
 
 ```bash
 codeo home
@@ -165,7 +167,7 @@ codeo default sandbox
 
 ## A home checkout on the host instead
 
-The home container is the home environment. A clone of the project on the host is the fallback: use it when you want `claude` on the host. Install `claude` and the plugins on the host, then clone the repository you installed codeo from (codeo itself, here) into a folder named `<codename>-home`:
+The home container is the home environment. A clone of the project on the host is the fallback: use it when you want `claude` on the host. Install `claude` on the host, run the install command without `--cli-only`, then clone the repository you installed codeo from (codeo itself, here) into a folder named `<codename>-home`:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/kbajpai/codeo/main/install.sh | bash
@@ -173,7 +175,7 @@ git clone https://github.com/kbajpai/codeo.git ~/codeo-home
 export CODEO_HOME_CLONE=~/codeo-home
 ```
 
-`install.sh` installs the codeo and superpowers plugins; Claude Code sessions that are already open need a restart (see [*Installing*](installing.md)). `CODEO_HOME_CLONE` always wins over the home container: with it set, `codeo go` and `codeo done` run in that clone, which must be a home checkout, and stop with `is not a codeo home checkout` when it is not. Without it they use the container, and use the current directory only when there is no container and it is a home checkout. See [the home checkout](home-checkout.md#the-home-checkout).
+Without `--cli-only`, `install.sh` also installs the codeo and superpowers plugins when `claude` is on `PATH`; Claude Code sessions that are already open need a restart (see [*Installing*](installing.md)). `CODEO_HOME_CLONE` always wins over the home container: with it set, `codeo go` and `codeo done` run in that clone, which must be a home checkout, and stop with `is not a codeo home checkout` when it is not. Without it they use the container, and use the current directory only when there is no container and it is a home checkout. See [the home checkout](home-checkout.md#the-home-checkout).
 
 ## When something fails
 

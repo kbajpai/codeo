@@ -82,14 +82,14 @@ tool_variables() { # the CODEO_* names the tool documents
         .devcontainer/codeo-host.sh) printf '%s\n' CODEO_OS_RELEASE CODEO_MEMINFO CODEO_SERVE_HOME CODEO_HOME CODEO_SYS_NET ;;
         .devcontainer/codeo-track.sh) printf '%s\n' CODEO_REPO_URL CODEO_TRACK_HOST CODEO_TRACK_NOW CODEO_TRACK_TTY ;;
         .devcontainer/codeo-pool.sh) printf '%s\n' CODEO_SERVE_HOME CODEO_HOME CODEO_OWNER ;;
-        install.sh) printf '%s\n' CLAUDE_CONFIG_DIR ;;
+        install.sh) printf '%s\n' CLAUDE_CONFIG_DIR CODEO_HOME ;;
         scripts/meta.sh) printf '%s\n' CODEO_HOST_RECORD CODEO_SANDBOX_MARK CODEO_DOCKERENV CODEO_CONTAINERENV CODEO_NOW CODEO_CGROUP CODEO_HOST ;;
     esac
 }
 
 tool_read_variables() { # the environment variables the script reads, one per line
     case "$1" in
-        install.sh) grep -oE '\$\{?CLAUDE_CONFIG_DIR' "$repo/$1" | tr -d '${' | sort -u ;;
+        install.sh) grep -oE '\$\{?(CLAUDE_CONFIG_DIR|CODEO_HOME)' "$repo/$1" | tr -d '${' | sort -u ;;
         *) grep -oE '\$\{?CODEO_[A-Z_]+' "$repo/$1" | tr -d '${' | sort -u ;;
     esac
 }

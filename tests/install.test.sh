@@ -30,10 +30,12 @@ fail() {
     failures=$((failures + 1))
 }
 
-scratch=$(mktemp -d)
+# The physical path: install.sh runs under env -i, which drops PWD, so its bash reports the physical directory, and a scratch
+# directory under a symbolic link (macOS's /var -> /private/var) would not match the paths the tests build from it.
+scratch=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$scratch"' EXIT
 
-usage_line='install: usage: install.sh [--version vX.Y.Z] [--scope user|project]'
+usage_line='install: usage: install.sh [--version vX.Y.Z] [--scope user|project] [--cli-only | --plugin-only]'
 closing='install: nothing was installed. Install the tools above with your system'"'"'s package manager, then run this again.'
 
 # in_setup <name>: a scratch directory in_dir whose bin/ is the whole PATH: stubs for claude, git
@@ -49,15 +51,29 @@ closing='install: nothing was installed. Install the tools above with your syste
 # $STUB_DIR/list-fail makes `plugin list` exit 1; a file $STUB_DIR/drain makes every call read stdin
 # to the end. `plugin marketplace add ... --scope project` of a marketplace already known is a no-op
 # ("already on disk"); every call's $PWD is logged to $STUB_DIR/pwds. `plugin marketplace remove codeo` drops the marketplace and every codeo@codeo entry. The stub also models settings files: marketplace add writes extraKnownMarketplaces and install writes enabledPlugins into $PWD/.claude/settings.json (--scope project) or $CLAUDE_CONFIG_DIR/settings.json; remove strips codeo from the user file and from $PWD/.claude/settings.json when present; a path in $STUB_DIR/watch-settings is copied to $STUB_DIR/settings-at-remove after each remove.
+# in_sed <sed args> <file>: edit <file> in place with sed. `sed -i` takes a backup suffix on BSD sed and not on GNU, so write to a
+# scratch file and copy it back (cat keeps the file's mode).
+in_sed() {
+    local file=${!#} tmp
+    tmp=$(mktemp "${file}.XXXXXX") || return 1
+    sed "${@:1:$#-1}" "$file" >"$tmp" && cat "$tmp" >"$file"
+    local rc=$?
+    rm -f "$tmp"
+    return $rc
+}
+
 in_setup() {
+    # in_run forwards CODEO_HOME, so one exported in the contributor's shell would send a case's writes to their real helper directory.
+    unset CODEO_HOME
     in_dir="$scratch/$1"
+    in_mode=--plugin-only
     rm -rf "$in_dir"
     STUB_DIR="$in_dir/stub"
     CLAUDE_CONFIG_DIR="$in_dir/claude"
     mkdir -p "$in_dir/bin" "$in_dir/work" "$in_dir/home" "$STUB_DIR" "$CLAUDE_CONFIG_DIR/plugins"
     local n p
     for n in bash env cat grep sed awk sort mkdir rm cp mv date tr head tail cut dirname basename \
-        mktemp jq ls wc printf uname timeout; do
+        mktemp jq ls wc printf uname timeout cmp chmod ln readlink touch stat sha256sum shasum; do
         p=$(command -v "$n" 2>/dev/null || true)
         [[ -z $p || $p != /* ]] || ln -s "$p" "$in_dir/bin/$n"
     done
@@ -73,6 +89,45 @@ in_setup() {
 echo "${0##*/} $*" >>"$STUB_DIR/pkg-calls"
 STUB
     done
+    cat >"$in_dir/bin/curl" <<'STUB'
+#!/usr/bin/env bash
+# Stub curl: maps https://raw.githubusercontent.com/kbajpai/codeo/<tag>/<path> to $STUB_DIR/release/<tag>/<path>.
+echo "$*" >>"$STUB_DIR/curl-calls"
+out="" fmt="" fail=0 url=""
+args=("$@")
+for ((i = 0; i < ${#args[@]}; i++)); do
+    case ${args[i]} in
+        -o) out=${args[i + 1]}; i=$((i + 1)) ;;
+        -w) fmt=${args[i + 1]}; i=$((i + 1)) ;;
+        --connect-timeout | --max-time) i=$((i + 1)) ;;
+        -*f*) fail=1 ;;
+        -*) ;;
+        *) url=${args[i]} ;;
+    esac
+done
+path=${url#https://raw.githubusercontent.com/kbajpai/codeo/}
+# lookup <file>: the value on the line of $STUB_DIR/<file> whose first word is a suffix of the path.
+lookup() {
+    [[ -f $STUB_DIR/$1 ]] || return 0
+    local k v
+    while read -r k v; do
+        [[ -z $k || $path != *"$k" ]] || { echo "$v"; return 0; }
+    done <"$STUB_DIR/$1"
+}
+code=$(lookup curl-exit)
+[[ -z $code ]] || exit "$code"
+code=$(lookup curl-http)
+file="$STUB_DIR/release/$path"
+if [[ -z $code ]]; then
+    if [[ -f $file ]]; then code=200; else code=404; fi
+fi
+if ((code < 400)); then
+    if [[ -n $out ]]; then cat "$file" >"$out"; else cat "$file"; fi
+fi
+[[ -z $fmt ]] || printf '%s' "${fmt//%\{http_code\}/$code}"
+if ((fail && code >= 400)); then exit 22; fi
+exit 0
+STUB
     cat >"$in_dir/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 echo "gh $*" >>"$STUB_DIR/gh-calls"
@@ -196,7 +251,54 @@ case "${1:-} ${2:-} ${3:-}" in
     *) echo "stub claude: unexpected: $*" >&2; exit 1 ;;
 esac
 STUB
-    chmod +x "$in_dir/bin/"{apt-get,brew,dnf,pacman,sudo,gh,git,claude}
+    chmod +x "$in_dir/bin/"{apt-get,brew,dnf,pacman,sudo,gh,git,claude,curl}
+}
+
+# in_release <tag> [--no-sums] [--omit <repo-path>] [--bad-hash <repo-path>]: after in_setup, a scratch
+# release $STUB_DIR/release/<tag>/ holding the nine repo paths and a SHA256SUMS over them, and <tag> added
+# to the stub git's tag list. --omit leaves a file absent but still listed in the sums.
+in_release() {
+    local tag=$1 ver=${1#v} no_sums=0 omit="" bad="" f dir sums hash
+    shift
+    while (($#)); do
+        case $1 in
+            --no-sums) no_sums=1 ;;
+            --omit) omit=$2; shift ;;
+            --bad-hash) bad=$2; shift ;;
+        esac
+        shift
+    done
+    dir="$STUB_DIR/release/$tag"
+    mkdir -p "$dir/.devcontainer" "$dir/.sbx"
+    cat >"$dir/.devcontainer/codeo" <<FAKE
+#!/usr/bin/env bash
+CODEO_VERSION=$ver
+case "\${1:-} \${2:-}" in
+    "completion bash") echo "# bash completion for codeo $ver" ;;
+    "completion zsh") echo "#compdef codeo" ;;
+esac
+FAKE
+    for f in .devcontainer/codeo-container.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh \
+        .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .sbx/codeo-sandbox.sh; do
+        printf '#!/usr/bin/env bash\n# %s at %s\n' "${f##*/}" "$tag" >"$dir/$f"
+    done
+    printf '.TH CODEO 1\n.SH NAME\ncodeo \\- test\n' >"$dir/.devcontainer/codeo.1"
+    cp "$script" "$dir/install.sh"
+    sums=""
+    for f in .devcontainer/codeo .devcontainer/codeo-container.sh .devcontainer/codeo-host.sh \
+        .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh \
+        .sbx/codeo-sandbox.sh .devcontainer/codeo.1 install.sh; do
+        if command -v sha256sum >/dev/null 2>&1; then
+            hash=$(sha256sum "$dir/$f" | cut -d' ' -f1)
+        else
+            hash=$(shasum -a 256 "$dir/$f" | cut -d' ' -f1)
+        fi
+        [[ $f != "$bad" ]] || hash=$(printf '%064d' 0)
+        sums+="$hash  $f"$'\n'
+    done
+    [[ $no_sums == 1 ]] || printf '%s' "$sums" >"$dir/SHA256SUMS"
+    [[ -z $omit ]] || rm -f "$dir/$omit"
+    printf 'a\trefs/tags/%s\n' "$tag" >>"$STUB_DIR/tags"
 }
 
 # in_hide <name>...: remove those tools from the scratch PATH, so `command -v` fails for them.
@@ -205,13 +307,13 @@ in_hide() {
     for n in "$@"; do rm -f "$in_dir/bin/$n"; done
 }
 
-# in_run [args...]: run install.sh with only the scratch bin/ on PATH, from the scratch work directory.
+# in_run [args...]: run install.sh with in_mode (default --plugin-only, empty for the default mode) before the arguments, with only the scratch bin/ on PATH, from the scratch work directory.
 # Sets in_rc, in_out and in_err. CODEO_TEST_BASH_VERSION passes through when set by the caller.
 in_run() {
     in_rc=0
-    (cd "${in_cwd:-$in_dir/work}" && env -i PATH="$in_dir/bin" HOME="$in_dir/home" STUB_DIR="$STUB_DIR" \
+    (cd "${in_cwd:-$in_dir/work}" && env -i PATH="$in_dir/bin${IN_PATH_EXTRA:+:$IN_PATH_EXTRA}" HOME="$in_dir/home" STUB_DIR="$STUB_DIR" \
         CLAUDE_CONFIG_DIR="$CLAUDE_CONFIG_DIR" ${CODEO_TEST_BASH_VERSION:+CODEO_TEST_BASH_VERSION="$CODEO_TEST_BASH_VERSION"} \
-        "$bash_abs" "$script" "$@") >"$in_dir/out" 2>"$in_dir/err" || in_rc=$?
+        ${CODEO_HOME:+CODEO_HOME="$CODEO_HOME"} "$bash_abs" "$script" ${in_mode:+"$in_mode"} "$@") >"$in_dir/out" 2>"$in_dir/err" || in_rc=$?
     in_out=$(cat "$in_dir/out")
     in_err=$(cat "$in_dir/err")
 }
@@ -323,6 +425,33 @@ t_help_prints_usage() {
         expect_sectioned_help "$flag"
         [[ -z $in_err ]] || fail "$flag: stderr is: $in_err"
     done
+}
+
+t_cli_only_conflicts() {
+    in_setup cli_only_conflicts; in_mode=''
+    in_run --cli-only --plugin-only
+    expect_usage_error
+    in_run --plugin-only --cli-only
+    expect_usage_error
+}
+
+t_cli_only_rejects_scope() {
+    in_setup cli_only_scope; in_mode=''
+    in_run --cli-only --scope user
+    expect_usage_error
+    in_run --plugin-only --scope project
+    [[ $in_rc -ne 2 ]] || fail "--plugin-only --scope project is a usage error: $in_err"
+}
+
+t_help_lists_modes_and_codeo_home() {
+    local want
+    in_setup help_modes; in_mode=''
+    in_run --help
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc, want 0"
+    for want in --cli-only --plugin-only CODEO_HOME '~/.local/bin/codeo'; do
+        [[ $in_out == *"$want"* ]] || fail "help lacks $want: $in_out"
+    done
+    expect_sectioned_help modes
 }
 
 t_unknown_option_usage() {
@@ -646,7 +775,7 @@ t_runs_from_a_pipe() {
     in_rc=0
     # A line after the script: bash would run it once the script is done, unless a call ate the pipe.
     (cd "$in_dir/work" && { cat "$script"; echo 'echo pipe-intact'; } | env -i PATH="$in_dir/bin" HOME="$in_dir/home" STUB_DIR="$STUB_DIR" \
-        CLAUDE_CONFIG_DIR="$CLAUDE_CONFIG_DIR" "$bash_abs" -s --) >"$in_dir/out" 2>"$in_dir/err" || in_rc=$?
+        CLAUDE_CONFIG_DIR="$CLAUDE_CONFIG_DIR" "$bash_abs" -s -- --plugin-only) >"$in_dir/out" 2>"$in_dir/err" || in_rc=$?
     in_out=$(cat "$in_dir/out")
     in_err=$(cat "$in_dir/err")
     [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
@@ -1351,7 +1480,7 @@ t_project_scope_from_subdirectory() {
     mkdir -p "$in_dir/work/a/b"
     in_rc=0
     (cd "$in_dir/work/a/b" && env -i PATH="$in_dir/bin" HOME="$in_dir/home" STUB_DIR="$STUB_DIR" \
-        CLAUDE_CONFIG_DIR="$CLAUDE_CONFIG_DIR" "$bash_abs" "$script" --scope project) >"$in_dir/out" 2>"$in_dir/err" || in_rc=$?
+        CLAUDE_CONFIG_DIR="$CLAUDE_CONFIG_DIR" "$bash_abs" "$script" --plugin-only --scope project) >"$in_dir/out" 2>"$in_dir/err" || in_rc=$?
     in_out=$(cat "$in_dir/out")
     in_err=$(cat "$in_dir/err")
     [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
@@ -1503,7 +1632,7 @@ readme_install_lines() {
 }
 
 t_readme_install_command_runs() {
-    local line n=0 plain=0 ver=0 proj=0
+    local line n=0 plain=0 ver=0 proj=0 run_line
     while IFS= read -r line; do
         n=$((n + 1))
         in_setup "readme_$n"
@@ -1522,8 +1651,10 @@ STUB
         chmod +x "$in_dir/bin/curl"
         [[ $line != *'--scope project'* ]] || "$real_git" -C "$in_dir/work" init -q
         in_rc=0
+        # the README's command runs in the plugin-only mode: this case has no release to fetch the CLI from
+        if [[ $line == *'| bash -s -- '* ]]; then run_line=${line/| bash -s -- /| bash -s -- --plugin-only }; else run_line=${line/| bash/| bash -s -- --plugin-only}; fi
         (cd "$in_dir/work" && env -i PATH="$in_dir/bin" HOME="$in_dir/home" STUB_DIR="$STUB_DIR" \
-            CLAUDE_CONFIG_DIR="$CLAUDE_CONFIG_DIR" "$bash_abs" -c "$line") >"$in_dir/out" 2>"$in_dir/err" || in_rc=$?
+            CLAUDE_CONFIG_DIR="$CLAUDE_CONFIG_DIR" "$bash_abs" -c "$run_line") >"$in_dir/out" 2>"$in_dir/err" || in_rc=$?
         in_out=$(cat "$in_dir/out")
         in_err=$(cat "$in_dir/err")
         [[ $in_rc -eq 0 ]] || fail "'$line' exit $in_rc (stderr: $in_err)"
@@ -1534,6 +1665,32 @@ STUB
     done < <(readme_install_lines)
     ((n >= 3)) || fail "README has $n curl install lines, want at least 3"
     ((plain && ver && proj)) || fail "README lacks a plain, a --version and a --scope project install line"
+}
+
+t_quickstart_has_one_install_command() {
+    local step
+    step=$(awk '/^## 3\. Install the codeo command/ { on = 1; next } on && /^## / { exit } on' "$repo/docs/quickstart.md")
+    [[ -n $step ]] || { fail "docs/quickstart.md has no step 3 heading"; return 0; }
+    [[ $step == *'install.sh | bash'* ]] || fail "quickstart step 3 has no install.sh | bash command"
+    [[ $step != *'-o ~/.local/bin/codeo'* ]] || fail "quickstart step 3 still downloads codeo by hand"
+    ! grep -q 'raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo ' "$repo/docs/quickstart.md" \
+        || fail "docs/quickstart.md still has the hand-written download"
+}
+
+t_installing_documents_the_modes() {
+    local w f=$repo/docs/installing.md
+    for w in '--cli-only' '--plugin-only' 'SHA256SUMS' 'CODEO_HOME'; do
+        grep -qF -- "$w" "$f" || fail "docs/installing.md does not mention $w"
+    done
+    ! grep -qF 'installs the two plugins and not the `codeo` host command' "$f" \
+        || fail "docs/installing.md still says install.sh does not install the host command"
+}
+
+t_devcontainer_readme_install_uses_installer() {
+    local f=$repo/.devcontainer/README.md
+    ! grep -q 'raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo ' "$f" \
+        || fail ".devcontainer/README.md still has the hand-written download"
+    grep -qF 'install.sh | bash -s -- --cli-only' "$f" || fail ".devcontainer/README.md has no install.sh --cli-only line"
 }
 
 t_readme_names_only_real_options() {
@@ -1559,10 +1716,10 @@ readme_install_blocks() {
 # readme_install_prose: every README line outside fenced blocks that starts "install: ", and every
 # inline code span there that starts "install: " (backticks stripped), one per line.
 readme_install_prose() {
-    awk '/^```/ { f = !f; next } !f' "$repo/docs/installing.md" "$repo/docs/updating.md" | {
-        grep -E '^install: ' || true
-        grep -oE '`install: [^`]*`' | tr -d '`' || true
-    }
+    local text
+    text=$(awk '/^```/ { f = !f; next } !f' "$repo/docs/installing.md" "$repo/docs/updating.md")
+    grep -E '^install: ' <<<"$text" || true
+    { grep -oE '`install: [^`]*`' <<<"$text" || true; } | tr -d '`'
 }
 
 # scenario_lines <name>: the "install:" lines (stdout, then stderr) of a stubbed run.
@@ -1629,9 +1786,18 @@ scenario_lines() {
             seed_codeo 1.0.13
             : >"$STUB_DIR/add-fail"
             in_run ;;
+        # the host command half: the lines the pages quote in prose
+        cli-noclaude) in_mode=''; in_release v1.0.14; in_hide claude; in_run ;;
+        cli-noclaude-rerun) in_mode=''; in_release v1.0.14; in_hide claude; in_run; in_run ;;
+        cli-all-rerun) in_mode=''; in_release v1.0.14; in_run; in_run ;;
+        cli-all-fresh) in_mode=''; in_release v1.0.14; in_run ;;
+        cli-missing-tools) in_mode=''; in_release v1.0.14; in_hide jq; in_run ;;
+        cli-git-home) in_mode=''; in_release v1.0.14; mkdir -p "$in_dir/home/codeo/.git"; in_run --cli-only ;;
+        cli-nosums) in_mode=''; in_release v1.0.14 --no-sums; in_run --cli-only ;;
+        cli-old-release) in_mode=''; in_release v1.0.14 --omit .devcontainer/codeo-serve.sh --no-sums; in_run --cli-only ;;
         *) fail "unknown scenario $n" ;;
     esac
-    { printf '%s\n' "$in_out"; printf '%s\n' "$in_err"; } | grep -E '^install: ' || true
+    { printf '%s\n' "$in_out"; printf '%s\n' "$in_err"; } | grep -E '^install: ' | sed "s#$in_dir/home#/home/you#g" || true
 }
 
 # norm_block: install lines with each project path and the failure message replaced by a placeholder.
@@ -1648,9 +1814,15 @@ t_readme_install_blocks_match_the_script() {
         user-replace-in-pinned-project project-replace-with-user-copy user-replace-two-projects
         project-replace-other-project user-replace-local restore-project user-replace-disabled
         # a failed run is compared as a block too: the README shows one, its dropped lines before the error
-        replace-add-fails-with-drops)
+        replace-add-fails-with-drops
+        # the host command transcript of a plain run on a host without claude
+        cli-noclaude)
     local -a fail_names=(replace-add-fails replace-add-fails-with-drops project-replace-user-install-fails project-replace-project-install-fails)
+    local -a cli_names=(cli-all-fresh cli-noclaude cli-noclaude-rerun cli-all-rerun cli-missing-tools cli-git-home cli-nosums cli-old-release)
     local -a got_blocks=()
+    for s in "${cli_names[@]}"; do
+        all+="$(scenario_lines "$s")"$'\n'
+    done
     for s in "${ok_names[@]}"; do
         got_blocks+=("$(scenario_lines "$s")")
         all+="${got_blocks[-1]}"$'\n'
@@ -1685,6 +1857,27 @@ t_readme_install_blocks_match_the_script() {
         done <<<"$all"
         ((found)) || fail "README quotes a line no scenario prints: $line"
     done < <(readme_install_prose)
+}
+
+# t_installing_transcript_lists_files_in_install_order: the host command transcript in docs/installing.md (the
+# fenced block that holds "install: wrote" lines) has the install lines a fixture run of the default mode on a
+# host without claude prints: the release line, the skip note, the same files in the same order, the PATH
+# hint, the shell hint and the summary.
+t_installing_transcript_lists_files_in_install_order() {
+    in_setup doc_order; in_mode=''
+    in_release v1.0.14
+    in_hide claude
+    in_run
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ -z $in_err ]] || fail "stderr is not empty, so the transcript omits lines: $in_err"
+    local want got
+    want=$(printf '%s\n' "$in_out" | grep -E '^install: ' \
+        | sed "s#$in_dir/home#/home/you#")
+    got=$(awk '/^```/ { if (on) { if (has) { printf "%s", buf; exit } on = 0; has = 0; buf = "" } else { on = 1 } next }
+        on && /^install: / { buf = buf $0 "\n"; if ($0 ~ /^install: wrote /) has = 1 }' "$repo/docs/installing.md")
+    got=${got%$'\n'}
+    [[ -n $got ]] || fail "docs/installing.md has no transcript block with install: wrote lines"
+    [[ $got == "$want" ]] || fail "docs/installing.md transcript differs from a run:"$'\n'"--- doc"$'\n'"$got"$'\n'"--- run"$'\n'"$want"
 }
 
 # t_readme_has_no_offered_again_claim: neither the README nor the CHANGELOG says another project's install
@@ -1765,7 +1958,572 @@ t_release_lookup_prefers_timeout() {
     ! grep -q '^gtimeout ' "$STUB_DIR/timeout-calls" || fail "gtimeout was called"
 }
 
+t_fixture_serves_a_release() {
+    in_setup fixture
+    in_release v1.1.1
+    local rc=0 base=https://raw.githubusercontent.com/kbajpai/codeo
+    STUB_DIR="$STUB_DIR" PATH="$in_dir/bin" curl -fsSL -o "$in_dir/x" "$base/v1.1.1/.devcontainer/codeo" || rc=$?
+    [[ $rc == 0 ]] || fail "curl of a present file exited $rc"
+    [[ $(head -c2 "$in_dir/x") == '#!' ]] || fail "the fetched codeo does not start with #!"
+    rc=0
+    STUB_DIR="$STUB_DIR" PATH="$in_dir/bin" curl -fsSL -o "$in_dir/y" "$base/v9.9.9/install.sh" || rc=$?
+    [[ $rc == 22 ]] || fail "curl of an absent file exited $rc, not 22"
+    echo 'SHA256SUMS 500' >"$STUB_DIR/curl-http"
+    local code
+    code=$(STUB_DIR="$STUB_DIR" PATH="$in_dir/bin" curl -sSL -o "$in_dir/z" -w '%{http_code}' "$base/v1.1.1/SHA256SUMS")
+    [[ $code == 500 ]] || fail "curl-http gave $code, not 500"
+    rm -f "$STUB_DIR/curl-http"
+    echo 'SHA256SUMS 28' >"$STUB_DIR/curl-exit"
+    rc=0
+    STUB_DIR="$STUB_DIR" PATH="$in_dir/bin" curl -fsSL -o "$in_dir/z" "$base/v1.1.1/SHA256SUMS" || rc=$?
+    [[ $rc == 28 ]] || fail "curl-exit gave $rc, not 28"
+    [[ $(wc -l <"$STUB_DIR/curl-calls") -eq 4 ]] || fail "curl-calls does not hold the four calls"
+    [[ $(wc -l <"$STUB_DIR/release/v1.1.1/SHA256SUMS") -eq 9 ]] || fail "SHA256SUMS does not list nine files"
+    grep -q 'refs/tags/v1.1.1$' "$STUB_DIR/tags" || fail "tag not appended"
+    if command -v sha256sum >/dev/null 2>&1; then
+        (cd "$STUB_DIR/release/v1.1.1" && sha256sum -c SHA256SUMS >/dev/null) || fail "sha256sum -c failed"
+    else
+        (cd "$STUB_DIR/release/v1.1.1" && shasum -a 256 -c SHA256SUMS >/dev/null) || fail "shasum -c failed"
+    fi
+}
+
+# cli_paths: the eight repo paths the CLI half fetches, and cli_dests: where each lands under $in_dir/home.
+cli_paths=(.devcontainer/codeo .devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh .devcontainer/codeo-host.sh
+    .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo.1)
+
+# cli_dest <repo-path>: the installed path of a repo path under the scratch home.
+cli_dest() {
+    case $1 in
+        .devcontainer/codeo) echo "$in_dir/home/.local/bin/codeo" ;;
+        .devcontainer/codeo.1) echo "$in_dir/home/.local/share/man/man1/codeo.1" ;;
+        *) echo "$in_dir/home/codeo/${1##*/}" ;;
+    esac
+}
+
+# expect_cli_untouched: nothing was written under the scratch home besides what the case pre-created.
+expect_cli_untouched() {
+    [[ ! -e $in_dir/home/codeo ]] || fail "home/codeo exists"
+    [[ ! -e $in_dir/home/.local/share ]] || fail "home/.local/share exists"
+}
+
+t_cli_only_installs_without_claude_or_jq() {
+    in_setup cli_install; in_mode=''
+    in_release v1.1.1
+    in_hide claude jq
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    local f d
+    for f in "${cli_paths[@]}"; do
+        d=$(cli_dest "$f")
+        cmp -s "$STUB_DIR/release/v1.1.1/$f" "$d" || fail "$d differs from the release's $f"
+        [[ $in_out == *"install: wrote $d"* ]] || fail "no wrote line for $d: $in_out"
+        [[ $f == .devcontainer/codeo.1 || -x $d ]] || fail "$d is not executable"
+    done
+    [[ $in_out == *'install: release v1.1.1'* ]] || fail "stdout: $in_out"
+    [[ $in_out == *'install: done - codeo command v1.1.1'* ]] || fail "no summary: $in_out"
+    [[ ! -s $STUB_DIR/calls ]] || fail "claude was called"
+    [[ -z $in_err ]] || fail "stderr: $in_err"
+}
+
+t_cli_sums_mismatch_changes_nothing() {
+    local bad
+    for bad in .devcontainer/codeo-pool.sh .devcontainer/codeo.1; do
+        in_setup cli_mismatch; in_mode=''
+        in_release v1.1.1 --bad-hash "$bad"
+        mkdir -p "$in_dir/home/.local/bin"
+        echo old >"$in_dir/home/.local/bin/codeo"
+        in_run --cli-only
+        [[ $in_rc -eq 1 ]] || fail "$bad: exit $in_rc, want 1"
+        [[ $in_err == *"install: $bad does not match SHA256SUMS; nothing changed"* ]] || fail "$bad: stderr: $in_err"
+        [[ $(cat "$in_dir/home/.local/bin/codeo") == old ]] || fail "$bad: codeo was changed"
+        expect_cli_untouched
+    done
+}
+
+t_cli_sums_unlisted_file_refused() {
+    in_setup cli_unlisted; in_mode=''
+    in_release v1.1.1
+    in_sed '\|codeo-track.sh|d' "$STUB_DIR/release/v1.1.1/SHA256SUMS"
+    in_run --cli-only
+    [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1"
+    [[ $in_err == *'install: .devcontainer/codeo-track.sh is not listed in SHA256SUMS; nothing changed'* ]] || fail "stderr: $in_err"
+    [[ ! -e $in_dir/home/.local ]] || fail "the .local directory was created"
+    expect_cli_untouched
+}
+
+t_cli_sums_404_notes_and_goes_on() {
+    in_setup cli_nosums; in_mode=''
+    in_release v1.1.1 --no-sums
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ $in_err == *'install: this release publishes no SHA256SUMS; the downloads were not verified'* ]] || fail "stderr: $in_err"
+    [[ -x $in_dir/home/.local/bin/codeo ]] || fail "codeo not installed"
+}
+
+t_cli_sums_other_failures_refuse() {
+    local mode want
+    for mode in "curl-http|SHA256SUMS 500|HTTP 500" "curl-exit|SHA256SUMS 28|timed out" "curl-exit|SHA256SUMS 6|curl exit 6"; do
+        in_setup cli_sums_fail; in_mode=''
+        in_release v1.1.1
+        IFS='|' read -r mode line want <<<"$mode"
+        echo "$line" >"$STUB_DIR/$mode"
+        in_run --cli-only
+        [[ $in_rc -eq 1 ]] || fail "$want: exit $in_rc, want 1"
+        [[ $in_err == *"install: could not fetch SHA256SUMS: $want; nothing changed"* ]] || fail "$want: stderr: $in_err"
+        [[ ! -e $in_dir/home/.local ]] || fail "$want: ~/.local was created"
+        expect_cli_untouched
+    done
+}
+
+t_cli_no_hash_tool_refused() {
+    in_setup cli_nohash; in_mode=''
+    in_release v1.1.1
+    in_hide sha256sum shasum
+    in_run --cli-only
+    [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1"
+    [[ $in_err == *'install: neither sha256sum nor shasum is installed; nothing changed'* ]] || fail "stderr: $in_err"
+    expect_cli_untouched
+    in_setup cli_nohash_nosums; in_mode=''
+    in_release v1.1.1 --no-sums
+    in_hide sha256sum shasum
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "--no-sums: exit $in_rc (stderr: $in_err)"
+}
+
+t_cli_missing_required_file_refused() {
+    in_setup cli_missing_required; in_mode=''
+    in_release v1.1.1 --omit .devcontainer/codeo-host.sh
+    in_run --cli-only
+    [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1"
+    [[ $in_err == *'nothing changed'* ]] || fail "stderr: $in_err"
+    [[ ! -e $in_dir/home/.local ]] || fail "the .local directory was created"
+    expect_cli_untouched
+}
+
+t_cli_old_release_skips_serve_and_pool() {
+    in_setup cli_old_release; in_mode=''
+    in_release v1.1.1 --omit .devcontainer/codeo-serve.sh
+    local f
+    for f in .devcontainer/codeo-pool.sh .devcontainer/codeo.1; do rm -f "$STUB_DIR/release/v1.1.1/$f"; done
+    in_sed '/codeo-serve.sh/d;/codeo-pool.sh/d;/codeo.1/d' "$STUB_DIR/release/v1.1.1/SHA256SUMS"
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    for f in codeo-serve.sh codeo-pool.sh codeo.1; do
+        [[ $in_err == *"install: $f is not in v1.1.1; skipped"* ]] || fail "no skip note for $f: $in_err"
+    done
+    [[ -x $in_dir/home/codeo/codeo-host.sh && -x $in_dir/home/.local/bin/codeo ]] || fail "other files not installed"
+    [[ ! -e $in_dir/home/codeo/codeo-pool.sh && ! -e $in_dir/home/.local/share/man ]] || fail "a skipped file was written"
+}
+
+t_cli_listed_optional_file_404_refused() {
+    # A helper the release's SHA256SUMS lists must be served: skipping it would let `codeo serve` fetch it from main unchecked.
+    local f name
+    for f in .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo.1; do
+        name=${f##*/}
+        in_setup "cli_listed_404_$name"; in_mode=''
+        in_release v1.1.1 --omit "$f"
+        in_run --cli-only
+        [[ $in_rc -eq 1 ]] || fail "$name: exit $in_rc, want 1 (stderr: $in_err)"
+        [[ $in_err == *"install: $f is listed in SHA256SUMS but could not be fetched: HTTP 404; nothing changed"* ]] || fail "$name: stderr: $in_err"
+        [[ $in_err != *'; skipped'* ]] || fail "$name: skipped though listed: $in_err"
+        [[ ! -e $in_dir/home/.local && ! -e $in_dir/home/codeo ]] || fail "$name: something was written"
+    done
+    # A release that publishes no SHA256SUMS lists nothing, so its missing optional file is still skipped.
+    in_setup cli_unlisted_404; in_mode=''
+    in_release v1.1.1 --no-sums --omit .devcontainer/codeo-serve.sh
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "no sums: exit $in_rc (stderr: $in_err)"
+    [[ $in_err == *'install: codeo-serve.sh is not in v1.1.1; skipped'* ]] || fail "no sums: no skip note: $in_err"
+}
+
+t_cli_version_applies() {
+    in_setup cli_version; in_mode=''
+    in_release v1.0.13
+    in_run --cli-only --version v1.0.13
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    grep -q '/v1.0.13/' "$STUB_DIR/curl-calls" || fail "no fetch from v1.0.13"
+    ! grep -q '/main/' "$STUB_DIR/curl-calls" || fail "fetched from main"
+    [[ $in_out == *'done - codeo command v1.0.13'* ]] || fail "stdout: $in_out"
+}
+
+t_cli_home_is_git_checkout_refused() {
+    in_setup cli_git_home; in_mode=''
+    in_release v1.1.1
+    mkdir -p "$in_dir/home/codeo/.git"
+    in_run --cli-only
+    [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1"
+    [[ $in_err == *'install: ~/codeo is a git checkout; set CODEO_HOME to the directory codeo should keep its files in'* ]] || fail "stderr: $in_err"
+    [[ ! -e $in_dir/home/.local ]] || fail "the .local directory was created"
+    CODEO_HOME="$in_dir/elsewhere" in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "CODEO_HOME: exit $in_rc (stderr: $in_err)"
+    [[ -x $in_dir/elsewhere/codeo-host.sh ]] || fail "helpers not in CODEO_HOME"
+}
+
+# cli_all_dests: the ten installed files under the scratch home (nine for a release without codeo.1).
+cli_all_dests() {
+    local f
+    for f in "${cli_paths[@]}"; do cli_dest "$f"; done
+    echo "$in_dir/home/.local/share/bash-completion/completions/codeo"
+    echo "$in_dir/home/.local/share/zsh/site-functions/_codeo"
+}
+
+# mtime <file>: modification time in seconds.
+mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1"; }
+
+t_cli_completions_written() {
+    in_setup cli_completions; in_mode=''
+    in_release v1.1.1
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    local b="$in_dir/home/.local/share/bash-completion/completions/codeo" z="$in_dir/home/.local/share/zsh/site-functions/_codeo"
+    [[ $(head -n1 "$b") == '# bash completion for codeo 1.1.1' ]] || fail "bash completion: $(cat "$b")"
+    [[ $(head -n1 "$z") == '#compdef codeo' ]] || fail "zsh completion: $(cat "$z")"
+    [[ $in_out == *"install: wrote $b"* && $in_out == *"install: wrote $z"* ]] || fail "no wrote lines: $in_out"
+}
+
+t_cli_completion_failure_is_a_note() {
+    in_setup cli_completion_fail; in_mode=''
+    in_release v1.1.1 --no-sums
+    in_sed 's|"completion zsh") echo "#compdef codeo" ;;|"completion zsh") exit 1 ;;|' "$STUB_DIR/release/v1.1.1/.devcontainer/codeo"
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ $in_err == *'install: the zsh completion was not written: '* ]] || fail "stderr: $in_err"
+    [[ ! -e $in_dir/home/.local/share/zsh ]] || fail "zsh completion written"
+    [[ -f $in_dir/home/.local/share/bash-completion/completions/codeo ]] || fail "bash completion missing"
+    # a result that does not start with # is a note too
+    in_setup cli_completion_junk; in_mode=''
+    in_release v1.1.1 --no-sums
+    in_sed 's|"completion bash") echo "# bash completion for codeo \(.*\)" ;;|"completion bash") echo "oops" ;;|' "$STUB_DIR/release/v1.1.1/.devcontainer/codeo"
+    in_run --cli-only
+    [[ $in_rc -eq 0 && $in_err == *'install: the bash completion was not written: '* ]] || fail "junk: rc $in_rc stderr: $in_err"
+    [[ ! -e $in_dir/home/.local/share/bash-completion ]] || fail "junk bash completion written"
+}
+
+t_cli_rerun_is_a_noop() {
+    in_setup cli_rerun; in_mode=''
+    in_release v1.1.1
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "first run: exit $in_rc (stderr: $in_err)"
+    local d before="" after=""
+    # age every file so a rewrite shows in the mtime
+    while read -r d; do touch -t 202001010000 "$d"; done < <(cli_all_dests)
+    while read -r d; do before+="$d $(mtime "$d")"$'\n'; done < <(cli_all_dests)
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "second run: exit $in_rc (stderr: $in_err)"
+    [[ $in_out == *'install: nothing changed - codeo command v1.1.1'* ]] || fail "stdout: $in_out"
+    [[ $in_out != *'install: wrote'* ]] || fail "a wrote line on a no-op: $in_out"
+    while read -r d; do after+="$d $(mtime "$d")"$'\n'; done < <(cli_all_dests)
+    [[ $before == "$after" ]] || fail "mtimes moved: $before vs $after"
+    [[ $(cli_all_dests | wc -l) -eq 10 ]] || fail "not ten destinations"
+}
+
+t_cli_different_file_is_replaced() {
+    in_setup cli_different; in_mode=''
+    in_release v1.1.1
+    in_run --cli-only
+    local d before=""
+    while read -r d; do touch -t 202001010000 "$d"; done < <(cli_all_dests)
+    echo old >"$in_dir/home/.local/bin/codeo"
+    chmod 755 "$in_dir/home/.local/bin/codeo"
+    touch -t 202001010000 "$in_dir/home/.local/bin/codeo"
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    cmp -s "$STUB_DIR/release/v1.1.1/.devcontainer/codeo" "$in_dir/home/.local/bin/codeo" || fail "codeo not replaced"
+    [[ $in_out == *"install: wrote $in_dir/home/.local/bin/codeo"* && $in_out == *'install: done - '* ]] || fail "stdout: $in_out"
+    while read -r d; do
+        [[ $d == "$in_dir/home/.local/bin/codeo" ]] && continue
+        [[ $(mtime "$d") == "$(mtime "$in_dir/home/codeo/codeo-host.sh")" ]] || fail "$d was touched"
+        [[ $in_out != *"wrote $d"* ]] || fail "wrote line for untouched $d"
+    done < <(cli_all_dests)
+}
+
+t_cli_executable_bit_restored() {
+    in_setup cli_exec_bit; in_mode=''
+    in_release v1.1.1
+    in_run --cli-only
+    chmod 644 "$in_dir/home/codeo/codeo-host.sh"
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ -x $in_dir/home/codeo/codeo-host.sh ]] || fail "exec bit not restored"
+    [[ $in_out == *"install: wrote $in_dir/home/codeo/codeo-host.sh"* ]] || fail "no wrote line: $in_out"
+}
+
+t_cli_symlink_is_replaced() {
+    in_setup cli_symlink; in_mode=''
+    in_release v1.1.1
+    mkdir -p "$in_dir/home/.local/bin" "$in_dir/elsewhere"
+    cp "$STUB_DIR/release/v1.1.1/.devcontainer/codeo" "$in_dir/elsewhere/codeo-real"
+    touch -t 202001010000 "$in_dir/elsewhere/codeo-real"
+    local want
+    want=$(mtime "$in_dir/elsewhere/codeo-real")
+    ln -s "$in_dir/elsewhere/codeo-real" "$in_dir/home/.local/bin/codeo"
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ ! -L $in_dir/home/.local/bin/codeo && -f $in_dir/home/.local/bin/codeo ]] || fail "still a symlink"
+    cmp -s "$STUB_DIR/release/v1.1.1/.devcontainer/codeo" "$in_dir/elsewhere/codeo-real" || fail "link target changed"
+    [[ $(mtime "$in_dir/elsewhere/codeo-real") == "$want" ]] || fail "link target touched"
+    [[ $in_out == *"install: $in_dir/home/.local/bin/codeo was a symbolic link to $in_dir/elsewhere/codeo-real; replaced by a regular file"* ]] || fail "stdout: $in_out"
+    [[ $(printf '%s\n' "$in_out" | grep -c 'symbolic link') == 1 ]] || fail "more than one link note"
+}
+
+t_cli_path_hint() {
+    in_setup cli_hint; in_mode=''
+    in_release v1.1.1
+    local lines='install: ~/.local/bin is not on your PATH; add this line to your shell profile:'
+    local setup='install: for man codeo and tab completion, set your shell up once: see https://github.com/kbajpai/codeo/blob/main/docs/quickstart.md#3-install-the-codeo-command'
+    in_run --cli-only
+    [[ $in_out == *"$lines"* && $in_out == *'install: export PATH="$HOME/.local/bin:$PATH"'* ]] || fail "no PATH hint: $in_out"
+    [[ $in_out == *"$setup"* ]] || fail "no set-up hint: $in_out"
+    # a no-op re-run: PATH hint again, no set-up line
+    in_run --cli-only
+    [[ $in_out == *"$lines"* ]] || fail "no PATH hint on re-run: $in_out"
+    [[ $in_out != *"$setup"* ]] || fail "set-up hint on a no-op: $in_out"
+    # with ~/.local/bin on PATH
+    IN_PATH_EXTRA="$in_dir/home/.local/bin" in_run --cli-only
+    [[ $in_out != *'is not on your PATH'* && $in_out != *'export PATH'* ]] || fail "PATH hint with the dir on PATH: $in_out"
+    # no profile was written: only the ten files
+    local n
+    n=$(find "$in_dir/home" -type f | wc -l)
+    [[ $n -eq 10 ]] || fail "$n files under home, want 10: $(find "$in_dir/home" -type f)"
+}
+
+t_cli_sums_crlf_and_star_entries() {
+    in_setup cli_crlf; in_mode=''
+    in_release v1.1.1
+    in_sed 's/  / */;s/$/'"$(printf '\r')"'/' "$STUB_DIR/release/v1.1.1/SHA256SUMS"
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ -x $in_dir/home/.local/bin/codeo ]] || fail "codeo not installed"
+    in_setup cli_crlf_bad; in_mode=''
+    in_release v1.1.1 --bad-hash .devcontainer/codeo-pool.sh
+    in_sed 's/  / */;s/$/'"$(printf '\r')"'/' "$STUB_DIR/release/v1.1.1/SHA256SUMS"
+    in_run --cli-only
+    [[ $in_rc -eq 1 && $in_err == *'codeo-pool.sh does not match SHA256SUMS'* ]] || fail "bad hash with CRLF: rc $in_rc, $in_err"
+}
+
+t_cli_relative_codeo_home() {
+    in_setup cli_rel_home; in_mode=''
+    in_release v1.1.1
+    in_cwd=$in_dir CODEO_HOME=rel/dir in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ -x $in_dir/rel/dir/codeo-host.sh ]] || fail "not installed under \$PWD/rel/dir"
+    [[ $in_out == *"install: wrote $in_dir/rel/dir/codeo-host.sh"* ]] || fail "stdout: $in_out"
+    in_cwd=$in_dir CODEO_HOME=./rel2/dir/ in_run --cli-only
+    [[ $in_out == *"install: wrote $in_dir/rel2/dir/codeo-host.sh"* ]] || fail "unnormalised: $in_out"
+    [[ $in_out != *'/./'* ]] || fail "dot segment in: $in_out"
+}
+
+t_cli_unwritable_destination_names_the_destination() {
+    in_setup cli_unwritable; in_mode=''
+    in_release v1.1.1
+    mkdir -p "$in_dir/home/.local"
+    echo file >"$in_dir/home/.local/share"
+    in_run --cli-only
+    [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1"
+    [[ $in_err == *"install: could not write $in_dir/home/.local/share/man/man1/codeo.1"* ]] || fail "stderr: $in_err"
+    [[ -z $(find "$in_dir/home" -name '.*.??????') ]] || fail "temp files left: $(find "$in_dir/home" -name '.*.??????')"
+    [[ ! -e $in_dir/home/.local/bin/codeo ]] || fail "a file was installed"
+}
+
+# ---- Task 5: the default mode, the prerequisite matrix and --plugin-only ----
+
+closing_all="install: nothing was installed. Install the tools above with your system's package manager, or run install.sh --cli-only to install the codeo command alone."
+
+t_default_installs_cli_and_plugins() {
+    in_setup def_all; in_mode=''
+    in_release v1.1.1
+    in_run
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    local f d
+    for f in "${cli_paths[@]}"; do
+        d=$(cli_dest "$f")
+        [[ -f $d ]] || fail "$d not installed"
+    done
+    grep -q 'plugin install superpowers@superpowers-marketplace' "$STUB_DIR/calls" || fail "no superpowers install: $(cat "$STUB_DIR/calls")"
+    grep -q 'plugin marketplace add kbajpai/codeo@v1.1.1' "$STUB_DIR/calls" || fail "no marketplace add: $(cat "$STUB_DIR/calls")"
+    grep -q 'plugin install codeo@codeo' "$STUB_DIR/calls" || fail "no codeo install"
+    [[ $(grep -c '^install: release ' <<<"$in_out") -eq 1 ]] || fail "release line count: $in_out"
+    [[ $(tail -n 2 <<<"$in_out" | head -n 1) == 'install: done - codeo command v1.1.1, codeo v1.1.1, user scope, superpowers 7.0.2' ]] || fail "final line: $in_out"
+    [[ ${in_out##*$'\n'} == 'install: restart any Claude Code sessions already open to load the plugins' ]] || fail "no restart line: $in_out"
+}
+
+t_default_without_claude_skips_plugins() {
+    in_setup def_noclaude; in_mode=''
+    in_release v1.1.1
+    in_hide claude
+    in_run
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ -x $in_dir/home/.local/bin/codeo ]] || fail "codeo not installed"
+    local note='install: host Claude plugins skipped: claude is not installed (the containers install their own)'
+    [[ $(grep -cxF "$note" <<<"$in_out") -eq 1 ]] || fail "skip note count: $in_out"
+    [[ ${in_out##*$'\n'} == 'install: done - codeo command v1.1.1' ]] || fail "final line: $in_out"
+    [[ ! -s $STUB_DIR/calls ]] || fail "claude was called"
+}
+
+t_default_without_claude_needs_neither_jq_nor_gh() {
+    in_setup def_nojq; in_mode=''
+    in_release v1.1.1
+    in_hide claude jq gh
+    in_run
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ -x $in_dir/home/.local/bin/codeo ]] || fail "codeo not installed"
+}
+
+t_default_with_claude_missing_a_tool_stops() {
+    local hide t
+    for hide in "jq" "gh" "git" "jq gh"; do
+        in_setup "def_missing_${hide// /_}"; in_mode=''
+        in_release v1.1.1
+        # shellcheck disable=SC2086
+        in_hide $hide
+        in_run
+        [[ $in_rc -eq 1 ]] || fail "$hide: exit $in_rc, want 1"
+        for t in $hide; do
+            [[ $in_err == *"install: $t is not installed"* ]] || fail "$hide: $t not named: $in_err"
+        done
+        [[ ${in_err##*$'\n'} == "$closing_all" ]] || fail "$hide: closing line: $in_err"
+        [[ ! -e $in_dir/home/.local && ! -e $in_dir/home/codeo ]] || fail "$hide: something was installed"
+        [[ ! -s $STUB_DIR/calls ]] || fail "$hide: claude was called"
+        [[ ! -s $STUB_DIR/curl-calls ]] || fail "$hide: curl was called"
+    done
+}
+
+t_git_missing_stops_in_every_mode() {
+    local m
+    for m in '' --cli-only --plugin-only; do
+        in_setup "git_missing_${m#--}"; in_mode=$m
+        in_hide git claude
+        in_run
+        [[ $in_rc -eq 1 && $in_err == *'install: git is not installed'* ]] || fail "mode '$m': rc $in_rc, $in_err"
+    done
+}
+
+t_cli_only_needs_curl_and_git() {
+    local t
+    for t in curl git cmp; do
+        in_setup "cli_need_$t"; in_mode=''
+        in_release v1.1.1
+        in_hide "$t"
+        in_run --cli-only
+        [[ $in_rc -eq 1 ]] || fail "$t: exit $in_rc, want 1"
+        [[ $in_err == *"install: $t is not installed"* ]] || fail "$t not named: $in_err"
+        [[ ! -e $in_dir/home/.local ]] || fail "$t: ~/.local created"
+    done
+}
+
+t_plugin_only_writes_nothing_else() {
+    in_setup plugin_only_quiet
+    in_release v1.1.1
+    in_hide curl cmp sha256sum shasum
+    mkdir -p "$in_dir/home/codeo/.git"
+    local before after
+    before=$(find "$in_dir/home" | sort)
+    in_run --plugin-only
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    after=$(find "$in_dir/home" | sort)
+    [[ $before == "$after" ]] || fail "home changed: $after"
+    [[ ! -e $in_dir/home/.local ]] || fail "~/.local created"
+    [[ ! -s $STUB_DIR/curl-calls ]] || fail "curl was called"
+    [[ $in_out == *'install: done - codeo v'*', user scope, superpowers 7.0.2'* && $in_out != *'codeo command'* ]] || fail "stdout: $in_out"
+}
+
+t_cli_version_matches_plugin_version() {
+    in_setup def_version; in_mode=''
+    in_release v1.0.13
+    in_run --version v1.0.13
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    grep -q '/v1.0.13/' "$STUB_DIR/curl-calls" || fail "no fetch from v1.0.13"
+    ! grep -q '/main/' "$STUB_DIR/curl-calls" || fail "fetched from main"
+    grep -q 'plugin marketplace add kbajpai/codeo@v1.0.13' "$STUB_DIR/calls" || fail "marketplace not at v1.0.13"
+}
+
+t_plugin_failure_keeps_cli() {
+    in_setup def_plugin_fail; in_mode=''
+    in_release v1.1.1
+    : >"$STUB_DIR/install-fail-codeo"
+    in_run
+    [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1 (stderr: $in_err)"
+    [[ -x $in_dir/home/.local/bin/codeo ]] || fail "the CLI was not kept"
+    [[ -n $in_err && $in_err == install:* ]] || fail "stderr: $in_err"
+    [[ $in_out != *'install: done'* ]] || fail "a done line after a failure: $in_out"
+}
+
+t_default_rerun_is_a_noop() {
+    in_setup def_rerun; in_mode=''
+    in_release v1.1.1
+    in_run
+    [[ $in_rc -eq 0 ]] || fail "first run: exit $in_rc (stderr: $in_err)"
+    in_run
+    [[ $in_rc -eq 0 ]] || fail "second run: exit $in_rc (stderr: $in_err)"
+    [[ ${in_out##*$'\n'} == 'install: nothing changed - codeo command v1.1.1, codeo v1.1.1, user scope, superpowers 7.0.2' ]] || fail "stdout: $in_out"
+    [[ $in_out != *restart* && $in_out != *'install: wrote'* ]] || fail "stdout: $in_out"
+}
+
+t_default_with_project_scope() {
+    in_setup def_project; in_mode=''
+    in_release v1.1.1
+    git init -q "$in_dir/work/proj" 2>/dev/null || fail "git init"
+    in_cwd="$in_dir/work/proj" in_run --scope project
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ -x $in_dir/home/.local/bin/codeo ]] || fail "codeo not installed"
+    grep -q 'plugin install codeo@codeo --scope project' "$STUB_DIR/calls" || fail "not at project scope: $(cat "$STUB_DIR/calls")"
+    [[ $in_out == *'codeo command v1.1.1, codeo v1.1.1, project scope, superpowers 7.0.2'* ]] || fail "stdout: $in_out"
+}
+
+t_setup_clears_an_exported_codeo_home() {
+    # A CODEO_HOME exported in the contributor's shell must not reach a case: it names the real helper directory.
+    local saved=${CODEO_HOME-} had=${CODEO_HOME+x}
+    export CODEO_HOME="$scratch/real-helper-dir"
+    in_setup exported_home; in_mode=--cli-only
+    in_release v1.1.1
+    local leaked=${CODEO_HOME-}
+    in_run
+    # Put the contributor's own value back only after the run: restoring it first would send it into the case.
+    if [[ -n $had ]]; then export CODEO_HOME=$saved; else unset CODEO_HOME; fi
+    [[ -z $leaked ]] || fail "in_setup left CODEO_HOME=$leaked"
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ ! -e $scratch/real-helper-dir ]] || fail "a case wrote to the exported CODEO_HOME"
+    [[ -x $in_dir/home/codeo/codeo-host.sh ]] || fail "helpers not under the scratch home: $in_out"
+}
+
 cases=(
+    t_setup_clears_an_exported_codeo_home
+    t_fixture_serves_a_release
+    t_cli_only_conflicts
+    t_cli_only_rejects_scope
+    t_cli_only_installs_without_claude_or_jq
+    t_cli_sums_mismatch_changes_nothing
+    t_cli_sums_unlisted_file_refused
+    t_cli_sums_404_notes_and_goes_on
+    t_cli_sums_other_failures_refuse
+    t_cli_no_hash_tool_refused
+    t_cli_missing_required_file_refused
+    t_cli_old_release_skips_serve_and_pool
+    t_cli_listed_optional_file_404_refused
+    t_cli_version_applies
+    t_cli_home_is_git_checkout_refused
+    t_cli_completions_written
+    t_cli_completion_failure_is_a_note
+    t_cli_rerun_is_a_noop
+    t_cli_different_file_is_replaced
+    t_cli_executable_bit_restored
+    t_cli_symlink_is_replaced
+    t_cli_path_hint
+    t_cli_sums_crlf_and_star_entries
+    t_cli_relative_codeo_home
+    t_cli_unwritable_destination_names_the_destination
+    t_default_installs_cli_and_plugins
+    t_default_without_claude_skips_plugins
+    t_default_without_claude_needs_neither_jq_nor_gh
+    t_default_with_claude_missing_a_tool_stops
+    t_git_missing_stops_in_every_mode
+    t_cli_only_needs_curl_and_git
+    t_plugin_only_writes_nothing_else
+    t_cli_version_matches_plugin_version
+    t_plugin_failure_keeps_cli
+    t_default_rerun_is_a_noop
+    t_default_with_project_scope
+    t_help_lists_modes_and_codeo_home
     t_two_superpowers_entries_first_disabled_enables_the_first
     t_list_with_a_notice_before_the_json
     t_list_with_a_notice_after_the_json
@@ -1859,8 +2617,12 @@ cases=(
     t_contributing_sections
     t_readme_links_resolve
     t_readme_install_command_runs
+    t_quickstart_has_one_install_command
+    t_installing_documents_the_modes
+    t_devcontainer_readme_install_uses_installer
     t_readme_names_only_real_options
     t_readme_install_blocks_match_the_script
+    t_installing_transcript_lists_files_in_install_order
     t_readme_has_no_offered_again_claim
     t_readme_names_the_restore_command
     t_readme_restore_blocks_do_not_replace

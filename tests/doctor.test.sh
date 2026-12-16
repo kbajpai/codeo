@@ -1332,7 +1332,7 @@ doctor_plugin_pin_fails_on_an_older_or_newer_pin() {
         [[ $line == *docs/updating.md* ]] || fail "no pointer to docs/updating.md: $line"
         if [[ $ref == v99.0.0 ]]; then
             [[ $line == *"install the pinned release"* ]] || fail "no install advice for $ref: $line"
-            [[ $line == *"install.sh | bash -s -- --version $ref"* ]] || fail "no install command for $ref: $line"
+            [[ $line == *"install.sh | bash -s -- --plugin-only --version $ref"* ]] || fail "no install command for $ref: $line"
         else
             [[ $line == *"move"*plugin.ref*".claude/settings.json"*"v$plugin_version"* ]] || fail "no move-the-pin advice for $ref: $line"
             [[ $line != *curl* && $line != *"install the pinned release"* ]] || fail "newer plugin told to downgrade: $line"
