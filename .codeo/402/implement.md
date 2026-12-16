@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 8 is stopped at step 4 on Q3-Q4, raised from Copilot's review of #449 (callers of `install.sh` without `--plugin-only`, and the launcher at `~/.local/bin/codeo`). Nothing is built yet. The other two points, `in_run` forwarding an inherited `CODEO_HOME` and the shell-setup hint's relative documentation path, need no decision and are done in the same round once these are answered. Rounds 1-7 stand as recorded in `## Outcome`.
+Round 8 done: Copilot's four open points are fixed (Q3-Q4 answered); hand off to `/codeo:qc`. Rounds 1-7 stand as recorded in `## Outcome`.
 
 ## Questions
 
@@ -31,7 +31,7 @@ Round 8 is stopped at step 4 on Q3-Q4, raised from Copilot's review of #449 (cal
 **Why it matters:** Copilot's review of #449 (discussion r4940433856, r4947232516, r4947729860) holds against the code. `scripts/codeo-init.sh:162` and `.claude/hooks/session-start.sh:29` run `install.sh` with no mode flag, and `scripts/doctor.sh:306` prints a plain `curl … | bash -s -- --version …` remedy. A plain run now also installs the CLI, so these plugin-only callers can fail on a CLI prerequisite or a `~/codeo` git checkout, and with no `claude` init reports `ok install: plugins` after the plugins were skipped. The fix is `--plugin-only` at the three sites plus the tests that pin them (`tests/init.test.sh`, `tests/session-start-hook.test.sh`, `tests/doctor.test.sh`) and the transcript in `docs/troubleshooting.md` ~L335. None of these files is in the plan, and the plan says nothing about callers: that is a plan gap. With a one-round plan `overlap.sh --outside` reports them as non-blocking and `overlap.sh 402` shows no other workflow touching them; after a new plan round the footprint would name them. This round does the edits either way; the answer decides only whether `/codeo:plan` runs first.
 **Options:** proceed in this round and let QC record the footprint gap as non-blocking (recommended: no other workflow is in flight on these files, and the edit is one flag at three sites) · re-plan first, so a plan round 2 names the files and the tasks (slower; makes any later stray file blocking).
 
-**Answer:**
+**Answer:** Proceed in this round without a /codeo:plan round. Add --plugin-only at all three sites, update their tests and docs/troubleshooting.md, and let QC note the plan-list gap as non-blocking.
 
 ### Q4 — What should a plain `install.sh` do to an existing `~/.local/bin/codeo` that is an adopted project's launcher?
 
@@ -41,7 +41,7 @@ Round 8 is stopped at step 4 on Q3-Q4, raised from Copilot's review of #449 (cal
 - **B — refuse to replace a launcher that is not a release `codeo`**, with a message naming `--plugin-only`: this needs a way to tell a rendered launcher from the release command (a marker check against the launcher template, which I have not read or designed), an exit code and message, a way to override it, and new tests. It is a behaviour change to the CLI half beyond the seven acceptance criteria, so it is likely a `/codeo:plan` round.
 - **C — replace but print a note** when the existing file differs and is not a release `codeo` (same detection need as B, softer outcome).
 
-**Answer:**
+**Answer:** A, with one addition: add the --plugin-only note for adopted projects to both docs/installing.md and docs/updating.md (since manually rerunning plain install.sh to update plugins is the remaining overwrite path). Keep a Later work: note in close.md for guarding against overwriting another project's ~/.local/bin/codeo (option B) so triage tracks it as its own designed follow-up.
 
 ## Notes
 
@@ -196,6 +196,27 @@ L2 (the `docs/installing.md` sentence on placement failures, J5 again) is non-bl
 
 **Build:** the `shell` suite's `build` is `true`; exit 0. `bash tests/install.test.sh` ran whole: `all cases passed`; `bash tests/run.sh shellcheck`: `all cases passed`. The full suites are `/codeo:qc`'s to run.
 
+### Round 8
+
+2026-12-16
+
+(answers Copilot's review of #449, recorded in close.md's `## Notes`; close.md has no review-feedback round to name)
+
+Copilot's review of #449 raised four points still open after rounds 5-7 (its `sed -i`, `wc -l` and stale-dossier points were fixed there). Each was checked against the code and the plan before any change, and all four hold. `sync-main.sh`: the branch already contains `origin/main`; `overlap.sh 402` and `base-moved.sh 402` printed nothing. Q3 and Q4 were answered by the engineer (transcribed under each question) and fixed the scope. Built in `8e7800b`:
+
+- **Callers without `--plugin-only` (Q3: proceed here, no plan round).** `scripts/codeo-init.sh` now runs `install.sh --plugin-only --scope … [--version …]`, `.claude/hooks/session-start.sh` runs `bash install.sh --plugin-only`, and the remedy `scripts/doctor.sh` prints is `… | bash -s -- --plugin-only --version <ref>`; `docs/troubleshooting.md`'s transcript of that line matches. Tests: `tests/doctor.test.sh` pins the new remedy; `tests/session-start-hook.test.sh`'s stub records its arguments and every case that runs the installer asserts `ran --plugin-only`; `tests/init.test.sh` gains `the_wizard_installs_the_plugins_only`, the first case that runs the wizard's install step (every other case uses `--skip-install`), through a symlinked plugin root with a stub `install.sh`. With no `claude`, `--plugin-only` fails, so init no longer reports `ok install: plugins` after plugins were skipped.
+- **Inherited `CODEO_HOME` (item 3).** `in_setup` in `tests/install.test.sh` runs `unset CODEO_HOME`, so no case inherits it through `in_run`; cases that need a value still set it as a prefix. New `t_setup_clears_an_exported_codeo_home` exports a `CODEO_HOME`, runs a case and checks the helpers land in the scratch home and nothing is written to the exported path.
+- **Relative hint (item 4).** `install.sh` prints `…see $repo_url/blob/main/docs/quickstart.md#3-install-the-codeo-command` (a full URL); the expected line in `tests/install.test.sh` and the transcript in `docs/installing.md` match.
+- **The launcher (Q4: option A plus one addition).** No new behaviour in `install.sh`. `docs/installing.md` (after the options) and `docs/updating.md` (the opening paragraph) say a run without `--plugin-only` replaces whatever `codeo` command is at `~/.local/bin/codeo`, so an adopted project installs and updates its plugins with `--plugin-only`. Option B, a guard against replacing another project's command, is recorded as `Later work:` in close.md's `## Notes` for triage.
+
+**Checked, not assumed.** Each new guard fails on the old code: with the flag removed from `codeo-init.sh` and the hook, `tests/init.test.sh` reports `install.sh arguments: --scope project --version v9.9.9` and `tests/session-start-hook.test.sh` reports `want [ran --plugin-only] got [ran ]` (8 failures); without the `unset`, `t_setup_clears_an_exported_codeo_home` reports `in_setup left CODEO_HOME=…`. My first draft of that case restored the contributor's value before `in_run` and wrote into the exported directory; fixed, and the whole file now passes with `CODEO_HOME` exported and writes nothing there.
+
+**Documentation pages changed:** `docs/installing.md`, `docs/updating.md`, `docs/troubleshooting.md`.
+
+**Deviation from the plan, per Q3's answer:** seven files the plan does not name were touched: `.claude/hooks/session-start.sh`, `scripts/codeo-init.sh`, `scripts/doctor.sh`, `docs/troubleshooting.md`, `tests/init.test.sh`, `tests/session-start-hook.test.sh` and `tests/doctor.test.sh`. The plan omitted the callers of `install.sh`; the engineer chose to proceed without a plan round, so `/codeo:qc` records the footprint gap as non-blocking.
+
+**Build:** the `shell` suite's `build` is `true`; exit 0. Run whole and passing: `tests/install.test.sh` (also under a symlinked `TMPDIR` and with `CODEO_HOME` exported), `init`, `session-start-hook`, `doctor`, `script-help`, `quickstart`, `readme`, `example`, and `tests/run.sh shellcheck`. The full suites are `/codeo:qc`'s to run.
+
 ## Log
 
 - 2026-12-15 — Q1-Q2 raised · cost: codeo 1.1.1 · 1m · sonnet-5-5 18k in + 773k cached / 3k out · time: model 0m06s · tools 0m24s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m30s · on linux-x86_64
@@ -207,3 +228,4 @@ L2 (the `docs/installing.md` sentence on placement failures, J5 again) is non-bl
 - 2026-12-16 — round 6: QC K1 fixed, BSD-safe sed in install.test.sh (602ad92) · cost: codeo 1.1.1 · 2m · sonnet-5-5 19k in + 1.3M cached / 4k out · time: model 0m26s · tools 1m37s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m03s · on macos-arm64
 - 2026-12-16 — round 7: QC L1 fixed, physical scratch directory in install.test.sh (064ee23) · cost: codeo 1.1.1 · 2m · sonnet-5-5 18k in + 948k cached / 1k out · time: model 0m20s · tools 1m24s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m44s · on macos-arm64
 - 2026-12-16 — round 8 stopped at step 4: Copilot review of #449 checked against the code, Q3-Q4 raised, nothing built · cost: codeo 1.1.1 · 1m · sonnet-5-5 30k in + 1.3M cached / 8k out · time: model 1m00s · tools 0m06s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m06s · on macos-arm64
+- 2026-12-16 — round 8: Copilot review of #449 fixed (callers pass --plugin-only, fixtures drop CODEO_HOME, full-URL hint, adopted-project docs; 8e7800b) · cost: codeo 1.1.1 · 11m · sonnet-5-5 68k in + 6.9M cached / 26k out · time: model 3m36s · tools 5m41s · network 0m00s · engineer 2m06s · idle 0m00s · wall 11m23s · on macos-arm64
