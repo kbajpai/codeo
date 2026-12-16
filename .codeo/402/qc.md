@@ -299,7 +299,7 @@ The reviewer found nothing else blocking.
 
 ### Round 6 — 2026-12-16
 
-(after implement.md round 6, `2fd8ef2`)
+(after implement.md round 6, `602ad92`)
 
 Graded base: 7cfb06874ed63c9391a3b7e6c4aad523c7ea7bf2
 
@@ -325,7 +325,7 @@ Graded base: 7cfb06874ed63c9391a3b7e6c4aad523c7ea7bf2
 | 6 | Re-run at the same version is a no-op, exit 0 | met | `t_cli_rerun_is_a_noop`, `t_default_rerun_is_a_noop` |
 | 7 | Docs use `install.sh`; `tests/install.test.sh` and `tests/run.sh` pass cleanly | not met — `t_cli_relative_codeo_home` fails in the `macos` job (L1) | L1; run 49818568412 |
 
-**Round 5's finding.** K1 (blocking in round 5) — fixed by `2fd8ef2`: `in_sed` replaces all six `sed -i` calls and the CRLF edits pass a literal carriage return; the `macos` run above passes all six cases that use it.
+**Round 5's finding.** K1 (blocking in round 5) — fixed by `602ad92`: `in_sed` replaces all six `sed -i` calls and the CRLF edits pass a literal carriage return; the `macos` run above passes all six cases that use it.
 
 **Documentation check.** No page changed this round. The added page lines carry no "now", "no longer" or "used to".
 
