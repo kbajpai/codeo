@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 4 done: QC round 3's finding H1 (and H2, H4, H5) are fixed; hand off to `/codeo:qc`. Q1-Q2 (overlaps with #416) were answered *proceed and coordinate*.
+Round 8 is stopped at step 4 on Q3-Q4, raised from Copilot's review of #449 (callers of `install.sh` without `--plugin-only`, and the launcher at `~/.local/bin/codeo`). Nothing is built yet. The other two points, `in_run` forwarding an inherited `CODEO_HOME` and the shell-setup hint's relative documentation path, need no decision and are done in the same round once these are answered. Rounds 1-7 stand as recorded in `## Outcome`.
 
 ## Questions
 
@@ -25,6 +25,23 @@ Round 4 done: QC round 3's finding H1 (and H2, H4, H5) are fixed; hand off to `/
 **Options:** proceed and coordinate (recommended: different lines, a clean merge) · sequence after #416 · re-scope (leave `CODEO_HOME` out of the `install.sh` environment list, which the help text would then contradict).
 
 **Answer:** Proceed & Coordinate for both
+
+### Q3 — Copilot's callers finding needs files the plan never named: proceed here, or re-plan?
+
+**Why it matters:** Copilot's review of #449 (discussion r4940433856, r4947232516, r4947729860) holds against the code. `scripts/codeo-init.sh:162` and `.claude/hooks/session-start.sh:29` run `install.sh` with no mode flag, and `scripts/doctor.sh:306` prints a plain `curl … | bash -s -- --version …` remedy. A plain run now also installs the CLI, so these plugin-only callers can fail on a CLI prerequisite or a `~/codeo` git checkout, and with no `claude` init reports `ok install: plugins` after the plugins were skipped. The fix is `--plugin-only` at the three sites plus the tests that pin them (`tests/init.test.sh`, `tests/session-start-hook.test.sh`, `tests/doctor.test.sh`) and the transcript in `docs/troubleshooting.md` ~L335. None of these files is in the plan, and the plan says nothing about callers: that is a plan gap. With a one-round plan `overlap.sh --outside` reports them as non-blocking and `overlap.sh 402` shows no other workflow touching them; after a new plan round the footprint would name them. This round does the edits either way; the answer decides only whether `/codeo:plan` runs first.
+**Options:** proceed in this round and let QC record the footprint gap as non-blocking (recommended: no other workflow is in flight on these files, and the edit is one flag at three sites) · re-plan first, so a plan round 2 names the files and the tasks (slower; makes any later stray file blocking).
+
+**Answer:**
+
+### Q4 — What should a plain `install.sh` do to an existing `~/.local/bin/codeo` that is an adopted project's launcher?
+
+**Why it matters:** Copilot (r4947232651, r4948005852) says a plain run replaces an adopted project's rendered launcher, which embeds that project's repository and codename, with kbajpai/codeo's command, so later `codeo issue` calls target the wrong repository. Placement is by content and executable bit only (`install.sh` `install_cli`). `docs/setting-up.md` ~L120 already documents one command slot per machine: installing another project's command at that path replaces the first, and a second project installs under its own file name. What turns this into a regression is the silent callers in Q3, and the `--plugin-only` fix removes them. What remains is a deliberate plain or `--cli-only` run. The plan has no rule for it, and each option builds something different.
+**Options:**
+- **A — document it, and rely on Q3's flag** (recommended): add one sentence to `docs/installing.md` that a plain or `--cli-only` run replaces whatever `codeo` command is at that path, with a pointer to `--plugin-only` and to `docs/setting-up.md`'s one-slot rule; no new behaviour in `install.sh`. Small, in the plan's footprint, and matches what the project already documents.
+- **B — refuse to replace a launcher that is not a release `codeo`**, with a message naming `--plugin-only`: this needs a way to tell a rendered launcher from the release command (a marker check against the launcher template, which I have not read or designed), an exit code and message, a way to override it, and new tests. It is a behaviour change to the CLI half beyond the seven acceptance criteria, so it is likely a `/codeo:plan` round.
+- **C — replace but print a note** when the existing file differs and is not a release `codeo` (same detection need as B, softer outcome).
+
+**Answer:**
 
 ## Notes
 
@@ -189,3 +206,4 @@ L2 (the `docs/installing.md` sentence on placement failures, J5 again) is non-bl
 - 2026-12-16 — round 5: merged origin/main, resolved tests/script-help.test.sh (e9ddf2b) · cost: codeo 1.1.1 · 1m · sonnet-5-5 22k in + 1.2M cached / 2k out · time: model 0m18s · tools 0m37s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m55s · on macos-arm64
 - 2026-12-16 — round 6: QC K1 fixed, BSD-safe sed in install.test.sh (602ad92) · cost: codeo 1.1.1 · 2m · sonnet-5-5 19k in + 1.3M cached / 4k out · time: model 0m26s · tools 1m37s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m03s · on macos-arm64
 - 2026-12-16 — round 7: QC L1 fixed, physical scratch directory in install.test.sh (064ee23) · cost: codeo 1.1.1 · 2m · sonnet-5-5 18k in + 948k cached / 1k out · time: model 0m20s · tools 1m24s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m44s · on macos-arm64
+- 2026-12-16 — round 8 stopped at step 4: Copilot review of #449 checked against the code, Q3-Q4 raised, nothing built · cost: codeo 1.1.1 · 1m · sonnet-5-5 30k in + 1.3M cached / 8k out · time: model 1m00s · tools 0m06s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m06s · on macos-arm64
