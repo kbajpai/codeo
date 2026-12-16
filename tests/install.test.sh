@@ -63,6 +63,8 @@ in_sed() {
 }
 
 in_setup() {
+    # in_run forwards CODEO_HOME, so one exported in the contributor's shell would send a case's writes to their real helper directory.
+    unset CODEO_HOME
     in_dir="$scratch/$1"
     in_mode=--plugin-only
     rm -rf "$in_dir"
@@ -2247,7 +2249,7 @@ t_cli_path_hint() {
     in_setup cli_hint; in_mode=''
     in_release v1.1.1
     local lines='install: ~/.local/bin is not on your PATH; add this line to your shell profile:'
-    local setup='install: for man codeo and tab completion, set your shell up once: see docs/quickstart.md#3-install-the-codeo-command'
+    local setup='install: for man codeo and tab completion, set your shell up once: see https://github.com/kbajpai/codeo/blob/main/docs/quickstart.md#3-install-the-codeo-command'
     in_run --cli-only
     [[ $in_out == *"$lines"* && $in_out == *'install: export PATH="$HOME/.local/bin:$PATH"'* ]] || fail "no PATH hint: $in_out"
     [[ $in_out == *"$setup"* ]] || fail "no set-up hint: $in_out"
@@ -2447,7 +2449,24 @@ t_default_with_project_scope() {
     [[ $in_out == *'codeo command v1.1.1, codeo v1.1.1, project scope, superpowers 7.0.2'* ]] || fail "stdout: $in_out"
 }
 
+t_setup_clears_an_exported_codeo_home() {
+    # A CODEO_HOME exported in the contributor's shell must not reach a case: it names the real helper directory.
+    local saved=${CODEO_HOME-} had=${CODEO_HOME+x}
+    export CODEO_HOME="$scratch/real-helper-dir"
+    in_setup exported_home; in_mode=--cli-only
+    in_release v1.1.1
+    local leaked=${CODEO_HOME-}
+    in_run
+    # Put the contributor's own value back only after the run: restoring it first would send it into the case.
+    if [[ -n $had ]]; then export CODEO_HOME=$saved; else unset CODEO_HOME; fi
+    [[ -z $leaked ]] || fail "in_setup left CODEO_HOME=$leaked"
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ ! -e $scratch/real-helper-dir ]] || fail "a case wrote to the exported CODEO_HOME"
+    [[ -x $in_dir/home/codeo/codeo-host.sh ]] || fail "helpers not under the scratch home: $in_out"
+}
+
 cases=(
+    t_setup_clears_an_exported_codeo_home
     t_fixture_serves_a_release
     t_cli_only_conflicts
     t_cli_only_rejects_scope

@@ -25,5 +25,6 @@ if [ "$ready" = "yes" ]; then
   exit 0
 fi
 
-# install.sh is idempotent and installs the latest release at user scope.
-bash install.sh
+# install.sh is idempotent and installs the latest release at user scope. --plugin-only: the hook wants the plugins
+# and nothing else, so it never writes the host command, which a project may have replaced with its own launcher.
+bash install.sh --plugin-only

@@ -59,7 +59,7 @@ install: wrote /home/you/.local/share/bash-completion/completions/codeo
 install: wrote /home/you/.local/share/zsh/site-functions/_codeo
 install: ~/.local/bin is not on your PATH; add this line to your shell profile:
 install: export PATH="$HOME/.local/bin:$PATH"
-install: for man codeo and tab completion, set your shell up once: see docs/quickstart.md#3-install-the-codeo-command
+install: for man codeo and tab completion, set your shell up once: see https://github.com/kbajpai/codeo/blob/main/docs/quickstart.md#3-install-the-codeo-command
 install: done - codeo command v1.0.14
 ```
 
@@ -130,6 +130,12 @@ curl -fsSL https://raw.githubusercontent.com/kbajpai/codeo/main/install.sh | bas
 ```
 
 `--cli-only` installs the `codeo` host command alone: no `claude`, `jq` or `gh` is needed or looked at, and it cannot be combined with `--plugin-only` or `--scope`. `--plugin-only` installs the Claude Code plugins alone, and is the mode that touches nothing outside Claude Code's configuration: it needs `jq`, `git`, `gh` and `claude` but not `curl`, it does not look at `CODEO_HOME` or `~/codeo`, and it writes nothing under `~/.local`. With neither option the installer installs the host command and, when `claude` is on `PATH`, the plugins; with `claude` present and any of `jq`, `git` or `gh` missing it names every missing tool, installs nothing and exits 1, ending with `install: nothing was installed. Install the tools above with your system's package manager, or run install.sh --cli-only to install the codeo command alone.`
+
+A project that adopted codeo has its own `codeo` command at `~/.local/bin/codeo`, carrying that project's codename and repository ([docs/setting-up.md](setting-up.md) explains why there is one command per machine). A run without `--plugin-only` replaces whatever command is at that path with codeo's own, so an adopted project installs and updates its plugins with `--plugin-only`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/kbajpai/codeo/main/install.sh | bash -s -- --plugin-only
+```
 
 The host command half writes these files, each with the executable bit where it is a script:
 

@@ -16,7 +16,7 @@ STUB="$scratch_root/stub"
 proj="$scratch_root/project"
 mkdir -p "$STUB" "$proj" "$scratch_root/bin"
 export STUB
-printf '#!/bin/sh\necho ran >> "$STUB/install-calls"\n' > "$proj/install.sh"
+printf '#!/bin/sh\necho "ran $*" >> "$STUB/install-calls"\n' > "$proj/install.sh"
 cat > "$scratch_root/bin/claude" <<'STUBEOF'
 #!/bin/sh
 echo "$*" >> "$STUB/claude-calls"
@@ -68,6 +68,8 @@ check() {
     run_hook true
     assert_eq "exit" 0 "$rc"
     assert_eq "install ran" "$2" "$(ran)"
+    # The hook wants the plugins only: a plain run would also write the host command over a project's own launcher.
+    [[ $2 == no ]] || assert_eq "install arguments" "ran --plugin-only" "$(cat "$STUB/install-calls")"
 }
 
 cx=$(entry codeo@codeo user true)

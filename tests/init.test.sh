@@ -458,7 +458,22 @@ the_wizard_stops_on_a_bad_codename_before_any_write() {
     done
 }
 
-for c in refuses_without_an_origin refuses_a_repository_gh_cannot_see_and_creates_nothing \
+the_wizard_installs_the_plugins_only() {
+    # install.sh without a mode flag also writes the host command, over a project's own launcher at ~/.local/bin/codeo.
+    local root="$work/pluginroot" d e
+    mkdir -p "$root"
+    for e in "$plugin_root"/* "$plugin_root"/.[!.]*; do
+        case ${e##*/} in install.sh | .git) ;; *) ln -s "$e" "$root/${e##*/}" ;; esac
+    done
+    printf '#!/bin/sh\necho "$*" >"$STUB_INSTALL"\n' >"$root/install.sh"
+    d=$(new_clone pluginsonly git@github.com:acme-co/pluginsonly.git)
+    (cd "$d" && STUB_INSTALL="$work/install-args" bash "$root/scripts/codeo-init.sh" --yes --env none --version v9.9.9 --scope project >"$work/out" 2>&1) || true
+    [[ -f $work/install-args ]] || fail "the wizard never ran install.sh: $(cat "$work/out")"
+    [[ $(cat "$work/install-args") == '--plugin-only --scope project --version v9.9.9' ]] || fail "install.sh arguments: $(cat "$work/install-args")"
+    grep -q '^init: ok install: plugins (project)' "$work/out" || fail "no install line: $(grep '^init: .*install' "$work/out")"
+}
+
+for c in the_wizard_installs_the_plugins_only refuses_without_an_origin refuses_a_repository_gh_cannot_see_and_creates_nothing \
     refuses_when_gh_is_not_logged_in an_unattended_run_adopts_another_project a_rerun_keeps_the_config \
     questions_are_asked_only_for_what_flags_left an_unattended_run_never_asks \
     a_lone_script_fetches_its_release a_lone_script_with_no_release_fails_in_one_line \

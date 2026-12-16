@@ -436,7 +436,7 @@ cli_hints() {
             say 'export PATH="$HOME/.local/bin:$PATH"' ;;
     esac
     if [[ $cli_newdoc -eq 1 ]]; then
-        say "for man codeo and tab completion, set your shell up once: see docs/quickstart.md#3-install-the-codeo-command"
+        say "for man codeo and tab completion, set your shell up once: see $repo_url/blob/main/docs/quickstart.md#3-install-the-codeo-command"
     fi
 }
 

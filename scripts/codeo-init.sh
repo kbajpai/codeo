@@ -157,7 +157,7 @@ fi
 if ((skip_install)); then
     say skip "install: --skip-install"
 else
-    args=(--scope "$scope"); [[ -z $version ]] || args+=(--version "$version")
+    args=(--plugin-only --scope "$scope"); [[ -z $version ]] || args+=(--version "$version")
     install_err=$(mktemp "${TMPDIR:-/tmp}/codeo-init.err.XXXXXX") || stop "install: cannot create a temporary file"
     if bash "$here/install.sh" "${args[@]}" >/dev/null 2>"$install_err"; then
         say ok "install: plugins ($scope)"
