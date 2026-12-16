@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 6 done: K1 is fixed and `install.test.sh` runs to the end on macOS, but `t_cli_relative_codeo_home` fails there on the symlinked `$TMPDIR` (L1, blocking). Verdict: back to `/codeo:implement`.
+Round 7 done: L1 is fixed, CI is green at `7e6cfd3` on Linux and macOS, all seven criteria are met and nothing blocking is open. Verdict: clear, forward to `/codeo:close`.
 
 ## Questions
 
@@ -345,6 +345,53 @@ Considered and not raised: `tests/install.test.sh:1847` uses GNU `sed`'s `\x01`,
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 7 — 2026-12-16
+
+(after implement.md round 7, `064ee23`)
+
+Graded base: 7cfb06874ed63c9391a3b7e6c4aad523c7ea7bf2
+
+`sync-main.sh --abort-on-conflict` exit 0: `sync-main: the branch already contains origin/main`. `overlap.sh 402` printed nothing. `overlap.sh --outside 402` printed `tests/quickstart.test.sh` (F7, unchanged, not blocking on a one-round plan).
+
+**Scope.** `scope.sh origin/main HEAD` exit 0: `suite.shell=true`; no `deploy=` line, no shared environment. `git diff origin/main...HEAD --stat`: 17 files changed, 2104 insertions, 87 deletions.
+
+**Build.** Suite `shell`, `build` is `true`: exit 0.
+
+**Tests (Linux, this container).** `bash tests/run.sh` (whole): exit 1, one failure, `review.test.sh`: `FAIL: run_repo_context_fails_closed_when_a_header_file_cannot_be_removed — exit: want [15] got [127]`, the same container-only case as rounds 4-6, identical on `origin/main`, not in this diff. Every other suite passed, `install` included.
+
+**CI on `7e6cfd3`** (run 49823582586, `headSha` `7e6cfd30515071a7e9d1347ad7cbe3fc645210f8`, conclusion `success`): `containers`, `shellcheck`, `shard 1/6` to `shard 6/6`, `macos` and `tests` all `success`. The `macos` log: `162s install.test.sh`, `mac-check: suites ok (674s)`. `qc-verdict` fails on the live dossier, as it must until close archives it.
+
+#### Criteria
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | With `claude`: CLI, man page, completions and both plugins at one tag, verified against `SHA256SUMS` | met | `t_default_installs_cli_and_plugins`, `t_cli_version_matches_plugin_version` (Linux here; Linux shards and `macos` in CI) |
+| 2 | `--cli-only` succeeds without `claude` or `jq` | met | `t_cli_only_installs_without_claude_or_jq` |
+| 3 | No `claude`, plain run: one skip note | met | `t_default_without_claude_skips_plugins` |
+| 4 | `--plugin-only` writes nothing under `~/.local` | met | `t_plugin_only_writes_nothing_else` |
+| 5 | Sums mismatch or non-404 failure: non-zero, files unchanged | met | `t_cli_sums_mismatch_changes_nothing`, `t_cli_sums_other_failures_refuse` |
+| 6 | Re-run at the same version is a no-op, exit 0 | met | `t_cli_rerun_is_a_noop`, `t_default_rerun_is_a_noop` |
+| 7 | Docs use `install.sh`; `tests/install.test.sh` and `tests/run.sh` pass cleanly | met | `docs/quickstart.md:64`, `docs/installing.md`; `install.test.sh` passes here and in CI's `macos` job; CI run 49823582586 runs the whole suite green across six shards; the one local failure is the container's `review.test.sh` case above |
+
+**Round 6's finding.** L1 (blocking in round 6) — fixed by `064ee23`: `scratch=$(cd "$(mktemp -d)" && pwd -P)`; the `macos` job passes `t_cli_relative_codeo_home`, and the reviewer reproduced the old failure and the fix on Linux with a symlinked `TMPDIR`.
+
+**Documentation check.** No page changed this round. The added page lines carry no "now", "no longer" or "used to"; the reviewer checked the pages' claims (output order, the no-mtime claim, each mode's prerequisites, the refusal semantics) against the code and found them accurate.
+
+#### Review (independent, opus; unlabelled, no agy cue)
+
+No blocking defect. The reviewer checked every path the test builds from `$scratch` (`in_dir`, `HOME`, `in_cwd`, `CLAUDE_CONFIG_DIR`, `STUB_DIR`, the stub's `projectPath`, `git rev-parse --show-toplevel`): all physical now, none compared against a logical path.
+
+- **M1 — non-blocking, `/codeo:implement`'s.** A local `shellcheck tests/install.test.sh` prints SC2088, SC2034 (`others`, line 503) and SC2143 notes; the CI `shellcheck` job passes, so the test files are outside its scope. Lint only.
+- **M2 — non-blocking.** J5/L2 restated: an `mv` failing partway through the rename loop (`install.sh:490-501`) leaves earlier files updated.
+
+**Earlier findings that stand** (non-blocking): J1-J5, L2, G4, G5, H3, F4/G6, F5, F6, F7.
+
+**Issues filed:** none.
+
+**Routing.** No blocking finding; all seven criteria met; CI green at this head on Linux and macOS.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-15 — round 1: back to implement (F1-F3 blocking) · cost: codeo 1.1.1 · 33m · opus-5-5 346k in + 4.1M cached / 21k out · sonnet-5-5 249k in + 2.7M cached / 8k out · time: model 28m59s · tools 4m19s · network 0m00s · engineer 0m00s · idle 0m00s · wall 33m18s · on linux-x86_64
@@ -354,3 +401,4 @@ Considered and not raised: `tests/install.test.sh:1847` uses GNU `sed`'s `\x01`,
 - 2026-12-16 — round 4: clear, forward to close · cost: codeo 1.1.1 · 7m · opus-5-5 111k in + 2M cached / 24k out · sonnet-5-5 64k in + 1.5M cached / 5k out · time: model 0m44s · tools 6m18s · network 0m00s · engineer 0m00s · idle 0m00s · wall 7m02s · on macos-arm64
 - 2026-12-16 — round 5: back to implement (K1 blocking: GNU sed -i in install.test.sh fails on macOS) · cost: codeo 1.1.1 · 3m · opus-5-5 290k in + 2.4M cached / 11k out · time: model 0m30s · tools 2m46s · network 0m00s · engineer 0m00s · idle 0m00s · wall 3m16s · on macos-arm64
 - 2026-12-16 — round 6: back to implement (L1 blocking: t_cli_relative_codeo_home fails on macOS's symlinked TMPDIR) · cost: codeo 1.1.1 · 8m · opus-5-5 432k in + 5.9M cached / 29k out · time: model 1m03s · tools 6m49s · network 0m00s · engineer 0m00s · idle 0m00s · wall 7m52s · on macos-arm64
+- 2026-12-16 — round 7: clear, forward to close (CI green incl. macos at 7e6cfd3) · cost: codeo 1.1.1 · 4m · opus-5-5 420k in + 2.7M cached / 10k out · time: model 0m43s · tools 3m17s · network 0m00s · engineer 0m00s · idle 0m00s · wall 4m00s · on macos-arm64
