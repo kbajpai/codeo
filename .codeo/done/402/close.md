@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Pull request #449 conflicts with `main` in `tests/script-help.test.sh`. Sent back to `/codeo:implement`; then `/codeo:qc`, then `/codeo:close`.
+Pull request #449 is updated: the conflict with `main` is resolved and Copilot's findings are fixed. `qc.md` round 9 is clear. Waiting for review and merge; `/codeo:close` again afterwards finishes the workflow.
 
 ## Questions
 
@@ -42,7 +42,18 @@ Went out on `qc.md` round 4: **Verdict: clear** (quoted: "Verdict: clear — for
 
 qc round at review: 4
 
+### Round 3 — pull request updated
+
+2026-12-16
+
+(send-back from close.md round 2)
+
+#449 https://github.com/kbajpai/codeo/pull/449
+
+Answers round 2 (the conflict with `main` in `tests/script-help.test.sh`) and Copilot's review comments. Implement rounds 4-9 merged `main` and resolved the conflict, then fixed Copilot's findings (callers of `install.sh` now pass `--plugin-only`, a test no longer inherits `CODEO_HOME`, the shell-setup hint is a full URL, a file `SHA256SUMS` lists that cannot be fetched is refused instead of skipped). Cleared on `qc.md` round 9 (newer than `qc round at review: 4`): **Verdict: clear** (quoted: "Verdict: clear — forward to /codeo:close."). No override. CI on `6230c66`: `macos`, `shellcheck`, `containers` and all shards passed. Board: In review on #402.
+
 ## Log
 
 - 2026-12-16 — archived the dossier, opened #449, board: In review on #402 · cost: codeo 1.1.1 · 1m · sonnet-5-5 38k in + 944k cached / 4k out · time: model 0m25s · tools 0m14s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m39s · on macos-arm64
 - 2026-12-16 — #449 conflicts with main in tests/script-help.test.sh; sent back to /codeo:implement, board: In progress on #402 · cost: codeo 1.1.1 · 26m · sonnet-5-5 48k in + 3.4M cached / 11k out · time: model 1m15s · tools 1m07s · network 0m00s · engineer 23m22s · idle 0m00s · wall 25m44s · on macos-arm64
+- 2026-12-16 — returned from review: archived the dossier, updated #449, board: In review on #402 · cost: codeo 1.1.1 · 0m · sonnet-5-5 151k in + 696k cached / 3k out · time: model 0m24s · tools 0m08s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m32s · on macos-arm64
