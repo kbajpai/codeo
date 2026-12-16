@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Part 1 of the plan (Tasks 1-8) is built, reviewed and builds; round 2 answered `/codeo:qc` round 1 (F1 and F2 fixed). Part 2 (Tasks 9-13: the release PR from `release/v1.2.0`, the merge, `publish`, the tag and Release proofs, the container rebuild) runs after this branch's pull request merges; `publish` and the tag push are the engineer's own actions.
+Part 1 of the plan (Tasks 1-8) is built, reviewed and builds; round 2 answered `/codeo:qc` round 1 (F1 and F2 fixed); round 3 answered round 2 (F3, F4 and F5 fixed). Part 2 (Tasks 9-13: the release PR from `release/v1.2.0`, the merge, `publish`, the tag and Release proofs, the container rebuild) runs after this branch's pull request merges; `publish` and the tag push are the engineer's own actions.
 
 ## Questions
 
@@ -48,7 +48,21 @@ Sync: `sync-main: the branch already contains origin/main`; `overlap.sh 450`: no
 - **Not changed:** the two items qc.md round 1 recorded as promises (the `405.md` seed-overlay note and the `every pool host` wording) stay under `## Notes` for `/codeo:triage`. A reviewer minor, left as is: `agyLines` appears only in `clock.sh run --json`, which the `359.md` line reads as "the clock comment".
 - **Documentation pages changed:** `docs/setting-up.md`. No environment work: no shared environment is configured.
 
+### Round 3 — 2026-12-16
+
+(send-back from qc.md round 2)
+
+Sync: `sync-main: the branch already contains origin/main`; `overlap.sh 450`: no output, exit 0. Each finding was checked against the code before any edit (`codeo-serve.sh:877`, `:1226`, `:815-835`, `codeo-pool.sh:402`, `templates/containers/.devcontainer/codeo:169,181`, both `devcontainer.json:21`) and all three held.
+
+- **F3 (blocking) fixed:** `changelog.d/381.md`'s `Safe to bump mid-workflow:` line keeps its leading `yes, with a step:` and now says, after `codeo update`, run `codeo serve install` on a Mac controller, and for each Mac worker run `codeo serve uninstall` on the worker, then `codeo serve remove <name>` and `codeo serve add` on the controller, so each host's Docker config holds `auths` (ebd9629). The reviewer traced that path: `uninstall` forgets the worker, `remove` frees the name, `add` runs `authorize`, which ends in `write_conf … worker` and rewrites `docker-config/config.json`. On a scratch assembly the line 7 holds the clause once and `containers.sh --force` still appears once; `bash tests/changelog.test.sh` ends `all cases passed`.
+- **F4 (non-blocking) fixed:** `docs/uninstalling.md` says `${CODEO_HOME:-~/codeo}` holds the six scripts and the command's sandbox clones (d9f999f).
+- **F5 (non-blocking) fixed:** `docs/quickstart.md` limits the hand edit to a project whose `devcontainer.json` was written before the seed listed the extension (6f556b1). `bash tests/readme.test.sh` and `bash tests/links.test.sh` end `all cases passed`.
+- **Build result:** the `shell` suite's build is `true` and exits 0. Task review of all three commits: approved, no Critical or Important finding.
+- **Not changed:** the two promises under `## Notes` (the `405.md` seed-overlay note, the `every pool host` wording) and the `tests/host-launch.test.sh` if/else nit stay for `/codeo:triage`; the nit works on both trees.
+- **Documentation pages changed:** `docs/uninstalling.md`, `docs/quickstart.md`. No environment work: no shared environment is configured.
+
 ## Log
 
 - 2026-12-16 — implemented: Tasks 1-8 of docs/plans/2026-12-16-release-v1-2-0-450.md · cost: codeo 1.1.1 · 24m · sonnet-5-5 430k in + 13M cached / 59k out · time: model 23m31s · tools 0m17s · network 0m00s · engineer 0m23s · idle 0m00s · wall 24m11s · on linux-x86_64
 - 2026-12-16 — implemented round 2 (send-back from qc.md round 1): F1, F2 · cost: codeo 1.1.1 · 2m · sonnet-5-5 117k in + 2.6M cached / 12k out · time: model 1m29s · tools 0m05s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m34s · on linux-x86_64
+- 2026-12-16 — implemented round 3 (send-back from qc.md round 2): F3, F4, F5 · cost: codeo 1.1.1 · 2m · sonnet-5-5 123k in + 2.1M cached / 14k out · time: model 1m39s · tools 0m05s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m44s · on linux-x86_64
