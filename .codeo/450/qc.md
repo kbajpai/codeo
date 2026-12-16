@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 2 graded the branch at `b7cdaf8`: round 1's F1 and F2 are fixed, the build and the whole suite pass, and one blocking finding remains (F3, `changelog.d/381.md` tells Mac workers to run `codeo serve install`, which a worker refuses) with two cheap documentation fixes (F4, F5) for the same round. Round 1 graded the branch at `26fa1f0` and sent it back to `/codeo:implement`: one blocking finding (F1, the `Shared state:` line of `changelog.d/359.md` omits a Log-line convention that `scripts/clock.sh run` reads back) and one cheap non-blocking documentation fix (F2) to make in the same round. The build and the whole suite pass. Criteria 3 and 5-8 belong to the release pull request and to `publish`, which come after the merge.
+Round 3 graded the branch at `7351edc`: round 2's F3, F4 and F5 are fixed, the build and the whole suite pass, and two blocking documentation findings remain (F6, `docs/setting-up.md:79` misstates `doctor.sh`'s arguments; F7, the `codeo open` sentences omit the pool-host refusal) with two cheap fixes (F8, F9) for the same round. Round 2 graded the branch at `b7cdaf8`: round 1's F1 and F2 are fixed, the build and the whole suite pass, and one blocking finding remains (F3, `changelog.d/381.md` tells Mac workers to run `codeo serve install`, which a worker refuses) with two cheap documentation fixes (F4, F5) for the same round. Round 1 graded the branch at `26fa1f0` and sent it back to `/codeo:implement`: one blocking finding (F1, the `Shared state:` line of `changelog.d/359.md` omits a Log-line convention that `scripts/clock.sh run` reads back) and one cheap non-blocking documentation fix (F2) to make in the same round. The build and the whole suite pass. Criteria 3 and 5-8 belong to the release pull request and to `publish`, which come after the merge.
 
 ## Questions
 
@@ -103,7 +103,51 @@ The independent review ran on `opus`, given the criteria verbatim and a one-line
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 3 — 2026-12-16
+
+Graded base: 9c30fbf5a2b9c96ca54974d2e3945af4f67bb971
+
+Sync: `sync-main: the branch already contains origin/main` (exit 0, no `Behind:` line). `overlap.sh 450` and `overlap.sh --outside 450`: no output, exit 0.
+
+**Scope.** `git diff origin/main...HEAD --shortstat`: 34 files changed, 566 insertions(+), 62 deletions(-). `scope.sh origin/main HEAD`: `suite.shell=true`.
+
+**Build.** The `shell` suite's build is `true`; it exited 0.
+
+**Suite.** `bash tests/run.sh` on HEAD `7351edc`: `all cases passed`, `suite exit=0`. `bash tools/pins.sh check`: exit 0. `gh issue view 402`: `CLOSED`. `git ls-remote --tags origin v1.2.0`: no output.
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| #402 (PR #449) is merged and closed before the release pull request opens | met — #402 `CLOSED` | `gh issue view 402` |
+| `bash tools/pins.sh check` passes | met — exit 0 | `bash tools/pins.sh check` |
+| The `release/v1.2.0` pull request is merged: versions, `plugin.ref`, changelog section, fragments removed, `SHA256SUMS` | not yet checkable — plan Task 9; the assembled section parses and its header lines are true (reviewer's scratch assembly, exit 0) | `tools/changelog.sh assemble v1.2.0 2026-12-16` on a copy |
+| `README.md` and `docs/` match what v1.2.0 does | not met — F6 (`docs/setting-up.md:79`), F7 (`docs/quickstart.md:146`, `docs/setting-up.md:195`, `docs/first-workflow.md:105`) | reviewer, each finding checked here against the file |
+| `bash tools/release.sh publish v1.2.0` completes | not yet checkable — the engineer's, after the merge (plan Task 11); the suite passes on this tree and `tests/host-launch.test.sh` passes on an assembled tree (reviewer) | — |
+| `git ls-remote --tags origin` lists `v1.2.0` at the release commit | not yet checkable — no tag yet (plan Task 12) | — |
+| `gh release view v1.2.0` shows the release built from the changelog section, with `SHA256SUMS` | not yet checkable — no release yet (plan Task 12) | — |
+| After a rebuild the installed codeo command and plugin report `1.2.0` | not yet checkable — after the release (plan Task 13) | — |
+
+**Documentation check.** Round 2's F3, F4 and F5 are fixed and hold; the reviewer traced the Mac-worker step end to end (`uninstall` forgets the worker, `remove` frees the name, `add` runs `authorize`, which ends in `write_conf … worker` and rewrites the config with `auths`). Two documentation statements are false about v1.2.0 (F6, F7) and two render badly on GitHub (F8, F9).
+
+**Findings:**
+
+- F3 (blocking in round 2) — fixed by ebd9629. F4 and F5 (non-blocking in round 2) — fixed by d9f999f and 6f556b1.
+- **F6 — blocking — `/codeo:implement`'s.** `docs/setting-up.md:79` says `Any other argument prints usage: doctor.sh [--markdown] on stderr and exits 2`. `scripts/doctor.sh:61-63` prints the help on stdout and exits 0 for `-h` and `--help`, and only any other argument prints the usage line and exits 2. The page is one this branch edits and its footprint covers, and the acceptance criterion says the documentation matches what v1.2.0 does; `implement.md` had promised this under `## Notes` for triage, but a false sentence on a graded page is the criterion's, not triage's. Fix: say `-h` or `--help` prints the help on stdout and exits 0, and any other argument prints the usage line on stderr and exits 2.
+- **F7 — blocking — `/codeo:implement`'s.** The `codeo open` sentences this branch added (`docs/quickstart.md:146`, `docs/setting-up.md:195` area, `docs/first-workflow.md:105` area) sit beside text saying `codeo go` starts the container on a pool host, but `templates/containers/.devcontainer/codeo:1735` makes `cmd_open` refuse a container held by a pool host (`@CODENAME@-<N> is on pool host <host>; open does not support pool hosts`), where `codeo shell` forwards to the host; `.devcontainer/README.md:220` says so and the pages drop it. Fix: each of the three sentences says a container on another pool host is refused and is opened on that host.
+- **F8 — non-blocking — `/codeo:implement`'s.** `docs/setting-up.md:73`: the table cell `<name> <email>` renders empty on GitHub (read as HTML tags); `scripts/doctor.sh:945` prints `Name <email>`. Fix: a real-looking value in backticks, such as `Jane Doe <jane@example.com>`.
+- **F9 — non-blocking — `/codeo:implement`'s.** Placeholders in the new header lines are bare (`<model>` in `changelog.d/359.md:1`, `scan:<N>` in `377.md:2`, `<name>` in `381.md:2`), and `publish` builds the Release body from the assembled section, where GitHub strips them. Fix: wrap those commands and tokens in backticks.
+- Nits (no route): the first step on a Mac worker (`serve uninstall` on the worker) is redundant with `serve remove` but matches `serve check` and `.devcontainer/README.md:382`; `tests/host-launch.test.sh` hand-writes the fallback where `CONTRIBUTING.md:75` prefers `changelog.sh cat`.
+- Noted again, unchanged under `## Notes`: the `405.md` seed-overlay note and the `every pool host` wording.
+
+Declined to judge (the reviewer's list, adopted): dropped template-revision numbers in 336/368/371/387; the `wifi=none` value in 416's Shared state line; the repeated `yes, with a step:` prefix (the tool's format); `docs/release-checklist.md` and `tools/release.sh`; the release-time criteria; `.codeo/450/` and `docs/plans/` beyond a spot check.
+
+#### Review
+
+The independent review ran on `opus`, given the criteria verbatim and a one-line description. It assembled the changelog on a copy (exit 0), ran `tests/host-launch.test.sh` on the branch and on an assembled tree (both pass), found no test that needs a fragment on a release commit, and checked the Mac-worker step and every new header clause against the code. Its verdict was "With fixes": F6 and F7 Important, F8 to F9 minor.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-16 — qc round 1: back to implement (F1 blocking) · cost: codeo 1.1.1 · 10m · opus-5-5 400k in + 5.1M cached / 22k out · sonnet-5-5 43k in + 1.4M cached / 8k out · time: model 6m12s · tools 4m10s · network 0m00s · engineer 0m00s · idle 0m00s · wall 10m22s · on linux-x86_64
 - 2026-12-16 — qc round 2: back to implement (F3 blocking) · cost: codeo 1.1.1 · 9m · opus-5-5 496k in + 5.7M cached / 23k out · sonnet-5-5 164k in + 1.3M cached / 6k out · time: model 8m48s · tools 0m08s · network 0m00s · engineer 0m00s · idle 0m00s · wall 8m56s · on linux-x86_64
+- 2026-12-16 — qc round 3: back to implement (F6, F7 blocking) · cost: codeo 1.1.1 · 16m · opus-5-5 369k in + 6M cached / 26k out · sonnet-5-5 33k in + 1.2M cached / 6k out · time: model 5m40s · tools 10m05s · network 0m00s · engineer 0m00s · idle 0m00s · wall 15m45s · on linux-x86_64
