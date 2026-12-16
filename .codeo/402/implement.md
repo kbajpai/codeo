@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 8 done: Copilot's four open points are fixed (Q3-Q4 answered); hand off to `/codeo:qc`. Rounds 1-7 stand as recorded in `## Outcome`.
+Round 9 done: Copilot's `install.sh:385` finding (a listed optional file that answers 404 is refused, not skipped) is fixed; hand off to `/codeo:qc`. Rounds 1-8 stand as recorded in `## Outcome`.
 
 ## Questions
 
@@ -217,6 +217,26 @@ Copilot's review of #449 raised four points still open after rounds 5-7 (its `se
 
 **Build:** the `shell` suite's `build` is `true`; exit 0. Run whole and passing: `tests/install.test.sh` (also under a symlinked `TMPDIR` and with `CODEO_HOME` exported), `init`, `session-start-hook`, `doctor`, `script-help`, `quickstart`, `readme`, `example`, and `tests/run.sh shellcheck`. The full suites are `/codeo:qc`'s to run.
 
+### Round 9
+
+2026-12-16
+
+(answers Copilot's review of #449, comment r4948270088; close.md has no review-feedback round to name)
+
+Copilot's new inline comment on `install.sh:385` asks to refuse a 404 for a file `SHA256SUMS` lists. Checked against the code and the plan before any change, and it holds: `cli_stage` skipped a 404 on `codeo-serve.sh`, `codeo-pool.sh` or `codeo.1` before `cli_verify` ran, whether or not the sums listed it, and `ensure_home` in `.devcontainer/codeo` (`codeo serve`) downloads a helper missing from the runtime directory from `raw_base`, with no `SHA256SUMS` check. The plan says only that those three files are skipped when they answer 404 (an older release); it is silent on a release that lists one, so this narrows the skip and does not contradict the plan. `sync-main.sh`: the branch already contains `origin/main`; `overlap.sh 402` and `base-moved.sh 402` printed nothing. Fixed in `a6df4e5`:
+
+- `install.sh`, in `cli_stage`: a 404 on one of the three optional files dies with `install: <path> is listed in SHA256SUMS but could not be fetched: HTTP 404; nothing changed` when the sums are loaded and list that path; the skip and its note stay for a release whose sums omit the file or that publishes no sums.
+- `tests/install.test.sh`: new `t_cli_listed_optional_file_404_refused` (each of the three files omitted from a release whose sums list it: exit 1, the message above, no `skipped` note, nothing written; and a `--no-sums` release missing `codeo-serve.sh` still installs with the skip note). `t_cli_old_release_skips_serve_and_pool` is unchanged and still pins the older-release skip.
+- `docs/installing.md`: the two sentences about a missing optional file now say it is skipped unless the release's `SHA256SUMS` lists it, and that a listed file that cannot be fetched is refused with `nothing changed`.
+
+**Checked, not assumed.** With the guard line removed the new case fails four ways for each of the three files (exit 0, no refusal message, a `skipped` note, files written); with it restored the whole file passes.
+
+**Other open items, unchanged:** the QC round 8 non-blocking findings N1-N7 stand (N5 is the changelog, N3 and N4 are pre-existing wording the engineer may sweep); the unrelated `cmd-mode.test.sh` race on CI shard 2 needs a re-run of that job and is not this change's.
+
+**Documentation pages changed:** `docs/installing.md`.
+
+**Build:** the `shell` suite's `build` is `true`; exit 0. `bash tests/install.test.sh` ran whole: `all cases passed`; `bash tests/run.sh shellcheck`, `script-help`, `quickstart` and `readme`: `all cases passed`. The full suites are `/codeo:qc`'s to run.
+
 ## Log
 
 - 2026-12-15 — Q1-Q2 raised · cost: codeo 1.1.1 · 1m · sonnet-5-5 18k in + 773k cached / 3k out · time: model 0m06s · tools 0m24s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m30s · on linux-x86_64
@@ -229,3 +249,4 @@ Copilot's review of #449 raised four points still open after rounds 5-7 (its `se
 - 2026-12-16 — round 7: QC L1 fixed, physical scratch directory in install.test.sh (064ee23) · cost: codeo 1.1.1 · 2m · sonnet-5-5 18k in + 948k cached / 1k out · time: model 0m20s · tools 1m24s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m44s · on macos-arm64
 - 2026-12-16 — round 8 stopped at step 4: Copilot review of #449 checked against the code, Q3-Q4 raised, nothing built · cost: codeo 1.1.1 · 1m · sonnet-5-5 30k in + 1.3M cached / 8k out · time: model 1m00s · tools 0m06s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m06s · on macos-arm64
 - 2026-12-16 — round 8: Copilot review of #449 fixed (callers pass --plugin-only, fixtures drop CODEO_HOME, full-URL hint, adopted-project docs; 8e7800b) · cost: codeo 1.1.1 · 11m · sonnet-5-5 68k in + 6.9M cached / 26k out · time: model 3m36s · tools 5m41s · network 0m00s · engineer 2m06s · idle 0m00s · wall 11m23s · on macos-arm64
+- 2026-12-16 — round 9: listed optional file that 404s is refused, not skipped (a6df4e5) · cost: codeo 1.1.1 · 2m · sonnet-5-5 12k in + 2.4M cached / 6k out · time: model 0m51s · tools 1m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m55s · on macos-arm64
