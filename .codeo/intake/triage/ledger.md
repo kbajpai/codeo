@@ -652,3 +652,31 @@
 | `scan:405` | every item decided | scanned | 2026-12-15 |
 | `scan:417` | every item decided | scanned | 2026-12-15 |
 | `scan:427` | every item decided | scanned | 2026-12-15 |
+| `qc:359:F1-F4` | #359: usage.sh aborts on a non-ISO --since or an offset ts; fixture, doc and comment leftovers | filed #451 | 2026-12-16 |
+| `review:447:4938144380` | Copilot: cache.sh fixture reports yes for cache-excluded usage | filed #451 | 2026-12-16 |
+| `qc:402:install-leftovers` | #402 installer findings F4-F6, G3-G5, H2-H5, J1-J4 and the launcher-replacement guard (J3 and F4's URL half dropped: fixed in 9c30fbf) | filed #452 | 2026-12-16 |
+| `review:449:4947232651` | Copilot: install.sh replaces an adopted project's rendered launcher | filed #452 | 2026-12-16 |
+| `review:449:4948005852` | Copilot: install.sh replaces an adopted project's rendered launcher (second thread) | filed #452 | 2026-12-16 |
+| `qc:416:leftovers` | #416 /codeo:meta findings F3, F5-F10, F12-F14, F18 | filed #453 | 2026-12-16 |
+| `review:448:4938651734` | Copilot: meta.sh accepts impossible calendar dates | filed #453 | 2026-12-16 |
+| `review:448:4938651806` | Copilot: meta.test.sh run helper returns sed's status | filed #453 | 2026-12-16 |
+| `qc:420:F1-F3` | #420 hashed-ignored can pass vacuously; tree_hash comment | filed #454 | 2026-12-16 |
+| `qc:439:hits-awk-gaps` | #439 hits.awk scanner gaps F1-F6 and Limits wording | filed #454 | 2026-12-16 |
+| `review:446:4936957902` | Copilot: hits.awk scanner gap on PR #446 | filed #454 | 2026-12-16 |
+| `review:446:4937287317` | Copilot: hits.awk scanner gap on PR #446 | filed #454 | 2026-12-16 |
+| `review:446:4937610419` | Copilot: hits.awk scanner gap on PR #446 | filed #454 | 2026-12-16 |
+| `review:446:4937610474` | Copilot: hits.awk scanner gap on PR #446 | filed #454 | 2026-12-16 |
+| `review:446:4937610530` | Copilot: hits.awk scanner gap on PR #446 | filed #454 | 2026-12-16 |
+| `review:446:4937833506` | Copilot: hits.awk scanner gap on PR #446 | filed #454 | 2026-12-16 |
+| `review:446:4937833593` | Copilot: hits.awk scanner gap on PR #446 | filed #454 | 2026-12-16 |
+| `unclosed:359` | #359 merged (PR #447), `feat/359-record-agy-tokens-duration-review` still on origin | fix named — `/codeo:close` in #359's checkout; the branch delete is by hand | 2026-12-16 |
+| `issue:450` | Release v1.2.0 once #402 is closed; board Status `none` | ready | 2026-12-16 |
+| `issue:451` | filed 2026-12-16 by this run | backlog | 2026-12-16 |
+| `issue:452` | filed 2026-12-16 by this run | backlog | 2026-12-16 |
+| `issue:453` | filed 2026-12-16 by this run | backlog | 2026-12-16 |
+| `issue:454` | filed 2026-12-16 by this run | backlog | 2026-12-16 |
+| `scan:359` | every item decided | scanned | 2026-12-16 |
+| `scan:402` | every item decided | scanned | 2026-12-16 |
+| `scan:416` | every item decided | scanned | 2026-12-16 |
+| `scan:420` | every item decided | scanned | 2026-12-16 |
+| `scan:439` | every item decided | scanned | 2026-12-16 |
