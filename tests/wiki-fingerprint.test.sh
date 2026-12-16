@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Exercises the fingerprint verb of scripts/wiki.sh (and the check that reads its baseline) on a scratch repository with a bare
 # origin and the stub agy in tests/fixtures/agy. Split from wiki.test.sh so the two files run in parallel; the setup both
-# share is in fixtures/wiki-lib.sh. Calls no real agy and makes no network call.
+# share is in fixtures/wiki-lib.sh. Calls no real agy and makes no network call. The two cases that bound the walk of ignored files
+# count tool runs through wrappers on PATH instead of timing them.
 #
 #   wiki-fingerprint.test.sh
 #       Exits non-zero and reports how many cases failed; prints "all cases passed" otherwise.
@@ -28,6 +29,41 @@ touch_list() {
     local f=$1
     shift
     printf '%s\n' "$@" > "$f"
+}
+
+# watch_calls: puts logging wrappers for the tools the fingerprint runs first on PATH and empties the log ($scratch/watch/log). A wrapper
+# appends "call <tool>" (the hash tools also "arg <argument>" per argument) and execs the real tool. Saves PATH in watch_path.
+watch_calls() {
+    local bin=$scratch/watch/bin t real
+    if [[ ! -d $bin ]]; then
+        mkdir -p "$bin"
+        for t in sha256sum shasum find git dirname basename cat stat readlink awk sed sort cut tr; do
+            real=$(command -v "$t") || continue
+            {
+                printf '#!/bin/sh\n'
+                printf 'echo "call %s" >> "%s"\n' "$t" "$scratch/watch/log"
+                case $t in
+                    sha256sum | shasum) printf 'for a in "$@"; do echo "arg $a" >> "%s"; done\n' "$scratch/watch/log" ;;
+                esac
+                printf 'exec "%s" "$@"\n' "$real"
+            } > "$bin/$t"
+            chmod +x "$bin/$t"
+        done
+    fi
+    : > "$scratch/watch/log"
+    watch_path=$PATH
+    PATH="$bin:$PATH"
+}
+
+# unwatch_calls: restores PATH and sets calls to the number of tool runs logged since watch_calls.
+unwatch_calls() {
+    PATH=$watch_path
+    calls=$(awk '/^call /{n++} END{print n+0}' "$scratch/watch/log")
+}
+
+# hashed_matching <extended regex>: prints how many paths given to the hash tools since watch_calls match the regex.
+hashed_matching() {
+    awk -v re="$1" '/^arg /{p=substr($0,5); if (p ~ re) n++} END{print n+0}' "$scratch/watch/log"
 }
 
 fingerprint_check_names_what_agy_changed() {
@@ -478,7 +514,7 @@ fingerprint_leaves_ignored_files_out_when_the_plugin_root_is_the_project() {
 }
 
 fingerprint_with_thousands_of_ignored_files_is_fast_and_blind_to_them() {
-    local repo origin dir i start
+    local repo origin dir i
     new_repo
     cp -R "$plugin_root/scripts" "$plugin_root/lib" "$repo/"
     printf '*.log\n' > "$repo/.gitignore"
@@ -487,10 +523,13 @@ fingerprint_with_thousands_of_ignored_files_is_fast_and_blind_to_them() {
     for ((i = 0; i < 2000; i++)); do echo "$i" > "$repo/ignored-$i.log"; done
     dir=$(mktemp -d)
     wiki_script=$repo/scripts/wiki.sh run_wiki stage "$dir" --fresh
-    start=$SECONDS
+    watch_calls
     wiki_script=$repo/scripts/wiki.sh run_wiki fingerprint "$scratch/fp-big" "$dir"
+    unwatch_calls
     assert_eq fingerprint-exit 0 "$rc"
-    assert_eq fast yes "$( ((SECONDS - start <= 15)) && echo yes || echo no)"
+    assert_eq watched yes "$(grep -q '^call git$' "$scratch/watch/log" && echo yes || echo no)"
+    # 2000 ignored files: a process per file is over 2000 runs; one awk pass over git's list is about 120 whatever their number.
+    assert_eq calls-bounded yes "$( ((calls <= 1000)) && echo yes || echo no)"
     echo more >> "$repo/ignored-7.log"
     echo new > "$repo/ignored-new.log"
     wiki_script=$repo/scripts/wiki.sh run_wiki fingerprint-check "$scratch/fp-big" "$dir"
@@ -517,7 +556,7 @@ fingerprint_notices_an_index_flag_set_after_the_baseline() {
 }
 
 fingerprint_bounds_the_walk_of_ignored_ignore_files() {
-    local repo origin dir i start
+    local repo origin dir i
     new_repo
     dir=$(mktemp -d)
     # A self-ignoring virtual environment: 5000 files, none of them one git or Claude Code acts on by name.
@@ -531,10 +570,14 @@ fingerprint_bounds_the_walk_of_ignored_ignore_files() {
     for ((i = 0; i < 300; i++)); do printf '*\n' > "$repo/build/d$i/.gitignore"; done
     printf '%s\0' "$repo"/build/d{0..299}/o{0..9}.txt | xargs -0 touch
     run_wiki stage "$dir" --fresh
-    start=$SECONDS
+    watch_calls
     run_wiki fingerprint "$scratch/fp-v" "$dir"
+    unwatch_calls
     assert_eq fingerprint-exit 0 "$rc"
-    assert_eq fast yes "$( ((SECONDS - start <= 8)) && echo yes || echo no)"
+    assert_eq watched yes "$(grep -q '^call git$' "$scratch/watch/log" && echo yes || echo no)"
+    # 8301 ignored files: a process per file is over 8000 runs; the bounded walk is about 1000 (three per ignored .gitignore).
+    assert_eq calls-bounded yes "$( ((calls <= 4000)) && echo yes || echo no)"
+    assert_eq hashed-ignored 0 "$(hashed_matching "^$repo/(\.venv/lib/f[0-9]+\.py|build/d[0-9]+/o[0-9]+\.txt)\$")"
     echo more >> "$repo/.venv/lib/f7.py"
     echo more >> "$repo/build/d5/o3.txt"
     run_wiki fingerprint-check "$scratch/fp-v" "$dir"
