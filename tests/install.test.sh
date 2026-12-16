@@ -2115,6 +2115,27 @@ t_cli_old_release_skips_serve_and_pool() {
     [[ ! -e $in_dir/home/codeo/codeo-pool.sh && ! -e $in_dir/home/.local/share/man ]] || fail "a skipped file was written"
 }
 
+t_cli_listed_optional_file_404_refused() {
+    # A helper the release's SHA256SUMS lists must be served: skipping it would let `codeo serve` fetch it from main unchecked.
+    local f name
+    for f in .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo.1; do
+        name=${f##*/}
+        in_setup "cli_listed_404_$name"; in_mode=''
+        in_release v1.1.1 --omit "$f"
+        in_run --cli-only
+        [[ $in_rc -eq 1 ]] || fail "$name: exit $in_rc, want 1 (stderr: $in_err)"
+        [[ $in_err == *"install: $f is listed in SHA256SUMS but could not be fetched: HTTP 404; nothing changed"* ]] || fail "$name: stderr: $in_err"
+        [[ $in_err != *'; skipped'* ]] || fail "$name: skipped though listed: $in_err"
+        [[ ! -e $in_dir/home/.local && ! -e $in_dir/home/codeo ]] || fail "$name: something was written"
+    done
+    # A release that publishes no SHA256SUMS lists nothing, so its missing optional file is still skipped.
+    in_setup cli_unlisted_404; in_mode=''
+    in_release v1.1.1 --no-sums --omit .devcontainer/codeo-serve.sh
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "no sums: exit $in_rc (stderr: $in_err)"
+    [[ $in_err == *'install: codeo-serve.sh is not in v1.1.1; skipped'* ]] || fail "no sums: no skip note: $in_err"
+}
+
 t_cli_version_applies() {
     in_setup cli_version; in_mode=''
     in_release v1.0.13
@@ -2478,6 +2499,7 @@ cases=(
     t_cli_no_hash_tool_refused
     t_cli_missing_required_file_refused
     t_cli_old_release_skips_serve_and_pool
+    t_cli_listed_optional_file_404_refused
     t_cli_version_applies
     t_cli_home_is_git_checkout_refused
     t_cli_completions_written

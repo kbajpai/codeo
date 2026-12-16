@@ -383,6 +383,9 @@ cli_stage() {
         if [[ $rc -eq 2 ]]; then
             case $name in
                 codeo-serve.sh | codeo-pool.sh | codeo.1)
+                    # An older release has no such file and does not list it. One the sums list is part of this release: a 404 is a refusal,
+                    # since `codeo serve` would later fetch the missing helper from main, unchecked.
+                    [[ $cli_have_sums -eq 0 || -z ${cli_sums[$f]-} ]] || die "$f is listed in SHA256SUMS but could not be fetched: $(cli_why); nothing changed"
                     say "$name is not in $tag; skipped" >&2
                     cli_skip[$name]=1
                     continue ;;
