@@ -103,4 +103,4 @@ sequenced:  none
 ## Log
 
 - 2026-12-16 — Q1-Q5 raised · cost: codeo 1.1.1 · 4m · fable-5-2 101k in + 1.5M cached / 10k out · sonnet-5-5 244k in + 4.6M cached / 22k out · time: model 3m53s · tools 0m12s · network 0m00s · engineer 0m00s · idle 0m00s · wall 4m05s · on linux-x86_64
-- 2026-12-16 — planned: docs/plans/2026-12-16-release-v1-2-0-450.md · cost: codeo 1.1.1 · 11m · fable-5-2 101k in + 1.5M cached / 10k out · sonnet-5-5 290k in + 7.9M cached / 52k out · time:model 7m17s · tools 0m46s · network 0m00s · engineer 2m30s · idle 0m00s · wall 10m33s · on linux-x86_64
+- 2026-12-16 — planned: docs/plans/2026-12-16-release-v1-2-0-450.md · cost: codeo 1.1.1 · 11m · fable-5-2 101k in + 1.5M cached / 10k out · sonnet-5-5 290k in + 7.9M cached / 52k out · time: model 7m17s · tools 0m46s · network 0m00s · engineer 2m30s · idle 0m00s · wall 10m33s · on linux-x86_64
