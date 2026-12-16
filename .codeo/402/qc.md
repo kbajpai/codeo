@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 4 done: the build passes, criteria 1-7 are met, the one full-run failure (`review.test.sh`) is identical on `origin/main`, and the review found nothing blocking. Verdict: clear, forward to `/codeo:close`.
+Round 5 done: the merge and the `wc -l` fix are right, criteria 1-6 are met, but `tests/install.test.sh` aborts on macOS on GNU-only `sed -i` (K1, blocking). Verdict: back to `/codeo:implement`.
 
 ## Questions
 
@@ -253,6 +253,50 @@ Considered and not raised: the plugins are not checked against `SHA256SUMS` (the
 
 **Verdict: clear — forward to `/codeo:close`.**
 
+### Round 5 — 2026-12-16
+
+(after implement.md round 5, `e9ddf2b`; also grades `3ae7c17`)
+
+Graded base: 7cfb06874ed63c9391a3b7e6c4aad523c7ea7bf2
+
+`sync-main.sh --abort-on-conflict` exit 0: `sync-main: the branch already contains origin/main`. `overlap.sh 402` printed nothing. `overlap.sh --outside 402` printed `tests/quickstart.test.sh` (F7 of round 1, unchanged; `plan.md` has one round, so not blocking).
+
+**Scope.** `scope.sh origin/main HEAD` exit 0: `suite.shell=true`. No `deploy=` line: no shared environment. `git diff origin/main...HEAD --stat`: 17 files changed, 1960 insertions, 86 deletions.
+
+**Build.** Suite `shell`, `build` is `true`: exit 0.
+
+**Tests (Linux, this container).** `bash tests/run.sh` (whole): one failure, `review.test.sh`: `FAIL: run_repo_context_fails_closed_when_a_header_file_cannot_be_removed — exit: want [15] got [127]`, `1 case(s) failed`, exit 1: the same container-only case as round 4, identical on `origin/main`, not in this diff. Everything else passed, `install`, `script-help`, `quickstart` and `readme` included. **CI on `4454fb8`:** `containers`, `shellcheck`, `tests` and the six shards pass; `qc-verdict` fails on the live dossier, as it must until close archives it; `macos` was still pending.
+
+#### Criteria
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | With `claude`: CLI, man page, completions and both plugins at one tag, verified against `SHA256SUMS` | met | `t_default_installs_cli_and_plugins`, `t_cli_version_matches_plugin_version` (Linux run above) |
+| 2 | `--cli-only` succeeds without `claude` or `jq` | met | `t_cli_only_installs_without_claude_or_jq` |
+| 3 | No `claude`, plain run: one skip note | met | `t_default_without_claude_skips_plugins` |
+| 4 | `--plugin-only` writes nothing under `~/.local` | met | `t_plugin_only_writes_nothing_else` |
+| 5 | Sums mismatch or non-404 failure: non-zero, files unchanged | met | `t_cli_sums_mismatch_changes_nothing`, `t_cli_sums_other_failures_refuse` |
+| 6 | Re-run at the same version is a no-op, exit 0 | met | `t_cli_rerun_is_a_noop`, `t_default_rerun_is_a_noop` |
+| 7 | Docs use `install.sh`; `tests/install.test.sh` and `tests/run.sh` pass cleanly | not met — `tests/install.test.sh` aborts on macOS (K1) | K1; `tests/mac-check.sh:30` runs `^install.test` |
+
+**The merge (`e9ddf2b`).** Checked by the reviewer and by `bash tests/script-help.test.sh` (`all cases passed`): `tool_variables` keeps `main`'s `scripts/meta.sh` row and the branch's `install.sh) CLAUDE_CONFIG_DIR CODEO_HOME`; `README.md` and `.devcontainer/README.md` carry exactly the branch's hunks over `main`, nothing dropped or doubled. **`3ae7c17`:** the `-eq` comparisons are right for BSD `wc`'s padding; no other count in this change's tests compares padded `wc` output as a string.
+
+**Documentation check.** No page changed since round 4 except through the merge, which kept them as above. The added page lines carry no "now", "no longer" or "used to" (only the plan file under `docs/plans` matches).
+
+#### Review (independent, opus; unlabelled, no agy cue)
+
+- **K1 — blocking, `/codeo:implement`'s.** `tests/install.test.sh:2031, 2093, 2151, 2160, 2257, 2263` use GNU-only `sed -i '<script>' <file>`. BSD `sed` reads the script as `-i`'s backup suffix and the file name as the script, so it fails, and under `set -euo pipefail` the first one (line 2031) aborts the file: no case after it runs on macOS. `tests/mac-check.sh:30` lists `^install.test`, so the `macos` job runs it. Evidence: the `macos` job of run 49709620374 printed `2s install.test.sh`, `=== FAIL: install.test.sh`, the two `wc -l` FAIL lines `3ae7c17` fixes, then `sed: 1: "/var/folders/jn/h2s6tv7 ...": invalid command code f` and `failed: install.test.sh`. The six lines came in with this branch (`2d329a7`, `7e49d71`; `git log -S"sed -i" origin/main..HEAD`) and are unchanged since, so the pending run will fail the same way. Cause: the tests were written for GNU `sed`; the plan's portability rule for `hits.awk`-style code was not applied to the test fixtures. What must change: every `sed -i` this change added edits the file portably (`sed … >tmp && mv tmp file`, or `sed -i.bak … && rm …bak`), and `install.test.sh` passes in the `macos` job.
+
+The reviewer found nothing else blocking.
+
+**Earlier findings that stand** (non-blocking): J1-J5 of round 4, G4, G5, H3, F4/G6, F5, F6, F7.
+
+**Issues filed:** none.
+
+**Routing.** K1 is a defect in this change's own test file on a platform CI checks; it goes back to `/codeo:implement`. After the fix, `/codeo:qc` reads the `macos` job's result for the new head.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-15 — round 1: back to implement (F1-F3 blocking) · cost: codeo 1.1.1 · 33m · opus-5-5 346k in + 4.1M cached / 21k out · sonnet-5-5 249k in + 2.7M cached / 8k out · time: model 28m59s · tools 4m19s · network 0m00s · engineer 0m00s · idle 0m00s · wall 33m18s · on linux-x86_64
@@ -260,3 +304,4 @@ Considered and not raised: the plugins are not checked against `SHA256SUMS` (the
 - 2026-12-15 — round 3: Q1 raised (overlap with #416 on README.md) · cost: codeo 1.1.1 · 1m · opus-5-5 201k in + 676k cached / 2k out · time: model 0m21s · tools 0m13s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m34s · on linux-x86_64
 - 2026-12-15 — round 3: back to implement (H1 blocking) · cost: codeo 1.1.1 · 25m · opus-5-5 145k in + 3M cached / 21k out · sonnet-5-5 36k in + 2.8M cached / 7k out · time: model 19m37s · tools 5m06s · network 0m00s · engineer 0m00s · idle 0m00s · wall 24m43s · on linux-x86_64
 - 2026-12-16 — round 4: clear, forward to close · cost: codeo 1.1.1 · 7m · opus-5-5 111k in + 2M cached / 24k out · sonnet-5-5 64k in + 1.5M cached / 5k out · time: model 0m44s · tools 6m18s · network 0m00s · engineer 0m00s · idle 0m00s · wall 7m02s · on macos-arm64
+- 2026-12-16 — round 5: back to implement (K1 blocking: GNU sed -i in install.test.sh fails on macOS) · cost: codeo 1.1.1 · 3m · opus-5-5 290k in + 2.4M cached / 11k out · time: model 0m30s · tools 2m46s · network 0m00s · engineer 0m00s · idle 0m00s · wall 3m16s · on macos-arm64
