@@ -17,7 +17,7 @@ None.
 
 ## Notes
 
-- 2026-12-16 — promised, not filed (Q2 pick; for `/codeo:triage`): `docs/setting-up.md` leaves `doctor.sh -h` out of its argument description; `.devcontainer/README.md` "Attach to the new container" does not point to `codeo open <N>`; `docs/skills-inventory.md:3` says "the nine skills" (a historical note).
+- 2026-12-16 — promised, not filed (Q2 pick; for `/codeo:triage`): `.devcontainer/README.md` "Attach to the new container" does not point to `codeo open <N>`; `docs/skills-inventory.md:3` says "the nine skills" (a historical note).
 - 2026-12-16 — promised, not filed (reviewer minors, none blocking): `docs/setting-up.md` agy wording could add that an unverified sign-in reads `ok`; `docs/quickstart.md` clone-folder sentence may read as covering `codeo open home`; the `(#334)`/`(#335)` fallbacks in `tests/host-launch.test.sh` match anywhere in `CHANGELOG.md`; `changelog.d/416.md` `Shared state:` omits the `wifi=none` host-record value; the assembled `Safe to bump mid-workflow:` line repeats the `yes, with a step:` prefix (a tool artifact).
 
 ## Outcome
