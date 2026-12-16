@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 7 done: L1 is fixed, CI is green at `7e6cfd3` on Linux and macOS, all seven criteria are met and nothing blocking is open. Verdict: clear, forward to `/codeo:close`.
+Round 8 done: Copilot's four points are fixed and tested, CI is green on `macos` and five shards at `29b2003`, all seven criteria are met and nothing blocking is open. Shard 2's `cmd-mode.test.sh` race is not this change's and needs a re-run. Verdict: clear, forward to `/codeo:close`.
 
 ## Questions
 
@@ -392,6 +392,64 @@ No blocking defect. The reviewer checked every path the test builds from `$scrat
 
 **Verdict: clear — forward to `/codeo:close`.**
 
+### Round 8 — 2026-12-16
+
+(after implement.md round 8, `8e7800b`, answering Copilot's review of #449)
+
+Graded base: 7cfb06874ed63c9391a3b7e6c4aad523c7ea7bf2
+
+`sync-main.sh --abort-on-conflict` exit 0: `sync-main: the branch already contains origin/main`. `overlap.sh 402` printed nothing. `overlap.sh --outside 402` printed `.claude/hooks/session-start.sh`, `docs/troubleshooting.md`, `scripts/codeo-init.sh`, `scripts/doctor.sh`, `tests/doctor.test.sh`, `tests/init.test.sh`, `tests/session-start-hook.test.sh` and the earlier `tests/quickstart.test.sh` (F7): see N1.
+
+**Scope.** `scope.sh origin/main HEAD` exit 0: `suite.shell=true`; no `deploy=` line, no shared environment. `git diff origin/main...HEAD --stat`: 24 files changed, 2245 insertions, 95 deletions. No invariants file and no overlay rules (`overlay.sh qc invariants-extra` and `qc wiki-rules` exit 3).
+
+**Build.** Suite `shell`, `build` is `true`: exit 0.
+
+**Tests (Linux, this container).** `bash tests/run.sh` (whole): exit 1, one failure, `review.test.sh`: `FAIL: run_repo_context_fails_closed_when_a_header_file_cannot_be_removed — exit: want [15] got [127]`, the same container-only case as rounds 4-7, identical on `origin/main`, not in this diff. Every other suite passed, `install`, `init`, `session-start-hook` and `doctor` included.
+
+**CI on `29b2003`** (run 49834696471, `headSha` `29b2003d98925672a265489a584dc6a23c405959`): `macos`, `shellcheck`, `containers` and shards 1, 3, 4, 5, 6 `success`. Shard 2 and the `tests` check it feeds are `failure`: `FAIL build_adds_the_devcontainer_metadata_label: unexpected note … printf: write error: Broken pipe` in `cmd-mode.test.sh`. Cause (Phase 1): `.devcontainer/codeo-container.sh:640` pipes `printf 'FROM …'` into `docker build -`; when the test's docker stub exits before reading its stdin, `printf` takes a broken pipe, the `if !` reads the build as failed and prints the `no devcontainer.metadata` note the case forbids. Neither file is in this branch's diff (`git diff --quiet origin/main...HEAD` on the script: unchanged; last changed by #438), the same shard passed at `7e6cfd3`, and `bash tests/cmd-mode.test.sh` passed 5 of 5 runs here. `qc-verdict` fails on the live dossier, as it must until close archives it. See N2.
+
+#### Criteria
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | With `claude`: CLI, man page, completions and both plugins at one tag, verified against `SHA256SUMS` | met | `t_default_installs_cli_and_plugins`, `t_cli_version_matches_plugin_version` |
+| 2 | `--cli-only` succeeds without `claude` or `jq` | met | `t_cli_only_installs_without_claude_or_jq` |
+| 3 | No `claude`, plain run: one skip note | met | `t_default_without_claude_skips_plugins` |
+| 4 | `--plugin-only` writes nothing under `~/.local` | met | `t_plugin_only_writes_nothing_else` |
+| 5 | Sums mismatch or non-404 failure: non-zero, files unchanged | met | `t_cli_sums_mismatch_changes_nothing`, `t_cli_sums_other_failures_refuse` |
+| 6 | Re-run at the same version is a no-op, exit 0 | met | `t_cli_rerun_is_a_noop`, `t_default_rerun_is_a_noop` |
+| 7 | Docs use `install.sh`; `tests/install.test.sh` and `tests/run.sh` pass cleanly | met — `install.test.sh` passes here and in the `macos` job; the whole suite passes here except the container-only `review.test.sh` case above and, in CI, shard 2's unrelated `cmd-mode.test.sh` race (N2), which needs a re-run | `docs/quickstart.md:64`, `docs/installing.md`; CI run 49834696471 |
+
+**Round 7's items.** The macOS job passes `t_cli_relative_codeo_home` at this head too (L1 stays fixed).
+
+**Copilot's four points (blocking in no QC round; raised on the pull request).** Each is verified fixed by the tests that exercise it:
+- Callers: `scripts/codeo-init.sh:162` runs `install.sh --plugin-only --scope … [--version …]`, `.claude/hooks/session-start.sh:30` runs `bash install.sh --plugin-only`, and `scripts/doctor.sh:306` prints `… | bash -s -- --plugin-only --version <ref>`. The parser takes the flag in any order and with `--scope` and `--version` (only `--cli-only` conflicts), so every combination the callers use parses. `the_wizard_installs_the_plugins_only`, `tests/session-start-hook.test.sh` and `tests/doctor.test.sh` pin them; the reviewer removed each flag in a scratch worktree and the matching test failed every time (8 failures for the hook).
+- `CODEO_HOME`: `in_setup` runs `unset CODEO_HOME`; `t_setup_clears_an_exported_codeo_home` fails without it, and `CODEO_HOME=<dir> bash tests/install.test.sh` passes with `<dir>` never created.
+- Hint: `install.sh:439` prints `https://github.com/kbajpai/codeo/blob/main/docs/quickstart.md#3-install-the-codeo-command`; `docs/quickstart.md:61` is that heading, and the test and `docs/installing.md:62` match.
+- Launcher: documented in `docs/installing.md` and `docs/updating.md` (Q4, option A); no guard. Option B is Later work in close.md's `## Notes`.
+
+**Documentation check.** The added lines carry no "now", "no longer" or an issue number. The two new paragraphs are true against `install_cli` (`install.sh` ~L457-501 replaces any file at `~/.local/bin/codeo` whose bytes differ) and `docs/setting-up.md` ~L120. N3 is the one inconsistency.
+
+#### Review (independent, opus; unlabelled, no agy cue)
+
+No blocking defect. Parser, placement, hint, tests and macOS portability checked (the new `install.test.sh` case uses the physical `$scratch`; `init` and `session-start-hook` are not in `mac-check`); no caller that wants only plugins is left in scripts, hooks, lib, skills or templates; no test leaks a write outside its scratch directory.
+
+- **N1 — non-blocking, `/codeo:implement`'s.** The seven files `overlap.sh --outside` lists are outside the plan's footprint: the plan never named the callers of `install.sh`. The engineer answered implement Q3 to proceed without a plan round, and `plan.md` has no `### Round 2`, so by rule this is not blocking.
+- **N2 — non-blocking, not this change's.** `cmd-mode.test.sh` `build_adds_the_devcontainer_metadata_label` is a race in `codeo-container.sh:640` (cause above), failing intermittently on CI shard 2 and so on the required `tests` check for this head; a re-run of the failed job is the way past it. It is not in this diff, so it is not a finding against it: it is Later work, `Later work:` for triage, with no issue number: make the `docker build -` stdin write tolerate a stub that does not read it, or have the test's stub drain stdin.
+- **N3 — non-blocking, `/codeo:implement`'s (source: reviewer).** Other pages still show a plain `install.sh` for a project install, which the new "an adopted project always runs it with `--plugin-only`" sentences contradict: `docs/updating.md:79` (`install.sh --scope project` "changes nothing", true of the plugin half only), `docs/updating.md:237`, `docs/troubleshooting.md:486` (`install.sh --scope project` three times) and `docs/installing.md:154-157` (`--scope project` shown as a plain run). Those lines predate this change; the inconsistency is the new "always" beside them.
+- **N4 — non-blocking, `/codeo:implement`'s (source: reviewer).** `.claude/hooks/session-start.sh:28-29` says `--plugin-only` keeps the hook from overwriting "a project's own launcher". The hook is tracked only in codeo's own repository (`git ls-files`: `.claude/hooks/session-start.sh`) and runs only in hosted sessions, so the stated reason does not apply there; the flag is still right (plugins only, as before). Only the comment is off.
+- **N5 — non-blocking, `/codeo:implement`'s (source: reviewer).** `changelog.d/402.md` does not say a plain `install.sh`, which adopted projects used to update plugins, now also replaces `~/.local/bin/codeo`; `docs/updating.md` ~L116 sends readers to the changelog first.
+- **N6 — non-blocking, a design risk the spec is silent on (source: reviewer).** `install.sh` ~L476-483 replaces a launcher rendered for another repository without a guard or a note beyond `install: wrote`. Already Later work (option B) in close.md.
+- **N7 — non-blocking (dossier form).** `dossier-check.sh` reports `drift implement.md [send-back-link] round 8 carries no "(send-back from <file> round <k>)"`: round 8 answers a review recorded as a Notes line, not a `close.md` round, and says so in its parenthesis.
+
+**Earlier findings that stand** (non-blocking): J1-J5, L2, G4, G5, H3, F4/G6, F5, F6, F7, M1, M2.
+
+**Issues filed:** none.
+
+**Routing.** No blocking finding; all seven criteria are met. One thing is owed before the merge, not by this skill: the `tests` check is red on an unrelated shard-2 race and needs its failed job re-run.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-15 — round 1: back to implement (F1-F3 blocking) · cost: codeo 1.1.1 · 33m · opus-5-5 346k in + 4.1M cached / 21k out · sonnet-5-5 249k in + 2.7M cached / 8k out · time: model 28m59s · tools 4m19s · network 0m00s · engineer 0m00s · idle 0m00s · wall 33m18s · on linux-x86_64
@@ -402,3 +460,4 @@ No blocking defect. The reviewer checked every path the test builds from `$scrat
 - 2026-12-16 — round 5: back to implement (K1 blocking: GNU sed -i in install.test.sh fails on macOS) · cost: codeo 1.1.1 · 3m · opus-5-5 290k in + 2.4M cached / 11k out · time: model 0m30s · tools 2m46s · network 0m00s · engineer 0m00s · idle 0m00s · wall 3m16s · on macos-arm64
 - 2026-12-16 — round 6: back to implement (L1 blocking: t_cli_relative_codeo_home fails on macOS's symlinked TMPDIR) · cost: codeo 1.1.1 · 8m · opus-5-5 432k in + 5.9M cached / 29k out · time: model 1m03s · tools 6m49s · network 0m00s · engineer 0m00s · idle 0m00s · wall 7m52s · on macos-arm64
 - 2026-12-16 — round 7: clear, forward to close (CI green incl. macos at 7e6cfd3) · cost: codeo 1.1.1 · 4m · opus-5-5 420k in + 2.7M cached / 10k out · time: model 0m43s · tools 3m17s · network 0m00s · engineer 0m00s · idle 0m00s · wall 4m00s · on macos-arm64
+- 2026-12-16 — round 8: clear, forward to close; CI shard 2 red on an unrelated cmd-mode race, needs a re-run · cost: codeo 1.1.1 · 8m · opus-5-5 377k in + 5.3M cached / 22k out · sonnet-5-5 262k in + 1.1M cached / 7k out · time: model 6m02s · tools 1m36s · network 0m00s · engineer 0m00s · idle 0m00s · wall 7m38s · on macos-arm64
