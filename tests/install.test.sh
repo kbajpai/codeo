@@ -1962,8 +1962,8 @@ t_fixture_serves_a_release() {
     rc=0
     STUB_DIR="$STUB_DIR" PATH="$in_dir/bin" curl -fsSL -o "$in_dir/z" "$base/v1.1.1/SHA256SUMS" || rc=$?
     [[ $rc == 28 ]] || fail "curl-exit gave $rc, not 28"
-    [[ $(wc -l <"$STUB_DIR/curl-calls") == 4 ]] || fail "curl-calls does not hold the four calls"
-    [[ $(wc -l <"$STUB_DIR/release/v1.1.1/SHA256SUMS") == 9 ]] || fail "SHA256SUMS does not list nine files"
+    [[ $(wc -l <"$STUB_DIR/curl-calls") -eq 4 ]] || fail "curl-calls does not hold the four calls"
+    [[ $(wc -l <"$STUB_DIR/release/v1.1.1/SHA256SUMS") -eq 9 ]] || fail "SHA256SUMS does not list nine files"
     grep -q 'refs/tags/v1.1.1$' "$STUB_DIR/tags" || fail "tag not appended"
     if command -v sha256sum >/dev/null 2>&1; then
         (cd "$STUB_DIR/release/v1.1.1" && sha256sum -c SHA256SUMS >/dev/null) || fail "sha256sum -c failed"
