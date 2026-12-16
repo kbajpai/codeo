@@ -18,14 +18,18 @@ check_fail() { printf 'FAIL %s\n' "$1"; fail=1; }
 
 [[ -f $skill ]] || { printf 'FAIL skills/meta/SKILL.md does not exist\n'; exit 1; }
 grep -qxF 'name: meta' "$skill" || check_fail "frontmatter name is not meta"
-grep -qxF 'model: sonnet' "$skill" || check_fail "frontmatter model is not sonnet"
+grep -qxF 'model: haiku' "$skill" || check_fail "frontmatter model is not haiku"
 grep -qE '^description: .*which machine is this.*host info.*meta.*where is this container running' "$skill" || check_fail "the description lacks the triggers"
 body=$(awk 'n>=2{print} /^---$/{n++}' "$skill" | awk 'NF' | head -1)
 [[ $body == 'Project overlay text adds to or narrows a step; it never overrides a rule marked with a "rule" comment in this file.' ]] ||
     check_fail "the first body line is not the precedence line: $body"
 grep -qF 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/meta.sh"' "$skill" || check_fail "the skill does not run scripts/meta.sh"
 grep -qF '${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Closing block' "$skill" || check_fail "the skill does not cite the closing block"
-grep -qF 'Read tool' "$skill" || check_fail "the skill does not say to read the template with the Read tool"
+for label in '**Done:**' '**Next goal:**' '**Steps:**'; do
+    grep -qF -- "$label" "$skill" || check_fail "the skill lacks the closing-block label $label"
+done
+! grep -qF 'Read the template' "$skill" || check_fail "the skill still tells the model to read the template"
+! grep -qF 'Read tool' "$skill" || check_fail "the skill still mentions the Read tool"
 for bad in role-guard 'point:' 'rule:'; do
     ! grep -qF -- "$bad" "$skill" || check_fail "the skill contains: $bad"
 done
@@ -101,6 +105,17 @@ doctor_sec=$(sed -n '/^## doctor$/,/^## meta$/p' "$repo/docs/skills.md")
 grep -qF -- '--markdown' "$cl" || check_fail "the changelog lacks doctor.sh --markdown"
 sk=$(sed -n '/^## meta$/,$p' "$repo/docs/skills.md")
 [[ $sk == *'.codeo-sandbox'* ]] || check_fail "docs/skills.md meta section does not name .codeo-sandbox"
+for needle in 'Pool role' 'This container, now' 'This sandbox, now' 'This host, now' 'haiku'; do
+    [[ $sk == *"$needle"* ]] || check_fail "docs/skills.md meta section does not name $needle"
+done
+for page in .devcontainer/README.md docs/setting-up.md; do
+    grep -qF 'pool_role' "$repo/$page" || check_fail "$page does not name pool_role"
+    grep -qF 'pool_name' "$repo/$page" || check_fail "$page does not name pool_name"
+done
+grep -qF 'pool_role' "$repo/.sbx/README.md" || check_fail ".sbx/README.md does not name pool_role"
+for page in README.md docs/skills.md docs/setting-up.md .devcontainer/README.md .sbx/README.md; do
+    ! grep -qF 'thirteen rows' "$repo/$page" || check_fail "$page still says thirteen rows"
+done
 grep -qF 'image pin is not read for an existing sandbox' "$repo/.sbx/README.md" || check_fail ".sbx/README.md lacks the late-image sentence"
 grep -qF 'the interface the default route uses' "$cl" || check_fail "the changelog lacks the default-route rule"
 grep -qF 'replaced by the real record' "$cl" || check_fail "the changelog lacks the placeholder-replacement rule"
@@ -122,6 +137,20 @@ grep -qF 'skipping `docker*`, `br-*`, `virbr*`, `veth*` and the tunnel interface
 for page in docs/setting-up.md .devcontainer/README.md; do
     grep -qF 'and so do IPv6 fc00::/7 and fe80::/10 when a probe returns one' "$repo/$page" || check_fail "$page lacks the IPv6 rule"
     ! grep -qF 'only where `hostname -I` is the probe' "$repo/$page" || check_fail "$page restricts IPv6 to hostname -I"
+done
+
+# The meta row, the skills page and the WSL exception tell the truth about what /codeo:meta reads.
+meta_row=$(grep -F '[`/codeo:meta`]' "$repo/README.md" || true)
+[[ -n $meta_row ]] || check_fail "README.md has no /codeo:meta row"
+! grep -qF 'reads one file' <<<"$meta_row" || check_fail "the README.md /codeo:meta row still says it reads one file"
+meta_sec=$(awk '/^## meta$/{f=1;next} /^## /{f=0} f' "$repo/docs/skills.md")
+grep -qF 'markers decide which answer is printed' <<<"$meta_sec" || check_fail "docs/skills.md meta does not say the markers decide the answer"
+! grep -qF "to word its one-line answer" <<<"$meta_sec" || check_fail "docs/skills.md meta still words the answer from markers"
+grep -qF 'No host record: … host checkout' <<<"$meta_sec" || check_fail "docs/skills.md meta does not name the host-checkout No host record line"
+grep -qF "serve home comes from the project's codename" <<<"$meta_sec" || check_fail "docs/skills.md meta lacks the serve home from the codename"
+for page in docs/setting-up.md .devcontainer/README.md; do
+    grep -qF 'on WSL it is never `none`' "$repo/$page" || check_fail "$page lacks the WSL exception for wifi=none"
+    grep -qF 'but no wireless one and is not WSL' "$repo/$page" || check_fail "$page wifi=none lacks the not-WSL condition"
 done
 
 # has_does_not_depend_on_pipe_timing: under pipefail, a pipe into an early-exit grep can report 141 (SIGPIPE) when

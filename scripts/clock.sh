@@ -34,7 +34,10 @@
 #       wall already); its tokens are every model group's fresh + cached + out. The token figures are the
 #       rounded ones the Log recorded (14k, 1.2M), so the sums are approximate. An entry with no ` · time: ` part
 #       has no clock: it is left out of every sum, never counted as zero. A step whose entries all lack one prints
-#       `no clock`; a step with both sums the clocked ones and a footnote counts the others. A bucket that is
+#       `no clock`; a step with both sums the clocked ones and a footnote counts the others. Exception: an unclocked
+#       entry whose every token group is an agy row (label `agy` or `agy <model>`, e.g. init's context map) adds its
+#       tokens to its step and the Total, and `agyLines` counts it in --json; the footnote then ends `, except the agy
+#       tokens on K of them.` An unclocked entry with any other group (implement's spec tests) adds nothing. A bucket that is
 #       `unmeasured` in a counted entry is `unmeasured` in its step and in the Total.
 #       Default: a Markdown table headed `**🏁 Workflow total: #<N> · <state>**` (state defaults to `in progress`),
 #       a row per present step and a bold Total row. --json: one JSON object,
@@ -127,13 +130,29 @@ if [[ ${1:-} == run ]]; then
         else
             rec="0	null	null	null	null	null	null"
         fi
+        # Every segment of the cost part (split on ` · `) with token figures is one or more groups; its label is the
+        # text before the first figure. A line with no clock whose groups are all agy rows adds those tokens (#359).
+        local seg label agy_n=0 other_n=0 agy_tok=0 seg_tok
         rest=$usage
-        while [[ $rest =~ $re_tok ]]; do
-            a=$(num "${BASH_REMATCH[1]}") b=$(num "${BASH_REMATCH[2]}") c=$(num "${BASH_REMATCH[3]}")
-            tok=$((tok + a + b + c))
-            rest=${rest#*"${BASH_REMATCH[0]}"}
+        while [[ -n $rest ]]; do
+            seg=${rest%% · *}
+            [[ $rest == *' · '* ]] && rest=${rest#* · } || rest=
+            [[ $seg =~ $re_tok ]] || continue
+            label=${seg%%"${BASH_REMATCH[0]}"*}
+            label=${label% }
+            label=${label#cost: }   # the first segment of the cost part has no stamp before it when the plugin version is unstampable
+            seg_tok=0
+            while [[ $seg =~ $re_tok ]]; do
+                a=$(num "${BASH_REMATCH[1]}") b=$(num "${BASH_REMATCH[2]}") c=$(num "${BASH_REMATCH[3]}")
+                seg_tok=$((seg_tok + a + b + c))
+                seg=${seg#*"${BASH_REMATCH[0]}"}
+            done
+            tok=$((tok + seg_tok))
+            if [[ $label == agy || $label == 'agy '* ]]; then agy_n=$((agy_n + 1)); agy_tok=$((agy_tok + seg_tok)); else other_n=$((other_n + 1)); fi
         done
-        rows+="$step	$rec	$tok	$tag"$'\n'
+        local add=0 flag=0
+        if [[ ${rec%%	*} == 0 ]] && ((agy_n > 0 && other_n == 0)); then add=$agy_tok flag=1; fi
+        rows+="$step	$rec	$tok	$tag	$add	$flag"$'\n'
     }
     for step in init plan implement qc close; do
         file=$dir/$step.md
@@ -178,15 +197,18 @@ if [[ ${1:-} == run ]]; then
         [split("\n")[] | select(length > 0) | split("\t")
          | {step: .[0], clock: (.[1] == "1"),
             model: (.[2] | fromjson), tools: (.[3] | fromjson), network: (.[4] | fromjson), engineer: (.[5] | fromjson),
-            idle: (.[6] | fromjson), wall: (.[7] | fromjson), tokens: (.[8] | tonumber), tag: .[9]}] as $all
+            idle: (.[6] | fromjson), wall: (.[7] | fromjson), tokens: (.[8] | tonumber), tag: .[9], agyTok: (.[10] | tonumber), agy: (.[11] == "1")}] as $all
         | (reduce ($all | map(.step) | unique[]) as $s ({}; .[$s] = ($all | map(select(.step == $s))))) as $by
         | (["init","plan","implement","qc","close"] | map(select($by[.] != null))) as $present
-        | ($present | map({key: ., value: ($by[.] | (map(select(.clock)) as $c | ($c | agg) + {clocked: ($c | length), unclocked: (length - ($c | length))})) }) | from_entries) as $steps
+        | def agyadd($e): {tokens: ([$e[].agyTok] | add // 0), n: ([$e[] | select(.agy)] | length)};
+          def withagy($e; $base): agyadd($e) as $a
+              | $base + {tokens: ($base.tokens + $a.tokens)} + (if $a.n > 0 then {agyLines: $a.n} else {} end);   # agy-only unclocked lines: tokens only
+        ($present | map({key: ., value: ($by[.] | . as $st | (map(select(.clock)) as $c | withagy($st; ($c | agg) + {clocked: ($c | length), unclocked: (length - ($c | length))}))) }) | from_entries) as $steps
         | ($all | map(select(.clock))) as $counted
         | {issue: $issue, state: $state, machine: {tag: $tag, label: $label},
            tags: ([$counted[].tag | select(. != "-")] | unique),
            steps: $steps,
-           total: (($counted | agg) + {clocked: ($counted | length), unclocked: ($all | length) - ($counted | length)})}
+           total: withagy($all; ($counted | agg) + {clocked: ($counted | length), unclocked: ($all | length) - ($counted | length)})}
         ' <<<"$rows")
     json=${json//>/\\u003e}
 
@@ -214,7 +236,12 @@ if [[ ${1:-} == run ]]; then
             printf '%s\n' "$line"
         done <<<"$table_rows"
         mixed=$(jq -r '[.steps[] | select(.clocked > 0 and .unclocked > 0) | .unclocked] | add // 0' <<<"$json")
-        ((mixed == 0)) || printf '\n%s Log line(s) had no clock and are not counted.\n' "$mixed"
+        mixed_agy=$(jq -r '[.steps[] | select(.clocked > 0 and .unclocked > 0) | .agyLines // 0] | add // 0' <<<"$json")
+        if ((mixed_agy > 0)); then
+            printf '\n%s Log line(s) had no clock and are not counted, except the agy tokens on %s of them.\n' "$mixed" "$mixed_agy"
+        else
+            ((mixed == 0)) || printf '\n%s Log line(s) had no clock and are not counted.\n' "$mixed"
+        fi
         if [[ $mode == comment ]]; then
             printf '\nMachine: %s\n\n<!-- codeo-clock %s -->\n' "$(codeo_md_cell "$label")" "$json"
         fi
@@ -284,13 +311,15 @@ if [[ ${1:-} == log || ${1:-} == table ]]; then
     echo '| Model | Input | Cached | Output | Total |'
     echo '|---|--:|--:|--:|--:|'
     # n is usage.sh's rounding: 14000 -> 14k, 1234567 -> 1.2M.
-    jq -r '
+    jq -r "$defs"'
         def n: if . >= 1e6 then "\(. / 1e5 | round / 10)M" elif . >= 1e3 then "\(. / 1e3 | round)k" else tostring end;
         (.tokens // []) as $t
-        | ($t | map(select(.scope == "main"))) + ($t | map(select(.scope == "subagents"))) + ($t | map(select(.scope == "all")))
+        | ($t | map(select(.scope == "main"))) + ($t | map(select(.scope == "subagents"))) + ($t | map(select(.scope == "agy"))) + ($t | map(select(.scope == "all")))
         | .[]
         | [ (.scope == "all" | tostring),
-            (if .scope == "all" then "-" elif .scope == "subagents" then "\(.model) (subagents)" else .model end),
+            (if .scope == "all" then "-" elif .scope == "subagents" then "\(.model) (subagents)"
+             elif .scope == "agy" then "\(.model) (\(.runs // 0) \(if (.runs // 0) == 1 then "run" else "runs" end), \((.duration // 0) | dur(true)))"
+             else .model end),
             (.input | n), (.cached | n), (.output | n), (.total | n) ] | @tsv' <<<"$snap" |
         while IFS=$'\t' read -r total label input cached output sum; do
             if [[ $total == true ]]; then
@@ -497,6 +526,9 @@ end=${CODEO_CLOCK_NOW:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}
 # main one, and the subagents' lines go in separately as $sub, for the token rows alone.
 shopt -s nullglob
 subagents=("${transcript%.jsonl}"/subagents/*.jsonl)
-jq -s -f "$(dirname "${BASH_SOURCE[0]}")/../lib/clock.jq" \
+# shellcheck source=../lib/agy-runs.sh
+source "$plugin_lib/agy-runs.sh"
+agy_rows=$(codeo_agy_rows "$sid" "$since" "$end")
+jq -s -L "$(dirname "${BASH_SOURCE[0]}")/../lib" -f "$(dirname "${BASH_SOURCE[0]}")/../lib/clock.jq" \
     --arg skill "$skill" --arg since "$since" --arg end "$end" \
-    --slurpfile sub <(cat /dev/null ${subagents[@]+"${subagents[@]}"}) "$transcript"
+    --argjson agy "$agy_rows" --slurpfile sub <(cat /dev/null ${subagents[@]+"${subagents[@]}"}) "$transcript"

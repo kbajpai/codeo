@@ -1,7 +1,8 @@
 # Partitions the wall time of a codeo skill's run into five buckets, in one jq pass.
 # Run by scripts/clock.sh as `jq -s -f lib/clock.jq --arg skill S --arg since ISO --arg end ISO <main transcript>`;
-# --slurpfile sub <subagent transcripts>; prints {skill, start, end, wall, buckets:{model,tools,network,engineer,idle},
-# unmeasured:[{bucket,seconds}], tokens:[{model,scope,input,cached,output,total}]}.
+# --slurpfile sub <subagent transcripts> --argjson agy <rows of lib/agy-rows.jq, [] without any>; prints {skill, start, end, wall, buckets:{model,tools,network,engineer,idle},
+# unmeasured:[{bucket,seconds}], tokens:[{model,scope,input,cached,output,total}]} (a row of scope "agy" also has
+# thinking, duration, runs; the all row sums every row).
 #
 # Every instant from $since to $end lands in exactly one bucket (seconds are integers, so the sums are exact):
 #   model     an api-request entry's time to the last assistant entry of that request (grouped by requestId);
@@ -28,17 +29,7 @@
 # Time arithmetic is jq's fromdateiso8601 on timestamps stripped of fractional seconds (Z or a +HH:MM offset), never
 # date(1); every comparison is on epoch seconds. A time that is not ISO-8601 stops with a message naming it.
 
-def epoch:
-    . as $in
-    | sub("\\.[0-9]+"; "")
-    | if test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(Z|[+-][0-9]{2}:?[0-9]{2})$") | not
-      then error("not an ISO-8601 time: \($in)")
-      else capture("^(?<b>.{19})(?<o>.*)$")
-           | (.b + "Z" | fromdateiso8601)
-             - (if .o == "Z" then 0
-                else ((.o[0:1] | if . == "-" then -1 else 1 end)
-                      * ((.o[1:3] | tonumber) * 3600 + (.o | gsub(":"; "") | .[3:5] | tonumber) * 60)) end)
-      end;
+include "epoch";
 def blocks: .message.content | if type == "array" then . else [] end;
 def text_of: .message.content | if type == "string" then . else ([.[]? | .text? // empty] | join(" ")) end;
 def network($c):
@@ -52,7 +43,7 @@ def network($c):
 # tokens, counted as scripts/usage.sh does: assistant entries from the start on with usage, not synthetic,
 # unique by message.id (the main transcript's entry wins over a subagent's), plus an end bound.
 # $sub holds the subagent transcripts' entries; they never reach the partition below.
-def token_rows($main; $sub; $since; $end):
+def token_rows($main; $sub; $agy; $since; $end):
     ([ ($main | map(. + {scope: "main"})[]), ($sub[] | . + {scope: "subagents"}) ]
      | map(select(.type == "assistant" and (.timestamp | epoch) >= $since and .message.usage != null
                   and (.message.model // "<synthetic>") != "<synthetic>" and (.timestamp | epoch) <= $end))
@@ -65,7 +56,10 @@ def token_rows($main; $sub; $since; $end):
       [ ("main", "subagents") as $scope
         | $entries | map(select(.scope == $scope)) | group_by(.message.model)[]
         | row(.[0].message.model | sub("^claude-"; ""); $scope; .) ]
-      | . + [row("all"; "all"; $entries)];
+      | . + [ $agy[] | {model, scope, input, cached, output, total, thinking, duration, runs} ]
+      | . + [ {model: "all", scope: "all",
+               input: (map(.input) | add // 0), cached: (map(.cached) | add // 0), output: (map(.output) | add // 0),
+               total: (map(.total) | add // 0)} ];
 
 . as $raw
 | ($since | epoch) as $start
@@ -136,4 +130,4 @@ def token_rows($main; $sub; $since; $end):
    wall: ($end - $start),
    buckets: (if $measured then $buckets else $buckets + {model: null} end),
    unmeasured: (if $measured or $buckets.model == 0 then [] else [{bucket: "model", seconds: $buckets.model}] end),
-   tokens: token_rows($raw; $sub; $start; $end)}
+   tokens: token_rows($raw; $sub; $agy; $start; $end)}
