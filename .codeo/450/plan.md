@@ -22,6 +22,7 @@ Explored, not drafted. #402 (PR #449) is merged and closed, `origin/main` is `9c
 - (c) *no fixes*: this branch carries only the dossier and the release PR is cut from today's `main`; Q2-Q5 are then checked only.
 
 **Answer:**
+(a) fixes first: this branch's PR carries the fragment and documentation fixes and the dossier, then `release/v1.2.0` is cut from the merged `main`. (Engineer: "Go with all five picks (Q1: a, Q2: A + B, Q3: a, Q4: a, Q5: a)", 2026-12-16.)
 
 ### Q2 — Which documentation findings are fixed before the release?
 
@@ -43,6 +44,7 @@ Everything else the audit checked is consistent: the doctor counts in `docs/skil
 **My recommendation:** A + B.
 
 **Answer:**
+A + B: the three stale `docs/setting-up.md` statements, `codeo open` on the start-here pages and `docs/uninstalling.md`; group C is promised under `## Notes` for `/codeo:triage`. (Engineer: same words, 2026-12-16.)
 
 ### Q3 — What should the changelog's `Config schema:` line say?
 
@@ -53,6 +55,7 @@ Everything else the audit checked is consistent: the doctor counts in `docs/skil
 - (c) leave `unchanged` and say nothing about `prune.keep`.
 
 **Answer:**
+(a) delete the `Config schema: unchanged` line from the 24 fragments that carry it; `377.md` says `1 (adds the optional prune.keep key; a config without it is unchanged)`. (Engineer: same words, 2026-12-16.)
 
 ### Q4 — What should the `Shared state:` line say?
 
@@ -63,6 +66,7 @@ Everything else the audit checked is consistent: the doctor counts in `docs/skil
 - (c) leave as assembled.
 
 **Answer:**
+(a) delete the `Shared state: unchanged` lines; correct `377.md` and `416.md`. (Engineer: same words, 2026-12-16.)
 
 ### Q5 — What should the `Safe to bump mid-workflow:` line say?
 
@@ -72,6 +76,7 @@ Everything else the audit checked is consistent: the doctor counts in `docs/skil
 - (b) leave as assembled.
 
 **Answer:**
+(a) one identical generic clause in `336`, `368`, `371`, `387` and `382`, revision numbers dropped, the specific tails of `379`, `381` and `405` kept. (Engineer: same words, 2026-12-16.)
 
 ## Notes
 
