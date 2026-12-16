@@ -80,6 +80,17 @@ A + B: the three stale `docs/setting-up.md` statements, `codeo open` on the star
 
 ## Notes
 
+## Outcome
+
+- **Plan:** `docs/plans/2026-12-16-release-v1-2-0-450.md` (left unstaged for the engineer's review).
+- **Shape:** an executable plan under `docs/plans/`, in two parts (13 tasks); no standing reference doc.
+- **Decisions:** two pull requests, fixes first, then `release/v1.2.0` cut from the merged `main` (Q1 a); documentation groups A and B fixed, group C promised for `/codeo:triage` (Q2); `Config schema:` reads `1 (adds the optional prune.keep key; …)` with the 24 `unchanged` lines deleted (Q3 a); `Shared state:` lists only real entries, with the ledger `scan:<N>` row (#377) and host-record keys (#416) added (Q4 a); one identical `containers.sh --force` clause in five fragments and the specific steps of 379, 381 and 405 kept, each with a leading `yes`, revision numbers dropped (Q5 a). The engineer approved the draft with two notes, both written into Tasks 3 and 4: keep the leading `yes` on 379, 381 and 405, and put the `git-identity` line inside the `<details>` init transcript.
+- **Found while planning:** the rehearsal of `prepare v1.2.0` on `origin/main` passed `sha256sum -c`, but the full suite on it failed four assertions in `tests/host-launch.test.sh` (`t_serve_live_header_names_gh_and_sshd`, `t_readme_gives_one_answer_per_setup`), which read `changelog.d/335.md` and `334.md` that the release deletes; `publish`'s clean-clone suite would have refused. Task 7 fixes them; no question was needed (the changelog test's own "fragment is gone" pattern applies).
+- **Rejected:** fixes inside the release PR, a release with no fixes, rewriting all 24 `Config schema:` lines instead of deleting them, leaving the assembled header lines as they were.
+- **Documentation pages changed:** `docs/setting-up.md`, `docs/quickstart.md`, `docs/first-workflow.md`, `docs/uninstalling.md`. No wiki module.
+- **Intake questions resolved here:** none open at intake. The issue's note that this branch relates to `release/v1.2.0` (a worktree branch with no dossier) is settled by Q1.
+- **Evidence:** pins check exits 0; `prepare v1.2.0` on a scratch clone exits 0 and `SHA256SUMS` verifies; the suite there ended `failed: host-launch.test.sh` for the four assertions above and nothing else.
+
 ### Footprint
 
 ```
@@ -89,10 +100,7 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-16 — Q1-Q5 raised · cost: codeo 1.1.1 · 4m · fable-5-2 101k in + 1.5M cached / 10k out · sonnet-5-5 244k in + 4.6M cached / 22k out · time: model 3m53s · tools 0m12s · network 0m00s · engineer 0m00s · idle 0m00s · wall 4m05s · on linux-x86_64
+- 2026-12-16 — planned: docs/plans/2026-12-16-release-v1-2-0-450.md · cost: codeo 1.1.1 · 11m · fable-5-2 101k in + 1.5M cached / 10k out · sonnet-5-5 290k in + 7.9M cached / 52k out · time:model 7m17s · tools 0m46s · network 0m00s · engineer 2m30s · idle 0m00s · wall 10m33s · on linux-x86_64
