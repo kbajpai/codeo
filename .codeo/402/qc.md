@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 8 done: Copilot's four points are fixed and tested, CI is green on `macos` and five shards at `29b2003`, all seven criteria are met and nothing blocking is open. Shard 2's `cmd-mode.test.sh` race is not this change's and needs a re-run. Verdict: clear, forward to `/codeo:close`.
+Round 9 done: Copilot's `install.sh:385` finding is fixed and tested, CI is green on `macos` and every shard at `6230c66`, all seven criteria are met and nothing blocking is open. Verdict: clear, forward to `/codeo:close`.
 
 ## Questions
 
@@ -450,6 +450,50 @@ No blocking defect. Parser, placement, hint, tests and macOS portability checked
 
 **Verdict: clear — forward to `/codeo:close`.**
 
+### Round 9 — 2026-12-16
+
+(after implement.md round 9, `a6df4e5`, answering Copilot's comment r4948270088)
+
+Graded base: 7cfb06874ed63c9391a3b7e6c4aad523c7ea7bf2
+
+`sync-main.sh --abort-on-conflict` exit 0: `sync-main: the branch already contains origin/main`. `overlap.sh 402` printed nothing. `overlap.sh --outside 402` printed the same eight paths as round 8 (N1, unchanged: `plan.md` has no `### Round 2`, so not blocking).
+
+**Scope.** `scope.sh origin/main HEAD` exit 0: `suite.shell=true`; no `deploy=` line, no shared environment. `git diff origin/main...HEAD --stat`: 24 files changed, 2350 insertions, 95 deletions.
+
+**Build.** Suite `shell`, `build` is `true`: exit 0.
+
+**Tests (Linux, this container).** `bash tests/run.sh` (whole): exit 1, one failure, `review.test.sh`: `FAIL: run_repo_context_fails_closed_when_a_header_file_cannot_be_removed — exit: want [15] got [127]`, the same container-only case as rounds 4-8, identical on `origin/main`, not in this diff. Every other suite passed, `install` included.
+
+**CI on `6230c66`** (run 49842145265, `headSha` `6230c6642f53656c407a39460e15f1d431e4070b`, conclusion `success`): `containers`, `shellcheck`, all six shards, `macos` and `tests` `success`. `qc-verdict` fails on the live dossier, as it must until close archives it. The shard-2 `cmd-mode.test.sh` failure of round 8 (N2) did not recur on this head, which fits a timing race.
+
+#### Criteria
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | With `claude`: CLI, man page, completions and both plugins at one tag, verified against `SHA256SUMS` | met | `t_default_installs_cli_and_plugins`, `t_cli_version_matches_plugin_version`; and a listed file that cannot be fetched is now refused, not skipped (`t_cli_listed_optional_file_404_refused`) |
+| 2 | `--cli-only` succeeds without `claude` or `jq` | met | `t_cli_only_installs_without_claude_or_jq` |
+| 3 | No `claude`, plain run: one skip note | met | `t_default_without_claude_skips_plugins` |
+| 4 | `--plugin-only` writes nothing under `~/.local` | met | `t_plugin_only_writes_nothing_else` |
+| 5 | Sums mismatch or non-404 failure: non-zero, files unchanged | met | `t_cli_sums_mismatch_changes_nothing`, `t_cli_sums_other_failures_refuse`, `t_cli_listed_optional_file_404_refused` |
+| 6 | Re-run at the same version is a no-op, exit 0 | met | `t_cli_rerun_is_a_noop`, `t_default_rerun_is_a_noop` |
+| 7 | Docs use `install.sh`; `tests/install.test.sh` and `tests/run.sh` pass cleanly | met — `install.test.sh` passes here and in the `macos` job; the whole suite passes here except the container-only `review.test.sh` case above, and CI's `tests` check is green on this head | `docs/quickstart.md:64`, `docs/installing.md`; CI run 49842145265 |
+
+**Copilot's comment r4948270088** (a 404 for a file `SHA256SUMS` lists must be refused): fixed by `a6df4e5`. `install.sh` ~L388 dies with `<path> is listed in SHA256SUMS but could not be fetched: HTTP 404; nothing changed` when the sums are loaded and list the path, and skips with the note when they omit it or do not exist. The reviewer walked every combination (sums listing the path, sums not listing it, no sums, a non-404 failure, a required file that 404s) and confirmed the `cli_sums` keys are the repo paths `cli_paths` uses (`tools/release.sh` writes them without `./`), that the `${cli_sums[$f]-}` form is the one `cli_verify` already uses under `set -u`, and that no file can be installed or skipped unverified while sums exist. Mutation checks in a scratch worktree: removing the guard fails `t_cli_listed_optional_file_404_refused` (exit, message, `skipped` note and a written file, for each file); loosening it to `cli_have_sums -eq 0` fails `t_cli_old_release_skips_serve_and_pool`. Both tests use only `[[ ]]`, `rm -f` and `in_sed`, so they run under BSD tools, and the `macos` job passes them.
+
+**Documentation check.** The two changed sentences in `docs/installing.md` (~L68 and ~L152) are true against the code. No "now", "no longer" or issue number in the added lines. `--help` does not mention optional files, so it is not contradicted.
+
+#### Review (independent, opus; unlabelled, no agy cue)
+
+No blocking defect and no new finding. Set aside by the reviewer, all pre-existing or outside this diff: a stale helper left in `CODEO_HOME` when an older release skips an unlisted file; `codeo serve` fetching helpers from `main` (the codeo command's behaviour, the reason for the guard); the plugin half.
+
+**Findings that stand** (all non-blocking, none new this round): N1 (the files outside the plan's list, accepted at implement Q3), N2 (the `cmd-mode.test.sh` race in `codeo-container.sh:640`, Later work, not this change's), N3 (other pages still show a plain `install.sh --scope project`), N4 (the session-start comment's stated reason), N5 (`changelog.d/402.md` does not mention the launcher replacement), N6 (no guard against replacing another project's launcher; Later work in close.md), N7 (the round 8 send-back parenthesis), and the earlier J1-J5, L2, G4, G5, H3, F4/G6, F5, F6, F7, M1, M2.
+
+**Issues filed:** none.
+
+**Routing.** No blocking finding; all seven criteria are met; CI is green on this head on Linux and macOS apart from `qc-verdict`, which `/codeo:close` clears by archiving.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-15 — round 1: back to implement (F1-F3 blocking) · cost: codeo 1.1.1 · 33m · opus-5-5 346k in + 4.1M cached / 21k out · sonnet-5-5 249k in + 2.7M cached / 8k out · time: model 28m59s · tools 4m19s · network 0m00s · engineer 0m00s · idle 0m00s · wall 33m18s · on linux-x86_64
@@ -461,3 +505,4 @@ No blocking defect. Parser, placement, hint, tests and macOS portability checked
 - 2026-12-16 — round 6: back to implement (L1 blocking: t_cli_relative_codeo_home fails on macOS's symlinked TMPDIR) · cost: codeo 1.1.1 · 8m · opus-5-5 432k in + 5.9M cached / 29k out · time: model 1m03s · tools 6m49s · network 0m00s · engineer 0m00s · idle 0m00s · wall 7m52s · on macos-arm64
 - 2026-12-16 — round 7: clear, forward to close (CI green incl. macos at 7e6cfd3) · cost: codeo 1.1.1 · 4m · opus-5-5 420k in + 2.7M cached / 10k out · time: model 0m43s · tools 3m17s · network 0m00s · engineer 0m00s · idle 0m00s · wall 4m00s · on macos-arm64
 - 2026-12-16 — round 8: clear, forward to close; CI shard 2 red on an unrelated cmd-mode race, needs a re-run · cost: codeo 1.1.1 · 8m · opus-5-5 377k in + 5.3M cached / 22k out · sonnet-5-5 262k in + 1.1M cached / 7k out · time: model 6m02s · tools 1m36s · network 0m00s · engineer 0m00s · idle 0m00s · wall 7m38s · on macos-arm64
+- 2026-12-16 — round 9: clear, forward to close (CI green incl. macos at 6230c66) · cost: codeo 1.1.1 · 9m · opus-5-5 390k in + 1.7M cached / 8k out · sonnet-5-5 30k in + 1M cached / 602 out · time: model 7m07s · tools 2m06s · network 0m00s · engineer 0m00s · idle 0m00s · wall 9m13s · on macos-arm64
