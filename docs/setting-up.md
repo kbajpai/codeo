@@ -70,7 +70,7 @@ It checks that everything the workflow needs is in place and reports every failu
 | ruleset-claims | ✅ | no active branch ruleset blocks codeo-claim/** or codeo-live/** |
 | suites | ✅ | 0 suite(s), every build and test command resolves |
 | deps | ✅ | jq, git, bash 5.3.9(1)-release |
-| git-identity | ✅ | <name> <email> |
+| git-identity | ✅ | `Jane Doe <jane@example.com>` |
 | overlays | ✅ | none |
 | superpowers | ✅ | installed |
 
@@ -166,7 +166,7 @@ ok ruleset-tags: not checked, plugin.repo kbajpai/codeo is another repository
 ok ruleset-claims: no active branch ruleset blocks codeo-claim/** or codeo-live/**
 ok suites: 3 suite(s), every build and test command resolves
 ok deps: jq, git, bash 5.3.9(1)-release
-ok git-identity: <name> <email>
+ok git-identity: Jane Doe <jane@example.com>
 ok overlays: 11 section(s) in 8 file(s)
 ok superpowers: installed
 ok containers: managed scripts match the templates
