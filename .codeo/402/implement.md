@@ -123,6 +123,28 @@ QC round 3 sent back one blocking finding (H1) and four non-blocking ones for th
 
 **Build:** the `shell` suite's `build` is `true`; exit 0. `bash tests/install.test.sh` ran whole: `all cases passed`; `bash tests/run.sh script-help shellcheck readme quickstart pipefail-safe`: `all cases passed`. The full suites are `/codeo:qc`'s to run.
 
+### Round 5
+
+2026-12-16
+
+(send-back from close.md round 2)
+
+Pull request #449 conflicted with `main` in `tests/script-help.test.sh`. `sync-main.sh` merged `origin/main` (three commits: `7cfb068` #445, `1dd8383` #448, `1d0e5df` #447), exit 2 on that one file; resolved in `e9ddf2b`.
+
+- **`tests/script-help.test.sh`** — both sides edited the `tool_variables` table: this branch added `CODEO_HOME` to the `install.sh` row, `main` added a `scripts/meta.sh` row and left the `install.sh` row as it was. Kept both: `install.sh) CLAUDE_CONFIG_DIR CODEO_HOME` and `scripts/meta.sh) CODEO_HOST_RECORD …`. The `tool_read_variables` branch (`CLAUDE_CONFIG_DIR|CODEO_HOME`) merged without a conflict.
+
+`base-moved.sh 402` named three files QC graded that `main` has since changed; each re-checked against the plan:
+
+- `README.md` — `main` rewrote the `/codeo:meta` skills-table row (#448); this branch's install paragraph (two lines) is untouched and still names `install.sh`.
+- `.devcontainer/README.md` — `main` reworded the host-record paragraphs; this branch's install one-liner and the `install.sh` verification paragraph in the same file are intact.
+- `tests/script-help.test.sh` — the conflict above.
+
+No code change beyond the conflict. Also in this round's tree, from the pull request's CI: `3ae7c17` (macOS `wc -l` padding in `t_fixture_serves_a_release`, `==` to `-eq`), pushed before the send-back; QC round 4 did not grade it.
+
+**Documentation pages changed:** none.
+
+**Build:** the `shell` suite's `build` is `true`; exit 0. Checked the resolution with `bash tests/run.sh script-help readme install`: `all cases passed`. The full suites are `/codeo:qc`'s to run.
+
 ## Log
 
 - 2026-12-15 — Q1-Q2 raised · cost: codeo 1.1.1 · 1m · sonnet-5-5 18k in + 773k cached / 3k out · time: model 0m06s · tools 0m24s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m30s · on linux-x86_64
@@ -130,3 +152,4 @@ QC round 3 sent back one blocking finding (H1) and four non-blocking ones for th
 - 2026-12-15 — round 2: QC F1-F3 fixed (b0668c6) · cost: codeo 1.1.1 · 9m · sonnet-5-5 107k in + 3.1M cached / 13k out · time: model 8m39s · tools 0m14s · network 0m00s · engineer 0m00s · idle 0m00s · wall 8m53s · on linux-x86_64
 - 2026-12-15 — round 3: QC G1-G3 fixed (a9ed3f9) · cost: codeo 1.1.1 · 7m · sonnet-5-5 172k in + 5M cached / 12k out · time: model 3m34s · tools 3m39s · network 0m00s · engineer 0m00s · idle 0m00s · wall 7m13s · on linux-x86_64
 - 2026-12-15 — round 4: QC H1, H2, H4, H5 fixed (d1e2177) · cost: codeo 1.1.1 · 6m · sonnet-5-5 27k in + 5.5M cached / 8k out · time: model 1m56s · tools 4m14s · network 0m00s · engineer 0m00s · idle 0m00s · wall 6m10s · on linux-x86_64
+- 2026-12-16 — round 5: merged origin/main, resolved tests/script-help.test.sh (e9ddf2b) · cost: codeo 1.1.1 · 1m · sonnet-5-5 22k in + 1.2M cached / 2k out · time: model 0m18s · tools 0m37s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m55s · on macos-arm64
