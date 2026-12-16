@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Part 1 of the plan (Tasks 1-8) is built, reviewed and builds; round 2 answered `/codeo:qc` round 1 (F1 and F2 fixed); round 3 answered round 2 (F3, F4 and F5 fixed); round 4 answered round 3 (F6 to F9 fixed); round 5 answered round 4 (F10 and F11 fixed). Part 2 (Tasks 9-13: the release PR from `release/v1.2.0`, the merge, `publish`, the tag and Release proofs, the container rebuild) runs after this branch's pull request merges; `publish` and the tag push are the engineer's own actions.
+Part 1 of the plan (Tasks 1-8) is built, reviewed and builds; round 2 answered `/codeo:qc` round 1 (F1 and F2 fixed); round 3 answered round 2 (F3, F4 and F5 fixed); round 4 answered round 3 (F6 to F9 fixed); round 5 answered round 4 (F10 and F11 fixed); round 6 answered round 5 (F12 fixed). Part 2 (Tasks 9-13: the release PR from `release/v1.2.0`, the merge, `publish`, the tag and Release proofs, the container rebuild) runs after this branch's pull request merges; `publish` and the tag push are the engineer's own actions.
 
 ## Questions
 
@@ -87,6 +87,17 @@ Sync: `sync-main: the branch already contains origin/main`; `overlap.sh 450`: no
 - **Left as is:** the reviewer's optional wording point that `when none does` does not cover the two `unverified` cases where no host was asked (no `timeout` or `gtimeout` on `PATH`, no host service configured); the unusual case of two pool names on one address and port, where `serve remove` skips the remote `deauthorize`. The `405.md` seed-overlay note, the `every pool host` wording and the `tests/host-launch.test.sh` if/else nit stay for `/codeo:triage`.
 - **Documentation pages changed:** `docs/setting-up.md`. No environment work: no shared environment is configured.
 
+### Round 6 — 2026-12-16
+
+(send-back from qc.md round 5)
+
+Sync: `sync-main: the branch already contains origin/main`; `overlap.sh 450`: no output, exit 0. F12 was checked against `upd_resolve` in `templates/containers/.devcontainer/codeo` (an adopted project's `codeo update` downloads from the project's base branch), `docs/updating.md:128` and `docs/setting-up.md:97` before any edit, and it held.
+
+- **F12 (blocking) fixed:** the shared `Safe to bump mid-workflow:` line of `changelog.d/336.md`, `368.md`, `371.md`, `387.md` and `382.md` now reads, byte-identical in all five, `yes, with a step: run `bash <plugin>/scripts/containers.sh --force` to refresh the managed container files, then in a project that adopted codeo commit and push them to the base branch, then run `codeo update` on every host` (e4e0c40). It keeps the leading `yes, with a step:`, carries no semicolon, and keeps `<plugin>` inside backticks. On a scratch assembly the Safe line prints it once, `containers.sh --force` appears once on line 7, and `bash tests/changelog.test.sh` ends `all cases passed`.
+- **Build result:** the `shell` suite's build is `true` and exits 0. The diff is five files and one line each; I read it directly instead of dispatching a reviewer for a five-line identical edit.
+- **Left as is:** the non-blocking items QC round 5 routed to `/codeo:triage`: `377.md`'s Shared state does not say archived `.codeo/done/<N>/` dossiers may be pruned, the backticks around the git-identity example, the older version labels in the `docs/setting-up.md` transcript, the `405.md` seed-overlay note and the `tests/host-launch.test.sh` fallback nit.
+- **Documentation pages changed:** none. No environment work: no shared environment is configured.
+
 ## Log
 
 - 2026-12-16 — implemented: Tasks 1-8 of docs/plans/2026-12-16-release-v1-2-0-450.md · cost: codeo 1.1.1 · 24m · sonnet-5-5 430k in + 13M cached / 59k out · time: model 23m31s · tools 0m17s · network 0m00s · engineer 0m23s · idle 0m00s · wall 24m11s · on linux-x86_64
@@ -94,3 +105,4 @@ Sync: `sync-main: the branch already contains origin/main`; `overlap.sh 450`: no
 - 2026-12-16 — implemented round 3 (send-back from qc.md round 2): F3, F4, F5 · cost: codeo 1.1.1 · 2m · sonnet-5-5 123k in + 2.1M cached / 14k out · time: model 1m39s · tools 0m05s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m44s · on linux-x86_64
 - 2026-12-16 — implemented round 4 (send-back from qc.md round 3): F6, F7, F8, F9 · cost: codeo 1.1.1 · 2m · sonnet-5-5 128k in + 2.5M cached / 15k out · time: model 2m08s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m12s · on linux-x86_64
 - 2026-12-16 — implemented round 5 (send-back from qc.md round 4): F10, F11 · cost: codeo 1.1.1 · 2m · sonnet-5-5 124k in + 3.2M cached / 16k out · time: model 2m00s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m04s · on linux-x86_64
+- 2026-12-16 — implemented round 6 (send-back from qc.md round 5): F12 · cost: codeo 1.1.1 · 1m · sonnet-5-5 67k in + 1.5M cached / 5k out · time: model 0m37s · tools 0m05s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m42s · on linux-x86_64
