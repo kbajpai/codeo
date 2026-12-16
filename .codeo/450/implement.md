@@ -1,0 +1,41 @@
+# Issue #450 — implement
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/450 |
+| Branch | `chore/450-release-v1-2-0-once` |
+| Owner | kbajpai |
+| Updated | 2026-12-16 |
+
+## Where this stands
+
+Part 1 of the plan (Tasks 1-8) is built, reviewed and builds. Part 2 (Tasks 9-13: the release PR from `release/v1.2.0`, the merge, `publish`, the tag and Release proofs, the container rebuild) runs after this branch's pull request merges; `publish` and the tag push are the engineer's own actions.
+
+## Questions
+
+None.
+
+## Notes
+
+- 2026-12-16 — promised, not filed (Q2 pick; for `/codeo:triage`): `docs/setting-up.md` leaves `doctor.sh -h` out of its argument description; `.devcontainer/README.md` "Attach to the new container" does not point to `codeo open <N>`; `docs/skills-inventory.md:3` says "the nine skills" (a historical note).
+- 2026-12-16 — promised, not filed (reviewer minors, none blocking): `docs/setting-up.md` agy wording could add that an unverified sign-in reads `ok`; `docs/quickstart.md` clone-folder sentence may read as covering `codeo open home`; the `(#334)`/`(#335)` fallbacks in `tests/host-launch.test.sh` match anywhere in `CHANGELOG.md`; `changelog.d/416.md` `Shared state:` omits the `wifi=none` host-record value; the assembled `Safe to bump mid-workflow:` line repeats the `yes, with a step:` prefix (a tool artifact).
+
+## Outcome
+
+- **Built (Tasks 1-8, plan `docs/plans/2026-12-16-release-v1-2-0-450.md`):**
+  - Task 1: the `Config schema: unchanged` line is gone from 24 fragments; `changelog.d/377.md` says `Config schema: 1 (adds the optional prune.keep key; a config without it is unchanged)` (258a45a).
+  - Task 2: the `Shared state: unchanged` line is gone from 18 fragments; `377.md` names the triage-ledger `scan:<N>` rows and `416.md` the host record's `pool_role` and `pool_name` keys (2ba9efa). The read of `docs/dossier.md`, `docs/handoff.md` and `scripts/dossier-check.sh` since v1.1.1 found no other read-back convention.
+  - Task 3: one identical `containers.sh --force` and `codeo update` clause in `336`, `368`, `371`, `382`, `387`; `379`, `381` and `405` keep only their own step, each with a leading `yes`; the template revision numbers are dropped (afc521e). The assembled line names `containers.sh --force` once.
+  - Task 4: `docs/setting-up.md` says seven conditional checks (`host-service` added), describes `agy` as failing on an invalid `review.agy.*` setting, and carries the `git-identity` row in the table and inside the `<details>` init transcript, whose heading now says 30 lines (92460c9).
+  - Task 5: `codeo open` on `docs/quickstart.md`, `docs/setting-up.md` and `docs/first-workflow.md`, with the `devcontainer.json` seed note (4b8c35c).
+  - Task 6: `docs/uninstalling.md` says what `install.sh` leaves on the host (df41b17).
+  - Task 7: the two `tests/host-launch.test.sh` cases that read `changelog.d/335.md` and `334.md` fall back to `CHANGELOG.md` when the fragment is gone (787cd1d).
+  - Task 8: see the build result.
+- **Documentation pages changed:** `docs/setting-up.md`, `docs/quickstart.md`, `docs/first-workflow.md`, `docs/uninstalling.md`.
+- **Build result:** the configured `shell` suite's build is `true` and exits 0. Evidence beyond the build, for `/codeo:qc` to repeat: `bash tests/run.sh` on the branch ended `all cases passed`; in a scratch clone with `release/v1.2.0` prepared (`bash tools/release.sh prepare v1.2.0 --date 2026-12-16`, exit 0, `sha256sum -c SHA256SUMS` all `OK`, `changelog.d` emptied) the full suite also ended `all cases passed`, where before Task 7 it failed four assertions in `host-launch.test.sh`.
+- **Review:** every task's batch passed its task review with no Critical or Important finding, and the whole-branch review said ready to merge.
+- **Deviations from the plan:** (1) the plan's Task 2 proof expected `agy-runs.jsonl` in the assembled `Shared state:` line; `359.md` names the record file as "new record file under the git common directory" and the file name only in its bullet, which is true and sufficient, so `359.md` is unchanged. (2) `changelog.d/381.md` also lost its `serve.conf is unchanged` clause (8fc459d), which read as contradicting `382.md`'s `serve.conf gains role=…` in the assembled line. (3) The final whole-branch review ran on the subagent model (sonnet) rather than the most capable one, because the project rule forbids escalating subagent models. No environment work: no shared environment is configured.
+
+## Log
+
+- 2026-12-16 — implemented: Tasks 1-8 of docs/plans/2026-12-16-release-v1-2-0-450.md · cost: codeo 1.1.1 · 24m · sonnet-5-5 430k in + 13M cached / 59k out · time: model 23m31s · tools 0m17s · network 0m00s · engineer 0m23s · idle 0m00s · wall 24m11s · on linux-x86_64
