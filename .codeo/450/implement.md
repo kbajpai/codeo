@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Part 1 of the plan (Tasks 1-8) is built, reviewed and builds. Part 2 (Tasks 9-13: the release PR from `release/v1.2.0`, the merge, `publish`, the tag and Release proofs, the container rebuild) runs after this branch's pull request merges; `publish` and the tag push are the engineer's own actions.
+Part 1 of the plan (Tasks 1-8) is built, reviewed and builds; round 2 answered `/codeo:qc` round 1 (F1 and F2 fixed). Part 2 (Tasks 9-13: the release PR from `release/v1.2.0`, the merge, `publish`, the tag and Release proofs, the container rebuild) runs after this branch's pull request merges; `publish` and the tag push are the engineer's own actions.
 
 ## Questions
 
@@ -36,6 +36,19 @@ None.
 - **Review:** every task's batch passed its task review with no Critical or Important finding, and the whole-branch review said ready to merge.
 - **Deviations from the plan:** (1) the plan's Task 2 proof expected `agy-runs.jsonl` in the assembled `Shared state:` line; `359.md` names the record file as "new record file under the git common directory" and the file name only in its bullet, which is true and sufficient, so `359.md` is unchanged. (2) `changelog.d/381.md` also lost its `serve.conf is unchanged` clause (8fc459d), which read as contradicting `382.md`'s `serve.conf gains role=…` in the assembled line. (3) The final whole-branch review ran on the subagent model (sonnet) rather than the most capable one, because the project rule forbids escalating subagent models. No environment work: no shared environment is configured.
 
+### Round 2 — 2026-12-16
+
+(send-back from qc.md round 1)
+
+Sync: `sync-main: the branch already contains origin/main`; `overlap.sh 450`: no output, exit 0. Both findings were checked against the code before any edit (`scripts/clock.sh:133-155`, `docs/dossier.md:295`, `scripts/doctor.sh:13-14,1039`, `docs/troubleshooting.md:448`) and both held.
+
+- **F1 (blocking) fixed:** `changelog.d/359.md`'s `Shared state:` line now names the `agy <model>` groups a dossier Log line's cost part may carry, that init's context-map line may carry only those groups, that `clock.sh run` counts them for a line with no clock, and the `agyLines` count; a line or comment without them reads as before (317a8fc). On a scratch assembly the line contains `agyLines` once and still names `scan:<N>`, `pool_role`, `role=controller` and `docker-config/config.json`; `bash tests/changelog.test.sh` ends `all cases passed`.
+- **F2 (non-blocking) fixed:** `docs/setting-up.md` says the `agy` row is ✅ for `sign-in yes` or `sign-in no` and ⚠️ when the sign-in cannot be verified (4216040); `bash tests/readme.test.sh` and `bash tests/links.test.sh` end `all cases passed`.
+- **Build result:** the `shell` suite's build is `true` and exits 0. Task review of both commits: approved, no Critical or Important finding.
+- **Not changed:** the two items qc.md round 1 recorded as promises (the `405.md` seed-overlay note and the `every pool host` wording) stay under `## Notes` for `/codeo:triage`. A reviewer minor, left as is: `agyLines` appears only in `clock.sh run --json`, which the `359.md` line reads as "the clock comment".
+- **Documentation pages changed:** `docs/setting-up.md`. No environment work: no shared environment is configured.
+
 ## Log
 
 - 2026-12-16 — implemented: Tasks 1-8 of docs/plans/2026-12-16-release-v1-2-0-450.md · cost: codeo 1.1.1 · 24m · sonnet-5-5 430k in + 13M cached / 59k out · time: model 23m31s · tools 0m17s · network 0m00s · engineer 0m23s · idle 0m00s · wall 24m11s · on linux-x86_64
+- 2026-12-16 — implemented round 2 (send-back from qc.md round 1): F1, F2 · cost: codeo 1.1.1 · 2m · sonnet-5-5 117k in + 2.6M cached / 12k out · time: model 1m29s · tools 0m05s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m34s · on linux-x86_64
