@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# codeo-template: 2
+# codeo-template: 5
 # Prints a record of the host machine's facts (name, user, OS, CPUs, memory, LAN address, Wi-Fi)
 # for the launchers to store in the host's home directory. Bash 3.2 and macOS portable; reads
 # local commands and files only, never a network service, and never evals or sources anything.
 #
-#   codeo-host.sh capture --name <container> --image <image> --source host-command|sandbox
+#   codeo-host.sh capture --name <container> --image <image> --source host-command|sandbox|host
 #                         [--late] [--engine <text>]
 #
 # Prints the record on stdout and exits 0 whatever the host can or cannot tell. A fact it cannot
@@ -12,12 +12,13 @@
 # -h or --help prints the help on stdout (exit 0).
 # --late marks a record written after the container already existed (after_creation=yes).
 # --engine replaces the Docker lookup (the sandbox launcher passes `sbx <version>`).
-# Seams: CODEO_OS_RELEASE (default /etc/os-release), CODEO_MEMINFO (default /proc/meminfo).
+# Seams: CODEO_OS_RELEASE (default /etc/os-release), CODEO_MEMINFO (default /proc/meminfo), CODEO_SERVE_HOME / CODEO_HOME
+# (where serve.conf lives, default the codeo home directory), CODEO_SYS_NET (default /sys/class/net).
 set -uo pipefail
 
 usage() {
     {
-        echo 'usage: codeo-host.sh capture --name <container> --image <image> --source host-command|sandbox [--late] [--engine <text>]'
+        echo 'usage: codeo-host.sh capture --name <container> --image <image> --source host-command|sandbox|host [--late] [--engine <text>]'
         echo "Try 'codeo-host.sh --help' for more information."
     } >&2
     exit 2
@@ -30,7 +31,7 @@ NAME
   codeo-host.sh - print a record of the machine that runs the containers
 
 SYNOPSIS
-  codeo-host.sh capture --name <container> --image <image> --source host-command|sandbox
+  codeo-host.sh capture --name <container> --image <image> --source host-command|sandbox|host
                 [--late] [--engine <text>]
 
 DESCRIPTION
@@ -48,9 +49,10 @@ DESCRIPTION
   An option value that is -h or --help is not taken as a value: it prints this help.
 
 OPTIONS
-  --name <container>   the name of the container or sandbox the record belongs to (required)
-  --image <image>      the image it runs (required)
-  --source <source>    who asks: host-command or sandbox (required)
+  --name <container>   the name of the container or sandbox the record belongs to (required, unless --source host)
+  --image <image>      the image it runs (required, unless --source host)
+  --source <source>    who asks: host-command, sandbox or host (required); host prints a live record
+                       with no container or image, so --name and --image are optional and --late is refused
   --late               mark a record written after the container already existed (after_creation=yes)
   --engine <text>      the container engine to record, instead of asking Docker (the sandbox launcher
                        passes sbx and its version)
@@ -64,6 +66,10 @@ EXIT STATUS
 ENVIRONMENT
   CODEO_OS_RELEASE  the file read for the OS name (default /etc/os-release)
   CODEO_MEMINFO     the file read for the memory size (default /proc/meminfo)
+  CODEO_SERVE_HOME  the directory holding serve.conf, read for pool_role and pool_name (default CODEO_HOME, else the codeo home directory)
+  CODEO_HOME        the same directory when CODEO_SERVE_HOME is not set
+  CODEO_SYS_NET     the directory listing the network interfaces (default /sys/class/net); a Linux host with an
+                    interface other than lo and none wireless records wifi=none
 
 EXAMPLES
   codeo-host.sh capture --name issue-42 --image app-image --source host-command
@@ -167,6 +173,34 @@ fact_name() {
     if is_macos; then probe scutil --get ComputerName; fi
     [[ -n $val ]] || probe hostname
     emit host_name
+}
+
+# fact_pool: pool_role (controller, worker or none) and pool_name (the serve name, unnamed when a role has none, none exactly
+# when pool_role is none). A copy of machine_role in codeo-pool.sh, written for bash 3.2 and standing alone: keep it in step
+# with codeo-pool.sh. serve.conf is read with a line loop (never sourced), a trailing CR dropped, under CODEO_SERVE_HOME,
+# else CODEO_HOME, else $HOME/codeo. First match wins: role= controller or worker (any other value ignored); kind=installed
+# or a serve.known_hosts file is a controller; name=local is a controller; any other name= is a worker; else none.
+fact_pool() {
+    local home=${CODEO_SERVE_HOME:-${CODEO_HOME:-${HOME:-}/codeo}} conf key value role= kind= name= prole=none pname=none
+    conf=$home/serve.conf
+    if [[ -r $conf && -f $conf ]]; then
+        while IFS='=' read -r key value || [[ -n $key ]]; do
+            key=${key//$'\r'/}
+            value=$(clean "$value")
+            case $key in
+                role) if [[ -z $role && ( $value == controller || $value == worker ) ]]; then role=$value; fi ;;
+                kind) [[ -n $kind ]] || kind=$value ;;
+                name) [[ -n $name ]] || name=$value ;;
+            esac
+        done <"$conf"
+        if [[ -n $role ]]; then prole=$role
+        elif [[ $kind == installed || -e $home/serve.known_hosts ]]; then prole=controller
+        elif [[ $name == local ]]; then prole=controller
+        elif [[ -n $name ]]; then prole=worker
+        fi
+        if [[ $prole != none ]]; then pname=${name:-unnamed}; fi
+    fi
+    printf 'pool_role=%s\npool_name=%s\n' "$prole" "$pname"
 }
 
 fact_user() { probe id -un; emit host_user; }
@@ -400,6 +434,21 @@ mac_wifi_device() {
     val=$dev
 }
 
+# wired_only: succeed when CODEO_SYS_NET (default /sys/class/net) lists at least one interface that is not lo
+# and none of them is wireless (a wireless or phy80211 subdirectory); a missing directory is no evidence.
+# fact_wifi skips it on WSL, where the interfaces are the VM's virtual ones and say nothing about the host's Wi-Fi.
+wired_only() {
+    local d i seen=
+    d=${CODEO_SYS_NET:-/sys/class/net}
+    for i in "$d"/*; do
+        [[ -e $i ]] || continue
+        [[ ${i##*/} == lo ]] && continue
+        [[ -d $i/wireless || -d $i/phy80211 ]] && return 1
+        seen=1
+    done
+    [[ -n $seen ]]
+}
+
 fact_wifi() {
     local line dev out rest
     if is_macos; then
@@ -419,6 +468,8 @@ fact_wifi() {
             done <<<"$out"
             [[ -n $val ]] || miss=$wifi_withheld
         fi
+    elif [[ -z ${WSL_DISTRO_NAME:-} ]] && wired_only; then
+        val=none
     else
         local have_iw= have_nm=
         command -v iwgetid >/dev/null 2>&1 && have_iw=1
@@ -453,8 +504,7 @@ capture() {
             *) usage ;;
         esac
     done
-    [[ -n $got_name && -n $got_image ]] || usage
-    case $source in host-command|sandbox) ;; *) usage ;; esac
+    case $source in host-command|sandbox) [[ -n $got_name && -n $got_image ]] || usage ;; host) [[ -z $late ]] || usage ;; *) usage ;; esac
     [[ -n $have_engine ]] || engine=
 
     local now
@@ -465,9 +515,10 @@ capture() {
     printf 'source=%s\n' "$source"
     [[ -z $late ]] || echo 'after_creation=yes'
     name=$(clean "$name"); image=$(clean "$image")
-    printf 'container=%s\n' "${name:-unknown: not given}"
-    printf 'image=%s\n' "${image:-unknown: not given}"
+    if [[ $source != host || -n $got_name ]]; then printf 'container=%s\n' "${name:-unknown: not given}"; fi
+    if [[ $source != host || -n $got_image ]]; then printf 'image=%s\n' "${image:-unknown: not given}"; fi
     fact_name
+    fact_pool
     fact_user
     fact_os
     fact_arch

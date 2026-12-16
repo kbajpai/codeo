@@ -935,10 +935,10 @@ start_writes_a_dev_container_record_when_none_exists() {
     grep -qxF 'container=unknown: not known inside the container (clone folder codeo-home)' "$rec" || fail "container is not unknown with the clone folder: $(grep '^container=' "$rec")"
     grep -qxF 'image=unknown: not known inside the container' "$rec" || fail "image line is wrong"
     ! grep -q '^after_creation' "$rec" || fail "after_creation was written"
-    for key in host_name host_user host_os host_arch host_cpus host_memory engine lan_ip wifi; do
+    for key in host_name pool_role pool_name host_user host_os host_arch host_cpus host_memory engine lan_ip wifi; do
         grep -qxF "$key=$dc_reason" "$rec" || fail "$key is not unknown with the reason"
     done
-    want='captured source container image host_name host_user host_os host_arch host_cpus host_memory engine lan_ip wifi'
+    want='captured source container image host_name pool_role pool_name host_user host_os host_arch host_cpus host_memory engine lan_ip wifi'
     got=$(grep -v '^#' "$rec" | cut -d= -f1 | tr '\n' ' ')
     [[ $got == "$want " ]] || fail "key order is wrong: $got"
     [[ $(stat -c %a "$rec") == 600 ]] || fail "the record is not mode 600"
