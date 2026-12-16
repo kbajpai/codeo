@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Explored, not drafted. #402 (PR #449) is merged and closed, `origin/main` is `9c30fbf`, no other workflow is in flight, and `bash tools/pins.sh check` passes (nothing to refresh). A rehearsal of `release.sh prepare v1.2.0` on a scratch clone of `origin/main` exits 0 and writes the files the checklist lists, with `SHA256SUMS` verifying; its full-suite result is recorded when this plan is drafted. Five questions are open: how this branch relates to `release/v1.2.0` (Q1), which documentation findings are fixed (Q2), and what the three changelog header lines should say (Q3-Q5). The plan is not drafted past them.
+Planned and approved. All five questions answered, no overlap with any other workflow, no exclusive resource. Next: review and commit `docs/plans/2026-12-16-release-v1-2-0-450.md`, then `/codeo:implement`.
 
 ## Questions
 
@@ -79,6 +79,15 @@ A + B: the three stale `docs/setting-up.md` statements, `codeo open` on the star
 (a) one identical generic clause in `336`, `368`, `371`, `387` and `382`, revision numbers dropped, the specific tails of `379`, `381` and `405` kept. (Engineer: same words, 2026-12-16.)
 
 ## Notes
+
+### Footprint
+
+```
+files:      changelog.d/334.md, changelog.d/336.md, changelog.d/359.md, changelog.d/364.md, changelog.d/365.md, changelog.d/366.md, changelog.d/368.md, changelog.d/371.md, changelog.d/372.md, changelog.d/373.md, changelog.d/377.md, changelog.d/379.md, changelog.d/381.md, changelog.d/382.md, changelog.d/387.md, changelog.d/402.md, changelog.d/405.md, changelog.d/408.md, changelog.d/409.md, changelog.d/416.md, changelog.d/417.md, changelog.d/420.md, changelog.d/427.md, changelog.d/439.md, docs/setting-up.md, docs/quickstart.md, docs/first-workflow.md, docs/uninstalling.md, tests/host-launch.test.sh, docs/plans/2026-12-16-release-v1-2-0-450.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
 
 ## Outcome
 
