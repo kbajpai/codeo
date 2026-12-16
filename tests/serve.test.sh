@@ -625,7 +625,10 @@ t_install_records_path_and_docker_host() {
 t_install_macos_writes_a_credential_free_docker_config() {
     inst_reset
     echo Darwin >"$SERVE_CTL/uname"
-    inst install
+    # An empty home and host root, so the config lists no plugin directory whatever the machine running the test has.
+    rm -rf "$scratch/nohome" "$scratch/noroot"; mkdir -p "$scratch/nohome" "$scratch/noroot"
+    HOME="$scratch/nohome" CODEO_HOST_ROOT="$scratch/noroot" inst install
+    rm -f "$SERVE_CTL/uname"
     local conf="$scratch/ihome/serve.conf"
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
     grep -qx "docker_config=$scratch/ihome/docker-config" "$conf" || fail "no docker_config: $(<"$conf")"
