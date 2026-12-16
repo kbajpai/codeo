@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 1 graded the branch at `26fa1f0` and sends it back to `/codeo:implement`: one blocking finding (F1, the `Shared state:` line of `changelog.d/359.md` omits a Log-line convention that `scripts/clock.sh run` reads back) and one cheap non-blocking documentation fix (F2) to make in the same round. The build and the whole suite pass. Criteria 3 and 5-8 belong to the release pull request and to `publish`, which come after the merge.
+Round 2 graded the branch at `b7cdaf8`: round 1's F1 and F2 are fixed, the build and the whole suite pass, and one blocking finding remains (F3, `changelog.d/381.md` tells Mac workers to run `codeo serve install`, which a worker refuses) with two cheap documentation fixes (F4, F5) for the same round. Round 1 graded the branch at `26fa1f0` and sent it back to `/codeo:implement`: one blocking finding (F1, the `Shared state:` line of `changelog.d/359.md` omits a Log-line convention that `scripts/clock.sh run` reads back) and one cheap non-blocking documentation fix (F2) to make in the same round. The build and the whole suite pass. Criteria 3 and 5-8 belong to the release pull request and to `publish`, which come after the merge.
 
 ## Questions
 
@@ -61,6 +61,49 @@ The independent review ran on `opus` (the config's `models.reviewer`), given the
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 2 — 2026-12-16
+
+Graded base: 9c30fbf5a2b9c96ca54974d2e3945af4f67bb971
+
+Sync: `sync-main: the branch already contains origin/main` (exit 0, no `Behind:` line). `overlap.sh 450` and `overlap.sh --outside 450`: no output, exit 0.
+
+**Scope.** `git diff origin/main...HEAD --shortstat`: 34 files changed, 509 insertions(+), 62 deletions(-). `scope.sh origin/main HEAD`: `suite.shell=true`.
+
+**Build.** The `shell` suite's build is `true`; it exited 0.
+
+**Suite.** `bash tests/run.sh` on HEAD `b7cdaf8`: `all cases passed`, `suite exit=0`. `bash tools/pins.sh check`: exit 0. `gh issue view 402`: `CLOSED`. `git ls-remote --tags origin v1.2.0`: no output.
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| #402 (PR #449) is merged and closed before the release pull request opens | met — #402 `CLOSED` (PR #449 merged, round 1 evidence unchanged) | `gh issue view 402` |
+| `bash tools/pins.sh check` passes | met — exit 0 | `bash tools/pins.sh check` |
+| The `release/v1.2.0` pull request is merged: versions, `plugin.ref`, changelog section, fragments removed, `SHA256SUMS` | not yet checkable — plan Task 9; the assembled section is what F3 concerns | `tools/changelog.sh assemble v1.2.0 2026-12-16` on a copy (reviewer) |
+| `README.md` and `docs/` match what v1.2.0 does | not met — F4 (`docs/uninstalling.md:55`) says less than the code does; round 1's F2 is fixed | reviewer, each finding checked here against the file |
+| `bash tools/release.sh publish v1.2.0` completes | not yet checkable — the engineer's, after the merge (plan Task 11); the suite passes on this tree and, per the reviewer, `tests/host-launch.test.sh` passes on an assembled tree | — |
+| `git ls-remote --tags origin` lists `v1.2.0` at the release commit | not yet checkable — no tag yet (plan Task 12) | — |
+| `gh release view v1.2.0` shows the release built from the changelog section, with `SHA256SUMS` | not yet checkable — no release yet (plan Task 12) | — |
+| After a rebuild the installed codeo command and plugin report `1.2.0` | not yet checkable — after the release (plan Task 13) | — |
+
+**Documentation check.** Round 1's F2 fix is in (`docs/setting-up.md` says ✅ for `sign-in yes` or `sign-in no`, ⚠️ when it cannot be verified, matching `scripts/doctor.sh:1039`). The `codeo open` sentences match `cmd_open`. One sentence says less than the code does (F4), one hand-edit instruction is wider than its need (F5).
+
+**Findings:**
+
+- F1 (blocking in round 1) — fixed by 317a8fc: `changelog.d/359.md` now names the agy Log-line groups, `clock.sh run` counting them and `agyLines`. F2 (non-blocking in round 1) — fixed by 4216040.
+- **F3 — blocking — `/codeo:implement`'s.** `changelog.d/381.md:2`: the bump step `run codeo serve install on every Mac pool host after codeo update` is false for an enrolled worker. `templates/containers/.devcontainer/codeo-serve.sh:877` makes `cmd_install` refuse on a worker with a name (`this host is a worker (<name>) of another controller's pool: run codeo serve remove <name> on that controller, or codeo serve uninstall here, before codeo serve install`), and `serve check` gives the worker's real fix (`codeo-serve.sh:1226`: `codeo serve uninstall` here, then `codeo serve remove <name>` and `codeo serve add` on the controller); `codeo-pool.sh:402` makes `add` refuse a name already in the pool. The plan kept the step as written and named no wording, so the fix needs no plan change. Fix: say what a Mac controller runs and what each Mac worker runs, in one clause beginning `yes, with a step:`.
+- **F4 — non-blocking — `/codeo:implement`'s.** `docs/uninstalling.md:55`: `the six scripts install.sh writes there (a project's own command keeps its scripts and sandbox clones in ~/<codename> instead)` reads as if codeo's own command keeps only six scripts in `~/codeo`; `templates/containers/.devcontainer/codeo:169` shows `CODEO_HOME` also holds the sandbox clones, and `:181` `serve.conf` and `pool.conf`. Fix: say `${CODEO_HOME:-~/codeo}` holds the six scripts and the command's sandbox clones (`~/<codename>` for a project's own command).
+- **F5 — non-blocking — `/codeo:implement`'s.** `docs/quickstart.md:146` tells every reader to add `Google.google-antigravity` to a project's `devcontainer.json` by hand, but `.devcontainer/devcontainer.json:21` and the seed `templates/containers/.devcontainer/devcontainer.json:21` already list it; only a `devcontainer.json` written before this release needs the edit. Fix: narrow the sentence to such a project.
+- Nit (not blocking, no route): `tests/host-launch.test.sh:616-620` and `:715-719` hand-write an if/else where `CONTRIBUTING.md:75` prefers `bash tools/changelog.sh cat`; it works on both trees.
+- Noted again, unchanged under `## Notes`: the `405.md` seed-overlay note and the `every pool host` wording (the reviewer reads it the same way, suggesting `every host that runs codeo, each pool host included`).
+
+Declined to judge (the reviewer's list, adopted): criteria 1-3 and 5-8 as engineer steps after this branch; `docs/release-checklist.md` and `tools/release.sh`; the next `assemble` needing a `Config schema:` fragment (documented in `CONTRIBUTING.md:77`); not listing seed-overlay changes as a bump step; fragment bullet wording beyond the header lines; `.codeo/450/` and `docs/plans/`; pages this diff did not touch beyond a spot check.
+
+#### Review
+
+The independent review ran on `opus`, given the criteria verbatim and a one-line description. It assembled the changelog on a copy (exit 0, every fragment parsing), checked every new `Shared state:` clause against the code (359, 377, 381, 382, 416 true), and found no other test that reads a fragment a release commit lacks. Its verdict was "With fixes": F3 Important, F4 and F5 minor.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-16 — qc round 1: back to implement (F1 blocking) · cost: codeo 1.1.1 · 10m · opus-5-5 400k in + 5.1M cached / 22k out · sonnet-5-5 43k in + 1.4M cached / 8k out · time: model 6m12s · tools 4m10s · network 0m00s · engineer 0m00s · idle 0m00s · wall 10m22s · on linux-x86_64
+- 2026-12-16 — qc round 2: back to implement (F3 blocking) · cost: codeo 1.1.1 · 9m · opus-5-5 496k in + 5.7M cached / 23k out · sonnet-5-5 164k in + 1.3M cached / 6k out · time: model 8m48s · tools 0m08s · network 0m00s · engineer 0m00s · idle 0m00s · wall 8m56s · on linux-x86_64
