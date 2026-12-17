@@ -195,6 +195,17 @@ if grep -qF 'Only the stops that do no work' "$root/docs/clock.md"; then
     fail "docs/clock.md: still says only the stops that do no work are without a clock"
 fi
 
+# The settings section of the clock page, and the pages that point at it.
+grep -qF '## The settings' "$clockdoc" || fail "docs/clock.md: no 'The settings' section"
+grep -qF '| [The settings](#the-settings) |' "$clockdoc" || fail "docs/clock.md: Contents has no row for The settings"
+grep -qF 'clock.comment: "off"' "$clockdoc" || fail "docs/clock.md: does not say what clock.comment: \"off\" does"
+grep -qF 'compare' <(grep -F -A3 'clock.comment: "off"' "$clockdoc") || fail "docs/clock.md: clock.comment off is not tied to compare"
+grep -qF -- '--file' <(grep -F -A3 'clock.comment: "off"' "$clockdoc") || fail "docs/clock.md: clock.comment off is not tied to compare without --file"
+grep -qF 'Tokens by model' "$clockdoc" || fail "docs/clock.md: no Tokens by model block"
+grep -qF -- '--force' "$clockdoc" || fail "docs/clock.md: --force is not documented"
+grep -qF 'clock.chat' "$root/docs/handoff.md" || fail "docs/handoff.md: the clock tables bullet does not name clock.chat"
+grep -qF 'clock.chat' "$root/docs/first-workflow.md" || fail "docs/first-workflow.md: the clock sentence does not name clock.chat"
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1
