@@ -3291,6 +3291,20 @@ home_exec() {
     fi
 }
 
+# home_sync_entry: once per go or done, after home_pick, bring the home checkout up to date with its base branch.
+# Container: codeo-container.sh sync home. Clone: its home-sync.sh, or one notice when this clone predates it
+# (silent when CODEO_HOME_SYNC is off). Everything goes to stderr; it never fails and never stops the command.
+home_sync_entry() {
+    if [[ "$hm_mode" == container ]]; then
+        (ensure_home && cd "$(home_dir)" && bash codeo-container.sh sync home </dev/null) >&2 || true
+    elif [[ -f "$hm_clone/.devcontainer/scripts/home-sync.sh" ]]; then
+        (cd "$hm_clone" && bash "$hm_clone/.devcontainer/scripts/home-sync.sh" </dev/null) >&2 || true
+    elif [[ "${CODEO_HOME_SYNC:-}" != off ]]; then
+        echo "home: not synced: this clone has no .devcontainer/scripts/home-sync.sh; run git pull in it once" >&2
+    fi
+    return 0
+}
+
 # home_root: print the installed plugin root, as the home's codeo-root.sh finds it; dies with its message.
 home_root() {
     local out errf msg rc=0
@@ -3400,6 +3414,7 @@ cmd_go() {
     need_not_worker go
     keychain_check
     home_pick || go_fail home "${hm_err}"
+    home_sync_entry
     errf=$(mktemp) || go_fail home "could not create a temporary file"
     root=$(home_root 2>"$errf") || {
         out=$(<"$errf")
@@ -3535,6 +3550,7 @@ cmd_done() {
     need_not_worker "done"
     keychain_check
     home_pick || die "done: ${hm_err}"
+    home_sync_entry
     root=$(home_root)
     [[ "$hm_mode" == container ]] || fetch=(git -C "$hm_clone" fetch -q origin)
     home_exec "${fetch[@]}" >/dev/null 2>&1 || die "done: could not fetch in ${hm_clone:-the home container}; nothing removed"
