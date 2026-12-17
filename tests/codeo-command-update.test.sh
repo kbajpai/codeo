@@ -582,7 +582,150 @@ t_update_help_scopes_releases_to_codeos_own_repository() {
     [[ "$cm_out" == *"missing or differing completion"* || "$cm_out" == *"Would install"* ]] || fail "no missing-or-differing completion in the help"
 }
 
+t_public_downloads_unchanged() {
+    update_setup "$current"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    local n
+    n=$(grep -c "^curl --connect-timeout 10 --max-time 60 -sSL -o .*SHA256SUMS -w %{http_code} https://raw.githubusercontent.com/kbajpai/codeo/v1.0.14/SHA256SUMS\$" "$cm_dir/calls" || true)
+    [[ "$n" -eq 1 ]] || fail "the SHA256SUMS call changed: $(cat "$cm_dir/calls")"
+    n=$(grep -c "^curl --connect-timeout 10 --max-time 60 -fsSL -o .* https://raw.githubusercontent.com/kbajpai/codeo/v1.0.14/" "$cm_dir/calls" || true)
+    [[ "$n" -eq 8 ]] || fail "want eight public file calls, got $n: $(cat "$cm_dir/calls")"
+    ! grep -q ' -K \|api.github.com' "$cm_dir/calls" || fail "an authenticated call without a token"
+    [[ ! -e "$cm_dir/curl-stdin" ]] || fail "curl was given a config without a token"
+}
+
+t_update_private_fetches_through_the_api() {
+    update_setup "$current"
+    GH_TOKEN=tok_secret123 cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    local f
+    for f in SHA256SUMS .devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo .devcontainer/codeo.1; do
+        grep -q " -K - .* https://api.github.com/repos/kbajpai/codeo/contents/$f?ref=v1.0.14\$" "$cm_dir/calls" || fail "no API fetch of $f: $(cat "$cm_dir/calls")"
+    done
+    ! grep -q 'raw.githubusercontent.com' "$cm_dir/calls" || fail "a raw URL was used with a token"
+    ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "the token leaked into calls, stdout or stderr"
+    grep -q 'Authorization: Bearer tok_secret123' "$cm_dir/curl-stdin" || fail "the config did not reach curl on stdin"
+    grep -q 'new codeo-container.sh' "$cm_home/codeo-container.sh" || fail "container script not replaced"
+}
+
+t_update_private_sums_404_refuses() {
+    update_setup "$current"
+    echo 404 >"$cm_dir/status_SHA256SUMS"
+    local before
+    before=$(update_snapshot)
+    GH_TOKEN=tok_secret123 cm_run update
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
+    [[ "$cm_err" == *"SHA256SUMS"*"404"*"nothing changed"* ]] || fail "stderr: $cm_err"
+    [[ "$cm_err" == *"set CODEO_NO_GH_AUTH=1 to use the public URL"* ]] || fail "the refusal does not name the opt-out: $cm_err"
+    [[ "$(update_snapshot)" == "$before" ]] || fail "something changed"
+    [[ "$(grep -c '^curl ' "$cm_dir/calls")" -eq 1 ]] || fail "files were fetched after the refusal: $(cat "$cm_dir/calls")"
+    ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "the token leaked"
+}
+
+t_update_no_gh_auth_goes_on_without_sums() {
+    update_setup "$current"
+    echo 404 >"$cm_dir/status_SHA256SUMS"
+    GH_TOKEN=tok_secret123 GITHUB_TOKEN=tok_other456 STUB_GH_TOKEN=tok_gh789 CODEO_NO_GH_AUTH=1 cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ "$cm_err" == *"this release publishes no SHA256SUMS; the downloads were not verified"* ]] || fail "stderr: $cm_err"
+    ! grep -q ' -K \|api.github.com' "$cm_dir/calls" || fail "an authenticated call: $(cat "$cm_dir/calls")"
+    [[ ! -e "$cm_dir/curl-stdin" ]] || fail "curl was given a config"
+    [[ ! -e "$cm_dir/gh_calls" ]] || ! grep -q 'auth token' "$cm_dir/gh_calls" || fail "gh auth token was called"
+    grep -q 'new codeo-container.sh' "$cm_home/codeo-container.sh" || fail "container script not replaced"
+}
+
+# update_files: the file names update downloads, as the curl stub sees them (the last URL segment).
+update_files="SHA256SUMS codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo-serve.sh codeo-pool.sh codeo codeo.1"
+
+t_update_private_rejected_token_retries_public() {
+    local f code
+    for code in 401 403; do
+        update_setup "$current"
+        for f in $update_files; do echo "$code" >"$cm_dir/api_status_$f"; done
+        GH_TOKEN=tok_secret123 cm_run update
+        [[ "$cm_status" -eq 0 ]] || { fail "$code: exit $cm_status: $cm_err"; continue; }
+        [[ "$(grep -c 'api.github.com' "$cm_dir/calls")" -eq 9 ]] || fail "$code: want nine API attempts: $(cat "$cm_dir/calls")"
+        [[ "$(grep -c "^curl .* https://raw.githubusercontent.com/kbajpai/codeo/v1.0.14/" "$cm_dir/calls")" -eq 9 ]] || fail "$code: want nine public retries: $(cat "$cm_dir/calls")"
+        [[ "$(grep 'raw.githubusercontent.com' "$cm_dir/calls" || true)" != *' -K '* ]] || fail "$code: a public retry carried the config"
+        ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "$code: the token leaked"
+        grep -q 'new codeo-container.sh' "$cm_home/codeo-container.sh" || fail "$code: container script not replaced"
+        [[ "$cm_err" != *"not verified"* ]] || fail "$code: the downloads were called unverified: $cm_err"
+    done
+}
+
+t_update_private_rejected_file_then_raw_404_fails() {
+    update_setup "$current"
+    echo 403 >"$cm_dir/api_status_codeo-pool.sh"
+    echo 404 >"$cm_dir/raw_status_codeo-pool.sh"
+    local before
+    before=$(update_snapshot)
+    GH_TOKEN=tok_secret123 cm_run update
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
+    [[ "$cm_err" == "codeo: could not download https://api.github.com/repos/kbajpai/codeo/contents/.devcontainer/codeo-pool.sh?ref=v1.0.14: HTTP 403 (check GH_TOKEN, GITHUB_TOKEN or gh auth login); nothing changed" ]] || fail "stderr: $cm_err"
+    [[ "$(update_snapshot)" == "$before" ]] || fail "something changed"
+    ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "the token leaked"
+}
+
+t_update_private_sums_rejected_then_raw_404_fails() {
+    update_setup "$current"
+    echo 401 >"$cm_dir/api_status_SHA256SUMS"
+    echo 404 >"$cm_dir/raw_status_SHA256SUMS"
+    local before
+    before=$(update_snapshot)
+    GH_TOKEN=tok_secret123 cm_run update
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
+    [[ "$cm_err" == *"could not fetch SHA256SUMS: HTTP 401 (check GH_TOKEN, GITHUB_TOKEN or gh auth login); nothing changed"* ]] || fail "stderr: $cm_err"
+    [[ "$cm_err" != *"not verified"* ]] || fail "read as unverified: $cm_err"
+    [[ "$(update_snapshot)" == "$before" ]] || fail "something changed"
+    [[ "$(grep -c '^curl ' "$cm_dir/calls")" -eq 2 ]] || fail "want the API attempt and one retry only: $(cat "$cm_dir/calls")"
+}
+
+t_update_private_sums_rejected_then_raw_200_verifies() {
+    update_setup "$current"
+    echo 401 >"$cm_dir/api_status_SHA256SUMS"
+    GH_TOKEN=tok_secret123 cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ "$cm_err" != *"not verified"* ]] || fail "the downloads were called unverified: $cm_err"
+    grep -q "^curl .* https://raw.githubusercontent.com/kbajpai/codeo/v1.0.14/SHA256SUMS\$" "$cm_dir/calls" || fail "no public sums retry: $(cat "$cm_dir/calls")"
+    [[ "$(grep 'raw.githubusercontent.com' "$cm_dir/calls" || true)" != *' -K '* ]] || fail "a public retry carried the config"
+}
+
+t_update_raw_url_never_gets_the_token() {
+    update_setup "$current"
+    GH_TOKEN=tok_secret123 CODEO_RAW_URL=https://example.test/x/ cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    ! grep -q ' -K \|api.github.com' "$cm_dir/calls" || fail "an authenticated call under CODEO_RAW_URL: $(cat "$cm_dir/calls")"
+    [[ ! -e "$cm_dir/curl-stdin" ]] || fail "curl was given the config under CODEO_RAW_URL"
+    ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "the token leaked"
+    [[ "$cm_err" == *"downloads were not verified"* ]] || fail "no unverified note: $cm_err"
+}
+
+t_update_ls_remote_uses_scoped_helper() {
+    update_setup "$current"
+    GH_TOKEN=tok_secret123 cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    local line
+    line=$(grep '^ls-remote ' "$cm_dir/git-env" | head -1) || true
+    [[ -n "$line" ]] || fail "no ls-remote recorded: $(cat "$cm_dir/git-env")"
+    [[ "$line" == *'GH_TOKEN=tok_secret123'* ]] || fail "the token did not reach git: $line"
+    [[ "$line" == *'GIT_CONFIG_COUNT=2'* && "$line" == *'GIT_CONFIG_KEY_0=credential.https://github.com.helper'* && "$line" == *'GIT_CONFIG_VALUE_0= '* ]] || fail "no scoped helper reset: $line"
+    [[ "$line" == *'GIT_CONFIG_VALUE_1=!gh auth git-credential'* ]] || fail "no gh helper: $line"
+    grep -q '^timeout 20 git ls-remote \|^git ls-remote ' "$cm_dir/calls" || fail "ls-remote argv changed: $(cat "$cm_dir/calls")"
+    ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "the token leaked into calls, stdout or stderr"
+}
+
+t_git_paths_unchanged_without_a_token() {
+    update_setup "$current"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    grep -q '^ls-remote ' "$cm_dir/git-env" || fail "no ls-remote recorded"
+    [[ -z "$(grep -v 'GH_TOKEN=unset |$' "$cm_dir/git-env" || true)" ]] || fail "a git call had a token or GIT_CONFIG_*: $(cat "$cm_dir/git-env")"
+}
+
 cases=(
+    t_update_ls_remote_uses_scoped_helper
+    t_git_paths_unchanged_without_a_token
     t_update_help_scopes_releases_to_codeos_own_repository
     t_update_hung_fetch_ends_within_the_timeout
     t_update_replaces_three
@@ -620,6 +763,15 @@ cases=(
     t_update_script_failure_leaves_the_man_page
     t_update_man_note_with_stderr_closed
     t_update_man_page_without_home_is_a_note
+    t_public_downloads_unchanged
+    t_update_private_fetches_through_the_api
+    t_update_private_sums_404_refuses
+    t_update_no_gh_auth_goes_on_without_sums
+    t_update_private_rejected_token_retries_public
+    t_update_private_rejected_file_then_raw_404_fails
+    t_update_private_sums_rejected_then_raw_404_fails
+    t_update_private_sums_rejected_then_raw_200_verifies
+    t_update_raw_url_never_gets_the_token
 )
 
 for current in "${cases[@]}"; do

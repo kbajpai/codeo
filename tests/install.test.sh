@@ -64,7 +64,7 @@ in_sed() {
 
 in_setup() {
     # in_run forwards CODEO_HOME, so one exported in the contributor's shell would send a case's writes to their real helper directory.
-    unset CODEO_HOME
+    unset CODEO_HOME CODEO_NO_GH_AUTH GH_TOKEN GITHUB_TOKEN GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
     in_dir="$scratch/$1"
     in_mode=--plugin-only
     rm -rf "$in_dir"
@@ -91,7 +91,9 @@ STUB
     done
     cat >"$in_dir/bin/curl" <<'STUB'
 #!/usr/bin/env bash
-# Stub curl: maps https://raw.githubusercontent.com/kbajpai/codeo/<tag>/<path> to $STUB_DIR/release/<tag>/<path>.
+# Stub curl: maps https://raw.githubusercontent.com/kbajpai/codeo/<tag>/<path> and
+# https://api.github.com/repos/kbajpai/codeo/contents/<path>?ref=<tag> to $STUB_DIR/release/<tag>/<path>.
+# With -K - the config on stdin is appended to $STUB_DIR/curl-stdin (never printed).
 echo "$*" >>"$STUB_DIR/curl-calls"
 out="" fmt="" fail=0 url=""
 args=("$@")
@@ -100,12 +102,17 @@ for ((i = 0; i < ${#args[@]}; i++)); do
         -o) out=${args[i + 1]}; i=$((i + 1)) ;;
         -w) fmt=${args[i + 1]}; i=$((i + 1)) ;;
         --connect-timeout | --max-time) i=$((i + 1)) ;;
+        -K) cat >>"$STUB_DIR/curl-stdin"; i=$((i + 1)) ;;
         -*f*) fail=1 ;;
         -*) ;;
         *) url=${args[i]} ;;
     esac
 done
 path=${url#https://raw.githubusercontent.com/kbajpai/codeo/}
+if [[ $url == https://api.github.com/repos/kbajpai/codeo/contents/* ]]; then
+    path=${url#https://api.github.com/repos/kbajpai/codeo/contents/}
+    path=${path##*\?ref=}/${path%%\?ref=*}
+fi
 # lookup <file>: the value on the line of $STUB_DIR/<file> whose first word is a suffix of the path.
 lookup() {
     [[ -f $STUB_DIR/$1 ]] || return 0
@@ -117,6 +124,12 @@ lookup() {
 code=$(lookup curl-exit)
 [[ -z $code ]] || exit "$code"
 code=$(lookup curl-http)
+# api-http / raw-http (suffix code lines) and api-http-all / raw-http-all (one code) set the status of only the
+# Contents API requests or only the raw requests.
+if [[ $url == https://api.github.com/* ]]; then kind=api; else kind=raw; fi
+c2=$(lookup "$kind-http")
+[[ -z $c2 ]] || code=$c2
+[[ ! -f $STUB_DIR/$kind-http-all ]] || code=$(cat "$STUB_DIR/$kind-http-all")
 file="$STUB_DIR/release/$path"
 if [[ -z $code ]]; then
     if [[ -f $file ]]; then code=200; else code=404; fi
@@ -131,11 +144,14 @@ STUB
     cat >"$in_dir/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 echo "gh $*" >>"$STUB_DIR/gh-calls"
+# gh auth token prints the contents of $STUB_DIR/gh-token when that file exists, else nothing.
+if [[ ${1:-} == auth && ${2:-} == token && -f $STUB_DIR/gh-token ]]; then cat "$STUB_DIR/gh-token"; fi
 STUB
     cat >"$in_dir/bin/git" <<STUB
 #!/usr/bin/env bash
 [[ ! -f "\$STUB_DIR/drain" ]] || cat >/dev/null
 echo "\$*" >>"\$STUB_DIR/git-calls"
+{ echo "--- \$*"; env | grep -E '^(GIT_CONFIG_|GH_TOKEN=)' || true; } >>"\$STUB_DIR/git-env"
 if [[ \${1:-} == ls-remote ]]; then
     [[ ! -f "\$STUB_DIR/ls-fail" ]] || exit "\$(cat "\$STUB_DIR/ls-fail")"
     if [[ " \$* " == *" --exit-code "* ]]; then
@@ -151,6 +167,7 @@ STUB
 set -euo pipefail
 echo "$*" >>"$STUB_DIR/calls"
 echo "$PWD" >>"$STUB_DIR/pwds"
+{ echo "--- $*"; env | grep -E '^(GIT_CONFIG_|GH_TOKEN=)' || true; } >>"$STUB_DIR/claude-env"
 [[ ! -f $STUB_DIR/drain ]] || cat >/dev/null
 list="$STUB_DIR/list.json"
 market="$CLAUDE_CONFIG_DIR/plugins/known_marketplaces.json"
@@ -313,7 +330,7 @@ in_run() {
     in_rc=0
     (cd "${in_cwd:-$in_dir/work}" && env -i PATH="$in_dir/bin${IN_PATH_EXTRA:+:$IN_PATH_EXTRA}" HOME="$in_dir/home" STUB_DIR="$STUB_DIR" \
         CLAUDE_CONFIG_DIR="$CLAUDE_CONFIG_DIR" ${CODEO_TEST_BASH_VERSION:+CODEO_TEST_BASH_VERSION="$CODEO_TEST_BASH_VERSION"} \
-        ${CODEO_HOME:+CODEO_HOME="$CODEO_HOME"} "$bash_abs" "$script" ${in_mode:+"$in_mode"} "$@") >"$in_dir/out" 2>"$in_dir/err" || in_rc=$?
+        ${CODEO_HOME:+CODEO_HOME="$CODEO_HOME"} ${CODEO_NO_GH_AUTH:+CODEO_NO_GH_AUTH="$CODEO_NO_GH_AUTH"} ${GH_TOKEN:+GH_TOKEN="$GH_TOKEN"} ${GITHUB_TOKEN:+GITHUB_TOKEN="$GITHUB_TOKEN"} ${GIT_CONFIG_COUNT:+GIT_CONFIG_COUNT="$GIT_CONFIG_COUNT" GIT_CONFIG_KEY_0="$GIT_CONFIG_KEY_0" GIT_CONFIG_VALUE_0="$GIT_CONFIG_VALUE_0"} "$bash_abs" "$script" ${in_mode:+"$in_mode"} "$@") >"$in_dir/out" 2>"$in_dir/err" || in_rc=$?
     in_out=$(cat "$in_dir/out")
     in_err=$(cat "$in_dir/err")
 }
@@ -1693,6 +1710,30 @@ t_devcontainer_readme_install_uses_installer() {
     grep -qF 'install.sh | bash -s -- --cli-only' "$f" || fail ".devcontainer/README.md has no install.sh --cli-only line"
 }
 
+t_docs_describe_private_repositories() {
+    local f page
+    for page in docs/setting-up.md docs/installing.md docs/updating.md .devcontainer/README.md; do
+        f=$repo/$page
+        for want in GH_TOKEN GITHUB_TOKEN 'gh auth token' SHA256SUMS; do
+            grep -qF -- "$want" "$f" || fail "$page does not mention $want"
+        done
+    done
+    ! grep -qi 'repository is public' "$repo/docs/setting-up.md" || fail "docs/setting-up.md still says the repository is public"
+    ! grep -qi 'use no credentials' "$repo/docs/setting-up.md" || fail "docs/setting-up.md still says the downloads use no credentials"
+    for page in docs/container-templates.md .devcontainer/README.md; do
+        ! grep -qi 'has no authenticated fetch' "$repo/$page" || fail "$page still says there is no authenticated fetch"
+        ! grep -qiE 'use no credentials|fetch without credentials' "$repo/$page" || fail "$page still says the downloads use no credentials"
+    done
+}
+
+t_help_names_the_token_variables() {
+    local out
+    out=$(bash "$script" --help)
+    [[ $out == *GH_TOKEN* && $out == *GITHUB_TOKEN* ]] || fail "install.sh --help does not name GH_TOKEN and GITHUB_TOKEN"
+    out=$(bash "$repo/templates/containers/.devcontainer/codeo" update --help 2>&1)
+    [[ $out == *GH_TOKEN* && $out == *GITHUB_TOKEN* ]] || fail "codeo update --help does not name GH_TOKEN and GITHUB_TOKEN"
+}
+
 t_readme_names_only_real_options() {
     local help line opt
     help=$(bash "$script" --help)
@@ -2411,6 +2452,400 @@ t_cli_only_needs_curl_and_git() {
     done
 }
 
+# private_tok: the token the private-repository cases hold.
+private_tok=ghp_Private.Tok-1234
+
+# expect_token_absent <what>: the token is in none of the run's streams or call logs.
+expect_token_absent() {
+    local f
+    [[ $in_out != *"$private_tok"* ]] || fail "$1: the token is in stdout"
+    [[ $in_err != *"$private_tok"* ]] || fail "$1: the token is in stderr"
+    for f in curl-calls git-calls calls gh-calls pkg-calls; do
+        [[ ! -f $STUB_DIR/$f ]] || ! grep -qF "$private_tok" "$STUB_DIR/$f" || fail "$1: the token is in $f"
+    done
+}
+
+# A held token whose git call fails gets the hint at the token on both release lookups; no token, the message is
+# the one it always was. The token itself is never printed.
+t_private_release_lookup_failure_hints_at_the_token() {
+    in_setup private_lookup_fail
+    echo 128 >"$STUB_DIR/ls-fail"
+    GH_TOKEN=$private_tok
+    in_run
+    [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1"
+    [[ $in_err == "install: cannot read the latest release: check the network and try again (or check GH_TOKEN, GITHUB_TOKEN or gh auth login)" ]] || fail "latest: $in_err"
+    in_run --version v1.0.14
+    [[ $in_err == "install: cannot read the releases: check the network and try again (or check GH_TOKEN, GITHUB_TOKEN or gh auth login)" ]] || fail "given tag: $in_err"
+    [[ $in_err != *"$private_tok"* ]] || fail "the token is in stderr"
+}
+
+t_private_cli_install_authenticated() {
+    in_setup private_cli; in_mode=''
+    in_release v1.1.1
+    GH_TOKEN=$private_tok
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ -s $STUB_DIR/curl-calls ]] || { fail "curl was not called"; return; }
+    ! grep -q 'raw.githubusercontent.com' "$STUB_DIR/curl-calls" || fail "a raw URL was fetched: $(cat "$STUB_DIR/curl-calls")"
+    local bad
+    bad=$(grep -vc 'https://api.github.com/repos/kbajpai/codeo/contents/.*?ref=v1.1.1' "$STUB_DIR/curl-calls" || true)
+    [[ $bad -eq 0 ]] || fail "$bad calls are not API URLs: $(cat "$STUB_DIR/curl-calls")"
+    grep -q ' -K - ' "$STUB_DIR/curl-calls" || fail "no -K - in: $(cat "$STUB_DIR/curl-calls")"
+    grep -qF "Authorization: Bearer $private_tok" "$STUB_DIR/curl-stdin" || fail "the bearer header did not reach curl's stdin"
+    grep -qF 'Accept: application/vnd.github.raw' "$STUB_DIR/curl-stdin" || fail "no raw Accept header"
+    local f d
+    for f in "${cli_paths[@]}"; do
+        d=$(cli_dest "$f")
+        cmp -s "$STUB_DIR/release/v1.1.1/$f" "$d" || fail "$d differs from the release's $f"
+    done
+    [[ $in_out == *'install: done - codeo command v1.1.1'* ]] || fail "no summary: $in_out"
+    expect_token_absent "install"
+}
+
+t_private_token_never_leaks() {
+    in_setup private_leak_500; in_mode=''
+    in_release v1.1.1
+    echo 'SHA256SUMS 500' >"$STUB_DIR/curl-http"
+    GH_TOKEN=$private_tok
+    in_run --cli-only
+    [[ $in_rc -eq 1 ]] || fail "HTTP 500: exit $in_rc, want 1"
+    expect_token_absent "HTTP 500"
+    in_setup private_leak_hash; in_mode=''
+    in_release v1.1.1 --bad-hash .devcontainer/codeo-pool.sh
+    GH_TOKEN=$private_tok
+    in_run --cli-only
+    [[ $in_rc -eq 1 ]] || fail "tampered hash: exit $in_rc, want 1"
+    expect_token_absent "tampered hash"
+    in_setup private_leak_gh; in_mode=''
+    in_release v1.1.1
+    printf '%s\n' "$private_tok" >"$STUB_DIR/gh-token"
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "gh auth token: exit $in_rc (stderr: $in_err)"
+    grep -qF "Authorization: Bearer $private_tok" "$STUB_DIR/curl-stdin" || fail "the gh token did not reach curl's stdin"
+    expect_token_absent "gh auth token"
+}
+
+t_private_sums_404_refuses() {
+    in_setup private_sums404; in_mode=''
+    in_release v1.1.1 --no-sums
+    GH_TOKEN=$private_tok
+    in_run --cli-only
+    [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1"
+    [[ $in_err == *'could not fetch SHA256SUMS: HTTP 404'* && $in_err == *'a token without access'* ]] || fail "stderr: $in_err"
+    [[ $in_err == *'set CODEO_NO_GH_AUTH=1 to use the public URL'* ]] || fail "the refusal does not name the opt-out: $in_err"
+    [[ ! -e $in_dir/home/.local && ! -e $in_dir/home/codeo ]] || fail "something was written"
+    expect_cli_untouched
+    expect_token_absent "sums 404"
+}
+
+t_no_gh_auth_installs_a_release_without_sums() {
+    in_setup optout_nosums; in_mode=''
+    in_release v1.1.1 --no-sums
+    printf '%s\n' "$private_tok" >"$STUB_DIR/gh-token"
+    GH_TOKEN=$private_tok
+    GITHUB_TOKEN=$private_tok
+    CODEO_NO_GH_AUTH=1
+    in_run --cli-only
+    unset CODEO_NO_GH_AUTH GITHUB_TOKEN
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ $in_err == *'install: this release publishes no SHA256SUMS; the downloads were not verified'* ]] || fail "stderr: $in_err"
+    [[ -x $in_dir/home/.local/bin/codeo ]] || fail "codeo not installed"
+    ! grep -qE ' -K |api.github.com|Authorization' "$STUB_DIR/curl-calls" || fail "an authenticated call: $(cat "$STUB_DIR/curl-calls")"
+    [[ ! -e $STUB_DIR/curl-stdin ]] || fail "curl was given a config"
+    [[ ! -s $STUB_DIR/gh-calls ]] || fail "gh was called: $(cat "$STUB_DIR/gh-calls")"
+    expect_token_absent "opt-out"
+}
+
+t_private_401_hints_at_the_token() {
+    local code
+    for code in 401 403; do
+        in_setup private_401; in_mode=''
+        in_release v1.1.1
+        echo "SHA256SUMS $code" >"$STUB_DIR/curl-http"
+        GH_TOKEN=$private_tok
+        in_run --cli-only
+        [[ $in_rc -eq 1 ]] || fail "$code: exit $in_rc, want 1"
+        [[ $in_err == *"HTTP $code"*'GH_TOKEN, GITHUB_TOKEN or gh auth login'* ]] || fail "$code: stderr: $in_err"
+    done
+    in_setup public_401; in_mode=''
+    in_release v1.1.1
+    echo 'SHA256SUMS 401' >"$STUB_DIR/curl-http"
+    in_run --cli-only
+    [[ $in_err == *'install: could not fetch SHA256SUMS: HTTP 401; nothing changed'* ]] || fail "public 401 message changed: $in_err"
+}
+
+# raw_calls / api_calls: the curl calls of the run that went to the public raw URL, or to the Contents API.
+raw_calls() { grep 'raw.githubusercontent.com' "$STUB_DIR/curl-calls" || true; }
+
+t_private_rejected_token_retries_public() {
+    local code f d
+    for code in 401 403; do
+        in_setup private_reject; in_mode=''
+        in_release v1.1.1
+        echo "$code" >"$STUB_DIR/api-http-all"
+        GH_TOKEN=$private_tok
+        in_run --cli-only
+        [[ $in_rc -eq 0 ]] || { fail "$code: exit $in_rc (stderr: $in_err)"; continue; }
+        [[ -n $(raw_calls) ]] || fail "$code: no raw request"
+        [[ $(raw_calls) != *' -K '* ]] || fail "$code: a raw request carried a config: $(raw_calls)"
+        [[ $(grep -c 'api.github.com' "$STUB_DIR/curl-calls") -eq $(grep -c 'raw.githubusercontent.com' "$STUB_DIR/curl-calls") ]] \
+            || fail "$code: not exactly one retry per file: $(cat "$STUB_DIR/curl-calls")"
+        for f in "${cli_paths[@]}"; do
+            d=$(cli_dest "$f")
+            cmp -s "$STUB_DIR/release/v1.1.1/$f" "$d" || fail "$code: $d differs from the release's $f"
+        done
+        [[ $(grep -c 'rejected the token' <<<"$in_err") -eq 1 ]] || fail "$code: want one note on stderr: $in_err"
+        [[ $in_out != *'not verified'* && $in_err != *'not verified'* ]] || fail "$code: the run says it did not verify"
+        expect_token_absent "reject $code"
+    done
+}
+
+t_private_rejected_token_then_raw_404_fails() {
+    local code
+    for code in 401 403; do
+        in_setup private_reject404; in_mode=''
+        in_release v1.1.1
+        echo "$code" >"$STUB_DIR/api-http-all"
+        echo 404 >"$STUB_DIR/raw-http-all"
+        GH_TOKEN=$private_tok
+        in_run --cli-only
+        [[ $in_rc -eq 1 ]] || fail "$code: exit $in_rc, want 1"
+        [[ $in_err == *"HTTP $code"*'GH_TOKEN, GITHUB_TOKEN or gh auth login'* ]] || fail "$code: the token hint was lost: $in_err"
+        [[ $in_err != *'HTTP 404'* && $in_err != *'not verified'* ]] || fail "$code: a 404 or an unverified run was reported: $in_err"
+        [[ ! -e $in_dir/home/.local && ! -e $in_dir/home/codeo ]] || fail "$code: something was written"
+        expect_cli_untouched
+        expect_token_absent "reject $code then 404"
+    done
+}
+
+t_private_rejected_file_then_raw_404_fails() {
+    in_setup private_rejectfile; in_mode=''
+    in_release v1.1.1
+    echo '.devcontainer/codeo-pool.sh 403' >"$STUB_DIR/api-http"
+    echo '.devcontainer/codeo-pool.sh 404' >"$STUB_DIR/raw-http"
+    GH_TOKEN=$private_tok
+    in_run --cli-only
+    [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1"
+    [[ $in_err == *'codeo-pool.sh'*'HTTP 403'*'GH_TOKEN, GITHUB_TOKEN or gh auth login'* ]] || fail "stderr: $in_err"
+    [[ $in_err != *'; skipped'* ]] || fail "a listed file was skipped: $in_err"
+    expect_cli_untouched
+    expect_token_absent "rejected file"
+}
+
+# private_old_release <tag>: a release of an older shape: no codeo-serve.sh, codeo-pool.sh or codeo.1, and none listed in its sums.
+private_old_release() {
+    local f
+    in_release "$1"
+    for f in .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo.1; do rm -f "$STUB_DIR/release/$1/$f"; done
+    in_sed '/codeo-serve.sh/d;/codeo-pool.sh/d;/codeo.1/d' "$STUB_DIR/release/$1/SHA256SUMS"
+}
+
+t_private_stale_token_old_release_skips_optional_files() {
+    local f
+    in_setup private_stale_old; in_mode=''
+    private_old_release v1.1.1
+    echo 401 >"$STUB_DIR/api-http-all"
+    GH_TOKEN=$private_tok
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    for f in codeo-serve.sh codeo-pool.sh codeo.1; do
+        [[ $in_err == *"install: $f is not in v1.1.1; skipped"* ]] || fail "no skip note for $f: $in_err"
+    done
+    [[ -x $in_dir/home/codeo/codeo-host.sh && -x $in_dir/home/.local/bin/codeo ]] || fail "other files not installed"
+    [[ ! -e $in_dir/home/codeo/codeo-pool.sh ]] || fail "a skipped file was written"
+    [[ $in_err != *'not verified'* ]] || fail "the downloads were called unverified: $in_err"
+    expect_token_absent "stale token, old release"
+}
+
+t_private_stale_token_optional_file_public_5xx_dies() {
+    local code
+    for code in 500 503; do
+        in_setup private_stale_5xx; in_mode=''
+        private_old_release v1.1.1
+        echo 401 >"$STUB_DIR/api-http-all"
+        echo ".devcontainer/codeo-pool.sh $code" >"$STUB_DIR/raw-http"
+        GH_TOKEN=$private_tok
+        in_run --cli-only
+        [[ $in_rc -eq 1 ]] || fail "$code: exit $in_rc, want 1"
+        [[ $in_err == *'codeo-pool.sh'*'HTTP 401'*'GH_TOKEN, GITHUB_TOKEN or gh auth login'* ]] || fail "$code: the token hint was lost: $in_err"
+        [[ $in_err != *'codeo-pool.sh is not in'* ]] || fail "$code: a 5xx was read as a missing file: $in_err"
+        expect_cli_untouched
+        expect_token_absent "stale token, public $code"
+    done
+}
+
+t_private_stale_token_listed_optional_file_404_dies() {
+    local f name
+    for f in .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo.1; do
+        name=${f##*/}
+        in_setup "private_stale_listed_$name"; in_mode=''
+        in_release v1.1.1 --omit "$f"
+        echo 401 >"$STUB_DIR/api-http-all"
+        GH_TOKEN=$private_tok
+        in_run --cli-only
+        [[ $in_rc -eq 1 ]] || fail "$name: exit $in_rc, want 1"
+        [[ $in_err == *"install: $f is listed in SHA256SUMS but could not be fetched: HTTP 401 (check GH_TOKEN, GITHUB_TOKEN or gh auth login); nothing changed"* ]] || fail "$name: stderr: $in_err"
+        [[ $in_err != *'; skipped'* ]] || fail "$name: skipped though listed: $in_err"
+        expect_cli_untouched
+        expect_token_absent "stale token, listed $name"
+    done
+}
+
+t_private_stale_token_required_file_404_dies() {
+    in_setup private_stale_required; in_mode=''
+    in_release v1.1.1 --omit .devcontainer/codeo-host.sh
+    echo 401 >"$STUB_DIR/api-http-all"
+    GH_TOKEN=$private_tok
+    in_run --cli-only
+    [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1"
+    [[ $in_err == *'could not fetch .devcontainer/codeo-host.sh: HTTP 401 (check GH_TOKEN, GITHUB_TOKEN or gh auth login); nothing changed'* ]] || fail "stderr: $in_err"
+    expect_cli_untouched
+    expect_token_absent "stale token, required file"
+}
+
+t_private_sums_rejected_then_raw_200_verifies() {
+    in_setup private_sums_ok; in_mode=''
+    in_release v1.1.1 --bad-hash .devcontainer/codeo-pool.sh
+    echo 'SHA256SUMS 401' >"$STUB_DIR/api-http"
+    GH_TOKEN=$private_tok
+    in_run --cli-only
+    [[ $in_rc -eq 1 ]] || fail "a tampered file passed after a public sums fetch: exit $in_rc"
+    [[ $in_err == *'codeo-pool.sh does not match SHA256SUMS; nothing changed'* ]] || fail "tampered file: wrong message: $in_err"
+    in_setup private_sums_ok2; in_mode=''
+    in_release v1.1.1
+    echo 'SHA256SUMS 401' >"$STUB_DIR/api-http"
+    GH_TOKEN=$private_tok
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ $in_err != *'not verified'* ]] || fail "the downloads were called unverified: $in_err"
+    expect_token_absent "sums rejected then 200"
+}
+
+t_private_sums_rejected_then_raw_404_is_not_unverified() {
+    in_setup private_sums_404; in_mode=''
+    in_release v1.1.1
+    echo 'SHA256SUMS 401' >"$STUB_DIR/api-http"
+    echo 'SHA256SUMS 404' >"$STUB_DIR/raw-http"
+    GH_TOKEN=$private_tok
+    in_run --cli-only
+    [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1"
+    [[ $in_err == *'could not fetch SHA256SUMS: HTTP 401 (check GH_TOKEN, GITHUB_TOKEN or gh auth login); nothing changed'* ]] || fail "stderr: $in_err"
+    [[ ! -e $in_dir/home/.local && ! -e $in_dir/home/codeo ]] || fail "something was written"
+    expect_cli_untouched
+}
+
+t_private_bad_token_falls_back_public() {
+    in_setup private_badtok; in_mode=''
+    in_release v1.1.1
+    GH_TOKEN='bad"tok'
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ $(grep -c 'GH_TOKEN' <<<"$in_err") -eq 1 ]] || fail "want one note naming GH_TOKEN: $in_err"
+    [[ $in_err != *'bad"tok'* ]] || fail "the note shows the value"
+    ! grep -q 'api.github.com' "$STUB_DIR/curl-calls" || fail "an API URL was fetched"
+    [[ ! -f $STUB_DIR/curl-stdin ]] || fail "curl got a config on stdin"
+}
+
+# env_of <file> <call-pattern>: the environment lines the stub recorded for its last call matching the pattern.
+env_of() {
+    awk -v pat="$2" '/^--- /{on = ($0 ~ pat); if (on) keep = ""; next} on {keep = keep $0 "\n"} END {printf "%s", keep}' "$STUB_DIR/$1" 2>/dev/null
+}
+
+t_private_git_uses_scoped_helper() {
+    in_setup private_git; in_mode=''
+    in_release v1.1.1
+    GH_TOKEN=$private_tok
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    local e
+    e=$(env_of git-env 'ls-remote')
+    [[ $e == *'GIT_CONFIG_COUNT=2'* ]] || fail "no COUNT 2: $e"
+    [[ $e == *$'GIT_CONFIG_VALUE_0=\n'* || $e == *$'GIT_CONFIG_VALUE_0='  ]] || fail "VALUE_0 not empty: $e"
+    [[ $e == *'GIT_CONFIG_VALUE_1=!gh auth git-credential'* ]] || fail "no gh helper: $e"
+    [[ $e == *"GH_TOKEN=$private_tok"* ]] || fail "GH_TOKEN absent from git's environment"
+    expect_token_absent "git helper"
+}
+
+t_private_git_without_gh_uses_shell_helper() {
+    in_setup private_git_nogh; in_mode=''
+    in_release v1.1.1
+    in_hide gh
+    GITHUB_TOKEN=$private_tok
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    local e
+    e=$(env_of git-env 'ls-remote')
+    [[ $e == *'GIT_CONFIG_COUNT=2'* ]] || fail "no COUNT 2: $e"
+    [[ $e == *'GIT_CONFIG_VALUE_1=!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f'* ]] || fail "no shell helper: $e"
+    [[ $e == *"GH_TOKEN=$private_tok"* ]] || fail "GH_TOKEN absent from git's environment"
+    expect_token_absent "shell helper"
+}
+
+t_private_git_keeps_callers_config() {
+    in_setup private_git_caller; in_mode=''
+    in_release v1.1.1
+    GH_TOKEN=$private_tok GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=Someone
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    local e
+    e=$(env_of git-env 'ls-remote')
+    [[ $e == *'GIT_CONFIG_COUNT=3'* ]] || fail "want COUNT 3: $e"
+    [[ $e == *'GIT_CONFIG_KEY_0=user.name'* && $e == *'GIT_CONFIG_VALUE_0=Someone'* ]] || fail "caller's entry lost: $e"
+    [[ $e == *'GIT_CONFIG_KEY_1=credential.https://github.com.helper'* && $e == *'GIT_CONFIG_KEY_2=credential.https://github.com.helper'* ]] || fail "ours are not 1 and 2: $e"
+    [[ $e == *$'GIT_CONFIG_VALUE_1=\n'* ]] || fail "VALUE_1 not empty: $e"
+}
+
+t_private_marketplace_add_sees_the_helper() {
+    in_setup private_market; in_mode=''
+    in_release v1.1.1
+    GH_TOKEN=$private_tok
+    in_run
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    local e
+    e=$(env_of claude-env '^--- plugin marketplace add kbajpai/codeo@v1.1.1')
+    [[ $e == *'GIT_CONFIG_COUNT=2'* && $e == *'GIT_CONFIG_VALUE_1=!gh auth git-credential'* ]] || fail "claude did not see the helper: $e"
+    [[ $e == *"GH_TOKEN=$private_tok"* ]] || fail "GH_TOKEN absent from claude's environment"
+    expect_token_absent "marketplace add"
+}
+
+t_private_writes_no_gitconfig() {
+    in_setup private_nogitconfig; in_mode=''
+    in_release v1.1.1
+    GH_TOKEN=$private_tok
+    in_run
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ -s $STUB_DIR/git-calls && -s $STUB_DIR/claude-env ]] || fail "git and claude were never run, so nothing was checked"
+    [[ ! -e $in_dir/home/.gitconfig && ! -e $in_dir/home/.config/git ]] || fail "git config was written"
+    # git's non-ls-remote calls reach the real git under the scratch HOME, so a config write would land there; no
+    # stub may have been asked to configure anything either (--system would not show in HOME).
+    local cfg
+    cfg=$(find "$in_dir/home" \( -name '.gitconfig' -o -name 'gitconfig' \) | wc -l)
+    [[ $cfg -eq 0 ]] || fail "a git config file exists under the scratch HOME"
+    cfg=$(cat "$STUB_DIR/git-calls" "$STUB_DIR/calls" "$STUB_DIR/gh-calls" 2>/dev/null | grep -cE '(^|[[:space:]])config([[:space:]]|$)' || true)
+    [[ $cfg -eq 0 ]] || fail "a config call was made: $(cat "$STUB_DIR/git-calls" "$STUB_DIR/calls" 2>/dev/null)"
+}
+
+t_public_git_env_untouched() {
+    in_setup public_gitenv; in_mode=''
+    in_release v1.1.1
+    in_run
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ -s $STUB_DIR/git-env && -s $STUB_DIR/claude-env ]] || fail "the stubs recorded nothing"
+    ! grep -q 'GIT_CONFIG_\|GH_TOKEN' "$STUB_DIR/git-env" "$STUB_DIR/claude-env" || fail "auth environment leaked into a public run"
+    grep -q 'ls-remote --tags --refs https://github.com/kbajpai/codeo v\*' "$STUB_DIR/git-calls" || fail "git argv changed: $(cat "$STUB_DIR/git-calls")"
+}
+
+t_public_run_sends_no_auth() {
+    in_setup public_noauth; in_mode=''
+    in_release v1.1.1
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ ! -f $STUB_DIR/curl-stdin ]] || fail "curl got a config on stdin"
+    ! grep -qE 'api.github.com| -K ' "$STUB_DIR/curl-calls" || fail "authenticated argv: $(cat "$STUB_DIR/curl-calls")"
+    grep -q '^--connect-timeout 10 --max-time 60 -fsSL -o .* -w %{http_code} https://raw.githubusercontent.com/kbajpai/codeo/v1.1.1/' "$STUB_DIR/curl-calls" || fail "argv changed: $(head -n1 "$STUB_DIR/curl-calls")"
+    [[ -z $in_err ]] || fail "stderr: $in_err"
+}
+
 t_plugin_only_writes_nothing_else() {
     in_setup plugin_only_quiet
     in_release v1.1.1
@@ -2518,6 +2953,28 @@ cases=(
     t_default_with_claude_missing_a_tool_stops
     t_git_missing_stops_in_every_mode
     t_cli_only_needs_curl_and_git
+    t_private_cli_install_authenticated
+    t_private_token_never_leaks
+    t_private_sums_404_refuses
+    t_no_gh_auth_installs_a_release_without_sums
+    t_private_401_hints_at_the_token
+    t_private_rejected_token_retries_public
+    t_private_rejected_token_then_raw_404_fails
+    t_private_rejected_file_then_raw_404_fails
+    t_private_stale_token_old_release_skips_optional_files
+    t_private_stale_token_optional_file_public_5xx_dies
+    t_private_stale_token_listed_optional_file_404_dies
+    t_private_stale_token_required_file_404_dies
+    t_private_sums_rejected_then_raw_200_verifies
+    t_private_sums_rejected_then_raw_404_is_not_unverified
+    t_private_bad_token_falls_back_public
+    t_private_git_uses_scoped_helper
+    t_private_git_without_gh_uses_shell_helper
+    t_private_git_keeps_callers_config
+    t_private_marketplace_add_sees_the_helper
+    t_private_writes_no_gitconfig
+    t_public_git_env_untouched
+    t_public_run_sends_no_auth
     t_plugin_only_writes_nothing_else
     t_cli_version_matches_plugin_version
     t_plugin_failure_keeps_cli
@@ -2546,6 +3003,7 @@ cases=(
     t_bare_version_gets_v
     t_missing_tag_stops
     t_offline_stops
+    t_private_release_lookup_failure_hints_at_the_token
     t_no_tags_stops
     t_no_args_ok_up_to_prereqs
     t_help_prints_usage
@@ -2626,6 +3084,8 @@ cases=(
     t_readme_has_no_offered_again_claim
     t_readme_names_the_restore_command
     t_readme_restore_blocks_do_not_replace
+    t_docs_describe_private_repositories
+    t_help_names_the_token_variables
 )
 
 for current in "${cases[@]}"; do

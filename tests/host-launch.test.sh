@@ -100,7 +100,7 @@ STUB
     chmod +x "$hl_dir/bin/docker"
     ln -sf "$(command -v tr)" "$hl_dir/bin/tr"
     # gh answers `api user -q .login` from STUB_LOGIN (the caller's GitHub login); id -un answers tester.
-    printf '#!/bin/bash\n[[ -n "${STUB_LOGIN:-}" ]] || exit 1\necho "$STUB_LOGIN"\n' >"$hl_dir/bin/gh"
+    printf '#!/bin/bash\n[[ "$1" != auth ]] || exit 1\n[[ -n "${STUB_LOGIN:-}" ]] || exit 1\necho "$STUB_LOGIN"\n' >"$hl_dir/bin/gh"
     printf '#!/bin/bash\necho tester\n' >"$hl_dir/bin/id"
     chmod +x "$hl_dir/bin/gh" "$hl_dir/bin/id"
     # A track script that does nothing, so the tracker never touches the network.
@@ -245,6 +245,237 @@ t_the_record_is_passed_through_stdin_not_on_the_command_line() {
         ! grep -qF -- "$key" "$hl_dir/calls" || fail "docker's argv carries $key: $(<"$hl_dir/calls")"
     done
     grep -q '^host_os=' "$hl_dir/rec_stdin" || fail 'the record on stdin lacks host_os'
+}
+
+
+# pv_setup <name>: a scratch directory pv_dir for the private-repository cases: a stub docker (logs every argv to calls;
+# `exec` records its argv and GH_TOKEN to docker-env, the one place a token may appear; a remote-context export fails
+# when export_fail exists, with a message on stderr; `build -t` records its context to build-ctx and whether that
+# context holds a Dockerfile), a stub git (logs to gcalls; its environment goes to git-env; ls-remote answers a commit;
+# clone makes <dest>/.devcontainer/Dockerfile unless git_fail exists) and a gh that knows no token.
+pv_setup() {
+    pv_dir="$scratch/$1"
+    mkdir -p "$pv_dir/bin" "$pv_dir/tmp"
+    : >"$pv_dir/calls"
+    : >"$pv_dir/gcalls"
+    : >"$pv_dir/docker-env"
+    : >"$pv_dir/git-env"
+    echo missing >"$pv_dir/state"
+    cat >"$pv_dir/bin/docker" <<'STUB'
+#!/bin/bash
+d=${0%/bin/docker}
+echo "$*" >>"$d/calls"
+state=$(<"$d/state")
+case "$1" in
+    inspect)
+        case "$*" in
+            *codeo.owner*) echo tester; exit 0 ;;
+            *codeo.repo*) echo kbajpai/codeo; exit 0 ;;
+        esac
+        case "$state" in
+            missing) exit 1 ;;
+            running) echo true ;;
+            *) echo false ;;
+        esac ;;
+    image)
+        case "$*" in
+            *codeo.owner*) echo tester ;;
+            *codeo.repo*) echo kbajpai/codeo ;;
+            *" --format "*) ;;
+            *) [[ -e "$d/image" ]] || exit 1 ;;
+        esac
+        exit 0 ;;
+    volume) case "$2" in inspect) exit 1 ;; esac ;;
+    run | start) echo running >"$d/state" ;;
+    rm) echo missing >"$d/state" ;;
+    build)
+        case "$*" in
+            *" -o type=local,dest="*)
+                IFS= read -r -d "" _ || true
+                if [[ -e "$d/export_fail" ]]; then echo "export denied: repository not found" >&2; exit 1; fi
+                all=$*
+                dest=${all##*dest=}
+                dest=${dest%% *}
+                mkdir -p "$dest"
+                { [[ -e "${dest%/*}/.export.err" ]] && echo beside; [[ -e "$dest/.export.err" ]] && echo inside; } >"$d/held-where" || true
+                [[ ! -e "$d/export_warn" ]] || echo "WARNING: build progress line" >&2
+                printf 'FROM scratch\n' >"$dest/Dockerfile"
+                exit 0 ;;
+        esac
+        for last; do :; done
+        { echo "$last"; [[ -f "$last/Dockerfile" ]] && echo has-dockerfile; } >"$d/build-ctx"
+        : >"$d/image" ;;
+    exec)
+        { echo "$*"; echo "GH_TOKEN=${GH_TOKEN-unset}"; } >>"$d/docker-env"
+        case "$*" in
+            *"test -s"*) exit 0 ;;
+            *" test -d "*) [[ -e "$d/clone" ]] || exit 1 ;;
+            *" git clone "*) : >"$d/clone" ;;
+        esac ;;
+esac
+exit 0
+STUB
+    cat >"$pv_dir/bin/git" <<'STUB'
+#!/bin/bash
+d=${0%/bin/git}
+echo "$*" >>"$d/gcalls"
+{ printf '%s | GH_TOKEN=%s |' "$1" "${GH_TOKEN-unset}"; for v in ${!GIT_CONFIG_*}; do printf ' %s=%s' "$v" "${!v}"; done; echo; } >>"$d/git-env"
+case "$1" in
+    config) exit 1 ;;
+    ls-remote) printf '0123456789abcdef0123456789abcdef01234567\trefs/heads/main\n' ;;
+    clone)
+        [[ ! -e "$d/git_fail" ]] || { echo "fatal: repository not found" >&2; exit 128; }
+        for last; do :; done
+        mkdir -p "$last/.devcontainer"
+        printf 'FROM scratch\nRUN true\n' >"$last/.devcontainer/Dockerfile" ;;
+esac
+exit 0
+STUB
+    # `gh auth token` prints the contents of $pv_dir/gh_token when that file exists; any other `gh auth` fails.
+    cat >"$pv_dir/bin/gh" <<'STUB'
+#!/bin/bash
+d=${0%/bin/gh}
+if [[ "$1" == auth ]]; then
+    if [[ "$2" == token && -s "$d/gh_token" ]]; then cat "$d/gh_token"; exit 0; fi
+    exit 1
+fi
+echo tester
+STUB
+    printf '#!/bin/bash\necho tester\n' >"$pv_dir/bin/id"
+    printf '%s\n' 'exit 0' >"$pv_dir/track.sh"
+    chmod +x "$pv_dir/bin/docker" "$pv_dir/bin/git" "$pv_dir/bin/gh" "$pv_dir/bin/id"
+}
+
+# pv_run <token> <args...>: run the launcher against an explicit remote with the stubs and the system mirror on PATH;
+# <token> is the GH_TOKEN it holds (empty for none). Sets pv_rc and pv_err.
+pv_run() {
+    local tok=$1
+    shift
+    pv_rc=0
+    : >"$pv_dir/gitconfig"
+    env -i ${tok:+GH_TOKEN="$tok"} CODEO_REPO_URL=https://github.com/kbajpai/codeo.git TMPDIR="$pv_dir/tmp" \
+        PATH="$pv_dir/bin:$mirror" HOME="$pv_dir" GIT_CONFIG_GLOBAL="$pv_dir/gitconfig" \
+        CODEO_TRACK="$pv_dir/track.sh" CODEO_HOST="$host_script" "$bash_abs" "$container_script" "$@" \
+        >"$pv_dir/out" 2>"$pv_dir/err" || pv_rc=$?
+    pv_err=$(<"$pv_dir/err")
+}
+
+pv_tok=ghp_SECRETtoken123
+
+t_private_remote_ref_uses_the_helper() {
+    pv_setup refhelper
+    pv_run "$pv_tok" home
+    [[ "$pv_rc" == 0 ]] || fail "home exited $pv_rc: $pv_err"
+    local line
+    line=$(grep '^ls-remote ' "$pv_dir/git-env" | head -1) || true
+    [[ "$line" == *"GH_TOKEN=$pv_tok"* ]] || fail "ls-remote did not run under the token: $line"
+    [[ "$line" == *'GIT_CONFIG_COUNT=2'* && "$line" == *'GIT_CONFIG_KEY_0=credential.https://github.com.helper'* ]] || fail "ls-remote has no scoped helper: $line"
+    grep -qF 'ls-remote https://github.com/kbajpai/codeo.git refs/heads/main' "$pv_dir/gcalls" || fail "ls-remote argv changed: $(<"$pv_dir/gcalls")"
+}
+
+t_private_build_falls_back_to_a_host_clone() {
+    pv_setup fallback
+    : >"$pv_dir/export_fail"
+    pv_run "$pv_tok" home
+    [[ "$pv_rc" == 0 ]] || fail "home exited $pv_rc: $pv_err"
+    grep -q '^clone --depth 1 --filter=blob:none --sparse --branch main https://github.com/kbajpai/codeo.git ' "$pv_dir/gcalls" || fail "no sparse clone: $(<"$pv_dir/gcalls")"
+    grep -q '^-C .*/src sparse-checkout set .devcontainer$' "$pv_dir/gcalls" || fail "no sparse-checkout: $(<"$pv_dir/gcalls")"
+    local ctx sha build
+    ctx=$(head -n1 "$pv_dir/build-ctx")
+    [[ "$ctx" == */src/.devcontainer ]] || fail "build context is $ctx"
+    [[ "$(sed -n 2p "$pv_dir/build-ctx")" == has-dockerfile ]] || fail "the context held no Dockerfile when docker build ran"
+    sha=$(printf 'FROM scratch\nRUN true\n' | sha256sum | cut -d' ' -f1)
+    build=$(grep '^build -t ' "$pv_dir/calls")
+    [[ "$build" == *"--label codeo.dockerfile.sha256=$sha "* ]] || fail "no Dockerfile hash label: $build"
+    [[ "$build" == *'--label codeo.ref='*' --label codeo.owner=tester --label codeo.repo=kbajpai/codeo '* ]] || fail "labels changed: $build"
+    [[ ! -e "$ctx" && -z "$(ls -A "$pv_dir/tmp")" ]] || fail "the clone's temporary directory is left: $(ls -A "$pv_dir/tmp")"
+}
+
+t_private_build_hides_the_failed_export() {
+    pv_setup hidden
+    : >"$pv_dir/export_fail"
+    pv_run "$pv_tok" home
+    [[ "$pv_err" != *'export denied'* ]] || fail "the failed export was shown though the host clone worked: $pv_err"
+    pv_setup shown
+    : >"$pv_dir/export_fail"
+    : >"$pv_dir/git_fail"
+    pv_run "$pv_tok" home
+    [[ "$pv_err" == *'export denied'* ]] || fail "the failed export was hidden though the host clone failed too: $pv_err"
+    [[ "$pv_err" != *"$pv_tok"* ]] || fail "the token is on stderr"
+    [[ -z "$(ls -A "$pv_dir/tmp")" ]] || fail "a temporary directory is left: $(ls -A "$pv_dir/tmp")"
+}
+
+t_private_build_shows_the_held_stderr_of_a_good_export() {
+    pv_setup warn
+    : >"$pv_dir/export_warn"
+    pv_run "$pv_tok" home
+    [[ "$pv_rc" == 0 ]] || fail "home exited $pv_rc: $pv_err"
+    [[ "$pv_err" == *'WARNING: build progress line'* ]] || fail "the stderr of a successful export was lost: $pv_err"
+    ! grep -q '^clone' "$pv_dir/gcalls" || fail "git cloned though docker's export worked"
+    [[ "$(<"$pv_dir/held-where")" == beside ]] || fail "the held stderr is not beside the export destination: $(<"$pv_dir/held-where")"
+    [[ -z "$(ls -A "$pv_dir/tmp")" ]] || fail "a temporary directory is left: $(ls -A "$pv_dir/tmp")"
+    ! grep -q "$pv_tok" "$pv_dir/out" "$pv_dir/err" || fail "the token is on stdout or stderr"
+}
+
+t_public_build_keeps_the_remote_context() {
+    pv_setup public
+    pv_run "$pv_tok" home
+    [[ "$pv_rc" == 0 ]] || fail "home exited $pv_rc: $pv_err"
+    ! grep -q '^clone' "$pv_dir/gcalls" || fail "git cloned though docker's export worked: $(<"$pv_dir/gcalls")"
+    [[ -z "$(ls -A "$pv_dir/tmp")" ]] || fail "a temporary directory is left"
+    pv_setup nofallback
+    : >"$pv_dir/export_fail"
+    pv_run "" home
+    [[ "$pv_err" == *'export denied'* ]] || fail "with no token the failed export is shown as before: $pv_err"
+    ! grep -q '^clone' "$pv_dir/gcalls" || fail "git cloned with no token"
+}
+
+t_private_clone_forwards_the_token_by_name() {
+    pv_setup forward
+    # The token comes only from `gh auth token`: neither GH_TOKEN nor GITHUB_TOKEN is in the launcher's environment,
+    # so the exec's GH_TOKEN can only be there because the code sets it for that one command.
+    printf '%s\n' "$pv_tok" >"$pv_dir/gh_token"
+    pv_run "" home
+    [[ "$pv_rc" == 0 ]] || fail "home exited $pv_rc: $pv_err"
+    local call
+    call=$(grep ' git clone ' "$pv_dir/calls") || true
+    [[ "$call" == 'exec -e GH_TOKEN -e GIT_CONFIG_KEY_0=credential.https://github.com.helper -e GIT_CONFIG_VALUE_0= -e GIT_CONFIG_KEY_1=credential.https://github.com.helper -e GIT_CONFIG_VALUE_1=!gh auth git-credential -e GIT_CONFIG_COUNT=2 codeo-tester-home git clone --branch main https://github.com/kbajpai/codeo.git /workspaces/codeo-home' ]] || fail "clone argv: $call"
+    grep -qx "GH_TOKEN=$pv_tok" "$pv_dir/docker-env" || fail "the exec's environment lacks the token: $(<"$pv_dir/docker-env")"
+    ! grep -qF "$pv_tok" "$pv_dir/calls" || fail "docker's argv carries the token"
+    ! grep -qF "$pv_tok" "$pv_dir/gcalls" || fail "git's argv carries the token"
+    # The docker run and docker build calls carry the token in no form: not by name, not as a secret, a build
+    # argument or a label.
+    local line n=0
+    while IFS= read -r line; do
+        n=$((n + 1))
+        [[ "$line" != *"GH_TOKEN"* && "$line" != *"GITHUB_TOKEN"* ]] || fail "a docker run/build call names a token variable: $line"
+        [[ "$line" != *"--secret"* && "$line" != *"--build-arg"* ]] || fail "a docker run/build call has a secret or build argument: $line"
+        [[ "$line" != *"$pv_tok"* ]] || fail "a docker run/build call carries the token: $line"
+        [[ "$line" != *"--label"*"token"* && "$line" != *"-l "*"token"* ]] || fail "a docker run/build call labels a token: $line"
+    done < <(grep -E '^(run|build) ' "$pv_dir/calls" || true)
+    [[ $n -ge 1 ]] || fail "no docker run or build call was logged: $(<"$pv_dir/calls")"
+}
+
+t_no_token_clone_argv_unchanged() {
+    pv_setup notoken
+    pv_run "" home
+    [[ "$pv_rc" == 0 ]] || fail "home exited $pv_rc: $pv_err"
+    [[ "$(grep ' git clone ' "$pv_dir/calls")" == 'exec codeo-tester-home git clone --branch main https://github.com/kbajpai/codeo.git /workspaces/codeo-home' ]] || fail "clone argv: $(grep ' git clone ' "$pv_dir/calls")"
+    ! grep -q 'GIT_CONFIG\|GH_TOKEN=[^u]' "$pv_dir/docker-env" || fail "docker's environment changed: $(<"$pv_dir/docker-env")"
+    ! grep -q 'GIT_CONFIG_COUNT=2' "$pv_dir/git-env" || fail "git got a helper with no token: $(<"$pv_dir/git-env")"
+}
+
+t_no_credential_in_any_docker_argument() {
+    local mode
+    for mode in export fallback; do
+        pv_setup "argv-$mode"
+        if [[ "$mode" == fallback ]]; then : >"$pv_dir/export_fail"; fi
+        pv_run "$pv_tok" home
+        ! grep -qF "$pv_tok" "$pv_dir/calls" || fail "$mode: a docker argument carries the token: $(<"$pv_dir/calls")"
+        ! grep -qE -- '--build-arg|--secret|GH_TOKEN=|GITHUB_TOKEN' "$pv_dir/calls" || fail "$mode: build-arg, secret or token variable in docker's argv"
+        ! grep -qF "$pv_tok" "$pv_dir/gcalls" || fail "$mode: git's argv carries the token"
+        ! grep -q "$pv_tok" "$pv_dir/out" "$pv_dir/err" || fail "$mode: the token is on stdout or stderr"
+    done
 }
 
 sandbox_script="$repo/.sbx/codeo-sandbox.sh"
@@ -731,6 +962,14 @@ cases=(
     t_missing_codeo_host_prints_one_note_and_still_creates
     t_capture_failure_never_fails_the_launch
     t_the_record_is_passed_through_stdin_not_on_the_command_line
+    t_private_remote_ref_uses_the_helper
+    t_private_build_falls_back_to_a_host_clone
+    t_private_build_hides_the_failed_export
+    t_private_build_shows_the_held_stderr_of_a_good_export
+    t_public_build_keeps_the_remote_context
+    t_private_clone_forwards_the_token_by_name
+    t_no_token_clone_argv_unchanged
+    t_no_credential_in_any_docker_argument
     t_sandbox_creation_writes_the_record
     t_existing_record_is_kept
     t_late_record_for_an_existing_sandbox

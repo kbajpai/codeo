@@ -307,6 +307,7 @@ pl_setup() {
 #!/usr/bin/env bash
 set -euo pipefail
 echo "$*" >> "$STUB_DIR/calls"
+echo "claude $*" >> "$STUB_DIR/order"
 echo "$PWD" >> "$STUB_DIR/pwds"
 market="$CLAUDE_CONFIG_DIR/plugins/known_marketplaces.json"
 case "$1 $2 ${3:-}" in
@@ -339,6 +340,7 @@ STUB
     cat > "$pl_dir/bin/git" <<STUB
 #!/usr/bin/env bash
 orig=("\$@"); [[ \${1:-} != -C ]] || shift 2
+case "\${1:-}" in fetch|ls-remote) echo "git \$*" >> "\$STUB_DIR/order" ;; esac
 case "\${1:-}" in
     symbolic-ref)
         [[ -z \${STUB_NO_ORIGIN_HEAD:-} ]] || exit 1
@@ -361,7 +363,21 @@ case "\${1:-}" in
 esac
 exec "$real_git" "\${orig[@]}"
 STUB
-    chmod +x "$pl_dir/bin/claude" "$pl_dir/bin/git"
+    # gh: `auth status` answers per STUB_GH_LOGGED_IN (default: not logged in); `auth setup-git` exits with
+    # STUB_GH_SETUP_RC. Every call goes to gh-calls and, with the claude and git calls, to order (one shared sequence).
+    cat > "$pl_dir/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >> "$STUB_DIR/gh-calls"
+echo "gh $*" >> "$STUB_DIR/order"
+case "$1 ${2:-}" in
+    "auth status") [[ -n ${STUB_GH_LOGGED_IN:-} ]] || exit 1 ;;
+    "auth setup-git") exit "${STUB_GH_SETUP_RC:-0}" ;;
+esac
+exit 0
+STUB
+    : > "$pl_dir/stub/order"
+    : > "$pl_dir/stub/gh-calls"
+    chmod +x "$pl_dir/bin/claude" "$pl_dir/bin/git" "$pl_dir/bin/gh"
 }
 
 # pl_run: run the scratch plugins.sh; sets pl_err and pl_rc. STUB_* variables pass through.
@@ -595,6 +611,59 @@ plugins_refuses_a_commit_ref() {
     STUB_LS_REMOTE_RC=2 pl_run
     pl_refused "kbajpai/codeo@$pl_sha_a" 'plugin.ref must be a vN.N.N tag'
     ! grep -q marketplace "$pl_dir/stub/calls" || fail "a commit pin reached marketplace: $(cat "$pl_dir/stub/calls")"
+}
+
+# pl_order_line <regex>: the 1-based position in the shared call log of the first matching line; 0 when none.
+pl_order_line() { grep -nE -m1 -- "$1" "$pl_dir/stub/order" | cut -d: -f1 | grep . || echo 0; }
+
+plugins_sets_up_git_auth_before_the_first_fetch() {
+    local setup ls_remote add
+    pl_setup gitauth "{\"repo\":\"kbajpai/codeo\",\"ref\":\"v1.0.3\",\"sha\":\"$pl_sha_a\"}" || return 0
+    printf '%s\trefs/tags/v1.0.3\n' "$pl_sha_a" > "$pl_dir/stub/tags"
+    STUB_GH_LOGGED_IN=1 pl_run
+    ((pl_rc == 0)) || fail "exit $pl_rc, stderr: $pl_err"
+    grep -qxF 'auth setup-git --hostname github.com' "$pl_dir/stub/gh-calls" || fail "gh auth setup-git was not run: $(cat "$pl_dir/stub/gh-calls")"
+    setup=$(pl_order_line '^gh auth setup-git --hostname github.com$')
+    ls_remote=$(pl_order_line '^git .*ls-remote')
+    add=$(pl_order_line '^claude plugin marketplace add')
+    ((setup > 0 && ls_remote > 0 && add > 0)) || fail "missing calls: $(cat "$pl_dir/stub/order")"
+    ((setup < ls_remote && setup < add)) || fail "setup-git did not come first: $(cat "$pl_dir/stub/order")"
+    [[ $(sed -n 1,2p "$pl_dir/stub/order") == $'gh auth status --hostname github.com\ngh auth setup-git --hostname github.com' ]] \
+        || fail "a call preceded the git auth setup: $(cat "$pl_dir/stub/order")"
+}
+
+plugins_skips_setup_when_gh_is_not_logged_in() {
+    pl_setup gh_out "$pl_pin" || return 0
+    pl_run
+    ((pl_rc == 0)) || fail "exit $pl_rc, stderr: $pl_err"
+    ! grep -q 'setup-git' "$pl_dir/stub/gh-calls" || fail 'setup-git ran without a login'
+    pl_calls_have 'plugin install codeo@codeo --scope user' || fail 'the run did not continue to install codeo'
+}
+
+plugins_opt_out_never_calls_gh() {
+    local v
+    for v in 1 yes; do
+        pl_setup "gh_optout_$v" "$pl_pin" || return 0
+        CODEO_NO_GH_AUTH=$v STUB_GH_LOGGED_IN=1 pl_run
+        ((pl_rc == 0)) || fail "$v: exit $pl_rc, stderr: $pl_err"
+        [[ ! -s $pl_dir/stub/gh-calls ]] || fail "$v: gh was called: $(cat "$pl_dir/stub/gh-calls")"
+        pl_calls_have 'plugin install codeo@codeo --scope user' || fail "$v: the run did not continue to install codeo"
+    done
+    # 0 is not an opt-out, and neither is the variable unset.
+    pl_setup gh_optout_zero "$pl_pin" || return 0
+    CODEO_NO_GH_AUTH=0 STUB_GH_LOGGED_IN=1 pl_run
+    grep -qxF 'auth setup-git --hostname github.com' "$pl_dir/stub/gh-calls" || fail "0: setup-git was not run: $(cat "$pl_dir/stub/gh-calls")"
+    pl_setup gh_optout_unset "$pl_pin" || return 0
+    STUB_GH_LOGGED_IN=1 pl_run
+    grep -qxF 'auth setup-git --hostname github.com' "$pl_dir/stub/gh-calls" || fail "unset: setup-git was not run: $(cat "$pl_dir/stub/gh-calls")"
+}
+
+plugins_survives_a_failing_setup_git() {
+    pl_setup gh_fails "$pl_pin" || return 0
+    STUB_GH_LOGGED_IN=1 STUB_GH_SETUP_RC=1 pl_run
+    ((pl_rc == 0)) || fail "exit $pl_rc, stderr: $pl_err"
+    grep -qxF 'auth setup-git --hostname github.com' "$pl_dir/stub/gh-calls" || fail 'setup-git was not attempted'
+    pl_calls_have 'plugin install codeo@codeo --scope user' || fail 'the run did not continue to install codeo'
 }
 
 plugins_accepts_the_allowed_pin_and_a_matching_sha() {
@@ -3428,6 +3497,10 @@ cases=(
     plugins_pins_an_annotated_tag_by_its_commit
     plugins_says_so_when_the_tag_cannot_be_looked_up
     plugins_refuses_a_commit_ref
+    plugins_sets_up_git_auth_before_the_first_fetch
+    plugins_skips_setup_when_gh_is_not_logged_in
+    plugins_opt_out_never_calls_gh
+    plugins_survives_a_failing_setup_git
     plugins_accepts_the_allowed_pin_and_a_matching_sha
     plugins_gives_the_verdicts_in_the_shared_table
     plugins_refuses_a_repo_with_an_embedded_newline

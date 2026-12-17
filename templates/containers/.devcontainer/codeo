@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 112
+# codeo-template: 130
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -22,6 +22,209 @@ fetch_max_time=60
 # fetch_curl <curl args...>: run curl with both timeouts. Every download goes through it.
 fetch_curl() {
     curl --connect-timeout "$fetch_connect_timeout" --max-time "$fetch_max_time" "$@"
+}
+
+# gh-auth:begin
+# GitHub authentication, shared, apart from the one gh_msg_prefix= line, by install.sh,
+# templates/containers/.devcontainer/codeo and templates/containers/.devcontainer/codeo-container.sh
+# (tests/gh-auth.test.sh pins the copies). bash 3.2 syntax only. A token is used only when one is held: GH_TOKEN,
+# then GITHUB_TOKEN, then `gh auth token`. It reaches curl only as the stdin of `curl -K -`, and git only through
+# the environment of one subshell; it is never put in an argument list and never printed.
+gh_msg_prefix=codeo:
+gh_tok=""
+gh_tok_loaded=0
+
+# gh_token_ok <value>: succeed when the value is a non-empty run of token characters only, so no quote, space
+# or line break can reach a header or a config line.
+gh_token_ok() {
+    local LC_ALL=C
+    case $1 in
+        "" | *[!A-Za-z0-9_.~+/=-]*) return 1 ;;
+    esac
+    return 0
+}
+
+# gh_token_load: set gh_tok from the first valid source; return 0 when a token is held, 1 when none is. A value
+# that is not a token is skipped with one stderr line naming its source, never the value. Loads once. A non-empty
+# CODEO_NO_GH_AUTH other than 0 holds no token and reads no source.
+gh_token_load() {
+    local name v t=""
+    if [ "$gh_tok_loaded" -eq 1 ]; then
+        [ -n "$gh_tok" ]
+        return
+    fi
+    gh_tok_loaded=1
+    gh_tok=""
+    case ${CODEO_NO_GH_AUTH:-0} in 0) ;; *) return 1 ;; esac
+    for name in GH_TOKEN GITHUB_TOKEN; do
+        v=${!name:-}
+        v=${v#"${v%%[![:space:]]*}"}
+        v=${v%"${v##*[![:space:]]}"}
+        [ -n "$v" ] || continue
+        if gh_token_ok "$v"; then
+            gh_tok=$v
+            return 0
+        fi
+        printf '%s %s is not a valid token and is ignored\n' "$gh_msg_prefix" "$name" >&2
+    done
+    if command -v gh >/dev/null 2>&1; then
+        if command -v timeout >/dev/null 2>&1; then t=timeout; elif command -v gtimeout >/dev/null 2>&1; then t=gtimeout; fi
+        if [ -n "$t" ]; then
+            v=$("$t" 10 gh auth token --hostname github.com 2>/dev/null </dev/null) || v=""
+        else
+            v=$(gh auth token --hostname github.com 2>/dev/null </dev/null) || v=""
+        fi
+        v=${v#"${v%%[![:space:]]*}"}
+        v=${v%"${v##*[![:space:]]}"}
+        if [ -n "$v" ]; then
+            if gh_token_ok "$v"; then
+                gh_tok=$v
+                return 0
+            fi
+            printf '%s gh auth token --hostname github.com gave an invalid token and it is ignored\n' "$gh_msg_prefix" >&2
+        fi
+    fi
+    return 1
+}
+
+# gh_curl_config: the `curl -K -` config that authenticates a GitHub API request for the raw file body.
+gh_curl_config() {
+    printf 'header = "Authorization: Bearer %s"\n' "$gh_tok"
+    printf 'header = "Accept: application/vnd.github.raw"\n'
+    printf 'header = "X-GitHub-Api-Version: 2022-11-28"\n'
+}
+
+# gh_git_env <kind> [<first-index>]: NAME=VALUE lines that make git use a credential helper for github.com only,
+# after an empty value that stops any helper the caller configured. kind gh runs `gh auth git-credential`; kind
+# token answers from $GH_TOKEN. The first index defaults to $GIT_CONFIG_COUNT, so entries the caller set survive.
+gh_git_env() {
+    local kind=$1 i=${2:-${GIT_CONFIG_COUNT:-0}} key=credential.https://github.com.helper helper
+    case $i in "" | *[!0-9]*) i=0 ;; esac
+    case $kind in
+        gh) helper='!gh auth git-credential' ;;
+        token) helper='!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f' ;;
+        *) return 1 ;;
+    esac
+    printf 'GIT_CONFIG_KEY_%s=%s\n' "$i" "$key"
+    printf 'GIT_CONFIG_VALUE_%s=\n' "$i"
+    printf 'GIT_CONFIG_KEY_%s=%s\n' "$((i + 1))" "$key"
+    printf 'GIT_CONFIG_VALUE_%s=%s\n' "$((i + 1))" "$helper"
+    printf 'GIT_CONFIG_COUNT=%s\n' "$((i + 2))"
+}
+
+# gh_git_run <cmd> [args...]: run the command as it is when no token is held; otherwise in a subshell whose
+# environment carries GH_TOKEN and the credential helper entries, so nothing outlives the command.
+gh_git_run() {
+    local line kind
+    if [ -z "$gh_tok" ]; then
+        "$@"
+        return
+    fi
+    kind=token
+    if command -v gh >/dev/null 2>&1; then kind=gh; fi
+    (
+        GH_TOKEN=$gh_tok
+        export GH_TOKEN
+        # shellcheck disable=SC2163  # the line is the NAME=VALUE to export
+        while IFS= read -r line; do export "$line"; done < <(gh_git_env "$kind")
+        "$@"
+    )
+}
+# gh-auth:end
+
+# src_raw_url <ref> <repo-path>: the public raw URL of a release file, which no token ever goes to.
+src_raw_url() {
+    printf 'https://raw.githubusercontent.com/@REPO_SLUG@/%s/%s\n' "$1" "$2"
+}
+
+# src_url <ref> <repo-path>: the URL a release file is fetched from. CODEO_RAW_URL names the whole base (trailing
+# slashes dropped); otherwise the Contents API at <ref> when a token is held, else the public raw URL.
+src_url() {
+    local base
+    if [[ -n "${CODEO_RAW_URL:-}" ]]; then
+        base=$CODEO_RAW_URL
+        while [[ "$base" == */ ]]; do base=${base%/}; done
+        printf '%s/%s\n' "$base" "$2"
+    elif [[ -n "$gh_tok" ]]; then
+        printf 'https://api.github.com/repos/@REPO_SLUG@/contents/%s?ref=%s\n' "$2" "$1"
+    else
+        src_raw_url "$1" "$2"
+    fi
+}
+
+# src_last_url src_last_code: the URL the last fetch_src asked for (the one that answered, when a rejected token
+# fell back to the public URL) and, for an authenticated request, the HTTP status the API gave. Set in the
+# caller's shell, so a message built after a failed fetch can name the URL and hint at a rejected token. They
+# are lost when fetch_src runs in a $( ) subshell.
+src_last_url=""
+src_last_code=""
+# src_retry_file: a file a caller sets before a $( ) so fetch_src_auth can leave the public retry's own outcome
+# ("<curl exit> <HTTP status>") where the caller can read it after the subshell; empty, nothing is written.
+src_retry_file=""
+
+# src_named <fallback>: the URL a failure message names for the last fetch_src. When the request went to the
+# Contents API (a token held, no CODEO_RAW_URL) that is the URL it asked for; otherwise <fallback> as it is.
+src_named() {
+    if [[ -n "$gh_tok" && -z "${CODEO_RAW_URL:-}" && -n "$src_last_url" ]]; then
+        printf '%s' "$src_last_url"
+    else
+        printf '%s' "$1"
+    fi
+}
+
+# src_hint: ": HTTP 401 (check GH_TOKEN, GITHUB_TOKEN or gh auth login)" when the last fetch_src had its token
+# rejected, nothing otherwise.
+src_hint() {
+    if [[ -n "$gh_tok" && -z "${CODEO_RAW_URL:-}" && ( "$src_last_code" == 401 || "$src_last_code" == 403 ) ]]; then
+        printf ': HTTP %s (check GH_TOKEN, GITHUB_TOKEN or gh auth login)' "$src_last_code"
+    fi
+}
+
+# fetch_src_auth <ref> <repo-path> <url> <curl args...>: the authenticated fetch of fetch_src. The Contents API
+# request carries the config from gh_curl_config on curl's stdin (-K -), so the token is in no argument list. The
+# HTTP status is always read (a -w '%{http_code}' of this function's own, which is the caller's when it passes
+# the same one) and printed only when the caller asked for it. A 401 or 403 means GitHub rejected the token: the
+# same file is then fetched once from the public raw URL with the no-token argv and no stdin. When that works its
+# result is returned as the no-token path would; when it does not, the original 401/403 result is returned, never a
+# 404, so a rejected token is not reported as "no such file" (a caller that fetches an optional file reads the public
+# 404 on its own and skips the file, as without a token).
+fetch_src_auth() {
+    local ref=$1 path=$2 url=$3 want=0 a code="" rcode="" rc=0 rrc=0
+    shift 3
+    for a in "$@"; do
+        case "$a" in -w | --write-out) want=1 ;; esac
+    done
+    code=$(fetch_curl -K - "$@" -w '%{http_code}' "$url" < <(gh_curl_config)) || rc=$?
+    src_last_code=$code
+    if [[ "$code" == 401 || "$code" == 403 ]]; then
+        rcode=$(fetch_curl "$@" -w '%{http_code}' "$(src_raw_url "$ref" "$path")" </dev/null) || rrc=$?
+        [[ -z "$src_retry_file" ]] || printf '%s %s\n' "$rrc" "$rcode" >"$src_retry_file"
+        if [[ $rrc -eq 0 && "${rcode:-200}" == 200 ]]; then
+            code=$rcode
+            rc=0
+            src_last_code=$rcode
+            src_last_url=$(src_raw_url "$ref" "$path")
+        fi
+    fi
+    [[ $want -eq 0 ]] || printf '%s' "$code"
+    return "$rc"
+}
+
+# fetch_src <ref> <repo-path> <curl args...>: fetch_curl with the URL of <repo-path> at <ref> as its last
+# argument. With a token held (and no CODEO_RAW_URL, whose host never gets one) the request goes through
+# fetch_src_auth.
+fetch_src() {
+    local ref=$1 path=$2 url
+    shift 2
+    [[ -n "${CODEO_RAW_URL:-}" ]] || gh_token_load || true
+    url=$(src_url "$ref" "$path")
+    src_last_url=$url
+    src_last_code=""
+    if [[ -n "$gh_tok" && -z "${CODEO_RAW_URL:-}" ]]; then
+        fetch_src_auth "$ref" "$path" "$url" "$@"
+    else
+        fetch_curl "$@" "$url"
+    fi
 }
 
 # die <message> [code]: print "codeo: <message>" on stderr and exit with code (default 1).
@@ -171,6 +374,7 @@ ENVIRONMENT
   CODEO_OWNER       not read: you are your GitHub login (gh auth login); codeo rm, shell and issue refuse another owner's
                     container unless --override "<words>" records why
   CODEO_RAW_URL     the base URL the scripts are downloaded from
+  CODEO_NO_GH_AUTH  set (not empty or 0), every token source is ignored: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
   CODEO_REPO_URL    the repository codeo clones and records removals against
   CODEO_TRACK       the tracker script codeo rm marks removals with
   CODEO_CONTEXT     the build context of the dev container image; it overrides the local checkout and the remote
@@ -186,6 +390,10 @@ ENVIRONMENT
   CODEO_CODE        the VS Code program codeo open runs, instead of code
   CODEO_SSH_HOST    the host name VS Code reaches this machine by; codeo open uses it only in an SSH session, where it must be set whenever a VS Code program is found
   CODEO_ROOT        the installed plugin's directory (it holds scripts/lock.sh); codeo update reads it for the plugin version
+  GH_TOKEN, GITHUB_TOKEN
+                    a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
+                    API and git runs under a scoped credential helper, so a private repository works;
+                    with none the public path is used; never sent to a CODEO_RAW_URL host
 
 EXAMPLES
   codeo issue 42
@@ -296,6 +504,12 @@ ENVIRONMENT
                   the image is built from the local checkout when codeo runs in a clone of this repository
                   that has .devcontainer/Dockerfile and is on the base branch,
                   and CODEO_REPO_URL is not set, else from the remote
+  CODEO_NO_GH_AUTH
+                  set (not empty or 0), every token source is ignored: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
+  GH_TOKEN, GITHUB_TOKEN
+                  a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
+                  API and git runs under a scoped credential helper, so a private repository works;
+                  with none the public path is used; never sent to a CODEO_RAW_URL host
 
 EXAMPLES
   codeo home
@@ -413,6 +627,12 @@ ENVIRONMENT
                    and CODEO_REPO_URL is not set, else from the remote
   CODEO_SBX        the sbx program to run
   CODEO_SBX_IMAGE  a file holding the one-line image pin a sandbox starts from
+  CODEO_NO_GH_AUTH
+                  set (not empty or 0), every token source is ignored: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
+  GH_TOKEN, GITHUB_TOKEN
+                   a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
+                   API and git runs under a scoped credential helper, so a private repository works;
+                   with none the public path is used; never sent to a CODEO_RAW_URL host
 
 EXAMPLES
   codeo issue 42
@@ -454,6 +674,12 @@ ENVIRONMENT
   CODEO_CONTEXT    the build context of the dev container image; it overrides the local checkout and the remote
   CODEO_SBX        the sbx program to run
   CODEO_SBX_IMAGE  a file holding the one-line image pin a sandbox starts from
+  CODEO_NO_GH_AUTH
+                  set (not empty or 0), every token source is ignored: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
+  GH_TOKEN, GITHUB_TOKEN
+                   a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
+                   API and git runs under a scoped credential helper, so a private repository works;
+                   with none the public path is used; never sent to a CODEO_RAW_URL host
 
 EXAMPLES
   codeo shell home
@@ -580,6 +806,12 @@ ENVIRONMENT
   CODEO_REPO_URL  the repository codeo clones and records removals against; it also decides which repository's containers count
   CODEO_TRACK     the tracker script codeo rm marks removals with
   CODEO_SBX       the sbx program to run
+  CODEO_NO_GH_AUTH
+                  set (not empty or 0), every token source is ignored: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
+  GH_TOKEN, GITHUB_TOKEN
+                  a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
+                  API and git runs under a scoped credential helper, so a private repository works;
+                  with none the public path is used; never sent to a CODEO_RAW_URL host
 
 EXAMPLES
   codeo rm 42
@@ -630,6 +862,12 @@ ENVIRONMENT
   CODEO_CONTEXT     the build context of the dev container image; it overrides the local checkout and the remote
   CODEO_SBX         the sbx program to run
   CODEO_SBX_IMAGE   a file holding the one-line image pin a sandbox starts from
+  CODEO_NO_GH_AUTH
+                  set (not empty or 0), every token source is ignored: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
+  GH_TOKEN, GITHUB_TOKEN
+                    a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
+                    API and git runs under a scoped credential helper, so a private repository works;
+                    with none the public path is used; never sent to a CODEO_RAW_URL host
 
 EXAMPLES
   codeo go 42
@@ -726,6 +964,14 @@ DESCRIPTION
   a project that downloads from its base branch); any other status, a timeout or any other failure to
   fetch SHA256SUMS is refused. With CODEO_RAW_URL set, SHA256SUMS is not checked (one note). Every
   download waits at most 10 s to connect and 60 s in all.
+  With a token (GH_TOKEN, else GITHUB_TOKEN, else `gh auth token --hostname github.com`) the files come from the GitHub API,
+  so a private repository updates: git runs under a credential helper set for that one command, nothing
+  is written to ~/.gitconfig, and a 404 for SHA256SUMS in a release is refused (exit 1, nothing changed:
+  a token without access to the repository also gets 404). A base branch's 404 stays silent. A token
+  GitHub rejects (401 or 403) is skipped for that file and the public URL is tried once; a private
+  repository then still fails, with a hint at the token. In a project that downloads from its base
+  branch a rejected token whose public retry finds no SHA256SUMS goes on as with no token. With
+  CODEO_RAW_URL set the token is never sent.
   It also downloads the man page and installs it as $HOME/.local/share/man/man1/codeo.1, and writes the
   bash and zsh completions with the new codeo to $HOME/.local/share/bash-completion/completions/codeo
   and $HOME/.local/share/zsh/site-functions/_codeo; a problem with the page or with a completion is one
@@ -770,6 +1016,12 @@ ENVIRONMENT
                   SHA256SUMS is not checked
   CODEO_REPO_URL  the git repository the release tags are read from; the files come from
                   @REPO_SLUG@ at that tag (default https://github.com/@REPO_SLUG@.git)
+  CODEO_NO_GH_AUTH  set (not empty or 0), every token source is ignored, so the public URLs are used and a release
+                  that publishes no SHA256SUMS gives a note instead of a refusal
+  GH_TOKEN, GITHUB_TOKEN
+                  a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
+                  API and git runs under a scoped credential helper, so a private repository works;
+                  with none the public path is used; never sent to a CODEO_RAW_URL host
   HOME            where the man page ($HOME/.local/share/man/man1) and the completions
                   ($HOME/.local/share/bash-completion/completions,
                   $HOME/.local/share/zsh/site-functions) are installed
@@ -991,6 +1243,16 @@ raw_base() {
     printf '%s\n' "${CODEO_RAW_URL:-https://raw.githubusercontent.com/@REPO_SLUG@/@BASE_BRANCH@}"
 }
 
+# home_fetch <base> <repo-path> <dest>: download one script of the home directory, silently. With CODEO_RAW_URL
+# set the request is <base>/<repo-path> as given, the base unaltered; otherwise it goes through fetch_src.
+home_fetch() {
+    if [[ -n "${CODEO_RAW_URL:-}" ]]; then
+        fetch_curl -fsSL -o "$3" "$1/$2" 2>/dev/null
+    else
+        fetch_src @BASE_BRANCH@ "$2" -fsSL -o "$3" 2>/dev/null
+    fi
+}
+
 # ensure_home [<script>...]: create the home directory and download any missing script into it. The four
 # every command may run are always fetched; codeo-serve.sh and codeo-pool.sh only when named here. Each download
 # goes to a temporary file of its own and is renamed into place, so concurrent first uses never share a file.
@@ -1003,14 +1265,17 @@ ensure_home() {
         name=${f##*/}
         case "$name" in codeo-serve.sh | codeo-pool.sh) [[ "$extra" == *" $name "* ]] || continue ;; esac
         [[ -s "$dir/$name" ]] && continue
+        # Loaded here, when a download is about to happen and outside the redirected fetch below, so a token that
+        # is not valid is noted once on stderr and no lookup runs when every script is installed.
+        [[ -n "${CODEO_RAW_URL:-}" ]] || gh_token_load || true
         tmp=$(mktemp "$dir/.$name.XXXXXX") || die "could not create a temporary file in $dir"
-        if ! fetch_curl -fsSL -o "$tmp" "$base/$f" 2>/dev/null; then
+        if ! home_fetch "$base" "$f" "$tmp"; then
             rm -f "$tmp"
-            die "could not download $base/$f"
+            die "could not download $(src_named "$base/$f")$(src_hint)"
         fi
         if [[ "$(head -c2 "$tmp")" != "#!" ]]; then
             rm -f "$tmp"
-            die "$base/$f is not a script"
+            die "$(src_named "$base/$f") is not a script"
         fi
         chmod +x "$tmp" 2>/dev/null || true
         mv -f "$tmp" "$dir/$name"
@@ -1021,14 +1286,14 @@ ensure_home() {
 # way ensure_home does. It always returns 0 and never calls die: a home directory that cannot be used or a
 # download that fails leaves the tracker absent, and track_mark then says so.
 ensure_tracker() {
-    local dir base tmp
+    local dir tmp
     [[ -z "${CODEO_TRACK:-}" ]] || return 0
     dir=$(home_dir 2>/dev/null) || return 0
     [[ -s "$dir/codeo-track.sh" ]] && return 0
-    base=$(raw_base)
     mkdir -p "$dir" 2>/dev/null || return 0
     tmp=$(mktemp "$dir/.codeo-track.sh.XXXXXX" 2>/dev/null) || return 0
-    if ! fetch_curl -fsSL -o "$tmp" "$base/.devcontainer/codeo-track.sh" 2>/dev/null ||
+    [[ -n "${CODEO_RAW_URL:-}" ]] || gh_token_load || true
+    if ! home_fetch "$(raw_base)" .devcontainer/codeo-track.sh "$tmp" ||
         [[ "$(head -c2 "$tmp")" != "#!" ]]; then
         rm -f "$tmp"
         return 0
@@ -1047,11 +1312,12 @@ branches_for() {
     local -a found=()
     dir=$(home_dir)
     repo_url=${CODEO_REPO_URL:-https://github.com/@REPO_SLUG@.git}
+    gh_token_load || true
     exec 9>"$dir/.lookup.lock" || die "could not open the lookup lock in $dir"
     flock 9 || die "could not take the lookup lock in $dir"
     if [[ ! -d "$dir/.lookup.git" ]]; then
         tmp=$(mktemp -d "$dir/.lookup.XXXXXX") || die "could not create a temporary directory in $dir"
-        git clone --bare -q --filter=blob:none "$repo_url" "$tmp" 2>&1 | redact_stream >&2 || {
+        gh_git_run git clone --bare -q --filter=blob:none "$repo_url" "$tmp" 2>&1 | redact_stream >&2 || {
             rm -rf "$tmp"
             die "could not clone $(redact_url "$repo_url")"
         }
@@ -1062,7 +1328,7 @@ branches_for() {
     fi
     git -C "$dir/.lookup.git" remote set-url origin "$repo_url" 2>&1 | redact_stream >&2 ||
         die "could not point the lookup clone at $(redact_url "$repo_url")"
-    git -C "$dir/.lookup.git" fetch -q --prune origin '+refs/heads/*:refs/heads/*' 2>&1 | redact_stream >&2 ||
+    gh_git_run git -C "$dir/.lookup.git" fetch -q --prune origin '+refs/heads/*:refs/heads/*' 2>&1 | redact_stream >&2 ||
         die "could not fetch $(redact_url "$repo_url")"
     refs=$(git -C "$dir/.lookup.git" for-each-ref --format='%(refname:lstrip=2)' refs/heads) ||
         die "could not list branches of $(redact_url "$repo_url")"
@@ -1945,6 +2211,22 @@ container_read() {
     return "$dirty"
 }
 
+# proof_fetch <name> <folder> <git fetch args...>: git fetch inside the container, which contacts origin. With a
+# token held it is handed to that one exec by name (GH_TOKEN is never an argv value) together with the scoped
+# credential helper entries, so the container's git can read a private origin; nothing persists in the container.
+proof_fetch() {
+    local name=$1 folder=$2 line
+    local -a pairs=()
+    shift 2
+    gh_token_load || true
+    if [[ -z "$gh_tok" ]]; then
+        docker exec "$name" git -C "$folder" fetch "$@" >/dev/null 2>&1 </dev/null
+        return
+    fi
+    while IFS= read -r line; do pairs+=(-e "$line"); done < <(gh_git_env gh 0)
+    GH_TOKEN="$gh_tok" docker exec -e GH_TOKEN "${pairs[@]}" "$name" git -C "$folder" fetch "$@" >/dev/null 2>&1 </dev/null
+}
+
 # container_check <name> [--no-restart] [--quiet-stop]: check the issue container's repository for work that exists only
 # there. Starts a stopped container first, fetches, reads it (container_read), and when the container was
 # already running restarts it and reads again, so a write that landed between the first read and the removal is
@@ -1972,10 +2254,10 @@ container_check() {
         # Only a container listed as not running was started by us; with no listing it may have been running.
         [[ "$listed" -eq 0 ]] || started=1
     fi
-    docker exec "$name" git -C "$folder" fetch --prune origin >/dev/null 2>&1 </dev/null || { stop_started "$name" $started "$quiet"; return 2; }
+    proof_fetch "$name" "$folder" --prune origin || { stop_started "$name" $started "$quiet"; return 2; }
     # Commits under a pull-request head count as delivered: /codeo:close deletes the branch on origin after a
     # squash merge, so the pull-request heads are what still hold them. Failing to fetch them proves nothing.
-    docker exec "$name" git -C "$folder" fetch origin '+refs/pull/*/head:refs/remotes/origin/pr/*' >/dev/null 2>&1 </dev/null || { stop_started "$name" $started "$quiet"; return 2; }
+    proof_fetch "$name" "$folder" origin '+refs/pull/*/head:refs/remotes/origin/pr/*' || { stop_started "$name" $started "$quiet"; return 2; }
     container_read "$name" || rc=$?
     if [[ "$rc" -eq 0 && "$started" -eq 0 && "${2:-}" != --no-restart ]]; then
         # A running container may have had a writer between the read and the removal; restarting it ends any such
@@ -2280,10 +2562,11 @@ upd_parse_args() {
 upd_git() {
     local t=""
     if command -v timeout >/dev/null 2>&1; then t=timeout; elif command -v gtimeout >/dev/null 2>&1; then t=gtimeout; fi
+    gh_token_load || true
     if [[ -n "$t" ]]; then
-        GIT_TERMINAL_PROMPT=0 "$t" 20 git "$@" </dev/null
+        GIT_TERMINAL_PROMPT=0 gh_git_run "$t" 20 git "$@" </dev/null
     else
-        GIT_TERMINAL_PROMPT=0 git "$@" </dev/null
+        GIT_TERMINAL_PROMPT=0 gh_git_run git "$@" </dev/null
     fi
 }
 
@@ -2449,7 +2732,8 @@ upd_plugin_line() {
 
 # upd_fetch <repo-path> <dest>: download $upd_base/<repo-path> into <dest>; non-zero, and silent, on failure.
 upd_fetch() {
-    fetch_curl -fsSL -o "$2" "$upd_base/$1" 2>/dev/null
+    [[ -n "${CODEO_RAW_URL:-}" ]] || gh_token_load || true
+    fetch_src "${upd_tag:-@BASE_BRANCH@}" "$1" -fsSL -o "$2" 2>/dev/null
 }
 
 # upd_skip: the files (by name) that the release does not hold (a 404 for codeo-serve.sh or codeo-pool.sh under
@@ -2459,8 +2743,27 @@ declare -A upd_skip=()
 # upd_fetch_opt <repo-path> <dest>: like upd_fetch, but returns 2 (and removes <dest>) on HTTP 404 and 1 on any
 # other failure.
 upd_fetch_opt() {
-    local code crc=0
-    code=$(fetch_curl -sSL -o "$2" -w '%{http_code}' "$upd_base/$1" 2>/dev/null) || crc=$?
+    local code crc=0 rrc rcode
+    [[ -n "${CODEO_RAW_URL:-}" ]] || gh_token_load || true
+    # The public retry of a rejected token reports its own outcome through this file, which survives the $( ).
+    src_retry_file=${upd_tmp:-${TMPDIR:-/tmp}}/.opt-retry.$$
+    rm -f "$src_retry_file"
+    code=$(fetch_src "${upd_tag:-@BASE_BRANCH@}" "$1" -sSL -o "$2" -w '%{http_code}' 2>/dev/null) || crc=$?
+    # The $( ) above lost what fetch_src recorded: say what it asked for, and the status when it was a rejection.
+    src_last_url=$(src_url "${upd_tag:-@BASE_BRANCH@}" "$1")
+    src_last_code=""
+    [[ "$code" != 401 && "$code" != 403 ]] || src_last_code=$code
+    # A rejected token whose public retry answered 404 is the no-token outcome: the file is not in the release.
+    if [[ -n "$gh_tok" && ( "$code" == 401 || "$code" == 403 ) ]]; then
+        read -r rrc rcode <"$src_retry_file" 2>/dev/null || true
+        if [[ "${rrc:-}" == 0 && "${rcode:-}" == 404 ]]; then
+            rm -f "$src_retry_file" "$2"
+            src_retry_file=""
+            return 2
+        fi
+    fi
+    rm -f "$src_retry_file"
+    src_retry_file=""
     [[ $crc -eq 0 ]] || return 1
     case "$code" in
         200) return 0 ;;
@@ -2476,8 +2779,17 @@ upd_fetch_opt() {
 # 1 when the release publishes none (HTTP 404; any body is removed). Any other status, a timeout or any other
 # curl failure is a refusal: a sums file that cannot be told from a missing one must not turn verification off.
 upd_fetch_sums() {
-    local code rc=0
-    code=$(fetch_curl -sSL -o "$upd_tmp/SHA256SUMS" -w '%{http_code}' "$upd_base/SHA256SUMS" 2>/dev/null) || rc=$?
+    local code rc=0 hint rrc rcode
+    # Loaded here, in this shell, not inside the $( ) below, so the 404 check sees whether a token is held.
+    [[ -n "${CODEO_RAW_URL:-}" ]] || gh_token_load || true
+    # The public retry of a rejected token reports its own outcome through this file, which survives the $( ).
+    src_retry_file=$upd_tmp/.sums-retry
+    rm -f "$src_retry_file"
+    code=$(fetch_src "${upd_tag:-@BASE_BRANCH@}" SHA256SUMS -sSL -o "$upd_tmp/SHA256SUMS" -w '%{http_code}' 2>/dev/null) || rc=$?
+    src_retry_file=""
+    # The $( ) above lost what fetch_src recorded: keep the status when it was a rejection, for the hint.
+    src_last_code=""
+    [[ "$code" != 401 && "$code" != 403 ]] || src_last_code=$code
     if ((rc == 28)); then
         die "could not fetch SHA256SUMS: timed out; nothing changed"
     elif ((rc != 0)); then
@@ -2487,7 +2799,27 @@ upd_fetch_sums() {
         200) return 0 ;;
         404)
             rm -f "$upd_tmp/SHA256SUMS"
+            # A token without access to the repository also gets 404: with one held, a release that has no sums
+            # is refused, never read as "unverified". Branch mode (an adopted project) is exempt: a base branch
+            # publishes no SHA256SUMS, so its 404 stays silent.
+            if [[ -n "$gh_tok" && -z "${CODEO_RAW_URL:-}" && "$(upd_mode)" != branch ]]; then
+                die "could not fetch SHA256SUMS: HTTP 404 (a token without access to @REPO_SLUG@ also gives 404; set CODEO_NO_GH_AUTH=1 to use the public URL); nothing changed"
+            fi
             return 1
+            ;;
+        401 | 403)
+            # A rejected token whose public retry answered 404 (the status kept is the first one) is the
+            # unauthenticated 404 of a base branch, which publishes no SHA256SUMS: branch mode goes on without.
+            # Any other outcome of the retry (a 5xx, a timeout, a curl error) is refused, as without a token.
+            if [[ -n "$gh_tok" && -z "${CODEO_RAW_URL:-}" && "$(upd_mode)" == branch ]]; then
+                read -r rrc rcode <"$upd_tmp/.sums-retry" 2>/dev/null || true
+                if [[ "${rrc:-}" == 0 && "${rcode:-}" == 404 ]]; then
+                    rm -f "$upd_tmp/SHA256SUMS" "$upd_tmp/.sums-retry"
+                    return 1
+                fi
+            fi
+            hint=$(src_hint)
+            die "could not fetch SHA256SUMS${hint:-: HTTP $code}; nothing changed"
             ;;
         *) die "could not fetch SHA256SUMS: HTTP $code; nothing changed" ;;
     esac
@@ -2774,21 +3106,21 @@ cmd_update() {
                 upd_skip[$name]=1
                 continue
             fi
-            [[ $rc -eq 0 ]] || die "could not download $upd_base/$f; nothing changed"
+            [[ $rc -eq 0 ]] || die "could not download $(src_named "$upd_base/$f")$(src_hint); nothing changed"
         else
-            upd_fetch "$f" "$upd_tmp/$name" || die "could not download $upd_base/$f; nothing changed"
+            upd_fetch "$f" "$upd_tmp/$name" || die "could not download $(src_named "$upd_base/$f")$(src_hint); nothing changed"
         fi
         upd_verify "$f" "$upd_tmp/$name"
-        [[ -s "$upd_tmp/$name" ]] || die "$upd_base/$f is empty; nothing changed"
-        [[ "$(head -c2 "$upd_tmp/$name")" == "#!" ]] || die "$upd_base/$f is not a script; nothing changed"
+        [[ -s "$upd_tmp/$name" ]] || die "$(src_named "$upd_base/$f") is empty; nothing changed"
+        [[ "$(head -c2 "$upd_tmp/$name")" == "#!" ]] || die "$(src_named "$upd_base/$f") is not a script; nothing changed"
     done
     upd_man_ok=""
     if ! upd_fetch .devcontainer/codeo.1 "$upd_tmp/codeo.1"; then
-        upd_man_note "could not download $upd_base/.devcontainer/codeo.1"
+        upd_man_note "could not download $(src_named "$upd_base/.devcontainer/codeo.1")$(src_hint)"
     else
         upd_verify .devcontainer/codeo.1 "$upd_tmp/codeo.1"
         if [[ ! -s "$upd_tmp/codeo.1" || "$(head -c1 "$upd_tmp/codeo.1")" != "." ]]; then
-            upd_man_note "$upd_base/.devcontainer/codeo.1 is not a man page"
+            upd_man_note "$(src_named "$upd_base/.devcontainer/codeo.1") is not a man page"
         else
             upd_man_ok=1
         fi
@@ -3338,6 +3670,11 @@ In codeo's own repository they come from the highest release tag (\fBvX.Y.Z\fR),
 Each download is checked against the \fBSHA256SUMS\fR published beside it: a hash that does not match, or a file the sums leave out, is refused.
 Only a 404 means that none is published: a release that publishes no \fBSHA256SUMS\fR prints one note and goes on unverified (a project that downloads from its base branch prints no note); any other status, a timeout or any other failure to fetch \fBSHA256SUMS\fR is refused, \fB\-\-check\fR included, with exit 1.
 With \fBCODEO_RAW_URL\fR set, \fBSHA256SUMS\fR is not fetched or checked and one note says so.
+With a token held (\fBGH_TOKEN\fR, else \fBGITHUB_TOKEN\fR, else \fBgh auth token --hostname github.com\fR) the files, \fBSHA256SUMS\fR included, come from the GitHub API, so a private repository updates; git runs under a credential helper set for that one command and nothing is written to \fB~/.gitconfig\fR.
+There a 404 for \fBSHA256SUMS\fR in a release is refused with exit 1 and \fBnothing changed\fR, because a token without access to the repository also gets 404; a base branch's 404 stays silent.
+With \fBCODEO_NO_GH_AUTH=1\fR set, that refusal gives way to the note that the release publishes no \fBSHA256SUMS\fR.
+A token GitHub rejects (HTTP 401 or 403) is skipped for that file and the public URL is tried once; a private repository then still fails, with a hint at the token. In a project that downloads from its base branch, a rejected token whose public retry finds no \fBSHA256SUMS\fR goes on as with no token.
+The token is never sent to a \fBCODEO_RAW_URL\fR host.
 Every download waits at most 10 seconds to connect and 60 seconds in all.
 Each script must also be non-empty and start with \fB#!\fR; only then are the files moved into place, codeo last, and a failed download, check or install leaves the installed files as they were: a move that fails puts the files already moved back, an interrupt during the install, inside a move too, does the same and exits 130 (SIGINT) or 143 (SIGTERM) (one before it installs nothing and exits the same way, one after it keeps the new files), and only when one cannot be put back does the message name the files that are new and those still old.
 The man page is installed as \fB$HOME/.local/share/man/man1/codeo.1\fR; a missing, invalid or unwritable page is one note on stderr and the update continues, but a page whose checksum does not match, or that \fBSHA256SUMS\fR omits, is refused like any other file.
@@ -3475,6 +3812,23 @@ The login names the containers (\fB@CODENAME@\-\fIowner\fB\-\fIN\fR) and the per
 .B CODEO_RAW_URL
 The whole base URL \fBcodeo update\fR downloads from, the scripts and the man page; no release is looked up, \fBSHA256SUMS\fR is not checked, and \fB\-\-version\fR with it is a usage error.
 The command also uses it, defaulting to the repository's main branch, to fetch a script that is missing from the home directory.
+.TP
+.B CODEO_NO_GH_AUTH
+When set to anything but empty or 0, \fBinstall.sh\fR and every codeo command that talks to GitHub ignore every token source (\fBGH_TOKEN\fR, \fBGITHUB_TOKEN\fR and \fBgh auth token\fR), so the public URLs are used and a release that publishes no \fBSHA256SUMS\fR prints the unverified note instead of a refusal.
+Use it to install or update to a release older than v1.1.0 while signed in to \fBgh\fR; a private repository then fails, since no token is sent.
+An environment variable only; there is no \fB.codeo/config.json\fR key.
+.TP
+.B GH_TOKEN
+.TQ
+.B GITHUB_TOKEN
+A GitHub token; with neither, \fBgh auth token --hostname github.com\fR is tried when \fBgh\fR is installed.
+With one, the files of \fBcodeo update\fR come from the GitHub API, git runs under a credential helper for \fBhttps://github.com\fR set for that one command (nothing is written to \fB~/.gitconfig\fR), the container's clone gets the token for that one command, and an image Docker cannot fetch is built from a clone the host's git makes, so a private repository works.
+A value is trimmed of leading and trailing whitespace, a trailing newline included, and used; one with a space, a quote or another character a token cannot hold inside it is ignored with a note that names the variable.
+The token reaches no image layer, build argument, label or log.
+A token GitHub rejects (HTTP 401 or 403) is skipped for that file and the public URL is tried once; a private repository then still fails, with a hint at the token. In a project that downloads from its base branch, a rejected token whose public retry finds no \fBSHA256SUMS\fR goes on as with no token.
+With none the public path is unchanged.
+The container's clone and the proof checks of \fBcodeo rm\fR get the token by name through \fBdocker exec \-e GH_TOKEN\fR, with the helper variables, for that one command.
+\fBcodeo done\fR fetches in the home container (or the host clone, when that is the home) under that environment's own credentials; only the sandbox route clones with the host's git and its credentials.
 .TP
 .B CODEO_SERVE_HOME
 Where \fBserve.conf\fR and \fBpool.conf\fR live (default \fB$CODEO_HOME\fR, else \fB~/@CODENAME@\fR).

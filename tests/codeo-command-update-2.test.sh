@@ -68,6 +68,20 @@ t_update_version_flag_picks_a_release() {
     done
 }
 
+# A stale token on a public repository: the API rejects it and the public URL has no such file, which is the
+# no-token outcome (the release does not hold the script), not a failed download.
+t_update_version_rejected_token_then_public_404_skips_the_optional_script() {
+    update_setup "$current"
+    printf '#!/bin/bash\n# old serve\n' >"$cm_home/codeo-serve.sh"
+    echo 401 >"$cm_dir/api_status_codeo-serve.sh"
+    echo 404 >"$cm_dir/raw_status_codeo-serve.sh"
+    GH_TOKEN=tok_secret123 cm_run update --version v1.0.14
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ "$cm_err" == *"codeo: codeo-serve.sh is not in v1.0.14; the installed one is kept"* ]] || fail "no serve note: $cm_err"
+    grep -q 'old serve' "$cm_home/codeo-serve.sh" || fail "serve script replaced"
+    ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "the token leaked"
+}
+
 t_update_version_older_than_the_pool_keeps_the_installed_script() {
     update_setup "$current"
     printf '#!/bin/bash\n# old serve\n' >"$cm_home/codeo-serve.sh"
@@ -154,6 +168,52 @@ t_update_adopted_project_follows_its_base_branch() {
     grep -q 'new codeo-container.sh' "$cm_home/codeo-container.sh" || fail "container script not replaced"
     grep -q 'new codeo$' "$cm_dir/inst/codeo" || fail "codeo not replaced"
     [[ -e "$(update_man)" ]] || fail "man page not installed"
+}
+
+t_update_private_branch_mode_no_sums_is_silent() {
+    adopted_setup "$current"
+    echo 404 >"$cm_dir/status_SHA256SUMS"
+    GH_TOKEN=tok_secret123 cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ "$cm_err" != *"could not fetch SHA256SUMS"* ]] || fail "a refusal in branch mode: $cm_err"
+    grep -q " -K - .* https://api.github.com/repos/acme/widgets/contents/.devcontainer/codeo-container.sh?ref=main\$" "$cm_dir/calls" || fail "no API fetch under the base branch: $(cat "$cm_dir/calls")"
+    ! grep -q 'raw.githubusercontent.com' "$cm_dir/calls" || fail "a raw URL was used with a token"
+    ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "the token leaked"
+}
+
+# A dead token must not remove the public path of an adopted project: the API answers 401, the public retry 404
+# (a base branch publishes no SHA256SUMS), and the update goes on silently and unverified.
+t_update_private_branch_mode_rejected_token_no_sums_is_silent() {
+    adopted_setup "$current"
+    echo 401 >"$cm_dir/api_status_SHA256SUMS"
+    echo 404 >"$cm_dir/raw_status_SHA256SUMS"
+    GH_TOKEN=tok_secret123 cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ "$cm_err" != *"could not fetch SHA256SUMS"* ]] || fail "a refusal in branch mode: $cm_err"
+    [[ "$cm_err" != *"not verified"* ]] || fail "a note in branch mode: $cm_err"
+    ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "the token leaked"
+}
+
+# A rejected token whose public retry fails any way but a 404 (a 5xx, a timeout, another curl error) cannot be told
+# from a base branch that publishes no sums: the update is refused, never carried on unverified.
+t_update_private_branch_mode_rejected_token_failed_retry_refuses() {
+    local mode want before
+    for mode in status500 exit28 exit6; do
+        adopted_setup "$current-$mode"
+        echo 401 >"$cm_dir/api_status_SHA256SUMS"
+        case "$mode" in
+            status500) echo 500 >"$cm_dir/raw_status_SHA256SUMS" ;;
+            exit28) echo 28 >"$cm_dir/exit_SHA256SUMS" ;;
+            exit6) echo 6 >"$cm_dir/exit_SHA256SUMS" ;;
+        esac
+        before=$(update_snapshot)
+        GH_TOKEN=tok_secret123 cm_run update
+        want="could not fetch SHA256SUMS: HTTP 401 (check GH_TOKEN, GITHUB_TOKEN or gh auth login); nothing changed"
+        [[ "$cm_status" -eq 1 ]] || fail "$mode: exit $cm_status, want 1: $cm_err"
+        [[ "$cm_err" == *"$want"* ]] || fail "$mode: stderr: $cm_err"
+        [[ "$(update_snapshot)" == "$before" ]] || fail "$mode: installed files changed"
+        ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "$mode: the token leaked"
+    done
 }
 
 t_update_adopted_project_ignores_its_own_tags() {
@@ -646,6 +706,7 @@ cases=(
     t_update_version_flag_picks_a_release
     t_update_unknown_release_refused
     t_update_version_older_than_the_pool_keeps_the_installed_script
+    t_update_version_rejected_token_then_public_404_skips_the_optional_script
     t_update_version_still_dies_for_another_missing_file
     t_update_unreadable_releases_refused
     t_update_release_lookup_uses_gtimeout_when_timeout_is_absent
@@ -653,6 +714,9 @@ cases=(
     t_update_release_lookup_prefers_timeout
     t_update_raw_url_is_the_whole_base
     t_update_adopted_project_follows_its_base_branch
+    t_update_private_branch_mode_no_sums_is_silent
+    t_update_private_branch_mode_rejected_token_no_sums_is_silent
+    t_update_private_branch_mode_rejected_token_failed_retry_refuses
     t_update_adopted_project_ignores_its_own_tags
     t_update_adopted_project_version_flag_refused
     t_update_adopted_project_without_sums_is_silent

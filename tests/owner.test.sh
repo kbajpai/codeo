@@ -108,6 +108,7 @@ STUB
     # gh answers `api user -q .login` from STUB_LOGIN and fails when it is unset; id -un answers STUB_OSUSER.
     cat >"$ow_dir/bin/gh" <<'STUB'
 #!/bin/bash
+[[ "$1" != auth ]] || exit 1
 [[ -n "${STUB_LOGIN:-}" ]] || exit 1
 echo "$STUB_LOGIN"
 STUB

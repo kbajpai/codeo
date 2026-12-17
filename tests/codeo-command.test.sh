@@ -1858,7 +1858,161 @@ t_a_second_setup_under_one_name_restores_a_removed_tool() {
     [[ -e "$cm_sys_shared/cmp" ]] || fail "the shared mirror lost cmp"
 }
 
+t_ensure_home_private() {
+    cm_setup "$current"
+    rm -f "$cm_home"/*.sh
+    GH_TOKEN=tok_secret123 cm_run home
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    local f
+    for f in .devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh .devcontainer/codeo-host.sh; do
+        grep -q " -K - .* https://api.github.com/repos/kbajpai/codeo/contents/$f?ref=main\$" "$cm_dir/calls" || fail "no API fetch of $f: $(cat "$cm_dir/calls")"
+    done
+    ! grep -q 'raw.githubusercontent.com' "$cm_dir/calls" || fail "a raw URL was used with a token"
+    ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "the token leaked"
+    grep -q 'Authorization: Bearer tok_secret123' "$cm_dir/curl-stdin" || fail "no config on stdin"
+    [[ -x "$cm_home/codeo-container.sh" ]] || fail "helper not executable"
+}
+
+t_ensure_home_private_rejected_token_retries_public() {
+    cm_setup "$current"
+    rm -f "$cm_home"/*.sh
+    echo 401 >"$cm_dir/api_status"
+    GH_TOKEN=tok_secret123 cm_run home
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    grep -q "^curl .* https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo-container.sh\$" "$cm_dir/calls" || fail "no public retry: $(cat "$cm_dir/calls")"
+    [[ "$(grep 'raw.githubusercontent.com' "$cm_dir/calls" || true)" != *' -K '* ]] || fail "a public retry carried the config"
+    ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "the token leaked"
+    [[ -x "$cm_home/codeo-container.sh" ]] || fail "helper not installed"
+}
+
+t_ensure_home_private_rejected_then_raw_fails() {
+    cm_setup "$current"
+    rm -f "$cm_home"/*.sh
+    echo 403 >"$cm_dir/api_status"
+    echo 404 >"$cm_dir/raw_status"
+    GH_TOKEN=tok_secret123 cm_run home
+    [[ ! -e "$cm_home/codeo-container.sh" ]] || fail "a helper was installed"
+    [[ "$cm_status" -ne 0 ]] || fail "a rejected token and a failing raw fetch exited 0"
+    [[ "$cm_err" == *'codeo: could not download https://api.github.com/repos/kbajpai/codeo/contents/.devcontainer/codeo-container.sh?ref=main: HTTP 403 (check GH_TOKEN, GITHUB_TOKEN or gh auth login)'* ]] || fail "wrong failure message: $cm_err"
+    ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "the token leaked"
+}
+
+# With no token the failure message names the raw URL exactly as it always did.
+t_ensure_home_public_failure_message_unchanged() {
+    cm_setup "$current"
+    rm -f "$cm_home"/*.sh
+    echo 404 >"$cm_dir/raw_status"
+    GH_TOKEN= GITHUB_TOKEN= cm_run home
+    [[ "$cm_status" -ne 0 ]] || fail "a failing raw fetch exited 0"
+    [[ "$cm_err" == *'codeo: could not download https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo-container.sh'* ]] || fail "wrong failure message: $cm_err"
+    [[ "$cm_err" != *'api.github.com'* && "$cm_err" != *'check GH_TOKEN'* ]] || fail "the public message changed: $cm_err"
+}
+
+# ensure_home looks for a token only when a download is about to happen.
+t_ensure_home_no_token_lookup_when_nothing_is_fetched() {
+    cm_setup "$current"
+    local n
+    for n in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh; do
+        [[ -s "$cm_home/$n" ]] || printf '#!/bin/bash\nexit 0\n' >"$cm_home/$n"
+    done
+    GH_TOKEN= GITHUB_TOKEN= cm_run home
+    [[ "$cm_status" -eq 0 ]] || fail "home exited $cm_status: $cm_err"
+    [[ ! -s "$cm_dir/gh_calls" ]] || fail "gh was run though every helper was installed: $(cat "$cm_dir/gh_calls")"
+    rm -f "$cm_home"/codeo-container.sh "$cm_dir/gh_calls"
+    GH_TOKEN= GITHUB_TOKEN= cm_run home
+    [[ "$(grep -c '^auth token' "$cm_dir/gh_calls")" -eq 1 ]] || fail "gh auth token not run once for a missing helper: $(cat "$cm_dir/gh_calls" 2>&1)"
+}
+
+# A value that is not a token is noted once on stderr even though the first load happens before a silent fetch.
+t_ensure_home_invalid_token_note_shown() {
+    cm_setup "$current"
+    rm -f "$cm_home"/*.sh
+    GH_TOKEN='bad token' cm_run home
+    [[ "$cm_err" == *'codeo: GH_TOKEN is not a valid token and is ignored'* ]] || fail "no invalid-token note: $cm_err"
+    [[ "$(grep -c 'GH_TOKEN is not a valid token' <<<"$cm_err")" -eq 1 ]] || fail "the note was not shown exactly once: $cm_err"
+}
+
+t_ensure_tracker_private() {
+    cm_setup "$current"
+    rm -f "$cm_home"/*.sh
+    GH_TOKEN=tok_secret123 cm_run home
+    grep -q " -K - .* https://api.github.com/repos/kbajpai/codeo/contents/.devcontainer/codeo-track.sh?ref=main\$" "$cm_dir/calls" || fail "no API fetch of the tracker: $(cat "$cm_dir/calls")"
+    [[ -x "$cm_home/codeo-track.sh" ]] || fail "tracker not installed executable"
+}
+
+t_ensure_home_raw_url_never_gets_the_token() {
+    cm_setup "$current"
+    rm -f "$cm_home"/*.sh
+    GH_TOKEN=tok_secret123 CODEO_RAW_URL=https://example.test/x cm_run home
+    ! grep -q ' -K \|api.github.com' "$cm_dir/calls" || fail "an authenticated call under CODEO_RAW_URL: $(cat "$cm_dir/calls")"
+    [[ ! -e "$cm_dir/curl-stdin" ]] || fail "curl was given the config"
+}
+
+# With CODEO_RAW_URL set and no token, the URL asked for and the one a failure names are the base exactly as given,
+# a trailing slash included.
+t_ensure_home_raw_url_keeps_the_base_as_given() {
+    cm_setup "$current"
+    rm -f "$cm_home"/*.sh
+    GH_TOKEN= GITHUB_TOKEN= CODEO_RAW_URL=https://example.test/x/ cm_run home
+    grep -q '^curl .* https://example.test/x//.devcontainer/codeo-container.sh$' "$cm_dir/calls" || fail "the base was altered: $(cat "$cm_dir/calls")"
+    ! grep -q '^curl .* https://example.test/x/.devcontainer/' "$cm_dir/calls" || fail "a stripped URL was requested: $(cat "$cm_dir/calls")"
+    cm_setup "$current"
+    rm -f "$cm_home"/*.sh
+    echo 404 >"$cm_dir/raw_status"
+    GH_TOKEN= GITHUB_TOKEN= CODEO_RAW_URL=https://example.test/x/ cm_run home
+    [[ "$cm_err" == *'codeo: could not download https://example.test/x//.devcontainer/codeo-container.sh'* ]] || fail "failure names another URL: $cm_err"
+}
+
+t_ensure_tracker_raw_url_keeps_the_base_as_given() {
+    cm_setup "$current"
+    rm -f "$cm_home"/*.sh
+    GH_TOKEN= GITHUB_TOKEN= CODEO_RAW_URL=https://example.test/x/ cm_run home
+    grep -q '^curl .* https://example.test/x//.devcontainer/codeo-track.sh$' "$cm_dir/calls" || fail "the tracker base was altered: $(cat "$cm_dir/calls")"
+}
+
+t_issue_branch_lookup_uses_scoped_helper() {
+    cm_setup "$current"
+    printf 'feat/a\n' >"$cm_dir/branches"
+    printf 'feat/a\n' >"$cm_dir/has"
+    GH_TOKEN=tok_secret123 cm_run issue 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    local sub line
+    for sub in 'clone --bare' ' fetch -q --prune origin'; do
+        line=$(grep -F -- "$sub" "$cm_dir/git-env" | head -1) || true
+        [[ -n "$line" ]] || fail "no '$sub' recorded: $(cat "$cm_dir/git-env")"
+        [[ "$line" == *'GH_TOKEN=tok_secret123'* && "$line" == *'GIT_CONFIG_COUNT=2'* && "$line" == *'GIT_CONFIG_KEY_1=credential.https://github.com.helper'* ]] || fail "'$sub' not under the scoped helper: $line"
+    done
+    ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "the token leaked"
+}
+
+t_rm_proof_fetch_forwards_the_token_by_name() {
+    cm_setup "$current"
+    rm_stubs
+    GH_TOKEN=tok_secret123 cm_run rm 5 --container
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    local n
+    n=$(grep -c '^docker exec -e GH_TOKEN -e GIT_CONFIG_KEY_0=credential.https://github.com.helper -e GIT_CONFIG_VALUE_0= .* git -C [^ ]* fetch ' "$cm_dir/calls") || true
+    [[ "$n" -eq 2 ]] || fail "want both proof fetches to forward the token, got $n: $(cat "$cm_dir/calls")"
+    grep -q '^docker exec -e GH_TOKEN .*-e GIT_CONFIG_COUNT=2 ' "$cm_dir/calls" || fail "no GIT_CONFIG_COUNT pair: $(cat "$cm_dir/calls")"
+    [[ "$(grep -E '^docker exec ' "$cm_dir/calls" | grep -v ' fetch ' || true)" != *' -e '* ]] || fail "a non-fetch exec got the token"
+    ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "the token leaked into argv, stdout or stderr"
+    grep -q '^docker rm -f codeo-alice-5' "$cm_dir/calls" || fail "not removed"
+}
+
+t_rm_proof_fetch_unchanged_without_a_token() {
+    cm_setup "$current"
+    rm_stubs
+    cm_run rm 5 --container
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    grep -q '^docker exec codeo-alice-5 git -C [^ ]* fetch --prune origin$' "$cm_dir/calls" || fail "the fetch argv changed: $(cat "$cm_dir/calls")"
+    grep -q '^docker exec codeo-alice-5 git -C [^ ]* fetch origin +refs/pull/\*/head:refs/remotes/origin/pr/\*$' "$cm_dir/calls" || fail "the pr fetch argv changed: $(cat "$cm_dir/calls")"
+    ! grep -q '^docker exec -e' "$cm_dir/calls" || fail "-e without a token"
+}
+
 cases=(
+    t_issue_branch_lookup_uses_scoped_helper
+    t_rm_proof_fetch_forwards_the_token_by_name
+    t_rm_proof_fetch_unchanged_without_a_token
     t_gate_without_args_usage
     t_gate_execs_the_plugin_gate_sh
     t_gate_without_a_plugin_exits_1
@@ -2009,6 +2163,16 @@ cases=(
     t_init_check_names_slash_commands_seen
     t_live_claude_lists_the_init_command
     t_a_second_setup_under_one_name_restores_a_removed_tool
+    t_ensure_home_private
+    t_ensure_home_private_rejected_token_retries_public
+    t_ensure_home_private_rejected_then_raw_fails
+    t_ensure_home_public_failure_message_unchanged
+    t_ensure_home_invalid_token_note_shown
+    t_ensure_home_no_token_lookup_when_nothing_is_fetched
+    t_ensure_tracker_private
+    t_ensure_home_raw_url_never_gets_the_token
+    t_ensure_home_raw_url_keeps_the_base_as_given
+    t_ensure_tracker_raw_url_keeps_the_base_as_given
 )
 
 for current in "${cases[@]}"; do

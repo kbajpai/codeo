@@ -15,6 +15,9 @@ bash_abs=$(command -v bash)
 failures=0
 current=""
 
+# No token from the contributor's own environment may reach a case; a case that wants one sets it itself.
+unset GH_TOKEN GITHUB_TOKEN STUB_GH_TOKEN
+
 # fail <message>: record one failure against the running case.
 fail() {
     printf 'FAIL %s: %s\n' "$current" "$1"
@@ -77,6 +80,7 @@ STUB
 d=${0%/bin/*}
 echo "${0##*/} $*" >>"$d/calls"
 echo "ctx=${CODEO_CONTEXT-} img=${CODEO_SBX_IMAGE-} checkout=${CODEO_CHECKOUT-} sbx=${CODEO_SBX-}" >"$d/env"
+{ printf '%s | GH_TOKEN=%s |' "$*" "${GH_TOKEN-unset}"; for v in ${!GIT_CONFIG_*}; do printf ' %s=%s' "$v" "${!v}"; done; echo; } >>"$d/git-env"
 for a in "$@"; do
     case "$a" in
         clone) [[ ! -e "$d/clone_fail" ]] || { echo "fatal: unable to access '${CODEO_REPO_URL-}'" >&2; exit 1; }; [[ ! -e "$d/slow" ]] || sleep 0.3; mkdir -p "${@: -1}"; exit 0 ;;
@@ -97,10 +101,25 @@ d=${0%/bin/*}
 echo "${0##*/} $*" >>"$d/calls"
 echo "ctx=${CODEO_CONTEXT-} img=${CODEO_SBX_IMAGE-} checkout=${CODEO_CHECKOUT-} sbx=${CODEO_SBX-}" >"$d/env"
 [[ ! -e "$d/curl_fail" ]] || exit 22
+# api_status / raw_status: the HTTP status of every Contents API request, or of every raw request; a -f caller
+# gets curl's exit 22 with it, and -w prints the status.
+case "${*: -1}" in https://api.github.com/*) kind=api ;; *) kind=raw ;; esac
+if [[ -e "$d/${kind}_status" ]]; then
+    st=$(cat "$d/${kind}_status")
+    w=""
+    ff=""
+    for ((i = 1; i <= $#; i++)); do
+        [[ "${!i}" != -w ]] || { j=$((i + 1)); w=${!j}; }
+        [[ "${!i}" == --* || "${!i}" != -*f* ]] || ff=1
+    done
+    [[ -z "$w" ]] || printf %s "$st"
+    if [[ "$st" != 200 ]]; then [[ -z "$ff" ]] || exit 22; exit 0; fi
+fi
 for a in "$@"; do
     if grep -qxF -- "${a##*/}" "$d/missing" 2>/dev/null; then exit 22; fi
 done
 while [[ $# -gt 0 ]]; do
+    [[ "$1" != -K ]] || cat >"$d/curl-stdin"
     if [[ "$1" == -o ]]; then
         if [[ -e "$d/curl_body" ]]; then cp "$d/curl_body" "$2"; else printf '#!/bin/bash\n[[ "${1-}" != holder ]] || echo local\nexit 0\n' >"$2"; fi
         [[ ! -e "$d/slow" ]] || sleep 0.3
@@ -111,7 +130,18 @@ exit 0
 STUB
     chmod +x "$cm_dir/bin/git" "$cm_dir/bin/curl"
     # gh answers `api user -q .login` from STUB_LOGIN (the caller's GitHub login); id -un answers STUB_OSUSER.
-    printf '#!/bin/bash\n[[ -n "${STUB_LOGIN:-}" ]] || exit 1\necho "$STUB_LOGIN"\n' >"$cm_dir/bin/gh"
+    # `gh auth token` prints STUB_GH_TOKEN, and nothing with exit 1 when a case holds none.
+    cat >"$cm_dir/bin/gh" <<'STUB'
+#!/bin/bash
+echo "$*" >>"${0%/bin/gh}/gh_calls"
+if [[ "${1:-}" == auth && "${2:-}" == token ]]; then
+    [[ -n "${STUB_GH_TOKEN:-}" ]] || exit 1
+    printf '%s\n' "$STUB_GH_TOKEN"
+    exit 0
+fi
+[[ -n "${STUB_LOGIN:-}" ]] || exit 1
+echo "$STUB_LOGIN"
+STUB
     printf '#!/bin/bash\necho "${STUB_OSUSER:-alice}"\n' >"$cm_dir/bin/id"
     chmod +x "$cm_dir/bin/gh" "$cm_dir/bin/id"
     # uname prints the contents of $d/uname_out (Linux when absent); security exits $d/security_status;
@@ -164,7 +194,7 @@ cm_run() {
         ${repo_url:+CODEO_REPO_URL="$repo_url"} ${CODEO_RAW_URL:+CODEO_RAW_URL="$CODEO_RAW_URL"} ${CODEO_SBX:+CODEO_SBX="$CODEO_SBX"} \
         ${CODEO_CHECKOUT:+CODEO_CHECKOUT="$CODEO_CHECKOUT"} ${CODEO_CONTEXT:+CODEO_CONTEXT="$CODEO_CONTEXT"} ${CODEO_SBX_IMAGE:+CODEO_SBX_IMAGE="$CODEO_SBX_IMAGE"} \
         ${CODEO_HOME_CLONE:+CODEO_HOME_CLONE="$CODEO_HOME_CLONE"} ${CODEO_SERVE_HOME:+CODEO_SERVE_HOME="$CODEO_SERVE_HOME"} \
-        ${CODEO_ROOT:+CODEO_ROOT="$CODEO_ROOT"} ${cm_tmp:+TMPDIR="$cm_tmp"} ${CM_CDPATH:+CDPATH="$CM_CDPATH"} \
+        ${CODEO_ROOT:+CODEO_ROOT="$CODEO_ROOT"} ${GH_TOKEN:+GH_TOKEN="$GH_TOKEN"} ${GITHUB_TOKEN:+GITHUB_TOKEN="$GITHUB_TOKEN"} ${STUB_GH_TOKEN:+STUB_GH_TOKEN="$STUB_GH_TOKEN"} ${CODEO_NO_GH_AUTH:+CODEO_NO_GH_AUTH="$CODEO_NO_GH_AUTH"} ${cm_tmp:+TMPDIR="$cm_tmp"} ${CM_CDPATH:+CDPATH="$CM_CDPATH"} \
         "$bash_abs" "${cm_script:-$script}" "$@") >"$cm_dir/out" 2>"$cm_dir/err" || cm_status=$?
     cm_out=$(cat "$cm_dir/out")
     cm_err=$(cat "$cm_dir/err")
@@ -285,6 +315,9 @@ case "$1" in
         esac ;;
     rmi) [[ ! -e "$d/rmi_fail" ]] || exit 1 ;;
     exec)
+        echo "GH_TOKEN=${GH_TOKEN-unset}" >>"$d/docker-env"
+        # a token forwarded to the exec comes as -e NAME[=VALUE] pairs before the container name
+        while [[ "$2" == -e ]]; do shift 2; done
         sub=$6
         [[ "$sub" != fetch || ! -e "$d/fetch_fail" ]] || exit 1
         [[ "$*" != *refs/pull/* || ! -e "$d/prfetch_fail" ]] || exit 1
@@ -352,7 +385,14 @@ update_setup() {
     cm_script="$cm_dir/inst/codeo"
     cm_cwd="$cm_dir/h"
     cm_repo=$(update_repo)
-    printf '#!/bin/bash\necho "git $*" >>"%s/calls"\nexec %s "$@"\n' "$cm_dir" "$(command -v git)" >"$cm_dir/bin/git"
+    # the wrapper also records each call's GH_TOKEN and GIT_CONFIG_* to git-env (the token value only there)
+    cat >"$cm_dir/bin/git" <<STUB
+#!/bin/bash
+d="$cm_dir"
+echo "git \$*" >>"\$d/calls"
+{ printf '%s | GH_TOKEN=%s |' "\$*" "\${GH_TOKEN-unset}"; for v in \${!GIT_CONFIG_*}; do printf ' %s=%s' "\$v" "\${!v}"; done; echo; } >>"\$d/git-env"
+exec $(command -v git) "\$@"
+STUB
     chmod +x "$cm_dir/bin/git"
     update_codeo_body >"$cm_dir/default_codeo"
     printf '#!/bin/bash\n# old container\n' >"$cm_home/codeo-container.sh"
@@ -365,14 +405,25 @@ out=""
 url=""
 mt=300
 w=""
+ff=""
 while [[ $# -gt 0 ]]; do
     [[ "$1" == -o ]] && { out=$2; shift; }
     [[ "$1" == --max-time ]] && { mt=$2; shift; }
     [[ "$1" == -w ]] && { w=$2; shift; }
+    [[ "$1" == -K ]] && cat >"$d/curl-stdin"
+    [[ "$1" == -*f* && "$1" != --* ]] && ff=1
     url=$1
     shift
 done
 f=${url##*/}
+f=${f%%\?*}
+# api_status_<file> / raw_status_<file>: the HTTP status of only the Contents API request, or only the raw one; a
+# -f caller gets curl's exit 22 with it, as the real curl does.
+case "$url" in https://api.github.com/*) kind=api ;; *) kind=raw ;; esac
+if [[ -e "$d/${kind}_status_$f" ]]; then
+    st=$(cat "$d/${kind}_status_$f")
+    if [[ "$st" != 200 ]]; then [[ -z "$w" ]] || printf %s "$st"; [[ -z "$ff" ]] || exit 22; exit 0; fi
+fi
 if [[ -e "$d/hang_$f" ]]; then sleep "$mt"; exit 28; fi
 if [[ -e "$d/exit_$f" ]]; then exit "$(cat "$d/exit_$f")"; fi
 if grep -qxF "$f" "$d/fail" 2>/dev/null; then exit 22; fi
