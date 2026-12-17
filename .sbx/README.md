@@ -10,6 +10,7 @@ The host is Linux, macOS or WSL2 with bash 4.3 or later, `git` and `curl`.
 - `sbx login`.
 - `sbx secret set github --command 'gh auth token'`. The sandbox's `gh` holds a placeholder token; inside the sandbox `gh auth token` and `GH_TOKEN` print it and a push works with no login; where the real token is held was not shown.
 - `sbx setup ssh` (experimental). It makes the `*.sbx` hosts resolve, which `open` needs.
+- For a private repository, git credentials on the host. The sandbox's clone is made by the host's own `git` (`codeo issue --sandbox`), not through the `sbx` secret above, so the host needs its own credentials for `github.com`: run `gh auth setup-git`, or set a credential helper. `codeo` does not set one up for this route.
 - A one-time network rule for the VS Code extension gallery, set before the setting below. On a host with no global network policy, run `sbx policy init balanced` first; without one the rule below is refused with `412 Precondition Failed` (`sbx` also asks for a policy when it creates its first sandbox). Under the default `balanced` policy the VS Code server in the sandbox gets `Server returned 403` from `*.gallery.vsassets.io` and `*.gallerycdn.vsassets.io`, and the failed install stops the remote extension host. `remote.downloadExtensionsLocally` does not cover `remote.SSH.defaultExtensions`, so the rule is the way:
 
 ```bash

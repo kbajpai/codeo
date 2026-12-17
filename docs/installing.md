@@ -10,7 +10,7 @@ What codeo needs on your machine, the one command that installs it, and its opti
 - `git`
 - `curl`, `cmp` and `sha256sum` or `shasum`, which the host command half uses
 - `jq`, only for the plugin half
-- `gh`, the GitHub CLI, only for the plugin half; board use also needs `gh project`, which reads GraphQL, so the token must be allowed to use it
+- `gh`, the GitHub CLI, only for the plugin half (`--cli-only` needs it only to read `gh auth token`; a `GH_TOKEN` or `GITHUB_TOKEN` does without it); board use also needs `gh project`, which reads GraphQL, so the token must be allowed to use it
 - `claude`, Claude Code, only for the plugin half
 
 `jq`, `gh` and `claude` are needed only to install the plugins. The installer checks the tools its mode needs in one run and names every one that is missing or too old; `/codeo:doctor` checks bash, `jq` and `git`, its `gh-auth` check covers `gh`, and it never runs `claude`. The installer installs none of them: use your system's package manager, then run it again.
@@ -131,6 +131,16 @@ curl -fsSL https://raw.githubusercontent.com/kbajpai/codeo/main/install.sh | bas
 
 `--cli-only` installs the `codeo` host command alone: no `claude`, `jq` or `gh` is needed or looked at, and it cannot be combined with `--plugin-only` or `--scope`. `--plugin-only` installs the Claude Code plugins alone, and is the mode that touches nothing outside Claude Code's configuration: it needs `jq`, `git`, `gh` and `claude` but not `curl`, it does not look at `CODEO_HOME` or `~/codeo`, and it writes nothing under `~/.local`. With neither option the installer installs the host command and, when `claude` is on `PATH`, the plugins; with `claude` present and any of `jq`, `git` or `gh` missing it names every missing tool, installs nothing and exits 1, ending with `install: nothing was installed. Install the tools above with your system's package manager, or run install.sh --cli-only to install the codeo command alone.`
 
+### Private repositories
+
+When the repository is private, install with the token `gh` holds. The installer looks for a token in `GH_TOKEN`, then `GITHUB_TOKEN`, then `gh auth token`, and uses the first that is valid; a value with a space, a quote or a newline in it is ignored with a note that names the variable. With a token, every release file, `SHA256SUMS` included, comes from the GitHub Contents API with the token on `curl`'s standard input, and git runs under a credential helper set for that one command; with none, the public path is unchanged. Fetch the installer itself the same way:
+
+```bash
+gh api 'repos/kbajpai/codeo/contents/install.sh?ref=<tag>' -H 'Accept: application/vnd.github.raw' | bash -s -- --cli-only
+```
+
+A `SHA256SUMS` that answers 404 to an authenticated request is refused with `could not fetch SHA256SUMS: HTTP 404 (a token without access to kbajpai/codeo also gives 404); nothing changed` and exit 1, before any file is written. With `CODEO_RAW_URL` set, the token is never sent and the downloads are not verified.
+
 A project that adopted codeo has its own `codeo` command at `~/.local/bin/codeo`, carrying that project's codename and repository ([docs/setting-up.md](setting-up.md) explains why there is one command per machine). A run without `--plugin-only` replaces whatever command is at that path with codeo's own, so an adopted project installs and updates its plugins with `--plugin-only`:
 
 ```bash
@@ -231,8 +241,8 @@ codeo downloads several things it does not check against a published fingerprint
 | Claude Code and agy in a running container | Each tool's own update, run from the container | Nothing in codeo: both update themselves, so after the first update the binary is not the pinned one. The pinned binary is checksummed at build |
 | Anything `claude install` or `agy install` fetches besides the binary, during the image build | The vendor's servers, from the `install` step of each tool | Nothing: the `claude` on `PATH` is checked against its recorded checksum after `claude install` runs, and the agy archive is checked before `agy install` runs; the `agy` that `agy install` leaves on `PATH`, and anything else either installer fetches, is not checked |
 | The pinned checksums themselves | The vendor's manifest, read over TLS when an engineer ran `bash tools/pins.sh refresh` | Nothing beyond TLS: they stop a rebuild from changing, and do not show who published the bytes |
-| `install.sh` | `raw.githubusercontent.com` at the release tag it resolves | Each file of the host command half is checked against the `SHA256SUMS` fetched from the same tag on the same host. That proves the files arrived intact; it does not prove who published them, because whoever can change a file there can change `SHA256SUMS` beside it. A `SHA256SUMS` that is missing (HTTP 404) is one note and the install goes on unverified; any other failure to fetch it is a refusal. The plugins come from the marketplaces `claude` adds |
-| `codeo update` | `raw.githubusercontent.com` at the highest release tag (in codeo's own repository) or at the project's base branch (in any other project) | Each file is checked against the `SHA256SUMS` fetched from the same tag on the same host. That proves the files arrived intact; it does not prove who published them, because whoever can change a file there can change `SHA256SUMS` beside it. A `SHA256SUMS` that is missing (HTTP 404) is one note and the update goes on unverified; any other failure to fetch it is a refusal. With `CODEO_RAW_URL` set, `SHA256SUMS` is not fetched or checked: one note says the downloads were not verified, and the update goes on |
+| `install.sh` | `raw.githubusercontent.com` at the release tag it resolves | Each file of the host command half is checked against the `SHA256SUMS` fetched from the same tag on the same host. That proves the files arrived intact; it does not prove who published them, because whoever can change a file there can change `SHA256SUMS` beside it. A `SHA256SUMS` that is missing (HTTP 404) is one note and the install goes on unverified; any other failure to fetch it is a refusal. With a token (`GH_TOKEN`, `GITHUB_TOKEN` or `gh auth token`) the files come from the GitHub API instead, and a 404 for `SHA256SUMS` is a refusal too. The plugins come from the marketplaces `claude` adds |
+| `codeo update` | `raw.githubusercontent.com` at the highest release tag (in codeo's own repository) or at the project's base branch (in any other project) | Each file is checked against the `SHA256SUMS` fetched from the same tag on the same host. That proves the files arrived intact; it does not prove who published them, because whoever can change a file there can change `SHA256SUMS` beside it. A `SHA256SUMS` that is missing (HTTP 404) is one note and the update goes on unverified; any other failure to fetch it is a refusal; with a token the files come from the GitHub API, and a 404 for `SHA256SUMS` is a refusal in codeo's own repository (an adopted project's base branch stays silent). With `CODEO_RAW_URL` set, `SHA256SUMS` is not fetched or checked: one note says the downloads were not verified, and the update goes on |
 
 What is pinned:
 

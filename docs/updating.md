@@ -151,7 +151,13 @@ A host in the pool of hosts that starts issue containers ([A pool of hosts](../.
 flowchart TD
     A["codeo update or --check"] --> B{"CODEO_RAW_URL set?"}
     B -- yes --> N1["note: not verified; SHA256SUMS is not fetched"]
-    B -- no --> C["fetch SHA256SUMS: status and curl exit"]
+    B -- no --> T{"token held?<br/>GH_TOKEN, GITHUB_TOKEN, gh auth token"}
+    T -- no --> C["fetch SHA256SUMS from raw.githubusercontent.com: status and curl exit"]
+    T -- yes --> C2["fetch SHA256SUMS through the GitHub API, token on curl's stdin"]
+    C2 -- "404 in a release" --> X2["refuse: a token without access also gives 404; nothing changed, exit 1"]
+    C2 -- "404 in an adopted project" --> N2
+    C2 -- "200" --> L
+    C2 -- "other status, timeout, curl error" --> R
     C -- "200" --> L["load the sums; verify every file"]
     C -- "404" --> N2["note: the release publishes none; silent for an adopted project"]
     C -- "other status, timeout, curl error" --> R["refuse: could not fetch SHA256SUMS; nothing changed, exit 1"]
@@ -218,7 +224,7 @@ If you run the host service with a `CODEO_HOME` or `CODEO_SERVE_HOME` other than
 
 `-q` (`--quiet`) prints only errors. The notes are silenced too, the completion notes (`the <shell> completion was not updated`, `HOME is not set; the bash and zsh completions were not updated`) among them, so a successful run prints nothing; errors still print, and the exit status is unchanged. `--color=auto|always|never` colours the `Get`, `Hit` and version lines: `auto`, the default, colours a terminal and not a pipe, and `NO_COLOR` set to anything turns `auto` off. The progress is plain lines even on a terminal.
 
-Every release publishes a `SHA256SUMS` beside its files, and `update` checks each download against it. A hash that does not match, or a file the sums do not list, is refused with one `codeo:` line and exit 1, and nothing is installed. Only a `404` for `SHA256SUMS` means a release publishes none, as a release from before it was published does. Then `update` prints one `codeo: note: this release publishes no SHA256SUMS; the downloads were not verified` line on stderr and carries on. A project that downloads from its base branch has no release to publish one, so it prints no note. A `SHA256SUMS` that project does serve is enforced the same way. Any other status, a timeout or any other failure to fetch it is refused with `codeo: could not fetch SHA256SUMS: <reason>; nothing changed` and exit 1, and nothing is installed. The reason is `HTTP 500`, `timed out` or `curl exit N`, and `--check` refuses the same way, because a sums file that cannot be told from a missing one must not turn verification off. With `CODEO_RAW_URL` set, `SHA256SUMS` is not fetched and `update` prints one `codeo: note: CODEO_RAW_URL is set; the downloads were not verified` line (none under `-q`).
+Every release publishes a `SHA256SUMS` beside its files, and `update` checks each download against it. A hash that does not match, or a file the sums do not list, is refused with one `codeo:` line and exit 1, and nothing is installed. Only a `404` for `SHA256SUMS` means a release publishes none, as a release from before it was published does. Then `update` prints one `codeo: note: this release publishes no SHA256SUMS; the downloads were not verified` line on stderr and carries on. A project that downloads from its base branch has no release to publish one, so it prints no note. A `SHA256SUMS` that project does serve is enforced the same way. Any other status, a timeout or any other failure to fetch it is refused with `codeo: could not fetch SHA256SUMS: <reason>; nothing changed` and exit 1, and nothing is installed. The reason is `HTTP 500`, `timed out` or `curl exit N`, and `--check` refuses the same way, because a sums file that cannot be told from a missing one must not turn verification off. With a token held (`GH_TOKEN`, then `GITHUB_TOKEN`, then `gh auth token`), every file, `SHA256SUMS` included, comes from the GitHub API instead, so a private repository updates; there a `404` for `SHA256SUMS` in a release is refused with `codeo: could not fetch SHA256SUMS: HTTP 404 (a token without access to <owner>/<repo> also gives 404); nothing changed` and exit 1, because a token without access to the repository also gets 404 and verification must not turn off silently. A project that downloads from its base branch keeps its silent 404. With `CODEO_RAW_URL` set, the token is never sent, `SHA256SUMS` is not fetched and `update` prints one `codeo: note: CODEO_RAW_URL is set; the downloads were not verified` line (none under `-q`).
 
 Every file download `codeo` makes waits at most 10 seconds to connect and 60 seconds in all. A `codeo update` that cannot reach the network changes nothing, and the run ends with one `codeo:` line and exit 1. In codeo's own repository the first failure is reading the releases, which gives up after 20 seconds under `timeout`, or `gtimeout` when `timeout` is absent (with neither it is not bounded) (`codeo: cannot read the releases: check the network and try again`); in an adopted project it is the `SHA256SUMS` fetch (`could not fetch SHA256SUMS: timed out`, `curl exit N` or `HTTP N`); `codeo: could not download <url>; nothing changed` is for a later file that fails.
 
@@ -230,7 +236,7 @@ The install is all or nothing. The files are downloaded and checked into a tempo
 codeo: this host command is v1.0.14, the installed plugin is v1.0.13 and plugin.ref is v1.0.13; see docs/updating.md
 ```
 
-Move the plugin and the pin with the install command and [Moving a project's pin](#moving-a-projects-pin). `CODEO_RAW_URL` names the whole base the eight files are fetched from, so no release is looked up, `SHA256SUMS` is not checked, and `--version` with it is a usage error; `CODEO_REPO_URL` names the git repository the release tags are read from, and the files come from `kbajpai/codeo` at that tag.
+Move the plugin and the pin with the install command and [Moving a project's pin](#moving-a-projects-pin). `CODEO_RAW_URL` names the whole base the eight files are fetched from, so no release is looked up, the files are fetched without the token, `SHA256SUMS` is not checked, and `--version` with it is a usage error; `CODEO_REPO_URL` names the git repository the release tags are read from, and the files come from `kbajpai/codeo` at that tag.
 
 ## Moving a project's pin
 

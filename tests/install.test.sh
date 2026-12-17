@@ -1704,6 +1704,26 @@ t_devcontainer_readme_install_uses_installer() {
     grep -qF 'install.sh | bash -s -- --cli-only' "$f" || fail ".devcontainer/README.md has no install.sh --cli-only line"
 }
 
+t_docs_describe_private_repositories() {
+    local f page
+    for page in docs/setting-up.md docs/installing.md docs/updating.md .devcontainer/README.md; do
+        f=$repo/$page
+        for want in GH_TOKEN GITHUB_TOKEN 'gh auth token' SHA256SUMS; do
+            grep -qF -- "$want" "$f" || fail "$page does not mention $want"
+        done
+    done
+    ! grep -qi 'repository is public' "$repo/docs/setting-up.md" || fail "docs/setting-up.md still says the repository is public"
+    ! grep -qi 'use no credentials' "$repo/docs/setting-up.md" || fail "docs/setting-up.md still says the downloads use no credentials"
+}
+
+t_help_names_the_token_variables() {
+    local out
+    out=$(bash "$script" --help)
+    [[ $out == *GH_TOKEN* && $out == *GITHUB_TOKEN* ]] || fail "install.sh --help does not name GH_TOKEN and GITHUB_TOKEN"
+    out=$(bash "$repo/templates/containers/.devcontainer/codeo" update --help 2>&1)
+    [[ $out == *GH_TOKEN* && $out == *GITHUB_TOKEN* ]] || fail "codeo update --help does not name GH_TOKEN and GITHUB_TOKEN"
+}
+
 t_readme_names_only_real_options() {
     local help line opt
     help=$(bash "$script" --help)
@@ -2842,6 +2862,8 @@ cases=(
     t_readme_has_no_offered_again_claim
     t_readme_names_the_restore_command
     t_readme_restore_blocks_do_not_replace
+    t_docs_describe_private_repositories
+    t_help_names_the_token_variables
 )
 
 for current in "${cases[@]}"; do
