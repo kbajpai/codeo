@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 111
+# codeo-template: 112
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -205,7 +205,7 @@ DESCRIPTION
   pull request against a fresh trial merge with the latest main of origin on this machine (optionally on a Mac over ssh)
   and merges it with gh pr merge --squash, one pull request at a time. run takes one PR, next takes the
   oldest queued one, watch loops next, status prints the settings and who holds the lock. Merging needs
-  gate.mode "local" in .codeo/config.json; --dry-run and status work without it. The arguments and the exit
+  gate.mode "local" in .codeo/config.json; --dry-run, status and settings work without it. The arguments and the exit
   status are those of gate.sh; codeo only finds the plugin (CODEO_ROOT, else the plugin registry).
 
 OPTIONS
@@ -223,7 +223,8 @@ EXIT STATUS
   1   a gate failed or the trial merge conflicted; also the plugin was not found
   2   usage error, an invalid setting, a missing prerequisite, a refused PR, or gate.mode is not local
   3   the PR head or the base branch moved during the run (nothing merged)
-  4   infrastructure failure: gh or the network, shellcheck, an unreachable Mac, a required review
+  4   infrastructure failure: gh or the network, shellcheck, an unreachable Mac or one without bash 4.3, a required
+      review that did not run, a failed merge call, or (next and watch) a failed gate whose label gh could not remove
   75  another run holds the lock
 
 ENVIRONMENT
