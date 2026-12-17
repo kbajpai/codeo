@@ -35,6 +35,12 @@ assert_clean() {
     assert_eq "$label: worktrees" 1 "$(git -C "$work" worktree list | wc -l)"
     assert_eq "$label: refs" "" "$(git -C "$work" for-each-ref refs/codeo-gate)"
     assert_eq "$label: no local dirs" "" "$(find "$(state_dir)" -maxdepth 1 \( -name 'main-*' -o -name 'trial-*' -o -name 'macb-*' \))"
+    # the remote's EXIT trap removes its directory asynchronously after the local side is gone: wait (at most 10 s)
+    local _
+    for _ in $(seq 1 100); do
+        [[ -z $(ls "$stubs/remote/tmp" 2>/dev/null || true) ]] && break
+        read -r -t 0.1 _ <> <(:) || true # (the sleep on PATH is a stub that returns at once)
+    done
     assert_eq "$label: no remote dirs" "" "$(ls "$stubs/remote/tmp" 2>/dev/null || true)"
 }
 
@@ -142,6 +148,23 @@ t_mac_without_bash_43_is_infra() {
     assert_contains "says why" "bash 4.3 or later not found" "$err"
     assert_eq "no github write" "" "$(gh_writes)"
     assert_eq "mac-check did not run" 0 "$(grep -c '^MAC ' "$GATE_LOG")"
+}
+
+t_the_mac_log_tail_on_stderr_has_no_control_characters() {
+    mac_world required
+    cat >"$stubs/ssh" <<'SSH'
+#!/usr/bin/env bash
+cat >/dev/null
+printf 'bad \033[31mred\033[0m\r\a end\n' >&2
+exit 255
+SSH
+    chmod +x "$stubs/ssh"
+    gate_run run 7
+    assert_eq "rc" 4 "$rc"
+    assert_contains "the text is kept" "bad [31mred" "$err"
+    assert_lacks "no escape" $'\x1b' "$err"
+    assert_lacks "no carriage return" $'\r' "$err"
+    assert_lacks "no bell" $'\a' "$err"
 }
 
 t_mac_timeout_is_infra() {
@@ -322,6 +345,7 @@ cases=(
     t_mac_unreachable_advisory_is_noted
     t_mac_without_bash_43_is_infra
     t_mac_timeout_is_infra
+    t_the_mac_log_tail_on_stderr_has_no_control_characters
     t_a_failing_mac_check_beats_nothing_but_a_failing_suite_wins
     t_a_pr_without_mac_check_is_a_mac_failure
     t_a_mac_check_exiting_127_is_a_mac_failure

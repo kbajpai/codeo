@@ -120,6 +120,8 @@ gate_prereqs() {
     done
     # --wait (util-linux 2.24 or later) keeps the child's exit status when setsid has to fork
     setsid --wait true > /dev/null 2>&1 9>&- || die "setsid --wait is required (util-linux 2.24 or later)"
+    # tar packs the stream for the Mac (g_mac_mode is set by gate_settings, which runs first)
+    [[ $g_mac_mode == off ]] || command -v tar > /dev/null 2>&1 || die "tar is required for the mac gate (gate.macMode is \"$g_mac_mode\") but not on PATH"
 }
 
 # Refuses (exit 2) a merging subcommand unless gate.mode is "local".
@@ -313,21 +315,31 @@ gate_comment_body() {
     gate_compose_comment "$file" "$head" "Last lines of the \`$gate\` log:" "$log" 40
 }
 
+# gate_log_tail <logfile> <lines>: prints the last lines of a log for stderr, one "codeo gate: | " line each, with
+# the control characters (except newlines) removed: a log is the pull request's or the Mac's text.
+gate_log_tail() {
+    tail -n "$2" "$1" 2> /dev/null | LC_ALL=C tr -d '\000-\010\013-\037\177' | sed 's/^/codeo gate: | /' >&2
+}
+
+gate_label_stuck=0 # 1 when a failed gate could not take the label off (see gate_fail)
+
 # gate_fail <gate> <logfile|->: reports a failed gate on stderr (FAIL_TEXT, then the tail of the log) and,
 # unless --dry-run, takes the PR out of the queue (label off) and comments on it. Returns 1.
 gate_fail() {
     local gate=$1 log=${2:--} body
     echo "codeo gate: $gate failed" >&2
-    [[ -z ${FAIL_TEXT:-} ]] || printf 'codeo gate: %s\n' "$FAIL_TEXT" >&2
+    [[ -z ${FAIL_TEXT:-} ]] || sed 's/^/codeo gate: /' <<< "$FAIL_TEXT" >&2
     if [[ $log != - && -f $log ]]; then
-        tail -n 20 "$log" | LC_ALL=C tr -d '\000-\010\013-\037\177' | sed 's/^/codeo gate: | /' >&2
+        gate_log_tail "$log" 20
     fi
     if [[ $gate_run_mode != dry-run && -n $gate_pr_number ]]; then
         mkdir -p "$gate_state/logs/$gate_pr_number"
         body=$gate_state/logs/$gate_pr_number/comment.md
         gate_comment_body "$gate" "$log" "$body"
-        gh pr edit "$gate_pr_number" --repo "$gate_repo" --remove-label "$g_label" > /dev/null 2>&1 9>&- ||
+        gh pr edit "$gate_pr_number" --repo "$gate_repo" --remove-label "$g_label" > /dev/null 2>&1 9>&- || {
             echo "codeo gate: could not remove the label \"$g_label\" from PR #$gate_pr_number" >&2
+            gate_label_stuck=1
+        }
         gh pr comment "$gate_pr_number" --repo "$gate_repo" --body-file "$body" > /dev/null 2>&1 9>&- ||
             echo "codeo gate: could not comment on PR #$gate_pr_number" >&2
     fi
@@ -579,7 +591,7 @@ mac_verdict() {
             ;;
         infra)
             echo "codeo gate: mac: $g_mac_host gave no verdict (exit $MAC_RC); PR #$gate_pr_number keeps its label" >&2
-            tail -n 10 "$log" 2> /dev/null | sed 's/^/codeo gate: | /' >&2
+            gate_log_tail "$log" 10
             exit "$EX_INFRA"
             ;;
     esac
@@ -952,6 +964,11 @@ cmd_next() {
     printf 'pid=%s\npr=%s\nstarted=%s\n' "$$" "$pr" "$(date +%s)" > "$gate_run_file"
     echo "codeo gate: next: PR #$pr"
     run_pr "$pr" merge || rc=$?
+    # A failure whose label could not be taken off leaves the PR at the head of the queue: it is the same kind of
+    # problem as a failed gh call (4), which watch answers with a nap, not an immediate re-pick and a second comment.
+    if ((rc == EX_FAIL && gate_label_stuck)); then
+        rc=$EX_INFRA
+    fi
     exit "$rc"
 }
 

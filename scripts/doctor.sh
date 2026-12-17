@@ -22,7 +22,7 @@
 # Printed only when they apply:
 #   priority-labels  only when issue.priority is true.
 #   gate             only when gate.mode is local (a fail row for any value other than github or local): the
-#                    gatekeeper's tools (flock, setsid, git, gh, jq, tar, shellcheck) are found, a missing timeout is a warning, and
+#                    gatekeeper's tools (flock, setsid with --wait, git, gh, jq, shellcheck, and tar when gate.macMode is not off) are found, a missing timeout is a warning, and
 #                    with gate.macMode not off a gate.macHost (or CODEO_GATE_MAC_HOST) answers ssh. Under local the
 #                    ruleset rows are printed ok, not checked, and no ruleset is read.
 #   tools            only in a dev container, and only when the config lists tools.
@@ -881,18 +881,25 @@ if [[ $config_ok -eq 1 && -n $gate_mode && $gate_mode != github ]]; then
     elif ! gate_set=$(bash "$CODEO_PLUGIN_ROOT/scripts/gate.sh" settings 2>&1 </dev/null); then
         report fail gate "$(head -n 1 <<<"${gate_set#codeo gate: }")"
     else
-        for r in flock setsid git gh jq tar shellcheck; do
-            command -v "$r" >/dev/null 2>&1 || gate_miss+=("$r")
-        done
         gate_host=$(sed -n 's/^macHost=//p' <<<"$gate_set")
         gate_macmode=$(sed -n 's/^macMode=//p' <<<"$gate_set")
+        # tar packs the Mac's stream: needed only when the Mac gate runs, as gate.sh requires it
+        for r in flock setsid git gh jq shellcheck; do
+            command -v "$r" >/dev/null 2>&1 || gate_miss+=("$r")
+        done
+        if [[ $gate_macmode != off ]]; then
+            command -v tar >/dev/null 2>&1 || gate_miss+=(tar)
+        fi
         if [[ ${#gate_miss[@]} -gt 0 ]]; then
             report fail gate "not on PATH: ${gate_miss[*]}"
+        elif ! setsid --wait true >/dev/null 2>&1 </dev/null; then
+            # --wait (util-linux 2.24 or later), probed as gate.sh does
+            report fail gate "setsid --wait is required (util-linux 2.24 or later)"
         else
             gate_tail=""
             [[ -n $(codeo_timeout_bin) ]] || gate_tail="; warning: no timeout or gtimeout on PATH, a Mac run is not time-limited"
             if [[ $gate_macmode == off ]]; then
-                report ok gate "local; flock, setsid, git, gh, jq, tar, shellcheck found; no Mac$gate_tail"
+                report ok gate "local; flock, setsid, git, gh, jq, shellcheck found; no Mac$gate_tail"
             elif ! command -v ssh >/dev/null 2>&1; then
                 gate_msg="ssh is not installed (macMode $gate_macmode)"
                 gate_mac_state=bad

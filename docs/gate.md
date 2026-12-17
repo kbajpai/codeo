@@ -22,7 +22,7 @@
 
 ## What it is and why
 
-On a private repository on GitHub Free, Actions minutes are limited and a branch ruleset is not available, so nothing keeps `main` green. The gate does that work on your own hardware, at no minutes cost. It serializes: a run takes a lock, so two pull requests are never validated against the same `origin/main` at once, and each is merged only after it has been tried on a merge with the `origin/main` it will land on.
+On a private repository on GitHub Free, Actions minutes are limited and a branch ruleset is not available, so nothing keeps `main` green. The gate does that work on your own hardware, at no minutes cost. It serializes: a run takes a lock, so within one clone two pull requests are never validated against the same `origin/main` at once (the lock lives under that clone's git directory, so two clones, or two machines, are not serialized, and the final re-check before the merge only narrows that window), and each is merged only after it has been tried on a merge with the `origin/main` it will land on.
 
 ```mermaid
 flowchart TD
@@ -45,7 +45,7 @@ flowchart TD
   K --> L["proof comment; exit 0"]
 ```
 
-The queue is not a merge lock on GitHub. The trial merge and the squash merge are the same tree only while `origin/main` and the pull request head are unchanged, so the run re-fetches `origin/main` and re-reads the head immediately before merging and exits 3 if either moved; `--match-head-commit` covers the rest. A person merging by hand bypasses the queue, and with `gate.mode: "local"` the doctor reads no rulesets, so nothing server-side protects the base branch.
+The queue is not a merge lock on GitHub. The trial merge and the squash merge are the same tree only while `origin/main` and the pull request head are unchanged, so the run re-fetches `origin/main` and re-reads the head immediately before merging and exits 3 if either moved. `--match-head-commit` pins only the pull request head: GitHub offers no way to pin the base, so `origin/main` moving between that final re-check and GitHub performing the squash is not caught, and that short window is accepted. A person merging by hand bypasses the queue, and with `gate.mode: "local"` the doctor reads no rulesets, so nothing server-side protects the base branch.
 
 ## Requirements
 
@@ -54,7 +54,7 @@ The gatekeeper is a Linux machine with:
 - `flock` and `setsid` (util-linux; Linux only); `setsid` must support `--wait` (util-linux 2.24 or later), and the gate refuses to run with exit 2 when `setsid --wait true` fails,
 - `git`, `gh` (logged in as someone who may merge) and `jq`,
 - `shellcheck` (a missing one is infrastructure, exit 4; the gatekeeper checks for it itself, so a `tools/shellcheck.sh` that exits 2 in the trial tree, for example over a tracked script shellcheck cannot open, is a failure of the pull request),
-- `tar`, and `ssh`, and `timeout` or `gtimeout`, only for the Mac gate (`timeout` or `gtimeout` is optional there).
+- `tar` and `ssh`, only when `gate.macMode` is not `off` (the gate refuses to run with exit 2 without `tar`), and `timeout` or `gtimeout`, optional there; `/codeo:doctor` probes the same tools and `setsid --wait true`.
 
 The Mac, only if you use one, needs `git`, bash 4.3 or later (Homebrew: `brew install bash`) and an SSH key the gatekeeper can log in with. It holds no GitHub credential and keeps no state.
 
@@ -94,7 +94,7 @@ Every line it prints starts `codeo gate: `.
 | 1 | A gate failed, or the trial merge conflicted | The queue label is removed and one failure comment is posted |
 | 2 | Usage, an invalid setting, no usable `.codeo/config.json` (or not a git repository), a missing prerequisite, a refused pull request, or `gate.mode` is not `local` for a merging run | The label is kept, no comment |
 | 3 | The pull request head or `origin/main` moved during the run; nothing merged | The label is kept, one comment says the pull request will be re-validated |
-| 4 | Infrastructure: `gh` or the network failed, `shellcheck` is missing, a required Mac is unreachable or lacks bash 4.3, a required review did not run, or the merge call itself failed | The label is kept, no comment |
+| 4 | Infrastructure: `gh` or the network failed, `shellcheck` is missing, a required Mac is unreachable or lacks bash 4.3, a required review did not run, the merge call itself failed, or (`next` and `watch`) a gate failed and `gh` could not take the label off | The label is kept, no comment |
 | 75 | Another run holds the lock | The label is kept, no comment |
 
 A hung test run holds the lock: the Linux gates have no local time limit, and only the Mac job has one (1800 seconds, when `timeout` or `gtimeout` exists). Stop a stuck run by hand, and the next one sweeps what it left.
@@ -119,7 +119,7 @@ Only three outcomes are infrastructure, which retries the pull request (exit 4 u
 
 ## The queue
 
-`next` serves the pull requests carrying `gate.queueLabel` oldest first. A pull request stuck on exit 2, 3 or 4 keeps its label and is retried every interval, so it delays the ones behind it (head-of-line blocking). To let the others pass, remove its label by hand.
+`next` serves the pull requests carrying `gate.queueLabel` oldest first. A pull request stuck on exit 2, 3 or 4 keeps its label and is retried every interval, so it delays the ones behind it (head-of-line blocking). `watch` naps for the interval after an idle cycle and after exit 2, 3, 4 or 75, but not after a merge or a gate failure that took the label off; a failure whose label `gh` could not take off counts as exit 4 for `next` (one failure comment per interval, not one every few seconds). To let the others pass, remove its label by hand.
 
 ## Running it under systemd
 

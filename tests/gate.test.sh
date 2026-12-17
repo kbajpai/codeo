@@ -1603,6 +1603,52 @@ t_a_missing_shellcheck_is_infra_exit_4_with_no_comment() {
     assert_clean "no shellcheck"
 }
 
+t_a_failure_whose_label_cannot_be_removed_makes_watch_nap() {
+    gate_setup '{"mode":"local"}'
+    install_watch_sleep 2
+    gate_pr 7 "FAIL_TESTS=1"
+    gh_queue "7:2026-01-01T00:00:00Z"
+    : >"$GH_STATE/edit-fail"
+    # (bounded: without the nap the loop would comment on the same PR for ever)
+    out=$(cd "$work" && PATH="$gate_path" timeout 20 bash "$gate_bin" watch --interval 5 2>"$scratch/err") && rc=0 || rc=$?
+    err=$(<"$scratch/err")
+    assert_eq "rc after TERM" 0 "$rc"
+    assert_eq "two naps ended it" 2 "$(sleep_calls)"
+    assert_eq "one run per nap, no storm" 2 "$(list_calls)"
+    assert_eq "two failure comments, one per cycle" 2 "$(grep -c 'codeo-gate -->' "$GH_STATE/comments-7")"
+    assert_contains "says what happened" "could not remove the label \"ready-to-merge\" from PR #7" "$err"
+    gate_setup '{"mode":"local"}'
+    gate_pr 7 "FAIL_TESTS=1"
+    gh_queue "7:2026-01-01T00:00:00Z"
+    : >"$GH_STATE/edit-fail"
+    gate_run next
+    assert_eq "next: the failure that left the label is infrastructure, exit 4" 4 "$rc"
+}
+
+t_tar_is_required_only_when_the_mac_gate_runs() {
+    gate_setup '{"mode":"local"}'
+    gate_path="$stubs:$(PATH=$gate_path path_without "$scratch/no-tar" tar)"
+    gate_run status
+    assert_eq "no Mac: rc" 0 "$rc"
+    gate_setup '{"mode":"local","macHost":"studio","macMode":"advisory"}'
+    gate_path="$stubs:$(PATH=$gate_path path_without "$scratch/no-tar" tar)"
+    gate_run status
+    assert_eq "Mac: rc" 2 "$rc"
+    assert_eq "Mac: message" "codeo gate: tar is required for the mac gate (gate.macMode is \"advisory\") but not on PATH" "$err"
+}
+
+t_every_line_of_a_multi_line_failure_text_carries_the_prefix() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7 README=from-the-pr
+    echo changed-on-main >"$work/README"
+    git -C "$work" commit -q -am "main moves"
+    git -C "$work" push -q origin main 2>/dev/null
+    gate_run run 7 --dry-run
+    assert_eq "rc" 1 "$rc"
+    assert_contains "the conflict is named" "README" "$err"
+    assert_eq "every line is prefixed" "" "$(grep -v '^codeo gate: ' <<<"$err" || true)"
+}
+
 cases=(
     t_no_args_and_unknown_subcommand_exit_2
     t_help_lists_the_five_subcommands
@@ -1697,6 +1743,9 @@ cases=(
     t_no_usable_config_is_a_prerequisite_error_exit_2
     t_a_shellcheck_exit_2_the_pr_causes_is_an_ordinary_failure
     t_a_missing_shellcheck_is_infra_exit_4_with_no_comment
+    t_a_failure_whose_label_cannot_be_removed_makes_watch_nap
+    t_tar_is_required_only_when_the_mac_gate_runs
+    t_every_line_of_a_multi_line_failure_text_carries_the_prefix
 )
 ran=0
 for c in "${cases[@]}"; do

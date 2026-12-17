@@ -33,7 +33,7 @@
 #   tests/run.sh and tests/mac-check.sh (the last also writes the marker file mac-ran in its directory) logging to $GATE_LOG; a PR adds FAIL_<QC_VERDICT|CONTAINERS|SHELLCHECK|TESTS|MAC> to fail one)
 #   (pr merge fails with "Head branch was modified" when --match-head-commit is not the stub PR's headRefOid, or
 #   with the text of $GH_STATE/merge-fail when it exists; pr comment appends each body to
-#   $GH_STATE/comments-<n> and fails when $GH_STATE/comment-fail exists)
+#   $GH_STATE/comments-<n> and fails when $GH_STATE/comment-fail exists; pr edit fails when $GH_STATE/edit-fail exists)
 #   gh_comments <n>            prints the bodies of the comments posted on PR <n>
 #   gh_writes                  the logged gh calls that write (pr merge, edit, comment)
 #   assert_eq, assert_contains, assert_lacks   count failures in $failures; $case_desc names the case
@@ -165,7 +165,8 @@ case "$1 $2" in
         cat "$GH_STATE/list.json" 2>/dev/null || echo '[]'
         ;;
     "pr edit")
-        # taking the label off takes the PR out of the queue
+        # fails when $GH_STATE/edit-fail exists; otherwise taking the label off takes the PR out of the queue
+        [[ ! -f $GH_STATE/edit-fail ]] || exit 1
         for a in "$@"; do
             [[ $a == --remove-label ]] && gh_unqueue "$3"
         done

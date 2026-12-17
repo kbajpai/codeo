@@ -2164,12 +2164,12 @@ doctor_gate_local_skips_the_ruleset_reads() {
 doctor_gate_row_ok() {
     gate_cfg '{"mode":"local"}'
     run
-    grep -qx 'ok gate: local; flock, setsid, git, gh, jq, tar, shellcheck found.*' <<<"$out" || fail "no ok gate row: $out"
+    grep -qx 'ok gate: local; flock, setsid, git, gh, jq, shellcheck found.*' <<<"$out" || fail "no ok gate row: $out"
     grep -q '^ok gate: .*no Mac' <<<"$out" || fail "the row does not say there is no Mac: $out"
     gate_cfg '{"mode":"local","macHost":"build-mac","macMode":"required"}'
     : > "$work/ssh.log"
     SSH_LOG="$work/ssh.log" gate_run
-    grep -q '^ok gate: .*build-mac answers ssh (macMode required)' <<<"$out" || fail "no ok gate row with a Mac: $out"
+    grep -q '^ok gate: local; flock, setsid, git, gh, jq, tar, shellcheck found; build-mac answers ssh (macMode required)' <<<"$out" || fail "no ok gate row with a Mac: $out"
     grep -qxF -- '-o BatchMode=yes -o ConnectTimeout=5 build-mac true' "$work/ssh.log" || fail "wrong probe: $(cat "$work/ssh.log")"
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
 }
@@ -2193,11 +2193,38 @@ doctor_gate_row_fails_without_flock() {
 doctor_gate_row_fails_without_a_required_tool() {
     local tool
     gate_cfg '{"mode":"local"}'
-    for tool in setsid shellcheck tar; do
+    for tool in setsid shellcheck; do
         PATH="$(path_without_names "$tool")" run
         grep -qxF "fail gate: not on PATH: $tool" <<<"$out" || fail "no fail gate row for $tool: $out"
         [[ $rc -ne 0 ]] || fail "expected non-zero without $tool"
     done
+}
+
+# tar is the Mac gate's: required only when gate.macMode is not off (as gate.sh requires it)
+doctor_gate_row_needs_tar_only_for_a_mac() {
+    gate_cfg '{"mode":"local"}'
+    PATH="$(path_without_names tar)" run
+    grep -q '^ok gate: local; flock, setsid, git, gh, jq, shellcheck found' <<<"$out" || fail "a missing tar failed a gate without a Mac: $out"
+    [[ $rc -eq 0 ]] || fail "a missing tar failed doctor without a Mac: $rc: $out"
+    gate_cfg '{"mode":"local","macHost":"build-mac","macMode":"advisory"}'
+    PATH="$work/sshbin:$(path_without_names tar)" run
+    grep -qxF 'fail gate: not on PATH: tar' <<<"$out" || fail "no fail gate row for tar with a Mac: $out"
+    [[ $rc -ne 0 ]] || fail "expected non-zero without tar and with a Mac"
+}
+
+# gate.sh refuses a setsid without --wait; the doctor row probes the same way
+doctor_gate_row_fails_without_setsid_wait() {
+    mkdir -p "$work/nowait"
+    cat > "$work/nowait/setsid" <<'STUB'
+#!/usr/bin/env bash
+[[ ${1:-} != --wait ]] || { echo "setsid: unrecognized option '--wait'" >&2; exit 1; }
+exit 0
+STUB
+    chmod +x "$work/nowait/setsid"
+    gate_cfg '{"mode":"local"}'
+    PATH="$work/nowait:$PATH" run
+    grep -qxF 'fail gate: setsid --wait is required (util-linux 2.24 or later)' <<<"$out" || fail "no fail gate row for setsid --wait: $out"
+    [[ $rc -ne 0 ]] || fail "expected non-zero without setsid --wait"
 }
 
 doctor_gate_row_warns_without_timeout() {
@@ -2315,7 +2342,7 @@ for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_al
     doctor_serial_reads_give_the_same_output doctor_falls_back_to_tmp_when_tmpdir_is_unusable \
     doctor_host_service_pool_refused_by_every_host_fails doctor_host_service_silent_names_a_broken_setup \
     doctor_skill_is_cheap_and_names_no_row_counts doctor_docs_describe_the_new_rows \
-    doctor_gate_local_skips_the_ruleset_reads doctor_gate_row_ok doctor_gate_row_takes_the_host_from_the_environment doctor_gate_row_fails_without_flock doctor_gate_row_fails_without_a_required_tool doctor_gate_row_warns_without_timeout doctor_gate_row_required_mac_unreachable_fails doctor_gate_row_advisory_mac_unreachable_is_unverified doctor_gate_row_required_mode_without_host_fails doctor_gate_row_invalid_mode_fails doctor_gate_github_mode_changes_nothing doctor_config_keys_accepts_the_gate_keys doctor_gate_docs_name_the_row; do
+    doctor_gate_local_skips_the_ruleset_reads doctor_gate_row_ok doctor_gate_row_takes_the_host_from_the_environment doctor_gate_row_fails_without_flock doctor_gate_row_fails_without_a_required_tool doctor_gate_row_needs_tar_only_for_a_mac doctor_gate_row_fails_without_setsid_wait doctor_gate_row_warns_without_timeout doctor_gate_row_required_mac_unreachable_fails doctor_gate_row_advisory_mac_unreachable_is_unverified doctor_gate_row_required_mode_without_host_fails doctor_gate_row_invalid_mode_fails doctor_gate_github_mode_changes_nothing doctor_config_keys_accepts_the_gate_keys doctor_gate_docs_name_the_row; do
     "$c"
 done
 echo "all cases passed"
