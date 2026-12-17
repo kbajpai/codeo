@@ -156,6 +156,15 @@ copies kept outside the repository; nothing in the tree was changed):
   proved against `main`; `tests/weights.tsv` is re-measured at the end; `CONTRIBUTING.md` gets one
   paragraph per split and `changelog.d/421.md` is written.
 
+### Footprint
+
+```
+files:      tests/fixtures/doctor-lib.sh, tests/doctor.test.sh, tests/doctor-2.test.sh, tests/doctor-3.test.sh, tests/doctor-cases.test.sh, tests/fixtures/intake-lease-lib.sh, tests/intake-lease.test.sh, tests/intake-lease-steal.test.sh, tests/intake-lease-cases.test.sh, tests/gnu-free.test.sh, tests/gnu-free-intake-lease-steal.test.sh, tests/weights.tsv, tests/init.test.sh, tests/rulesets.test.sh, tests/devcontainer.test.sh, CONTRIBUTING.md, changelog.d/421.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #410 — it will add cases to tests/doctor.test.sh; it re-homes them into the part their name fits (Q4)
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
