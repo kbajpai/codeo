@@ -181,6 +181,43 @@ Workflow summary (`run`, `run --chat`): the existing `🏁 Workflow total` table
 - [ ] **Step 2:** `bash tools/shellcheck.sh` exits 0.
 - [ ] **Step 3:** by hand, in a scratch repository with `{"clock":{"chat":"step","stepTokens":true}}`, run `bash scripts/clock.sh table --force tests/fixtures/clock/snap-known.json` and `bash scripts/clock.sh run 123 --dir tests/fixtures/clock/dossiers/<a fixture> --comment`, and read both outputs against the examples under "The output, as it must read" above. A difference is a failing task, not a note.
 
+## Round 2 (after `qc.md` round 1)
+
+Tasks 1-7 are built. Tasks 8-11 answer QC's findings F1-F6 and run in order, in the issue's own checkout (no shared environment). F1 is blocking; F2-F6 are non-blocking and ride along. `docs/skills.md` is edited beside #457 (Q5 A): only the clock clause in five Writes bullets changes.
+
+### Task 8: `docs/skills.md`: the clock clauses (F1)
+
+**Files:** `docs/skills.md`, `tests/clock-skills.test.sh`
+
+- [ ] **Step 1: the failing check.** In `tests/clock-skills.test.sh` add fixed-string checks on `docs/skills.md`: the four sentences "and the time and token tables are printed above its closing block, not written to a file" are gone (exit 1 on `grep -F` of that phrase), and each of the init, plan, implement and qc bullets holds `the compact clock table is printed above its closing block only when \`clock.chat\` is \`step\`` ; close's bullet no longer holds "the clock tables are printed above its closing block on every exit" and holds `unless \`clock.comment\` is \`off\``. Run `bash tests/run.sh clock-skills`; the new cases fail.
+- [ ] **Step 2: init, plan, implement, qc bullets** (lines ~83, 121, 158, 193): replace "and the time and token tables are printed above its closing block, not written to a file" with "and, only when `clock.chat` is `step`, the compact clock table is printed above its closing block, not written to a file". Nothing else on the page changes (Q5 A).
+- [ ] **Step 3: close bullet** (line ~231): replace "the clock tables are printed above its closing block on every exit" with "the compact clock table is printed above its closing block when `clock.chat` is `step`", and "it posts the workflow total as one comment on the issue" with "it prints the workflow summary unless `clock.chat` is `off` and posts the workflow total as one comment on the issue unless `clock.comment` is `off`" (links to `clock.md#the-settings` and `clock.md#the-workflow-total` kept).
+- [ ] **Step 4: proof.** `bash tests/run.sh clock-skills` exits 0, and `bash tests/run.sh readme` exits 0 (links and anchors).
+
+### Task 9: The remaining wording (F2, F3, F4, F5)
+
+**Files:** `docs/benchmark-issue.md`, `docs/clock.md`, `docs/first-workflow.md`, `docs/configuration.md`, `skills/plan/SKILL.md`, `skills/implement/SKILL.md`, `skills/init/SKILL.md`, `skills/qc/SKILL.md`, `skills/close/SKILL.md`, `tests/clock-skills.test.sh`
+
+- [ ] **Step 1: the failing checks** in `tests/clock-skills.test.sh` (fixed strings): `docs/benchmark-issue.md` step 4 holds `clock.comment` and `summary` and `--force`; `docs/clock.md`'s benchmark section holds the same; `docs/first-workflow.md` holds `unless \`clock.chat\` is \`off\``; `docs/configuration.md`'s `clock.comment` row holds `clock.sh: clock.comment must be off or summary`; and in each of the five skills the question-stop sentence ("…and the tables are printed (step N says where) above what the stop prints", and close's "and print the tables") no longer holds the bare words `the tables are printed` / `print the tables` but names the gate (`when \`clock.chat\` is \`step\``). Run `bash tests/run.sh clock-skills`; they fail.
+- [ ] **Step 2: F2.** `docs/benchmark-issue.md` step 4 and `docs/clock.md` (the benchmark section): close posts the record only while `clock.comment` is `summary`; a project with `clock.comment: off` keeps it at `summary` for the run, or posts `clock.sh run <N> --state <s> --comment --force` by hand.
+- [ ] **Step 3: F3.** In the five skills, the sentence about a question or overlap stop writing a Log line and printing the tables: say the compact table is printed there only when `clock.chat` is `step`. Do not touch the table-step sentence that was already made conditional.
+- [ ] **Step 4: F4, F5.** `docs/first-workflow.md` (~118): "`/codeo:close` prints the workflow summary once, unless `clock.chat` is `off`". `docs/configuration.md`, the `clock.comment` row: add that anything else makes `clock.sh` stop with `clock.sh: clock.comment must be off or summary`, as the `clock.chat` row does.
+- [ ] **Step 5: proof.** `bash tests/run.sh clock-skills`, `bash tests/run.sh readme` and `bash tests/run.sh skill` exit 0.
+
+### Task 10: An empty token list prints no model table (F6)
+
+**Files:** `scripts/clock.sh`, `tests/clock.test.sh`
+
+- [ ] **Step 1: the failing test.** In `tests/clock.test.sh` (a case named `clock_table_stepTokens_no_rows`): a snapshot whose `tokens` is `[]`, with `clock.chat` `step` and `clock.stepTokens` `true`, prints the four-line table and nothing after it (no blank line, no token header). Run `bash tests/run.sh clock`; it fails.
+- [ ] **Step 2: the fix.** In the `table` verb (the token-table block, `scripts/clock.sh` ~395-410), print the blank line and the header only when `$rows` is non-empty (read the first line of the `jq` output before printing the header).
+- [ ] **Step 3: proof.** `bash tests/run.sh clock` and `bash tools/shellcheck.sh` exit 0.
+
+### Task 11: Whole-suite proof
+
+- [ ] **Step 1:** `bash tests/run.sh` exits 0 except for `review.test.sh`'s `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed` (exit 127 for 15), which fails the same way on a clean `origin/main` and is not this change's.
+- [ ] **Step 2:** `bash tools/shellcheck.sh` exits 0.
+- [ ] **Step 3:** `grep -rn "time and token tables\|clock tables are printed" docs/ skills/` prints nothing.
+
 ## Acceptance criteria → tasks
 
 | Criterion (issue) | Task |
@@ -190,3 +227,12 @@ Workflow summary (`run`, `run --chat`): the existing `🏁 Workflow total` table
 | `run --comment`: `<details>` per-model table, agy rows, single model, no tokens, `compare` intact | 3 |
 | `/codeo:close` respects `clock.chat` and `clock.comment` | 3, 4 |
 | docs, skills and both clock tests updated; `bash tests/run.sh`, `bash tools/shellcheck.sh` pass | 4, 5, 6, 7 |
+
+| QC finding (round 1) | Task |
+|---|---|
+| F1 `docs/skills.md` stale (blocking) | 8 |
+| F2 benchmark recipe ignores `clock.comment: off` | 9 |
+| F3 leftover "print the tables" in the skills | 9 |
+| F4 `first-workflow.md` misses `off` | 9 |
+| F5 `clock.comment` row has no error text | 9 |
+| F6 empty token table header | 10 |
