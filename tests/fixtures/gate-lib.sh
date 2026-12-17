@@ -17,6 +17,10 @@
 #   gh_perm <login> <permission|fail>  sets the answer of the permission read
 #   (the base commit holds stub gates scripts/qc-verdict.sh, scripts/containers.sh, tools/shellcheck.sh and
 #   tests/run.sh logging to $GATE_LOG; a PR adds FAIL_<QC_VERDICT|CONTAINERS|SHELLCHECK|TESTS> to fail one)
+#   (pr merge fails with "Head branch was modified" when --match-head-commit is not the stub PR's headRefOid, or
+#   with the text of $GH_STATE/merge-fail when it exists; pr comment appends each body to
+#   $GH_STATE/comments-<n> and fails when $GH_STATE/comment-fail exists)
+#   gh_comments <n>            prints the bodies of the comments posted on PR <n>
 #   gh_writes                  the logged gh calls that write (pr merge, edit, comment)
 #   assert_eq, assert_contains, assert_lacks   count failures in $failures; $case_desc names the case
 #
@@ -83,13 +87,47 @@ printf '%s\n' "$*" >>"$(dirname "$0")/gh.log"
 case "$1 $2" in
     "pr view")
         [[ -f $GH_STATE/pr-$3.json ]] || exit 1
-        cat "$GH_STATE/pr-$3.json"
+        filter=
+        for ((i = 1; i <= $#; i++)); do
+            [[ ${!i} == --jq ]] && j=$((i + 1)) && filter=${!j}
+        done
+        if [[ -n $filter ]]; then
+            jq -r "$filter" "$GH_STATE/pr-$3.json"
+        else
+            cat "$GH_STATE/pr-$3.json"
+        fi
         ;;
     "api repos"*)
         login=${2#*/collaborators/}
         login=${login%/permission}
         [[ $(cat "$GH_STATE/perm-$login" 2>/dev/null || echo write) != fail ]] || exit 1
         cat "$GH_STATE/perm-$login" 2>/dev/null || echo write
+        ;;
+    "pr merge")
+        n=$3
+        shift 3
+        want=
+        while (($#)); do
+            [[ $1 == --match-head-commit ]] && want=$2
+            shift
+        done
+        if [[ -f $GH_STATE/merge-fail ]]; then
+            cat "$GH_STATE/merge-fail" >&2
+            exit 1
+        fi
+        if [[ $want != "$(jq -r .headRefOid "$GH_STATE/pr-$n.json")" ]]; then
+            echo "GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)" >&2
+            exit 1
+        fi
+        ;;
+    "pr comment")
+        n=$3
+        shift 3
+        while (($#)); do
+            [[ $1 == --body-file ]] && cat "$2" >>"$GH_STATE/comments-$n" && echo "=====" >>"$GH_STATE/comments-$n"
+            shift
+        done
+        [[ ! -f $GH_STATE/comment-fail ]] || exit 1
         ;;
     *) exit 0 ;;
 esac
@@ -167,6 +205,10 @@ gh_pr_edit() {
 
 gh_perm() {
     printf '%s\n' "$2" >"$GH_STATE/perm-$1"
+}
+
+gh_comments() {
+    cat "$GH_STATE/comments-$1" 2>/dev/null || true
 }
 
 gh_writes() {

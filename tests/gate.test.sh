@@ -581,6 +581,233 @@ t_repository_path_with_a_space() {
     assert_eq "all four gates ran" "QC_VERDICT CONTAINERS SHELLCHECK TESTS " "$(gate_log_names)"
 }
 
+origin_main() { git -C "$scratch/origin.git" rev-parse main; }
+
+# a suite that moves the PR head on GitHub while it runs
+move_head_script() {
+    # shellcheck disable=SC2016  # evaluated by the PR's suite
+    echo 'jq ".headRefOid=\"$(printf "%040d" 7)\"" "$GH_STATE/pr-7.json" >"$GH_STATE/x" && mv "$GH_STATE/x" "$GH_STATE/pr-7.json"'
+}
+
+# a suite that pushes a new commit to the scratch origin's main while it runs
+move_main_script() {
+    # shellcheck disable=SC2016  # evaluated by the PR's suite
+    echo 'c=$(git commit-tree "HEAD^{tree}" -p refs/codeo-gate/base -m moved) && git push -q "$(git remote get-url origin)" "$c:refs/heads/main"'
+}
+
+t_green_run_merges_with_match_head_commit() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    local head
+    head=$(jq -r .headRefOid "$GH_STATE/pr-7.json")
+    gate_run run 7
+    assert_eq "rc" 0 "$rc"
+    assert_contains "merge call" "pr merge 7 --squash --delete-branch --match-head-commit $head --repo o/r" "$(gh_calls)"
+    assert_eq "one merge" 1 "$(gh_calls | grep -c '^pr merge')"
+    assert_eq "one comment" 1 "$(gh_calls | grep -c '^pr comment')"
+    assert_eq "comment after merge" "pr merge pr comment" "$(gh_writes | awk '{print $1" "$2}' | tr '\n' ' ' | sed 's/ $//')"
+    local body
+    body=$(gh_comments 7)
+    assert_contains "base sha" "$(origin_main)" "$body"
+    assert_contains "head sha" "$head" "$body"
+    assert_contains "wall" "wall time" "$body"
+    assert_contains "qc-verdict row" "| qc-verdict | pass |" "$body"
+    assert_contains "containers row" "| containers | pass |" "$body"
+    assert_contains "shellcheck row" "| shellcheck | pass |" "$body"
+    assert_contains "tests row" "| tests | pass |" "$body"
+    assert_contains "merged" "validated and merged" "$body"
+    assert_lacks "no label removal" "remove-label" "$(gh_calls)"
+    assert_clean "merged"
+}
+
+t_no_merge_comments_but_never_merges() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    gate_run run 7 --no-merge
+    assert_eq "rc" 0 "$rc"
+    assert_eq "no merge call" 0 "$(gh_calls | grep -c '^pr merge' || true)"
+    assert_eq "one comment" 1 "$(gh_calls | grep -c '^pr comment')"
+    assert_contains "says not merged" "validated, not merged" "$(gh_comments 7)"
+}
+
+t_no_merge_failure_removes_the_label_like_a_merging_run() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7 FAIL_TESTS=
+    gate_run run 7 --no-merge
+    assert_eq "rc" 1 "$rc"
+    assert_contains "label removed" "pr edit 7 --repo o/r --remove-label ready-to-merge" "$(gh_calls)"
+    assert_eq "no merge" 0 "$(gh_calls | grep -c '^pr merge' || true)"
+}
+
+t_dry_run_never_merges_or_comments() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    gate_run run 7 --dry-run
+    assert_eq "rc" 0 "$rc"
+    assert_eq "no gh write" "" "$(gh_writes)"
+    # a moved head in a dry run is still exit 3 and still no write
+    gate_setup '{"mode":"local"}'
+    gate_pr 7 "tests/run.sh=$(move_head_script)"
+    gate_run run 7 --dry-run
+    assert_eq "moved rc" 3 "$rc"
+    assert_eq "no gh write when moved" "" "$(gh_writes)"
+}
+
+t_head_moved_during_validation_exit_3() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7 "tests/run.sh=$(move_head_script)"
+    local before
+    before=$(origin_main)
+    gate_run run 7
+    assert_eq "rc" 3 "$rc"
+    assert_eq "no merge call" 0 "$(gh_calls | grep -c '^pr merge' || true)"
+    assert_eq "label kept" 0 "$(gh_calls | grep -c '^pr edit' || true)"
+    assert_eq "exactly one comment" 1 "$(gh_calls | grep -c '^pr comment')"
+    assert_contains "re-validated" "re-validated" "$(gh_comments 7)"
+    assert_eq "origin main untouched" "$before" "$(origin_main)"
+    assert_clean "head moved"
+}
+
+t_origin_main_moved_during_validation_exit_3() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7 "tests/run.sh=$(move_main_script)"
+    local before
+    before=$(origin_main)
+    gate_run run 7
+    assert_eq "rc" 3 "$rc"
+    assert_eq "no merge call" 0 "$(gh_calls | grep -c '^pr merge' || true)"
+    assert_eq "label kept" 0 "$(gh_calls | grep -c '^pr edit' || true)"
+    assert_eq "exactly one comment" 1 "$(gh_calls | grep -c '^pr comment')"
+    assert_contains "re-validated" "re-validated" "$(gh_comments 7)"
+    assert_contains "stderr names main" "main moved" "$err"
+    assert_eq "origin main only moved by the hook" "no" "$([[ $(origin_main) == "$before" ]] && echo yes || echo no)"
+    assert_clean "main moved"
+}
+
+t_github_reports_a_head_mismatch_exit_3() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    echo "GraphQL: Head branch was modified. Review and try the merge again." >"$GH_STATE/merge-fail"
+    local before
+    before=$(origin_main)
+    gate_run run 7
+    assert_eq "rc" 3 "$rc"
+    assert_eq "merge attempted once" 1 "$(gh_calls | grep -c '^pr merge')"
+    assert_eq "label kept" 0 "$(gh_calls | grep -c '^pr edit' || true)"
+    assert_eq "exactly one comment" 1 "$(gh_calls | grep -c '^pr comment')"
+    assert_contains "re-validated" "re-validated" "$(gh_comments 7)"
+    assert_eq "origin main untouched" "$before" "$(origin_main)"
+}
+
+t_any_other_merge_failure_exit_4_label_kept() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    echo "GraphQL: Pull request is not mergeable" >"$GH_STATE/merge-fail"
+    local before
+    before=$(origin_main)
+    gate_run run 7
+    assert_eq "rc" 4 "$rc"
+    assert_contains "stderr" "codeo gate: gh pr merge failed for PR #7: GraphQL: Pull request is not mergeable" "$err"
+    assert_eq "label kept" 0 "$(gh_calls | grep -c '^pr edit' || true)"
+    assert_eq "no comment" 0 "$(gh_calls | grep -c '^pr comment' || true)"
+    assert_eq "origin main untouched" "$before" "$(origin_main)"
+    assert_clean "merge failure"
+}
+
+t_comment_failure_after_a_merge_is_a_warning() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    : >"$GH_STATE/comment-fail"
+    gate_run run 7
+    assert_eq "rc" 0 "$rc"
+    assert_eq "merged" 1 "$(gh_calls | grep -c '^pr merge')"
+    assert_contains "warning" "codeo gate: warning: could not post the proof comment on PR #7" "$err"
+}
+
+t_origin_main_is_never_pushed_by_the_gate() {
+    local before spec
+    for spec in "" FAIL_TESTS= FAIL_QC_VERDICT=; do
+        gate_setup '{"mode":"local"}'
+        gate_pr 7 ${spec:+"$spec"}
+        before=$(origin_main)
+        gate_run run 7
+        assert_eq "origin main after [$spec]" "$before" "$(origin_main)"
+        assert_eq "no push to refs/heads" "" "$(git -C "$scratch/origin.git" for-each-ref refs/heads | grep -v ' commit.refs/heads/main$' || true)"
+    done
+}
+
+t_comment_fence_outgrows_the_longest_backtick_run() {
+    local f=$scratch/c.md log=$scratch/c.log body
+    printf 'a\n`````\nb\n```\nc\n' >"$log"
+    (
+        cd "$work" 2>/dev/null || cd "$scratch"
+        # shellcheck source=../scripts/gate.sh
+        source "$plugin_root/scripts/gate.sh"
+        gate_compose_comment "$f" "HEAD" "Last lines:" "$log"
+    )
+    body=$(<"$f")
+    assert_contains "six-backtick fence" $'\n``````\na\n`````\nb\n```\nc\n``````' "$body"
+    assert_contains "label" "Last lines:" "$body"
+    printf 'plain\n' >"$log"
+    (
+        # shellcheck source=../scripts/gate.sh
+        source "$plugin_root/scripts/gate.sh"
+        gate_compose_comment "$f" "HEAD" "L:" "$log"
+    )
+    assert_contains "three-backtick minimum" $'\n```\nplain\n```' "$(<"$f")"
+}
+
+t_comment_body_is_capped_at_60000_bytes() {
+    local f=$scratch/c.md log=$scratch/c.log i bytes
+    for i in $(seq 1 3000); do echo "line $i $(printf 'x%.0s' $(seq 1 90))"; done >"$log"
+    (
+        # shellcheck source=../scripts/gate.sh
+        source "$plugin_root/scripts/gate.sh"
+        gate_compose_comment "$f" "HEAD" "L:" "$log" 3000
+    )
+    bytes=$(wc -c <"$f" | tr -d ' ')
+    assert_eq "cap respected" 1 "$((bytes <= 60000))"
+    assert_eq "cap is used" 1 "$((bytes > 50000))"
+    assert_contains "truncated marker" "[truncated]" "$(<"$f")"
+    assert_contains "tail kept" "line 3000 " "$(<"$f")"
+    assert_lacks "head of the log dropped" "line 1 x" "$(<"$f")"
+}
+
+t_failure_comment_uses_the_shared_fence_and_cap() {
+    gate_setup '{"mode":"local"}'
+    # 40 log lines of 2000 bytes (80000 in all), the last one a run of six backticks
+    gate_pr 7 FAIL_TESTS= "tests/run.sh=$(printf 'for i in $(seq 1 39); do printf "row %%s " "$i"; head -c 2000 /dev/zero | tr "\\0" y; echo; done; echo "\`\`\`\`\`\`"; exit 1')"
+    gate_run run 7
+    assert_eq "rc" 1 "$rc"
+    local body
+    body=$(gh_comments 7)
+    assert_eq "capped" 1 "$(($(printf '%s' "$body" | wc -c) <= 60001))"
+    assert_contains "truncated" "[truncated]" "$body"
+    assert_contains "fence longer than the six in the log" $'\n```````\n' "$body"
+    assert_contains "end of the log kept" $'\n``````\n```````' "$body"
+}
+
+t_run_pr_resets_the_previous_results() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    out=$(
+        cd "$work"
+        export PATH="$gate_path"
+        # shellcheck source=../scripts/gate.sh
+        source "$plugin_root/scripts/gate.sh"
+        # shellcheck disable=SC2034  # read by run_pr
+        RES_mac=pass SECS_mac=9 RES_review=pass RES_tests=fail
+        gate_settings
+        # shellcheck disable=SC2034  # read by run_pr
+        gate_state=$(gate_state_dir)
+        gate_prereqs
+        gate_lock_take 7
+        run_pr 7 dry-run >/dev/null 2>&1
+        echo "mac=[${RES_mac:-}] review=[${RES_review:-}] tests=[${RES_tests:-}]"
+    )
+    assert_eq "stale results gone" "mac=[] review=[] tests=[pass]" "$out"
+}
+
 cases=(
     t_no_args_and_unknown_subcommand_exit_2
     t_help_lists_the_five_subcommands
@@ -614,6 +841,20 @@ cases=(
     t_term_mid_gate_cleans_up
     t_term_kills_the_gates_grandchildren
     t_repository_path_with_a_space
+    t_green_run_merges_with_match_head_commit
+    t_no_merge_comments_but_never_merges
+    t_no_merge_failure_removes_the_label_like_a_merging_run
+    t_dry_run_never_merges_or_comments
+    t_head_moved_during_validation_exit_3
+    t_origin_main_moved_during_validation_exit_3
+    t_github_reports_a_head_mismatch_exit_3
+    t_any_other_merge_failure_exit_4_label_kept
+    t_comment_failure_after_a_merge_is_a_warning
+    t_origin_main_is_never_pushed_by_the_gate
+    t_comment_fence_outgrows_the_longest_backtick_run
+    t_comment_body_is_capped_at_60000_bytes
+    t_failure_comment_uses_the_shared_fence_and_cap
+    t_run_pr_resets_the_previous_results
 )
 for c in "${cases[@]}"; do
     case_desc=$c

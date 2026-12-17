@@ -23,9 +23,7 @@ set -uo pipefail
 # shellcheck disable=SC2034  # used by the later tasks
 EX_FAIL=1
 EX_USAGE=2
-# shellcheck disable=SC2034  # used by the later tasks
 EX_MOVED=3
-# shellcheck disable=SC2034  # used by the later tasks
 EX_INFRA=4
 EX_BUSY=75
 
@@ -205,40 +203,69 @@ gate_res() {
     printf '%s %ss' "${!v}" "${!s:-0}"
 }
 
+# gate_fence <text>: prints a code fence (backticks) longer than the longest backtick run in <text>, at least 3.
+gate_fence() {
+    local longest n fence
+    longest=$(printf '%s' "$1" | grep -o '`*' | awk '{ if (length($0) > m) m = length($0) } END { print m + 0 }')
+    n=$((longest + 1))
+    ((n >= 3)) || n=3
+    printf -v fence '%*s' "$n" ''
+    printf '%s' "${fence// /\`}"
+}
+
+# gate_compose_comment <file> <head-text> <label> <logfile|-> [<lines>]: writes a PR comment: <head-text>, then
+# (when a log is given) <label> and the last <lines> (default 40) lines of the log in a code fence that no line
+# of the log can close. The whole body is capped at 60000 bytes (GitHub rejects about 65k): the log tail is cut
+# from its top first, with a "[truncated]" line.
+gate_compose_comment() {
+    local file=$1 head=$2 label=$3 log=${4:--} lines=${5:-40}
+    local max=60000 tail_txt= fence pre post fixed allow
+    export LC_ALL=C
+    if [[ $log != - && -f $log ]]; then
+        tail_txt=$(tail -n "$lines" "$log" | tr -d '\0')
+    fi
+    if [[ -z $tail_txt ]]; then
+        printf '%s\n' "${head:0:$max}" > "$file"
+        return 0
+    fi
+    fence=$(gate_fence "$tail_txt")
+    pre=$head$'\n\n'$label$'\n\n'$fence$'\n'
+    post=$'\n'$fence
+    fixed=$((${#pre} + ${#post} + ${#fence} + 40))
+    if ((fixed >= max)); then
+        printf '%s\n' "${head:0:$max}" > "$file"
+        return 0
+    fi
+    allow=$((max - fixed))
+    if ((${#tail_txt} > allow)); then
+        tail_txt=${tail_txt: -allow}
+        tail_txt="[truncated]"$'\n'${tail_txt#*$'\n'}
+    fi
+    printf '%s%s%s\n' "$pre" "$tail_txt" "$post" > "$file"
+}
+
+# gate_results_table: prints the gate results as a markdown table (nothing when none ran).
+gate_results_table() {
+    local g r rows=
+    for g in "${gate_gates[@]}" mac review; do
+        r=$(gate_res "$g")
+        [[ -z $r ]] || rows+="| $g | ${r% *} | ${r#* } |"$'\n'
+    done
+    [[ -z $rows ]] || printf '| gate | result | time |\n|---|---|---|\n%s' "$rows"
+}
+
 # gate_comment_body <gate> <logfile|-> <file>: writes the failure comment for the PR.
 gate_comment_body() {
-    local gate=$1 log=$2 file=$3 g r
-    {
-        echo "<!-- codeo-gate -->"
-        echo "**codeo gate: \`$gate\` failed** for PR #$gate_pr_number. The PR stays out of the queue until the label is put back."
-        echo
-        echo "- base (\`$gate_base_branch\`): \`${BASE_SHA:-unknown}\`"
-        echo "- PR head: \`${PR_HEAD:-unknown}\`"
-        [[ -z ${TRIAL_SHA:-} ]] || echo "- trial merge: \`$TRIAL_SHA\`"
-        [[ -z ${FAIL_TEXT:-} ]] || {
-            echo
-            echo "$FAIL_TEXT"
-        }
-        local rows=
-        for g in "${gate_gates[@]}"; do
-            r=$(gate_res "$g")
-            [[ -z $r ]] || rows+="| $g | ${r% *} | ${r#* } |"$'\n'
-        done
-        if [[ -n $rows ]]; then
-            echo
-            echo "| gate | result | time |"
-            echo "|---|---|---|"
-            printf '%s' "$rows"
-        fi
-        if [[ $log != - && -f $log ]]; then
-            echo
-            echo "Last lines of the \`$gate\` log:"
-            echo
-            echo '````'
-            tail -n 40 "$log"
-            echo '````'
-        fi
-    } > "$file"
+    local gate=$1 log=$2 file=$3 head table
+    head="<!-- codeo-gate -->"$'\n'
+    head+="**codeo gate: \`$gate\` failed** for PR #$gate_pr_number. The PR stays out of the queue until the label is put back."$'\n\n'
+    head+="- base (\`$gate_base_branch\`): \`${BASE_SHA:-unknown}\`"$'\n'
+    head+="- PR head: \`${PR_HEAD:-unknown}\`"
+    [[ -z ${TRIAL_SHA:-} ]] || head+=$'\n'"- trial merge: \`$TRIAL_SHA\`"
+    [[ -z ${FAIL_TEXT:-} ]] || head+=$'\n\n'"$FAIL_TEXT"
+    table=$(gate_results_table)
+    [[ -z $table ]] || head+=$'\n\n'"$table"
+    gate_compose_comment "$file" "$head" "Last lines of the \`$gate\` log:" "$log" 40
 }
 
 # gate_fail <gate> <logfile|->: reports a failed gate on stderr (FAIL_TEXT, then the tail of the log) and,
@@ -413,9 +440,93 @@ run_gates() {
     return 0
 }
 
+# gate_post_comment <file> <what>: posts the file as a PR comment; a failure is only a warning.
+gate_post_comment() {
+    gh pr comment "$gate_pr_number" --repo "$gate_repo" --body-file "$1" > /dev/null 2>&1 9>&- || {
+        echo "codeo gate: warning: could not post the $2 comment on PR #$gate_pr_number" >&2
+        return 1
+    }
+}
+
+# recheck_moved: re-reads origin/<base> and the PR head; returns 3 when either differs from the run's
+# BASE_SHA/PR_HEAD, 4 when the re-read itself fails, 0 otherwise.
+recheck_moved() {
+    local now head
+    git fetch -q --no-tags origin "+refs/heads/$PR_BASE_REF:refs/codeo-gate/base" 9>&- 2> /dev/null || {
+        echo "codeo gate: could not re-fetch $PR_BASE_REF before the merge" >&2
+        return "$EX_INFRA"
+    }
+    now=$(git rev-parse "refs/codeo-gate/base^{commit}" 2> /dev/null) || return "$EX_INFRA"
+    if [[ $now != "$BASE_SHA" ]]; then
+        echo "codeo gate: $PR_BASE_REF moved during the run (${BASE_SHA:0:12} -> ${now:0:12}); nothing merged" >&2
+        return "$EX_MOVED"
+    fi
+    head=$(gh pr view "$gate_pr_number" --repo "$gate_repo" --json headRefOid --jq .headRefOid 2> /dev/null 9>&-) || {
+        echo "codeo gate: gh could not re-read PR #$gate_pr_number before the merge" >&2
+        return "$EX_INFRA"
+    }
+    if [[ $head != "$PR_HEAD" ]]; then
+        echo "codeo gate: PR #$gate_pr_number head moved during the run (${PR_HEAD:0:12} -> ${head:0:12}); nothing merged" >&2
+        return "$EX_MOVED"
+    fi
+    return 0
+}
+
+# gate_report_moved: the PR keeps its label and gets one comment saying it will be re-validated (none in
+# --dry-run). Returns 3.
+gate_report_moved() {
+    if [[ $gate_run_mode != dry-run ]]; then
+        local body=$gate_state/logs/$gate_pr_number/moved.md
+        gate_compose_comment "$body" "<!-- codeo-gate -->"$'\n'"**codeo gate:** the PR head or \`$gate_base_branch\` moved while PR #$gate_pr_number was being validated, so nothing was merged. The PR keeps its label and will be re-validated." "" -
+        gate_post_comment "$body" "re-validation" || true
+    fi
+    return "$EX_MOVED"
+}
+
+# merge_pr: the squash merge, pinned to the head that was validated. Returns 0 merged; 3 when GitHub or a
+# re-read says the head moved; 4 for any other failure. The label is kept and nothing is commented here.
+merge_pr() {
+    local mout head
+    if mout=$(gh pr merge "$gate_pr_number" --squash --delete-branch --match-head-commit "$PR_HEAD" \
+        --repo "$gate_repo" 2>&1 9>&-); then
+        return 0
+    fi
+    head=$(gh pr view "$gate_pr_number" --repo "$gate_repo" --json headRefOid --jq .headRefOid 2> /dev/null 9>&-) || head=
+    if [[ -n $head && $head != "$PR_HEAD" ]] || [[ ${mout,,} == *"head branch was modified"* ]] ||
+        [[ $mout == *"match-head-commit"* ]]; then
+        echo "codeo gate: the head of PR #$gate_pr_number changed before the merge; nothing merged" >&2
+        return "$EX_MOVED"
+    fi
+    echo "codeo gate: gh pr merge failed for PR #$gate_pr_number: $(head -n 1 <<< "$mout")" >&2
+    return "$EX_INFRA"
+}
+
+# proof_comment <file> <merged|validated>: writes the proof comment.
+proof_comment() {
+    local file=$1 what=$2 head table title
+    if [[ $what == merged ]]; then
+        title="**codeo gate: PR #$gate_pr_number validated and merged** (squash)."
+    else
+        title="**codeo gate: PR #$gate_pr_number validated, not merged** (\`--no-merge\`)."
+    fi
+    head="<!-- codeo-gate -->"$'\n'"$title"$'\n\n'
+    head+="- base (\`$gate_base_branch\`): \`$BASE_SHA\`"$'\n'
+    head+="- PR head: \`$PR_HEAD\`"$'\n'
+    [[ -z ${TRIAL_SHA:-} ]] || head+="- trial merge: \`$TRIAL_SHA\`"$'\n'
+    head+="- wall time: $((SECONDS - RUN_START))s"
+    table=$(gate_results_table)
+    [[ -z $table ]] || head+=$'\n\n'"$table"
+    gate_compose_comment "$file" "$head" "" -
+}
+
 run_pr() {
     # $1 PR number, $2 mode (merge, dry-run or no-merge)
-    local pr=$1 mode=$2
+    local pr=$1 mode=$2 rc n
+    RUN_START=$SECONDS
+    for n in qc_verdict containers shellcheck tests mac review; do
+        unset "RES_$n" "SECS_$n"
+    done
+    FAIL_TEXT= TRIAL_SHA=
     pr_load "$pr"
     pr_trust "$pr"
     wt_setup "$pr"
@@ -424,7 +535,32 @@ run_pr() {
     rm -rf "${gate_state:?}/logs/$pr"
     mkdir -p "$gate_state/logs/$pr"
     trial_merge "$pr" || return $?
-    run_gates "$pr" "$mode"
+    run_gates "$pr" "$mode" || return $?
+    rc=0
+    recheck_moved || rc=$?
+    ((rc == 0)) || {
+        ((rc == EX_MOVED)) && gate_report_moved
+        return "$rc"
+    }
+    if [[ $mode == dry-run ]]; then
+        echo "codeo gate: PR #$pr validated (dry run); nothing merged or written"
+        return 0
+    fi
+    if [[ $mode == no-merge ]]; then
+        proof_comment "$gate_state/logs/$pr/proof.md" validated
+        gate_post_comment "$gate_state/logs/$pr/proof.md" proof || true
+        echo "codeo gate: PR #$pr validated, not merged (--no-merge)"
+        return 0
+    fi
+    merge_pr || {
+        rc=$?
+        ((rc == EX_MOVED)) && gate_report_moved
+        return "$rc"
+    }
+    echo "codeo gate: merged PR #$pr"
+    proof_comment "$gate_state/logs/$pr/proof.md" merged
+    gate_post_comment "$gate_state/logs/$pr/proof.md" proof || true
+    return 0
 }
 
 gate_install_traps() {
