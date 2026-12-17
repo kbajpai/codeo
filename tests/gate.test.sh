@@ -1063,6 +1063,228 @@ t_status_when_gh_fails_exit_4() {
     assert_contains "message" "codeo gate: " "$err"
 }
 
+REVIEW_BLOCKING='{"summary":"one real problem","findings":[{"title":"unchecked rm","severity":"blocking","where":"scripts/x.sh:10","detail":"deletes\nthe wrong dir"},{"title":"naming nit","severity":"non-blocking","where":"scripts/y.sh:2","detail":"rename it"}]}'
+REVIEW_NONBLOCKING='{"summary":"only nits","findings":[{"title":"naming nit","severity":"non-blocking","where":"scripts/y.sh:2","detail":"rename it"}]}'
+
+review_log() { grep '^REVIEW ' "$GATE_LOG" || true; }
+
+t_review_off_never_calls_review_sh() {
+    gate_setup '{"mode":"local"}'
+    gate_stub_review
+    gate_pr 7
+    gate_run run 7
+    assert_eq "rc" 0 "$rc"
+    assert_eq "review.sh never called" "" "$(review_log)"
+    assert_lacks "no review row" "| review |" "$(gh_comments 7)"
+    gate_setup '{"mode":"local","prReview":"off"}'
+    gate_stub_review
+    gate_pr 7
+    gate_run run 7
+    assert_eq "explicit off: review.sh never called" "" "$(review_log)"
+}
+
+t_review_runs_last_with_the_documented_arguments() {
+    gate_setup '{"mode":"local","prReview":"advisory","macHost":"studio"}'
+    gate_stub_review
+    gate_pr 7
+    gate_run run 7
+    assert_eq "rc" 0 "$rc"
+    local base lines
+    base=$(origin_main)
+    assert_eq "one call" 1 "$(review_log | wc -l)"
+    assert_eq "script, cwd and arguments" "REVIEW $scratch/root/scripts/review.sh $(state_dir)/trial-7 run pr --base $base" "$(review_log)"
+    lines=$(cut -d' ' -f1 "$GATE_LOG" | tr '\n' ' ')
+    assert_eq "order, Mac before the review" "QC_VERDICT CONTAINERS SHELLCHECK TESTS MAC REVIEW " "$lines"
+    assert_contains "review row in the proof" "| review | pass |" "$(gh_comments 7)"
+    assert_eq "merged after the review" 1 "$(gh_calls | grep -c '^pr merge')"
+}
+
+t_review_does_not_run_when_an_earlier_gate_failed() {
+    gate_setup '{"mode":"local","prReview":"required"}'
+    gate_stub_review
+    gate_pr 7 "FAIL_TESTS=1"
+    gate_run run 7
+    assert_eq "rc" 1 "$rc"
+    assert_eq "review.sh not called" "" "$(review_log)"
+    assert_lacks "no review row" "| review |" "$(gh_comments 7)"
+}
+
+t_advisory_blocking_finding_is_posted_and_merges() {
+    gate_setup '{"mode":"local","prReview":"advisory"}'
+    gate_stub_review "$REVIEW_BLOCKING"
+    gate_pr 7
+    gate_run run 7
+    assert_eq "rc" 0 "$rc"
+    assert_eq "merged" 1 "$(gh_calls | grep -c '^pr merge')"
+    local body
+    body=$(gh_comments 7)
+    assert_contains "summary" "one real problem" "$body"
+    assert_contains "blocking finding" "unchecked rm" "$body"
+    assert_contains "where" "scripts/x.sh:10" "$body"
+    assert_contains "non-blocking finding" "naming nit" "$body"
+    assert_contains "advisory row" "| review | advisory-fail |" "$body"
+    assert_eq "label never removed" 0 "$(gh_calls | grep -c -- '--remove-label')"
+}
+
+t_required_blocking_finding_exit_1() {
+    gate_setup '{"mode":"local","prReview":"required"}'
+    gate_stub_review "$REVIEW_BLOCKING"
+    gate_pr 7
+    gate_run run 7
+    assert_eq "rc" 1 "$rc"
+    assert_eq "no merge" 0 "$(gh_calls | grep -c '^pr merge')"
+    assert_contains "label removed" "--remove-label ready-to-merge" "$(gh_calls)"
+    local body
+    body=$(gh_comments 7)
+    assert_contains "failure comment names the gate" "\`review\` failed" "$body"
+    assert_contains "summary" "one real problem" "$body"
+    assert_contains "blocking finding" "unchecked rm" "$body"
+    assert_contains "row" "| review | fail |" "$body"
+    assert_contains "stderr" "codeo gate: review failed" "$err"
+}
+
+t_required_non_blocking_only_merges() {
+    gate_setup '{"mode":"local","prReview":"required"}'
+    gate_stub_review "$REVIEW_NONBLOCKING"
+    gate_pr 7
+    gate_run run 7
+    assert_eq "rc" 0 "$rc"
+    assert_eq "merged" 1 "$(gh_calls | grep -c '^pr merge')"
+    assert_contains "nit in the proof" "naming nit" "$(gh_comments 7)"
+    assert_contains "row" "| review | pass |" "$(gh_comments 7)"
+}
+
+t_empty_findings_list_is_clear() {
+    gate_setup '{"mode":"local","prReview":"required"}'
+    gate_stub_review
+    gate_pr 7
+    gate_run run 7
+    assert_eq "rc" 0 "$rc"
+    assert_eq "merged" 1 "$(gh_calls | grep -c '^pr merge')"
+    assert_contains "row" "| review | pass |" "$(gh_comments 7)"
+    assert_contains "summary" "nothing to report" "$(gh_comments 7)"
+}
+
+t_advisory_review_not_run_is_noted() {
+    gate_setup '{"mode":"local","prReview":"advisory"}'
+    gate_stub_review
+    export REVIEW_EXIT=10
+    gate_pr 7
+    gate_run run 7
+    assert_eq "rc" 0 "$rc"
+    assert_eq "merged" 1 "$(gh_calls | grep -c '^pr merge')"
+    assert_contains "note on stderr" "codeo gate: review (advisory): agy did not run" "$err"
+    assert_contains "cause shown" "agy not run: stub cause" "$err"
+    assert_contains "row" "| review | advisory-not-run |" "$(gh_comments 7)"
+}
+
+t_required_review_not_run_exit_4_label_kept() {
+    local code
+    for code in 10 11 12 13 14 15; do
+        gate_setup '{"mode":"local","prReview":"required"}'
+        gate_stub_review
+        export REVIEW_EXIT=$code
+        gate_pr 7
+        gate_run run 7
+        assert_eq "rc for $code" 4 "$rc"
+        assert_eq "no GitHub write for $code" "" "$(gh_writes)"
+        assert_contains "message for $code" "codeo gate: review: agy did not run" "$err"
+        assert_clean "after review exit $code"
+    done
+}
+
+t_other_review_failures_follow_the_mode() {
+    local code
+    for code in 1 2 124; do
+        gate_setup '{"mode":"local","prReview":"required"}'
+        gate_stub_review
+        export REVIEW_EXIT=$code
+        gate_pr 7
+        gate_run run 7
+        assert_eq "required: rc for $code" 1 "$rc"
+        assert_contains "required: label removed for $code" "--remove-label" "$(gh_calls)"
+        assert_contains "required: comment says the exit" "review exited $code" "$(gh_comments 7)"
+        gate_setup '{"mode":"local","prReview":"advisory"}'
+        gate_stub_review
+        export REVIEW_EXIT=$code
+        gate_pr 7
+        gate_run run 7
+        assert_eq "advisory: rc for $code" 0 "$rc"
+        assert_eq "advisory: merged for $code" 1 "$(gh_calls | grep -c '^pr merge')"
+        assert_contains "advisory: note for $code" "review (advisory): exit $code" "$err"
+    done
+}
+
+t_malformed_findings_count_as_not_run() {
+    local doc
+    for doc in 'not json at all' '{"summary":"x"}' '{"summary":"x","findings":{"a":1}}' ''; do
+        gate_setup '{"mode":"local","prReview":"required"}'
+        gate_stub_review "$doc"
+        gate_pr 7
+        gate_run run 7
+        assert_eq "required: rc for [$doc]" 4 "$rc"
+        assert_eq "required: no write for [$doc]" "" "$(gh_writes)"
+        assert_contains "required: message for [$doc]" "no usable findings document" "$err"
+        gate_setup '{"mode":"local","prReview":"advisory"}'
+        gate_stub_review "$doc"
+        gate_pr 7
+        gate_run run 7
+        assert_eq "advisory: rc for [$doc]" 0 "$rc"
+        assert_contains "advisory: row for [$doc]" "| review | advisory-not-run |" "$(gh_comments 7)"
+    done
+}
+
+t_dry_run_runs_the_review_but_posts_nothing() {
+    gate_setup '{"mode":"local","prReview":"required"}'
+    gate_stub_review "$REVIEW_BLOCKING"
+    gate_pr 7
+    gate_run run 7 --dry-run
+    assert_eq "rc" 1 "$rc"
+    assert_eq "review ran" 1 "$(review_log | wc -l)"
+    assert_eq "no gh write" "" "$(gh_writes)"
+    assert_contains "finding on stderr" "unchecked rm" "$err"
+    gate_setup '{"mode":"local","prReview":"advisory"}'
+    gate_stub_review "$REVIEW_BLOCKING"
+    gate_pr 7
+    gate_run run 7 --dry-run
+    assert_eq "advisory rc" 0 "$rc"
+    assert_eq "advisory review ran" 1 "$(review_log | wc -l)"
+    assert_eq "advisory no gh write" "" "$(gh_writes)"
+}
+
+t_review_runs_from_the_installed_copy_not_the_pr() {
+    gate_setup '{"mode":"local","prReview":"required"}'
+    gate_stub_review
+    gate_pr 7 "scripts/review.sh=exit 1"
+    gate_run run 7
+    assert_eq "rc" 0 "$rc"
+    assert_eq "stub ran" "REVIEW $scratch/root/scripts/review.sh" "$(review_log | cut -d' ' -f1-2)"
+}
+
+t_term_mid_review_cleans_up() {
+    gate_setup '{"mode":"local","prReview":"required"}'
+    gate_stub_review
+    local fifo=$scratch/rterm.fifo pid
+    export REVIEW_FIFO=$fifo REVIEW_READY=$scratch/rterm.ready
+    mkfifo "$fifo"
+    gate_pr 7
+    (cd "$work" && PATH="$gate_path" exec bash "$gate_bin" run 7 >/dev/null 2>&1) &
+    pid=$!
+    for _ in $(seq 1 200); do
+        [[ -e $REVIEW_READY ]] && break
+        sleep 0.05
+    done
+    assert_eq "review is running" yes "$([[ -e $REVIEW_READY ]] && echo yes || echo no)"
+    kill -TERM "$pid"
+    local wrc=0
+    wait "$pid" || wrc=$?
+    assert_eq "exit code" 143 "$wrc"
+    assert_clean "after TERM in the review"
+    lock_is_free
+    assert_eq "label kept, nothing written" "" "$(gh_writes)"
+    unset REVIEW_FIFO REVIEW_READY
+}
+
 cases=(
     t_no_args_and_unknown_subcommand_exit_2
     t_help_lists_the_five_subcommands
@@ -1126,9 +1348,24 @@ cases=(
     t_status_prints_settings_lock_and_queue
     t_status_reports_a_busy_lock_and_ignores_a_stale_run_file
     t_status_when_gh_fails_exit_4
+    t_review_off_never_calls_review_sh
+    t_review_runs_last_with_the_documented_arguments
+    t_review_does_not_run_when_an_earlier_gate_failed
+    t_advisory_blocking_finding_is_posted_and_merges
+    t_required_blocking_finding_exit_1
+    t_required_non_blocking_only_merges
+    t_empty_findings_list_is_clear
+    t_advisory_review_not_run_is_noted
+    t_required_review_not_run_exit_4_label_kept
+    t_other_review_failures_follow_the_mode
+    t_malformed_findings_count_as_not_run
+    t_dry_run_runs_the_review_but_posts_nothing
+    t_review_runs_from_the_installed_copy_not_the_pr
+    t_term_mid_review_cleans_up
 )
 for c in "${cases[@]}"; do
     case_desc=$c
+    [[ -z ${GATE_ONLY:-} || $c == *"$GATE_ONLY"* ]] || continue
     rm -rf "$scratch/work" "$scratch/origin.git" "$scratch/stubs" "$scratch/noflock" "$scratch/ghstate"
     [[ -z ${GATE_TRACE:-} ]] || echo "case $c" >&2
     "$c"

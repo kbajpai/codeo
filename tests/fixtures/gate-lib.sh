@@ -8,7 +8,14 @@
 #                              $stubs/<name>.log; sleep succeeds; ssh is described at its definition), and sets PATH to the stubs plus a mirror of
 #                              the system programs. Needs $scratch (a directory the caller removes).
 #   gate_config [<gate-json>]  rewrites $work/.codeo/config.json
-#   gate_run <args...>         runs scripts/gate.sh in $work; sets out, err (stdout, stderr) and rc
+#   gate_run <args...>         runs $gate_bin (scripts/gate.sh of the plugin under test, unless gate_stub_review
+#                              switched it) in $work; sets out, err (stdout, stderr) and rc
+#   gate_stub_review [<findings-json>]  runs the gate from a scratch copy of scripts/ and lib/ ($scratch/root, so
+#                              $gate_bin changes) whose scripts/review.sh is a stub: it appends "REVIEW <script> <cwd>
+#                              <args>" to $GATE_LOG, prints the given document (default: no findings) and exits with
+#                              $REVIEW_EXIT (default 0; 10-15 also print a "codeo: agy not run:" line on stderr). When
+#                              $REVIEW_READY is set it touches that file and waits on the fifo $REVIEW_FIFO first.
+#                              No test ever starts a real agy.
 #   gh_calls                   prints the gh stub's log (one call per line)
 #   gate_pr <n> [file=content...]  commits a PR branch on origin/main with those files, pushes it to
 #                              refs/pull/<n>/head of the scratch origin and gives the gh stub an OPEN,
@@ -71,7 +78,9 @@ gate_setup() {
     export GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.com GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.com
     : >"$GIT_CONFIG_GLOBAL"
     unset CODEO_GATE_MAC_HOST CODEO_PROJECT_ROOT
-    rm -rf "$scratch/work" "$scratch/origin.git" "$scratch/stubs" "$scratch/ghstate"
+    rm -rf "$scratch/work" "$scratch/origin.git" "$scratch/stubs" "$scratch/ghstate" "$scratch/root"
+    gate_bin=$plugin_root/scripts/gate.sh
+    unset REVIEW_EXIT REVIEW_READY REVIEW_FIFO
     work=$scratch/work
     stubs=$scratch/stubs
     mkdir -p "$stubs"
@@ -205,8 +214,31 @@ STUB
 }
 
 gate_run() {
-    out=$(cd "$work" && PATH="$gate_path" bash "$plugin_root/scripts/gate.sh" "$@" 2>"$scratch/err") && rc=0 || rc=$?
+    out=$(cd "$work" && PATH="$gate_path" bash "$gate_bin" "$@" 2>"$scratch/err") && rc=0 || rc=$?
     err=$(<"$scratch/err")
+}
+
+gate_stub_review() {
+    local doc=${1-'{"summary":"nothing to report","findings":[]}'}
+    mkdir -p "$scratch/root"
+    cp -R "$plugin_root/scripts" "$plugin_root/lib" "$scratch/root/"
+    printf '%s' "$doc" >"$scratch/review.json"
+    export REVIEW_JSON=$scratch/review.json
+    cat >"$scratch/root/scripts/review.sh" <<'REVIEWSTUB'
+#!/usr/bin/env bash
+echo "REVIEW $0 $PWD $*" >>"$GATE_LOG"
+if [[ -n ${REVIEW_READY:-} ]]; then
+    : >"$REVIEW_READY"
+    read -r -t 60 _ <>"$REVIEW_FIFO"
+fi
+cat "$REVIEW_JSON"
+code=${REVIEW_EXIT:-0}
+if ((code >= 10 && code <= 15)); then
+    echo "codeo: agy not run: stub cause — stub detail" >&2
+fi
+exit "$code"
+REVIEWSTUB
+    gate_bin=$scratch/root/scripts/gate.sh
 }
 
 gh_calls() {

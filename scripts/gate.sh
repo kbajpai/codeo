@@ -30,6 +30,8 @@ EX_BUSY=75
 gate_script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=../lib/env.sh
 source "$gate_script_dir/../lib/env.sh"
+# The plugin root above this script: the gatekeeper's own installed copy of review.sh and gate-mac.sh, never a PR's.
+GATE_ROOT=$(cd "$gate_script_dir/.." && pwd)
 
 die() {
     echo "codeo gate: $*" >&2
@@ -587,6 +589,94 @@ run_gates() {
         return "$EX_FAIL"
     fi
     mac_verdict || return $?
+    review_pr || return $?
+    return 0
+}
+
+REVIEW_MD= # the review's summary and findings as markdown, for the comments
+
+# review_findings_md <file>: sets REVIEW_MD from a validated findings document.
+review_findings_md() {
+    REVIEW_MD=$(jq -r '
+        "**agy review:** \(.summary // "" | gsub("\\s+"; " "))" +
+        (if (.findings | length) == 0 then "\n\nNo findings."
+         else "\n\n" + ([.findings[] |
+            "- **\(.severity // "unrated")** `\(.where // "" | gsub("[`\\s]+"; " "))`: \(.title // "" | gsub("\\s+"; " ")) \u2014 \(.detail // "" | gsub("\\s+"; " "))"
+         ] | join("\n")) end)' "$1" 2> /dev/null) || REVIEW_MD=
+}
+
+# review_pr: the optional agy review (gate.prReview off, advisory or required), run LAST, after every other
+# gate passed: `review.sh run pr --base <BASE_SHA>` from this installation, with the trial worktree as the
+# working directory, through gate_exec (own process group, killed by gate_cleanup on TERM). stdout is the
+# findings document ({summary, findings:[{title, severity, where, detail}]}), stderr goes to review.err.
+#   status 0 and a findings array  -> read; a "blocking" finding is a failure under required (exit 1 through
+#                                     gate_fail review), only noted under advisory; none (or only
+#                                     non-blocking ones) is a pass
+#   status 10-15 (agy not run: not installed, signed out, timed out, error, unusable output, input refused)
+#   or a status 0 with no usable document -> no verdict: infrastructure under required (exit 4, label kept, no
+#                                     comment), a note under advisory
+#   any other non-zero status (1, 2, 124, ...) -> a failed review: gate_fail review under required, a note
+#                                     under advisory
+# Returns 0 (does not block) or 1 (failed, already reported); exits 4 when a required review gave no verdict.
+review_pr() {
+    [[ $g_pr_review != off ]] || return 0
+    local dir=$gate_state/logs/$gate_pr_number rc=0 kind detail= nblock=0
+    local log=$dir/review.log err=$dir/review.err
+    gate_exec review "$trial_wt" bash -c 'e=$1; shift; exec env -u CODEO_PROJECT_ROOT bash "$@" 2> "$e"' _ "$err" \
+        "$GATE_ROOT/scripts/review.sh" run pr --base "$BASE_SHA" || rc=$?
+    if ((rc >= 10 && rc <= 15)); then
+        kind=notrun
+        detail=$(grep -m1 'agy not run:' "$err" 2> /dev/null) || detail="exit $rc"
+        detail="agy did not run (exit $rc): ${detail#codeo: }"
+    elif ((rc != 0)); then
+        kind=error
+        detail="review exited $rc"
+    elif jq -e '.findings | type == "array"' "$log" > /dev/null 2>&1; then
+        kind=ok
+        review_findings_md "$log"
+        nblock=$(jq '[.findings[] | select(.severity == "blocking")] | length' "$log" 2> /dev/null) || nblock=0
+    else
+        kind=notrun
+        detail="review.sh exited 0 but printed no usable findings document"
+    fi
+    case $kind in
+        ok)
+            if ((nblock == 0)); then
+                RES_review=pass
+            elif [[ $g_pr_review == required ]]; then
+                RES_review=fail
+                FAIL_TEXT="the agy review found $nblock blocking finding(s)"$'\n\n'$REVIEW_MD
+                gate_fail review -
+                return "$EX_FAIL"
+            else
+                RES_review=advisory-fail
+                echo "codeo gate: review (advisory): $nblock blocking finding(s); not blocking" >&2
+            fi
+            ;;
+        notrun)
+            if [[ $g_pr_review == required ]]; then
+                # shellcheck disable=SC2034  # read through gate_res
+                RES_review=not-run
+                echo "codeo gate: review: $detail; PR #$gate_pr_number keeps its label" >&2
+                exit "$EX_INFRA"
+            fi
+            # shellcheck disable=SC2034  # read through gate_res
+            RES_review=advisory-not-run
+            echo "codeo gate: review (advisory): $detail; not blocking" >&2
+            ;;
+        error)
+            if [[ $g_pr_review == required ]]; then
+                RES_review=fail
+                FAIL_TEXT="gate review failed: $detail"
+                gate_fail review "$err"
+                return "$EX_FAIL"
+            fi
+            # shellcheck disable=SC2034  # read through gate_res
+            RES_review=advisory-fail
+            echo "codeo gate: review (advisory): exit $rc; not blocking" >&2
+            ;;
+    esac
+    SECS_review=${SECS_review:-0}
     return 0
 }
 
@@ -665,6 +755,7 @@ proof_comment() {
     head+="- wall time: $((SECONDS - RUN_START))s"
     table=$(gate_results_table)
     [[ -z $table ]] || head+=$'\n\n'"$table"
+    [[ -z ${REVIEW_MD:-} ]] || head+=$'\n\n'"$REVIEW_MD"
     gate_compose_comment "$file" "$head" "" -
 }
 
@@ -675,7 +766,7 @@ run_pr() {
     for n in qc_verdict containers shellcheck tests mac review; do
         unset "RES_$n" "SECS_$n"
     done
-    FAIL_TEXT= TRIAL_SHA=
+    FAIL_TEXT= TRIAL_SHA= REVIEW_MD=
     pr_load "$pr"
     pr_trust "$pr"
     gate_pr_number=$pr
