@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 is complete: the four blocking findings and six non-blocking ones of `qc.md` round 1 are fixed, reviewed, committed and pushed, and the build passes. Ready for `/codeo:qc`. Round 1 (all ten plan tasks) is below, unchanged.
+Round 3 is complete: F5 and six non-blocking items of `qc.md` round 2 are fixed, reviewed, committed and pushed, and the build passes. Rounds 2 and 1 are below, unchanged. (Round 2 was:) the four blocking findings and six non-blocking ones of `qc.md` round 1 are fixed, reviewed, committed and pushed, and the build passes. Ready for `/codeo:qc`. Round 1 (all ten plan tasks) is below, unchanged.
 
 ## Questions
 
@@ -70,7 +70,28 @@ The round started from `origin/main` already merged (`sync-main: the branch alre
 
 **Checks the implementer and reviewer ran (not a grade):** `bash tests/run.sh '^gate'`, the release/changelog/env-docs/readme/links patterns and `^doctor` (with a scratch `GIT_CONFIG_GLOBAL`) passed; `tools/shellcheck.sh`, `containers.sh --check` and `man-embed.sh --check` exit 0. `/codeo:qc` re-runs everything.
 
+### Round 3 — 2026-12-17
+(send-back from qc.md round 2)
+
+**Base.** `sync-main.sh` merged `origin/main` (#463's clock work); it conflicted in `tests/readme.test.sh`'s known-keys list. Resolved against both changes' intent: the `gate.*` keys stay before #463's `clock.*` keys, as agreed at plan Q11-Q13 (merge commit `363850e`; `bash tests/readme.test.sh` passes). The other shared files (`docs/configuration.md`, `lib/config-keys.tsv`, `lib/env.sh`, `docs/skills.md`) merged cleanly with the gate rows first. `overlap.sh 457` printed nothing.
+
+**Build:** the `shell` suite's `build` is `true`: exit 0.
+
+**Blocking finding fixed.**
+- **F5 — cancelling or interrupting a run did not stop the Mac job.** Checked against the code: with no pty, killing the local `ssh` signals nothing on the Mac. The fix is the real one, not the fallback. The tar stream is now preceded by its byte count; the remote reads exactly that many bytes (`head -c | tar -x`), so it never waits for an end-of-archive marker, then a watchdog reads the rest of stdin. The local feeder holds stdin open until `ssh` returns, so a healthy run is never mistaken for a drop; EOF (the connection died, or the local `ssh` was killed) makes the watchdog TERM the remote shell, whose trap ends the job's process group and removes the directory. New tests in `tests/gate-mac.test.sh` run the stub remote in its own session with no signal sent, and cover the gate's TERM, a cancel after a Linux suite failure, a healthy run and a closed stdin. `docs/gate.md` and the comment above `mac_remote_cmd` now state what holds, and the keepalive limit for a connection that never closes.
+
+**Non-blocking fixed:** N12 (`next` skips pull requests it would refuse, printing `skipping PR #n: <reason>`, changes no label, and exits idle when all are refused), N13 (`gate-mac.sh` maps `mac-check.sh`'s own 3, 124 and 255 to 1, so a PR's script cannot read as an outage; round 1's N4), N14 (`gh pr list --limit 1000`), N15 (a failed `gh pr merge` whose pull request reads `MERGED` is a merge), N16 (the host `gate` help lists every exit-4 cause and `settings`; template, man page and rendered copy regenerated, `containers.sh --check` and `man-embed.sh --check` exit 0), N18 (`docs/gate.md` wording).
+
+**Documentation pages changed:** `docs/gate.md`, and the host help text in `templates/containers/.devcontainer/codeo` with its rendered copy.
+
+**Deviations and notes.** N17 (a fresh "will be re-validated" comment on every `watch` cycle for a pull request that keeps moving) is skipped: keying on the last head/base pair does not help when the pair changes each cycle, and a time throttle is a design decision for the engineer. Not verified here: the remote one-liner was run under dash and bash only, so a zsh login shell and the Mac's bsdtar and BSD `head` are unconfirmed (the byte-count framing was chosen so tar need not stop on its own). A `mac-check.sh` that traps or ignores TERM keeps its job alive on the Mac (no KILL escalation; the old code had the same gap).
+
+**Deferred minors (can ship):** N8-N11 from round 1 as recorded; N17 above; the TERM-without-KILL gap above; a TERM during `gate-mac.sh`'s git setup can leave a short-lived git child. The pull request `.gitattributes` effect in #455's `stage_pr` and the `tests/doctor.test.sh` shared `GIT_CONFIG_GLOBAL` flake still want their own issues (`/codeo:issue`).
+
+**Checks the implementer and reviewer ran (not a grade):** `bash tests/run.sh '^gate'`, the release/changelog/env-docs/readme/links/codeo-help/manpage/codeo-command patterns and `^doctor` (scratch git identity) passed; `tools/shellcheck.sh`, `containers.sh --check` and `man-embed.sh --check` exit 0. `/codeo:qc` re-runs everything.
+
 ## Log
 
 - 2026-12-17 — implemented: 10 tasks, built, final review clean after one fix wave · cost: codeo 1.2.0 · 206m · sonnet-5-5 2.5M in + 55.5M cached / 467k out · time: model 204m02s · tools 0m22s · network 0m08s · engineer 1m26s · idle 0m00s · wall 205m58s · on linux-x86_64
 - 2026-12-17 — implemented round 2: QC round 1 fixes (F1-F4, N1-N3, N5-N7), built, reviewed clean · cost: codeo 1.2.0 · 39m · sonnet-5-5 273k in + 12.8M cached / 66k out · time: model 39m11s · tools 0m11s · network 0m00s · engineer 0m00s · idle 0m00s · wall 39m22s · on linux-x86_64
+- 2026-12-17 — implemented round 3: QC round 2 fixes (F5, N12-N16, N18), built, reviewed clean · cost: codeo 1.2.0 · 50m · sonnet-5-5 271k in + 11.9M cached / 81k out  · time: model 49m39s · tools 0m14s · network 0m00s · engineer 0m00s · idle 0m00s · wall 49m53s · on linux-x86_64
