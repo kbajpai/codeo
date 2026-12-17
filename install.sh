@@ -705,17 +705,56 @@ install_cli() {
         cat "$stage/$name" >"${tmps[i]}" || die "could not write $dest"
         chmod "$bits" "${tmps[i]}" || die "could not write $dest"
     done
+    # Move pass: every file but codeo, then codeo, so a failure never leaves a new command beside old helpers.
+    # Each existing destination is copied to $stage/old first, so a failed move can be undone.
+    local -a order=() moved=() bad=()
+    local j k rest
+    for i in "${!names[@]}"; do
+        [[ -n ${tmps[i]} && ${names[i]} != codeo ]] && order+=("$i")
+    done
+    for i in "${!names[@]}"; do
+        [[ -n ${tmps[i]} && ${names[i]} == codeo ]] && order+=("$i")
+    done
+    mkdir -p "$stage/old" || die "could not back up the installed files; nothing changed"
+    for i in "${order[@]+"${order[@]}"}"; do
+        dest=${dests[i]}
+        if [[ -e $dest && -z ${links[i]} ]]; then
+            cp -p "$dest" "$stage/old/${names[i]}" || die "could not back up $dest; nothing changed"
+        fi
+    done
+    for i in "${order[@]+"${order[@]}"}"; do
+        dest=${dests[i]}
+        if ! mv -f "${tmps[i]}" "$dest"; then
+            for ((k = ${#moved[@]} - 1; k >= 0; k--)); do
+                j=${moved[k]}
+                if [[ -n ${links[j]} ]]; then
+                    { rm -f "${dests[j]}" && ln -s "${links[j]}" "${dests[j]}"; } || bad+=("${names[j]}")
+                elif [[ -e $stage/old/${names[j]} ]]; then
+                    mv -f "$stage/old/${names[j]}" "${dests[j]}" || bad+=("${names[j]}")
+                else
+                    rm -f "${dests[j]}" || bad+=("${names[j]}")
+                fi
+            done
+            if [[ ${#bad[@]} -eq 0 ]]; then
+                die "could not write $dest; nothing changed"
+            fi
+            rest=""
+            for j in "${order[@]}"; do
+                case " ${bad[*]} " in *" ${names[j]} "*) ;; *) rest+="${rest:+, }${names[j]}" ;; esac
+            done
+            die "install failed part-way: $(IFS=,; echo "${bad[*]}" | sed 's/,/, /g') are new, $rest still old; run install.sh again to finish"
+        fi
+        moved+=("$i")
+    done
     for i in "${!names[@]}"; do
         [[ -n ${tmps[i]} ]] || continue
         dest=${dests[i]}
         if [[ -n ${links[i]} ]]; then
             say "$dest was a symbolic link to ${links[i]}; replaced by a regular file"
-            rm -f "$dest" || die "could not write $dest"
         fi
         if [[ $cli_foreign -eq 1 && ${names[i]} == codeo ]]; then
             say "$dest was not codeo's own command; replaced by codeo's own"
         fi
-        mv -f "${tmps[i]}" "$dest" || die "could not write $dest"
         say "wrote $dest"
         cli_changed=1
         case ${names[i]} in codeo.1 | completion.*) cli_newdoc=1 ;; esac

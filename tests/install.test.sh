@@ -2279,6 +2279,63 @@ t_cli_different_file_is_replaced() {
     done < <(cli_all_dests)
 }
 
+# fail_mv_wrapper <also-restore>: replace the scratch mv with a script that fails when the last argument ends in
+# /codeo-pool.sh (and, with 1, when the first argument is a backup under /old/), else runs the real mv.
+fail_mv_wrapper() {
+    local real
+    real=$(command -v mv)
+    rm -f "$in_dir/bin/mv"
+    cat >"$in_dir/bin/mv" <<WRAP
+#!/usr/bin/env bash
+last=\${!#}
+[[ \$last == */codeo-pool.sh ]] && exit 1
+[[ $1 == 1 && \${*:1:\$#-1} == */old/* ]] && exit 1
+exec $real "\$@"
+WRAP
+    chmod 755 "$in_dir/bin/mv"
+}
+
+t_cli_failed_move_is_rolled_back() {
+    in_setup cli_move_rollback; in_mode=''
+    in_release v1.1.1
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "first run: exit $in_rc (stderr: $in_err)"
+    in_release v1.1.2
+    fail_mv_wrapper 0
+    in_run --cli-only --version v1.1.2
+    [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1 (stderr: $in_err)"
+    [[ $in_err == *'could not write'* && $in_err == *'nothing changed'* ]] || fail "stderr: $in_err"
+    local d name
+    while read -r d; do
+        name=${d##*/}
+        case $d in
+            */bin/codeo) name=codeo ;;
+            */man1/codeo.1) name=codeo.1 ;;
+            */bash-completion/*) name=completion.bash ;;
+            */site-functions/*) name=completion.zsh ;;
+        esac
+        case $name in
+            completion.*) continue ;;
+            codeo.1) cmp -s "$STUB_DIR/release/v1.1.1/.devcontainer/codeo.1" "$d" || fail "$d changed" ;;
+            codeo-sandbox.sh) cmp -s "$STUB_DIR/release/v1.1.1/.sbx/$name" "$d" || fail "$d changed" ;;
+            *) cmp -s "$STUB_DIR/release/v1.1.1/.devcontainer/$name" "$d" || fail "$d changed" ;;
+        esac
+    done < <(cli_all_dests)
+    [[ -z $(find "$in_dir/home" -name '.*.??????' -type f) ]] || fail "temp files left: $(find "$in_dir/home" -name '.*.??????' -type f)"
+}
+
+t_cli_failed_restore_names_the_files() {
+    in_setup cli_restore_fail; in_mode=''
+    in_release v1.1.1
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "first run: exit $in_rc (stderr: $in_err)"
+    in_release v1.1.2
+    fail_mv_wrapper 1
+    in_run --cli-only --version v1.1.2
+    [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1 (stderr: $in_err)"
+    [[ $in_err == *'install failed part-way'* && $in_err == *codeo-serve.sh* && $in_err == *'run install.sh again'* ]] || fail "stderr: $in_err"
+}
+
 # seed_launcher <codename|-> <owner/name|->: an executable $in_dir/home/.local/bin/codeo with a upd_codename line
 # unless the codename is -, and a raw.githubusercontent.com line unless the repository is -.
 seed_launcher() {
@@ -3101,6 +3158,8 @@ cases=(
     t_cli_different_file_is_replaced
     t_cli_executable_bit_restored
     t_cli_symlink_is_replaced
+    t_cli_failed_move_is_rolled_back
+    t_cli_failed_restore_names_the_files
     t_cli_path_hint
     t_cli_sums_crlf_and_star_entries
     t_cli_relative_codeo_home
