@@ -1,0 +1,340 @@
+#!/usr/bin/env bash
+# Sourced by tests/gate*.test.sh. Never run. Builds the scratch world a gate.sh test needs and runs the
+# script in it.
+#
+#   gate_setup [<gate-json>]   makes $scratch/origin.git (bare), $work (a clone on main with
+#                              .codeo/config.json; <gate-json> is the value of its "gate" key, none when
+#                              omitted), the stubs gh, ssh and sleep in $stubs (each logs its arguments to
+#                              $stubs/<name>.log; sleep succeeds; ssh is described at its definition), and sets PATH to the stubs plus a mirror of
+#                              the system programs. Needs $scratch (a directory the caller removes).
+#   gate_config [<gate-json>]  rewrites $work/.codeo/config.json
+#   gate_run <args...>         runs $gate_bin (scripts/gate.sh of the plugin under test, unless gate_stub_review
+#                              switched it) in $work; sets out, err (stdout, stderr) and rc
+#   gate_stub_review [<findings-json>]  runs the gate from a scratch copy of scripts/ and lib/ ($scratch/root, so
+#                              $gate_bin changes) whose scripts/review.sh is a stub: it appends "REVIEW <script> <cwd>
+#                              <args>" to $GATE_LOG, prints the given document (default: no findings) and exits with
+#                              $REVIEW_EXIT (default 0; 10-15 also print a "codeo: agy not run:" line on stderr). When
+#                              $REVIEW_READY is set it touches that file and waits on the fifo $REVIEW_FIFO first.
+#                              Like the real review.sh it takes its settings from the working tree's
+#                              .codeo/config.json: it appends "<review.agy.command> plans=<plansDir committed at
+#                              HEAD>" to $GATE_LOG-config, and when that command is an executable file it prints
+#                              that program's output (standing for the agy it would start) instead of the given
+#                              document. No test ever starts a real agy.
+#   gh_calls                   prints the gh stub's log (one call per line)
+#   gate_pr <n> [file=content|-file|link->target...]  commits a PR branch on origin/main with those files (-file
+#                              removes one, link->target makes a symbolic link), pushes it to
+#                              refs/pull/<n>/head of the scratch origin and gives the gh stub an OPEN,
+#                              non-draft, same-repository PR <n> by user "dev" (permission "write")
+#   gh_pr_edit <n> <jq-filter>  edits the stub's JSON for PR <n> (e.g. '.isDraft=true')
+#   gh_queue <n>:<createdAt>...  sets what `gh pr list` prints (in the order given); a merge or a label removal
+#                              takes that PR out of it; the file $GH_STATE/list-fail makes the read fail
+#   gh_perm <login> <permission|fail>  sets the answer of the permission read
+#   (the base commit holds stub gates scripts/qc-verdict.sh, scripts/containers.sh, tools/shellcheck.sh,
+#   tests/run.sh and tests/mac-check.sh (the last also writes the marker file mac-ran in its directory) logging to $GATE_LOG; a PR adds FAIL_<QC_VERDICT|CONTAINERS|SHELLCHECK|TESTS|MAC> to fail one)
+#   (pr merge fails with "Head branch was modified" when --match-head-commit is not the stub PR's headRefOid, or
+#   with the text of $GH_STATE/merge-fail when it exists; pr comment appends each body to
+#   $GH_STATE/comments-<n> and fails when $GH_STATE/comment-fail exists; pr edit fails when $GH_STATE/edit-fail exists)
+#   gh_comments <n>            prints the bodies of the comments posted on PR <n>
+#   gh_writes                  the logged gh calls that write (pr merge, edit, comment)
+#   assert_eq, assert_contains, assert_lacks   count failures in $failures; $case_desc names the case
+#
+# Needs $plugin_root set by the caller.
+# shellcheck disable=SC2154,SC2034  # plugin_root and scratch come from the caller; out, err, rc are read by it
+# shellcheck source=system-mirror.sh
+source "$plugin_root/tests/fixtures/system-mirror.sh"
+# shellcheck source=path-without.sh
+source "$plugin_root/tests/fixtures/path-without.sh"
+
+failures=0
+case_desc=
+assert_eq() {
+    local label=$1 want=$2 got=$3
+    if [[ $want != "$got" ]]; then
+        echo "FAIL: $case_desc — $label: want [$want] got [$got]"
+        failures=$((failures + 1))
+    fi
+}
+assert_contains() {
+    local label=$1 needle=$2 haystack=$3
+    if [[ $haystack != *"$needle"* ]]; then
+        echo "FAIL: $case_desc — $label: [$haystack] does not contain [$needle]"
+        failures=$((failures + 1))
+    fi
+}
+assert_lacks() {
+    local label=$1 needle=$2 haystack=$3
+    if [[ $haystack == *"$needle"* ]]; then
+        echo "FAIL: $case_desc — $label: [$haystack] contains [$needle]"
+        failures=$((failures + 1))
+    fi
+}
+
+gate_config() {
+    local gate=${1:-}
+    {
+        printf '{"schema":1,"repo":{"owner":"o","name":"r"},"baseBranch":"main"'
+        [[ -z $gate ]] || printf ',"gate":%s' "$gate"
+        printf '}\n'
+    } >"$work/.codeo/config.json"
+}
+
+gate_setup() {
+    export GIT_CONFIG_GLOBAL="$scratch/gitconfig" GIT_CONFIG_NOSYSTEM=1 XDG_CONFIG_HOME="$scratch/xdg"
+    export GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.com GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.com
+    : >"$GIT_CONFIG_GLOBAL"
+    unset CODEO_GATE_MAC_HOST CODEO_PROJECT_ROOT
+    rm -rf "$scratch/work" "$scratch/origin.git" "$scratch/stubs" "$scratch/ghstate" "$scratch/root"
+    gate_bin=$plugin_root/scripts/gate.sh
+    unset REVIEW_EXIT REVIEW_READY REVIEW_FIFO
+    work=$scratch/work
+    stubs=$scratch/stubs
+    mkdir -p "$stubs"
+    local name
+    printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>"%s/sleep.log"\nexit 0\n' "$stubs" >"$stubs/sleep"
+    chmod +x "$stubs/sleep"
+    # ssh logs its arguments (one line), exits with $SSH_EXIT without running anything when that is set, and
+    # otherwise runs the last argument (the remote command) with sh -c, here, in a scratch HOME and TMPDIR
+    # ($stubs/remote/home, $stubs/remote/tmp), stdin passed through. $SSH_STREAM_COPY names a file that gets a
+    # copy of stdin; $FAKE_OLD_BASH names a directory put first on the remote PATH. With $SSH_DETACH set the remote
+    # command is a session of its own (not in the caller's process group, never sent a signal) and reads stdin
+    # through a pipe this stub feeds: killing the stub ends that pipe, which is all a real sshd does when the
+    # connection goes away (it makes no pty, so it does not signal the command).
+    cat >"$stubs/ssh" <<'SSHSTUB'
+#!/usr/bin/env bash
+here=$(cd "$(dirname "$0")" && pwd)
+printf '%s\n' "$*" >>"$here/ssh.log"
+[[ -z ${SSH_EXIT:-} ]] || exit "$SSH_EXIT"
+last=${!#}
+mkdir -p "$here/remote/home" "$here/remote/tmp"
+export HOME=$here/remote/home TMPDIR=$here/remote/tmp
+[[ -z ${FAKE_OLD_BASH:-} ]] || PATH=$FAKE_OLD_BASH:$PATH
+# stdin reaches the command through a fifo, and the command's end ends the stub at once (a real ssh returns
+# when the command does, whatever stdin still holds open); a TERM to the stub closes the fifo, which is the
+# remote's EOF
+fifo=$here/ssh-stdin.$$
+mkfifo "$fifo"
+exec 3<&0 # (a background command would get /dev/null as its stdin)
+if [[ -n ${SSH_STREAM_COPY:-} ]]; then tee "$SSH_STREAM_COPY" <&3 >"$fifo" & else cat <&3 >"$fifo" & fi
+catpid=$!
+trap 'kill "$catpid" 2>/dev/null; rm -f "$fifo"' EXIT
+trap 'exit 143' INT TERM
+if [[ -n ${SSH_DETACH:-} ]]; then
+    setsid --wait sh -c "$last" <"$fifo" &
+else
+    sh -c "$last" <"$fifo" &
+fi
+wait $!
+SSHSTUB
+    chmod +x "$stubs/ssh"
+    # gh answers pr view and the permission read from files under $GH_STATE, and logs every call
+    export GH_STATE=$scratch/ghstate
+    mkdir -p "$GH_STATE"
+    cat >"$stubs/gh" <<'GHSTUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$(dirname "$0")/gh.log"
+gh_unqueue() {
+    [[ -f $GH_STATE/list.json ]] || return 0
+    jq -c --argjson n "$1" 'map(select(.number != $n))' "$GH_STATE/list.json" >"$GH_STATE/list.tmp" &&
+        mv "$GH_STATE/list.tmp" "$GH_STATE/list.json"
+}
+case "$1 $2" in
+    "pr view")
+        [[ -f $GH_STATE/pr-$3.json ]] || exit 1
+        filter=
+        for ((i = 1; i <= $#; i++)); do
+            [[ ${!i} == --jq ]] && j=$((i + 1)) && filter=${!j}
+        done
+        if [[ -n $filter ]]; then
+            jq -r "$filter" "$GH_STATE/pr-$3.json"
+        else
+            cat "$GH_STATE/pr-$3.json"
+        fi
+        ;;
+    "api repos"*)
+        login=${2#*/collaborators/}
+        login=${login%/permission}
+        [[ $(cat "$GH_STATE/perm-$login" 2>/dev/null || echo write) != fail ]] || exit 1
+        cat "$GH_STATE/perm-$login" 2>/dev/null || echo write
+        ;;
+    "pr merge")
+        n=$3
+        shift 3
+        want=
+        while (($#)); do
+            [[ $1 == --match-head-commit ]] && want=$2
+            shift
+        done
+        if [[ -f $GH_STATE/merge-fail ]]; then
+            # merge-lands: the merge happened and a later step failed (deleting the branch, say)
+            if [[ -f $GH_STATE/merge-lands ]]; then
+                jq '.state="MERGED"' "$GH_STATE/pr-$n.json" >"$GH_STATE/pr-$n.tmp" && mv "$GH_STATE/pr-$n.tmp" "$GH_STATE/pr-$n.json"
+            fi
+            cat "$GH_STATE/merge-fail" >&2
+            exit 1
+        fi
+        if [[ $want != "$(jq -r .headRefOid "$GH_STATE/pr-$n.json")" ]]; then
+            echo "GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)" >&2
+            exit 1
+        fi
+        gh_unqueue "$n"
+        ;;
+    "pr list")
+        [[ ! -f $GH_STATE/list-fail ]] || exit 1
+        cat "$GH_STATE/list.json" 2>/dev/null || echo '[]'
+        ;;
+    "pr edit")
+        # fails when $GH_STATE/edit-fail exists; otherwise taking the label off takes the PR out of the queue
+        [[ ! -f $GH_STATE/edit-fail ]] || exit 1
+        for a in "$@"; do
+            [[ $a == --remove-label ]] && gh_unqueue "$3"
+        done
+        exit 0
+        ;;
+    "pr comment")
+        n=$3
+        shift 3
+        while (($#)); do
+            [[ $1 == --body-file ]] && cat "$2" >>"$GH_STATE/comments-$n" && echo "=====" >>"$GH_STATE/comments-$n"
+            shift
+        done
+        [[ ! -f $GH_STATE/comment-fail ]] || exit 1
+        ;;
+    *) exit 0 ;;
+esac
+GHSTUB
+    chmod +x "$stubs/gh"
+    # the mirror is slow to build, so it is built once per scratch directory
+    [[ -d $scratch/mirror ]] || system_mirror "$scratch/mirror"
+    gate_path="$stubs:$scratch/mirror"
+    git init -q --bare -b main "$scratch/origin.git"
+    git clone -q "$scratch/origin.git" "$work" 2>/dev/null
+    git -C "$work" checkout -q -b main 2>/dev/null || true
+    mkdir -p "$work/.codeo"
+    gate_config "${1:-}"
+    echo base >"$work/README"
+    # stub gates: each logs "<name> <script> <cwd> <args>" to $GATE_LOG and fails (with the exit status the
+    # marker file holds, 1 when empty) when FAIL_<GATE> exists in its working directory
+    export GATE_LOG=$scratch/gate.log
+    : >"$GATE_LOG"
+    rm -f "$GATE_LOG-config"
+    local gname gpath
+    for gname in QC_VERDICT:scripts/qc-verdict.sh CONTAINERS:scripts/containers.sh SHELLCHECK:tools/shellcheck.sh TESTS:tests/run.sh MAC:tests/mac-check.sh; do
+        gpath=${gname#*:}
+        mkdir -p "$work/$(dirname "$gpath")"
+        cat >"$work/$gpath" <<STUB
+#!/usr/bin/env bash
+echo "${gname%%:*} \$0 \$PWD \$*" >>"\$GATE_LOG"
+$([[ ${gname%%:*} != MAC ]] || echo 'echo ran >mac-ran')
+if [[ -e FAIL_${gname%%:*} ]]; then
+    echo "log line from ${gname%%:*}"
+    code=\$(cat FAIL_${gname%%:*})
+    exit "\${code:-1}"
+fi
+exit 0
+STUB
+    done
+    git -C "$work" add -A
+    git -C "$work" commit -q -m base
+    git -C "$work" push -q origin main 2>/dev/null
+}
+
+gate_run() {
+    out=$(cd "$work" && PATH="$gate_path" bash "$gate_bin" "$@" 2>"$scratch/err") && rc=0 || rc=$?
+    err=$(<"$scratch/err")
+}
+
+gate_stub_review() {
+    local doc=${1-'{"summary":"nothing to report","findings":[]}'}
+    mkdir -p "$scratch/root"
+    cp -R "$plugin_root/scripts" "$plugin_root/lib" "$scratch/root/"
+    printf '%s' "$doc" >"$scratch/review.json"
+    export REVIEW_JSON=$scratch/review.json
+    cat >"$scratch/root/scripts/review.sh" <<'REVIEWSTUB'
+#!/usr/bin/env bash
+echo "REVIEW $0 $PWD $*" >>"$GATE_LOG"
+cfg_cmd=$(jq -r '.review.agy.command // ""' .codeo/config.json 2>/dev/null || true)
+cfg_plans=$(git show HEAD:.codeo/config.json 2>/dev/null | jq -r '.plansDir // ""' 2>/dev/null || true)
+echo "$cfg_cmd plans=$cfg_plans" >>"$GATE_LOG-config"
+if [[ -n ${REVIEW_READY:-} ]]; then
+    : >"$REVIEW_READY"
+    read -r -t 60 _ <>"$REVIEW_FIFO"
+fi
+if [[ $cfg_cmd == /* && -x $cfg_cmd ]]; then
+    "$cfg_cmd"
+else
+    cat "$REVIEW_JSON"
+fi
+code=${REVIEW_EXIT:-0}
+if ((code >= 10 && code <= 15)); then
+    echo "codeo: agy not run: stub cause — stub detail" >&2
+fi
+exit "$code"
+REVIEWSTUB
+    gate_bin=$scratch/root/scripts/gate.sh
+}
+
+gh_calls() {
+    cat "$stubs/gh.log" 2>/dev/null || true
+}
+
+gate_pr() {
+    local n=$1 kv sha
+    shift
+    git -C "$work" checkout -q -b "pr-$n" main
+    if (($# == 0)); then
+        echo "pr $n" >"$work/pr-$n.txt"
+    fi
+    for kv in "$@"; do
+        if [[ $kv == -* ]]; then
+            git -C "$work" rm -q -f -- "${kv#-}"
+        elif [[ $kv == *'->'* ]]; then
+            mkdir -p "$work/$(dirname "${kv%%->*}")"
+            rm -f "$work/${kv%%->*}"
+            ln -s "${kv#*->}" "$work/${kv%%->*}"
+        else
+            mkdir -p "$work/$(dirname "${kv%%=*}")"
+            rm -f "$work/${kv%%=*}"
+            printf '%s\n' "${kv#*=}" >"$work/${kv%%=*}"
+        fi
+    done
+    git -C "$work" add -A
+    git -C "$work" commit -q -m "pr $n"
+    sha=$(git -C "$work" rev-parse HEAD)
+    git -C "$work" push -q origin "HEAD:refs/pull/$n/head" 2>/dev/null
+    git -C "$work" checkout -q main
+    git -C "$work" branch -q -D "pr-$n"
+    mkdir -p "$GH_STATE"
+    jq -n --argjson n "$n" --arg sha "$sha" '{number:$n,state:"OPEN",isDraft:false,baseRefName:"main",
+        headRefOid:$sha,isCrossRepository:false,author:{login:"dev"},labels:[]}' >"$GH_STATE/pr-$n.json"
+}
+
+gh_pr_edit() {
+    local n=$1 filter=$2
+    jq "$filter" "$GH_STATE/pr-$n.json" >"$GH_STATE/pr-$n.tmp"
+    mv "$GH_STATE/pr-$n.tmp" "$GH_STATE/pr-$n.json"
+}
+
+gh_perm() {
+    printf '%s\n' "$2" >"$GH_STATE/perm-$1"
+}
+
+gh_comments() {
+    cat "$GH_STATE/comments-$1" 2>/dev/null || true
+}
+
+gh_writes() {
+    gh_calls | grep -E '^pr (merge|edit|comment)' || true
+}
+
+gh_queue() {
+    local item first=1
+    {
+        printf '['
+        for item in "$@"; do
+            ((first)) || printf ','
+            first=0
+            printf '{"number":%s,"createdAt":"%s"}' "${item%%:*}" "${item#*:}"
+        done
+        printf ']\n'
+    } >"$GH_STATE/list.json"
+}

@@ -2137,6 +2137,158 @@ doctor_tools_row_appears_in_the_markdown_table() {
     grep -q '^| tools | ❌ | not installed in this container: nosuchtool-a' <<<"$out" || fail "no failing row: $out"
 }
 
+# gate.mode local: the ruleset reads are not made and the seven ruleset rows say so; a conditional gate row follows.
+# gate_cfg <json> sets .gate in the scratch config; ssh is a stub answering GATE_SSH_RC (default 0) and logging.
+mkdir -p "$work/sshbin"
+cat > "$work/sshbin/ssh" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >> "${SSH_LOG:-/dev/null}"
+exit "${GATE_SSH_RC:-0}"
+STUB
+chmod +x "$work/sshbin/ssh"
+gate_run() { PATH="$work/sshbin:$PATH" run "$@"; } # the stub ssh first; the PATH mirror was built before it existed
+gate_cfg() { jq -c --argjson g "$1" '.gate = $g' <<<"$healthy" > .codeo/config.json; }
+
+doctor_gate_local_skips_the_ruleset_reads() {
+    local row
+    gate_cfg '{"mode":"local"}'
+    : > "$work/gh.log"
+    GH_LOG="$work/gh.log" GH_RULESET_LIST_FAIL=1 run
+    ! grep -q 'rules/branches\|rulesets' "$work/gh.log" || fail "a ruleset read was started: $(cat "$work/gh.log")"
+    for row in ruleset ruleset-base ruleset-review ruleset-bypass ruleset-branches ruleset-tags ruleset-claims; do
+        grep -qxF "ok $row: not checked, gate.mode is local" <<<"$out" || fail "no not-checked line for $row: $out"
+    done
+    [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
+}
+
+doctor_gate_row_ok() {
+    gate_cfg '{"mode":"local"}'
+    run
+    grep -qx 'ok gate: local; flock, setsid, git, gh, jq, shellcheck found.*' <<<"$out" || fail "no ok gate row: $out"
+    grep -q '^ok gate: .*no Mac' <<<"$out" || fail "the row does not say there is no Mac: $out"
+    gate_cfg '{"mode":"local","macHost":"build-mac","macMode":"required"}'
+    : > "$work/ssh.log"
+    SSH_LOG="$work/ssh.log" gate_run
+    grep -q '^ok gate: local; flock, setsid, git, gh, jq, tar, shellcheck found; build-mac answers ssh (macMode required)' <<<"$out" || fail "no ok gate row with a Mac: $out"
+    grep -qxF -- '-o BatchMode=yes -o ConnectTimeout=5 build-mac true' "$work/ssh.log" || fail "wrong probe: $(cat "$work/ssh.log")"
+    [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
+}
+
+doctor_gate_row_takes_the_host_from_the_environment() {
+    gate_cfg '{"mode":"local"}'
+    : > "$work/ssh.log"
+    CODEO_GATE_MAC_HOST=env-mac SSH_LOG="$work/ssh.log" gate_run
+    grep -q '^ok gate: .*env-mac answers ssh (macMode required)' <<<"$out" || fail "env host not used: $out"
+}
+
+doctor_gate_row_fails_without_flock() {
+    local nolock
+    gate_cfg '{"mode":"local"}'
+    nolock=$(path_without_names flock)
+    PATH="$nolock" run
+    grep -qxF 'fail gate: not on PATH: flock' <<<"$out" || fail "no fail gate row for flock: $out"
+    [[ $rc -ne 0 ]] || fail "expected non-zero"
+}
+
+doctor_gate_row_fails_without_a_required_tool() {
+    local tool
+    gate_cfg '{"mode":"local"}'
+    for tool in setsid shellcheck; do
+        PATH="$(path_without_names "$tool")" run
+        grep -qxF "fail gate: not on PATH: $tool" <<<"$out" || fail "no fail gate row for $tool: $out"
+        [[ $rc -ne 0 ]] || fail "expected non-zero without $tool"
+    done
+}
+
+# tar is the Mac gate's: required only when gate.macMode is not off (as gate.sh requires it)
+doctor_gate_row_needs_tar_only_for_a_mac() {
+    gate_cfg '{"mode":"local"}'
+    PATH="$(path_without_names tar)" run
+    grep -q '^ok gate: local; flock, setsid, git, gh, jq, shellcheck found' <<<"$out" || fail "a missing tar failed a gate without a Mac: $out"
+    [[ $rc -eq 0 ]] || fail "a missing tar failed doctor without a Mac: $rc: $out"
+    gate_cfg '{"mode":"local","macHost":"build-mac","macMode":"advisory"}'
+    PATH="$work/sshbin:$(path_without_names tar)" run
+    grep -qxF 'fail gate: not on PATH: tar' <<<"$out" || fail "no fail gate row for tar with a Mac: $out"
+    [[ $rc -ne 0 ]] || fail "expected non-zero without tar and with a Mac"
+}
+
+# gate.sh refuses a setsid without --wait; the doctor row probes the same way
+doctor_gate_row_fails_without_setsid_wait() {
+    mkdir -p "$work/nowait"
+    cat > "$work/nowait/setsid" <<'STUB'
+#!/usr/bin/env bash
+[[ ${1:-} != --wait ]] || { echo "setsid: unrecognized option '--wait'" >&2; exit 1; }
+exit 0
+STUB
+    chmod +x "$work/nowait/setsid"
+    gate_cfg '{"mode":"local"}'
+    PATH="$work/nowait:$PATH" run
+    grep -qxF 'fail gate: setsid --wait is required (util-linux 2.24 or later)' <<<"$out" || fail "no fail gate row for setsid --wait: $out"
+    [[ $rc -ne 0 ]] || fail "expected non-zero without setsid --wait"
+}
+
+doctor_gate_row_warns_without_timeout() {
+    local saved=$PATH
+    gate_cfg '{"mode":"local"}'
+    PATH="$(path_without "$work/no-timeouts-gate" timeout gtimeout)"
+    run
+    PATH=$saved
+    grep -q '^ok gate: .*warning: no timeout or gtimeout' <<<"$out" || fail "no timeout warning: $out"
+    [[ $rc -eq 0 ]] || fail "a missing timeout failed doctor: $rc"
+}
+
+doctor_gate_row_required_mac_unreachable_fails() {
+    gate_cfg '{"mode":"local","macHost":"build-mac","macMode":"required"}'
+    GATE_SSH_RC=255 gate_run
+    grep -qxF 'fail gate: build-mac does not answer ssh (macMode required)' <<<"$out" || fail "no fail gate row: $out"
+    [[ $rc -ne 0 ]] || fail "expected non-zero"
+    PATH="$(path_without_names ssh)" run
+    grep -qxF 'fail gate: ssh is not installed (macMode required)' <<<"$out" || fail "no fail gate row without ssh: $out"
+}
+
+doctor_gate_row_advisory_mac_unreachable_is_unverified() {
+    gate_cfg '{"mode":"local","macHost":"build-mac","macMode":"advisory"}'
+    GATE_SSH_RC=255 gate_run
+    grep -qxF 'ok gate: build-mac does not answer ssh (macMode advisory)' <<<"$out" || fail "no unverified gate row: $out"
+    [[ $rc -eq 0 ]] || fail "an advisory Mac failed doctor: $rc"
+    GATE_SSH_RC=255 gate_run --markdown
+    grep -q '^| gate | ⚠️ |' <<<"$out" || fail "the row is not marked unverified: $out"
+}
+
+doctor_gate_row_required_mode_without_host_fails() {
+    gate_cfg '{"mode":"local","macMode":"required"}'
+    run
+    grep -qxF 'fail gate: gate.macMode is "required" but gate.macHost (or CODEO_GATE_MAC_HOST) is not set' <<<"$out" || fail "no fail gate row: $out"
+}
+
+doctor_gate_row_invalid_mode_fails() {
+    gate_cfg '{"mode":"remote"}'
+    run
+    grep -qxF 'fail gate: gate.mode must be "github" or "local", not "remote"' <<<"$out" || fail "no fail gate row: $out"
+    grep -q '^ok ruleset-base: ' <<<"$out" || fail "an invalid mode changed the ruleset rows: $out"
+}
+
+doctor_gate_github_mode_changes_nothing() {
+    local want
+    echo "$healthy" > .codeo/config.json
+    run; want=$out
+    gate_cfg '{"mode":"github"}'
+    run
+    ! grep -q '^[a-z]* gate:' <<<"$out" || fail "a gate row printed in github mode: $out"
+    [[ $out == "$want" ]] || fail "github mode changed the rows: $out"
+}
+
+doctor_config_keys_accepts_the_gate_keys() {
+    gate_cfg '{"mode":"local","macHost":"m","macMode":"off","prReview":"off","queueLabel":"q"}'
+    run
+    grep -q '^ok config-keys: ' <<<"$out" || fail "the gate keys were refused: $out"
+}
+
+doctor_gate_docs_name_the_row() {
+    grep -q 'and `gate`, printed only when `gate.mode` is `local`' <(awk '/^## doctor$/{f=1;next} /^## meta$/{f=0} f' "$plugin_root/docs/skills.md") || fail "docs/skills.md doctor section has no gate row"
+    grep -q '\*\*gate\.\*\*' "$plugin_root/docs/troubleshooting.md" || fail "docs/troubleshooting.md has no gate entry"
+}
+
 for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_all_resolve doctor_tools_prints_no_row_without_a_list doctor_tools_prints_no_row_on_a_host doctor_tools_prints_no_row_in_a_sandbox doctor_tools_fails_a_value_that_is_not_a_list doctor_tools_fails_an_entry_that_is_not_a_command_name doctor_tools_names_an_empty_entry doctor_tools_quotes_an_entry_with_whitespace doctor_tools_prints_no_row_when_the_config_is_unusable doctor_tools_row_appears_in_the_markdown_table \
     doctor_plugin_pin_install_command_uses_the_configured_repo doctor_config_keys_rejects_a_flat_dotted_key doctor_config_keys_ok_for_a_healthy_config doctor_config_keys_accepts_tools doctor_config_keys_accepts_review_agy doctor_config_keys_accepts_wiki_publish doctor_config_keys_accepts_prune_keep doctor_config_keys_names_a_misspelt_wiki_publish doctor_config_keys_names_a_misspelt_key_with_its_nearest_known_key \
     doctor_config_keys_reaches_into_arrays_of_objects doctor_config_keys_gives_no_hint_when_nothing_is_one_edit_away \
@@ -2189,7 +2341,8 @@ for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_al
     doctor_network_reads_run_in_parallel doctor_output_is_the_same_with_parallel_reads doctor_a_failed_background_read_gives_the_same_fail_rows doctor_removes_its_scratch_directory doctor_exit_does_not_wait_for_a_read_nobody_consumed \
     doctor_serial_reads_give_the_same_output doctor_falls_back_to_tmp_when_tmpdir_is_unusable \
     doctor_host_service_pool_refused_by_every_host_fails doctor_host_service_silent_names_a_broken_setup \
-    doctor_skill_is_cheap_and_names_no_row_counts doctor_docs_describe_the_new_rows; do
+    doctor_skill_is_cheap_and_names_no_row_counts doctor_docs_describe_the_new_rows \
+    doctor_gate_local_skips_the_ruleset_reads doctor_gate_row_ok doctor_gate_row_takes_the_host_from_the_environment doctor_gate_row_fails_without_flock doctor_gate_row_fails_without_a_required_tool doctor_gate_row_needs_tar_only_for_a_mac doctor_gate_row_fails_without_setsid_wait doctor_gate_row_warns_without_timeout doctor_gate_row_required_mac_unreachable_fails doctor_gate_row_advisory_mac_unreachable_is_unverified doctor_gate_row_required_mode_without_host_fails doctor_gate_row_invalid_mode_fails doctor_gate_github_mode_changes_nothing doctor_config_keys_accepts_the_gate_keys doctor_gate_docs_name_the_row; do
     "$c"
 done
 echo "all cases passed"

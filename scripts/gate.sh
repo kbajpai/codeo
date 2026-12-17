@@ -1,0 +1,1178 @@
+#!/usr/bin/env bash
+# codeo gate: a local, serialized merge queue. It validates a pull request against a fresh trial merge
+# with origin/main on this machine and merges it, one PR at a time.
+#
+#   gate.sh run <PR#> [--dry-run|--no-merge]   validate one PR (the later tasks add the gates)
+#   gate.sh next                               take the oldest queued PR and run it
+#   gate.sh watch [--interval <s>] [--once]    loop next
+#   gate.sh status                             print the settings and who holds the lock
+#   gate.sh settings                           print the effective gate.* settings, one key=value per line
+#   gate.sh -h | --help                        this text
+#
+# Settings (.codeo/config.json under gate): mode (github, the default, or local), macHost, macMode (off,
+# advisory or required), prReview (off, advisory or required) and queueLabel (default ready-to-merge);
+# CODEO_GATE_MAC_HOST overrides gate.macHost. run (without --dry-run), next and watch refuse unless
+# gate.mode is "local".
+#
+# Exit codes: 0 merged, a green --dry-run/--no-merge, or nothing queued; 1 a gate failed or the trial merge
+# conflicted; 2 usage, an invalid setting, a missing prerequisite or a refused PR or mode; 3 the PR head or
+# origin/main moved during the run; 4 infrastructure failure; 75 another run holds the lock.
+# Every line printed starts "codeo gate: ".
+set -uo pipefail
+
+# shellcheck disable=SC2034  # used by the later tasks
+EX_FAIL=1
+EX_USAGE=2
+EX_MOVED=3
+EX_INFRA=4
+EX_BUSY=75
+
+gate_script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=../lib/env.sh
+source "$gate_script_dir/../lib/env.sh"
+# The plugin root above this script: the gatekeeper's own installed copy of review.sh and gate-mac.sh, never a PR's.
+GATE_ROOT=$(cd "$gate_script_dir/.." && pwd)
+
+die() {
+    echo "codeo gate: $*" >&2
+    exit "$EX_USAGE"
+}
+
+usage() {
+    cat >&2 <<'USAGE'
+codeo gate: usage: gate.sh run <PR#> [--dry-run|--no-merge] | next | watch [--interval <s>] [--once] | status | settings
+USAGE
+    exit "$EX_USAGE"
+}
+
+# The gatekeeper's own config file (the checkout the gate was started in): the one trusted source of every setting.
+gate_cfg_file=
+
+# Prints the value of a config key, empty when absent.
+gate_cfg() {
+    local v
+    v=$(codeo_cfg "$1") || true
+    printf '%s' "$v"
+}
+
+# Sets g_mode, g_mac_host, g_mac_mode, g_pr_review and g_label, or dies naming the bad key.
+gate_settings() {
+    # codeo_die exits, so the probe runs in a subshell: it is the die below that must speak, and exit 2.
+    [[ -n $CODEO_PROJECT_ROOT ]] || die "not inside a git repository"
+    (_codeo_config_file) > /dev/null 2>&1 || die "no usable .codeo/config.json (is this a codeo project?)"
+    gate_cfg_file=$(_codeo_config_file)
+    g_mode=$(gate_cfg .gate.mode)
+    g_mode=${g_mode:-github}
+    g_mac_host=${CODEO_GATE_MAC_HOST:-}
+    [[ -n $g_mac_host ]] || g_mac_host=$(gate_cfg .gate.macHost)
+    local mac_mode_set
+    mac_mode_set=$(gate_cfg .gate.macMode)
+    g_pr_review=$(gate_cfg .gate.prReview)
+    g_pr_review=${g_pr_review:-off}
+    g_label=$(gate_cfg .gate.queueLabel)
+    g_label=${g_label:-ready-to-merge}
+
+    case $g_mode in
+        github | local) ;;
+        *) die "gate.mode must be \"github\" or \"local\", not \"$g_mode\"" ;;
+    esac
+    case $g_pr_review in
+        off | advisory | required) ;;
+        *) die "gate.prReview must be \"off\", \"advisory\" or \"required\", not \"$g_pr_review\"" ;;
+    esac
+    if [[ $g_mac_host == -* ]]; then
+        die "gate.macHost must not start with \"-\" (it is passed to ssh): $g_mac_host"
+    fi
+    if [[ -n $mac_mode_set ]]; then
+        g_mac_mode=$mac_mode_set
+    elif [[ -n $g_mac_host ]]; then
+        g_mac_mode=required
+    else
+        g_mac_mode=off
+    fi
+    case $g_mac_mode in
+        off | advisory | required) ;;
+        *) die "gate.macMode must be \"off\", \"advisory\" or \"required\", not \"$g_mac_mode\"" ;;
+    esac
+    if [[ $g_mac_mode == required && -z $g_mac_host ]]; then
+        die "gate.macMode is \"required\" but gate.macHost (or CODEO_GATE_MAC_HOST) is not set"
+    fi
+}
+
+gate_print_settings() {
+    printf 'mode=%s\nmacHost=%s\nmacMode=%s\nprReview=%s\nlabel=%s\n' \
+        "$g_mode" "$g_mac_host" "$g_mac_mode" "$g_pr_review" "$g_label"
+}
+
+# Prints the directory for the gate's temporary state (under the git common dir), without creating it.
+gate_state_dir() {
+    local common
+    common=$(git rev-parse --git-common-dir 2> /dev/null) || die "not inside a git repository"
+    common=$(cd "$common" && pwd) || die "cannot resolve the git directory"
+    printf '%s/codeo/gate\n' "$common"
+}
+
+# Exit 2 unless the programs a run needs are present.
+gate_prereqs() {
+    local tool
+    for tool in flock gh git jq setsid; do
+        command -v "$tool" > /dev/null 2>&1 || die "$tool is required but not on PATH"
+    done
+    # --wait (util-linux 2.24 or later) keeps the child's exit status when setsid has to fork
+    setsid --wait true > /dev/null 2>&1 9>&- || die "setsid --wait is required (util-linux 2.24 or later)"
+    # tar packs the stream for the Mac (g_mac_mode is set by gate_settings, which runs first)
+    [[ $g_mac_mode == off ]] || command -v tar > /dev/null 2>&1 || die "tar is required for the mac gate (gate.macMode is \"$g_mac_mode\") but not on PATH"
+}
+
+# Refuses (exit 2) a merging subcommand unless gate.mode is "local".
+gate_require_local() {
+    [[ $g_mode == local ]] || die "gate.mode is \"$g_mode\"; set it to \"local\" in .codeo/config.json to use $1"
+}
+
+gate_lock_held=0
+gate_run_file=
+gate_state=
+
+# Removes the temporary worktrees and the refs/codeo-gate/* refs. Safe to call twice; it is the EXIT trap's
+# work and the sweep of a crashed run's leftovers.
+wt_cleanup() {
+    [[ -n $gate_state ]] || return 0
+    local d ref
+    for d in "$gate_state"/main-* "$gate_state"/trial-*; do
+        [[ -e $d ]] || continue
+        git worktree remove --force "$d" > /dev/null 2>&1 || rm -rf "$d"
+    done
+    rm -rf "${gate_state:?}"/macb-* # the Mac bundle directories
+    git worktree prune > /dev/null 2>&1 || true
+    while read -r ref; do
+        [[ -z $ref ]] || git update-ref -d "$ref" > /dev/null 2>&1 || true
+    done < <(git for-each-ref --format='%(refname)' refs/codeo-gate 2> /dev/null)
+    return 0
+}
+
+# gate_kill_group <pgid>: TERM the gate's whole process group (the process alone when it has not made its group
+# yet), give it about 3 seconds, then KILL what is left, so nothing is still writing into a worktree when it is
+# removed.
+gate_kill_group() {
+    local pgid=$1 i target
+    target=-$pgid
+    if ! kill -TERM -- "$target" > /dev/null 2>&1; then
+        # no such group yet: the TERM landed between the fork and the child's setsid, so end the process itself
+        target=$pgid
+        kill -TERM -- "$target" > /dev/null 2>&1 || return 0
+    fi
+    for ((i = 0; i < 30; i++)); do
+        kill -0 -- "$target" > /dev/null 2>&1 || return 0
+        read -r -t 0.1 _ <> <(:) || true
+    done
+    kill -KILL -- "$target" > /dev/null 2>&1 || true
+}
+
+gate_cleanup() {
+    if [[ -n $gate_child ]]; then
+        gate_kill_group "$gate_child"
+        gate_child=
+    fi
+    if [[ -n $gate_mac_child ]]; then
+        gate_kill_group "$gate_mac_child"
+        gate_mac_child=
+    fi
+    if ((gate_lock_held)); then
+        wt_cleanup
+        rm -f "$gate_run_file"
+    fi
+}
+
+# Takes the lock (fd 9) without waiting, then writes gate.run. Returns 75 and prints the holder when busy.
+# Children started by a run must be started with 9>&- so that they never keep the lock.
+gate_lock_take() {
+    local pr=$1 state pid hpr
+    state=$(gate_state_dir) || exit "$EX_USAGE"
+    mkdir -p "$state" || die "cannot create $state"
+    exec 9> "$state/gate.lock"
+    if ! flock -n 9; then
+        pid=$(sed -n 's/^pid=//p' "$state/gate.run" 2> /dev/null | head -n 1)
+        hpr=$(sed -n 's/^pr=//p' "$state/gate.run" 2> /dev/null | head -n 1)
+        if [[ -n $pid ]]; then
+            echo "codeo gate: busy: PR #${hpr:-?} by pid $pid"
+        else
+            echo "codeo gate: busy: another run holds the lock"
+        fi
+        return "$EX_BUSY"
+    fi
+    gate_run_file=$state/gate.run
+    gate_state=$state
+    gate_lock_held=1
+    wt_cleanup # sweep what a crashed run left
+    printf 'pid=%s\npr=%s\nstarted=%s\n' "$$" "$pr" "$(date +%s)" > "$gate_run_file"
+    return 0
+}
+
+# Prints a refusal and exits 2.
+gate_refuse() {
+    echo "codeo gate: refused: $*" >&2
+    exit "$EX_USAGE"
+}
+
+gate_pr_number=
+gate_run_mode=merge
+gate_gates=(qc-verdict containers shellcheck tests)
+gate_child=
+gate_mac_child=
+
+# gate_res <name>: prints "<result> <seconds>s" for a gate that has a result, nothing otherwise.
+gate_res() {
+    local v=RES_${1//-/_} s=SECS_${1//-/_}
+    [[ -n ${!v:-} ]] || return 0
+    printf '%s %ss' "${!v}" "${!s:-0}"
+}
+
+# gate_fence <text>: prints a code fence (backticks) longer than the longest backtick run in <text>, at least 3.
+gate_fence() {
+    local longest n fence
+    longest=$(printf '%s' "$1" | grep -o '`*' | awk '{ if (length($0) > m) m = length($0) } END { print m + 0 }')
+    n=$((longest + 1))
+    ((n >= 3)) || n=3
+    printf -v fence '%*s' "$n" ''
+    printf '%s' "${fence// /\`}"
+}
+
+# GATE_JQ_NEUTRAL: a jq definition, `c`, for text that came from a pull request or a model: whitespace runs and
+# control characters become one space, "@" and "<" and "#<digit>" are neutralised so that no mention, markup or
+# cross-reference fires, and the result is at most 400 characters.
+# shellcheck disable=SC2016  # a jq program
+GATE_JQ_NEUTRAL='def c: (if type == "string" then . else "" end) | gsub("[\\p{Cc}\\s]+"; " ") | gsub("@"; "@\u200b")
+    | gsub("<"; "\u2039") | gsub("#(?<d>[0-9])"; "#\u200b" + .d) | .[0:400];'
+
+# gate_names_md: reads names, one per line, on stdin; prints them neutralised (at most 20, then "(N more)"),
+# the whole at most 2000 bytes, in a code fence no name can close. Prints nothing when there is no name.
+gate_names_md() {
+    local text fence LC_ALL=C
+    # shellcheck disable=SC2016  # a jq program
+    text=$(jq -Rrn "$GATE_JQ_NEUTRAL"'[inputs | select(length > 0)] as $l
+        | ($l[:20][] | c), (if ($l | length) > 20 then "(\(($l | length) - 20) more)" else empty end)' 2> /dev/null) ||
+        text="(the names could not be rendered)"
+    [[ -n $text ]] || return 0
+    if ((${#text} > 2000)); then
+        text=$(printf '%s' "$text" | head -c 2000 | sed '$d')$'\n[truncated]'
+    fi
+    fence=$(gate_fence "$text")
+    printf '%s\n%s\n%s' "$fence" "$text" "$fence"
+}
+
+# gate_compose_comment <file> <head-text> <label> <logfile|-> [<lines>]: writes a PR comment: <head-text>, then
+# (when a log is given) <label> and the last <lines> (default 40) lines of the log in a code fence that no line
+# of the log can close. The whole body is capped at 60000 bytes (GitHub rejects about 65k): the log tail is cut
+# from its top first, with a "[truncated]" line.
+gate_compose_comment() {
+    local file=$1 head=$2 label=$3 log=${4:--} lines=${5:-40}
+    local max=60000 tail_txt= fence pre post fixed allow
+    local LC_ALL=C # byte semantics for ${#...} and the cuts below; restored when the function returns
+    if [[ $log != - && -f $log ]]; then
+        tail_txt=$(tail -n "$lines" "$log" | tr -d '\0')
+    fi
+    if [[ -z $tail_txt ]]; then
+        printf '%s\n' "${head:0:$max}" > "$file"
+        return 0
+    fi
+    fence=$(gate_fence "$tail_txt")
+    pre=$head$'\n\n'$label$'\n\n'$fence$'\n'
+    post=$'\n'$fence
+    fixed=$((${#pre} + ${#post} + ${#fence} + 40))
+    if ((fixed >= max)); then
+        printf '%s\n' "${head:0:$max}" > "$file"
+        return 0
+    fi
+    allow=$((max - fixed))
+    if ((${#tail_txt} > allow)); then
+        tail_txt=${tail_txt: -allow}
+        tail_txt="[truncated]"$'\n'${tail_txt#*$'\n'}
+    fi
+    printf '%s%s%s\n' "$pre" "$tail_txt" "$post" > "$file"
+}
+
+# gate_results_table: prints the gate results as a markdown table (nothing when none ran).
+gate_results_table() {
+    local g r rows=
+    for g in "${gate_gates[@]}" mac review; do
+        r=$(gate_res "$g")
+        [[ -z $r ]] || rows+="| $g | ${r% *} | ${r#* } |"$'\n'
+    done
+    [[ -z $rows ]] || printf '| gate | result | time |\n|---|---|---|\n%s' "$rows"
+}
+
+# gate_comment_body <gate> <logfile|-> <file>: writes the failure comment for the PR.
+gate_comment_body() {
+    local gate=$1 log=$2 file=$3 head table
+    head="<!-- codeo-gate -->"$'\n'
+    head+="**codeo gate: \`$gate\` failed** for PR #$gate_pr_number. The PR stays out of the queue until the label is put back."$'\n\n'
+    head+="- base (\`$gate_base_branch\`): \`${BASE_SHA:-unknown}\`"$'\n'
+    head+="- PR head: \`${PR_HEAD:-unknown}\`"
+    [[ -z ${TRIAL_SHA:-} ]] || head+=$'\n'"- trial merge: \`$TRIAL_SHA\`"
+    [[ -z ${FAIL_TEXT:-} ]] || head+=$'\n\n'"$FAIL_TEXT"
+    table=$(gate_results_table)
+    [[ -z $table ]] || head+=$'\n\n'"$table"
+    gate_compose_comment "$file" "$head" "Last lines of the \`$gate\` log:" "$log" 40
+}
+
+# gate_log_tail <logfile> <lines>: prints the last lines of a log for stderr, one "codeo gate: | " line each, with
+# the control characters (except newlines) removed: a log is the pull request's or the Mac's text.
+gate_log_tail() {
+    tail -n "$2" "$1" 2> /dev/null | LC_ALL=C tr -d '\000-\010\013-\037\177' | sed 's/^/codeo gate: | /' >&2
+}
+
+gate_label_stuck=0 # 1 when a failed gate could not take the label off (see gate_fail)
+
+# gate_fail <gate> <logfile|->: reports a failed gate on stderr (FAIL_TEXT, then the tail of the log) and,
+# unless --dry-run, takes the PR out of the queue (label off) and comments on it. Returns 1.
+gate_fail() {
+    local gate=$1 log=${2:--} body
+    echo "codeo gate: $gate failed" >&2
+    [[ -z ${FAIL_TEXT:-} ]] || sed 's/^/codeo gate: /' <<< "$FAIL_TEXT" >&2
+    if [[ $log != - && -f $log ]]; then
+        gate_log_tail "$log" 20
+    fi
+    if [[ $gate_run_mode != dry-run && -n $gate_pr_number ]]; then
+        mkdir -p "$gate_state/logs/$gate_pr_number"
+        body=$gate_state/logs/$gate_pr_number/comment.md
+        gate_comment_body "$gate" "$log" "$body"
+        gh pr edit "$gate_pr_number" --repo "$gate_repo" --remove-label "$g_label" > /dev/null 2>&1 9>&- || {
+            echo "codeo gate: could not remove the label \"$g_label\" from PR #$gate_pr_number" >&2
+            gate_label_stuck=1
+        }
+        gh pr comment "$gate_pr_number" --repo "$gate_repo" --body-file "$body" > /dev/null 2>&1 9>&- ||
+            echo "codeo gate: could not comment on PR #$gate_pr_number" >&2
+    fi
+    return "$EX_FAIL"
+}
+
+gate_repo=
+gate_base_branch=
+
+# gate_repo_load: sets gate_repo (owner/name) and gate_base_branch from the config, or dies.
+gate_repo_load() {
+    local owner name
+    owner=$(gate_cfg .repo.owner)
+    name=$(gate_cfg .repo.name)
+    [[ -n $owner && -n $name ]] || die "config has no repo.owner/repo.name"
+    gate_repo=$owner/$name
+    gate_base_branch=$(gate_cfg .baseBranch)
+    gate_base_branch=${gate_base_branch:-main}
+}
+
+# pr_load <pr>: reads the PR once; sets PR_HEAD, PR_BASE_REF, PR_AUTHOR (and PR_STATE, PR_DRAFT, PR_CROSS).
+pr_load() {
+    local pr=$1 json
+    gate_repo_load
+    json=$(gh pr view "$pr" --repo "$gate_repo" \
+        --json number,state,isDraft,baseRefName,headRefOid,isCrossRepository,author,labels 2> /dev/null) || {
+        echo "codeo gate: gh could not read PR #$pr" >&2
+        exit "$EX_INFRA"
+    }
+    PR_STATE=$(jq -r '.state // ""' <<< "$json" 2> /dev/null) || PR_STATE=
+    PR_DRAFT=$(jq -r '.isDraft // false' <<< "$json" 2> /dev/null) || PR_DRAFT=
+    PR_BASE_REF=$(jq -r '.baseRefName // ""' <<< "$json" 2> /dev/null) || PR_BASE_REF=
+    PR_HEAD=$(jq -r '.headRefOid // ""' <<< "$json" 2> /dev/null) || PR_HEAD=
+    PR_CROSS=$(jq -r '.isCrossRepository // false' <<< "$json" 2> /dev/null) || PR_CROSS=
+    PR_AUTHOR=$(jq -r '.author.login // ""' <<< "$json" 2> /dev/null) || PR_AUTHOR=
+    if [[ ! $PR_HEAD =~ ^[0-9a-f]{40,64}$ ]]; then
+        echo "codeo gate: gh returned no usable head commit for PR #$pr" >&2
+        exit "$EX_INFRA"
+    fi
+}
+
+# pr_trust: the gatekeeper runs the PR's own test code, so only same-repository PRs by a writer are accepted.
+pr_trust() {
+    local pr=$1 perm
+    [[ $PR_STATE == OPEN ]] || gate_refuse "PR #$pr is not open (state: ${PR_STATE:-unknown})"
+    [[ $PR_DRAFT != true ]] || gate_refuse "PR #$pr is a draft"
+    [[ $PR_BASE_REF == "$gate_base_branch" ]] ||
+        gate_refuse "PR #$pr targets \"$PR_BASE_REF\", not \"$gate_base_branch\""
+    [[ $PR_CROSS != true ]] || gate_refuse "PR #$pr comes from a fork"
+    [[ $PR_AUTHOR =~ ^[A-Za-z0-9][A-Za-z0-9-]*(\[bot\])?$ ]] ||
+        gate_refuse "PR #$pr has no usable author login"
+    perm=$(gh api "repos/$gate_repo/collaborators/$PR_AUTHOR/permission" --jq .permission 2> /dev/null) ||
+        gate_refuse "could not read the permission of $PR_AUTHOR (failing closed)"
+    case $perm in
+        write | maintain | admin) ;;
+        *) gate_refuse "$PR_AUTHOR has \"$perm\" permission; write, maintain or admin is required" ;;
+    esac
+}
+
+# wt_setup <pr>: fetches the base and the PR head, checks the head is the one the API named, and makes the
+# two worktrees (main_wt: the trusted copy at the base; trial_wt: the trial merge, built next).
+wt_setup() {
+    local pr=$1 got
+    export GIT_TERMINAL_PROMPT=0
+    git fetch -q --no-tags origin "+refs/heads/$PR_BASE_REF:refs/codeo-gate/base" \
+        "+refs/pull/$pr/head:refs/codeo-gate/pr-$pr" 9>&- || {
+        echo "codeo gate: git fetch of $PR_BASE_REF and PR #$pr failed" >&2
+        exit "$EX_INFRA"
+    }
+    got=$(git rev-parse "refs/codeo-gate/pr-$pr^{commit}") || exit "$EX_INFRA"
+    if [[ $got != "$PR_HEAD" ]]; then
+        echo "codeo gate: PR #$pr head moved: the API said ${PR_HEAD:0:12}, the fetch gave ${got:0:12}" >&2
+        return "$EX_MOVED"
+    fi
+    BASE_SHA=$(git rev-parse "refs/codeo-gate/base^{commit}") || exit "$EX_INFRA"
+    main_wt=$gate_state/main-${BASE_SHA:0:12}
+    trial_wt=$gate_state/trial-$pr
+    git worktree add -q --detach "$main_wt" "$BASE_SHA" > /dev/null 2>&1 9>&- &&
+        git worktree add -q --detach "$trial_wt" "$BASE_SHA" > /dev/null 2>&1 9>&- || {
+        echo "codeo gate: cannot create the temporary worktrees under $gate_state" >&2
+        exit "$EX_INFRA"
+    }
+}
+
+# trial_merge <pr>: merges PR_HEAD into trial_wt; sets TRIAL_SHA. A conflict is aborted and reported (exit 1).
+trial_merge() {
+    local pr=$1 files mout
+    if ! mout=$(GIT_AUTHOR_NAME=codeo-gate GIT_AUTHOR_EMAIL=gate@codeo.invalid GIT_COMMITTER_NAME=codeo-gate \
+        GIT_COMMITTER_EMAIL=gate@codeo.invalid git -C "$trial_wt" -c user.name=codeo-gate \
+        -c user.email=gate@codeo.invalid -c core.hooksPath=/dev/null -c commit.gpgsign=false \
+        -c merge.verifySignatures=false \
+        merge -q --no-ff --no-edit -m "codeo gate: trial merge of PR #$pr" "$PR_HEAD" 2>&1 9>&-); then
+        files=$(git -C "$trial_wt" diff --name-only --diff-filter=U 2> /dev/null)
+        git -C "$trial_wt" merge --abort > /dev/null 2>&1 9>&- || true
+        if [[ -z $files ]]; then
+            echo "codeo gate: trial merge failed: $(head -n 1 <<< "$mout")" >&2
+            exit "$EX_INFRA"
+        fi
+        FAIL_TEXT="the trial merge with $PR_BASE_REF conflicts in:"$'\n\n'"$(gate_names_md <<< "$files")"
+        gate_fail conflict -
+        return "$EX_FAIL"
+    fi
+    # shellcheck disable=SC2034  # used by the later tasks
+    TRIAL_SHA=$(git -C "$trial_wt" rev-parse HEAD) || exit "$EX_INFRA"
+}
+
+# gate_exec <name> <dir> <cmd...>: runs the command in <dir> as a background child (so a TERM is handled at
+# once), output to <state>/logs/<pr>/<name>.log. Records RES_<name> (pass|fail) and SECS_<name>; returns the
+# command's status. The child never inherits the lock fd.
+gate_exec() {
+    local name=$1 dir=$2 key log start rc=0
+    shift 2
+    key=${name//-/_}
+    log=$gate_state/logs/$gate_pr_number/$name.log
+    mkdir -p "${log%/*}"
+    start=$(date +%s)
+    (cd "$dir" && exec setsid --wait "$@") > "$log" 2>&1 9>&- &
+    gate_child=$!
+    wait "$gate_child" || rc=$?
+    gate_child=
+    printf -v "SECS_$key" '%s' "$(($(date +%s) - start))"
+    if ((rc == 0)); then
+        printf -v "RES_$key" pass
+    else
+        printf -v "RES_$key" fail
+    fi
+    return "$rc"
+}
+
+# mac_remote_cmd <sha>: the command line the Mac runs: ONE line of POSIX sh (the remote login shell may be zsh).
+# stdin carries the byte count of a tar archive on a line of its own, then the archive, then stays open for as
+# long as the run is wanted. The command makes a temporary directory, unpacks exactly that many bytes there
+# (not "until EOF": the stream is still open), starts gate-mac.sh as a background job and a watchdog that reads
+# the rest of stdin. sshd makes no pty, so when the connection goes away (the gate cancelled the run, was
+# interrupted, or the timeout killed ssh) it signals nothing and only closes the command's stdin: the watchdog's
+# EOF is the cancel, and it TERMs this shell, whose trap TERMs the job and the EXIT trap removes the directory.
+# A run that ends by itself never reaches that: the job exits, so does this shell and its trap ends the watchdog.
+# (HUP/INT/TERM sent by anything else take the same path.) A network that drops without closing the
+# connection is only noticed by sshd's own keepalive.
+mac_remote_cmd() {
+    printf '%s' 'd=$(mktemp -d "${TMPDIR:-/tmp}/codeo-gate.XXXXXX") || exit 3; p=; w=; '
+    printf '%s' 'trap '"'"'[ -z "$w" ] || kill "$w" 2>/dev/null; rm -rf "$d"'"'"' EXIT; '
+    printf '%s' 'trap '"'"'[ -z "$p" ] || { kill -TERM "$p" 2>/dev/null; wait "$p" 2>/dev/null; }; exit 143'"'"' HUP INT TERM; '
+    printf '%s' 'read -r n || exit 3; case $n in ""|*[!0-9]*) exit 3;; esac; '
+    printf '%s' 'head -c "$n" | tar -x -f - -C "$d" || exit 3; '
+    printf '%s' 'exec 3<&0; m=$$; '
+    printf '%s' 'sh "$d/gate-mac.sh" "$d" '"$1"' </dev/null & p=$!; '
+    printf '%s' '( cat <&3 >/dev/null 2>&1; kill -TERM "$m" 2>/dev/null ) </dev/null & w=$!; '
+    printf '%s' 'wait "$p"'
+}
+
+# The local half of the dispatch, run as `setsid bash -c` (one process group for the whole pipeline, which
+# gate_cleanup kills): packs the files, then feeds `ssh` the byte count and the archive through a fifo and keeps
+# the fifo open until ssh returns (the Mac reads a closed stdin as "cancelled"; see mac_remote_cmd). ssh runs under
+# [timeout]. Arguments: <bundle dir> <host> <remote command> <timeout bin|"">. A tar that failed is an
+# infrastructure failure (3).
+# shellcheck disable=SC2016  # a program text for bash -c
+GATE_MAC_PIPELINE='
+set -u
+dir=$1 host=$2 remote=$3 tmo=$4
+if ! command -v ssh > /dev/null 2>&1; then
+    echo "gate-mac: ssh not found" >&2
+    exit 255
+fi
+cmd=(ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -- "$host" "$remote")
+[[ -z $tmo ]] || cmd=("$tmo" --foreground -k 10 1800 "${cmd[@]}")
+if ! tar -c -f "$dir/stream.tar" -C "$dir" gate-mac.sh repo.bundle || ! mkfifo "$dir/in" "$dir/hold"; then
+    echo "gate-mac: could not pack the stream for the mac" >&2
+    exit 3
+fi
+size=$(wc -c < "$dir/stream.tar")
+{
+    printf "%s\n" "$((size))"
+    cat "$dir/stream.tar"
+    read -r _ <> "$dir/hold" # holds the stream open until killed (a read on a fifo nobody writes to)
+} > "$dir/in" &
+feeder=$!
+"${cmd[@]}" < "$dir/in"
+rc=$?
+kill "$feeder" > /dev/null 2>&1
+wait "$feeder" > /dev/null 2>&1
+exit "$rc"
+'
+
+# shellcheck disable=SC2034  # RES_mac and SECS_mac are read through gate_res
+MAC_STATE=none # none | running | prefail
+MAC_KIND=      # pass | fail | infra (what the mac gate came to, whatever macMode is)
+MAC_RC=0
+mac_start_ts=0
+
+# mac_start: bundles the trial commit and starts the Mac job in the background (its own process group), beside
+# the Linux suite. Does nothing when gate.macMode is off. Output goes to <state>/logs/<pr>/mac.log.
+mac_start() {
+    MAC_STATE=none MAC_KIND= MAC_RC=0
+    [[ $g_mac_mode != off ]] || return 0
+    local dir=$gate_state/macb-$gate_pr_number log=$gate_state/logs/$gate_pr_number/mac.log tmo
+    mac_start_ts=$(date +%s)
+    rm -rf "$dir"
+    mkdir -p "$dir" "${log%/*}"
+    cp "$gate_script_dir/gate-mac.sh" "$dir/gate-mac.sh" || true
+    : > "$log"
+    if ! { git update-ref refs/codeo-gate/trial "$TRIAL_SHA" &&
+        git bundle create -q "$dir/repo.bundle" refs/codeo-gate/trial; } > "$log" 2>&1 9>&- ||
+        [[ ! -f $dir/gate-mac.sh ]]; then
+        echo "codeo gate: could not make the bundle for the mac" >> "$log"
+        MAC_STATE=prefail
+        return 0
+    fi
+    tmo=$(codeo_timeout_bin)
+    # a timeout that does not know --foreground would exit non-zero at once and look like a PR failure: run
+    # the pipeline unbounded instead
+    if [[ -n $tmo ]] && ! "$tmo" --foreground 1 true > /dev/null 2>&1 9>&-; then
+        echo "codeo gate: $tmo does not support --foreground; the mac run is not time-limited" >&2
+        tmo=
+    fi
+    (cd "$dir" && exec setsid --wait bash -c "$GATE_MAC_PIPELINE" _ "$dir" "$g_mac_host" "$(mac_remote_cmd "$TRIAL_SHA")" "$tmo") \
+        > "$log" 2>&1 9>&- &
+    gate_mac_child=$!
+    MAC_STATE=running
+}
+
+# mac_cancel: ends a running Mac job (the Linux suite already failed) and records it as skipped.
+mac_cancel() {
+    [[ -n $gate_mac_child ]] || return 0
+    gate_kill_group "$gate_mac_child"
+    wait "$gate_mac_child" > /dev/null 2>&1 || true
+    gate_mac_child=
+    MAC_STATE=none MAC_KIND=
+    # shellcheck disable=SC2034  # read through gate_res
+    RES_mac=skip SECS_mac=0
+}
+
+# mac_wait: collects the Mac job, sets MAC_KIND (pass, fail or infra), RES_mac and SECS_mac. A failure of
+# tests/mac-check.sh (its exit status; gate-mac.sh reports a 3, 124 or 255 of the script's own as 1) is "fail";
+# ssh 255 (also: no local ssh), a remote that cannot run it (3) and a timeout (124) are "infra"; every other
+# status, 127 and a signal's included, is the PR's own and a "fail". Under macMode advisory the result is
+# recorded as advisory-fail / advisory-infra and never blocks.
+mac_wait() {
+    local rc=0 pre=
+    [[ $MAC_STATE != none ]] || return 0
+    if [[ $MAC_STATE == running ]]; then
+        wait "$gate_mac_child" || rc=$?
+        gate_mac_child=
+    else
+        rc=3
+    fi
+    MAC_STATE=none
+    MAC_RC=$rc
+    case $rc in
+        0) MAC_KIND=pass ;;
+        3 | 124 | 255) MAC_KIND=infra ;;
+        *) MAC_KIND=fail ;;
+    esac
+    [[ $g_mac_mode == required || $MAC_KIND == pass ]] || pre=advisory-
+    # shellcheck disable=SC2034  # RES_mac and SECS_mac are read through gate_res
+    RES_mac=$pre$MAC_KIND
+    # shellcheck disable=SC2034
+    SECS_mac=$(($(date +%s) - mac_start_ts))
+    if [[ -n $pre ]]; then
+        echo "codeo gate: mac (advisory): $MAC_KIND (exit $rc); not blocking" >&2
+    fi
+}
+
+# mac_verdict: after both halves ran. Returns 0 when the Mac does not block; 1 (after reporting the failure on
+# the PR) when it failed under macMode required; exits 4 when a required Mac could not give a verdict.
+mac_verdict() {
+    [[ $g_mac_mode == required ]] || return 0
+    local log=$gate_state/logs/$gate_pr_number/mac.log
+    case $MAC_KIND in
+        fail)
+            FAIL_TEXT="gate mac failed: tests/mac-check.sh exited $MAC_RC on $g_mac_host"
+            gate_fail mac "$log"
+            return "$EX_FAIL"
+            ;;
+        infra)
+            echo "codeo gate: mac: $g_mac_host gave no verdict (exit $MAC_RC); PR #$gate_pr_number keeps its label" >&2
+            gate_log_tail "$log" 10
+            exit "$EX_INFRA"
+            ;;
+    esac
+    return 0
+}
+
+# run_gates <pr> <mode>: qc-verdict (the main copy, against the trial tree), containers --check, shellcheck,
+# then the suite. The first failure stops the rest (they are recorded as skip).
+run_gates() {
+    local pr=$1 name failed= rc
+    for name in "${gate_gates[@]}"; do
+        if [[ -n $failed ]]; then
+            printf -v "RES_${name//-/_}" skip
+            continue
+        fi
+        rc=0
+        case $name in
+            qc-verdict)
+                gate_exec "$name" "$trial_wt" env -u CODEO_PROJECT_ROOT bash "$main_wt/scripts/qc-verdict.sh" \
+                    "$BASE_SHA" "$PR_HEAD" || rc=$?
+                ;;
+            containers) gate_exec "$name" "$trial_wt" bash scripts/containers.sh --check || rc=$? ;;
+            shellcheck)
+                # Only the gatekeeper can say the tool is missing; a trial-run exit 2 (a tracked link shellcheck cannot
+                # open, an empty scope) is the pull request's own and an ordinary failure.
+                if ! command -v shellcheck > /dev/null 2>&1; then
+                    echo "codeo gate: shellcheck is not installed; nothing was reported on PR #$pr" >&2
+                    exit "$EX_INFRA"
+                fi
+                gate_exec "$name" "$trial_wt" bash tools/shellcheck.sh || rc=$?
+                ;;
+            tests)
+                mac_start
+                gate_exec "$name" "$trial_wt" bash tests/run.sh || rc=$?
+                if ((rc == 0)); then
+                    mac_wait
+                else
+                    mac_cancel
+                fi
+                ;;
+        esac
+        ((rc == 0)) && continue
+        failed=$name
+    done
+    if [[ -n $failed ]]; then
+        FAIL_TEXT="gate $failed failed"
+        gate_fail "$failed" "$gate_state/logs/$pr/$failed.log"
+        return "$EX_FAIL"
+    fi
+    mac_verdict || return $?
+    review_pr || return $?
+    return 0
+}
+
+REVIEW_PREP_ERR=
+
+# review_prepare: makes the settings review.sh will read the gatekeeper's, not the pull request's. review.sh finds
+# its config from its working directory (the trial tree), and the trial tree's .codeo/config.json is the pull
+# request's: it could name any program as review.agy.command, and its plansDir (read from the committed HEAD) decides
+# which paths the review's diff and repository copy leave out. So the gatekeeper's own file replaces the tree's copy,
+# both in the working tree and, as one commit on top of the trial merge, in HEAD (review.sh reads the diff and the
+# repository copy from HEAD and leaves .codeo out of both, so the commit adds nothing to what is reviewed). A
+# relative review.agy.command with a slash would resolve against the trial tree, so it is refused. Returns 1 with
+# REVIEW_PREP_ERR set when the review cannot run.
+review_prepare() {
+    local cmd dir=$trial_wt/.codeo
+    cmd=$(gate_cfg .review.agy.command)
+    if [[ $cmd == */* && $cmd != /* ]]; then
+        REVIEW_PREP_ERR="review.agy.command \"$cmd\" is a relative path, which would resolve inside the pull request's tree; use a bare name on PATH or an absolute path"
+        return 1
+    fi
+    # a link in the way (the PR's own) is removed, never written through
+    [[ ! -L $dir ]] || rm -f "$dir"
+    if ! { mkdir -p "$dir" && rm -rf "${dir:?}/config.json" && cp "$gate_cfg_file" "$dir/config.json" &&
+        git -C "$trial_wt" add -A -f -- .codeo > /dev/null 2>&1 9>&- &&
+        git -C "$trial_wt" -c user.name=codeo-gate -c user.email=gate@codeo.invalid -c core.hooksPath=/dev/null \
+            -c commit.gpgsign=false commit -q --allow-empty -m "codeo gate: the gatekeeper's config for the review" \
+            > /dev/null 2>&1 9>&-; }; then
+        REVIEW_PREP_ERR="could not put the gatekeeper's .codeo/config.json into the trial tree"
+        return 1
+    fi
+}
+
+REVIEW_MD= # the review's summary and findings as markdown, for the comments
+
+# review_findings_md <file>: sets REVIEW_MD from a validated findings document, or returns 1 when it cannot be
+# rendered. The text is model-derived, so it goes in a code fence (longer than any backtick run in it; no
+# mention or markup fires inside) as plain lines in which every field is whitespace-collapsed, control characters
+# are gone, "@" and "<" and "#<digit>" are neutralised, and each field and the number of findings are capped.
+review_findings_md() {
+    local text fence LC_ALL=C
+    # shellcheck disable=SC2016  # a jq program
+    text=$(jq -r "$GATE_JQ_NEUTRAL"'
+        "summary: \(.summary | c)",
+        (.findings[:40][] | "[\(.severity | c)] \(.where | c): \(.title | c) \u2014 \(.detail | c)"),
+        (if (.findings | length) == 0 then "no findings"
+         elif (.findings | length) > 40 then "(\((.findings | length) - 40) more findings not shown)" else empty end)' "$1" \
+        2> /dev/null) || return 1
+    [[ -n $text ]] || return 1
+    if ((${#text} > 20000)); then
+        text=$(printf '%s' "$text" | head -c 20000 | sed '$d')$'\n[truncated]'
+    fi
+    fence=$(gate_fence "$text")
+    REVIEW_MD="**agy review:**"$'\n\n'"$fence"$'\n'"$text"$'\n'"$fence"
+}
+
+# review_pr: the optional agy review (gate.prReview off, advisory or required), run LAST, after every other
+# gate passed: `review.sh run pr --base <BASE_SHA>` from this installation, with the trial worktree as the
+# working directory, through gate_exec (own process group, killed by gate_cleanup on TERM). stdout is the
+# findings document ({summary, findings:[{title, severity, where, detail}]}), stderr goes to review.err.
+# Only a status-0 run with a valid, countable findings document carries a verdict:
+#   a "blocking" finding (severity compared case-insensitively, surrounding whitespace ignored) -> failure under required (exit 1, through
+#                                     gate_fail review), only noted under advisory; none (or only
+#                                     non-blocking ones) is a pass
+# Everything else gives no verdict: any non-zero status (10-15 agy did not run; 1, 2 a setting or a missing `pr`
+# point; 124, 126, 127, signals), or a status 0 whose document is malformed or cannot be counted or rendered. That is
+# infrastructure under required (exit 4, label kept, no comment) and a note under advisory; never a pass.
+# Returns 0 (does not block) or 1 (failed, already reported); exits 4 when a required review gave no verdict.
+review_pr() {
+    [[ $g_pr_review != off ]] || return 0
+    local dir=$gate_state/logs/$gate_pr_number rc=0 detail= nblock= line
+    local log=$dir/review.log err=$dir/review.err
+    review_prepare || detail=$REVIEW_PREP_ERR
+    [[ -n $detail ]] || gate_exec review "$trial_wt" bash -c 'e=$1; shift; exec env -u CODEO_PROJECT_ROOT bash "$@" 2> "$e"' _ "$err" \
+        "$GATE_ROOT/scripts/review.sh" run pr --base "$BASE_SHA" || rc=$?
+    if [[ -n $detail ]]; then
+        :
+    elif ((rc != 0)); then
+        detail="review.sh exited $rc"
+        if ((rc >= 10 && rc <= 15)); then
+            detail="agy did not run (exit $rc)"
+        fi
+        line=$(grep -m1 'codeo: ' "$err" 2> /dev/null | tr -cd '[:print:]') || line=
+        [[ -z $line ]] || detail+=": ${line#codeo: }"
+    elif ! jq -e '(.summary // "" | type == "string") and (.findings | type == "array" and
+            all(.[]; type == "object" and all(.severity, .title, .where, .detail; . == null or type == "string")))' \
+        "$log" > /dev/null 2>&1; then
+        detail="review.sh exited 0 but printed no usable findings document"
+    elif ! nblock=$(jq -e '[.findings[] | select((.severity // "" | gsub("^\\s+|\\s+$"; "") | ascii_downcase) == "blocking")] | length' "$log" \
+        2> /dev/null) || [[ ! $nblock =~ ^[0-9]+$ ]]; then
+        detail="the findings could not be counted"
+    elif ! review_findings_md "$log"; then
+        detail="the findings could not be rendered"
+    fi
+    if [[ -n $detail ]]; then
+        if [[ $g_pr_review == required ]]; then
+            # shellcheck disable=SC2034  # read through gate_res
+            RES_review=not-run
+            echo "codeo gate: review: $detail; PR #$gate_pr_number keeps its label" >&2
+            exit "$EX_INFRA"
+        fi
+        # shellcheck disable=SC2034  # read through gate_res
+        RES_review=advisory-not-run
+        echo "codeo gate: review (advisory): $detail; not blocking" >&2
+        return 0
+    fi
+    if ((nblock == 0)); then
+        # shellcheck disable=SC2034  # read through gate_res
+        RES_review=pass
+    elif [[ $g_pr_review == required ]]; then
+        RES_review=fail
+        FAIL_TEXT="the agy review found $nblock blocking finding(s)"$'\n\n'$REVIEW_MD
+        gate_fail review -
+        return "$EX_FAIL"
+    else
+        # shellcheck disable=SC2034  # read through gate_res
+        RES_review=advisory-fail
+        echo "codeo gate: review (advisory): $nblock blocking finding(s); not blocking" >&2
+    fi
+    return 0
+}
+
+# gate_post_comment <file> <what>: posts the file as a PR comment; a failure is only a warning.
+gate_post_comment() {
+    gh pr comment "$gate_pr_number" --repo "$gate_repo" --body-file "$1" > /dev/null 2>&1 9>&- || {
+        echo "codeo gate: warning: could not post the $2 comment on PR #$gate_pr_number" >&2
+        return 1
+    }
+}
+
+# recheck_moved: re-reads origin/<base> and the PR head; returns 3 when either differs from the run's
+# BASE_SHA/PR_HEAD, 4 when the re-read itself fails, 0 otherwise.
+recheck_moved() {
+    local now head
+    git fetch -q --no-tags origin "+refs/heads/$PR_BASE_REF:refs/codeo-gate/base" 9>&- 2> /dev/null || {
+        echo "codeo gate: could not re-fetch $PR_BASE_REF before the merge" >&2
+        return "$EX_INFRA"
+    }
+    now=$(git rev-parse "refs/codeo-gate/base^{commit}" 2> /dev/null) || return "$EX_INFRA"
+    if [[ $now != "$BASE_SHA" ]]; then
+        echo "codeo gate: $PR_BASE_REF moved during the run (${BASE_SHA:0:12} -> ${now:0:12}); nothing merged" >&2
+        return "$EX_MOVED"
+    fi
+    head=$(gh pr view "$gate_pr_number" --repo "$gate_repo" --json headRefOid --jq .headRefOid 2> /dev/null 9>&-) || {
+        echo "codeo gate: gh could not re-read PR #$gate_pr_number before the merge" >&2
+        return "$EX_INFRA"
+    }
+    if [[ $head != "$PR_HEAD" ]]; then
+        echo "codeo gate: PR #$gate_pr_number head moved during the run (${PR_HEAD:0:12} -> ${head:0:12}); nothing merged" >&2
+        return "$EX_MOVED"
+    fi
+    return 0
+}
+
+# gate_report_moved: the PR keeps its label and gets one comment saying it will be re-validated (none in
+# --dry-run). Returns 3.
+gate_report_moved() {
+    if [[ $gate_run_mode != dry-run ]]; then
+        local body=$gate_state/logs/$gate_pr_number/moved.md
+        gate_compose_comment "$body" "<!-- codeo-gate -->"$'\n'"**codeo gate:** the PR head or \`$gate_base_branch\` moved while PR #$gate_pr_number was being validated, so nothing was merged. The PR keeps its label and will be re-validated." "" -
+        gate_post_comment "$body" "re-validation" || true
+    fi
+    return "$EX_MOVED"
+}
+
+# merge_pr: the squash merge, pinned to the head that was validated. Returns 0 merged (also when the call failed
+# after merging and a re-read says MERGED); 3 when GitHub or a
+# re-read says the head moved; 4 for any other failure. The label is kept and nothing is commented here.
+merge_pr() {
+    local mout head state
+    if mout=$(gh pr merge "$gate_pr_number" --squash --delete-branch --match-head-commit "$PR_HEAD" \
+        --repo "$gate_repo" 2>&1 9>&-); then
+        return 0
+    fi
+    # a merge that went through and failed afterwards (deleting the branch, say) is a merge
+    state=$(gh pr view "$gate_pr_number" --repo "$gate_repo" --json state --jq .state 2> /dev/null 9>&-) || state=
+    if [[ $state == MERGED ]]; then
+        echo "codeo gate: PR #$gate_pr_number is merged, but gh pr merge reported: $(head -n 1 <<< "$mout")" >&2
+        return 0
+    fi
+    head=$(gh pr view "$gate_pr_number" --repo "$gate_repo" --json headRefOid --jq .headRefOid 2> /dev/null 9>&-) || head=
+    if [[ -n $head && $head != "$PR_HEAD" ]] || [[ ${mout,,} == *"head branch was modified"* ]]; then
+        echo "codeo gate: the head of PR #$gate_pr_number changed before the merge; nothing merged" >&2
+        return "$EX_MOVED"
+    fi
+    echo "codeo gate: gh pr merge failed for PR #$gate_pr_number: $(head -n 1 <<< "$mout")" >&2
+    return "$EX_INFRA"
+}
+
+# proof_comment <file> <merged|validated>: writes the proof comment.
+proof_comment() {
+    local file=$1 what=$2 head table title
+    if [[ $what == merged ]]; then
+        title="**codeo gate: PR #$gate_pr_number validated and merged** (squash)."
+    else
+        title="**codeo gate: PR #$gate_pr_number validated, not merged** (\`--no-merge\`)."
+    fi
+    head="<!-- codeo-gate -->"$'\n'"$title"$'\n\n'
+    head+="- base (\`$gate_base_branch\`): \`$BASE_SHA\`"$'\n'
+    head+="- PR head: \`$PR_HEAD\`"$'\n'
+    [[ -z ${TRIAL_SHA:-} ]] || head+="- trial merge: \`$TRIAL_SHA\`"$'\n'
+    head+="- wall time: $((SECONDS - RUN_START))s"
+    table=$(gate_results_table)
+    [[ -z $table ]] || head+=$'\n\n'"$table"
+    [[ -z ${REVIEW_MD:-} ]] || head+=$'\n\n'"$REVIEW_MD"
+    gate_compose_comment "$file" "$head" "" -
+}
+
+run_pr() {
+    # $1 PR number, $2 mode (merge, dry-run or no-merge)
+    local pr=$1 mode=$2 rc n
+    RUN_START=$SECONDS
+    for n in qc_verdict containers shellcheck tests mac review; do
+        unset "RES_$n" "SECS_$n"
+    done
+    FAIL_TEXT= TRIAL_SHA= REVIEW_MD=
+    pr_load "$pr"
+    pr_trust "$pr"
+    gate_pr_number=$pr
+    gate_run_mode=$mode
+    rm -rf "${gate_state:?}/logs/$pr"
+    mkdir -p "$gate_state/logs/$pr"
+    rc=0
+    wt_setup "$pr" || rc=$?
+    ((rc == 0)) || {
+        ((rc == EX_MOVED)) && gate_report_moved
+        return "$rc"
+    }
+    trial_merge "$pr" || return $?
+    run_gates "$pr" "$mode" || return $?
+    rc=0
+    recheck_moved || rc=$?
+    ((rc == 0)) || {
+        ((rc == EX_MOVED)) && gate_report_moved
+        return "$rc"
+    }
+    if [[ $mode == dry-run ]]; then
+        echo "codeo gate: PR #$pr validated (dry run); nothing merged or written"
+        return 0
+    fi
+    if [[ $mode == no-merge ]]; then
+        proof_comment "$gate_state/logs/$pr/proof.md" validated
+        gate_post_comment "$gate_state/logs/$pr/proof.md" proof || true
+        echo "codeo gate: PR #$pr validated, not merged (--no-merge)"
+        return 0
+    fi
+    merge_pr || {
+        rc=$?
+        ((rc == EX_MOVED)) && gate_report_moved
+        return "$rc"
+    }
+    echo "codeo gate: merged PR #$pr"
+    proof_comment "$gate_state/logs/$pr/proof.md" merged
+    gate_post_comment "$gate_state/logs/$pr/proof.md" proof || true
+    return 0
+}
+
+gate_install_traps() {
+    trap gate_cleanup EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+}
+
+cmd_run() {
+    local pr= mode=merge arg
+    for arg in "$@"; do
+        case $arg in
+            --dry-run | --no-merge)
+                [[ $mode == merge ]] || die "--dry-run and --no-merge are exclusive"
+                mode=${arg#--}
+                ;;
+            -*) die "unknown option for run: $arg" ;;
+            *)
+                [[ -z $pr ]] || die "run takes one PR number"
+                pr=$arg
+                ;;
+        esac
+    done
+    [[ $pr =~ ^[1-9][0-9]*$ ]] || die "run needs a PR number (a positive integer)"
+    if [[ $mode != dry-run ]]; then
+        gate_require_local "run"
+    fi
+    gate_prereqs
+    gate_install_traps
+    local rc=0
+    gate_lock_take "$pr" || exit "$EX_BUSY"
+    run_pr "$pr" "$mode" || rc=$?
+    exit "$rc"
+}
+
+# gate_queue_json: prints the open PRs carrying the queue label as JSON ([{number, createdAt}]); a failed or
+# unreadable read returns 4.
+gate_queue_json() {
+    local json
+    json=$(gh pr list --repo "$gate_repo" --label "$g_label" --state open --base "$gate_base_branch" \
+        --limit 1000 --json number,createdAt 2> /dev/null 9>&-) && jq -e 'type == "array"' > /dev/null 2>&1 <<< "$json" || {
+        echo "codeo gate: gh could not list the PRs labelled \"$g_label\"" >&2
+        return "$EX_INFRA"
+    }
+    printf '%s\n' "$json"
+}
+
+# queued_pr: sets QUEUED_PR to the number of the oldest queued PR the gate would accept (empty when there is none)
+# and QUEUED_SKIPPED to how many older ones it would refuse (draft, fork, non-writer author, ...), each named on
+# stderr; it changes nothing on them. A failed read returns 4. Not run in a subshell: it sets the variables.
+QUEUED_PR= QUEUED_SKIPPED=0
+queued_pr() {
+    local json n out rc reason
+    QUEUED_PR= QUEUED_SKIPPED=0
+    json=$(gate_queue_json) || return "$?"
+    while read -r n; do
+        [[ -n $n ]] || continue
+        rc=0
+        out=$( (
+            pr_load "$n"
+            pr_trust "$n"
+        ) 2>&1 9>&-) || rc=$?
+        case $rc in
+            0)
+                QUEUED_PR=$n
+                return 0
+                ;;
+            "$EX_USAGE")
+                reason=$(head -n 1 <<< "$out")
+                echo "codeo gate: skipping PR #$n: ${reason#codeo gate: refused: }" >&2
+                QUEUED_SKIPPED=$((QUEUED_SKIPPED + 1))
+                ;;
+            *)
+                printf '%s\n' "$out" >&2
+                return "$rc"
+                ;;
+        esac
+    done < <(jq -r 'sort_by(.createdAt)[].number' <<< "$json")
+    return 0
+}
+
+# Exit status of cmd_next when nothing is queued; the watch loop sets it to tell an idle cycle from a merge.
+gate_idle_rc=0
+GATE_IDLE=10 # private to the watch loop
+
+cmd_next() {
+    (($# == 0)) || die "next takes no arguments"
+    gate_require_local "next"
+    gate_prereqs
+    gate_install_traps
+    gate_lock_take "-" || exit "$EX_BUSY"
+    gate_repo_load
+    local pr rc=0
+    queued_pr || exit "$?"
+    pr=$QUEUED_PR
+    if [[ -z $pr ]]; then
+        if ((QUEUED_SKIPPED > 0)); then
+            echo "codeo gate: nothing queued that can be validated"
+        else
+            echo "codeo gate: nothing queued"
+        fi
+        exit "$gate_idle_rc"
+    fi
+    printf 'pid=%s\npr=%s\nstarted=%s\n' "$$" "$pr" "$(date +%s)" > "$gate_run_file"
+    echo "codeo gate: next: PR #$pr"
+    run_pr "$pr" merge || rc=$?
+    # A failure whose label could not be taken off leaves the PR at the head of the queue: it is the same kind of
+    # problem as a failed gh call (4), which watch answers with a nap, not an immediate re-pick and a second comment.
+    if ((rc == EX_FAIL && gate_label_stuck)); then
+        rc=$EX_INFRA
+    fi
+    exit "$rc"
+}
+
+watch_stop=0
+watch_cycle=
+watch_nap=
+
+watch_on_signal() {
+    watch_stop=1
+    [[ -z $watch_cycle ]] || kill -TERM "$watch_cycle" > /dev/null 2>&1 || true
+    [[ -z $watch_nap ]] || kill "$watch_nap" > /dev/null 2>&1 || true
+}
+
+# watch_wait <pid>: waits for a child; a signal that interrupts the wait does not end it early. Returns the
+# child's status (a signal-interrupted wait reports the signal's, which the caller ignores once stopped).
+watch_wait() {
+    local pid=$1 rc=0
+    wait "$pid" || rc=$?
+    while kill -0 "$pid" > /dev/null 2>&1; do
+        wait "$pid" > /dev/null 2>&1 || true
+    done
+    return "$rc"
+}
+
+cmd_watch() {
+    local arg interval=60 once=0
+    while (($#)); do
+        arg=$1
+        case $arg in
+            --once) once=1 ;;
+            --interval)
+                [[ ${2:-} =~ ^[1-9][0-9]*$ ]] || die "--interval needs a positive integer (seconds)"
+                interval=$2
+                shift
+                ;;
+            *) die "unknown option for watch: $arg" ;;
+        esac
+        shift
+    done
+    gate_require_local "watch"
+    gate_prereqs
+    trap watch_on_signal INT TERM
+    local rc nap
+    while :; do
+        # One cycle per subshell, so that a run's own `exit` ends the cycle, not the loop; the run's EXIT trap
+        # removes its worktrees. The loop never holds the lock fd.
+        (gate_idle_rc=$GATE_IDLE cmd_next) 9>&- &
+        watch_cycle=$!
+        ((!watch_stop)) || kill -TERM "$watch_cycle" > /dev/null 2>&1 || true
+        rc=0
+        watch_wait "$watch_cycle" || rc=$?
+        watch_cycle=
+        ((!watch_stop)) || break
+        nap=0
+        case $rc in
+            0 | 1) ;;
+            "$GATE_IDLE") nap=1 ;;
+            *)
+                echo "codeo gate: next exited $rc"
+                nap=1
+                ;;
+        esac
+        if ((once)); then
+            ((rc != GATE_IDLE)) || rc=0
+            exit "$rc"
+        fi
+        if ((nap)); then
+            sleep "$interval" 9>&- &
+            watch_nap=$!
+            ((!watch_stop)) || kill "$watch_nap" > /dev/null 2>&1 || true # a TERM that landed before the pid was known
+            wait "$watch_nap" > /dev/null 2>&1 || true
+            watch_nap=
+            ((!watch_stop)) || break
+        fi
+    done
+    exit 0
+}
+
+# gate_when <epoch>: prints a UTC timestamp.
+gate_when() {
+    local TZ=UTC
+    printf '%(%Y-%m-%dT%H:%M:%SZ)T' "$1"
+}
+
+cmd_status() {
+    (($# == 0)) || die "status takes no arguments"
+    gate_prereqs
+    gate_repo_load
+    local state lock pid hpr since q
+    state=$(gate_state_dir) || exit "$EX_USAGE"
+    lock=$state/gate.lock
+    printf 'codeo gate: %s\n' "mode=$g_mode" "label=$g_label" "macHost=$g_mac_host" "macMode=$g_mac_mode" \
+        "prReview=$g_pr_review"
+    # gate.run alone cannot be trusted (a run killed with SIGKILL leaves it behind): ask the lock itself, on a
+    # second descriptor, and let it go again at once.
+    if [[ -e $lock ]] && ! (flock -n 8) 8< "$lock" 9>&- 2> /dev/null; then
+        pid=$(sed -n 's/^pid=//p' "$state/gate.run" 2> /dev/null | head -n 1)
+        hpr=$(sed -n 's/^pr=//p' "$state/gate.run" 2> /dev/null | head -n 1)
+        since=$(sed -n 's/^started=//p' "$state/gate.run" 2> /dev/null | head -n 1)
+        if [[ $since =~ ^[0-9]+$ ]]; then
+            since=$(gate_when "$since")
+        else
+            since=unknown
+        fi
+        echo "codeo gate: lock: busy: PR #${hpr:-?}, pid ${pid:-?}, since $since"
+    else
+        echo "codeo gate: lock: free"
+    fi
+    q=$(gate_queue_json) || exit "$EX_INFRA"
+    if [[ $(jq 'length' <<< "$q") == 0 ]]; then
+        echo "codeo gate: queued: none"
+    else
+        jq -r 'sort_by(.createdAt)[] | "codeo gate: queued: PR #\(.number) (\(.createdAt))"' <<< "$q"
+    fi
+    exit 0
+}
+
+main() {
+    (($# > 0)) || usage
+    local sub=$1
+    shift
+    case $sub in
+        -h | --help)
+            sed -n '2,/^set -uo/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//'
+            exit 0
+            ;;
+        run | next | watch | status | settings) ;;
+        *) die "unknown subcommand: $sub (run, next, watch, status, settings)" ;;
+    esac
+    gate_settings
+    case $sub in
+        settings) gate_print_settings ;;
+        run) cmd_run "$@" ;;
+        next) cmd_next "$@" ;;
+        watch) cmd_watch "$@" ;;
+        status) cmd_status "$@" ;;
+    esac
+}
+
+# Sourced (by a test) the functions are defined and nothing runs.
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+    main "$@"
+fi
