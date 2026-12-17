@@ -273,3 +273,42 @@ lease_text() { git -C "$o" show "codeo/intake:.codeo/intake/leases/dev.md" 2>/de
 tab=$'\t'
 since='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z'
 
+# Helpers and values the cases of both parts use (#421): the first half of the cases and lease steal both
+# need them, so they live here rather than in either part.
+
+# fresh_env [config]: a new origin and clone for one case, with the hook script told where origin is.
+export HOOK_ORIGIN
+fresh_env() { o=$(origin_with "${1:-}"); c=$(clone_of "$o"); HOOK_ORIGIN=$o; }
+
+# Rewrites a waiting row's since: line on origin's intake branch, to age it.
+wait_since() {
+    local origin=$1 resource=$2 n=$3 iso=$4 t
+    t=$(mktemp -d "$scratch_root/ws.XXXXXX")
+    git clone -q -b codeo/intake "$origin" "$t"
+    edit_in_place "s/^since:.*/since:   $iso/" "$t/.codeo/intake/leases/waiting/$resource-$n.md"
+    git -C "$t" add -A
+    if ! git -C "$t" diff --cached --quiet; then
+        git -C "$t" commit -q -m "age $resource-$n"
+        git -C "$t" push -q origin codeo/intake
+    fi
+    rm -rf "$t"
+}
+
+lease_on() { git -C "$o" show "codeo/intake:.codeo/intake/leases/$1.md" 2>/dev/null || true; }
+
+# A lease an old codeo (1.0.14 or earlier) wrote: by: is the committer's email, no checkout:.
+old_email_lease() { # <origin>
+    local t
+    t=$(mktemp -d "$scratch_root/old.XXXXXX")
+    git clone -q -b codeo/intake "$1" "$t"
+    mkdir -p "$t/.codeo/intake/leases"
+    printf 'issue:   #7\nbranch:  feat/x\nby:      Old@Example.com\nsince:   2026-01-01T00:00:00Z\npurpose: p\n' > "$t/.codeo/intake/leases/terraform.md"
+    git -C "$t" add -f -A
+    git -C "$t" commit -q -m old
+    git -C "$t" push -q origin codeo/intake
+    rm -rf "$t"
+}
+
+# The real date and git, for the stubs that wrap them and exec the real one for every other call.
+real_date=$(command -v date)
+real_git=$(command -v git)

@@ -29,7 +29,7 @@ fail() {
 # (`sha256sum |` or `| sha256sum`) is a hit there too; a tool-name list such as `... shasum sha256sum; do` is not.
 gnu_re='date +(-[a-zA-Z]+ +)*(-[a-zA-Z]*d|--date)|sed +(-[a-zA-Z]+ +)*(-[a-zA-Z]*i|--in-place)'
 scripts=(scripts/inflight.sh scripts/intake.sh scripts/qc-verdict.sh scripts/dossier-check.sh tools/release.sh)
-covered=(inflight intake-lease qc-verdict dossier-check release)
+covered=(inflight intake-lease intake-lease-steal qc-verdict dossier-check release)
 libs=(intake-lease-lib)
 macos_tests=(cmd-mode serve serve-portable)
 sha_pipe_re='sha256sum[[:space:]]*\||\|[[:space:]]*sha256sum'

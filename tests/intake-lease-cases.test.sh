@@ -17,8 +17,8 @@ lib="$repo/tests/fixtures/intake-lease-lib.sh"
 failures=0
 current=""
 
-# One file for now: Task 4 of #421 restores both parts (intake-lease.test.sh intake-lease-steal.test.sh).
-parts=(intake-lease.test.sh)
+# Both parts of the split; add a part here when a new intake-lease-*.test.sh file is created.
+parts=(intake-lease.test.sh intake-lease-steal.test.sh)
 
 # fail <message>: record one failure against the running case.
 fail() {
