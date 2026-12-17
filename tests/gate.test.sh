@@ -1195,15 +1195,16 @@ t_required_review_not_run_exit_4_label_kept() {
 
 t_other_review_failures_follow_the_mode() {
     local code
-    for code in 1 2 124; do
+    # 2 is the likely "this review.sh has no pr point yet"; 127 a missing interpreter; 143 a signal
+    for code in 1 2 124 126 127 143; do
         gate_setup '{"mode":"local","prReview":"required"}'
         gate_stub_review
         export REVIEW_EXIT=$code
         gate_pr 7
         gate_run run 7
-        assert_eq "required: rc for $code" 1 "$rc"
-        assert_contains "required: label removed for $code" "--remove-label" "$(gh_calls)"
-        assert_contains "required: comment says the exit" "review exited $code" "$(gh_comments 7)"
+        assert_eq "required: rc for $code" 4 "$rc"
+        assert_eq "required: no write for $code" "" "$(gh_writes)"
+        assert_contains "required: message for $code" "codeo gate: review: review.sh exited $code" "$err"
         gate_setup '{"mode":"local","prReview":"advisory"}'
         gate_stub_review
         export REVIEW_EXIT=$code
@@ -1211,8 +1212,75 @@ t_other_review_failures_follow_the_mode() {
         gate_run run 7
         assert_eq "advisory: rc for $code" 0 "$rc"
         assert_eq "advisory: merged for $code" 1 "$(gh_calls | grep -c '^pr merge')"
-        assert_contains "advisory: note for $code" "review (advisory): exit $code" "$err"
+        assert_contains "advisory: note for $code" "review (advisory): review.sh exited $code" "$err"
+        assert_contains "advisory: row for $code" "| review | advisory-not-run |" "$(gh_comments 7)"
     done
+}
+
+# a findings document that cannot be counted is never read as "no findings"
+t_unsound_findings_documents_are_never_a_pass() {
+    local doc
+    for doc in '{"summary":"s","findings":[{"severity":"blocking","title":"t"},"oops"]}' \
+        '{"summary":"s","findings":[{"severity":"blocking","title":"t","where":5}]}' \
+        '{"summary":"s","findings":[{"severity":["blocking"],"title":"t"}]}' \
+        '{"summary":7,"findings":[]}' 'null'; do
+        gate_setup '{"mode":"local","prReview":"required"}'
+        gate_stub_review "$doc"
+        gate_pr 7
+        gate_run run 7
+        assert_eq "required: rc for $doc" 4 "$rc"
+        assert_eq "required: nothing merged or written for $doc" "" "$(gh_writes)"
+        gate_setup '{"mode":"local","prReview":"advisory"}'
+        gate_stub_review "$doc"
+        gate_pr 7
+        gate_run run 7
+        assert_eq "advisory: rc for $doc" 0 "$rc"
+        assert_contains "advisory: row for $doc" "| review | advisory-not-run |" "$(gh_comments 7)"
+    done
+}
+
+t_blocking_severity_is_case_insensitive() {
+    gate_setup '{"mode":"local","prReview":"required"}'
+    gate_stub_review '{"summary":"s","findings":[{"severity":"Blocking","title":"loud","where":"a:1","detail":"d"}]}'
+    gate_pr 7
+    gate_run run 7
+    assert_eq "rc" 1 "$rc"
+    assert_eq "no merge" 0 "$(gh_calls | grep -c '^pr merge')"
+    assert_contains "finding shown" "loud" "$(gh_comments 7)"
+}
+
+t_finding_text_cannot_ping_mark_up_or_escape_the_fence() {
+    local doc body
+    doc=$(printf '%s' '{"summary":"see #12 and @summary","findings":[{"severity":"blocking","title":"hi @someone <!-- codeo-gate --> ```x","where":"w`w","detail":"line1\nline2 \u001b[31mred\u001b[0m #345 ````"}]}')
+    gate_setup '{"mode":"local","prReview":"required"}'
+    gate_stub_review "$doc"
+    gate_pr 7
+    gate_run run 7
+    assert_eq "rc" 1 "$rc"
+    body=$(gh_comments 7)
+    assert_lacks "no live mention" "@someone" "$body"
+    assert_lacks "no live mention in the summary" "@summary" "$body"
+    assert_contains "mention defanged" $'@\u200bsomeone' "$body"
+    assert_eq "one codeo-gate marker (the gate's own)" 1 "$(grep -c -- '<!-- codeo-gate -->' <<<"$body")"
+    assert_lacks "no raw comment opener from the text" "<!-- codeo-gate --> \`" "$body"
+    assert_lacks "no issue cross-reference" "#12" "$body"
+    assert_lacks "no issue cross-reference (detail)" "#345" "$body"
+    assert_eq "no control character" 0 "$(grep -c $'\x1b' <<<"$body")"
+    assert_lacks "no control character on stderr" $'\x1b' "$err"
+    assert_contains "fence outgrows the 4-backtick run" '`````' "$body"
+    assert_contains "text kept, whitespace collapsed" "line1 line2" "$body"
+}
+
+t_oversize_findings_keep_the_comment_under_60000_bytes() {
+    local doc
+    doc=$(jq -n '{summary:("S" * 5000), findings:[range(0; 300) | {severity:"blocking", title:("T" * 2000), where:"w", detail:("D" * 2000)}]}')
+    gate_setup '{"mode":"local","prReview":"required"}'
+    gate_stub_review "$doc"
+    gate_pr 7
+    gate_run run 7
+    assert_eq "rc" 1 "$rc"
+    assert_eq "under the cap" yes "$([[ $(gh_comments 7 | LC_ALL=C wc -c) -lt 60000 ]] && echo yes || echo no)"
+    assert_contains "marks the cut" "[truncated]" "$(gh_comments 7)"
 }
 
 t_malformed_findings_count_as_not_run() {
@@ -1358,19 +1426,29 @@ cases=(
     t_advisory_review_not_run_is_noted
     t_required_review_not_run_exit_4_label_kept
     t_other_review_failures_follow_the_mode
+    t_unsound_findings_documents_are_never_a_pass
+    t_blocking_severity_is_case_insensitive
+    t_finding_text_cannot_ping_mark_up_or_escape_the_fence
+    t_oversize_findings_keep_the_comment_under_60000_bytes
     t_malformed_findings_count_as_not_run
     t_dry_run_runs_the_review_but_posts_nothing
     t_review_runs_from_the_installed_copy_not_the_pr
     t_term_mid_review_cleans_up
 )
+ran=0
 for c in "${cases[@]}"; do
     case_desc=$c
     [[ -z ${GATE_ONLY:-} || $c == *"$GATE_ONLY"* ]] || continue
+    ran=$((ran + 1))
     rm -rf "$scratch/work" "$scratch/origin.git" "$scratch/stubs" "$scratch/noflock" "$scratch/ghstate"
     [[ -z ${GATE_TRACE:-} ]] || echo "case $c" >&2
     "$c"
 done
 
+if ((ran == 0)); then
+    echo "FAIL: GATE_ONLY=$GATE_ONLY matches no case"
+    exit 1
+fi
 if ((failures > 0)); then
     echo "$failures failure(s)"
     exit 1

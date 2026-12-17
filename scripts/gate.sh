@@ -595,88 +595,89 @@ run_gates() {
 
 REVIEW_MD= # the review's summary and findings as markdown, for the comments
 
-# review_findings_md <file>: sets REVIEW_MD from a validated findings document.
+# review_findings_md <file>: sets REVIEW_MD from a validated findings document, or returns 1 when it cannot be
+# rendered. The text is model-derived, so it goes in a code fence (longer than any backtick run in it; no
+# mention or markup fires inside) as plain lines in which every field is whitespace-collapsed, control characters
+# are gone, "@" and "<" and "#<digit>" are neutralised, and each field and the number of findings are capped.
 review_findings_md() {
-    REVIEW_MD=$(jq -r '
-        "**agy review:** \(.summary // "" | gsub("\\s+"; " "))" +
-        (if (.findings | length) == 0 then "\n\nNo findings."
-         else "\n\n" + ([.findings[] |
-            "- **\(.severity // "unrated")** `\(.where // "" | gsub("[`\\s]+"; " "))`: \(.title // "" | gsub("\\s+"; " ")) \u2014 \(.detail // "" | gsub("\\s+"; " "))"
-         ] | join("\n")) end)' "$1" 2> /dev/null) || REVIEW_MD=
+    local text fence LC_ALL=C
+    # shellcheck disable=SC2016  # a jq program
+    text=$(jq -r '
+        def c: (if type == "string" then . else "" end) | gsub("[\\p{Cc}\\s]+"; " ") | gsub("@"; "@\u200b")
+            | gsub("<"; "\u2039") | gsub("#(?<d>[0-9])"; "#\u200b" + .d) | .[0:400];
+        "summary: \(.summary | c)",
+        (.findings[:40][] | "[\(.severity | c)] \(.where | c): \(.title | c) \u2014 \(.detail | c)"),
+        (if (.findings | length) == 0 then "no findings"
+         elif (.findings | length) > 40 then "(\((.findings | length) - 40) more findings not shown)" else empty end)' "$1" \
+        2> /dev/null) || return 1
+    [[ -n $text ]] || return 1
+    if ((${#text} > 20000)); then
+        text=$(printf '%s' "$text" | head -c 20000 | sed '$d')$'\n[truncated]'
+    fi
+    fence=$(gate_fence "$text")
+    REVIEW_MD="**agy review:**"$'\n\n'"$fence"$'\n'"$text"$'\n'"$fence"
 }
 
 # review_pr: the optional agy review (gate.prReview off, advisory or required), run LAST, after every other
 # gate passed: `review.sh run pr --base <BASE_SHA>` from this installation, with the trial worktree as the
 # working directory, through gate_exec (own process group, killed by gate_cleanup on TERM). stdout is the
 # findings document ({summary, findings:[{title, severity, where, detail}]}), stderr goes to review.err.
-#   status 0 and a findings array  -> read; a "blocking" finding is a failure under required (exit 1 through
+# Only a status-0 run with a valid, countable findings document carries a verdict:
+#   a "blocking" finding (severity compared case-insensitively) -> failure under required (exit 1, through
 #                                     gate_fail review), only noted under advisory; none (or only
 #                                     non-blocking ones) is a pass
-#   status 10-15 (agy not run: not installed, signed out, timed out, error, unusable output, input refused)
-#   or a status 0 with no usable document -> no verdict: infrastructure under required (exit 4, label kept, no
-#                                     comment), a note under advisory
-#   any other non-zero status (1, 2, 124, ...) -> a failed review: gate_fail review under required, a note
-#                                     under advisory
+# Everything else gives no verdict: any non-zero status (10-15 agy did not run; 1, 2 a setting or a missing `pr`
+# point; 124, 126, 127, signals), or a status 0 whose document is malformed or cannot be counted or rendered. That is
+# infrastructure under required (exit 4, label kept, no comment) and a note under advisory; never a pass.
 # Returns 0 (does not block) or 1 (failed, already reported); exits 4 when a required review gave no verdict.
 review_pr() {
     [[ $g_pr_review != off ]] || return 0
-    local dir=$gate_state/logs/$gate_pr_number rc=0 kind detail= nblock=0
+    local dir=$gate_state/logs/$gate_pr_number rc=0 detail= nblock= line
     local log=$dir/review.log err=$dir/review.err
     gate_exec review "$trial_wt" bash -c 'e=$1; shift; exec env -u CODEO_PROJECT_ROOT bash "$@" 2> "$e"' _ "$err" \
         "$GATE_ROOT/scripts/review.sh" run pr --base "$BASE_SHA" || rc=$?
-    if ((rc >= 10 && rc <= 15)); then
-        kind=notrun
-        detail=$(grep -m1 'agy not run:' "$err" 2> /dev/null) || detail="exit $rc"
-        detail="agy did not run (exit $rc): ${detail#codeo: }"
-    elif ((rc != 0)); then
-        kind=error
-        detail="review exited $rc"
-    elif jq -e '.findings | type == "array"' "$log" > /dev/null 2>&1; then
-        kind=ok
-        review_findings_md "$log"
-        nblock=$(jq '[.findings[] | select(.severity == "blocking")] | length' "$log" 2> /dev/null) || nblock=0
-    else
-        kind=notrun
+    if ((rc != 0)); then
+        detail="review.sh exited $rc"
+        if ((rc >= 10 && rc <= 15)); then
+            detail="agy did not run (exit $rc)"
+        fi
+        line=$(grep -m1 'codeo: ' "$err" 2> /dev/null | tr -cd '[:print:]') || line=
+        [[ -z $line ]] || detail+=": ${line#codeo: }"
+    elif ! jq -e '(.summary // "" | type == "string") and (.findings | type == "array" and
+            all(.[]; type == "object" and all(.severity, .title, .where, .detail; . == null or type == "string")))' \
+        "$log" > /dev/null 2>&1; then
         detail="review.sh exited 0 but printed no usable findings document"
+    elif ! nblock=$(jq -e '[.findings[] | select((.severity // "" | ascii_downcase) == "blocking")] | length' "$log" \
+        2> /dev/null) || [[ ! $nblock =~ ^[0-9]+$ ]]; then
+        detail="the findings could not be counted"
+    elif ! review_findings_md "$log"; then
+        detail="the findings could not be rendered"
     fi
-    case $kind in
-        ok)
-            if ((nblock == 0)); then
-                RES_review=pass
-            elif [[ $g_pr_review == required ]]; then
-                RES_review=fail
-                FAIL_TEXT="the agy review found $nblock blocking finding(s)"$'\n\n'$REVIEW_MD
-                gate_fail review -
-                return "$EX_FAIL"
-            else
-                RES_review=advisory-fail
-                echo "codeo gate: review (advisory): $nblock blocking finding(s); not blocking" >&2
-            fi
-            ;;
-        notrun)
-            if [[ $g_pr_review == required ]]; then
-                # shellcheck disable=SC2034  # read through gate_res
-                RES_review=not-run
-                echo "codeo gate: review: $detail; PR #$gate_pr_number keeps its label" >&2
-                exit "$EX_INFRA"
-            fi
+    if [[ -n $detail ]]; then
+        if [[ $g_pr_review == required ]]; then
             # shellcheck disable=SC2034  # read through gate_res
-            RES_review=advisory-not-run
-            echo "codeo gate: review (advisory): $detail; not blocking" >&2
-            ;;
-        error)
-            if [[ $g_pr_review == required ]]; then
-                RES_review=fail
-                FAIL_TEXT="gate review failed: $detail"
-                gate_fail review "$err"
-                return "$EX_FAIL"
-            fi
-            # shellcheck disable=SC2034  # read through gate_res
-            RES_review=advisory-fail
-            echo "codeo gate: review (advisory): exit $rc; not blocking" >&2
-            ;;
-    esac
-    SECS_review=${SECS_review:-0}
+            RES_review=not-run
+            echo "codeo gate: review: $detail; PR #$gate_pr_number keeps its label" >&2
+            exit "$EX_INFRA"
+        fi
+        # shellcheck disable=SC2034  # read through gate_res
+        RES_review=advisory-not-run
+        echo "codeo gate: review (advisory): $detail; not blocking" >&2
+        return 0
+    fi
+    if ((nblock == 0)); then
+        # shellcheck disable=SC2034  # read through gate_res
+        RES_review=pass
+    elif [[ $g_pr_review == required ]]; then
+        RES_review=fail
+        FAIL_TEXT="the agy review found $nblock blocking finding(s)"$'\n\n'$REVIEW_MD
+        gate_fail review -
+        return "$EX_FAIL"
+    else
+        # shellcheck disable=SC2034  # read through gate_res
+        RES_review=advisory-fail
+        echo "codeo gate: review (advisory): $nblock blocking finding(s); not blocking" >&2
+    fi
     return 0
 }
 
