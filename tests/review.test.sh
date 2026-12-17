@@ -1875,7 +1875,25 @@ run_unusable_output_redacts_every_credential_form() {
     row auth-space-colon 'gh: Authorization : Basic dXNlcjpwdw==' dXNlcjpwdw
     row token-quoted 'gh: token "abcdefghijklmnopqrstuvwxyz0123"' abcdefghij
     row url-slash 'gh: https://user:pa/ss@github.com/x' pa/ss 'user:'
-    for line in 'jetski: no output produced' 'authorization: required for this endpoint'; do
+    row api-key 'gh: api_key=sk-ant-api03-AbCdEf12' sk-ant-api03
+    row x-api-key 'x-api-key: sk-ant-api03-AbCdEf12' sk-ant-api03
+    row api-key-case 'OPENAI_API_KEY=sk-proj-AbCdEf12' sk-proj
+    row password 'password=hunter2hunter2' hunter2
+    row passwd 'passwd: hunter2hunter2' hunter2
+    row cookie 'Cookie: SID=abcdef123456; theme=dark' abcdef123456 theme
+    row set-cookie 'Set-Cookie: SID=abcdef123456; Path=/; HttpOnly' abcdef123456 HttpOnly
+    row client-secret '{"client_secret":"GOCSPX-AbCdEf12"}' GOCSPX
+    row secret-key 'STRIPE_SECRET_KEY=sk_live_AbCdEf12' sk_live
+    row secret-access-key 'AWS_SECRET_ACCESS_KEY=wJalr/AbCdEf+12' wJalr
+    row json-unquoted '{"a":{"password":hunter2xyz},"b":1}' hunter2xyz
+    [[ "$err" == "${prefix}"'{"a":{"password":<redacted>},"b":1}' ]] || assert_eq json-unquoted-kept "name and braces kept" "$err"
+    row url-code 'visit https://x.com/cb?code=4/0AfAbCdEf&state=1 now' 4/0AfAbCdEf
+    [[ "$err" == "${prefix}visit https://x.com/cb?code=<redacted>&state=1 now" ]] || assert_eq url-code-kept "host, path and state kept" "$err"
+    row url-access-token 'GET /cb?state=1&access_token=AbCdEf12&x=2' AbCdEf12
+    row url-refresh-token 'GET /cb?refresh_token=AbCdEf12' AbCdEf12
+    row url-id-token 'GET /cb?id_token=AbCdEf12#frag' AbCdEf12
+    row url-key 'GET /maps?key=AbCdEf12' AbCdEf12
+    for line in 'jetski: no output produced' 'authorization: required for this endpoint' '"code": 404' 'exit code: 1' 'open ENOENT code=ENOENT' 'enter your password' 'a secret garden' 'the bare key: value'; do
         unusable_case '{"status":"SUCCESS","response":""}' "$line"
         assert_eq "unchanged $line" "$prefix$line" "$err"
     done

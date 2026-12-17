@@ -856,6 +856,14 @@ redact_row auth-scheme-lower 'gh: authorization: basic secret word here' 'author
 redact_row auth-scheme-token 'gh: authorization: token abc def ghi' 'authorization: token <redacted>' 'abc def'
 redact_row token-single "gh: token='abcdefghijklmnopqrstuvwxyz0123'" "token='<redacted>'" abcdefghij
 redact_row auth-single "gh: Authorization: 'abc123secret'" "Authorization: '<redacted>" abc123secret
+redact_row api-key 'gh: api_key=sk-ant-api03-AbCdEf12' 'api_key=<redacted>' sk-ant-api03
+redact_row password 'gh: password: incorrect' 'password: <redacted>' incorrect
+redact_row cookie 'gh: Cookie: SID=abcdef123456' 'Cookie: <redacted>' abcdef123456
+redact_row client-secret 'gh: "client_secret":"GOCSPX-AbCdEf12"' '"client_secret":"<redacted>"' GOCSPX
+redact_row secret-access-key 'gh: AWS_SECRET_ACCESS_KEY=wJalr/AbCdEf+12' 'AWS_SECRET_ACCESS_KEY=<redacted>' wJalr
+redact_row url-code 'gh: https://x.com/cb?code=4/0AfAbCdEf&state=1' 'https://x.com/cb?code=<redacted>&state=1' 4/0AfAbCdEf
+redact_row code-number 'gh: "code": 404' '"code": 404' '<redacted>'
+redact_row password-prose 'gh: enter your password' 'enter your password' '<redacted>'
 cause_fixture
 printf '%s\n' 'gh: token authentication failed for alice (HTTP 401)' > "$state/errtext"
 run add 336 container codeo-alice-337
