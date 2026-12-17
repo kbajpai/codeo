@@ -10,6 +10,12 @@
 #   gate_config [<gate-json>]  rewrites $work/.codeo/config.json
 #   gate_run <args...>         runs scripts/gate.sh in $work; sets out, err (stdout, stderr) and rc
 #   gh_calls                   prints the gh stub's log (one call per line)
+#   gate_pr <n> [file=content...]  commits a PR branch on origin/main with those files, pushes it to
+#                              refs/pull/<n>/head of the scratch origin and gives the gh stub an OPEN,
+#                              non-draft, same-repository PR <n> by user "dev" (permission "write")
+#   gh_pr_edit <n> <jq-filter>  edits the stub's JSON for PR <n> (e.g. '.isDraft=true')
+#   gh_perm <login> <permission|fail>  sets the answer of the permission read
+#   gh_writes                  the logged gh calls that write (pr merge, edit, comment)
 #   assert_eq, assert_contains, assert_lacks   count failures in $failures; $case_desc names the case
 #
 # Needs $plugin_root set by the caller.
@@ -57,15 +63,36 @@ gate_setup() {
     export GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.com GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.com
     : >"$GIT_CONFIG_GLOBAL"
     unset CODEO_GATE_MAC_HOST CODEO_PROJECT_ROOT
-    rm -rf "$scratch/work" "$scratch/origin.git" "$scratch/stubs"
+    rm -rf "$scratch/work" "$scratch/origin.git" "$scratch/stubs" "$scratch/ghstate"
     work=$scratch/work
     stubs=$scratch/stubs
     mkdir -p "$stubs"
     local name
-    for name in gh ssh sleep; do
+    for name in ssh sleep; do
         printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>"%s/%s.log"\nexit 0\n' "$stubs" "$name" >"$stubs/$name"
         chmod +x "$stubs/$name"
     done
+    # gh answers pr view and the permission read from files under $GH_STATE, and logs every call
+    export GH_STATE=$scratch/ghstate
+    mkdir -p "$GH_STATE"
+    cat >"$stubs/gh" <<'GHSTUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$(dirname "$0")/gh.log"
+case "$1 $2" in
+    "pr view")
+        [[ -f $GH_STATE/pr-$3.json ]] || exit 1
+        cat "$GH_STATE/pr-$3.json"
+        ;;
+    "api repos"*)
+        login=${2#*/collaborators/}
+        login=${login%/permission}
+        [[ $(cat "$GH_STATE/perm-$login" 2>/dev/null || echo write) != fail ]] || exit 1
+        cat "$GH_STATE/perm-$login" 2>/dev/null || echo write
+        ;;
+    *) exit 0 ;;
+esac
+GHSTUB
+    chmod +x "$stubs/gh"
     # the mirror is slow to build, so it is built once per scratch directory
     [[ -d $scratch/mirror ]] || system_mirror "$scratch/mirror"
     gate_path="$stubs:$scratch/mirror"
@@ -87,4 +114,40 @@ gate_run() {
 
 gh_calls() {
     cat "$stubs/gh.log" 2>/dev/null || true
+}
+
+gate_pr() {
+    local n=$1 kv sha
+    shift
+    git -C "$work" checkout -q -b "pr-$n" main
+    if (($# == 0)); then
+        echo "pr $n" >"$work/pr-$n.txt"
+    fi
+    for kv in "$@"; do
+        mkdir -p "$work/$(dirname "${kv%%=*}")"
+        printf '%s\n' "${kv#*=}" >"$work/${kv%%=*}"
+    done
+    git -C "$work" add -A
+    git -C "$work" commit -q -m "pr $n"
+    sha=$(git -C "$work" rev-parse HEAD)
+    git -C "$work" push -q origin "HEAD:refs/pull/$n/head" 2>/dev/null
+    git -C "$work" checkout -q main
+    git -C "$work" branch -q -D "pr-$n"
+    mkdir -p "$GH_STATE"
+    jq -n --argjson n "$n" --arg sha "$sha" '{number:$n,state:"OPEN",isDraft:false,baseRefName:"main",
+        headRefOid:$sha,isCrossRepository:false,author:{login:"dev"},labels:[]}' >"$GH_STATE/pr-$n.json"
+}
+
+gh_pr_edit() {
+    local n=$1 filter=$2
+    jq "$filter" "$GH_STATE/pr-$n.json" >"$GH_STATE/pr-$n.tmp"
+    mv "$GH_STATE/pr-$n.tmp" "$GH_STATE/pr-$n.json"
+}
+
+gh_perm() {
+    printf '%s\n' "$2" >"$GH_STATE/perm-$1"
+}
+
+gh_writes() {
+    gh_calls | grep -E '^pr (merge|edit|comment)' || true
 }

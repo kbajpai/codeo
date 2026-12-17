@@ -118,11 +118,12 @@ t_merging_run_refused_unless_local() {
         assert_eq "next rc [$cfg]" 2 "$rc"
         assert_contains "next message [$cfg]" 'gate.mode is "github"; set it to "local"' "$err"
         assert_eq "no gh call [$cfg]" "" "$(gh_calls)"
+        gate_pr 7
         gate_run run 7 --dry-run
         assert_eq "dry-run not refused [$cfg]" 0 "$rc"
+        assert_eq "dry-run writes nothing [$cfg]" "" "$(gh_writes)"
         gate_run status
         assert_eq "status not refused [$cfg]" 0 "$rc"
-        assert_eq "still no gh call [$cfg]" "" "$(gh_calls)"
     done
 }
 
@@ -142,6 +143,7 @@ t_run_argument_errors_exit_2() {
 
 t_flock_missing_exit_2() {
     gate_setup '{"mode":"local"}'
+    gate_pr 7
     local saved=$gate_path
     gate_path="$stubs:$(PATH="$saved" path_without "$scratch/noflock" flock)"
     gate_run run 7 --dry-run
@@ -173,6 +175,7 @@ t_busy_run_leaves_the_holders_run_file_alone() {
 
 t_lock_info_written_after_the_lock_and_removed_on_exit() {
     gate_setup '{"mode":"local"}'
+    gate_pr 7
     local st seen
     st=$(state_dir)
     # Source gate.sh and observe inside run_pr: the lock is held and gate.run is written.
@@ -197,6 +200,178 @@ t_lock_info_written_after_the_lock_and_removed_on_exit() {
     assert_eq "lock free after" 0 "$rc"
 }
 
+# Runs the gate in a sourced shell with run_gates replaced by the body $1, so a test can look inside a run.
+run_with_gates() {
+    local body=$1 shift_args=("${@:2}")
+    out=$(
+        cd "$work"
+        export PATH="$gate_path"
+        # shellcheck source=../scripts/gate.sh
+        source "$plugin_root/scripts/gate.sh"
+        eval "run_gates() { $body; }"
+        main run "${shift_args[@]}" 2>"$scratch/err"
+    ) && rc=0 || rc=$?
+    err=$(<"$scratch/err")
+}
+
+assert_clean() {
+    local label=$1
+    assert_eq "$label: worktrees" 1 "$(git -C "$work" worktree list | wc -l)"
+    assert_eq "$label: refs" "" "$(git -C "$work" for-each-ref refs/codeo-gate)"
+    assert_eq "$label: no dirs" "" "$(find "$(state_dir)" -maxdepth 1 \( -name 'main-*' -o -name 'trial-*' \))"
+}
+
+t_refused_prs_exit_2() {
+    gate_setup '{"mode":"local"}'
+    local spec n=10 label filter
+    for spec in 'closed|.state="CLOSED"' 'draft|.isDraft=true' 'wrong base|.baseRefName="dev"' \
+        'fork|.isCrossRepository=true'; do
+        label=${spec%%|*}
+        filter=${spec#*|}
+        n=$((n + 1))
+        gate_pr "$n"
+        gh_pr_edit "$n" "$filter"
+        gate_run run "$n" --dry-run
+        assert_eq "$label rc" 2 "$rc"
+        assert_contains "$label refused" "codeo gate: refused" "$err"
+    done
+    n=$((n + 1))
+    gate_pr "$n"
+    gh_perm dev read
+    gate_run run "$n" --dry-run
+    assert_eq "read permission rc" 2 "$rc"
+    assert_contains "read permission named" '"read"' "$err"
+    gh_perm dev triage
+    gate_run run "$n"
+    assert_eq "triage rc" 2 "$rc"
+    assert_eq "no gh write" "" "$(gh_writes)"
+    assert_clean "refused"
+}
+
+t_permission_levels_accepted() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    local p
+    for p in write maintain admin; do
+        gh_perm dev "$p"
+        gate_run run 7 --dry-run
+        assert_eq "$p rc" 0 "$rc"
+    done
+}
+
+t_permission_read_failure_fails_closed() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    gh_perm dev fail
+    gate_run run 7 --dry-run
+    assert_eq "rc" 2 "$rc"
+    assert_contains "says failing closed" "failing closed" "$err"
+    assert_clean "failed read"
+}
+
+t_gh_pr_view_failure_is_infra_4() {
+    gate_setup '{"mode":"local"}'
+    gate_run run 99 --dry-run
+    assert_eq "rc" 4 "$rc"
+    assert_contains "prefix" "codeo gate: " "$err"
+}
+
+t_head_differs_between_api_and_fetch_exit_3() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    gh_pr_edit 7 '.headRefOid="'"$(printf '%040d' 1)"'"'
+    gate_run run 7 --dry-run
+    assert_eq "rc" 3 "$rc"
+    assert_contains "says moved" "moved" "$err"
+    assert_eq "no gh write" "" "$(gh_writes)"
+    assert_clean "moved head"
+}
+
+t_trial_merge_conflict_exit_1_and_main_untouched() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7 README=from-the-pr
+    echo changed-on-main >"$work/README"
+    git -C "$work" commit -q -am "main moves"
+    git -C "$work" push -q origin main 2>/dev/null
+    local before after
+    before=$(git -C "$scratch/origin.git" rev-parse main)
+    gate_run run 7 --dry-run
+    after=$(git -C "$scratch/origin.git" rev-parse main)
+    assert_eq "rc" 1 "$rc"
+    assert_contains "conflicting file named" "README" "$err"
+    assert_eq "origin main untouched" "$before" "$after"
+    assert_eq "work main untouched" "$before" "$(git -C "$work" rev-parse main)"
+    assert_clean "conflict"
+}
+
+t_dry_run_builds_the_trial_merge_and_cleans_up() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7 extra.txt=hello
+    local st seen
+    st=$(state_dir)
+    # shellcheck disable=SC2016  # the body is evaluated later, inside the run
+    run_with_gates 'git worktree list; echo "refs: $(git for-each-ref --format="%(refname)" refs/codeo-gate | tr "\n" " ")";
+        echo "trial: $(cat "$trial_wt/extra.txt") parents=$(git -C "$trial_wt" rev-list --parents -n 1 HEAD | wc -w)";
+        echo "author: $(git -C "$trial_wt" log -1 --format=%an)"; echo "mainwt: $(git -C "$main_wt" rev-parse HEAD)=$BASE_SHA"' 7 --dry-run
+    seen=$out
+    assert_eq "rc" 0 "$rc"
+    assert_contains "main worktree listed" "$st/main-" "$seen"
+    assert_contains "trial worktree listed" "$st/trial-7" "$seen"
+    assert_contains "ref made" "refs/codeo-gate/pr-7" "$seen"
+    assert_contains "trial holds the PR file" "trial: hello parents=3" "$seen"
+    assert_contains "gate identity" "author: codeo-gate" "$seen"
+    assert_clean "after dry-run"
+    assert_eq "no gh write" "" "$(gh_writes)"
+    assert_eq "work tree has no PR file" "no" "$([[ -e $work/extra.txt ]] && echo yes || echo no)"
+}
+
+t_term_mid_run_cleans_up() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    local fifo=$scratch/term.fifo ready=$scratch/term.ready pid
+    mkfifo "$fifo"
+    cat >"$scratch/term-driver.sh" <<DRIVER
+cd "$work"
+export PATH="$gate_path"
+source "$plugin_root/scripts/gate.sh"
+run_gates() { : >"$ready"; read -r -t 60 _ <>"$fifo" 9>&- & wait \$!; }
+main run 7 --dry-run
+DRIVER
+    bash "$scratch/term-driver.sh" >/dev/null 2>&1 &
+    pid=$!
+    for _ in $(seq 1 200); do
+        [[ -e $ready ]] && break
+        sleep 0.05
+    done
+    assert_eq "run reached the gates" yes "$([[ -e $ready ]] && echo yes || echo no)"
+    assert_eq "worktrees exist mid-run" 3 "$(git -C "$work" worktree list | wc -l)"
+    kill -TERM "$pid"
+    local wrc=0
+    wait "$pid" || wrc=$?
+    assert_eq "exit code of a TERMed run" 143 "$wrc"
+    assert_clean "after TERM"
+    assert_eq "gate.run removed" no "$([[ -e $(state_dir)/gate.run ]] && echo yes || echo no)"
+    flock -n "$(state_dir)/gate.lock" true || {
+        echo "FAIL: $case_desc — lock still held after TERM"
+        failures=$((failures + 1))
+    }
+    echo x >"$fifo" # release the orphaned reader, if any
+}
+
+t_stale_worktrees_of_a_crashed_run_are_swept() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    local st
+    st=$(state_dir)
+    mkdir -p "$st"
+    git -C "$work" worktree add -q --detach "$st/trial-3" main
+    git -C "$work" worktree add -q --detach "$st/main-deadbeef" main
+    git -C "$work" update-ref refs/codeo-gate/pr-3 main
+    gate_run run 7 --dry-run
+    assert_eq "rc" 0 "$rc"
+    assert_clean "after sweep"
+}
+
 cases=(
     t_no_args_and_unknown_subcommand_exit_2
     t_help_lists_the_five_subcommands
@@ -209,10 +384,19 @@ cases=(
     t_second_run_is_busy_75
     t_busy_run_leaves_the_holders_run_file_alone
     t_lock_info_written_after_the_lock_and_removed_on_exit
+    t_refused_prs_exit_2
+    t_permission_levels_accepted
+    t_permission_read_failure_fails_closed
+    t_gh_pr_view_failure_is_infra_4
+    t_head_differs_between_api_and_fetch_exit_3
+    t_trial_merge_conflict_exit_1_and_main_untouched
+    t_dry_run_builds_the_trial_merge_and_cleans_up
+    t_term_mid_run_cleans_up
+    t_stale_worktrees_of_a_crashed_run_are_swept
 )
 for c in "${cases[@]}"; do
     case_desc=$c
-    rm -rf "$scratch/work" "$scratch/origin.git" "$scratch/stubs" "$scratch/noflock"
+    rm -rf "$scratch/work" "$scratch/origin.git" "$scratch/stubs" "$scratch/noflock" "$scratch/ghstate"
     [[ -z ${GATE_TRACE:-} ]] || echo "case $c" >&2
     "$c"
 done

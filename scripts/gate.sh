@@ -121,14 +121,33 @@ gate_require_local() {
 
 gate_lock_held=0
 gate_run_file=
+gate_state=
+
+# Removes the temporary worktrees and the refs/codeo-gate/* refs. Safe to call twice; it is the EXIT trap's
+# work and the sweep of a crashed run's leftovers.
+wt_cleanup() {
+    [[ -n $gate_state ]] || return 0
+    local d ref
+    for d in "$gate_state"/main-* "$gate_state"/trial-*; do
+        [[ -e $d ]] || continue
+        git worktree remove --force "$d" > /dev/null 2>&1 || rm -rf "$d"
+    done
+    git worktree prune > /dev/null 2>&1 || true
+    while read -r ref; do
+        [[ -z $ref ]] || git update-ref -d "$ref" > /dev/null 2>&1 || true
+    done < <(git for-each-ref --format='%(refname)' refs/codeo-gate 2> /dev/null)
+    return 0
+}
 
 gate_cleanup() {
     if ((gate_lock_held)); then
+        wt_cleanup
         rm -f "$gate_run_file"
     fi
 }
 
 # Takes the lock (fd 9) without waiting, then writes gate.run. Returns 75 and prints the holder when busy.
+# Children started by a run must be started with 9>&- so that they never keep the lock.
 gate_lock_take() {
     local pr=$1 state pid hpr
     state=$(gate_state_dir) || exit "$EX_USAGE"
@@ -145,15 +164,132 @@ gate_lock_take() {
         return "$EX_BUSY"
     fi
     gate_run_file=$state/gate.run
+    gate_state=$state
     gate_lock_held=1
+    wt_cleanup # sweep what a crashed run left
     printf 'pid=%s\npr=%s\nstarted=%s\n' "$$" "$pr" "$(date +%s)" > "$gate_run_file"
     return 0
 }
 
-# The gates themselves arrive in the later tasks.
+# Prints a refusal and exits 2.
+gate_refuse() {
+    echo "codeo gate: refused: $*" >&2
+    exit "$EX_USAGE"
+}
+
+# gate_fail <gate> <logfile|->: reports a failed gate on stderr (FAIL_TEXT, then the tail of the log) and
+# returns 1. The GitHub side arrives in a later task.
+gate_fail() {
+    local gate=$1 log=${2:--}
+    echo "codeo gate: $gate failed" >&2
+    [[ -z ${FAIL_TEXT:-} ]] || printf 'codeo gate: %s\n' "$FAIL_TEXT" >&2
+    if [[ $log != - && -f $log ]]; then
+        tail -n 20 "$log" | sed 's/^/codeo gate: | /' >&2
+    fi
+    return "$EX_FAIL"
+}
+
+gate_repo=
+gate_base_branch=
+
+# pr_load <pr>: reads the PR once; sets PR_HEAD, PR_BASE_REF, PR_AUTHOR (and PR_STATE, PR_DRAFT, PR_CROSS).
+pr_load() {
+    local pr=$1 owner name json
+    owner=$(gate_cfg .repo.owner)
+    name=$(gate_cfg .repo.name)
+    [[ -n $owner && -n $name ]] || die "config has no repo.owner/repo.name"
+    gate_repo=$owner/$name
+    gate_base_branch=$(gate_cfg .baseBranch)
+    gate_base_branch=${gate_base_branch:-main}
+    json=$(gh pr view "$pr" --repo "$gate_repo" \
+        --json number,state,isDraft,baseRefName,headRefOid,isCrossRepository,author,labels 2> /dev/null) || {
+        echo "codeo gate: gh could not read PR #$pr" >&2
+        exit "$EX_INFRA"
+    }
+    PR_STATE=$(jq -r '.state // ""' <<< "$json" 2> /dev/null) || PR_STATE=
+    PR_DRAFT=$(jq -r '.isDraft // false' <<< "$json" 2> /dev/null) || PR_DRAFT=
+    PR_BASE_REF=$(jq -r '.baseRefName // ""' <<< "$json" 2> /dev/null) || PR_BASE_REF=
+    PR_HEAD=$(jq -r '.headRefOid // ""' <<< "$json" 2> /dev/null) || PR_HEAD=
+    PR_CROSS=$(jq -r '.isCrossRepository // false' <<< "$json" 2> /dev/null) || PR_CROSS=
+    PR_AUTHOR=$(jq -r '.author.login // ""' <<< "$json" 2> /dev/null) || PR_AUTHOR=
+    if [[ ! $PR_HEAD =~ ^[0-9a-f]{40,64}$ ]]; then
+        echo "codeo gate: gh returned no usable head commit for PR #$pr" >&2
+        exit "$EX_INFRA"
+    fi
+}
+
+# pr_trust: the gatekeeper runs the PR's own test code, so only same-repository PRs by a writer are accepted.
+pr_trust() {
+    local pr=$1 perm
+    [[ $PR_STATE == OPEN ]] || gate_refuse "PR #$pr is not open (state: ${PR_STATE:-unknown})"
+    [[ $PR_DRAFT != true ]] || gate_refuse "PR #$pr is a draft"
+    [[ $PR_BASE_REF == "$gate_base_branch" ]] ||
+        gate_refuse "PR #$pr targets \"$PR_BASE_REF\", not \"$gate_base_branch\""
+    [[ $PR_CROSS != true ]] || gate_refuse "PR #$pr comes from a fork"
+    [[ $PR_AUTHOR =~ ^[A-Za-z0-9][A-Za-z0-9-]*(\[bot\])?$ ]] ||
+        gate_refuse "PR #$pr has no usable author login"
+    perm=$(gh api "repos/$gate_repo/collaborators/$PR_AUTHOR/permission" --jq .permission 2> /dev/null) ||
+        gate_refuse "could not read the permission of $PR_AUTHOR (failing closed)"
+    case $perm in
+        write | maintain | admin) ;;
+        *) gate_refuse "$PR_AUTHOR has \"$perm\" permission; write, maintain or admin is required" ;;
+    esac
+}
+
+# wt_setup <pr>: fetches the base and the PR head, checks the head is the one the API named, and makes the
+# two worktrees (main_wt: the trusted copy at the base; trial_wt: the trial merge, built next).
+wt_setup() {
+    local pr=$1 got
+    export GIT_TERMINAL_PROMPT=0
+    git fetch -q --no-tags origin "+refs/heads/$PR_BASE_REF:refs/codeo-gate/base" \
+        "+refs/pull/$pr/head:refs/codeo-gate/pr-$pr" 9>&- || {
+        echo "codeo gate: git fetch of $PR_BASE_REF and PR #$pr failed" >&2
+        exit "$EX_INFRA"
+    }
+    got=$(git rev-parse "refs/codeo-gate/pr-$pr^{commit}") || exit "$EX_INFRA"
+    if [[ $got != "$PR_HEAD" ]]; then
+        echo "codeo gate: PR #$pr head moved: the API said ${PR_HEAD:0:12}, the fetch gave ${got:0:12}" >&2
+        exit "$EX_MOVED"
+    fi
+    BASE_SHA=$(git rev-parse "refs/codeo-gate/base^{commit}") || exit "$EX_INFRA"
+    main_wt=$gate_state/main-${BASE_SHA:0:12}
+    trial_wt=$gate_state/trial-$pr
+    git worktree add -q --detach "$main_wt" "$BASE_SHA" > /dev/null 2>&1 &&
+        git worktree add -q --detach "$trial_wt" "$BASE_SHA" > /dev/null 2>&1 || {
+        echo "codeo gate: cannot create the temporary worktrees under $gate_state" >&2
+        exit "$EX_INFRA"
+    }
+}
+
+# trial_merge <pr>: merges PR_HEAD into trial_wt; sets TRIAL_SHA. A conflict is aborted and reported (exit 1).
+trial_merge() {
+    local pr=$1 files
+    if ! GIT_AUTHOR_NAME=codeo-gate GIT_AUTHOR_EMAIL=gate@codeo.invalid GIT_COMMITTER_NAME=codeo-gate \
+        GIT_COMMITTER_EMAIL=gate@codeo.invalid git -C "$trial_wt" -c user.name=codeo-gate -c user.email=gate@codeo.invalid -c core.hooksPath=/dev/null \
+        merge -q --no-ff --no-edit -m "codeo gate: trial merge of PR #$pr" "$PR_HEAD" > /dev/null 2>&1; then
+        files=$(git -C "$trial_wt" diff --name-only --diff-filter=U 2> /dev/null | tr '\n' ' ')
+        git -C "$trial_wt" merge --abort > /dev/null 2>&1 || true
+        FAIL_TEXT="the trial merge with $PR_BASE_REF conflicts in: ${files:-(unknown)}"
+        gate_fail conflict -
+        return "$EX_FAIL"
+    fi
+    # shellcheck disable=SC2034  # used by the later tasks
+    TRIAL_SHA=$(git -C "$trial_wt" rev-parse HEAD) || exit "$EX_INFRA"
+}
+
+# The gates arrive in the later tasks.
+run_gates() {
+    return 0
+}
+
 run_pr() {
     # $1 PR number, $2 mode (merge, dry-run or no-merge)
-    return 0
+    local pr=$1 mode=$2
+    pr_load "$pr"
+    pr_trust "$pr"
+    wt_setup "$pr"
+    trial_merge "$pr" || return $?
+    run_gates "$pr" "$mode"
 }
 
 gate_install_traps() {
