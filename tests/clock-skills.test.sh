@@ -57,6 +57,10 @@ for spec in init:1 plan:1 implement:1 qc:1 close:5; do
         grep -qiF 'immediately above' < <(sed -n "$((t - 3)),$((t + 4))p" "$f") || fail "$s: the table is not said to go immediately above the closing block"
     fi
 
+    # The table is empty unless clock.chat is step, and an invalid clock.* value is shown in its place.
+    grep -qF 'empty unless `clock.chat` is `step`' "$f" || fail "$s: the table step does not say the output is empty unless clock.chat is step"
+    grep -qF 'an invalid `clock.*` value is shown there' "$f" || fail "$s: the table step does not say an invalid clock.* value is shown"
+
     # The tables go in the assistant's own message text.
     grep -qF "own message text" "$f" || fail "$s: the tables are not said to be printed in the assistant's own message text"
 
@@ -76,7 +80,11 @@ for st in merged stashed abandoned; do
     if [[ -n $l ]]; then
         # Body built and posted in the one command, and removed at its end.
         grep -qF 'BODY=$(mktemp) && ' < <(grep -F "$CLK run <N> --state $st" "$c") || fail "close: the $st total does not build BODY in the same command"
-        grep -qF 'issue comment <N> "$BODY"; rm -f "$BODY"' < <(grep -F "$CLK run <N> --state $st" "$c") || fail "close: the $st total does not post and remove BODY in the same command"
+        grep -qF 'if [[ -s "$BODY" ]]; then bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue comment <N> "$BODY"; fi; rm -f "$BODY"' < <(grep -F "$CLK run <N> --state $st" "$c") || fail "close: the $st total does not post (only when not empty) and remove BODY in the same command"
+        # The chat print: once per end, in that end's region, in the assistant's own message text.
+        [[ $(count close "$CLK run <N> --state $st --chat") -eq 1 ]] || fail "close: the $st chat summary run does not appear exactly once"
+        cl=$(lines close "$CLK run <N> --state $st --chat" | head -1)
+        [[ -n $cl ]] && { grep -qF 'own message text' < <(sed -n "${cl},$((cl + 3))p" "$c") || fail "close: the $st chat summary is not said to go in the own message text"; }
     fi
 done
 # BODY is never used on a line of its own command: every line naming it also builds it.
@@ -95,6 +103,16 @@ ab=$(lines close "$CLK run <N> --state abandoned" | head -1)
     [[ $st -gt $stash && $st -lt $un ]] || fail "close: the stash total is not in the stash section"
     [[ $ab -gt $un ]] || fail "close: the abandon total is not in the abandon section"
 }
+cm=$(lines close "$CLK run <N> --state merged --chat" | head -1)
+[[ -n $cm && $cm -gt $s15 && $cm -lt $s16 ]] || fail "close: the merged chat summary is not between step 15 and step 16"
+cs=$(lines close "$CLK run <N> --state stashed --chat" | head -1)
+ca=$(lines close "$CLK run <N> --state abandoned --chat" | head -1)
+[[ -n $cs && -n $ca && -n ${stash:-} && -n ${un:-} ]] && {
+    [[ $cs -gt $stash && $cs -lt $un ]] || fail "close: the stash chat summary is not in the stash section"
+    [[ $ca -gt $un ]] || fail "close: the abandon chat summary is not in the abandon section"
+}
+grep -qiF 'a skipped post under `clock.comment: off` is not a failure' "$c" || fail "close: no sentence that a skipped post under clock.comment: off is not a failure"
+grep -qF 'the workflow summary is printed immediately above the closing block, after the step table' "$c" || fail "close: no sentence placing the workflow summary above the closing block"
 grep -qF 'never stops the close' "$c" || fail "close: no sentence that a failed total never stops the close"
 grep -qF 'carries the steps as they now stand' "$c" || fail "close: no sentence for a re-run's new comment"
 grep -qF 'the earlier comment stands' "$c" || fail "close: no sentence that the earlier total comment stands"
