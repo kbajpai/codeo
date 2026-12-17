@@ -1651,11 +1651,13 @@ readme_install_lines() {
 }
 
 t_readme_install_command_runs() {
-    local line n=0 plain=0 ver=0 proj=0 run_line
+    local line n=0 plain=0 ver=0 proj=0
     while IFS= read -r line; do
         n=$((n + 1))
-        in_setup "readme_$n"
-        printf 'a\trefs/tags/v1.0.13\nb\trefs/tags/v1.0.14\n' >"$STUB_DIR/tags"
+        in_setup "readme_$n"; in_mode=''
+        in_release v1.0.13
+        in_release v1.0.14
+        mv "$in_dir/bin/curl" "$in_dir/bin/curl-stub"
         cat >"$in_dir/bin/curl" <<STUB
 #!/usr/bin/env bash
 for a in "\$@"; do
@@ -1664,19 +1666,18 @@ for a in "\$@"; do
         exit 0
     fi
 done
-echo "stub curl: unexpected URL: \$*" >&2
-exit 22
+exec "$in_dir/bin/curl-stub" "\$@"
 STUB
         chmod +x "$in_dir/bin/curl"
         [[ $line != *'--scope project'* ]] || "$real_git" -C "$in_dir/work" init -q
         in_rc=0
-        # the README's command runs in the plugin-only mode: this case has no release to fetch the CLI from
-        if [[ $line == *'| bash -s -- '* ]]; then run_line=${line/| bash -s -- /| bash -s -- --plugin-only }; else run_line=${line/| bash/| bash -s -- --plugin-only}; fi
+        # the README's command runs as written, in the default mode, against fixture releases
         (cd "$in_dir/work" && env -i PATH="$in_dir/bin" HOME="$in_dir/home" STUB_DIR="$STUB_DIR" \
-            CLAUDE_CONFIG_DIR="$CLAUDE_CONFIG_DIR" "$bash_abs" -c "$run_line") >"$in_dir/out" 2>"$in_dir/err" || in_rc=$?
+            CLAUDE_CONFIG_DIR="$CLAUDE_CONFIG_DIR" "$bash_abs" -c "$line") >"$in_dir/out" 2>"$in_dir/err" || in_rc=$?
         in_out=$(cat "$in_dir/out")
         in_err=$(cat "$in_dir/err")
         [[ $in_rc -eq 0 ]] || fail "'$line' exit $in_rc (stderr: $in_err)"
+        [[ -z $in_err ]] || fail "'$line' stderr: $in_err"
         [[ $in_out == *'install: done - '* || $in_out == *'install: nothing changed - '* ]] || fail "'$line' stdout: $in_out"
         if [[ $line == *--version* ]]; then ver=1
         elif [[ $line == *'--scope project'* ]]; then proj=1
@@ -1830,14 +1831,15 @@ scenario_lines() {
             : >"$STUB_DIR/add-fail"
             in_run ;;
         # the host command half: the lines the pages quote in prose
-        cli-noclaude) in_mode=''; in_release v1.0.14; in_hide claude; in_run ;;
-        cli-noclaude-rerun) in_mode=''; in_release v1.0.14; in_hide claude; in_run; in_run ;;
-        cli-all-rerun) in_mode=''; in_release v1.0.14; in_run; in_run ;;
-        cli-all-fresh) in_mode=''; in_release v1.0.14; in_run ;;
-        cli-missing-tools) in_mode=''; in_release v1.0.14; in_hide jq; in_run ;;
-        cli-git-home) in_mode=''; in_release v1.0.14; mkdir -p "$in_dir/home/codeo/.git"; in_run --cli-only ;;
-        cli-nosums) in_mode=''; in_release v1.0.14 --no-sums; in_run --cli-only ;;
-        cli-old-release) in_mode=''; in_release v1.0.14 --omit .devcontainer/codeo-serve.sh --no-sums; in_run --cli-only ;;
+        cli-noclaude) in_mode=''; in_release v1.3.0; in_hide claude; in_run ;;
+        cli-noclaude-rerun) in_mode=''; in_release v1.3.0; in_hide claude; in_run; in_run ;;
+        cli-all-rerun) in_mode=''; in_release v1.3.0; in_run; in_run ;;
+        cli-all-fresh) in_mode=''; in_release v1.3.0; in_run ;;
+        cli-missing-tools) in_mode=''; in_release v1.3.0; in_hide jq; in_run ;;
+        cli-git-home) in_mode=''; in_release v1.3.0; mkdir -p "$in_dir/home/codeo/.git"; in_run --cli-only ;;
+        cli-nosums) in_mode=''; in_release v1.3.0 --no-sums; in_run --cli-only ;;
+        cli-missing-curl) in_mode=''; in_release v1.3.0; in_hide curl; in_run ;;
+        cli-old-release) in_mode=''; in_release v1.3.0 --omit .devcontainer/codeo-serve.sh --no-sums; in_run --cli-only ;;
         *) fail "unknown scenario $n" ;;
     esac
     { printf '%s\n' "$in_out"; printf '%s\n' "$in_err"; } | grep -E '^install: ' | sed "s#$in_dir/home#/home/you#g" || true
@@ -1861,7 +1863,7 @@ t_readme_install_blocks_match_the_script() {
         # the host command transcript of a plain run on a host without claude
         cli-noclaude)
     local -a fail_names=(replace-add-fails replace-add-fails-with-drops project-replace-user-install-fails project-replace-project-install-fails)
-    local -a cli_names=(cli-all-fresh cli-noclaude cli-noclaude-rerun cli-all-rerun cli-missing-tools cli-git-home cli-nosums cli-old-release)
+    local -a cli_names=(cli-all-fresh cli-noclaude cli-noclaude-rerun cli-all-rerun cli-missing-tools cli-git-home cli-nosums cli-missing-curl cli-old-release)
     local -a got_blocks=()
     for s in "${cli_names[@]}"; do
         all+="$(scenario_lines "$s")"$'\n'
@@ -1908,7 +1910,7 @@ t_readme_install_blocks_match_the_script() {
 # hint, the shell hint and the summary.
 t_installing_transcript_lists_files_in_install_order() {
     in_setup doc_order; in_mode=''
-    in_release v1.0.14
+    in_release v1.3.0
     in_hide claude
     in_run
     [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"

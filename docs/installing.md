@@ -45,7 +45,7 @@ flowchart TD
 A plain run prints the release, then (on a host without `claude`) one note that the plugins were skipped, then one line for each host command file it writes, in install order. When `~/.local/bin` is not on `PATH` it prints two lines that say how to add it, and when it wrote the man page or a completion it prints one line pointing at the shell setup; its summary joins to the plugin summary. On a host without `claude`:
 
 ```
-install: release v1.0.14
+install: release v1.3.0
 install: host Claude plugins skipped: claude is not installed (the containers install their own)
 install: wrote /home/you/.local/bin/codeo
 install: wrote /home/you/codeo/codeo-container.sh
@@ -60,10 +60,10 @@ install: wrote /home/you/.local/share/zsh/site-functions/_codeo
 install: ~/.local/bin is not on your PATH; add this line to your shell profile:
 install: export PATH="$HOME/.local/bin:$PATH"
 install: for man codeo and tab completion, set your shell up once: see https://github.com/kbajpai/codeo/blob/main/docs/quickstart.md#3-install-the-codeo-command
-install: done - codeo command v1.0.14
+install: done - codeo command v1.3.0
 ```
 
-Run it again at the same release and it exits 0 and no file's modification time moves. It prints the release line, the skip note (without `claude`), the two `PATH` lines while `~/.local/bin` is still not on `PATH`, and then `install: nothing changed - codeo command v1.0.14` (with the plugins, `install: nothing changed - codeo command v1.0.14, codeo v1.0.14, user scope, superpowers 7.0.2`).
+Run it again at the same release and it exits 0 and no file's modification time moves. It prints the release line, the skip note (without `claude`), the two `PATH` lines while `~/.local/bin` is still not on `PATH`, and then `install: nothing changed - codeo command v1.3.0` (with the plugins, `install: nothing changed - codeo command v1.3.0, codeo v1.3.0, user scope, superpowers 7.0.2`).
 
 The transcripts on this page show a release that publishes every file. A release that lacks `codeo-serve.sh`, `codeo-pool.sh` or `codeo.1` and does not list it in its `SHA256SUMS` prints `install: <file> is not in <tag>; skipped` for each one it lacks and installs the rest, and a release that publishes no `SHA256SUMS` prints the note described below.
 
