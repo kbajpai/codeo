@@ -254,8 +254,8 @@ wt_setup() {
     BASE_SHA=$(git rev-parse "refs/codeo-gate/base^{commit}") || exit "$EX_INFRA"
     main_wt=$gate_state/main-${BASE_SHA:0:12}
     trial_wt=$gate_state/trial-$pr
-    git worktree add -q --detach "$main_wt" "$BASE_SHA" > /dev/null 2>&1 &&
-        git worktree add -q --detach "$trial_wt" "$BASE_SHA" > /dev/null 2>&1 || {
+    git worktree add -q --detach "$main_wt" "$BASE_SHA" > /dev/null 2>&1 9>&- &&
+        git worktree add -q --detach "$trial_wt" "$BASE_SHA" > /dev/null 2>&1 9>&- || {
         echo "codeo gate: cannot create the temporary worktrees under $gate_state" >&2
         exit "$EX_INFRA"
     }
@@ -263,13 +263,19 @@ wt_setup() {
 
 # trial_merge <pr>: merges PR_HEAD into trial_wt; sets TRIAL_SHA. A conflict is aborted and reported (exit 1).
 trial_merge() {
-    local pr=$1 files
-    if ! GIT_AUTHOR_NAME=codeo-gate GIT_AUTHOR_EMAIL=gate@codeo.invalid GIT_COMMITTER_NAME=codeo-gate \
-        GIT_COMMITTER_EMAIL=gate@codeo.invalid git -C "$trial_wt" -c user.name=codeo-gate -c user.email=gate@codeo.invalid -c core.hooksPath=/dev/null \
-        merge -q --no-ff --no-edit -m "codeo gate: trial merge of PR #$pr" "$PR_HEAD" > /dev/null 2>&1; then
+    local pr=$1 files mout
+    if ! mout=$(GIT_AUTHOR_NAME=codeo-gate GIT_AUTHOR_EMAIL=gate@codeo.invalid GIT_COMMITTER_NAME=codeo-gate \
+        GIT_COMMITTER_EMAIL=gate@codeo.invalid git -C "$trial_wt" -c user.name=codeo-gate \
+        -c user.email=gate@codeo.invalid -c core.hooksPath=/dev/null -c commit.gpgsign=false \
+        -c merge.verifySignatures=false \
+        merge -q --no-ff --no-edit -m "codeo gate: trial merge of PR #$pr" "$PR_HEAD" 2>&1 9>&-); then
         files=$(git -C "$trial_wt" diff --name-only --diff-filter=U 2> /dev/null | tr '\n' ' ')
-        git -C "$trial_wt" merge --abort > /dev/null 2>&1 || true
-        FAIL_TEXT="the trial merge with $PR_BASE_REF conflicts in: ${files:-(unknown)}"
+        git -C "$trial_wt" merge --abort > /dev/null 2>&1 9>&- || true
+        if [[ -z ${files// /} ]]; then
+            echo "codeo gate: trial merge failed: $(head -n 1 <<< "$mout")" >&2
+            exit "$EX_INFRA"
+        fi
+        FAIL_TEXT="the trial merge with $PR_BASE_REF conflicts in: $files"
         gate_fail conflict -
         return "$EX_FAIL"
     fi

@@ -221,8 +221,29 @@ assert_clean() {
     assert_eq "$label: no dirs" "" "$(find "$(state_dir)" -maxdepth 1 \( -name 'main-*' -o -name 'trial-*' \))"
 }
 
+# Puts a git wrapper first on PATH: it logs "worktree add" calls to $stubs/git-wt.log and, when FAKE_MERGE_FAIL
+# is set, fails any merge with a non-conflict error.
+install_git_wrapper() {
+    local real
+    real=$(PATH="$scratch/mirror" command -v git)
+    cat >"$stubs/git" <<WRAP
+#!/usr/bin/env bash
+for a in "\$@"; do
+    [[ \$a == worktree ]] && w=1
+    [[ \$a == add && -n \${w:-} ]] && echo "\$*" >>"$stubs/git-wt.log"
+    if [[ \$a == merge && -n \${FAKE_MERGE_FAIL:-} ]]; then
+        echo "fatal: forced merge failure" >&2
+        exit 128
+    fi
+done
+exec "$real" "\$@"
+WRAP
+    chmod +x "$stubs/git"
+}
+
 t_refused_prs_exit_2() {
     gate_setup '{"mode":"local"}'
+    install_git_wrapper
     local spec n=10 label filter
     for spec in 'closed|.state="CLOSED"' 'draft|.isDraft=true' 'wrong base|.baseRefName="dev"' \
         'fork|.isCrossRepository=true'; do
@@ -234,6 +255,7 @@ t_refused_prs_exit_2() {
         gate_run run "$n" --dry-run
         assert_eq "$label rc" 2 "$rc"
         assert_contains "$label refused" "codeo gate: refused" "$err"
+        assert_eq "$label: no worktree was made" "" "$(cat "$stubs/git-wt.log" 2>/dev/null)"
     done
     n=$((n + 1))
     gate_pr "$n"
@@ -241,9 +263,11 @@ t_refused_prs_exit_2() {
     gate_run run "$n" --dry-run
     assert_eq "read permission rc" 2 "$rc"
     assert_contains "read permission named" '"read"' "$err"
+    assert_eq "read permission: no worktree was made" "" "$(cat "$stubs/git-wt.log" 2>/dev/null)"
     gh_perm dev triage
     gate_run run "$n"
     assert_eq "triage rc" 2 "$rc"
+    assert_eq "triage: no worktree was made" "" "$(cat "$stubs/git-wt.log" 2>/dev/null)"
     assert_eq "no gh write" "" "$(gh_writes)"
     assert_clean "refused"
 }
@@ -367,9 +391,28 @@ t_stale_worktrees_of_a_crashed_run_are_swept() {
     git -C "$work" worktree add -q --detach "$st/trial-3" main
     git -C "$work" worktree add -q --detach "$st/main-deadbeef" main
     git -C "$work" update-ref refs/codeo-gate/pr-3 main
-    gate_run run 7 --dry-run
+    # shellcheck disable=SC2016  # the body is evaluated later, inside the run
+    run_with_gates 'git worktree list; echo "refs: $(git for-each-ref --format="%(refname)" refs/codeo-gate | tr "\n" " ")"' 7 --dry-run
     assert_eq "rc" 0 "$rc"
+    assert_lacks "stale trial-3 swept before the run" "trial-3" "$out"
+    assert_lacks "stale main-deadbeef swept before the run" "main-deadbeef" "$out"
+    assert_lacks "stale ref swept before the run" "pr-3" "$out"
+    assert_contains "current trial-7 present" "trial-7" "$out"
+    assert_contains "current main worktree present" "$st/main-" "$out"
+    assert_eq "exactly three worktrees inside the run" 3 "$(grep -c 'detached HEAD\|\[main\]' <<<"$out")"
     assert_clean "after sweep"
+}
+
+t_non_conflict_merge_failure_is_infra_4() {
+    gate_setup '{"mode":"local"}'
+    install_git_wrapper
+    gate_pr 7
+    FAKE_MERGE_FAIL=1 gate_run run 7 --dry-run
+    assert_eq "rc" 4 "$rc"
+    assert_contains "message" "codeo gate: trial merge failed: fatal: forced merge failure" "$err"
+    assert_lacks "not called a conflict" "conflict" "$err"
+    assert_eq "no gh write" "" "$(gh_writes)"
+    assert_clean "merge failure"
 }
 
 cases=(
@@ -393,6 +436,7 @@ cases=(
     t_dry_run_builds_the_trial_merge_and_cleans_up
     t_term_mid_run_cleans_up
     t_stale_worktrees_of_a_crashed_run_are_swept
+    t_non_conflict_merge_failure_is_infra_4
 )
 for c in "${cases[@]}"; do
     case_desc=$c
