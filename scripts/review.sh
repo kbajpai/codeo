@@ -23,7 +23,7 @@
 #                               the cross-cutting pr point: stages diff.patch, files.txt and, above the cap,
 #                               diffstat.txt from `git diff <base>...HEAD` (<base> defaults to origin/<baseBranch>),
 #                               always gets the repository copy like map, never reads mapRepos, and, once agy is installed and
-#                               the settings are valid, exits 0 with no call when nothing changed; its files are optional
+#                               the settings are valid, exits 0 with no call when nothing is left to review; its files are optional
 #
 # Settings come from .codeo/config.json under review.agy: command (default agy), model and effort
 # (default empty: agy's own), timeout (seconds, a positive integer, default 600) and repoContext
@@ -585,11 +585,12 @@ stage_pr() {
     fi
     plans=$(plans_dir_at "$top")
     local -a spec=(-- . ':(exclude).codeo' ":(exclude)$plans")
-    local -a opts=(--no-ext-diff --no-textconv --no-color)
+    local -a opts=(--no-ext-diff --no-textconv --no-color --submodule=short)
     # The repository copy drops a path with a .codeo component, a dossier's name or a dossier header line; the
-    # diff leaves out the same paths, judged on the blob at the merge-base and at HEAD. Whatever cannot be
-    # checked is left out.
-    local mb path rev blob="$dir.blob" list="$dir.paths" drop
+    # diff leaves out the same paths, judged on the blob at the merge-base and at HEAD. The copy keeps only regular
+    # files, so a submodule, a symbolic link or a directory at either side is left out, and so is whatever cannot be
+    # checked.
+    local mb path rev blob="$dir.blob" list="$dir.paths" drop entry mode
     mb=$(git -C "$top" merge-base "$base" HEAD) || { echo "codeo: cannot diff against $base" >&2; exit 1; }
     git -C "$top" diff --name-only -z --no-renames "$base...HEAD" "${spec[@]}" > "$list" 2> /dev/null \
         || { echo "codeo: cannot diff against $base" >&2; exit 1; }
@@ -599,8 +600,11 @@ stage_pr() {
         [[ "$dossier_names" != *" ${path##*/} "* ]] || drop=yes
         if [[ "$drop" == no ]]; then
             for rev in "$mb" HEAD; do
-                git -C "$top" cat-file -e "$rev:$path" 2> /dev/null || continue
-                if ! git -C "$top" show "$rev:$path" > "$blob" 2> /dev/null || has_header "$blob"; then
+                entry=$(git -C "$top" -c core.quotepath=off ls-tree -z "$rev" -- "$path" 2> /dev/null | tr '\0' '\n') || entry=x
+                [[ -n "$entry" ]] || continue
+                mode=${entry%% *}
+                if [[ "$mode" != 100644 && "$mode" != 100755 ]] \
+                    || ! git -C "$top" show "$rev:$path" > "$blob" 2> /dev/null || has_header "$blob"; then
                     drop=yes
                     break
                 fi
@@ -615,7 +619,7 @@ stage_pr() {
     pr_diff_full=$(wc -c < "$dir/diff.patch" | tr -d ' ')
     pr_diff_cut=no
     if [[ "$pr_diff_full" -gt "$cap" ]]; then
-        git -C "$top" diff "${opts[@]}" --stat=1000,900 "$base...HEAD" "${spec[@]}" > "$dir/diffstat.txt" 2> /dev/null \
+        git -C "$top" diff "${opts[@]}" --no-renames --stat=1000,900 "$base...HEAD" "${spec[@]}" > "$dir/diffstat.txt" 2> /dev/null \
             || { echo "codeo: cannot diff against $base" >&2; exit 1; }
         head -c "$cap" "$dir/diff.patch" > "$dir/diff.patch.cut"
         remain=$((pr_diff_full - cap))
@@ -891,12 +895,12 @@ run() {
     done
     # Every refusal above ran first, so an empty diff never hides a refused input.
     if [[ "$point" == pr && ! -s "$scratch/input/files.txt" ]]; then
-        local note="no changes between $pr_base_used and HEAD"
+        local note="no reviewable changes between $pr_base_used and HEAD"
         if [[ "$mode" == manifest ]]; then
             echo "review: nothing to send to agy (pr): $note"
         else
             echo "review: nothing to send to agy (pr): $note" >&2
-            jq -n --arg s "No changes between $pr_base_used and HEAD; agy was not called." '{summary: $s, findings: []}'
+            jq -n --arg s "No reviewable changes between $pr_base_used and HEAD; agy was not called." '{summary: $s, findings: []}'
         fi
         return 0
     fi

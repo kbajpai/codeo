@@ -212,7 +212,7 @@ pr_defaults_to_origin_baseBranch_and_honours_base() {
     sha=$(git -C "$repo" rev-parse HEAD)
     pr_go "$repo" manifest pr --base "$sha"
     assert_eq base-exit 0 "$rc"
-    assert_eq base-empty yes "$(has "$out" "no changes between $sha and HEAD")"
+    assert_eq base-empty yes "$(has "$out" "no reviewable changes between $sha and HEAD")"
 }
 
 pr_diff_leaves_out_dossiers_and_plans() {
@@ -398,8 +398,102 @@ pr_diffstat_keeps_full_paths() {
     assert_eq no-ellipsis no "$(has "$(cat "$d/input/diffstat.txt")" "...")"
 }
 
+# staged_of <dir>: the staged diff and file list of a stubbed run, as one string.
+staged_of() { cat "$1/input/diff.patch" "$1/input/files.txt"; }
+
+pr_diff_leaves_out_a_changed_submodule() {
+    local repo sub d="$scratch/stage-sm" staged
+    sub=$(mktemp -d -p "$scratch")
+    git -C "$sub" -c init.defaultBranch=main init -q
+    mkdir -p "$sub/.codeo/1"
+    echo "SECRET one" > "$sub/.codeo/1/notes.txt"
+    commit_in "$sub" one
+    repo=$(pr_repo)
+    git -C "$repo" -c protocol.file.allow=always submodule add -q "$sub" sm > /dev/null 2>&1
+    commit_in "$repo" addsm
+    git -C "$repo" update-ref refs/remotes/origin/main HEAD
+    echo "SECRET two" > "$sub/.codeo/1/notes.txt"
+    commit_in "$sub" two
+    git -C "$repo/sm" -c protocol.file.allow=always pull -q > /dev/null 2>&1
+    echo ordinary >> "$repo/a.txt"
+    commit_in "$repo" bump
+    git -C "$repo" config diff.submodule diff
+    assert_eq premise yes "$(has "$(git -C "$repo" diff origin/main...HEAD)" SECRET)"
+    fake_agy "$repo" "$d"
+    rc=0
+    (cd "$repo" && bash "$script" run pr > /dev/null 2>&1) || rc=$?
+    assert_eq exit 0 "$rc"
+    staged=$(staged_of "$d")
+    assert_eq no-secret no "$(has "$staged" SECRET)"
+    assert_eq no-sm-codeo no "$(has "$staged" sm/.codeo)"
+    assert_eq no-gitlink no "$(has "$(cat "$d/input/files.txt")" sm)"
+    assert_eq ordinary yes "$(has "$staged" a.txt)"
+}
+
+pr_diff_leaves_out_a_symlink() {
+    local repo d="$scratch/stage-lnk" staged
+    repo=$(pr_repo)
+    ln -s .codeo/1/qc.md "$repo/lnk"
+    echo visible > "$repo/ordinary.txt"
+    commit_in "$repo" work
+    fake_agy "$repo" "$d"
+    rc=0
+    (cd "$repo" && bash "$script" run pr > /dev/null 2>&1) || rc=$?
+    assert_eq exit 0 "$rc"
+    staged=$(staged_of "$d")
+    assert_eq no-link no "$(has "$staged" lnk)"
+    assert_eq no-target no "$(has "$staged" qc.md)"
+    assert_eq ordinary yes "$(has "$staged" ordinary.txt)"
+}
+
+pr_diff_handles_odd_path_names() {
+    local repo d="$scratch/stage-odd" staged
+    repo=$(pr_repo)
+    echo v > "$repo/a b.txt"
+    echo v > "$repo/-dash.txt"
+    echo v > "$repo/g[1]*.txt"
+    printf 'x\n# Issue #5 — qc\nSECRET odd\n' > "$repo/-hdr [1].md"
+    commit_in "$repo" work
+    fake_agy "$repo" "$d"
+    (cd "$repo" && bash "$script" run pr > /dev/null 2>&1) || true
+    staged=$(staged_of "$d")
+    assert_eq space yes "$(has "$staged" "a b.txt")"
+    assert_eq dash yes "$(has "$staged" "-dash.txt")"
+    assert_eq glob yes "$(has "$staged" 'g[1]*.txt')"
+    assert_eq odd-header no "$(has "$staged" SECRET)"
+}
+
+pr_diffstat_shows_a_rename_in_full() {
+    local repo d="$scratch/stage-ren" dir stat
+    repo=$(pr_repo)
+    dir=$(printf 'a%.0s' $(seq 35))/$(printf 'b%.0s' $(seq 35))
+    mkdir -p "$repo/$dir"
+    seq 1 200 > "$repo/$dir/f.txt"
+    commit_in "$repo" ctx
+    git -C "$repo" update-ref refs/remotes/origin/main HEAD
+    git -C "$repo" mv "$dir/f.txt" "$dir/g.txt"
+    echo 201 >> "$repo/$dir/g.txt"
+    commit_in "$repo" rename
+    fake_agy "$repo" "$d"
+    (cd "$repo" && CODEO_REVIEW_PR_DIFF_MAX=100 bash "$script" run pr > /dev/null 2>&1) || true
+    stat=$(cat "$d/input/diffstat.txt")
+    assert_eq old-path yes "$(has "$stat" "$dir/f.txt")"
+    assert_eq new-path yes "$(has "$stat" "$dir/g.txt")"
+    assert_eq no-brace no "$(has "$stat" "{")"
+    assert_eq no-arrow no "$(has "$stat" "=>")"
+}
+
+pr_bad_base_is_reported_before_the_extra_inputs() {
+    local repo
+    repo=$(pr_repo)
+    printf '# Issue #5 — qc\n' > "$scratch/hdr3.md"
+    pr_go "$repo" run pr --base nope "$scratch/hdr3.md"
+    assert_eq exit 1 "$rc"
+    assert_eq text "codeo: cannot diff against nope" "$err"
+}
+
 pr_empty_diff_is_exit_0_and_calls_nothing() {
-    local repo note="review: nothing to send to agy (pr): no changes between origin/main and HEAD"
+    local repo note="review: nothing to send to agy (pr): no reviewable changes between origin/main and HEAD"
     repo=$(pr_repo)
     pr_go "$repo" manifest pr
     assert_eq m-exit 0 "$rc"
@@ -414,7 +508,7 @@ pr_empty_diff_is_exit_0_and_calls_nothing() {
     pr_go "$repo" run pr
     assert_eq r-exit 0 "$rc"
     assert_eq r-err "$note" "$err"
-    assert_eq r-summary "No changes between origin/main and HEAD; agy was not called." "$(jq -r .summary <<< "$out")"
+    assert_eq r-summary "No reviewable changes between origin/main and HEAD; agy was not called." "$(jq -r .summary <<< "$out")"
     assert_eq r-findings 0 "$(jq '.findings | length' <<< "$out")"
     assert_eq r-no-agy "" "$(cat "$plog")"
     assert_eq r-no-record 0 "$(find "$HOME" "$repo" -name 'agy-runs.jsonl' | wc -l | tr -d ' ')"
@@ -612,6 +706,8 @@ for c in pr_prompt_states_the_four_lenses pr_needs_no_file other_points_still_ne
     pr_diff_leaves_out_dossiers_and_plans pr_ignores_an_external_diff_driver pr_unresolved_base_is_exit_1 \
     pr_cuts_a_large_diff pr_leaves_a_header_file_out_of_the_diff pr_refuses_a_dossier_header_in_an_extra_input \
     pr_diff_leaves_out_dossier_shaped_paths pr_diffstat_keeps_full_paths pr_base_needs_a_ref_not_empty pr_empty_diff_is_exit_0_and_calls_nothing \
+    pr_diff_leaves_out_a_changed_submodule pr_diff_leaves_out_a_symlink pr_diff_handles_odd_path_names \
+    pr_diffstat_shows_a_rename_in_full pr_bad_base_is_reported_before_the_extra_inputs \
     pr_empty_diff_still_refuses_a_bad_input pr_always_sends_the_repository_copy pr_ignores_mapRepos \
     pr_run_returns_the_findings_and_records_the_run pr_keeps_the_agy_flags pr_strips_the_environment pr_names_the_six_failures \
     pr_scratch_is_removed; do
