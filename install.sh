@@ -177,9 +177,11 @@ else
     bash_minor=${BASH_VERSINFO[1]}
 fi
 missing=""
+cli_blocked=0
 if [ "$bash_major" -lt 4 ] || { [ "$bash_major" -eq 4 ] && [ "$bash_minor" -lt 3 ]; }; then
     missing="${missing}install: bash 4.3 or later is required (found ${bash_major}.${bash_minor})
 "
+    cli_blocked=1
 fi
 # The default mode installs the plugins only when claude is on PATH; then it needs jq, git and gh as well.
 skip_note=0
@@ -191,13 +193,27 @@ if [ "$want_plugins" = 1 ]; then
     command -v jq >/dev/null 2>&1 || missing="${missing}install: jq is not installed
 "
 fi
-command -v git >/dev/null 2>&1 || missing="${missing}install: git is not installed
+if ! command -v git >/dev/null 2>&1; then
+    missing="${missing}install: git is not installed
 "
+    [ "$want_cli" != 1 ] || cli_blocked=1
+fi
 if [ "$want_cli" = 1 ]; then
     # The CLI half needs git, curl and cmp (a hash tool is checked once the sums are known); never jq, gh or claude.
-    command -v curl >/dev/null 2>&1 || missing="${missing}install: curl is not installed
+    command -v curl >/dev/null 2>&1 || {
+        missing="${missing}install: curl is not installed
 "
-    command -v cmp >/dev/null 2>&1 || missing="${missing}install: cmp is not installed
+        cli_blocked=1
+    }
+    command -v cmp >/dev/null 2>&1 || {
+        missing="${missing}install: cmp is not installed
+"
+        cli_blocked=1
+    }
+fi
+# A default-mode run without claude skips the plugins; --scope project has nothing to install then.
+if [ "$skip_note" = 1 ] && [ "$scope" = project ]; then
+    missing="${missing}install: --scope project needs claude (Claude Code), which is not installed
 "
 fi
 if [ "$want_plugins" = 1 ]; then
@@ -208,14 +224,14 @@ if [ "$want_plugins" = 1 ]; then
 fi
 if [ -n "$missing" ]; then
     printf '%s' "$missing" >&2
-    if [ "$mode" = all ]; then
+    if [ "$mode" = all ] && [ "$cli_blocked" = 0 ]; then
         echo "install: nothing was installed. Install the tools above with your system's package manager, or run install.sh --cli-only to install the codeo command alone." >&2
     else
         echo "install: nothing was installed. Install the tools above with your system's package manager, then run this again." >&2
     fi
     exit 1
 fi
-unset bash_major bash_minor missing
+unset bash_major bash_minor missing cli_blocked
 set -euo pipefail
 
 # say <text>: one line on stdout.

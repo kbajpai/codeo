@@ -2641,7 +2641,7 @@ t_default_without_claude_needs_neither_jq_nor_gh() {
 }
 
 t_default_with_claude_missing_a_tool_stops() {
-    local hide t
+    local hide t want_closing
     for hide in "jq" "gh" "git" "jq gh"; do
         in_setup "def_missing_${hide// /_}"; in_mode=''
         in_release v1.1.1
@@ -2652,11 +2652,44 @@ t_default_with_claude_missing_a_tool_stops() {
         for t in $hide; do
             [[ $in_err == *"install: $t is not installed"* ]] || fail "$hide: $t not named: $in_err"
         done
-        [[ ${in_err##*$'\n'} == "$closing_all" ]] || fail "$hide: closing line: $in_err"
+        want_closing=$closing_all
+        case $hide in *git*) want_closing=$closing ;; esac
+        [[ ${in_err##*$'\n'} == "$want_closing" ]] || fail "$hide: closing line: $in_err"
         [[ ! -e $in_dir/home/.local && ! -e $in_dir/home/codeo ]] || fail "$hide: something was installed"
         [[ ! -s $STUB_DIR/calls ]] || fail "$hide: claude was called"
         [[ ! -s $STUB_DIR/curl-calls ]] || fail "$hide: curl was called"
     done
+}
+
+t_default_missing_curl_does_not_advise_cli_only() {
+    in_setup def_nocurl; in_mode=''
+    in_release v1.1.1
+    in_hide claude curl
+    in_run
+    [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1"
+    [[ $in_err == *'install: curl is not installed'* ]] || fail "curl not named: $in_err"
+    [[ ${in_err##*$'\n'} == "$closing" ]] || fail "closing line: $in_err"
+    [[ $in_err != *--cli-only* ]] || fail "--cli-only advised: $in_err"
+}
+
+t_default_scope_project_without_claude_is_refused() {
+    in_setup def_proj_noclaude; in_mode=''
+    in_release v1.1.1
+    in_hide claude
+    in_run --scope project
+    [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1"
+    [[ $in_err == *'install: --scope project needs claude (Claude Code), which is not installed'* ]] || fail "message: $in_err"
+    [[ ! -e $in_dir/home/.local ]] || fail "~/.local created"
+    [[ ! -s $STUB_DIR/curl-calls ]] || fail "curl was called"
+}
+
+t_default_scope_user_without_claude_still_installs() {
+    in_setup def_user_noclaude; in_mode=''
+    in_release v1.1.1
+    in_hide claude
+    in_run --scope user
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ -x $in_dir/home/.local/bin/codeo ]] || fail "codeo not installed"
 }
 
 t_git_missing_stops_in_every_mode() {
@@ -3195,6 +3228,9 @@ cases=(
     t_default_without_claude_skips_plugins
     t_default_without_claude_needs_neither_jq_nor_gh
     t_default_with_claude_missing_a_tool_stops
+    t_default_missing_curl_does_not_advise_cli_only
+    t_default_scope_project_without_claude_is_refused
+    t_default_scope_user_without_claude_still_installs
     t_git_missing_stops_in_every_mode
     t_cli_only_needs_curl_and_git
     t_private_cli_install_authenticated
