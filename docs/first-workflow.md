@@ -115,7 +115,7 @@ Details: [docs/skills.md#close](skills.md#close).
 2. <the action after it>
 ```
 
-Above that block, the five steps that keep a clock (`/codeo:init`, `/codeo:plan`, `/codeo:implement`, `/codeo:qc` and `/codeo:close`) print a compact time row for their own run only when `clock.chat` is `step`, and `/codeo:close` prints the workflow summary once ([the clock](clock.md#the-settings)).
+Above that block, the five steps that keep a clock (`/codeo:init`, `/codeo:plan`, `/codeo:implement`, `/codeo:qc` and `/codeo:close`) print a compact time row for their own run only when `clock.chat` is `step`, and `/codeo:close` prints the workflow summary once, unless `clock.chat` is `off` ([the clock](clock.md#the-settings)).
 
 Run the command in Steps 1. A step that was interrupted can be run again: it works out where the workflow stands from its dossier and from GitHub, and carries on. If it does not, see [Troubleshooting](troubleshooting.md#troubleshooting).
 

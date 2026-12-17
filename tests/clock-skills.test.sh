@@ -147,9 +147,9 @@ done
 # Every stop that writes a Log line is clocked, and each skill says so in its table step.
 grep -qF 'question stop, overlap stop and step-9 stop write the Log line as at step 11' "$root/skills/qc/SKILL.md" || fail "qc: its clocked stops are not named"
 grep -qF 'question stop and overlap stop write the Log line as at step 6' "$root/skills/close/SKILL.md" || fail "close: its clocked stops are not named"
-grep -qF "Its question stop (step 4, or step 8's shell question) writes the Log line as at step 10 sub-step 4, with the time part, and prints the tables" "$root/skills/plan/SKILL.md" || fail "plan: its question stop is not said to be clocked"
-grep -qF 'Its question stop writes the Log line as at step 8, with the time part, and prints the tables' "$root/skills/implement/SKILL.md" || fail "implement: its question stop is not said to be clocked"
-grep -qF 'A resume writes its Log line with the time part (step 6, sub-step 3) and prints the tables' "$root/skills/init/SKILL.md" || fail "init: its resume is not said to be clocked"
+grep -qF "Its question stop (step 4, or step 8's shell question) writes the Log line as at step 10 sub-step 4, with the time part, and prints the compact table only when \`clock.chat\` is \`step\`" "$root/skills/plan/SKILL.md" || fail "plan: its question stop is not said to be clocked"
+grep -qF 'Its question stop writes the Log line as at step 8, with the time part, and prints the compact table only when `clock.chat` is `step`' "$root/skills/implement/SKILL.md" || fail "implement: its question stop is not said to be clocked"
+grep -qF 'A resume writes its Log line with the time part (step 6, sub-step 3) and prints the compact table only when `clock.chat` is `step`' "$root/skills/init/SKILL.md" || fail "init: its resume is not said to be clocked"
 # The question stops write the Log line, with the time part, at the stop itself.
 for s in plan implement; do
     f="$root/skills/$s/SKILL.md"
@@ -213,6 +213,23 @@ grep -qF 'the clock tables are printed above its closing block on every exit' "$
 [[ $(grep -cF 'and, only when [`clock.chat`](clock.md#the-settings) is `step`, the compact clock table is printed above its closing block, not written to a file' "$skillsdoc") -eq 4 ]] || fail "docs/skills.md: init, plan, implement and qc bullets do not all say the compact table prints only when clock.chat is step"
 grep -qF 'the compact clock table is printed above its closing block when [`clock.chat`](clock.md#the-settings) is `step`' "$skillsdoc" || fail "docs/skills.md: close bullet does not tie the compact table to clock.chat step"
 grep -qF 'it prints the workflow summary unless `clock.chat` is `off` and posts [the workflow total](clock.md#the-workflow-total) as one comment on the issue unless `clock.comment` is `off`' "$skillsdoc" || fail "docs/skills.md: close bullet does not gate the summary and the post on clock.chat and clock.comment"
+
+# The remaining wording follows clock.chat and clock.comment (#463).
+bench=$(grep -F '4. End the workflow without a merge' "$root/docs/benchmark-issue.md")
+for w in 'only while `clock.comment` is `summary`' '--comment --force'; do
+    grep -qF -- "$w" <<<"$bench" || fail "docs/benchmark-issue.md: step 4 does not hold: $w"
+done
+benchsec=$(grep -F 'is a fixed, throwaway task' "$clockdoc")
+for w in 'only while `clock.comment` is `summary`' '--comment --force'; do
+    grep -qF -- "$w" <<<"$benchsec" || fail "docs/clock.md: the benchmark section does not hold: $w"
+done
+grep -qF 'unless `clock.chat` is `off`' "$root/docs/first-workflow.md" || fail "docs/first-workflow.md: close's summary is not tied to clock.chat off"
+grep -F '| `clock.comment` |' "$root/docs/configuration.md" | grep -qF 'clock.sh: clock.comment must be off or summary' || fail "docs/configuration.md: the clock.comment row does not quote its error"
+for s in init plan implement qc close; do
+    flat=$(tr '\n' ' ' <"$root/skills/$s/SKILL.md" | tr -s ' ')
+    grep -qF 'the compact table' <<<"$flat" && grep -qF 'only when `clock.chat` is `step`' <<<"$flat" || fail "$s: the question-stop sentence does not gate the compact table on clock.chat step"
+    grep -qE 'and (prints|print) the tables\.|the tables are printed \(step' <<<"$flat" && fail "$s: a stop sentence still prints the tables without the gate"
+done
 
 if ((failures)); then
     echo "$failures case(s) failed"
