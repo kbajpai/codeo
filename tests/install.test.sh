@@ -64,7 +64,7 @@ in_sed() {
 
 in_setup() {
     # in_run forwards CODEO_HOME, so one exported in the contributor's shell would send a case's writes to their real helper directory.
-    unset CODEO_HOME GH_TOKEN GITHUB_TOKEN
+    unset CODEO_HOME GH_TOKEN GITHUB_TOKEN GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
     in_dir="$scratch/$1"
     in_mode=--plugin-only
     rm -rf "$in_dir"
@@ -145,6 +145,7 @@ STUB
 #!/usr/bin/env bash
 [[ ! -f "\$STUB_DIR/drain" ]] || cat >/dev/null
 echo "\$*" >>"\$STUB_DIR/git-calls"
+{ echo "--- \$*"; env | grep -E '^(GIT_CONFIG_|GH_TOKEN=)' || true; } >>"\$STUB_DIR/git-env"
 if [[ \${1:-} == ls-remote ]]; then
     [[ ! -f "\$STUB_DIR/ls-fail" ]] || exit "\$(cat "\$STUB_DIR/ls-fail")"
     if [[ " \$* " == *" --exit-code "* ]]; then
@@ -160,6 +161,7 @@ STUB
 set -euo pipefail
 echo "$*" >>"$STUB_DIR/calls"
 echo "$PWD" >>"$STUB_DIR/pwds"
+{ echo "--- $*"; env | grep -E '^(GIT_CONFIG_|GH_TOKEN=)' || true; } >>"$STUB_DIR/claude-env"
 [[ ! -f $STUB_DIR/drain ]] || cat >/dev/null
 list="$STUB_DIR/list.json"
 market="$CLAUDE_CONFIG_DIR/plugins/known_marketplaces.json"
@@ -322,7 +324,7 @@ in_run() {
     in_rc=0
     (cd "${in_cwd:-$in_dir/work}" && env -i PATH="$in_dir/bin${IN_PATH_EXTRA:+:$IN_PATH_EXTRA}" HOME="$in_dir/home" STUB_DIR="$STUB_DIR" \
         CLAUDE_CONFIG_DIR="$CLAUDE_CONFIG_DIR" ${CODEO_TEST_BASH_VERSION:+CODEO_TEST_BASH_VERSION="$CODEO_TEST_BASH_VERSION"} \
-        ${CODEO_HOME:+CODEO_HOME="$CODEO_HOME"} ${GH_TOKEN:+GH_TOKEN="$GH_TOKEN"} ${GITHUB_TOKEN:+GITHUB_TOKEN="$GITHUB_TOKEN"} "$bash_abs" "$script" ${in_mode:+"$in_mode"} "$@") >"$in_dir/out" 2>"$in_dir/err" || in_rc=$?
+        ${CODEO_HOME:+CODEO_HOME="$CODEO_HOME"} ${GH_TOKEN:+GH_TOKEN="$GH_TOKEN"} ${GITHUB_TOKEN:+GITHUB_TOKEN="$GITHUB_TOKEN"} ${GIT_CONFIG_COUNT:+GIT_CONFIG_COUNT="$GIT_CONFIG_COUNT" GIT_CONFIG_KEY_0="$GIT_CONFIG_KEY_0" GIT_CONFIG_VALUE_0="$GIT_CONFIG_VALUE_0"} "$bash_abs" "$script" ${in_mode:+"$in_mode"} "$@") >"$in_dir/out" 2>"$in_dir/err" || in_rc=$?
     in_out=$(cat "$in_dir/out")
     in_err=$(cat "$in_dir/err")
 }
@@ -2521,6 +2523,87 @@ t_private_bad_token_falls_back_public() {
     [[ ! -f $STUB_DIR/curl-stdin ]] || fail "curl got a config on stdin"
 }
 
+# env_of <file> <call-pattern>: the environment lines the stub recorded for its last call matching the pattern.
+env_of() {
+    awk -v pat="$2" '/^--- /{on = ($0 ~ pat); if (on) keep = ""; next} on {keep = keep $0 "\n"} END {printf "%s", keep}' "$STUB_DIR/$1" 2>/dev/null
+}
+
+t_private_git_uses_scoped_helper() {
+    in_setup private_git; in_mode=''
+    in_release v1.1.1
+    GH_TOKEN=$private_tok
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    local e
+    e=$(env_of git-env 'ls-remote')
+    [[ $e == *'GIT_CONFIG_COUNT=2'* ]] || fail "no COUNT 2: $e"
+    [[ $e == *$'GIT_CONFIG_VALUE_0=\n'* || $e == *$'GIT_CONFIG_VALUE_0='  ]] || fail "VALUE_0 not empty: $e"
+    [[ $e == *'GIT_CONFIG_VALUE_1=!gh auth git-credential'* ]] || fail "no gh helper: $e"
+    [[ $e == *"GH_TOKEN=$private_tok"* ]] || fail "GH_TOKEN absent from git's environment"
+    expect_token_absent "git helper"
+}
+
+t_private_git_without_gh_uses_shell_helper() {
+    in_setup private_git_nogh; in_mode=''
+    in_release v1.1.1
+    in_hide gh
+    GITHUB_TOKEN=$private_tok
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    local e
+    e=$(env_of git-env 'ls-remote')
+    [[ $e == *'GIT_CONFIG_COUNT=2'* ]] || fail "no COUNT 2: $e"
+    [[ $e == *'GIT_CONFIG_VALUE_1=!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f'* ]] || fail "no shell helper: $e"
+    [[ $e == *"GH_TOKEN=$private_tok"* ]] || fail "GH_TOKEN absent from git's environment"
+    expect_token_absent "shell helper"
+}
+
+t_private_git_keeps_callers_config() {
+    in_setup private_git_caller; in_mode=''
+    in_release v1.1.1
+    GH_TOKEN=$private_tok GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=Someone
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    local e
+    e=$(env_of git-env 'ls-remote')
+    [[ $e == *'GIT_CONFIG_COUNT=3'* ]] || fail "want COUNT 3: $e"
+    [[ $e == *'GIT_CONFIG_KEY_0=user.name'* && $e == *'GIT_CONFIG_VALUE_0=Someone'* ]] || fail "caller's entry lost: $e"
+    [[ $e == *'GIT_CONFIG_KEY_1=credential.https://github.com.helper'* && $e == *'GIT_CONFIG_KEY_2=credential.https://github.com.helper'* ]] || fail "ours are not 1 and 2: $e"
+    [[ $e == *$'GIT_CONFIG_VALUE_1=\n'* ]] || fail "VALUE_1 not empty: $e"
+}
+
+t_private_marketplace_add_sees_the_helper() {
+    in_setup private_market; in_mode=''
+    in_release v1.1.1
+    GH_TOKEN=$private_tok
+    in_run
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    local e
+    e=$(env_of claude-env '^--- plugin marketplace add kbajpai/codeo@v1.1.1')
+    [[ $e == *'GIT_CONFIG_COUNT=2'* && $e == *'GIT_CONFIG_VALUE_1=!gh auth git-credential'* ]] || fail "claude did not see the helper: $e"
+    [[ $e == *"GH_TOKEN=$private_tok"* ]] || fail "GH_TOKEN absent from claude's environment"
+    expect_token_absent "marketplace add"
+}
+
+t_private_writes_no_gitconfig() {
+    in_setup private_nogitconfig; in_mode=''
+    in_release v1.1.1
+    GH_TOKEN=$private_tok
+    in_run
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ ! -e $in_dir/home/.gitconfig && ! -e $in_dir/home/.config/git ]] || fail "git config was written"
+}
+
+t_public_git_env_untouched() {
+    in_setup public_gitenv; in_mode=''
+    in_release v1.1.1
+    in_run
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ -s $STUB_DIR/git-env && -s $STUB_DIR/claude-env ]] || fail "the stubs recorded nothing"
+    ! grep -q 'GIT_CONFIG_\|GH_TOKEN' "$STUB_DIR/git-env" "$STUB_DIR/claude-env" || fail "auth environment leaked into a public run"
+    grep -q 'ls-remote --tags --refs https://github.com/kbajpai/codeo v\*' "$STUB_DIR/git-calls" || fail "git argv changed: $(cat "$STUB_DIR/git-calls")"
+}
+
 t_public_run_sends_no_auth() {
     in_setup public_noauth; in_mode=''
     in_release v1.1.1
@@ -2644,6 +2727,12 @@ cases=(
     t_private_sums_404_refuses
     t_private_401_hints_at_the_token
     t_private_bad_token_falls_back_public
+    t_private_git_uses_scoped_helper
+    t_private_git_without_gh_uses_shell_helper
+    t_private_git_keeps_callers_config
+    t_private_marketplace_add_sees_the_helper
+    t_private_writes_no_gitconfig
+    t_public_git_env_untouched
     t_public_run_sends_no_auth
     t_plugin_only_writes_nothing_else
     t_cli_version_matches_plugin_version

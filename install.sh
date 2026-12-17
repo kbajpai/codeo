@@ -327,9 +327,9 @@ remote_git() {
     local t=""
     if command -v timeout >/dev/null 2>&1; then t=timeout; elif command -v gtimeout >/dev/null 2>&1; then t=gtimeout; fi
     if [[ -n $t ]]; then
-        GIT_TERMINAL_PROMPT=0 "$t" 20 git "$@" </dev/null
+        GIT_TERMINAL_PROMPT=0 gh_git_run "$t" 20 git "$@" </dev/null
     else
-        GIT_TERMINAL_PROMPT=0 git "$@" </dev/null
+        GIT_TERMINAL_PROMPT=0 gh_git_run git "$@" </dev/null
     fi
 }
 
@@ -653,10 +653,10 @@ claude_at() {
     local s=$1 top
     shift
     if [[ $s == user ]]; then
-        (cd "$HOME" && claude "$@" </dev/null)
+        (cd "$HOME" && gh_git_run claude "$@" </dev/null)
     else
         top=$(project_root) || die "project scope must run inside the project's git repository"
-        (cd "$top" && claude "$@" </dev/null)
+        (cd "$top" && gh_git_run claude "$@" </dev/null)
     fi
 }
 
