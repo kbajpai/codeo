@@ -175,6 +175,20 @@ t_block_is_bash32_clean() {
     [[ -z $bad ]] || fail "env VAR=value in the block: $bad"
 }
 
+t_block_matches_install_sh() {
+    local f=templates/containers/.devcontainer/codeo other="$scratch/other.sh"
+    while [[ -n $f ]]; do
+        extract_block "$repo/$f" >"$other"
+        [[ -s $other ]] || { fail "$f has no gh-auth block"; break; }
+        # the message prefix is the one line that is per script
+        if ! diff <(grep -v '^gh_msg_prefix=' "$block") <(grep -v '^gh_msg_prefix=' "$other") >"$scratch/diff"; then
+            fail "$f's block differs from install.sh's: $(head -n 5 "$scratch/diff")"
+        fi
+        [[ $(grep -c '^gh_msg_prefix=' "$other") -eq 1 ]] || fail "$f's block should set gh_msg_prefix once"
+        f=""
+    done
+}
+
 cases=(
     t_block_present
     t_token_precedence
@@ -184,6 +198,7 @@ cases=(
     t_git_env_continues_count
     t_git_run_scopes_the_token
     t_block_is_bash32_clean
+    t_block_matches_install_sh
 )
 
 for c in "${cases[@]}"; do

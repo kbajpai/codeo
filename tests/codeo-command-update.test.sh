@@ -582,6 +582,56 @@ t_update_help_scopes_releases_to_codeos_own_repository() {
     [[ "$cm_out" == *"missing or differing completion"* || "$cm_out" == *"Would install"* ]] || fail "no missing-or-differing completion in the help"
 }
 
+t_public_downloads_unchanged() {
+    update_setup "$current"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    local n
+    n=$(grep -c "^curl --connect-timeout 10 --max-time 60 -sSL -o .*SHA256SUMS -w %{http_code} https://raw.githubusercontent.com/kbajpai/codeo/v1.0.14/SHA256SUMS\$" "$cm_dir/calls" || true)
+    [[ "$n" -eq 1 ]] || fail "the SHA256SUMS call changed: $(cat "$cm_dir/calls")"
+    n=$(grep -c "^curl --connect-timeout 10 --max-time 60 -fsSL -o .* https://raw.githubusercontent.com/kbajpai/codeo/v1.0.14/" "$cm_dir/calls" || true)
+    [[ "$n" -eq 8 ]] || fail "want eight public file calls, got $n: $(cat "$cm_dir/calls")"
+    ! grep -q ' -K \|api.github.com' "$cm_dir/calls" || fail "an authenticated call without a token"
+    [[ ! -e "$cm_dir/curl-stdin" ]] || fail "curl was given a config without a token"
+}
+
+t_update_private_fetches_through_the_api() {
+    update_setup "$current"
+    GH_TOKEN=tok_secret123 cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    local f
+    for f in SHA256SUMS .devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo .devcontainer/codeo.1; do
+        grep -q " -K - .* https://api.github.com/repos/kbajpai/codeo/contents/$f?ref=v1.0.14\$" "$cm_dir/calls" || fail "no API fetch of $f: $(cat "$cm_dir/calls")"
+    done
+    ! grep -q 'raw.githubusercontent.com' "$cm_dir/calls" || fail "a raw URL was used with a token"
+    ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "the token leaked into calls, stdout or stderr"
+    grep -q 'Authorization: Bearer tok_secret123' "$cm_dir/curl-stdin" || fail "the config did not reach curl on stdin"
+    grep -q 'new codeo-container.sh' "$cm_home/codeo-container.sh" || fail "container script not replaced"
+}
+
+t_update_private_sums_404_refuses() {
+    update_setup "$current"
+    echo 404 >"$cm_dir/status_SHA256SUMS"
+    local before
+    before=$(update_snapshot)
+    GH_TOKEN=tok_secret123 cm_run update
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
+    [[ "$cm_err" == *"SHA256SUMS"*"404"*"nothing changed"* ]] || fail "stderr: $cm_err"
+    [[ "$(update_snapshot)" == "$before" ]] || fail "something changed"
+    [[ "$(grep -c '^curl ' "$cm_dir/calls")" -eq 1 ]] || fail "files were fetched after the refusal: $(cat "$cm_dir/calls")"
+    ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "the token leaked"
+}
+
+t_update_raw_url_never_gets_the_token() {
+    update_setup "$current"
+    GH_TOKEN=tok_secret123 CODEO_RAW_URL=https://example.test/x/ cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    ! grep -q ' -K \|api.github.com' "$cm_dir/calls" || fail "an authenticated call under CODEO_RAW_URL: $(cat "$cm_dir/calls")"
+    [[ ! -e "$cm_dir/curl-stdin" ]] || fail "curl was given the config under CODEO_RAW_URL"
+    ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "the token leaked"
+    [[ "$cm_err" == *"downloads were not verified"* ]] || fail "no unverified note: $cm_err"
+}
+
 cases=(
     t_update_help_scopes_releases_to_codeos_own_repository
     t_update_hung_fetch_ends_within_the_timeout
@@ -620,6 +670,10 @@ cases=(
     t_update_script_failure_leaves_the_man_page
     t_update_man_note_with_stderr_closed
     t_update_man_page_without_home_is_a_note
+    t_public_downloads_unchanged
+    t_update_private_fetches_through_the_api
+    t_update_private_sums_404_refuses
+    t_update_raw_url_never_gets_the_token
 )
 
 for current in "${cases[@]}"; do

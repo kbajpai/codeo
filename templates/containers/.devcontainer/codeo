@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 108
+# codeo-template: 109
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -22,6 +22,142 @@ fetch_max_time=60
 # fetch_curl <curl args...>: run curl with both timeouts. Every download goes through it.
 fetch_curl() {
     curl --connect-timeout "$fetch_connect_timeout" --max-time "$fetch_max_time" "$@"
+}
+
+# gh-auth:begin
+# GitHub authentication, shared byte for byte by install.sh, templates/containers/.devcontainer/codeo and
+# templates/containers/.devcontainer/codeo-container.sh (tests/gh-auth.test.sh pins the copies). bash 3.2 syntax
+# only. A token is used only when one is held: GH_TOKEN, then GITHUB_TOKEN, then `gh auth token`. It reaches curl
+# only as the stdin of `curl -K -`, and git only through the environment of one subshell; it is never put in an
+# argument list and never printed.
+gh_msg_prefix=codeo:
+gh_tok=""
+gh_tok_loaded=0
+
+# gh_token_ok <value>: succeed when the value is a non-empty run of token characters only, so no quote, space
+# or line break can reach a header or a config line.
+gh_token_ok() {
+    local LC_ALL=C
+    case $1 in
+        "" | *[!A-Za-z0-9_.~+/=-]*) return 1 ;;
+    esac
+    return 0
+}
+
+# gh_token_load: set gh_tok from the first valid source; return 0 when a token is held, 1 when none is. A value
+# that is not a token is skipped with one stderr line naming its source, never the value. Loads once.
+gh_token_load() {
+    local name v t=""
+    if [ "$gh_tok_loaded" -eq 1 ]; then
+        [ -n "$gh_tok" ]
+        return
+    fi
+    gh_tok_loaded=1
+    gh_tok=""
+    for name in GH_TOKEN GITHUB_TOKEN; do
+        v=${!name:-}
+        v=${v#"${v%%[![:space:]]*}"}
+        v=${v%"${v##*[![:space:]]}"}
+        [ -n "$v" ] || continue
+        if gh_token_ok "$v"; then
+            gh_tok=$v
+            return 0
+        fi
+        printf '%s %s is not a valid token and is ignored\n' "$gh_msg_prefix" "$name" >&2
+    done
+    if command -v gh >/dev/null 2>&1; then
+        if command -v timeout >/dev/null 2>&1; then t=timeout; elif command -v gtimeout >/dev/null 2>&1; then t=gtimeout; fi
+        if [ -n "$t" ]; then
+            v=$("$t" 10 gh auth token 2>/dev/null </dev/null) || v=""
+        else
+            v=$(gh auth token 2>/dev/null </dev/null) || v=""
+        fi
+        v=${v#"${v%%[![:space:]]*}"}
+        v=${v%"${v##*[![:space:]]}"}
+        if [ -n "$v" ]; then
+            if gh_token_ok "$v"; then
+                gh_tok=$v
+                return 0
+            fi
+            printf '%s gh auth token gave an invalid token and it is ignored\n' "$gh_msg_prefix" >&2
+        fi
+    fi
+    return 1
+}
+
+# gh_curl_config: the `curl -K -` config that authenticates a GitHub API request for the raw file body.
+gh_curl_config() {
+    printf 'header = "Authorization: Bearer %s"\n' "$gh_tok"
+    printf 'header = "Accept: application/vnd.github.raw"\n'
+    printf 'header = "X-GitHub-Api-Version: 2022-11-28"\n'
+}
+
+# gh_git_env <kind> [<first-index>]: NAME=VALUE lines that make git use a credential helper for github.com only,
+# after an empty value that stops any helper the caller configured. kind gh runs `gh auth git-credential`; kind
+# token answers from $GH_TOKEN. The first index defaults to $GIT_CONFIG_COUNT, so entries the caller set survive.
+gh_git_env() {
+    local kind=$1 i=${2:-${GIT_CONFIG_COUNT:-0}} key=credential.https://github.com.helper helper
+    case $i in "" | *[!0-9]*) i=0 ;; esac
+    case $kind in
+        gh) helper='!gh auth git-credential' ;;
+        token) helper='!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f' ;;
+        *) return 1 ;;
+    esac
+    printf 'GIT_CONFIG_KEY_%s=%s\n' "$i" "$key"
+    printf 'GIT_CONFIG_VALUE_%s=\n' "$i"
+    printf 'GIT_CONFIG_KEY_%s=%s\n' "$((i + 1))" "$key"
+    printf 'GIT_CONFIG_VALUE_%s=%s\n' "$((i + 1))" "$helper"
+    printf 'GIT_CONFIG_COUNT=%s\n' "$((i + 2))"
+}
+
+# gh_git_run <cmd> [args...]: run the command as it is when no token is held; otherwise in a subshell whose
+# environment carries GH_TOKEN and the credential helper entries, so nothing outlives the command.
+gh_git_run() {
+    local line kind
+    if [ -z "$gh_tok" ]; then
+        "$@"
+        return
+    fi
+    kind=token
+    if command -v gh >/dev/null 2>&1; then kind=gh; fi
+    (
+        GH_TOKEN=$gh_tok
+        export GH_TOKEN
+        # shellcheck disable=SC2163  # the line is the NAME=VALUE to export
+        while IFS= read -r line; do export "$line"; done < <(gh_git_env "$kind")
+        "$@"
+    )
+}
+# gh-auth:end
+
+# src_url <ref> <repo-path>: the URL a release file is fetched from. CODEO_RAW_URL names the whole base (trailing
+# slashes dropped); otherwise the Contents API at <ref> when a token is held, else the public raw URL.
+src_url() {
+    local base
+    if [[ -n "${CODEO_RAW_URL:-}" ]]; then
+        base=$CODEO_RAW_URL
+        while [[ "$base" == */ ]]; do base=${base%/}; done
+        printf '%s/%s\n' "$base" "$2"
+    elif [[ -n "$gh_tok" ]]; then
+        printf 'https://api.github.com/repos/@REPO_SLUG@/contents/%s?ref=%s\n' "$2" "$1"
+    else
+        printf 'https://raw.githubusercontent.com/@REPO_SLUG@/%s/%s\n' "$1" "$2"
+    fi
+}
+
+# fetch_src <ref> <repo-path> <curl args...>: fetch_curl with the URL of <repo-path> at <ref> as its last
+# argument. With a token held (and no CODEO_RAW_URL, whose host never gets one) the request goes to the Contents
+# API with the config from gh_curl_config on curl's stdin (-K -), so the token is in no argument list.
+fetch_src() {
+    local ref=$1 path=$2 url
+    shift 2
+    [[ -n "${CODEO_RAW_URL:-}" ]] || gh_token_load || true
+    url=$(src_url "$ref" "$path")
+    if [[ -n "$gh_tok" && -z "${CODEO_RAW_URL:-}" ]]; then
+        fetch_curl -K - "$@" "$url" < <(gh_curl_config)
+    else
+        fetch_curl "$@" "$url"
+    fi
 }
 
 # die <message> [code]: print "codeo: <message>" on stderr and exit with code (default 1).
@@ -959,7 +1095,7 @@ ensure_home() {
         case "$name" in codeo-serve.sh | codeo-pool.sh) [[ "$extra" == *" $name "* ]] || continue ;; esac
         [[ -s "$dir/$name" ]] && continue
         tmp=$(mktemp "$dir/.$name.XXXXXX") || die "could not create a temporary file in $dir"
-        if ! fetch_curl -fsSL -o "$tmp" "$base/$f" 2>/dev/null; then
+        if ! fetch_src @BASE_BRANCH@ "$f" -fsSL -o "$tmp" 2>/dev/null; then
             rm -f "$tmp"
             die "could not download $base/$f"
         fi
@@ -976,14 +1112,13 @@ ensure_home() {
 # way ensure_home does. It always returns 0 and never calls die: a home directory that cannot be used or a
 # download that fails leaves the tracker absent, and track_mark then says so.
 ensure_tracker() {
-    local dir base tmp
+    local dir tmp
     [[ -z "${CODEO_TRACK:-}" ]] || return 0
     dir=$(home_dir 2>/dev/null) || return 0
     [[ -s "$dir/codeo-track.sh" ]] && return 0
-    base=$(raw_base)
     mkdir -p "$dir" 2>/dev/null || return 0
     tmp=$(mktemp "$dir/.codeo-track.sh.XXXXXX" 2>/dev/null) || return 0
-    if ! fetch_curl -fsSL -o "$tmp" "$base/.devcontainer/codeo-track.sh" 2>/dev/null ||
+    if ! fetch_src @BASE_BRANCH@ .devcontainer/codeo-track.sh -fsSL -o "$tmp" 2>/dev/null ||
         [[ "$(head -c2 "$tmp")" != "#!" ]]; then
         rm -f "$tmp"
         return 0
@@ -2392,7 +2527,7 @@ upd_plugin_line() {
 
 # upd_fetch <repo-path> <dest>: download $upd_base/<repo-path> into <dest>; non-zero, and silent, on failure.
 upd_fetch() {
-    fetch_curl -fsSL -o "$2" "$upd_base/$1" 2>/dev/null
+    fetch_src "${upd_tag:-@BASE_BRANCH@}" "$1" -fsSL -o "$2" 2>/dev/null
 }
 
 # upd_skip: the files (by name) that the release does not hold (a 404 for codeo-serve.sh or codeo-pool.sh under
@@ -2403,7 +2538,8 @@ declare -A upd_skip=()
 # other failure.
 upd_fetch_opt() {
     local code crc=0
-    code=$(fetch_curl -sSL -o "$2" -w '%{http_code}' "$upd_base/$1" 2>/dev/null) || crc=$?
+    [[ -n "${CODEO_RAW_URL:-}" ]] || gh_token_load || true
+    code=$(fetch_src "${upd_tag:-@BASE_BRANCH@}" "$1" -sSL -o "$2" -w '%{http_code}' 2>/dev/null) || crc=$?
     [[ $crc -eq 0 ]] || return 1
     case "$code" in
         200) return 0 ;;
@@ -2420,7 +2556,9 @@ upd_fetch_opt() {
 # curl failure is a refusal: a sums file that cannot be told from a missing one must not turn verification off.
 upd_fetch_sums() {
     local code rc=0
-    code=$(fetch_curl -sSL -o "$upd_tmp/SHA256SUMS" -w '%{http_code}' "$upd_base/SHA256SUMS" 2>/dev/null) || rc=$?
+    # Loaded here, in this shell, not inside the $( ) below, so the 404 check sees whether a token is held.
+    [[ -n "${CODEO_RAW_URL:-}" ]] || gh_token_load || true
+    code=$(fetch_src "${upd_tag:-@BASE_BRANCH@}" SHA256SUMS -sSL -o "$upd_tmp/SHA256SUMS" -w '%{http_code}' 2>/dev/null) || rc=$?
     if ((rc == 28)); then
         die "could not fetch SHA256SUMS: timed out; nothing changed"
     elif ((rc != 0)); then
@@ -2430,6 +2568,11 @@ upd_fetch_sums() {
         200) return 0 ;;
         404)
             rm -f "$upd_tmp/SHA256SUMS"
+            # A token without access to the repository also gets 404: with one held, a release that has no sums
+            # is refused, never read as "unverified". Branch mode (an adopted project) has never needed sums.
+            if [[ -n "$gh_tok" && -z "${CODEO_RAW_URL:-}" && "$(upd_mode)" != branch ]]; then
+                die "could not fetch SHA256SUMS: HTTP 404 (a token without access to @REPO_SLUG@ also gives 404); nothing changed"
+            fi
             return 1
             ;;
         *) die "could not fetch SHA256SUMS: HTTP $code; nothing changed" ;;

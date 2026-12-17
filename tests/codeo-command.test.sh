@@ -1831,6 +1831,37 @@ t_a_second_setup_under_one_name_restores_a_removed_tool() {
     [[ -e "$cm_sys_shared/cmp" ]] || fail "the shared mirror lost cmp"
 }
 
+t_ensure_home_private() {
+    cm_setup "$current"
+    rm -f "$cm_home"/*.sh
+    GH_TOKEN=tok_secret123 cm_run home
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    local f
+    for f in .devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh .devcontainer/codeo-host.sh; do
+        grep -q " -K - .* https://api.github.com/repos/kbajpai/codeo/contents/$f?ref=main\$" "$cm_dir/calls" || fail "no API fetch of $f: $(cat "$cm_dir/calls")"
+    done
+    ! grep -q 'raw.githubusercontent.com' "$cm_dir/calls" || fail "a raw URL was used with a token"
+    ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "the token leaked"
+    grep -q 'Authorization: Bearer tok_secret123' "$cm_dir/curl-stdin" || fail "no config on stdin"
+    [[ -x "$cm_home/codeo-container.sh" ]] || fail "helper not executable"
+}
+
+t_ensure_tracker_private() {
+    cm_setup "$current"
+    rm -f "$cm_home"/*.sh
+    GH_TOKEN=tok_secret123 cm_run home
+    grep -q " -K - .* https://api.github.com/repos/kbajpai/codeo/contents/.devcontainer/codeo-track.sh?ref=main\$" "$cm_dir/calls" || fail "no API fetch of the tracker: $(cat "$cm_dir/calls")"
+    [[ -x "$cm_home/codeo-track.sh" ]] || fail "tracker not installed executable"
+}
+
+t_ensure_home_raw_url_never_gets_the_token() {
+    cm_setup "$current"
+    rm -f "$cm_home"/*.sh
+    GH_TOKEN=tok_secret123 CODEO_RAW_URL=https://example.test/x cm_run home
+    ! grep -q ' -K \|api.github.com' "$cm_dir/calls" || fail "an authenticated call under CODEO_RAW_URL: $(cat "$cm_dir/calls")"
+    [[ ! -e "$cm_dir/curl-stdin" ]] || fail "curl was given the config"
+}
+
 cases=(
     t_shell_ignores_another_owners_legacy_named_container
     t_resolve_reads_no_label_when_the_listing_fails
@@ -1979,6 +2010,9 @@ cases=(
     t_init_check_names_slash_commands_seen
     t_live_claude_lists_the_init_command
     t_a_second_setup_under_one_name_restores_a_removed_tool
+    t_ensure_home_private
+    t_ensure_tracker_private
+    t_ensure_home_raw_url_never_gets_the_token
 )
 
 for current in "${cases[@]}"; do
