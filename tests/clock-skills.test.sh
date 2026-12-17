@@ -242,6 +242,13 @@ for want in 'clock.sh run <N> --comment' 'only when the body is not empty' '`clo
     grep -qF -- "$want" <<<"$c20" || fail "skills-inventory close-20: missing '$want'"
 done
 
+# docs/clock.md: the table gate and the empty config; the changelog notes the stricter arguments (#463).
+grep -qF 'print nothing when their key says off' "$clockdoc" && fail "docs/clock.md: still says all three print nothing when their key says off"
+grep -qF '`clock.sh table` prints only when `clock.chat` is `step`' "$clockdoc" || fail "docs/clock.md: does not say table prints only when clock.chat is step"
+cfgline=$(grep -F 'An empty' "$clockdoc" || true)
+grep -qF 'the defaults' <<<"$cfgline" || fail "docs/clock.md: the settings section does not say an empty config is the defaults"
+grep -qF 'extra argument' "$root/changelog.d/463.md" || fail "changelog.d/463.md: does not note the extra-argument usage error"
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1

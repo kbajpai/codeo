@@ -304,6 +304,23 @@ case_desc=clock_table_renders_a_snapshot_without_agy_rows
 assert_eq "table without agy equals the old one" "$(with_cfg "$tok_cfg" "$clock" table - <<<"$base_snap")" "$(with_cfg "$tok_cfg" "$clock" table - <<<"$(jq -c '.tokens |= map(select(.scope != "agy"))' <<<"$base_snap")")"
 assert_eq "no agy text" 0 "$(with_cfg "$tok_cfg" "$clock" table - <<<"$base_snap" | grep -c agy || true)"
 
+case_desc=clock_log_rejects_extra_argument
+for verb in log table; do
+    out=$(with_cfg "$step_cfg" "$clock" "$verb" "$fixtures/snap-known.json" extra 2>"$scratch_root/err") && rc=0 || rc=$?
+    assert_eq "$verb exit" 1 "$rc"
+    assert_eq "$verb stdout" "" "$out"
+    assert_eq "$verb stderr lines" 1 "$(wc -l <"$scratch_root/err")"
+    assert_eq "$verb usage" 1 "$(grep -c '^clock.sh: usage: ' "$scratch_root/err" || true)"
+done
+
+case_desc=clock_settings_empty_config_is_defaults
+out=$(with_cfg "" "$clock" table "$fixtures/snap-known.json" 2>&1) && rc=0 || rc=$?
+assert_eq "empty exit" 0 "$rc"
+assert_eq "empty output" "" "$out"
+got=$(with_cfg "" "$clock" table "$fixtures/snap-known.json" --force)
+assert_eq "empty force table" "$(cat "$fixtures/table-known.md")" "$got"
+assert_eq "empty force lines" 4 "$(wc -l <<<"$got")"
+
 case_desc=clock_table_invalid_settings
 while IFS='|' read -r cfg want; do
     out=$(with_cfg "$cfg" "$clock" table "$fixtures/snap-known.json" 2>"$scratch_root/err") && rc=0 || rc=$?

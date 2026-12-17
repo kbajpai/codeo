@@ -62,7 +62,9 @@ Three optional keys under `clock` in `.codeo/config.json` decide what the clock 
 
 A project that sets nothing therefore prints nothing about the clock at a step, prints the workflow summary once at `/codeo:close` and posts it.
 
-`clock.sh` reads the keys and decides; the skills never do. `clock.sh table`, `clock.sh run --chat` and `clock.sh run --comment` print nothing when their key says off, and the skill posts the comment only when the body is not empty. `--force` overrides the gate: `clock.sh table <snapshot> --force` and `clock.sh run <N> --chat --force` or `--comment --force` print whatever the keys say. Plain `clock.sh run <N>` and `--json` never read the keys.
+`clock.sh` reads the keys and decides; the skills never do. `clock.sh table` prints only when `clock.chat` is `step`; `clock.sh run --chat` prints nothing when `clock.chat` is `off`, and `clock.sh run --comment` prints nothing when `clock.comment` is `off`, and the skill posts the comment only when the body is not empty. `--force` overrides the gate: `clock.sh table <snapshot> --force` and `clock.sh run <N> --chat --force` or `--comment --force` print whatever the keys say. Plain `clock.sh run <N>` and `--json` never read the keys.
+
+A missing `.codeo/config.json` means the defaults. An empty one does too. A file that is not a JSON object ends the call with `clock.sh: invalid JSON in <path>: not an object`, and a file that is not valid JSON with `clock.sh: invalid JSON in <path>`.
 
 A value outside the table ends the call with one line and exit 1, before any output, whatever `--force` says:
 
