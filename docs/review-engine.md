@@ -4,7 +4,7 @@ agy, the Antigravity CLI, as an optional second reviewer beside Claude at four r
 
 [README](../README.md)
 
-> **Status:** current. It describes `scripts/review.sh` and the skills and scripts that call it. agy reviews at four points, has two further roles, each asked for by name ([Roles beyond review](#roles-beyond-review)), and, when the engineer runs `review.sh` themselves, reviews the whole branch's pull-request diff against the committed tree (`pr`, [The PR review](#the-pr-review)); running whole skills on agy is not built (see [Deferred work](#deferred-work)). No read-only boundary around agy is built either; the recorded boundary findings are under [Limits](#limits). The `wiki` point, called by `/codeo:wiki` and step 13a of `/codeo:close`, asks agy for pages and not for findings ([the generated user wiki](wiki.md)).
+> **Status:** current. It describes `scripts/review.sh` and the skills and scripts that call it. agy reviews at four points, has two further roles, each asked for by name ([Roles beyond review](#roles-beyond-review)), and, when the engineer runs `review.sh` themselves or sets `gate.prReview`, reviews the whole branch's pull-request diff against the committed tree (`pr`, [The PR review](#the-pr-review)); running whole skills on agy is not built (see [Deferred work](#deferred-work)). No read-only boundary around agy is built either; the recorded boundary findings are under [Limits](#limits). The `wiki` point, called by `/codeo:wiki` and step 13a of `/codeo:close`, asks agy for pages and not for findings ([the generated user wiki](wiki.md)).
 
 ## Contents
 
@@ -53,7 +53,7 @@ The `wiki` point takes the same path with a different answer: `review.sh run wik
 
 ## The cue
 
-Only the engineer's words in the invocation turn agy on: `agy`, `agy & claude`, `agy and claude` or `both`. No configuration key does, so a project can never turn agy on for the engineer. With no such words, or with `claude`, a skill runs exactly what it ran without agy. When the words are ambiguous (`agy` inside an unrelated sentence, say) the skill asks which is meant.
+Only the engineer's words in the invocation turn agy on: `agy`, `agy & claude`, `agy and claude` or `both`. The one configuration key that runs agy unattended is `gate.prReview`, which has `codeo gate` run the `pr` review of the trial tree; setting it is the engineer's standing consent ([The agy review](gate.md#the-agy-review), [Configuration](configuration.md)), and a project's config cannot set it for the gatekeeper. With no such words, or with `claude`, a skill runs exactly what it ran without agy. When the words are ambiguous (`agy` inside an unrelated sentence, say) the skill asks which is meant.
 
 | Skill | Who drafts or reviews | What the cue means |
 |---|---|---|
@@ -118,7 +118,7 @@ sequenceDiagram
 
 ## The PR review
 
-`pr` is the one review point no skill calls. It reviews the branch's whole pull-request diff, `<base>...HEAD`, with the committed tree beside it, so agy can look for what the plan never named: callers of a changed function, hooks, docs and fixtures that the change leaves stale. `/codeo:qc` grades the change against the issue's criteria and the plan; this is the other lens, the diff against the rest of the repository. The engineer runs it from a terminal, when they want it:
+`pr` is the one review point no skill calls; `codeo gate` runs it when `gate.prReview` is `advisory` or `required`. It reviews the branch's whole pull-request diff, `<base>...HEAD`, with the committed tree beside it, so agy can look for what the plan never named: callers of a changed function, hooks, docs and fixtures that the change leaves stale. `/codeo:qc` grades the change against the issue's criteria and the plan; this is the other lens, the diff against the rest of the repository. The engineer runs it from a terminal, when they want it:
 
 ```text
 bash scripts/review.sh manifest pr [--base <ref>] [<file>...]
@@ -149,7 +149,7 @@ flowchart TD
 
 **An empty diff.** Once agy is installed and the settings are valid (an agy that is not installed exits 10, empty diff or not, as at every review point), when nothing is left to review (no file changed between the base and `HEAD`, or every changed path is one the diff leaves out), `manifest pr` prints `review: nothing to send to agy (pr): no reviewable changes between <base> and HEAD` on stdout and exits 0, and `run pr` prints that line on stderr, an empty findings document (`{"summary": …, "findings": []}`) on stdout and exits 0. agy is not called and nothing is recorded.
 
-**Consent and cost.** No skill calls `pr`, no cue in an invocation starts it, no configuration key turns it on and nothing runs it on a push: running `review.sh run pr` is the engineer's consent. Because it sends the whole committed tree to Google, `manifest pr` is the step before `run pr`: it lists `diff.patch`, `files.txt`, any `diffstat.txt` and the repository copy with their byte counts, and nothing has been sent when it ends. Its findings are advisory, like every agy review: a `blocking` finding is a question for the engineer, not a veto, and agy edits nothing.
+**Consent and cost.** No skill calls `pr`, no cue in an invocation starts it and nothing runs it on a push: running `review.sh run pr` yourself is the engineer's consent, and so is setting `gate.prReview` to `advisory` or `required`, which sends the trial tree to Google on every queued pull request. Because it sends the whole committed tree to Google, `manifest pr` is the step before `run pr`: it lists `diff.patch`, `files.txt`, any `diffstat.txt` and the repository copy with their byte counts, and nothing has been sent when it ends. Its findings are advisory, like every agy review: a `blocking` finding is a question for the engineer, not a veto, and agy edits nothing.
 
 ## What agy receives
 
