@@ -546,7 +546,7 @@ without it is a data point lost. If the script cannot find the invocation (a res
 `--since <ISO-8601>`; if it cannot run at all, write `cost: unavailable` and why, never an estimate.
 The five skills that do the work (`init`, `plan`, `implement`, `qc`, `close`) append one more part after the cost output, ` · time: ` and
 the output of `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" log <snapshot>`: the five buckets, the wall time and the machine tag.
-When `clock.sh` cannot run, the line ends ` · time: unavailable`, never an estimate. [The clock](clock.md) has the format. Exits without a clock (the list in [the clock](clock.md#exits-without-a-clock), which names them skill by skill) are the role-guard and lock stops and init's stops before a Log line: they write no Log line and print no tables. Every other exit, every skill's question stop and `/codeo:qc`'s and `/codeo:close`'s overlap stops included, writes the time part and prints the tables.
+When `clock.sh` cannot run, the line ends ` · time: unavailable`, never an estimate. [The clock](clock.md) has the format. Exits without a clock (the list in [the clock](clock.md#exits-without-a-clock), which names them skill by skill) are the role-guard and lock stops and init's stops before a Log line: they write no Log line, take no snapshot and print no table. Every other exit, every skill's question stop and `/codeo:qc`'s and `/codeo:close`'s overlap stops included, always writes the time part and prints the table only when `clock.chat` is `step`.
 
 ## A hand-off
 
@@ -685,7 +685,7 @@ for the engineer, who should never have to work out where they stand or what to 
   `/codeo:implement`, back to `/codeo:plan` or, with no independent review, `/codeo:qc` again (the
   goal is an independent review of the change); `/codeo:close` is waiting on a merge, sent back,
   finished, stashed or abandoned. The block describes that exit and no other.
-- **The clock tables go above the rule.** For `/codeo:init`, `/codeo:plan`, `/codeo:implement`, `/codeo:qc` and `/codeo:close`, the [clock](clock.md#the-step-tables) time and token tables are printed immediately above the block; the block is still the last thing printed.
+- **The clock tables go above the rule.** For `/codeo:init`, `/codeo:plan`, `/codeo:implement`, `/codeo:qc` and `/codeo:close`, the [clock](clock.md#the-step-tables) compact table is printed immediately above the block only when `clock.chat` is `step`. `/codeo:close` also prints the workflow summary there at its three ends, unless `clock.chat` is `off`. The block is still the last thing printed.
 - **It names only a command that can run.** The first step is the command that can run in the
   state the exit leaves behind. A lock a failed step kept, a lock never taken and a Ready gate not
   yet passed each change which command that is. The block never names the command the state

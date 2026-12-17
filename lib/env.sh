@@ -82,6 +82,9 @@
 #   plugin{repo,ref,sha,allow[]}  optional; the codeo plugin this project pins: repo (owner/name), ref (a vN.N.N tag), sha (40 hex: the commit the tag must resolve to) and allow[] (repos the default branch permits, default just its own plugin.repo); read by the dev container's plugins.sh
 #   stacks[]                optional; names recorded by setup.sh --stack (informational only)
 #   ci{requiredChecks[]}    optional; checks the project's CI requires before a merge
+#   clock{chat,comment,stepTokens}  optional; read only by scripts/clock.sh. chat: off, summary (default) or step, what the clock prints in chat;
+#                           comment: off or summary (default), whether /codeo:close posts the workflow total on the issue;
+#                           stepTokens: a bool, default false, true adds the per-model Tokens table to the step table
 
 CODEO_PLUGIN_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # Failure leaves the root empty rather than aborting the sourcing script; codeo_cfg then says why.

@@ -593,9 +593,7 @@ is the container the message names.
       lease is not released.
 
     Immediately above the closing block print the output of
-    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" table "${TMPDIR:-/tmp}/codeo-clock-<N>-qc.json"`, the tables copied into your own message text (not left in the tool output, which the chat collapses) (the same snapshot the exit's Log line used, taken right
-    before that line), or, when `clock.sh` could not run, `clock: unavailable — <the one line it
-    printed>` in its place; then `rm -f "${TMPDIR:-/tmp}/codeo-clock-<N>-qc.json"`. Exits that write no time part and print no tables, and take no snapshot: a role-guard or lock stop. Its question stop, overlap stop and step-9 stop write the Log line as at step 11, with the time part, and print the tables.
+    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" table "${TMPDIR:-/tmp}/codeo-clock-<N>-qc.json"`, which is empty unless `clock.chat` is `step`; when it is not empty, copy it into your own message text (not left in the tool output, which the chat collapses) (the same snapshot the exit's Log line used, taken right before that line), or, when `clock.sh` could not run or stopped on an invalid `clock.*` value, `clock: unavailable — <the one line it printed>` in its place (the line names the key, so an invalid `clock.*` value is shown there); a Log line written then still ends with its time part, because `snap` and `log` read no setting, and ` · time: unavailable`, never an estimate, only when `snap` or `log` itself failed; then `rm -f "${TMPDIR:-/tmp}/codeo-clock-<N>-qc.json"`. Exits that write no time part and print no tables, and take no snapshot: a role-guard or lock stop. Its question stop, overlap stop and step-9 stop write the Log line as at step 11, with the time part, and print the compact table only when `clock.chat` is `step`.
 
     **End with the closing block** (`${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Closing block`) for
     the route taken: clear → the goal is the pull request, first step `/codeo:close`; back to

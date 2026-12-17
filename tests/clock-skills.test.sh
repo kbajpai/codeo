@@ -57,6 +57,10 @@ for spec in init:1 plan:1 implement:1 qc:1 close:5; do
         grep -qiF 'immediately above' < <(sed -n "$((t - 3)),$((t + 4))p" "$f") || fail "$s: the table is not said to go immediately above the closing block"
     fi
 
+    # The table is empty unless clock.chat is step, and an invalid clock.* value is shown in its place.
+    grep -qF 'empty unless `clock.chat` is `step`' "$f" || fail "$s: the table step does not say the output is empty unless clock.chat is step"
+    grep -qF 'an invalid `clock.*` value is shown there' "$f" || fail "$s: the table step does not say an invalid clock.* value is shown"
+
     # The tables go in the assistant's own message text.
     grep -qF "own message text" "$f" || fail "$s: the tables are not said to be printed in the assistant's own message text"
 
@@ -76,7 +80,11 @@ for st in merged stashed abandoned; do
     if [[ -n $l ]]; then
         # Body built and posted in the one command, and removed at its end.
         grep -qF 'BODY=$(mktemp) && ' < <(grep -F "$CLK run <N> --state $st" "$c") || fail "close: the $st total does not build BODY in the same command"
-        grep -qF 'issue comment <N> "$BODY"; rm -f "$BODY"' < <(grep -F "$CLK run <N> --state $st" "$c") || fail "close: the $st total does not post and remove BODY in the same command"
+        grep -qF 'if [[ -s "$BODY" ]]; then bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue comment <N> "$BODY"; fi; rm -f "$BODY"' < <(grep -F "$CLK run <N> --state $st" "$c") || fail "close: the $st total does not post (only when not empty) and remove BODY in the same command"
+        # The chat print: once per end, in that end's region, in the assistant's own message text.
+        [[ $(count close "$CLK run <N> --state $st --chat") -eq 1 ]] || fail "close: the $st chat summary run does not appear exactly once"
+        cl=$(lines close "$CLK run <N> --state $st --chat" | head -1)
+        [[ -n $cl ]] && { grep -qF 'own message text' < <(sed -n "${cl},$((cl + 3))p" "$c") || fail "close: the $st chat summary is not said to go in the own message text"; }
     fi
 done
 # BODY is never used on a line of its own command: every line naming it also builds it.
@@ -95,6 +103,16 @@ ab=$(lines close "$CLK run <N> --state abandoned" | head -1)
     [[ $st -gt $stash && $st -lt $un ]] || fail "close: the stash total is not in the stash section"
     [[ $ab -gt $un ]] || fail "close: the abandon total is not in the abandon section"
 }
+cm=$(lines close "$CLK run <N> --state merged --chat" | head -1)
+[[ -n $cm && $cm -gt $s15 && $cm -lt $s16 ]] || fail "close: the merged chat summary is not between step 15 and step 16"
+cs=$(lines close "$CLK run <N> --state stashed --chat" | head -1)
+ca=$(lines close "$CLK run <N> --state abandoned --chat" | head -1)
+[[ -n $cs && -n $ca && -n ${stash:-} && -n ${un:-} ]] && {
+    [[ $cs -gt $stash && $cs -lt $un ]] || fail "close: the stash chat summary is not in the stash section"
+    [[ $ca -gt $un ]] || fail "close: the abandon chat summary is not in the abandon section"
+}
+grep -qiF 'a skipped post under `clock.comment: off` is not a failure' "$c" || fail "close: no sentence that a skipped post under clock.comment: off is not a failure"
+grep -qF 'the workflow summary is printed immediately above the closing block, after the step table' "$c" || fail "close: no sentence placing the workflow summary above the closing block"
 grep -qF 'never stops the close' "$c" || fail "close: no sentence that a failed total never stops the close"
 grep -qF 'carries the steps as they now stand' "$c" || fail "close: no sentence for a re-run's new comment"
 grep -qF 'the earlier comment stands' "$c" || fail "close: no sentence that the earlier total comment stands"
@@ -129,9 +147,9 @@ done
 # Every stop that writes a Log line is clocked, and each skill says so in its table step.
 grep -qF 'question stop, overlap stop and step-9 stop write the Log line as at step 11' "$root/skills/qc/SKILL.md" || fail "qc: its clocked stops are not named"
 grep -qF 'question stop and overlap stop write the Log line as at step 6' "$root/skills/close/SKILL.md" || fail "close: its clocked stops are not named"
-grep -qF "Its question stop (step 4, or step 8's shell question) writes the Log line as at step 10 sub-step 4, with the time part, and prints the tables" "$root/skills/plan/SKILL.md" || fail "plan: its question stop is not said to be clocked"
-grep -qF 'Its question stop writes the Log line as at step 8, with the time part, and prints the tables' "$root/skills/implement/SKILL.md" || fail "implement: its question stop is not said to be clocked"
-grep -qF 'A resume writes its Log line with the time part (step 6, sub-step 3) and prints the tables' "$root/skills/init/SKILL.md" || fail "init: its resume is not said to be clocked"
+grep -qF "Its question stop (step 4, or step 8's shell question) writes the Log line as at step 10 sub-step 4, with the time part, and prints the compact table only when \`clock.chat\` is \`step\`" "$root/skills/plan/SKILL.md" || fail "plan: its question stop is not said to be clocked"
+grep -qF 'Its question stop writes the Log line as at step 8, with the time part, and prints the compact table only when `clock.chat` is `step`' "$root/skills/implement/SKILL.md" || fail "implement: its question stop is not said to be clocked"
+grep -qF 'A resume writes its Log line with the time part (step 6, sub-step 3) and prints the compact table only when `clock.chat` is `step`' "$root/skills/init/SKILL.md" || fail "init: its resume is not said to be clocked"
 # The question stops write the Log line, with the time part, at the stop itself.
 for s in plan implement; do
     f="$root/skills/$s/SKILL.md"
@@ -176,6 +194,60 @@ done
 if grep -qF 'Only the stops that do no work' "$root/docs/clock.md"; then
     fail "docs/clock.md: still says only the stops that do no work are without a clock"
 fi
+
+# The settings section of the clock page, and the pages that point at it.
+grep -qF '## The settings' "$clockdoc" || fail "docs/clock.md: no 'The settings' section"
+grep -qF '| [The settings](#the-settings) |' "$clockdoc" || fail "docs/clock.md: Contents has no row for The settings"
+grep -qF 'clock.comment: "off"' "$clockdoc" || fail "docs/clock.md: does not say what clock.comment: \"off\" does"
+grep -qF 'compare' <(grep -F -A3 'clock.comment: "off"' "$clockdoc") || fail "docs/clock.md: clock.comment off is not tied to compare"
+grep -qF -- '--file' <(grep -F -A3 'clock.comment: "off"' "$clockdoc") || fail "docs/clock.md: clock.comment off is not tied to compare without --file"
+grep -qF 'Tokens by model' "$clockdoc" || fail "docs/clock.md: no Tokens by model block"
+grep -qF -- '--force' "$clockdoc" || fail "docs/clock.md: --force is not documented"
+grep -qF 'clock.chat' "$root/docs/handoff.md" || fail "docs/handoff.md: the clock tables bullet does not name clock.chat"
+grep -qF 'clock.chat' "$root/docs/first-workflow.md" || fail "docs/first-workflow.md: the clock sentence does not name clock.chat"
+
+# docs/skills.md: the clock clauses follow clock.chat and clock.comment (#463).
+skillsdoc="$root/docs/skills.md"
+grep -qF 'and the time and token tables are printed above its closing block' "$skillsdoc" && fail "docs/skills.md: a step bullet still says the time and token tables are printed"
+grep -qF 'the clock tables are printed above its closing block on every exit' "$skillsdoc" && fail "docs/skills.md: close still prints the clock tables on every exit"
+[[ $(grep -cF 'and, only when [`clock.chat`](clock.md#the-settings) is `step`, the compact clock table is printed above its closing block, not written to a file' "$skillsdoc") -eq 4 ]] || fail "docs/skills.md: init, plan, implement and qc bullets do not all say the compact table prints only when clock.chat is step"
+grep -qF 'the compact clock table is printed above its closing block when [`clock.chat`](clock.md#the-settings) is `step`' "$skillsdoc" || fail "docs/skills.md: close bullet does not tie the compact table to clock.chat step"
+grep -qF 'it prints the workflow summary unless `clock.chat` is `off` and posts [the workflow total](clock.md#the-workflow-total) as one comment on the issue unless `clock.comment` is `off`' "$skillsdoc" || fail "docs/skills.md: close bullet does not gate the summary and the post on clock.chat and clock.comment"
+
+# The remaining wording follows clock.chat and clock.comment (#463).
+bench=$(grep -F '4. End the workflow without a merge' "$root/docs/benchmark-issue.md")
+for w in 'only while `clock.comment` is `summary`' '--comment --force'; do
+    grep -qF -- "$w" <<<"$bench" || fail "docs/benchmark-issue.md: step 4 does not hold: $w"
+done
+benchsec=$(grep -F 'is a fixed, throwaway task' "$clockdoc")
+for w in 'only while `clock.comment` is `summary`' '--comment --force'; do
+    grep -qF -- "$w" <<<"$benchsec" || fail "docs/clock.md: the benchmark section does not hold: $w"
+done
+grep -qF 'unless `clock.chat` is `off`' "$root/docs/first-workflow.md" || fail "docs/first-workflow.md: close's summary is not tied to clock.chat off"
+cfgrow=$(grep -F '| `clock.comment` |' "$root/docs/configuration.md")
+grep -qF 'clock.sh: clock.comment must be off or summary' <<<"$cfgrow" || fail "docs/configuration.md: the clock.comment row does not quote its error"
+for s in init plan implement qc close; do
+    flat=$(tr '\n' ' ' <"$root/skills/$s/SKILL.md" | tr -s ' ')
+    grep -qF 'the compact table' <<<"$flat" && grep -qF 'only when `clock.chat` is `step`' <<<"$flat" || fail "$s: the question-stop sentence does not gate the compact table on clock.chat step"
+    grep -qE 'and (prints|print) the tables\.|the tables are printed \(step' <<<"$flat" && fail "$s: a stop sentence still prints the tables without the gate"
+done
+
+# docs/handoff.md: the clock bullet honours clock.chat off (#463).
+hclock=$(grep -F 'The clock tables go above the rule.' "$root/docs/handoff.md")
+grep -qF 'also prints the workflow summary there at its three ends, unless `clock.chat` is `off`' <<<"$hclock" || fail "docs/handoff.md: the clock bullet does not say the workflow summary is unless clock.chat is off"
+
+# docs/skills-inventory.md: rule close-20 follows clock.comment and clock.chat (#463).
+c20=$(grep -F -- '- [close-20] ' "$root/docs/skills-inventory.md")
+for want in 'clock.sh run <N> --comment' 'only when the body is not empty' '`clock.comment` is `off`' 'clock.sh run <N> --chat' '`clock.chat` is `off`'; do
+    grep -qF -- "$want" <<<"$c20" || fail "skills-inventory close-20: missing '$want'"
+done
+
+# docs/clock.md: the table gate and the empty config; the changelog notes the stricter arguments (#463).
+grep -qF 'print nothing when their key says off' "$clockdoc" && fail "docs/clock.md: still says all three print nothing when their key says off"
+grep -qF '`clock.sh table` prints only when `clock.chat` is `step`' "$clockdoc" || fail "docs/clock.md: does not say table prints only when clock.chat is step"
+cfgline=$(grep -F 'An empty' "$clockdoc" || true)
+grep -qF 'the defaults' <<<"$cfgline" || fail "docs/clock.md: the settings section does not say an empty config is the defaults"
+grep -qF 'extra argument' "$root/changelog.d/463.md" || fail "changelog.d/463.md: does not note the extra-argument usage error"
 
 if ((failures)); then
     echo "$failures case(s) failed"
