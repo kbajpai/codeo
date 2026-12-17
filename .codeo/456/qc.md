@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 is closed with the verdict back to `/codeo:implement` (see `## Outcome`). Q1, Q2 and Q3 are answered. `/codeo:implement` carries R2-1 and Q3's opt-out, and may take R2-4, R2-5 and R2-6 while those files are open; no `/codeo:plan` round is needed. After it, `/codeo:qc` runs round 3 from step 0.
+Round 3 is in progress (sync: `sync-main: the branch already contains origin/main`, merge base `58da6c36877cdaa11c7dc2f5158a8fe1a25a67e3`). `overlap.sh 456` printed one overlap not raised before, with #457, so Q4 is open and the pass stops before grading until it is answered. The full `shell` suite was started before the overlap was read and runs on the code under review; its output goes into round 3 when the pass resumes.
 
 ## Questions
 
@@ -75,6 +75,25 @@ Recommend (a). It goes back to `/codeo:plan` only if the engineer wants the plan
 Recommend (b): it keeps the strict default you chose and gives a way out that does not log `gh` out.
 
 **Answer:** (b) — keep the strict authenticated SHA256SUMS refusal by default and add an env-var opt-out (`CODEO_NO_GH_AUTH=1`, matching `CODEO_NO_MAN_PAGE=1`) handled at the top of `gh_token_load` so it ignores `GH_TOKEN`, `GITHUB_TOKEN`, and `gh auth token`. Keep it as an environment variable only (no `.codeo/config.json` key, so no changes to `lib/config-keys.tsv`, `lib/env.sh`, or `docs/configuration.md`), and document it in the existing #456 docs (`docs/installing.md`, `docs/updating.md`, `docs/troubleshooting.md`, `codeo.1`) and the authenticated `SHA256SUMS` 404 message. Carry Q3 straight into `/codeo:implement` alongside R2-1 (no `/codeo:plan` round needed); `/codeo:implement` may clean up R2-4 and R2-5 while those files are open. Close Round 2 with the verdict.
+
+### Q4 — #457 (`codeo gate`) also changes `tests/codeo-help.test.sh`, which this branch changed in round 3: proceed, sequence, or re-scope?
+
+**Why it matters:** `overlap.sh 456` printed this line in round 3:
+
+```
+457	tests/codeo-help.test.sh
+```
+
+#457 is on branch `feat/457-add-codeo-gate-local-serialized`, assigned to kbajpai, at step `qc (working)`, round 1 back to `/codeo:implement`. Its footprint already says `beside #456 — the host command template, its man page and manifest, their rendered copies, .devcontainer/README.md, doctor.sh, troubleshooting.md, two test files (Q11)`. This branch's change to the file is one line (`update) want="CODEO_HOME CODEO_NO_GH_AUTH CODEO_RAW_URL CODEO_REPO_URL"`), which `codeo --help` needs because `codeo update` reads `CODEO_NO_GH_AUTH`. #457 renames `tencommands` to `hostcommands`, adds `gate` to the command list, and adds a `gate)` row two lines below this branch's row. `git merge-tree --write-tree HEAD origin/feat/457-add-codeo-gate-local-serialized` merges this file cleanly; its conflicts are only in the files Q1 already covered (`.devcontainer/codeo`, `.devcontainer/codeo.1`, `templates/containers.manifest`, `templates/containers/.devcontainer/codeo`, `templates/containers/.devcontainer/codeo.1`, `tests/codeo-command.test.sh`). The file is not an exclusive resource. It is also outside this branch's planned footprint (F9, non-blocking, because `plan.md` has no `### Round 2`).
+
+**Options:**
+- *(a) proceed and coordinate.* Grade this branch now. The file merges cleanly with #457's change, and whichever branch merges second re-runs the suite. This is the same answer as Q1 for the files the two branches share.
+- *(b) sequence after #457.* Hold this branch until #457 merges. #457 is itself back in `/codeo:implement`, so a finished branch would wait for a whole further round.
+- *(c) re-scope.* Drop this branch's line from the file. Not workable: `case_every_variable_is_in_some_page` then fails, because `codeo update --help` names `CODEO_NO_GH_AUTH`, the variable the engineer chose in Q3.
+
+Recommend (a).
+
+**Answer:**
 
 ## Notes
 
@@ -183,3 +202,4 @@ Send back to `/codeo:implement`: R2-1 and R2-2 (Q3's opt-out), with R2-4, R2-5 a
 - 2026-12-17 — Q2 answered, round 1 closed: back to /codeo:implement · cost: codeo 1.2.0 · 42m · opus-5-5 333k in + 5M cached / 42k out · sonnet-5-5 194k in + 4.4M cached / 19k out · time: model 2m49s · tools 27m46s · network 0m13s · engineer 11m06s · idle 0m00s · wall 41m54s · on linux-x86_64
 - 2026-12-17 — round 2 checked, Q3 raised (R2-1..R2-7 in Notes) · cost: codeo 1.2.0 · 15m · opus-5-5 473k in + 3.8M cached / 42k out · sonnet-5-5 37k in + 2.1M cached / 8k out · time: model 7m30s · tools 7m06s · network 0m01s · engineer 0m00s · idle 0m00s · wall 14m37s · on linux-x86_64
 - 2026-12-17 — Q3 answered, round 2 closed: back to /codeo:implement · cost: codeo 1.2.0 · 20m · opus-5-5 473k in + 3.8M cached / 42k out · sonnet-5-5 186k in + 3.9M cached / 18k out · time: model 8m40s · tools 7m06s · network 0m14s · engineer 4m00s · idle 0m00s · wall 20m00s · on linux-x86_64
+- 2026-12-17 — round 3 started, Q4 raised (overlap with #457 on tests/codeo-help.test.sh) · cost: codeo 1.2.0 · 1m · opus-5-5 145k in + 1.4M cached / 5k out · time: model 0m43s · tools 0m27s · network 0m01s · engineer 0m00s · idle 0m00s · wall 1m11s · on linux-x86_64
