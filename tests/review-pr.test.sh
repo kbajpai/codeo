@@ -412,7 +412,8 @@ pr_always_sends_the_repository_copy() {
     pr_go "$repo" manifest pr "$extra"
     assert_eq manifest-exit 0 "$rc"
     assert_eq manifest-copy yes "$(has "$out" "review:   repository copy: ")"
-    assert_eq manifest-no-map-copy no "$(has "$out" "repository copy repos")"
+    assert_eq manifest-copy-lines 1 "$(printf '%s\n' "$out" | grep -c 'repository copy')"
+    assert_eq manifest-copy-plain 1 "$(printf '%s\n' "$out" | grep -c '^review:   repository copy: [0-9]* files, [0-9]* bytes$')"
     cap_agy "$repo" "$d"
     rc=0
     (cd "$repo" && bash "$script" run pr "$extra" > /dev/null 2>&1) || rc=$?
@@ -436,10 +437,13 @@ pr_ignores_mapRepos() {
     local repo d="$scratch/cap2"
     repo=$(pr_work_repo)
     pr_go "$repo" manifest pr
-    assert_eq manifest-no-repos no "$(has "$out" "repository copy repos")"
     assert_eq manifest-one-copy 1 "$(printf '%s\n' "$out" | grep -c 'repository copy')"
+    assert_eq manifest-plain-copy 1 "$(printf '%s\n' "$out" | grep -c '^review:   repository copy: [0-9]* files, [0-9]* bytes$')"
     cap_agy "$repo" "$d"
-    (cd "$repo" && bash "$script" run pr > /dev/null 2>&1) || true
+    rc=0
+    (cd "$repo" && bash "$script" run pr > /dev/null 2>&1) || rc=$?
+    assert_eq run-exit 0 "$rc"
+    assert_eq find-captured yes "$([[ -s $d/find ]] && echo yes || echo no)"
     assert_eq no-repos-dir no "$(has "$(cat "$d/find")" "./repos")"
 }
 
@@ -453,6 +457,7 @@ pr_run_returns_the_findings_and_records_the_run() {
     err=$(cat "$scratch/err")
     assert_eq exit 0 "$rc"
     assert_eq findings "$(jq -S .structured_output "$plugin_root/tests/fixtures/agy/findings-sample.json")" "$(printf '%s' "$out" | jq -S .)"
+    assert_eq manifest-lines-total yes "$(has "$want_lines" "review:   total ")"
     assert_eq same-lines "$want_lines" "$(printf '%s\n' "$err" | grep '^review:')"
     common=$(cd "$repo" && cd "$(git rev-parse --git-common-dir)" && pwd -P)
     log="$common/codeo/agy-runs.jsonl"
