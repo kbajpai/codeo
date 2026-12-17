@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 is written and the change goes back to `/codeo:implement`: F1 (blocking) — a changed submodule's contents reach the diff when `diff.submodule=diff` is set; F2-F6 non-blocking. Round 1's findings are fixed. Nothing is open.
+Round 3 is written and the change goes back to `/codeo:implement`: F1 (blocking) — a changed path starting with `:` skips the per-path check; F2-F5 non-blocking. Round 2's findings are fixed. Nothing is open.
 
 ## Questions
 
@@ -134,8 +134,56 @@ Filed as issues: none.
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 3 — 2026-12-17
+
+Graded base: f9532ee2e10b34de6b7c319687da61f07f1d9b47
+
+Scope: `sync-main.sh --abort-on-conflict` → `sync-main: the branch already contains origin/main`. `overlap.sh 455` printed nothing (Q1 and Q2 stand answered). `scope.sh origin/main HEAD` → `suite.shell=true` (unclassified: `.codeo/455/*.md`, `changelog.d/455.md`). `overlap.sh --outside 455` printed nothing. Diff: 14 files, +1497 / −26. No shared environment.
+
+**Build.** The `shell` suite's `build` is `true`; exit 0. `bash tools/shellcheck.sh` exit 0.
+
+**Suites.** `bash tests/run.sh` exits 1 with only `failed: review.test.sh`:
+
+```
+FAIL: run_repo_context_fails_closed_when_a_header_file_cannot_be_removed — exit: want [15] got [127]
+```
+
+The same case fails identically on the base commit `f9532ee` (round 1); its `rm` shim wraps the session's `rm-guard`. Environmental. `doctor.test.sh`, which failed once on a missing git identity in round 2, passes in this run. `tests/review-pr.test.sh`, `review-docs.test.sh` and `review-wiki.test.sh` pass.
+
+**Manual check** in a scratch repository with the stub agent: a branch adding a file named `:foo` that holds `# Issue #12 — secret` and `SECRET`, plus one ordinary edit, then `manifest pr`: exit 0, `diff.patch  243 bytes` (the `:foo` content is in it; the ordinary edit alone is about 40 bytes) while `repository copy: 1 files, 4 bytes` (F1). `manifest pr --base nope <dossier-named file>` exits 15 with `refused input … its name is a workflow dossier file's`, not 1 (F2).
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| `manifest pr` stages the PR diff, file status list and committed repo copy (`repo-files.txt`), enforces the input guard, cleans up scratch, exits 0 without `agy` | not met — a changed path that starts with `:` skips the per-path check, so a dossier-header file reaches `diff.patch` while the copy strips it (F1). Also: `manifest` prints the copy's file and byte count but never writes `repo-files.txt` (only `run` does, as at `map`), which the criterion's wording names (F5) | `scripts/review.sh:603`, `:927`; the manual check above |
+| `run pr` runs agy with the cross-cutting prompt, returns findings JSON, logs usage via `lib/agy-runs.sh`, cleans up scratch | met | `tests/review-pr.test.sh` `pr_run_returns_the_findings_and_records_the_run`, `pr_keeps_the_agy_flags`, `pr_names_the_six_failures`, `pr_scratch_is_removed` |
+| usage/help text and `docs/review-engine.md` document `pr` accurately | not met — the exit-order claim for a bad `--base` with a refused input is wrong for name and path refusals (F2), and two sentences claim more than the code does (F3, F4) | `docs/review-engine.md:128-146`; `scripts/review.sh:749-771`, `:872` |
+| tests cover the five areas and `bash tests/run.sh` + `tools/shellcheck.sh` pass | untestable here — coverage is there and `tools/shellcheck.sh` exits 0, but `bash tests/run.sh` exits 1 on the one environmental baseline case | suite output above |
+
+**Documentation check.** `docs/review-engine.md` and the `review.agy.repoContext` row were re-read against the round-3 code; the contradictions are F2, F3 and F4. No page talks about the issue.
+
+#### Review
+
+Reviewer: opus, independent, given the criteria verbatim and the diff range only. Verdict: needs fixes. F1 and F2 were reproduced here; F3-F5 were checked against the code.
+
+**Findings**
+
+- **F1 (blocking) — implement's.** `stage_pr` reads a path's mode with `git ls-tree -z "$rev" -- "$path"` (`scripts/review.sh:603`), and `ls-tree` takes its argument as a pathspec. A changed file named `:foo` is read as the pathspec `foo`; with no `foo` at that revision the output is empty, the loop `continue`s, `git show` and `has_header` never run, and the path is not excluded. Reproduced above: its header and secret lines reach `diff.patch`, plus `A :foo` in `files.txt`, while the repository copy strips it. A `:x` symlink sends its target the same way. `guard_header` cannot catch it, since added lines start with `+`. Read the mode with the path taken literally (`ls-tree` with `:(literal)<path>`, or `GIT_LITERAL_PATHSPECS=1` for that call) and test it with a `:`-prefixed header file; `pr_diff_handles_odd_path_names` covers space, dash and glob characters only.
+- **F2 (non-blocking) — implement's.** `docs/review-engine.md:128` and the flowchart say an unresolved base is reported first, so a bad `--base` with a refused input exits 1. The code refuses by name or path (a `.codeo` path, a dossier name) and fails on an unreadable file (exit 15, exit 2) in the argument loop, before the agy-installed check and `stage_pr`; only a header refusal comes after the base check. Reproduced: `manifest pr --base nope qc.md` exits 15. `tests/review-pr.test.sh:486` uses a header-carrying input, so it passes while the general claim is wrong. Reword the doc and the diagram to the real order (name and path refusals, then settings and the installed check, then the base, then header refusals).
+- **F3 (non-blocking) — implement's.** A path that is a regular file at the merge-base and a directory at `HEAD` is dropped with `:(exclude,literal)swap`, which also removes the regular files under `swap/` that are in the repository copy; if that is the branch's only change, `files.txt` is empty and the run answers "no reviewable changes" with exit 0. `docs/review-engine.md:146` says only that path is left out.
+- **F4 (non-blocking) — implement's.** The docs say the diff drops "the same paths the repository copy leaves out", but a path marked `export-ignore` in `.gitattributes` is in the diff and not in the copy (reproduced by the reviewer: `+private export-ignore` in `diff.patch`, absent from `repo-files.txt`). Not a dossier leak; qualify the sentence or apply the attribute.
+- **F5 (non-blocking) — implement's.** `manifest pr` never writes `repo-files.txt` (`scripts/review.sh:927`), as at `map`; the docs say so ("not a manifest line"), but the first acceptance criterion names it. A wording mismatch with the criterion's author, not a defect to code around.
+
+Recapped, not raised again: round 2's F1 (blocking in round 2, a submodule's contents) — fixed by `fa14494`; F2 (empty-diff wording), F3 (bad-base ordering note), F4 (symlink target), F5 (rename in the diffstat), F6 (`map` and `pr` named in two sections) are fixed by `fa14494`, with F2 here a new aspect of the same ordering claim. The implementation round's deferred minors stand as `implement.md` recorded them.
+
+Filed as issues: none.
+
+**Routing.** F1 is blocking: a dossier-header file still reaches agy through a path the per-path check does not read literally. It is the code's, not the plan's; nothing is owned by `/codeo:plan`.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-17 — Q1-Q2 raised (overlaps with #457 and #463 on docs/configuration.md) · cost: codeo 1.2.0 · 1m · opus-5-5 304k in + 662k cached / 3k out · time: model 0m27s · tools 0m21s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m48s · on linux-x86_64
 - 2026-12-17 — round 1: back to /codeo:implement (F1 blocking) · cost: codeo 1.2.0 · 20m · opus-5-5 115k in + 1.2M cached / 17k out · sonnet-5-5 45k in + 6M cached / 14k out · time: model 15m31s · tools 3m54s · network 0m27s · engineer 0m00s · idle 0m00s · wall 19m52s · on linux-x86_64
 - 2026-12-17 — round 2: back to /codeo:implement (F1 blocking) · cost: codeo 1.2.0 · 28m · opus-5-5 305k in + 2.4M cached / 24k out · sonnet-5-5 37k in + 2.2M cached / 6k out · time: model 13m08s · tools 15m10s · network 0m00s · engineer 0m00s · idle 0m00s · wall 28m18s · on linux-x86_64
+- 2026-12-17 — round 3: back to /codeo:implement (F1 blocking) · cost: codeo 1.2.0 · 16m · opus-5-5 394k in + 2.5M cached / 30k out · sonnet-5-5 31k in + 846k cached / 5k out · time: model 7m11s · tools 9m00s · network 0m01s · engineer 0m00s · idle 0m00s · wall 16m12s · on linux-x86_64
