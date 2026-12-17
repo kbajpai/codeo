@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. The code, its tests and the two pages are read; nothing is drafted yet. Four questions are open (Q1-Q4): where the new rules live, how wide the list of names is, what counts as a value, and how `code=` is recognised. The plan is drafted once they are answered.
+Round 1. Q1-Q4 are answered (shared function; the families plus the `secret_key` forms; no floor and no prose exemption, `Cookie` to end of line, `}` and `]` stop a value; `code` in a URL query only). The plan is drafted in `.codeo/433/plan-draft.md` and waits for the engineer's approval; nothing is open in this file.
 
 What the exploration found:
 
@@ -34,6 +34,7 @@ The issue's requirement "the shared rule set stays one piece of logic" and its c
 **Options:** shared `redact_credentials` (recommended) · `redact_text` only.
 
 **Answer:**
+Shared redact_credentials (all three copies + template restamp).
 
 ### Q2 — Exactly the six named forms, or the families they belong to?
 
@@ -53,6 +54,7 @@ Not proposed either way: a bare `key`, `auth`, `session` or `sig` outside a URL 
 **Options:** the six only · the families as listed (recommended) · your own list.
 
 **Answer:**
+The families as listed, plus secret_key / secret-key / secret_access_key (so AWS_SECRET_ACCESS_KEY and STRIPE_SECRET_KEY are covered without redacting bare key). (Drop the extra clause if you want the planner's exact list.)
 
 ### Q3 — What counts as a value after `api_key`, `password` and `secret`?
 
@@ -67,6 +69,7 @@ The existing `token` rule needs 20 or more token characters, so it leaves prose 
 **Options:** no floor, no exemption (recommended) · a floor of 8 · a prose exemption.
 
 **Answer:**
+No floor, no prose exemption; Cookie: and Set-Cookie: redact to end of line. Include } / ] in the value stop characters so unquoted JSON stays intact.
 
 ### Q4 — Is `code` redacted only as a URL query parameter?
 
@@ -79,9 +82,11 @@ The existing `token` rule needs 20 or more token characters, so it leaves prose 
 **Options:** URL query only (recommended) · everywhere · URL query plus long JSON string values.
 
 **Answer:**
+URL query only (?code= / &code=).
 
 ## Notes
 
+- 2026-12-17 — Q1-Q4 were answered by the engineer in the session chat; the answers above are their words, transcribed verbatim by the skill. Q2's parenthesis offered a choice; the extended list (adding `secret_key`, `secret-key`, `secret_access_key`) is taken, since it is the engineer's stated list and the parenthesis only says it may be dropped.
 - Shape, once the questions close: one implementation plan under `docs/plans/`, no separate reference document (a bug fix; the reasoning stays in the plan and here). One pull request.
 - Documentation the change moves, whatever the answers: the redaction sentence in `docs/review-engine.md` ("The exit-14 line and its log"), the unusable-output entry in `docs/troubleshooting.md` (which gains the list), and `changelog.d/433.md`. With Q1 answered "shared", the comment above each copy of `redact_credentials` too.
 
@@ -92,3 +97,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-17 — Q1-Q4 raised · cost: codeo 1.3.0 · 1m · fable-5-2 95k in + 605k cached / 8k out · time: model 1m19s · tools 0m02s · network 0m06s · engineer 0m00s · idle 0m00s · wall 1m27s · on linux-x86_64
+- 2026-12-17 — Q1-Q4 answered; draft presented for approval (plan-draft.md) · cost: codeo 1.3.0 · 17m · fable-5-2 100k in + 840k cached / 8k out · sonnet-5-5 117k in + 397k cached / 21k out · time: model 3m51s · tools 0m03s · network 0m09s · engineer 12m59s · idle 0m00s · wall 17m02s · on linux-x86_64
