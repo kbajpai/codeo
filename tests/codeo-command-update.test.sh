@@ -662,7 +662,7 @@ t_update_private_sums_rejected_then_raw_404_fails() {
     before=$(update_snapshot)
     GH_TOKEN=tok_secret123 cm_run update
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
-    [[ "$cm_err" == *"could not fetch SHA256SUMS: HTTP 401; nothing changed"* ]] || fail "stderr: $cm_err"
+    [[ "$cm_err" == *"could not fetch SHA256SUMS: HTTP 401 (check GH_TOKEN, GITHUB_TOKEN or gh auth login); nothing changed"* ]] || fail "stderr: $cm_err"
     [[ "$cm_err" != *"not verified"* ]] || fail "read as unverified: $cm_err"
     [[ "$(update_snapshot)" == "$before" ]] || fail "something changed"
     [[ "$(grep -c '^curl ' "$cm_dir/calls")" -eq 2 ]] || fail "want the API attempt and one retry only: $(cat "$cm_dir/calls")"

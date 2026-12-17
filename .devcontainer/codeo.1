@@ -1,4 +1,4 @@
-.\" codeo-template: 51
+.\" codeo-template: 52
 .TH CODEO 1 "2026-12-16" "codeo 1.2.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container or an sbx sandbox
@@ -107,7 +107,7 @@ Only a 404 means that none is published: a release that publishes no \fBSHA256SU
 With \fBCODEO_RAW_URL\fR set, \fBSHA256SUMS\fR is not fetched or checked and one note says so.
 With a token held (\fBGH_TOKEN\fR, else \fBGITHUB_TOKEN\fR, else \fBgh auth token --hostname github.com\fR) the files, \fBSHA256SUMS\fR included, come from the GitHub API, so a private repository updates; git runs under a credential helper set for that one command and nothing is written to \fB~/.gitconfig\fR.
 There a 404 for \fBSHA256SUMS\fR in a release is refused with exit 1 and \fBnothing changed\fR, because a token without access to the repository also gets 404; a base branch's 404 stays silent.
-A token GitHub rejects (HTTP 401 or 403) is skipped for that file and the public URL is tried once; a private repository then still fails, with a hint at the token.
+A token GitHub rejects (HTTP 401 or 403) is skipped for that file and the public URL is tried once; a private repository then still fails, with a hint at the token. In a project that downloads from its base branch, a rejected token whose public retry finds no \fBSHA256SUMS\fR goes on as with no token.
 The token is never sent to a \fBCODEO_RAW_URL\fR host.
 Every download waits at most 10 seconds to connect and 60 seconds in all.
 Each script must also be non-empty and start with \fB#!\fR; only then are the files moved into place, codeo last, and a failed download, check or install leaves the installed files as they were: a move that fails puts the files already moved back, an interrupt during the install, inside a move too, does the same and exits 130 (SIGINT) or 143 (SIGTERM) (one before it installs nothing and exits the same way, one after it keeps the new files), and only when one cannot be put back does the message name the files that are new and those still old.
@@ -235,7 +235,7 @@ A GitHub token; with neither, \fBgh auth token --hostname github.com\fR is tried
 With one, the files of \fBcodeo update\fR come from the GitHub API, git runs under a credential helper for \fBhttps://github.com\fR set for that one command (nothing is written to \fB~/.gitconfig\fR), the container's clone gets the token for that one command, and an image Docker cannot fetch is built from a clone the host's git makes, so a private repository works.
 A value with a space, a quote or a newline in it is ignored with a note that names the variable.
 The token reaches no image layer, build argument, label or log.
-A token GitHub rejects (HTTP 401 or 403) is skipped for that file and the public URL is tried once; a private repository then still fails, with a hint at the token.
+A token GitHub rejects (HTTP 401 or 403) is skipped for that file and the public URL is tried once; a private repository then still fails, with a hint at the token. In a project that downloads from its base branch, a rejected token whose public retry finds no \fBSHA256SUMS\fR goes on as with no token.
 With none the public path is unchanged.
 The container's clone and the proof checks of \fBcodeo rm\fR get the token by name through \fBdocker exec \-e GH_TOKEN\fR, with the helper variables, for that one command.
 \fBcodeo done\fR fetches in the home container (or the host clone, when that is the home) under that environment's own credentials; only the sandbox route clones with the host's git and its credentials.

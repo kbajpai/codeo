@@ -167,6 +167,19 @@ t_update_private_branch_mode_no_sums_is_silent() {
     ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "the token leaked"
 }
 
+# A dead token must not remove the public path of an adopted project: the API answers 401, the public retry 404
+# (a base branch publishes no SHA256SUMS), and the update goes on silently and unverified.
+t_update_private_branch_mode_rejected_token_no_sums_is_silent() {
+    adopted_setup "$current"
+    echo 401 >"$cm_dir/api_status_SHA256SUMS"
+    echo 404 >"$cm_dir/raw_status_SHA256SUMS"
+    GH_TOKEN=tok_secret123 cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ "$cm_err" != *"could not fetch SHA256SUMS"* ]] || fail "a refusal in branch mode: $cm_err"
+    [[ "$cm_err" != *"not verified"* ]] || fail "a note in branch mode: $cm_err"
+    ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "the token leaked"
+}
+
 t_update_adopted_project_ignores_its_own_tags() {
     adopted_setup "$current"
     cm_repo="$cm_dir/tagged.git"
@@ -665,6 +678,7 @@ cases=(
     t_update_raw_url_is_the_whole_base
     t_update_adopted_project_follows_its_base_branch
     t_update_private_branch_mode_no_sums_is_silent
+    t_update_private_branch_mode_rejected_token_no_sums_is_silent
     t_update_adopted_project_ignores_its_own_tags
     t_update_adopted_project_version_flag_refused
     t_update_adopted_project_without_sums_is_silent

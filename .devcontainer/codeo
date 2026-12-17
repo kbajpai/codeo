@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 119
+# codeo-template: 120
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -882,7 +882,9 @@ DESCRIPTION
   is written to ~/.gitconfig, and a 404 for SHA256SUMS in a release is refused (exit 1, nothing changed:
   a token without access to the repository also gets 404). A base branch's 404 stays silent. A token
   GitHub rejects (401 or 403) is skipped for that file and the public URL is tried once; a private
-  repository then still fails, with a hint at the token. With CODEO_RAW_URL set the token is never sent.
+  repository then still fails, with a hint at the token. In a project that downloads from its base
+  branch a rejected token whose public retry finds no SHA256SUMS goes on as with no token. With
+  CODEO_RAW_URL set the token is never sent.
   It also downloads the man page and installs it as $HOME/.local/share/man/man1/codeo.1, and writes the
   bash and zsh completions with the new codeo to $HOME/.local/share/bash-completion/completions/codeo
   and $HOME/.local/share/zsh/site-functions/_codeo; a problem with the page or with a completion is one
@@ -2652,10 +2654,13 @@ upd_fetch_opt() {
 # 1 when the release publishes none (HTTP 404; any body is removed). Any other status, a timeout or any other
 # curl failure is a refusal: a sums file that cannot be told from a missing one must not turn verification off.
 upd_fetch_sums() {
-    local code rc=0
+    local code rc=0 hint
     # Loaded here, in this shell, not inside the $( ) below, so the 404 check sees whether a token is held.
     [[ -n "${CODEO_RAW_URL:-}" ]] || gh_token_load || true
     code=$(fetch_src "${upd_tag:-main}" SHA256SUMS -sSL -o "$upd_tmp/SHA256SUMS" -w '%{http_code}' 2>/dev/null) || rc=$?
+    # The $( ) above lost what fetch_src recorded: keep the status when it was a rejection, for the hint.
+    src_last_code=""
+    [[ "$code" != 401 && "$code" != 403 ]] || src_last_code=$code
     if ((rc == 28)); then
         die "could not fetch SHA256SUMS: timed out; nothing changed"
     elif ((rc != 0)); then
@@ -2672,6 +2677,16 @@ upd_fetch_sums() {
                 die "could not fetch SHA256SUMS: HTTP 404 (a token without access to kbajpai/codeo also gives 404); nothing changed"
             fi
             return 1
+            ;;
+        401 | 403)
+            # A rejected token whose public retry found nothing (the status kept is the first one) is the
+            # unauthenticated 404 of a base branch, which publishes no SHA256SUMS: branch mode goes on without.
+            if [[ -n "$gh_tok" && -z "${CODEO_RAW_URL:-}" && "$(upd_mode)" == branch ]]; then
+                rm -f "$upd_tmp/SHA256SUMS"
+                return 1
+            fi
+            hint=$(src_hint)
+            die "could not fetch SHA256SUMS${hint:-: HTTP $code}; nothing changed"
             ;;
         *) die "could not fetch SHA256SUMS: HTTP $code; nothing changed" ;;
     esac
@@ -3524,7 +3539,7 @@ Only a 404 means that none is published: a release that publishes no \fBSHA256SU
 With \fBCODEO_RAW_URL\fR set, \fBSHA256SUMS\fR is not fetched or checked and one note says so.
 With a token held (\fBGH_TOKEN\fR, else \fBGITHUB_TOKEN\fR, else \fBgh auth token --hostname github.com\fR) the files, \fBSHA256SUMS\fR included, come from the GitHub API, so a private repository updates; git runs under a credential helper set for that one command and nothing is written to \fB~/.gitconfig\fR.
 There a 404 for \fBSHA256SUMS\fR in a release is refused with exit 1 and \fBnothing changed\fR, because a token without access to the repository also gets 404; a base branch's 404 stays silent.
-A token GitHub rejects (HTTP 401 or 403) is skipped for that file and the public URL is tried once; a private repository then still fails, with a hint at the token.
+A token GitHub rejects (HTTP 401 or 403) is skipped for that file and the public URL is tried once; a private repository then still fails, with a hint at the token. In a project that downloads from its base branch, a rejected token whose public retry finds no \fBSHA256SUMS\fR goes on as with no token.
 The token is never sent to a \fBCODEO_RAW_URL\fR host.
 Every download waits at most 10 seconds to connect and 60 seconds in all.
 Each script must also be non-empty and start with \fB#!\fR; only then are the files moved into place, codeo last, and a failed download, check or install leaves the installed files as they were: a move that fails puts the files already moved back, an interrupt during the install, inside a move too, does the same and exits 130 (SIGINT) or 143 (SIGTERM) (one before it installs nothing and exits the same way, one after it keeps the new files), and only when one cannot be put back does the message name the files that are new and those still old.
@@ -3652,7 +3667,7 @@ A GitHub token; with neither, \fBgh auth token --hostname github.com\fR is tried
 With one, the files of \fBcodeo update\fR come from the GitHub API, git runs under a credential helper for \fBhttps://github.com\fR set for that one command (nothing is written to \fB~/.gitconfig\fR), the container's clone gets the token for that one command, and an image Docker cannot fetch is built from a clone the host's git makes, so a private repository works.
 A value with a space, a quote or a newline in it is ignored with a note that names the variable.
 The token reaches no image layer, build argument, label or log.
-A token GitHub rejects (HTTP 401 or 403) is skipped for that file and the public URL is tried once; a private repository then still fails, with a hint at the token.
+A token GitHub rejects (HTTP 401 or 403) is skipped for that file and the public URL is tried once; a private repository then still fails, with a hint at the token. In a project that downloads from its base branch, a rejected token whose public retry finds no \fBSHA256SUMS\fR goes on as with no token.
 With none the public path is unchanged.
 The container's clone and the proof checks of \fBcodeo rm\fR get the token by name through \fBdocker exec \-e GH_TOKEN\fR, with the helper variables, for that one command.
 \fBcodeo done\fR fetches in the home container (or the host clone, when that is the home) under that environment's own credentials; only the sandbox route clones with the host's git and its credentials.
