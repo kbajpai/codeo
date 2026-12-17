@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. The issue, `scripts/clock.sh`, `lib/clock.jq`, `docs/clock.md`, `docs/configuration.md`, `lib/config-keys.tsv`, the five workflow skills' clock steps and both clock tests are read. The issue settles the three keys, their values and defaults, the shape of the compact step table and the columns of the per-model table. Three things it leaves open change what gets built: Q1-Q3. Nothing is drafted until they are answered.
+Round 1, after Q1-Q3 were answered and the plan was approved to save (the engineer said to commit and push). Q4, an overlap with #455 on `docs/configuration.md`, is open, so no outcome is written and the plan is saved at `docs/plans/2026-12-17-clock-chat-comment-settings-463.md` awaiting it. The `skill:init`, `skill:plan`, `skill:implement`, `skill:qc` and `skill:close` leases are held. Earlier: the issue, `scripts/clock.sh`, `lib/clock.jq`, `docs/clock.md`, `docs/configuration.md`, `lib/config-keys.tsv`, the five workflow skills' clock steps and both clock tests are read. The issue settles the three keys, their values and defaults, the shape of the compact step table and the columns of the per-model table. Three things it leaves open change what gets built: Q1-Q3. Nothing is drafted until they are answered.
 
 ## Questions
 
@@ -44,6 +44,16 @@ Option A — clock.sh owns the gating (run --chat and run --comment, both overri
 **Answer:**
 Option A — add models: [{model, input, cached, output, total}] (Claude models first, then agy; omitted when no tokens recorded) to --json and <!-- codeo-clock {...} -->, preserving full clock.sh compare compatibility. Notes look good — just make sure an invalid clock.* config error from clock.sh is still surfaced in chat, and check tests/readme.test.sh (known_keys) and docs/first-workflow.md for the footprint.
 
+### Q4 — #455 also edits `docs/configuration.md`: proceed alongside it, sequence after it, or re-scope?
+
+**Why it matters:** `overlap.sh` reports `#455` and `glob:docs/configuration.md`. #455 (branch `feat/455-add-cross-cutting-agy-pr`, assignee kbajpai, at `plan`, waiting on `/codeo:implement`) adds a `review.agy` row to that page's "Models and checks" table; this plan adds three `clock.*` rows to the same table (Task 1). Both are row insertions, so a merge conflict is likely but small, and the second to merge resolves it by keeping both rows. Nothing else overlaps: #455's other files are `scripts/review.sh`, `docs/review-engine.md` and its tests, and neither plan has an exclusive resource in common (#455 has none).
+**Options:**
+- **A — proceed and coordinate (recommended).** Keep Task 1 as written, and put the three `clock.*` rows after the `ci.requiredChecks` row so the insertions sit at different places; the later merge keeps both. `sequenced:` records `beside #455 — docs/configuration.md (Q4)`.
+- **B — sequence after #455.** Start `/codeo:implement` only once #455 is merged, then rebase. No conflict, but this plan waits on a plan that itself waits on its own implement.
+- **C — re-scope.** Drop the `docs/configuration.md` task from this plan and document the keys in `docs/clock.md` alone. This breaks the issue's acceptance criterion that the keys are documented in `docs/configuration.md`, and `tests/readme.test.sh` would fail on the missing rows, so it is not recommended.
+
+**Answer:**
+
 ## Notes
 
 - 2026-12-17 — Q1-Q3 were answered by the engineer in the conversation, not in this file; the skill transcribed their words verbatim under each **Answer:**.
@@ -74,3 +84,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-17 — Q1-Q3 raised · cost: codeo 1.2.0 · 3m · fable-5-2 139k in + 1.4M cached / 13k out · time: model 2m28s · tools 0m12s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m40s · on linux-x86_64
+- 2026-12-17 — plan saved to docs/plans/2026-12-17-clock-chat-comment-settings-463.md; Q4 raised (overlap with #455) · cost: codeo 1.2.0 · 13m · fable-5-2 143k in + 1.9M cached / 15k out · haiku-5-5 139k in + 178k cached / 733 out · sonnet-5-5 185k in + 1.9M cached / 30k out · time: model 6m32s · tools 0m31s · network 0m10s · engineer 5m27s · idle 0m00s · wall 12m40s · on linux-x86_64
