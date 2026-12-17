@@ -70,7 +70,7 @@ else
   verdict=unverified
 fi
 
-cp "$work/second.json" "$dir/cached-sample.json"
+jq -c '{usage, duration_seconds, num_turns}' "$work/second.json" >"$dir/cached-sample.json"
 cleanup
 {
   echo "agy-version: $(agy --version 2>&1 | head -n1)"
