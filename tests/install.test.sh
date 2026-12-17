@@ -64,7 +64,7 @@ in_sed() {
 
 in_setup() {
     # in_run forwards CODEO_HOME, so one exported in the contributor's shell would send a case's writes to their real helper directory.
-    unset CODEO_HOME
+    unset CODEO_HOME GH_TOKEN GITHUB_TOKEN
     in_dir="$scratch/$1"
     in_mode=--plugin-only
     rm -rf "$in_dir"
@@ -91,7 +91,9 @@ STUB
     done
     cat >"$in_dir/bin/curl" <<'STUB'
 #!/usr/bin/env bash
-# Stub curl: maps https://raw.githubusercontent.com/kbajpai/codeo/<tag>/<path> to $STUB_DIR/release/<tag>/<path>.
+# Stub curl: maps https://raw.githubusercontent.com/kbajpai/codeo/<tag>/<path> and
+# https://api.github.com/repos/kbajpai/codeo/contents/<path>?ref=<tag> to $STUB_DIR/release/<tag>/<path>.
+# With -K - the config on stdin is appended to $STUB_DIR/curl-stdin (never printed).
 echo "$*" >>"$STUB_DIR/curl-calls"
 out="" fmt="" fail=0 url=""
 args=("$@")
@@ -100,12 +102,17 @@ for ((i = 0; i < ${#args[@]}; i++)); do
         -o) out=${args[i + 1]}; i=$((i + 1)) ;;
         -w) fmt=${args[i + 1]}; i=$((i + 1)) ;;
         --connect-timeout | --max-time) i=$((i + 1)) ;;
+        -K) cat >>"$STUB_DIR/curl-stdin"; i=$((i + 1)) ;;
         -*f*) fail=1 ;;
         -*) ;;
         *) url=${args[i]} ;;
     esac
 done
 path=${url#https://raw.githubusercontent.com/kbajpai/codeo/}
+if [[ $url == https://api.github.com/repos/kbajpai/codeo/contents/* ]]; then
+    path=${url#https://api.github.com/repos/kbajpai/codeo/contents/}
+    path=${path##*\?ref=}/${path%%\?ref=*}
+fi
 # lookup <file>: the value on the line of $STUB_DIR/<file> whose first word is a suffix of the path.
 lookup() {
     [[ -f $STUB_DIR/$1 ]] || return 0
@@ -131,6 +138,8 @@ STUB
     cat >"$in_dir/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 echo "gh $*" >>"$STUB_DIR/gh-calls"
+# gh auth token prints the contents of $STUB_DIR/gh-token when that file exists, else nothing.
+if [[ ${1:-} == auth && ${2:-} == token && -f $STUB_DIR/gh-token ]]; then cat "$STUB_DIR/gh-token"; fi
 STUB
     cat >"$in_dir/bin/git" <<STUB
 #!/usr/bin/env bash
@@ -313,7 +322,7 @@ in_run() {
     in_rc=0
     (cd "${in_cwd:-$in_dir/work}" && env -i PATH="$in_dir/bin${IN_PATH_EXTRA:+:$IN_PATH_EXTRA}" HOME="$in_dir/home" STUB_DIR="$STUB_DIR" \
         CLAUDE_CONFIG_DIR="$CLAUDE_CONFIG_DIR" ${CODEO_TEST_BASH_VERSION:+CODEO_TEST_BASH_VERSION="$CODEO_TEST_BASH_VERSION"} \
-        ${CODEO_HOME:+CODEO_HOME="$CODEO_HOME"} "$bash_abs" "$script" ${in_mode:+"$in_mode"} "$@") >"$in_dir/out" 2>"$in_dir/err" || in_rc=$?
+        ${CODEO_HOME:+CODEO_HOME="$CODEO_HOME"} ${GH_TOKEN:+GH_TOKEN="$GH_TOKEN"} ${GITHUB_TOKEN:+GITHUB_TOKEN="$GITHUB_TOKEN"} "$bash_abs" "$script" ${in_mode:+"$in_mode"} "$@") >"$in_dir/out" 2>"$in_dir/err" || in_rc=$?
     in_out=$(cat "$in_dir/out")
     in_err=$(cat "$in_dir/err")
 }
@@ -2411,6 +2420,118 @@ t_cli_only_needs_curl_and_git() {
     done
 }
 
+# private_tok: the token the private-repository cases hold.
+private_tok=ghp_Private.Tok-1234
+
+# expect_token_absent <what>: the token is in none of the run's streams or call logs.
+expect_token_absent() {
+    local f
+    [[ $in_out != *"$private_tok"* ]] || fail "$1: the token is in stdout"
+    [[ $in_err != *"$private_tok"* ]] || fail "$1: the token is in stderr"
+    for f in curl-calls git-calls calls gh-calls pkg-calls; do
+        [[ ! -f $STUB_DIR/$f ]] || ! grep -qF "$private_tok" "$STUB_DIR/$f" || fail "$1: the token is in $f"
+    done
+}
+
+t_private_cli_install_authenticated() {
+    in_setup private_cli; in_mode=''
+    in_release v1.1.1
+    GH_TOKEN=$private_tok
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ -s $STUB_DIR/curl-calls ]] || { fail "curl was not called"; return; }
+    ! grep -q 'raw.githubusercontent.com' "$STUB_DIR/curl-calls" || fail "a raw URL was fetched: $(cat "$STUB_DIR/curl-calls")"
+    local bad
+    bad=$(grep -vc 'https://api.github.com/repos/kbajpai/codeo/contents/.*?ref=v1.1.1' "$STUB_DIR/curl-calls" || true)
+    [[ $bad -eq 0 ]] || fail "$bad calls are not API URLs: $(cat "$STUB_DIR/curl-calls")"
+    grep -q ' -K - ' "$STUB_DIR/curl-calls" || fail "no -K - in: $(cat "$STUB_DIR/curl-calls")"
+    grep -qF "Authorization: Bearer $private_tok" "$STUB_DIR/curl-stdin" || fail "the bearer header did not reach curl's stdin"
+    grep -qF 'Accept: application/vnd.github.raw' "$STUB_DIR/curl-stdin" || fail "no raw Accept header"
+    local f d
+    for f in "${cli_paths[@]}"; do
+        d=$(cli_dest "$f")
+        cmp -s "$STUB_DIR/release/v1.1.1/$f" "$d" || fail "$d differs from the release's $f"
+    done
+    [[ $in_out == *'install: done - codeo command v1.1.1'* ]] || fail "no summary: $in_out"
+    expect_token_absent "install"
+}
+
+t_private_token_never_leaks() {
+    in_setup private_leak_500; in_mode=''
+    in_release v1.1.1
+    echo 'SHA256SUMS 500' >"$STUB_DIR/curl-http"
+    GH_TOKEN=$private_tok
+    in_run --cli-only
+    [[ $in_rc -eq 1 ]] || fail "HTTP 500: exit $in_rc, want 1"
+    expect_token_absent "HTTP 500"
+    in_setup private_leak_hash; in_mode=''
+    in_release v1.1.1 --bad-hash .devcontainer/codeo-pool.sh
+    GH_TOKEN=$private_tok
+    in_run --cli-only
+    [[ $in_rc -eq 1 ]] || fail "tampered hash: exit $in_rc, want 1"
+    expect_token_absent "tampered hash"
+    in_setup private_leak_gh; in_mode=''
+    in_release v1.1.1
+    printf '%s\n' "$private_tok" >"$STUB_DIR/gh-token"
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "gh auth token: exit $in_rc (stderr: $in_err)"
+    grep -qF "Authorization: Bearer $private_tok" "$STUB_DIR/curl-stdin" || fail "the gh token did not reach curl's stdin"
+    expect_token_absent "gh auth token"
+}
+
+t_private_sums_404_refuses() {
+    in_setup private_sums404; in_mode=''
+    in_release v1.1.1 --no-sums
+    GH_TOKEN=$private_tok
+    in_run --cli-only
+    [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1"
+    [[ $in_err == *'could not fetch SHA256SUMS: HTTP 404'* && $in_err == *'a token without access'* ]] || fail "stderr: $in_err"
+    [[ ! -e $in_dir/home/.local && ! -e $in_dir/home/codeo ]] || fail "something was written"
+    expect_cli_untouched
+    expect_token_absent "sums 404"
+}
+
+t_private_401_hints_at_the_token() {
+    local code
+    for code in 401 403; do
+        in_setup private_401; in_mode=''
+        in_release v1.1.1
+        echo "SHA256SUMS $code" >"$STUB_DIR/curl-http"
+        GH_TOKEN=$private_tok
+        in_run --cli-only
+        [[ $in_rc -eq 1 ]] || fail "$code: exit $in_rc, want 1"
+        [[ $in_err == *"HTTP $code"*'GH_TOKEN, GITHUB_TOKEN or gh auth login'* ]] || fail "$code: stderr: $in_err"
+    done
+    in_setup public_401; in_mode=''
+    in_release v1.1.1
+    echo 'SHA256SUMS 401' >"$STUB_DIR/curl-http"
+    in_run --cli-only
+    [[ $in_err == *'install: could not fetch SHA256SUMS: HTTP 401; nothing changed'* ]] || fail "public 401 message changed: $in_err"
+}
+
+t_private_bad_token_falls_back_public() {
+    in_setup private_badtok; in_mode=''
+    in_release v1.1.1
+    GH_TOKEN='bad"tok'
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ $(grep -c 'GH_TOKEN' <<<"$in_err") -eq 1 ]] || fail "want one note naming GH_TOKEN: $in_err"
+    [[ $in_err != *'bad"tok'* ]] || fail "the note shows the value"
+    ! grep -q 'api.github.com' "$STUB_DIR/curl-calls" || fail "an API URL was fetched"
+    [[ ! -f $STUB_DIR/curl-stdin ]] || fail "curl got a config on stdin"
+}
+
+t_public_run_sends_no_auth() {
+    in_setup public_noauth; in_mode=''
+    in_release v1.1.1
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ ! -f $STUB_DIR/curl-stdin ]] || fail "curl got a config on stdin"
+    ! grep -qE 'api.github.com| -K ' "$STUB_DIR/curl-calls" || fail "authenticated argv: $(cat "$STUB_DIR/curl-calls")"
+    grep -q '^--connect-timeout 10 --max-time 60 -fsSL -o .* -w %{http_code} https://raw.githubusercontent.com/kbajpai/codeo/v1.1.1/' "$STUB_DIR/curl-calls" || fail "argv changed: $(head -n1 "$STUB_DIR/curl-calls")"
+    [[ -z $in_err ]] || fail "stderr: $in_err"
+}
+
 t_plugin_only_writes_nothing_else() {
     in_setup plugin_only_quiet
     in_release v1.1.1
@@ -2518,6 +2639,12 @@ cases=(
     t_default_with_claude_missing_a_tool_stops
     t_git_missing_stops_in_every_mode
     t_cli_only_needs_curl_and_git
+    t_private_cli_install_authenticated
+    t_private_token_never_leaks
+    t_private_sums_404_refuses
+    t_private_401_hints_at_the_token
+    t_private_bad_token_falls_back_public
+    t_public_run_sends_no_auth
     t_plugin_only_writes_nothing_else
     t_cli_version_matches_plugin_version
     t_plugin_failure_keeps_cli

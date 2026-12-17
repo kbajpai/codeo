@@ -79,6 +79,9 @@ EXIT STATUS
 ENVIRONMENT
   CLAUDE_CONFIG_DIR  Claude Code's configuration directory (default: $HOME/.claude)
   CODEO_HOME         the directory the six helper scripts are installed in (default: $HOME/codeo)
+  GH_TOKEN, GITHUB_TOKEN
+                     a GitHub token (else `gh auth token`): the release files are then fetched through the
+                     GitHub API, so a private kbajpai/codeo can be installed; with none the public path is used
 
 EXAMPLES
   install.sh
@@ -212,6 +215,112 @@ die() {
 repo_url="https://github.com/kbajpai/codeo"
 tag=""
 
+# gh-auth:begin
+# GitHub authentication, shared byte for byte by install.sh, templates/containers/.devcontainer/codeo and
+# templates/containers/.devcontainer/codeo-container.sh (tests/gh-auth.test.sh pins the copies). bash 3.2 syntax
+# only. A token is used only when one is held: GH_TOKEN, then GITHUB_TOKEN, then `gh auth token`. It reaches curl
+# only as the stdin of `curl -K -`, and git only through the environment of one subshell; it is never put in an
+# argument list and never printed.
+gh_msg_prefix=install:
+gh_tok=""
+gh_tok_loaded=0
+
+# gh_token_ok <value>: succeed when the value is a non-empty run of token characters only, so no quote, space
+# or line break can reach a header or a config line.
+gh_token_ok() {
+    local LC_ALL=C
+    case $1 in
+        "" | *[!A-Za-z0-9_.~+/=-]*) return 1 ;;
+    esac
+    return 0
+}
+
+# gh_token_load: set gh_tok from the first valid source; return 0 when a token is held, 1 when none is. A value
+# that is not a token is skipped with one stderr line naming its source, never the value. Loads once.
+gh_token_load() {
+    local name v t=""
+    if [ "$gh_tok_loaded" -eq 1 ]; then
+        [ -n "$gh_tok" ]
+        return
+    fi
+    gh_tok_loaded=1
+    gh_tok=""
+    for name in GH_TOKEN GITHUB_TOKEN; do
+        v=${!name:-}
+        v=${v#"${v%%[![:space:]]*}"}
+        v=${v%"${v##*[![:space:]]}"}
+        [ -n "$v" ] || continue
+        if gh_token_ok "$v"; then
+            gh_tok=$v
+            return 0
+        fi
+        printf '%s %s is not a valid token and is ignored\n' "$gh_msg_prefix" "$name" >&2
+    done
+    if command -v gh >/dev/null 2>&1; then
+        if command -v timeout >/dev/null 2>&1; then t=timeout; elif command -v gtimeout >/dev/null 2>&1; then t=gtimeout; fi
+        if [ -n "$t" ]; then
+            v=$("$t" 10 gh auth token 2>/dev/null </dev/null) || v=""
+        else
+            v=$(gh auth token 2>/dev/null </dev/null) || v=""
+        fi
+        v=${v#"${v%%[![:space:]]*}"}
+        v=${v%"${v##*[![:space:]]}"}
+        if [ -n "$v" ]; then
+            if gh_token_ok "$v"; then
+                gh_tok=$v
+                return 0
+            fi
+            printf '%s gh auth token gave an invalid token and it is ignored\n' "$gh_msg_prefix" >&2
+        fi
+    fi
+    return 1
+}
+
+# gh_curl_config: the `curl -K -` config that authenticates a GitHub API request for the raw file body.
+gh_curl_config() {
+    printf 'header = "Authorization: Bearer %s"\n' "$gh_tok"
+    printf 'header = "Accept: application/vnd.github.raw"\n'
+    printf 'header = "X-GitHub-Api-Version: 2022-11-28"\n'
+}
+
+# gh_git_env <kind> [<first-index>]: NAME=VALUE lines that make git use a credential helper for github.com only,
+# after an empty value that stops any helper the caller configured. kind gh runs `gh auth git-credential`; kind
+# token answers from $GH_TOKEN. The first index defaults to $GIT_CONFIG_COUNT, so entries the caller set survive.
+gh_git_env() {
+    local kind=$1 i=${2:-${GIT_CONFIG_COUNT:-0}} key=credential.https://github.com.helper helper
+    case $i in "" | *[!0-9]*) i=0 ;; esac
+    case $kind in
+        gh) helper='!gh auth git-credential' ;;
+        token) helper='!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f' ;;
+        *) return 1 ;;
+    esac
+    printf 'GIT_CONFIG_KEY_%s=%s\n' "$i" "$key"
+    printf 'GIT_CONFIG_VALUE_%s=\n' "$i"
+    printf 'GIT_CONFIG_KEY_%s=%s\n' "$((i + 1))" "$key"
+    printf 'GIT_CONFIG_VALUE_%s=%s\n' "$((i + 1))" "$helper"
+    printf 'GIT_CONFIG_COUNT=%s\n' "$((i + 2))"
+}
+
+# gh_git_run <cmd> [args...]: run the command as it is when no token is held; otherwise in a subshell whose
+# environment carries GH_TOKEN and the credential helper entries, so nothing outlives the command.
+gh_git_run() {
+    local line kind
+    if [ -z "$gh_tok" ]; then
+        "$@"
+        return
+    fi
+    kind=token
+    if command -v gh >/dev/null 2>&1; then kind=gh; fi
+    (
+        GH_TOKEN=$gh_tok
+        export GH_TOKEN
+        # shellcheck disable=SC2163  # the line is the NAME=VALUE to export
+        while IFS= read -r line; do export "$line"; done < <(gh_git_env "$kind")
+        "$@"
+    )
+}
+# gh-auth:end
+
 # remote_git <args...>: git against the network, never prompting, never reading the script from stdin,
 # giving up after 20 s under timeout, or gtimeout when timeout is absent (no limit with neither).
 remote_git() {
@@ -290,16 +399,30 @@ cli_home() {
     printf '%s\n' "$HOME/codeo"
 }
 
-# cli_curl <args...>: curl with the timeouts, quiet, following redirects, failing on HTTP errors, stdin from /dev/null.
+# cli_url <repo-path>: the URL of the file in the release: the Contents API when a token is held, else the raw URL.
+cli_url() {
+    if [[ -n $gh_tok ]]; then
+        printf 'https://api.github.com/repos/kbajpai/codeo/contents/%s?ref=%s\n' "$1" "$tag"
+    else
+        printf '%s/%s/%s\n' "$raw_url" "$tag" "$1"
+    fi
+}
+
+# cli_curl <args...>: curl with the timeouts, quiet, following redirects, failing on HTTP errors. With a token
+# held, the config from gh_curl_config is its stdin (-K -); otherwise stdin is /dev/null.
 cli_curl() {
-    curl --connect-timeout 10 --max-time 60 -fsSL "$@" </dev/null
+    if [[ -n $gh_tok ]]; then
+        gh_curl_config | curl --connect-timeout 10 --max-time 60 -fsSL -K - "$@"
+    else
+        curl --connect-timeout 10 --max-time 60 -fsSL "$@" </dev/null
+    fi
 }
 
 # cli_get <repo-path> <dest>: fetch the file. Returns 0 on success; 2 on HTTP 404; 1 otherwise. Sets cli_code
 # (the HTTP status) and cli_rc (curl's exit status) for the caller's message.
 cli_get() {
     cli_rc=0
-    cli_code=$(cli_curl -o "$2" -w '%{http_code}' "$raw_url/$tag/$1" 2>/dev/null) || cli_rc=$?
+    cli_code=$(cli_curl -o "$2" -w '%{http_code}' "$(cli_url "$1")" 2>/dev/null) || cli_rc=$?
     if [[ $cli_rc -eq 0 ]]; then
         [[ $cli_code == 200 ]] && return 0
         rm -f "$2"
@@ -310,12 +433,16 @@ cli_get() {
     return 1
 }
 
-# cli_why: why the last cli_get failed, for a message.
+# cli_why: why the last cli_get failed, for a message. With a token held, a 401 or 403 adds a hint at the token.
 cli_why() {
     if [[ $cli_rc -eq 28 ]]; then
         echo "timed out"
     elif [[ $cli_rc -eq 22 && -n $cli_code ]]; then
-        echo "HTTP $cli_code"
+        if [[ -n $gh_tok && ( $cli_code == 401 || $cli_code == 403 ) ]]; then
+            echo "HTTP $cli_code (check GH_TOKEN, GITHUB_TOKEN or gh auth login)"
+        else
+            echo "HTTP $cli_code"
+        fi
     elif [[ $cli_rc -ne 0 ]]; then
         echo "curl exit $cli_rc"
     else
@@ -344,7 +471,9 @@ cli_fetch_sums() {
     cli_get SHA256SUMS "$1/SHA256SUMS" || rc=$?
     case $rc in
         0) ;;
-        2) return 1 ;;
+        2)
+            [[ -z $gh_tok ]] || die "could not fetch SHA256SUMS: HTTP 404 (a token without access to kbajpai/codeo also gives 404); nothing changed"
+            return 1 ;;
         *) die "could not fetch SHA256SUMS: $(cli_why); nothing changed" ;;
     esac
     command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1 \
@@ -799,6 +928,7 @@ summary() {
 
 main() {
     [[ $want_plugins -eq 0 ]] || enter_project
+    gh_token_load || true
     resolve_release
     [[ $skip_note -eq 0 ]] || say "host Claude plugins skipped: claude is not installed (the containers install their own)"
     [[ $want_cli -eq 0 ]] || install_cli
