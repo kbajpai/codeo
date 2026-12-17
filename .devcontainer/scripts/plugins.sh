@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 7
+# codeo-template: 8
 # Installs the two Claude Code plugins the project's issue containers need: superpowers, and codeo at the
 # version pinned in .codeo/config.json (plugin.repo and plugin.ref). Safe to re-run: what is already
 # installed at the pin is left alone, and a changed pin (repo or ref) replaces the installed codeo. Claude loads
@@ -33,8 +33,10 @@ has_plugin() {
 
 # git_auth: lets git, and the git claude runs for a marketplace, read a private repository: when gh is signed in,
 # `gh auth setup-git` makes it git's credential helper for github.com. Nothing here is fatal (the public path
-# needs no credential), and it runs before the first network call below.
+# needs no credential), and it runs before the first network call below. CODEO_NO_GH_AUTH (any value other than 0)
+# makes it do nothing: gh is not consulted and git's credential helper is left as it is.
 git_auth() {
+    case ${CODEO_NO_GH_AUTH:-0} in 0) ;; *) return 0 ;; esac
     command -v gh >/dev/null 2>&1 || return 0
     gh auth status --hostname github.com >/dev/null 2>&1 || return 0
     gh auth setup-git --hostname github.com >/dev/null 2>&1 || true

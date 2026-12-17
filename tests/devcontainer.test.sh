@@ -640,6 +640,24 @@ plugins_skips_setup_when_gh_is_not_logged_in() {
     pl_calls_have 'plugin install codeo@codeo --scope user' || fail 'the run did not continue to install codeo'
 }
 
+plugins_opt_out_never_calls_gh() {
+    local v
+    for v in 1 yes; do
+        pl_setup "gh_optout_$v" "$pl_pin" || return 0
+        CODEO_NO_GH_AUTH=$v STUB_GH_LOGGED_IN=1 pl_run
+        ((pl_rc == 0)) || fail "$v: exit $pl_rc, stderr: $pl_err"
+        [[ ! -s $pl_dir/stub/gh-calls ]] || fail "$v: gh was called: $(cat "$pl_dir/stub/gh-calls")"
+        pl_calls_have 'plugin install codeo@codeo --scope user' || fail "$v: the run did not continue to install codeo"
+    done
+    # 0 is not an opt-out, and neither is the variable unset.
+    pl_setup gh_optout_zero "$pl_pin" || return 0
+    CODEO_NO_GH_AUTH=0 STUB_GH_LOGGED_IN=1 pl_run
+    grep -qxF 'auth setup-git --hostname github.com' "$pl_dir/stub/gh-calls" || fail "0: setup-git was not run: $(cat "$pl_dir/stub/gh-calls")"
+    pl_setup gh_optout_unset "$pl_pin" || return 0
+    STUB_GH_LOGGED_IN=1 pl_run
+    grep -qxF 'auth setup-git --hostname github.com' "$pl_dir/stub/gh-calls" || fail "unset: setup-git was not run: $(cat "$pl_dir/stub/gh-calls")"
+}
+
 plugins_survives_a_failing_setup_git() {
     pl_setup gh_fails "$pl_pin" || return 0
     STUB_GH_LOGGED_IN=1 STUB_GH_SETUP_RC=1 pl_run
@@ -3481,6 +3499,7 @@ cases=(
     plugins_refuses_a_commit_ref
     plugins_sets_up_git_auth_before_the_first_fetch
     plugins_skips_setup_when_gh_is_not_logged_in
+    plugins_opt_out_never_calls_gh
     plugins_survives_a_failing_setup_git
     plugins_accepts_the_allowed_pin_and_a_matching_sha
     plugins_gives_the_verdicts_in_the_shared_table
