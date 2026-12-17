@@ -49,6 +49,7 @@ Round 1 stopped at step 2: `overlap.sh 456` printed an overlap with #457 that no
 Recommend (a).
 
 **Answer:**
+(a) proceed and coordinate — the engineer's answer.
 
 ## Notes
 
