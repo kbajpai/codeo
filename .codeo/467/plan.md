@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Exploration done; four questions raised (Q1-Q4), none answered. No plan is drafted past them. Rehearsal of `tools/release.sh prepare v1.3.0 --date 2026-12-17` on `main` (`fd34853`) in a scratch clone: exit 0, `sha256sum -c SHA256SUMS` all `OK`, version `1.3.0`, `plugin.ref` `v1.3.0`. The suite on that release commit fails two files: `clock-skills.test.sh` (a real release blocker, see Notes) and `review.test.sh` (this sandbox only, see Notes). `inflight.sh --except 467` printed `no other workflow in flight`, so there is no overlap to raise, and no `exclusive` resource is touched.
+Q1-Q4 answered; the plan is drafted in `.codeo/467/plan-draft.md` and awaits the engineer's approval. Rehearsal of `tools/release.sh prepare v1.3.0 --date 2026-12-17` on `main` (`fd34853`) in a scratch clone: exit 0, `sha256sum -c SHA256SUMS` all `OK`, version `1.3.0`, `plugin.ref` `v1.3.0`. The suite on that release commit fails two files: `clock-skills.test.sh` (a real release blocker, see Notes) and `review.test.sh` (this sandbox only, see Notes). `inflight.sh --except 467` printed `no other workflow in flight`, so there is no overlap to raise, and no `exclusive` resource is touched.
 
 ## Questions
 
@@ -22,6 +22,7 @@ Exploration done; four questions raised (Q1-Q4), none answered. No plan is draft
 - (c) *no fixes*: release from today's `main`. Not possible: the suite fails on the release commit without the test fix, so `publish` would refuse.
 
 **Answer:**
+(a) fixes first — merge the test, doc and changelog-fragment fixes on this branch's PR first (graded by `/codeo:qc`), then cut `release/v1.3.0` from `main` afterwards. (Engineer, 2026-12-17.)
 
 ### Q2 — Which documentation findings are fixed before the release?
 
@@ -46,6 +47,7 @@ Exploration done; four questions raised (Q1-Q4), none answered. No plan is draft
 **My recommendation:** A + B.
 
 **Answer:**
+A + B — fix Groups A and B before release, and promise Group C (items 7–9) under `## Notes` for `/codeo:triage`. (Engineer, 2026-12-17.)
 
 ### Q3 — What should the changelog's `Config schema:` line say?
 
@@ -56,6 +58,7 @@ Exploration done; four questions raised (Q1-Q4), none answered. No plan is draft
 - (c) leave `unchanged`.
 
 **Answer:**
+(a) delete `Config schema: unchanged` from `455.md`, `456.md` and `463.md`, and put `Config schema: 1 (adds the optional gate.* and clock.* keys; a config without them is unchanged)` in `457.md`. (Engineer, 2026-12-17.)
 
 ### Q4 — What should the `Shared state:` and `Safe to bump mid-workflow:` lines say?
 
@@ -66,6 +69,7 @@ Exploration done; four questions raised (Q1-Q4), none answered. No plan is draft
 - (c) leave as assembled.
 
 **Answer:**
+(a) delete `Shared state: unchanged` from `455.md` and `456.md`, add the `gate.lock` / run-records `Shared state:` line to `457.md`, and leave `463.md` and `Safe to bump mid-workflow:` as they are. (Engineer, 2026-12-17.)
 
 ## Notes
 
