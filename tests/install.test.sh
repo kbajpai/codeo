@@ -2627,9 +2627,80 @@ t_private_rejected_file_then_raw_404_fails() {
     in_run --cli-only
     [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1"
     [[ $in_err == *'codeo-pool.sh'*'HTTP 403'*'GH_TOKEN, GITHUB_TOKEN or gh auth login'* ]] || fail "stderr: $in_err"
-    [[ $in_err != *'is listed in SHA256SUMS'* ]] || fail "a rejected token was read as a missing file: $in_err"
+    [[ $in_err != *'; skipped'* ]] || fail "a listed file was skipped: $in_err"
     expect_cli_untouched
     expect_token_absent "rejected file"
+}
+
+# private_old_release <tag>: a release of an older shape: no codeo-serve.sh, codeo-pool.sh or codeo.1, and none listed in its sums.
+private_old_release() {
+    local f
+    in_release "$1"
+    for f in .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo.1; do rm -f "$STUB_DIR/release/$1/$f"; done
+    in_sed '/codeo-serve.sh/d;/codeo-pool.sh/d;/codeo.1/d' "$STUB_DIR/release/$1/SHA256SUMS"
+}
+
+t_private_stale_token_old_release_skips_optional_files() {
+    local f
+    in_setup private_stale_old; in_mode=''
+    private_old_release v1.1.1
+    echo 401 >"$STUB_DIR/api-http-all"
+    GH_TOKEN=$private_tok
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    for f in codeo-serve.sh codeo-pool.sh codeo.1; do
+        [[ $in_err == *"install: $f is not in v1.1.1; skipped"* ]] || fail "no skip note for $f: $in_err"
+    done
+    [[ -x $in_dir/home/codeo/codeo-host.sh && -x $in_dir/home/.local/bin/codeo ]] || fail "other files not installed"
+    [[ ! -e $in_dir/home/codeo/codeo-pool.sh ]] || fail "a skipped file was written"
+    [[ $in_err != *'not verified'* ]] || fail "the downloads were called unverified: $in_err"
+    expect_token_absent "stale token, old release"
+}
+
+t_private_stale_token_optional_file_public_5xx_dies() {
+    local code
+    for code in 500 503; do
+        in_setup private_stale_5xx; in_mode=''
+        private_old_release v1.1.1
+        echo 401 >"$STUB_DIR/api-http-all"
+        echo ".devcontainer/codeo-pool.sh $code" >"$STUB_DIR/raw-http"
+        GH_TOKEN=$private_tok
+        in_run --cli-only
+        [[ $in_rc -eq 1 ]] || fail "$code: exit $in_rc, want 1"
+        [[ $in_err == *'codeo-pool.sh'*'HTTP 401'*'GH_TOKEN, GITHUB_TOKEN or gh auth login'* ]] || fail "$code: the token hint was lost: $in_err"
+        [[ $in_err != *'codeo-pool.sh is not in'* ]] || fail "$code: a 5xx was read as a missing file: $in_err"
+        expect_cli_untouched
+        expect_token_absent "stale token, public $code"
+    done
+}
+
+t_private_stale_token_listed_optional_file_404_dies() {
+    local f name
+    for f in .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo.1; do
+        name=${f##*/}
+        in_setup "private_stale_listed_$name"; in_mode=''
+        in_release v1.1.1 --omit "$f"
+        echo 401 >"$STUB_DIR/api-http-all"
+        GH_TOKEN=$private_tok
+        in_run --cli-only
+        [[ $in_rc -eq 1 ]] || fail "$name: exit $in_rc, want 1"
+        [[ $in_err == *"install: $f is listed in SHA256SUMS but could not be fetched: HTTP 401 (check GH_TOKEN, GITHUB_TOKEN or gh auth login); nothing changed"* ]] || fail "$name: stderr: $in_err"
+        [[ $in_err != *'; skipped'* ]] || fail "$name: skipped though listed: $in_err"
+        expect_cli_untouched
+        expect_token_absent "stale token, listed $name"
+    done
+}
+
+t_private_stale_token_required_file_404_dies() {
+    in_setup private_stale_required; in_mode=''
+    in_release v1.1.1 --omit .devcontainer/codeo-host.sh
+    echo 401 >"$STUB_DIR/api-http-all"
+    GH_TOKEN=$private_tok
+    in_run --cli-only
+    [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1"
+    [[ $in_err == *'could not fetch .devcontainer/codeo-host.sh: HTTP 401 (check GH_TOKEN, GITHUB_TOKEN or gh auth login); nothing changed'* ]] || fail "stderr: $in_err"
+    expect_cli_untouched
+    expect_token_absent "stale token, required file"
 }
 
 t_private_sums_rejected_then_raw_200_verifies() {
@@ -2890,6 +2961,10 @@ cases=(
     t_private_rejected_token_retries_public
     t_private_rejected_token_then_raw_404_fails
     t_private_rejected_file_then_raw_404_fails
+    t_private_stale_token_old_release_skips_optional_files
+    t_private_stale_token_optional_file_public_5xx_dies
+    t_private_stale_token_listed_optional_file_404_dies
+    t_private_stale_token_required_file_404_dies
     t_private_sums_rejected_then_raw_200_verifies
     t_private_sums_rejected_then_raw_404_is_not_unverified
     t_private_bad_token_falls_back_public

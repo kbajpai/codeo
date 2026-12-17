@@ -437,8 +437,9 @@ cli_rejected_noted=0
 # cli_get <repo-path> <dest>: fetch the file. Returns 0 on success; 2 on HTTP 404; 1 otherwise. Sets cli_code
 # (the HTTP status) and cli_rc (curl's exit status) for the caller's message. With a token held, a 401 or 403
 # (GitHub rejected the token) is retried once on the public raw URL, with no token and the no-token argv; when that
-# works the file is used as if the no-token path had fetched it, and when it does not the original 401/403 stays
-# the result (return 1, never 2), so cli_why keeps its hint at the token.
+# works the file is used as if the no-token path had fetched it. When the public URL answers 404 the result is 2, as the
+# no-token run's would be; any other public failure returns 1. Either way the original 401/403 stays in cli_code and
+# cli_rc, so cli_why keeps its hint at the token.
 cli_get() {
     local pub_code pub_rc=0
     cli_rc=0
@@ -456,6 +457,9 @@ cli_get() {
             return 0
         fi
         rm -f "$2"
+        # The public URL answering 404 is the no-token outcome (the file is not in the release): 2, while cli_rc and cli_code
+        # still hold the rejection, so cli_why keeps its hint at the token when the caller dies on it.
+        [[ $pub_rc -eq 22 && $pub_code == 404 ]] && return 2
         return 1
     fi
     if [[ $cli_rc -eq 0 ]]; then
@@ -507,6 +511,8 @@ cli_fetch_sums() {
     case $rc in
         0) ;;
         2)
+            # A rejected token whose public retry answered 404 is not "the release has none": the rejection is the reason.
+            [[ -z $gh_tok || ( $cli_code != 401 && $cli_code != 403 ) ]] || die "could not fetch SHA256SUMS: $(cli_why); nothing changed"
             [[ -z $gh_tok ]] || die "could not fetch SHA256SUMS: HTTP 404 (a token without access to kbajpai/codeo also gives 404; set CODEO_NO_GH_AUTH=1 to use the public URL); nothing changed"
             return 1 ;;
         *) die "could not fetch SHA256SUMS: $(cli_why); nothing changed" ;;
