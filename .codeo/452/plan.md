@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. The code, the pages, the tests and the #402 findings are read, and each leftover is checked against `main` (the list is under Notes). Five decisions change what the plan's tasks say, Q1-Q5; the draft waits on them. Everything else is settled and listed under Notes as the calls the draft will make.
+Round 1, plan approved. The plan file is `docs/plans/2026-12-17-install-launcher-guard-452.md` (unstaged). Blocked on Q6, the overlap with #403; the outcome waits for it. Round 1 notes: the code, the pages, the tests and the #402 findings are read, and each leftover is checked against `main` (the list is under Notes). Five decisions change what the plan's tasks say, Q1-Q5; the draft waits on them. Everything else is settled and listed under Notes as the calls the draft will make.
 
 ## Questions
 
@@ -65,6 +65,13 @@ Explain and refuse (recommended).
 **Answer:**
 Only the transcripts and sentences that show the host command move to v1.3.0 (recommended).
 
+### Q6 — #403 also lists `.devcontainer/README.md`; how do the two plans share it?
+
+**Why it matters:** `overlap.sh` reports `glob:.devcontainer/README.md` against #403 (branch `feat/403-auto-fast-forward-home-checkout`, assignee kbajpai, at `init`, waiting on its Q8-Q9). My Task 9 adds one sentence to the "One `codeo` command per machine" paragraph (~line 686); #403 plans other edits to the same file. Two edits to different paragraphs usually merge; the answer sets `sequenced:` and, for *re-scope*, drops that sentence from Task 9.
+**Options:** *proceed and coordinate* (recommended: the two edits are far apart; whichever merges second rebases) · *sequence after #403* · *re-scope* (leave `.devcontainer/README.md` out; `docs/setting-up.md` and `README.md` still carry the sentence).
+
+**Answer:**
+
 ## Notes
 
 - 2026-12-17 — Q1-Q5 answered by the engineer in the conversation, in the words above; copied here verbatim by the planning session so the file is the record.
@@ -112,3 +119,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-17 — Q1-Q5 raised · cost: codeo 1.3.0 · 3m · fable-5-2 144k in + 1.9M cached / 17k out · time: model 2m56s · tools 0m10s · network 0m01s · engineer 0m00s · idle 0m00s · wall 3m07s · on linux-x86_64
+- 2026-12-17 — plan approved; Q6 raised (overlap with #403) · cost: codeo 1.3.0 · 20m · fable-5-2 149k in + 2M cached / 18k out · sonnet-5-5 195k in + 2.1M cached / 36k out · time: model 7m23s · tools 0m19s · network 0m11s · engineer 11m45s · idle 0m00s · wall 19m38s · on linux-x86_64
