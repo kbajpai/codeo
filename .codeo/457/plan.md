@@ -163,6 +163,29 @@ What the change touches, as read from the code (the subagent's report is not kep
 
 Out of scope and not filed: nothing found so far.
 
+
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-17-codeo-gate-local-merge-queue-457.md` (unstaged, awaiting the engineer's commit) |
+| Shape | an executable plan under `docs/plans/`, ten tasks; no separate reference doc (the user-facing description is the new page `docs/gate.md`, a task of the plan) |
+| Approved | by the engineer at the review gate; no agy review was asked for |
+
+**Decisions** (Q1-Q13, options rejected in brackets):
+- `codeo gate` is a thin `cmd_gate` in the host command that finds the plugin root and execs `scripts/gate.sh` [gate.sh only; wait for #456]. `gate.prReview` (default `off`) is built now against #455's contract, with a stubbed `review.sh` in tests [wait for #455; leave it out].
+- Trust: refuse fork PRs and authors without write/maintain/admin, fail closed on an API error [allow-list key; no check]. Worktrees: `main-<sha>` and `trial-<PR>` under `<git-common-dir>/codeo/gate/`; `qc-verdict.sh` runs from the first against the second with exact SHAs, the other gates on the trial merge [dedicated clone; every gate from `origin/main`].
+- Lock: `flock -n`, busy is exit 75 [`mkdir` lock]. Mac: a complete `git bundle` and `gate-mac.sh` in one tar stream over `ssh`, `mktemp -d`, Homebrew paths prepended, no `gate.macPath` [`git archive`; the Mac fetching from the gatekeeper].
+- Config: `gate.mode`, `gate.macHost`, `gate.macMode`, `gate.prReview`, `gate.queueLabel`, `CODEO_GATE_MAC_HOST`; merging subcommands refuse unless `gate.mode` is `local` [doctor-only mode; fixed label]. Doctor: under `local` no rulesets read, seven `ok` ruleset rows, one conditional `gate` row [skip only on a failed read].
+- Exit codes 0, 1, 2, 3, 4, 75, with `origin/main` re-fetched before the merge [two codes only; label removal on every failure]. `watch` loops `next` with `--interval` and `--once`, no unit files shipped [ship unit files].
+- Overlaps: proceed and coordinate with #456 (Q11), #455 (Q12) and #463 (Q13); the `gate` rows go before #463's.
+
+**Documentation the plan changes:** `docs/gate.md` (new), `docs/configuration.md`, `docs/skills.md` (`## doctor`), `docs/troubleshooting.md`, `README.md`, `.devcontainer/README.md`, the man page and help text of the host command. No wiki module.
+
+**Intake question resolved:** init asked whether the agy PR review and private-repo fetches depend on #455 and #456 being merged first. They do not: the review is built against #455's contract with a stub, and the gate uses the gatekeeper's own `gh` and git credentials, so it needs none of #456's curl work.
+
+**Not proved by any test:** a real Mac (the SSH worker is stubbed); the engineer's Mac passed `tests/mac-check.sh` in 253 s with bash 5.3.20, so its prerequisites hold.
+
 ### Footprint
 
 ```
@@ -172,12 +195,9 @@ exclusive:  none
 sequenced:  beside #456 — the host command template, its man page and manifest, their rendered copies, .devcontainer/README.md, doctor.sh, troubleshooting.md, two test files (Q11); beside #455 — docs/configuration.md rows; review.sh pr is a contract only (Q12); beside #463 — docs/configuration.md, lib/config-keys.tsv, lib/env.sh, tests/readme.test.sh; gate rows placed before the clock rows (Q13)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-17 — Q1-Q10 raised · cost: codeo 1.2.0 · 5m · fable-5-2 74k in + 392k cached / 4k out · sonnet-5-5 278k in + 4M cached / 35k out · time: model 5m03s · tools 0m03s · network 0m07s · engineer 0m00s · idle 0m00s · wall 5m13s · on linux-x86_64
 - 2026-12-17 — Q11-Q12 raised (overlap with #456 and #455) · cost: codeo 1.2.0 · 20m · fable-5-2 74k in + 392k cached / 4k out · sonnet-5-5 367k in + 6M cached / 91k out · time: model 11m14s · tools 0m23s · network 0m10s · engineer 8m13s · idle 0m00s · wall 20m00s · on linux-x86_64
 - 2026-12-17 — plan approved and written; Q13 raised (overlap with #455, #456, #463 on 15 paths) · cost: codeo 1.2.0 · 51m · fable-5-2 74k in + 392k cached / 4k out · sonnet-5-5 380k in + 8.1M cached / 100k out · time: model 12m31s · tools 0m20s · network 0m27s · engineer 37m31s · idle 0m00s · wall 50m49s · on linux-x86_64
+- 2026-12-17 — planned: docs/plans/2026-12-17-codeo-gate-local-merge-queue-457.md · cost: codeo 1.2.0 · 1m · sonnet-5-5 4k in + 673k cached / 4k out · time: model 0m18s · tools 0m01s · network 0m12s · engineer 0m00s · idle 0m00s · wall 0m31s · on linux-x86_64
