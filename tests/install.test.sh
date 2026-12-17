@@ -1840,6 +1840,9 @@ scenario_lines() {
         cli-nosums) in_mode=''; in_release v1.3.0 --no-sums; in_run --cli-only ;;
         cli-missing-curl) in_mode=''; in_release v1.3.0; in_hide curl; in_run ;;
         cli-old-release) in_mode=''; in_release v1.3.0 --omit .devcontainer/codeo-serve.sh --no-sums; in_run --cli-only ;;
+        cli-foreign-launcher) in_mode=''; in_release v1.3.0; seed_launcher acme acme/widgets; in_run ;;
+        cli-scope-project-noclaude) in_mode=''; in_release v1.3.0; in_hide claude; in_run --scope project ;;
+        cli-old-release-refused) in_mode=''; in_release v1.3.0 --omit .devcontainer/codeo-host.sh; in_run --version v1.3.0 ;;
         *) fail "unknown scenario $n" ;;
     esac
     { printf '%s\n' "$in_out"; printf '%s\n' "$in_err"; } | grep -E '^install: ' | sed "s#$in_dir/home#/home/you#g" || true
@@ -1863,7 +1866,7 @@ t_readme_install_blocks_match_the_script() {
         # the host command transcript of a plain run on a host without claude
         cli-noclaude)
     local -a fail_names=(replace-add-fails replace-add-fails-with-drops project-replace-user-install-fails project-replace-project-install-fails)
-    local -a cli_names=(cli-all-fresh cli-noclaude cli-noclaude-rerun cli-all-rerun cli-missing-tools cli-git-home cli-nosums cli-missing-curl cli-old-release)
+    local -a cli_names=(cli-all-fresh cli-noclaude cli-noclaude-rerun cli-all-rerun cli-missing-tools cli-git-home cli-nosums cli-missing-curl cli-old-release cli-foreign-launcher cli-scope-project-noclaude cli-old-release-refused)
     local -a got_blocks=()
     for s in "${cli_names[@]}"; do
         all+="$(scenario_lines "$s")"$'\n'
@@ -1923,6 +1926,48 @@ t_installing_transcript_lists_files_in_install_order() {
     got=${got%$'\n'}
     [[ -n $got ]] || fail "docs/installing.md has no transcript block with install: wrote lines"
     [[ $got == "$want" ]] || fail "docs/installing.md transcript differs from a run:"$'\n'"--- doc"$'\n'"$got"$'\n'"--- run"$'\n'"$want"
+}
+
+# page_has <text>...: docs/installing.md holds each text (fixed string).
+page_has() {
+    local w
+    for w in "$@"; do
+        grep -qF -- "$w" "$repo/docs/installing.md" || fail "docs/installing.md lacks: $w"
+    done
+}
+
+t_installing_describes_the_launcher_guard() {
+    page_has "is not codeo's own command" '--replace-command' '^upd_codename=codeo$' 'raw.githubusercontent.com/kbajpai/codeo/' \
+        'cannot be combined with `--plugin-only`' 'exit 1, nothing fetched or written'
+    ! grep -qF 'replaces whatever command is at that path' "$repo/docs/installing.md" \
+        || fail "docs/installing.md still says a run replaces whatever command is at the path"
+    grep -qE '^  install\.sh .*--replace-command|\[--cli-only \| --plugin-only\] \[--replace-command\]' "$repo/docs/installing.md" \
+        || fail "docs/installing.md usage line lacks --replace-command"
+}
+
+t_installing_describes_the_corrected_messages() {
+    page_has 'names every missing tool it can find before the release is resolved' 'is checked once `SHA256SUMS` is fetched' \
+        'install: --scope project needs claude (Claude Code), which is not installed' \
+        'releases before v1.0.12 do not ship the codeo command' \
+        'install: ~/codeo is a git checkout; set CODEO_HOME to the directory codeo should keep its files in, or run install.sh --plugin-only to install the plugins alone' \
+        'written for the first time'
+    ! grep -qF 'newly written' "$repo/docs/installing.md" || fail "docs/installing.md still says newly written"
+    ! grep -qF 'names every missing tool, installs nothing' "$repo/docs/installing.md" || fail "docs/installing.md still promises every missing tool up front"
+}
+
+t_installing_names_the_release_of_the_transcripts() {
+    page_has 'The host command transcripts on this page come from `v1.3.0`' 'the `--plugin-only` transcripts from `v1.0.13` and `v1.0.14`' \
+        'a release before v1.1.0'
+}
+
+t_installing_chart_puts_the_skip_note_before_the_cli_files() {
+    local chart skip stage
+    chart=$(awk '/^```mermaid/ { on = 1; next } /^```/ { if (on) exit } on' "$repo/docs/installing.md")
+    skip=$(grep -n 'skip note' <<<"$chart" | head -n1 | cut -d: -f1)
+    stage=$(grep -n 'stage:' <<<"$chart" | head -n1 | cut -d: -f1)
+    [[ -n $skip && -n $stage ]] || fail "the first chart lacks a skip note line or a stage: line"
+    ((skip < stage)) || fail "the skip note (line $skip) does not come before stage: (line $stage)"
+    grep -qF -- '--replace-command' <<<"$chart" || fail "the chart has no guard node"
 }
 
 # t_readme_has_no_offered_again_claim: neither the README nor the CHANGELOG says another project's install
@@ -3373,6 +3418,10 @@ cases=(
     t_readme_names_only_real_options
     t_readme_install_blocks_match_the_script
     t_installing_transcript_lists_files_in_install_order
+    t_installing_describes_the_launcher_guard
+    t_installing_describes_the_corrected_messages
+    t_installing_names_the_release_of_the_transcripts
+    t_installing_chart_puts_the_skip_note_before_the_cli_files
     t_readme_has_no_offered_again_claim
     t_readme_names_the_restore_command
     t_readme_restore_blocks_do_not_replace
