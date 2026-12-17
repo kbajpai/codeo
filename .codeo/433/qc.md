@@ -21,6 +21,7 @@ Round 1 stopped at step 2, before grading: `overlap.sh 433` printed two overlaps
 **Options:** proceed and coordinate (recommended: the entries are disjoint, and #403 has already chosen this) · sequence after #403 · re-scope.
 
 **Answer:**
+proceed and coordinate
 
 ### Q2 — #403 also changes `templates/containers.manifest`: proceed and coordinate, sequence after #403, or re-scope?
 
@@ -31,9 +32,11 @@ Round 1 stopped at step 2, before grading: `overlap.sh 433` printed two overlaps
 **Options:** proceed and coordinate (recommended, as #403 chose) · sequence after #403 · re-scope.
 
 **Answer:**
+proceed and coordinate
 
 ## Notes
 
+- 2026-12-17 — Q1 and Q2 were answered by the engineer in the session chat with one reply, `proceed and coordinate`, which covers both; the skill transcribed it under each.
 - Commands run this pass: `scripts/sync-main.sh --abort-on-conflict` → `sync-main: the branch already contains origin/main`; `git merge-base HEAD origin/main` → `6d7dad7a456ec3264dcbac334114c1dcd267d034`; `scripts/overlap.sh 433` → the four lines quoted in Q1 and Q2, exit 0.
 
 ## Outcome
