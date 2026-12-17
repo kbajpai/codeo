@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1, plan approved. The plan file is `docs/plans/2026-12-17-install-launcher-guard-452.md` (unstaged). Blocked on Q6, the overlap with #403; the outcome waits for it. Round 1 notes: the code, the pages, the tests and the #402 findings are read, and each leftover is checked against `main` (the list is under Notes). Five decisions change what the plan's tasks say, Q1-Q5; the draft waits on them. Everything else is settled and listed under Notes as the calls the draft will make.
+Round 1 is done: the plan is approved and written, no question is open, no lease is needed. Next: review and commit the plan file, then `/codeo:implement`.
 
 ## Questions
 
@@ -104,6 +104,21 @@ Proceed & Coordinate
 
 **Other workflows in flight** (`inflight.sh`, 2026-12-17): #403, #421, #433 and #451 are all at `init` with no footprint and no changed files, so there is nothing to compare yet; the footprint check runs again at the hand-off.
 
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-17-install-launcher-guard-452.md` (unstaged, for the engineer to review and commit) |
+| Shape | an executable plan under `docs/plans/`, 10 tasks, one pull request; no reference doc |
+
+**Decisions** (Q1-Q6, answered by the engineer). Q1: refuse the whole run, before the release lookup; a launcher is codeo's own only with an anchored `upd_codename=codeo` line or none, and `raw.githubusercontent.com/kbajpai/codeo/` in both cases, so a fork named `codeo` is refused. Q2: override with `--replace-command`. Q3: `--scope project` without `claude` is refused. Q4: a plain `--version` before v1.0.12 is refused with a message naming `--plugin-only`. Q5: only the host-command transcripts move to `v1.3.0`. Q6: proceed and coordinate with #403 on `.devcontainer/README.md`.
+
+**Options rejected:** skip the host command in a plain run and still install plugins (Q1); an environment variable or no override (Q2); a note instead of a refusal for `--scope project` (Q3); skipping the host command for old releases (Q4); moving every transcript to v1.2.0/v1.3.0 (Q5); sequencing after or re-scoping out of #403 (Q6).
+
+**My calls, shown at the gate:** J1 is closed by wording, not behaviour, because a release with no `SHA256SUMS` installs without a hash tool; H2, the stderr half of H4 and F4's second-run half already hold on `main` and get pinning tests. Rollback recreates a replaced symbolic link rather than copying content back.
+
+**Documentation pages the plan changes:** `docs/installing.md`, `docs/updating.md`, `docs/setting-up.md`, `.devcontainer/README.md`, `README.md`, each its own task; no wiki module. No intake question was resolved here, no `/codeo:issue` filed, and the `engineering` skills were not used (no new component or technology choice).
+
 ### Footprint
 
 ```
@@ -113,11 +128,8 @@ exclusive:  none
 sequenced:  beside #403 — glob:.devcontainer/README.md (Q6)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-17 — Q1-Q5 raised · cost: codeo 1.3.0 · 3m · fable-5-2 144k in + 1.9M cached / 17k out · time: model 2m56s · tools 0m10s · network 0m01s · engineer 0m00s · idle 0m00s · wall 3m07s · on linux-x86_64
 - 2026-12-17 — plan approved; Q6 raised (overlap with #403) · cost: codeo 1.3.0 · 20m · fable-5-2 149k in + 2M cached / 18k out · sonnet-5-5 195k in + 2.1M cached / 36k out · time: model 7m23s · tools 0m19s · network 0m11s · engineer 11m45s · idle 0m00s · wall 19m38s · on linux-x86_64
+- 2026-12-17 — planned: docs/plans/2026-12-17-install-launcher-guard-452.md · cost: codeo 1.3.0 · 21m · fable-5-2 149k in + 2M cached / 18k out · sonnet-5-5 198k in + 2.8M cached / 39k out · time: model 7m42s · tools 0m19s · network 0m20s · engineer 12m31s · idle 0m00s · wall 20m52s · on linux-x86_64
