@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-All six plan tasks are built, reviewed and committed; the build passes. Nothing is open. Next: `/codeo:qc`.
+Round 2 answers qc.md round 1 (F1-F5 fixed, `0462655` and `47834c2`); the build passes. Nothing is open. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -33,6 +33,26 @@ None.
 
 **Documentation pages changed:** `docs/review-engine.md`, `docs/configuration.md`. No shared environment, so no lease and no deployment.
 
+### Round 2 — 2026-12-17
+
+(send-back from qc.md round 1)
+
+Each finding was checked against the code before work began; all five held, none went to a question. The base branch was already merged (`sync-main: the branch already contains origin/main`) and `overlap.sh 455` printed nothing.
+
+**Fixed** (`0462655`, `47834c2`):
+- **F1 (blocking), F2.** `stage_pr` lists the changed paths (`git diff --name-only -z --no-renames`) and drops, from all three outputs, every path the repository copy would drop: a `.codeo` component at any depth, a dossier file name, or a dossier header line in the blob at the merge-base or at `HEAD`. A path whose blob cannot be read is dropped (fail closed). `guard_header` stays on the staged files as a backstop. A header file near an edit is left out whole, so it no longer makes `pr` exit 15.
+- **F3.** `diffstat.txt` is written with `--stat=1000,900`, so paths are not abbreviated.
+- **F4.** `--base ""` exits 2 with `codeo: --base needs a ref`.
+- **F5.** The usage header comment and `docs/review-engine.md` say the empty-diff exit 0 applies once agy is installed and the settings are valid. The docs also say what the diff leaves out and that `diffstat.txt` has full paths.
+- Tests in `tests/review-pr.test.sh`: `pr_diff_leaves_out_dossier_shaped_paths`, `pr_leaves_a_header_file_out_of_the_diff` (replaces the old context-line refusal), `pr_refuses_a_dossier_header_in_an_extra_input`, `pr_diffstat_keeps_full_paths`, `pr_base_needs_a_ref_not_empty`. They failed before the fix.
+
+**Check by hand** in a scratch repository: a branch adding `qc.md` with a header and `SECRET`, `sub/.codeo/3/i.md` and `n.md` with a header line, plus one ordinary edit: `manifest pr` exits 0 with `diff.patch  125 bytes` (the ordinary edit only), and nothing is left in `TMPDIR`.
+
+**Build:** the `shell` suite's `build` is `true`; exit 0. `tools/shellcheck.sh` exit 0. `review-pr`, `review-docs` and `review-wiki` pass; `review.test.sh` fails only the baseline case `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed` (exit 127, the same on the base commit). The full suite is `/codeo:qc`'s.
+
+**Deviations from the plan:** none. No documentation page beyond `docs/review-engine.md` changed; `changelog.d/455.md` stays true. No shared environment. A submodule path (a gitlink) cannot be read with `git show`, so it is left out of the diff: fail closed, as intended.
+
 ## Log
 
 - 2026-12-17 — implemented: docs/plans/2026-12-17-agy-pr-review-point-455.md, 6 tasks · cost: codeo 1.2.0 · 61m · sonnet-5-5 902k in + 19.7M cached / 120k out · time: model 58m17s · tools 2m12s · network 0m03s · engineer 0m19s · idle 0m00s · wall 60m51s · on linux-x86_64
+- 2026-12-17 — round 2: qc round 1 findings F1-F5 fixed · cost: codeo 1.2.0 · 9m · sonnet-5-5 252k in + 2.8M cached / 18k out · time: model 6m42s · tools 1m59s · network 0m01s · engineer 0m00s · idle 0m00s · wall 8m42s · on linux-x86_64
