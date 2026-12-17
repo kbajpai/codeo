@@ -25,6 +25,14 @@ fail() {
 scratch=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$scratch"' EXIT
 
+# The system programs a case may use are a mirror under the scratch directory, never a system directory on a PATH;
+# gh is hidden from it, so only a case's own stub answers.
+# shellcheck source=tests/fixtures/system-mirror.sh
+source "$repo/tests/fixtures/system-mirror.sh"
+system_hidden+=(gh)
+sys_mirror="$scratch/sys"
+system_mirror "$sys_mirror"
+
 # extract_block <file>: the lines of <file> from # gh-auth:begin to # gh-auth:end, markers included.
 extract_block() { sed -n '/^# gh-auth:begin$/,/^# gh-auth:end$/p' "$1"; }
 
@@ -49,7 +57,7 @@ STUB
 run_env=()
 run_block() {
     rb_rc=0
-    env -i PATH="$sc/bin:${gh_path:-/usr/bin:/bin}" HOME="$sc" ${run_env[@]+"${run_env[@]}"} "$bash_abs" -c "source '$block'; $1" \
+    env -i PATH="$sc/bin:${gh_path:-$sys_mirror}" HOME="$sc" ${run_env[@]+"${run_env[@]}"} "$bash_abs" -c "source '$block'; $1" \
         >"$sc/out" 2>"$sc/err" || rb_rc=$?
     rb_out=$(cat "$sc/out")
     [[ $rb_rc -le 1 ]] || fail "block run exited $rb_rc: $(cat "$sc/err")"
@@ -76,7 +84,7 @@ t_token_precedence() {
     run_env=()
     run_block 'gh_token_load && echo yes || echo "rc=$? tok=[$gh_tok]"'
     [[ $rb_out == 'rc=1 tok=[]' ]] || fail "no token should return 1 and leave gh_tok empty: $rb_out"
-    gh_path=/usr/bin:/bin
+    gh_path=$sys_mirror
     run_env=(STUB_GH_TOKEN=ccc)
     run_block 'gh_token_load; gh_token_load; echo "tok=$gh_tok"'
     [[ $rb_out == 'tok=ccc' ]] || fail "a second load should change nothing: $rb_out"
@@ -159,7 +167,7 @@ t_git_run_scopes_the_token() {
     run_env=(GITHUB_TOKEN=viaenv)
     run_block "gh_token_load; gh_git_run '$bash_abs' -c 'printf %s \"\$GIT_CONFIG_VALUE_1\"'"
     [[ $rb_out == *'password=$GH_TOKEN'* ]] || fail "no gh: shell helper wanted: $rb_out"
-    gh_path=/usr/bin:/bin
+    gh_path=$sys_mirror
     # with no token the command runs bare
     setup gitbare
     run_env=()
@@ -188,6 +196,61 @@ t_block_matches_install_sh() {
     done
 }
 
+# setup_host <name> <mode>: a scratch dir sc whose bin/ is the whole PATH (no system directory). The stub gh
+# (bash by absolute path) answers `auth token` per <mode>: github (a token only for exactly
+# `auth token --hostname github.com`, exit 1 otherwise) or ghe (an enterprise token when no hostname is given,
+# exit 1 for --hostname github.com). Every call is logged to sc/gh-calls.
+setup_host() {
+    sc="$scratch/$1"
+    rm -rf "$sc"
+    mkdir -p "$sc/bin"
+    cat >"$sc/bin/gh" <<STUB
+#!$bash_abs
+echo "\$*" >>"$sc/gh-calls"
+case "$2:\$*" in
+    "github:auth token --hostname github.com") printf 'ghtok_com' ;;
+    "ghe:auth token") printf 'ghtok_enterprise' ;;
+    *) exit 1 ;;
+esac
+STUB
+    chmod +x "$sc/bin/gh"
+}
+
+# The two cases below run the lookup once without and once with a timeout on the PATH (its two forms).
+t_gh_token_is_for_github_com() {
+    local form
+    for form in plain timeout; do
+        setup_host "host-$form" github
+        if [[ $form == timeout ]]; then
+            command -v timeout >/dev/null 2>&1 || command -v gtimeout >/dev/null 2>&1 || continue
+            ln -s "$(command -v timeout || command -v gtimeout)" "$sc/bin/timeout"
+        fi
+        run_env=()
+        gh_path=/nonexistent
+        run_block 'gh_token_load; echo "rc=$? tok=[$gh_tok]"'
+        gh_path=$sys_mirror
+        [[ $rb_out == 'rc=0 tok=[ghtok_com]' ]] || fail "$form: the github.com login's token was not used: $rb_out"
+        [[ $(cat "$sc/gh-calls") == 'auth token --hostname github.com' ]] || fail "$form: gh was called as: $(cat "$sc/gh-calls")"
+    done
+}
+
+t_enterprise_only_login_gives_no_token() {
+    local form
+    for form in plain timeout; do
+        setup_host "ghe-$form" ghe
+        if [[ $form == timeout ]]; then
+            command -v timeout >/dev/null 2>&1 || command -v gtimeout >/dev/null 2>&1 || continue
+            ln -s "$(command -v timeout || command -v gtimeout)" "$sc/bin/timeout"
+        fi
+        run_env=()
+        gh_path=/nonexistent
+        run_block 'gh_token_load && echo "held [$gh_tok]" || echo "none [$gh_tok]"'
+        gh_path=$sys_mirror
+        [[ $rb_out == 'none []' ]] || fail "$form: a GitHub Enterprise token must not be used: $rb_out"
+        [[ $(cat "$sc/gh-calls") == 'auth token --hostname github.com' ]] || fail "$form: gh was called as: $(cat "$sc/gh-calls")"
+    done
+}
+
 cases=(
     t_block_present
     t_token_precedence
@@ -198,6 +261,8 @@ cases=(
     t_git_run_scopes_the_token
     t_block_is_bash32_clean
     t_block_matches_install_sh
+    t_gh_token_is_for_github_com
+    t_enterprise_only_login_gives_no_token
 )
 
 for c in "${cases[@]}"; do

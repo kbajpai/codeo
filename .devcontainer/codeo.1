@@ -1,4 +1,4 @@
-.\" codeo-template: 49
+.\" codeo-template: 50
 .TH CODEO 1 "2026-12-16" "codeo 1.2.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container or an sbx sandbox
@@ -105,7 +105,7 @@ In codeo's own repository they come from the highest release tag (\fBvX.Y.Z\fR),
 Each download is checked against the \fBSHA256SUMS\fR published beside it: a hash that does not match, or a file the sums leave out, is refused.
 Only a 404 means that none is published: a release that publishes no \fBSHA256SUMS\fR prints one note and goes on unverified (a project that downloads from its base branch prints no note); any other status, a timeout or any other failure to fetch \fBSHA256SUMS\fR is refused, \fB\-\-check\fR included, with exit 1.
 With \fBCODEO_RAW_URL\fR set, \fBSHA256SUMS\fR is not fetched or checked and one note says so.
-With a token held (\fBGH_TOKEN\fR, else \fBGITHUB_TOKEN\fR, else \fBgh auth token\fR) the files, \fBSHA256SUMS\fR included, come from the GitHub API, so a private repository updates; git runs under a credential helper set for that one command and nothing is written to \fB~/.gitconfig\fR.
+With a token held (\fBGH_TOKEN\fR, else \fBGITHUB_TOKEN\fR, else \fBgh auth token --hostname github.com\fR) the files, \fBSHA256SUMS\fR included, come from the GitHub API, so a private repository updates; git runs under a credential helper set for that one command and nothing is written to \fB~/.gitconfig\fR.
 There a 404 for \fBSHA256SUMS\fR in a release is refused with exit 1 and \fBnothing changed\fR, because a token without access to the repository also gets 404; a base branch's 404 stays silent.
 The token is never sent to a \fBCODEO_RAW_URL\fR host.
 Every download waits at most 10 seconds to connect and 60 seconds in all.
@@ -230,7 +230,7 @@ The command also uses it, defaulting to the repository's main branch, to fetch a
 .B GH_TOKEN
 .TQ
 .B GITHUB_TOKEN
-A GitHub token; with neither, \fBgh auth token\fR is tried when \fBgh\fR is installed.
+A GitHub token; with neither, \fBgh auth token --hostname github.com\fR is tried when \fBgh\fR is installed.
 With one, the files of \fBcodeo update\fR come from the GitHub API, git runs under a credential helper for \fBhttps://github.com\fR set for that one command (nothing is written to \fB~/.gitconfig\fR), the container's clone gets the token for that one command, and an image Docker cannot fetch is built from a clone the host's git makes, so a private repository works.
 A value with a space, a quote or a newline in it is ignored with a note that names the variable.
 The token reaches no image layer, build argument, label or log.

@@ -622,6 +622,62 @@ t_update_private_sums_404_refuses() {
     ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "the token leaked"
 }
 
+# update_files: the file names update downloads, as the curl stub sees them (the last URL segment).
+update_files="SHA256SUMS codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo-serve.sh codeo-pool.sh codeo codeo.1"
+
+t_update_private_rejected_token_retries_public() {
+    local f code
+    for code in 401 403; do
+        update_setup "$current"
+        for f in $update_files; do echo "$code" >"$cm_dir/api_status_$f"; done
+        GH_TOKEN=tok_secret123 cm_run update
+        [[ "$cm_status" -eq 0 ]] || { fail "$code: exit $cm_status: $cm_err"; continue; }
+        [[ "$(grep -c 'api.github.com' "$cm_dir/calls")" -eq 9 ]] || fail "$code: want nine API attempts: $(cat "$cm_dir/calls")"
+        [[ "$(grep -c "^curl .* https://raw.githubusercontent.com/kbajpai/codeo/v1.0.14/" "$cm_dir/calls")" -eq 9 ]] || fail "$code: want nine public retries: $(cat "$cm_dir/calls")"
+        [[ "$(grep 'raw.githubusercontent.com' "$cm_dir/calls" || true)" != *' -K '* ]] || fail "$code: a public retry carried the config"
+        ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "$code: the token leaked"
+        grep -q 'new codeo-container.sh' "$cm_home/codeo-container.sh" || fail "$code: container script not replaced"
+        [[ "$cm_err" != *"not verified"* ]] || fail "$code: the downloads were called unverified: $cm_err"
+    done
+}
+
+t_update_private_rejected_file_then_raw_404_fails() {
+    update_setup "$current"
+    echo 403 >"$cm_dir/api_status_codeo-pool.sh"
+    echo 404 >"$cm_dir/raw_status_codeo-pool.sh"
+    local before
+    before=$(update_snapshot)
+    GH_TOKEN=tok_secret123 cm_run update
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
+    [[ "$cm_err" == "codeo: could not download "*"codeo-pool.sh; nothing changed" ]] || fail "stderr: $cm_err"
+    [[ "$(update_snapshot)" == "$before" ]] || fail "something changed"
+    ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "the token leaked"
+}
+
+t_update_private_sums_rejected_then_raw_404_fails() {
+    update_setup "$current"
+    echo 401 >"$cm_dir/api_status_SHA256SUMS"
+    echo 404 >"$cm_dir/raw_status_SHA256SUMS"
+    local before
+    before=$(update_snapshot)
+    GH_TOKEN=tok_secret123 cm_run update
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
+    [[ "$cm_err" == *"could not fetch SHA256SUMS: HTTP 401; nothing changed"* ]] || fail "stderr: $cm_err"
+    [[ "$cm_err" != *"not verified"* ]] || fail "read as unverified: $cm_err"
+    [[ "$(update_snapshot)" == "$before" ]] || fail "something changed"
+    [[ "$(grep -c '^curl ' "$cm_dir/calls")" -eq 2 ]] || fail "want the API attempt and one retry only: $(cat "$cm_dir/calls")"
+}
+
+t_update_private_sums_rejected_then_raw_200_verifies() {
+    update_setup "$current"
+    echo 401 >"$cm_dir/api_status_SHA256SUMS"
+    GH_TOKEN=tok_secret123 cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ "$cm_err" != *"not verified"* ]] || fail "the downloads were called unverified: $cm_err"
+    grep -q "^curl .* https://raw.githubusercontent.com/kbajpai/codeo/v1.0.14/SHA256SUMS\$" "$cm_dir/calls" || fail "no public sums retry: $(cat "$cm_dir/calls")"
+    [[ "$(grep 'raw.githubusercontent.com' "$cm_dir/calls" || true)" != *' -K '* ]] || fail "a public retry carried the config"
+}
+
 t_update_raw_url_never_gets_the_token() {
     update_setup "$current"
     GH_TOKEN=tok_secret123 CODEO_RAW_URL=https://example.test/x/ cm_run update
@@ -651,7 +707,7 @@ t_git_paths_unchanged_without_a_token() {
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
     grep -q '^ls-remote ' "$cm_dir/git-env" || fail "no ls-remote recorded"
-    ! grep -v 'GH_TOKEN=unset |$' "$cm_dir/git-env" | grep -q . || fail "a git call had a token or GIT_CONFIG_*: $(cat "$cm_dir/git-env")"
+    [[ -z "$(grep -v 'GH_TOKEN=unset |$' "$cm_dir/git-env" || true)" ]] || fail "a git call had a token or GIT_CONFIG_*: $(cat "$cm_dir/git-env")"
 }
 
 cases=(
@@ -697,6 +753,10 @@ cases=(
     t_public_downloads_unchanged
     t_update_private_fetches_through_the_api
     t_update_private_sums_404_refuses
+    t_update_private_rejected_token_retries_public
+    t_update_private_rejected_file_then_raw_404_fails
+    t_update_private_sums_rejected_then_raw_404_fails
+    t_update_private_sums_rejected_then_raw_200_verifies
     t_update_raw_url_never_gets_the_token
 )
 

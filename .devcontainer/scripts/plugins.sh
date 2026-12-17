@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 6
+# codeo-template: 7
 # Installs the two Claude Code plugins the project's issue containers need: superpowers, and codeo at the
 # version pinned in .codeo/config.json (plugin.repo and plugin.ref). Safe to re-run: what is already
 # installed at the pin is left alone, and a changed pin (repo or ref) replaces the installed codeo. Claude loads
@@ -36,8 +36,8 @@ has_plugin() {
 # needs no credential), and it runs before the first network call below.
 git_auth() {
     command -v gh >/dev/null 2>&1 || return 0
-    gh auth status >/dev/null 2>&1 || return 0
-    gh auth setup-git >/dev/null 2>&1 || true
+    gh auth status --hostname github.com >/dev/null 2>&1 || return 0
+    gh auth setup-git --hostname github.com >/dev/null 2>&1 || true
 }
 git_auth
 

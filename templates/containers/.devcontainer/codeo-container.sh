@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 40
+# codeo-template: 41
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -75,9 +75,9 @@ gh_token_load() {
     if command -v gh >/dev/null 2>&1; then
         if command -v timeout >/dev/null 2>&1; then t=timeout; elif command -v gtimeout >/dev/null 2>&1; then t=gtimeout; fi
         if [ -n "$t" ]; then
-            v=$("$t" 10 gh auth token 2>/dev/null </dev/null) || v=""
+            v=$("$t" 10 gh auth token --hostname github.com 2>/dev/null </dev/null) || v=""
         else
-            v=$(gh auth token 2>/dev/null </dev/null) || v=""
+            v=$(gh auth token --hostname github.com 2>/dev/null </dev/null) || v=""
         fi
         v=${v#"${v%%[![:space:]]*}"}
         v=${v%"${v##*[![:space:]]}"}
@@ -86,7 +86,7 @@ gh_token_load() {
                 gh_tok=$v
                 return 0
             fi
-            printf '%s gh auth token gave an invalid token and it is ignored\n' "$gh_msg_prefix" >&2
+            printf '%s gh auth token --hostname github.com gave an invalid token and it is ignored\n' "$gh_msg_prefix" >&2
         fi
     fi
     return 1

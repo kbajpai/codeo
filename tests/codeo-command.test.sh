@@ -1846,6 +1846,28 @@ t_ensure_home_private() {
     [[ -x "$cm_home/codeo-container.sh" ]] || fail "helper not executable"
 }
 
+t_ensure_home_private_rejected_token_retries_public() {
+    cm_setup "$current"
+    rm -f "$cm_home"/*.sh
+    echo 401 >"$cm_dir/api_status"
+    GH_TOKEN=tok_secret123 cm_run home
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    grep -q "^curl .* https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo-container.sh\$" "$cm_dir/calls" || fail "no public retry: $(cat "$cm_dir/calls")"
+    [[ "$(grep 'raw.githubusercontent.com' "$cm_dir/calls" || true)" != *' -K '* ]] || fail "a public retry carried the config"
+    ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "the token leaked"
+    [[ -x "$cm_home/codeo-container.sh" ]] || fail "helper not installed"
+}
+
+t_ensure_home_private_rejected_then_raw_fails() {
+    cm_setup "$current"
+    rm -f "$cm_home"/*.sh
+    echo 403 >"$cm_dir/api_status"
+    echo 404 >"$cm_dir/raw_status"
+    GH_TOKEN=tok_secret123 cm_run home
+    [[ ! -e "$cm_home/codeo-container.sh" ]] || fail "a helper was installed"
+    ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "the token leaked"
+}
+
 t_ensure_tracker_private() {
     cm_setup "$current"
     rm -f "$cm_home"/*.sh
@@ -1886,7 +1908,7 @@ t_rm_proof_fetch_forwards_the_token_by_name() {
     n=$(grep -c '^docker exec -e GH_TOKEN -e GIT_CONFIG_KEY_0=credential.https://github.com.helper -e GIT_CONFIG_VALUE_0= .* git -C [^ ]* fetch ' "$cm_dir/calls") || true
     [[ "$n" -eq 2 ]] || fail "want both proof fetches to forward the token, got $n: $(cat "$cm_dir/calls")"
     grep -q '^docker exec -e GH_TOKEN .*-e GIT_CONFIG_COUNT=2 ' "$cm_dir/calls" || fail "no GIT_CONFIG_COUNT pair: $(cat "$cm_dir/calls")"
-    ! grep -E '^docker exec ' "$cm_dir/calls" | grep -v ' fetch ' | grep -q -- ' -e ' || fail "a non-fetch exec got the token"
+    [[ "$(grep -E '^docker exec ' "$cm_dir/calls" | grep -v ' fetch ' || true)" != *' -e '* ]] || fail "a non-fetch exec got the token"
     ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "the token leaked into argv, stdout or stderr"
     grep -q '^docker rm -f codeo-alice-5' "$cm_dir/calls" || fail "not removed"
 }
@@ -2053,6 +2075,8 @@ cases=(
     t_live_claude_lists_the_init_command
     t_a_second_setup_under_one_name_restores_a_removed_tool
     t_ensure_home_private
+    t_ensure_home_private_rejected_token_retries_public
+    t_ensure_home_private_rejected_then_raw_fails
     t_ensure_tracker_private
     t_ensure_home_raw_url_never_gets_the_token
 )

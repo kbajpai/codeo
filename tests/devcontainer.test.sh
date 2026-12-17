@@ -622,13 +622,13 @@ plugins_sets_up_git_auth_before_the_first_fetch() {
     printf '%s\trefs/tags/v1.0.3\n' "$pl_sha_a" > "$pl_dir/stub/tags"
     STUB_GH_LOGGED_IN=1 pl_run
     ((pl_rc == 0)) || fail "exit $pl_rc, stderr: $pl_err"
-    grep -qxF 'auth setup-git' "$pl_dir/stub/gh-calls" || fail "gh auth setup-git was not run: $(cat "$pl_dir/stub/gh-calls")"
-    setup=$(pl_order_line '^gh auth setup-git$')
+    grep -qxF 'auth setup-git --hostname github.com' "$pl_dir/stub/gh-calls" || fail "gh auth setup-git was not run: $(cat "$pl_dir/stub/gh-calls")"
+    setup=$(pl_order_line '^gh auth setup-git --hostname github.com$')
     ls_remote=$(pl_order_line '^git .*ls-remote')
     add=$(pl_order_line '^claude plugin marketplace add')
     ((setup > 0 && ls_remote > 0 && add > 0)) || fail "missing calls: $(cat "$pl_dir/stub/order")"
     ((setup < ls_remote && setup < add)) || fail "setup-git did not come first: $(cat "$pl_dir/stub/order")"
-    [[ $(sed -n 1,2p "$pl_dir/stub/order") == $'gh auth status\ngh auth setup-git' ]] \
+    [[ $(sed -n 1,2p "$pl_dir/stub/order") == $'gh auth status --hostname github.com\ngh auth setup-git --hostname github.com' ]] \
         || fail "a call preceded the git auth setup: $(cat "$pl_dir/stub/order")"
 }
 
@@ -644,7 +644,7 @@ plugins_survives_a_failing_setup_git() {
     pl_setup gh_fails "$pl_pin" || return 0
     STUB_GH_LOGGED_IN=1 STUB_GH_SETUP_RC=1 pl_run
     ((pl_rc == 0)) || fail "exit $pl_rc, stderr: $pl_err"
-    grep -qxF 'auth setup-git' "$pl_dir/stub/gh-calls" || fail 'setup-git was not attempted'
+    grep -qxF 'auth setup-git --hostname github.com' "$pl_dir/stub/gh-calls" || fail 'setup-git was not attempted'
     pl_calls_have 'plugin install codeo@codeo --scope user' || fail 'the run did not continue to install codeo'
 }
 

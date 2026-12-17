@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 115
+# codeo-template: 117
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -68,9 +68,9 @@ gh_token_load() {
     if command -v gh >/dev/null 2>&1; then
         if command -v timeout >/dev/null 2>&1; then t=timeout; elif command -v gtimeout >/dev/null 2>&1; then t=gtimeout; fi
         if [ -n "$t" ]; then
-            v=$("$t" 10 gh auth token 2>/dev/null </dev/null) || v=""
+            v=$("$t" 10 gh auth token --hostname github.com 2>/dev/null </dev/null) || v=""
         else
-            v=$(gh auth token 2>/dev/null </dev/null) || v=""
+            v=$(gh auth token --hostname github.com 2>/dev/null </dev/null) || v=""
         fi
         v=${v#"${v%%[![:space:]]*}"}
         v=${v%"${v##*[![:space:]]}"}
@@ -79,7 +79,7 @@ gh_token_load() {
                 gh_tok=$v
                 return 0
             fi
-            printf '%s gh auth token gave an invalid token and it is ignored\n' "$gh_msg_prefix" >&2
+            printf '%s gh auth token --hostname github.com gave an invalid token and it is ignored\n' "$gh_msg_prefix" >&2
         fi
     fi
     return 1
@@ -130,6 +130,11 @@ gh_git_run() {
 }
 # gh-auth:end
 
+# src_raw_url <ref> <repo-path>: the public raw URL of a release file, which no token ever goes to.
+src_raw_url() {
+    printf 'https://raw.githubusercontent.com/@REPO_SLUG@/%s/%s\n' "$1" "$2"
+}
+
 # src_url <ref> <repo-path>: the URL a release file is fetched from. CODEO_RAW_URL names the whole base (trailing
 # slashes dropped); otherwise the Contents API at <ref> when a token is held, else the public raw URL.
 src_url() {
@@ -141,20 +146,45 @@ src_url() {
     elif [[ -n "$gh_tok" ]]; then
         printf 'https://api.github.com/repos/@REPO_SLUG@/contents/%s?ref=%s\n' "$2" "$1"
     else
-        printf 'https://raw.githubusercontent.com/@REPO_SLUG@/%s/%s\n' "$1" "$2"
+        src_raw_url "$1" "$2"
     fi
 }
 
+# fetch_src_auth <ref> <repo-path> <url> <curl args...>: the authenticated fetch of fetch_src. The Contents API
+# request carries the config from gh_curl_config on curl's stdin (-K -), so the token is in no argument list. The
+# HTTP status is always read (a -w '%{http_code}' of this function's own, which is the caller's when it passes
+# the same one) and printed only when the caller asked for it. A 401 or 403 means GitHub rejected the token: the
+# same file is then fetched once from the public raw URL with the no-token argv and no stdin. When that works its
+# result is returned as the no-token path would; when it does not, the original 401/403 result is returned, never a
+# 404, so a rejected token stays a failure and not a "no such file".
+fetch_src_auth() {
+    local ref=$1 path=$2 url=$3 want=0 a code="" rcode="" rc=0 rrc=0
+    shift 3
+    for a in "$@"; do
+        case "$a" in -w | --write-out) want=1 ;; esac
+    done
+    code=$(fetch_curl -K - "$@" -w '%{http_code}' "$url" < <(gh_curl_config)) || rc=$?
+    if [[ "$code" == 401 || "$code" == 403 ]]; then
+        rcode=$(fetch_curl "$@" -w '%{http_code}' "$(src_raw_url "$ref" "$path")" </dev/null) || rrc=$?
+        if [[ $rrc -eq 0 && "${rcode:-200}" == 200 ]]; then
+            code=$rcode
+            rc=0
+        fi
+    fi
+    [[ $want -eq 0 ]] || printf '%s' "$code"
+    return "$rc"
+}
+
 # fetch_src <ref> <repo-path> <curl args...>: fetch_curl with the URL of <repo-path> at <ref> as its last
-# argument. With a token held (and no CODEO_RAW_URL, whose host never gets one) the request goes to the Contents
-# API with the config from gh_curl_config on curl's stdin (-K -), so the token is in no argument list.
+# argument. With a token held (and no CODEO_RAW_URL, whose host never gets one) the request goes through
+# fetch_src_auth.
 fetch_src() {
     local ref=$1 path=$2 url
     shift 2
     [[ -n "${CODEO_RAW_URL:-}" ]] || gh_token_load || true
     url=$(src_url "$ref" "$path")
     if [[ -n "$gh_tok" && -z "${CODEO_RAW_URL:-}" ]]; then
-        fetch_curl -K - "$@" "$url" < <(gh_curl_config)
+        fetch_src_auth "$ref" "$path" "$url" "$@"
     else
         fetch_curl "$@" "$url"
     fi
@@ -817,7 +847,7 @@ DESCRIPTION
   a project that downloads from its base branch); any other status, a timeout or any other failure to
   fetch SHA256SUMS is refused. With CODEO_RAW_URL set, SHA256SUMS is not checked (one note). Every
   download waits at most 10 s to connect and 60 s in all.
-  With a token (GH_TOKEN, else GITHUB_TOKEN, else `gh auth token`) the files come from the GitHub API,
+  With a token (GH_TOKEN, else GITHUB_TOKEN, else `gh auth token --hostname github.com`) the files come from the GitHub API,
   so a private repository updates: git runs under a credential helper set for that one command, nothing
   is written to ~/.gitconfig, and a 404 for SHA256SUMS in a release is refused (exit 1, nothing changed:
   a token without access to the repository also gets 404). A base branch's 404 stays silent. With
@@ -867,7 +897,7 @@ ENVIRONMENT
   CODEO_REPO_URL  the git repository the release tags are read from; the files come from
                   @REPO_SLUG@ at that tag (default https://github.com/@REPO_SLUG@.git)
   GH_TOKEN, GITHUB_TOKEN
-                  a GitHub token (else `gh auth token`): the files are fetched through the GitHub
+                  a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
                   API and git runs under a scoped credential helper, so a private repository works;
                   with none the public path is used; never sent to a CODEO_RAW_URL host
   HOME            where the man page ($HOME/.local/share/man/man1) and the completions
@@ -3452,7 +3482,7 @@ In codeo's own repository they come from the highest release tag (\fBvX.Y.Z\fR),
 Each download is checked against the \fBSHA256SUMS\fR published beside it: a hash that does not match, or a file the sums leave out, is refused.
 Only a 404 means that none is published: a release that publishes no \fBSHA256SUMS\fR prints one note and goes on unverified (a project that downloads from its base branch prints no note); any other status, a timeout or any other failure to fetch \fBSHA256SUMS\fR is refused, \fB\-\-check\fR included, with exit 1.
 With \fBCODEO_RAW_URL\fR set, \fBSHA256SUMS\fR is not fetched or checked and one note says so.
-With a token held (\fBGH_TOKEN\fR, else \fBGITHUB_TOKEN\fR, else \fBgh auth token\fR) the files, \fBSHA256SUMS\fR included, come from the GitHub API, so a private repository updates; git runs under a credential helper set for that one command and nothing is written to \fB~/.gitconfig\fR.
+With a token held (\fBGH_TOKEN\fR, else \fBGITHUB_TOKEN\fR, else \fBgh auth token --hostname github.com\fR) the files, \fBSHA256SUMS\fR included, come from the GitHub API, so a private repository updates; git runs under a credential helper set for that one command and nothing is written to \fB~/.gitconfig\fR.
 There a 404 for \fBSHA256SUMS\fR in a release is refused with exit 1 and \fBnothing changed\fR, because a token without access to the repository also gets 404; a base branch's 404 stays silent.
 The token is never sent to a \fBCODEO_RAW_URL\fR host.
 Every download waits at most 10 seconds to connect and 60 seconds in all.
@@ -3577,7 +3607,7 @@ The command also uses it, defaulting to the repository's main branch, to fetch a
 .B GH_TOKEN
 .TQ
 .B GITHUB_TOKEN
-A GitHub token; with neither, \fBgh auth token\fR is tried when \fBgh\fR is installed.
+A GitHub token; with neither, \fBgh auth token --hostname github.com\fR is tried when \fBgh\fR is installed.
 With one, the files of \fBcodeo update\fR come from the GitHub API, git runs under a credential helper for \fBhttps://github.com\fR set for that one command (nothing is written to \fB~/.gitconfig\fR), the container's clone gets the token for that one command, and an image Docker cannot fetch is built from a clone the host's git makes, so a private repository works.
 A value with a space, a quote or a newline in it is ignored with a note that names the variable.
 The token reaches no image layer, build argument, label or log.

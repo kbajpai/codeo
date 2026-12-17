@@ -124,6 +124,12 @@ lookup() {
 code=$(lookup curl-exit)
 [[ -z $code ]] || exit "$code"
 code=$(lookup curl-http)
+# api-http / raw-http (suffix code lines) and api-http-all / raw-http-all (one code) set the status of only the
+# Contents API requests or only the raw requests.
+if [[ $url == https://api.github.com/* ]]; then kind=api; else kind=raw; fi
+c2=$(lookup "$kind-http")
+[[ -z $c2 ]] || code=$c2
+[[ ! -f $STUB_DIR/$kind-http-all ]] || code=$(cat "$STUB_DIR/$kind-http-all")
 file="$STUB_DIR/release/$path"
 if [[ -z $code ]]; then
     if [[ -f $file ]]; then code=200; else code=404; fi
@@ -2535,6 +2541,94 @@ t_private_401_hints_at_the_token() {
     [[ $in_err == *'install: could not fetch SHA256SUMS: HTTP 401; nothing changed'* ]] || fail "public 401 message changed: $in_err"
 }
 
+# raw_calls / api_calls: the curl calls of the run that went to the public raw URL, or to the Contents API.
+raw_calls() { grep 'raw.githubusercontent.com' "$STUB_DIR/curl-calls" || true; }
+
+t_private_rejected_token_retries_public() {
+    local code f d
+    for code in 401 403; do
+        in_setup private_reject; in_mode=''
+        in_release v1.1.1
+        echo "$code" >"$STUB_DIR/api-http-all"
+        GH_TOKEN=$private_tok
+        in_run --cli-only
+        [[ $in_rc -eq 0 ]] || { fail "$code: exit $in_rc (stderr: $in_err)"; continue; }
+        [[ -n $(raw_calls) ]] || fail "$code: no raw request"
+        [[ $(raw_calls) != *' -K '* ]] || fail "$code: a raw request carried a config: $(raw_calls)"
+        [[ $(grep -c 'api.github.com' "$STUB_DIR/curl-calls") -eq $(grep -c 'raw.githubusercontent.com' "$STUB_DIR/curl-calls") ]] \
+            || fail "$code: not exactly one retry per file: $(cat "$STUB_DIR/curl-calls")"
+        for f in "${cli_paths[@]}"; do
+            d=$(cli_dest "$f")
+            cmp -s "$STUB_DIR/release/v1.1.1/$f" "$d" || fail "$code: $d differs from the release's $f"
+        done
+        [[ $(grep -c 'rejected the token' <<<"$in_err") -eq 1 ]] || fail "$code: want one note on stderr: $in_err"
+        [[ $in_out != *'not verified'* && $in_err != *'not verified'* ]] || fail "$code: the run says it did not verify"
+        expect_token_absent "reject $code"
+    done
+}
+
+t_private_rejected_token_then_raw_404_fails() {
+    local code
+    for code in 401 403; do
+        in_setup private_reject404; in_mode=''
+        in_release v1.1.1
+        echo "$code" >"$STUB_DIR/api-http-all"
+        echo 404 >"$STUB_DIR/raw-http-all"
+        GH_TOKEN=$private_tok
+        in_run --cli-only
+        [[ $in_rc -eq 1 ]] || fail "$code: exit $in_rc, want 1"
+        [[ $in_err == *"HTTP $code"*'GH_TOKEN, GITHUB_TOKEN or gh auth login'* ]] || fail "$code: the token hint was lost: $in_err"
+        [[ $in_err != *'HTTP 404'* && $in_err != *'not verified'* ]] || fail "$code: a 404 or an unverified run was reported: $in_err"
+        [[ ! -e $in_dir/home/.local && ! -e $in_dir/home/codeo ]] || fail "$code: something was written"
+        expect_cli_untouched
+        expect_token_absent "reject $code then 404"
+    done
+}
+
+t_private_rejected_file_then_raw_404_fails() {
+    in_setup private_rejectfile; in_mode=''
+    in_release v1.1.1
+    echo '.devcontainer/codeo-pool.sh 403' >"$STUB_DIR/api-http"
+    echo '.devcontainer/codeo-pool.sh 404' >"$STUB_DIR/raw-http"
+    GH_TOKEN=$private_tok
+    in_run --cli-only
+    [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1"
+    [[ $in_err == *'codeo-pool.sh'*'HTTP 403'*'GH_TOKEN, GITHUB_TOKEN or gh auth login'* ]] || fail "stderr: $in_err"
+    [[ $in_err != *'is listed in SHA256SUMS'* ]] || fail "a rejected token was read as a missing file: $in_err"
+    expect_cli_untouched
+    expect_token_absent "rejected file"
+}
+
+t_private_sums_rejected_then_raw_200_verifies() {
+    in_setup private_sums_ok; in_mode=''
+    in_release v1.1.1 --bad-hash .devcontainer/codeo-pool.sh
+    echo 'SHA256SUMS 401' >"$STUB_DIR/api-http"
+    GH_TOKEN=$private_tok
+    in_run --cli-only
+    [[ $in_rc -eq 1 ]] || fail "a tampered file passed after a public sums fetch: exit $in_rc"
+    in_setup private_sums_ok2; in_mode=''
+    in_release v1.1.1
+    echo 'SHA256SUMS 401' >"$STUB_DIR/api-http"
+    GH_TOKEN=$private_tok
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ $in_err != *'not verified'* ]] || fail "the downloads were called unverified: $in_err"
+    expect_token_absent "sums rejected then 200"
+}
+
+t_private_sums_rejected_then_raw_404_is_not_unverified() {
+    in_setup private_sums_404; in_mode=''
+    in_release v1.1.1
+    echo 'SHA256SUMS 401' >"$STUB_DIR/api-http"
+    echo 'SHA256SUMS 404' >"$STUB_DIR/raw-http"
+    GH_TOKEN=$private_tok
+    in_run --cli-only
+    [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1"
+    [[ $in_err == *'could not fetch SHA256SUMS: HTTP 401 (check GH_TOKEN, GITHUB_TOKEN or gh auth login); nothing changed'* ]] || fail "stderr: $in_err"
+    [[ ! -e $in_dir/home/.local && ! -e $in_dir/home/codeo ]] || fail "something was written"
+    expect_cli_untouched
+}
+
 t_private_bad_token_falls_back_public() {
     in_setup private_badtok; in_mode=''
     in_release v1.1.1
@@ -2750,6 +2844,11 @@ cases=(
     t_private_token_never_leaks
     t_private_sums_404_refuses
     t_private_401_hints_at_the_token
+    t_private_rejected_token_retries_public
+    t_private_rejected_token_then_raw_404_fails
+    t_private_rejected_file_then_raw_404_fails
+    t_private_sums_rejected_then_raw_200_verifies
+    t_private_sums_rejected_then_raw_404_is_not_unverified
     t_private_bad_token_falls_back_public
     t_private_git_uses_scoped_helper
     t_private_git_without_gh_uses_shell_helper

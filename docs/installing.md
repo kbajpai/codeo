@@ -10,7 +10,7 @@ What codeo needs on your machine, the one command that installs it, and its opti
 - `git`
 - `curl`, `cmp` and `sha256sum` or `shasum`, which the host command half uses
 - `jq`, only for the plugin half
-- `gh`, the GitHub CLI, only for the plugin half (`--cli-only` needs it only to read `gh auth token`; a `GH_TOKEN` or `GITHUB_TOKEN` does without it); board use also needs `gh project`, which reads GraphQL, so the token must be allowed to use it
+- `gh`, the GitHub CLI, only for the plugin half (`--cli-only` needs it only to read `gh auth token --hostname github.com`; a `GH_TOKEN` or `GITHUB_TOKEN` does without it); board use also needs `gh project`, which reads GraphQL, so the token must be allowed to use it
 - `claude`, Claude Code, only for the plugin half
 
 `jq`, `gh` and `claude` are needed only to install the plugins. The installer checks the tools its mode needs in one run and names every one that is missing or too old; `/codeo:doctor` checks bash, `jq` and `git`, its `gh-auth` check covers `gh`, and it never runs `claude`. The installer installs none of them: use your system's package manager, then run it again.
@@ -133,7 +133,7 @@ curl -fsSL https://raw.githubusercontent.com/kbajpai/codeo/main/install.sh | bas
 
 ### Private repositories
 
-When the repository is private, install with the token `gh` holds. The installer looks for a token in `GH_TOKEN`, then `GITHUB_TOKEN`, then `gh auth token`, and uses the first that is valid; a value with a space, a quote or a newline in it is ignored with a note that names the variable. With a token, every release file, `SHA256SUMS` included, comes from the GitHub Contents API with the token on `curl`'s standard input, and git runs under a credential helper set for that one command; with none, the public path is unchanged. Fetch the installer itself the same way:
+When the repository is private, install with the token `gh` holds. The installer looks for a token in `GH_TOKEN`, then `GITHUB_TOKEN`, then `gh auth token --hostname github.com` (the github.com login only; a login to another GitHub host is not used), and uses the first that is valid; a value with a space, a quote or a newline in it is ignored with a note that names the variable. With a token, every release file, `SHA256SUMS` included, comes from the GitHub Contents API with the token on `curl`'s standard input, and git runs under a credential helper set for that one command; with none, the public path is unchanged. A token GitHub rejects (HTTP 401 or 403) is set aside for that file, which is fetched once more from the public URL with no token; when that fails too, the run ends with the 401 or 403 and its hint at the token, never as a missing file. Fetch the installer itself the same way:
 
 ```bash
 gh api 'repos/kbajpai/codeo/contents/install.sh?ref=<tag>' -H 'Accept: application/vnd.github.raw' | bash -s -- --cli-only

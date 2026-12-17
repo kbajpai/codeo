@@ -101,6 +101,20 @@ d=${0%/bin/*}
 echo "${0##*/} $*" >>"$d/calls"
 echo "ctx=${CODEO_CONTEXT-} img=${CODEO_SBX_IMAGE-} checkout=${CODEO_CHECKOUT-} sbx=${CODEO_SBX-}" >"$d/env"
 [[ ! -e "$d/curl_fail" ]] || exit 22
+# api_status / raw_status: the HTTP status of every Contents API request, or of every raw request; a -f caller
+# gets curl's exit 22 with it, and -w prints the status.
+case "${*: -1}" in https://api.github.com/*) kind=api ;; *) kind=raw ;; esac
+if [[ -e "$d/${kind}_status" ]]; then
+    st=$(cat "$d/${kind}_status")
+    w=""
+    ff=""
+    for ((i = 1; i <= $#; i++)); do
+        [[ "${!i}" != -w ]] || { j=$((i + 1)); w=${!j}; }
+        [[ "${!i}" == --* || "${!i}" != -*f* ]] || ff=1
+    done
+    [[ -z "$w" ]] || printf %s "$st"
+    if [[ "$st" != 200 ]]; then [[ -z "$ff" ]] || exit 22; exit 0; fi
+fi
 for a in "$@"; do
     if grep -qxF -- "${a##*/}" "$d/missing" 2>/dev/null; then exit 22; fi
 done
@@ -390,16 +404,25 @@ out=""
 url=""
 mt=300
 w=""
+ff=""
 while [[ $# -gt 0 ]]; do
     [[ "$1" == -o ]] && { out=$2; shift; }
     [[ "$1" == --max-time ]] && { mt=$2; shift; }
     [[ "$1" == -w ]] && { w=$2; shift; }
     [[ "$1" == -K ]] && cat >"$d/curl-stdin"
+    [[ "$1" == -*f* && "$1" != --* ]] && ff=1
     url=$1
     shift
 done
 f=${url##*/}
 f=${f%%\?*}
+# api_status_<file> / raw_status_<file>: the HTTP status of only the Contents API request, or only the raw one; a
+# -f caller gets curl's exit 22 with it, as the real curl does.
+case "$url" in https://api.github.com/*) kind=api ;; *) kind=raw ;; esac
+if [[ -e "$d/${kind}_status_$f" ]]; then
+    st=$(cat "$d/${kind}_status_$f")
+    if [[ "$st" != 200 ]]; then [[ -z "$w" ]] || printf %s "$st"; [[ -z "$ff" ]] || exit 22; exit 0; fi
+fi
 if [[ -e "$d/hang_$f" ]]; then sleep "$mt"; exit 28; fi
 if [[ -e "$d/exit_$f" ]]; then exit "$(cat "$d/exit_$f")"; fi
 if grep -qxF "$f" "$d/fail" 2>/dev/null; then exit 22; fi

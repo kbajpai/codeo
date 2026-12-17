@@ -80,7 +80,7 @@ ENVIRONMENT
   CLAUDE_CONFIG_DIR  Claude Code's configuration directory (default: $HOME/.claude)
   CODEO_HOME         the directory the six helper scripts are installed in (default: $HOME/codeo)
   GH_TOKEN, GITHUB_TOKEN
-                     a GitHub token (else `gh auth token`): the release files are then fetched through the
+                     a GitHub token (else `gh auth token --hostname github.com`): the release files are then fetched through the
                      GitHub API, so a private kbajpai/codeo can be installed; with none the public path is used
 
 EXAMPLES
@@ -259,9 +259,9 @@ gh_token_load() {
     if command -v gh >/dev/null 2>&1; then
         if command -v timeout >/dev/null 2>&1; then t=timeout; elif command -v gtimeout >/dev/null 2>&1; then t=gtimeout; fi
         if [ -n "$t" ]; then
-            v=$("$t" 10 gh auth token 2>/dev/null </dev/null) || v=""
+            v=$("$t" 10 gh auth token --hostname github.com 2>/dev/null </dev/null) || v=""
         else
-            v=$(gh auth token 2>/dev/null </dev/null) || v=""
+            v=$(gh auth token --hostname github.com 2>/dev/null </dev/null) || v=""
         fi
         v=${v#"${v%%[![:space:]]*}"}
         v=${v%"${v##*[![:space:]]}"}
@@ -270,7 +270,7 @@ gh_token_load() {
                 gh_tok=$v
                 return 0
             fi
-            printf '%s gh auth token gave an invalid token and it is ignored\n' "$gh_msg_prefix" >&2
+            printf '%s gh auth token --hostname github.com gave an invalid token and it is ignored\n' "$gh_msg_prefix" >&2
         fi
     fi
     return 1
@@ -418,11 +418,33 @@ cli_curl() {
     fi
 }
 
+# cli_rejected_noted: 1 once the one-line note that a rejected token was set aside has been printed.
+cli_rejected_noted=0
+
 # cli_get <repo-path> <dest>: fetch the file. Returns 0 on success; 2 on HTTP 404; 1 otherwise. Sets cli_code
-# (the HTTP status) and cli_rc (curl's exit status) for the caller's message.
+# (the HTTP status) and cli_rc (curl's exit status) for the caller's message. With a token held, a 401 or 403
+# (GitHub rejected the token) is retried once on the public raw URL, with no token and the no-token argv; when that
+# works the file is used as if the no-token path had fetched it, and when it does not the original 401/403 stays
+# the result (return 1, never 2), so cli_why keeps its hint at the token.
 cli_get() {
+    local pub_code pub_rc=0
     cli_rc=0
     cli_code=$(cli_curl -o "$2" -w '%{http_code}' "$(cli_url "$1")" 2>/dev/null) || cli_rc=$?
+    if [[ -n $gh_tok && ( $cli_code == 401 || $cli_code == 403 ) ]]; then
+        rm -f "$2"
+        pub_code=$(curl --connect-timeout 10 --max-time 60 -fsSL -o "$2" -w '%{http_code}' "$raw_url/$tag/$1" 2>/dev/null </dev/null) || pub_rc=$?
+        if [[ $pub_rc -eq 0 && $pub_code == 200 ]]; then
+            if [[ $cli_rejected_noted -eq 0 ]]; then
+                cli_rejected_noted=1
+                say "GitHub rejected the token; the public URL was used" >&2
+            fi
+            cli_rc=0
+            cli_code=200
+            return 0
+        fi
+        rm -f "$2"
+        return 1
+    fi
     if [[ $cli_rc -eq 0 ]]; then
         [[ $cli_code == 200 ]] && return 0
         rm -f "$2"

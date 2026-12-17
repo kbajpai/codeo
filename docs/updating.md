@@ -151,7 +151,7 @@ A host in the pool of hosts that starts issue containers ([A pool of hosts](../.
 flowchart TD
     A["codeo update or --check"] --> B{"CODEO_RAW_URL set?"}
     B -- yes --> N1["note: not verified; SHA256SUMS is not fetched"]
-    B -- no --> T{"token held?<br/>GH_TOKEN, GITHUB_TOKEN, gh auth token"}
+    B -- no --> T{"token held?<br/>GH_TOKEN, GITHUB_TOKEN, gh auth token --hostname github.com"}
     T -- no --> C["fetch SHA256SUMS from raw.githubusercontent.com: status and curl exit"]
     T -- yes --> C2["fetch SHA256SUMS through the GitHub API, token on curl's stdin"]
     C2 -- "404 in a release" --> X2["refuse: a token without access also gives 404; nothing changed, exit 1"]
