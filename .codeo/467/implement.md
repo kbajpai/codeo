@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Part 1 of `docs/plans/2026-12-17-release-v1-3-0-467.md` (Tasks 1-8) is built and committed; nothing is open. Part 2 (Tasks 9-13: pins, `release/v1.3.0` PR, merge, `publish`, proofs, rebuild) starts after this branch's PR merges and is not part of this round.
+Part 1 of `docs/plans/2026-12-17-release-v1-3-0-467.md` (Tasks 1-8) is built and committed, and round 2 fixed `qc.md` round 1's findings F1-F6; nothing is open. Part 2 (Tasks 9-13: pins, `release/v1.3.0` PR, merge, `publish`, proofs, rebuild) starts after this branch's PR merges and is not part of this round.
 
 ## Questions
 
@@ -40,6 +40,23 @@ None.
 
 **Not in this round:** Tasks 9-13 (after merge).
 
+### Round 2 — 2026-12-17
+
+(send-back from qc.md round 1)
+
+Each finding was checked against the code before it was fixed (`gate.sh:47-63`, `676-698`, `726`; `doctor.sh:877-880`; `docs/gate.md` "The agy review"): all of F1-F6 held.
+
+- **F1** `docs/review-engine.md` "The cue": a pull request's own `.codeo/config.json` cannot set `gate.prReview`, because the gate reads only the config of the checkout it was started in (it no longer says the project's config cannot).
+- **F2** "Consent and cost": a finding is not a veto except under `gate.prReview: required`, where a validated blocking finding fails the pull request in `codeo gate`; under `advisory` it is noted and never blocks.
+- **F3** `docs/configuration.md` `gate.mode` row: the doctor `gate` row prints for `local`, and as `fail` for any other value than `github` or `local`.
+- **F4-F6** same paragraph and intro: the review runs on every queued pull request that passes the other checks; `manifest pr` is the step before `run pr` when you run it yourself; `pr` runs on demand or from `codeo gate` (also line 82, "separate point, run on demand or from `codeo gate`").
+- Not changed, as qc recorded them non-blocking: F7 (`changelog.d/455.md` wording), F8 (`docs/skills.md:377`, pinned by `tests/doctor.test.sh:2304`), F9 (`457.md` credits `clock.*`).
+
+**Documentation pages changed:** `docs/review-engine.md`, `docs/configuration.md`.
+**Build result:** the suites' `build` is `true`: exit 0. `review-docs`, `readme`, `links` and `doctor` tests each end `all cases passed` (the implementer ran them; the full suite is `/codeo:qc`'s). Commit `976fefe`.
+**Deviations:** none.
+
 ## Log
 
 - 2026-12-17 — built Part 1 (Tasks 1-8) · cost: codeo 1.2.0 · 57m · sonnet-5-5 283k in + 10.3M cached / 37k out · time: model 17m47s · tools 23m15s · network 10m06s · engineer 5m26s · idle 0m00s · wall 56m34s · on linux-x86_64
+- 2026-12-17 — round 2: fixed qc round 1 F1-F6 · cost: codeo 1.2.0 · 4m · sonnet-5-5 78k in + 2.1M cached / 7k out · time: model 4m26s · tools 0m06s · network 0m00s · engineer 0m00s · idle 0m00s · wall 4m32s · on linux-x86_64
