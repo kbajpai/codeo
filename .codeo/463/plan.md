@@ -70,6 +70,17 @@ A — proceed and coordinate
 
 - 2026-12-17 — `inflight.sh --except 463`: #455, #456 and #457 are each at `init` with `changed: none` and no footprint yet; nothing to compare. `overlap.sh` runs at the hand-off, once this footprint is committed.
 
+- 2026-12-17 — round 2 (send-back from qc.md round 1): the round 1 footprint block was removed from `## Outcome` and replaced by the draft below, which adds `docs/skills.md` and `docs/benchmark-issue.md`. `overlap.sh --outside 463` printed nothing.
+
+### Footprint
+
+```
+files:      scripts/clock.sh, lib/config-keys.tsv, lib/env.sh, skills/init/SKILL.md, skills/plan/SKILL.md, skills/implement/SKILL.md, skills/qc/SKILL.md, skills/close/SKILL.md, docs/clock.md, docs/configuration.md, docs/handoff.md, docs/first-workflow.md, docs/skills.md, docs/benchmark-issue.md, tests/clock.test.sh, tests/clock-skills.test.sh, tests/readme.test.sh, tests/fixtures/clock/**, changelog.d/463.md, docs/plans/2026-12-17-clock-chat-comment-settings-463.md
+wiki:       none
+exclusive:  skill:init, skill:plan, skill:implement, skill:qc, skill:close
+sequenced:  beside #455 — docs/configuration.md; the clock.* rows go after the ci.requiredChecks row (Q4)
+```
+
 ## Outcome
 
 **Plan:** `docs/plans/2026-12-17-clock-chat-comment-settings-463.md` (saved; committed at the engineer's request). **Shape:** a plan under `docs/plans/`, no separate reference doc; `docs/clock.md` and `docs/configuration.md` are the standing pages and get their own tasks. Seven tasks: register the keys; `clock.sh table` settings, gating and the compact table; `clock.sh run` per-model tokens, `--chat`, `--force`, gated comment; the five skills; documentation; changelog; whole-suite proof.
@@ -79,15 +90,6 @@ A — proceed and coordinate
 **Rejected.** `<details>` in chat; a `setting` verb or `config.sh get` in the skills; Markdown-only token figures; sequencing after #455; dropping the `docs/configuration.md` task.
 
 **Documentation the plan changes.** `docs/clock.md`, `docs/configuration.md`, `docs/handoff.md`, `docs/first-workflow.md`. No wiki module. No intake question was resolved here; no `/codeo:issue` filed; the `engineering` skills were not used (no new component or technology choice).
-
-### Footprint
-
-```
-files:      scripts/clock.sh, lib/config-keys.tsv, lib/env.sh, skills/init/SKILL.md, skills/plan/SKILL.md, skills/implement/SKILL.md, skills/qc/SKILL.md, skills/close/SKILL.md, docs/clock.md, docs/configuration.md, docs/handoff.md, docs/first-workflow.md, tests/clock.test.sh, tests/clock-skills.test.sh, tests/readme.test.sh, tests/fixtures/clock/**, changelog.d/463.md, docs/plans/2026-12-17-clock-chat-comment-settings-463.md
-wiki:       none
-exclusive:  skill:init, skill:plan, skill:implement, skill:qc, skill:close
-sequenced:  beside #455 — docs/configuration.md; the clock.* rows go after the ci.requiredChecks row (Q4)
-```
 
 ## Log
 
