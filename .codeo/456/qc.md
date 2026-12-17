@@ -94,6 +94,7 @@ Recommend (b): it keeps the strict default you chose and gives a way out that do
 Recommend (a).
 
 **Answer:**
+(a) proceed and coordinate — the engineer's answer.
 
 ## Notes
 
