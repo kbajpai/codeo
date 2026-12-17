@@ -90,6 +90,14 @@ URL query only (?code= / &code=).
 - Shape, once the questions close: one implementation plan under `docs/plans/`, no separate reference document (a bug fix; the reasoning stays in the plan and here). One pull request.
 - Documentation the change moves, whatever the answers: the redaction sentence in `docs/review-engine.md` ("The exit-14 line and its log"), the unusable-output entry in `docs/troubleshooting.md` (which gains the list), and `changelog.d/433.md`. With Q1 answered "shared", the comment above each copy of `redact_credentials` too.
 
+## Outcome
+
+**Plan:** `docs/plans/2026-12-17-redact-generic-credential-forms-433.md` (unstaged, approved by the engineer). **Shape:** an implementation plan under `docs/plans/`, no reference document: a bug fix, four tasks (failing rows; the rules in three copies plus restamp and a remove-each-rule check; documentation and changelog fragment; shellcheck and the whole suite).
+
+**Decisions.** Q1: the rules go into the shared `redact_credentials`, all three copies, template restamped (so the tracking comment's cause text is redacted too). Q2: the families plus `secret_key`/`secret-key`/`secret_access_key`; bare `key` is not redacted. Q3: no floor, no prose exemption; `Cookie:`/`Set-Cookie:` to end of line; `}` and `]` stop a value. Q4: `code` only in a URL query. **Options rejected:** `redact_text` only (leaves the shared rule set covering less than the log); the six forms only; a floor of 8 or a prose exemption; `code` everywhere, or long JSON string values after `"code"`. **Accepted limits:** a quoted value holding a space stops at the space; a `code` in a JSON body is not caught.
+
+**Documentation the plan changes:** `docs/review-engine.md` (the redaction sentence), `docs/troubleshooting.md` (the unusable-output entry and the tracking-comment cause entry), `changelog.d/433.md`; `tests/review-docs.test.sh` asserts the pages. No wiki module. No intake question was resolved here, no `/codeo:issue` was filed, and the optional `engineering` skills were not used.
+
 ### Footprint
 
 ```
@@ -99,11 +107,8 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-17 — Q1-Q4 raised · cost: codeo 1.3.0 · 1m · fable-5-2 95k in + 605k cached / 8k out · time: model 1m19s · tools 0m02s · network 0m06s · engineer 0m00s · idle 0m00s · wall 1m27s · on linux-x86_64
 - 2026-12-17 — Q1-Q4 answered; draft presented for approval (plan-draft.md) · cost: codeo 1.3.0 · 17m · fable-5-2 100k in + 840k cached / 8k out · sonnet-5-5 117k in + 397k cached / 21k out · time: model 3m51s · tools 0m03s · network 0m09s · engineer 12m59s · idle 0m00s · wall 17m02s · on linux-x86_64
+- 2026-12-17 — planned: docs/plans/2026-12-17-redact-generic-credential-forms-433.md · cost: codeo 1.3.0 · 21m · fable-5-2 100k in + 840k cached / 8k out · sonnet-5-5 126k in + 681k cached / 23k out · time: model 4m12s · tools 0m03s · network 0m17s · engineer 16m20s · idle 0m00s · wall 20m52s · on linux-x86_64
