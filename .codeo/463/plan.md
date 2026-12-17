@@ -53,9 +53,11 @@ Option A — add models: [{model, input, cached, output, total}] (Claude models 
 - **C — re-scope.** Drop the `docs/configuration.md` task from this plan and document the keys in `docs/clock.md` alone. This breaks the issue's acceptance criterion that the keys are documented in `docs/configuration.md`, and `tests/readme.test.sh` would fail on the missing rows, so it is not recommended.
 
 **Answer:**
+A — proceed and coordinate
 
 ## Notes
 
+- 2026-12-17 — Q4 was answered by the engineer in the conversation ("A — proceed and coordinate then /codeo:plan") and transcribed under its **Answer:**.
 - 2026-12-17 — Q1-Q3 were answered by the engineer in the conversation, not in this file; the skill transcribed their words verbatim under each **Answer:**.
 - 2026-12-17 — calls made without a question, each stated in the draft (`.codeo/463/plan-draft.md`) for review at the gate:
   - `clock.sh` reads `clock.*` from `.codeo/config.json` under the git top level of the current directory (the directory itself when there is no repository). No file means the defaults (`summary`, `summary`, `false`); invalid JSON, a `clock` that is not an object or a value outside the allowed set is exit 1 with a `clock.sh:` line, before any output. The check covers all three keys wherever one is read (`table`, `run --chat`, `run --comment`), never `snap`, `log`, plain `run` or `--json`, so the Log line is always written.
@@ -72,7 +74,7 @@ Option A — add models: [{model, input, cached, output, total}] (Claude models 
 files:      scripts/clock.sh, lib/config-keys.tsv, lib/env.sh, skills/init/SKILL.md, skills/plan/SKILL.md, skills/implement/SKILL.md, skills/qc/SKILL.md, skills/close/SKILL.md, docs/clock.md, docs/configuration.md, docs/handoff.md, docs/first-workflow.md, tests/clock.test.sh, tests/clock-skills.test.sh, tests/readme.test.sh, tests/fixtures/clock/**, changelog.d/463.md, docs/plans/2026-12-17-clock-chat-comment-settings-463.md
 wiki:       none
 exclusive:  skill:init, skill:plan, skill:implement, skill:qc, skill:close
-sequenced:  none
+sequenced:  beside #455 — docs/configuration.md; the clock.* rows go after the ci.requiredChecks row (Q4)
 ```
 
 - 2026-12-17 — `inflight.sh --except 463`: #455, #456 and #457 are each at `init` with `changed: none` and no footprint yet; nothing to compare. `overlap.sh` runs at the hand-off, once this footprint is committed.
