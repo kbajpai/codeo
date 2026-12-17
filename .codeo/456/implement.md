@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3 is done: the send-back from `qc.md` round 2 (R2-1 and R2-2 blocking, with Q3 answered (b); R2-4, R2-5 and R2-6 taken at the engineer's word) is fixed and reviewed. Nothing is open. The next step is `/codeo:qc`, which grades round 3 from step 0.
+Round 4 is done: the send-back from `qc.md` round 3 (R3-1, R3-2 and R3-3 blocking; R3-5, R3-8 and R3-9 taken while those files were open) is fixed. Nothing is open. The next step is `/codeo:qc`, which grades round 4 from step 0 and runs the full suite.
 
 ## Questions
 
@@ -123,8 +123,38 @@ The base branch was already merged in (`sync-main: the branch already contains o
 - F5 and F9 from round 1 stand: `overlap.sh --outside 456` prints the three paths named in round 2 and, new this round, `tests/codeo-help.test.sh` (the help test that pins `CODEO_NO_GH_AUTH`); a plan round adds them to the footprint.
 - Not covered and not filed: `codeo-serve.sh`'s unauthenticated `ls-remote`/`fetch`; `scripts/codeo-init.sh:112`'s stale "without credentials" note.
 
+### Round 4 — 2026-12-17
+
+(send-back from qc.md round 3)
+
+The base branch was already merged in (`sync-main: the branch already contains origin/main`, merge base `a6a43ac`); `overlap.sh 456` printed nothing. Every finding was checked against the code before work started (R3-1, R3-2, R3-3 read in `install.sh`, the container script help and the template; all held). Two task briefs were written by hand and run in turn by sonnet implementers. No separate review dispatch this round: the diff is ten files and I read the `install.sh` change myself.
+
+| | |
+|---|---|
+| Commits | `0b03253`, `7f39029`, `3e6ce4c` (3 commits on top of round 3's dossier `2ec1760`) |
+| Build | the `shell` suite's `build` is `true`: exit 0; `bash scripts/containers.sh --check` and `bash tools/shellcheck.sh` exit 0 (run by each task). Each task ran its own test files green. The full suite was not run here. |
+| Deployed revision | none: no shared environment is configured |
+
+**What changed.**
+- **R3-1** (`0b03253`): `codeo-container.sh` (template and rendered copy) names `CODEO_NO_GH_AUTH` and `GH_TOKEN, GITHUB_TOKEN` in its header comment and its `--help` ENVIRONMENT text, which clears the `script-help.test.sh` failure from the full suite. The manifest and rendered copies were restamped.
+- **R3-2** (`0b03253`): `install.sh --help` ENVIRONMENT names `CODEO_NO_GH_AUTH`.
+- **R3-8** (`0b03253`): `docs/setting-up.md` says the release files download from `raw.githubusercontent.com` without a token and through the API with one.
+- **R3-9** (`0b03253`): the shared-block comment says the copies are shared apart from the `gh_msg_prefix=` line; it sits inside the block, so it changed identically in all three copies.
+- **R3-3** (`7f39029`): `install.sh cli_get` returns 2 when a rejected token's public retry answers 404 (`cli_rc` and `cli_code` still hold the rejection), so `cli_stage` skips an optional file (`codeo-serve.sh`, `codeo-pool.sh`, `codeo.1`) the release lacks, as the no-token run and `codeo update` do. A public 5xx or curl failure still dies with the token hint; a file `SHA256SUMS` lists still dies when it 404s. New cases in `tests/install.test.sh`.
+- **R3-5** (`3e6ce4c`): `git_auth` in `.devcontainer/scripts/plugins.sh` returns at once when `CODEO_NO_GH_AUTH` is set to anything but `0`; test in `tests/devcontainer.test.sh` (there is no `tests/plugins*.test.sh`). `plugins.sh` has no template, so the file was edited directly and restamped.
+
+**Rulings and deviations.**
+- `cli_fetch_sums` gained one line: with a token held, a rejected token whose public `SHA256SUMS` retry answers 404 now dies with `cli_why` (the token hint), as before, instead of the generic authenticated-404 message, because `cli_get` returns 2 there now. Verification is still never skipped.
+- `t_private_rejected_file_then_raw_404_fails` in `tests/install.test.sh` changed its assertion from "not reported as listed in SHA256SUMS" to "not skipped": a listed file that 404s on the public retry now dies with the "is listed in SHA256SUMS" message plus the token hint, which is the intended rule for a listed file.
+- No full suite here (QC's job); the three focused runs and the checks above are the evidence.
+
+**Left over (non-blocking, for `/codeo:triage`).**
+- R3-4 (with a token held, a curl failure or API 5xx has no public fallback; `CODEO_NO_GH_AUTH=1` is the documented way out), R3-6 (a fresh container needs a `gh auth login` before the in-container plugin install can read a private marketplace), R3-7 (`claude` runs with `GH_TOKEN` in its environment during plugin install/update).
+- R2-3, R2-7, F5 and F9 stand as before.
+
 ## Log
 
 - 2026-12-17 — implemented: tasks 1-8 of docs/plans/2026-12-17-private-repo-auth-456.md, whole-branch review clean · cost: codeo 1.2.0 · 91m · sonnet-5-5 1.4M in + 40.4M cached / 255k out · time: model 89m26s · tools 0m21s · network 0m03s · engineer 1m28s · idle 0m00s · wall 91m18s · on linux-x86_64
 - 2026-12-17 — round 2 implemented: F1-F4 fixed, F6-F8 taken; 5 commits, whole-round review clean · cost: codeo 1.2.0 · 96m · sonnet-5-5 837k in + 28M cached / 162k out · time: model 95m16s · tools 0m15s · network 0m01s · engineer 0m00s · idle 0m00s · wall 95m32s · on linux-x86_64
 - 2026-12-17 — round 3 implemented: R2-1 and R2-2 (CODEO_NO_GH_AUTH) fixed, R2-4-R2-6 taken; 5 commits, scoped review clean · cost: codeo 1.2.0 · 49m · sonnet-5-5 431k in + 11.2M cached / 64k out · time: model 46m45s · tools 2m07s · network 0m00s · engineer 0m00s · idle 0m00s · wall 48m52s · on linux-x86_64
+- 2026-12-17 — round 4 implemented: R3-1-R3-3 fixed, R3-5, R3-8, R3-9 taken; 3 commits · cost: codeo 1.2.0 · 19m · sonnet-5-5 154k in + 4.3M cached / 27k out · time: model 19m01s · tools 0m10s · network 0m01s · engineer 0m00s · idle 0m00s · wall 19m12s · on linux-x86_64
