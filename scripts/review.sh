@@ -12,13 +12,18 @@
 #                               scratch directory and exit 0; agy is never called
 #   review.sh run <point> <file>...
 #                               send the files to agy for a review at <point> (qc, plan, issue, triage,
-#                               wiki, map or tests; wiki answers summary and pages, map summary and a map string, tests
+#                               wiki, map, tests or pr; wiki answers summary and pages, map summary and a map string, tests
 #                               summary and files, the others findings; map always gets the repository copy, tests never); agy is handed only those files, copied into a scratch directory
 #                               outside the repository, and, with repoContext, the committed tree (at map, always, plus a copy of each
 #                               review.agy.mapRepos repository at its committed HEAD); agy
 #                               runs in its plan mode (--mode plan) with slash commands disabled (--disable-slash-commands), and the list ends with a line saying so;
 #                               the prompt lists the path of every input (input/<name>) and, when a repository copy is sent, then names
 #                               repo-files.txt, the scratch directory's list of the copy's paths
+#   review.sh manifest|run pr [--base <ref>] [<file>...]
+#                               the cross-cutting pr point: stages diff.patch, files.txt and, above the cap,
+#                               diffstat.txt from `git diff <base>...HEAD` (<base> defaults to origin/<baseBranch>),
+#                               always gets the repository copy like map, never reads mapRepos, and, once agy is installed and
+#                               the settings are valid, exits 0 with no call when nothing is left to review; its files are optional
 #
 # Settings come from .codeo/config.json under review.agy: command (default agy), model and effort
 # (default empty: agy's own), timeout (seconds, a positive integer, default 600) and repoContext
@@ -55,7 +60,7 @@ timeout_grace=${CODEO_REVIEW_TIMEOUT_GRACE:-30}
 }
 
 usage() {
-    echo "usage: review.sh settings | status | manifest <point> <file>... | run <point> <file>... (point: qc, plan, issue, triage, wiki, map or tests)" >&2
+    echo "usage: review.sh settings | status | manifest <point> <file>... | run <point> <file>... (point: qc, plan, issue, triage, wiki, map, tests or pr; pr takes [--base <ref>] and its files are optional)" >&2
     exit 2
 }
 
@@ -554,6 +559,78 @@ cleanup() {
     [[ -z "$err_file_global" ]] || rm -f -- "$err_file_global"
 }
 
+# plans_dir_at <top>: the plans directory the committed config at HEAD of the repository at <top> names;
+# docs/plans when the key is absent, empty, absolute or climbs out with "..".
+plans_dir_at() {
+    local plans
+    plans=$(git -C "$1" show HEAD:.codeo/config.json 2> /dev/null | jq -r '.plansDir // "docs/plans"' 2> /dev/null || true)
+    case $plans in "" | . | .. | /* | ../* | */.. | */../*) plans=docs/plans ;; esac
+    printf '%s\n' "$plans"
+}
+
+# stage_pr <input-dir> <base>: write diff.patch, files.txt and, above the size cap, diffstat.txt into <input-dir>
+# from git diff <base>...HEAD, without .codeo and the plans directory. <base> empty means origin/<baseBranch>.
+# Sets pr_base_used, pr_diff_full (the diff's size before any cut) and pr_diff_cut (yes when it was cut).
+# An unresolved base exits 1, a bad CODEO_REVIEW_PR_DIFF_MAX exits 2.
+stage_pr() {
+    local dir=$1 base=$2 top plans cap=${CODEO_REVIEW_PR_DIFF_MAX:-400000} remain
+    [[ "$cap" =~ ^[1-9][0-9]*$ ]] || bad_setting "CODEO_REVIEW_PR_DIFF_MAX must be a positive integer"
+    [[ -n "$base" ]] || base=origin/$(codeo_base_branch)
+    pr_base_used=$base
+    top=$(git rev-parse --show-toplevel 2> /dev/null) || top=
+    if [[ -z "$top" ]] || ! git -C "$top" rev-parse --verify --quiet "$base^{commit}" > /dev/null 2>&1 \
+        || ! git -C "$top" merge-base "$base" HEAD > /dev/null 2>&1; then
+        echo "codeo: cannot diff against $base" >&2
+        exit 1
+    fi
+    plans=$(plans_dir_at "$top")
+    local -a spec=(-- . ':(exclude).codeo' ":(exclude)$plans")
+    local -a opts=(--no-ext-diff --no-textconv --no-color --submodule=short)
+    # The repository copy drops a path with a .codeo component, a dossier's name or a dossier header line; the
+    # diff leaves out the same paths, judged on the blob at the merge-base and at HEAD. The copy keeps only regular
+    # files, so a submodule or a symbolic link at either side is left out, and so is whatever cannot be checked; a
+    # directory on one side is skipped there and the other side is judged.
+    local mb path rev blob="$dir.blob" list="$dir.paths" drop entry mode
+    mb=$(git -C "$top" merge-base "$base" HEAD) || { echo "codeo: cannot diff against $base" >&2; exit 1; }
+    git -C "$top" diff --name-only -z --no-renames "$base...HEAD" "${spec[@]}" > "$list" 2> /dev/null \
+        || { echo "codeo: cannot diff against $base" >&2; exit 1; }
+    while IFS= read -r -d '' path; do
+        drop=no
+        case "/$path/" in */.codeo/*) drop=yes ;; esac
+        [[ "$dossier_names" != *" ${path##*/} "* ]] || drop=yes
+        if [[ "$drop" == no ]]; then
+            for rev in "$mb" HEAD; do
+                entry=$(GIT_LITERAL_PATHSPECS=1 git -C "$top" -c core.quotepath=off ls-tree -z "$rev" -- "$path" 2> /dev/null | tr '\0' '\n') || entry=x
+                [[ -n "$entry" ]] || continue
+                mode=${entry%% *}
+                # A directory on this side is not a file here; the other side's file, if any, is judged on its own.
+                                [[ "$mode" != 040000 ]] || continue
+                if [[ "$mode" != 100644 && "$mode" != 100755 ]] \
+                    || ! git -C "$top" show "$rev:$path" > "$blob" 2> /dev/null || has_header "$blob"; then
+                    drop=yes
+                    break
+                fi
+            done
+        fi
+        [[ "$drop" == no ]] || spec+=(":(exclude,literal)$path")
+    done < "$list"
+    rm -f -- "$blob" "$list"
+    git -C "$top" diff "${opts[@]}" "$base...HEAD" "${spec[@]}" > "$dir/diff.patch" 2> /dev/null \
+        && git -C "$top" diff "${opts[@]}" --name-status "$base...HEAD" "${spec[@]}" > "$dir/files.txt" 2> /dev/null \
+        || { echo "codeo: cannot diff against $base" >&2; exit 1; }
+    pr_diff_full=$(wc -c < "$dir/diff.patch" | tr -d ' ')
+    pr_diff_cut=no
+    if [[ "$pr_diff_full" -gt "$cap" ]]; then
+        git -C "$top" diff "${opts[@]}" --no-renames --stat=1000,900 "$base...HEAD" "${spec[@]}" > "$dir/diffstat.txt" 2> /dev/null \
+            || { echo "codeo: cannot diff against $base" >&2; exit 1; }
+        head -c "$cap" "$dir/diff.patch" > "$dir/diff.patch.cut"
+        remain=$((pr_diff_full - cap))
+        printf '\n[cut: %s more bytes]\n' "$remain" >> "$dir/diff.patch.cut"
+        mv -f -- "$dir/diff.patch.cut" "$dir/diff.patch"
+        pr_diff_cut=yes
+    fi
+}
+
 # export_copy <source> <dest> <what>: the committed tree at HEAD of the repository holding <source>, without
 # .codeo and the repository's plans directory, extracted into the empty directory <dest> and stripped of everything the input guard would refuse.
 # Sets copy_files and copy_bytes. A repository that cannot be exported exits 1 with "cannot export <what>".
@@ -561,8 +638,7 @@ export_copy() {
     local src=$1 dest=$2 what=$3 export_err plans
     export_err=$(
         top=$(git -C "$src" rev-parse --show-toplevel 2>&1) || { printf '%s\n' "$top"; exit 1; }
-        plans=$(git -C "$top" show HEAD:.codeo/config.json 2> /dev/null | jq -r '.plansDir // "docs/plans"' 2> /dev/null || true)
-        case $plans in "" | . | .. | /* | ../* | */.. | */../*) plans=docs/plans ;; esac
+        plans=$(plans_dir_at "$top")
         cd "$top" && git archive --format=tar --output="$dest.tar" HEAD -- . ':(exclude).codeo' ":(exclude)$plans" 2>&1 \
             && tar -x -f "$dest.tar" -C "$dest" 2>&1
     ) || {
@@ -631,15 +707,44 @@ run() {
     local mode=$1
     shift
     local point=${1:-} map_repos=[] command timeout repo_context model effort key value f base bytes
-    [[ $# -ge 2 ]] || usage
-    shift
+    local pr_base=
+    if [[ "$point" == pr ]]; then
+        local pr_args=() pr_have_base=
+        shift
+        while [[ $# -gt 0 ]]; do
+            case "$1" in
+                --base)
+                    [[ -z "$pr_have_base" ]] || bad_setting "--base is given twice"
+                    [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || bad_setting "--base needs a ref"
+                    pr_base=$2
+                    pr_have_base=1
+                    shift 2
+                    ;;
+                -*) bad_setting "unknown option for pr: $1" ;;
+                *)
+                    pr_args+=("$1")
+                    shift
+                    ;;
+            esac
+        done
+        set -- ${pr_args[@]+"${pr_args[@]}"}
+    else
+        [[ $# -ge 2 ]] || usage
+        shift
+    fi
     case "$point" in
-        qc | plan | issue | triage | wiki | map | tests) ;;
-        *) bad_setting "unknown review point: $point (use qc, plan, issue, triage, wiki, map or tests)" ;;
+        qc | plan | issue | triage | wiki | map | tests | pr) ;;
+        *) bad_setting "unknown review point: $point (use qc, plan, issue, triage, wiki, map, tests or pr)" ;;
     esac
     local prompt_file schema_file valid_fn
     point_parts "$point"
     local -A seen=()
+    # pr stages these names itself, so an input may not take one.
+    if [[ "$point" == pr ]]; then
+        seen[diff.patch]=1
+        seen[files.txt]=1
+        seen[diffstat.txt]=1
+    fi
     local repo_top real gerr
     repo_top=$(git rev-parse --show-toplevel 2> /dev/null || true)
     [[ -z "$repo_top" ]] || repo_top=$(cd "$repo_top" && pwd -P)
@@ -739,8 +844,9 @@ run() {
     fi
     # The wiki point never receives the repository copy, whatever repoContext says: its sources are staged files.
     [[ "$point" != wiki ]] || repo_context=false
-    # map always reads the committed code; tests never does (the implementation must not be consulted).
+    # map and pr always read the committed code; tests never does (the implementation must not be consulted).
     [[ "$point" != map ]] || repo_context=true
+    [[ "$point" != pr ]] || repo_context=true
     [[ "$point" != tests ]] || repo_context=false
 
     if [[ "$command" == */* ]]; then
@@ -763,6 +869,22 @@ run() {
     mkdir "$scratch/input"
     local total=0 repo_files=0 repo_bytes=0 copy_files=0 copy_bytes=0
     local -a lines=() bases=()
+    local pr_base_used= pr_diff_full=0 pr_diff_cut=no
+    if [[ "$point" == pr ]]; then
+        stage_pr "$scratch/input" "$pr_base"
+        for base in diff.patch files.txt diffstat.txt; do
+            [[ -f "$scratch/input/$base" ]] || continue
+            guard_header "$scratch/input/$base" "$base"
+            bases+=("$base")
+            bytes=$(wc -c < "$scratch/input/$base" | tr -d ' ')
+            total=$((total + bytes))
+            if [[ "$base" == diff.patch && "$pr_diff_cut" == yes ]]; then
+                lines+=("review:   $base  $bytes bytes (cut from $pr_diff_full)")
+            else
+                lines+=("review:   $base  $bytes bytes")
+            fi
+        done
+    fi
     # Copy first, then judge and measure the copy: what was checked is what is sent.
     for f in "$@"; do
         base=$(basename -- "$f")
@@ -773,6 +895,17 @@ run() {
         total=$((total + bytes))
         lines+=("review:   $base  $bytes bytes")
     done
+    # Every refusal above ran first, so an empty diff never hides a refused input.
+    if [[ "$point" == pr && ! -s "$scratch/input/files.txt" ]]; then
+        local note="no reviewable changes between $pr_base_used and HEAD"
+        if [[ "$mode" == manifest ]]; then
+            echo "review: nothing to send to agy (pr): $note"
+        else
+            echo "review: nothing to send to agy (pr): $note" >&2
+            jq -n --arg s "No reviewable changes between $pr_base_used and HEAD; agy was not called." '{summary: $s, findings: []}'
+        fi
+        return 0
+    fi
     if [[ "$repo_context" == true ]]; then
         mkdir "$scratch/repo"
         export_copy . "$scratch/repo" "the repository for repoContext"
