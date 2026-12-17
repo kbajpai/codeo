@@ -139,7 +139,7 @@ When the repository is private, install with the token `gh` holds. The installer
 gh api 'repos/kbajpai/codeo/contents/install.sh?ref=<tag>' -H 'Accept: application/vnd.github.raw' | bash -s -- --cli-only
 ```
 
-A `SHA256SUMS` that answers 404 to an authenticated request is refused with `could not fetch SHA256SUMS: HTTP 404 (a token without access to kbajpai/codeo also gives 404); nothing changed` and exit 1, before any file is written. With `CODEO_RAW_URL` set, the token is never sent and the downloads are not verified.
+A `SHA256SUMS` that answers 404 to an authenticated request is refused with `could not fetch SHA256SUMS: HTTP 404 (a token without access to kbajpai/codeo also gives 404); nothing changed` and exit 1, before any file is written. `codeo update` behaves the same, except that with `CODEO_RAW_URL` set the token is never sent and the downloads are not verified.
 
 A project that adopted codeo has its own `codeo` command at `~/.local/bin/codeo`, carrying that project's codename and repository ([docs/setting-up.md](setting-up.md) explains why there is one command per machine). A run without `--plugin-only` replaces whatever command is at that path with codeo's own, so an adopted project installs and updates its plugins with `--plugin-only`:
 

@@ -1714,6 +1714,10 @@ t_docs_describe_private_repositories() {
     done
     ! grep -qi 'repository is public' "$repo/docs/setting-up.md" || fail "docs/setting-up.md still says the repository is public"
     ! grep -qi 'use no credentials' "$repo/docs/setting-up.md" || fail "docs/setting-up.md still says the downloads use no credentials"
+    for page in docs/container-templates.md .devcontainer/README.md; do
+        ! grep -qi 'has no authenticated fetch' "$repo/$page" || fail "$page still says there is no authenticated fetch"
+        ! grep -qiE 'use no credentials|fetch without credentials' "$repo/$page" || fail "$page still says the downloads use no credentials"
+    done
 }
 
 t_help_names_the_token_variables() {

@@ -1361,13 +1361,13 @@ doctor_plugin_pin_remedy_has_a_private_form() {
     run
     line=$(grep '^fail plugin-pin: ' <<<"$out") || fail "no fail: $out"
     [[ $line == *"install.sh | bash -s -- --plugin-only --version v99.0.0"* ]] || fail "public command changed: $line"
-    [[ $line == *"for a private repository: gh api repos/kbajpai/codeo/contents/install.sh?ref=main -H 'Accept: application/vnd.github.raw' | bash -s -- --plugin-only --version v99.0.0"* ]] || fail "no private form: $line"
+    [[ $line == *"for a private repository: gh api 'repos/kbajpai/codeo/contents/install.sh?ref=main' -H 'Accept: application/vnd.github.raw' | bash -s -- --plugin-only --version v99.0.0"* ]] || fail "no private form: $line"
     [[ $line == *docs/updating.md* ]] || fail "tail lost: $line"
     [[ $(wc -l <<<"$out") -eq 21 ]] || fail "line count changed: $out"
     jq '.plugin = {repo: "acme/codeo", ref: "v99.0.0"}' <<<"$healthy" > .codeo/config.json
     run
     line=$(grep '^fail plugin-pin: ' <<<"$out") || fail "no fail: $out"
-    [[ $line == *"repos/acme/codeo/contents/"* ]] || fail "configured repo not used: $line"
+    [[ $line == *"'repos/acme/codeo/contents/"* ]] || fail "configured repo not used: $line"
     [[ $(wc -l <<<"$out") -eq 21 ]] || fail "line count changed: $out"
 }
 

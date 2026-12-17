@@ -1,4 +1,4 @@
-.\" codeo-template: 48
+.\" codeo-template: 49
 .TH CODEO 1 "2026-12-16" "codeo 1.2.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container or an sbx sandbox
@@ -235,7 +235,8 @@ With one, the files of \fBcodeo update\fR come from the GitHub API, git runs und
 A value with a space, a quote or a newline in it is ignored with a note that names the variable.
 The token reaches no image layer, build argument, label or log.
 With none the public path is unchanged.
-The sandbox route and \fBcodeo done\fR use the host's own git credentials.
+The container's clone and the proof checks of \fBcodeo rm\fR get the token by name through \fBdocker exec \-e GH_TOKEN\fR, with the helper variables, for that one command.
+\fBcodeo done\fR fetches in the home container (or the host clone, when that is the home) under that environment's own credentials; only the sandbox route clones with the host's git and its credentials.
 .TP
 .B CODEO_SERVE_HOME
 Where \fBserve.conf\fR and \fBpool.conf\fR live (default \fB$CODEO_HOME\fR, else \fB~/@CODENAME@\fR).
