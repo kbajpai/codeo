@@ -79,6 +79,15 @@ Calls I made myself; say so at the approval gate if any is wrong:
 
 Out of scope and not filed: nothing found so far.
 
+### Footprint
+
+```
+files:      scripts/review.sh, lib/review/prompt-pr.txt, tests/review-pr.test.sh, tests/review.test.sh, tests/review-wiki.test.sh, tests/review-docs.test.sh, docs/review-engine.md, docs/configuration.md, changelog.d/455.md, docs/plans/2026-12-17-agy-pr-review-point-455.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
