@@ -559,6 +559,49 @@ cleanup() {
     [[ -z "$err_file_global" ]] || rm -f -- "$err_file_global"
 }
 
+# plans_dir_at <top>: the plans directory the committed config at HEAD of the repository at <top> names;
+# docs/plans when the key is absent, empty, absolute or climbs out with "..".
+plans_dir_at() {
+    local plans
+    plans=$(git -C "$1" show HEAD:.codeo/config.json 2> /dev/null | jq -r '.plansDir // "docs/plans"' 2> /dev/null || true)
+    case $plans in "" | . | .. | /* | ../* | */.. | */../*) plans=docs/plans ;; esac
+    printf '%s\n' "$plans"
+}
+
+# stage_pr <input-dir> <base>: write diff.patch, files.txt and, above the size cap, diffstat.txt into <input-dir>
+# from git diff <base>...HEAD, without .codeo and the plans directory. <base> empty means origin/<baseBranch>.
+# Sets pr_base_used, pr_diff_full (the diff's size before any cut) and pr_diff_cut (yes when it was cut).
+# An unresolved base exits 1, a bad CODEO_REVIEW_PR_DIFF_MAX exits 2.
+stage_pr() {
+    local dir=$1 base=$2 top plans cap=${CODEO_REVIEW_PR_DIFF_MAX:-400000} remain
+    [[ "$cap" =~ ^[1-9][0-9]*$ ]] || bad_setting "CODEO_REVIEW_PR_DIFF_MAX must be a positive integer"
+    [[ -n "$base" ]] || base=origin/$(codeo_base_branch)
+    pr_base_used=$base
+    top=$(git rev-parse --show-toplevel 2> /dev/null) || top=
+    if [[ -z "$top" ]] || ! git -C "$top" rev-parse --verify --quiet "$base^{commit}" > /dev/null 2>&1 \
+        || ! git -C "$top" merge-base "$base" HEAD > /dev/null 2>&1; then
+        echo "codeo: cannot diff against $base" >&2
+        exit 1
+    fi
+    plans=$(plans_dir_at "$top")
+    local -a spec=(-- . ':(exclude).codeo' ":(exclude)$plans")
+    local -a opts=(--no-ext-diff --no-textconv --no-color)
+    git -C "$top" diff "${opts[@]}" "$base...HEAD" "${spec[@]}" > "$dir/diff.patch" 2> /dev/null \
+        && git -C "$top" diff "${opts[@]}" --name-status "$base...HEAD" "${spec[@]}" > "$dir/files.txt" 2> /dev/null \
+        || { echo "codeo: cannot diff against $base" >&2; exit 1; }
+    pr_diff_full=$(wc -c < "$dir/diff.patch" | tr -d ' ')
+    pr_diff_cut=no
+    if [[ "$pr_diff_full" -gt "$cap" ]]; then
+        git -C "$top" diff "${opts[@]}" --stat "$base...HEAD" "${spec[@]}" > "$dir/diffstat.txt" 2> /dev/null \
+            || { echo "codeo: cannot diff against $base" >&2; exit 1; }
+        head -c "$cap" "$dir/diff.patch" > "$dir/diff.patch.cut"
+        remain=$((pr_diff_full - cap))
+        printf '\n[cut: %s more bytes]\n' "$remain" >> "$dir/diff.patch.cut"
+        mv -f -- "$dir/diff.patch.cut" "$dir/diff.patch"
+        pr_diff_cut=yes
+    fi
+}
+
 # export_copy <source> <dest> <what>: the committed tree at HEAD of the repository holding <source>, without
 # .codeo and the repository's plans directory, extracted into the empty directory <dest> and stripped of everything the input guard would refuse.
 # Sets copy_files and copy_bytes. A repository that cannot be exported exits 1 with "cannot export <what>".
@@ -566,8 +609,7 @@ export_copy() {
     local src=$1 dest=$2 what=$3 export_err plans
     export_err=$(
         top=$(git -C "$src" rev-parse --show-toplevel 2>&1) || { printf '%s\n' "$top"; exit 1; }
-        plans=$(git -C "$top" show HEAD:.codeo/config.json 2> /dev/null | jq -r '.plansDir // "docs/plans"' 2> /dev/null || true)
-        case $plans in "" | . | .. | /* | ../* | */.. | */../*) plans=docs/plans ;; esac
+        plans=$(plans_dir_at "$top")
         cd "$top" && git archive --format=tar --output="$dest.tar" HEAD -- . ':(exclude).codeo' ":(exclude)$plans" 2>&1 \
             && tar -x -f "$dest.tar" -C "$dest" 2>&1
     ) || {
@@ -645,7 +687,6 @@ run() {
                 --base)
                     [[ -z "$pr_have_base" ]] || bad_setting "--base is given twice"
                     [[ $# -ge 2 && "$2" != -* ]] || bad_setting "--base needs a ref"
-                    # shellcheck disable=SC2034 # read by the pr staging (Task 3)
                     pr_base=$2
                     pr_have_base=1
                     shift 2
@@ -798,6 +839,22 @@ run() {
     mkdir "$scratch/input"
     local total=0 repo_files=0 repo_bytes=0 copy_files=0 copy_bytes=0
     local -a lines=() bases=()
+    local pr_base_used= pr_diff_full=0 pr_diff_cut=no
+    if [[ "$point" == pr ]]; then
+        stage_pr "$scratch/input" "$pr_base"
+        for base in diff.patch files.txt diffstat.txt; do
+            [[ -f "$scratch/input/$base" ]] || continue
+            guard_header "$scratch/input/$base" "$base"
+            bases+=("$base")
+            bytes=$(wc -c < "$scratch/input/$base" | tr -d ' ')
+            total=$((total + bytes))
+            if [[ "$base" == diff.patch && "$pr_diff_cut" == yes ]]; then
+                lines+=("review:   $base  $bytes bytes (cut from $pr_diff_full)")
+            else
+                lines+=("review:   $base  $bytes bytes")
+            fi
+        done
+    fi
     # Copy first, then judge and measure the copy: what was checked is what is sent.
     for f in "$@"; do
         base=$(basename -- "$f")
@@ -808,6 +865,17 @@ run() {
         total=$((total + bytes))
         lines+=("review:   $base  $bytes bytes")
     done
+    # Every refusal above ran first, so an empty diff never hides a refused input.
+    if [[ "$point" == pr && ! -s "$scratch/input/files.txt" ]]; then
+        local note="no changes between $pr_base_used and HEAD"
+        if [[ "$mode" == manifest ]]; then
+            echo "review: nothing to send to agy (pr): $note"
+        else
+            echo "review: nothing to send to agy (pr): $note" >&2
+            jq -n --arg s "No changes between $pr_base_used and HEAD; agy was not called." '{summary: $s, findings: []}'
+        fi
+        return 0
+    fi
     if [[ "$repo_context" == true ]]; then
         mkdir "$scratch/repo"
         export_copy . "$scratch/repo" "the repository for repoContext"
