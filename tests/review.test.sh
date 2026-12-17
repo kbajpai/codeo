@@ -826,10 +826,10 @@ every_review_prompt_forbids_shell_commands() {
         assert_eq "tool ${f##*/}" 1 "$(grep -c 'with your file-reading tool' "$f")"
         assert_eq "no-shell ${f##*/}" 1 "$(grep -c 'do not run shell commands' "$f")"
     done
-    assert_eq prompt-files 6 "$n"
+    assert_eq prompt-files 7 "$n"
     assert_eq wiki 1 "$(grep -c 'do not run shell commands' "$plugin_root/lib/wiki/prompt.txt")"
     # Where a repository copy can exist, the rule that limits reading allows its path list.
-    for f in qc plan issue triage map; do
+    for f in qc plan issue triage map pr; do
         assert_eq "list $f" 1 "$(grep -c 'repo-files\.txt' "$plugin_root/lib/review/prompt-$f.txt")"
     done
     assert_eq list-tests 0 "$(grep -c 'repo-files\.txt' "$plugin_root/lib/review/prompt-tests.txt" || true)"
