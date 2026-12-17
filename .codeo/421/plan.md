@@ -9,8 +9,6 @@
 ## Where this stands
 
 Q1-Q5 are answered. The plan is drafted in `.codeo/421/plan-draft.md` and awaits the engineer's approval; nothing is open.
-below says the cost is spread thin in both files, so splitting is the main lever, as it was for
-`codeo-command` in #409. Re-invoke `/codeo:plan` once they are answered.
 
 ## Questions
 
