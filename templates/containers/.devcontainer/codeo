@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 129
+# codeo-template: 130
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -27,9 +27,9 @@ fetch_curl() {
 # gh-auth:begin
 # GitHub authentication, shared, apart from the one gh_msg_prefix= line, by install.sh,
 # templates/containers/.devcontainer/codeo and templates/containers/.devcontainer/codeo-container.sh
-# (tests/gh-auth.test.sh pins the copies). bash 3.2 syntax only. A token is used only when one is held: GH_TOKEN, then GITHUB_TOKEN, then `gh auth token`. It reaches curl
-# only as the stdin of `curl -K -`, and git only through the environment of one subshell; it is never put in an
-# argument list and never printed.
+# (tests/gh-auth.test.sh pins the copies). bash 3.2 syntax only. A token is used only when one is held: GH_TOKEN,
+# then GITHUB_TOKEN, then `gh auth token`. It reaches curl only as the stdin of `curl -K -`, and git only through
+# the environment of one subshell; it is never put in an argument list and never printed.
 gh_msg_prefix=codeo:
 gh_tok=""
 gh_tok_loaded=0
@@ -186,7 +186,8 @@ src_hint() {
 # the same one) and printed only when the caller asked for it. A 401 or 403 means GitHub rejected the token: the
 # same file is then fetched once from the public raw URL with the no-token argv and no stdin. When that works its
 # result is returned as the no-token path would; when it does not, the original 401/403 result is returned, never a
-# 404, so a rejected token stays a failure and not a "no such file".
+# 404, so a rejected token is not reported as "no such file" (a caller that fetches an optional file reads the public
+# 404 on its own and skips the file, as without a token).
 fetch_src_auth() {
     local ref=$1 path=$2 url=$3 want=0 a code="" rcode="" rc=0 rrc=0
     shift 3
@@ -389,6 +390,10 @@ ENVIRONMENT
   CODEO_CODE        the VS Code program codeo open runs, instead of code
   CODEO_SSH_HOST    the host name VS Code reaches this machine by; codeo open uses it only in an SSH session, where it must be set whenever a VS Code program is found
   CODEO_ROOT        the installed plugin's directory (it holds scripts/lock.sh); codeo update reads it for the plugin version
+  GH_TOKEN, GITHUB_TOKEN
+                    a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
+                    API and git runs under a scoped credential helper, so a private repository works;
+                    with none the public path is used; never sent to a CODEO_RAW_URL host
 
 EXAMPLES
   codeo issue 42
@@ -499,6 +504,12 @@ ENVIRONMENT
                   the image is built from the local checkout when codeo runs in a clone of this repository
                   that has .devcontainer/Dockerfile and is on the base branch,
                   and CODEO_REPO_URL is not set, else from the remote
+  CODEO_NO_GH_AUTH
+                  set (not empty or 0), every token source is ignored: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
+  GH_TOKEN, GITHUB_TOKEN
+                  a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
+                  API and git runs under a scoped credential helper, so a private repository works;
+                  with none the public path is used; never sent to a CODEO_RAW_URL host
 
 EXAMPLES
   codeo home
@@ -616,6 +627,12 @@ ENVIRONMENT
                    and CODEO_REPO_URL is not set, else from the remote
   CODEO_SBX        the sbx program to run
   CODEO_SBX_IMAGE  a file holding the one-line image pin a sandbox starts from
+  CODEO_NO_GH_AUTH
+                  set (not empty or 0), every token source is ignored: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
+  GH_TOKEN, GITHUB_TOKEN
+                   a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
+                   API and git runs under a scoped credential helper, so a private repository works;
+                   with none the public path is used; never sent to a CODEO_RAW_URL host
 
 EXAMPLES
   codeo issue 42
@@ -657,6 +674,12 @@ ENVIRONMENT
   CODEO_CONTEXT    the build context of the dev container image; it overrides the local checkout and the remote
   CODEO_SBX        the sbx program to run
   CODEO_SBX_IMAGE  a file holding the one-line image pin a sandbox starts from
+  CODEO_NO_GH_AUTH
+                  set (not empty or 0), every token source is ignored: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
+  GH_TOKEN, GITHUB_TOKEN
+                   a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
+                   API and git runs under a scoped credential helper, so a private repository works;
+                   with none the public path is used; never sent to a CODEO_RAW_URL host
 
 EXAMPLES
   codeo shell home
@@ -783,6 +806,12 @@ ENVIRONMENT
   CODEO_REPO_URL  the repository codeo clones and records removals against; it also decides which repository's containers count
   CODEO_TRACK     the tracker script codeo rm marks removals with
   CODEO_SBX       the sbx program to run
+  CODEO_NO_GH_AUTH
+                  set (not empty or 0), every token source is ignored: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
+  GH_TOKEN, GITHUB_TOKEN
+                  a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
+                  API and git runs under a scoped credential helper, so a private repository works;
+                  with none the public path is used; never sent to a CODEO_RAW_URL host
 
 EXAMPLES
   codeo rm 42
@@ -833,6 +862,12 @@ ENVIRONMENT
   CODEO_CONTEXT     the build context of the dev container image; it overrides the local checkout and the remote
   CODEO_SBX         the sbx program to run
   CODEO_SBX_IMAGE   a file holding the one-line image pin a sandbox starts from
+  CODEO_NO_GH_AUTH
+                  set (not empty or 0), every token source is ignored: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
+  GH_TOKEN, GITHUB_TOKEN
+                    a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
+                    API and git runs under a scoped credential helper, so a private repository works;
+                    with none the public path is used; never sent to a CODEO_RAW_URL host
 
 EXAMPLES
   codeo go 42

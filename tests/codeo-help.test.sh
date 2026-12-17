@@ -222,12 +222,12 @@ case_every_variable_is_in_some_page() {
     for c in $hostcommands; do
         # What the command can read: its own reads plus those of the scripts it runs, from the code of each command.
         case "$c" in
-            home) want="CODEO_OWNER CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_CONTEXT" ;;
-            issue | shell) want="CODEO_OWNER CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_CONTEXT CODEO_SBX CODEO_SBX_IMAGE" ;;
+            home) want="CODEO_OWNER CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_CONTEXT CODEO_NO_GH_AUTH" ;;
+            issue | shell) want="CODEO_OWNER CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_CONTEXT CODEO_SBX CODEO_SBX_IMAGE CODEO_NO_GH_AUTH" ;;
             open) want="CODEO_OWNER CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_SBX CODEO_SBX_IMAGE CODEO_CODE CODEO_SSH_HOST" ;;
             list) want="CODEO_OWNER CODEO_HOME CODEO_SBX" ;;
-            rm) want="CODEO_OWNER CODEO_HOME CODEO_RAW_URL CODEO_SBX CODEO_TRACK CODEO_REPO_URL" ;;
-            go) want="$all CODEO_OWNER" ;;
+            rm) want="CODEO_OWNER CODEO_HOME CODEO_RAW_URL CODEO_SBX CODEO_TRACK CODEO_REPO_URL CODEO_NO_GH_AUTH" ;;
+            go) want="$all CODEO_OWNER CODEO_NO_GH_AUTH" ;;
             done) want="CODEO_HOME_CLONE CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_SBX" ;;
             default) want="CODEO_HOME" ;;
             update) want="CODEO_HOME CODEO_NO_GH_AUTH CODEO_RAW_URL CODEO_REPO_URL" ;;
