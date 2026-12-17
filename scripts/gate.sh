@@ -434,6 +434,10 @@ mac_remote_cmd() {
 GATE_MAC_PIPELINE='
 set -u
 dir=$1 host=$2 remote=$3 tmo=$4
+if ! command -v ssh > /dev/null 2>&1; then
+    echo "gate-mac: ssh not found" >&2
+    exit 255
+fi
 cmd=(ssh -o BatchMode=yes -o ConnectTimeout=10 -- "$host" "$remote")
 [[ -z $tmo ]] || cmd=("$tmo" --foreground -k 10 1800 "${cmd[@]}")
 tar -c -f - -C "$dir" gate-mac.sh repo.bundle | "${cmd[@]}"
@@ -470,6 +474,12 @@ mac_start() {
         return 0
     fi
     tmo=$(codeo_timeout_bin)
+    # a timeout that does not know --foreground would exit non-zero at once and look like a PR failure: run
+    # the pipeline unbounded instead
+    if [[ -n $tmo ]] && ! "$tmo" --foreground 1 true > /dev/null 2>&1 9>&-; then
+        echo "codeo gate: $tmo does not support --foreground; the mac run is not time-limited" >&2
+        tmo=
+    fi
     (cd "$dir" && exec setsid bash -c "$GATE_MAC_PIPELINE" _ "$dir" "$g_mac_host" "$(mac_remote_cmd "$TRIAL_SHA")" "$tmo") \
         > "$log" 2>&1 9>&- &
     gate_mac_child=$!
@@ -488,8 +498,8 @@ mac_cancel() {
 }
 
 # mac_wait: collects the Mac job, sets MAC_KIND (pass, fail or infra), RES_mac and SECS_mac. A failure of
-# tests/mac-check.sh (its exit status) is "fail"; ssh 255, a remote that cannot run it (3), a timeout (124), a
-# missing ssh (127) and a job that was signalled are "infra": no verdict on the PR. Under macMode advisory the
+# tests/mac-check.sh (its exit status) is "fail"; ssh 255 (also: no local ssh), a remote that cannot run it (3) and a
+# timeout (124) are "infra"; every other status, 127 and a signal's included, is the PR's own and a "fail": no verdict on the PR. Under macMode advisory the
 # result is recorded as advisory-fail / advisory-infra and never blocks.
 mac_wait() {
     local rc=0 pre=
@@ -504,7 +514,7 @@ mac_wait() {
     MAC_RC=$rc
     case $rc in
         0) MAC_KIND=pass ;;
-        3 | 124 | 127 | 129 | 137 | 143 | 255) MAC_KIND=infra ;;
+        3 | 124 | 255) MAC_KIND=infra ;;
         *) MAC_KIND=fail ;;
     esac
     [[ $g_mac_mode == required || $MAC_KIND == pass ]] || pre=advisory-

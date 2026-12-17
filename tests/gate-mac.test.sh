@@ -143,6 +143,38 @@ t_a_failing_mac_check_beats_nothing_but_a_failing_suite_wins() {
     assert_clean "after both failed"
 }
 
+t_a_pr_without_mac_check_is_a_mac_failure() {
+    mac_world required
+    git -C "$work" checkout -q -b rm7 main
+    git -C "$work" rm -q tests/mac-check.sh
+    git -C "$work" commit -q -m rm
+    git -C "$work" push -q origin HEAD:refs/pull/7/head -f 2>/dev/null
+    gh_pr_edit 7 ".headRefOid=\"$(git -C "$work" rev-parse HEAD)\""
+    git -C "$work" checkout -q main
+    gate_run run 7
+    assert_eq "rc" 1 "$rc"
+    assert_contains "mac gate named" '`mac` failed' "$(gh_comments 7)"
+    assert_contains "label removed" "--remove-label ready-to-merge" "$(gh_calls)"
+}
+
+t_a_mac_check_exiting_127_is_a_mac_failure() {
+    mac_world required "tests/mac-check.sh=exit 127"
+    gate_run run 7
+    assert_eq "rc" 1 "$rc"
+    assert_contains "mac gate named" '`mac` failed' "$(gh_comments 7)"
+    assert_contains "label removed" "--remove-label ready-to-merge" "$(gh_calls)"
+}
+
+t_a_timeout_without_foreground_runs_unbounded() {
+    mac_world required
+    printf '#!/bin/sh\n[ "$1" = --foreground ] && exit 125\nexit 0\n' >"$stubs/timeout"
+    chmod +x "$stubs/timeout"
+    gate_run run 7
+    assert_eq "rc" 0 "$rc"
+    assert_eq "one ssh call" 1 "$(ssh_calls)"
+    assert_lacks "no timeout in the pipeline" "125" "$err"
+}
+
 t_mac_runs_beside_the_linux_suite() {
     local wait_body='for _ in $(seq 1 200); do [[ -e "$OV/OTHER" ]] && exit 0; read -r -t 0.1 _ <> <(:) || true; done; exit 1'
     mac_world required \
@@ -273,6 +305,9 @@ cases=(
     t_mac_without_bash_43_is_infra
     t_mac_timeout_is_infra
     t_a_failing_mac_check_beats_nothing_but_a_failing_suite_wins
+    t_a_pr_without_mac_check_is_a_mac_failure
+    t_a_mac_check_exiting_127_is_a_mac_failure
+    t_a_timeout_without_foreground_runs_unbounded
     t_mac_runs_beside_the_linux_suite
     t_a_mac_failure_stops_nothing_early_but_the_suite_failure_cancels_the_mac
     t_mac_temp_files_removed_after_term

@@ -6,7 +6,7 @@
 #   gate-mac.sh <dir> <sha>   makes <dir>/repo from <dir>/repo.bundle, checks out <sha> there and runs
 #                             `bash tests/mac-check.sh`; its exit status is that script's
 #
-# Exit codes: the status of tests/mac-check.sh (1: a test failed); 3 the machine cannot run it (no bash 4.3 or
+# Exit codes: the status of tests/mac-check.sh (1: a test failed; 1 too when the file is missing); 3 the machine cannot run it (no bash 4.3 or
 # later, no git, a bad bundle or a wrong commit). Plain POSIX sh: the remote login shell may be zsh and `sh` is
 # bash 3.2 on macOS; only tests/mac-check.sh needs bash 4.3 or later.
 PATH=/opt/homebrew/bin:/usr/local/bin:$PATH
@@ -47,6 +47,11 @@ if [ "$got" != "$sha" ]; then
 fi
 
 cd "$dir/repo" || exit 3
+# A PR that deletes or renames tests/mac-check.sh is the PR's failure, not the machine's.
+if [ ! -f tests/mac-check.sh ]; then
+    echo "gate-mac: tests/mac-check.sh does not exist in the trial merge" >&2
+    exit 1
+fi
 # tests/mac-check.sh runs as a job of its own process group (bash's job control works without a terminal,
 # dash's does not), so that a TERM (the connection dropped, the run cancelled) ends all of its children, not
 # just the shell.
