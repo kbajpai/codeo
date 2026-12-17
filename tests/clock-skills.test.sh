@@ -232,6 +232,10 @@ for s in init plan implement qc close; do
     grep -qE 'and (prints|print) the tables\.|the tables are printed \(step' <<<"$flat" && fail "$s: a stop sentence still prints the tables without the gate"
 done
 
+# docs/handoff.md: the clock bullet honours clock.chat off (#463).
+hclock=$(grep -F 'The clock tables go above the rule.' "$root/docs/handoff.md")
+grep -qF 'also prints the workflow summary there at its three ends, unless `clock.chat` is `off`' <<<"$hclock" || fail "docs/handoff.md: the clock bullet does not say the workflow summary is unless clock.chat is off"
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1

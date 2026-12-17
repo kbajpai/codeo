@@ -685,7 +685,7 @@ for the engineer, who should never have to work out where they stand or what to 
   `/codeo:implement`, back to `/codeo:plan` or, with no independent review, `/codeo:qc` again (the
   goal is an independent review of the change); `/codeo:close` is waiting on a merge, sent back,
   finished, stashed or abandoned. The block describes that exit and no other.
-- **The clock tables go above the rule.** For `/codeo:init`, `/codeo:plan`, `/codeo:implement`, `/codeo:qc` and `/codeo:close`, the [clock](clock.md#the-step-tables) compact table is printed immediately above the block only when `clock.chat` is `step`. `/codeo:close` also prints the workflow summary there at its three ends. The block is still the last thing printed.
+- **The clock tables go above the rule.** For `/codeo:init`, `/codeo:plan`, `/codeo:implement`, `/codeo:qc` and `/codeo:close`, the [clock](clock.md#the-step-tables) compact table is printed immediately above the block only when `clock.chat` is `step`. `/codeo:close` also prints the workflow summary there at its three ends, unless `clock.chat` is `off`. The block is still the last thing printed.
 - **It names only a command that can run.** The first step is the command that can run in the
   state the exit leaves behind. A lock a failed step kept, a lock never taken and a Ready gate not
   yet passed each change which command that is. The block never names the command the state
