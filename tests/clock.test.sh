@@ -176,23 +176,6 @@ agy_record sess-2 2026-01-01T00:00:30Z gemini-4-flash 5
 agy_record sess-1 2025-12-31T23:59:00Z gemini-4-flash 5
 assert_eq "no agy rows" "$(jq -S . <<<"$base_snap")" "$(jq -S . <<<"$(agy_snap subagent)")"
 
-case_desc=clock_table_agy_row
-: >"$agyfile"
-agy_record sess-1 2026-01-01T00:00:30Z gemini-4-flash 11.8
-agy_record sess-1 2026-01-01T00:00:40Z gemini-4-neon-high 30.2
-agy_record sess-1 2026-01-01T00:00:50Z gemini-4-neon-high 33.8
-agy_table=$(agy_snap subagent | "$clock" table -)
-assert_eq "singular" '| agy gemini-4-flash (1 run, 0m 12s) | 10k | 0 | 982 | 11k |' "$(grep 'gemini-4-flash' <<<"$agy_table")"
-assert_eq "plural" '| agy gemini-4-neon-high (2 runs, 1m 04s) | 20k | 0 | 2k | 22k |' "$(grep 'gemini-4-neon-high' <<<"$agy_table")"
-assert_eq "all models sums agy" '| **All models** | **33k** | **7k** | **4k** | **44k** |' "$(grep 'All models' <<<"$agy_table")"
-assert_eq "agy rows between the subagent row and All models" 'opus-5-5 (subagents) agy gemini-4-flash (1 run, 0m 12s) agy gemini-4-neon-high (2 runs, 1m 04s) **All models**' \
-    "$(grep -A4 'opus-5-5 (subagents)' <<<"$agy_table" | cut -d'|' -f2 | sed 's/^ *//; s/ *$//' | paste -sd' ')"
-assert_eq "no ragged rows" "" "$(awk -F'|' '/^\| (agy|\*\*All)/ { if (NF != 7) print }' <<<"$agy_table")"
-
-case_desc=clock_table_renders_a_snapshot_without_agy_rows
-assert_eq "table without agy equals the old one" "$("$clock" table - <<<"$base_snap")" "$("$clock" table - <<<"$(jq -c '.tokens |= map(select(.scope != "agy"))' <<<"$base_snap")")"
-assert_eq "no agy text" 0 "$("$clock" table - <<<"$base_snap" | grep -c agy || true)"
-
 case_desc=clock_log_unchanged_by_agy_rows
 host="$fixtures"
 agy_snap subagent >"$scratch_root/agy-snap.json"
@@ -242,25 +225,103 @@ assert_eq "macos (CRLF)" 'studio · macOS 15.1 arm64 · 12 CPUs · 32 GiB · Doc
 assert_eq "partial" 'x' "$(CODEO_HOST_RECORD=$scratch_root/partial codeo_host_label)"
 assert_eq "none" unrecorded "$(CODEO_HOST_RECORD=$scratch_root/none codeo_host_label)"
 
-case_desc=clock_table_prints_the_two_tables
-got=$("$clock" table "$fixtures/snap-known.json")
-assert_eq "table" "$(cat "$fixtures/table-known.md")" "$got"
-assert_eq "first line is the heading" '**⏱️ Performance: `/codeo:qc` · 12m 35s**' "$(head -n1 <<<"$got")"
-assert_eq "stdin" "$got" "$("$clock" table - <"$fixtures/snap-known.json")"
+# --- clock settings and the compact table ---
+# with_cfg <json|none> <cmd...>: runs the command in a scratch git repository whose .codeo/config.json is <json>.
+cfg_n=0
+with_cfg() {
+    local json=$1 d
+    shift
+    cfg_n=$((cfg_n + 1))
+    d="$scratch_root/cfg$cfg_n"
+    mkdir -p "$d/.codeo"
+    git -C "$d" init -q
+    [[ $json == none ]] || printf '%s' "$json" >"$d/.codeo/config.json"
+    (cd "$d" && "$@")
+}
+step_cfg='{"clock":{"chat":"step"}}'
+tok_cfg='{"clock":{"chat":"step","stepTokens":true}}'
 
-case_desc=clock_table_unmeasured_row
-assert_eq "table" "$(cat "$fixtures/table-unmeasured.md")" "$("$clock" table "$fixtures/snap-unmeasured.json")"
-
-case_desc=clock_table_shares_sum_to_100
-for f in snap-known snap-long snap-thirds snap-half snap-unmeasured; do
-    sum=$("$clock" table "$fixtures/$f.json" | awk -F'|' '/^\| .* \| [0-9]+% \|/ && !/Wall time/ { gsub(/[^0-9]/, "", $5); s += $5 } END { print s }')
-    assert_eq "$f share sum" 100 "$sum"
+case_desc=clock_table_prints_nothing_by_default
+for cfg in none '{"clock":{"chat":"off"}}' '{"clock":{"chat":"summary"}}'; do
+    out=$(with_cfg "$cfg" "$clock" table "$fixtures/snap-known.json" 2>&1) && rc=0 || rc=$?
+    assert_eq "$cfg output" "" "$out"
+    assert_eq "$cfg exit" 0 "$rc"
 done
-assert_eq "thirds" '34% 33% 33%' "$("$clock" table "$fixtures/snap-thirds.json" | grep -oE '[0-9]+%' | head -3 | paste -sd' ')"
+
+case_desc=clock_table_step_is_compact
+got=$(with_cfg "$step_cfg" "$clock" table "$fixtures/snap-known.json")
+assert_eq "table" "$(cat "$fixtures/table-known.md")" "$got"
+assert_eq "four lines" 4 "$(wc -l <<<"$got")"
+assert_eq "stdin" "$got" "$(with_cfg "$step_cfg" "$clock" table - <"$fixtures/snap-known.json")"
+assert_eq "unmeasured" "$(cat "$fixtures/table-unmeasured.md")" "$(with_cfg "$step_cfg" "$clock" table "$fixtures/snap-unmeasured.json")"
+
+case_desc=clock_table_force
+for cfg in none '{"clock":{"chat":"off"}}'; do
+    assert_eq "$cfg before" "$(cat "$fixtures/table-known.md")" "$(with_cfg "$cfg" "$clock" table --force "$fixtures/snap-known.json")"
+    assert_eq "$cfg after" "$(cat "$fixtures/table-known.md")" "$(with_cfg "$cfg" "$clock" table "$fixtures/snap-known.json" --force)"
+done
+
+case_desc=clock_table_step_tokens
+got=$(with_cfg "$tok_cfg" "$clock" table "$fixtures/snap-known.json")
+want="$(cat "$fixtures/table-known.md")
+
+| Model | Input | Cached | Output | Total |
+|---|--:|--:|--:|--:|
+| opus-5-5 | 14k | 110k | 1k | 125k |
+| sonnet-5-5 (subagents) | 22k | 40k | 3k | 65k |
+| **All models** | **36k** | **150k** | **4k** | **190k** |"
+assert_eq "several models" "$want" "$got"
+one=$(jq -c '.tokens |= map(select(.scope != "subagents"))' "$fixtures/snap-known.json")
+got=$(with_cfg "$tok_cfg" "$clock" table - <<<"$one")
+assert_eq "one model rows" 1 "$(grep -c '^| opus-5-5' <<<"$got")"
+assert_eq "one model no all row" 0 "$(grep -c 'All models' <<<"$got" || true)"
+for cfg in '{"clock":{"chat":"step","stepTokens":false}}' "$step_cfg"; do
+    assert_eq "no token table" 4 "$(with_cfg "$cfg" "$clock" table "$fixtures/snap-known.json" | wc -l)"
+done
+
+case_desc=clock_table_agy_row
+: >"$agyfile"
+agy_record sess-1 2026-01-01T00:00:30Z gemini-4-flash 11.8
+agy_record sess-1 2026-01-01T00:00:40Z gemini-4-neon-high 30.2
+agy_record sess-1 2026-01-01T00:00:50Z gemini-4-neon-high 33.8
+agy_table=$(agy_snap subagent | with_cfg "$tok_cfg" "$clock" table -)
+assert_eq "singular" '| agy gemini-4-flash (1 run, 0m 12s) | 10k | 0 | 982 | 11k |' "$(grep 'gemini-4-flash' <<<"$agy_table")"
+assert_eq "plural" '| agy gemini-4-neon-high (2 runs, 1m 04s) | 20k | 0 | 2k | 22k |' "$(grep 'gemini-4-neon-high' <<<"$agy_table")"
+assert_eq "all models sums agy" '| **All models** | **33k** | **7k** | **4k** | **44k** |' "$(grep 'All models' <<<"$agy_table")"
+assert_eq "agy rows between the subagent row and All models" 'opus-5-5 (subagents) agy gemini-4-flash (1 run, 0m 12s) agy gemini-4-neon-high (2 runs, 1m 04s) **All models**' \
+    "$(grep -A4 'opus-5-5 (subagents)' <<<"$agy_table" | cut -d'|' -f2 | sed 's/^ *//; s/ *$//' | paste -sd' ')"
+assert_eq "no ragged rows" "" "$(awk -F'|' '/^\| (agy|\*\*All)/ { if (NF != 7) print }' <<<"$agy_table")"
+
+case_desc=clock_table_renders_a_snapshot_without_agy_rows
+assert_eq "table without agy equals the old one" "$(with_cfg "$tok_cfg" "$clock" table - <<<"$base_snap")" "$(with_cfg "$tok_cfg" "$clock" table - <<<"$(jq -c '.tokens |= map(select(.scope != "agy"))' <<<"$base_snap")")"
+assert_eq "no agy text" 0 "$(with_cfg "$tok_cfg" "$clock" table - <<<"$base_snap" | grep -c agy || true)"
+
+case_desc=clock_table_invalid_settings
+while IFS='|' read -r cfg want; do
+    out=$(with_cfg "$cfg" "$clock" table "$fixtures/snap-known.json" 2>"$scratch_root/err") && rc=0 || rc=$?
+    assert_eq "$want exit" 1 "$rc"
+    assert_eq "$want stdout" "" "$out"
+    assert_eq "$want stderr lines" 1 "$(wc -l <"$scratch_root/err")"
+    assert_eq "$want prefix" 1 "$(grep -c "^clock.sh: .*$want" "$scratch_root/err" || true)"
+    with_cfg "$cfg" "$clock" table --force "$fixtures/snap-known.json" >/dev/null 2>&1 && rc=0 || rc=$?
+    assert_eq "$want force exit" 1 "$rc"
+    assert_eq "$want snap still works" 0 "$(with_cfg "$cfg" "$clock" log "$fixtures/snap-known.json" >/dev/null 2>&1 && echo 0 || echo 1)"
+done <<'CASES'
+{"clock":{"chat":"loud"}}|clock.chat
+{"clock":{"comment":"step"}}|clock.comment
+{"clock":{"stepTokens":"true"}}|clock.stepTokens
+{"clock":"x"}|clock
+not json|invalid JSON
+CASES
+no_cfg_snap=$(agy_snap subagent)
+mkdir -p "$agyrepo/.codeo"
+printf '%s' '{"clock":"x"}' >"$agyrepo/.codeo/config.json"
+assert_eq "snap ignores a bad config" "$(jq -S . <<<"$no_cfg_snap")" "$(jq -S . <<<"$(agy_snap subagent)")"
+rm -rf "$agyrepo/.codeo"
 
 case_desc=clock_table_rows_have_header_cell_count
 for f in snap-known snap-long snap-unmeasured; do
-    "$clock" table "$fixtures/$f.json" | awk -v f="$f" '
+    with_cfg "$tok_cfg" "$clock" table "$fixtures/$f.json" | awk -v f="$f" '
         function cells(s) { gsub(/\\\\/, "", s); gsub(/\\\|/, "", s); return gsub(/\|/, "|", s) - 1 }
         /^\|/ { n = cells($0); if (!inblock) { hdr = n; inblock = 1 } else if (n != hdr) print "ragged row in " f ": " $0; next }
         { inblock = 0 }' >"$scratch_root/ragged"
@@ -269,9 +330,9 @@ done
 
 case_desc=clock_table_escapes_cell_text_and_has_no_money
 printf '%s' '{"skill":"qc","wall":10,"buckets":{"model":10,"tools":0,"network":0,"engineer":0,"idle":0},"unmeasured":[],"tokens":[{"model":"a|b","scope":"main","input":1,"cached":1,"output":1,"total":3},{"model":"all","scope":"all","input":1,"cached":1,"output":1,"total":3}]}' >"$scratch_root/pipe.json"
-assert_eq "escaped pipe" '| a\|b | 1 | 1 | 1 | 3 |' "$("$clock" table "$scratch_root/pipe.json" | grep 'a\\|b')"
+assert_eq "escaped pipe" '| a\|b | 1 | 1 | 1 | 3 |' "$(with_cfg "$tok_cfg" "$clock" table --force "$scratch_root/pipe.json" | grep 'a\\|b')"
 for f in snap-known snap-unmeasured; do
-    assert_eq "$f money words" 0 "$("$clock" table "$fixtures/$f.json" | grep -ciE '[$]|cost|usd|price')"
+    assert_eq "$f money words" 0 "$(with_cfg "$tok_cfg" "$clock" table --force "$fixtures/$f.json" | grep -ciE '[$]|cost|usd|price')"
 done
 
 case_desc=clock_log_line_keeps_the_dossier_log_valid

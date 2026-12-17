@@ -20,10 +20,13 @@
 #       ` · unmeasured <time>` (the remainder) comes before `wall`. <tag> is the machine tag from the host
 #       record (lib/host.sh: linux-x86_64, macos-arm64, wsl2-x86_64, or `unrecorded`).
 #
-#   clock.sh table <snap-file|->
-#       Prints the snapshot as Markdown: a bold heading, the time table (shares are whole percents that sum
-#       to 100, bars of 10 blocks, an Unmeasured row only when a remainder exists, a bold wall row), then
-#       `**🪙 Tokens**` and the token table (one row per model, per subagent model, and All models). No money.
+#   clock.sh table <snap-file|-> [--force]
+#       Prints the snapshot as a compact Markdown block of four lines: a heading `**⏱️ `/codeo:<skill>` · <wall>**
+#       · 🪙 **<total tokens>**`, then the time table (model, tools, network, engineer, idle, and an `❓ Unmeasured`
+#       column only when a remainder exists). With clock.stepTokens true a blank line and the token table follow
+#       (one row per model, per subagent model and per agy model, and All models when there is more than one
+#       row). Gated by clock.chat in .codeo/config.json: it prints nothing unless clock.chat is `step`, or
+#       --force is given. An invalid clock.* value exits 1 with one line, --force or not. No money.
 #
 #   clock.sh run <N> [--dir <path>] [--state merged|abandoned|stashed] [--json | --comment]
 #       One run's totals from the issue's dossiers (init.md, plan.md, implement.md, qc.md, close.md; a missing
@@ -70,6 +73,30 @@ set -euo pipefail
 die() { echo "clock.sh: $*" >&2; exit 1; }
 
 plugin_lib=$(dirname "${BASH_SOURCE[0]}")/../lib
+
+# clock_settings: reads clock.* from .codeo/config.json under the git top level (the working directory outside a
+# repository) and sets CHAT, COMMENT and STEPTOKENS; a missing file means the defaults. Invalid values die.
+# shellcheck disable=SC2034  # COMMENT is read by run --comment (task 3)
+clock_settings() {
+    local top cfg vals
+    top=$(git rev-parse --show-toplevel 2>/dev/null) || top=$PWD
+    cfg=$top/.codeo/config.json
+    CHAT=summary COMMENT=summary STEPTOKENS=false
+    [[ -f $cfg ]] || return 0
+    vals=$(jq -r '
+        if type != "object" then "E\tinvalid JSON in \($p): not an object"
+        elif has("clock") and (.clock | type) != "object" then "E\tclock must be an object, got \(.clock | tojson)"
+        else (.clock // {}) as $c
+          | if ($c | has("chat")) and (["off","summary","step"] | index($c.chat) == null) then "E\tclock.chat must be off, summary or step, got \($c.chat | tojson)"
+            elif ($c | has("comment")) and (["off","summary"] | index($c.comment) == null) then "E\tclock.comment must be off or summary, got \($c.comment | tojson)"
+            elif ($c | has("stepTokens")) and ($c.stepTokens | type) != "boolean" then "E\tclock.stepTokens must be true or false, got \($c.stepTokens | tojson)"
+            else "O\t\($c.chat // "summary")\t\($c.comment // "summary")\t\($c.stepTokens // false)" end
+        end' --arg p "$cfg" "$cfg" 2>/dev/null) || die "invalid JSON in $cfg"
+    case $vals in
+        E*) die "${vals#E$'\t'}" ;;
+    esac
+    IFS=$'\t' read -r _ CHAT COMMENT STEPTOKENS <<<"$vals"
+}
 
 if [[ ${1:-} == run ]]; then
     issue=${2:-}
@@ -251,8 +278,14 @@ fi
 
 if [[ ${1:-} == log || ${1:-} == table ]]; then
     verb=$1
-    src=${2:-}
-    [[ -n $src ]] || die "usage: clock.sh $verb <snap-file|->"
+    shift
+    force=0 src=
+    for arg in "$@"; do
+        if [[ $verb == table && $arg == --force ]]; then force=1
+        elif [[ -z $src ]]; then src=$arg
+        else die "usage: clock.sh $verb <snap-file|->$([[ $verb == table ]] && echo ' [--force]')"; fi
+    done
+    [[ -n $src ]] || die "usage: clock.sh $verb <snap-file|->$([[ $verb == table ]] && echo ' [--force]')"
     [[ $src == - || -r $src ]] || die "cannot read $src"
     snap=$(cat -- "$src")
     jq -e 'type == "object" and has("wall") and has("buckets")' <<<"$snap" >/dev/null 2>&1 \
@@ -276,58 +309,45 @@ if [[ ${1:-} == log || ${1:-} == table ]]; then
         exit 0
     fi
 
+    clock_settings
+    [[ $force == 1 || $CHAT == step ]] || exit 0
     skill=$(codeo_md_cell "$(jq -r '.skill // "?"' <<<"$snap")")
-    # Time table, rows tab-separated: icon, bucket, time, share, bar. Shares by largest remainder so they sum to 100.
-    time_rows=$(jq -r "$defs"'
-        def bar($p): ((($p + 5) / 10 | floor)) as $f | ("▓" * $f) + ("░" * (10 - $f));
-        . as $s
-        | ($s.wall) as $w
-        | ([ {key:"model",icon:"🧠",label:"Model"}, {key:"tools",icon:"🛠️",label:"Tool execution"},
-             {key:"network",icon:"🌐",label:"Network / GitHub"}, {key:"engineer",icon:"🙋",label:"Engineer wait"},
-             {key:"idle",icon:"💤",label:"Idle"} ] | map(. + {sec: $s.buckets[.key]})) as $rows
-        | ($s | secs) as $rem
-        | ($rows + (if (($s.unmeasured // []) | length) > 0 then [{icon:"❓",label:"Unmeasured",sec:$rem}] else [] end)) as $all
-        | ([$all | to_entries[] | select(.value.sec != null) | {i:.key, v:.value.sec}]) as $m
-        | ($m | map(.v * 100 / (if $w > 0 then $w else 1 end) | floor)) as $fl
-        | ($m | map((.v * 100) - ((.v * 100 / (if $w > 0 then $w else 1 end) | floor) * (if $w > 0 then $w else 1 end)))) as $rm
-        | (if $w > 0 then 100 - ($fl | add // 0) else 0 end) as $extra
-        | ([range(0; $m | length)] | sort_by([-$rm[.], .]) | .[:$extra]) as $bump
-        | ([range(0; $m | length) | {key: ($m[.].i | tostring), value: ($fl[.] + (if ([.] | inside($bump)) then 1 else 0 end))}] | from_entries) as $share
-        | $all | to_entries[]
-        | .key as $i | .value as $r
-        | if $r.sec == null then [$r.icon, $r.label, "unmeasured", "–", bar(0)]
-          else ($share[$i | tostring]) as $p | [$r.icon, $r.label, ($r.sec | dur(true)), "\($p)%", bar($p)] end
-        | @tsv' <<<"$snap")
-    wall=$(jq -r "$defs"'.wall | dur(true)' <<<"$snap")
-    printf '**⏱️ Performance: `/codeo:%s` · %s**\n\n' "$skill" "$wall"
-    echo '| | Bucket | Time | Share | |'
-    echo '|---|---|--:|--:|---|'
-    while IFS=$'\t' read -r icon label time share bar; do
-        printf '| %s | %s | %s | %s | %s |\n' "$icon" "$(codeo_md_cell "$label")" "$time" "$share" "$bar"
-    done <<<"$time_rows"
-    printf '| ⏱️ | **Wall time** | **%s** | **100%%** | |\n\n' "$wall"
-    echo '**🪙 Tokens**'
-    echo
-    echo '| Model | Input | Cached | Output | Total |'
-    echo '|---|--:|--:|--:|--:|'
     # n is usage.sh's rounding: 14000 -> 14k, 1234567 -> 1.2M.
+    nfmt='def n: if . >= 1e6 then "\(. / 1e5 | round / 10)M" elif . >= 1e3 then "\(. / 1e3 | round)k" else tostring end;'
+    wall=$(jq -r "$defs"'.wall | dur(true)' <<<"$snap")
+    all_total=$(jq -r "$defs$nfmt"'[.tokens[]? | select(.scope == "all") | .total | n] | first // empty' <<<"$snap")
+    printf '**⏱️ `/codeo:%s` · %s**' "$skill" "$wall"
+    [[ -z $all_total ]] || printf ' · 🪙 **%s**' "$all_total"
+    printf '\n'
     jq -r "$defs"'
-        def n: if . >= 1e6 then "\(. / 1e5 | round / 10)M" elif . >= 1e3 then "\(. / 1e3 | round)k" else tostring end;
-        (.tokens // []) as $t
-        | ($t | map(select(.scope == "main"))) + ($t | map(select(.scope == "subagents"))) + ($t | map(select(.scope == "agy"))) + ($t | map(select(.scope == "all")))
-        | .[]
-        | [ (.scope == "all" | tostring),
-            (if .scope == "all" then "-" elif .scope == "subagents" then "\(.model) (subagents)"
-             elif .scope == "agy" then "\(.model) (\(.runs // 0) \(if (.runs // 0) == 1 then "run" else "runs" end), \((.duration // 0) | dur(true)))"
-             else .model end),
-            (.input | n), (.cached | n), (.output | n), (.total | n) ] | @tsv' <<<"$snap" |
-        while IFS=$'\t' read -r total label input cached output sum; do
-            if [[ $total == true ]]; then
-                printf '| **All models** | **%s** | **%s** | **%s** | **%s** |\n' "$input" "$cached" "$output" "$sum"
-            else
-                printf '| %s | %s | %s | %s | %s |\n' "$(codeo_md_cell "$label")" "$input" "$cached" "$output" "$sum"
-            fi
-        done
+        . as $s
+        | ($s.unmeasured // []) as $u
+        | (["🧠 Model","🛠️ Tools","🌐 Network","🙋 Engineer","💤 Idle"] + (if ($u | length) > 0 then ["❓ Unmeasured"] else [] end)) as $h
+        | ([names[] as $b | if $s.buckets[$b] == null then "unmeasured" else $s.buckets[$b] | dur(true) end]
+           + (if ($u | length) > 0 then [$s | secs | dur(true)] else [] end)) as $r
+        | "| " + ($h | join(" | ")) + " |", "|" + ($h | map("--:|") | join("")), "| " + ($r | join(" | ")) + " |"' <<<"$snap"
+    if [[ $STEPTOKENS == true ]]; then
+        echo
+        echo '| Model | Input | Cached | Output | Total |'
+        echo '|---|--:|--:|--:|--:|'
+        jq -r "$defs$nfmt"'
+            (.tokens // []) as $t
+            | ($t | map(select(.scope == "main"))) + ($t | map(select(.scope == "subagents"))) + ($t | map(select(.scope == "agy"))) as $rows
+            | $rows + ($t | map(select(.scope == "all")) | if ($rows | length) == 1 then [] else . end)
+            | .[]
+            | [ (.scope == "all" | tostring),
+                (if .scope == "all" then "-" elif .scope == "subagents" then "\(.model) (subagents)"
+                 elif .scope == "agy" then "\(.model) (\(.runs // 0) \(if (.runs // 0) == 1 then "run" else "runs" end), \((.duration // 0) | dur(true)))"
+                 else .model end),
+                (.input | n), (.cached | n), (.output | n), (.total | n) ] | @tsv' <<<"$snap" |
+            while IFS=$'\t' read -r total label input cached output sum; do
+                if [[ $total == true ]]; then
+                    printf '| **All models** | **%s** | **%s** | **%s** | **%s** |\n' "$input" "$cached" "$output" "$sum"
+                else
+                    printf '| %s | %s | %s | %s | %s |\n' "$(codeo_md_cell "$label")" "$input" "$cached" "$output" "$sum"
+                fi
+            done
+    fi
     exit 0
 fi
 
