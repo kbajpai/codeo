@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 109
+# codeo-template: 112
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -2569,7 +2569,8 @@ upd_fetch_sums() {
         404)
             rm -f "$upd_tmp/SHA256SUMS"
             # A token without access to the repository also gets 404: with one held, a release that has no sums
-            # is refused, never read as "unverified". Branch mode (an adopted project) has never needed sums.
+            # is refused, never read as "unverified". Branch mode (an adopted project) is exempt: a base branch
+            # publishes no SHA256SUMS, so its 404 stays silent.
             if [[ -n "$gh_tok" && -z "${CODEO_RAW_URL:-}" && "$(upd_mode)" != branch ]]; then
                 die "could not fetch SHA256SUMS: HTTP 404 (a token without access to kbajpai/codeo also gives 404); nothing changed"
             fi

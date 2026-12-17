@@ -156,6 +156,17 @@ t_update_adopted_project_follows_its_base_branch() {
     [[ -e "$(update_man)" ]] || fail "man page not installed"
 }
 
+t_update_private_branch_mode_no_sums_is_silent() {
+    adopted_setup "$current"
+    echo 404 >"$cm_dir/status_SHA256SUMS"
+    GH_TOKEN=tok_secret123 cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ "$cm_err" != *"could not fetch SHA256SUMS"* ]] || fail "a refusal in branch mode: $cm_err"
+    grep -q " -K - .* https://api.github.com/repos/acme/widgets/contents/.devcontainer/codeo-container.sh?ref=main\$" "$cm_dir/calls" || fail "no API fetch under the base branch: $(cat "$cm_dir/calls")"
+    ! grep -q 'raw.githubusercontent.com' "$cm_dir/calls" || fail "a raw URL was used with a token"
+    ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "the token leaked"
+}
+
 t_update_adopted_project_ignores_its_own_tags() {
     adopted_setup "$current"
     cm_repo="$cm_dir/tagged.git"
@@ -653,6 +664,7 @@ cases=(
     t_update_release_lookup_prefers_timeout
     t_update_raw_url_is_the_whole_base
     t_update_adopted_project_follows_its_base_branch
+    t_update_private_branch_mode_no_sums_is_silent
     t_update_adopted_project_ignores_its_own_tags
     t_update_adopted_project_version_flag_refused
     t_update_adopted_project_without_sums_is_silent
