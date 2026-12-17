@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 stopped at step 2: `overlap.sh 456` printed an overlap with #457 that no dossier of this issue has raised yet. Q1 is open; nothing was built, run or reviewed. Re-run `/codeo:qc` once Q1 is answered.
+Round 1, resumed after Q1 (answered: proceed and coordinate). The build, the full suite, shellcheck, `containers.sh --check` and the independent review have run; the findings are under `## Notes`. Q2 is open because finding F4's severity turns on intent. No verdict is written until it is answered. Re-run `/codeo:qc` after answering Q2.
 
 ## Questions
 
@@ -51,9 +51,42 @@ Recommend (a).
 **Answer:**
 (a) proceed and coordinate — the engineer's answer.
 
+### Q2 — A held token that GitHub rejects (revoked or expired) now breaks the public install and update: fall back to the public path, or accept it?
+
+**Why it matters:** with a token held, every release file goes through the API and a 401/403 dies (`install.sh` `cli_curl`, template `codeo` `fetch_src`). A stale `gh` session (`gh auth token` still prints the dead token) or an old `GH_TOKEN` in a shell profile therefore stops `install.sh` and `codeo update` for the **public** repository too, and unsetting `GH_TOKEN` does not help because the `gh auth token` fallback finds the same token. Plan Q1 chose "token present → API only" and did not say what a rejected token does, so the code does what the plan says and the gap is the plan's. Whether it blocks the merge depends on whether the engineer wants a public install to survive a dead token.
+**Options:**
+- *(a) on a 401/403 from the API, retry once on the unauthenticated raw URL;* a private repository still fails (the raw URL 404s) with the existing hint. Public installs survive a dead token. The token is never sent to the raw URL. Authenticated `SHA256SUMS` 404 refusal is unchanged.
+- *(b) accept as is,* document in `docs/troubleshooting.md` that a rejected token must be removed (`gh auth logout`, unset `GH_TOKEN`), and keep the finding non-blocking.
+- *(c) add an explicit opt-out* (an environment variable that ignores every token), no automatic retry.
+
+Recommend (a). It goes back to `/codeo:plan` only if the engineer wants the plan's Q1 amended; otherwise `/codeo:implement` carries it as an answered question.
+
+**Answer:**
+
 ## Notes
 
-- 2026-12-17 — round 1, step 2: `sync-main.sh --abort-on-conflict` printed `sync-main: the branch already contains origin/main` (exit 0); `git merge-base HEAD origin/main` = f9532ee2e10b34de6b7c319687da61f07f1d9b47. The pass stopped at `overlap.sh 456` (Q1) before the build, the suites and the review.
+- 2026-12-17 — round 1, step 2: `sync-main.sh --abort-on-conflict` printed `sync-main: the branch already contains origin/main` (exit 0). Q1 answered: proceed and coordinate.
+- Findings (independent opus review of `f9532ee..HEAD`, plus this pass; every one points at a line this change touched):
+  - **F1 — blocking, `/codeo:implement`'s.** `gh auth token` is called without `--hostname github.com` (install.sh:262/264, templates/containers/.devcontainer/codeo:71/73, templates/containers/.devcontainer/codeo-container.sh:78/80, the shared block). With gh logged in only to a GitHub Enterprise host it returns that host's token, which is then sent as `Authorization: Bearer` to `api.github.com` and forwarded into containers as `GH_TOKEN`; reviewer reproduced it with gh 2.107.0, and this pass read the three call sites. Needs `--hostname github.com` in all three copies and a test that the stub is called with it.
+  - **F2 — blocking, `/codeo:implement`'s.** `pipefail-safe.test.sh` fails on `tests/codeo-command.test.sh:1889` and `tests/codeo-command-update.test.sh:654` (full-suite output above); root cause is the pattern the failing check names, an early-exiting `grep -q` reader at the end of a pipe. Acceptance criterion 6 is not met.
+  - **F3 — blocking, `/codeo:implement`'s.** `system-path.test.sh` fails on `tests/gh-auth.test.sh:52`: `PATH="$sc/bin:${gh_path:-/usr/bin:/bin}"` puts a system directory into a test PATH, which the repository's own guard forbids. Acceptance criterion 6 is not met.
+  - **F4 — blocking, pending Q2, `/codeo:plan`'s (the plan's Q1 did not say what a rejected token does).** A revoked or expired token held in `GH_TOKEN` or `gh` removes the public path: a 401/403 dies in `cli_curl` (install.sh:413) and `fetch_src` (codeo:151), and unsetting `GH_TOKEN` does not help.
+  - F5 — non-blocking, `/codeo:plan`'s. `proof_fetch` (codeo:2039) and `ensure_clone` (codeo-container.sh:896) reset the container's own git helpers with `GIT_CONFIG_VALUE_0=` and use only the host token, so a narrowly scoped host token that cannot read the project repository makes `codeo rm N` refuse where it used to succeed.
+  - F6 — non-blocking, `/codeo:implement`'s, documentation that says something untrue: install.sh:51-52 (`--help`) still says a release with no `SHA256SUMS` is installed unchecked with a note, which with a token is now a refusal; docs/installing.md:132 says `--cli-only` never looks at `gh`, which line 51 of the same page contradicts; .devcontainer/README.md:166 says an engine that cannot export a build context gives every remote build no hash, no longer true when a token is held.
+  - F7 — non-blocking, `/codeo:implement`'s: error messages name `$base/$f` (the raw URL) when the API was used and give no 401/403 token hint (codeo:1109 and the `cmd_update` messages); the invalid-token note is swallowed in `ensure_home`/`ensure_tracker`/branch-mode `upd_fetch` by `2>/dev/null`; with a token on a public repo Docker's build stderr is held in `.export.err` and dropped on success (codeo-container.sh:632).
+  - F8 — non-blocking, `/codeo:implement`'s: `t_private_writes_no_gitconfig` (tests/install.test.sh:2612) cannot fail (git and claude are stubs that never write config); `t_block_is_bash32_clean` only greps for bash 4 constructs, nothing runs the block under bash 3.2.
+  - F9 — non-blocking, `/codeo:plan`'s: `overlap.sh --outside 456` prints `docs/container-templates.md`, `tests/cmd-mode.test.sh` and `tests/codeo-command-update-2.test.sh`, which `plan.md`'s footprint does not list (first-round plan, so not blocking by rule); a plan round adds them to `files:`.
+  - Pre-existing, not a finding: `review.test.sh` fails identically on `origin/main`.
+
+### Round 1 evidence (verdict pending Q2)
+
+- Sync: `sync-main: the branch already contains origin/main`; `git merge-base HEAD origin/main` = f9532ee2e10b34de6b7c319687da61f07f1d9b47. `overlap.sh 456` printed nothing after Q1 (#457 raised in Q1).
+- Scope: `scope.sh origin/main HEAD` printed `suite.shell=true`. Build: suite `shell` `build` is `true`, exit 0.
+- `bash tools/shellcheck.sh`: exit 0, no output. `bash scripts/containers.sh --check`: exit 0.
+- `bash tests/run.sh` (full): exit 1, `failed: pipefail-safe.test.sh review.test.sh system-path.test.sh`:
+  - `FAIL pipefail-safe codeo-command.test.sh:1889: ! grep -E '^docker exec ' "$cm_dir/calls" | grep -v ' fetch ' | grep -q -- ' -e '` and `codeo-command-update.test.sh:654: ! grep -v 'GH_TOKEN=unset |$' "$cm_dir/git-env" | grep -q .` — an early-exiting `grep -q` reader at the end of a pipe (this change's tests).
+  - `FAIL no_test_writes_a_system_directory_into_a_path: tests/gh-auth.test.sh:52: env -i PATH="$sc/bin:${gh_path:-/usr/bin:/bin}" …` — this change's test puts a system directory in a PATH.
+  - `FAIL: run_repo_context_fails_closed_when_a_header_file_cannot_be_removed — exit: want [15] got [127]` in `review.test.sh`: the identical failure occurs on `origin/main` (run in a scratch worktree), so it is not this change's and is not a finding.
 
 ## Outcome
 
@@ -62,3 +95,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-17 — Q1 raised (overlap with #457) · cost: codeo 1.2.0 · 1m · opus-5-5 160k in + 726k cached / 3k out · time: model 0m27s · tools 0m15s · network 0m01s · engineer 0m00s · idle 0m00s · wall 0m43s · on linux-x86_64
+- 2026-12-17 — round 1 checked, Q2 raised (findings F1-F9 in Notes) · cost: codeo 1.2.0 · 33m · opus-5-5 333k in + 5M cached / 42k out · sonnet-5-5 190k in + 3.3M cached / 12k out · time: model 2m07s · tools 27m43s · network 0m11s · engineer 3m11s · idle 0m00s · wall 33m12s · on linux-x86_64
