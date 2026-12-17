@@ -247,7 +247,12 @@ grep -qF 'print nothing when their key says off' "$clockdoc" && fail "docs/clock
 grep -qF '`clock.sh table` prints only when `clock.chat` is `step`' "$clockdoc" || fail "docs/clock.md: does not say table prints only when clock.chat is step"
 cfgline=$(grep -F 'An empty' "$clockdoc" || true)
 grep -qF 'the defaults' <<<"$cfgline" || fail "docs/clock.md: the settings section does not say an empty config is the defaults"
-grep -qF 'extra argument' "$root/changelog.d/463.md" || fail "changelog.d/463.md: does not note the extra-argument usage error"
+if [[ -f "$root/changelog.d/463.md" ]]; then
+    grep -qF 'extra argument' "$root/changelog.d/463.md" || fail "changelog.d/463.md: does not note the extra-argument usage error"
+else
+    # A release commit has assembled the fragment away; its bullet is in CHANGELOG.md.
+    grep -qF 'extra argument' "$root/CHANGELOG.md" || fail "neither changelog.d/463.md nor CHANGELOG.md notes the extra-argument usage error"
+fi
 
 if ((failures)); then
     echo "$failures case(s) failed"

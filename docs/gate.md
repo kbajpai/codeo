@@ -1,5 +1,7 @@
 # The local merge queue
 
+[README](../README.md)
+
 > **Status:** current. `codeo gate` is the optional local merge queue: this page is the authority on its settings, its exit codes, what it does on a pull request, and what it trusts.
 
 `codeo gate` turns one machine of yours, the gatekeeper, into a serialized merge queue. For one pull request at a time it makes a fresh trial merge with `origin/main`, runs the checks on it, optionally runs the tests on a Mac too and asks agy for a review, and then merges the pull request with a squash. It never pushes to `origin`; every GitHub write goes through `gh`.
@@ -70,7 +72,7 @@ Put the keys in `.codeo/config.json` under `gate` (the full table is in [Configu
 - `gate.macHost`, `gate.macMode` (`off`, `advisory`, `required`; the default is `required` when a Mac host is set and `off` otherwise), `gate.prReview` (`off`, `advisory`, `required`), `gate.queueLabel`.
 - `CODEO_GATE_MAC_HOST` overrides `gate.macHost` for one run.
 
-Check the setup with `codeo gate status`, which prints the effective settings, who holds the lock and what is queued, and with `/codeo:doctor`, whose `gate` row appears only for `local` mode.
+Check the setup with `codeo gate status`, which prints the effective settings, who holds the lock and what is queued, and with `/codeo:doctor`, whose `gate` row appears for `local` mode and prints as `fail` for any other invalid `gate.mode` value (any value but `github` or `local`).
 
 ## Running it
 
