@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. The branch already contains `origin/main`, the plan (`docs/plans/2026-12-17-clock-chat-comment-settings-463.md`) is committed, and nothing has been dispatched. `overlap.sh` found a new overlap with #457, raised as Q1; no task starts until it is answered.
+Round 1, resumed after Q1 (A). The branch already contains `origin/main`, the plan (`docs/plans/2026-12-17-clock-chat-comment-settings-463.md`) is committed, and nothing has been dispatched. `overlap.sh` found a new overlap with #457, raised as Q1; no task starts until it is answered.
 
 ## Questions
 
@@ -21,9 +21,11 @@ Round 1. The branch already contains `origin/main`, the plan (`docs/plans/2026-1
 - **C — re-scope.** Drop the registration from this plan. It breaks the issue's acceptance criterion that the keys are registered, and `/codeo:doctor` would report them as unknown, so it is not recommended.
 
 **Answer:**
+A — proceed and coordinate
 
 ## Notes
 
+- 2026-12-17 — Q1 was answered by the engineer in the conversation ("A — proceed and coordinate then /codeo:implement") and transcribed under its **Answer:**. Coordination with #457 (beside, not sequenced): the `clock.*` lines go at the end of `known_keys`, of `lib/config-keys.tsv` (after `ci.requiredChecks`), of the `lib/env.sh` header key list and of the "Models and checks" table. The footprint's `sequenced:` line lives in `plan.md`, which this skill does not edit; the record is this note.
 - 2026-12-17 — `sync-main.sh`: the branch already contains `origin/main`. `inflight.sh` for #457 and #455 as above; #455's overlap was answered at plan Q4 (A).
 
 ## Outcome
