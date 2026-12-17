@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1, answered. Q1-Q7 are answered (all recommended options, with Q5 extended to forward the two variables into container execs); the draft plan is written for review. The code read: the launcher (`codeo`: `cmd_home`, `cmd_shell`, `cmd_go`, `cmd_done`, `home_pick`, `home_exec`), `codeo-container.sh` (`bring_up`, `ready_container`, `cmd_shell`, `cmd_exec`), `devcontainer-start.sh`, `plugins.sh`, `role.sh`, the four home overlays and `docs/home-checkout.md`. The next step is the engineer's approval of the draft, then the footprint and hand-off to `/codeo:implement`.
+Round 1, answered; Q8-Q9 (overlap with #433) are open. Q1-Q7 are answered (all recommended options, with Q5 extended to forward the two variables into container execs); the draft plan is written for review. The code read: the launcher (`codeo`: `cmd_home`, `cmd_shell`, `cmd_go`, `cmd_done`, `home_pick`, `home_exec`), `codeo-container.sh` (`bring_up`, `ready_container`, `cmd_shell`, `cmd_exec`), `devcontainer-start.sh`, `plugins.sh`, `role.sh`, the four home overlays and `docs/home-checkout.md`. The plan is approved and written to `docs/plans/2026-12-17-home-checkout-auto-fast-forward-403.md`; the next step is the answers to Q8-Q9, then the hand-off to `/codeo:implement`.
 
 ## Questions
 
@@ -93,10 +93,35 @@ Round 1, answered. Q1-Q7 are answered (all recommended options, with Q5 extended
 **Answer:**
 (a). In `codeo-container.sh` before the start script, with `--no-plugins`; `devcontainer-start.sh` does not change.
 
+### Q8 — #433 also changes `docs/troubleshooting.md`: proceed alongside it, or wait?
+
+**Why it matters:** #433 (`fix/433-redact-generic-credential-forms-api`, assignee kbajpai, at `plan`, its plan written and waiting for `/codeo:implement`, container live) lists `docs/troubleshooting.md` in its footprint; so does this plan (Task 5 adds one row per `home: not synced:` reason). Two branches adding rows to the same page merge cleanly unless they touch the same lines, so a conflict, if any, is small and lands on whichever closes second.
+**Overlap:** `glob:docs/troubleshooting.md`.
+**Options:** proceed and coordinate (recommended: Task 5 appends a new section at the end of the page's existing structure, and `/codeo:implement` and `/codeo:qc` merge `main` each round) · sequence after #433 · re-scope (drop the troubleshooting rows; `docs/home-checkout.md` already carries the same table).
+
+**Answer:**
+
+### Q9 — #433 also changes `templates/containers.manifest`: proceed alongside it, or wait?
+
+**Why it matters:** #433 edits `codeo-track.sh`, so its stamp step rewrites `templates/containers.manifest`; this plan's Task 6 rewrites the same file (new revisions for `codeo`, `codeo-container.sh`, `codeo.1` and the new `home-sync.sh` line). The manifest is generated, so a textual conflict has one fix: take `main`'s side and run `bash scripts/containers.sh --stamp` again, but the revision numbers of the two branches must not collide on one file, and they do not (different managed files).
+**Overlap:** `glob:templates/containers.manifest` (`#433`, branch `fix/433-redact-generic-credential-forms-api`, kbajpai, step `plan`).
+**Options:** proceed and coordinate (recommended: the stamp runs last in Task 6, after merging `main`, so it regenerates the file) · sequence after #433 · re-scope (not possible: the new script needs a manifest line).
+
+**Answer:**
+
 ## Notes
 
 - My calls, stated so they can be corrected at the draft: one pull request; the script is bash 3.2 and BSD safe, wraps its body in a function so pulling a new copy of itself mid-run is harmless, always exits 0 (2 on a usage error), and acts only when `role.sh` answers `home`, so an issue checkout, a stray clone and a hosted session are never touched; a home folder off the base branch (`stale:?`) gets one notice and no pull; untracked files do not count as dirty, as the issue says; everything the sync prints from `codeo go` and `codeo done` goes to stderr, so `go`'s stdout stays its three lines.
 - Overlap: #421, #433, #451 and #452 are at `init` with no footprint and no changed files, so there is nothing to compare yet.
+
+### Footprint
+
+```
+files:      .devcontainer/scripts/home-sync.sh, .devcontainer/codeo, .devcontainer/codeo-container.sh, .devcontainer/codeo.1, .devcontainer/README.md, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, templates/containers/.codeo/overlays/init.md, templates/containers/.codeo/overlays/triage.md, templates/containers/.codeo/overlays/cleanup.md, templates/containers/.codeo/overlays/issue.md, .codeo/overlays/init.md, .codeo/overlays/triage.md, .codeo/overlays/wiki.md, .codeo/overlays/cleanup.md, .codeo/overlays/issue.md, tests/home-sync.test.sh, tests/home-sync-overlays.test.sh, tests/cmd-mode.test.sh, tests/codeo-command-go-done-serve.test.sh, docs/home-checkout.md, docs/troubleshooting.md, docs/plans/2026-12-17-home-checkout-auto-fast-forward-403.md, changelog.d/403.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
 
 ## Outcome
 
@@ -105,3 +130,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-17 — Q1-Q7 raised · cost: codeo 1.3.0 · 3m · fable-5-2 151k in + 1.2M cached / 16k out · time: model 2m49s · tools 0m08s · network 0m01s · engineer 0m00s · idle 0m00s · wall 2m58s · on linux-x86_64
+- 2026-12-17 — plan approved and written; Q8-Q9 raised (overlap with #433) · cost: codeo 1.3.0 · 30m · fable-5-2 157k in + 1.4M cached / 17k out · sonnet-5-5 179k in + 1.5M cached / 26k out · time: model 5m55s · tools 0m17s · network 0m06s · engineer 23m39s · idle 0m00s · wall 29m57s · on linux-x86_64
