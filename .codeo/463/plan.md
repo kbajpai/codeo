@@ -21,6 +21,7 @@ Round 1. The issue, `scripts/clock.sh`, `lib/clock.jq`, `docs/clock.md`, `docs/c
 - **C — per-model table only on GitHub.** The chat summary is the workflow total table alone; the per-model rows are in the issue comment. Shortest chat, but with `clock.comment: off` the per-model figures are shown nowhere unless someone runs `clock.sh run <N> --comment` by hand.
 
 **Answer:**
+Option A — plain **🪙 Tokens by model (<total>)** table in chat (clock.sh run --chat / plain run), collapsible <details> wrapper on GitHub (--comment).
 
 ### Q2 — Where does the decision to print or post live: in `clock.sh`, or in `/codeo:close`'s text?
 
@@ -31,6 +32,7 @@ Round 1. The issue, `scripts/clock.sh`, `lib/clock.jq`, `docs/clock.md`, `docs/c
 - **C — the skill reads `config.sh get .clock.chat` itself.** No new `clock.sh` surface; the defaults and the valid values are then restated in the skill, and nothing validates them at close.
 
 **Answer:**
+Option A — clock.sh owns the gating (run --chat and run --comment, both overridable with --force, plain run and --json ungated). In /codeo:close's one-liner, guard the post with if [[ -s "$BODY" ]]; then ... github.sh issue comment <N> "$BODY"; fi (before rm -f "$BODY") so a skipped post under clock.comment: "off" exits 0 cleanly rather than looking like a failure.
 
 ### Q3 — Does the posted record (`--json`, and the `<!-- codeo-clock {...} -->` line) carry the per-model figures?
 
@@ -40,17 +42,30 @@ Round 1. The issue, `scripts/clock.sh`, `lib/clock.jq`, `docs/clock.md`, `docs/c
 - **B — no, Markdown only.** The record keeps its present shape; the per-model sums are computed for the table and not kept.
 
 **Answer:**
+Option A — add models: [{model, input, cached, output, total}] (Claude models first, then agy; omitted when no tokens recorded) to --json and <!-- codeo-clock {...} -->, preserving full clock.sh compare compatibility. Notes look good — just make sure an invalid clock.* config error from clock.sh is still surfaced in chat, and check tests/readme.test.sh (known_keys) and docs/first-workflow.md for the footprint.
 
 ## Notes
 
-- 2026-12-17 — calls made without a question, each stated in the draft for review at the gate:
-  - `clock.sh` reads `clock.*` from `.codeo/config.json` under the git top level of the current directory. No repository or no config file means the defaults (`summary`, `summary`, `false`); a config that is not valid JSON, or a value outside the allowed set, is exit 1 with a `clock.sh:` line. The check runs for `table` and for the gated `run` modes, never for `snap` or `log`, so the Log line is always written.
-  - `table --force` overrides `clock.chat` only: the per-model table still follows `clock.stepTokens`.
-  - When `clock.chat` hides the step table, the `clock: unavailable — …` line is hidden with it; the Log line's ` · time: unavailable` still records the failure.
-  - `/codeo:close`'s question and overlap stops print the step table only under `step`; the workflow summary is printed only at the three ends.
-  - One pull request. A plan under `docs/plans/`, no separate reference doc: `docs/clock.md` and `docs/configuration.md` are the standing pages and each gets a documentation task. The changelog entry is `changelog.d/463.md`.
-- 2026-12-17 — footprint, as far as it is known before the draft: `scripts/clock.sh`, `lib/config-keys.tsv`, `lib/env.sh` (the key list in its header), `docs/clock.md`, `docs/configuration.md`, `docs/dossier.md`, `docs/handoff.md`, `skills/{init,plan,implement,qc,close}/SKILL.md`, `tests/clock.test.sh`, `tests/clock-skills.test.sh`, `tests/fixtures/clock/**`, `changelog.d/463.md`. Exclusive: `skill:init`, `skill:plan`, `skill:implement`, `skill:qc`, `skill:close`.
-- 2026-12-17 — `inflight.sh --except 463`: #455, #456 and #457 are each at `init`, waiting on their own plan questions, with `changed: none` and no footprint yet. There is nothing to compare, which is not the same as no overlap: `overlap.sh` runs at the hand-off, once this footprint is committed.
+- 2026-12-17 — Q1-Q3 were answered by the engineer in the conversation, not in this file; the skill transcribed their words verbatim under each **Answer:**.
+- 2026-12-17 — calls made without a question, each stated in the draft (`.codeo/463/plan-draft.md`) for review at the gate:
+  - `clock.sh` reads `clock.*` from `.codeo/config.json` under the git top level of the current directory (the directory itself when there is no repository). No file means the defaults (`summary`, `summary`, `false`); invalid JSON, a `clock` that is not an object or a value outside the allowed set is exit 1 with a `clock.sh:` line, before any output. The check covers all three keys wherever one is read (`table`, `run --chat`, `run --comment`), never `snap`, `log`, plain `run` or `--json`, so the Log line is always written.
+  - Failures stay visible (answer to the engineer's note on Q3): a skill prints `clock: unavailable — <line>` whenever `snap` or `table` exits non-zero, whatever `clock.chat` says, so an invalid `clock.*` value reaches the chat. This replaces the earlier idea of hiding that line under `off` and `summary`.
+  - `table --force` overrides `clock.chat` only; the per-model table still follows `clock.stepTokens`. `--force` never skips validation.
+  - The compact table is exactly four lines (heading, header row, separator, row) with no blank line; percentages and bars are dropped with the old table. This relies on the renderer accepting a table straight after a paragraph line (GitHub does); if the chat renderer does not, add the blank line.
+  - `/codeo:close` prints the step table (under `step`) and then the workflow summary at its three ends only; its other exits print the step table alone.
+  - One pull request, one plan under `docs/plans/`, no separate reference doc: `docs/clock.md` and `docs/configuration.md` are the standing pages and get their own tasks. The changelog entry is `changelog.d/463.md`.
+- 2026-12-17 — engineer's note on Q3, followed: `tests/readme.test.sh` (`known_keys`) and `docs/first-workflow.md` are in the footprint, as are `docs/handoff.md` and `lib/env.sh`. `docs/dossier.md` is not: the Log line format does not change.
+
+### Footprint
+
+```
+files:      scripts/clock.sh, lib/config-keys.tsv, lib/env.sh, skills/init/SKILL.md, skills/plan/SKILL.md, skills/implement/SKILL.md, skills/qc/SKILL.md, skills/close/SKILL.md, docs/clock.md, docs/configuration.md, docs/handoff.md, docs/first-workflow.md, tests/clock.test.sh, tests/clock-skills.test.sh, tests/readme.test.sh, tests/fixtures/clock/**, changelog.d/463.md, docs/plans/2026-12-17-clock-chat-comment-settings-463.md
+wiki:       none
+exclusive:  skill:init, skill:plan, skill:implement, skill:qc, skill:close
+sequenced:  none
+```
+
+- 2026-12-17 — `inflight.sh --except 463`: #455, #456 and #457 are each at `init` with `changed: none` and no footprint yet; nothing to compare. `overlap.sh` runs at the hand-off, once this footprint is committed.
 
 ## Outcome
 
