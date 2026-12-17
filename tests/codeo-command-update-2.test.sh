@@ -180,6 +180,28 @@ t_update_private_branch_mode_rejected_token_no_sums_is_silent() {
     ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "the token leaked"
 }
 
+# A rejected token whose public retry fails any way but a 404 (a 5xx, a timeout, another curl error) cannot be told
+# from a base branch that publishes no sums: the update is refused, never carried on unverified.
+t_update_private_branch_mode_rejected_token_failed_retry_refuses() {
+    local mode want before
+    for mode in status500 exit28 exit6; do
+        adopted_setup "$current-$mode"
+        echo 401 >"$cm_dir/api_status_SHA256SUMS"
+        case "$mode" in
+            status500) echo 500 >"$cm_dir/raw_status_SHA256SUMS" ;;
+            exit28) echo 28 >"$cm_dir/exit_SHA256SUMS" ;;
+            exit6) echo 6 >"$cm_dir/exit_SHA256SUMS" ;;
+        esac
+        before=$(update_snapshot)
+        GH_TOKEN=tok_secret123 cm_run update
+        want="could not fetch SHA256SUMS: HTTP 401 (check GH_TOKEN, GITHUB_TOKEN or gh auth login); nothing changed"
+        [[ "$cm_status" -eq 1 ]] || fail "$mode: exit $cm_status, want 1: $cm_err"
+        [[ "$cm_err" == *"$want"* ]] || fail "$mode: stderr: $cm_err"
+        [[ "$(update_snapshot)" == "$before" ]] || fail "$mode: installed files changed"
+        ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "$mode: the token leaked"
+    done
+}
+
 t_update_adopted_project_ignores_its_own_tags() {
     adopted_setup "$current"
     cm_repo="$cm_dir/tagged.git"
@@ -679,6 +701,7 @@ cases=(
     t_update_adopted_project_follows_its_base_branch
     t_update_private_branch_mode_no_sums_is_silent
     t_update_private_branch_mode_rejected_token_no_sums_is_silent
+    t_update_private_branch_mode_rejected_token_failed_retry_refuses
     t_update_adopted_project_ignores_its_own_tags
     t_update_adopted_project_version_flag_refused
     t_update_adopted_project_without_sums_is_silent

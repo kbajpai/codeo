@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 120
+# codeo-template: 121
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -156,6 +156,9 @@ src_url() {
 # are lost when fetch_src runs in a $( ) subshell.
 src_last_url=""
 src_last_code=""
+# src_retry_file: a file a caller sets before a $( ) so fetch_src_auth can leave the public retry's own outcome
+# ("<curl exit> <HTTP status>") where the caller can read it after the subshell; empty, nothing is written.
+src_retry_file=""
 
 # src_named <fallback>: the URL a failure message names for the last fetch_src. When the request went to the
 # Contents API (a token held, no CODEO_RAW_URL) that is the URL it asked for; otherwise <fallback> as it is.
@@ -192,6 +195,7 @@ fetch_src_auth() {
     src_last_code=$code
     if [[ "$code" == 401 || "$code" == 403 ]]; then
         rcode=$(fetch_curl "$@" -w '%{http_code}' "$(src_raw_url "$ref" "$path")" </dev/null) || rrc=$?
+        [[ -z "$src_retry_file" ]] || printf '%s %s\n' "$rrc" "$rcode" >"$src_retry_file"
         if [[ $rrc -eq 0 && "${rcode:-200}" == 200 ]]; then
             code=$rcode
             rc=0
@@ -2654,10 +2658,14 @@ upd_fetch_opt() {
 # 1 when the release publishes none (HTTP 404; any body is removed). Any other status, a timeout or any other
 # curl failure is a refusal: a sums file that cannot be told from a missing one must not turn verification off.
 upd_fetch_sums() {
-    local code rc=0 hint
+    local code rc=0 hint rrc rcode
     # Loaded here, in this shell, not inside the $( ) below, so the 404 check sees whether a token is held.
     [[ -n "${CODEO_RAW_URL:-}" ]] || gh_token_load || true
+    # The public retry of a rejected token reports its own outcome through this file, which survives the $( ).
+    src_retry_file=$upd_tmp/.sums-retry
+    rm -f "$src_retry_file"
     code=$(fetch_src "${upd_tag:-main}" SHA256SUMS -sSL -o "$upd_tmp/SHA256SUMS" -w '%{http_code}' 2>/dev/null) || rc=$?
+    src_retry_file=""
     # The $( ) above lost what fetch_src recorded: keep the status when it was a rejection, for the hint.
     src_last_code=""
     [[ "$code" != 401 && "$code" != 403 ]] || src_last_code=$code
@@ -2679,11 +2687,15 @@ upd_fetch_sums() {
             return 1
             ;;
         401 | 403)
-            # A rejected token whose public retry found nothing (the status kept is the first one) is the
+            # A rejected token whose public retry answered 404 (the status kept is the first one) is the
             # unauthenticated 404 of a base branch, which publishes no SHA256SUMS: branch mode goes on without.
+            # Any other outcome of the retry (a 5xx, a timeout, a curl error) is refused, as without a token.
             if [[ -n "$gh_tok" && -z "${CODEO_RAW_URL:-}" && "$(upd_mode)" == branch ]]; then
-                rm -f "$upd_tmp/SHA256SUMS"
-                return 1
+                read -r rrc rcode <"$upd_tmp/.sums-retry" 2>/dev/null || true
+                if [[ "${rrc:-}" == 0 && "${rcode:-}" == 404 ]]; then
+                    rm -f "$upd_tmp/SHA256SUMS" "$upd_tmp/.sums-retry"
+                    return 1
+                fi
             fi
             hint=$(src_hint)
             die "could not fetch SHA256SUMS${hint:-: HTTP $code}; nothing changed"
