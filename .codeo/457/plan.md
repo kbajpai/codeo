@@ -148,6 +148,15 @@ What the change touches, as read from the code (the subagent's report is not kep
 
 Out of scope and not filed: nothing found so far.
 
+### Footprint
+
+```
+files:      scripts/gate.sh, scripts/gate-mac.sh, scripts/doctor.sh, lib/config-keys.tsv, lib/env.sh, tests/gate.test.sh, tests/gate-mac.test.sh, tests/fixtures/gate-lib.sh, tests/doctor.test.sh, tests/readme.test.sh, tests/codeo-help.test.sh, tests/manpage.test.sh, tests/codeo-command.test.sh, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, docs/gate.md, docs/configuration.md, docs/skills.md, docs/troubleshooting.md, README.md, changelog.d/457.md, docs/plans/2026-12-17-codeo-gate-local-merge-queue-457.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #456 — the host command template, its man page and manifest, their rendered copies, .devcontainer/README.md, doctor.sh, troubleshooting.md, two test files (Q11); beside #455 — docs/configuration.md rows; review.sh pr is a contract only (Q12)
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
