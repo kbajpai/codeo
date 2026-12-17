@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 done: the code meets the criteria; documentation under `docs/` that the plan never named is now untrue. Routed back to `/codeo:plan`.
+Round 2 done: F1-F6 are fixed; `docs/skills-inventory.md:212` (F7) is stale and outside the footprint. Routed back to `/codeo:plan` for a round 3. Round 1 stands as written.
 
 ## Questions
 
@@ -65,5 +65,50 @@ The suite's red `review.test.sh` case is not a finding: it is outside this diff 
 
 **Verdict: back to `/codeo:plan`.**
 
+### Round 2 — 2026-12-17
+
+Graded base: f9532ee2e10b34de6b7c319687da61f07f1d9b47
+
+`sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main`, exit 0. Diff scope: 30 files, +1237 −205 (`git diff origin/main...HEAD --stat`). Under review: `implement.md` round 2 (`a099da8`..`68d7c95`) on top of round 1.
+
+#### Commands and output
+
+- `overlap.sh 463`: nothing, exit 0. `overlap.sh --outside 463`: nothing, exit 0 (the footprint now holds `docs/skills.md` and `docs/benchmark-issue.md`; the plan has a round 2, so a path would have blocked).
+- `scope.sh origin/main HEAD`: `suite.shell=true`; no `deploy=` line, no environment configured.
+- Build: suite `shell` has `build: "true"`; ran it, exit 0.
+- Test: `bash tests/run.sh` (the whole suite), exit 1, one failing file: `FAIL: run_repo_context_fails_closed_when_a_header_file_cannot_be_removed — exit: want [15] got [127]` in `review.test.sh`. It fails identically on a clean `origin/main` (checked in round 1), so it is not this change's. Every other file passed, `clock`, `clock-skills`, `pipefail-safe` and `inventory-pin` included.
+- `bash tools/shellcheck.sh`: exit 0.
+
+#### Acceptance criteria
+
+| # | Criterion | Settled by | Verdict |
+|---|---|---|---|
+| 1 | The three keys, defaults, registered in `lib/config-keys.tsv` and `docs/configuration.md`, invalid values fail with `clock.sh:` | `clock_settings` in `scripts/clock.sh`; `tests/clock.test.sh` invalid-settings loops; reviewer probes of malformed, mistyped, null and array values, `--force` never skipping validation | met |
+| 2 | `clock.sh table` compact 4-line table; `❓ Unmeasured` only when present; per-model tokens only with `stepTokens`; silent unless `step` or `--force`; recording untouched | `tests/clock.test.sh` table cases, fixtures `table-known.md`, `table-unmeasured.md`, new `clock_table_stepTokens_no_rows`; `log` ran with `clock.chat` set to an invalid value and still wrote the time part | met |
+| 3 | `run --comment` `<details>` per-model Tokens table, agy rows and agy-only lines, no All models on one model, omitted without tokens, `compare` intact | `tests/clock.test.sh` `run` cases and fixtures `run-ok.md`, `run-ok-details.md`; reviewer probe with a mixed Claude/agy/unclocked-agy dossier (total 105k, agy-only line counted, mixed line excluded) | met |
+| 4 | `/codeo:close` honours `clock.chat` and `clock.comment` | `skills/close/SKILL.md`: guarded post `if [[ -s "$BODY" ]]` and `run --chat` at the merged, stash and abandon ends; pins in `tests/clock-skills.test.sh`; gating in `clock.sh run --chat/--comment` | met |
+| 5 | Docs, skills and both clock tests updated; `bash tests/run.sh` and `bash tools/shellcheck.sh` pass | shellcheck exit 0; the named files are updated and `docs/skills.md` is now correct; the suite is red only on `review.test.sh` (fails on `origin/main` too); `docs/skills-inventory.md:212` still says close always posts the total (F7) | not met — the suite is not green, though its one failure is not this change's, and one stale page remains (F7) |
+
+#### Documentation check
+
+Round 1's findings F1-F6 are fixed and read true against the code: `docs/skills.md`, `docs/benchmark-issue.md`, `docs/clock.md` benchmark section, `docs/first-workflow.md`, the `clock.comment` row, the five skills' question stops, and the empty token list. `docs/handoff.md` was fixed in `68d7c95`. One page still describes the old behaviour: `docs/skills-inventory.md:212` (F7). The plan named neither `docs/skills-inventory.md` nor its pin `tests/fixtures/skills-inventory.rules.sha256` (rewritten by `bash tests/inventory.test.sh --update`).
+
+#### Review
+
+Independent code review by Claude (opus, `QC review:` dispatch), given the acceptance criteria and the diff only. No Critical issue; it found the code meeting every criterion under its probes and reported F7 as Important and F8-F10 as Minor.
+
+#### Findings
+
+- F1-F6 (blocking in round 1, F1 only) — fixed by `a099da8`, `1fb7d06`, `5396c99`, `68d7c95`.
+- **F7 — blocking — `/codeo:plan`'s.** `docs/skills-inventory.md:212` ([close-20]) says the workflow total is posted once, with `github.sh issue comment`, at each of close's three ends. Under `clock.comment: off` nothing is posted, and the rule says nothing about the chat summary (`run --chat`) that close now prints at each end unless `clock.chat` is `off`. The inventory is the rule index read against `SKILL.md`. The code does what the plan says; the plan never named the page. A fix rewords [close-20] and re-pins with `bash tests/inventory.test.sh --update`, which edits `docs/skills-inventory.md` and `tests/fixtures/skills-inventory.rules.sha256`. Both are outside the footprint, and after a plan round 2 an edit outside it fails `qc-verdict`, so only a new plan round can add them.
+- **F8 — non-blocking — `/codeo:implement`'s.** `docs/clock.md:60` (The settings) says `table`, `run --chat` and `run --comment` "print nothing when their key says off"; `table` also prints nothing under the default `summary`, which the settings table above and "The step tables" state correctly.
+- **F9 — non-blocking — `/codeo:implement`'s.** `clock.sh log` and `table` now die with a usage line on an extra argument, which they ignored before (`scripts/clock.sh` ~340-351, confirmed against the base revision). Nothing in the skills passes extras. The changelog entry does not mention it.
+- **F10 — non-blocking — `/codeo:implement`'s.** An empty or blank `.codeo/config.json` is treated as the defaults while other malformed files fail with "invalid JSON"; `docs/clock.md` does not say so.
+
+The suite's red `review.test.sh` case is not a finding: it is outside this diff and fails on the base.
+
+**Verdict: back to `/codeo:plan`.**
+
 ## Log
 - 2026-12-17 — round 1: back to /codeo:plan (F1 docs/skills.md) · cost: codeo 1.2.0 · 13m · opus-5-5 282k in + 3.9M cached / 18k out · sonnet-5-5 169k in + 952k cached / 5k out · time: model 4m32s · tools 8m12s · network 0m01s · engineer 0m00s · idle 0m00s · wall 12m45s · on linux-x86_64
+- 2026-12-17 — round 2: back to /codeo:plan (F7 docs/skills-inventory.md) · cost: codeo 1.2.0 · 27m · opus-5-5 429k in + 3.3M cached / 19k out · sonnet-5-5 38k in + 5.8M cached / 8k out · time: model 12m35s · tools 14m28s · network 0m00s · engineer 0m00s · idle 0m00s · wall 27m03s · on linux-x86_64
