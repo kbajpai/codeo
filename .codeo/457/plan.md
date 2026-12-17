@@ -1,0 +1,137 @@
+# Issue #457 — plan
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/457 |
+| Branch | `feat/457-add-codeo-gate-local-serialized` |
+| Updated | 2026-12-17 |
+
+## Where this stands
+
+Round 1. Explored the host command (`templates/containers/.devcontainer/codeo` and its rendered copy), `scripts/doctor.sh`, `lib/config-keys.tsv`, `scripts/qc-verdict.sh`, `scripts/review.sh`, `tests/run.sh`, `tests/mac-check.sh`, `tools/shellcheck.sh`, the inventory-style tests and the locking prior art. Ten things are open before a draft is worth writing, Q1-Q10 below; Q3 and Q4 are about trust and about which copy of each gate runs, and the issue's wording leaves both ambiguous. Nothing is drafted past them. #455 and #456 are in flight at `init` with no footprint and no changed files (their plan dossiers are at their own question stops), so `overlap.sh` has nothing to compare yet; it runs again at the hand-off.
+
+## Questions
+
+### Q1 — Is `codeo gate` a subcommand of the host command, or only `scripts/gate.sh`?
+
+**Why it matters:** the issue writes `codeo gate …` everywhere and names only `scripts/gate.sh` as a file. The host command is a separate artifact: its template (`templates/containers/.devcontainer/codeo`, 3543 lines) has its own dispatch, help text, man page and completions, and any edit to it needs `man-embed.sh`, `containers.sh --stamp` and `--force`, and touches `tests/codeo-help.test.sh`, `tests/manpage.test.sh` and one of the six `codeo-command*.test.sh` files. It is also the file #456 will edit heavily (`fetch_curl`, `upd_git`, `ensure_clone`), so it is where a merge conflict between the two issues would land. The host command is self-contained today and runs plugin scripts only through `home_exec` (inside the home container) or `upd_plugin_root`.
+**Options:**
+- **(a) A thin `cmd_gate` in the host command that finds the plugin root (`$CODEO_ROOT`, else `installed_plugins.json`, as `upd_plugin_root` does) and execs `bash <root>/scripts/gate.sh "$@"` on the host, in the current checkout (recommended).** All logic stays in `scripts/gate.sh`, testable with `tests/gate.test.sh` alone; the host-command part is one function, one dispatch line, a help entry, a man-page section and one test case. The criteria's `codeo gate run <PR#>` works as written.
+- **(b) `scripts/gate.sh` only now; document `bash scripts/gate.sh …`, and wire `codeo gate` in a follow-up issue.** Nothing under the container templates changes, so no conflict with #456, but the criteria's command name is not literally delivered.
+- **(c) As (a), but sequence this issue after #456 merges.** Same result as (a) without a conflict, at the cost of waiting.
+
+**Answer:**
+
+### Q2 — What does `gate.prReview` do while `review.sh run pr` (#455) is unmerged?
+
+**Why it matters:** `scripts/review.sh` accepts `qc plan issue triage wiki map tests` today; there is no `pr` point, and #455's own plan has Q1-Q4 open, so it will not be merged soon. The criteria's test list does not name the agy review, but the requirements section does (`gate.prReview` `off` | `advisory` | `required`, posting findings on the PR, blocking when `required` and a blocking finding exists).
+**Options:**
+- **(a) Build the gate side now against #455's contract, with default `off` (recommended).** The gate calls `review.sh manifest pr` / `run pr` only when `gate.prReview` is not `off`; until the point exists the call exits 2 and the gate reports `agy review unavailable: review.sh has no pr point` and, in `required`, fails the PR, in `advisory`, notes it and goes on. Tests use a stub `review.sh` that prints a findings document. #455's final argument shape (its Q1: self-staging `run pr [--base <ref>]` or explicit files) is isolated in one function.
+- **(b) Sequence this issue after #455.** The real call is then tested end to end, but the whole of #457 waits on #455's four open questions.
+- **(c) Leave `gate.prReview` out of this issue** and file a follow-up through `/codeo:issue`. Smaller; drops requirement 3 from here.
+
+**Answer:**
+
+### Q3 — Whose pull requests may the gate run, given that validating one executes its code on the gatekeeper?
+
+**Why it matters:** `bash tests/run.sh`, `tools/shellcheck.sh` and `scripts/containers.sh --check` run from the trial merge, so a pull request can change what they do: its tests execute on the Linux server and, over SSH, on the Mac. The issue's tamper-resistance paragraph covers only `qc-verdict.sh`. On a private personal repository the only authors are the owner and collaborators, but `gh pr merge` authority sits on the same machine, and a public repository, or a collaborator's compromised token, makes this an arbitrary-code path onto LAN hardware.
+**Options:**
+- **(a) Refuse a pull request that comes from a fork (`headRepositoryOwner` differs from the base repository's) or whose author lacks write/maintain/admin permission, with exit 2 and one `codeo gate:` line; document that the gate runs the PR's own test code and is meant for repositories whose writers are trusted (recommended).** Two `gh` reads, no new key.
+- **(b) The same, plus an allow-list key `gate.trustedAuthors`.** More control; a new key, docs row and doctor line.
+- **(c) No check; document the risk only.** Smallest; leaves the hole to the engineer.
+
+**Answer:**
+
+### Q4 — Which copy of each gate runs, and against what?
+
+**Why it matters:** the issue says "run trusted gates from the `origin/main` copy (never from the PR's modified copy)" and then lists four commands, but `tests/run.sh`, `tools/shellcheck.sh` and `containers.sh --check` judge the *content* of the trial merge, so they necessarily run in the merged tree (otherwise a PR's new tests would never run). Only `qc-verdict.sh` has a trust boundary like `pull_request_target`: it must be `origin/main`'s copy run against the trial merge's commits. The plan has to say this exactly, since "trusted" is what a reviewer will hold it to.
+**Options:**
+- **(a) Two worktrees under a gate state directory in the repository's git common directory (`<git-common-dir>/codeo/gate/`): `main-<sha>` (detached `origin/main`) and `trial-<PR>` (the trial merge). `qc-verdict.sh` runs from `main-<sha>` as `bash scripts/qc-verdict.sh origin/main <H>` with `CODEO_PROJECT_ROOT` set to the trial worktree's repository; the other three run from `trial-<PR>` (recommended).** Uses the current checkout's object store, no extra clone, both worktrees removed on every exit path.
+- **(b) A dedicated clone owned by the gate (`~/.codeo-gate/<owner>-<repo>`), created on first use with `gh repo clone`.** Isolated from the engineer's working checkout, one more thing to keep fresh and to authenticate.
+- **(c) Run all four from `origin/main`'s copy against the trial merge's tree.** Reads the criteria literally, but `tests/run.sh` would then test main's tests, so a PR's own tests would never run; I do not recommend it.
+
+**Answer:**
+
+### Q5 — Which lock serializes concurrent runs?
+
+**Why it matters:** the criteria need "concurrent invocations serialize cleanly via lock without corrupting worktrees". The issue says `flock`. In this repository `flock` is a stated host requirement of the host command only (`brew install flock` on macOS), `session-title.sh` degrades without it, and `codeo-serve.sh` has a portable `mkdir` lock with pid and stale takeover. The gate is Linux-primary (the Mac is a worker only), and `tests/gnu-free.test.sh` does not ban `flock`.
+**Options:**
+- **(a) `flock` on `<state>/gate.lock`, non-blocking by default (`flock -n`: a second `run` or `next` prints `codeo gate: busy: PR #<M> by pid <p>` and exits 75), `watch` waits; `gate.sh` exits 2 with a clear line when `flock` is missing (recommended).** Kernel-released on crash, so no stale-lock code; the lock file also carries `pid`, PR and start time for `status`.
+- **(b) `mkdir` lock with pid and stale takeover, copied from `codeo-serve.sh`.** Portable to a macOS gatekeeper, about 40 lines more to write and test.
+- **(c) `flock` when available, `mkdir` otherwise.** Both code paths and both tests; I would not pay for it while the gatekeeper is Linux.
+
+**Answer:**
+
+### Q6 — How does the Mac worker get the trial merge without GitHub credentials?
+
+**Why it matters:** the worker is stateless, with "no daemon, no GitHub credentials, no merge authority", and runs `tests/mac-check.sh` in a temporary detached worktree. The trial-merge commit exists only on the gatekeeper, and `mac-check.sh` runs real tests that want a git repository (`tests/run.sh`, tests using the checkout's `git ls-files`). The Mac also needs a bash of 4.3 or later on PATH, which a non-interactive SSH session on macOS usually lacks (Homebrew's bash is not on the default PATH).
+**Options:**
+- **(a) `git bundle create - <base>..<trial>` streamed over `ssh <macHost> 'bash -s'`, which makes `mktemp -d`, `git clone` from the bundle on stdin, checks out the commit detached, runs `bash tests/mac-check.sh`, and removes the directory in an `EXIT` trap (recommended).** One SSH session, nothing persists, no credentials and no inbound access to the Linux box. The remote script is a small file in the repository (`scripts/gate-mac.sh`, piped on stdin) so the command in the plan stays neutral.
+- **(b) `git archive` of the trial tree piped to `tar -x` on the Mac.** Smaller, but there is no `.git`, so tests that need one fail.
+- **(c) The Mac fetches from the gatekeeper over SSH (`git fetch ssh://…`).** Needs the Mac to reach the Linux box and hold a key for it.
+
+For the PATH problem, my call is a key `gate.macPath` is not added; the remote script prepends `/opt/homebrew/bin:/usr/local/bin` itself and fails with `bash 4.3 or later not found on <macHost>` otherwise. Say if you would rather have a key.
+
+**Answer:**
+
+### Q7 — Which config keys does the gate add, and what does `gate.mode` change for the gate itself?
+
+**Why it matters:** the issue names `gate.mode`, `gate.macHost`, `gate.macMode`, `gate.prReview` and a queue label with a default but no key for it. Each key costs a row in `lib/config-keys.tsv`, a bullet in the `lib/env.sh` header, a row in `docs/configuration.md` and an entry in `tests/readme.test.sh`'s `known_keys`; each new `CODEO_*` variable needs documenting (`tests/env-docs.test.sh`). The issue also says `gate.macHost` may come from "`.codeo/config.json` or env var".
+**Options:**
+- **(a) Five keys: `gate.mode` (`github` default | `local`), `gate.macHost`, `gate.macMode` (`required` | `advisory` | `off`; default `off` when no host is set, `required` when one is), `gate.prReview` (default `off`), `gate.queueLabel` (default `ready-to-merge`). One env override, `CODEO_GATE_MAC_HOST`, for the host (recommended).** `gate.mode` gates behaviour: `run <PR#> --dry-run` and `status` work in any mode, while a merging `run`, `next` and `watch` refuse unless it is `local` (exit 2, `codeo gate: gate.mode is "github"; set it to "local" to let this machine merge`), so a project on GitHub-hosted CI cannot be merged by accident.
+- **(b) As (a), but `gate.mode` only affects doctor; every subcommand works in either mode.** Fewer refusals; nothing stops a merge by a gate on a project that still relies on rulesets.
+- **(c) Four keys (no `gate.queueLabel`; the label is fixed).** Smaller; the issue says "default", which implies it can be changed.
+
+**Answer:**
+
+### Q8 — What does doctor do under `gate.mode: "local"`?
+
+**Why it matters:** doctor has no "private repository without Pro" path: an unreadable rulesets API makes `ruleset`, `ruleset-base`, `ruleset-review`, `ruleset-bypass`, `ruleset-branches` and `ruleset-claims` fail, and `ruleset-tags` too when `plugin.repo` names this repository. The fetch phase starts those `gh api` reads in the background before any check runs. Several tests pin the row count (twenty-one) and order, and `docs/skills.md` and `docs/troubleshooting.md` describe each row.
+**Options:**
+- **(a) With `gate.mode: "local"`, the fetch phase does not start the rulesets reads, the seven `ruleset*` rows print `ok ruleset: not checked, gate.mode is local` (modelled on `tags_unjudged`), and one new conditional row `gate` is printed only when `gate.mode` is set: `git`, `jq`, `gh`, `flock` and `ssh` (when `gate.macMode` is not `off`) exist; with a Mac configured, `ssh -o BatchMode=yes -o ConnectTimeout=5 <macHost> true` answers (an unreachable Mac is `fail` when `required`, `unverified` when `advisory`) (recommended).** The row is conditional, so the fixed count and order in the existing tests stay as they are; `docs/skills.md` and `docs/troubleshooting.md` each get a paragraph.
+- **(b) As (a), but without the SSH probe;** doctor then never touches the network for this, and an unreachable Mac shows up at the first `gate run`.
+- **(c) Skip only the failing rows when the read fails, whatever `gate.mode` says.** Quietest; hides a real missing ruleset on a project that is not in local mode.
+
+**Answer:**
+
+### Q9 — What happens when the run is not a plain pass or fail: head moved, `main` moved, infrastructure down, lock busy?
+
+**Why it matters:** the criteria fix three outcomes (green merges; a gate failure or conflict removes the label, comments, leaves `main` alone, exits non-zero; a moved head refuses to merge) but leave the rest open, and the label decides whether a watcher hot-loops. One gap not in the issue: `--match-head-commit` protects the PR's head, not `main`: if someone merges directly while the gate validates, GitHub squashes onto a `main` the gate never tested.
+**Options:**
+- **(a) A distinct exit code per cause (recommended):** `0` merged, or dry-run green · `1` a gate failed or the merge conflicted (label removed, failure summary commented) · `2` usage or setting, or an untrusted PR (Q3) · `3` the PR head moved, **or `origin/main` moved before the merge** (nothing merged, label kept, one comment, the next `next` revalidates) · `4` infrastructure (a required Mac unreachable, `gh` or the network down; label kept, no comment, since the PR did nothing wrong) · `75` lock busy (Q5). Before merging, the gate re-fetches `origin/main` and compares it with the base it tested.
+- **(b) As (a), but infrastructure failures also remove the label and comment.** Simplest rule, one outcome per failure; punishes the PR for a Mac that was asleep.
+- **(c) Only `0` and `1`:** every non-merge exits 1 and removes the label. Smallest, but a moved head costs the author a re-label.
+
+**Answer:**
+
+### Q10 — What is `watch`, and does this issue ship a systemd unit?
+
+**Why it matters:** the issue calls `watch` "or systemd-timer-friendly single-shot `next` loop", and out-of-scope says "CLI plus an optional systemd unit/timer is sufficient". Shipped unit files would be new managed files with their own tests and docs (and `templates/` entries would enter the container manifest).
+**Options:**
+- **(a) `watch` loops `next` with `--interval <s>` (default 60) until interrupted, and `--once` makes it a single `next` (the same as `next`); no unit files shipped, and a documented `codeo-gate.service` / `.timer` snippet in the docs page (recommended).** Nothing in `templates/` changes.
+- **(b) `watch` is exactly `next` in a loop and nothing more,** with a fixed interval and no `--once`. Fewer options.
+- **(c) Ship the unit and timer under `examples/systemd/`.** Convenient; two more files to keep in step with the command, outside the criteria.
+
+**Answer:**
+
+## Notes
+
+What the change touches, as read from the code (the subagent's report is not kept):
+
+- New: `scripts/gate.sh` (mode 755), `scripts/gate-mac.sh` if Q6 is (a), `tests/gate.test.sh`, `docs/gate.md`, `changelog.d/457.md`. A `docs/gate.md` page needs adding to the page list at `tests/readme.test.sh:96` and a link from the README's Documentation section.
+- Config and doctor: `lib/config-keys.tsv`, the key list in `lib/env.sh`'s header, `docs/configuration.md` (table rows; `tests/review-docs.test.sh` greps line 34 of that file, so rows are added after it), `tests/readme.test.sh` `known_keys`, `scripts/doctor.sh` and `tests/doctor.test.sh` (cases listed in its closing `for` loop), `docs/skills.md` (`## doctor`), `docs/troubleshooting.md`.
+- Host command (Q1 (a) or (c)): the template `codeo` and `codeo.1`, `bash tools/man-embed.sh`, `bash scripts/containers.sh --stamp` then `--force`, `tests/codeo-help.test.sh`, `tests/manpage.test.sh`, `tests/codeo-command.test.sh` (and its `cases=( … )` array), `.devcontainer/README.md`.
+- Test constraints found: no system directory in a test's PATH (`tests/system-path.test.sh`; `ssh` is not hidden by `system_mirror`, so the SSH stub goes first on PATH); `grep -q <<<` rather than `producer | grep -q` (`tests/pipefail-safe.test.sh`); a test that runs real git sets `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM`, `XDG_CONFIG_HOME`; any `CODEO_*` read needs documenting or a row in `tests/env-allow.tsv`. The `gnu-free` suite is opt-in; my call is to leave `gate.sh` out of it (the gatekeeper is Linux) and keep it free of `sed -i`, `date -d` and bare `sha256sum` anyway.
+- Calls I made myself; say so at the approval gate if any is wrong: the gate acts on committed work only; the proof comment names the PR head SHA, the `origin/main` base SHA, wall time and one line per gate; the failure comment carries the last 40 lines of the failing gate's output; the temporary worktrees are removed by an `EXIT` trap on every path, including a signal; the gate never edits `.github/workflows/*` (out of scope, per the issue).
+- Exclusive resource: the plan's files fall under `skills/**` or `tests/*-skill.test.sh` only if it touches a skill; as it stands it touches none, so `exclusive:` will be `none`.
+- Possible overlap, to be confirmed at the hand-off once #456 has a footprint: `templates/containers/.devcontainer/codeo`, `.devcontainer/codeo`, `templates/containers.manifest` (Q1), and `docs/configuration.md`, `docs/skills.md`, `docs/troubleshooting.md` and `lib/config-keys.tsv` with #455 and #456.
+
+Out of scope and not filed: nothing found so far.
+
+## Outcome
+
+_Pending — written at the hand-off._
+
+## Log
+
+- 2026-12-17 — Q1-Q10 raised · cost: codeo 1.2.0 · 5m · fable-5-2 74k in + 392k cached / 4k out · sonnet-5-5 278k in + 4M cached / 35k out · time: model 5m03s · tools 0m03s · network 0m07s · engineer 0m00s · idle 0m00s · wall 5m13s · on linux-x86_64
