@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2, after the send-back from `qc.md` round 1. Q5 is answered (A). The amended footprint is committed under `## Notes`; the round 2 tasks are drafted in `.codeo/463/plan-draft.md` and wait for the engineer's approval, so no round 2 outcome is written yet. Round 1 (Q1-Q4 answered, plan built) stands as written.
+Done. Round 2 planned (Q5 answered A); the plan has Tasks 8-11 appended and the `skill:*` leases are held. Next: `/codeo:implement`. Round 1 stands as written.
 
 ## Questions
 
@@ -85,15 +85,6 @@ Q5 – A (proceed and coordinate)
 
 - 2026-12-17 — round 2 (send-back from qc.md round 1): the round 1 footprint block was removed from `## Outcome` and replaced by the draft below, which adds `docs/skills.md` and `docs/benchmark-issue.md`. `overlap.sh --outside 463` printed nothing.
 
-### Footprint
-
-```
-files:      scripts/clock.sh, lib/config-keys.tsv, lib/env.sh, skills/init/SKILL.md, skills/plan/SKILL.md, skills/implement/SKILL.md, skills/qc/SKILL.md, skills/close/SKILL.md, docs/clock.md, docs/configuration.md, docs/handoff.md, docs/first-workflow.md, docs/skills.md, docs/benchmark-issue.md, tests/clock.test.sh, tests/clock-skills.test.sh, tests/readme.test.sh, tests/fixtures/clock/**, changelog.d/463.md, docs/plans/2026-12-17-clock-chat-comment-settings-463.md
-wiki:       none
-exclusive:  skill:init, skill:plan, skill:implement, skill:qc, skill:close
-sequenced:  beside #455 — docs/configuration.md; the clock.* rows go after the ci.requiredChecks row (Q4); beside #457 — docs/skills.md; only the clock clause in five Writes bullets is reworded (Q5)
-```
-
 ## Outcome
 
 **Plan:** `docs/plans/2026-12-17-clock-chat-comment-settings-463.md` (saved; committed at the engineer's request). **Shape:** a plan under `docs/plans/`, no separate reference doc; `docs/clock.md` and `docs/configuration.md` are the standing pages and get their own tasks. Seven tasks: register the keys; `clock.sh table` settings, gating and the compact table; `clock.sh run` per-model tokens, `--chat`, `--force`, gated comment; the five skills; documentation; changelog; whole-suite proof.
@@ -103,6 +94,27 @@ sequenced:  beside #455 — docs/configuration.md; the clock.* rows go after the
 **Rejected.** `<details>` in chat; a `setting` verb or `config.sh get` in the skills; Markdown-only token figures; sequencing after #455; dropping the `docs/configuration.md` task.
 
 **Documentation the plan changes.** `docs/clock.md`, `docs/configuration.md`, `docs/handoff.md`, `docs/first-workflow.md`. No wiki module. No intake question was resolved here; no `/codeo:issue` filed; the `engineering` skills were not used (no new component or technology choice).
+
+### Round 2
+2026-12-17
+(send-back from qc.md round 1)
+
+**Plan:** `docs/plans/2026-12-17-clock-chat-comment-settings-463.md`, with a new "Round 2" section (Tasks 8-11) appended; Tasks 1-7 are unchanged and built. The plan file stays unstaged for the engineer's review.
+
+**Decisions.** Q5 A: proceed beside #457 on `docs/skills.md`, rewording only the clock clause in five Writes bullets. F1 (blocking, the plan's: `docs/skills.md` was never named) is Task 8; F2-F5 (stale or incomplete wording in the benchmark recipe, `docs/clock.md`, `docs/first-workflow.md`, the `clock.comment` row, the skills' question-stop sentences) are Task 9; F6 (an empty token list printed a bare table header) is Task 10; Task 11 is the whole-suite proof.
+
+**Rejected.** Sequencing after #457 (it is still planning); leaving `docs/skills.md` out with a follow-up issue (the page would stay untrue under the defaults and F1 would stand).
+
+**Documentation the plan changes.** `docs/skills.md` and `docs/benchmark-issue.md` (new this round), `docs/clock.md`, `docs/first-workflow.md`, `docs/configuration.md`. No wiki module.
+
+### Footprint
+
+```
+files:      scripts/clock.sh, lib/config-keys.tsv, lib/env.sh, skills/init/SKILL.md, skills/plan/SKILL.md, skills/implement/SKILL.md, skills/qc/SKILL.md, skills/close/SKILL.md, docs/clock.md, docs/configuration.md, docs/handoff.md, docs/first-workflow.md, docs/skills.md, docs/benchmark-issue.md, tests/clock.test.sh, tests/clock-skills.test.sh, tests/readme.test.sh, tests/fixtures/clock/**, changelog.d/463.md, docs/plans/2026-12-17-clock-chat-comment-settings-463.md
+wiki:       none
+exclusive:  skill:init, skill:plan, skill:implement, skill:qc, skill:close
+sequenced:  beside #455 — docs/configuration.md; the clock.* rows go after the ci.requiredChecks row (Q4); beside #457 — docs/skills.md; only the clock clause in five Writes bullets is reworded (Q5)
+```
 
 ## Log
 
