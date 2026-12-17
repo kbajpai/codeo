@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Explored `scripts/review.sh`, `lib/agy-runs.sh`, `lib/review/`, `docs/review-engine.md` and `tests/review*.test.sh`. The change is understood (Notes has what it touches and the calls I made myself). Four questions decide the command's shape and are open: Q1-Q4. Nothing is drafted until they are answered. #456 and #457 are in flight at `init` with no footprint and no changed files, so there is nothing to compare yet; `overlap.sh` runs again at the hand-off.
+Q1-Q4 are answered (all four recommended options, with the engineer's additions). The plan is drafted as `.codeo/455/plan-draft.md` (not committed) and waits for the engineer's approval; the file under `docs/plans/` is written only after it. The footprint is checked against #456 and #457 (both at `init`, no footprint, no changed files) once the plan is approved.
 
 ## Questions
 
@@ -21,6 +21,7 @@ Explored `scripts/review.sh`, `lib/agy-runs.sh`, `lib/review/`, `docs/review-eng
 - **(c) Explicit files only.** `run pr diff.patch files.txt`, the caller runs `git diff`. No parser change, but the bare call in the criterion fails with a usage error, and the size cap (Q2) and the empty-diff rule (Q3) move to every caller.
 
 **Answer:**
+Option (a) (the engineer, in the conversation, 2026-12-17): self-staging with optional `--base <ref>` and optional extra files. `diffstat.txt` is reserved beside `diff.patch` and `files.txt` as a duplicate-name refusal (always, not only when cut); `git diff` runs with `--no-ext-diff`; `plansDir` is read from config (default `docs/plans`) for the exclusion pathspec beside `.codeo`.
 
 ### Q2 — What is the size cap on the diff, and what happens above it?
 
@@ -34,6 +35,7 @@ Explored `scripts/review.sh`, `lib/agy-runs.sh`, `lib/review/`, `docs/review-eng
 A different number is welcome with any option; 400000 bytes is roughly 100k tokens of diff, and the largest recent pull request here (#449) was well under it.
 
 **Answer:**
+Option (a) (the engineer, in the conversation, 2026-12-17): fixed 400000-byte cap, `diffstat.txt` above it, `CODEO_REVIEW_PR_DIFF_MAX` as a test seam, no config key. The `[cut: N more bytes]` trailer starts on its own line in case the cut lands mid-line, and the manifest total counts the actual staged bytes.
 
 ### Q3 — What does `pr` do when the diff is empty?
 
@@ -44,6 +46,7 @@ A different number is welcome with any option; 400000 bytes is roughly 100k toke
 - **(c) A new exit code** (16, `nothing to review`). Unambiguous for a gate; adds a seventh cause to the exit table, the docs and troubleshooting.
 
 **Answer:**
+Option (a) (the engineer, in the conversation, 2026-12-17): exit 0, empty findings JSON, no agy call, nothing written to `agy-runs.jsonl`. The input guard runs on any extra files before the empty-diff short-circuit, so a refused input still exits 15.
 
 ### Q4 — Does any skill call `pr` in this issue?
 
@@ -53,6 +56,7 @@ A different number is welcome with any option; 400000 bytes is roughly 100k toke
 - **(b) Add an optional step to `/codeo:close`,** on the words `agy pr`, before the pull request is opened: manifest, explicit yes, run in the background, findings shown and recorded in `close.md`. A real feature of its own; I would file it with `/codeo:issue` and keep it out of this plan.
 
 **Answer:**
+Option (a) (the engineer, in the conversation, 2026-12-17): no skill calls `pr` in this issue; on-demand use is documented in `docs/review-engine.md`, and skill integration, if wanted, is separate from #455 and #457. The Notes calls are accepted.
 
 ## Notes
 
@@ -82,3 +86,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-16 — Q1-Q4 raised · cost: codeo 1.2.0 · 2m · fable-5-2 133k in + 632k cached / 10k out · time: model 1m42s · tools 0m08s · network 0m01s · engineer 0m00s · idle 0m00s · wall 1m51s · on linux-x86_64
+- 2026-12-17 — Q1-Q4 answered; plan drafted, awaiting approval · cost: codeo 1.2.0 · 24m · fable-5-2 138k in + 785k cached / 11k out · sonnet-5-5 164k in + 1M cached / 20k out · time: model 4m10s · tools 0m12s · network 0m04s · engineer 19m08s · idle 0m00s · wall 23m34s · on linux-x86_64
