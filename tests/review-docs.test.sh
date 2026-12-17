@@ -6,6 +6,7 @@
 #   manifest         docs/review-engine.md describes the manifest step, and its Limits section holds the same-user limit
 #   handoff          docs/handoff.md says the agy review is not a subagent
 #   roles            the map and spec-test roles are documented in review-engine.md, skills.md and dossier.md
+#   pr               the pr review point is documented in review-engine.md (section, Contents row, commands, inputs, consent) and in the repoContext row of configuration.md
 #   paths            review-engine.md says the prompt names the input paths and repo-files.txt lists the copy; troubleshooting.md names the denied shell command
 #   diagnostics      review-engine.md and troubleshooting.md document the exit-14 line, its log and the auto-denied tool
 #
@@ -223,6 +224,22 @@ roles() {
     grep -qF '## Context map' docs/dossier.md || fail roles "docs/dossier.md does not name the optional ## Context map section of init.md"
 }
 
+pr() {
+    local section want
+    grep -qxF '## The PR review' "$page" || { fail pr "$page has no heading '## The PR review'"; return; }
+    grep -qF '[The PR review](#the-pr-review)' "$page" || fail pr "$page has no Contents row for The PR review"
+    section=$(awk '/^## The PR review/{f=1;next}/^## /{f=0}f' "$page")
+    for want in 'review.sh manifest pr' 'review.sh run pr' '--base' 'diffstat.txt' 'CODEO_REVIEW_PR_DIFF_MAX' 'no skill calls' "the engineer's consent" 'flowchart'; do
+        grep -qF -- "$want" <<< "$section" || fail pr "the PR review section does not name [$want]"
+    done
+    grep -qF 'not a configuration key' <<< "$section" || fail pr "the PR review section does not say CODEO_REVIEW_PR_DIFF_MAX is not a configuration key"
+    grep -qF '`pr`' <<< "$(awk '/^## What agy receives/{f=1;next}/^## /{f=0}f' "$page")" || fail pr "the What agy receives section has no pr row"
+    grep -qF '(cut from N)' <<< "$(awk '/^## The manifest/{f=1;next}/^## /{f=0}f' "$page")" || fail pr "the manifest section does not show the (cut from N) suffix"
+    grep -qF '`pr`' <<< "$(awk '/^## Privacy/{f=1;next}/^## /{f=0}f' "$page")" || fail pr "the Privacy section does not name pr"
+    grep -qF '`pr`' <<< "$(awk '/^## What is recorded of a run/{f=1;next}/^## /{f=0}f' "$page")" || fail pr "the record section does not name pr"
+    grep -qF '`pr`' <<< "$(grep -F 'review.agy.repoContext' docs/configuration.md)" || fail pr "docs/configuration.md repoContext row does not mention pr"
+}
+
 paths() {
     local section
     section=$(awk '/^## What agy receives/{f=1;next}/^## /{f=0}f' "$page")
@@ -251,7 +268,7 @@ diagnostics() {
     done
 }
 
-for c in headings links troubleshooting limits manifest entries handoff privacy plan_mode boundary_findings limits_match_boundary_findings roles paths diagnostics; do "$c"; done
+for c in headings links troubleshooting limits manifest entries handoff privacy plan_mode boundary_findings limits_match_boundary_findings roles pr paths diagnostics; do "$c"; done
 
 [[ $failed -eq 0 ]] || exit 1
 echo "all cases passed"

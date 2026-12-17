@@ -1,10 +1,10 @@
 # The second reviewer
 
-agy, the Antigravity CLI, as an optional second reviewer beside Claude at four review points, with two further roles on the engineer's words: a context map at `/codeo:init` and blind spec tests at `/codeo:implement`.
+agy, the Antigravity CLI, as an optional second reviewer beside Claude at four review points, with two further roles on the engineer's words: a context map at `/codeo:init` and blind spec tests at `/codeo:implement`, and, on demand, a cross-cutting review of the whole branch.
 
 [README](../README.md)
 
-> **Status:** current. It describes `scripts/review.sh` and the skills and scripts that call it. agy reviews at four points and has two further roles, each asked for by name ([Roles beyond review](#roles-beyond-review)); running whole skills on agy is not built (see [Deferred work](#deferred-work)). No read-only boundary around agy is built either; the recorded boundary findings are under [Limits](#limits). The `wiki` point, called by `/codeo:wiki` and step 13a of `/codeo:close`, asks agy for pages and not for findings ([the generated user wiki](wiki.md)).
+> **Status:** current. It describes `scripts/review.sh` and the skills and scripts that call it. agy reviews at four points, has two further roles, each asked for by name ([Roles beyond review](#roles-beyond-review)), and, when the engineer runs `review.sh` themselves, reviews the whole branch's pull-request diff against the committed tree (`pr`, [The PR review](#the-pr-review)); running whole skills on agy is not built (see [Deferred work](#deferred-work)). No read-only boundary around agy is built either; the recorded boundary findings are under [Limits](#limits). The `wiki` point, called by `/codeo:wiki` and step 13a of `/codeo:close`, asks agy for pages and not for findings ([the generated user wiki](wiki.md)).
 
 ## Contents
 
@@ -13,6 +13,7 @@ agy, the Antigravity CLI, as an optional second reviewer beside Claude at four r
 | [The flow](#the-flow) | One review, from the engineer's words to the findings |
 | [The cue](#the-cue) | The words that turn agy on, and what they mean at each skill |
 | [Roles beyond review](#roles-beyond-review) | The map at `init` and the spec tests at `implement`: cue, input, answer, where it goes |
+| [The PR review](#the-pr-review) | The cross-cutting review of `<base>...HEAD`: the two commands, the inputs, the empty-diff answer, and why no skill calls it |
 | [What agy receives](#what-agy-receives) | The input at each review point, and what agy never does |
 | [The scratch directory and repoContext](#the-scratch-directory-and-repocontext) | Where agy runs, and the opt-in copy of the committed tree |
 | [The manifest](#the-manifest) | The list of files and byte counts, printed by `review.sh manifest` before the engineer is asked and again by `run` |
@@ -78,7 +79,7 @@ Two further roles use the same engine, `scripts/review.sh`, the same manifest an
 
 An answer over a limit is unusable output (exit 14).
 
-A third role, release-note drafts, is not built: the decision is on the issue, and no cue starts it.
+A third role, release-note drafts, is not built: the decision is on the issue, and no cue starts it. A cross-cutting review of the whole branch is a separate, on-demand point: [The PR review](#the-pr-review).
 
 ```mermaid
 sequenceDiagram
@@ -115,6 +116,39 @@ sequenceDiagram
 
 **Failure.** Either role can end in one of the six named causes in [When agy does not run](#when-agy-does-not-run), and none of them fails the skill. The skill goes on, and records `agy map not run: <cause>` or `agy tests not run: <cause>` under `## Notes`; a *no* to the send is recorded as `agy map declined by the engineer` or `agy tests declined by the engineer`.
 
+## The PR review
+
+`pr` is the one review point no skill calls. It reviews the branch's whole pull-request diff, `<base>...HEAD`, with the committed tree beside it, so agy can look for what the plan never named: callers of a changed function, hooks, docs and fixtures that the change leaves stale. `/codeo:qc` grades the change against the issue's criteria and the plan; this is the other lens, the diff against the rest of the repository. The engineer runs it from a terminal, when they want it:
+
+```text
+bash scripts/review.sh manifest pr [--base <ref>] [<file>...]
+bash scripts/review.sh run pr [--base <ref>] [<file>...]
+```
+
+`<base>` defaults to `origin/<baseBranch>` and `--base <ref>` names another. The extra files are optional and go through the same guards as any input. A base that does not resolve, or that shares no history with `HEAD`, exits 1 with `codeo: cannot diff against <base>`; a refused input exits 15, and a duplicate input name or a bad flag exits 2, as at the other points. Every refusal happens before the empty-diff answer below, so an empty diff never hides a refused input.
+
+```mermaid
+flowchart TD
+    A["review.sh manifest or run pr, optional --base and files"] --> B["base: --base, else origin/baseBranch"]
+    B --> C{"base and merge base resolve?"}
+    C -- no --> X["codeo: cannot diff against base, exit 1"]
+    C -- yes --> D["git diff base...HEAD without .codeo and plansDir"]
+    D --> E["stage diff.patch, files.txt, diffstat.txt when cut"]
+    E --> F["copy extra files, header guard on every input, exit 15 on refusal"]
+    F --> G{"files.txt empty?"}
+    G -- yes --> H["note, empty findings, exit 0, no agy call, no record"]
+    G -- no --> I["export the committed tree and repo-files.txt"]
+    I --> J{"manifest or run?"}
+    J -- manifest --> K["print files and bytes, exit 0"]
+    J -- run --> L["agy in plan mode, validate, record the run"]
+```
+
+**What agy receives.** `diff.patch` and `files.txt` (the changed paths with their status, from `git diff --name-status`) are staged from `git diff` and go through the same header guard and manifest as any input. The diff leaves out `.codeo/` and the repository's plans directory (`plansDir`, `docs/plans` by default) and uses no external diff or text conversion; uncommitted work is in neither the diff nor the copy. When the diff is over 400000 bytes it is cut at that size and ends with a line `[cut: N more bytes]`, and `diffstat.txt`, the `git diff --stat` of the whole diff, is sent beside it so agy still sees every changed file. The committed tree at `HEAD` and `repo-files.txt` are always sent, whatever `review.agy.repoContext` says, built exactly as at `map` ([the scratch directory](#the-scratch-directory-and-repocontext)); `mapRepos` is never read. The names `diff.patch`, `files.txt` and `diffstat.txt` are reserved: an extra file with one of them exits 2. The cap is read from the environment variable `CODEO_REVIEW_PR_DIFF_MAX`, a positive integer that exists so tests can lower it; it is not a configuration key, and a value that is not a positive integer exits 2. agy answers the findings document of the other review points, from its own prompt.
+
+**An empty diff.** When no file changed between the base and `HEAD`, `manifest pr` prints `review: nothing to send to agy (pr): no changes between <base> and HEAD` on stdout and exits 0, and `run pr` prints that line on stderr, an empty findings document (`{"summary": …, "findings": []}`) on stdout and exits 0. agy is not called and nothing is recorded.
+
+**Consent and cost.** No skill calls `pr`, no cue in an invocation starts it, no configuration key turns it on and nothing runs it on a push: running `review.sh run pr` is the engineer's consent. It uses the engineer's own agy sign-in, so it adds no subscription. Because it sends the whole committed tree to Google, `manifest pr` is the step before `run pr`: it lists `diff.patch`, `files.txt`, any `diffstat.txt` and the repository copy with their byte counts, and nothing has been sent when it ends. Its findings are advisory, like every agy review: a `blocking` finding is a question for the engineer, not a veto, and agy edits nothing.
+
 ## What agy receives
 
 codeo hands agy only the files passed to `review.sh run <point>` (and checked by `review.sh manifest <point>`), copied into the scratch directory. A file is refused (exit 15) when it lies under a `.codeo` directory, is named like a dossier (`init.md`, `issue.md`, `plan.md`, `implement.md`, `qc.md`, `close.md`, `triage.md`, `cleanup.md`), or holds a dossier header line (`# Issue #<N> — <step>`). Two inputs with the same file name, or a name with a space, are refused with exit 2 rather than overwritten.
@@ -126,10 +160,11 @@ codeo hands agy only the files passed to `review.sh run <point>` (and checked by
 | `issue` | `draft.md`: the title and body. `request.md`: the engineer's own words. |
 | `triage` | `items.md`: per item only a one-line title and a short neutral quote of the finding or deviation, plus the titles of the open issues. Never `implement.md` prose, `## Outcome` or `## Notes` text, logins, other workflows' branch names or lease lines. An item whose evidence cannot be quoted short and neutral is left out; Claude still triages it. |
 | `map` | `task.md`: the issue's title and body. With it, always, the repository copy: the whole committed tree of the branch, and a copy of each `mapRepos` repository. Never a dossier file. |
+| `pr` | `diff.patch`: the whole `<base>...HEAD` diff, without `.codeo/` and the plans directory, cut at 400000 bytes. `files.txt`: the changed paths with their status. `diffstat.txt`: only when the diff was cut. Optional extra files. With them, always, the repository copy. Staged by `review.sh` itself and not passed by a skill; see [The PR review](#the-pr-review). |
 | `tests` | `criteria.md`, `approved-plan.md` and `conventions.md`, as in [Roles beyond review](#roles-beyond-review). Never a repository copy, and refused (exit 15) when any input lies inside a git work tree. |
 | `wiki` | `source-*.md`: `README.md`, the top-level docs pages and each skill's name and description, read from the base branch. `current-*.md`: the pages the wiki holds (none with `--fresh`). `pages.md`: the page list, one `<Page>: <what it is for>` line each, and any guidance for a regeneration. Never `docs/plans/`, `.codeo/`, a dossier or `docs/dossier.md`. agy answers one pages document, `{"summary": …, "pages": [{"name", "content"}]}`, of at most 8 pages, which `wiki.sh check` validates. |
 
-The `wiki` and `tests` points never receive the repository copy, whatever `review.agy.repoContext` says: their input is only the files above. The `map` point always does.
+The `wiki` and `tests` points never receive the repository copy, whatever `review.agy.repoContext` says: their input is only the files above. The `map` and `pr` points always do.
 
 Except for the two roles above, codeo asks agy for a review and nothing more: the prompt says to write no file and change nothing, and no skill acts on anything agy does but its answer. That is an instruction, not a boundary (see [Limits](#limits)). It answers one findings document, `{"summary": …, "findings": [{"title", "severity", "where", "detail"}]}`, with `severity` either `blocking` or `non-blocking`; an answer of any other shape is a failure, never an empty "no findings".
 
@@ -156,7 +191,7 @@ review:   total 21158 bytes
 review:   agy mode: plan
 ```
 
-The example is a `qc` manifest. A `map` manifest also lists the repository copy and each `mapRepos` copy with file and byte counts, because the map always carries them. `repo-files.txt` is not a manifest line and adds nothing to the total, because it holds only the paths of files the manifest already counts.
+The example is a `qc` manifest. A `map` manifest also lists the repository copy and each `mapRepos` copy with file and byte counts, because the map always carries them. At `pr` the manifest lists `diff.patch`, `files.txt` and the repository copy, and `diffstat.txt` when the diff was cut; a cut diff reads `review:   diff.patch  <bytes> bytes (cut from N)`, with `N` the size before the cut, and the total counts the bytes actually staged. `repo-files.txt` is not a manifest line and adds nothing to the total, because it holds only the paths of files the manifest already counts.
 
 Before `run`, the skill tells the engineer in prose which files and how many bytes will be sent. When `repoContext` is true it also says that the whole committed tree at `HEAD` goes to Google, and the skill waits for an explicit yes before it runs `run`; the `map` and `tests` roles always wait for that yes, whatever `repoContext` says, because the engineer asked for them in words and what they send is not a review's diff; when it is false at a review point the skill tells the engineer what is sent and runs, and a *no* the engineer gives still means agy did not run. The manifest is measured on the copies in the scratch directory, so it lists what is sent, not what was handed over.
 
@@ -206,7 +241,7 @@ Every successful `review.sh run`, at any review point, appends one JSON line to 
 | Field | Holds |
 |---|---|
 | `ts` | When the run finished, in UTC |
-| `point` | The review point (`plan`, `qc`, `map`, `tests`, `wiki` and the like) |
+| `point` | The review point (`plan`, `qc`, `map`, `tests`, `wiki`, `pr` and the like) |
 | `session` | `CLAUDE_CODE_SESSION_ID`, empty when unset |
 | `model` | agy's own `.model`, else `review.agy.model`, else empty. The record keeps it as given; a row label shows it with characters outside `[A-Za-z0-9._:/-]` turned into `_`, at most 64 characters |
 | `duration_seconds`, `num_turns` | Numbers: as agy printed them when they are numbers, else 0 |
@@ -218,19 +253,19 @@ The clock and `usage.sh` read the file to show agy's tokens ([the clock](clock.m
 
 ## Privacy
 
-What agy receives goes to Google: the review input and, with `repoContext` on or at the `map` point, the committed tree at `HEAD` without `.codeo/`, symlinks, dossier-named files and files with a dossier header. The engineer keeps control of that in three ways: nothing is sent without the cue in that invocation, `review.sh manifest` names every file and byte count before any call, and `triage` sends only one-line titles and short neutral quotes taken from the findings and deviations in the dossiers, plus the open issues' titles, bounded by the skill's text: a quote, never a whole dossier file, an `## Outcome` or `## Notes` section, a login, a branch name or a lease line. At `triage` the skill tells the engineer which files and how many bytes will be sent before the call and, if they object, skips agy.
+What agy receives goes to Google: the review input and, with `repoContext` on or at the `map` and `pr` points, the committed tree at `HEAD` without `.codeo/`, symlinks, dossier-named files and files with a dossier header. The engineer keeps control of that in three ways: nothing is sent without the cue in that invocation, `review.sh manifest` names every file and byte count before any call, and `triage` sends only one-line titles and short neutral quotes taken from the findings and deviations in the dossiers, plus the open issues' titles, bounded by the skill's text: a quote, never a whole dossier file, an `## Outcome` or `## Notes` section, a login, a branch name or a lease line. At `triage` the skill tells the engineer which files and how many bytes will be sent before the call and, if they object, skips agy.
 
 The diagnostic log kept on exit 14 is written only on this machine, in `${TMPDIR:-/tmp}`, and is never sent anywhere.
 
 agy runs as the same user, and its working directory is a convenience, not a boundary. In the recorded plan-mode runs agy wrote nothing under the canary's roots ([Limits](#limits)). It does not change reads: agy quoted a file outside its working directory, so anything that user can read can go to Google if agy opens it. The scratch directory means only that codeo hands it nothing else. `review.sh run` and `review.sh status` remove the `CODEO_*`, `CLAUDE_*` and `ANTHROPIC_*` variables, the GitHub token variables and `OLDPWD` from agy's environment; that does not change what agy can read as the same user.
 
-The map is the widest send: the whole committed tree of the new branch and each `mapRepos` repository's committed `HEAD` go to Google, each without `.codeo/`, symlinks, dossier-named files and files with a dossier header, together with the issue's title and body. That is why the skill waits for an explicit yes at the manifest. The spec tests send only the acceptance criteria, the approved plan and the conventions file, and nothing else from the checkout: the plan goes as a copy, and `conventions.md` holds file names, never contents; no repository files are sent.
+The map is the widest send: the whole committed tree of the new branch and each `mapRepos` repository's committed `HEAD` go to Google, each without `.codeo/`, symlinks, dossier-named files and files with a dossier header, together with the issue's title and body. That is why the skill waits for an explicit yes at the manifest. The `pr` review sends the whole committed tree too, with the branch's diff: the engineer runs it themselves, and `manifest pr` names what goes before `run pr` sends it. The spec tests send only the acceptance criteria, the approved plan and the conventions file, and nothing else from the checkout: the plan goes as a copy, and `conventions.md` holds file names, never contents; no repository files are sent.
 
 The `.codeo`-derived content that goes is, by source: in `criteria.md`, the project's qc overlay rules and the `$INVARIANTS` file's text (that file may live anywhere, including under `.codeo/`); the plan draft; the issue draft (`draft.md`) and the engineer's request; and triage's short quotes and open-issue titles. No dossier file and no whole dossier section is passed, and the helper refuses any file with a dossier header. The dossier is the workflow's own record and is never handed to agy. The guard is the helper's, once, for every skill: a file is refused by its path, its name and its header, and the copy that is measured and judged is the copy that is sent.
 
 ## Settings
 
-Six optional keys under `review.agy` in `.codeo/config.json`: `command`, `model`, `effort`, `timeout`, `repoContext` and `mapRepos` (the local repositories the map may read, besides this one). Their defaults and values are in [Configuration](configuration.md). `review.sh settings` prints them; `review.sh status` prints whether agy is installed and signed in without a model call (the sign-in probe is `agy usage`, run under `timeout`, or `gtimeout` when `timeout` is absent, for 20 seconds and unbounded when neither is on the `PATH`; `sign-in=unknown` means the probe was stopped by that bound or could not run). A setting that is not valid exits 2. None of them turns agy on: that is the engineer's words only; `mapRepos` only names what `agy map` may read, and `/codeo:init` needs its entries absolute (see its row in [Configuration](configuration.md)).
+Six optional keys under `review.agy` in `.codeo/config.json`: `command`, `model`, `effort`, `timeout`, `repoContext` and `mapRepos` (the local repositories the map may read, besides this one). Their defaults and values are in [Configuration](configuration.md). `review.sh settings` prints them; `review.sh status` prints whether agy is installed and signed in without a model call (the sign-in probe is `agy usage`, run under `timeout`, or `gtimeout` when `timeout` is absent, for 20 seconds and unbounded when neither is on the `PATH`; `sign-in=unknown` means the probe was stopped by that bound or could not run). `repoContext` is ignored at `map` and `pr`, which always send the copy. A setting that is not valid exits 2. None of them turns agy on: that is the engineer's words only; `mapRepos` only names what `agy map` may read, and `/codeo:init` needs its entries absolute (see its row in [Configuration](configuration.md)).
 
 ## Limits
 
