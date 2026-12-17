@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is done. Tasks 1-8 of `docs/plans/2026-12-17-private-repo-auth-456.md` are built, each task-reviewed, and the whole branch was reviewed once with no Critical or Important defect in scope. Task 9 (the whole suites) is left to `/codeo:qc`, see the outcome. The next step is `/codeo:qc`.
+Round 2 is done: the send-back from `qc.md` round 1 (F1-F4 blocking, F6-F8 non-blocking) is fixed and reviewed. Nothing is open. The next step is `/codeo:qc`, which grades round 2 from step 0.
 
 ## Questions
 
@@ -58,6 +58,41 @@ None.
 
 `overlap.sh` printed nothing at the start of the round. `overlap.sh --outside 456` now prints three paths the branch changed that `plan.md`'s footprint does not list: `docs/container-templates.md` (a page the plan did not name, see the deviations), `tests/cmd-mode.test.sh` and `tests/codeo-command-update-2.test.sh` (stub and case additions the tasks needed). The footprint belongs to `plan.md`, which this step does not edit, so they are reported here: `/codeo:qc` will raise them as a finding, and the fix is to add the three paths to `files:` in a plan round.
 
+### Round 2 — 2026-12-17
+
+(send-back from qc.md round 1)
+
+The base branch was already merged in (`sync-main: the branch already contains origin/main`, merge base `f9532ee`); `overlap.sh 456` printed nothing (#457 was answered *proceed and coordinate* in `qc.md` Q1). Every finding was checked against the code before work started (`superpowers:receiving-code-review`): all held. The plan has no tasks for a fix round, so three fix tasks were written as briefs and run through the same implementer, reviewer and fix loop, all on the subagent model (sonnet). Q2 in `qc.md` (a rejected token) was answered by the engineer as *retry once on the raw URL*, with no re-plan.
+
+| | |
+|---|---|
+| Commits | `b77fa90`, `44d244e`, `b2d83df`, `2368582`, `b724881` (5 commits on top of round 1's `76b0c66`/`bbb9e8a`) |
+| Build | the `shell` suite's `build` is `true`: exit 0. Each task also ran its own test subset green. The full suites were not run here. |
+| Deployed revision | none: no shared environment is configured |
+
+**What changed.**
+- **F1** (`b77fa90`): the shared block calls `gh auth token --hostname github.com` in all three copies, both the `timeout` form and the plain form; `.devcontainer/scripts/plugins.sh` `git_auth` runs `gh auth status --hostname github.com` and `gh auth setup-git --hostname github.com`. New `tests/gh-auth.test.sh` cases use a `gh` stub that answers only the exact `github.com` form, and one that returns an enterprise token when no host is given.
+- **F4** (`b77fa90`, `b724881`): with a token held, a 401/403 from the Contents API retries the same file once on the public raw URL with the no-token argv and no token; if the retry fails too, the original 401/403 and its token hint are kept (never a 404 "missing file"), and the authenticated `SHA256SUMS` 404 refusal is unchanged. Done in `install.sh` `cli_get` and in the template's `fetch_src` (through `fetch_src_auth`, which records the status and the URL). A rejected token followed by a raw 404 on `SHA256SUMS` fails with the hint in release mode and stays silent in branch mode (see the ruling).
+- **F2, F3** (`b77fa90`): the two `grep -q` readers in `tests/codeo-command.test.sh` and `tests/codeo-command-update.test.sh` read to the end, and `tests/gh-auth.test.sh` builds its PATH with `tests/fixtures/system-mirror.sh`.
+- **F8** (`44d244e`): `t_private_writes_no_gitconfig` fails when git or a stub is asked to write config; `t_ensure_home_private_rejected_then_raw_fails` and the tampered half of `t_private_sums_rejected_then_raw_200_verifies` assert the exit status and message; `t_block_is_bash32_clean` has a longer construct list (no bash 3.2 binary exists here).
+- **F6, F7** (`b2d83df`, `2368582`, `b724881`): `install.sh --help`, `docs/installing.md`, `docs/updating.md`, `docs/setting-up.md`, `docs/container-templates.md`, `docs/troubleshooting.md`, `.devcontainer/README.md`, the `codeo update` help and `codeo.1` (template, embedded copy and rendered) describe the `SHA256SUMS` refusal with and without a token, `--cli-only` (never requires `jq`, `gh` or `claude`; `gh` is only asked for a token), the github.com login, the rejected-token fallback and the held-export hash. Messages name the URL actually requested and keep the token hint; the invalid-token note is shown once, and `ensure_home` looks for a token only when a download is about to happen; with a token, Docker exports into `$export_dir/ctx` and its held stderr (in `$export_dir/.export.err`, beside it) is printed, redacted, on a successful export.
+- Rendered `.devcontainer/codeo`, `codeo-container.sh`, `codeo.1` and `templates/containers.manifest` were re-stamped and re-rendered with the templates (`containers.sh --check` printed only ok lines at every task).
+
+**Rulings and deviations.**
+- The branch-mode `SHA256SUMS` carve-out now also covers a rejected token followed by a public 404 (a base branch publishes no `SHA256SUMS`, and a dead token must not remove the public path); the release-mode failure and the authenticated API-404 refusal are unchanged. Cost if wrong: one condition. Parked: branch mode cannot tell a public 404 from a public 5xx or timeout after a rejection, so that transient continues unverified and silent (it needs an already-broken token, branch mode never verifies when the sums are absent, sums that are readable are still enforced).
+- Task 1's implementer also fixed F2/F3 inside its commit, so the second task covered only F8 and two tighter assertions.
+- Docs for the github.com login, the rejected token and the branch-mode sentence were added to pages beyond the four the issue names (`docs/container-templates.md`, `docs/troubleshooting.md`); both already carried private-repository text.
+- The fix-round plan is not a file: the three task briefs and the ledger lived in the git-ignored `.superpowers/` workspace.
+- Task reviews: Task 1, Task 2 approved first time; Task 3 needed one fix round (`ensure_home` looked for a token on every command; fixed in `2368582`, re-review clean); the final whole-round review found one Important (a documented token hint missing from the `SHA256SUMS` failure) and one ruling, fixed in `b724881`, re-review clean. The final review ran on sonnet, not escalated, as this step's rule requires.
+
+**Left over (non-blocking, for `/codeo:triage`).**
+- F5: the `codeo rm` proof fetch and `ensure_clone` reset the container's own git helpers and use only the host token, so a narrowly scoped host token makes `codeo rm N` refuse where it used to succeed (plan Q4's design).
+- F9: `docs/container-templates.md`, `tests/cmd-mode.test.sh` and `tests/codeo-command-update-2.test.sh` are outside `plan.md`'s footprint; `overlap.sh --outside 456` still prints exactly those three, so `/codeo:qc` will raise them again. A plan round adds them to `files:`.
+- Not covered and not on the out-of-scope list: `codeo-serve.sh`'s unauthenticated `ls-remote`/`fetch`; `scripts/codeo-init.sh:112`'s stale "without credentials" note. Neither is filed.
+- Minor, deferred: after a successful public retry `upd_fetch_opt` can name the API URL in a later message (only `codeo-serve.sh` and `codeo-pool.sh` under `--version`); a 403 rate limit on an optional file becomes a failure instead of a skip (fails safe); the retry on a fetch without `-f` can leave a 404 body in the destination (every caller dies or removes it); the `bash 3.2` check only greps; the `config`-word grep in `t_private_writes_no_gitconfig` also matches a plain argument `config`; `docs/plans/*` still quote the bare `gh auth token`.
+- Unverified without real Docker and GitHub: the export into the new `ctx` subdirectory on every builder, the Contents API for files over 1 MB, and `gh auth git-credential` answering from `GH_TOKEN`.
+
 ## Log
 
 - 2026-12-17 — implemented: tasks 1-8 of docs/plans/2026-12-17-private-repo-auth-456.md, whole-branch review clean · cost: codeo 1.2.0 · 91m · sonnet-5-5 1.4M in + 40.4M cached / 255k out · time: model 89m26s · tools 0m21s · network 0m03s · engineer 1m28s · idle 0m00s · wall 91m18s · on linux-x86_64
+- 2026-12-17 — round 2 implemented: F1-F4 fixed, F6-F8 taken; 5 commits, whole-round review clean · cost: codeo 1.2.0 · 96m · sonnet-5-5 837k in + 28M cached / 162k out · time: model 95m16s · tools 0m15s · network 0m01s · engineer 0m00s · idle 0m00s · wall 95m32s · on linux-x86_64
