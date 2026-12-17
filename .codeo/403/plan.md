@@ -1,0 +1,100 @@
+# Issue #403 — plan
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/403 |
+| Branch | `feat/403-auto-fast-forward-home-checkout` |
+| Updated | 2026-12-17 |
+
+## Where this stands
+
+Round 1. The code is read: the launcher (`codeo`: `cmd_home`, `cmd_shell`, `cmd_go`, `cmd_done`, `home_pick`, `home_exec`), `codeo-container.sh` (`bring_up`, `ready_container`, `cmd_shell`, `cmd_exec`), `devcontainer-start.sh`, `plugins.sh`, `role.sh`, the four home overlays and `docs/home-checkout.md`. Q1-Q7 are open and nothing is drafted past them. The next step is `/codeo:plan` again once they are answered.
+
+## Questions
+
+### Q1 — How do the home skills reach the sync: through the project's overlays, or through the skills themselves?
+
+**Why it matters:** it decides which files change, whether four `skill:<name>` leases are taken, and whether a project gets the behaviour from the container files alone or needs a plugin release. In every option the sync itself is one new managed script, `.devcontainer/scripts/home-sync.sh`, that the launcher and the skills both call.
+
+**Options:**
+- **(a) recommended** — the `## role-guard` section of each home overlay (`.codeo/overlays/init.md`, `triage.md`, `wiki.md`, `cleanup.md`, and their seeds under `templates/containers/.codeo/overlays/`) gains one sentence: after the role check exits 0, run `bash .devcontainer/scripts/home-sync.sh`, relay the one line it prints, and go on whatever it exits. No `skills/**` file changes and no lease is taken. The cost: overlays are seed files, written only when absent, so a project that already has them adds the sentence by hand (the docs and the changelog say so), and `wiki` has no seed at all.
+- (b) each of the four `SKILL.md` files runs the script itself, when the project has it, right after the role guard. Every project gets it with the next plugin release and no overlay edit; it changes four skills (four exclusive `skill:` leases, the inventory pin, four `*-skill.test.sh` files) and the skill would name a file under `.devcontainer/`, which the skills do not do today.
+- (c) `role.sh --check <home skill>` runs the sync itself before it answers. No overlay or skill text changes, but a check gains a network call and a write to the checkout, and `hooks/home-guard.sh` runs `role.sh` on every tool call (without `--check`, so it would stay read-only, but the two modes would then differ in kind).
+
+**Answer:**
+
+### Q2 — Are `/codeo:issue` and `codeo open home` in scope?
+
+**Why it matters:** the issue lists four home skills and four commands. `/codeo:issue` is the fifth home skill (`role.sh` guards it as home-only) and `codeo open home` is the fifth way into the home container; neither is named. Each is one more call site and one more test case.
+
+**Options:**
+- **(a) recommended** — both in: `/codeo:issue`'s overlay gets the same sentence as the other four, and `codeo open home` syncs before it opens VS Code, through the same `ready_container` path as `codeo shell home`.
+- (b) `/codeo:issue` in, `codeo open home` out.
+- (c) neither: exactly the four skills and four commands the issue names.
+
+**Answer:**
+
+### Q3 — May the remote-tracking ref `origin/<baseBranch>` move when the checkout turns out to be ahead or diverged?
+
+**Why it matters:** the third acceptance criterion says "no files or refs are modified" for a dirty, ahead or diverged checkout. A dirty tree is detected before any network call, so nothing at all changes there. Ahead and diverged can only be told apart from behind by asking origin, and a plain `git fetch origin <baseBranch>` moves `refs/remotes/origin/<baseBranch>`. The tests assert whichever reading you choose.
+
+**Options:**
+- **(a) recommended** — "refs" means the local branch, `HEAD`, the index and the working tree: none of them changes. `origin/<baseBranch>` may move, as it does on any `git fetch` (`codeo done` already fetches in the home). The sync is then `fetch`, compare, and `git merge --ff-only` only when the branch is strictly behind.
+- (b) strictly nothing: the sync reads the remote commit with `git ls-remote`, fetches only when the local branch is an ancestor of it, and otherwise leaves every ref, `origin/<baseBranch>` included, as it was. Diverged and "remote commit unknown locally" look the same before a fetch, so this needs a fetch into a temporary ref that is deleted afterwards; more code and one more network round trip on every entry.
+
+**Answer:**
+
+### Q4 — What happens on a machine with neither `timeout` nor `gtimeout`?
+
+**Why it matters:** the issue asks for the `timeout` → `gtimeout` fallback, and a stock macOS host has neither. The home container always has `timeout`, so this only concerns a host clone (`CODEO_HOME_CLONE`, or `codeo go`/`done` run from one). `upd_git` in `codeo` runs unbounded in that case; here an unbounded fetch could hang `codeo go` offline.
+
+**Options:**
+- **(a) recommended** — no sync, and the one notice says why: `home: not synced: neither timeout nor gtimeout is installed (brew install coreutils)`. The bound is never given up.
+- (b) the script bounds the fetch itself with a background watchdog in plain bash 3.2 (`sleep` and `kill`). No dependency and always bounded; it is the fiddliest code in the change (a leftover `sleep` to reap, covered with the sleep ledger in the tests).
+- (c) run unbounded, as `upd_git` does.
+
+**Answer:**
+
+### Q5 — The bound, and the switches
+
+**Why it matters:** every `codeo shell home` gains one fetch (well under a second online, the whole bound when origin does not answer), so the bound is how long an offline entry waits. The tests need to shorten it, and someone will want it off.
+
+**Options:**
+- **(a) recommended** — 10 seconds for the fetch; `CODEO_HOME_SYNC_TIMEOUT=<seconds>` changes it and `CODEO_HOME_SYNC=off` skips the sync silently. Environment only, read by `home-sync.sh`; no new key in `.codeo/config.json` (so no config-keys, doctor or schema work). `plugins.sh`, when a moved pin triggers it, keeps its own 20-second bounds and is not inside the 10.
+- (b) as (a), plus a `home.sync` key in `.codeo/config.json` so a project can turn it off for everyone.
+- (c) a fixed bound and no switch.
+
+**Answer:**
+
+### Q6 — A home clone that predates this change has no `home-sync.sh` to run. What does the launcher do then?
+
+**Why it matters:** the script lives in the clone, and the clone that most needs the sync is the stale one that does not have it yet. After one pull the script is there and keeps itself current, so this is about the first entry after upgrading only, and about a project that has not yet run `containers.sh --force`.
+
+**Options:**
+- **(a) recommended** — `codeo home`, `shell home`, `go` and `done` print one notice, `home: not synced: this clone has no .devcontainer/scripts/home-sync.sh; run git pull in it once`, and go on. One code path, and the launcher never runs git writes of its own in the clone.
+- (b) the launcher carries a minimal fallback of its own (a bounded `git pull --ff-only` when the script is missing), so the first entry self-heals. The rules then live in two places (the script and `codeo-container.sh`), and the fallback is the copy that will drift.
+
+**Answer:**
+
+### Q7 — For `codeo home`, does the sync run in the launcher before the start script, or inside `devcontainer-start.sh`?
+
+**Why it matters:** the issue's reference list names `devcontainer-start.sh`, but where the sync runs decides whether the start script that then runs is the fresh one, and whether VS Code's "create container" route syncs too.
+
+**Options:**
+- **(a) recommended** — in `codeo-container.sh`, after the clone is ensured and before `devcontainer-start.sh` runs, with the plugin refresh left out of the sync (`home-sync.sh --no-plugins`), because the start script's own step 3 runs `plugins.sh` next anyway. The start script that runs is the one just pulled, the plugin is installed once, and `devcontainer-start.sh` does not change. VS Code's route does not sync (it clones fresh at creation, so there is nothing to pull).
+- (b) inside `devcontainer-start.sh`, before its plugins step, for the home role only. Also covers a start script re-run by hand, but the script updates itself while it is running, so the rest of that run is the old version working on new files.
+
+**Answer:**
+
+## Notes
+
+- My calls, stated so they can be corrected at the draft: one pull request; the script is bash 3.2 and BSD safe, wraps its body in a function so pulling a new copy of itself mid-run is harmless, always exits 0 (2 on a usage error), and acts only when `role.sh` answers `home`, so an issue checkout, a stray clone and a hosted session are never touched; a home folder off the base branch (`stale:?`) gets one notice and no pull; untracked files do not count as dirty, as the issue says; everything the sync prints from `codeo go` and `codeo done` goes to stderr, so `go`'s stdout stays its three lines.
+- Overlap: #421, #433, #451 and #452 are at `init` with no footprint and no changed files, so there is nothing to compare yet.
+
+## Outcome
+
+_Pending — written at the hand-off._
+
+## Log
+
+- 2026-12-17 — Q1-Q7 raised · cost: codeo 1.3.0 · 3m · fable-5-2 151k in + 1.2M cached / 16k out · time: model 2m49s · tools 0m08s · network 0m01s · engineer 0m00s · idle 0m00s · wall 2m58s · on linux-x86_64
