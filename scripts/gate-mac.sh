@@ -1,0 +1,57 @@
+#!/bin/sh
+# The Mac side of `codeo gate`: runs on a Mac (or any machine ssh reaches), shipped there inside the tar stream
+# gate.sh sends, together with repo.bundle (a complete git bundle of the trial merge, ref refs/codeo-gate/trial).
+# It holds no credential and keeps no state: <dir> is a temporary directory the caller removes.
+#
+#   gate-mac.sh <dir> <sha>   makes <dir>/repo from <dir>/repo.bundle, checks out <sha> there and runs
+#                             `bash tests/mac-check.sh`; its exit status is that script's
+#
+# Exit codes: the status of tests/mac-check.sh (1: a test failed); 3 the machine cannot run it (no bash 4.3 or
+# later, no git, a bad bundle or a wrong commit). Plain POSIX sh: the remote login shell may be zsh and `sh` is
+# bash 3.2 on macOS; only tests/mac-check.sh needs bash 4.3 or later.
+PATH=/opt/homebrew/bin:/usr/local/bin:$PATH
+export PATH
+
+if [ $# -ne 2 ]; then
+    echo "gate-mac: usage: gate-mac.sh <dir> <sha>" >&2
+    exit 3
+fi
+dir=$1
+sha=$2
+case $sha in
+    '' | *[!0-9a-f]*)
+        echo "gate-mac: not a commit id: $sha" >&2
+        exit 3
+        ;;
+esac
+
+if ! bash -c '[ "${BASH_VERSINFO[0]}" -gt 4 ] || { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -ge 3 ]; }' > /dev/null 2>&1; then
+    echo "gate-mac: bash 4.3 or later not found (try: brew install bash)" >&2
+    exit 3
+fi
+if ! command -v git > /dev/null 2>&1; then
+    echo "gate-mac: git not found" >&2
+    exit 3
+fi
+
+git init -q "$dir/repo" || exit 3
+git -C "$dir/repo" fetch -q "$dir/repo.bundle" refs/codeo-gate/trial || {
+    echo "gate-mac: cannot read the bundle" >&2
+    exit 3
+}
+git -C "$dir/repo" checkout -q --detach FETCH_HEAD || exit 3
+got=$(git -C "$dir/repo" rev-parse HEAD) || exit 3
+if [ "$got" != "$sha" ]; then
+    echo "gate-mac: the bundle holds $got, not $sha" >&2
+    exit 3
+fi
+
+cd "$dir/repo" || exit 3
+# tests/mac-check.sh runs as a job of its own process group (bash's job control works without a terminal,
+# dash's does not), so that a TERM (the connection dropped, the run cancelled) ends all of its children, not
+# just the shell.
+exec bash -c 'set -m
+bash tests/mac-check.sh &
+pid=$!
+trap '"'"'kill -TERM -- "-$pid" 2> /dev/null; wait "$pid" 2> /dev/null; exit 143'"'"' HUP INT TERM
+wait "$pid"'

@@ -5,7 +5,7 @@
 #   gate_setup [<gate-json>]   makes $scratch/origin.git (bare), $work (a clone on main with
 #                              .codeo/config.json; <gate-json> is the value of its "gate" key, none when
 #                              omitted), the stubs gh, ssh and sleep in $stubs (each logs its arguments to
-#                              $stubs/<name>.log and succeeds), and sets PATH to the stubs plus a mirror of
+#                              $stubs/<name>.log; sleep succeeds; ssh is described at its definition), and sets PATH to the stubs plus a mirror of
 #                              the system programs. Needs $scratch (a directory the caller removes).
 #   gate_config [<gate-json>]  rewrites $work/.codeo/config.json
 #   gate_run <args...>         runs scripts/gate.sh in $work; sets out, err (stdout, stderr) and rc
@@ -17,8 +17,8 @@
 #   gh_queue <n>:<createdAt>...  sets what `gh pr list` prints (in the order given); a merge or a label removal
 #                              takes that PR out of it; the file $GH_STATE/list-fail makes the read fail
 #   gh_perm <login> <permission|fail>  sets the answer of the permission read
-#   (the base commit holds stub gates scripts/qc-verdict.sh, scripts/containers.sh, tools/shellcheck.sh and
-#   tests/run.sh logging to $GATE_LOG; a PR adds FAIL_<QC_VERDICT|CONTAINERS|SHELLCHECK|TESTS> to fail one)
+#   (the base commit holds stub gates scripts/qc-verdict.sh, scripts/containers.sh, tools/shellcheck.sh,
+#   tests/run.sh and tests/mac-check.sh (the last also writes the marker file mac-ran in its directory) logging to $GATE_LOG; a PR adds FAIL_<QC_VERDICT|CONTAINERS|SHELLCHECK|TESTS|MAC> to fail one)
 #   (pr merge fails with "Head branch was modified" when --match-head-commit is not the stub PR's headRefOid, or
 #   with the text of $GH_STATE/merge-fail when it exists; pr comment appends each body to
 #   $GH_STATE/comments-<n> and fails when $GH_STATE/comment-fail exists)
@@ -76,10 +76,28 @@ gate_setup() {
     stubs=$scratch/stubs
     mkdir -p "$stubs"
     local name
-    for name in ssh sleep; do
-        printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>"%s/%s.log"\nexit 0\n' "$stubs" "$name" >"$stubs/$name"
-        chmod +x "$stubs/$name"
-    done
+    printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>"%s/sleep.log"\nexit 0\n' "$stubs" >"$stubs/sleep"
+    chmod +x "$stubs/sleep"
+    # ssh logs its arguments (one line), exits with $SSH_EXIT without running anything when that is set, and
+    # otherwise runs the last argument (the remote command) with sh -c, here, in a scratch HOME and TMPDIR
+    # ($stubs/remote/home, $stubs/remote/tmp), stdin passed through. $SSH_STREAM_COPY names a file that gets a
+    # copy of stdin; $FAKE_OLD_BASH names a directory put first on the remote PATH.
+    cat >"$stubs/ssh" <<'SSHSTUB'
+#!/usr/bin/env bash
+here=$(cd "$(dirname "$0")" && pwd)
+printf '%s\n' "$*" >>"$here/ssh.log"
+[[ -z ${SSH_EXIT:-} ]] || exit "$SSH_EXIT"
+last=${!#}
+mkdir -p "$here/remote/home" "$here/remote/tmp"
+export HOME=$here/remote/home TMPDIR=$here/remote/tmp
+[[ -z ${FAKE_OLD_BASH:-} ]] || PATH=$FAKE_OLD_BASH:$PATH
+if [[ -n ${SSH_STREAM_COPY:-} ]]; then
+    tee "$SSH_STREAM_COPY" | sh -c "$last"
+else
+    exec sh -c "$last"
+fi
+SSHSTUB
+    chmod +x "$stubs/ssh"
     # gh answers pr view and the permission read from files under $GH_STATE, and logs every call
     export GH_STATE=$scratch/ghstate
     mkdir -p "$GH_STATE"
@@ -166,12 +184,13 @@ GHSTUB
     export GATE_LOG=$scratch/gate.log
     : >"$GATE_LOG"
     local gname gpath
-    for gname in QC_VERDICT:scripts/qc-verdict.sh CONTAINERS:scripts/containers.sh SHELLCHECK:tools/shellcheck.sh TESTS:tests/run.sh; do
+    for gname in QC_VERDICT:scripts/qc-verdict.sh CONTAINERS:scripts/containers.sh SHELLCHECK:tools/shellcheck.sh TESTS:tests/run.sh MAC:tests/mac-check.sh; do
         gpath=${gname#*:}
         mkdir -p "$work/$(dirname "$gpath")"
         cat >"$work/$gpath" <<STUB
 #!/usr/bin/env bash
 echo "${gname%%:*} \$0 \$PWD \$*" >>"\$GATE_LOG"
+$([[ ${gname%%:*} != MAC ]] || echo 'echo ran >mac-ran')
 if [[ -e FAIL_${gname%%:*} ]]; then
     echo "log line from ${gname%%:*}"
     code=\$(cat FAIL_${gname%%:*})

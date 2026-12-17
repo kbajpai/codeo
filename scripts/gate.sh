@@ -130,6 +130,7 @@ wt_cleanup() {
         [[ -e $d ]] || continue
         git worktree remove --force "$d" > /dev/null 2>&1 || rm -rf "$d"
     done
+    rm -rf "${gate_state:?}"/macb-* # the Mac bundle directories
     git worktree prune > /dev/null 2>&1 || true
     while read -r ref; do
         [[ -z $ref ]] || git update-ref -d "$ref" > /dev/null 2>&1 || true
@@ -153,6 +154,10 @@ gate_cleanup() {
     if [[ -n $gate_child ]]; then
         gate_kill_group "$gate_child"
         gate_child=
+    fi
+    if [[ -n $gate_mac_child ]]; then
+        gate_kill_group "$gate_mac_child"
+        gate_mac_child=
     fi
     if ((gate_lock_held)); then
         wt_cleanup
@@ -195,6 +200,7 @@ gate_pr_number=
 gate_run_mode=merge
 gate_gates=(qc-verdict containers shellcheck tests)
 gate_child=
+gate_mac_child=
 
 # gate_res <name>: prints "<result> <seconds>s" for a gate that has a result, nothing otherwise.
 gate_res() {
@@ -412,6 +418,125 @@ gate_exec() {
     return "$rc"
 }
 
+# mac_remote_cmd <sha>: the command line the Mac runs: ONE line of POSIX sh (the remote login shell may be zsh).
+# It makes a temporary directory, removes it on every exit including HUP/INT/TERM (a dropped or killed
+# connection), unpacks the tar stream there and runs gate-mac.sh as a background job it can still kill.
+mac_remote_cmd() {
+    printf '%s' 'd=$(mktemp -d "${TMPDIR:-/tmp}/codeo-gate.XXXXXX") || exit 3; p=; trap '"'"'rm -rf "$d"'"'"' EXIT; '
+    printf '%s' 'trap '"'"'[ -z "$p" ] || { kill -TERM "$p" 2>/dev/null; wait "$p" 2>/dev/null; }; exit 143'"'"' HUP INT TERM; '
+    printf '%s' 'tar -x -f - -C "$d" || exit 3; sh "$d/gate-mac.sh" "$d" '"$1"' & p=$!; wait "$p"'
+}
+
+# The local half of the dispatch, run as `setsid bash -c` (one process group for the whole pipeline, which
+# gate_cleanup kills): tar | [timeout] ssh. Arguments: <bundle dir> <host> <remote command> <timeout bin|"">.
+# A tar that failed while ssh reported success is an infrastructure failure (3).
+# shellcheck disable=SC2016  # a program text for bash -c
+GATE_MAC_PIPELINE='
+set -u
+dir=$1 host=$2 remote=$3 tmo=$4
+cmd=(ssh -o BatchMode=yes -o ConnectTimeout=10 -- "$host" "$remote")
+[[ -z $tmo ]] || cmd=("$tmo" --foreground -k 10 1800 "${cmd[@]}")
+tar -c -f - -C "$dir" gate-mac.sh repo.bundle | "${cmd[@]}"
+st=("${PIPESTATUS[@]}")
+if ((st[1] == 0 && st[0] != 0)); then
+    echo "gate-mac: could not pack the stream for the mac" >&2
+    exit 3
+fi
+exit "${st[1]}"
+'
+
+# shellcheck disable=SC2034  # RES_mac and SECS_mac are read through gate_res
+MAC_STATE=none # none | running | prefail
+MAC_KIND=      # pass | fail | infra (what the mac gate came to, whatever macMode is)
+MAC_RC=0
+mac_start_ts=0
+
+# mac_start: bundles the trial commit and starts the Mac job in the background (its own process group), beside
+# the Linux suite. Does nothing when gate.macMode is off. Output goes to <state>/logs/<pr>/mac.log.
+mac_start() {
+    MAC_STATE=none MAC_KIND= MAC_RC=0
+    [[ $g_mac_mode != off ]] || return 0
+    local dir=$gate_state/macb-$gate_pr_number log=$gate_state/logs/$gate_pr_number/mac.log tmo
+    mac_start_ts=$(date +%s)
+    rm -rf "$dir"
+    mkdir -p "$dir" "${log%/*}"
+    cp "$gate_script_dir/gate-mac.sh" "$dir/gate-mac.sh" || true
+    : > "$log"
+    if ! { git update-ref refs/codeo-gate/trial "$TRIAL_SHA" &&
+        git bundle create -q "$dir/repo.bundle" refs/codeo-gate/trial; } > "$log" 2>&1 9>&- ||
+        [[ ! -f $dir/gate-mac.sh ]]; then
+        echo "codeo gate: could not make the bundle for the mac" >> "$log"
+        MAC_STATE=prefail
+        return 0
+    fi
+    tmo=$(codeo_timeout_bin)
+    (cd "$dir" && exec setsid bash -c "$GATE_MAC_PIPELINE" _ "$dir" "$g_mac_host" "$(mac_remote_cmd "$TRIAL_SHA")" "$tmo") \
+        > "$log" 2>&1 9>&- &
+    gate_mac_child=$!
+    MAC_STATE=running
+}
+
+# mac_cancel: ends a running Mac job (the Linux suite already failed) and records it as skipped.
+mac_cancel() {
+    [[ -n $gate_mac_child ]] || return 0
+    gate_kill_group "$gate_mac_child"
+    wait "$gate_mac_child" > /dev/null 2>&1 || true
+    gate_mac_child=
+    MAC_STATE=none MAC_KIND=
+    # shellcheck disable=SC2034  # read through gate_res
+    RES_mac=skip SECS_mac=0
+}
+
+# mac_wait: collects the Mac job, sets MAC_KIND (pass, fail or infra), RES_mac and SECS_mac. A failure of
+# tests/mac-check.sh (its exit status) is "fail"; ssh 255, a remote that cannot run it (3), a timeout (124), a
+# missing ssh (127) and a job that was signalled are "infra": no verdict on the PR. Under macMode advisory the
+# result is recorded as advisory-fail / advisory-infra and never blocks.
+mac_wait() {
+    local rc=0 pre=
+    [[ $MAC_STATE != none ]] || return 0
+    if [[ $MAC_STATE == running ]]; then
+        wait "$gate_mac_child" || rc=$?
+        gate_mac_child=
+    else
+        rc=3
+    fi
+    MAC_STATE=none
+    MAC_RC=$rc
+    case $rc in
+        0) MAC_KIND=pass ;;
+        3 | 124 | 127 | 129 | 137 | 143 | 255) MAC_KIND=infra ;;
+        *) MAC_KIND=fail ;;
+    esac
+    [[ $g_mac_mode == required || $MAC_KIND == pass ]] || pre=advisory-
+    # shellcheck disable=SC2034  # RES_mac and SECS_mac are read through gate_res
+    RES_mac=$pre$MAC_KIND
+    # shellcheck disable=SC2034
+    SECS_mac=$(($(date +%s) - mac_start_ts))
+    if [[ -n $pre ]]; then
+        echo "codeo gate: mac (advisory): $MAC_KIND (exit $rc); not blocking" >&2
+    fi
+}
+
+# mac_verdict: after both halves ran. Returns 0 when the Mac does not block; 1 (after reporting the failure on
+# the PR) when it failed under macMode required; exits 4 when a required Mac could not give a verdict.
+mac_verdict() {
+    [[ $g_mac_mode == required ]] || return 0
+    local log=$gate_state/logs/$gate_pr_number/mac.log
+    case $MAC_KIND in
+        fail)
+            FAIL_TEXT="gate mac failed: tests/mac-check.sh exited $MAC_RC on $g_mac_host"
+            gate_fail mac "$log"
+            return "$EX_FAIL"
+            ;;
+        infra)
+            echo "codeo gate: mac: $g_mac_host gave no verdict (exit $MAC_RC); PR #$gate_pr_number keeps its label" >&2
+            tail -n 10 "$log" 2> /dev/null | sed 's/^/codeo gate: | /' >&2
+            exit "$EX_INFRA"
+            ;;
+    esac
+    return 0
+}
+
 # run_gates <pr> <mode>: qc-verdict (the main copy, against the trial tree), containers --check, shellcheck,
 # then the suite. The first failure stops the rest (they are recorded as skip).
 run_gates() {
@@ -429,7 +554,15 @@ run_gates() {
                 ;;
             containers) gate_exec "$name" "$trial_wt" bash scripts/containers.sh --check || rc=$? ;;
             shellcheck) gate_exec "$name" "$trial_wt" bash tools/shellcheck.sh || rc=$? ;;
-            tests) gate_exec "$name" "$trial_wt" bash tests/run.sh || rc=$? ;;
+            tests)
+                mac_start
+                gate_exec "$name" "$trial_wt" bash tests/run.sh || rc=$?
+                if ((rc == 0)); then
+                    mac_wait
+                else
+                    mac_cancel
+                fi
+                ;;
         esac
         ((rc == 0)) && continue
         if [[ $name == shellcheck && $rc -eq 2 ]]; then
@@ -443,6 +576,7 @@ run_gates() {
         gate_fail "$failed" "$gate_state/logs/$pr/$failed.log"
         return "$EX_FAIL"
     fi
+    mac_verdict || return $?
     return 0
 }
 

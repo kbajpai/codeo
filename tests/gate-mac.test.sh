@@ -1,0 +1,295 @@
+#!/usr/bin/env bash
+# Exercises the Mac worker of scripts/gate.sh and scripts/gate-mac.sh: the complete bundle streamed over ssh
+# (a stub that runs the remote command locally), the mapping of its results, the overlap with the Linux suite
+# and the cleanup on every path. Uses scratch repositories and stubs; makes no network call.
+#
+#   gate-mac.test.sh
+#       Exits non-zero and reports how many cases failed; prints "all cases passed" otherwise.
+# shellcheck disable=SC2154  # out, err, rc, work and stubs are set by fixtures/gate-lib.sh
+set -euo pipefail
+
+scratch=$(mktemp -d)
+cleanup() { rm -rf "$scratch"; }
+trap cleanup EXIT
+
+plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# shellcheck source=fixtures/gate-lib.sh
+source "$plugin_root/tests/fixtures/gate-lib.sh"
+
+state_dir() { echo "$work/.git/codeo/gate"; }
+ssh_calls() { if [[ -f $stubs/ssh.log ]]; then grep -c . "$stubs/ssh.log"; else echo 0; fi; }
+
+# mac_world <required|advisory|off>: a gate.mode local project with a Mac host, PR 7, a clean ssh stub.
+mac_world() {
+    unset SSH_EXIT SSH_STREAM_COPY FAKE_OLD_BASH
+    export OV=$scratch/ov
+    rm -rf "$OV"
+    mkdir -p "$OV"
+    gate_setup '{"mode":"local","macHost":"studio","macMode":"'"$1"'"}'
+    shift
+    gate_pr 7 "$@"
+}
+
+assert_clean() {
+    local label=$1
+    assert_eq "$label: worktrees" 1 "$(git -C "$work" worktree list | wc -l)"
+    assert_eq "$label: refs" "" "$(git -C "$work" for-each-ref refs/codeo-gate)"
+    assert_eq "$label: no local dirs" "" "$(find "$(state_dir)" -maxdepth 1 \( -name 'main-*' -o -name 'trial-*' -o -name 'macb-*' \))"
+    assert_eq "$label: no remote dirs" "" "$(ls "$stubs/remote/tmp" 2>/dev/null || true)"
+}
+
+# waits (at most 10 s) for a file to exist
+wait_for() {
+    local _
+    for _ in $(seq 1 200); do
+        [[ -e $1 ]] && return 0
+        read -r -t 0.05 _ <> <(:) || true
+    done
+    return 1
+}
+
+t_mac_required_pass() {
+    mac_world required
+    export SSH_STREAM_COPY=$stubs/stream.tar
+    gate_run run 7
+    assert_eq "rc" 0 "$rc"
+    assert_eq "one ssh call" 1 "$(ssh_calls)"
+    assert_contains "BatchMode" "-o BatchMode=yes" "$(cat "$stubs/ssh.log")"
+    assert_contains "ConnectTimeout" "-o ConnectTimeout=10" "$(cat "$stubs/ssh.log")"
+    assert_contains "host after --" " -- studio " "$(cat "$stubs/ssh.log")"
+    assert_eq "the stream holds exactly two files" $'gate-mac.sh\nrepo.bundle' "$(tar -t -f "$stubs/stream.tar" | sort)"
+    assert_eq "mac-check ran once" 1 "$(grep -c '^MAC ' "$GATE_LOG")"
+    assert_contains "mac-check ran in the checkout" "/repo " "$(grep '^MAC ' "$GATE_LOG")"
+    assert_eq "no other gate ran on the mac" 4 "$(grep -vc '^MAC ' "$GATE_LOG")"
+    assert_contains "proof has the mac row" "| mac | pass |" "$(gh_comments 7)"
+    assert_clean "after a pass"
+}
+
+t_mac_required_failure_exit_1() {
+    mac_world required "FAIL_MAC=1"
+    gate_run run 7
+    assert_eq "rc" 1 "$rc"
+    assert_contains "failure comment" '`mac` failed' "$(gh_comments 7)"
+    assert_contains "table has the mac row" "| mac | fail |" "$(gh_comments 7)"
+    assert_contains "mac log in the comment" "log line from MAC" "$(gh_comments 7)"
+    assert_contains "label removed" "--remove-label ready-to-merge" "$(gh_calls)"
+    assert_lacks "not merged" "pr merge" "$(gh_calls)"
+    assert_clean "after a mac failure"
+}
+
+t_mac_advisory_failure_is_noted_and_merges() {
+    mac_world advisory "FAIL_MAC=1"
+    gate_run run 7
+    assert_eq "rc" 0 "$rc"
+    assert_contains "merged" "pr merge 7" "$(gh_calls)"
+    assert_contains "noted in the proof" "| mac | advisory-fail |" "$(gh_comments 7)"
+    assert_contains "noted on stderr" "advisory" "$err"
+}
+
+t_mac_off_makes_no_ssh_call() {
+    mac_world off
+    gate_run run 7
+    assert_eq "rc" 0 "$rc"
+    assert_eq "no ssh" 0 "$(ssh_calls)"
+    assert_lacks "no mac row" "| mac |" "$(gh_comments 7)"
+    assert_eq "no mac-check" 0 "$(grep -c '^MAC ' "$GATE_LOG")"
+}
+
+t_mac_unreachable_required_exit_4_label_kept() {
+    mac_world required
+    export SSH_EXIT=255
+    gate_run run 7
+    assert_eq "rc" 4 "$rc"
+    assert_eq "no github write" "" "$(gh_writes)"
+    assert_contains "named" "mac" "$err"
+    assert_clean "after an unreachable mac"
+}
+
+t_mac_unreachable_advisory_is_noted() {
+    mac_world advisory
+    export SSH_EXIT=255
+    gate_run run 7
+    assert_eq "rc" 0 "$rc"
+    assert_contains "merged" "pr merge 7" "$(gh_calls)"
+    assert_contains "noted" "| mac | advisory-infra |" "$(gh_comments 7)"
+}
+
+t_mac_without_bash_43_is_infra() {
+    mac_world required
+    mkdir -p "$scratch/oldbash"
+    printf '#!/bin/sh\nexit 1\n' >"$scratch/oldbash/bash"
+    chmod +x "$scratch/oldbash/bash"
+    export FAKE_OLD_BASH=$scratch/oldbash
+    gate_run run 7
+    assert_eq "rc" 4 "$rc"
+    assert_contains "says why" "bash 4.3 or later not found" "$err"
+    assert_eq "no github write" "" "$(gh_writes)"
+    assert_eq "mac-check did not run" 0 "$(grep -c '^MAC ' "$GATE_LOG")"
+}
+
+t_mac_timeout_is_infra() {
+    mac_world required
+    export SSH_EXIT=124
+    gate_run run 7
+    assert_eq "rc" 4 "$rc"
+    assert_eq "no github write" "" "$(gh_writes)"
+}
+
+t_a_failing_mac_check_beats_nothing_but_a_failing_suite_wins() {
+    mac_world required "FAIL_TESTS=1" "FAIL_MAC=1"
+    gate_run run 7
+    assert_eq "rc" 1 "$rc"
+    assert_contains "the suite is the reported gate" '`tests` failed' "$(gh_comments 7)"
+    assert_clean "after both failed"
+}
+
+t_mac_runs_beside_the_linux_suite() {
+    local wait_body='for _ in $(seq 1 200); do [[ -e "$OV/OTHER" ]] && exit 0; read -r -t 0.1 _ <> <(:) || true; done; exit 1'
+    mac_world required \
+        "tests/run.sh=: >\"\$OV/linux\"; ${wait_body//OTHER/mac}" \
+        "tests/mac-check.sh=: >\"\$OV/mac\"; ${wait_body//OTHER/linux}"
+    gate_run run 7
+    assert_eq "rc" 0 "$rc"
+    assert_eq "both ran and met" "linux mac" "$(cd "$OV" && echo *)"
+}
+
+t_a_mac_failure_stops_nothing_early_but_the_suite_failure_cancels_the_mac() {
+    local started=$scratch/mac-started
+    mac_world required "FAIL_TESTS=1" \
+        "tests/mac-check.sh=: >$started; for _ in \$(seq 1 300); do read -r -t 0.1 _ <> <(:) || true; done"
+    gate_run run 7
+    assert_eq "rc" 1 "$rc"
+    assert_clean "after a suite failure with the mac running"
+    assert_eq "no mac-check left" "" "$(pgrep -f 'codeo-gate\.XXXXXX' || true)"
+}
+
+t_mac_temp_files_removed_after_term() {
+    local started=$scratch/mac-started pid wrc=0
+    mac_world required \
+        "tests/mac-check.sh=: >$started; for _ in \$(seq 1 300); do read -r -t 0.1 _ <> <(:) || true; done"
+    (cd "$work" && PATH="$gate_path" exec bash "$plugin_root/scripts/gate.sh" run 7 >/dev/null 2>&1) &
+    pid=$!
+    wait_for "$started" || { echo "FAIL: $case_desc — the mac check never started"; failures=$((failures + 1)); }
+    assert_eq "remote dir exists while running" 1 "$(ls "$stubs/remote/tmp" | wc -l)"
+    kill -TERM "$pid"
+    wait "$pid" || wrc=$?
+    assert_eq "exit code of a TERMed run" 143 "$wrc"
+    assert_clean "after TERM mid-mac"
+    flock -n "$(state_dir)/gate.lock" true || {
+        echo "FAIL: $case_desc — lock still held after TERM"
+        failures=$((failures + 1))
+    }
+    assert_eq "no github write" "" "$(gh_writes)"
+}
+
+t_the_remote_command_cleans_up_when_the_connection_is_killed() {
+    local started=$scratch/remote-started pid d
+    mac_world required
+    mkdir -p "$scratch/pkg"
+    # (the sleep stub exits at once, so the remote script blocks reading a fifo instead)
+    printf '#!/bin/sh\n: >"%s"\nread -r _ <%s\n' "$started" "$scratch/pkg/never" >"$scratch/pkg/gate-mac.sh"
+    mkfifo "$scratch/pkg/never"
+    # shellcheck source=../scripts/gate.sh
+    source "$plugin_root/scripts/gate.sh"
+    (tar -c -f - -C "$scratch/pkg" gate-mac.sh | PATH="$gate_path" ssh -o BatchMode=yes -- studio "$(mac_remote_cmd deadbeef)") &
+    pid=$!
+    wait_for "$started" || { echo "FAIL: $case_desc — the remote script never started"; failures=$((failures + 1)); }
+    d=$(ls "$stubs/remote/tmp")
+    assert_contains "remote dir made" "codeo-gate." "$d"
+    # kill the remote shell (the process the stub exec'd), as a dropped connection would
+    pkill -TERM -f 'codeo-gate\.XXXXXX' || true
+    wait "$pid" || true
+    local _
+    for _ in $(seq 1 100); do
+        [[ -z $(ls "$stubs/remote/tmp") ]] && break
+        read -r -t 0.05 _ <> <(:) || true
+    done
+    assert_eq "remote dir removed" "" "$(ls "$stubs/remote/tmp")"
+}
+
+t_the_local_bundle_is_removed_on_every_path() {
+    mac_world required
+    gate_run run 7
+    assert_clean "after a pass"
+    mac_world required "FAIL_MAC=1"
+    gate_run run 7
+    assert_clean "after a mac failure"
+    mac_world required
+    SSH_EXIT=255 gate_run run 7
+    assert_clean "after ssh 255"
+    mac_world required "FAIL_QC_VERDICT=1"
+    gate_run run 7
+    assert_clean "after an earlier gate failed"
+    assert_eq "no ssh when an earlier gate failed" 0 "$(ssh_calls)"
+}
+
+t_the_bundle_is_complete() {
+    mac_world required
+    export SSH_STREAM_COPY=$stubs/stream.tar
+    gate_run run 7 --no-merge
+    assert_eq "rc" 0 "$rc"
+    local trial pkg=$scratch/pkg bare=$scratch/bundle-only
+    trial=$(sed -n 's/^- trial merge: `\(.*\)`$/\1/p' <<<"$(gh_comments 7)")
+    assert_eq "the proof names a trial sha" 40 "${#trial}"
+    mkdir -p "$pkg" "$bare"
+    tar -x -f "$stubs/stream.tar" -C "$pkg"
+    # a repository that has nothing but the bundle: the gatekeeper's repository is not reachable from it
+    (
+        cd "$bare"
+        git init -q .
+        git fetch -q "$pkg/repo.bundle" refs/codeo-gate/trial
+        git checkout -q --detach FETCH_HEAD
+        assert_eq "checked out the trial commit" "$trial" "$(git rev-parse HEAD)"
+        assert_eq "the PR's file is there" "pr 7" "$(cat pr-7.txt)"
+        assert_eq "the base's file is there" "base" "$(cat README)"
+        assert_eq "no missing objects" "" "$(git fsck --connectivity-only 2>&1 | grep -i 'missing\|error' || true)"
+    )
+    assert_eq "the repository has no remote" "" "$(git -C "$bare" remote)"
+}
+
+t_gate_mac_runs_standalone_with_the_stream_as_the_mac_gets_it() {
+    mac_world required
+    export SSH_STREAM_COPY=$stubs/stream.tar
+    gate_run run 7 --no-merge
+    local pkg=$scratch/pkg2 sha
+    mkdir -p "$pkg"
+    tar -x -f "$stubs/stream.tar" -C "$pkg"
+    sha=$(sed -n 's/^- trial merge: `\(.*\)`$/\1/p' <<<"$(gh_comments 7)")
+    local mrc=0
+    PATH="$gate_path" sh "$pkg/gate-mac.sh" "$pkg" "$sha" >/dev/null 2>&1 || mrc=$?
+    assert_eq "standalone rc" 0 "$mrc"
+    assert_eq "the marker is in the checkout" ran "$(cat "$pkg/repo/mac-ran")"
+    PATH="$gate_path" sh "$pkg/gate-mac.sh" "$pkg" "not-a-sha" >/dev/null 2>&1 || mrc=$?
+    assert_eq "a bad sha is exit 3" 3 "$mrc"
+}
+
+cases=(
+    t_mac_required_pass
+    t_mac_required_failure_exit_1
+    t_mac_advisory_failure_is_noted_and_merges
+    t_mac_off_makes_no_ssh_call
+    t_mac_unreachable_required_exit_4_label_kept
+    t_mac_unreachable_advisory_is_noted
+    t_mac_without_bash_43_is_infra
+    t_mac_timeout_is_infra
+    t_a_failing_mac_check_beats_nothing_but_a_failing_suite_wins
+    t_mac_runs_beside_the_linux_suite
+    t_a_mac_failure_stops_nothing_early_but_the_suite_failure_cancels_the_mac
+    t_mac_temp_files_removed_after_term
+    t_the_remote_command_cleans_up_when_the_connection_is_killed
+    t_the_local_bundle_is_removed_on_every_path
+    t_the_bundle_is_complete
+    t_gate_mac_runs_standalone_with_the_stream_as_the_mac_gets_it
+)
+for c in "${cases[@]}"; do
+    case_desc=$c
+    rm -rf "$scratch/work" "$scratch/origin.git" "$scratch/stubs" "$scratch/ghstate" "$scratch/pkg" "$scratch/pkg2" "$scratch/bundle-only" "$scratch/mac-started" "$scratch/remote-started"
+    [[ -z ${GATE_TRACE:-} ]] || echo "case $c" >&2
+    "$c"
+done
+
+if ((failures > 0)); then
+    echo "$failures failure(s)"
+    exit 1
+fi
+echo "all cases passed"
