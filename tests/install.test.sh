@@ -2606,6 +2606,7 @@ t_private_sums_rejected_then_raw_200_verifies() {
     GH_TOKEN=$private_tok
     in_run --cli-only
     [[ $in_rc -eq 1 ]] || fail "a tampered file passed after a public sums fetch: exit $in_rc"
+    [[ $in_err == *'codeo-pool.sh does not match SHA256SUMS; nothing changed'* ]] || fail "tampered file: wrong message: $in_err"
     in_setup private_sums_ok2; in_mode=''
     in_release v1.1.1
     echo 'SHA256SUMS 401' >"$STUB_DIR/api-http"
@@ -2709,7 +2710,15 @@ t_private_writes_no_gitconfig() {
     GH_TOKEN=$private_tok
     in_run
     [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ -s $STUB_DIR/git-calls && -s $STUB_DIR/claude-env ]] || fail "git and claude were never run, so nothing was checked"
     [[ ! -e $in_dir/home/.gitconfig && ! -e $in_dir/home/.config/git ]] || fail "git config was written"
+    # git's non-ls-remote calls reach the real git under the scratch HOME, so a config write would land there; no
+    # stub may have been asked to configure anything either (--system would not show in HOME).
+    local cfg
+    cfg=$(find "$in_dir/home" \( -name '.gitconfig' -o -name 'gitconfig' \) | wc -l)
+    [[ $cfg -eq 0 ]] || fail "a git config file exists under the scratch HOME"
+    cfg=$(cat "$STUB_DIR/git-calls" "$STUB_DIR/calls" "$STUB_DIR/gh-calls" 2>/dev/null | grep -cE '(^|[[:space:]])config([[:space:]]|$)' || true)
+    [[ $cfg -eq 0 ]] || fail "a config call was made: $(cat "$STUB_DIR/git-calls" "$STUB_DIR/calls" 2>/dev/null)"
 }
 
 t_public_git_env_untouched() {

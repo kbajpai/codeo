@@ -1865,6 +1865,8 @@ t_ensure_home_private_rejected_then_raw_fails() {
     echo 404 >"$cm_dir/raw_status"
     GH_TOKEN=tok_secret123 cm_run home
     [[ ! -e "$cm_home/codeo-container.sh" ]] || fail "a helper was installed"
+    [[ "$cm_status" -ne 0 ]] || fail "a rejected token and a failing raw fetch exited 0"
+    [[ "$cm_err" == *'codeo: could not download https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo-container.sh'* ]] || fail "wrong failure message: $cm_err"
     ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "the token leaked"
 }
 

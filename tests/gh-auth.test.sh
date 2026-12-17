@@ -177,7 +177,8 @@ t_git_run_scopes_the_token() {
 
 t_block_is_bash32_clean() {
     local bad
-    bad=$(grep -nE 'declare -A|mapfile|readarray|\$\{[A-Za-z_0-9]+(,,|\^\^)|local -n|\[\[ -v ' "$block" || true)
+    # No bash 3.2 binary is available here, so the block is checked for what bash 4+ added.
+    bad=$(grep -nE 'declare -A|typeset -A|mapfile|readarray|\$\{[A-Za-z_0-9]+(,,|\^\^|,|\^)[^}]*\}|local -n|declare -n|\[\[ -v |;;&|;&|\|&|&>>|\$\{[A-Za-z_0-9]+: +-[0-9]|coproc' "$block" || true)
     [[ -z $bad ]] || fail "bash 4+ construct in the block: $bad"
     bad=$(grep -nE '(^|[^A-Za-z_])env +[A-Za-z_]+=' "$block" || true)
     [[ -z $bad ]] || fail "env VAR=value in the block: $bad"
