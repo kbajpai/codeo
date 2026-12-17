@@ -1,4 +1,4 @@
-.\" codeo-template: 54
+.\" codeo-template: 55
 .TH CODEO 1 "2026-12-16" "codeo 1.2.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container or an sbx sandbox
@@ -230,7 +230,7 @@ The whole base URL \fBcodeo update\fR downloads from, the scripts and the man pa
 The command also uses it, defaulting to the repository's main branch, to fetch a script that is missing from the home directory.
 .TP
 .B CODEO_NO_GH_AUTH
-When set to anything but empty or 0, every token source (\fBGH_TOKEN\fR, \fBGITHUB_TOKEN\fR and \fBgh auth token\fR) is ignored, so the public URLs are used and a release that publishes no \fBSHA256SUMS\fR prints the unverified note instead of a refusal.
+When set to anything but empty or 0, \fBinstall.sh\fR and every codeo command that talks to GitHub ignore every token source (\fBGH_TOKEN\fR, \fBGITHUB_TOKEN\fR and \fBgh auth token\fR), so the public URLs are used and a release that publishes no \fBSHA256SUMS\fR prints the unverified note instead of a refusal.
 Use it to install or update to a release older than v1.1.0 while signed in to \fBgh\fR; a private repository then fails, since no token is sent.
 An environment variable only; there is no \fB.codeo/config.json\fR key.
 .TP
