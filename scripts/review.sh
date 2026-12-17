@@ -588,8 +588,8 @@ stage_pr() {
     local -a opts=(--no-ext-diff --no-textconv --no-color --submodule=short)
     # The repository copy drops a path with a .codeo component, a dossier's name or a dossier header line; the
     # diff leaves out the same paths, judged on the blob at the merge-base and at HEAD. The copy keeps only regular
-    # files, so a submodule, a symbolic link or a directory at either side is left out, and so is whatever cannot be
-    # checked.
+    # files, so a submodule or a symbolic link at either side is left out, and so is whatever cannot be checked; a
+    # directory on one side is skipped there and the other side is judged.
     local mb path rev blob="$dir.blob" list="$dir.paths" drop entry mode
     mb=$(git -C "$top" merge-base "$base" HEAD) || { echo "codeo: cannot diff against $base" >&2; exit 1; }
     git -C "$top" diff --name-only -z --no-renames "$base...HEAD" "${spec[@]}" > "$list" 2> /dev/null \
@@ -600,9 +600,11 @@ stage_pr() {
         [[ "$dossier_names" != *" ${path##*/} "* ]] || drop=yes
         if [[ "$drop" == no ]]; then
             for rev in "$mb" HEAD; do
-                entry=$(git -C "$top" -c core.quotepath=off ls-tree -z "$rev" -- "$path" 2> /dev/null | tr '\0' '\n') || entry=x
+                entry=$(GIT_LITERAL_PATHSPECS=1 git -C "$top" -c core.quotepath=off ls-tree -z "$rev" -- "$path" 2> /dev/null | tr '\0' '\n') || entry=x
                 [[ -n "$entry" ]] || continue
                 mode=${entry%% *}
+                # A directory on this side is not a file here; the other side's file, if any, is judged on its own.
+                                [[ "$mode" != 040000 ]] || continue
                 if [[ "$mode" != 100644 && "$mode" != 100755 ]] \
                     || ! git -C "$top" show "$rev:$path" > "$blob" 2> /dev/null || has_header "$blob"; then
                     drop=yes
