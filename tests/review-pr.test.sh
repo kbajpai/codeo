@@ -463,6 +463,58 @@ pr_diff_handles_odd_path_names() {
     assert_eq odd-header no "$(has "$staged" SECRET)"
 }
 
+pr_diff_takes_magic_looking_paths_literally() {
+    local repo d="$scratch/stage-magic" staged
+    repo=$(pr_repo)
+    printf 'x\n# Issue #12 — secret\nSECRET colon\n' > "$repo/:foo"
+    printf 'x\n# Issue #12 — secret\nSECRET top\n' > "$repo/:(top)bar"
+    ln -s .codeo/1/qc.md "$repo/:x"
+    echo visible > "$repo/:ok.txt"
+    echo visible > "$repo/:(top)fine.txt"
+    commit_in "$repo" work
+    fake_agy "$repo" "$d"
+    (cd "$repo" && bash "$script" run pr > /dev/null 2>&1) || true
+    staged=$(staged_of "$d")
+    assert_eq colon-secret no "$(has "$staged" "SECRET colon")"
+    assert_eq colon-name no "$(has "$staged" ":foo")"
+    assert_eq top-secret no "$(has "$staged" "SECRET top")"
+    assert_eq top-name no "$(has "$staged" ":(top)bar")"
+    assert_eq link-name no "$(has "$staged" ":x")"
+    assert_eq link-target no "$(has "$staged" "qc.md")"
+    assert_eq colon-ordinary yes "$(has "$staged" ":ok.txt")"
+    assert_eq top-ordinary yes "$(has "$staged" ":(top)fine.txt")"
+}
+
+pr_diff_keeps_the_files_of_a_file_directory_swap() {
+    local repo d="$scratch/stage-swap" staged
+    repo=$(pr_repo)
+    echo old > "$repo/swap"
+    mkdir "$repo/rev"
+    echo old > "$repo/rev/inner.txt"
+    commit_in "$repo" ctx
+    git -C "$repo" update-ref refs/remotes/origin/main HEAD
+    rm "$repo/swap"
+    mkdir "$repo/swap"
+    echo new > "$repo/swap/inner.txt"
+    commit_in "$repo" swap
+    fake_agy "$repo" "$d"
+    rc=0
+    (cd "$repo" && bash "$script" run pr > /dev/null 2>&1) || rc=$?
+    staged=$(staged_of "$d")
+    assert_eq file-to-dir-exit 0 "$rc"
+    assert_eq file-to-dir yes "$(has "$(cat "$d/input/files.txt")" swap/inner.txt)"
+    assert_eq file-to-dir-diff yes "$(has "$staged" "+new")"
+    rm -rf "$repo/rev"
+    echo newfile > "$repo/rev"
+    commit_in "$repo" reverse
+    git -C "$repo" update-ref refs/remotes/origin/main HEAD~1
+    d="$scratch/stage-swap2"
+    fake_agy "$repo" "$d"
+    (cd "$repo" && bash "$script" run pr > /dev/null 2>&1) || true
+    assert_eq dir-to-file yes "$(has "$(cat "$d/input/files.txt")" rev)"
+    assert_eq dir-to-file-diff yes "$(has "$(cat "$d/input/diff.patch")" "+newfile")"
+}
+
 pr_diffstat_shows_a_rename_in_full() {
     local repo d="$scratch/stage-ren" dir stat
     repo=$(pr_repo)
@@ -484,12 +536,18 @@ pr_diffstat_shows_a_rename_in_full() {
 }
 
 pr_bad_base_is_reported_before_the_extra_inputs() {
-    local repo
+    local repo outside
     repo=$(pr_repo)
+    # A header refusal comes after the base check: the bad base wins.
     printf '# Issue #5 — qc\n' > "$scratch/hdr3.md"
     pr_go "$repo" run pr --base nope "$scratch/hdr3.md"
-    assert_eq exit 1 "$rc"
-    assert_eq text "codeo: cannot diff against nope" "$err"
+    assert_eq header-exit 1 "$rc"
+    assert_eq header-text "codeo: cannot diff against nope" "$err"
+    # A refusal by name comes while the arguments are read: it wins over the bad base.
+    outside=$(mktemp -d -p "$scratch")
+    : > "$outside/qc.md"
+    pr_go "$repo" run pr --base nope "$outside/qc.md"
+    assert_eq name-exit 15 "$rc"
 }
 
 pr_empty_diff_is_exit_0_and_calls_nothing() {
@@ -707,6 +765,7 @@ for c in pr_prompt_states_the_four_lenses pr_needs_no_file other_points_still_ne
     pr_cuts_a_large_diff pr_leaves_a_header_file_out_of_the_diff pr_refuses_a_dossier_header_in_an_extra_input \
     pr_diff_leaves_out_dossier_shaped_paths pr_diffstat_keeps_full_paths pr_base_needs_a_ref_not_empty pr_empty_diff_is_exit_0_and_calls_nothing \
     pr_diff_leaves_out_a_changed_submodule pr_diff_leaves_out_a_symlink pr_diff_handles_odd_path_names \
+    pr_diff_takes_magic_looking_paths_literally pr_diff_keeps_the_files_of_a_file_directory_swap \
     pr_diffstat_shows_a_rename_in_full pr_bad_base_is_reported_before_the_extra_inputs \
     pr_empty_diff_still_refuses_a_bad_input pr_always_sends_the_repository_copy pr_ignores_mapRepos \
     pr_run_returns_the_findings_and_records_the_run pr_keeps_the_agy_flags pr_strips_the_environment pr_names_the_six_failures \
