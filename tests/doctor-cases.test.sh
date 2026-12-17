@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Guards the split of tests/doctor.test.sh (issue #421): every top-level function of a doctor part is a case listed in
-# the cases=( ... ) array of its own file or a helper declared in its helpers=( ... ) array, no case is listed twice
-# across the parts, and every part sources tests/fixtures/doctor-lib.sh and does not define the library's fail, run or
-# sync_origin itself. A function that is defined but listed nowhere would run nowhere and pass silently; this fails on it.
+# Guards the split of tests/doctor.test.sh into doctor.test.sh, doctor-2.test.sh and doctor-3.test.sh (issue #421):
+# every top-level function of a doctor part is a case listed in the cases=( ... ) array of its own file or a helper
+# declared in its helpers=( ... ) array, no case is listed twice across the parts, and every part sources
+# tests/fixtures/doctor-lib.sh and does not define the library's fail, run or sync_origin itself. A function that is
+# defined but listed nowhere would run nowhere and pass silently; this fails on it.
 # Four cases, each a function named in the final cases=( ... ) array.
 #
 #   bash tests/doctor-cases.test.sh
@@ -16,7 +17,7 @@ repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 failures=0
 current=""
 
-parts=(doctor.test.sh)
+parts=(doctor.test.sh doctor-2.test.sh doctor-3.test.sh)
 
 # fail <message>: record one failure against the running case.
 fail() {

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Sourced by tests/doctor*.test.sh (issue #421): the scratch repository, HOME, git identity, the gh stub, PATH, fail,
-# the config fixtures and sync_origin and run. Defines functions and variables and runs no case; sourcing it cds into
-# the scratch repository, so a part starts there. The trap removing the scratch directory is the caller's EXIT trap.
+# the config fixtures, sync_origin and run, and the helpers and values more than one part uses. Defines functions and
+# variables and runs no case; sourcing it cds into the scratch repository, so a part starts there. The trap removing
+# the scratch directory is the caller's EXIT trap.
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 script="$plugin_root/scripts/doctor.sh"
 work=$(mktemp -d)
@@ -145,3 +146,33 @@ sync_origin() {
 }
 run() { sync_origin; out=$(bash "$script" "$@" 2>&1) && rc=0 || rc=$?; }
 
+
+
+# Helpers and values used by cases of more than one part (the closure rule of issue #421).
+codename_line() { # $1 = JSON for .codename, or "" for none; runs doctor, sets out and rc
+    if [[ -n $1 ]]; then
+        jq --argjson c "$1" '. + {codename: $c}' <<<"$healthy" > .codeo/config.json
+    else
+        echo "$healthy" > .codeo/config.json
+    fi
+    run
+}
+
+plugin_allow_row() { grep '^[a-z]* plugin-allow: ' <<<"$out" || true; }
+
+# A directory of symlinks to every tool the real PATH has except $1, to run a case on a machine without it.
+path_without_names() {
+    local d f dir="$work/without-$1"
+    rm -rf "$dir"; mkdir -p "$dir"
+    for d in $(tr ':' ' ' <<<"$PATH"); do
+        for f in "$d"/*; do
+            [[ -x $f && ! -d $f && ${f##*/} != "$1" && ! -e $dir/${f##*/} ]] && ln -s "$f" "$dir/${f##*/}"
+        done
+    done
+    echo "$dir"
+}
+
+# config-keys: the config is read as written and every key checked against lib/config-keys.tsv.
+keys_line() { grep '^\(ok\|fail\) config-keys: ' <<<"$out" || fail "no config-keys line: $out"; }
+
+plugin_version=$(jq -r .version "$plugin_root/.claude-plugin/plugin.json")
