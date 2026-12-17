@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2, after the send-back from `qc.md` round 1 (F1: `docs/skills.md` is stale and was not in the footprint). The amended footprint is under `## Notes`. Q5, an overlap with #457 on `docs/skills.md`, is open; no round 2 outcome is written until it is answered. Round 1 (Q1-Q4 answered, plan built) stands as written.
+Round 2, after the send-back from `qc.md` round 1. Q5 is answered (A). The amended footprint is committed under `## Notes`; the round 2 tasks are drafted in `.codeo/463/plan-draft.md` and wait for the engineer's approval, so no round 2 outcome is written yet. Round 1 (Q1-Q4 answered, plan built) stands as written.
 
 ## Questions
 
@@ -65,6 +65,8 @@ A — proceed and coordinate
 - **C — re-scope.** Leave `docs/skills.md` out and file a follow-up issue. The page stays untrue under the default settings after the merge, and QC's blocking finding F1 stands, so the engineer would have to accept that at the next QC round.
 
 **Answer:**
+Q5 – A (proceed and coordinate)
+
 
 ## Notes
 
@@ -89,7 +91,7 @@ A — proceed and coordinate
 files:      scripts/clock.sh, lib/config-keys.tsv, lib/env.sh, skills/init/SKILL.md, skills/plan/SKILL.md, skills/implement/SKILL.md, skills/qc/SKILL.md, skills/close/SKILL.md, docs/clock.md, docs/configuration.md, docs/handoff.md, docs/first-workflow.md, docs/skills.md, docs/benchmark-issue.md, tests/clock.test.sh, tests/clock-skills.test.sh, tests/readme.test.sh, tests/fixtures/clock/**, changelog.d/463.md, docs/plans/2026-12-17-clock-chat-comment-settings-463.md
 wiki:       none
 exclusive:  skill:init, skill:plan, skill:implement, skill:qc, skill:close
-sequenced:  beside #455 — docs/configuration.md; the clock.* rows go after the ci.requiredChecks row (Q4)
+sequenced:  beside #455 — docs/configuration.md; the clock.* rows go after the ci.requiredChecks row (Q4); beside #457 — docs/skills.md; only the clock clause in five Writes bullets is reworded (Q5)
 ```
 
 ## Outcome
