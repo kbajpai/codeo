@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Done. Round 2 built after the send-back from `qc.md` round 1; the outcome is written; next: `/codeo:qc`. Round 1 stands as written.
+Done. Round 3 built after the send-back from `qc.md` round 2; the outcome is written; next: `/codeo:qc`. Rounds 1 and 2 stand as written.
 
 ## Questions
 
@@ -76,8 +76,29 @@ Built from the plan's "Round 2" section (Tasks 8-11) by `superpowers:subagent-dr
 - Task 9's implementer wrote the skill edits before the new pins, so those pins were not seen failing; the task review checked each pin against the old text and found it would fail on a revert.
 - Parked minors, none blocking: the close bullet's clock clause in `docs/skills.md` drops "not written to a file"; the qc and close question-stop gates are pinned by presence in the five-skill loop rather than by exact sentence; the negative pin catches two old wordings only.
 
+### Round 3
+2026-12-17
+(send-back from qc.md round 2)
+
+Built from the plan's "Round 3" section (Tasks 12-14) by `superpowers:subagent-driven-development` on the subagent model (sonnet), one implementer per task; Task 12 had its own reviewer (spec ✅, quality approved, two minors not acted on). `sync-main.sh` merged one commit from `origin/main` first (`also changed on main: docs/configuration.md`, a `review.agy.repoContext` row only); the three `clock.*` rows are intact, so there was nothing to re-check beyond that.
+
+**Findings answered.**
+- F7 (blocking): `docs/skills-inventory.md` [close-20] now says the total is built with `clock.sh run <N> --comment` and posted only when the body is not empty (so `clock.comment: off` posts nothing and that is not a failure), and that the `--chat` summary is empty when `clock.chat` is `off`; the pin moved one line (`ec46f84`).
+- F8: `docs/clock.md` says `clock.sh table` prints only when `clock.chat` is `step` (`bece954`).
+- F9: `clock.sh log` and `table` keep rejecting an extra argument; the changelog fragment says so and `clock_log_rejects_extra_argument` pins it. No code change (`bece954`).
+- F10: `docs/clock.md` says a missing or empty `.codeo/config.json` is the defaults and gives the two invalid-JSON errors; `clock_settings_empty_config_is_defaults` pins it (`bece954`).
+
+**Deviation (a base-merge consequence).** The merge brought `changelog.d/455.md` with `Config schema: unchanged`, and the release check refuses fragments that disagree, so `release` failed on this branch. `changelog.d/463.md` now says `Config schema: unchanged` too (its keys are optional, as #455's are); `ed89b5f`. The file is in the footprint, and no plan task covered it.
+
+**Documentation pages changed:** `docs/skills-inventory.md`, `docs/clock.md`, `changelog.d/463.md`.
+
+**Build:** the `shell` suite's build is `true`: exit 0.
+
+**Plan checks (Task 14).** `bash tests/run.sh`: one failing file, `review.test.sh`, the known `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed` (exit 127 for 15, fails on a clean `origin/main` too); every other file passed. `bash tools/shellcheck.sh`: exit 0. The sweep for `total is posted once`, `print nothing when their key says off`, `time and token tables` and `clock tables are printed` in `docs/`, `skills/` and `README.md` (outside `docs/plans/`) prints nothing.
+
 ## Log
 
 - 2026-12-17 — Q1-Q1 raised (overlap with #457) · cost: codeo 1.2.0 · 0m · sonnet-5-5 17k in + 439k cached / 711 out · time: model 0m14s · tools 0m08s · network 0m06s · engineer 0m00s · idle 0m00s · wall 0m28s · on linux-x86_64
 - 2026-12-17 — built: 6 tasks, final review and one fix wave (38987ab..6927768) · cost: codeo 1.2.0 · 101m · sonnet-5-5 1.2M in + 31.1M cached / 139k out · time: model 83m20s · tools 15m09s · network 0m14s · engineer 1m47s · idle 0m00s · wall 100m30s · on linux-x86_64
 - 2026-12-17 — round 2 built: Tasks 8-11, final review and one fix (a099da8..68d7c95) · cost: codeo 1.2.0 · 30m · sonnet-5-5 403k in + 12.7M cached / 44k out · time: model 21m33s · tools 0m25s · network 0m06s · engineer 8m19s · idle 0m00s · wall 30m23s · on linux-x86_64
+- 2026-12-17 — round 3 built (Tasks 12-14, send-back from qc.md round 2) · cost: codeo 1.2.0 · 28m · sonnet-5-5 179k in + 6.9M cached / 21k out · time: model 9m09s · tools 18m25s · network 0m04s · engineer 0m00s · idle 0m00s · wall 27m38s · on linux-x86_64
