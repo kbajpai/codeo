@@ -311,6 +311,12 @@ done <<'CASES'
 {"clock":{"chat":"loud"}}|clock.chat
 {"clock":{"comment":"step"}}|clock.comment
 {"clock":{"stepTokens":"true"}}|clock.stepTokens
+{"clock":{"chat":["off"]}}|clock.chat
+{"clock":{"chat":["step"]}}|clock.chat
+{"clock":{"comment":["off"]}}|clock.comment
+{"clock":{"chat":1}}|clock.chat
+{"clock":{"comment":true}}|clock.comment
+{"clock":{"stepTokens":1}}|clock.stepTokens
 {"clock":"x"}|clock
 not json|invalid JSON
 CASES
@@ -608,6 +614,12 @@ done <<'CASES'
 {"clock":{"chat":"loud"}}|clock.chat
 {"clock":{"comment":"step"}}|clock.comment
 {"clock":{"stepTokens":"true"}}|clock.stepTokens
+{"clock":{"chat":["off"]}}|clock.chat
+{"clock":{"chat":["step"]}}|clock.chat
+{"clock":{"comment":["off"]}}|clock.comment
+{"clock":{"chat":1}}|clock.chat
+{"clock":{"comment":true}}|clock.comment
+{"clock":{"stepTokens":1}}|clock.stepTokens
 {"clock":"x"}|clock
 not json|invalid JSON
 CASES

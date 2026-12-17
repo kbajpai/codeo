@@ -97,8 +97,8 @@ clock_settings() {
         if type != "object" then "E\tinvalid JSON in \($p): not an object"
         elif has("clock") and (.clock | type) != "object" then "E\tclock must be an object, got \(.clock | tojson)"
         else (.clock // {}) as $c
-          | if ($c | has("chat")) and (["off","summary","step"] | index($c.chat) == null) then "E\tclock.chat must be off, summary or step, got \($c.chat | tojson)"
-            elif ($c | has("comment")) and (["off","summary"] | index($c.comment) == null) then "E\tclock.comment must be off or summary, got \($c.comment | tojson)"
+          | if ($c | has("chat")) and (($c.chat | type) != "string" or (["off","summary","step"] | index($c.chat) == null)) then "E\tclock.chat must be off, summary or step, got \($c.chat | tojson)"
+            elif ($c | has("comment")) and (($c.comment | type) != "string" or (["off","summary"] | index($c.comment) == null)) then "E\tclock.comment must be off or summary, got \($c.comment | tojson)"
             elif ($c | has("stepTokens")) and ($c.stepTokens | type) != "boolean" then "E\tclock.stepTokens must be true or false, got \($c.stepTokens | tojson)"
             else "O\t\($c.chat // "summary")\t\($c.comment // "summary")\t\($c.stepTokens // false)" end
         end' --arg p "$cfg" "$cfg" 2>/dev/null) || die "invalid JSON in $cfg"
