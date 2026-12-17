@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3 answers qc.md round 2 (F1-F6 fixed, `fa14494`); the build passes. Nothing is open. Next: `/codeo:qc`.
+Round 4 answers qc.md round 3 (F1-F4 fixed, `39f5ffe` and `eaf5d2e`; F5 is a wording question for the criterion's author, not code); the build passes. Nothing is open. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -70,8 +70,26 @@ Each finding was checked against the code before work began; all six held, none 
 
 **Deviations from the plan:** none. `docs/plans/` still holds the plan's earlier empty-diff wording, which this skill does not edit. No other page changed; no shared environment.
 
+### Round 4 — 2026-12-17
+
+(send-back from qc.md round 3)
+
+Each finding was checked against the code before work began; F1-F4 held, none went to a question. F5 (`manifest pr` does not write `repo-files.txt`) is a wording mismatch with the first acceptance criterion, not a defect: `manifest` prints the copy's file and byte count and only `run` writes the listing, as at `map`, and the docs say so. It changes nothing here and is for the engineer to settle with the criterion's author. The base branch was already merged and `overlap.sh 455` printed nothing.
+
+**Fixed** (`39f5ffe`, `eaf5d2e`):
+- **F1 (blocking).** The per-path mode read (`git ls-tree`) runs with `GIT_LITERAL_PATHSPECS=1`, so a changed file named like pathspec magic (`:foo`, `:(top)bar`) is read as itself, its header is found and it is left out; a `:x` symlink with no `x` is left out too. The exclusions were already literal.
+- **F3.** A directory (`040000`) on one side of a path is skipped on that side and the other side is judged, so replacing a file with a directory (or the reverse) keeps the regular files the repository copy holds in the diff.
+- **F2.** `docs/review-engine.md` and its flowchart give the real order: name and `.codeo` refusals (exit 15) and unreadable files (exit 2) while the arguments are read, then settings, the agy-installed check (exit 10), the base check (exit 1), header refusals (exit 15) and the empty-diff answer. A test pins both halves: a bad `--base` with a header-carrying extra input exits 1, with a dossier-named extra input exits 15.
+- **F4.** The docs say the diff leaves out what the copy leaves out for dossier reasons, and that a path the copy omits through `.gitattributes` `export-ignore` still appears in the diff.
+- Tests in `tests/review-pr.test.sh`: `pr_diff_takes_magic_looking_paths_literally`, `pr_diff_keeps_the_files_of_a_file_directory_swap`, and the reworked `pr_bad_base_is_reported_before_the_extra_inputs`. The header, symlink and name assertions failed before the fix.
+
+**Build:** the `shell` suite's `build` is `true`; exit 0. `tools/shellcheck.sh` exit 0. `review-pr`, `review-docs` and `review-wiki` pass; `review.test.sh` fails only the baseline case `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed` (exit 127, as on the base commit). The full suite is `/codeo:qc`'s.
+
+**Deviations from the plan:** none. The code and the F1/F3 tests landed in different commits (`39f5ffe` holds `scripts/review.sh`, `eaf5d2e` the tests and docs). No shared environment.
+
 ## Log
 
 - 2026-12-17 — implemented: docs/plans/2026-12-17-agy-pr-review-point-455.md, 6 tasks · cost: codeo 1.2.0 · 61m · sonnet-5-5 902k in + 19.7M cached / 120k out · time: model 58m17s · tools 2m12s · network 0m03s · engineer 0m19s · idle 0m00s · wall 60m51s · on linux-x86_64
 - 2026-12-17 — round 2: qc round 1 findings F1-F5 fixed · cost: codeo 1.2.0 · 9m · sonnet-5-5 252k in + 2.8M cached / 18k out · time: model 6m42s · tools 1m59s · network 0m01s · engineer 0m00s · idle 0m00s · wall 8m42s · on linux-x86_64
 - 2026-12-17 — round 3: qc round 2 findings F1-F6 fixed · cost: codeo 1.2.0 · 9m · sonnet-5-5 97k in + 2.4M cached / 18k out · time: model 7m34s · tools 1m51s · network 0m00s · engineer 0m00s · idle 0m00s · wall 9m25s · on linux-x86_64
+- 2026-12-17 — round 4: qc round 3 findings F1-F4 fixed · cost: codeo 1.2.0 · 12m · sonnet-5-5 79k in + 2.5M cached / 16k out · time: model 9m32s · tools 2m07s · network 0m00s · engineer 0m00s · idle 0m00s · wall 11m39s · on linux-x86_64
