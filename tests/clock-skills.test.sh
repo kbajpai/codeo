@@ -236,6 +236,12 @@ done
 hclock=$(grep -F 'The clock tables go above the rule.' "$root/docs/handoff.md")
 grep -qF 'also prints the workflow summary there at its three ends, unless `clock.chat` is `off`' <<<"$hclock" || fail "docs/handoff.md: the clock bullet does not say the workflow summary is unless clock.chat is off"
 
+# docs/skills-inventory.md: rule close-20 follows clock.comment and clock.chat (#463).
+c20=$(grep -F -- '- [close-20] ' "$root/docs/skills-inventory.md")
+for want in 'clock.sh run <N> --comment' 'only when the body is not empty' '`clock.comment` is `off`' 'clock.sh run <N> --chat' '`clock.chat` is `off`'; do
+    grep -qF -- "$want" <<<"$c20" || fail "skills-inventory close-20: missing '$want'"
+done
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1
