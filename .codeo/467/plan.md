@@ -80,6 +80,15 @@ A + B — fix Groups A and B before release, and promise Group C (items 7–9) u
 - 2026-12-17 — the release PR's CHANGELOG date is the UTC date the PR opens; Task for it passes `--date` and checks `gh pr view --json createdAt`.
 - 2026-12-17 — the Group C items (Q2 7-9) are promises for `/codeo:triage`: the `codeo gate status` wording in `codeo.1` and `--help`; the private-repo remedy in `docs/skills.md`'s `plugin-pin` text; the `clock.sh log|table` extra-argument usage line in `docs/`.
 
+### Footprint
+
+```
+files:      changelog.d/455.md, changelog.d/456.md, changelog.d/457.md, changelog.d/463.md, tests/clock-skills.test.sh, docs/setting-up.md, docs/troubleshooting.md, docs/review-engine.md, docs/gate.md, docs/configuration.md, docs/skills.md, docs/plans/2026-12-17-release-v1-3-0-467.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
