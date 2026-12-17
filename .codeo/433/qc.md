@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 stopped at step 2, before grading: `overlap.sh 433` printed two overlaps with #403 that this issue's dossiers have not raised (Q1, Q2). The sync found the branch already contains `origin/main` (merge base `6d7dad7`). Nothing has been built, tested or reviewed in this pass yet; once Q1 and Q2 are answered, `/codeo:qc` runs the whole pass from step 0.
+Round 1 is written: the build passes, the suite's only failure predates the branch, three of four criteria are met, and three blocking findings (F1-F3, all the plan's) send it back to `/codeo:plan`. Q1 and Q2 (overlaps with #403) are answered. Nothing is open in this file.
 
 ## Questions
 
@@ -41,8 +41,50 @@ proceed and coordinate
 
 ## Outcome
 
-_Pending — written at the hand-off._
+### Round 1 — 2026-12-17
+
+Graded base: 6d7dad7a456ec3264dcbac334114c1dcd267d034
+
+The sync (`scripts/sync-main.sh --abort-on-conflict`) printed `sync-main: the branch already contains origin/main`, so there is no `Behind:` line and no `also changed on main:` list. Q1 and Q2 (overlaps with #403 on `docs/troubleshooting.md` and `templates/containers.manifest`) were answered `proceed and coordinate`. `overlap.sh 433` then printed nothing, and `overlap.sh --outside 433` printed nothing (every changed path is in the plan's footprint).
+
+**Scope.** `scope.sh origin/main HEAD` printed `suite.shell=true` (the shell suite is needed for the unclassified paths `changelog.d/433.md`, `templates/containers.manifest`, `templates/containers/.devcontainer/codeo-track.sh` and the dossier files). No environment is configured, so there is no `deploy=` line and no environment block.
+
+**Build.** The `shell` suite's `build` is `true`: `build exit=0`.
+
+**Suite.** `bash tests/run.sh` ran the whole `shell` suite: one failing case, `review.test.sh: run_repo_context_fails_closed_when_a_header_file_cannot_be_removed — exit: want [15] got [127]` (`1 case(s) failed`, `suite exit=1`). Every other file passed, including `review-docs`, `template-manifest`, `containers`, `track.test.sh`, and the parity case `review_redaction_keeps_the_codeo_track_rules` in `review.test.sh`. The same case fails identically on the merge base: `git worktree` at `6d7dad7`, `bash tests/review.test.sh` printed `FAIL: run_repo_context_fails_closed_when_a_header_file_cannot_be_removed — exit: want [15] got [127]` and `1 case(s) failed`. It predates the branch and is not a finding against it (it is the "later work" line in `implement.md`'s `## Notes`).
+
+**Acceptance criteria.**
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| Each of the six forms above comes out redacted from `redact_text`. | met | the real `redact_credentials` and `redact_text` extracted from `scripts/review.sh` on the six forms: `api_key=<redacted>`, `x-api-key: <redacted>`, `password=<redacted>`, `Cookie: <redacted>`, `"client_secret":"<redacted>"`, `https://x.com/cb?code=<redacted>&state=1`; rows in `run_unusable_output_redacts_every_credential_form` (`tests/review.test.sh`) pass |
+| A test per form fails if its rule is removed. | met | the reviewer removed each of the three rules and each keyword alternative in turn from a copy and found a row's secret left in place every time (reviewer's report, this pass); rows `api-key`, `x-api-key`, `password`, `cookie`, `client-secret`, `url-code` in `tests/review.test.sh` and the matching rows in `tests/track.test.sh` |
+| The parity test between `review.sh` and `codeo-track.sh` still passes, and the templates are restamped where the repository requires it. | met | `review_redaction_keeps_the_codeo_track_rules` passes in the suite; the three `redact_credentials` bodies have one md5 (`a41184b9…`); `bash scripts/containers.sh --check` exits 0; the manifest changes one line, `codeo-track.sh` 15 to 16 |
+| `docs/review-engine.md` and `docs/troubleshooting.md` list what is redacted, matching the code. | not met | F3: `docs/troubleshooting.md:41` says the tracking-comment cause is redacted "with the same rules as the exit-14 log", but `gh_cause` pipes only through `redact_credentials` (`.devcontainer/codeo-track.sh:240`), which has none of the Google forms or the home-directory rewrite; F2 also makes `docs/review-engine.md`'s limits sentence incomplete |
+
+**Documentation check.** `docs/review-engine.md` and `docs/troubleshooting.md` are the pages for this behaviour and both were changed; neither has an issue number or "now"/"no longer". `invariants-extra` and `wiki-rules` overlays: none (exit 3); no invariants file, no wiki module. The claims that are untrue are F2 (partly) and F3.
+
+**Review.** An independent reviewer (opus, no engine cue) was given the acceptance criteria and the diff, not the implementer's account. I reproduced each finding below against the real functions before classifying it. For each blocking finding the cause is clear from the reproduction, so the debugging skill's Phase 1 added nothing: F1's cause is the order of the rules, F2's is the stop-character class of rule 6, F3's is the wording.
+
+**Findings.**
+
+- **F1 (blocking, `/codeo:plan`'s)** — The new URL-query rule breaks the existing Google OAuth redaction. `redact_credentials` runs first and writes `<redacted>` into the query; `redact_text`'s Google rule `(accounts\.google\.com/o/oauth2/[A-Za-z0-9_/.-]*\?)[^ "<>]*` then stops at the `<`, so the rest of the query is printed. Reproduced: `https://accounts.google.com/o/oauth2/auth?key=AAA&login_hint=alice@example.com&client_secret_hint=zz` gives `…/auth?<redacted><redacted>&login_hint=alice@example.com&client_secret_hint=zz`; the base version gives `…/auth?<redacted>`. `docs/review-engine.md` still says the query string of an OAuth sign-in URL is redacted. `scripts/review.sh:378` with the Google rule at `:392`. The plan put the rules before the Google rules and left those untouched, so the code does what the plan says and the plan was wrong.
+- **F2 (blocking, `/codeo:plan`'s)** — A secret value is cut at `,`, `;`, `&`, `}` or `]` even inside quotes, so the tail leaks. Reproduced: `"password":"ab,cd;ef&gh"` gives `"password":"<redacted>,cd;ef&gh"`; `password=p@ss;word` gives `password=<redacted>;word`; `PASSWORD="abc}def"` gives `PASSWORD="<redacted>}def"`. Passwords hold these characters, and the issue's requirement is that redaction stays on the safe side. The stop characters are the plan's decision (Q3's answer asked for `}` and `]`), so the code does what the plan says; changing them, for example to redact up to the matching closing quote when a quote opens the value, changes an answer the engineer gave and is decided in a new plan round. `docs/review-engine.md` names only the space as a limit for quoted values, which hides the rest.
+- **F3 (blocking, `/codeo:plan`'s)** — `docs/troubleshooting.md:41` says the tracking-comment cause is "redacted with the same rules as the exit-14 log". The exit-14 log uses `redact_text` (the shared rules plus the `ya29.`, `1//`, `AIza` and OAuth-URL rules and the `~` rewrite); the tracking comment uses `redact_credentials` only. The plan's Task 3 asked for "the same rules", so the wording follows the plan.
+- **F4 (non-blocking, `/codeo:plan`'s)** — JSON-escaped forms are not covered: `{"response":"{\"client_secret\":\"GOCSPX-ZZ\"}"}` is printed unchanged, because the optional quote before `:` does not accept `\"`. The log's `== stdout ==` section is agy's JSON, so the escaped form is likely there. The documentation already lists "a token inside JSON-escaped text" as unredacted, and the existing rules have the same limit.
+- **F5 (non-blocking, `/codeo:plan`'s)** — Rule 6's value class does not exclude `)` or `\`: `agy denied: Bash (export PASSWORD=hunter2), Bash (ls)` gives `Bash (export PASSWORD=<redacted>, Bash (ls)`, losing a parenthesis. Safe-side over-redaction of diagnostic text; goes away if F2's redesign settles the value class.
+- **F6 (non-blocking, `/codeo:plan`'s)** — The `Cookie` rule runs to the end of the line, so `{"headers":{"cookie":"SID=abc; x=1","a":1}}` becomes `{"headers":{"cookie":"<redacted>` and a one-line JSON stdout loses its tail. This is Q3's answer, accepted over-redaction.
+- **F7 (non-blocking, `/codeo:plan`'s)** — URL-fragment tokens (`#access_token=…`) are not covered; Q4 chose the URL query only and the docs say so.
+- **F8 (non-blocking, `/codeo:implement`'s)** — The comment above `redact_credentials` (three copies) does not say a colon is required for `Cookie`, and `changelog.d/433.md` names only some keywords.
+- **F9 (non-blocking, `/codeo:implement`'s)** — `docs/troubleshooting.md:262` gives a partial list of what the log redacts; it links to the full list.
+
+The reviewer's strengths, confirmed: rows discriminate, negative rows guard against over-redaction, `gh_cause`'s 403/404 hint matches on the raw text before redaction, `unusable_detail` reads `denied_actions` with `jq` from the raw stdout.
+
+**Routing.** F1, F2 and F3 are blocking and all three are the plan's: F1 and F2 change rule text the plan prescribes (and F2 revisits an answer the engineer gave), and F3 repeats the plan's wording. The plan round should settle these with the engineer: the order of the Google and generic rules (F1), how a quoted value is redacted (F2), the wording of the tracking-comment entry (F3), and whether F4 to F7 are in this change or filed as their own issues. F8 and F9 are small and ride along with the implementation that follows. No issue was filed in this pass.
+
+**Verdict: back to `/codeo:plan`.**
 
 ## Log
 
 - 2026-12-17 — Q1-Q2 raised (overlaps with #403) · cost: codeo 1.3.0 · 1m · opus-5-5 242k in + 539k cached / 3k out · time: model 0m27s · tools 0m21s · network 0m01s · engineer 0m00s · idle 0m00s · wall 0m49s · on linux-x86_64
+- 2026-12-17 — round 1: back to /codeo:plan (F1-F3 blocking) · cost: codeo 1.3.0 · 40m · opus-5-5 315k in + 1.6M cached / 20k out · sonnet-5-5 43k in + 3M cached / 13k out · time: model 34m06s · tools 2m14s · network 0m30s · engineer 3m15s · idle 0m00s · wall 40m05s · on linux-x86_64
