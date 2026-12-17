@@ -209,7 +209,7 @@ in prose exist (only the script's existence is checked).
 
 - [close-19] A failure of the wiki step (13a), whatever its cause, is one `codeo:` line and the close goes on; nothing in it can keep the lock, skip a release or stop step 14 or 16.
 
-- [close-20] The workflow's total is posted once, with `github.sh issue comment`, at each of its three ends: after the merged close's step 15 and before step 16, at the end of a completed stash, and at the end of a completed abandon; a re-run that reaches the end again posts a new comment and the earlier one stands.
+- [close-20] At each of the workflow's three ends (after the merged close's step 15 and before step 16, at the end of a completed stash, and at the end of a completed abandon) the workflow's total is built once with `clock.sh run <N> --comment` and posted with `github.sh issue comment` only when the body is not empty: when `clock.comment` is `off` the body is empty, nothing is posted and that is not a failure. The workflow summary (`clock.sh run <N> --chat`) is then printed above the closing block, and is empty when `clock.chat` is `off`. A re-run that reaches the end again posts a new comment and the earlier one stands.
 
 - [close-21] A failed total run or post is reported loudly with the body (or the error) and never stops the close, skips a release or keeps the lock.
 

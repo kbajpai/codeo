@@ -119,7 +119,7 @@ is the container the message names.
    back to a human indefinitely, so it is the one that most needs to survive the machine. Append
    this invocation's `## Log` line first, `- <date> — Q<first>-Q<last> raised · cost: …`, as at step 10
    sub-step 4, with its cost and its time part: the one clock snapshot is taken right before writing
-   that line, and the tables are printed (step 11 says where) above what the stop prints. Then
+   that line, and the compact table is printed (step 11 says where) above what the stop prints only when `clock.chat` is `step`. Then
    print the dossier's path and the numbers still open, and end the turn. Do not draft past an
    unresolved unknown. Re-invoking this skill resumes *from the file*: re-read it, take the
    answers, and either raise follow-ups as new numbers or carry on. Raise the follow-ups — a plan
@@ -430,9 +430,7 @@ is the container the message names.
 
 11. **Report** the file path and a one-line summary.
     Immediately above the closing block print the output of
-    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" table "${TMPDIR:-/tmp}/codeo-clock-<N>-plan.json"`, the tables copied into your own message text (not left in the tool output, which the chat collapses) (the same snapshot the exit's Log line used, taken right
-    before that line), or, when `clock.sh` could not run, `clock: unavailable — <the one line it
-    printed>` in its place; then `rm -f "${TMPDIR:-/tmp}/codeo-clock-<N>-plan.json"`. Exits that write no time part and print no tables, and take no snapshot: a role-guard or lock stop, which prints one line and writes no Log line. Its question stop (step 4, or step 8's shell question) writes the Log line as at step 10 sub-step 4, with the time part, and prints the tables.
+    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" table "${TMPDIR:-/tmp}/codeo-clock-<N>-plan.json"`, which is empty unless `clock.chat` is `step`; when it is not empty, copy it into your own message text (not left in the tool output, which the chat collapses) (the same snapshot the exit's Log line used, taken right before that line), or, when `clock.sh` could not run or stopped on an invalid `clock.*` value, `clock: unavailable — <the one line it printed>` in its place (the line names the key, so an invalid `clock.*` value is shown there); a Log line written then still ends with its time part, because `snap` and `log` read no setting, and ` · time: unavailable`, never an estimate, only when `snap` or `log` itself failed; then `rm -f "${TMPDIR:-/tmp}/codeo-clock-<N>-plan.json"`. Exits that write no time part and print no tables, and take no snapshot: a role-guard or lock stop, which prints one line and writes no Log line. Its question stop (step 4, or step 8's shell question) writes the Log line as at step 10 sub-step 4, with the time part, and prints the compact table only when `clock.chat` is `step`.
     Then end with the closing block
     (`${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Closing block`): the next goal is building the plan,
     the steps are to review and commit it and then run `/codeo:implement`. If this plan tracks a GitHub issue but no branch

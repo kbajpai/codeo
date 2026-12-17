@@ -80,3 +80,7 @@ stacks.[]
 ci
 ci.requiredChecks
 ci.requiredChecks.[]
+clock
+clock.chat
+clock.comment
+clock.stepTokens
