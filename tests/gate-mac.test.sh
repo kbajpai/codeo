@@ -21,7 +21,7 @@ ssh_calls() { if [[ -f $stubs/ssh.log ]]; then grep -c . "$stubs/ssh.log"; else 
 
 # mac_world <required|advisory|off>: a gate.mode local project with a Mac host, PR 7, a clean ssh stub.
 mac_world() {
-    unset SSH_EXIT SSH_STREAM_COPY FAKE_OLD_BASH
+    unset SSH_EXIT SSH_STREAM_COPY SSH_DETACH FAKE_OLD_BASH
     export OV=$scratch/ov
     rm -rf "$OV"
     mkdir -p "$OV"
@@ -54,6 +54,22 @@ wait_for() {
     return 1
 }
 
+# is_alive <pid>: the process exists and is not a zombie
+is_alive() { [[ -d /proc/$1 ]] && ! grep -q '^State:[[:space:]]*Z' "/proc/$1/status" 2>/dev/null; }
+
+# wait_gone <pid>: waits (at most 10 s) for the process to end
+wait_gone() {
+    local _
+    for _ in $(seq 1 200); do
+        is_alive "$1" || return 0
+        read -r -t 0.05 _ <> <(:) || true
+    done
+    return 1
+}
+
+# a mac-check body that records its pid, then runs for 30 s (a read loop: the sleep on PATH is a stub)
+long_mac_check() { echo "tests/mac-check.sh=echo \$\$ >$1; for _ in \$(seq 1 300); do read -r -t 0.1 _ <> <(:) || true; done"; }
+
 t_mac_required_pass() {
     mac_world required
     export SSH_STREAM_COPY=$stubs/stream.tar
@@ -65,7 +81,7 @@ t_mac_required_pass() {
     assert_contains "ServerAliveInterval" "-o ServerAliveInterval=30" "$(cat "$stubs/ssh.log")"
     assert_contains "ServerAliveCountMax" "-o ServerAliveCountMax=3" "$(cat "$stubs/ssh.log")"
     assert_contains "host after --" " -- studio " "$(cat "$stubs/ssh.log")"
-    assert_eq "the stream holds exactly two files" $'gate-mac.sh\nrepo.bundle' "$(tar -t -f "$stubs/stream.tar" | sort)"
+    assert_eq "the stream holds exactly two files" $'gate-mac.sh\nrepo.bundle' "$(tail -n +2 "$stubs/stream.tar" | tar -t -f - | sort)"
     assert_eq "mac-check ran once" 1 "$(grep -c '^MAC ' "$GATE_LOG")"
     assert_contains "mac-check ran in the checkout" "/repo " "$(grep '^MAC ' "$GATE_LOG")"
     assert_eq "no other gate ran on the mac" 4 "$(grep -vc '^MAC ' "$GATE_LOG")"
@@ -154,7 +170,6 @@ t_the_mac_log_tail_on_stderr_has_no_control_characters() {
     mac_world required
     cat >"$stubs/ssh" <<'SSH'
 #!/usr/bin/env bash
-cat >/dev/null
 printf 'bad \033[31mred\033[0m\r\a end\n' >&2
 exit 255
 SSH
@@ -236,16 +251,18 @@ t_a_mac_failure_stops_nothing_early_but_the_suite_failure_cancels_the_mac() {
 }
 
 t_mac_temp_files_removed_after_term() {
-    local started=$scratch/mac-started pid wrc=0
-    mac_world required \
-        "tests/mac-check.sh=: >$started; for _ in \$(seq 1 300); do read -r -t 0.1 _ <> <(:) || true; done"
+    local pidfile=$scratch/mac-pid pid wrc=0 job
+    mac_world required "$(long_mac_check "$pidfile")"
+    export SSH_DETACH=1
     (cd "$work" && PATH="$gate_path" exec bash "$plugin_root/scripts/gate.sh" run 7 >/dev/null 2>&1) &
     pid=$!
-    wait_for "$started" || { echo "FAIL: $case_desc — the mac check never started"; failures=$((failures + 1)); }
+    wait_for "$pidfile" || { echo "FAIL: $case_desc — the mac check never started"; failures=$((failures + 1)); }
     assert_eq "remote dir exists while running" 1 "$(ls "$stubs/remote/tmp" | wc -l)"
+    job=$(cat "$pidfile")
     kill -TERM "$pid"
     wait "$pid" || wrc=$?
     assert_eq "exit code of a TERMed run" 143 "$wrc"
+    wait_gone "$job" || { echo "FAIL: $case_desc — the remote job still runs after TERM"; failures=$((failures + 1)); }
     assert_clean "after TERM mid-mac"
     flock -n "$(state_dir)/gate.lock" true || {
         echo "FAIL: $case_desc — lock still held after TERM"
@@ -254,28 +271,56 @@ t_mac_temp_files_removed_after_term() {
     assert_eq "no github write" "" "$(gh_writes)"
 }
 
-t_the_remote_command_cleans_up_when_the_connection_is_killed() {
-    local started=$scratch/remote-started pid d
+t_a_suite_failure_stops_the_remote_job_and_removes_its_directory() {
+    local pidfile=$scratch/mac-pid job
+    mac_world required "FAIL_TESTS=1" "$(long_mac_check "$pidfile")"
+    export SSH_DETACH=1
+    gate_run run 7
+    assert_eq "rc" 1 "$rc"
+    if wait_for "$pidfile"; then
+        job=$(cat "$pidfile")
+        wait_gone "$job" || { echo "FAIL: $case_desc — the remote job still runs after the cancel"; failures=$((failures + 1)); }
+    fi
+    assert_clean "after a cancel with a detached remote"
+}
+
+t_a_healthy_remote_job_is_not_stopped_by_the_watchdog() {
+    local done_file=$scratch/mac-done
+    mac_world required \
+        "tests/mac-check.sh=for _ in \$(seq 1 20); do read -r -t 0.1 _ <> <(:) || true; done; : >$done_file"
+    export SSH_DETACH=1
+    gate_run run 7
+    assert_eq "rc" 0 "$rc"
+    assert_eq "the job ran to its end" yes "$([[ -e $done_file ]] && echo yes || echo no)"
+    assert_contains "proof has the mac row" "| mac | pass |" "$(gh_comments 7)"
+    assert_clean "after a healthy detached run"
+}
+
+t_the_remote_command_ends_its_job_when_stdin_closes() {
+    local started=$scratch/remote-started job pid n fifo=$scratch/stdin
     mac_world required
     mkdir -p "$scratch/pkg"
-    # (the sleep stub exits at once, so the remote script blocks reading a fifo instead)
-    printf '#!/bin/sh\n: >"%s"\nread -r _ <%s\n' "$started" "$scratch/pkg/never" >"$scratch/pkg/gate-mac.sh"
-    mkfifo "$scratch/pkg/never"
+    # the job records its pid, then blocks (the sleep on PATH is a stub, so it reads a fifo)
+    printf '#!/bin/sh\necho $$ >"%s"\nread -r _ <%s\n' "$started" "$scratch/pkg/never" >"$scratch/pkg/gate-mac.sh"
+    mkfifo "$scratch/pkg/never" "$fifo"
+    tar -c -f "$scratch/pkg.tar" -C "$scratch/pkg" gate-mac.sh
+    n=$(wc -c <"$scratch/pkg.tar")
     # shellcheck source=../scripts/gate.sh
     source "$plugin_root/scripts/gate.sh"
-    (tar -c -f - -C "$scratch/pkg" gate-mac.sh | PATH="$gate_path" ssh -o BatchMode=yes -- studio "$(mac_remote_cmd deadbeef)") &
+    # the remote: a session of its own, no signal, stdin from a fifo the test holds open and then closes
+    (export HOME=$stubs/remote/home TMPDIR=$stubs/remote/tmp
+     mkdir -p "$HOME" "$TMPDIR"
+     exec setsid sh -c "$(mac_remote_cmd deadbeef)" <"$fifo") >/dev/null 2>&1 &
     pid=$!
+    exec 8>"$fifo"
+    { printf '%s\n' "$n"; cat "$scratch/pkg.tar"; } >&8
     wait_for "$started" || { echo "FAIL: $case_desc — the remote script never started"; failures=$((failures + 1)); }
-    d=$(ls "$stubs/remote/tmp")
-    assert_contains "remote dir made" "codeo-gate." "$d"
-    # kill the remote shell (the process the stub exec'd), as a dropped connection would
-    pkill -TERM -f 'codeo-gate\.XXXXXX' || true
+    assert_contains "remote dir made" "codeo-gate." "$(ls "$stubs/remote/tmp")"
+    job=$(cat "$started")
+    assert_eq "the job runs while stdin is open" yes "$(is_alive "$job" && echo yes || echo no)"
+    exec 8>&-
+    wait_gone "$job" || { echo "FAIL: $case_desc — the job still runs after stdin closed"; failures=$((failures + 1)); }
     wait "$pid" || true
-    local _
-    for _ in $(seq 1 100); do
-        [[ -z $(ls "$stubs/remote/tmp") ]] && break
-        read -r -t 0.05 _ <> <(:) || true
-    done
     assert_eq "remote dir removed" "" "$(ls "$stubs/remote/tmp")"
 }
 
@@ -304,7 +349,7 @@ t_the_bundle_is_complete() {
     trial=$(sed -n 's/^- trial merge: `\(.*\)`$/\1/p' <<<"$(gh_comments 7)")
     assert_eq "the proof names a trial sha" 40 "${#trial}"
     mkdir -p "$pkg" "$bare"
-    tar -x -f "$stubs/stream.tar" -C "$pkg"
+    tail -n +2 "$stubs/stream.tar" | tar -x -f - -C "$pkg"
     # a repository that has nothing but the bundle: the gatekeeper's repository is not reachable from it
     (
         cd "$bare"
@@ -325,7 +370,7 @@ t_gate_mac_runs_standalone_with_the_stream_as_the_mac_gets_it() {
     gate_run run 7 --no-merge
     local pkg=$scratch/pkg2 sha
     mkdir -p "$pkg"
-    tar -x -f "$stubs/stream.tar" -C "$pkg"
+    tail -n +2 "$stubs/stream.tar" | tar -x -f - -C "$pkg"
     sha=$(sed -n 's/^- trial merge: `\(.*\)`$/\1/p' <<<"$(gh_comments 7)")
     local mrc=0
     PATH="$gate_path" sh "$pkg/gate-mac.sh" "$pkg" "$sha" >/dev/null 2>&1 || mrc=$?
@@ -353,14 +398,16 @@ cases=(
     t_mac_runs_beside_the_linux_suite
     t_a_mac_failure_stops_nothing_early_but_the_suite_failure_cancels_the_mac
     t_mac_temp_files_removed_after_term
-    t_the_remote_command_cleans_up_when_the_connection_is_killed
+    t_a_suite_failure_stops_the_remote_job_and_removes_its_directory
+    t_a_healthy_remote_job_is_not_stopped_by_the_watchdog
+    t_the_remote_command_ends_its_job_when_stdin_closes
     t_the_local_bundle_is_removed_on_every_path
     t_the_bundle_is_complete
     t_gate_mac_runs_standalone_with_the_stream_as_the_mac_gets_it
 )
 for c in "${cases[@]}"; do
     case_desc=$c
-    rm -rf "$scratch/work" "$scratch/origin.git" "$scratch/stubs" "$scratch/ghstate" "$scratch/pkg" "$scratch/pkg2" "$scratch/bundle-only" "$scratch/mac-started" "$scratch/remote-started"
+    rm -rf "$scratch/work" "$scratch/origin.git" "$scratch/stubs" "$scratch/ghstate" "$scratch/pkg" "$scratch/pkg2" "$scratch/bundle-only" "$scratch/mac-started" "$scratch/remote-started" "$scratch/mac-pid" "$scratch/mac-done" "$scratch/pkg.tar" "$scratch/stdin"
     [[ -z ${GATE_TRACE:-} ]] || echo "case $c" >&2
     "$c"
 done

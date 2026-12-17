@@ -470,17 +470,32 @@ gate_exec() {
 }
 
 # mac_remote_cmd <sha>: the command line the Mac runs: ONE line of POSIX sh (the remote login shell may be zsh).
-# It makes a temporary directory, removes it on every exit including HUP/INT/TERM (a dropped or killed
-# connection), unpacks the tar stream there and runs gate-mac.sh as a background job it can still kill.
+# stdin carries the byte count of a tar archive on a line of its own, then the archive, then stays open for as
+# long as the run is wanted. The command makes a temporary directory, unpacks exactly that many bytes there
+# (not "until EOF": the stream is still open), starts gate-mac.sh as a background job and a watchdog that reads
+# the rest of stdin. sshd makes no pty, so when the connection goes away (the gate cancelled the run, was
+# interrupted, or the timeout killed ssh) it signals nothing and only closes the command's stdin: the watchdog's
+# EOF is the cancel, and it TERMs this shell, whose trap TERMs the job and the EXIT trap removes the directory.
+# A run that ends by itself never reaches that: the job exits, so does this shell and its trap ends the watchdog.
+# (HUP/INT/TERM sent by anything else take the same path.) A network that drops without closing the
+# connection is only noticed by sshd's own keepalive.
 mac_remote_cmd() {
-    printf '%s' 'd=$(mktemp -d "${TMPDIR:-/tmp}/codeo-gate.XXXXXX") || exit 3; p=; trap '"'"'rm -rf "$d"'"'"' EXIT; '
+    printf '%s' 'd=$(mktemp -d "${TMPDIR:-/tmp}/codeo-gate.XXXXXX") || exit 3; p=; w=; '
+    printf '%s' 'trap '"'"'[ -z "$w" ] || kill "$w" 2>/dev/null; rm -rf "$d"'"'"' EXIT; '
     printf '%s' 'trap '"'"'[ -z "$p" ] || { kill -TERM "$p" 2>/dev/null; wait "$p" 2>/dev/null; }; exit 143'"'"' HUP INT TERM; '
-    printf '%s' 'tar -x -f - -C "$d" || exit 3; sh "$d/gate-mac.sh" "$d" '"$1"' & p=$!; wait "$p"'
+    printf '%s' 'read -r n || exit 3; case $n in ""|*[!0-9]*) exit 3;; esac; '
+    printf '%s' 'head -c "$n" | tar -x -f - -C "$d" || exit 3; '
+    printf '%s' 'exec 3<&0; m=$$; '
+    printf '%s' 'sh "$d/gate-mac.sh" "$d" '"$1"' </dev/null & p=$!; '
+    printf '%s' '( cat <&3 >/dev/null 2>&1; kill -TERM "$m" 2>/dev/null ) </dev/null & w=$!; '
+    printf '%s' 'wait "$p"'
 }
 
 # The local half of the dispatch, run as `setsid bash -c` (one process group for the whole pipeline, which
-# gate_cleanup kills): tar | [timeout] ssh. Arguments: <bundle dir> <host> <remote command> <timeout bin|"">.
-# A tar that failed while ssh reported success is an infrastructure failure (3).
+# gate_cleanup kills): packs the files, then feeds `ssh` the byte count and the archive through a fifo and keeps
+# the fifo open until ssh returns (the Mac reads a closed stdin as "cancelled"; see mac_remote_cmd). ssh runs under
+# [timeout]. Arguments: <bundle dir> <host> <remote command> <timeout bin|"">. A tar that failed is an
+# infrastructure failure (3).
 # shellcheck disable=SC2016  # a program text for bash -c
 GATE_MAC_PIPELINE='
 set -u
@@ -491,13 +506,22 @@ if ! command -v ssh > /dev/null 2>&1; then
 fi
 cmd=(ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -- "$host" "$remote")
 [[ -z $tmo ]] || cmd=("$tmo" --foreground -k 10 1800 "${cmd[@]}")
-tar -c -f - -C "$dir" gate-mac.sh repo.bundle | "${cmd[@]}"
-st=("${PIPESTATUS[@]}")
-if ((st[1] == 0 && st[0] != 0)); then
+if ! tar -c -f "$dir/stream.tar" -C "$dir" gate-mac.sh repo.bundle || ! mkfifo "$dir/in" "$dir/hold"; then
     echo "gate-mac: could not pack the stream for the mac" >&2
     exit 3
 fi
-exit "${st[1]}"
+size=$(wc -c < "$dir/stream.tar")
+{
+    printf "%s\n" "$((size))"
+    cat "$dir/stream.tar"
+    read -r _ <> "$dir/hold" # holds the stream open until killed (a read on a fifo nobody writes to)
+} > "$dir/in" &
+feeder=$!
+"${cmd[@]}" < "$dir/in"
+rc=$?
+kill "$feeder" > /dev/null 2>&1
+wait "$feeder" > /dev/null 2>&1
+exit "$rc"
 '
 
 # shellcheck disable=SC2034  # RES_mac and SECS_mac are read through gate_res

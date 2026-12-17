@@ -95,7 +95,10 @@ gate_setup() {
     # ssh logs its arguments (one line), exits with $SSH_EXIT without running anything when that is set, and
     # otherwise runs the last argument (the remote command) with sh -c, here, in a scratch HOME and TMPDIR
     # ($stubs/remote/home, $stubs/remote/tmp), stdin passed through. $SSH_STREAM_COPY names a file that gets a
-    # copy of stdin; $FAKE_OLD_BASH names a directory put first on the remote PATH.
+    # copy of stdin; $FAKE_OLD_BASH names a directory put first on the remote PATH. With $SSH_DETACH set the remote
+    # command is a session of its own (not in the caller's process group, never sent a signal) and reads stdin
+    # through a pipe this stub feeds: killing the stub ends that pipe, which is all a real sshd does when the
+    # connection goes away (it makes no pty, so it does not signal the command).
     cat >"$stubs/ssh" <<'SSHSTUB'
 #!/usr/bin/env bash
 here=$(cd "$(dirname "$0")" && pwd)
@@ -105,11 +108,22 @@ last=${!#}
 mkdir -p "$here/remote/home" "$here/remote/tmp"
 export HOME=$here/remote/home TMPDIR=$here/remote/tmp
 [[ -z ${FAKE_OLD_BASH:-} ]] || PATH=$FAKE_OLD_BASH:$PATH
-if [[ -n ${SSH_STREAM_COPY:-} ]]; then
-    tee "$SSH_STREAM_COPY" | sh -c "$last"
+# stdin reaches the command through a fifo, and the command's end ends the stub at once (a real ssh returns
+# when the command does, whatever stdin still holds open); a TERM to the stub closes the fifo, which is the
+# remote's EOF
+fifo=$here/ssh-stdin.$$
+mkfifo "$fifo"
+exec 3<&0 # (a background command would get /dev/null as its stdin)
+if [[ -n ${SSH_STREAM_COPY:-} ]]; then tee "$SSH_STREAM_COPY" <&3 >"$fifo" & else cat <&3 >"$fifo" & fi
+catpid=$!
+trap 'kill "$catpid" 2>/dev/null; rm -f "$fifo"' EXIT
+trap 'exit 143' INT TERM
+if [[ -n ${SSH_DETACH:-} ]]; then
+    setsid --wait sh -c "$last" <"$fifo" &
 else
-    exec sh -c "$last"
+    sh -c "$last" <"$fifo" &
 fi
+wait $!
 SSHSTUB
     chmod +x "$stubs/ssh"
     # gh answers pr view and the permission read from files under $GH_STATE, and logs every call
