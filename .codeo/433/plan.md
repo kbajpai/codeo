@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. Q1-Q4 are answered (shared function; the families plus the `secret_key` forms; no floor and no prose exemption, `Cookie` to end of line, `}` and `]` stop a value; `code` in a URL query only). The plan is drafted in `.codeo/433/plan-draft.md` and waits for the engineer's approval; nothing is open in this file.
+Round 2, after a send-back from `/codeo:qc` (`qc.md` round 1: F1-F3 blocking, all the plan's). Four questions are open (Q5-Q8); the plan is redrafted once they are answered. Already decided without a question: F1 (the Google OAuth-URL rule moves ahead of `redact_credentials` inside `redact_text`, so the generic URL-query rule never writes `<redacted>` into that query; `redact_text` is only in `scripts/review.sh`, so parity is unaffected), F3 (the tracking-comment entry says it uses the shared credential rules, not "the same rules as the exit-14 log"), F6 (the `Cookie` rule stays to the end of the line, Q3's answer), F8 and F9 (the comment, the changelog bullet and the troubleshooting list are aligned with the code).
 
 What the exploration found:
 
@@ -84,6 +84,56 @@ No floor, no prose exemption; Cookie: and Set-Cookie: redact to end of line. Inc
 **Answer:**
 URL query only (?code= / &code=).
 
+### Q5 — A value that opens with a quote: redact up to the closing quote?
+
+QC round 1's F2: the value after `password`, `api_key` or `secret` stops at a space, `,`, `;`, `&`, `}` or `]` even inside quotes, so `"password":"ab,cd;ef&gh"` prints `"password":"<redacted>,cd;ef&gh"`. Q3 set those stop characters for the unquoted case; it did not say what a quoted value does.
+
+**Why it matters:** it decides whether rule 6 becomes two cases (quoted and unquoted) with new rows for each, or stays one case whose limits the documentation must list in full. It also removes or keeps the "quoted value with a space" limit the first round accepted.
+
+- **To the closing quote (recommended).** When the value opens with `"` or `'`, everything up to the next quote of the same kind is replaced: `"password":"ab,cd;ef&gh"` gives `"password":"<redacted>"`, `password: "my long pass"` gives `password: "<redacted>"`. A quoted value with no closing quote on the line is redacted to the end of the line. An unquoted value is handled as Q6 decides.
+- **Keep one case.** No rule change; `docs/review-engine.md` lists every character a value stops at, and the tails stay visible.
+
+**Options:** to the closing quote (recommended) · keep one case and document it.
+
+**Answer:**
+
+### Q6 — An unquoted value: where does it stop?
+
+Same finding (F2), the unquoted half: `password=p@ss;word` prints `password=<redacted>;word`. Your Q3 answer added `}` and `]` so that unquoted JSON such as `{"a":{"password":hunter2},"b":1}` keeps its braces. Every stop character is also a character a real password may hold, so each one trades readable output for a possible leaked tail.
+
+**Why it matters:** it fixes the character class of the unquoted case and the expected text of its rows, and it decides whether the `json-unquoted` rows from round 1 keep their exact-line assertion.
+
+- **Stop only at a space, a quote or `&` (recommended).** `password=p@ss;word` and `password=ab,cd` are redacted whole; `&` stays so that `?password=x&state=1` keeps `&state=1`. The cost: `{"a":{"password":hunter2},"b":1}` becomes `{"a":{"password":<redacted>`, because `}` no longer stops the value. That input is not valid JSON (an unquoted string), so it should be rare; with Q5's answer, valid JSON has its values in quotes and keeps its shape.
+- **Keep Q3's set** (space, quotes, `,`, `;`, `&`, `}`, `]`). Unquoted JSON-like text keeps its shape, and a tail after `,` or `;` in an unquoted secret stays visible; the documentation lists the characters.
+- **Keep Q3's set and add `)`** so that `agy denied: Bash (export PASSWORD=hunter2), Bash (ls)` keeps its parenthesis (F5); one more character a secret can leak after.
+
+**Options:** space, quote or `&` only (recommended) · keep Q3's set · keep Q3's set plus `)`.
+
+**Answer:**
+
+### Q7 — JSON-escaped forms (`\"client_secret\":\"…\"`): in this change, or their own issue?
+
+QC round 1's F4 (non-blocking): `{"response":"{\"client_secret\":\"GOCSPX-ZZ\"}"}` is printed unchanged, because the quote between the name and the `:` is written `\"`. The log's `== stdout ==` section is agy's JSON, whose `response` string is where escaped JSON would appear. The existing rules (`token`, `Authorization`) have the same limit, and `docs/review-engine.md` already says a token inside JSON-escaped text can remain.
+
+**Why it matters:** in this change it adds an optional backslash before each quote in rule 6 (and, to be consistent, the Cookie rule), rows for the escaped forms, and a line in the docs; the rule text grows in three copies. As its own issue, this plan stays at the three blocking findings, the limit stays documented, and I record a later-work line for `/codeo:issue` (the role check allows that call only where the project permits it).
+
+- **In this change, for the new rules only (recommended).** Rule 6 accepts `\"` where it accepts `"`, and a value opened by `\"` runs to the next `\"`. The existing `token` and `Authorization` rules are not touched (they are outside this issue).
+- **Its own issue.** Nothing here; the documented limit stands.
+
+**Options:** in this change, new rules only (recommended) · its own issue.
+
+**Answer:**
+
+### Q8 — Tokens in a URL fragment (`#access_token=…`): match after `#` too?
+
+QC round 1's F7 (non-blocking): rule 7 matches `code`, `access_token`, `refresh_token`, `id_token` and `key` only after `?` or `&`, so `https://x/cb#access_token=AbCdEf&token_type=Bearer` is untouched; the OAuth implicit flow returns tokens that way. Q4 chose "URL query only" for `code`, to keep `"code": 404` and `exit code: 1` readable; a fragment was not discussed.
+
+**Why it matters:** with `#` accepted, the rule's anchor becomes `[?&#]`, one row is added, and the pages say "a URL query or fragment". The cost is small: `#code=` or `#key=` in non-URL text (a Markdown anchor, say) would be redacted. Without it, the gap stays and the pages keep saying "URL query".
+
+**Options:** match after `#` too (recommended) · query only, as now.
+
+**Answer:**
+
 ## Notes
 
 - 2026-12-17 — Q1-Q4 were answered by the engineer in the session chat; the answers above are their words, transcribed verbatim by the skill. Q2's parenthesis offered a choice; the extended list (adding `secret_key`, `secret-key`, `secret_access_key`) is taken, since it is the engineer's stated list and the parenthesis only says it may be dropped.
@@ -112,3 +162,4 @@ sequenced:  none
 - 2026-12-17 — Q1-Q4 raised · cost: codeo 1.3.0 · 1m · fable-5-2 95k in + 605k cached / 8k out · time: model 1m19s · tools 0m02s · network 0m06s · engineer 0m00s · idle 0m00s · wall 1m27s · on linux-x86_64
 - 2026-12-17 — Q1-Q4 answered; draft presented for approval (plan-draft.md) · cost: codeo 1.3.0 · 17m · fable-5-2 100k in + 840k cached / 8k out · sonnet-5-5 117k in + 397k cached / 21k out · time: model 3m51s · tools 0m03s · network 0m09s · engineer 12m59s · idle 0m00s · wall 17m02s · on linux-x86_64
 - 2026-12-17 — planned: docs/plans/2026-12-17-redact-generic-credential-forms-433.md · cost: codeo 1.3.0 · 21m · fable-5-2 100k in + 840k cached / 8k out · sonnet-5-5 126k in + 681k cached / 23k out · time: model 4m12s · tools 0m03s · network 0m17s · engineer 16m20s · idle 0m00s · wall 20m52s · on linux-x86_64
+- 2026-12-17 — Q5-Q8 raised (round 2, send-back from qc.md round 1) · cost: codeo 1.3.0 · 1m · fable-5-2 293k in + 631k cached / 5k out · time: model 0m52s · tools 0m04s · network 0m01s · engineer 0m00s · idle 0m00s · wall 0m57s · on linux-x86_64
