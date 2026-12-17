@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 stopped at step 2. The branch already contains `origin/main` (`sync-main: the branch already contains origin/main`), but `overlap.sh 455` printed two overlaps this issue's dossiers have not raised: Q1 and Q2. Nothing is built, run or reviewed yet. Once both are answered, re-invoke `/codeo:qc` and the pass carries on from step 2.
+Round 1 is in progress. Q1 and Q2 (overlaps with #457 and #463 on `docs/configuration.md`) are answered: proceed and coordinate. The pass carries on from step 2.
 
 ## Questions
 
@@ -21,6 +21,7 @@ Round 1 stopped at step 2. The branch already contains `origin/main` (`sync-main
 - **re-scope.** Drop the `repoContext` row change from #455. The page would then not say that `pr` sends the copy whatever the setting is (`docs/review-engine.md` still says it).
 
 **Answer:**
+proceed and coordinate (the engineer, in the conversation, 2026-12-17): #455 changes one row of `docs/configuration.md` (`review.agy.repoContext`) and #457 adds `gate.*` rows; each side's plan already says it builds beside the other.
 
 ### Q2 — #463 also changes `docs/configuration.md`: proceed beside it?
 
@@ -31,6 +32,7 @@ Round 1 stopped at step 2. The branch already contains `origin/main` (`sync-main
 - **re-scope.** As in Q1.
 
 **Answer:**
+proceed and coordinate (the engineer, in the conversation, 2026-12-17): #463 adds `clock.*` rows after `ci.requiredChecks`; #455 changes the `review.agy.repoContext` row only.
 
 ## Notes
 
