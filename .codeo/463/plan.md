@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3 (send-back from qc.md round 2): the draft is in `.codeo/463/plan-draft.md` (Tasks 12-14, for F7-F10), awaiting the engineer's approval. No question is open; no other workflow in flight names `docs/skills-inventory.md` or its pin.
+Round 3 planned (send-back from qc.md round 2): Tasks 12-14 are in the plan file, which stays unstaged for the engineer. Nothing is open. Next: `/codeo:implement`.
 
 ## Questions
 
@@ -87,15 +87,6 @@ Q5 – A (proceed and coordinate)
 
 - 2026-12-17 — round 3 (send-back from qc.md round 2): the round 2 footprint block was removed from `## Outcome` and replaced by the one below, which adds `docs/skills-inventory.md` and `tests/fixtures/skills-inventory.rules.sha256` (F7); `overlap.sh --outside 463` is run before it is committed.
 
-### Footprint
-
-```
-files:      scripts/clock.sh, lib/config-keys.tsv, lib/env.sh, skills/init/SKILL.md, skills/plan/SKILL.md, skills/implement/SKILL.md, skills/qc/SKILL.md, skills/close/SKILL.md, docs/clock.md, docs/configuration.md, docs/handoff.md, docs/first-workflow.md, docs/skills.md, docs/benchmark-issue.md, docs/skills-inventory.md, tests/fixtures/skills-inventory.rules.sha256, tests/clock.test.sh, tests/clock-skills.test.sh, tests/readme.test.sh, tests/fixtures/clock/**, changelog.d/463.md, docs/plans/2026-12-17-clock-chat-comment-settings-463.md
-wiki:       none
-exclusive:  skill:init, skill:plan, skill:implement, skill:qc, skill:close
-sequenced:  beside #455 — docs/configuration.md; the clock.* rows go after the ci.requiredChecks row (Q4); beside #457 — docs/skills.md; only the clock clause in five Writes bullets is reworded (Q5)
-```
-
 ## Outcome
 
 **Plan:** `docs/plans/2026-12-17-clock-chat-comment-settings-463.md` (saved; committed at the engineer's request). **Shape:** a plan under `docs/plans/`, no separate reference doc; `docs/clock.md` and `docs/configuration.md` are the standing pages and get their own tasks. Seven tasks: register the keys; `clock.sh table` settings, gating and the compact table; `clock.sh run` per-model tokens, `--chat`, `--force`, gated comment; the five skills; documentation; changelog; whole-suite proof.
@@ -118,6 +109,27 @@ sequenced:  beside #455 — docs/configuration.md; the clock.* rows go after the
 
 **Documentation the plan changes.** `docs/skills.md` and `docs/benchmark-issue.md` (new this round), `docs/clock.md`, `docs/first-workflow.md`, `docs/configuration.md`. No wiki module.
 
+### Round 3
+2026-12-17
+(send-back from qc.md round 2)
+
+**Plan:** `docs/plans/2026-12-17-clock-chat-comment-settings-463.md`, with a new "Round 3" section (Tasks 12-14) added; Tasks 1-11 are unchanged and built. The plan file stays unstaged for the engineer's review.
+
+**Decisions.** F7 (blocking, the plan's: `docs/skills-inventory.md` and its pin were never named) is Task 12: reword `[close-20]` so the post happens only when the body is not empty and the summary is gated by `clock.chat`, then re-pin with `bash tests/inventory.test.sh --update`. F8 (`docs/clock.md` says `table` is silent only under `off`), F9 (`log` and `table` now reject extra arguments; kept, recorded in the changelog and pinned by a test) and F10 (an empty config reads as the defaults; documented and pinned) are Task 13. Task 14 is the whole-suite proof.
+
+**Rejected.** Reverting the stricter argument parsing for F9 (nothing passes extras, and the usage line is the clearer failure); leaving the inventory out with a follow-up issue (the rule index would stay untrue under `clock.comment: off`).
+
+**Documentation the plan changes.** `docs/skills-inventory.md` (new this round), `docs/clock.md`, `changelog.d/463.md`. No wiki module.
+
+### Footprint
+
+```
+files:      scripts/clock.sh, lib/config-keys.tsv, lib/env.sh, skills/init/SKILL.md, skills/plan/SKILL.md, skills/implement/SKILL.md, skills/qc/SKILL.md, skills/close/SKILL.md, docs/clock.md, docs/configuration.md, docs/handoff.md, docs/first-workflow.md, docs/skills.md, docs/benchmark-issue.md, docs/skills-inventory.md, tests/fixtures/skills-inventory.rules.sha256, tests/clock.test.sh, tests/clock-skills.test.sh, tests/readme.test.sh, tests/fixtures/clock/**, changelog.d/463.md, docs/plans/2026-12-17-clock-chat-comment-settings-463.md
+wiki:       none
+exclusive:  skill:init, skill:plan, skill:implement, skill:qc, skill:close
+sequenced:  beside #455 — docs/configuration.md; the clock.* rows go after the ci.requiredChecks row (Q4); beside #457 — docs/skills.md; only the clock clause in five Writes bullets is reworded (Q5)
+```
+
 ## Log
 
 - 2026-12-17 — Q1-Q3 raised · cost: codeo 1.2.0 · 3m · fable-5-2 139k in + 1.4M cached / 13k out · time: model 2m28s · tools 0m12s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m40s · on linux-x86_64
@@ -127,3 +139,4 @@ sequenced:  beside #455 — docs/configuration.md; the clock.* rows go after the
 - 2026-12-17 — round 2 draft written (.codeo/463/plan-draft.md), awaiting approval; Q5 answered · cost: codeo 1.2.0 · 1m · sonnet-5-5 56k in + 1.6M cached / 6k out · time: model 0m42s · tools 0m07s · network 0m11s · engineer 0m00s · idle 0m00s · wall 1m00s · on linux-x86_64
 - 2026-12-17 — planned round 2: docs/plans/2026-12-17-clock-chat-comment-settings-463.md (Tasks 8-11) · cost: codeo 1.2.0 · 2m · sonnet-5-5 59k in + 2.4M cached / 10k out · time: model 1m04s · tools 0m17s · network 0m15s · engineer 0m13s · idle 0m00s · wall 1m49s · on linux-x86_64
 - 2026-12-17 — round 3 draft written (.codeo/463/plan-draft.md), awaiting approval; no question raised · cost: codeo 1.2.0 · 2m · fable-5-2 168k in + 1.2M cached / 8k out · time: model 1m17s · tools 0m19s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m36s · on linux-x86_64
+- 2026-12-17 — planned round 3: docs/plans/2026-12-17-clock-chat-comment-settings-463.md (Tasks 12-14) · cost: codeo 1.2.0 · 6m · fable-5-2 172k in + 1.4M cached / 9k out · sonnet-5-5 173k in + 404k cached / 3k out · time: model 1m51s · tools 0m19s · network 0m12s · engineer 3m41s · idle 0m00s · wall 6m03s · on linux-x86_64
