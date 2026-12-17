@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2: Q1-Q10 are answered and the plan is drafted (`.codeo/457/plan-draft.md`, not committed, not yet presented for approval). #455 and #456 have since published footprints that overlap this plan, so two overlap questions, Q11 and Q12, are open and the approval gate waits for them. Round 1: Explored the host command (`templates/containers/.devcontainer/codeo` and its rendered copy), `scripts/doctor.sh`, `lib/config-keys.tsv`, `scripts/qc-verdict.sh`, `scripts/review.sh`, `tests/run.sh`, `tests/mac-check.sh`, `tools/shellcheck.sh`, the inventory-style tests and the locking prior art. Ten things are open before a draft is worth writing, Q1-Q10 below; Q3 and Q4 are about trust and about which copy of each gate runs, and the issue's wording leaves both ambiguous. Nothing is drafted past them. #455 and #456 are in flight at `init` with no footprint and no changed files (their plan dossiers are at their own question stops), so `overlap.sh` has nothing to compare yet; it runs again at the hand-off.
+Round 2, updated: the plan is approved and written (`docs/plans/2026-12-17-codeo-gate-local-merge-queue-457.md`, unstaged), but the hand-off waits on Q13, the overlap check's new finding: #463 overlaps on four files, and #455 and #456 need the printed tokens quoted. Earlier this round: Q1-Q10 are answered and the plan is drafted (`.codeo/457/plan-draft.md`, not committed, not yet presented for approval). #455 and #456 have since published footprints that overlap this plan, so two overlap questions, Q11 and Q12, are open and the approval gate waits for them. Round 1: Explored the host command (`templates/containers/.devcontainer/codeo` and its rendered copy), `scripts/doctor.sh`, `lib/config-keys.tsv`, `scripts/qc-verdict.sh`, `scripts/review.sh`, `tests/run.sh`, `tests/mac-check.sh`, `tools/shellcheck.sh`, the inventory-style tests and the locking prior art. Ten things are open before a draft is worth writing, Q1-Q10 below; Q3 and Q4 are about trust and about which copy of each gate runs, and the issue's wording leaves both ambiguous. Nothing is drafted past them. #455 and #456 are in flight at `init` with no footprint and no changed files (their plan dossiers are at their own question stops), so `overlap.sh` has nothing to compare yet; it runs again at the hand-off.
 
 ## Questions
 
@@ -134,6 +134,21 @@ For the PATH problem, my call is a key `gate.macPath` is not added; the remote s
 
 **Answer:** **Option (a).** Proceed and coordinate with #455.
 
+### Q13 — The footprint as written overlaps #455, #456 and, new since the draft, #463 on 15 paths. Proceed alongside all three?
+
+**Why it matters:** `overlap.sh` compares the committed footprint with every other workflow's and recognises a pair as raised only when a question names `#M` and the printed token. You answered Q11 and Q12 *proceed and coordinate*; those questions spelled the paths without the `glob:` form the script prints, so it lists them again, and #463 (`feat/463-make-clock-performance-token-output`, kbajpai, at `plan`, waiting on `/codeo:implement`) is a third workflow that published its footprint after the draft. The overlaps, as printed:
+- **#455** (`feat/455-add-cross-cutting-agy-pr`, kbajpai, `plan`): `glob:docs/configuration.md`.
+- **#456** (`feat/456-support-authenticated-github-fetches-clones`, kbajpai, `plan`): `glob:.devcontainer/README.md`, `glob:.devcontainer/codeo`, `glob:.devcontainer/codeo.1`, `glob:docs/troubleshooting.md`, `glob:scripts/doctor.sh`, `glob:templates/containers.manifest`, `glob:templates/containers/.devcontainer/codeo`, `glob:templates/containers/.devcontainer/codeo.1`, `glob:tests/codeo-command.test.sh`, `glob:tests/doctor.test.sh`.
+- **#463** (`feat/463-make-clock-performance-token-output`, kbajpai, `plan`): `glob:docs/configuration.md`, `glob:lib/config-keys.tsv`, `glob:lib/env.sh`, `glob:tests/readme.test.sh`. #463's footprint already says `beside #455 — docs/configuration.md; the clock.* rows go after the ci.requiredChecks row (Q4)`.
+
+The #455 and #456 lines are your Q11 and Q12 answers, recorded here with the printed tokens; they stand unless you say otherwise. The new part is #463: it adds `clock.*` keys, so the same four files take rows from both branches. Both append at the end of the same lists, which is where a textual conflict would come from. Nothing in #463's `exclusive:` (`skill:init`, `skill:plan`, `skill:implement`, `skill:qc`, `skill:close`) is in this plan's footprint, which touches no skill.
+**Options:**
+- **(a) Proceed and coordinate (recommended).** To keep the edits apart from #463's, this plan puts its rows *before* theirs: the five `gate.*` rows in `docs/configuration.md` go immediately before the `ci.requiredChecks` row (theirs go after it), the `gate*` lines in `lib/config-keys.tsv` go after the `review.agy.mapRepos` line rather than at the end, the `gate{…}` bullet in `lib/env.sh`'s header goes after the `review{…}` bullet, and the `gate*` keys go in the middle of `known_keys` in `tests/readme.test.sh`, not at its end. `sequenced:` records `beside #463 — docs/configuration.md, lib/config-keys.tsv, lib/env.sh, tests/readme.test.sh; gate rows placed before the clock rows (Q13)`.
+- **(b) Sequence after #463.** Removes the four-file overlap; #457 waits on #463's implementation and merge.
+- **(c) Re-scope:** none worth it; the key files are what `tests/readme.test.sh` requires for any new config key.
+
+**Answer:**
+
 ## Notes
 
 What the change touches, as read from the code (the subagent's report is not kept):
@@ -165,3 +180,4 @@ _Pending — written at the hand-off._
 
 - 2026-12-17 — Q1-Q10 raised · cost: codeo 1.2.0 · 5m · fable-5-2 74k in + 392k cached / 4k out · sonnet-5-5 278k in + 4M cached / 35k out · time: model 5m03s · tools 0m03s · network 0m07s · engineer 0m00s · idle 0m00s · wall 5m13s · on linux-x86_64
 - 2026-12-17 — Q11-Q12 raised (overlap with #456 and #455) · cost: codeo 1.2.0 · 20m · fable-5-2 74k in + 392k cached / 4k out · sonnet-5-5 367k in + 6M cached / 91k out · time: model 11m14s · tools 0m23s · network 0m10s · engineer 8m13s · idle 0m00s · wall 20m00s · on linux-x86_64
+- 2026-12-17 — plan approved and written; Q13 raised (overlap with #455, #456, #463 on 15 paths) · cost: codeo 1.2.0 · 51m · fable-5-2 74k in + 392k cached / 4k out · sonnet-5-5 380k in + 8.1M cached / 100k out · time: model 12m31s · tools 0m20s · network 0m27s · engineer 37m31s · idle 0m00s · wall 50m49s · on linux-x86_64
