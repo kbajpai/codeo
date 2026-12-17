@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 5
+# codeo-template: 6
 # Installs the two Claude Code plugins the project's issue containers need: superpowers, and codeo at the
 # version pinned in .codeo/config.json (plugin.repo and plugin.ref). Safe to re-run: what is already
 # installed at the pin is left alone, and a changed pin (repo or ref) replaces the installed codeo. Claude loads
@@ -30,6 +30,16 @@ has_plugin() {
     for word in $list; do [[ $word == "$1" ]] && return 0; done
     return 1
 }
+
+# git_auth: lets git, and the git claude runs for a marketplace, read a private repository: when gh is signed in,
+# `gh auth setup-git` makes it git's credential helper for github.com. Nothing here is fatal (the public path
+# needs no credential), and it runs before the first network call below.
+git_auth() {
+    command -v gh >/dev/null 2>&1 || return 0
+    gh auth status >/dev/null 2>&1 || return 0
+    gh auth setup-git >/dev/null 2>&1 || true
+}
+git_auth
 
 has_plugin 'superpowers@superpowers-marketplace' || {
     if claude_out plugin marketplace add obra/superpowers-marketplace >/dev/null 2>&1 &&
