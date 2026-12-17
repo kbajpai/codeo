@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 1 done: three blocking documentation findings (F1-F3), routed back to `/codeo:implement`. Build and suite are otherwise green.
+Round 2: the round-1 blocking findings F1-F3 are fixed (`976fefe`); no blocking finding remains. Verdict clear, forward to `/codeo:close`.
 
 ## Questions
 
@@ -70,6 +70,54 @@ Independent review: one Opus reviewer (`QC review:`), given the acceptance crite
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 2 — 2026-12-17
+
+Graded base: fd34853748cde56f09db0263c87445808bd427c0
+
+(send-back answer: `implement.md` round 2 for round 1's F1-F6; graded tree `76d750b`.)
+
+**Scope.** `sync-main.sh --abort-on-conflict`: the branch already contains `origin/main`. `overlap.sh 467` and `overlap.sh --outside 467`: nothing printed (exit 0). `scope.sh origin/main HEAD`: `suite.shell=true` (unclassified paths: the dossiers and `changelog.d/455.md`, `456.md`, `457.md`, `463.md`). Diff: 17 files, 560 insertions, 21 deletions. No environment is configured, so no `deploy=` line.
+
+**Build.** The `shell` suite's `build` is `true`: exit 0.
+
+**Suite.** `bash tests/run.sh`: `failed: doctor.test.sh review.test.sh`. `review.test.sh` is the container-only case from round 1 (`run_repo_context_fails_closed_when_a_header_file_cannot_be_removed — exit: want [15] got [127]`: the harness `rm` wrapper; `ci` on `main` is green). `doctor.test.sh` failed one case in the full run, `FAIL: plain output differs with slow reads: 19c19` — `ok git-identity` expected, `fail git-identity: user.name is not set …` read. Root cause (Phase 1 only): the `git-identity` row reads the global git config, which was being rewritten at that moment by a concurrent process (the review subagent and the suite ran side by side in this container; the same `could not lock config file … File exists` collision appeared in an earlier concurrent run). `bash tests/doctor.test.sh` run alone ends `all cases passed`. Not a finding against this change: no line of the diff touches doctor, its tests, or git identity. A scratch assemble of the fragments gives a v1.3.0 section opening `Config schema: 1 (adds the optional gate.* and clock.* keys; a config without them is unchanged)`, with no `unchanged` in `Shared state:`. The reviewer's own simulated release (assemble, then the tests that read the changelog: `clock-skills`, `meta-skill`, `quickstart`, `live-signal`) passed with the fragments deleted.
+
+**Acceptance criteria.**
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | #456 merged and closed before the release PR opens | met | `gh issue view 456`: `CLOSED 2026-12-17T15:13:25Z`; PR #468 `MERGED 2026-12-17T15:13:24Z`; `gh pr list --head release/v1.3.0` prints 0 |
+| 2 | Version confirmed against the merged fragments | met | `plan.md` Notes and the plan's Global Constraints: four enhancement fragments, no breaking change, v1.3.0 |
+| 3 | `bash tools/pins.sh check` passes | not yet checkable — plan Task 9, after this branch merges | |
+| 4 | `release/v1.3.0` PR merged with the listed contents | not yet checkable — plan Tasks 9-10; this branch makes the assembled section and the release-commit suite right (assemble above, `clock-skills` fallback, implement's dry run) | |
+| 5 | `README.md` and `docs/` match what v1.3.0 does | met | the round 1 findings F1-F3 are fixed and the reviewer checked each statement against `gate.sh`, `doctor.sh` and `tools/changelog.sh`: "Eight more checks" (8 conditional rows), "(29 entries)", seven `ruleset` rows, when the `gate` row prints, which config `gate.prReview` reads, `advisory` versus `required`; `readme`, `links`, `review-docs`, `doctor` tests pass; README has nothing stale |
+| 6 | `publish` completes | not yet checkable — engineer's action after the merge (Task 11) | |
+| 7 | tag `v1.3.0` on the release commit | not yet checkable — Task 12 | |
+| 8 | `gh release view v1.3.0` | not yet checkable — Task 12 | |
+| 9 | installed command and plugin report 1.3.0 | not yet checkable — Task 13 | |
+
+**Documentation.** All six pages the plan names are touched and say what the code does; no added line carries an issue number, "now" or "no longer" (`grep` over the diff's added lines: 0). Counts re-verified by the reviewer against `doctor.sh`.
+
+**Footprint.** No path outside it.
+
+**Findings.**
+
+- F1 (blocking in round 1) — fixed by 976fefe. F2 (blocking in round 1) — fixed by 976fefe. F3 (blocking in round 1) — fixed by 976fefe.
+- F4-F6 (non-blocking in round 1) — fixed by 976fefe.
+- F7 (non-blocking), F8 (non-blocking), F9 (non-blocking) — unchanged from round 1.
+- F10 — non-blocking — `/codeo:implement`'s. `docs/review-engine.md:56`: the paragraph opens "Only the engineer's words in the invocation turn agy on" and its next sentence names `gate.prReview` as the one configuration key that runs agy unattended. The opening is about a skill's invocation and the exception is stated as an exception, but a literal read sees two claims; scoping the opener ("In a skill, only …") would remove it. `source: claude`
+- F11 — non-blocking — `/codeo:implement`'s. `docs/gate.md:85`: "any other invalid `gate.mode` value (any value but `github` or `local`)" — "other invalid" reads as if `local` were invalid; "for any value but `github` or `local`". `source: claude`
+- F12 — non-blocking, pre-existing. An empty-string `gate.mode` makes `doctor.sh` print no `gate` row (`doctor.sh:196,877`); the docs' "any value other than `github` or `local`" is true for every non-empty value. `source: claude`
+
+#### Review
+
+Independent review: one Opus reviewer (`QC review:`), given the acceptance criteria and the diff, not the implementer's account. Its verdict: "Ready to merge? With fixes", the one fix being F10, which I classify non-blocking because the sentence is scoped to an invocation and names its exception; it opened no defect against the code, the tests, the counts or the changelog. A non-blocking finding is recorded and never sends the change back on its own (step 7). I re-ran the checks behind each statement it confirmed (the assemble, the criterion 1 commands, the diff grep) rather than taking them on its word.
+
+**Routing.** The change builds, the full suite is green apart from the container-only `review.test.sh` case and one `doctor.test.sh` case that fails only while the global git config is being rewritten and passes alone, the changelog assembles correctly, and every blocking finding from round 1 is fixed.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-17 — qc round 1: back to implement (F1-F3 blocking) · cost: codeo 1.2.0 · 11m · opus-5-5 341k in + 3.1M cached / 15k out · sonnet-5-5 41k in + 1M cached / 5k out · time: model 2m48s · tools 7m45s · network 0m03s · engineer 0m00s · idle 0m00s · wall 10m36s · on linux-x86_64
+- 2026-12-17 — qc round 2: clear · cost: codeo 1.2.0 · 18m · opus-5-5 412k in + 3.3M cached / 18k out · sonnet-5-5 33k in + 1.3M cached / 5k out · time: model 11m00s · tools 7m04s · network 0m02s · engineer 0m00s · idle 0m00s · wall 18m06s · on linux-x86_64
