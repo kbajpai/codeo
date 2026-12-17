@@ -53,7 +53,7 @@ The gatekeeper is a Linux machine with:
 
 - `flock` and `setsid` (util-linux; Linux only); `setsid` must support `--wait` (util-linux 2.24 or later), and the gate refuses to run with exit 2 when `setsid --wait true` fails,
 - `git`, `gh` (logged in as someone who may merge) and `jq`,
-- `shellcheck` (a missing one is infrastructure, exit 4),
+- `shellcheck` (a missing one is infrastructure, exit 4; the gatekeeper checks for it itself, so a `tools/shellcheck.sh` that exits 2 in the trial tree, for example over a tracked script shellcheck cannot open, is a failure of the pull request),
 - `tar`, and `ssh`, and `timeout` or `gtimeout`, only for the Mac gate (`timeout` or `gtimeout` is optional there).
 
 The Mac, only if you use one, needs `git`, bash 4.3 or later (Homebrew: `brew install bash`) and an SSH key the gatekeeper can log in with. It holds no GitHub credential and keeps no state.
@@ -92,7 +92,7 @@ Every line it prints starts `codeo gate: `.
 |---|---|---|
 | 0 | Merged; or a green `--dry-run` or `--no-merge`; or nothing queued | Merged, then one proof comment |
 | 1 | A gate failed, or the trial merge conflicted | The queue label is removed and one failure comment is posted |
-| 2 | Usage, an invalid setting, a missing prerequisite, a refused pull request, or `gate.mode` is not `local` for a merging run | The label is kept, no comment |
+| 2 | Usage, an invalid setting, no usable `.codeo/config.json` (or not a git repository), a missing prerequisite, a refused pull request, or `gate.mode` is not `local` for a merging run | The label is kept, no comment |
 | 3 | The pull request head or `origin/main` moved during the run; nothing merged | The label is kept, one comment says the pull request will be re-validated |
 | 4 | Infrastructure: `gh` or the network failed, `shellcheck` is missing, a required Mac is unreachable or lacks bash 4.3, a required review did not run, or the merge call itself failed | The label is kept, no comment |
 | 75 | Another run holds the lock | The label is kept, no comment |
@@ -105,7 +105,7 @@ A refused pull request is one that is closed, a draft, aimed at another base, fr
 
 A queued pull request's tests run on your hardware, so the gate limits who can queue one: only a same-repository pull request whose author has write, maintain or admin permission is accepted.
 
-A run makes two temporary worktrees under `<git-common-dir>/codeo/gate/`: `main-<sha>`, a trusted copy of `origin/main`, and `trial-<PR>`, the trial merge. `scripts/qc-verdict.sh` runs from the `main` copy against the trial tree, with exact SHAs, so a pull request that rewrites it to `exit 0` still fails. `scripts/containers.sh --check`, `tools/shellcheck.sh` and `tests/run.sh` run in the trial worktree, because they judge its content. `gate-mac.sh` and `review.sh` are the gatekeeper's own installed copies, never the pull request's. The trial merge commit is made as `codeo-gate <gate@codeo.invalid>`, not as you. On every exit path, `INT` and `TERM` included, both worktrees, the `refs/codeo-gate/*` refs and the Mac's temporary files are removed, and a run that takes the lock first sweeps what a crashed one left.
+A run makes two temporary worktrees under `<git-common-dir>/codeo/gate/`: `main-<sha>`, a trusted copy of `origin/main`, and `trial-<PR>`, the trial merge. `scripts/qc-verdict.sh` runs from the `main` copy against the trial tree, with exact SHAs, so a pull request that rewrites it to `exit 0` still fails. `scripts/containers.sh --check`, `tools/shellcheck.sh` and `tests/run.sh` run in the trial worktree, because they judge its content. `gate-mac.sh` and `review.sh` are the gatekeeper's own installed copies, never the pull request's. The settings those scripts read are the gatekeeper's too: the `.codeo/config.json` of the checkout you started the gate in is the only configuration the gate trusts, and the pull request's own `.codeo/config.json` (which a pull request may change) is never read for a setting. Before the review starts, the gate replaces the trial tree's copy with yours, in the working tree and in one extra commit on top of the trial merge (a pull request that deletes the file, or replaces it or `.codeo` with a link, gets yours all the same), and `review.agy.command` must then be a bare name found on `PATH` or an absolute path: a relative path with a slash would resolve inside the pull request's tree, so it is refused (exit 4, the label is kept). The three gates that run in the trial worktree (`scripts/containers.sh --check`, `tools/shellcheck.sh`, `tests/run.sh`, and on the Mac `tests/mac-check.sh`) execute the pull request's own code by design, so they are as trusted as the pull request's author, which is why only writers may queue one. The trial merge commit is made as `codeo-gate <gate@codeo.invalid>`, not as you. On every exit path, `INT` and `TERM` included, both worktrees, the `refs/codeo-gate/*` refs and the Mac's temporary files are removed, and a run that takes the lock first sweeps what a crashed one left.
 
 ## The Mac
 
@@ -115,7 +115,7 @@ Only three outcomes are infrastructure, which retries the pull request (exit 4 u
 
 ## The agy review
 
-`gate.prReview` set to `advisory` or `required` runs `review.sh run pr` on the trial tree. Setting either value is your standing consent to send that tree to Google. `--dry-run` still runs the review. Under `advisory` a finding is noted and never blocks. Under `required` only a validated blocking finding fails the pull request (exit 1); any other `review.sh` failure is infrastructure (exit 4, the label is kept).
+`gate.prReview` set to `advisory` or `required` runs `review.sh run pr` on the trial tree, with your `review.agy.*` settings (see [What runs from where](#what-runs-from-where)). Setting either value is your standing consent to send that tree to Google. `--dry-run` still runs the review. Under `advisory` a finding is noted and never blocks. Under `required` only a validated blocking finding fails the pull request (exit 1); any other `review.sh` failure is infrastructure (exit 4, the label is kept).
 
 ## The queue
 

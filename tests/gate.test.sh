@@ -474,17 +474,6 @@ t_suite_failure() {
     assert_eq "40 lines in the fence" 40 "$(grep -c '^suite line' <<<"$body")"
 }
 
-t_shellcheck_not_installed_is_infra_exit_4() {
-    gate_setup '{"mode":"local"}'
-    gate_pr 7 FAIL_SHELLCHECK=2
-    gate_run run 7
-    assert_eq "rc" 4 "$rc"
-    assert_contains "message" "codeo gate: shellcheck" "$err"
-    assert_eq "no gh write" "" "$(gh_writes)"
-    assert_eq "tests not run" "QC_VERDICT CONTAINERS SHELLCHECK " "$(gate_log_names)"
-    assert_clean "infra"
-}
-
 t_a_pr_cannot_replace_the_qc_verdict_script() {
     gate_setup '{"mode":"local"}'
     gate_pr 7 scripts/qc-verdict.sh="exit 0" FAIL_QC_VERDICT=
@@ -1467,6 +1456,153 @@ t_failed_gate_log_on_stderr_has_no_control_characters() {
     assert_lacks "no bell" $'\a' "$err"
 }
 
+# Makes two programs that stand for the agy of a review: $scratch/agy-block prints a blocking finding and
+# $scratch/agy-empty prints a document with no findings.
+make_agy_programs() {
+    printf '#!/usr/bin/env bash\ncat <<'"'"'DOC'"'"'\n%s\nDOC\n' "$REVIEW_BLOCKING" >"$scratch/agy-block"
+    printf '#!/usr/bin/env bash\necho '"'"'{"summary":"","findings":[]}'"'"'\n' >"$scratch/agy-empty"
+    chmod +x "$scratch/agy-block" "$scratch/agy-empty"
+}
+
+# Sets review.agy.command in the gatekeeper's own (uncommitted) config.
+gatekeeper_agy_command() {
+    jq --arg c "$1" '.review.agy.command = $c' "$work/.codeo/config.json" >"$scratch/cfg.tmp"
+    mv "$scratch/cfg.tmp" "$work/.codeo/config.json"
+}
+
+t_the_review_reads_the_gatekeepers_config_not_the_prs() {
+    gate_setup '{"mode":"local","prReview":"required"}'
+    gate_stub_review
+    make_agy_programs
+    local pr_cfg
+    pr_cfg=$(jq -c --arg c "$scratch/agy-empty" '.review.agy.command = $c | .review.agy.model = "pr-model" | .plansDir = "src"' "$work/.codeo/config.json")
+    gate_pr 7 ".codeo/config.json=$pr_cfg"
+    gatekeeper_agy_command "$scratch/agy-block"
+    gate_run run 7
+    assert_eq "rc: the gatekeeper's blocking agy decided" 1 "$rc"
+    assert_contains "label removed" "--remove-label ready-to-merge" "$(gh_calls)"
+    assert_contains "the finding is reported" "unchecked rm" "$(gh_comments 7)"
+    assert_eq "the review was started under the gatekeeper's command, and the committed copy agrees" \
+        "$scratch/agy-block plans=" "$(cat "$GATE_LOG-config")"
+}
+
+t_the_gatekeepers_config_reaches_a_tree_without_one_or_with_a_link() {
+    local variant
+    for variant in deleted symlink dirlink; do
+        gate_setup '{"mode":"local","prReview":"required"}'
+        gate_stub_review
+        make_agy_programs
+        case $variant in
+            deleted) gate_pr 7 "-.codeo/config.json" ;;
+            symlink) gate_pr 7 ".codeo/config.json->$scratch/outside.json" ;;
+            dirlink)
+                mkdir -p "$scratch/outdir"
+                gate_pr 7 "-.codeo/config.json" ".codeo->$scratch/outdir"
+                ;;
+        esac
+        gatekeeper_agy_command "$scratch/agy-block"
+        gate_run run 7
+        assert_eq "[$variant] rc" 1 "$rc"
+        assert_eq "[$variant] the gatekeeper's command" "$scratch/agy-block plans=" "$(cat "$GATE_LOG-config")"
+        assert_eq "[$variant] nothing written through a link" "no" "$([[ -e $scratch/outside.json || -e $scratch/outdir/config.json ]] && echo yes || echo no)"
+    done
+}
+
+t_a_relative_agy_command_is_refused_before_the_review_runs() {
+    gate_setup '{"mode":"local","prReview":"required"}'
+    gate_stub_review
+    gate_pr 7
+    gatekeeper_agy_command "./bin/agy"
+    gate_run run 7
+    assert_eq "rc" 4 "$rc"
+    assert_contains "message" "codeo gate: review: review.agy.command \"./bin/agy\" is a relative path" "$err"
+    assert_contains "keeps its label" "PR #7 keeps its label" "$err"
+    assert_eq "no gh write" "" "$(gh_writes)"
+    assert_eq "review.sh not started" "" "$(review_log)"
+    assert_clean "relative command"
+    gate_setup '{"mode":"local","prReview":"advisory"}'
+    gate_stub_review
+    gate_pr 7
+    gatekeeper_agy_command "bin/agy"
+    gate_run run 7
+    assert_eq "advisory: rc" 0 "$rc"
+    assert_contains "advisory: noted" "codeo gate: review (advisory): review.agy.command \"bin/agy\" is a relative path" "$err"
+    assert_eq "advisory: review.sh not started" "" "$(review_log)"
+}
+
+t_a_bare_or_absolute_agy_command_is_accepted() {
+    local c
+    for c in agy "$scratch/agy-empty"; do
+        gate_setup '{"mode":"local","prReview":"required"}'
+        gate_stub_review
+        make_agy_programs
+        gate_pr 7
+        gatekeeper_agy_command "$c"
+        gate_run run 7
+        assert_eq "[$c] rc" 0 "$rc"
+        assert_eq "[$c] review ran" 1 "$(review_log | wc -l)"
+    done
+}
+
+# What each subcommand says in a directory that is no codeo project (exit 2, one "codeo gate: " line, never a
+# silent exit 1).
+t_no_usable_config_is_a_prerequisite_error_exit_2() {
+    local what sub
+    for what in no-codeo-dir invalid-json not-a-git-repo; do
+        gate_setup '{"mode":"local"}'
+        case $what in
+            no-codeo-dir) rm -rf "$work/.codeo" ;;
+            invalid-json) echo '{ not json' >"$work/.codeo/config.json" ;;
+            not-a-git-repo)
+                mkdir -p "$scratch/nogit"
+                work=$scratch/nogit
+                ;;
+        esac
+        for sub in settings status "run 7 --dry-run" next watch; do
+            # shellcheck disable=SC2086  # the words of $sub are the arguments
+            gate_run $sub
+            assert_eq "[$what: $sub] rc" 2 "$rc"
+            if [[ $what == not-a-git-repo ]]; then
+                assert_eq "[$what: $sub] message" "codeo gate: not inside a git repository" "$err"
+            else
+                assert_eq "[$what: $sub] message" "codeo gate: no usable .codeo/config.json (is this a codeo project?)" "$err"
+            fi
+            assert_eq "[$what: $sub] nothing on stdout" "" "$out"
+        done
+    done
+}
+
+t_a_shellcheck_exit_2_the_pr_causes_is_an_ordinary_failure() {
+    gate_setup '{"mode":"local"}'
+    # the real tools/shellcheck.sh on a tree that tracks a dangling .sh link: shellcheck cannot open it and exits 2
+    gate_pr 7 "tools/shellcheck.sh=$(cat "$plugin_root/tools/shellcheck.sh")" "scripts/dangling.sh->/nonexistent/target"
+    gate_run run 7
+    assert_eq "dangling link: rc" 1 "$rc"
+    assert_contains "dangling link: label removed" "--remove-label ready-to-merge" "$(gh_calls)"
+    assert_contains "dangling link: comment names the gate" "\`shellcheck\` failed" "$(gh_comments 7)"
+    assert_eq "dangling link: the suite did not run" "QC_VERDICT CONTAINERS " "$(gate_log_names)"
+    # a PR whose shellcheck gate exits 2 for an empty scope
+    gate_setup '{"mode":"local"}'
+    gate_pr 7 FAIL_SHELLCHECK=2
+    gate_run run 7
+    assert_eq "empty scope: rc" 1 "$rc"
+    assert_contains "empty scope: label removed" "--remove-label ready-to-merge" "$(gh_calls)"
+    assert_contains "empty scope: comment names the gate" "\`shellcheck\` failed" "$(gh_comments 7)"
+    assert_contains "empty scope: stderr" "codeo gate: shellcheck failed" "$err"
+}
+
+t_a_missing_shellcheck_is_infra_exit_4_with_no_comment() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    gate_path="$stubs:$(PATH=$gate_path path_without "$scratch/no-shellcheck" shellcheck)"
+    gate_run run 7
+    assert_eq "rc" 4 "$rc"
+    assert_contains "message" "codeo gate: shellcheck is not installed" "$err"
+    assert_eq "no gh write" "" "$(gh_writes)"
+    assert_eq "the tools/shellcheck.sh of the PR never ran, nor the suite" "QC_VERDICT CONTAINERS " "$(gate_log_names)"
+    assert_clean "no shellcheck"
+}
+
 cases=(
     t_no_args_and_unknown_subcommand_exit_2
     t_help_lists_the_five_subcommands
@@ -1493,7 +1629,6 @@ cases=(
     t_qc_verdict_failure_stops_the_rest
     t_containers_check_failure
     t_suite_failure
-    t_shellcheck_not_installed_is_infra_exit_4
     t_a_pr_cannot_replace_the_qc_verdict_script
     t_dry_run_failure_makes_no_github_write
     t_conflict_now_removes_the_label_and_comments
@@ -1555,6 +1690,13 @@ cases=(
     t_setsid_without_wait_is_refused_exit_2
     t_blocking_severity_ignores_surrounding_whitespace
     t_failed_gate_log_on_stderr_has_no_control_characters
+    t_the_review_reads_the_gatekeepers_config_not_the_prs
+    t_the_gatekeepers_config_reaches_a_tree_without_one_or_with_a_link
+    t_a_relative_agy_command_is_refused_before_the_review_runs
+    t_a_bare_or_absolute_agy_command_is_accepted
+    t_no_usable_config_is_a_prerequisite_error_exit_2
+    t_a_shellcheck_exit_2_the_pr_causes_is_an_ordinary_failure
+    t_a_missing_shellcheck_is_infra_exit_4_with_no_comment
 )
 ran=0
 for c in "${cases[@]}"; do

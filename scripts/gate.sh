@@ -45,6 +45,9 @@ USAGE
     exit "$EX_USAGE"
 }
 
+# The gatekeeper's own config file (the checkout the gate was started in): the one trusted source of every setting.
+gate_cfg_file=
+
 # Prints the value of a config key, empty when absent.
 gate_cfg() {
     local v
@@ -54,7 +57,10 @@ gate_cfg() {
 
 # Sets g_mode, g_mac_host, g_mac_mode, g_pr_review and g_label, or dies naming the bad key.
 gate_settings() {
-    _codeo_config_file > /dev/null 2>&1 || die "no usable .codeo/config.json (is this a codeo project?)"
+    # codeo_die exits, so the probe runs in a subshell: it is the die below that must speak, and exit 2.
+    [[ -n $CODEO_PROJECT_ROOT ]] || die "not inside a git repository"
+    (_codeo_config_file) > /dev/null 2>&1 || die "no usable .codeo/config.json (is this a codeo project?)"
+    gate_cfg_file=$(_codeo_config_file)
     g_mode=$(gate_cfg .gate.mode)
     g_mode=${g_mode:-github}
     g_mac_host=${CODEO_GATE_MAC_HOST:-}
@@ -596,7 +602,15 @@ run_gates() {
                     "$BASE_SHA" "$PR_HEAD" || rc=$?
                 ;;
             containers) gate_exec "$name" "$trial_wt" bash scripts/containers.sh --check || rc=$? ;;
-            shellcheck) gate_exec "$name" "$trial_wt" bash tools/shellcheck.sh || rc=$? ;;
+            shellcheck)
+                # Only the gatekeeper can say the tool is missing; a trial-run exit 2 (a tracked link shellcheck cannot
+                # open, an empty scope) is the pull request's own and an ordinary failure.
+                if ! command -v shellcheck > /dev/null 2>&1; then
+                    echo "codeo gate: shellcheck is not installed; nothing was reported on PR #$pr" >&2
+                    exit "$EX_INFRA"
+                fi
+                gate_exec "$name" "$trial_wt" bash tools/shellcheck.sh || rc=$?
+                ;;
             tests)
                 mac_start
                 gate_exec "$name" "$trial_wt" bash tests/run.sh || rc=$?
@@ -608,10 +622,6 @@ run_gates() {
                 ;;
         esac
         ((rc == 0)) && continue
-        if [[ $name == shellcheck && $rc -eq 2 ]]; then
-            echo "codeo gate: shellcheck is not installed or could not run (exit 2); nothing was reported on PR #$pr" >&2
-            exit "$EX_INFRA"
-        fi
         failed=$name
     done
     if [[ -n $failed ]]; then
@@ -622,6 +632,35 @@ run_gates() {
     mac_verdict || return $?
     review_pr || return $?
     return 0
+}
+
+REVIEW_PREP_ERR=
+
+# review_prepare: makes the settings review.sh will read the gatekeeper's, not the pull request's. review.sh finds
+# its config from its working directory (the trial tree), and the trial tree's .codeo/config.json is the pull
+# request's: it could name any program as review.agy.command, and its plansDir (read from the committed HEAD) decides
+# which paths the review's diff and repository copy leave out. So the gatekeeper's own file replaces the tree's copy,
+# both in the working tree and, as one commit on top of the trial merge, in HEAD (review.sh reads the diff and the
+# repository copy from HEAD and leaves .codeo out of both, so the commit adds nothing to what is reviewed). A
+# relative review.agy.command with a slash would resolve against the trial tree, so it is refused. Returns 1 with
+# REVIEW_PREP_ERR set when the review cannot run.
+review_prepare() {
+    local cmd dir=$trial_wt/.codeo
+    cmd=$(gate_cfg .review.agy.command)
+    if [[ $cmd == */* && $cmd != /* ]]; then
+        REVIEW_PREP_ERR="review.agy.command \"$cmd\" is a relative path, which would resolve inside the pull request's tree; use a bare name on PATH or an absolute path"
+        return 1
+    fi
+    # a link in the way (the PR's own) is removed, never written through
+    [[ ! -L $dir ]] || rm -f "$dir"
+    if ! { mkdir -p "$dir" && rm -rf "${dir:?}/config.json" && cp "$gate_cfg_file" "$dir/config.json" &&
+        git -C "$trial_wt" add -A -f -- .codeo > /dev/null 2>&1 9>&- &&
+        git -C "$trial_wt" -c user.name=codeo-gate -c user.email=gate@codeo.invalid -c core.hooksPath=/dev/null \
+            -c commit.gpgsign=false commit -q --allow-empty -m "codeo gate: the gatekeeper's config for the review" \
+            > /dev/null 2>&1 9>&-; }; then
+        REVIEW_PREP_ERR="could not put the gatekeeper's .codeo/config.json into the trial tree"
+        return 1
+    fi
 }
 
 REVIEW_MD= # the review's summary and findings as markdown, for the comments
@@ -663,9 +702,12 @@ review_pr() {
     [[ $g_pr_review != off ]] || return 0
     local dir=$gate_state/logs/$gate_pr_number rc=0 detail= nblock= line
     local log=$dir/review.log err=$dir/review.err
-    gate_exec review "$trial_wt" bash -c 'e=$1; shift; exec env -u CODEO_PROJECT_ROOT bash "$@" 2> "$e"' _ "$err" \
+    review_prepare || detail=$REVIEW_PREP_ERR
+    [[ -n $detail ]] || gate_exec review "$trial_wt" bash -c 'e=$1; shift; exec env -u CODEO_PROJECT_ROOT bash "$@" 2> "$e"' _ "$err" \
         "$GATE_ROOT/scripts/review.sh" run pr --base "$BASE_SHA" || rc=$?
-    if ((rc != 0)); then
+    if [[ -n $detail ]]; then
+        :
+    elif ((rc != 0)); then
         detail="review.sh exited $rc"
         if ((rc >= 10 && rc <= 15)); then
             detail="agy did not run (exit $rc)"

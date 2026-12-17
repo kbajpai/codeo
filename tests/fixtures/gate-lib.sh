@@ -15,9 +15,14 @@
 #                              <args>" to $GATE_LOG, prints the given document (default: no findings) and exits with
 #                              $REVIEW_EXIT (default 0; 10-15 also print a "codeo: agy not run:" line on stderr). When
 #                              $REVIEW_READY is set it touches that file and waits on the fifo $REVIEW_FIFO first.
-#                              No test ever starts a real agy.
+#                              Like the real review.sh it takes its settings from the working tree's
+#                              .codeo/config.json: it appends "<review.agy.command> plans=<plansDir committed at
+#                              HEAD>" to $GATE_LOG-config, and when that command is an executable file it prints
+#                              that program's output (standing for the agy it would start) instead of the given
+#                              document. No test ever starts a real agy.
 #   gh_calls                   prints the gh stub's log (one call per line)
-#   gate_pr <n> [file=content...]  commits a PR branch on origin/main with those files, pushes it to
+#   gate_pr <n> [file=content|-file|link->target...]  commits a PR branch on origin/main with those files (-file
+#                              removes one, link->target makes a symbolic link), pushes it to
 #                              refs/pull/<n>/head of the scratch origin and gives the gh stub an OPEN,
 #                              non-draft, same-repository PR <n> by user "dev" (permission "write")
 #   gh_pr_edit <n> <jq-filter>  edits the stub's JSON for PR <n> (e.g. '.isDraft=true')
@@ -192,6 +197,7 @@ GHSTUB
     # marker file holds, 1 when empty) when FAIL_<GATE> exists in its working directory
     export GATE_LOG=$scratch/gate.log
     : >"$GATE_LOG"
+    rm -f "$GATE_LOG-config"
     local gname gpath
     for gname in QC_VERDICT:scripts/qc-verdict.sh CONTAINERS:scripts/containers.sh SHELLCHECK:tools/shellcheck.sh TESTS:tests/run.sh MAC:tests/mac-check.sh; do
         gpath=${gname#*:}
@@ -227,11 +233,18 @@ gate_stub_review() {
     cat >"$scratch/root/scripts/review.sh" <<'REVIEWSTUB'
 #!/usr/bin/env bash
 echo "REVIEW $0 $PWD $*" >>"$GATE_LOG"
+cfg_cmd=$(jq -r '.review.agy.command // ""' .codeo/config.json 2>/dev/null || true)
+cfg_plans=$(git show HEAD:.codeo/config.json 2>/dev/null | jq -r '.plansDir // ""' 2>/dev/null || true)
+echo "$cfg_cmd plans=$cfg_plans" >>"$GATE_LOG-config"
 if [[ -n ${REVIEW_READY:-} ]]; then
     : >"$REVIEW_READY"
     read -r -t 60 _ <>"$REVIEW_FIFO"
 fi
-cat "$REVIEW_JSON"
+if [[ $cfg_cmd == /* && -x $cfg_cmd ]]; then
+    "$cfg_cmd"
+else
+    cat "$REVIEW_JSON"
+fi
 code=${REVIEW_EXIT:-0}
 if ((code >= 10 && code <= 15)); then
     echo "codeo: agy not run: stub cause — stub detail" >&2
@@ -253,8 +266,17 @@ gate_pr() {
         echo "pr $n" >"$work/pr-$n.txt"
     fi
     for kv in "$@"; do
-        mkdir -p "$work/$(dirname "${kv%%=*}")"
-        printf '%s\n' "${kv#*=}" >"$work/${kv%%=*}"
+        if [[ $kv == -* ]]; then
+            git -C "$work" rm -q -f -- "${kv#-}"
+        elif [[ $kv == *'->'* ]]; then
+            mkdir -p "$work/$(dirname "${kv%%->*}")"
+            rm -f "$work/${kv%%->*}"
+            ln -s "${kv#*->}" "$work/${kv%%->*}"
+        else
+            mkdir -p "$work/$(dirname "${kv%%=*}")"
+            rm -f "$work/${kv%%=*}"
+            printf '%s\n' "${kv#*=}" >"$work/${kv%%=*}"
+        fi
     done
     git -C "$work" add -A
     git -C "$work" commit -q -m "pr $n"
