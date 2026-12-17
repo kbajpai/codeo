@@ -1,5 +1,29 @@
 # Changelog
 
+## v1.3.0 — 2026-12-17
+
+Config schema: 1 (adds the optional gate.* and clock.* keys; a config without them is unchanged)
+Shared state: new gate state under the git common directory (a gate.lock and its run records), read only by codeo gate; nothing older reads it; the clock comment record gains a top-level models list (per-model tokens); a record without it is read as before, and an issue closed with clock.comment off has no record, so clock.sh compare skips it unless given --file
+Safe to bump mid-workflow: yes, with a step: run `bash <plugin>/scripts/containers.sh --force` in each project, then `codeo update` on every host; yes — a workflow in flight prints no per-step clock tables after the bump, and its Log lines are unchanged
+
+- `scripts/review.sh` has a `pr` review point: `review.sh manifest pr` and `run pr` stage the branch's whole `<base>...HEAD` diff and its status list (cut at 400000 bytes, with a diffstat), always send the committed tree, and ask agy for a cross-cutting review of callers, docs, portability, security and test isolation outside the plan; it runs once, on demand, and no skill calls it yet (#455).
+- `install.sh` and `codeo update` work when the repository is private: with `GH_TOKEN`, `GITHUB_TOKEN` or `gh auth token` they fetch the release files through the GitHub API and run git under a credential helper set for that one command, and with no token the public path is unchanged (#456)
+- An authenticated `404` for `SHA256SUMS` in a release is refused with exit 1 and `nothing changed`, so a token without access to the repository never turns verification off (#456)
+- `codeo issue <N>` and `codeo go <N>` work for a private repository: the container's clone gets the token for that one command, the image is built from a clone the host's git makes when Docker cannot fetch the Git URL, and no image layer, build argument or label carries a token (#456)
+- The dev container's plugin install runs `gh auth setup-git` before its first network call, so a private marketplace installs (#456)
+- `/codeo:doctor`'s `plugin-pin` remedy also prints the `gh api … | bash` form for a private repository (#456)
+- The documentation, `codeo update --help` and `codeo(1)` describe private repositories and the token variables (#456)
+- `CODEO_NO_GH_AUTH=1` makes `install.sh` and every codeo command that talks to GitHub ignore every token source (`GH_TOKEN`, `GITHUB_TOKEN` and `gh auth token`), so the public URLs and the unverified-release note apply; it is an environment variable only (#456)
+- `codeo gate run|next|watch|status` is a local, serialized merge queue: it validates a pull request against a fresh trial merge with `origin/main` on your own Linux machine and merges it with a squash, one at a time (#457).
+- `gate.mode: "local"` is a documented config value that `/codeo:doctor` accepts; it skips the ruleset rows and adds a `gate` row (#457).
+- The optional keys `gate.macHost`, `gate.macMode`, `gate.prReview` and `gate.queueLabel` (optional, so the config schema number stays the same), and `CODEO_GATE_MAC_HOST`, add a stateless Mac test run over ssh and an agy review of the trial tree (#457).
+- The new page `docs/gate.md` describes the queue, its exit codes and a systemd timer for `codeo gate next` (#457).
+- Three optional keys in `.codeo/config.json` decide what the clock prints: `clock.chat` (`off`, `summary` or `step`; default `summary`) for chat, `clock.comment` (`off` or `summary`; default `summary`) for the issue comment, and `clock.stepTokens` (default `false`) for the per-model table under a step's clock; a step prints nothing about the clock unless `clock.chat` is `step`, and `clock.sh snap`, `clock.sh log` and the dossier Log lines record everything whatever the keys say (#463).
+- With `clock.chat` `step`, `clock.sh table` prints a compact four-line table, with no shares or bars, and the per-model table follows when `clock.stepTokens` is `true` (#463).
+- The workflow summary at `/codeo:close` and the issue comment include a Tokens-by-model table, one row per Claude and agy model; it is collapsible (`<details>`) only in the comment, and the record gains a top-level `models` list (#463).
+- `clock.sh run` gains `--chat` and `--force`, and `clock.sh table` gains `--force`, which skips the gating but never the validation of the three keys (#463).
+- `clock.sh log` and `clock.sh table` stop with a usage line on an extra argument; they ignored it before (#463).
+
 ## v1.2.0 — 2026-12-16
 
 Config schema: 1 (adds the optional prune.keep key; a config without it is unchanged)
