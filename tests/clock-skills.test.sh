@@ -206,6 +206,14 @@ grep -qF -- '--force' "$clockdoc" || fail "docs/clock.md: --force is not documen
 grep -qF 'clock.chat' "$root/docs/handoff.md" || fail "docs/handoff.md: the clock tables bullet does not name clock.chat"
 grep -qF 'clock.chat' "$root/docs/first-workflow.md" || fail "docs/first-workflow.md: the clock sentence does not name clock.chat"
 
+# docs/skills.md: the clock clauses follow clock.chat and clock.comment (#463).
+skillsdoc="$root/docs/skills.md"
+grep -qF 'and the time and token tables are printed above its closing block' "$skillsdoc" && fail "docs/skills.md: a step bullet still says the time and token tables are printed"
+grep -qF 'the clock tables are printed above its closing block on every exit' "$skillsdoc" && fail "docs/skills.md: close still prints the clock tables on every exit"
+[[ $(grep -cF 'and, only when [`clock.chat`](clock.md#the-settings) is `step`, the compact clock table is printed above its closing block, not written to a file' "$skillsdoc") -eq 4 ]] || fail "docs/skills.md: init, plan, implement and qc bullets do not all say the compact table prints only when clock.chat is step"
+grep -qF 'the compact clock table is printed above its closing block when [`clock.chat`](clock.md#the-settings) is `step`' "$skillsdoc" || fail "docs/skills.md: close bullet does not tie the compact table to clock.chat step"
+grep -qF 'it prints the workflow summary unless `clock.chat` is `off` and posts [the workflow total](clock.md#the-workflow-total) as one comment on the issue unless `clock.comment` is `off`' "$skillsdoc" || fail "docs/skills.md: close bullet does not gate the summary and the post on clock.chat and clock.comment"
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1
