@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. Explored the host command (`templates/containers/.devcontainer/codeo` and its rendered copy), `scripts/doctor.sh`, `lib/config-keys.tsv`, `scripts/qc-verdict.sh`, `scripts/review.sh`, `tests/run.sh`, `tests/mac-check.sh`, `tools/shellcheck.sh`, the inventory-style tests and the locking prior art. Ten things are open before a draft is worth writing, Q1-Q10 below; Q3 and Q4 are about trust and about which copy of each gate runs, and the issue's wording leaves both ambiguous. Nothing is drafted past them. #455 and #456 are in flight at `init` with no footprint and no changed files (their plan dossiers are at their own question stops), so `overlap.sh` has nothing to compare yet; it runs again at the hand-off.
+Round 2: Q1-Q10 are answered and the plan is drafted (`.codeo/457/plan-draft.md`, not committed, not yet presented for approval). #455 and #456 have since published footprints that overlap this plan, so two overlap questions, Q11 and Q12, are open and the approval gate waits for them. Round 1: Explored the host command (`templates/containers/.devcontainer/codeo` and its rendered copy), `scripts/doctor.sh`, `lib/config-keys.tsv`, `scripts/qc-verdict.sh`, `scripts/review.sh`, `tests/run.sh`, `tests/mac-check.sh`, `tools/shellcheck.sh`, the inventory-style tests and the locking prior art. Ten things are open before a draft is worth writing, Q1-Q10 below; Q3 and Q4 are about trust and about which copy of each gate runs, and the issue's wording leaves both ambiguous. Nothing is drafted past them. #455 and #456 are in flight at `init` with no footprint and no changed files (their plan dossiers are at their own question stops), so `overlap.sh` has nothing to compare yet; it runs again at the hand-off.
 
 ## Questions
 
@@ -20,7 +20,7 @@ Round 1. Explored the host command (`templates/containers/.devcontainer/codeo` a
 - **(b) `scripts/gate.sh` only now; document `bash scripts/gate.sh …`, and wire `codeo gate` in a follow-up issue.** Nothing under the container templates changes, so no conflict with #456, but the criteria's command name is not literally delivered.
 - **(c) As (a), but sequence this issue after #456 merges.** Same result as (a) without a conflict, at the cost of waiting.
 
-**Answer:**
+**Answer:** **Option (a).** A thin `cmd_gate` in the host command that finds the plugin root and execs `scripts/gate.sh`. The small overlap in `codeo` / `containers.manifest` with #456 is reconciled at merge time.
 
 ### Q2 — What does `gate.prReview` do while `review.sh run pr` (#455) is unmerged?
 
@@ -30,7 +30,7 @@ Round 1. Explored the host command (`templates/containers/.devcontainer/codeo` a
 - **(b) Sequence this issue after #455.** The real call is then tested end to end, but the whole of #457 waits on #455's four open questions.
 - **(c) Leave `gate.prReview` out of this issue** and file a follow-up through `/codeo:issue`. Smaller; drops requirement 3 from here.
 
-**Answer:**
+**Answer:** **Option (a).** Build the gate side now with `gate.prReview` default `off` and stubbed tests, wired to #455's settled contract: `review.sh run pr --base <base_sha>`, exiting 0 with `findings: []` on an empty diff.
 
 ### Q3 — Whose pull requests may the gate run, given that validating one executes its code on the gatekeeper?
 
@@ -40,7 +40,7 @@ Round 1. Explored the host command (`templates/containers/.devcontainer/codeo` a
 - **(b) The same, plus an allow-list key `gate.trustedAuthors`.** More control; a new key, docs row and doctor line.
 - **(c) No check; document the risk only.** Smallest; leaves the hole to the engineer.
 
-**Answer:**
+**Answer:** **Option (a).** Refuse fork PRs and authors without write/maintain/admin permission: exit 2, and fail closed on an API error.
 
 ### Q4 — Which copy of each gate runs, and against what?
 
@@ -50,7 +50,7 @@ Round 1. Explored the host command (`templates/containers/.devcontainer/codeo` a
 - **(b) A dedicated clone owned by the gate (`~/.codeo-gate/<owner>-<repo>`), created on first use with `gh repo clone`.** Isolated from the engineer's working checkout, one more thing to keep fresh and to authenticate.
 - **(c) Run all four from `origin/main`'s copy against the trial merge's tree.** Reads the criteria literally, but `tests/run.sh` would then test main's tests, so a PR's own tests would never run; I do not recommend it.
 
-**Answer:**
+**Answer:** **Option (a).** Two temporary worktrees under `<git-common-dir>/codeo/gate/` (`main-<sha>` and `trial-<PR>`, cleaned up on `EXIT`). Invoke `qc-verdict.sh` as `(cd "$trial_wt" && bash "$main_wt/scripts/qc-verdict.sh" "$base_sha" "$head_sha")` with exact SHAs, rather than relying on `CODEO_PROJECT_ROOT` surviving `lib/env.sh`.
 
 ### Q5 — Which lock serializes concurrent runs?
 
@@ -60,7 +60,7 @@ Round 1. Explored the host command (`templates/containers/.devcontainer/codeo` a
 - **(b) `mkdir` lock with pid and stale takeover, copied from `codeo-serve.sh`.** Portable to a macOS gatekeeper, about 40 lines more to write and test.
 - **(c) `flock` when available, `mkdir` otherwise.** Both code paths and both tests; I would not pay for it while the gatekeeper is Linux.
 
-**Answer:**
+**Answer:** **Option (a).** `flock` on `<state>/gate.lock`: `flock -n` busy gives exit 75 for `run`/`next`; exit 2 if `flock` is missing. Write pid/PR/start time only after the lock is acquired.
 
 ### Q6 — How does the Mac worker get the trial merge without GitHub credentials?
 
@@ -72,7 +72,7 @@ Round 1. Explored the host command (`templates/containers/.devcontainer/codeo` a
 
 For the PATH problem, my call is a key `gate.macPath` is not added; the remote script prepends `/opt/homebrew/bin:/usr/local/bin` itself and fails with `bash 4.3 or later not found on <macHost>` otherwise. Say if you would rather have a key.
 
-**Answer:**
+**Answer:** **Option (a)**, with three fixes to the streaming mechanic: (1) create a complete bundle (`git bundle create - <trial_ref>`), not an incremental `<base>..<trial>` range, which `git clone` refuses; (2) do not pipe both `gate-mac.sh` and the bundle on the same stdin (use an inline SSH remote command reading the bundle from stdin, or one tar stream holding both); (3) write stdin to `"$tmp/repo.bundle"` first, then `git clone` it. `mktemp -d` on the Mac, prepend `/opt/homebrew/bin:/usr/local/bin` (no `gate.macPath` key), run `bash tests/mac-check.sh`, clean up on `EXIT`.
 
 ### Q7 — Which config keys does the gate add, and what does `gate.mode` change for the gate itself?
 
@@ -82,7 +82,7 @@ For the PATH problem, my call is a key `gate.macPath` is not added; the remote s
 - **(b) As (a), but `gate.mode` only affects doctor; every subcommand works in either mode.** Fewer refusals; nothing stops a merge by a gate on a project that still relies on rulesets.
 - **(c) Four keys (no `gate.queueLabel`; the label is fixed).** Smaller; the issue says "default", which implies it can be changed.
 
-**Answer:**
+**Answer:** **Option (a).** Five keys (`gate.mode`, `gate.macHost`, `gate.macMode`, `gate.prReview`, `gate.queueLabel`) plus `CODEO_GATE_MAC_HOST`; merging subcommands refuse unless `gate.mode` is `local`.
 
 ### Q8 — What does doctor do under `gate.mode: "local"`?
 
@@ -92,7 +92,7 @@ For the PATH problem, my call is a key `gate.macPath` is not added; the remote s
 - **(b) As (a), but without the SSH probe;** doctor then never touches the network for this, and an unreachable Mac shows up at the first `gate run`.
 - **(c) Skip only the failing rows when the read fails, whatever `gate.mode` says.** Quietest; hides a real missing ruleset on a project that is not in local mode.
 
-**Answer:**
+**Answer:** **Option (a).** Under `gate.mode: "local"`, skip the ruleset API reads, print `ok ruleset*: not checked, gate.mode is local` on all seven rows, and add the conditional `gate` row (only when `gate.mode` is `local`, not when it is `github`).
 
 ### Q9 — What happens when the run is not a plain pass or fail: head moved, `main` moved, infrastructure down, lock busy?
 
@@ -102,7 +102,7 @@ For the PATH problem, my call is a key `gate.macPath` is not added; the remote s
 - **(b) As (a), but infrastructure failures also remove the label and comment.** Simplest rule, one outcome per failure; punishes the PR for a Mac that was asleep.
 - **(c) Only `0` and `1`:** every non-merge exits 1 and removes the label. Smallest, but a moved head costs the author a re-label.
 
-**Answer:**
+**Answer:** **Option (a).** Distinct exit codes (0, 1, 2, 3, 4, 75); re-fetch `origin/main` before the merge to catch a moved base (exit 3, label kept).
 
 ### Q10 — What is `watch`, and does this issue ship a systemd unit?
 
@@ -111,6 +111,26 @@ For the PATH problem, my call is a key `gate.macPath` is not added; the remote s
 - **(a) `watch` loops `next` with `--interval <s>` (default 60) until interrupted, and `--once` makes it a single `next` (the same as `next`); no unit files shipped, and a documented `codeo-gate.service` / `.timer` snippet in the docs page (recommended).** Nothing in `templates/` changes.
 - **(b) `watch` is exactly `next` in a loop and nothing more,** with a fixed interval and no `--once`. Fewer options.
 - **(c) Ship the unit and timer under `examples/systemd/`.** Convenient; two more files to keep in step with the command, outside the criteria.
+
+**Answer:** **Option (a).** `watch` loops `next` with `--interval <s>` (default 60) and `--once`, sleeping `--interval` on idle and on infrastructure errors; the systemd `.service`/`.timer` snippet is documented in `docs/gate.md` and no unit files are shipped.
+
+### Q11 — #456 (`feat/456-support-authenticated-github-fetches-clones`, kbajpai, at `plan`) overlaps this plan on ten paths. How do the two proceed?
+
+**Why it matters:** the drafted footprint of this plan and the one #456 has published share `templates/containers/.devcontainer/codeo`, `templates/containers/.devcontainer/codeo.1`, `templates/containers.manifest`, `.devcontainer/codeo`, `.devcontainer/codeo.1`, `.devcontainer/README.md`, `scripts/doctor.sh`, `docs/troubleshooting.md`, `tests/codeo-command.test.sh` and `tests/doctor.test.sh`. The first five are one managed file and its rendered copy: both branches bump the stamp (`108` to `109`) and rewrite the manifest line and the embedded man page, so whichever merges second regenerates them (`man-embed.sh`, `containers.sh --stamp`, `--force`) rather than merging text. Your answer to Q1 already accepts reconciling `codeo` and `containers.manifest` at merge time; this question covers the rest and asks you to confirm the whole set. #456 touches `scripts/doctor.sh` at its `plugin-pin` remedy line (about 306) and this plan at the ruleset block and fetch phase (about 205 and 640), so a textual conflict there is unlikely.
+**Options:**
+- **(a) Proceed and coordinate (recommended).** Task 9, the only task in the managed container files, is last but one; when the second branch rebases it regenerates the three derived files and re-runs `tests/codeo-command.test.sh`, `tests/doctor.test.sh` and the two help tests. `sequenced:` records `beside #456 — the host command template, its man page and manifest, doctor.sh, troubleshooting, two test files (Q11)`.
+- **(b) Sequence after #456.** No regeneration conflict, at the cost of waiting for #456's plan, implementation and merge.
+- **(c) Re-scope: drop Task 9 and the host-command wrapper from this issue** and file it as its own issue to follow #456. Removes nine of the ten paths; reverses your answer to Q1, so I would not do it without your word.
+
+**Answer:**
+
+### Q12 — #455 (`feat/455-add-cross-cutting-agy-pr`, kbajpai, at `plan`) overlaps on `docs/configuration.md`. How do the two proceed?
+
+**Why it matters:** #455's footprint lists `docs/configuration.md` (and `scripts/review.sh`, which this plan only calls). This plan adds five `gate.*` rows and a `CODEO_GATE_MAC_HOST` mention in the "Models and checks" group; `tests/review-docs.test.sh` reads line 34 of that file and `tests/readme.test.sh` ties the table to its `known_keys`, so whoever merges second must re-check both. The rows land in different places, so a text conflict is unlikely, and #455's `pr` point is only a contract this plan builds against (your Q2 answer).
+**Options:**
+- **(a) Proceed and coordinate (recommended).** `sequenced:` records `beside #455 — docs/configuration.md rows; review.sh pr is a contract only (Q12)`.
+- **(b) Sequence after #455.** Removes the doc overlap and lets the real `review.sh run pr` be exercised, but #457 then waits on #455's merge.
+- **(c) Re-scope:** move the `gate.*` configuration rows into `docs/gate.md` only. Loses the `docs/configuration.md` entries that `tests/readme.test.sh` requires for the keys, so it is not possible without changing that test.
 
 **Answer:**
 
@@ -135,3 +155,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-17 — Q1-Q10 raised · cost: codeo 1.2.0 · 5m · fable-5-2 74k in + 392k cached / 4k out · sonnet-5-5 278k in + 4M cached / 35k out · time: model 5m03s · tools 0m03s · network 0m07s · engineer 0m00s · idle 0m00s · wall 5m13s · on linux-x86_64
+- 2026-12-17 — Q11-Q12 raised (overlap with #456 and #455) · cost: codeo 1.2.0 · 20m · fable-5-2 74k in + 392k cached / 4k out · sonnet-5-5 367k in + 6M cached / 91k out · time: model 11m14s · tools 0m23s · network 0m10s · engineer 8m13s · idle 0m00s · wall 20m00s · on linux-x86_64
