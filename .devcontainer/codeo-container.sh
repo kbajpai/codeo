@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 45
+# codeo-template: 47
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -247,6 +247,9 @@ ENVIRONMENT
                   a GitHub token (else `gh auth token --hostname github.com`): git runs under a scoped credential helper
                   for github.com, so a private repository can be listed, cloned and built from; with none the public
                   path is used
+  CODEO_HOME_SYNC  off (exactly) skips the home checkout's sync silently; forwarded into the container execs
+  CODEO_HOME_SYNC_TIMEOUT  seconds the sync's fetch may take (a positive integer, default 10); forwarded
+                  into the container execs
   CODEO_CODE      (open) the VS Code CLI to run (default: code on PATH)
   CODEO_SSH_HOST  (open) in an SSH session, the host name your VS Code knows this machine by
   Who you are is your GitHub login, as gh api user answers it (gh auth login); CODEO_OWNER is
