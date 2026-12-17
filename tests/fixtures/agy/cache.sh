@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Records whether agy's input_tokens includes cache_read_tokens (#359), into cached-sample.json (the
-# second run's answer) and cache-result.txt. Not run by the suite: it needs a signed-in agy and sends
+# second run's answer) and cache-result.txt. It writes "no" only when the second run has cached tokens that
+# input_tokens cannot hold, else "unverified"; never "yes", because total == input + output holds whether or
+# not input_tokens holds the cache reads (agy 1.5.31 leaves them out of total_tokens either way).
+# Not run by the suite: it needs a signed-in agy and sends
 # the same short fixed prompt to Google twice (no repository content, nothing but that prompt).
 # Usage, from the repository root: bash tests/fixtures/agy/cache.sh
 set -euo pipefail
@@ -60,19 +63,14 @@ done
 
 u() { jq -r ".usage.$2 // 0" "$work/$1.json"; }
 read -r cr in outtok total <<<"$(u second cache_read_tokens) $(u second input_tokens) $(u second output_tokens) $(u second total_tokens)"
-cr1=$(u first cache_read_tokens)
-if [ "$cr" -eq 0 ] && [ "$cr1" -eq 0 ]; then
-  verdict=unverified
-elif [ "$cr" -gt 0 ] && [ "$total" -eq $((in + outtok)) ] && [ "$in" -ge "$cr" ]; then
-  verdict=yes
-elif [ "$total" -eq $((in + cr + outtok)) ] || [ "$cr" -gt "$in" ]; then
-  # cache_read_tokens larger than input_tokens cannot be a part of it
+if [ "$cr" -gt 0 ] && { [ "$cr" -gt "$in" ] || [ "$total" -eq $((in + cr + outtok)) ]; }; then
+  # cache_read_tokens larger than input_tokens cannot be a part of it, nor can a total that adds them on top
   verdict=no
 else
   verdict=unverified
 fi
 
-cp "$work/second.json" "$dir/cached-sample.json"
+jq -c '{usage, duration_seconds, num_turns}' "$work/second.json" >"$dir/cached-sample.json"
 cleanup
 {
   echo "agy-version: $(agy --version 2>&1 | head -n1)"

@@ -28,8 +28,8 @@ The review tests replay these through `stub-agy.sh`; no test calls a real agy.
 | `paths.sh` | the procedure that checks a real agy, told the staged paths, reviews at plan, with repoContext and at map without a denied shell command | synthetic |
 | `paths-result.txt` | its recorded result: the agy version and, per run, the exit code, whether a structured answer came back and the number of denied actions | real |
 | `cache.sh` | the procedure that sends one short fixed prompt twice and records whether `input_tokens` includes `cache_read_tokens` (#359) | synthetic |
-| `cached-sample.json` | the second of those two runs, as agy printed it | real |
-| `cache-result.txt` | its recorded result: the agy version, the usage numbers and `input-includes-cache: yes\|no\|unverified` | real |
+| `cached-sample.json` | the second of those two runs reduced to `usage`, `duration_seconds` and `num_turns` (no conversation id, no local path) | real |
+| `cache-result.txt` | its recorded result: the agy version, the usage numbers and `input-includes-cache: no\|unverified` | real |
 
 Flag names, as `help.txt` shows them:
 
