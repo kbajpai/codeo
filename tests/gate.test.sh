@@ -33,7 +33,6 @@ start_holder() {
     mkfifo "$holder_fifo"
     flock "$st/gate.lock" bash -c 'read -t 60 -r _ <>"$1"' _ "$holder_fifo" &
     # wait until the holder has the lock
-
     for _ in $(seq 1 100); do
         flock -n "$st/gate.lock" true 2>/dev/null || return 0
         sleep 0.05
@@ -157,7 +156,7 @@ t_second_run_is_busy_75() {
     start_holder
     gate_run run 7 --dry-run
     assert_eq "rc" 75 "$rc"
-    assert_contains "holder named" "busy: PR #9 by pid 4242" "$out$err"
+    assert_contains "holder named" "busy: PR #9 by pid 4242" "$out"
     stop_holder
 }
 
@@ -187,7 +186,7 @@ t_lock_info_written_after_the_lock_and_removed_on_exit() {
         run_pr() {
             local held=no
             flock -n 8 8>"$st/gate.lock" 2>/dev/null || held=yes
-            printf 'held=%s run=%s\n' "$held" "$(cat "$st/gate.run" 2>/dev/null | tr '\n' ' ')"
+            printf 'held=%s run=%s\n' "$held" "$(tr '\n' ' ' 2>/dev/null <"$st/gate.run" || true)"
         }
         main run 7 --dry-run
     ) || true
@@ -844,6 +843,226 @@ t_run_pr_resets_the_previous_results() {
     assert_eq "stale results gone" "mac=[] review=[] tests=[pass]" "$out"
 }
 
+# Replaces the sleep stub: logs its arguments to $stubs/sleep.log and, at its <n>th call, sends TERM to its
+# parent (the watch loop), which is how a test ends `gate watch`.
+install_watch_sleep() {
+    cat >"$stubs/sleep" <<SLEEP
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >>"$stubs/sleep.log"
+n=\$(wc -l <"$stubs/sleep.log")
+if ((n >= $1)); then kill -TERM "\$PPID"; fi
+exit 0
+SLEEP
+    chmod +x "$stubs/sleep"
+}
+sleep_calls() { [[ -f $stubs/sleep.log ]] && wc -l <"$stubs/sleep.log" || echo 0; }
+list_calls() { gh_calls | grep -c '^pr list' || true; }
+lock_is_free() {
+    flock -n "$(state_dir)/gate.lock" true || {
+        echo "FAIL: $case_desc — lock still held"
+        failures=$((failures + 1))
+    }
+}
+
+t_next_runs_the_oldest_labelled_pr() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    gate_pr 8
+    gh_queue "7:2026-01-02T00:00:00Z" "8:2026-01-01T00:00:00Z"
+    gate_run next
+    assert_eq "rc" 0 "$rc"
+    assert_contains "list query" "pr list --repo o/r --label ready-to-merge --state open --base main --json number,createdAt" "$(gh_calls)"
+    assert_contains "PR 8 merged" "pr merge 8 --squash" "$(gh_calls)"
+    assert_lacks "PR 7 untouched" "pr merge 7" "$(gh_calls)"
+    assert_clean "next"
+    lock_is_free
+}
+
+t_next_with_nothing_queued_exits_0() {
+    gate_setup '{"mode":"local"}'
+    gate_run next
+    assert_eq "rc" 0 "$rc"
+    assert_eq "message" "codeo gate: nothing queued" "$out"
+    assert_eq "no gh write" "" "$(gh_writes)"
+    assert_eq "no stale run file" no "$([[ -e $(state_dir)/gate.run ]] && echo yes || echo no)"
+}
+
+t_next_is_refused_unless_local() {
+    gate_setup '{"mode":"github"}'
+    gate_run next
+    assert_eq "rc" 2 "$rc"
+    assert_contains "message" 'gate.mode is "github"' "$err"
+    assert_eq "no gh call" "" "$(gh_calls)"
+}
+
+t_next_busy_75() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    gh_queue "7:2026-01-01T00:00:00Z"
+    start_holder
+    gate_run next
+    assert_eq "rc" 75 "$rc"
+    assert_contains "holder named" "busy: PR #9 by pid 4242" "$out"
+    assert_eq "no queue read" 0 "$(list_calls)"
+    stop_holder
+}
+
+t_next_read_failure_exit_4() {
+    gate_setup '{"mode":"local"}'
+    : >"$GH_STATE/list-fail"
+    gate_run next
+    assert_eq "rc" 4 "$rc"
+    assert_contains "message" "codeo gate: " "$err"
+    assert_eq "no gh write" "" "$(gh_writes)"
+    lock_is_free
+}
+
+t_watch_once_is_next() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    gh_queue "7:2026-01-01T00:00:00Z"
+    gate_run watch --once
+    assert_eq "rc" 0 "$rc"
+    assert_contains "PR 7 merged" "pr merge 7 --squash" "$(gh_calls)"
+    assert_eq "no sleep" 0 "$(sleep_calls)"
+    gate_setup '{"mode":"local"}'
+    gate_run watch --once
+    assert_eq "idle rc" 0 "$rc"
+    assert_contains "idle message" "nothing queued" "$out"
+    assert_eq "idle: no sleep" 0 "$(sleep_calls)"
+    gate_setup '{"mode":"local"}'
+    gate_pr 7 "FAIL_TESTS=1"
+    gh_queue "7:2026-01-01T00:00:00Z"
+    gate_run watch --once
+    assert_eq "failing PR rc" 1 "$rc"
+    assert_eq "no sleep after a failure" 0 "$(sleep_calls)"
+}
+
+t_watch_sleeps_the_interval_when_idle() {
+    gate_setup '{"mode":"local"}'
+    install_watch_sleep 2
+    gate_run watch
+    assert_eq "rc after TERM" 0 "$rc"
+    assert_eq "default interval twice" $'60\n60' "$(<"$stubs/sleep.log")"
+    gate_setup '{"mode":"local"}'
+    install_watch_sleep 1
+    gate_run watch --interval 5
+    assert_eq "rc" 0 "$rc"
+    assert_eq "interval honoured" "5" "$(<"$stubs/sleep.log")"
+}
+
+t_watch_sleeps_after_exits_3_4_75_but_not_after_0_or_1() {
+    local what
+    for what in 0 1 3 4 75; do
+        gate_setup '{"mode":"local"}'
+        install_watch_sleep 2
+        case $what in
+            0) gate_pr 7 ;;
+            1) gate_pr 7 "FAIL_TESTS=1" ;;
+            3)
+                gate_pr 7
+                gh_pr_edit 7 '.headRefOid="'"$(printf '%040d' 5)"'"'
+                ;;
+            *) gate_pr 7 ;;
+        esac
+        gh_queue "7:2026-01-01T00:00:00Z"
+        [[ $what != 4 ]] || : >"$GH_STATE/list-fail"
+        [[ $what != 75 ]] || start_holder
+        gate_run watch
+        [[ $what != 75 ]] || stop_holder
+        assert_eq "[$what] rc after TERM" 0 "$rc"
+        assert_eq "[$what] two sleeps ended it" 2 "$(sleep_calls)"
+        case $what in
+            0 | 1)
+                # a run, then two idle polls: three queue reads, the sleeps came only after idle
+                assert_eq "[$what] queue reads" 3 "$(list_calls)"
+                ;;
+            3 | 4) assert_eq "[$what] queue reads" 2 "$(list_calls)" ;;
+            75) assert_eq "[$what] no queue read while busy" 0 "$(list_calls)" ;;
+        esac
+        [[ $what == 0 || $what == 1 ]] || assert_contains "[$what] exit reported" "next exited $what" "$out$err"
+    done
+}
+
+t_watch_rejects_a_bad_interval() {
+    gate_setup '{"mode":"local"}'
+    local v
+    for v in 0 abc -3 1.5; do
+        gate_run watch --interval "$v"
+        assert_eq "interval [$v] rc" 2 "$rc"
+        assert_contains "interval [$v] message" "--interval" "$err"
+    done
+    gate_run watch --interval
+    assert_eq "missing value rc" 2 "$rc"
+    assert_eq "no gh call" "" "$(gh_calls)"
+}
+
+t_watch_stops_with_exit_0_on_term_after_cleanup() {
+    gate_setup '{"mode":"local"}'
+    local fifo=$scratch/wterm.fifo ready=$scratch/wterm.ready pid
+    mkfifo "$fifo"
+    gate_pr 7 "tests/run.sh=: >$ready; read -r -t 60 _ <>$fifo"
+    gh_queue "7:2026-01-01T00:00:00Z"
+    (cd "$work" && PATH="$gate_path" exec bash "$plugin_root/scripts/gate.sh" watch >/dev/null 2>&1) &
+    pid=$!
+    for _ in $(seq 1 200); do
+        [[ -e $ready ]] && break
+        sleep 0.05
+    done
+    assert_eq "suite is running" yes "$([[ -e $ready ]] && echo yes || echo no)"
+    kill -TERM "$pid"
+    local wrc=0
+    wait "$pid" || wrc=$?
+    assert_eq "exit code" 0 "$wrc"
+    assert_clean "after TERM in watch"
+    lock_is_free
+    assert_eq "label kept, nothing merged" "" "$(gh_writes)"
+}
+
+t_status_prints_settings_lock_and_queue() {
+    gate_setup '{"mode":"local","macHost":"studio","macMode":"advisory","prReview":"advisory","queueLabel":"queue-me"}'
+    gh_queue "9:2026-02-01T00:00:00Z" "7:2026-01-01T00:00:00Z"
+    gate_run status
+    assert_eq "rc" 0 "$rc"
+    assert_contains "mode" "codeo gate: mode=local" "$out"
+    assert_contains "label" "codeo gate: label=queue-me" "$out"
+    assert_contains "mac host" "codeo gate: macHost=studio" "$out"
+    assert_contains "mac mode" "codeo gate: macMode=advisory" "$out"
+    assert_contains "review" "codeo gate: prReview=advisory" "$out"
+    assert_contains "lock" "codeo gate: lock: free" "$out"
+    assert_contains "queued 7" "codeo gate: queued: PR #7 (2026-01-01T00:00:00Z)" "$out"
+    assert_contains "queued 9" "codeo gate: queued: PR #9 (2026-02-01T00:00:00Z)" "$out"
+    assert_eq "oldest first" 7 "$(grep -o 'queued: PR #[0-9]*' <<<"$out" | head -n 1 | tr -dc 0-9)"
+    assert_eq "every line prefixed" 0 "$(grep -vc '^codeo gate: ' <<<"$out" || true)"
+    assert_contains "label queried" "--label queue-me" "$(gh_calls)"
+    assert_eq "no gh write" "" "$(gh_writes)"
+    gate_setup '{"mode":"local"}'
+    gate_run status
+    assert_contains "empty queue" "codeo gate: queued: none" "$out"
+}
+
+t_status_reports_a_busy_lock_and_ignores_a_stale_run_file() {
+    gate_setup '{"mode":"local"}'
+    start_holder
+    gate_run status
+    assert_eq "rc" 0 "$rc"
+    assert_contains "busy" "codeo gate: lock: busy: PR #9, pid 4242, since 1970-01-01T00:00:01Z" "$out"
+    stop_holder
+    # a run killed with SIGKILL leaves gate.run behind but no lock holder
+    gate_run status
+    assert_contains "stale run file, lock free" "codeo gate: lock: free" "$out"
+    assert_lacks "not busy" "busy" "$out"
+}
+
+t_status_when_gh_fails_exit_4() {
+    gate_setup '{"mode":"local"}'
+    : >"$GH_STATE/list-fail"
+    gate_run status
+    assert_eq "rc" 4 "$rc"
+    assert_contains "settings still printed" "codeo gate: mode=local" "$out"
+    assert_contains "message" "codeo gate: " "$err"
+}
+
 cases=(
     t_no_args_and_unknown_subcommand_exit_2
     t_help_lists_the_five_subcommands
@@ -894,6 +1113,19 @@ cases=(
     t_head_differs_between_api_and_fetch_comments_once_and_keeps_the_label
     t_unknown_flag_merge_failure_is_exit_4_not_a_head_move
     t_compose_comment_leaves_lc_all_alone
+    t_next_runs_the_oldest_labelled_pr
+    t_next_with_nothing_queued_exits_0
+    t_next_is_refused_unless_local
+    t_next_busy_75
+    t_next_read_failure_exit_4
+    t_watch_once_is_next
+    t_watch_sleeps_the_interval_when_idle
+    t_watch_sleeps_after_exits_3_4_75_but_not_after_0_or_1
+    t_watch_rejects_a_bad_interval
+    t_watch_stops_with_exit_0_on_term_after_cleanup
+    t_status_prints_settings_lock_and_queue
+    t_status_reports_a_busy_lock_and_ignores_a_stale_run_file
+    t_status_when_gh_fails_exit_4
 )
 for c in "${cases[@]}"; do
     case_desc=$c

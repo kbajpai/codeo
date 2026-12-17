@@ -14,6 +14,8 @@
 #                              refs/pull/<n>/head of the scratch origin and gives the gh stub an OPEN,
 #                              non-draft, same-repository PR <n> by user "dev" (permission "write")
 #   gh_pr_edit <n> <jq-filter>  edits the stub's JSON for PR <n> (e.g. '.isDraft=true')
+#   gh_queue <n>:<createdAt>...  sets what `gh pr list` prints (in the order given); a merge or a label removal
+#                              takes that PR out of it; the file $GH_STATE/list-fail makes the read fail
 #   gh_perm <login> <permission|fail>  sets the answer of the permission read
 #   (the base commit holds stub gates scripts/qc-verdict.sh, scripts/containers.sh, tools/shellcheck.sh and
 #   tests/run.sh logging to $GATE_LOG; a PR adds FAIL_<QC_VERDICT|CONTAINERS|SHELLCHECK|TESTS> to fail one)
@@ -84,6 +86,11 @@ gate_setup() {
     cat >"$stubs/gh" <<'GHSTUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$(dirname "$0")/gh.log"
+gh_unqueue() {
+    [[ -f $GH_STATE/list.json ]] || return 0
+    jq -c --argjson n "$1" 'map(select(.number != $n))' "$GH_STATE/list.json" >"$GH_STATE/list.tmp" &&
+        mv "$GH_STATE/list.tmp" "$GH_STATE/list.json"
+}
 case "$1 $2" in
     "pr view")
         [[ -f $GH_STATE/pr-$3.json ]] || exit 1
@@ -119,6 +126,18 @@ case "$1 $2" in
             echo "GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)" >&2
             exit 1
         fi
+        gh_unqueue "$n"
+        ;;
+    "pr list")
+        [[ ! -f $GH_STATE/list-fail ]] || exit 1
+        cat "$GH_STATE/list.json" 2>/dev/null || echo '[]'
+        ;;
+    "pr edit")
+        # taking the label off takes the PR out of the queue
+        for a in "$@"; do
+            [[ $a == --remove-label ]] && gh_unqueue "$3"
+        done
+        exit 0
         ;;
     "pr comment")
         n=$3
@@ -213,4 +232,17 @@ gh_comments() {
 
 gh_writes() {
     gh_calls | grep -E '^pr (merge|edit|comment)' || true
+}
+
+gh_queue() {
+    local item first=1
+    {
+        printf '['
+        for item in "$@"; do
+            ((first)) || printf ','
+            first=0
+            printf '{"number":%s,"createdAt":"%s"}' "${item%%:*}" "${item#*:}"
+        done
+        printf ']\n'
+    } >"$GH_STATE/list.json"
 }

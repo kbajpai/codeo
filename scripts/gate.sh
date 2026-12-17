@@ -292,15 +292,21 @@ gate_fail() {
 gate_repo=
 gate_base_branch=
 
-# pr_load <pr>: reads the PR once; sets PR_HEAD, PR_BASE_REF, PR_AUTHOR (and PR_STATE, PR_DRAFT, PR_CROSS).
-pr_load() {
-    local pr=$1 owner name json
+# gate_repo_load: sets gate_repo (owner/name) and gate_base_branch from the config, or dies.
+gate_repo_load() {
+    local owner name
     owner=$(gate_cfg .repo.owner)
     name=$(gate_cfg .repo.name)
     [[ -n $owner && -n $name ]] || die "config has no repo.owner/repo.name"
     gate_repo=$owner/$name
     gate_base_branch=$(gate_cfg .baseBranch)
     gate_base_branch=${gate_base_branch:-main}
+}
+
+# pr_load <pr>: reads the PR once; sets PR_HEAD, PR_BASE_REF, PR_AUTHOR (and PR_STATE, PR_DRAFT, PR_CROSS).
+pr_load() {
+    local pr=$1 json
+    gate_repo_load
     json=$(gh pr view "$pr" --repo "$gate_repo" \
         --json number,state,isDraft,baseRefName,headRefOid,isCrossRepository,author,labels 2> /dev/null) || {
         echo "codeo gate: gh could not read PR #$pr" >&2
@@ -600,24 +606,78 @@ cmd_run() {
     exit "$rc"
 }
 
+# gate_queue_json: prints the open PRs carrying the queue label as JSON ([{number, createdAt}]); a failed or
+# unreadable read returns 4.
+gate_queue_json() {
+    local json
+    json=$(gh pr list --repo "$gate_repo" --label "$g_label" --state open --base "$gate_base_branch" \
+        --json number,createdAt 2> /dev/null 9>&-) && jq -e 'type == "array"' > /dev/null 2>&1 <<< "$json" || {
+        echo "codeo gate: gh could not list the PRs labelled \"$g_label\"" >&2
+        return "$EX_INFRA"
+    }
+    printf '%s\n' "$json"
+}
+
+# queued_pr: prints the number of the oldest queued PR (nothing when none); a failed read returns 4.
+queued_pr() {
+    local json
+    json=$(gate_queue_json) || return "$?"
+    jq -r 'sort_by(.createdAt) | .[0].number // empty' <<< "$json"
+}
+
+# Exit status of cmd_next when nothing is queued; the watch loop sets it to tell an idle cycle from a merge.
+gate_idle_rc=0
+GATE_IDLE=10 # private to the watch loop
+
 cmd_next() {
     (($# == 0)) || die "next takes no arguments"
     gate_require_local "next"
     gate_prereqs
     gate_install_traps
     gate_lock_take "-" || exit "$EX_BUSY"
-    # Picking the queued PR arrives in a later task.
-    exit 0
+    gate_repo_load
+    local pr rc=0
+    pr=$(queued_pr) || exit "$?"
+    if [[ -z $pr ]]; then
+        echo "codeo gate: nothing queued"
+        exit "$gate_idle_rc"
+    fi
+    printf 'pid=%s\npr=%s\nstarted=%s\n' "$$" "$pr" "$(date +%s)" > "$gate_run_file"
+    echo "codeo gate: next: PR #$pr"
+    run_pr "$pr" merge || rc=$?
+    exit "$rc"
+}
+
+watch_stop=0
+watch_cycle=
+watch_nap=
+
+watch_on_signal() {
+    watch_stop=1
+    [[ -z $watch_cycle ]] || kill -TERM "$watch_cycle" > /dev/null 2>&1 || true
+    [[ -z $watch_nap ]] || kill "$watch_nap" > /dev/null 2>&1 || true
+}
+
+# watch_wait <pid>: waits for a child; a signal that interrupts the wait does not end it early. Returns the
+# child's status (a signal-interrupted wait reports the signal's, which the caller ignores once stopped).
+watch_wait() {
+    local pid=$1 rc=0
+    wait "$pid" || rc=$?
+    while kill -0 "$pid" > /dev/null 2>&1; do
+        wait "$pid" > /dev/null 2>&1 || true
+    done
+    return "$rc"
 }
 
 cmd_watch() {
-    local arg
+    local arg interval=60 once=0
     while (($#)); do
         arg=$1
         case $arg in
-            --once) ;;
+            --once) once=1 ;;
             --interval)
                 [[ ${2:-} =~ ^[1-9][0-9]*$ ]] || die "--interval needs a positive integer (seconds)"
+                interval=$2
                 shift
                 ;;
             *) die "unknown option for watch: $arg" ;;
@@ -626,20 +686,79 @@ cmd_watch() {
     done
     gate_require_local "watch"
     gate_prereqs
-    # The loop arrives in a later task.
+    trap watch_on_signal INT TERM
+    local rc nap
+    while :; do
+        # One cycle per subshell, so that a run's own `exit` ends the cycle, not the loop; the run's EXIT trap
+        # removes its worktrees. The loop never holds the lock fd.
+        (gate_idle_rc=$GATE_IDLE cmd_next) 9>&- &
+        watch_cycle=$!
+        ((!watch_stop)) || kill -TERM "$watch_cycle" > /dev/null 2>&1 || true
+        rc=0
+        watch_wait "$watch_cycle" || rc=$?
+        watch_cycle=
+        ((!watch_stop)) || break
+        nap=0
+        case $rc in
+            0 | 1) ;;
+            "$GATE_IDLE") nap=1 ;;
+            *)
+                echo "codeo gate: next exited $rc"
+                nap=1
+                ;;
+        esac
+        if ((once)); then
+            ((rc != GATE_IDLE)) || rc=0
+            exit "$rc"
+        fi
+        if ((nap)); then
+            sleep "$interval" 9>&- &
+            watch_nap=$!
+            wait "$watch_nap" > /dev/null 2>&1 || true
+            watch_nap=
+            ((!watch_stop)) || break
+        fi
+    done
     exit 0
+}
+
+# gate_when <epoch>: prints a UTC timestamp.
+gate_when() {
+    local TZ=UTC
+    printf '%(%Y-%m-%dT%H:%M:%SZ)T' "$1"
 }
 
 cmd_status() {
     (($# == 0)) || die "status takes no arguments"
-    echo "codeo gate: mode=$g_mode"
-    local state
+    gate_prereqs
+    gate_repo_load
+    local state lock pid hpr since q
     state=$(gate_state_dir) || exit "$EX_USAGE"
-    if [[ -f $state/gate.run ]]; then
-        echo "codeo gate: run file: $(tr '\n' ' ' < "$state/gate.run")"
+    lock=$state/gate.lock
+    printf 'codeo gate: %s\n' "mode=$g_mode" "label=$g_label" "macHost=$g_mac_host" "macMode=$g_mac_mode" \
+        "prReview=$g_pr_review"
+    # gate.run alone cannot be trusted (a run killed with SIGKILL leaves it behind): ask the lock itself, on a
+    # second descriptor, and let it go again at once.
+    if [[ -e $lock ]] && ! (flock -n 8) 8< "$lock" 9>&- 2> /dev/null; then
+        pid=$(sed -n 's/^pid=//p' "$state/gate.run" 2> /dev/null | head -n 1)
+        hpr=$(sed -n 's/^pr=//p' "$state/gate.run" 2> /dev/null | head -n 1)
+        since=$(sed -n 's/^started=//p' "$state/gate.run" 2> /dev/null | head -n 1)
+        if [[ $since =~ ^[0-9]+$ ]]; then
+            since=$(gate_when "$since")
+        else
+            since=unknown
+        fi
+        echo "codeo gate: lock: busy: PR #${hpr:-?}, pid ${pid:-?}, since $since"
     else
-        echo "codeo gate: idle"
+        echo "codeo gate: lock: free"
     fi
+    q=$(gate_queue_json) || exit "$EX_INFRA"
+    if [[ $(jq 'length' <<< "$q") == 0 ]]; then
+        echo "codeo gate: queued: none"
+    else
+        jq -r 'sort_by(.createdAt)[] | "codeo gate: queued: PR #\(.number) (\(.createdAt))"' <<< "$q"
+    fi
+    exit 0
 }
 
 main() {
