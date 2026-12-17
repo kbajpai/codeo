@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 41
+# codeo-template: 42
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -616,27 +616,33 @@ fetch_context_git() {
 # into a temporary directory (export_dir), the hash is of its Dockerfile and build_context becomes that directory, so
 # the hash is of exactly what is built. When the export fails and a token is held (a private repository Docker cannot
 # read), the failed attempt's stderr is held back and the host's git fetches the .devcontainer instead
-# (fetch_context_git); the held stderr is shown only when that fails too. When the export fails otherwise, or holds
+# (fetch_context_git); the held stderr is shown only when that fails too. When the export succeeds with a token held
+# the held stderr is shown at once, as it would be with no token. The held file is a sibling of the directory docker
+# writes into (export_ctx), so an exporter that clears its destination cannot lose it. When the export fails otherwise, or holds
 # no Dockerfile (a .dockerignore can exclude it), the export directory is removed, build_context stays the remote and
 # the hash stays empty.
 record_of() {
-    local ref=$1 remote=$2 held='' ok=0
+    local ref=$1 remote=$2 held='' ok=0 export_ctx=''
     label_sha=''
     if [[ "$build_context" == "$remote" ]]; then
         gh_token_load || true
         label_ref=$(remote_ref "$ref")
         export_dir=$(mktemp -d 2>/dev/null) || export_dir=''
         if [[ -n "$export_dir" ]]; then
+            export_ctx=$export_dir
             if [[ -n "$gh_tok" ]]; then
-                # The Dockerfile on stdin copies the whole context to the output, which docker writes to export_dir.
+                # The Dockerfile on stdin copies the whole context to the output, which docker writes to export_ctx,
+                # a directory inside export_dir; the held stderr is beside it, not in it.
+                export_ctx=$export_dir/ctx
                 held=$export_dir/.export.err
-                if docker build -f- -o "type=local,dest=$export_dir" "$remote" 2>"$held" <<'DOCKERFILE'
+                if docker build -f- -o "type=local,dest=$export_ctx" "$remote" 2>"$held" <<'DOCKERFILE'
 FROM scratch
 COPY . /
 DOCKERFILE
                 then ok=1; fi
                 if [[ "$ok" -eq 1 ]]; then
                     ok=2
+                    redact_stream <"$held" >&2 || true
                     rm -f "$held"
                 elif fetch_context_git "$ref" "$export_dir"; then
                     rm -f "$held"
@@ -647,7 +653,7 @@ DOCKERFILE
                     redact_stream <"$held" >&2 || true
                     rm -f "$held"
                 fi
-            elif { docker build -f- -o "type=local,dest=$export_dir" "$remote" 2>&1 1>&3 | redact_stream >&2; } 3>&1 <<'DOCKERFILE'
+            elif { docker build -f- -o "type=local,dest=$export_ctx" "$remote" 2>&1 1>&3 | redact_stream >&2; } 3>&1 <<'DOCKERFILE'
 FROM scratch
 COPY . /
 DOCKERFILE
@@ -656,12 +662,12 @@ DOCKERFILE
             fi
         fi
         if [[ "$ok" -eq 2 ]]; then
-            if [[ ! -f "$export_dir/Dockerfile" ]]; then
+            if [[ ! -f "$export_ctx/Dockerfile" ]]; then
                 cleanup_export
                 echo "codeo-container: note: the fetched $(redact_url "$remote") holds no Dockerfile (a .dockerignore may exclude it); building from the remote, the image will carry no Dockerfile hash" >&2
                 return 0
             fi
-            build_context=$export_dir
+            build_context=$export_ctx
         else
             cleanup_export
             echo "codeo-container: note: could not fetch $(redact_url "$remote"); building from the remote, the image will carry no Dockerfile hash" >&2

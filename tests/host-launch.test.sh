@@ -296,6 +296,9 @@ case "$1" in
                 all=$*
                 dest=${all##*dest=}
                 dest=${dest%% *}
+                mkdir -p "$dest"
+                { [[ -e "${dest%/*}/.export.err" ]] && echo beside; [[ -e "$dest/.export.err" ]] && echo inside; } >"$d/held-where" || true
+                [[ ! -e "$d/export_warn" ]] || echo "WARNING: build progress line" >&2
                 printf 'FROM scratch\n' >"$dest/Dockerfile"
                 exit 0 ;;
         esac
@@ -391,6 +394,18 @@ t_private_build_hides_the_failed_export() {
     [[ "$pv_err" == *'export denied'* ]] || fail "the failed export was hidden though the host clone failed too: $pv_err"
     [[ "$pv_err" != *"$pv_tok"* ]] || fail "the token is on stderr"
     [[ -z "$(ls -A "$pv_dir/tmp")" ]] || fail "a temporary directory is left: $(ls -A "$pv_dir/tmp")"
+}
+
+t_private_build_shows_the_held_stderr_of_a_good_export() {
+    pv_setup warn
+    : >"$pv_dir/export_warn"
+    pv_run "$pv_tok" home
+    [[ "$pv_rc" == 0 ]] || fail "home exited $pv_rc: $pv_err"
+    [[ "$pv_err" == *'WARNING: build progress line'* ]] || fail "the stderr of a successful export was lost: $pv_err"
+    ! grep -q '^clone' "$pv_dir/gcalls" || fail "git cloned though docker's export worked"
+    [[ "$(<"$pv_dir/held-where")" == beside ]] || fail "the held stderr is not beside the export destination: $(<"$pv_dir/held-where")"
+    [[ -z "$(ls -A "$pv_dir/tmp")" ]] || fail "a temporary directory is left: $(ls -A "$pv_dir/tmp")"
+    ! grep -q "$pv_tok" "$pv_dir/out" "$pv_dir/err" || fail "the token is on stdout or stderr"
 }
 
 t_public_build_keeps_the_remote_context() {
@@ -927,6 +942,7 @@ cases=(
     t_private_remote_ref_uses_the_helper
     t_private_build_falls_back_to_a_host_clone
     t_private_build_hides_the_failed_export
+    t_private_build_shows_the_held_stderr_of_a_good_export
     t_public_build_keeps_the_remote_context
     t_private_clone_forwards_the_token_by_name
     t_no_token_clone_argv_unchanged

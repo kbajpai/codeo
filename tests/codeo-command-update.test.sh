@@ -649,7 +649,7 @@ t_update_private_rejected_file_then_raw_404_fails() {
     before=$(update_snapshot)
     GH_TOKEN=tok_secret123 cm_run update
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
-    [[ "$cm_err" == "codeo: could not download "*"codeo-pool.sh; nothing changed" ]] || fail "stderr: $cm_err"
+    [[ "$cm_err" == "codeo: could not download https://api.github.com/repos/kbajpai/codeo/contents/.devcontainer/codeo-pool.sh?ref=v1.0.14: HTTP 403 (check GH_TOKEN, GITHUB_TOKEN or gh auth login); nothing changed" ]] || fail "stderr: $cm_err"
     [[ "$(update_snapshot)" == "$before" ]] || fail "something changed"
     ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "the token leaked"
 }

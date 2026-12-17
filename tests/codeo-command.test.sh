@@ -1866,8 +1866,28 @@ t_ensure_home_private_rejected_then_raw_fails() {
     GH_TOKEN=tok_secret123 cm_run home
     [[ ! -e "$cm_home/codeo-container.sh" ]] || fail "a helper was installed"
     [[ "$cm_status" -ne 0 ]] || fail "a rejected token and a failing raw fetch exited 0"
-    [[ "$cm_err" == *'codeo: could not download https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo-container.sh'* ]] || fail "wrong failure message: $cm_err"
+    [[ "$cm_err" == *'codeo: could not download https://api.github.com/repos/kbajpai/codeo/contents/.devcontainer/codeo-container.sh?ref=main: HTTP 403 (check GH_TOKEN, GITHUB_TOKEN or gh auth login)'* ]] || fail "wrong failure message: $cm_err"
     ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "the token leaked"
+}
+
+# With no token the failure message names the raw URL exactly as it always did.
+t_ensure_home_public_failure_message_unchanged() {
+    cm_setup "$current"
+    rm -f "$cm_home"/*.sh
+    echo 404 >"$cm_dir/raw_status"
+    GH_TOKEN= GITHUB_TOKEN= cm_run home
+    [[ "$cm_status" -ne 0 ]] || fail "a failing raw fetch exited 0"
+    [[ "$cm_err" == *'codeo: could not download https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo-container.sh'* ]] || fail "wrong failure message: $cm_err"
+    [[ "$cm_err" != *'api.github.com'* && "$cm_err" != *'check GH_TOKEN'* ]] || fail "the public message changed: $cm_err"
+}
+
+# A value that is not a token is noted once on stderr even though the first load happens before a silent fetch.
+t_ensure_home_invalid_token_note_shown() {
+    cm_setup "$current"
+    rm -f "$cm_home"/*.sh
+    GH_TOKEN='bad token' cm_run home
+    [[ "$cm_err" == *'codeo: GH_TOKEN is not a valid token and is ignored'* ]] || fail "no invalid-token note: $cm_err"
+    [[ "$(grep -c 'GH_TOKEN is not a valid token' <<<"$cm_err")" -eq 1 ]] || fail "the note was not shown exactly once: $cm_err"
 }
 
 t_ensure_tracker_private() {
@@ -2079,6 +2099,8 @@ cases=(
     t_ensure_home_private
     t_ensure_home_private_rejected_token_retries_public
     t_ensure_home_private_rejected_then_raw_fails
+    t_ensure_home_public_failure_message_unchanged
+    t_ensure_home_invalid_token_note_shown
     t_ensure_tracker_private
     t_ensure_home_raw_url_never_gets_the_token
 )
