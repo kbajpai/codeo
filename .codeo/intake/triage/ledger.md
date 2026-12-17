@@ -685,3 +685,30 @@
 | `issue:457` | Add codeo gate local serialized merge-queue orchestrator (Linux primary, Mac Studio worker; board Status `Ready` when triaged, no branch | ready | 2026-12-16 |
 | `issue:463` | Make clock performance/token output configurable and move the per-model token table to the close summary; board Status `Backlog` when triaged, no branch | ready | 2026-12-17 |
 | `issue:467` | Release v1.3.0 from main once #456 closes; board Status `Backlog` when triaged, no branch | ready | 2026-12-17 |
+| `branch:release/v1.2.0` | Still on origin after PR #459 merged | dismissed — PR #459 merged and v1.2.0 tagged; engineer deletes the branch themself | 2026-12-17 |
+| `implement:344:claude-install-unverified-binary` | `claude install` may fetch an unchecked binary | dismissed — already fixed by #391; remaining pins.sh gaps in #441 | 2026-12-17 |
+| `qc:344:claude-install-unverified-binary` | `claude install` may fetch an unchecked binary | dismissed — already fixed by #391; remaining pins.sh gaps in #441 | 2026-12-17 |
+| `qc:344:docs-m3-m4-n4` | #344 docs minors (installing.md wording) | dismissed — covered with the #344 dismissal: fixed by #391, rest in #441 | 2026-12-17 |
+| `qc:365:shellcheck-criterion-unmet` | Legacy shellcheck findings from #365 | dismissed — fixed by #366 (CI enforces clean shellcheck); test leftovers in #429 | 2026-12-17 |
+| `qc:365:lib-time-minors` | `lib/time.sh` minors from #365 | dismissed — lib/time.sh already accepts negative epochs (#366); rest in #429 | 2026-12-17 |
+| `qc:371:url-redaction-edges` | Two gh_cause redaction gaps | dismissed — unencoded / in a URL password is invalid syntax; over-redaction leaks nothing | 2026-12-17 |
+| `qc:340:docs-say-less-than-code` | Docs understate what goes to Google and omit behaviour | already #461 | 2026-12-17 |
+| `implement:340:changelog-safe-line-merge` | changelog.sh repeats the "yes, with a step:" prefix | already #462 | 2026-12-17 |
+| `implement:450:changelog-fragment-gaps` | v1.2.0 changelog fragments incomplete | dismissed — v1.2.0 already released; real #405 leftovers in #440 | 2026-12-17 |
+| `implement:450:doc-wording-leftovers` | Small doc and test wording leftovers from #450 | dismissed — wording only; #407 doc consolidation will sweep them | 2026-12-17 |
+| `qc:355:review-engine-wording-and-sc1091` | review-engine.md wording and SC1091 note | dismissed — cosmetic only | 2026-12-17 |
+| `qc:363:mutant-equivalent-and-printf-pipes` | Equivalent mutant and printf pipes in home-guard tests | dismissed — cosmetic only | 2026-12-17 |
+| `scan:340` | every item decided | scanned | 2026-12-17 |
+| `scan:344` | every item decided | scanned | 2026-12-17 |
+| `scan:351` | every item decided | scanned | 2026-12-17 |
+| `scan:355` | every item decided | scanned | 2026-12-17 |
+| `scan:357` | every item decided | scanned | 2026-12-17 |
+| `scan:363` | every item decided | scanned | 2026-12-17 |
+| `scan:364` | every item decided | scanned | 2026-12-17 |
+| `scan:365` | every item decided | scanned | 2026-12-17 |
+| `scan:368` | every item decided | scanned | 2026-12-17 |
+| `scan:371` | every item decided | scanned | 2026-12-17 |
+| `scan:372` | every item decided | scanned | 2026-12-17 |
+| `scan:377` | every item decided | scanned | 2026-12-17 |
+| `scan:382` | every item decided | scanned | 2026-12-17 |
+| `scan:450` | every item decided | scanned | 2026-12-17 |
