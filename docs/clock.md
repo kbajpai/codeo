@@ -16,7 +16,7 @@ Every codeo step that does the work (`/codeo:init`, `/codeo:plan`, `/codeo:imple
 | [`clock.sh run`](#clocksh-run) | One run's totals from the dossiers |
 | [The machine comparison](#the-machine-comparison) | `clock.sh compare`, one column per machine |
 | [The benchmark issue](#the-benchmark-issue) | A fixed task for comparing machines |
-| [Exits without a clock](#exits-without-a-clock) | The exits that write no time part and print no tables, skill by skill |
+| [Exits without a clock](#exits-without-a-clock) | The exits that write no time part and take no snapshot, skill by skill |
 | [Unmeasured buckets](#unmeasured-buckets) | When a bucket cannot be measured, and how it reads |
 | [Limits](#limits) | What the figures are not |
 | [Platforms](#platforms) | Linux, macOS, WSL and the DGX Spark |
@@ -243,7 +243,7 @@ Two machines running different work cannot be compared. [The benchmark issue](be
 
 ## Exits without a clock
 
-One rule: a stop that writes no Log line takes no snapshot, writes no time part and prints no tables; every exit that writes a Log line takes the snapshot right before that line, and prints its tables from that same snapshot. The stops that write no Log line are the whole list below, and each `SKILL.md` names its own at its table step:
+One rule: a stop that writes no Log line takes no snapshot, writes no time part and prints no table; every exit that writes a Log line takes the snapshot right before that line, always writes the time part, and prints the table from that same snapshot when `clock.chat` is `step` (`/codeo:close` also prints the workflow summary at its three ends). The stops that write no Log line are the whole list below, and each `SKILL.md` names its own at its table step:
 
 - `/codeo:init`: a stop that writes no Log line (a question, gate, role-guard or lock stop before the first Log line of a start or a resume);
 - `/codeo:plan`: a role-guard or lock stop;
