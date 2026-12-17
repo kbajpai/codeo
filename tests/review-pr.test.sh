@@ -368,12 +368,182 @@ pr_empty_diff_still_refuses_a_bad_input() {
     assert_eq missing 2 "$rc"
 }
 
+# cap_agy <repo> <dir>: point the repo's agy at a script that keeps what it was handed in <dir> (prompt, listing, file list,
+# environment, argv) and answers with the findings sample.
+cap_agy() {
+    mkdir -p "$2"
+    cat > "$2/agy" << EOF
+#!/usr/bin/env bash
+if [[ "\${1:-}" == usage ]]; then exit 0; fi
+printf '%s\n' "\$@" > "$2/argv"
+for last in "\$@"; do :; done
+printf '%s' "\$last" > "$2/prompt"
+find . | sort > "$2/find"
+cp repo-files.txt "$2/repo-files.txt" 2> /dev/null || true
+env > "$2/env"
+cat "$plugin_root/tests/fixtures/agy/findings-sample.json"
+EOF
+    chmod +x "$2/agy"
+    jq --arg c "$2/agy" '.review.agy.command = $c' "$1/.codeo/config.json" > "$1/c.json" && mv "$1/c.json" "$1/.codeo/config.json"
+}
+
+# pr_work_repo: a repo with a committed change and files that must stay out of the repository copy; the committed
+# config says repoContext false and names a map repository.
+pr_work_repo() {
+    local dir other
+    dir=$(pr_repo)
+    other=$(mktemp -d -p "$scratch")
+    jq --arg m "$other" '.review.agy.repoContext = false | .review.agy.mapRepos = [$m]' "$dir/.codeo/config.json" > "$dir/c.json" \
+        && mv "$dir/c.json" "$dir/.codeo/config.json"
+    mkdir -p "$dir/src" "$dir/docs/plans" "$dir/.codeo/7" "$dir/sub"
+    echo code > "$dir/src/keep.txt"
+    echo p > "$dir/docs/plans/x.md"
+    echo p > "$dir/.codeo/7/plan.md"
+    echo p > "$dir/sub/plan.md"
+    ln -s keep.txt "$dir/src/link"
+    commit_in "$dir" work
+    echo "$dir"
+}
+
+pr_always_sends_the_repository_copy() {
+    local repo d="$scratch/cap1" extra="$scratch/extra.md" prompt
+    repo=$(pr_work_repo)
+    echo ctx > "$extra"
+    pr_go "$repo" manifest pr "$extra"
+    assert_eq manifest-exit 0 "$rc"
+    assert_eq manifest-copy yes "$(has "$out" "review:   repository copy: ")"
+    assert_eq manifest-no-map-copy no "$(has "$out" "repository copy repos")"
+    cap_agy "$repo" "$d"
+    rc=0
+    (cd "$repo" && bash "$script" run pr "$extra" > /dev/null 2>&1) || rc=$?
+    assert_eq run-exit 0 "$rc"
+    assert_eq kept-file yes "$(has "$(cat "$d/find")" "./repo/src/keep.txt")"
+    assert_eq listing yes "$(has "$(cat "$d/find")" "./repo-files.txt")"
+    assert_eq no-codeo no "$(has "$(cat "$d/find")" ".codeo")"
+    assert_eq no-link no "$(has "$(cat "$d/find")" "./repo/src/link")"
+    assert_eq no-dossier-name no "$(has "$(cat "$d/find")" "plan.md")"
+    assert_eq no-plans no "$(has "$(cat "$d/find")" "docs/plans")"
+    assert_eq list-no-plans no "$(has "$(cat "$d/repo-files.txt")" "plan")"
+    assert_eq list-has-keep yes "$(has "$(cat "$d/repo-files.txt")" "repo/src/keep.txt")"
+    prompt=$(cat "$d/prompt")
+    # The prompt file names the list once (review.test.sh holds every point to that) and the run appends the one listing sentence.
+    assert_eq prompt-file-names-list 1 "$(grep -c 'repo-files\.txt' "$plugin_root/lib/review/prompt-pr.txt")"
+    assert_eq prompt-listing-sentence 1 "$(printf '%s' "$prompt" | grep -c '^The file repo-files\.txt lists every file')"
+    assert_eq prompt-inputs $'input/diff.patch\ninput/files.txt\ninput/extra.md' "$(printf '%s\n' "$prompt" | grep '^input/')"
+}
+
+pr_ignores_mapRepos() {
+    local repo d="$scratch/cap2"
+    repo=$(pr_work_repo)
+    pr_go "$repo" manifest pr
+    assert_eq manifest-no-repos no "$(has "$out" "repository copy repos")"
+    assert_eq manifest-one-copy 1 "$(printf '%s\n' "$out" | grep -c 'repository copy')"
+    cap_agy "$repo" "$d"
+    (cd "$repo" && bash "$script" run pr > /dev/null 2>&1) || true
+    assert_eq no-repos-dir no "$(has "$(cat "$d/find")" "./repos")"
+}
+
+pr_run_returns_the_findings_and_records_the_run() {
+    local repo common log lines want_lines
+    repo=$(pr_work_repo)
+    pr_go "$repo" manifest pr
+    want_lines=$out
+    rc=0
+    out=$(cd "$repo" && AGY_STUB_MODE=ok bash "$script" run pr 2> "$scratch/err") || rc=$?
+    err=$(cat "$scratch/err")
+    assert_eq exit 0 "$rc"
+    assert_eq findings "$(jq -S .structured_output "$plugin_root/tests/fixtures/agy/findings-sample.json")" "$(printf '%s' "$out" | jq -S .)"
+    assert_eq same-lines "$want_lines" "$(printf '%s\n' "$err" | grep '^review:')"
+    common=$(cd "$repo" && cd "$(git rev-parse --git-common-dir)" && pwd -P)
+    log="$common/codeo/agy-runs.jsonl"
+    lines=$(wc -l < "$log" | tr -d ' ')
+    assert_eq one-line 1 "$lines"
+    assert_eq point pr "$(jq -r .point "$log")"
+}
+
+pr_keeps_the_agy_flags() {
+    local repo
+    repo=$(pr_work_repo)
+    pr_go "$repo" run pr
+    assert_eq exit 0 "$rc"
+    assert_eq mode-plan 1 "$(grep -c '^plan$' "$plog")"
+    assert_eq flag-mode 1 "$(grep -c -- '^--mode$' "$plog")"
+    assert_eq slash 1 "$(grep -c -- '^--disable-slash-commands$' "$plog")"
+    assert_eq schema 1 "$(grep -c -- '^--json-schema$' "$plog")"
+}
+
+pr_strips_the_environment() {
+    local repo dump="$scratch/env.dump"
+    repo=$(pr_work_repo)
+    rm -f "$dump"
+    rc=0
+    (cd "$repo" && CODEO_HOME=/x CLAUDE_CONFIG_DIR=/y GH_TOKEN=secret ANTHROPIC_API_KEY=k AGY_STUB_MODE=ok AGY_STUB_ENV_DUMP=$dump \
+        bash "$script" run pr > /dev/null 2>&1) || rc=$?
+    assert_eq exit 0 "$rc"
+    assert_eq dumped yes "$([[ -s $dump ]] && echo yes || echo no)"
+    assert_eq no-codeo 0 "$(grep -c '^CODEO_' "$dump" || true)"
+    assert_eq no-claude 0 "$(grep -c '^CLAUDE_' "$dump" || true)"
+    assert_eq no-anthropic 0 "$(grep -c '^ANTHROPIC_' "$dump" || true)"
+    assert_eq no-token 0 "$(grep -c 'TOKEN' "$dump" || true)"
+}
+
+# leftovers: scratch directories (the kept unusable-output log is not one) under TMPDIR and brain directories under HOME, one count per line.
+leftovers() {
+    find "$TMPDIR" -mindepth 1 -maxdepth 1 -name 'tmp.*' | wc -l | tr -d ' '
+    find "$HOME/.gemini" -mindepth 4 -maxdepth 4 -path '*/brain/*' 2> /dev/null | wc -l | tr -d ' '
+}
+
+pr_names_the_six_failures() {
+    local repo spec mode want cause brain=44444444-4444-4444-8444-444444444444
+    repo=$(pr_work_repo)
+    for spec in not-signed-in:11:"not signed in" timeout:12:"timed out" error:13:"agy error" garbage:14:"unusable output"; do
+        mode=${spec%%:*}
+        want=${spec#*:}
+        cause=${want#*:}
+        want=${want%%:*}
+        rm -rf "$HOME/.gemini"
+        rc=0
+        err=$(cd "$repo" && AGY_STUB_MODE=$mode AGY_STUB_BRAIN=$brain bash "$script" run pr 2>&1 > /dev/null) || rc=$?
+        assert_eq "$mode exit" "$want" "$rc"
+        assert_eq "$mode line" yes "$(has "$err" "codeo: agy not run: $cause")"
+        assert_eq "$mode leftovers" $'0\n0' "$(leftovers)"
+    done
+    # a reply in the wrong shape (the map answer)
+    rc=0
+    err=$(cd "$repo" && AGY_STUB_MODE=reply AGY_STUB_REPLY="$plugin_root/tests/fixtures/agy/map-sample.json" bash "$script" run pr 2>&1 > /dev/null) || rc=$?
+    assert_eq map-exit 14 "$rc"
+    assert_eq map-line yes "$(has "$err" "codeo: agy not run: unusable output")"
+    assert_eq map-leftovers $'0\n0' "$(leftovers)"
+    # not installed
+    jq '.review.agy.command = "/nonexistent/agy"' "$repo/.codeo/config.json" > "$repo/c.json" && mv "$repo/c.json" "$repo/.codeo/config.json"
+    rc=0
+    err=$(cd "$repo" && bash "$script" run pr 2>&1 > /dev/null) || rc=$?
+    assert_eq missing-exit 10 "$rc"
+    assert_eq missing-line yes "$(has "$err" "codeo: agy not run: not installed")"
+    assert_eq missing-leftovers $'0\n0' "$(leftovers)"
+}
+
+pr_scratch_is_removed() {
+    local repo
+    repo=$(pr_work_repo)
+    pr_go "$repo" manifest pr
+    assert_eq manifest-clean 0 "$(find "$TMPDIR" -mindepth 1 -maxdepth 1 -name 'tmp.*' | wc -l | tr -d ' ')"
+    pr_go "$repo" run pr
+    assert_eq run-clean 0 "$(find "$TMPDIR" -mindepth 1 -maxdepth 1 -name 'tmp.*' | wc -l | tr -d ' ')"
+    printf '# Issue #5 — qc\n' > "$scratch/hdr2.md"
+    pr_go "$repo" run pr "$scratch/hdr2.md"
+    assert_eq refused 15 "$rc"
+    assert_eq refused-clean 0 "$(find "$TMPDIR" -mindepth 1 -maxdepth 1 -name 'tmp.*' | wc -l | tr -d ' ')"
+}
+
 for c in pr_prompt_states_the_four_lenses pr_needs_no_file other_points_still_need_a_file pr_base_needs_a_value \
     pr_refuses_a_base_that_looks_like_an_option pr_refuses_an_unknown_flag pr_reserves_its_staged_names \
     manifest_pr_stages_the_diff_and_the_status_list pr_defaults_to_origin_baseBranch_and_honours_base \
     pr_diff_leaves_out_dossiers_and_plans pr_ignores_an_external_diff_driver pr_unresolved_base_is_exit_1 \
     pr_cuts_a_large_diff pr_refuses_a_dossier_header_in_the_diff pr_empty_diff_is_exit_0_and_calls_nothing \
-    pr_empty_diff_still_refuses_a_bad_input; do
+    pr_empty_diff_still_refuses_a_bad_input pr_always_sends_the_repository_copy pr_ignores_mapRepos \
+    pr_run_returns_the_findings_and_records_the_run pr_keeps_the_agy_flags pr_strips_the_environment pr_names_the_six_failures \
+    pr_scratch_is_removed; do
     case_desc=$c
     "$c"
 done

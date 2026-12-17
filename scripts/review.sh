@@ -815,8 +815,9 @@ run() {
     fi
     # The wiki point never receives the repository copy, whatever repoContext says: its sources are staged files.
     [[ "$point" != wiki ]] || repo_context=false
-    # map always reads the committed code; tests never does (the implementation must not be consulted).
+    # map and pr always read the committed code; tests never does (the implementation must not be consulted).
     [[ "$point" != map ]] || repo_context=true
+    [[ "$point" != pr ]] || repo_context=true
     [[ "$point" != tests ]] || repo_context=false
 
     if [[ "$command" == */* ]]; then
