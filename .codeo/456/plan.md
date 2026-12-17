@@ -38,6 +38,7 @@ tokens it accepts. The token goes in a `curl -K -` config on stdin, never in arg
 Recommend (a).
 
 **Answer:**
+(a). Authenticated Contents API (`Accept: application/vnd.github.raw`, token through `curl -K -` on stdin, never in argv) when a token is present (`GH_TOKEN`, then `GITHUB_TOKEN`, then `gh auth token`); today's `raw.githubusercontent.com` path with byte-identical argv when none is. Validate and strip control characters and quotes before the token is written into the `curl -K -` config.
 
 ### Q2 — What does a private release's missing or unreadable `SHA256SUMS` do?
 
@@ -58,6 +59,7 @@ in `cli_fetch_sums` and one in `upd_fetch_sums`, and one test each.
 Recommend (a).
 
 **Answer:**
+(a). An authenticated 404 on `SHA256SUMS` is a refusal, exit 1, never a silent skip; the unauthenticated 404 note stays. The error says a token without access to the repository can cause the 404.
 
 ### Q3 — How do `git` operations get credentials on the host: a scoped helper per command, or `gh auth setup-git`?
 
@@ -80,6 +82,7 @@ is logged in; with `GH_TOKEN` alone `gh auth git-credential` also answers from t
 Recommend (a).
 
 **Answer:**
+(a), with two tweaks to the host environment helper. (1) Scope it to `credential.https://github.com.helper` and prepend an empty value (`GIT_CONFIG_COUNT=2`, `GIT_CONFIG_VALUE_0=""`), so existing host helpers do not run first and the token never reaches a non-GitHub host. (2) When `gh` is not installed (for example `install.sh --cli-only` with only `GH_TOKEN`), fall back to a tiny shell credential helper that reads `$GH_TOKEN` (username `x-access-token`) instead of failing on a missing `gh`. Nothing is written to `~/.gitconfig` on the host; the container uses `gh auth setup-git`.
 
 ### Q4 — How does the in-container clone (`ensure_clone`) get credentials, given it runs before `devcontainer-start.sh` sets up `gh`?
 
@@ -101,6 +104,7 @@ arguments (a `-e VAR=value` is visible in `ps` and `docker inspect`).
 Recommend (a).
 
 **Answer:**
+(a). Forward with `GH_TOKEN="$token" docker exec -e GH_TOKEN` (no value in argv; works even when the token came from `GITHUB_TOKEN` or `gh auth token`) plus the scoped `credential.https://github.com.helper` variables from Q3. Nothing persists.
 
 ### Q5 — How is the image built from a private repository's Git URL?
 
@@ -124,6 +128,7 @@ the right branch (or `CODEO_CONTEXT`) already builds without any fetch.
 Recommend (a).
 
 **Answer:**
+(a). Fetch `.devcontainer` on the host into a temporary directory that is cleaned up, with the host's git and the Q3 scoped credentials, and build from it locally; public repositories keep today's remote context. Use a shallow or sparse `git clone`, not `git archive --remote` (GitHub does not support it).
 
 ### Q6 — How much of the bootstrap and the neighbouring scripts belongs in this issue, and does it ship as one PR?
 
@@ -148,6 +153,7 @@ and the rendered-file regeneration (`containers.sh --stamp` then `--force`).
 Recommend (a).
 
 **Answer:**
+(a). Keep to the named files; authenticated one-liners go in the docs and in `doctor.sh`'s `plugin-pin` remedy; `codeo-init.sh` and `lib/codename.sh` stay out of scope; one PR. The Notes stand.
 
 ## Notes
 
@@ -168,6 +174,15 @@ My calls, not asked, so they can be corrected at review:
   `containers.sh --stamp`, `--force`, `--check`, as `tests/template-manifest.test.sh` demands.
 - Other workflows in flight, #455 and #457, show no changed paths and no footprint yet; the footprint
   check runs at the hand-off.
+
+### Footprint
+
+```
+files:      install.sh, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers/.devcontainer/codeo-container.sh, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/codeo-container.sh, .devcontainer/scripts/plugins.sh, .devcontainer/README.md, .sbx/README.md, scripts/doctor.sh, docs/setting-up.md, docs/installing.md, docs/updating.md, docs/troubleshooting.md, docs/plans/2026-12-17-private-repo-auth-456.md, changelog.d/456.md, tests/gh-auth.test.sh, tests/install.test.sh, tests/codeo-command.test.sh, tests/codeo-command-update.test.sh, tests/host-launch.test.sh, tests/owner.test.sh, tests/devcontainer.test.sh, tests/doctor.test.sh, tests/fixtures/codeo-command-lib.sh, .codeo/456/**
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
 
 ## Outcome
 
