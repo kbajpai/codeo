@@ -156,7 +156,7 @@ STUB
     cm_mkroot=$(dirname "$probe")
     rm -rf "$probe"
     # gh answers `api user -q .login` from STUB_LOGIN (the caller's GitHub login); id -un answers STUB_OSUSER.
-    printf '#!/bin/bash\n[[ -n "${STUB_LOGIN:-}" ]] || exit 1\necho "$STUB_LOGIN"\n' >"$cm_dir/bin/gh"
+    printf '#!/bin/bash\n[[ "$1" != auth ]] || exit 1\n[[ -n "${STUB_LOGIN:-}" ]] || exit 1\necho "$STUB_LOGIN"\n' >"$cm_dir/bin/gh"
     printf '#!/bin/bash\necho "${STUB_OSUSER:-tester}"\n' >"$cm_dir/bin/id"
     chmod +x "$cm_dir/bin/gh" "$cm_dir/bin/id"
     mkdir -p "$cm_dir/tmp"

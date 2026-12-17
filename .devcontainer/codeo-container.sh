@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 38
+# codeo-template: 40
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -30,6 +30,112 @@ set -euo pipefail
 repo_url=${CODEO_REPO_URL:-https://github.com/kbajpai/codeo.git}
 base_ref=main
 context=${CODEO_CONTEXT:-}
+
+# gh-auth:begin
+# GitHub authentication, shared byte for byte by install.sh, templates/containers/.devcontainer/codeo and
+# templates/containers/.devcontainer/codeo-container.sh (tests/gh-auth.test.sh pins the copies). bash 3.2 syntax
+# only. A token is used only when one is held: GH_TOKEN, then GITHUB_TOKEN, then `gh auth token`. It reaches curl
+# only as the stdin of `curl -K -`, and git only through the environment of one subshell; it is never put in an
+# argument list and never printed.
+gh_msg_prefix=codeo-container:
+gh_tok=""
+gh_tok_loaded=0
+
+# gh_token_ok <value>: succeed when the value is a non-empty run of token characters only, so no quote, space
+# or line break can reach a header or a config line.
+gh_token_ok() {
+    local LC_ALL=C
+    case $1 in
+        "" | *[!A-Za-z0-9_.~+/=-]*) return 1 ;;
+    esac
+    return 0
+}
+
+# gh_token_load: set gh_tok from the first valid source; return 0 when a token is held, 1 when none is. A value
+# that is not a token is skipped with one stderr line naming its source, never the value. Loads once.
+gh_token_load() {
+    local name v t=""
+    if [ "$gh_tok_loaded" -eq 1 ]; then
+        [ -n "$gh_tok" ]
+        return
+    fi
+    gh_tok_loaded=1
+    gh_tok=""
+    for name in GH_TOKEN GITHUB_TOKEN; do
+        v=${!name:-}
+        v=${v#"${v%%[![:space:]]*}"}
+        v=${v%"${v##*[![:space:]]}"}
+        [ -n "$v" ] || continue
+        if gh_token_ok "$v"; then
+            gh_tok=$v
+            return 0
+        fi
+        printf '%s %s is not a valid token and is ignored\n' "$gh_msg_prefix" "$name" >&2
+    done
+    if command -v gh >/dev/null 2>&1; then
+        if command -v timeout >/dev/null 2>&1; then t=timeout; elif command -v gtimeout >/dev/null 2>&1; then t=gtimeout; fi
+        if [ -n "$t" ]; then
+            v=$("$t" 10 gh auth token 2>/dev/null </dev/null) || v=""
+        else
+            v=$(gh auth token 2>/dev/null </dev/null) || v=""
+        fi
+        v=${v#"${v%%[![:space:]]*}"}
+        v=${v%"${v##*[![:space:]]}"}
+        if [ -n "$v" ]; then
+            if gh_token_ok "$v"; then
+                gh_tok=$v
+                return 0
+            fi
+            printf '%s gh auth token gave an invalid token and it is ignored\n' "$gh_msg_prefix" >&2
+        fi
+    fi
+    return 1
+}
+
+# gh_curl_config: the `curl -K -` config that authenticates a GitHub API request for the raw file body.
+gh_curl_config() {
+    printf 'header = "Authorization: Bearer %s"\n' "$gh_tok"
+    printf 'header = "Accept: application/vnd.github.raw"\n'
+    printf 'header = "X-GitHub-Api-Version: 2022-11-28"\n'
+}
+
+# gh_git_env <kind> [<first-index>]: NAME=VALUE lines that make git use a credential helper for github.com only,
+# after an empty value that stops any helper the caller configured. kind gh runs `gh auth git-credential`; kind
+# token answers from $GH_TOKEN. The first index defaults to $GIT_CONFIG_COUNT, so entries the caller set survive.
+gh_git_env() {
+    local kind=$1 i=${2:-${GIT_CONFIG_COUNT:-0}} key=credential.https://github.com.helper helper
+    case $i in "" | *[!0-9]*) i=0 ;; esac
+    case $kind in
+        gh) helper='!gh auth git-credential' ;;
+        token) helper='!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f' ;;
+        *) return 1 ;;
+    esac
+    printf 'GIT_CONFIG_KEY_%s=%s\n' "$i" "$key"
+    printf 'GIT_CONFIG_VALUE_%s=\n' "$i"
+    printf 'GIT_CONFIG_KEY_%s=%s\n' "$((i + 1))" "$key"
+    printf 'GIT_CONFIG_VALUE_%s=%s\n' "$((i + 1))" "$helper"
+    printf 'GIT_CONFIG_COUNT=%s\n' "$((i + 2))"
+}
+
+# gh_git_run <cmd> [args...]: run the command as it is when no token is held; otherwise in a subshell whose
+# environment carries GH_TOKEN and the credential helper entries, so nothing outlives the command.
+gh_git_run() {
+    local line kind
+    if [ -z "$gh_tok" ]; then
+        "$@"
+        return
+    fi
+    kind=token
+    if command -v gh >/dev/null 2>&1; then kind=gh; fi
+    (
+        GH_TOKEN=$gh_tok
+        export GH_TOKEN
+        # shellcheck disable=SC2163  # the line is the NAME=VALUE to export
+        while IFS= read -r line; do export "$line"; done < <(gh_git_env "$kind")
+        "$@"
+    )
+}
+# gh-auth:end
 
 # die <message> [exit-code]: print the message as one line on stderr and exit (1 by default).
 die() {
@@ -476,6 +582,7 @@ local_ref() {
 # GIT_SSH itself, else ssh.
 remote_ref() {
     local out='' ssh_cmd=''
+    gh_token_load || true
     if git_is_usable; then
         if [[ -n "${GIT_SSH_COMMAND:-}" ]]; then
             ssh_cmd=$GIT_SSH_COMMAND
@@ -484,32 +591,71 @@ remote_ref() {
             if [[ -z "$ssh_cmd" && -z "${GIT_SSH:-}" ]]; then ssh_cmd=ssh; fi
         fi
         if [[ -n "$ssh_cmd" ]]; then
-            out=$(GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="$ssh_cmd -oBatchMode=yes" git ls-remote "$repo_url" "refs/heads/$1" 2>/dev/null) || out=''
+            out=$(GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="$ssh_cmd -oBatchMode=yes" gh_git_run git ls-remote "$repo_url" "refs/heads/$1" 2>/dev/null) || out=''
         else
-            out=$(GIT_TERMINAL_PROMPT=0 git ls-remote "$repo_url" "refs/heads/$1" 2>/dev/null) || out=''
+            out=$(GIT_TERMINAL_PROMPT=0 gh_git_run git ls-remote "$repo_url" "refs/heads/$1" 2>/dev/null) || out=''
         fi
     fi
     out=${out%%[[:space:]]*}
     echo "${out:-unknown}"
 }
 
+# fetch_context_git <ref> <dest-dir>: fetch the .devcontainer of branch <ref> with the host's git (a shallow sparse
+# clone, with the token's scoped credential helper when one is held) into <dest-dir>/src, for a repository Docker
+# cannot export. Succeeds when <dest-dir>/src/.devcontainer/Dockerfile exists afterwards.
+fetch_context_git() {
+    local ref=$1 dest=$2
+    git_is_usable || return 1
+    GIT_TERMINAL_PROMPT=0 gh_git_run git clone --depth 1 --filter=blob:none --sparse --branch "$ref" "$repo_url" "$dest/src" >/dev/null 2>&1 </dev/null || return 1
+    GIT_TERMINAL_PROMPT=0 gh_git_run git -C "$dest/src" sparse-checkout set .devcontainer >/dev/null 2>&1 </dev/null || return 1
+    [[ -f "$dest/src/.devcontainer/Dockerfile" ]]
+}
+
 # record_of <ref> <remote>: set label_sha (the Dockerfile's hash, empty when unknown) and label_ref (the commit, or
 # unknown) for build_context. A remote context is fetched with Docker first: Docker exports the remote .devcontainer
 # into a temporary directory (export_dir), the hash is of its Dockerfile and build_context becomes that directory, so
-# the hash is of exactly what is built. When the export fails, or holds no Dockerfile (a .dockerignore can exclude it),
-# the export directory is removed, build_context stays the remote and the hash stays empty.
+# the hash is of exactly what is built. When the export fails and a token is held (a private repository Docker cannot
+# read), the failed attempt's stderr is held back and the host's git fetches the .devcontainer instead
+# (fetch_context_git); the held stderr is shown only when that fails too. When the export fails otherwise, or holds
+# no Dockerfile (a .dockerignore can exclude it), the export directory is removed, build_context stays the remote and
+# the hash stays empty.
 record_of() {
-    local ref=$1 remote=$2
+    local ref=$1 remote=$2 held='' ok=0
     label_sha=''
     if [[ "$build_context" == "$remote" ]]; then
+        gh_token_load || true
         label_ref=$(remote_ref "$ref")
         export_dir=$(mktemp -d 2>/dev/null) || export_dir=''
-        # The Dockerfile on stdin copies the whole context to the output, which docker writes to export_dir.
-        if [[ -n "$export_dir" ]] && { docker build -f- -o "type=local,dest=$export_dir" "$remote" 2>&1 1>&3 | redact_stream >&2; } 3>&1 <<'DOCKERFILE'
+        if [[ -n "$export_dir" ]]; then
+            if [[ -n "$gh_tok" ]]; then
+                # The Dockerfile on stdin copies the whole context to the output, which docker writes to export_dir.
+                held=$export_dir/.export.err
+                if docker build -f- -o "type=local,dest=$export_dir" "$remote" 2>"$held" <<'DOCKERFILE'
 FROM scratch
 COPY . /
 DOCKERFILE
-        then
+                then ok=1; fi
+                if [[ "$ok" -eq 1 ]]; then
+                    ok=2
+                    rm -f "$held"
+                elif fetch_context_git "$ref" "$export_dir"; then
+                    rm -f "$held"
+                    build_context=$export_dir/src/.devcontainer
+                    label_sha=$(sha256_of "$build_context/Dockerfile") || label_sha=''
+                    return 0
+                else
+                    redact_stream <"$held" >&2 || true
+                    rm -f "$held"
+                fi
+            elif { docker build -f- -o "type=local,dest=$export_dir" "$remote" 2>&1 1>&3 | redact_stream >&2; } 3>&1 <<'DOCKERFILE'
+FROM scratch
+COPY . /
+DOCKERFILE
+            then
+                ok=2
+            fi
+        fi
+        if [[ "$ok" -eq 2 ]]; then
             if [[ ! -f "$export_dir/Dockerfile" ]]; then
                 cleanup_export
                 echo "codeo-container: note: the fetched $(redact_url "$remote") holds no Dockerfile (a .dockerignore may exclude it); building from the remote, the image will carry no Dockerfile hash" >&2
@@ -738,10 +884,20 @@ ensure_container() {
 # ensure_clone <name> <folder> <ref> <check_branch:0|1>: in container <name>, clone the repository at <ref> into
 # /workspaces/<folder> unless it is there. With check_branch (issue) a clone already there must be on <ref>.
 ensure_clone() {
-    local name=$1 folder=$2 ref=$3 check_branch=$4 current
+    local name=$1 folder=$2 ref=$3 check_branch=$4 current line
+    gh_token_load || true
     if ! docker exec "$name" test -d "/workspaces/$folder/.git"; then
-        { docker exec "$name" git clone --branch "$ref" "$repo_url" "/workspaces/$folder" 2>&1 1>&3 | redact_stream >&2; } 3>&1 \
-            || die "could not clone branch $ref of $(redact_url "$repo_url") into $name"
+        if [[ -z "$gh_tok" ]]; then
+            { docker exec "$name" git clone --branch "$ref" "$repo_url" "/workspaces/$folder" 2>&1 1>&3 | redact_stream >&2; } 3>&1 \
+                || die "could not clone branch $ref of $(redact_url "$repo_url") into $name"
+        else
+            # The token goes to this one exec by name (never an argv value) with the scoped credential helper entries
+            # (the image has gh); nothing persists in the container.
+            set -- -e GH_TOKEN
+            while IFS= read -r line; do set -- "$@" -e "$line"; done < <(gh_git_env gh 0)
+            { GH_TOKEN="$gh_tok" docker exec "$@" "$name" git clone --branch "$ref" "$repo_url" "/workspaces/$folder" 2>&1 1>&3 | redact_stream >&2; } 3>&1 \
+                || die "could not clone branch $ref of $(redact_url "$repo_url") into $name"
+        fi
     elif [[ "$check_branch" == 1 ]]; then
         current=$(docker exec "$name" git -C "/workspaces/$folder" branch --show-current) || current=''
         [[ "$current" == "$ref" ]] && return 0
