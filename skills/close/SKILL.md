@@ -356,10 +356,7 @@ is the container the message names.
    `/codeo:close` again afterwards — in this checkout, or any checkout holding the lock — finishes
    it. Every exit of this skill ends with the closing block
    (`${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Closing block`) for the exit taken, and immediately above every
-   one of them prints the output of `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" table "${TMPDIR:-/tmp}/codeo-clock-<N>-close.json"`, the tables copied into your own message text (not left in the tool output, which the chat collapses) (the same snapshot the exit's
-   Log line used, taken right before that line, above the closing block), or, when `clock.sh`
-   could not run, `clock: unavailable — <the one line it printed>` in its place; a Log line written then ends
-   ` · time: unavailable`, never an estimate. Then `rm -f "${TMPDIR:-/tmp}/codeo-clock-<N>-close.json"`. Exits that write no time part and print no tables, and take no snapshot: a role-guard or lock stop. Its question stop and overlap stop write the Log line as at step 6, with the time part, and print the tables. Here: the goal is
+   one of them prints the output of `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" table "${TMPDIR:-/tmp}/codeo-clock-<N>-close.json"`, which is empty unless `clock.chat` is `step`; when it is not empty, copy it into your own message text (not left in the tool output, which the chat collapses) (the same snapshot the exit's Log line used, taken right before that line, above the closing block), or, when `clock.sh` could not run or stopped on an invalid `clock.*` value, `clock: unavailable — <the one line it printed>` in its place (the line names the key, so an invalid `clock.*` value is shown there); a Log line written then still ends with its time part, because `snap` and `log` read no setting, and ` · time: unavailable`, never an estimate, only when `snap` or `log` itself failed. Then `rm -f "${TMPDIR:-/tmp}/codeo-clock-<N>-close.json"`. Exits that write no time part and print no tables, and take no snapshot: a role-guard or lock stop. Its question stop and overlap stop write the Log line as at step 6, with the time part, and print the compact table only when `clock.chat` is `step`. Here: the goal is
    the merged pull request; the steps are to review and merge it, then run `/codeo:close` again.
 
    **Offer a background watch** rather than only ending the turn: the Monitor tool on an
@@ -634,7 +631,8 @@ is the container the message names.
 
     <!-- rule: close-20 -->
     The workflow ends here, so post its total, once: one Bash command that builds the body and posts it, because shell variables do not survive between Bash calls:
-    `BODY=$(mktemp) && bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" run <N> --state merged --comment >"$BODY" && bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue comment <N> "$BODY"; rm -f "$BODY"`. The `mktemp` file is outside the working tree and is removed whether or not the post succeeded. Nothing is committed after the merge, so the
+    `BODY=$(mktemp) && bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" run <N> --state merged --comment >"$BODY" && if [[ -s "$BODY" ]]; then bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue comment <N> "$BODY"; fi; rm -f "$BODY"`. The `mktemp` file is outside the working tree and is removed whether or not the post succeeded. A skipped post under `clock.comment: off` is not a failure: the body is empty, nothing is posted and the close carries on.
+    Then print the output of `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" run <N> --state merged --chat` in your own message text, which is empty when `clock.chat` is `off`; the workflow summary is printed immediately above the closing block, after the step table. A failed `run` is reported with its one line and never stops the close. Nothing is committed after the merge, so the
     total reads the Log lines of the archived dossier, `.codeo/done/<N>/close.md`, and this phase is
     recorded only on its own PR comment line above. A re-run that reaches this point again posts a new
     comment that carries the steps as they now stand: the earlier comment stands, and
@@ -820,7 +818,8 @@ workflow is parked, not finished, and `codeo-claim/<N>` keeps naming the branch 
 `/codeo:close --stash` again in this checkout finishes the stash. When the lock is gone, the workflow
 has ended: post its total, once, as close-20 says for a merge:
 one Bash command, body built and posted together:
-`BODY=$(mktemp) && bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" run <N> --state stashed --comment >"$BODY" && bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue comment <N> "$BODY"; rm -f "$BODY"` (close-21 applies). An interrupted stash posts nothing; the re-run does.
+`BODY=$(mktemp) && bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" run <N> --state stashed --comment >"$BODY" && if [[ -s "$BODY" ]]; then bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue comment <N> "$BODY"; fi; rm -f "$BODY"` (close-21 applies). A skipped post under `clock.comment: off` is not a failure: the body is empty, nothing is posted and the close carries on.
+Then print the output of `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" run <N> --state stashed --chat` in your own message text, which is empty when `clock.chat` is `off`; the workflow summary is printed immediately above the closing block, after the step table. A failed `run` is reported with its one line and never stops the close. An interrupted stash posts nothing; the re-run does.
 Once the lock is gone, everything
 is pushed, so this checkout holds nothing the branch lacks: say what is left of it as step 17
 does, by the lock's host, read before the lock goes. Fetch the project's `close/host-workflow` as step 17 does, with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/overlay.sh" close host-workflow` and its exits handled the same way, and relay the part that is for this exit. An open pull request stays open; say so. End
@@ -869,7 +868,8 @@ close-10 does on the merge path, and running
 
 When the lock is gone, the workflow has ended: post its total, once, as a stash does, with
 one Bash command, body built and posted together:
-`BODY=$(mktemp) && bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" run <N> --state abandoned --comment >"$BODY" && bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue comment <N> "$BODY"; rm -f "$BODY"` (close-21 applies). An interrupted abandon posts nothing; the re-run does.
+`BODY=$(mktemp) && bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" run <N> --state abandoned --comment >"$BODY" && if [[ -s "$BODY" ]]; then bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue comment <N> "$BODY"; fi; rm -f "$BODY"` (close-21 applies). A skipped post under `clock.comment: off` is not a failure: the body is empty, nothing is posted and the close carries on.
+Then print the output of `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" run <N> --state abandoned --chat` in your own message text, which is empty when `clock.chat` is `off`; the workflow summary is printed immediately above the closing block, after the step table. A failed `run` is reported with its one line and never stops the close. An interrupted abandon posts nothing; the re-run does.
 Once the lock is gone, say what is left of the checkout as step 17 does, by the lock's host, read
 before the lock goes. With the branch kept, the checkout holds nothing the branch lacks. Fetch the project's `close/host-workflow` as step 17 does, with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/overlay.sh" close host-workflow` and its exits handled the same way, and relay the part that is for this exit. When the
 engineer had the branch deleted,

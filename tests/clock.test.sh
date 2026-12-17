@@ -176,23 +176,6 @@ agy_record sess-2 2026-01-01T00:00:30Z gemini-4-flash 5
 agy_record sess-1 2025-12-31T23:59:00Z gemini-4-flash 5
 assert_eq "no agy rows" "$(jq -S . <<<"$base_snap")" "$(jq -S . <<<"$(agy_snap subagent)")"
 
-case_desc=clock_table_agy_row
-: >"$agyfile"
-agy_record sess-1 2026-01-01T00:00:30Z gemini-4-flash 11.8
-agy_record sess-1 2026-01-01T00:00:40Z gemini-4-neon-high 30.2
-agy_record sess-1 2026-01-01T00:00:50Z gemini-4-neon-high 33.8
-agy_table=$(agy_snap subagent | "$clock" table -)
-assert_eq "singular" '| agy gemini-4-flash (1 run, 0m 12s) | 10k | 0 | 982 | 11k |' "$(grep 'gemini-4-flash' <<<"$agy_table")"
-assert_eq "plural" '| agy gemini-4-neon-high (2 runs, 1m 04s) | 20k | 0 | 2k | 22k |' "$(grep 'gemini-4-neon-high' <<<"$agy_table")"
-assert_eq "all models sums agy" '| **All models** | **33k** | **7k** | **4k** | **44k** |' "$(grep 'All models' <<<"$agy_table")"
-assert_eq "agy rows between the subagent row and All models" 'opus-5-5 (subagents) agy gemini-4-flash (1 run, 0m 12s) agy gemini-4-neon-high (2 runs, 1m 04s) **All models**' \
-    "$(grep -A4 'opus-5-5 (subagents)' <<<"$agy_table" | cut -d'|' -f2 | sed 's/^ *//; s/ *$//' | paste -sd' ')"
-assert_eq "no ragged rows" "" "$(awk -F'|' '/^\| (agy|\*\*All)/ { if (NF != 7) print }' <<<"$agy_table")"
-
-case_desc=clock_table_renders_a_snapshot_without_agy_rows
-assert_eq "table without agy equals the old one" "$("$clock" table - <<<"$base_snap")" "$("$clock" table - <<<"$(jq -c '.tokens |= map(select(.scope != "agy"))' <<<"$base_snap")")"
-assert_eq "no agy text" 0 "$("$clock" table - <<<"$base_snap" | grep -c agy || true)"
-
 case_desc=clock_log_unchanged_by_agy_rows
 host="$fixtures"
 agy_snap subagent >"$scratch_root/agy-snap.json"
@@ -242,25 +225,134 @@ assert_eq "macos (CRLF)" 'studio · macOS 15.1 arm64 · 12 CPUs · 32 GiB · Doc
 assert_eq "partial" 'x' "$(CODEO_HOST_RECORD=$scratch_root/partial codeo_host_label)"
 assert_eq "none" unrecorded "$(CODEO_HOST_RECORD=$scratch_root/none codeo_host_label)"
 
-case_desc=clock_table_prints_the_two_tables
-got=$("$clock" table "$fixtures/snap-known.json")
-assert_eq "table" "$(cat "$fixtures/table-known.md")" "$got"
-assert_eq "first line is the heading" '**⏱️ Performance: `/codeo:qc` · 12m 35s**' "$(head -n1 <<<"$got")"
-assert_eq "stdin" "$got" "$("$clock" table - <"$fixtures/snap-known.json")"
+# --- clock settings and the compact table ---
+# with_cfg <json|none> <cmd...>: runs the command in a scratch git repository whose .codeo/config.json is <json>.
+cfg_n=0
+with_cfg() {
+    local json=$1 d
+    shift
+    cfg_n=$((cfg_n + 1))
+    d="$scratch_root/cfg$cfg_n"
+    rm -rf "$d"
+    mkdir -p "$d/.codeo"
+    git -C "$d" init -q
+    [[ $json == none ]] || printf '%s' "$json" >"$d/.codeo/config.json"
+    (cd "$d" && "$@")
+}
+step_cfg='{"clock":{"chat":"step"}}'
+tok_cfg='{"clock":{"chat":"step","stepTokens":true}}'
 
-case_desc=clock_table_unmeasured_row
-assert_eq "table" "$(cat "$fixtures/table-unmeasured.md")" "$("$clock" table "$fixtures/snap-unmeasured.json")"
-
-case_desc=clock_table_shares_sum_to_100
-for f in snap-known snap-long snap-thirds snap-half snap-unmeasured; do
-    sum=$("$clock" table "$fixtures/$f.json" | awk -F'|' '/^\| .* \| [0-9]+% \|/ && !/Wall time/ { gsub(/[^0-9]/, "", $5); s += $5 } END { print s }')
-    assert_eq "$f share sum" 100 "$sum"
+case_desc=clock_table_prints_nothing_by_default
+for cfg in none '{"clock":{"chat":"off"}}' '{"clock":{"chat":"summary"}}'; do
+    out=$(with_cfg "$cfg" "$clock" table "$fixtures/snap-known.json" 2>&1) && rc=0 || rc=$?
+    assert_eq "$cfg output" "" "$out"
+    assert_eq "$cfg exit" 0 "$rc"
 done
-assert_eq "thirds" '34% 33% 33%' "$("$clock" table "$fixtures/snap-thirds.json" | grep -oE '[0-9]+%' | head -3 | paste -sd' ')"
+
+case_desc=clock_table_step_is_compact
+got=$(with_cfg "$step_cfg" "$clock" table "$fixtures/snap-known.json")
+assert_eq "table" "$(cat "$fixtures/table-known.md")" "$got"
+assert_eq "four lines" 4 "$(wc -l <<<"$got")"
+assert_eq "stdin" "$got" "$(with_cfg "$step_cfg" "$clock" table - <"$fixtures/snap-known.json")"
+assert_eq "unmeasured" "$(cat "$fixtures/table-unmeasured.md")" "$(with_cfg "$step_cfg" "$clock" table "$fixtures/snap-unmeasured.json")"
+
+case_desc=clock_table_force
+for cfg in none '{"clock":{"chat":"off"}}'; do
+    assert_eq "$cfg before" "$(cat "$fixtures/table-known.md")" "$(with_cfg "$cfg" "$clock" table --force "$fixtures/snap-known.json")"
+    assert_eq "$cfg after" "$(cat "$fixtures/table-known.md")" "$(with_cfg "$cfg" "$clock" table "$fixtures/snap-known.json" --force)"
+done
+
+case_desc=clock_table_step_tokens
+got=$(with_cfg "$tok_cfg" "$clock" table "$fixtures/snap-known.json")
+want="$(cat "$fixtures/table-known.md")
+
+| Model | Input | Cached | Output | Total |
+|---|--:|--:|--:|--:|
+| opus-5-5 | 14k | 110k | 1k | 125k |
+| sonnet-5-5 (subagents) | 22k | 40k | 3k | 65k |
+| **All models** | **36k** | **150k** | **4k** | **190k** |"
+assert_eq "several models" "$want" "$got"
+one=$(jq -c '.tokens |= map(select(.scope != "subagents"))' "$fixtures/snap-known.json")
+got=$(with_cfg "$tok_cfg" "$clock" table - <<<"$one")
+assert_eq "one model rows" 1 "$(grep -c '^| opus-5-5' <<<"$got")"
+assert_eq "one model no all row" 0 "$(grep -c 'All models' <<<"$got" || true)"
+for cfg in '{"clock":{"chat":"step","stepTokens":false}}' "$step_cfg"; do
+    assert_eq "no token table" 4 "$(with_cfg "$cfg" "$clock" table "$fixtures/snap-known.json" | wc -l)"
+done
+
+case_desc=clock_table_stepTokens_no_rows
+jq -c '.tokens = []' "$fixtures/snap-known.json" >"$scratch_root/no-tokens.json"
+got=$(with_cfg "$tok_cfg" "$clock" table "$scratch_root/no-tokens.json")
+assert_eq "no rows: four lines" 4 "$(wc -l <<<"$got")"
+assert_eq "no rows: no token header" 0 "$(grep -c 'Model | Input' <<<"$got" || true)"
+assert_eq "no rows: ends at the table" "$(tail -n 1 <<<"$got")" "$(sed -n 4p <<<"$got")"
+
+case_desc=clock_table_agy_row
+: >"$agyfile"
+agy_record sess-1 2026-01-01T00:00:30Z gemini-4-flash 11.8
+agy_record sess-1 2026-01-01T00:00:40Z gemini-4-neon-high 30.2
+agy_record sess-1 2026-01-01T00:00:50Z gemini-4-neon-high 33.8
+agy_table=$(agy_snap subagent | with_cfg "$tok_cfg" "$clock" table -)
+assert_eq "singular" '| agy gemini-4-flash (1 run, 0m 12s) | 10k | 0 | 982 | 11k |' "$(grep 'gemini-4-flash' <<<"$agy_table")"
+assert_eq "plural" '| agy gemini-4-neon-high (2 runs, 1m 04s) | 20k | 0 | 2k | 22k |' "$(grep 'gemini-4-neon-high' <<<"$agy_table")"
+assert_eq "all models sums agy" '| **All models** | **33k** | **7k** | **4k** | **44k** |' "$(grep 'All models' <<<"$agy_table")"
+assert_eq "agy rows between the subagent row and All models" 'opus-5-5 (subagents) agy gemini-4-flash (1 run, 0m 12s) agy gemini-4-neon-high (2 runs, 1m 04s) **All models**' \
+    "$(grep -A4 'opus-5-5 (subagents)' <<<"$agy_table" | cut -d'|' -f2 | sed 's/^ *//; s/ *$//' | paste -sd' ')"
+assert_eq "no ragged rows" "" "$(awk -F'|' '/^\| (agy|\*\*All)/ { if (NF != 7) print }' <<<"$agy_table")"
+
+case_desc=clock_table_renders_a_snapshot_without_agy_rows
+assert_eq "table without agy equals the old one" "$(with_cfg "$tok_cfg" "$clock" table - <<<"$base_snap")" "$(with_cfg "$tok_cfg" "$clock" table - <<<"$(jq -c '.tokens |= map(select(.scope != "agy"))' <<<"$base_snap")")"
+assert_eq "no agy text" 0 "$(with_cfg "$tok_cfg" "$clock" table - <<<"$base_snap" | grep -c agy || true)"
+
+case_desc=clock_log_rejects_extra_argument
+for verb in log table; do
+    out=$(with_cfg "$step_cfg" "$clock" "$verb" "$fixtures/snap-known.json" extra 2>"$scratch_root/err") && rc=0 || rc=$?
+    assert_eq "$verb exit" 1 "$rc"
+    assert_eq "$verb stdout" "" "$out"
+    assert_eq "$verb stderr lines" 1 "$(wc -l <"$scratch_root/err")"
+    assert_eq "$verb usage" 1 "$(grep -c '^clock.sh: usage: ' "$scratch_root/err" || true)"
+done
+
+case_desc=clock_settings_empty_config_is_defaults
+out=$(with_cfg "" "$clock" table "$fixtures/snap-known.json" 2>&1) && rc=0 || rc=$?
+assert_eq "empty exit" 0 "$rc"
+assert_eq "empty output" "" "$out"
+got=$(with_cfg "" "$clock" table "$fixtures/snap-known.json" --force)
+assert_eq "empty force table" "$(cat "$fixtures/table-known.md")" "$got"
+assert_eq "empty force lines" 4 "$(wc -l <<<"$got")"
+
+case_desc=clock_table_invalid_settings
+while IFS='|' read -r cfg want; do
+    out=$(with_cfg "$cfg" "$clock" table "$fixtures/snap-known.json" 2>"$scratch_root/err") && rc=0 || rc=$?
+    assert_eq "$want exit" 1 "$rc"
+    assert_eq "$want stdout" "" "$out"
+    assert_eq "$want stderr lines" 1 "$(wc -l <"$scratch_root/err")"
+    assert_eq "$want prefix" 1 "$(grep -c "^clock.sh: .*$want" "$scratch_root/err" || true)"
+    with_cfg "$cfg" "$clock" table --force "$fixtures/snap-known.json" >/dev/null 2>&1 && rc=0 || rc=$?
+    assert_eq "$want force exit" 1 "$rc"
+    assert_eq "$want snap still works" 0 "$(with_cfg "$cfg" "$clock" log "$fixtures/snap-known.json" >/dev/null 2>&1 && echo 0 || echo 1)"
+done <<'CASES'
+{"clock":{"chat":"loud"}}|clock.chat
+{"clock":{"comment":"step"}}|clock.comment
+{"clock":{"stepTokens":"true"}}|clock.stepTokens
+{"clock":{"chat":["off"]}}|clock.chat
+{"clock":{"chat":["step"]}}|clock.chat
+{"clock":{"comment":["off"]}}|clock.comment
+{"clock":{"chat":1}}|clock.chat
+{"clock":{"comment":true}}|clock.comment
+{"clock":{"stepTokens":1}}|clock.stepTokens
+{"clock":"x"}|clock
+not json|invalid JSON
+CASES
+no_cfg_snap=$(agy_snap subagent)
+mkdir -p "$agyrepo/.codeo"
+printf '%s' '{"clock":"x"}' >"$agyrepo/.codeo/config.json"
+assert_eq "snap ignores a bad config" "$(jq -S . <<<"$no_cfg_snap")" "$(jq -S . <<<"$(agy_snap subagent)")"
+rm -rf "$agyrepo/.codeo"
 
 case_desc=clock_table_rows_have_header_cell_count
 for f in snap-known snap-long snap-unmeasured; do
-    "$clock" table "$fixtures/$f.json" | awk -v f="$f" '
+    with_cfg "$tok_cfg" "$clock" table "$fixtures/$f.json" | awk -v f="$f" '
         function cells(s) { gsub(/\\\\/, "", s); gsub(/\\\|/, "", s); return gsub(/\|/, "|", s) - 1 }
         /^\|/ { n = cells($0); if (!inblock) { hdr = n; inblock = 1 } else if (n != hdr) print "ragged row in " f ": " $0; next }
         { inblock = 0 }' >"$scratch_root/ragged"
@@ -269,9 +361,9 @@ done
 
 case_desc=clock_table_escapes_cell_text_and_has_no_money
 printf '%s' '{"skill":"qc","wall":10,"buckets":{"model":10,"tools":0,"network":0,"engineer":0,"idle":0},"unmeasured":[],"tokens":[{"model":"a|b","scope":"main","input":1,"cached":1,"output":1,"total":3},{"model":"all","scope":"all","input":1,"cached":1,"output":1,"total":3}]}' >"$scratch_root/pipe.json"
-assert_eq "escaped pipe" '| a\|b | 1 | 1 | 1 | 3 |' "$("$clock" table "$scratch_root/pipe.json" | grep 'a\\|b')"
+assert_eq "escaped pipe" '| a\|b | 1 | 1 | 1 | 3 |' "$(with_cfg "$tok_cfg" "$clock" table --force "$scratch_root/pipe.json" | grep 'a\\|b')"
 for f in snap-known snap-unmeasured; do
-    assert_eq "$f money words" 0 "$("$clock" table "$fixtures/$f.json" | grep -ciE '[$]|cost|usd|price')"
+    assert_eq "$f money words" 0 "$(with_cfg "$tok_cfg" "$clock" table --force "$fixtures/$f.json" | grep -ciE '[$]|cost|usd|price')"
 done
 
 case_desc=clock_log_line_keeps_the_dossier_log_valid
@@ -300,13 +392,13 @@ case_desc=clock_run_step_without_clock_reads_no_clock
 got=$(run 244 --dir "$dossiers/run-old")
 assert_eq "plan row" '| plan | no clock | no clock | no clock | no clock | no clock | no clock | no clock |' "$(grep '^| plan ' <<<"$got")"
 assert_eq "init is counted" '| init | 0m 20s | 0m 05s | 0m 15s | 0m 30s | 0m 00s | 1m 10s | 16k |' "$(grep '^| init ' <<<"$got")"
-assert_eq "total leaves the old lines out" '| **Total** | **4m 32s** | **1m 10s** | **0m 53s** | **7m 10s** | **0m 00s** | **13m 45s** | **141k** |' "$(grep 'Total' <<<"$got" | tail -n1)"
+assert_eq "total leaves the old lines out" '| **Total** | **4m 32s** | **1m 10s** | **0m 53s** | **7m 10s** | **0m 00s** | **13m 45s** | **141k** |' "$(grep '^| \*\*Total' <<<"$got")"
 assert_eq "no footnote" 0 "$(grep -c 'had no clock' <<<"$got")"
 
 case_desc=clock_run_mixed_step_sums_clocked_lines_and_footnotes
 got=$(run 244 --dir "$dossiers/run-mixed")
 assert_eq "plan row" '| plan | 4m 00s | 0m 30s | 0m 10s | 5m 00s | 0m 00s | 9m 40s | 72k |' "$(grep '^| plan ' <<<"$got")"
-assert_eq "last line" '1 Log line(s) had no clock and are not counted.' "$(tail -n1 <<<"$got")"
+assert_eq "last line" '1 Log line(s) had no clock and are not counted.' "$(grep 'Log line(s)' <<<"$got")"
 
 # agy rows on Log lines (#359): a clocked line's agy rows are in its step; a cost-only line counts only when every group is agy
 T=' · time: model 0m20s · tools 0m05s · network 0m15s · engineer 0m30s · idle 0m00s · wall 1m10s · on linux-x86_64'
@@ -374,10 +466,10 @@ assert_eq "no agyLines" null "$(jq .steps.init.agyLines <<<"$out")"
 
 case_desc=clock_run_footnote_wording
 got=$(run 244 --dir "$scratch_root/map-agy")
-assert_eq "new wording" '1 Log line(s) had no clock and are not counted, except the agy tokens on 1 of them.' "$(tail -n1 <<<"$got")"
+assert_eq "new wording" '1 Log line(s) had no clock and are not counted, except the agy tokens on 1 of them.' "$(grep 'Log line(s)' <<<"$got")"
 assert_eq "init row" '| init | 0m 20s | 0m 05s | 0m 15s | 0m 30s | 0m 00s | 1m 10s | 38k |' "$(grep '^| init ' <<<"$got")"
 got=$(run 244 --dir "$scratch_root/spec-agy")
-assert_eq "old wording" '1 Log line(s) had no clock and are not counted.' "$(tail -n1 <<<"$got")"
+assert_eq "old wording" '1 Log line(s) had no clock and are not counted.' "$(grep 'Log line(s)' <<<"$got")"
 d=$(agy_dir only-agy)
 printf '## Log\n\n- 2026-12-01 — context map by agy · cost: codeo 1.1.1 · %s\n' "$AGY" >"$d/init.md"
 got=$(run 244 --dir "$d")
@@ -403,11 +495,12 @@ assert_eq "compare prints its table" 1 "$(grep -c 'Compared total' <<<"$out")"
 case_desc=clock_run_unmeasured_bucket_makes_cell_and_total_unmeasured
 got=$(run 244 --dir "$dossiers/run-unmeasured")
 assert_eq "qc row" '| qc | unmeasured | 0m 10s | 0m 10s | 0m 30s | 0m 00s | 1m 40s | 125k |' "$(grep '^| qc ' <<<"$got")"
-assert_eq "total" '| **Total** | **unmeasured** | **0m 15s** | **0m 25s** | **1m 00s** | **0m 00s** | **2m 50s** | **141k** |' "$(grep 'Total' <<<"$got" | tail -n1)"
+assert_eq "total" '| **Total** | **unmeasured** | **0m 15s** | **0m 25s** | **1m 00s** | **0m 00s** | **2m 50s** | **141k** |' "$(grep '^| \*\*Total' <<<"$got")"
 
 case_desc=clock_run_all_rows_have_header_cell_count
 for d in run-ok run-old run-mixed run-unmeasured; do
     run 244 --dir "$dossiers/$d" | awk -v d="$d" '
+        !/^\|/ { h = 0 }
         /^\|/ { n = gsub(/\|/, "|"); if (!h) h = n; else if (n != h) print "ragged in " d ": " $0 }' >"$scratch_root/ragged"
     assert_eq "$d ragged rows" "" "$(cat "$scratch_root/ragged")"
 done
@@ -432,12 +525,138 @@ assert_eq "no money" 0 "$(jq '[.. | strings, (objects | keys[]) | select(test("c
 
 case_desc=clock_run_comment_has_table_machine_and_hidden_record
 com=$(run 244 --dir "$dossiers/run-ok" --state merged --comment)
-assert_eq "table first" "$(run 244 --dir "$dossiers/run-ok" --state merged)" "$(head -n 11 <<<"$com")"
+assert_eq "table first" "$(run 244 --dir "$dossiers/run-ok" --state merged | head -n 11)" "$(head -n 11 <<<"$com")"
 assert_eq "machine line" 'Machine: devbox · Linux 6.5.0 x86_64 · 8 CPUs · 16 GiB · Docker Engine 27.3.1' "$(grep '^Machine: ' <<<"$com")"
 assert_eq "one record line" 1 "$(grep -c '^<!-- codeo-clock ' <<<"$com")"
 assert_eq "record is the json" "$(jq -S . <<<"$json")" "$(sed -n 's/^<!-- codeo-clock \(.*\) -->$/\1/p' <<<"$com" | jq -S .)"
 assert_eq "no early comment end" 1 "$(grep -o -e '-->' <<<"$com" | wc -l)"
 assert_eq "unrecorded machine" 'Machine: unrecorded' "$(CODEO_HOST_RECORD=$scratch_root/none run 244 --dir "$dossiers/run-ok" --comment | grep '^Machine: ')"
+
+case_desc=clock_run_models_block
+assert_eq "plain run ends with the block (run-ok.md)" "$(cat "$fixtures/run-ok.md")" "$(run 244 --dir "$dossiers/run-ok" --state merged)"
+got=$(run 244 --dir "$dossiers/run-ok" --state merged)
+assert_eq "heading total is the Total row's Tokens cell" "$(grep '^| \*\*Total\*\*' <<<"$got" | awk -F'|' '{gsub(/[ *]/, "", $9); print $9}')" "$(sed -n 's/^\*\*🪙 Tokens by model (\(.*\))\*\*$/\1/p' <<<"$got")"
+assert_eq "--chat equals plain run" "$got" "$(run 244 --dir "$dossiers/run-ok" --state merged --chat)"
+
+case_desc=clock_run_models_agy
+d=$(agy_dir mod-agy)
+{
+    printf '## Log\n\n'
+    printf -- '- 2026-12-01 — started: x · cost: codeo 1.1.1 · 3m · fable-5-2 5k in + 10k cached / 1k out · zeta-9 1k in + 1k cached / 1k out · %s%s\n' "$AGY" "$T"
+    printf -- '- 2026-12-01 — context map by agy · cost: codeo 1.1.1 · agy gemini-4-flash 3k in + 1k cached / 1k out\n'
+    printf -- '- 2026-12-01 — other · cost: codeo 1.1.1 · opus-5-5 9k in + 9k cached / 9k out\n'
+} >"$d/init.md"
+want='**🪙 Tokens by model (46k)**
+
+| Model | In | Cached | Out | Total |
+|---|--:|--:|--:|--:|
+| fable-5-2 | 5k | 10k | 1k | 16k |
+| zeta-9 | 1k | 1k | 1k | 3k |
+| agy gemini-4-flash | 3k | 1k | 1k | 5k |
+| agy gemini-4-neon-high | 20k | 0 | 2k | 22k |
+| **All models** | **29k** | **12k** | **5k** | **46k** |'
+assert_eq "claude rows, then agy rows; the unclocked claude line adds none" "$want" "$(run 244 --dir "$d" | sed -n '/^\*\*🪙 Tokens by model/,$p')"
+assert_eq "no opus row" 0 "$(run 244 --dir "$d" | grep -c opus-5-5 || true)"
+assert_eq "heading equals the Total row" "46k" "$(run 244 --dir "$d" | grep '^| \*\*Total' | awk -F'|' '{gsub(/[ *]/, "", $9); print $9}')"
+d=$(agy_dir mod-agy-only)
+printf '## Log\n\n- 2026-12-01 — context map by agy · cost: codeo 1.1.1 · %s\n' "$AGY" >"$d/init.md"
+assert_eq "agy-only unclocked line gives its row" '| agy gemini-4-neon-high | 20k | 0 | 2k | 22k |' "$(run 244 --dir "$d" | grep '^| agy ')"
+
+case_desc=clock_run_models_single_and_none
+d=$(agy_dir mod-one)
+printf '## Log\n\n- 2026-12-01 — started: x · cost: codeo 1.1.1 · 3m · fable-5-2 5k in + 10k cached / 1k out%s\n' "$T" >"$d/init.md"
+got=$(run 244 --dir "$d")
+assert_eq "heading" '**🪙 Tokens by model (16k)**' "$(grep '^\*\*🪙' <<<"$got")"
+assert_eq "one row" '| fable-5-2 | 5k | 10k | 1k | 16k |' "$(tail -n1 <<<"$got")"
+assert_eq "no All models" 0 "$(grep -c 'All models' <<<"$got" || true)"
+d=$(agy_dir mod-none)
+printf '## Log\n\n- 2026-12-01 — started: x%s\n' "$T" >"$d/init.md"
+for m in "" --comment --chat; do
+    got=$(run 244 --dir "$d" $m)
+    assert_eq "no block ($m)" 0 "$(grep -c 'Tokens by model\|<details' <<<"$got" || true)"
+done
+assert_eq "no models key" false "$(run 244 --dir "$d" --json | jq 'has("models")')"
+
+case_desc=clock_run_json_models
+jm=$(run 244 --dir "$dossiers/run-ok" --state merged --json)
+assert_eq "models" '[{"model":"fable-5-2","input":157000,"cached":1412000,"output":17000,"total":1586000},{"model":"opus-5-5","input":50000,"cached":3000,"output":7000,"total":60000}]' "$(jq -c .models <<<"$jm")"
+assert_eq "models sum to the total" true "$(jq '([.models[].total] | add) == .total.tokens' <<<"$jm")"
+assert_eq "other keys unchanged" '["issue","state","machine","tags","steps","total"]' "$(jq -c 'del(.models) | keys_unsorted' <<<"$jm")"
+assert_eq "total unchanged" '{"model":1812,"tools":580,"network":333,"engineer":1330,"idle":20,"wall":4075,"tokens":1646000,"clocked":6,"unclocked":0}' "$(jq -c .total <<<"$jm")"
+assert_eq "claude first, then agy, each sorted" '["fable-5-2","zeta-9","agy gemini-4-flash","agy gemini-4-neon-high"]' "$(run 244 --dir "$scratch_root/mod-agy" --json | jq -c '[.models[].model]')"
+assert_eq "agy-only line sums too" true "$(run 244 --dir "$scratch_root/mod-agy" --json | jq '([.models[].total] | add) == .total.tokens')"
+assert_eq "absent without tokens" false "$(run 244 --dir "$scratch_root/mod-none" --json | jq 'has("models")')"
+
+case_desc=clock_run_comment_details
+com=$(run 244 --dir "$dossiers/run-ok" --state merged --comment)
+assert_eq "blank before details" "" "$(sed -n 11p <<<"$com")"
+assert_eq "details block" "$(cat "$fixtures/run-ok-details.md")" "$(sed -n 12,20p <<<"$com")"
+assert_eq "blank, then Machine" "" "$(sed -n 21p <<<"$com")"
+assert_eq "Machine line follows" 'Machine: devbox · Linux 6.5.0 x86_64 · 8 CPUs · 16 GiB · Docker Engine 27.3.1' "$(sed -n 22p <<<"$com")"
+assert_eq "record ends the body" 1 "$(tail -n1 <<<"$com" | grep -c '^<!-- codeo-clock .* -->$' || true)"
+assert_eq "no plain block" 0 "$(grep -c '^\*\*🪙 Tokens by model' <<<"$com" || true)"
+assert_eq "record has models" 2 "$(sed -n 's/^<!-- codeo-clock \(.*\) -->$/\1/p' <<<"$com" | jq '.models | length')"
+printf '%s\n' "$com" >"$scratch_root/details-comment.md"
+assert_eq "compare reads it" 0 "$("$clock" compare --file "$scratch_root/details-comment.md" >/dev/null 2>&1; echo $?)"
+
+case_desc=clock_run_gating
+r() { with_cfg "$@"; }   # r <json|none> run ...
+plain=$(run 244 --dir "$dossiers/run-ok" --state merged)
+body=$(run 244 --dir "$dossiers/run-ok" --state merged --comment)
+js=$(run 244 --dir "$dossiers/run-ok" --state merged --json)
+off='{"clock":{"chat":"off","comment":"off"}}'
+out=$(r "$off" run 244 --dir "$dossiers/run-ok" --comment) && rc=0 || rc=$?
+assert_eq "comment off: exit" 0 "$rc"
+assert_eq "comment off: nothing" "" "$out"
+assert_eq "comment off, --force" "$body" "$(r "$off" run 244 --dir "$dossiers/run-ok" --state merged --comment --force)"
+assert_eq "comment off, --force first" "$body" "$(r "$off" run 244 --dir "$dossiers/run-ok" --force --state merged --comment)"
+out=$(r "$off" run 244 --dir "$dossiers/run-ok" --chat) && rc=0 || rc=$?
+assert_eq "chat off: exit" 0 "$rc"
+assert_eq "chat off: nothing" "" "$out"
+assert_eq "chat off, --force" "$plain" "$(r "$off" run 244 --dir "$dossiers/run-ok" --state merged --chat --force)"
+for cfg in none '{"clock":{"chat":"summary"}}' '{"clock":{"chat":"step"}}'; do
+    assert_eq "$cfg --chat" "$plain" "$(r "$cfg" run 244 --dir "$dossiers/run-ok" --state merged --chat)"
+    assert_eq "$cfg --comment" "$body" "$(r "$cfg" run 244 --dir "$dossiers/run-ok" --state merged --comment)"
+done
+assert_eq "chat off does not gate the comment" "$body" "$(r '{"clock":{"chat":"off"}}' run 244 --dir "$dossiers/run-ok" --state merged --comment)"
+assert_eq "comment off does not gate --chat" "$plain" "$(r '{"clock":{"comment":"off"}}' run 244 --dir "$dossiers/run-ok" --state merged --chat)"
+assert_eq "plain run ignores off" "$plain" "$(r "$off" run 244 --dir "$dossiers/run-ok" --state merged)"
+assert_eq "--json ignores off" "$js" "$(r "$off" run 244 --dir "$dossiers/run-ok" --state merged --json)"
+assert_eq "--chat --comment: last wins" "$body" "$(run 244 --dir "$dossiers/run-ok" --state merged --chat --comment)"
+assert_eq "--comment --chat: last wins" "$plain" "$(run 244 --dir "$dossiers/run-ok" --state merged --comment --chat)"
+while IFS='|' read -r cfg want; do
+    for m in --chat --comment "--chat --force" "--comment --force"; do
+        # shellcheck disable=SC2086
+        out=$(r "$cfg" run 244 --dir "$dossiers/run-ok" $m 2>"$scratch_root/err") && rc=0 || rc=$?
+        assert_eq "$want $m exit" 1 "$rc"
+        assert_eq "$want $m stdout" "" "$out"
+        assert_eq "$want $m stderr" 1 "$(grep -c "^clock.sh: .*$want" "$scratch_root/err" || true)"
+    done
+    assert_eq "$want plain run unaffected" "$(run 244 --dir "$dossiers/run-ok")" "$(r "$cfg" run 244 --dir "$dossiers/run-ok")"
+    assert_eq "$want --json unaffected" "$(run 244 --dir "$dossiers/run-ok" --json)" "$(r "$cfg" run 244 --dir "$dossiers/run-ok" --json)"
+done <<'CASES'
+{"clock":{"chat":"loud"}}|clock.chat
+{"clock":{"comment":"step"}}|clock.comment
+{"clock":{"stepTokens":"true"}}|clock.stepTokens
+{"clock":{"chat":["off"]}}|clock.chat
+{"clock":{"chat":["step"]}}|clock.chat
+{"clock":{"comment":["off"]}}|clock.comment
+{"clock":{"chat":1}}|clock.chat
+{"clock":{"comment":true}}|clock.comment
+{"clock":{"stepTokens":1}}|clock.stepTokens
+{"clock":"x"}|clock
+not json|invalid JSON
+CASES
+
+case_desc=clock_settings_empty_config_uses_defaults
+for cfg in '' '  
+'; do
+    d="$scratch_root/emptycfg"
+    rm -rf "$d"; mkdir -p "$d/.codeo"; git -C "$d" init -q
+    printf '%s' "$cfg" >"$d/.codeo/config.json"
+    got=$(bash -c 'die() { echo "$*" >&2; exit 1; }; source <(sed -n "/^clock_settings()/,/^}/p" "$1"); cd "$2" && clock_settings && echo "$CHAT $COMMENT $STEPTOKENS"' _ "$clock" "$d" 2>&1)
+    assert_eq "empty/blank config: defaults" "summary summary false" "$got"
+done
 
 case_desc=clock_run_finds_live_then_done_dossiers
 repo="$scratch_root/repo"
