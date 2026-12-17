@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is written and the change goes back to `/codeo:implement`: F1 (blocking) — the staged diff sends dossier-shaped content the repository copy strips; F2-F5 non-blocking. Q1 and Q2 are answered; nothing is open.
+Round 2 is written and the change goes back to `/codeo:implement`: F1 (blocking) — a changed submodule's contents reach the diff when `diff.submodule=diff` is set; F2-F6 non-blocking. Round 1's findings are fixed. Nothing is open.
 
 ## Questions
 
@@ -90,7 +90,52 @@ Filed as issues: none.
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 2 — 2026-12-17
+
+Graded base: f9532ee2e10b34de6b7c319687da61f07f1d9b47
+
+Scope: `sync-main.sh --abort-on-conflict` → `sync-main: the branch already contains origin/main`. `overlap.sh 455` printed nothing (Q1 and Q2 stand answered: proceed and coordinate). `scope.sh origin/main HEAD` → `suite.shell=true` (unclassified: `.codeo/455/*.md`, `changelog.d/455.md`). `overlap.sh --outside 455` printed nothing. Diff: 14 files, +1331 / −24. No shared environment.
+
+**Build.** The `shell` suite's `build` is `true`; exit 0. `bash tools/shellcheck.sh` exit 0.
+
+**Suites.** `bash tests/run.sh` exits 1 with `failed: doctor.test.sh review.test.sh`:
+- `review.test.sh`: `FAIL: run_repo_context_fails_closed_when_a_header_file_cannot_be_removed — exit: want [15] got [127]`, `1 case(s) failed`. Same as round 1 and on the base commit `f9532ee`: the test's `rm` shim wraps the session's `rm-guard`. Environmental.
+- `doctor.test.sh`: `FAIL: expected exit 0, got 1`, with the one failing row `fail git-identity: user.name is not set …`. `scripts/doctor.sh` and `tests/doctor.test.sh` are not in the diff, and the file passed in round 1's full run. Run alone in this pass it prints `all cases passed` (exit 0). The failure is the container's git identity going missing during the full run, not this change.
+
+**Manual check** in a scratch repository (implement round 2, repeated by the reviewer with a fake agy that copies its `input/` directory): a dossier-named file with a header, `sub/.codeo/…` and a header-bearing file no longer reach `diff.patch`; paths with spaces, newlines and glob characters behave.
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| `manifest pr` stages the PR diff, file status list and committed repo copy, enforces the input guard, cleans up scratch, exits 0 without `agy` | not met — with `diff.submodule=diff` in git config, a changed submodule's file contents, including its `.codeo/`, are in `diff.patch` while the repository copy holds none (F1) | `scripts/review.sh:590-627`; reviewer's reproduction |
+| `run pr` runs agy with the cross-cutting prompt, returns findings JSON, logs usage via `lib/agy-runs.sh`, cleans up scratch | met | `tests/review-pr.test.sh` `pr_run_returns_the_findings_and_records_the_run`, `pr_keeps_the_agy_flags`, `pr_names_the_six_failures`, `pr_scratch_is_removed` (all pass) |
+| usage/help text and `docs/review-engine.md` document `pr` accurately | not met — the empty-diff wording and two sections still contradict the code (F2, F5, F6) | `docs/review-engine.md` lines 146-148, 179, 183; `scripts/review.sh:893-900` |
+| tests cover the five areas and `bash tests/run.sh` + `tools/shellcheck.sh` pass | untestable here — coverage is there (`tests/review-pr.test.sh` passes; shellcheck exit 0), but `bash tests/run.sh` exits 1 on the baseline case and the flaky identity row above, neither caused by this change | suite output above |
+
+**Documentation check.** `docs/review-engine.md` was re-read against the round-2 code. Contradictions: F2, F5, F6. No page talks about the issue.
+
+#### Review
+
+Reviewer: opus, independent, given the criteria verbatim and the diff range only. Verdict: needs fixes. F1 was reproduced by it; F2-F6 were checked against the code here.
+
+**Findings**
+
+- **F1 (blocking) — implement's.** `stage_pr` (`scripts/review.sh:590-627`) passes `--no-ext-diff --no-textconv --no-color` only. A user or system git config with `diff.submodule=diff` makes `git diff <base>...HEAD` print the content diff of every file inside a changed submodule. The path list shows only the gitlink; `git cat-file -e "$rev:$path"` fails for a gitlink, the loop `continue`s, and the path is never checked or dropped. So a submodule's `.codeo/`, dossier-named files and header files reach agy and Google (reproduced: `diff --git a/sm/.codeo/1/notes.txt` with `+subsecret`, exit 0), while the repository copy has no submodule contents. It also contradicts the docs' "a path that cannot be checked is left out too". Pass `--submodule=short` (and `--ignore-submodules` as needed) and treat a listed path whose blob cannot be read as dropped, not skipped; test it with `diff.submodule=diff` set.
+- **F2 (non-blocking) — implement's.** The empty-diff short circuit fires when `files.txt` is empty, which also happens when every changed path was dropped (`.codeo`, plansDir, dossier names, header files). The note and the JSON summary then say "No changes between <base> and HEAD", and `docs/review-engine.md:148` says it fires "when no file changed"; `pr_empty_diff_is_exit_0_and_calls_nothing` asserts that wording for a branch that changed `.codeo/9/plan.md` and `docs/plans/x.md`. Neither is true there; say "nothing to review after exclusions" or keep the two cases apart.
+- **F3 (non-blocking) — implement's.** `stage_pr` runs (`scripts/review.sh:868`) before the extra inputs are copied and header-checked, so `run pr --base nope hdr.md` exits 1, not 15. Nothing leaks; the docs list exit 15 without saying a bad base takes precedence.
+- **F4 (non-blocking) — implement's.** The repository copy deletes symlinks, but the diff shows a symlink's target as `+<target>`: `lnk -> .codeo/1/qc.md` puts `.codeo/1/qc.md` into `diff.patch` (path text only, no contents). It contradicts "the same paths the repository copy leaves out".
+- **F5 (non-blocking) — implement's.** `docs/review-engine.md:146` says `diffstat.txt` shows full paths, never shortened. `--stat=1000,900` caps the name width at 900, and a rename prints in compressed form (`aa/bb/{f.txt => g.txt}`). `scripts/review.sh:617`.
+- **F6 (non-blocking) — implement's.** `docs/review-engine.md:179` (`## The scratch directory and repoContext`) says only `map` ignores the setting and always sends the copy, and line 183 (`## The manifest`) says the copy is listed "when `repoContext` is on"; `pr` also forces it.
+
+Recapped, not raised again: round 1's F1 (blocking in round 1) — fixed by `0462655`; F2 (blocking in round 1's guard overreach) fixed with it; F3 (diffstat abbreviation) fixed by `0462655` but see F5; F4 (empty `--base`) fixed by `0462655`; F5 (empty-diff wording) fixed by `47834c2` but see F2. The implementation round's deferred minors stand as `implement.md` recorded them.
+
+Filed as issues: none.
+
+**Routing.** F1 is blocking: the code lets content through that the plan's own constraint ("nothing is sent that `map` would not send") forbids. It is the code's, not the plan's; nothing is owned by `/codeo:plan`.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-17 — Q1-Q2 raised (overlaps with #457 and #463 on docs/configuration.md) · cost: codeo 1.2.0 · 1m · opus-5-5 304k in + 662k cached / 3k out · time: model 0m27s · tools 0m21s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m48s · on linux-x86_64
 - 2026-12-17 — round 1: back to /codeo:implement (F1 blocking) · cost: codeo 1.2.0 · 20m · opus-5-5 115k in + 1.2M cached / 17k out · sonnet-5-5 45k in + 6M cached / 14k out · time: model 15m31s · tools 3m54s · network 0m27s · engineer 0m00s · idle 0m00s · wall 19m52s · on linux-x86_64
+- 2026-12-17 — round 2: back to /codeo:implement (F1 blocking) · cost: codeo 1.2.0 · 28m · opus-5-5 305k in + 2.4M cached / 24k out · sonnet-5-5 37k in + 2.2M cached / 6k out · time: model 13m08s · tools 15m10s · network 0m00s · engineer 0m00s · idle 0m00s · wall 28m18s · on linux-x86_64
