@@ -4,15 +4,17 @@
 # The line opens with `codeo <version> · ` (this plugin's version, from lib/version.sh), so the Log
 # line records which codeo wrote it; with no readable version the line is printed without it.
 #
-#   usage.sh <skill> [--since <ISO-8601 UTC>] [--agy-only]
+#   usage.sh <skill> [--since <ISO-8601>] [--agy-only]
 #       <skill> is the bare name (qc, not /codeo:qc). The start is the latest invocation of
 #       /codeo:<skill> in this session's transcript; --since overrides it when there is none,
 #       e.g. after the session was resumed from another one. --since and --agy-only come in either order.
+#       --since must be ISO-8601 (zone Z or +HH:MM / -HH:MM); anything else stops with one `usage.sh:` line.
 #       Headless agy runs recorded in the window (lib/agy-runs.sh) follow the Claude groups, one group per
 #       model label: `agy <model> <in> in + <cached> cached / <out> out (<t> thinking, <m>m<ss>s, <n> runs)`.
 #       --agy-only prints only those groups, with no elapsed minutes, or `nothing recorded since <since>`.
 set -euo pipefail
 
+lib=$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)
 # shellcheck source=../lib/version.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/version.sh"
 # shellcheck source=../lib/agy-runs.sh
@@ -40,6 +42,11 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
+if [[ -n $since ]]; then
+    jq -n -L "$lib" --arg s "$since" 'include "epoch"; $s | epoch' >/dev/null 2>&1 \
+        || die "--since is not an ISO-8601 time: $since"
+fi
+
 sid=${CLAUDE_CODE_SESSION_ID:-}
 [[ -n $sid ]] || die "CLAUDE_CODE_SESSION_ID is unset — run this from inside Claude Code"
 transcript=$(find "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects" -maxdepth 2 -name "$sid.jsonl" -print -quit)
@@ -61,21 +68,27 @@ files=("$transcript" "${transcript%.jsonl}"/subagents/*.jsonl)
 
 ver=; if codeo_version_stampable; then ver="codeo $(codeo_version) · "; fi
 
-agy_rows=$(codeo_agy_rows "$sid" "$since")
+agy_rows=$(codeo_agy_rows "$sid" "$since" 2>/dev/null) || {
+    echo "usage.sh: the agy runs could not be read; the agy rows are left out" >&2
+    agy_rows='[]'
+}
 
-cat "${files[@]}" | jq -rs --arg since "$since" --arg ver "$ver" --argjson agy "$agy_rows" \
+cat "${files[@]}" | jq -rs -L "$lib" --arg since "$since" --arg ver "$ver" --argjson agy "$agy_rows" \
     --argjson only "$agy_only" '
+    include "epoch";
     def n: if . >= 1e6 then "\(. / 1e5 | round / 10)M"
            elif . >= 1e3 then "\(. / 1e3 | round)k" else tostring end;
-    def epoch: sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601;
     def dur: "\(. / 60 | floor)m\(. % 60 | tostring | if length < 2 then "0" + . else . end)s";
     ($agy | map("\(.model) \(.input | n) in + \(.cached | n) cached / \(.output | n) out ("
                 + "\(.thinking | n) thinking, \(.duration | dur), \(.runs) run\(if .runs == 1 then "" else "s" end))")) as $agyg
+    | ($since | epoch) as $lo
     | ($agy | map(.first | epoch) | min) as $agystart
-    | [ .[] | select(.type == "assistant" and .timestamp >= $since and .message.usage != null
-                   and (.message.model // "<synthetic>") != "<synthetic>") ]
+    | [ .[] | select(.type == "assistant" and .message.usage != null
+                   and (.message.model // "<synthetic>") != "<synthetic>")
+            | . + {t: (try (.timestamp | epoch) catch null)}
+            | select(.t != null and .t >= $lo) ]
     | unique_by(.message.id)
-    | (map(.timestamp) | min | if . == null then null else epoch end) as $cstart
+    | (map(.t) | min) as $cstart
     | ([$cstart, $agystart] | map(select(. != null)) | min) as $start
     | group_by(.message.model)
     | map({ model: (.[0].message.model | sub("^claude-"; "")),

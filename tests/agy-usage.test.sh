@@ -373,6 +373,55 @@ run_usage "$tr" "$usid" qc
 assert_eq "two agy groups, sorted by label, joined by ·" 1 \
     "$([[ $uout == *" · agy 11 in + 0 cached / 3 out (0 thinking, 0m05s, 2 runs) · agy gemini-4 2k in + 3k cached / 40 out (10 thinking, 1m02s, 1 run)" ]] && echo 1 || echo 0)"
 
+case_desc=usage_offset_ts_reads_like_z
+orz=$(run_repo)
+orz2=$(run_repo)
+record "$orz" "$usid" 2026-01-01T03:30:00+01:00 "" 11.817843635 "$ok_usage"
+record "$orz2" "$usid" 2026-01-01T02:30:00Z "" 11.817843635 "$ok_usage"
+run_usage "$orz" "$usid" qc
+off_line=$uout
+assert_eq "offset repo exit" 0 "$urc"
+run_usage "$orz2" "$usid" qc
+assert_eq "offset repo exit (Z)" 0 "$urc"
+assert_eq "offset and Z lines equal" "$(nomin "$uout")" "$(nomin "$off_line")"
+assert_eq "line holds the Claude part" 1 "$([[ $off_line == *"$claude_ok"* ]] && echo 1 || echo 0)"
+run_usage "$orz" "$usid" qc --agy-only
+assert_eq "agy-only exit" 0 "$urc"
+assert_eq "agy-only offset" "${stamp}$agy_ok" "$uout"
+
+case_desc=usage_since_not_iso_is_refused
+nor=$(run_repo)
+for bad in yesterday 2026-01-01 "2026-01-01 01:00:00"; do
+    for r in "$orz" "$nor"; do
+        run_usage "$r" "$usid" qc --since "$bad"
+        assert_eq "[$bad] exit" 1 "$urc"
+        assert_eq "[$bad] stdout empty" "" "$uout"
+        assert_eq "[$bad] stderr" "usage.sh: --since is not an ISO-8601 time: $bad" "$uerr"
+    done
+done
+
+case_desc=usage_since_offset_means_the_instant
+run_usage "$ur" "$usid" qc --since 2026-01-01T03:00:00+01:00
+off_since=$uout
+run_usage "$ur" "$usid" qc --since 2026-01-01T02:00:00Z
+assert_eq "same instant, same line" "$(nomin "$uout")" "$(nomin "$off_since")"
+assert_eq "holds the Claude group" 1 "$([[ $uout == *"$claude_ok"* ]] && echo 1 || echo 0)"
+
+case_desc=usage_unreadable_record_keeps_the_claude_part
+ubr=$(run_repo)
+record "$ubr" "$usid" 2026-01-01T02:30:00Z "" 11.8 "$ok_usage"
+ubf=$(codeo_agy_runs_file "$ubr")
+chmod 000 "$ubf"
+if [[ -r $ubf ]]; then
+    echo skip
+else
+    run_usage "$ubr" "$usid" qc
+    assert_eq "exit" 0 "$urc"
+    assert_eq "Claude part only" "$(nomin "$base")" "$(nomin "$uout")"
+    assert_eq "warning" "usage.sh: the agy runs could not be read; the agy rows are left out" "$uerr"
+fi
+chmod 600 "$ubf"
+
 case_desc=usage_elapsed_starts_at_earliest_agy_run
 now=$(date +%s)
 esid=usage-2
