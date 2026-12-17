@@ -112,6 +112,8 @@ gate_prereqs() {
     for tool in flock gh git jq setsid; do
         command -v "$tool" > /dev/null 2>&1 || die "$tool is required but not on PATH"
     done
+    # --wait (util-linux 2.24 or later) keeps the child's exit status when setsid has to fork
+    setsid --wait true > /dev/null 2>&1 9>&- || die "setsid --wait is required (util-linux 2.24 or later)"
 }
 
 # Refuses (exit 2) a merging subcommand unless gate.mode is "local".
@@ -140,16 +142,22 @@ wt_cleanup() {
     return 0
 }
 
-# gate_kill_group <pgid>: TERM the gate's whole process group, give it about 3 seconds, then KILL what is left,
-# so nothing is still writing into a worktree when it is removed.
+# gate_kill_group <pgid>: TERM the gate's whole process group (the process alone when it has not made its group
+# yet), give it about 3 seconds, then KILL what is left, so nothing is still writing into a worktree when it is
+# removed.
 gate_kill_group() {
-    local pgid=$1 i
-    kill -TERM -- "-$pgid" > /dev/null 2>&1 || return 0
+    local pgid=$1 i target
+    target=-$pgid
+    if ! kill -TERM -- "$target" > /dev/null 2>&1; then
+        # no such group yet: the TERM landed between the fork and the child's setsid, so end the process itself
+        target=$pgid
+        kill -TERM -- "$target" > /dev/null 2>&1 || return 0
+    fi
     for ((i = 0; i < 30; i++)); do
-        kill -0 -- "-$pgid" > /dev/null 2>&1 || return 0
+        kill -0 -- "$target" > /dev/null 2>&1 || return 0
         read -r -t 0.1 _ <> <(:) || true
     done
-    kill -KILL -- "-$pgid" > /dev/null 2>&1 || true
+    kill -KILL -- "$target" > /dev/null 2>&1 || true
 }
 
 gate_cleanup() {
@@ -221,6 +229,29 @@ gate_fence() {
     printf '%s' "${fence// /\`}"
 }
 
+# GATE_JQ_NEUTRAL: a jq definition, `c`, for text that came from a pull request or a model: whitespace runs and
+# control characters become one space, "@" and "<" and "#<digit>" are neutralised so that no mention, markup or
+# cross-reference fires, and the result is at most 400 characters.
+# shellcheck disable=SC2016  # a jq program
+GATE_JQ_NEUTRAL='def c: (if type == "string" then . else "" end) | gsub("[\\p{Cc}\\s]+"; " ") | gsub("@"; "@\u200b")
+    | gsub("<"; "\u2039") | gsub("#(?<d>[0-9])"; "#\u200b" + .d) | .[0:400];'
+
+# gate_names_md: reads names, one per line, on stdin; prints them neutralised (at most 20, then "(N more)"),
+# the whole at most 2000 bytes, in a code fence no name can close. Prints nothing when there is no name.
+gate_names_md() {
+    local text fence LC_ALL=C
+    # shellcheck disable=SC2016  # a jq program
+    text=$(jq -Rrn "$GATE_JQ_NEUTRAL"'[inputs | select(length > 0)] as $l
+        | ($l[:20][] | c), (if ($l | length) > 20 then "(\(($l | length) - 20) more)" else empty end)' 2> /dev/null) ||
+        text="(the names could not be rendered)"
+    [[ -n $text ]] || return 0
+    if ((${#text} > 2000)); then
+        text=$(printf '%s' "$text" | head -c 2000 | sed '$d')$'\n[truncated]'
+    fi
+    fence=$(gate_fence "$text")
+    printf '%s\n%s\n%s' "$fence" "$text" "$fence"
+}
+
 # gate_compose_comment <file> <head-text> <label> <logfile|-> [<lines>]: writes a PR comment: <head-text>, then
 # (when a log is given) <label> and the last <lines> (default 40) lines of the log in a code fence that no line
 # of the log can close. The whole body is capped at 60000 bytes (GitHub rejects about 65k): the log tail is cut
@@ -283,7 +314,7 @@ gate_fail() {
     echo "codeo gate: $gate failed" >&2
     [[ -z ${FAIL_TEXT:-} ]] || printf 'codeo gate: %s\n' "$FAIL_TEXT" >&2
     if [[ $log != - && -f $log ]]; then
-        tail -n 20 "$log" | sed 's/^/codeo gate: | /' >&2
+        tail -n 20 "$log" | LC_ALL=C tr -d '\000-\010\013-\037\177' | sed 's/^/codeo gate: | /' >&2
     fi
     if [[ $gate_run_mode != dry-run && -n $gate_pr_number ]]; then
         mkdir -p "$gate_state/logs/$gate_pr_number"
@@ -383,13 +414,13 @@ trial_merge() {
         -c user.email=gate@codeo.invalid -c core.hooksPath=/dev/null -c commit.gpgsign=false \
         -c merge.verifySignatures=false \
         merge -q --no-ff --no-edit -m "codeo gate: trial merge of PR #$pr" "$PR_HEAD" 2>&1 9>&-); then
-        files=$(git -C "$trial_wt" diff --name-only --diff-filter=U 2> /dev/null | tr '\n' ' ')
+        files=$(git -C "$trial_wt" diff --name-only --diff-filter=U 2> /dev/null)
         git -C "$trial_wt" merge --abort > /dev/null 2>&1 9>&- || true
-        if [[ -z ${files// /} ]]; then
+        if [[ -z $files ]]; then
             echo "codeo gate: trial merge failed: $(head -n 1 <<< "$mout")" >&2
             exit "$EX_INFRA"
         fi
-        FAIL_TEXT="the trial merge with $PR_BASE_REF conflicts in: $files"
+        FAIL_TEXT="the trial merge with $PR_BASE_REF conflicts in:"$'\n\n'"$(gate_names_md <<< "$files")"
         gate_fail conflict -
         return "$EX_FAIL"
     fi
@@ -407,7 +438,7 @@ gate_exec() {
     log=$gate_state/logs/$gate_pr_number/$name.log
     mkdir -p "${log%/*}"
     start=$(date +%s)
-    (cd "$dir" && exec setsid "$@") > "$log" 2>&1 9>&- &
+    (cd "$dir" && exec setsid --wait "$@") > "$log" 2>&1 9>&- &
     gate_child=$!
     wait "$gate_child" || rc=$?
     gate_child=
@@ -440,7 +471,7 @@ if ! command -v ssh > /dev/null 2>&1; then
     echo "gate-mac: ssh not found" >&2
     exit 255
 fi
-cmd=(ssh -o BatchMode=yes -o ConnectTimeout=10 -- "$host" "$remote")
+cmd=(ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -- "$host" "$remote")
 [[ -z $tmo ]] || cmd=("$tmo" --foreground -k 10 1800 "${cmd[@]}")
 tar -c -f - -C "$dir" gate-mac.sh repo.bundle | "${cmd[@]}"
 st=("${PIPESTATUS[@]}")
@@ -482,7 +513,7 @@ mac_start() {
         echo "codeo gate: $tmo does not support --foreground; the mac run is not time-limited" >&2
         tmo=
     fi
-    (cd "$dir" && exec setsid bash -c "$GATE_MAC_PIPELINE" _ "$dir" "$g_mac_host" "$(mac_remote_cmd "$TRIAL_SHA")" "$tmo") \
+    (cd "$dir" && exec setsid --wait bash -c "$GATE_MAC_PIPELINE" _ "$dir" "$g_mac_host" "$(mac_remote_cmd "$TRIAL_SHA")" "$tmo") \
         > "$log" 2>&1 9>&- &
     gate_mac_child=$!
     MAC_STATE=running
@@ -602,9 +633,7 @@ REVIEW_MD= # the review's summary and findings as markdown, for the comments
 review_findings_md() {
     local text fence LC_ALL=C
     # shellcheck disable=SC2016  # a jq program
-    text=$(jq -r '
-        def c: (if type == "string" then . else "" end) | gsub("[\\p{Cc}\\s]+"; " ") | gsub("@"; "@\u200b")
-            | gsub("<"; "\u2039") | gsub("#(?<d>[0-9])"; "#\u200b" + .d) | .[0:400];
+    text=$(jq -r "$GATE_JQ_NEUTRAL"'
         "summary: \(.summary | c)",
         (.findings[:40][] | "[\(.severity | c)] \(.where | c): \(.title | c) \u2014 \(.detail | c)"),
         (if (.findings | length) == 0 then "no findings"
@@ -623,7 +652,7 @@ review_findings_md() {
 # working directory, through gate_exec (own process group, killed by gate_cleanup on TERM). stdout is the
 # findings document ({summary, findings:[{title, severity, where, detail}]}), stderr goes to review.err.
 # Only a status-0 run with a valid, countable findings document carries a verdict:
-#   a "blocking" finding (severity compared case-insensitively) -> failure under required (exit 1, through
+#   a "blocking" finding (severity compared case-insensitively, surrounding whitespace ignored) -> failure under required (exit 1, through
 #                                     gate_fail review), only noted under advisory; none (or only
 #                                     non-blocking ones) is a pass
 # Everything else gives no verdict: any non-zero status (10-15 agy did not run; 1, 2 a setting or a missing `pr`
@@ -647,7 +676,7 @@ review_pr() {
             all(.[]; type == "object" and all(.severity, .title, .where, .detail; . == null or type == "string")))' \
         "$log" > /dev/null 2>&1; then
         detail="review.sh exited 0 but printed no usable findings document"
-    elif ! nblock=$(jq -e '[.findings[] | select((.severity // "" | ascii_downcase) == "blocking")] | length' "$log" \
+    elif ! nblock=$(jq -e '[.findings[] | select((.severity // "" | gsub("^\\s+|\\s+$"; "") | ascii_downcase) == "blocking")] | length' "$log" \
         2> /dev/null) || [[ ! $nblock =~ ^[0-9]+$ ]]; then
         detail="the findings could not be counted"
     elif ! review_findings_md "$log"; then
@@ -950,6 +979,7 @@ cmd_watch() {
         if ((nap)); then
             sleep "$interval" 9>&- &
             watch_nap=$!
+            ((!watch_stop)) || kill "$watch_nap" > /dev/null 2>&1 || true # a TERM that landed before the pid was known
             wait "$watch_nap" > /dev/null 2>&1 || true
             watch_nap=
             ((!watch_stop)) || break

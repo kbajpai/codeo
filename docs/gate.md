@@ -51,10 +51,10 @@ The queue is not a merge lock on GitHub. The trial merge and the squash merge ar
 
 The gatekeeper is a Linux machine with:
 
-- `flock` and `setsid` (util-linux; Linux only),
+- `flock` and `setsid` (util-linux; Linux only); `setsid` must support `--wait` (util-linux 2.24 or later), and the gate refuses to run with exit 2 when `setsid --wait true` fails,
 - `git`, `gh` (logged in as someone who may merge) and `jq`,
 - `shellcheck` (a missing one is infrastructure, exit 4),
-- `ssh`, and `timeout` or `gtimeout`, only for the Mac gate.
+- `tar`, and `ssh`, and `timeout` or `gtimeout`, only for the Mac gate (`timeout` or `gtimeout` is optional there).
 
 The Mac, only if you use one, needs `git`, bash 4.3 or later (Homebrew: `brew install bash`) and an SSH key the gatekeeper can log in with. It holds no GitHub credential and keeps no state.
 
@@ -67,7 +67,7 @@ Put the keys in `.codeo/config.json` under `gate` (the full table is in [Configu
 ```
 
 - `gate.mode`: `github` (the default) or `local`. `run` (without `--dry-run`), `next` and `watch` refuse with exit 2 unless it is `local`; `--dry-run`, `status` and `settings` always work.
-- `gate.macHost`, `gate.macMode` (`off`, `advisory`, `required`), `gate.prReview` (`off`, `advisory`, `required`), `gate.queueLabel`.
+- `gate.macHost`, `gate.macMode` (`off`, `advisory`, `required`; the default is `required` when a Mac host is set and `off` otherwise), `gate.prReview` (`off`, `advisory`, `required`), `gate.queueLabel`.
 - `CODEO_GATE_MAC_HOST` overrides `gate.macHost` for one run.
 
 Check the setup with `codeo gate status`, which prints the effective settings, who holds the lock and what is queued, and with `/codeo:doctor`, whose `gate` row appears only for `local` mode.
@@ -97,6 +97,8 @@ Every line it prints starts `codeo gate: `.
 | 4 | Infrastructure: `gh` or the network failed, `shellcheck` is missing, a required Mac is unreachable or lacks bash 4.3, a required review did not run, or the merge call itself failed | The label is kept, no comment |
 | 75 | Another run holds the lock | The label is kept, no comment |
 
+A hung test run holds the lock: the Linux gates have no local time limit, and only the Mac job has one (1800 seconds, when `timeout` or `gtimeout` exists). Stop a stuck run by hand, and the next one sweeps what it left.
+
 A refused pull request is one that is closed, a draft, aimed at another base, from a fork, or by an author without write, maintain or admin permission on the repository. When the permission read itself fails, the pull request is refused too (fail closed, exit 2).
 
 ## What runs from where
@@ -107,7 +109,7 @@ A run makes two temporary worktrees under `<git-common-dir>/codeo/gate/`: `main-
 
 ## The Mac
 
-With a `gate.macHost`, the gatekeeper sends the Mac one tar stream over `ssh`: a complete `git bundle` of the trial commit and the gatekeeper's own `gate-mac.sh`. No credential is sent. On the Mac, in a directory made with `mktemp -d`, `gate-mac.sh` clones the bundle, checks out the commit and runs `bash tests/mac-check.sh`, with `/opt/homebrew/bin:/usr/local/bin` in front of `PATH`. Because the bundle holds the whole history, it is slow on a very large repository.
+With a `gate.macHost`, the gatekeeper sends the Mac one tar stream over `ssh`: a complete `git bundle` of the trial commit and the gatekeeper's own `gate-mac.sh`. No credential is sent. On the Mac, in a directory made with `mktemp -d`, `gate-mac.sh` initialises an empty repository, fetches the bundle and checks the commit out detached, then runs `bash tests/mac-check.sh`, with `/opt/homebrew/bin:/usr/local/bin` in front of `PATH`. Because the bundle holds the whole history, it is slow on a very large repository. The `ssh` call sets `BatchMode=yes`, `ConnectTimeout=10` and a keepalive (`ServerAliveInterval=30`, `ServerAliveCountMax=3`), so a connection that goes silent ends after about 90 seconds instead of hanging.
 
 Only three outcomes are infrastructure, which retries the pull request (exit 4 under `required`): `ssh` exit 255 (unreachable), a remote exit 3 (no bash 4.3, no git, a bad bundle) and a `timeout` exit 124. Any other `mac-check` exit, 127, 137 and 143 included, is a failure of the pull request. Under `advisory` a Mac failure or an unreachable Mac is noted and the merge proceeds. If the connection drops, the Mac's temporary directory may stay until the remote job ends.
 
@@ -156,4 +158,4 @@ The gate does not edit or remove `.github/workflows/`. If the local queue replac
 
 ## First run
 
-The Mac path has not been run on a real Mac beyond `tests/mac-check.sh` itself passing there. Start with `codeo gate run <PR#> --dry-run`, then `--no-merge`, before letting `watch` merge.
+The Mac path has not been run on a real Mac. Start with `codeo gate run <PR#> --dry-run`, then `--no-merge`, before letting `watch` merge.

@@ -22,7 +22,7 @@
 # Printed only when they apply:
 #   priority-labels  only when issue.priority is true.
 #   gate             only when gate.mode is local (a fail row for any value other than github or local): the
-#                    gatekeeper's tools (flock, setsid, git, gh, jq) are found, a missing timeout is a warning, and
+#                    gatekeeper's tools (flock, setsid, git, gh, jq, tar, shellcheck) are found, a missing timeout is a warning, and
 #                    with gate.macMode not off a gate.macHost (or CODEO_GATE_MAC_HOST) answers ssh. Under local the
 #                    ruleset rows are printed ok, not checked, and no ruleset is read.
 #   tools            only in a dev container, and only when the config lists tools.
@@ -881,7 +881,7 @@ if [[ $config_ok -eq 1 && -n $gate_mode && $gate_mode != github ]]; then
     elif ! gate_set=$(bash "$CODEO_PLUGIN_ROOT/scripts/gate.sh" settings 2>&1 </dev/null); then
         report fail gate "$(head -n 1 <<<"${gate_set#codeo gate: }")"
     else
-        for r in flock setsid git gh jq; do
+        for r in flock setsid git gh jq tar shellcheck; do
             command -v "$r" >/dev/null 2>&1 || gate_miss+=("$r")
         done
         gate_host=$(sed -n 's/^macHost=//p' <<<"$gate_set")
@@ -892,14 +892,14 @@ if [[ $config_ok -eq 1 && -n $gate_mode && $gate_mode != github ]]; then
             gate_tail=""
             [[ -n $(codeo_timeout_bin) ]] || gate_tail="; warning: no timeout or gtimeout on PATH, a Mac run is not time-limited"
             if [[ $gate_macmode == off ]]; then
-                report ok gate "local; flock, setsid, git, gh, jq found; no Mac$gate_tail"
+                report ok gate "local; flock, setsid, git, gh, jq, tar, shellcheck found; no Mac$gate_tail"
             elif ! command -v ssh >/dev/null 2>&1; then
                 gate_msg="ssh is not installed (macMode $gate_macmode)"
                 gate_mac_state=bad
             else
                 gate_probe_bin=$(codeo_timeout_bin)
                 if ${gate_probe_bin:+"$gate_probe_bin" 20} ssh -o BatchMode=yes -o ConnectTimeout=5 "$gate_host" true >/dev/null 2>&1 </dev/null; then
-                    report ok gate "local; flock, setsid, git, gh, jq found; $gate_host answers ssh (macMode $gate_macmode)$gate_tail"
+                    report ok gate "local; flock, setsid, git, gh, jq, tar, shellcheck found; $gate_host answers ssh (macMode $gate_macmode)$gate_tail"
                 else
                     gate_msg="$gate_host does not answer ssh (macMode $gate_macmode)"
                     gate_mac_state=bad

@@ -56,6 +56,8 @@ t_mac_required_pass() {
     assert_eq "one ssh call" 1 "$(ssh_calls)"
     assert_contains "BatchMode" "-o BatchMode=yes" "$(cat "$stubs/ssh.log")"
     assert_contains "ConnectTimeout" "-o ConnectTimeout=10" "$(cat "$stubs/ssh.log")"
+    assert_contains "ServerAliveInterval" "-o ServerAliveInterval=30" "$(cat "$stubs/ssh.log")"
+    assert_contains "ServerAliveCountMax" "-o ServerAliveCountMax=3" "$(cat "$stubs/ssh.log")"
     assert_contains "host after --" " -- studio " "$(cat "$stubs/ssh.log")"
     assert_eq "the stream holds exactly two files" $'gate-mac.sh\nrepo.bundle' "$(tar -t -f "$stubs/stream.tar" | sort)"
     assert_eq "mac-check ran once" 1 "$(grep -c '^MAC ' "$GATE_LOG")"
@@ -63,6 +65,21 @@ t_mac_required_pass() {
     assert_eq "no other gate ran on the mac" 4 "$(grep -vc '^MAC ' "$GATE_LOG")"
     assert_contains "proof has the mac row" "| mac | pass |" "$(gh_comments 7)"
     assert_clean "after a pass"
+}
+
+t_the_mac_pipeline_starts_with_setsid_wait() {
+    local real
+    mac_world required
+    real=$(PATH="$scratch/mirror" command -v setsid)
+    cat >"$stubs/setsid" <<STUB
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >>"\$(dirname "\$0")/setsid.log"
+exec "$real" "\$@"
+STUB
+    chmod +x "$stubs/setsid"
+    gate_run run 7
+    assert_eq "rc" 0 "$rc"
+    assert_eq "the pipeline is started with --wait" 1 "$(grep -c '^--wait bash -c ' "$stubs/setsid.log")"
 }
 
 t_mac_required_failure_exit_1() {
@@ -297,6 +314,7 @@ t_gate_mac_runs_standalone_with_the_stream_as_the_mac_gets_it() {
 
 cases=(
     t_mac_required_pass
+    t_the_mac_pipeline_starts_with_setsid_wait
     t_mac_required_failure_exit_1
     t_mac_advisory_failure_is_noted_and_merges
     t_mac_off_makes_no_ssh_call

@@ -1353,6 +1353,120 @@ t_term_mid_review_cleans_up() {
     unset REVIEW_FIFO REVIEW_READY
 }
 
+t_conflict_file_names_cannot_ping_or_mark_up() {
+    local body
+    gate_setup '{"mode":"local"}'
+    gate_pr 7 '@x=from-the-pr' 'a<!--b=from-the-pr' 'n#12=from-the-pr'
+    printf 'main\n' >"$work/@x"
+    printf 'main\n' >"$work/a<!--b"
+    printf 'main\n' >"$work/n#12"
+    git -C "$work" add -A
+    git -C "$work" commit -q -m "main moves"
+    git -C "$work" push -q origin main 2>/dev/null
+    gate_run run 7
+    assert_eq "rc" 1 "$rc"
+    body=$(gh_comments 7)
+    assert_lacks "no live mention" "@x" "$body"
+    assert_contains "mention defanged" $'@\u200bx' "$body"
+    assert_lacks "no raw comment opener from a file name" "a<!--b" "$body"
+    assert_contains "opener defanged" $'a\u2039!--b' "$body"
+    assert_lacks "no issue cross-reference" "#12" "$body"
+    assert_eq "one codeo-gate marker (the gate's own)" 1 "$(grep -c -- '<!-- codeo-gate -->' <<<"$body")"
+    assert_contains "the list is fenced" $'conflicts in:\n\n```' "$body"
+    assert_lacks "no live mention on stderr" "@x" "$err"
+    assert_lacks "no jq noise on stderr" "jq:" "$err"
+    assert_clean "conflict with odd file names"
+}
+
+t_conflict_list_is_capped() {
+    local body i args=()
+    gate_setup '{"mode":"local"}'
+    for i in $(seq 1 25); do args+=("conflict-$i.txt=from-the-pr"); done
+    gate_pr 7 "${args[@]}"
+    for i in $(seq 1 25); do printf 'main\n' >"$work/conflict-$i.txt"; done
+    git -C "$work" add -A
+    git -C "$work" commit -q -m "main moves"
+    git -C "$work" push -q origin main 2>/dev/null
+    gate_run run 7
+    assert_eq "rc" 1 "$rc"
+    body=$(gh_comments 7)
+    assert_contains "the rest is counted" "(5 more)" "$body"
+    assert_eq "20 names listed" 20 "$(grep -c '^conflict-' <<<"$body")"
+}
+
+t_gate_kill_group_falls_back_to_the_pid() {
+    local fn got
+    fn=$(sed -n '/^gate_kill_group() {/,/^}/p' "$plugin_root/scripts/gate.sh")
+    # a background job of a shell without job control is not a group leader: the group kill finds no group
+    got=$(bash -c "$fn"'
+        sleep 61.311 >/dev/null 2>&1 & p=$!
+        gate_kill_group "$p"
+        kill -0 "$p" 2>/dev/null && echo alive || echo dead
+        kill -KILL "$p" 2>/dev/null; true' 2>/dev/null)
+    assert_eq "a non-leader child is terminated" dead "$got"
+    got=$(bash -c "$fn"'
+        bash -c '"'"'trap "" TERM; while :; do sleep 0.1; done'"'"' >/dev/null 2>&1 & p=$!
+        sleep 0.3
+        gate_kill_group "$p"
+        for _ in $(seq 1 50); do kill -0 "$p" 2>/dev/null || break; sleep 0.1; done
+        kill -0 "$p" 2>/dev/null && echo alive || echo dead
+        kill -KILL "$p" 2>/dev/null; true' 2>/dev/null)
+    assert_eq "a child that ignores TERM is killed" dead "$got"
+}
+
+t_setsid_is_run_with_wait_and_probed() {
+    local real
+    gate_setup '{"mode":"local"}'
+    real=$(PATH="$scratch/mirror" command -v setsid)
+    cat >"$stubs/setsid" <<STUB
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >>"\$(dirname "\$0")/setsid.log"
+exec "$real" "\$@"
+STUB
+    chmod +x "$stubs/setsid"
+    gate_pr 7
+    gate_run run 7 --dry-run
+    assert_eq "rc" 0 "$rc"
+    assert_eq "the probe and the four gates all use --wait" 5 "$(grep -c '^--wait ' "$stubs/setsid.log")"
+    assert_eq "no setsid call without --wait" 0 "$(grep -vc '^--wait ' "$stubs/setsid.log" || true)"
+}
+
+t_setsid_without_wait_is_refused_exit_2() {
+    gate_setup '{"mode":"local"}'
+    cat >"$stubs/setsid" <<'STUB'
+#!/usr/bin/env bash
+[[ ${1:-} != --wait ]] || { echo "setsid: unrecognized option '--wait'" >&2; exit 1; }
+exit 0
+STUB
+    chmod +x "$stubs/setsid"
+    gate_run status
+    assert_eq "rc" 2 "$rc"
+    assert_contains "says what is needed" "codeo gate: setsid --wait is required" "$err"
+}
+
+t_blocking_severity_ignores_surrounding_whitespace() {
+    local sev
+    for sev in 'blocking ' '\nblocking' ' \t Blocking\n'; do
+        gate_setup '{"mode":"local","prReview":"required"}'
+        gate_stub_review '{"summary":"s","findings":[{"severity":"'"$sev"'","title":"loud","where":"a:1","detail":"d"}]}'
+        gate_pr 7
+        gate_run run 7
+        assert_eq "rc for [$sev]" 1 "$rc"
+        assert_eq "no merge for [$sev]" 0 "$(gh_calls | grep -c '^pr merge' || true)"
+    done
+}
+
+t_failed_gate_log_on_stderr_has_no_control_characters() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7 "tests/run.sh=printf 'bad \\033[31mred\\033[0m\\r\\a end\\n'; exit 1"
+    gate_run run 7 --dry-run
+    assert_eq "rc" 1 "$rc"
+    assert_contains "the text is kept" "bad [31mred" "$err"
+    assert_lacks "no escape" $'\x1b' "$err"
+    assert_lacks "no carriage return" $'\r' "$err"
+    assert_lacks "no bell" $'\a' "$err"
+}
+
 cases=(
     t_no_args_and_unknown_subcommand_exit_2
     t_help_lists_the_five_subcommands
@@ -1434,6 +1548,13 @@ cases=(
     t_dry_run_runs_the_review_but_posts_nothing
     t_review_runs_from_the_installed_copy_not_the_pr
     t_term_mid_review_cleans_up
+    t_conflict_file_names_cannot_ping_or_mark_up
+    t_conflict_list_is_capped
+    t_gate_kill_group_falls_back_to_the_pid
+    t_setsid_is_run_with_wait_and_probed
+    t_setsid_without_wait_is_refused_exit_2
+    t_blocking_severity_ignores_surrounding_whitespace
+    t_failed_gate_log_on_stderr_has_no_control_characters
 )
 ran=0
 for c in "${cases[@]}"; do
