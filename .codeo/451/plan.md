@@ -60,6 +60,15 @@ A — drop the `yes` branch (the ambiguous case becomes `unverified`) and drop `
 
 **Other workflows in flight** (`inflight.sh --except 451`): #403, #421, #433 and #452 are all at `init` with no footprint and no changed files, so there is nothing to compare yet. #421 ("speed up split tests doctor") may come to touch `tests/`; `overlap.sh` is run on the written footprint at the hand-off.
 
+### Footprint
+
+```
+files:      scripts/usage.sh, scripts/clock.sh, lib/agy-runs.sh, tests/agy-usage.test.sh, tests/clock.test.sh, tests/agy-cache-verdict.test.sh, tests/agy-fixtures.test.sh, tests/fixtures/agy/cache.sh, tests/fixtures/agy/cached-sample.json, tests/fixtures/agy/README.md, docs/handoff.md, docs/clock.md, changelog.d/451.md, docs/plans/2026-12-17-usage-since-offset-ts-451.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
