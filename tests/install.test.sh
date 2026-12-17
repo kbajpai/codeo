@@ -1650,6 +1650,13 @@ readme_install_lines() {
     grep -hE '^curl -fsSL .*install\.sh' "$repo/README.md" "$repo/docs/installing.md" || true
 }
 
+t_pages_say_the_installer_refuses_another_projects_command() {
+    local f
+    for f in docs/setting-up.md .devcontainer/README.md README.md; do
+        grep -q -- '--replace-command' "$repo/$f" || fail "$f does not name --replace-command"
+    done
+}
+
 t_readme_install_command_runs() {
     local line n=0 plain=0 ver=0 proj=0
     while IFS= read -r line; do
@@ -3435,6 +3442,7 @@ cases=(
     t_readme_has_no_offered_again_claim
     t_readme_names_the_restore_command
     t_readme_restore_blocks_do_not_replace
+    t_pages_say_the_installer_refuses_another_projects_command
     t_docs_describe_private_repositories
     t_help_names_the_token_variables
 )
