@@ -48,3 +48,4 @@ None.
 ## Log
 
 - 2026-12-17 — initialized: branch feat/467-release-v1-3-0-main off main at fd34853 · cost: codeo 1.2.0 · 0m · sonnet-5-5 23k in + 475k cached / 3k out · time: model 0m18s · tools 0m01s · network 0m09s · engineer 0m00s · idle 0m00s · wall 0m28s · on linux-x86_64
+- 2026-12-17 — resumed: by kbajpai after a lost container · cost: codeo 1.2.0 · 1m · sonnet-5-5 57k in + 397k cached / 2k out · time: model 0m19s · tools 0m01s · network 0m08s · engineer 0m00s · idle 0m00s · wall 0m28s · on linux-x86_64 
