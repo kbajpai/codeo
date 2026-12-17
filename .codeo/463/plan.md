@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Done. Round 2 planned (Q5 answered A); the plan has Tasks 8-11 appended and the `skill:*` leases are held. Next: `/codeo:implement`. Round 1 stands as written.
+Round 3 (send-back from qc.md round 2): the draft is in `.codeo/463/plan-draft.md` (Tasks 12-14, for F7-F10), awaiting the engineer's approval. No question is open; no other workflow in flight names `docs/skills-inventory.md` or its pin.
 
 ## Questions
 
@@ -124,3 +124,4 @@ sequenced:  beside #455 — docs/configuration.md; the clock.* rows go after the
 - 2026-12-17 — Q5-Q5 raised (round 2; overlap with #457 on docs/skills.md) · cost: codeo 1.2.0 · 1m · fable-5-2 203k in + 888k cached / 4k out · time: model 0m44s · tools 0m20s · network 0m12s · engineer 0m00s · idle 0m00s · wall 1m16s · on linux-x86_64
 - 2026-12-17 — round 2 draft written (.codeo/463/plan-draft.md), awaiting approval; Q5 answered · cost: codeo 1.2.0 · 1m · sonnet-5-5 56k in + 1.6M cached / 6k out · time: model 0m42s · tools 0m07s · network 0m11s · engineer 0m00s · idle 0m00s · wall 1m00s · on linux-x86_64
 - 2026-12-17 — planned round 2: docs/plans/2026-12-17-clock-chat-comment-settings-463.md (Tasks 8-11) · cost: codeo 1.2.0 · 2m · sonnet-5-5 59k in + 2.4M cached / 10k out · time: model 1m04s · tools 0m17s · network 0m15s · engineer 0m13s · idle 0m00s · wall 1m49s · on linux-x86_64
+- 2026-12-17 — round 3 draft written (.codeo/463/plan-draft.md), awaiting approval; no question raised · cost: codeo 1.2.0 · 2m · fable-5-2 168k in + 1.2M cached / 8k out · time: model 1m17s · tools 0m19s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m36s · on linux-x86_64
