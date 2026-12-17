@@ -645,6 +645,7 @@ run() {
                 --base)
                     [[ -z "$pr_have_base" ]] || bad_setting "--base is given twice"
                     [[ $# -ge 2 && "$2" != -* ]] || bad_setting "--base needs a ref"
+                    # shellcheck disable=SC2034 # read by the pr staging (Task 3)
                     pr_base=$2
                     pr_have_base=1
                     shift 2
