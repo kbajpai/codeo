@@ -280,6 +280,13 @@ for cfg in '{"clock":{"chat":"step","stepTokens":false}}' "$step_cfg"; do
     assert_eq "no token table" 4 "$(with_cfg "$cfg" "$clock" table "$fixtures/snap-known.json" | wc -l)"
 done
 
+case_desc=clock_table_stepTokens_no_rows
+jq -c '.tokens = []' "$fixtures/snap-known.json" >"$scratch_root/no-tokens.json"
+got=$(with_cfg "$tok_cfg" "$clock" table "$scratch_root/no-tokens.json")
+assert_eq "no rows: four lines" 4 "$(wc -l <<<"$got")"
+assert_eq "no rows: no token header" 0 "$(grep -c 'Model | Input' <<<"$got" || true)"
+assert_eq "no rows: ends at the table" "$(tail -n 1 <<<"$got")" "$(sed -n 4p <<<"$got")"
+
 case_desc=clock_table_agy_row
 : >"$agyfile"
 agy_record sess-1 2026-01-01T00:00:30Z gemini-4-flash 11.8

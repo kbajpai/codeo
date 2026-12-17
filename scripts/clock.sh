@@ -390,10 +390,7 @@ if [[ ${1:-} == log || ${1:-} == table ]]; then
            + (if ($u | length) > 0 then [$s | secs | dur(true)] else [] end)) as $r
         | "| " + ($h | join(" | ")) + " |", "|" + ($h | map("--:|") | join("")), "| " + ($r | join(" | ")) + " |"' <<<"$snap"
     if [[ $STEPTOKENS == true ]]; then
-        echo
-        echo '| Model | Input | Cached | Output | Total |'
-        echo '|---|--:|--:|--:|--:|'
-        jq -r "$defs$nfmt"'
+        tok_rows=$(jq -r "$defs$nfmt"'
             (.tokens // []) as $t
             | ($t | map(select(.scope == "main"))) + ($t | map(select(.scope == "subagents"))) + ($t | map(select(.scope == "agy"))) as $rows
             | $rows + ($t | map(select(.scope == "all")) | if ($rows | length) == 1 then [] else . end)
@@ -402,14 +399,19 @@ if [[ ${1:-} == log || ${1:-} == table ]]; then
                 (if .scope == "all" then "-" elif .scope == "subagents" then "\(.model) (subagents)"
                  elif .scope == "agy" then "\(.model) (\(.runs // 0) \(if (.runs // 0) == 1 then "run" else "runs" end), \((.duration // 0) | dur(true)))"
                  else .model end),
-                (.input | n), (.cached | n), (.output | n), (.total | n) ] | @tsv' <<<"$snap" |
+                (.input | n), (.cached | n), (.output | n), (.total | n) ] | @tsv' <<<"$snap")
+        if [[ -n $tok_rows ]]; then
+            echo
+            echo '| Model | Input | Cached | Output | Total |'
+            echo '|---|--:|--:|--:|--:|'
             while IFS=$'\t' read -r total label input cached output sum; do
                 if [[ $total == true ]]; then
                     printf '| **All models** | **%s** | **%s** | **%s** | **%s** |\n' "$input" "$cached" "$output" "$sum"
                 else
                     printf '| %s | %s | %s | %s | %s |\n' "$(codeo_md_cell "$label")" "$input" "$cached" "$output" "$sum"
                 fi
-            done
+            done <<<"$tok_rows"
+        fi
     fi
     exit 0
 fi
