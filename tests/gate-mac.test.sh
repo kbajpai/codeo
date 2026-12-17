@@ -284,14 +284,16 @@ t_mac_temp_files_removed_after_term() {
 
 t_a_suite_failure_stops_the_remote_job_and_removes_its_directory() {
     local pidfile=$scratch/mac-pid job
-    mac_world required "FAIL_TESTS=1" "$(long_mac_check "$pidfile")"
+    # the Linux suite fails only once the Mac job is running, so the cancel always has a job to stop
+    mac_world required \
+        "tests/run.sh=for _ in \$(seq 1 200); do [[ -e $pidfile ]] && exit 1; read -r -t 0.05 _ <> <(:) || true; done; exit 1" \
+        "$(long_mac_check "$pidfile")"
     export SSH_DETACH=1
     gate_run run 7
     assert_eq "rc" 1 "$rc"
-    if wait_for "$pidfile"; then
-        job=$(cat "$pidfile")
-        wait_gone "$job" || { echo "FAIL: $case_desc — the remote job still runs after the cancel"; failures=$((failures + 1)); }
-    fi
+    assert_eq "the mac job had started" yes "$([[ -e $pidfile ]] && echo yes || echo no)"
+    job=$(cat "$pidfile")
+    wait_gone "$job" || { echo "FAIL: $case_desc — the remote job still runs after the cancel"; failures=$((failures + 1)); }
     assert_clean "after a cancel with a detached remote"
 }
 
