@@ -125,27 +125,27 @@ bash scripts/review.sh manifest pr [--base <ref>] [<file>...]
 bash scripts/review.sh run pr [--base <ref>] [<file>...]
 ```
 
-`<base>` defaults to `origin/<baseBranch>` and `--base <ref>` names another. The extra files are optional and go through the same guards as any input. A base that does not resolve, or that shares no history with `HEAD`, exits 1 with `codeo: cannot diff against <base>`; a refused input exits 15, and a duplicate input name or a bad flag exits 2, as at the other points. Every refusal happens before the empty-diff answer below, so an empty diff never hides a refused input.
+`<base>` defaults to `origin/<baseBranch>` and `--base <ref>` names another. The extra files are optional and go through the same guards as any input. A base that does not resolve, or that shares no history with `HEAD`, exits 1 with `codeo: cannot diff against <base>`; a refused input exits 15, and a duplicate input name or a bad flag exits 2, as at the other points. Every refusal happens before the empty-diff answer below, so an empty diff never hides a refused input. An empty `--base` value exits 2 with `codeo: --base needs a ref`.
 
 ```mermaid
 flowchart TD
     A["review.sh manifest or run pr, optional --base and files"] --> B["base: --base, else origin/baseBranch"]
     B --> C{"base and merge base resolve?"}
     C -- no --> X["codeo: cannot diff against base, exit 1"]
-    C -- yes --> D["git diff base...HEAD without .codeo and plansDir"]
+    C -- yes --> D["git diff base...HEAD without .codeo, plansDir and the paths the repository copy drops"]
     D --> E["stage diff.patch, files.txt, diffstat.txt when cut"]
     E --> F["copy extra files, header guard on every input, exit 15 on refusal"]
     F --> G{"files.txt empty?"}
-    G -- yes --> H["note, empty findings, exit 0, no agy call, no record"]
+    G -- yes --> H["note, empty findings, exit 0 (agy installed, settings valid), no agy call, no record"]
     G -- no --> I["export the committed tree and repo-files.txt"]
     I --> J{"manifest or run?"}
     J -- manifest --> K["print files and bytes, exit 0"]
     J -- run --> L["agy in plan mode, validate, record the run"]
 ```
 
-**What agy receives.** `diff.patch` and `files.txt` (the changed paths with their status, from `git diff --name-status`) are staged from `git diff` and go through the same header guard and manifest as any input. The diff leaves out `.codeo/` and the repository's plans directory (`plansDir`, `docs/plans` by default) and uses no external diff or text conversion; uncommitted work is in neither the diff nor the copy. When the diff is over 400000 bytes it is cut at that size and ends with a line `[cut: N more bytes]`, and `diffstat.txt`, the `git diff --stat` of the whole diff, is sent beside it so agy still sees every changed file. The committed tree at `HEAD` and `repo-files.txt` are always sent, whatever `review.agy.repoContext` says, built exactly as at `map` ([the scratch directory](#the-scratch-directory-and-repocontext)); `mapRepos` is never read. The names `diff.patch`, `files.txt` and `diffstat.txt` are reserved: an extra file with one of them exits 2. The cap is read from the environment variable `CODEO_REVIEW_PR_DIFF_MAX`, a positive integer that exists so tests can lower it; it is not a configuration key, and a value that is not a positive integer exits 2. agy answers the findings document of the other review points, from its own prompt.
+**What agy receives.** `diff.patch` and `files.txt` (the changed paths with their status, from `git diff --name-status`) are staged from `git diff` and go through the same header guard and manifest as any input. The diff leaves out the repository's plans directory (`plansDir`, `docs/plans` by default) and the same paths the repository copy leaves out: any path with a `.codeo` component at any depth, a file named like a workflow dossier file, and a file that carries a dossier header line at the merge base or at `HEAD` (such a file is left out whole, its unchanged lines included, and a path that cannot be checked is left out too). It uses no external diff or text conversion; uncommitted work is in neither the diff nor the copy. When the diff is over 400000 bytes it is cut at that size and ends with a line `[cut: N more bytes]`, and `diffstat.txt`, the `git diff --stat` of the whole diff with full paths (never shortened with `...`), is sent beside it so agy still sees every changed file. The committed tree at `HEAD` and `repo-files.txt` are always sent, whatever `review.agy.repoContext` says, built exactly as at `map` ([the scratch directory](#the-scratch-directory-and-repocontext)); `mapRepos` is never read. The names `diff.patch`, `files.txt` and `diffstat.txt` are reserved: an extra file with one of them exits 2. The cap is read from the environment variable `CODEO_REVIEW_PR_DIFF_MAX`, a positive integer that exists so tests can lower it; it is not a configuration key, and a value that is not a positive integer exits 2. agy answers the findings document of the other review points, from its own prompt.
 
-**An empty diff.** When no file changed between the base and `HEAD`, `manifest pr` prints `review: nothing to send to agy (pr): no changes between <base> and HEAD` on stdout and exits 0, and `run pr` prints that line on stderr, an empty findings document (`{"summary": …, "findings": []}`) on stdout and exits 0. agy is not called and nothing is recorded.
+**An empty diff.** Once agy is installed and the settings are valid (an agy that is not installed exits 10, empty diff or not, as at every review point), when no file changed between the base and `HEAD`, `manifest pr` prints `review: nothing to send to agy (pr): no changes between <base> and HEAD` on stdout and exits 0, and `run pr` prints that line on stderr, an empty findings document (`{"summary": …, "findings": []}`) on stdout and exits 0. agy is not called and nothing is recorded.
 
 **Consent and cost.** No skill calls `pr`, no cue in an invocation starts it, no configuration key turns it on and nothing runs it on a push: running `review.sh run pr` is the engineer's consent. Because it sends the whole committed tree to Google, `manifest pr` is the step before `run pr`: it lists `diff.patch`, `files.txt`, any `diffstat.txt` and the repository copy with their byte counts, and nothing has been sent when it ends. Its findings are advisory, like every agy review: a `blocking` finding is a question for the engineer, not a veto, and agy edits nothing.
 
