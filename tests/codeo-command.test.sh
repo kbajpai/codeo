@@ -1881,6 +1881,21 @@ t_ensure_home_public_failure_message_unchanged() {
     [[ "$cm_err" != *'api.github.com'* && "$cm_err" != *'check GH_TOKEN'* ]] || fail "the public message changed: $cm_err"
 }
 
+# ensure_home looks for a token only when a download is about to happen.
+t_ensure_home_no_token_lookup_when_nothing_is_fetched() {
+    cm_setup "$current"
+    local n
+    for n in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh; do
+        [[ -s "$cm_home/$n" ]] || printf '#!/bin/bash\nexit 0\n' >"$cm_home/$n"
+    done
+    GH_TOKEN= GITHUB_TOKEN= cm_run home
+    [[ "$cm_status" -eq 0 ]] || fail "home exited $cm_status: $cm_err"
+    [[ ! -s "$cm_dir/gh_calls" ]] || fail "gh was run though every helper was installed: $(cat "$cm_dir/gh_calls")"
+    rm -f "$cm_home"/codeo-container.sh "$cm_dir/gh_calls"
+    GH_TOKEN= GITHUB_TOKEN= cm_run home
+    [[ "$(grep -c '^auth token' "$cm_dir/gh_calls")" -eq 1 ]] || fail "gh auth token not run once for a missing helper: $(cat "$cm_dir/gh_calls" 2>&1)"
+}
+
 # A value that is not a token is noted once on stderr even though the first load happens before a silent fetch.
 t_ensure_home_invalid_token_note_shown() {
     cm_setup "$current"
@@ -2101,6 +2116,7 @@ cases=(
     t_ensure_home_private_rejected_then_raw_fails
     t_ensure_home_public_failure_message_unchanged
     t_ensure_home_invalid_token_note_shown
+    t_ensure_home_no_token_lookup_when_nothing_is_fetched
     t_ensure_tracker_private
     t_ensure_home_raw_url_never_gets_the_token
 )

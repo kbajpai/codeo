@@ -133,6 +133,7 @@ STUB
     # `gh auth token` prints STUB_GH_TOKEN, and nothing with exit 1 when a case holds none.
     cat >"$cm_dir/bin/gh" <<'STUB'
 #!/bin/bash
+echo "$*" >>"${0%/bin/gh}/gh_calls"
 if [[ "${1:-}" == auth && "${2:-}" == token ]]; then
     [[ -n "${STUB_GH_TOKEN:-}" ]] || exit 1
     printf '%s\n' "$STUB_GH_TOKEN"

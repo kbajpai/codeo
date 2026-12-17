@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 118
+# codeo-template: 119
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -1160,12 +1160,13 @@ ensure_home() {
     dir=$(home_dir)
     base=$(raw_base)
     mkdir -p "$dir" 2>/dev/null || die "could not create $dir"
-    # Loaded here, not inside the redirected fetch below, so a token that is not valid is noted once on stderr.
-    [[ -n "${CODEO_RAW_URL:-}" ]] || gh_token_load || true
     for f in .devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh; do
         name=${f##*/}
         case "$name" in codeo-serve.sh | codeo-pool.sh) [[ "$extra" == *" $name "* ]] || continue ;; esac
         [[ -s "$dir/$name" ]] && continue
+        # Loaded here, when a download is about to happen and outside the redirected fetch below, so a token that
+        # is not valid is noted once on stderr and no lookup runs when every script is installed.
+        [[ -n "${CODEO_RAW_URL:-}" ]] || gh_token_load || true
         tmp=$(mktemp "$dir/.$name.XXXXXX") || die "could not create a temporary file in $dir"
         if ! fetch_src @BASE_BRANCH@ "$f" -fsSL -o "$tmp" 2>/dev/null; then
             rm -f "$tmp"
