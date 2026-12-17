@@ -4,9 +4,11 @@
 # It holds no credential and keeps no state: <dir> is a temporary directory the caller removes.
 #
 #   gate-mac.sh <dir> <sha>   makes <dir>/repo from <dir>/repo.bundle, checks out <sha> there and runs
-#                             `bash tests/mac-check.sh`; its exit status is that script's
+#                             `bash tests/mac-check.sh`; its exit status is that script's, except 3, 124 and 255
 #
-# Exit codes: the status of tests/mac-check.sh (1: a test failed; 1 too when the file is missing); 3 the machine cannot run it (no bash 4.3 or
+# Exit codes: the status of tests/mac-check.sh (1: a test failed; 1 too when the file is missing), with 3, 124
+# and 255 (which the gatekeeper reads as "the machine cannot run it", "timed out" and "ssh failed") reported as 1,
+# because a pull request's own script must not be able to raise them; 3 the machine itself cannot run it (no bash 4.3 or
 # later, no git, a bad bundle or a wrong commit). Plain POSIX sh: the remote login shell may be zsh and `sh` is
 # bash 3.2 on macOS; only tests/mac-check.sh needs bash 4.3 or later.
 PATH=/opt/homebrew/bin:/usr/local/bin:$PATH
@@ -59,4 +61,7 @@ exec bash -c 'set -m
 bash tests/mac-check.sh &
 pid=$!
 trap '"'"'kill -TERM -- "-$pid" 2> /dev/null; wait "$pid" 2> /dev/null; exit 143'"'"' HUP INT TERM
-wait "$pid"'
+wait "$pid"
+rc=$?
+case $rc in 3 | 124 | 255) exit 1 ;; esac
+exit "$rc"'

@@ -220,6 +220,17 @@ t_a_mac_check_exiting_127_is_a_mac_failure() {
     assert_contains "label removed" "--remove-label ready-to-merge" "$(gh_calls)"
 }
 
+t_a_mac_check_exiting_3_124_or_255_is_a_mac_failure_not_infrastructure() {
+    local code
+    for code in 3 124 255; do
+        mac_world required "tests/mac-check.sh=exit $code"
+        gate_run run 7
+        assert_eq "rc for a mac-check exiting $code" 1 "$rc"
+        assert_contains "mac gate named ($code)" '`mac` failed' "$(gh_comments 7)"
+        assert_contains "label removed ($code)" "--remove-label ready-to-merge" "$(gh_calls)"
+    done
+}
+
 t_a_timeout_without_foreground_runs_unbounded() {
     mac_world required
     printf '#!/bin/sh\n[ "$1" = --foreground ] && exit 125\nexit 0\n' >"$stubs/timeout"
@@ -394,6 +405,7 @@ cases=(
     t_a_failing_mac_check_beats_nothing_but_a_failing_suite_wins
     t_a_pr_without_mac_check_is_a_mac_failure
     t_a_mac_check_exiting_127_is_a_mac_failure
+    t_a_mac_check_exiting_3_124_or_255_is_a_mac_failure_not_infrastructure
     t_a_timeout_without_foreground_runs_unbounded
     t_mac_runs_beside_the_linux_suite
     t_a_mac_failure_stops_nothing_early_but_the_suite_failure_cancels_the_mac

@@ -573,9 +573,10 @@ mac_cancel() {
 }
 
 # mac_wait: collects the Mac job, sets MAC_KIND (pass, fail or infra), RES_mac and SECS_mac. A failure of
-# tests/mac-check.sh (its exit status) is "fail"; ssh 255 (also: no local ssh), a remote that cannot run it (3) and a
-# timeout (124) are "infra"; every other status, 127 and a signal's included, is the PR's own and a "fail": no verdict on the PR. Under macMode advisory the
-# result is recorded as advisory-fail / advisory-infra and never blocks.
+# tests/mac-check.sh (its exit status; gate-mac.sh reports a 3, 124 or 255 of the script's own as 1) is "fail";
+# ssh 255 (also: no local ssh), a remote that cannot run it (3) and a timeout (124) are "infra"; every other
+# status, 127 and a signal's included, is the PR's own and a "fail". Under macMode advisory the result is
+# recorded as advisory-fail / advisory-infra and never blocks.
 mac_wait() {
     local rc=0 pre=
     [[ $MAC_STATE != none ]] || return 0
