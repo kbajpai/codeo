@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Q1-Q4 answered; the plan is drafted in `.codeo/467/plan-draft.md` and awaits the engineer's approval. Rehearsal of `tools/release.sh prepare v1.3.0 --date 2026-12-17` on `main` (`fd34853`) in a scratch clone: exit 0, `sha256sum -c SHA256SUMS` all `OK`, version `1.3.0`, `plugin.ref` `v1.3.0`. The suite on that release commit fails two files: `clock-skills.test.sh` (a real release blocker, see Notes) and `review.test.sh` (this sandbox only, see Notes). `inflight.sh --except 467` printed `no other workflow in flight`, so there is no overlap to raise, and no `exclusive` resource is touched.
+Planned and approved. Q1-Q4 answered, no overlap with any other workflow, no exclusive resource. Next: review and commit `docs/plans/2026-12-17-release-v1-3-0-467.md`, then `/codeo:implement`.
 
 ## Questions
 
@@ -80,6 +80,18 @@ A + B — fix Groups A and B before release, and promise Group C (items 7–9) u
 - 2026-12-17 — the release PR's CHANGELOG date is the UTC date the PR opens; Task for it passes `--date` and checks `gh pr view --json createdAt`.
 - 2026-12-17 — the Group C items (Q2 7-9) are promises for `/codeo:triage`: the `codeo gate status` wording in `codeo.1` and `--help`; the private-repo remedy in `docs/skills.md`'s `plugin-pin` text; the `clock.sh log|table` extra-argument usage line in `docs/`.
 
+
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-17-release-v1-3-0-467.md` (unstaged, awaiting the engineer's commit) |
+| Shape | scoped, executable plan under `docs/plans/`; no reference doc (no architectural choice) |
+
+**Decisions.** Version v1.3.0 (four enhancement fragments, no breaking change). Two PRs (Q1 a): this branch's PR carries the fixes and the dossier, then `release/v1.3.0` is cut from the merged `main`. Documentation Groups A and B fixed, Group C promised for `/codeo:triage` (Q2). `Config schema:` in `457.md` only (Q3 a); `Shared state:` unchanged lines dropped and a gate-state line added (Q4 a). Also planned: `tests/clock-skills.test.sh` reads `CHANGELOG.md` once `changelog.d/463.md` is assembled away (found by rehearsal).
+**Rejected.** Fixes inside the release PR; releasing with no fixes (the suite fails on the release commit); fixing the man page and `--help` wording now (moves covered files and `SHA256SUMS`); touching `review.test.sh` (a sandbox-only failure, CI on `main` is green).
+**Documentation pages the plan changes:** `docs/setting-up.md`, `docs/troubleshooting.md`, `docs/review-engine.md`, `docs/gate.md`, `docs/configuration.md`, `docs/skills.md`. No wiki module. No intake question was resolved here.
+
 ### Footprint
 
 ```
@@ -89,10 +101,7 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-17 — Q1-Q4 raised · cost: codeo 1.2.0 · 14m · fable-5-2 92k in + 867k cached / 6k out · sonnet-5-5 238k in + 3.3M cached / 24k out · time: model 3m55s · tools 8m20s · network 1m52s · engineer 0m00s · idle 0m00s · wall 14m07s · on linux-x86_64
+- 2026-12-17 — planned: docs/plans/2026-12-17-release-v1-3-0-467.md · cost: codeo 1.2.0 · 46m · fable-5-2 92k in + 867k cached / 6k out · sonnet-5-5 268k in + 5.2M cached / 45k out · time: model 6m18s · tools 8m20s · network 1m50s · engineer 30m03s · idle 0m00s · wall 46m31s · on linux-x86_64
