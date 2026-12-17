@@ -23,7 +23,7 @@
 #   adopting-paths   Setting a project up has an "Adopting codeo with containers" section naming scripts/codeo-init.sh and
 #                    /codeo:setup --containers and linking docs/container-templates.md
 #   troubleshooting-groups
-#                    Troubleshooting has three ### groups in order; the doctor group's bold leads are the twenty-eight
+#                    Troubleshooting has three ### groups in order; the doctor group's bold leads are the twenty-nine
 #                    check names; the Installing and the pin group opens with its two entries; the intro says three groups
 #   adopting-guard   docs/home-checkout.md has "Adopting the guard in your project" (role-guard, .codeo/overlays/,
 #                    /codeo:doctor); the README role-guard entry and docs/extension-points.md link to it
@@ -59,7 +59,7 @@ suites[].build suites[].test suites[].filter suites[].parallel skipGlobs docsDir
 labelTypes stacks board.owner board.gateProject board.projects board.statuses.backlog board.statuses.ready
 board.statuses.inProgress board.statuses.inReview board.statuses.done issue.priority triage.parkedDays prune.keep
 resources[].name resources[].paths resources[].parameterised environment.resource environment.hooks.start
-environment.hooks.preflight environment.hooks.activate environment.hooks.revoke environment.hooks.deploy
+environment.hooks.preflight gate.mode gate.macHost gate.macMode gate.prReview gate.queueLabel environment.hooks.activate environment.hooks.revoke environment.hooks.deploy
 environment.hooks.deployed hooks.onLeaseChange models.subagent models.reviewer review.agy.command review.agy.model review.agy.effort review.agy.timeout review.agy.repoContext review.agy.mapRepos ci.requiredChecks wiki.publish clock.chat clock.comment clock.stepTokens"
 
 failed=0
@@ -93,10 +93,10 @@ slug_got=$(slugs "$slug_tmp/h.md" | tr '\n' ' ')
 rm -rf "$slug_tmp"
 [[ "$slug_got" == "x x-1 x-2 y " ]] || fail slugs "repeated headings give \"$slug_got\", want \"x x-1 x-2 y \""
 
-pages=("$readme" docs/updating.md docs/home-checkout.md docs/container-templates.md docs/quickstart.md docs/configuration.md docs/setting-up.md docs/installing.md docs/uninstalling.md docs/first-workflow.md docs/troubleshooting.md)
+pages=("$readme" docs/updating.md docs/home-checkout.md docs/container-templates.md docs/quickstart.md docs/configuration.md docs/setting-up.md docs/installing.md docs/uninstalling.md docs/first-workflow.md docs/troubleshooting.md docs/gate.md)
 for p in "${pages[@]:1}"; do [[ -f $p ]] || fail pages "$p is missing"; done
 pages=("$readme")
-for p in docs/updating.md docs/home-checkout.md docs/container-templates.md docs/quickstart.md docs/configuration.md docs/setting-up.md docs/installing.md docs/uninstalling.md docs/first-workflow.md docs/troubleshooting.md; do [[ -f $p ]] && pages+=("$p"); done
+for p in docs/updating.md docs/home-checkout.md docs/container-templates.md docs/quickstart.md docs/configuration.md docs/setting-up.md docs/installing.md docs/uninstalling.md docs/first-workflow.md docs/troubleshooting.md docs/gate.md; do [[ -f $p ]] && pages+=("$p"); done
 
 # commands: every /codeo:<name> on every page, fences included.
 while IFS= read -r name; do
@@ -330,12 +330,12 @@ Installing and the pin" ]] ||
 if ! grep -qxF '## Checks from /codeo:doctor' <<<"$trouble"; then
     fail troubleshooting-groups "Troubleshooting has no ## Checks from /codeo:doctor"
 else
-    doctor_checks="config schema plugin-pin plugin-allow codename config-keys gh-auth gh-scopes board priority-labels ruleset ruleset-base ruleset-review ruleset-bypass ruleset-branches ruleset-tags ruleset-claims suites tools deps git-identity overlays superpowers agy wiki containers host-service image"
+    doctor_checks="config schema plugin-pin plugin-allow codename config-keys gh-auth gh-scopes board priority-labels ruleset ruleset-base ruleset-review ruleset-bypass ruleset-branches ruleset-tags ruleset-claims gate suites tools deps git-identity overlays superpowers agy wiki containers host-service image"
     while IFS= read -r line; do
         lead=$(sed -n 's/^\*\*\([^*]*\)\*\*.*$/\1/p' <<<"$line")
         lead=${lead%.}
         grep -qxF -- "$lead" < <(printf '%s\n' $doctor_checks) ||
-            fail troubleshooting-groups "an entry under Checks from /codeo:doctor starts \"${line:0:60}\", not one of the twenty-eight checks"
+            fail troubleshooting-groups "an entry under Checks from /codeo:doctor starts \"${line:0:60}\", not one of the twenty-nine checks"
     done < <(subsection "$trouble" "Checks from /codeo:doctor" 2 | grep '^\*\*' || true)
     doctor_leads=$(subsection "$trouble" "Checks from /codeo:doctor" 2 | grep '^\*\*' | sed -n 's/^\*\*\([^*]*\)\*\*.*$/\1/p' | sed 's/\.$//' || true)
     for check in $doctor_checks; do

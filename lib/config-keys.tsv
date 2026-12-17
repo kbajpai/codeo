@@ -65,6 +65,12 @@ review.agy.effort
 review.agy.timeout
 review.agy.repoContext
 review.agy.mapRepos
+gate
+gate.mode
+gate.macHost
+gate.macMode
+gate.prReview
+gate.queueLabel
 modules
 modules.[]
 wiki
