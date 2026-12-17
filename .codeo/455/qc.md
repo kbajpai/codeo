@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 4 is paused on one question put to the engineer in the conversation (it has fixed options, and a question in this file would trip the open-question check against rounds 1-3): whether criterion 1's `repo-files.txt` means `manifest pr` must write it, which `manifest` does not do at `map` either. Q1 and Q2 are answered. The review found no leak and only non-blocking findings (in `## Notes`); the verdict is written once Q3 is answered.
+Round 4 is clear: no blocking finding, and the engineer settled Q3 (criterion 1's `repo-files.txt` is the copy's size shown). Seven non-blocking findings are recorded in the round. Next: `/codeo:close`.
 
 ## Questions
 
@@ -34,19 +34,20 @@ proceed and coordinate (the engineer, in the conversation, 2026-12-17): #455 cha
 **Answer:**
 proceed and coordinate (the engineer, in the conversation, 2026-12-17): #463 adds `clock.*` rows after `ci.requiredChecks`; #455 changes the `review.agy.repoContext` row only.
 
+### Q3 — does acceptance criterion 1's "repo-files.txt" mean `manifest pr` must write it?
+
+**Why it matters:** criterion 1 says `manifest pr` "stages the PR diff, file status list, and committed repo copy (`repo-files.txt`)". `manifest` stages and measures the diff, `files.txt` and the repository copy and prints their file and byte counts, but only `run` writes `repo-files.txt`, as at `map`, and `docs/review-engine.md` says so. Read to the letter the criterion is *not met*; read as "the copy is staged and its size shown" it is *met*, and the verdict turns on it. It was put to the engineer in the conversation, with fixed options, because a question left open in this file fails the open-question check against rounds 1-3.
+**Options:**
+- **Read it as the copy's size shown.** No code change.
+- **`manifest pr` also writes `repo-files.txt`.** A send-back to `/codeo:implement`.
+- **Re-scope the criterion.** Reword the issue; no code change.
+
+**Answer:**
+Read it as the copy's size shown, no code change (the engineer, in the conversation, 2026-12-17).
+
 ## Notes
 
 - Step 2 so far: `sync-main: the branch already contains origin/main`, exit 0; `git merge-base HEAD origin/main` is `f9532ee2e10b34de6b7c319687da61f07f1d9b47`. `overlap.sh 455` exit 0, printing the four lines quoted in Q1 and Q2.
-
-- Round 4 pass so far (the round is written once Q3 is answered): `sync-main.sh --abort-on-conflict` → `sync-main: the branch already contains origin/main`, `Graded base: f9532ee2e10b34de6b7c319687da61f07f1d9b47`; `overlap.sh 455` and `overlap.sh --outside 455` printed nothing; `scope.sh` → `suite.shell=true`; diff 14 files, +1626 / −26. Build (`true`) exit 0; `tools/shellcheck.sh` exit 0. `bash tests/run.sh` exit 1: `review.test.sh` fails the baseline case `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed` (exit 127, as on `f9532ee`); `doctor.test.sh` failed in the full run with `fail git-identity: user.email is not set` and passes run alone (`all cases passed`), as in round 2 — environmental, `doctor.sh` is not in the diff.
-- Independent review (opus), no leak found; round 3's fixes held (literal paths, a directory side skipped). Its findings, all implement's and non-blocking (nothing reaches agy that the copy strips):
-  - **F1.** `:(exclude,literal)<path>` also matches everything under a directory of that name, so when a dropped path (a symlink, submodule or header file) is a directory on the other side, the files under it are dropped from the diff although each was judged on its own; reproduced twice: a symlink replaced by a directory of regular files alone gives "no reviewable changes" and no agy call. It under-sends; it does not leak. `pr_diff_keeps_the_files_of_a_file_directory_swap` covers only swaps where the file side is kept.
-  - **F2.** `docs/review-engine.md:148` says the diff leaves out "a symbolic link, a submodule or a directory at either side"; the code skips only the directory side and judges the file side.
-  - **F3.** `pr_defaults_to_origin_baseBranch_and_honours_base` points `origin/trunk` at the same commit as `origin/main`, so it passes even if `baseBranch` is ignored.
-  - **F4.** The header guard runs on the cut `diff.patch`; a context line ` # Issue #5 — foo.bar` cut right after `foo` matches the header pattern and refuses the run (exit 15) with no clear cause. Unlikely.
-  - **F5.** Any `git diff` failure after the base resolved (such as "Argument list too long" from thousands of exclude arguments) is reported as `cannot diff against <base>`, exit 1; each changed path costs several processes.
-  - **F6.** `CODEO_REVIEW_PR_DIFF_MAX` with 20 or more digits passes the validation and overflows the comparison; it should exit 2.
-  - **F7.** `run pr -- <file>` exits 2 (`unknown option for pr: --`).
 
 ## Outcome
 
@@ -191,10 +192,54 @@ Filed as issues: none.
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 4 — 2026-12-17
+
+Graded base: f9532ee2e10b34de6b7c319687da61f07f1d9b47
+
+Scope: `sync-main.sh --abort-on-conflict` → `sync-main: the branch already contains origin/main`. `overlap.sh 455` and `overlap.sh --outside 455` printed nothing. `scope.sh origin/main HEAD` → `suite.shell=true` (unclassified: `.codeo/455/*.md`, `changelog.d/455.md`). Diff: 14 files, +1626 / −26. No shared environment.
+
+**Build.** The `shell` suite's `build` is `true`; exit 0. `bash tools/shellcheck.sh` exit 0.
+
+**Suites.** `bash tests/run.sh` exits 1 with `failed: doctor.test.sh review.test.sh`:
+- `review.test.sh`: `FAIL: run_repo_context_fails_closed_when_a_header_file_cannot_be_removed — exit: want [15] got [127]`. The same case fails on the base commit `f9532ee` and in every earlier round; its `rm` shim wraps the session's `rm-guard`. Environmental.
+- `doctor.test.sh`: `FAIL: doctor failed: 1`, from `fail git-identity: user.email is not set`. `scripts/doctor.sh` and `tests/doctor.test.sh` are not in the diff. Run alone in this pass it prints `all cases passed` (exit 0), as after round 2's same failure: the container's git identity going missing during the full run. Environmental.
+- `tests/review-pr.test.sh`, `review-docs.test.sh` and `review-wiki.test.sh` pass.
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| `manifest pr` stages the PR diff, file status list and committed repo copy (`repo-files.txt`), enforces the input guard, cleans up scratch, exits 0 without `agy` | met — read as the engineer decided at Q3: the copy is staged and its file and byte count shown, and `repo-files.txt` is written by `run` only, as at `map`; the guard holds (no leak found across odd names, type changes, submodules and diff config) | `tests/review-pr.test.sh` `manifest_pr_stages_the_diff_and_the_status_list`, `pr_diff_leaves_out_dossier_shaped_paths`, `pr_diff_takes_magic_looking_paths_literally`, `pr_diff_leaves_out_a_changed_submodule`, `pr_diff_leaves_out_a_symlink`, `pr_scratch_is_removed` (all pass); the reviewer's scratch-repo runs |
+| `run pr` runs agy with the cross-cutting prompt, returns findings JSON, logs usage via `lib/agy-runs.sh`, cleans up scratch | met | `pr_run_returns_the_findings_and_records_the_run`, `pr_keeps_the_agy_flags`, `pr_names_the_six_failures`, `pr_scratch_is_removed` |
+| usage/help text and `docs/review-engine.md` document `pr` accurately | met, with one non-blocking inaccuracy (F2) | usage line and header comment in `scripts/review.sh`; `docs/review-engine.md` `## The PR review`, Privacy, manifest and scratch sections |
+| tests cover the five areas and `bash tests/run.sh` + `tools/shellcheck.sh` pass | untestable here — coverage is there (`manifest pr`, `run pr` with a stub, input-guard refusal, empty diff, `repoContext` inclusion) and `tools/shellcheck.sh` exits 0, but `bash tests/run.sh` exits 1 on the two environmental cases above, neither caused by this change | suite output above |
+
+**Documentation check.** `docs/review-engine.md` and the `review.agy.repoContext` row of `docs/configuration.md` were re-read against the round-4 code. One sentence is wrong (F2). No page talks about the issue.
+
+#### Review
+
+Reviewer: opus, independent, given the criteria verbatim and the diff range only. It found no leak: nothing reaches agy that the repository copy's dossier stripping would remove, across odd names (newline, leading dash, `:foo`, `:(top)x`), type changes, submodules with `diff.submodule=diff`, diff drivers and config, and criss-cross merge bases. Verdict: needs fixes, on one finding that under-sends. Classified here:
+
+**Findings** (all implement's, all non-blocking: each under-sends or misreports, none lets anything through that the copy would strip, and none breaks a criterion)
+
+- **F1 (non-blocking).** `:(exclude,literal)<path>` (`scripts/review.sh:596-614`) also matches everything below a directory of that name, so when a dropped path (a symlink, submodule or header file) is a directory on the other side, the files under it are dropped from the diff although each was judged on its own. Reproduced by the reviewer: a symlink replaced by a directory of regular files, as the only change, gives "no reviewable changes" and no agy call. Rare (a submodule vendored in, a symlinked directory made real). `pr_diff_keeps_the_files_of_a_file_directory_swap` covers only swaps where the file side is kept.
+- **F2 (non-blocking).** `docs/review-engine.md:148` says the diff leaves out "a symbolic link, a submodule or a directory at either side"; the code skips only the directory side and judges the file side (`scripts/review.sh:606`), and a test asserts that.
+- **F3 (non-blocking).** `pr_defaults_to_origin_baseBranch_and_honours_base` (`tests/review-pr.test.sh:202-216`) points `origin/trunk` at the same commit as `origin/main`, so it passes even if `baseBranch` were ignored.
+- **F4 (non-blocking).** The header guard runs on the cut `diff.patch`; a context line ` # Issue #5 — foo.bar` cut right after `foo` matches the header pattern and refuses the run with exit 15 and no clear cause. Unlikely.
+- **F5 (non-blocking).** Any `git diff` failure after the base resolved (for example "Argument list too long" from thousands of exclude arguments) is reported as `cannot diff against <base>`, exit 1; each changed path costs several processes.
+- **F6 (non-blocking).** `CODEO_REVIEW_PR_DIFF_MAX` with 20 or more digits passes `^[1-9][0-9]*$` and overflows the `-gt` comparison; it should exit 2. A test seam only.
+- **F7 (non-blocking).** `run pr -- <file>` exits 2 (`unknown option for pr: --`); the usage text does not promise `--`.
+
+Recapped, not raised again: round 3's F1 (blocking in round 3) — fixed by `39f5ffe`; F2 (exit order), F3 (file↔directory swap) and F4 (`export-ignore`) — fixed by `39f5ffe` and `eaf5d2e`; F5 was settled at Q3. The implementation round's deferred minors stand as `implement.md` recorded them.
+
+Filed as issues: none. F1-F7 are small and carry no number here; `/codeo:triage` collects non-blocking findings from this dossier once it is archived.
+
+**Routing.** No blocking finding. The change does what the acceptance criteria ask, and nothing reaches agy that the repository copy would strip.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-17 — Q1-Q2 raised (overlaps with #457 and #463 on docs/configuration.md) · cost: codeo 1.2.0 · 1m · opus-5-5 304k in + 662k cached / 3k out · time: model 0m27s · tools 0m21s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m48s · on linux-x86_64
 - 2026-12-17 — round 1: back to /codeo:implement (F1 blocking) · cost: codeo 1.2.0 · 20m · opus-5-5 115k in + 1.2M cached / 17k out · sonnet-5-5 45k in + 6M cached / 14k out · time: model 15m31s · tools 3m54s · network 0m27s · engineer 0m00s · idle 0m00s · wall 19m52s · on linux-x86_64
 - 2026-12-17 — round 2: back to /codeo:implement (F1 blocking) · cost: codeo 1.2.0 · 28m · opus-5-5 305k in + 2.4M cached / 24k out · sonnet-5-5 37k in + 2.2M cached / 6k out · time: model 13m08s · tools 15m10s · network 0m00s · engineer 0m00s · idle 0m00s · wall 28m18s · on linux-x86_64
 - 2026-12-17 — round 3: back to /codeo:implement (F1 blocking) · cost: codeo 1.2.0 · 16m · opus-5-5 394k in + 2.5M cached / 30k out · sonnet-5-5 31k in + 846k cached / 5k out · time: model 7m11s · tools 9m00s · network 0m01s · engineer 0m00s · idle 0m00s · wall 16m12s · on linux-x86_64
-- 2026-12-17 — round 4: paused on a question to the engineer (criterion 1 and repo-files.txt) · cost: codeo 1.2.0 · 33m · opus-5-5 459k in + 2.6M cached / 36k out · sonnet-5-5 34k in + 2.8M cached / 4k out · time: model 17m23s · tools 15m59s · network 0m00s · engineer 0m00s · idle 0m00s · wall 33m22s · on linux-x86_64
+- 2026-12-17 — round 4: clear, forward to /codeo:close (Q3 answered; F1-F7 non-blocking) · cost: codeo 1.2.0 · 40m · opus-5-5 459k in + 2.6M cached / 36k out · sonnet-5-5 40k in + 4.6M cached / 10k out · time: model 18m05s · tools 16m03s · network 0m04s · engineer 5m48s · idle 0m00s · wall 40m00s · on linux-x86_64
