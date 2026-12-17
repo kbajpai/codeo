@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Done. Q1-Q4 answered; the outcome is written and the `skill:*` leases are held. Next: `/codeo:implement`. Earlier: round 1, after Q1-Q3 were answered and the plan was approved to save (the engineer said to commit and push). Q4, an overlap with #455 on `docs/configuration.md`, is open, so no outcome is written and the plan is saved at `docs/plans/2026-12-17-clock-chat-comment-settings-463.md` awaiting it. The `skill:init`, `skill:plan`, `skill:implement`, `skill:qc` and `skill:close` leases are held. Earlier: the issue, `scripts/clock.sh`, `lib/clock.jq`, `docs/clock.md`, `docs/configuration.md`, `lib/config-keys.tsv`, the five workflow skills' clock steps and both clock tests are read. The issue settles the three keys, their values and defaults, the shape of the compact step table and the columns of the per-model table. Three things it leaves open change what gets built: Q1-Q3. Nothing is drafted until they are answered.
+Round 2, after the send-back from `qc.md` round 1 (F1: `docs/skills.md` is stale and was not in the footprint). The amended footprint is under `## Notes`. Q5, an overlap with #457 on `docs/skills.md`, is open; no round 2 outcome is written until it is answered. Round 1 (Q1-Q4 answered, plan built) stands as written.
 
 ## Questions
 
@@ -55,6 +55,17 @@ Option A — add models: [{model, input, cached, output, total}] (Claude models 
 **Answer:**
 A — proceed and coordinate
 
+### Q5 — #457 also has `docs/skills.md` in its footprint: proceed and coordinate, sequence after it, or re-scope?
+
+**Why it matters:** `/codeo:qc` round 1 sent this change back because `docs/skills.md` (lines 83, 121, 158, 193, 231) still says every step prints its time and token tables and that close always posts the workflow total; the fix needs that page in this footprint. `overlap.sh` now reports `#457` with `glob:docs/skills.md`. #457 (branch `feat/457-add-codeo-gate-local-serialized`, assignee kbajpai) is at `plan` (working) and has changed only its own plan file so far. This round rewords one clause in each of five "Writes" bullets; #457 adds a gate command, so its edits to the page are most likely elsewhere, but its lines are not written yet.
+
+**Options:**
+- **A — proceed and coordinate (recommended).** Reword only the clock clause inside those five bullets, touching nothing else on the page. If #457 edits the same bullets, the second to merge resolves a one-sentence conflict.
+- **B — sequence after #457.** No conflict, but #457 is still planning; this change would wait on it with QC already passed on the code.
+- **C — re-scope.** Leave `docs/skills.md` out and file a follow-up issue. The page stays untrue under the default settings after the merge, and QC's blocking finding F1 stands, so the engineer would have to accept that at the next QC round.
+
+**Answer:**
+
 ## Notes
 
 - 2026-12-17 — Q4 was answered by the engineer in the conversation ("A — proceed and coordinate then /codeo:plan") and transcribed under its **Answer:**.
@@ -96,3 +107,4 @@ sequenced:  beside #455 — docs/configuration.md; the clock.* rows go after the
 - 2026-12-17 — Q1-Q3 raised · cost: codeo 1.2.0 · 3m · fable-5-2 139k in + 1.4M cached / 13k out · time: model 2m28s · tools 0m12s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m40s · on linux-x86_64
 - 2026-12-17 — plan saved to docs/plans/2026-12-17-clock-chat-comment-settings-463.md; Q4 raised (overlap with #455) · cost: codeo 1.2.0 · 13m · fable-5-2 143k in + 1.9M cached / 15k out · haiku-5-5 139k in + 178k cached / 733 out · sonnet-5-5 185k in + 1.9M cached / 30k out · time: model 6m32s · tools 0m31s · network 0m10s · engineer 5m27s · idle 0m00s · wall 12m40s · on linux-x86_64
 - 2026-12-17 — planned: docs/plans/2026-12-17-clock-chat-comment-settings-463.md · cost: codeo 1.2.0 · 0m · sonnet-5-5 1k in + 624k cached / 3k out · time: model 0m16s · tools 0m00s · network 0m09s · engineer 0m00s · idle 0m00s · wall 0m25s · on linux-x86_64
+- 2026-12-17 — Q5-Q5 raised (round 2; overlap with #457 on docs/skills.md) · cost: codeo 1.2.0 · 1m · fable-5-2 203k in + 888k cached / 4k out · time: model 0m44s · tools 0m20s · network 0m12s · engineer 0m00s · idle 0m00s · wall 1m16s · on linux-x86_64
