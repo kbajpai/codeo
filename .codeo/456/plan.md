@@ -8,11 +8,7 @@
 
 ## Where this stands
 
-Round 1. Exploration is done: every place codeo reaches GitHub is mapped (`install.sh` `cli_curl` and
-`remote_git`; the host command's `fetch_curl`, `upd_git`, `branches_for`; `codeo-container.sh`
-`remote_ref`, `record_of`, the `docker build` of a Git URL, `ensure_clone`; `plugins.sh`; the three
-`claude plugin marketplace add` sites; `scripts/doctor.sh:306`). Six things are open before a draft is
-worth writing, Q1-Q6 below. Nothing is drafted past them.
+Round 1 is done. Q1-Q6 are answered, the plan is approved by the engineer and written to `docs/plans/2026-12-17-private-repo-auth-456.md` (unstaged). Nothing is open; the next step is `/codeo:implement`.
 
 ## Questions
 
@@ -175,6 +171,30 @@ My calls, not asked, so they can be corrected at review:
 - Other workflows in flight, #455 and #457, show no changed paths and no footprint yet; the footprint
   check runs at the hand-off.
 
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-17-private-repo-auth-456.md`, unstaged, awaiting the engineer's commit |
+| Shape | an executable plan under `docs/plans/` (nine tasks, one PR); the decision record (Context / Decision / Options / Trade-offs / Consequences) is folded into the plan, with no separate reference doc |
+| Skills | `superpowers:brainstorming`, `superpowers:writing-plans`, `engineering:architecture`; `engineering:system-design` not needed (no new component) |
+
+**Decisions (Q1-Q6, all option (a)).**
+- Q1: with a token (`GH_TOKEN`, then `GITHUB_TOKEN`, then `gh auth token`) files come from the Contents API with the token on `curl -K -` stdin; no token keeps today's `raw.githubusercontent.com` argv byte-identical. Tokens are validated and rejected, not stripped.
+- Q2: an authenticated 404 on `SHA256SUMS` refuses (exit 1, nothing changed); the unauthenticated note stays.
+- Q3: host git gets a scoped `GIT_CONFIG_*` helper on the one process (empty first value, `credential.https://github.com.helper`; `gh` helper, or a `$GH_TOKEN` shell helper without `gh`); the container uses `gh auth setup-git`.
+- Q4: in-container clone through `GH_TOKEN="$gh_tok" docker exec -e GH_TOKEN` plus the helper variables.
+- Q5: image build tries Docker's export first and falls back to a host shallow sparse clone (not `git archive --remote`).
+- Q6: scope as named; `codeo-init.sh` and `lib/codename.sh` out; one PR.
+
+**Rejected:** try public first and retry on 404; `gh api` only; tolerating or probing the `SHA256SUMS` 404; `gh auth setup-git` on the host; signing in inside the container first; clone on the host and `docker cp`; BuildKit `--secret`; no fetch route for builds; splitting into two PRs.
+
+**Plan-level calls to check:** the three copies of one shell block pinned by `tests/gh-auth.test.sh`; the Docker-export-first order; `rm`'s in-container fetches forwarded too (Task 4); the sandbox route documented only; per-task proofs are `bash tests/run.sh <patterns>` because the `shell` suite has no `filter`.
+
+**Documentation pages the plan changes:** `docs/setting-up.md`, `docs/installing.md`, `docs/updating.md`, `docs/troubleshooting.md`, `.devcontainer/README.md`, `.sbx/README.md`, the `codeo` and `install.sh` help text and `codeo.1`, plus `changelog.d/456.md`. No wiki module.
+
+**Intake questions resolved:** none was open. **Overlap:** `overlap.sh` printed nothing (#455 and #457 are at init with no changed paths or footprint); no exclusive resource is named, so no lease was taken. **Issues filed:** none.
+
 ### Footprint
 
 ```
@@ -184,10 +204,7 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-17 — Q1-Q6 raised · cost: codeo 1.2.0 · 5m · fable-5-2 71k in + 543k cached / 4k out · sonnet-5-5 279k in + 2.8M cached / 39k out · time: model 5m03s · tools 0m09s · network 0m01s · engineer 0m00s · idle 0m00s · wall 5m13s · on linux-x86_64
+- 2026-12-17 — planned: docs/plans/2026-12-17-private-repo-auth-456.md · cost: codeo 1.2.0 · 26m · fable-5-2 71k in + 543k cached / 4k out · sonnet-5-5 341k in + 4.8M cached / 83k out · time: model 10m08s · tools 0m13s · network 0m08s · engineer 15m41s · idle 0m00s · wall 26m10s · on linux-x86_64
