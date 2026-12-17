@@ -632,7 +632,31 @@ t_update_raw_url_never_gets_the_token() {
     [[ "$cm_err" == *"downloads were not verified"* ]] || fail "no unverified note: $cm_err"
 }
 
+t_update_ls_remote_uses_scoped_helper() {
+    update_setup "$current"
+    GH_TOKEN=tok_secret123 cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    local line
+    line=$(grep '^ls-remote ' "$cm_dir/git-env" | head -1) || true
+    [[ -n "$line" ]] || fail "no ls-remote recorded: $(cat "$cm_dir/git-env")"
+    [[ "$line" == *'GH_TOKEN=tok_secret123'* ]] || fail "the token did not reach git: $line"
+    [[ "$line" == *'GIT_CONFIG_COUNT=2'* && "$line" == *'GIT_CONFIG_KEY_0=credential.https://github.com.helper'* && "$line" == *'GIT_CONFIG_VALUE_0= '* ]] || fail "no scoped helper reset: $line"
+    [[ "$line" == *'GIT_CONFIG_VALUE_1=!gh auth git-credential'* ]] || fail "no gh helper: $line"
+    grep -q '^timeout 20 git ls-remote \|^git ls-remote ' "$cm_dir/calls" || fail "ls-remote argv changed: $(cat "$cm_dir/calls")"
+    ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "the token leaked into calls, stdout or stderr"
+}
+
+t_git_paths_unchanged_without_a_token() {
+    update_setup "$current"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    grep -q '^ls-remote ' "$cm_dir/git-env" || fail "no ls-remote recorded"
+    ! grep -v 'GH_TOKEN=unset |$' "$cm_dir/git-env" | grep -q . || fail "a git call had a token or GIT_CONFIG_*: $(cat "$cm_dir/git-env")"
+}
+
 cases=(
+    t_update_ls_remote_uses_scoped_helper
+    t_git_paths_unchanged_without_a_token
     t_update_help_scopes_releases_to_codeos_own_repository
     t_update_hung_fetch_ends_within_the_timeout
     t_update_replaces_three

@@ -1862,7 +1862,49 @@ t_ensure_home_raw_url_never_gets_the_token() {
     [[ ! -e "$cm_dir/curl-stdin" ]] || fail "curl was given the config"
 }
 
+t_issue_branch_lookup_uses_scoped_helper() {
+    cm_setup "$current"
+    printf 'feat/a\n' >"$cm_dir/branches"
+    printf 'feat/a\n' >"$cm_dir/has"
+    GH_TOKEN=tok_secret123 cm_run issue 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    local sub line
+    for sub in 'clone --bare' ' fetch -q --prune origin'; do
+        line=$(grep -F -- "$sub" "$cm_dir/git-env" | head -1) || true
+        [[ -n "$line" ]] || fail "no '$sub' recorded: $(cat "$cm_dir/git-env")"
+        [[ "$line" == *'GH_TOKEN=tok_secret123'* && "$line" == *'GIT_CONFIG_COUNT=2'* && "$line" == *'GIT_CONFIG_KEY_1=credential.https://github.com.helper'* ]] || fail "'$sub' not under the scoped helper: $line"
+    done
+    ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "the token leaked"
+}
+
+t_rm_proof_fetch_forwards_the_token_by_name() {
+    cm_setup "$current"
+    rm_stubs
+    GH_TOKEN=tok_secret123 cm_run rm 5 --container
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    local n
+    n=$(grep -c '^docker exec -e GH_TOKEN -e GIT_CONFIG_KEY_0=credential.https://github.com.helper -e GIT_CONFIG_VALUE_0= .* git -C [^ ]* fetch ' "$cm_dir/calls") || true
+    [[ "$n" -eq 2 ]] || fail "want both proof fetches to forward the token, got $n: $(cat "$cm_dir/calls")"
+    grep -q '^docker exec -e GH_TOKEN .*-e GIT_CONFIG_COUNT=2 ' "$cm_dir/calls" || fail "no GIT_CONFIG_COUNT pair: $(cat "$cm_dir/calls")"
+    ! grep -E '^docker exec ' "$cm_dir/calls" | grep -v ' fetch ' | grep -q -- ' -e ' || fail "a non-fetch exec got the token"
+    ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "the token leaked into argv, stdout or stderr"
+    grep -q '^docker rm -f codeo-alice-5' "$cm_dir/calls" || fail "not removed"
+}
+
+t_rm_proof_fetch_unchanged_without_a_token() {
+    cm_setup "$current"
+    rm_stubs
+    cm_run rm 5 --container
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    grep -q '^docker exec codeo-alice-5 git -C [^ ]* fetch --prune origin$' "$cm_dir/calls" || fail "the fetch argv changed: $(cat "$cm_dir/calls")"
+    grep -q '^docker exec codeo-alice-5 git -C [^ ]* fetch origin +refs/pull/\*/head:refs/remotes/origin/pr/\*$' "$cm_dir/calls" || fail "the pr fetch argv changed: $(cat "$cm_dir/calls")"
+    ! grep -q '^docker exec -e' "$cm_dir/calls" || fail "-e without a token"
+}
+
 cases=(
+    t_issue_branch_lookup_uses_scoped_helper
+    t_rm_proof_fetch_forwards_the_token_by_name
+    t_rm_proof_fetch_unchanged_without_a_token
     t_shell_ignores_another_owners_legacy_named_container
     t_resolve_reads_no_label_when_the_listing_fails
     t_home_passes_the_clone_it_was_started_in

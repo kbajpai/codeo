@@ -80,6 +80,7 @@ STUB
 d=${0%/bin/*}
 echo "${0##*/} $*" >>"$d/calls"
 echo "ctx=${CODEO_CONTEXT-} img=${CODEO_SBX_IMAGE-} checkout=${CODEO_CHECKOUT-} sbx=${CODEO_SBX-}" >"$d/env"
+{ printf '%s | GH_TOKEN=%s |' "$*" "${GH_TOKEN-unset}"; for v in ${!GIT_CONFIG_*}; do printf ' %s=%s' "$v" "${!v}"; done; echo; } >>"$d/git-env"
 for a in "$@"; do
     case "$a" in
         clone) [[ ! -e "$d/clone_fail" ]] || { echo "fatal: unable to access '${CODEO_REPO_URL-}'" >&2; exit 1; }; [[ ! -e "$d/slow" ]] || sleep 0.3; mkdir -p "${@: -1}"; exit 0 ;;
@@ -299,6 +300,9 @@ case "$1" in
         esac ;;
     rmi) [[ ! -e "$d/rmi_fail" ]] || exit 1 ;;
     exec)
+        echo "GH_TOKEN=${GH_TOKEN-unset}" >>"$d/docker-env"
+        # a token forwarded to the exec comes as -e NAME[=VALUE] pairs before the container name
+        while [[ "$2" == -e ]]; do shift 2; done
         sub=$6
         [[ "$sub" != fetch || ! -e "$d/fetch_fail" ]] || exit 1
         [[ "$*" != *refs/pull/* || ! -e "$d/prfetch_fail" ]] || exit 1
@@ -366,7 +370,14 @@ update_setup() {
     cm_script="$cm_dir/inst/codeo"
     cm_cwd="$cm_dir/h"
     cm_repo=$(update_repo)
-    printf '#!/bin/bash\necho "git $*" >>"%s/calls"\nexec %s "$@"\n' "$cm_dir" "$(command -v git)" >"$cm_dir/bin/git"
+    # the wrapper also records each call's GH_TOKEN and GIT_CONFIG_* to git-env (the token value only there)
+    cat >"$cm_dir/bin/git" <<STUB
+#!/bin/bash
+d="$cm_dir"
+echo "git \$*" >>"\$d/calls"
+{ printf '%s | GH_TOKEN=%s |' "\$*" "\${GH_TOKEN-unset}"; for v in \${!GIT_CONFIG_*}; do printf ' %s=%s' "\$v" "\${!v}"; done; echo; } >>"\$d/git-env"
+exec $(command -v git) "\$@"
+STUB
     chmod +x "$cm_dir/bin/git"
     update_codeo_body >"$cm_dir/default_codeo"
     printf '#!/bin/bash\n# old container\n' >"$cm_home/codeo-container.sh"
