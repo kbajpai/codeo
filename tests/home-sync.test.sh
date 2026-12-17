@@ -190,6 +190,37 @@ case_default_and_invalid_bound() {
         assert_eq "bound for $v" "timeout 10 git -C $clone fetch -q origin main" "$(cat "$tlog")"
     done
 }
+case_bound_leading_zero_falls_back() {
+    new_case bound_leading_zero_falls_back
+    link_timeout timeout
+    local v want
+    for v in 08 010 0 5; do
+        want=10
+        [[ $v != 5 ]] || want=5
+        : >"$tlog"
+        PATH="$stubs:$PATH" TIMEOUT_STUB_LOG="$tlog" CODEO_HOME_SYNC_TIMEOUT=$v run_sync
+        assert_eq "bound for $v" "timeout $want git -C $clone fetch -q origin main" "$(cat "$tlog")"
+        assert_eq "status for $v" 0 "$status"
+    done
+}
+case_ff_merge_failure_is_one_notice() {
+    new_case ff_merge_failure_is_one_notice
+    # origin adds a file the clone already holds untracked: the fast-forward would overwrite it, so git refuses.
+    printf 'theirs\n' >"$pusher/new.txt"
+    git -C "$pusher" add new.txt
+    git -C "$pusher" commit -q -m "add new.txt"
+    git -C "$pusher" push -q origin main
+    printf 'mine\n' >"$clone/new.txt"
+    local before lines
+    before=$(head_of)
+    run_sync
+    lines=$(printf '%s\n' "$out" | wc -l | tr -d ' ')
+    assert_eq "one line" 1 "$lines"
+    assert_eq "notice shape" "home: not synced: " "${out:0:18}"
+    assert_eq status 0 "$status"
+    assert_eq head "$before" "$(head_of)"
+    assert_eq "untracked file untouched" "mine" "$(cat "$clone/new.txt")"
+}
 case_no_timeout_binary() {
     new_case no_timeout_binary
     push_commits 1
@@ -312,7 +343,7 @@ case_bounded_under_load() {
 
 cases=(
     ff_clean_behind already_current_is_silent dirty_tracked_is_skipped untracked_file_is_not_dirty
-    ahead_is_skipped diverged_is_skipped offline_unreachable_origin fetch_timeout default_and_invalid_bound
+    ahead_is_skipped diverged_is_skipped offline_unreachable_origin fetch_timeout default_and_invalid_bound bound_leading_zero_falls_back ff_merge_failure_is_one_notice
     no_timeout_binary gtimeout_fallback off_switch off_base_branch not_home_is_silent
     pin_moved_runs_plugins_in_container pin_unchanged_or_no_plugins_flag_or_host
     plugins_failure_is_one_notice usage_error bounded_under_load

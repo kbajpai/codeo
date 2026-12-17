@@ -1694,6 +1694,21 @@ env_forwarded_when_set() {
     if grep -q 'CODEO_HOME_SYNC' <(cm_calls); then fail "exec forwarded unset variables: $(cm_calls)"; fi
 }
 
+env_forwarded_to_the_sync_of_sync_and_open() {
+    local e='-e CODEO_HOME_SYNC=off -e CODEO_HOME_SYNC_TIMEOUT=3'
+    local want="exec $e -w /workspaces/codeo-home codeo-tester-home bash .devcontainer/scripts/home-sync.sh"
+    cm_setup envfwdsync
+    echo running >"$cm_dir/state"
+    CM_HOME_SYNC=off CM_HOME_SYNC_TIMEOUT=3 cm_run sync home
+    ((cm_rc == 0)) || fail "sync home exited $cm_rc: $cm_err"
+    grep -qx "$want" <(cm_calls) || fail "sync home exec: $(cm_calls)"
+    : >"$cm_dir/calls"
+    cm_code
+    CM_HOME_SYNC=off CM_HOME_SYNC_TIMEOUT=3 cm_run open home
+    ((cm_rc == 0)) || fail "open home exited $cm_rc: $cm_err"
+    grep -qx "$want" <(cm_calls) || fail "open home sync exec: $(cm_calls)"
+}
+
 clone_without_script_notice() {
     local notice='home: not synced: this clone has no .devcontainer/scripts/home-sync.sh; run git pull in it once'
     cm_setup noscript
@@ -1838,6 +1853,7 @@ cases=(
     sync_home_verb
     issue_does_not_sync
     env_forwarded_when_set
+    env_forwarded_to_the_sync_of_sync_and_open
     clone_without_script_notice
     sync_failure_is_not_fatal
 )

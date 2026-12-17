@@ -76,7 +76,8 @@ main() {
         exit 0
     fi
     local secs=${CODEO_HOME_SYNC_TIMEOUT:-10}
-    [[ $secs =~ ^[0-9]+$ ]] && ((secs > 0)) || secs=10
+    # A plain positive integer without a leading zero (so 08 is not read as octal); anything else is 10.
+    [[ $secs =~ ^[1-9][0-9]{0,5}$ ]] || secs=10
 
     local rc=0
     GIT_TERMINAL_PROMPT=0 "$tmo" "$secs" git -C "$root" fetch -q origin "$base" </dev/null >/dev/null 2>&1 || rc=$?
@@ -108,6 +109,9 @@ main() {
     local old new pin_before pin_after
     pin_before=$(pin_of "$root")
     old=$(git -C "$root" rev-parse --short=7 HEAD)
+    # The history is already known to be a strict fast-forward here, so a failure is not a divergence: the
+    # realistic cause is an untracked file that the incoming commits would overwrite, which git refuses to
+    # clobber. The reasons are a fixed list, so this reuses the divergence line rather than adding one.
     if ! git -C "$root" merge -q --ff-only "origin/$base" >/dev/null 2>&1; then
         echo "home: not synced: diverged from origin/$base"
         exit 0
