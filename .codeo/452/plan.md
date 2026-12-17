@@ -21,6 +21,7 @@ Round 1. The code, the pages, the tests and the #402 findings are read, and each
 - No preference, you pick.
 
 **Answer:**
+Refuse the whole run (recommended). Also harden detection to anchor ^upd_codename=codeo$ and require raw.githubusercontent.com/kbajpai/codeo/ in both cases so a fork with codename codeo isn't treated as ours.
 
 ### Q2 — How does someone replace that command on purpose?
 
@@ -32,6 +33,7 @@ Round 1. The code, the pages, the tests and the #402 findings are read, and each
 - Another name for the flag: write it in the answer.
 
 **Answer:**
+A flag, --replace-command (recommended).
 
 ### Q3 — `--scope project` on a host without `claude` (H3): refuse, or say it was not used?
 
@@ -41,6 +43,7 @@ Round 1. The code, the pages, the tests and the #402 findings are read, and each
 - *Note:* the run goes on and the skip line ends `; --scope project was not used`.
 
 **Answer:**
+Refuse (recommended).
 
 ### Q4 — A plain `--version` older than v1.0.12 (G5): explain the refusal, or install that release's plugins?
 
@@ -50,6 +53,7 @@ Round 1. The code, the pages, the tests and the #402 findings are read, and each
 - *Skip the host command with a note and install the plugins,* as a plain run did before #402. `--cli-only` still refuses.
 
 **Answer:**
+Explain and refuse (recommended).
 
 ### Q5 — Which transcripts move off `v1.0.14` (H5, J2)?
 
@@ -59,8 +63,11 @@ Round 1. The code, the pages, the tests and the #402 findings are read, and each
 - *Every transcript,* README included, moves to `v1.2.0`/`v1.3.0`: one release per page, at the cost of about 300 fixture lines in `tests/install.test.sh` and every README block.
 
 **Answer:**
+Only the transcripts and sentences that show the host command move to v1.3.0 (recommended).
 
 ## Notes
+
+- 2026-12-17 — Q1-Q5 answered by the engineer in the conversation, in the words above; copied here verbatim by the planning session so the file is the record.
 
 **Each item against `main` at `6d7dad7`.**
 
