@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 answers qc.md round 1 (F1-F5 fixed, `0462655` and `47834c2`); the build passes. Nothing is open. Next: `/codeo:qc`.
+Round 3 answers qc.md round 2 (F1-F6 fixed, `fa14494`); the build passes. Nothing is open. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -52,7 +52,26 @@ Each finding was checked against the code before work began; all five held, none
 
 **Deviations from the plan:** none. No documentation page beyond `docs/review-engine.md` changed; `changelog.d/455.md` stays true. No shared environment. A submodule path (a gitlink) cannot be read with `git show`, so it is left out of the diff: fail closed, as intended.
 
+### Round 3 — 2026-12-17
+
+(send-back from qc.md round 2)
+
+Each finding was checked against the code before work began; all six held, none went to a question. The base branch was already merged (`sync-main: the branch already contains origin/main`) and `overlap.sh 455` printed nothing.
+
+**Fixed** (`fa14494`):
+- **F1 (blocking), F4.** `stage_pr` passes `--submodule=short` and reads each changed path's mode with `git ls-tree` at the merge-base and at `HEAD`: an absent side is skipped, and any mode but `100644` or `100755` (a submodule, a symbolic link, a directory) or an `ls-tree` or `git show` failure drops the path from all three outputs, as the repository copy holds only regular files. A symlink's target text and a submodule's contents no longer reach the diff, whatever `diff.submodule` says.
+- **F2.** The empty-diff note reads `no reviewable changes between <base> and HEAD` and the JSON summary `No reviewable changes between <base> and HEAD; agy was not called.`, so a branch whose every change is left out is described truthfully; the usage comment, the docs paragraph and the diagram node match.
+- **F3.** The docs say an unresolved base is reported first (exit 1), before the extra inputs are checked.
+- **F5.** `diffstat.txt` is written with `--no-renames`, so a rename lists both full paths; the docs say paths show in full up to 900 characters.
+- **F6.** The scratch-directory and manifest sections of `docs/review-engine.md` name `map` and `pr` as forcing the repository copy.
+- Tests in `tests/review-pr.test.sh`: `pr_diff_leaves_out_a_changed_submodule` (a real submodule bumped with `diff.submodule=diff`, with a premise check that plain `git diff` prints the secret), `pr_diff_leaves_out_a_symlink`, `pr_diff_handles_odd_path_names`, `pr_diffstat_shows_a_rename_in_full`, `pr_bad_base_is_reported_before_the_extra_inputs`, and the empty-diff assertions for the new wording. The submodule, symlink, rename and wording tests failed before the fix.
+
+**Build:** the `shell` suite's `build` is `true`; exit 0. `tools/shellcheck.sh` exit 0. `review-pr`, `review-docs` and `review-wiki` pass; `review.test.sh` fails only the baseline case `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed` (exit 127, as on the base commit). The full suite is `/codeo:qc`'s.
+
+**Deviations from the plan:** none. `docs/plans/` still holds the plan's earlier empty-diff wording, which this skill does not edit. No other page changed; no shared environment.
+
 ## Log
 
 - 2026-12-17 — implemented: docs/plans/2026-12-17-agy-pr-review-point-455.md, 6 tasks · cost: codeo 1.2.0 · 61m · sonnet-5-5 902k in + 19.7M cached / 120k out · time: model 58m17s · tools 2m12s · network 0m03s · engineer 0m19s · idle 0m00s · wall 60m51s · on linux-x86_64
 - 2026-12-17 — round 2: qc round 1 findings F1-F5 fixed · cost: codeo 1.2.0 · 9m · sonnet-5-5 252k in + 2.8M cached / 18k out · time: model 6m42s · tools 1m59s · network 0m01s · engineer 0m00s · idle 0m00s · wall 8m42s · on linux-x86_64
+- 2026-12-17 — round 3: qc round 2 findings F1-F6 fixed · cost: codeo 1.2.0 · 9m · sonnet-5-5 97k in + 2.4M cached / 18k out · time: model 7m34s · tools 1m51s · network 0m00s · engineer 0m00s · idle 0m00s · wall 9m25s · on linux-x86_64
