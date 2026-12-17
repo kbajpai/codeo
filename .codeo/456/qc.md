@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 is checked (build, full suite, shellcheck, `containers.sh --check`, independent review); the findings are under `## Notes` → *Round 2 evidence*. Q3 is open because the severity of finding R2-2 turns on intent, so no verdict is written for round 2 yet. Re-run `/codeo:qc` after answering Q3. Round 1 stays closed as written under `## Outcome`.
+Round 2 is closed with the verdict back to `/codeo:implement` (see `## Outcome`). Q1, Q2 and Q3 are answered. `/codeo:implement` carries R2-1 and Q3's opt-out, and may take R2-4, R2-5 and R2-6 while those files are open; no `/codeo:plan` round is needed. After it, `/codeo:qc` runs round 3 from step 0.
 
 ## Questions
 
@@ -74,7 +74,7 @@ Recommend (a). It goes back to `/codeo:plan` only if the engineer wants the plan
 
 Recommend (b): it keeps the strict default you chose and gives a way out that does not log `gh` out.
 
-**Answer:**
+**Answer:** (b) — keep the strict authenticated SHA256SUMS refusal by default and add an env-var opt-out (`CODEO_NO_GH_AUTH=1`, matching `CODEO_NO_MAN_PAGE=1`) handled at the top of `gh_token_load` so it ignores `GH_TOKEN`, `GITHUB_TOKEN`, and `gh auth token`. Keep it as an environment variable only (no `.codeo/config.json` key, so no changes to `lib/config-keys.tsv`, `lib/env.sh`, or `docs/configuration.md`), and document it in the existing #456 docs (`docs/installing.md`, `docs/updating.md`, `docs/troubleshooting.md`, `codeo.1`) and the authenticated `SHA256SUMS` 404 message. Carry Q3 straight into `/codeo:implement` alongside R2-1 (no `/codeo:plan` round needed); `/codeo:implement` may clean up R2-4 and R2-5 while those files are open. Close Round 2 with the verdict.
 
 ## Notes
 
@@ -112,7 +112,7 @@ Recommend (b): it keeps the strict default you chose and gives a way out that do
 - Round 1's blocking findings are fixed: F1, F2, F3 by `b77fa90`, F4 by `b77fa90` and `b724881`.
 - Findings:
   - **R2-1 — blocking, `/codeo:implement`'s.** `upd_fetch_sums` (template `codeo`, `401 | 403)` arm, ~line 2681) treats a rejected token followed by ANY failed public retry (a 5xx, a timeout, a network error) as "no SHA256SUMS" in branch mode and goes on unverified and silent, because `fetch_src_auth` keeps the first status (401/403) whenever the retry is not a 200 (the check `[[ $rrc -eq 0 && "${rcode:-200}" == 200 ]]`) and the `$( )` hides the retry's own status. The controller's round-2 ruling covered only a public 404; without a token the same timeout or 5xx is refused. Scenario: an adopted public project that publishes `SHA256SUMS` on its base branch, a stale exported token, a transient 5xx on the public SHA256SUMS request, then public file downloads that succeed: files installed unchecked. Fix: keep the retry's own status outside the `$( )` (a variable or file) and go on without sums only when it was 404; otherwise refuse with the hint; add a test for a public 5xx and for a timeout.
-  - **R2-2 — pending Q3.** An authenticated 404 on `SHA256SUMS` refuses for every `gh`-signed-in user on releases before `v1.1.0` (`install.sh` `cli_fetch_sums` `2)` arm; template `upd_fetch_sums` `404)` arm).
+  - **R2-2 — blocking, `/codeo:implement`'s (Q3 answered (b)).** An authenticated 404 on `SHA256SUMS` refuses for every `gh`-signed-in user on releases before `v1.1.0` (`install.sh` `cli_fetch_sums` `2)` arm; template `upd_fetch_sums` `404)` arm).
   - R2-3 — non-blocking, `/codeo:plan`'s (plan Q4's design, engineer-approved): `proof_fetch` (template `codeo` ~2103) and `ensure_clone` (`codeo-container.sh` ~893) place the host's `GH_TOKEN` in the environment of a `docker exec` git process inside a long-lived container whose repository and global git config the agent running there can change (`http.proxy`, `http.sslVerify` are not reset by the `GIT_CONFIG_*` override); the token never reaches argv or image layers as required. For `/codeo:triage`: try the container's own credentials first and add `http.proxy=`/`http.sslVerify=true` overrides, or document that the host token is handed to the container.
   - R2-4 — non-blocking, `/codeo:implement`'s, documentation that says something untrue: `.devcontainer/README.md` (~line 125) says a token GitHub rejects is skipped for that file and the public URL is tried once, with a hint — true for `codeo update`, not for the image build (`record_of`/`fetch_context_git` do no per-file retry and give no hint); `docs/installing.md`, `docs/setting-up.md`, `docs/troubleshooting.md` and `codeo.1` say a value "with a space, a quote or a newline in it is ignored", but leading and trailing whitespace including a newline is trimmed and the value used.
   - R2-5 — non-blocking, `/codeo:implement`'s: with `CODEO_RAW_URL` set and no token, `ensure_home` and `ensure_tracker` request the URL through `src_url`, which strips trailing slashes where the old `raw_base` did not (so the no-token argv changes for a `CODEO_RAW_URL` ending in `/`), and `ensure_home`'s failure message still prints the unstripped `$base/$f`; `upd_fetch_opt` after a rejected token plus a public 404 returns 1 instead of 2 (skip), which becomes reachable only if R2-2 is fixed (a public repository with a stale token fails where the no-token path skips an absent optional file); `install.sh` `resolve_release` dies with "cannot read the releases: check the network" for a rejected token, with no hint (`cli_why` gives it for file fetches only).
@@ -144,9 +144,42 @@ Send back to `/codeo:implement`: add `--hostname github.com` to all three copies
 **Verdict: back to `/codeo:implement`.**
 
 
+### Round 2 — 2026-12-17
+
+Graded base: 58da6c36877cdaa11c7dc2f5158a8fe1a25a67e3
+Behind: merged 1 commit(s) from origin/main before grading
+
+The sync merged #455's `review.sh` work (`58da6c3`), which touches no file of this branch; a second sync when the round was closed printed `sync-main: the branch already contains origin/main`, and `git merge-base HEAD origin/main` is unchanged. Q3 was answered (b) after the pass ran, and the round is closed on that answer; the build, the suite and the review ran on this same tree (HEAD `1e47dfc`, unchanged since), so nothing was re-run. Commands and output are under `## Notes` → *Round 2 evidence*: `scope.sh` printed `suite.shell=true`; the `shell` suite's `build` is `true` (exit 0); `bash tests/run.sh` exit 1 (`failed: review.test.sh` only, the same case fails identically on `origin/main`); `bash tools/shellcheck.sh` exit 0; `bash scripts/containers.sh --check` exit 0. The independent review was Claude's alone (opus, no agy cue), unlabelled.
+
+| # | Acceptance criterion | Settled by | Verdict |
+|---|---|---|---|
+| 1 | `install.sh` (default, `--cli-only`, `--plugin-only`) succeeds against a private repository and verifies `SHA256SUMS` without leaking tokens | `tests/install.test.sh` and `tests/gh-auth.test.sh` private-repository cases (passed in the full run); reviewer found no leak to argv, stdout, stderr or logs | met — with R2-2: a `gh`-signed-in user is refused for a release that publishes no `SHA256SUMS` (Q3: opt-out to come) |
+| 2 | `codeo update` and `ensure_home` fetch `codeo`, `codeo.1` and `SHA256SUMS` from a private repository when authenticated, while preserving the public unauthenticated fallback | `tests/codeo-command-update.test.sh`, `tests/codeo-command.test.sh` private-repository and rejected-token cases | not met — R2-1: in branch mode a rejected token followed by a failed public retry (5xx, timeout) goes on unverified and silent; R2-2: no way to reach the public path for a `gh`-signed-in user on releases before `v1.1.0` |
+| 3 | Container builds and in-container clones (`codeo home`, `codeo issue`) succeed for a private repository without writing credentials into image layers, build args or container labels | `tests/host-launch.test.sh` private-clone and build cases; reviewer read `record_of`, `fetch_context_git`, `ensure_clone` and found no token in build args, secrets, labels or `docker run` | met — with R2-3 (host token handed to a long-lived container) and R2-6 (the by-name forwarding test cannot fail on its point) |
+| 4 | `.devcontainer/scripts/plugins.sh` and `install.sh` configure git auth cleanly before installing from a private marketplace | `tests/devcontainer.test.sh` `plugins_*`, `tests/install.test.sh` | met |
+| 5 | `docs/setting-up.md`, `docs/installing.md`, `docs/updating.md`, `.devcontainer/README.md` reflect private-repository support | the diff of those pages (no issue numbers, "now" or "no longer" in the added lines), `tests/install.test.sh` `t_docs_describe_private_repositories` | met — with untrue statements recorded as R2-4 |
+| 6 | `bash tests/run.sh`, `tools/shellcheck.sh`, `bash scripts/containers.sh --check` pass | the three commands under Round 2 evidence | not met as written — `tests/run.sh` exits 1 on `review.test.sh` `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed`, which fails identically on `origin/main` (`58da6c3`) and is not this change's; `pipefail-safe.test.sh` and `system-path.test.sh` now pass; shellcheck and the containers check exit 0 |
+
+**Findings.** Round 1's F1, F2 and F3 (blocking in round 1) — fixed by `b77fa90`; F4 (blocking in round 1) — fixed by `b77fa90` and `b724881`; F6-F8 — taken in round 2.
+
+- R2-1 (blocking, `/codeo:implement`'s): in branch mode `upd_fetch_sums` skips `SHA256SUMS` silently after a rejected token whenever the public retry fails for any reason but a 404. Keep the retry's own status outside the `$( )` and go on without sums only when it was 404, otherwise refuse with the token hint; add tests for a public 5xx and a timeout.
+- R2-2 (blocking, `/codeo:implement`'s, from Q3 answer (b)): a `gh`-signed-in user is refused on every release before `v1.1.0` (`install.sh` `cli_fetch_sums` `2)` arm; template `upd_fetch_sums` `404)` arm). Add `CODEO_NO_GH_AUTH=1`, handled at the top of `gh_token_load` in the shared block so it ignores `GH_TOKEN`, `GITHUB_TOKEN` and `gh auth token`, as an environment variable only; document it in `docs/installing.md`, `docs/updating.md`, `docs/troubleshooting.md` and `codeo.1`, and name it in the authenticated 404 message of both scripts; keep all three block copies identical, re-stamp and re-render, and test it (no token read, no `gh` call, byte-identical no-token argv, a pre-`v1.1.0` install proceeds with the note). Not `lib/config-keys.tsv`, `lib/env.sh` or `docs/configuration.md`. `tests/env-allow.tsv` holds one row per `CODEO_*` variable the code reads and the documentation does not name; `tests/env-docs.test.sh` fails a row for a variable that is documented, so which one applies is for `/codeo:implement` to settle.
+- R2-3 (non-blocking, `/codeo:plan`'s design, for `/codeo:triage`): the host token reaches a long-lived container's `docker exec` git process.
+- R2-4 (non-blocking, `/codeo:implement`'s, taken in this round at the engineer's word): the `.devcontainer/README.md` image-build sentence and the "space, quote or newline is ignored" statements in `docs/installing.md`, `docs/setting-up.md`, `docs/troubleshooting.md` and `codeo.1`.
+- R2-5 (non-blocking, `/codeo:implement`'s, taken in this round at the engineer's word): `src_url` trailing-slash argv change and `ensure_home`'s unstripped URL in its failure message; `upd_fetch_opt` returning 1 for a public 404 after a rejected token (reachable once R2-2 is fixed); `resolve_release` with no token hint.
+- R2-6 (non-blocking, `/codeo:implement`'s): the two tests that cannot fail on their point; may be taken with R2-1's tests.
+- R2-7 (non-blocking, `/codeo:plan`'s, for `/codeo:triage`): git older than 2.31 ignores `GIT_CONFIG_COUNT`; no page names the floor.
+- F9 (round 1, non-blocking, `/codeo:plan`'s): `docs/container-templates.md`, `tests/cmd-mode.test.sh` and `tests/codeo-command-update-2.test.sh` changed outside the plan footprint; `plan.md` has no `### Round 2`, so it is not blocking by rule.
+- Out of scope, unfiled (candidate `/codeo:issue`): `codeo-serve.sh` still makes unauthenticated `ls-remote`/`fetch` calls, and `scripts/codeo-init.sh:112` carries a stale "without credentials" note. No issue was filed in this pass.
+
+Send back to `/codeo:implement`: R2-1 and R2-2 (Q3's opt-out), with R2-4, R2-5 and R2-6 while those files are open. No `/codeo:plan` round is needed (the engineer's Q3 answer). Then `/codeo:qc` runs round 3 from step 0.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-17 — Q1 raised (overlap with #457) · cost: codeo 1.2.0 · 1m · opus-5-5 160k in + 726k cached / 3k out · time: model 0m27s · tools 0m15s · network 0m01s · engineer 0m00s · idle 0m00s · wall 0m43s · on linux-x86_64
 - 2026-12-17 — round 1 checked, Q2 raised (findings F1-F9 in Notes) · cost: codeo 1.2.0 · 33m · opus-5-5 333k in + 5M cached / 42k out · sonnet-5-5 190k in + 3.3M cached / 12k out · time: model 2m07s · tools 27m43s · network 0m11s · engineer 3m11s · idle 0m00s · wall 33m12s · on linux-x86_64
 - 2026-12-17 — Q2 answered, round 1 closed: back to /codeo:implement · cost: codeo 1.2.0 · 42m · opus-5-5 333k in + 5M cached / 42k out · sonnet-5-5 194k in + 4.4M cached / 19k out · time: model 2m49s · tools 27m46s · network 0m13s · engineer 11m06s · idle 0m00s · wall 41m54s · on linux-x86_64
 - 2026-12-17 — round 2 checked, Q3 raised (R2-1..R2-7 in Notes) · cost: codeo 1.2.0 · 15m · opus-5-5 473k in + 3.8M cached / 42k out · sonnet-5-5 37k in + 2.1M cached / 8k out · time: model 7m30s · tools 7m06s · network 0m01s · engineer 0m00s · idle 0m00s · wall 14m37s · on linux-x86_64
+- 2026-12-17 — Q3 answered, round 2 closed: back to /codeo:implement · cost: codeo 1.2.0 · 20m · opus-5-5 473k in + 3.8M cached / 42k out · sonnet-5-5 186k in + 3.9M cached / 18k out · time: model 8m40s · tools 7m06s · network 0m14s · engineer 4m00s · idle 0m00s · wall 20m00s · on linux-x86_64
