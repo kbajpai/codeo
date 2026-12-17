@@ -12,7 +12,7 @@ script="$repo/.devcontainer/codeo"
 # shellcheck source=fixtures/help-harness.sh
 source "$repo/tests/fixtures/help-harness.sh"
 
-commands="home issue shell open list rm go done default update serve completion help"
+commands="home issue shell open list rm go done default update serve gate completion help"
 seven=$'NAME\nSYNOPSIS\nDESCRIPTION\nOPTIONS\nEXIT STATUS\nENVIRONMENT\nEXAMPLES'
 case_name=""
 
@@ -127,12 +127,12 @@ page_section() {
     awk -v h="$2" '$0 == h { on = 1; next } /^[A-Z][A-Z ]*$/ { on = 0 } on && NF' <<<"$1"
 }
 
-tencommands="home issue shell open list rm go done default update serve completion"
+hostcommands="home issue shell open list rm go done default update serve gate completion"
 
 case_every_command_three_ways() {
     h_setup
     local c f first n
-    for c in $tencommands help; do
+    for c in $hostcommands help; do
         first=""
         for f in "$c --help" "$c -h" "help $c"; do
             # shellcheck disable=SC2086
@@ -190,7 +190,7 @@ case_messaged_usage_keeps_its_message_last() {
 case_exit_status_names_0_and_2() {
     h_setup
     local c s
-    for c in $tencommands; do
+    for c in $hostcommands; do
         h_run "$script" "$c" --help
         s=$(page_section "$h_out" "EXIT STATUS")
         grep -q '^  0' <<<"$s" || fail "$c: EXIT STATUS has no line for 0"
@@ -201,7 +201,7 @@ case_exit_status_names_0_and_2() {
 case_examples_are_accepted() {
     h_setup
     local c line ex
-    for c in $tencommands; do
+    for c in $hostcommands; do
         h_run "$script" "$c" --help
         ex=$(page_section "$h_out" EXAMPLES)
         [[ -n "$ex" ]] || fail "$c: no EXAMPLES"
@@ -219,7 +219,7 @@ case_every_variable_is_in_some_page() {
     h_setup
     local c want env_section got
     local all="CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_CONTEXT CODEO_SBX CODEO_SBX_IMAGE CODEO_HOME_CLONE"
-    for c in $tencommands; do
+    for c in $hostcommands; do
         # What the command can read: its own reads plus those of the scripts it runs, from the code of each command.
         case "$c" in
             home) want="CODEO_OWNER CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_CONTEXT" ;;
@@ -232,6 +232,7 @@ case_every_variable_is_in_some_page() {
             default) want="CODEO_HOME" ;;
             update) want="CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL" ;;
             serve) want="CODEO_HOME CODEO_RAW_URL CODEO_SERVE_HOME CODEO_SERVE_PORT" ;;
+            gate) want="CODEO_ROOT CODEO_GATE_MAC_HOST" ;;
             completion) want="" ;;
         esac
         h_run "$script" "$c" --help
