@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Done. Round 1 built; the outcome is written; next: `/codeo:qc`. Earlier: resumed after Q1 (A). The branch already contained `origin/main`, the plan (`docs/plans/2026-12-17-clock-chat-comment-settings-463.md`) is committed, and nothing has been dispatched. `overlap.sh` found a new overlap with #457, raised as Q1; no task starts until it is answered.
+Done. Round 2 built after the send-back from `qc.md` round 1; the outcome is written; next: `/codeo:qc`. Round 1 stands as written.
 
 ## Questions
 
@@ -54,7 +54,30 @@ Built from `docs/plans/2026-12-17-clock-chat-comment-settings-463.md` by `superp
 **Coordination.** #455 and #457 are both at an earlier step; their edits to `docs/configuration.md`, `lib/config-keys.tsv`, `lib/env.sh` and `tests/readme.test.sh` are line insertions beside these, so the second to merge keeps both sets.
 
 
+### Round 2
+2026-12-17
+(send-back from qc.md round 1)
+
+Built from the plan's "Round 2" section (Tasks 8-11) by `superpowers:subagent-driven-development` on the subagent model (sonnet), one implementer and one reviewer per task, a final review of the round and one fix. Commits `a099da8`..`68d7c95`. The branch already contained `origin/main` (no `also changed on main` lines); `overlap.sh` and `overlap.sh --outside` printed nothing.
+
+**Findings answered.**
+- F1 (blocking): `docs/skills.md` — the clock clause in the five Writes bullets now says the compact table is printed only when `clock.chat` is `step`, and close prints the summary unless `clock.chat` is `off` and posts unless `clock.comment` is `off` (`a099da8`; edited beside #457, only those clauses).
+- F2-F5 (`1fb7d06`): the benchmark recipe in `docs/benchmark-issue.md` and `docs/clock.md` says close posts only while `clock.comment` is `summary` (or post `--comment --force` by hand); `docs/first-workflow.md` says "unless `clock.chat` is `off`"; the `clock.comment` row of `docs/configuration.md` names its error; the five skills' question-stop sentences print the compact table only when `clock.chat` is `step`.
+- F6 (`5396c99`): `clock.sh table` prints no token header for an empty token list.
+- Found by the final review of this round: `docs/handoff.md` close bullet gained "unless `clock.chat` is `off`" (`68d7c95`); a test pin was made pipefail-safe (`3ea731d`).
+
+**Documentation changed:** `docs/skills.md`, `docs/benchmark-issue.md`, `docs/clock.md`, `docs/first-workflow.md`, `docs/configuration.md`, `docs/handoff.md`.
+
+**Build:** the `shell` suite's `build` is `true`, exit 0. For information, not grading: `bash tests/run.sh` has one failing file, `review.test.sh` (`run_repo_context_fails_closed_when_a_header_file_cannot_be_removed`, exit 127 for 15), which fails the same way on a clean `origin/main`; the run's other failure, `pipefail-safe.test.sh` on a `grep | grep -q` pin of Task 9, was fixed in `3ea731d` and that file and `clock-skills` pass. `bash tools/shellcheck.sh` exits 0. The full suite was not re-run after `3ea731d` and `68d7c95`, which change only `tests/clock-skills.test.sh` and one line of `docs/handoff.md`.
+
+**Deviations and plan gaps.**
+- Plan gap (implement-08), not fixed: `docs/skills-inventory.md:212` ([close-20]) says the workflow total is posted "at each of its three ends" with no `clock.comment: off` qualifier. The page is outside the plan's footprint, and after a plan round 2 an edit outside it fails `qc-verdict`, so it was left. It wants a plan round that adds the page.
+- The scoped re-review of the one-line `docs/handoff.md` fix was skipped (ruling): it has its own pin and the line was read in the diff.
+- Task 9's implementer wrote the skill edits before the new pins, so those pins were not seen failing; the task review checked each pin against the old text and found it would fail on a revert.
+- Parked minors, none blocking: the close bullet's clock clause in `docs/skills.md` drops "not written to a file"; the qc and close question-stop gates are pinned by presence in the five-skill loop rather than by exact sentence; the negative pin catches two old wordings only.
+
 ## Log
 
 - 2026-12-17 — Q1-Q1 raised (overlap with #457) · cost: codeo 1.2.0 · 0m · sonnet-5-5 17k in + 439k cached / 711 out · time: model 0m14s · tools 0m08s · network 0m06s · engineer 0m00s · idle 0m00s · wall 0m28s · on linux-x86_64
 - 2026-12-17 — built: 6 tasks, final review and one fix wave (38987ab..6927768) · cost: codeo 1.2.0 · 101m · sonnet-5-5 1.2M in + 31.1M cached / 139k out · time: model 83m20s · tools 15m09s · network 0m14s · engineer 1m47s · idle 0m00s · wall 100m30s · on linux-x86_64
+- 2026-12-17 — round 2 built: Tasks 8-11, final review and one fix (a099da8..68d7c95) · cost: codeo 1.2.0 · 30m · sonnet-5-5 403k in + 12.7M cached / 44k out · time: model 21m33s · tools 0m25s · network 0m06s · engineer 8m19s · idle 0m00s · wall 30m23s · on linux-x86_64
