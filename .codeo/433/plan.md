@@ -90,6 +90,15 @@ URL query only (?code= / &code=).
 - Shape, once the questions close: one implementation plan under `docs/plans/`, no separate reference document (a bug fix; the reasoning stays in the plan and here). One pull request.
 - Documentation the change moves, whatever the answers: the redaction sentence in `docs/review-engine.md` ("The exit-14 line and its log"), the unusable-output entry in `docs/troubleshooting.md` (which gains the list), and `changelog.d/433.md`. With Q1 answered "shared", the comment above each copy of `redact_credentials` too.
 
+### Footprint
+
+```
+files:      scripts/review.sh, .devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers.manifest, tests/review.test.sh, tests/track.test.sh, tests/review-docs.test.sh, docs/review-engine.md, docs/troubleshooting.md, docs/plans/2026-12-17-redact-generic-credential-forms-433.md, changelog.d/433.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
