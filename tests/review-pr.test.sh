@@ -92,6 +92,12 @@ pr_base_needs_a_value() {
     assert_eq names-flag yes "$([[ $err == *--base* ]] && echo yes || echo no)"
 }
 
+pr_base_needs_a_ref_not_empty() {
+    pr_run manifest pr --base ""
+    assert_eq exit 2 "$rc"
+    assert_eq text "codeo: --base needs a ref" "$err"
+}
+
 pr_refuses_a_base_that_looks_like_an_option() {
     pr_run manifest pr --base -x
     assert_eq exit 2 "$rc"
@@ -311,26 +317,85 @@ pr_cuts_a_large_diff() {
     done
 }
 
-pr_refuses_a_dossier_header_in_the_diff() {
+pr_leaves_a_header_file_out_of_the_diff() {
     local repo m
     repo=$(pr_repo)
     printf 'one\n# Issue #5 — qc\ntwo\n' > "$repo/h.txt"
     commit_in "$repo" ctx
     git -C "$repo" update-ref refs/remotes/origin/main HEAD
     printf 'one\n# Issue #5 — qc\ntwo\nthree\n' > "$repo/h.txt"
+    echo ok >> "$repo/a.txt"
     commit_in "$repo" work
     for m in manifest run; do
         pr_go "$repo" $m pr
-        assert_eq "$m exit" 15 "$rc"
-        assert_eq "$m text" yes "$(has "$err" "refused input — diff.patch:")"
-        assert_eq "$m no-agy" "" "$(cat "$plog")"
+        assert_eq "$m exit" 0 "$rc"
     done
+    local d="$scratch/stage-ctx"
+    fake_agy "$repo" "$d"
+    (cd "$repo" && bash "$script" run pr > /dev/null 2>&1) || true
+    assert_eq ctx-not-in-diff no "$(has "$(cat "$d/input/diff.patch")" h.txt)"
+    assert_eq ctx-not-in-files no "$(has "$(cat "$d/input/files.txt")" h.txt)"
+    assert_eq ctx-ordinary yes "$(has "$(cat "$d/input/diff.patch")" a.txt)"
+}
+
+pr_refuses_a_dossier_header_in_an_extra_input() {
+    local repo
     repo=$(pr_repo)
     echo x >> "$repo/a.txt"
     commit_in "$repo" work
     printf '# Issue #5 — qc\n' > "$scratch/extra.md"
     pr_go "$repo" manifest pr "$scratch/extra.md"
     assert_eq extra-exit 15 "$rc"
+}
+
+pr_diff_leaves_out_dossier_shaped_paths() {
+    local repo d="$scratch/stage-shape" staged f
+    repo=$(pr_repo)
+    mkdir -p "$repo/docs" "$repo/sub/.codeo/3" "$repo/src"
+    printf '# Issue #5 — qc\nSECRET dossier body\n' > "$repo/docs/qc.md"
+    printf 'SECRET nested body\n' > "$repo/sub/.codeo/3/implement.md"
+    printf 'plain\n# Issue #7 — plan\nSECRET header body\n' > "$repo/notes.md"
+    echo visible > "$repo/src/ordinary.txt"
+    commit_in "$repo" work
+    pr_go "$repo" manifest pr
+    assert_eq exit 0 "$rc"
+    fake_agy "$repo" "$d"
+    rc=0
+    (cd "$repo" && bash "$script" run pr > /dev/null 2>&1) || rc=$?
+    assert_eq run-exit 0 "$rc"
+    staged=$(cat "$d/input/diff.patch" "$d/input/files.txt")
+    for f in SECRET docs/qc.md .codeo notes.md; do
+        assert_eq "no $f" no "$(has "$staged" "$f")"
+    done
+    assert_eq ordinary yes "$(has "$staged" src/ordinary.txt)"
+    # A header that only the merge-base side has (the branch rewrites it away) is left out too.
+    repo=$(pr_repo)
+    printf 'x\n# Issue #5 — qc\n' > "$repo/old.md"
+    commit_in "$repo" ctx
+    git -C "$repo" update-ref refs/remotes/origin/main HEAD
+    printf 'x\nSECRET rewritten\n' > "$repo/old.md"
+    echo visible > "$repo/src.txt"
+    commit_in "$repo" work
+    d="$scratch/stage-shape2"
+    fake_agy "$repo" "$d"
+    (cd "$repo" && bash "$script" run pr > /dev/null 2>&1) || true
+    staged=$(cat "$d/input/diff.patch" "$d/input/files.txt")
+    assert_eq base-side no "$(has "$staged" old.md)"
+    assert_eq base-side-ordinary yes "$(has "$staged" src.txt)"
+}
+
+pr_diffstat_keeps_full_paths() {
+    local repo d="$scratch/stage-stat" dir
+    repo=$(pr_repo)
+    dir=$(printf 'a%.0s' $(seq 35))/$(printf 'b%.0s' $(seq 35))/$(printf 'c%.0s' $(seq 35))
+    mkdir -p "$repo/$dir"
+    head -c 800 /dev/zero | tr '\0' 'x' > "$repo/$dir/file.txt"
+    echo y > "$repo/small.txt"
+    commit_in "$repo" work
+    fake_agy "$repo" "$d"
+    (cd "$repo" && CODEO_REVIEW_PR_DIFF_MAX=100 bash "$script" run pr > /dev/null 2>&1) || true
+    assert_eq full-path yes "$(has "$(cat "$d/input/diffstat.txt")" "$dir/file.txt")"
+    assert_eq no-ellipsis no "$(has "$(cat "$d/input/diffstat.txt")" "...")"
 }
 
 pr_empty_diff_is_exit_0_and_calls_nothing() {
@@ -545,7 +610,8 @@ for c in pr_prompt_states_the_four_lenses pr_needs_no_file other_points_still_ne
     pr_refuses_a_base_that_looks_like_an_option pr_refuses_an_unknown_flag pr_reserves_its_staged_names \
     manifest_pr_stages_the_diff_and_the_status_list pr_defaults_to_origin_baseBranch_and_honours_base \
     pr_diff_leaves_out_dossiers_and_plans pr_ignores_an_external_diff_driver pr_unresolved_base_is_exit_1 \
-    pr_cuts_a_large_diff pr_refuses_a_dossier_header_in_the_diff pr_empty_diff_is_exit_0_and_calls_nothing \
+    pr_cuts_a_large_diff pr_leaves_a_header_file_out_of_the_diff pr_refuses_a_dossier_header_in_an_extra_input \
+    pr_diff_leaves_out_dossier_shaped_paths pr_diffstat_keeps_full_paths pr_base_needs_a_ref_not_empty pr_empty_diff_is_exit_0_and_calls_nothing \
     pr_empty_diff_still_refuses_a_bad_input pr_always_sends_the_repository_copy pr_ignores_mapRepos \
     pr_run_returns_the_findings_and_records_the_run pr_keeps_the_agy_flags pr_strips_the_environment pr_names_the_six_failures \
     pr_scratch_is_removed; do

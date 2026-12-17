@@ -22,8 +22,8 @@
 #   review.sh manifest|run pr [--base <ref>] [<file>...]
 #                               the cross-cutting pr point: stages diff.patch, files.txt and, above the cap,
 #                               diffstat.txt from `git diff <base>...HEAD` (<base> defaults to origin/<baseBranch>),
-#                               always gets the repository copy like map, never reads mapRepos, and exits 0
-#                               with no call when nothing changed; its files are optional
+#                               always gets the repository copy like map, never reads mapRepos, and, once agy is installed and
+#                               the settings are valid, exits 0 with no call when nothing changed; its files are optional
 #
 # Settings come from .codeo/config.json under review.agy: command (default agy), model and effort
 # (default empty: agy's own), timeout (seconds, a positive integer, default 600) and repoContext
@@ -586,13 +586,36 @@ stage_pr() {
     plans=$(plans_dir_at "$top")
     local -a spec=(-- . ':(exclude).codeo' ":(exclude)$plans")
     local -a opts=(--no-ext-diff --no-textconv --no-color)
+    # The repository copy drops a path with a .codeo component, a dossier's name or a dossier header line; the
+    # diff leaves out the same paths, judged on the blob at the merge-base and at HEAD. Whatever cannot be
+    # checked is left out.
+    local mb path rev blob="$dir.blob" list="$dir.paths" drop
+    mb=$(git -C "$top" merge-base "$base" HEAD) || { echo "codeo: cannot diff against $base" >&2; exit 1; }
+    git -C "$top" diff --name-only -z --no-renames "$base...HEAD" "${spec[@]}" > "$list" 2> /dev/null \
+        || { echo "codeo: cannot diff against $base" >&2; exit 1; }
+    while IFS= read -r -d '' path; do
+        drop=no
+        case "/$path/" in */.codeo/*) drop=yes ;; esac
+        [[ "$dossier_names" != *" ${path##*/} "* ]] || drop=yes
+        if [[ "$drop" == no ]]; then
+            for rev in "$mb" HEAD; do
+                git -C "$top" cat-file -e "$rev:$path" 2> /dev/null || continue
+                if ! git -C "$top" show "$rev:$path" > "$blob" 2> /dev/null || has_header "$blob"; then
+                    drop=yes
+                    break
+                fi
+            done
+        fi
+        [[ "$drop" == no ]] || spec+=(":(exclude,literal)$path")
+    done < "$list"
+    rm -f -- "$blob" "$list"
     git -C "$top" diff "${opts[@]}" "$base...HEAD" "${spec[@]}" > "$dir/diff.patch" 2> /dev/null \
         && git -C "$top" diff "${opts[@]}" --name-status "$base...HEAD" "${spec[@]}" > "$dir/files.txt" 2> /dev/null \
         || { echo "codeo: cannot diff against $base" >&2; exit 1; }
     pr_diff_full=$(wc -c < "$dir/diff.patch" | tr -d ' ')
     pr_diff_cut=no
     if [[ "$pr_diff_full" -gt "$cap" ]]; then
-        git -C "$top" diff "${opts[@]}" --stat "$base...HEAD" "${spec[@]}" > "$dir/diffstat.txt" 2> /dev/null \
+        git -C "$top" diff "${opts[@]}" --stat=1000,900 "$base...HEAD" "${spec[@]}" > "$dir/diffstat.txt" 2> /dev/null \
             || { echo "codeo: cannot diff against $base" >&2; exit 1; }
         head -c "$cap" "$dir/diff.patch" > "$dir/diff.patch.cut"
         remain=$((pr_diff_full - cap))
@@ -686,7 +709,7 @@ run() {
             case "$1" in
                 --base)
                     [[ -z "$pr_have_base" ]] || bad_setting "--base is given twice"
-                    [[ $# -ge 2 && "$2" != -* ]] || bad_setting "--base needs a ref"
+                    [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || bad_setting "--base needs a ref"
                     pr_base=$2
                     pr_have_base=1
                     shift 2
