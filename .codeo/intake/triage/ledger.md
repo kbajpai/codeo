@@ -684,3 +684,4 @@
 | `issue:456` | Support authenticated GitHub fetches and clones for private repositories; board Status `Ready` when triaged, no branch | ready | 2026-12-16 |
 | `issue:457` | Add codeo gate local serialized merge-queue orchestrator (Linux primary, Mac Studio worker; board Status `Ready` when triaged, no branch | ready | 2026-12-16 |
 | `issue:463` | Make clock performance/token output configurable and move the per-model token table to the close summary; board Status `Backlog` when triaged, no branch | ready | 2026-12-17 |
+| `issue:467` | Release v1.3.0 from main once #456 closes; board Status `Backlog` when triaged, no branch | ready | 2026-12-17 |
