@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q4 are answered (all four recommended options, with the engineer's additions). The plan is drafted as `.codeo/455/plan-draft.md` (not committed) and waits for the engineer's approval; the file under `docs/plans/` is written only after it. The footprint is checked against #456 and #457 (both at `init`, no footprint, no changed files) once the plan is approved.
+Plan approved and written to `docs/plans/2026-12-17-agy-pr-review-point-455.md` (unstaged). Nothing is open. Next: `/codeo:implement`.
 
 ## Questions
 
@@ -79,6 +79,21 @@ Calls I made myself; say so at the approval gate if any is wrong:
 
 Out of scope and not filed: nothing found so far.
 
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-17-agy-pr-review-point-455.md` (unstaged, awaiting commit) |
+| Shape | an executable plan under `docs/plans/`, six TDD tasks; no reference doc |
+
+**Decisions (Q1-Q4, all the recommended options):** `pr` stages its own inputs with an optional `--base <ref>` (default `origin/<baseBranch>`) and optional extra files; `diffstat.txt` is a reserved name, `git diff` runs with `--no-ext-diff`, and the plans directory is read from config. The diff is cut at 400000 bytes (`CODEO_REVIEW_PR_DIFF_MAX` for tests only, no config key) with the trailer on its own line and the manifest counting staged bytes. An empty diff exits 0 with empty findings, no agy call and no record, after every input guard. No skill calls `pr` in this issue.
+
+**Rejected:** self-staging only; explicit files only; a config key for the cap; refusing or dropping the diff above the cap; exit 2 or a new exit code for an empty diff; an optional `/codeo:close` step (a separate issue if wanted); a new findings schema.
+
+**Documentation the plan changes:** `docs/review-engine.md` (new `The PR review` section and six existing sections) and the `review.agy.repoContext` row of `docs/configuration.md`. No wiki module.
+
+**Intake questions resolved:** none. **Overlap:** `overlap.sh 455` printed nothing; #456 and #457 are at `init` with no footprint. No exclusive resource, so no lease.
+
 ### Footprint
 
 ```
@@ -88,11 +103,9 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
 
 ## Log
 
 - 2026-12-16 — Q1-Q4 raised · cost: codeo 1.2.0 · 2m · fable-5-2 133k in + 632k cached / 10k out · time: model 1m42s · tools 0m08s · network 0m01s · engineer 0m00s · idle 0m00s · wall 1m51s · on linux-x86_64
 - 2026-12-17 — Q1-Q4 answered; plan drafted, awaiting approval · cost: codeo 1.2.0 · 24m · fable-5-2 138k in + 785k cached / 11k out · sonnet-5-5 164k in + 1M cached / 20k out · time: model 4m10s · tools 0m12s · network 0m04s · engineer 19m08s · idle 0m00s · wall 23m34s · on linux-x86_64
+- 2026-12-17 — planned: docs/plans/2026-12-17-agy-pr-review-point-455.md · cost: codeo 1.2.0 · 27m · fable-5-2 138k in + 785k cached / 11k out · sonnet-5-5 168k in + 1.6M cached / 24k out · time: model 4m23s · tools 0m12s · network 0m25s · engineer 21m35s · idle 0m00s · wall 26m35s · on linux-x86_64
