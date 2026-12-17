@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 is written and the verdict is back to `/codeo:implement`: one blocking finding (F5), seven non-blocking (N12-N18). Round 1's F1-F4 are fixed and verified. Nothing is open.
+Round 3 is written and the verdict is clear: no blocking finding. Round 2's F5 is fixed and verified. Non-blocking findings N19-N27 are recorded for triage. Nothing is open.
 
 ## Questions
 
@@ -173,7 +173,62 @@ Claude's independent review (opus, criteria only; no agy cue). Strengths it foun
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 3 — 2026-12-17
+
+Graded base: a6a43ac0993638a40f40cfeb52ee96c11eadf26f
+
+`sync-main.sh --abort-on-conflict` printed `sync-main: the branch already contains origin/main`, so there is no `Behind:` line (the implement round already merged #463, `363850e`, and resolved its conflict in `tests/readme.test.sh`; the gate keys stay before #463's clock keys in `docs/configuration.md`, `lib/config-keys.tsv`, `lib/env.sh` and `tests/readme.test.sh`). `overlap.sh 457` printed nothing (exit 0); `overlap.sh --outside 457` printed nothing: no file outside the footprint. Q1 (#463) stands answered (a). `scope.sh origin/main HEAD` printed `suite.shell=true` for the same unclassified paths as before; no environment is configured, so there is no `deploy=` line and no environment evidence. The graded tree is `9df14bb`.
+
+**Build.** The `shell` suite's `build` is `true`: exit 0.
+
+**Suites.** `bash tests/run.sh` (the whole `shell` suite) exited 1 with one failing file:
+
+```
+=== FAIL: review.test.sh
+FAIL: run_repo_context_fails_closed_when_a_header_file_cannot_be_removed — exit: want [15] got [127]
+failed: review.test.sh
+```
+
+That case is environmental: the test's `rm` shim execs the harness's rm guard, so it fails on `main` in this container too (round 1 and 2 recorded it). It is not in the diff and not a finding. Everything else passed, `doctor.test.sh`, `release.test.sh`, `gnu-free-release.test.sh`, `gate.test.sh` and `gate-mac.test.sh` included. The reviewer separately ran `tests/gate.test.sh`, `tests/gate-mac.test.sh` and `tests/doctor.test.sh` (all cases passed) and `tools/shellcheck.sh` (exit 0). `tools/shellcheck.sh`, `containers.sh --check` and `man-embed.sh --check` were run by the implement round and re-checked by the reviewer's shellcheck run; the full suite includes the `codeo-help`, `manpage`, `codeo-command` and `readme` tests, which passed.
+
+**Round 2's finding, rechecked.** F5 (blocking in round 2) — fixed by `5c2c3e6`: the stream is sent with its byte count first, the remote reads exactly that many bytes (`head -c "$n" | tar -x`), a watchdog reads the rest of stdin and TERMs the remote shell at EOF, the local feeder holds stdin open until `ssh` returns. The remote one-liner is `mac_remote_cmd` at `scripts/gate.sh:482-492`; the tests stub a remote in its own session that is sent no signal. The reviewer read the one-liner for zsh-isms and found none; `docs/gate.md` states that the Mac path has not run on a real Mac. N12-N16 and N18 (non-blocking in round 2) are fixed by `ec830f4`, `f40b485` and `eecebab`.
+
+**Acceptance criteria.**
+
+| # | Criterion | Settled by | Verdict |
+|---|---|---|---|
+| 1 | `run <PR#> --dry-run`: trial merge, `qc-verdict.sh` from origin/main, `containers.sh --check`, shellcheck, `tests/run.sh`, SSH `mac-check.sh`, cleans up, no merge | `run_gates` in `scripts/gate.sh`; `t_dry_run_*`, `t_a_pr_cannot_replace_the_qc_verdict_script` in `tests/gate.test.sh` | met |
+| 2 | `run <PR#>` merges on green with `--match-head-commit`, proof comment, refuses when the head changed | `t_green_run_merges_with_match_head_commit`, `t_head_moved_during_validation_exit_3`, `t_github_reports_a_head_mismatch_exit_3` | met |
+| 3 | Any gate failure or conflict: label removed, summary posted, `main` untouched, temp worktrees (Linux and Mac) cleaned, non-zero exit | `t_trial_merge_conflict_exit_1_and_main_untouched`, `t_suite_failure`, the shellcheck-exit-2 tests; Mac cleanup on a cancel, a gate TERM and a closed stdin in `tests/gate-mac.test.sh` (stub remote in its own session, no signal sent) | met |
+| 4 | Concurrent invocations serialize via the lock | `t_second_run_is_busy_75`, `t_next_busy_75`, `t_lock_info_written_after_the_lock_and_removed_on_exit` | met (per clone, documented) |
+| 5 | Mac dispatch runs only `tests/mac-check.sh`, cleans up, honours `required` / `advisory` / `off` | `t_mac_required_*`, `t_mac_advisory_failure_is_noted_and_merges`, `t_mac_off_makes_no_ssh_call`, `t_the_bundle_is_complete`, the cancel tests above | met |
+| 6 | `gate.mode: "local"` documented and supported by `doctor.sh` | `doctor_gate_local_skips_the_ruleset_reads`, `doctor_gate_row_ok`, `doctor_gate_row_invalid_mode_fails`; `docs/gate.md`, `docs/configuration.md` | met |
+| 7 | Tests cover the listed cases; `bash tests/run.sh` and `tools/shellcheck.sh` pass | every listed case has a test; `tools/shellcheck.sh` exit 0; the one `tests/run.sh` failure is the environmental `review.test.sh` case that is not in this diff and fails on `main` here | met |
+
+**Documentation.** The pages are present, present-tense, with no issue numbers. Untrue or stale text is recorded as N19 and N20 below; nothing else was found.
+
+#### Review
+
+Claude's independent review (opus, criteria only; no agy cue). Strengths it found: the trust boundary; the Mac dispatch (POSIX one-liner, byte-count framing, the stdin-EOF watchdog, no hang on a normal finish, the EXIT trap); locking and cleanup; the merge path; and tests that exercise real behaviour (99 cases in `gate.test.sh`). No Critical defect. Its verdict, quoted in plain text: with fixes (two Important, both classified non-blocking below).
+
+#### Findings
+
+- **N19 — non-blocking — `/codeo:implement`'s.** The gate assumes codeo's own repository layout: `scripts/qc-verdict.sh`, `scripts/containers.sh`, `tools/shellcheck.sh`, `tests/run.sh` and `tests/mac-check.sh` are fixed paths (`scripts/gate.sh:636-653`). The issue names exactly these scripts and the repository the gate is for is codeo's, so the criteria are met; but in a project without them the first gate exits 127, which is an ordinary failure: every queued PR would lose its label and get a misleading comment. Refuse up front with exit 2 and a clear message when they are missing, or say in `docs/gate.md`, `docs/configuration.md` and the host help that the gate runs codeo's own layout.
+- **N20 — non-blocking — `/codeo:implement`'s.** `docs/configuration.md:106` (the `gate.queueLabel` row) and `docs/troubleshooting.md:420` (the **gate.** entry) still say a pull request stuck on exit 2, 3 or 4 delays the ones behind it; `next` now skips refused (exit 2) PRs, as `docs/gate.md` "The queue" says. Change "2, 3 or 4" to "3 or 4" and say refused PRs are skipped.
+- **N21 — non-blocking — `/codeo:implement`'s.** `scripts/gate.sh --help` still prints a planning note, "validate one PR (the later tasks add the gates)" (`scripts/gate.sh:5`; also the comments at `:23` and `:445`).
+- **N22 — non-blocking — `/codeo:implement`'s.** In `next`, a gh or network failure on the permission read is a refusal (`scripts/gate.sh:394-395` with `queued_pr`), so the oldest queued PR is skipped and a younger one can be merged ahead of it; make a failed read an infrastructure result (exit 4) so `next` waits.
+- **N23 — non-blocking — `/codeo:implement`'s.** A remote run ended by a signal from the Mac's side (a shutdown, an sshd restart) exits 143 and is read as the pull request's failure under `required` (`mac_wait`, `scripts/gate.sh:591-595`); the docs state this, so it is accepted behaviour, noted for the record.
+- **N24 — non-blocking — `/codeo:implement`'s.** Small gaps in the remote job's lifecycle: `gate-mac.sh:60-63` installs its HUP/INT/TERM trap only after `mac-check.sh` starts, and a TERM during `git fetch`/`checkout` leaves a short-lived git child; the one-liner's `exec 3<&0` leaks fd 3 into `gate-mac.sh` and the `mac-check` tree, so a daemon left behind by `mac-check` keeps the channel open until the 1800 s timeout (suggest `3<&-` on the `gate-mac.sh` call).
+- **N25 — non-blocking — `/codeo:implement`'s.** A SIGKILL'd gatekeeper leaves its `setsid` children running (the lock frees at once and the next sweep removes worktrees, not processes), which contradicts "On every exit path … removed" and "stop a stuck run by hand" in `docs/gate.md`: say that stopping by hand means TERM, or record the child process-group ids and kill them in the sweep.
+- **N26 — non-blocking — `/codeo:implement`'s.** `gate status` probes the lock by briefly taking it, so a `run` or `next` started at that instant can get a spurious exit 75 (`scripts/gate.sh:1131`); harmless under the documented timer (75 counts as success).
+- **N27 — non-blocking — `/codeo:implement`'s.** The exit-1 row of `docs/gate.md` says the label is removed, but under a plain `run` the exit stays 1 even when `gh` could not take it off (stderr says so; the table does not). The ssh stub also never runs a zsh login shell or bsdtar; `docs/gate.md` already says the Mac path has not run on a real Mac.
+- Carried over, still open and not asked for: N8-N11 from round 1, N17 from round 3's implement round (the repeated "will be re-validated" comment on a moving pull request), and the lack of a KILL escalation when a PR's `mac-check.sh` ignores TERM. Worth their own issues, to file with `/codeo:issue`: a pull request's `.gitattributes` can still shape `review.sh`'s `stage_pr` input (#455's code), and `tests/doctor.test.sh` writes the shared `GIT_CONFIG_GLOBAL` and fails in a container without a global git identity.
+- No environment is configured, so no lease is held or released.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 - 2026-12-17 — Q1 raised (overlap with #463 on docs/skills.md) · cost: codeo 1.2.0 · 1m · opus-5-5 249k in + 1.1M cached / 3k out · time: model 0m27s · tools 0m11s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m38s · on linux-x86_64
 - 2026-12-17 — qc round 1: back to /codeo:implement (4 blocking: F1-F4) · cost: codeo 1.2.0 · 32m · opus-5-5 413k in + 3.8M cached / 40k out · sonnet-5-5 64k in + 4.8M cached / 15k out · time: model 10m47s · tools 5m37s · network 0m06s · engineer 15m50s · idle 0m00s · wall 32m20s · on linux-x86_64
 - 2026-12-17 — qc round 2: back to /codeo:implement (1 blocking: F5) · cost: codeo 1.2.0 · 22m · opus-5-5 310k in + 4.8M cached / 31k out · sonnet-5-5 182k in + 799k cached / 7k out  · time: model 22m05s · tools 0m08s · network 0m01s · engineer 0m00s · idle 0m00s · wall 22m14s · on linux-x86_64
+- 2026-12-17 — qc round 3: clear, forward to /codeo:close (no blocking findings; N19-N27 non-blocking) · cost: codeo 1.2.0 · 17m · opus-5-5 414k in + 3.4M cached / 46k out · sonnet-5-5 33k in + 1.1M cached / 6k out  · time: model 16m39s · tools 0m06s · network 0m01s · engineer 0m00s · idle 0m00s · wall 16m46s · on linux-x86_64
