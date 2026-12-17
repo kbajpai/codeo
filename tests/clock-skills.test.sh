@@ -224,7 +224,8 @@ for w in 'only while `clock.comment` is `summary`' '--comment --force'; do
     grep -qF -- "$w" <<<"$benchsec" || fail "docs/clock.md: the benchmark section does not hold: $w"
 done
 grep -qF 'unless `clock.chat` is `off`' "$root/docs/first-workflow.md" || fail "docs/first-workflow.md: close's summary is not tied to clock.chat off"
-grep -F '| `clock.comment` |' "$root/docs/configuration.md" | grep -qF 'clock.sh: clock.comment must be off or summary' || fail "docs/configuration.md: the clock.comment row does not quote its error"
+cfgrow=$(grep -F '| `clock.comment` |' "$root/docs/configuration.md")
+grep -qF 'clock.sh: clock.comment must be off or summary' <<<"$cfgrow" || fail "docs/configuration.md: the clock.comment row does not quote its error"
 for s in init plan implement qc close; do
     flat=$(tr '\n' ' ' <"$root/skills/$s/SKILL.md" | tr -s ' ')
     grep -qF 'the compact table' <<<"$flat" && grep -qF 'only when `clock.chat` is `step`' <<<"$flat" || fail "$s: the question-stop sentence does not gate the compact table on clock.chat step"
