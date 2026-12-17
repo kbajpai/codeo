@@ -492,6 +492,7 @@ t_a_pr_cannot_replace_the_qc_verdict_script() {
     gate_run run 7 --dry-run
     assert_eq "rc" 1 "$rc"
     assert_eq "main's copy ran and failed" "QC_VERDICT " "$(gate_log_names)"
+    assert_contains "script path is under main-*" " $(state_dir)/main-" "$(sed -n 1p "$GATE_LOG")"
 }
 
 t_dry_run_failure_makes_no_github_write() {
@@ -540,6 +541,46 @@ t_term_mid_gate_cleans_up() {
     }
 }
 
+t_term_kills_the_gates_grandchildren() {
+    gate_setup '{"mode":"local"}'
+    local ready=$scratch/gc.ready pid
+    # a real sleep is needed: the stub sleep on the gate PATH exits at once
+    gate_pr 7 "tests/run.sh=bash -c 'exec $(PATH="$scratch/mirror" command -v sleep) 61.457' & : >$ready; wait"
+    (cd "$work" && PATH="$gate_path" exec bash "$plugin_root/scripts/gate.sh" run 7 --dry-run >/dev/null 2>&1) &
+    pid=$!
+    for _ in $(seq 1 200); do
+        [[ -e $ready ]] && break
+        read -r -t 0.05 _ <> <(:) || true
+    done
+    assert_eq "suite is running" yes "$([[ -e $ready ]] && echo yes || echo no)"
+    for _ in $(seq 1 100); do
+        pgrep -f 'sleep 61.457' >/dev/null && break
+        read -r -t 0.05 _ <> <(:) || true
+    done
+    assert_eq "grandchild alive before TERM" yes "$(pgrep -f 'sleep 61.457' >/dev/null && echo yes || echo no)"
+    kill -TERM "$pid"
+    local wrc=0
+    wait "$pid" || wrc=$?
+    assert_eq "exit code" 143 "$wrc"
+    assert_clean "after TERM with a grandchild"
+    assert_eq "grandchild gone" no "$(pgrep -f 'sleep 61.457' >/dev/null && echo yes || echo no)"
+    flock -n "$(state_dir)/gate.lock" true || {
+        echo "FAIL: $case_desc — lock still held"
+        failures=$((failures + 1))
+    }
+}
+
+t_repository_path_with_a_space() {
+    gate_setup '{"mode":"local"}'
+    mv "$work" "$scratch/my work"
+    work="$scratch/my work"
+    git -C "$work" remote set-url origin "$scratch/origin.git"
+    gate_pr 7
+    gate_run run 7 --dry-run
+    assert_eq "rc" 0 "$rc"
+    assert_eq "all four gates ran" "QC_VERDICT CONTAINERS SHELLCHECK TESTS " "$(gate_log_names)"
+}
+
 cases=(
     t_no_args_and_unknown_subcommand_exit_2
     t_help_lists_the_five_subcommands
@@ -571,6 +612,8 @@ cases=(
     t_dry_run_failure_makes_no_github_write
     t_conflict_now_removes_the_label_and_comments
     t_term_mid_gate_cleans_up
+    t_term_kills_the_gates_grandchildren
+    t_repository_path_with_a_space
 )
 for c in "${cases[@]}"; do
     case_desc=$c

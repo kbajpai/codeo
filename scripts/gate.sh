@@ -109,7 +109,7 @@ gate_state_dir() {
 # Exit 2 unless the programs a run needs are present.
 gate_prereqs() {
     local tool
-    for tool in flock gh git jq; do
+    for tool in flock gh git jq setsid; do
         command -v "$tool" > /dev/null 2>&1 || die "$tool is required but not on PATH"
     done
 }
@@ -139,10 +139,21 @@ wt_cleanup() {
     return 0
 }
 
+# gate_kill_group <pgid>: TERM the gate's whole process group, give it about 3 seconds, then KILL what is left,
+# so nothing is still writing into a worktree when it is removed.
+gate_kill_group() {
+    local pgid=$1 i
+    kill -TERM -- "-$pgid" > /dev/null 2>&1 || return 0
+    for ((i = 0; i < 30; i++)); do
+        kill -0 -- "-$pgid" > /dev/null 2>&1 || return 0
+        read -r -t 0.1 _ <> <(:) || true
+    done
+    kill -KILL -- "-$pgid" > /dev/null 2>&1 || true
+}
+
 gate_cleanup() {
     if [[ -n $gate_child ]]; then
-        pkill -TERM -P "$gate_child" > /dev/null 2>&1 || true
-        kill "$gate_child" > /dev/null 2>&1 || true
+        gate_kill_group "$gate_child"
         gate_child=
     fi
     if ((gate_lock_held)); then
@@ -355,7 +366,7 @@ gate_exec() {
     log=$gate_state/logs/$gate_pr_number/$name.log
     mkdir -p "${log%/*}"
     start=$(date +%s)
-    (cd "$dir" && exec "$@") > "$log" 2>&1 9>&- &
+    (cd "$dir" && exec setsid "$@") > "$log" 2>&1 9>&- &
     gate_child=$!
     wait "$gate_child" || rc=$?
     gate_child=
@@ -371,23 +382,22 @@ gate_exec() {
 # run_gates <pr> <mode>: qc-verdict (the main copy, against the trial tree), containers --check, shellcheck,
 # then the suite. The first failure stops the rest (they are recorded as skip).
 run_gates() {
-    local pr=$1 g rc name failed= log
-    local -a cmds_dir=("$trial_wt" "$trial_wt" "$trial_wt" "$trial_wt")
-    local -a cmds=(
-        "env -u CODEO_PROJECT_ROOT bash $main_wt/scripts/qc-verdict.sh $BASE_SHA $PR_HEAD"
-        "bash scripts/containers.sh --check"
-        "bash tools/shellcheck.sh"
-        "bash tests/run.sh"
-    )
-    local i
-    for ((i = 0; i < ${#gate_gates[@]}; i++)); do
-        name=${gate_gates[i]}
+    local pr=$1 name failed= rc
+    for name in "${gate_gates[@]}"; do
         if [[ -n $failed ]]; then
             printf -v "RES_${name//-/_}" skip
             continue
         fi
-        # shellcheck disable=SC2086  # the command words contain no spaces or globs
-        gate_exec "$name" "${cmds_dir[i]}" ${cmds[i]} && rc=0 || rc=$?
+        rc=0
+        case $name in
+            qc-verdict)
+                gate_exec "$name" "$trial_wt" env -u CODEO_PROJECT_ROOT bash "$main_wt/scripts/qc-verdict.sh" \
+                    "$BASE_SHA" "$PR_HEAD" || rc=$?
+                ;;
+            containers) gate_exec "$name" "$trial_wt" bash scripts/containers.sh --check || rc=$? ;;
+            shellcheck) gate_exec "$name" "$trial_wt" bash tools/shellcheck.sh || rc=$? ;;
+            tests) gate_exec "$name" "$trial_wt" bash tests/run.sh || rc=$? ;;
+        esac
         ((rc == 0)) && continue
         if [[ $name == shellcheck && $rc -eq 2 ]]; then
             echo "codeo gate: shellcheck is not installed or could not run (exit 2); nothing was reported on PR #$pr" >&2
@@ -396,9 +406,8 @@ run_gates() {
         failed=$name
     done
     if [[ -n $failed ]]; then
-        log=$gate_state/logs/$pr/$failed.log
         FAIL_TEXT="gate $failed failed"
-        gate_fail "$failed" "$log"
+        gate_fail "$failed" "$gate_state/logs/$pr/$failed.log"
         return "$EX_FAIL"
     fi
     return 0
