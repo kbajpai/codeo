@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2, after a send-back from `/codeo:qc` (`qc.md` round 1: F1-F3 blocking, all the plan's). Four questions are open (Q5-Q8); the plan is redrafted once they are answered. Already decided without a question: F1 (the Google OAuth-URL rule moves ahead of `redact_credentials` inside `redact_text`, so the generic URL-query rule never writes `<redacted>` into that query; `redact_text` is only in `scripts/review.sh`, so parity is unaffected), F3 (the tracking-comment entry says it uses the shared credential rules, not "the same rules as the exit-14 log"), F6 (the `Cookie` rule stays to the end of the line, Q3's answer), F8 and F9 (the comment, the changelog bullet and the troubleshooting list are aligned with the code).
+Round 2, after a send-back from `/codeo:qc` (`qc.md` round 1: F1-F3 blocking, all the plan's). Q5-Q8 are answered (a quoted value to its closing quote, `"` and `'` separately, empty quotes kept, an unclosed quote to the end of the line; an unquoted value stops at a space, quote or `&`; the new rules also cover JSON-escaped forms without running across fields; the URL anchor is `[?&#]`). The redrafted plan, with Tasks 5-8, is in `.codeo/433/plan-draft.md` and waits for the engineer's approval; nothing is open in this file. Already decided without a question: F1 (the Google OAuth-URL rule moves ahead of `redact_credentials` inside `redact_text`, so the generic URL-query rule never writes `<redacted>` into that query; `redact_text` is only in `scripts/review.sh`, so parity is unaffected), F3 (the tracking-comment entry says it uses the shared credential rules, not "the same rules as the exit-14 log"), F6 (the `Cookie` rule stays to the end of the line, Q3's answer), F8 and F9 (the comment, the changelog bullet and the troubleshooting list are aligned with the code).
 
 What the exploration found:
 
@@ -96,6 +96,7 @@ QC round 1's F2: the value after `password`, `api_key` or `secret` stops at a sp
 **Options:** to the closing quote (recommended) · keep one case and document it.
 
 **Answer:**
+To the closing quote (separate `"` and `'` cases, keeping empty `""`/`''` as-is; unclosed quote to end of line).
 
 ### Q6 — An unquoted value: where does it stop?
 
@@ -110,6 +111,7 @@ Same finding (F2), the unquoted half: `password=p@ss;word` prints `password=<red
 **Options:** space, quote or `&` only (recommended) · keep Q3's set · keep Q3's set plus `)`.
 
 **Answer:**
+Space, quote, or `&` only.
 
 ### Q7 — JSON-escaped forms (`\"client_secret\":\"…\"`): in this change, or their own issue?
 
@@ -123,6 +125,7 @@ QC round 1's F4 (non-blocking): `{"response":"{\"client_secret\":\"GOCSPX-ZZ\"}"
 **Options:** in this change, new rules only (recommended) · its own issue.
 
 **Answer:**
+In this change, for the new rules only. Make sure the `\"...\"` pattern doesn't match greedily across multiple escaped fields on one line (test with a second escaped field after it).
 
 ### Q8 — Tokens in a URL fragment (`#access_token=…`): match after `#` too?
 
@@ -133,9 +136,11 @@ QC round 1's F7 (non-blocking): rule 7 matches `code`, `access_token`, `refresh_
 **Options:** match after `#` too (recommended) · query only, as now.
 
 **Answer:**
+Match after `#` too (`[?&#]`).
 
 ## Notes
 
+- 2026-12-17 — Q5-Q8 were answered by the engineer in the session chat; the answers above are their words, transcribed by the skill (Q7's backslash-quote text is as typed, with the escaping the dossier needs).
 - 2026-12-17 — Q1-Q4 were answered by the engineer in the session chat; the answers above are their words, transcribed verbatim by the skill. Q2's parenthesis offered a choice; the extended list (adding `secret_key`, `secret-key`, `secret_access_key`) is taken, since it is the engineer's stated list and the parenthesis only says it may be dropped.
 - Shape, once the questions close: one implementation plan under `docs/plans/`, no separate reference document (a bug fix; the reasoning stays in the plan and here). One pull request.
 - Documentation the change moves, whatever the answers: the redaction sentence in `docs/review-engine.md` ("The exit-14 line and its log"), the unusable-output entry in `docs/troubleshooting.md` (which gains the list), and `changelog.d/433.md`. With Q1 answered "shared", the comment above each copy of `redact_credentials` too.
@@ -163,3 +168,4 @@ sequenced:  none
 - 2026-12-17 — Q1-Q4 answered; draft presented for approval (plan-draft.md) · cost: codeo 1.3.0 · 17m · fable-5-2 100k in + 840k cached / 8k out · sonnet-5-5 117k in + 397k cached / 21k out · time: model 3m51s · tools 0m03s · network 0m09s · engineer 12m59s · idle 0m00s · wall 17m02s · on linux-x86_64
 - 2026-12-17 — planned: docs/plans/2026-12-17-redact-generic-credential-forms-433.md · cost: codeo 1.3.0 · 21m · fable-5-2 100k in + 840k cached / 8k out · sonnet-5-5 126k in + 681k cached / 23k out · time: model 4m12s · tools 0m03s · network 0m17s · engineer 16m20s · idle 0m00s · wall 20m52s · on linux-x86_64
 - 2026-12-17 — Q5-Q8 raised (round 2, send-back from qc.md round 1) · cost: codeo 1.3.0 · 1m · fable-5-2 293k in + 631k cached / 5k out · time: model 0m52s · tools 0m04s · network 0m01s · engineer 0m00s · idle 0m00s · wall 0m57s · on linux-x86_64
+- 2026-12-17 — Q5-Q8 answered; round 2 draft presented for approval (plan-draft.md) · cost: codeo 1.3.0 · 27m · fable-5-2 296k in + 944k cached / 6k out · sonnet-5-5 58k in + 2.6M cached / 26k out · time: model 3m55s · tools 3m04s · network 0m05s · engineer 20m24s · idle 0m00s · wall 27m28s · on linux-x86_64
