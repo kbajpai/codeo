@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. The code is read: the launcher (`codeo`: `cmd_home`, `cmd_shell`, `cmd_go`, `cmd_done`, `home_pick`, `home_exec`), `codeo-container.sh` (`bring_up`, `ready_container`, `cmd_shell`, `cmd_exec`), `devcontainer-start.sh`, `plugins.sh`, `role.sh`, the four home overlays and `docs/home-checkout.md`. Q1-Q7 are open and nothing is drafted past them. The next step is `/codeo:plan` again once they are answered.
+Round 1, answered. Q1-Q7 are answered (all recommended options, with Q5 extended to forward the two variables into container execs); the draft plan is written for review. The code read: the launcher (`codeo`: `cmd_home`, `cmd_shell`, `cmd_go`, `cmd_done`, `home_pick`, `home_exec`), `codeo-container.sh` (`bring_up`, `ready_container`, `cmd_shell`, `cmd_exec`), `devcontainer-start.sh`, `plugins.sh`, `role.sh`, the four home overlays and `docs/home-checkout.md`. The next step is the engineer's approval of the draft, then the footprint and hand-off to `/codeo:implement`.
 
 ## Questions
 
@@ -22,6 +22,7 @@ Round 1. The code is read: the launcher (`codeo`: `cmd_home`, `cmd_shell`, `cmd_
 - (c) `role.sh --check <home skill>` runs the sync itself before it answers. No overlay or skill text changes, but a check gains a network call and a write to the checkout, and `hooks/home-guard.sh` runs `role.sh` on every tool call (without `--check`, so it would stay read-only, but the two modes would then differ in kind).
 
 **Answer:**
+(a). Each home overlay's `## role-guard` section gets one sentence that runs `home-sync.sh` after the role check exits 0; no `SKILL.md` changes.
 
 ### Q2 — Are `/codeo:issue` and `codeo open home` in scope?
 
@@ -33,6 +34,7 @@ Round 1. The code is read: the launcher (`codeo`: `cmd_home`, `cmd_shell`, `cmd_
 - (c) neither: exactly the four skills and four commands the issue names.
 
 **Answer:**
+(a). `/codeo:issue` and `codeo open home` are in scope too.
 
 ### Q3 — May the remote-tracking ref `origin/<baseBranch>` move when the checkout turns out to be ahead or diverged?
 
@@ -43,6 +45,7 @@ Round 1. The code is read: the launcher (`codeo`: `cmd_home`, `cmd_shell`, `cmd_
 - (b) strictly nothing: the sync reads the remote commit with `git ls-remote`, fetches only when the local branch is an ancestor of it, and otherwise leaves every ref, `origin/<baseBranch>` included, as it was. Diverged and "remote commit unknown locally" look the same before a fetch, so this needs a fetch into a temporary ref that is deleted afterwards; more code and one more network round trip on every entry.
 
 **Answer:**
+(a). `origin/<baseBranch>` may move on the fetch; the local branch, `HEAD`, the index and the working tree never change unless the branch is strictly behind.
 
 ### Q4 — What happens on a machine with neither `timeout` nor `gtimeout`?
 
@@ -54,6 +57,7 @@ Round 1. The code is read: the launcher (`codeo`: `cmd_home`, `cmd_shell`, `cmd_
 - (c) run unbounded, as `upd_git` does.
 
 **Answer:**
+(a). With neither `timeout` nor `gtimeout`, no sync and one notice saying why.
 
 ### Q5 — The bound, and the switches
 
@@ -65,6 +69,7 @@ Round 1. The code is read: the launcher (`codeo`: `cmd_home`, `cmd_shell`, `cmd_
 - (c) a fixed bound and no switch.
 
 **Answer:**
+(a), plus: `codeo-container.sh` forwards `CODEO_HOME_SYNC` and `CODEO_HOME_SYNC_TIMEOUT` from the host environment into the container execs it runs (the sync, the start script, `shell`, `exec`), so host overrides apply to container entry commands too.
 
 ### Q6 — A home clone that predates this change has no `home-sync.sh` to run. What does the launcher do then?
 
@@ -75,6 +80,7 @@ Round 1. The code is read: the launcher (`codeo`: `cmd_home`, `cmd_shell`, `cmd_
 - (b) the launcher carries a minimal fallback of its own (a bounded `git pull --ff-only` when the script is missing), so the first entry self-heals. The rules then live in two places (the script and `codeo-container.sh`), and the fallback is the copy that will drift.
 
 **Answer:**
+(a). One notice that names `git pull`, and go on.
 
 ### Q7 — For `codeo home`, does the sync run in the launcher before the start script, or inside `devcontainer-start.sh`?
 
@@ -85,6 +91,7 @@ Round 1. The code is read: the launcher (`codeo`: `cmd_home`, `cmd_shell`, `cmd_
 - (b) inside `devcontainer-start.sh`, before its plugins step, for the home role only. Also covers a start script re-run by hand, but the script updates itself while it is running, so the rest of that run is the old version working on new files.
 
 **Answer:**
+(a). In `codeo-container.sh` before the start script, with `--no-plugins`; `devcontainer-start.sh` does not change.
 
 ## Notes
 
