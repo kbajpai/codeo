@@ -1355,6 +1355,22 @@ doctor_plugin_pin_install_command_uses_the_configured_repo() {
     [[ $line == *kbajpai/codeo/main/install.sh* ]] || fail "default repo missing: $line"
 }
 
+doctor_plugin_pin_remedy_has_a_private_form() {
+    local line
+    jq '.plugin = {ref: "v99.0.0"}' <<<"$healthy" > .codeo/config.json
+    run
+    line=$(grep '^fail plugin-pin: ' <<<"$out") || fail "no fail: $out"
+    [[ $line == *"install.sh | bash -s -- --plugin-only --version v99.0.0"* ]] || fail "public command changed: $line"
+    [[ $line == *"for a private repository: gh api repos/kbajpai/codeo/contents/install.sh?ref=main -H 'Accept: application/vnd.github.raw' | bash -s -- --plugin-only --version v99.0.0"* ]] || fail "no private form: $line"
+    [[ $line == *docs/updating.md* ]] || fail "tail lost: $line"
+    [[ $(wc -l <<<"$out") -eq 21 ]] || fail "line count changed: $out"
+    jq '.plugin = {repo: "acme/codeo", ref: "v99.0.0"}' <<<"$healthy" > .codeo/config.json
+    run
+    line=$(grep '^fail plugin-pin: ' <<<"$out") || fail "no fail: $out"
+    [[ $line == *"repos/acme/codeo/contents/"* ]] || fail "configured repo not used: $line"
+    [[ $(wc -l <<<"$out") -eq 21 ]] || fail "line count changed: $out"
+}
+
 doctor_config_keys_rejects_a_flat_dotted_key() {
     local line
     jq '. + {"plugin.ref": "v9.9.9"}' <<<"$healthy" > .codeo/config.json
@@ -2144,7 +2160,7 @@ for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_al
     config_keys_table_lists_plugin_allow_and_sha \
     doctor_config_keys_is_skipped_when_the_config_is_unusable doctor_config_keys_passes_every_config_the_project_ships \
     doctor_markdown_has_a_config_keys_row \
-    doctor_plugin_pin_ok_when_the_pin_is_this_plugin doctor_plugin_pin_fails_on_an_older_or_newer_pin \
+    doctor_plugin_pin_ok_when_the_pin_is_this_plugin doctor_plugin_pin_fails_on_an_older_or_newer_pin doctor_plugin_pin_remedy_has_a_private_form \
     doctor_plugin_pin_cannot_verify_a_ref_that_is_not_a_tag doctor_plugin_pin_ok_when_not_pinned \
     doctor_plugin_pin_is_skipped_when_the_config_is_unusable doctor_plugin_pin_cannot_verify_an_unreadable_plugin_version doctor_plugin_pin_cannot_verify_a_development_plugin_version \
     doctor_markdown_has_a_plugin_pin_row \
