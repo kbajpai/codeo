@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 125
+# codeo-template: 126
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -3580,6 +3580,7 @@ Only a 404 means that none is published: a release that publishes no \fBSHA256SU
 With \fBCODEO_RAW_URL\fR set, \fBSHA256SUMS\fR is not fetched or checked and one note says so.
 With a token held (\fBGH_TOKEN\fR, else \fBGITHUB_TOKEN\fR, else \fBgh auth token --hostname github.com\fR) the files, \fBSHA256SUMS\fR included, come from the GitHub API, so a private repository updates; git runs under a credential helper set for that one command and nothing is written to \fB~/.gitconfig\fR.
 There a 404 for \fBSHA256SUMS\fR in a release is refused with exit 1 and \fBnothing changed\fR, because a token without access to the repository also gets 404; a base branch's 404 stays silent.
+With \fBCODEO_NO_GH_AUTH=1\fR set, that refusal gives way to the note that the release publishes no \fBSHA256SUMS\fR.
 A token GitHub rejects (HTTP 401 or 403) is skipped for that file and the public URL is tried once; a private repository then still fails, with a hint at the token. In a project that downloads from its base branch, a rejected token whose public retry finds no \fBSHA256SUMS\fR goes on as with no token.
 The token is never sent to a \fBCODEO_RAW_URL\fR host.
 Every download waits at most 10 seconds to connect and 60 seconds in all.
@@ -3700,6 +3701,11 @@ The login names the containers (\fBcodeo\-\fIowner\fB\-\fIN\fR) and the per-owne
 .B CODEO_RAW_URL
 The whole base URL \fBcodeo update\fR downloads from, the scripts and the man page; no release is looked up, \fBSHA256SUMS\fR is not checked, and \fB\-\-version\fR with it is a usage error.
 The command also uses it, defaulting to the repository's main branch, to fetch a script that is missing from the home directory.
+.TP
+.B CODEO_NO_GH_AUTH
+When set to anything but empty or 0, every token source (\fBGH_TOKEN\fR, \fBGITHUB_TOKEN\fR and \fBgh auth token\fR) is ignored, so the public URLs are used and a release that publishes no \fBSHA256SUMS\fR prints the unverified note instead of a refusal.
+Use it to install or update to a release older than v1.1.0 while signed in to \fBgh\fR; a private repository then fails, since no token is sent.
+An environment variable only; there is no \fB.codeo/config.json\fR key.
 .TP
 .B GH_TOKEN
 .TQ
