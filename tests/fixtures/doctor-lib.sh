@@ -8,6 +8,7 @@ script="$plugin_root/scripts/doctor.sh"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export HOME="$work/home"
+export GIT_CONFIG_GLOBAL="$HOME/.gitconfig"
 mkdir -p "$HOME" "$work/bin" "$work/repo/.codeo"
 git config --global user.name tester
 git config --global user.email tester@example.com
@@ -146,9 +147,7 @@ sync_origin() {
 }
 run() { sync_origin; out=$(bash "$script" "$@" 2>&1) && rc=0 || rc=$?; }
 
-
-
-# Helpers and values used by cases of more than one part (the closure rule of issue #421).
+# Helpers and values that cases of more than one part use.
 codename_line() { # $1 = JSON for .codename, or "" for none; runs doctor, sets out and rc
     if [[ -n $1 ]]; then
         jq --argjson c "$1" '. + {codename: $c}' <<<"$healthy" > .codeo/config.json
