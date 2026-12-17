@@ -12,13 +12,18 @@
 #                               scratch directory and exit 0; agy is never called
 #   review.sh run <point> <file>...
 #                               send the files to agy for a review at <point> (qc, plan, issue, triage,
-#                               wiki, map or tests; wiki answers summary and pages, map summary and a map string, tests
+#                               wiki, map, tests or pr; wiki answers summary and pages, map summary and a map string, tests
 #                               summary and files, the others findings; map always gets the repository copy, tests never); agy is handed only those files, copied into a scratch directory
 #                               outside the repository, and, with repoContext, the committed tree (at map, always, plus a copy of each
 #                               review.agy.mapRepos repository at its committed HEAD); agy
 #                               runs in its plan mode (--mode plan) with slash commands disabled (--disable-slash-commands), and the list ends with a line saying so;
 #                               the prompt lists the path of every input (input/<name>) and, when a repository copy is sent, then names
 #                               repo-files.txt, the scratch directory's list of the copy's paths
+#   review.sh manifest|run pr [--base <ref>] [<file>...]
+#                               the cross-cutting pr point: stages diff.patch, files.txt and, above the cap,
+#                               diffstat.txt from `git diff <base>...HEAD` (<base> defaults to origin/<baseBranch>),
+#                               always gets the repository copy like map, never reads mapRepos, and exits 0
+#                               with no call when nothing changed; its files are optional
 #
 # Settings come from .codeo/config.json under review.agy: command (default agy), model and effort
 # (default empty: agy's own), timeout (seconds, a positive integer, default 600) and repoContext
@@ -55,7 +60,7 @@ timeout_grace=${CODEO_REVIEW_TIMEOUT_GRACE:-30}
 }
 
 usage() {
-    echo "usage: review.sh settings | status | manifest <point> <file>... | run <point> <file>... (point: qc, plan, issue, triage, wiki, map or tests)" >&2
+    echo "usage: review.sh settings | status | manifest <point> <file>... | run <point> <file>... (point: qc, plan, issue, triage, wiki, map, tests or pr; pr takes [--base <ref>] and its files are optional)" >&2
     exit 2
 }
 
@@ -631,15 +636,44 @@ run() {
     local mode=$1
     shift
     local point=${1:-} map_repos=[] command timeout repo_context model effort key value f base bytes
-    [[ $# -ge 2 ]] || usage
-    shift
+    local pr_base=
+    if [[ "$point" == pr ]]; then
+        local pr_args=() pr_have_base=
+        shift
+        while [[ $# -gt 0 ]]; do
+            case "$1" in
+                --base)
+                    [[ -z "$pr_have_base" ]] || bad_setting "--base is given twice"
+                    [[ $# -ge 2 && "$2" != -* ]] || bad_setting "--base needs a ref"
+                    pr_base=$2
+                    pr_have_base=1
+                    shift 2
+                    ;;
+                -*) bad_setting "unknown option for pr: $1" ;;
+                *)
+                    pr_args+=("$1")
+                    shift
+                    ;;
+            esac
+        done
+        set -- ${pr_args[@]+"${pr_args[@]}"}
+    else
+        [[ $# -ge 2 ]] || usage
+        shift
+    fi
     case "$point" in
-        qc | plan | issue | triage | wiki | map | tests) ;;
-        *) bad_setting "unknown review point: $point (use qc, plan, issue, triage, wiki, map or tests)" ;;
+        qc | plan | issue | triage | wiki | map | tests | pr) ;;
+        *) bad_setting "unknown review point: $point (use qc, plan, issue, triage, wiki, map, tests or pr)" ;;
     esac
     local prompt_file schema_file valid_fn
     point_parts "$point"
     local -A seen=()
+    # pr stages these names itself, so an input may not take one.
+    if [[ "$point" == pr ]]; then
+        seen[diff.patch]=1
+        seen[files.txt]=1
+        seen[diffstat.txt]=1
+    fi
     local repo_top real gerr
     repo_top=$(git rev-parse --show-toplevel 2> /dev/null || true)
     [[ -z "$repo_top" ]] || repo_top=$(cd "$repo_top" && pwd -P)

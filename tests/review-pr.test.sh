@@ -60,7 +60,68 @@ pr_prompt_states_the_four_lenses() {
     done
 }
 
-for c in pr_prompt_states_the_four_lenses; do
+USAGE="usage: review.sh settings | status | manifest <point> <file>... | run <point> <file>... (point: qc, plan, issue, triage, wiki, map, tests or pr; pr takes [--base <ref>] and its files are optional)"
+
+# pr_run <args...>: run review.sh in a fresh repo; sets rc, out (stdout) and err (stderr).
+pr_run() {
+    local repo
+    repo=$(new_repo)
+    rc=0
+    out=$(cd "$repo" && bash "$script" "$@" 2> "$scratch/err") || rc=$?
+    err=$(cat "$scratch/err")
+}
+
+pr_needs_no_file() {
+    local m
+    for m in manifest run; do
+        pr_run "$m" pr
+        assert_eq "$m usage line" no "$([[ $err == *"usage: review.sh"* ]] && echo yes || echo no)"
+        assert_eq "$m not exit 2 from arity" no "$([[ $rc -eq 2 && $err == *usage* ]] && echo yes || echo no)"
+    done
+}
+
+other_points_still_need_a_file() {
+    pr_run run qc
+    assert_eq exit 2 "$rc"
+    assert_eq usage "$USAGE" "$err"
+}
+
+pr_base_needs_a_value() {
+    pr_run manifest pr --base
+    assert_eq exit 2 "$rc"
+    assert_eq names-flag yes "$([[ $err == *--base* ]] && echo yes || echo no)"
+}
+
+pr_refuses_a_base_that_looks_like_an_option() {
+    pr_run manifest pr --base -x
+    assert_eq exit 2 "$rc"
+    assert_eq names-flag yes "$([[ $err == *--base* ]] && echo yes || echo no)"
+}
+
+pr_refuses_an_unknown_flag() {
+    pr_run manifest pr --nope
+    assert_eq exit 2 "$rc"
+    assert_eq names-flag yes "$([[ $err == *--nope* ]] && echo yes || echo no)"
+}
+
+pr_reserves_its_staged_names() {
+    local repo name
+    repo=$(new_repo)
+    for name in diff.patch files.txt diffstat.txt; do
+        mkdir -p "$scratch/in-$name"
+        echo hello > "$scratch/in-$name/$name"
+        rc=0
+        err=$(cd "$repo" && bash "$script" manifest pr "$scratch/in-$name/$name" 2>&1 > /dev/null) || rc=$?
+        assert_eq "$name exit" 2 "$rc"
+        assert_eq "$name text" "codeo: two inputs are named $name" "$err"
+        rc=0
+        err=$(cd "$repo" && bash "$script" manifest qc "$scratch/in-$name/$name" 2>&1 > /dev/null) || rc=$?
+        assert_eq "$name at qc" no "$([[ $err == *"two inputs are named"* ]] && echo yes || echo no)"
+    done
+}
+
+for c in pr_prompt_states_the_four_lenses pr_needs_no_file other_points_still_need_a_file pr_base_needs_a_value \
+    pr_refuses_a_base_that_looks_like_an_option pr_refuses_an_unknown_flag pr_reserves_its_staged_names; do
     case_desc=$c
     "$c"
 done
