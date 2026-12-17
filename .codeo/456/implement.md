@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 4 is done: the send-back from `qc.md` round 3 (R3-1, R3-2 and R3-3 blocking; R3-5, R3-8 and R3-9 taken while those files were open) is fixed. Nothing is open. The next step is `/codeo:qc`, which grades round 4 from step 0 and runs the full suite.
+Round 5 is done: the merge of `origin/main` (which brought in #457's `codeo gate`) is resolved, and the send-back from `qc.md` round 4 (R4-1 blocking; R4-2, R4-3, R4-4, R4-5 and R4-7 taken while those files were open) is fixed. Nothing is open. The next step is `/codeo:qc`, which grades round 5 from step 0 and runs the full suite.
 
 ## Questions
 
@@ -152,9 +152,38 @@ The base branch was already merged in (`sync-main: the branch already contains o
 - R3-4 (with a token held, a curl failure or API 5xx has no public fallback; `CODEO_NO_GH_AUTH=1` is the documented way out), R3-6 (a fresh container needs a `gh auth login` before the in-container plugin install can read a private marketplace), R3-7 (`claude` runs with `GH_TOKEN` in its environment during plugin install/update).
 - R2-3, R2-7, F5 and F9 stand as before.
 
+### Round 5 — 2026-12-17
+
+(send-back from qc.md round 4)
+
+**Merge.** `sync-main.sh` exited 2: `origin/main` had merged #457 (`284ed52`, `codeo gate`), which changed the same host command, man page and manifest. Six files conflicted: `.devcontainer/codeo`, `.devcontainer/codeo.1`, `templates/containers.manifest`, `templates/containers/.devcontainer/codeo`, `templates/containers/.devcontainer/codeo.1` and `tests/codeo-command.test.sh`. Git had merged the bodies of every template cleanly; only the lines that cannot merge by hand conflicted, so each was resolved on its intent: the `# codeo-template:` and `.\" codeo-template:` stamp lines and the manifest hashes were taken from this side and then regenerated (`bash tools/man-embed.sh`, `bash scripts/containers.sh --stamp`, `--force`, `--check`; the stamps are now 129 and 56), and `tests/codeo-command.test.sh` keeps both sides' case names (#457's `t_gate_*` and this branch's token cases). Committed as `540c25f`. After the merge `gh-auth`, `codeo-help`, `script-help` and `gate` tests passed; `codeo-command` failed only the 120-column case below.
+
+Every finding was checked against the code before work started: R4-1 reproduced (`t_comments_within_120_columns` failed with line 30 at 170 columns), R4-2 and R4-3 read as stated.
+
+| | |
+|---|---|
+| Commits | `540c25f` (merge), `77523db`, `8f251d3`, `695e5bf` |
+| Build | the `shell` suite's `build` is `true`: exit 0; the task ran `bash scripts/containers.sh --check`, `bash tools/shellcheck.sh` and `bash tools/man-embed.sh --check`, all exit 0, and `codeo-command`, `codeo-help`, `script-help`, `gh-auth`, `install`, `env-docs`, `manpage` and `template-manifest` tests, all exit 0. The full suite was not run here. |
+| Deployed revision | none: no shared environment is configured |
+
+**What changed.**
+- **R4-1** (`77523db`, `8f251d3`): the shared-block comment is rewrapped to at most 120 columns, identically in `install.sh` and both templates, and re-rendered; `t_comments_within_120_columns` passes.
+- **R4-2** (`695e5bf`): `install.sh --help`, the container script's header and help, and the `plugins.sh` comment say the variable must be set and not `0`/empty, as the `codeo` help and man page already did.
+- **R4-3** (`695e5bf`): `docs/installing.md`, `docs/updating.md`, `docs/troubleshooting.md` and the comment above `fetch_src_auth` now say a required file or one `SHA256SUMS` lists ends with the 401 or 403 and its hint, while an optional file the release lacks is skipped as without a token.
+- **R4-4, R4-5** (`695e5bf`): `docs/setting-up.md` says the install line downloads from `raw.githubusercontent.com` and points a private repository to the `gh api` line; the private `gh api ... > ~/.local/bin/codeo` lines in `docs/setting-up.md` and `.devcontainer/README.md` download to `codeo.new` and `mv` it into place only on success, so a failed request cannot overwrite a working `codeo`.
+- **R4-7** (`8f251d3`): the main `codeo --help` and the `home`, `issue`, `rm`, `go` and `shell` pages name `GH_TOKEN, GITHUB_TOKEN` and `CODEO_NO_GH_AUTH`; `tests/codeo-help.test.sh`'s `want` lists name them too.
+
+**Rulings and deviations.**
+- The `open` and `done` pages still do not name the token variables (the brief listed only the five pages and the main page); `codeo.1` is unchanged.
+- `77523db` alone does not pass `t_comments_within_120_columns`; the codeo template's rewrap is in `8f251d3`. The branch tip passes.
+- No full suite and no separate review here (QC's job); the diff is thirteen files, mostly help text and docs.
+
+**Left over (non-blocking, for `/codeo:triage`).** R4-6 (`codeo rm`'s proof fetch swaps the container's credentials for the host token; `CODEO_NO_GH_AUTH=1` is the way out), R3-4, R3-6, R3-7, R2-3, R2-7, F5, F9.
+
 ## Log
 
 - 2026-12-17 — implemented: tasks 1-8 of docs/plans/2026-12-17-private-repo-auth-456.md, whole-branch review clean · cost: codeo 1.2.0 · 91m · sonnet-5-5 1.4M in + 40.4M cached / 255k out · time: model 89m26s · tools 0m21s · network 0m03s · engineer 1m28s · idle 0m00s · wall 91m18s · on linux-x86_64
 - 2026-12-17 — round 2 implemented: F1-F4 fixed, F6-F8 taken; 5 commits, whole-round review clean · cost: codeo 1.2.0 · 96m · sonnet-5-5 837k in + 28M cached / 162k out · time: model 95m16s · tools 0m15s · network 0m01s · engineer 0m00s · idle 0m00s · wall 95m32s · on linux-x86_64
 - 2026-12-17 — round 3 implemented: R2-1 and R2-2 (CODEO_NO_GH_AUTH) fixed, R2-4-R2-6 taken; 5 commits, scoped review clean · cost: codeo 1.2.0 · 49m · sonnet-5-5 431k in + 11.2M cached / 64k out · time: model 46m45s · tools 2m07s · network 0m00s · engineer 0m00s · idle 0m00s · wall 48m52s · on linux-x86_64
 - 2026-12-17 — round 4 implemented: R3-1-R3-3 fixed, R3-5, R3-8, R3-9 taken; 3 commits · cost: codeo 1.2.0 · 19m · sonnet-5-5 154k in + 4.3M cached / 27k out · time: model 19m01s · tools 0m10s · network 0m01s · engineer 0m00s · idle 0m00s · wall 19m12s · on linux-x86_64
+- 2026-12-17 — round 5 implemented: merge with main (#457) resolved, R4-1 fixed, R4-2-R4-5 and R4-7 taken; 4 commits · cost: codeo 1.2.0 · 8m · sonnet-5-5 115k in + 5.3M cached / 21k out · time: model 6m16s · tools 2m09s · network 0m00s · engineer 0m00s · idle 0m00s · wall 8m25s · on linux-x86_64
