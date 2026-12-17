@@ -301,7 +301,7 @@ FAKE
         .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .sbx/codeo-sandbox.sh; do
         printf '#!/usr/bin/env bash\n# %s at %s\n' "${f##*/}" "$tag" >"$dir/$f"
     done
-    printf '.TH CODEO 1\n.SH NAME\ncodeo \\- test\n' >"$dir/.devcontainer/codeo.1"
+    printf '.TH CODEO 1 %s\n.SH NAME\ncodeo \\- test\n' "$tag" >"$dir/.devcontainer/codeo.1"
     cp "$script" "$dir/install.sh"
     sums=""
     for f in .devcontainer/codeo .devcontainer/codeo-container.sh .devcontainer/codeo-host.sh \
@@ -2533,6 +2533,31 @@ t_cli_path_hint() {
     [[ $n -eq 10 ]] || fail "$n files under home, want 10: $(find "$in_dir/home" -type f)"
 }
 
+t_cli_upgrade_prints_no_setup_hint() {
+    in_setup cli_upgrade_hint; in_mode=''
+    in_release v1.1.1
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "first run: exit $in_rc (stderr: $in_err)"
+    in_release v1.1.2
+    in_run --cli-only --version v1.1.2
+    [[ $in_rc -eq 0 ]] || fail "upgrade: exit $in_rc (stderr: $in_err)"
+    [[ $in_out == *"install: wrote $in_dir/home/.local/share/man/man1/codeo.1"* ]] || fail "man page not rewritten: $in_out"
+    [[ $in_out == *"install: wrote $in_dir/home/.local/share/bash-completion/completions/codeo"* ]] || fail "completion not rewritten: $in_out"
+    [[ $in_out != *'set your shell up once'* ]] || fail "set-up hint on an upgrade: $in_out"
+}
+
+t_cli_deleted_man_page_prints_the_hint_again() {
+    in_setup cli_deleted_man; in_mode=''
+    in_release v1.1.1
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "first run: exit $in_rc (stderr: $in_err)"
+    rm -f "$in_dir/home/.local/share/man/man1/codeo.1"
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "second run: exit $in_rc (stderr: $in_err)"
+    local rest=${in_out#*'set your shell up once'}
+    [[ $rest != "$in_out" && $rest != *'set your shell up once'* ]] || fail "want the hint exactly once: $in_out"
+}
+
 t_cli_sums_crlf_and_star_entries() {
     in_setup cli_crlf; in_mode=''
     in_release v1.1.1
@@ -3161,6 +3186,8 @@ cases=(
     t_cli_failed_move_is_rolled_back
     t_cli_failed_restore_names_the_files
     t_cli_path_hint
+    t_cli_upgrade_prints_no_setup_hint
+    t_cli_deleted_man_page_prints_the_hint_again
     t_cli_sums_crlf_and_star_entries
     t_cli_relative_codeo_home
     t_cli_unwritable_destination_names_the_destination

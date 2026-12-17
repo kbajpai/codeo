@@ -675,7 +675,7 @@ cli_guard_launcher() {
 # replaced by a regular file. Sets cli_version and cli_changed.
 install_cli() {
     local home stage f name dest bits i
-    local -a names=() dests=() tmps=() links=()
+    local -a names=() dests=() tmps=() links=() existed=()
     home=$(cli_home)
     stage=$(mktemp -d "${TMPDIR:-/tmp}/codeo-install.XXXXXX") || die "could not create a temporary directory"
     cli_stage_dir=$stage
@@ -689,7 +689,8 @@ install_cli() {
     done
     for i in "${!names[@]}"; do
         name=${names[i]} dest=${dests[i]}
-        tmps[i]="" links[i]=""
+        tmps[i]="" links[i]="" existed[i]=0
+        [[ -e $dest || -L $dest ]] && existed[i]=1
         bits=755
         case $name in codeo.1 | completion.*) bits=644 ;; esac
         if [[ -L $dest ]]; then
@@ -757,7 +758,7 @@ install_cli() {
         fi
         say "wrote $dest"
         cli_changed=1
-        case ${names[i]} in codeo.1 | completion.*) cli_newdoc=1 ;; esac
+        case ${names[i]} in codeo.1 | completion.*) [[ ${existed[i]} -eq 1 ]] || cli_newdoc=1 ;; esac
     done
     cli_tmps=()
     cli_hints
