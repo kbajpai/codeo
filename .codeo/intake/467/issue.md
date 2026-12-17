@@ -1,4 +1,4 @@
-# Issue draft — issue
+# Issue #467 — issue
 
 ## Questions
 
@@ -38,3 +38,4 @@ _Pending — written at the hand-off._
 ## Log
 
 2026-12-17 — draft started, Q1-Q3 raised
+2026-12-17 — filed as #467
