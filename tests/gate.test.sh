@@ -687,6 +687,19 @@ t_github_reports_a_head_mismatch_exit_3() {
     assert_eq "origin main untouched" "$before" "$(origin_main)"
 }
 
+t_a_merge_call_that_fails_after_merging_is_a_merge() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    echo "failed to delete local branch pr-7" >"$GH_STATE/merge-fail"
+    : >"$GH_STATE/merge-lands"
+    gate_run run 7
+    assert_eq "rc" 0 "$rc"
+    assert_contains "says it merged" "merged PR #7" "$out"
+    assert_contains "names the failed call" "failed to delete local branch" "$err"
+    assert_contains "proof comment posted" "validated and merged" "$(gh_comments 7)"
+    assert_eq "label kept by the gate" 0 "$(gh_calls | grep -c '^pr edit' || true)"
+}
+
 t_any_other_merge_failure_exit_4_label_kept() {
     gate_setup '{"mode":"local"}'
     gate_pr 7
@@ -860,11 +873,45 @@ t_next_runs_the_oldest_labelled_pr() {
     gh_queue "7:2026-01-02T00:00:00Z" "8:2026-01-01T00:00:00Z"
     gate_run next
     assert_eq "rc" 0 "$rc"
-    assert_contains "list query" "pr list --repo o/r --label ready-to-merge --state open --base main --json number,createdAt" "$(gh_calls)"
+    assert_contains "list query" "pr list --repo o/r --label ready-to-merge --state open --base main --limit 1000 --json number,createdAt" "$(gh_calls)"
     assert_contains "PR 8 merged" "pr merge 8 --squash" "$(gh_calls)"
     assert_lacks "PR 7 untouched" "pr merge 7" "$(gh_calls)"
     assert_clean "next"
     lock_is_free
+}
+
+t_next_skips_refused_prs_and_serves_the_oldest_acceptable_one() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 6
+    gate_pr 7
+    gate_pr 8
+    gh_pr_edit 6 '.isDraft=true'
+    gh_pr_edit 7 '.isCrossRepository=true'
+    gh_queue "6:2026-01-01T00:00:00Z" "7:2026-01-02T00:00:00Z" "8:2026-01-03T00:00:00Z"
+    gate_run next
+    assert_eq "rc" 0 "$rc"
+    assert_contains "PR 8 merged" "pr merge 8 --squash" "$(gh_calls)"
+    assert_eq "one skip line for the draft" 1 "$(grep -c '^codeo gate: skipping PR #6: ' <<<"$err")"
+    assert_contains "the reason is named" "is a draft" "$err"
+    assert_eq "one skip line for the fork" 1 "$(grep -c '^codeo gate: skipping PR #7: ' <<<"$err")"
+    assert_lacks "no label change on a skipped PR" "pr edit 6" "$(gh_calls)"
+    assert_lacks "no comment on a skipped PR" "pr comment 6" "$(gh_calls)"
+    assert_lacks "no label change on the fork" "pr edit 7" "$(gh_calls)"
+    assert_lacks "no comment on the fork" "pr comment 7" "$(gh_calls)"
+    assert_clean "next with refused PRs"
+}
+
+t_next_with_only_refused_prs_exits_0_idle() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 6
+    gh_pr_edit 6 '.isDraft=true'
+    gh_queue "6:2026-01-01T00:00:00Z"
+    gate_run next
+    assert_eq "rc" 0 "$rc"
+    assert_contains "says nothing can be served" "nothing queued that can be validated" "$out"
+    assert_contains "skip line" "codeo gate: skipping PR #6: " "$err"
+    assert_eq "no gh write" "" "$(gh_writes)"
+    assert_eq "no run file" no "$([[ -e $(state_dir)/gate.run ]] && echo yes || echo no)"
 }
 
 t_next_with_nothing_queued_exits_0() {
@@ -1688,6 +1735,7 @@ cases=(
     t_head_moved_during_validation_exit_3
     t_origin_main_moved_during_validation_exit_3
     t_github_reports_a_head_mismatch_exit_3
+    t_a_merge_call_that_fails_after_merging_is_a_merge
     t_any_other_merge_failure_exit_4_label_kept
     t_comment_failure_after_a_merge_is_a_warning
     t_origin_main_is_never_pushed_by_the_gate
@@ -1699,6 +1747,8 @@ cases=(
     t_unknown_flag_merge_failure_is_exit_4_not_a_head_move
     t_compose_comment_leaves_lc_all_alone
     t_next_runs_the_oldest_labelled_pr
+    t_next_skips_refused_prs_and_serves_the_oldest_acceptable_one
+    t_next_with_only_refused_prs_exits_0_idle
     t_next_with_nothing_queued_exits_0
     t_next_is_refused_unless_local
     t_next_busy_75

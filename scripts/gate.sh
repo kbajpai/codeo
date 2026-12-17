@@ -832,12 +832,19 @@ gate_report_moved() {
     return "$EX_MOVED"
 }
 
-# merge_pr: the squash merge, pinned to the head that was validated. Returns 0 merged; 3 when GitHub or a
+# merge_pr: the squash merge, pinned to the head that was validated. Returns 0 merged (also when the call failed
+# after merging and a re-read says MERGED); 3 when GitHub or a
 # re-read says the head moved; 4 for any other failure. The label is kept and nothing is commented here.
 merge_pr() {
-    local mout head
+    local mout head state
     if mout=$(gh pr merge "$gate_pr_number" --squash --delete-branch --match-head-commit "$PR_HEAD" \
         --repo "$gate_repo" 2>&1 9>&-); then
+        return 0
+    fi
+    # a merge that went through and failed afterwards (deleting the branch, say) is a merge
+    state=$(gh pr view "$gate_pr_number" --repo "$gate_repo" --json state --jq .state 2> /dev/null 9>&-) || state=
+    if [[ $state == MERGED ]]; then
+        echo "codeo gate: PR #$gate_pr_number is merged, but gh pr merge reported: $(head -n 1 <<< "$mout")" >&2
         return 0
     fi
     head=$(gh pr view "$gate_pr_number" --repo "$gate_repo" --json headRefOid --jq .headRefOid 2> /dev/null 9>&-) || head=
@@ -955,18 +962,45 @@ cmd_run() {
 gate_queue_json() {
     local json
     json=$(gh pr list --repo "$gate_repo" --label "$g_label" --state open --base "$gate_base_branch" \
-        --json number,createdAt 2> /dev/null 9>&-) && jq -e 'type == "array"' > /dev/null 2>&1 <<< "$json" || {
+        --limit 1000 --json number,createdAt 2> /dev/null 9>&-) && jq -e 'type == "array"' > /dev/null 2>&1 <<< "$json" || {
         echo "codeo gate: gh could not list the PRs labelled \"$g_label\"" >&2
         return "$EX_INFRA"
     }
     printf '%s\n' "$json"
 }
 
-# queued_pr: prints the number of the oldest queued PR (nothing when none); a failed read returns 4.
+# queued_pr: sets QUEUED_PR to the number of the oldest queued PR the gate would accept (empty when there is none)
+# and QUEUED_SKIPPED to how many older ones it would refuse (draft, fork, non-writer author, ...), each named on
+# stderr; it changes nothing on them. A failed read returns 4. Not run in a subshell: it sets the variables.
+QUEUED_PR= QUEUED_SKIPPED=0
 queued_pr() {
-    local json
+    local json n out rc reason
+    QUEUED_PR= QUEUED_SKIPPED=0
     json=$(gate_queue_json) || return "$?"
-    jq -r 'sort_by(.createdAt) | .[0].number // empty' <<< "$json"
+    while read -r n; do
+        [[ -n $n ]] || continue
+        rc=0
+        out=$( (
+            pr_load "$n"
+            pr_trust "$n"
+        ) 2>&1 9>&-) || rc=$?
+        case $rc in
+            0)
+                QUEUED_PR=$n
+                return 0
+                ;;
+            "$EX_USAGE")
+                reason=$(head -n 1 <<< "$out")
+                echo "codeo gate: skipping PR #$n: ${reason#codeo gate: refused: }" >&2
+                QUEUED_SKIPPED=$((QUEUED_SKIPPED + 1))
+                ;;
+            *)
+                printf '%s\n' "$out" >&2
+                return "$rc"
+                ;;
+        esac
+    done < <(jq -r 'sort_by(.createdAt)[].number' <<< "$json")
+    return 0
 }
 
 # Exit status of cmd_next when nothing is queued; the watch loop sets it to tell an idle cycle from a merge.
@@ -981,9 +1015,14 @@ cmd_next() {
     gate_lock_take "-" || exit "$EX_BUSY"
     gate_repo_load
     local pr rc=0
-    pr=$(queued_pr) || exit "$?"
+    queued_pr || exit "$?"
+    pr=$QUEUED_PR
     if [[ -z $pr ]]; then
-        echo "codeo gate: nothing queued"
+        if ((QUEUED_SKIPPED > 0)); then
+            echo "codeo gate: nothing queued that can be validated"
+        else
+            echo "codeo gate: nothing queued"
+        fi
         exit "$gate_idle_rc"
     fi
     printf 'pid=%s\npr=%s\nstarted=%s\n' "$$" "$pr" "$(date +%s)" > "$gate_run_file"

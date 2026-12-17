@@ -165,6 +165,10 @@ case "$1 $2" in
             shift
         done
         if [[ -f $GH_STATE/merge-fail ]]; then
+            # merge-lands: the merge happened and a later step failed (deleting the branch, say)
+            if [[ -f $GH_STATE/merge-lands ]]; then
+                jq '.state="MERGED"' "$GH_STATE/pr-$n.json" >"$GH_STATE/pr-$n.tmp" && mv "$GH_STATE/pr-$n.tmp" "$GH_STATE/pr-$n.json"
+            fi
             cat "$GH_STATE/merge-fail" >&2
             exit 1
         fi
