@@ -218,6 +218,44 @@ Tasks 1-7 are built. Tasks 8-11 answer QC's findings F1-F6 and run in order, in 
 - [ ] **Step 2:** `bash tools/shellcheck.sh` exits 0.
 - [ ] **Step 3:** `grep -rn "time and token tables\|clock tables are printed" docs/ skills/` prints nothing.
 
+## Round 3 (after `qc.md` round 2)
+
+Tasks 1-11 are built. Tasks 12-14 answer QC round 2's findings F7-F10 and run in order, in the issue's own checkout (no shared environment). F7 is blocking; F8-F10 are non-blocking and ride along. No other workflow in flight names `docs/skills-inventory.md` or its pin (`inflight.sh --except 463`: #455, #456, #457).
+
+### Task 12: `docs/skills-inventory.md`: rule close-20 (F7)
+
+**Files:** `docs/skills-inventory.md`, `tests/fixtures/skills-inventory.rules.sha256`, `tests/clock-skills.test.sh`
+
+- [ ] **Step 1: the failing check.** In `tests/clock-skills.test.sh` add fixed-string checks on the `[close-20]` line of `docs/skills-inventory.md` (capture the line with `grep -F -- '- [close-20] '` into a variable, then grep a here-string, never `grep | grep -q`): it holds `clock.sh run <N> --comment`, `only when the body is not empty`, `` `clock.comment` is `off` ``, `clock.sh run <N> --chat` and `` `clock.chat` is `off` ``. Run `bash tests/run.sh clock-skills`; the new cases fail.
+- [ ] **Step 2: the rule.** Replace the `[close-20]` bullet, on one line, with:
+  `- [close-20] At each of the workflow's three ends (after the merged close's step 15 and before step 16, at the end of a completed stash, and at the end of a completed abandon) the workflow's total is built once with `clock.sh run <N> --comment` and posted with `github.sh issue comment` only when the body is not empty: when `clock.comment` is `off` the body is empty, nothing is posted and that is not a failure. The workflow summary (`clock.sh run <N> --chat`) is then printed above the closing block, and is empty when `clock.chat` is `off`. A re-run that reaches the end again posts a new comment and the earlier one stands.`
+  The blank line after the bullet stays. `[close-21]` and every other rule are unchanged.
+- [ ] **Step 3: re-pin.** `bash tests/inventory.test.sh --update`. `git diff --stat tests/fixtures/skills-inventory.rules.sha256` shows one line changed (the `close-20` line). The commit message explains the rule change, as the check asks.
+- [ ] **Step 4: proof.** `bash tests/run.sh clock-skills`, `bash tests/run.sh inventory`, `bash tests/run.sh inventory-pin` and `bash tests/run.sh skills` exit 0.
+
+### Task 13: The remaining wording and the stricter arguments (F8, F9, F10)
+
+**Files:** `docs/clock.md`, `changelog.d/463.md`, `tests/clock.test.sh`, `tests/clock-skills.test.sh`
+
+- [ ] **Step 1: the failing checks.** In `tests/clock-skills.test.sh`: `docs/clock.md` no longer holds `print nothing when their key says off` and holds `` `clock.sh table` prints only when `clock.chat` is `step` ``; it holds `An empty` together with `the defaults` in the settings section; `changelog.d/463.md` holds `extra argument`. In `tests/clock.test.sh`, two cases that pass today and pin what the code does: `clock_log_rejects_extra_argument` (`clock.sh log <snapshot> extra` and `clock.sh table <snapshot> extra` exit 1 with a `clock.sh: usage:` line and no other output) and `clock_settings_empty_config_is_defaults` (an empty `.codeo/config.json`: `clock.sh table <snapshot>` exits 0 and prints nothing; `--force` prints the four-line table). Run `bash tests/run.sh clock-skills`; the wording cases fail.
+- [ ] **Step 2: F8.** `docs/clock.md`, The settings (~line 65): replace "`clock.sh table`, `clock.sh run --chat` and `clock.sh run --comment` print nothing when their key says off" with "`clock.sh table` prints only when `clock.chat` is `step`; `clock.sh run --chat` prints nothing when `clock.chat` is `off`, and `clock.sh run --comment` prints nothing when `clock.comment` is `off`". The rest of the sentence stays.
+- [ ] **Step 3: F10.** Same section, beside the sentence on invalid values: "A missing `.codeo/config.json` means the defaults, and so does an empty one. A file that is not a JSON object ends the call with `clock.sh: invalid JSON in <path>`." Check the exact error text against `clock_settings` in `scripts/clock.sh` before writing it.
+- [ ] **Step 4: F9.** `changelog.d/463.md`: one more bullet, in the file's existing style and with no `## ` in it: "`clock.sh log` and `clock.sh table` stop with a usage line on an extra argument; they ignored it before (#463)." No code change: the stricter parsing stays.
+- [ ] **Step 5: proof.** `bash tests/run.sh clock`, `bash tests/run.sh clock-skills`, `bash tests/run.sh readme`, `bash tests/run.sh release` and `bash tests/run.sh pipefail-safe` exit 0.
+
+### Task 14: Whole-suite proof
+
+- [ ] **Step 1:** `bash tests/run.sh` exits 0 except for `review.test.sh`'s `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed` (exit 127 for 15), which fails the same way on a clean `origin/main` and is not this change's.
+- [ ] **Step 2:** `bash tools/shellcheck.sh` exits 0.
+- [ ] **Step 3: the sweep.** `grep -rnE "total is posted once|print nothing when their key says off" docs/ skills/ README.md` prints nothing outside `docs/plans/`.
+
+| QC finding (round 2) | Task |
+|---|---|
+| F7 `docs/skills-inventory.md` [close-20] says close always posts (blocking) | 12 |
+| F8 `docs/clock.md` says `table` is silent only under `off` | 13 |
+| F9 `log`/`table` reject extra arguments, unrecorded | 13 |
+| F10 empty config reads as the defaults, undocumented | 13 |
+
 ## Acceptance criteria → tasks
 
 | Criterion (issue) | Task |
