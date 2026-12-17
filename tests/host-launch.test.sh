@@ -331,7 +331,16 @@ case "$1" in
 esac
 exit 0
 STUB
-    printf '#!/bin/bash\nif [[ "$1" == auth ]]; then exit 1; fi\necho tester\n' >"$pv_dir/bin/gh"
+    # `gh auth token` prints the contents of $pv_dir/gh_token when that file exists; any other `gh auth` fails.
+    cat >"$pv_dir/bin/gh" <<'STUB'
+#!/bin/bash
+d=${0%/bin/gh}
+if [[ "$1" == auth ]]; then
+    if [[ "$2" == token && -s "$d/gh_token" ]]; then cat "$d/gh_token"; exit 0; fi
+    exit 1
+fi
+echo tester
+STUB
     printf '#!/bin/bash\necho tester\n' >"$pv_dir/bin/id"
     printf '%s\n' 'exit 0' >"$pv_dir/track.sh"
     chmod +x "$pv_dir/bin/docker" "$pv_dir/bin/git" "$pv_dir/bin/gh" "$pv_dir/bin/id"
@@ -423,7 +432,10 @@ t_public_build_keeps_the_remote_context() {
 
 t_private_clone_forwards_the_token_by_name() {
     pv_setup forward
-    pv_run "$pv_tok" home
+    # The token comes only from `gh auth token`: neither GH_TOKEN nor GITHUB_TOKEN is in the launcher's environment,
+    # so the exec's GH_TOKEN can only be there because the code sets it for that one command.
+    printf '%s\n' "$pv_tok" >"$pv_dir/gh_token"
+    pv_run "" home
     [[ "$pv_rc" == 0 ]] || fail "home exited $pv_rc: $pv_err"
     local call
     call=$(grep ' git clone ' "$pv_dir/calls") || true
@@ -431,6 +443,17 @@ t_private_clone_forwards_the_token_by_name() {
     grep -qx "GH_TOKEN=$pv_tok" "$pv_dir/docker-env" || fail "the exec's environment lacks the token: $(<"$pv_dir/docker-env")"
     ! grep -qF "$pv_tok" "$pv_dir/calls" || fail "docker's argv carries the token"
     ! grep -qF "$pv_tok" "$pv_dir/gcalls" || fail "git's argv carries the token"
+    # The docker run and docker build calls carry the token in no form: not by name, not as a secret, a build
+    # argument or a label.
+    local line n=0
+    while IFS= read -r line; do
+        n=$((n + 1))
+        [[ "$line" != *"GH_TOKEN"* && "$line" != *"GITHUB_TOKEN"* ]] || fail "a docker run/build call names a token variable: $line"
+        [[ "$line" != *"--secret"* && "$line" != *"--build-arg"* ]] || fail "a docker run/build call has a secret or build argument: $line"
+        [[ "$line" != *"$pv_tok"* ]] || fail "a docker run/build call carries the token: $line"
+        [[ "$line" != *"--label"*"token"* && "$line" != *"-l "*"token"* ]] || fail "a docker run/build call labels a token: $line"
+    done < <(grep -E '^(run|build) ' "$pv_dir/calls" || true)
+    [[ $n -ge 1 ]] || fail "no docker run or build call was logged: $(<"$pv_dir/calls")"
 }
 
 t_no_token_clone_argv_unchanged() {

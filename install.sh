@@ -338,6 +338,12 @@ remote_git() {
     fi
 }
 
+# release_hint: with a token held, a hint at it for a release lookup git failed; git's own reason is not kept, so
+# the hint does not claim the token was rejected. Nothing without a token, so that message is as it always was.
+release_hint() {
+    [[ -z $gh_tok ]] || printf ' (or check GH_TOKEN, GITHUB_TOKEN or gh auth login)'
+}
+
 # resolve_release: sets tag to the release to install: the given version, checked on the remote, or
 # the highest vX.Y.Z tag. Tags that are not exactly vX.Y.Z are ignored. Changes nothing on failure.
 resolve_release() {
@@ -348,15 +354,15 @@ resolve_release() {
         case $rc in
             0) ;;
             2) die "release $tag not found in kbajpai/codeo" ;;
-            *) die "cannot read the releases: check the network and try again" ;;
+            *) die "cannot read the releases: check the network and try again$(release_hint)" ;;
         esac
     else
         out=$(remote_git ls-remote --tags --refs "$repo_url" 'v*' 2>/dev/null) \
-            || die "cannot read the latest release: check the network and try again"
+            || die "cannot read the latest release: check the network and try again$(release_hint)"
         tag=$(printf '%s\n' "$out" \
             | sed -n 's|^[0-9a-f]*[[:space:]]refs/tags/\(v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$|\1|p' \
             | sort -t. -k1.2,1n -k2,2n -k3,3n | tail -n 1)
-        [[ -n $tag ]] || die "cannot read the latest release: check the network and try again"
+        [[ -n $tag ]] || die "cannot read the latest release: check the network and try again$(release_hint)"
     fi
     say "release $tag"
 }

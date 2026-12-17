@@ -68,6 +68,20 @@ t_update_version_flag_picks_a_release() {
     done
 }
 
+# A stale token on a public repository: the API rejects it and the public URL has no such file, which is the
+# no-token outcome (the release does not hold the script), not a failed download.
+t_update_version_rejected_token_then_public_404_skips_the_optional_script() {
+    update_setup "$current"
+    printf '#!/bin/bash\n# old serve\n' >"$cm_home/codeo-serve.sh"
+    echo 401 >"$cm_dir/api_status_codeo-serve.sh"
+    echo 404 >"$cm_dir/raw_status_codeo-serve.sh"
+    GH_TOKEN=tok_secret123 cm_run update --version v1.0.14
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ "$cm_err" == *"codeo: codeo-serve.sh is not in v1.0.14; the installed one is kept"* ]] || fail "no serve note: $cm_err"
+    grep -q 'old serve' "$cm_home/codeo-serve.sh" || fail "serve script replaced"
+    ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "the token leaked"
+}
+
 t_update_version_older_than_the_pool_keeps_the_installed_script() {
     update_setup "$current"
     printf '#!/bin/bash\n# old serve\n' >"$cm_home/codeo-serve.sh"
@@ -692,6 +706,7 @@ cases=(
     t_update_version_flag_picks_a_release
     t_update_unknown_release_refused
     t_update_version_older_than_the_pool_keeps_the_installed_script
+    t_update_version_rejected_token_then_public_404_skips_the_optional_script
     t_update_version_still_dies_for_another_missing_file
     t_update_unreadable_releases_refused
     t_update_release_lookup_uses_gtimeout_when_timeout_is_absent

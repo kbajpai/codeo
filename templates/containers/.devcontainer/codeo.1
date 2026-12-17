@@ -1,4 +1,4 @@
-.\" codeo-template: 53
+.\" codeo-template: 54
 .TH CODEO 1 "2026-12-16" "codeo 1.2.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container or an sbx sandbox
@@ -239,7 +239,7 @@ An environment variable only; there is no \fB.codeo/config.json\fR key.
 .B GITHUB_TOKEN
 A GitHub token; with neither, \fBgh auth token --hostname github.com\fR is tried when \fBgh\fR is installed.
 With one, the files of \fBcodeo update\fR come from the GitHub API, git runs under a credential helper for \fBhttps://github.com\fR set for that one command (nothing is written to \fB~/.gitconfig\fR), the container's clone gets the token for that one command, and an image Docker cannot fetch is built from a clone the host's git makes, so a private repository works.
-A value with a space, a quote or a newline in it is ignored with a note that names the variable.
+A value is trimmed of leading and trailing whitespace, a trailing newline included, and used; one with a space, a quote or another character a token cannot hold inside it is ignored with a note that names the variable.
 The token reaches no image layer, build argument, label or log.
 A token GitHub rejects (HTTP 401 or 403) is skipped for that file and the public URL is tried once; a private repository then still fails, with a hint at the token. In a project that downloads from its base branch, a rejected token whose public retry finds no \fBSHA256SUMS\fR goes on as with no token.
 With none the public path is unchanged.

@@ -46,7 +46,17 @@ setup() {
     mkdir -p "$sc/bin"
     cat >"$sc/bin/gh" <<'STUB'
 #!/usr/bin/env bash
-if [[ ${1:-} == auth && ${2:-} == token ]]; then printf '%s' "${STUB_GH_TOKEN:-}"; fi
+# With STUB_GH_COUNT_FILE set, each call is counted and the answer is "<token>-<call number>", so a token read
+# from a cache is told apart from one gh was asked for again.
+if [[ ${1:-} == auth && ${2:-} == token ]]; then
+    if [[ -n ${STUB_GH_COUNT_FILE:-} ]]; then
+        n=$(($(cat "$STUB_GH_COUNT_FILE" 2>/dev/null || echo 0) + 1))
+        echo "$n" >"$STUB_GH_COUNT_FILE"
+        printf '%s-%s' "${STUB_GH_TOKEN:-}" "$n"
+    else
+        printf '%s' "${STUB_GH_TOKEN:-}"
+    fi
+fi
 exit 0
 STUB
     chmod +x "$sc/bin/gh"
@@ -85,9 +95,10 @@ t_token_precedence() {
     run_block 'gh_token_load && echo yes || echo "rc=$? tok=[$gh_tok]"'
     [[ $rb_out == 'rc=1 tok=[]' ]] || fail "no token should return 1 and leave gh_tok empty: $rb_out"
     gh_path=$sys_mirror
-    run_env=(STUB_GH_TOKEN=ccc)
+    run_env=(STUB_GH_TOKEN=ccc "STUB_GH_COUNT_FILE=$sc/count")
     run_block 'gh_token_load; gh_token_load; echo "tok=$gh_tok"'
-    [[ $rb_out == 'tok=ccc' ]] || fail "a second load should change nothing: $rb_out"
+    [[ $rb_out == 'tok=ccc-1' ]] || fail "a second load should keep the first answer, not ask gh again: $rb_out"
+    [[ "$(<"$sc/count")" == 1 ]] || fail "gh was run $(<"$sc/count") times, want 1"
 }
 
 t_token_trimmed_and_validated() {

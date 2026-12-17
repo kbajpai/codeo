@@ -1921,6 +1921,28 @@ t_ensure_home_raw_url_never_gets_the_token() {
     [[ ! -e "$cm_dir/curl-stdin" ]] || fail "curl was given the config"
 }
 
+# With CODEO_RAW_URL set and no token, the URL asked for and the one a failure names are the base exactly as given,
+# a trailing slash included.
+t_ensure_home_raw_url_keeps_the_base_as_given() {
+    cm_setup "$current"
+    rm -f "$cm_home"/*.sh
+    GH_TOKEN= GITHUB_TOKEN= CODEO_RAW_URL=https://example.test/x/ cm_run home
+    grep -q '^curl .* https://example.test/x//.devcontainer/codeo-container.sh$' "$cm_dir/calls" || fail "the base was altered: $(cat "$cm_dir/calls")"
+    ! grep -q '^curl .* https://example.test/x/.devcontainer/' "$cm_dir/calls" || fail "a stripped URL was requested: $(cat "$cm_dir/calls")"
+    cm_setup "$current"
+    rm -f "$cm_home"/*.sh
+    echo 404 >"$cm_dir/raw_status"
+    GH_TOKEN= GITHUB_TOKEN= CODEO_RAW_URL=https://example.test/x/ cm_run home
+    [[ "$cm_err" == *'codeo: could not download https://example.test/x//.devcontainer/codeo-container.sh'* ]] || fail "failure names another URL: $cm_err"
+}
+
+t_ensure_tracker_raw_url_keeps_the_base_as_given() {
+    cm_setup "$current"
+    rm -f "$cm_home"/*.sh
+    GH_TOKEN= GITHUB_TOKEN= CODEO_RAW_URL=https://example.test/x/ cm_run home
+    grep -q '^curl .* https://example.test/x//.devcontainer/codeo-track.sh$' "$cm_dir/calls" || fail "the tracker base was altered: $(cat "$cm_dir/calls")"
+}
+
 t_issue_branch_lookup_uses_scoped_helper() {
     cm_setup "$current"
     printf 'feat/a\n' >"$cm_dir/branches"
@@ -2119,6 +2141,8 @@ cases=(
     t_ensure_home_no_token_lookup_when_nothing_is_fetched
     t_ensure_tracker_private
     t_ensure_home_raw_url_never_gets_the_token
+    t_ensure_home_raw_url_keeps_the_base_as_given
+    t_ensure_tracker_raw_url_keeps_the_base_as_given
 )
 
 for current in "${cases[@]}"; do

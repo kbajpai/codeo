@@ -2465,6 +2465,20 @@ expect_token_absent() {
     done
 }
 
+# A held token whose git call fails gets the hint at the token on both release lookups; no token, the message is
+# the one it always was. The token itself is never printed.
+t_private_release_lookup_failure_hints_at_the_token() {
+    in_setup private_lookup_fail
+    echo 128 >"$STUB_DIR/ls-fail"
+    GH_TOKEN=$private_tok
+    in_run
+    [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1"
+    [[ $in_err == "install: cannot read the latest release: check the network and try again (or check GH_TOKEN, GITHUB_TOKEN or gh auth login)" ]] || fail "latest: $in_err"
+    in_run --version v1.0.14
+    [[ $in_err == "install: cannot read the releases: check the network and try again (or check GH_TOKEN, GITHUB_TOKEN or gh auth login)" ]] || fail "given tag: $in_err"
+    [[ $in_err != *"$private_tok"* ]] || fail "the token is in stderr"
+}
+
 t_private_cli_install_authenticated() {
     in_setup private_cli; in_mode=''
     in_release v1.1.1
@@ -2914,6 +2928,7 @@ cases=(
     t_bare_version_gets_v
     t_missing_tag_stops
     t_offline_stops
+    t_private_release_lookup_failure_hints_at_the_token
     t_no_tags_stops
     t_no_args_ok_up_to_prereqs
     t_help_prints_usage

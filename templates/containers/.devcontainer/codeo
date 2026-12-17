@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 123
+# codeo-template: 125
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -1163,6 +1163,16 @@ raw_base() {
     printf '%s\n' "${CODEO_RAW_URL:-https://raw.githubusercontent.com/@REPO_SLUG@/@BASE_BRANCH@}"
 }
 
+# home_fetch <base> <repo-path> <dest>: download one script of the home directory, silently. With CODEO_RAW_URL
+# set the request is <base>/<repo-path> as given, the base unaltered; otherwise it goes through fetch_src.
+home_fetch() {
+    if [[ -n "${CODEO_RAW_URL:-}" ]]; then
+        fetch_curl -fsSL -o "$3" "$1/$2" 2>/dev/null
+    else
+        fetch_src @BASE_BRANCH@ "$2" -fsSL -o "$3" 2>/dev/null
+    fi
+}
+
 # ensure_home [<script>...]: create the home directory and download any missing script into it. The four
 # every command may run are always fetched; codeo-serve.sh and codeo-pool.sh only when named here. Each download
 # goes to a temporary file of its own and is renamed into place, so concurrent first uses never share a file.
@@ -1179,7 +1189,7 @@ ensure_home() {
         # is not valid is noted once on stderr and no lookup runs when every script is installed.
         [[ -n "${CODEO_RAW_URL:-}" ]] || gh_token_load || true
         tmp=$(mktemp "$dir/.$name.XXXXXX") || die "could not create a temporary file in $dir"
-        if ! fetch_src @BASE_BRANCH@ "$f" -fsSL -o "$tmp" 2>/dev/null; then
+        if ! home_fetch "$base" "$f" "$tmp"; then
             rm -f "$tmp"
             die "could not download $(src_named "$base/$f")$(src_hint)"
         fi
@@ -1203,7 +1213,7 @@ ensure_tracker() {
     mkdir -p "$dir" 2>/dev/null || return 0
     tmp=$(mktemp "$dir/.codeo-track.sh.XXXXXX" 2>/dev/null) || return 0
     [[ -n "${CODEO_RAW_URL:-}" ]] || gh_token_load || true
-    if ! fetch_src @BASE_BRANCH@ .devcontainer/codeo-track.sh -fsSL -o "$tmp" 2>/dev/null ||
+    if ! home_fetch "$(raw_base)" .devcontainer/codeo-track.sh "$tmp" ||
         [[ "$(head -c2 "$tmp")" != "#!" ]]; then
         rm -f "$tmp"
         return 0
@@ -2641,13 +2651,27 @@ declare -A upd_skip=()
 # upd_fetch_opt <repo-path> <dest>: like upd_fetch, but returns 2 (and removes <dest>) on HTTP 404 and 1 on any
 # other failure.
 upd_fetch_opt() {
-    local code crc=0
+    local code crc=0 rrc rcode
     [[ -n "${CODEO_RAW_URL:-}" ]] || gh_token_load || true
+    # The public retry of a rejected token reports its own outcome through this file, which survives the $( ).
+    src_retry_file=${upd_tmp:-${TMPDIR:-/tmp}}/.opt-retry.$$
+    rm -f "$src_retry_file"
     code=$(fetch_src "${upd_tag:-@BASE_BRANCH@}" "$1" -sSL -o "$2" -w '%{http_code}' 2>/dev/null) || crc=$?
     # The $( ) above lost what fetch_src recorded: say what it asked for, and the status when it was a rejection.
     src_last_url=$(src_url "${upd_tag:-@BASE_BRANCH@}" "$1")
     src_last_code=""
     [[ "$code" != 401 && "$code" != 403 ]] || src_last_code=$code
+    # A rejected token whose public retry answered 404 is the no-token outcome: the file is not in the release.
+    if [[ -n "$gh_tok" && ( "$code" == 401 || "$code" == 403 ) ]]; then
+        read -r rrc rcode <"$src_retry_file" 2>/dev/null || true
+        if [[ "${rrc:-}" == 0 && "${rcode:-}" == 404 ]]; then
+            rm -f "$src_retry_file" "$2"
+            src_retry_file=""
+            return 2
+        fi
+    fi
+    rm -f "$src_retry_file"
+    src_retry_file=""
     [[ $crc -eq 0 ]] || return 1
     case "$code" in
         200) return 0 ;;
@@ -3682,7 +3706,7 @@ The command also uses it, defaulting to the repository's main branch, to fetch a
 .B GITHUB_TOKEN
 A GitHub token; with neither, \fBgh auth token --hostname github.com\fR is tried when \fBgh\fR is installed.
 With one, the files of \fBcodeo update\fR come from the GitHub API, git runs under a credential helper for \fBhttps://github.com\fR set for that one command (nothing is written to \fB~/.gitconfig\fR), the container's clone gets the token for that one command, and an image Docker cannot fetch is built from a clone the host's git makes, so a private repository works.
-A value with a space, a quote or a newline in it is ignored with a note that names the variable.
+A value is trimmed of leading and trailing whitespace, a trailing newline included, and used; one with a space, a quote or another character a token cannot hold inside it is ignored with a note that names the variable.
 The token reaches no image layer, build argument, label or log.
 A token GitHub rejects (HTTP 401 or 403) is skipped for that file and the public URL is tried once; a private repository then still fails, with a hint at the token. In a project that downloads from its base branch, a rejected token whose public retry finds no \fBSHA256SUMS\fR goes on as with no token.
 With none the public path is unchanged.
