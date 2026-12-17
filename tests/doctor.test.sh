@@ -7,149 +7,7 @@
 #       Exits non-zero and names the first failing case; prints "all cases passed" otherwise.
 set -euo pipefail
 
-plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-script="$plugin_root/scripts/doctor.sh"
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
-export HOME="$work/home"
-mkdir -p "$HOME" "$work/bin" "$work/repo/.codeo"
-git config --global user.name tester
-git config --global user.email tester@example.com
-git init -q "$work/repo"
-cd "$work/repo"
-
-# Stub gh: `api -i user` answers headers with scopes from GH_SCOPES; the rules endpoint answers
-# the contexts in GH_CHECKS; `project view` fails for the number in GH_BAD_PROJECT.
-cat > "$work/bin/gh" <<'STUB'
-#!/usr/bin/env bash
-echo "$*" >> "${GH_LOG:-/dev/null}"
-[[ -z ${GH_DELAY:-} ]] || sleep "$GH_DELAY"
-# A paginated rulesets list: GH_RULESET_PAGES answers two arrays one after another, as gh does for two pages.
-if [[ "$*" == "api --paginate repos/"*"/rulesets" ]]; then
-    [[ -z "${GH_RULESET_PAGES:-}" ]] || {
-        echo '[{"id":1,"name":"default branch","target":"branch","enforcement":"active"},{"id":2,"name":"issue branches","target":"branch","enforcement":"active"}]'
-        echo '[{"id":3,"name":"release tags","target":"tag","enforcement":"active"}]'
-        exit 0; }
-    exec "$0" api "$3"
-fi
-case "$1 ${2:-}" in
-    "api -i")
-        [[ -z "${GH_AUTH_FAIL:-}" ]] || { echo "To get started with GitHub CLI, please run:  gh auth login" >&2; exit 4; }
-        [[ -z "${GH_NO_SCOPES_HEADER:-}" ]] || { printf 'HTTP/2.0 200 OK\r\n\r\n{"login":"me"}\n'; exit 0; }
-        printf 'HTTP/2.0 200 OK\r\nX-Oauth-Scopes: %s\r\n\r\n{"login":"me"}\n' "${GH_SCOPES:-repo, project}" ;;
-    "api --paginate")
-        [[ -z "${GH_LABELS_FAIL:-}" ]] || { echo "boom" >&2; exit 1; }
-        if [[ -v GH_LABELS ]]; then printf '%s\n' "$GH_LABELS"
-        else printf '%s\n' "priority: blocker" "priority: high" "priority: medium" "priority: low" "bug"; fi ;;
-    "api repos/"*"/rules/branches/"*)
-        # The effective rules for the base branch. GH_RULES_NONE answers an empty list; GH_RULES_OMIT
-        # drops the named rule types; GH_APPROVALS and GH_CODE_OWNER set the pull_request rule;
-        # GH_CHECKS the check contexts; GH_INTEGRATION their integration id ("none" omits it);
-        # GH_INTEGRATIONS ("lint=1234 tests=none") sets it per check.
-        [[ -z "${GH_RULES_NONE:-}" ]] || { echo '[]'; exit 0; }
-        jq -n --arg c "${GH_CHECKS:-tests qc-verdict}" --arg omit "${GH_RULES_OMIT:-}" \
-            --argjson n "${GH_APPROVALS:-1}" --argjson co "${GH_CODE_OWNER:-true}" --arg i "${GH_INTEGRATION:-15368}" --arg per "${GH_INTEGRATIONS:-}" '
-            ($per | split(" ") | map(select(. != "") | split("=") | {key:.[0], value:.[1]}) | from_entries) as $m |
-            [{type:"pull_request",parameters:{required_approving_review_count:$n,require_code_owner_review:$co}},
-             {type:"non_fast_forward"},{type:"deletion"},
-             {type:"required_status_checks",parameters:{required_status_checks:($c|split(" ")|map(. as $k | {context:.}
-                + (($m[$k] // $i) as $id | if $id == "none" then {} else {integration_id:($id|tonumber)} end)))}}]
-            | map(select(.type as $t | ($omit|split(" ")|index($t)) == null))' ;;
-    "api repos/"*"/rulesets")
-        # The list carries no conditions or bypass actors, as on GitHub. GH_RULESETS_NONE: empty list.
-        [[ -z "${GH_RULESET_LIST_FAIL:-}" ]] || { echo "HTTP 403" >&2; exit 1; }
-        [[ -z "${GH_RULESETS_NONE:-}" ]] || { echo '[]'; exit 0; }
-        # GH_NO_TAG_RULESET leaves the tag ruleset (id 3) out of the list.
-        if [[ -n "${GH_NO_TAG_RULESET:-}" ]]; then
-            echo '[{"id":1,"name":"default branch","target":"branch","enforcement":"active"},{"id":2,"name":"issue branches","target":"branch","enforcement":"active"}]'
-        else
-            echo '[{"id":1,"name":"default branch","target":"branch","enforcement":"active"},{"id":2,"name":"issue branches","target":"branch","enforcement":"active"},{"id":3,"name":"release tags","target":"tag","enforcement":"active"}]'
-        fi ;;
-    "api repos/"*"/contents/"*)
-        # CODEOWNERS is at GH_CODEOWNERS_AT (default .github/CODEOWNERS); GH_NO_CODEOWNERS has none.
-        path=${2#repos/*/contents/}; path=${path%%\?*}
-        # GH_SLOW_CONTENTS makes every path but .github/CODEOWNERS hang for 30 s.
-        [[ -z "${GH_SLOW_CONTENTS:-}" || "$path" == .github/CODEOWNERS ]] || sleep 30
-        [[ -z "${GH_CODEOWNERS_ERR:-}" ]] || { echo "gh: Internal Server Error (HTTP 500)" >&2; exit 1; }
-        [[ -z "${GH_NO_CODEOWNERS:-}" && "$path" == "${GH_CODEOWNERS_AT:-.github/CODEOWNERS}" ]] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
-        # GH_CODEOWNERS_BODY is the file's text; GH_CODEOWNERS_NOBODY answers a file with no readable content.
-        if [[ -n "${GH_CODEOWNERS_NOBODY:-}" ]]; then echo '{"type":"file","name":"CODEOWNERS"}'; exit 0; fi
-        body=${GH_CODEOWNERS_BODY-$'/.github/ @me\n/.codeo/config.json @me\n'}
-        jq -n --arg b "$body" '{type:"file",name:"CODEOWNERS",encoding:"base64",content:($b|@base64)}' ;;
-    "api repos/"*"/rulesets/"*)
-        [[ -z "${GH_RULESET_FAIL:-}" ]] || { echo "HTTP 403" >&2; exit 1; }
-        id=${2##*/}
-        if [[ $id == 3 ]]; then
-            jq -n --arg r "${GH_TAG_RULES:-creation update deletion}" --arg inc "${GH_TAG_INCLUDE:-refs/tags/v*}" --arg enf "${GH_TAG_ENFORCEMENT:-active}" '
-                {id:3,name:"release tags",target:"tag",enforcement:$enf,
-                 conditions:{ref_name:{include:($inc|split(" ")),exclude:[]}},
-                 rules:($r|split(" ")|map({type:.})),bypass_actors:[]}'
-        elif [[ $id == 1 ]]; then
-            jq -n --arg mode "${GH_BYPASS_MODE:-pull_request}" --arg hidden "${GH_BYPASS_HIDDEN:-}" --arg exc "${GH_BASE_EXCLUDE:-}" '
-                {id:1,name:"default branch",target:"branch",enforcement:"active",
-                 conditions:{ref_name:{include:["~DEFAULT_BRANCH"],exclude:($exc|split(" ")|map(select(. != "")))}},
-                 rules:[{type:"pull_request"},{type:"non_fast_forward"},{type:"deletion"}],
-                 bypass_actors:[{actor_id:5,actor_type:"RepositoryRole",bypass_mode:$mode}]}
-                | if $hidden != "" then del(.bypass_actors) else . end'
-        else
-            jq -n --arg inc "${GH_PREFIXES:-refs/heads/feat/** refs/heads/fix/** refs/heads/docs/** refs/heads/chore/** refs/heads/issue/**}" \
-                --arg r "${GH_ISSUE_RULES:-deletion non_fast_forward}" --arg exc "${GH_EXCLUDE:-}" --arg raw "${GH_INCLUDE_RAW:-}" '
-                {id:2,name:"issue branches",target:"branch",enforcement:"active",
-                 conditions:{ref_name:{include:(if $raw != "" then ($raw|fromjson) else ($inc|split(" ")) end),exclude:($exc|split(" ")|map(select(. != "")))}},
-                 rules:($r|split(" ")|map({type:.})),
-                 bypass_actors:[{actor_id:5,actor_type:"RepositoryRole",bypass_mode:"always"}]}'
-        fi ;;
-    "api repos/"*)
-        echo '[]' ;;
-    "project view")
-        [[ "$3" != "${GH_BAD_PROJECT:-}" ]] || { echo "not found" >&2; exit 1; }
-        echo '{}' ;;
-    "project field-list")
-        [[ -z "${GH_FIELDS_FAIL:-}" ]] || { echo "boom" >&2; exit 1; }
-        [[ -z "${GH_NO_STATUS:-}" ]] || { echo '{"fields":[{"name":"Title","type":"ProjectV2Field"}],"totalCount":1}'; exit 0; }
-        opts_var="GH_OPTS_$3"
-        jq -n --arg o "${!opts_var:-${GH_STATUS_OPTS:-Backlog,Ready,In progress,In review,Done}}" \
-            '{fields:[{name:"Title",type:"ProjectV2Field"},{name:"Status",type:"ProjectV2SingleSelectField",options:($o|split(",")|map({id:.,name:.}))}],totalCount:2}' ;;
-    *) echo "unexpected gh $*" >&2; exit 1 ;;
-esac
-STUB
-chmod +x "$work/bin/gh"
-export PATH="$work/bin:$PATH"
-# A host agy must not print the conditional agy row: hide it, and point every case that wants agy at the stub by path.
-source "$plugin_root/tests/fixtures/path-without.sh"
-export PATH="$(path_without "$work/mirror" agy)"
-stub_agy="$plugin_root/tests/fixtures/agy/stub-agy.sh"
-# Neutral by default: not in a container, so the image check prints no row unless a case opts in.
-export CODEO_DOCKERENV="$work/no-dockerenv" CODEO_CONTAINERENV="$work/no-containerenv" CODEO_SANDBOX_MARK="$work/no-sandbox-mark"
-# No case reaches the network: a tag lookup goes to a repository that does not exist unless a case points it elsewhere.
-export CODEO_PLUGIN_URL="$work/no-such-release.git"
-# No case reads the real CLAUDE_CONFIG_DIR: the superpowers lookup falls back to $HOME unless a case sets it.
-unset CLAUDE_CONFIG_DIR
-
-fail() { echo "FAIL: $1" >&2; echo "$out" >&2; exit 1; }
-
-healthy='{"schema":1,"repo":{"owner":"acme","name":"widgets"},"baseBranch":"main","board":{"owner":"acme","projects":[2]},"suites":[{"name":"s","paths":["a"],"build":"git status","test":"jq --version"}]}'
-# origin/main for the scratch repo: base_json (default: the checkout's own .codeo/config.json, so a pin names an
-# allowed repo) committed without touching the work tree; base_json=NONE leaves no origin/main at all.
-pinned=$(jq -c '.plugin = {repo: "acme/widgets"}' <<<"$healthy")
-base_json=""
-origin_head_unset=""
-sync_origin() {
-    local src blob tree commit
-    git update-ref -d refs/remotes/origin/main 2>/dev/null || true
-    git symbolic-ref --delete refs/remotes/origin/HEAD 2>/dev/null || true
-    [[ $base_json != NONE ]] || return 0
-    if [[ -n $base_json ]]; then src=$work/base.json; printf '%s\n' "$base_json" > "$src"; else src=.codeo/config.json; fi
-    [[ -f $src ]] || return 0
-    blob=$(git hash-object -w "$src")
-    tree=$(printf '100644 blob %s\t%s\n' "$blob" config.json | git mktree)
-    tree=$(printf '040000 tree %s\t%s\n' "$tree" .codeo | git mktree)
-    commit=$(git -c user.name=t -c user.email=t@t commit-tree "$tree" -m base)
-    git update-ref refs/remotes/origin/main "$commit"
-    [[ -n ${origin_head_unset:-} ]] || git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
-}
-run() { sync_origin; out=$(bash "$script" "$@" 2>&1) && rc=0 || rc=$?; }
-
+source "$(dirname "${BASH_SOURCE[0]}")/fixtures/doctor-lib.sh"
 doctor_ruleset_honours_exclude() {
     echo "$healthy" > .codeo/config.json
     GH_PREFIXES="~ALL" GH_EXCLUDE="refs/heads/feat/**" run
@@ -2305,60 +2163,232 @@ doctor_gate_docs_name_the_row() {
     grep -q '\*\*gate\.\*\*' "$plugin_root/docs/troubleshooting.md" || fail "docs/troubleshooting.md has no gate entry"
 }
 
-for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_all_resolve doctor_tools_prints_no_row_without_a_list doctor_tools_prints_no_row_on_a_host doctor_tools_prints_no_row_in_a_sandbox doctor_tools_fails_a_value_that_is_not_a_list doctor_tools_fails_an_entry_that_is_not_a_command_name doctor_tools_names_an_empty_entry doctor_tools_quotes_an_entry_with_whitespace doctor_tools_prints_no_row_when_the_config_is_unusable doctor_tools_row_appears_in_the_markdown_table \
-    doctor_plugin_pin_install_command_uses_the_configured_repo doctor_config_keys_rejects_a_flat_dotted_key doctor_config_keys_ok_for_a_healthy_config doctor_config_keys_accepts_tools doctor_config_keys_accepts_review_agy doctor_config_keys_accepts_wiki_publish doctor_config_keys_accepts_prune_keep doctor_config_keys_names_a_misspelt_wiki_publish doctor_config_keys_names_a_misspelt_key_with_its_nearest_known_key \
-    doctor_config_keys_reaches_into_arrays_of_objects doctor_config_keys_gives_no_hint_when_nothing_is_one_edit_away \
-    doctor_config_keys_lets_the_free_maps_name_anything doctor_config_keys_names_every_unknown_key_on_one_line \
-    config_keys_table_lists_plugin_allow_and_sha \
-    doctor_config_keys_is_skipped_when_the_config_is_unusable doctor_config_keys_passes_every_config_the_project_ships \
-    doctor_markdown_has_a_config_keys_row \
-    doctor_plugin_pin_ok_when_the_pin_is_this_plugin doctor_plugin_pin_fails_on_an_older_or_newer_pin doctor_plugin_pin_remedy_has_a_private_form \
-    doctor_plugin_pin_cannot_verify_a_ref_that_is_not_a_tag doctor_plugin_pin_ok_when_not_pinned \
-    doctor_plugin_pin_is_skipped_when_the_config_is_unusable doctor_plugin_pin_cannot_verify_an_unreadable_plugin_version doctor_plugin_pin_cannot_verify_a_development_plugin_version \
-    doctor_markdown_has_a_plugin_pin_row \
-    doctor_plugin_allow_is_ok_when_not_pinned doctor_plugin_allow_is_ok_for_an_allowed_pin doctor_plugin_allow_fails_a_repo_off_the_base_allow_list \
-    doctor_plugin_allow_fails_when_the_base_config_is_unreadable doctor_plugin_allow_asks_origin_when_origin_head_is_unset doctor_plugin_allow_asks_origin_without_timeout doctor_plugin_allow_uses_gtimeout_when_timeout_is_absent doctor_wiki_uses_gtimeout_when_timeout_is_absent doctor_wiki_runs_without_a_timeout_binary doctor_bounds_prefer_timeout doctor_plugin_allow_fails_when_origin_cannot_say doctor_plugin_allow_fails_a_malformed_plugin_sha doctor_plugin_allow_gives_the_verdicts_in_the_shared_table \
-    doctor_plugin_allow_fails_a_sha_the_tag_does_not_resolve_to doctor_plugin_allow_cannot_verify_the_sha_when_the_tag_cannot_be_looked_up \
-    doctor_markdown_prints_one_row_per_check doctor_markdown_marks_a_failing_check \
-    doctor_markdown_keeps_a_pipe_in_one_cell doctor_without_the_flag_is_unchanged doctor_rejects_an_unknown_argument doctor_help_prints_usage_and_exits_zero \
-    doctor_skill_runs_the_script_with_the_flag \
-    doctor_without_a_base_branch_key_says_config_is_unusable \
-    doctor_with_a_todo_config_reports_schema_ok_and_no_priority_labels doctor_fails_containers_without_the_plugin_pin doctor_containers_newer_only_is_ok_and_names_no_force doctor_containers_older_names_the_refresh doctor_containers_edited_is_named doctor_containers_newer_and_older_names_no_force doctor_containers_newer_and_missing_names_the_plain_run doctor_overlays_ok_with_trailing_whitespace_and_crlf doctor_overlays_fail_on_a_duplicate_section \
-    doctor_overlays_hint_at_a_double_space_heading doctor_superpowers_json_without_plugins_key_is_not_a_fail \
-    doctor_overlays_ok_when_none doctor_overlays_ok_counts_sections \
-    doctor_overlays_fail_names_file_section_and_known_points doctor_superpowers_fail_with_install_command \
-    doctor_superpowers_ok_when_present doctor_superpowers_undetectable_is_not_a_fail \
-    doctor_wiki_prints_no_row_unless_publish_is_true doctor_wiki_reports_each_state_as_ok \
-    doctor_agy_absent_prints_nothing doctor_agy_installed_reports_ok doctor_agy_configured_but_missing_is_ok_not_fail doctor_agy_claude_model_warns_and_stays_ok doctor_agy_never_fails_when_the_stub_errors doctor_agy_without_timeout_still_reports_installed doctor_agy_uses_gtimeout_when_timeout_is_absent doctor_agy_invalid_settings_fail_naming_the_diagnostic \
-    doctor_reports_an_unauthenticated_gh_without_hanging doctor_git_identity_ok_when_both_are_set doctor_git_identity_names_only_what_is_missing \
-    doctor_outside_a_repository_prints_twenty_one_lines_and_fails_cleanly \
-    doctor_does_not_call_an_unusable_config_no_board doctor_accepts_a_token_that_sends_no_scopes_header \
-    doctor_names_the_right_command_when_build_is_empty doctor_encodes_a_slash_in_the_base_branch \
-    doctor_requires_bash_4_3 doctor_codename_ok_when_valid doctor_codename_ok_when_not_set \
-    doctor_codename_fails_when_malformed doctor_codename_is_skipped_when_the_config_is_unusable \
-    doctor_reports_a_todo_marker_as_a_config_failure_and_skips_the_ruleset doctor_passes_a_healthy_project board_status_options_are_checked doctor_board_skips_a_non_gate_project_without_the_option doctor_board_fails_when_the_gate_project_lacks_an_option doctor_board_without_a_gate_judges_every_project doctor_fails_when_the_board_scope_is_missing \
-    doctor_ignores_the_project_scope_without_a_board doctor_fails_when_a_suite_command_is_not_installed \
-    doctor_fails_when_the_ruleset_lacks_a_required_check doctor_reports_every_failure_not_only_the_first \
-    doctor_survives_an_unusable_config \
-    doctor_ruleset_honours_exclude doctor_ruleset_accepts_wildcard_includes doctor_ruleset_tags_accepts_refs_tags_star doctor_ruleset_bypass_flags_exempt doctor_ruleset_bypass_ok_line_names_both_modes_it_fails \
-    doctor_ruleset_bypass_ignores_an_excluded_base doctor_ruleset_reads_every_page doctor_ruleset_tags_ignores_a_ruleset_that_is_not_active \
-    doctor_ruleset_tags_is_not_checked_for_a_consumer_project doctor_ruleset_tags_not_checked_row_survives_unreadable_rulesets doctor_ruleset_tags_is_not_checked_without_a_pin doctor_ruleset_tags_compares_the_repository_without_case \
-    doctor_ruleset_review_fails_when_codeowners_cannot_be_read \
-    doctor_fails_ruleset_when_a_check_has_the_wrong_integration_id doctor_ruleset_accepts_another_app_for_a_non_qc_check doctor_ruleset_fails_a_check_with_no_integration_id doctor_ruleset_fails_qc_verdict_from_another_app doctor_fails_ruleset_base_without_non_fast_forward doctor_fails_ruleset_review_at_zero_approvals doctor_fails_ruleset_review_without_code_owner_review doctor_fails_ruleset_review_without_a_codeowners_file doctor_fails_ruleset_tags_without_a_tag_ruleset doctor_fails_ruleset_tags_when_a_rule_is_missing doctor_fails_ruleset_bypass_on_an_always_actor doctor_says_cannot_verify_when_bypass_actors_are_hidden doctor_fails_ruleset_branches_when_a_prefix_is_missing doctor_fails_ruleset_branches_without_chore doctor_ruleset_branches_follows_label_types doctor_ruleset_branches_never_globs_a_label_type doctor_ruleset_branches_treats_an_empty_label_types_as_the_defaults doctor_reports_every_new_row_on_a_repository_with_no_rulesets doctor_ruleset_branches_wants_only_cut_prefixes doctor_ruleset_review_requires_codeowners_paths doctor_ruleset_review_accepts_covering_codeowners doctor_ruleset_review_patterns_are_not_glob_expanded doctor_codeowners_last_match_wins doctor_codeowners_ownerless_line_removes_ownership doctor_codeowners_matches_patterns_not_literals doctor_codeowners_github_needs_the_whole_directory doctor_ruleset_claims_fails_when_a_rule_blocks_codeo_refs doctor_ruleset_claims_fails_on_required_signatures doctor_ruleset_claims_fails_when_a_ruleset_cannot_be_read doctor_ruleset_claims_fails_when_the_rulesets_cannot_be_evaluated \
-    doctor_priority_labels_ok_when_all_four_exist doctor_priority_labels_fail_names_the_missing_one \
-    doctor_priority_labels_fail_when_labels_cannot_be_read doctor_priority_labels_say_nothing_when_off \
-    doctor_priority_labels_say_nothing_when_the_config_is_unusable \
-    doctor_image_fails_on_a_dockerfile_mismatch_with_the_fix doctor_image_is_ok_when_the_hashes_match doctor_image_unrecorded_is_ok_and_says_a_rebuild_adds_it doctor_image_other_route_is_ok_and_says_why doctor_prints_no_image_row_outside_a_container doctor_prints_no_image_row_in_a_sandbox doctor_prints_no_image_row_without_the_script \
-    doctor_priority_create_command_works_with_a_space_in_the_plugin_path \
-    doctor_superpowers_reads_claude_config_dir doctor_superpowers_unreadable_file_under_claude_config_dir_cannot_verify \
-    doctor_suites_resolves_the_word_after_env_assignments \
-    doctor_markdown_marks_an_unverified_row doctor_markdown_keeps_an_informational_row_verified \
-    doctor_host_service_answered_is_ok doctor_host_service_pool_names_hosts_that_did_not_answer doctor_host_service_silent_is_unverified_not_a_failure doctor_host_service_refused_fails doctor_host_service_prints_nothing_outside_a_container_or_without_the_serve_directory doctor_host_service_without_timeout_runs_nothing \
-    doctor_network_reads_run_in_parallel doctor_output_is_the_same_with_parallel_reads doctor_a_failed_background_read_gives_the_same_fail_rows doctor_removes_its_scratch_directory doctor_exit_does_not_wait_for_a_read_nobody_consumed \
-    doctor_serial_reads_give_the_same_output doctor_falls_back_to_tmp_when_tmpdir_is_unusable \
-    doctor_host_service_pool_refused_by_every_host_fails doctor_host_service_silent_names_a_broken_setup \
-    doctor_skill_is_cheap_and_names_no_row_counts doctor_docs_describe_the_new_rows \
-    doctor_gate_local_skips_the_ruleset_reads doctor_gate_row_ok doctor_gate_row_takes_the_host_from_the_environment doctor_gate_row_fails_without_flock doctor_gate_row_fails_without_a_required_tool doctor_gate_row_needs_tar_only_for_a_mac doctor_gate_row_fails_without_setsid_wait doctor_gate_row_warns_without_timeout doctor_gate_row_required_mac_unreachable_fails doctor_gate_row_advisory_mac_unreachable_is_unverified doctor_gate_row_required_mode_without_host_fails doctor_gate_row_invalid_mode_fails doctor_gate_github_mode_changes_nothing doctor_config_keys_accepts_the_gate_keys doctor_gate_docs_name_the_row; do
-    "$c"
-done
+helpers=(
+    codename_line
+    image_project
+    image_cleanup
+    containers_project_with_pin
+    plugin_allow_row
+    make_tag_repo
+    path_without_names
+    plugin_allow_origin_setup
+    keys_line
+    hs_stub
+    hs_run
+    hs_cleanup
+    tools_run
+    tools_config
+    gate_run
+    gate_cfg
+)
+
+cases=(
+    doctor_tools_fails_naming_every_missing_tool
+    doctor_tools_is_ok_when_all_resolve
+    doctor_tools_prints_no_row_without_a_list
+    doctor_tools_prints_no_row_on_a_host
+    doctor_tools_prints_no_row_in_a_sandbox
+    doctor_tools_fails_a_value_that_is_not_a_list
+    doctor_tools_fails_an_entry_that_is_not_a_command_name
+    doctor_tools_names_an_empty_entry
+    doctor_tools_quotes_an_entry_with_whitespace
+    doctor_tools_prints_no_row_when_the_config_is_unusable
+    doctor_tools_row_appears_in_the_markdown_table
+    doctor_plugin_pin_install_command_uses_the_configured_repo
+    doctor_config_keys_rejects_a_flat_dotted_key
+    doctor_config_keys_ok_for_a_healthy_config
+    doctor_config_keys_accepts_tools
+    doctor_config_keys_accepts_review_agy
+    doctor_config_keys_accepts_wiki_publish
+    doctor_config_keys_accepts_prune_keep
+    doctor_config_keys_names_a_misspelt_wiki_publish
+    doctor_config_keys_names_a_misspelt_key_with_its_nearest_known_key
+    doctor_config_keys_reaches_into_arrays_of_objects
+    doctor_config_keys_gives_no_hint_when_nothing_is_one_edit_away
+    doctor_config_keys_lets_the_free_maps_name_anything
+    doctor_config_keys_names_every_unknown_key_on_one_line
+    config_keys_table_lists_plugin_allow_and_sha
+    doctor_config_keys_is_skipped_when_the_config_is_unusable
+    doctor_config_keys_passes_every_config_the_project_ships
+    doctor_markdown_has_a_config_keys_row
+    doctor_plugin_pin_ok_when_the_pin_is_this_plugin
+    doctor_plugin_pin_fails_on_an_older_or_newer_pin
+    doctor_plugin_pin_remedy_has_a_private_form
+    doctor_plugin_pin_cannot_verify_a_ref_that_is_not_a_tag
+    doctor_plugin_pin_ok_when_not_pinned
+    doctor_plugin_pin_is_skipped_when_the_config_is_unusable
+    doctor_plugin_pin_cannot_verify_an_unreadable_plugin_version
+    doctor_plugin_pin_cannot_verify_a_development_plugin_version
+    doctor_markdown_has_a_plugin_pin_row
+    doctor_plugin_allow_is_ok_when_not_pinned
+    doctor_plugin_allow_is_ok_for_an_allowed_pin
+    doctor_plugin_allow_fails_a_repo_off_the_base_allow_list
+    doctor_plugin_allow_fails_when_the_base_config_is_unreadable
+    doctor_plugin_allow_asks_origin_when_origin_head_is_unset
+    doctor_plugin_allow_asks_origin_without_timeout
+    doctor_plugin_allow_uses_gtimeout_when_timeout_is_absent
+    doctor_wiki_uses_gtimeout_when_timeout_is_absent
+    doctor_wiki_runs_without_a_timeout_binary
+    doctor_bounds_prefer_timeout
+    doctor_plugin_allow_fails_when_origin_cannot_say
+    doctor_plugin_allow_fails_a_malformed_plugin_sha
+    doctor_plugin_allow_gives_the_verdicts_in_the_shared_table
+    doctor_plugin_allow_fails_a_sha_the_tag_does_not_resolve_to
+    doctor_plugin_allow_cannot_verify_the_sha_when_the_tag_cannot_be_looked_up
+    doctor_markdown_prints_one_row_per_check
+    doctor_markdown_marks_a_failing_check
+    doctor_markdown_keeps_a_pipe_in_one_cell
+    doctor_without_the_flag_is_unchanged
+    doctor_rejects_an_unknown_argument
+    doctor_help_prints_usage_and_exits_zero
+    doctor_skill_runs_the_script_with_the_flag
+    doctor_without_a_base_branch_key_says_config_is_unusable
+    doctor_with_a_todo_config_reports_schema_ok_and_no_priority_labels
+    doctor_fails_containers_without_the_plugin_pin
+    doctor_containers_newer_only_is_ok_and_names_no_force
+    doctor_containers_older_names_the_refresh
+    doctor_containers_edited_is_named
+    doctor_containers_newer_and_older_names_no_force
+    doctor_containers_newer_and_missing_names_the_plain_run
+    doctor_overlays_ok_with_trailing_whitespace_and_crlf
+    doctor_overlays_fail_on_a_duplicate_section
+    doctor_overlays_hint_at_a_double_space_heading
+    doctor_superpowers_json_without_plugins_key_is_not_a_fail
+    doctor_overlays_ok_when_none
+    doctor_overlays_ok_counts_sections
+    doctor_overlays_fail_names_file_section_and_known_points
+    doctor_superpowers_fail_with_install_command
+    doctor_superpowers_ok_when_present
+    doctor_superpowers_undetectable_is_not_a_fail
+    doctor_wiki_prints_no_row_unless_publish_is_true
+    doctor_wiki_reports_each_state_as_ok
+    doctor_agy_absent_prints_nothing
+    doctor_agy_installed_reports_ok
+    doctor_agy_configured_but_missing_is_ok_not_fail
+    doctor_agy_claude_model_warns_and_stays_ok
+    doctor_agy_never_fails_when_the_stub_errors
+    doctor_agy_without_timeout_still_reports_installed
+    doctor_agy_uses_gtimeout_when_timeout_is_absent
+    doctor_agy_invalid_settings_fail_naming_the_diagnostic
+    doctor_reports_an_unauthenticated_gh_without_hanging
+    doctor_git_identity_ok_when_both_are_set
+    doctor_git_identity_names_only_what_is_missing
+    doctor_outside_a_repository_prints_twenty_one_lines_and_fails_cleanly
+    doctor_does_not_call_an_unusable_config_no_board
+    doctor_accepts_a_token_that_sends_no_scopes_header
+    doctor_names_the_right_command_when_build_is_empty
+    doctor_encodes_a_slash_in_the_base_branch
+    doctor_requires_bash_4_3
+    doctor_codename_ok_when_valid
+    doctor_codename_ok_when_not_set
+    doctor_codename_fails_when_malformed
+    doctor_codename_is_skipped_when_the_config_is_unusable
+    doctor_reports_a_todo_marker_as_a_config_failure_and_skips_the_ruleset
+    doctor_passes_a_healthy_project
+    board_status_options_are_checked
+    doctor_board_skips_a_non_gate_project_without_the_option
+    doctor_board_fails_when_the_gate_project_lacks_an_option
+    doctor_board_without_a_gate_judges_every_project
+    doctor_fails_when_the_board_scope_is_missing
+    doctor_ignores_the_project_scope_without_a_board
+    doctor_fails_when_a_suite_command_is_not_installed
+    doctor_fails_when_the_ruleset_lacks_a_required_check
+    doctor_reports_every_failure_not_only_the_first
+    doctor_survives_an_unusable_config
+    doctor_ruleset_honours_exclude
+    doctor_ruleset_accepts_wildcard_includes
+    doctor_ruleset_tags_accepts_refs_tags_star
+    doctor_ruleset_bypass_flags_exempt
+    doctor_ruleset_bypass_ok_line_names_both_modes_it_fails
+    doctor_ruleset_bypass_ignores_an_excluded_base
+    doctor_ruleset_reads_every_page
+    doctor_ruleset_tags_ignores_a_ruleset_that_is_not_active
+    doctor_ruleset_tags_is_not_checked_for_a_consumer_project
+    doctor_ruleset_tags_not_checked_row_survives_unreadable_rulesets
+    doctor_ruleset_tags_is_not_checked_without_a_pin
+    doctor_ruleset_tags_compares_the_repository_without_case
+    doctor_ruleset_review_fails_when_codeowners_cannot_be_read
+    doctor_fails_ruleset_when_a_check_has_the_wrong_integration_id
+    doctor_ruleset_accepts_another_app_for_a_non_qc_check
+    doctor_ruleset_fails_a_check_with_no_integration_id
+    doctor_ruleset_fails_qc_verdict_from_another_app
+    doctor_fails_ruleset_base_without_non_fast_forward
+    doctor_fails_ruleset_review_at_zero_approvals
+    doctor_fails_ruleset_review_without_code_owner_review
+    doctor_fails_ruleset_review_without_a_codeowners_file
+    doctor_fails_ruleset_tags_without_a_tag_ruleset
+    doctor_fails_ruleset_tags_when_a_rule_is_missing
+    doctor_fails_ruleset_bypass_on_an_always_actor
+    doctor_says_cannot_verify_when_bypass_actors_are_hidden
+    doctor_fails_ruleset_branches_when_a_prefix_is_missing
+    doctor_fails_ruleset_branches_without_chore
+    doctor_ruleset_branches_follows_label_types
+    doctor_ruleset_branches_never_globs_a_label_type
+    doctor_ruleset_branches_treats_an_empty_label_types_as_the_defaults
+    doctor_reports_every_new_row_on_a_repository_with_no_rulesets
+    doctor_ruleset_branches_wants_only_cut_prefixes
+    doctor_ruleset_review_requires_codeowners_paths
+    doctor_ruleset_review_accepts_covering_codeowners
+    doctor_ruleset_review_patterns_are_not_glob_expanded
+    doctor_codeowners_last_match_wins
+    doctor_codeowners_ownerless_line_removes_ownership
+    doctor_codeowners_matches_patterns_not_literals
+    doctor_codeowners_github_needs_the_whole_directory
+    doctor_ruleset_claims_fails_when_a_rule_blocks_codeo_refs
+    doctor_ruleset_claims_fails_on_required_signatures
+    doctor_ruleset_claims_fails_when_a_ruleset_cannot_be_read
+    doctor_ruleset_claims_fails_when_the_rulesets_cannot_be_evaluated
+    doctor_priority_labels_ok_when_all_four_exist
+    doctor_priority_labels_fail_names_the_missing_one
+    doctor_priority_labels_fail_when_labels_cannot_be_read
+    doctor_priority_labels_say_nothing_when_off
+    doctor_priority_labels_say_nothing_when_the_config_is_unusable
+    doctor_image_fails_on_a_dockerfile_mismatch_with_the_fix
+    doctor_image_is_ok_when_the_hashes_match
+    doctor_image_unrecorded_is_ok_and_says_a_rebuild_adds_it
+    doctor_image_other_route_is_ok_and_says_why
+    doctor_prints_no_image_row_outside_a_container
+    doctor_prints_no_image_row_in_a_sandbox
+    doctor_prints_no_image_row_without_the_script
+    doctor_priority_create_command_works_with_a_space_in_the_plugin_path
+    doctor_superpowers_reads_claude_config_dir
+    doctor_superpowers_unreadable_file_under_claude_config_dir_cannot_verify
+    doctor_suites_resolves_the_word_after_env_assignments
+    doctor_markdown_marks_an_unverified_row
+    doctor_markdown_keeps_an_informational_row_verified
+    doctor_host_service_answered_is_ok
+    doctor_host_service_pool_names_hosts_that_did_not_answer
+    doctor_host_service_silent_is_unverified_not_a_failure
+    doctor_host_service_refused_fails
+    doctor_host_service_prints_nothing_outside_a_container_or_without_the_serve_directory
+    doctor_host_service_without_timeout_runs_nothing
+    doctor_network_reads_run_in_parallel
+    doctor_output_is_the_same_with_parallel_reads
+    doctor_a_failed_background_read_gives_the_same_fail_rows
+    doctor_removes_its_scratch_directory
+    doctor_exit_does_not_wait_for_a_read_nobody_consumed
+    doctor_serial_reads_give_the_same_output
+    doctor_falls_back_to_tmp_when_tmpdir_is_unusable
+    doctor_host_service_pool_refused_by_every_host_fails
+    doctor_host_service_silent_names_a_broken_setup
+    doctor_skill_is_cheap_and_names_no_row_counts
+    doctor_docs_describe_the_new_rows
+    doctor_gate_local_skips_the_ruleset_reads
+    doctor_gate_row_ok
+    doctor_gate_row_takes_the_host_from_the_environment
+    doctor_gate_row_fails_without_flock
+    doctor_gate_row_fails_without_a_required_tool
+    doctor_gate_row_needs_tar_only_for_a_mac
+    doctor_gate_row_fails_without_setsid_wait
+    doctor_gate_row_warns_without_timeout
+    doctor_gate_row_required_mac_unreachable_fails
+    doctor_gate_row_advisory_mac_unreachable_is_unverified
+    doctor_gate_row_required_mode_without_host_fails
+    doctor_gate_row_invalid_mode_fails
+    doctor_gate_github_mode_changes_nothing
+    doctor_config_keys_accepts_the_gate_keys
+    doctor_gate_docs_name_the_row
+)
+
+for c in "${cases[@]}"; do "$c"; done
 echo "all cases passed"
