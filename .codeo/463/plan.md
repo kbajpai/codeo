@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1, after Q1-Q3 were answered and the plan was approved to save (the engineer said to commit and push). Q4, an overlap with #455 on `docs/configuration.md`, is open, so no outcome is written and the plan is saved at `docs/plans/2026-12-17-clock-chat-comment-settings-463.md` awaiting it. The `skill:init`, `skill:plan`, `skill:implement`, `skill:qc` and `skill:close` leases are held. Earlier: the issue, `scripts/clock.sh`, `lib/clock.jq`, `docs/clock.md`, `docs/configuration.md`, `lib/config-keys.tsv`, the five workflow skills' clock steps and both clock tests are read. The issue settles the three keys, their values and defaults, the shape of the compact step table and the columns of the per-model table. Three things it leaves open change what gets built: Q1-Q3. Nothing is drafted until they are answered.
+Done. Q1-Q4 answered; the outcome is written and the `skill:*` leases are held. Next: `/codeo:implement`. Earlier: round 1, after Q1-Q3 were answered and the plan was approved to save (the engineer said to commit and push). Q4, an overlap with #455 on `docs/configuration.md`, is open, so no outcome is written and the plan is saved at `docs/plans/2026-12-17-clock-chat-comment-settings-463.md` awaiting it. The `skill:init`, `skill:plan`, `skill:implement`, `skill:qc` and `skill:close` leases are held. Earlier: the issue, `scripts/clock.sh`, `lib/clock.jq`, `docs/clock.md`, `docs/configuration.md`, `lib/config-keys.tsv`, the five workflow skills' clock steps and both clock tests are read. The issue settles the three keys, their values and defaults, the shape of the compact step table and the columns of the per-model table. Three things it leaves open change what gets built: Q1-Q3. Nothing is drafted until they are answered.
 
 ## Questions
 
@@ -68,6 +68,18 @@ A — proceed and coordinate
   - One pull request, one plan under `docs/plans/`, no separate reference doc: `docs/clock.md` and `docs/configuration.md` are the standing pages and get their own tasks. The changelog entry is `changelog.d/463.md`.
 - 2026-12-17 — engineer's note on Q3, followed: `tests/readme.test.sh` (`known_keys`) and `docs/first-workflow.md` are in the footprint, as are `docs/handoff.md` and `lib/env.sh`. `docs/dossier.md` is not: the Log line format does not change.
 
+- 2026-12-17 — `inflight.sh --except 463`: #455, #456 and #457 are each at `init` with `changed: none` and no footprint yet; nothing to compare. `overlap.sh` runs at the hand-off, once this footprint is committed.
+
+## Outcome
+
+**Plan:** `docs/plans/2026-12-17-clock-chat-comment-settings-463.md` (saved; committed at the engineer's request). **Shape:** a plan under `docs/plans/`, no separate reference doc; `docs/clock.md` and `docs/configuration.md` are the standing pages and get their own tasks. Seven tasks: register the keys; `clock.sh table` settings, gating and the compact table; `clock.sh run` per-model tokens, `--chat`, `--force`, gated comment; the five skills; documentation; changelog; whole-suite proof.
+
+**Decisions.** Q1 A: plain Tokens-by-model table in chat, `<details>` only in the issue comment. Q2 A: `clock.sh` owns the gating (`table`, `run --chat`, `run --comment`; `--force` overrides; plain `run` and `--json` ungated); `/codeo:close` posts only when the body is not empty. Q3 A: `models` added at the top level of `--json` and the record. Q4 A: proceed beside #455, the `clock.*` rows go last in the "Models and checks" table. An invalid `clock.*` value stops `clock.sh` with a `clock.sh:` line, and a skill prints `clock: unavailable — <line>` whatever `clock.chat` says.
+
+**Rejected.** `<details>` in chat; a `setting` verb or `config.sh get` in the skills; Markdown-only token figures; sequencing after #455; dropping the `docs/configuration.md` task.
+
+**Documentation the plan changes.** `docs/clock.md`, `docs/configuration.md`, `docs/handoff.md`, `docs/first-workflow.md`. No wiki module. No intake question was resolved here; no `/codeo:issue` filed; the `engineering` skills were not used (no new component or technology choice).
+
 ### Footprint
 
 ```
@@ -77,13 +89,8 @@ exclusive:  skill:init, skill:plan, skill:implement, skill:qc, skill:close
 sequenced:  beside #455 — docs/configuration.md; the clock.* rows go after the ci.requiredChecks row (Q4)
 ```
 
-- 2026-12-17 — `inflight.sh --except 463`: #455, #456 and #457 are each at `init` with `changed: none` and no footprint yet; nothing to compare. `overlap.sh` runs at the hand-off, once this footprint is committed.
-
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-17 — Q1-Q3 raised · cost: codeo 1.2.0 · 3m · fable-5-2 139k in + 1.4M cached / 13k out · time: model 2m28s · tools 0m12s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m40s · on linux-x86_64
 - 2026-12-17 — plan saved to docs/plans/2026-12-17-clock-chat-comment-settings-463.md; Q4 raised (overlap with #455) · cost: codeo 1.2.0 · 13m · fable-5-2 143k in + 1.9M cached / 15k out · haiku-5-5 139k in + 178k cached / 733 out · sonnet-5-5 185k in + 1.9M cached / 30k out · time: model 6m32s · tools 0m31s · network 0m10s · engineer 5m27s · idle 0m00s · wall 12m40s · on linux-x86_64
+- 2026-12-17 — planned: docs/plans/2026-12-17-clock-chat-comment-settings-463.md · cost: codeo 1.2.0 · 0m · sonnet-5-5 1k in + 624k cached / 3k out · time: model 0m16s · tools 0m00s · network 0m09s · engineer 0m00s · idle 0m00s · wall 0m25s · on linux-x86_64

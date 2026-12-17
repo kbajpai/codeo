@@ -47,6 +47,7 @@ flowchart LR
 - **Shell:** bash 4.3 or later, and the macOS check's `/bin/bash -n` on host scripts is not touched (no file under `.devcontainer/` changes).
 - **No shared environment is configured**, so no task carries `Needs lease:` and no task runs on the engineer's own host. Every task is proved in this checkout.
 - **Documentation moved:** `docs/clock.md`, `docs/configuration.md`, `docs/handoff.md` (the closing-block bullet), `docs/first-workflow.md` (one sentence); each has its own task. No page under `docs/` is otherwise wrong after the change; there is no `wiki` module.
+- **Coordination with #455:** both plans add rows to `docs/configuration.md`'s "Models and checks" table; this plan's rows go last in the group (Task 1). `sequenced:` records `beside #455` (Q4).
 - **Leases:** the footprint holds `skill:init`, `skill:plan`, `skill:implement`, `skill:qc` and `skill:close`.
 
 ## File Structure
@@ -98,7 +99,7 @@ Workflow summary (`run`, `run --chat`): the existing `🏁 Workflow total` table
 
 - [ ] **Step 1: the failing test.** In `tests/readme.test.sh` add `clock.chat clock.comment clock.stepTokens` to `known_keys` (a space-separated list, so append them to its last line). Run `bash tests/run.sh readme`; it fails with `FAIL config-keys: … clock.chat …` (the key is in `known_keys` but not in the table).
 - [ ] **Step 2: register.** Add four lines to `lib/config-keys.tsv`, after `wiki.publish`: `clock`, `clock.chat`, `clock.comment`, `clock.stepTokens`. Add `clock{chat,comment,stepTokens}` to the key list in the header of `lib/env.sh`, with a three-line description (values, defaults, "read only by scripts/clock.sh").
-- [ ] **Step 3: document.** In `docs/configuration.md`, group "Models and checks", add three rows in the table's format:
+- [ ] **Step 3: document.** In `docs/configuration.md`, group "Models and checks", add three rows in the table's format, **after the `ci.requiredChecks` row** (the last row of the group), so the insertion sits apart from the `review.agy.*` rows #455 adds in the same table (Q4: proceed beside #455; whichever merges second keeps both):
   - `clock.chat` — no — `summary` — what each value prints (`off`: no clock table in chat; `summary`: nothing per step, the workflow summary once at `/codeo:close`; `step`: the compact table at every step as well); anything else makes `clock.sh` stop with `clock.sh: clock.chat must be off, summary or step`.
   - `clock.comment` — no — `summary` — `summary` posts the workflow total, with its per-model Tokens table, on the issue at `/codeo:close`; `off` posts nothing, so `clock.sh compare` without `--file` skips that issue.
   - `clock.stepTokens` — no — `false` — `true` adds the per-model Tokens table under the compact step table when `clock.chat` is `step`; a JSON boolean, anything else is refused.
