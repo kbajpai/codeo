@@ -330,10 +330,16 @@ These variables change what the tools read or run. `codeo --help` lists them und
 | `CODEO_SBX` | The sbx program to run. |
 | `CODEO_SBX_IMAGE` | A file holding the one-line image pin a sandbox starts from, instead of `.sbx/claude-image` in the clone. |
 | `CODEO_HOME_CLONE` | The home checkout `codeo go` and `codeo done` work in instead of the home container; the explicit fallback, which wins when it is set. |
+| `CODEO_HOME_SYNC` | `off` (exactly) skips the fast-forward of the home checkout on entry; `codeo-container.sh` forwards it into the container commands it runs. |
+| `CODEO_HOME_SYNC_TIMEOUT` | Seconds the fast-forward's fetch may take: a positive integer, else 10; forwarded like `CODEO_HOME_SYNC`. |
 | `CODEO_CODE` | The VS Code program `codeo open` runs, instead of `code`. |
 | `CODEO_SSH_HOST` | The host name VS Code reaches this machine by. `codeo open` of a container uses it only in an SSH session (`SSH_CONNECTION` set), where it must be set whenever a VS Code program is found. |
 
 `man codeo` prints one manual that describes the same commands, where `man` finds the page, and `codeo update` refreshes it. Any `codeo` command except `update` installs the page when it is missing, without a message and without touching a page that exists.
+
+### Keeping the home checkout current
+
+Entering the home container (`codeo home`, `codeo shell home`, `codeo open home`) fast-forwards its checkout of the base branch to `origin` first, through the clone's `.devcontainer/scripts/home-sync.sh`, when the checkout is clean and strictly behind; `codeo go` and `codeo done` do the same once, and `bash codeo-container.sh sync home` does it on its own (starting the container when stopped, exit 0 whatever happened). It prints nothing when the checkout is current and otherwise one line starting `home:` on stderr (what each says: [*Keeping the home checkout current*](../docs/home-checkout.md#keeping-the-home-checkout-current); fixes: [*Troubleshooting*](../docs/troubleshooting.md)). `CODEO_HOME_SYNC=off` skips it and `CODEO_HOME_SYNC_TIMEOUT=<seconds>` bounds its fetch (default 10); both are forwarded into the container commands. A home clone without `home-sync.sh` gets one notice until `git pull` is run in it once.
 
 ### Starting and finishing an issue with one command
 

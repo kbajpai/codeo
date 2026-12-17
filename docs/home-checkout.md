@@ -11,12 +11,57 @@ The home container is the home environment: `codeo go` and `codeo done` run in i
 3. The current directory, when it is a home checkout.
 4. Otherwise they stop and say to run `codeo home`.
 
-The rest of this section is the fallback: to run the home role in a host clone you need:
+### Keeping the home checkout current
+
+Entering the home checkout fast-forwards its base branch to `origin/<baseBranch>` when that is safe, so the scripts, overlays and plugin pin the home skills run are not weeks old. `codeo home`, `codeo shell home`, `codeo open home` and the `codeo-container.sh sync home` command do it in the home container before they hand over; `codeo go` and `codeo done` do it once, after they have picked the home; and each home skill's overlay runs `.devcontainer/scripts/home-sync.sh` right after the role check. It acts only in the home role: an issue's checkout, a stray clone and a hosted session are never touched.
+
+```mermaid
+flowchart TD
+    E["codeo home, shell home, open home, go, done<br/>or a home skill"] --> O{"CODEO_HOME_SYNC=off,<br/>or not the home checkout?"}
+    O -- yes --> Q1["nothing happens"]
+    O -- no --> B{"on the base branch?"}
+    B -- no --> N1["home: not synced: not on the base branch"]
+    B -- yes --> D{"tracked files changed?"}
+    D -- yes --> N2["home: not synced: uncommitted changes"]
+    D -- no --> T{"timeout or gtimeout installed?"}
+    T -- no --> N3["home: not synced: install coreutils"]
+    T -- yes --> F["git fetch origin, bounded by CODEO_HOME_SYNC_TIMEOUT"]
+    F -- "no answer or failure" --> N4["home: not synced: origin did not answer / could not fetch"]
+    F -- ok --> C{"HEAD against origin/base"}
+    C -- same --> Q2["nothing is printed"]
+    C -- "ahead" --> N5["home: not synced: ahead of origin"]
+    C -- "diverged" --> N6["home: not synced: diverged from origin"]
+    C -- "behind" --> M["merge --ff-only, home: fast-forwarded"]
+    M --> P{"in the container, and the plugin pin moved?"}
+    P -- yes --> R["plugins.sh runs, restart any open Claude session"]
+```
+
+It never stashes, resets, rebases, merges a non-fast-forward, checks out or deletes anything. The only writes are `git fetch`, which moves `refs/remotes/origin/<baseBranch>`, and `git merge --ff-only` on a clean checkout that is strictly behind. Untracked files do not count as changes. It always exits 0, so it never stops the command or the skill it runs in. When the checkout is current it prints nothing; otherwise it prints one line starting `home:`:
+
+| Line | What it means and what to do |
+|---|---|
+| `home: fast-forwarded <base> (<old7> → <new7>)` | The checkout moved to `origin/<base>`. Nothing to do. |
+| `home: not synced: uncommitted changes to tracked files` | A tracked file is modified or staged. Commit or discard it, then enter again. |
+| `home: not synced: ahead of origin/<base> by <n> commit(s)` | The checkout holds commits `origin` does not. Push them (or move them to a branch) in the home checkout. |
+| `home: not synced: diverged from origin/<base>` | Both sides have new commits. Resolve it by hand in the checkout (`git pull --rebase`, or move your commits to a branch first); codeo never merges or discards them for you. |
+| `home: not synced: not on <base>` | The checkout is on another branch. Run `git switch <base>`. |
+| `home: not synced: origin did not answer within <n>s` | The fetch took longer than the bound. Check the network, or raise `CODEO_HOME_SYNC_TIMEOUT`. |
+| `home: not synced: could not fetch origin/<base>` | The fetch failed. Run `git fetch origin <base>` in the checkout to see why. |
+| `home: not synced: neither timeout nor gtimeout is installed (brew install coreutils)` | There is no program to bound the fetch, so codeo does not fetch. Install coreutils (macOS), which provides `gtimeout`. |
+| `home: plugin pin moved to <ref>; plugins.sh ran, restart any open Claude session` | The fast-forward changed `plugin.ref` or `plugin.sha` in `.codeo/config.json`, and `plugins.sh` refreshed the plugin in the container. A Claude session that was already open still runs the old plugin: restart it. `codeo home` leaves this to the container's own plugin setup, so it prints no such line. |
+| `home: plugins.sh did not finish: run bash .devcontainer/scripts/plugins.sh` | The refresh failed. Run the command it names inside the container. |
+| `home: not synced: this clone has no .devcontainer/scripts/home-sync.sh; run git pull in it once` | The clone is older than the sync. Run `git pull` in it once; after that codeo does it. |
+
+Two variables control it. `CODEO_HOME_SYNC=off` (exactly `off`) skips it silently. `CODEO_HOME_SYNC_TIMEOUT=<seconds>` bounds the fetch, a positive integer, 10 when unset or anything else; it bounds the fetch only, and `plugins.sh` keeps its own limits. Neither is a config key. `codeo-container.sh` forwards each of them, when it is set on the host, into the container commands it runs for `home`, `shell`, `open`, `exec`, `sync` and the start script, so a host override reaches the shell where you then start `claude`.
+
+Each home skill's overlay (`.codeo/overlays/init.md`, `triage.md`, `cleanup.md`, `issue.md`, and `wiki.md` when the project has one) carries one sentence after its role check: run `bash .devcontainer/scripts/home-sync.sh` from the project root, relay the one line it prints, never stop the skill on it, and say so in one line when the file is missing. The seeds for these overlays are in `templates/containers/.codeo/overlays/`; `wiki` has no seed. A project that already has its overlays adds the sentence by hand, copying it from `templates/containers/.codeo/overlays/<skill>.md`; until it does, entering the home with `codeo` still syncs, and only the skills do not.
+
+Back to the fallback: to run the home role in a host clone you need:
 
 - Claude Code, `git`, `jq` and `gh` logged in. `/codeo:doctor` checks the login and, when the project has a board, that the token carries the `project` scope. `jq` is required, not optional. The plugin's scripts read `.codeo/config.json` and the GitHub responses with it and stop without it, except the guard and the hooks described below (a missing `jq` shows as `config.json: invalid JSON`; `install.sh` reports it missing first, and `/codeo:doctor` shows ❌ on the `config` row (`config.json: invalid JSON …`) first and reaches the `deps` row, `deps: missing: jq`, later). The guard does not stop: it reads `baseBranch` and `codename` with `jq` and falls back to `main` and to the clone's folder name, so a clone named `codeo-home` becomes `codeo-home-home` in the guard's eyes and reads as `stray`, and every guarded skill refuses it. `codeo-root.sh` reads the plugin registry with `jq` and finds no installed codeo without it. The hooks read the hook input JSON with `jq` (`hooks/subagent-model.sh` the `cwd` and the subagent's `model`, `subagent_type` and `description`, `hooks/live-signal.sh` the `cwd` and the event name): without `jq`, `subagent-model.sh` exits 127 with `jq: command not found` and prints no decision (a non-zero exit that Claude Code treats as a non-blocking error, so the call proceeds: a fail-open without a notice), and `live-signal.sh` exits 0 silently, reading the `cwd` as empty and the event name as unset; with no project found it does nothing, and with a lock present it starts `live.sh`, and `live.sh` publishes a signal only when a login is cached in the git directory or `github.sh user login` returns one, and reads the base branch as empty without `jq`: its `github.sh` calls read `.codeo/config.json` with `jq` and stop before they reach `gh`, so without `jq` the lookup yields nothing, and `live.sh` publishes nothing unless a login is already cached (`git config user.name`, the issue's assignee and a placeholder never name a signal).
 - The codeo plugin, installed with `install.sh`, the single install command that also installs the `codeo` host command (see [*Installing*](installing.md)); the plugin half needs bash 4.3 or later, `jq`, `git`, `gh` and `claude`.
 - A git identity: `git config --global user.name "Your Name"` and `git config --global user.email you@example.com`.
-- A clone of the project in a folder named `<codename>-home`, kept on the base branch and current with `git pull`.
+- A clone of the project in a folder named `<codename>-home`, kept on the base branch; codeo fast-forwards it on entry (see *Keeping the home checkout current*), and `git pull` is the way to bring it up to date when it holds no `.devcontainer/scripts/home-sync.sh`.
 
 Keeping it current:
 
@@ -24,7 +69,7 @@ Keeping it current:
 - The `gh` login: `gh auth status`; when it fails, `gh auth login`. `/codeo:doctor` checks it too.
 - The codeo plugin and the host command: run `install.sh` again (see [*Updating*](updating.md)).
 - The `codeo` command, its scripts, its man page and its completions: `codeo update`. A first install of the command is in the [quick start](quickstart.md).
-- The clone: `git pull` on the base branch.
+- The clone: codeo fast-forwards it on entry; on a clone with no `.devcontainer/scripts/home-sync.sh`, run `git pull` on the base branch once, and codeo does it from then on.
 
 It works on Linux, on macOS and on Windows through WSL2. On macOS, `install.sh` and the `codeo` command need bash 4.3 or later (for example from Homebrew), and the `codeo` command also needs `flock` (`brew install flock`); the stock bash 3.2 is too old for them; the role guard and `codeo-container.sh` run on 3.2. Over SSH, `codeo home` can stop at the Docker build with a keychain error until the login keychain is unlocked, and `codeo go` and `codeo done` stop before any change on a locked keychain and print the unlock command (the headless run behind `go` has the reach described in [Starting and finishing an issue with one command](../.devcontainer/README.md#starting-and-finishing-an-issue-with-one-command)); see [The keychain over SSH on macOS](../.devcontainer/README.md#the-keychain-over-ssh-on-macos). On Windows run everything inside WSL2, `codeo` and `gh` included.
 

@@ -37,6 +37,7 @@ after a \fB\-\-\fR, an argument that begins with \- is a usage error.
 \fBcodeo home\fR [\fB\-\-rebuild\fR]
 Start the home dev container from the scripts in \fB$CODEO_HOME\fR, downloading any that are missing.
 It is the container \fBcodeo shell home\fR opens a shell in.
+It first fast\-forwards the home checkout in the container to origin when that checkout is clean on the base branch; a line starting \fBhome:\fR says what it did or why it did not (\fBCODEO_HOME_SYNC=off\fR skips it).
 It runs only on the controller of a pool; a worker refuses it.
 .TP
 \fBcodeo issue\fR \fIN\fR [\fIbranch\fR] [\fB\-\-rebuild\fR] [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-yes\fR] [\fB\-\-override\fR \fIwords\fR]
@@ -52,6 +53,7 @@ A container starts on this machine: \fBcodeo issue\fR refuses when a pool host h
 \fBcodeo shell\fR \fBhome\fR|\fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-override\fR \fIwords\fR]
 Open a shell in the home dev container, or in the container or sandbox of issue \fIN\fR.
 When both kinds exist for \fIN\fR, say which with \fB\-\-container\fR or \fB\-\-sandbox\fR.
+For \fBhome\fR, the home checkout is fast\-forwarded to origin first when it is clean on the base branch (\fBCODEO_HOME_SYNC=off\fR skips it).
 It refuses (exit 1), starting nothing, a container that belongs to another owner or another repository; \fB\-\-override\fR \fIwords\fR acts on another owner's container, as for \fBcodeo rm\fR (not for \fBhome\fR).
 The home container is \fB@CODENAME@\-\fIowner\fB\-home\fR, and \fBcodeo home\fR refuses another owner's in the same way.
 .TP
@@ -61,6 +63,7 @@ For a container, VS Code attaches to it at its clone folder, \fB/workspaces/@COD
 When both kinds exist for \fIN\fR, say which with \fB\-\-container\fR or \fB\-\-sandbox\fR.
 It starts a stopped container, and refuses (exit 1), starting nothing, a container that belongs to another owner or another repository; \fB\-\-override\fR \fIwords\fR acts on another owner's container, as for \fBcodeo shell\fR (not for \fBhome\fR or a sandbox).
 A container on a remote pool host is not supported.
+For \fBhome\fR, the home checkout is fast\-forwarded to origin first when it is clean on the base branch (\fBCODEO_HOME_SYNC=off\fR skips it).
 A container built before images carried a \fBdevcontainer.metadata\fR label opens without its extensions and settings, and \fBcodeo open\fR prints one note naming \fBcodeo issue\fR \fIN\fR \fB\-\-rebuild\fR (\fBcodeo home \-\-rebuild\fR for home).
 In an SSH session (\fBSSH_CONNECTION\fR set) the window opens through Remote\-SSH, to the host \fBCODEO_SSH_HOST\fR names. When a VS Code program is found, \fBCODEO_SSH_HOST\fR must be set and hold only letters, digits, \fB.\fR, \fB_\fR and \fB\-\fR, else \fBcodeo open\fR exits 1 before it starts anything; with no VS Code program it prints the message for attaching by hand and exits 1, after it has started a stopped container and written the window title.
 The VS Code program is \fBCODEO_CODE\fR when set, else \fBcode\fR on the \fBPATH\fR.
@@ -84,6 +87,7 @@ It refuses (exit 1, nothing removed) a container that belongs to another owner o
 Take issue \fIN\fR through its steps: keychain, home, branch, board, init, verify, container.
 The home, board and init steps run in the home container (\fB@CODENAME@\-\fIowner\fB\-home\fR), which starts when it is stopped; a home checkout takes its place only when \fBCODEO_HOME_CLONE\fR names one, or when there is no home container and the current directory is one.
 The leases and the container start also run in the home.
+Once, before the home step, the home checkout is fast\-forwarded to origin when it is clean on the base branch; its \fBhome:\fR line goes to stderr (\fBCODEO_HOME_SYNC=off\fR skips it).
 The issue's card must be Ready on the board when a board is configured, and nothing else starts it.
 A failed step prints "codeo: go: \fIstep\fR: \fIreason\fR", followed by the run's result text, indented, for init and verify, and the later steps do not run.
 It ends by printing the kind and name, the branch and a \fBhost:\fR line, the pool host's name, the address a single-host service answers on, or \fBlocal\fR when the container started here without a service.
@@ -92,6 +96,7 @@ It runs only on the controller of a pool; a worker refuses it.
 .TP
 \fBcodeo done\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR]
 Prove issue \fIN\fR is finished (issue closed, pull request merged, branch gone from origin), in the home container (a home checkout when \fBCODEO_HOME_CLONE\fR names one; the current directory when it is a home checkout and there is no home container), and only then remove its container or sandbox, as \fBcodeo rm\fR does without \fB\-\-force\fR.
+Once, before the proof, the home checkout is fast\-forwarded to origin when it is clean on the base branch; its \fBhome:\fR line goes to stderr (\fBCODEO_HOME_SYNC=off\fR skips it).
 A failed proof names the first check that failed and removes nothing.
 It runs only on the controller of a pool; a worker refuses it.
 .TP
@@ -293,6 +298,12 @@ A file holding the one-line image pin a sandbox starts from.
 .TP
 .B CODEO_HOME_CLONE
 The explicit fallback home checkout; without it \fBcodeo go\fR and \fBcodeo done\fR use the home container.
+.TP
+.B CODEO_HOME_SYNC
+When exactly \fBoff\fR, the home checkout is not fast\-forwarded on entry (\fBcodeo home\fR, \fBshell home\fR, \fBopen home\fR, \fBgo\fR, \fBdone\fR); forwarded into the container execs that \fBcodeo\-container.sh\fR runs.
+.TP
+.B CODEO_HOME_SYNC_TIMEOUT
+Seconds the sync's fetch may take: a positive integer, else 10; forwarded like \fBCODEO_HOME_SYNC\fR.
 .TP
 .B CODEO_CODE
 The VS Code program \fBcodeo open\fR starts, instead of \fBcode\fR.
