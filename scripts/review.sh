@@ -355,7 +355,11 @@ agy_failure_cause() {
 # after `Bearer`; everything after an `Authorization` header name (a quote or spaces may come before the colon, a quote
 # after it) to the end of the line, a `Bearer`, `Basic` or `token` scheme word kept, except when the name occurs once on
 # the line and its tail is three or more lowercase words (prose) whose first is not `bearer`, `basic` or `token`; 20 or
-# more token characters after `token` and a space, `=`, `:` or quote that do not start like a path; the userinfo of a
+# more token characters after `token` and a space, `=`, `:` or quote that do not start like a path; the rest of a
+# `Cookie` or `Set-Cookie` line; the value after `api_key`, `api-key`, `apikey`, `password`, `passwd`, `secret`,
+# `secret_key` or `secret_access_key` (a name that ends in one counts), an optional quote, `=` or `:` and an optional
+# quote, up to a space, quote, `,`, `;`, `&`, `}` or `]`; the value of `code`, `access_token`, `refresh_token`,
+# `id_token` and `key` in a URL query; the userinfo of a
 # URL, up to the last `@` before the first `/` or, when a `:` comes first, before the next space; 40 or more hex digits.
 # Keywords match in any case.
 redact_credentials() {
@@ -369,6 +373,9 @@ redact_credentials() {
         s/([Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn]["'"'"']? *: *["'"'"']?)(([Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc]|[Tt][Oo][Kk][Ee][Nn]) +)?[^ ].*/\1\2<redacted>/
         :rest
         s#([Tt][Oo][Kk][Ee][Nn])([ =:"'"'"']+)[A-Za-z0-9_+-][A-Za-z0-9_.~+/=-]{19,}#\1\2<redacted>#g
+        s#(^|[^A-Za-z0-9])([Cc][Oo][Oo][Kk][Ii][Ee]["'"'"']? *: *["'"'"']?)[^ ].*#\1\2<redacted>#
+        s#([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy])(["'"'"']? *[=:] *["'"'"']?)[^]} "'"'"',;&]+#\1\2<redacted>#g
+        s#([?&]([Cc][Oo][Dd][Ee]|[Aa][Cc][Cc][Ee][Ss][Ss][_-]?[Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-]?[Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-]?[Tt][Oo][Kk][Ee][Nn]|[Kk][Ee][Yy])=)[^& #"'"'"'<>]*#\1<redacted>#g
         s#://[^/ ]*(:[^ ]*)?@#://<redacted>@#g
         s/[0-9A-Fa-f]{40,}/<redacted>/g'
 }

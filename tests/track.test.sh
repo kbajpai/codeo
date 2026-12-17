@@ -864,6 +864,7 @@ redact_row secret-access-key 'gh: AWS_SECRET_ACCESS_KEY=wJalr/AbCdEf+12' 'AWS_SE
 redact_row url-code 'gh: https://x.com/cb?code=4/0AfAbCdEf&state=1' 'https://x.com/cb?code=<redacted>&state=1' 4/0AfAbCdEf
 redact_row code-number 'gh: "code": 404' '"code": 404' '<redacted>'
 redact_row password-prose 'gh: enter your password' 'enter your password' '<redacted>'
+redact_row two-secrets 'gh: password=aaaa1111 api_key=bbbb2222' 'password=<redacted> api_key=<redacted>' aaaa1111 bbbb2222
 cause_fixture
 printf '%s\n' 'gh: token authentication failed for alice (HTTP 401)' > "$state/errtext"
 run add 336 container codeo-alice-337

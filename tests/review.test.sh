@@ -1893,6 +1893,12 @@ run_unusable_output_redacts_every_credential_form() {
     row url-refresh-token 'GET /cb?refresh_token=AbCdEf12' AbCdEf12
     row url-id-token 'GET /cb?id_token=AbCdEf12#frag' AbCdEf12
     row url-key 'GET /maps?key=AbCdEf12' AbCdEf12
+    row api-key-hyphen 'my-api-key: sk-ant-AbCdEf12' sk-ant
+    row apikey 'apikey=sk-AbCdEf12xy' sk-AbCdEf12xy
+    row secret-key-hyphen 'x-secret-key=AbCdEf12xy' AbCdEf12xy
+    row secret-access-key-hyphen 'aws-secret-access-key: AbCdEf12xy' AbCdEf12xy
+    row url-code-amp 'GET /cb?state=1&code=4/0AfAbCdEf' 4/0AfAbCdEf
+    row two-secrets 'password=aaaa1111 api_key=bbbb2222' aaaa1111 bbbb2222
     for line in 'jetski: no output produced' 'authorization: required for this endpoint' '"code": 404' 'exit code: 1' 'open ENOENT code=ENOENT' 'enter your password' 'a secret garden' 'the bare key: value'; do
         unusable_case '{"status":"SUCCESS","response":""}' "$line"
         assert_eq "unchanged $line" "$prefix$line" "$err"
