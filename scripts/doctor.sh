@@ -21,6 +21,10 @@
 # sees them in the project), overlays and superpowers (found under CLAUDE_CONFIG_DIR).
 # Printed only when they apply:
 #   priority-labels  only when issue.priority is true.
+#   gate             only when gate.mode is local (a fail row for any value other than github or local): the
+#                    gatekeeper's tools (flock, setsid, git, gh, jq) are found, a missing timeout is a warning, and
+#                    with gate.macMode not off a gate.macHost (or CODEO_GATE_MAC_HOST) answers ssh. Under local the
+#                    ruleset rows are printed ok, not checked, and no ruleset is read.
 #   tools            only in a dev container, and only when the config lists tools.
 #   agy              only when the configured review.agy.command is found or any review.agy.* key is set. Fails only
 #                    for an invalid review.agy.* setting; installed or not, signed in or not and the model are
@@ -178,7 +182,7 @@ fetch_gh=0
 command -v gh >/dev/null 2>&1 && fetch_gh=1
 [[ $fetch_gh -eq 0 ]] || fetch_start user gh api -i user
 
-board_owner="" projects="" gate="" has_board=0
+board_owner="" projects="" gate="" gate_mode="" has_board=0
 repo="" base="" base_enc=""
 allow_repo="" allow_ref="" allow_sha="" allow_has_sha="" allow_base=""
 agy_settings="" agy_settings_rc=0 agy_diag="" agy_cmd="" agy_found=0 agy_keys=0
@@ -189,6 +193,7 @@ if [[ $config_ok -eq 1 ]]; then
     has_board=0
     [[ -n "$board_owner" || -n "$projects" ]] && has_board=1
     gate=$(cfg '.board.gateProject // empty')
+    gate_mode=$(cfg '.gate.mode // empty')
     [[ -z "$gate" ]] || projects=$(printf '%s\n%s\n' "$projects" "$gate" | awk 'NF && !seen[$0]++')
     repo="$(cfg .repo.owner)/$(cfg .repo.name)"
     base=$(cfg .baseBranch)
@@ -203,8 +208,11 @@ if [[ $config_ok -eq 1 ]]; then
             done <<<"$projects"
         fi
         [[ $(cfg '.issue.priority == true') != true ]] || fetch_start -q labels gh api --paginate "repos/$repo/labels" -q '.[].name'
-        fetch_start rules gh api "repos/$repo/rules/branches/$base_enc"
-        fetch_start rulesets gh api --paginate "repos/$repo/rulesets"
+        # gate.mode local keeps no ruleset on the base branch, so the rulesets are not read.
+        if [[ $gate_mode != local ]]; then
+            fetch_start rules gh api "repos/$repo/rules/branches/$base_enc"
+            fetch_start rulesets gh api --paginate "repos/$repo/rulesets"
+        fi
     fi
 
     # plugin-allow: the default branch (origin/HEAD, else asked of origin) and the commit the tag resolves to.
@@ -650,6 +658,9 @@ if [[ $config_ok -eq 0 && "$(cfg .baseBranch)" == TODO-set-me ]]; then
 elif [[ $config_ok -eq 0 ]]; then
     report fail ruleset "skipped: config is unusable"
     ruleset_skip "skipped: config is unusable"
+elif [[ $gate_mode == local ]]; then
+    report ok ruleset "not checked, gate.mode is local"
+    for r in "${ruleset_rows[@]}"; do report ok "$r" "not checked, gate.mode is local"; done
 elif ! command -v gh >/dev/null 2>&1; then
     report fail ruleset "gh is not installed"
     ruleset_skip "gh is not installed" "$(cfg .repo.owner)/$(cfg .repo.name)"
@@ -857,6 +868,46 @@ else
             report ok ruleset-claims "no active branch ruleset blocks codeo-claim/** or codeo-live/**"
         else
             report fail ruleset-claims "$blocked"
+        fi
+    fi
+fi
+
+# gate: only when gate.mode is local (the gatekeeper runs on this machine), and a fail row for a mode that is
+# neither github nor local. The settings are read by gate.sh itself, so doctor and the gatekeeper agree on them.
+if [[ $config_ok -eq 1 && -n $gate_mode && $gate_mode != github ]]; then
+    gate_miss=() gate_msg="" gate_mac_state=ok
+    if [[ $gate_mode != local ]]; then
+        report fail gate "gate.mode must be \"github\" or \"local\", not \"$gate_mode\""
+    elif ! gate_set=$(bash "$CODEO_PLUGIN_ROOT/scripts/gate.sh" settings 2>&1 </dev/null); then
+        report fail gate "$(head -n 1 <<<"${gate_set#codeo gate: }")"
+    else
+        for r in flock setsid git gh jq; do
+            command -v "$r" >/dev/null 2>&1 || gate_miss+=("$r")
+        done
+        gate_host=$(sed -n 's/^macHost=//p' <<<"$gate_set")
+        gate_macmode=$(sed -n 's/^macMode=//p' <<<"$gate_set")
+        if [[ ${#gate_miss[@]} -gt 0 ]]; then
+            report fail gate "not on PATH: ${gate_miss[*]}"
+        else
+            gate_tail=""
+            [[ -n $(codeo_timeout_bin) ]] || gate_tail="; warning: no timeout or gtimeout on PATH, a Mac run is not time-limited"
+            if [[ $gate_macmode == off ]]; then
+                report ok gate "local; flock, setsid, git, gh, jq found; no Mac$gate_tail"
+            elif ! command -v ssh >/dev/null 2>&1; then
+                gate_msg="ssh is not installed (macMode $gate_macmode)"
+                gate_mac_state=bad
+            else
+                gate_probe_bin=$(codeo_timeout_bin)
+                if ${gate_probe_bin:+"$gate_probe_bin" 20} ssh -o BatchMode=yes -o ConnectTimeout=5 "$gate_host" true >/dev/null 2>&1 </dev/null; then
+                    report ok gate "local; flock, setsid, git, gh, jq found; $gate_host answers ssh (macMode $gate_macmode)$gate_tail"
+                else
+                    gate_msg="$gate_host does not answer ssh (macMode $gate_macmode)"
+                    gate_mac_state=bad
+                fi
+            fi
+            if [[ $gate_mac_state == bad ]]; then
+                if [[ $gate_macmode == required ]]; then report fail gate "$gate_msg"; else report unverified gate "$gate_msg"; fi
+            fi
         fi
     fi
 fi
