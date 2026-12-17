@@ -147,7 +147,7 @@ The #455 and #456 lines are your Q11 and Q12 answers, recorded here with the pri
 - **(b) Sequence after #463.** Removes the four-file overlap; #457 waits on #463's implementation and merge.
 - **(c) Re-scope:** none worth it; the key files are what `tests/readme.test.sh` requires for any new config key.
 
-**Answer:**
+**Answer:** **Option (a).** Proceed and coordinate with #455, #456 and #463; the `gate` rows go before #463's, at the placements named above.
 
 ## Notes
 
