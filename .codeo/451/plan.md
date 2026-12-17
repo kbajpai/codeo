@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. Q1-Q3 are answered (A, A, A, with two additions on Q3). F1 is reproduced and its cause known (see Notes). The plan is drafted at `.codeo/451/plan-draft.md` and awaits the engineer's approval; nothing else is open.
+Done. Q1-Q3 answered; the plan is approved and saved (unstaged) at `docs/plans/2026-12-17-usage-since-offset-ts-451.md`. Next: review and commit the plan, then `/codeo:implement`.
 
 ## Questions
 
@@ -60,6 +60,21 @@ A — drop the `yes` branch (the ambiguous case becomes `unverified`) and drop `
 
 **Other workflows in flight** (`inflight.sh --except 451`): #403, #421, #433 and #452 are all at `init` with no footprint and no changed files, so there is nothing to compare yet. #421 ("speed up split tests doctor") may come to touch `tests/`; `overlap.sh` is run on the written footprint at the hand-off.
 
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-17-usage-since-offset-ts-451.md` (unstaged, approved 2026-12-17) |
+| Shape | Executable plan under `docs/plans/`; no reference doc, no `engineering:*` pass (no technology choice) |
+
+**Decisions.** Q1: refuse a non-ISO `--since` always, `usage.sh:` prefix, accept offsets, compare epoch seconds (rejected: `codeo:` prefix; accepting it). Q2: the same check in `clock.sh snap`, `clock.sh:` prefix (rejected: `usage.sh` only; a separate issue). Q3: drop the `yes` verdict in `cache.sh`; `no` only when the second run has `cache_read_tokens > 0` and (cached above input or total sums the cache), else `unverified` (rejected: a comment only). Calls without a question: unreadable record file gives one warning and the agy rows are left out; `cached-sample.json` is cut to `usage`, `duration_seconds`, `num_turns` and `cache.sh` writes it so; the F4 comment says best effort, no pipe-buffer size; one pull request.
+
+**Tasks.** 1 `usage.sh` (shared `lib/epoch.jq`, up-front check, guard), 2 `clock.sh snap` check, 3 `cache.sh` verdict and `tests/agy-cache-verdict.test.sh`, 4 fixture and README, 5 `lib/agy-runs.sh` comment, `docs/handoff.md`, `docs/clock.md`, `changelog.d/451.md`, 6 the whole suite and shellcheck.
+
+**Documentation the plan moves:** `docs/handoff.md` (agy rows in the cost line, the `--since` rule), `docs/clock.md` (the `--since` rule), `tests/fixtures/agy/README.md`, `changelog.d/451.md`. No wiki module.
+
+**Intake questions resolved:** F1's cause is reproduced (`usage.sh`'s own narrow `epoch`, `scripts/usage.sh:59`/`:64`; a non-ISO `--since` fails inside `lib/agy-rows.jq` only when a record file exists); the Copilot thread is judged right and fixed in Task 3. No `/codeo:issue` filed. `overlap.sh 451` printed nothing.
+
 ### Footprint
 
 ```
@@ -69,10 +84,7 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-17 — Q1-Q3 raised · cost: codeo 1.3.0 · 2m · fable-5-2 90k in + 883k cached / 10k out · time: model 1m45s · tools 0m10s · network 0m02s · engineer 0m00s · idle 0m00s · wall 1m57s · on linux-x86_64
+- 2026-12-17 — planned: docs/plans/2026-12-17-usage-since-offset-ts-451.md · cost: codeo 1.3.0 · 27m · fable-5-2 95k in + 1.1M cached / 12k out · sonnet-5-5 129k in + 1.5M cached / 24k out · time: model 4m27s · tools 0m15s · network 0m28s · engineer 21m38s · idle 0m00s · wall 26m48s · on linux-x86_64
