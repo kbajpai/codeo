@@ -617,9 +617,22 @@ t_update_private_sums_404_refuses() {
     GH_TOKEN=tok_secret123 cm_run update
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
     [[ "$cm_err" == *"SHA256SUMS"*"404"*"nothing changed"* ]] || fail "stderr: $cm_err"
+    [[ "$cm_err" == *"set CODEO_NO_GH_AUTH=1 to use the public URL"* ]] || fail "the refusal does not name the opt-out: $cm_err"
     [[ "$(update_snapshot)" == "$before" ]] || fail "something changed"
     [[ "$(grep -c '^curl ' "$cm_dir/calls")" -eq 1 ]] || fail "files were fetched after the refusal: $(cat "$cm_dir/calls")"
     ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "the token leaked"
+}
+
+t_update_no_gh_auth_goes_on_without_sums() {
+    update_setup "$current"
+    echo 404 >"$cm_dir/status_SHA256SUMS"
+    GH_TOKEN=tok_secret123 GITHUB_TOKEN=tok_other456 STUB_GH_TOKEN=tok_gh789 CODEO_NO_GH_AUTH=1 cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ "$cm_err" == *"this release publishes no SHA256SUMS; the downloads were not verified"* ]] || fail "stderr: $cm_err"
+    ! grep -q ' -K \|api.github.com' "$cm_dir/calls" || fail "an authenticated call: $(cat "$cm_dir/calls")"
+    [[ ! -e "$cm_dir/curl-stdin" ]] || fail "curl was given a config"
+    [[ ! -e "$cm_dir/gh_calls" ]] || ! grep -q 'auth token' "$cm_dir/gh_calls" || fail "gh auth token was called"
+    grep -q 'new codeo-container.sh' "$cm_home/codeo-container.sh" || fail "container script not replaced"
 }
 
 # update_files: the file names update downloads, as the curl stub sees them (the last URL segment).
@@ -753,6 +766,7 @@ cases=(
     t_public_downloads_unchanged
     t_update_private_fetches_through_the_api
     t_update_private_sums_404_refuses
+    t_update_no_gh_auth_goes_on_without_sums
     t_update_private_rejected_token_retries_public
     t_update_private_rejected_file_then_raw_404_fails
     t_update_private_sums_rejected_then_raw_404_fails

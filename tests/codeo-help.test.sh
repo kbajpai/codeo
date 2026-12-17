@@ -230,7 +230,7 @@ case_every_variable_is_in_some_page() {
             go) want="$all CODEO_OWNER" ;;
             done) want="CODEO_HOME_CLONE CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_SBX" ;;
             default) want="CODEO_HOME" ;;
-            update) want="CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL" ;;
+            update) want="CODEO_HOME CODEO_NO_GH_AUTH CODEO_RAW_URL CODEO_REPO_URL" ;;
             serve) want="CODEO_HOME CODEO_RAW_URL CODEO_SERVE_HOME CODEO_SERVE_PORT" ;;
             completion) want="" ;;
         esac

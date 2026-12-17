@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 42
+# codeo-template: 43
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -52,7 +52,8 @@ gh_token_ok() {
 }
 
 # gh_token_load: set gh_tok from the first valid source; return 0 when a token is held, 1 when none is. A value
-# that is not a token is skipped with one stderr line naming its source, never the value. Loads once.
+# that is not a token is skipped with one stderr line naming its source, never the value. Loads once. A non-empty
+# CODEO_NO_GH_AUTH other than 0 holds no token and reads no source.
 gh_token_load() {
     local name v t=""
     if [ "$gh_tok_loaded" -eq 1 ]; then
@@ -61,6 +62,7 @@ gh_token_load() {
     fi
     gh_tok_loaded=1
     gh_tok=""
+    case ${CODEO_NO_GH_AUTH:-0} in 0) ;; *) return 1 ;; esac
     for name in GH_TOKEN GITHUB_TOKEN; do
         v=${!name:-}
         v=${v#"${v%%[![:space:]]*}"}

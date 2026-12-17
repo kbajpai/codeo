@@ -64,7 +64,7 @@ in_sed() {
 
 in_setup() {
     # in_run forwards CODEO_HOME, so one exported in the contributor's shell would send a case's writes to their real helper directory.
-    unset CODEO_HOME GH_TOKEN GITHUB_TOKEN GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
+    unset CODEO_HOME CODEO_NO_GH_AUTH GH_TOKEN GITHUB_TOKEN GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
     in_dir="$scratch/$1"
     in_mode=--plugin-only
     rm -rf "$in_dir"
@@ -330,7 +330,7 @@ in_run() {
     in_rc=0
     (cd "${in_cwd:-$in_dir/work}" && env -i PATH="$in_dir/bin${IN_PATH_EXTRA:+:$IN_PATH_EXTRA}" HOME="$in_dir/home" STUB_DIR="$STUB_DIR" \
         CLAUDE_CONFIG_DIR="$CLAUDE_CONFIG_DIR" ${CODEO_TEST_BASH_VERSION:+CODEO_TEST_BASH_VERSION="$CODEO_TEST_BASH_VERSION"} \
-        ${CODEO_HOME:+CODEO_HOME="$CODEO_HOME"} ${GH_TOKEN:+GH_TOKEN="$GH_TOKEN"} ${GITHUB_TOKEN:+GITHUB_TOKEN="$GITHUB_TOKEN"} ${GIT_CONFIG_COUNT:+GIT_CONFIG_COUNT="$GIT_CONFIG_COUNT" GIT_CONFIG_KEY_0="$GIT_CONFIG_KEY_0" GIT_CONFIG_VALUE_0="$GIT_CONFIG_VALUE_0"} "$bash_abs" "$script" ${in_mode:+"$in_mode"} "$@") >"$in_dir/out" 2>"$in_dir/err" || in_rc=$?
+        ${CODEO_HOME:+CODEO_HOME="$CODEO_HOME"} ${CODEO_NO_GH_AUTH:+CODEO_NO_GH_AUTH="$CODEO_NO_GH_AUTH"} ${GH_TOKEN:+GH_TOKEN="$GH_TOKEN"} ${GITHUB_TOKEN:+GITHUB_TOKEN="$GITHUB_TOKEN"} ${GIT_CONFIG_COUNT:+GIT_CONFIG_COUNT="$GIT_CONFIG_COUNT" GIT_CONFIG_KEY_0="$GIT_CONFIG_KEY_0" GIT_CONFIG_VALUE_0="$GIT_CONFIG_VALUE_0"} "$bash_abs" "$script" ${in_mode:+"$in_mode"} "$@") >"$in_dir/out" 2>"$in_dir/err" || in_rc=$?
     in_out=$(cat "$in_dir/out")
     in_err=$(cat "$in_dir/err")
 }
@@ -2518,9 +2518,28 @@ t_private_sums_404_refuses() {
     in_run --cli-only
     [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1"
     [[ $in_err == *'could not fetch SHA256SUMS: HTTP 404'* && $in_err == *'a token without access'* ]] || fail "stderr: $in_err"
+    [[ $in_err == *'set CODEO_NO_GH_AUTH=1 to use the public URL'* ]] || fail "the refusal does not name the opt-out: $in_err"
     [[ ! -e $in_dir/home/.local && ! -e $in_dir/home/codeo ]] || fail "something was written"
     expect_cli_untouched
     expect_token_absent "sums 404"
+}
+
+t_no_gh_auth_installs_a_release_without_sums() {
+    in_setup optout_nosums; in_mode=''
+    in_release v1.1.1 --no-sums
+    printf '%s\n' "$private_tok" >"$STUB_DIR/gh-token"
+    GH_TOKEN=$private_tok
+    GITHUB_TOKEN=$private_tok
+    CODEO_NO_GH_AUTH=1
+    in_run --cli-only
+    unset CODEO_NO_GH_AUTH GITHUB_TOKEN
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ $in_err == *'install: this release publishes no SHA256SUMS; the downloads were not verified'* ]] || fail "stderr: $in_err"
+    [[ -x $in_dir/home/.local/bin/codeo ]] || fail "codeo not installed"
+    ! grep -qE ' -K |api.github.com|Authorization' "$STUB_DIR/curl-calls" || fail "an authenticated call: $(cat "$STUB_DIR/curl-calls")"
+    [[ ! -e $STUB_DIR/curl-stdin ]] || fail "curl was given a config"
+    [[ ! -s $STUB_DIR/gh-calls ]] || fail "gh was called: $(cat "$STUB_DIR/gh-calls")"
+    expect_token_absent "opt-out"
 }
 
 t_private_401_hints_at_the_token() {
@@ -2852,6 +2871,7 @@ cases=(
     t_private_cli_install_authenticated
     t_private_token_never_leaks
     t_private_sums_404_refuses
+    t_no_gh_auth_installs_a_release_without_sums
     t_private_401_hints_at_the_token
     t_private_rejected_token_retries_public
     t_private_rejected_token_then_raw_404_fails

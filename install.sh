@@ -239,7 +239,8 @@ gh_token_ok() {
 }
 
 # gh_token_load: set gh_tok from the first valid source; return 0 when a token is held, 1 when none is. A value
-# that is not a token is skipped with one stderr line naming its source, never the value. Loads once.
+# that is not a token is skipped with one stderr line naming its source, never the value. Loads once. A non-empty
+# CODEO_NO_GH_AUTH other than 0 holds no token and reads no source.
 gh_token_load() {
     local name v t=""
     if [ "$gh_tok_loaded" -eq 1 ]; then
@@ -248,6 +249,7 @@ gh_token_load() {
     fi
     gh_tok_loaded=1
     gh_tok=""
+    case ${CODEO_NO_GH_AUTH:-0} in 0) ;; *) return 1 ;; esac
     for name in GH_TOKEN GITHUB_TOKEN; do
         v=${!name:-}
         v=${v#"${v%%[![:space:]]*}"}
@@ -497,7 +499,7 @@ cli_fetch_sums() {
     case $rc in
         0) ;;
         2)
-            [[ -z $gh_tok ]] || die "could not fetch SHA256SUMS: HTTP 404 (a token without access to kbajpai/codeo also gives 404); nothing changed"
+            [[ -z $gh_tok ]] || die "could not fetch SHA256SUMS: HTTP 404 (a token without access to kbajpai/codeo also gives 404; set CODEO_NO_GH_AUTH=1 to use the public URL); nothing changed"
             return 1 ;;
         *) die "could not fetch SHA256SUMS: $(cli_why); nothing changed" ;;
     esac

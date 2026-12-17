@@ -252,7 +252,27 @@ t_enterprise_only_login_gives_no_token() {
     done
 }
 
+t_no_gh_auth_opt_out() {
+    local v
+    for v in 1 yes; do
+        setup_host "optout-$v" github
+        run_env=(CODEO_NO_GH_AUTH=$v GH_TOKEN=aaa GITHUB_TOKEN=bbb STUB_GH_TOKEN=ccc)
+        run_block 'gh_token_load && echo "held [$gh_tok]" || echo "none rc=$? [$gh_tok] loaded=$gh_tok_loaded"'
+        [[ $rb_out == "none rc=1 [] loaded=1" ]] || fail "CODEO_NO_GH_AUTH=$v: $rb_out"
+        [[ -z $rb_err ]] || fail "CODEO_NO_GH_AUTH=$v: stderr: $rb_err"
+        [[ ! -s $sc/gh-calls ]] || fail "CODEO_NO_GH_AUTH=$v: gh was called: $(cat "$sc/gh-calls")"
+    done
+    # 0 and empty leave the opt-out off.
+    for v in 0 ""; do
+        setup_host "optout-off-$v" github
+        run_env=(CODEO_NO_GH_AUTH=$v GH_TOKEN=aaa)
+        run_block 'gh_token_load; echo "rc=$? tok=$gh_tok"'
+        [[ $rb_out == 'rc=0 tok=aaa' ]] || fail "CODEO_NO_GH_AUTH='$v' must not opt out: $rb_out"
+    done
+}
+
 cases=(
+    t_no_gh_auth_opt_out
     t_block_present
     t_token_precedence
     t_token_trimmed_and_validated

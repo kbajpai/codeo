@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 121
+# codeo-template: 123
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -45,7 +45,8 @@ gh_token_ok() {
 }
 
 # gh_token_load: set gh_tok from the first valid source; return 0 when a token is held, 1 when none is. A value
-# that is not a token is skipped with one stderr line naming its source, never the value. Loads once.
+# that is not a token is skipped with one stderr line naming its source, never the value. Loads once. A non-empty
+# CODEO_NO_GH_AUTH other than 0 holds no token and reads no source.
 gh_token_load() {
     local name v t=""
     if [ "$gh_tok_loaded" -eq 1 ]; then
@@ -54,6 +55,7 @@ gh_token_load() {
     fi
     gh_tok_loaded=1
     gh_tok=""
+    case ${CODEO_NO_GH_AUTH:-0} in 0) ;; *) return 1 ;; esac
     for name in GH_TOKEN GITHUB_TOKEN; do
         v=${!name:-}
         v=${v#"${v%%[![:space:]]*}"}
@@ -370,6 +372,7 @@ ENVIRONMENT
   CODEO_OWNER       not read: you are your GitHub login (gh auth login); codeo rm, shell and issue refuse another owner's
                     container unless --override "<words>" records why
   CODEO_RAW_URL     the base URL the scripts are downloaded from
+  CODEO_NO_GH_AUTH  set (not empty or 0), every token source is ignored: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
   CODEO_REPO_URL    the repository codeo clones and records removals against
   CODEO_TRACK       the tracker script codeo rm marks removals with
   CODEO_CONTEXT     the build context of the dev container image; it overrides the local checkout and the remote
@@ -933,6 +936,8 @@ ENVIRONMENT
                   SHA256SUMS is not checked
   CODEO_REPO_URL  the git repository the release tags are read from; the files come from
                   kbajpai/codeo at that tag (default https://github.com/kbajpai/codeo.git)
+  CODEO_NO_GH_AUTH  set (not empty or 0), every token source is ignored, so the public URLs are used and a release
+                  that publishes no SHA256SUMS gives a note instead of a refusal
   GH_TOKEN, GITHUB_TOKEN
                   a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
                   API and git runs under a scoped credential helper, so a private repository works;
@@ -2682,7 +2687,7 @@ upd_fetch_sums() {
             # is refused, never read as "unverified". Branch mode (an adopted project) is exempt: a base branch
             # publishes no SHA256SUMS, so its 404 stays silent.
             if [[ -n "$gh_tok" && -z "${CODEO_RAW_URL:-}" && "$(upd_mode)" != branch ]]; then
-                die "could not fetch SHA256SUMS: HTTP 404 (a token without access to kbajpai/codeo also gives 404); nothing changed"
+                die "could not fetch SHA256SUMS: HTTP 404 (a token without access to kbajpai/codeo also gives 404; set CODEO_NO_GH_AUTH=1 to use the public URL); nothing changed"
             fi
             return 1
             ;;
