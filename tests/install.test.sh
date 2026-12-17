@@ -1697,6 +1697,15 @@ t_quickstart_has_one_install_command() {
         || fail "docs/quickstart.md still has the hand-written download"
 }
 
+t_updating_describes_the_guard_and_the_version_floor() {
+    local f=$repo/docs/updating.md
+    grep -qF -- '--replace-command' "$f" || fail "docs/updating.md does not mention --replace-command"
+    grep -qF -- 'v1.0.12' "$f" || fail "docs/updating.md does not name v1.0.12, the first release that ships the codeo command"
+    grep -qF -- 'A plain run prints `install: release v1.3.0` first' "$f" \
+        || fail "docs/updating.md does not name v1.3.0 for the plain-run transcript"
+    ! grep -qF 'replaces it with codeo' "$f" || fail "docs/updating.md still says a plain run replaces the project's command"
+}
+
 t_installing_documents_the_modes() {
     local w f=$repo/docs/installing.md
     for w in '--cli-only' '--plugin-only' 'SHA256SUMS' 'CODEO_HOME'; do
@@ -3420,6 +3429,7 @@ cases=(
     t_installing_transcript_lists_files_in_install_order
     t_installing_describes_the_launcher_guard
     t_installing_describes_the_corrected_messages
+    t_updating_describes_the_guard_and_the_version_floor
     t_installing_names_the_release_of_the_transcripts
     t_installing_chart_puts_the_skip_note_before_the_cli_files
     t_readme_has_no_offered_again_claim
