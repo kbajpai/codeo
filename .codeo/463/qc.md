@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 done: F1-F6 are fixed; `docs/skills-inventory.md:212` (F7) is stale and outside the footprint. Routed back to `/codeo:plan` for a round 3. Round 1 stands as written.
+Round 3 clear: F7 is fixed and no blocking finding remains. Three non-blocking items are recorded (F11, F12 for a later implement round if wanted; F13 for `/codeo:triage`). Next: `/codeo:close`.
 
 ## Questions
 
@@ -109,6 +109,50 @@ The suite's red `review.test.sh` case is not a finding: it is outside this diff 
 
 **Verdict: back to `/codeo:plan`.**
 
+### Round 3 — 2026-12-17
+
+Graded base: 58da6c36877cdaa11c7dc2f5158a8fe1a25a67e3
+
+`sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main`, exit 0 (implement round 3 had already merged the one new `origin/main` commit, which changed only a `review.agy.repoContext` row of `docs/configuration.md`; the three `clock.*` rows are intact). Diff scope: 32 files, +1391 −206 (`git diff origin/main...HEAD --stat`). Under review: `implement.md` round 3 (`ec46f84`, `bece954`, `ed89b5f`) on top of rounds 1 and 2.
+
+#### Commands and output
+
+- `overlap.sh 463`: nothing, exit 0. `overlap.sh --outside 463`: nothing, exit 0 (the footprint now holds `docs/skills-inventory.md` and its pin).
+- `scope.sh origin/main HEAD`: `suite.shell=true`; no `deploy=` line, no environment configured.
+- Build: suite `shell` has `build: "true"`; ran it, exit 0.
+- Test: `bash tests/run.sh` (the whole suite), exit 1, one failing file: `FAIL: run_repo_context_fails_closed_when_a_header_file_cannot_be_removed — exit: want [15] got [127]` in `review.test.sh`. In this pass I ran `bash tests/run.sh review` in a clean `origin/main` worktree: the same case fails there with the same line, so it is not this change's. Every other file passed, `clock`, `clock-skills`, `inventory`, `inventory-pin`, `release` and `pipefail-safe` included.
+- `bash tools/shellcheck.sh`: exit 0.
+
+#### Acceptance criteria
+
+| # | Criterion | Settled by | Verdict |
+|---|---|---|---|
+| 1 | The three keys, defaults, registered in `lib/config-keys.tsv` and `docs/configuration.md`, invalid values fail with `clock.sh:` | `clock_settings` in `scripts/clock.sh`; `tests/clock.test.sh` invalid-settings loops and `clock_settings_empty_config_is_defaults`; reviewer probes of mistyped values, with and without `--force` | met |
+| 2 | `clock.sh table` compact 4-line table; `❓ Unmeasured` only when present; per-model tokens only with `stepTokens`; silent unless `step` or `--force`; recording untouched | `tests/clock.test.sh` table cases and fixtures; `log` still prints its time part when `stepTokens` is invalid; one degenerate output remains (F11, non-blocking) | met |
+| 3 | `run --comment` `<details>` per-model Tokens table, agy rows and agy-only lines, no All models on one model, omitted without tokens, `compare` intact | `tests/clock.test.sh` `run` cases, fixtures `run-ok.md`, `run-ok-details.md`; reviewer probe with Claude, agy and an agy-only line; `compare --file` reads the new record | met |
+| 4 | `/codeo:close` honours `clock.chat` and `clock.comment` | `skills/close/SKILL.md` at the merged, stash and abandon ends (guarded post `[[ -s "$BODY" ]]`, then `run --chat`); `docs/skills-inventory.md` [close-20] now says the same; pins in `tests/clock-skills.test.sh` | met |
+| 5 | Docs, skills and both clock tests updated; `bash tests/run.sh` and `bash tools/shellcheck.sh` pass | shellcheck exit 0; every named file updated, and no page found that still says close always posts or that steps print "the tables"; the suite is red only on the `review.test.sh` case that fails identically on a clean `origin/main` | met — with that one caveat: the whole suite is not literally green, and the single failure is outside this change |
+
+#### Documentation check
+
+Round 2's F7 is fixed and reads true: `docs/skills-inventory.md` [close-20] matches `skills/close/SKILL.md` at all three ends (checked against lines ~632, ~819 and ~871), its pin was rewritten by `bash tests/inventory.test.sh --update` and the inventory tests pass. F8 (`docs/clock.md` table gate sentence), F10 (empty config is the defaults, with both error texts) and F9 (changelog bullet on the extra-argument usage error) are in. The reviewer swept `docs/`, `README.md` and `docs/skills-inventory.md` for "always posts" and "the tables" statements and found none; `docs/dossier.md:296` and the benchmark recipe lines are true as written. The one documentation matter left is the changelog header pair (F13).
+
+#### Review
+
+Independent code review by Claude (opus, `QC review:` dispatch), given the acceptance criteria and the diff only. No Critical and no Important issue; it found the five criteria behaving as stated under its probes, and reported three Minor items. I reproduced each of the three.
+
+#### Findings
+
+- F1-F6 (F1 blocking in round 1) — fixed in round 2; F7 (blocking in round 2) — fixed by `ec46f84`; F8, F9, F10 (non-blocking in round 2) — fixed by `bece954`.
+- **F11 — non-blocking — `/codeo:implement`'s.** `scripts/clock.sh` ~395-398 (the `table` token block) drops the All models row only when there is exactly one model row. A real snapshot always carries an `all` row (`lib/clock.jq` appends it unconditionally), so with `stepTokens` true and no recorded model tokens `table` prints a header and a lone `**All models** | 0 | 0 | 0 | 0` row. Reproduced: a snapshot whose only token entry is the all row prints exactly that. This contradicts `docs/clock.md` ("the All models row appears only when there is more than one row") and the intent of round 1's F6, whose test used `tokens = []`, which a real snapshot never has. The fix is to print the table only when at least one non-all row exists, and a test with the `all`-only shape.
+- **F12 — non-blocking — `/codeo:implement`'s.** `scripts/clock.sh` ~271-287: the comment's Tokens-by-model block is skipped only when the record has no `models` key, so a run whose counted Log groups are all `0 in + 0 cached / 0 out` posts a block of zero rows, where the criterion says to omit the block when there are no tokens. Unlikely in practice.
+- **F13 — non-blocking — owned by neither skill, for `/codeo:triage`.** Both `changelog.d/455.md` (on `main`) and `changelog.d/463.md` now say `Config schema: unchanged` and `Shared state: unchanged` / a real value. Assembled in a scratch copy, they give `Config schema: unchanged` with no schema number, and `Shared state: unchanged; the clock comment record gains …`, which contradicts itself; the reviewer reports that a later `assemble` then refuses with `cannot read Config schema from CHANGELOG.md`. The cause is the bare `unchanged` in #455's fragment, which is not this change's and is outside its footprint; earlier releases wrote `1 (adds the optional … keys; a config without them is unchanged)`. This branch matches #455 because the release check refuses fragments that disagree.
+
+Pre-existing and not a finding: the `review.test.sh` case above.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 - 2026-12-17 — round 1: back to /codeo:plan (F1 docs/skills.md) · cost: codeo 1.2.0 · 13m · opus-5-5 282k in + 3.9M cached / 18k out · sonnet-5-5 169k in + 952k cached / 5k out · time: model 4m32s · tools 8m12s · network 0m01s · engineer 0m00s · idle 0m00s · wall 12m45s · on linux-x86_64
 - 2026-12-17 — round 2: back to /codeo:plan (F7 docs/skills-inventory.md) · cost: codeo 1.2.0 · 27m · opus-5-5 429k in + 3.3M cached / 19k out · sonnet-5-5 38k in + 5.8M cached / 8k out · time: model 12m35s · tools 14m28s · network 0m00s · engineer 0m00s · idle 0m00s · wall 27m03s · on linux-x86_64
+- 2026-12-17 — round 3: clear — forward to /codeo:close (F11-F13 non-blocking) · cost: codeo 1.2.0 · 17m · opus-5-5 379k in + 4.3M cached / 20k out · sonnet-5-5 36k in + 1.6M cached / 7k out · time: model 11m17s · tools 5m29s · network 0m00s · engineer 0m00s · idle 0m00s · wall 16m46s · on linux-x86_64
