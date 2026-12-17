@@ -787,6 +787,42 @@ t_failure_comment_uses_the_shared_fence_and_cap() {
     assert_contains "end of the log kept" $'\n``````\n```````' "$body"
 }
 
+t_head_differs_between_api_and_fetch_comments_once_and_keeps_the_label() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    gh_pr_edit 7 '.headRefOid="'"$(printf '%040d' 1)"'"'
+    gate_run run 7
+    assert_eq "rc" 3 "$rc"
+    assert_eq "label kept" 0 "$(gh_calls | grep -c '^pr edit' || true)"
+    assert_eq "exactly one comment" 1 "$(gh_calls | grep -c '^pr comment')"
+    assert_contains "re-validated" "re-validated" "$(gh_comments 7)"
+    assert_eq "no merge" 0 "$(gh_calls | grep -c '^pr merge' || true)"
+    assert_clean "moved head"
+}
+
+t_unknown_flag_merge_failure_is_exit_4_not_a_head_move() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    echo "unknown flag: --match-head-commit" >"$GH_STATE/merge-fail"
+    gate_run run 7
+    assert_eq "rc" 4 "$rc"
+    assert_eq "no comment" 0 "$(gh_calls | grep -c '^pr comment' || true)"
+    assert_eq "label kept" 0 "$(gh_calls | grep -c '^pr edit' || true)"
+}
+
+t_compose_comment_leaves_lc_all_alone() {
+    local f=$scratch/c.md log=$scratch/c.log got
+    echo hi >"$log"
+    got=$(
+        unset LC_ALL
+        # shellcheck source=../scripts/gate.sh
+        source "$plugin_root/scripts/gate.sh"
+        gate_compose_comment "$f" "HEAD" "L:" "$log"
+        echo "[${LC_ALL-unset}]"
+    )
+    assert_eq "LC_ALL untouched" "[unset]" "$got"
+}
+
 t_run_pr_resets_the_previous_results() {
     gate_setup '{"mode":"local"}'
     gate_pr 7
@@ -855,6 +891,9 @@ cases=(
     t_comment_body_is_capped_at_60000_bytes
     t_failure_comment_uses_the_shared_fence_and_cap
     t_run_pr_resets_the_previous_results
+    t_head_differs_between_api_and_fetch_comments_once_and_keeps_the_label
+    t_unknown_flag_merge_failure_is_exit_4_not_a_head_move
+    t_compose_comment_leaves_lc_all_alone
 )
 for c in "${cases[@]}"; do
     case_desc=$c

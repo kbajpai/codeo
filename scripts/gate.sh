@@ -220,7 +220,7 @@ gate_fence() {
 gate_compose_comment() {
     local file=$1 head=$2 label=$3 log=${4:--} lines=${5:-40}
     local max=60000 tail_txt= fence pre post fixed allow
-    export LC_ALL=C
+    local LC_ALL=C # byte semantics for ${#...} and the cuts below; restored when the function returns
     if [[ $log != - && -f $log ]]; then
         tail_txt=$(tail -n "$lines" "$log" | tr -d '\0')
     fi
@@ -349,7 +349,7 @@ wt_setup() {
     got=$(git rev-parse "refs/codeo-gate/pr-$pr^{commit}") || exit "$EX_INFRA"
     if [[ $got != "$PR_HEAD" ]]; then
         echo "codeo gate: PR #$pr head moved: the API said ${PR_HEAD:0:12}, the fetch gave ${got:0:12}" >&2
-        exit "$EX_MOVED"
+        return "$EX_MOVED"
     fi
     BASE_SHA=$(git rev-parse "refs/codeo-gate/base^{commit}") || exit "$EX_INFRA"
     main_wt=$gate_state/main-${BASE_SHA:0:12}
@@ -492,8 +492,7 @@ merge_pr() {
         return 0
     fi
     head=$(gh pr view "$gate_pr_number" --repo "$gate_repo" --json headRefOid --jq .headRefOid 2> /dev/null 9>&-) || head=
-    if [[ -n $head && $head != "$PR_HEAD" ]] || [[ ${mout,,} == *"head branch was modified"* ]] ||
-        [[ $mout == *"match-head-commit"* ]]; then
+    if [[ -n $head && $head != "$PR_HEAD" ]] || [[ ${mout,,} == *"head branch was modified"* ]]; then
         echo "codeo gate: the head of PR #$gate_pr_number changed before the merge; nothing merged" >&2
         return "$EX_MOVED"
     fi
@@ -529,11 +528,16 @@ run_pr() {
     FAIL_TEXT= TRIAL_SHA=
     pr_load "$pr"
     pr_trust "$pr"
-    wt_setup "$pr"
     gate_pr_number=$pr
     gate_run_mode=$mode
     rm -rf "${gate_state:?}/logs/$pr"
     mkdir -p "$gate_state/logs/$pr"
+    rc=0
+    wt_setup "$pr" || rc=$?
+    ((rc == 0)) || {
+        ((rc == EX_MOVED)) && gate_report_moved
+        return "$rc"
+    }
     trial_merge "$pr" || return $?
     run_gates "$pr" "$mode" || return $?
     rc=0
