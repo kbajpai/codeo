@@ -8,19 +8,16 @@
 
 ## Where this stands
 
-Round 3 is closed with the verdict back to `/codeo:implement` (see `### Round 3 evidence
+Round 4 is closed with the verdict back to `/codeo:implement` (see `### Round 4 evidence
 
-- Sync: `sync-main: merged origin/main (1 commit(s))` (the branch contained `origin/main` earlier in the pass; main then moved with #463's clock files, none under this branch's paths). Merge base afterwards `a6a43ac0993638a40f40cfeb52ee96c11eadf26f`. Q4 (#457 on `tests/codeo-help.test.sh`) answered *proceed and coordinate*.
-- `scope.sh origin/main HEAD`: `suite.shell=true` (unclassified paths: `.codeo/456/*`, `changelog.d/456.md`, `install.sh`, `templates/containers.manifest`, `templates/containers/.devcontainer/codeo`, `codeo-container.sh`, `codeo.1`).
-- Build (`true`): exit 0. `bash tools/shellcheck.sh`: exit 0. `bash scripts/containers.sh --check`: exit 0.
-- `bash tests/run.sh` on the merged tree, exit 1: `failed: review.test.sh script-help.test.sh`.
-  - `review.test.sh`: `FAIL: run_repo_context_fails_closed_when_a_header_file_cannot_be_removed — exit: want [15] got [127]` (1 case). It fails identically on `origin/main` 58da6c3 (round 1 evidence): pre-existing, not a finding.
-  - `script-help.test.sh`: `FAIL case_every_variable_is_documented: .devcontainer/codeo-container.sh: CODEO_NO_GH_AUTH is read but not in ENVIRONMENT`. Root cause (Phase 1): round 3 added the `CODEO_NO_GH_AUTH` read to the shared gh-auth block in `codeo-container.sh` (line 65, and its template) and documented it in `codeo --help` and `tests/codeo-help.test.sh`, but not in the container script's `--help` ENVIRONMENT section (starts line 212), which the test checks. `/codeo:implement` runs no full suite, so nothing caught it. The first suite run (before the sync) failed the same two files.
-- `overlap.sh --outside 456`: `docs/container-templates.md`, `tests/cmd-mode.test.sh`, `tests/codeo-command-update-2.test.sh`, `tests/codeo-help.test.sh`. `plan.md` has no `### Round 2`, so non-blocking (F9).
-- Round 2 findings: R2-1 fixed (`d1a5c3a`; public 5xx and curl failures now die with the token hint), R2-2 fixed (`16c3866`; opt-out in all three copies), R2-4, R2-5, R2-6 fixed (`f60fea1`). R2-3 and R2-7 remain non-blocking.
-- Independent review (opus, criteria and diff only): findings R3-1..R3-9 below; I checked R3-3 against `install.sh:440-470` and `:536-556` myself (`cli_get` returns 1, never 2, when the public retry 404s, so the optional-file branch is skipped).
+- Sync: `sync-main: the branch already contains origin/main`; merge base `a6a43ac0993638a40f40cfeb52ee96c11eadf26f`; `overlap.sh 456` printed nothing; `overlap.sh --outside 456` printed the same four paths (F9). Graded HEAD `4a2511a50bda5bf89976808c8f285cc7f00f8bfd`.
+- `scope.sh origin/main HEAD`: `suite.shell=true`. Build (`true`) exit 0; `bash tools/shellcheck.sh` exit 0; `bash scripts/containers.sh --check` exit 0.
+- `bash tests/run.sh`, exit 1: `failed: codeo-command.test.sh review.test.sh`.
+  - `review.test.sh`: `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed — exit: want [15] got [127]`; identical on `origin/main` (rounds 1-3 evidence): pre-existing.
+  - `codeo-command.test.sh`: `FAIL t_comments_within_120_columns: comment lines over 120 columns: 30(170)`. Root cause (Phase 1): the test checks comment lines of `.devcontainer/codeo` (rendered from the template); round 4's reflow of the "GitHub authentication, shared, apart from the one gh_msg_prefix= line, by ..." comment (`0b03253`) left line 30 of the template at 170 columns (the same line is 170 columns at `install.sh:226`, which has no such test). The suite passed this case in round 3 (only `review.test.sh` and `script-help.test.sh` failed), and `script-help.test.sh` passes now. `/codeo:implement` ran `codeo-help`, `script-help` and `gh-auth` but not `codeo-command.test.sh`.
+- Independent review (opus, criteria and diff only): no Critical, no Important, six Minor (R4-2..R4-7 below). It traced `cli_get`/`cli_fetch_sums`/`cli_stage`: with a token held the sums are loaded or the run dies; a rejected token plus a public 404 skips only unlisted optional files; no-token argv unchanged; no leak found; the shared block is identical in all five copies apart from `gh_msg_prefix=`. I re-read R4-2 and R4-3 against the code and docs myself.
 
-## Outcome`). Q1-Q4 are answered. R2-1 and R2-2 are fixed. The full suite fails `script-help.test.sh` (the container script's help does not name `CODEO_NO_GH_AUTH`), and the independent review found the same gap in `install.sh --help` and an `install.sh` optional-file case that `codeo update` already handles. After `/codeo:implement`, `/codeo:qc` runs round 4 from step 0.
+## Outcome`). Q1-Q4 are answered. R3-1, R3-2 and R3-3 are fixed, but round 4's reflow of the shared-block comment left a 170-column comment line in the `codeo` template (line 30), which fails `tests/codeo-command.test.sh` `t_comments_within_120_columns` in the full suite. After `/codeo:implement`, `/codeo:qc` runs round 5 from step 0.
 
 ## Questions
 
@@ -246,6 +243,42 @@ Independent review (opus): no Critical. Important R3-1..R3-3, Minor R3-4..R3-9. 
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 4 — 2026-12-17
+
+Graded base: a6a43ac0993638a40f40cfeb52ee96c11eadf26f
+
+Build `true` exit 0; `tools/shellcheck.sh` exit 0; `scripts/containers.sh --check` exit 0; `bash tests/run.sh` exit 1 (`review.test.sh` pre-existing, `codeo-command.test.sh` new). Evidence in Notes, *Round 4 evidence*.
+
+| # | Criterion | Settled by | Verdict |
+|---|---|---|---|
+| 1 | `install.sh` default, `--cli-only`, `--plugin-only` against a private repository, verifying `SHA256SUMS`, no token leaks | `tests/install.test.sh`, `tests/gh-auth.test.sh` (pass); review traced `cli_get`/`cli_fetch_sums`/`cli_stage`, no leak, no silent skip | met (R3-2, R3-3 fixed) |
+| 2 | `codeo update` / `ensure_home` fetch from a private repository, public fallback kept | `tests/codeo-command-update*.test.sh`, `tests/host-launch.test.sh` (pass) | met |
+| 3 | Container builds and in-container clones without credentials in layers, build args, labels | `tests/codeo-container*.test.sh`, `tests/gh-auth.test.sh` (pass); review found none | met (R3-1 fixed; `script-help.test.sh` passes) |
+| 4 | `plugins.sh` and `install.sh` configure git auth before a private marketplace | `tests/devcontainer.test.sh`, `tests/install.test.sh` (pass) | met; R3-6 non-blocking |
+| 5 | docs reflect private-repo support | `docs/setting-up.md`, `installing.md`, `updating.md`, `.devcontainer/README.md` read | met; R4-3, R4-4, R4-5 non-blocking wording |
+| 6 | `tests/run.sh`, `tools/shellcheck.sh`, `containers.sh --check` pass | shellcheck 0, containers 0, `tests/run.sh` exit 1 | not met as written: `codeo-command.test.sh` `t_comments_within_120_columns` fails (R4-1); `review.test.sh` fails identically on `origin/main` |
+
+#### Review
+
+Independent review (opus): no Critical, no Important; six Minor. Its overall assessment: core properties hold.
+
+#### Findings
+
+- **R3-1, R3-2, R3-3 (blocking in round 3)** — fixed by `0b03253` and `7f39029`; R3-5, R3-8, R3-9 taken by `3e6ce4c` and `0b03253`.
+- **R4-1 (blocking, `/codeo:implement`'s).** Line 30 of `templates/containers/.devcontainer/codeo` (rendered `.devcontainer/codeo`) is a 170-column comment, left by round 4's reflow of the shared-block comment; `t_comments_within_120_columns` fails. Line 226 of `install.sh` and the container script's copy carry the same text and must stay identical (pinned by `tests/gh-auth.test.sh`), so the comment is rewrapped to at most 120 columns in all three and re-rendered. Run `tests/codeo-command.test.sh` before handing back.
+- R4-2 (non-blocking, `/codeo:implement`'s). `install.sh:85`, the container script's help (line 235 and header line 26) and `plugins.sh:36` say "any value other than 0", but an empty value counts as unset (`${CODEO_NO_GH_AUTH:-0}`); `codeo` and `codeo.1` say "not empty or 0". Scenario: `CODEO_NO_GH_AUTH= install.sh` still sends the token. Checked.
+- R4-3 (non-blocking, `/codeo:implement`'s). `docs/installing.md` (line 136) says a rejected token whose public retry fails "ends with the 401 or 403 and its hint at the token, never as a missing file"; for an unlisted optional file the run skips it with "is not in <tag>; skipped". The comment on `fetch_src_auth` says the same. Checked.
+- R4-4 (non-blocking, `/codeo:implement`'s). `docs/setting-up.md` line 118 says the project's `codeo` install line downloads through the API with a token; that line is a plain `curl` to `raw.githubusercontent.com` (reviewer's reading; not re-checked).
+- R4-5 (non-blocking, `/codeo:implement`'s). The documented `gh api ... > ~/.local/bin/codeo` lines write the JSON error body over a working `codeo` on an HTTP error (reviewer's reading; not re-checked).
+- R4-6 (non-blocking, plan's; same family as R2-3). `proof_fetch` in `codeo rm` replaces the container's own git credentials with the host token whenever one is held, so a host token without access makes `container_check` fail and `codeo rm` refuse; `CODEO_NO_GH_AUTH=1` is the way out.
+- R4-7 (non-blocking, `/codeo:implement`'s). The `codeo` per-command help pages (`home`, `issue`, `rm`, `go`, `shell`) and the main page do not name `GH_TOKEN, GITHUB_TOKEN`, which those commands read; only `codeo update --help` does (the `CODEO_*` coverage test does not cover `GH_TOKEN`).
+- Carried, non-blocking: R3-4, R3-6, R3-7, R2-3, R2-7, F5, F9 (four paths outside the footprint; `plan.md` has no `### Round 2`).
+- No `/codeo:issue` filed this pass.
+
+**Routing.** R4-1 is a regression from this round's own edit, so it goes to `/codeo:implement`, which should take R4-2, R4-3, R4-4 and R4-5 in the same files and may take R4-7. The next full suite must pass except the pre-existing `review.test.sh` case.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-17 — Q1 raised (overlap with #457) · cost: codeo 1.2.0 · 1m · opus-5-5 160k in + 726k cached / 3k out · time: model 0m27s · tools 0m15s · network 0m01s · engineer 0m00s · idle 0m00s · wall 0m43s · on linux-x86_64
@@ -255,3 +288,4 @@ Independent review (opus): no Critical. Important R3-1..R3-3, Minor R3-4..R3-9. 
 - 2026-12-17 — Q3 answered, round 2 closed: back to /codeo:implement · cost: codeo 1.2.0 · 20m · opus-5-5 473k in + 3.8M cached / 42k out · sonnet-5-5 186k in + 3.9M cached / 18k out · time: model 8m40s · tools 7m06s · network 0m14s · engineer 4m00s · idle 0m00s · wall 20m00s · on linux-x86_64
 - 2026-12-17 — round 3 started, Q4 raised (overlap with #457 on tests/codeo-help.test.sh) · cost: codeo 1.2.0 · 1m · opus-5-5 145k in + 1.4M cached / 5k out · time: model 0m43s · tools 0m27s · network 0m01s · engineer 0m00s · idle 0m00s · wall 1m11s · on linux-x86_64
 - 2026-12-17 — Q4 answered, round 3 checked: back to /codeo:implement (R3-1..R3-9 in Notes) · cost: codeo 1.2.0 · 31m · opus-5-5 265k in + 3.5M cached / 27k out · sonnet-5-5 171k in + 3.2M cached / 11k out · time: model 27m03s · tools 1m11s · network 0m10s · engineer 2m10s · idle 0m00s · wall 30m34s · on linux-x86_64
+- 2026-12-17 — round 4 checked: back to /codeo:implement (R4-1 blocking; R4-2..R4-7 in Notes) · cost: codeo 1.2.0 · 10m · opus-5-5 371k in + 3.7M cached / 35k out · sonnet-5-5 32k in + 1M cached / 6k out · time: model 8m34s · tools 1m13s · network 0m01s · engineer 0m00s · idle 0m00s · wall 9m48s · on linux-x86_64
