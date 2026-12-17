@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 43
+# codeo-template: 44
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -23,6 +23,10 @@
 # CODEO_TRACK     the tracker (default: codeo-track.sh beside this script). An issue container, its image and volume are
 #                 recorded on the issue, and a duplicate on another host is asked about first (--yes answers it)
 # CODEO_HOST      the host-record script (default: codeo-host.sh beside this script)
+# CODEO_NO_GH_AUTH  any value other than 0 ignores every token source: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
+# GH_TOKEN, GITHUB_TOKEN
+#                 a GitHub token (else `gh auth token --hostname github.com`): git runs under a scoped credential helper
+#                 for github.com, so a private repository can be listed, cloned and built from; with none the public path is used
 # The caller is the GitHub login `gh api user` answers (CODEO_OWNER is not read): names carry it lowercased, the label
 # holds it as given. A container of another owner is touched only with --override "<words>", which is recorded on the issue first.
 set -euo pipefail
@@ -32,9 +36,9 @@ base_ref=main
 context=${CODEO_CONTEXT:-}
 
 # gh-auth:begin
-# GitHub authentication, shared byte for byte by install.sh, templates/containers/.devcontainer/codeo and
-# templates/containers/.devcontainer/codeo-container.sh (tests/gh-auth.test.sh pins the copies). bash 3.2 syntax
-# only. A token is used only when one is held: GH_TOKEN, then GITHUB_TOKEN, then `gh auth token`. It reaches curl
+# GitHub authentication, shared, apart from the one gh_msg_prefix= line, by install.sh,
+# templates/containers/.devcontainer/codeo and templates/containers/.devcontainer/codeo-container.sh
+# (tests/gh-auth.test.sh pins the copies). bash 3.2 syntax only. A token is used only when one is held: GH_TOKEN, then GITHUB_TOKEN, then `gh auth token`. It reaches curl
 # only as the stdin of `curl -K -`, and git only through the environment of one subshell; it is never put in an
 # argument list and never printed.
 gh_msg_prefix=codeo-container:
@@ -228,6 +232,11 @@ ENVIRONMENT
                   its image and volume are recorded on the issue, and a duplicate on another host is
                   asked about first
   CODEO_HOST      the host-record script (default: codeo-host.sh beside this script)
+  CODEO_NO_GH_AUTH  any value other than 0 ignores every token source: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
+  GH_TOKEN, GITHUB_TOKEN
+                  a GitHub token (else `gh auth token --hostname github.com`): git runs under a scoped credential helper
+                  for github.com, so a private repository can be listed, cloned and built from; with none the public
+                  path is used
   CODEO_CODE      (open) the VS Code CLI to run (default: code on PATH)
   CODEO_SSH_HOST  (open) in an SSH session, the host name your VS Code knows this machine by
   Who you are is your GitHub login, as gh api user answers it (gh auth login); CODEO_OWNER is

@@ -82,6 +82,8 @@ EXIT STATUS
 ENVIRONMENT
   CLAUDE_CONFIG_DIR  Claude Code's configuration directory (default: $HOME/.claude)
   CODEO_HOME         the directory the six helper scripts are installed in (default: $HOME/codeo)
+  CODEO_NO_GH_AUTH   any value other than 0 ignores every token source (GH_TOKEN, GITHUB_TOKEN, `gh auth token`), so the public
+                     path is used
   GH_TOKEN, GITHUB_TOKEN
                      a GitHub token (else `gh auth token --hostname github.com`): the release files are then fetched through the
                      GitHub API, so a private kbajpai/codeo can be installed; with none the public path is used
@@ -219,9 +221,9 @@ repo_url="https://github.com/kbajpai/codeo"
 tag=""
 
 # gh-auth:begin
-# GitHub authentication, shared byte for byte by install.sh, templates/containers/.devcontainer/codeo and
-# templates/containers/.devcontainer/codeo-container.sh (tests/gh-auth.test.sh pins the copies). bash 3.2 syntax
-# only. A token is used only when one is held: GH_TOKEN, then GITHUB_TOKEN, then `gh auth token`. It reaches curl
+# GitHub authentication, shared, apart from the one gh_msg_prefix= line, by install.sh,
+# templates/containers/.devcontainer/codeo and templates/containers/.devcontainer/codeo-container.sh
+# (tests/gh-auth.test.sh pins the copies). bash 3.2 syntax only. A token is used only when one is held: GH_TOKEN, then GITHUB_TOKEN, then `gh auth token`. It reaches curl
 # only as the stdin of `curl -K -`, and git only through the environment of one subshell; it is never put in an
 # argument list and never printed.
 gh_msg_prefix=install:

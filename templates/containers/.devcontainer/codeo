@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 127
+# codeo-template: 128
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -25,9 +25,9 @@ fetch_curl() {
 }
 
 # gh-auth:begin
-# GitHub authentication, shared byte for byte by install.sh, templates/containers/.devcontainer/codeo and
-# templates/containers/.devcontainer/codeo-container.sh (tests/gh-auth.test.sh pins the copies). bash 3.2 syntax
-# only. A token is used only when one is held: GH_TOKEN, then GITHUB_TOKEN, then `gh auth token`. It reaches curl
+# GitHub authentication, shared, apart from the one gh_msg_prefix= line, by install.sh,
+# templates/containers/.devcontainer/codeo and templates/containers/.devcontainer/codeo-container.sh
+# (tests/gh-auth.test.sh pins the copies). bash 3.2 syntax only. A token is used only when one is held: GH_TOKEN, then GITHUB_TOKEN, then `gh auth token`. It reaches curl
 # only as the stdin of `curl -K -`, and git only through the environment of one subshell; it is never put in an
 # argument list and never printed.
 gh_msg_prefix=codeo:
