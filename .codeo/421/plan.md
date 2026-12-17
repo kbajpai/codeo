@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Explored and profiled; the plan is not drafted. Five questions are open (Q1-Q5). The profile
+Q1-Q5 are answered. The plan is drafted in `.codeo/421/plan-draft.md` and awaits the engineer's approval; nothing is open.
 below says the cost is spread thin in both files, so splitting is the main lever, as it was for
 `codeo-command` in #409. Re-invoke `/codeo:plan` once they are answered.
 
@@ -31,6 +31,7 @@ it is measured 8 files at once. #409 used "no file above 90s solo".
   `intake-lease`, one fewer part for `doctor`.
 
 **Answer:**
+1(a): no file above 90s solo, both files. (The engineer's words, "Q1: (a)"; recorded here by the skill.)
 
 ### Q2 — How should `tests/gnu-free-intake-lease.test.sh` follow a split `intake-lease`?
 
@@ -48,6 +49,7 @@ ask that the wrapper meet the target too.
   other parts lose the GNU-form scan and the BSD run. Cheapest, and a coverage regression.
 
 **Answer:**
+2(a): one wrapper per part, every part in `covered`. The engineer adds: also scan `tests/fixtures/intake-lease-lib.sh` in `scan_for_gnu_forms` in `tests/gnu-free.test.sh`, so extracting lines 11-282 and the date/lease helpers into the library does not drop GNU-form scanning on them. (Recorded by the skill.)
 
 ### Q3 — How is "no case dropped" enforced for each file?
 
@@ -73,6 +75,7 @@ read, so a case cannot be left unlisted, only duplicated or lost in a cut.
   assertions" being easy to prove.
 
 **Answer:**
+3(a): a guard per shape. (The engineer's words, "Q3: (a)"; recorded here by the skill.)
 
 ### Q4 — `#410` is open and touches `scripts/doctor.sh`. Does it also edit `tests/doctor.test.sh`?
 
@@ -94,6 +97,7 @@ yet, so this is the only overlap I can see, and it is not in any dossier.
   split on the measured profile, so the 90s target for it would be missed.
 
 **Answer:**
+4(a): proceed and coordinate. The engineer: #410 is still in Backlog with no assignee, branch or PR, so proceed. (Recorded by the skill.)
 
 ### Q5 — Is a pure speed-up of `doctor` (no split) worth a task of its own?
 
@@ -112,6 +116,7 @@ the target.
 - **(c) Speed-up only, no split** (the same as Q4(c)).
 
 **Answer:**
+5(a): split only; measure; speed up only a part still above the target. (The engineer's words, "Q5: (a)"; recorded here by the skill.)
 
 ## Notes
 
@@ -160,3 +165,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-17 — Q1-Q5 raised · cost: codeo 1.3.0 · 8m · fable-5-2 91k in + 873k cached / 6k out · sonnet-5-5 277k in + 3.6M cached / 36k out · time: model 7m21s · tools 0m11s · network 0m02s · engineer 0m00s · idle 0m00s · wall 7m34s · on linux-x86_64
+- 2026-12-17 — Q1-Q5 answered; draft awaiting approval · cost: codeo 1.3.0 · 22m · fable-5-2 91k in + 873k cached / 6k out · sonnet-5-5 313k in + 5.2M cached / 59k out · time: model 9m50s · tools 0m19s · network 0m05s · engineer 12m13s · idle 0m00s · wall 22m27s · on linux-x86_64
