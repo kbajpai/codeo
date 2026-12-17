@@ -71,6 +71,7 @@ Only the transcripts and sentences that show the host command move to v1.3.0 (re
 **Options:** *proceed and coordinate* (recommended: the two edits are far apart; whichever merges second rebases) · *sequence after #403* · *re-scope* (leave `.devcontainer/README.md` out; `docs/setting-up.md` and `README.md` still carry the sentence).
 
 **Answer:**
+Proceed & Coordinate
 
 ## Notes
 
@@ -109,7 +110,7 @@ Only the transcripts and sentences that show the host command move to v1.3.0 (re
 files:      install.sh, tests/install.test.sh, docs/installing.md, docs/updating.md, docs/setting-up.md, .devcontainer/README.md, README.md, changelog.d/452.md, docs/plans/2026-12-17-install-launcher-guard-452.md
 wiki:       none
 exclusive:  none
-sequenced:  none
+sequenced:  beside #403 — glob:.devcontainer/README.md (Q6)
 ```
 
 ## Outcome
