@@ -122,7 +122,7 @@ For the PATH problem, my call is a key `gate.macPath` is not added; the remote s
 - **(b) Sequence after #456.** No regeneration conflict, at the cost of waiting for #456's plan, implementation and merge.
 - **(c) Re-scope: drop Task 9 and the host-command wrapper from this issue** and file it as its own issue to follow #456. Removes nine of the ten paths; reverses your answer to Q1, so I would not do it without your word.
 
-**Answer:**
+**Answer:** **Option (a).** Proceed and coordinate with #456; the second branch to merge regenerates the derived container files.
 
 ### Q12 — #455 (`feat/455-add-cross-cutting-agy-pr`, kbajpai, at `plan`) overlaps on `docs/configuration.md`. How do the two proceed?
 
@@ -132,7 +132,7 @@ For the PATH problem, my call is a key `gate.macPath` is not added; the remote s
 - **(b) Sequence after #455.** Removes the doc overlap and lets the real `review.sh run pr` be exercised, but #457 then waits on #455's merge.
 - **(c) Re-scope:** move the `gate.*` configuration rows into `docs/gate.md` only. Loses the `docs/configuration.md` entries that `tests/readme.test.sh` requires for the keys, so it is not possible without changing that test.
 
-**Answer:**
+**Answer:** **Option (a).** Proceed and coordinate with #455.
 
 ## Notes
 
