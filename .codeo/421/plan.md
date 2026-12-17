@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q5 are answered. The plan is drafted in `.codeo/421/plan-draft.md` and awaits the engineer's approval; nothing is open.
+Planned: `docs/plans/2026-12-17-split-slow-doctor-intake-lease-tests-421.md`, approved and unstaged. Nothing is open; the next step is `/codeo:implement`.
 
 ## Questions
 
@@ -156,6 +156,21 @@ copies kept outside the repository; nothing in the tree was changed):
   proved against `main`; `tests/weights.tsv` is re-measured at the end; `CONTRIBUTING.md` gets one
   paragraph per split and `changelog.d/421.md` is written.
 
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-17-split-slow-doctor-intake-lease-tests-421.md` (unstaged, approved by the engineer) |
+| Shape | an executable plan under `docs/plans`; no reference doc, nothing here outlives the change |
+
+**Decisions.** Target: no file or BSD-stub wrapper above 90s alone (Q1a). The profile shows no hot case, so both files are cut at existing seams and share a library, as #409 did: `doctor` (213s) into `doctor`, `doctor-2`, `doctor-3` sharing `tests/fixtures/doctor-lib.sh`; `intake-lease` (127s) into `intake-lease` and `intake-lease-steal` sharing `tests/fixtures/intake-lease-lib.sh`. Every `intake-lease` part is a `covered` suite with its own `gnu-free-<part>` wrapper, and the library is scanned for GNU forms through a new `libs` list in `tests/gnu-free.test.sh` (Q2a, with the engineer's addition). A guard per file shape: `tests/doctor-cases.test.sh` (`cases`/`helpers` arrays) and `tests/intake-lease-cases.test.sh` (no `case_desc=` in two parts), plus a one-off diff against `main` per split (Q3a). #410 is Backlog with no branch: proceed and coordinate (Q4a). Split only, measure, speed up a part only if it is still above target (Q5a).
+
+**Rejected.** 60s target and 2x-only target (Q1b, c); wrapping only one part (Q2b); a pinned case-list file and converting `intake-lease` to functions (Q3b, c); sequencing after #410 or re-scoping (Q4b, c); speed-up work up front (Q5b, c); a template repository for `doctor` (it saves almost nothing: the cost is about 350 runs of `scripts/doctor.sh`).
+
+**Documentation the plan changes.** `CONTRIBUTING.md` (tests section), three comments naming `tests/doctor.test.sh` (`init`, `rulesets`, `devcontainer` tests), `changelog.d/421.md`. No page under `docs/` and no wiki page moves.
+
+**Intake questions resolved.** The per-file target (left to `/codeo:plan` at intake): Q1a. No `/codeo:issue` filed.
+
 ### Footprint
 
 ```
@@ -165,11 +180,8 @@ exclusive:  none
 sequenced:  beside #410 — it will add cases to tests/doctor.test.sh; it re-homes them into the part their name fits (Q4)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-17 — Q1-Q5 raised · cost: codeo 1.3.0 · 8m · fable-5-2 91k in + 873k cached / 6k out · sonnet-5-5 277k in + 3.6M cached / 36k out · time: model 7m21s · tools 0m11s · network 0m02s · engineer 0m00s · idle 0m00s · wall 7m34s · on linux-x86_64
 - 2026-12-17 — Q1-Q5 answered; draft awaiting approval · cost: codeo 1.3.0 · 22m · fable-5-2 91k in + 873k cached / 6k out · sonnet-5-5 313k in + 5.2M cached / 59k out · time: model 9m50s · tools 0m19s · network 0m05s · engineer 12m13s · idle 0m00s · wall 22m27s · on linux-x86_64
+- 2026-12-17 — planned: docs/plans/2026-12-17-split-slow-doctor-intake-lease-tests-421.md · cost: codeo 1.3.0 · 25m · fable-5-2 91k in + 873k cached / 6k out · sonnet-5-5 317k in + 5.9M cached / 64k out · time: model 10m26s · tools 0m13s · network 0m14s · engineer 14m00s · idle 0m00s · wall 24m53s · on linux-x86_64
