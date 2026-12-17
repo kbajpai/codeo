@@ -35,7 +35,7 @@ fail() {
 scratch=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$scratch"' EXIT
 
-usage_line='install: usage: install.sh [--version vX.Y.Z] [--scope user|project] [--cli-only | --plugin-only]'
+usage_line='install: usage: install.sh [--version vX.Y.Z] [--scope user|project] [--cli-only | --plugin-only] [--replace-command]'
 closing='install: nothing was installed. Install the tools above with your system'"'"'s package manager, then run this again.'
 
 # in_setup <name>: a scratch directory in_dir whose bin/ is the whole PATH: stubs for claude, git
@@ -290,6 +290,8 @@ in_release() {
     cat >"$dir/.devcontainer/codeo" <<FAKE
 #!/usr/bin/env bash
 CODEO_VERSION=$ver
+upd_codename=codeo
+raw=https://raw.githubusercontent.com/kbajpai/codeo/main
 case "\${1:-} \${2:-}" in
     "completion bash") echo "# bash completion for codeo $ver" ;;
     "completion zsh") echo "#compdef codeo" ;;
@@ -2067,16 +2069,16 @@ t_cli_only_installs_without_claude_or_jq() {
 }
 
 t_cli_sums_mismatch_changes_nothing() {
-    local bad
+    local bad old
     for bad in .devcontainer/codeo-pool.sh .devcontainer/codeo.1; do
         in_setup cli_mismatch; in_mode=''
         in_release v1.1.1 --bad-hash "$bad"
-        mkdir -p "$in_dir/home/.local/bin"
-        echo old >"$in_dir/home/.local/bin/codeo"
+        seed_launcher codeo kbajpai/codeo
+        old=$(cat "$in_dir/home/.local/bin/codeo")
         in_run --cli-only
         [[ $in_rc -eq 1 ]] || fail "$bad: exit $in_rc, want 1"
         [[ $in_err == *"install: $bad does not match SHA256SUMS; nothing changed"* ]] || fail "$bad: stderr: $in_err"
-        [[ $(cat "$in_dir/home/.local/bin/codeo") == old ]] || fail "$bad: codeo was changed"
+        [[ $(cat "$in_dir/home/.local/bin/codeo") == "$old" ]] || fail "$bad: codeo was changed"
         expect_cli_untouched
     done
 }
@@ -2264,8 +2266,7 @@ t_cli_different_file_is_replaced() {
     in_run --cli-only
     local d before=""
     while read -r d; do touch -t 202001010000 "$d"; done < <(cli_all_dests)
-    echo old >"$in_dir/home/.local/bin/codeo"
-    chmod 755 "$in_dir/home/.local/bin/codeo"
+    seed_launcher codeo kbajpai/codeo
     touch -t 202001010000 "$in_dir/home/.local/bin/codeo"
     in_run --cli-only
     [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
@@ -2276,6 +2277,153 @@ t_cli_different_file_is_replaced() {
         [[ $(mtime "$d") == "$(mtime "$in_dir/home/codeo/codeo-host.sh")" ]] || fail "$d was touched"
         [[ $in_out != *"wrote $d"* ]] || fail "wrote line for untouched $d"
     done < <(cli_all_dests)
+}
+
+# seed_launcher <codename|-> <owner/name|->: an executable $in_dir/home/.local/bin/codeo with a upd_codename line
+# unless the codename is -, and a raw.githubusercontent.com line unless the repository is -.
+seed_launcher() {
+    mkdir -p "$in_dir/home/.local/bin"
+    {
+        echo '#!/usr/bin/env bash'
+        [[ $1 == - ]] || echo "upd_codename=$1"
+        [[ $2 == - ]] || echo "raw=https://raw.githubusercontent.com/$2/main"
+        echo 'echo launcher'
+    } >"$in_dir/home/.local/bin/codeo"
+    chmod 755 "$in_dir/home/.local/bin/codeo"
+}
+
+# expect_nothing_touched: no network, claude or git call, and no CLI file beside the launcher.
+expect_nothing_touched() {
+    [[ ! -s $STUB_DIR/curl-calls ]] || fail "curl was called: $(cat "$STUB_DIR/curl-calls")"
+    [[ ! -s $STUB_DIR/calls ]] || fail "claude was called: $(cat "$STUB_DIR/calls")"
+    [[ ! -s $STUB_DIR/git-calls ]] || fail "git was called: $(cat "$STUB_DIR/git-calls")"
+    [[ ! -e $in_dir/home/codeo ]] || fail "helpers written"
+    [[ ! -e $in_dir/home/.local/share ]] || fail "share written"
+}
+
+t_launcher_foreign_is_refused() {
+    in_setup launcher_foreign; in_mode=''
+    in_release v1.1.1
+    local dest="$in_dir/home/.local/bin/codeo" before arg want
+    seed_launcher acme acme/widgets
+    before=$(cat "$dest")
+    want="install: $dest is not codeo's own command (it carries codename acme and repository acme/widgets); nothing was installed
+install: to install the plugins alone run install.sh --plugin-only; to replace that command with codeo's own run install.sh --replace-command"
+    for arg in --cli-only '' '--version v1.0.5'; do
+        in_run $arg
+        [[ $in_rc -eq 1 ]] || fail "[$arg] exit $in_rc, want 1 (stderr: $in_err)"
+        [[ $in_err == "$want" ]] || fail "[$arg] stderr: $in_err"
+        [[ $(cat "$dest") == "$before" ]] || fail "[$arg] launcher changed"
+        expect_nothing_touched
+    done
+}
+
+t_launcher_fork_with_codeo_codename_is_refused() {
+    in_setup launcher_fork; in_mode=''
+    in_release v1.1.1
+    local dest="$in_dir/home/.local/bin/codeo"
+    seed_launcher codeo acme/codeo
+    in_run --cli-only
+    [[ $in_rc -eq 1 && $in_err == *'codename codeo and repository acme/codeo'* ]] || fail "fork: rc $in_rc stderr: $in_err"
+    seed_launcher codeo2 kbajpai/codeo
+    in_run --cli-only
+    [[ $in_rc -eq 1 && $in_err == *'codename codeo2 and repository kbajpai/codeo'* ]] || fail "codeo2: rc $in_rc stderr: $in_err"
+    printf '#!/bin/sh\n# upd_codename=codeo\nraw=https://raw.githubusercontent.com/acme/codeo/main\n' >"$dest"
+    in_run --cli-only
+    [[ $in_rc -eq 1 && $in_err == *"is not codeo's own command"* ]] || fail "commented: rc $in_rc stderr: $in_err"
+    expect_nothing_touched
+}
+
+t_launcher_not_a_codeo_command_is_refused() {
+    in_setup launcher_plain; in_mode=''
+    in_release v1.1.1
+    local dest="$in_dir/home/.local/bin/codeo"
+    mkdir -p "${dest%/*}"
+    printf '#!/bin/sh\necho hi\n' >"$dest"
+    chmod 755 "$dest"
+    in_run --cli-only
+    [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1 (stderr: $in_err)"
+    [[ $in_err == "install: $dest is not codeo's own command; nothing was installed"$'\n'* ]] || fail "stderr: $in_err"
+    expect_nothing_touched
+}
+
+t_launcher_symlink_to_foreign_is_refused() {
+    in_setup launcher_symlink; in_mode=''
+    in_release v1.1.1
+    local dest="$in_dir/home/.local/bin/codeo" target="$in_dir/elsewhere/other" before
+    seed_launcher acme acme/widgets
+    mkdir -p "$in_dir/elsewhere"
+    mv "$dest" "$target"
+    ln -s "$target" "$dest"
+    before=$(cat "$target")
+    in_run --cli-only
+    [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1 (stderr: $in_err)"
+    [[ -L $dest && $(cat "$target") == "$before" ]] || fail "link or target changed"
+    expect_nothing_touched
+}
+
+t_launcher_own_is_replaced_without_a_note() {
+    in_setup launcher_own; in_mode=''
+    in_release v1.1.1
+    local dest="$in_dir/home/.local/bin/codeo" seed
+    for seed in 'codeo kbajpai/codeo' '- kbajpai/codeo'; do
+        # shellcheck disable=SC2086
+        seed_launcher $seed
+        in_run --cli-only
+        [[ $in_rc -eq 0 ]] || fail "[$seed] exit $in_rc (stderr: $in_err)"
+        cmp -s "$STUB_DIR/release/v1.1.1/.devcontainer/codeo" "$dest" || fail "[$seed] launcher not replaced"
+        [[ $in_out != *"was not codeo's own command"* ]] || fail "[$seed] a note: $in_out"
+    done
+}
+
+t_replace_command_replaces_a_foreign_launcher() {
+    in_setup replace_command; in_mode=''
+    in_release v1.1.1
+    local dest="$in_dir/home/.local/bin/codeo" arg
+    for arg in '--replace-command' '--cli-only --replace-command'; do
+        seed_launcher acme acme/widgets
+        # shellcheck disable=SC2086
+        in_run $arg
+        [[ $in_rc -eq 0 ]] || fail "[$arg] exit $in_rc (stderr: $in_err)"
+        cmp -s "$STUB_DIR/release/v1.1.1/.devcontainer/codeo" "$dest" || fail "[$arg] launcher not replaced"
+        [[ $in_out == *"install: $dest was not codeo's own command; replaced by codeo's own"$'\n'"install: wrote $dest"* ]] \
+            || fail "[$arg] note missing or misplaced: $in_out"
+    done
+}
+
+t_replace_command_is_harmless_without_a_launcher() {
+    in_setup replace_no_launcher; in_mode=''
+    in_release v1.1.1
+    in_run --cli-only --replace-command
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ $in_out != *"was not codeo's own command"* ]] || fail "a note: $in_out"
+}
+
+t_replace_command_with_plugin_only_is_a_usage_error() {
+    in_setup replace_plugin_only
+    in_run --replace-command
+    expect_usage_error
+    [[ $in_err == *'--replace-command cannot be used with --plugin-only'* ]] || fail "reason: $in_err"
+    in_mode=''
+    in_run --plugin-only --replace-command
+    expect_usage_error
+}
+
+t_plugin_only_ignores_a_foreign_launcher() {
+    in_setup plugin_only_foreign
+    in_release v1.1.1
+    local dest="$in_dir/home/.local/bin/codeo" before
+    seed_launcher acme acme/widgets
+    before=$(cat "$dest")
+    in_run
+    [[ $in_err != *"is not codeo's own command"* ]] || fail "guard fired: $in_err"
+    [[ $(cat "$dest") == "$before" ]] || fail "launcher changed"
+}
+
+t_help_documents_replace_command() {
+    in_setup help_replace
+    in_run --help
+    [[ $in_rc -eq 0 && $in_out == *--replace-command* ]] || fail "help lacks --replace-command: $in_out"
 }
 
 t_cli_executable_bit_restored() {
@@ -2922,6 +3070,16 @@ t_setup_clears_an_exported_codeo_home() {
 }
 
 cases=(
+    t_launcher_foreign_is_refused
+    t_launcher_fork_with_codeo_codename_is_refused
+    t_launcher_not_a_codeo_command_is_refused
+    t_launcher_symlink_to_foreign_is_refused
+    t_launcher_own_is_replaced_without_a_note
+    t_replace_command_replaces_a_foreign_launcher
+    t_replace_command_is_harmless_without_a_launcher
+    t_replace_command_with_plugin_only_is_a_usage_error
+    t_plugin_only_ignores_a_foreign_launcher
+    t_help_documents_replace_command
     t_setup_clears_an_exported_codeo_home
     t_fixture_serves_a_release
     t_cli_only_conflicts

@@ -7,7 +7,7 @@
 # A replace drops every codeo install the machine holds, so it names each project or local install it
 # dropped and does not reinstall, with the command that restores it.
 #
-#   install.sh [--version vX.Y.Z] [--scope user|project] [--cli-only | --plugin-only]
+#   install.sh [--version vX.Y.Z] [--scope user|project] [--cli-only | --plugin-only] [--replace-command]
 #   install.sh -h | --help
 #
 # Exit codes: 0 done; 1 a prerequisite is missing or another failure; 2 a usage error, before any
@@ -18,13 +18,14 @@
 
 # The arguments are parsed before the prerequisite check, so a usage error exits 2 and --help exits 0
 # whatever else is missing. set -u is not on yet, so every variable is set; no [[ =~ ]] (the head test bans it).
-usage_text='install: usage: install.sh [--version vX.Y.Z] [--scope user|project] [--cli-only | --plugin-only]'
+usage_text='install: usage: install.sh [--version vX.Y.Z] [--scope user|project] [--cli-only | --plugin-only] [--replace-command]'
 want_version=""
 scope="user"
 scope_given=0
 mode="all"
 want_cli=1
 want_plugins=1
+replace_command=0
 
 # help_text: the help of the script on stdout.
 help_text() {
@@ -33,7 +34,7 @@ NAME
   install.sh - install the codeo host command and the codeo and superpowers Claude Code plugins in one command
 
 SYNOPSIS
-  install.sh [--version vX.Y.Z] [--scope user|project] [--cli-only | --plugin-only]
+  install.sh [--version vX.Y.Z] [--scope user|project] [--cli-only | --plugin-only] [--replace-command]
   install.sh -h | --help
 
 DESCRIPTION
@@ -60,6 +61,10 @@ DESCRIPTION
   note. --plugin-only is what this script did before the CLI half existed and writes nothing under
   ~/.local.
 
+  The CLI half first looks at ~/.local/bin/codeo: when that file is not codeo's own command (another
+  project's, or a fork's) the whole run is refused before anything is fetched or written, unless
+  --replace-command is given.
+
   Run it as: curl -fsSL <url>/install.sh | bash -s -- [options]
 
   -h or --help among the arguments, before any --, prints this help and exits 0 before anything else
@@ -71,6 +76,7 @@ OPTIONS
                       where codeo is installed (default: user)
   --cli-only          install the codeo host command only; cannot be used with --plugin-only or --scope
   --plugin-only       install the Claude Code plugins only; cannot be used with --cli-only
+  --replace-command   replace ~/.local/bin/codeo even when it is not codeo's own command; cannot be used with --plugin-only
   --                  end of options; an argument after it is a usage error
   -h, --help          print this help and exit
 
@@ -91,6 +97,7 @@ ENVIRONMENT
 EXAMPLES
   install.sh
   install.sh --version v1.0.14 --scope project
+  install.sh --replace-command
   curl -fsSL <url>/install.sh | bash -s -- --scope user
 HELP
 }
@@ -140,9 +147,13 @@ parse_args() {
                 [ "$mode" = all ] || [ "$mode" = "$new_mode" ] || usage "--cli-only and --plugin-only cannot be used together"
                 mode=$new_mode
                 shift ;;
+            --replace-command)
+                replace_command=1
+                shift ;;
             *) usage "unknown option: $1" ;;
         esac
     done
+    [ "$mode" != plugin ] || [ "$replace_command" != 1 ] || usage "--replace-command cannot be used with --plugin-only"
     [ "$mode" != cli ] || [ "$scope_given" != 1 ] || usage "--cli-only takes no --scope"
     [ "$mode" != plugin ] || want_cli=0
     [ "$mode" != cli ] || want_plugins=0
@@ -376,6 +387,7 @@ cli_stage_dir=""
 cli_tmps=()
 cli_changed=0
 cli_newdoc=0
+cli_foreign=0
 cli_version=""
 cli_have_sums=0
 declare -A cli_sums=()
@@ -624,6 +636,39 @@ cli_dest() {
     esac
 }
 
+# cli_launcher_own <file>: 0 when the file is codeo's own command: it carries its repository's raw URL and either the
+# line upd_codename=codeo or (a release before v1.1.0) no upd_codename= line at all. An unreadable file is not.
+cli_launcher_own() {
+    grep -qF 'raw.githubusercontent.com/kbajpai/codeo/' "$1" 2>/dev/null || return 1
+    if grep -q '^upd_codename=' "$1" 2>/dev/null; then
+        grep -qx 'upd_codename=codeo' "$1" 2>/dev/null || return 1
+    fi
+    return 0
+}
+
+# cli_guard_launcher: the first thing main does when the CLI is wanted. A command at ~/.local/bin/codeo that is not
+# codeo's own refuses the whole run (exit 1, nothing fetched or written) unless --replace-command, which sets cli_foreign.
+cli_guard_launcher() {
+    local dest="$HOME/.local/bin/codeo" name repo details=""
+    if [[ ! -e $dest && ! -L $dest ]] || [[ -d $dest ]]; then
+        return 0
+    fi
+    if cli_launcher_own "$dest"; then
+        return 0
+    fi
+    if [[ $replace_command -eq 1 ]]; then
+        cli_foreign=1
+        return 0
+    fi
+    name=$(sed -n 's/^upd_codename=//p' "$dest" 2>/dev/null | head -n1) || name=""
+    repo=$(sed -n 's|.*raw\.githubusercontent\.com/\([^/ ]*/[^/ ]*\)/.*|\1|p' "$dest" 2>/dev/null | head -n1) || repo=""
+    [[ -z $name ]] || details="codename $name"
+    [[ -z $repo ]] || details="${details:+$details and }repository $repo"
+    echo "install: $dest is not codeo's own command${details:+ (it carries $details)}; nothing was installed" >&2
+    echo "install: to install the plugins alone run install.sh --plugin-only; to replace that command with codeo's own run install.sh --replace-command" >&2
+    exit 1
+}
+
 # install_cli: stage and verify everything, then put the changed files in place (a temporary file in each
 # destination's directory, then one rename loop), so a refusal changes nothing. A destination that is a regular
 # file with the same bytes (and, for scripts, the executable bit) is left alone; a symbolic link is always
@@ -666,6 +711,9 @@ install_cli() {
         if [[ -n ${links[i]} ]]; then
             say "$dest was a symbolic link to ${links[i]}; replaced by a regular file"
             rm -f "$dest" || die "could not write $dest"
+        fi
+        if [[ $cli_foreign -eq 1 && ${names[i]} == codeo ]]; then
+            say "$dest was not codeo's own command; replaced by codeo's own"
         fi
         mv -f "${tmps[i]}" "$dest" || die "could not write $dest"
         say "wrote $dest"
@@ -968,6 +1016,7 @@ summary() {
 }
 
 main() {
+    [[ $want_cli -eq 0 ]] || cli_guard_launcher
     [[ $want_plugins -eq 0 ]] || enter_project
     gh_token_load || true
     resolve_release
