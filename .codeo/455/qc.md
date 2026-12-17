@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3 is written and the change goes back to `/codeo:implement`: F1 (blocking) — a changed path starting with `:` skips the per-path check; F2-F5 non-blocking. Round 2's findings are fixed. Nothing is open.
+Round 4 is paused on one question put to the engineer in the conversation (it has fixed options, and a question in this file would trip the open-question check against rounds 1-3): whether criterion 1's `repo-files.txt` means `manifest pr` must write it, which `manifest` does not do at `map` either. Q1 and Q2 are answered. The review found no leak and only non-blocking findings (in `## Notes`); the verdict is written once Q3 is answered.
 
 ## Questions
 
@@ -37,6 +37,16 @@ proceed and coordinate (the engineer, in the conversation, 2026-12-17): #463 add
 ## Notes
 
 - Step 2 so far: `sync-main: the branch already contains origin/main`, exit 0; `git merge-base HEAD origin/main` is `f9532ee2e10b34de6b7c319687da61f07f1d9b47`. `overlap.sh 455` exit 0, printing the four lines quoted in Q1 and Q2.
+
+- Round 4 pass so far (the round is written once Q3 is answered): `sync-main.sh --abort-on-conflict` → `sync-main: the branch already contains origin/main`, `Graded base: f9532ee2e10b34de6b7c319687da61f07f1d9b47`; `overlap.sh 455` and `overlap.sh --outside 455` printed nothing; `scope.sh` → `suite.shell=true`; diff 14 files, +1626 / −26. Build (`true`) exit 0; `tools/shellcheck.sh` exit 0. `bash tests/run.sh` exit 1: `review.test.sh` fails the baseline case `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed` (exit 127, as on `f9532ee`); `doctor.test.sh` failed in the full run with `fail git-identity: user.email is not set` and passes run alone (`all cases passed`), as in round 2 — environmental, `doctor.sh` is not in the diff.
+- Independent review (opus), no leak found; round 3's fixes held (literal paths, a directory side skipped). Its findings, all implement's and non-blocking (nothing reaches agy that the copy strips):
+  - **F1.** `:(exclude,literal)<path>` also matches everything under a directory of that name, so when a dropped path (a symlink, submodule or header file) is a directory on the other side, the files under it are dropped from the diff although each was judged on its own; reproduced twice: a symlink replaced by a directory of regular files alone gives "no reviewable changes" and no agy call. It under-sends; it does not leak. `pr_diff_keeps_the_files_of_a_file_directory_swap` covers only swaps where the file side is kept.
+  - **F2.** `docs/review-engine.md:148` says the diff leaves out "a symbolic link, a submodule or a directory at either side"; the code skips only the directory side and judges the file side.
+  - **F3.** `pr_defaults_to_origin_baseBranch_and_honours_base` points `origin/trunk` at the same commit as `origin/main`, so it passes even if `baseBranch` is ignored.
+  - **F4.** The header guard runs on the cut `diff.patch`; a context line ` # Issue #5 — foo.bar` cut right after `foo` matches the header pattern and refuses the run (exit 15) with no clear cause. Unlikely.
+  - **F5.** Any `git diff` failure after the base resolved (such as "Argument list too long" from thousands of exclude arguments) is reported as `cannot diff against <base>`, exit 1; each changed path costs several processes.
+  - **F6.** `CODEO_REVIEW_PR_DIFF_MAX` with 20 or more digits passes the validation and overflows the comparison; it should exit 2.
+  - **F7.** `run pr -- <file>` exits 2 (`unknown option for pr: --`).
 
 ## Outcome
 
@@ -187,3 +197,4 @@ Filed as issues: none.
 - 2026-12-17 — round 1: back to /codeo:implement (F1 blocking) · cost: codeo 1.2.0 · 20m · opus-5-5 115k in + 1.2M cached / 17k out · sonnet-5-5 45k in + 6M cached / 14k out · time: model 15m31s · tools 3m54s · network 0m27s · engineer 0m00s · idle 0m00s · wall 19m52s · on linux-x86_64
 - 2026-12-17 — round 2: back to /codeo:implement (F1 blocking) · cost: codeo 1.2.0 · 28m · opus-5-5 305k in + 2.4M cached / 24k out · sonnet-5-5 37k in + 2.2M cached / 6k out · time: model 13m08s · tools 15m10s · network 0m00s · engineer 0m00s · idle 0m00s · wall 28m18s · on linux-x86_64
 - 2026-12-17 — round 3: back to /codeo:implement (F1 blocking) · cost: codeo 1.2.0 · 16m · opus-5-5 394k in + 2.5M cached / 30k out · sonnet-5-5 31k in + 846k cached / 5k out · time: model 7m11s · tools 9m00s · network 0m01s · engineer 0m00s · idle 0m00s · wall 16m12s · on linux-x86_64
+- 2026-12-17 — round 4: paused on a question to the engineer (criterion 1 and repo-files.txt) · cost: codeo 1.2.0 · 33m · opus-5-5 459k in + 2.6M cached / 36k out · sonnet-5-5 34k in + 2.8M cached / 4k out · time: model 17m23s · tools 15m59s · network 0m00s · engineer 0m00s · idle 0m00s · wall 33m22s · on linux-x86_64
