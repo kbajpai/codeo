@@ -57,7 +57,8 @@ DESCRIPTION
   plugins too when claude is on PATH. --cli-only needs bash 4.3, git, curl, cmp and sha256sum or
   shasum; it never requires jq, gh or claude (gh is only asked for a token). The plugin half needs
   bash 4.3, jq, git, gh and claude: with claude on PATH the default mode needs jq and gh too and
-  names every missing tool before installing anything; without claude it skips the plugins with one
+  names every missing tool it can find before the release is resolved (sha256sum or shasum is checked
+  once the release's SHA256SUMS is fetched, since a release that publishes none needs neither); without claude it skips the plugins with one
   note. --plugin-only is what this script did before the CLI half existed and writes nothing under
   ~/.local.
 
@@ -436,7 +437,7 @@ cli_home() {
     fi
     # shellcheck disable=SC2088
     [[ ! -e $HOME/codeo/.git ]] \
-        || die "~/codeo is a git checkout; set CODEO_HOME to the directory codeo should keep its files in"
+        || die "~/codeo is a git checkout; set CODEO_HOME to the directory codeo should keep its files in, or run install.sh --plugin-only to install the plugins alone"
     printf '%s\n' "$HOME/codeo"
 }
 
@@ -589,6 +590,7 @@ cli_stage() {
                     continue ;;
             esac
         fi
+        [[ $rc -ne 2 || $cli_code != 404 ]] || die "$f is not in $tag; releases before v1.0.12 do not ship the codeo command; to install that release's plugins run install.sh --plugin-only --version $tag; nothing changed"
         [[ $rc -eq 0 ]] || die "could not fetch $f: $(cli_why); nothing changed"
         cli_verify "$f" "$stage/$name"
         if [[ $name == codeo.1 ]]; then
