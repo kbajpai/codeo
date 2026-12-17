@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. F1 is reproduced and its cause is known (see Notes); the Copilot thread is read and judged. Three questions decide what the plan's tasks say; nothing is drafted until Q1-Q3 are answered.
+Round 1. Q1-Q3 are answered (A, A, A, with two additions on Q3). F1 is reproduced and its cause known (see Notes). The plan is drafted at `.codeo/451/plan-draft.md` and awaits the engineer's approval; nothing else is open.
 
 ## Questions
 
@@ -21,6 +21,7 @@ Round 1. F1 is reproduced and its cause is known (see Notes); the Copilot thread
 - **C — accept it.** No check. The agy rows are left out when `--since` cannot be read (`|| agy_rows='[]'`), and the Claude part keeps its string comparison. Smallest, but `--since yesterday` goes on printing a wrong line with exit 0.
 
 **Answer:**
+A — refuse always, with the `usage.sh:` prefix; accept offset values and compare epoch seconds. (The engineer, 2026-12-17.)
 
 ### Q2 — `clock.sh snap --since <non-ISO>` dies with the same bare `jq` error: fix it here too?
 
@@ -31,6 +32,7 @@ Round 1. F1 is reproduced and its cause is known (see Notes); the Copilot thread
 - **C — no, and no issue.** The `jq` message does name the bad value; leave it.
 
 **Answer:**
+A — the same check in `clock.sh snap`, with the `clock.sh:` prefix. (The engineer, 2026-12-17.)
 
 ### Q3 — Copilot's thread on `tests/fixtures/agy/cache.sh`: fix the verdict, or leave it with a line saying why?
 
@@ -40,6 +42,7 @@ Round 1. F1 is reproduced and its cause is known (see Notes); the Copilot thread
 - **B — leave the code, add a comment.** A line above the branch says `yes` is only as good as the assumption that `total_tokens` includes cache reads, which agy 1.5.31 contradicts. Meets the criterion's letter; a rerun can still record a wrong `yes`.
 
 **Answer:**
+A — drop the `yes` branch (the ambiguous case becomes `unverified`) and drop `yes` from the README and the fixture test. Also guard the `no` branch on `cache_read_tokens > 0` for the second run, not only on both runs being 0, so a first run with cached tokens and a second with none stays `unverified`. (The engineer, 2026-12-17.)
 
 ## Notes
 
@@ -52,7 +55,7 @@ Round 1. F1 is reproduced and its cause is known (see Notes); the Copilot thread
 **Calls made without a question** (say so if any is wrong):
 
 - F2. `cached-sample.json` is cut to `usage`, `duration_seconds` and `num_turns`, as intake said, and `cache.sh` writes it that way (`jq '{usage, duration_seconds, num_turns}'` in place of `cp`), so a rerun cannot put the path and the conversation id back. `tests/agy-fixtures.test.sh` gains checks for no `/home/` path and no `conversation_id`; the README row stops saying "as agy printed it".
-- F3. `docs/handoff.md` → "The log carries the cost" says agy rows follow the Claude groups. F4. The `codeo_agy_record` comment in `lib/agy-runs.sh` says one `printf` of one line, which the kernel appends whole only up to the pipe-buffer size on a local file, and no more.
+- F3. `docs/handoff.md` → "The log carries the cost" says agy rows follow the Claude groups. F4. The `codeo_agy_record` comment in `lib/agy-runs.sh` says one `printf` in append mode is best-effort for a short line, not a strict POSIX or NFS atomicity guarantee. The engineer's instruction (2026-12-17): do not cite pipe-buffer size, `PIPE_BUF` is for pipes and FIFOs, not regular files.
 - One pull request, one plan under `docs/plans/`, no reference doc. No `engineering:architecture` pass: no technology choice is being made.
 
 **Other workflows in flight** (`inflight.sh --except 451`): #403, #421, #433 and #452 are all at `init` with no footprint and no changed files, so there is nothing to compare yet. #421 ("speed up split tests doctor") may come to touch `tests/`; `overlap.sh` is run on the written footprint at the hand-off.
