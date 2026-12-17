@@ -932,7 +932,7 @@ sync_stub() {
 d=${PWD%/home}
 echo "${0##*/} $* pwd=$(pwd)" >>"$d/calls"
 if [[ "${1-}" == sync && "${2-}" == home ]]; then
-    [[ ! -e "$d/sync_out" ]] || cat "$d/sync_out" >&2
+    [[ ! -e "$d/sync_out" ]] || { cat "$d/sync_out" >&2; echo "SYNC-STDOUT"; }
     exit "$(cat "$d/sync_rc" 2>/dev/null || echo 0)"
 fi
 if [[ "${1-}" == exec && "${2-}" == home ]]; then
@@ -950,7 +950,7 @@ clone_sync_stub() {
 #!/bin/bash
 d=${PWD%/clone}
 echo "home-sync.sh pwd=$(pwd) off=${CODEO_HOME_SYNC-unset}" >>"$d/calls"
-[[ ! -e "$d/sync_out" ]] || cat "$d/sync_out" >&2
+[[ ! -e "$d/sync_out" ]] || { cat "$d/sync_out" >&2; echo "SYNC-STDOUT"; }
 exit "$(cat "$d/sync_rc" 2>/dev/null || echo 0)"
 STUB
     chmod +x "$cm_dir/clone/.devcontainer/scripts/home-sync.sh"
@@ -986,6 +986,7 @@ t_go_stdout_unchanged_with_sync_output() {
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
     [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
     [[ "$cm_err" == *"home: fast-forwarded main (aaaaaaa → bbbbbbb)"* ]] || fail "stderr: $cm_err"
+    [[ "$cm_out" != *SYNC-STDOUT* ]] || fail "sync stdout leaked: $cm_out"
 }
 
 t_go_clone_mode_runs_script() {
@@ -998,6 +999,7 @@ t_go_clone_mode_runs_script() {
     expect_call "home-sync.sh pwd=$cm_dir/clone off=unset"
     [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
     [[ "$cm_err" == *"home: fast-forwarded main"* ]] || fail "stderr: $cm_err"
+    [[ "$cm_out" != *SYNC-STDOUT* ]] || fail "sync stdout leaked: $cm_out"
 }
 
 t_go_clone_without_script_notice() {
@@ -1016,7 +1018,6 @@ t_go_off_switch_runs_nothing_noisy() {
     CODEO_HOME_SYNC=off done_run go 5
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
     [[ -z "$cm_err" ]] || fail "stderr with off: $cm_err"
-    [[ "$cm_err" != *"not synced"* ]] || fail "noisy with off: $cm_err"
     [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
 }
 
@@ -1028,6 +1029,8 @@ t_sync_failure_does_not_stop_go() {
     cm_cwd="$cm_dir/h"
     done_run go 5
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$(grep -c '^codeo-container.sh sync home' "$cm_dir/calls")" -eq 1 ]] || fail "sync not attempted once: $(cat "$cm_dir/calls")"
+    [[ "$cm_err" == *"diverged from origin/main"* ]] || fail "stderr: $cm_err"
     [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
     grep -q '^claude ' "$cm_dir/calls" || fail "go stopped before init"
 }
