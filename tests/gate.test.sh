@@ -415,6 +415,131 @@ t_non_conflict_merge_failure_is_infra_4() {
     assert_clean "merge failure"
 }
 
+gate_log_names() { awk '{print $1}' "$GATE_LOG" | tr '\n' ' '; }
+
+t_dry_run_green_runs_the_gates_in_order() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    gate_run run 7 --dry-run
+    assert_eq "rc" 0 "$rc"
+    assert_eq "order" "QC_VERDICT CONTAINERS SHELLCHECK TESTS " "$(gate_log_names)"
+    local st qc
+    st=$(state_dir)
+    qc=$(sed -n 1p "$GATE_LOG")
+    assert_contains "qc-verdict script from main copy" " $st/main-" "$qc"
+    assert_contains "qc-verdict script path" "/scripts/qc-verdict.sh $st/trial-7 " "$qc"
+    assert_contains "qc args" " $(git -C "$scratch/origin.git" rev-parse main) $(jq -r .headRefOid "$GH_STATE/pr-7.json")" "$qc"
+    assert_contains "containers in trial" " $st/trial-7 --check" "$(sed -n 2p "$GATE_LOG")"
+    assert_contains "shellcheck in trial" " $st/trial-7" "$(sed -n 3p "$GATE_LOG")"
+    assert_contains "suite in trial" " $st/trial-7" "$(sed -n 4p "$GATE_LOG")"
+    assert_eq "no gh write" "" "$(gh_writes)"
+    assert_clean "green"
+}
+
+t_qc_verdict_failure_stops_the_rest() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7 FAIL_QC_VERDICT=
+    gate_run run 7
+    assert_eq "rc" 1 "$rc"
+    assert_eq "only qc-verdict ran" "QC_VERDICT " "$(gate_log_names)"
+    assert_contains "label removed" "pr edit 7 --repo o/r --remove-label ready-to-merge" "$(gh_calls)"
+    assert_eq "one comment" 1 "$(gh_calls | grep -c '^pr comment')"
+    local body
+    body=$(<"$(state_dir)/logs/7/comment.md")
+    assert_contains "marker" "<!-- codeo-gate -->" "$body"
+    assert_contains "log tail" "log line from QC_VERDICT" "$body"
+    assert_contains "table" "| containers | skip |" "$body"
+    assert_contains "table fail" "| qc-verdict | fail |" "$body"
+    assert_clean "qc failure"
+}
+
+t_containers_check_failure() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7 FAIL_CONTAINERS=
+    gate_run run 7 --no-merge
+    assert_eq "rc" 1 "$rc"
+    assert_eq "stops after containers" "QC_VERDICT CONTAINERS " "$(gate_log_names)"
+    assert_contains "failing gate named" "containers" "$(<"$(state_dir)/logs/7/comment.md")"
+    assert_eq "one edit" 1 "$(gh_calls | grep -c '^pr edit')"
+}
+
+t_suite_failure() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7 "FAIL_TESTS=" "tests/run.sh=$(printf 'for i in $(seq 1 100); do echo "suite line $i"; done\nexit 1')"
+    gate_run run 7
+    assert_eq "rc" 1 "$rc"
+    local body
+    body=$(<"$(state_dir)/logs/7/comment.md")
+    assert_contains "last line kept" "suite line 100" "$body"
+    assert_lacks "line 60 dropped" "suite line 60" "$body"
+    assert_eq "40 lines in the fence" 40 "$(grep -c '^suite line' <<<"$body")"
+}
+
+t_shellcheck_not_installed_is_infra_exit_4() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7 FAIL_SHELLCHECK=2
+    gate_run run 7
+    assert_eq "rc" 4 "$rc"
+    assert_contains "message" "codeo gate: shellcheck" "$err"
+    assert_eq "no gh write" "" "$(gh_writes)"
+    assert_eq "tests not run" "QC_VERDICT CONTAINERS SHELLCHECK " "$(gate_log_names)"
+    assert_clean "infra"
+}
+
+t_a_pr_cannot_replace_the_qc_verdict_script() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7 scripts/qc-verdict.sh="exit 0" FAIL_QC_VERDICT=
+    gate_run run 7 --dry-run
+    assert_eq "rc" 1 "$rc"
+    assert_eq "main's copy ran and failed" "QC_VERDICT " "$(gate_log_names)"
+}
+
+t_dry_run_failure_makes_no_github_write() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7 FAIL_SHELLCHECK=
+    gate_run run 7 --dry-run
+    assert_eq "rc" 1 "$rc"
+    assert_eq "no gh write" "" "$(gh_writes)"
+    assert_contains "stderr names the gate" "shellcheck failed" "$err"
+}
+
+t_conflict_now_removes_the_label_and_comments() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7 README=from-the-pr
+    echo changed-on-main >"$work/README"
+    git -C "$work" commit -q -am "main moves"
+    git -C "$work" push -q origin main 2>/dev/null
+    gate_run run 7
+    assert_eq "rc" 1 "$rc"
+    assert_contains "label removed" "pr edit 7 --repo o/r --remove-label ready-to-merge" "$(gh_calls)"
+    assert_contains "comment" "pr comment 7 --repo o/r --body-file" "$(gh_calls)"
+    assert_contains "marker and files" "README" "$(<"$(state_dir)/logs/7/comment.md")"
+    assert_eq "no gate ran" "" "$(gate_log_names)"
+}
+
+t_term_mid_gate_cleans_up() {
+    gate_setup '{"mode":"local"}'
+    local fifo=$scratch/gterm.fifo ready=$scratch/gterm.ready pid
+    mkfifo "$fifo"
+    gate_pr 7 "tests/run.sh=: >$ready; read -r -t 60 _ <>$fifo"
+    (cd "$work" && PATH="$gate_path" exec bash "$plugin_root/scripts/gate.sh" run 7 --dry-run >/dev/null 2>&1) &
+    pid=$!
+    for _ in $(seq 1 200); do
+        [[ -e $ready ]] && break
+        sleep 0.05
+    done
+    assert_eq "suite is running" yes "$([[ -e $ready ]] && echo yes || echo no)"
+    kill -TERM "$pid"
+    local wrc=0
+    wait "$pid" || wrc=$?
+    assert_eq "exit code" 143 "$wrc"
+    assert_clean "after TERM in a gate"
+    flock -n "$(state_dir)/gate.lock" true || {
+        echo "FAIL: $case_desc — lock still held after TERM"
+        failures=$((failures + 1))
+    }
+}
+
 cases=(
     t_no_args_and_unknown_subcommand_exit_2
     t_help_lists_the_five_subcommands
@@ -437,6 +562,15 @@ cases=(
     t_term_mid_run_cleans_up
     t_stale_worktrees_of_a_crashed_run_are_swept
     t_non_conflict_merge_failure_is_infra_4
+    t_dry_run_green_runs_the_gates_in_order
+    t_qc_verdict_failure_stops_the_rest
+    t_containers_check_failure
+    t_suite_failure
+    t_shellcheck_not_installed_is_infra_exit_4
+    t_a_pr_cannot_replace_the_qc_verdict_script
+    t_dry_run_failure_makes_no_github_write
+    t_conflict_now_removes_the_label_and_comments
+    t_term_mid_gate_cleans_up
 )
 for c in "${cases[@]}"; do
     case_desc=$c

@@ -15,6 +15,8 @@
 #                              non-draft, same-repository PR <n> by user "dev" (permission "write")
 #   gh_pr_edit <n> <jq-filter>  edits the stub's JSON for PR <n> (e.g. '.isDraft=true')
 #   gh_perm <login> <permission|fail>  sets the answer of the permission read
+#   (the base commit holds stub gates scripts/qc-verdict.sh, scripts/containers.sh, tools/shellcheck.sh and
+#   tests/run.sh logging to $GATE_LOG; a PR adds FAIL_<QC_VERDICT|CONTAINERS|SHELLCHECK|TESTS> to fail one)
 #   gh_writes                  the logged gh calls that write (pr merge, edit, comment)
 #   assert_eq, assert_contains, assert_lacks   count failures in $failures; $case_desc names the case
 #
@@ -102,6 +104,25 @@ GHSTUB
     mkdir -p "$work/.codeo"
     gate_config "${1:-}"
     echo base >"$work/README"
+    # stub gates: each logs "<name> <script> <cwd> <args>" to $GATE_LOG and fails (with the exit status the
+    # marker file holds, 1 when empty) when FAIL_<GATE> exists in its working directory
+    export GATE_LOG=$scratch/gate.log
+    : >"$GATE_LOG"
+    local gname gpath
+    for gname in QC_VERDICT:scripts/qc-verdict.sh CONTAINERS:scripts/containers.sh SHELLCHECK:tools/shellcheck.sh TESTS:tests/run.sh; do
+        gpath=${gname#*:}
+        mkdir -p "$work/$(dirname "$gpath")"
+        cat >"$work/$gpath" <<STUB
+#!/usr/bin/env bash
+echo "${gname%%:*} \$0 \$PWD \$*" >>"\$GATE_LOG"
+if [[ -e FAIL_${gname%%:*} ]]; then
+    echo "log line from ${gname%%:*}"
+    code=\$(cat FAIL_${gname%%:*})
+    exit "\${code:-1}"
+fi
+exit 0
+STUB
+    done
     git -C "$work" add -A
     git -C "$work" commit -q -m base
     git -C "$work" push -q origin main 2>/dev/null

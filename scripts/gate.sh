@@ -140,6 +140,11 @@ wt_cleanup() {
 }
 
 gate_cleanup() {
+    if [[ -n $gate_child ]]; then
+        pkill -TERM -P "$gate_child" > /dev/null 2>&1 || true
+        kill "$gate_child" > /dev/null 2>&1 || true
+        gate_child=
+    fi
     if ((gate_lock_held)); then
         wt_cleanup
         rm -f "$gate_run_file"
@@ -177,14 +182,71 @@ gate_refuse() {
     exit "$EX_USAGE"
 }
 
-# gate_fail <gate> <logfile|->: reports a failed gate on stderr (FAIL_TEXT, then the tail of the log) and
-# returns 1. The GitHub side arrives in a later task.
+gate_pr_number=
+gate_run_mode=merge
+gate_gates=(qc-verdict containers shellcheck tests)
+gate_child=
+
+# gate_res <name>: prints "<result> <seconds>s" for a gate that has a result, nothing otherwise.
+gate_res() {
+    local v=RES_${1//-/_} s=SECS_${1//-/_}
+    [[ -n ${!v:-} ]] || return 0
+    printf '%s %ss' "${!v}" "${!s:-0}"
+}
+
+# gate_comment_body <gate> <logfile|-> <file>: writes the failure comment for the PR.
+gate_comment_body() {
+    local gate=$1 log=$2 file=$3 g r
+    {
+        echo "<!-- codeo-gate -->"
+        echo "**codeo gate: \`$gate\` failed** for PR #$gate_pr_number. The PR stays out of the queue until the label is put back."
+        echo
+        echo "- base (\`$gate_base_branch\`): \`${BASE_SHA:-unknown}\`"
+        echo "- PR head: \`${PR_HEAD:-unknown}\`"
+        [[ -z ${TRIAL_SHA:-} ]] || echo "- trial merge: \`$TRIAL_SHA\`"
+        [[ -z ${FAIL_TEXT:-} ]] || {
+            echo
+            echo "$FAIL_TEXT"
+        }
+        local rows=
+        for g in "${gate_gates[@]}"; do
+            r=$(gate_res "$g")
+            [[ -z $r ]] || rows+="| $g | ${r% *} | ${r#* } |"$'\n'
+        done
+        if [[ -n $rows ]]; then
+            echo
+            echo "| gate | result | time |"
+            echo "|---|---|---|"
+            printf '%s' "$rows"
+        fi
+        if [[ $log != - && -f $log ]]; then
+            echo
+            echo "Last lines of the \`$gate\` log:"
+            echo
+            echo '````'
+            tail -n 40 "$log"
+            echo '````'
+        fi
+    } > "$file"
+}
+
+# gate_fail <gate> <logfile|->: reports a failed gate on stderr (FAIL_TEXT, then the tail of the log) and,
+# unless --dry-run, takes the PR out of the queue (label off) and comments on it. Returns 1.
 gate_fail() {
-    local gate=$1 log=${2:--}
+    local gate=$1 log=${2:--} body
     echo "codeo gate: $gate failed" >&2
     [[ -z ${FAIL_TEXT:-} ]] || printf 'codeo gate: %s\n' "$FAIL_TEXT" >&2
     if [[ $log != - && -f $log ]]; then
         tail -n 20 "$log" | sed 's/^/codeo gate: | /' >&2
+    fi
+    if [[ $gate_run_mode != dry-run && -n $gate_pr_number ]]; then
+        mkdir -p "$gate_state/logs/$gate_pr_number"
+        body=$gate_state/logs/$gate_pr_number/comment.md
+        gate_comment_body "$gate" "$log" "$body"
+        gh pr edit "$gate_pr_number" --repo "$gate_repo" --remove-label "$g_label" > /dev/null 2>&1 9>&- ||
+            echo "codeo gate: could not remove the label \"$g_label\" from PR #$gate_pr_number" >&2
+        gh pr comment "$gate_pr_number" --repo "$gate_repo" --body-file "$body" > /dev/null 2>&1 9>&- ||
+            echo "codeo gate: could not comment on PR #$gate_pr_number" >&2
     fi
     return "$EX_FAIL"
 }
@@ -283,8 +345,62 @@ trial_merge() {
     TRIAL_SHA=$(git -C "$trial_wt" rev-parse HEAD) || exit "$EX_INFRA"
 }
 
-# The gates arrive in the later tasks.
+# gate_exec <name> <dir> <cmd...>: runs the command in <dir> as a background child (so a TERM is handled at
+# once), output to <state>/logs/<pr>/<name>.log. Records RES_<name> (pass|fail) and SECS_<name>; returns the
+# command's status. The child never inherits the lock fd.
+gate_exec() {
+    local name=$1 dir=$2 key log start rc=0
+    shift 2
+    key=${name//-/_}
+    log=$gate_state/logs/$gate_pr_number/$name.log
+    mkdir -p "${log%/*}"
+    start=$(date +%s)
+    (cd "$dir" && exec "$@") > "$log" 2>&1 9>&- &
+    gate_child=$!
+    wait "$gate_child" || rc=$?
+    gate_child=
+    printf -v "SECS_$key" '%s' "$(($(date +%s) - start))"
+    if ((rc == 0)); then
+        printf -v "RES_$key" pass
+    else
+        printf -v "RES_$key" fail
+    fi
+    return "$rc"
+}
+
+# run_gates <pr> <mode>: qc-verdict (the main copy, against the trial tree), containers --check, shellcheck,
+# then the suite. The first failure stops the rest (they are recorded as skip).
 run_gates() {
+    local pr=$1 g rc name failed= log
+    local -a cmds_dir=("$trial_wt" "$trial_wt" "$trial_wt" "$trial_wt")
+    local -a cmds=(
+        "env -u CODEO_PROJECT_ROOT bash $main_wt/scripts/qc-verdict.sh $BASE_SHA $PR_HEAD"
+        "bash scripts/containers.sh --check"
+        "bash tools/shellcheck.sh"
+        "bash tests/run.sh"
+    )
+    local i
+    for ((i = 0; i < ${#gate_gates[@]}; i++)); do
+        name=${gate_gates[i]}
+        if [[ -n $failed ]]; then
+            printf -v "RES_${name//-/_}" skip
+            continue
+        fi
+        # shellcheck disable=SC2086  # the command words contain no spaces or globs
+        gate_exec "$name" "${cmds_dir[i]}" ${cmds[i]} && rc=0 || rc=$?
+        ((rc == 0)) && continue
+        if [[ $name == shellcheck && $rc -eq 2 ]]; then
+            echo "codeo gate: shellcheck is not installed or could not run (exit 2); nothing was reported on PR #$pr" >&2
+            exit "$EX_INFRA"
+        fi
+        failed=$name
+    done
+    if [[ -n $failed ]]; then
+        log=$gate_state/logs/$pr/$failed.log
+        FAIL_TEXT="gate $failed failed"
+        gate_fail "$failed" "$log"
+        return "$EX_FAIL"
+    fi
     return 0
 }
 
@@ -294,6 +410,10 @@ run_pr() {
     pr_load "$pr"
     pr_trust "$pr"
     wt_setup "$pr"
+    gate_pr_number=$pr
+    gate_run_mode=$mode
+    rm -rf "${gate_state:?}/logs/$pr"
+    mkdir -p "$gate_state/logs/$pr"
     trial_merge "$pr" || return $?
     run_gates "$pr" "$mode"
 }
