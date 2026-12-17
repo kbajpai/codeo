@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is complete: all ten tasks of the plan are built, reviewed and committed, the build passes, and the work is ready for `/codeo:qc`.
+Round 2 is complete: the four blocking findings and six non-blocking ones of `qc.md` round 1 are fixed, reviewed, committed and pushed, and the build passes. Ready for `/codeo:qc`. Round 1 (all ten plan tasks) is below, unchanged.
 
 ## Questions
 
@@ -47,6 +47,30 @@ Tests: `tests/gate.test.sh`, `tests/gate-mac.test.sh`, `tests/fixtures/gate-lib.
 
 **Deferred minors (all can ship):** a TERM landing between starting a background `sleep` and recording its pid in `watch` is fixed but untested (non-deterministic); multi-line failure text lacks the `codeo gate: ` prefix after its first line on stderr; `docs/gate.md` calls `tar` Mac-only while doctor fails without it; `gate.sh` does not probe `tar` itself; `gh` calls in `pr_load` and `pr_trust` lack `9>&-` (short-lived); `gate.macMode: advisory` with no host is accepted; a multibyte character can be cut at the 60000-byte boundary; `status` is described as printing settings and lock holder while it also prints the queue; `watch --once` prints an extra `next exited N` line for some statuses; the doctor fix-wave cases were not seen failing first; a PR's own `mac-check` exiting 3, 124 or 255 reads as infrastructure (fails safe, but can hold the queue); head-of-line blocking is documented.
 
+### Round 2 — 2026-12-17
+(send-back from qc.md round 1)
+
+The round started from `origin/main` already merged (`sync-main: the branch already contains origin/main`); the earlier merge of #455's `review.sh` point stands. `overlap.sh 457` printed nothing. Each finding was checked against the code before it was fixed; all four blocking ones held (F2 was reproduced: `scripts/gate.sh settings` in a fresh `git init` directory printed nothing and exited 1).
+
+**Build:** the `shell` suite's `build` is `true`: exit 0. The suites are `/codeo:qc`'s.
+
+**Blocking findings fixed**
+- **F1 — the required agy review read the pull request's config.** `lib/env.sh` recomputes the project root from the working directory, so `env -u CODEO_PROJECT_ROOT` never kept `review.sh` off the PR's `.codeo/config.json`. `review_pr` now calls `review_prepare` first: it refuses a `review.agy.command` that is a relative path containing a slash (exit 4, label kept, `codeo gate: ` message; a bare name or an absolute path is fine), replaces the trial worktree's `.codeo/config.json` with the gatekeeper's own file, and, because `review.sh`'s `plans_dir_at` reads `HEAD:.codeo/config.json`, commits that file on top of the trial merge (gate identity, hooks and signing off). The review's diff and repository copy exclude `.codeo` and the plans directory, so the extra commit changes nothing the reviewer sees of the PR. The commit comes after `TRIAL_SHA` is captured and after the Mac bundle is made, so the proof comment, the Mac run and the merge are unaffected. Tests: a PR whose own config names a different `review.agy.command`, a deleted or linked config, a relative command, a bare name and an absolute path. `docs/gate.md` says which config applies.
+- **F2 — silent exit 1 without a usable config.** `gate_settings` now checks the config without letting `codeo_die` exit the shell. Every subcommand prints `codeo gate: no usable .codeo/config.json (is this a codeo project?)` (or `not inside a git repository`) and exits 2. Tests: no `.codeo`, invalid JSON and a non-git directory, for `settings` and `run N --dry-run`.
+- **F3 — a PR-caused shellcheck exit 2 was infrastructure.** The gate probes `command -v shellcheck` itself (missing: exit 4, label kept, no comment, as before) and a trial exit 2 now follows the ordinary gate-failure path (label removed, comment, exit 1). The old test `t_shellcheck_not_installed_is_infra_exit_4` asserted the defect and was replaced by tests with a dangling `*.sh` symlink and an empty scope.
+- **F4 — changelog fragment.** `changelog.d/457.md` says `Config schema: unchanged`, with the new optional keys in a bullet. `bash tests/run.sh '^release' '^gnu-free-release' '^changelog'` passes.
+
+**Non-blocking fixed:** N1 (the "no remote dirs" assertions poll up to 10 s), N2 and N3 (`docs/gate.md`: `--match-head-commit` pins only the PR head; the lock serializes within one clone), N5 (a gate failure whose label could not be removed makes `next` exit 4 so `watch` naps; `run N` still exits 1), N6 (doctor probes `setsid --wait`; `tar` is required only when `gate.macMode` is not `off`, in doctor, `gate.sh` and the docs), N7 (every line of a multi-line failure text is prefixed; the `mac.log` tail has its control characters stripped, through one shared tail helper).
+
+**Documentation pages changed:** `docs/gate.md`, `docs/configuration.md`, `docs/skills.md`, `docs/troubleshooting.md`, `changelog.d/457.md`.
+
+**Deviations and notes.** The `command -v shellcheck` probe sits at the shellcheck step of `run_gates`, not in `gate_prereqs`, so the first two gates may run before a missing tool is found; cleanup is the same either way. In the N5 stuck-label case a failure comment was posted although exit 4 normally means no comment; `docs/gate.md` says so loosely (a clause on the exit table row would be clearer: deferred).
+
+**Deferred minors (can ship):** `docs/gate.md` line 97 should say "except the stuck-label case, where the failure comment was posted"; `docs/gate.md` line 108 is worded too broadly ("never read for a setting", while `tests/run.sh` runs PR code) and says "three gates" before listing four; a PR's `.gitattributes` (`-diff`, `export-ignore`) can still change the review's input in `review.sh`'s `stage_pr` (pre-existing in #455's code, outside this change: file it with `/codeo:issue`); `review_prepare` commits everything under `.codeo` (harmless, excluded from the review). Still open from round 1, not asked for here: N4, N8, N9, N10, N11 and the `tests/doctor.test.sh` shared `GIT_CONFIG_GLOBAL` flake.
+
+**Checks the implementer and reviewer ran (not a grade):** `bash tests/run.sh '^gate'`, the release/changelog/env-docs/readme/links patterns and `^doctor` (with a scratch `GIT_CONFIG_GLOBAL`) passed; `tools/shellcheck.sh`, `containers.sh --check` and `man-embed.sh --check` exit 0. `/codeo:qc` re-runs everything.
+
 ## Log
 
 - 2026-12-17 — implemented: 10 tasks, built, final review clean after one fix wave · cost: codeo 1.2.0 · 206m · sonnet-5-5 2.5M in + 55.5M cached / 467k out · time: model 204m02s · tools 0m22s · network 0m08s · engineer 1m26s · idle 0m00s · wall 205m58s · on linux-x86_64
+- 2026-12-17 — implemented round 2: QC round 1 fixes (F1-F4, N1-N3, N5-N7), built, reviewed clean · cost: codeo 1.2.0 · 39m · sonnet-5-5 273k in + 12.8M cached / 66k out · time: model 39m11s · tools 0m11s · network 0m00s · engineer 0m00s · idle 0m00s · wall 39m22s · on linux-x86_64
