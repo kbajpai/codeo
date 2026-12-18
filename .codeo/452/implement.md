@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3 is done: the one blocking finding of `qc.md` round 2 (F9, a stale sentence in `docs/installing.md`) is fixed and committed, the build passes, and nothing is open. Next: `/codeo:qc`.
+Round 4 is done: the one blocking finding of `qc.md` round 3 (F14, a destination that is a symbolic link to a directory) is fixed and committed, the build passes, and nothing is open. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -75,8 +75,25 @@ Sync: `sync-main.sh` merged `origin/main` (1 commit, #403's home-checkout fast-f
 
 **Deviations from the plan:** none beyond rounds 1 and 2. F10 to F13 and F4 to F7 and the earlier deferred minors stay non-blocking and unfixed.
 
+### Round 4 — 2026-12-18
+
+(send-back from qc.md round 3)
+
+Sync: `sync-main.sh` merged `origin/main` (1 commit) cleanly and printed no `also changed on main:` line, so nothing of this branch's work needed re-checking against it.
+
+**Checked against the code before acting** (`superpowers:receiving-code-review`): F14 holds — the base ran `rm -f "$dest"` before `mv -f`, the placement rewrite dropped it, and `install_cli` tested `-L` before `-d`, so a destination that links to a directory took the link branch and `mv` put the temp file inside the target directory (confirmed with a scratch link). F15 to F19 are non-blocking and are left as recorded in `qc.md` round 3.
+
+**Fixed** (1 commit, `d7e573e`): the prepare pass of `install_cli` tests `-d` before `-L`, so a symbolic link to a directory is refused exactly like a plain directory (`install: could not write <dest>: it is a directory`, exit 1, nothing written, no temp file left); a dangling link and a link to a regular file keep being replaced by a regular file. Two tests, `t_cli_helper_link_to_directory_is_refused` and `t_cli_launcher_link_to_directory_is_refused` (shared helper `expect_link_to_dir_refused`), assert the exit, the message, the link unchanged, the target directory empty and no file written under the home; both failed on the old code (exit 0, a `.NAME.XXXXXX` file in the target) and pass now.
+
+**Documentation pages changed:** none (the pages do not describe a destination that is a link to a directory).
+
+**Build:** the `shell` suite's `build` is `true`; it exited 0. Proof: `bash tests/run.sh install readme` ends `all cases passed`; `bash tools/shellcheck.sh` and `bash tests/changelog.test.sh` exit 0 (shellcheck re-run by me on the merged tree).
+
+**Deviations from the plan:** none beyond the earlier rounds. F15 to F19, F10 to F13, F4 to F7 and the earlier deferred minors stay non-blocking and unfixed.
+
 ## Log
 
 - 2026-12-18 — implemented docs/plans/2026-12-17-install-launcher-guard-452.md, 10 tasks · cost: codeo 1.3.0 · 156m · sonnet-5-5 1.3M in + 26.2M cached / 147k out · time: model 151m32s · tools 4m29s · network 0m03s · engineer 0m00s · idle 0m00s · wall 156m04s · on linux-x86_64
 - 2026-12-18 — round 2: fixed qc.md round 1 F1-F3 and F8 · cost: codeo 1.3.0 · 26m · sonnet-5-5 149k in + 5M cached / 24k out · time: model 23m02s · tools 2m44s · network 0m01s · engineer 0m00s · idle 0m00s · wall 25m47s · on linux-x86_64
 - 2026-12-18 — round 3: fixed qc.md round 2 F9 · cost: codeo 1.3.0 · 10m · sonnet-5-5 60k in + 2M cached / 6k out · time: model 8m29s · tools 1m26s · network 0m00s · engineer 0m00s · idle 0m00s · wall 9m55s · on linux-x86_64
+- 2026-12-18 — round 4: fixed qc.md round 3 F14 · cost: codeo 1.3.0 · 9m · sonnet-5-5 64k in + 2.3M cached / 9k out · time: model 8m02s · tools 0m59s · network 0m00s · engineer 0m00s · idle 0m00s · wall 9m01s · on linux-x86_64
