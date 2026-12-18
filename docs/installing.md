@@ -13,7 +13,7 @@ What codeo needs on your machine, the one command that installs it, and its opti
 - `gh`, the GitHub CLI, only for the plugin half (`--cli-only` needs it only to read `gh auth token --hostname github.com`; a `GH_TOKEN` or `GITHUB_TOKEN` does without it); board use also needs `gh project`, which reads GraphQL, so the token must be allowed to use it
 - `claude`, Claude Code, only for the plugin half
 
-`jq`, `gh` and `claude` are needed only to install the plugins. The installer checks the tools its mode needs in one run and names every one that is missing or too old; `/codeo:doctor` checks bash, `jq` and `git`, its `gh-auth` check covers `gh`, and it never runs `claude`. The installer installs none of them: use your system's package manager, then run it again.
+`jq`, `gh` and `claude` are needed only to install the plugins. The installer checks the tools its mode needs in one run and names every missing or too old tool it can find before the release is resolved (`sha256sum` or `shasum` is checked once `SHA256SUMS` is fetched, because a release that publishes none needs neither); `/codeo:doctor` checks bash, `jq` and `git`, its `gh-auth` check covers `gh`, and it never runs `claude`. The installer installs none of them: use your system's package manager, then run it again.
 
 ## Installing
 
@@ -28,24 +28,28 @@ It installs the latest release, which is the highest `vX.Y.Z` tag of the reposit
 ```mermaid
 flowchart TD
   A[parse args] --> B{prerequisites by mode}
-  B -- fail --> X[name every missing tool, exit 1]
-  B --> C[resolve release once]
-  C --> D{CLI wanted?}
-  D -- yes --> E[stage: fetch SHA256SUMS and the 8 files, verify all, generate 2 completions]
+  B -- fail --> X[name the missing tools, exit 1]
+  B --> L{CLI wanted and the command at ~/.local/bin/codeo is not codeo's own?}
+  L -- yes, no --replace-command --> R[refuse: exit 1, nothing fetched or written]
+  L -- no, or --replace-command --> C[resolve release once]
+  C --> S{default mode and no claude?}
+  S -- yes --> I[one skip note]
+  S -- no --> D
+  I --> D{CLI wanted?}
+  D -- yes --> E[stage: fetch and verify, generate completions]
   E -- refusal --> Y[exit 1, nothing written]
-  E --> F[rename into place, completions from staged codeo]
+  E --> F[place files, codeo last, undo on a failed move]
   D -- no --> G
-  F --> G{plugins wanted and claude present?}
+  F --> G{plugins wanted?}
   G -- yes --> H[superpowers, then codeo plugin]
-  G -- no, default mode --> I[one skip note]
-  H --> J[summary]
-  I --> J
+  G -- no --> J[summary]
+  H --> J
 ```
 
-A plain run prints the release, then (on a host without `claude`) one note that the plugins were skipped, then one line for each host command file it writes, in install order. When `~/.local/bin` is not on `PATH` it prints two lines that say how to add it, and when it wrote the man page or a completion it prints one line pointing at the shell setup; its summary joins to the plugin summary. On a host without `claude`:
+A plain run prints the release, then (on a host without `claude`) one note that the plugins were skipped, then one line for each host command file it writes, in install order. When `~/.local/bin` is not on `PATH` it prints two lines that say how to add it, and when it writes the man page or a completion for the first time it prints one line pointing at the shell setup; its summary joins to the plugin summary. On a host without `claude`:
 
 ```
-install: release v1.0.14
+install: release v1.3.0
 install: host Claude plugins skipped: claude is not installed (the containers install their own)
 install: wrote /home/you/.local/bin/codeo
 install: wrote /home/you/codeo/codeo-container.sh
@@ -60,12 +64,12 @@ install: wrote /home/you/.local/share/zsh/site-functions/_codeo
 install: ~/.local/bin is not on your PATH; add this line to your shell profile:
 install: export PATH="$HOME/.local/bin:$PATH"
 install: for man codeo and tab completion, set your shell up once: see https://github.com/kbajpai/codeo/blob/main/docs/quickstart.md#3-install-the-codeo-command
-install: done - codeo command v1.0.14
+install: done - codeo command v1.3.0
 ```
 
-Run it again at the same release and it exits 0 and no file's modification time moves. It prints the release line, the skip note (without `claude`), the two `PATH` lines while `~/.local/bin` is still not on `PATH`, and then `install: nothing changed - codeo command v1.0.14` (with the plugins, `install: nothing changed - codeo command v1.0.14, codeo v1.0.14, user scope, superpowers 7.0.2`).
+Run it again at the same release and it exits 0 and no file's modification time moves. It prints the release line, the skip note (without `claude`), the two `PATH` lines while `~/.local/bin` is still not on `PATH`, and then `install: nothing changed - codeo command v1.3.0` (with the plugins, `install: nothing changed - codeo command v1.3.0, codeo v1.3.0, user scope, superpowers 7.0.2`).
 
-The transcripts on this page show a release that publishes every file. A release that lacks `codeo-serve.sh`, `codeo-pool.sh` or `codeo.1` and does not list it in its `SHA256SUMS` prints `install: <file> is not in <tag>; skipped` for each one it lacks and installs the rest, and a release that publishes no `SHA256SUMS` prints the note described below.
+The host command transcripts on this page come from `v1.3.0`, a release that publishes every file; the `--plugin-only` transcripts from `v1.0.13` and `v1.0.14`. A release before v1.1.0 prints the note that it publishes no `SHA256SUMS`, the notes for the files it lacks and the notes about the completions that the transcripts leave out. A release that lacks `codeo-serve.sh`, `codeo-pool.sh` or `codeo.1` and does not list it in its `SHA256SUMS` prints `install: <file> is not in <tag>; skipped` for each one it lacks and installs the rest, and a release that publishes no `SHA256SUMS` prints the note described below.
 
 <details>
 <summary>What the plugin half prints (the whole output of a `--plugin-only` run)</summary>
@@ -129,7 +133,9 @@ Installed plugins:
 curl -fsSL https://raw.githubusercontent.com/kbajpai/codeo/main/install.sh | bash -s -- --version v1.0.13
 ```
 
-`--cli-only` installs the `codeo` host command alone: it never requires `claude`, `jq` or `gh` (`gh` is consulted only to look for a token), and it cannot be combined with `--plugin-only` or `--scope`. `--plugin-only` installs the Claude Code plugins alone, and is the mode that touches nothing outside Claude Code's configuration: it needs `jq`, `git`, `gh` and `claude` but not `curl`, it does not look at `CODEO_HOME` or `~/codeo`, and it writes nothing under `~/.local`. With neither option the installer installs the host command and, when `claude` is on `PATH`, the plugins; with `claude` present and any of `jq`, `git` or `gh` missing it names every missing tool, installs nothing and exits 1, ending with `install: nothing was installed. Install the tools above with your system's package manager, or run install.sh --cli-only to install the codeo command alone.`
+`--cli-only` installs the `codeo` host command alone: it never requires `claude`, `jq` or `gh` (`gh` is consulted only to look for a token), and it cannot be combined with `--plugin-only` or `--scope`. `--replace-command` replaces `~/.local/bin/codeo` even when it is not codeo's own command (see below), and cannot be combined with `--plugin-only`. `--plugin-only` installs the Claude Code plugins alone, and is the mode that touches nothing outside Claude Code's configuration: it needs `jq`, `git`, `gh` and `claude` but not `curl`, it does not look at `CODEO_HOME` or `~/codeo`, and it writes nothing under `~/.local`. With neither option the installer installs the host command and, when `claude` is on `PATH`, the plugins; with `claude` present and any of `jq`, `git` or `gh` missing it names every missing tool it can find before the release is resolved, installs nothing and exits 1. When `git`, `curl` and `cmp` are present it ends with `install: nothing was installed. Install the tools above with your system's package manager, or run install.sh --cli-only to install the codeo command alone.`; when one of them is missing, `--cli-only` could not help, and it ends with `install: nothing was installed. Install the tools above with your system's package manager, then run this again.` `--scope project` without `claude` on `PATH` is refused the same way, with `install: --scope project needs claude (Claude Code), which is not installed`.
+
+A plain run of a release before v1.0.12, which publishes no `codeo-host.sh`, is refused before anything is fetched, with `install: <tag> predates the host command files the installer needs (.devcontainer/codeo-host.sh was first published in v1.0.12); to install that release's plugins run install.sh --plugin-only --version <tag>; nothing changed` and exit 1; `--plugin-only --version <tag>` installs that release's plugins. A required file missing from a later release is refused with `install: <file> is not in <tag>; nothing changed`.
 
 ### Private repositories
 
@@ -141,11 +147,20 @@ gh api 'repos/kbajpai/codeo/contents/install.sh?ref=<tag>' -H 'Accept: applicati
 
 A `SHA256SUMS` that answers 404 to an authenticated request is refused with `could not fetch SHA256SUMS: HTTP 404 (a token without access to kbajpai/codeo also gives 404; set CODEO_NO_GH_AUTH=1 to use the public URL); nothing changed` and exit 1, before any file is written. `codeo update` behaves the same, except that with `CODEO_RAW_URL` set the token is never sent and the downloads are not verified. The same holds for a release that publishes no `SHA256SUMS` at all: a token held makes that a refusal, where without one it is a note. To proceed, install a release that publishes `SHA256SUMS`, or set `CODEO_NO_GH_AUTH=1` for that one run. `CODEO_NO_GH_AUTH=1` makes `install.sh` and every codeo command that talks to GitHub (`codeo update` included) ignore every token source (`GH_TOKEN`, `GITHUB_TOKEN` and `gh auth token`), so the public URLs are used and a release that publishes no `SHA256SUMS` prints its unverified note instead of a refusal. Use it to install or update to a release older than v1.1.0 while signed in to `gh`; a private repository then fails, since no token is sent. It is an environment variable only, with no `.codeo/config.json` key.
 
-A project that adopted codeo has its own `codeo` command at `~/.local/bin/codeo`, carrying that project's codename and repository ([docs/setting-up.md](setting-up.md) explains why there is one command per machine). A run without `--plugin-only` replaces whatever command is at that path with codeo's own, so an adopted project installs and updates its plugins with `--plugin-only`:
+A project that adopted codeo has its own `codeo` command at `~/.local/bin/codeo`, carrying that project's codename and repository ([docs/setting-up.md](setting-up.md) explains why there is one command per machine). The command at that path is codeo's own only when it has the line `^upd_codename=codeo$` (a whole line, so `upd_codename=codeo2` and a commented line do not count) or no `upd_codename=` line at all (a release before v1.1.0), and in both cases contains `raw.githubusercontent.com/kbajpai/codeo/`, so a fork whose codename is `codeo` but whose repository is its own is not codeo's own. A plain or `--cli-only` run looks at that path first, before it fetches or writes anything: when the file there is not codeo's own (another project's command, a fork's, or a file that is no codeo command, a symbolic link to one included), it exits 1, with nothing fetched or written, and prints two lines:
+
+```
+install: /home/you/.local/bin/codeo is not codeo's own command (it carries codename acme and repository acme/widgets); nothing was installed
+install: to install the plugins alone run install.sh --plugin-only; to replace that command with codeo's own run install.sh --replace-command
+```
+
+There are two ways on. `--plugin-only` installs and updates the plugins and leaves the command alone, so an adopted project uses it:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/kbajpai/codeo/main/install.sh | bash -s -- --plugin-only
 ```
+
+`--replace-command` replaces the command at that path with codeo's own and goes on; on a machine with no command there, or with codeo's own, it changes nothing.
 
 The host command half writes these files, each with the executable bit where it is a script:
 
@@ -157,9 +172,9 @@ The host command half writes these files, each with the executable bit where it 
 | The zsh completion `_codeo` | `~/.local/share/zsh/site-functions/_codeo` |
 | `codeo-container.sh`, `codeo-sandbox.sh`, `codeo-host.sh`, `codeo-track.sh`, `codeo-serve.sh`, `codeo-pool.sh` (mode 755) | `${CODEO_HOME:-$HOME/codeo}` |
 
-`CODEO_HOME` names the directory the six helper scripts go in; a relative path is made absolute against the current directory. With `CODEO_HOME` unset and `~/codeo` a git checkout, the installer stops with `install: ~/codeo is a git checkout; set CODEO_HOME to the directory codeo should keep its files in` before it writes anything.
+`CODEO_HOME` names the directory the six helper scripts go in; a relative path is made absolute against the current directory. With `CODEO_HOME` unset and `~/codeo` a git checkout, the installer stops with `install: ~/codeo is a git checkout; set CODEO_HOME to the directory codeo should keep its files in, or run install.sh --plugin-only to install the plugins alone` before it writes anything.
 
-Every file is downloaded into a temporary directory and checked against the release's `SHA256SUMS` before the first one is written. A `SHA256SUMS` that answers HTTP 404 (an older release) is one note, `install: this release publishes no SHA256SUMS; the downloads were not verified`, and the install goes on. Any other failure to fetch it, a hash that differs and a file the sums leave out are refused with `nothing changed` and exit 1. A refusal changes nothing, not even the files that verified. A file that is already identical is left alone, a symbolic link at a destination is replaced by a regular file, and a missing optional file (`codeo-serve.sh`, `codeo-pool.sh` or the man page of an older release) is skipped with a note, unless the release's `SHA256SUMS` lists it: a listed file that cannot be fetched is refused like any other, with `nothing changed`. The installer never edits a shell profile: it prints the line to add when `~/.local/bin` is not on `PATH`, and one line pointing at the [quick start](quickstart.md#3-install-the-codeo-command) when the man page or a completion was newly written.
+Every file is downloaded into a temporary directory and checked against the release's `SHA256SUMS` before the first one is written. A `SHA256SUMS` that answers HTTP 404 (an older release) is one note, `install: this release publishes no SHA256SUMS; the downloads were not verified`, and the install goes on. Any other failure to fetch it, a hash that differs and a file the sums leave out are refused with `nothing changed` and exit 1. A refusal changes nothing, not even the files that verified. A file that is already identical is left alone, a symbolic link at a destination is replaced by a regular file, and a missing optional file (`codeo-serve.sh`, `codeo-pool.sh` or the man page of an older release) is skipped with a note, unless the release's `SHA256SUMS` lists it: a listed file that cannot be fetched is refused like any other, with `nothing changed`. The installer never edits a shell profile: it prints the line to add when `~/.local/bin` is not on `PATH`, and one line pointing at the [quick start](quickstart.md#3-install-the-codeo-command) when the man page or a completion was written for the first time.
 
 `--scope project` installs both plugins for one project instead of for you. Run it inside the project's git repository (any folder in it works); it writes the project's `.claude/settings.json`:
 
@@ -227,7 +242,7 @@ Commit the file it wrote. This is its content (`jq -S . .claude/settings.json`),
 
 `ref` pins the codeo release the project uses; write the newest release tag, which `git ls-remote --tags --refs https://github.com/kbajpai/codeo 'v*'` lists. A teammate who opens the folder in Claude Code and trusts it is offered both plugins. A later run that replaces codeo on your machine drops this project's install (see [Updating](updating.md#updating)). To move the project to another release, change `ref` ([Moving a project's pin](updating.md#moving-a-projects-pin)).
 
-`-h` or `--help` prints sectioned help (name, synopsis, description, options, exit status, environment and examples) on stdout and exits 0, before anything else is checked; the first line of its synopsis is `install.sh [--version vX.Y.Z] [--scope user|project] [--cli-only | --plugin-only]`. `--scope` takes `user` (the default) or `project`. A wrong argument (an unknown option, a missing or malformed value) prints the reason and the usage line on stderr and exits 2, before any command runs. Exit status is 0 when the install is done or nothing changed, 1 when a tool is missing (after the installer has named every missing tool, with nothing installed), a download is refused or a step fails, and 2 for a usage error, including `--cli-only` with `--plugin-only` or with `--scope`.
+`-h` or `--help` prints sectioned help (name, synopsis, description, options, exit status, environment and examples) on stdout and exits 0, before anything else is checked; the first line of its synopsis is `install.sh [--version vX.Y.Z] [--scope user|project] [--cli-only | --plugin-only] [--replace-command]`. `--scope` takes `user` (the default) or `project`. A wrong argument (an unknown option, a missing or malformed value) prints the reason and the usage line on stderr and exits 2, before any command runs. Exit status is 0 when the install is done or nothing changed, 1 when a tool is missing (after the installer has named every missing tool it can find, with nothing installed), the command at `~/.local/bin/codeo` is not codeo's own, a download is refused or a step fails, and 2 for a usage error, including `--cli-only` with `--plugin-only` or with `--scope`, and `--replace-command` with `--plugin-only`.
 
 Updating, replacing and restoring are in [Updating](updating.md#updating).
 
