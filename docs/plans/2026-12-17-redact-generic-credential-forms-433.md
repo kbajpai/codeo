@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Rounds.** Tasks 1-4 are done (round 1: commits `00a7756`, `ba3b2c4`, `754bd77`). Tasks 5-8 are round 2, written after QC's round 1 (`.codeo/433/qc.md`, findings F1-F9) and the answers to Q5-Q8. Round 1's text below stays as it was written; where round 2 changes it, "Round 2" says so. Tasks 5-8 are done (round 2: commits `f556214`, `11a994f`, `a32a255`). Tasks 9-12 are round 3, written after QC's round 3 (findings F11-F15). Only Tasks 9-12 are open.
+**Rounds.** Tasks 1-4 are done (round 1: commits `00a7756`, `ba3b2c4`, `754bd77`). Tasks 5-8 are round 2, written after QC's round 1 (`.codeo/433/qc.md`, findings F1-F9) and the answers to Q5-Q8. Round 1's text below stays as it was written; where round 2 changes it, "Round 2" says so. Tasks 5-8 are done (round 2: commits `f556214`, `11a994f`, `a32a255`). Tasks 9-12 are done (round 3: commits `139954d`, `7a98e03`, `b31b3ab`, `6f25b83`). Tasks 13-16 are round 4, written after QC's round 4 (findings F16-F18). Only Tasks 13-16 are open.
 
 **Goal:** `redact_text` in `scripts/review.sh` (and so the exit-14 stderr detail and the diagnostic log) redacts the six forms #373's reviewer found passing through — `api_key=…`, `x-api-key: …`, `password=…`, `Cookie: …`, `"client_secret":"…"`, a URL's `code=` — and the families they belong to, with the rules kept as one piece of logic shared with `codeo-track.sh`.
 
@@ -335,6 +335,89 @@ Changes from round 2: every value rule's head is now `((keywords)\\?["']?[ ]*[=:
 | F13 escaped quote inside a value | `([^"\\]|\\.)+`, Task 10; rows `dq-inner-escape`, `dq-escaped-backslash` |
 | F14 deeper escaping | documented, Task 11 |
 | F15 short JSON `access_token` | out of scope; later work via `/codeo:issue` |
+
+## Round 4 — answering QC round 4
+
+### Decisions (my calls; no question was needed)
+
+- **F16, an escaped quote inside a JSON-escaped value (blocking): fix the rule, not the sentence.** The issue says a missed credential is worse than over-redaction, and round 3's sentence is what a reader expects. In one level of JSON escaping an inner quote is written `\\\"` and an inner backslash `\\\\`. The escaped rules' value becomes a list of tokens: `\\\"`, `\\\\`, two backslashes and a non-backslash (an inner `\n`), one backslash and a character that is neither `"` nor a backslash, or any non-backslash. The value still ends at the first `\"` that is not part of such a token. `{\"password\":\"a\\\"b LEAK56\"}` gives `{\"password\":\"<redacted>\"}`.
+- **F17, a tab, `=>` or `==` between name and value (taken in; it is the same head).** The separator is `[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*`: any whitespace, one or more of `=` and `:`, an optional `>`. An unquoted value's first character is no longer whitespace, `=`, `:` or `>`, so the rule cannot take a piece of the separator as the value. `password:<TAB>"LEAK40 x"` gives `password:<TAB>"<redacted>"`; `"password" => "LEAK43"` gives `"password" => "<redacted>"`; `password=='LEAK35'` gives `password=='<redacted>'`.
+- **An escaped single quote first (recorded in rounds 2-4; taken in, one optional backslash).** The single-quoted rules accept `\'` as the opening quote: `PASSWORD=\'abc def\'` gives `PASSWORD=\'<redacted>'`. An escaped quote inside a single-quoted value still ends it, and the docs keep saying so.
+- **F18, the lost separator (docs only).** The limits sentence says the `,`, `;`, `}` or `)` after an unquoted value goes with it, so `"password": null, "api_key"` loses its comma.
+- **Not covered, documented:** text escaped more than once (F14). **Out of scope:** the short JSON `access_token` (F15).
+- **Options rejected:** narrowing the sentence and listing F16 as a limit (leaves a leak the rule can close in one class); a back-reference; treating every `\"` after an even run of backslashes as closing (ERE cannot count).
+
+### Rule text (replaces round 3's nine lines)
+
+Nine lines, same order, same place. As they must stand in the single-quoted program:
+
+```
+        s#(^|[^A-Za-z0-9])([Cc][Oo][Oo][Kk][Ii][Ee]\\?["'"'"']? *: *\\?["'"'"']?)[^ ].*#\1\2<redacted>#
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy])\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*\\")(\\\\\\"|\\\\\\\\|\\\\[^\\]|\\[^"\\]|[^\\])+\\"#\1<redacted>\\"#g
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy])\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*\\")(\\\\\\"|\\\\\\\\|\\\\[^\\]|\\[^"\\]|[^\\])+$#\1<redacted>#
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy])\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*")([^"\\]|\\.)+"#\1<redacted>"#g
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy])\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*")([^"\\]|\\.)+$#\1<redacted>#
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy])\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*\\?'"'"')[^'"'"']+'"'"'#\1<redacted>'"'"'#g
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy])\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*\\?'"'"')[^'"'"']+$#\1<redacted>#
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy])\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*)(\\[^"'"'"']|[^[:space:]"'"'"'&=:>\\])[^ "'"'"'&]*#\1<redacted>#g
+        s#([?&#]([Cc][Oo][Dd][Ee]|[Aa][Cc][Cc][Ee][Ss][Ss][_-]?[Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-]?[Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-]?[Tt][Oo][Kk][Ee][Nn]|[Kk][Ee][Yy])=)[^& #"'"'"'<>]*#\1<redacted>#g
+```
+
+Changes from round 3: the separator in the eight heads' common part (the `Cookie` line is unchanged); the escaped rules' value class (lines 2 and 3); `\\?` before the opening `'` (lines 6 and 7); the unquoted line's first character (line 8). The URL line and `redact_text` are unchanged. `[[:space:]]` is POSIX and works in GNU and BSD `sed -E`. Verified: I ran these nine lines and round 3's side by side on 171 lines (every `row` and `redact_row` line in the two test files plus 60 adversarial lines); they differ on 14 lines, each one a leak closed or a separator kept, and on no line does round 4 leave unredacted what round 3 redacted. Then I ran the real `tests/review.test.sh` and `tests/track.test.sh` in a scratch worktree with all three copies changed: the only failure was the known unrelated case.
+
+### Global Constraints (round 4)
+
+- Earlier rounds' constraints stand: one function body in three byte-identical copies (template first, then `containers.sh --stamp` and `--force`; the stamp goes 18 → 19), POSIX ERE only, `[Aa]` classes, `#` delimiter. The comment line `# Copied byte for byte from .devcontainer/codeo-track.sh …` above the function in `scripts/review.sh` stays.
+- **Invariants:** none configured. **Documentation moved:** `docs/review-engine.md` (the value and limits sentences), `changelog.d/433.md` only if its bullet contradicts; `docs/troubleshooting.md` needs no change. No wiki module.
+- **Footprint:** the same eleven files. **Overlap:** #473 as before (answered *proceed and coordinate*).
+- No task needs the shared environment; none runs on the engineer's host.
+
+### Task 13 — Failing rows first (tests only)
+
+**Files:** `tests/review.test.sh`, `tests/track.test.sh`.
+
+- [ ] In `run_unusable_output_redacts_every_credential_form`, add rows in the existing shape, each followed by its exact-line `-kept` assert (in brackets). Write each line so the bytes below reach the stub (single-quoted where it holds backslashes; `$'\t'` spliced in for the tab):
+  - `escaped-inner-quote` `{\"password\":\"a\\\"b LEAK56\"}` secret `LEAK56` [`{\"password\":\"<redacted>\"}`]
+  - `escaped-inner-quote-json` `{"response":"{\"password\":\"p\\\"q LEAK57 more\",\"x\":1}"}` secret `LEAK57` [`{"response":"{\"password\":\"<redacted>\",\"x\":1}"}`]
+  - `escaped-inner-backslash` `{\"password\":\"abc\\\\\",\"u\":\"v\"}` secret `abc` [`{\"password\":\"<redacted>\",\"u\":\"v\"}`] (a guard: it passes today and must keep passing)
+  - `tab-separator` `password:<TAB>"LEAK40 x"` secret `LEAK40` [`password:<TAB>"<redacted>"`]
+  - `arrow-separator` `"password" => "LEAK43"` secret `LEAK43` [`"password" => "<redacted>"`]
+  - `double-equals` `password=='LEAK35'` secret `LEAK35` [`password=='<redacted>'`]
+  - `colon-equals` `password: =LEAK36` secret `LEAK36` [`password: =<redacted>`] (the secret is already redacted today; the exact line fails until Task 14, because today the `=` goes with it)
+  - `escaped-sq-first` `PASSWORD=\'abc def\'` secret `def` [`PASSWORD=\'<redacted>'`]
+- [ ] `tests/track.test.sh`, `cause_redacts_every_credential_form`: `redact_row` rows `escaped-inner-quote` (`'gh: {\"password\":\"a\\\"b LEAK56\"}'` → `{\"password\":\"<redacted>\"}`), `arrow-separator`, `escaped-sq-first`.
+- [ ] **Proof of done.** `bash tests/run.sh review.test track.test` fails, naming `escaped-inner-quote`, `escaped-inner-quote-json`, `tab-separator`, `arrow-separator`, `double-equals` and `escaped-sq-first` (and the three track rows) as not redacted or not kept; `colon-equals` fails only its exact-line assert; the guard row `escaped-inner-backslash` passes; the only other failure is `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed`.
+
+### Task 14 — The rules in all three copies, the comment, the stamp
+
+**Files:** `templates/containers/.devcontainer/codeo-track.sh`, `.devcontainer/codeo-track.sh`, `templates/containers.manifest`, `scripts/review.sh`.
+
+- [ ] In the template's `redact_credentials`, replace round 3's nine lines with the nine above, taken from this plan's code block programmatically, byte for byte. Update the comment: whitespace, one or more of `=` and `:` and an optional `>` may stand between name and value; in one level of JSON escaping an escaped quote or backslash inside the value does not end it; a single-quoted value may open with `\'`.
+- [ ] Copy the function (comment and body) byte for byte into `scripts/review.sh`, keeping the `# Copied byte for byte …` line above it. `bash scripts/containers.sh --stamp`, then `--force`. `git diff --stat` lists those four files only.
+- [ ] **Proof of done.** `bash tests/run.sh review.test track.test template-manifest containers` leaves only the known unrelated failure; `bash scripts/containers.sh --check` exits 0; the three function bodies are identical. Then, on a scratch copy of the function (never the repository files): put round 3's value class `([^\\]|\\[^"])+` back in line 2 and see `escaped-inner-quote` leak; put round 3's separator `[ ]*[=:][ ]*` back in line 4 and see `arrow-separator` leak; remove `\\?` before `'` in line 6 and see `escaped-sq-first` leak.
+
+### Task 15 — Documentation
+
+**Files:** `docs/review-engine.md`, `tests/review-docs.test.sh`, `changelog.d/433.md`.
+
+- [ ] `tests/review-docs.test.sh`, `diagnostics`: first add `'=>'` to the asserts on the "When agy does not run" section; run `bash tests/run.sh review-docs` and see it fail.
+- [ ] `docs/review-engine.md`, "The exit-14 line and its log": the value sentence says whitespace, `=`, `:`, `==` or `=>` may separate name and value; the double-quoted sentence stays (it is now true in one level of JSON escaping too); a single-quoted value may open with an escaped quote. The limits sentence says the `,`, `;`, `}` or `)` after an unquoted value is redacted with it, so a following separator is lost; it keeps "text that is JSON-escaped more than once" and "an escaped quote inside a single-quoted value ends it". Present tense, no issue number.
+- [ ] `changelog.d/433.md`: leave it unless a bullet contradicts the rules; both bullets end `(#433)`.
+- [ ] **Proof of done.** `bash tests/run.sh review-docs changelog links` exits 0.
+
+### Task 16 — Whole suite and shellcheck
+
+- [ ] **Proof of done.** `shellcheck -S warning` on the six changed scripts and tests exits 0, `bash scripts/containers.sh --check` exits 0, and `bash tests/run.sh` leaves only `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed`.
+
+### What QC round 4's findings get
+
+| Finding | Where |
+|---|---|
+| F16 escaped inner quote in escaped JSON (blocking) | lines 2-3's value class, Task 14; rows `escaped-inner-*`, Task 13 |
+| F17 tab, `=>`, `==` | the separator, Task 14; rows `tab-separator`, `arrow-separator`, `double-equals`, `colon-equals` |
+| F18 lost separator | the limits sentence, Task 15 |
+| escaped single quote first | lines 6-7, Task 14; row `escaped-sq-first` |
+| F14, F15 | documented limit; out of scope |
 
 ## Footprint
 
