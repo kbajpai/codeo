@@ -356,10 +356,12 @@ agy_failure_cause() {
 # after it) to the end of the line, a `Bearer`, `Basic` or `token` scheme word kept, except when the name occurs once on
 # the line and its tail is three or more lowercase words (prose) whose first is not `bearer`, `basic` or `token`; 20 or
 # more token characters after `token` and a space, `=`, `:` or quote that do not start like a path; the rest of a
-# `Cookie` or `Set-Cookie` line; the value after `api_key`, `api-key`, `apikey`, `password`, `passwd`, `secret`,
-# `secret_key` or `secret_access_key` (a name that ends in one counts), an optional quote, `=` or `:` and an optional
-# quote, up to a space, quote, `,`, `;`, `&`, `}` or `]`; the value of `code`, `access_token`, `refresh_token`,
-# `id_token` and `key` in a URL query; the userinfo of a
+# `Cookie` or `Set-Cookie` line, which needs a colon (a quote or backslash may come before it) and is redacted to its
+# end; the value after `api_key`, `api-key`, `apikey`, `password`, `passwd`, `secret`, `secret_key`, `secret-key`,
+# `secret_access_key` or `secret-access-key` (a name that ends in one counts), an optional quote, `=` or `:` and an
+# optional quote: up to its closing quote when it opens with one (a quote that never closes: to the end of the line),
+# otherwise up to a space, quote or `&`, also in the JSON-escaped form (`\"`); the value of `code`, `access_token`,
+# `refresh_token`, `id_token` and `key` in a URL query or fragment; the userinfo of a
 # URL, up to the last `@` before the first `/` or, when a `:` comes first, before the next space; 40 or more hex digits.
 # Keywords match in any case.
 redact_credentials() {
@@ -373,23 +375,29 @@ redact_credentials() {
         s/([Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn]["'"'"']? *: *["'"'"']?)(([Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc]|[Tt][Oo][Kk][Ee][Nn]) +)?[^ ].*/\1\2<redacted>/
         :rest
         s#([Tt][Oo][Kk][Ee][Nn])([ =:"'"'"']+)[A-Za-z0-9_+-][A-Za-z0-9_.~+/=-]{19,}#\1\2<redacted>#g
-        s#(^|[^A-Za-z0-9])([Cc][Oo][Oo][Kk][Ii][Ee]["'"'"']? *: *["'"'"']?)[^ ].*#\1\2<redacted>#
-        s#([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy])(["'"'"']? *[=:] *["'"'"']?)[^]} "'"'"',;&]+#\1\2<redacted>#g
-        s#([?&]([Cc][Oo][Dd][Ee]|[Aa][Cc][Cc][Ee][Ss][Ss][_-]?[Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-]?[Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-]?[Tt][Oo][Kk][Ee][Nn]|[Kk][Ee][Yy])=)[^& #"'"'"'<>]*#\1<redacted>#g
+        s#(^|[^A-Za-z0-9])([Cc][Oo][Oo][Kk][Ii][Ee]\\?["'"'"']? *: *\\?["'"'"']?)[^ ].*#\1\2<redacted>#
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy])\\"[ ]*[=:][ ]*\\")([^\\]|\\[^"])+\\"#\1<redacted>\\"#g
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy])\\"[ ]*[=:][ ]*\\")([^\\]|\\[^"])+$#\1<redacted>#
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy])"?[ ]*[=:][ ]*")[^"]+"#\1<redacted>"#g
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy])"?[ ]*[=:][ ]*")[^"]+$#\1<redacted>#
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy])'"'"'?[ ]*[=:][ ]*'"'"')[^'"'"']+'"'"'#\1<redacted>'"'"'#g
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy])'"'"'?[ ]*[=:][ ]*'"'"')[^'"'"']+$#\1<redacted>#
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy])["'"'"']?[ ]*[=:][ ]*)[^ "'"'"'&]+#\1<redacted>#g
+        s#([?&#]([Cc][Oo][Dd][Ee]|[Aa][Cc][Cc][Ee][Ss][Ss][_-]?[Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-]?[Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-]?[Tt][Oo][Kk][Ee][Nn]|[Kk][Ee][Yy])=)[^& #"'"'"'<>]*#\1<redacted>#g
         s#://[^/ ]*(:[^ ]*)?@#://<redacted>@#g
         s/[0-9A-Fa-f]{40,}/<redacted>/g'
 }
 
-# redact_text: standard input to standard output: redact_credentials, then Google credential forms (an OAuth access
-# token `ya29.`, a refresh token `1//`, an API key `AIza`, the query of an accounts.google.com/o/oauth2 URL), then the
-# home directory written as `~` (skipped when HOME is empty or `/`).
+# redact_text: standard input to standard output, in this order: the query of an accounts.google.com/o/oauth2 sign-in URL
+# (first, so the generic rules never write `<redacted>` into the query it matches), then redact_credentials, then the
+# Google forms (an OAuth access token `ya29.`, a refresh token `1//`, an API key `AIza`), then the home directory
+# written as `~` (skipped when HOME is empty or `/`).
 redact_text() {
     local home=${HOME:-} esc
-    redact_credentials | sed -E '
+    sed -E 's#(accounts\.google\.com/o/oauth2/[A-Za-z0-9_/.-]*\?)[^ "<>]*#\1<redacted>#g' | redact_credentials | sed -E '
         s/ya29\.[A-Za-z0-9_.-]+/<redacted>/g
         s#(^|[^A-Za-z0-9])1//[A-Za-z0-9_-]{20,}#\1<redacted>#g
-        s/AIza[A-Za-z0-9_-]{20,}/<redacted>/g
-        s#(accounts\.google\.com/o/oauth2/[A-Za-z0-9_/.-]*\?)[^ "<>]*#\1<redacted>#g' |
+        s/AIza[A-Za-z0-9_-]{20,}/<redacted>/g' |
         if [[ -n $home && $home != / ]]; then
             home=${home%/}
             esc=$(printf '%s' "$home" | sed 's/[][\.*^$+?(){}|#\\/]/\\&/g')
