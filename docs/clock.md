@@ -262,7 +262,7 @@ The time of an exit without a clock is lost. It appears in no Log line, no table
 A bucket is `unmeasured` when the transcript cannot show it, and it is never printed as zero:
 
 - **No request timestamps.** A transcript with no api-request entries cannot say when each request began, so the model bucket is `unmeasured`. The time that bucket would hold, taken from the user entry before each response, is reported as the unmeasured remainder; the other buckets are unaffected.
-- **A resumed session with no invocation marker.** The start of a snapshot is the latest invocation of the skill in the session's transcript. A session resumed from another one has none; `clock.sh snap` then needs `--since <ISO-8601 UTC>` with the time the invocation began. Without it, it stops and the Log line reads `time: unavailable`.
+- **A resumed session with no invocation marker.** The start of a snapshot is the latest invocation of the skill in the session's transcript. A session resumed from another one has none; `clock.sh snap` then needs `--since <ISO-8601 UTC>` with the time the invocation began. A `--since` that is not ISO-8601 stops `clock.sh snap` with `clock.sh: --since is not an ISO-8601 time: <value>` (exit 1); an offset is read as the instant it names. Without it, it stops and the Log line reads `time: unavailable`.
 
 ## Limits
 

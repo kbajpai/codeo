@@ -33,8 +33,9 @@ codeo_agy_rows() {
 # codeo_agy_record <point> <agy-output-file> <configured-model>
 #   Appends one line {ts, point, session, model, duration_seconds, num_turns, usage} to the record of the repository
 #   containing the current directory, from agy's own JSON output: usage as agy printed it ({} when absent), model from
-#   its .model, else the configured model, else "". The session is CLAUDE_CODE_SESSION_ID (or ""). One printf, so
-#   concurrent appends do not interleave. Exit 0 when written; else exit 1 and one stderr line
+#   its .model, else the configured model, else "". The session is CLAUDE_CODE_SESSION_ID (or ""). One printf in
+#   append mode, which is best effort for a short line, not a strict POSIX or NFS atomicity guarantee
+#   (codeo_agy_rows skips a line that does not parse). Exit 0 when written; else exit 1 and one stderr line
 #   `codeo: agy run not recorded: <why>` (not a repository, not writable, unreadable output). Callers under set -e
 #   write `codeo_agy_record ... || true`.
 codeo_agy_record() {

@@ -119,8 +119,12 @@ for f in cache.sh cached-sample.json cache-result.txt; do
   check "$f exists and is not empty" test -s "$fx/$f"
 done
 check "cache.sh passes bash -n" bash -n "$fx/cache.sh"
-check "cache-result.txt has input-includes-cache: yes, no or unverified" grep -Eq '^input-includes-cache: (yes|no|unverified)$' "$fx/cache-result.txt"
+check "cache-result.txt has input-includes-cache: no or unverified" grep -Eq '^input-includes-cache: (no|unverified)$' "$fx/cache-result.txt"
 check "cached-sample.json has a numeric usage.cache_read_tokens" jq -e '.usage.cache_read_tokens | type == "number"' "$fx/cached-sample.json"
+check "cached-sample.json holds no /home/ path" bash -c '! grep -q "/home/" "$1"' _ "$fx/cached-sample.json"
+check "cached-sample.json has no conversation_id key" bash -c '! grep -q "conversation_id" "$1"' _ "$fx/cached-sample.json"
+check "cached-sample.json keys are exactly duration_seconds, num_turns, usage" jq -e 'keys == ["duration_seconds","num_turns","usage"]' "$fx/cached-sample.json"
+check "cache.sh writes cached-sample.json through the usage, duration_seconds, num_turns filter" grep -q "{usage, duration_seconds, num_turns}" "$fx/cache.sh"
 check "README.md has a row for cache.sh ending synthetic" grep -Eq '^\| `cache.sh` \|.*\| synthetic \|$' "$fx/README.md"
 for f in cached-sample.json cache-result.txt; do
   check "README.md has a row for $f ending real" grep -Eq "^\| \`$f\` \|.*\| real \|\$" "$fx/README.md"
