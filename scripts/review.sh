@@ -123,15 +123,16 @@ settings() {
 
 # agy_env_strip: fill agy_strip with env's -u arguments for everything agy is not handed. agy is not confined, so this
 # is the one list of what its environment never names: codeo's own variables (CODEO_PROJECT_ROOT and CODEO_STATE_DIR hold
-# the repository's absolute path), the session's (CLAUDE_PROJECT_DIR does too), Anthropic's and GitHub's credentials, and
-# OLDPWD (the directory a call started in, which run's cd sets). A named strip, not an allow-list: nothing else is removed.
+# the repository's absolute path), the session's (CLAUDE_PROJECT_DIR does too), Anthropic's and GitHub's credentials,
+# Antigravity's own variables (ANTIGRAVITY_*), any variable whose name contains TOKEN, and OLDPWD (the directory a call
+# started in, which run's cd sets). A named strip, not an allow-list: nothing else is removed.
 agy_strip=()
 agy_env_strip() {
     agy_strip=(-u OLDPWD -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN)
     local var
     while IFS= read -r var; do
         case "$var" in
-            CODEO_* | CLAUDE_* | ANTHROPIC_*) agy_strip+=(-u "$var") ;;
+            CODEO_* | CLAUDE_* | ANTHROPIC_* | ANTIGRAVITY_* | *TOKEN*) agy_strip+=(-u "$var") ;;
         esac
     done < <(compgen -e)
 }

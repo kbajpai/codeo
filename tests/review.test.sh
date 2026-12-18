@@ -224,7 +224,7 @@ assert_agy_env() {
     assert_eq home "HOME=$HOME" "$(grep '^HOME=' "$dump")"
     assert_eq path "PATH=$PATH" "$(grep '^PATH=' "$dump")"
     assert_eq unrelated "KEEP_ME=kept" "$(grep '^KEEP_ME=' "$dump")"
-    assert_eq lookalikes $'CLAUDECODE=1\nGH_TOKEN_EXTRA=keep' "$(grep -E '^(CLAUDECODE|GH_TOKEN_EXTRA)=' "$dump" | sort)"
+    assert_eq lookalike "CLAUDECODE=1" "$(grep -E '^(CLAUDECODE|GH_TOKEN_EXTRA)=' "$dump" | sort)"
 }
 
 run_strips_host_credentials_from_agys_environment() {

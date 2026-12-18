@@ -106,7 +106,7 @@ privacy() {
     if grep -qF 'inherits the session' "$page"; then fail limits "$page still says agy inherits the session's environment variables"; fi
     local limits_env
     limits_env=$(awk '/^## Limits/{f=1;next}/^## /{f=0}f' "$page")
-    for want in '`CODEO_*`, `CLAUDE_*` and `ANTHROPIC_*`' '`GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN` and `GITHUB_ENTERPRISE_TOKEN`' 'not an allow-list' '`review.sh status`' '`--disable-slash-commands`'; do
+    for want in '`CODEO_*`, `CLAUDE_*`, `ANTHROPIC_*` and `ANTIGRAVITY_*`' '`*TOKEN*`' '`GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN` and `GITHUB_ENTERPRISE_TOKEN`' 'not an allow-list' '`review.sh status`' '`--disable-slash-commands`'; do
         grep -qF -- "$want" <<< "$limits_env" || fail limits "the Limits section does not say [$want]"
     done
     grep -qF -- '--disable-slash-commands' <(awk '/^## The flow/{f=1;next}/^## /{f=0}f' "$page") || fail limits "the flow diagram does not show --disable-slash-commands"
