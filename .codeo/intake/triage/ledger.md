@@ -1098,3 +1098,4 @@
 | `qc:473:F6` | `review.test.sh` header-file case fails (127, want 15) on `origin/main` | dismissed — container-only rm-guard harness artefact, same as `qc:403:F10` and `qc:451:F4`; passes on native Linux and in CI | 2026-12-18 |
 | `issue:478` | #421 case-guard and stale-comment leftovers, Backlog | backlog | 2026-12-18 |
 | `scan:473` | every item decided | scanned | 2026-12-18 |
+| `issue:483` | Release v1.4.0 and enable local codeo gate with Mac Studio testing, Backlog, priority: high | ready | 2026-12-18 |
