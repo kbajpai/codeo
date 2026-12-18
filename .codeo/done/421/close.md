@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1 (overlap with #473) is answered: proceed and coordinate. QC round 1 is clear and the tree is clean, pushed and merges cleanly with `origin/main`. The pull request is about to be opened.
+Pull request #474 is open and waiting for the engineer's review and merge. Nothing is open here. The dossier is archived under `.codeo/done/421/`.
 
 ## Questions
 
@@ -24,8 +24,15 @@ Proceed and coordinate. (The engineer, in the conversation, 2026-12-18: "proceed
 
 ## Outcome
 
-_Pending — written at the hand-off._
+### Round 1 — pull request opened
+
+2026-12-18
+
+#474 https://github.com/kbajpai/codeo/pull/474
+
+Went out on `qc.md` round 1, **verdict clear** (quoted: "clear — forward to /codeo:close"), no override. Q1 (overlap with #473) answered *proceed and coordinate*. Dossier archived and pushed before the pull request opened (`6c2439e`).
 
 ## Log
 
 - 2026-12-18 — Q1 raised (overlap with #473 on tests/doctor.test.sh); no pull request opened · board: not moved · cost: codeo 1.3.0 · 1m · sonnet-5-5 195k in + 1.3M cached / 4k out · time: model 0m38s · tools 0m13s · network 0m12s · engineer 0m00s · idle 0m00s · wall 1m03s · on linux-x86_64
+- 2026-12-18 — answered Q1, archived the dossier, opened pull request #474 · board: board.sh: #421 In progress → In review on #3 Codeo · cost: codeo 1.3.0 · 3m · sonnet-5-5 204k in + 2.8M cached / 9k out · time: model 1m09s · tools 0m22s · network 0m36s · engineer 1m00s · idle 0m00s · wall 3m07s · on linux-x86_64
