@@ -1931,7 +1931,7 @@ run_unusable_output_redacts_every_credential_form() {
     row escaped-inner-backslash '{\"password\":\"abc\\\\\",\"u\":\"v\"}' abc
     [[ "$err" == "${prefix}"'{\"password\":\"<redacted>\",\"u\":\"v\"}' ]] || assert_eq escaped-inner-backslash-kept "an escaped backslash does not escape the quote" "$err"
     row tab-separator "password:$(printf '\t')\"LEAK40 x\"" LEAK40
-    [[ "$err" == "${prefix}password:$(printf '\t')\"<redacted>\"" ]] || assert_eq tab-separator-kept "tab and quotes kept" "$err"
+    [[ "$err" == "${prefix}password: \"<redacted>\"" ]] || assert_eq tab-separator-kept "the tab is flattened to a space by the log line, quotes kept" "$err"
     row arrow-separator '"password" => "LEAK43"' LEAK43
     [[ "$err" == "${prefix}"'"password" => "<redacted>"' ]] || assert_eq arrow-separator-kept "arrow and quotes kept" "$err"
     row double-equals "password=='LEAK35'" LEAK35
