@@ -1,4 +1,4 @@
-# Issue — issue
+# Issue #487 — issue
 
 | | |
 |---|---|
@@ -21,7 +21,7 @@ None.
 
 ## Outcome
 
-_Pending — the issue is not filed yet._
+Filed as #487 (https://github.com/kbajpai/codeo/issues/487), labels `documentation` and `priority: low`.
 
 ## Draft body
 
