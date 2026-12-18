@@ -881,7 +881,7 @@ gate_shellcheck_pin_mismatch() {
     [[ -f $CODEO_PROJECT_ROOT/tools/shellcheck.sh ]] || return 1
     tmo=$(codeo_timeout_bin)
     pinned=$(cd "$CODEO_PROJECT_ROOT" && ${tmo:+"$tmo" 10} bash tools/shellcheck.sh --pin 2>/dev/null 9>&- </dev/null | tr -d '\r' | awk 'NR == 1 { print $1 }') || return 1
-    [[ -n $pinned ]] || return 1
+    [[ $pinned =~ ^[0-9]+(\.[0-9]+)+$ ]] || return 1
     installed=$(shellcheck --version 2>/dev/null 9>&- </dev/null | tr -d '\r' | awk '$1 == "version:" { print $2; exit }')
     [[ $installed != "$pinned" ]] || return 1
     printf '%s %s\n' "${installed:-unknown}" "$pinned"

@@ -648,7 +648,7 @@ gate_shellcheck_mismatch() {
     tmo=$(codeo_timeout_bin)
     # PR-supplied code: like every gate child, no lock fd, no stdin, and a time bound where one exists
     pinned=$(cd "$tree" && ${tmo:+"$tmo" 10} bash tools/shellcheck.sh --pin 2> /dev/null 9>&- < /dev/null | tr -d '\r' | awk 'NR == 1 { print $1 }') || return 1
-    [[ -n $pinned ]] || return 1
+    [[ $pinned =~ ^[0-9]+(\.[0-9]+)+$ ]] || return 1
     installed=$(shellcheck --version 2> /dev/null 9>&- < /dev/null | tr -d '\r' | awk '$1 == "version:" { print $2; exit }')
     [[ $installed != "$pinned" ]] || return 1
     printf '%s %s\n' "${installed:-unknown}" "$pinned"

@@ -1736,6 +1736,17 @@ t_no_pin_means_the_version_is_not_checked() {
     assert_clean "no pin"
 }
 
+t_a_pin_that_is_not_a_version_means_the_version_is_not_checked() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    gate_stub_shellcheck
+    SC_VERSION=0.10.0 GATE_PIN='ok: 12 files' gate_run run 7
+    assert_eq "rc" 0 "$rc"
+    assert_contains "shellcheck.sh ran" "SHELLCHECK" "$(gate_log_names)"
+    assert_lacks "no mismatch message" "installed" "$err"
+    assert_clean "pin is not a version"
+}
+
 t_a_failing_pin_probe_means_the_version_is_not_checked() {
     gate_setup '{"mode":"local"}'
     gate_pr 7 "tools/shellcheck.sh=if [ \"\${1:-}\" = --pin ]; then echo 0.11.0; exit 3; fi; echo \"SHELLCHECK \$0 \$PWD\" >>\"\$GATE_LOG\""
@@ -1902,6 +1913,7 @@ cases=(
     t_a_failure_whose_label_cannot_be_removed_makes_watch_nap
     t_gate_exec_gives_the_tests_default_sigint
     t_a_shellcheck_older_than_the_pin_is_infra_exit_4
+    t_a_pin_that_is_not_a_version_means_the_version_is_not_checked
     t_a_shellcheck_newer_than_the_pin_is_infra_exit_4
     t_a_matching_shellcheck_runs_the_gate
     t_no_pin_means_the_version_is_not_checked
