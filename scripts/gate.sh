@@ -470,6 +470,21 @@ gate_exec() {
     return "$rc"
 }
 
+# gate_codeo_strip: fill gate_strip with env's -u arguments for every exported CODEO_* variable except the test
+# runner's own knobs (CODEO_TEST_JOBS, CODEO_TEST_TIMES), so the suite the gate launches never reads the host's or the
+# gate's own settings. Only the child's environment changes.
+gate_strip=()
+gate_codeo_strip() {
+    gate_strip=()
+    local var
+    while IFS= read -r var; do
+        case "$var" in
+            CODEO_TEST_JOBS | CODEO_TEST_TIMES) ;;
+            CODEO_*) gate_strip+=(-u "$var") ;;
+        esac
+    done < <(compgen -e)
+}
+
 # mac_remote_cmd <sha>: the command line the Mac runs: ONE line of POSIX sh (the remote login shell may be zsh).
 # stdin carries the byte count of a tar archive on a line of its own, then the archive, then stays open for as
 # long as the run is wanted. The command makes a temporary directory, unpacks exactly that many bytes there
@@ -651,7 +666,8 @@ run_gates() {
                 ;;
             tests)
                 mac_start
-                gate_exec "$name" "$trial_wt" bash tests/run.sh || rc=$?
+                gate_codeo_strip
+                gate_exec "$name" "$trial_wt" env ${gate_strip[@]+"${gate_strip[@]}"} bash tests/run.sh || rc=$?
                 if ((rc == 0)); then
                     mac_wait
                 else

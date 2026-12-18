@@ -474,6 +474,14 @@ t_suite_failure() {
     assert_eq "40 lines in the fence" 40 "$(grep -c '^suite line' <<<"$body")"
 }
 
+t_tests_gate_runs_without_host_codeo_variables() {
+    gate_setup '{"mode":"local","macMode":"off"}'
+    gate_pr 7 "tests/run.sh=$(printf 'env | grep "^CODEO_" | sort > "%s/env.seen"' "$scratch")"
+    out=$(cd "$work" && CODEO_GATE_MAC_HOST=nowhere.invalid CODEO_SBX=true CODEO_TEST_JOBS=3 PATH="$gate_path" bash "$gate_bin" run 7 2>"$scratch/err") && rc=0 || rc=$?
+    assert_eq "rc" 0 "$rc"
+    assert_eq "only the runner's knob survives" "CODEO_TEST_JOBS=3" "$(<"$scratch/env.seen")"
+}
+
 t_a_pr_cannot_replace_the_qc_verdict_script() {
     gate_setup '{"mode":"local"}'
     gate_pr 7 scripts/qc-verdict.sh="exit 0" FAIL_QC_VERDICT=
@@ -1751,6 +1759,7 @@ cases=(
     t_qc_verdict_failure_stops_the_rest
     t_containers_check_failure
     t_suite_failure
+    t_tests_gate_runs_without_host_codeo_variables
     t_a_pr_cannot_replace_the_qc_verdict_script
     t_dry_run_failure_makes_no_github_write
     t_conflict_now_removes_the_label_and_comments
