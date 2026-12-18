@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Rounds.** Tasks 1-4 are done (round 1: commits `00a7756`, `ba3b2c4`, `754bd77`). Tasks 5-8 are round 2, written after QC's round 1 (`.codeo/433/qc.md`, findings F1-F9) and the answers to Q5-Q8. Round 1's text below stays as it was written; where round 2 changes it, "Round 2" says so. Only Tasks 5-8 are open.
+**Rounds.** Tasks 1-4 are done (round 1: commits `00a7756`, `ba3b2c4`, `754bd77`). Tasks 5-8 are round 2, written after QC's round 1 (`.codeo/433/qc.md`, findings F1-F9) and the answers to Q5-Q8. Round 1's text below stays as it was written; where round 2 changes it, "Round 2" says so. Tasks 5-8 are done (round 2: commits `f556214`, `11a994f`, `a32a255`). Tasks 9-12 are round 3, written after QC's round 3 (findings F11-F15). Only Tasks 9-12 are open.
 
 **Goal:** `redact_text` in `scripts/review.sh` (and so the exit-14 stderr detail and the diagnostic log) redacts the six forms #373's reviewer found passing through — `api_key=…`, `x-api-key: …`, `password=…`, `Cookie: …`, `"client_secret":"…"`, a URL's `code=` — and the families they belong to, with the rules kept as one piece of logic shared with `codeo-track.sh`.
 
@@ -251,11 +251,96 @@ flowchart LR
 | F8 comment, changelog | Tasks 6 and 7 |
 | F9 partial list | Task 7 |
 
+## Round 3 — answering QC round 3
+
+### Decisions (my calls; no question was needed)
+
+- **F11, a value quoted differently from its name (blocking).** After the keyword, every value rule accepts an optional quote of either kind, plain or escaped (`\\?["']?`), instead of the one quote that matches the value's. `"password": 'SECRETVAL'` gives `"password": '<redacted>'`; `'password': "SECRETVAL"` gives `'password': "<redacted>"`; `{'api_key': "SECRETVAL"}` gives `{'api_key': "<redacted>"}`.
+- **F12, a value that opens with an escaped quote (blocking).** The same change lets the escaped-value rules fire when the name has no quote after it: `{"cmd":"export PASSWORD=\"abc def\""}` gives `{"cmd":"export PASSWORD=\"<redacted>\""}`, and `password=\"abc\" next` gives `password=\"<redacted>\" next`. The unquoted rule no longer takes a lone backslash before a quote: its first character is anything but a space, quote, `&` or backslash, or a backslash followed by anything but `"`.
+- **F13, an escaped quote inside a plain double-quoted value (taken in; it costs one character class).** The plain double-quoted value is `([^"\\]|\\.)+`, so `\"` inside it does not end it: `"password":"a\"b" "x":1` gives `"password":"<redacted>" "x":1`, and `"password":"abc\\" "u":"v"` keeps `"u":"v"`.
+- **F14, more than one level of JSON escaping (documented, not covered).** `{\\\"password\\\":\\\"SECRETVAL\\\"}` stays unchanged. Covering every depth needs a back-reference in the pattern, which POSIX ERE does not promise. The docs say "one level of JSON escaping" and list deeper escaping among the limits.
+- **F15, a short JSON `access_token` (out of scope).** It is the old `token` rule's 20-character floor, outside this diff; recorded in the dossier as later work for `/codeo:issue`.
+- **Options rejected:** one rule per name-quote/value-quote pair (eight more lines for the same effect); a back-reference to match the opening quote (not portable ERE); making the unquoted rule accept a leading quote (it would then eat the closing quote and what follows).
+
+### Rule text (replaces round 2's nine lines)
+
+Nine lines again, in the same order, between the `token` rule and the `://` rule. As they must stand in the single-quoted program:
+
+```
+        s#(^|[^A-Za-z0-9])([Cc][Oo][Oo][Kk][Ii][Ee]\\?["'"'"']? *: *\\?["'"'"']?)[^ ].*#\1\2<redacted>#
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy])\\?["'"'"']?[ ]*[=:][ ]*\\")([^\\]|\\[^"])+\\"#\1<redacted>\\"#g
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy])\\?["'"'"']?[ ]*[=:][ ]*\\")([^\\]|\\[^"])+$#\1<redacted>#
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy])\\?["'"'"']?[ ]*[=:][ ]*")([^"\\]|\\.)+"#\1<redacted>"#g
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy])\\?["'"'"']?[ ]*[=:][ ]*")([^"\\]|\\.)+$#\1<redacted>#
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy])\\?["'"'"']?[ ]*[=:][ ]*'"'"')[^'"'"']+'"'"'#\1<redacted>'"'"'#g
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy])\\?["'"'"']?[ ]*[=:][ ]*'"'"')[^'"'"']+$#\1<redacted>#
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy])\\?["'"'"']?[ ]*[=:][ ]*)(\\[^"]|[^ "'"'"'&\\])[^ "'"'"'&]*#\1<redacted>#g
+        s#([?&#]([Cc][Oo][Dd][Ee]|[Aa][Cc][Cc][Ee][Ss][Ss][_-]?[Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-]?[Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-]?[Tt][Oo][Kk][Ee][Nn]|[Kk][Ee][Yy])=)[^& #"'"'"'<>]*#\1<redacted>#g
+```
+
+Changes from round 2: every value rule's head is now `((keywords)\\?["']?[ ]*[=:][ ]*`; the plain double-quoted value is `([^"\\]|\\.)+`; the unquoted value is `(\\[^"]|[^ "'&\\])[^ "'&]*`. The `Cookie` and URL lines are unchanged. `redact_text` is unchanged. I ran these nine lines with GNU `sed` on 20 lines (the F11-F13 shapes above, the two-escaped-fields line, empty `""`/`''`, the unclosed forms, the six issue forms, the stay-lines), and then ran the real `tests/review.test.sh` and `tests/track.test.sh` in a scratch worktree with all three copies changed: the only failure was the known unrelated case. One visible difference: `password=\abc def` now redacts `\abc` as before, and a value that is only a backslash before a quote is left to the escaped rule.
+
+### Global Constraints (round 3)
+
+- Rounds 1 and 2's constraints stand: one function body in three byte-identical copies (template first, then `containers.sh --stamp` and `--force`; the stamp goes 17 → 18), POSIX ERE only, `[Aa]` classes, `#` delimiter.
+- **Invariants:** none configured. **Documentation moved:** `docs/review-engine.md` (the redaction and limits sentences), `changelog.d/433.md`; `docs/troubleshooting.md` needs no change (it links to the list). No wiki module.
+- **Footprint:** the same eleven files. **Overlap:** #473 shares `scripts/review.sh`, `docs/review-engine.md`, `docs/troubleshooting.md`, `tests/review-docs.test.sh` (answered *proceed and coordinate*: `implement.md` Q1, `qc.md` Q3); #403 has merged.
+- No task needs the shared environment; none runs on the engineer's host.
+
+### Task 9 — Failing rows first (tests only)
+
+**Files:** `tests/review.test.sh`, `tests/track.test.sh`.
+
+- [ ] In `run_unusable_output_redacts_every_credential_form`, add rows in the existing `row <name> '<line>' <secret>...` shape, each followed by its exact-line `-kept` assert (in brackets):
+  - `mixed-dq-sq` `"password": 'SECRETVAL'` secret `SECRETVAL` [`"password": '<redacted>'`]
+  - `mixed-sq-dq` `'password': "SECRETVAL"` secret `SECRETVAL` [`'password': "<redacted>"`]
+  - `mixed-dict` `{'api_key': "SECRETVAL"}` secret `SECRETVAL` [`{'api_key': "<redacted>"}`]
+  - `mixed-two` `"password":'abc1' and secret="def2"` secrets `abc1` `def2` [`"password":'<redacted>' and secret="<redacted>"`]
+  - `escaped-after-eq` `{"cmd":"export PASSWORD=\"abc def\""}` secret `abc def` [`{"cmd":"export PASSWORD=\"<redacted>\""}`]
+  - `escaped-after-eq-tail` `password=\"abc\" next` secret `abc` [`password=\"<redacted>\" next`]
+  - `dq-inner-escape` `"password":"a\"bcd" "x":1` secret `bcd` [`"password":"<redacted>" "x":1`]
+  - `dq-escaped-backslash` `"password":"abc\\" "u":"v"` secret `abc` [`"password":"<redacted>" "u":"v"`]
+  Quote each line so the bytes reach the stub unchanged (the helpers write with `printf '%s'`).
+- [ ] Add no row for text escaped more than once (F14): that limit is documented in Task 11, not pinned by a test.
+- [ ] `tests/track.test.sh`, `cause_redacts_every_credential_form`: `redact_row` rows `mixed-dq-sq` (`'gh: "password": '"'"'SECRETVAL'"'"''` → `"password": '<redacted>'`), `escaped-after-eq` (`'gh: password=\"abc\" next'` → `password=\"<redacted>\" next`), `dq-inner-escape`.
+- [ ] **Proof of done.** `bash tests/run.sh review.test track.test` fails, naming every new row as not redacted or not kept; the only other failure is `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed`.
+
+### Task 10 — The rules in all three copies, the comment, the stamp
+
+**Files:** `templates/containers/.devcontainer/codeo-track.sh`, `.devcontainer/codeo-track.sh`, `templates/containers.manifest`, `scripts/review.sh`.
+
+- [ ] In the template's `redact_credentials`, replace round 2's nine lines with the nine above, byte for byte. Update the comment: the name may be followed by a quote of either kind, plain or escaped, whatever quotes the value; a `\"` inside a double-quoted value does not end it; one level of JSON escaping.
+- [ ] Copy the function (comment and body) byte for byte into `scripts/review.sh`. `bash scripts/containers.sh --stamp`, then `--force`. `git diff --stat` lists those four files only.
+- [ ] **Proof of done.** `bash tests/run.sh review.test track.test template-manifest containers` leaves only the known unrelated failure; `bash scripts/containers.sh --check` exits 0; the three function bodies are identical (`diff` of the sed-extracted bodies). Then, with `scripts/review.sh` backed up by `cp` and restored after: put round 2's head `"?` back in the double-quoted line and see `mixed-sq-dq` fail; put `[^"]+` back as its value and see `dq-inner-escape` fail; put round 2's unquoted line back and see `escaped-after-eq-tail` fail. `git diff -- scripts/review.sh` is empty afterwards.
+
+### Task 11 — Documentation and the changelog
+
+**Files:** `docs/review-engine.md`, `tests/review-docs.test.sh`, `changelog.d/433.md`.
+
+- [ ] `tests/review-docs.test.sh`, `diagnostics`: first assert `'one level'` in the "When agy does not run" section; run `bash tests/run.sh review-docs` and see it fail.
+- [ ] `docs/review-engine.md`, "The exit-14 line and its log": the value sentence says the name may be quoted or not, in either quote, independently of the value; a quoted value is redacted up to its closing quote, an escaped quote inside it included; "in plain text and in one level of JSON escaping". The limits sentence adds: text escaped more than once is not covered.
+- [ ] `changelog.d/433.md`: the first bullet says "one level of JSON escaping" and "whatever quotes the name". Both bullets still end `(#433)`.
+- [ ] **Proof of done.** `bash tests/run.sh review-docs changelog links` exits 0.
+
+### Task 12 — Whole suite and shellcheck
+
+- [ ] **Proof of done.** `shellcheck -S warning` on the six changed scripts and tests exits 0, `bash scripts/containers.sh --check` exits 0, and `bash tests/run.sh` leaves only `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed`.
+
+### What QC round 3's findings get
+
+| Finding | Where |
+|---|---|
+| F11 mixed quotes (blocking) | head `\\?["']?`, Task 10; rows `mixed-*`, Task 9 |
+| F12 escaped quote first (blocking) | same head plus the unquoted line, Task 10; rows `escaped-after-eq*` |
+| F13 escaped quote inside a value | `([^"\\]|\\.)+`, Task 10; rows `dq-inner-escape`, `dq-escaped-backslash` |
+| F14 deeper escaping | documented, Task 11 |
+| F15 short JSON `access_token` | out of scope; later work via `/codeo:issue` |
+
 ## Footprint
 
 ```
 files:      scripts/review.sh, .devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers.manifest, tests/review.test.sh, tests/track.test.sh, tests/review-docs.test.sh, docs/review-engine.md, docs/troubleshooting.md, docs/plans/2026-12-17-redact-generic-credential-forms-433.md, changelog.d/433.md
 wiki:       none
 exclusive:  none
-sequenced:  beside #403 — docs/troubleshooting.md, disjoint entries (qc.md Q1); beside #403 — templates/containers.manifest, restamped by whichever merges second (qc.md Q2)
+sequenced:  beside #403 — docs/troubleshooting.md, disjoint entries (qc.md Q1); beside #403 — templates/containers.manifest, restamped by whichever merges second (qc.md Q2); beside #473 — scripts/review.sh, docs/review-engine.md, docs/troubleshooting.md, tests/review-docs.test.sh, disjoint functions and paragraphs (implement.md Q1, qc.md Q3)
 ```
