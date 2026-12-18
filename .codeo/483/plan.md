@@ -109,6 +109,22 @@ Option A: the wrong statements and the incomplete lists.
 - 2026-12-18 — **Host tasks.** The lock's `host` is `container`, so `publish`, the update and rebuild, `bash scripts/doctor.sh` and `codeo gate status` on the gatekeeper, and the two `codeo gate run` commands are marked `Runs on: the engineer's host`. Each is one neutral command, so no shell question is needed.
 - 2026-12-18 — `inflight.sh --except 483`: `no other workflow in flight`. No invariants document, no shared environment and no `wiki` module are configured; the plan overlay has no `plan-shape`, `proof-of-done` or `wiki-rules` section (exit 3 each), so the generic shape and the existing pages' conventions apply.
 
+## Outcome
+
+Plan saved to `docs/plans/2026-12-18-release-v1-4-0-local-gate-483.md` (unstaged, approved by the engineer). Shape: a plan under `docs/plans/` with checkbox tasks, in two parts (Q1: two pull requests): Part 1 on this branch (Tasks 1-11), Part 2 after it merges (Tasks 12-19).
+
+**Decisions (Q1-Q8, all the recommended option):**
+- `gate` block: `mode` `local`, `macHost` `studio.lan` (engineer's), `macMode` `advisory` (keeps `/codeo:doctor` green where `studio.lan` does not answer), `prReview` `off`, `queueLabel` `ready-to-merge`, label created by the plan.
+- Live validation on a throwaway comment-only pull request closed unmerged; the issue stops at the proof (no `watch`, no timer).
+- Docs: product pages say how (`docs/gate.md` First run and Setting up the Mac), `CONTRIBUTING.md` says what this repository does; the six wrong or incomplete statements the audit found are fixed (Q8 A).
+- Version v1.4.0 confirmed against the six fragments; the three `Shared state: unchanged` lines become `none`.
+
+**Options rejected:** a third pull request for the config; `macMode` `required`; `prReview` `advisory` or `required`; the next real pull request or a gate-merged one as the proof; starting the queue; everything in `docs/gate.md`; fixing only Q7's pages; also fixing the installer-message gaps.
+
+**Documentation pages the plan changes:** `docs/setting-up.md`, `docs/container-templates.md`, `docs/home-checkout.md`, `.devcontainer/README.md`, `docs/skills.md`, `docs/review-engine.md`, `docs/clock.md`, `docs/gate.md`, `CONTRIBUTING.md`. No wiki module. Promises for `/codeo:triage` (in `implement.md` Notes): the two undocumented installer lines, the overlay-sentence pointers, the `usage.sh` agy line, the `clock.sh:5` comment, and `docs/release-checklist.md` step 5 naming `doctor` for the ruleset check under `gate.mode: local`.
+
+**Intake questions resolved:** `gate.prReview` and `gate.queueLabel` (Q3, Q4); the version (Task 1). No `/codeo:issue` filed; the `engineering` skills were not needed (no new components or technology choice).
+
 ### Footprint
 
 ```
@@ -118,10 +134,8 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
 
 ## Log
 
 - 2026-12-18 — Q1-Q8 raised · cost: codeo 1.3.0 · 6m · fable-5-2 124k in + 1.6M cached / 18k out · sonnet-5-5 276k in + 5.1M cached / 25k out · time: model 6m03s · tools 0m07s · network 0m05s · engineer 0m00s · idle 0m00s · wall 6m15s · on linux-x86_64
+- 2026-12-18 — planned: docs/plans/2026-12-18-release-v1-4-0-local-gate-483.md · cost: codeo 1.3.0 · 15m · fable-5-2 124k in + 1.6M cached / 18k out · sonnet-5-5 306k in + 7.5M cached / 50k out · time: model 12m36s · tools 0m14s · network 0m13s · engineer 1m48s · idle 0m00s · wall 14m51s · on linux-x86_64
