@@ -1086,6 +1086,15 @@
 | `issue:461` | Docs that say less than the code does, Backlog | backlog | 2026-12-18 |
 | `issue:462` | changelog.sh mixed Safe-to-bump notes, Backlog | backlog | 2026-12-18 |
 | `issue:475` | #456 token-handling leftovers, Backlog | ready | 2026-12-18 |
-| `issue:476` | #457 queue leftovers, Backlog; overlaps #473, revisit once it closes | backlog | 2026-12-18 |
+| `issue:476` | #457 queue leftovers; #473 closed, overlap gone | ready | 2026-12-18 |
 | `issue:477` | #403 home-checkout sync leftovers, Backlog | backlog | 2026-12-18 |
 | `scan:421` | every item decided | scanned | 2026-12-18 |
+| `qc:473:F1` | `tests/fixtures/doctor-lib.sh` unsets only `CODEO_GATE_MAC_HOST`; `changelog.d/473.md:7` says the fixtures stop reading host `CODEO_*` | filed #482 | 2026-12-18 |
+| `qc:473:F5` | `docs/gate.md:58` does not say a pin that is not a version is not checked | filed #482 | 2026-12-18 |
+| `implement:473:deferred-minors` | the test gaps `implement.md` lists (TZ case, `CODEO_TEST_TIMES`/`GH_TOKEN_EXTRA` asserts, stub `tools/` leak, pin cases) | filed #482 | 2026-12-18 |
+| `qc:473:F2` | `doctor.sh:918-920` pin-mismatch `elif` hides the timeout and ssh results | dismissed — cosmetic; matches the existing fail-fast `elif` chain | 2026-12-18 |
+| `qc:473:F3` | `doctor.sh:100-109` runs the checkout's `tools/shellcheck.sh --pin`, up to 10 s | dismissed — already bounded to 10 s and gives the right result | 2026-12-18 |
+| `qc:473:F4` | plan footprint left out three test files the work needed | dismissed — plan-level note on an already-merged branch | 2026-12-18 |
+| `qc:473:F6` | `review.test.sh` header-file case fails (127, want 15) on `origin/main` | dismissed — container-only rm-guard harness artefact, same as `qc:403:F10` and `qc:451:F4`; passes on native Linux and in CI | 2026-12-18 |
+| `issue:478` | #421 case-guard and stale-comment leftovers, Backlog | backlog | 2026-12-18 |
+| `scan:473` | every item decided | scanned | 2026-12-18 |
