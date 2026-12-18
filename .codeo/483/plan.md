@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. Q1-Q8 are answered (all recommended; `gate.macHost` is `studio.lan`). The plan is drafted at `.codeo/483/plan-draft.md` and waits for the engineer's approval; nothing is open. The suite on the rehearsed release commit had one failure, the known sandbox case in `review.test.sh`.
+Round 2 is planned (send-back from `qc.md` round 1): `docs/plans/2026-12-18-release-v1-4-0-local-gate-483-round-2.md`, approved by the engineer, nothing open. Round 1 (Q1-Q8) stands. Next is `/codeo:implement`.
 
 ## Questions
 
@@ -125,17 +125,32 @@ Plan saved to `docs/plans/2026-12-18-release-v1-4-0-local-gate-483.md` (unstaged
 
 **Intake questions resolved:** `gate.prReview` and `gate.queueLabel` (Q3, Q4); the version (Task 1). No `/codeo:issue` filed; the `engineering` skills were not needed (no new components or technology choice).
 
+### Round 2 — 2026-12-18
+(send-back from qc.md round 1)
+
+Plan saved to `docs/plans/2026-12-18-release-v1-4-0-local-gate-483-round-2.md` (committed, approved by the engineer). Shape: a short round-2 plan under `docs/plans/` with four checkbox tasks; round 1's plan stands and was amended in two places (its Task 12 Step 5 and Task 15 Step 1 expect `Config schema: 1 (unchanged)`).
+
+**What round 1 got wrong, and the decisions (no new question; the engineer's Q2 answer, `gate.macMode` `advisory`, stands):**
+- F1 (blocking): `Config schema: unchanged` in four fragments is read back as unreadable by `tools/changelog.sh`; the fix is `Config schema: 1 (unchanged)` in `changelog.d/421.md`, `451.md`, `452.md`, `473.md` (Task 1). Deleting the lines would not work, because v1.3.0's `1 (adds …` does not match the reader either.
+- F2 (blocking): `CONTRIBUTING.md` said CI's `macos` job still decides a merge; it is not required, so with `advisory` no Mac result blocks a merge. The text now says so (Task 2). The plan's earlier reasoning for `advisory` ("CI's `macos` job is the blocking check") was wrong and is withdrawn; the engineer was told and chose to keep `advisory`.
+- F3-F6 (non-blocking, riding the round): `docs/gate.md` says four things have not run (`--no-merge` added), gains a Remote Login bullet and the real reason for `jq` (Task 3); `CONTRIBUTING.md` gains one sentence on what `doctor` does in every checkout under `local` (Task 2).
+- Task 4 reruns the suite and the release rehearsal and proves that the next `assemble` can read the new section.
+
+**Options rejected:** deleting the fragments' schema lines; `gate.macMode` `required` (offered to the engineer, who kept `advisory`); making CI's `macos` job required (out of scope: the workflows stay as they are).
+
+**Documentation pages changed:** `CONTRIBUTING.md`, `docs/gate.md`. No wiki module. No `/codeo:issue` filed; no intake question resolved.
+
 ### Footprint
 
 ```
-files:      changelog.d/451.md, changelog.d/452.md, changelog.d/473.md, .codeo/config.json, docs/setting-up.md, docs/container-templates.md, docs/home-checkout.md, .devcontainer/README.md, docs/skills.md, docs/review-engine.md, docs/clock.md, docs/gate.md, CONTRIBUTING.md, docs/plans/2026-12-18-release-v1-4-0-local-gate-483.md
+files:      changelog.d/451.md, changelog.d/452.md, changelog.d/473.md, .codeo/config.json, docs/setting-up.md, docs/container-templates.md, docs/home-checkout.md, .devcontainer/README.md, docs/skills.md, docs/review-engine.md, docs/clock.md, docs/gate.md, CONTRIBUTING.md, docs/plans/2026-12-18-release-v1-4-0-local-gate-483.md, changelog.d/421.md, docs/plans/2026-12-18-release-v1-4-0-local-gate-483-round-2.md
 wiki:       none
 exclusive:  none
 sequenced:  none
 ```
 
-
 ## Log
 
 - 2026-12-18 — Q1-Q8 raised · cost: codeo 1.3.0 · 6m · fable-5-2 124k in + 1.6M cached / 18k out · sonnet-5-5 276k in + 5.1M cached / 25k out · time: model 6m03s · tools 0m07s · network 0m05s · engineer 0m00s · idle 0m00s · wall 6m15s · on linux-x86_64
 - 2026-12-18 — planned: docs/plans/2026-12-18-release-v1-4-0-local-gate-483.md · cost: codeo 1.3.0 · 15m · fable-5-2 124k in + 1.6M cached / 18k out · sonnet-5-5 306k in + 7.5M cached / 50k out · time: model 12m36s · tools 0m14s · network 0m13s · engineer 1m48s · idle 0m00s · wall 14m51s · on linux-x86_64
+- 2026-12-18 — planned (round 2, send-back from qc round 1): docs/plans/2026-12-18-release-v1-4-0-local-gate-483-round-2.md · cost: codeo 1.3.0 · 2m · fable-5-2 306k in + 667k cached / 7k out · sonnet-5-5 29k in + 951k cached / 4k out · time: model 1m34s · tools 0m04s · network 0m01s · engineer 0m07s · idle 0m00s · wall 1m46s · on linux-x86_64
