@@ -143,6 +143,22 @@ Proceed and coordinate.
 - 2026-12-18 — **Defect 2, reproduced and a fix tried here:** a background job as `gate_exec` starts it exits 0 on its own `kill -INT`; with `trap - INT QUIT` in the subshell before `exec setsid --wait` it exits 130. That is the intended change (`env --default-signal` also works but needs GNU coreutils 8.32). It goes in `gate_exec`, so every gate and the agy review get default signals. The Mac's launch is left alone: `intake-lease.test.sh` passed there on the live run.
 - 2026-12-18 — `engineering:system-design` and `engineering:architecture` are not needed: no new component, boundary or technology choice.
 
+
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-18-gate-real-hardware-defects-473.md` (unstaged, approved 2026-12-18) |
+| Shape | an executable plan under `docs/plans/`: ten checkbox tasks, each with a failing test first and its own proof command; no reference doc, no ADR |
+
+**Decisions.** (1) `gate_when` uses `local -x TZ=UTC`; the cause was verified by the engineer on the gatekeeper host (bash 5.3.9, `TZ` unset over a New York `/etc/localtime`). (2) `gate_exec` runs `trap - INT QUIT` before `exec setsid --wait`; the Mac pipeline's launch is left alone. (3) Isolation on both sides (Q1): the tests gate runs `env -u` every host `CODEO_*` except `CODEO_TEST_JOBS` and `CODEO_TEST_TIMES`, `tests/run.sh` does the same for itself, and `cm_run()`'s inputs and `doctor.test.sh` stop reading host values. (4) `agy_env_strip` adds `ANTIGRAVITY_*` and `*TOKEN*` (Q2); headless agy signs in without them. (5) Any `shellcheck` version other than the trial tree's `--pin` is infrastructure, exit 4, no comment, plus a failing `doctor` `gate` row (Q3). (6) The last task is the engineer's dry-run on their own Linux host and `studio.lan` (`Runs on: the engineer's host`, `Shell: bash`), with `TZ` unset.
+
+**Rejected.** Gate-only or tests-only isolation; a wider or allow-list agy strip (an allow-list would be its own issue); warn-only or older-only shellcheck handling; sequencing after, or re-scoping around, #403, #421 and #433 (all six overlap questions, Q5-Q13, answered *proceed and coordinate*).
+
+**Documentation the plan changes.** `docs/gate.md` (requirements, exit code 4, what runs from where, first run), `docs/troubleshooting.md` (the `gate` row), `docs/review-engine.md` (the agy-environment bullet), `changelog.d/473.md`. No wiki.
+
+**Intake questions resolved here.** Does headless agy need `ANTIGRAVITY_*`: no (signed in without them). Gate, tests or both: both. Defect 1 stays unreproducible in the UTC container; the hardware task is its proof. `engineering:system-design` and `engineering:architecture` were not needed.
+
 ### Footprint
 
 ```
@@ -152,11 +168,8 @@ exclusive:  none
 sequenced:  beside #421 — tests/doctor.test.sh, its gate cases move to tests/doctor-3.test.sh if it merges first (Q5, Q9); beside #433 — scripts/review.sh, docs/review-engine.md, docs/troubleshooting.md, tests/review-docs.test.sh, disjoint functions and paragraphs (Q6, Q10-Q13); beside #403 — tests/fixtures/codeo-command-lib.sh, docs/troubleshooting.md, main merged in first (Q7, Q8)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-18 — Q1-Q7 raised · cost: codeo 1.3.0 · 4m · fable-5-2 109k in + 1.5M cached / 20k out · time: model 3m26s · tools 0m18s · network 0m01s · engineer 0m00s · idle 0m00s · wall 3m45s · on linux-x86_64
 - 2026-12-18 — plan approved, saved; Q8-Q13 raised (overlap check) · cost: codeo 1.3.0 · 15m · fable-5-2 116k in + 1.8M cached / 21k out · sonnet-5-5 144k in + 1.3M cached / 26k out · time: model 6m58s · tools 0m22s · network 0m13s · engineer 7m50s · idle 0m00s · wall 15m23s · on linux-x86_64
+- 2026-12-18 — planned: docs/plans/2026-12-18-gate-real-hardware-defects-473.md · cost: codeo 1.3.0 · 19m · fable-5-2 116k in + 1.8M cached / 21k out · sonnet-5-5 149k in + 2M cached / 31k out · time: model 7m20s · tools 0m22s · network 0m30s · engineer 10m34s · idle 0m00s · wall 18m46s · on linux-x86_64
