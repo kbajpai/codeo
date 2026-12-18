@@ -1,4 +1,4 @@
-# Issue (draft) — issue
+# Issue #475 — issue
 
 | | |
 |---|---|
@@ -32,8 +32,9 @@ None. The engineer's answer in the triage run fixed the scope, the order and the
 
 ## Outcome
 
-_Pending — written when the issue is filed._
+Filed as #475 (https://github.com/kbajpai/codeo/issues/475) with labels `bug`, `documentation`, `priority: medium`, approved by the engineer at the review gate.
 
 ## Log
 
 - 2026-12-18 — drafted from /codeo:triage Q1; at the review gate.
+- 2026-12-18 — approved and filed as #475.
