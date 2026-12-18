@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Sourced by tests/doctor*.test.sh (issue #421): the scratch repository, HOME, git identity, the gh stub, PATH, fail,
 # the config fixtures, sync_origin and run, and the helpers and values more than one part uses. Defines functions and
-# variables and runs no case; sourcing it cds into the scratch repository, so a part starts there. The trap removing
-# the scratch directory is the caller's EXIT trap.
+# variables and runs no case; sourcing it cds into the scratch repository, so a part starts there, and sets the EXIT trap
+# that removes the scratch directory.
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 script="$plugin_root/scripts/doctor.sh"
 work=$(mktemp -d)

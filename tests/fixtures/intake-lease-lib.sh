@@ -2,7 +2,7 @@
 # Sourced by tests/intake-lease*.test.sh (issue #421): the intake path, the portable helpers, the scratch root and
 # HOME, the gh, git, hook and change stubs, the config builders, stub_plugin, stub_intake and real_intake, the case
 # counters and assert_*, fresh_repo, origin_with, clone_of, the run_full-style runners. Defines functions and
-# variables and runs no case. The trap removing the scratch root is the caller's EXIT trap.
+# variables and runs no case. It sets the EXIT trap that removes the scratch root.
 
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 intake="$plugin_root/scripts/intake.sh"
