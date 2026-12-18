@@ -1,4 +1,4 @@
-# Issue (draft) — issue
+# Issue #482 — issue
 
 ## Where this stands
 
@@ -69,6 +69,7 @@ Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/code
 ### Q1 — Approve the draft?
 
 **Answer:**
+approved
 
 ## Notes
 
@@ -77,4 +78,4 @@ Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/code
 
 ## Outcome
 
-_Pending — written at the hand-off._
+Filed as #482 (priority: low, Backlog), approved at the review gate.
