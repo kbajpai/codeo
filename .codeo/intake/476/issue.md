@@ -1,4 +1,4 @@
-# Issue (draft) — issue
+# Issue #476 — issue
 
 | | |
 |---|---|
@@ -28,8 +28,9 @@ None.
 
 ## Outcome
 
-_Pending — written when the issue is filed._
+Filed as #476 with labels bug, documentation, priority: medium, approved by the engineer at the review gate.
 
 ## Log
 
 - 2026-12-18 — drafted from /codeo:triage Q2; at the review gate.
+- 2026-12-18 — approved and filed as #476.
