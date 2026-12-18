@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Part 1 of `docs/plans/2026-12-18-release-v1-4-0-local-gate-483.md` (Tasks 1-11) is built, reviewed and pushed; the build command (`true`, suite `shell`) exits 0. Part 2 (Tasks 12-19: pins, the `release/v1.4.0` PR, `publish`, the rebuild, the throwaway pull request and the gatekeeper runs) starts after this branch's PR merges and is mostly the engineer's own actions. Nothing is open. Next is `/codeo:qc`.
+Round 2 (`docs/plans/2026-12-18-release-v1-4-0-local-gate-483-round-2.md`, Tasks 1-4) is built, reviewed and pushed, answering `qc.md` round 1. Round 1 built Part 1 of `docs/plans/2026-12-18-release-v1-4-0-local-gate-483.md` (Tasks 1-11); the build command (`true`, suite `shell`) exits 0. Part 2 (Tasks 12-19: pins, the `release/v1.4.0` PR, `publish`, the rebuild, the throwaway pull request and the gatekeeper runs) starts after this branch's PR merges and is mostly the engineer's own actions. Nothing is open. Next is `/codeo:qc`.
 
 ## Questions
 
@@ -42,6 +42,19 @@ None.
 - Task 7's failing check (`grep -c pin` on that line) printed `1`, not `0`, because the line already contains `plugin-pin`; the implementer used `grep -c 'shellcheck.sh --pin'` (0 → 1). Task 5's proof command needed `sort -u` on the manifest side.
 - Task 2's expected `gate.sh settings` output in the plan is `key=value` lines without a `codeo gate:` prefix, as the code prints them.
 
+### Round 2 — 2026-12-18
+(after plan.md round 2, which answers qc.md round 1)
+
+`docs/plans/2026-12-18-release-v1-4-0-local-gate-483-round-2.md`, Tasks 1-4, built, reviewed and pushed; the build command (`true`) exits 0.
+
+- **Task 1 (F1).** `changelog.d/421.md`, `451.md`, `452.md` and `473.md` say `Config schema: 1 (unchanged)` (commit `36f2e47`); `403.md` and `433.md` have no such line and are untouched. The assembled section opens `Config schema: 1 (unchanged)` / `Shared state: none`.
+- **Task 2 (F2, F6).** `CONTRIBUTING.md` "The local merge queue here" says the workflows run on every pull request, that the required checks `tests` and `qc-verdict` decide a merge, and that the `macos` job runs but is not required, so with the Mac worker in `advisory` mode no Mac result blocks a merge. It also says what `/codeo:doctor`'s `gate` row does in every checkout and that `tools/rulesets.sh check` does not do `ruleset-claims` (commit `2339784`). Every clause was checked against `ci.yml`, `main-checks.json`, `scripts/doctor.sh` and `tools/rulesets.sh`; none was dropped.
+- **Task 3 (F3-F5).** `docs/gate.md` "First run" lists four things not yet run (`--no-merge` and its proof comment added), "Setting up the Mac" has a Remote Login bullet, and the `jq` sentence says the suites `tests/mac-check.sh` runs use `jq` (commit `f3e11cd`).
+- **Task 4, proof.** `bash tests/run.sh` on the branch: the one known sandbox failure and nothing else. Rehearsal in a scratch clone on `release/v1.4.0`: `prepare v1.4.0` exit 0, `sha256sum -c SHA256SUMS` all `OK`, `.gate.mode` `local`, section opens `Config schema: 1 (unchanged)` / `Shared state: none`; then `assemble v1.5.0` on a one-bullet fragment with no header exits 0 and its section opens `Config schema: 1 (unchanged)`, so the next release can read the schema line.
+- **Documentation pages changed:** `CONTRIBUTING.md`, `docs/gate.md`.
+- **Deviations:** none from round 2's plan. Round 1's plan was amended in two places by `/codeo:plan` (Task 12 Step 5 and Task 15 Step 1 expect `Config schema: 1 (unchanged)`). Parked, minor: `CONTRIBUTING.md` says `doctor` probes the Mac host over `ssh` without adding that it does so only when `macMode` is not `off`, which holds for this repository.
+
 ## Log
 
 - 2026-12-18 — implemented: Part 1 (Tasks 1-11) of docs/plans/2026-12-18-release-v1-4-0-local-gate-483.md · cost: codeo 1.3.0 · 25m · sonnet-5-5 347k in + 10.2M cached / 40k out · time: model 16m59s · tools 0m20s · network 0m10s · engineer 7m55s · idle 0m00s · wall 25m24s · on linux-x86_64
+- 2026-12-18 — implemented round 2: docs/plans/2026-12-18-release-v1-4-0-local-gate-483-round-2.md (Tasks 1-4) · cost: codeo 1.3.0 · 16m · sonnet-5-5 140k in + 5.1M cached / 16k out · time: model 12m32s · tools 0m04s · network 0m03s · engineer 3m31s · idle 0m00s · wall 16m10s · on linux-x86_64
