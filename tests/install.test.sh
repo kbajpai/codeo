@@ -1984,6 +1984,8 @@ t_installing_describes_the_corrected_messages() {
         'install: ~/codeo is a git checkout; set CODEO_HOME to the directory codeo should keep its files in, or run install.sh --plugin-only to install the plugins alone' \
         'written for the first time'
     ! grep -qF 'newly written' "$repo/docs/installing.md" || fail "docs/installing.md still says newly written"
+    ! grep -qF 'when it wrote the man page or a completion it prints one line pointing at the shell setup' "$repo/docs/installing.md" || fail "docs/installing.md says the set-up line prints for every man page or completion write"
+    grep -qF 'when it writes the man page or a completion for the first time it prints one line pointing at the shell setup' "$repo/docs/installing.md" || fail "docs/installing.md does not say the set-up line prints for first-time writes"
     ! grep -qF 'names every missing tool, installs nothing' "$repo/docs/installing.md" || fail "docs/installing.md still promises every missing tool up front"
 }
 

@@ -46,7 +46,7 @@ flowchart TD
   H --> J
 ```
 
-A plain run prints the release, then (on a host without `claude`) one note that the plugins were skipped, then one line for each host command file it writes, in install order. When `~/.local/bin` is not on `PATH` it prints two lines that say how to add it, and when it wrote the man page or a completion it prints one line pointing at the shell setup; its summary joins to the plugin summary. On a host without `claude`:
+A plain run prints the release, then (on a host without `claude`) one note that the plugins were skipped, then one line for each host command file it writes, in install order. When `~/.local/bin` is not on `PATH` it prints two lines that say how to add it, and when it writes the man page or a completion for the first time it prints one line pointing at the shell setup; its summary joins to the plugin summary. On a host without `claude`:
 
 ```
 install: release v1.3.0
