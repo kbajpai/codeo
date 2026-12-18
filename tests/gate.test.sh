@@ -1672,6 +1672,13 @@ t_a_missing_shellcheck_is_infra_exit_4_with_no_comment() {
     assert_clean "no shellcheck"
 }
 
+t_gate_exec_gives_the_tests_default_sigint() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7 "tests/run.sh=bash -c 'trap \"exit 130\" INT; kill -INT \$\$; sleep 1; exit 0'; echo \$? > $scratch/int.rc"
+    gate_run run 7 --dry-run
+    assert_eq "the test saw its own SIGINT" 130 "$(<"$scratch/int.rc")"
+}
+
 t_a_failure_whose_label_cannot_be_removed_makes_watch_nap() {
     gate_setup '{"mode":"local"}'
     install_watch_sleep 2
@@ -1818,6 +1825,7 @@ cases=(
     t_a_shellcheck_exit_2_the_pr_causes_is_an_ordinary_failure
     t_a_missing_shellcheck_is_infra_exit_4_with_no_comment
     t_a_failure_whose_label_cannot_be_removed_makes_watch_nap
+    t_gate_exec_gives_the_tests_default_sigint
     t_tar_is_required_only_when_the_mac_gate_runs
     t_every_line_of_a_multi_line_failure_text_carries_the_prefix
 )

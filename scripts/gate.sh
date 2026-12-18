@@ -448,7 +448,8 @@ trial_merge() {
 
 # gate_exec <name> <dir> <cmd...>: runs the command in <dir> as a background child (so a TERM is handled at
 # once), output to <state>/logs/<pr>/<name>.log. Records RES_<name> (pass|fail) and SECS_<name>; returns the
-# command's status. The child never inherits the lock fd.
+# command's status. The child never inherits the lock fd. The command starts with default INT and QUIT (a
+# background job of a non-interactive shell starts with both ignored).
 gate_exec() {
     local name=$1 dir=$2 key log start rc=0
     shift 2
@@ -456,7 +457,7 @@ gate_exec() {
     log=$gate_state/logs/$gate_pr_number/$name.log
     mkdir -p "${log%/*}"
     start=$(date +%s)
-    (cd "$dir" && exec setsid --wait "$@") > "$log" 2>&1 9>&- &
+    (cd "$dir" && trap - INT QUIT && exec setsid --wait "$@") > "$log" 2>&1 9>&- &
     gate_child=$!
     wait "$gate_child" || rc=$?
     gate_child=
