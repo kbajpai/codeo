@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3 is written: the build passes, the suite's only failure predates the branch, criteria 1-3 are met and criterion 4 is not met for one family (a value quoted differently from its name leaks whole, so the docs' "up to the closing quote when it opens with a quote" is untrue for it). F11 (blocking, the plan's) sends it back to `/codeo:plan`. Q1-Q3 are answered.
+Round 4 is written: the build passes, the suite's only failure predates the branch, criteria 1-3 are met and criterion 4 is not met for one stated claim (an escaped quote inside a JSON-escaped double-quoted value, F16). Back to `/codeo:plan` to choose between a rule change and a narrower sentence; F17 and F18 are non-blocking.
 
 ## Questions
 
@@ -184,6 +184,53 @@ The independent reviewer (opus) ran the six forms and many adversarial lines thr
 
 **Verdict: back to `/codeo:plan`.**
 
+### Round 4 — 2026-12-18
+
+Graded base: fd113e3431b1281304cb7e5990a41edd70cd8987
+(`sync-main.sh --abort-on-conflict` → `sync-main: the branch already contains origin/main` after implement round 4 had merged #421; no `Behind:` line.)
+
+**Scope.** `overlap.sh 433` and `overlap.sh --outside 433` printed nothing. `scope.sh origin/main HEAD` → `suite.shell=true` (unclassified: the `.codeo/433/*` dossiers, `changelog.d/433.md`, `templates/containers.manifest`, the template `codeo-track.sh`).
+
+**Build.** The `shell` suite's `build` is `true`: exit 0.
+
+**Suite.** `bash tests/run.sh` (the `shell` suite's `test`, run whole because the diff changes the code every criterion rests on):
+
+```
+FAIL: run_repo_context_fails_closed_when_a_header_file_cannot_be_removed — exit: want [15] got [127]
+1 case(s) failed
+failed: review.test.sh
+```
+
+That case does not touch redaction and fails identically on the merge base. Also this pass: `shellcheck -S warning` on the six changed scripts and tests exits 0; `bash scripts/containers.sh --check` exits 0; the three `redact_credentials` bodies have the same md5 (`ee7cd159…`); the manifest differs from `main` only in the `codeo-track.sh` line (stamp 18).
+
+**Rule-removal check, by this pass.** I deleted each of the function's rule lines in turn from a scratch copy and ran the six issue forms through it. The six forms through `redact_text` give `api_key=<redacted>`, `x-api-key: <redacted>`, `password=<redacted>`, `Cookie: <redacted>`, `"client_secret":"<redacted>"` and `…?code=<redacted>&state=1`. A form leaks only without its own rule: the `Cookie` rule (form 4), the double-quoted rule (form 5), the unquoted rule (forms 1-3), the URL rule (form 6). The reviewer repeated it per rule on the test rows: every one of the nine new lines, removed in turn, fails at least one row, and moving the OAuth-URL rule back after the generic rules fails `oauth-url-with-key`.
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| Each of the six forms comes out redacted from `redact_text` | met | the six rows in `tests/review.test.sh` (pass in the full run); the output above |
+| A test per form fails if its rule is removed | met | the removal check above, one rule per form, and each form has its own row |
+| Parity test passes; templates restamped | met | `review_redaction_keeps_the_codeo_track_rules` passes in the full run; byte-identical bodies; stamp 18; `containers.sh --check` exits 0 |
+| `docs/review-engine.md` and `docs/troubleshooting.md` list what is redacted, matching the code | not met — one stated claim is untrue for the JSON-escaped form (F16); the lists of families, the Cookie rule, the URL parameters and the OAuth ordering match the code | `docs/review-engine.md` line 218 against `scripts/review.sh` line 380 |
+
+**Documentation check.** `docs/review-engine.md` and the two `docs/troubleshooting.md` entries name every keyword, the quote forms, Cookie, the URL query or fragment parameters and the OAuth-first ordering, in present tense, with no issue numbers. The one untrue statement is the sentence "a double-quoted value is redacted up to its closing quote, an escaped quote inside it included … in plain text and in one level of JSON escaping": it holds in plain text, and does not hold in the JSON-escaped form (F16). The "over-redaction" list also omits that a separator after an unquoted value is eaten with it (F18).
+
+#### Review
+The independent reviewer (opus) ran the six forms and many adversarial lines through the real functions, ran the per-rule mutation check, and read the diff. It found no regression in the six forms, the three copies' parity, the stamp or the OAuth reordering, and no Critical issue. I reproduced F16 and F17 on the lines below.
+
+**Findings**
+- F11, F12 (blocking in round 3) — fixed by `7a98e03`: the six mixed-quote and escaped-first lines now redact, and each has a failing-first row. F13 (round 3) — fixed by the same commit. F14 and F15 (round 3) stand as recorded there: F14 is now documented as "one level", F15 is pre-existing and outside this diff, and no issue was filed for it.
+- **F16 — blocking — `/codeo:plan`'s.** A JSON-escaped double-quoted value that holds an escaped quote is redacted only up to that quote, and the docs say it is not:
+  - `{"response":"{\"password\":\"p\\\"q LEAK57 more\",\"x\":1}"}` → `{"response":"{\"password\":\"<redacted>\"q LEAK57 more\",\"x\":1}"}`
+  - `{\"password\":\"a\\\"b LEAK56\"}` → `{\"password\":\"<redacted>\"b LEAK56\"}`
+
+  Cause: the escaped rule's value is `([^\\]|\\[^"])+` up to `\\"`, so the `\"` inside `\\\"` ends it; the plain rule got `([^"\\]|\\.)+` in round 3, the escaped one did not. The code does what the plan's rule text says; the plan's documentation sentence (Task 11) says more than that rule can do, so the choice is the plan's: add a `\\\\` alternative to the escaped rule and a row, or narrow the sentence and name the case in the limits. The leak needs a secret that contains a `"`, which is uncommon.
+- F17 — non-blocking — `/codeo:plan`'s. Between the separator and a quoted value, a tab, `>` or a second `=` makes the unquoted rule take the first character as the whole value: `password:<TAB>"LEAK40 x"` → `password:<redacted>"LEAK40 x"`; `"password" => "LEAK43"` → `"password" =<redacted> "LEAK43"`; `password=='LEAK35'` → `password=<redacted>'LEAK35'`. Rare in agy's output; a later change.
+- F18 — non-blocking — `/codeo:implement`'s. The over-redaction list in `docs/review-engine.md` does not say the separator after an unquoted value goes with it: `"password": null, "api_key"` → `"password": <redacted> "api_key"`. It is on the safe side.
+- Left as recorded in earlier rounds, not raised again: `PASSWORD=\'abc def\'` (an escaped single quote first) leaks its later words, as in round 2; text escaped more than once leaks a fragment (F14, documented).
+- No issue was filed for this pass.
+
+**Verdict: back to `/codeo:plan`.**
+
 ## Log
 
 - 2026-12-17 — Q1-Q2 raised (overlaps with #403) · cost: codeo 1.3.0 · 1m · opus-5-5 242k in + 539k cached / 3k out · time: model 0m27s · tools 0m21s · network 0m01s · engineer 0m00s · idle 0m00s · wall 0m49s · on linux-x86_64
@@ -191,3 +238,4 @@ The independent reviewer (opus) ran the six forms and many adversarial lines thr
 - 2026-12-18 — round 2: back to /codeo:implement (merge conflict in templates/containers.manifest with main) · cost: codeo 1.3.0 · 1m · opus-5-5 207k in + 688k cached / 3k out · time: model 0m28s · tools 0m20s · network 0m01s · engineer 0m00s · idle 0m00s · wall 0m49s · on linux-x86_64
 - 2026-12-18 — Q3 raised (#473 glob overlap) · cost: codeo 1.3.0 · 0m · opus-5-5 45k in + 501k cached / 2k out · time: model 0m18s · tools 0m07s · network 0m01s · engineer 0m00s · idle 0m00s · wall 0m26s · on linux-x86_64
 - 2026-12-18 — round 3: back to /codeo:plan (F11, F12 blocking: mixed-quote and escaped-quote-first values leak) · cost: codeo 1.3.0 · 17m · opus-5-5 111k in + 1.1M cached / 10k out · sonnet-5-5 47k in + 3.1M cached / 10k out · time: model 15m50s · tools 0m28s · network 0m07s · engineer 0m58s · idle 0m00s · wall 17m23s · on linux-x86_64
+- 2026-12-18 — qc round 4: back to /codeo:plan (F16 blocking; F17, F18 non-blocking) · cost: codeo 1.3.0 · 23m · opus-5-5 293k in + 4.1M cached / 19k out · sonnet-5-5 229k in + 516k cached / 5k out · time: model 11m53s · tools 10m55s · network 0m01s · engineer 0m00s · idle 0m00s · wall 22m49s · on linux-x86_64
