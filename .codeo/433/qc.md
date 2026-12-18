@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is written: the build passes, the suite's only failure predates the branch, three of four criteria are met, and three blocking findings (F1-F3, all the plan's) send it back to `/codeo:plan`. Q1 and Q2 (overlaps with #403) are answered. Nothing is open in this file.
+Round 2 stopped at step 2: merging `origin/main` conflicts in `templates/containers.manifest` (#403 merged first and restamped it). Back to `/codeo:implement` to merge `main` and restamp; nothing was built, run or reviewed this round.
 
 ## Questions
 
@@ -84,7 +84,33 @@ The reviewer's strengths, confirmed: rows discriminate, negative rows guard agai
 
 **Verdict: back to `/codeo:plan`.**
 
+### Round 2 — 2026-12-18
+
+`bash scripts/sync-main.sh --abort-on-conflict` → `sync-main: conflict: templates/containers.manifest` (exit 2; the merge was aborted and the tree is clean).
+
+The conflicting change on `origin/main` is `b9dffa6 feat: auto-fast-forward the home checkout on entry and home skills (#403) (#472)`. It restamps `.devcontainer/codeo` (131 → 132), `.devcontainer/codeo-container.sh` (45 → 47) and `.devcontainer/codeo.1` (57 → 58), and adds `.devcontainer/scripts/home-sync.sh`. This branch changes the `.devcontainer/codeo-track.sh` line (15 → 17) next to them. This is the case `qc.md` Q2 anticipated: the branch that merges second restamps.
+
+No `Graded base:` line: the sync did not exit 0. The pass stopped at step 2, so there was no build, suite run, criterion check, documentation check or independent review.
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| Each of the six forms comes out redacted from `redact_text` | not yet checkable — pass stopped at step 2 | — |
+| A test per form fails if its rule is removed | not yet checkable — pass stopped at step 2 | — |
+| Parity test passes; templates restamped where required | not yet checkable — pass stopped at step 2 | — |
+| `docs/review-engine.md` and `docs/troubleshooting.md` list what is redacted, matching the code | not yet checkable — pass stopped at step 2 | — |
+
+**Findings**
+- F1 (blocking in round 1) — not re-graded this round (the pass stopped at step 2).
+- F2 (blocking in round 1) — not re-graded this round (the pass stopped at step 2).
+- F3 (blocking in round 1) — not re-graded this round (the pass stopped at step 2).
+- F10 — blocking — `/codeo:implement`'s: merging `origin/main` conflicts in `templates/containers.manifest`. To fix, merge `main` (step 2a), take `main`'s lines for the files #403 restamped, run `bash scripts/containers.sh --stamp` and `--force` so the `codeo-track.sh` line is recomputed on the merged tree, check with `containers.sh --check`, and record the resolution in the round's outcome.
+
+For the next pass: `overlap.sh 433`, run before the stop was read, printed overlaps with #473. They are `scripts/review.sh`, `docs/review-engine.md`, `docs/troubleshooting.md` and `tests/review-docs.test.sh`, each also as `glob:`. #473 is `fix/473-fix-real-hardware-defects-codeo`, assignee kbajpai, at step `plan`, and its footprint already reads `beside #433 — … disjoint functions and paragraphs`. `/codeo:implement`'s step 2a raises them in this issue's dossier.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-17 — Q1-Q2 raised (overlaps with #403) · cost: codeo 1.3.0 · 1m · opus-5-5 242k in + 539k cached / 3k out · time: model 0m27s · tools 0m21s · network 0m01s · engineer 0m00s · idle 0m00s · wall 0m49s · on linux-x86_64
 - 2026-12-17 — round 1: back to /codeo:plan (F1-F3 blocking) · cost: codeo 1.3.0 · 40m · opus-5-5 315k in + 1.6M cached / 20k out · sonnet-5-5 43k in + 3M cached / 13k out · time: model 34m06s · tools 2m14s · network 0m30s · engineer 3m15s · idle 0m00s · wall 40m05s · on linux-x86_64
+- 2026-12-18 — round 2: back to /codeo:implement (merge conflict in templates/containers.manifest with main) · cost: codeo 1.3.0 · 1m · opus-5-5 207k in + 688k cached / 3k out · time: model 0m28s · tools 0m20s · network 0m01s · engineer 0m00s · idle 0m00s · wall 0m49s · on linux-x86_64
