@@ -680,7 +680,7 @@ plugins_accepts_the_allowed_pin_and_a_matching_sha() {
     ((pl_rc == 0)) || fail "peeled: exit $pl_rc, stderr: $pl_err"
 }
 
-# The rule plugins.sh applies is written a second time in scripts/doctor.sh (plugin-allow); tests/doctor.test.sh runs
+# The rule plugins.sh applies is written a second time in scripts/doctor.sh (plugin-allow); tests/doctor-3.test.sh runs
 # every row of this same table against doctor, so the two cannot drift.
 plugins_gives_the_verdicts_in_the_shared_table() {
     local prepo ref base verdict n=0
