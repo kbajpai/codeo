@@ -95,6 +95,15 @@ Proceed and coordinate.
 - 2026-12-18 — **Defect 2, reproduced and a fix tried here:** a background job as `gate_exec` starts it exits 0 on its own `kill -INT`; with `trap - INT QUIT` in the subshell before `exec setsid --wait` it exits 130. That is the intended change (`env --default-signal` also works but needs GNU coreutils 8.32). It goes in `gate_exec`, so every gate and the agy review get default signals. The Mac's launch is left alone: `intake-lease.test.sh` passed there on the live run.
 - 2026-12-18 — `engineering:system-design` and `engineering:architecture` are not needed: no new component, boundary or technology choice.
 
+### Footprint
+
+```
+files:      scripts/gate.sh, scripts/review.sh, scripts/doctor.sh, tests/run.sh, tests/run.test.sh, tests/gate.test.sh, tests/fixtures/gate-lib.sh, tests/fixtures/codeo-command-lib.sh, tests/doctor.test.sh, tests/review-pr.test.sh, tests/review-docs.test.sh, docs/gate.md, docs/review-engine.md, docs/troubleshooting.md, docs/plans/2026-12-18-gate-real-hardware-defects-473.md, changelog.d/473.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #421 — tests/doctor.test.sh, its gate cases move to tests/doctor-3.test.sh if it merges first (Q5); beside #433 — scripts/review.sh, docs/review-engine.md, docs/troubleshooting.md, tests/review-docs.test.sh, disjoint functions and paragraphs (Q6); beside #403 — tests/fixtures/codeo-command-lib.sh, docs/troubleshooting.md, main merged in first (Q7)
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
