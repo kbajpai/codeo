@@ -143,15 +143,6 @@ proceed & coordinate
 
 - 2026-12-18 — Q9 was answered by the engineer in the session chat as `proceed & coordinate`; the skill transcribed it under **Answer:**.
 
-### Footprint
-
-```
-files:      scripts/review.sh, .devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers.manifest, tests/review.test.sh, tests/track.test.sh, tests/review-docs.test.sh, docs/review-engine.md, docs/troubleshooting.md, docs/plans/2026-12-17-redact-generic-credential-forms-433.md, changelog.d/433.md
-wiki:       none
-exclusive:  none
-sequenced:  beside #403 — docs/troubleshooting.md, disjoint entries (qc.md Q1); beside #403 — templates/containers.manifest, restamped by whichever merges second (qc.md Q2); beside #473 — scripts/review.sh, docs/review-engine.md, docs/troubleshooting.md, tests/review-docs.test.sh, disjoint functions and paragraphs (implement.md Q1, qc.md Q3); beside #473 — tests/review.test.sh, rows added to one function (Q9)
-```
-
 - 2026-12-17 — Q5-Q8 were answered by the engineer in the session chat; the answers above are their words, transcribed by the skill (Q7's backslash-quote text is as typed, with the escaping the dossier needs).
 - 2026-12-17 — Q1-Q4 were answered by the engineer in the session chat; the answers above are their words, transcribed verbatim by the skill. Q2's parenthesis offered a choice; the extended list (adding `secret_key`, `secret-key`, `secret_access_key`) is taken, since it is the engineer's stated list and the parenthesis only says it may be dropped.
 - Shape, once the questions close: one implementation plan under `docs/plans/`, no separate reference document (a bug fix; the reasoning stays in the plan and here). One pull request.
@@ -189,6 +180,26 @@ sequenced:  beside #403 — docs/troubleshooting.md, disjoint entries (qc.md Q1)
 
 **Documentation the plan changes:** `docs/review-engine.md` (the redaction and limits sentences) and `changelog.d/433.md`; `tests/review-docs.test.sh` asserts the page. `docs/troubleshooting.md` needs no change. No wiki module. No `/codeo:issue` was filed, and the optional `engineering` skills were not used. #403 has merged; #473's overlap is recorded in `sequenced:`.
 
+### Round 4
+
+2026-12-18
+(send-back from qc.md round 4)
+
+**Plan:** `docs/plans/2026-12-17-redact-generic-credential-forms-433.md`, with a "Round 4" section and Tasks 13-16 added (unstaged, approved by the engineer); Tasks 1-12 stay as written. **Shape:** the same implementation plan, extended; no reference document. One question (Q9, the new overlap with #473 on `tests/review.test.sh`), answered *proceed and coordinate*.
+
+**Decisions.** F16 (blocking): the escaped rules' value class counts an escaped quote (`\\\"`), an escaped backslash (`\\\\`), a two-backslash-plus-character pair and a backslash-plus-other pair as part of the value, so an inner quote in one level of JSON escaping no longer ends it; the fix is in the rule, not a narrower sentence, because a missed credential is worse than over-redaction. F17 (taken in, the same head): the separator is any whitespace, one or more of `=` and `:`, and an optional `>` (`password:<TAB>"x"`, `"password" => "x"`, `password=='x'`), and an unquoted value cannot start with a separator character. The escaped-single-quote-first leak recorded since round 2 is taken in with one optional backslash on lines 6-7. F18 (docs only): the limits sentence says the separator after an unquoted value is redacted with it. F14 (more than one level of JSON escaping) stays a documented limit; F15 (a short JSON `access_token`) is out of scope, later work for `/codeo:issue`, none filed. **Options rejected:** narrowing the sentence and listing F16 as a limit; a back-reference; counting an even run of backslashes (ERE cannot).
+
+**Documentation the plan changes:** `docs/review-engine.md` (the value and limits sentences) and, only if a bullet contradicts, `changelog.d/433.md`; `tests/review-docs.test.sh` asserts the page. `docs/troubleshooting.md` needs no change. No wiki module. No `/codeo:issue` was filed, and the optional `engineering` skills were not used.
+
+### Footprint
+
+```
+files:      scripts/review.sh, .devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers.manifest, tests/review.test.sh, tests/track.test.sh, tests/review-docs.test.sh, docs/review-engine.md, docs/troubleshooting.md, docs/plans/2026-12-17-redact-generic-credential-forms-433.md, changelog.d/433.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #403 — docs/troubleshooting.md, disjoint entries (qc.md Q1); beside #403 — templates/containers.manifest, restamped by whichever merges second (qc.md Q2); beside #473 — scripts/review.sh, docs/review-engine.md, docs/troubleshooting.md, tests/review-docs.test.sh, disjoint functions and paragraphs (implement.md Q1, qc.md Q3); beside #473 — tests/review.test.sh, rows added to one function (Q9)
+```
+
 ## Log
 
 - 2026-12-17 — Q1-Q4 raised · cost: codeo 1.3.0 · 1m · fable-5-2 95k in + 605k cached / 8k out · time: model 1m19s · tools 0m02s · network 0m06s · engineer 0m00s · idle 0m00s · wall 1m27s · on linux-x86_64
@@ -201,3 +212,4 @@ sequenced:  beside #403 — docs/troubleshooting.md, disjoint entries (qc.md Q1)
 - 2026-12-18 — planned (round 3): docs/plans/2026-12-17-redact-generic-credential-forms-433.md · cost: codeo 1.3.0 · 5m · fable-5-2 312k in + 1.3M cached / 11k out · sonnet-5-5 28k in + 960k cached / 3k out · time: model 2m05s · tools 2m51s · network 0m14s · engineer 0m22s · idle 0m00s · wall 5m32s · on linux-x86_64
 - 2026-12-18 — round 4 draft presented for approval (plan-draft.md); no question raised · cost: codeo 1.3.0 · 5m · fable-5-2 259k in + 1.1M cached / 14k out · time: model 2m07s · tools 3m08s · network 0m01s · engineer 0m00s · idle 0m00s · wall 5m16s · on linux-x86_64
 - 2026-12-18 — Q9 raised (overlap with #473 on tests/review.test.sh) · cost: codeo 1.3.0 · 11m · fable-5-2 265k in + 1.7M cached / 15k out · sonnet-5-5 267k in + 883k cached / 2k out · time: model 2m36s · tools 3m17s · network 0m13s · engineer 5m29s · idle 0m00s · wall 11m35s · on linux-x86_64
+- 2026-12-18 — planned (round 4): docs/plans/2026-12-17-redact-generic-credential-forms-433.md · cost: codeo 1.3.0 · 12m · fable-5-2 265k in + 1.7M cached / 15k out · sonnet-5-5 270k in + 1.8M cached / 5k out · time: model 2m54s · tools 3m17s · network 0m27s · engineer 5m50s · idle 0m00s · wall 12m28s · on linux-x86_64
