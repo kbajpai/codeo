@@ -1680,6 +1680,62 @@ t_a_missing_shellcheck_is_infra_exit_4_with_no_comment() {
     assert_clean "no shellcheck"
 }
 
+# A stub shellcheck that reports the version in $SC_VERSION; the fixture's tools/shellcheck.sh --pin prints $GATE_PIN.
+gate_stub_shellcheck() {
+    mkdir -p "$stubs"
+    cat >"$stubs/shellcheck" <<'STUB'
+#!/usr/bin/env bash
+printf 'ShellCheck - shell script analysis tool\nversion: %s\n' "$SC_VERSION"
+STUB
+    chmod +x "$stubs/shellcheck"
+}
+
+t_a_shellcheck_older_than_the_pin_is_infra_exit_4() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    gate_stub_shellcheck
+    SC_VERSION=0.10.0 GATE_PIN=0.11.0 gate_run run 7
+    assert_eq "rc" 4 "$rc"
+    assert_contains "installed version" "0.10.0" "$err"
+    assert_contains "pinned version" "0.11.0" "$err"
+    assert_eq "no gh write" "" "$(gh_writes)"
+    assert_eq "neither shellcheck.sh nor the suite ran" "QC_VERDICT CONTAINERS " "$(gate_log_names)"
+    assert_clean "older shellcheck"
+}
+
+t_a_shellcheck_newer_than_the_pin_is_infra_exit_4() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    gate_stub_shellcheck
+    SC_VERSION=0.12.0 GATE_PIN=0.11.0 gate_run run 7
+    assert_eq "rc" 4 "$rc"
+    assert_contains "installed version" "0.12.0" "$err"
+    assert_contains "pinned version" "0.11.0" "$err"
+    assert_eq "no gh write" "" "$(gh_writes)"
+    assert_eq "neither shellcheck.sh nor the suite ran" "QC_VERDICT CONTAINERS " "$(gate_log_names)"
+    assert_clean "newer shellcheck"
+}
+
+t_a_matching_shellcheck_runs_the_gate() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    gate_stub_shellcheck
+    SC_VERSION=0.11.0 GATE_PIN=0.11.0 gate_run run 7
+    assert_eq "rc" 0 "$rc"
+    assert_contains "shellcheck.sh ran" "SHELLCHECK" "$(gate_log_names)"
+    assert_clean "matching shellcheck"
+}
+
+t_no_pin_means_the_version_is_not_checked() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    gate_stub_shellcheck
+    SC_VERSION=0.1.0 GATE_PIN= gate_run run 7
+    assert_eq "rc" 0 "$rc"
+    assert_contains "shellcheck.sh ran" "SHELLCHECK" "$(gate_log_names)"
+    assert_clean "no pin"
+}
+
 t_gate_exec_gives_the_tests_default_sigint() {
     gate_setup '{"mode":"local"}'
     gate_pr 7 "tests/run.sh=bash -c 'trap \"exit 130\" INT; kill -INT \$\$; sleep 1; exit 0'; echo \$? > $scratch/int.rc"
@@ -1835,6 +1891,10 @@ cases=(
     t_a_missing_shellcheck_is_infra_exit_4_with_no_comment
     t_a_failure_whose_label_cannot_be_removed_makes_watch_nap
     t_gate_exec_gives_the_tests_default_sigint
+    t_a_shellcheck_older_than_the_pin_is_infra_exit_4
+    t_a_shellcheck_newer_than_the_pin_is_infra_exit_4
+    t_a_matching_shellcheck_runs_the_gate
+    t_no_pin_means_the_version_is_not_checked
     t_tar_is_required_only_when_the_mac_gate_runs
     t_every_line_of_a_multi_line_failure_text_carries_the_prefix
 )

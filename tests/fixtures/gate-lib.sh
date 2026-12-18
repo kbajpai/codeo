@@ -223,6 +223,7 @@ GHSTUB
         mkdir -p "$work/$(dirname "$gpath")"
         cat >"$work/$gpath" <<STUB
 #!/usr/bin/env bash
+$([[ ${gname%%:*} != SHELLCHECK ]] || echo '[[ "${1:-}" == --pin ]] && { echo "${GATE_PIN:-}"; exit 0; }')
 echo "${gname%%:*} \$0 \$PWD \$*" >>"\$GATE_LOG"
 $([[ ${gname%%:*} != MAC ]] || echo 'echo ran >mac-ran')
 if [[ -e FAIL_${gname%%:*} ]]; then

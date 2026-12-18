@@ -639,10 +639,23 @@ mac_verdict() {
     return 0
 }
 
+# gate_shellcheck_mismatch <tree>: when the installed shellcheck's version differs from the one <tree>/tools/shellcheck.sh
+# pins, prints "<installed> <pinned>" and returns 0; returns 1 and prints nothing when they agree, when the script is
+# missing or when it prints no pin.
+gate_shellcheck_mismatch() {
+    local tree=$1 installed pinned
+    [[ -f $tree/tools/shellcheck.sh ]] || return 1
+    pinned=$(cd "$tree" && bash tools/shellcheck.sh --pin 2> /dev/null) || return 1
+    [[ -n $pinned ]] || return 1
+    installed=$(shellcheck --version 2> /dev/null | sed -n 's/^version: *//p')
+    [[ $installed != "$pinned" ]] || return 1
+    printf '%s %s\n' "${installed:-unknown}" "$pinned"
+}
+
 # run_gates <pr> <mode>: qc-verdict (the main copy, against the trial tree), containers --check, shellcheck,
 # then the suite. The first failure stops the rest (they are recorded as skip).
 run_gates() {
-    local pr=$1 name failed= rc
+    local pr=$1 name failed= rc mm
     for name in "${gate_gates[@]}"; do
         if [[ -n $failed ]]; then
             printf -v "RES_${name//-/_}" skip
@@ -660,6 +673,10 @@ run_gates() {
                 # open, an empty scope) is the pull request's own and an ordinary failure.
                 if ! command -v shellcheck > /dev/null 2>&1; then
                     echo "codeo gate: shellcheck is not installed; nothing was reported on PR #$pr" >&2
+                    exit "$EX_INFRA"
+                fi
+                if mm=$(gate_shellcheck_mismatch "$trial_wt"); then
+                    echo "codeo gate: shellcheck ${mm% *} is installed but tools/shellcheck.sh pins ${mm#* }; install ${mm#* } on this host; nothing was reported on PR #$pr" >&2
                     exit "$EX_INFRA"
                 fi
                 gate_exec "$name" "$trial_wt" bash tools/shellcheck.sh || rc=$?
