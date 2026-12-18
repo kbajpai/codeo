@@ -1894,6 +1894,8 @@ run_unusable_output_redacts_every_credential_form() {
     [[ "$err" == "${prefix}"'password: "<redacted>" next' ]] || assert_eq dq-spaces-kept "text after the closing quote kept" "$err"
     row sq-spaces "PASSWORD='a b c' x" 'a b c'
     [[ "$err" == "${prefix}PASSWORD='<redacted>' x" ]] || assert_eq sq-spaces-kept "text after the closing quote kept" "$err"
+    row sq-unclosed "password='a b" 'a b'
+    [[ "$err" == "${prefix}password='<redacted>" ]] || assert_eq sq-unclosed-kept "redacted to the end of the line" "$err"
     row dq-unclosed 'password: "unclosed value here' unclosed
     [[ "$err" == "${prefix}"'password: "<redacted>' ]] || assert_eq dq-unclosed-kept "redacted to the end of the line" "$err"
     row unquoted-tail 'password=p@ss;word' ';word' 'p@ss'
