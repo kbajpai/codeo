@@ -22,7 +22,8 @@
 # Printed only when they apply:
 #   priority-labels  only when issue.priority is true.
 #   gate             only when gate.mode is local (a fail row for any value other than github or local): the
-#                    gatekeeper's tools (flock, setsid with --wait, git, gh, jq, shellcheck, and tar when gate.macMode is not off) are found, a missing timeout is a warning, and
+#                    gatekeeper's tools (flock, setsid with --wait, git, gh, jq, shellcheck, and tar when gate.macMode is not off) are found, an
+#                    installed shellcheck other than the one tools/shellcheck.sh pins fails, a missing timeout is a warning, and
 #                    with gate.macMode not off a gate.macHost (or CODEO_GATE_MAC_HOST) answers ssh. Under local the
 #                    ruleset rows are printed ok, not checked, and no ruleset is read.
 #   tools            only in a dev container, and only when the config lists tools.
@@ -872,6 +873,20 @@ else
     fi
 fi
 
+# gate_shellcheck_pin_mismatch: when the project's tools/shellcheck.sh pins a shellcheck version other than the installed
+# one, prints "<installed> <pinned>" and returns 0; returns 1 with no output when they agree or the pin cannot be read
+# (no script, no output, a failure or a timeout). As gate.sh probes it: no lock fd, no stdin, a time bound where one exists.
+gate_shellcheck_pin_mismatch() {
+    local pinned installed tmo
+    [[ -f $CODEO_PROJECT_ROOT/tools/shellcheck.sh ]] || return 1
+    tmo=$(codeo_timeout_bin)
+    pinned=$(cd "$CODEO_PROJECT_ROOT" && ${tmo:+"$tmo" 10} bash tools/shellcheck.sh --pin 2>/dev/null 9>&- </dev/null | tr -d '\r' | awk 'NR == 1 { print $1 }') || return 1
+    [[ -n $pinned ]] || return 1
+    installed=$(shellcheck --version 2>/dev/null 9>&- </dev/null | tr -d '\r' | awk '$1 == "version:" { print $2; exit }')
+    [[ $installed != "$pinned" ]] || return 1
+    printf '%s %s\n' "${installed:-unknown}" "$pinned"
+}
+
 # gate: only when gate.mode is local (the gatekeeper runs on this machine), and a fail row for a mode that is
 # neither github nor local. The settings are read by gate.sh itself, so doctor and the gatekeeper agree on them.
 if [[ $config_ok -eq 1 && -n $gate_mode && $gate_mode != github ]]; then
@@ -895,6 +910,9 @@ if [[ $config_ok -eq 1 && -n $gate_mode && $gate_mode != github ]]; then
         elif ! setsid --wait true >/dev/null 2>&1 </dev/null; then
             # --wait (util-linux 2.24 or later), probed as gate.sh does
             report fail gate "setsid --wait is required (util-linux 2.24 or later)"
+        elif gate_sc=$(gate_shellcheck_pin_mismatch); then
+            # the same wording as gate.sh, which exits 4 on it
+            report fail gate "shellcheck ${gate_sc% *} is installed but tools/shellcheck.sh pins ${gate_sc#* }"
         else
             gate_tail=""
             [[ -n $(codeo_timeout_bin) ]] || gate_tail="; warning: no timeout or gtimeout on PATH, a Mac run is not time-limited"
