@@ -39,6 +39,10 @@ out=$(bash "$runner" 2>&1) || rc=$?
 printf '#!/usr/bin/env bash\n[[ -z ${CODEO_GOLDEN_DIR+set} ]] || { echo "golden dir leaked"; exit 1; }\n' > "$scratch/tests/gamma.test.sh"
 out=$(CODEO_GOLDEN_DIR=/nowhere bash "$runner" gamma 2>&1) || fail "CODEO_GOLDEN_DIR must be unset for the tests: $out"
 
+# Every other CODEO_* variable is dropped too; the runner's own CODEO_TEST_JOBS stays.
+printf '#!/usr/bin/env bash\nleak=$(compgen -e | grep "^CODEO_" | grep -v "^CODEO_TEST_JOBS$" || true)\n[[ -z $leak ]] || { echo "leaked: $leak"; exit 1; }\n' > "$scratch/tests/delta.test.sh"
+out=$(CODEO_SBX=true CODEO_GATE_MAC_HOST=nowhere.invalid CODEO_TEST_JOBS=1 bash "$runner" delta 2>&1) || fail "host CODEO_* variables must not reach the tests: $out"
+
 # Several patterns run the union of the files they select, each file once; one that selects nothing is an error.
 printf '#!/usr/bin/env bash\necho one >> "%s"\n' "$scratch/multi-ran" > "$scratch/tests/mone.test.sh"
 printf '#!/usr/bin/env bash\necho two >> "%s"\n' "$scratch/multi-ran" > "$scratch/tests/mtwo.test.sh"

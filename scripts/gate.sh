@@ -448,7 +448,8 @@ trial_merge() {
 
 # gate_exec <name> <dir> <cmd...>: runs the command in <dir> as a background child (so a TERM is handled at
 # once), output to <state>/logs/<pr>/<name>.log. Records RES_<name> (pass|fail) and SECS_<name>; returns the
-# command's status. The child never inherits the lock fd.
+# command's status. The child never inherits the lock fd. The command starts with default INT and QUIT (a
+# background job of a non-interactive shell starts with both ignored).
 gate_exec() {
     local name=$1 dir=$2 key log start rc=0
     shift 2
@@ -456,7 +457,7 @@ gate_exec() {
     log=$gate_state/logs/$gate_pr_number/$name.log
     mkdir -p "${log%/*}"
     start=$(date +%s)
-    (cd "$dir" && exec setsid --wait "$@") > "$log" 2>&1 9>&- &
+    (cd "$dir" && trap - INT QUIT && exec setsid --wait "$@") > "$log" 2>&1 9>&- &
     gate_child=$!
     wait "$gate_child" || rc=$?
     gate_child=
@@ -467,6 +468,21 @@ gate_exec() {
         printf -v "RES_$key" fail
     fi
     return "$rc"
+}
+
+# gate_codeo_strip: fill gate_strip with env's -u arguments for every exported CODEO_* variable except the test
+# runner's own knobs (CODEO_TEST_JOBS, CODEO_TEST_TIMES), so the suite the gate launches never reads the host's or the
+# gate's own settings. Only the child's environment changes.
+gate_strip=()
+gate_codeo_strip() {
+    gate_strip=()
+    local var
+    while IFS= read -r var; do
+        case "$var" in
+            CODEO_TEST_JOBS | CODEO_TEST_TIMES) ;;
+            CODEO_*) gate_strip+=(-u "$var") ;;
+        esac
+    done < <(compgen -e)
 }
 
 # mac_remote_cmd <sha>: the command line the Mac runs: ONE line of POSIX sh (the remote login shell may be zsh).
@@ -623,10 +639,25 @@ mac_verdict() {
     return 0
 }
 
+# gate_shellcheck_mismatch <tree>: when the installed shellcheck's version differs from the one <tree>/tools/shellcheck.sh
+# pins, prints "<installed> <pinned>" and returns 0; returns 1 and prints nothing when they agree, when the script is
+# missing or when it prints no pin.
+gate_shellcheck_mismatch() {
+    local tree=$1 installed pinned tmo
+    [[ -f $tree/tools/shellcheck.sh ]] || return 1
+    tmo=$(codeo_timeout_bin)
+    # PR-supplied code: like every gate child, no lock fd, no stdin, and a time bound where one exists
+    pinned=$(cd "$tree" && ${tmo:+"$tmo" 10} bash tools/shellcheck.sh --pin 2> /dev/null 9>&- < /dev/null | tr -d '\r' | awk 'NR == 1 { print $1 }') || return 1
+    [[ $pinned =~ ^[0-9]+(\.[0-9]+)+$ ]] || return 1
+    installed=$(shellcheck --version 2> /dev/null 9>&- < /dev/null | tr -d '\r' | awk '$1 == "version:" { print $2; exit }')
+    [[ $installed != "$pinned" ]] || return 1
+    printf '%s %s\n' "${installed:-unknown}" "$pinned"
+}
+
 # run_gates <pr> <mode>: qc-verdict (the main copy, against the trial tree), containers --check, shellcheck,
 # then the suite. The first failure stops the rest (they are recorded as skip).
 run_gates() {
-    local pr=$1 name failed= rc
+    local pr=$1 name failed= rc mm
     for name in "${gate_gates[@]}"; do
         if [[ -n $failed ]]; then
             printf -v "RES_${name//-/_}" skip
@@ -646,11 +677,16 @@ run_gates() {
                     echo "codeo gate: shellcheck is not installed; nothing was reported on PR #$pr" >&2
                     exit "$EX_INFRA"
                 fi
+                if mm=$(gate_shellcheck_mismatch "$trial_wt"); then
+                    echo "codeo gate: shellcheck ${mm% *} is installed but tools/shellcheck.sh pins ${mm#* }; install ${mm#* } on this host; nothing was reported on PR #$pr" >&2
+                    exit "$EX_INFRA"
+                fi
                 gate_exec "$name" "$trial_wt" bash tools/shellcheck.sh || rc=$?
                 ;;
             tests)
                 mac_start
-                gate_exec "$name" "$trial_wt" bash tests/run.sh || rc=$?
+                gate_codeo_strip
+                gate_exec "$name" "$trial_wt" env ${gate_strip[@]+"${gate_strip[@]}"} bash tests/run.sh || rc=$?
                 if ((rc == 0)); then
                     mac_wait
                 else
@@ -1113,7 +1149,7 @@ cmd_watch() {
 
 # gate_when <epoch>: prints a UTC timestamp.
 gate_when() {
-    local TZ=UTC
+    local -x TZ=UTC
     printf '%(%Y-%m-%dT%H:%M:%SZ)T' "$1"
 }
 

@@ -699,13 +699,14 @@ pr_strips_the_environment() {
     repo=$(pr_work_repo)
     rm -f "$dump"
     rc=0
-    (cd "$repo" && CODEO_HOME=/x CLAUDE_CONFIG_DIR=/y GH_TOKEN=secret ANTHROPIC_API_KEY=k AGY_STUB_MODE=ok AGY_STUB_ENV_DUMP=$dump \
+    (cd "$repo" && CODEO_HOME=/x CLAUDE_CONFIG_DIR=/y GH_TOKEN=secret ANTHROPIC_API_KEY=k ANTIGRAVITY_CSRF_TOKEN=c ANTIGRAVITY_OTHER=o SOME_SERVICE_TOKEN=s AGY_STUB_MODE=ok AGY_STUB_ENV_DUMP=$dump \
         bash "$script" run pr > /dev/null 2>&1) || rc=$?
     assert_eq exit 0 "$rc"
     assert_eq dumped yes "$([[ -s $dump ]] && echo yes || echo no)"
     assert_eq no-codeo 0 "$(grep -c '^CODEO_' "$dump" || true)"
     assert_eq no-claude 0 "$(grep -c '^CLAUDE_' "$dump" || true)"
     assert_eq no-anthropic 0 "$(grep -c '^ANTHROPIC_' "$dump" || true)"
+    assert_eq no-antigravity 0 "$(grep -c '^ANTIGRAVITY_' "$dump" || true)"
     assert_eq no-token 0 "$(grep -c 'TOKEN' "$dump" || true)"
 }
 

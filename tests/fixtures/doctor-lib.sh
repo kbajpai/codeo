@@ -3,6 +3,9 @@
 # the config fixtures, sync_origin and run, and the helpers and values more than one part uses. Defines functions and
 # variables and runs no case; sourcing it cds into the scratch repository, so a part starts there, and sets the EXIT trap
 # that removes the scratch directory.
+# A host that sets the gate's Mac must not change the cases; those that need it set it per call.
+unset CODEO_GATE_MAC_HOST
+
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 script="$plugin_root/scripts/doctor.sh"
 work=$(mktemp -d)

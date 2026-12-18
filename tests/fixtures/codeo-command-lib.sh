@@ -12,6 +12,9 @@ repo=$(repo_root)
 script="$repo/.devcontainer/codeo"
 bash_abs=$(command -v bash)
 
+# cm_run forwards these from the caller (a per-call prefix such as CODEO_SBX=true cm_run ...); drop what the host has set.
+unset CODEO_REPO_URL CODEO_RAW_URL CODEO_SBX CODEO_SBX_IMAGE CODEO_CHECKOUT CODEO_CONTEXT CODEO_HOME_CLONE CODEO_HOME_SYNC CODEO_SERVE_HOME CODEO_ROOT CODEO_NO_GH_AUTH
+
 failures=0
 current=""
 

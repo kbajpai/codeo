@@ -474,6 +474,14 @@ t_suite_failure() {
     assert_eq "40 lines in the fence" 40 "$(grep -c '^suite line' <<<"$body")"
 }
 
+t_tests_gate_runs_without_host_codeo_variables() {
+    gate_setup '{"mode":"local","macMode":"off"}'
+    gate_pr 7 "tests/run.sh=$(printf 'env | grep "^CODEO_" | sort > "%s/env.seen"' "$scratch")"
+    out=$(cd "$work" && CODEO_GATE_MAC_HOST=nowhere.invalid CODEO_SBX=true CODEO_TEST_JOBS=3 PATH="$gate_path" bash "$gate_bin" run 7 2>"$scratch/err") && rc=0 || rc=$?
+    assert_eq "rc" 0 "$rc"
+    assert_eq "only the runner's knob survives" "CODEO_TEST_JOBS=3" "$(<"$scratch/env.seen")"
+}
+
 t_a_pr_cannot_replace_the_qc_verdict_script() {
     gate_setup '{"mode":"local"}'
     gate_pr 7 scripts/qc-verdict.sh="exit 0" FAIL_QC_VERDICT=
@@ -1090,6 +1098,28 @@ t_status_reports_a_busy_lock_and_ignores_a_stale_run_file() {
     assert_lacks "not busy" "busy" "$out"
 }
 
+t_gate_when_exports_utc_to_the_formatter() {
+    gate_setup '{"mode":"local"}'
+    local unset_tz ny_tz
+    # shellcheck disable=SC2016  # the snippet is for the inner shell
+    local snippet='
+        source "$1/scripts/gate.sh"
+        printf() { command env | grep "^TZ=" || true; }
+        gate_when 1'
+    unset_tz=$(env -u TZ bash -c "$snippet" _ "$plugin_root")
+    ny_tz=$(TZ=America/New_York bash -c "$snippet" _ "$plugin_root")
+    assert_eq "TZ unset" "TZ=UTC" "$unset_tz"
+    assert_eq "TZ exported to New York" "TZ=UTC" "$ny_tz"
+}
+
+t_status_prints_the_criterions_timestamp_under_a_new_york_zone() {
+    gate_setup '{"mode":"local"}'
+    start_holder
+    TZ=America/New_York gate_run status
+    assert_contains "UTC since" "since 1970-01-01T00:00:01Z" "$out"
+    stop_holder
+}
+
 t_status_when_gh_fails_exit_4() {
     gate_setup '{"mode":"local"}'
     : >"$GH_STATE/list-fail"
@@ -1650,6 +1680,90 @@ t_a_missing_shellcheck_is_infra_exit_4_with_no_comment() {
     assert_clean "no shellcheck"
 }
 
+# A stub shellcheck that reports the version in $SC_VERSION; the fixture's tools/shellcheck.sh --pin prints $GATE_PIN.
+gate_stub_shellcheck() {
+    mkdir -p "$stubs"
+    cat >"$stubs/shellcheck" <<'STUB'
+#!/usr/bin/env bash
+printf 'ShellCheck - shell script analysis tool\nversion: %s\n' "$SC_VERSION"
+STUB
+    chmod +x "$stubs/shellcheck"
+}
+
+t_a_shellcheck_older_than_the_pin_is_infra_exit_4() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    gate_stub_shellcheck
+    SC_VERSION=0.10.0 GATE_PIN=0.11.0 gate_run run 7
+    assert_eq "rc" 4 "$rc"
+    assert_contains "installed version" "0.10.0" "$err"
+    assert_contains "pinned version" "0.11.0" "$err"
+    assert_eq "no gh write" "" "$(gh_writes)"
+    assert_eq "neither shellcheck.sh nor the suite ran" "QC_VERDICT CONTAINERS " "$(gate_log_names)"
+    assert_clean "older shellcheck"
+}
+
+t_a_shellcheck_newer_than_the_pin_is_infra_exit_4() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    gate_stub_shellcheck
+    SC_VERSION=0.12.0 GATE_PIN=0.11.0 gate_run run 7
+    assert_eq "rc" 4 "$rc"
+    assert_contains "installed version" "0.12.0" "$err"
+    assert_contains "pinned version" "0.11.0" "$err"
+    assert_eq "no gh write" "" "$(gh_writes)"
+    assert_eq "neither shellcheck.sh nor the suite ran" "QC_VERDICT CONTAINERS " "$(gate_log_names)"
+    assert_clean "newer shellcheck"
+}
+
+t_a_matching_shellcheck_runs_the_gate() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    gate_stub_shellcheck
+    SC_VERSION=0.11.0 GATE_PIN=0.11.0 gate_run run 7
+    assert_eq "rc" 0 "$rc"
+    assert_contains "shellcheck.sh ran" "SHELLCHECK" "$(gate_log_names)"
+    assert_clean "matching shellcheck"
+}
+
+t_no_pin_means_the_version_is_not_checked() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    gate_stub_shellcheck
+    SC_VERSION=0.1.0 GATE_PIN= gate_run run 7
+    assert_eq "rc" 0 "$rc"
+    assert_contains "shellcheck.sh ran" "SHELLCHECK" "$(gate_log_names)"
+    assert_clean "no pin"
+}
+
+t_a_pin_that_is_not_a_version_means_the_version_is_not_checked() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    gate_stub_shellcheck
+    SC_VERSION=0.10.0 GATE_PIN='ok: 12 files' gate_run run 7
+    assert_eq "rc" 0 "$rc"
+    assert_contains "shellcheck.sh ran" "SHELLCHECK" "$(gate_log_names)"
+    assert_lacks "no mismatch message" "installed" "$err"
+    assert_clean "pin is not a version"
+}
+
+t_a_failing_pin_probe_means_the_version_is_not_checked() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7 "tools/shellcheck.sh=if [ \"\${1:-}\" = --pin ]; then echo 0.11.0; exit 3; fi; echo \"SHELLCHECK \$0 \$PWD\" >>\"\$GATE_LOG\""
+    gate_stub_shellcheck
+    SC_VERSION=0.1.0 GATE_PIN=0.11.0 gate_run run 7
+    assert_eq "rc" 0 "$rc"
+    assert_contains "shellcheck.sh ran" "SHELLCHECK" "$(gate_log_names)"
+    assert_clean "failing pin probe"
+}
+
+t_gate_exec_gives_the_tests_default_sigint() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7 "tests/run.sh=bash -c 'trap \"exit 130\" INT; kill -INT \$\$; sleep 1; exit 0'; echo \$? > $scratch/int.rc"
+    gate_run run 7 --dry-run
+    assert_eq "the test saw its own SIGINT" 130 "$(<"$scratch/int.rc")"
+}
+
 t_a_failure_whose_label_cannot_be_removed_makes_watch_nap() {
     gate_setup '{"mode":"local"}'
     install_watch_sleep 2
@@ -1722,6 +1836,7 @@ cases=(
     t_qc_verdict_failure_stops_the_rest
     t_containers_check_failure
     t_suite_failure
+    t_tests_gate_runs_without_host_codeo_variables
     t_a_pr_cannot_replace_the_qc_verdict_script
     t_dry_run_failure_makes_no_github_write
     t_conflict_now_removes_the_label_and_comments
@@ -1760,6 +1875,8 @@ cases=(
     t_watch_stops_with_exit_0_on_term_after_cleanup
     t_status_prints_settings_lock_and_queue
     t_status_reports_a_busy_lock_and_ignores_a_stale_run_file
+    t_gate_when_exports_utc_to_the_formatter
+    t_status_prints_the_criterions_timestamp_under_a_new_york_zone
     t_status_when_gh_fails_exit_4
     t_review_off_never_calls_review_sh
     t_review_runs_last_with_the_documented_arguments
@@ -1794,6 +1911,13 @@ cases=(
     t_a_shellcheck_exit_2_the_pr_causes_is_an_ordinary_failure
     t_a_missing_shellcheck_is_infra_exit_4_with_no_comment
     t_a_failure_whose_label_cannot_be_removed_makes_watch_nap
+    t_gate_exec_gives_the_tests_default_sigint
+    t_a_shellcheck_older_than_the_pin_is_infra_exit_4
+    t_a_pin_that_is_not_a_version_means_the_version_is_not_checked
+    t_a_shellcheck_newer_than_the_pin_is_infra_exit_4
+    t_a_matching_shellcheck_runs_the_gate
+    t_no_pin_means_the_version_is_not_checked
+    t_a_failing_pin_probe_means_the_version_is_not_checked
     t_tar_is_required_only_when_the_mac_gate_runs
     t_every_line_of_a_multi_line_failure_text_carries_the_prefix
 )

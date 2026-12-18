@@ -639,6 +639,39 @@ doctor_gate_row_ok() {
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
 }
 
+# A project whose tools/shellcheck.sh pins another shellcheck than the installed one fails the row, as gate.sh does.
+doctor_gate_fails_on_a_shellcheck_that_differs_from_the_pin() {
+    mkdir -p "$work/scbin" tools
+    printf '#!/usr/bin/env bash\necho "ShellCheck - shell script analysis tool"\necho "version: 0.10.0"\n' > "$work/scbin/shellcheck"
+    chmod +x "$work/scbin/shellcheck"
+    printf '#!/usr/bin/env bash\n[[ ${1:-} == --pin ]] && echo 0.11.0\n' > tools/shellcheck.sh
+    gate_cfg '{"mode":"local"}'
+    PATH="$work/scbin:$PATH" gate_run
+    rm -rf tools
+    grep -qxF 'fail gate: shellcheck 0.10.0 is installed but tools/shellcheck.sh pins 0.11.0' <<<"$out" || fail "no fail gate row for the pin: $out"
+    [[ $rc -eq 1 ]] || fail "expected exit 1, got $rc: $out"
+}
+
+doctor_gate_ignores_a_pin_that_is_not_a_version() {
+    mkdir -p "$work/scbin" tools
+    printf '#!/usr/bin/env bash\necho "ShellCheck - shell script analysis tool"\necho "version: 0.10.0"\n' > "$work/scbin/shellcheck"
+    chmod +x "$work/scbin/shellcheck"
+    printf '#!/usr/bin/env bash\necho "ok: 12 files"\n' > tools/shellcheck.sh
+    gate_cfg '{"mode":"local"}'
+    PATH="$work/scbin:$PATH" gate_run
+    rm -rf tools
+    grep -q '^ok gate: local; ' <<<"$out" || fail "no ok gate row: $out"
+    ! grep -q 'pins' <<<"$out" || fail "a pin message appeared: $out"
+}
+
+doctor_gate_ignores_the_pin_when_there_is_none() {
+    gate_cfg '{"mode":"local"}'
+    [[ ! -e tools/shellcheck.sh ]] || fail "the scratch project has a tools/shellcheck.sh"
+    run
+    grep -q '^ok gate: local; ' <<<"$out" || fail "no ok gate row: $out"
+    [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
+}
+
 doctor_gate_row_takes_the_host_from_the_environment() {
     gate_cfg '{"mode":"local"}'
     : > "$work/ssh.log"
@@ -824,6 +857,9 @@ cases=(
     doctor_gate_local_skips_the_ruleset_reads
     doctor_gate_row_ok
     doctor_gate_row_takes_the_host_from_the_environment
+    doctor_gate_fails_on_a_shellcheck_that_differs_from_the_pin
+    doctor_gate_ignores_a_pin_that_is_not_a_version
+    doctor_gate_ignores_the_pin_when_there_is_none
     doctor_gate_row_fails_without_flock
     doctor_gate_row_fails_without_a_required_tool
     doctor_gate_row_needs_tar_only_for_a_mac

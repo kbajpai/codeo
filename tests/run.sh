@@ -13,11 +13,18 @@
 # nothing. --shard k/N keeps bin k of a greedy deal of those files into N bins (invalid: exit 2). A
 # missing table, comments, stale names and malformed lines are ignored without a word.
 #
-# CODEO_GOLDEN_DIR is unset first, so the suite stays hermetic: tests/replay.test.sh replays only
-# its synthetic directory here, whatever the caller's environment holds. To replay a project's
-# golden data, run CODEO_GOLDEN_DIR=<dir> bash tests/replay.test.sh directly.
+# Every CODEO_* variable except CODEO_TEST_JOBS and CODEO_TEST_TIMES (this runner's own knobs) is unset
+# first, so the suite stays hermetic whatever the caller's environment holds. CODEO_GOLDEN_DIR is one of
+# them: tests/replay.test.sh replays only its synthetic directory here. To replay a project's golden
+# data, run CODEO_GOLDEN_DIR=<dir> bash tests/replay.test.sh directly.
 set -euo pipefail
-unset CODEO_GOLDEN_DIR
+while IFS= read -r _var; do
+    case "$_var" in
+        CODEO_TEST_JOBS | CODEO_TEST_TIMES) ;;
+        CODEO_*) unset "$_var" ;;
+    esac
+done < <(compgen -e)
+unset _var
 
 dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 patterns=()
