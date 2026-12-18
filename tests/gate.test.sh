@@ -1736,6 +1736,16 @@ t_no_pin_means_the_version_is_not_checked() {
     assert_clean "no pin"
 }
 
+t_a_failing_pin_probe_means_the_version_is_not_checked() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7 "tools/shellcheck.sh=if [ \"\${1:-}\" = --pin ]; then echo 0.11.0; exit 3; fi; echo \"SHELLCHECK \$0 \$PWD\" >>\"\$GATE_LOG\""
+    gate_stub_shellcheck
+    SC_VERSION=0.1.0 GATE_PIN=0.11.0 gate_run run 7
+    assert_eq "rc" 0 "$rc"
+    assert_contains "shellcheck.sh ran" "SHELLCHECK" "$(gate_log_names)"
+    assert_clean "failing pin probe"
+}
+
 t_gate_exec_gives_the_tests_default_sigint() {
     gate_setup '{"mode":"local"}'
     gate_pr 7 "tests/run.sh=bash -c 'trap \"exit 130\" INT; kill -INT \$\$; sleep 1; exit 0'; echo \$? > $scratch/int.rc"
@@ -1895,6 +1905,7 @@ cases=(
     t_a_shellcheck_newer_than_the_pin_is_infra_exit_4
     t_a_matching_shellcheck_runs_the_gate
     t_no_pin_means_the_version_is_not_checked
+    t_a_failing_pin_probe_means_the_version_is_not_checked
     t_tar_is_required_only_when_the_mac_gate_runs
     t_every_line_of_a_multi_line_failure_text_carries_the_prefix
 )

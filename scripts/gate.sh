@@ -643,11 +643,13 @@ mac_verdict() {
 # pins, prints "<installed> <pinned>" and returns 0; returns 1 and prints nothing when they agree, when the script is
 # missing or when it prints no pin.
 gate_shellcheck_mismatch() {
-    local tree=$1 installed pinned
+    local tree=$1 installed pinned tmo
     [[ -f $tree/tools/shellcheck.sh ]] || return 1
-    pinned=$(cd "$tree" && bash tools/shellcheck.sh --pin 2> /dev/null) || return 1
+    tmo=$(codeo_timeout_bin)
+    # PR-supplied code: like every gate child, no lock fd, no stdin, and a time bound where one exists
+    pinned=$(cd "$tree" && ${tmo:+"$tmo" 10} bash tools/shellcheck.sh --pin 2> /dev/null 9>&- < /dev/null | tr -d '\r' | awk 'NR == 1 { print $1 }') || return 1
     [[ -n $pinned ]] || return 1
-    installed=$(shellcheck --version 2> /dev/null | sed -n 's/^version: *//p')
+    installed=$(shellcheck --version 2> /dev/null 9>&- < /dev/null | tr -d '\r' | awk '$1 == "version:" { print $2; exit }')
     [[ $installed != "$pinned" ]] || return 1
     printf '%s %s\n' "${installed:-unknown}" "$pinned"
 }
