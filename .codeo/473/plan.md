@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1, Q1-Q7 answered, the plan approved and saved to `docs/plans/2026-12-18-gate-real-hardware-defects-473.md` (unstaged). The overlap check printed six more paths (Q8-Q13); the hand-off waits for them. Earlier: the code for all four defects is read and two of the three intake questions are settled by evidence (see Notes). Nothing is drafted yet: Q1-Q3 decide what the plan's tasks are, Q4 is needed to write the hardware task's command, and Q5-Q7 are overlaps with #421, #433 and #403. The draft follows once Q1-Q7 are answered.
+Round 1, Q1-Q7 answered, the plan approved and saved to `docs/plans/2026-12-18-gate-real-hardware-defects-473.md` (unstaged). Q8-Q13 are answered too; nothing is open. Earlier: the code for all four defects is read and two of the three intake questions are settled by evidence (see Notes). Nothing is drafted yet: Q1-Q3 decide what the plan's tasks are, Q4 is needed to write the hardware task's command, and Q5-Q7 are overlaps with #421, #433 and #403. The draft follows once Q1-Q7 are answered.
 
 ## Questions
 
@@ -94,6 +94,7 @@ Proceed and coordinate.
 **Options:** proceed and coordinate (recommended, as Q7) · sequence after #403 · re-scope.
 
 **Answer:**
+Proceed and coordinate.
 
 ### Q9 — Overlap with #421 on `glob:tests/doctor.test.sh`
 
@@ -101,6 +102,7 @@ Proceed and coordinate.
 **Options:** proceed and coordinate (recommended, as Q5) · sequence after #421 · re-scope.
 
 **Answer:**
+Proceed and coordinate.
 
 ### Q10 — Overlap with #433 on `glob:docs/review-engine.md`
 
@@ -108,6 +110,7 @@ Proceed and coordinate.
 **Options:** proceed and coordinate (recommended, as Q6) · sequence after #433 · re-scope.
 
 **Answer:**
+Proceed and coordinate.
 
 ### Q11 — Overlap with #433 on `glob:docs/troubleshooting.md`
 
@@ -115,6 +118,7 @@ Proceed and coordinate.
 **Options:** proceed and coordinate (recommended, as Q6) · sequence after #433 · re-scope.
 
 **Answer:**
+Proceed and coordinate.
 
 ### Q12 — Overlap with #433 on `glob:scripts/review.sh`
 
@@ -122,6 +126,7 @@ Proceed and coordinate.
 **Options:** proceed and coordinate (recommended, as Q6) · sequence after #433 · re-scope.
 
 **Answer:**
+Proceed and coordinate.
 
 ### Q13 — Overlap with #433 on `glob:tests/review-docs.test.sh`
 
@@ -129,6 +134,7 @@ Proceed and coordinate.
 **Options:** proceed and coordinate (recommended, as Q6) · sequence after #433 · re-scope.
 
 **Answer:**
+Proceed and coordinate.
 
 ## Notes
 
@@ -143,7 +149,7 @@ Proceed and coordinate.
 files:      scripts/gate.sh, scripts/review.sh, scripts/doctor.sh, tests/run.sh, tests/run.test.sh, tests/gate.test.sh, tests/fixtures/gate-lib.sh, tests/fixtures/codeo-command-lib.sh, tests/doctor.test.sh, tests/review-pr.test.sh, tests/review-docs.test.sh, docs/gate.md, docs/review-engine.md, docs/troubleshooting.md, docs/plans/2026-12-18-gate-real-hardware-defects-473.md, changelog.d/473.md
 wiki:       none
 exclusive:  none
-sequenced:  beside #421 — tests/doctor.test.sh, its gate cases move to tests/doctor-3.test.sh if it merges first (Q5); beside #433 — scripts/review.sh, docs/review-engine.md, docs/troubleshooting.md, tests/review-docs.test.sh, disjoint functions and paragraphs (Q6); beside #403 — tests/fixtures/codeo-command-lib.sh, docs/troubleshooting.md, main merged in first (Q7)
+sequenced:  beside #421 — tests/doctor.test.sh, its gate cases move to tests/doctor-3.test.sh if it merges first (Q5, Q9); beside #433 — scripts/review.sh, docs/review-engine.md, docs/troubleshooting.md, tests/review-docs.test.sh, disjoint functions and paragraphs (Q6, Q10-Q13); beside #403 — tests/fixtures/codeo-command-lib.sh, docs/troubleshooting.md, main merged in first (Q7, Q8)
 ```
 
 ## Outcome
