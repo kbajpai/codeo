@@ -97,6 +97,25 @@ go with your picks
 
 **Deviations from the plan:** none in the code or docs. Task 10's report went in its hand-back message, not a file.
 
+### Round 5
+
+2026-12-18
+(after plan.md round 4)
+
+**Base sync (step 2a):** `sync-main.sh` reported `the branch already contains origin/main` (#421 was merged in round 4). `overlap.sh 433` printed nothing.
+
+**Built (plan Tasks 13-16):** Task 13 (`10c46af`): failing rows in `tests/review.test.sh` (`escaped-inner-quote`, `escaped-inner-quote-json`, `escaped-inner-backslash` (a guard), `tab-separator`, `arrow-separator`, `double-equals`, `colon-equals`, `escaped-sq-first`) and `tests/track.test.sh` (`escaped-inner-quote`, `arrow-separator`, `escaped-sq-first`). Task 14 (`3c6e1e8`): the nine rule lines of the plan's "Rule text (replaces round 3's nine lines)" in `templates/containers/.devcontainer/codeo-track.sh`, `.devcontainer/codeo-track.sh` and `scripts/review.sh`, byte-identical, with the comment updated and the `# Copied byte for byte …` pointer kept; `templates/containers.manifest` differs from `main` only in the `codeo-track.sh` line. Task 15 (`9109449`, `1216a49`): `docs/review-engine.md` (any whitespace or tabs around `=` or `:`, `==` and `=>` included; a single-quoted value may open with an escaped quote; the separator after an unquoted value is lost; text escaped more than once is not covered) and the `'=>'` assert in `tests/review-docs.test.sh`; `changelog.d/433.md` and `docs/troubleshooting.md` unchanged. Task 16: verification only.
+
+**Deviations from the plan (all recorded, none silent):**
+1. `tab-separator-kept` expects a space, not a tab: the exit-14 line flattens non-printable characters to a space after redaction (`scripts/review.sh` line 440), so the plan's expected line was wrong; the redaction check (`LEAK40` gone) is unchanged. Corrected in commit `3c6e1e8`.
+2. The whole-round review found a regression the plan's rule text introduced: a secret whose first character is `>` after a separator (`password=>>abc`, `secret=>>>xyz&a=1`) was no longer redacted, because the unquoted rule excluded `>` as the value's first character. Dropping `>` from that class made `"password" => "LEAK43"` redact the `>` as a one-character value, so line 8's value class is `(\\[^"']|>[^ "'&]|[^[:space:]"'&=:>\\])` instead of the plan's `(\\[^"']|[^[:space:]"'&=:>\\])`: a leading `>` is the value's first character only when another non-space character follows it. Row `gt-first-value` (`password=>>LEAK58` → `password=><redacted>`) in both test files. Commit `c71716a`. **The plan's rule block no longer matches the code on this one line**; QC and the engineer should read line 8 of `redact_credentials`, not the plan, for it.
+3. The stamp is 21, not 19: the implementer stamped twice while correcting line 8. `containers.sh --check` exits 0; the number is a counter.
+4. Task 15 reworded one sentence after the review (whitespace alone is not a separator) in `1216a49`.
+
+**Reviews (sonnet):** Task 13 clean; Task 14 clean; Task 15 covered by the whole-round review, which found the `>` leak (Important, fixed) and the wording (Minor, fixed); the scoped re-review of the fix found no regression. **Known limits left (non-blocking, not in this plan):** `password=>>'abc'` and `password=>>"q"` (an extra `>` before a quoted value) leave the quoted value unredacted, as in round 3; `password: >= 5 chars` and `password=>>` now redact an innocuous tail (over-redaction, the safe side); text escaped more than once (F14, documented); the short JSON `access_token` (F15, outside this diff).
+
+**Build result:** the `shell` suite's `build` is `true` and exits 0. `shellcheck -S warning` on the six scripts and tests exits 0; `bash scripts/containers.sh --check` exits 0; the full `bash tests/run.sh` leaves only `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed` (exit 127, want 15; fails the same on the merge base, recorded in Notes). These are this skill's own proof of done; grading is `/codeo:qc`'s.
+
 ## Log
 
 - 2026-12-17 — implemented: docs/plans/2026-12-17-redact-generic-credential-forms-433.md, 4 tasks · cost: codeo 1.3.0 · 46m · sonnet-5-5 446k in + 10.5M cached / 56k out · time: model 43m13s · tools 2m17s · network 0m02s · engineer 0m00s · idle 0m00s · wall 45m32s · on linux-x86_64
@@ -104,3 +123,4 @@ go with your picks
 - 2026-12-18 — Q1 raised (overlap with #473); main merged, manifest conflict resolved · cost: codeo 1.3.0 · 1m · sonnet-5-5 47k in + 936k cached / 3k out · time: model 0m25s · tools 0m07s · network 0m11s · engineer 0m00s · idle 0m00s · wall 0m43s · on linux-x86_64
 - 2026-12-18 — implemented (round 3): merged main, resolved the manifest conflict · cost: codeo 1.3.0 · 1m · sonnet-5-5 49k in + 1.4M cached / 5k out · time: model 0m41s · tools 0m07s · network 0m22s · engineer 0m23s · idle 0m00s · wall 1m33s · on linux-x86_64
 - 2026-12-18 — implemented (round 4): docs/plans/2026-12-17-redact-generic-credential-forms-433.md, tasks 9-12 · cost: codeo 1.3.0 · 23m · sonnet-5-5 508k in + 11.2M cached / 45k out · time: model 11m02s · tools 12m18s · network 0m05s · engineer 0m00s · idle 0m00s · wall 23m25s · on linux-x86_64
+- 2026-12-18 — implemented (round 5): docs/plans/2026-12-17-redact-generic-credential-forms-433.md, tasks 13-16 · cost: codeo 1.3.0 · 26m · sonnet-5-5 379k in + 13.8M cached / 59k out · time: model 15m02s · tools 10m57s · network 0m05s · engineer 0m00s · idle 0m00s · wall 26m04s · on linux-x86_64
