@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3 has started: `main` is merged in (the `templates/containers.manifest` conflict with #403 is resolved: `main`'s lines kept, this branch's `codeo-track.sh` line restamped at 17, `containers.sh --check` exits 0) and pushed. Q1 (overlap with #473) is open; nothing else is built this round.
+Round 3 is done: `main` is merged in and the manifest conflict resolved; Q1 is answered (proceed and coordinate). Nothing is open; the next step is `/codeo:qc`.
 
 ## Questions
 
@@ -21,9 +21,11 @@ Round 3 has started: `main` is merged in (the `templates/containers.manifest` co
 **Options:** proceed and coordinate (recommended, as #473 chose) · sequence after #473 · re-scope.
 
 **Answer:**
+go with your picks
 
 ## Notes
 
+- 2026-12-18 — Q1 was answered by the engineer in the session chat as `go with your picks`, which takes the recommended option, *proceed and coordinate*; the skill transcribed it under **Answer:**.
 - 2026-12-17 — later work, no issue yet: `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed` in `tests/review.test.sh` fails with exit 127 (want 15) in this container; it fails the same way on the base commit `823a06a`, so it is not from this change. File it with `/codeo:issue`.
 - 2026-12-17 — deferred minors from the reviews, left as they are: the tracking-comment entry in `docs/troubleshooting.md` lists the redacted forms as if complete (it opens with "the same rules as the exit-14 log"); the changelog bullet names only some keywords; no test asserts the known-limits sentence; a value that holds `,` or `;` stops there and the docs name only the space case; a keyword that is not the end of a name (`password_hash=`, `passwords=`) is not redacted.
 - 2026-12-18 — round 2 whole-round review found three redaction gaps beyond the approved rules, left as they are (the plan fixed the rules; a change is a plan round): (1) medium — an unquoted value that starts with an escaped quote, e.g. `{"cmd":"export PASSWORD=\"abc def\""}`, redacts only the backslash and leaks `abc def`; (2) low — a value quoted differently from its key (`"password":'abc def'`) leaks; (3) low — an escaped quote inside a plain-quoted value (`"password": "pa\"ss word"`) leaks the text after it. None is tested. For `/codeo:qc` to grade and the engineer to route; the docs say "to the closing quote" without these limits.
@@ -63,8 +65,24 @@ Round 3 has started: `main` is merged in (the `templates/containers.manifest` co
 
 **Rulings made:** none needed at pre-flight; add the `sq-unclosed` row (cost if wrong: none, test-only); leave the three whole-round gaps in Notes rather than widen the approved rules (cost if wrong: a leak in the three shapes until a plan round adds them).
 
+### Round 3
+
+2026-12-18
+(send-back from qc.md round 2)
+
+**Base sync (step 2a):** `sync-main.sh` merged `origin/main` with one conflict, `templates/containers.manifest`. `main`'s `b9dffa6` (#403) restamped `.devcontainer/codeo` (131 → 132), `codeo-container.sh` (45 → 47) and `codeo.1` (57 → 58) and added a `home-sync.sh` line; this branch changed the `.devcontainer/codeo-track.sh` line. **Resolved** by taking `main`'s file and running `bash scripts/containers.sh --stamp` and `--force`: the manifest now differs from `main` only in the `codeo-track.sh` line (`17 9902b14c…`, template stamp 17, unchanged by the merge). `containers.sh --check` exits 0. Merge commit `7a5dda5`.
+
+**Also changed on main (re-checked against this branch):** #403's files (`.devcontainer/codeo*`, `home-sync.sh`, `docs/home-checkout.md`, `docs/troubleshooting.md`, the overlays, `tests/cmd-mode.test.sh`, `tests/containers.test.sh`, `tests/fixtures/codeo-command-lib.sh`, new home-sync tests). Only `docs/troubleshooting.md` is shared with this branch; git merged it without conflict and the two entries are disjoint. No code change was needed beyond the manifest.
+
+**Overlap:** #473 shares `scripts/review.sh`, `docs/review-engine.md`, `docs/troubleshooting.md`, `tests/review-docs.test.sh`; Q1 answered *proceed and coordinate*.
+
+**Build result:** the `shell` suite's `build` is `true` and exits 0. Suites, criteria and the round-1 findings are `/codeo:qc`'s to re-grade on the merged tree.
+
+**Deviations from the plan:** none. The three round-2 gaps recorded in Notes stand.
+
 ## Log
 
 - 2026-12-17 — implemented: docs/plans/2026-12-17-redact-generic-credential-forms-433.md, 4 tasks · cost: codeo 1.3.0 · 46m · sonnet-5-5 446k in + 10.5M cached / 56k out · time: model 43m13s · tools 2m17s · network 0m02s · engineer 0m00s · idle 0m00s · wall 45m32s · on linux-x86_64
 - 2026-12-18 — implemented (round 2): docs/plans/2026-12-17-redact-generic-credential-forms-433.md, tasks 5-8 · cost: codeo 1.3.0 · 53m · sonnet-5-5 565k in + 10.8M cached / 49k out · time: model 52m54s · tools 0m20s · network 0m04s · engineer 0m00s · idle 0m00s · wall 53m18s · on linux-x86_64
 - 2026-12-18 — Q1 raised (overlap with #473); main merged, manifest conflict resolved · cost: codeo 1.3.0 · 1m · sonnet-5-5 47k in + 936k cached / 3k out · time: model 0m25s · tools 0m07s · network 0m11s · engineer 0m00s · idle 0m00s · wall 0m43s · on linux-x86_64
+- 2026-12-18 — implemented (round 3): merged main, resolved the manifest conflict · cost: codeo 1.3.0 · 1m · sonnet-5-5 49k in + 1.4M cached / 5k out · time: model 0m41s · tools 0m07s · network 0m22s · engineer 0m23s · idle 0m00s · wall 1m33s · on linux-x86_64
