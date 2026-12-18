@@ -1,5 +1,5 @@
 {
   "name": "codeo",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "An agent-workflow plugin: the full pipeline (issue, init, plan, implement, qc and close, plus triage), with dossiers, locks and overlays."
 }

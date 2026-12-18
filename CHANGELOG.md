@@ -1,5 +1,32 @@
 # Changelog
 
+## v1.4.0 — 2026-12-18
+
+Config schema: 1 (unchanged)
+Shared state: none
+Safe to bump mid-workflow: yes — entering the home checkout may now fast-forward it; yes, with a step: run `bash <plugin>/scripts/containers.sh --force` in each project, then `codeo update` on every host
+
+- Entering the home checkout fast-forwards its base branch to `origin` when the checkout is clean and strictly behind: `codeo home`, `codeo shell home`, `codeo open home` and the new `bash codeo-container.sh sync home` do it in the home container, `codeo go` and `codeo done` do it once on stderr, and each home skill's overlay runs `.devcontainer/scripts/home-sync.sh` after its role check. It never stashes, resets, rebases, merges a non-fast-forward, checks out or deletes anything; a dirty, ahead, diverged or off-base checkout, an origin that does not answer and a host with neither `timeout` nor `gtimeout` each print one `home: not synced: <reason>` line instead, and a fast-forward that moves the plugin pin refreshes the plugin in the container and says to restart any open Claude session (#403)
+- `CODEO_HOME_SYNC=off` skips the sync and `CODEO_HOME_SYNC_TIMEOUT=<seconds>` bounds its fetch (default 10); `codeo-container.sh` forwards both, when set, into the container commands it runs (#403)
+- A project that already has its overlays adds the sync by hand: copy the sentence that follows the role check from `templates/containers/.codeo/overlays/<skill>.md` into `.codeo/overlays/<skill>.md` for `init`, `triage`, `cleanup` and `issue` (and `wiki`, when the project has written its own); a home clone older than this change prints one notice until `git pull` is run in it once (#403)
+- The doctor and intake-lease tests are split into several files that share a library, so `bash tests/run.sh` finishes sooner; no change for users of codeo.
+- The credential redaction shared by `review.sh` (its exit-14 diagnostic log and detail) and `codeo-track.sh` (the tracking comment's cause) also redacts the value after `api_key`, `api-key`, `apikey`, `password`, `passwd`, `secret`, `secret_key` and `secret_access_key` (whatever quotes the name has and whichever quote the value opens with, unquoted values too, in plain text and in one level of JSON escaping), `Cookie` and `Set-Cookie` lines, and the `code`, `access_token`, `refresh_token`, `id_token` and `key` parameters of a URL query or fragment (#433)
+- `review.sh` redacts the Google OAuth sign-in URL ahead of the shared rules, so a `key` or `code` parameter in it cannot expose the rest of the query (#433)
+- `usage.sh` and `clock.sh snap` stop with one `<script>.sh: --since is not an ISO-8601 time: <value>` line instead of a bare `jq` error, and `usage.sh` reads an agy record whose `ts` has a `+HH:MM` offset (#451).
+- `cache.sh` never records `input-includes-cache: yes`, and `cached-sample.json` holds no local path or conversation id (#451).
+- The cost-line documentation names the agy rows (#451).
+- `install.sh` refuses to replace a `~/.local/bin/codeo` that is not codeo's own command (another project's launcher, a fork's, or any other file or link at that path): it exits 1 before the release is looked up, so nothing is fetched or written. The new flag `--replace-command` replaces it anyway; it has no effect when there is no launcher or codeo's own is there, and cannot be used with `--plugin-only` (#452).
+- `install.sh` prints the shell set-up hint only when it writes the man page or a completion for the first time (a first-time helper script alone does not print it), so a run that changes nothing stays quiet (#452).
+- `install.sh` puts the `codeo` command in place last and undoes a placement whose move fails, so a failed run no longer leaves a new command beside old helpers, and says which files are new if the undo fails too (#452).
+- `install.sh` names `--plugin-only` in the refusals it fixes, gives `--cli-only` advice only where it can work, and refuses a plain run of a release before v1.0.12 up front, before anything is fetched, because those releases publish no `codeo-host.sh`, and names the route, `--plugin-only --version <tag>` (#452).
+- `install.sh --scope project` without `claude` on the path is refused (exit 1, nothing installed), and `--help` no longer says a run names every missing tool up front (#452).
+- `docs/installing.md`, `docs/updating.md`, `docs/setting-up.md`, `.devcontainer/README.md` and `README.md` describe the launcher guard, and their host-command transcripts name release v1.3.0 (#452).
+- `codeo gate` prints its timestamps in UTC whatever the host's time zone, including when `TZ` is unset (#473).
+- The tests `codeo gate` launches start with `SIGINT` and `SIGQUIT` at their default (the background job it starts no longer ignores them), so a test that traps `INT` no longer exits 130; a gatekeeper that was itself started with `SIGINT` ignored cannot undo that (#473).
+- The `tests/run.sh` gate and the runner itself drop the host's `CODEO_*` variables (except `CODEO_TEST_JOBS` and `CODEO_TEST_TIMES`), and the two test fixtures stop reading them (#473).
+- The headless `agy` review no longer inherits `ANTIGRAVITY_*` or any variable whose name contains `TOKEN` (#473).
+- A `shellcheck` that differs from `tools/shellcheck.sh --pin` is infrastructure for `codeo gate` (exit 4, label kept, no comment), and the `gate` row of `/codeo:doctor` fails on it (#473).
+
 ## v1.3.0 — 2026-12-17
 
 Config schema: 1 (adds the optional gate.* and clock.* keys; a config without them is unchanged)
