@@ -1934,6 +1934,8 @@ run_unusable_output_redacts_every_credential_form() {
     [[ "$err" == "${prefix}password: \"<redacted>\"" ]] || assert_eq tab-separator-kept "the tab is flattened to a space by the log line, quotes kept" "$err"
     row arrow-separator '"password" => "LEAK43"' LEAK43
     [[ "$err" == "${prefix}"'"password" => "<redacted>"' ]] || assert_eq arrow-separator-kept "arrow and quotes kept" "$err"
+    row gt-first-value 'password=>>LEAK58' LEAK58
+    [[ "$err" == "${prefix}"'password=><redacted>' ]] || assert_eq gt-first-value-kept "one arrow kept" "$err"
     row double-equals "password=='LEAK35'" LEAK35
     [[ "$err" == "${prefix}password=='<redacted>'" ]] || assert_eq double-equals-kept "both equals signs and quotes kept" "$err"
     row colon-equals 'password: =LEAK36' LEAK36

@@ -871,6 +871,7 @@ redact_row escaped-after-eq 'gh: password=\"abc\" next' 'password=\"<redacted>\"
 redact_row dq-inner-escape 'gh: "password":"a\"bcd" "x":1' '"password":"<redacted>" "x":1' bcd
 redact_row escaped-inner-quote 'gh: {\"password\":\"a\\\"b LEAK56\"}' '{\"password\":\"<redacted>\"}' LEAK56
 redact_row arrow-separator 'gh: "password" => "LEAK43"' '"password" => "<redacted>"' LEAK43
+redact_row gt-first-value 'gh: password=>>LEAK58' 'password=><redacted>' LEAK58
 redact_row escaped-sq-first 'gh: PASSWORD=\'"'"'abc def\'"'"'' 'PASSWORD=\'"'"'<redacted>'"'"'' def
 redact_row url-fragment 'gh: https://x/cb#access_token=AbCdEf&token_type=Bearer' 'https://x/cb#access_token=<redacted>&token_type=Bearer' AbCdEf
 redact_row password-prose 'gh: enter your password' 'enter your password' '<redacted>'
