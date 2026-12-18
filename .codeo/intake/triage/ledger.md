@@ -1099,3 +1099,10 @@
 | `issue:478` | #421 case-guard and stale-comment leftovers, Backlog | backlog | 2026-12-18 |
 | `scan:473` | every item decided | scanned | 2026-12-18 |
 | `issue:483` | Release v1.4.0 and enable local codeo gate with Mac Studio testing, Backlog, priority: high | ready | 2026-12-18 |
+| `qc:483:F7` | CONTRIBUTING.md does not say macOS host checkouts fail doctor's `gate` row | filed #487 | 2026-12-18 |
+| `qc:483:F8` | docs/gate.md "four things have not been run" goes stale after Part 2 | filed #487 | 2026-12-18 |
+| `implement:483:doc-promises` | five documentation promises (installer lines, overlay pointer, usage.sh line, clock.sh comment, release-checklist step 5) | filed #487 | 2026-12-18 |
+| `implement:483:minor-parked` | clock.md `±HHMM` and CONTRIBUTING `macMode off` ssh probe | filed #487 | 2026-12-18 |
+| `issue:482` | #473 test-fixture, docs and test-hygiene leftovers, Backlog, priority: low | backlog — let #476 land first (overlaps docs/gate.md and doctor tests) | 2026-12-18 |
+| `branch:release/v1.4.0` | Still on origin after PR #485 merged | dismissed — engineer deletes merged release branches by hand | 2026-12-18 |
+| `scan:483` | every item decided | scanned | 2026-12-18 |
