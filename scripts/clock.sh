@@ -585,6 +585,7 @@ since=
 if [[ -n ${3:-} ]]; then
     [[ $3 == --since ]] || die "unknown argument: $3"
     since=${4:?--since needs a timestamp}
+    jq -n -L "$plugin_lib" --arg s "$since" 'include "epoch"; $s | epoch' >/dev/null 2>&1 || die "--since is not an ISO-8601 time: $since"
 fi
 
 sid=${CLAUDE_CODE_SESSION_ID:-}
