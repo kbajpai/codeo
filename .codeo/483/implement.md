@@ -43,7 +43,7 @@ None.
 - Task 2's expected `gate.sh settings` output in the plan is `key=value` lines without a `codeo gate:` prefix, as the code prints them.
 
 ### Round 2 — 2026-12-18
-(after plan.md round 2, which answers qc.md round 1)
+(after plan.md round 2)
 
 `docs/plans/2026-12-18-release-v1-4-0-local-gate-483-round-2.md`, Tasks 1-4, built, reviewed and pushed; the build command (`true`) exits 0.
 
