@@ -20,7 +20,7 @@
 | [The queue](#the-queue) | Order, head-of-line blocking |
 | [Running it under systemd](#running-it-under-systemd) | A `.service` and a `.timer` for `codeo gate next` |
 | [Turning off the GitHub workflows](#turning-off-the-github-workflows) | Not done by the gate |
-| [First run](#first-run) | What has not been tried on real hardware |
+| [First run](#first-run) | What has been run on real hardware, and what has not |
 
 ## What it is and why
 
@@ -58,7 +58,7 @@ The gatekeeper is a Linux machine with:
 - `shellcheck` (a missing one is infrastructure, exit 4, and so is one whose version differs from the one `tools/shellcheck.sh --pin` prints in the trial tree, newer or older: exit 4, the label is kept, no comment, and `/codeo:doctor` reports it on its `gate` row; a tree without `tools/shellcheck.sh`, or one that prints no pin, is not checked; the gate never installs or upgrades it; the gatekeeper checks for it itself, so a `tools/shellcheck.sh` that exits 2 in the trial tree, for example over a tracked script shellcheck cannot open, is a failure of the pull request),
 - `tar` and `ssh`, only when `gate.macMode` is not `off` (the gate refuses to run with exit 2 without `tar`), and `timeout` or `gtimeout`, optional there; `/codeo:doctor` probes the same tools and `setsid --wait true`.
 
-The Mac, only if you use one, needs `git`, bash 4.3 or later (Homebrew: `brew install bash`) and an SSH key the gatekeeper can log in with. It holds no GitHub credential and keeps no state.
+The Mac, only if you use one, needs `git`, `jq`, bash 4.3 or later (Homebrew: `brew install bash`) and an SSH key the gatekeeper can log in with. It holds no GitHub credential and keeps no state.
 
 ## Setting it up
 
@@ -117,6 +117,16 @@ With a `gate.macHost`, the gatekeeper sends the Mac one tar stream over `ssh`: a
 
 Only three outcomes are infrastructure, which retries the pull request (exit 4 under `required`): `ssh` exit 255 (unreachable), a remote exit 3 (no bash 4.3, no git, a bad bundle) and a `timeout` exit 124. Any other `mac-check` exit, 127, 137 and 143 included, is a failure of the pull request; so is a `mac-check` that itself exits 3, 124 or 255, which `gate-mac.sh` reports as 1 so that a pull request's script cannot pose as an outage. Under `advisory` a Mac failure or an unreachable Mac is noted and the merge proceeds. The Mac job stops when the run ends for any reason. The tar stream is preceded by its byte count and the `ssh` input stays open until the run is over, so a Mac that sees that input close knows the gatekeeper is gone (the gate was interrupted or cancelled the run after a Linux failure, or the `timeout` killed `ssh`): it ends the job's whole process group and removes its temporary directory. A connection that drops without ever closing is noticed only when the Mac's `sshd` does, by its own keepalive.
 
+### Setting up the Mac
+
+- Install Homebrew bash 4.3 or later (`brew install bash`) in `/opt/homebrew/bin` or `/usr/local/bin`, which `gate-mac.sh` puts first on `PATH`; the stock `/bin/bash` 3.2 is not enough. Install `git` and `jq` too: `tests/mac-check.sh` runs `jq --version`, and the suites it runs use `jq`.
+- Turn on Remote Login on the Mac (System Settings, General, Sharing); without it `ssh` is refused whatever `~/.ssh/authorized_keys` holds.
+- Add the gatekeeper's public key to the Mac's `~/.ssh/authorized_keys`.
+- Check that `ssh -o BatchMode=yes <host> true` answers from the gatekeeper without a prompt.
+- Set the host with `gate.macHost` in `.codeo/config.json` (or `CODEO_GATE_MAC_HOST`); `/codeo:doctor`'s `gate` row probes it with the same `ssh` check.
+
+What runs there is `tests/mac-check.sh`. With `gate.macMode` `advisory`, a Mac pass prints nothing; a Mac failure or an unreachable Mac prints one line on stderr, `codeo gate: mac (advisory): <kind> (exit <rc>); not blocking`, and the merge is not stopped, so read the output and not only the exit status.
+
 ## The agy review
 
 `gate.prReview` set to `advisory` or `required` runs `review.sh run pr` on the trial tree, with your `review.agy.*` settings (see [What runs from where](#what-runs-from-where)). Setting either value is your standing consent to send that tree to Google. `--dry-run` still runs the review. Under `advisory` a finding is noted and never blocks. Under `required` only a validated blocking finding fails the pull request (exit 1); any other `review.sh` failure is infrastructure (exit 4, the label is kept).
@@ -162,4 +172,4 @@ The gate does not edit or remove `.github/workflows/`. If the local queue replac
 
 ## First run
 
-The Mac path has not been run on a real Mac. Start with `codeo gate run <PR#> --dry-run`, then `--no-merge`, before letting `watch` merge. Run the dry-run with `TZ` unset, and check that the host's `shellcheck --version` equals what `tools/shellcheck.sh --pin` prints: any other version stops the run with exit 4.
+The first dry-run on a Linux gatekeeper and a real Mac, with the Mac host set in `CODEO_GATE_MAC_HOST`, exited 0. Four things have not been run: a pull request that merges through the gate, `codeo gate run <PR#> --no-merge` and its proof comment, `codeo gate watch`, and the Mac host read from `gate.macHost` in `.codeo/config.json` instead of the environment. Start with `codeo gate run <PR#> --dry-run`, then `--no-merge`, before letting `watch` merge. Run the dry-run with `TZ` unset, and check that the host's `shellcheck --version` equals what `tools/shellcheck.sh --pin` prints: any other version stops the run with exit 4.

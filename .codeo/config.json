@@ -55,5 +55,12 @@
   },
   "wiki": {
     "publish": true
+  },
+  "gate": {
+    "mode": "local",
+    "macHost": "studio.lan",
+    "macMode": "advisory",
+    "prReview": "off",
+    "queueLabel": "ready-to-merge"
   }
 }
