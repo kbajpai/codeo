@@ -1713,6 +1713,12 @@ t_updating_describes_the_guard_and_the_version_floor() {
     ! grep -qF 'replaces it with codeo' "$f" || fail "docs/updating.md still says a plain run replaces the project's command"
 }
 
+t_updating_says_when_the_setup_line_prints() {
+    local f=$repo/docs/updating.md
+    ! grep -qF 'printed after the man page or a completion is written' "$f" || fail "docs/updating.md still says the set-up line follows every man page or completion write"
+    grep -qF 'printed when the man page or a completion is written for the first time' "$f" || fail "docs/updating.md does not say the set-up line is for a first-time man page or completion"
+}
+
 t_installing_documents_the_modes() {
     local w f=$repo/docs/installing.md
     for w in '--cli-only' '--plugin-only' 'SHA256SUMS' 'CODEO_HOME'; do
@@ -1858,7 +1864,8 @@ scenario_lines() {
         cli-old-release) in_mode=''; in_release v1.3.0 --omit .devcontainer/codeo-serve.sh --no-sums; in_run --cli-only ;;
         cli-foreign-launcher) in_mode=''; in_release v1.3.0; seed_launcher acme acme/widgets; in_run ;;
         cli-scope-project-noclaude) in_mode=''; in_release v1.3.0; in_hide claude; in_run --scope project ;;
-        cli-old-release-refused) in_mode=''; in_release v1.3.0 --omit .devcontainer/codeo-host.sh; in_run --version v1.3.0 ;;
+        cli-old-release-refused) in_mode=''; in_release v1.0.11; in_run --version v1.0.11 ;;
+        cli-required-file-missing) in_mode=''; in_release v1.3.0 --omit .devcontainer/codeo-host.sh; in_run --version v1.3.0 ;;
         *) fail "unknown scenario $n" ;;
     esac
     { printf '%s\n' "$in_out"; printf '%s\n' "$in_err"; } | grep -E '^install: ' | sed "s#$in_dir/home#/home/you#g" || true
@@ -1882,7 +1889,7 @@ t_readme_install_blocks_match_the_script() {
         # the host command transcript of a plain run on a host without claude
         cli-noclaude)
     local -a fail_names=(replace-add-fails replace-add-fails-with-drops project-replace-user-install-fails project-replace-project-install-fails)
-    local -a cli_names=(cli-all-fresh cli-noclaude cli-noclaude-rerun cli-all-rerun cli-missing-tools cli-git-home cli-nosums cli-missing-curl cli-old-release cli-foreign-launcher cli-scope-project-noclaude cli-old-release-refused)
+    local -a cli_names=(cli-all-fresh cli-noclaude cli-noclaude-rerun cli-all-rerun cli-missing-tools cli-git-home cli-nosums cli-missing-curl cli-old-release cli-foreign-launcher cli-scope-project-noclaude cli-old-release-refused cli-required-file-missing)
     local -a got_blocks=()
     for s in "${cli_names[@]}"; do
         all+="$(scenario_lines "$s")"$'\n'
@@ -1964,7 +1971,7 @@ t_installing_describes_the_launcher_guard() {
 t_installing_describes_the_corrected_messages() {
     page_has 'names every missing tool it can find before the release is resolved' 'is checked once `SHA256SUMS` is fetched' \
         'install: --scope project needs claude (Claude Code), which is not installed' \
-        'releases before v1.0.12 do not ship the codeo command' \
+        'predates the host command files the installer needs (.devcontainer/codeo-host.sh was first published in v1.0.12); to install that release'"'"'s plugins run install.sh --plugin-only --version <tag>; nothing changed' \
         'install: ~/codeo is a git checkout; set CODEO_HOME to the directory codeo should keep its files in, or run install.sh --plugin-only to install the plugins alone' \
         'written for the first time'
     ! grep -qF 'newly written' "$repo/docs/installing.md" || fail "docs/installing.md still says newly written"
@@ -2201,7 +2208,8 @@ t_cli_missing_required_file_refused() {
     in_release v1.1.1 --omit .devcontainer/codeo-host.sh
     in_run --cli-only
     [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1"
-    [[ $in_err == *'install: .devcontainer/codeo-host.sh is not in v1.1.1; releases before v1.0.12 do not ship the codeo command; to install that release'"'"'s plugins run install.sh --plugin-only --version v1.1.1; nothing changed'* ]] || fail "stderr: $in_err"
+    [[ $in_err == *'install: .devcontainer/codeo-host.sh is not in v1.1.1; nothing changed'* ]] || fail "stderr: $in_err"
+    [[ $in_err != *'v1.0.12'* && $in_err != *'--plugin-only'* ]] || fail "a release at or above v1.0.12 was told it predates the host command: $in_err"
     [[ ! -e $in_dir/home/.local ]] || fail "the .local directory was created"
     expect_cli_untouched
 }
@@ -3038,6 +3046,22 @@ t_private_stale_token_required_file_404_dies() {
     expect_token_absent "stale token, required file"
 }
 
+t_cli_old_release_refused_up_front_with_a_token() {
+    local v
+    for v in v1.0.11 v1.0.8 v0.9.30; do
+        in_setup "old_release_token_$v"; in_mode=''
+        in_release "$v" --no-sums
+        GH_TOKEN=$private_tok
+        in_run --cli-only --version "$v"
+        [[ $in_rc -eq 1 ]] || fail "$v: exit $in_rc, want 1"
+        [[ $in_err == *"install: $v predates the host command files the installer needs (.devcontainer/codeo-host.sh was first published in v1.0.12); to install that release's plugins run install.sh --plugin-only --version $v; nothing changed"* ]] \
+            || fail "$v: stderr: $in_err"
+        [[ $in_err != *SHA256SUMS* ]] || fail "$v: the sums 404 was reported instead: $in_err"
+        ! grep -qE 'SHA256SUMS|\.devcontainer/' "$STUB_DIR/curl-calls" 2>/dev/null || fail "$v: a file was requested: $(cat "$STUB_DIR/curl-calls")"
+        expect_cli_untouched
+    done
+}
+
 t_private_sums_rejected_then_raw_200_verifies() {
     in_setup private_sums_ok; in_mode=''
     in_release v1.1.1 --bad-hash .devcontainer/codeo-pool.sh
@@ -3318,6 +3342,7 @@ cases=(
     t_private_stale_token_optional_file_public_5xx_dies
     t_private_stale_token_listed_optional_file_404_dies
     t_private_stale_token_required_file_404_dies
+    t_cli_old_release_refused_up_front_with_a_token
     t_private_sums_rejected_then_raw_200_verifies
     t_private_sums_rejected_then_raw_404_is_not_unverified
     t_private_bad_token_falls_back_public
@@ -3437,6 +3462,7 @@ cases=(
     t_installing_describes_the_launcher_guard
     t_installing_describes_the_corrected_messages
     t_updating_describes_the_guard_and_the_version_floor
+    t_updating_says_when_the_setup_line_prints
     t_installing_names_the_release_of_the_transcripts
     t_installing_chart_puts_the_skip_note_before_the_cli_files
     t_readme_has_no_offered_again_claim

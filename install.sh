@@ -570,10 +570,20 @@ cli_verify() {
 cli_paths=(.devcontainer/codeo .devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh .devcontainer/codeo-host.sh
     .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo.1)
 
+# cli_tag_predates_host: succeed when $tag is a plain vMAJOR.MINOR.PATCH release below v1.0.12, the first to publish
+# codeo-host.sh. Any other ref is not judged.
+cli_tag_predates_host() {
+    local re='^v([0-9]+)\.([0-9]+)\.([0-9]+)$'
+    [[ $tag =~ $re ]] || return 1
+    local maj=$((10#${BASH_REMATCH[1]})) min=$((10#${BASH_REMATCH[2]})) pat=$((10#${BASH_REMATCH[3]}))
+    [[ $maj -eq 0 || ( $maj -eq 1 && ( $min -eq 0 && $pat -lt 12 ) ) ]]
+}
+
 # cli_stage <stage>: download every file into <stage>/<name>, check each against the sums and its content, and
 # die on the first refusal. Nothing outside <stage> is touched.
 cli_stage() {
     local stage=$1 f name rc
+    ! cli_tag_predates_host || die "$tag predates the host command files the installer needs (.devcontainer/codeo-host.sh was first published in v1.0.12); to install that release's plugins run install.sh --plugin-only --version $tag; nothing changed"
     cli_fetch_sums "$stage" || say "this release publishes no SHA256SUMS; the downloads were not verified" >&2
     for f in "${cli_paths[@]}"; do
         name=${f##*/}
@@ -590,7 +600,7 @@ cli_stage() {
                     continue ;;
             esac
         fi
-        [[ $rc -ne 2 || $cli_code != 404 ]] || die "$f is not in $tag; releases before v1.0.12 do not ship the codeo command; to install that release's plugins run install.sh --plugin-only --version $tag; nothing changed"
+        [[ $rc -ne 2 || $cli_code != 404 ]] || die "$f is not in $tag; nothing changed"
         [[ $rc -eq 0 ]] || die "could not fetch $f: $(cli_why); nothing changed"
         cli_verify "$f" "$stage/$name"
         if [[ $name == codeo.1 ]]; then
