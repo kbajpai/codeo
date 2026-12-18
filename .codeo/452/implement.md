@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 is done: the three blocking findings of `qc.md` round 1 (F1 to F3) and the changelog wording (F8) are fixed, reviewed and committed, the build passes, and nothing is open. Next: `/codeo:qc`.
+Round 3 is done: the one blocking finding of `qc.md` round 2 (F9, a stale sentence in `docs/installing.md`) is fixed and committed, the build passes, and nothing is open. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -59,7 +59,24 @@ None.
 
 **Ruling:** the review of the round-2 fix commit ran on sonnet, and the final small commit `0363ef8` (one sentence, one test) was checked by me against its diff instead of a second review dispatch; if wrong, a nit in a doc sentence reaches `/codeo:qc`.
 
+### Round 3 — 2026-12-18
+
+(send-back from qc.md round 2)
+
+Sync: `sync-main.sh` merged `origin/main` (1 commit, #403's home-checkout fast-forward) cleanly, and printed `also changed on main: .devcontainer/README.md`. That file is one this branch also edits; re-checked: the commit adds six lines elsewhere in it (two rows of the environment-variable table and a new subsection "Keeping the home checkout current"), and this branch's one sentence in the "One `codeo` command per machine" paragraph is intact, so the `sequenced: beside #403` answer holds with no change.
+
+**Checked against the code before acting** (`superpowers:receiving-code-review`): F9 holds — `docs/installing.md` line 49 said a plain run prints the set-up line "when it wrote the man page or a completion", which the first-write rule makes untrue for upgrades; lines 177 of that page and 9 of `docs/updating.md` already said "for the first time". F10 to F13 are non-blocking and are left as recorded in `qc.md` round 2.
+
+**Fixed** (1 commit, `06797ca`): `docs/installing.md` line 49 now says the line prints when the run writes the man page or a completion for the first time, and `t_installing_describes_the_corrected_messages` bans the old clause and requires the new one (red on the old page, green after).
+
+**Documentation page changed:** `docs/installing.md`.
+
+**Build:** the `shell` suite's `build` is `true`; it exited 0. Proof: `bash tests/run.sh install readme` ends `all cases passed`; `bash tools/shellcheck.sh` and `bash tests/changelog.test.sh` exit 0 (shellcheck re-run by me on the merged tree).
+
+**Deviations from the plan:** none beyond rounds 1 and 2. F10 to F13 and F4 to F7 and the earlier deferred minors stay non-blocking and unfixed.
+
 ## Log
 
 - 2026-12-18 — implemented docs/plans/2026-12-17-install-launcher-guard-452.md, 10 tasks · cost: codeo 1.3.0 · 156m · sonnet-5-5 1.3M in + 26.2M cached / 147k out · time: model 151m32s · tools 4m29s · network 0m03s · engineer 0m00s · idle 0m00s · wall 156m04s · on linux-x86_64
 - 2026-12-18 — round 2: fixed qc.md round 1 F1-F3 and F8 · cost: codeo 1.3.0 · 26m · sonnet-5-5 149k in + 5M cached / 24k out · time: model 23m02s · tools 2m44s · network 0m01s · engineer 0m00s · idle 0m00s · wall 25m47s · on linux-x86_64
+- 2026-12-18 — round 3: fixed qc.md round 2 F9 · cost: codeo 1.3.0 · 10m · sonnet-5-5 60k in + 2M cached / 6k out · time: model 8m29s · tools 1m26s · network 0m00s · engineer 0m00s · idle 0m00s · wall 9m55s · on linux-x86_64
