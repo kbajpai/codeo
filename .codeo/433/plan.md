@@ -137,8 +137,11 @@ Match after `#` too (`[?&#]`).
 **Options:** proceed and coordinate (recommended; add `tests/review.test.sh` to the `sequenced:` clause for #473) · sequence after #473 · re-scope.
 
 **Answer:**
+proceed & coordinate
 
 ## Notes
+
+- 2026-12-18 — Q9 was answered by the engineer in the session chat as `proceed & coordinate`; the skill transcribed it under **Answer:**.
 
 ### Footprint
 
@@ -146,7 +149,7 @@ Match after `#` too (`[?&#]`).
 files:      scripts/review.sh, .devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers.manifest, tests/review.test.sh, tests/track.test.sh, tests/review-docs.test.sh, docs/review-engine.md, docs/troubleshooting.md, docs/plans/2026-12-17-redact-generic-credential-forms-433.md, changelog.d/433.md
 wiki:       none
 exclusive:  none
-sequenced:  beside #403 — docs/troubleshooting.md, disjoint entries (qc.md Q1); beside #403 — templates/containers.manifest, restamped by whichever merges second (qc.md Q2); beside #473 — scripts/review.sh, docs/review-engine.md, docs/troubleshooting.md, tests/review-docs.test.sh, disjoint functions and paragraphs (implement.md Q1, qc.md Q3)
+sequenced:  beside #403 — docs/troubleshooting.md, disjoint entries (qc.md Q1); beside #403 — templates/containers.manifest, restamped by whichever merges second (qc.md Q2); beside #473 — scripts/review.sh, docs/review-engine.md, docs/troubleshooting.md, tests/review-docs.test.sh, disjoint functions and paragraphs (implement.md Q1, qc.md Q3); beside #473 — tests/review.test.sh, rows added to one function (Q9)
 ```
 
 - 2026-12-17 — Q5-Q8 were answered by the engineer in the session chat; the answers above are their words, transcribed by the skill (Q7's backslash-quote text is as typed, with the escaping the dossier needs).
