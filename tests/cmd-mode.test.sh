@@ -123,6 +123,8 @@ case "$1" in
     exec)
         case "$*" in
             *" test -d "*) [[ -e "$d/clone" || "${STUB_CLONE:-}" == present ]] || exit 1 ;;
+            *" test -f "*) [[ -z "${STUB_NO_SYNC_SCRIPT:-}" ]] || exit 1 ;;
+            *home-sync.sh*) echo "home: stub sync"; echo "home: stub sync note" >&2; exit "${STUB_SYNC_RC:-0}" ;;
             *" git clone "*)
                 rc=${STUB_CLONE_RC:-0}
                 if ((rc == 0)); then : >"$d/clone"; fi
@@ -192,7 +194,7 @@ cm_run() {
     # The script runs from a copy in s/, so no Dockerfile sits beside it unless a case creates one there.
     mkdir -p "$cm_dir/s"
     cp "$script" "$cm_dir/s/codeo-container.sh"
-    env -u GIT_SSH -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_REPO_URL -u GIT_SSH_COMMAND -u GIT_TERMINAL_PROMPT -u SSH_CONNECTION -u CODEO_SSH_HOST -u CODEO_CODE ${CM_CODE:+CODEO_CODE="$CM_CODE"} ${CM_SSH_CONN:+SSH_CONNECTION="$CM_SSH_CONN"} ${CM_SSH_HOST:+CODEO_SSH_HOST="$CM_SSH_HOST"} TMPDIR="$cm_dir/tmp" GIT_ALLOW_PROTOCOL=file GIT_CONFIG_NOSYSTEM=1 ${CM_REPO:+CODEO_REPO_URL="$CM_REPO"} ${CM_SSH:+GIT_SSH_COMMAND="$CM_SSH"} ${CM_GIT_SSH:+GIT_SSH="$CM_GIT_SSH"} \
+    env -u GIT_SSH -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_REPO_URL -u GIT_SSH_COMMAND -u GIT_TERMINAL_PROMPT -u SSH_CONNECTION -u CODEO_SSH_HOST -u CODEO_CODE -u CODEO_HOME_SYNC -u CODEO_HOME_SYNC_TIMEOUT ${CM_HOME_SYNC+CODEO_HOME_SYNC="$CM_HOME_SYNC"} ${CM_HOME_SYNC_TIMEOUT+CODEO_HOME_SYNC_TIMEOUT="$CM_HOME_SYNC_TIMEOUT"} ${CM_CODE:+CODEO_CODE="$CM_CODE"} ${CM_SSH_CONN:+SSH_CONNECTION="$CM_SSH_CONN"} ${CM_SSH_HOST:+CODEO_SSH_HOST="$CM_SSH_HOST"} TMPDIR="$cm_dir/tmp" GIT_ALLOW_PROTOCOL=file GIT_CONFIG_NOSYSTEM=1 ${CM_REPO:+CODEO_REPO_URL="$CM_REPO"} ${CM_SSH:+GIT_SSH_COMMAND="$CM_SSH"} ${CM_GIT_SSH:+GIT_SSH="$CM_GIT_SSH"} \
         CODEO_TRACK="${CM_TRACK-$cm_dir/track.sh}" PATH="$cm_dir/bin${cm_git_bin:+:$cm_git_bin}" HOME="$cm_dir" GIT_CONFIG_GLOBAL="$cm_dir/gitconfig" \
         ${CM_GIT_NAME:+GIT_AUTHOR_NAME="$CM_GIT_NAME"} ${CM_GIT_EMAIL:+GIT_AUTHOR_EMAIL="$CM_GIT_EMAIL"} \
         ${CM_CONTEXT:+CODEO_CONTEXT="$CM_CONTEXT"} ${CM_CHECKOUT:+CODEO_CHECKOUT="$CM_CHECKOUT"} \
@@ -244,6 +246,11 @@ l_test='exec codeo-tester-home test -d /workspaces/codeo-home/.git'
 l_clone="exec codeo-tester-home git clone --branch main $url /workspaces/codeo-home"
 l_start='exec -w /workspaces/codeo-home codeo-tester-home bash .devcontainer/scripts/devcontainer-start.sh'
 
+# The home sync: the script check and the sync itself, as the script runs them in the home clone.
+l_tf='exec codeo-tester-home test -f /workspaces/codeo-home/.devcontainer/scripts/home-sync.sh'
+l_syncnp='exec -w /workspaces/codeo-home codeo-tester-home bash .devcontainer/scripts/home-sync.sh --no-plugins'
+l_sync='exec -w /workspaces/codeo-home codeo-tester-home bash .devcontainer/scripts/home-sync.sh'
+
 # lines <line...>: the lines joined with newlines, for comparing against cm_calls.
 lines() { printf '%s\n' "$@"; }
 
@@ -272,7 +279,7 @@ home_creates_builds_clones_and_starts() {
     cm_setup fresh
     cm_run home
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
-    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_ps" "$l_legacy" "$l_ps" "$l_image" "$l_export" "$l_build" "$l_jq" "$l_meta" "$l_lsha" "$l_lref" "$l_vol" "$l_run" "$l_chown" "$l_test" "$l_clone" "$l_start")" ]] \
+    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_ps" "$l_legacy" "$l_ps" "$l_image" "$l_export" "$l_build" "$l_jq" "$l_meta" "$l_lsha" "$l_lref" "$l_vol" "$l_run" "$l_chown" "$l_test" "$l_clone" "$l_tf" "$l_syncnp" "$l_start")" ]] \
         || fail "calls were: $(cm_calls)"
     [[ "$cm_out" == *"devcontainer-start: ready"* ]] || fail "start script output missing: $cm_out"
 }
@@ -282,7 +289,7 @@ home_rerun_on_a_running_container_creates_nothing() {
     echo running >"$cm_dir/state"
     STUB_CLONE=present cm_run home
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
-    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_gate" "$l_test" "$l_start")" ]] || fail "calls were: $(cm_calls)"
+    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_gate" "$l_test" "$l_tf" "$l_syncnp" "$l_start")" ]] || fail "calls were: $(cm_calls)"
 }
 
 home_starts_a_stopped_container() {
@@ -290,7 +297,7 @@ home_starts_a_stopped_container() {
     echo stopped >"$cm_dir/state"
     STUB_CLONE=present cm_run home
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
-    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_gate" 'start codeo-tester-home' "$l_test" "$l_start")" ]] \
+    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_gate" 'start codeo-tester-home' "$l_test" "$l_tf" "$l_syncnp" "$l_start")" ]] \
         || fail "calls were: $(cm_calls)"
 }
 
@@ -336,7 +343,7 @@ home_builds_from_a_local_context_when_codeo_context_is_set() {
     cm_setup context
     CM_CONTEXT=/x cm_run home
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
-    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_ps" "$l_legacy" "$l_ps" "$l_image" "build -t codeo-dev:codeo-tester-home --label codeo.ref=unknown --label codeo.owner=tester --label codeo.repo=kbajpai/codeo /x" "$l_lsha" "$l_lref" "$l_vol" "$l_run" "$l_chown" "$l_test" "$l_clone" "$l_start")" ]] \
+    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_ps" "$l_legacy" "$l_ps" "$l_image" "build -t codeo-dev:codeo-tester-home --label codeo.ref=unknown --label codeo.owner=tester --label codeo.repo=kbajpai/codeo /x" "$l_lsha" "$l_lref" "$l_vol" "$l_run" "$l_chown" "$l_test" "$l_clone" "$l_tf" "$l_syncnp" "$l_start")" ]] \
         || fail "calls were: $(cm_calls)"
 }
 
@@ -350,7 +357,7 @@ identity_is_passed_to_the_start_script_only() {
     cm_run home
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
     local want="exec -e GIT_AUTHOR_NAME=Ada O'Neil -e GIT_AUTHOR_EMAIL=ada@example.com $l_start_id"
-    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_ps" "$l_legacy" "$l_ps" "$l_image" "$l_export" "$l_build" "$l_jq" "$l_meta" "$l_lsha" "$l_lref" "$l_vol" "$l_run" "$l_chown" "$l_test" "$l_clone" "$want")" ]] \
+    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_ps" "$l_legacy" "$l_ps" "$l_image" "$l_export" "$l_build" "$l_jq" "$l_meta" "$l_lsha" "$l_lref" "$l_vol" "$l_run" "$l_chown" "$l_test" "$l_clone" "$l_tf" "$l_syncnp" "$want")" ]] \
         || fail "calls were: $(cm_calls)"
     if grep -q GIT_AUTHOR <(cm_calls | grep '^run '); then fail "run carries the identity"; fi
 }
@@ -514,9 +521,11 @@ shell_opens_bash_in_the_clone() {
         echo running >"$cm_dir/state"
         cm_run shell "$n"
         ((cm_rc == 0)) || fail "shell $n exited $cm_rc: $cm_err"
+        local sync_calls=()
+        if [[ "$n" == home ]]; then sync_calls=("$l_tf" "$l_sync"); fi
         [[ "$(cm_calls)" == "$(lines info "inspect --format {{.State.Running}} codeo-tester-$n" \
             "inspect --format {{index .Config.Labels \"codeo.owner\"}} codeo-tester-$n" "inspect --format {{index .Config.Labels \"codeo.repo\"}} codeo-tester-$n" \
-            "exec -i -w /workspaces/codeo-$n codeo-tester-$n bash -l")" ]] || fail "shell $n calls were: $(cm_calls)"
+            ${sync_calls[@]+"${sync_calls[@]}"} "exec -i -w /workspaces/codeo-$n codeo-tester-$n bash -l")" ]] || fail "shell $n calls were: $(cm_calls)"
     done
 }
 
@@ -1368,14 +1377,14 @@ docker_run_passes_the_labels_as_env() {
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
     [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_ps" "$l_legacy" "$l_ps" "$l_image" "$l_iown" "$l_irepo" "$l_lsha" "$l_lref" \
         "$l_vol" "${l_run/-e CODEO_IMAGE_DOCKERFILE_SHA256= -e CODEO_IMAGE_REF=/-e CODEO_IMAGE_DOCKERFILE_SHA256=aaa111 -e CODEO_IMAGE_REF=bbb222}" \
-        "$l_chown" "$l_test" "$l_clone" "$l_start")" ]] || fail "calls were: $(cm_calls)"
+        "$l_chown" "$l_test" "$l_clone" "$l_tf" "$l_syncnp" "$l_start")" ]] || fail "calls were: $(cm_calls)"
 }
 
 docker_run_passes_empty_env_for_an_unlabelled_image() {
     cm_setup runempty
     STUB_IMAGE=present cm_run home
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
-    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_ps" "$l_legacy" "$l_ps" "$l_image" "$l_iown" "$l_irepo" "$l_lsha" "$l_lref" "$l_vol" "$l_run" "$l_chown" "$l_test" "$l_clone" "$l_start")" ]] \
+    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_ps" "$l_legacy" "$l_ps" "$l_image" "$l_iown" "$l_irepo" "$l_lsha" "$l_lref" "$l_vol" "$l_run" "$l_chown" "$l_test" "$l_clone" "$l_tf" "$l_syncnp" "$l_start")" ]] \
         || fail "calls were: $(cm_calls)"
     [[ "$(cm_calls)" == *"-e CODEO_IMAGE_DOCKERFILE_SHA256= -e CODEO_IMAGE_REF= codeo-dev:codeo-tester-home sleep"* ]] || fail "no empty env: $(cm_calls)"
     cm_setup runnovalue
@@ -1598,6 +1607,133 @@ exec_keeps_stdout_clean_when_it_starts_a_stopped_home() {
     [[ "${calls##*$'\n'}" == "exec -i -w /workspaces/codeo-home codeo-tester-home true" ]] || fail "the exec is not last: $calls"
 }
 
+# cm_nth <pattern>: the line number in the calls of the first call that matches the grep pattern.
+cm_nth() { cm_calls | grep -n -- "$1" | head -n 1 | cut -d: -f1; }
+
+home_syncs_before_start_script() {
+    cm_setup homesync
+    echo running >"$cm_dir/state"
+    STUB_CLONE=present cm_run home
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$(cm_calls | tail -n 3)" == "$(lines "$l_tf" "$l_syncnp" "$l_start")" ]] || fail "calls were: $(cm_calls)"
+    [[ "$cm_err" == *"home: stub sync"* && "$cm_out" != *"home: stub sync"* ]] || fail "the sync's lines are not on stderr only: out=$cm_out err=$cm_err"
+}
+
+shell_home_syncs_then_opens() {
+    cm_setup shellhomesync
+    echo running >"$cm_dir/state"
+    cm_run shell home
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$(cm_calls | tail -n 3)" == "$(lines "$l_tf" "$l_sync" "exec -i -w /workspaces/codeo-home codeo-tester-home bash -l")" ]] || fail "calls were: $(cm_calls)"
+    [[ "$cm_err" == *"home: stub sync"* ]] || fail "the sync's lines did not reach stderr: $cm_err"
+}
+
+open_home_syncs() {
+    cm_setup openhomesync
+    echo running >"$cm_dir/state"
+    cm_code
+    cm_run open home
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    grep -qx "$l_sync" <(cm_calls) || fail "no sync exec: $(cm_calls)"
+    if grep -qx "$l_syncnp" <(cm_calls); then fail "open passed --no-plugins: $(cm_calls)"; fi
+    local s c
+    s=$(grep -n '^code ' "$cm_dir/all" | cut -d: -f1)
+    c=$(grep -n -x -- "$l_sync" "$cm_dir/all" | cut -d: -f1)
+    [[ -n "$s" && -n "$c" ]] && ((c < s)) || fail "the sync did not precede the launch: $(<"$cm_dir/all")"
+}
+
+sync_home_verb() {
+    cm_setup synchome
+    echo stopped >"$cm_dir/state"
+    cm_run sync home
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$(cm_calls)" == "$(lines info "$l_inspect" "$l_gate" 'start codeo-tester-home' "$l_tf" "$l_sync")" ]] || fail "calls were: $(cm_calls)"
+    [[ "$(cm_calls | grep -c 'bash .devcontainer/scripts/home-sync.sh')" == 1 ]] || fail "not one sync exec: $(cm_calls)"
+    [[ -z "$cm_out" ]] || fail "sync wrote to stdout: $cm_out"
+    cm_run sync
+    ((cm_rc == 2)) || fail "sync without home exited $cm_rc, not 2"
+    cm_run sync 5
+    ((cm_rc == 2)) || fail "sync 5 exited $cm_rc, not 2"
+}
+
+issue_does_not_sync() {
+    cm_setup issuenosync
+    cm_run issue 113 feat/113-x
+    ((cm_rc == 0)) || fail "issue exited $cm_rc: $cm_err"
+    if grep -q 'home-sync.sh' <(cm_calls); then fail "issue synced: $(cm_calls)"; fi
+    echo running >"$cm_dir/state"
+    : >"$cm_dir/calls"
+    cm_run shell 113
+    ((cm_rc == 0)) || fail "shell 113 exited $cm_rc: $cm_err"
+    if grep -q 'home-sync.sh' <(cm_calls); then fail "shell 113 synced: $(cm_calls)"; fi
+}
+
+env_forwarded_when_set() {
+    local e='-e CODEO_HOME_SYNC=off -e CODEO_HOME_SYNC_TIMEOUT=3'
+    cm_setup envfwd
+    echo running >"$cm_dir/state"
+    CM_HOME_SYNC=off CM_HOME_SYNC_TIMEOUT=3 STUB_CLONE=present cm_run home
+    ((cm_rc == 0)) || fail "home exited $cm_rc: $cm_err"
+    grep -qx "exec $e -w /workspaces/codeo-home codeo-tester-home bash .devcontainer/scripts/devcontainer-start.sh" <(cm_calls) || fail "start exec: $(cm_calls)"
+    # CODEO_HOME_SYNC=off: the script is present, so the sync exec still runs (the script itself honours off) and carries the variables
+    grep -qx "exec $e -w /workspaces/codeo-home codeo-tester-home bash .devcontainer/scripts/home-sync.sh --no-plugins" <(cm_calls) || fail "sync exec: $(cm_calls)"
+    : >"$cm_dir/calls"
+    CM_HOME_SYNC=off CM_HOME_SYNC_TIMEOUT=3 cm_run shell home
+    grep -qx "exec -i $e -w /workspaces/codeo-home codeo-tester-home bash -l" <(cm_calls) || fail "shell exec: $(cm_calls)"
+    : >"$cm_dir/calls"
+    CM_HOME_SYNC=off CM_HOME_SYNC_TIMEOUT=3 cm_run exec home true
+    grep -qx "exec -i $e -w /workspaces/codeo-home codeo-tester-home true" <(cm_calls) || fail "exec home exec: $(cm_calls)"
+    : >"$cm_dir/calls"
+    CM_HOME_SYNC_TIMEOUT=3 cm_run shell home
+    grep -qx "exec -i -e CODEO_HOME_SYNC_TIMEOUT=3 -w /workspaces/codeo-home codeo-tester-home bash -l" <(cm_calls) || fail "only the timeout: $(cm_calls)"
+    : >"$cm_dir/calls"
+    cm_run home
+    if grep -q 'CODEO_HOME_SYNC' <(cm_calls); then fail "variables forwarded though unset: $(cm_calls)"; fi
+    : >"$cm_dir/calls"
+    cm_run exec home true
+    if grep -q 'CODEO_HOME_SYNC' <(cm_calls); then fail "exec forwarded unset variables: $(cm_calls)"; fi
+}
+
+env_forwarded_to_the_sync_of_sync_and_open() {
+    local e='-e CODEO_HOME_SYNC=off -e CODEO_HOME_SYNC_TIMEOUT=3'
+    local want="exec $e -w /workspaces/codeo-home codeo-tester-home bash .devcontainer/scripts/home-sync.sh"
+    cm_setup envfwdsync
+    echo running >"$cm_dir/state"
+    CM_HOME_SYNC=off CM_HOME_SYNC_TIMEOUT=3 cm_run sync home
+    ((cm_rc == 0)) || fail "sync home exited $cm_rc: $cm_err"
+    grep -qx "$want" <(cm_calls) || fail "sync home exec: $(cm_calls)"
+    : >"$cm_dir/calls"
+    cm_code
+    CM_HOME_SYNC=off CM_HOME_SYNC_TIMEOUT=3 cm_run open home
+    ((cm_rc == 0)) || fail "open home exited $cm_rc: $cm_err"
+    grep -qx "$want" <(cm_calls) || fail "open home sync exec: $(cm_calls)"
+}
+
+clone_without_script_notice() {
+    local notice='home: not synced: this clone has no .devcontainer/scripts/home-sync.sh; run git pull in it once'
+    cm_setup noscript
+    echo running >"$cm_dir/state"
+    STUB_NO_SYNC_SCRIPT=1 cm_run shell home
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$cm_err" == "$notice" ]] || fail "stderr was: $cm_err"
+    if grep -q 'home-sync.sh$' <(cm_calls | grep -v ' test -f '); then fail "the missing script was run: $(cm_calls)"; fi
+    STUB_NO_SYNC_SCRIPT=1 CM_HOME_SYNC=off cm_run shell home
+    ((cm_rc == 0)) || fail "off exited $cm_rc: $cm_err"
+    [[ -z "$cm_err" ]] || fail "off was not silent: $cm_err"
+}
+
+sync_failure_is_not_fatal() {
+    cm_setup syncfail
+    echo running >"$cm_dir/state"
+    STUB_SYNC_RC=9 cm_run sync home
+    ((cm_rc == 0)) || fail "sync home exited $cm_rc: $cm_err"
+    STUB_SYNC_RC=9 STUB_CLONE=present cm_run home
+    ((cm_rc == 0)) || fail "home exited $cm_rc: $cm_err"
+    [[ "$(cm_calls | tail -n 1)" == "$l_start" ]] || fail "the start script did not run: $(cm_calls)"
+    STUB_SYNC_RC=9 cm_run shell home
+    ((cm_rc == 0)) || fail "shell home exited $cm_rc: $cm_err"
+}
+
 cases=(
     build_adds_the_devcontainer_metadata_label
     metadata_is_skipped_with_one_note_when_jq_fails
@@ -1711,6 +1847,15 @@ cases=(
     exec_takes_only_home_and_a_command
     exec_returns_the_commands_status
     exec_keeps_stdout_clean_when_it_starts_a_stopped_home
+    home_syncs_before_start_script
+    shell_home_syncs_then_opens
+    open_home_syncs
+    sync_home_verb
+    issue_does_not_sync
+    env_forwarded_when_set
+    env_forwarded_to_the_sync_of_sync_and_open
+    clone_without_script_notice
+    sync_failure_is_not_fatal
 )
 
 for current in "${cases[@]}"; do
