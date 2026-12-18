@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 45
+# codeo-template: 47
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -11,6 +11,11 @@
 #   codeo-container.sh home [--rebuild]
 #   codeo-container.sh issue <N> <branch> [--rebuild] [--yes] [--override <words>]
 #   codeo-container.sh shell home|<N> [--override <words>]
+#   codeo-container.sh sync home
+#
+# Entering the home container (home, shell home, open home, sync home) fast-forwards its checkout first, through the
+# clone's .devcontainer/scripts/home-sync.sh; CODEO_HOME_SYNC and CODEO_HOME_SYNC_TIMEOUT, when set on the host, are
+# forwarded into every exec that runs a script there. A failed sync never fails the command.
 #
 # The image is built from one of three sources, the first that applies: CODEO_CONTEXT, then the local checkout, then the remote.
 # An explicit CODEO_REPO_URL means the remote, unless CODEO_CONTEXT is set.
@@ -157,6 +162,7 @@ usage() {
         echo '       codeo-container.sh shell home|<N> [--override <words>]'
         echo '       codeo-container.sh open home|<N> [--override <words>]'
         echo '       codeo-container.sh exec home <command> [<arg>...]'
+        echo '       codeo-container.sh sync home'
         echo "Try 'codeo-container.sh --help' for more information."
     } >&2
     exit 2
@@ -174,6 +180,7 @@ SYNOPSIS
   codeo-container.sh shell home|<N> [--override <words>]
   codeo-container.sh open home|<N> [--override <words>]
   codeo-container.sh exec home <command> [<arg>...]
+  codeo-container.sh sync home
 
 DESCRIPTION
   Build the dev container image from the repository's .devcontainer/, run the container with the
@@ -192,6 +199,9 @@ DESCRIPTION
     exec    run a command, without a terminal, in your home container's clone, starting it when stopped, and exit
             with its status; every word after home goes to the command as it is. It is how codeo go and codeo
             done run the project's scripts in the home container
+    sync    fast-forward your home container's checkout (starting the container when stopped) and exit 0; the
+            lines it prints go to stderr. home, shell home and open home do the same on entry. CODEO_HOME_SYNC=off
+            skips it and CODEO_HOME_SYNC_TIMEOUT=<seconds> bounds its network steps; both are forwarded into the container
 
   -h or --help among a command's arguments, before any --, prints this help; after a --, an
   argument that begins with - is a usage error. A bad or missing argument, or an unknown command,
@@ -237,6 +247,9 @@ ENVIRONMENT
                   a GitHub token (else `gh auth token --hostname github.com`): git runs under a scoped credential helper
                   for github.com, so a private repository can be listed, cloned and built from; with none the public
                   path is used
+  CODEO_HOME_SYNC  off (exactly) skips the home checkout's sync silently; forwarded into the container execs
+  CODEO_HOME_SYNC_TIMEOUT  seconds the sync's fetch may take (a positive integer, default 10); forwarded
+                  into the container execs
   CODEO_CODE      (open) the VS Code CLI to run (default: code on PATH)
   CODEO_SSH_HOST  (open) in an SSH session, the host name your VS Code knows this machine by
   Who you are is your GitHub login, as gh api user answers it (gh auth login); CODEO_OWNER is
@@ -947,8 +960,42 @@ run_start() {
     set -- exec
     if [[ -n "$git_name" ]]; then set -- "$@" -e "GIT_AUTHOR_NAME=$git_name"; fi
     if [[ -n "$git_email" ]]; then set -- "$@" -e "GIT_AUTHOR_EMAIL=$git_email"; fi
-    set -- "$@" -w "/workspaces/$folder" "$name" bash .devcontainer/scripts/devcontainer-start.sh
+    sync_env_args
+    set -- "$@" ${sync_env[@]+"${sync_env[@]}"} -w "/workspaces/$folder" "$name" bash .devcontainer/scripts/devcontainer-start.sh
     docker "$@"
+}
+
+# sync_env_args: set the array sync_env to -e CODEO_HOME_SYNC=<v> and -e CODEO_HOME_SYNC_TIMEOUT=<v> for each of the two
+# that is set in the host's environment (empty otherwise), for the docker execs that run the container's scripts.
+sync_env_args() {
+    # Indexed assignments, not an array literal: the bash 3.2 check forbids it.
+    local n=0
+    unset sync_env
+    if [[ -n "${CODEO_HOME_SYNC+x}" ]]; then
+        sync_env[n++]=-e
+        sync_env[n++]=CODEO_HOME_SYNC=$CODEO_HOME_SYNC
+    fi
+    if [[ -n "${CODEO_HOME_SYNC_TIMEOUT+x}" ]]; then
+        sync_env[n++]=-e
+        sync_env[n++]=CODEO_HOME_SYNC_TIMEOUT=$CODEO_HOME_SYNC_TIMEOUT
+    fi
+}
+
+# home_sync <name> <folder> [--no-plugins]: fast-forward the checkout in the container's clone by running its
+# home-sync.sh, with both of its streams on stderr. A clone that does not hold the script gets one notice (none when
+# CODEO_HOME_SYNC is off). It returns 0 whatever happens.
+home_sync() {
+    local name=$1 folder=$2 script=.devcontainer/scripts/home-sync.sh
+    shift 2
+    if ! docker exec "$name" test -f "/workspaces/$folder/$script" >/dev/null 2>&1; then
+        if [[ "${CODEO_HOME_SYNC:-}" != off ]]; then
+            echo "home: not synced: this clone has no $script; run git pull in it once" >&2
+        fi
+        return 0
+    fi
+    sync_env_args
+    docker exec ${sync_env[@]+"${sync_env[@]}"} -w "/workspaces/$folder" "$name" bash "$script" "$@" >&2 2>&1 || true
+    return 0
 }
 
 # ensure_record <name> <image> <created:0|1>: write the host record into the container's home unless it holds
@@ -985,6 +1032,7 @@ bring_up() {
     ensure_container "$resolved_name" "$1" "$2" "$3" "$4" "${5:-0}" "$resolved_state"
     ensure_record "$resolved_name" "@CODENAME@-dev:$resolved_name" "$created_now"
     ensure_clone "$resolved_name" "$folder" "$2" "$4"
+    if [[ "$1" == home ]]; then home_sync "$resolved_name" "$folder" --no-plugins; fi
     run_start "$resolved_name" "$folder"
 }
 
@@ -1092,11 +1140,13 @@ ready_container() {
 cmd_shell() {
     local flags=''
     ready_container "$@"
+    if [[ "$1" == home ]]; then home_sync "$ready_name" "$ready_folder"; fi
     if [ -t 1 ]; then printf '\033]0;%s\007' "$ready_title"; fi
     flags=-i
     if [ -t 0 ] && [ -t 1 ]; then flags=-it; fi
     # shellcheck disable=SC2086
-    exec docker exec $flags -w "/workspaces/$ready_folder" "$ready_name" bash -l
+    sync_env_args
+    exec docker exec $flags ${sync_env[@]+"${sync_env[@]}"} -w "/workspaces/$ready_folder" "$ready_name" bash -l
 }
 
 # cmd_exec <args...>: exec home <command> [<arg>...]. Runs the command, without a terminal, in the clone of your home
@@ -1106,7 +1156,16 @@ cmd_exec() {
     [[ $# -ge 2 && "$1" == home ]] || usage
     ready_container home
     shift
-    exec docker exec -i -w "/workspaces/$ready_folder" "$ready_name" "$@"
+    sync_env_args
+    exec docker exec -i ${sync_env[@]+"${sync_env[@]}"} -w "/workspaces/$ready_folder" "$ready_name" "$@"
+}
+
+# cmd_sync <args...>: sync home. Starts the home container when it is stopped and fast-forwards its checkout; exits 0
+# whatever the sync did, once Docker has answered.
+cmd_sync() {
+    [[ $# -eq 1 && "$1" == home ]] || usage
+    ready_container home
+    home_sync "$ready_name" "$ready_folder"
 }
 
 # hex_of <string>: the lowercase hex of the string's bytes.
@@ -1152,6 +1211,7 @@ cmd_open() {
     # With a VS Code CLI in reach, a bad CODEO_SSH_HOST stops before an override is recorded or a container is started.
     if code=$(find_code); then check_ssh_host; else code=''; fi
     ready_container "$@"
+    if [[ "$1" == home ]]; then home_sync "$ready_name" "$ready_folder"; fi
     meta=$(container_label "$ready_name" devcontainer.metadata) || meta=''
     if [[ -z "$meta" ]]; then
         echo "codeo-container: $ready_name has no devcontainer.metadata label, so VS Code installs no extensions in it; rebuild it with '$again' to add it" >&2
@@ -1178,7 +1238,7 @@ main() {
             return 0
             ;;
         exec) cmd_exec "$@" ;;
-        home | issue | shell | open) ;;
+        home | issue | shell | open | sync) ;;
         *) usage ;;
     esac
     if wants_help "$@"; then
@@ -1204,6 +1264,7 @@ main() {
         issue) cmd_issue "$@" ;;
         shell) cmd_shell "$@" ;;
         open) cmd_open "$@" ;;
+        sync) cmd_sync "$@" ;;
     esac
 }
 
