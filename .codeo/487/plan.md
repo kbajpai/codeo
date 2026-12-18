@@ -45,24 +45,12 @@ None.
 
 ### Footprint
 
-files:
-- docs/plans/2026-12-18-close-documentation-leftovers-487.md
-- docs/release-checklist.md
-- CONTRIBUTING.md
-- docs/gate.md
-- docs/installing.md
-- docs/setting-up.md
-- .devcontainer/README.md
-- docs/clock.md
-- docs/handoff.md
-- scripts/clock.sh
-- scripts/usage.sh
-- lib/epoch.jq
-- lib/clock.jq
-- changelog.d/487.md
-wiki: none
-exclusive: none
-sequenced: none
+```
+files:      docs/plans/2026-12-18-close-documentation-leftovers-487.md, docs/release-checklist.md, CONTRIBUTING.md, docs/gate.md, docs/installing.md, docs/setting-up.md, .devcontainer/README.md, docs/clock.md, docs/handoff.md, scripts/clock.sh, scripts/usage.sh, lib/epoch.jq, lib/clock.jq, changelog.d/487.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
 
 ## Log
 
