@@ -1090,6 +1090,28 @@ t_status_reports_a_busy_lock_and_ignores_a_stale_run_file() {
     assert_lacks "not busy" "busy" "$out"
 }
 
+t_gate_when_exports_utc_to_the_formatter() {
+    gate_setup '{"mode":"local"}'
+    local unset_tz ny_tz
+    # shellcheck disable=SC2016  # the snippet is for the inner shell
+    local snippet='
+        source "$1/scripts/gate.sh"
+        printf() { command env | grep "^TZ=" || true; }
+        gate_when 1'
+    unset_tz=$(env -u TZ bash -c "$snippet" _ "$plugin_root")
+    ny_tz=$(TZ=America/New_York bash -c "$snippet" _ "$plugin_root")
+    assert_eq "TZ unset" "TZ=UTC" "$unset_tz"
+    assert_eq "TZ exported to New York" "TZ=UTC" "$ny_tz"
+}
+
+t_status_prints_the_criterions_timestamp_under_a_new_york_zone() {
+    gate_setup '{"mode":"local"}'
+    start_holder
+    TZ=America/New_York gate_run status
+    assert_contains "UTC since" "since 1970-01-01T00:00:01Z" "$out"
+    stop_holder
+}
+
 t_status_when_gh_fails_exit_4() {
     gate_setup '{"mode":"local"}'
     : >"$GH_STATE/list-fail"
@@ -1760,6 +1782,8 @@ cases=(
     t_watch_stops_with_exit_0_on_term_after_cleanup
     t_status_prints_settings_lock_and_queue
     t_status_reports_a_busy_lock_and_ignores_a_stale_run_file
+    t_gate_when_exports_utc_to_the_formatter
+    t_status_prints_the_criterions_timestamp_under_a_new_york_zone
     t_status_when_gh_fails_exit_4
     t_review_off_never_calls_review_sh
     t_review_runs_last_with_the_documented_arguments

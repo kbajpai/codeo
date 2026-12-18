@@ -1113,7 +1113,7 @@ cmd_watch() {
 
 # gate_when <epoch>: prints a UTC timestamp.
 gate_when() {
-    local TZ=UTC
+    local -x TZ=UTC
     printf '%(%Y-%m-%dT%H:%M:%SZ)T' "$1"
 }
 
