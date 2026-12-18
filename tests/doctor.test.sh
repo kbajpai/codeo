@@ -7,6 +7,9 @@
 #       Exits non-zero and names the first failing case; prints "all cases passed" otherwise.
 set -euo pipefail
 
+# A host that sets the gate's Mac must not change the cases; those that need it set it per call.
+unset CODEO_GATE_MAC_HOST
+
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 script="$plugin_root/scripts/doctor.sh"
 work=$(mktemp -d)
