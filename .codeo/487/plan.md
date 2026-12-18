@@ -1,0 +1,35 @@
+# Issue #487 — plan
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/487 |
+| Branch | `docs/487-close-documentation-leftovers-483-release` |
+| Updated | 2026-12-18 |
+
+## Where this stands
+
+The draft is written (`.codeo/487/plan-draft.md`, not committed) and waits at the review gate for the engineer's approve, change or reject. No question is open: the issue left nothing open, and each choice the draft makes follows an existing convention (Notes). Once approved, the plan is saved under `docs/plans/` and the footprint is checked.
+
+## Questions
+
+None.
+
+## Notes
+
+- 2026-12-18 — **Shape:** a plan under `docs/plans/` (a scoped body of work, no standing decision), one pull request, eight tasks. No overlay section exists for `plan-shape`, `proof-of-done` or `wiki-rules` (exit 3 each), so the generic shape and the conventions of the existing plans apply. No invariants document, no shared environment, no `wiki` module. `inflight.sh --except 487`: no other workflow in flight.
+- 2026-12-18 — **What Part 2 of #483 ran**, checked before `docs/gate.md` is edited (the proof comment on #483, 2026-12-18T20:53Z, point 8): `--dry-run` and `--no-merge` with its proof comment, on the Linux gatekeeper and the Mac, with the Mac host read from `gate.macHost` in the config. Not run: a pull request merged through the gate (the throwaway pull request was closed unmerged) and `codeo gate watch`. This matches the issue's third criterion.
+- 2026-12-18 — **Calls the draft makes, none asked as a question:**
+  - A `changelog.d/487.md` fragment is written, as `CONTRIBUTING.md` ("Changelog entries") says and as the earlier documentation-only issues did (#298, #309).
+  - The `usage.sh` agy-runs line goes in `docs/clock.md` → "The Log time part", beside the paragraph on the agy groups: no page lists `usage.sh`'s stderr lines, and that paragraph is where the page describes what `usage.sh` prints about agy.
+  - `CODEO_CLOCK_NOW` is also described as "ISO-8601 UTC" (`scripts/clock.sh` header, `docs/clock.md` "Environment variables"); it goes through the same `epoch` as `--since`, so both lines are corrected with the `--since` ones, under the fifth criterion.
+  - The home-sync pointer names `init` beside `triage`, `cleanup` and `issue`, as `docs/home-checkout.md` does: `init`'s overlay carries the sentence too, and the existing step only tells the reader to copy another paragraph of it.
+  - `docs/release-checklist.md` step 5 keeps `bash scripts/doctor.sh` (for `board`, `gh-scopes` and `gate`) and says to run it on the Linux gatekeeper or in a dev container, which is how it stays consistent with F7.
+- 2026-12-18 — Under `gate.mode: local` nothing runs the `ruleset-claims` check (`doctor` skips it, `tools/rulesets.sh check` does not do it). The plan only documents this. A way to run that check under `local` is later work, to be filed with `/codeo:issue` from a home checkout (the role check refuses `/codeo:issue` in this container).
+- 2026-12-18 — `doctor`'s `plugin-pin` row reads the checkout, so it cannot tell that the installed plugin is older than the pin (how #483's first gatekeeper dry-run ran the 1.3.0 gate). Not this issue's. A check of the installed plugin's version is later work, to be filed with `/codeo:issue` from a home checkout.
+
+## Outcome
+
+_Pending — written at the hand-off._
+
+## Log
+
