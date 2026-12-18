@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 is written: clear, forward to `/codeo:close`. (Round 1 went back to `/codeo:plan`.) Two blocking findings and four non-blocking ones, every one the plan's: the code does what the plan says and the plan's text was wrong or incomplete. Nothing is open as a question.
+Round 2 is written: clear, forward to `/codeo:close`. (Round 1 went back to `/codeo:plan`.) No blocking finding; two non-blocking ones (F7, F8) are recorded. Nothing is open as a question.
 
 ## Questions
 
