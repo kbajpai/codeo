@@ -349,6 +349,7 @@ agy_failure_cause() {
     fi
 }
 
+# Copied byte for byte from .devcontainer/codeo-track.sh (the parity test in tests/review.test.sh keeps the two in step).
 # redact_credentials: standard input to standard output, each credential replaced by `<redacted>`. The one place the
 # rules live; it reads no variable and writes nothing else. The rules run in this order: GitHub token prefixes; the word
 # after `Bearer`; everything after an `Authorization` header name (a quote or spaces may come before the colon, a quote
