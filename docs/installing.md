@@ -160,7 +160,12 @@ There are two ways on. `--plugin-only` installs and updates the plugins and leav
 curl -fsSL https://raw.githubusercontent.com/kbajpai/codeo/main/install.sh | bash -s -- --plugin-only
 ```
 
-`--replace-command` replaces the command at that path with codeo's own and goes on; on a machine with no command there, or with codeo's own, it changes nothing. When it does replace a command that was not codeo's own, the installer prints `install: <path> was not codeo's own command; replaced by codeo's own` and then `install: wrote <path>` on stdout.
+`--replace-command` replaces the command at that path with codeo's own and goes on; on a machine with no command there, or with codeo's own, it changes nothing. When it does replace a command that was not codeo's own, the installer prints these two lines on stdout:
+
+```
+install: <path> was not codeo's own command; replaced by codeo's own
+install: wrote <path>
+```
 
 The host command half writes these files, each with the executable bit where it is a script:
 
@@ -174,7 +179,19 @@ The host command half writes these files, each with the executable bit where it 
 
 `CODEO_HOME` names the directory the six helper scripts go in; a relative path is made absolute against the current directory. With `CODEO_HOME` unset and `~/codeo` a git checkout, the installer stops with `install: ~/codeo is a git checkout; set CODEO_HOME to the directory codeo should keep its files in, or run install.sh --plugin-only to install the plugins alone` before it writes anything.
 
-Every file is downloaded into a temporary directory and checked against the release's `SHA256SUMS` before the first one is written. A `SHA256SUMS` that answers HTTP 404 (an older release) is one note, `install: this release publishes no SHA256SUMS; the downloads were not verified`, and the install goes on. Any other failure to fetch it, a hash that differs and a file the sums leave out are refused with `nothing changed` and exit 1. A refusal changes nothing, not even the files that verified. A file that is already identical is left alone, a symbolic link at a destination is replaced by a regular file, and a missing optional file (`codeo-serve.sh`, `codeo-pool.sh` or the man page of an older release) is skipped with a note, unless the release's `SHA256SUMS` lists it: a listed file that cannot be fetched is refused like any other, with `nothing changed`. The files that differ are written by moving them into place, the helper files first and `codeo` last. When a move fails, the files already moved are put back and the installer stops with `install: could not write <path>; nothing changed` on stderr and exit 1. When a file cannot be put back either, it stops with `install: install failed part-way: <files> are new, <files> still old; run install.sh again to finish` on stderr and exit 1. The installer never edits a shell profile: it prints the line to add when `~/.local/bin` is not on `PATH`, and one line pointing at the [quick start](quickstart.md#3-install-the-codeo-command) when the man page or a completion was written for the first time.
+Every file is downloaded into a temporary directory and checked against the release's `SHA256SUMS` before the first one is written. A `SHA256SUMS` that answers HTTP 404 (an older release) is one note, `install: this release publishes no SHA256SUMS; the downloads were not verified`, and the install goes on. Any other failure to fetch it, a hash that differs and a file the sums leave out are refused with `nothing changed` and exit 1. A refusal changes nothing, not even the files that verified. A file that is already identical is left alone, a symbolic link at a destination is replaced by a regular file, and a missing optional file (`codeo-serve.sh`, `codeo-pool.sh` or the man page of an older release) is skipped with a note, unless the release's `SHA256SUMS` lists it: a listed file that cannot be fetched is refused like any other, with `nothing changed`. The files that differ are written by moving them into place, the helper files first and `codeo` last. When a move fails, the files already moved are put back and the installer stops with this line on stderr and exit 1:
+
+```
+install: could not write <path>; nothing changed
+```
+
+When a file cannot be put back either, it stops with this line on stderr and exit 1:
+
+```
+install: install failed part-way: <files> are new, <files> still old; run install.sh again to finish
+```
+
+The installer never edits a shell profile: it prints the line to add when `~/.local/bin` is not on `PATH`, and one line pointing at the [quick start](quickstart.md#3-install-the-codeo-command) when the man page or a completion was written for the first time.
 
 `--scope project` installs both plugins for one project instead of for you. Run it inside the project's git repository (any folder in it works); it writes the project's `.claude/settings.json`:
 
