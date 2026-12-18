@@ -721,10 +721,10 @@ install_cli() {
         [[ -e $dest || -L $dest ]] && existed[i]=1
         bits=755
         case $name in codeo.1 | completion.*) bits=644 ;; esac
-        if [[ -L $dest ]]; then
-            links[i]=$(readlink "$dest") || links[i]="?"
-        elif [[ -d $dest ]]; then
+        if [[ -d $dest ]]; then
             die "could not write $dest: it is a directory"
+        elif [[ -L $dest ]]; then
+            links[i]=$(readlink "$dest") || links[i]="?"
         elif [[ -f $dest ]] && cmp -s "$stage/$name" "$dest" && { [[ $bits -ne 755 ]] || [[ -x $dest ]]; }; then
             continue
         fi

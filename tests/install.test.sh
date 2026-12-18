@@ -2603,6 +2603,33 @@ t_cli_symlink_is_replaced() {
     [[ $(printf '%s\n' "$in_out" | grep -c 'symbolic link') == 1 ]] || fail "more than one link note"
 }
 
+# expect_link_to_dir_refused <dest>: --cli-only refuses a destination that is a symbolic link to a directory, like a
+# plain directory, and writes nothing: the link stays, its target stays empty, no other destination and no temp file appears.
+expect_link_to_dir_refused() {
+    local dest=$1
+    mkdir -p "$in_dir/elsewhere/dir" "${dest%/*}"
+    ln -s "$in_dir/elsewhere/dir" "$dest"
+    in_run --cli-only
+    [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1 (stdout: $in_out; stderr: $in_err)"
+    [[ $in_err == *"install: could not write $dest: it is a directory"* ]] || fail "stderr: $in_err"
+    [[ -L $dest && $(readlink "$dest") == "$in_dir/elsewhere/dir" ]] || fail "link changed"
+    [[ -z $(ls -A "$in_dir/elsewhere/dir") ]] || fail "target directory not empty: $(ls -A "$in_dir/elsewhere/dir")"
+    [[ $in_out != *'replaced by a regular file'* && $in_out != *'install: wrote'* ]] || fail "stdout: $in_out"
+    [[ -z $(find "$in_dir/home" -type f) ]] || fail "files written: $(find "$in_dir/home" -type f)"
+}
+
+t_cli_helper_link_to_directory_is_refused() {
+    in_setup cli_link_dir_helper; in_mode=''
+    in_release v1.1.1
+    expect_link_to_dir_refused "$in_dir/home/codeo/codeo-host.sh"
+}
+
+t_cli_launcher_link_to_directory_is_refused() {
+    in_setup cli_link_dir_launcher; in_mode=''
+    in_release v1.1.1
+    expect_link_to_dir_refused "$in_dir/home/.local/bin/codeo"
+}
+
 t_cli_path_hint() {
     in_setup cli_hint; in_mode=''
     in_release v1.1.1
@@ -3324,6 +3351,8 @@ cases=(
     t_cli_different_file_is_replaced
     t_cli_executable_bit_restored
     t_cli_symlink_is_replaced
+    t_cli_helper_link_to_directory_is_refused
+    t_cli_launcher_link_to_directory_is_refused
     t_cli_failed_move_is_rolled_back
     t_cli_failed_restore_names_the_files
     t_cli_path_hint
