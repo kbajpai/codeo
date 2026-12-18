@@ -1885,8 +1885,31 @@ run_unusable_output_redacts_every_credential_form() {
     row client-secret '{"client_secret":"GOCSPX-AbCdEf12"}' GOCSPX
     row secret-key 'STRIPE_SECRET_KEY=sk_live_AbCdEf12' sk_live
     row secret-access-key 'AWS_SECRET_ACCESS_KEY=wJalr/AbCdEf+12' wJalr
+    row json-quoted '{"a":{"password":"hunter2xyz"},"b":1}' hunter2xyz
+    [[ "$err" == "${prefix}"'{"a":{"password":"<redacted>"},"b":1}' ]] || assert_eq json-quoted-kept "name, quotes and braces kept" "$err"
     row json-unquoted '{"a":{"password":hunter2xyz},"b":1}' hunter2xyz
-    [[ "$err" == "${prefix}"'{"a":{"password":<redacted>},"b":1}' ]] || assert_eq json-unquoted-kept "name and braces kept" "$err"
+    row dq-tail '"password":"ab,cd;ef&gh"' cd\;ef ab,cd
+    [[ "$err" == "${prefix}"'"password":"<redacted>"' ]] || assert_eq dq-tail-kept "value to the closing quote" "$err"
+    row dq-spaces 'password: "my long pass" next' 'long pass'
+    [[ "$err" == "${prefix}"'password: "<redacted>" next' ]] || assert_eq dq-spaces-kept "text after the closing quote kept" "$err"
+    row sq-spaces "PASSWORD='a b c' x" 'a b c'
+    [[ "$err" == "${prefix}PASSWORD='<redacted>' x" ]] || assert_eq sq-spaces-kept "text after the closing quote kept" "$err"
+    row dq-unclosed 'password: "unclosed value here' unclosed
+    [[ "$err" == "${prefix}"'password: "<redacted>' ]] || assert_eq dq-unclosed-kept "redacted to the end of the line" "$err"
+    row unquoted-tail 'password=p@ss;word' ';word' 'p@ss'
+    [[ "$err" == "${prefix}password=<redacted>" ]] || assert_eq unquoted-tail-kept "whole value redacted" "$err"
+    row escaped-secret '{"response":"{\"client_secret\":\"GOCSPX-ZZ\"}"}' GOCSPX
+    [[ "$err" == "${prefix}"'{"response":"{\"client_secret\":\"<redacted>\"}"}' ]] || assert_eq escaped-secret-kept "escaped quotes kept" "$err"
+    row escaped-two-fields '{"response":"{\"client_secret\":\"GOCSPX-ZZ\",\"other\":\"keep\",\"password\":\"hunter2\",\"x\":1}"}' GOCSPX hunter2
+    [[ "$err" == "${prefix}"'{"response":"{\"client_secret\":\"<redacted>\",\"other\":\"keep\",\"password\":\"<redacted>\",\"x\":1}"}' ]] || assert_eq escaped-two-fields-kept "the other field survives" "$err"
+    row escaped-unclosed '\"password\":\"unclosed' unclosed
+    [[ "$err" == "${prefix}"'\"password\":\"<redacted>' ]] || assert_eq escaped-unclosed-kept "redacted to the end of the line" "$err"
+    row escaped-cookie '{\"cookie\":\"SID=abc\",\"a\":1}' SID=abc
+    [[ "$err" == "${prefix}"'{\"cookie\":\"<redacted>' ]] || assert_eq escaped-cookie-kept "cookie redacted to the end of the line" "$err"
+    row url-fragment 'https://x/cb#access_token=AbCdEf&token_type=Bearer' AbCdEf
+    [[ "$err" == "${prefix}"'https://x/cb#access_token=<redacted>&token_type=Bearer' ]] || assert_eq url-fragment-kept "fragment value redacted, rest kept" "$err"
+    row oauth-url-with-key 'https://accounts.google.com/o/oauth2/auth?key=AAA&login_hint=alice@example.com&client_secret_hint=zz' alice AAA zz
+    [[ "$err" == "${prefix}"'https://accounts.google.com/o/oauth2/auth?<redacted>' ]] || assert_eq oauth-url-with-key-kept "host and path kept, query gone" "$err"
     row url-code 'visit https://x.com/cb?code=4/0AfAbCdEf&state=1 now' 4/0AfAbCdEf
     [[ "$err" == "${prefix}visit https://x.com/cb?code=<redacted>&state=1 now" ]] || assert_eq url-code-kept "host, path and state kept" "$err"
     row url-access-token 'GET /cb?state=1&access_token=AbCdEf12&x=2' AbCdEf12
@@ -1899,7 +1922,7 @@ run_unusable_output_redacts_every_credential_form() {
     row secret-access-key-hyphen 'aws-secret-access-key: AbCdEf12xy' AbCdEf12xy
     row url-code-amp 'GET /cb?state=1&code=4/0AfAbCdEf' 4/0AfAbCdEf
     row two-secrets 'password=aaaa1111 api_key=bbbb2222' aaaa1111 bbbb2222
-    for line in 'jetski: no output produced' 'authorization: required for this endpoint' '"code": 404' 'exit code: 1' 'open ENOENT code=ENOENT' 'enter your password' 'a secret garden' 'the bare key: value'; do
+    for line in 'jetski: no output produced' 'authorization: required for this endpoint' '"code": 404' 'exit code: 1' 'open ENOENT code=ENOENT' 'enter your password' 'a secret garden' 'the bare key: value' 'password=""' "password=''"; do
         unusable_case '{"status":"SUCCESS","response":""}' "$line"
         assert_eq "unchanged $line" "$prefix$line" "$err"
     done

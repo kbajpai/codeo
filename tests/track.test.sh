@@ -863,6 +863,10 @@ redact_row client-secret 'gh: "client_secret":"GOCSPX-AbCdEf12"' '"client_secret
 redact_row secret-access-key 'gh: AWS_SECRET_ACCESS_KEY=wJalr/AbCdEf+12' 'AWS_SECRET_ACCESS_KEY=<redacted>' wJalr
 redact_row url-code 'gh: https://x.com/cb?code=4/0AfAbCdEf&state=1' 'https://x.com/cb?code=<redacted>&state=1' 4/0AfAbCdEf
 redact_row code-number 'gh: "code": 404' '"code": 404' '<redacted>'
+redact_row dq-tail 'gh: "password":"ab,cd;ef&gh"' '"password":"<redacted>"' 'cd;ef'
+redact_row unquoted-tail 'gh: password=p@ss;word' 'password=<redacted>' ';word'
+redact_row escaped-secret 'gh: {"response":"{\"client_secret\":\"GOCSPX-ZZ\"}"}' '{"response":"{\"client_secret\":\"<redacted>\"}"}' GOCSPX
+redact_row url-fragment 'gh: https://x/cb#access_token=AbCdEf&token_type=Bearer' 'https://x/cb#access_token=<redacted>&token_type=Bearer' AbCdEf
 redact_row password-prose 'gh: enter your password' 'enter your password' '<redacted>'
 redact_row two-secrets 'gh: password=aaaa1111 api_key=bbbb2222' 'password=<redacted> api_key=<redacted>' aaaa1111 bbbb2222
 cause_fixture
