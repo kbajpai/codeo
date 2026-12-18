@@ -140,15 +140,6 @@ Match after `#` too (`[?&#]`).
 
 ## Notes
 
-### Footprint
-
-```
-files:      scripts/review.sh, .devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers.manifest, tests/review.test.sh, tests/track.test.sh, tests/review-docs.test.sh, docs/review-engine.md, docs/troubleshooting.md, docs/plans/2026-12-17-redact-generic-credential-forms-433.md, changelog.d/433.md
-wiki:       none
-exclusive:  none
-sequenced:  beside #403 — docs/troubleshooting.md, disjoint entries (qc.md Q1); beside #403 — templates/containers.manifest, restamped by whichever merges second (qc.md Q2)
-```
-
 - 2026-12-17 — Q5-Q8 were answered by the engineer in the session chat; the answers above are their words, transcribed by the skill (Q7's backslash-quote text is as typed, with the escaping the dossier needs).
 - 2026-12-17 — Q1-Q4 were answered by the engineer in the session chat; the answers above are their words, transcribed verbatim by the skill. Q2's parenthesis offered a choice; the extended list (adding `secret_key`, `secret-key`, `secret_access_key`) is taken, since it is the engineer's stated list and the parenthesis only says it may be dropped.
 - Shape, once the questions close: one implementation plan under `docs/plans/`, no separate reference document (a bug fix; the reasoning stays in the plan and here). One pull request.
@@ -163,6 +154,26 @@ sequenced:  beside #403 — docs/troubleshooting.md, disjoint entries (qc.md Q1)
 **Documentation the plan changes:** `docs/review-engine.md` (the redaction sentence), `docs/troubleshooting.md` (the unusable-output entry and the tracking-comment cause entry), `changelog.d/433.md`; `tests/review-docs.test.sh` asserts the pages. No wiki module. No intake question was resolved here, no `/codeo:issue` was filed, and the optional `engineering` skills were not used.
 
 
+### Round 2
+
+2026-12-18
+(send-back from qc.md round 1)
+
+**Plan:** `docs/plans/2026-12-17-redact-generic-credential-forms-433.md`, with a "Round 2" section and Tasks 5-8 added (unstaged, approved by the engineer); Tasks 1-4 stay as round 1. **Shape:** the same implementation plan, extended; no reference document.
+
+**Decisions.** Q5: a quoted value is redacted to its closing quote, `"` and `'` as separate cases, empty `""`/`''` kept, an unclosed quote to the end of the line. Q6: an unquoted value stops only at a space, a quote or `&` (accepted cost: unquoted JSON-like text and the `agy denied: … (export PASSWORD=x), …` text lose their tail). Q7: the new rules also cover JSON-escaped forms, each value ending at its first `\"` so two fields on a line are two matches (tested); the `Cookie` rule too; `token` and `Authorization` untouched. Q8: the URL anchor is `[?&#]`. Without a question: F1 is fixed by moving the Google OAuth-URL rule ahead of `redact_credentials` inside `redact_text` (`scripts/review.sh` only, outside the compared function); F3, F8 and F9 are wording fixes in the troubleshooting page, the function comment and the changelog; F5 and F6 are accepted. **Options rejected:** keep round 1's single value rule and document every stop character (Q5); keep Q3's stop set, with or without `)` (Q6); leave the escaped forms as a documented limit (Q7); query only (Q8); put the OAuth rule behind the shared rules and widen its class instead (leaves the `<redacted>` token in the query for the next rule to trip on).
+
+**Documentation the plan changes:** `docs/review-engine.md` (the redaction and limits sentences), `docs/troubleshooting.md` (the tracking-comment entry and the unusable-output entry), `changelog.d/433.md`; `tests/review-docs.test.sh` asserts the pages. No wiki module. No `/codeo:issue` was filed (F4-F7 were taken into this change instead), and the optional `engineering` skills were not used. #403 is now at `close` with a pull request open and may merge first; `templates/containers.manifest` is then restamped by this branch after merging `main` (`containers.sh --stamp`).
+
+### Footprint
+
+```
+files:      scripts/review.sh, .devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers.manifest, tests/review.test.sh, tests/track.test.sh, tests/review-docs.test.sh, docs/review-engine.md, docs/troubleshooting.md, docs/plans/2026-12-17-redact-generic-credential-forms-433.md, changelog.d/433.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #403 — docs/troubleshooting.md, disjoint entries (qc.md Q1); beside #403 — templates/containers.manifest, restamped by whichever merges second (qc.md Q2)
+```
+
 ## Log
 
 - 2026-12-17 — Q1-Q4 raised · cost: codeo 1.3.0 · 1m · fable-5-2 95k in + 605k cached / 8k out · time: model 1m19s · tools 0m02s · network 0m06s · engineer 0m00s · idle 0m00s · wall 1m27s · on linux-x86_64
@@ -170,3 +181,4 @@ sequenced:  beside #403 — docs/troubleshooting.md, disjoint entries (qc.md Q1)
 - 2026-12-17 — planned: docs/plans/2026-12-17-redact-generic-credential-forms-433.md · cost: codeo 1.3.0 · 21m · fable-5-2 100k in + 840k cached / 8k out · sonnet-5-5 126k in + 681k cached / 23k out · time: model 4m12s · tools 0m03s · network 0m17s · engineer 16m20s · idle 0m00s · wall 20m52s · on linux-x86_64
 - 2026-12-17 — Q5-Q8 raised (round 2, send-back from qc.md round 1) · cost: codeo 1.3.0 · 1m · fable-5-2 293k in + 631k cached / 5k out · time: model 0m52s · tools 0m04s · network 0m01s · engineer 0m00s · idle 0m00s · wall 0m57s · on linux-x86_64
 - 2026-12-17 — Q5-Q8 answered; round 2 draft presented for approval (plan-draft.md) · cost: codeo 1.3.0 · 27m · fable-5-2 296k in + 944k cached / 6k out · sonnet-5-5 58k in + 2.6M cached / 26k out · time: model 3m55s · tools 3m04s · network 0m05s · engineer 20m24s · idle 0m00s · wall 27m28s · on linux-x86_64
+- 2026-12-18 — planned (round 2): docs/plans/2026-12-17-redact-generic-credential-forms-433.md · cost: codeo 1.3.0 · 49m · fable-5-2 296k in + 944k cached / 6k out · sonnet-5-5 61k in + 4M cached / 30k out · time: model 4m27s · tools 3m08s · network 0m29s · engineer 41m44s · idle 0m00s · wall 49m48s · on linux-x86_64
