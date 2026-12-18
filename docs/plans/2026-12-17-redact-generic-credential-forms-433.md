@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+**Rounds.** Tasks 1-4 are done (round 1: commits `00a7756`, `ba3b2c4`, `754bd77`). Tasks 5-8 are round 2, written after QC's round 1 (`.codeo/433/qc.md`, findings F1-F9) and the answers to Q5-Q8. Round 1's text below stays as it was written; where round 2 changes it, "Round 2" says so. Only Tasks 5-8 are open.
+
 **Goal:** `redact_text` in `scripts/review.sh` (and so the exit-14 stderr detail and the diagnostic log) redacts the six forms #373's reviewer found passing through — `api_key=…`, `x-api-key: …`, `password=…`, `Cookie: …`, `"client_secret":"…"`, a URL's `code=` — and the families they belong to, with the rules kept as one piece of logic shared with `codeo-track.sh`.
 
 **Architecture:** Three rules are added to `redact_credentials` — the one function copied byte for byte into `scripts/review.sh`, `.devcontainer/codeo-track.sh` and its template — after the `token` rule and before the URL-userinfo rule. The Google rules and the home-directory rewrite stay in `redact_text`, outside the shared function. The template is edited, restamped, and the repository's own copy refreshed from it.
@@ -128,11 +130,132 @@ Run a single file with `bash tests/run.sh <name-substring>`; `bash tests/run.sh 
 | The parity test still passes; templates restamped | Task 2: three copies identical, `--stamp` and `--force`, `template-manifest` and `containers` pass |
 | `docs/review-engine.md` and `docs/troubleshooting.md` list what is redacted, matching the code | Task 3, checked by `tests/review-docs.test.sh` |
 
+## Round 2 — answering QC round 1
+
+### Decisions (Q5-Q8, and my calls for the rest)
+
+- **Q5 — a quoted value is redacted up to its closing quote.** Separate `"` and `'` cases: `"password":"ab,cd;ef&gh"` gives `"password":"<redacted>"`, `password: "my long pass" next` gives `password: "<redacted>" next`. An empty `""` or `''` is left as it is. A quote that never closes is redacted to the end of the line: `password: "unclosed value here` gives `password: "<redacted>`.
+- **Q6 — an unquoted value stops only at a space, a quote or `&`.** `password=p@ss;word` gives `password=<redacted>`; `?password=x&state=1` keeps `&state=1`. **Accepted over-redaction, the cost of Q6:** `,`, `;`, `}`, `]` and `)` no longer stop a value, so unquoted JSON-like text `{"a":{"password":hunter2},"b":1}` becomes `{"a":{"password":<redacted>"b":1}`, and `agy denied: Bash (export PASSWORD=hunter2), Bash (ls)` becomes `agy denied: Bash (export PASSWORD=<redacted> Bash (ls)`. Valid JSON has its strings in quotes, so Q5's case keeps its shape. Round 1's `json-unquoted` row, which expected the braces kept, changes (Task 5).
+- **Q7 — JSON-escaped forms, for the new rules only.** `\"name\":\"value\"` as it appears inside a JSON string. The value runs to the first `\"` and no further: it is made of characters other than a backslash, and of a backslash followed by anything but a quote, so two escaped fields on one line are two matches. Tested: `{"response":"{\"client_secret\":\"GOCSPX-ZZ\",\"other\":\"keep\",\"password\":\"hunter2\",\"x\":1}"}` redacts `client_secret` and `password` and keeps `other`. An escaped value with no closing `\"` on the line is redacted to the end of the line. The `Cookie` rule also accepts `\"` where it accepts `"`; the existing `token` and `Authorization` rules are not touched.
+- **Q8 — the URL anchor is `[?&#]`.** A token in a URL fragment is redacted: `https://x/cb#access_token=AbCdEf&token_type=Bearer` gives `…#access_token=<redacted>&token_type=Bearer`.
+- **F1, the OAuth sign-in URL (my call).** In `redact_text` the OAuth-URL rule moves to the front: `sed` for that one rule, then `redact_credentials`, then the `ya29.`, `1//` and `AIza` rules, then the `~` rewrite. The generic rules then never write `<redacted>` into the query the Google rule is about to match. `redact_text` lives only in `scripts/review.sh` and is outside the compared function, so parity is unaffected. Tested: `https://accounts.google.com/o/oauth2/auth?key=AAA&login_hint=alice@example.com&client_secret_hint=zz` gives `…/auth?<redacted>`.
+- **F3, F8, F9 (my calls).** The tracking-comment entry in `docs/troubleshooting.md` says the cause text goes through the shared credential rules (`redact_credentials`), and that the Google forms and the `~` rewrite belong to the exit-14 log only. The comment above `redact_credentials` says a `Cookie` rule needs a colon. The changelog bullet and the troubleshooting list say "among others" or link, and name every keyword.
+- **F6, F5, kept.** The `Cookie` rule still runs to the end of the line (Q3's answer). The lost parenthesis after a `PASSWORD=` in `agy denied:` text is accepted with Q6.
+
+### Rule text (replaces round 1's three lines)
+
+In `redact_credentials`, between the `token` rule and the `://` rule, nine lines replace round 1's three. Written as they must stand in the single-quoted program (each `'` is `'"'"'`):
+
+```
+        s#(^|[^A-Za-z0-9])([Cc][Oo][Oo][Kk][Ii][Ee]\\?["'"'"']? *: *\\?["'"'"']?)[^ ].*#\1\2<redacted>#
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy])\\"[ ]*[=:][ ]*\\")([^\\]|\\[^"])+\\"#\1<redacted>\\"#g
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy])\\"[ ]*[=:][ ]*\\")([^\\]|\\[^"])+$#\1<redacted>#
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy])"?[ ]*[=:][ ]*")[^"]+"#\1<redacted>"#g
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy])"?[ ]*[=:][ ]*")[^"]+$#\1<redacted>#
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy])'"'"'?[ ]*[=:][ ]*'"'"')[^'"'"']+'"'"'#\1<redacted>'"'"'#g
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy])'"'"'?[ ]*[=:][ ]*'"'"')[^'"'"']+$#\1<redacted>#
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy])["'"'"']?[ ]*[=:][ ]*)[^ "'"'"'&]+#\1<redacted>#g
+        s#([?&#]([Cc][Oo][Dd][Ee]|[Aa][Cc][Cc][Ee][Ss][Ss][_-]?[Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-]?[Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-]?[Tt][Oo][Kk][Ee][Nn]|[Kk][Ee][Yy])=)[^& #"'"'"'<>]*#\1<redacted>#g
+```
+
+In order: the `Cookie` line; an escaped double-quoted value, closed and unclosed; a double-quoted value, closed and unclosed; a single-quoted value, closed and unclosed; an unquoted value; the URL query or fragment. The keyword list (`api_key`, `api-key`, `apikey`, `password`, `passwd`, `secret`, `secret_key`, `secret-key`, `secret_access_key`, `secret-access-key`, any letter case) is unchanged. I ran the nine lines through GNU `sed` on 21 lines (every case above, `Cookie: SID=abc; x=1`, `"code": 404 exit code: 1 code=ENOENT` and the other stay-lines) and then through the real `tests/review.test.sh` and `tests/track.test.sh` in a scratch worktree with all three copies changed: the only new failure was round 1's `json-unquoted-kept` assertion, which Q6 changes on purpose, and the known unrelated case. BSD `sed` is not available here; the lines use only constructs round 1's lines and the existing rules already use (`\\` for a backslash, `[^\\]`, `[^"]`, `#` as the delimiter).
+
+New `redact_text` (in `scripts/review.sh` only):
+
+```bash
+redact_text() {
+    local home=${HOME:-} esc
+    sed -E 's#(accounts\.google\.com/o/oauth2/[A-Za-z0-9_/.-]*\?)[^ "<>]*#\1<redacted>#g' | redact_credentials | sed -E '
+        s/ya29\.[A-Za-z0-9_.-]+/<redacted>/g
+        s#(^|[^A-Za-z0-9])1//[A-Za-z0-9_-]{20,}#\1<redacted>#g
+        s/AIza[A-Za-z0-9_-]{20,}/<redacted>/g' |
+        if [[ -n $home && $home != / ]]; then
+            ...the home-directory branch, unchanged
+```
+
+with the comment above it saying the order: the OAuth sign-in URL first, then the shared rules, then the `ya29.`, `1//` and `AIza` forms, then `~`.
+
+```mermaid
+flowchart LR
+    A[text] --> O["OAuth sign-in URL query (moved first)"] --> B["1-4 GitHub, Bearer, Authorization, token"]
+    B --> C["5 Cookie / Set-Cookie line, escaped form too"] --> D["6 name = value: escaped, double-quoted, single-quoted (closed, unclosed), unquoted"]
+    D --> E["7 URL query or fragment: code, access_token, refresh_token, id_token, key"] --> F["8 URL userinfo"] --> G["9 40+ hex"]
+    G --> H["ya29. / 1// / AIza"] --> I["~ for HOME"]
+```
+
+### Global Constraints (round 2)
+
+- Round 1's constraints stand: one function body in three copies (template first, then `containers.sh --stamp` and `--force`), POSIX ERE only with every keyword in `[Aa]` classes, `#` as the delimiter, and no `\b`, `I` flag or `\s`. The three nine-line blocks must be byte-identical; `redact_text` is the one change outside them and only in `scripts/review.sh`.
+- **Invariants:** none configured.
+- **Documentation moved:** `docs/review-engine.md` (the redaction sentence and the limits sentence), `docs/troubleshooting.md` (the tracking-comment entry, the unusable-output entry), `changelog.d/433.md`. No wiki module, no diagram on those pages changes.
+- **Footprint:** the same eleven files as round 1 (the plan file included); nothing new. **Overlap:** #403 shares `docs/troubleshooting.md` and `templates/containers.manifest`; QC's Q1 and Q2 were answered *proceed and coordinate*, recorded in `sequenced:`.
+- No task needs the shared environment; none runs on the engineer's host.
+
+### Task 5 — Failing rows first (tests only)
+
+**Files:** `tests/review.test.sh`, `tests/track.test.sh`.
+
+- [ ] In `run_unusable_output_redacts_every_credential_form`, replace round 1's two `json-unquoted` lines with a valid-JSON row and an unquoted one:
+  `row json-quoted '{"a":{"password":"hunter2xyz"},"b":1}' hunter2xyz`, then the exact-line assert `{"a":{"password":"<redacted>"},"b":1}` (same shape as the existing `-kept` asserts); and `row json-unquoted '{"a":{"password":hunter2xyz},"b":1}' hunter2xyz` with no exact-line assert (Q6's over-redaction is not pinned).
+- [ ] Add rows, each `row <name> '<stderr line>' <secret>...` with the exact-line assert named in brackets where one is given:
+  - `dq-tail` `'"password":"ab,cd;ef&gh"'` secrets `cd;ef` `ab,cd` [`"password":"<redacted>"`]
+  - `dq-spaces` `'password: "my long pass" next'` secret `long pass` [`password: "<redacted>" next`]
+  - `sq-spaces` `"PASSWORD='a b c' x"` secret `a b c` [`PASSWORD='<redacted>' x`]
+  - `dq-unclosed` `'password: "unclosed value here'` secret `unclosed` [`password: "<redacted>`]
+  - `unquoted-tail` `'password=p@ss;word'` secrets `;word` `p@ss` [`password=<redacted>`]
+  - `escaped-secret` `'{"response":"{\"client_secret\":\"GOCSPX-ZZ\"}"}'` secret `GOCSPX` [`{"response":"{\"client_secret\":\"<redacted>\"}"}`]
+  - `escaped-two-fields` `'{"response":"{\"client_secret\":\"GOCSPX-ZZ\",\"other\":\"keep\",\"password\":\"hunter2\",\"x\":1}"}'` secrets `GOCSPX` `hunter2` [`{"response":"{\"client_secret\":\"<redacted>\",\"other\":\"keep\",\"password\":\"<redacted>\",\"x\":1}"}`] — the `\"other\":\"keep\"` field must survive
+  - `escaped-unclosed` `'\"password\":\"unclosed'` secret `unclosed` [`\"password\":\"<redacted>`]
+  - `escaped-cookie` `'{\"cookie\":\"SID=abc\",\"a\":1}'` secret `SID=abc` [`{\"cookie\":\"<redacted>`]
+  - `url-fragment` `'https://x/cb#access_token=AbCdEf&token_type=Bearer'` secret `AbCdEf` [`https://x/cb#access_token=<redacted>&token_type=Bearer`]
+  - `oauth-url-with-key` `'https://accounts.google.com/o/oauth2/auth?key=AAA&login_hint=alice@example.com&client_secret_hint=zz'` secrets `alice` `AAA` `zz` [`https://accounts.google.com/o/oauth2/auth?<redacted>`] (the F1 regression: it fails today with `?<redacted><redacted>&login_hint=…`)
+  Mind how the existing `row` and `unusable_case` helpers write and read a line (a backslash, a `{`); if a helper rewrites the line, quote it the way the existing `auth-json` row does.
+- [ ] Add `'password=""'` and `"password=''"` to the unchanged-lines loop.
+- [ ] `tests/track.test.sh`, `cause_redacts_every_credential_form`: add `redact_row` rows `dq-tail` (`'gh: "password":"ab,cd;ef&gh"'` → `'"password":"<redacted>"'`, secrets `cd;ef`), `unquoted-tail` (`'gh: password=p@ss;word'` → `'password=<redacted>'`, secrets `;word`), `escaped-secret` (the escaped line above, in `redact_row`'s form), `url-fragment`.
+- [ ] **Proof of done.** `bash tests/run.sh review.test track.test` fails, the output names the new rows (`dq-tail`, `unquoted-tail`, `escaped-secret`, `url-fragment`, `oauth-url-with-key` and the rest) as not redacted or not kept, and the only other failure is `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed` (exit 127 against 15), which also fails on the merge base.
+
+### Task 6 — The rules, the `redact_text` order, the comment, the stamp
+
+**Files:** `templates/containers/.devcontainer/codeo-track.sh`, `.devcontainer/codeo-track.sh`, `templates/containers.manifest`, `scripts/review.sh`.
+
+- [ ] In the template's `redact_credentials`, replace round 1's three added lines with the nine lines of "Rule text" above; update the comment above the function to match the rules: a `Cookie` or `Set-Cookie` line needs a colon (a quote or backslash may come before it) and is redacted to its end; a value after a keyword is redacted up to its closing quote when it opens with one (a quote that never closes: to the end of the line), otherwise up to a space, quote or `&`, also in the JSON-escaped form; the URL query or fragment forms.
+- [ ] Copy the function (comment and body) byte for byte into `scripts/review.sh`; replace `redact_text` and its comment there as shown.
+- [ ] `bash scripts/containers.sh --stamp`, then `bash scripts/containers.sh --force`. `git diff --stat` lists the template, the manifest, `.devcontainer/codeo-track.sh` and `scripts/review.sh` only.
+- [ ] **Proof of done.** `bash tests/run.sh review.test track.test template-manifest containers` leaves only the known unrelated failure. Then, as in round 1, delete each of the nine lines in turn from `scripts/review.sh` (back it up with `cp`, restore with `cp`, and check `git diff`), run `bash tests/run.sh review.test`, and expect a failure in the rows of that line each time (`escaped-*` rows for the two escaped lines, `dq-*` for the double-quoted, `sq-spaces` for the single-quoted, `unquoted-tail`/`password`/`api-key` for the unquoted, `cookie`/`escaped-cookie`, `url-*`); then move the OAuth-URL `sed` back behind `redact_credentials` and expect `oauth-url-with-key` to fail.
+
+### Task 7 — Documentation and the changelog
+
+**Files:** `docs/review-engine.md`, `docs/troubleshooting.md`, `tests/review-docs.test.sh`, `changelog.d/433.md`.
+
+- [ ] `tests/review-docs.test.sh`, `diagnostics`: first assert, in the "When agy does not run" section, `'closing quote'` and `'fragment'` and `'JSON-escaped'`, and in the unusable-output entry of `docs/troubleshooting.md`, `'fragment'`; run `bash tests/run.sh review-docs` and see the new asserts fail.
+- [ ] `docs/review-engine.md`, "The exit-14 line and its log": the redaction sentence names the value rule as: the value after `api_key`, `api-key`, `apikey`, `password`, `passwd`, `secret`, `secret_key` and `secret_access_key` (so `x-api-key`, `client_secret` and `AWS_SECRET_ACCESS_KEY` too) when `=` or `:` follows, up to the closing quote when it opens with a quote and otherwise up to a space, quote or `&`, in plain and in JSON-escaped text; the rest of a `Cookie:` or `Set-Cookie:` line; the value of `code`, `access_token`, `refresh_token`, `id_token` and `key` in a URL query or fragment; and it says the OAuth sign-in URL's whole query is replaced. The limits sentence says: a bare `key`, a `code` outside a URL, a `Cookie` without a colon and a value that is unquoted and holds a space are not covered; an unquoted value takes everything up to the next space, quote or `&`, so `,`, `;`, `}` and `)` after it are redacted with it; a `Cookie` line is redacted to its end, JSON on that line included.
+- [ ] `docs/troubleshooting.md`: the tracking-comment entry (line 41) says the first line of `gh`'s answer is redacted with the shared credential rules, which are GitHub tokens, `Authorization`, `Bearer` and `token` values, URL passwords, 40 or more hex digits and the forms the exit-14 log lists for keys, passwords, secrets, cookies and URL-query or fragment tokens; it names no Google form and no home-directory rewrite there. The unusable-output entry's parenthesis says "among others" and links to the full list.
+- [ ] `changelog.d/433.md`: the bullet names every keyword (`api_key`, `api-key`, `apikey`, `password`, `passwd`, `secret`, `secret_key`, `secret_access_key`), the quoted and JSON-escaped forms, the URL query or fragment, and ends `(#433)`; a second bullet says the Google OAuth sign-in URL is redacted ahead of the shared rules, so a `key` or `code` parameter in it no longer exposes the rest of the query. The header line stays.
+- [ ] **Proof of done.** `bash tests/run.sh review-docs changelog links` exits 0 and `bash tools/changelog.sh cat | grep -F '(#433)'` prints both bullets.
+
+### Task 8 — Whole suite and shellcheck
+
+- [ ] **Proof of done.** `shellcheck -S warning scripts/review.sh .devcontainer/codeo-track.sh templates/containers/.devcontainer/codeo-track.sh tests/review.test.sh tests/track.test.sh tests/review-docs.test.sh` exits 0, `bash scripts/containers.sh --check` exits 0, and `bash tests/run.sh` leaves only `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed`, which fails the same way on the merge base `6d7dad7`.
+
+### What QC findings round 2 answers
+
+| Finding | Where |
+|---|---|
+| F1 OAuth regression (blocking) | `redact_text` reorder, Task 6; row `oauth-url-with-key`, Task 5 |
+| F2 quoted values leak (blocking) | Q5, Q6; rules 6 and the unquoted rule, Task 6; rows `dq-*`, `sq-spaces`, `unquoted-tail`, Task 5 |
+| F3 troubleshooting wording (blocking) | Task 7 |
+| F4 JSON-escaped (non-blocking) | Q7; escaped rules, Task 6; `escaped-*` rows |
+| F5 lost parenthesis | accepted with Q6; stated in the plan and the docs |
+| F6 `Cookie` to end of line | kept (Q3); stated in the docs |
+| F7 URL fragment | Q8; `[?&#]` anchor; row `url-fragment` |
+| F8 comment, changelog | Tasks 6 and 7 |
+| F9 partial list | Task 7 |
+
 ## Footprint
 
 ```
 files:      scripts/review.sh, .devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers.manifest, tests/review.test.sh, tests/track.test.sh, tests/review-docs.test.sh, docs/review-engine.md, docs/troubleshooting.md, docs/plans/2026-12-17-redact-generic-credential-forms-433.md, changelog.d/433.md
 wiki:       none
 exclusive:  none
-sequenced:  none
+sequenced:  beside #403 — docs/troubleshooting.md, disjoint entries (qc.md Q1); beside #403 — templates/containers.manifest, restamped by whichever merges second (qc.md Q2)
 ```
