@@ -194,7 +194,7 @@ cm_run() {
         ${repo_url:+CODEO_REPO_URL="$repo_url"} ${CODEO_RAW_URL:+CODEO_RAW_URL="$CODEO_RAW_URL"} ${CODEO_SBX:+CODEO_SBX="$CODEO_SBX"} \
         ${CODEO_CHECKOUT:+CODEO_CHECKOUT="$CODEO_CHECKOUT"} ${CODEO_CONTEXT:+CODEO_CONTEXT="$CODEO_CONTEXT"} ${CODEO_SBX_IMAGE:+CODEO_SBX_IMAGE="$CODEO_SBX_IMAGE"} \
         ${CODEO_HOME_CLONE:+CODEO_HOME_CLONE="$CODEO_HOME_CLONE"} ${CODEO_SERVE_HOME:+CODEO_SERVE_HOME="$CODEO_SERVE_HOME"} \
-        ${CODEO_ROOT:+CODEO_ROOT="$CODEO_ROOT"} ${GH_TOKEN:+GH_TOKEN="$GH_TOKEN"} ${GITHUB_TOKEN:+GITHUB_TOKEN="$GITHUB_TOKEN"} ${STUB_GH_TOKEN:+STUB_GH_TOKEN="$STUB_GH_TOKEN"} ${CODEO_NO_GH_AUTH:+CODEO_NO_GH_AUTH="$CODEO_NO_GH_AUTH"} ${cm_tmp:+TMPDIR="$cm_tmp"} ${CM_CDPATH:+CDPATH="$CM_CDPATH"} \
+        ${CODEO_ROOT:+CODEO_ROOT="$CODEO_ROOT"} ${CODEO_HOME_SYNC:+CODEO_HOME_SYNC="$CODEO_HOME_SYNC"} ${GH_TOKEN:+GH_TOKEN="$GH_TOKEN"} ${GITHUB_TOKEN:+GITHUB_TOKEN="$GITHUB_TOKEN"} ${STUB_GH_TOKEN:+STUB_GH_TOKEN="$STUB_GH_TOKEN"} ${CODEO_NO_GH_AUTH:+CODEO_NO_GH_AUTH="$CODEO_NO_GH_AUTH"} ${cm_tmp:+TMPDIR="$cm_tmp"} ${CM_CDPATH:+CDPATH="$CM_CDPATH"} \
         "$bash_abs" "${cm_script:-$script}" "$@") >"$cm_dir/out" 2>"$cm_dir/err" || cm_status=$?
     cm_out=$(cat "$cm_dir/out")
     cm_err=$(cat "$cm_dir/err")
@@ -599,6 +599,8 @@ done_setup() {
     rm_stubs
     cm_clone "$cm_dir/clone" home
     cp "$repo/.devcontainer/scripts/codeo-root.sh" "$cm_dir/clone/.devcontainer/scripts/"
+    # A silent home-sync.sh, so go and done in clone mode print no sync notice; the sync cases replace or remove it.
+    printf '#!/bin/bash\nexit 0\n' >"$cm_dir/clone/.devcontainer/scripts/home-sync.sh"
     mkdir -p "$cm_dir/plug/scripts"
     echo '#!/bin/bash' >"$cm_dir/plug/scripts/lock.sh"
     cat >"$cm_dir/plug/scripts/cleanup.sh" <<'STUB'
