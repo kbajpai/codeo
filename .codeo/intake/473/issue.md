@@ -1,4 +1,4 @@
-# Issue (draft) — issue
+# Issue #473 — issue
 
 | | |
 |---|---|
@@ -36,8 +36,9 @@ None. The engineer's draft settles the scope and the criteria. What nobody can a
 
 ## Outcome
 
-_Pending — written when the issue is filed._
+Filed as #473: https://github.com/kbajpai/codeo/issues/473 (bug, agy, priority: high).
 
 ## Log
 
 - 2026-12-18 — drafted from the engineer's write-up; Phase 1 evidence recorded; at the review gate.
+- 2026-12-18 — approved by the engineer and filed as #473.
