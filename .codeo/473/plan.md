@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. The code for all four defects is read and two of the three intake questions are settled by evidence (see Notes). Nothing is drafted yet: Q1-Q3 decide what the plan's tasks are, Q4 is needed to write the hardware task's command, and Q5-Q7 are overlaps with #421, #433 and #403. The draft follows once Q1-Q7 are answered.
+Round 1, Q1-Q7 answered, the plan approved and saved to `docs/plans/2026-12-18-gate-real-hardware-defects-473.md` (unstaged). The overlap check printed six more paths (Q8-Q13); the hand-off waits for them. Earlier: the code for all four defects is read and two of the three intake questions are settled by evidence (see Notes). Nothing is drafted yet: Q1-Q3 decide what the plan's tasks are, Q4 is needed to write the hardware task's command, and Q5-Q7 are overlaps with #421, #433 and #403. The draft follows once Q1-Q7 are answered.
 
 ## Questions
 
@@ -88,6 +88,48 @@ Proceed and coordinate.
 **Answer:**
 Proceed and coordinate.
 
+### Q8 — Overlap with #403 on `glob:docs/troubleshooting.md`
+
+**Why it matters:** `overlap.sh` found #403 (`feat/403-auto-fast-forward-home-checkout`, kbajpai, at close (PR #472 open)) changing `glob:docs/troubleshooting.md`, which this plan's footprint also lists. Q7 already settled the same overlap in prose as *proceed and coordinate*; this restates it for the one path so the footprint's `sequenced:` line can record it.
+**Options:** proceed and coordinate (recommended, as Q7) · sequence after #403 · re-scope.
+
+**Answer:**
+
+### Q9 — Overlap with #421 on `glob:tests/doctor.test.sh`
+
+**Why it matters:** `overlap.sh` found #421 (`feat/421-speed-up-split-tests-doctor`, kbajpai, at implement) changing `glob:tests/doctor.test.sh`, which this plan's footprint also lists. Q5 already settled the same overlap in prose as *proceed and coordinate*; this restates it for the one path so the footprint's `sequenced:` line can record it.
+**Options:** proceed and coordinate (recommended, as Q5) · sequence after #421 · re-scope.
+
+**Answer:**
+
+### Q10 — Overlap with #433 on `glob:docs/review-engine.md`
+
+**Why it matters:** `overlap.sh` found #433 (`fix/433-redact-generic-credential-forms-api`, kbajpai, at qc, sent back to plan) changing `glob:docs/review-engine.md`, which this plan's footprint also lists. Q6 already settled the same overlap in prose as *proceed and coordinate*; this restates it for the one path so the footprint's `sequenced:` line can record it.
+**Options:** proceed and coordinate (recommended, as Q6) · sequence after #433 · re-scope.
+
+**Answer:**
+
+### Q11 — Overlap with #433 on `glob:docs/troubleshooting.md`
+
+**Why it matters:** `overlap.sh` found #433 (`fix/433-redact-generic-credential-forms-api`, kbajpai, at qc, sent back to plan) changing `glob:docs/troubleshooting.md`, which this plan's footprint also lists. Q6 already settled the same overlap in prose as *proceed and coordinate*; this restates it for the one path so the footprint's `sequenced:` line can record it.
+**Options:** proceed and coordinate (recommended, as Q6) · sequence after #433 · re-scope.
+
+**Answer:**
+
+### Q12 — Overlap with #433 on `glob:scripts/review.sh`
+
+**Why it matters:** `overlap.sh` found #433 (`fix/433-redact-generic-credential-forms-api`, kbajpai, at qc, sent back to plan) changing `glob:scripts/review.sh`, which this plan's footprint also lists. Q6 already settled the same overlap in prose as *proceed and coordinate*; this restates it for the one path so the footprint's `sequenced:` line can record it.
+**Options:** proceed and coordinate (recommended, as Q6) · sequence after #433 · re-scope.
+
+**Answer:**
+
+### Q13 — Overlap with #433 on `glob:tests/review-docs.test.sh`
+
+**Why it matters:** `overlap.sh` found #433 (`fix/433-redact-generic-credential-forms-api`, kbajpai, at qc, sent back to plan) changing `glob:tests/review-docs.test.sh`, which this plan's footprint also lists. Q6 already settled the same overlap in prose as *proceed and coordinate*; this restates it for the one path so the footprint's `sequenced:` line can record it.
+**Options:** proceed and coordinate (recommended, as Q6) · sequence after #433 · re-scope.
+
+**Answer:**
+
 ## Notes
 
 - 2026-12-18 — **Intake question 1 (defect 1 not reproduced):** still not reproducible in this container (`/etc/localtime` is `Etc/UTC`, no root, bash 5.3.9). With `TZ=America/New_York` exported, `local TZ=UTC` prints `1970-01-01T00:00:01Z` here, so the criterion's own case already passes on this bash; the reported failure needs an unexported or unset `TZ` over a non-UTC zone file (a `local` copies the export attribute of the variable it shadows, and bash re-reads the zone only for an exported `TZ`). The plan will set the zone in a way that does not depend on that: `gate_when` exports `TZ=UTC` inside its own subshell. Its test asserts the criterion's case and the same with `TZ` removed from the environment; on a UTC machine neither can fail before the fix, so the real proof is the hardware run (Q4).
@@ -111,3 +153,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-18 — Q1-Q7 raised · cost: codeo 1.3.0 · 4m · fable-5-2 109k in + 1.5M cached / 20k out · time: model 3m26s · tools 0m18s · network 0m01s · engineer 0m00s · idle 0m00s · wall 3m45s · on linux-x86_64
+- 2026-12-18 — plan approved, saved; Q8-Q13 raised (overlap check) · cost: codeo 1.3.0 · 15m · fable-5-2 116k in + 1.8M cached / 21k out · sonnet-5-5 144k in + 1.3M cached / 26k out · time: model 6m58s · tools 0m22s · network 0m13s · engineer 7m50s · idle 0m00s · wall 15m23s · on linux-x86_64
