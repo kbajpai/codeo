@@ -330,6 +330,8 @@ These variables change what the tools read or run. `codeo --help` lists them und
 | `CODEO_SBX` | The sbx program to run. |
 | `CODEO_SBX_IMAGE` | A file holding the one-line image pin a sandbox starts from, instead of `.sbx/claude-image` in the clone. |
 | `CODEO_HOME_CLONE` | The home checkout `codeo go` and `codeo done` work in instead of the home container; the explicit fallback, which wins when it is set. |
+| `CODEO_HOME_SYNC` | `off` (exactly) skips the fast-forward of the home checkout on entry; `codeo-container.sh` forwards it into the container commands it runs. |
+| `CODEO_HOME_SYNC_TIMEOUT` | Seconds the fast-forward's fetch may take: a positive integer, else 10; forwarded like `CODEO_HOME_SYNC`. |
 | `CODEO_CODE` | The VS Code program `codeo open` runs, instead of `code`. |
 | `CODEO_SSH_HOST` | The host name VS Code reaches this machine by. `codeo open` of a container uses it only in an SSH session (`SSH_CONNECTION` set), where it must be set whenever a VS Code program is found. |
 
@@ -456,6 +458,10 @@ It also refuses `start` for a branch that is not on origin (`serve: refused: bra
 **If the key is stolen.** The key can send `ping`, `status <N>`, and `start <N> <branch>` for any number whose branch on origin holds `.codeo/<N>/init.md`. The host builds that branch's Dockerfile, so who can write to the repository bounds what a thief can run, and the service applies no rate limit. The `--add-host host.docker.internal:host-gateway` entry also lets the home container reach any service the host has bound to the Docker bridge, not only `sshd`. The key line carries no source-address restriction, so a copied key works from any machine that can reach the host's `sshd`; restrict it with a firewall or `sshd`'s own `Match Address`. With a pool of hosts the same key is on every host; see *A pool of hosts* for revoking it.
 
 **When `docker` is not found.** Under `sshd` the `PATH` is minimal, so a `docker` in `/usr/local/bin` or a rootless Docker may not resolve; run `codeo serve install` as the engineer who owns the Docker setup and check that `ssh` to the host finds `docker`. A duplicate-container confirmation by the tracker cannot be answered over the request, so the start then fails cleanly and `/codeo:init` falls back to the manual commands. The start also runs the tracker's confirm step, which needs `gh` authentication under `sshd`: a `GH_TOKEN` exported only from a shell profile, or a locked keyring, makes every start fail with `serve: failed: track: …`, and init then falls back to the manual commands. Run `gh auth login --insecure-storage` as the engineer who owns the install: the token then goes into `gh`'s hosts file, which `sshd` sessions read, whereas the default store, a keyring, is not available to an `sshd` session (the cost is a token kept in plain text in that file).
+
+### Keeping the home checkout current
+
+Entering the home container (`codeo home`, `codeo shell home`, `codeo open home`) fast-forwards its checkout of the base branch to `origin` first, through the clone's `.devcontainer/scripts/home-sync.sh`, when the checkout is clean and strictly behind; `codeo go` and `codeo done` do the same once, and `bash codeo-container.sh sync home` does it on its own (starting the container when stopped, exit 0 whatever happened). It prints nothing when the checkout is current and otherwise one line starting `home:` on stderr (what each says: [*Keeping the home checkout current*](../docs/home-checkout.md#keeping-the-home-checkout-current); fixes: [*Troubleshooting*](../docs/troubleshooting.md)). `CODEO_HOME_SYNC=off` skips it and `CODEO_HOME_SYNC_TIMEOUT=<seconds>` bounds its fetch (default 10); both are forwarded into the container commands. A home clone without `home-sync.sh` gets one notice until `git pull` is run in it once.
 
 ## A pool of hosts
 

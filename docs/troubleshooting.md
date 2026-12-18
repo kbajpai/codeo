@@ -9,7 +9,7 @@ The entries are in three groups. *During a workflow* covers what stops a step wh
 ## During a workflow
 
 <details>
-<summary>During a workflow (46 entries)</summary>
+<summary>During a workflow (47 entries)</summary>
 
 **A role-guard refusal.** The skill guard is the project's own: it is this project's role check, run at the start of each skill. A plain `/codeo:setup` project has none, and `/codeo:setup --containers` installs `.devcontainer/scripts/role.sh` and the role-guard overlays, so such a project can be refused. If you meet a refusal, you are in a project that has added the guard; [docs/home-checkout.md](home-checkout.md) and [.devcontainer/README.md](../.devcontainer/README.md#roles-and-the-guard) describe it. To add a guard to your own project, see [Adopting the guard in your project](home-checkout.md#adopting-the-guard-in-your-project).
 
@@ -182,6 +182,22 @@ Another `lock: TODO` line, specific to a container lock, is `--sandbox needs a n
 - **Symptom.** `codeo go` prints `codeo: go: home: no home container and no home checkout: run codeo home, sign in to claude in it with codeo shell home, then run this again`; `codeo done` prints the same line starting `codeo: done:`.
 - **Cause.** No container named `codeo-<owner>-home` (or the legacy `codeo-home`) is listed by `docker ps -a`, `CODEO_HOME_CLONE` is not set, and the current directory is not a home checkout. A `docker` that is missing or does not answer counts as no container.
 - **Fix.** Run `codeo home` to make the home container, then `codeo shell home` and `claude` to sign in, and run the command again. To work in a home clone instead, set `CODEO_HOME_CLONE` to it, or run the command inside it.
+
+**A `home: not synced:` line when codeo enters the home checkout.** Entering it (`codeo home`, `codeo shell home`, `codeo open home`, `codeo go`, `codeo done`, a home skill) fast-forwards its base branch when that is safe, and prints one `home:` line when it does not. The sync never stops the command it runs in and never changes a checkout it does not fast-forward. What it does is in [*Keeping the home checkout current*](home-checkout.md#keeping-the-home-checkout-current).
+
+| Line | Cause | Fix |
+|---|---|---|
+| `home: not synced: uncommitted changes to tracked files` | A tracked file in the home checkout is modified or staged. | Commit or discard the change in the checkout, then enter again. Untracked files do not count. |
+| `home: not synced: ahead of origin/<base> by <n> commit(s)` | The home checkout has commits `origin` does not. | Push them, or move them to a branch with `git switch -c <name>` and put the base branch back at `origin/<base>`. |
+| `home: not synced: diverged from origin/<base>` | The checkout and `origin` each have commits the other lacks. | In the checkout, `git pull --rebase`, or move your commits to a branch first. codeo never merges or discards them. |
+| `home: not synced: not on <base>` | The checkout is on another branch, or has no branch. | `git switch <base>` in the checkout. |
+| `home: not synced: origin did not answer within <n>s` | The fetch took longer than the bound: the network is down or slow. | Check the network, or raise the bound with `CODEO_HOME_SYNC_TIMEOUT=<seconds>` (the default is 10). |
+| `home: not synced: could not fetch origin/<base>` | `git fetch origin <base>` failed for a reason other than time: a credential, a missing remote or branch. | Run `git fetch origin <base>` in the checkout and fix what it says. |
+| `home: not synced: neither timeout nor gtimeout is installed (brew install coreutils)` | A stock macOS has neither program, so the fetch cannot be bounded and is not run. | `brew install coreutils`, which provides `gtimeout`. In the home container the sync has `timeout` already. |
+| `home: not synced: this clone has no .devcontainer/scripts/home-sync.sh; run git pull in it once` | The home clone is older than the sync, so it has no script to run. | Run `git pull` on the base branch in that clone once; after that codeo does it on entry. |
+| `home: plugins.sh did not finish: run bash .devcontainer/scripts/plugins.sh` | The fast-forward moved the plugin pin and the refresh failed. | Run that command in the home container, then restart any open Claude session. |
+
+To skip the sync for one command, set `CODEO_HOME_SYNC=off` in front of it.
 
 **A card that is not Ready.** This applies when the project has a board.
 

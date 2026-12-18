@@ -924,6 +924,117 @@ t_go_home_root_error_has_one_prefix() {
     [[ "$cm_err" == "codeo: could not download the plugin" ]] || fail "done stderr: $cm_err"
 }
 
+# sync_stub: make the home's codeo-container.sh answer "sync home": it logs the call, prints $d/sync_out (when
+# present) on stderr, and exits $d/sync_rc (default 0). Other verbs behave as in done_container_stubs.
+sync_stub() {
+    cat >"$cm_home/codeo-container.sh" <<'STUB'
+#!/bin/bash
+d=${PWD%/home}
+echo "${0##*/} $* pwd=$(pwd)" >>"$d/calls"
+if [[ "${1-}" == sync && "${2-}" == home ]]; then
+    [[ ! -e "$d/sync_out" ]] || { cat "$d/sync_out" >&2; echo "SYNC-STDOUT"; }
+    exit "$(cat "$d/sync_rc" 2>/dev/null || echo 0)"
+fi
+if [[ "${1-}" == exec && "${2-}" == home ]]; then
+    shift 2
+    cd "$d/clone" && exec "$@"
+fi
+exit "$(cat "$d/status" 2>/dev/null || echo 0)"
+STUB
+    chmod +x "$cm_home/codeo-container.sh"
+}
+
+# clone_sync_stub: a logging home-sync.sh in the home clone; it prints $d/sync_out on stderr and exits $d/sync_rc.
+clone_sync_stub() {
+    cat >"$cm_dir/clone/.devcontainer/scripts/home-sync.sh" <<'STUB'
+#!/bin/bash
+d=${PWD%/clone}
+echo "home-sync.sh pwd=$(pwd) off=${CODEO_HOME_SYNC-unset}" >>"$d/calls"
+[[ ! -e "$d/sync_out" ]] || { cat "$d/sync_out" >&2; echo "SYNC-STDOUT"; }
+exit "$(cat "$d/sync_rc" 2>/dev/null || echo 0)"
+STUB
+    chmod +x "$cm_dir/clone/.devcontainer/scripts/home-sync.sh"
+}
+
+t_go_syncs_once_in_container() {
+    go_container_setup "$current"
+    sync_stub
+    cm_cwd="$cm_dir/h"
+    done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$(grep -c '^codeo-container.sh sync home' "$cm_dir/calls")" -eq 1 ]] || fail "sync calls: $(cat "$cm_dir/calls")"
+    [[ "$(grep -n -m1 'sync home' "$cm_dir/calls" | cut -d: -f1)" -lt "$(grep -n -m1 '^board.sh status' "$cm_dir/calls" | cut -d: -f1)" ]] || fail "sync not before the board step"
+    expect_call "codeo-container.sh sync home pwd=$cm_home"
+}
+
+t_done_syncs_once() {
+    done_container_setup "$current"
+    sync_stub
+    cm_cwd="$cm_dir/h"
+    done_run done 5 --container
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$(grep -c '^codeo-container.sh sync home' "$cm_dir/calls")" -eq 1 ]] || fail "sync calls: $(cat "$cm_dir/calls")"
+    [[ "$(grep -n -m1 'sync home' "$cm_dir/calls" | cut -d: -f1)" -lt "$(grep -n -m1 'codeo-root.sh' "$cm_dir/calls" | cut -d: -f1)" ]] || fail "sync not first"
+}
+
+t_go_stdout_unchanged_with_sync_output() {
+    go_container_setup "$current"
+    sync_stub
+    echo "home: fast-forwarded main (aaaaaaa → bbbbbbb)" >"$cm_dir/sync_out"
+    cm_cwd="$cm_dir/h"
+    done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
+    [[ "$cm_err" == *"home: fast-forwarded main (aaaaaaa → bbbbbbb)"* ]] || fail "stderr: $cm_err"
+    [[ "$cm_out" != *SYNC-STDOUT* ]] || fail "sync stdout leaked: $cm_out"
+}
+
+t_go_clone_mode_runs_script() {
+    go_setup "$current"
+    clone_sync_stub
+    echo "home: fast-forwarded main (aaaaaaa → bbbbbbb)" >"$cm_dir/sync_out"
+    done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$(grep -c '^home-sync.sh' "$cm_dir/calls")" -eq 1 ]] || fail "sync calls: $(cat "$cm_dir/calls")"
+    expect_call "home-sync.sh pwd=$cm_dir/clone off=unset"
+    [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
+    [[ "$cm_err" == *"home: fast-forwarded main"* ]] || fail "stderr: $cm_err"
+    [[ "$cm_out" != *SYNC-STDOUT* ]] || fail "sync stdout leaked: $cm_out"
+}
+
+t_go_clone_without_script_notice() {
+    go_setup "$current"
+    rm -f "$cm_dir/clone/.devcontainer/scripts/home-sync.sh"
+    done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$cm_err" == *"home: not synced: this clone has no .devcontainer/scripts/home-sync.sh; run git pull in it once"* ]] || fail "stderr: $cm_err"
+    [[ "$(grep -c 'run git pull in it once' <<<"$cm_err")" -eq 1 ]] || fail "not one notice: $cm_err"
+    [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
+}
+
+t_go_off_switch_runs_nothing_noisy() {
+    go_setup "$current"
+    rm -f "$cm_dir/clone/.devcontainer/scripts/home-sync.sh"
+    CODEO_HOME_SYNC=off done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ -z "$cm_err" ]] || fail "stderr with off: $cm_err"
+    [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
+}
+
+t_sync_failure_does_not_stop_go() {
+    go_container_setup "$current"
+    sync_stub
+    echo "home: not synced: diverged from origin/main" >"$cm_dir/sync_out"
+    echo 1 >"$cm_dir/sync_rc"
+    cm_cwd="$cm_dir/h"
+    done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$(grep -c '^codeo-container.sh sync home' "$cm_dir/calls")" -eq 1 ]] || fail "sync not attempted once: $(cat "$cm_dir/calls")"
+    [[ "$cm_err" == *"diverged from origin/main"* ]] || fail "stderr: $cm_err"
+    [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
+    grep -q '^claude ' "$cm_dir/calls" || fail "go stopped before init"
+}
+
 cases=(
     t_serve_runs_script
     t_serve_bad_arguments_are_usage_errors
@@ -957,6 +1068,13 @@ cases=(
     t_done_docker_down_falls_to_the_clone
     t_done_legacy_home_name_is_found
     t_go_runs_the_steps_in_order
+    t_go_syncs_once_in_container
+    t_done_syncs_once
+    t_go_stdout_unchanged_with_sync_output
+    t_go_clone_mode_runs_script
+    t_go_clone_without_script_notice
+    t_go_off_switch_runs_nothing_noisy
+    t_sync_failure_does_not_stop_go
     t_go_ready_card_is_not_moved
     t_go_missing_jq_stops_before_the_board
     t_go_missing_claude_stops_before_the_board
