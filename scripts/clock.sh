@@ -2,13 +2,14 @@
 # Where the time of a codeo skill's run went, from this Claude Code session's transcript: five buckets
 # (model, tools, network, engineer, idle) that partition the wall time from the skill's invocation to now.
 #
-#   clock.sh snap <skill> [--since <ISO-8601 UTC>]
+#   clock.sh snap <skill> [--since <ISO-8601>]
 #       Prints one JSON object: {skill, start, end, wall, buckets:{model,tools,network,engineer,idle},
 #       unmeasured:[{bucket,seconds}], tokens:[{model,scope,input,cached,output,total}]}, seconds as integers. A bucket the transcript cannot measure is
 #       null and its time is listed under unmeasured; no estimate is ever printed for it.
 #       <skill> is the bare name (qc, not /codeo:qc). The start is the latest invocation of /codeo:<skill>
 #       in this session's transcript; --since overrides it when there is none, e.g. after the session
-#       was resumed from another one. CODEO_CLOCK_NOW (ISO-8601 UTC) ends the snapshot; default is now.
+#       was resumed from another one; its zone is Z, ±HH:MM or ±HHMM. CODEO_CLOCK_NOW (ISO-8601, zone Z, ±HH:MM or ±HHMM, as --since)
+#       ends the snapshot; default is now.
 #       tokens has a row per model for the main thread (scope "main"), one per model for the subagents
 #       (scope "subagents") and a model "all" row summing every row; counted as usage.sh counts them.
 #       The partition rules are in lib/clock.jq.

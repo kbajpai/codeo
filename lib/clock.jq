@@ -26,7 +26,7 @@
 # A request is the api-request entry whose id equals the assistant entries' requestRef (else requestId).
 # Overlapping intervals (parallel tool calls) go to whichever started first. A tool call with no result runs
 # to the next entry after it that is not an assistant entry of the same request, or to the snapshot end.
-# Time arithmetic is jq's fromdateiso8601 on timestamps stripped of fractional seconds (Z or a +HH:MM offset), never
+# Time arithmetic is jq's fromdateiso8601 on timestamps stripped of fractional seconds (Z, or a ±HH:MM or ±HHMM offset), never
 # date(1); every comparison is on epoch seconds. A time that is not ISO-8601 stops with a message naming it.
 
 include "epoch";

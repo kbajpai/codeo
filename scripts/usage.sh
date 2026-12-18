@@ -8,7 +8,7 @@
 #       <skill> is the bare name (qc, not /codeo:qc). The start is the latest invocation of
 #       /codeo:<skill> in this session's transcript; --since overrides it when there is none,
 #       e.g. after the session was resumed from another one. --since and --agy-only come in either order.
-#       --since must be ISO-8601 (zone Z or +HH:MM / -HH:MM); anything else stops with one `usage.sh:` line.
+#       --since must be ISO-8601 (zone Z, +HH:MM / -HH:MM or +HHMM / -HHMM); anything else stops with one `usage.sh:` line.
 #       Headless agy runs recorded in the window (lib/agy-runs.sh) follow the Claude groups, one group per
 #       model label: `agy <model> <in> in + <cached> cached / <out> out (<t> thinking, <m>m<ss>s, <n> runs)`.
 #       --agy-only prints only those groups, with no elapsed minutes, or `nothing recorded since <since>`.

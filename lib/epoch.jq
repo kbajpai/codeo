@@ -1,5 +1,5 @@
 # ISO-8601 time -> epoch seconds. Included (jq -L lib) by lib/clock.jq and lib/agy-rows.jq.
-# Fractions are stripped; the zone is Z or +HH:MM / -HH:MM; a non-ISO time stops with `not an ISO-8601 time: ...`.
+# Fractions are stripped; the zone is Z, +HH:MM / -HH:MM or +HHMM / -HHMM; a non-ISO time stops with `not an ISO-8601 time: ...`.
 
 def epoch:
     . as $in
