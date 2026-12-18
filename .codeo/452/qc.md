@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is written: the build passes, the install and readme suites pass, but the review is back to `/codeo:implement` for three findings against acceptance criteria 4 and 6. Next: `/codeo:implement`, then `/codeo:qc` again.
+Round 2 is written: the build passes, the whole suite has only the one pre-existing failure, round 1's findings are fixed, and one stale sentence in `docs/installing.md` (against acceptance criterion 4) sends the change back to `/codeo:implement` once more. Next: `/codeo:implement`, then `/codeo:qc` again.
 
 ## Questions
 
@@ -75,6 +75,55 @@ No issue was filed from this pass.
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 2 — 2026-12-18
+
+Graded base: 289d3e41192ae99e9655d57054401399a56269e4
+
+Sync: `sync-main.sh --abort-on-conflict` exited 0, the branch already contained `origin/main` (no `Behind:` line). `overlap.sh 452` printed nothing (exit 0); `overlap.sh --outside 452` printed nothing (exit 0). `scope.sh origin/main HEAD` exited 0 with `suite.shell=true`. Graded tree: `cb911e8` (round 2 of `implement.md`: `9e92886`, `0363ef8`).
+
+**Build.** The `shell` suite's `build` is `true`; it exited 0.
+
+**Suite.** `bash tests/run.sh` (whole suite) exited 1: one failing file, `review.test.sh`, case `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed` (`exit: want [15] got [127]`); every other file passed. It is the same pre-existing failure as round 1, which also fails on a clean `origin/main` and which this branch does not touch. The independent reviewer also ran `bash tests/run.sh install`: `all cases passed`, and ran the head `install.sh` against GitHub in scratch homes: a fresh v1.3.0 install matched the `docs/installing.md` transcript, a second run printed `nothing changed` with no hint, `--version v1.0.11` was refused with the predates message (exit 1), and a launcher rendered from the container template was refused by plain and `--cli-only` runs with the file byte-identical.
+
+#### Criteria
+
+| # | Criterion | Settled by | Verdict |
+|---|---|---|---|
+| 1 | A plain and a `--cli-only` run do not overwrite a project launcher silently, with a test | `t_launcher_foreign_is_refused`; the reviewer's real run with a rendered launcher | met |
+| 2 | A second run at the same release prints no set-up hint | `t_cli_upgrade_prints_no_setup_hint`; the reviewer's real second run | met |
+| 3 | F5 names `--plugin-only`; G4 does not recommend `--cli-only` when curl is missing | `cli_blocked`, the cli-missing-curl scenario and its pin | met |
+| 4 | Every statement in `--help`, `installing.md`, `updating.md` matches a real run; transcripts name their release | the transcripts match real v1.3.0 runs (reviewer's run); `docs/installing.md` line 49 still says the hint prints "when it wrote the man page or a completion" (F9) | not met |
+| 5 | The transcript test fails on unexpected stderr; the README's plain command is run as written | `t_readme_install_command_runs`, `t_installing_transcript_lists_files_in_install_order` (both assert empty stderr) | met |
+| 6 | Each leftover is fixed or recorded with its reason | G5 now refuses a `vN.N.N` tag below v1.0.12 before any file or `SHA256SUMS` is fetched (`t_cli_old_release_refused_up_front_with_a_token`); the rest as in round 1 | met |
+
+#### Documentation
+
+The changed lines carry no issue number, "now" or "no longer". Facts about past releases were checked against the tags: `codeo-host.sh` first appears in v1.0.12, `SHA256SUMS` in v1.1.0, and codeo's own launcher from v1.0.8 on holds `raw.githubusercontent.com/kbajpai/codeo/` while the rendered template never does. One sentence is untrue after the change (F9).
+
+#### Review
+
+Independent review by Claude (opus), `QC review:` dispatch: no Critical or Important findings, verdict "ready to merge" with minors; it re-verified the guard against every release tag, the rollback, the up-front refusal and `--plugin-only`. Round 1's findings:
+
+- F1 (blocking in round 1) — fixed by `9e92886` and `0363ef8`: the G5 message and every page that quoted it now state the true fact (the release publishes no `codeo-host.sh`).
+- F2 (blocking in round 1) — fixed by `9e92886`: the refusal comes before the `SHA256SUMS` fetch, so a held token reaches it.
+- F3 (blocking in round 1) — fixed by `9e92886`: `docs/updating.md` says the hint prints on first writes, pinned by `t_updating_says_when_the_setup_line_prints`.
+- F8 (non-blocking in round 1) — fixed by `9e92886`.
+
+New findings, each checked against the code:
+
+- **F9 — blocking, `/codeo:implement`'s.** `docs/installing.md` line 49 says that "when it wrote the man page or a completion it prints one line pointing at the shell setup". After the F4 fix an upgrade that rewrites them prints nothing (`t_cli_upgrade_prints_no_setup_hint`), and line 177 of the same page and `docs/updating.md` line 9 already say "for the first time". The code does what the plan says; the page was missed when the F4 wording was fixed, and no pin covers line 49. The fix is one clause ("for the first time") and a pin that fails on the old wording.
+- F10 — non-blocking. The up-front refusal (`install.sh:586`, in `cli_stage`) comes after `resolve_release`, so `git ls-remote` runs and `install: release v1.0.11` prints before it; no file is downloaded. "Before anything is fetched" (`docs/installing.md` line 138, `docs/updating.md` line 24, the changelog) is true of files, loose of the release lookup, and a `~/codeo` git checkout would win over the predates message. Wording, or move the check ahead of `ls-remote` when `--version` is given.
+- F11 — non-blocking. A dangling symbolic link at `~/.local/bin/codeo` is refused as "not codeo's own command" without saying it is broken (earlier F5).
+- F12 — non-blocking. The `--scope project` refusal's closing line says to install the tools "with your system's package manager" when `claude` is the only thing missing.
+- F13 — non-blocking. `t_plugin_only_ignores_a_foreign_launcher` asserts no exit code, and the rollback-failure message is described in the changelog and chart but not in `docs/installing.md`'s list of messages.
+- Round 1's F4 to F7 and the deferred minors in `implement.md` stay non-blocking.
+- Pre-existing and out of scope, noted by the reviewer: a downgrade leaves newer files beside the older command; the CLI half runs before the plugin half; the refusal echoes the foreign file's codename text unsanitised.
+
+No issue was filed from this pass.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-18 — qc round 1: build passed, whole suite 1 pre-existing failure, back to implement (F1-F3) · cost: codeo 1.3.0 · 19m · opus-5-5 632k in + 4.2M cached / 26k out · sonnet-5-5 167k in + 1.1M cached / 6k out · time: model 19m13s · tools 0m01s · network 0m12s · engineer 0m00s · idle 0m00s · wall 19m26s · on linux-x86_64
+- 2026-12-18 — qc round 2: build passed, whole suite 1 pre-existing failure, F1-F3 fixed, back to implement (F9) · cost: codeo 1.3.0 · 13m · opus-5-5 354k in + 4.5M cached / 27k out · sonnet-5-5 32k in + 1.3M cached / 5k out · time: model 13m12s · tools 0m02s · network 0m08s · engineer 0m00s · idle 0m00s · wall 13m22s · on linux-x86_64
