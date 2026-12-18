@@ -869,6 +869,9 @@ redact_row escaped-secret 'gh: {"response":"{\"client_secret\":\"GOCSPX-ZZ\"}"}'
 redact_row mixed-dq-sq 'gh: "password": '"'"'SECRETVAL'"'"'' '"password": '"'"'<redacted>'"'"'' SECRETVAL
 redact_row escaped-after-eq 'gh: password=\"abc\" next' 'password=\"<redacted>\" next' abc
 redact_row dq-inner-escape 'gh: "password":"a\"bcd" "x":1' '"password":"<redacted>" "x":1' bcd
+redact_row escaped-inner-quote 'gh: {\"password\":\"a\\\"b LEAK56\"}' '{\"password\":\"<redacted>\"}' LEAK56
+redact_row arrow-separator 'gh: "password" => "LEAK43"' '"password" => "<redacted>"' LEAK43
+redact_row escaped-sq-first 'gh: PASSWORD=\'"'"'abc def\'"'"'' 'PASSWORD=\'"'"'<redacted>'"'"'' def
 redact_row url-fragment 'gh: https://x/cb#access_token=AbCdEf&token_type=Bearer' 'https://x/cb#access_token=<redacted>&token_type=Bearer' AbCdEf
 redact_row password-prose 'gh: enter your password' 'enter your password' '<redacted>'
 redact_row two-secrets 'gh: password=aaaa1111 api_key=bbbb2222' 'password=<redacted> api_key=<redacted>' aaaa1111 bbbb2222

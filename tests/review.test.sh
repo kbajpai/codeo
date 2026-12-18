@@ -1924,6 +1924,22 @@ run_unusable_output_redacts_every_credential_form() {
     [[ "$err" == "${prefix}"'\"password\":\"<redacted>' ]] || assert_eq escaped-unclosed-kept "redacted to the end of the line" "$err"
     row escaped-cookie '{\"cookie\":\"SID=abc\",\"a\":1}' SID=abc
     [[ "$err" == "${prefix}"'{\"cookie\":\"<redacted>' ]] || assert_eq escaped-cookie-kept "cookie redacted to the end of the line" "$err"
+    row escaped-inner-quote '{\"password\":\"a\\\"b LEAK56\"}' LEAK56
+    [[ "$err" == "${prefix}"'{\"password\":\"<redacted>\"}' ]] || assert_eq escaped-inner-quote-kept "value to the real closing escaped quote" "$err"
+    row escaped-inner-quote-json '{"response":"{\"password\":\"p\\\"q LEAK57 more\",\"x\":1}"}' LEAK57
+    [[ "$err" == "${prefix}"'{"response":"{\"password\":\"<redacted>\",\"x\":1}"}' ]] || assert_eq escaped-inner-quote-json-kept "the other field survives" "$err"
+    row escaped-inner-backslash '{\"password\":\"abc\\\\\",\"u\":\"v\"}' abc
+    [[ "$err" == "${prefix}"'{\"password\":\"<redacted>\",\"u\":\"v\"}' ]] || assert_eq escaped-inner-backslash-kept "an escaped backslash does not escape the quote" "$err"
+    row tab-separator "password:$(printf '\t')\"LEAK40 x\"" LEAK40
+    [[ "$err" == "${prefix}password:$(printf '\t')\"<redacted>\"" ]] || assert_eq tab-separator-kept "tab and quotes kept" "$err"
+    row arrow-separator '"password" => "LEAK43"' LEAK43
+    [[ "$err" == "${prefix}"'"password" => "<redacted>"' ]] || assert_eq arrow-separator-kept "arrow and quotes kept" "$err"
+    row double-equals "password=='LEAK35'" LEAK35
+    [[ "$err" == "${prefix}password=='<redacted>'" ]] || assert_eq double-equals-kept "both equals signs and quotes kept" "$err"
+    row colon-equals 'password: =LEAK36' LEAK36
+    [[ "$err" == "${prefix}password: =<redacted>" ]] || assert_eq colon-equals-kept "the equals sign kept" "$err"
+    row escaped-sq-first 'PASSWORD=\'"'"'abc def\'"'"'' def
+    [[ "$err" == "${prefix}"'PASSWORD=\'"'"'<redacted>'"'" ]] || assert_eq escaped-sq-first-kept "escaped opening quote kept, closing quote kept" "$err"
     row url-fragment 'https://x/cb#access_token=AbCdEf&token_type=Bearer' AbCdEf
     [[ "$err" == "${prefix}"'https://x/cb#access_token=<redacted>&token_type=Bearer' ]] || assert_eq url-fragment-kept "fragment value redacted, rest kept" "$err"
     row oauth-url-with-key 'https://accounts.google.com/o/oauth2/auth?key=AAA&login_hint=alice@example.com&client_secret_hint=zz' alice AAA zz
