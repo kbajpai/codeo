@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3, after a send-back from `/codeo:qc` (`qc.md` round 3: F11 and F12 blocking, both the plan's). No question was needed: the fix is a change to the head of each value rule, verified on the failing shapes and on the real tests in a scratch worktree. The redrafted plan, with Tasks 9-12, is in `.codeo/433/plan-draft.md` and waits for the engineer's approval; nothing is open in this file.
+Round 4, after a send-back from `/codeo:qc` (`qc.md` round 4: F16 blocking, the plan's). No question was needed: the fix is a change to the rule text, verified against round 3's rules on 171 lines and on the real tests in a scratch worktree. The redrafted plan, with Tasks 13-16, is in `.codeo/433/plan-draft.md` and waits for the engineer's approval; nothing is open in this file.
 
 ## Questions
 
@@ -186,3 +186,4 @@ sequenced:  beside #403 — docs/troubleshooting.md, disjoint entries (qc.md Q1)
 - 2026-12-18 — planned (round 2): docs/plans/2026-12-17-redact-generic-credential-forms-433.md · cost: codeo 1.3.0 · 49m · fable-5-2 296k in + 944k cached / 6k out · sonnet-5-5 61k in + 4M cached / 30k out · time: model 4m27s · tools 3m08s · network 0m29s · engineer 41m44s · idle 0m00s · wall 49m48s · on linux-x86_64
 - 2026-12-18 — round 3 draft presented for approval (plan-draft.md); no question raised · cost: codeo 1.3.0 · 4m · fable-5-2 305k in + 663k cached / 10k out · time: model 1m35s · tools 2m47s · network 0m02s · engineer 0m00s · idle 0m00s · wall 4m24s · on linux-x86_64
 - 2026-12-18 — planned (round 3): docs/plans/2026-12-17-redact-generic-credential-forms-433.md · cost: codeo 1.3.0 · 5m · fable-5-2 312k in + 1.3M cached / 11k out · sonnet-5-5 28k in + 960k cached / 3k out · time: model 2m05s · tools 2m51s · network 0m14s · engineer 0m22s · idle 0m00s · wall 5m32s · on linux-x86_64
+- 2026-12-18 — round 4 draft presented for approval (plan-draft.md); no question raised · cost: codeo 1.3.0 · 5m · fable-5-2 259k in + 1.1M cached / 14k out · time: model 2m07s · tools 3m08s · network 0m01s · engineer 0m00s · idle 0m00s · wall 5m16s · on linux-x86_64
