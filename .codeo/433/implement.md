@@ -80,9 +80,27 @@ go with your picks
 
 **Deviations from the plan:** none. The three round-2 gaps recorded in Notes stand.
 
+### Round 4
+
+2026-12-18
+(after plan.md round 3)
+
+**Base sync (step 2a):** `sync-main.sh` merged `origin/main` cleanly (one commit, #421: the doctor and intake-lease test splits under `tests/`, `CONTRIBUTING.md`, `changelog.d/421.md`; no file this branch changes). `overlap.sh 433` printed nothing.
+
+**Built (plan Tasks 9-12):** Task 9 (`139954d`): failing rows in `tests/review.test.sh` (`mixed-dq-sq`, `mixed-sq-dq`, `mixed-dict`, `mixed-two`, `escaped-after-eq`, `escaped-after-eq-tail`, `dq-inner-escape`, `dq-escaped-backslash`; the last already held, a guard) and `tests/track.test.sh` (`mixed-dq-sq`, `escaped-after-eq`, `dq-inner-escape`). Task 10 (`7a98e03`): the nine rule lines of the plan's "Rule text (replaces round 2's nine lines)" in `templates/containers/.devcontainer/codeo-track.sh`, `.devcontainer/codeo-track.sh` and `scripts/review.sh`, byte-identical, with the comment updated; stamp 17 → 18; `templates/containers.manifest` differs from `main` only in the `codeo-track.sh` line. The controller restored the one-line parity pointer the task had dropped above the function in `scripts/review.sh`. Task 11 (`b31b3ab`, `6f25b83`): `docs/review-engine.md` (name quoted or not in either quote, value quote independent, a double-quoted value ends at its closing quote with an escaped quote inside it included, a single-quoted one at its next single quote, one level of JSON escaping; limits: text escaped more than once, and an escaped quote inside a single-quoted value), the `'one level'` assert in `tests/review-docs.test.sh`, and `changelog.d/433.md`. `docs/troubleshooting.md` is unchanged, as the plan says. Task 12: verification only.
+
+**Reviews (sonnet):** Task 9 clean; Task 10 clean (one minor, the dropped pointer line, restored); Task 11 found one Important (the docs claimed an escaped quote inside a single-quoted value is handled; the code ends the value at the next single quote), fixed in one round by narrowing the sentence and naming the limit. A whole-round review of about 75 lines found no regression against round 2 and no Critical or Important defect.
+
+**Known limits left (non-blocking, not in this plan):** a value opening with an escaped single quote (`PASSWORD=\'abc def\'`) leaks its later words, as in round 2; text escaped more than once leaks a fragment (documented as the one-level limit, F14). Later work for `/codeo:issue`: a JSON `access_token` under 20 characters is not redacted (the old `token` rule's floor, F15, outside this diff).
+
+**Build result:** the `shell` suite's `build` is `true` and exits 0. `shellcheck -S warning` on the six scripts and tests exits 0; `bash scripts/containers.sh --check` exits 0; the full `bash tests/run.sh` leaves only `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed` (exit 127, want 15; fails the same on the merge base, recorded in Notes). These are this skill's own proof of done; grading is `/codeo:qc`'s.
+
+**Deviations from the plan:** none in the code or docs. Task 10's report went in its hand-back message, not a file.
+
 ## Log
 
 - 2026-12-17 — implemented: docs/plans/2026-12-17-redact-generic-credential-forms-433.md, 4 tasks · cost: codeo 1.3.0 · 46m · sonnet-5-5 446k in + 10.5M cached / 56k out · time: model 43m13s · tools 2m17s · network 0m02s · engineer 0m00s · idle 0m00s · wall 45m32s · on linux-x86_64
 - 2026-12-18 — implemented (round 2): docs/plans/2026-12-17-redact-generic-credential-forms-433.md, tasks 5-8 · cost: codeo 1.3.0 · 53m · sonnet-5-5 565k in + 10.8M cached / 49k out · time: model 52m54s · tools 0m20s · network 0m04s · engineer 0m00s · idle 0m00s · wall 53m18s · on linux-x86_64
 - 2026-12-18 — Q1 raised (overlap with #473); main merged, manifest conflict resolved · cost: codeo 1.3.0 · 1m · sonnet-5-5 47k in + 936k cached / 3k out · time: model 0m25s · tools 0m07s · network 0m11s · engineer 0m00s · idle 0m00s · wall 0m43s · on linux-x86_64
 - 2026-12-18 — implemented (round 3): merged main, resolved the manifest conflict · cost: codeo 1.3.0 · 1m · sonnet-5-5 49k in + 1.4M cached / 5k out · time: model 0m41s · tools 0m07s · network 0m22s · engineer 0m23s · idle 0m00s · wall 1m33s · on linux-x86_64
+- 2026-12-18 — implemented (round 4): docs/plans/2026-12-17-redact-generic-credential-forms-433.md, tasks 9-12 · cost: codeo 1.3.0 · 23m · sonnet-5-5 508k in + 11.2M cached / 45k out · time: model 11m02s · tools 12m18s · network 0m05s · engineer 0m00s · idle 0m00s · wall 23m25s · on linux-x86_64
