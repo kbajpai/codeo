@@ -130,6 +130,15 @@ Match after `#` too (`[?&#]`).
 
 ## Notes
 
+### Footprint
+
+```
+files:      scripts/review.sh, .devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers.manifest, tests/review.test.sh, tests/track.test.sh, tests/review-docs.test.sh, docs/review-engine.md, docs/troubleshooting.md, docs/plans/2026-12-17-redact-generic-credential-forms-433.md, changelog.d/433.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #403 — docs/troubleshooting.md, disjoint entries (qc.md Q1); beside #403 — templates/containers.manifest, restamped by whichever merges second (qc.md Q2); beside #473 — scripts/review.sh, docs/review-engine.md, docs/troubleshooting.md, tests/review-docs.test.sh, disjoint functions and paragraphs (implement.md Q1, qc.md Q3)
+```
+
 - 2026-12-17 — Q5-Q8 were answered by the engineer in the session chat; the answers above are their words, transcribed by the skill (Q7's backslash-quote text is as typed, with the escaping the dossier needs).
 - 2026-12-17 — Q1-Q4 were answered by the engineer in the session chat; the answers above are their words, transcribed verbatim by the skill. Q2's parenthesis offered a choice; the extended list (adding `secret_key`, `secret-key`, `secret_access_key`) is taken, since it is the engineer's stated list and the parenthesis only says it may be dropped.
 - Shape, once the questions close: one implementation plan under `docs/plans/`, no separate reference document (a bug fix; the reasoning stays in the plan and here). One pull request.
@@ -155,14 +164,6 @@ Match after `#` too (`[?&#]`).
 
 **Documentation the plan changes:** `docs/review-engine.md` (the redaction and limits sentences), `docs/troubleshooting.md` (the tracking-comment entry and the unusable-output entry), `changelog.d/433.md`; `tests/review-docs.test.sh` asserts the pages. No wiki module. No `/codeo:issue` was filed (F4-F7 were taken into this change instead), and the optional `engineering` skills were not used. #403 is now at `close` with a pull request open and may merge first; `templates/containers.manifest` is then restamped by this branch after merging `main` (`containers.sh --stamp`).
 
-### Footprint
-
-```
-files:      scripts/review.sh, .devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers.manifest, tests/review.test.sh, tests/track.test.sh, tests/review-docs.test.sh, docs/review-engine.md, docs/troubleshooting.md, docs/plans/2026-12-17-redact-generic-credential-forms-433.md, changelog.d/433.md
-wiki:       none
-exclusive:  none
-sequenced:  beside #403 — docs/troubleshooting.md, disjoint entries (qc.md Q1); beside #403 — templates/containers.manifest, restamped by whichever merges second (qc.md Q2)
-```
 
 ## Log
 
