@@ -130,6 +130,15 @@ Match after `#` too (`[?&#]`).
 
 ## Notes
 
+### Footprint
+
+```
+files:      scripts/review.sh, .devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers.manifest, tests/review.test.sh, tests/track.test.sh, tests/review-docs.test.sh, docs/review-engine.md, docs/troubleshooting.md, docs/plans/2026-12-17-redact-generic-credential-forms-433.md, changelog.d/433.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #403 — docs/troubleshooting.md, disjoint entries (qc.md Q1); beside #403 — templates/containers.manifest, restamped by whichever merges second (qc.md Q2); beside #473 — scripts/review.sh, docs/review-engine.md, docs/troubleshooting.md, tests/review-docs.test.sh, disjoint functions and paragraphs (implement.md Q1, qc.md Q3)
+```
+
 - 2026-12-17 — Q5-Q8 were answered by the engineer in the session chat; the answers above are their words, transcribed by the skill (Q7's backslash-quote text is as typed, with the escaping the dossier needs).
 - 2026-12-17 — Q1-Q4 were answered by the engineer in the session chat; the answers above are their words, transcribed verbatim by the skill. Q2's parenthesis offered a choice; the extended list (adding `secret_key`, `secret-key`, `secret_access_key`) is taken, since it is the engineer's stated list and the parenthesis only says it may be dropped.
 - Shape, once the questions close: one implementation plan under `docs/plans/`, no separate reference document (a bug fix; the reasoning stays in the plan and here). One pull request.
@@ -166,15 +175,6 @@ Match after `#` too (`[?&#]`).
 **Decisions.** F11 (blocking): every value rule's head accepts an optional quote of either kind, plain or escaped, after the keyword, so a value quoted differently from its name is redacted (`"password": 'x'`, `{'api_key': "x"}`). F12 (blocking): the same head lets the escaped rules fire after `=` with no quote on the name (`export PASSWORD=\"abc def\"`), and the unquoted rule no longer stops at a lone backslash before a quote. F13 (taken in, one character class): a plain double-quoted value is `([^"\\]|\\.)+`, so an escaped quote inside it does not end it. F14 (deeper JSON escaping): documented as a limit ("one level"), not covered, because every depth needs a back-reference that POSIX ERE does not promise. F15 (a JSON `access_token` under 20 characters): out of scope, the old `token` rule's floor; later work for `/codeo:issue`, none filed. **Options rejected:** one rule per name-quote/value-quote pair; a back-reference to match the opening quote; letting the unquoted rule start at a quote.
 
 **Documentation the plan changes:** `docs/review-engine.md` (the redaction and limits sentences) and `changelog.d/433.md`; `tests/review-docs.test.sh` asserts the page. `docs/troubleshooting.md` needs no change. No wiki module. No `/codeo:issue` was filed, and the optional `engineering` skills were not used. #403 has merged; #473's overlap is recorded in `sequenced:`.
-
-### Footprint
-
-```
-files:      scripts/review.sh, .devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers.manifest, tests/review.test.sh, tests/track.test.sh, tests/review-docs.test.sh, docs/review-engine.md, docs/troubleshooting.md, docs/plans/2026-12-17-redact-generic-credential-forms-433.md, changelog.d/433.md
-wiki:       none
-exclusive:  none
-sequenced:  beside #403 — docs/troubleshooting.md, disjoint entries (qc.md Q1); beside #403 — templates/containers.manifest, restamped by whichever merges second (qc.md Q2); beside #473 — scripts/review.sh, docs/review-engine.md, docs/troubleshooting.md, tests/review-docs.test.sh, disjoint functions and paragraphs (implement.md Q1, qc.md Q3)
-```
 
 ## Log
 
