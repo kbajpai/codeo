@@ -1077,3 +1077,15 @@
 | `scan:336` | every item decided | scanned | 2026-12-18 |
 | `scan:338` | every item decided | scanned | 2026-12-18 |
 | `scan:451` | every item decided | scanned | 2026-12-18 |
+| `qc:421:F1` | doctor-cases `defined_names` matches only `name() …` | filed #478 | 2026-12-18 |
+| `qc:421:F2` | CONTRIBUTING.md guard sentence overstates "two parts list" | filed #478 | 2026-12-18 |
+| `qc:421:F3` | plugin-allow.tsv:3 comment names the wrong test file | filed #478 | 2026-12-18 |
+| `qc:421:F4` | rulesets.test.sh:192-193 comment names the wrong stub location | filed #478 | 2026-12-18 |
+| `qc:421:F5` | changelog fragment "finishes sooner" unmeasured | dismissed — minor changelog wording | 2026-12-18 |
+| `qc:421:F6` | doctor-3 margin 8s under the 90s target | dismissed — not a defect today; revisit only if CI exceeds 90s | 2026-12-18 |
+| `issue:461` | Docs that say less than the code does, Backlog | backlog | 2026-12-18 |
+| `issue:462` | changelog.sh mixed Safe-to-bump notes, Backlog | backlog | 2026-12-18 |
+| `issue:475` | #456 token-handling leftovers, Backlog | ready | 2026-12-18 |
+| `issue:476` | #457 queue leftovers, Backlog; overlaps #473, revisit once it closes | backlog | 2026-12-18 |
+| `issue:477` | #403 home-checkout sync leftovers, Backlog | backlog | 2026-12-18 |
+| `scan:421` | every item decided | scanned | 2026-12-18 |
