@@ -1106,3 +1106,4 @@
 | `issue:482` | #473 test-fixture, docs and test-hygiene leftovers, Backlog, priority: low | backlog — let #476 land first (overlaps docs/gate.md and doctor tests) | 2026-12-18 |
 | `branch:release/v1.4.0` | Still on origin after PR #485 merged | dismissed — engineer deletes merged release branches by hand | 2026-12-18 |
 | `scan:483` | every item decided | scanned | 2026-12-18 |
+| `issue:487` | Close the documentation leftovers from #483, Backlog, priority: low | ready | 2026-12-18 |
