@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is done: all four plan tasks are built, committed and pushed, each passed its own review, and the whole-branch review found nothing Critical or Important. Nothing is open; the next step is `/codeo:qc`.
+Round 2 is done: plan Tasks 5-8 are built and committed, each passed its own review. Nothing is open; the next step is `/codeo:qc`.
 
 ## Questions
 
@@ -18,6 +18,7 @@ None.
 
 - 2026-12-17 — later work, no issue yet: `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed` in `tests/review.test.sh` fails with exit 127 (want 15) in this container; it fails the same way on the base commit `823a06a`, so it is not from this change. File it with `/codeo:issue`.
 - 2026-12-17 — deferred minors from the reviews, left as they are: the tracking-comment entry in `docs/troubleshooting.md` lists the redacted forms as if complete (it opens with "the same rules as the exit-14 log"); the changelog bullet names only some keywords; no test asserts the known-limits sentence; a value that holds `,` or `;` stops there and the docs name only the space case; a keyword that is not the end of a name (`password_hash=`, `passwords=`) is not redacted.
+- 2026-12-18 — round 2 whole-round review found three redaction gaps beyond the approved rules, left as they are (the plan fixed the rules; a change is a plan round): (1) medium — an unquoted value that starts with an escaped quote, e.g. `{"cmd":"export PASSWORD=\"abc def\""}`, redacts only the backslash and leaks `abc def`; (2) low — a value quoted differently from its key (`"password":'abc def'`) leaks; (3) low — an escaped quote inside a plain-quoted value (`"password": "pa\"ss word"`) leaks the text after it. None is tested. For `/codeo:qc` to grade and the engineer to route; the docs say "to the closing quote" without these limits.
 
 ## Outcome
 
@@ -35,6 +36,26 @@ None.
 
 **Rulings made:** pre-flight scan clean, none needed; add the extra rows in Task 2 (cost if wrong: none, they are test-only); state the limits in the docs (cost if wrong: none).
 
+### Round 2
+
+2026-12-18
+(send-back from qc.md round 1)
+
+**Base sync:** `sync-main.sh` merged origin/main (1 commit, #451: `usage.sh`, `clock.sh`, `lib/agy-runs.sh` and their tests); none of this branch's files is among `also changed on main`. No overlap raised; #403 is at close and its overlap is the answered `qc.md` Q1/Q2.
+
+**Built (4 tasks, commits `f556214`, `11a994f`, `a32a255`; Task 8 is verification only):**
+- Task 5 (`f556214`): failing rows in `tests/review.test.sh` and `tests/track.test.sh`: quoted values with `, ; &` inside, unclosed quotes, empty quotes kept, unquoted stop set, escaped forms (two fields on one line included), `#` fragment, the OAuth-URL regression row, and a valid-JSON replacement for `json-unquoted`. 28 and 8 failures, each row red for its own reason.
+- Task 6 (`11a994f`): the nine rule lines in `redact_credentials` in all three copies (byte-identical), the comment, `redact_text` with the OAuth-URL rule first, stamp 16 → 17 and manifest. Deleting each rule in turn fails its rows (mutation table in the implementer's message).
+- Task 7 (`a32a255`): `docs/review-engine.md`, `docs/troubleshooting.md` (tracking-comment entry now says the shared credential rules), `tests/review-docs.test.sh` asserts, `changelog.d/433.md`; plus a `sq-unclosed` row, because the unclosed single-quote rule had no row of its own (ruling below).
+- Task 8: `shellcheck -S warning` on the six scripts and tests exits 0; `bash scripts/containers.sh --check` exits 0; the `shell` suite's `build` is `true` and exits 0; `bash tests/run.sh` has one failing case, the unrelated one in Notes.
+
+**Documentation changed:** `docs/review-engine.md`, `docs/troubleshooting.md`, `changelog.d/433.md`; no wiki module.
+
+**Deviations from the plan:** the `sq-unclosed` row was added in Task 7's dispatch (test-only). The second changelog bullet says the OAuth URL's query "cannot expose" the rest, to keep history out of the page.
+
+**Rulings made:** none needed at pre-flight; add the `sq-unclosed` row (cost if wrong: none, test-only); leave the three whole-round gaps in Notes rather than widen the approved rules (cost if wrong: a leak in the three shapes until a plan round adds them).
+
 ## Log
 
 - 2026-12-17 — implemented: docs/plans/2026-12-17-redact-generic-credential-forms-433.md, 4 tasks · cost: codeo 1.3.0 · 46m · sonnet-5-5 446k in + 10.5M cached / 56k out · time: model 43m13s · tools 2m17s · network 0m02s · engineer 0m00s · idle 0m00s · wall 45m32s · on linux-x86_64
+- 2026-12-18 — implemented (round 2): docs/plans/2026-12-17-redact-generic-credential-forms-433.md, tasks 5-8 · cost: codeo 1.3.0 · 53m · sonnet-5-5 565k in + 10.8M cached / 49k out · time: model 52m54s · tools 0m20s · network 0m04s · engineer 0m00s · idle 0m00s · wall 53m18s · on linux-x86_64
