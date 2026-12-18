@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 stopped at step 2: merging `origin/main` conflicts in `templates/containers.manifest` (#403 merged first and restamped it). Back to `/codeo:implement` to merge `main` and restamp; nothing was built, run or reviewed this round.
+Round 3 stopped at step 2 on Q3 (the `glob:` forms of the #473 overlap that `implement.md` Q1 already answered). Nothing was built, run or reviewed yet; re-invoke `/codeo:qc` once Q3 is answered.
 
 ## Questions
 
@@ -33,6 +33,16 @@ proceed and coordinate
 
 **Answer:**
 proceed and coordinate
+
+### Q3 — #473 also matches `glob:docs/review-engine.md`, `glob:docs/troubleshooting.md`, `glob:scripts/review.sh` and `glob:tests/review-docs.test.sh`: proceed and coordinate, sequence after #473, or re-scope?
+
+`overlap.sh 433` printed `473	glob:docs/review-engine.md`, `473	glob:docs/troubleshooting.md`, `473	glob:scripts/review.sh` and `473	glob:tests/review-docs.test.sh`. #473 is on `fix/473-fix-real-hardware-defects-codeo`, assignee kbajpai, at step `plan`. These are the glob forms of the same four files `implement.md` Q1 raised and the engineer answered *proceed and coordinate*; that question named the files but not these tokens verbatim, so `overlap.sh` still counts them as unraised. #473's own footprint says `beside #433 — … disjoint functions and paragraphs`.
+
+**Why it matters:** with *proceed and coordinate*, QC grades this branch as it is and whichever branch merges second resolves any conflict; *sequence after #473* waits for #473; *re-scope* moves this work out of the shared files.
+
+**Options:** proceed and coordinate (recommended, as `implement.md` Q1 and #473 chose) · sequence after #473 · re-scope.
+
+**Answer:**
 
 ## Notes
 
@@ -114,3 +124,4 @@ For the next pass: `overlap.sh 433`, run before the stop was read, printed overl
 - 2026-12-17 — Q1-Q2 raised (overlaps with #403) · cost: codeo 1.3.0 · 1m · opus-5-5 242k in + 539k cached / 3k out · time: model 0m27s · tools 0m21s · network 0m01s · engineer 0m00s · idle 0m00s · wall 0m49s · on linux-x86_64
 - 2026-12-17 — round 1: back to /codeo:plan (F1-F3 blocking) · cost: codeo 1.3.0 · 40m · opus-5-5 315k in + 1.6M cached / 20k out · sonnet-5-5 43k in + 3M cached / 13k out · time: model 34m06s · tools 2m14s · network 0m30s · engineer 3m15s · idle 0m00s · wall 40m05s · on linux-x86_64
 - 2026-12-18 — round 2: back to /codeo:implement (merge conflict in templates/containers.manifest with main) · cost: codeo 1.3.0 · 1m · opus-5-5 207k in + 688k cached / 3k out · time: model 0m28s · tools 0m20s · network 0m01s · engineer 0m00s · idle 0m00s · wall 0m49s · on linux-x86_64
+- 2026-12-18 — Q3 raised (#473 glob overlap) · cost: codeo 1.3.0 · 0m · opus-5-5 45k in + 501k cached / 2k out · time: model 0m18s · tools 0m07s · network 0m01s · engineer 0m00s · idle 0m00s · wall 0m26s · on linux-x86_64
