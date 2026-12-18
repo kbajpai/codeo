@@ -119,7 +119,8 @@ Only three outcomes are infrastructure, which retries the pull request (exit 4 u
 
 ### Setting up the Mac
 
-- Install Homebrew bash 4.3 or later (`brew install bash`) in `/opt/homebrew/bin` or `/usr/local/bin`, which `gate-mac.sh` puts first on `PATH`; the stock `/bin/bash` 3.2 is not enough. Install `git` and `jq` too: `tests/mac-check.sh` runs `jq --version`.
+- Install Homebrew bash 4.3 or later (`brew install bash`) in `/opt/homebrew/bin` or `/usr/local/bin`, which `gate-mac.sh` puts first on `PATH`; the stock `/bin/bash` 3.2 is not enough. Install `git` and `jq` too: `tests/mac-check.sh` runs `jq --version`, and the suites it runs use `jq`.
+- Turn on Remote Login on the Mac (System Settings, General, Sharing); without it `ssh` is refused whatever `~/.ssh/authorized_keys` holds.
 - Add the gatekeeper's public key to the Mac's `~/.ssh/authorized_keys`.
 - Check that `ssh -o BatchMode=yes <host> true` answers from the gatekeeper without a prompt.
 - Set the host with `gate.macHost` in `.codeo/config.json` (or `CODEO_GATE_MAC_HOST`); `/codeo:doctor`'s `gate` row probes it with the same `ssh` check.
@@ -171,4 +172,4 @@ The gate does not edit or remove `.github/workflows/`. If the local queue replac
 
 ## First run
 
-The first dry-run on a Linux gatekeeper and a real Mac, with the Mac host set in `CODEO_GATE_MAC_HOST`, exited 0. Three things have not been run: a pull request that merges through the gate, `codeo gate watch`, and the Mac host read from `gate.macHost` in `.codeo/config.json` instead of the environment. Start with `codeo gate run <PR#> --dry-run`, then `--no-merge`, before letting `watch` merge. Run the dry-run with `TZ` unset, and check that the host's `shellcheck --version` equals what `tools/shellcheck.sh --pin` prints: any other version stops the run with exit 4.
+The first dry-run on a Linux gatekeeper and a real Mac, with the Mac host set in `CODEO_GATE_MAC_HOST`, exited 0. Four things have not been run: a pull request that merges through the gate, `codeo gate run <PR#> --no-merge` and its proof comment, `codeo gate watch`, and the Mac host read from `gate.macHost` in `.codeo/config.json` instead of the environment. Start with `codeo gate run <PR#> --dry-run`, then `--no-merge`, before letting `watch` merge. Run the dry-run with `TZ` unset, and check that the host's `shellcheck --version` equals what `tools/shellcheck.sh --pin` prints: any other version stops the run with exit 4.
