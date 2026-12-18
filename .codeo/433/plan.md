@@ -128,6 +128,16 @@ QC round 1's F7 (non-blocking): rule 7 matches `code`, `access_token`, `refresh_
 **Answer:**
 Match after `#` too (`[?&#]`).
 
+### Q9 — #473 also changes `tests/review.test.sh`: proceed and coordinate, sequence after #473, or re-scope?
+
+`overlap.sh 433` prints `473	tests/review.test.sh`. #473 (`fix/473-fix-real-hardware-defects-codeo`, assignee kbajpai, step `plan` (working)) lists `tests/review.test.sh` among the files its branch changed; this branch changes it too (rows in `run_unusable_output_redacts_every_credential_form`, Tasks 9 and 13). Q3 in `qc.md` and Q1 in `implement.md` were answered *proceed and coordinate* for `scripts/review.sh`, `docs/review-engine.md`, `docs/troubleshooting.md` and `tests/review-docs.test.sh`; this file was not named there. #473's `sequenced:` already says `beside #433 — scripts/review.sh, docs/review-engine.md, docs/troubleshooting.md, tests/review-docs.test.sh, disjoint functions and paragraphs`.
+
+**Why it matters:** two branches editing one test file merge cleanly when they touch different functions; this branch only adds rows to one function, and a conflict would be a rebase of rows, not of logic. Sequencing after #473 would hold this change, which is on its fifth round, for a plan that is still being written.
+
+**Options:** proceed and coordinate (recommended; add `tests/review.test.sh` to the `sequenced:` clause for #473) · sequence after #473 · re-scope.
+
+**Answer:**
+
 ## Notes
 
 ### Footprint
@@ -187,3 +197,4 @@ sequenced:  beside #403 — docs/troubleshooting.md, disjoint entries (qc.md Q1)
 - 2026-12-18 — round 3 draft presented for approval (plan-draft.md); no question raised · cost: codeo 1.3.0 · 4m · fable-5-2 305k in + 663k cached / 10k out · time: model 1m35s · tools 2m47s · network 0m02s · engineer 0m00s · idle 0m00s · wall 4m24s · on linux-x86_64
 - 2026-12-18 — planned (round 3): docs/plans/2026-12-17-redact-generic-credential-forms-433.md · cost: codeo 1.3.0 · 5m · fable-5-2 312k in + 1.3M cached / 11k out · sonnet-5-5 28k in + 960k cached / 3k out · time: model 2m05s · tools 2m51s · network 0m14s · engineer 0m22s · idle 0m00s · wall 5m32s · on linux-x86_64
 - 2026-12-18 — round 4 draft presented for approval (plan-draft.md); no question raised · cost: codeo 1.3.0 · 5m · fable-5-2 259k in + 1.1M cached / 14k out · time: model 2m07s · tools 3m08s · network 0m01s · engineer 0m00s · idle 0m00s · wall 5m16s · on linux-x86_64
+- 2026-12-18 — Q9 raised (overlap with #473 on tests/review.test.sh) · cost: codeo 1.3.0 · 11m · fable-5-2 265k in + 1.7M cached / 15k out · sonnet-5-5 267k in + 883k cached / 2k out · time: model 2m36s · tools 3m17s · network 0m13s · engineer 5m29s · idle 0m00s · wall 11m35s · on linux-x86_64
