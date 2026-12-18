@@ -21,7 +21,7 @@ install: done - codeo v1.0.14, user scope, superpowers 7.0.2
 install: restart any Claude Code sessions already open to load the plugins
 ```
 
-To install a release other than the latest, pass `--version` (as in [Installing](installing.md)). A run that asks for a different version than the one installed replaces it, so this is also how you go back to an older release. A plain run of a release before v1.0.12, which ships no `codeo` command, is refused before anything is fetched, so a downgrade that far uses `--plugin-only --version <tag>`; [Installing](installing.md) has the refusal's text. Downgrading to `v1.0.13` prints:
+To install a release other than the latest, pass `--version` (as in [Installing](installing.md)). A run that asks for a different version than the one installed replaces it, so this is also how you go back to an older release. A plain run of a release before v1.0.12, which publishes no `codeo-host.sh`, is refused before anything is fetched, so a downgrade that far uses `--plugin-only --version <tag>`; [Installing](installing.md) has the refusal's text. Downgrading to `v1.0.13` prints:
 
 ```
 install: release v1.0.13

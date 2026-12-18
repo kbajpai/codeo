@@ -371,6 +371,14 @@ t_given_tag_checked() {
         || fail "ls-remote call: $(cat "$STUB_DIR/git-calls")"
 }
 
+t_plugin_only_old_release_not_refused_up_front() {
+    in_setup plugin_only_old
+    printf 'a\trefs/tags/v1.0.11\n' >"$STUB_DIR/tags"
+    in_run --version v1.0.11
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ $in_err != *predates* && $in_out != *predates* ]] || fail "--plugin-only was refused as predating the host command: $in_err"
+}
+
 t_bare_version_gets_v() {
     in_setup bare
     printf 'a\trefs/tags/v1.0.14\n' >"$STUB_DIR/tags"
@@ -1710,6 +1718,7 @@ t_updating_describes_the_guard_and_the_version_floor() {
     grep -qF -- 'v1.0.12' "$f" || fail "docs/updating.md does not name v1.0.12, the first release that ships the codeo command"
     grep -qF -- 'A plain run prints `install: release v1.3.0` first' "$f" \
         || fail "docs/updating.md does not name v1.3.0 for the plain-run transcript"
+    ! grep -qF 'ships no `codeo` command' "$f" || fail "docs/updating.md still says a release before v1.0.12 ships no codeo command"
     ! grep -qF 'replaces it with codeo' "$f" || fail "docs/updating.md still says a plain run replaces the project's command"
 }
 
@@ -3378,6 +3387,7 @@ cases=(
     t_release_lookup_runs_without_a_timeout_binary
     t_release_lookup_prefers_timeout
     t_given_tag_checked
+    t_plugin_only_old_release_not_refused_up_front
     t_bare_version_gets_v
     t_missing_tag_stops
     t_offline_stops
