@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One command for a Mac run (and the CI macos job): prints the toolchain, syntax-checks the host scripts
 # with the system /bin/bash (3.2 on macOS), then runs the portability suites in one parallel call.
-#   bash tests/mac-check.sh
+#   bash tests/mac-check.sh   (run it on the Mac host)
 set -u
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
