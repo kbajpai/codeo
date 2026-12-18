@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-The pull request is not opened yet: step 3's overlap check printed a new overlap with #473, and Q1 below is open. QC round 1 is clear and the tree is clean, pushed and merges cleanly with `origin/main`. The dossier is still live under `.codeo/421/`.
+Q1 (overlap with #473) is answered: proceed and coordinate. QC round 1 is clear and the tree is clean, pushed and merges cleanly with `origin/main`. The pull request is about to be opened.
 
 ## Questions
 
@@ -18,6 +18,7 @@ The pull request is not opened yet: step 3's overlap check printed a new overlap
 **Options:** proceed and coordinate · sequence after #473 · re-scope. *Recommended: proceed and coordinate: this branch has cleared QC, #473 is still at `plan` and has already named where its cases go, and re-splitting after #473 would redo the timings.*
 
 **Answer:**
+Proceed and coordinate. (The engineer, in the conversation, 2026-12-18: "proceed and coordinate."; recorded here by the skill.)
 
 ## Notes
 
