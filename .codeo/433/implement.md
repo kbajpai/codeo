@@ -8,11 +8,19 @@
 
 ## Where this stands
 
-Round 2 is done: plan Tasks 5-8 are built and committed, each passed its own review. Nothing is open; the next step is `/codeo:qc`.
+Round 3 has started: `main` is merged in (the `templates/containers.manifest` conflict with #403 is resolved: `main`'s lines kept, this branch's `codeo-track.sh` line restamped at 17, `containers.sh --check` exits 0) and pushed. Q1 (overlap with #473) is open; nothing else is built this round.
 
 ## Questions
 
-None.
+### Q1 — #473 also changes `scripts/review.sh`, `docs/review-engine.md`, `docs/troubleshooting.md` and `tests/review-docs.test.sh`: proceed and coordinate, sequence after #473, or re-scope?
+
+`overlap.sh` printed `473	docs/review-engine.md`, `473	docs/troubleshooting.md`, `473	scripts/review.sh`, `473	tests/review-docs.test.sh` and the `glob:` form of each. #473 is on `fix/473-fix-real-hardware-defects-codeo`, assignee kbajpai, at step `plan` (working). Its footprint's `sequenced:` line already says `beside #433 — scripts/review.sh, docs/review-engine.md, docs/troubleshooting.md, tests/review-docs.test.sh, disjoint functions and paragraphs`, so #473 has chosen to proceed beside this issue; this branch has not answered. This round's changes to those files are `redact_credentials`, `redact_text` and the redaction paragraphs; nothing else in them changes.
+
+**Why it matters:** with *proceed and coordinate*, this round carries on and whichever branch merges second resolves any textual conflict; with *sequence after #473*, this issue waits for #473 to merge first; with *re-scope*, the work moves out of the shared files.
+
+**Options:** proceed and coordinate (recommended, as #473 chose) · sequence after #473 · re-scope.
+
+**Answer:**
 
 ## Notes
 
@@ -59,3 +67,4 @@ None.
 
 - 2026-12-17 — implemented: docs/plans/2026-12-17-redact-generic-credential-forms-433.md, 4 tasks · cost: codeo 1.3.0 · 46m · sonnet-5-5 446k in + 10.5M cached / 56k out · time: model 43m13s · tools 2m17s · network 0m02s · engineer 0m00s · idle 0m00s · wall 45m32s · on linux-x86_64
 - 2026-12-18 — implemented (round 2): docs/plans/2026-12-17-redact-generic-credential-forms-433.md, tasks 5-8 · cost: codeo 1.3.0 · 53m · sonnet-5-5 565k in + 10.8M cached / 49k out · time: model 52m54s · tools 0m20s · network 0m04s · engineer 0m00s · idle 0m00s · wall 53m18s · on linux-x86_64
+- 2026-12-18 — Q1 raised (overlap with #473); main merged, manifest conflict resolved · cost: codeo 1.3.0 · 1m · sonnet-5-5 47k in + 936k cached / 3k out · time: model 0m25s · tools 0m07s · network 0m11s · engineer 0m00s · idle 0m00s · wall 0m43s · on linux-x86_64
