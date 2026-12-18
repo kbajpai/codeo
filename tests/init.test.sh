@@ -35,7 +35,7 @@ source "$plugin_root/tests/fixtures/path-without.sh"
 export PATH="$work/bin:$(path_without "$work/realpath" agy)"
 # Doctor prints its image row only inside a container, and compares the container's image with the scratch
 # project's own Dockerfile, which never matches. Point the container markers at files that do not exist so
-# no case reads the host's state; the row is covered by tests/doctor.test.sh and tests/image-check.test.sh.
+# no case reads the host's state; the row is covered by tests/doctor-2.test.sh and tests/image-check.test.sh.
 export CODEO_DOCKERENV="$work/no-dockerenv" CODEO_CONTAINERENV="$work/no-containerenv" CODEO_SANDBOX_MARK="$work/no-sandbox-mark"
 
 fail() { echo "FAIL: $1" >&2; exit 1; }
