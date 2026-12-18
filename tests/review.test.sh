@@ -1904,6 +1904,22 @@ run_unusable_output_redacts_every_credential_form() {
     [[ "$err" == "${prefix}"'{"response":"{\"client_secret\":\"<redacted>\"}"}' ]] || assert_eq escaped-secret-kept "escaped quotes kept" "$err"
     row escaped-two-fields '{"response":"{\"client_secret\":\"GOCSPX-ZZ\",\"other\":\"keep\",\"password\":\"hunter2\",\"x\":1}"}' GOCSPX hunter2
     [[ "$err" == "${prefix}"'{"response":"{\"client_secret\":\"<redacted>\",\"other\":\"keep\",\"password\":\"<redacted>\",\"x\":1}"}' ]] || assert_eq escaped-two-fields-kept "the other field survives" "$err"
+    row mixed-dq-sq "\"password\": 'SECRETVAL'" SECRETVAL
+    [[ "$err" == "${prefix}\"password\": '<redacted>'" ]] || assert_eq mixed-dq-sq-kept "single-quoted value redacted, name quotes kept" "$err"
+    row mixed-sq-dq "'password': \"SECRETVAL\"" SECRETVAL
+    [[ "$err" == "${prefix}'password': \"<redacted>\"" ]] || assert_eq mixed-sq-dq-kept "double-quoted value redacted, name quotes kept" "$err"
+    row mixed-dict "{'api_key': \"SECRETVAL\"}" SECRETVAL
+    [[ "$err" == "${prefix}{'api_key': \"<redacted>\"}" ]] || assert_eq mixed-dict-kept "dict braces kept" "$err"
+    row mixed-two "\"password\":'abc1' and secret=\"def2\"" abc1 def2
+    [[ "$err" == "${prefix}\"password\":'<redacted>' and secret=\"<redacted>\"" ]] || assert_eq mixed-two-kept "both values redacted, text between kept" "$err"
+    row escaped-after-eq '{"cmd":"export PASSWORD=\"abc def\""}' 'abc def'
+    [[ "$err" == "${prefix}"'{"cmd":"export PASSWORD=\"<redacted>\""}' ]] || assert_eq escaped-after-eq-kept "escaped quotes and the closing quote kept" "$err"
+    row escaped-after-eq-tail 'password=\"abc\" next' abc
+    [[ "$err" == "${prefix}"'password=\"<redacted>\" next' ]] || assert_eq escaped-after-eq-tail-kept "text after the escaped closing quote kept" "$err"
+    row dq-inner-escape '"password":"a\"bcd" "x":1' bcd
+    [[ "$err" == "${prefix}"'"password":"<redacted>" "x":1' ]] || assert_eq dq-inner-escape-kept "value to the real closing quote" "$err"
+    row dq-escaped-backslash '"password":"abc\\" "u":"v"' abc
+    [[ "$err" == "${prefix}"'"password":"<redacted>" "u":"v"' ]] || assert_eq dq-escaped-backslash-kept "an escaped backslash does not escape the quote" "$err"
     row escaped-unclosed '\"password\":\"unclosed' unclosed
     [[ "$err" == "${prefix}"'\"password\":\"<redacted>' ]] || assert_eq escaped-unclosed-kept "redacted to the end of the line" "$err"
     row escaped-cookie '{\"cookie\":\"SID=abc\",\"a\":1}' SID=abc
