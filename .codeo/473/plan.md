@@ -21,6 +21,7 @@ Round 1. The code for all four defects is read and two of the three intake quest
 - **Tests only** (b + c): the gate itself keeps passing the host's variables to whatever the pull request's `run.sh` does with them.
 
 **Answer:**
+Both: `gate.sh` and `tests/run.sh` drop the host's `CODEO_*` variables, and the two fixtures stop reading ambient values.
 
 ### Q2 — How wide is the new strip in `scripts/review.sh`?
 
@@ -31,6 +32,7 @@ Round 1. The code for all four defects is read and two of the three intake quest
 - **Allow-list:** agy gets only `HOME`, `PATH`, `TMPDIR`, the locale and terminal variables. Safest, but a real change of contract and the likeliest to break a sign-in or a proxy setting; I would file it as its own issue rather than do it here.
 
 **Answer:**
+As the criterion says: strip `ANTIGRAVITY_*` and any variable whose name contains `TOKEN`.
 
 ### Q3 — How is a host `shellcheck` that differs from the pin reported?
 
@@ -41,6 +43,7 @@ Round 1. The code for all four defects is read and two of the three intake quest
 - **Warn, do not stop:** the gate prints the mismatch and runs anyway; doctor shows a warning row. Cheapest, but the pull request still takes the blame when the versions disagree on a finding.
 
 **Answer:**
+As recommended: any mismatch against `tools/shellcheck.sh --pin` is infrastructure (exit 4, nothing posted on the pull request), and a failing `gate` row in `doctor`.
 
 ### Q4 — Which shell do you type in on the gatekeeper host, and what is that host running?
 
@@ -51,6 +54,12 @@ Round 1. The code for all four defects is read and two of the three intake quest
 4. the first line of `bash --version` on that host, and whether `TZ` is set in its environment (`echo "${TZ-unset}"`). This settles defect 1's cause: here, on bash 5.3.9, `local TZ=UTC` prints UTC even with `TZ=America/New_York` exported, so the failure you saw needs either an older bash or an unset `TZ` with a non-UTC `/etc/localtime`. The fix I intend does not depend on the answer; the wording of the plan's cause does.
 
 **Answer:**
+- Shell: `/bin/bash`; `bash --version`: `GNU bash, version 5.3.9(1)-release (x86_64-pc-linux-gnu)`.
+- `TZ` is unset and `/etc/localtime` points to `/usr/share/zoneinfo/America/New_York`.
+- Mac host: `studio.lan`.
+- Pull request: any open one at verification time (`#472` if still open, or this issue's own pull request once opened).
+- Defect 1's cause, verified by the engineer: with `TZ=America/New_York` exported, `local TZ=UTC` inherits the export attribute and prints UTC. With `TZ` unset over a non-UTC `/etc/localtime`, `local TZ=UTC` is not exported, so `printf '%(...)T'` prints `1969-12-31T19:00:01Z` for epoch 1, whereas `TZ=UTC printf '%(%Y-%m-%dT%H:%M:%SZ)T' 1` prints `1970-01-01T00:00:01Z`. So the hardware run must have `TZ` unset, not `TZ=America/New_York`.
+- Also confirmed: `trap - INT QUIT` inside `( ... ) &` fixes the exit-130 repro on bash 5.3.9.
 
 ### Q5 — Overlap with #421 on `tests/doctor.test.sh`
 
@@ -61,6 +70,7 @@ Round 1. The code for all four defects is read and two of the three intake quest
 - **Re-scope:** leave the doctor tests alone here (drops part of criterion 3).
 
 **Answer:**
+Proceed and coordinate.
 
 ### Q6 — Overlap with #433 on `scripts/review.sh`, `docs/review-engine.md` and `docs/troubleshooting.md`
 
@@ -68,6 +78,7 @@ Round 1. The code for all four defects is read and two of the three intake quest
 **Options:** **proceed and coordinate (recommended; disjoint functions and paragraphs, the second to merge resolves)** · sequence after #433 · re-scope.
 
 **Answer:**
+Proceed and coordinate.
 
 ### Q7 — Overlap with #403 on `tests/fixtures/codeo-command-lib.sh` and `docs/troubleshooting.md`
 
@@ -75,6 +86,7 @@ Round 1. The code for all four defects is read and two of the three intake quest
 **Options:** **proceed and coordinate (recommended; #403 is about to merge, and this branch takes `main` in before `/codeo:implement` edits either file)** · sequence after #403 · re-scope.
 
 **Answer:**
+Proceed and coordinate.
 
 ## Notes
 
