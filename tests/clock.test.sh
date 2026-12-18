@@ -104,10 +104,12 @@ done
 cp "$scratch_root/main.keep" "$main.keep"
 
 case_desc=clock_snap_since_that_is_not_a_time_names_it
-ferr=$(CODEO_CLOCK_NOW=2026-01-01T00:02:00Z "$clock" snap qc --since yesterday 2>&1 >/dev/null) && rc=0 || rc=$?
-assert_eq "exit" 1 "$([[ $rc -ne 0 ]] && echo 1 || echo 0)"
-[[ $ferr == *"not an ISO-8601 time: yesterday"* ]] && ok=1 || ok=0
-assert_eq "message names the value" 1 "$ok"
+for bad in yesterday 2026-01-01; do
+    fout=$(CODEO_CLOCK_NOW=2026-01-01T00:02:00Z "$clock" snap qc --since "$bad" 2>"$scratch_root/since.err") && rc=0 || rc=$?
+    assert_eq "exit for $bad" 1 "$rc"
+    assert_eq "stdout for $bad" "" "$fout"
+    assert_eq "stderr for $bad" "clock.sh: --since is not an ISO-8601 time: $bad" "$(<"$scratch_root/since.err")"
+done
 cp "$scratch_root/main.keep" "$main"
 rm -f "$main.keep"
 
