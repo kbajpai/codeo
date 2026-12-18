@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Guards the portability of the core scripts and release tooling (issue #365): no GNU-only `date -d`, `sed -i`,
-# `sed ...//I` or bare `sha256sum`. Two cases, each a function named in the final cases=( ... ) array:
+# `sed ...//I` or bare `sha256sum`. Three cases, each a function named in the final cases=( ... ) array:
 # a scan of the scripts and their tests for the GNU forms, and a check that each covered suite has its
-# tests/gnu-free-<suite>.test.sh wrapper. The wrappers run the suites under a `date` and a `sed` that refuse
+# tests/gnu-free-<suite>.test.sh wrapper, and a check that the intake-lease library is scanned too. The wrappers run
+# the suites under a `date` and a `sed` that refuse
 # the GNU flags and with sha256sum hidden (tests/gnu-free-run.sh); tests/run.sh schedules them as files (#408).
 #
 #   bash tests/gnu-free.test.sh
@@ -28,7 +29,8 @@ fail() {
 # (`sha256sum |` or `| sha256sum`) is a hit there too; a tool-name list such as `... shasum sha256sum; do` is not.
 gnu_re='date +(-[a-zA-Z]+ +)*(-[a-zA-Z]*d|--date)|sed +(-[a-zA-Z]+ +)*(-[a-zA-Z]*i|--in-place)'
 scripts=(scripts/inflight.sh scripts/intake.sh scripts/qc-verdict.sh scripts/dossier-check.sh tools/release.sh)
-covered=(inflight intake-lease qc-verdict dossier-check release)
+covered=(inflight intake-lease intake-lease-steal qc-verdict dossier-check release)
+libs=(intake-lease-lib)
 macos_tests=(cmd-mode serve serve-portable)
 sha_pipe_re='sha256sum[[:space:]]*\||\|[[:space:]]*sha256sum'
 
@@ -56,6 +58,16 @@ scan_for_gnu_forms() {
                 fail "tests/$f.test.sh:$n holds a GNU-only form: ${line#*:}"
             fi
         done < <(grep -n '' "$repo/tests/$f.test.sh")
+    done
+    for f in "${libs[@]}"; do
+        while IFS= read -r line; do
+            n=${line%%:*}
+            [[ $line =~ ^[0-9]+:[[:space:]]*(#|$) ]] && continue
+            [[ $line == *'gnu-free: ok'* ]] && continue
+            if [[ $line =~ $gnu_re ]]; then
+                fail "tests/fixtures/$f.sh:$n holds a GNU-only form: ${line#*:}"
+            fi
+        done < <(grep -n '' "$repo/tests/fixtures/$f.sh")
     done
     for f in "${macos_tests[@]}"; do
         while IFS= read -r line; do
@@ -85,9 +97,17 @@ every_covered_suite_has_a_wrapper() {
     done
 }
 
+# the_intake_lease_library_is_scanned: the lines moved out of tests/intake-lease*.test.sh into the library (#421)
+# keep being checked; this fails if the library drops out of libs or goes missing.
+the_intake_lease_library_is_scanned() {
+    [[ " ${libs[*]} " == *" intake-lease-lib "* ]] || fail "libs does not contain intake-lease-lib"
+    [[ -f "$repo/tests/fixtures/intake-lease-lib.sh" ]] || fail "tests/fixtures/intake-lease-lib.sh is missing"
+}
+
 cases=(
     scan_for_gnu_forms
     every_covered_suite_has_a_wrapper
+    the_intake_lease_library_is_scanned
 )
 for current in "${cases[@]}"; do
     "$current"
