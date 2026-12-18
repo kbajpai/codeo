@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. The release and gate code is read, `prepare v1.4.0` is rehearsed on `origin/main` (`dd60da4`), and Q1-Q8 are raised. Nothing is drafted: Q1 decides the plan's parts, Q2-Q4 the exact `gate` block, Q5-Q6 the live-validation tasks, Q7-Q8 the documentation tasks. Q1-Q8 are open.
+Round 1. Q1-Q8 are answered (all recommended; `gate.macHost` is `studio.lan`). The plan is drafted at `.codeo/483/plan-draft.md` and waits for the engineer's approval; nothing is open. The suite on the rehearsed release commit had one failure, the known sandbox case in `review.test.sh`.
 
 ## Questions
 
@@ -21,6 +21,7 @@ Round 1. The release and gate code is read, `prepare v1.4.0` is rehearsed on `or
 - **One pull request:** not possible; the release branch carries no dossier.
 
 **Answer:**
+Two pull requests (the recommended option).
 
 ### Q2 — `gate.macMode`: `advisory` or `required`?
 
@@ -30,6 +31,7 @@ Round 1. The release and gate code is read, `prepare v1.4.0` is rehearsed on `or
 - **`required`.** The Mac blocks from day one, and exit 0 alone proves the Mac passed. Every container's `/codeo:doctor` then fails its `gate` row unless `CODEO_GATE_MAC_HOST` is overridden there, which I do not recommend building around.
 
 **Answer:**
+`advisory`, with `gate.macHost` set to `studio.lan`.
 
 ### Q3 — `gate.prReview`: `off`, `advisory` or `required`?
 
@@ -40,6 +42,7 @@ Round 1. The release and gate code is read, `prepare v1.4.0` is rehearsed on `or
 - **`required`.** A validated blocking finding fails the pull request, and an agy outage holds it (exit 4).
 
 **Answer:**
+`off` (the recommended option).
 
 ### Q4 — `gate.queueLabel`: keep `ready-to-merge`, and who creates the label?
 
@@ -50,6 +53,7 @@ Round 1. The release and gate code is read, `prepare v1.4.0` is rehearsed on `or
 - **Another name:** say which.
 
 **Answer:**
+Keep `ready-to-merge`; the plan creates the label (the recommended option).
 
 ### Q5 — Which pull request is the live validation run against?
 
@@ -60,6 +64,7 @@ Round 1. The release and gate code is read, `prepare v1.4.0` is rehearsed on `or
 - **A real small pull request that then merges through the gate** (`codeo gate run <PR#>` without flags, after the two proofs). It proves the merging path too, which the criteria do not ask for; say what it should change if you want this.
 
 **Answer:**
+A throwaway pull request (the recommended option).
 
 ### Q6 — Does this issue stop at the proof, or also start the queue?
 
@@ -69,6 +74,7 @@ Round 1. The release and gate code is read, `prepare v1.4.0` is rehearsed on `or
 - **Also start the queue:** the plan adds a host task that installs the user timer on the gatekeeper and a first labelled pull request merged by `next`. I would file this as its own issue rather than widen this one.
 
 **Answer:**
+Stop at the proof (the recommended option).
 
 ### Q7 — Where does "reflect local Mac testing setup" go in the documentation?
 
@@ -79,6 +85,7 @@ Round 1. The release and gate code is read, `prepare v1.4.0` is rehearsed on `or
 - **`docs/gate.md` "First run" only:** the smallest change; the setup list and the `CONTRIBUTING.md` paragraph are left out.
 
 **Answer:**
+Product pages say how, `CONTRIBUTING.md` says what this repository does (the recommended option).
 
 ### Q8 — How much of the documentation drift the audit found is fixed in this issue?
 
@@ -89,6 +96,7 @@ Round 1. The release and gate code is read, `prepare v1.4.0` is rehearsed on `or
 - **C: only Q7's pages**, and the findings above become promises under `## Notes` for `/codeo:triage`. Smallest; the release then ships pages the code contradicts.
 
 **Answer:**
+Option A: the wrong statements and the incomplete lists.
 
 ## Notes
 
