@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 is written: the build passes, the whole suite has only the one pre-existing failure, round 1's findings are fixed, and one stale sentence in `docs/installing.md` (against acceptance criterion 4) sends the change back to `/codeo:implement` once more. Next: `/codeo:implement`, then `/codeo:qc` again.
+Round 3 is written: the build passes, the whole suite has only the one pre-existing failure, rounds 1 and 2's blocking findings are fixed, and one regression the placement rewrite introduced (a destination that is a symbolic link to a directory) sends the change back to `/codeo:implement`. Next: `/codeo:implement`, then `/codeo:qc` again.
 
 ## Questions
 
@@ -123,7 +123,54 @@ No issue was filed from this pass.
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 3 — 2026-12-18
+
+Graded base: b9dffa6b04fc0c2569352f27337afafa653bdf90
+
+Sync: `sync-main.sh --abort-on-conflict` exited 0, the branch already contained `origin/main` (no `Behind:` line). `overlap.sh 452` and `overlap.sh --outside 452` printed nothing (exit 0). `scope.sh origin/main HEAD` exited 0 with `suite.shell=true`. Graded tree: `96b9f39` (round 3 of `implement.md`: `06797ca`).
+
+**Build.** The `shell` suite's `build` is `true`; it exited 0.
+
+**Suite.** `bash tests/run.sh` (whole suite) exited 1: one failing file, `review.test.sh`, case `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed` (`exit: want [15] got [127]`); every other file passed. It is the same pre-existing failure as rounds 1 and 2, which also fails on a clean `origin/main` and which this branch does not touch. The independent reviewer also ran `bash tests/run.sh install`: `all cases passed`, and ran real installs against the published tags in scratch homes: a v1.3.0 run without `claude` matched the `docs/installing.md` transcript and its rerun printed `nothing changed - codeo command v1.3.0`; v1.0.12 and v1.0.14 printed the notes the pages describe; `--version v1.0.11` was refused with the documented line.
+
+#### Criteria
+
+| # | Criterion | Settled by | Verdict |
+|---|---|---|---|
+| 1 | A plain and a `--cli-only` run do not overwrite a project launcher silently, with a test | `t_launcher_foreign_is_refused`, `expect_nothing_touched` | met |
+| 2 | A second run at the same release prints no set-up hint | `t_cli_upgrade_prints_no_setup_hint`, `t_cli_deleted_man_page_prints_the_hint_again`; the reviewer's real rerun | met |
+| 3 | F5 names `--plugin-only`; G4 does not recommend `--cli-only` when curl is missing | `cli_blocked`, the cli-missing-curl scenario and its pin | met |
+| 4 | Every statement in `--help`, `installing.md`, `updating.md` matches a real run; transcripts name their release | the transcripts match real runs; round 2's F9 is fixed by `06797ca` (`t_installing_describes_the_corrected_messages`) | met |
+| 5 | The transcript test fails on unexpected stderr; the README's plain command is run as written | `t_readme_install_command_runs`, `t_installing_transcript_lists_files_in_install_order` (both assert empty stderr) | met |
+| 6 | Each leftover is fixed or recorded with its reason | F4 F5 F6 G4 G5 H3 fixed; H2 and the stderr half of H4 already true on `main` and pinned; H5/J2 transcripts name v1.3.0 or the release they came from; J1 closed by wording; J4 chart reordered. F14 below is a regression in F6's rollback rewrite, not an unfixed leftover | met |
+
+#### Documentation
+
+The changed lines carry no issue number, "now" or "no longer". Facts about past releases check against the tags (`codeo-host.sh` from v1.0.12, `SHA256SUMS` from v1.1.0, codeo's own launcher holding `raw.githubusercontent.com/kbajpai/codeo/` from v1.0.8).
+
+#### Review
+
+Independent review by Claude (opus), `QC review:` dispatch. It found no Critical issues and one Important. Round 2's finding:
+
+- F9 (blocking in round 2) — fixed by `06797ca`: `docs/installing.md` line 49 says the set-up line prints for first-time writes, and a pin fails on the old wording.
+
+New findings, each checked against the code:
+
+- **F14 — blocking, `/codeo:implement`'s.** A destination that is a symbolic link to a directory now takes the new file inside that directory while the run reports a replacement. The base removed the destination with `rm -f "$dest"` before `mv -f` (`install.sh` at `289d3e4`, line 668); the rewritten move pass (`install.sh` ~753-777) runs a bare `mv -f "${tmps[i]}" "$dest"`, and `mv` into a link to a directory moves the source inside it (confirmed with a scratch link: the file landed in the target directory and the link stayed). `install_cli` handles `-L` before its `-d` refusal (line ~722), so the "could not write … it is a directory" refusal never fires for a link to a directory, and `cli_guard_launcher` returns 0 for `-d` (a link to a directory included) so `~/.local/bin/codeo` follows the same path. The reviewer reproduced it with `~/codeo/codeo-host.sh` pointed at a directory: the run printed `was a symbolic link to <dir>; replaced by a regular file` and `wrote <dest>`, exited 0, left the link in place and a `.codeo-host.sh.XXXXXX` file in the target. The plan's rollback task kept the old replace-whatever-is-there behaviour for links (the undo already restores a link with `ln -s`), so this is the code not doing what the plan says. Fix: refuse a link whose target is a directory, as a plain directory already is, or remove the link just before its `mv`, with a test for a helper and for `~/.local/bin/codeo`.
+- F15 — non-blocking. `docs/installing.md` line 49 and the test name say the `wrote` lines come "in install order", but `codeo` is moved last while the lines print with `codeo` first.
+- F16 — non-blocking. `docs/installing.md` line 136 says the closing line advises `--cli-only` when `git`, `curl` and `cmp` are present; a bash older than 4.3 also sets `cli_blocked` and the run ends with "then run this again".
+- F17 — non-blocking. The part-way failure message (`install.sh` ~791-795) lists stage names (`completion.bash`, a bare `codeo`) rather than the user's paths, reads "X are new" for one file, and a failed `readlink` makes the undo create a link to `?`.
+- F18 — non-blocking. `t_plugin_only_ignores_a_foreign_launcher` asserts no exit code.
+- F19 — non-blocking. On a PATH without `grep`, codeo's own launcher is refused as foreign (`cli_launcher_own` treats any `grep` failure as "not own"), and the prerequisite check does not name `grep`.
+- Round 2's F10 to F13 and round 1's F4 to F7 stay non-blocking.
+- Pre-existing and out of scope, noted by the reviewer: J1's late hash-tool check is documented, not moved; the reverse direction (an adopted project's install line overwriting codeo's command); an empty file at the command path needs `--replace-command` by design.
+
+No issue was filed from this pass.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-18 — qc round 1: build passed, whole suite 1 pre-existing failure, back to implement (F1-F3) · cost: codeo 1.3.0 · 19m · opus-5-5 632k in + 4.2M cached / 26k out · sonnet-5-5 167k in + 1.1M cached / 6k out · time: model 19m13s · tools 0m01s · network 0m12s · engineer 0m00s · idle 0m00s · wall 19m26s · on linux-x86_64
 - 2026-12-18 — qc round 2: build passed, whole suite 1 pre-existing failure, F1-F3 fixed, back to implement (F9) · cost: codeo 1.3.0 · 13m · opus-5-5 354k in + 4.5M cached / 27k out · sonnet-5-5 32k in + 1.3M cached / 5k out · time: model 13m12s · tools 0m02s · network 0m08s · engineer 0m00s · idle 0m00s · wall 13m22s · on linux-x86_64
+- 2026-12-18 — qc round 3: build passed, whole suite 1 pre-existing failure, F9 fixed, back to implement (F14) · cost: codeo 1.3.0 · 14m · opus-5-5 432k in + 3.9M cached / 27k out · sonnet-5-5 33k in + 1.6M cached / 5k out · time: model 13m11s · tools 1m06s · network 0m10s · engineer 0m00s · idle 0m00s · wall 14m27s · on linux-x86_64
