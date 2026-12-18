@@ -109,6 +109,15 @@ Option A: the wrong statements and the incomplete lists.
 - 2026-12-18 — **Host tasks.** The lock's `host` is `container`, so `publish`, the update and rebuild, `bash scripts/doctor.sh` and `codeo gate status` on the gatekeeper, and the two `codeo gate run` commands are marked `Runs on: the engineer's host`. Each is one neutral command, so no shell question is needed.
 - 2026-12-18 — `inflight.sh --except 483`: `no other workflow in flight`. No invariants document, no shared environment and no `wiki` module are configured; the plan overlay has no `plan-shape`, `proof-of-done` or `wiki-rules` section (exit 3 each), so the generic shape and the existing pages' conventions apply.
 
+### Footprint
+
+```
+files:      changelog.d/451.md, changelog.d/452.md, changelog.d/473.md, .codeo/config.json, docs/setting-up.md, docs/container-templates.md, docs/home-checkout.md, .devcontainer/README.md, docs/skills.md, docs/review-engine.md, docs/clock.md, docs/gate.md, CONTRIBUTING.md, docs/plans/2026-12-18-release-v1-4-0-local-gate-483.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
