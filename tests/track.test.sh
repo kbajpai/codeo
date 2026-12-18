@@ -856,6 +856,26 @@ redact_row auth-scheme-lower 'gh: authorization: basic secret word here' 'author
 redact_row auth-scheme-token 'gh: authorization: token abc def ghi' 'authorization: token <redacted>' 'abc def'
 redact_row token-single "gh: token='abcdefghijklmnopqrstuvwxyz0123'" "token='<redacted>'" abcdefghij
 redact_row auth-single "gh: Authorization: 'abc123secret'" "Authorization: '<redacted>" abc123secret
+redact_row api-key 'gh: api_key=sk-ant-api03-AbCdEf12' 'api_key=<redacted>' sk-ant-api03
+redact_row password 'gh: password: incorrect' 'password: <redacted>' incorrect
+redact_row cookie 'gh: Cookie: SID=abcdef123456' 'Cookie: <redacted>' abcdef123456
+redact_row client-secret 'gh: "client_secret":"GOCSPX-AbCdEf12"' '"client_secret":"<redacted>"' GOCSPX
+redact_row secret-access-key 'gh: AWS_SECRET_ACCESS_KEY=wJalr/AbCdEf+12' 'AWS_SECRET_ACCESS_KEY=<redacted>' wJalr
+redact_row url-code 'gh: https://x.com/cb?code=4/0AfAbCdEf&state=1' 'https://x.com/cb?code=<redacted>&state=1' 4/0AfAbCdEf
+redact_row code-number 'gh: "code": 404' '"code": 404' '<redacted>'
+redact_row dq-tail 'gh: "password":"ab,cd;ef&gh"' '"password":"<redacted>"' 'cd;ef'
+redact_row unquoted-tail 'gh: password=p@ss;word' 'password=<redacted>' ';word'
+redact_row escaped-secret 'gh: {"response":"{\"client_secret\":\"GOCSPX-ZZ\"}"}' '{"response":"{\"client_secret\":\"<redacted>\"}"}' GOCSPX
+redact_row mixed-dq-sq 'gh: "password": '"'"'SECRETVAL'"'"'' '"password": '"'"'<redacted>'"'"'' SECRETVAL
+redact_row escaped-after-eq 'gh: password=\"abc\" next' 'password=\"<redacted>\" next' abc
+redact_row dq-inner-escape 'gh: "password":"a\"bcd" "x":1' '"password":"<redacted>" "x":1' bcd
+redact_row escaped-inner-quote 'gh: {\"password\":\"a\\\"b LEAK56\"}' '{\"password\":\"<redacted>\"}' LEAK56
+redact_row arrow-separator 'gh: "password" => "LEAK43"' '"password" => "<redacted>"' LEAK43
+redact_row gt-first-value 'gh: password=>>LEAK58' 'password=><redacted>' LEAK58
+redact_row escaped-sq-first 'gh: PASSWORD=\'"'"'abc def\'"'"'' 'PASSWORD=\'"'"'<redacted>'"'"'' def
+redact_row url-fragment 'gh: https://x/cb#access_token=AbCdEf&token_type=Bearer' 'https://x/cb#access_token=<redacted>&token_type=Bearer' AbCdEf
+redact_row password-prose 'gh: enter your password' 'enter your password' '<redacted>'
+redact_row two-secrets 'gh: password=aaaa1111 api_key=bbbb2222' 'password=<redacted> api_key=<redacted>' aaaa1111 bbbb2222
 cause_fixture
 printf '%s\n' 'gh: token authentication failed for alice (HTTP 401)' > "$state/errtext"
 run add 336 container codeo-alice-337

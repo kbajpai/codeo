@@ -1875,7 +1875,90 @@ run_unusable_output_redacts_every_credential_form() {
     row auth-space-colon 'gh: Authorization : Basic dXNlcjpwdw==' dXNlcjpwdw
     row token-quoted 'gh: token "abcdefghijklmnopqrstuvwxyz0123"' abcdefghij
     row url-slash 'gh: https://user:pa/ss@github.com/x' pa/ss 'user:'
-    for line in 'jetski: no output produced' 'authorization: required for this endpoint'; do
+    row api-key 'gh: api_key=sk-ant-api03-AbCdEf12' sk-ant-api03
+    row x-api-key 'x-api-key: sk-ant-api03-AbCdEf12' sk-ant-api03
+    row api-key-case 'OPENAI_API_KEY=sk-proj-AbCdEf12' sk-proj
+    row password 'password=hunter2hunter2' hunter2
+    row passwd 'passwd: hunter2hunter2' hunter2
+    row cookie 'Cookie: SID=abcdef123456; theme=dark' abcdef123456 theme
+    row set-cookie 'Set-Cookie: SID=abcdef123456; Path=/; HttpOnly' abcdef123456 HttpOnly
+    row client-secret '{"client_secret":"GOCSPX-AbCdEf12"}' GOCSPX
+    row secret-key 'STRIPE_SECRET_KEY=sk_live_AbCdEf12' sk_live
+    row secret-access-key 'AWS_SECRET_ACCESS_KEY=wJalr/AbCdEf+12' wJalr
+    row json-quoted '{"a":{"password":"hunter2xyz"},"b":1}' hunter2xyz
+    [[ "$err" == "${prefix}"'{"a":{"password":"<redacted>"},"b":1}' ]] || assert_eq json-quoted-kept "name, quotes and braces kept" "$err"
+    row json-unquoted '{"a":{"password":hunter2xyz},"b":1}' hunter2xyz
+    row dq-tail '"password":"ab,cd;ef&gh"' cd\;ef ab,cd
+    [[ "$err" == "${prefix}"'"password":"<redacted>"' ]] || assert_eq dq-tail-kept "value to the closing quote" "$err"
+    row dq-spaces 'password: "my long pass" next' 'long pass'
+    [[ "$err" == "${prefix}"'password: "<redacted>" next' ]] || assert_eq dq-spaces-kept "text after the closing quote kept" "$err"
+    row sq-spaces "PASSWORD='a b c' x" 'a b c'
+    [[ "$err" == "${prefix}PASSWORD='<redacted>' x" ]] || assert_eq sq-spaces-kept "text after the closing quote kept" "$err"
+    row sq-unclosed "password='a b" 'a b'
+    [[ "$err" == "${prefix}password='<redacted>" ]] || assert_eq sq-unclosed-kept "redacted to the end of the line" "$err"
+    row dq-unclosed 'password: "unclosed value here' unclosed
+    [[ "$err" == "${prefix}"'password: "<redacted>' ]] || assert_eq dq-unclosed-kept "redacted to the end of the line" "$err"
+    row unquoted-tail 'password=p@ss;word' ';word' 'p@ss'
+    [[ "$err" == "${prefix}password=<redacted>" ]] || assert_eq unquoted-tail-kept "whole value redacted" "$err"
+    row escaped-secret '{"response":"{\"client_secret\":\"GOCSPX-ZZ\"}"}' GOCSPX
+    [[ "$err" == "${prefix}"'{"response":"{\"client_secret\":\"<redacted>\"}"}' ]] || assert_eq escaped-secret-kept "escaped quotes kept" "$err"
+    row escaped-two-fields '{"response":"{\"client_secret\":\"GOCSPX-ZZ\",\"other\":\"keep\",\"password\":\"hunter2\",\"x\":1}"}' GOCSPX hunter2
+    [[ "$err" == "${prefix}"'{"response":"{\"client_secret\":\"<redacted>\",\"other\":\"keep\",\"password\":\"<redacted>\",\"x\":1}"}' ]] || assert_eq escaped-two-fields-kept "the other field survives" "$err"
+    row mixed-dq-sq "\"password\": 'SECRETVAL'" SECRETVAL
+    [[ "$err" == "${prefix}\"password\": '<redacted>'" ]] || assert_eq mixed-dq-sq-kept "single-quoted value redacted, name quotes kept" "$err"
+    row mixed-sq-dq "'password': \"SECRETVAL\"" SECRETVAL
+    [[ "$err" == "${prefix}'password': \"<redacted>\"" ]] || assert_eq mixed-sq-dq-kept "double-quoted value redacted, name quotes kept" "$err"
+    row mixed-dict "{'api_key': \"SECRETVAL\"}" SECRETVAL
+    [[ "$err" == "${prefix}{'api_key': \"<redacted>\"}" ]] || assert_eq mixed-dict-kept "dict braces kept" "$err"
+    row mixed-two "\"password\":'abc1' and secret=\"def2\"" abc1 def2
+    [[ "$err" == "${prefix}\"password\":'<redacted>' and secret=\"<redacted>\"" ]] || assert_eq mixed-two-kept "both values redacted, text between kept" "$err"
+    row escaped-after-eq '{"cmd":"export PASSWORD=\"abc def\""}' 'abc def'
+    [[ "$err" == "${prefix}"'{"cmd":"export PASSWORD=\"<redacted>\""}' ]] || assert_eq escaped-after-eq-kept "escaped quotes and the closing quote kept" "$err"
+    row escaped-after-eq-tail 'password=\"abc\" next' abc
+    [[ "$err" == "${prefix}"'password=\"<redacted>\" next' ]] || assert_eq escaped-after-eq-tail-kept "text after the escaped closing quote kept" "$err"
+    row dq-inner-escape '"password":"a\"bcd" "x":1' bcd
+    [[ "$err" == "${prefix}"'"password":"<redacted>" "x":1' ]] || assert_eq dq-inner-escape-kept "value to the real closing quote" "$err"
+    row dq-escaped-backslash '"password":"abc\\" "u":"v"' abc
+    [[ "$err" == "${prefix}"'"password":"<redacted>" "u":"v"' ]] || assert_eq dq-escaped-backslash-kept "an escaped backslash does not escape the quote" "$err"
+    row escaped-unclosed '\"password\":\"unclosed' unclosed
+    [[ "$err" == "${prefix}"'\"password\":\"<redacted>' ]] || assert_eq escaped-unclosed-kept "redacted to the end of the line" "$err"
+    row escaped-cookie '{\"cookie\":\"SID=abc\",\"a\":1}' SID=abc
+    [[ "$err" == "${prefix}"'{\"cookie\":\"<redacted>' ]] || assert_eq escaped-cookie-kept "cookie redacted to the end of the line" "$err"
+    row escaped-inner-quote '{\"password\":\"a\\\"b LEAK56\"}' LEAK56
+    [[ "$err" == "${prefix}"'{\"password\":\"<redacted>\"}' ]] || assert_eq escaped-inner-quote-kept "value to the real closing escaped quote" "$err"
+    row escaped-inner-quote-json '{"response":"{\"password\":\"p\\\"q LEAK57 more\",\"x\":1}"}' LEAK57
+    [[ "$err" == "${prefix}"'{"response":"{\"password\":\"<redacted>\",\"x\":1}"}' ]] || assert_eq escaped-inner-quote-json-kept "the other field survives" "$err"
+    row escaped-inner-backslash '{\"password\":\"abc\\\\\",\"u\":\"v\"}' abc
+    [[ "$err" == "${prefix}"'{\"password\":\"<redacted>\",\"u\":\"v\"}' ]] || assert_eq escaped-inner-backslash-kept "an escaped backslash does not escape the quote" "$err"
+    row tab-separator "password:$(printf '\t')\"LEAK40 x\"" LEAK40
+    [[ "$err" == "${prefix}password: \"<redacted>\"" ]] || assert_eq tab-separator-kept "the tab is flattened to a space by the log line, quotes kept" "$err"
+    row arrow-separator '"password" => "LEAK43"' LEAK43
+    [[ "$err" == "${prefix}"'"password" => "<redacted>"' ]] || assert_eq arrow-separator-kept "arrow and quotes kept" "$err"
+    row gt-first-value 'password=>>LEAK58' LEAK58
+    [[ "$err" == "${prefix}"'password=><redacted>' ]] || assert_eq gt-first-value-kept "one arrow kept" "$err"
+    row double-equals "password=='LEAK35'" LEAK35
+    [[ "$err" == "${prefix}password=='<redacted>'" ]] || assert_eq double-equals-kept "both equals signs and quotes kept" "$err"
+    row colon-equals 'password: =LEAK36' LEAK36
+    [[ "$err" == "${prefix}password: =<redacted>" ]] || assert_eq colon-equals-kept "the equals sign kept" "$err"
+    row escaped-sq-first 'PASSWORD=\'"'"'abc def\'"'"'' def
+    [[ "$err" == "${prefix}"'PASSWORD=\'"'"'<redacted>'"'" ]] || assert_eq escaped-sq-first-kept "escaped opening quote kept, closing quote kept" "$err"
+    row url-fragment 'https://x/cb#access_token=AbCdEf&token_type=Bearer' AbCdEf
+    [[ "$err" == "${prefix}"'https://x/cb#access_token=<redacted>&token_type=Bearer' ]] || assert_eq url-fragment-kept "fragment value redacted, rest kept" "$err"
+    row oauth-url-with-key 'https://accounts.google.com/o/oauth2/auth?key=AAA&login_hint=alice@example.com&client_secret_hint=zz' alice AAA zz
+    [[ "$err" == "${prefix}"'https://accounts.google.com/o/oauth2/auth?<redacted>' ]] || assert_eq oauth-url-with-key-kept "host and path kept, query gone" "$err"
+    row url-code 'visit https://x.com/cb?code=4/0AfAbCdEf&state=1 now' 4/0AfAbCdEf
+    [[ "$err" == "${prefix}visit https://x.com/cb?code=<redacted>&state=1 now" ]] || assert_eq url-code-kept "host, path and state kept" "$err"
+    row url-access-token 'GET /cb?state=1&access_token=AbCdEf12&x=2' AbCdEf12
+    row url-refresh-token 'GET /cb?refresh_token=AbCdEf12' AbCdEf12
+    row url-id-token 'GET /cb?id_token=AbCdEf12#frag' AbCdEf12
+    row url-key 'GET /maps?key=AbCdEf12' AbCdEf12
+    row api-key-hyphen 'my-api-key: sk-ant-AbCdEf12' sk-ant
+    row apikey 'apikey=sk-AbCdEf12xy' sk-AbCdEf12xy
+    row secret-key-hyphen 'x-secret-key=AbCdEf12xy' AbCdEf12xy
+    row secret-access-key-hyphen 'aws-secret-access-key: AbCdEf12xy' AbCdEf12xy
+    row url-code-amp 'GET /cb?state=1&code=4/0AfAbCdEf' 4/0AfAbCdEf
+    row two-secrets 'password=aaaa1111 api_key=bbbb2222' aaaa1111 bbbb2222
+    for line in 'jetski: no output produced' 'authorization: required for this endpoint' '"code": 404' 'exit code: 1' 'open ENOENT code=ENOENT' 'enter your password' 'a secret garden' 'the bare key: value' 'password=""' "password=''"; do
         unusable_case '{"status":"SUCCESS","response":""}' "$line"
         assert_eq "unchanged $line" "$prefix$line" "$err"
     done

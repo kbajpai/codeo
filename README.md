@@ -32,7 +32,7 @@ Several engineers can work one repository at once. Each issue has one owner, che
 curl -fsSL https://raw.githubusercontent.com/kbajpai/codeo/main/install.sh | bash
 ```
 
-`install.sh` is the single install command: it installs the `codeo` host command, its man page, completions and helper scripts, and, when `claude` is on the host, the codeo and superpowers plugins. [Installing](docs/installing.md) lists its options.
+`install.sh` is the single install command: it installs the `codeo` host command, its man page, completions and helper scripts, and, when `claude` is on the host, the codeo and superpowers plugins. [Installing](docs/installing.md) lists its options. It refuses to replace another project's `codeo` command at `~/.local/bin/codeo` (exit 1, nothing installed) and says to run `--plugin-only` for the plugins, or `--replace-command` when the replacement is meant.
 
 1. Restart Claude Code, so the new session lists the codeo commands.
 2. In your project, run `/codeo:setup`, then `/codeo:doctor` until every check passes.
