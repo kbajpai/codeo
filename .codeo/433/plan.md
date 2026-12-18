@@ -8,17 +8,7 @@
 
 ## Where this stands
 
-Round 2, after a send-back from `/codeo:qc` (`qc.md` round 1: F1-F3 blocking, all the plan's). Q5-Q8 are answered (a quoted value to its closing quote, `"` and `'` separately, empty quotes kept, an unclosed quote to the end of the line; an unquoted value stops at a space, quote or `&`; the new rules also cover JSON-escaped forms without running across fields; the URL anchor is `[?&#]`). The redrafted plan, with Tasks 5-8, is in `.codeo/433/plan-draft.md` and waits for the engineer's approval; nothing is open in this file. Already decided without a question: F1 (the Google OAuth-URL rule moves ahead of `redact_credentials` inside `redact_text`, so the generic URL-query rule never writes `<redacted>` into that query; `redact_text` is only in `scripts/review.sh`, so parity is unaffected), F3 (the tracking-comment entry says it uses the shared credential rules, not "the same rules as the exit-14 log"), F6 (the `Cookie` rule stays to the end of the line, Q3's answer), F8 and F9 (the comment, the changelog bullet and the troubleshooting list are aligned with the code).
-
-What the exploration found:
-
-- `redact_text` (`scripts/review.sh:379`) pipes through `redact_credentials` (`scripts/review.sh:361`), then four Google rules, then the home-directory rewrite. `unusable_detail` and `log_stream` both call `redact_text`, so one change covers the stderr detail and the log.
-- `redact_credentials` is a byte-for-byte copy of the function in `.devcontainer/codeo-track.sh:208` and `templates/containers/.devcontainer/codeo-track.sh:208`; `review_redaction_keeps_the_codeo_track_rules` (`tests/review.test.sh:2053`) compares the three bodies. The Google rules sit outside it, in `redact_text` only, and the parity test does not see them.
-- In `codeo-track.sh` the function redacts the ` (gh: <cause>)` text of a tracking comment (`gh_cause`), tested row by row in `cause_redacts_every_credential_form` (`tests/track.test.sh:797`). The review side has `run_unusable_output_redacts_every_credential_form` (`tests/review.test.sh:1847`).
-- A changed template needs `bash tools/man-embed.sh`, `bash scripts/containers.sh --stamp` and `bash scripts/containers.sh --force` (`CONTRIBUTING.md:9`); `tests/template-manifest.test.sh` and `tests/containers.test.sh` fail otherwise.
-- The redaction is listed in one sentence of `docs/review-engine.md` (line 218) and not listed in `docs/troubleshooting.md` (its unusable-output entry says only "a redacted … file"); `tests/review-docs.test.sh` checks both passages. The entry for this issue is `changelog.d/433.md`.
-- The rules are POSIX ERE for GNU and BSD `sed -E`: no `\b`, no `I` flag, every keyword spelled as `[Aa][Pp]…`.
-- Other workflows in flight (#403, #421, #451, #452) are all at `init` with no footprint and no changed files, so there is nothing to compare yet; the check runs again when the footprint is written.
+Round 3, after a send-back from `/codeo:qc` (`qc.md` round 3: F11 and F12 blocking, both the plan's). No question was needed: the fix is a change to the head of each value rule, verified on the failing shapes and on the real tests in a scratch worktree. The redrafted plan, with Tasks 9-12, is in `.codeo/433/plan-draft.md` and waits for the engineer's approval; nothing is open in this file.
 
 ## Questions
 
@@ -182,3 +172,4 @@ sequenced:  beside #403 — docs/troubleshooting.md, disjoint entries (qc.md Q1)
 - 2026-12-17 — Q5-Q8 raised (round 2, send-back from qc.md round 1) · cost: codeo 1.3.0 · 1m · fable-5-2 293k in + 631k cached / 5k out · time: model 0m52s · tools 0m04s · network 0m01s · engineer 0m00s · idle 0m00s · wall 0m57s · on linux-x86_64
 - 2026-12-17 — Q5-Q8 answered; round 2 draft presented for approval (plan-draft.md) · cost: codeo 1.3.0 · 27m · fable-5-2 296k in + 944k cached / 6k out · sonnet-5-5 58k in + 2.6M cached / 26k out · time: model 3m55s · tools 3m04s · network 0m05s · engineer 20m24s · idle 0m00s · wall 27m28s · on linux-x86_64
 - 2026-12-18 — planned (round 2): docs/plans/2026-12-17-redact-generic-credential-forms-433.md · cost: codeo 1.3.0 · 49m · fable-5-2 296k in + 944k cached / 6k out · sonnet-5-5 61k in + 4M cached / 30k out · time: model 4m27s · tools 3m08s · network 0m29s · engineer 41m44s · idle 0m00s · wall 49m48s · on linux-x86_64
+- 2026-12-18 — round 3 draft presented for approval (plan-draft.md); no question raised · cost: codeo 1.3.0 · 4m · fable-5-2 305k in + 663k cached / 10k out · time: model 1m35s · tools 2m47s · network 0m02s · engineer 0m00s · idle 0m00s · wall 4m24s · on linux-x86_64
