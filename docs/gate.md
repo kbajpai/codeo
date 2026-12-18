@@ -58,7 +58,7 @@ The gatekeeper is a Linux machine with:
 - `shellcheck` (a missing one is infrastructure, exit 4, and so is one whose version differs from the one `tools/shellcheck.sh --pin` prints in the trial tree, newer or older: exit 4, the label is kept, no comment, and `/codeo:doctor` reports it on its `gate` row; a tree without `tools/shellcheck.sh`, or one that prints no pin, is not checked; the gate never installs or upgrades it; the gatekeeper checks for it itself, so a `tools/shellcheck.sh` that exits 2 in the trial tree, for example over a tracked script shellcheck cannot open, is a failure of the pull request),
 - `tar` and `ssh`, only when `gate.macMode` is not `off` (the gate refuses to run with exit 2 without `tar`), and `timeout` or `gtimeout`, optional there; `/codeo:doctor` probes the same tools and `setsid --wait true`.
 
-The Mac, only if you use one, needs `git`, bash 4.3 or later (Homebrew: `brew install bash`) and an SSH key the gatekeeper can log in with. It holds no GitHub credential and keeps no state.
+The Mac, only if you use one, needs `git`, `jq`, bash 4.3 or later (Homebrew: `brew install bash`) and an SSH key the gatekeeper can log in with. It holds no GitHub credential and keeps no state.
 
 ## Setting it up
 
@@ -119,7 +119,7 @@ Only three outcomes are infrastructure, which retries the pull request (exit 4 u
 
 ### Setting up the Mac
 
-- Install Homebrew bash 4.3 or later (`brew install bash`) so it is on `PATH`; the stock `/bin/bash` 3.2 is not enough. Install `git` and `jq` too: `tests/mac-check.sh` prints `jq --version` and the suites it runs use `jq`.
+- Install Homebrew bash 4.3 or later (`brew install bash`) in `/opt/homebrew/bin` or `/usr/local/bin`, which `gate-mac.sh` puts first on `PATH`; the stock `/bin/bash` 3.2 is not enough. Install `git` and `jq` too: `tests/mac-check.sh` runs `jq --version`.
 - Add the gatekeeper's public key to the Mac's `~/.ssh/authorized_keys`.
 - Check that `ssh -o BatchMode=yes <host> true` answers from the gatekeeper without a prompt.
 - Set the host with `gate.macHost` in `.codeo/config.json` (or `CODEO_GATE_MAC_HOST`); `/codeo:doctor`'s `gate` row probes it with the same `ssh` check.

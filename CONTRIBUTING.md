@@ -74,7 +74,7 @@ The `macos` job runs `bash tests/mac-check.sh` under Homebrew bash (4.3 or later
 
 ## The local merge queue here
 
-This repository sets `gate.mode` to `"local"` with a Mac worker (`gate.macMode` `"advisory"`) and `gate.prReview` `"off"`, so the gate sends nothing to Google and a Mac failure is noted on stderr without stopping a merge. `.github/workflows/ci.yml` (its `macos` job included) and `qc-verdict.yml` still run and still decide a merge. Under `local`, `/codeo:doctor` does not read the rulesets, so `bash tools/rulesets.sh check` is the ruleset check here. On the gatekeeper, run a pull request through the gate with `codeo gate run <PR#> --dry-run`, then with `--no-merge`. See [docs/gate.md](docs/gate.md) for the setup and the exit codes.
+This repository sets `gate.mode` to `"local"` with a Mac worker (`gate.macMode` `"advisory"`) and `gate.prReview` `"off"`, so the gate sends no pull request to Google and a Mac failure is noted on stderr without stopping a merge. `.github/workflows/ci.yml` (its `macos` job included) and `qc-verdict.yml` still run and still decide a merge. Under `local`, `/codeo:doctor` does not read the rulesets, so `bash tools/rulesets.sh check` is the ruleset check here. On the gatekeeper, run a pull request through the gate with `codeo gate run <PR#> --dry-run`, then with `--no-merge`. See [docs/gate.md](docs/gate.md) for the setup and the exit codes.
 
 ## Changelog entries
 
