@@ -1,4 +1,4 @@
-# Issue — issue
+# Issue #494 — issue
 
 | | |
 |---|---|
@@ -18,7 +18,7 @@ Proposed: title "Close the documentation wording and test-strength leftovers fro
 
 ## Outcome
 
-_Pending — draft awaiting approval._
+Filed as #494, approved by the engineer at the review gate.
 
 ## Log
 
@@ -93,3 +93,4 @@ Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/code
 - Surfaced in `.codeo/done/489/qc.md` round 1 (F4, F5, F7) and `.codeo/done/489/implement.md` parked minors; #489 merged as #492.
 - Files: `CONTRIBUTING.md`, `docs/troubleshooting.md`, `.devcontainer/codeo.1`, `.devcontainer/codeo`, `tests/gate-user.test.sh`, `tests/doctor-3.test.sh`, `scripts/doctor.sh`, `lib/gate-user.sh`.
 - Found by `/codeo:triage`, run `2026-12-19.kbajpai.3`, Q2.
+- 2026-12-19 — filed #494
