@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. The code, the tests and the pages are read; nothing is drafted. Three questions decide what the plan says: Q1 (judge the rows or show them as informational), Q2 (order against #491) and Q3 (which pages the plan corrects). The draft starts once they are answered.
+Round 1, after answers. Q1-Q3 are answered; Q4-Q5 are the overlap questions with #342 and #392, answered from Q3. The draft is at `.codeo/495/plan-draft.md`, awaiting the engineer's approval at the review gate. Nothing is open.
 
 ## Questions
 
@@ -20,6 +20,7 @@ Round 1. The code, the tests and the pages are read; nothing is drafted. Three q
 - **Informational.** The rulesets are read and each row prints what it found, but as `ok` with a detail such as `<finding> (not judged: you are local, the repository's gate.mode is github)`. Nothing new fails for a local user. It needs a second wording for every row's failure text, more tests, and a broken ruleset then does not change the exit status.
 
 **Answer:**
+Judged, following the committed gate.mode alone (absent counts as github). When committed gate.mode is github and the user setting is local, all seven ruleset rows are read and judged normally (and the (your user setting) suffix is removed), while the gate row continues to follow the effective mode. Updating doctor_gate_user_github_over_a_local_repository so committed local keeps the ruleset rows skipped (matching criterion 2 strictly) is fine.
 
 ### Q2 — #491 is open and not started. Does this plan go first, or wait for it?
 
@@ -30,6 +31,7 @@ Round 1. The code, the tests and the pages are read; nothing is drafted. Three q
 - **Fold #491's `ruleset-claims` change into this plan.** One edit to the branch, but it widens this issue past its own "Out of scope" line, and #491 would have to be re-cut to its `plugin-pin` half.
 
 **Answer:**
+This one (#495) goes first; #491 sequences after its merge. Leave a note on #491 that it starts from #495's merge.
 
 ### Q3 — Which pages does this plan correct: the two the issue names, or every page the change makes wrong?
 
@@ -39,6 +41,23 @@ Round 1. The code, the tests and the pages are read; nothing is drafted. Three q
 - **Only the two the issue names.** Smallest diff, but four pages then contradict `doctor` until #494 or a new issue catches up, and I would file that issue with `/codeo:issue`.
 
 **Answer:**
+Correct every page this change makes wrong (docs/gate.md, docs/configuration.md, docs/troubleshooting.md, docs/setting-up.md, docs/skills.md, docs/release-checklist.md, and the header comment of scripts/doctor.sh), plus changelog.d/495.md, leaving out any sentence #494 already owns and naming it in the plan. Note the non-overlapping sections in docs/troubleshooting.md (#342) and docs/release-checklist.md (#392) during the overlap check.
+
+### Q4 — #342 also changes `docs/troubleshooting.md`. Proceed alongside it?
+
+**Why it matters:** #342 (`feat/342-run-agy-throwaway-second-os`, assignee kbajpai, at `qc`, waiting on `/codeo:implement` after a send-back) changes `docs/troubleshooting.md` at lines 12, 260 and 286 (the group count, a sentence about the home sync, and a new `codeo: agy boundary not set up` entry). This plan edits one sentence in the `**gate.**` entry at line 436. The hunks do not touch, so the two merge in either order, but whichever merges second rebases the file. #494's text also names the `**gate.**` entry (the `invalid JSON` and `expected an object` messages); that is a different sentence of the same paragraph.
+**Options:** proceed and coordinate · sequence after #342 · re-scope.
+
+**Answer:**
+Proceed and coordinate. Taken from the engineer's Q3 answer ("Note the non-overlapping sections in docs/troubleshooting.md (#342) … during the overlap check"); recorded as `beside #342` in the footprint.
+
+### Q5 — #392 also changes `docs/release-checklist.md`. Proceed alongside it?
+
+**Why it matters:** #392 (`feat/392-pin-verify-toolchain-downloads-c`, assignee kbajpai, at `implement`, waiting on `/codeo:qc`) changes `docs/release-checklist.md` around lines 103-105 (the pins `refresh` step). This plan edits the paragraph of step 5 at line 78 that says what `doctor` reads under `local`. The hunks are 25 lines apart and do not touch.
+**Options:** proceed and coordinate · sequence after #392 · re-scope.
+
+**Answer:**
+Proceed and coordinate. Taken from the engineer's Q3 answer ("… and docs/release-checklist.md (#392) during the overlap check"); recorded as `beside #392` in the footprint.
 
 ## Notes
 
@@ -58,3 +77,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-19 — Q1-Q3 raised · cost: codeo 1.4.0 · 1m · fable-5-2 92k in + 586k cached / 7k out · time: model 1m05s · tools 0m12s · network 0m01s · engineer 0m00s · idle 0m00s · wall 1m18s · on linux-x86_64
+- 2026-12-19 — Q1-Q3 answered, Q4-Q5 recorded from Q3, draft at the review gate · cost: codeo 1.4.0 · 7m · fable-5-2 96k in + 698k cached / 7k out · sonnet-5-5 142k in + 813k cached / 25k out · time: model 3m59s · tools 0m14s · network 0m10s · engineer 2m17s · idle 0m00s · wall 6m40s · on linux-x86_64
