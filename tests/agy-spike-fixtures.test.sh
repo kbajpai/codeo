@@ -1472,4 +1472,16 @@ check "findings A14 counts the nine rejected agent model ids" bash -c 'r=$(grep 
 check "findings A12 keeps both halves (not rejected, ignored not recorded)" bash -c 'r=$(grep -E "^\| A12 \|" "$1"); grep -q "not rejected" <<<"$r" && grep -q "Ignored. is not recorded" <<<"$r"' _ "$fd"
 check "findings A16 names the setting-sources result" bash -c 'r=$(grep -E "^\| A16 \|" "$1"); grep -q "setting-sources user" <<<"$r"' _ "$fd"
 
+check "findings A12 verdict is not 'confirmed'" bash -c 'r=$(grep -E "^\| A12 \|" "$1"); ! grep -q "| confirmed |" <<<"$r"' _ "$fd"
+check "findings A2 says validation only, discovery and loading not recorded" bash -c 'r=$(grep -E "^\| A2 \|" "$1"); grep -q "confirmed for validation only" <<<"$r" && ! grep -q "claude the .\.claude-plugin/. one" <<<"$r"' _ "$fd"
+check "findings A13 says what the verdict rests on and that a plain /probe expanded nothing" bash -c 'r=$(grep -E "^\| A13 \|" "$1"); grep -q "rests on" <<<"$r" && grep -q "plain .*/probe.* ran its script with nothing expanded" <<<"$r"' _ "$fd"
+check "findings A15 says token fields are on 2 of 3 model-response lines" bash -c 'r=$(grep -E "^\| A15 \|" "$1"); grep -q "2 of 3 model-response lines" <<<"$r"' _ "$fd"
+check "findings A16 states the default run ran the project hook and listed the project skill" bash -c 'r=$(grep -E "^\| A16 \|" "$1"); grep -q "default: hook marker yes, project skill listed yes" <<<"$r" && grep -q "suppressed both" <<<"$r"' _ "$fd"
+check "findings agy transcripts recommendation is rewrite, naming the subagent file and 2 of 3" bash -c 'r=$(grep -E "^- \*\*agy transcripts:\*\*" "$1"); grep -q "transcripts:\*\* rewrite" <<<"$r" && grep -q "separate file" <<<"$r" && grep -q "2 of 3" <<<"$r"' _ "$fd"
+check "findings symmetric review recommendation says the default ran project hooks" bash -c 'r=$(grep -E "^- \*\*symmetric review engine:\*\*" "$1"); grep -q "by default .claude -p. ran a project" <<<"$r"' _ "$fd"
+check "findings lists native discovery and claude-side loading as not recorded" bash -c 'grep -q "^- \*\*Native discovery" "$1" && grep -q "^- \*\*Claude-side loading" "$1"' _ "$fd"
+check "findings discloses both cut hooks lines" bash -c 'grep -q "events-offered. and .stdin-pretooluse. lines of .spike-hooks-result.txt. are cut at 300 characters" "$1"' _ "$fd"
+check "findings lists the deferred capture limits (plan-mode target, cleanup values, interactive line)" bash -c 'grep -q "plan-mode target" "$1" && grep -q "cleanup:. values" "$1" && grep -q "interactive line of .spike-transcripts-result.txt" "$1"' _ "$fd"
+check "README says a probe is retried only on a timeout" bash -c 'grep -q "retried once, never a negative" "$1"' _ "$fx/README.md"
+check "README says a refreshed copied credential is discarded and speculative" bash -c 'grep -q "refreshed inside the temporary" "$1" && grep -qi "speculative" "$1"' _ "$fx/README.md"
 if [ "$fail" -eq 0 ]; then echo "all cases passed"; else exit 1; fi

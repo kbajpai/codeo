@@ -101,8 +101,9 @@ A result file also records `kernel-enforced`, `status` (`recorded` or `not-runna
 - It refuses, exiting 1 and writing no fixture, when `timeout` (or `gtimeout`), `jq` or `agy` is missing (`claude` too for `claude` and `all`), or when `agy usage` does not exit 0 (a container rebuild signs agy out: run `agy` once in the terminal first).
 - Probes that write global agy state (`plugin install`, `uninstall`, `enable`, `disable`, `import`) run with `HOME` set to a temporary directory holding a copy of the sign-in token; the token lives only there and is removed with the directory, and no fixture holds it. The engineer's `~/.gemini/config/` is never written.
 - Model-backed probes in the real `HOME` remove the `brain/` directories and `conversations/<id>` entries they created (new against a listing taken before): run it with no other agy session active.
-- A probe that timed out or failed twice is written `not-recorded — <reason>`, never as a negative. Every result file records `agy-version:`, `claude-version:`, `date:` and the status of each key.
+- A probe that timed out (retried once, never a negative) or whose retry also failed is written `not-recorded — <reason>`; for `validate` and `install` probes a single non-zero exit is recorded as the answer. Every result file records `agy-version:`, `claude-version:`, `date:` and the status of each key.
 - `transcripts-interactive` needs a terminal: run `bash tests/fixtures/agy/spike-capture.sh transcripts-interactive` there, with tool-free prompts; the approval wait stays unrecorded.
+- A copied credential refreshed inside the temporary HOME or config directory is discarded with it; if the provider rotates refresh tokens, the engineer's stored token could go stale (speculative, not observed).
 - Fixtures are scrubbed: the work directory becomes `<root>`, the home `<home>` and conversation ids `<id>`.
 
 The findings are in [the spike findings](../../../docs/plans/2026-12-19-agy-plugins-hooks-transcripts-spike-362-findings.md).
