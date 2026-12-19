@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q4 were asked with the question tool and are answered. The draft plan is at `.codeo/500/plan-draft.md` (uncommitted, by rule) and waits for the engineer's approval; nothing is open. After approval: the plan is written to `docs/plans/2026-12-19-codeo-go-recovered-denial-500.md`, the footprint below is committed and checked with `overlap.sh`, and the outcome is written.
+Approved by the engineer. The plan is written, unstaged, at `docs/plans/2026-12-19-codeo-go-recovered-denial-500.md`; nothing is open. Next: review and commit it, then `/codeo:implement`.
 
 ## Questions
 
@@ -28,7 +28,7 @@ Drop it on denials only. (Given with the question tool, 2026-12-19.)
 **Answer:**
 The `verify` line alone. (Given with the question tool, 2026-12-19.)
 
-### Q3 — Overlap with #342 on docs/troubleshooting.md
+### Q3 — Overlap with #342 on glob:docs/troubleshooting.md
 
 **Why it matters:** #342 (branch `feat/342-run-agy-throwaway-second-os`, assignee kbajpai, step `qc`, sent back to `plan`) changes `docs/troubleshooting.md` at lines 9, 257 and 283; this plan edits the entry at lines 168-172. The answer decides whether the documentation task runs now, waits for #342, or is dropped.
 **Options:** proceed and coordinate · sequence after #342 · re-scope.
@@ -36,7 +36,7 @@ The `verify` line alone. (Given with the question tool, 2026-12-19.)
 **Answer:**
 Proceed and coordinate. (Given with the question tool, 2026-12-19.)
 
-### Q4 — Overlap with #495 on docs/troubleshooting.md
+### Q4 — Overlap with #495 on glob:docs/troubleshooting.md
 
 **Why it matters:** #495 (branch `fix/495-stop-doctor-skipping-base-branch`, assignee kbajpai, step `close`, pull request open) changes `docs/troubleshooting.md` at line 433; this plan edits the entry at lines 168-172. The answer decides whether the documentation task runs now, waits for #495's merge, or is dropped.
 **Options:** proceed and coordinate · sequence after #495 · re-scope.
@@ -50,6 +50,25 @@ Proceed and coordinate. (Given with the question tool, 2026-12-19.)
 - `engineering:system-design` and `engineering:architecture` were not used: no new component, boundary or technology choice.
 - #362 is in flight too (`plan`); nothing overlaps with it.
 
+
+## Outcome
+
+**Plan file:** `docs/plans/2026-12-19-codeo-go-recovered-denial-500.md` (unstaged, for the engineer's review).
+
+**Shape:** a plan under `docs/plans/` (a scoped, executable body of work); no reference doc, since the change is one branch of one function.
+
+**Decisions.**
+- `cmd_go` keeps validating `permission_denials` but no longer stops on it; the existing `verify` lookup decides. One branch plus denials prints `codeo: note: go: init: recovered from permission denial(s) (<tools>)` and starts the container; no branch plus denials is `go: init: the run was denied permission (<tools>)`; several branches is the unchanged `verify` line (Q2).
+- The sign-out hint is dropped for the denied-permission failure only and kept for every other `init` failure (Q1). Options rejected: leave it unchanged; show it only on a non-zero exit or non-JSON.
+- The edit is made in `templates/containers/.devcontainer/codeo` and rendered with `containers.sh --stamp` and `--force`.
+- Overlaps with #342 and #495 on `docs/troubleshooting.md` proceed beside them (Q3, Q4); options rejected: sequence after either, re-scope.
+
+**Documentation pages the plan changes:** `docs/troubleshooting.md` (the entry on a `codeo go` whose headless init or verify failed) and `changelog.d/500.md`. `codeo.1` does not move. No wiki module.
+
+**Intake question resolved:** the optional sign-out-hint polish, settled by Q1.
+
+**Tasks:** 1 code and tests, 2 documentation, 3 the whole gate.
+
 ### Footprint
 
 ```
@@ -59,10 +78,7 @@ exclusive:  none
 sequenced:  beside #342 — docs/troubleshooting.md (Q3); beside #495 — docs/troubleshooting.md (Q4)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-19 — Q1-Q4 raised and answered; draft presented for approval · cost: codeo 1.4.0 · 5m · fable-5-2 111k in + 1.4M cached / 19k out · time: model 3m18s · tools 0m07s · network 0m02s · engineer 1m40s · idle 0m00s · wall 5m07s · on linux-x86_64
+- 2026-12-19 — planned: docs/plans/2026-12-19-codeo-go-recovered-denial-500.md · cost: codeo 1.4.0 · 8m · fable-5-2 122k in + 1.7M cached / 22k out · sonnet-5-5 120k in + 297k cached / 2k out · time: model 3m45s · tools 0m15s · network 0m04s · engineer 4m13s · idle 0m00s · wall 8m17s · on linux-x86_64
