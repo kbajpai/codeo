@@ -70,6 +70,15 @@ Calls I am making unless told otherwise:
 
 Other workflows in flight (#342, #362, #392) touch none of `scripts/doctor.sh`, `tests/doctor*.test.sh`, `docs/gate.md`, `docs/configuration.md`, `docs/setting-up.md` or `docs/skills.md`. #342 changes `docs/troubleshooting.md` and #392 changes `docs/release-checklist.md`; if Q3 brings those pages in, each becomes an overlap question when the footprint is drafted. The project has no invariants document, no shared environment and no wiki module, and `skills/doctor/SKILL.md` does not mention the skipped rows, so no `skill:` lease is expected.
 
+### Footprint
+
+```
+files:      scripts/doctor.sh, tests/doctor-3.test.sh, docs/gate.md, docs/configuration.md, docs/troubleshooting.md, docs/setting-up.md, docs/skills.md, docs/release-checklist.md, changelog.d/495.md, docs/plans/2026-12-19-doctor-ruleset-rows-follow-committed-gate-mode-495.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #342 — docs/troubleshooting.md (Q4); beside #392 — docs/release-checklist.md (Q5); beside #491 — the skip branch of scripts/doctor.sh; #491 starts from #495's merge (Q2)
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
