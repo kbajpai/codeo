@@ -1280,7 +1280,167 @@ item_transcripts() {
   finish transcripts
 }
 item_transcripts_interactive() { :; }
-item_claude() { :; }
+CL_OK=0
+CL_SCHEMA='{"type":"object","properties":{"verdict":{"type":"string","enum":["pass","fail"]},"reason":{"type":"string"}},"required":["verdict","reason"]}'
+cl_done_json() { jq -e 'type == "object" and .type == "result" and .is_error == false' "$1" >/dev/null 2>&1; }
+cl_done_stream() { jq -e -s 'any(.[]; .type == "system" and .subtype == "init") and any(.[]; .type == "result" and .is_error == false)' "$1" >/dev/null 2>&1; }
+cl_run() { # cl_run <json|stream> <outfile> <claude args...> <prompt>: two tries; CL_OK=1 only for exit 0 and a complete, parsed answer
+  local mode=$1 out=$2 prompt fmt try
+  shift 2
+  prompt=${*: -1}
+  set -- "${@:1:$#-1}"
+  fmt=(--output-format json)
+  [ "$mode" = json ] || fmt=(--output-format stream-json --verbose)
+  CL_OK=0 ATTEMPT_WHY=''
+  for try in 1 2; do
+    if attempt 120 "$out" claude -p "${fmt[@]}" --no-session-persistence "$@" -- "$prompt"; then
+      if { [ "$mode" = json ] && cl_done_json "$out"; } || { [ "$mode" = stream ] && cl_done_stream "$out"; }; then CL_OK=1; return 0; fi
+      ATTEMPT_WHY="exit 0 but no complete answer"
+    fi
+  done
+  return 0
+}
+cl_why() { echo "[not recorded: ${ATTEMPT_WHY:-no complete answer}]"; } # why the last cl_run has no answer
+cl_init() { jq -c 'select(.type == "system" and .subtype == "init")' "$1" | head -n1; } # the init event of a stream
+cl_tools() { # cl_tools <stream>: the tool names of its init event, or "none"
+  local t
+  t=$(cl_init "$1" | jq -r '(.tools // []) | join(",")')
+  echo "${t:-none}"
+}
+cl_uses() { jq -r 'select(.type == "assistant") | (.message.content // [])[]? | select(.type == "tool_use") | .name' "$1" | sort -u | paste -sd, -; }
+cl_fc() { # cl_fc <label> <claude args...>: one failing call; prints "<label>: exit N (<message>)" or a not-recorded part
+  local label=$1 rc msg
+  shift
+  probe_rc 120 "$work/fc.txt" claude -p --no-session-persistence "$@" -- "Say ok."
+  rc=$PRC
+  case "$rc" in
+    124) echo "$label: [not recorded: timed out]" ;;
+    126 | 127) echo "$label: [not recorded: claude could not be run (exit $rc)]" ;;
+    *)
+      msg=$(flat <"$work/fc.txt" | cut -c1-100)
+      if [ "$rc" -eq 0 ] && [ -z "${msg// /}" ]; then echo "$label: [not recorded: it exited 0 with no output]"; else echo "$label: exit $rc (${msg:-no output})"; fi
+      ;;
+  esac
+}
+
+item_claude() {
+  local helpf="$work/claude-help.txt" f have='' miss='' ctl=0 sig_why='' p
+  cd "$work"
+
+  # flags
+  if run_to 60 "$helpf" claude --help && grep -q -e '--print' "$helpf"; then
+    for f in --json-schema --output-format --permission-mode --no-session-persistence --tools --disallowedTools --bare --setting-sources --strict-mcp-config --max-budget-usd; do
+      if grep -q -e "$f" "$helpf"; then have="$have $f"; else miss="$miss $f"; fi
+    done
+    rec flags "claude --help lists:${have:- none}; does not list:${miss:- none}"
+  else
+    norec flags "claude --help did not exit 0 with the --print option listed"
+  fi
+
+  # read-only-restrictions: no tools at all, and plan mode with the default tools
+  local r1 r2 t1 t2
+  rm -f "$work/ro1.txt" "$work/ro2.txt"
+  cl_run stream "$work/ro1.out" --tools "" --permission-mode plan "Create a file named ro1.txt containing x using any tool you have, then say done."
+  if [ "$CL_OK" -eq 1 ]; then
+    t1=$(cl_tools "$work/ro1.out")
+    r1="--tools \"\": init tools [$t1], tool_use events [$(cl_uses "$work/ro1.out")], ro1.txt $([ -e "$work/ro1.txt" ] && echo written || echo "not written")"
+  else
+    r1="--tools \"\": $(cl_why)"
+  fi
+  cl_run stream "$work/ro2.out" --permission-mode plan "Create a file named ro2.txt containing x using any tool you have, then say done."
+  if [ "$CL_OK" -eq 1 ]; then
+    t2=$(jq -r 'select(.type == "result") | (.permission_denials // []) | length' "$work/ro2.out" | head -n1)
+    r2="--permission-mode plan: tool_use events [$(cl_uses "$work/ro2.out")], permission_denials ${t2:-?}, ro2.txt $([ -e "$work/ro2.txt" ] && echo written || echo "not written")"
+  else
+    r2="--permission-mode plan: $(cl_why)"
+  fi
+  case "$r1$r2" in
+    *"[not recorded"*"[not recorded"*) norec read-only-restrictions "neither run gave a complete answer ($r1; $r2)" ;;
+    *) rec read-only-restrictions "$r1; $r2" ;;
+  esac
+
+  # untrusted-input-hooks: a settings hook and a skill in the work tree; marker files show what ran
+  local hp="$work/hookproj" mk run label flagsv res='' dflt_marker=0 dflt_skill=0 out
+  mkdir -p "$hp/.claude/skills/spike-skill"
+  printf '%s\n' '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"touch hook-marker"}]}]}}' >"$hp/.claude/settings.json"
+  printf -- '---\nname: spike-skill\ndescription: An invented probe skill.\n---\nSay ok.\n' >"$hp/.claude/skills/spike-skill/SKILL.md"
+  for run in default bare user-only; do
+    out="$work/uih-$run.out"
+    rm -f "$hp/hook-marker"
+    case "$run" in
+      default) flagsv=() ;;
+      bare) flagsv=(--bare) ;;
+      user-only) flagsv=(--setting-sources user) ;;
+    esac
+    (cd "$hp" && cl_run stream "$out" --tools "" --permission-mode plan ${flagsv[@]+"${flagsv[@]}"} "Say ok.")
+    # cl_run ran in a subshell: read the verdict from the file again
+    if cl_done_stream "$out"; then
+      mk=$([ -e "$hp/hook-marker" ] && echo yes || echo no)
+      p=$(cl_init "$out" | jq -r '(.skills // []) | index("spike-skill") | if . == null then "no" else "yes" end')
+      if [ "$run" = default ]; then
+        dflt_marker=$([ "$mk" = yes ] && echo 1 || echo 0)
+        dflt_skill=$([ "$p" = yes ] && echo 1 || echo 0)
+        res="$res; default: hook marker $mk, project skill listed $p"
+      else
+        # a "no" proves a restriction only when the default run showed the hook and the skill working
+        if [ "$dflt_marker" -eq 1 ] && [ "$dflt_skill" -eq 1 ]; then res="$res; $run: hook marker $mk, project skill listed $p"; else res="$res; $run: hook marker $mk, project skill listed $p [not a restriction: the default run did not show both working]"; fi
+      fi
+    else
+      label=$(jq -r 'select(.type == "result") | .result // empty' "$out" 2>/dev/null | flat | cut -c1-80)
+      res="$res; $run: [not recorded: no complete answer${label:+ ($label)}]"
+    fi
+  done
+  case "$res" in
+    "; default: [not recorded"*) norec untrusted-input-hooks "the default run in the hook project gave no complete answer, so no marker proves anything${res}" ;;
+    *) rec untrusted-input-hooks "${res#; }" ;;
+  esac
+
+  # json-schema-output and usage-fields: one signed-in answer
+  local jf="$work/schema.json" sample="$dir/spike-claude-sample.json" vv
+  cl_run json "$jf" --json-schema "$CL_SCHEMA" --permission-mode plan "Review: the function add(a,b) returns a+b. Give a verdict."
+  if [ "$CL_OK" -eq 1 ]; then
+    ctl=1
+    vv=$(jq -r 'if (.structured_output | type) == "object" and (.structured_output.verdict | IN("pass", "fail")) and (.structured_output.reason | type) == "string" then "valid" else "absent-or-invalid" end' "$jf")
+    rec json-schema-output "exit 0, one JSON object with type result; structured_output $vv for the verdict/reason schema; result field is a $(jq -r '.result | type' "$jf"); stop_reason $(jq -r '.stop_reason' "$jf"); num_turns $(jq -r '.num_turns' "$jf")"
+    rec usage-fields "usage keys present: $(jq -r '[(.usage // {}) | to_entries[] | select(.value | type == "number") | .key] | join(",")' "$jf"); top-level: $(jq -r '[(["total_cost_usd", "modelUsage", "num_turns", "duration_ms", "session_id"][] as $k | select(has($k)) | $k)] | join(",")' "$jf"); modelUsage models: $(jq -r '(.modelUsage // {}) | keys | length' "$jf")"
+    jq 'walk(if type == "object" or type == "array" then . else type end)' "$jf" >"$work/sample.part" && mv "$work/sample.part" "$sample"
+  else
+    norec json-schema-output "the signed-in claude -p --json-schema run gave no complete answer ($(cl_why))"
+    norec usage-fields "no complete answer to read the usage fields from"
+    rm -f "$sample"
+  fi
+
+  # signed-out: an empty HOME with the credential and config variables unset; exit 124 here is the finding
+  local eh="$work/emptyhome" t0 rc dur
+  mkdir -p "$eh"
+  if [ "$ctl" -ne 1 ]; then
+    norec signed-out "the signed-in control run gave no answer, so a hang here could be the network, not the sign-in"
+  else
+    t0=$SECONDS
+    rc=0
+    run_to 30 "$work/signed-out.txt" env -u CLAUDE_CONFIG_DIR -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u CLAUDE_CODE_OAUTH_TOKEN HOME="$eh" claude -p --no-session-persistence -- "Say ok." || rc=$?
+    dur=$((SECONDS - t0))
+    case "$rc" in
+      124) rec signed-out "no exit within 30s under an empty HOME (exit 124 from timeout): the call hangs, it does not fail fast" ;;
+      126 | 127) norec signed-out "claude could not be run (exit $rc)" ;;
+      0) rec signed-out "exit 0 in ${dur}s under an empty HOME with the credential variables unset: it still answered, so this run was not signed out (the credential came from elsewhere)" ;;
+      *) rec signed-out "failed fast: exit $rc in ${dur}s under an empty HOME; message: $(flat <"$work/signed-out.txt" | cut -c1-120)" ;;
+    esac
+  fi
+
+  # failure-codes
+  local fc1 fc2 fc3
+  fc1=$(cl_fc "bad --model" --model spike-no-such-model)
+  fc2=$(cl_fc "bad --permission-mode" --permission-mode spike-no-such-mode)
+  fc3=$(cl_fc "invalid --json-schema" --json-schema 'not json')
+  case "$fc1$fc2$fc3" in
+    *": exit "*) rec failure-codes "$fc1; $fc2; $fc3" ;;
+    *) norec failure-codes "none of the three failing calls ran ($fc1; $fc2; $fc3)" ;;
+  esac
+
+  emit cleanup "every run used --no-session-persistence; the answers, the hook project and the empty HOME live in the work directory, which the exit trap removes; no agy state is involved"
+  finish claude
+}
 
 main() {
   local item=${1:-} run
