@@ -59,7 +59,7 @@ cleanup() {
       { comm -13 "$work/$kind-before" "$work/$kind-after" || true; } >"$work/$kind-new"
       while IFS= read -r name; do
         [ -n "$name" ] && [ ! -L "$state/$kind/$name" ] || continue
-        printf '%s\n' "${name%.db}" | grep -Eq "$uuid" || continue
+        printf '%s\n' "${name%.db}" | sed -E 's/\.db-(wal|shm)$//' | grep -Eq "$uuid" || continue
         rm -rf "${state:?}/$kind/$name"
       done <"$work/$kind-new"
     done

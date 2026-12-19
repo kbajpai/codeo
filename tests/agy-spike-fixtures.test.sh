@@ -93,6 +93,30 @@ iso_home_once() {
 }
 check "iso_home twice leaves one temporary HOME and the exit trap removes it" iso_home_once
 
+# a stub claude on PATH for every stub setup: `finish` runs `claude --version`, which must not reach the real one
+mkdir -p "$tmp/claudestub"
+printf '#!/usr/bin/env bash\necho "9.9.9 (stub)"\n' >"$tmp/claudestub/claude"
+chmod +x "$tmp/claudestub/claude"
+PATH="$tmp/claudestub:$PATH"
+check "claude on PATH is the stub, not the real one" test "$(command -v claude)" = "$tmp/claudestub/claude"
+
+# cleanup removes what a run created in conversations/ and brain/, <uuid>.db-wal and <uuid>.db-shm included
+cleanup_sidefiles() {
+  local h="$tmp/clhome" u1=11111111-2222-3333-4444-555555555555 u2=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
+  mkdir -p "$h/.gemini/antigravity-cli/brain" "$h/.gemini/antigravity-cli/conversations"
+  : >"$h/.gemini/antigravity-cli/conversations/$u2.db"
+  HOME="$h" bash -c '
+    . "$1"; mk_work
+    s="$state/conversations"
+    mkdir -p "$state/brain/$2"
+    : >"$s/$2.db"; : >"$s/$2.db-wal"; : >"$s/$2.db-shm"
+    cleanup' _ "$script" "$u1" || return 1
+  [ -z "$(ls "$h/.gemini/antigravity-cli/conversations/$u1"* 2>/dev/null)" ] || return 1
+  [ ! -e "$h/.gemini/antigravity-cli/brain/$u1" ] || return 1
+  [ -e "$h/.gemini/antigravity-cli/conversations/$u2.db" ]
+}
+check "cleanup removes a new <uuid>.db with its -wal and -shm files and keeps older ones" cleanup_sidefiles
+
 # static hygiene
 check "every agy plugin install/uninstall/enable/disable/import line goes through in_iso" bash -c '
   ! grep -qv in_iso <(grep -E "agy plugin (install|uninstall|enable|disable|import)" "$1")' _ "$script"
