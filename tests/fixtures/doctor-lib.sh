@@ -11,6 +11,8 @@ script="$plugin_root/scripts/doctor.sh"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export HOME="$work/home"
+# The per-user gate file lives here, never in a developer's real config.
+export XDG_CONFIG_HOME="$work/xdg"
 export GIT_CONFIG_GLOBAL="$HOME/.gitconfig"
 mkdir -p "$HOME" "$work/bin" "$work/repo/.codeo"
 git config --global user.name tester

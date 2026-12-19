@@ -612,7 +612,9 @@ exit "${GATE_SSH_RC:-0}"
 STUB
 chmod +x "$work/sshbin/ssh"
 gate_run() { PATH="$work/sshbin:$PATH" run "$@"; } # the stub ssh first; the PATH mirror was built before it existed
-gate_cfg() { jq -c --argjson g "$1" '.gate = $g' <<<"$healthy" > .codeo/config.json; }
+# gate_cfg also removes the user file, so no case sees another's; gate_user <json> writes it for the fixture's repository.
+gate_cfg() { rm -rf "$work/xdg"; jq -c --argjson g "$1" '.gate = $g' <<<"$healthy" > .codeo/config.json; }
+gate_user() { mkdir -p "$work/xdg/codeo"; jq -n --argjson v "$1" '{"acme/widgets": $v}' > "$work/xdg/codeo/gate.json"; }
 
 doctor_gate_local_skips_the_ruleset_reads() {
     local row
@@ -776,6 +778,59 @@ doctor_gate_github_mode_changes_nothing() {
     [[ $out == "$want" ]] || fail "github mode changed the rows: $out"
 }
 
+doctor_gate_user_local_over_a_github_repository() {
+    local row
+    gate_cfg '{"mode":"github"}'
+    gate_user '{"mode":"local"}'
+    : > "$work/gh.log"
+    GH_LOG="$work/gh.log" GH_RULESET_LIST_FAIL=1 run
+    ! grep -q 'rules/branches\|rulesets' "$work/gh.log" || fail "a ruleset read was started: $(cat "$work/gh.log")"
+    for row in ruleset ruleset-base ruleset-review ruleset-bypass ruleset-branches ruleset-tags ruleset-claims; do
+        grep -qxF "ok $row: not checked, gate.mode is local (your user setting)" <<<"$out" || fail "no not-checked line for $row: $out"
+    done
+    grep -q '^ok gate: local;' <<<"$out" || fail "no gate row: $out"
+}
+
+doctor_gate_user_github_over_a_local_repository() {
+    local want
+    gate_cfg '{"mode":"local"}'
+    gate_user '{"mode":"github"}'
+    run
+    ! grep -q '^[a-z]* gate:' <<<"$out" || fail "a gate row printed: $out"
+    ! grep -q 'gate.mode is local' <<<"$out" || fail "the ruleset rows were skipped: $out"
+    grep -q '^ok ruleset-base: ' <<<"$out" || fail "the ruleset rows were not read: $out"
+    [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
+}
+
+doctor_gate_row_takes_macmode_and_host_from_the_user_layer() {
+    gate_cfg '{"mode":"local","macHost":"build-mac","macMode":"required"}'
+    gate_user '{"macMode":"off"}'
+    : > "$work/ssh.log"
+    SSH_LOG="$work/ssh.log" gate_run
+    grep -q '^ok gate: .*no Mac' <<<"$out" || fail "the row does not say there is no Mac: $out"
+    [[ ! -s $work/ssh.log ]] || fail "ssh was called: $(cat "$work/ssh.log")"
+}
+
+doctor_gate_user_file_invalid_is_a_gate_fail() {
+    local m
+    for m in local github; do
+        gate_cfg "{\"mode\":\"$m\"}"
+        mkdir -p "$work/xdg/codeo"
+        echo '{not json' > "$work/xdg/codeo/gate.json"
+        run
+        [[ $(grep -c '^[a-z]* gate:' <<<"$out") -eq 1 ]] || fail "not exactly one gate row ($m): $out"
+        grep -q "^fail gate: .*$work/xdg/codeo/gate.json" <<<"$out" || fail "no fail gate row naming the path ($m): $out"
+        [[ $rc -eq 1 ]] || fail "expected exit 1, got $rc ($m): $out"
+        if [[ $m == local ]]; then grep -qxF 'ok ruleset: not checked, gate.mode is local' <<<"$out" || fail "ruleset row ($m): $out"
+        else grep -q '^ok ruleset-base: ' <<<"$out" || fail "ruleset rows ($m): $out"; fi
+    done
+}
+
+doctor_gate_without_a_user_file_changes_nothing() {
+    rm -rf "$work/xdg"
+    doctor_gate_github_mode_changes_nothing
+}
+
 doctor_config_keys_accepts_the_gate_keys() {
     gate_cfg '{"mode":"local","macHost":"m","macMode":"off","prReview":"off","queueLabel":"q"}'
     run
@@ -796,6 +851,7 @@ helpers=(
     tools_config
     gate_run
     gate_cfg
+    gate_user
 )
 
 cases=(
@@ -870,6 +926,11 @@ cases=(
     doctor_gate_row_required_mode_without_host_fails
     doctor_gate_row_invalid_mode_fails
     doctor_gate_github_mode_changes_nothing
+    doctor_gate_user_local_over_a_github_repository
+    doctor_gate_user_github_over_a_local_repository
+    doctor_gate_row_takes_macmode_and_host_from_the_user_layer
+    doctor_gate_user_file_invalid_is_a_gate_fail
+    doctor_gate_without_a_user_file_changes_nothing
     doctor_config_keys_accepts_the_gate_keys
     doctor_gate_docs_name_the_row
 )
