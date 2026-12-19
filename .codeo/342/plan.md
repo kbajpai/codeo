@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 of the plan is open, sent back by `qc.md` round 3 (F1: the teardown sweeps only `/tmp`, `/var/tmp` and `/dev/shm`). Q3 and Q4 are open. Round 1's outcome below stands as written until they are answered.
+Round 2 of the plan is written (send-back from `qc.md` round 3): Q3 and Q4 are answered and nothing is open. The plan file `docs/plans/2026-12-19-agy-throwaway-second-user-342.md` carries Tasks 7-10 and is modified and unstaged, awaiting the engineer's commit. Next: commit it, then `/codeo:implement`.
 
 ## Questions
 
@@ -87,15 +87,6 @@ Other workflows in flight (`inflight.sh --except 342`): #362, #392 and #428, eac
 
 - 2026-12-19 — engineer approved the draft; the plan is `docs/plans/2026-12-19-agy-throwaway-second-user-342.md` (unstaged).
 
-### Footprint
-
-```
-files:      lib/agy-boundary.sh, scripts/agy-boundary.sh, scripts/review.sh, tests/agy-boundary.test.sh, tests/agy-boundary-real.test.sh, tests/review-boundary.test.sh, tests/fixtures/agy-boundary-shims.sh, tests/fixtures/agy/**, tests/agy-fixtures.test.sh, tests/review-docs.test.sh, tests/review-pr.test.sh, tests/review.test.sh, docs/review-engine.md, docs/troubleshooting.md, changelog.d/342.md, docs/plans/2026-12-19-agy-throwaway-second-user-342.md
-wiki:       none
-exclusive:  none
-sequenced:  beside #362 — docs/review-engine.md, tests/fixtures/agy/README.md (qc Q1); beside #495 — docs/troubleshooting.md (qc Q2)
-```
-
 ## Outcome
 
 | | |
@@ -113,8 +104,33 @@ sequenced:  beside #362 — docs/review-engine.md, tests/fixtures/agy/README.md 
 
 **Overlap.** `overlap.sh 342` printed nothing; #362, #392 and #428 had no footprint yet. No exclusive resource, so no lock taken.
 
+### Round 2 — 2026-12-19
+
+(send-back from qc.md round 3)
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-19-agy-throwaway-second-user-342.md`, Tasks 7-10 appended and two Global Constraints bullets, Review Focus 6-9, the diagram and the File Structure table amended (modified, unstaged, approved by the engineer) |
+| Shape | the same executable plan under `$PLANS`; no separate reference doc |
+
+**Decisions.** Q3: sweep by uid everywhere. Set-up gains the check `uid owns nothing` right after `useradd` (the new uid owns nothing outside its home, the useradd mail spool excepted; otherwise copy-only, naming the path); teardown deletes everything the uid owns on every mounted filesystem except the pseudo ones, depth first, never through a link, then removes its System V IPC objects, then `userdel -r`, all only when no live process remains. The walk starts at the mount points in `/proc/mounts` rather than `find /` with `-prune`, because `-delete` implies `-depth` and makes `-prune` inert. The scratch hand-back stays `find -execdir chown -h` (no symlink followed) and is pinned by a test. A sweep that times out or errors prints a line and still removes the user, its home and the token copy. The limit that a 0666 file owned by someone else stays changeable is documented. Q4: the canary adds `/run/lock` and `/dev/mqueue` probes and is recorded once, after Task 7's review; `python3` stays strictly optional in the queue probe and the real-user test (no committed file requires Python). `qc.md` round 3's F2 (the system-`PATH` literal at `tests/agy-boundary.test.sh:286`) is fixed in Task 7.
+
+**Options rejected.** Find the world-writable directories at teardown (misses places writable another way, still needs the whole-filesystem search and separate IPC handling); a longer fixed list (wrong on the next host); no new canary run (the recording would not match the docs); special-casing remote filesystems (left to the time limits).
+
+**Documentation the plan moves** (Task 9): `docs/review-engine.md` (the checks table, the `tools` row, the Teardown paragraph, the diagram, "What was recorded", Limits), `docs/troubleshooting.md` (one line in the existing `agy boundary not set up` entry), plus `tests/review-docs.test.sh` pins, `changelog.d/342.md` and the fixtures README row. Not planned, recorded in `qc.md`: round 3's minors F3(2)-(6) and the agy command line in `sudo`'s log.
+
+### Footprint
+
+```
+files:      lib/agy-boundary.sh, scripts/agy-boundary.sh, scripts/review.sh, tests/agy-boundary.test.sh, tests/agy-boundary-real.test.sh, tests/review-boundary.test.sh, tests/fixtures/agy-boundary-shims.sh, tests/fixtures/agy/**, tests/agy-fixtures.test.sh, tests/review-docs.test.sh, tests/review-pr.test.sh, tests/review.test.sh, docs/review-engine.md, docs/troubleshooting.md, changelog.d/342.md, docs/plans/2026-12-19-agy-throwaway-second-user-342.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #362 — docs/review-engine.md, tests/fixtures/agy/README.md (qc Q1); beside #495 — docs/troubleshooting.md (qc Q2)
+```
+
 ## Log
 
 - 2026-12-19 — Q1-Q2 raised · cost: codeo 1.4.0 · 2m · fable-5-2 137k in + 1.1M cached / 12k out · time: model 2m10s · tools 0m14s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m24s · on linux-x86_64
 - 2026-12-19 — planned: docs/plans/2026-12-19-agy-throwaway-second-user-342.md · cost: codeo 1.4.0 · 56m · fable-5-2 137k in + 1.2M cached / 13k out · sonnet-5-5 181k in + 1.8M cached / 34k out · time: model 6m20s · tools 0m16s · network 0m08s · engineer 49m03s · idle 0m00s · wall 55m47s · on linux-x86_64
 - 2026-12-19 — Q3-Q4 raised (send-back from qc.md round 3) · cost: codeo 1.4.0 · 1m · fable-5-2 223k in + 740k cached / 5k out · time: model 0m51s · tools 0m04s · network 0m01s · engineer 0m00s · idle 0m00s · wall 0m56s · on linux-x86_64
+- 2026-12-19 — planned round 2: docs/plans/2026-12-19-agy-throwaway-second-user-342.md (Tasks 7-10, send-back from qc.md round 3) · cost: codeo 1.4.0 · 9m · fable-5-2 225k in + 983k cached / 5k out · sonnet-5-5 261k in + 2.4M cached / 27k out · time: model 4m09s · tools 0m10s · network 0m14s · engineer 4m12s · idle 0m00s · wall 8m45s · on linux-x86_64
