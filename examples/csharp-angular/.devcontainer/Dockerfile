@@ -88,9 +88,12 @@ RUN install -d -m 0755 /etc/apt/keyrings \
     && [ "$(node --version | cut -d. -f1)" = v22 ]
 
 # Headless Chromium for the Angular tests: Ubuntu's chromium package is a snap and Google Chrome has no
-# arm64 build, so use Playwright's, installed with its system libraries into a shared path.
+# arm64 build, so use Playwright's, installed with its system libraries into a shared path. The pinned package
+# version fixes which Chromium build Playwright downloads; the archive itself is not checked, because Playwright
+# publishes no checksum (docs/installing.md lists it as unverified).
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright
-RUN npx --yes playwright install --with-deps chromium \
+ARG PLAYWRIGHT_VERSION=1.66.1
+RUN npx --yes playwright@${PLAYWRIGHT_VERSION} install --with-deps chromium \
     && chmod -R a+rX "${PLAYWRIGHT_BROWSERS_PATH}" \
     && ln -s "$(find "${PLAYWRIGHT_BROWSERS_PATH}" -type f -path '*chromium-*' \( -name chrome -o -name headless_shell \) | head -n 1)" /usr/local/bin/chromium \
     && printf '#!/bin/sh\nexec /usr/local/bin/chromium --no-sandbox "$@"\n' >/usr/local/bin/chromium-nosandbox \
