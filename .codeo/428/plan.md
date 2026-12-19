@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Exploration found that the change this issue asks for is already on `main`: PR #460 (`f9532ee`, merged 2026-12-16, opened outside any dossier to unblock `publish v1.2.0`) made `t_install_macos_writes_a_credential_free_docker_config` install under an empty scratch `HOME` and `CODEO_HOST_ROOT`, with the asserted bytes unchanged. No plan is drafted until Q1 and Q2 say what, if anything, is left to build.
+Planned and approved on 2026-12-19. Q1-Q2 are answered, nothing is open, no lease is needed. Next: `/codeo:implement`.
 
 ## Questions
 
@@ -39,6 +39,25 @@ One-off evidence (a): shown during `/codeo:implement`, recorded in `implement.md
 - 2026-12-19 — `superpowers:brainstorming` ran before the questions; its design conversation is Q1-Q2 here, by this skill's rule that questions go in the dossier.
 - No invariants document, shared environment or `wiki` module is configured; the one suite is `shell` (`bash tests/run.sh`, no single-test filter). The `skill` exclusive resource is not touched by `tests/serve.test.sh`.
 
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-19-isolate-home-docker-config-test-428.md` (left unstaged for the engineer to commit) |
+| Shape | `$PLANS` implementation plan, three tasks; no reference doc |
+
+**Finding.** #460 (`f9532ee`) had already isolated `HOME` and `CODEO_HOST_ROOT` in `t_install_macos_writes_a_credential_free_docker_config`; the suite passes under a polluted environment. What was missing was the committed proof of criterion 1.
+
+**Decisions.**
+- Q1 a: one new case, `t_the_credential_free_config_case_ignores_the_machines_plugin_dirs`, runs the existing case under a fake `HOME` and `CODEO_HOST_ROOT` holding the plugin directories, with a control that the pollution is visible to `serve install`. Test-only.
+- Q2 a: criterion 2 is shown once during implementation (a temporary credential in `write_docker_config`, reverted) and recorded in `implement.md`; nothing committed.
+
+**Rejected.** Closing #428 as done by #460 with no work (Q1 b). A committed mutation case that patches a copy of `codeo-serve.sh` (Q2 b).
+
+**Documentation.** No page under `docs/` changes; no changelog fragment (test-only, as #460).
+
+**Overlap.** None with #342, #362 or #392; no exclusive resource; no environment lease.
+
 ### Footprint
 
 ```
@@ -48,10 +67,7 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-19 — Q1-Q2 raised · cost: codeo 1.4.0 · 2m · fable-5-2 73k in + 775k cached / 6k out · time: model 1m04s · tools 1m24s · network 0m01s · engineer 0m00s · idle 0m00s · wall 2m29s · on linux-x86_64
+- 2026-12-19 — planned: docs/plans/2026-12-19-isolate-home-docker-config-test-428.md · cost: codeo 1.4.0 · 19m · fable-5-2 76k in + 868k cached / 7k out · sonnet-5-5 95k in + 987k cached / 11k out · time: model 2m17s · tools 1m25s · network 0m32s · engineer 14m47s · idle 0m00s · wall 19m01s · on linux-x86_64
