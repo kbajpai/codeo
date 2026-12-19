@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1, after answers. Q1-Q3 are answered; Q4-Q5 are the overlap questions with #342 and #392, answered from Q3. The draft is at `.codeo/495/plan-draft.md`, awaiting the engineer's approval at the review gate. Nothing is open.
+Done. The plan is approved and written to `docs/plans/2026-12-19-doctor-ruleset-rows-follow-committed-gate-mode-495.md`, unstaged for the engineer to review and commit. Q1-Q7 are answered; nothing is open. The next step is `/codeo:implement`.
 
 ## Questions
 
@@ -86,6 +86,26 @@ Calls I am making unless told otherwise:
 
 Other workflows in flight (#342, #362, #392) touch none of `scripts/doctor.sh`, `tests/doctor*.test.sh`, `docs/gate.md`, `docs/configuration.md`, `docs/setting-up.md` or `docs/skills.md`. #342 changes `docs/troubleshooting.md` and #392 changes `docs/release-checklist.md`; if Q3 brings those pages in, each becomes an overlap question when the footprint is drafted. The project has no invariants document, no shared environment and no wiki module, and `skills/doctor/SKILL.md` does not mention the skipped rows, so no `skill:` lease is expected.
 
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-19-doctor-ruleset-rows-follow-committed-gate-mode-495.md` (unstaged, for the engineer's review) |
+| Shape | An executable plan under `docs/plans/`, nine tasks; no reference document, since no architectural choice outlives the change. |
+| Approved | 2026-12-19, by the engineer at the review gate. agy was not asked for. |
+
+**Decisions.**
+- **Q1.** The seven `ruleset*` rows follow the committed `gate.mode` alone: skipped only when it is exactly `local`, read and judged for everyone otherwise (absent counts as `github`), so a missing or weakened ruleset fails the row and exits 1 for a person who is `local` over `github`. A user `github` over a committed `local` stays skipped. The `(your user setting)` suffix is removed; the `gate` row still follows the effective mode. Rejected: showing the rows as informational with the committed mode named (needs a second wording per row and a broken ruleset would not change the exit status).
+- **Q2.** #495 goes first; #491 sequences after its merge, and the plan posts a note on #491 (Task 9). Rejected: waiting for #491, and folding its `ruleset-claims` change in.
+- **Q3.** Every page the change makes wrong is corrected, one task each: `docs/gate.md`, `docs/configuration.md`, `docs/troubleshooting.md`, `docs/setting-up.md`, `docs/skills.md`, `docs/release-checklist.md`, plus the header comment of `scripts/doctor.sh` and `changelog.d/495.md`. Sentences #494 owns (the `CONTRIBUTING.md` macOS paragraph, the `invalid JSON` and `expected an object` wording) are left alone. Rejected: only the two pages the issue names.
+- **Q4-Q7.** Proceed alongside #342 (`docs/troubleshooting.md`, lines 12, 260 and 286 against this plan's line 436) and #392 (`docs/release-checklist.md`, lines 103-105 against this plan's 70-84); the hunks do not touch. Recorded from the engineer's Q3 instruction.
+
+**Intake question resolved.** The issue's "plan together with, or sequence after, #491" is answered by Q2: #495 first.
+
+**Documentation the plan changes.** The six pages above, one task each, and the `scripts/doctor.sh` header comment. `docs/troubleshooting.md` gets one sentence of the `**gate.**` entry; the other pages one sentence or paragraph each. No diagram changes; the plan carries one flowchart of the decision.
+
+**Tests.** Tasks 1 and 2 add or rewrite seven `doctor_gate_*` cases in `tests/doctor-3.test.sh` and one wording pin for the six pages. No suite beyond `shell`; no lease, no host task; no invariants document.
+
 ### Footprint
 
 ```
@@ -95,11 +115,8 @@ exclusive:  none
 sequenced:  beside #342 — docs/troubleshooting.md (Q4, Q6); beside #392 — docs/release-checklist.md (Q5, Q7); beside #491 — the skip branch of scripts/doctor.sh; #491 starts from #495's merge (Q2)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-19 — Q1-Q3 raised · cost: codeo 1.4.0 · 1m · fable-5-2 92k in + 586k cached / 7k out · time: model 1m05s · tools 0m12s · network 0m01s · engineer 0m00s · idle 0m00s · wall 1m18s · on linux-x86_64
 - 2026-12-19 — Q1-Q3 answered, Q4-Q5 recorded from Q3, draft at the review gate · cost: codeo 1.4.0 · 7m · fable-5-2 96k in + 698k cached / 7k out · sonnet-5-5 142k in + 813k cached / 25k out · time: model 3m59s · tools 0m14s · network 0m10s · engineer 2m17s · idle 0m00s · wall 6m40s · on linux-x86_64
+- 2026-12-19 — planned: docs/plans/2026-12-19-doctor-ruleset-rows-follow-committed-gate-mode-495.md · cost: codeo 1.4.0 · 32m · fable-5-2 96k in + 698k cached / 7k out · sonnet-5-5 148k in + 1.6M cached / 32k out · time: model 4m40s · tools 0m19s · network 0m45s · engineer 26m21s · idle 0m00s · wall 32m05s · on linux-x86_64
