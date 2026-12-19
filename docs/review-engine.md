@@ -188,7 +188,7 @@ With `review.agy.repoContext` set to `true`, the directory also holds a copy of 
 Two profiles, named for what the second user can read:
 
 - **`a`:** the checkout is readable and not writable by the second user; the scratch directory is writable. The second user can read everything that is world-readable, which includes the checkout's `.git` and `.codeo/` and any other checkout under the same parent directory; secrets are protected only by their own modes.
-- **`b`:** the checkout is unreadable and the scratch directory is writable. The checkout's top directory loses its "other" permission bits for the run (nothing inside it is touched), and its original mode is restored when the run ends. Two profile `b` runs on one checkout at the same time are not supported: the second is refused with the check `profile b already active`.
+- **`b`:** the checkout is unreadable and the scratch directory is writable. The checkout's top directory loses its "other" permission bits for the run (nothing inside it is touched), and its original mode is restored when the run ends. Concurrent runs on one checkout are not supported: profile `b` is refused with the check `profile b already active` whenever any live run, of either profile, holds the same checkout.
 
 ```mermaid
 sequenceDiagram
@@ -196,11 +196,12 @@ sequenceDiagram
     participant L as lib/agy-boundary.sh
     participant U as throwaway user
     R->>L: boundary_up a|b checkout scratch agy
-    L->>L: reap stale runs (state file lock free), lock this run's state file
-    L->>L: checks: platform, sudo, tools, sign-in token, profile b already active, user created, write probes, sudo as the second user, checkout read
+    L->>L: checks: platform, sudo, tools
+    L->>L: reap stale runs (state file lock free)
+    L->>L: checks: sign-in token, profile b already active, user created, write probes, sudo as the second user, checkout read
     alt a check fails
         L-->>R: 3 and "check — detail" (nothing left behind)
-        R->>R: stderr "agy boundary not set up: check — detail; running copy-only"
+        R->>R: stderr "agy boundary not set up: check — detail, running copy-only"
     else every check passes
         L-->>R: 0, the prefix that runs a command as the user, the copied agy
         R->>U: sudo -n runuser, clean environment, agy from the scratch directory
@@ -220,8 +221,8 @@ sequenceDiagram
 | `sudo` | `sudo -n true` succeeds |
 | `tools` | `useradd`, `userdel`, `runuser`, `pkill`, `flock`, `find`, `getent`, `install`, `timeout`, `stat` and the agy command are present |
 | `sign-in token` | at least one `antigravity-oauth-token*` file is non-empty |
-| `profile b already active` | profile `b` only: no live run holds the same checkout |
-| `user created` | the state file, the user, its home, the token and agy copies and the scratch hand-over all succeed, and a command runs as the user |
+| `profile b already active` | profile `b` only: no live run of either profile holds the same checkout |
+| `user created` | the state file, the user, its home and the scratch hand-over all succeed (a failed token copy is reported as `sign-in token`, a failed agy copy as `tools`), and a command runs as the user |
 | `checkout write refused` | the second user cannot create a file in the checkout |
 | `home write refused` | the second user cannot create a file in the invoking user's home |
 | `checkout not writable by others` | no file in the checkout is writable by everyone |
@@ -343,7 +344,7 @@ Out of scope, and not built:
 
 - **agy running whole skills.** It needs, in order: a hook adapter, so the guards enforce under agy; then a launch command; then a rule for who writes when both engines run a write-capable skill. The boundary findings settle part of the first: agy has a `hooks.json` `PreToolUse` hook, so an adapter can exist, but it is a layer and not a boundary, since it fails open (a missing script, a non-zero exit or invalid JSON lets the call through). The launch command and the writer rule are unsettled; the read-only boundary is a separate matter from both.
 - **Release-note drafts by agy.** Not built: the role was dropped, and the decision is on the issue.
-- **agy writing its own files.** The two roles hand text back and agy writes nothing; letting it write into a scratch area waited for a read-only boundary, which is now built as an opt-in ([The boundary](#the-boundary)); no role uses it yet, so agy still writes nothing.
+- **agy writing its own files.** The two roles hand text back and agy writes nothing; letting it write into a scratch area needs a read-only boundary, which exists as an opt-in ([The boundary](#the-boundary)); no role uses it yet, so agy still writes nothing.
 - **A per-skill default engine in configuration.** The cue stays the engineer's words.
 - **Reconciling or ranking disagreements** between reviewers. They are reported side by side, each under its own label.
 - **A Claude reviewer on `plan`, `issue` and `triage`.** Claude drafts there, and agy is the review.
