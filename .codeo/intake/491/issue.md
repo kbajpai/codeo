@@ -1,4 +1,4 @@
-# Issue — issue
+# Issue #491 — issue
 
 | | |
 |---|---|
@@ -18,7 +18,7 @@ Proposed: title "Check ruleset-claims under gate.mode local and fix the plugin-p
 
 ## Outcome
 
-_Pending — draft awaiting approval._
+Filed as #491, approved by the engineer at the review gate.
 
 ## Log
 
@@ -81,3 +81,4 @@ Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/code
 - Surfaced in `.codeo/done/487/implement.md`, "Promises for `/codeo:triage`"; #487 merged as #488.
 - Code: `scripts/doctor.sh` (`ruleset_rows`, the `gate.mode == local` branch, the `ruleset-claims` evaluation, the `plugin-pin` check).
 - Found by `/codeo:triage`, run `2026-12-19.kbajpai.2`, Q2.
+- 2026-12-19 — filed #491
