@@ -484,7 +484,8 @@ t_go_stops_on_each_init_failure() {
             exit) echo 1 >"$cm_dir/claude_rc" ;;
             nonjson) echo 'not json at all' >"$cm_dir/claude_out" ;;
             subtype) echo '{"subtype":"error_max_turns","is_error":false,"result":"ran out"}' >"$cm_dir/claude_out" ;;
-            denied) echo '{"subtype":"success","is_error":false,"result":"blocked","permission_denials":[{"tool_name":"Bash"},{"tool_name":"Write"}]}' >"$cm_dir/claude_out" ;;
+            denied) rm -f "$cm_dir/has_after" "$cm_dir/branches_after"
+                echo '{"subtype":"success","is_error":false,"result":"blocked","permission_denials":[{"tool_name":"Bash"},{"tool_name":"Write"}]}' >"$cm_dir/claude_out" ;;
             nobranch) rm -f "$cm_dir/has_after" "$cm_dir/branches_after"
                 echo '{"subtype":"success","is_error":false,"result":"Which scope do you want?"}' >"$cm_dir/claude_out" ;;
             two) printf 'feat/5-x\nfeat/5-y\n' >"$cm_dir/has_after"; cp "$cm_dir/has_after" "$cm_dir/branches_after" ;;
@@ -498,11 +499,66 @@ t_go_stops_on_each_init_failure() {
             exit) [[ "$(head -n 1 "$cm_dir/err")" == "codeo: go: init: claude exited 1" ]] || fail "$c: $cm_err" ;;
             nonjson) grep -q 'not JSON' <<<"$cm_err" || fail "$c: $cm_err" ;;
             subtype) grep -q 'error_max_turns' <<<"$cm_err" && grep -q '^    ran out$' "$cm_dir/err" || fail "$c: $cm_err" ;;
-            denied) grep -q 'Bash, Write' <<<"$cm_err" || fail "$c: $cm_err" ;;
+            denied) [[ "$(head -n 1 "$cm_dir/err")" == "codeo: go: init: the run was denied permission (Bash, Write)" ]] && grep -q '^    blocked$' "$cm_dir/err" || fail "$c: $cm_err" ;;
             nobranch) grep -q '^codeo: go: verify: ' "$cm_dir/err" && grep -q '^    Which scope do you want?$' "$cm_dir/err" || fail "$c: $cm_err" ;;
             two) grep -q '^codeo: go: verify: .*feat/5-x feat/5-y' "$cm_dir/err" || fail "$c: $cm_err" ;;
         esac
     done
+}
+
+t_go_recovered_denial_starts_the_container() {
+    local c want
+    for c in one two unknown; do
+        go_setup "$current-$c"
+        case $c in
+            one) want="Bash"
+                echo '{"subtype":"success","is_error":false,"result":"all done","permission_denials":[{"tool_name":"Bash"}]}' >"$cm_dir/claude_out" ;;
+            two) want="Bash, Write"
+                echo '{"subtype":"success","is_error":false,"result":"all done","permission_denials":[{"tool_name":"Bash"},{"tool_name":"Write"}]}' >"$cm_dir/claude_out" ;;
+            unknown) want="unknown, unknown"
+                echo '{"subtype":"success","is_error":false,"result":"all done","permission_denials":[{"x":1},"Bash"]}' >"$cm_dir/claude_out" ;;
+        esac
+        done_run go 5
+        [[ "$cm_status" -eq 0 ]] || fail "$c: exit $cm_status, err: $cm_err"
+        [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "$c: stdout: $cm_out"
+        [[ "$(grep -c "^codeo: note: go: init: recovered from permission denial(s) ($want)\$" "$cm_dir/err")" -eq 1 ]] || fail "$c: stderr: $cm_err"
+        ! grep -q '^codeo: go: ' "$cm_dir/err" || fail "$c: a failure line: $cm_err"
+        ! grep -qi 'jq:' "$cm_dir/err" || fail "$c: raw jq error: $cm_err"
+        grep -q '^home-launch.sh start 5 feat/5-x' "$cm_dir/calls" || fail "$c: container not started: $(cat "$cm_dir/calls")"
+    done
+}
+
+t_go_denied_run_without_a_branch_has_no_sign_out_hint() {
+    go_container_setup "$current"
+    rm -f "$cm_dir/has_after" "$cm_dir/branches_after"
+    echo '{"subtype":"success","is_error":false,"result":"blocked","permission_denials":[{"tool_name":"Bash"}]}' >"$cm_dir/claude_out"
+    cm_cwd="$cm_dir/h"
+    done_run go 5
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
+    [[ "$cm_err" == $'codeo: go: init: the run was denied permission (Bash)\n    blocked' ]] || fail "stderr: $cm_err"
+    ! grep -q 'home-launch.sh start' "$cm_dir/calls" || fail "container step ran"
+}
+
+t_go_denials_with_several_branches_is_the_verify_line() {
+    go_setup "$current"
+    printf 'feat/5-x\nfeat/5-y\n' >"$cm_dir/has_after"
+    cp "$cm_dir/has_after" "$cm_dir/branches_after"
+    echo '{"subtype":"success","is_error":false,"result":"all done","permission_denials":[{"tool_name":"Bash"}]}' >"$cm_dir/claude_out"
+    done_run go 5
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
+    [[ "$(grep -c '^codeo: ' "$cm_dir/err")" -eq 1 ]] || fail "not one codeo line: $cm_err"
+    grep -q '^codeo: go: verify: several branches hold .codeo/5/init.md (feat/5-x feat/5-y)' "$cm_dir/err" || fail "stderr: $cm_err"
+    ! grep -q '^home-launch.sh' "$cm_dir/calls" || fail "container step ran"
+}
+
+t_go_unsuccessful_run_in_the_home_container_keeps_the_hint() {
+    go_container_setup "$current"
+    echo '{"subtype":"error_max_turns","is_error":false,"result":"ran out"}' >"$cm_dir/claude_out"
+    cm_cwd="$cm_dir/h"
+    done_run go 5
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
+    [[ "$(sed -n 1p "$cm_dir/err")" == "codeo: go: init: the run did not succeed (error_max_turns)" ]] || fail "stderr: $cm_err"
+    [[ "$(tail -n 1 "$cm_dir/err")" == "codeo: go: init: if claude is signed out, sign in with codeo shell home" ]] || fail "stderr: $cm_err"
 }
 
 t_go_names_the_retry_when_the_label_read_fails_after_the_start() {
@@ -1081,6 +1137,10 @@ cases=(
     t_go_without_a_board_skips_the_move
     t_go_existing_branch_stops_before_the_board
     t_go_stops_on_each_init_failure
+    t_go_recovered_denial_starts_the_container
+    t_go_denied_run_without_a_branch_has_no_sign_out_hint
+    t_go_denials_with_several_branches_is_the_verify_line
+    t_go_unsuccessful_run_in_the_home_container_keeps_the_hint
     t_go_container_failure_says_how_to_retry
     t_go_fallback_prints_no_pool_note
     t_go_fallback_names_an_unanswering_pool_host
