@@ -11,7 +11,7 @@
 #         - the first FROM is "FROM ubuntu:<tag>@${UBUNTU_DIGEST}", and the three files carry the same <tag>;
 #         - every later FROM, the toolchain section included, names @sha256:<64 hex> or @${NAME}, except FROM scratch and a
 #           FROM of a stage defined earlier with AS (flags such as --platform and a trailing AS name are ignored);
-#       and, outside the Project toolchain section only:
+#       and, in every RUN and ADD of the file, the Project toolchain section included:
 #         - a RUN is judged command by command, cut at &&, ||, ; and |: every download (curl or wget as a command word,
 #           path-qualified or not; a URL is not one) must be followed by its own check (sha256sum -c, sha512sum -c or
 #           gpg --show-keys, as a command, not as text) before the next download and before the RUN ends, so a second
@@ -293,8 +293,8 @@ check_add() {
     done
 }
 
-# check_instructions <relative path>: the FROM rules on the whole file, and the ADD and download rules outside its
-# toolchain section. Sets FIRST_TAG to the tag of the first FROM ("" when it has none).
+# check_instructions <relative path>: the FROM rules on the whole file, and the ADD and download rules on every
+# RUN and ADD, the toolchain section included. Sets FIRST_TAG to the tag of the first FROM ("" when it has none).
 FIRST_TAG=""
 check_instructions() {
     local rel=$1 line instr="" start=0 n=0 in_section=0 seen_from=0 from_re='^[Ff][Rr][Oo][Mm][[:space:]]+' rest
@@ -323,7 +323,6 @@ check_instructions() {
                 check_from "$rel" "$n" "$rest"
             fi
         fi
-        [[ $in_section -eq 0 ]] || continue
         [[ $line =~ ^[[:space:]]*# ]] && continue
         # Docker joins a line ending in a backslash and trailing blanks, and drops a blank line inside a continuation.
         [[ -n $instr && ! $line =~ [^[:space:]] ]] && continue
@@ -337,7 +336,7 @@ check_instructions() {
         fi
     done < "$PINS_ROOT/$rel"
     flush
-    [[ $in_section -eq 0 ]] || fault "$rel" "the Project toolchain section has no \"# ---- End project toolchain\" line, so nothing below its start is checked"
+    [[ $in_section -eq 0 ]] || fault "$rel" "the Project toolchain section has no \"# ---- End project toolchain\" line, so its end is not marked"
     [[ $seen_from -eq 1 ]] || fault "$rel" "no FROM line"
 }
 

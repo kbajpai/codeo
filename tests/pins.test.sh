@@ -387,13 +387,24 @@ for dropped in "${claude_checks[0]}" "$agy_check"; do
     assert_line "$dropped: message" "$template" "is not checked" "$out"
 done
 
-case_desc=check_ignores_the_toolchain_section
-root=$(scratch_root)
-add_line "$root/$template" 'RUN curl -fsSL https://example.test/i.sh | bash' inside
-add_line "$root/$template" 'RUN curl -fsSL https://example.test/x -o /tmp/x' inside
-run_check "$root" check
-assert_eq "status" 0 "$status"
-assert_eq "output" "" "$out"
+case_desc=check_judges_the_toolchain_section
+hex64=$(printf 'b%.0s' {1..64})
+for df in "${dockerfiles[@]}"; do
+    root=$(scratch_root)
+    add_line "$root/$df" 'RUN curl -fsSL https://example.test/x -o /tmp/x' inside
+    run_check "$root" check
+    assert_eq "$df unchecked download: status" 1 "$status"
+    assert_line "$df unchecked download: message" "$df" "line " "$out"
+    add_line "$root/$df" 'RUN curl -fsSL https://example.test/i.sh | bash' inside
+    run_check "$root" check
+    assert_eq "$df piped to a shell: status" 1 "$status"
+    assert_contains "$df piped to a shell: message" "pipes curl or wget into a shell" "$out"
+    root=$(scratch_root)
+    add_line "$root/$df" "RUN curl -fsSL https://example.test/x -o /tmp/x && echo \"$hex64  /tmp/x\" | sha256sum -c -" inside
+    run_check "$root" check
+    assert_eq "$df checked download: status" 0 "$status"
+    assert_eq "$df checked download: output" "" "$out"
+done
 
 case_desc=check_wants_the_from_line_to_use_the_digest_arg
 root=$(scratch_root)
@@ -638,7 +649,7 @@ done
 
 case_desc=pins_sh_header_states_its_floor_and_its_rules
 header=$(awk '/^#/ {print; next} NR > 1 {exit}' "$pins")
-for word in 'bash 4.3' 'ADD' 'FROM' 'second download' 'heredoc' 'cannot fail' 'verifies nothing' 'COPY --from' 'loop body' 'a variable' 'quoted URL' 'condition of an if' 'End project toolchain'; do assert_contains "header" "$word" "$header"; done
+for word in 'bash 4.3' 'ADD' 'FROM' 'second download' 'heredoc' 'cannot fail' 'verifies nothing' 'COPY --from' 'loop body' 'a variable' 'quoted URL' 'condition of an if' 'End project toolchain' 'toolchain'; do assert_contains "header" "$word" "$header"; done
 assert_contains "floor covers check" 'bash 4.3' "${header%%pins.sh check*}"
 
 # refuse_case <mutation function, called with the fixture dir> <text the output must hold>
