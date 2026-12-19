@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Tasks 1-10 of the plan are built, reviewed and committed. Task 11 (host Docker builds) was run by the engineer and is recorded in the outcome. Nothing is open.
+Round 2 (the send-back from qc.md round 1) is done: F1, F2, F5 and F6 are fixed and committed. Nothing is open.
 
 ## Questions
 
@@ -36,6 +36,25 @@ None.
 - Five builds, each with one wrong `--build-arg`, failed with exit code 1 at the RUN holding that pin: `DOTNET_SHA512_AMD64` (128 zeros), `NODESOURCE_APT_FINGERPRINTS` (40 zeros), `DOCKER_APT_FINGERPRINTS` (40 zeros), `KUBECTL_SHA256_AMD64` (64 zeros), `PLAYWRIGHT_VERSION=0.0.1`. The engineer's pasted output was cut by `tail -15`, so the lines naming each cause were not seen; the failing step and exit code were.
 - Not built: arm64 (its pins are not exercised by any build).
 
+### Round 2 — 2026-12-19
+
+(send-back from qc.md round 1)
+
+`sync-main.sh` printed `the branch already contains origin/main`; `overlap.sh 392` printed nothing (Q1 of `qc.md`, #495 beside #392 on `docs/release-checklist.md`, was answered *proceed and coordinate*). Each finding was checked against the code first.
+
+- **F1 (blocking), fixed.** `changelog.d/392.md` no longer says every download is pinned and checked or that `check` refuses an unpinned `npx`. It says the .NET SDK and kubectl are checksummed, the two apt keys fingerprinted and Playwright pinned by version; that Playwright's Chromium archive and the packages `npx` fetches are not checked; and that apt packages are signature-checked, not version-pinned.
+- **F2, fixed.** `docs/container-templates.md` names the apt packages as signature-checked, not version-pinned, beside the Chromium and `npx` exceptions.
+- **F5, fixed.** The dead `else` branch in `tests/pins.test.sh` `refresh_moves_the_example_version_and_checksum_pins` is gone; the case asserts all nine example pins move.
+- **F6, fixed.** The `tools/pins.sh` header's opening sentence now also names the example's nine pins (comment only).
+- **F3, F4, F7: not touched.** They are `/codeo:plan`'s (the plan chose a text lint and left `tests/image-verify.test.sh` out of its footprint), non-blocking, and `qc.md` leaves them to the engineer. F3 would change `check`'s `npx` rule; F4 is the `check` limitation the header already documents.
+
+**Deviation:** the four edits were made directly in this session, not through `superpowers:subagent-driven-development` task dispatch and review: each is a one-line wording or comment change, with no plan task to dispatch. `qc` grades them.
+
+**Documentation pages changed:** `docs/container-templates.md`, `changelog.d/392.md`.
+
+**Build result:** the `shell` suite's build is `true`: exit 0. `shellcheck tools/pins.sh tests/pins.test.sh` clean, `bash tools/pins.sh check` exit 0, and `bash tests/run.sh pins links env-docs containers example devcontainer` printed `all cases passed`.
+
 ## Log
 
 - 2026-12-19 — implemented tasks 1-10 · cost: codeo 1.4.0 · 141m · sonnet-5-5 1.4M in + 39.5M cached / 188k out · time: model 124m08s · tools 10m28s · network 0m03s · engineer 6m32s · idle 0m00s · wall 141m11s · on linux-x86_64
+- 2026-12-19 — round 2: qc round 1 findings F1, F2, F5, F6 fixed · cost: codeo 1.4.0 · 3m · sonnet-5-5 24k in + 1.9M cached / 5k out · time: model 0m36s · tools 2m32s · network 0m01s · engineer 0m00s · idle 0m00s · wall 3m09s · on linux-x86_64
