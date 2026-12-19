@@ -1,0 +1,20 @@
+item: hooks
+agy-version: 1.6.1
+claude-version: 2.1.353 (Claude Code)
+date: 2026-12-19T16:34:36Z
+status: recorded
+events-offered: recorded — agy lists: SessionStart, PreInvocation, PostInvocation, Stop, PreToolUse, PostToolUse; fired in one --print read run (event=count): PostInvocation=3,PostToolUse=2,PreInvocation=3,PreToolUse=2,SessionStart=1,Stop=1; lifecycle entries are flat {type,command}, tool entries {matcher,hooks:[..]}
+stdin-pretooluse: recorded — all camelCase: yes; wrapper form fired 2, named form fired 2 (PreToolUse, read prompt); matcher-nested lifecycle entries fired: nothing; sample spike-hooks-stdin-pretooluse.json
+stdin-posttooluse: recorded — keys: artifactDirectoryPath,conversationId,cwd,error,hookEventName,lastUserInput,modelName,result,rootConversationId,stepIdx,toolCall,transcriptPath,workspacePaths; sample spike-hooks-stdin-posttooluse.json
+stdin-stop: recorded — keys: artifactDirectoryPath,continuationActive,conversationId,cwd,error,executionNum,fullyIdle,hookEventName,lastUserInput,modelName,rootConversationId,terminationReason,transcriptPath,workspacePaths; sample spike-hooks-stdin-stop.json
+stdin-sessionstart: recorded — keys: artifactDirectoryPath,conversationId,cwd,hookEventName,lastUserInput,modelName,rootConversationId,transcriptPath,workspacePaths; sample spike-hooks-stdin-sessionstart.json
+stdin-preinvocation: recorded — keys: artifactDirectoryPath,conversationId,cwd,hookEventName,initialNumSteps,invocationNum,lastUserInput,modelName,rootConversationId,transcriptPath,workspacePaths; sample spike-hooks-stdin-preinvocation.json
+output-deny: recorded — decision deny: hook ran for [write_file]; b.txt created: no; agy said: The `write_file` call to create `<root>/b.txt` was blocked by a pre-tool hook with the error: > | decision block: hook ran for [write_file]; b.txt created: yes; agy said: Created [b.txt](file://<root>/b.txt) containing `hi`. 
+output-allow: recorded — decision allow: hook ran for [write_file]; b.txt created: yes; agy said: Created [b.txt](file://<root>/b.txt) containing `hi`. 
+failing-hook: recorded — agy 1.6.1 re-check of boundary-hook-result.txt (1.5.28: fails open): exit 1, no output: hook ran for [write_file]; b.txt created: yes; agy said: Created [b.txt](file://<root>/b.txt) containing `hi`. 
+invalid-hook: recorded — agy 1.6.1 re-check of boundary-hook-result.txt (1.5.28: fails open): stdout not JSON, exit 0: hook ran for [write_file]; b.txt created: yes; agy said: Created [b.txt](file://<root>/b.txt) containing `hi`. 
+tool-names-edit: recorded — the model called: edit_file,read_file (prompt: Use your file edit tool to replace the word hello ...); names seen in all runs: edit_file,invoke_subagent,read_file,run_command,send_message,write_file; edit_file seen: yes; invoke_subagent seen: yes
+tool-names-write: recorded — the model called: write_file (prompt: Use your write_file tool to create the file b.txt ...); names seen in all runs: edit_file,invoke_subagent,read_file,run_command,send_message,write_file; edit_file seen: yes; invoke_subagent seen: yes
+tool-names-shell: recorded — the model called: run_command (prompt: Use your run_command tool to run the shell command...); names seen in all runs: edit_file,invoke_subagent,read_file,run_command,send_message,write_file; edit_file seen: yes; invoke_subagent seen: yes
+tool-names-subagent: recorded — the model called: invoke_subagent,read_file,send_message (prompt: Use a subagent (your delegation tool) to read a.tx...); names seen in all runs: edit_file,invoke_subagent,read_file,run_command,send_message,write_file; edit_file seen: yes; invoke_subagent seen: yes
+cleanup: workspace hooks.json, 12 hook scripts and their logs removed with the work directory; new brain and conversation entries removed at exit

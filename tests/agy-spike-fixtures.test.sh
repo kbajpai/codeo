@@ -132,6 +132,32 @@ check "spike-plugins-result.txt has the item-1 shape" result_shape "$fx/spike-pl
   install-noninteractive installed-metadata claude-dual-discovery cleanup
 
 
+check "spike-hooks-result.txt has the item-2 shape" result_shape "$fx/spike-hooks-result.txt" hooks \
+  events-offered stdin-pretooluse stdin-posttooluse stdin-stop stdin-sessionstart stdin-preinvocation \
+  output-deny output-allow failing-hook invalid-hook tool-names-edit tool-names-write tool-names-shell \
+  tool-names-subagent cleanup
+hook_samples_ok() {
+  local f n=0
+  for f in "$fx"/spike-hooks-stdin-*.json; do
+    [ -f "$f" ] || continue
+    n=$((n + 1))
+    jq -e . "$f" >/dev/null || return 1
+    ! grep -Eq '/home/|/tmp/|/Users/' "$f" || return 1
+    [ "$(wc -c <"$f")" -le 4096 ] || return 1
+  done
+  [ "$n" -ge 1 ]
+}
+check "spike-hooks-stdin-*.json are valid JSON, at most 4 KB, with no /home/ or /tmp/" hook_samples_ok
+check "at least one stdin-* key of the hooks result is recorded" bash -c 'grep -Eq "^stdin-[a-z]+: recorded — " "$1"' _ "$fx/spike-hooks-result.txt"
+hook_script_logs() {
+  local d="$tmp/hk" out
+  mkdir -p "$d"
+  out=$(bash -c '. "$1"; mk_hook_script "$2/h.sh" "$2/log" "{\"decision\":\"allow\"}"; printf "%s" "{\"hookEventName\":\"PreToolUse\",\"cwd\":\"x\"}" | "$2/h.sh" PreToolUse' _ "$script" "$d")
+  [ "$out" = '{"decision":"allow"}' ] || return 1
+  [ "$(jq -r '.event + .registered + .stdin.cwd' "$d/log")" = "PreToolUsePreToolUsex" ]
+}
+check "mk_hook_script logs the stdin as one JSON line and prints the given answer" hook_script_logs
+
 # result_shape must reject a value that is neither recorded nor not-recorded
 shape_rejects_garbage() {
   local f="$tmp/garbage-result.txt"
