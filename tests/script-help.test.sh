@@ -39,7 +39,7 @@ tool_help_ok() { # invocations, besides --help and -h, that print the help and e
         .devcontainer/codeo-track.sh) printf '%s\n' 'add 5 --help' 'mark -h' 'confirm 5 --yes --help' ;;
         .devcontainer/codeo-pool.sh) printf '%s\n' 'add b --help' 'hosts -h' 'remove --help' ;;
         install.sh) printf '%s\n' 'x --help' '--version v1.0.0 -h' '--frob -h' '-h x' ;;
-        scripts/meta.sh) printf '%s\n' 'x --help' '--frob -h' 'a b -h' ;;
+        scripts/meta.sh) printf '%s\n' 'x --help' '--frob -h' 'a b -h' '--verbose -h' '--full --help' ;;
     esac
 }
 tool_help_bad() { # invocations with --help that are still usage errors
@@ -72,7 +72,7 @@ tool_dashdash_bad() { # invocations with an option-like argument after -- (usage
         .devcontainer/codeo-track.sh) printf '%s\n' 'confirm 5 -- --yes' ;;
         .devcontainer/codeo-pool.sh) printf '%s\n' 'remove -- --x' ;;
         install.sh) printf '%s\n' '-- --version' '--scope user -- --x' ;;
-        scripts/meta.sh) printf '%s\n' '-- --x' 'a -- -b' ;;
+        scripts/meta.sh) printf '%s\n' '-- --x' 'a -- -b' '-- --verbose' '-- --full' ;;
     esac
 }
 tool_variables() { # the CODEO_* names the tool documents
@@ -83,7 +83,7 @@ tool_variables() { # the CODEO_* names the tool documents
         .devcontainer/codeo-track.sh) printf '%s\n' CODEO_REPO_URL CODEO_TRACK_HOST CODEO_TRACK_NOW CODEO_TRACK_TTY ;;
         .devcontainer/codeo-pool.sh) printf '%s\n' CODEO_SERVE_HOME CODEO_HOME CODEO_OWNER ;;
         install.sh) printf '%s\n' CLAUDE_CONFIG_DIR CODEO_HOME ;;
-        scripts/meta.sh) printf '%s\n' CODEO_HOST_RECORD CODEO_SANDBOX_MARK CODEO_DOCKERENV CODEO_CONTAINERENV CODEO_NOW CODEO_CGROUP CODEO_HOST ;;
+        scripts/meta.sh) printf '%s\n' CODEO_HOST_RECORD CODEO_SANDBOX_MARK CODEO_DOCKERENV CODEO_CONTAINERENV CODEO_NOW CODEO_CGROUP CODEO_OS_RELEASE CODEO_HOST CODEO_SERVE_HOME CODEO_HOME ;;
     esac
 }
 
