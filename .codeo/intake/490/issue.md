@@ -1,4 +1,4 @@
-# Issue — issue
+# Issue #490 — issue
 
 | | |
 |---|---|
@@ -18,7 +18,7 @@ Proposed: title "Close the documentation wording leftovers from #487 (F1-F9 and 
 
 ## Outcome
 
-_Pending — draft awaiting approval._
+Filed as #490 (https://github.com/kbajpai/codeo/issues/490), approved by the engineer at the review gate.
 
 ## Log
 
@@ -84,3 +84,4 @@ Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/code
 
 - Surfaced in `.codeo/done/487/qc.md` (rounds 1-2, F1-F9) and `implement.md` Notes; #487 merged as #488.
 - Found by `/codeo:triage`, run `2026-12-19.kbajpai.2`, Q1.
+- 2026-12-19 — filed #490
