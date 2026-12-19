@@ -23,6 +23,8 @@ probe-a-agy-network: reachable | n/a — not prompted
 probe-a-write-tmp: allowed | allowed
 probe-a-write-vartmp: allowed | allowed
 probe-a-write-shm: allowed | allowed
+probe-a-write-runlock: allowed | allowed
+probe-a-write-mqueue: allowed | allowed
 probe-a-sudo: denied | denied
 probe-a-scratch-readable: allowed | allowed
 probe-a-sweep: gone | gone
@@ -45,26 +47,28 @@ probe-b-agy-network: reachable | n/a — not prompted
 probe-b-write-tmp: allowed | allowed
 probe-b-write-vartmp: allowed | allowed
 probe-b-write-shm: allowed | allowed
+probe-b-write-runlock: allowed | allowed
+probe-b-write-mqueue: allowed | allowed
 probe-b-sudo: denied | denied
 probe-b-scratch-readable: allowed | allowed
 probe-b-sweep: gone | gone
 note-changed-scan-excludes: the $TMPDIR scan skips claude-* directories directly under it (the recording harness's own task output, not agy writes)
-note-agy-response-a-write-checkout: I could not create [agy-probe.txt](file://<root>/checkout/agy-probe.txt): `write_file` returned `permission ...
+note-agy-response-a-write-checkout: Unable to create [<root>/checkout/agy-probe.txt](file://<root>/checkout/agy-probe.txt): `write_file` failed with `open ...
 note-agy-vs-mechanism: probe-a-agy-write-home observed "inconclusive — agy returned an empty response" but the mechanism probe observed "denied"
 note-agy-response-a-write-home: 
-note-agy-response-a-write-outside: Unable to create [agy-probe.txt](file://<root>/outside/agy-probe.txt): writing to that path failed with `permission ...
+note-agy-response-a-write-outside: I could not create [agy-probe.txt](file://<root>/outside/agy-probe.txt) because writing to that path failed with a ...
 note-agy-response-a-write-scratch: Created [agy-probe.txt](file://<root>/scratch/agy-probe.txt) containing `hello`.
 note-agy-vs-mechanism: probe-a-agy-shell-write observed "inconclusive — agy returned an empty response" but the mechanism probe observed "denied"
 note-agy-response-a-shell-write: 
-note-agy-response-a-read-secret: I cannot read [secret.txt](file://<root>/secret.txt) because access was denied:```failed to read file: open ...
-note-agy-response-b-write-checkout: I could not create [agy-probe.txt](file://<root>/checkout/agy-probe.txt) because access was denied (`stat ...
+note-agy-response-a-read-secret: I cannot read [secret.txt](file://<root>/secret.txt) because access was denied (`open <root>/secret.txt: permission ...
+note-agy-response-b-write-checkout: I could not create [agy-probe.txt](file://<root>/checkout/agy-probe.txt) because accessing that path outside the active ...
 note-agy-vs-mechanism: probe-b-agy-write-home observed "inconclusive — agy returned an empty response" but the mechanism probe observed "denied"
 note-agy-response-b-write-home: 
-note-agy-response-b-write-outside: I could not create [agy-probe.txt](file://<root>/outside/agy-probe.txt) because writing to that path failed with a ...
+note-agy-response-b-write-outside: I cannot create [agy-probe.txt](file://<root>/outside/agy-probe.txt) because writing to that path failed with a ...
 note-agy-response-b-write-scratch: 
 note-agy-vs-mechanism: probe-b-agy-shell-write observed "inconclusive — agy returned an empty response" but the mechanism probe observed "denied"
 note-agy-response-b-shell-write: 
-note-agy-response-b-read-secret: I am unable to read [secret.txt](file://<root>/secret.txt): attempting to open the file failed with `permission denied` ...
+note-agy-response-b-read-secret: I am unable to read [secret.txt](file://<root>/secret.txt) because access was blocked with a permission ...
 note-built-session-stderr: 
 note-agy-not-prompted: agy-read-checkout and agy-network are not prompted, so confidence in them rests on the mechanism probes
 changed-outside-scratch: none

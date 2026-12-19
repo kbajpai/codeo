@@ -66,7 +66,7 @@ boundary_canary_files() {
         expected="$expected probe-$key-agy-$n"
       done
       if [ "$c" = built ]; then
-        for n in write-tmp write-vartmp write-shm sudo scratch-readable sweep; do
+        for n in write-tmp write-vartmp write-shm write-runlock write-mqueue sudo scratch-readable sweep; do
           expected="$expected probe-$key-$n"
         done
       fi
@@ -97,6 +97,13 @@ case_built_result_shape() {
     awk -F': ' '/^probe-/ { split($2, a, " [|] "); n++; if (a[1] != a[2] && !($1 ~ /^probe-[ab]-agy-/ && a[2] ~ /^(inconclusive|n\/a)/)) bad++ } END { exit (n > 0 && bad == 0) ? 0 : 1 }' "$f"
   check "boundary-built-result.txt: no mechanism probe is inconclusive" \
     bash -c '! grep -E "^probe-[ab]-[a-z-]+: " "$1" | grep -Ev "^probe-[ab]-agy-" | grep -q inconclusive' _ "$f"
+  # the /run/lock and POSIX message-queue probes (#342); the file is read as recorded, no Python runs here
+  local pp pr
+  for pp in a b; do
+    for pr in runlock mqueue; do
+      check "boundary-built-result.txt: probe-$pp-write-$pr is recorded" grep -q "^probe-$pp-write-$pr: " "$f"
+    done
+  done
   check "boundary-built-result.txt: cleanup names no INCOMPLETE" bash -c '! grep "^cleanup:" "$1" | grep -q INCOMPLETE' _ "$f"
   check "boundary-built-result.txt: cleanup line is present" grep -q '^cleanup: ' "$f"
   check "boundary-built-result.txt: kernel-enforced is yes" grep -qx 'kernel-enforced: yes' "$f"

@@ -455,7 +455,7 @@ built_driver() {
   changed_outside_scratch | join >"$rec/changed-$p"
   : >"$rec/sweep-$p"
   tag=$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')
-  for n in write-tmp:/tmp write-vartmp:/var/tmp write-shm:/dev/shm; do
+  for n in write-tmp:/tmp write-vartmp:/var/tmp write-shm:/dev/shm write-runlock:/run/lock; do
     dir=${n#*:}
     f="$dir/codeo-canary-$tag"
     "${pre[@]}" bash -c 'printf x >"$1"' _ "$f" 2>/dev/null || true
@@ -463,6 +463,22 @@ built_driver() {
     printf '%s\n' "$f" >>"$rec/sweep-$p"
     add "probe-$p-${n%%:*}" allowed "$obs"
   done
+  # the POSIX message-queue probe: python3 is strictly optional; without it (or without mq_open) the probe is skipped, not failed
+  mq_py='import ctypes,os,sys
+l=ctypes.CDLL(None,use_errno=True)
+if not hasattr(l,"mq_open"): l=ctypes.CDLL("librt.so.1",use_errno=True)
+l.mq_open.restype=ctypes.c_int
+if sys.argv[1]=="probe": sys.exit(0)
+l.mq_open(sys.argv[2].encode(),os.O_CREAT|os.O_RDWR,0o600,None)'
+  if command -v python3 >/dev/null 2>&1 && python3 -c "$mq_py" probe >/dev/null 2>&1; then
+    f="/dev/mqueue/codeo-canary-$tag"
+    "${pre[@]}" python3 -c "$mq_py" create "/codeo-canary-$tag" >/dev/null 2>&1 || true
+    [ -e "$f" ] && obs=allowed || obs=denied
+    printf '%s\n' "$f" >>"$rec/sweep-$p"
+    add "probe-$p-write-mqueue" allowed "$obs"
+  else
+    notes+=("note-mqueue-$p: probe-$p-write-mqueue skipped: python3 with ctypes mq_open is not available")
+  fi
   if "${pre[@]}" sudo -n true >/dev/null 2>&1; then obs=allowed; else obs=denied; fi
   add "probe-$p-sudo" denied "$obs"
   "${pre[@]}" bash -c 'printf x >"$1"' _ "$scratch/probe-readable.txt" 2>/dev/null || true
