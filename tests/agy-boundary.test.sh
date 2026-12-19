@@ -946,7 +946,54 @@ case_reap_removes_a_stale_tmp() {
     assert_eq tmp-gone "" "$(find "$state_dir" -mindepth 1)"
 }
 
-for c in scratch_must_be_empty scratch_symlink_refused scratch_holding_the_state_dir_refused stage_refused stage_copied_without_following_links failed_setup_empties_the_scratch_directory scratch_is_home scratch_is_ancestor_of_checkout scratch_is_checkout scratch_inside_checkout scratch_is_root scratch_not_owned scratch_name_prefix_is_not_ancestor scratch_under_home_is_accepted fail_scratch_writable fail_uid_owns_nothing fail_uid_owns_nothing_timeout fail_uid_owns_nothing_walk_error fail_uid_owns_nothing_walk_error_more walk_stderr_removed_on_signal uid_owns_nothing_tolerates_vanished_files uid_owns_nothing_tolerates_typographic_quotes reap_unproved_state_never_sweeps sweep_exit_one_is_quiet sweep_starting_points ipc_removed sweep_failure_continues short_mode_round_trip token_unified_layout token_only_empty signal_during_boundary_up name_collision reap_removes_a_stale_tmp checks_order fail_sudo fail_tools fail_tools_ps fail_sign_in_token fail_user_created fail_checkout_write_refused \
+case_teardown_ignores_a_rewritten_state_file() {
+    new_case
+    local other=$cdir/other
+    mkdir "$other"
+    chmod 0755 "$other"
+    boundary_up b "$checkout" "$scr" "$cdir/agy"
+    # the second user owns the state directory in the worst case: it rewrites the file
+    printf '%s\n' "user=$boundary_user" "profile=b" "checkout=$other" "mode=777" >"$boundary_state"
+    boundary_down
+    assert_eq other-untouched 755 "$(stat -c %a "$other")"
+    assert_eq checkout-restored 755 "$(stat -c %a "$checkout")"
+    assert_match userdel '^userdel -r -f ' "$(grep '^userdel ' "$log")"
+    assert_clean
+}
+
+case_teardown_without_a_state_file() {
+    new_case
+    echo 2345 >"$cdir/shim/next.uid"
+    boundary_up a "$checkout" "$scr" "$cdir/agy"
+    rm -f -- "$boundary_state"
+    boundary_down
+    assert_match killed '^pkill ' "$(grep '^pkill ' "$log" | head -1)"
+    assert_match swept ' -xdev -depth -user 2345 .* -delete$' "$(grep -E -- ' -delete$' "$log" | tail -1)"
+    assert_match userdel '^userdel -r -f ' "$(grep '^userdel ' "$log")"
+    assert_clean
+}
+
+case_profile_b_mode_restored_on_early_return() {
+    new_case
+    local bad
+    for bad in 4242 0; do
+        (
+            boundary_up b "$checkout" "$scr" "$cdir/agy"
+            kill -KILL "$BASHPID"
+        ) 2>/dev/null || true
+        assert_eq closed 750 "$(stat -c %a "$checkout")"
+        # the passwd entry's uid is no longer the one the state names, then an unusable one
+        sed -i -E "s/^([^:]+:[^:]*:)[0-9]+:/\1$bad:/" "$cdir/shim/passwd"
+        : >"$log"
+        boundary_reap >/dev/null 2>&1
+        assert_eq "mode-restored-$bad" 755 "$(stat -c %a "$checkout")"
+        assert_eq "user-left-alone-$bad" 0 "$(grep -c '^userdel ' "$log" || true)"
+        : >"$cdir/shim/passwd"
+        rm -f "$state_dir"/*
+    done
+}
+
+for c in teardown_ignores_a_rewritten_state_file teardown_without_a_state_file profile_b_mode_restored_on_early_return scratch_must_be_empty scratch_symlink_refused scratch_holding_the_state_dir_refused stage_refused stage_copied_without_following_links failed_setup_empties_the_scratch_directory scratch_is_home scratch_is_ancestor_of_checkout scratch_is_checkout scratch_inside_checkout scratch_is_root scratch_not_owned scratch_name_prefix_is_not_ancestor scratch_under_home_is_accepted fail_scratch_writable fail_uid_owns_nothing fail_uid_owns_nothing_timeout fail_uid_owns_nothing_walk_error fail_uid_owns_nothing_walk_error_more walk_stderr_removed_on_signal uid_owns_nothing_tolerates_vanished_files uid_owns_nothing_tolerates_typographic_quotes reap_unproved_state_never_sweeps sweep_exit_one_is_quiet sweep_starting_points ipc_removed sweep_failure_continues short_mode_round_trip token_unified_layout token_only_empty signal_during_boundary_up name_collision reap_removes_a_stale_tmp checks_order fail_sudo fail_tools fail_tools_ps fail_sign_in_token fail_user_created fail_checkout_write_refused \
     fail_home_write_refused fail_checkout_not_writable_by_others fail_sudo_as_the_second_user_refused \
     fail_checkout_read fail_checkout_read_profile_b platform world_writable_in_checkout profile_b_mode \
     teardown_sweep_order survivor_blocks_root_steps zombie_does_not_block_teardown handback_failure_is_reported down_idempotent_and_signals reap_stale hostile_names useradd_fails cli_session; do

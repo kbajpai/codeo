@@ -168,6 +168,9 @@ _b_as_user() {
     (cd / && "${boundary_prefix[@]}" "$@")
 }
 
+# What boundary_up holds for boundary_down, in this process only (set as the set-up goes).
+_b_m_user= _b_m_uid= _b_m_home= _b_m_checkout= _b_m_mode= _b_m_profile= _b_m_scratch= _b_m_proved=0
+
 # _b_read_state <file>: sets _b_user _b_uid _b_home _b_checkout _b_mode _b_profile _b_scratch. Pure
 # data: a line is split at its first "=" and nothing is evaluated. Returns 1 unless user= is a
 # throwaway name.
@@ -197,29 +200,37 @@ _b_home_ok() {
     [[ $1 == /*/"$2" && $1 != */../* && $1 != *$'\n'* ]]
 }
 
-# _b_teardown <user> <uid> <home> <checkout> <mode> <profile> <scratch> <statefile>
-# Every argument but the user may be empty. Returns 1, keeping the state file, when the user could not
-# be removed (the next reap retries). Always called as `_b_teardown ... || true`, so no step stops the
+# _b_teardown <user> <uid> <home> <checkout> <mode> <profile> <scratch> <statefile> [<proved 0|1>]
+# Every argument but the user may be empty. A <proved> of 0 or 1 is used as given (boundary_down passes
+# what boundary_up held in memory); without it the state file is read (a reap, in a later process).
+# Returns 1, keeping the state file, when the user could not be removed (the next reap retries). Always called as `_b_teardown ... || true`, so no step stops the
 # rest.
 _b_teardown() {
     local user=$1 uid=$2 home=$3 checkout=$4 mode=$5 profile=$6 scratch=$7 file=$8
-    local entry cur_uid cur_home n=0 rc alive=0 stats proved=0
-    # only a state whose set-up check proved that the uid owned nothing before the run is swept by uid
-    if [[ -n $file && -f $file ]] && grep -qx 'proved=1' -- "$file" 2>/dev/null; then proved=1; fi
+    local entry cur_uid cur_home n=0 rc alive=0 stats proved=0 skip=0
+    # only a run whose set-up check proved that the uid owned nothing before the run is swept by uid
+    if [[ ${9:-} == [01] ]]; then
+        proved=$9
+    elif [[ -n $file && -f $file ]] && grep -qx 'proved=1' -- "$file" 2>/dev/null; then
+        proved=1
+    fi
     entry=$(getent passwd "$user" 2>/dev/null) || entry=''
     if [[ -n $entry ]]; then
         cur_uid=$(cut -d: -f3 <<<"$entry")
         cur_home=$(cut -d: -f6 <<<"$entry")
         if [[ -n $uid && $uid != "$cur_uid" ]]; then
             echo "codeo: agy boundary: $user has uid $cur_uid, its state says $uid; leaving it alone" >&2
-            return 1
+            skip=1
+        else
+            uid=$cur_uid
+            home=$cur_home
+            if [[ ! $uid =~ ^[0-9]+$ || $uid -lt 1 ]]; then
+                echo "codeo: agy boundary: $user has an unusable uid; leaving it alone" >&2
+                skip=1
+            fi
         fi
-        uid=$cur_uid
-        home=$cur_home
-        if [[ ! $uid =~ ^[0-9]+$ || $uid -lt 1 ]]; then
-            echo "codeo: agy boundary: $user has an unusable uid; leaving it alone" >&2
-            return 1
-        fi
+    fi
+    if [[ -n $entry && $skip -eq 0 ]]; then
         # 1. kill every process the user owns: one pass in the kernel (as the user, kill -1 signals every
         #    process it may), then pkill again while any match (it may fork while it dies), about 3 s at most
         sudo -n runuser -u "$user" -- kill -KILL -1 >/dev/null 2>&1 || true
@@ -247,10 +258,12 @@ _b_teardown() {
             fi
         fi
     fi
-    # 4. restore the checkout's mode (profile b closed its top directory); the invoking user owns it
+    # 4. restore the checkout's mode (profile b closed its top directory); the invoking user owns it.
+    #    Every path reaches this, the early returns for a foreign or unusable uid included.
     if [[ $profile == b && $checkout == /* && -d $checkout && $mode =~ ^[0-7]{1,4}$ ]]; then
         chmod "$mode" -- "$checkout" 2>/dev/null || true
     fi
+    [[ $skip -eq 0 ]] || return 1
     # a process of the user is still running: every remaining step would touch what it owns
     if [[ $alive -eq 1 ]]; then
         echo "codeo: agy boundary: processes of $user survive the kill; the next run retries" >&2
@@ -327,12 +340,12 @@ boundary_reap() {
 }
 
 boundary_down() {
-    local file=${boundary_state:-}
-    if [[ -n $file && -e $file ]]; then
-        if _b_read_state "$file"; then
-            _b_teardown "$_b_user" "$_b_uid" "$_b_home" "$_b_checkout" "$_b_mode" "$_b_profile" "$_b_scratch" "$file" || true
-        fi
+    # the values boundary_up holds in this process, never the state file: the second user may own the
+    # directory that holds it and could forge checkout= or mode=
+    if [[ -n ${boundary_state:-} && -n $_b_m_user ]]; then
+        _b_teardown "$_b_m_user" "$_b_m_uid" "$_b_m_home" "$_b_m_checkout" "$_b_m_mode" "$_b_m_profile" "$_b_m_scratch" "$boundary_state" "$_b_m_proved" || true
     fi
+    _b_m_user= _b_m_uid= _b_m_home= _b_m_checkout= _b_m_mode= _b_m_profile= _b_m_scratch= _b_m_proved=0
     exec 9>&-
     boundary_state= boundary_user= boundary_agy=
     boundary_prefix=()
@@ -358,7 +371,7 @@ _b_probe_write() {
 
 _b_up_run() {
     local profile=$1 checkout=$2 scratch=$3 agy_cmd=$4 stage=${5:-}
-    local os missing='' tool agy_path token tokens have_token suffix user entry uid home ww rc dir other state errf bad badline line
+    local os missing='' tool agy_path token tokens have_token suffix user entry uid home ww rc dir other state errf bad badline line mode
 
     if [[ $profile != a && $profile != b ]]; then
         boundary_failure="usage — the profile is a or b, not '$profile'"
@@ -480,7 +493,8 @@ _b_up_run() {
     done
     exec 9>"$dir/$user.tmp"
     flock -n 9 || { _b_fail "user created" "cannot lock the state file"; return 3; }
-    if ! printf '%s\n' "user=$user" "profile=$profile" "checkout=$checkout" "mode=$(stat -c %a -- "$checkout")" "scratch=$scratch" >&9 ||
+    mode=$(stat -c %a -- "$checkout")
+    if ! printf '%s\n' "user=$user" "profile=$profile" "checkout=$checkout" "mode=$mode" "scratch=$scratch" >&9 ||
         ! mv -- "$dir/$user.tmp" "$dir/$user.state"; then
         rm -f -- "$dir/$user.tmp"
         _b_fail "user created" "cannot write the state file in $dir"
@@ -488,6 +502,7 @@ _b_up_run() {
     fi
     boundary_state=$dir/$user.state
     boundary_user=$user
+    _b_m_user=$user _b_m_profile=$profile _b_m_checkout=$checkout _b_m_mode=$mode _b_m_scratch=$scratch
 
     rc=0
     entry=$(sudo -n useradd --create-home --user-group --shell /bin/bash --comment "$_b_comment uid=$(id -u)" "$user" 2>&1) || rc=$?
@@ -500,6 +515,7 @@ _b_up_run() {
         return 3
     fi
     printf '%s\n' "uid=$uid" "home=$home" >>"$boundary_state"
+    _b_m_uid=$uid _b_m_home=$home
 
     sudo -n chmod 0700 -- "$home" || { _b_fail "user created" "cannot close the home directory"; return 3; }
     sudo -n install -d -o "$user" -m 0700 -- "$home/.gemini" "$home/.gemini/antigravity-cli" ||
@@ -561,6 +577,7 @@ _b_up_run() {
         return 3
     fi
     printf '%s\n' "proved=1" >>"$boundary_state"
+    _b_m_proved=1
     _b_probe_write "$checkout" "checkout write refused" "the checkout" || return 3
     other=${HOME:-}
     [[ -d $other ]] || { _b_fail "home write refused" "the invoking user's home is not a directory"; return 3; }
@@ -617,6 +634,7 @@ _b_up_run() {
 boundary_up() {
     local rc=0
     _b_copied=
+    _b_m_user= _b_m_uid= _b_m_home= _b_m_checkout= _b_m_mode= _b_m_profile= _b_m_scratch= _b_m_proved=0
     boundary_failure= boundary_state= boundary_user= boundary_agy=
     boundary_prefix=()
     _b_up_run "${1:-}" "${2:-}" "${3:-}" "${4:-agy}" "${5:-}" || rc=$?
