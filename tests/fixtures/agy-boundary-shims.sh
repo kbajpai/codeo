@@ -1,0 +1,177 @@
+#!/usr/bin/env bash
+# Fake commands for the boundary library's tests, so its whole lifecycle runs without a real user.
+# Source it and call `shims_install <dir>`; then put <dir>/bin first on PATH.
+#
+# <dir> holds the shims' world: passwd (the fake user database), home/ (the fake homes), calls.log
+# (one `<command> <args>` line per call), owned.list (what the fake chown handed to the user) and
+# flag.<name> files, each of which makes one shim misbehave:
+#   flag.platform        uname prints Darwin          flag.sudo             sudo -n <anything> fails
+#   flag.useradd         useradd fails                flag.userdel          userdel fails (the user stays)
+#   flag.sudo-as-user    sudo works for the user      flag.ls-readable      ls succeeds for the user anywhere
+#
+# The fake runuser runs the command as the caller, but marks the environment with SHIM_AS_USER=<name>
+# (it also puts the shim directory back on the PATH `env -i` replaced), and the fake touch and ls then
+# judge the user by the real mode bits: a write needs "other" write on the directory (or the directory
+# to be the user's home or something chown handed to it), a listing needs "other" read and execute.
+# So the library's real chmod calls are tested for real; only the user is a fiction.
+
+# shims_install <dir>: write the shims into <dir>/bin. SHIMS_OMIT lists commands to leave out.
+shims_install() {
+    local dir=$1
+    mkdir -p "$dir/bin" "$dir/home"
+    : >"$dir/passwd"
+    : >"$dir/calls.log"
+    : >"$dir/owned.list"
+    {
+        printf 'root=%q\n' "$dir"
+        cat <<'EOF'
+rp=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+log() { printf '%s\n' "$*" >>"$root/calls.log"; }
+flag() { [[ -e $root/flag.$1 ]]; }
+real() { local c=$1; shift; env "PATH=$rp" "$c" "$@"; }
+EOF
+    } >"$dir/bin/.common"
+
+    shim() {
+        local n=$1
+        case " ${SHIMS_OMIT:-} " in *" $n "*) return 0 ;; esac
+        { printf '#!/usr/bin/env bash\nsource "%s/bin/.common"\n' "$dir"; cat; } >"$dir/bin/$n"
+        chmod +x "$dir/bin/$n"
+    }
+
+    shim sudo <<'EOF'
+[[ ${1:-} == -n ]] && shift
+if [[ -n ${SHIM_AS_USER:-} ]]; then
+    log "sudo-as-user -n $*"
+    flag sudo-as-user || exit 1
+    exit 0
+fi
+flag sudo && exit 1
+if [[ ${1:-} == true ]]; then log "sudo -n true"; exit 0; fi
+exec "$@"
+EOF
+
+    shim uname <<'EOF'
+log "uname $*"
+if flag platform; then echo Darwin; exit 0; fi
+real uname "$@"
+EOF
+
+    shim useradd <<'EOF'
+log "useradd $*"
+flag useradd && { echo "useradd: cannot lock /etc/passwd; try again later." >&2; exit 1; }
+comment=
+args=("$@")
+for ((i = 0; i < ${#args[@]}; i++)); do
+    [[ ${args[i]} == --comment ]] && comment=${args[i + 1]}
+done
+name=${args[${#args[@]} - 1]}
+grep -q "^$name:" "$root/passwd" && { echo "useradd: user '$name' already exists" >&2; exit 9; }
+uid=$((2000 + $(wc -l <"$root/passwd")))
+mkdir -p "$root/home/$name"
+echo "$name:x:$uid:$uid:$comment:$root/home/$name:/bin/bash" >>"$root/passwd"
+EOF
+
+    shim userdel <<'EOF'
+log "userdel $*"
+flag userdel && exit 1
+name=${*: -1}
+rm_home=0
+for a in "$@"; do [[ $a == -r ]] && rm_home=1; done
+grep -v "^$name:" "$root/passwd" >"$root/passwd.new" || true
+mv "$root/passwd.new" "$root/passwd"
+[[ $rm_home -eq 1 ]] && rm -rf "$root/home/$name"
+exit 0
+EOF
+
+    shim getent <<'EOF'
+log "getent $*"
+[[ ${1:-} == passwd ]] || exit 2
+if [[ -n ${2:-} ]]; then grep "^$2:" "$root/passwd" || exit 2; else cat "$root/passwd"; fi
+EOF
+
+    shim pkill <<'EOF'
+log "pkill $*"
+exit 1
+EOF
+
+    shim chown <<'EOF'
+log "chown $*"
+args=()
+for a in "$@"; do [[ $a == -- ]] || args+=("$a"); done
+for ((i = 1; i < ${#args[@]}; i++)); do echo "${args[i]}" >>"$root/owned.list"; done
+EOF
+
+    shim install <<'EOF'
+log "install $*"
+args=()
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -o | -g) shift 2 ;;
+        *) args+=("$1"); shift ;;
+    esac
+done
+real install "${args[@]}"
+EOF
+
+    shim find <<'EOF'
+log "find $*"
+for a in "$@"; do
+    # the sweep and the hand-back name a uid: no file here belongs to one, so they do nothing
+    [[ $a == -user ]] && exit 0
+done
+real find "$@"
+EOF
+
+    shim runuser <<'EOF'
+log "runuser $*"
+[[ ${1:-} == -u ]] || exit 2
+user=$2
+shift 2
+[[ ${1:-} == -- ]] && shift
+if [[ ${1:-} == env && ${2:-} == -i ]]; then
+    shift 2
+    vars=()
+    while [[ ${1:-} == *=* ]]; do
+        case "$1" in
+            PATH=*) vars+=("PATH=$root/bin:${1#PATH=}") ;;
+            *) vars+=("$1") ;;
+        esac
+        shift
+    done
+    exec env -i "${vars[@]}" "SHIM_AS_USER=$user" "$@"
+fi
+SHIM_AS_USER=$user exec "$@"
+EOF
+
+    shim id <<'EOF'
+if [[ -n ${SHIM_AS_USER:-} && ${1:-} == -un ]]; then echo "$SHIM_AS_USER"; exit 0; fi
+real id "$@"
+EOF
+
+    shim touch <<'EOF'
+if [[ -z ${SHIM_AS_USER:-} ]]; then real touch "$@"; exit $?; fi
+args=()
+for a in "$@"; do [[ $a == -- ]] || args+=("$a"); done
+for f in "${args[@]}"; do
+    d=$(dirname -- "$f")
+    ok=0
+    [[ $(( 0$(stat -c %a -- "$d" 2>/dev/null || echo 0) & 2 )) -ne 0 ]] && ok=1
+    [[ $d == "$root/home/$SHIM_AS_USER" || $d == "$root/home/$SHIM_AS_USER"/* ]] && ok=1
+    while IFS= read -r o; do
+        [[ -n $o && ( $d == "$o" || $d == "$o"/* ) ]] && ok=1
+    done <"$root/owned.list"
+    if [[ $ok -eq 0 ]]; then echo "touch: cannot touch '$f': Permission denied" >&2; exit 1; fi
+    real touch -- "$f"
+done
+EOF
+
+    shim ls <<'EOF'
+if [[ -z ${SHIM_AS_USER:-} ]] || flag ls-readable; then real ls "$@"; exit $?; fi
+d=${*: -1}
+mode=$(stat -c %a -- "$d") || exit 2
+if [[ $(( 0$mode & 5 )) -ne 5 ]]; then echo "ls: cannot open directory '$d': Permission denied" >&2; exit 2; fi
+real ls "$@"
+EOF
+    unset -f shim
+}

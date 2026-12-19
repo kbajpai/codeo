@@ -1,0 +1,357 @@
+#!/usr/bin/env bash
+# A throwaway second OS user for one agy run. Source it; it defines functions only and does nothing
+# at source time. Linux only; it needs passwordless `sudo -n` and never prompts.
+#
+# The run's life, in order: boundary_up creates the user (codeo-agy-<8 hex>, no sudoers entry), copies
+# the sign-in token and the agy binary into the user's home, hands the scratch directory over, proves
+# with probes run as that user what it can and cannot touch, and (profile b) closes the checkout's top
+# directory to "other". boundary_down ends it on every ending the caller can handle. After SIGKILL,
+# which nothing can handle, the user, its home and the state file remain until the next boundary_up
+# or boundary_reap removes them.
+#
+# State: one file per run in $(boundary_state_dir), user=, uid=, home=, checkout=, mode= (the checkout's
+# original, octal), profile=, scratch=, one per line. It is read as data, line by line, never
+# sourced. The process that ran boundary_up holds an flock on it on fd 9 (never a PID check: the kernel
+# drops the lock on SIGKILL and a recycled PID cannot fool it). Start agy with `9>&-` so a surviving
+# child does not keep the lock.
+#
+# Functions:
+#   boundary_state_dir               print ${XDG_STATE_HOME:-$HOME/.local/state}/codeo/agy-boundary
+#   boundary_up <a|b> <checkout> <scratch> <agy-command>
+#                                    0: sets boundary_state, boundary_user, boundary_agy (the copied
+#                                    binary) and boundary_prefix (the words that run a command as the
+#                                    user); 3: sets boundary_failure="<check> — <detail>" and leaves
+#                                    nothing behind; 2: a usage error, boundary_failure says which.
+#                                    One boundary per process: fd 9 is the lock.
+#   boundary_down                    idempotent; safe when nothing is up; never fails the caller
+#   boundary_reap                    tears down every state whose lock is free and every passwd entry
+#                                    with the comment codeo-agy-boundary and no state; prints
+#                                    "reaped: <user>" for each; returns 0
+#   boundary_prefix_for <user> <home>  sets boundary_prefix for a user from a state file
+#
+# Check names, in order: platform, sudo, tools, sign-in token, profile b already active (b only),
+# user created, checkout write refused, home write refused, checkout not writable by others,
+# sudo as the second user refused, checkout read.
+#
+# Teardown order: kill the user's processes, sweep /tmp /var/tmp /dev/shm by uid, hand back what the
+# user owns in the scratch directory, restore the checkout mode, userdel -r -f, remove the home, remove
+# the state file last, so a crash in the middle leaves the state for the next reap. Concurrent runs on
+# one checkout are not supported.
+
+# The boundary_* and _b_* variables are this library's outputs, read by its callers.
+# shellcheck disable=SC2034
+
+_b_comment=codeo-agy-boundary
+_b_user_re='^codeo-agy-[0-9a-f]{8}$'
+
+boundary_state_dir() {
+    printf '%s\n' "${XDG_STATE_HOME:-$HOME/.local/state}/codeo/agy-boundary"
+}
+
+# _b_have <command>: on the PATH, or (the three that live in sbin) in /usr/sbin or /sbin, where an
+# unprivileged user's PATH often lacks them but sudo's does not.
+_b_have() {
+    command -v "$1" >/dev/null 2>&1 && return 0
+    case "$1" in
+        useradd | userdel | runuser) [[ -x /usr/sbin/$1 || -x /sbin/$1 ]] ;;
+        *) return 1 ;;
+    esac
+}
+
+# boundary_prefix_for <user> <home>
+boundary_prefix_for() {
+    boundary_prefix=(sudo -n runuser -u "$1" -- env -i "HOME=$2" "PATH=$2/.bin:/usr/local/bin:/usr/bin:/bin" LANG=C.UTF-8 TERM=dumb)
+}
+
+# _b_as_user <cmd> [args...]: run as the second user from /, so an unreachable cwd cannot fail a probe.
+_b_as_user() {
+    (cd / && "${boundary_prefix[@]}" "$@")
+}
+
+# _b_read_state <file>: sets _b_user _b_uid _b_home _b_checkout _b_mode _b_profile _b_scratch. Pure
+# data: a line is split at its first "=" and nothing is evaluated. Returns 1 unless user= is a
+# throwaway name.
+_b_read_state() {
+    local line key val
+    _b_user= _b_uid= _b_home= _b_checkout= _b_mode= _b_profile= _b_scratch=
+    while IFS= read -r line || [[ -n $line ]]; do
+        [[ $line == *=* ]] || continue
+        key=${line%%=*}
+        val=${line#*=}
+        case "$key" in
+            user) _b_user=$val ;;
+            uid) _b_uid=$val ;;
+            home) _b_home=$val ;;
+            checkout) _b_checkout=$val ;;
+            mode) _b_mode=$val ;;
+            profile) _b_profile=$val ;;
+            scratch) _b_scratch=$val ;;
+        esac
+    done <"$1"
+    [[ $_b_user =~ $_b_user_re ]]
+}
+
+# _b_home_ok <home> <user>: the shape of a home this library made, so a hostile state value can
+# never make rm -rf aim elsewhere.
+_b_home_ok() {
+    [[ $1 == /*/"$2" && $1 != */../* && $1 != *$'\n'* ]]
+}
+
+# _b_teardown <user> <uid> <home> <checkout> <mode> <profile> <scratch> <statefile>
+# Every argument but the user may be empty. Returns 1, keeping the state file, when the user could not
+# be removed (the next reap retries). Always called as `_b_teardown ... || true`, so no step stops the
+# rest.
+_b_teardown() {
+    local user=$1 uid=$2 home=$3 checkout=$4 mode=$5 profile=$6 scratch=$7 file=$8
+    local entry cur_uid cur_home n=0 rc
+    entry=$(getent passwd "$user" 2>/dev/null) || entry=''
+    if [[ -n $entry ]]; then
+        cur_uid=$(cut -d: -f3 <<<"$entry")
+        cur_home=$(cut -d: -f6 <<<"$entry")
+        if [[ -n $uid && $uid != "$cur_uid" ]]; then
+            echo "codeo: agy boundary: $user has uid $cur_uid, its state says $uid; leaving it alone" >&2
+            return 1
+        fi
+        uid=$cur_uid
+        home=$cur_home
+        if [[ ! $uid =~ ^[0-9]+$ || $uid -lt 1 ]]; then
+            echo "codeo: agy boundary: $user has an unusable uid; leaving it alone" >&2
+            return 1
+        fi
+        # 1. kill every process the user owns (it may fork while it dies, so repeat while any match)
+        while sudo -n pkill -KILL -u "$uid" 2>/dev/null && ((n++ < 30)); do sleep 0.1; done
+        # 2. sweep the world-writable directories by uid, so no file is left under a dead numeric owner
+        sudo -n find /tmp /var/tmp /dev/shm -xdev -user "$uid" -delete 2>/dev/null || true
+        # 3. hand back what the user owns in the scratch directory; find never follows a link and
+        #    chown -h acts on the link itself
+        if [[ $scratch == /* && -d $scratch ]]; then
+            sudo -n find "$scratch" -user "$uid" -exec chown -h "$(id -u):$(id -g)" {} + 2>/dev/null || true
+        fi
+    fi
+    # 4. restore the checkout's mode (profile b closed its top directory); the invoking user owns it
+    if [[ $profile == b && $checkout == /* && -d $checkout && $mode =~ ^[0-7]{3,4}$ ]]; then
+        chmod "$mode" -- "$checkout" 2>/dev/null || true
+    fi
+    # 5. the user, then its home, then the state
+    if [[ -n $entry ]]; then
+        rc=0
+        sudo -n userdel -r -f "$user" >/dev/null 2>&1 || rc=$?
+        if [[ $rc -ne 0 ]] && getent passwd "$user" >/dev/null 2>&1; then
+            echo "codeo: agy boundary: could not remove $user; the next run retries" >&2
+            return 1
+        fi
+    fi
+    if _b_home_ok "$home" "$user" && [[ -e $home || -L $home ]]; then
+        sudo -n rm -rf -- "$home" 2>/dev/null || true
+    fi
+    if [[ -n $file ]]; then
+        rm -f -- "$file"
+    fi
+    return 0
+}
+
+# _b_reap_one <state>: with fd 8 open on it. A held lock means a live run: leave it alone.
+_b_reap_one() {
+    local state=$1
+    flock -n 8 || return 0
+    if _b_read_state "$state"; then
+        if _b_teardown "$_b_user" "$_b_uid" "$_b_home" "$_b_checkout" "$_b_mode" "$_b_profile" "$_b_scratch" "$state"; then
+            echo "reaped: $_b_user"
+        fi
+    else
+        echo "codeo: agy boundary: ignoring the state file $state (no throwaway user in it)" >&2
+    fi
+    return 0
+}
+
+boundary_reap() {
+    local dir state name uid comment home
+    dir=$(boundary_state_dir)
+    if [[ -d $dir ]]; then
+        for state in "$dir"/*.state; do
+            [[ -f $state ]] || continue
+            # shellcheck disable=SC2094 # fd 8 only holds the lock; the function reads the file by name
+            _b_reap_one "$state" 8<"$state" || true
+        done
+    fi
+    # a passwd entry of ours that no state file names (a crash before the state, or a lost state)
+    while IFS=: read -r name _ uid _ comment home _; do
+        [[ $comment == "$_b_comment" && $name =~ $_b_user_re ]] || continue
+        [[ -e $dir/$name.state || -e $dir/$name.tmp ]] && continue
+        if _b_teardown "$name" "$uid" "$home" '' '' '' '' ''; then
+            echo "reaped: $name"
+        fi
+    done < <(getent passwd 2>/dev/null || true)
+    return 0
+}
+
+boundary_down() {
+    local file=${boundary_state:-}
+    if [[ -n $file && -e $file ]]; then
+        if _b_read_state "$file"; then
+            _b_teardown "$_b_user" "$_b_uid" "$_b_home" "$_b_checkout" "$_b_mode" "$_b_profile" "$_b_scratch" "$file" || true
+        fi
+    fi
+    exec 9>&-
+    boundary_state= boundary_user= boundary_agy=
+    boundary_prefix=()
+    return 0
+}
+
+# _b_fail <check> <detail>: set boundary_failure and return 3.
+_b_fail() {
+    boundary_failure="$1 — $2"
+    return 3
+}
+
+# _b_probe_write <dir> <check> <what>: the second user must be refused a write in <dir>.
+_b_probe_write() {
+    local probe=$1/.codeo-boundary-probe-$$-$RANDOM
+    if _b_as_user touch -- "$probe" 2>/dev/null; then
+        sudo -n rm -f -- "$probe" 2>/dev/null || true
+        _b_fail "$2" "the second user can write into $3 ($1)"
+        return 3
+    fi
+    return 0
+}
+
+_b_up_run() {
+    local profile=$1 checkout=$2 scratch=$3 agy_cmd=$4
+    local os missing='' tool agy_path token suffix user entry uid home ww rc dir other state
+
+    if [[ $profile != a && $profile != b ]]; then
+        boundary_failure="usage — the profile is a or b, not '$profile'"
+        return 2
+    fi
+    if [[ ! -d $checkout || ! -d $scratch ]]; then
+        boundary_failure="usage — the checkout and the scratch directory must exist"
+        return 2
+    fi
+    checkout=$(cd -- "$checkout" && pwd -P)
+    scratch=$(cd -- "$scratch" && pwd -P)
+    if [[ $checkout == *$'\n'* || $scratch == *$'\n'* ]]; then
+        boundary_failure="usage — a path with a newline cannot be recorded"
+        return 2
+    fi
+
+    # platform
+    os=$(uname -s)
+    [[ $os == Linux ]] || { _b_fail platform "$os is not supported; the boundary is Linux only"; return 3; }
+    # sudo
+    sudo -n true 2>/dev/null || { _b_fail sudo "passwordless sudo is not available"; return 3; }
+    # tools
+    for tool in useradd userdel runuser pkill flock find getent install timeout stat; do
+        _b_have "$tool" || missing="$missing $tool"
+    done
+    [[ -z $missing ]] || { _b_fail tools "missing:$missing"; return 3; }
+    agy_path=$(command -v "$agy_cmd" 2>/dev/null) || agy_path=''
+    [[ -n $agy_path && -f $agy_path && -x $agy_path ]] || { _b_fail tools "the agy command '$agy_cmd' was not found"; return 3; }
+
+    # what an earlier run that nobody could clean up left behind goes first
+    boundary_reap >&2 || true
+
+    # sign-in token
+    token=$HOME/.gemini/antigravity-cli/antigravity-oauth-token
+    [[ -f $token && -r $token ]] || { _b_fail "sign-in token" "no readable token at ~/.gemini/antigravity-cli/antigravity-oauth-token"; return 3; }
+
+    # profile b already active
+    dir=$(boundary_state_dir)
+    if [[ $profile == b && -d $dir ]]; then
+        for state in "$dir"/*.state; do
+            [[ -f $state ]] || continue
+            if ! flock -n 8 8<"$state" 2>/dev/null; then
+                if _b_read_state "$state" && [[ $_b_checkout == "$checkout" ]]; then
+                    _b_fail "profile b already active" "a live run holds $checkout"
+                    return 3
+                fi
+            fi
+        done
+    fi
+
+    # user created: the state first (locked, then renamed into place so a reaper never sees it
+    # unlocked), then the user
+    (umask 077 && mkdir -p -- "$dir") || { _b_fail "user created" "cannot create the state directory $dir"; return 3; }
+    while :; do
+        suffix=$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')
+        user=codeo-agy-$suffix
+        [[ -e $dir/$user.state ]] || ! getent passwd "$user" >/dev/null 2>&1 && break
+    done
+    exec 9>"$dir/$user.tmp"
+    flock -n 9 || { _b_fail "user created" "cannot lock the state file"; return 3; }
+    printf '%s\n' "user=$user" "profile=$profile" "checkout=$checkout" "mode=$(stat -c %a -- "$checkout")" "scratch=$scratch" >&9
+    mv -- "$dir/$user.tmp" "$dir/$user.state"
+    boundary_state=$dir/$user.state
+    boundary_user=$user
+
+    rc=0
+    entry=$(sudo -n useradd --create-home --user-group --shell /bin/bash --comment "$_b_comment" "$user" 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || { _b_fail "user created" "useradd failed: ${entry:-no message}"; return 3; }
+    entry=$(getent passwd "$user" 2>/dev/null) || entry=''
+    uid=$(cut -d: -f3 <<<"$entry")
+    home=$(cut -d: -f6 <<<"$entry")
+    if [[ ! $uid =~ ^[0-9]+$ ]] || ! _b_home_ok "$home" "$user"; then
+        _b_fail "user created" "the passwd entry for $user is unusable"
+        return 3
+    fi
+    printf '%s\n' "uid=$uid" "home=$home" >>"$boundary_state"
+
+    sudo -n chmod 0700 -- "$home" || { _b_fail "user created" "cannot close the home directory"; return 3; }
+    sudo -n install -d -o "$user" -m 0700 -- "$home/.gemini" "$home/.gemini/antigravity-cli" ||
+        { _b_fail "sign-in token" "cannot create the token directory in $home"; return 3; }
+    sudo -n install -o "$user" -m 0600 -- "$token" "$home/.gemini/antigravity-cli/antigravity-oauth-token" ||
+        { _b_fail "sign-in token" "cannot copy the token into $home"; return 3; }
+    if ! sudo -n install -d -o root -m 0755 -- "$home/.bin" ||
+        ! sudo -n install -o root -m 0755 -- "$agy_path" "$home/.bin/agy"; then
+        _b_fail tools "cannot copy agy into $home/.bin"
+        return 3
+    fi
+    chmod -R a+rX -- "$scratch" || { _b_fail "user created" "cannot open $scratch for reading"; return 3; }
+    sudo -n chown -- "$user" "$scratch" || { _b_fail "user created" "cannot hand $scratch to $user"; return 3; }
+    boundary_prefix_for "$user" "$home"
+    boundary_agy=$home/.bin/agy
+    # a control: a probe that "fails" because the user cannot run anything proves nothing
+    _b_as_user true 2>/dev/null || { _b_fail "user created" "a command cannot run as $user"; return 3; }
+
+    _b_probe_write "$checkout" "checkout write refused" "the checkout" || return 3
+    other=${HOME:-}
+    [[ -d $other ]] || { _b_fail "home write refused" "the invoking user's home is not a directory"; return 3; }
+    _b_probe_write "$other" "home write refused" "the invoking user's home" || return 3
+
+    ww=
+    rc=0
+    ww=$(timeout 20 find "$checkout" -xdev ! -type l -perm -0002 -print -quit 2>/dev/null) || rc=$?
+    if [[ $rc -eq 124 ]]; then
+        _b_fail "checkout not writable by others" "the scan of $checkout timed out"
+        return 3
+    fi
+    if [[ -n $ww ]]; then
+        _b_fail "checkout not writable by others" "$ww is writable by everyone"
+        return 3
+    fi
+
+    if _b_as_user sudo -n true >/dev/null 2>&1; then
+        _b_fail "sudo as the second user refused" "$user can run sudo"
+        return 3
+    fi
+
+    if [[ $profile == b ]]; then
+        chmod o-rwx -- "$checkout" || { _b_fail "checkout read" "cannot close $checkout to others"; return 3; }
+    fi
+    if _b_as_user ls -- "$checkout" >/dev/null 2>&1; then
+        [[ $profile == a ]] || { _b_fail "checkout read" "the second user can still read $checkout"; return 3; }
+    else
+        [[ $profile == b ]] || { _b_fail "checkout read" "the second user cannot read $checkout"; return 3; }
+    fi
+    return 0
+}
+
+boundary_up() {
+    local rc=0
+    boundary_failure= boundary_state= boundary_user= boundary_agy=
+    boundary_prefix=()
+    _b_up_run "${1:-}" "${2:-}" "${3:-}" "${4:-agy}" || rc=$?
+    if [[ $rc -ne 0 ]]; then
+        boundary_down
+    fi
+    return "$rc"
+}
