@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 5 is written: one blocking finding, the plan's (F1: the boundary opens and hands over the whole directory a caller names as scratch, so no list of refused paths can make it safe; an ancestor of the state directory lets the second user forge the state teardown reads, and a directory that already holds data is made world-readable and never restored). Back to `/codeo:plan` for a design decision: hand the second user a fresh subdirectory the set-up creates inside the scratch directory, and nothing that was there before. Everything else holds: round 4's F1 (the refused scratch paths) is fixed and reviewed, the full suite shows only the old `review.test.sh` failure, and the sweep, the IPC removal, the canary recording and the docs match the code. The rewording of criterion 1 on #342 is still the engineer's to make.
+Round 6 has started (after implement round 6, plan round 3) and stopped at step 2 on Q4: `overlap.sh 342` printed sixteen new overlaps with #362, all from this footprint's `tests/fixtures/agy/**` glob covering #362's new `spike-*` files. Nothing has been graded yet. Re-run `/codeo:qc` once Q4 is answered.
 
 ## Questions
 
@@ -69,6 +69,38 @@ Proceed and coordinate. (The engineer's answer, 2026-12-19.)
 **Answer:**
 
 Proceed and coordinate. (The engineer's answer, 2026-12-19.)
+
+### Q4 — #362 adds `spike-*` files under `tests/fixtures/agy/`, which this branch's footprint covers with `tests/fixtures/agy/**`. Proceed beside it, sequence after it, or re-scope?
+
+**Why it matters:** `overlap.sh 342` printed sixteen lines this round, all against #362:
+
+```
+362	glob:tests/fixtures/agy/spike-*
+362	tests/fixtures/agy/spike-capture.sh
+362	tests/fixtures/agy/spike-claude-result.txt
+362	tests/fixtures/agy/spike-claude-sample.json
+362	tests/fixtures/agy/spike-env-result.txt
+362	tests/fixtures/agy/spike-hooks-result.txt
+362	tests/fixtures/agy/spike-hooks-stdin-postinvocation.json
+362	tests/fixtures/agy/spike-hooks-stdin-posttooluse.json
+362	tests/fixtures/agy/spike-hooks-stdin-preinvocation.json
+362	tests/fixtures/agy/spike-hooks-stdin-pretooluse.json
+362	tests/fixtures/agy/spike-hooks-stdin-sessionstart.json
+362	tests/fixtures/agy/spike-hooks-stdin-stop.json
+362	tests/fixtures/agy/spike-plugins-result.txt
+362	tests/fixtures/agy/spike-skills-result.txt
+362	tests/fixtures/agy/spike-transcripts-result.txt
+362	tests/fixtures/agy/spike-transcripts-shape.txt
+```
+
+#362 (branch `feat/362-spike-record-how-antigravity-agy`, assignee kbajpai, step `qc (working)`, waiting on `/codeo:implement` after its qc round 1) lists `tests/fixtures/agy/spike-*` in its footprint and has added those files on its branch. Its plan records `sequenced: beside #342 — tests/fixtures/agy/** (README.md rows) (Q7)`. Q1 here settled `docs/review-engine.md` and `tests/fixtures/agy/README.md` beside #362; these lines are new because #362's branch now carries the `spike-*` files and this footprint's `tests/fixtures/agy/**` glob covers them. This branch changes only `tests/fixtures/agy/boundary-canary.sh`, `boundary-built-result.txt` and `README.md` under that folder (`git diff --name-only origin/main...HEAD -- tests/fixtures/agy/`), none of the `spike-*` files, so the overlap is the glob, not an edit to the same file.
+**Options:**
+- *proceed and coordinate* (recommended): no file is changed by both branches; the only shared file is `README.md`, already settled in Q1. Whichever merges second merges `main` in.
+- *sequence after #362*: hold this branch until #362 merges, then merge `main` here and re-grade. #362 is back at implement, so this waits for no gain.
+- *re-scope*: narrow this branch's footprint from `tests/fixtures/agy/**` to the three files it changes. That is a plan change (`/codeo:plan`), and it would not change any file.
+
+**Answer:**
+
 
 ## Notes
 
@@ -399,3 +431,4 @@ No issue was filed by this pass.
 - 2026-12-19 — Q3 raised (overlap with #500 on docs/troubleshooting.md, after merging origin/main) · cost: codeo 1.4.0 · 1m · opus-5-5 176k in + 588k cached / 3k out · time: model 0m25s · tools 0m12s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m37s · on linux-x86_64
 - 2026-12-19 — round 4: back to /codeo:implement (F1 scratch directory not validated) · cost: codeo 1.4.0 · 28m · opus-5-5 323k in + 5.8M cached / 41k out · sonnet-5-5 208k in + 479k cached / 7k out · time: model 10m44s · tools 14m45s · network 0m06s · engineer 2m17s · idle 0m00s · wall 27m52s · on linux-x86_64
 - 2026-12-19 — round 5: back to /codeo:plan (F1 scratch hand-over contract) · cost: codeo 1.4.0 · 36m · opus-5-5 397k in + 1.1M cached / 28k out · sonnet-5-5 44k in + 4.6M cached / 12k out · time: model 6m12s · tools 26m39s · network 2m29s · engineer 0m32s · idle 0m00s · wall 35m52s · on linux-x86_64
+- 2026-12-19 — Q4 raised (overlap with #362, tests/fixtures/agy/spike-*) · cost: codeo 1.4.0 · 1m · opus-5-5 266k in + 872k cached / 3k out · time: model 0m24s · tools 0m18s · network 0m07s · engineer 0m00s · idle 0m00s · wall 0m49s · on linux-x86_64
