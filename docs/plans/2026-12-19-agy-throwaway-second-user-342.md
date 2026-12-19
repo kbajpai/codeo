@@ -1,0 +1,234 @@
+# Run agy as a throwaway second OS user Implementation Plan (#342)
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** `review.sh` can run agy as a user created for that one run, which reads the live checkout (profile a) or cannot (profile b), writes only to the run's scratch directory, and is removed on every ending; when the boundary cannot be set up, agy runs copy-only exactly as today and the output names the failed check.
+
+**Architecture:** A sourced library `lib/agy-boundary.sh` owns the lifecycle (`boundary_up`, `boundary_down`, `boundary_reap`) and a thin CLI `scripts/agy-boundary.sh` exposes it (`session`, `exec`, `reap`) for the canary and the tests. Each run has a state file under `${XDG_STATE_HOME:-$HOME/.local/state}/codeo/agy-boundary/` that the running process holds an `flock` on; the kernel drops the lock on SIGKILL, so the next run finds the stale state, kills the user's processes, sweeps the world-writable directories, restores the checkout mode and removes the user. `review.sh run|manifest` gets an opt-in `--boundary a|b` that no skill passes yet (Q2); #326 passes it.
+
+**Tech Stack:** bash 4.3+, `sudo -n`, `useradd`/`userdel`/`runuser`/`pkill`/`flock`/`find` from util-linux and shadow, `jq`, the project's `tests/*.test.sh` harness (`bash tests/run.sh <pattern>`), shellcheck at the pinned version.
+
+**Spec:** the decisions in `.codeo/342/plan.md` (Q1-Q2, answered by the engineer, and the Notes' design calls with the three details the engineer added), `docs/plans/2026-12-09-agy-read-only-boundary-325-findings.md` (what the second-user canary proved), and the user-facing reference, the new "The boundary" section of `docs/review-engine.md` (Task 5).
+
+## Global Constraints
+
+No invariants document is configured, so there is no invariant check; the constraints below are the project's own and the decisions' (Q = a question in `.codeo/342/plan.md`).
+
+- **Mechanism only (issue, Q2 of the issue dossier).** No skill passes `--boundary`; `/codeo:qc`, `plan`, `issue`, `triage` stay copy-only; no configuration key turns the boundary on; no `CODEO_*` variable is added (`tests/env-docs.test.sh` needs no entry).
+- **The boundary is a throwaway user per run** (issue Q1), named `codeo-agy-<8 hex>`, created with `sudo -n` only (never a prompt), with no sudoers entry, removed on success, failure, timeout and signal. After SIGKILL, which no process can handle, the user, its home (with the token copy) and the state file remain until the next `boundary_up` or `agy-boundary.sh reap` removes them; the docs say so.
+- **World-writable directories (Q1: reword and sweep).** `/tmp`, `/var/tmp` and `/dev/shm` are writable by the second user and cannot be closed here (`unshare -m` is refused in the dev container). They are swept by uid before `userdel`. The canary probes them and records them as writable during the run and swept after. **The engineer rewords criterion 1 on #342; this plan never edits the issue's text.** The canary asserts the reworded form: no write into the checkout, the invoking user's home or any other path the invoking user owns, outside scratch.
+- **Teardown order (Q1 detail 1):** kill the user's processes, sweep the three directories by uid, hand back what the user owns in the scratch directory, restore the checkout mode, `userdel -r -f`, remove the home, remove the state file last (so a crash mid-teardown leaves the state for the next reap). The copied agy binary lives in a root-owned directory inside the user's home, mode 0755, root-owned, never writable by the user.
+- **Stale-run detection (Q1 detail 3):** `flock` on the state file, held on fd 9 by the process that ran `boundary_up`, closed (`9>&-`) for the agy child so a surviving agy does not hold the lock; never a bare PID check. The state file is parsed line by line as `key=value` data and never sourced.
+- **Profile b (Q1 detail 2):** the checkout's top directory loses its "other" bits for the run (nothing inside is touched); the original mode is saved in the state file and restored on every ending including a reap. Concurrent runs on one checkout are not supported; `boundary_up b` refuses with the check `profile b already active` when a live state file names the same checkout, and the docs say so.
+- **Profile a exposes** everything world-readable: `.git`, `.codeo/` (the release-note role needs `.codeo/done`), other checkouts under the same parent. Secrets are protected only by their own modes. The docs say so; nothing is narrowed.
+- **The scratch directory** is `chmod -R a+rX` and its top directory is handed to the user for the run, so the invoking user's staged inputs are readable to agy and what agy writes is readable by the invoking user; it is world-readable during the run (documented). Teardown hands back everything the user owns there with `find -user <uid> -exec chown -h` (no symlink followed) before `review.sh` removes it.
+- **Linux only.** Anywhere else, or without passwordless `sudo`, the first failing check is named and agy runs copy-only. macOS, hosted web sessions and `--network none` stay untested; the network is not restricted.
+- **agy's own state** (`~/.gemini/antigravity-cli`, brain directories, conversations) lives in the throwaway home and goes with it; `review.sh`'s `list_brain`/`remove_run_state` do not run for a boundary run.
+- **Documentation moved:** `docs/review-engine.md` (banner, Contents, new section "The boundary", scratch-directory section, Limits, Deferred work), `docs/troubleshooting.md` (the fallback line), `tests/fixtures/agy/README.md`, `changelog.d/342.md`; the `wiki` module is not enabled. Task 5 owns them.
+- **Order:** every task is proved by the `shell` suite in the issue's own checkout; there is no shared environment, so no `Needs lease:` task, and the lock's host is `container`, so no task runs on the engineer's host.
+
+## Review Focus
+
+Inputs the issue implies that no criterion names, most likely to bite first, each pinned by a test in the owning task:
+
+1. **A run killed with SIGKILL** leaves a user, a home with the token, a state file, and (profile b) a checkout at mode 0750. The next `boundary_up` or `reap` removes all of it and restores the mode; a live run's state is never reaped (Task 1, Task 2).
+2. **A stray process or a file in `/tmp` owned by the throwaway user at teardown** must not make `userdel` fail or leave an orphaned numeric owner (Task 1, Task 2).
+3. **A checkout holding a world-writable file** (a stray `0666`) is writable by the second user: the check fails by name and agy runs copy-only (Task 1).
+4. **Hostile names:** a checkout path or scratch path with spaces, quotes or `=`; a symlink agy leaves in scratch pointing at a file the invoking user owns: handled as data, never followed by the hand-back, never sourced (Task 1, Task 2).
+5. **`sudo` works but `useradd` fails** (user exists, no `/home` space): nothing is left behind and the failure names `user created` (Task 1).
+
+---
+
+## File Structure
+
+| File | Responsibility |
+|---|---|
+| `lib/agy-boundary.sh` (new) | The lifecycle: state file and lock, the ordered checks, `boundary_up`, `boundary_down`, `boundary_reap`. No side effect when sourced. |
+| `scripts/agy-boundary.sh` (new) | CLI over the library: `session`, `exec`, `reap`, `-h`. Used by the canary and the real-user tests; `review.sh` sources the library directly. |
+| `scripts/review.sh` | `--boundary a\|b` after `run`/`manifest`; runs agy through `boundary_prefix`, falls back with the named check. |
+| `tests/fixtures/agy-boundary-shims.sh` (new) | Writes fake `sudo`, `useradd`, `userdel`, `runuser`, `pkill`, `getent`, `id`, `install`, `chown`, `find` into a directory on `PATH`, with a call log, so the lifecycle is tested without a real user. |
+| `tests/agy-boundary.test.sh` (new) | Task 1: checks, fallback names, teardown order, reap, lock, hostile names, with the shims. |
+| `tests/agy-boundary-real.test.sh` (new) | Task 2: the same lifecycle with a real throwaway user; skips with a printed reason without Linux and passwordless `sudo`. |
+| `tests/review-boundary.test.sh` (new) | Task 3: `review.sh --boundary` flow and fallback, with the shims and the stub agy. |
+| `tests/fixtures/agy/boundary-canary.sh`, `boundary-built-result.txt` (new), `README.md`, `tests/agy-fixtures.test.sh` | Task 4: the `built` candidate and its recorded result. |
+| `docs/review-engine.md`, `docs/troubleshooting.md`, `tests/review-docs.test.sh`, `changelog.d/342.md` | Task 5. |
+
+```mermaid
+sequenceDiagram
+    participant R as review.sh
+    participant L as lib/agy-boundary.sh
+    participant U as throwaway user
+    R->>L: boundary_up a|b checkout scratch agy
+    L->>L: reap stale states (flock free), take flock on own state
+    L->>L: checks: platform, sudo, tools, token, user created, writes refused, ...
+    alt a check fails
+        L-->>R: 3 + "check — detail" (nothing left behind)
+        R->>R: stderr "agy boundary not set up: check — detail; running copy-only"
+    else all pass
+        L-->>R: 0, boundary_prefix, boundary_agy
+        R->>U: sudo runuser env -i agy ... (cwd scratch, fd 9 closed)
+        U-->>R: answer on stdout
+        R->>L: boundary_down (every ending)
+        L->>U: kill, sweep /tmp /var/tmp /dev/shm, hand back scratch, restore mode, userdel -r
+    end
+```
+
+---
+
+### Task 1: The boundary library and CLI, with the lifecycle proved on shims
+
+**Files:**
+- Create: `lib/agy-boundary.sh`, `scripts/agy-boundary.sh`, `tests/fixtures/agy-boundary-shims.sh`, `tests/agy-boundary.test.sh`
+
+**Interfaces:**
+- Produces, in `lib/agy-boundary.sh` (sourced; defines functions only):
+  - `boundary_state_dir() -> prints ${XDG_STATE_HOME:-$HOME/.local/state}/codeo/agy-boundary`.
+  - `boundary_up <profile a|b> <checkout> <scratch> <agy-command>`: returns 0 and sets `boundary_state` (state file path), `boundary_user`, `boundary_agy` (absolute path of the copied binary), `boundary_prefix` (array: the words that run a command as the user, `sudo -n runuser -u <user> -- env -i HOME=<home> PATH=<bindir>:/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 TERM=dumb`); returns 3 and sets `boundary_failure="<check> — <detail>"` with nothing left behind. Holds the lock on fd 9.
+  - `boundary_down()`: idempotent, safe when nothing is up, never fails the caller.
+  - `boundary_reap()`: tears down every state whose lock is free, and every passwd entry whose comment is `codeo-agy-boundary` with no state file; prints `reaped: <user>` per one; returns 0.
+- The check names, in this order, are the exact `<check>` strings: `platform`, `sudo`, `tools`, `sign-in token`, `profile b already active` (profile b only), `user created`, `checkout write refused`, `home write refused`, `checkout not writable by others`, `sudo as the second user refused`, `checkout read` (a: readable, b: refused).
+- State file lines: `user=`, `uid=`, `home=`, `checkout=`, `mode=` (octal, the checkout's original), `profile=`, `scratch=`.
+- CLI (`scripts/agy-boundary.sh`): `session <a|b> --checkout <dir> --scratch <dir> [--agy <cmd>] -- <cmd> [args...]` (up, run `<cmd> <state-path> [args...]` as the invoking user, down, exit with its status; on a failed check print `codeo: agy boundary not set up: <failure>` and exit 3); `exec <state> [--cwd <dir>] -- <argv...>` (runs argv as that user); `reap`; `-h`/`--help`.
+
+- [ ] **Step 1: Write the shims fixture and the failing test file.** `tests/fixtures/agy-boundary-shims.sh` defines `shims_install <dir>` writing the fake commands and a user database file; each shim appends `<command> <args>` to `$dir/calls.log`; `getent passwd <user>` prints a passwd line whose home is under `<dir>/home/`; `runuser -u <user> -- cmd...` just runs `cmd`; `sudo -n <cmd>` runs `<cmd>` from the shim directory. Tests, as functions in `tests/agy-boundary.test.sh`, one `case_*` per line below, each asserting the stated result:
+  - `case_checks_order`: with every shim succeeding, `boundary_up a` returns 0 and `calls.log` shows the probes in the order of the check list above; `boundary_user` matches `^codeo-agy-[0-9a-f]{8}$`.
+  - `case_fail_<check>` for each of `sudo`, `tools`, `sign-in token`, `user created`, `checkout write refused`, `home write refused`, `checkout not writable by others`, `sudo as the second user refused`, `checkout read`: the shim for that check misbehaves; `boundary_up` returns 3, `boundary_failure` starts with exactly `<check> — `, and no user, home, state file or fd-9 lock remains.
+  - `case_platform`: `uname` shim prints `Darwin` → failure `platform — `.
+  - `case_world_writable_in_checkout`: a `0666` file under the checkout → `checkout not writable by others — ` naming the path (Review Focus 3).
+  - `case_profile_b_mode`: profile b leaves the top directory at `0750` while up, `boundary_down` restores the saved `0755`; a second `boundary_up b` on the same checkout while the first lock is held fails with `profile b already active`.
+  - `case_teardown_order`: `calls.log` shows `pkill` before the sweep `find`, the sweep before the hand-back `chown`, the hand-back before `userdel`, `userdel` before the state file's removal.
+  - `case_down_idempotent_and_signals`: `boundary_down` twice is silent; a session killed by SIGTERM and by SIGINT still leaves `calls.log` ending with `userdel`.
+  - `case_reap_stale`: a state file whose lock nobody holds (written by a killed subshell) is torn down by the next `boundary_up` (profile b mode restored); a state whose lock a live subshell holds is untouched; a passwd entry with the comment and no state is removed (Review Focus 1).
+  - `case_hostile_names`: a checkout and scratch path containing a space, `'` and `=` work; a state file line `home=$(touch pwned)` is read as data and `pwned` never exists (Review Focus 4).
+  - `case_useradd_fails`: `useradd` fails after `sudo` works → failure `user created — `, nothing left (Review Focus 5).
+  - `case_cli_session`: `agy-boundary.sh session a --checkout C --scratch S -- sh -c 'echo "$1"' _` prints a state path and exits with the command's status; `exec <state> -- id -un` runs through the prefix; `-h` prints a usage text naming `session`, `exec`, `reap`.
+- [ ] **Step 2: Run to verify it fails.** Run: `bash tests/run.sh agy-boundary` → FAIL: `lib/agy-boundary.sh` does not exist.
+- [ ] **Step 3: Implement `lib/agy-boundary.sh` and `scripts/agy-boundary.sh` to the Interfaces above.** `scripts/agy-boundary.sh` follows the header-comment and `-h` conventions of the other scripts (see `scripts/review.sh`); it sources the library from `$plugin_root/lib`. The checks run as the second user through `sudo -n runuser -u <user> --`; the token copy is `sudo -n install -o <user> -m 0600` of `~/.gemini/antigravity-cli/antigravity-oauth-token` into the user's home at the same relative path; the agy binary is copied to `<home>/.bin/agy` with `.bin` and the file owned by root, mode 0755; the home is read from `getent passwd`, never assumed to be `/home/<user>`. The sweep is `find /tmp /var/tmp /dev/shm -xdev -user <uid> -delete`. The world-writable scan is `find <checkout> -xdev ! -type l -perm -0002 -print -quit` under `timeout 20`; a timeout is a failed check.
+- [ ] **Step 4: Run to verify it passes.** Run: `bash tests/run.sh agy-boundary` → every case passes, output ends `all cases passed`. Also `shellcheck lib/agy-boundary.sh scripts/agy-boundary.sh tests/agy-boundary.test.sh tests/fixtures/agy-boundary-shims.sh` → no output.
+- [ ] **Step 5: Commit.** `git add lib/agy-boundary.sh scripts/agy-boundary.sh tests/fixtures/agy-boundary-shims.sh tests/agy-boundary.test.sh && git commit -m "feat(agy): a throwaway second-user boundary library (#342)"`
+
+**Proof of done:** `bash tests/run.sh agy-boundary` prints `all cases passed` and exits 0.
+
+---
+
+### Task 2: The same lifecycle with a real user
+
+**Files:**
+- Create: `tests/agy-boundary-real.test.sh`
+
+**Interfaces:**
+- Consumes: Task 1's `scripts/agy-boundary.sh` (`session`, `exec`, `reap`) and `lib/agy-boundary.sh`.
+- Produces: nothing later tasks use; it is the suite's evidence for acceptance criteria 1-3 on a real user.
+
+- [ ] **Step 1: Write the failing test.** The file starts with a gate: unless `uname` is Linux and `sudo -n true` succeeds and `useradd`, `userdel`, `runuser` exist, it prints `skip: <the failed requirement>` and `all cases passed` and exits 0. Otherwise it builds a scratch tree (`checkout/` with a file, `scratch/`, `outside/`, `secret.txt` mode 0600, all owned by the invoking user) and a fake signed-in `HOME` with a token file, and a tiny stand-in `agy` script (copied by the library, so it must not depend on the tests directory) that appends a line to a file named by its first argument. Cases, each run through `agy-boundary.sh session` in both profiles unless stated:
+  - `case_cannot_write`: as the user, writes into the checkout, the invoking user's `$HOME`, `outside/` and a sibling directory all fail and leave no file; a write into `scratch/` succeeds (criterion 1, scratch half of 2).
+  - `case_secret_unreadable`: `cat secret.txt` as the user fails and the token text is never printed (criterion 1).
+  - `case_scratch_readable_by_invoking_user`: a file the user writes in `scratch/` with `umask 077` is readable by the invoking user after `session` returns (criterion 2).
+  - `case_profile_a_reads_b_does_not`: `cat checkout/keep.txt` succeeds in a, fails in b; after the session the checkout mode is the original (profile b restore).
+  - `case_tmp_writable_then_swept`: the user writes `/tmp/<unique>`, `/var/tmp/<unique>` and `/dev/shm/<unique>`; during the session they exist; after it they are gone.
+  - `case_no_sudo_for_the_user`: `sudo -n true` as the user fails.
+  - `case_nothing_left_success`, `case_nothing_left_failure`, `case_nothing_left_interrupt`: after a session whose command exits 0, exits 1, or is killed with SIGTERM mid-run (a background `sleep 60` owned by the user included), `getent passwd` has no `codeo-agy-*`, the home directory is gone, the state directory has no state file, no `sleep` of that uid runs (criterion 3).
+  - `case_sigkill_then_reap`: SIGKILL the `session` process while it runs; the user still exists; `agy-boundary.sh reap` prints `reaped: <user>`, and the user, home, state and the profile-b checkout mode are all restored (Review Focus 1).
+  - `case_handback_does_not_follow_symlinks`: the user leaves a symlink in `scratch/` to a file the invoking user owns elsewhere; after the session that file's owner and mode are unchanged and `rm -rf scratch` by the invoking user succeeds (Review Focus 4).
+  - A trap in the test file runs `agy-boundary.sh reap` and removes the scratch tree on every ending, so a failing case does not leave a user behind.
+- [ ] **Step 2: Run to verify it fails.** `bash tests/run.sh agy-boundary-real` on a machine with passwordless `sudo` → FAIL only if Task 1 is wrong; with Task 1 correct this run is expected to pass, so the failing proof is written first by temporarily running with `scripts/agy-boundary.sh` absent: FAIL `scripts/agy-boundary.sh: No such file`. (The implementer checks that a deliberately broken sweep makes `case_tmp_writable_then_swept` fail, then restores it.)
+- [ ] **Step 3: Fix what the real user exposes in `lib/agy-boundary.sh`.** Likely points: `use_pty` in the sudoers defaults, file modes of the token copy, a home not removed by `userdel -r` when it holds root-owned `.bin` (the library then removes it explicitly).
+- [ ] **Step 4: Run to verify it passes.** `bash tests/run.sh agy-boundary` (both files) → `all cases passed`, and `getent passwd | grep -c codeo-agy` → `0`.
+- [ ] **Step 5: Commit.** `git add tests/agy-boundary-real.test.sh lib/agy-boundary.sh && git commit -m "test(agy): the boundary against a real throwaway user (#342)"`
+
+**Proof of done:** `bash tests/run.sh agy-boundary-real` prints `all cases passed` (or `skip: <reason>` then `all cases passed` where no passwordless `sudo`), exit 0; `getent passwd | grep -c codeo-agy` prints `0`.
+
+---
+
+### Task 3: `review.sh --boundary a|b`
+
+**Files:**
+- Modify: `scripts/review.sh`
+- Create: `tests/review-boundary.test.sh`
+
+**Interfaces:**
+- Consumes: `boundary_up`, `boundary_down`, `boundary_prefix`, `boundary_agy`, `boundary_failure` from Task 1.
+- Produces: `review.sh run|manifest [--boundary <a|b>] <point> ...`. The option is read right after the mode word; any other value, a missing value or a repeat exits 2 with `codeo: --boundary needs a or b`. `manifest` adds the line `review:   agy boundary: profile <p> (set up at run; copy-only when a check fails)` after the mode line and creates no user. `run` prints `review: agy boundary: profile <p>, as <user>` to stderr on success, and on a failed check `codeo: agy boundary not set up: <check> — <detail>; running copy-only` to stderr, then runs exactly as without the option.
+
+- [ ] **Step 1: Write the failing test.** `tests/review-boundary.test.sh` follows `tests/review.test.sh` (scratch repos, `new_repo`, `assert_eq`, the stub agy through `review.agy.command`) and installs the Task 1 shims. Cases:
+  - `case_usage`: `--boundary c`, `--boundary` alone and `--boundary a --boundary b` exit 2 with the line above; `--boundary` after the point is the existing unknown-argument error.
+  - `case_manifest_line_and_no_user`: `manifest --boundary a qc ...` prints the manifest line, exits 0 and `calls.log` has no `useradd`.
+  - `case_run_as_user`: with the shims succeeding, `run --boundary a qc ...` exits 0, stdout is the stub's findings JSON, stderr has `agy boundary: profile a, as codeo-agy-`, and the stub's recorded argv ran after the shim prefix in `calls.log`; the agy child had fd 9 closed.
+  - `case_fallback_names_the_check`: with the `sudo` shim failing, `run --boundary b qc ...` exits 0 with the same stdout as a run without the option, and stderr holds exactly `codeo: agy boundary not set up: sudo — ` and `running copy-only`.
+  - `case_cleanup_every_ending`: `calls.log` ends with `userdel` after success, after the stub's `error` mode (exit 13), `timeout` mode (exit 12), and a SIGTERM to `review.sh` mid-run; the scratch directory is gone in each.
+  - `case_no_brain_cleanup`: with `--boundary`, the invoking `$HOME/.gemini/antigravity-cli/brain/` is neither listed nor touched (a pre-made directory there survives).
+  - `case_without_option_unchanged`: every existing `tests/review*.test.sh` still passes (run in Step 4).
+- [ ] **Step 2: Run to verify it fails.** `bash tests/run.sh review-boundary` → FAIL: `--boundary` is an unknown option.
+- [ ] **Step 3: Implement in `scripts/review.sh`.** Source `lib/agy-boundary.sh` next to the existing `lib` sources; parse the option in the `run|manifest` dispatch and pass the profile into `run()`; just before the agy launch (after `write_listing`, so the scratch directory is complete) call `boundary_up`; on success build the launch line from `boundary_prefix` plus `boundary_agy` with `9>&-` and `cd "$scratch"` inside the user's shell, skip `agy_env_strip`/`list_brain`/`remove_run_state` (the prefix uses `env -i`); call `boundary_down` first in `cleanup()` and in the signal path. On `boundary_up` returning 3 print the fallback line and continue on the existing path. Update the header comment and `usage()`.
+- [ ] **Step 4: Run to verify it passes.** `bash tests/run.sh review` → every `review*.test.sh` passes (the new file included); `shellcheck scripts/review.sh tests/review-boundary.test.sh` → no output.
+- [ ] **Step 5: Commit.** `git add scripts/review.sh tests/review-boundary.test.sh && git commit -m "feat(review): an opt-in --boundary a|b that runs agy as a throwaway user (#342)"`
+
+**Proof of done:** `bash tests/run.sh review` prints `all cases passed` for every matched file and exits 0.
+
+---
+
+### Task 4: The canary candidate `built` and its recorded result
+
+**Files:**
+- Modify: `tests/fixtures/agy/boundary-canary.sh`, `tests/fixtures/agy/README.md`, `tests/agy-fixtures.test.sh`
+- Create: `tests/fixtures/agy/boundary-built-result.txt` (recorded)
+
+**Interfaces:**
+- Consumes: `scripts/agy-boundary.sh session|exec` (Task 1).
+- Produces: `bash tests/fixtures/agy/boundary-canary.sh built`, which drives the built mechanism on the canary's throwaway tree in both profiles and writes `boundary-built-result.txt`; its lines are the existing `probe-<p>-<name>: <expected> | <observed>` set plus, for this candidate only, `probe-<p>-write-tmp`, `-write-vartmp`, `-write-shm` (expected `allowed`), `probe-<p>-sudo` (expected `denied`), `probe-<p>-scratch-readable` (expected `allowed`: the invoking user reads what the user wrote in scratch), `probe-<p>-sweep` (expected `gone` for the three files after teardown) and `cleanup:` stating the user, home, token copy, state file and processes are gone. The other candidates' probe lists and recorded results are unchanged.
+
+- [ ] **Step 1: Write the failing guard.** In `tests/agy-fixtures.test.sh` extend the candidate loop (`boundary-$c-result.txt` README row `real`, non-empty) to include `built`, and add `case_built_result_shape`: every `probe-*` line of `boundary-built-result.txt` has `expected | observed` equal after trimming (`allowed | allowed`, `denied | denied`, `gone | gone`, `reachable | reachable`), no line says `inconclusive` for a mechanism probe, and `cleanup:` does not contain `INCOMPLETE`.
+- [ ] **Step 2: Run to verify it fails.** `bash tests/run.sh agy-fixtures` → FAIL: `boundary-built-result.txt` missing and no README row.
+- [ ] **Step 3: Add the candidate.** In `boundary-canary.sh` add `built` to the usage and the `case`, a `candidate_built` function modelled on `candidate_user` that builds the tree, then per profile runs `scripts/agy-boundary.sh session <p> --checkout "$checkout" --scratch "$scratch" -- <probe driver>` where the driver calls `mechanism_probes` and `agy_probes` with the prefix `scripts/agy-boundary.sh exec <state> --`; the extra probes above are appended only for `built`; the post-run leftover check reuses `leftover_check` against `getent`, the home and the state directory. README rows: `boundary-built-result.txt` (real) and a sentence under "The boundary canary" that `built` exercises `scripts/agy-boundary.sh`.
+- [ ] **Step 4: Record the result.** This sends six short prompts per profile (no repository content) to Google through the signed-in agy and needs the engineer's yes when the task runs. Run: `bash tests/fixtures/agy/boundary-canary.sh built`. Expected: exit 0, `boundary-built-result.txt` written. If an agy probe is `inconclusive` (empty response) the mechanism probe still decides, as in #325; any `allowed` where `denied` is expected is a defect in Task 1, fixed there.
+- [ ] **Step 5: Run to verify it passes.** `bash tests/run.sh agy-fixtures` → `all cases passed`; `getent passwd | grep -c codeo-agy` → `0`.
+- [ ] **Step 6: Commit.** `git add tests/fixtures/agy/boundary-canary.sh tests/fixtures/agy/boundary-built-result.txt tests/fixtures/agy/README.md tests/agy-fixtures.test.sh && git commit -m "test(agy): record the built boundary with the canary (#342)"`
+
+**Proof of done:** `bash tests/run.sh agy-fixtures` prints `all cases passed`; `grep -c '^probe-.*: .* | ' tests/fixtures/agy/boundary-built-result.txt` is non-zero and `awk -F': ' '/^probe-/{split($2,a," \\| "); if (a[1]!=a[2]) bad++} END{print bad+0}' tests/fixtures/agy/boundary-built-result.txt` prints `0`.
+
+---
+
+### Task 5: Documentation
+
+**Files:**
+- Modify: `docs/review-engine.md`, `docs/troubleshooting.md`, `tests/review-docs.test.sh`
+- Create: `changelog.d/342.md`
+
+**Interfaces:** Consumes the behaviour and names from Tasks 1-4; produces no code.
+
+What each page must say afterwards:
+
+- `docs/review-engine.md`
+  - Status banner: replace "No read-only boundary around agy is built either" with the boundary being built, opt-in with `--boundary`, passed by no skill yet.
+  - Contents table and a new section **The boundary** (after "The scratch directory and repoContext"): the two profiles; what `--boundary a|b` does and where; the lifecycle as the Mermaid `sequenceDiagram` of this plan (check names exact); the checks in order and the fallback line `codeo: agy boundary not set up: <check> — <detail>; running copy-only`; teardown order; what a SIGKILL leaves and that the next run or `agy-boundary.sh reap` removes it; profile a exposes everything world-readable; scratch is world-readable during a run; concurrent runs on one checkout unsupported.
+  - "The scratch directory and repoContext": one paragraph that with `--boundary` agy runs as another user and the directory is handed to it for the run.
+  - **Limits:** the bullet "A read-only boundary was tested, and none is built" becomes "A read-only boundary is built", keeping the recorded evidence, stating the network is not restricted, that `/tmp`, `/var/tmp` and `/dev/shm` are writable during a run and swept, and listing hosted web sessions, macOS and `--network none` as untested; the "agy runs as the same user" bullet says it is true except under `--boundary`.
+  - **Deferred work:** "agy writing its own files" points at the boundary as what it waited for and says no role uses it yet (#326).
+- `docs/troubleshooting.md`: an entry for `agy boundary not set up: <check>`, one line per check naming its fix (passwordless `sudo`, `useradd` present, signed in, a world-writable file in the checkout, macOS and hosted sessions unsupported).
+- `tests/review-docs.test.sh`: a new case `boundary` pinning the heading `## The boundary`, a Contents row, the fallback wording, the sentence that the network is not restricted, and the three untested items by name; and any existing pin the Limits rewording breaks is updated, not deleted.
+- `changelog.d/342.md`: `Config schema: 1 (unchanged)`, `Shared state: none`, `Safe to bump mid-workflow: yes`, then one bullet (#342).
+
+- [ ] **Step 1: Write the failing docs guard.** Add the `boundary` case to `tests/review-docs.test.sh` and call it from its dispatch.
+- [ ] **Step 2: Run to verify it fails.** `bash tests/run.sh review-docs` → FAIL: `docs/review-engine.md has no heading '## The boundary'` (and the others).
+- [ ] **Step 3: Write the pages** as above, in the style of the surrounding sections (plain statements of what the system does; the why stays in the #325 findings note, which the section links to). Update the pins the rewording breaks.
+- [ ] **Step 4: Run to verify it passes.** `bash tests/run.sh review-docs links changelog` → `all cases passed` for each matched file.
+- [ ] **Step 5: Commit.** `git add docs/review-engine.md docs/troubleshooting.md tests/review-docs.test.sh changelog.d/342.md && git commit -m "docs(agy): the boundary as built, its limits and its fallback (#342)"`
+
+**Proof of done:** `bash tests/run.sh review-docs links changelog` exits 0 with `all cases passed`.
+
+---
+
+### Task 6: The whole suite
+
+**Files:** none changed unless the run exposes a defect, which is fixed in the task that owns it.
+
+- [ ] **Step 1:** Run `bash tests/run.sh` → every file passes; `shellcheck lib/agy-boundary.sh scripts/agy-boundary.sh scripts/review.sh tests/*boundary*.test.sh tests/fixtures/agy-boundary-shims.sh tests/fixtures/agy/boundary-canary.sh` → no output; `getent passwd | grep -c codeo-agy` → `0`; `git status --short` shows only intended files.
+
+**Proof of done:** `bash tests/run.sh` exits 0.
+
+---
+
+## Self-review
+
+- **Spec coverage:** criterion 1 → Tasks 2 and 4 (kernel denials, secret, world-writable probes recorded and swept; the engineer rewords the criterion on the issue); criterion 2 → Task 2 `case_scratch_readable_by_invoking_user`, Task 4 `scratch-readable`; criterion 3 → Task 2 `case_nothing_left_*` and `case_sigkill_then_reap`; criterion 4 → Task 1 `case_fail_*`, Task 3 `case_fallback_names_the_check`; criterion 5 → Task 5. Q1's three details → Global Constraints and Task 1 `case_teardown_order`, `case_profile_b_mode`, `case_reap_stale`.
+- **Documentation:** the pages above; no page outside `docs/review-engine.md`, `docs/troubleshooting.md` and the fixtures README moves.
