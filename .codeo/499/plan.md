@@ -8,7 +8,9 @@
 
 ## Where this stands
 
-Round 1. Exploration is done; seven questions are open, and the plan is not drafted until they are answered.
+Round 1. Q1-Q7 are answered and the plan is approved (`docs/plans/2026-12-19-codeo-ls-richer-list-499.md`, unstaged). Q8 is open: the overlap check wants #500's three shared globs confirmed as it prints them; Q7 already answered the substance. The outcome is written once Q8 is answered.
+
+What the exploration settled, so no question asks it, is below.
 
 What the exploration settled, so no question asks it:
 
@@ -85,6 +87,14 @@ Workspace lock only (`.codeo/active` — `issue`, `started`, `host`, `user`), `-
 **Answer:**
 Proceed and coordinate with `#500` (different functions; whichever merges second re-runs `man-embed.sh`, `containers.sh --stamp`, and `containers.sh --force`).
 
+### Q8 — Overlap with #500, as the overlap check prints it: `glob:.devcontainer/codeo`, `glob:templates/containers.manifest`, `glob:templates/containers/.devcontainer/codeo`
+
+**Why it matters:** `overlap.sh` compares the pushed footprints of #500 (`fix/500-codeo-go-aborts-before-starting`, assignee kbajpai, step plan, waiting for `/codeo:implement`) and this plan, and prints these three globs as shared with #500. Q7 asked about the same files and was answered *proceed and coordinate*, but it named them as paths, so the check cannot tell they are the same overlap; this question names them as it prints them. The answer decides the footprint's `sequenced:` line and nothing else.
+**Options:** proceed and coordinate · sequence after #500 · re-scope.
+**My pick:** proceed and coordinate, as Q7 answered: the edits are in different functions, and whichever merges second re-runs `bash tools/man-embed.sh`, `bash scripts/containers.sh --stamp` and `bash scripts/containers.sh --force`.
+
+**Answer:**
+
 ## Notes
 
 - 2026-12-19 — approved in advance by the command that started this run (carried from init.md; it does not answer any question here).
@@ -105,3 +115,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-19 — Q1-Q7 raised · cost: codeo 1.4.0 · 4m · fable-5-2 73k in + 541k cached / 4k out · sonnet-5-5 234k in + 1.9M cached / 24k out · time: model 3m24s · tools 0m14s · network 0m00s · engineer 0m00s · idle 0m00s · wall 3m38s · on linux-x86_64
+- 2026-12-19 — Q8 raised (overlap with #500) · cost: codeo 1.4.0 · 14m · fable-5-2 73k in + 541k cached / 4k out · sonnet-5-5 274k in + 4M cached / 56k out · time: model 7m02s · tools 0m20s · network 0m17s · engineer 6m14s · idle 0m00s · wall 13m53s · on linux-x86_64
