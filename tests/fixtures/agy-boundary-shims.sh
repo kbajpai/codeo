@@ -23,7 +23,8 @@
 #   flag.walk-block      writes a stderr line, then blocks two seconds (an interrupted walk)
 #   flag.timeout-setup   the set-up ownership scan (timeout ... find ... -quit) times out (exit 124)
 #   flag.timeout-sweep   the teardown sweep (timeout ... -delete) times out (exit 124)
-# The ipcrm shim only logs its arguments.
+# The find shim logs, then runs the real find (-exec calls reach the chown shim); the chown shim only logs and
+# records what it was given (owned.list). The ipcrm shim only logs its arguments.
 #
 # The fake runuser runs the command as the caller, but marks the environment with SHIM_AS_USER=<name>
 # (it also puts the shim directory back on the PATH `env -i` replaced), and the fake touch and ls then
@@ -165,6 +166,10 @@ for a in "$@"; do
         exit 0
     fi
 done
+# -exec runs the shims' commands (chown, chmod), so the real find keeps the shim directory on its PATH
+if [[ " $* " == *" -exec "* ]]; then
+    exec env "PATH=$root/bin:$rp" "$(PATH=$rp command -v find)" "$@"
+fi
 real find "$@"
 EOF
 

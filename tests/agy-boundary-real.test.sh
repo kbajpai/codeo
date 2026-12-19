@@ -89,7 +89,9 @@ session() (session_exec "$@")
 session_exec() {
     local profile=$1 body=$2
     shift 2
-    exec "$cli" session "$profile" --checkout "$root/checkout" --scratch "$root/scratch" --agy "$root/agy" -- bash -c "$pre $body" _ "$@" >"$root/out/log" 2>&1
+    local -a stage_args=()
+    [[ -z ${STAGE:-} ]] || stage_args=(--stage "$STAGE")
+    exec "$cli" session "$profile" --checkout "$root/checkout" --scratch "${SCRATCH_ARG:-$root/scratch}" "${stage_args[@]}" --agy "$root/agy" -- bash -c "$pre $body" _ "$@" >"$root/out/log" 2>&1
 }
 
 # nothing_left <user> <uid>: this run's user (recorded by the session body) is gone, with its home, its
@@ -155,22 +157,64 @@ case_token_copied_then_gone() {
 
 case_scratch_under_a_private_parent() {
     local p out rc
-    mkdir -p "$root/priv/scr"
+    mkdir -p "$root/priv/scr" "$root/stg"
     chmod 0700 "$root/priv"
-    echo staged >"$root/priv/scr/in.txt"
+    echo staged >"$root/stg/in.txt"
     chmod 0700 "$root/priv/scr"
-    chmod 0600 "$root/priv/scr/in.txt"
+    chmod 0600 "$root/stg/in.txt"
     for p in a b; do
         rc=0
-        out=$("$cli" session "$p" --checkout "$root/checkout" --scratch "$root/priv/scr" --agy "$root/agy" -- true 2>&1) || rc=$?
+        out=$("$cli" session "$p" --checkout "$root/checkout" --scratch "$root/priv/scr" --stage "$root/stg" --agy "$root/agy" -- true 2>&1) || rc=$?
         assert_eq "$p status" 3 "$rc"
         [[ $out == *"agy boundary not set up: scratch writable — "* ]] || fail "$p: [$out]"
-        assert_eq "$p scratch modes untouched" "700 600" "$(stat -c %a "$root/priv/scr") $(stat -c %a "$root/priv/scr/in.txt")"
+        assert_eq "$p scratch empty again, mode untouched" "700 " "$(stat -c %a "$root/priv/scr") $(ls -A "$root/priv/scr")"
+        assert_eq "$p stage untouched" "600 $my_uid" "$(stat -c '%a %u' "$root/stg/in.txt")"
         assert_eq "$p checkout mode" 755 "$(stat -c %a "$root/checkout")"
         assert_eq "$p no user" 0 "$(getent passwd | grep -c '^codeo-agy-' || true)"
         assert_eq "$p no state" 0 "$(find "$state_dir" -type f | wc -l | tr -d ' ')"
     done
-    rm -rf "$root/priv"
+    rm -rf "$root/priv" "$root/stg"
+}
+
+case_stage_copy_readable_and_handed_back() {
+    local p before
+    mkdir -p "$root/stg/sub"
+    echo staged >"$root/stg/in.txt"
+    echo deep >"$root/stg/sub/deep.txt"
+    chmod 0600 "$root/stg/in.txt" "$root/stg/sub/deep.txt"
+    before=$(find "$root/stg" -printf '%p %m %u\n' | sort)
+    for p in a b; do
+        fresh_scratch
+        STAGE=$root/stg session "$p" 'as cat "$SCRATCH/in.txt" "$SCRATCH/sub/deep.txt" >"$OUT/seen" 2>&1' ||
+            fail "$p: session returned $?: $(cat "$root/out/log")"
+        assert_eq "$p the user read the copies" "staged
+deep" "$(cat "$root/out/seen" 2>/dev/null)"
+        assert_eq "$p entries not owned by the invoking user" "" "$(find "$root/scratch" ! -user "$my_uid" -print)"
+        assert_eq "$p copied" "staged" "$(cat "$root/scratch/in.txt")"
+        assert_eq "$p stage unchanged" "$before" "$(find "$root/stg" -printf '%p %m %u\n' | sort)"
+    done
+    rm -rf "$root/stg"
+}
+
+case_scratch_renamed_by_the_user_is_swept() {
+    local p uid
+    mkdir -p "$root/sticky"
+    chmod 1777 "$root/sticky"
+    for p in a b; do
+        sudo -n rm -rf -- "$root/sticky/scr" "$root/sticky/scr.moved" "$root"/out/*
+        mkdir "$root/sticky/scr"
+        chmod 0755 "$root/sticky/scr"
+        SCRATCH_ARG=$root/sticky/scr session "$p" '
+            grep ^uid= "$st" | cut -d= -f2 >"$OUT/uid"
+            as sh -c "echo mine > \"\$1/f\"" _ "$SCRATCH_ARG"
+            as mv "$SCRATCH_ARG" "$SCRATCH_ARG.moved" && as mkdir "$SCRATCH_ARG"
+        ' || fail "$p: session returned $?: $(cat "$root/out/log")"
+        uid=$(cat "$root/out/uid" 2>/dev/null || true)
+        [[ $uid =~ ^[0-9]+$ ]] || { fail "$p: no uid was recorded"; continue; }
+        [[ ! -e $root/sticky/scr.moved ]] || fail "$p: the renamed tree survived"
+        assert_eq "$p nothing owned by the deleted uid" "" "$(sudo -n find "$root" -xdev -uid "$uid" 2>/dev/null | head -n3)"
+    done
+    sudo -n rm -rf -- "$root/sticky"
 }
 
 case_secret_unreadable() {
@@ -434,9 +478,9 @@ case_handback_does_not_follow_symlinks() {
     done
 }
 
-export CHECKOUT=$root/checkout SCRATCH=$root/scratch OUTSIDE=$root/outside SIBLING=$root/sibling SECRET=$root/secret.txt OUT=$root/out
+export SCRATCH_ARG= CHECKOUT=$root/checkout SCRATCH=$root/scratch OUTSIDE=$root/outside SIBLING=$root/sibling SECRET=$root/secret.txt OUT=$root/out
 
-for c in cannot_write scratch_under_a_private_parent token_copied_then_gone secret_unreadable scratch_readable_by_invoking_user profile_a_reads_b_does_not everything_the_uid_owns_is_gone \
+for c in cannot_write scratch_under_a_private_parent stage_copy_readable_and_handed_back scratch_renamed_by_the_user_is_swept token_copied_then_gone secret_unreadable scratch_readable_by_invoking_user profile_a_reads_b_does_not everything_the_uid_owns_is_gone \
     no_sudo_for_the_user nothing_left_success nothing_left_failure nothing_left_interrupt sigkill_then_reap \
     handback_does_not_follow_symlinks sweep_does_not_follow_symlinks; do
     case_desc=$c

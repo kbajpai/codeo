@@ -151,20 +151,35 @@ case_checks_order() {
     assert_clean
 }
 
+# make_stage: a stage directory with one file, in $stage.
+make_stage() {
+    stage=$cdir/stage
+    mkdir "$stage"
+    echo staged >"$stage/staged.txt"
+    chmod 0600 "$stage/staged.txt"
+    chmod 0700 "$stage"
+}
+
+# tree_snap <path>...: names, types, modes, owners, link targets and inodes of everything under them.
+tree_snap() {
+    find "$@" -printf '%p %y %m %u %l %i\n' | sort
+}
+
 # fail_case <check> <setup-function> [profile]: <setup> makes the check misbehave; boundary_up
 # returns 3 naming exactly that check and leaves nothing behind.
 fail_case() {
     local check=$1 setup=$2 profile=${3:-a} rc=0
     new_case
-    echo staged >"$scr/staged.txt"
-    chmod 0600 "$scr/staged.txt"
+    make_stage
     chmod 0700 "$scr"
     "$setup"
-    boundary_up "$profile" "$checkout" "$scr" "$cdir/agy" || rc=$?
+    boundary_up "$profile" "$checkout" "$scr" "$cdir/agy" "$stage" || rc=$?
     assert_eq rc 3 "$rc"
     assert_eq check "$check — " "${boundary_failure:0:$((${#check} + 3))}"
-    # a run that falls back to copy-only leaves the scratch directory exactly as it was
-    assert_eq "scratch modes after $check" "700 600" "$(stat -c %a "$scr") $(stat -c %a "$scr/staged.txt")"
+    # a run that falls back to copy-only leaves the scratch directory as it was (empty, same mode) and
+    # the stage untouched
+    assert_eq "scratch after $check" "700 " "$(stat -c %a "$scr") $(ls -A "$scr")"
+    assert_eq "stage after $check" "600 700" "$(stat -c %a "$stage/staged.txt") $(stat -c %a "$stage")"
     assert_clean
 }
 
@@ -407,8 +422,8 @@ case_teardown_sweep_order() {
     # the expected PATH line is built from a variable: no test file may spell a system directory in a PATH
     local -a dirs=(usr/sbin usr/bin sbin bin)
     sp=$(printf '/%s:' "${dirs[@]}")
-    # the set-up scan, the hand-back and the sweep
-    assert_eq safe-path-for-root-find "3" "$(grep -c "^sudo-env PATH=${sp%:}\$" "$log")"
+    # the set-up scan, the hand-over of the copies, the hand-back and the sweep
+    assert_eq safe-path-for-root-find "4" "$(grep -c "^sudo-env PATH=${sp%:}\$" "$log")"
     assert_eq no-link-following "" "$(grep -E '^find .*( -L | -H )' "$log" || true)"
     assert_eq last-call-is-userdel "$ud" "$(wc -l <"$log" | tr -d ' ')"
     assert_clean
@@ -742,15 +757,16 @@ case_name_collision() {
 # refuse_case <name> <reason-regex> <scratch>: boundary_up refuses the scratch directory as a usage
 # error (2) before it changes anything: no useradd or sudo call, and the directory's mode and owner stay.
 refuse_case() {
-    local name=$1 frag=$2 target=$3 rc=0 before after
+    local name=$1 frag=$2 target=$3 stg=${4:-} rc=0 before after
     before=$(stat -c '%a %u' -- "$target")
-    boundary_up a "$checkout" "$target" "$cdir/agy" || rc=$?
+    boundary_up a "$checkout" "$target" "$cdir/agy" $stg || rc=$?
     assert_eq "$name rc" 2 "$rc"
     assert_eq "$name usage" "usage — " "${boundary_failure:0:8}"
     assert_match "$name reason" "$frag" "$boundary_failure"
     after=$(stat -c '%a %u' -- "$target")
     assert_eq "$name directory unchanged" "$before" "$after"
     assert_eq "$name no useradd or sudo" "" "$(grep -E '^(useradd|sudo)' "$log" 2>/dev/null || true)"
+    assert_eq "$name no call at all" "" "$(cat "$log")"
     assert_eq "$name no user" "" "$(cat "$cdir/shim/passwd" 2>/dev/null || true)"
 }
 
@@ -792,6 +808,115 @@ case_scratch_not_owned() {
     refuse_case not-owned 'must be owned by the invoking user' /usr
 }
 
+case_scratch_must_be_empty() {
+    new_case
+    echo x >"$scr/file"
+    refuse_case file 'the scratch directory must be empty' "$scr"
+    rm "$scr/file"
+    echo x >"$scr/.dot"
+    refuse_case dotfile 'the scratch directory must be empty' "$scr"
+    assert_eq kept ".dot" "$(ls -A "$scr")"
+    rm "$scr/.dot"
+    mkdir "$scr/sub"
+    refuse_case subdirectory 'the scratch directory must be empty' "$scr"
+}
+
+case_scratch_symlink_refused() {
+    new_case
+    ln -s "$scr" "$cdir/link"
+    refuse_case symlink 'a real directory, not a symlink' "$cdir/link"
+    refuse_case symlink-slash 'a real directory, not a symlink' "$cdir/link/"
+    assert_eq empty "" "$(ls -A "$scr")"
+}
+
+case_scratch_holding_the_state_dir_refused() {
+    new_case
+    mkdir -p "$state_dir"
+    echo "user=codeo-agy-aaaaaaaa" >"$state_dir/codeo-agy-aaaaaaaa.state"
+    local before
+    before=$(tree_snap "$cdir/state")
+    : >"$log"
+    refuse_case state-parent 'the scratch directory must be empty' "$(dirname "$state_dir")"
+    assert_eq state-untouched "$before" "$(tree_snap "$cdir/state")"
+}
+
+case_stage_refused() {
+    new_case
+    local frag='the stage directory must be a real directory'
+    refuse_case missing "$frag" "$scr" "$cdir/nope"
+    echo x >"$cdir/afile"
+    refuse_case file "$frag" "$scr" "$cdir/afile"
+    mkdir "$cdir/real"
+    ln -s "$cdir/real" "$cdir/slink"
+    refuse_case symlink "$frag" "$scr" "$cdir/slink"
+    frag='the stage and scratch directories must not contain each other'
+    refuse_case equal "$frag" "$scr" "$scr"
+    mkdir "$scr/sub"
+    refuse_case inside "$frag" "$scr" "$scr/sub"
+    rmdir "$scr/sub"
+    refuse_case containing "$frag" "$scr" "$cdir"
+}
+
+case_stage_copied_without_following_links() {
+    new_case
+    local rc=0 outside=$cdir/outside
+    mkdir -p "$outside/dir" "$cdir/stage/input"
+    stage=$cdir/stage
+    echo secret >"$outside/secret"
+    chmod 0600 "$outside/secret"
+    echo inner >"$outside/dir/inner"
+    echo a >"$stage/input/a.txt"
+    chmod 0600 "$stage/input/a.txt"
+    echo h >"$stage/.hidden"
+    ln -s "$outside/secret" "$stage/link-file"
+    ln -s "$outside/dir" "$stage/link-dir"
+    ln "$stage/input/a.txt" "$stage/hard.txt"
+    local snap_out snap_stage
+    snap_out=$(tree_snap "$outside")
+    snap_stage=$(tree_snap "$stage")
+    boundary_up a "$checkout" "$scr" "$cdir/agy" "$stage" || rc=$?
+    assert_eq rc 0 "$rc"
+    assert_eq names ".hidden
+hard.txt
+input
+link-dir
+link-file" "$(ls -A "$scr")"
+    [[ -L $scr/link-file && -L $scr/link-dir ]] || assert_eq links-stay-links yes no
+    assert_eq link-target "$outside/secret" "$(readlink "$scr/link-file")"
+    assert_eq link-dir-target "$outside/dir" "$(readlink "$scr/link-dir")"
+    [[ -f $scr/hard.txt && ! -L $scr/hard.txt ]] || assert_eq hard-link-is-a-file yes no
+    assert_eq copied-content a "$(cat "$scr/input/a.txt")"
+    assert_eq hidden h "$(cat "$scr/.hidden")"
+    assert_eq copy-readable 644 "$(stat -c %a "$scr/input/a.txt")"
+    assert_eq outside-untouched "$snap_out" "$(tree_snap "$outside")"
+    assert_eq stage-untouched "$snap_stage" "$(tree_snap "$stage")"
+    assert_eq secret-mode 600 "$(stat -c %a "$outside/secret")"
+    # the hand-over names the scratch directory and what is in it, nothing else
+    assert_eq handover-outside "" "$(grep '^chown ' "$log" | tr ' ' '\n' | grep '^/' | grep -v "^$scr" || true)"
+    assert_match handover-top "(^|"$'\n'")$scr($|"$'\n'")" "$(cat "$cdir/shim/owned.list")"
+    assert_eq no-chown-on-stage "" "$(grep -F -- "$stage" "$log" | grep -E '^(chown|chmod)' || true)"
+    assert_eq no-chmod-r "" "$(grep -E '^find .*(-L|-H) ' "$log" || true)"
+    boundary_down
+    assert_clean
+}
+
+case_failed_setup_empties_the_scratch_directory() {
+    new_case
+    make_stage
+    mkdir "$stage/d"
+    echo y >"$stage/d/y"
+    echo "$scr" >"$cdir/shim/deny.paths"
+    local rc=0 snap
+    snap=$(tree_snap "$stage")
+    boundary_up a "$checkout" "$scr" "$cdir/agy" "$stage" || rc=$?
+    assert_eq rc 3 "$rc"
+    assert_match check '^scratch writable — ' "$boundary_failure"
+    assert_eq emptied "" "$(ls -A "$scr")"
+    assert_eq stage-unchanged "$snap" "$(tree_snap "$stage")"
+    assert_match emptied-by-find "^find $scr -mindepth 1 -delete\$" "$(grep -F -- "find $scr -mindepth 1 -delete" "$log")"
+    assert_clean
+}
+
 case_scratch_name_prefix_is_not_ancestor() {
     # a sibling whose name is a prefix of the checkout's name is not an ancestor of it
     new_case
@@ -821,7 +946,7 @@ case_reap_removes_a_stale_tmp() {
     assert_eq tmp-gone "" "$(find "$state_dir" -mindepth 1)"
 }
 
-for c in scratch_is_home scratch_is_ancestor_of_checkout scratch_is_checkout scratch_inside_checkout scratch_is_root scratch_not_owned scratch_name_prefix_is_not_ancestor scratch_under_home_is_accepted fail_scratch_writable fail_uid_owns_nothing fail_uid_owns_nothing_timeout fail_uid_owns_nothing_walk_error fail_uid_owns_nothing_walk_error_more walk_stderr_removed_on_signal uid_owns_nothing_tolerates_vanished_files uid_owns_nothing_tolerates_typographic_quotes reap_unproved_state_never_sweeps sweep_exit_one_is_quiet sweep_starting_points ipc_removed sweep_failure_continues short_mode_round_trip token_unified_layout token_only_empty signal_during_boundary_up name_collision reap_removes_a_stale_tmp checks_order fail_sudo fail_tools fail_tools_ps fail_sign_in_token fail_user_created fail_checkout_write_refused \
+for c in scratch_must_be_empty scratch_symlink_refused scratch_holding_the_state_dir_refused stage_refused stage_copied_without_following_links failed_setup_empties_the_scratch_directory scratch_is_home scratch_is_ancestor_of_checkout scratch_is_checkout scratch_inside_checkout scratch_is_root scratch_not_owned scratch_name_prefix_is_not_ancestor scratch_under_home_is_accepted fail_scratch_writable fail_uid_owns_nothing fail_uid_owns_nothing_timeout fail_uid_owns_nothing_walk_error fail_uid_owns_nothing_walk_error_more walk_stderr_removed_on_signal uid_owns_nothing_tolerates_vanished_files uid_owns_nothing_tolerates_typographic_quotes reap_unproved_state_never_sweeps sweep_exit_one_is_quiet sweep_starting_points ipc_removed sweep_failure_continues short_mode_round_trip token_unified_layout token_only_empty signal_during_boundary_up name_collision reap_removes_a_stale_tmp checks_order fail_sudo fail_tools fail_tools_ps fail_sign_in_token fail_user_created fail_checkout_write_refused \
     fail_home_write_refused fail_checkout_not_writable_by_others fail_sudo_as_the_second_user_refused \
     fail_checkout_read fail_checkout_read_profile_b platform world_writable_in_checkout profile_b_mode \
     teardown_sweep_order survivor_blocks_root_steps zombie_does_not_block_teardown handback_failure_is_reported down_idempotent_and_signals reap_stale hostile_names useradd_fails cli_session; do

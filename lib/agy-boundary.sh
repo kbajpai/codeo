@@ -3,7 +3,8 @@
 # at source time. Linux only; it needs passwordless `sudo -n` and never prompts.
 #
 # The run's life, in order: boundary_up creates the user (codeo-agy-<8 hex>, no sudoers entry), copies
-# the sign-in token and the agy binary into the user's home, hands the scratch directory over, proves
+# the sign-in token and the agy binary into the user's home, copies the stage directory into the empty
+# scratch directory and hands the copies over, proves
 # with probes run as that user what it can and cannot touch, and (profile b) closes the checkout's top
 # directory to "other". boundary_down ends it on every ending the caller can handle. After SIGKILL,
 # which nothing can handle, the user, its home and the state file remain until the next boundary_up
@@ -17,7 +18,7 @@
 #
 # Functions:
 #   boundary_state_dir               print ${XDG_STATE_HOME:-$HOME/.local/state}/codeo/agy-boundary
-#   boundary_up <a|b> <checkout> <scratch> <agy-command>
+#   boundary_up <a|b> <checkout> <scratch> <agy-command> [<stage>]
 #                                    0: sets boundary_state, boundary_user, boundary_agy (the copied
 #                                    binary) and boundary_prefix (the words that run a command as the
 #                                    user); 3: sets boundary_failure="<check> — <detail>" and leaves
@@ -356,7 +357,7 @@ _b_probe_write() {
 }
 
 _b_up_run() {
-    local profile=$1 checkout=$2 scratch=$3 agy_cmd=$4
+    local profile=$1 checkout=$2 scratch=$3 agy_cmd=$4 stage=${5:-}
     local os missing='' tool agy_path token tokens have_token suffix user entry uid home ww rc dir other state errf bad badline line
 
     if [[ $profile != a && $profile != b ]]; then
@@ -365,6 +366,13 @@ _b_up_run() {
     fi
     if [[ ! -d $checkout || ! -d $scratch ]]; then
         boundary_failure="usage — the checkout and the scratch directory must exist"
+        return 2
+    fi
+    # a symlink is judged on the path as given, before it is canonicalised (trailing slashes would hide it)
+    local scratch_given=$scratch
+    while [[ ${#scratch_given} -gt 1 && $scratch_given == */ ]]; do scratch_given=${scratch_given%/}; done
+    if [[ -L $scratch_given ]]; then
+        boundary_failure="usage — the scratch directory must be a real directory, not a symlink"
         return 2
     fi
     checkout=$(cd -- "$checkout" && pwd -P)
@@ -395,6 +403,25 @@ _b_up_run() {
     fi
     if [[ $scratch == "${checkout%/}"/* ]]; then
         boundary_failure="usage — the scratch directory is inside the checkout"
+        return 2
+    fi
+    # the optional stage directory: the caller's own inputs, copied into the scratch directory below
+    if [[ -n $stage ]]; then
+        local stage_given=$stage
+        while [[ ${#stage_given} -gt 1 && $stage_given == */ ]]; do stage_given=${stage_given%/}; done
+        if [[ -L $stage_given || ! -d $stage ]]; then
+            boundary_failure="usage — the stage directory must be a real directory"
+            return 2
+        fi
+        stage=$(cd -- "$stage" && pwd -P)
+        if [[ $stage == "$scratch" || $stage == "${scratch%/}"/* || $scratch == "${stage%/}"/* || $stage == / ]]; then
+            boundary_failure="usage — the stage and scratch directories must not contain each other"
+            return 2
+        fi
+    fi
+    # the set-up fills the scratch directory, so it starts empty (dotfiles included)
+    if (shopt -s dotglob nullglob && set -- "$scratch"/* && [[ $# -gt 0 ]]); then
+        boundary_failure="usage — the scratch directory must be empty"
         return 2
     fi
 
@@ -565,15 +592,17 @@ _b_up_run() {
         [[ $profile == b ]] || { _b_fail "checkout read" "the second user cannot read $checkout"; return 3; }
     fi
 
-    # The scratch directory is opened and handed over last, after every check that can fail for the
-    # checkout, so a run that falls back to copy-only has changed nothing there (the modes are recorded
-    # and restored if the last check fails).
-    _b_scratch_modes=()
-    while IFS= read -r -d '' ww; do
-        _b_scratch_modes+=("$ww")
-    done < <(find "$scratch" ! -type l -printf '%m %p\0' 2>/dev/null)
-    chmod -R a+rX -- "$scratch" || { _b_fail "scratch writable" "cannot open $scratch for reading"; return 3; }
-    sudo -n chown -- "$user" "$scratch" || { _b_fail "scratch writable" "cannot hand $scratch to $user"; return 3; }
+    # The stage is copied into the (empty) scratch directory last, after every check that can fail for
+    # the checkout, as the invoking user and without following a link; only the copies are made
+    # readable and handed to the second user. Nothing that existed before is opened or given away.
+    _b_copied=$scratch
+    if [[ -n $stage ]]; then
+        cp -R -P -- "$stage"/. "$scratch"/ || { _b_fail "scratch writable" "cannot copy $stage into $scratch"; return 3; }
+    fi
+    find "$scratch" -mindepth 1 ! -type l -exec chmod a+rX -- {} + ||
+        { _b_fail "scratch writable" "cannot open the copies in $scratch for reading"; return 3; }
+    sudo -n env PATH=$_b_root_path find "$scratch" -xdev -exec chown -h -- "$user" {} + ||
+        { _b_fail "scratch writable" "cannot hand $scratch to $user"; return 3; }
     other=$scratch/.codeo-boundary-probe-$$-$RANDOM
     if _b_as_user touch -- "$other" 2>/dev/null && _b_as_user ls -a -- "$scratch" 2>/dev/null | grep -qF -- "${other##*/}"; then
         _b_as_user rm -f -- "$other" 2>/dev/null || true
@@ -585,25 +614,19 @@ _b_up_run() {
     return 0
 }
 
-# _b_scratch_restore: put back the modes recorded before the scratch directory was opened.
-_b_scratch_restore() {
-    local i ent
-    for ((i = ${#_b_scratch_modes[@]} - 1; i >= 0; i--)); do
-        ent=${_b_scratch_modes[i]}
-        chmod "${ent%% *}" -- "${ent#* }" 2>/dev/null || true
-    done
-    _b_scratch_modes=()
-}
-
 boundary_up() {
     local rc=0
-    _b_scratch_modes=()
+    _b_copied=
     boundary_failure= boundary_state= boundary_user= boundary_agy=
     boundary_prefix=()
-    _b_up_run "${1:-}" "${2:-}" "${3:-}" "${4:-agy}" || rc=$?
+    _b_up_run "${1:-}" "${2:-}" "${3:-}" "${4:-agy}" "${5:-}" || rc=$?
     if [[ $rc -ne 0 ]]; then
         boundary_down
-        _b_scratch_restore
+        # a failure after the copy: the copies were handed back above; empty the directory again
+        if [[ -n $_b_copied && -d $_b_copied && ! -L $_b_copied ]]; then
+            find "$_b_copied" -mindepth 1 -delete 2>/dev/null || true
+        fi
     fi
+    _b_copied=
     return "$rc"
 }

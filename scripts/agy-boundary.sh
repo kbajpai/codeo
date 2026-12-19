@@ -2,11 +2,13 @@
 # Runs a command against agy's throwaway second OS user (lib/agy-boundary.sh): the canary and the
 # tests use this; review.sh sources the library directly.
 #
-#   agy-boundary.sh session <a|b> --checkout <dir> --scratch <dir> [--agy <cmd>] -- <cmd> [args...]
+#   agy-boundary.sh session <a|b> --checkout <dir> --scratch <dir> [--stage <dir>] [--agy <cmd>] -- <cmd> [args...]
 #                               bring the boundary up (profile a: the user reads the checkout;
 #                               profile b: it cannot), run <cmd> [args...] <state-path> as the invoking
 #                               user, tear the boundary down on every ending (exit, SIGTERM, SIGINT,
-#                               SIGHUP) and exit with the command's status. --agy names the agy command
+#                               SIGHUP) and exit with the command's status. The scratch directory must be
+#                               empty; --stage names a directory whose contents are copied into it (links
+#                               stay links) and handed to the user. --agy names the agy command
 #                               to copy (default agy). When a check fails it prints
 #                               `codeo: agy boundary not set up: <check> — <detail>` and exits 3.
 #   agy-boundary.sh exec <state> [--cwd <dir>] -- <argv...>
@@ -28,7 +30,7 @@ source "$plugin_root/lib/agy-boundary.sh"
 
 usage() {
     cat <<'EOF'
-usage: agy-boundary.sh session <a|b> --checkout <dir> --scratch <dir> [--agy <cmd>] -- <cmd> [args...]
+usage: agy-boundary.sh session <a|b> --checkout <dir> --scratch <dir> [--stage <dir>] [--agy <cmd>] -- <cmd> [args...]
        agy-boundary.sh exec <state> [--cwd <dir>] -- <argv...>
        agy-boundary.sh reap
        agy-boundary.sh -h | --help
@@ -59,13 +61,14 @@ down_and_exit() {
 }
 
 cmd_session() {
-    local profile=${1:-} checkout='' scratch='' agy=agy rc=0
+    local profile=${1:-} checkout='' scratch='' stage='' agy=agy rc=0
     [[ $profile == a || $profile == b ]] || die_usage "session takes a profile, a or b"
     shift
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --checkout) [[ $# -ge 2 ]] || die_usage "--checkout takes a directory"; checkout=$2; shift 2 ;;
             --scratch) [[ $# -ge 2 ]] || die_usage "--scratch takes a directory"; scratch=$2; shift 2 ;;
+            --stage) [[ $# -ge 2 ]] || die_usage "--stage takes a directory"; stage=$2; shift 2 ;;
             --agy) [[ $# -ge 2 ]] || die_usage "--agy takes a command"; agy=$2; shift 2 ;;
             --) shift; break ;;
             *) die_usage "unknown argument '$1'" ;;
@@ -76,7 +79,7 @@ cmd_session() {
     trap 'down_and_exit 143' TERM
     trap 'down_and_exit 130' INT
     trap 'down_and_exit 129' HUP
-    boundary_up "$profile" "$checkout" "$scratch" "$agy" || rc=$?
+    boundary_up "$profile" "$checkout" "$scratch" "$agy" "$stage" || rc=$?
     if [[ $rc -eq 2 ]]; then
         echo "codeo: $boundary_failure" >&2
         exit 2
