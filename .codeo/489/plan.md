@@ -33,6 +33,7 @@ What exploration found, so the questions make sense:
 In every option the environment variables stay as a one-run override on top, with `CODEO_GATE_MAC_HOST` kept as is (new ones, if any, are named in Q3 and documented).
 
 **Answer:**
+Option 1 — user-level file `${XDG_CONFIG_HOME:-$HOME/.config}/codeo/gate.json`, keyed by lowercase `<owner>/<name>`. (Answered in the conversation, 2026-12-19.)
 
 ### Q2 — How does a user switch, and switch back?
 
@@ -43,6 +44,7 @@ In every option the environment variables stay as a one-run override on top, wit
 - **No command, document the file.** Smallest change, but the "reversible switch" is a text edit and the validation is only seen on the next gate run.
 
 **Answer:**
+Option 1 — `codeo gate config set <key> <value>`, `unset <key>`, and `show`. (Answered in the conversation.)
 
 ### Q3 — Which keys can a user override?
 
@@ -55,6 +57,7 @@ In every option the environment variables stay as a one-run override on top, wit
 New per-key environment variables (`CODEO_GATE_MODE` and so on) are not planned in any option, since the file plus `CODEO_GATE_MAC_HOST` cover a one-run override today; say if you want them.
 
 **Answer:**
+Option 1 — `mode`, `macHost`, `macMode`, and `prReview` per user; `queueLabel` stays repo-wide. The reply left "Also add `CODEO_GATE_MODE` as a one-run env override" as an offer to be added or not; read as: **no new env vars** (my reading, stated in the plan; say so if `CODEO_GATE_MODE` is wanted). (Answered in the conversation.)
 
 ### Q4 — Which ruleset checks does doctor still run for a user in `local` mode?
 
@@ -67,6 +70,7 @@ New per-key environment variables (`CODEO_GATE_MODE` and so on) are not planned 
 Either way doctor learns the effective mode from `gate.sh settings` rather than reading `.gate.mode` itself.
 
 **Answer:**
+Option 1 — keep today's behavior based on the effective mode, and file the over-wide ruleset skip as a separate follow-up issue. (Answered in the conversation.)
 
 ### Q5 — How do a `local` user and a `github` user share one pull request?
 
@@ -77,6 +81,7 @@ Either way doctor learns the effective mode from `gate.sh settings` rather than 
 - **Add a per-user opt-in label.** Needs `queueLabel` per user (Q3, third option) and more moving parts.
 
 **Answer:**
+Option 1 — no new rule; document the `ready-to-merge` opt-in, the per-clone lock, and the GitHub required-checks coexistence behavior. (Answered in the conversation.)
 
 ### Q6 — Does this repository's own committed `gate` block change in this issue?
 
@@ -86,6 +91,7 @@ Either way doctor learns the effective mode from `gate.sh settings` rather than 
 - **Change the default to `github` in this issue,** and write the gatekeeper's `local` setting to your user file in the same change. It fixes the macOS and container noise at once, but the live gatekeeper is `github` for everyone the moment it merges.
 
 **Answer:**
+Option 1 — leave this repo's committed `.codeo/config.json` unchanged in #489; move the default to `github` in a follow-up once the switch has shipped and the gatekeeper has opted in locally. (Answered in the conversation.)
 
 ### Q7 — What does `codeo gate settings` show, and does it say where a value came from?
 
@@ -96,6 +102,7 @@ Either way doctor learns the effective mode from `gate.sh settings` rather than 
 - **No source output.** `show` from Q2's command is then the only way to see what is overridden, and `settings` stays as is.
 
 **Answer:**
+Option 1 — keep the five exact lines in `codeo gate settings`, add `--sources`, and show the source beside each value in `codeo gate status`. (Answered in the conversation.)
 
 ## Notes
 
