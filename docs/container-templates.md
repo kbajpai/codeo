@@ -195,7 +195,7 @@ If a build needs more than the image holds, such as a different pinned sandbox i
 - `web/`, the Angular app, generated and shipped as is (its `package.json`, `angular.json`, `src/` and the rest; no `node_modules`)
 - `examples/csharp-angular/scripts/generate-web.sh`, which regenerates that app into `web/` (it refuses when `web/angular.json` exists: delete `web/` first), and `examples/csharp-angular/scripts/run-suites.sh`, which runs every suite in `.codeo/config.json`, build then test
 
-The example has not been built by this repository's tests: its suite never runs .NET, Node or Docker, and it uses stub commands in their place. The engineer built the example's image on their own host for #392. To use it in a project that adopted the templates:
+The example has not been built by this repository's tests: its suite never runs .NET, Node or Docker, and it uses stub commands in their place. To use it in a project that adopted the templates:
 
 1. Copy the toolchain section of `examples/csharp-angular/.devcontainer/Dockerfile` into the section between the markers of your `.devcontainer/Dockerfile`.
 2. Merge the suites in `examples/csharp-angular/codeo-suites.json` into the `suites` array of your `.codeo/config.json`.
