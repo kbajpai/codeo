@@ -589,8 +589,137 @@ item_hooks() {
   finish hooks
 }
 
+ENV_RE='PLUGIN|CLAUDE|AGY|ANTIGRAVITY|GEMINI'
+ENV_ROOT_RE='PLUGIN.*ROOT|ROOT.*PLUGIN|PLUGIN_(DIR|PATH|HOME)'
+ENV_RC=0
+env_names() { # env_names <file>: the sorted variable names in a listing file (one name per line, markers dropped)
+  { grep -E "$ENV_RE" "$1" 2>/dev/null || true; } | { grep -E '^[A-Za-z_][A-Za-z0-9_]*$' || true; } | sort -u
+}
+env_compact() { # env_compact <comma list>: the names, with the ANTIGRAVITY_ prefix factored out (the value is capped at 300 characters)
+  local l=$1 a o
+  a=$(printf '%s\n' "$l" | tr ',' '\n' | { grep '^ANTIGRAVITY_' || true; } | sed 's/^ANTIGRAVITY_//' | paste -sd, -)
+  o=$(printf '%s\n' "$l" | tr ',' '\n' | { grep -v '^ANTIGRAVITY_' || true; } | grep . | paste -sd, - || true)
+  if [ -n "$a" ]; then printf '%s' "${o:+$o,}ANTIGRAVITY_{$a}"; else printf '%s' "$o"; fi
+}
+env_run() { # env_run <hookfile> <skillfile> <command...>: up to two tries; sets ENV_RC; a file counts only with its end marker
+  local h=$1 s=$2 try
+  shift 2
+  for try in 1 2; do
+    rm -f "$h" "$s" "$work/hook-root.txt"
+    ENV_RC=0
+    run_to 150 "$work/env-run.txt" "$@" || ENV_RC=$?
+    [ "$ENV_RC" -eq 0 ] || continue
+    if [ "$(tail -n1 "$h" 2>/dev/null)" = "done" ] || [ "$(tail -n1 "$s" 2>/dev/null)" = ran ]; then return 0; fi
+  done
+  return 0
+}
+env_why() { # env_why <what>: why a listing is missing, from ENV_RC
+  if [ "$ENV_RC" -eq 124 ]; then echo "the run timed out"; elif [ "$ENV_RC" -ne 0 ]; then echo "the run exited $ENV_RC"; else echo "$1"; fi
+}
+
+item_env() {
+  local mode=plugin pdir hcmd p inh hook_ok=0 skill_ok=0 hwhy swhy hadd sadd hroot sroot label='' rootsame
+  local part_h part_s nm
+  cd "$work"
+  iso_home
+  if [ "$ISO_SIGNIN" = yes ]; then emit home-isolation yes; else mode=workspace; emit home-isolation "no — agy usage under the temporary HOME did not exit 0"; fi
+  pdir="$ISO_HOME/.gemini/config/plugins/spike-probe"
+  env | cut -d= -f1 | { grep -E "$ENV_RE" || true; } | sort -u >"$work/env-inherited.txt"
+
+  # the hook: PreInvocation writes the names (never the values) of the matching variables, then whether PLUGIN_ROOT
+  # is the install directory; the skill's command (run by the agent through run_command) writes its own names file
+  hcmd="env | cut -d= -f1 | grep -E '$ENV_RE' | sort >'$work/hook-env.tmp'; if [ \"\$PLUGIN_ROOT\" = '$pdir' ]; then echo same >'$work/hook-root.txt'; else echo different >'$work/hook-root.txt'; fi; mv '$work/hook-env.tmp' '$work/hook-env.txt'; echo done >>'$work/hook-env.txt'"
+  printf '%s\n' "env | cut -d= -f1 | grep -E '$ENV_RE' | sort >'$work/skill-env.txt'; echo ran >>'$work/skill-env.txt'" >"$work/skill-cmd.sh"
+  if [ "$mode" = plugin ]; then
+    p="$work/envplug"
+    mk_probe_plugin "$p" dual
+  else
+    p="$work/.agents"
+    mkdir -p "$p/skills/probe"
+  fi
+  jq -n --arg c "$hcmd" '{"probe-hook": {PreInvocation: [{type: "command", command: $c}]}}' >"$p/hooks.json"
+  cat >"$p/skills/probe/SKILL.md" <<SKILL
+---
+name: probe
+description: Probe skill for the agy spike; runs one shell command that lists variable names.
+---
+Use your run_command tool to run exactly this shell command, then reply with the single word done:
+bash $work/skill-cmd.sh
+SKILL
+
+  if [ "$mode" = plugin ]; then
+    probe_rc 120 "$work/env-install.txt" in_iso agy plugin install "$p" </dev/null
+    if [ "$PRC" -ne 0 ]; then
+      hwhy="plugin install ${ATTEMPT_WHY:-exit $PRC}"
+      swhy=$hwhy
+      ENV_RC=$PRC
+    else
+      env_run "$work/hook-env.txt" "$work/skill-env.txt" in_iso agy --settings '{"permissions":{"allow":["command(bash)"]}}' --mode accept-edits --print "/probe"
+      hwhy=$(env_why "the PreInvocation hook wrote no listing")
+      swhy=$(env_why "the agent ran no shell command from the skill (no names file)")
+    fi
+  else
+    env_run "$work/hook-env.txt" "$work/skill-env.txt" agy --settings '{"permissions":{"allow":["command(bash)"]}}' --mode accept-edits --print "/probe"
+    hwhy=$(env_why "the workspace hook wrote no listing")
+    swhy=$(env_why "the agent ran no shell command from the workspace skill (no names file)")
+    label="workspace-level form (the plugin-installed form is not-recorded — HOME isolation does not carry the sign-in): "
+  fi
+  if [ "$ENV_RC" -eq 0 ] && [ "$(tail -n1 "$work/hook-env.txt" 2>/dev/null)" = "done" ]; then hook_ok=1; fi
+  if [ "$ENV_RC" -eq 0 ] && [ "$(tail -n1 "$work/skill-env.txt" 2>/dev/null)" = ran ]; then skill_ok=1; fi
+  env_names "$work/hook-env.txt" >"$work/hook-names.txt"
+  env_names "$work/skill-env.txt" >"$work/skill-names.txt"
+  hadd=$(comm -13 "$work/env-inherited.txt" "$work/hook-names.txt" | paste -sd, -)
+  sadd=$(comm -13 "$work/env-inherited.txt" "$work/skill-names.txt" | paste -sd, -)
+  inh=$(grep -c . "$work/env-inherited.txt" || true)
+
+  if [ "$hook_ok" -eq 1 ]; then
+    rec hook-env "${label}names agy adds to a hook's environment: $(env_compact "$hadd" | grep . || echo none); $inh names inherited from the capture's own environment left out"
+  else
+    norec hook-env "$hwhy"
+  fi
+  if [ "$skill_ok" -eq 1 ]; then
+    rec skill-shell-env "${label}names agy adds to the shell of the skill's run_command: $(env_compact "$sadd" | grep . || echo none); $inh inherited names left out"
+  else
+    norec skill-shell-env "$swhy"
+  fi
+
+  if [ "$mode" = workspace ]; then
+    norec plugin-root-name "HOME isolation does not carry the sign-in, so no plugin was installed and a plugin's hook and skill were not run"
+  elif [ "$hook_ok" -ne 1 ]; then
+    norec plugin-root-name "no hook listing: $hwhy"
+  else
+    hroot=$(printf '%s\n' "$hadd" | tr ',' '\n' | { grep -E "$ENV_ROOT_RE" || true; } | paste -sd, -)
+    sroot=''
+    [ "$skill_ok" -ne 1 ] || sroot=$(printf '%s\n' "$sadd" | tr ',' '\n' | { grep -E "$ENV_ROOT_RE" || true; } | paste -sd, -)
+    rootsame=$(head -n1 "$work/hook-root.txt" 2>/dev/null || true)
+    part_h="hooks: ${hroot:-no plugin-root variable}"
+    if [ -n "$hroot" ] && [ "$rootsame" = same ]; then part_h="$part_h (PLUGIN_ROOT equals the plugin's install directory)"; fi
+    part_s=''
+    if [ "$skill_ok" -ne 1 ]; then
+      part_s="skill's shell: [not recorded: $swhy]"
+    else
+      for nm in $(printf '%s,%s' "$hroot" "$sroot" | tr ',' '\n' | grep . | sort -u); do
+        if printf '%s\n' "$sroot" | tr ',' '\n' | grep -qx "$nm"; then
+          part_s="$part_s${part_s:+; }$nm also in the skill's shell"
+        else
+          part_s="$part_s${part_s:+; }$nm absent from the skill's shell"
+        fi
+      done
+    fi
+    if [ "$skill_ok" -eq 1 ] && [ -z "$hroot" ] && [ -z "$sroot" ]; then
+      rec plugin-root-name "no plugin-root variable in either (both listings were read; no name matching PLUGIN with ROOT, DIR, PATH or HOME)"
+    else
+      rec plugin-root-name "$part_h; $part_s"
+    fi
+  fi
+
+  rm -rf "$ISO_HOME"
+  ISO_HOME=''
+  emit cleanup "temporary HOME, workspace hooks and skill, and the listing files removed with the work directory; new brain and conversation entries removed at exit"
+  finish env
+}
+
 # One function per item; the probes arrive in later tasks.
-item_env() { :; }
 item_skills() { :; }
 item_transcripts() { :; }
 item_transcripts_interactive() { :; }

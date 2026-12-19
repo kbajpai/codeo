@@ -1,0 +1,10 @@
+item: env
+agy-version: 1.6.1
+claude-version: 2.1.353 (Claude Code)
+date: 2026-12-19T16:53:21Z
+status: recorded
+home-isolation: yes
+hook-env: recorded — names agy adds to a hook's environment: PLUGIN_DATA,PLUGIN_ROOT,ANTIGRAVITY_{CONVERSATION_ID}; 15 names inherited from the capture's own environment left out
+skill-shell-env: recorded — names agy adds to the shell of the skill's run_command: ANTIGRAVITY_{AGENT,AGENTAPI_EXE,APP_DATA_DIR,CONVERSATION_ID,CSRF_TOKEN,LS_ADDRESS,LS_VERSION,PROJECT_ID,ROOT_CONVERSATION_ID,SOURCE_METADATA,TRAJECTORY_ID}; 15 inherited names left out
+plugin-root-name: recorded — hooks: PLUGIN_ROOT (PLUGIN_ROOT equals the plugin's install directory); PLUGIN_ROOT absent from the skill's shell
+cleanup: temporary HOME, workspace hooks and skill, and the listing files removed with the work directory; new brain and conversation entries removed at exit

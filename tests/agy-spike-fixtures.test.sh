@@ -250,4 +250,91 @@ in_iso_needs_home() {
   ! bash -c '. "$1"; ISO_HOME=; run_to 5 /dev/null in_iso true' _ "$script"
 }
 check "run_to refuses in_iso when ISO_HOME is empty" in_iso_needs_home
+
+# item 3: the plugin-root variable, hooks versus skills
+check "spike-env-result.txt has the item-3 shape" result_shape "$fx/spike-env-result.txt" env \
+  home-isolation hook-env skill-shell-env plugin-root-name cleanup
+env_names_only() { # the first two values list variable names only: no = in them
+  local k v
+  for k in hook-env skill-shell-env; do
+    v=$(grep "^$k: " "$fx/spike-env-result.txt") || return 1
+    case "${v#*: }" in *=*) echo "$k has an =" >&2; return 1 ;; esac
+  done
+}
+check "hook-env and skill-shell-env hold names only, no =" env_names_only
+
+# item_env against a stub agy: STUB_MODE picks what the run does. install copies the plugin into the HOME it runs
+# under; a run executes the installed hook command (with PLUGIN_ROOT set, or not) and the skill's bash line.
+stub_item_env() { # stub_item_env <mode>: leaves the result in $tmp/env-<mode>/spike-env-result.txt
+  local m=$1 st="$tmp/envstub-$1" o="$tmp/env-$1"
+  mkdir -p "$st" "$o" "$tmp/envhome-$1/.gemini"
+  cat >"$st/agy" <<'STUB'
+#!/usr/bin/env bash
+case "$1" in --version) echo 1.6.1; exit 0 ;; usage) exit 0 ;; esac
+if [ "$1" = plugin ]; then
+  if [ "$2" = install ]; then mkdir -p "$HOME/.gemini/config/plugins/spike-probe"; cp -r "$3"/. "$HOME/.gemini/config/plugins/spike-probe/"; fi
+  exit 0
+fi
+case "$STUB_MODE" in t124) exit 124 ;; silent) exit 0 ;; esac
+pd="$HOME/.gemini/config/plugins/spike-probe"
+hc=$(jq -r '.["probe-hook"].PreInvocation[0].command' "$pd/hooks.json")
+case "$STUB_MODE" in
+  hookonly | both | rootboth) PLUGIN_ROOT="$pd" PLUGIN_DATA=x ANTIGRAVITY_CONVERSATION_ID=c bash -c "$hc" ;;
+  bothnoroot) ANTIGRAVITY_CONVERSATION_ID=c bash -c "$hc" ;;
+esac
+sc=$(grep '^bash ' "$pd/skills/probe/SKILL.md")
+case "$STUB_MODE" in
+  both | bothnoroot) ANTIGRAVITY_AGENT=a bash -c "$sc" ;;
+  rootboth) PLUGIN_ROOT="$pd" ANTIGRAVITY_AGENT=a bash -c "$sc" ;;
+esac
+echo done
+STUB
+  chmod +x "$st/agy"
+  STUB_MODE=$m HOME="$tmp/envhome-$m" PATH="$st:$PATH" bash -c '. "$1"; dir=$2; TMO=timeout; mk_work; item_env' _ "$script" "$o" >/dev/null 2>&1
+}
+env_val() { grep "^$2: " "$tmp/env-$1/spike-env-result.txt" | cut -d' ' -f2-; }
+env_all_not_recorded() {
+  local m=$1 k v
+  [ -f "$tmp/env-$m/spike-env-result.txt" ] || return 1
+  for k in hook-env skill-shell-env plugin-root-name; do
+    v=$(env_val "$m" "$k")
+    case "$v" in "not-recorded — "*) ;; *) echo "$m: $k is [$v]" >&2; return 1 ;; esac
+  done
+  ! grep -Eqi 'no plugin-root variable|absent|none seen|not set' "$tmp/env-$m/spike-env-result.txt"
+}
+stub_env_124() { stub_item_env t124; env_all_not_recorded t124; }
+check "item_env with an agy that times out records hook-env, skill-shell-env and plugin-root-name not-recorded" stub_env_124
+stub_env_silent() { stub_item_env silent; env_all_not_recorded silent; }
+check "item_env with an agy that runs nothing records all three not-recorded, with no negative claim" stub_env_silent
+stub_env_hookonly() { # the hook fired but the agent ran no shell command: no negative about the skill
+  local v
+  stub_item_env hookonly
+  case "$(env_val hookonly hook-env)" in "recorded — "*) ;; *) return 1 ;; esac
+  case "$(env_val hookonly hook-env)" in *PLUGIN_ROOT*) ;; *) return 1 ;; esac
+  case "$(env_val hookonly skill-shell-env)" in "not-recorded — "*) ;; *) return 1 ;; esac
+  v=$(env_val hookonly plugin-root-name)
+  case "$v" in *"[not recorded: "*) ;; *) echo "[$v]" >&2; return 1 ;; esac
+  case "$v" in *PLUGIN_ROOT*) ;; *) return 1 ;; esac
+  case "$v" in *"no plugin-root variable"* | *absent*) return 1 ;; esac
+}
+check "item_env with a hook that fires and no shell command makes no negative claim about the skill" stub_env_hookonly
+stub_env_both() { # PLUGIN_ROOT in the hook only: recorded, skill side says absent
+  local v
+  stub_item_env both
+  case "$(env_val both skill-shell-env)" in "recorded — "*) ;; *) return 1 ;; esac
+  v=$(env_val both plugin-root-name)
+  case "$v" in "recorded — "*PLUGIN_ROOT*absent*) ;; *) echo "[$v]" >&2; return 1 ;; esac
+  case "$(env_val both hook-env)$(env_val both skill-shell-env)" in *=*) return 1 ;; esac
+}
+check "item_env names PLUGIN_ROOT as hook-only when the skill's shell lacks it" stub_env_both
+stub_env_rootboth() {
+  stub_item_env rootboth
+  case "$(env_val rootboth plugin-root-name)" in "recorded — "*PLUGIN_ROOT*"also in the skill"*) ;; *) return 1 ;; esac
+}
+check "item_env records PLUGIN_ROOT as the same name in hooks and in the skill's shell" stub_env_rootboth
+stub_env_none() {
+  stub_item_env bothnoroot
+  case "$(env_val bothnoroot plugin-root-name)" in "recorded — no plugin-root variable in either"*) ;; *) return 1 ;; esac
+}
+check "item_env records plainly when neither side has a plugin-root variable" stub_env_none
 if [ "$fail" -eq 0 ]; then echo "all cases passed"; else exit 1; fi
