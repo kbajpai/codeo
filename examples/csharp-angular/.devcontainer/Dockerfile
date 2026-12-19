@@ -112,10 +112,19 @@ RUN curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /tmp/docker.asc \
     && apt-get install -y --no-install-recommends docker-ce-cli docker-buildx-plugin docker-compose-plugin \
     && rm -rf /var/lib/apt/lists/*
 
-# kubectl from the official release, for this machine's architecture.
-RUN KUBECTL_VERSION="$(curl -fsSL https://dl.k8s.io/release/stable.txt)" \
-    && curl -fsSL "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/$(dpkg --print-architecture)/kubectl" -o /usr/local/bin/kubectl \
-    && chmod +x /usr/local/bin/kubectl \
+# kubectl from the official release, pinned by version and checked against its recorded SHA-256.
+ARG KUBECTL_VERSION=v1.38.0
+ARG KUBECTL_SHA256_AMD64=1926169e7cc6b4db41157ea544fb523ef2bf610602d2685839e5628fea9c6cdd
+ARG KUBECTL_SHA256_ARM64=221b7e17e75568a6b65f8c73e8c2db5392784c0083328b83e9c80e603817eee0
+RUN case "$(dpkg --print-architecture)" in \
+        amd64) sum="${KUBECTL_SHA256_AMD64}" ;; \
+        arm64) sum="${KUBECTL_SHA256_ARM64}" ;; \
+        *) echo "no pinned kubectl for $(dpkg --print-architecture)" >&2; exit 1 ;; \
+    esac \
+    && curl -fsSL "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/$(dpkg --print-architecture)/kubectl" -o /tmp/kubectl \
+    && echo "${sum}  /tmp/kubectl" | sha256sum -c - \
+    && install -m 0755 /tmp/kubectl /usr/local/bin/kubectl \
+    && rm -f /tmp/kubectl \
     && kubectl version --client
 # ---- End project toolchain -----------------------------------------------------------------------
 
