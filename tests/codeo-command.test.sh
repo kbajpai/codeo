@@ -567,9 +567,10 @@ t_list_rows() {
     list_stubs
     rm -f "${cm_home:?}"/*.sh
     local t=$'\t'
-    printf 'codeo-alice-140\texited\tExited (0) 2 days ago\ncodeo-home\trunning\tUp 1 hour\ncodeo-alice-131\trunning\tUp 3 hours\ncodeo-alice-9\tpaused\tUp 5 minutes (Paused)\ncodeo-alice-10\trestarting\tRestarting (1) 3 seconds ago\nother\trunning\tUp 1 hour\n' >"$cm_dir/docker_out"
+    printf 'codeo-alice-140\texited\tExited (0) 2 days ago\ncodeo-home\trunning\tUp 1 hour\ncodeo-bob-home\trunning\tUp 1 hour\ncodeo-alice-home\trunning\tUp 4 hours\ncodeo-alice-131\trunning\tUp 3 hours\ncodeo-alice-9\tpaused\tUp 5 minutes (Paused)\ncodeo-alice-10\trestarting\tRestarting (1) 3 seconds ago\nother\trunning\tUp 1 hour\n' >"$cm_dir/docker_out"
     printf 'img%scodeo-alice-131\n' "$t" >"$cm_dir/dinfo_codeo-alice-131"
     printf 'fix/a\nclean\n0\n' >"$cm_dir/dprobe_codeo-alice-131"
+    printf 'main\ndirty\n0\n' >"$cm_dir/dprobe_codeo-alice-home"
     printf 'NAME AGENT STATUS\ncodeo-133 claude running\ncodeo-12 claude stopped\ncodeo-5 claude running (detached)\nnotcodeo-7 claude running\n' >"$cm_dir/sbx_out"
     printf 'feat/s\n' >"$cm_dir/gbranch_codeo-133"
     mkdir -p "$cm_home/codeo-133"
@@ -580,14 +581,15 @@ t_list_rows() {
     printf -v w_h '%-*s' ${#ws} WORKSPACE
     printf -v w_d '%-*s' ${#ws} -
     printf -v w_v '%-*s' ${#ws} codeo-alice-131
-    want="ISSUE  KIND       NAME             $w_h  STATE       UP/AGE              TREE   BRANCH
-#9     container  codeo-alice-9    $w_d  paused      5 minutes (Paused)  -      -
-#10    container  codeo-alice-10   $w_d  restarting  3 seconds           -      -
-#131   container  codeo-alice-131  $w_v  running     3 hours             clean  fix/a
-#140   container  codeo-alice-140  $w_d  stopped     2 days              -      -
-#5     sandbox    codeo-5          $w_d  detached    -                   -      -
-#12    sandbox    codeo-12         $w_d  stopped     -                   -      -
-#133   sandbox    codeo-133        $ws  running     -                   clean  feat/s"
+    want="ISSUE  KIND       NAME              $w_h  STATE       UP/AGE              TREE   BRANCH
+home   container  codeo-alice-home  $w_d  running     4 hours             dirty  main
+#9     container  codeo-alice-9     $w_d  paused      5 minutes (Paused)  -      -
+#10    container  codeo-alice-10    $w_d  restarting  3 seconds           -      -
+#131   container  codeo-alice-131   $w_v  running     3 hours             clean  fix/a
+#140   container  codeo-alice-140   $w_d  stopped     2 days              -      -
+#5     sandbox    codeo-5           $w_d  detached    -                   -      -
+#12    sandbox    codeo-12          $w_d  stopped     -                   -      -
+#133   sandbox    codeo-133         $ws  running     -                   clean  feat/s"
     [[ "$cm_out" == "$want" ]] || fail "output: $cm_out"
     ! grep -qE '^(docker (start|run|stop|rm|exec codeo-alice-(140|9|10) )|sbx exec|curl)' "$cm_dir/calls" || fail "started something: $(cat "$cm_dir/calls")"
     [[ ! -e "$cm_home/codeo-container.sh" ]] || fail "downloaded a script"
@@ -595,6 +597,34 @@ t_list_rows() {
     grep -q "^git -C $cm_home/codeo-133 --no-optional-locks status --porcelain" "$cm_dir/calls" || fail "no sandbox status read"
     grep -q '^docker exec codeo-alice-131 bash -c ' "$cm_dir/calls" || fail "no container probe"
     [[ "$(grep -c '^docker inspect --format .*Mounts' "$cm_dir/calls")" -eq 1 ]] || fail "not one batched inspect: $(cat "$cm_dir/calls")"
+}
+
+t_list_shows_own_home_first() {
+    cm_setup "$current"
+    list_stubs
+    rm -f "${cm_home:?}"/*.sh
+    printf 'codeo-alice-3\trunning\tUp 1 hour\ncodeo-alice-home\trunning\tUp 2 hours\n' >"$cm_dir/docker_out"
+    printf 'NAME AGENT STATUS\n' >"$cm_dir/sbx_out"
+    printf 'main\nclean\n1\n' >"$cm_dir/dprobe_codeo-alice-home"
+    cm_run list
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    local second
+    second=$(sed -n 2p <<<"$cm_out")
+    [[ "$second" == home\ * ]] || fail "home not first: $cm_out"
+    [[ "$(list_cell "$second" KIND NAME)" == container && "$(list_cell "$second" NAME WORKSPACE)" == codeo-alice-home && "$(list_cell "$second" BRANCH)" == main ]] || fail "home row: $second"
+    grep -q '^docker exec codeo-alice-home bash -c .*/workspaces/codeo-home$' "$cm_dir/calls" || fail "no probe of codeo-home: $(cat "$cm_dir/calls")"
+}
+
+t_list_never_shows_another_owners_home() {
+    cm_setup "$current"
+    list_stubs
+    rm -f "${cm_home:?}"/*.sh
+    printf 'codeo-bob-home\trunning\tUp 1 hour\ncodeo-home\trunning\tUp 1 hour\n' >"$cm_dir/docker_out"
+    printf 'NAME AGENT STATUS\n' >"$cm_dir/sbx_out"
+    cm_run list
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$cm_out" == "no issue containers or sandboxes" ]] || fail "output: $cm_out"
+    ! grep -q '^docker exec' "$cm_dir/calls" || fail "ran something in it: $(cat "$cm_dir/calls")"
 }
 
 t_list_empty() {
@@ -2332,6 +2362,8 @@ cases=(
     t_list_reads_the_branch_of_a_running_owner_container
     t_list_header_and_alignment
     t_list_kind_column
+    t_list_shows_own_home_first
+    t_list_never_shows_another_owners_home
     t_list_tree_state
     t_list_up_age
     t_list_workspace_column

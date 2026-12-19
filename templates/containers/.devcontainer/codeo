@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 139
+# codeo-template: 143
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -2151,12 +2151,12 @@ list_probe() {
 }
 
 # cmd_list: print a table of the issue containers and sandboxes, one row each:
-# ISSUE  KIND  NAME  WORKSPACE  STATE  UP/AGE  TREE  BRANCH. Containers come first, by number, then unowned
-# containers, then sandboxes. Needs neither the scripts nor a download. A missing program is skipped; both programs
-# missing is an error. A program that is installed but fails to list is reported on stderr, what the other shows is
-# still printed, and the exit status is 1. Nothing is started, stopped or fetched, and nothing runs in a container
-# that is not running or not the caller's: its TREE and BRANCH are "-", and its state is paused or restarting when
-# docker says so, else stopped.
+# ISSUE  KIND  NAME  WORKSPACE  STATE  UP/AGE  TREE  BRANCH. The caller's home container is first, then containers by
+# number, then unowned containers, then sandboxes. Needs neither the scripts nor a download. A missing program is
+# skipped; both programs missing is an error. A program that is installed but fails to list is reported on stderr,
+# what the other shows is still printed, and the exit status is 1. Nothing is started, stopped or fetched, and nothing
+# runs in a container that is not running or not the caller's: its TREE and BRANCH are "-", and its state is paused or
+# restarting when docker says so, else stopped.
 cmd_list() {
     [[ $# -eq 0 ]] || short_usage
     home_dir >/dev/null # a refused home directory ends the command before anything is listed
@@ -2174,6 +2174,23 @@ cmd_list() {
         slug=$(owner_slug "$caller_login") || exit 1
         names=$(cut -f1 <<<"$listing")
         while IFS=$'\t' read -r name state status; do
+            if [[ "$name" == "@CODENAME@-$slug-home" ]]; then
+                # The caller's own home container, first in the table; nobody else's home is listed.
+                list_branch="-"
+                list_tree="-"
+                if [[ "$state" == running ]]; then
+                    list_probe "$name" "/workspaces/@CODENAME@-home"
+                elif [[ "$state" != paused && "$state" != restarting ]]; then
+                    state=stopped
+                fi
+                up=${status#Up }
+                up=${up#Exited (*) }
+                up=${up#Restarting (*) }
+                up=${up% ago}
+                kept+=("$name")
+                pre+=("0"$'\t'"0"$'\t'"home"$'\t'"container"$'\t'"$name"$'\t'"$state"$'\t'"${up:--}"$'\t'"$list_tree"$'\t'"$list_branch")
+                continue
+            fi
             [[ "$name" =~ ^@CODENAME@-($slug-)?([0-9]+)$ ]] || continue
             n=${BASH_REMATCH[2]}
             kind=container
