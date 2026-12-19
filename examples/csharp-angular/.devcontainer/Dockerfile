@@ -47,18 +47,29 @@ RUN userdel -r ubuntu \
 # .NET 10 SDK, Node 22, Playwright's Chromium (for ng test; it has amd64 and arm64 builds), the Docker CLI
 # (no engine, no socket) and kubectl.
 
-# .NET SDK from Microsoft's dotnet-install script, system-wide, with the native libraries it needs.
+# .NET SDK from Microsoft's release archive, system-wide, with the native libraries it needs. No installer script runs: the
+# archive is pinned by version and checked against the SHA512 Microsoft lists in release-metadata/10.0/releases.json.
+ARG DOTNET_SDK_VERSION=10.0.405
+ARG DOTNET_SHA512_AMD64=04194d97c08e371b9a91fa0617ad23dc6b228d3f7c776201c01af1433d569f95f3f30c88c6617c3bbc70f54eb8b4c4333a8b02bdb3ec80fb684dce54e2a37da5
+ARG DOTNET_SHA512_ARM64=edd11c67120c01ca567547f5eaf018fbff6dad7f3bf09b2528b81f4e52c99aec931be3a486552578b988937ef3fabf7a097e9d9fdc91473c79503ae3cee8d7bb
 ENV DOTNET_ROOT=/usr/share/dotnet \
     DOTNET_CLI_TELEMETRY_OPTOUT=1 \
     DOTNET_NOLOGO=1
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libicu-dev zlib1g libssl-dev \
     && rm -rf /var/lib/apt/lists/* \
-    && curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh \
-    && bash /tmp/dotnet-install.sh --channel 10.0 --install-dir "${DOTNET_ROOT}" \
-    && rm /tmp/dotnet-install.sh \
+    && case "$(dpkg --print-architecture)" in \
+        amd64) arch=x64; sum="${DOTNET_SHA512_AMD64}" ;; \
+        arm64) arch=arm64; sum="${DOTNET_SHA512_ARM64}" ;; \
+        *) echo "no pinned .NET SDK for $(dpkg --print-architecture)" >&2; exit 1 ;; \
+    esac \
+    && curl -fsSL "https://builds.dotnet.microsoft.com/dotnet/Sdk/${DOTNET_SDK_VERSION}/dotnet-sdk-${DOTNET_SDK_VERSION}-linux-${arch}.tar.gz" -o /tmp/dotnet.tar.gz \
+    && echo "${sum}  /tmp/dotnet.tar.gz" | sha512sum -c - \
+    && mkdir -p "${DOTNET_ROOT}" \
+    && tar -xzf /tmp/dotnet.tar.gz -C "${DOTNET_ROOT}" \
+    && rm -f /tmp/dotnet.tar.gz \
     && ln -s "${DOTNET_ROOT}/dotnet" /usr/local/bin/dotnet \
-    && dotnet --version
+    && [ "$(dotnet --version)" = "${DOTNET_SDK_VERSION}" ]
 
 # Node 22 LTS from NodeSource.
 RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
