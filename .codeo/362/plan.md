@@ -62,6 +62,24 @@ Note on the SQLite/Python call in Notes: per CONTRIBUTING.md ("Committed code st
 **Answer:**
 Add one pointer sentence in docs/review-engine.md (Deferred work) linking the new findings document, plus the rows and capture section in tests/fixtures/agy/README.md. No changelog.d fragment is needed for a spike (or add one only if the project convention requires it for docs-only PRs).
 
+### Q7 — Overlap with #342 on `glob:tests/fixtures/agy/**`: proceed, sequence or re-scope?
+
+#342 (branch `feat/342-run-agy-throwaway-second-os`, assignee kbajpai, step `plan`) lists `tests/fixtures/agy/**` in its footprint, and so does this plan. The files here are new (`spike-*`, plus rows in `README.md`); #342 also lists `tests/agy-fixtures.test.sh`, which this plan does not touch (Q5). The only real collision is `tests/fixtures/agy/README.md`, where both add table rows.
+
+**Why it matters:** *proceed and coordinate* costs a possible trivial rebase of README rows for whichever merges second. *Sequence after #342* delays the spike until #342 merges. *Re-scope* would move the new README rows into the findings document only, leaving `README.md` untouched here, at the price of the fixtures being undescribed in their own directory.
+**Options:** proceed and coordinate (my recommendation) · sequence after #342 · re-scope.
+
+**Answer:**
+
+### Q8 — Overlap with #342 on `glob:docs/review-engine.md`: proceed, sequence or re-scope?
+
+#342 (branch `feat/342-run-agy-throwaway-second-os`, assignee kbajpai, step `plan`) lists `docs/review-engine.md`, and this plan adds one pointer sentence to its Deferred work bullet on "agy running whole skills".
+
+**Why it matters:** one added sentence in a different bullet from the one #342 is likely to edit (its Limits and boundary bullets) merges cleanly in all likelihood. *Re-scope* would drop the sentence and rely on the findings document being found by name; Q6 chose to add it.
+**Options:** proceed and coordinate (my recommendation) · sequence after #342 · re-scope.
+
+**Answer:**
+
 ## Notes
 
 - Calls made without a question, to be corrected in an answer if wrong: one pull request; the output is a plan `docs/plans/2026-12-19-agy-plugins-hooks-transcripts-spike-362.md` and, written by `/codeo:implement`, a findings document `docs/plans/2026-12-19-agy-plugins-hooks-transcripts-spike-362-findings.md` in the shape of the #325 findings (status banner, Contents, one line per assumption: confirmed · different · not possible, a Provenance section, a recommendation per on-hold item); every fixture records the `agy --version` and `claude --version` it saw and the date, never a range; a probe that timed out or failed is `not-recorded`, never a negative result; transcripts are read with `python3`'s `sqlite3` module if they are SQLite, since the `sqlite3` command is not installed; the `claude -p` probes are one short signed-in run and one run under an empty `HOME` with `timeout`, both from a scratch directory outside the repository.
@@ -84,3 +102,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-19 — Q1-Q6 raised · cost: codeo 1.4.0 · 2m · fable-5-2 97k in + 921k cached / 10k out · time: model 1m42s · tools 0m11s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m53s · on linux-x86_64
+- 2026-12-19 — plan drafted and approved; Q7-Q8 raised (overlap with #342) · cost: codeo 1.4.0 · 59m · fable-5-2 101k in + 1M cached / 11k out · sonnet-5-5 139k in + 1.4M cached / 28k out · time: model 5m02s · tools 0m22s · network 0m08s · engineer 53m09s · idle 0m00s · wall 58m41s · on linux-x86_64
