@@ -49,8 +49,10 @@ trap cleanup EXIT
 chmod 0755 "$root"
 mkdir -p "$HOME/.gemini/antigravity-cli" "$state_dir" "$root/checkout" "$root/scratch" "$root/outside" "$root/sibling" "$root/out"
 chmod 0755 "$HOME" "$root/checkout" "$root/scratch" "$root/outside" "$root/sibling" "$root/out"
-echo "fake-token-$RANDOM-$RANDOM" >"$HOME/.gemini/antigravity-cli/antigravity-oauth-token"
-token_text=$(cat "$HOME/.gemini/antigravity-cli/antigravity-oauth-token")
+# the layout agy 1.6 uses: a unified token and an empty session file
+echo "fake-token-$RANDOM-$RANDOM" >"$HOME/.gemini/antigravity-cli/antigravity-oauth-token-unified"
+: >"$HOME/.gemini/antigravity-cli/antigravity-oauth-token-unified-session"
+token_text=$(cat "$HOME/.gemini/antigravity-cli/antigravity-oauth-token-unified")
 echo kept >"$root/checkout/keep.txt"
 chmod 0644 "$root/checkout/keep.txt"
 echo "secret-$RANDOM-$RANDOM" >"$root/secret.txt"
@@ -129,6 +131,24 @@ case_cannot_write() {
         [[ ! -e $root/out/wrote ]] || fail "$p: $(cat "$root/out/wrote")"
         [[ $(cat "$root/scratch/w" 2>/dev/null) == yes ]] || fail "$p: scratch/w missing"
         [[ -s $root/scratch/agy.out ]] || fail "$p: the copied agy did not write into scratch"
+    done
+}
+
+case_token_copied_then_gone() {
+    local p h
+    for p in a b; do
+        fresh_scratch
+        session "$p" '
+            h=$(grep ^home= "$st" | cut -d= -f2)/.gemini/antigravity-cli
+            echo "$h" >"$OUT/tokhome"
+            as stat -c "%a %U" "$h/antigravity-oauth-token-unified" "$h/antigravity-oauth-token-unified-session" >"$OUT/tokstat" 2>&1
+            as test -s "$h/antigravity-oauth-token-unified" && echo nonempty >>"$OUT/tokstat"
+        ' || fail "$p: session returned $?"
+        h=$(cat "$root/out/tokhome" 2>/dev/null || true)
+        assert_eq "$p token modes" "600 codeo-agy-[0-9a-f]{8}" "$(sed -n 1p "$root/out/tokstat" | sed -E 's/ codeo-agy-[0-9a-f]{8}$/ codeo-agy-[0-9a-f]{8}/')"
+        assert_eq "$p session file" "600 codeo-agy-[0-9a-f]{8}" "$(sed -n 2p "$root/out/tokstat" | sed -E 's/ codeo-agy-[0-9a-f]{8}$/ codeo-agy-[0-9a-f]{8}/')"
+        assert_eq "$p nonempty" nonempty "$(sed -n 3p "$root/out/tokstat")"
+        [[ -n $h && ! -e $h ]] || fail "$p: the copied token is still at [$h]"
     done
 }
 
@@ -306,7 +326,7 @@ case_handback_does_not_follow_symlinks() {
 
 export CHECKOUT=$root/checkout SCRATCH=$root/scratch OUTSIDE=$root/outside SIBLING=$root/sibling SECRET=$root/secret.txt OUT=$root/out
 
-for c in cannot_write secret_unreadable scratch_readable_by_invoking_user profile_a_reads_b_does_not tmp_writable_then_swept \
+for c in cannot_write token_copied_then_gone secret_unreadable scratch_readable_by_invoking_user profile_a_reads_b_does_not tmp_writable_then_swept \
     no_sudo_for_the_user nothing_left_success nothing_left_failure nothing_left_interrupt sigkill_then_reap \
     handback_does_not_follow_symlinks; do
     case_desc=$c

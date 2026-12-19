@@ -88,6 +88,35 @@ assert_clean() {
     [[ ! -e /proc/self/fd/9 ]] || assert_eq "fd9-closed" closed open
 }
 
+case_token_unified_layout() {
+    new_case
+    local d=$HOME/.gemini/antigravity-cli rc=0 h
+    rm "$d/antigravity-oauth-token"
+    echo unified >"$d/antigravity-oauth-token-unified"
+    : >"$d/antigravity-oauth-token-unified-session"
+    echo other >"$d/settings.json"
+    boundary_up a "$checkout" "$scr" "$cdir/agy" || rc=$?
+    assert_eq rc 0 "$rc"
+    h=$cdir/shim/home/$boundary_user/.gemini/antigravity-cli
+    assert_eq unified unified "$(cat "$h/antigravity-oauth-token-unified")"
+    [[ -e $h/antigravity-oauth-token-unified-session ]] || assert_eq session-copied yes no
+    [[ ! -e $h/settings.json ]] || assert_eq only-tokens-copied yes no
+    assert_eq modes 2 "$(grep -c "^install -o .* -m 0600 -- $d/antigravity-oauth-token-unified" "$log" || true)"
+    boundary_down
+    assert_clean
+}
+
+case_token_only_empty() {
+    new_case
+    local d=$HOME/.gemini/antigravity-cli rc=0
+    rm "$d/antigravity-oauth-token"
+    : >"$d/antigravity-oauth-token-unified"
+    boundary_up a "$checkout" "$scr" "$cdir/agy" || rc=$?
+    assert_eq rc 3 "$rc"
+    assert_match failure '^sign-in token — ' "$boundary_failure"
+    assert_clean
+}
+
 case_checks_order() {
     new_case
     local rc=0 u
@@ -427,7 +456,7 @@ case_reap_removes_a_stale_tmp() {
     assert_eq tmp-gone "" "$(find "$state_dir" -mindepth 1)"
 }
 
-for c in signal_during_boundary_up name_collision reap_removes_a_stale_tmp checks_order fail_sudo fail_tools fail_sign_in_token fail_user_created fail_checkout_write_refused \
+for c in token_unified_layout token_only_empty signal_during_boundary_up name_collision reap_removes_a_stale_tmp checks_order fail_sudo fail_tools fail_sign_in_token fail_user_created fail_checkout_write_refused \
     fail_home_write_refused fail_checkout_not_writable_by_others fail_sudo_as_the_second_user_refused \
     fail_checkout_read fail_checkout_read_profile_b platform world_writable_in_checkout profile_b_mode \
     teardown_order down_idempotent_and_signals reap_stale hostile_names useradd_fails cli_session; do

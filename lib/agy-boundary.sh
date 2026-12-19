@@ -240,7 +240,7 @@ _b_probe_write() {
 
 _b_up_run() {
     local profile=$1 checkout=$2 scratch=$3 agy_cmd=$4
-    local os missing='' tool agy_path token suffix user entry uid home ww rc dir other state
+    local os missing='' tool agy_path token tokens have_token suffix user entry uid home ww rc dir other state
 
     if [[ $profile != a && $profile != b ]]; then
         boundary_failure="usage — the profile is a or b, not '$profile'"
@@ -274,8 +274,16 @@ _b_up_run() {
     boundary_reap >&2 || true
 
     # sign-in token
-    token=$HOME/.gemini/antigravity-cli/antigravity-oauth-token
-    [[ -f $token && -r $token ]] || { _b_fail "sign-in token" "no readable token at ~/.gemini/antigravity-cli/antigravity-oauth-token"; return 3; }
+    # every regular file agy keeps its sign-in in (its name and layout vary by version): at least one
+    # must hold something
+    tokens=()
+    have_token=0
+    for token in "$HOME/.gemini/antigravity-cli"/antigravity-oauth-token*; do
+        [[ -f $token && ! -L $token && -r $token ]] || continue
+        tokens+=("$token")
+        [[ -s $token ]] && have_token=1
+    done
+    [[ $have_token -eq 1 ]] || { _b_fail "sign-in token" "no non-empty file matching antigravity-oauth-token* in ~/.gemini/antigravity-cli/"; return 3; }
 
     # profile b already active
     dir=$(boundary_state_dir)
@@ -328,8 +336,10 @@ _b_up_run() {
     sudo -n chmod 0700 -- "$home" || { _b_fail "user created" "cannot close the home directory"; return 3; }
     sudo -n install -d -o "$user" -m 0700 -- "$home/.gemini" "$home/.gemini/antigravity-cli" ||
         { _b_fail "sign-in token" "cannot create the token directory in $home"; return 3; }
-    sudo -n install -o "$user" -m 0600 -- "$token" "$home/.gemini/antigravity-cli/antigravity-oauth-token" ||
-        { _b_fail "sign-in token" "cannot copy the token into $home"; return 3; }
+    for token in "${tokens[@]}"; do
+        sudo -n install -o "$user" -m 0600 -- "$token" "$home/.gemini/antigravity-cli/${token##*/}" ||
+            { _b_fail "sign-in token" "cannot copy ${token##*/} into $home"; return 3; }
+    done
     if ! sudo -n install -d -o root -m 0755 -- "$home/.bin" ||
         ! sudo -n install -o root -m 0755 -- "$agy_path" "$home/.bin/agy"; then
         _b_fail tools "cannot copy agy into $home/.bin"
