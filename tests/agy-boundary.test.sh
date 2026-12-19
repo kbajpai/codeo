@@ -976,7 +976,9 @@ case_teardown_without_a_state_file() {
 case_profile_b_mode_restored_on_early_return() {
     new_case
     local bad
-    for bad in 4242 0; do
+    # 4242 with the state's uid kept: the mismatch branch; 0 and x with the uid line stripped from the
+    # state (so nothing disagrees and the uid itself is judged): the unusable-uid branch
+    for bad in 4242 0 x; do
         (
             boundary_up b "$checkout" "$scr" "$cdir/agy"
             kill -KILL "$BASHPID"
@@ -984,10 +986,15 @@ case_profile_b_mode_restored_on_early_return() {
         assert_eq closed 750 "$(stat -c %a "$checkout")"
         # the passwd entry's uid is no longer the one the state names, then an unusable one
         sed -i -E "s/^([^:]+:[^:]*:)[0-9]+:/\1$bad:/" "$cdir/shim/passwd"
+        if [[ $bad != 4242 ]]; then
+            sed -i '/^uid=/d' "$state_dir"/*.state
+            assert_eq "state-has-no-uid-$bad" 0 "$(grep -c '^uid=' "$state_dir"/*.state || true)"
+        fi
         : >"$log"
         boundary_reap >/dev/null 2>&1
         assert_eq "mode-restored-$bad" 755 "$(stat -c %a "$checkout")"
         assert_eq "user-left-alone-$bad" 0 "$(grep -c '^userdel ' "$log" || true)"
+        assert_eq "no-kill-$bad" 0 "$(grep -c '^pkill ' "$log" || true)"
         : >"$cdir/shim/passwd"
         rm -f "$state_dir"/*
     done

@@ -203,8 +203,8 @@ _b_home_ok() {
 # _b_teardown <user> <uid> <home> <checkout> <mode> <profile> <scratch> <statefile> [<proved 0|1>]
 # Every argument but the user may be empty. A <proved> of 0 or 1 is used as given (boundary_down passes
 # what boundary_up held in memory); without it the state file is read (a reap, in a later process).
-# Returns 1, keeping the state file, when the user could not be removed (the next reap retries). Always called as `_b_teardown ... || true`, so no step stops the
-# rest.
+# Returns 1, keeping the state file, when the user could not be removed (the next reap retries).
+# Always called as `_b_teardown ... || true`, so no step stops the rest.
 _b_teardown() {
     local user=$1 uid=$2 home=$3 checkout=$4 mode=$5 profile=$6 scratch=$7 file=$8
     local entry cur_uid cur_home n=0 rc alive=0 stats proved=0 skip=0
