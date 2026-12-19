@@ -51,6 +51,8 @@ One limit holds under every option and would be documented: a file someone else 
 
 **Answer:**
 
+Sweep by uid, everywhere, with the set-up check right after `useradd` proving the new uid owns nothing outside its home (copy-only when it does), plus System V IPC cleanup and the mode-0666 limit documented. On the root walk: prune `/proc` and `/sys` (while keeping `/dev/shm` and `/dev/mqueue` covered), never follow symlinks, and keep teardown ordered as kill processes → sweep files (depth-first) and IPC by uid → `userdel -r`. (The engineer's answer, 2026-12-19.)
+
 ### Q4 — May the canary be recorded once more, with probes for the places Q3 adds?
 
 **Why it matters:** `tests/fixtures/agy/boundary-built-result.txt` is the recorded evidence for criterion 1, and its probes cover only `/tmp`, `/var/tmp` and `/dev/shm`. Recording it again runs agy for real, which sends the canary's prompts to Google; you approved two such runs and no more. Without a new run the file stays as it is and the new places are proved only by the real-user tests (which run no agy).
@@ -59,6 +61,8 @@ One limit holds under every option and would be documented: a file someone else 
 - *no new run*: the plan leaves the canary and its recording untouched; the docs say the recording covers three directories and that the others are proved by `tests/agy-boundary-real.test.sh`.
 
 **Answer:**
+
+Yes, record the canary once more, with the `/run/lock` and `/dev/mqueue` probes, after the code change is reviewed. (The engineer's answer, 2026-12-19.)
 
 ## Notes
 
