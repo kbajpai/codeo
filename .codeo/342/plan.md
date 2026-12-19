@@ -87,6 +87,15 @@ Other workflows in flight (`inflight.sh --except 342`): #362, #392 and #428, eac
 
 - 2026-12-19 — engineer approved the draft; the plan is `docs/plans/2026-12-19-agy-throwaway-second-user-342.md` (unstaged).
 
+### Footprint
+
+```
+files:      lib/agy-boundary.sh, scripts/agy-boundary.sh, scripts/review.sh, tests/agy-boundary.test.sh, tests/agy-boundary-real.test.sh, tests/review-boundary.test.sh, tests/fixtures/agy-boundary-shims.sh, tests/fixtures/agy/**, tests/agy-fixtures.test.sh, tests/review-docs.test.sh, tests/review-pr.test.sh, tests/review.test.sh, docs/review-engine.md, docs/troubleshooting.md, changelog.d/342.md, docs/plans/2026-12-19-agy-throwaway-second-user-342.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #362 — docs/review-engine.md, tests/fixtures/agy/README.md (qc Q1); beside #495 — docs/troubleshooting.md (qc Q2)
+```
+
 ## Outcome
 
 | | |
@@ -103,17 +112,6 @@ Other workflows in flight (`inflight.sh --except 342`): #362, #392 and #428, eac
 **Intake questions resolved here.** None open at intake. No `/codeo:issue` filed. `engineering:system-design` and `engineering:architecture` were not invoked; their structure is folded into the plan's Architecture, Global Constraints and the decisions above.
 
 **Overlap.** `overlap.sh 342` printed nothing; #362, #392 and #428 had no footprint yet. No exclusive resource, so no lock taken.
-
-### Footprint
-
-```
-files:      lib/agy-boundary.sh, scripts/agy-boundary.sh, scripts/review.sh, tests/agy-boundary.test.sh, tests/agy-boundary-real.test.sh, tests/review-boundary.test.sh, tests/fixtures/agy-boundary-shims.sh, tests/fixtures/agy/**, tests/agy-fixtures.test.sh, tests/review-docs.test.sh, docs/review-engine.md, docs/troubleshooting.md, changelog.d/342.md, docs/plans/2026-12-19-agy-throwaway-second-user-342.md
-wiki:       none
-exclusive:  none
-sequenced:  none
-```
-
-
 
 ## Log
 
