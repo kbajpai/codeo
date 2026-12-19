@@ -18,6 +18,7 @@ Round 1 stopped at step 2 on an overlap with #499 (Q1). The branch was synced wi
 **Options:** proceed and coordinate (#500 goes on; the second to merge re-stamps) · sequence after #499 (#500 waits for #499 to merge, then re-stamps on top of it) · re-scope (not practical: the fix lives in the template).
 
 **Answer:**
+Proceed and coordinate. (Given by the engineer in the conversation, 2026-12-19.)
 
 ## Notes
 
