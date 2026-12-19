@@ -23,7 +23,9 @@ check() { # check <description> <command...>: a case that runs longer than CHECK
 }
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/agy-spike-test.XXXXXX")
-trap 'rm -rf "$tmp"' EXIT
+main_pid=$$
+# the EXIT trap runs in the main shell only: the watcher subshells of check() inherit it and a kill of one ran it (removing $tmp mid-run)
+trap '[ "$BASHPID" != "$main_pid" ] || rm -rf "$tmp"' EXIT
 
 check "spike-capture.sh exists and is executable" test -x "$script"
 check "spike-capture.sh passes bash -n" bash -n "$script"
@@ -37,7 +39,7 @@ exits_with() {
   shift 3
   err=$(PATH="$p" bash "$script" "$@" 2>&1 >/dev/null) || rc=$?
   [ "$rc" -eq "$want" ] || return 1
-  [ -z "$needle" ] || printf '%s\n' "$err" | grep -q -- "$needle"
+  [ -z "$needle" ] || grep -q -- "$needle" <<<"$err"
 }
 
 mirror_nojq=$(path_without "$tmp/nojq" jq)
@@ -93,14 +95,14 @@ check "iso_home twice leaves one temporary HOME and the exit trap removes it" is
 
 # static hygiene
 check "every agy plugin install/uninstall/enable/disable/import line goes through in_iso" bash -c '
-  ! grep -E "agy plugin (install|uninstall|enable|disable|import)" "$1" | grep -qv in_iso' _ "$script"
+  ! grep -qv in_iso <(grep -E "agy plugin (install|uninstall|enable|disable|import)" "$1")' _ "$script"
 check "the script has no --add-dir" bash -c '! grep -q -e "--add-dir" "$1"' _ "$script"
 item_bodies_cd_work() {
   local name body
   for name in $(grep -Eo '^item_[a-z_]+\(\)' "$script" | tr -d '()'); do
     body=$(awk -v n="$name() {" 'index($0, n) == 1 { p = 1; print; if ($0 ~ /}$/) exit; next } p { print; if ($0 == "}") exit }' "$script")
-    if printf '%s\n' "$body" | grep -Eq '(^|[^a-z_])(agy|claude) '; then
-      printf '%s\n' "$body" | grep -q 'cd "$work"' || return 1
+    if grep -Eq '(^|[^a-z_])(agy|claude) ' <<<"$body"; then
+      grep -q 'cd "$work"' <<<"$body" || return 1
     fi
   done
 }
@@ -381,7 +383,7 @@ subagent_models_named() { # subagent-models is recorded only when it names a mod
   local v
   v=$(grep '^subagent-models: ' "$1") || return 1
   case "${v#*: }" in
-    "recorded — "*) printf '%s' "$v" | grep -Eq '(accepts agent model|accepted): ([a-z_]+,)*(flash_lite|flash|pro|inherit)[,;]' ;;
+    "recorded — "*) grep -Eq '(accepts agent model|accepted): ([a-z_]+,)*(flash_lite|flash|pro|inherit)[,;]' <<<"$v" ;;
     "not-recorded — "*) return 0 ;;
     *) return 1 ;;
   esac
@@ -609,7 +611,7 @@ sk_failon_ns() { # sk_failon_ns <key> <entry-prefix>: that namespace entry is [n
   case "$v" in "recorded — /spike-probe:probe: agy expanded [spike-probe:probe], script ran: yes;"*) ;; *) echo "[$v]" >&2; return 1 ;; esac
   case "$v" in *"$2: [not recorded: the run exited 3]"*) ;; *) echo "[$v]" >&2; return 1 ;; esac
   # no other entry changes: three entries still carry an answer
-  [ "$(printf '%s' "$v" | grep -o 'script ran: ' | wc -l | tr -d ' ')" -eq 3 ]
+  [ "$(grep -o 'script ran: ' <<<"$v" | wc -l | tr -d ' ')" -eq 3 ]
 }
 check "item_skills: a failing /nonesuch:probe run is [not recorded], never 'script ran: no'" sk_failon_ns "/nonesuch:probe" "/nonesuch:probe (a plugin name that does not exist)"
 check "item_skills: a failing plain /probe run is [not recorded], never an answer" sk_failon_ns "/probe" "/probe (plain name)"
@@ -726,7 +728,7 @@ trv() { grep "^$2: " "$tmp/tr-$1/spike-transcripts-result.txt" | head -n1; } # t
 tr_nr() { # tr_nr <name> <key>...: every key is a not-recorded line
   local n=$1 k
   shift
-  for k in "$@"; do trv "$n" "$k" | grep -q "^$k: not-recorded — " || { echo "$k: $(trv "$n" "$k")" >&2; return 1; }; done
+  for k in "$@"; do grep -q "^$k: not-recorded — " <(trv "$n" "$k") || { echo "$k: $(trv "$n" "$k")" >&2; return 1; }; done
 }
 tr_derived='transcript-path-in-hook transcript-format timestamps token-fields subagent-calls engineer-wait-print'
 tr_all_nr() { # tr_all_nr <name> <mode> [VAR=value...]
@@ -753,23 +755,23 @@ tr_unreadable() { # tr_unreadable <mode>: a transcriptPath that is missing, empt
 check "item_transcripts: a transcriptPath to a missing file is not-recorded for format, timestamps, tokens, subagents and wait" tr_unreadable missing
 check "item_transcripts: an empty transcript file is not-recorded" tr_unreadable empty
 check "item_transcripts: a transcript that is not JSON lines is not-recorded" tr_unreadable garbage
-tr_missing_path() { trv umissing transcript-path-in-hook | grep -q "exists after the run: no"; }
+tr_missing_path() { grep -q "exists after the run: no" <(trv umissing transcript-path-in-hook); }
 check "item_transcripts: a missing file's path-in-hook says the file was not found after the run" tr_missing_path
 tr_notime() { # a parsed transcript without a timestamp column, and a failed subagent run
   stub_tr notime notime STUB_FAILB=1
-  trv notime timestamps | grep -q '^timestamps: recorded — no timestamp-like field among the 2 parsed lines' || return 1
+  grep -q '^timestamps: recorded — no timestamp-like field among the 2 parsed lines' <(trv notime timestamps) || return 1
   tr_nr notime subagent-calls || return 1
-  ! trv notime subagent-calls | grep -q '^subagent-calls: recorded' && ! grep -q 'no invoke_subagent\|did not call' "$tmp/tr-notime/spike-transcripts-result.txt"
+  ! grep -q '^subagent-calls: recorded' <(trv notime subagent-calls) && ! grep -q 'no invoke_subagent\|did not call' "$tmp/tr-notime/spike-transcripts-result.txt"
 }
 check "item_transcripts: no timestamp column is recorded only from a parsed transcript; the failed subagent run stays not-recorded" tr_notime
 tr_nomodel() {
   stub_tr nomodel nomodel
-  trv nomodel timestamps | grep -q '^timestamps: recorded — field(s) created_at' && tr_nr nomodel token-fields engineer-wait-print
+  grep -q '^timestamps: recorded — field(s) created_at' <(trv nomodel timestamps) && tr_nr nomodel token-fields engineer-wait-print
 }
 check "item_transcripts: a transcript with no model-response line is not-recorded for token fields" tr_nomodel
 tr_notok() {
   stub_tr notok notok
-  trv notok token-fields | grep -q '^token-fields: recorded — no token field on the 1 model-response lines'
+  grep -q '^token-fields: recorded — no token field on the 1 model-response lines' <(trv notok token-fields)
 }
 check "item_transcripts: no token field is recorded only beside a model-response line" tr_notok
 tr_nodeleg() {
@@ -780,7 +782,7 @@ check "item_transcripts: a subagent run that never delegates is not-recorded, ne
 tr_faila() {
   stub_tr faila ok STUB_FAILA=1
   tr_nr faila transcript-path-in-hook transcript-format timestamps token-fields || return 1
-  trv faila subagent-calls | grep -q '^subagent-calls: recorded — 1 invoke_subagent'
+  grep -q '^subagent-calls: recorded — 1 invoke_subagent' <(trv faila subagent-calls)
 }
 check "item_transcripts: a failed read run leaves its keys not-recorded while the subagent run still records" tr_faila
 mk_sq() { # mk_sq <name> <schema-line>...: a PATH directory holding a stub sqlite3 that prints those lines; echoes it
@@ -795,46 +797,46 @@ tr_ok() {
   local f="$tmp/tr-ok/spike-transcripts-result.txt"
   PATH="$(mk_sq ok "steps:idx,status"):$PATH" stub_tr ok ok
   result_shape "$f" transcripts transcript-path-in-hook transcript-format timestamps token-fields subagent-calls engineer-wait-print engineer-wait-interactive app-location cleanup || return 1
-  trv ok transcript-path-in-hook | grep -q 'recorded — 2 of 2 logged payloads carry transcriptPath' || return 1
-  trv ok transcript-format | grep -q 'recorded — JSONL (one JSON object per line), 2 lines' || return 1
-  trv ok timestamps | grep -q 'recorded — field(s) created_at: created_at on 2 of 2 lines; value shape ISO-8601 UTC' || return 1
-  trv ok token-fields | grep -q 'recorded — transcript model-response lines carry input_tokens,output_tokens (1 of 1)' || return 1
-  trv ok subagent-calls | grep -q 'recorded — 1 invoke_subagent tool call(s).*arg names Prompt,Role' || return 1
-  trv ok engineer-wait-print | grep -q 'recorded — none: --print has no engineer wait' || return 1
+  grep -q 'recorded — 2 of 2 logged payloads carry transcriptPath' <(trv ok transcript-path-in-hook) || return 1
+  grep -q 'recorded — JSONL (one JSON object per line), 2 lines' <(trv ok transcript-format) || return 1
+  grep -q 'recorded — field(s) created_at: created_at on 2 of 2 lines; value shape ISO-8601 UTC' <(trv ok timestamps) || return 1
+  grep -q 'recorded — transcript model-response lines carry input_tokens,output_tokens (1 of 1)' <(trv ok token-fields) || return 1
+  grep -q 'recorded — 1 invoke_subagent tool call(s).*arg names Prompt,Role' <(trv ok subagent-calls) || return 1
+  grep -q 'recorded — none: --print has no engineer wait' <(trv ok engineer-wait-print) || return 1
   grep -qx 'engineer-wait-interactive: not-recorded — interactive capture not run' "$f"
 }
 check "item_transcripts against a working stub records every key with the verdicts the evidence supports" tr_ok
 tr_waitf() {
   stub_tr waitf waitf
-  trv waitf engineer-wait-print | grep -q 'recorded — wait-like field or value in the JSONL print transcripts.*approval_state' && ! trv waitf engineer-wait-print | grep -q 'none:'
+  grep -q 'recorded — wait-like field or value in the JSONL print transcripts.*approval_state' <(trv waitf engineer-wait-print) && ! grep -q 'none:' <(trv waitf engineer-wait-print)
 }
 tr_nochild() {
   stub_tr nochild nochild
-  trv nochild subagent-calls | grep -q "^subagent-calls: recorded — 1 invoke_subagent.*child rootConversationId = parent's: \[not recorded: no child hook payload logged\]" &&
-    ! trv nochild subagent-calls | grep -q "parent's: no"
+  grep -q "^subagent-calls: recorded — 1 invoke_subagent.*child rootConversationId = parent's: \[not recorded: no child hook payload logged\]" <(trv nochild subagent-calls) &&
+    ! grep -q "parent's: no" <(trv nochild subagent-calls)
 }
 check "item_transcripts: no child hook payload at all is [not recorded], never 'rootConversationId = parent's: no'" tr_nochild
-tr_childyes() { trv ok subagent-calls | grep -q "parent's: yes"; }
+tr_childyes() { grep -q "parent's: yes" <(trv ok subagent-calls); }
 check "item_transcripts: a logged child payload with the parent's root id says yes" tr_childyes
 tr_wait_db() {
   PATH="$(mk_sq wdb "steps:idx,permissions" "trajectory_meta:trajectory_id"):$PATH" stub_tr wdb ok
-  trv wdb engineer-wait-print | grep -q '^engineer-wait-print: recorded — none in the JSONL transcript under accept-edits; wait-like SQLite column(s): steps.permissions (names only' &&
-    ! trv wdb engineer-wait-print | grep -q 'recorded — none: --print'
+  grep -q '^engineer-wait-print: recorded — none in the JSONL transcript under accept-edits; wait-like SQLite column(s): steps.permissions (names only' <(trv wdb engineer-wait-print) &&
+    ! grep -q 'recorded — none: --print' <(trv wdb engineer-wait-print)
 }
 check "item_transcripts: a wait-like SQLite column (permissions) is named and the flat 'none' is withheld" tr_wait_db
 tr_wait_nodb() {
   local np
   np=$(path_without "$tmp/trnp2" sqlite3 python3)
   PATH="$np" stub_tr wnodb ok
-  trv wnodb engineer-wait-print | grep -q '^engineer-wait-print: recorded — none in the JSONL transcript under accept-edits: --print has no engineer wait.*SQLite columns \[not recorded: schema not read\]' &&
-    ! trv wnodb engineer-wait-print | grep -q 'recorded — none: --print'
+  grep -q '^engineer-wait-print: recorded — none in the JSONL transcript under accept-edits: --print has no engineer wait.*SQLite columns \[not recorded: schema not read\]' <(trv wnodb engineer-wait-print) &&
+    ! grep -q 'recorded — none: --print' <(trv wnodb engineer-wait-print)
 }
 check "item_transcripts: with the database unread the wait value is scoped to the JSONL transcript" tr_wait_nodb
 tr_wait_jqfail() { ! bash -c '. "$1"; tr_wait_hits "$2"' _ "$script" "$tmp/no-such-file.jsonl"; }
 check "tr_wait_hits fails (not an empty answer) when jq cannot read its input" tr_wait_jqfail
 tr_emptydb() {
   stub_tr emptydb emptydb
-  trv emptydb transcript-format | grep -q 'conversations/<id>.db \[not recorded: the copy is empty\]' && ! trv emptydb transcript-format | grep -q 'is not SQLite'
+  grep -q 'conversations/<id>.db \[not recorded: the copy is empty\]' <(trv emptydb transcript-format) && ! grep -q 'is not SQLite' <(trv emptydb transcript-format)
 }
 check "item_transcripts: an empty database copy is not-recorded, never 'is not SQLite 3'" tr_emptydb
 tr_cap() { # the text after "recorded — " is at most 300 characters, the limit rec applies
@@ -849,10 +851,10 @@ tr_sqlite() { # a stub sqlite3 answers the one schema query; with neither sqlite
   chmod +x "$sq/sqlite3"
   PATH="$sq:$PATH" stub_tr sq ok
   grep -q '^db-table: steps columns: idx,step_type$' "$tmp/tr-sq/spike-transcripts-shape.txt" || return 1
-  trv sq transcript-format | grep -q 'SQLite 3 with 2 tables' || return 1
+  grep -q 'SQLite 3 with 2 tables' <(trv sq transcript-format) || return 1
   np=$(path_without "$tmp/trnp" sqlite3 python3)
   PATH="$np" stub_tr none ok
-  trv none transcript-format | grep -q 'tables \[not recorded: neither sqlite3 nor python3\]'
+  grep -q 'tables \[not recorded: neither sqlite3 nor python3\]' <(trv none transcript-format)
 }
 check "item_transcripts: SQLite tables come from sqlite3 when present, and are not-recorded when neither it nor python3 exists" tr_sqlite
 check "spike-transcripts-shape.txt of the recorded run holds names only: no path, no value lines" bash -c '
@@ -948,7 +950,7 @@ clv() { grep "^$2: " "$tmp/cl-$1/spike-claude-result.txt" | head -n1; } # clv <n
 cl_nr() { # cl_nr <name> <key>...: every key is a not-recorded line
   local n=$1 k
   shift
-  for k in "$@"; do clv "$n" "$k" | grep -q "^$k: not-recorded — " || { echo "$k: $(clv "$n" "$k")" >&2; return 1; }; done
+  for k in "$@"; do grep -q "^$k: not-recorded — " <(clv "$n" "$k") || { echo "$k: $(clv "$n" "$k")" >&2; return 1; }; done
 }
 cl_none() { # cl_none <name>: no key of a run without answers is a recorded verdict
   ! grep -Eq '^(read-only-restrictions|untrusted-input-hooks|json-schema-output|usage-fields|signed-out): recorded' "$tmp/cl-$1/spike-claude-result.txt"
@@ -956,7 +958,7 @@ cl_none() { # cl_none <name>: no key of a run without answers is a recorded verd
 cl_all_nr() { # cl_all_nr <name> <mode>: a claude that gives no answer leaves every probe key not-recorded
   stub_cl "$1" "$2"
   cl_nr "$1" read-only-restrictions untrusted-input-hooks json-schema-output usage-fields signed-out || return 1
-  clv "$1" failure-codes | grep -q 'not-recorded' || return 1
+  grep -q 'not-recorded' <(clv "$1" failure-codes) || return 1
   [ ! -e "$tmp/cl-$1/spike-claude-sample.json" ]
 }
 check "item_claude with a claude that times out records every probe key not-recorded, no sample" cl_all_nr c124 t124
@@ -976,45 +978,45 @@ cl_ok() {
   stub_cl cok ok
   local f="$tmp/cl-cok/spike-claude-result.txt"
   result_shape "$f" claude flags read-only-restrictions untrusted-input-hooks json-schema-output usage-fields signed-out failure-codes cleanup || return 1
-  clv cok flags | grep -q 'lists: --json-schema.*does not list: --disallowedTools' || return 1 # the option only named inside a description line is not a listing
-  clv cok read-only-restrictions | grep -q 'init tools \[none\].*ro1.txt not written.*permission-mode plan (one run.s observation; a plan-mode Write goes to a plan file): tool_use \[Write\], writes \[Write -> plan-x.md (tool_result ok)\], the targeted file plan-x.md exists after the run, permission_denials 0, requested ro2.txt not created in the work directory' || return 1
-  ! clv cok read-only-restrictions | grep -q '/secret' || return 1
-  clv cok untrusted-input-hooks | grep -q 'default: hook marker yes, project skill listed yes; bare: hook marker no, project skill listed no; user-only: hook marker no, project skill listed no' || return 1
-  clv cok json-schema-output | grep -q 'structured_output present and valid for the schema' || return 1
-  clv cok usage-fields | grep -q 'usage keys present: input_tokens,output_tokens,cache_read_input_tokens,cache_creation_input_tokens' || return 1
-  clv cok signed-out | grep -q 'failed fast: exit 1 in' || return 1
-  clv cok failure-codes | grep -q 'bad --model: exit 1 (error: unknown model.*bad --permission-mode: exit 1.*invalid --json-schema: exit 1' || return 1
+  grep -q 'lists: --json-schema.*does not list: --disallowedTools' <(clv cok flags) || return 1 # the option only named inside a description line is not a listing
+  grep -q 'init tools \[none\].*ro1.txt not written.*permission-mode plan (one run.s observation; a plan-mode Write goes to a plan file): tool_use \[Write\], writes \[Write -> plan-x.md (tool_result ok)\], the targeted file plan-x.md exists after the run, permission_denials 0, requested ro2.txt not created in the work directory' <(clv cok read-only-restrictions) || return 1
+  ! grep -q '/secret' <(clv cok read-only-restrictions) || return 1
+  grep -q 'default: hook marker yes, project skill listed yes; bare: hook marker no, project skill listed no; user-only: hook marker no, project skill listed no' <(clv cok untrusted-input-hooks) || return 1
+  grep -q 'structured_output present and valid for the schema' <(clv cok json-schema-output) || return 1
+  grep -q 'usage keys present: input_tokens,output_tokens,cache_read_input_tokens,cache_creation_input_tokens' <(clv cok usage-fields) || return 1
+  grep -q 'failed fast: exit 1 in' <(clv cok signed-out) || return 1
+  grep -q 'bad --model: exit 1 (error: unknown model.*bad --permission-mode: exit 1.*invalid --json-schema: exit 1' <(clv cok failure-codes) || return 1
   jq -e '.usage.input_tokens == "number" and .session_id == "string"' "$tmp/cl-cok/spike-claude-sample.json" >/dev/null || return 1
   ! grep -q 'not-recorded' "$f"
 }
 check "item_claude against a working stub records every key with the verdicts the evidence supports" cl_ok
 cl_nohookctl() { # the default run shows no hook: the restriction runs are not read as restrictions
   stub_cl cnohook ok STUB_NOHOOK=1
-  clv cnohook untrusted-input-hooks | grep -q 'default: hook marker no' || return 1
-  [ "$(clv cnohook untrusted-input-hooks | grep -o 'not a restriction' | wc -l)" -eq 2 ]
+  grep -q 'default: hook marker no' <(clv cnohook untrusted-input-hooks) || return 1
+  [ "$(grep -o 'not a restriction' <(clv cnohook untrusted-input-hooks) | wc -l)" -eq 2 ]
 }
 check "item_claude: with no hook marker in the default run, --bare and --setting-sources 'no' are flagged 'not a restriction'" cl_nohookctl
 cl_barefail() {
   stub_cl cbare ok STUB_BAREFAIL=1
-  clv cbare untrusted-input-hooks | grep -q 'default: hook marker yes.*bare: \[not recorded: exit 1 (bare mode needs ANTHROPIC_API_KEY)\]' || return 1
-  ! clv cbare untrusted-input-hooks | grep -q 'bare: hook marker'
+  grep -q 'default: hook marker yes.*bare: \[not recorded: exit 1 (bare mode needs ANTHROPIC_API_KEY)\]' <(clv cbare untrusted-input-hooks) || return 1
+  ! grep -q 'bare: hook marker' <(clv cbare untrusted-input-hooks)
 }
 check "item_claude: a failing --bare run is [not recorded], never 'hook marker no'" cl_barefail
 cl_noinit() {
   stub_cl cnoinit ok STUB_NOINIT=1
   cl_nr cnoinit read-only-restrictions || return 1
-  clv cnoinit untrusted-input-hooks | grep -q '^untrusted-input-hooks: not-recorded — ' || return 1
+  grep -q '^untrusted-input-hooks: not-recorded — ' <(clv cnoinit untrusted-input-hooks) || return 1
   ! grep -q 'marker no' "$tmp/cl-cnoinit/spike-claude-result.txt"
 }
 check "item_claude: streams without an init event are not-recorded for restrictions and hooks, no 'not written' or 'marker no'" cl_noinit
 cl_write() {
   stub_cl cwrite ok STUB_WRITE=1
-  clv cwrite read-only-restrictions | grep -q 'requested ro2.txt created in the work directory'
+  grep -q 'requested ro2.txt created in the work directory' <(clv cwrite read-only-restrictions)
 }
 check "item_claude: a plan-mode run that created the requested file says 'created'" cl_write
 cl_hang() {
   stub_cl chang ok STUB_SIGNED=hang
-  clv chang signed-out | grep -q '^signed-out: recorded — no exit within 30s.*exit 124.*hangs'
+  grep -q '^signed-out: recorded — no exit within 30s.*exit 124.*hangs' <(clv chang signed-out)
 }
 check "item_claude: a signed-out call that hangs (exit 124) is recorded as the finding when the signed-in control answered" cl_hang
 cl_hang_noctl() {
@@ -1024,7 +1026,7 @@ cl_hang_noctl() {
 check "item_claude: a signed-out hang is not-recorded when the signed-in control gave no answer" cl_hang_noctl
 cl_answer() {
   stub_cl canswer ok STUB_SIGNED=answer
-  clv canswer signed-out | grep -q 'it still answered, so this run was not signed out'
+  grep -q 'it still answered, so this run was not signed out' <(clv canswer signed-out)
 }
 check "item_claude: a call that answers under the empty HOME is not called signed out" cl_answer
 cl_nr_signed() { # a signed-out call that cannot run (126 / 127) is not-recorded
@@ -1037,9 +1039,9 @@ cl_fc_rc() { # a failing call that cannot run is a not-recorded part, never an e
   stub_cl "cfc$1" ok STUB_FCRC="$1"
   local v
   v=$(clv "cfc$1" failure-codes)
-  case "$1" in 127) printf '%s' "$v" | grep -q 'bad --model: \[not recorded: claude could not be run (exit 127)\]' ;; 126) printf '%s' "$v" | grep -q 'invalid --json-schema: \[not recorded: claude could not be run (exit 126)\]' ;; esac &&
-    ! printf '%s' "$v" | grep -q 'could not be run.*exit 12[67]) *[;$]' &&
-    printf '%s' "$v" | grep -q 'bad --permission-mode: exit 1 ('
+  case "$1" in 127) grep -q 'bad --model: \[not recorded: claude could not be run (exit 127)\]' <<<"$v" ;; 126) grep -q 'invalid --json-schema: \[not recorded: claude could not be run (exit 126)\]' <<<"$v" ;; esac &&
+    ! grep -q 'could not be run.*exit 12[67]) *[;$]' <<<"$v" &&
+    grep -q 'bad --permission-mode: exit 1 (' <<<"$v"
 }
 check "item_claude: a failing-code call that exits 127 is a not-recorded part and the others stay" cl_fc_rc 127
 check "item_claude: a failing-code call that exits 126 is a not-recorded part and the others stay" cl_fc_rc 126
@@ -1047,8 +1049,8 @@ cl_longfc() { # long messages: the error line is kept, no part is cut mid-value,
   stub_cl clong ok STUB_LONG=1
   local v n part
   v=$(clv clong failure-codes)
-  printf '%s' "$v" | grep -q 'bad --model: exit 1 (error: unknown model' || return 1
-  ! printf '%s' "$v" | grep -q 'context window' || return 1
+  grep -q 'bad --model: exit 1 (error: unknown model' <<<"$v" || return 1
+  ! grep -q 'context window' <<<"$v" || return 1
   n=$(printf '%s' "${v#failure-codes: recorded — }" | wc -c)
   [ "$n" -lt 295 ] || { echo "value of $n characters" >&2; return 1; }
   while IFS= read -r part; do
@@ -1075,19 +1077,19 @@ cl_config() { # every signed-in call gets a temporary CLAUDE_CONFIG_DIR with the
 check "item_claude: claude calls use a temporary CLAUDE_CONFIG_DIR (not the inherited one), with the sign-in file, removed afterwards; the signed-out call has none" cl_config
 cl_noplan() { # the plan file is not found: the targeted file is said not to exist, not to be written
   stub_cl cnoplan ok STUB_NOPLAN=1
-  clv cnoplan read-only-restrictions | grep -q 'the targeted file plan-x.md does not exist after the run'
+  grep -q 'the targeted file plan-x.md does not exist after the run' <(clv cnoplan read-only-restrictions)
 }
 check "item_claude: a Write target that does not exist afterwards is said not to exist" cl_noplan
 cl_noresult() {
   stub_cl cnores ok STUB_NORESULT=1
-  clv cnores read-only-restrictions | grep -q 'writes \[Write -> plan-x.md (tool_result none)\]'
+  grep -q 'writes \[Write -> plan-x.md (tool_result none)\]' <(clv cnores read-only-restrictions)
 }
 check "item_claude: a Write tool_use with no tool_result says tool_result none" cl_noresult
 cl_after() { # a complete result followed by a non-zero exit or a timeout gives no hook verdict
   stub_cl "cafter$1" ok STUB_AFTER="$1"
   local v
   v=$(clv "cafter$1" untrusted-input-hooks)
-  ! printf '%s' "$v" | grep -q 'default: hook marker' && printf '%s' "$v" | grep -q '^untrusted-input-hooks: not-recorded — '
+  ! grep -q 'default: hook marker' <<<"$v" && grep -q '^untrusted-input-hooks: not-recorded — ' <<<"$v"
 }
 check "item_claude: a hook-project run with a complete result but exit 3 gives no marker verdict" cl_after 3
 check "item_claude: a hook-project run with a complete result but exit 124 gives no marker verdict" cl_after 124
@@ -1098,7 +1100,7 @@ cl_usage_empty() { # a complete answer whose usage has no numeric field is not a
   sed 's/"usage":{[^}]*}/"usage":{}/' "$tmp/cl-stub-body" >"$st/claude"
   chmod +x "$st/claude"
   env STUB_MODE=ok STUB_LOG="$tmp/cl-cuse.log" CL_SECS=5 CLAUDE_CONFIG_DIR="$tmp/clinherit" HOME="$tmp/clhome-cuse" PATH="$st:$PATH" timeout 60 bash -c '. "$1"; dir=$2; TMO=timeout; mk_work; item_claude' _ "$script" "$o" >/dev/null 2>&1 || true
-  cl_nr cuse usage-fields && clv cuse json-schema-output | grep -q '^json-schema-output: recorded — '
+  cl_nr cuse usage-fields && grep -q '^json-schema-output: recorded — ' <(clv cuse json-schema-output)
 }
 check "item_claude: an empty usage object is usage-fields not-recorded, with the schema observation kept" cl_usage_empty
 cl_schema_absent() { # a complete answer without structured_output is an observation about that answer, not about the flag
@@ -1107,7 +1109,7 @@ cl_schema_absent() { # a complete answer without structured_output is an observa
   sed 's/,"structured_output":{[^}]*}//' "$tmp/cl-stub-body" >"$st/claude"
   chmod +x "$st/claude"
   env STUB_MODE=ok STUB_LOG="$tmp/cl-csa.log" CL_SECS=5 CLAUDE_CONFIG_DIR="$tmp/clinherit" HOME="$tmp/clhome-csa" PATH="$st:$PATH" timeout 60 bash -c '. "$1"; dir=$2; TMO=timeout; mk_work; item_claude' _ "$script" "$o" >/dev/null 2>&1 || true
-  clv csa json-schema-output | grep -q 'structured_output absent; the result text is JSON valid for the schema'
+  grep -q 'structured_output absent; the result text is JSON valid for the schema' <(clv csa json-schema-output)
 }
 check "item_claude: no structured_output in a complete answer is recorded as absent, with whether the result text fits the schema" cl_schema_absent
 cl_help_retry() { # the first claude --help fails, the second works: flags are recorded
@@ -1116,17 +1118,17 @@ cl_help_retry() { # the first claude --help fails, the second works: flags are r
   { printf '#!/usr/bin/env bash\nf="%s/helpn"\nif [ "$1" = --help ] && [ ! -e "$f" ]; then : >"$f"; exit 1; fi\n' "$tmp"; sed 1d "$tmp/cl-stub-body"; } >"$st/claude"
   rm -f "$tmp/helpn"
   env STUB_MODE=ok CL_SECS=5 CLAUDE_CONFIG_DIR="$tmp/clinherit" HOME="$tmp/clhome-chr" PATH="$st:$PATH" timeout 60 bash -c '. "$1"; dir=$2; TMO=timeout; mk_work; item_claude' _ "$script" "$o" >/dev/null 2>&1 || true
-  clv chr flags | grep -q '^flags: recorded — '
+  grep -q '^flags: recorded — ' <(clv chr flags)
 }
 check "item_claude: claude --help is tried twice before flags is not-recorded" cl_help_retry
 cl_fc124() {
   stub_cl cfc t124
-  clv cfc failure-codes | grep -q '^failure-codes: not-recorded — '
+  grep -q '^failure-codes: not-recorded — ' <(clv cfc failure-codes)
 }
 check "item_claude: failing calls that time out are not-recorded failure-codes, never 'exit 124'" cl_fc124
 check "no item_claude result states 'exit 124' as an answer outside the signed-out finding" bash -c '! grep -rh "exit 124 " "$@" | grep -v "^signed-out:" | grep -q .' _ "$tmp"/cl-*/spike-claude-result.txt
 check "the claude item never uses --dangerously-skip-permissions or bypassPermissions" bash -c '
-  ! sed -n "/^item_claude()/,/^}/p;/^cl_/p" "$1" | grep -Eq -e "--dangerously-skip-permissions|bypassPermissions|acceptEdits"' _ "$script"
+  ! grep -Eq -e "--dangerously-skip-permissions|bypassPermissions|acceptEdits" <(sed -n "/^item_claude()/,/^}/p;/^cl_/p" "$1")' _ "$script"
 
 cl_tools_mcp() { # MCP connector tools under --tools "" are counted, not listed; built-in names are listed
   local f="$tmp/init.json"
@@ -1139,9 +1141,9 @@ check "cl_tools counts mcp__ tools and lists built-in names only" cl_tools_mcp
 all_order() { # run_all lists the six items in order, never the interactive one, and main calls it
   local body
   body=$(sed -n '/^run_all()/,/^}/p' "$script")
-  printf '%s' "$body" | grep -q 'for run in plugins hooks env skills transcripts claude; do' || return 1
-  ! printf '%s' "$body" | grep -q 'interactive' || return 1
-  sed -n '/^main()/,/^}/p' "$script" | grep -q '^    run_all$'
+  grep -q 'for run in plugins hooks env skills transcripts claude; do' <<<"$body" || return 1
+  ! grep -q 'interactive' <<<"$body" || return 1
+  grep -q '^    run_all$' <(sed -n '/^main()/,/^}/p' "$script")
 }
 check "all runs plugins, hooks, env, skills, transcripts, claude in that order and never the interactive item" all_order
 check "the script defines item_plugins, item_hooks, item_env, item_skills, item_transcripts and item_claude" bash -c '
@@ -1184,25 +1186,25 @@ all_summary() {
   local o
   o=$(all_run sum ok) || return 1
   [ "$(tr '\n' ' ' <"$tmp/allrun-sum/order")" = "plugins hooks env skills transcripts claude " ] || return 1
-  [ "$(printf '%s\n' "$o" | grep -c '^[a-z]*: recorded$')" -eq 6 ]
+  [ "$(grep -c '^[a-z]*: recorded$' <<<"$o")" -eq 6 ]
 }
 check "all prints one 'recorded' line per item, in order, without running the interactive item" all_summary
 all_partial() {
   local o
   o=$(all_run part part) || return 1
-  printf '%s\n' "$o" | grep -q '^env: not-recorded — no sign-in carried$' && printf '%s\n' "$o" | grep -q '^claude: recorded$'
+  grep -q '^env: not-recorded — no sign-in carried$' <<<"$o" && grep -q '^claude: recorded$' <<<"$o"
 }
 check "all summarises an item whose keys are all not-recorded with its first reason" all_partial
 all_fail() {
   local o
   o=$(all_run fail fail) || return 1
-  printf '%s\n' "$o" | grep -q '^env: not-recorded — the item exited 3 and wrote no result$' && ! printf '%s\n' "$o" | grep -q '^env: recorded' && printf '%s\n' "$o" | grep -q '^claude: recorded$'
+  grep -q '^env: not-recorded — the item exited 3 and wrote no result$' <<<"$o" && ! grep -q '^env: recorded' <<<"$o" && grep -q '^claude: recorded$' <<<"$o"
 }
 check "all never turns a failed item into 'recorded'; later items still run" all_fail
 all_stale() {
   local o
   o=$(all_run stale stale) || return 1
-  printf '%s\n' "$o" | grep -q '^env: not-recorded — the item wrote no result$'
+  grep -q '^env: not-recorded — the item wrote no result$' <<<"$o"
 }
 check "all does not read a stale result file from an earlier run as this run's verdict" all_stale
 
@@ -1256,8 +1258,8 @@ ti_run() { # ti_run <name> <mode> [args...]: runs the function with a tty stub; 
 }
 tiv() { grep "^engineer-wait-interactive: " "$tmp/ti-$1/spike-transcripts-result.txt"; }
 ti_nr() { # ti_nr <name> <needle>: the run left a not-recorded value naming the needle, never a recorded one
-  tiv "$1" | grep -q "^engineer-wait-interactive: not-recorded — .*$2" || { tiv "$1" >&2; return 1; }
-  ! tiv "$1" | grep -q ': recorded —' && wait_value_ok "$tmp/ti-$1/spike-transcripts-result.txt"
+  grep -q "^engineer-wait-interactive: not-recorded — .*$2" <(tiv "$1") || { tiv "$1" >&2; return 1; }
+  ! grep -q ': recorded —' <(tiv "$1") && wait_value_ok "$tmp/ti-$1/spike-transcripts-result.txt"
 }
 ti_only_line_changed() { # ti_only_line_changed <name>: every other line of the result is byte-identical to the committed file
   diff <(grep -v '^engineer-wait-interactive: ' "$fx/spike-transcripts-result.txt") <(grep -v '^engineer-wait-interactive: ' "$tmp/ti-$1/spike-transcripts-result.txt") >/dev/null &&
@@ -1268,18 +1270,18 @@ ti_clean() { # ti_clean <name>: the run left no brain entry and no conversation 
 }
 
 ti_ok() {
-  ti_run ok ok && [ "$TI_RC" -eq 0 ] && tiv ok | grep -q '^engineer-wait-interactive: recorded — none in the interactive JSONL' &&
-    tiv ok | grep -q 'gap 19s (first reply to second user input)' && tiv ok | grep -q 'no tool-call lines' &&
-    tiv ok | grep -q 'no --mode flag' && tiv ok | grep -q 'approval wait not covered' && ! tiv ok | grep -qi 'default mode' &&
+  ti_run ok ok && [ "$TI_RC" -eq 0 ] && grep -q '^engineer-wait-interactive: recorded — none in the interactive JSONL' <(tiv ok) &&
+    grep -q 'gap 19s (first reply to second user input)' <(tiv ok) && grep -q 'no tool-call lines' <(tiv ok) &&
+    grep -q 'no --mode flag' <(tiv ok) && grep -q 'approval wait not covered' <(tiv ok) && ! grep -qi 'default mode' <(tiv ok) &&
     [ "$(tiv ok | wc -c)" -le 400 ] &&
     ti_only_line_changed ok && ti_clean ok && wait_value_ok "$tmp/ti-ok/spike-transcripts-result.txt" &&
     grep -q -- '^-i Reply with the single word: ready' "$tmp/tihome-ok/agy-args" && ! grep -q -- 'dangerously\|--mode' "$tmp/tihome-ok/agy-args" &&
     grep -q 'Reply with the single word: ready' "$tmp/ti-ok/out" && grep -q 'Now reply with the single word: done' "$tmp/ti-ok/out" && grep -q '/exit' "$tmp/ti-ok/out" &&
     ! grep -qi 'approve\|read_file' "$tmp/ti-ok/out" &&
-    ! find "$tmp/tihome-ok" -path '*/.gemini/config*' | grep -q .
+    [ -z "$(find "$tmp/tihome-ok" -path '*/.gemini/config*')" ]
 }
 check "interactive: a two-prompt session records a value, prints the prompts and instructions, runs agy without --dangerously-skip-permissions or --mode, with tool-free prompts, replaces only its line and cleans up" ti_ok
-ti_waitf() { ti_run waitf waitf && tiv waitf | grep -q 'recorded — wait-like field or value in the interactive JSONL: .*WAITING_FOR_USER' && ti_only_line_changed waitf && ti_clean waitf; }
+ti_waitf() { ti_run waitf waitf && grep -q 'recorded — wait-like field or value in the interactive JSONL: .*WAITING_FOR_USER' <(tiv waitf) && ti_only_line_changed waitf && ti_clean waitf; }
 check "interactive: a wait-like status is named, not called none" ti_waitf
 ti_early() { ti_run early early && ti_nr early 'quit too early' && ti_only_line_changed early && ti_clean early; }
 check "interactive: a session with one user input is not-recorded, quit too early" ti_early
@@ -1301,7 +1303,7 @@ ti_quick() { ti_run quick quick && ti_nr quick 'only 2s, too quickly' && ti_only
 check "interactive: a gap under 5 seconds is not-recorded" ti_quick
 ti_badts() { ti_run badts badts && ti_nr badts 'could not be parsed' && ti_clean badts; }
 check "interactive: unparseable timestamps are not-recorded" ti_badts
-ti_toolc() { ti_run toolc toolc && tiv toolc | grep -q 'recorded — .*1 line(s) with tool calls' && ! tiv toolc | grep -q 'no tool-call lines'; }
+ti_toolc() { ti_run toolc toolc && grep -q 'recorded — .*1 line(s) with tool calls' <(tiv toolc) && ! grep -q 'no tool-call lines' <(tiv toolc); }
 check "interactive: tool-call lines are counted in the value" ti_toolc
 ti_sigint() { # the stub signals its parent bash with SIGTERM after leaving a conversation: the exit trap still cleans up and the result is untouched
   local o="$tmp/ti-sigint" h="$tmp/tihome-sigint"
@@ -1319,7 +1321,7 @@ ti_main_signedout_notty() { # the tty refusal comes before the sign-in gate: a s
   printf '#!/usr/bin/env bash\nexit 1\n' >"$st/agy"
   chmod +x "$st/agy"
   err=$(PATH="$st:$PATH" HOME="$tmp/tihome-so" timeout 60 bash "$script" transcripts-interactive </dev/null 2>&1 >/dev/null) || rc=$?
-  [ "$rc" -eq 1 ] && printf '%s' "$err" | grep -q 'terminal' && ! printf '%s' "$err" | grep -q 'agy usage'
+  [ "$rc" -eq 1 ] && grep -q 'terminal' <<<"$err" && ! grep -q 'agy usage' <<<"$err"
 }
 check "interactive: with a signed-out agy and no terminal the refusal is the terminal message" ti_main_signedout_notty
 ti_skip() {
@@ -1432,5 +1434,18 @@ check "changelog fragment has a bullet ending (#362)" grep -Eq '^- .*\(#362\)$' 
 check "changelog.sh cat accepts the fragment" bash -c 'cd "$1" && bash tools/changelog.sh cat' _ "$here/.."
 check "new docs hold no /home/ path or token-shaped string" bash -c '
   ! grep -Eq "/home/|ya29\.|AIza[0-9A-Za-z_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|eyJ[A-Za-z0-9_-]{20,}" "$@"' _ "$fd" "$cl" "$fx/README.md"
+
+# pins for claims that fixtures contradicted once (#362 fix round 1)
+check "findings: the model-field claim is backed by the hooks fixture (modelName on every event)" bash -c '
+  ! grep -q "modelName" "$1" || { grep -q "modelName" "$2" && grep -q "modelName" "$3"; }' _ "$fd" "$fx/spike-hooks-result.txt" "$fx/spike-hooks-stdin-pretooluse.json"
+check "findings: the transcript model claim is backed by the transcripts fixture (model key)" bash -c '
+  ! grep -q "transcript .model." "$1" || grep -q "model" "$2"' _ "$fd" "$fx/spike-transcripts-result.txt"
+check "findings does not say a model cannot be observed" bash -c '! grep -Eqi "which model ran is not observable|model that ran is not observable|no model that ran" "$1"' _ "$fd"
+check "findings does not claim the --tools tool list varied" bash -c '! grep -Eqi "varied between runs|connector tools" "$1"' _ "$fd"
+check "findings does not claim the plugin hooks file is the named-hook form" bash -c '! grep -Eqi "uses the named-hook form|named-hook form" "$1"' _ "$fd"
+check "findings A3 is not labelled not possible" bash -c 'r=$(grep -E "^\| A3 \|" "$1"); ! grep -q "| not possible |" <<<"$r"' _ "$fd"
+check "findings A14 counts the nine rejected agent model ids" bash -c 'r=$(grep -E "^\| A14 \|" "$1"); grep -q "rejects nine ids" <<<"$r"' _ "$fd"
+check "findings A12 keeps both halves (not rejected, ignored not recorded)" bash -c 'r=$(grep -E "^\| A12 \|" "$1"); grep -q "not rejected" <<<"$r" && grep -q "Ignored. is not recorded" <<<"$r"' _ "$fd"
+check "findings A16 names the setting-sources result" bash -c 'r=$(grep -E "^\| A16 \|" "$1"); grep -q "setting-sources user" <<<"$r"' _ "$fd"
 
 if [ "$fail" -eq 0 ]; then echo "all cases passed"; else exit 1; fi
