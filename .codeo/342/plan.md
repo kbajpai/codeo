@@ -21,6 +21,12 @@ Exploration is done: the #325 findings note, `docs/review-engine.md`, `scripts/r
 - *reword, no sweep*: as the first, without the deletion; whatever agy leaves in those directories stays until someone removes it.
 
 **Answer:**
+Reword and sweep. The engineer updates criterion 1 on #342 to name what is kernel-enforced (the checkout, the invoking user's home, and everything else owned by the invoking user), with `/tmp`, `/var/tmp` and `/dev/shm` documented as writable during a run and swept on exit. Suggested wording: "...cannot write into the checkout, the invoking user's home directory, or any other path owned by the invoking user outside the scratch directory, and cannot read a secret file with restrictive permissions; world-writable directories (`/tmp`, `/var/tmp`, `/dev/shm`) are probed and recorded as writable during the run and swept on exit."
+
+Three details for the Notes design calls:
+1. Kill + sweep before `userdel`: on normal teardown and stale-user cleanup, terminate the throwaway user's processes and sweep `/tmp`, `/var/tmp` and `/dev/shm` for that UID before `userdel -r`. The copied `agy` binary stays owned by root or the invoking user (0755), not writable by the throwaway user.
+2. Profile b after SIGKILL: save the checkout's original mode in a per-run state file so stale-run cleanup restores it too; document that concurrent profile a and b runs on one checkout are not supported.
+3. Stale-run detection: an `flock` on that per-run state file (the kernel releases it on SIGKILL), not a bare PID check, which PID recycling can fool.
 
 ### Q2 — Where does the mechanism plug in, given that no skill switches to it in this issue?
 
@@ -31,6 +37,7 @@ Exploration is done: the #325 findings note, `docs/review-engine.md`, `scripts/r
 - *a helper plus a configuration key*: as the first, switched by a `review.agy.boundary` key instead of an option. This would turn the boundary on for the existing reviews, which issue-dossier Q2 ruled out.
 
 **Answer:**
+A helper (`scripts/agy-boundary.sh`) plus an opt-in `--boundary a|b` on `review.sh` (`run` and `manifest`), not passed by any skill yet, so the fallback to copy-only is exercised and tested in `review.sh` itself.
 
 ## Notes
 
