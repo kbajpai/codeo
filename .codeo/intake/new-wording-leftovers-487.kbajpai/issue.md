@@ -23,12 +23,13 @@ _Pending — draft awaiting approval._
 ## Log
 
 - 2026-12-19 — draft written
+- 2026-12-19 — engineer's review applied: six pages not eight, F3 `⚠️` in `--markdown`, F6 version prefix; F9 kept as drafted
 
 ## Draft body
 
 ### Description
 
-Eight pages that #487 wrote or touched say slightly more or less than the code does, and one plan file repeats a host name that no page may carry. #487's QC rounds 1 and 2 recorded each as non-blocking and none was filed. This issue closes them, plus three cosmetic minors parked during implementation.
+Six pages that #487 wrote or touched (`docs/installing.md`, `CONTRIBUTING.md`, `docs/setting-up.md`, `docs/release-checklist.md`, `docs/clock.md`, `.devcontainer/README.md`), one code comment (`scripts/clock.sh`) and one plan file say slightly more or less than the code does or repeat a host name that no page may carry. #487's QC rounds 1 and 2 recorded each as non-blocking and none was filed. This issue closes them, plus three cosmetic minors parked during implementation.
 
 ### Motivation / Context
 
@@ -40,10 +41,10 @@ Each sentence below is made true of the code it describes, by changing the page 
 
 - **F1** `docs/installing.md`: "the helper files first and `codeo` last" — `install.sh` moves every file except `codeo` first (the man page and completions too).
 - **F2** `docs/installing.md`: "prints these two lines" — when the old command was a symbolic link, `install.sh` prints a third line first.
-- **F3** `CONTRIBUTING.md`: `unverified` is "printed as `ok`" — true of plain output only; `--markdown` shows `unverified` (`scripts/doctor.sh`, markdown branch).
+- **F3** `CONTRIBUTING.md`: `unverified` is "printed as `ok`" — true of plain output only (`report()` in `scripts/doctor.sh` prints `ok` for `unverified`); `--markdown` renders the Status cell as `⚠️`, distinct from `ok` (`✅`).
 - **F4** `docs/setting-up.md` step 5: has the reader hand-edit the `triage`, `cleanup` and `issue` overlays but never says to commit and push them to the base branch, which step 6 depends on.
 - **F5** `docs/release-checklist.md` step 5: the `board` row sentence sits inside the "With `gate.mode` `github`" paragraph and reads as github-only, while `doctor` still runs it under `local`.
-- **F6** `docs/clock.md` ("prints the line without the agy groups"): wrong under `--agy-only`, where `scripts/usage.sh` prints `nothing recorded since <since>`.
+- **F6** `docs/clock.md` ("prints the line without the agy groups"): wrong under `--agy-only`, where `scripts/usage.sh` prints `nothing recorded since <since>`, prefixed by `codeo <version> · ` when the version can be stamped.
 - **F7** `docs/release-checklist.md` step 5: "the only ruleset check" overstates; the step also runs `gh ruleset list`. "The only check that compares the live rulesets with `.github/rulesets/`" is exact.
 - **F8** `docs/setting-up.md` step 5 and `.devcontainer/README.md` step 8: "by hand" is incomplete; the delete-and-run-`containers.sh` route given for `init.md` works for the other overlays too.
 - **F9** `docs/plans/2026-12-18-close-documentation-leftovers-487.md`: names the Mac host inline in a constraint saying no page carries it. The name is already committed in `.codeo/config.json` (`gate.macHost`); remove it from the plan or record why it stays.
