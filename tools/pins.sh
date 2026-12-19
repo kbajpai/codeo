@@ -45,11 +45,16 @@
 #       and, in the example's Dockerfile only, the nine toolchain pins (EXAMPLE_PIN_NAMES: the .NET SDK version and its two
 #       SHA512s, the NodeSource and Docker apt key fingerprints, kubectl's version and two SHA256s, the Playwright version),
 #       each present once, well formed and used (${NAME} appears on some line besides its own ARG).
+#       Limits of the npx and use rules: "sudo npx pkg" is not recognised as npx; a ${NAME} mentioned in a comment counts as
+#       a use; and "npx -p <pkg> <bin>" is refused conservatively, since the first non-option word is taken as the package.
 #       Prints one "pins: <path>: <what is wrong>" line per fault; prints nothing when all is well.
 #   pins.sh refresh [--accept-key]
 #       Network. Reads every pin from its vendor (the registry digest of the template's ubuntu tag, the Claude Code and agy
-#       manifests, the gh keyring), checks all of them first, and only then rewrites the three Dockerfiles. Prints one line
-#       per pin: "pins: <NAME> unchanged" or "pins: <NAME> <old> -> <new>" (with "CHANGED under the same version" for a
+#       manifests, the gh keyring) and, for the example only, the .NET SDK version and its SHA512s (Microsoft's release
+#       metadata), kubectl's version and SHA256s (dl.k8s.io) and the Playwright version (the npm registry); checks all of
+#       them first, and only then rewrites the Dockerfiles (the example's own pins, the example only; the two apt key pins are
+#       left as they are). Prints one line per pin, the nine first, then the example's nine: "pins: <NAME> unchanged" or
+#       "pins: <NAME> <old> -> <new>" (with "CHANGED under the same version" for a
 #       checksum that moved under an unmoved version). A changed gh key set stops with exit 1 and writes nothing unless
 #       --accept-key is given.
 #
@@ -478,6 +483,62 @@ fetch_gh_key() {
     NEW[GH_APT_FINGERPRINTS]=$fps
 }
 
+# fetch_dotnet: the latest SDK of the example's channel (its DOTNET_SDK_VERSION without the last component) and the SHA512 of
+# its linux-x64 and linux-arm64 tar.gz, from Microsoft's release metadata. The Dockerfile builds each url itself, so an entry
+# whose url is anything else is refused.
+fetch_dotnet() {
+    local current channel f latest arch rid row url sum want name
+    current=$(pin_value "$PINS_ROOT/$(example_file)" DOTNET_SDK_VERSION) \
+        || { echo "pins: $(example_file): want exactly one ARG DOTNET_SDK_VERSION= line"; return 1; }
+    pin_ok DOTNET_SDK_VERSION "$current" || { echo "pins: $(example_file): DOTNET_SDK_VERSION is malformed: [$current]"; return 1; }
+    channel=${current%.*}
+    f="$tmp/dotnet-releases.json"
+    get "https://builds.dotnet.microsoft.com/dotnet/release-metadata/$channel/releases.json" -o "$f" || return 1
+    latest=$(jq -r '."latest-sdk" // empty' "$f" 2>/dev/null) || latest=""
+    pin_ok DOTNET_SDK_VERSION "$latest" || { echo "pins: the .NET $channel latest-sdk is not x.y.z: [$latest]"; return 1; }
+    for arch in amd64:x64 arm64:arm64; do
+        rid=linux-${arch#*:}
+        row=$(jq -r --arg v "$latest" --arg rid "$rid" '[.releases[] | (.sdk, (.sdks[]?)) | select(.version == $v)
+            | (.files // [])[] | select(.rid == $rid and (.name | endswith(".tar.gz")))] | first // empty
+            | "\(.url) \(.hash)"' "$f" 2>/dev/null) || row=""
+        [[ -n $row ]] || { echo "pins: the .NET $channel releases list no $rid tar.gz for SDK $latest"; return 1; }
+        url=${row% *} sum=${row##* }
+        want="https://builds.dotnet.microsoft.com/dotnet/Sdk/$latest/dotnet-sdk-$latest-$rid.tar.gz"
+        [[ $url == "$want" ]] || { echo "pins: the .NET $rid url is not the one the Dockerfile builds ($want): [$url]"; return 1; }
+        name=DOTNET_SHA512_${arch%%:*}; name=${name^^}
+        pin_ok "$name" "$sum" || { echo "pins: the .NET SDK $latest $rid sha512 is not 128 hex: [$sum]"; return 1; }
+        NEW[$name]=$sum
+    done
+    NEW[DOTNET_SDK_VERSION]=$latest
+}
+
+# fetch_kubectl: the stable kubectl version and the SHA256 of its linux amd64 and arm64 binaries.
+fetch_kubectl() {
+    local version arch name sum
+    get https://dl.k8s.io/release/stable.txt -o "$tmp/kubectl-stable" || return 1
+    version=$(<"$tmp/kubectl-stable")
+    version=${version//[[:space:]]/}
+    pin_ok KUBECTL_VERSION "$version" || { echo "pins: the stable kubectl version is not vN.N.N: [$version]"; return 1; }
+    for arch in amd64 arm64; do
+        get "https://dl.k8s.io/release/$version/bin/linux/$arch/kubectl.sha256" -o "$tmp/kubectl-$arch.sha256" || return 1
+        sum=$(<"$tmp/kubectl-$arch.sha256")
+        sum=${sum//[[:space:]]/}
+        name=KUBECTL_SHA256_${arch^^}
+        pin_ok "$name" "$sum" || { echo "pins: kubectl $version has no 64-hex checksum for $arch: [$sum]"; return 1; }
+        NEW[$name]=$sum
+    done
+    NEW[KUBECTL_VERSION]=$version
+}
+
+# fetch_playwright: the latest playwright package version on the npm registry.
+fetch_playwright() {
+    local version
+    get https://registry.npmjs.org/playwright/latest -o "$tmp/playwright.json" || return 1
+    version=$(jq -r '.version // empty' "$tmp/playwright.json" 2>/dev/null) || version=""
+    pin_ok PLAYWRIGHT_VERSION "$version" || { echo "pins: the latest playwright version is not x.y.z: [$version]"; return 1; }
+    NEW[PLAYWRIGHT_VERSION]=$version
+}
+
 # Temp files made beside the Dockerfiles; the EXIT trap removes whatever is left of them.
 STAGED=()
 
@@ -508,21 +569,27 @@ refresh() {
     tmp=$(mktemp -d)
     trap 'rm -rf "${tmp:?}"; rm -f ${STAGED[@]+"${STAGED[@]}"}' EXIT
     export GNUPGHOME="$tmp/gnupg"; mkdir -m 700 "$GNUPGHOME"
-    local files=() template
+    local files=()
     mapfile -t files < <(pin_files)
-    template="$PINS_ROOT/${files[0]}"
     for rel in "${files[@]}"; do
         [[ -f $PINS_ROOT/$rel ]] || { echo "pins: $rel: file not found"; exit 1; }
     done
 
-    fetch_ubuntu && fetch_claude && fetch_agy && fetch_gh_key || exit 1
+    fetch_ubuntu && fetch_claude && fetch_agy && fetch_gh_key && fetch_dotnet && fetch_kubectl && fetch_playwright || exit 1
 
     # Every file's value of every pin: a missing or doubled ARG line in any file stops the run before anything is written.
+    # The nine pins come first (all three files), then the example's nine (the example only).
     local -A LINE=() DIFFERS=()
-    for name in "${PIN_NAMES[@]}"; do
-        pin_value "$template" "$name" >/dev/null || { echo "pins: ${files[0]}: want exactly one ARG $name= line"; exit 1; }
+    local first_rel example pass_files
+    example=$(example_file)
+    for name in "${PIN_NAMES[@]}" "${EXAMPLE_PIN_NAMES[@]}"; do
+        if [[ " ${EXAMPLE_PIN_NAMES[*]} " == *" $name "* ]]; then pass_files=("$example"); else pass_files=("${files[@]}"); fi
+        first_rel=${pass_files[0]}
+        pin_value "$PINS_ROOT/$first_rel" "$name" >/dev/null || { echo "pins: $first_rel: want exactly one ARG $name= line"; exit 1; }
+        # A pin no fetch_* function reads (the apt key fingerprints, until their fetchers exist) keeps its current value.
+        if [[ -z ${NEW[$name]+set} ]]; then NEW[$name]=$(pin_value "$PINS_ROOT/$first_rel" "$name"); fi
         new=${NEW[$name]} first_old="" note=""
-        for rel in "${files[@]}"; do
+        for rel in "${pass_files[@]}"; do
             value=$(pin_value "$PINS_ROOT/$rel" "$name") || { echo "pins: $rel: want exactly one ARG $name= line"; exit 1; }
             if [[ $value != "$new" ]]; then
                 DIFFERS[$rel]+=" $name"
@@ -532,6 +599,8 @@ refresh() {
                 case "$name" in
                     CLAUDE_SHA256_*) companion=CLAUDE_VERSION ;;
                     AGY_SHA512_*) companion=AGY_URL_${name#AGY_SHA512_} ;;
+                    DOTNET_SHA512_*) companion=DOTNET_SDK_VERSION ;;
+                    KUBECTL_SHA256_*) companion=KUBECTL_VERSION ;;
                 esac
                 if [[ -n $companion && $(pin_value "$PINS_ROOT/$rel" "$companion") == "${NEW[$companion]}" ]]; then
                     note=" CHANGED under the same version"
@@ -567,7 +636,7 @@ refresh() {
             mv "${STAGED[i]}" "$PINS_ROOT/$rel" || { echo "pins: $rel: cannot replace it; ${#staged_rel[@]} file(s) were to change, check git status"; exit 1; }
         done
     fi
-    for name in "${PIN_NAMES[@]}"; do echo "${LINE[$name]}"; done
+    for name in "${PIN_NAMES[@]}" "${EXAMPLE_PIN_NAMES[@]}"; do echo "${LINE[$name]}"; done
 }
 
 main() {

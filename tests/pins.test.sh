@@ -583,6 +583,14 @@ agy_amd=$(printf 'c%.0s' {1..128})
 agy_arm=$(printf 'd%.0s' {1..128})
 agy_url_amd=https://storage.googleapis.com/antigravity-public/antigravity-cli/7.7.7-1/linux-x64/cli_linux_x64.tar.gz
 agy_url_arm=https://storage.googleapis.com/antigravity-public/antigravity-cli/7.7.7-1/linux-arm/cli_linux_arm64.tar.gz
+dn_ver=10.0.499
+dn_amd=$(printf '1%.0s' {1..128})
+dn_arm=$(printf '2%.0s' {1..128})
+kube_ver=v1.99.0
+kube_amd=$(printf '3%.0s' {1..64})
+kube_arm=$(printf '4%.0s' {1..64})
+pw_ver=1.99.1
+dn_base=https://builds.dotnet.microsoft.com/dotnet
 
 # fixture_name <url>: the fixture file name for a url.
 fixture_name() { local u=$1; echo "${u//[^[:alnum:]]/_}"; }
@@ -600,11 +608,28 @@ make_fixtures() {
     printf '{"version":"7.7.7","url":"%s","sha512":"%s"}\n' "$agy_url_amd" "$agy_amd" > "$d/$(fixture_name "$m/linux_amd64.json")"
     printf '{"version":"7.7.7","url":"%s","sha512":"%s"}\n' "$agy_url_arm" "$agy_arm" > "$d/$(fixture_name "$m/linux_arm64.json")"
     cp "$key_a" "$d/$(fixture_name https://cli.github.com/packages/githubcli-archive-keyring.gpg)"
+    # .NET: an older release first, then the latest, whose SDK is listed under .sdks[] (the shape some releases have).
+    printf '{"latest-sdk":"%s","releases":[{"sdk":{"version":"10.0.100","files":[{"name":"dotnet-sdk-linux-x64.tar.gz","rid":"linux-x64","url":"%s/Sdk/10.0.100/dotnet-sdk-10.0.100-linux-x64.tar.gz","hash":"%s"}]}},
+        {"sdk":{"version":"10.0.1","files":[]},"sdks":[{"version":"%s","files":[
+        {"name":"dotnet-sdk-win-x64.zip","rid":"win-x64","url":"%s/Sdk/%s/dotnet-sdk-%s-win-x64.zip","hash":"%s"},
+        {"name":"dotnet-sdk-linux-x64.tar.gz","rid":"linux-x64","url":"%s/Sdk/%s/dotnet-sdk-%s-linux-x64.tar.gz","hash":"%s"},
+        {"name":"dotnet-sdk-linux-arm64.tar.gz","rid":"linux-arm64","url":"%s/Sdk/%s/dotnet-sdk-%s-linux-arm64.tar.gz","hash":"%s"}]}]}]}\n' \
+        "$dn_ver" "$dn_base" "$dn_arm" "$dn_ver" "$dn_base" "$dn_ver" "$dn_ver" "$dn_arm" \
+        "$dn_base" "$dn_ver" "$dn_ver" "$dn_amd" "$dn_base" "$dn_ver" "$dn_ver" "$dn_arm" \
+        > "$d/$(fixture_name "$dn_base/release-metadata/10.0/releases.json")"
+    printf '%s' "$kube_ver" > "$d/$(fixture_name https://dl.k8s.io/release/stable.txt)"
+    printf '%s\n' "$kube_amd" > "$d/$(fixture_name "https://dl.k8s.io/release/$kube_ver/bin/linux/amd64/kubectl.sha256")"
+    printf '%s' "$kube_arm" > "$d/$(fixture_name "https://dl.k8s.io/release/$kube_ver/bin/linux/arm64/kubectl.sha256")"
+    printf '{"name":"playwright","version":"%s"}\n' "$pw_ver" > "$d/$(fixture_name https://registry.npmjs.org/playwright/latest)"
 }
 fx_registry=$(fixture_name 'https://registry-1.docker.io/v2/library/ubuntu/manifests/24.04')
 fx_claude=$(fixture_name https://downloads.claude.ai/claude-code-releases/9.9.9/manifest.json)
 fx_agy_amd=$(fixture_name https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json)
 fx_agy_arm=$(fixture_name https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_arm64.json)
+fx_dotnet=$(fixture_name https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json)
+fx_kube_stable=$(fixture_name https://dl.k8s.io/release/stable.txt)
+fx_kube_amd=$(fixture_name https://dl.k8s.io/release/v1.99.0/bin/linux/amd64/kubectl.sha256)
+fx_playwright=$(fixture_name https://registry.npmjs.org/playwright/latest)
 
 # run_refresh <root> <fixtures> [args...]: refresh with the stub curl first on PATH; sets status, out, err, urls (what was fetched).
 urls="" curl_args=""
@@ -639,11 +664,34 @@ status=0
 chk=$(PINS_ROOT="$root" bash "$pins" check 2>&1) || status=$?
 assert_eq "check status ($chk)" 0 "$status"
 
+case_desc=refresh_moves_the_example_version_and_checksum_pins
+# The seven pins the fixtures answer for change in the example only; the apt key pins are not read yet and stay as they are.
+ex_want=("$dn_ver" "$dn_amd" "$dn_arm" "" "" "$kube_ver" "$kube_amd" "$kube_arm" "$pw_ver")
+for i in "${!example_pin_names[@]}"; do
+    name=${example_pin_names[i]}
+    got=$(grep "^ARG $name=" "$root/$example" || true)
+    if [[ -n ${ex_want[i]} ]]; then
+        assert_eq "$name" "ARG $name=${ex_want[i]}" "$got"
+        assert_line "$name printed" "pins: $name " "->" "$out"
+    else
+        assert_eq "$name untouched" "$(grep "^ARG $name=" "$plugin_root/$example")" "$got"
+        assert_contains "$name unchanged" "pins: $name unchanged" "$out"
+    fi
+done
+for f in "$template" .devcontainer/Dockerfile; do
+    for name in "${example_pin_names[@]}"; do
+        assert_eq "$f has no $name" "" "$(grep "^ARG $name=" "$root/$f" || true)"
+    done
+    assert_eq "$f otherwise as before" "" "$(diff <(grep -vE '^(ARG [A-Z0-9_]*=|FROM ubuntu:)' "$plugin_root/$f") <(grep -vE '^(ARG [A-Z0-9_]*=|FROM ubuntu:)' "$root/$f") || true)"
+done
+printed=$(grep -o '^pins: [A-Z0-9_]*' <<<"$out" | cut -d' ' -f2 | paste -sd' ')
+assert_eq "printed order" "${pin_names[*]} ${example_pin_names[*]}" "$printed"
+
 case_desc=refresh_twice_reports_unchanged
 before=$(tree_sum "$root")
 run_refresh "$root" "$fx"
 assert_eq "status ($out $err)" 0 "$status"
-assert_eq "unchanged lines" 9 "$(grep -c ' unchanged$' <<<"$out")"
+assert_eq "unchanged lines" 18 "$(grep -c ' unchanged$' <<<"$out")"
 assert_eq "files" "$before" "$(tree_sum "$root")"
 
 case_desc=refresh_stops_on_a_changed_key_set_without_accept_key
@@ -742,7 +790,7 @@ sed -i "s|\"linux-x64\":{\"checksum\":\"[0-9a-f]*\"|\"linux-x64\":{\"checksum\":
 run_refresh "$root" "$fx3"
 assert_eq "status ($out)" 0 "$status"
 assert_line "flagged" "CLAUDE_SHA256_AMD64 $claude_amd -> $changed_sum" "CHANGED under the same version" "$out"
-assert_eq "other pins unchanged" 8 "$(grep -c ' unchanged$' <<<"$out")"
+assert_eq "other pins unchanged" 17 "$(grep -c ' unchanged$' <<<"$out")"
 
 case_desc=refresh_keeps_the_ubuntu_tag_and_sends_the_registry_headers
 root=$(scratch_root); set_tag "$root" 25.10; fx4="$scratch_base/fx4"; make_fixtures "$fx4" 25.10
@@ -763,7 +811,7 @@ sed -i "s|\"sha512\":\"[0-9a-f]*\"|\"sha512\":\"$changed_agy\"|" "$fx5/$fx_agy_a
 run_refresh "$root" "$fx5"
 assert_eq "status ($out)" 0 "$status"
 assert_line "flagged" "AGY_SHA512_AMD64 $agy_amd -> $changed_agy" "CHANGED under the same version" "$out"
-assert_eq "other pins unchanged" 8 "$(grep -c ' unchanged$' <<<"$out")"
+assert_eq "other pins unchanged" 17 "$(grep -c ' unchanged$' <<<"$out")"
 
 # fetch_fails_case <fixture file name to remove> <text naming what could not be fetched>
 fetch_fails_case() {
@@ -782,6 +830,36 @@ fetch_fails_case "$(fixture_name https://downloads.claude.ai/claude-code-release
 case_desc=refresh_names_a_failed_registry_token_fetch
 fetch_fails_case "$(fixture_name 'https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/ubuntu:pull')" "auth.docker.io"
 
+case_desc=refresh_notes_a_new_dotnet_or_kubectl_checksum_under_the_same_version
+root=$(scratch_root); set_tag "$root"; fxe="$scratch_base/fxe"; make_fixtures "$fxe"
+run_refresh "$root" "$fxe" --accept-key
+assert_eq "first status ($out)" 0 "$status"
+new_dn=$(printf '9%.0s' {1..128}); new_kube=$(printf '8%.0s' {1..64})
+sed -i "s|\"hash\":\"$dn_amd\"|\"hash\":\"$new_dn\"|" "$fxe/$fx_dotnet"
+printf '%s\n' "$new_kube" > "$fxe/$fx_kube_amd"
+run_refresh "$root" "$fxe"
+assert_eq "status ($out)" 0 "$status"
+assert_line "dotnet flagged" "DOTNET_SHA512_AMD64 $dn_amd -> $new_dn" "CHANGED under the same version" "$out"
+assert_line "kubectl flagged" "KUBECTL_SHA256_AMD64 $kube_amd -> $new_kube" "CHANGED under the same version" "$out"
+assert_not_contains "versions not flagged" "KUBECTL_VERSION $kube_ver" "$out"
+assert_eq "others unchanged" 16 "$(grep -c ' unchanged$' <<<"$out")"
+
+mut_dotnet_url() { sed -i 's|builds.dotnet.microsoft.com/dotnet/Sdk/10.0.499/dotnet-sdk-10.0.499-linux-x64|evil.example.test/dotnet-sdk-linux-x64|' "$1/$fx_dotnet"; }
+mut_kube_sum() { echo not-a-checksum > "$1/$fx_kube_amd"; }
+mut_kube_stable() { echo latest > "$1/$fx_kube_stable"; }
+mut_dotnet_hash() { sed -i "s|\"hash\":\"$dn_amd\"|\"hash\":\"abc\"|" "$1/$fx_dotnet"; }
+mut_playwright() { echo '{"name":"playwright"}' > "$1/$fx_playwright"; }
+case_desc=refresh_refuses_a_dotnet_url_the_dockerfile_does_not_build;  refuse_case mut_dotnet_url "the Dockerfile builds"
+case_desc=refresh_refuses_a_dotnet_hash_that_is_not_128_hex;           refuse_case mut_dotnet_hash "128 hex"
+case_desc=refresh_refuses_a_kubectl_checksum_that_is_not_64_hex;       refuse_case mut_kube_sum "64-hex checksum"
+case_desc=refresh_refuses_a_kubectl_stable_version_that_is_not_vNNN;   refuse_case mut_kube_stable "vN.N.N"
+case_desc=refresh_refuses_a_playwright_answer_with_no_version;         refuse_case mut_playwright "playwright version"
+
+case_desc=refresh_writes_nothing_when_a_new_vendor_fetch_fails
+for gone in "$fx_dotnet" "$fx_kube_stable" "$fx_kube_amd" "$fx_playwright"; do
+    fetch_fails_case "$gone" "pins: cannot fetch"
+done
+
 case_desc=refresh_repairs_a_file_that_disagrees_with_the_vendor_and_the_template
 root=$(scratch_root); set_tag "$root"
 fx6="$scratch_base/fx6"; make_fixtures "$fx6"
@@ -794,7 +872,7 @@ assert_eq "check sees the disagreement" 1 "$status"
 run_refresh "$root" "$fx6"
 assert_eq "status ($out)" 0 "$status"
 assert_line "repair line" "CLAUDE_VERSION 1.0.0 -> 9.9.9" "" "$out"
-assert_eq "the others stay unchanged" 8 "$(grep -c ' unchanged$' <<<"$out")"
+assert_eq "the others stay unchanged" 17 "$(grep -c ' unchanged$' <<<"$out")"
 status=0; chk=$(PINS_ROOT="$root" bash "$pins" check 2>&1) || status=$?
 assert_eq "check after repair ($chk)" 0 "$status"
 
