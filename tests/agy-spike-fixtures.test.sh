@@ -117,6 +117,11 @@ result_shape() {
     v=${line#*: }
     [ -n "$v" ] && [ "$v" != "$line" ] || { echo "empty value: $line" >&2; return 1; }
   done < <(sed -n '2,$p' "$f" | grep -E '^[a-z0-9-]+:' || true)
+  while IFS= read -r line; do
+    k=${line%%:*}
+    case "$k" in home-isolation | cleanup | item | agy-version | claude-version | date | status) continue ;; esac
+    case "${line#*: }" in "recorded — "* | "not-recorded — "*) ;; *) echo "value without recorded/not-recorded: $line" >&2; return 1 ;; esac
+  done < <(sed -n '6,$p' "$f" | grep -E '^[a-z0-9-]+:' || true)
   if grep -Eq '/home/|/Users/|/var/folders/|/tmp/|code_challenge=|ya29\.|state=|client_id|[A-Za-z0-9_-]{40,}' "$f"; then
     echo "path or token-shaped text" >&2
     return 1
@@ -126,4 +131,37 @@ check "spike-plugins-result.txt has the item-1 shape" result_shape "$fx/spike-pl
   home-isolation validate-dual validate-root-only validate-claude-only install-dir install-pin-ref \
   install-noninteractive installed-metadata claude-dual-discovery cleanup
 
+
+# result_shape must reject a value that is neither recorded nor not-recorded
+shape_rejects_garbage() {
+  local f="$tmp/garbage-result.txt"
+  { printf 'item: plugins\nagy-version: 1.6.1\nclaude-version: 2.1.0\ndate: 2026-01-01T00:00:00Z\nstatus: recorded\n'
+    printf 'home-isolation: yes\nvalidate-dual: garbage\ncleanup: done\n'; } >"$f"
+  ! result_shape "$f" plugins home-isolation validate-dual cleanup
+}
+check "result_shape rejects a bare 'garbage' value" shape_rejects_garbage
+shape_accepts_good() {
+  local f="$tmp/good-result.txt"
+  { printf 'item: plugins\nagy-version: 1.6.1\nclaude-version: 2.1.0\ndate: 2026-01-01T00:00:00Z\nstatus: recorded\n'
+    printf 'home-isolation: yes\nvalidate-dual: not-recorded — timed out\ncleanup: done\n'; } >"$f"
+  result_shape "$f" plugins home-isolation validate-dual cleanup
+}
+check "result_shape accepts recorded/not-recorded values" shape_accepts_good
+
+# a timed-out probe is never a clean answer: a stub claude sleeps past a 1 s limit
+timeout_is_not_recorded() {
+  local st="$tmp/sleepstub" got
+  mkdir -p "$st"
+  printf '#!/usr/bin/env bash\nsleep 8\n' >"$st/claude"
+  chmod +x "$st/claude"
+  got=$(PATH="$st:$PATH" bash -c '. "$1"; work=$(mktemp -d); : >"$work/pending"; claude_dual_line 1 "$work"; cat "$work/pending"; rm -rf "$work"' _ "$script")
+  case "$got" in "claude-dual-discovery: not-recorded — "*) ;; *) echo "$got" >&2; return 1 ;; esac
+  case "$got" in *"exit 124"*) return 1 ;; esac
+  [ "$(bash -c '. "$1"; exs 124; exs 3' _ "$script")" = "$(printf 'not-recorded: timed out\nexit 3')" ]
+}
+check "a timed-out claude probe is written not-recorded, never exit 124" timeout_is_not_recorded
+in_iso_needs_home() {
+  ! bash -c '. "$1"; ISO_HOME=; run_to 5 /dev/null in_iso true' _ "$script"
+}
+check "run_to refuses in_iso when ISO_HOME is empty" in_iso_needs_home
 if [ "$fail" -eq 0 ]; then echo "all cases passed"; else exit 1; fi

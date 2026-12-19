@@ -96,7 +96,10 @@ in_iso() { HOME="$ISO_HOME" "$@"; }
 run_to() { # run_to <seconds> <outfile> <command...>: returns the exit code; stdout and stderr go to outfile
   local secs=$1 out=$2 rc=0
   shift 2
-  if [ "$1" = in_iso ]; then shift; set -- env "HOME=$ISO_HOME" "$@"; fi
+  if [ "$1" = in_iso ]; then
+    [ -n "$ISO_HOME" ] || { echo "spike-capture: in_iso needs a temporary HOME (ISO_HOME is empty)" >&2; return 1; }
+    shift; set -- env "HOME=$ISO_HOME" "$@"
+  fi
   "${TMO:-timeout}" -k 5 "$secs" "$@" >"$out" 2>&1 || rc=$?
   return "$rc"
 }
@@ -190,7 +193,7 @@ PRC=0
 probe_rc() { # probe_rc <seconds> <outfile> <command...>: sets PRC; a non-zero exit is an answer, only a timeout is retried once
   local secs=$1 out=$2
   shift 2
-  PRC=0
+  PRC=0; ATTEMPT_WHY=
   run_to "$secs" "$out" "$@" || PRC=$?
   if [ "$PRC" -eq 124 ]; then
     PRC=0
@@ -201,6 +204,20 @@ probe_rc() { # probe_rc <seconds> <outfile> <command...>: sets PRC; a non-zero e
 }
 
 flat() { tr '\n' ' ' | tr -s ' ' | cut -c1-200; } # one line, no drop of the text's meaning
+
+exs() { # exs <rc>: "exit N", or an explicit not-recorded text for a timeout (never "exit 124" as an answer)
+  if [ "$1" -eq 124 ]; then echo "not-recorded: timed out"; else echo "exit $1"; fi
+}
+
+claude_dual_line() { # claude_dual_line <seconds> <dir>: the claude-dual-discovery key
+  if ! command -v claude >/dev/null 2>&1; then norec claude-dual-discovery "claude is not installed"; return 0; fi
+  probe_rc "$1" "$work/claude-dual.txt" claude plugin validate "$2"
+  if [ "$PRC" -eq 124 ]; then
+    norec claude-dual-discovery "${ATTEMPT_WHY:-timed out}"
+  else
+    rec claude-dual-discovery "exit $PRC; $(grep -E 'Validating plugin manifest|skills:|Validation passed' "$work/claude-dual.txt" | flat)"
+  fi
+}
 
 item_plugins() {
   local ni_fn ni_txt dual root claude_dir o rc out key name before after msg hookfired=n/a
@@ -228,20 +245,22 @@ item_plugins() {
       continue
     fi
     probe_rc 60 "$work/strict-$key.txt" agy plugin validate "$o" --strict
-    local strict=$PRC cl="n/a"
+    local strict cl="n/a"
+    strict=$(exs "$PRC")
     if command -v claude >/dev/null 2>&1; then
       probe_rc 60 "$work/claude-validate-$key.txt" claude plugin validate "$o"
-      cl="exit $PRC"
+      cl=$(exs "$PRC")
     fi
     msg=$(jq -r '"agy exit \($rc), manifest \(.manifest // "none"), components \(.components | to_entries | map(select(.value > 0) | "\(.key)=\(.value)") | join(",")), findings \([.findings[]? | "\(.severity) \(.file)\(if .severity == "error" then ": " + .message else "" end)"] | join("; "))"' --argjson rc "$rc" "$out.report" 2>/dev/null) || msg="agy exit $rc, report unreadable"
     case "$key" in claude) name="claude-only" ;; root) name="root-only" ;; *) name=$key ;; esac
-    rec "validate-$name" "$msg; strict exit $strict; claude plugin validate $cl"
+    rec "validate-$name" "$msg; strict $strict; claude plugin validate $cl"
   done
 
   # install a directory, non-interactively (stdin from /dev/null), into the temporary HOME only
   before="$work/config-before.json"
   cp "$ISO_HOME/.gemini/config/config.json" "$before" 2>/dev/null || echo '{}' >"$before"
   probe_rc 60 "$work/list-before.json" in_iso agy plugin list --json
+  local lb=$PRC la=0 lbs las
   probe_rc 120 "$work/install.txt" in_iso agy plugin install "$dual" </dev/null
   rc=$PRC
   if [ "$rc" -eq 124 ]; then
@@ -249,6 +268,7 @@ item_plugins() {
     ni_fn=norec; ni_txt="install timed out"
   else
     probe_rc 60 "$work/list-after.json" in_iso agy plugin list --json
+    la=$PRC
     if [ "$ISO_SIGNIN" = yes ]; then
       if attempt 120 "$work/print.txt" in_iso agy --print "Reply with the single word ok"; then
         if [ -s "$ISO_HOME/.gemini/config/plugins/spike-probe/hook-stdin.json" ]; then hookfired="yes, the PreInvocation hook wrote its stdin"; else hookfired="no hook output file after a --print call"; fi
@@ -258,33 +278,49 @@ item_plugins() {
     else
       hookfired="not-recorded: HOME isolation does not carry the sign-in"
     fi
-    msg=$(jq -r 'map("\(.name) enabled=\(.enabled) source=\(.source) skills=\(.skills | length) hooks=\(.hooks | length)") | join("; ")' "$work/list-after.json" 2>/dev/null) || msg="list unreadable"
-    rec install-dir "exit $rc; list before: $(jq -c "length" "$work/list-before.json" 2>/dev/null || echo "?"), after: $msg; hook fired in a --print call: $hookfired"
+    if [ "$la" -eq 124 ]; then msg="not-recorded: list timed out"; else msg=$(jq -r 'map("\(.name) enabled=\(.enabled) source=\(.source) skills=\(.skills | length) hooks=\(.hooks | length)") | join("; ")' "$work/list-after.json" 2>/dev/null) || msg="list unreadable"; fi
+    if [ "$lb" -eq 124 ]; then lbs="not-recorded: list timed out"; else lbs=$(jq -c "length" "$work/list-before.json" 2>/dev/null || echo "?"); fi
+    rec install-dir "exit $rc; list before: $lbs, after: $msg; hook fired in a --print call: $hookfired"
     ni_fn=rec; ni_txt="exit $rc with stdin from /dev/null and no prompt; output: $(grep -Eo '\[ok\].*|Installed to.*' "$work/install.txt" | flat)"
   fi
+  las=$la
 
-  # pinning: a ref after @ is read as a marketplace name for a directory and appended to the URL for a git URL
-  probe_rc 60 "$work/pin-help.txt" in_iso agy plugin install --help </dev/null
+  # pinning: what a ref after @ does for a directory, a scheme-less repository and an https URL, an unpinned control
+  # of the same URL, and what the help texts print
+  probe_rc 60 "$work/pin-help.txt" in_iso agy plugin help install </dev/null
+  local rh=$PRC
+  probe_rc 60 "$work/pin-flag.txt" in_iso agy plugin install --help </dev/null
+  local rf=$PRC
   probe_rc 60 "$work/pin-dir.txt" in_iso agy plugin install "$dual@v1.0" </dev/null
   local r1=$PRC
   probe_rc 60 "$work/pin-host.txt" in_iso agy plugin install "github.com/obra/superpowers@v5.0.0" </dev/null
   local r2=$PRC
   probe_rc 90 "$work/pin-url.txt" in_iso agy plugin install "https://github.com/obra/superpowers@v5.0.0" </dev/null
   local r3=$PRC
-  if [ "$r1" -eq 124 ] || [ "$r2" -eq 124 ] || [ "$r3" -eq 124 ]; then
-    norec install-pin-ref "an install attempt timed out"
+  probe_rc 120 "$work/pin-ctl.txt" in_iso agy plugin install "https://github.com/obra/superpowers" </dev/null
+  local r4=$PRC gitkeys='' newname=''
+  if [ "$r4" -eq 0 ]; then
+    probe_rc 60 "$work/list-ctl.json" in_iso agy plugin list --json
+    newname=$(jq -r '.[] | select(.name != "spike-probe") | .name' "$work/list-ctl.json" 2>/dev/null | head -n1 || true)
+    gitkeys=$(jq -r '[.[] | select(.name != "spike-probe") | keys | join(",")] | first // "none"' "$work/list-ctl.json" 2>/dev/null || echo "?")
+    if grep -Eiq '"(repo|repository|ref|commit|sha|url|git)[a-z]*"' "$work/list-ctl.json" "$ISO_HOME/.gemini/config/import_manifest.json" 2>/dev/null; then gitkeys="$gitkeys; repo or ref key: yes"; else gitkeys="$gitkeys; repo or ref key: no"; fi
+    [ -z "$newname" ] || probe_rc 60 "$work/uninstall-ctl.txt" in_iso agy plugin uninstall "$newname" </dev/null
+  fi
+  if [ "$r1" -eq 124 ] || [ "$r2" -eq 124 ] || [ "$r3" -eq 124 ] || [ "$r4" -eq 124 ] || [ "$rh" -eq 124 ] || [ "$rf" -eq 124 ]; then
+    norec install-pin-ref "an install or help call ${ATTEMPT_WHY:-timed out}"
   else
-    local trim="s/directory: .*/directory/; s/: git clone failed.*//"
-    rec install-pin-ref "dir@ref: exit $r1 $(grep -m1 Error "$work/pin-dir.txt" | sed "$trim"); repo@tag, no scheme: exit $r2 $(grep -m1 Error "$work/pin-host.txt" | sed "$trim"); https URL@tag: exit $r3 $(grep -m1 Error "$work/pin-url.txt" | sed "$trim"), repo not found: $(if grep -q "not found" "$work/pin-url.txt"; then echo yes; else echo no; fi); install --help: $(grep -m1 Error "$work/pin-help.txt" | sed "$trim")"
+    local trim="s/Error: install target must be a directory.*/not a directory/; s/Error: failed to clone plugin.*/clone failed/"
+    rec install-pin-ref "dir@ref: exit $r1 $(grep -m1 Error "$work/pin-dir.txt" | sed "$trim"); repo@tag, no scheme: exit $r2 $(grep -m1 Error "$work/pin-host.txt" | sed "$trim"); https URL@tag: exit $r3 $(grep -m1 Error "$work/pin-url.txt" | sed "$trim"), repo not found: $(if grep -q "not found" "$work/pin-url.txt"; then echo yes; else echo no; fi); same URL unpinned: exit $r4, repo not found: $(if grep -q "not found" "$work/pin-ctl.txt"; then echo yes; else echo no; fi); plugin help install: exit $rh, general usage only: $(if grep -q "^Usage: agy plugin <command>" "$work/pin-help.txt"; then echo yes; else echo no; fi); install --help: $(grep -m1 Error "$work/pin-flag.txt" | sed "$trim")"
   fi
   "$ni_fn" install-noninteractive "$ni_txt"
 
   # where the installed metadata lives, then what installing a claude-only layout does (dual is uninstalled first)
-  local meta='' conv='' repoish=no
-  if [ -f "$ISO_HOME/.gemini/config/import_manifest.json" ]; then
+  local meta='' conv='' repoish=no gitnote
+  if [ "$r4" -eq 0 ]; then gitnote="git install (unpinned URL): $gitkeys"; elif [ "$r4" -eq 124 ]; then gitnote="git install not-recorded: timed out"; else gitnote="git install not observable (clone exit $r4)"; fi
+  if [ -f "$ISO_HOME/.gemini/config/import_manifest.json" ] && [ "$las" -ne 124 ]; then
     after=$(jq -c '[.imports[] | keys] | add | unique' "$ISO_HOME/.gemini/config/import_manifest.json" 2>/dev/null || echo '?')
-    if cat "$work/list-after.json" "$ISO_HOME/.gemini/config/import_manifest.json" 2>/dev/null | grep -Eiq '"(repo|repository|ref|commit|sha|url|git)[a-z]*"'; then repoish=yes; fi
-    meta="list --json keys: $(jq -r '.[0] | keys | join(",")' "$work/list-after.json" 2>/dev/null || echo "?"); manifest keys: $(echo "$after" | tr -d "[]\"" ); repo or ref key: $repoish; config.json changed: $(if diff -q "$before" "$ISO_HOME/.gemini/config/config.json" >/dev/null 2>&1; then echo no; else echo yes; fi); .git in copy: $(if [ -e "$ISO_HOME/.gemini/config/plugins/spike-probe/.git" ]; then echo yes; else echo no; fi)"
+    if grep -Eiq '"(repo|repository|ref|commit|sha|url|git)[a-z]*"' "$work/list-after.json" 2>/dev/null; then repoish=yes; fi
+    meta="directory install, list keys: $(jq -r '.[0] | keys | join(",")' "$work/list-after.json" 2>/dev/null || echo "?"); manifest: $(echo "$after" | tr -d "[]\"" ); repo/ref key: $repoish; config.json changed: $(if diff -q "$before" "$ISO_HOME/.gemini/config/config.json" >/dev/null 2>&1; then echo no; else echo yes; fi); .git in copy: $(if [ -e "$ISO_HOME/.gemini/config/plugins/spike-probe/.git" ]; then echo yes; else echo no; fi); $gitnote"
   fi
   probe_rc 60 "$work/uninstall-dual.txt" in_iso agy plugin uninstall spike-probe </dev/null
   local ur1=$PRC
@@ -293,19 +329,14 @@ item_plugins() {
   if [ "$ci" -ne 124 ]; then
     conv="; claude-only install: exit $ci, files $(cd "$ISO_HOME/.gemini/config/plugins/spike-probe" 2>/dev/null && find . -type f | sort | tr "\n" " ")"
   else
-    conv="; a claude-only install timed out"
+    conv="; claude-only install not-recorded: timed out"
   fi
   probe_rc 60 "$work/uninstall-claude.txt" in_iso agy plugin uninstall spike-probe </dev/null
   local ur2=$PRC
-  if [ -n "$meta" ]; then rec installed-metadata "$meta$conv"; else norec installed-metadata "no import_manifest.json after the install"; fi
+  if [ -n "$meta" ]; then rec installed-metadata "$meta$conv"; else norec installed-metadata "no import_manifest.json after the install, or the list timed out"; fi
 
   # claude reading the dual layout unchanged
-  if command -v claude >/dev/null 2>&1; then
-    probe_rc 60 "$work/claude-dual.txt" claude plugin validate "$dual"
-    rec claude-dual-discovery "exit $PRC; $(grep -E 'Validating plugin manifest|skills:|Validation passed' "$work/claude-dual.txt" | flat)"
-  else
-    norec claude-dual-discovery "claude is not installed"
-  fi
+  claude_dual_line 60 "$dual"
 
   rm -rf "$ISO_HOME"
   ISO_HOME=''
