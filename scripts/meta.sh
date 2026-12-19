@@ -1,44 +1,42 @@
 #!/usr/bin/env bash
-# Shows the record of the host that created this container or sandbox: the machine, its OS, resources and network.
-# It only reads the record file; it needs no git repository, .codeo/, lock or network, and never evals or
-# sources the record. Exits 0 after printing a record, a "No host record" line or the help, and 2 on a usage error
-# (the only non-zero exit).
+# Shows live container/checkout context and the record of the host that created this container or sandbox:
+# the machine, its OS, resources and network. It only reads local files and commands; it needs no git
+# repository, .codeo/, lock or network, and never evals or sources any record or config. Exits 0 after
+# printing the report, a "No host record" line or the help, and 2 on a usage error (the only non-zero exit).
 #
-#   meta.sh [-h | --help] [--] [record-path]
-#       -h or --help prints the help and exits 0 before any record is read; -- ends the options; any other
-#       argument that begins with - and a second record path are usage errors (exit 2).
+#   meta.sh [-h | --help] [--verbose | --full] [--] [record-path]
+#       -h or --help prints the help and exits 0 before any record is read; --verbose (alias --full) adds
+#       developer details (workspace path and free disk, uptime/TZ, git identity, auth/SSH wiring, project
+#       config summary, core CLI versions and project tools from .codeo/config.json); -- ends the options;
+#       any other argument that begins with - and a second record path are usage errors (exit 2).
 #       record-path defaults to ${CODEO_HOST_RECORD:-$HOME/.codeo-host}.
-#       With a record: a heading (`Host that created this container`, or `Host record, written after this
-#       container was created` for a late record; `sandbox` replaces `container` when the record's source is
-#       sandbox), for a late record `Captured after creation: yes — …`, then a Markdown table
-#       `| Fact | Value | Likely stale |` of 15 rows in this order: Captured, Created by (Recorded by for a late
-#       record), Container, Image, Host name, Pool role, Pool host, Host user, Host OS, Architecture, CPUs, Memory,
-#       Engine, LAN IP, Wi-Fi. A fact the file lacks reads `unknown: not recorded`. Captured reads
-#       `<time> (<age>)`, the age being `just now` or `n minute(s)`, `hour(s)` or `day(s) ago`, when the time parses
-#       and is not in the future; "now" is ${CODEO_NOW:-the current epoch}, and the age is computed in bash arithmetic.
-#       A cell escapes only `|` and `\`; the stale column holds `⚠️` on Host OS, Engine, LAN IP and Wi-Fi, the
-#       facts most likely to have changed, but only when the value is neither `none` nor `unknown: …`, and is
-#       empty on the rest. A last line says the record is a snapshot and that ⚠️ marks those facts (worded for a
-#       late record as taken when the record was written). CRLF line endings are tolerated.
+#       With a readable record: first the live table (`### This container, now`, or `### This sandbox, now`
+#       when source=sandbox), then the host snapshot (`### Host that created this container`, or
+#       `### Host record, written after this container was created` for a late record; `sandbox` replaces
+#       `container` when source=sandbox), for a late record `Captured after creation: yes — …`, then a
+#       two-column Markdown table `| Fact | Value |` of 15 rows in this order: Captured, Created by (Recorded
+#       by for a late record), Container, Image, Host name, Pool role, Pool host, Host user, Host OS,
+#       Architecture, CPUs, Memory, Engine, LAN IP, Wi-Fi. A fact the file lacks reads `unknown: not recorded`.
+#       Captured reads `<time> (<age>)`, rounded to the nearest minute, hour or day (`just now` under a
+#       minute), when the time parses and is not in the future; "now" is ${CODEO_NOW:-the current epoch}, and
+#       the age is computed in bash arithmetic. A cell escapes only `|` and `\`. A last line says the record
+#       is a snapshot (worded for a late record as taken when the record was written). CRLF line endings are
+#       tolerated.
 #       A record that exists but cannot be read prints `No host record: <path> exists but cannot be read.`
 #       Without one, a single `No host record: …` line (the wording depends on whether the sandbox marker
 #       ${CODEO_SANDBOX_MARK:-$HOME/.codeo-sandbox} exists, else on whether /.dockerenv or /run/.containerenv
 #       exists; CODEO_DOCKERENV and CODEO_CONTAINERENV override those two). When none of the three exists this
-#       is a host checkout: the line says so, then `This host, now` (the two-column host table, no marks) and
-#       `This checkout, now` (Checkout and codeo rows), the host facts being the output of
-#       `bash ${CODEO_HOST:-<plugin>/.devcontainer/codeo-host.sh} capture --source host` parsed as a record (never run
-#       when a record exists or in a container or sandbox); a script that is missing, fails or prints nothing gives
-#       `Host facts unavailable: <path> was not found, did not run or printed nothing.` in place of the host table.
-#       In a container or sandbox (a readable record, or either no-record hint) a second table follows,
-#       `This container, now` or `This sandbox, now`, `| Fact | Value |`, read when the command runs; a row appears
-#       only when its source answers: Memory limit and CPU limit (cgroup files under ${CODEO_CGROUP:-/sys/fs/cgroup},
-#       none when uncapped), Checkout (the role of the current directory by the plugin's role.sh, and its branch),
-#       codeo (the plugin's version) and Image freshness (the line of the plugin's image-check.sh).
+#       is a host checkout: the line says so, then `### This checkout, now` and `### This host, now` (the
+#       two-column host table), the host facts being the output of
+#       `bash ${CODEO_HOST:-<plugin>/.devcontainer/codeo-host.sh} capture --source host` parsed as a record
+#       (never run when a record exists or in a container or sandbox); a script that is missing, fails or
+#       prints nothing gives `Host facts unavailable: <path> was not found, did not run or printed nothing.`
+#       in place of the host table.
 set -euo pipefail
 
 usage() {
     {
-        echo 'usage: meta.sh [-h | --help] [--] [record-path]'
+        echo 'usage: meta.sh [-h | --help] [--verbose | --full] [--] [record-path]'
         echo "Try 'meta.sh --help' for more information."
     } >&2
     exit 2
@@ -48,33 +46,38 @@ usage() {
 help_text() {
     cat <<'HELP'
 NAME
-  meta.sh - show the record of the host that created this container or sandbox
+  meta.sh - show live environment context and the record of the host that created this container or sandbox
 
 SYNOPSIS
-  meta.sh [-h | --help] [--] [record-path]
+  meta.sh [-h | --help] [--verbose | --full] [--] [record-path]
 
 DESCRIPTION
-  Print the host record (the machine, its OS, architecture, CPUs, memory, container engine and network)
-  as a Markdown table `| Fact | Value | Likely stale |`, one row per fact, with a closing line saying the
-  record is a snapshot. A fact the record lacks reads "unknown: not recorded"; the stale column holds a
-  warning mark on Host OS, Engine, LAN IP and Wi-Fi, the facts most likely to have changed, and the mark
-  appears only on a real value, never on "none" or "unknown: ...". A record
-  written after the container was created says so. CRLF line endings are tolerated.
+  Print live facts for this container, sandbox or checkout (`### This container, now`, `### This sandbox,
+  now` or `### This checkout, now`), followed by the host record (`### Host that created this container` or
+  `### This host, now`) as two-column Markdown tables `| Fact | Value |`. A fact the host record lacks reads
+  "unknown: not recorded". A record written after the container was created says so, and the host snapshot
+  ends with a line noting it is a snapshot, not a live reading. CRLF line endings are tolerated.
+
+  With --verbose (or --full), the live table also includes developer context: workspace path and free disk,
+  uptime and timezone, git identity, auth/SSH wiring (presence only, never secret values), local project
+  config summary, core CLI versions and project tools from .codeo/config.json.
 
   Without a readable record in a container or sandbox it prints one "No host record: ..." line, worded by
   whether the sandbox marker exists, else whether /.dockerenv or /run/.containerenv exists, then the live
-  table. With none of those (a host checkout) it prints the facts of this machine read now: the host
-  table, then a checkout table. It only reads files, plus that one host script (CODEO_HOST, capture
+  table. With none of those (a host checkout) it prints the checkout table followed by the facts of this
+  machine read now. It only reads local files and commands, plus that one host script (CODEO_HOST, capture
   --source host) on a host checkout: it needs no git repository, lock or network, and never evals or
-  sources the record. A record that exists but cannot be read prints one line and no live table.
+  sources any record. A record that exists but cannot be read prints one line and no live table.
 
   -h or --help among the arguments, before any --, prints this help and reads no record. After a --, an
   argument that begins with - is a usage error.
 
 OPTIONS
-  record-path   the record to show (default CODEO_HOST_RECORD, else ~/.codeo-host); at most one
-  --            end of options
-  -h, --help    print this help and exit
+  record-path       the record to show (default CODEO_HOST_RECORD, else ~/.codeo-host); at most one
+  --verbose, --full include extended developer details in the live table (workspace/disk, uptime/TZ, git
+                    identity, auth/SSH presence, project config, core CLI versions and project tools)
+  --                end of options
+  -h, --help        print this help and exit
 
 EXIT STATUS
   0  the record, or the line saying there is none, was printed
@@ -86,19 +89,22 @@ ENVIRONMENT
   CODEO_DOCKERENV      the file whose presence marks a Docker container (default /.dockerenv)
   CODEO_CONTAINERENV   the file whose presence marks a Podman container (default /run/.containerenv)
   CODEO_NOW            the current time in epoch seconds, for the age after Captured (default: the clock)
-  CODEO_CGROUP         the cgroup mount read for the live Memory limit and CPU limit rows (default /sys/fs/cgroup)
+  CODEO_CGROUP         the cgroup mount read for live Memory and CPU limit rows (default /sys/fs/cgroup)
+  CODEO_OS_RELEASE     the OS release file read for the live Runtime row (default /etc/os-release)
   CODEO_HOST           the host-record script run on a host checkout (default <plugin>/.devcontainer/codeo-host.sh)
   CODEO_SERVE_HOME     the serve home that script reads serve.conf under; on a host checkout, when this and
                        CODEO_HOME are unset, it is ~/<codename> from the project's config
+  CODEO_HOME           the fallback serve home checked before deriving ~/<codename>
 
 EXAMPLES
   meta.sh
-  meta.sh ~/.codeo-host
+  meta.sh --verbose
+  meta.sh --full ~/.codeo-host
   meta.sh -- ./record
 HELP
 }
 
-# Options first, before anything is read: help wins over every other check, then -- and the one path.
+# Options first, before anything is read: help wins over every other check, then flags, -- and the one path.
 for arg in "$@"; do
     case $arg in
         --) break ;;
@@ -107,9 +113,15 @@ for arg in "$@"; do
 done
 path=
 ended=
+verbose=0
 count=0
 for arg in "$@"; do
     if [[ -z $ended && $arg == -- ]]; then ended=1; continue; fi
+    if [[ -z $ended ]]; then
+        case $arg in
+            --verbose | --full) verbose=1; continue ;;
+        esac
+    fi
     [[ $arg != -* ]] || usage
     [[ $count -eq 0 ]] || usage
     count=1
@@ -158,16 +170,11 @@ parse_record() {
     done < "$1"
 }
 
-# row <fact> <value> [stale]: one table row. With row_marks=yes (the snapshot table) there is a third cell, the stale
-# marker for the facts likely to change, kept off a value that is none or unknown (a fact never read cannot have gone
-# stale); otherwise the table has two columns.
-row_marks=yes
+# row <fact> <value>: one two-column Markdown table row, escaping | and \.
 row() {
-    local cell mark=
+    local cell
     cell=$(codeo_md_cell "${2:-unknown: not recorded}")
-    if [[ $row_marks != yes ]]; then printf '| %s | %s |\n' "$1" "$cell"; return 0; fi
-    if [[ ${3:-} == stale && -n ${2:-} && $2 != none && $2 != unknown:* ]]; then mark=' ⚠️'; fi
-    printf '| %s | %s |%s |\n' "$1" "$cell" "$mark"
+    printf '| %s | %s |\n' "$1" "$cell"
 }
 
 # host_rows: the rows describing the host, shared by the snapshot and the host table.
@@ -176,16 +183,16 @@ host_rows() {
     row 'Pool role' "$pool_role"
     row 'Pool host' "$pool_name"
     row 'Host user' "$host_user"
-    row 'Host OS' "$host_os" stale
+    row 'Host OS' "$host_os"
     row 'Architecture' "$host_arch"
     row 'CPUs' "$host_cpus"
     row 'Memory' "$host_memory"
-    row 'Engine' "$engine" stale
-    row 'LAN IP' "$lan_ip" stale
-    row 'Wi-Fi' "$wifi" stale
+    row 'Engine' "$engine"
+    row 'LAN IP' "$lan_ip"
+    row 'Wi-Fi' "$wifi"
 }
 
-# render_snapshot: heading, the late note, the three-column table and the footer, from the parsed record.
+# render_snapshot: live table first, then the host snapshot heading, optional late note, two-column table and footer.
 render_snapshot() {
     local created noun=container captured_cell age
     case $source in
@@ -198,13 +205,14 @@ render_snapshot() {
     captured_cell=$captured
     if [[ -n $captured ]] && age=$(age_text "$captured") && [[ -n $age ]]; then captured_cell="$captured ($age)"; fi
 
-    row_marks=yes
-    if [[ $after == yes ]]; then echo "Host record, written after this $noun was created"; else echo "Host that created this $noun"; fi
+    render_live "$noun" 1
+    echo
+    if [[ $after == yes ]]; then echo "### Host record, written after this $noun was created"; else echo "### Host that created this $noun"; fi
     [[ $after == yes ]] && echo
     [[ $after == yes ]] && echo "Captured after creation: yes — this record was written after the $noun already existed, so it may not describe the host that created it."
     echo
-    echo '| Fact | Value | Likely stale |'
-    echo '|---|---|---|'
+    echo '| Fact | Value |'
+    echo '|---|---|'
     row 'Captured' "$captured_cell"
     if [[ $after == yes ]]; then row 'Recorded by' "$created"; else row 'Created by' "$created"; fi
     row 'Container' "$container"
@@ -212,23 +220,21 @@ render_snapshot() {
     host_rows
     echo
     if [[ $after == yes ]]; then
-        echo "This is a snapshot taken when the record was written, after the $noun was created, not a live reading; ⚠️ marks the facts most likely to have changed since."
+        echo "This is a snapshot taken when the record was written, after the $noun was created, not a live reading."
     else
-        echo "This is a snapshot taken when the $noun was created, not a live reading; ⚠️ marks the facts most likely to have changed since."
+        echo "This is a snapshot taken when the $noun was created, not a live reading."
     fi
-    render_live "$noun"
 }
 
-# render_host_table: the host rows as a two-column `Fact | Value` table, no marks (the host-checkout table).
+# render_host_table: the host rows as a two-column `Fact | Value` table (the host-checkout table).
 render_host_table() {
-    row_marks=no
     echo '| Fact | Value |'
     echo '|---|---|'
     host_rows
 }
 
-# age_text <captured-utc>: "just now", "<n> minute(s) ago", "<n> hour(s) ago" or "<n> day(s) ago"; nothing for a
-# value that is not YYYY-MM-DDTHH:MM:SSZ or lies in the future. Pure bash: a days-from-civil count, no date -d.
+# age_text <captured-utc>: "just now", "<n> minute(s) ago", "<n> hour(s) ago" or "<n> day(s) ago" (rounded to
+# the nearest unit); nothing for a value that is not YYYY-MM-DDTHH:MM:SSZ or lies in the future. Pure bash.
 age_text() {
     local t=$1 y m d hh mm ss era yoe doy doe days at now diff n unit
     [[ $t =~ ^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})Z$ ]] || return 0
@@ -247,9 +253,16 @@ age_text() {
     diff=$((now - at))
     ((diff >= 0)) || return 0
     if ((diff < 60)); then echo 'just now'; return 0; fi
-    if ((diff < 3600)); then n=$((diff / 60)); unit=minute
-    elif ((diff < 86400)); then n=$((diff / 3600)); unit=hour
-    else n=$((diff / 86400)); unit=day; fi
+    if ((diff < 3600)); then
+        n=$(((diff + 30) / 60))
+        if ((n >= 60)); then n=1; unit=hour; else unit=minute; fi
+    elif ((diff < 86400)); then
+        n=$(((diff + 1800) / 3600))
+        if ((n >= 24)); then n=1; unit=day; else unit=hour; fi
+    else
+        n=$(((diff + 43200) / 86400))
+        unit=day
+    fi
     ((n == 1)) || unit=${unit}s
     echo "$n $unit ago"
 }
@@ -262,13 +275,20 @@ first_line() {
 }
 
 # gib_text <bytes>: "<n> GiB" rounded to one decimal with a .0 dropped, in integer arithmetic that cannot overflow
-# (the whole GiB and the remainder are rounded apart). Nothing unless the value is 1 to 18 digits.
+# (the whole GiB and the remainder are rounded apart). Values under 0.05 GiB (positive) print as "<m> MiB".
+# Nothing unless the value is 1 to 18 digits.
 gib_text() {
-    local b=$1 gib=1073741824 whole rem tenths
+    local b=$1 gib=1073741824 mib=1048576 whole rem tenths mb
     [[ $b =~ ^[0-9]{1,18}$ ]] || return 0
     b=$((10#$b))
     whole=$((b / gib)); rem=$((b % gib))
     tenths=$((whole * 10 + (rem * 10 + gib / 2) / gib))
+    if ((tenths == 0 && b > 0)); then
+        mb=$(((b + mib / 2) / mib))
+        ((mb > 0)) || mb=1
+        echo "$mb MiB"
+        return 0
+    fi
     if ((tenths % 10 == 0)); then echo "$((tenths / 10)) GiB"; else echo "$((tenths / 10)).$((tenths % 10)) GiB"; fi
 }
 
@@ -283,49 +303,436 @@ cpu_text() {
     if ((tenths % 10 == 0)); then echo "$((tenths / 10)) CPUs"; else echo "$((tenths / 10)).$((tenths % 10)) CPUs"; fi
 }
 
-# render_live <noun>: the live table headed `This <noun>, now`; each row only when its source answers. The noun
-# `checkout` is the host-checkout table: only Checkout and codeo (no cgroup limits, no image freshness).
-render_live() {
-    local noun=$1 cg=${CODEO_CGROUP:-/sys/fs/cgroup} v mem= cpu= quota period role branch checkout= ver img=
-    if [[ $noun != checkout ]]; then
-        v=$(first_line "$cg/memory.max")
-        [[ -n $v ]] || v=$(first_line "$cg/memory/memory.limit_in_bytes")
-        mem=$(gib_text "$v")
-        v=$(first_line "$cg/cpu.max")
-        quota=${v%% *}; period=${v#* }
-        [[ $v == *' '* ]] && cpu=$(cpu_text "$quota" "$period")
-        img=$(bash "$plugin_root/.devcontainer/scripts/image-check.sh" . 2>/dev/null | head -n 1) || img=
+# short_image_ref <text>: abbreviate a 40-hex commit SHA after "built from " to 12 chars.
+short_image_ref() {
+    local s=$1
+    if [[ $s =~ ^(.*built\ from\ )([0-9a-fA-F]{40})(.*)$ ]]; then
+        printf '%s%s%s' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]:0:12}" "${BASH_REMATCH[3]}"
+    else
+        printf '%s' "$s"
     fi
+}
+
+# format_image_check <line>: turn image-check.sh's "<state>: <text>" into a clean status cell; omit no-dockerfile.
+format_image_check() {
+    local line=$1
+    [[ -n $line ]] || return 0
+    case $line in
+        no-dockerfile:*) return 0 ;;
+        match:\ *) printf '✅ %s' "$(short_image_ref "${line#match: }")" ;;
+        mismatch:\ *) printf '❌ %s' "$(short_image_ref "${line#mismatch: }")" ;;
+        unverifiable:\ *) printf '⚠️ %s' "$(short_image_ref "${line#unverifiable: }")" ;;
+        other-route:\ *) printf '⚠️ %s' "$(short_image_ref "${line#other-route: }")" ;;
+        *) short_image_ref "$line" ;;
+    esac
+}
+
+# live_memory <cg>: "<current> / <limit>", "<limit>", or "<current> (uncapped)", with OOM kill count when > 0.
+live_memory() {
+    local cg=$1 v_lim v_cur lim= cur= line key val oom=0 suffix=
+    v_lim=$(first_line "$cg/memory.max")
+    [[ -n $v_lim ]] || v_lim=$(first_line "$cg/memory/memory.limit_in_bytes")
+    lim=$(gib_text "$v_lim")
+    v_cur=$(first_line "$cg/memory.current")
+    [[ -n $v_cur ]] || v_cur=$(first_line "$cg/memory/memory.usage_in_bytes")
+    cur=$(gib_text "$v_cur")
+    if [[ -r $cg/memory.events && ! -d $cg/memory.events ]]; then
+        while IFS= read -r line || [[ -n $line ]]; do
+            line=${line%$'\r'}
+            key=${line%% *}; val=${line#* }
+            if [[ $key == oom_kill && $val =~ ^[0-9]+$ ]]; then
+                oom=$((10#$val))
+                break
+            fi
+        done < "$cg/memory.events"
+    fi
+    if ((oom > 0)); then
+        if ((oom == 1)); then suffix=' (⚠️ 1 OOM kill)'; else suffix=" (⚠️ $oom OOM kills)"; fi
+    fi
+    if [[ -n $cur && -n $lim ]]; then
+        printf '%s / %s%s' "$cur" "$lim" "$suffix"
+    elif [[ -n $lim ]]; then
+        printf '%s%s' "$lim" "$suffix"
+    elif [[ -n $cur ]]; then
+        printf '%s (uncapped)%s' "$cur" "$suffix"
+    fi
+}
+
+# live_cpu <cg>: "<n> CPUs" when capped, "uncapped" when cpu.max reads "max <period>", else nothing.
+live_cpu() {
+    local cg=$1 v quota period
+    v=$(first_line "$cg/cpu.max")
+    [[ $v == *' '* ]] || return 0
+    quota=${v%% *}; period=${v#* }
+    if [[ $quota == max && $period =~ ^[0-9]{1,15}$ ]] && ((10#$period > 0)); then
+        echo 'uncapped'
+    else
+        cpu_text "$quota" "$period"
+    fi
+}
+
+# live_runtime: container OS, architecture and user/uid from local files and builtins; never sources os-release.
+live_runtime() {
+    local rel=${CODEO_OS_RELEASE:-/etc/os-release} line os= arch= usr= uid= out=
+    if [[ -r $rel && ! -d $rel ]]; then
+        while IFS= read -r line || [[ -n $line ]]; do
+            line=${line%$'\r'}
+            case $line in
+                PRETTY_NAME=*)
+                    os=${line#PRETTY_NAME=}
+                    os=${os#\"}; os=${os%\"}; os=${os#\'}; os=${os%\'}
+                    break ;;
+            esac
+        done < "$rel"
+    fi
+    arch=$(uname -m 2>/dev/null) || arch=
+    usr=$(id -un 2>/dev/null) || usr=
+    uid=$(id -u 2>/dev/null) || uid=
+    if [[ -n $os && -n $arch ]]; then out="$os ($arch)"
+    elif [[ -n $os ]]; then out=$os
+    elif [[ -n $arch ]]; then out=$arch; fi
+    if [[ -n $usr && -n $uid ]]; then
+        out="${out:+$out · }$usr (uid $uid)"
+    elif [[ -n $usr ]]; then
+        out="${out:+$out · }$usr"
+    fi
+    printf '%s' "$out"
+}
+
+# live_checkout <top>: "<role> on <branch> [@ <sha>] (<status>[ · <ahead/behind>])"; empty outside a git repo.
+live_checkout() {
+    local top=$1 role branch sha= st_out line mod=0 unt=0 state= ab ahead behind sync= detail= out=
     role=$(bash "$plugin_root/.devcontainer/scripts/role.sh" . 2>/dev/null) || role=
     role=${role%%$'\n'*}
     branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null) || branch=
     branch=${branch%%$'\n'*}
     if [[ $role == issue:* ]]; then role="issue #${role#issue:}"; fi
-    if [[ -n $role && -n $branch ]]; then checkout="$role on $branch"
-    elif [[ -n $role ]]; then checkout=$role
-    elif [[ -n $branch ]]; then checkout="branch $branch"; fi
-    ver=$(sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$plugin_root/.claude-plugin/plugin.json" 2>/dev/null | head -n 1) || ver=
+    if [[ -n $role && -n $branch ]]; then out="$role on $branch"
+    elif [[ -n $role ]]; then out=$role
+    elif [[ -n $branch ]]; then out="branch $branch"; fi
+    [[ -n $out ]] || return 0
+    if [[ -n $top ]]; then
+        sha=$(git rev-parse --short HEAD 2>/dev/null) || sha=
+        sha=${sha%%$'\n'*}
+        [[ -z $sha ]] || out="$out @ $sha"
+        if st_out=$(git status --porcelain 2>/dev/null); then
+            while IFS= read -r line; do
+                [[ -n $line ]] || continue
+                if [[ $line == '??'* ]]; then unt=$((unt + 1)); else mod=$((mod + 1)); fi
+            done <<<"$st_out"
+            if ((mod == 0 && unt == 0)); then
+                state=clean
+            elif ((mod > 0 && unt > 0)); then
+                state="$mod modified, $unt untracked"
+            elif ((mod > 0)); then
+                state="$mod modified"
+            else
+                state="$unt untracked"
+            fi
+        fi
+        if ab=$(git rev-list --left-right --count 'HEAD...@{u}' 2>/dev/null) && [[ $ab =~ ^([0-9]+)[[:space:]]+([0-9]+)$ ]]; then
+            ahead=${BASH_REMATCH[1]}; behind=${BASH_REMATCH[2]}
+            if ((ahead > 0 && behind > 0)); then sync="$ahead ahead, $behind behind"
+            elif ((ahead > 0)); then sync="$ahead ahead"
+            elif ((behind > 0)); then sync="$behind behind"; fi
+        fi
+        detail=$state
+        [[ -z $sync ]] || detail="${detail:+$detail · }$sync"
+        [[ -z $detail ]] || out="$out ($detail)"
+    fi
+    printf '%s' "$out"
+}
 
-    row_marks=no
-    echo
-    echo "This $noun, now"
+# live_lock <top>: summary of .codeo/active when present (never sourced); empty when no lock exists.
+live_lock() {
+    local top=$1 f line key val issue= user= started= host= out=
+    [[ -n $top ]] || return 0
+    f="$top/.codeo/active"
+    [[ -f $f && -r $f ]] || return 0
+    while IFS= read -r line || [[ -n $line ]]; do
+        line=${line%$'\r'}
+        [[ $line == *:* ]] || continue
+        key=${line%%:*}
+        val=${line#*:}
+        val=${val#"${val%%[![:space:]]*}"}
+        val=${val%"${val##*[![:space:]]}"}
+        case $key in
+            issue) issue=${val#\#} ;;
+            user) user=$val ;;
+            started) started=$val ;;
+            host) host=$val ;;
+        esac
+    done < "$f"
+    [[ -z $issue ]] || out="issue #$issue"
+    [[ -z $user ]] || out="${out:+$out · }owner $user"
+    [[ -z $started ]] || out="${out:+$out · }since $started"
+    [[ -z $host ]] || out="${out:+$out }($host)"
+    printf '%s' "$out"
+}
+
+# live_codeo <top>: plugin version, with local plugin.ref comparison when .codeo/config.json is readable.
+live_codeo() {
+    local top=$1 ver pin=
+    ver=$(sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$plugin_root/.claude-plugin/plugin.json" 2>/dev/null) || ver=
+    ver=${ver%%$'\n'*}
+    [[ -n $ver ]] || return 0
+    if [[ -n $top && -r $top/.codeo/config.json ]] && command -v jq >/dev/null 2>&1; then
+        pin=$(jq -r '.plugin.ref // empty' "$top/.codeo/config.json" 2>/dev/null) || pin=
+        pin=${pin%%$'\n'*}
+    fi
+    if [[ -n $pin ]]; then
+        if [[ $pin == "v$ver" || $pin == "$ver" ]]; then
+            printf '%s (matches pin %s)' "$ver" "$pin"
+        else
+            printf '%s (⚠️ pin is %s)' "$ver" "$pin"
+        fi
+    else
+        printf '%s' "$ver"
+    fi
+}
+
+# run_quick <cmd...>: run a read-only local probe bounded by timeout/gtimeout (2s) when available; stdin closed.
+run_quick() {
+    if command -v timeout >/dev/null 2>&1; then
+        timeout 2 "$@" </dev/null 2>/dev/null
+    elif command -v gtimeout >/dev/null 2>&1; then
+        gtimeout 2 "$@" </dev/null 2>/dev/null
+    else
+        "$@" </dev/null 2>/dev/null
+    fi
+}
+
+# first_semver <text>: pull the first N.N[.N] version token from text, else empty.
+first_semver() {
+    if [[ $1 =~ ([0-9]+\.[0-9]+(\.[0-9]+)?) ]]; then
+        printf '%s' "${BASH_REMATCH[1]}"
+    fi
+}
+
+# duration_text <seconds>: compact human duration like "9h 58m", "3d 4h", "12m", "<1m".
+duration_text() {
+    local s=$1 d h m
+    ((s >= 0)) || return 0
+    if ((s < 60)); then echo '<1m'; return 0; fi
+    d=$((s / 86400)); h=$(((s % 86400) / 3600)); m=$(((s % 3600) / 60))
+    if ((d > 0)); then
+        if ((h > 0)); then echo "${d}d ${h}h"; else echo "${d}d"; fi
+    elif ((h > 0)); then
+        if ((m > 0)); then echo "${h}h ${m}m"; else echo "${h}h"; fi
+    else
+        echo "${m}m"
+    fi
+}
+
+# live_workspace <top>: path + free disk space (via POSIX df -Pk).
+live_workspace() {
+    local top=$1 dir df_line avail_kb free_str=
+    dir=${top:-$PWD}
+    if df_line=$(df -Pk "$dir" 2>/dev/null | tail -n 1); then
+        # POSIX df -Pk columns: Filesystem 1024-blocks Used Available Capacity Mounted-on
+        read -r _ _ _ avail_kb _ <<<"$df_line" || avail_kb=
+        if [[ $avail_kb =~ ^[0-9]{1,15}$ ]]; then
+            free_str=$(gib_text "$((10#$avail_kb * 1024))")
+        fi
+    fi
+    if [[ -n $free_str ]]; then
+        printf '%s · %s free' "$dir" "$free_str"
+    else
+        printf '%s' "$dir"
+    fi
+}
+
+# live_uptime_tz <noun>: container uptime (from /proc/1 on Linux when noun != checkout) and local timezone.
+live_uptime_tz() {
+    local noun=$1 up= tz= now p1_mtime diff
+    if [[ $noun != checkout && -d /proc/1 ]]; then
+        now=${CODEO_NOW:-$(date +%s)}
+        p1_mtime=$(stat -c %Y /proc/1 2>/dev/null) || p1_mtime=
+        if [[ $now =~ ^[0-9]+$ && $p1_mtime =~ ^[0-9]+$ ]]; then
+            diff=$((10#$now - 10#$p1_mtime))
+            if ((diff >= 0)); then up="up $(duration_text "$diff")"; fi
+        fi
+    fi
+    tz=$(date +%Z 2>/dev/null) || tz=
+    if [[ -n $up && -n $tz ]]; then printf '%s · TZ %s' "$up" "$tz"
+    elif [[ -n $up ]]; then printf '%s' "$up"
+    elif [[ -n $tz ]]; then printf 'TZ %s' "$tz"; fi
+}
+
+# live_git_identity: git user.name, user.email and commit.gpgsign; never reads remotes.
+live_git_identity() {
+    local name email sign out=
+    name=$(git config user.name 2>/dev/null) || name=
+    email=$(git config user.email 2>/dev/null) || email=
+    sign=$(git config commit.gpgsign 2>/dev/null) || sign=
+    if [[ -n $name && -n $email ]]; then out="$name <$email>"
+    elif [[ -n $name ]]; then out=$name
+    elif [[ -n $email ]]; then out="<$email>"
+    else out='not configured'; fi
+    [[ $sign != true ]] || out="$out (GPG sign on)"
+    printf '%s' "$out"
+}
+
+# dir_nonempty <dir>: succeeds when <dir> exists and holds at least one entry besides . and .. (pure bash).
+dir_nonempty() {
+    local d=$1 f
+    [[ -d $d ]] || return 1
+    for f in "$d"/* "$d"/.[!.]* "$d"/..?*; do
+        [[ -e $f || -L $f ]] && return 0
+    done
+    return 1
+}
+
+# live_auth_wiring: presence-only check of gh, claude and SSH agent (never prints secrets or calls network).
+live_auth_wiring() {
+    local gh_dir=${GH_CONFIG_DIR:-${HOME:-}/.config/gh} claude_dir=${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}
+    local gh_s claude_s ssh_s
+    if [[ -n ${GH_TOKEN:-} || -n ${GITHUB_TOKEN:-} ]]; then
+        gh_s='gh: token in env'
+    elif [[ -s $gh_dir/hosts.yml ]]; then
+        gh_s='gh: configured'
+    else
+        gh_s='gh: not configured'
+    fi
+    if dir_nonempty "$claude_dir"; then
+        claude_s='claude: configured'
+    else
+        claude_s='claude: not configured'
+    fi
+    if [[ -n ${SSH_AUTH_SOCK:-} && -S ${SSH_AUTH_SOCK:-} ]]; then
+        ssh_s='SSH agent: forwarded'
+    else
+        ssh_s='SSH agent: unset'
+    fi
+    printf '%s · %s · %s' "$gh_s" "$claude_s" "$ssh_s"
+}
+
+# live_project_config <top>: concise summary of suites, gate mode and wiki from .codeo/config.json.
+live_project_config() {
+    local top=$1 cfg suites gate_mode mac_host wiki out=
+    [[ -n $top ]] || return 0
+    cfg="$top/.codeo/config.json"
+    [[ -r $cfg ]] && command -v jq >/dev/null 2>&1 || return 0
+    suites=$(jq -r '(.suites // []) | map(.name // empty) | join(", ")' "$cfg" 2>/dev/null) || suites=
+    gate_mode=$(jq -r '.gate.mode // empty' "$cfg" 2>/dev/null) || gate_mode=
+    mac_host=$(jq -r '.gate.macHost // empty' "$cfg" 2>/dev/null) || mac_host=
+    wiki=$(jq -r 'if .wiki.publish == true then "on" else empty end' "$cfg" 2>/dev/null) || wiki=
+    [[ -z $suites ]] || out="suites: $suites"
+    if [[ -n $gate_mode ]]; then
+        if [[ -n $mac_host ]]; then
+            out="${out:+$out · }gate: $gate_mode ($mac_host)"
+        else
+            out="${out:+$out · }gate: $gate_mode"
+        fi
+    fi
+    [[ -z $wiki ]] || out="${out:+$out · }wiki: $wiki"
+    printf '%s' "$out"
+}
+
+# live_core_clis: local versions of installed core CLIs (claude, agy, gh, git, jq, bash).
+live_core_clis() {
+    local cmd raw ver out=
+    for cmd in claude agy gh git jq; do
+        command -v "$cmd" >/dev/null 2>&1 || continue
+        raw=$(run_quick "$cmd" --version) || raw=
+        raw=${raw%%$'\n'*}
+        ver=$(first_semver "$raw")
+        if [[ -n $ver ]]; then
+            out="${out:+$out · }$cmd $ver"
+        else
+            out="${out:+$out · }$cmd"
+        fi
+    done
+    out="${out:+$out · }bash ${BASH_VERSION%%(*}"
+    printf '%s' "$out"
+}
+
+# live_project_tools <top>: presence and version of each tool listed in .codeo/config.json .tools[].
+live_project_tools() {
+    local top=$1 cfg tool raw ver out=
+    [[ -n $top ]] || return 0
+    cfg="$top/.codeo/config.json"
+    [[ -r $cfg ]] && command -v jq >/dev/null 2>&1 || return 0
+    while IFS= read -r tool; do
+        [[ -n $tool ]] || continue
+        if command -v "$tool" >/dev/null 2>&1; then
+            raw=$(run_quick "$tool" --version) || raw=
+            ver=$(first_semver "$raw")
+            if [[ -n $ver ]]; then
+                out="${out:+$out · }✅ $tool $ver"
+            else
+                out="${out:+$out · }✅ $tool"
+            fi
+        else
+            out="${out:+$out · }❌ $tool (missing)"
+        fi
+    done < <(jq -r '(.tools // [])[] | strings' "$cfg" 2>/dev/null || true)
+    printf '%s' "$out"
+}
+
+# render_live <noun> [leading-none]: the live table headed `### This <noun>, now`; each row only when its source
+# answers. The noun `checkout` is the host-checkout table (no cgroup limits, no Runtime, no Image freshness).
+render_live() {
+    local noun=$1 no_lead=${2:-0} cg=${CODEO_CGROUP:-/sys/fs/cgroup}
+    local top= rt= mem= cpu= checkout= lock= ver= img_raw= img=
+    local ws= up_tz= git_id= auth= pcfg= clis= ptools=
+
+    top=$(git rev-parse --show-toplevel 2>/dev/null) || top=
+    top=${top%%$'\n'*}
+
+    if [[ $noun != checkout ]]; then
+        rt=$(live_runtime)
+        mem=$(live_memory "$cg")
+        cpu=$(live_cpu "$cg")
+        img_raw=$(bash "$plugin_root/.devcontainer/scripts/image-check.sh" . 2>/dev/null) || img_raw=
+        img_raw=${img_raw%%$'\n'*}
+        img=$(format_image_check "$img_raw")
+    fi
+    checkout=$(live_checkout "$top")
+    lock=$(live_lock "$top")
+    ver=$(live_codeo "$top")
+
+    if ((verbose)); then
+        ws=$(live_workspace "$top")
+        up_tz=$(live_uptime_tz "$noun")
+        git_id=$(live_git_identity)
+        auth=$(live_auth_wiring)
+        pcfg=$(live_project_config "$top")
+        clis=$(live_core_clis)
+        ptools=$(live_project_tools "$top")
+    fi
+
+    ((no_lead)) || echo
+    echo "### This $noun, now"
     echo
     echo '| Fact | Value |'
     echo '|---|---|'
-    [[ -z $mem ]] || row 'Memory limit' "$mem"
+    [[ -z $rt ]] || row 'Runtime' "$rt"
+    [[ -z $mem ]] || row 'Memory' "$mem"
     [[ -z $cpu ]] || row 'CPU limit' "$cpu"
     [[ -z $checkout ]] || row 'Checkout' "$checkout"
+    [[ -z $lock ]] || row 'Workflow lock' "$lock"
     [[ -z $ver ]] || row 'codeo' "$ver"
     [[ -z $img ]] || row 'Image freshness' "$img"
+    if ((verbose)); then
+        [[ -z $ws ]] || row 'Workspace' "$ws"
+        [[ -z $up_tz ]] || row 'Uptime & TZ' "$up_tz"
+        [[ -z $git_id ]] || row 'Git identity' "$git_id"
+        [[ -z $auth ]] || row 'Auth & SSH' "$auth"
+        [[ -z $pcfg ]] || row 'Project config' "$pcfg"
+        [[ -z $clis ]] || row 'Core CLIs' "$clis"
+        [[ -z $ptools ]] || row 'Project tools' "$ptools"
+    fi
     return 0
 }
 
-# render_host_checkout: no record anywhere, so read this machine now: the host script's live record, then the checkout.
+# render_host_checkout: no record anywhere, so show this checkout now, then this host's live facts.
 tmp=
 trap '[[ -z ${tmp:-} ]] || rm -f "$tmp"' EXIT
 render_host_checkout() {
     local host_script=${CODEO_HOST:-$plugin_root/.devcontainer/codeo-host.sh} ok= codename= serve_home=
     echo 'No host record: no record, sandbox marker, /.dockerenv or /run/.containerenv was found here, so this is a host checkout; the facts below were read from this machine now. A sandbox whose start script has not run looks the same: run codeo issue <N> --sandbox on the host to write its record.'
+    render_live checkout
     echo
     # The plugin's own codeo-host.sh is unrendered, so the project's serve home comes from its codename.
     if [[ -z ${CODEO_SERVE_HOME:-} && -z ${CODEO_HOME:-} ]]; then
@@ -333,7 +740,9 @@ render_host_checkout() {
         codename=${codename%%$'\n'*}
         if [[ $codename =~ ^[a-z][a-z0-9-]*$ ]]; then serve_home="${HOME:-}/$codename"; else serve_home=; fi
     fi
-    tmp=$(mktemp 2>/dev/null) || tmp=
+    local td=${TMPDIR:-/tmp}
+    td=${td%/}
+    tmp=$(mktemp "${td:-/tmp}/codeo-meta.XXXXXX" 2>/dev/null) || tmp=
     if [[ -n $tmp && -f $host_script && -r $host_script ]]; then
         if [[ -n $serve_home ]]; then
             CODEO_SERVE_HOME=$serve_home bash "$host_script" capture --source host < /dev/null > "$tmp" 2>/dev/null && [[ -s $tmp ]] && ok=1
@@ -343,7 +752,7 @@ render_host_checkout() {
     fi
     if [[ -n $ok ]]; then
         parse_record "$tmp"
-        echo 'This host, now'
+        echo '### This host, now'
         echo
         render_host_table
     elif [[ -z $tmp ]]; then
@@ -353,7 +762,6 @@ render_host_checkout() {
     fi
     [[ -z $tmp ]] || rm -f "$tmp"
     tmp=
-    render_live checkout
 }
 
 record=${path:-${CODEO_HOST_RECORD:-${HOME:-}/.codeo-host}}

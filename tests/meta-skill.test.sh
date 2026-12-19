@@ -24,6 +24,8 @@ body=$(awk 'n>=2{print} /^---$/{n++}' "$skill" | awk 'NF' | head -1)
 [[ $body == 'Project overlay text adds to or narrows a step; it never overrides a rule marked with a "rule" comment in this file.' ]] ||
     check_fail "the first body line is not the precedence line: $body"
 grep -qF 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/meta.sh"' "$skill" || check_fail "the skill does not run scripts/meta.sh"
+grep -qF -- '--verbose' "$skill" || check_fail "the skill does not mention --verbose"
+grep -qF -- '--full' "$skill" || check_fail "the skill does not mention --full"
 grep -qF '${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Closing block' "$skill" || check_fail "the skill does not cite the closing block"
 for label in '**Done:**' '**Next goal:**' '**Steps:**'; do
     grep -qF -- "$label" "$skill" || check_fail "the skill lacks the closing-block label $label"
@@ -99,13 +101,13 @@ grep -qF 'sandbox marker `~/.codeo-sandbox`' "$repo/.devcontainer/README.md" ||
 grep -qF 'a `Recorded by` row' "$repo/.devcontainer/README.md" || check_fail ".devcontainer/README.md does not name a Recorded by row"
 meta_sec=$(sed -n '/^## meta$/,$p' "$repo/docs/skills.md")
 doctor_sec=$(sed -n '/^## doctor$/,/^## meta$/p' "$repo/docs/skills.md")
-[[ $meta_sec == *'Fact | Value | Likely stale'* ]] || check_fail "docs/skills.md meta section does not give the Fact | Value | Likely stale table"
+[[ $meta_sec == *'Fact | Value'* ]] || check_fail "docs/skills.md meta section does not give the Fact | Value table"
 [[ $doctor_sec == *'Check | Status | Detail'* ]] || check_fail "docs/skills.md doctor section does not give the Check | Status | Detail table"
 [[ $doctor_sec == *'--markdown'* ]] || check_fail "docs/skills.md doctor section does not name --markdown"
 grep -qF -- '--markdown' "$cl" || check_fail "the changelog lacks doctor.sh --markdown"
 sk=$(sed -n '/^## meta$/,$p' "$repo/docs/skills.md")
 [[ $sk == *'.codeo-sandbox'* ]] || check_fail "docs/skills.md meta section does not name .codeo-sandbox"
-for needle in 'Pool role' 'This container, now' 'This sandbox, now' 'This host, now' 'haiku'; do
+for needle in 'Pool role' 'This container, now' 'This sandbox, now' 'This host, now' 'haiku' '--verbose' '--full'; do
     [[ $sk == *"$needle"* ]] || check_fail "docs/skills.md meta section does not name $needle"
 done
 for page in .devcontainer/README.md docs/setting-up.md; do
