@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 is done: the blocking teardown defect from `qc.md` round 1 (F1) and its two documentation corrections (F2) are fixed and reviewed. Nothing is open; the next step is `/codeo:qc`.
+Round 3 is done: the blocking survivor-check defect from `qc.md` round 2 (F1) and its three small items (F2) are fixed and reviewed. Nothing is open; the next step is `/codeo:qc`.
 
 ## Questions
 
@@ -59,7 +59,25 @@ None.
 
 **Build.** Suite `shell`, `build` is `true`: exit 0. No documentation page beyond `docs/review-engine.md` changed. No environment is configured, so no deploy.
 
+### Round 3 — 2026-12-19
+
+(send-back from qc.md round 2)
+
+`sync-main.sh`: `the branch already contains origin/main`; `overlap.sh 342` printed nothing.
+
+**Findings checked, then fixed.**
+- **F1 (blocking).** Held on reading `lib/agy-boundary.sh`: the survivor gate was `pgrep -u <uid>`, which lists zombie processes and, without `sudo`, cannot see another user's processes under `/proc` mounted `hidepid=1|2`. Fix, in `881f1f0`: the gate runs `sudo -n ps -u <uid> -o stat=` and counts a process as live when its state does not start with `Z`, so a zombie (which runs nothing and holds no file, and which a PID 1 that never reaps keeps forever) no longer holds teardown back, and every process of the user is seen whatever `/proc` is mounted with. `ps` joins the tool-presence check (`tools`). A live process still blocks every root step on a path the user owns, keeps the state file and prints the same line as in round 2.
+- **F2.** (a) `scripts/review.sh` cleanup runs `chmod -R u+rwX -- "$scratch"` on a boundary run before `rm -rf`, so a directory agy set to mode 000 no longer leaves the staged input in `/tmp`; (b) the two root `find` calls run under `sudo -n env PATH=/usr/sbin:/usr/bin:/sbin:/bin`, so a relative or empty entry in the caller's `PATH` cannot make `-execdir` refuse, and a failed hand-back prints `codeo: agy boundary: could not hand back the scratch directory`; (c) the comment above the sweep names the three directories. `docs/review-engine.md` (the Teardown paragraph and the `tools` row) says the same.
+- **F3, F4, F5, F6.** Not asked for a change: F3 (the command line in `sudo`'s log) is the plan's and recorded; F4 stays recorded; F5 and F6 are the pre-existing `review.test.sh` failure and the `meta.test.sh` flake.
+
+**Tests.** New `case_zombie_does_not_block_teardown` (a zombie only: hand-back, sweep and `userdel` all run, state removed), `case_handback_failure_is_reported`, `case_fail_tools_ps`; `case_survivor_blocks_root_steps` and `case_teardown_order` now go through a `ps` shim (`flag.survivor`: a live process; `flag.zombie`: zombies only). The zombie case cannot fail against the old `pgrep` code because that shim is gone; the pair of cases catches both a revert to `pgrep` and a removal of the `Z` filter, and the implementer showed the zombie fact with a real zombie (`pgrep` lists it, `ps` reports stat `Z`). F2a (the mode-000 directory) has no test: a faithful one needs a real directory owned by the second user. `bash tests/run.sh agy-boundary review-boundary review-docs links changelog docs env-docs skills agy-fixtures`: no FAIL lines, the real-user file included; shellcheck clean; `getent passwd | grep -c codeo-agy` is 0.
+
+**Review.** One sonnet reviewer on the fix diff: no Critical or Important findings. Unverified by reading: that `userdel -r -f` succeeds with only zombies of the user left (shadow-utils' busy check is skipped by `-f`; the real-user suite has not seen a zombie). Minors recorded, not fixed: `tests/agy-boundary-real.test.sh:107` still counts the user's processes with `pgrep -u`, which includes zombies, so in a container without an init that assertion could fail after a clean teardown; `ps -u` and `pkill -u` select by effective uid (unchanged); the `ps` shim ignores its arguments (the order assertion pins the exact line).
+
+**Build.** Suite `shell`, `build` is `true`: exit 0. No documentation page beyond `docs/review-engine.md` changed. No environment is configured, so no deploy.
+
 ## Log
 
 - 2026-12-19 — implemented: docs/plans/2026-12-19-agy-throwaway-second-user-342.md, 6 tasks, 5 task fix rounds, 1 final fix wave · cost: codeo 1.4.0 · 112m · sonnet-5-5 1.6M in + 39.3M cached / 320k out · time: model 89m58s · tools 12m53s · network 0m05s · engineer 9m16s · idle 0m00s · wall 112m12s · on linux-x86_64
 - 2026-12-19 — implemented round 2: send-back from qc.md round 1 (F1, F2) · cost: codeo 1.4.0 · 7m · sonnet-5-5 140k in + 4.4M cached / 28k out · time: model 7m09s · tools 0m17s · network 0m00s · engineer 0m00s · idle 0m00s · wall 7m26s · on linux-x86_64
+- 2026-12-19 — implemented round 3: send-back from qc.md round 2 (F1, F2) · cost: codeo 1.4.0 · 6m · sonnet-5-5 136k in + 3.9M cached / 23k out · time: model 5m56s · tools 0m08s · network 0m01s · engineer 0m00s · idle 0m00s · wall 6m05s · on linux-x86_64
