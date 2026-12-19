@@ -94,6 +94,7 @@ Proceed and coordinate with `#500` (different functions; whichever merges second
 **My pick:** proceed and coordinate, as Q7 answered: the edits are in different functions, and whichever merges second re-runs `bash tools/man-embed.sh`, `bash scripts/containers.sh --stamp` and `bash scripts/containers.sh --force`.
 
 **Answer:**
+Proceed & Coordinate.
 
 ## Notes
 
@@ -105,7 +106,7 @@ Proceed and coordinate with `#500` (different functions; whichever merges second
 files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, .devcontainer/codeo, .devcontainer/codeo.1, templates/containers.manifest, tests/codeo-command.test.sh, tests/codeo-help.test.sh, tests/manpage.test.sh, tests/completion.test.sh, tests/fixtures/codeo-command-lib.sh, .devcontainer/README.md, .sbx/README.md, docs/quickstart.md, changelog.d/499.md, docs/plans/2026-12-19-codeo-ls-richer-list-499.md
 wiki:       none
 exclusive:  none
-sequenced:  beside #500 — templates/containers/.devcontainer/codeo, .devcontainer/codeo, templates/containers.manifest (Q7)
+sequenced:  beside #500 — templates/containers/.devcontainer/codeo, .devcontainer/codeo, templates/containers.manifest (Q7, Q8)
 ```
 
 ## Outcome
