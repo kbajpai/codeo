@@ -1114,3 +1114,18 @@
 | `issue:490` | Close the documentation wording leftovers from #487, Backlog, priority: low | backlog — overlaps in-progress #489 | 2026-12-19 |
 | `issue:491` | Check ruleset-claims under gate.mode local and fix the plugin-pin miss, Backlog, priority: medium | backlog | 2026-12-19 |
 | `scan:487` | every item decided | scanned | 2026-12-19 |
+| `qc:489:F1` | `review.test.sh` fails in this container (exit 127 from the `rm` shim) on the base as well | dismissed — container-only rm-guard harness artefact, same as `qc:403:F10`, `qc:451:F4` and `qc:473:F6` | 2026-12-19 |
+| `qc:489:F2` | relative `XDG_CONFIG_HOME` used as given; symlinked `gate.json` replaced; 0700 claim | filed #493 | 2026-12-19 |
+| `qc:489:F3` | docs say an effective `local` mode means nothing server-side protects the base branch | filed #495 | 2026-12-19 |
+| `qc:489:F4` | CONTRIBUTING says a switched checkout stops `fail gate`, then that every macOS checkout fails it | filed #494 | 2026-12-19 |
+| `qc:489:F5` | weak assertions in `t_two_users_coexist_on_one_repository` and the doctor macMode/host test | filed #494 | 2026-12-19 |
+| `qc:489:F6` | invalid user `"mode":"bogus"` error does not name the user file | filed #493 | 2026-12-19 |
+| `qc:489:F7` | troubleshooting `invalid JSON` for both bad JSON and wrong shape; man page synopsis `--sources` | filed #494 | 2026-12-19 |
+| `qc:489:F8` | `docs/setting-up.md` missing from the merged plan's footprint | dismissed — plan-level note on an already-merged branch, same as `qc:473:F4` | 2026-12-19 |
+| `qc:489:F9` | running `codeo gate watch` keeps its mode after `config unset mode` | filed #493 | 2026-12-19 |
+| `implement:489:parked-minors` | null/false/empty root message, missing repo.* "absent", GNU-only `stat -c`, missing tests, merged stderr in doctor | filed #494 | 2026-12-19 |
+| `implement:489:promise-ruleset-skip` | doctor's over-wide ruleset skip under a user-local mode | filed #495 | 2026-12-19 |
+| `implement:489:promise-default-github` | move the committed `gate.mode` default to `github` once the switch has shipped | deferred | 2026-12-19 |
+| `issue:493` | Fix three behaviour defects left by the per-user gate-mode switch, Backlog, priority: medium | backlog | 2026-12-19 |
+| `issue:494` | Close the documentation wording and test-strength leftovers from #489, Backlog, priority: low | backlog | 2026-12-19 |
+| `issue:495` | Stop doctor skipping the base-branch ruleset checks for a local user, Backlog, priority: medium | backlog | 2026-12-19 |
