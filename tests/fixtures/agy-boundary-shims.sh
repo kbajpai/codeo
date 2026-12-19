@@ -237,6 +237,10 @@ EOF
     shim ls <<'EOF'
 if [[ -z ${SHIM_AS_USER:-} ]] || flag ls-readable; then real ls "$@"; exit $?; fi
 d=${*: -1}
+# a directory chown handed to the user is the user's, whatever its mode bits say (as for `touch`)
+while IFS= read -r o; do
+    [[ -n $o && $d == "$o" ]] && { real ls "$@"; exit $?; }
+done <"$root/owned.list"
 mode=$(stat -c %a -- "$d") || exit 2
 if [[ $(( 0$mode & 5 )) -ne 5 ]]; then echo "ls: cannot open directory '$d': Permission denied" >&2; exit 2; fi
 real ls "$@"

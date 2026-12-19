@@ -515,6 +515,7 @@ agy_failure_detail() {
 }
 
 scratch=
+bscratch=
 out_file=
 err_file_global=
 brain_before=
@@ -586,6 +587,10 @@ cleanup() {
         # a directory agy set to mode 000 is handed back with its mode: make it removable first
         [[ -z "${boundary_profile:-}" ]] || chmod -R u+rwX -- "$scratch" 2> /dev/null || true
         rm -rf -- "$scratch"
+    fi
+    if [[ -n "$bscratch" ]]; then
+        chmod -R u+rwX -- "$bscratch" 2> /dev/null || true
+        rm -rf -- "$bscratch"
     fi
     [[ -z "$brain_before" ]] || rm -f -- "$brain_before"
     [[ -z "$out_file" ]] || rm -f -- "$out_file"
@@ -997,19 +1002,35 @@ run() {
     if [[ -n "$bin" ]]; then
         bound=("$bin" -k 5 "$((timeout + timeout_grace))")
     fi
-    # The scratch directory is complete: with --boundary, set the second user up now. A failed check
-    # leaves nothing behind (3) and the run goes on exactly as without the option.
-    local boundary_on=
+    # The staging directory is complete: with --boundary, make a second, empty directory, set the second
+    # user up with the first as the stage (its contents are copied into the second) and run agy in the
+    # second. A failed check leaves nothing behind (3), the second directory is removed and the run goes
+    # on in the first, exactly as without the option.
+    local boundary_on= agy_dir=$scratch
     # boundary_user, boundary_failure, boundary_prefix and boundary_agy are set by lib/agy-boundary.sh.
     # shellcheck disable=SC2154
     if [[ -n "$boundary_profile" ]]; then
-        local up_rc=0
-        boundary_up "$boundary_profile" "${top:-$PWD}" "$scratch" "$command" || up_rc=$?
-        if [[ $up_rc -eq 0 ]]; then
+        local up_rc=0 bfail=
+        bscratch=$(mktemp -d) || bscratch=
+        if [[ -z "$bscratch" ]]; then
+            bfail="usage — cannot make the second directory"
+        elif [[ -n "$top" ]] && case "$(cd "$bscratch" && pwd -P)/" in "$(cd "$top" && pwd -P)"/*) true ;; *) false ;; esac; then
+            bfail="usage — the second directory is inside the repository"
+        else
+            boundary_up "$boundary_profile" "${top:-$PWD}" "$bscratch" "$command" "$scratch" || up_rc=$?
+            [[ $up_rc -eq 0 ]] || bfail=$boundary_failure
+        fi
+        if [[ -z "$bfail" ]]; then
             boundary_on=1
+            agy_dir=$bscratch
             echo "review: agy boundary: profile $boundary_profile, as $boundary_user" >&2
         else
-            echo "codeo: agy boundary not set up: $boundary_failure; running copy-only" >&2
+            if [[ -n "$bscratch" ]]; then
+                chmod -R u+rwX -- "$bscratch" 2> /dev/null || true
+                rm -rf -- "$bscratch"
+                bscratch=
+            fi
+            echo "codeo: agy boundary not set up: $bfail; running copy-only" >&2
         fi
     fi
     if [[ -n "$boundary_on" ]]; then
@@ -1017,7 +1038,7 @@ run() {
         # prefix is `sudo -n runuser -u <user> -- env -i ...`, so no agy_env_strip either. The user's
         # shell starts in the scratch directory; 9>&- keeps agy from holding the boundary's lock.
         # shellcheck disable=SC2154
-        (exec ${group[@]+"${group[@]}"} ${bound[@]+"${bound[@]}"} "${boundary_prefix[@]}" bash -c 'cd "$1" && shift && exec "$@"' _ "$scratch" "$boundary_agy" "${argv[@]}") 9>&- > "$out_file" 2> "$err_file" < /dev/null &
+        (exec ${group[@]+"${group[@]}"} ${bound[@]+"${bound[@]}"} "${boundary_prefix[@]}" bash -c 'cd "$1" && shift && exec "$@"' _ "$agy_dir" "$boundary_agy" "${argv[@]}") 9>&- > "$out_file" 2> "$err_file" < /dev/null &
     else
         # Kept outside $scratch: that is agy's working directory and holds only the input.
         brain_before=$(mktemp)

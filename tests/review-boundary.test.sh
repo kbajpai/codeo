@@ -268,7 +268,83 @@ case_no_brain_cleanup() {
     assert_eq boundary-keeps-old yes "$([[ -d $brain/$old ]] && echo yes)"
 }
 
-for c in case_usage case_manifest_line_and_no_user case_run_as_user case_profile_b case_fallback_names_the_check case_fallback_when_the_user_cannot_be_made case_cleanup_every_ending case_no_brain_cleanup; do
+# new_listing_agy <mode>: new_agy plus a record of what agy sees: the number of directories under TMPDIR
+# and the files in its working directory.
+new_listing_agy() {
+    new_agy "$1" "{ echo \"dirs=\$(find '$TMPDIR' -mindepth 1 -maxdepth 1 -type d | wc -l)\"; find . -mindepth 1 -maxdepth 2 | sort | sed 's/^/saw=/'; } >> '$agy_log'"
+}
+
+case_boundary_runs_in_a_second_directory() {
+    local repo agy log last
+    reset_world
+    agy=$(new_listing_agy ok)
+    repo=$(new_repo "$agy")
+    # repoContext adds repo/ and the listing repo-files.txt to the input
+    jq '.review.agy.repoContext = true' "$repo/.codeo/config.json" > "$scratch/cfg" && mv "$scratch/cfg" "$repo/.codeo/config.json"
+    git -C "$repo" add -A && git -C "$repo" commit -q -m init
+    run_review "$repo" run --boundary a qc file.txt
+    assert_eq exit 0 "$rc"
+    log=$(cat "$agy_log")
+    last=$(tail -1 "$calls")
+    assert_has as-user "as=codeo-agy-" "$log"
+    assert_has two-directories "dirs=2" "$log"
+    assert_has copy-of-input "saw=./input/file.txt" "$log"
+    assert_has copy-of-listing "saw=./repo-files.txt" "$log"
+    assert_has copy-of-repo "saw=./repo/file.txt" "$log"
+    assert_has down "userdel" "$last"
+    assert_eq both-gone "" "$(find "$TMPDIR" -mindepth 1)"
+}
+
+case_fallback_runs_in_the_staging_directory() {
+    local repo agy log
+    reset_world
+    agy=$(new_listing_agy ok)
+    repo=$(new_repo "$agy")
+    touch "$shims/flag.useradd"
+    run_review "$repo" run --boundary b qc file.txt
+    assert_eq exit 0 "$rc"
+    log=$(cat "$agy_log")
+    assert_has as-invoker "as=none" "$log"
+    assert_has one-directory "dirs=1" "$log"
+    assert_has input-in-staging "saw=./input/file.txt" "$log"
+    assert_has names-the-check "codeo: agy boundary not set up: user created — " "$err"
+    assert_eq both-gone "" "$(find "$TMPDIR" -mindepth 1)"
+    assert_eq mode-untouched 755 "$(stat -c %a "$repo")"
+}
+
+# The second directory would lie inside the checkout: a fake mktemp makes the second `mktemp -d` there.
+case_tmpdir_inside_the_checkout_falls_back() {
+    local repo agy log fake real
+    reset_world
+    agy=$(new_listing_agy ok)
+    repo=$(new_repo "$agy")
+    real=$(command -v mktemp)
+    fake=$scratch/fakebin
+    mkdir -p "$fake"
+    printf '%s\n' '#!/bin/bash' \
+        'if [[ "$*" == "-d" ]]; then' \
+        "    n=\$(cat '$scratch/mktemp.n' 2> /dev/null || echo 0)" \
+        "    echo \$((n + 1)) > '$scratch/mktemp.n'" \
+        "    [[ \$n -ne 1 ]] || exec '$real' -d -p '$repo'" \
+        'fi' \
+        "exec '$real' \"\$@\"" > "$fake/mktemp"
+    chmod 755 "$fake/mktemp"
+    rm -f "$scratch/mktemp.n"
+    rc=0
+    out=$(cd "$repo" && PATH=$fake:$PATH bash "$script" run --boundary a qc file.txt 2> "$scratch/err") || rc=$?
+    err=$(cat "$scratch/err")
+    rm -rf "$fake" "$scratch/mktemp.n"
+    assert_eq exit 0 "$rc"
+    log=$(cat "$agy_log")
+    assert_has usage "codeo: agy boundary not set up: usage — " "$err"
+    assert_has copy-only "running copy-only" "$err"
+    assert_has as-invoker "as=none" "$log"
+    assert_eq no-user 0 "$(count '^useradd' "$calls")"
+    assert_eq nothing-left-in-the-checkout "" "$(find "$repo" -mindepth 1 -maxdepth 1 -name 'tmp.*')"
+    assert_eq tmp-empty "" "$(find "$TMPDIR" -mindepth 1)"
+}
+
+for c in case_usage case_manifest_line_and_no_user case_run_as_user case_profile_b case_fallback_names_the_check case_fallback_when_the_user_cannot_be_made case_cleanup_every_ending case_no_brain_cleanup case_boundary_runs_in_a_second_directory case_fallback_runs_in_the_staging_directory case_tmpdir_inside_the_checkout_falls_back; do
     case_desc=$c
     "$c"
 done
