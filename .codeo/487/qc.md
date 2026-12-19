@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is written: clear, forward to `/codeo:close`. No blocking finding; five non-blocking ones (F1-F5), recorded for `/codeo:triage`. Nothing is open as a question.
+Round 2 (asked for with `agy & claude`) is written: clear, forward to `/codeo:close`. No blocking finding from Claude or agy; non-blocking wording notes F1-F9 are recorded for `/codeo:triage`. Nothing is open as a question.
 
 ## Questions
 
@@ -16,7 +16,7 @@ None.
 
 ## Notes
 
-- 2026-12-18 — **Non-blocking findings recorded for `/codeo:triage`**, none filed (`/codeo:issue` is refused in this container): F1-F5 below, all wording in pages this change wrote. No issue number was filed for this pass.
+- 2026-12-18 — **Non-blocking findings recorded for `/codeo:triage`**, none filed (`/codeo:issue` is refused in this container): F1-F9 across the two rounds, all wording in pages or the plan this change wrote. No issue number was filed for this pass.
 
 ## Outcome
 
@@ -62,6 +62,52 @@ Declined to judge by the reviewer: the real-hardware runs themselves (history, n
 
 **Verdict: clear — forward to `/codeo:close`.**
 
+### Round 2 — 2026-12-19
+
+sync-main: the branch already contains origin/main
+Graded base: 814a0f61968202ec63f21c419274f4918c8b7b13
+
+Asked for again with `agy & claude`: the same tree as round 1 plus the round-1 dossier commit (`git diff origin/main...HEAD --stat`: 19 files, +530/−17, the dossier and plan files included); no code or page changed since round 1.
+
+**Scope.** `overlap.sh 487` and `overlap.sh --outside 487` printed nothing (exit 0). `scope.sh origin/main HEAD`: `suite.shell=true`; no `deploy=` line (no environment configured). No invariants file, no overlay rules, no `wiki` module.
+
+**Build.** Suite `shell`, build `true`: exit 0.
+
+**Tests.** `bash tests/run.sh`: `1 case(s) failed`, `failed: review.test.sh`, `FAIL: run_repo_context_fails_closed_when_a_header_file_cannot_be_removed — exit: want [15] got [127]`, `suite exit=1`: the known sandbox failure (`rm` in this container is a harness wrapper), the only failing case.
+
+**Acceptance criteria.** Unchanged since round 1, and judged again on this pass's evidence: the page text read at the lines round 1 names, `scripts/doctor.sh:662-664` and `:902-935`, `install.sh:774` and `:785`, `scripts/usage.sh:72`, `lib/epoch.jq:7`; both reviewers re-checked each against the code.
+
+| # | Criterion | Settled by | Verdict |
+|---|---|---|---|
+| 1 | Release-checklist step 5: `doctor` skips ruleset checks under `local`; `rulesets.sh check` is the only ruleset check, without `ruleset-claims`; consistent with F7 | step 5 text; `scripts/doctor.sh:662-664` (seven rows `not checked`); `tools/rulesets.sh` has no claims check | met (see F7 for one overstatement) |
+| 2 | `CONTRIBUTING.md`: macOS host fails the `gate` row; every command; `ssh` probe only when `macMode` is not `off` | the paragraph; `scripts/doctor.sh:902-935` | met |
+| 3 | `docs/gate.md`: `--no-merge` and `gate.macHost` have run; "not run" lists only a merge through the gate and `codeo gate watch` | `docs/gate.md` "First run"; the runs themselves are recorded in the proof comment on #483 and cannot be re-run here | met |
+| 4 | Both installer messages; overlay home-sync pointer in both pages; the `usage.sh:72` line | `docs/installing.md`, `docs/setting-up.md`, `.devcontainer/README.md`, `docs/clock.md` read against `install.sh:774,785`, `docs/home-checkout.md:74`, `scripts/usage.sh:72` | met |
+| 5 | Offset forms agree with `lib/epoch.jq:7` | `HHMM` in all six files; no `ISO-8601 UTC` left in `scripts`, `lib`, `docs/*.md`, `skills` | met |
+| 6 | Every added sentence checked; no new test failure | both reviews below; the suite result above | met |
+
+**Documentation check.** As in round 1: every page the plan named is changed, the changelog fragment exists, no diagram changed, and no page still says the old thing.
+
+#### Review — Claude
+
+Reviewer on `opus`, given the criteria and no dossier. No Critical or Important findings. Its six Minor findings, classified here (three repeat round 1's F1, F2 and F5 and are not re-numbered):
+- Repeats: the `board` row sentence sitting inside the github-mode paragraph (F5), "the helper files first and `codeo` last" (F1), "these two lines" (F2). `source: claude`, non-blocking, unchanged.
+- **F6 — non-blocking, `/codeo:plan`'s.** `docs/clock.md:136` says `usage.sh` "prints the line without the agy groups" when the agy records cannot be read; under `--agy-only` there are no Claude groups and `scripts/usage.sh:100` prints `nothing recorded since <since>`. The plan's Task 6 wording did not distinguish the mode. `source: claude`.
+- **F7 — non-blocking, `/codeo:plan`'s.** `docs/release-checklist.md:80` says `bash tools/rulesets.sh check` is "then the only ruleset check"; step 5's own command block also runs `gh ruleset list`, and the page requires all four rulesets `active`. "The only check that compares the rulesets with `.github/rulesets/`" would be exact. The issue's own criterion uses the shorter phrase, and the sentence continues "it compares the live rulesets with `.github/rulesets/`", so the meaning is clear. `source: claude`.
+- **F8 — non-blocking, `/codeo:plan`'s.** `docs/setting-up.md` step 5 and `.devcontainer/README.md` step 8 say to add the home-sync sentence to the other overlays "by hand"; the delete-and-run-`containers.sh` route given for `init.md` works for them too, so "by hand" is incomplete rather than wrong. `source: claude`.
+
+Declined to judge by the reviewer: the real-hardware runs (history), "stock macOS has neither `flock` nor `setsid`" (a platform fact from F7 of #483), the plan's own issue numbers, and whether `Config schema: 1 (unchanged)` is accepted in a fragment (it is: round 1's proof, and `bash tests/changelog.test.sh` ends `all cases passed`).
+
+#### Review — agy
+
+`agy` ran (`review.sh run qc`, exit 0; sent `criteria.md`, `diff.patch` and `description.txt`, 55722 bytes, no repository tree). Its summary: all acceptance criteria met. One finding:
+- **F9 — non-blocking, `/codeo:plan`'s.** The committed plan `docs/plans/2026-12-18-close-documentation-leftovers-487.md:31` writes the engineer's Mac host name inline in a constraint that says it appears in no page. The name is already committed in `.codeo/config.json` (`gate.macHost`), no page carries it, and the plan is a working document; recorded, not blocking. `source: agy`.
+
+**Routing.** No blocking finding from either reviewer; every acceptance criterion is met; the suite shows only the known sandbox failure. F1, F2, F5-F9 are non-blocking wording notes for `/codeo:triage`; none was filed (`/codeo:issue` is refused in this container).
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-18 — qc round 1: clear, forward to /codeo:close · cost: codeo 1.4.0 · 10m · opus-5-5 362k in + 2.3M cached / 11k out · sonnet-5-5 37k in + 1.5M cached / 6k out · time: model 9m54s · tools 0m08s · network 0m00s · engineer 0m00s · idle 0m00s · wall 10m02s · on linux-x86_64
+- 2026-12-19 — qc round 2 (agy & claude): clear, forward to /codeo:close · cost: codeo 1.4.0 · 10m · opus-5-5 121k in + 2M cached / 12k out · sonnet-5-5 33k in + 2.4M cached / 5k out · agy 29k in + 38k cached / 17k out (16k thinking, 1m42s, 1 run) · time: model 10m01s · tools 0m03s · network 0m05s · engineer 0m00s · idle 0m00s · wall 10m09s · on linux-x86_64
