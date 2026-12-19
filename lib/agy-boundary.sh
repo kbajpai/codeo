@@ -480,13 +480,14 @@ _b_up_run() {
     # included) removes it with the state
     errf=$boundary_state.walk
     (umask 077 && : >"$errf") || { _b_fail "uid owns nothing" "cannot make $errf"; return 3; }
-    ww=$(timeout -k 5 120 sudo -n env PATH=$_b_root_path find "${_b_starts[@]}" -xdev -user "$uid" "${_b_excl[@]}" -print -quit 2>"$errf") || rc=$?
+    ww=$(timeout -k 5 120 sudo -n env PATH=$_b_root_path LC_ALL=C find "${_b_starts[@]}" -xdev -user "$uid" "${_b_excl[@]}" -print -quit 2>"$errf") || rc=$?
     # fail closed: only rc 0, or rc 1 whose every stderr line is a vanished file, counts as a walk
     # that finished
     bad=0 badline=
     if [[ $rc -eq 1 ]]; then
         while IFS= read -r line || [[ -n $line ]]; do
-            [[ -z $line || $line == "find: '"*"': No such file or directory" ]] && continue
+            # find quotes with ' (C locale) or with typographic quotes (a UTF-8 locale)
+            [[ -z $line || $line =~ ^find:\ (\'|‘).+(\'|’):\ No\ such\ file\ or\ directory$ ]] && continue
             bad=1 badline=$line
             break
         done <"$errf"

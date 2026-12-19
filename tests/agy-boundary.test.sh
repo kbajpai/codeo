@@ -267,6 +267,18 @@ case_walk_stderr_removed_on_signal() {
     assert_eq no-walk-file "" "$(find "$state_dir" -name '*.walk*')"
     assert_clean
 }
+case_uid_owns_nothing_tolerates_typographic_quotes() {
+    new_case
+    touch "$cdir/shim/flag.walk-enoent-typographic"
+    local rc=0
+    boundary_up a "$checkout" "$scr" "$cdir/agy" || rc=$?
+    assert_eq rc 0 "$rc"
+    assert_match proved '(^|'$'\n'')proved=1($|'$'\n'')' "$(cat "$boundary_state")"
+    # the check's find runs in the C locale, inside sudo's env
+    assert_eq c-locale 1 "$(grep -c '^sudo-env-locale LC_ALL=C$' "$log")"
+    boundary_down
+    assert_clean
+}
 case_uid_owns_nothing_tolerates_vanished_files() {
     new_case
     touch "$cdir/shim/flag.walk-enoent"
@@ -735,7 +747,7 @@ case_reap_removes_a_stale_tmp() {
     assert_eq tmp-gone "" "$(find "$state_dir" -mindepth 1)"
 }
 
-for c in fail_scratch_writable fail_uid_owns_nothing fail_uid_owns_nothing_timeout fail_uid_owns_nothing_walk_error fail_uid_owns_nothing_walk_error_more walk_stderr_removed_on_signal uid_owns_nothing_tolerates_vanished_files reap_unproved_state_never_sweeps sweep_exit_one_is_quiet sweep_starting_points ipc_removed sweep_failure_continues short_mode_round_trip token_unified_layout token_only_empty signal_during_boundary_up name_collision reap_removes_a_stale_tmp checks_order fail_sudo fail_tools fail_tools_ps fail_sign_in_token fail_user_created fail_checkout_write_refused \
+for c in fail_scratch_writable fail_uid_owns_nothing fail_uid_owns_nothing_timeout fail_uid_owns_nothing_walk_error fail_uid_owns_nothing_walk_error_more walk_stderr_removed_on_signal uid_owns_nothing_tolerates_vanished_files uid_owns_nothing_tolerates_typographic_quotes reap_unproved_state_never_sweeps sweep_exit_one_is_quiet sweep_starting_points ipc_removed sweep_failure_continues short_mode_round_trip token_unified_layout token_only_empty signal_during_boundary_up name_collision reap_removes_a_stale_tmp checks_order fail_sudo fail_tools fail_tools_ps fail_sign_in_token fail_user_created fail_checkout_write_refused \
     fail_home_write_refused fail_checkout_not_writable_by_others fail_sudo_as_the_second_user_refused \
     fail_checkout_read fail_checkout_read_profile_b platform world_writable_in_checkout profile_b_mode \
     teardown_sweep_order survivor_blocks_root_steps zombie_does_not_block_teardown handback_failure_is_reported down_idempotent_and_signals reap_stale hostile_names useradd_fails cli_session; do
