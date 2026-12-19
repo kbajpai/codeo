@@ -1108,3 +1108,9 @@
 | `scan:483` | every item decided | scanned | 2026-12-18 |
 | `issue:487` | Close the documentation leftovers from #483, Backlog, priority: low | ready | 2026-12-18 |
 | `issue:489` | Support a reversible, per-user switch between GitHub CI and local (+ macOS) testing, not on the board, priority: medium | ready | 2026-12-19 |
+| `qc:487:F1-F9` | Wording notes F1-F9 in the pages #487 wrote (installing, CONTRIBUTING, setting-up, release-checklist, clock, devcontainer README, 487 plan) | filed #490 | 2026-12-19 |
+| `implement:487:parked-minors` | Two long release-checklist lines, long `ssh` sentence, `clock.sh:11` comment | filed #490 | 2026-12-19 |
+| `implement:487:promises` | `ruleset-claims` unchecked under `gate.mode: local`; `plugin-pin` misses an older plugin on a direct `doctor.sh` run | filed #491 | 2026-12-19 |
+| `issue:490` | Close the documentation wording leftovers from #487, Backlog, priority: low | backlog — overlaps in-progress #489 | 2026-12-19 |
+| `issue:491` | Check ruleset-claims under gate.mode local and fix the plugin-pin miss, Backlog, priority: medium | backlog | 2026-12-19 |
+| `scan:487` | every item decided | scanned | 2026-12-19 |
