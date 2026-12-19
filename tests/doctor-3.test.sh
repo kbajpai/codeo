@@ -778,28 +778,71 @@ doctor_gate_github_mode_changes_nothing() {
     [[ $out == "$want" ]] || fail "github mode changed the rows: $out"
 }
 
-doctor_gate_user_local_over_a_github_repository() {
+# The seven ruleset rows, each skipped only by the committed gate.mode local.
+gate_rows="ruleset ruleset-base ruleset-review ruleset-bypass ruleset-branches ruleset-tags ruleset-claims"
+gate_all_skipped() { # <label>: every ruleset row is exactly the not-checked line
     local row
+    for row in $gate_rows; do
+        grep -qxF "ok $row: not checked, gate.mode is local" <<<"$out" || fail "no not-checked line for $row ($1): $out"
+    done
+}
+
+doctor_gate_user_local_over_a_github_repository() {
     gate_cfg '{"mode":"github"}'
     gate_user '{"mode":"local"}'
     : > "$work/gh.log"
-    GH_LOG="$work/gh.log" GH_RULESET_LIST_FAIL=1 run
-    ! grep -q 'rules/branches\|rulesets' "$work/gh.log" || fail "a ruleset read was started: $(cat "$work/gh.log")"
-    for row in ruleset ruleset-base ruleset-review ruleset-bypass ruleset-branches ruleset-tags ruleset-claims; do
-        grep -qxF "ok $row: not checked, gate.mode is local (your user setting)" <<<"$out" || fail "no not-checked line for $row: $out"
-    done
+    GH_LOG="$work/gh.log" run
+    grep -q 'rules/branches' "$work/gh.log" || fail "the branch rules were not read: $(cat "$work/gh.log")"
+    grep -q 'rulesets' "$work/gh.log" || fail "the rulesets were not read: $(cat "$work/gh.log")"
+    ! grep -q 'not checked, gate.mode is local' <<<"$out" || fail "a ruleset row was skipped: $out"
+    grep -q '^ok ruleset: ' <<<"$out" || fail "no ruleset row: $out"
+    grep -q '^ok ruleset-base: ' <<<"$out" || fail "no ruleset-base row: $out"
     grep -q '^ok gate: local;' <<<"$out" || fail "no gate row: $out"
+    [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
+}
+
+doctor_gate_user_local_over_a_github_repository_reports_a_weak_ruleset() {
+    gate_cfg '{"mode":"github"}'
+    gate_user '{"mode":"local"}'
+    GH_CHECKS=tests run
+    grep -q '^fail ruleset: .*qc-verdict' <<<"$out" || fail "a missing required check was not failed: $out"
+    [[ $rc -eq 1 ]] || fail "expected exit 1 (checks), got $rc: $out"
+    GH_RULES_OMIT=non_fast_forward run
+    grep -q '^fail ruleset-base: ' <<<"$out" || fail "a weakened base branch was not failed: $out"
+    [[ $rc -eq 1 ]] || fail "expected exit 1 (omit), got $rc: $out"
+    GH_RULES_NONE=1 run
+    grep -q '^fail ruleset: ' <<<"$out" || fail "no rulesets was not failed: $out"
+    [[ $rc -eq 1 ]] || fail "expected exit 1 (none), got $rc: $out"
 }
 
 doctor_gate_user_github_over_a_local_repository() {
-    local want
     gate_cfg '{"mode":"local"}'
     gate_user '{"mode":"github"}'
-    run
+    : > "$work/gh.log"
+    GH_LOG="$work/gh.log" run
+    ! grep -q 'rules/branches\|rulesets' "$work/gh.log" || fail "a ruleset read was started: $(cat "$work/gh.log")"
+    gate_all_skipped "user github over local"
+    ! grep -q 'your user setting' <<<"$out" || fail "a user-setting suffix printed: $out"
     ! grep -q '^[a-z]* gate:' <<<"$out" || fail "a gate row printed: $out"
-    ! grep -q 'gate.mode is local' <<<"$out" || fail "the ruleset rows were skipped: $out"
-    grep -q '^ok ruleset-base: ' <<<"$out" || fail "the ruleset rows were not read: $out"
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
+}
+
+doctor_gate_user_local_over_a_local_repository_has_no_user_suffix() {
+    gate_cfg '{"mode":"local"}'
+    gate_user '{"mode":"local"}'
+    run
+    gate_all_skipped "user local over local"
+    ! grep -q 'your user setting' <<<"$out" || fail "a user-setting suffix printed: $out"
+    grep -q '^ok gate: local;' <<<"$out" || fail "no gate row: $out"
+}
+
+doctor_gate_absent_committed_mode_with_user_local_reads_the_rulesets() {
+    echo "$healthy" > .codeo/config.json
+    gate_user '{"mode":"local"}'
+    : > "$work/gh.log"
+    GH_LOG="$work/gh.log" run
+    grep -q 'rules/branches' "$work/gh.log" || fail "the branch rules were not read: $(cat "$work/gh.log")"
+    ! grep -q 'not checked, gate.mode is local' <<<"$out" || fail "a ruleset row was skipped: $out"
 }
 
 doctor_gate_row_takes_macmode_and_host_from_the_user_layer() {
@@ -821,8 +864,9 @@ doctor_gate_user_file_invalid_is_a_gate_fail() {
         [[ $(grep -c '^[a-z]* gate:' <<<"$out") -eq 1 ]] || fail "not exactly one gate row ($m): $out"
         grep -q "^fail gate: .*$work/xdg/codeo/gate.json" <<<"$out" || fail "no fail gate row naming the path ($m): $out"
         [[ $rc -eq 1 ]] || fail "expected exit 1, got $rc ($m): $out"
-        if [[ $m == local ]]; then grep -qxF 'ok ruleset: not checked, gate.mode is local' <<<"$out" || fail "ruleset row ($m): $out"
+        if [[ $m == local ]]; then gate_all_skipped "$m"
         else grep -q '^ok ruleset-base: ' <<<"$out" || fail "ruleset rows ($m): $out"; fi
+        ! grep -q 'your user setting' <<<"$out" || fail "a user-setting suffix printed ($m): $out"
     done
 }
 
@@ -854,6 +898,7 @@ helpers=(
     gate_run
     gate_cfg
     gate_user
+    gate_all_skipped
 )
 
 cases=(
@@ -929,6 +974,9 @@ cases=(
     doctor_gate_row_invalid_mode_fails
     doctor_gate_github_mode_changes_nothing
     doctor_gate_user_local_over_a_github_repository
+    doctor_gate_user_local_over_a_github_repository_reports_a_weak_ruleset
+    doctor_gate_user_local_over_a_local_repository_has_no_user_suffix
+    doctor_gate_absent_committed_mode_with_user_local_reads_the_rulesets
     doctor_gate_user_github_over_a_local_repository
     doctor_gate_row_takes_macmode_and_host_from_the_user_layer
     doctor_gate_user_file_invalid_is_a_gate_fail
