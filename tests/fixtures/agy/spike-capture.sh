@@ -51,6 +51,7 @@ signin_gate() {
 cleanup() {
   [ "$cleaned" -eq 0 ] || return 0
   cleaned=1
+  set +e
   local kind name
   if [ -n "$work" ] && [ -f "$work/brain-before" ]; then
     for kind in brain conversations; do
@@ -80,6 +81,7 @@ mk_work() {
 
 iso_home() { # a temporary HOME holding a copy of the sign-in token; sets ISO_SIGNIN
   local f
+  [ -z "$ISO_HOME" ] || rm -rf "$ISO_HOME"
   ISO_HOME=$(mktemp -d "${TMPDIR:-/tmp}/agy-spike-home.XXXXXX")
   mkdir -p "$ISO_HOME/.gemini/antigravity-cli"
   for f in "$state"/antigravity-oauth-token-unified*; do
@@ -94,7 +96,7 @@ in_iso() { HOME="$ISO_HOME" "$@"; }
 run_to() { # run_to <seconds> <outfile> <command...>: returns the exit code; stdout and stderr go to outfile
   local secs=$1 out=$2 rc=0
   shift 2
-  "${TMO:-timeout}" "$secs" "$@" >"$out" 2>&1 || rc=$?
+  "${TMO:-timeout}" -k 5 "$secs" "$@" >"$out" 2>&1 || rc=$?
   return "$rc"
 }
 

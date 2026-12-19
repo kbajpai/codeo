@@ -70,6 +70,19 @@ scrub_case() {
 }
 check "scrub leaves no /home/ or code_challenge= and shows <root>" scrub_case
 
+iso_home_once() {
+  local h="$tmp/fakehome" d="$tmp/isotmp" st="$tmp/isostub" n1 n2
+  mkdir -p "$h/.gemini/antigravity-cli" "$d" "$st"
+  echo tok >"$h/.gemini/antigravity-cli/antigravity-oauth-token-unified.json"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$st/agy"
+  chmod +x "$st/agy"
+  n1=$(HOME="$h" TMPDIR="$d" PATH="$st:$PATH" bash -c '. "$1"; mk_work; iso_home; iso_home; ls "$TMPDIR" | grep -c agy-spike-home' _ "$script")
+  [ "$n1" -eq 1 ] || return 1
+  n2=$(find "$d" -mindepth 1 | wc -l)
+  [ "$n2" -eq 0 ]
+}
+check "iso_home twice leaves one temporary HOME and the exit trap removes it" iso_home_once
+
 # static hygiene
 check "every agy plugin install/uninstall/enable/disable/import line goes through in_iso" bash -c '
   ! grep -E "agy plugin (install|uninstall|enable|disable|import)" "$1" | grep -qv in_iso' _ "$script"
