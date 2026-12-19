@@ -30,20 +30,34 @@
 #   boundary_prefix_for <user> <home>  sets boundary_prefix for a user from a state file
 #
 # Check names, in order: platform, sudo, tools, sign-in token, profile b already active (b only),
-# user created, checkout write refused, home write refused, checkout not writable by others,
-# sudo as the second user refused, checkout read, scratch writable.
+# user created, uid owns nothing, checkout write refused, home write refused, checkout not writable by
+# others, sudo as the second user refused, checkout read, scratch writable.
+#
+# What the second user can write is whatever the system's modes allow, so no list of directories is
+# complete. Teardown therefore deletes everything the throwaway uid owns, on every mounted filesystem
+# but the pseudo ones, and removes its System V IPC objects. That is safe only because `uid owns
+# nothing` proves, right after useradd, that the new uid owns nothing outside its own home; the state
+# file then says `proved=1`, and a teardown without that line never deletes by uid. Limit: a file
+# somebody else owns with a mode that lets "other" write can be changed by the second user, and a
+# sweep by owner does not undo that.
 #
 # Teardown order: kill the user's processes (and stop there, keeping the user and the state, if any
-# survive), hand back what the user owns in the scratch directory,
-# sweep /tmp /var/tmp /dev/shm by uid (after the hand-back: scratch may live under /tmp), restore the checkout mode, userdel -r -f, remove the home, remove
+# survive), hand back what the user owns in the scratch directory (before the sweep: scratch may live
+# under /tmp), delete everything the uid owns (depth first, no symlink followed, the home left to
+# userdel), remove its IPC objects, restore the checkout mode, userdel -r -f, remove the home, remove
 # the state file last, so a crash in the middle leaves the state for the next reap. Concurrent runs on
 # one checkout are not supported.
+#
+# Test seams, read from the environment: _b_mounts_file (default /proc/mounts) and _b_sysvipc_dir
+# (default /proc/sysvipc).
 
 # The boundary_* and _b_* variables are this library's outputs, read by its callers.
 # shellcheck disable=SC2034
 
 _b_comment=codeo-agy-boundary
 _b_user_re='^codeo-agy-[0-9a-f]{8}$'
+# the PATH root's find runs under: fixed, so find refuses nothing over an empty or relative entry
+_b_root_path=/usr/sbin:/usr/bin:/sbin:/bin
 
 boundary_state_dir() {
     printf '%s\n' "${XDG_STATE_HOME:-$HOME/.local/state}/codeo/agy-boundary"
@@ -62,6 +76,81 @@ _b_have() {
         useradd | userdel | runuser) [[ -x /usr/sbin/$1 || -x /sbin/$1 ]] ;;
         *) return 1 ;;
     esac
+}
+
+# _b_sweep_starts: sets _b_starts to the mount points to walk: those in $_b_mounts_file (octal escapes
+# such as \040 decoded) except the pseudo filesystems and anything under /proc or /sys; /dev/shm and
+# /dev/mqueue stay in. Returns 1 when the table is unreadable or leaves nothing.
+_b_sweep_starts() {
+    local dev mnt type rest seen
+    _b_starts=()
+    [[ -r ${_b_mounts_file:-/proc/mounts} ]] || return 1
+    while read -r dev mnt type rest; do
+        case "$type" in
+            proc | sysfs | cgroup | cgroup2 | devpts | securityfs | debugfs | tracefs | pstore | bpf | configfs | fusectl | binfmt_misc) continue ;;
+        esac
+        printf -v mnt '%b' "${mnt//\\/\\0}"
+        [[ $mnt == /* && $mnt != *$'\n'* ]] || continue
+        case "$mnt" in
+            /proc | /proc/* | /sys | /sys/*) continue ;;
+        esac
+        for seen in "${_b_starts[@]}"; do [[ $seen == "$mnt" ]] && continue 2; done
+        _b_starts+=("$mnt")
+    done <"${_b_mounts_file:-/proc/mounts}"
+    ((${#_b_starts[@]} > 0))
+}
+
+# _b_owner_excl <user> <home>: sets _b_excl, the find tests that leave out the home (userdel -r and
+# _b_home_ok handle it) and the mail spool useradd itself creates and userdel -r removes.
+_b_owner_excl() {
+    _b_excl=(! -path "$2" ! -path "$2/*" ! -path "/var/mail/$1" ! -path "/var/spool/mail/$1")
+}
+
+# _b_sweep <user> <uid> <home>: delete everything the uid owns, depth first, under timeout 300; a
+# failure or a timeout prints a line and returns 1 (the caller goes on to userdel).
+_b_sweep() {
+    local rc=0
+    if _b_sweep_starts && _b_owner_excl "$1" "$3"; then
+        timeout -k 5 300 sudo -n env PATH=$_b_root_path find "${_b_starts[@]}" -xdev -depth -user "$2" "${_b_excl[@]}" -delete 2>/dev/null || rc=$?
+    else
+        rc=1
+    fi
+    [[ $rc -eq 0 ]] && return 0
+    echo "codeo: agy boundary: the sweep of $1's files did not finish; files may remain" >&2
+    return 1
+}
+
+# _b_ipc_remove <user> <uid>: remove the System V shared memory, semaphore and message queue objects
+# whose owner or creator is the uid; the columns are read by their header names. Root removes them;
+# where root lacks CAP_IPC_OWNER (a container) the user, still present, removes its own.
+_b_ipc_remove() {
+    local user=$1 uid=$2 dir=${_b_sysvipc_dir:-/proc/sysvipc} kind file flag fields i idc uc cc id first
+    for kind in shm:-m sem:-s msg:-q; do
+        file=$dir/${kind%%:*}
+        flag=${kind#*:}
+        [[ -r $file ]] || continue
+        first=1 idc=-1 uc=-1 cc=-1
+        while read -r -a fields; do
+            if ((first)); then
+                first=0
+                for i in "${!fields[@]}"; do
+                    case "${fields[i]}" in
+                        shmid | semid | msqid) idc=$i ;;
+                        uid) uc=$i ;;
+                        cuid) cc=$i ;;
+                    esac
+                done
+                ((idc >= 0)) || break
+                continue
+            fi
+            id=${fields[idc]:-}
+            [[ $id =~ ^[0-9]+$ ]] || continue
+            if { ((uc >= 0)) && [[ ${fields[uc]:-} == "$uid" ]]; } || { ((cc >= 0)) && [[ ${fields[cc]:-} == "$uid" ]]; }; then
+                sudo -n ipcrm "$flag" "$id" >/dev/null 2>&1 ||
+                    sudo -n runuser -u "$user" -- ipcrm "$flag" "$id" >/dev/null 2>&1 || true
+            fi
+        done <"$file"
+    done
 }
 
 # boundary_prefix_for <user> <home>
@@ -109,7 +198,9 @@ _b_home_ok() {
 # rest.
 _b_teardown() {
     local user=$1 uid=$2 home=$3 checkout=$4 mode=$5 profile=$6 scratch=$7 file=$8
-    local entry cur_uid cur_home n=0 rc alive=0 stats
+    local entry cur_uid cur_home n=0 rc alive=0 stats proved=0
+    # only a state whose set-up check proved that the uid owned nothing before the run is swept by uid
+    if [[ -n $file && -f $file ]] && grep -qx 'proved=1' -- "$file" 2>/dev/null; then proved=1; fi
     entry=$(getent passwd "$user" 2>/dev/null) || entry=''
     if [[ -n $entry ]]; then
         cur_uid=$(cut -d: -f3 <<<"$entry")
@@ -141,11 +232,14 @@ _b_teardown() {
             #    scratch directory under /tmp (mktemp's default) would otherwise lose agy's output to it.
             #    A fixed PATH keeps find from refusing -execdir over an empty or relative PATH entry.
             if [[ $scratch == /* && -d $scratch ]]; then
-                sudo -n env PATH=/usr/sbin:/usr/bin:/sbin:/bin find "$scratch" -user "$uid" -execdir chown -h -- "$(id -u):$(id -g)" {} + 2>/dev/null ||
+                sudo -n env PATH=$_b_root_path find "$scratch" -user "$uid" -execdir chown -h -- "$(id -u):$(id -g)" {} + 2>/dev/null ||
                     echo "codeo: agy boundary: could not hand back the scratch directory" >&2
             fi
-            # 3. sweep the three world-writable directories (/tmp, /var/tmp, /dev/shm) of files the uid owns
-            sudo -n env PATH=/usr/sbin:/usr/bin:/sbin:/bin find /tmp /var/tmp /dev/shm -xdev -user "$uid" -delete 2>/dev/null || true
+            if [[ $proved -eq 1 ]]; then
+                # 3. delete everything the uid owns on every real filesystem, then its IPC objects
+                _b_sweep "$user" "$uid" "$home" || true
+                _b_ipc_remove "$user" "$uid"
+            fi
         fi
     fi
     # 4. restore the checkout's mode (profile b closed its top directory); the invoking user owns it
@@ -282,7 +376,7 @@ _b_up_run() {
     # sudo
     sudo -n true 2>/dev/null || { _b_fail sudo "passwordless sudo is not available"; return 3; }
     # tools
-    for tool in useradd userdel runuser pkill ps flock find getent install timeout stat; do
+    for tool in useradd userdel runuser pkill ps flock find getent install timeout stat ipcrm; do
         _b_have "$tool" || missing="$missing $tool"
     done
     [[ -z $missing ]] || { _b_fail tools "missing:$missing"; return 3; }
@@ -369,22 +463,25 @@ _b_up_run() {
     # a control: a probe that "fails" because the user cannot run anything proves nothing
     _b_as_user true 2>/dev/null || { _b_fail "user created" "a command cannot run as $user"; return 3; }
 
-    # the new user's numeric uid may already own files here (a bind mount, a stale uid): that would
-    # make them its own, so a write probe alone cannot be trusted
+    # uid owns nothing: this uid may already own files somewhere (a deleted user's leftovers, a shared
+    # mount), and teardown deletes by uid. Prove it owns nothing outside its own home, on every real
+    # filesystem; with that proved, whatever it owns at teardown was made by this run.
     rc=0
-    ww=$(timeout 20 find "$checkout" -xdev -uid "$uid" -print -quit 2>/dev/null) || rc=$?
+    if ! _b_sweep_starts; then
+        _b_fail "uid owns nothing" "the mount table ${_b_mounts_file:-/proc/mounts} could not be read, so it could not be proved"
+        return 3
+    fi
+    _b_owner_excl "$user" "$home"
+    ww=$(timeout -k 5 120 sudo -n env PATH=$_b_root_path find "${_b_starts[@]}" -xdev -user "$uid" "${_b_excl[@]}" -print -quit 2>/dev/null) || rc=$?
     if [[ $rc -eq 124 ]]; then
-        _b_fail "checkout write refused" "the ownership scan of $checkout timed out"
+        _b_fail "uid owns nothing" "that uid $uid owns nothing outside its home could not be proved within 120 s"
         return 3
     fi
     if [[ -n $ww ]]; then
-        _b_fail "checkout write refused" "$ww is owned by uid $uid, the second user's"
+        _b_fail "uid owns nothing" "$ww is owned by uid $uid, the second user's"
         return 3
     fi
-    if [[ -d ${HOME:-} && -n $(find "$HOME" -maxdepth 0 -uid "$uid" -print 2>/dev/null) ]]; then
-        _b_fail "checkout write refused" "$HOME is owned by uid $uid, the second user's"
-        return 3
-    fi
+    printf '%s\n' "proved=1" >>"$boundary_state"
     _b_probe_write "$checkout" "checkout write refused" "the checkout" || return 3
     other=${HOME:-}
     [[ -d $other ]] || { _b_fail "home write refused" "the invoking user's home is not a directory"; return 3; }

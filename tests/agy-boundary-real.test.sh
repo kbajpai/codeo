@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Exercises lib/agy-boundary.sh through scripts/agy-boundary.sh with a REAL throwaway OS user (named
 # codeo-agy-<8 hex>, created and removed with sudo -n): what the user cannot write or read, what it can,
-# that the world-writable directories are swept, that nothing is left after success, failure, SIGTERM
+# that everything the uid owns (files in the world-writable directories, a System V segment, a
+# POSIX queue) is gone afterwards and a link it made is removed, never its target, that nothing is left after success, failure, SIGTERM
 # and (with a reap) SIGKILL, and that the hand-back never follows a symlink. HOME and XDG_STATE_HOME
 # point into a scratch directory with a fake sign-in token; the real ~/.gemini is never read. The
 # same lifecycle with fake commands is tests/agy-boundary.test.sh.
@@ -216,23 +217,110 @@ case_profile_a_reads_b_does_not() {
     assert_eq "b mode after" "$before" "$(stat -c %a "$root/checkout")"
 }
 
-case_tmp_writable_then_swept() {
-    local p u d
+# The Python that makes (or, as `probe`, makes and unlinks) a POSIX message queue through ctypes. It is
+# optional: without python3 or mq_open the queue part of the next case prints a skip and the rest runs.
+export MQPY='
+import ctypes, os, sys
+lib = None
+for n in (None, "librt.so.1"):
+    try:
+        lib = ctypes.CDLL(n, use_errno=True)
+        lib.mq_open.argtypes = [ctypes.c_char_p, ctypes.c_int, ctypes.c_uint, ctypes.c_void_p]
+        break
+    except (OSError, AttributeError):
+        lib = None
+if lib is None:
+    sys.exit(2)
+if lib.mq_open(sys.argv[2].encode(), os.O_CREAT | os.O_RDWR, 0o600, None) < 0:
+    sys.exit(3)
+if sys.argv[1] == "probe":
+    lib.mq_unlink(sys.argv[2].encode())
+'
+
+case_everything_the_uid_owns_is_gone() {
+    local p u d uid shmid want_mq=0 have_ipc=0
+    if ! command -v python3 >/dev/null 2>&1; then
+        echo "skip: python3 absent (no POSIX queue check)"
+    elif ! grep -q ' /dev/mqueue ' /proc/mounts; then
+        echo "skip: /dev/mqueue is not mounted (no POSIX queue check)"
+    elif ! python3 -I -c "$MQPY" probe "/codeo-probe-$$" 2>/dev/null; then
+        echo "skip: python3 cannot call mq_open through ctypes (no POSIX queue check)"
+    else
+        want_mq=1
+    fi
+    if command -v ipcmk >/dev/null 2>&1 && command -v ipcs >/dev/null 2>&1; then
+        have_ipc=1
+    else
+        echo "skip: ipcmk or ipcs is absent (no System V segment check)"
+    fi
     for p in a b; do
         fresh_scratch
+        rm -f "$root"/out/*
         u=codeo-probe-$$-$RANDOM
-        U=$u session "$p" '
-            for d in /tmp /var/tmp /dev/shm; do
-                as sh -c "echo x > \"\$1/\$2\"" _ "$d" "$U" || echo "no write $d" >>"$OUT/notwritable"
-                [ -e "$d/$U" ] && echo "$d" >>"$OUT/during"
+        U=$u MQ=$want_mq IPC=$have_ipc session "$p" '
+            echo "$(grep ^uid= "$st" | cut -d= -f2)" >"$OUT/uid"
+            for d in /tmp /var/tmp /dev/shm /run/lock; do
+                [ -d "$d" ] || { echo "skip: $d is not a directory" >>"$OUT/skips"; continue; }
+                if as sh -c "echo x > \"\$1/\$2\"" _ "$d" "$U" 2>/dev/null && [ -e "$d/$U" ]; then
+                    echo "$d" >>"$OUT/during"
+                else
+                    echo "$d" >>"$OUT/notwritable"
+                fi
             done
+            if [ "$IPC" = 1 ]; then
+                as ipcmk -M 4096 | sed -n "s/^Shared memory id: *//p" >"$OUT/shmid"
+                ipcs -m | awk -v id="$(cat "$OUT/shmid")" "\$2 == id { f = 1 } END { exit !f }" || echo "no segment" >>"$OUT/notwritable"
+            fi
+            if [ "$MQ" = 1 ]; then
+                as python3 -I -c "$MQPY" create "/$U" || echo "no queue" >>"$OUT/notwritable"
+                [ -e "/dev/mqueue/$U" ] || echo "no queue file" >>"$OUT/notwritable"
+            fi
             exit 0
-        ' || fail "$p: session returned $?"
-        assert_eq "$p writable" "" "$(cat "$root/out/notwritable" 2>/dev/null)"
-        assert_eq "$p during" "3" "$(wc -l <"$root/out/during" 2>/dev/null | tr -d ' ')"
+        ' || fail "$p: session returned $?: $(cat "$root/out/log")"
+        # /tmp, /var/tmp and /dev/shm must take the user's file; /run/lock may be closed to it on this host
         for d in /tmp /var/tmp /dev/shm; do
+            grep -qx "$d" "$root/out/during" 2>/dev/null || fail "$p: the user could not write in $d"
+        done
+        grep -qx /run/lock "$root/out/during" 2>/dev/null || echo "skip: the user cannot write in /run/lock on this host"
+        assert_eq "$p problems" "" "$(grep -vx /run/lock "$root/out/notwritable" 2>/dev/null || true)"
+        uid=$(cat "$root/out/uid" 2>/dev/null || true)
+        shmid=$(cat "$root/out/shmid" 2>/dev/null || true)
+        [[ $uid =~ ^[0-9]+$ ]] || { fail "$p: no uid was recorded"; continue; }
+        for d in /tmp /var/tmp /dev/shm /run/lock; do
+            [[ -d $d ]] || continue
+            assert_eq "$p files owned by $uid under $d" "" "$(sudo -n find "$d" -xdev -uid "$uid" 2>/dev/null | head -n3)"
             [[ ! -e $d/$u ]] || { fail "$p: $d/$u survived the session"; sudo -n rm -f -- "$d/$u"; }
         done
+        if [[ $have_ipc -eq 1 ]]; then
+            [[ $shmid =~ ^[0-9]+$ ]] || fail "$p: no segment id was recorded"
+            if ipcs -m | awk -v id="$shmid" '$2 == id { f = 1 } END { exit !f }'; then
+                fail "$p: the System V segment $shmid survived the session"
+                sudo -n ipcrm -m "$shmid" || true
+            fi
+        fi
+        if [[ $want_mq -eq 1 ]]; then
+            assert_eq "$p queues owned by $uid" "" "$(sudo -n find /dev/mqueue -xdev -uid "$uid" 2>/dev/null | head -n3)"
+        fi
+    done
+}
+
+case_sweep_does_not_follow_symlinks() {
+    local p victim before after link
+    victim=$root/outside/swept-victim
+    for p in a b; do
+        fresh_scratch
+        echo precious >"$victim"
+        chmod 0644 "$victim"
+        before=$(stat -c '%u:%g %a' "$victim")
+        link=/tmp/codeo-sweep-link-$$-$RANDOM
+        VICTIM=$victim LINK=$link session "$p" 'as ln -s "$VICTIM" "$LINK"; [ -L "$LINK" ] || echo nolink >"$OUT/nolink"' ||
+            fail "$p: session returned $?: $(cat "$root/out/log")"
+        [[ ! -e $root/out/nolink ]] || fail "$p: the user could not make the link"
+        [[ ! -L $link && ! -e $link ]] || { fail "$p: the link $link survived the session"; sudo -n rm -f -- "$link"; }
+        after=$(stat -c '%u:%g %a' "$victim")
+        assert_eq "$p victim" "$before" "$after"
+        assert_eq "$p victim text" precious "$(cat "$victim")"
+        rm -f "$victim"
     done
 }
 
@@ -331,12 +419,14 @@ case_handback_does_not_follow_symlinks() {
         # owned by someone else, so a hand-back that followed the link would change the owner
         sudo -n chown 0:0 "$victim"
         before=$(stat -c '%u:%g %a' "$victim")
-        VICTIM=$victim session "$p" 'as ln -s "$VICTIM" "$SCRATCH/link"; as sh -c "mkdir \"\$1/d\" && echo x > \"\$1/d/f\" && chmod 0700 \"\$1/d\"" _ "$SCRATCH"' ||
+        VICTIM=$victim session "$p" 'as ln -s "$VICTIM" "$SCRATCH/link"; as sh -c "mkdir \"\$1/d\" && echo x > \"\$1/d/f\" && ln -s \"\$2\" \"\$1/d/link2\" && chmod 0700 \"\$1/d\"" _ "$SCRATCH" "$VICTIM"' ||
             fail "$p: session returned $?: $(cat "$root/out/log")"
         after=$(stat -c '%u:%g %a' "$victim")
         assert_eq "$p victim" "$before" "$after"
         [[ -L $root/scratch/link ]] || fail "$p: the link is gone"
         assert_eq "$p link owner" "$my_uid" "$(stat -c %u "$root/scratch/link")"
+        [[ -L $root/scratch/d/link2 ]] || fail "$p: the link inside the subdirectory is gone"
+        assert_eq "$p subdirectory link owner" "$my_uid" "$(stat -c %u "$root/scratch/d/link2")"
         rm -rf "$root/scratch" || fail "$p: rm -rf scratch failed"
         [[ ! -e $root/scratch ]] || fail "$p: scratch still there"
         [[ -e $victim ]] || fail "$p: the victim is gone"
@@ -346,9 +436,9 @@ case_handback_does_not_follow_symlinks() {
 
 export CHECKOUT=$root/checkout SCRATCH=$root/scratch OUTSIDE=$root/outside SIBLING=$root/sibling SECRET=$root/secret.txt OUT=$root/out
 
-for c in cannot_write scratch_under_a_private_parent token_copied_then_gone secret_unreadable scratch_readable_by_invoking_user profile_a_reads_b_does_not tmp_writable_then_swept \
+for c in cannot_write scratch_under_a_private_parent token_copied_then_gone secret_unreadable scratch_readable_by_invoking_user profile_a_reads_b_does_not everything_the_uid_owns_is_gone \
     no_sudo_for_the_user nothing_left_success nothing_left_failure nothing_left_interrupt sigkill_then_reap \
-    handback_does_not_follow_symlinks; do
+    handback_does_not_follow_symlinks sweep_does_not_follow_symlinks; do
     case_desc=$c
     # a background subshell: errexit is dead inside an `if` or `||` context, alive here
     (set -euo pipefail; "case_$c") &

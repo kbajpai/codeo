@@ -14,6 +14,11 @@
 #   flag.survivor        ps and pkill still find a live process of the user (it survives every kill)
 #   flag.zombie          ps lists only zombie processes (stat Z) of the user
 #   flag.handback-fails  the hand-back find exits non-zero
+#   flag.owned           the set-up ownership find (-user ... -print) prints /srv/leftover: the uid owns a file
+#   flag.sweepfail       the sweep find (-user ... -delete) exits 1
+#   flag.timeout-setup   the set-up ownership scan (timeout ... find ... -quit) times out (exit 124)
+#   flag.timeout-sweep   the teardown sweep (timeout ... -delete) times out (exit 124)
+# The ipcrm shim only logs its arguments.
 #
 # The fake runuser runs the command as the caller, but marks the environment with SHIM_AS_USER=<name>
 # (it also puts the shim directory back on the PATH `env -i` replaced), and the fake touch and ls then
@@ -136,10 +141,29 @@ EOF
 log "find $*"
 flag handback-fails && [[ " $* " == *" -execdir "* ]] && exit 1
 for a in "$@"; do
-    # the sweep and the hand-back name a uid: no file here belongs to one, so they do nothing
-    [[ $a == -user ]] && exit 0
+    # the ownership scan, the sweep and the hand-back name a uid: no file here belongs to one unless
+    # a flag says so, and nothing is deleted
+    if [[ $a == -user ]]; then
+        flag owned && [[ " $* " == *" -print "* ]] && echo /srv/leftover
+        flag sweepfail && [[ " $* " == *" -delete "* ]] && exit 1
+        exit 0
+    fi
 done
 real find "$@"
+EOF
+
+    shim ipcrm <<'EOF'
+log "ipcrm $*"
+EOF
+
+    shim timeout <<'EOF'
+all=" $* "
+flag timeout-setup && [[ $all == *" -user "* && $all == *" -quit "* ]] && exit 124
+flag timeout-sweep && [[ $all == *" -delete "* ]] && exit 124
+# no limit is enforced: run the command on the shims' PATH (the real timeout would not find them)
+[[ ${1:-} == -k ]] && shift 2
+shift
+exec "$@"
 EOF
 
     shim runuser <<'EOF'

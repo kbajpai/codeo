@@ -60,6 +60,10 @@ new_case() {
     printf '#!/bin/sh\necho agy\n' >"$cdir/agy"
     chmod +x "$cdir/agy"
     log=$cdir/shim/calls.log
+    # the two seams: the mount table and /proc/sysvipc are fixtures, so no case walks the real machine
+    printf '%s\n' 'overlay / overlay rw,relatime 0 0' 'tmpfs /dev/shm tmpfs rw,nosuid,nodev 0 0' >"$cdir/shim/mounts"
+    mkdir "$cdir/shim/sysvipc"
+    export _b_mounts_file=$cdir/shim/mounts _b_sysvipc_dir=$cdir/shim/sysvipc
     PATH=$cdir/shim/bin:$base_path
     export PATH
     state_dir=$(boundary_state_dir)
@@ -129,7 +133,7 @@ case_checks_order() {
     assert_eq prefix-head "sudo -n runuser -u $boundary_user" "${boundary_prefix[*]:0:5}"
     local -a order=(
         '^uname -s' '^sudo -n true' '^useradd '
-        "^find $checkout -xdev -uid " "^runuser -u .* touch -- $checkout/" "^runuser -u .* touch -- $HOME/"
+        '^find .* -xdev -user [0-9]+ .* -print -quit$' "^runuser -u .* touch -- $checkout/" "^runuser -u .* touch -- $HOME/"
         "^find $checkout -xdev ! -type l" '^sudo-as-user ' "^runuser -u .* ls -- $checkout"
         "^runuser -u .* touch -- $scr/"
     )
@@ -194,7 +198,8 @@ setup_sudo_as_user() { touch "$cdir/shim/flag.sudo-as-user"; }
 setup_checkout_read() { chmod 0700 "$checkout"; }
 setup_checkout_read_b() { touch "$cdir/shim/flag.ls-readable"; }
 setup_scratch_denied() { echo "$scr" >"$cdir/shim/deny.paths"; }
-setup_uid_collision() { id -u >"$cdir/shim/next.uid"; }
+setup_owned() { touch "$cdir/shim/flag.owned"; }
+setup_timeout_setup() { touch "$cdir/shim/flag.timeout-setup"; }
 setup_platform() { touch "$cdir/shim/flag.platform"; }
 
 case_fail_sudo() { fail_case sudo setup_sudo; }
@@ -222,9 +227,17 @@ case_fail_scratch_writable() {
     fail_case "scratch writable" setup_scratch_denied
     assert_match names-path "$scr" "$boundary_failure"
 }
-case_fail_uid_collision() {
-    fail_case "checkout write refused" setup_uid_collision
-    assert_match names-path "$checkout" "$boundary_failure"
+case_fail_uid_owns_nothing() {
+    fail_case "uid owns nothing" setup_owned
+    assert_match names-path '^uid owns nothing — /srv/leftover is owned by uid [0-9]+, the second user.s$' "$boundary_failure"
+    # nothing is ever deleted on a uid that owned something before the run (Review Focus 6)
+    assert_eq no-delete "" "$(grep -E -- ' -delete|^ipcrm ' "$log" || true)"
+    assert_match userdel '^userdel -r -f ' "$(grep '^userdel ' "$log")"
+}
+case_fail_uid_owns_nothing_timeout() {
+    fail_case "uid owns nothing" setup_timeout_setup
+    assert_match detail 'could not be proved within 120 s$' "$boundary_failure"
+    assert_eq no-delete "" "$(grep -E -- ' -delete|^ipcrm ' "$log" || true)"
 }
 case_short_mode_round_trip() {
     new_case
@@ -268,24 +281,120 @@ case_profile_b_mode() {
     assert_clean
 }
 
-case_teardown_order() {
+# write_ipc <uid>: a sysvipc fixture with three objects of each kind; the first two of each are the
+# uid's (the second by creator only), the third is somebody else's whose gid happens to be the uid
+write_ipc() {
+    local u=$1 d=$cdir/shim/sysvipc
+    {
+        echo '       key      shmid perms                  size  cpid  lpid nattch   uid   gid  cuid  cgid      atime      dtime      ctime                   rss                  swap'
+        echo "         0        101   666                  4096     1     1      0  $u  $u  $u  $u          0          0          0                     0                     0"
+        echo "         0        102   666                  4096     1     1      0  1000  1000  $u  $u          0          0          0                     0                     0"
+        echo "         0        103   666                  4096     1     1      0  1000  $u  1000  $u          0          0          0                     0                     0"
+    } >"$d/shm"
+    {
+        echo '       key      semid perms      nsems   uid   gid  cuid  cgid      otime      ctime'
+        echo "         0        201   666          1  $u  $u  $u  $u          0          0"
+        echo "         0        202   666          1  1000  1000  $u  $u          0          0"
+        echo "         0        203   666          1  1000  $u  1000  $u          0          0"
+    } >"$d/sem"
+    {
+        echo '       key      msqid perms      cbytes       qnum lspid lrpid   uid   gid  cuid  cgid      stime      rtime      ctime'
+        echo "         0        301   666           0          0     0     0  $u  $u  $u  $u          0          0          0"
+        echo "         0        302   666           0          0     0     0  1000  1000  $u  $u          0          0          0"
+        echo "         0        303   666           0          0     0     0  1000  $u  1000  $u          0          0          0"
+    } >"$d/msg"
+}
+
+case_teardown_sweep_order() {
     new_case
+    echo 2345 >"$cdir/shim/next.uid"
+    write_ipc 2345
     boundary_up a "$checkout" "$scr" "$cdir/agy"
     local uid
     uid=$(sed -n 's/^uid=//p' "$boundary_state")
     boundary_down
-    local pk rk pg sweep hand ud
+    local pk rk pg sweep hand ipc ud sp
     pk=$(line_of '^pkill ')
     rk=$(line_of '^runuser -u codeo-agy-[0-9a-f]+ -- kill -KILL -1$')
     pg=$(line_of '^ps -u '"$uid"' -o stat=$')
-    sweep=$(line_of '^find /tmp /var/tmp /dev/shm -xdev -user '"$uid"' -delete')
+    sweep=$(line_of ' -xdev -depth -user '"$uid"' .* -delete$')
     hand=$(line_of "^find $scr -user $uid -execdir chown -h -- ")
+    ipc=$(line_of '^ipcrm ')
     ud=$(line_of '^userdel -r -f ')
-    [[ $rk -gt 0 && $pk -gt $rk && $pg -gt $pk && $hand -gt $pg && $sweep -gt $hand && $ud -gt $sweep ]] ||
-        assert_eq "order" "kill-all < pkill < ps < hand-back < sweep < userdel" "$rk $pk $pg $hand $sweep $ud"
-    assert_eq safe-path-for-root-find "2" "$(grep -c '^sudo-env PATH=/usr/sbin:/usr/bin:/sbin:/bin$' "$log")"
+    [[ $rk -gt 0 && $pk -gt $rk && $pg -gt $pk && $hand -gt $pg && $sweep -gt $hand && $ipc -gt $sweep && $ud -gt $ipc ]] ||
+        assert_eq "order" "kill-all < pkill < ps < hand-back < sweep < ipcrm < userdel" "$rk $pk $pg $hand $sweep $ipc $ud"
+    # the expected PATH line is built from a variable: no test file may spell a system directory in a PATH
+    local -a dirs=(usr/sbin usr/bin sbin bin)
+    sp=$(printf '/%s:' "${dirs[@]}")
+    # the set-up scan, the hand-back and the sweep
+    assert_eq safe-path-for-root-find "3" "$(grep -c "^sudo-env PATH=${sp%:}\$" "$log")"
     assert_eq no-link-following "" "$(grep -E '^find .*( -L | -H )' "$log" || true)"
     assert_eq last-call-is-userdel "$ud" "$(wc -l <"$log" | tr -d ' ')"
+    assert_clean
+}
+
+case_sweep_starting_points() {
+    new_case
+    local uid home user n
+    printf '%s\n' \
+        'proc /proc proc rw,nosuid 0 0' \
+        'sysfs /sys sysfs rw,nosuid 0 0' \
+        'overlay / overlay rw,relatime 0 0' \
+        'cgroup2 /sys/fs/cgroup cgroup2 rw 0 0' \
+        'tmpfs /sys/fs/cgroup/odd tmpfs rw 0 0' \
+        'devpts /dev/pts devpts rw 0 0' \
+        'binfmt_misc /proc/sys/fs/binfmt_misc binfmt_misc rw 0 0' \
+        'tmpfs /dev/shm tmpfs rw,nosuid,nodev 0 0' \
+        'mqueue /dev/mqueue mqueue rw 0 0' \
+        'securityfs /sys/kernel/security securityfs rw 0 0' \
+        '/dev/sda1 /mnt/a\040b ext4 rw 0 0' \
+        'overlay / overlay rw,relatime 0 0' >"$cdir/shim/mounts"
+    boundary_up a "$checkout" "$scr" "$cdir/agy"
+    uid=$(sed -n 's/^uid=//p' "$boundary_state")
+    user=$boundary_user
+    home=$cdir/shim/home/$user
+    boundary_down
+    local excl="! -path $home ! -path $home/* ! -path /var/mail/$user ! -path /var/spool/mail/$user"
+    assert_eq sweep "find / /dev/shm /dev/mqueue /mnt/a b -xdev -depth -user $uid $excl -delete" "$(grep -E ' -delete$' "$log" | tr -d '\r')"
+    assert_eq setup-scan "find / /dev/shm /dev/mqueue /mnt/a b -xdev -user $uid $excl -print -quit" "$(grep -E ' -print -quit$' "$log" | grep -- ' -user ')"
+    n=$(grep -cE ' -delete$' "$log")
+    assert_eq one-sweep 1 "$n"
+}
+
+case_ipc_removed() {
+    new_case
+    echo 2345 >"$cdir/shim/next.uid"
+    write_ipc 2345
+    boundary_up a "$checkout" "$scr" "$cdir/agy"
+    boundary_down
+    assert_eq ipcrm "ipcrm -m 101
+ipcrm -m 102
+ipcrm -s 201
+ipcrm -s 202
+ipcrm -q 301
+ipcrm -q 302" "$(grep '^ipcrm ' "$log")"
+    assert_clean
+}
+
+case_sweep_failure_continues() {
+    new_case
+    boundary_up a "$checkout" "$scr" "$cdir/agy"
+    local rc=0 err flag
+    for flag in sweepfail timeout-sweep; do
+        touch "$cdir/shim/flag.$flag"
+        : >"$log"
+        _b_read_state "$boundary_state"
+        err=$(_b_teardown "$_b_user" "$_b_uid" "$_b_home" "$_b_checkout" "$_b_mode" "$_b_profile" "$_b_scratch" "$boundary_state" 2>&1 >/dev/null) || rc=$?
+        assert_eq "$flag rc" 0 "$rc"
+        assert_match "$flag message" "^codeo: agy boundary: the sweep of codeo-agy-[0-9a-f]{8}'s files did not finish; files may remain\$" "$err"
+        assert_match "$flag userdel" '^userdel -r -f ' "$(tail -n1 "$log")"
+        assert_eq "$flag state" "" "$(find "$state_dir" -mindepth 1)"
+        assert_eq "$flag user" "" "$(cat "$cdir/shim/passwd")"
+        # the same run again, for the other flag
+        rm -f "$cdir/shim/flag.$flag"
+        boundary_up a "$checkout" "$scr" "$cdir/agy"
+    done
+    boundary_down
     assert_clean
 }
 
@@ -294,12 +403,14 @@ case_survivor_blocks_root_steps() {
     boundary_up b "$checkout" "$scr" "$cdir/agy"
     assert_eq mode-while-up 750 "$(stat -c %a "$checkout")"
     touch "$cdir/shim/flag.survivor"
-    local rc=0 err
+    local rc=0 err n0
+    n0=$(wc -l <"$log")
     _b_read_state "$boundary_state"
     err=$(_b_teardown "$_b_user" "$_b_uid" "$_b_home" "$_b_checkout" "$_b_mode" "$_b_profile" "$_b_scratch" "$boundary_state" 2>&1 >/dev/null) || rc=$?
     assert_eq rc-nonzero 1 "$rc"
     assert_match stderr "codeo: agy boundary: processes of codeo-agy-[0-9a-f]+ survive the kill; the next run retries" "$err"
-    assert_eq no-hand-back "" "$(grep -E '^find ' "$log" | grep -E ' -user ' || true)"
+    assert_eq no-hand-back "" "$(tail -n +$((n0 + 1)) "$log" | grep -E '^find ' | grep -E ' -user ' || true)"
+    assert_eq no-sweep-no-ipcrm "" "$(tail -n +$((n0 + 1)) "$log" | grep -E -- ' -delete|^ipcrm ' || true)"
     assert_eq no-userdel "" "$(grep -E '^userdel ' "$log" || true)"
     assert_eq no-rm "" "$(grep -E '^rm ' "$log" || true)"
     assert_eq state-kept 1 "$(find "$state_dir" -mindepth 1 | wc -l | tr -d ' ')"
@@ -322,7 +433,7 @@ case_zombie_does_not_block_teardown() {
     assert_eq rc 0 "$rc"
     assert_eq stderr "" "$err"
     assert_match hand-back '^find .* -user [0-9]+ -execdir chown' "$(grep -E '^find ' "$log" | grep -E ' -execdir ' || true)"
-    assert_match sweep '^find /tmp /var/tmp /dev/shm ' "$(grep -E '^find /tmp ' "$log" || true)"
+    assert_match sweep '^find / /dev/shm -xdev -depth -user [0-9]+ .* -delete$' "$(grep -E -- ' -delete$' "$log" || true)"
     assert_match userdel '^userdel -r -f ' "$(tail -n1 "$log")"
     assert_eq mode-restored 755 "$(stat -c %a "$checkout")"
     boundary_down
@@ -551,10 +662,10 @@ case_reap_removes_a_stale_tmp() {
     assert_eq tmp-gone "" "$(find "$state_dir" -mindepth 1)"
 }
 
-for c in fail_scratch_writable fail_uid_collision short_mode_round_trip token_unified_layout token_only_empty signal_during_boundary_up name_collision reap_removes_a_stale_tmp checks_order fail_sudo fail_tools fail_tools_ps fail_sign_in_token fail_user_created fail_checkout_write_refused \
+for c in fail_scratch_writable fail_uid_owns_nothing fail_uid_owns_nothing_timeout sweep_starting_points ipc_removed sweep_failure_continues short_mode_round_trip token_unified_layout token_only_empty signal_during_boundary_up name_collision reap_removes_a_stale_tmp checks_order fail_sudo fail_tools fail_tools_ps fail_sign_in_token fail_user_created fail_checkout_write_refused \
     fail_home_write_refused fail_checkout_not_writable_by_others fail_sudo_as_the_second_user_refused \
     fail_checkout_read fail_checkout_read_profile_b platform world_writable_in_checkout profile_b_mode \
-    teardown_order survivor_blocks_root_steps zombie_does_not_block_teardown handback_failure_is_reported down_idempotent_and_signals reap_stale hostile_names useradd_fails cli_session; do
+    teardown_sweep_order survivor_blocks_root_steps zombie_does_not_block_teardown handback_failure_is_reported down_idempotent_and_signals reap_stale hostile_names useradd_fails cli_session; do
     case_desc=$c
     (set -euo pipefail; "case_$c") || {
         echo "FAIL: $c — the case itself stopped with status $?"
