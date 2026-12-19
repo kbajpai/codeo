@@ -30,6 +30,7 @@ Round 1 stopped at step 2: `overlap.sh 342` reports an overlap with #362 that th
 - *re-scope*: drop this branch's edits to one of the files. The criterion on `docs/review-engine.md` Limits needs that page, so this is not a real option for it.
 
 **Answer:**
+Proceed and coordinate.
 
 ## Notes
 
