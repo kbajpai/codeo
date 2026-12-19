@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2, after a send-back from `/codeo:qc` round 1 (F1: `.devcontainer/README.md:373` was left saying a run needs "no permission denial"). Q5 and Q6 were asked with the question tool and are answered. The round-2 draft is at `.codeo/500/plan-draft.md` (uncommitted, by rule) and waits for the engineer's approval; nothing is open.
+Round 2 is planned and approved: `docs/plans/2026-12-19-codeo-go-recovered-denial-500-round-2.md` (committed next by the engineer). Nothing is open. Next: `/codeo:implement` (tasks 1-2 of round 2, documentation only).
 
 ## Questions
 
@@ -66,14 +66,6 @@ README and the troubleshooting wording. (Given with the question tool, 2026-12-1
 - `engineering:system-design` and `engineering:architecture` were not used: no new component, boundary or technology choice.
 - #362 is in flight too (`plan`); nothing overlaps with it.
 
-### Footprint
-
-```
-files:      templates/containers/.devcontainer/codeo, .devcontainer/codeo, templates/containers.manifest, tests/codeo-command-go-done-serve.test.sh, docs/troubleshooting.md, changelog.d/500.md, .devcontainer/README.md, docs/plans/2026-12-19-codeo-go-recovered-denial-500.md, docs/plans/2026-12-19-codeo-go-recovered-denial-500-round-2.md
-wiki:       none
-exclusive:  none
-sequenced:  beside #342 — docs/troubleshooting.md (Q3); beside #495 — docs/troubleshooting.md (Q4); beside #499 — templates/containers/.devcontainer/codeo, .devcontainer/codeo, templates/containers.manifest (qc Q1); beside #499 — .devcontainer/README.md (Q5)
-```
 
 ## Outcome
 
@@ -94,8 +86,35 @@ sequenced:  beside #342 — docs/troubleshooting.md (Q3); beside #495 — docs/t
 **Tasks:** 1 code and tests, 2 documentation, 3 the whole gate.
 
 
+### Round 2
+
+2026-12-19
+(send-back from qc.md round 1)
+
+**Plan file:** `docs/plans/2026-12-19-codeo-go-recovered-denial-500-round-2.md`, a plan under `docs/plans/` of two documentation tasks; round 1's plan is unchanged.
+
+**Decisions.**
+- F1 (blocking, `/codeo:plan`'s): `.devcontainer/README.md` line 373 said a run must report "no permission denial". Task 1 replaces that sentence and states the recovered-denial note and the denied-without-a-branch failure (Q5: proceed and coordinate with #499, which lists the same file for its `codeo list` section).
+- F2: Task 2 changes "and the container started" in `docs/troubleshooting.md` to "and `go` went on to the `container` step" (Q6).
+- Options rejected (Q6): the empty-`tool_name` code fix (F4), which needs a second template revision and another full suite run; README only.
+- F3, F4 stay as non-blocking findings; F5 (`review.test.sh` in this container) is pre-existing and its follow-up is promised in the dossier Notes.
+
+**Documentation pages the plan changes:** `.devcontainer/README.md`, `docs/troubleshooting.md`. No code, template, manifest or changelog change.
+
+**Intake question resolved:** none.
+
+### Footprint
+
+```
+files:      templates/containers/.devcontainer/codeo, .devcontainer/codeo, templates/containers.manifest, tests/codeo-command-go-done-serve.test.sh, docs/troubleshooting.md, changelog.d/500.md, .devcontainer/README.md, docs/plans/2026-12-19-codeo-go-recovered-denial-500.md, docs/plans/2026-12-19-codeo-go-recovered-denial-500-round-2.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #342 — docs/troubleshooting.md (Q3); beside #495 — docs/troubleshooting.md (Q4); beside #499 — templates/containers/.devcontainer/codeo, .devcontainer/codeo, templates/containers.manifest (qc Q1); beside #499 — .devcontainer/README.md (Q5)
+```
+
 ## Log
 
 - 2026-12-19 — Q1-Q4 raised and answered; draft presented for approval · cost: codeo 1.4.0 · 5m · fable-5-2 111k in + 1.4M cached / 19k out · time: model 3m18s · tools 0m07s · network 0m02s · engineer 1m40s · idle 0m00s · wall 5m07s · on linux-x86_64
 - 2026-12-19 — planned: docs/plans/2026-12-19-codeo-go-recovered-denial-500.md · cost: codeo 1.4.0 · 8m · fable-5-2 122k in + 1.7M cached / 22k out · sonnet-5-5 120k in + 297k cached / 2k out · time: model 3m45s · tools 0m15s · network 0m04s · engineer 4m13s · idle 0m00s · wall 8m17s · on linux-x86_64
 - 2026-12-19 — round 2: Q5-Q6 raised and answered; draft presented for approval · cost: codeo 1.4.0 · 2m · fable-5-2 276k in + 900k cached / 7k out · time: model 1m07s · tools 0m11s · network 0m01s · engineer 0m19s · idle 0m00s · wall 1m38s · on linux-x86_64
+- 2026-12-19 — planned round 2: docs/plans/2026-12-19-codeo-go-recovered-denial-500-round-2.md · cost: codeo 1.4.0 · 6m · fable-5-2 281k in + 1.2M cached / 8k out · sonnet-5-5 26k in + 858k cached / 3k out · time: model 1m31s · tools 0m12s · network 0m16s · engineer 3m48s · idle 0m00s · wall 5m47s · on linux-x86_64
