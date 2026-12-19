@@ -282,7 +282,14 @@ boundary() {
     grep -qF 'L->>U: kill, hand back scratch, delete the uid'"'"'s files and IPC objects, restore mode, userdel -r' <<< "$section" || fail boundary "the sequence diagram does not show the teardown that deletes the uid's files and IPC objects"
     grep -qF 'user created, uid owns nothing, write probes' <<< "$section" || fail boundary "the sequence diagram's check list does not name 'uid owns nothing' after 'user created'"
     grep -qF 'The sweep covers every mounted filesystem' <<< "$section" || fail boundary "the Teardown paragraph does not say the sweep covers every mounted filesystem"
-    grep -qF 'must not be `/`, the home or the checkout or an ancestor of them, and must not lie inside the checkout' <<< "$section" || fail boundary "the The boundary section does not say which scratch directories are refused"
+    grep -qF 'must be a real directory (not a symlink), owned by the invoking user and empty, and must not be `/`, the home or the checkout or an ancestor of them, and must not lie inside the checkout' <<< "$section" || fail boundary "the The boundary section does not say which scratch directories are refused"
+    grep -qF 'The stage directory is the caller'"'"'s own directory of inputs' <<< "$section" || fail boundary "the The boundary section does not describe the stage directory"
+    grep -qF 'without following a symlink' <<< "$section" || fail boundary "the The boundary section does not say the copy follows no symlink"
+    grep -qF 'a refusal is a usage error raised before anything changes' <<< "$section" || fail boundary "the The boundary section does not say a refusal changes nothing"
+    grep -qF 'R->>L: boundary_up a|b checkout scratch agy [stage]' <<< "$section" || fail boundary "the sequence diagram does not show the [stage] argument"
+    grep -qF 'L->>L: copy the stage into the empty scratch, hand the copies to the second user' <<< "$section" || fail boundary "the sequence diagram does not show the copy step"
+    grep -qF '`boundary_down` acts on the values set-up holds' <<< "$section" || fail boundary "the Teardown paragraph does not say it acts on the values set-up holds"
+    grep -qF 'a scratch directory the second user renames is deleted by the sweep' <<< "$section" || fail boundary "the Teardown paragraph does not say a renamed scratch directory is swept"
     grep -qF 'ipcrm' <<< "$section" || fail boundary "the checks table's tools row does not list ipcrm"
     grep -qF '/run/lock' <<< "$section" || fail boundary "'What was recorded' does not name /run/lock"
     grep -qF '/dev/mqueue' <<< "$section" || fail boundary "'What was recorded' does not name /dev/mqueue"
@@ -290,6 +297,7 @@ boundary() {
     for s in 'hosted web sessions' 'macOS' '--network none'; do
         grep -qF -- "$s" <<< "$limits" || fail boundary "the Limits section does not name '$s' as untested"
     done
+    grep -qF 'the copies in the scratch directory are world-readable during a run, and the stage directory is untouched' <<< "$limits" || fail boundary "the Limits section does not say the copies are world-readable and the stage directory untouched"
     if grep -qE 'none is built|no boundary is built|No read-only boundary around agy is built|until one is built' "$page"; then
         fail boundary "$page still says no boundary is built"
     fi
