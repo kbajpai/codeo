@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-All six tasks of `docs/plans/2026-12-19-agy-throwaway-second-user-342.md` are done, each reviewed by a fresh reviewer, plus one whole-branch review and one fix wave. Nothing is open; the next step is `/codeo:qc`.
+Round 2 is done: the blocking teardown defect from `qc.md` round 1 (F1) and its two documentation corrections (F2) are fixed and reviewed. Nothing is open; the next step is `/codeo:qc`.
 
 ## Questions
 
@@ -42,6 +42,24 @@ None.
 
 **Not done / limits.** Nothing ran against a hosted web session, macOS or `--network none`; the network is not restricted; the canary was recorded before the final fix wave, whose new checks the canary (which drives its own user) does not exercise, and the result file was not re-recorded. No agy review ran with `--boundary` end to end against a real signed-in agy beyond the canary.
 
+### Round 2 — 2026-12-19
+
+(send-back from qc.md round 1)
+
+`sync-main.sh`: `the branch already contains origin/main`; `overlap.sh 342` printed nothing.
+
+**Findings checked, then fixed.**
+- **F1 (blocking).** Held on reading `lib/agy-boundary.sh`: the 3 s kill cap fell through to the root-run hand-back and sweep with no check that the user's processes were gone, and the hand-back passed full paths to `chown`. Fix, in `d39eda2`: teardown signals the user's processes once as the user (`runuser -u <user> -- kill -KILL -1`), then runs the capped `pkill` loop, then requires `pgrep -u <uid>` to find nothing. With a survivor it runs no root step on a path the user owns (no hand-back, no sweep, no `userdel`, no home removal), keeps the state file so the next run retries, and prints `codeo: agy boundary: processes of <user> survive the kill; the next run retries`. The checkout's mode is restored even then, because the run is over and that file is the invoking user's own. The hand-back uses `find … -execdir chown -h -- <uid:gid> {} +`.
+- **F2.** `docs/review-engine.md`: the "cannot write the checkout or the invoking user's home" sentence now names what is probed (the checkout and the top of the home) and says a world-writable file elsewhere under that home stays writable; the profile `b` bullet says a linked worktree's shared git directory stays readable; the Teardown paragraph describes the survivor gate and `-execdir` and no longer says the hand-back "never follows a symlink".
+- **F3, F4, F5.** Not asked for a change. F3 (the two `usage()` strings in `tests/review.test.sh` and `tests/review-pr.test.sh`, outside the footprint) is the plan's to widen, not a code change; F4 stays recorded; F5 is the pre-existing `review.test.sh` failure.
+
+**Tests.** New `case_survivor_blocks_root_steps` in `tests/agy-boundary.test.sh` (shim `flag.survivor` makes `pkill` and `pgrep` report a match): it failed on 8 assertions before the fix and passes after; the existing order case still checks kill, `pgrep`, hand-back, sweep, `userdel` in sequence. Two `runuser` assertions (in `tests/agy-boundary.test.sh` and `tests/review-boundary.test.sh`) now select the `runuser … env -i` line, since the new `runuser … kill` line is logged first; their expected patterns are unchanged. `bash tests/run.sh agy-boundary review-boundary review-docs links changelog docs env-docs skills agy-fixtures`: no FAIL lines, the real-user file included; shellcheck clean; `getent passwd | grep -c codeo-agy` is 0.
+
+**Review.** One sonnet reviewer on the fix diff: no Critical or Important findings. Minors it recorded, not fixed: `pgrep` also matches a zombie of the user (a container whose PID 1 does not reap would then block teardown on every run); a missing `pgrep` reads as "no survivor" (it is not in the tool-presence check, `pkill` is); `-execdir` refuses a `PATH` with a relative or empty entry, which skips the hand-back safely; a kept state file re-applies the recorded checkout mode on each retry. No real-user survivor case was added: a real survivor cannot be arranged safely.
+
+**Build.** Suite `shell`, `build` is `true`: exit 0. No documentation page beyond `docs/review-engine.md` changed. No environment is configured, so no deploy.
+
 ## Log
 
 - 2026-12-19 — implemented: docs/plans/2026-12-19-agy-throwaway-second-user-342.md, 6 tasks, 5 task fix rounds, 1 final fix wave · cost: codeo 1.4.0 · 112m · sonnet-5-5 1.6M in + 39.3M cached / 320k out · time: model 89m58s · tools 12m53s · network 0m05s · engineer 9m16s · idle 0m00s · wall 112m12s · on linux-x86_64
+- 2026-12-19 — implemented round 2: send-back from qc.md round 1 (F1, F2) · cost: codeo 1.4.0 · 7m · sonnet-5-5 140k in + 4.4M cached / 28k out · time: model 7m09s · tools 0m17s · network 0m00s · engineer 0m00s · idle 0m00s · wall 7m26s · on linux-x86_64
