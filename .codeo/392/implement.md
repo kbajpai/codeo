@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Tasks 1-10 of the plan are built, reviewed and committed. Task 11 (host Docker builds) is the engineer's and is still open. Nothing else is open.
+Tasks 1-10 of the plan are built, reviewed and committed. Task 11 (host Docker builds) was run by the engineer and is recorded in the outcome. Nothing is open.
 
 ## Questions
 
@@ -31,7 +31,10 @@ None.
 - The final whole-branch review found two Important items, both fixed in one commit: line 4 of the three Dockerfiles now names the unchecked toolchain installers, and the Node apt preference, v22 check and key compares are now pinned by tests.
 - A sentence with the issue number was dropped from `docs/container-templates.md`.
 
-**Left to the engineer (Task 11, runs on the engineer's host, needs Docker; none is available here):** one successful `docker build --progress=plain --no-cache` of the example Dockerfile, plus five failing builds, each with a wrong `--build-arg`: `DOTNET_SHA512_AMD64` (128 zeros), `NODESOURCE_APT_FINGERPRINTS` (40 zeros), `DOCKER_APT_FINGERPRINTS` (40 zeros), `KUBECTL_SHA256_AMD64` (64 zeros), `PLAYWRIGHT_VERSION=0.0.1`. No real build of the example has been run yet.
+**Task 11 (runs on the engineer's host; run there by the engineer on 2026-12-19, amd64 Linux, Docker):**
+- One `docker build --progress=plain --no-cache` of the example Dockerfile from the pushed branch succeeded (image written). The first attempt failed on a transient `curl` exit 7 to `builds.dotnet.microsoft.com`; the host could reach the URL (HTTP 200) and the re-run passed.
+- Five builds, each with one wrong `--build-arg`, failed with exit code 1 at the RUN holding that pin: `DOTNET_SHA512_AMD64` (128 zeros), `NODESOURCE_APT_FINGERPRINTS` (40 zeros), `DOCKER_APT_FINGERPRINTS` (40 zeros), `KUBECTL_SHA256_AMD64` (64 zeros), `PLAYWRIGHT_VERSION=0.0.1`. The engineer's pasted output was cut by `tail -15`, so the lines naming each cause were not seen; the failing step and exit code were.
+- Not built: arm64 (its pins are not exercised by any build).
 
 ## Log
 
