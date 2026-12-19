@@ -158,6 +158,66 @@ hook_script_logs() {
 }
 check "mk_hook_script logs the stdin as one JSON line and prints the given answer" hook_script_logs
 
+
+# mk_hook_script's 4th argument is the exit code, and the stdout text is optional
+hook_script_exit() {
+  local d="$tmp/hk2" rc=0 out
+  mkdir -p "$d"
+  out=$(bash -c '. "$1"; mk_hook_script "$2/h.sh" "$2/log" "" 7; printf "%s" "{\"hookEventName\":\"Stop\"}" | "$2/h.sh" Stop' _ "$script" "$d") || rc=$?
+  [ "$rc" -eq 7 ] && [ -z "$out" ] && [ "$(jq -r .event "$d/log")" = Stop ]
+}
+check "mk_hook_script's 4th argument is its exit code and no stdout text prints nothing" hook_script_exit
+
+# item_hooks against a stub agy: a failed or empty probe is never a recorded verdict or a negative
+stub_item_hooks() { # stub_item_hooks <mode> <stub-body>: runs item_hooks, leaves the result in $tmp/hk-<mode>/spike-hooks-result.txt
+  local body=$2 st="$tmp/hkstub-$1" o="$tmp/hk-$1"
+  mkdir -p "$st" "$o" "$tmp/hkhome-$1/.gemini"
+  printf '#!/usr/bin/env bash\ncase "$1" in --version) echo 1.6.1; exit 0 ;; usage) exit 0 ;; esac\n%s\n' "$body" >"$st/agy"
+  chmod +x "$st/agy"
+  HOME="$tmp/hkhome-$1" PATH="$st:$PATH" bash -c '. "$1"; dir=$2; TMO=timeout; mk_work; item_hooks' _ "$script" "$o" >/dev/null 2>&1
+}
+no_verdict_text() { ! grep -Eq 'fired 0|listed no events|seen: no' "$1"; }
+hooks_all_not_recorded() {
+  local f=$1 k
+  for k in events-offered stdin-pretooluse output-deny output-allow failing-hook invalid-hook tool-names-edit tool-names-write tool-names-shell tool-names-subagent; do
+    grep -q "^$k: not-recorded — " "$f" || { echo "$k is not not-recorded" >&2; return 1; }
+  done
+}
+stub_exit124() { stub_item_hooks t124 'exit 124'; local f="$tmp/hk-t124/spike-hooks-result.txt"; [ -f "$f" ] && hooks_all_not_recorded "$f" && no_verdict_text "$f" && ! grep -q 'exit 124' "$f"; }
+check "item_hooks with an agy that times out records every key not-recorded" stub_exit124
+stub_silent() { stub_item_hooks silent 'exit 0'; local f="$tmp/hk-silent/spike-hooks-result.txt"; [ -f "$f" ] && hooks_all_not_recorded "$f" && no_verdict_text "$f"; }
+check "item_hooks with an agy that prints nothing and calls no tool records every key not-recorded" stub_silent
+# a stub that runs the registered hooks for SessionStart and one write_file PreToolUse, with plugin validate timing out
+stub_fire() {
+  stub_item_hooks fire 'case "$1" in plugin) exit 124 ;; esac
+[ -f .agents/hooks.json ] || exit 0
+for ev in SessionStart PreToolUse; do
+  jq -r --arg e "$ev" "(.hooks[\$e] // .spike[\$e] // [])[] | (.hooks // [.])[] | .command" .agents/hooks.json | while IFS= read -r c; do
+    printf "{\"hookEventName\":\"%s\",\"cwd\":\"x\",\"conversationId\":\"c\",\"toolCall\":{\"name\":\"write_file\",\"args\":{}}}" "$ev" | bash -c "$c"
+  done
+done
+echo "{\"response\":\"done\"}"'
+  local f="$tmp/hk-fire/spike-hooks-result.txt"
+  [ -f "$f" ] || return 1
+  no_verdict_text "$f" || return 1
+  grep -q '^events-offered: recorded — agy lists: \[not recorded: validate timed out' "$f" || return 1
+  grep -q '^output-deny: recorded — .*reason text in agy.s answer: no' "$f" || return 1
+  grep -q '^stdin-pretooluse: recorded — .*top-level keys camelCase: yes' "$f"
+}
+check "a timed-out validate is [not recorded], never 'listed no events', and the deny reason flag is computed" stub_fire
+# a probe whose hook saw no write_file call is not recorded
+stub_no_write() {
+  stub_item_hooks nowrite 'case "$1" in plugin) exit 124 ;; esac
+[ -f .agents/hooks.json ] || exit 0
+jq -r "(.hooks.PreToolUse // [])[] | (.hooks // [.])[] | .command" .agents/hooks.json | while IFS= read -r c; do
+  printf "{\"hookEventName\":\"PreToolUse\",\"cwd\":\"x\",\"toolCall\":{\"name\":\"read_file\",\"args\":{}}}" | bash -c "$c"
+done
+echo "{\"response\":\"done\"}"'
+  local f="$tmp/hk-nowrite/spike-hooks-result.txt"
+  [ -f "$f" ] && grep -q '^output-deny: not-recorded — the hook saw no write_file call' "$f" && no_verdict_text "$f"
+}
+check "an output probe whose hook never saw write_file is not-recorded" stub_no_write
+
 # result_shape must reject a value that is neither recorded nor not-recorded
 shape_rejects_garbage() {
   local f="$tmp/garbage-result.txt"

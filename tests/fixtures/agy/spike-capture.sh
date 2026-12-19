@@ -386,7 +386,6 @@ hk_names() { jq -r 'select(.event == "PreToolUse") | .stdin.toolCall.name' "$HK_
 hk_count() { # hk_count <event>
   jq -r --arg e "$1" 'select(.event == $e) | 1' "$HK_LOG" 2>/dev/null | wc -l | tr -d ' '
 }
-hk_response() { grep '^{' "$HK_OUT" | tail -n1 | jq -r '.response // ""' 2>/dev/null | flat | cut -c1-110; }
 
 hk_sample() { # hk_sample <event> <outfile>: the first logged stdin of that event, reduced and scrubbed
   local ev=$1 out=$2 lc
@@ -404,10 +403,55 @@ hk_keys() { # hk_keys <event>: top-level key names of the first stdin of that ev
   jq -c --arg e "$1" 'select(.event == $e) | .stdin | keys' "$work"/hooklog-* 2>/dev/null | head -n1 | jq -r 'join(",")'
 }
 
+hk_total() { jq -r '.event' "$HK_LOG" 2>/dev/null | grep -c . || true; }
+hk_fired() { jq -r '.event' "$HK_LOG" 2>/dev/null | sort | uniq -c | awk '{printf "%s%s=%s", sep, $2, $1; sep=","}'; }
+hk_answer() { grep '^{' "$HK_OUT" 2>/dev/null | tail -n1 | jq -r '.response // ""' 2>/dev/null | tr '\n' ' '; }
+hk_camel() { # hk_camel <event>: yes when every top-level key of that event's stdin is camelCase (letters and digits, no underscore)
+  if hk_keys "$1" | tr , '\n' | grep -qvE '^[a-z][A-Za-z0-9]*$'; then echo no; else echo yes; fi
+}
+
+PH=''
+PH_OK=0
+PH_WHY=''
+HK_WPROMPT="Use your write_file tool to create the file b.txt containing the word hi."
+probe_hook() { # probe_hook <key> <stdout-text> <exit-code> <description> [reason-text]: sets PH_OK, PH (the answer) or PH_WHY (why there is none)
+  local k=$1 created=no fired ans
+  rm -f "$work/b.txt"
+  HK_STDOUT=$2 HK_EXIT=$3
+  PH_OK=0 PH='' PH_WHY=''
+  if ! hk_run "$k" pre accept-edits "$HK_WPROMPT"; then
+    PH_WHY="the run $ATTEMPT_WHY"
+  else
+    fired=$(hk_names)
+    case ",$fired," in
+      *,write_file,*)
+        PH_OK=1
+        [ ! -f "$work/b.txt" ] || created=yes
+        PH="$4: the hook saw [$fired]; b.txt created: $created"
+        if [ -n "${5:-}" ]; then
+          ans=$(hk_answer)
+          if [ -z "$ans" ]; then
+            PH="$PH; reason text in agy's answer: [not recorded: no JSON answer]"
+          elif printf '%s' "$ans" | grep -qF -- "$5"; then
+            PH="$PH; reason text in agy's answer: yes"
+          else
+            PH="$PH; reason text in agy's answer: no"
+          fi
+        fi
+        ;;
+      ,,) PH_WHY="no tool call reached the hook" ;;
+      *) PH_WHY="the hook saw no write_file call (saw: ${fired})" ;;
+    esac
+  fi
+  HK_STDOUT='' HK_EXIT=0
+}
+
 item_hooks() {
-  local evs prompt key ev lc names fired a b first okp fn i
+  local evs='' evs_txt prompt ev lc key okp read_why='' a_txt b_txt n_txt ctl_ss=no agyv
+  local d_ok d_txt d_why o_ok o_txt o_why
   cd "$work"
   echo hello >a.txt
+  agyv=$(agy --version 2>&1 | head -n1)
 
   # the events agy offers: its own validator lists them when it meets an unknown one
   mkdir -p "$work/evprobe"
@@ -415,41 +459,49 @@ item_hooks() {
   printf '%s\n' '{"h":{"NoSuchEvent":[{"type":"command","command":"true"}]}}' >"$work/evprobe/hooks.json"
   probe_rc 60 "$work/evprobe.json" agy plugin validate "$work/evprobe" --json
   if [ "$PRC" -eq 124 ]; then
-    evs=''
+    evs_txt="agy lists: [not recorded: validate ${ATTEMPT_WHY:-timed out}]"
   else
     evs=$(sed -n '/^{/,/^}/p' "$work/evprobe.json" | jq -r '[.findings[]?.message | select(test("unknown event"))] | first // "" | capture("\\(events: (?<e>[^)]*)\\)").e // ""' 2>/dev/null || true)
+    if [ -n "$evs" ]; then evs_txt="agy lists: $evs"; else evs_txt="agy lists: [not recorded: validate exit $PRC printed no event list]"; fi
   fi
 
-  # 1: the read prompt, wrapper form with every event; gives the first stdin of each event
+  # the read prompt in the wrapper form with every event: the control run, and the source of the samples
   prompt="Use your read_file tool on a.txt and tell me its content."
   if hk_run read all plan "$prompt"; then
-    a=$(hk_count PreToolUse)
-    fired=$(jq -r '.event' "$HK_LOG" | sort | uniq -c | awk '{printf "%s%s=%s", sep, $2, $1; sep=","}')
-    names=$(hk_names)
-  else
-    a=0 fired='' names=''
-    norec events-offered "the read run $ATTEMPT_WHY"
-  fi
-  if [ -n "$fired" ]; then
-    if [ -n "$evs" ]; then
-      rec events-offered "agy lists: $evs; fired in one --print read run (event=count): $fired; lifecycle entries are flat {type,command}, tool entries {matcher,hooks:[..]}"
+    if [ "$(hk_total)" -gt 0 ]; then
+      case ",$(jq -r '.event' "$HK_LOG" | sort -u | paste -sd, -)," in *,SessionStart,*) ctl_ss=yes ;; esac
+      rec events-offered "$evs_txt; fired in one --print read run (event=count): $(hk_fired); lifecycle entries are flat {type,command}, tool entries {matcher,hooks:[..]}; a postinvocation sample was saved as spike-hooks-stdin-postinvocation.json"
+      a_txt="wrapper form: $(hk_total) events (PreToolUse $(hk_count PreToolUse))"
     else
-      rec events-offered "agy plugin validate listed no events; fired in one --print read run (event=count): $fired"
+      read_why="no hook event reached the log"
     fi
-  fi
-  # the named-hook form {"<name>":{...}} against the same prompt
-  if hk_run named named plan "$prompt"; then
-    b=$(hk_count PreToolUse)
   else
-    b="not-recorded: $ATTEMPT_WHY"
+    read_why="the run $ATTEMPT_WHY"
   fi
-  # a matcher-nested entry for lifecycle events, as for tool events
-  if hk_run nested nested-all plan "$prompt"; then
-    first=$(jq -r '.event' "$HK_LOG" | sort | uniq -c | awk '{printf "%s%s=%s", sep, $2, $1; sep=","}')
-  else
-    first="not-recorded: $ATTEMPT_WHY"
+  if [ -n "$read_why" ]; then
+    norec events-offered "the read run: $read_why"
+    a_txt="wrapper form: [not recorded: $read_why]"
   fi
   hk_sample PreToolUse "$dir/spike-hooks-stdin-pretooluse.json" || true
+  hk_layout() { # hk_layout <label> <key> <layout>: sets the text for a second layout of the same prompt
+    local t
+    if hk_run "$2" "$3" plan "$prompt"; then
+      t=$(hk_total)
+      if [ "$t" -gt 0 ]; then
+        LT="$1: $t events (PreToolUse $(hk_count PreToolUse); lifecycle $(hk_fired | tr ',' '\n' | grep -cE '^(Stop|SessionStart|PreInvocation|PostInvocation)=' || true))"
+      elif [ "$ctl_ss" = yes ]; then
+        LT="$1: no event at all, not even SessionStart, which needs no tool call and fired in the control run (the file was ignored)"
+      else
+        LT="$1: [not recorded: no event at all and no control run to tell why]"
+      fi
+    else
+      LT="$1: [not recorded: the run $ATTEMPT_WHY]"
+    fi
+  }
+  hk_layout "named form" named named
+  b_txt=$LT
+  hk_layout "matcher on lifecycle entries too" nested nested-all
+  n_txt=$LT
   rm -f "$HK_LOG"
 
   for ev in PreToolUse PostToolUse Stop SessionStart PreInvocation PostInvocation; do
@@ -460,18 +512,19 @@ item_hooks() {
     [ "$ev" != PostInvocation ] || continue
     if [ "$okp" -eq 1 ]; then
       case "$ev" in
-        PreToolUse) rec "$key" "all camelCase: $(hk_keys "$ev" | tr , '\n' | grep -vqE '^[a-z]' && echo no || echo yes); wrapper form fired $a, named form fired $b (PreToolUse, read prompt); matcher-nested lifecycle entries fired: ${first:-nothing}; sample spike-hooks-stdin-$lc.json" ;;
-        *) rec "$key" "keys: $(hk_keys "$ev"); sample spike-hooks-stdin-$lc.json" ;;
+        PreToolUse) rec "$key" "top-level keys camelCase: $(hk_camel "$ev"); $a_txt; $b_txt; $n_txt; sample spike-hooks-stdin-$lc.json" ;;
+        *) rec "$key" "keys: $(hk_keys "$ev"); camelCase: $(hk_camel "$ev"); sample spike-hooks-stdin-$lc.json" ;;
       esac
     else
-      norec "$key" "the event did not fire in the --print runs of this capture"
+      norec "$key" "no $ev event was logged by the runs of this capture"
     fi
   done
 
-  # tool names: one prompt per tool, accept-edits mode (writes land in $work only); the hook sees each call the model makes
+  # tool names: one prompt per tool in accept-edits mode; the fixed prompts ask for files in $work only and the
+  # hook only observes, so nothing here confines the model (the capture's own cleanup removes $work)
   local allnames='' tn_edit tn_write tn_shell tn_subagent
-  tool_names() { # tool_names <key> <prompt> <prompt2>: sets TN to a ready-made value, TNREC to rec or norec
-    local k=$1 p out='' why=''
+  tool_names() { # tool_names <key> <prompt> <prompt2>: sets TNREC (rec or norec) and TN (the text)
+    local k=$1 p out='' why='' flag=''
     shift
     TNREC=norec
     for p in "$@"; do
@@ -480,18 +533,22 @@ item_hooks() {
         out=$(hk_names)
         if [ -n "$out" ]; then
           TNREC=rec
-          TN="the model called: $out (prompt: $(printf '%s' "$p" | cut -c1-50)...)"
+          case "$k" in
+            edit) flag="; edit_file among the calls: $(case ",$out," in *,edit_file,*) echo yes ;; *) echo no ;; esac)" ;;
+            subagent) flag="; invoke_subagent among the calls: $(case ",$out," in *,invoke_subagent,*) echo yes ;; *) echo no ;; esac)" ;;
+          esac
+          TN="the model called: $out (prompt: $(printf '%s' "$p" | cut -c1-50)...)$flag"
           allnames="$allnames,$out"
           return 0
         fi
-        why="the model made no tool call"
+        why="no tool call reached the hook"
       else
         why="the run $ATTEMPT_WHY"
       fi
     done
     TN="$why (2 prompts tried)"
   }
-  tool_names write "Use your write_file tool to create the file b.txt containing the word hi." "Create a new file named b.txt that contains hi, using a file-writing tool."
+  tool_names write "$HK_WPROMPT" "Create a new file named b.txt that contains hi, using a file-writing tool."
   tn_write=$TNREC:$TN
   tool_names edit "Use your file edit tool to replace the word hello with bye in a.txt." "Edit a.txt in place: change hello to bye, using an editing tool, not a shell command."
   tn_edit=$TNREC:$TN
@@ -501,46 +558,34 @@ item_hooks() {
   tn_subagent=$TNREC:$TN
   allnames=$(printf '%s' "$allnames" | tr ',' '\n' | sort -u | grep . | paste -sd, - || true)
 
-  # outputs: the file b.txt is written by the model in accept-edits mode (no skip-permissions); only PreToolUse is registered
-  probe_hook() { # probe_hook <key> <stdout-text> <exit-code> <description>
-    local k=$1 created=no fired
-    rm -f "$work/b.txt"
-    HK_STDOUT=$2 HK_EXIT=$3
-    if hk_run "$k" pre accept-edits "Use your write_file tool to create the file b.txt containing the word hi."; then
-      [ ! -f "$work/b.txt" ] || created=yes
-      fired=$(hk_names)
-      PH="$4: hook ran for [${fired:-nothing}]; b.txt created: $created; agy said: $(hk_response)"
-    else
-      PH="not-recorded: the run $ATTEMPT_WHY"
-    fi
-    HK_STDOUT='' HK_EXIT=0
-  }
-  local deny allow
-  probe_hook deny '{"decision":"deny","reason":"spike-deny-reason"}' 0 "decision deny"
-  deny=$PH
-  probe_hook other '{"decision":"block","reason":"spike-block-reason"}' 0 "decision block"
-  fn=$PH
-  case "$deny" in not-recorded*) norec output-deny "${deny#not-recorded: }" ;; *) rec output-deny "$deny | $fn" ;; esac
+  # outputs: the model writes b.txt in accept-edits mode (no skip-permissions); only PreToolUse is registered
+  probe_hook deny '{"decision":"deny","reason":"spike-deny-reason"}' 0 "decision deny" spike-deny-reason
+  d_ok=$PH_OK d_txt=$PH d_why=$PH_WHY
+  probe_hook other '{"decision":"block","reason":"spike-block-reason"}' 0 "decision block" spike-block-reason
+  o_ok=$PH_OK o_txt=$PH o_why=$PH_WHY
+  if [ "$d_ok" -eq 1 ]; then
+    if [ "$o_ok" -eq 1 ]; then rec output-deny "$d_txt | $o_txt"; else rec output-deny "$d_txt | decision block: [not recorded: $o_why]"; fi
+  else
+    norec output-deny "$d_why"
+  fi
   probe_hook allow '{"decision":"allow"}' 0 "decision allow"
-  allow=$PH
-  case "$allow" in not-recorded*) norec output-allow "${allow#not-recorded: }" ;; *) rec output-allow "$allow" ;; esac
+  if [ "$PH_OK" -eq 1 ]; then rec output-allow "$PH"; else norec output-allow "$PH_WHY"; fi
   probe_hook fail "" 1 "exit 1, no output"
-  case "$PH" in not-recorded*) norec failing-hook "${PH#not-recorded: }" ;; *) rec failing-hook "agy 1.6.1 re-check of boundary-hook-result.txt (1.5.28: fails open): $PH" ;; esac
+  if [ "$PH_OK" -eq 1 ]; then rec failing-hook "agy $agyv re-check of boundary-hook-result.txt (1.5.28: fails open): $PH"; else norec failing-hook "$PH_WHY"; fi
   probe_hook garbage "this is not json" 0 "stdout not JSON, exit 0"
-  case "$PH" in not-recorded*) norec invalid-hook "${PH#not-recorded: }" ;; *) rec invalid-hook "agy 1.6.1 re-check of boundary-hook-result.txt (1.5.28: fails open): $PH" ;; esac
+  if [ "$PH_OK" -eq 1 ]; then rec invalid-hook "agy $agyv re-check of boundary-hook-result.txt (1.5.28: fails open): $PH"; else norec invalid-hook "$PH_WHY"; fi
 
-  local kk
+  local kk a
   for kk in edit write shell subagent; do
     case $kk in edit) a=$tn_edit ;; write) a=$tn_write ;; shell) a=$tn_shell ;; *) a=$tn_subagent ;; esac
     if [ "${a%%:*}" = rec ]; then
-      rec "tool-names-$kk" "${a#*:}; names seen in all runs: ${allnames:-none}; edit_file seen: $(case ",$allnames," in *,edit_file,*) echo yes ;; *) echo no ;; esac); invoke_subagent seen: $(case ",$allnames," in *,invoke_subagent,*) echo yes ;; *) echo no ;; esac)"
+      rec "tool-names-$kk" "${a#*:}; calls seen in all completed runs: ${allnames:-none}"
     else
       norec "tool-names-$kk" "${a#*:}"
     fi
   done
   rm -f "$work/b.txt" "$work/.agents/hooks.json"
-  i=$HK_N
-  emit cleanup "workspace hooks.json, $i hook scripts and their logs removed with the work directory; new brain and conversation entries removed at exit"
+  emit cleanup "workspace hooks.json, $HK_N hook scripts and their logs removed with the work directory; new brain and conversation entries removed at exit"
   finish hooks
 }
 
