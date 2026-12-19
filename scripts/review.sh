@@ -582,7 +582,11 @@ cleanup() {
         child=
     fi
     remove_run_state || true
-    [[ -z "$scratch" ]] || rm -rf -- "$scratch"
+    if [[ -n "$scratch" ]]; then
+        # a directory agy set to mode 000 is handed back with its mode: make it removable first
+        [[ -z "${boundary_profile:-}" ]] || chmod -R u+rwX -- "$scratch" 2> /dev/null || true
+        rm -rf -- "$scratch"
+    fi
     [[ -z "$brain_before" ]] || rm -f -- "$brain_before"
     [[ -z "$out_file" ]] || rm -f -- "$out_file"
     [[ -z "$err_file_global" ]] || rm -f -- "$err_file_global"

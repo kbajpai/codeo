@@ -109,7 +109,7 @@ _b_home_ok() {
 # rest.
 _b_teardown() {
     local user=$1 uid=$2 home=$3 checkout=$4 mode=$5 profile=$6 scratch=$7 file=$8
-    local entry cur_uid cur_home n=0 rc alive=0
+    local entry cur_uid cur_home n=0 rc alive=0 stats
     entry=$(getent passwd "$user" 2>/dev/null) || entry=''
     if [[ -n $entry ]]; then
         cur_uid=$(cut -d: -f3 <<<"$entry")
@@ -128,18 +128,24 @@ _b_teardown() {
         #    process it may), then pkill again while any match (it may fork while it dies), about 3 s at most
         sudo -n runuser -u "$user" -- kill -KILL -1 >/dev/null 2>&1 || true
         while sudo -n pkill -KILL -u "$uid" 2>/dev/null && ((n++ < 30)); do sleep 0.1; done
-        if pgrep -u "$uid" >/dev/null 2>&1; then
+        # a live process is one whose state is not Z: a zombie runs nothing and holds no file (and PID 1
+        # may never reap it), so it does not block the root steps. ps runs as root to see every process
+        # of the user whatever /proc is mounted with.
+        stats=$(sudo -n ps -u "$uid" -o stat= 2>/dev/null) || stats=''
+        if grep -qvE '^[[:space:]]*(Z.*)?$' <<<"$stats"; then
             alive=1
         else
             # 2. hand back what the user owns in the scratch directory. -execdir runs chown in the
             #    directory that holds each file, on its bare name, so no path string is resolved
             #    through a component the user could swap for a link. This comes before the sweep: a
             #    scratch directory under /tmp (mktemp's default) would otherwise lose agy's output to it.
+            #    A fixed PATH keeps find from refusing -execdir over an empty or relative PATH entry.
             if [[ $scratch == /* && -d $scratch ]]; then
-                sudo -n find "$scratch" -user "$uid" -execdir chown -h -- "$(id -u):$(id -g)" {} + 2>/dev/null || true
+                sudo -n env PATH=/usr/sbin:/usr/bin:/sbin:/bin find "$scratch" -user "$uid" -execdir chown -h -- "$(id -u):$(id -g)" {} + 2>/dev/null ||
+                    echo "codeo: agy boundary: could not hand back the scratch directory" >&2
             fi
-            # 3. sweep the world-writable directories by uid, so no file is left under a dead numeric owner
-            sudo -n find /tmp /var/tmp /dev/shm -xdev -user "$uid" -delete 2>/dev/null || true
+            # 3. sweep the three world-writable directories (/tmp, /var/tmp, /dev/shm) of files the uid owns
+            sudo -n env PATH=/usr/sbin:/usr/bin:/sbin:/bin find /tmp /var/tmp /dev/shm -xdev -user "$uid" -delete 2>/dev/null || true
         fi
     fi
     # 4. restore the checkout's mode (profile b closed its top directory); the invoking user owns it
@@ -276,7 +282,7 @@ _b_up_run() {
     # sudo
     sudo -n true 2>/dev/null || { _b_fail sudo "passwordless sudo is not available"; return 3; }
     # tools
-    for tool in useradd userdel runuser pkill flock find getent install timeout stat; do
+    for tool in useradd userdel runuser pkill ps flock find getent install timeout stat; do
         _b_have "$tool" || missing="$missing $tool"
     done
     [[ -z $missing ]] || { _b_fail tools "missing:$missing"; return 3; }

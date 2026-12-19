@@ -11,7 +11,9 @@
 #   deny.paths           (a file) path prefixes the fake touch refuses the user
 #   flag.useradd-slow    useradd takes two seconds
 #   flag.sudo-as-user    sudo works for the user      flag.ls-readable      ls succeeds for the user anywhere
-#   flag.survivor        pgrep and pkill still find a process of the user (it survives every kill)
+#   flag.survivor        ps and pkill still find a live process of the user (it survives every kill)
+#   flag.zombie          ps lists only zombie processes (stat Z) of the user
+#   flag.handback-fails  the hand-back find exits non-zero
 #
 # The fake runuser runs the command as the caller, but marks the environment with SHIM_AS_USER=<name>
 # (it also puts the shim directory back on the PATH `env -i` replaced), and the fake touch and ls then
@@ -51,6 +53,8 @@ if [[ -n ${SHIM_AS_USER:-} ]]; then
     exit 0
 fi
 flag sudo && exit 1
+# the library runs the root find calls under a fixed PATH: the shim keeps its own, so the call is still logged
+if [[ ${1:-} == env && ${2:-} == PATH=* ]]; then log "sudo-env $2"; shift 2; fi
 if [[ ${1:-} == true ]]; then log "sudo -n true"; exit 0; fi
 exec "$@"
 EOF
@@ -102,9 +106,10 @@ flag survivor && exit 0
 exit 1
 EOF
 
-    shim pgrep <<'EOF'
-log "pgrep $*"
-flag survivor && { echo 4242; exit 0; }
+    shim ps <<'EOF'
+log "ps $*"
+flag survivor && { echo "Ss"; exit 0; }
+flag zombie && { echo "Z"; exit 0; }
 exit 1
 EOF
 
@@ -129,6 +134,7 @@ EOF
 
     shim find <<'EOF'
 log "find $*"
+flag handback-fails && [[ " $* " == *" -execdir "* ]] && exit 1
 for a in "$@"; do
     # the sweep and the hand-back name a uid: no file here belongs to one, so they do nothing
     [[ $a == -user ]] && exit 0

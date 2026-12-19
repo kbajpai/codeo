@@ -175,6 +175,16 @@ setup_tools() {
     done
     PATH=$cdir/shim/bin:$cdir/realbin
 }
+setup_tools_ps() {
+    rm -f "$cdir/shim/bin/ps"
+    SHIMS_OMIT="ps" shims_install "$cdir/shim"
+    mkdir "$cdir/realbin"
+    local f
+    for f in /usr/bin/*; do
+        [[ ${f##*/} == ps ]] || ln -s "$f" "$cdir/realbin/${f##*/}"
+    done
+    PATH=$cdir/shim/bin:$cdir/realbin
+}
 setup_token() { rm "$HOME/.gemini/antigravity-cli/antigravity-oauth-token"; }
 setup_useradd() { touch "$cdir/shim/flag.useradd"; }
 setup_checkout_write() { chmod 0777 "$checkout"; }
@@ -191,6 +201,10 @@ case_fail_sudo() { fail_case sudo setup_sudo; }
 case_fail_tools() {
     fail_case tools setup_tools
     assert_match tools-detail 'missing: pkill' "$boundary_failure"
+}
+case_fail_tools_ps() {
+    fail_case tools setup_tools_ps
+    assert_match tools-detail 'missing: ps' "$boundary_failure"
 }
 case_fail_sign_in_token() { fail_case "sign-in token" setup_token; }
 case_fail_user_created() { fail_case "user created" setup_useradd; }
@@ -263,12 +277,13 @@ case_teardown_order() {
     local pk rk pg sweep hand ud
     pk=$(line_of '^pkill ')
     rk=$(line_of '^runuser -u codeo-agy-[0-9a-f]+ -- kill -KILL -1$')
-    pg=$(line_of '^pgrep -u '"$uid"'$')
+    pg=$(line_of '^ps -u '"$uid"' -o stat=$')
     sweep=$(line_of '^find /tmp /var/tmp /dev/shm -xdev -user '"$uid"' -delete')
     hand=$(line_of "^find $scr -user $uid -execdir chown -h -- ")
     ud=$(line_of '^userdel -r -f ')
     [[ $rk -gt 0 && $pk -gt $rk && $pg -gt $pk && $hand -gt $pg && $sweep -gt $hand && $ud -gt $sweep ]] ||
-        assert_eq "order" "kill-all < pkill < pgrep < hand-back < sweep < userdel" "$rk $pk $pg $hand $sweep $ud"
+        assert_eq "order" "kill-all < pkill < ps < hand-back < sweep < userdel" "$rk $pk $pg $hand $sweep $ud"
+    assert_eq safe-path-for-root-find "2" "$(grep -c '^sudo-env PATH=/usr/sbin:/usr/bin:/sbin:/bin$' "$log")"
     assert_eq no-link-following "" "$(grep -E '^find .*( -L | -H )' "$log" || true)"
     assert_eq last-call-is-userdel "$ud" "$(wc -l <"$log" | tr -d ' ')"
     assert_clean
@@ -294,6 +309,37 @@ case_survivor_blocks_root_steps() {
     rm "$cdir/shim/flag.survivor"
     boundary_down
     assert_match userdel-after '^userdel -r -f ' "$(tail -n1 "$log")"
+    assert_clean
+}
+
+case_zombie_does_not_block_teardown() {
+    new_case
+    boundary_up b "$checkout" "$scr" "$cdir/agy"
+    touch "$cdir/shim/flag.zombie"
+    local rc=0 err
+    _b_read_state "$boundary_state"
+    err=$(_b_teardown "$_b_user" "$_b_uid" "$_b_home" "$_b_checkout" "$_b_mode" "$_b_profile" "$_b_scratch" "$boundary_state" 2>&1 >/dev/null) || rc=$?
+    assert_eq rc 0 "$rc"
+    assert_eq stderr "" "$err"
+    assert_match hand-back '^find .* -user [0-9]+ -execdir chown' "$(grep -E '^find ' "$log" | grep -E ' -execdir ' || true)"
+    assert_match sweep '^find /tmp /var/tmp /dev/shm ' "$(grep -E '^find /tmp ' "$log" || true)"
+    assert_match userdel '^userdel -r -f ' "$(tail -n1 "$log")"
+    assert_eq mode-restored 755 "$(stat -c %a "$checkout")"
+    boundary_down
+    assert_clean
+}
+
+case_handback_failure_is_reported() {
+    new_case
+    boundary_up a "$checkout" "$scr" "$cdir/agy"
+    touch "$cdir/shim/flag.handback-fails"
+    local rc=0 err
+    _b_read_state "$boundary_state"
+    err=$(_b_teardown "$_b_user" "$_b_uid" "$_b_home" "$_b_checkout" "$_b_mode" "$_b_profile" "$_b_scratch" "$boundary_state" 2>&1 >/dev/null) || rc=$?
+    assert_eq rc 0 "$rc"
+    assert_match message 'codeo: agy boundary: could not hand back the scratch directory' "$err"
+    assert_match userdel-still-runs '^userdel -r -f ' "$(tail -n1 "$log")"
+    boundary_down
     assert_clean
 }
 
@@ -505,10 +551,10 @@ case_reap_removes_a_stale_tmp() {
     assert_eq tmp-gone "" "$(find "$state_dir" -mindepth 1)"
 }
 
-for c in fail_scratch_writable fail_uid_collision short_mode_round_trip token_unified_layout token_only_empty signal_during_boundary_up name_collision reap_removes_a_stale_tmp checks_order fail_sudo fail_tools fail_sign_in_token fail_user_created fail_checkout_write_refused \
+for c in fail_scratch_writable fail_uid_collision short_mode_round_trip token_unified_layout token_only_empty signal_during_boundary_up name_collision reap_removes_a_stale_tmp checks_order fail_sudo fail_tools fail_tools_ps fail_sign_in_token fail_user_created fail_checkout_write_refused \
     fail_home_write_refused fail_checkout_not_writable_by_others fail_sudo_as_the_second_user_refused \
     fail_checkout_read fail_checkout_read_profile_b platform world_writable_in_checkout profile_b_mode \
-    teardown_order survivor_blocks_root_steps down_idempotent_and_signals reap_stale hostile_names useradd_fails cli_session; do
+    teardown_order survivor_blocks_root_steps zombie_does_not_block_teardown handback_failure_is_reported down_idempotent_and_signals reap_stale hostile_names useradd_fails cli_session; do
     case_desc=$c
     (set -euo pipefail; "case_$c") || {
         echo "FAIL: $c — the case itself stopped with status $?"
