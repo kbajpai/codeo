@@ -129,8 +129,9 @@ case_checks_order() {
     assert_eq prefix-head "sudo -n runuser -u $boundary_user" "${boundary_prefix[*]:0:5}"
     local -a order=(
         '^uname -s' '^sudo -n true' '^useradd '
-        "^runuser -u .* touch -- $checkout/" "^runuser -u .* touch -- $HOME/"
-        "^find $checkout -xdev" '^sudo-as-user ' "^runuser -u .* ls -- $checkout"
+        "^find $checkout -xdev -uid " "^runuser -u .* touch -- $checkout/" "^runuser -u .* touch -- $HOME/"
+        "^find $checkout -xdev ! -type l" '^sudo-as-user ' "^runuser -u .* ls -- $checkout"
+        "^runuser -u .* touch -- $scr/"
     )
     local prev=0 n p
     for p in "${order[@]}"; do
@@ -151,10 +152,15 @@ case_checks_order() {
 fail_case() {
     local check=$1 setup=$2 profile=${3:-a} rc=0
     new_case
+    echo staged >"$scr/staged.txt"
+    chmod 0600 "$scr/staged.txt"
+    chmod 0700 "$scr"
     "$setup"
     boundary_up "$profile" "$checkout" "$scr" "$cdir/agy" || rc=$?
     assert_eq rc 3 "$rc"
     assert_eq check "$check — " "${boundary_failure:0:$((${#check} + 3))}"
+    # a run that falls back to copy-only leaves the scratch directory exactly as it was
+    assert_eq "scratch modes after $check" "700 600" "$(stat -c %a "$scr") $(stat -c %a "$scr/staged.txt")"
     assert_clean
 }
 
@@ -177,6 +183,8 @@ setup_world_writable() { echo x >"$checkout/stray"; chmod 0666 "$checkout/stray"
 setup_sudo_as_user() { touch "$cdir/shim/flag.sudo-as-user"; }
 setup_checkout_read() { chmod 0700 "$checkout"; }
 setup_checkout_read_b() { touch "$cdir/shim/flag.ls-readable"; }
+setup_scratch_denied() { echo "$scr" >"$cdir/shim/deny.paths"; }
+setup_uid_collision() { id -u >"$cdir/shim/next.uid"; }
 setup_platform() { touch "$cdir/shim/flag.platform"; }
 
 case_fail_sudo() { fail_case sudo setup_sudo; }
@@ -195,6 +203,22 @@ case_fail_checkout_read_profile_b() {
     fail_case "checkout read" setup_checkout_read_b b
     # the mode the run closed is back
     assert_eq mode-restored 755 "$(stat -c %a "$checkout")"
+}
+case_fail_scratch_writable() {
+    fail_case "scratch writable" setup_scratch_denied
+    assert_match names-path "$scr" "$boundary_failure"
+}
+case_fail_uid_collision() {
+    fail_case "checkout write refused" setup_uid_collision
+    assert_match names-path "$checkout" "$boundary_failure"
+}
+case_short_mode_round_trip() {
+    new_case
+    mkdir "$cdir/d"
+    chmod 0700 "$cdir/d"
+    _b_teardown codeo-agy-00000000 '' '' "$cdir/d" 70 b '' ''
+    assert_eq short-mode 70 "$(stat -c %a "$cdir/d")"
+    chmod 0700 "$cdir/d"
 }
 case_platform() { fail_case platform setup_platform; }
 
@@ -456,7 +480,7 @@ case_reap_removes_a_stale_tmp() {
     assert_eq tmp-gone "" "$(find "$state_dir" -mindepth 1)"
 }
 
-for c in token_unified_layout token_only_empty signal_during_boundary_up name_collision reap_removes_a_stale_tmp checks_order fail_sudo fail_tools fail_sign_in_token fail_user_created fail_checkout_write_refused \
+for c in fail_scratch_writable fail_uid_collision short_mode_round_trip token_unified_layout token_only_empty signal_during_boundary_up name_collision reap_removes_a_stale_tmp checks_order fail_sudo fail_tools fail_sign_in_token fail_user_created fail_checkout_write_refused \
     fail_home_write_refused fail_checkout_not_writable_by_others fail_sudo_as_the_second_user_refused \
     fail_checkout_read fail_checkout_read_profile_b platform world_writable_in_checkout profile_b_mode \
     teardown_order down_idempotent_and_signals reap_stale hostile_names useradd_fails cli_session; do

@@ -31,7 +31,7 @@
 #
 # Check names, in order: platform, sudo, tools, sign-in token, profile b already active (b only),
 # user created, checkout write refused, home write refused, checkout not writable by others,
-# sudo as the second user refused, checkout read.
+# sudo as the second user refused, checkout read, scratch writable.
 #
 # Teardown order: kill the user's processes, hand back what the user owns in the scratch directory,
 # sweep /tmp /var/tmp /dev/shm by uid (after the hand-back: scratch may live under /tmp), restore the checkout mode, userdel -r -f, remove the home, remove
@@ -135,7 +135,7 @@ _b_teardown() {
         sudo -n find /tmp /var/tmp /dev/shm -xdev -user "$uid" -delete 2>/dev/null || true
     fi
     # 4. restore the checkout's mode (profile b closed its top directory); the invoking user owns it
-    if [[ $profile == b && $checkout == /* && -d $checkout && $mode =~ ^[0-7]{3,4}$ ]]; then
+    if [[ $profile == b && $checkout == /* && -d $checkout && $mode =~ ^[0-7]{1,4}$ ]]; then
         chmod "$mode" -- "$checkout" 2>/dev/null || true
     fi
     # 5. the user, then its home, then the state
@@ -345,13 +345,27 @@ _b_up_run() {
         _b_fail tools "cannot copy agy into $home/.bin"
         return 3
     fi
-    chmod -R a+rX -- "$scratch" || { _b_fail "user created" "cannot open $scratch for reading"; return 3; }
-    sudo -n chown -- "$user" "$scratch" || { _b_fail "user created" "cannot hand $scratch to $user"; return 3; }
     boundary_prefix_for "$user" "$home"
     boundary_agy=$home/.bin/agy
     # a control: a probe that "fails" because the user cannot run anything proves nothing
     _b_as_user true 2>/dev/null || { _b_fail "user created" "a command cannot run as $user"; return 3; }
 
+    # the new user's numeric uid may already own files here (a bind mount, a stale uid): that would
+    # make them its own, so a write probe alone cannot be trusted
+    rc=0
+    ww=$(timeout 20 find "$checkout" -xdev -uid "$uid" -print -quit 2>/dev/null) || rc=$?
+    if [[ $rc -eq 124 ]]; then
+        _b_fail "checkout write refused" "the ownership scan of $checkout timed out"
+        return 3
+    fi
+    if [[ -n $ww ]]; then
+        _b_fail "checkout write refused" "$ww is owned by uid $uid, the second user's"
+        return 3
+    fi
+    if [[ -d ${HOME:-} && -n $(find "$HOME" -maxdepth 0 -uid "$uid" -print 2>/dev/null) ]]; then
+        _b_fail "checkout write refused" "$HOME is owned by uid $uid, the second user's"
+        return 3
+    fi
     _b_probe_write "$checkout" "checkout write refused" "the checkout" || return 3
     other=${HOME:-}
     [[ -d $other ]] || { _b_fail "home write refused" "the invoking user's home is not a directory"; return 3; }
@@ -382,16 +396,46 @@ _b_up_run() {
     else
         [[ $profile == b ]] || { _b_fail "checkout read" "the second user cannot read $checkout"; return 3; }
     fi
+
+    # The scratch directory is opened and handed over last, after every check that can fail for the
+    # checkout, so a run that falls back to copy-only has changed nothing there (the modes are recorded
+    # and restored if the last check fails).
+    _b_scratch_modes=()
+    while IFS= read -r -d '' ww; do
+        _b_scratch_modes+=("$ww")
+    done < <(find "$scratch" ! -type l -printf '%m %p\0' 2>/dev/null)
+    chmod -R a+rX -- "$scratch" || { _b_fail "scratch writable" "cannot open $scratch for reading"; return 3; }
+    sudo -n chown -- "$user" "$scratch" || { _b_fail "scratch writable" "cannot hand $scratch to $user"; return 3; }
+    other=$scratch/.codeo-boundary-probe-$$-$RANDOM
+    if _b_as_user touch -- "$other" 2>/dev/null && _b_as_user ls -a -- "$scratch" 2>/dev/null | grep -qF -- "${other##*/}"; then
+        _b_as_user rm -f -- "$other" 2>/dev/null || true
+    else
+        sudo -n rm -f -- "$other" 2>/dev/null || true
+        _b_fail "scratch writable" "the second user cannot create and list a file in $scratch (every parent directory of it must be searchable by that user)"
+        return 3
+    fi
     return 0
+}
+
+# _b_scratch_restore: put back the modes recorded before the scratch directory was opened.
+_b_scratch_restore() {
+    local i ent
+    for ((i = ${#_b_scratch_modes[@]} - 1; i >= 0; i--)); do
+        ent=${_b_scratch_modes[i]}
+        chmod "${ent%% *}" -- "${ent#* }" 2>/dev/null || true
+    done
+    _b_scratch_modes=()
 }
 
 boundary_up() {
     local rc=0
+    _b_scratch_modes=()
     boundary_failure= boundary_state= boundary_user= boundary_agy=
     boundary_prefix=()
     _b_up_run "${1:-}" "${2:-}" "${3:-}" "${4:-agy}" || rc=$?
     if [[ $rc -ne 0 ]]; then
         boundary_down
+        _b_scratch_restore
     fi
     return "$rc"
 }

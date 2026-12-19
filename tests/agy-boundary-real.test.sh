@@ -152,6 +152,26 @@ case_token_copied_then_gone() {
     done
 }
 
+case_scratch_under_a_private_parent() {
+    local p out rc
+    mkdir -p "$root/priv/scr"
+    chmod 0700 "$root/priv"
+    echo staged >"$root/priv/scr/in.txt"
+    chmod 0700 "$root/priv/scr"
+    chmod 0600 "$root/priv/scr/in.txt"
+    for p in a b; do
+        rc=0
+        out=$("$cli" session "$p" --checkout "$root/checkout" --scratch "$root/priv/scr" --agy "$root/agy" -- true 2>&1) || rc=$?
+        assert_eq "$p status" 3 "$rc"
+        [[ $out == *"agy boundary not set up: scratch writable — "* ]] || fail "$p: [$out]"
+        assert_eq "$p scratch modes untouched" "700 600" "$(stat -c %a "$root/priv/scr") $(stat -c %a "$root/priv/scr/in.txt")"
+        assert_eq "$p checkout mode" 755 "$(stat -c %a "$root/checkout")"
+        assert_eq "$p no user" 0 "$(getent passwd | grep -c '^codeo-agy-' || true)"
+        assert_eq "$p no state" 0 "$(find "$state_dir" -type f | wc -l | tr -d ' ')"
+    done
+    rm -rf "$root/priv"
+}
+
 case_secret_unreadable() {
     local p
     for p in a b; do
@@ -326,7 +346,7 @@ case_handback_does_not_follow_symlinks() {
 
 export CHECKOUT=$root/checkout SCRATCH=$root/scratch OUTSIDE=$root/outside SIBLING=$root/sibling SECRET=$root/secret.txt OUT=$root/out
 
-for c in cannot_write token_copied_then_gone secret_unreadable scratch_readable_by_invoking_user profile_a_reads_b_does_not tmp_writable_then_swept \
+for c in cannot_write scratch_under_a_private_parent token_copied_then_gone secret_unreadable scratch_readable_by_invoking_user profile_a_reads_b_does_not tmp_writable_then_swept \
     no_sudo_for_the_user nothing_left_success nothing_left_failure nothing_left_interrupt sigkill_then_reap \
     handback_does_not_follow_symlinks; do
     case_desc=$c

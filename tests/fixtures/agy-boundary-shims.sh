@@ -7,6 +7,8 @@
 # flag.<name> files, each of which makes one shim misbehave:
 #   flag.platform        uname prints Darwin          flag.sudo             sudo -n <anything> fails
 #   flag.useradd         useradd fails                flag.userdel          userdel fails (the user stays)
+#   next.uid             (a file) the uid the next useradd gives
+#   deny.paths           (a file) path prefixes the fake touch refuses the user
 #   flag.useradd-slow    useradd takes two seconds
 #   flag.sudo-as-user    sudo works for the user      flag.ls-readable      ls succeeds for the user anywhere
 #
@@ -70,6 +72,7 @@ done
 name=${args[${#args[@]} - 1]}
 grep -q "^$name:" "$root/passwd" && { echo "useradd: user '$name' already exists" >&2; exit 9; }
 uid=$((2000 + $(wc -l <"$root/passwd")))
+[[ -s $root/next.uid ]] && uid=$(<"$root/next.uid")
 mkdir -p "$root/home/$name"
 echo "$name:x:$uid:$uid:$comment:$root/home/$name:/bin/bash" >>"$root/passwd"
 EOF
@@ -153,11 +156,13 @@ EOF
 
     shim touch <<'EOF'
 if [[ -z ${SHIM_AS_USER:-} ]]; then real touch "$@"; exit $?; fi
+deny() { [[ -s $root/deny.paths ]] && while IFS= read -r p; do [[ $1 == "$p"/* ]] && return 0; done <"$root/deny.paths"; return 1; }
 args=()
 for a in "$@"; do [[ $a == -- ]] || args+=("$a"); done
 for f in "${args[@]}"; do
     d=$(dirname -- "$f")
     ok=0
+    if deny "$f"; then echo "touch: cannot touch '$f': Permission denied" >&2; exit 1; fi
     [[ $(( 0$(stat -c %a -- "$d" 2>/dev/null || echo 0) & 2 )) -ne 0 ]] && ok=1
     [[ $d == "$root/home/$SHIM_AS_USER" || $d == "$root/home/$SHIM_AS_USER"/* ]] && ok=1
     while IFS= read -r o; do
