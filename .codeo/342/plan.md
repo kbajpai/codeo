@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 of the plan is written (send-back from `qc.md` round 3): Q3 and Q4 are answered and nothing is open. The plan file `docs/plans/2026-12-19-agy-throwaway-second-user-342.md` carries Tasks 7-10 and is modified and unstaged, awaiting the engineer's commit. Next: commit it, then `/codeo:implement`.
+Plan round 3 has started (send-back from `qc.md` round 5, F1: the boundary opens and hands over whatever directory the caller names as scratch). Q5 and Q6 are open; nothing is drafted past them. Rounds 1 and 2 of the plan stand as built.
 
 ## Questions
 
@@ -63,6 +63,28 @@ Sweep by uid, everywhere, with the set-up check right after `useradd` proving th
 **Answer:**
 
 Yes, record the canary once more, with the `/run/lock` and `/dev/mqueue` probes, after the code change is reviewed. (The engineer's answer, 2026-12-19.)
+
+### Q5 — What does the second user get as its scratch directory?
+
+**Why it matters:** `qc.md` round 5 F1. Today the set-up takes the directory the caller names, runs `chmod -R a+rX` on it and gives its top to the second user. A list of refused paths (the home, the checkout, their ancestors) cannot close this: a directory that holds the state directory lets the second user forge the state file teardown reads, and a directory with data in it (`~/.ssh`) is made world-readable and never restored. `review.sh` is not exposed by default (it passes its own `mktemp -d`); `scripts/agy-boundary.sh session --scratch <dir>` and a `TMPDIR` under the state directory are. The answer decides what "the scratch directory" means in the library, the command, `review.sh`, the canary, the tests and the docs.
+**Options:**
+- *A — an empty directory, filled by the set-up* (recommended): the scratch directory must be empty, owned by the invoking user and outside the checkout; anything else is a usage error. The caller names a separate stage directory (optional), and the set-up copies its contents in (no link followed), then gives the copies and the top to the second user. Nothing that existed before is opened or given away, the originals keep their modes, and an empty directory cannot hold the state directory, the home or the checkout. Everything in it belongs to the second user, so a renamed scratch directory is deleted whole by the sweep and leaves nothing behind (its output is lost, which harms only that run). Cost: one more copy of the staged input per run (for `repoContext`, the exported tree), and `review.sh` makes a second temporary directory for a boundary run. Teardown also takes its values from memory in the process that set the boundary up; the state file is read by path only when a later process reaps.
+- *B — a fresh subdirectory inside the caller's directory*: the top stays the invoking user's; the second user owns only a subdirectory the set-up creates. The input cannot be renamed or unlinked by agy. But the top and every file agy must read still need their modes opened (the same exposure, without the ownership), agy's working directory and "the scratch directory" of criterion 2 become the subdirectory, and `review.sh`, the canary and the prompts change with it.
+- *C — a work directory in the throwaway user's home*: input copied in, output copied back to the caller afterwards. The most isolated, and the largest change: two copies per run, a new copy-back step that moves files the second user wrote into the caller's directory as root, and criterion 2 is met only after teardown.
+- *D — keep today's contract, restore the modes at every ending and refuse more paths*: the smallest change, and the one QC ruled out: the list of directories that matter has no end.
+
+**Answer:**
+
+
+### Q6 — Should the canary be recorded again after this change?
+
+**Why it matters:** the canary sends short prompts to Google through the signed-in agy, so it runs only on your yes. The change in Q5 moves how the scratch directory is prepared, not what the second user is refused: the denials the recording shows (checkout, home, outside, secret, `sudo`) come from the same mechanism, and the real-user tests exercise the new set-up without agy. The canary script itself needs a small edit under option A (its scratch directory starts empty already; under B or C its probe paths move).
+**Options:**
+- *No new recording* (recommended under A): the result file stays as recorded on 2026-12-19; the real-user tests prove the changed set-up.
+- *Record once more, after the code change is reviewed*: one run, as in Q4, if you want the recording to match the final code exactly; needed under B or C, where the scratch probes' paths change.
+
+**Answer:**
+
 
 ## Notes
 
@@ -134,3 +156,4 @@ sequenced:  beside #362 — docs/review-engine.md, tests/fixtures/agy/README.md 
 - 2026-12-19 — planned: docs/plans/2026-12-19-agy-throwaway-second-user-342.md · cost: codeo 1.4.0 · 56m · fable-5-2 137k in + 1.2M cached / 13k out · sonnet-5-5 181k in + 1.8M cached / 34k out · time: model 6m20s · tools 0m16s · network 0m08s · engineer 49m03s · idle 0m00s · wall 55m47s · on linux-x86_64
 - 2026-12-19 — Q3-Q4 raised (send-back from qc.md round 3) · cost: codeo 1.4.0 · 1m · fable-5-2 223k in + 740k cached / 5k out · time: model 0m51s · tools 0m04s · network 0m01s · engineer 0m00s · idle 0m00s · wall 0m56s · on linux-x86_64
 - 2026-12-19 — planned round 2: docs/plans/2026-12-19-agy-throwaway-second-user-342.md (Tasks 7-10, send-back from qc.md round 3) · cost: codeo 1.4.0 · 9m · fable-5-2 225k in + 983k cached / 5k out · sonnet-5-5 261k in + 2.4M cached / 27k out · time: model 4m09s · tools 0m10s · network 0m14s · engineer 4m12s · idle 0m00s · wall 8m45s · on linux-x86_64
+- 2026-12-19 — Q5-Q6 raised (send-back from qc.md round 5) · cost: codeo 1.4.0 · 2m · fable-5-2 333k in + 1.1M cached / 11k out · time: model 2m14s · tools 0m05s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m19s · on linux-x86_64
