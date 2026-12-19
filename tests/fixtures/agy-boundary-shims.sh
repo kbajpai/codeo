@@ -11,6 +11,7 @@
 #   deny.paths           (a file) path prefixes the fake touch refuses the user
 #   flag.useradd-slow    useradd takes two seconds
 #   flag.sudo-as-user    sudo works for the user      flag.ls-readable      ls succeeds for the user anywhere
+#   flag.survivor        pgrep and pkill still find a process of the user (it survives every kill)
 #
 # The fake runuser runs the command as the caller, but marks the environment with SHIM_AS_USER=<name>
 # (it also puts the shim directory back on the PATH `env -i` replaced), and the fake touch and ls then
@@ -97,6 +98,13 @@ EOF
 
     shim pkill <<'EOF'
 log "pkill $*"
+flag survivor && exit 0
+exit 1
+EOF
+
+    shim pgrep <<'EOF'
+log "pgrep $*"
+flag survivor && { echo 4242; exit 0; }
 exit 1
 EOF
 
@@ -134,6 +142,8 @@ log "runuser $*"
 user=$2
 shift 2
 [[ ${1:-} == -- ]] && shift
+# the in-kernel kill must never run for real: it would signal the caller's own processes
+[[ ${1:-} == kill ]] && exit 0
 if [[ ${1:-} == env && ${2:-} == -i ]]; then
     shift 2
     vars=()

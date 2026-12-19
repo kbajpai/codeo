@@ -260,15 +260,40 @@ case_teardown_order() {
     local uid
     uid=$(sed -n 's/^uid=//p' "$boundary_state")
     boundary_down
-    local pk sweep hand ud
+    local pk rk pg sweep hand ud
     pk=$(line_of '^pkill ')
+    rk=$(line_of '^runuser -u codeo-agy-[0-9a-f]+ -- kill -KILL -1$')
+    pg=$(line_of '^pgrep -u '"$uid"'$')
     sweep=$(line_of '^find /tmp /var/tmp /dev/shm -xdev -user '"$uid"' -delete')
-    hand=$(line_of "^find $scr -user $uid -exec chown -h ")
+    hand=$(line_of "^find $scr -user $uid -execdir chown -h -- ")
     ud=$(line_of '^userdel -r -f ')
-    [[ $pk -gt 0 && $hand -gt $pk && $sweep -gt $hand && $ud -gt $sweep ]] ||
-        assert_eq "order" "pkill < hand-back < sweep < userdel" "$pk $hand $sweep $ud"
+    [[ $rk -gt 0 && $pk -gt $rk && $pg -gt $pk && $hand -gt $pg && $sweep -gt $hand && $ud -gt $sweep ]] ||
+        assert_eq "order" "kill-all < pkill < pgrep < hand-back < sweep < userdel" "$rk $pk $pg $hand $sweep $ud"
     assert_eq no-link-following "" "$(grep -E '^find .*( -L | -H )' "$log" || true)"
     assert_eq last-call-is-userdel "$ud" "$(wc -l <"$log" | tr -d ' ')"
+    assert_clean
+}
+
+case_survivor_blocks_root_steps() {
+    new_case
+    boundary_up b "$checkout" "$scr" "$cdir/agy"
+    assert_eq mode-while-up 750 "$(stat -c %a "$checkout")"
+    touch "$cdir/shim/flag.survivor"
+    local rc=0 err
+    _b_read_state "$boundary_state"
+    err=$(_b_teardown "$_b_user" "$_b_uid" "$_b_home" "$_b_checkout" "$_b_mode" "$_b_profile" "$_b_scratch" "$boundary_state" 2>&1 >/dev/null) || rc=$?
+    assert_eq rc-nonzero 1 "$rc"
+    assert_match stderr "codeo: agy boundary: processes of codeo-agy-[0-9a-f]+ survive the kill; the next run retries" "$err"
+    assert_eq no-hand-back "" "$(grep -E '^find ' "$log" | grep -E ' -user ' || true)"
+    assert_eq no-userdel "" "$(grep -E '^userdel ' "$log" || true)"
+    assert_eq no-rm "" "$(grep -E '^rm ' "$log" || true)"
+    assert_eq state-kept 1 "$(find "$state_dir" -mindepth 1 | wc -l | tr -d ' ')"
+    assert_eq user-kept 1 "$(wc -l <"$cdir/shim/passwd" | tr -d ' ')"
+    assert_eq mode-restored 755 "$(stat -c %a "$checkout")"
+    # the survivor goes away: the next teardown finishes the job
+    rm "$cdir/shim/flag.survivor"
+    boundary_down
+    assert_match userdel-after '^userdel -r -f ' "$(tail -n1 "$log")"
     assert_clean
 }
 
@@ -409,7 +434,7 @@ case_cli_session() {
     out=$(bash "$cli" session b --checkout "$checkout" --scratch "$scr" --agy "$cdir/agy" -- \
         sh -c 'bash "$1" exec "$2" -- id -un' _ "$cli") || true
     assert_match exec-user '^codeo-agy-[0-9a-f]{8}$' "$out"
-    assert_match exec-through-prefix '^runuser -u codeo-agy-[0-9a-f]{8} -- env -i HOME=.* id -un$' "$(grep '^runuser ' "$log" | tail -n1)"
+    assert_match exec-through-prefix '^runuser -u codeo-agy-[0-9a-f]{8} -- env -i HOME=.* id -un$' "$(grep '^runuser .* env -i ' "$log" | tail -n1)"
     assert_eq mode-restored 755 "$(stat -c %a "$checkout")"
 
     out=$(bash "$cli" -h)
@@ -483,7 +508,7 @@ case_reap_removes_a_stale_tmp() {
 for c in fail_scratch_writable fail_uid_collision short_mode_round_trip token_unified_layout token_only_empty signal_during_boundary_up name_collision reap_removes_a_stale_tmp checks_order fail_sudo fail_tools fail_sign_in_token fail_user_created fail_checkout_write_refused \
     fail_home_write_refused fail_checkout_not_writable_by_others fail_sudo_as_the_second_user_refused \
     fail_checkout_read fail_checkout_read_profile_b platform world_writable_in_checkout profile_b_mode \
-    teardown_order down_idempotent_and_signals reap_stale hostile_names useradd_fails cli_session; do
+    teardown_order survivor_blocks_root_steps down_idempotent_and_signals reap_stale hostile_names useradd_fails cli_session; do
     case_desc=$c
     (set -euo pipefail; "case_$c") || {
         echo "FAIL: $c — the case itself stopped with status $?"

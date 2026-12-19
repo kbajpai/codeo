@@ -163,8 +163,8 @@ case_run_as_user() {
     assert_has stderr "review: agy boundary: profile a, as codeo-agy-" "$err"
     user=$(grep -o 'as codeo-agy-[0-9a-f]*' <<< "$err" | head -1)
     user=${user#as }
-    assert_has runuser-line "runuser -u $user -- env -i" "$(grep '^runuser' "$calls" | tail -1)"
-    assert_has copied-agy "/home/$user/.bin/agy" "$(grep '^runuser' "$calls" | tail -1)"
+    assert_has runuser-line "runuser -u $user -- env -i" "$(grep '^runuser .* env -i ' "$calls" | tail -1)"
+    assert_has copied-agy "/home/$user/.bin/agy" "$(grep '^runuser .* env -i ' "$calls" | tail -1)"
     assert_has as-user "as=$user" "$(cat "$agy_log")"
     assert_has fd9-closed "fd9=closed" "$(cat "$agy_log")"
     [[ $(cat "$agy_log") != *fd9=open* ]] || assert_eq fd9 closed open

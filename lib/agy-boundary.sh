@@ -33,7 +33,8 @@
 # user created, checkout write refused, home write refused, checkout not writable by others,
 # sudo as the second user refused, checkout read, scratch writable.
 #
-# Teardown order: kill the user's processes, hand back what the user owns in the scratch directory,
+# Teardown order: kill the user's processes (and stop there, keeping the user and the state, if any
+# survive), hand back what the user owns in the scratch directory,
 # sweep /tmp /var/tmp /dev/shm by uid (after the hand-back: scratch may live under /tmp), restore the checkout mode, userdel -r -f, remove the home, remove
 # the state file last, so a crash in the middle leaves the state for the next reap. Concurrent runs on
 # one checkout are not supported.
@@ -108,7 +109,7 @@ _b_home_ok() {
 # rest.
 _b_teardown() {
     local user=$1 uid=$2 home=$3 checkout=$4 mode=$5 profile=$6 scratch=$7 file=$8
-    local entry cur_uid cur_home n=0 rc
+    local entry cur_uid cur_home n=0 rc alive=0
     entry=$(getent passwd "$user" 2>/dev/null) || entry=''
     if [[ -n $entry ]]; then
         cur_uid=$(cut -d: -f3 <<<"$entry")
@@ -123,20 +124,32 @@ _b_teardown() {
             echo "codeo: agy boundary: $user has an unusable uid; leaving it alone" >&2
             return 1
         fi
-        # 1. kill every process the user owns (it may fork while it dies, so repeat while any match)
+        # 1. kill every process the user owns: one pass in the kernel (as the user, kill -1 signals every
+        #    process it may), then pkill again while any match (it may fork while it dies), about 3 s at most
+        sudo -n runuser -u "$user" -- kill -KILL -1 >/dev/null 2>&1 || true
         while sudo -n pkill -KILL -u "$uid" 2>/dev/null && ((n++ < 30)); do sleep 0.1; done
-        # 2. hand back what the user owns in the scratch directory; find never follows a link and
-        #    chown -h acts on the link itself. This comes before the sweep: a scratch directory under
-        #    /tmp (mktemp's default) would otherwise lose agy's output to it.
-        if [[ $scratch == /* && -d $scratch ]]; then
-            sudo -n find "$scratch" -user "$uid" -exec chown -h "$(id -u):$(id -g)" {} + 2>/dev/null || true
+        if pgrep -u "$uid" >/dev/null 2>&1; then
+            alive=1
+        else
+            # 2. hand back what the user owns in the scratch directory. -execdir runs chown in the
+            #    directory that holds each file, on its bare name, so no path string is resolved
+            #    through a component the user could swap for a link. This comes before the sweep: a
+            #    scratch directory under /tmp (mktemp's default) would otherwise lose agy's output to it.
+            if [[ $scratch == /* && -d $scratch ]]; then
+                sudo -n find "$scratch" -user "$uid" -execdir chown -h -- "$(id -u):$(id -g)" {} + 2>/dev/null || true
+            fi
+            # 3. sweep the world-writable directories by uid, so no file is left under a dead numeric owner
+            sudo -n find /tmp /var/tmp /dev/shm -xdev -user "$uid" -delete 2>/dev/null || true
         fi
-        # 3. sweep the world-writable directories by uid, so no file is left under a dead numeric owner
-        sudo -n find /tmp /var/tmp /dev/shm -xdev -user "$uid" -delete 2>/dev/null || true
     fi
     # 4. restore the checkout's mode (profile b closed its top directory); the invoking user owns it
     if [[ $profile == b && $checkout == /* && -d $checkout && $mode =~ ^[0-7]{1,4}$ ]]; then
         chmod "$mode" -- "$checkout" 2>/dev/null || true
+    fi
+    # a process of the user is still running: every remaining step would touch what it owns
+    if [[ $alive -eq 1 ]]; then
+        echo "codeo: agy boundary: processes of $user survive the kill; the next run retries" >&2
+        return 1
     fi
     # 5. the user, then its home, then the state
     if [[ -n $entry ]]; then
