@@ -49,6 +49,8 @@ Proceed and coordinate.
 
 **Answer:**
 
+Proceed and coordinate. (The engineer's answer, 2026-12-19.)
+
 ## Notes
 
 - 2026-12-19 — `overlap.sh --outside 342` printed `tests/review-pr.test.sh` and `tests/review.test.sh`: two files outside the footprint (to be classified in the round).
