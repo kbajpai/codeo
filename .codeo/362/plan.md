@@ -18,6 +18,7 @@ Exploration is done; nothing is drafted. This container has a signed-in `agy` 1.
 **Options:** one `/codeo:implement` run, two attempts per probe, then `not recorded` (my recommendation) · the same, with a different attempt count or a wall-clock limit you name · no box: every item is recorded or the workflow stops and asks.
 
 **Answer:**
+Yes: one /codeo:implement run, in the issue's priority order, with two attempts per probe before recording not recorded — <reason> and moving on.
 
 ### Q2 — What may the plugin and skill probes install: only a throwaway probe plugin, or also the real `superpowers`?
 
@@ -25,6 +26,7 @@ Exploration is done; nothing is drafted. This container has a signed-in `agy` 1.
 **Options:** probe plugin for items 1 to 3, and the real `superpowers` for item 4 under the isolated `HOME` (my recommendation) · probe plugin only; `superpowers` by `validate`/`import` output, loading `not recorded` · also install codeo itself from this checkout (I advise against it: that sends repository content).
 
 **Answer:**
+Probe plugin for items 1–3, and the real public superpowers for item 4 under the isolated HOME. Do not install codeo from this checkout.
 
 ### Q3 — When `agy` under a temporary `HOME` cannot sign in with a copied token, what happens to the global-install probes?
 
@@ -32,6 +34,7 @@ Exploration is done; nothing is drafted. This container has a signed-in `agy` 1.
 **Options:** mark them `not recorded` and run workspace-level probes only (my recommendation; it keeps the criterion) · back up and restore the real `~/.gemini/config/` in this container (a container whose `~/.gemini` is not on a volume) · do not copy the token at all; workspace-level probes only from the start.
 
 **Answer:**
+Mark model-backed global-install probes as not recorded — HOME isolation does not carry the sign-in and run workspace-level probes only (preserving the isolation criterion). If offline CLI commands (agy plugin validate/import/install) still work under the temporary HOME without sign-in, record their output there too.
 
 ### Q4 — Item 5's engineer-wait shape: will you do one short interactive `agy` capture, or is it marked not recordable?
 
@@ -39,6 +42,7 @@ Exploration is done; nothing is drafted. This container has a signed-in `agy` 1.
 **Options:** yes, one interactive capture in the container; App not recorded (my recommendation) · no interactive capture; both marked not recordable · interactive capture and an App capture on your host (the plan then asks which shell you use there).
 
 **Answer:**
+Yes, one short interactive capture in the container; leave the Antigravity App as not recorded — no App in the issue container. (Swap to "No interactive capture; mark both not recordable" if you prefer an unattended implement run.)
 
 ### Q5 — One capture script with a sub-command per item, and a test file of its own?
 
@@ -46,6 +50,9 @@ Exploration is done; nothing is drafted. This container has a signed-in `agy` 1.
 **Options:** one script with sub-commands and a new test file (my recommendation) · one script, tests added to `tests/agy-fixtures.test.sh` · one script per item.
 
 **Answer:**
+Yes: one capture script (tests/fixtures/agy/spike-capture.sh <item|all>) and a separate tests/agy-spike-fixtures.test.sh to avoid colliding with #342.
+
+Note on the SQLite/Python call in Notes: per CONTRIBUTING.md ("Committed code stays plain bash"), prefer sqlite3 when present, use python3 only as an optional fallback in spike-capture.sh (recording not-recorded if neither is available), and keep tests/agy-spike-fixtures.test.sh strictly plain bash with no Python dependency.
 
 ### Q6 — Does `docs/review-engine.md` change in this pull request?
 
@@ -53,12 +60,22 @@ Exploration is done; nothing is drafted. This container has a signed-in `agy` 1.
 **Options:** one pointer sentence in Deferred work (my recommendation) · no change to `docs/review-engine.md` · rewrite the Deferred work bullet from the findings (I advise against it: the recommendations are for the on-hold issues to act on).
 
 **Answer:**
+Add one pointer sentence in docs/review-engine.md (Deferred work) linking the new findings document, plus the rows and capture section in tests/fixtures/agy/README.md. No changelog.d fragment is needed for a spike (or add one only if the project convention requires it for docs-only PRs).
 
 ## Notes
 
 - Calls made without a question, to be corrected in an answer if wrong: one pull request; the output is a plan `docs/plans/2026-12-19-agy-plugins-hooks-transcripts-spike-362.md` and, written by `/codeo:implement`, a findings document `docs/plans/2026-12-19-agy-plugins-hooks-transcripts-spike-362-findings.md` in the shape of the #325 findings (status banner, Contents, one line per assumption: confirmed · different · not possible, a Provenance section, a recommendation per on-hold item); every fixture records the `agy --version` and `claude --version` it saw and the date, never a range; a probe that timed out or failed is `not-recorded`, never a negative result; transcripts are read with `python3`'s `sqlite3` module if they are SQLite, since the `sqlite3` command is not installed; the `claude -p` probes are one short signed-in run and one run under an empty `HOME` with `timeout`, both from a scratch directory outside the repository.
 - In flight beside this: #342, #392 and #428, all at `init` with no footprint and no changed files, so there is nothing to compare yet. #342 is the likeliest to touch `tests/fixtures/agy/` (Q5).
 - The `engineering` plugin's `system-design` and `architecture` skills are listed here; the spike decides no architecture, so the plan is not expected to use them.
+
+### Footprint
+
+```
+files:      tests/fixtures/agy/spike-*, tests/fixtures/agy/README.md, tests/agy-spike-fixtures.test.sh, docs/plans/2026-12-19-agy-plugins-hooks-transcripts-spike-362.md, docs/plans/2026-12-19-agy-plugins-hooks-transcripts-spike-362-findings.md, docs/review-engine.md, changelog.d/362.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
 
 ## Outcome
 
