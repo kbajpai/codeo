@@ -1,4 +1,4 @@
-# Issue — issue
+# Issue #495 — issue
 
 | | |
 |---|---|
@@ -18,7 +18,7 @@ Proposed: title "Stop doctor skipping the base-branch ruleset checks when one pe
 
 ## Outcome
 
-_Pending — draft awaiting approval._
+Filed as #495, approved by the engineer at the review gate.
 
 ## Log
 
@@ -81,3 +81,4 @@ Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/code
 - Surfaced in `.codeo/done/489/plan.md` (Q4, "Follow-ups promised, not filed here") and `.codeo/done/489/qc.md` round 1 (F3); #489 merged as #492.
 - Code: `scripts/doctor.sh` (effective-mode read near the top; the ruleset rows' `gate_mode == local` branch and the comment "gate.mode local keeps no ruleset on the base branch"); docs: `docs/gate.md`, `docs/configuration.md`.
 - Found by `/codeo:triage`, run `2026-12-19.kbajpai.3`, Q3.
+- 2026-12-19 — filed #495
