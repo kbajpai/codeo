@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 5 is done: `qc.md` round 4's one blocking finding (F1, the unvalidated scratch directory) is fixed and reviewed. Nothing is open; the next step is `/codeo:qc`. No environment is configured, so there is no deploy. The canary was recorded once, in round 4, as the engineer approved; it was not run again.
+Round 6 is done: plan round 3 (Tasks 11-14) is built and reviewed, which answers `qc.md` round 5's one blocking finding (F1, the scratch directory the boundary opens and hands over) and its minor F3(a). Nothing is open; the next step is `/codeo:qc`. No environment is configured, so there is no deploy. The canary was not run (plan Q6) and `tests/fixtures/agy/boundary-built-result.txt` is untouched.
 
 ## Questions
 
@@ -112,6 +112,30 @@ None.
 
 **Build.** Suite `shell`, `build` is `true`: exit 0. No environment is configured, so no deploy.
 
+### Round 6 — 2026-12-19
+
+(after plan.md round 3)
+
+`sync-main.sh`: `the branch already contains origin/main`; `overlap.sh 342` printed nothing. The plan file (`964ef5a`) was committed before the round.
+
+**Built, one task per commit, each reviewed by a sonnet task reviewer.**
+- **Task 11, `997de3c`.** `boundary_up <profile> <checkout> <scratch> <agy> [<stage>]`: the scratch directory must be a real directory (not a symlink), empty (dotfiles included) and owned by the invoking user, besides round 4's refusals; the stage directory must be a real directory and may not contain, or lie inside, the scratch directory. Every refusal is a `usage — ` return 2 before any `sudo` call. The set-up copies the stage with `cp -R -P` as the invoking user, makes the copies readable (`find … ! -type l -exec chmod a+rX`, the top directory's mode untouched) and gives the copies and the top directory to the second user with `find -xdev -exec chown -h`; `_b_scratch_modes` and `_b_scratch_restore` are gone, and a failed set-up after the copy hands back and empties the scratch directory. `scripts/agy-boundary.sh session` takes `--stage`. New cases for each refusal, the copy without following links, the emptied directory after a failure, and two real-user cases (a staged file readable by the second user and handed back; a scratch directory renamed by the user is swept). Review: approved, no Critical or Important.
+- **Task 12, `ea840c7`, `e9d52b6`.** `boundary_down` takes user, uid, home, checkout, mode, profile, scratch and the proof from variables `boundary_up` set; the state file is read by path only by a later run's reap. The profile `b` checkout mode is restored on every return of `_b_teardown`, the "uid mismatch" and "unusable uid" ones included (they skip the kill, the sweep and `userdel`). Review found one Important: the case meant for the unusable-uid branch reached the mismatch branch twice; one fix round (`e9d52b6`) made it a real case (the `uid=` line stripped, passwd uid `0` and `x`); the scoped re-review approved.
+- **Task 13, `717e9cb`.** `review.sh --boundary` makes a second empty temporary directory after the listing is written, passes it as the scratch directory and the staging directory as the stage, and runs agy there; a failed check removes it and agy runs copy-only in the staging directory as before; the exit cleanup removes both. `tests/fixtures/agy-boundary-shims.sh` (outside the plan's file list for this task) gained one clause so the fake `ls` treats a directory the fake `chown` handed to the second user as readable, which a real chown gives. Review: approved.
+- **Task 14, `1be1fc5`.** `docs/review-engine.md`: the scratch-directory paragraph, Set-up, Teardown, the diagram and Limits describe the above; `tests/review-docs.test.sh` pins them (the one pin the rewording broke is rewritten, not removed). `changelog.d/342.md`, `docs/troubleshooting.md` and the fixtures README stay true and are unchanged. Review: approved.
+
+**qc.md round 5, what was and was not taken.** F1 fixed by Tasks 11-13. F3(a) fixed by Task 12. F2 (criterion 1) is the engineer's; F3(b)-(e) and F4 are recorded and not planned.
+
+**Rulings.** One, at the pre-flight scan: Task 11's proof runs `agy-boundary` and `system-path` and leaves `review-boundary` to Task 13, because until Task 13 `review.sh` passes a non-empty scratch directory and falls back copy-only (it costs nothing if wrong: Task 13 runs `review-boundary`).
+
+**Deferred minors** (from the task reviews; none blocks): the silent `find -delete` after a hand-back that could not run (`lib/agy-boundary.sh`, Task 11); a signal during the copy in the CLI skips the emptying (Task 11); the hard-link case does not compare inodes (Task 11); the sweep is not visible in `teardown_ignores_a_rewritten_state_file` (Task 12; `teardown_without_a_state_file` covers it); `scripts/review.sh` comments at the boundary launch still say "the scratch directory" where agy's directory is the second one, and the in-checkout test of the second directory is skipped without a one-line comment saying why when `$top` is empty (Task 13); the page says `chmod -R a+rX` where the code is `find … ! -type l -exec chmod a+rX`, the Teardown sentence about a renamed scratch directory says the same thing twice, and `docs/troubleshooting.md` could name the `cannot copy` and `cannot hand` messages (Task 14).
+
+**Tests.** `bash tests/run.sh agy-boundary review-boundary system-path review-docs links changelog docs env-docs skills agy-fixtures` printed `all cases passed` (exit 0, real-user cases included); `getent passwd | grep -c codeo-agy` printed `0`. The whole suite and the criteria are `/codeo:qc`'s.
+
+**Documentation.** `docs/review-engine.md` only, as above.
+
+**Build.** Suite `shell`, `build` is `true`: exit 0. No environment is configured, so no deploy.
+
 ## Log
 
 - 2026-12-19 — implemented: docs/plans/2026-12-19-agy-throwaway-second-user-342.md, 6 tasks, 5 task fix rounds, 1 final fix wave · cost: codeo 1.4.0 · 112m · sonnet-5-5 1.6M in + 39.3M cached / 320k out · time: model 89m58s · tools 12m53s · network 0m05s · engineer 9m16s · idle 0m00s · wall 112m12s · on linux-x86_64
@@ -119,3 +143,4 @@ None.
 - 2026-12-19 — implemented round 3: send-back from qc.md round 2 (F1, F2) · cost: codeo 1.4.0 · 6m · sonnet-5-5 136k in + 3.9M cached / 23k out · time: model 5m56s · tools 0m08s · network 0m01s · engineer 0m00s · idle 0m00s · wall 6m05s · on linux-x86_64
 - 2026-12-19 — implemented round 4: plan round 2 Tasks 7-9 (after plan.md round 2) · cost: codeo 1.4.0 · 47m · sonnet-5-5 763k in + 21.1M cached / 124k out · time: model 42m20s · tools 5m00s · network 0m04s · engineer 0m00s · idle 0m00s · wall 47m24s · on linux-x86_64
 - 2026-12-19 — implemented round 5: qc round 4 F1, scratch directory validated (send-back from qc.md round 4) · cost: codeo 1.4.0 · 10m · sonnet-5-5 146k in + 5.8M cached / 28k out · time: model 4m11s · tools 3m25s · network 0m14s · engineer 2m09s · idle 0m00s · wall 9m59s · on linux-x86_64
+- 2026-12-19 — implemented round 6: plan round 3 Tasks 11-14, scratch directory emptied and filled from a stage (after plan.md round 3) · cost: codeo 1.4.0 · 42m · sonnet-5-5 629k in + 15.3M cached / 107k out · time: model 39m20s · tools 2m23s · network 0m04s · engineer 0m00s · idle 0m00s · wall 41m47s · on linux-x86_64
