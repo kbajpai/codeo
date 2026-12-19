@@ -100,9 +100,10 @@ row.
 
    Refresh the image pins first. `refresh` reads each pin from its vendor and rewrites this
    repository's own Dockerfile, the template's and the example's itself; `bash scripts/containers.sh --force`
-   is not needed, since the Dockerfile is a seed file and no managed file changes. Read each `pins:` line:
-   a `CHANGED under the same version` line, or a changed `gh` key, is read twice, and a key change needs
-   `--accept-key` and the engineer's say. Then run `check`, read `git diff`, and commit the three
+   is not needed, since the Dockerfile is a seed file and no managed file changes. `refresh` also reads the
+   example's nine pins (the .NET SDK, `kubectl`, the NodeSource and Docker keys, Playwright). Read each `pins:`
+   line: a `CHANGED under the same version` line, including one on a .NET or `kubectl` checksum, or a changed
+   `gh`, Docker or NodeSource key, is read twice, and a key change needs `--accept-key` and the engineer's say. Then run `check`, read `git diff`, and commit the three
    Dockerfiles as their own commit, because `prepare` refuses a working tree that is not clean:
 
    ```bash

@@ -188,14 +188,14 @@ If a build needs more than the image holds, such as a different pinned sandbox i
 
 `examples/csharp-angular/` is a worked adoption for a C# API, an Angular web app and Kubernetes manifests. It holds:
 
-- `examples/csharp-angular/.devcontainer/Dockerfile`, whose toolchain section installs the .NET SDK, Node, a headless Chromium for the Angular tests, the Docker CLI and `kubectl`
+- `examples/csharp-angular/.devcontainer/Dockerfile`, whose toolchain section installs the .NET SDK, Node, a headless Chromium for the Angular tests, the Docker CLI and `kubectl`; its downloads are pinned and checked (the Chromium archive and the packages `npx` fetches are the exceptions, listed in [Installing](installing.md#what-is-downloaded-and-not-verified)), and `bash tools/pins.sh check` judges them like the core Dockerfile's
 - `codeo-suites.json`, the three suites (`api`, `web`, `k8s`) as they would sit in `suites`
 - `api/`, a small .NET API with a test project
 - `k8s/`, the Kubernetes manifests for the API and the web app
 - `web/`, the Angular app, generated and shipped as is (its `package.json`, `angular.json`, `src/` and the rest; no `node_modules`)
 - `examples/csharp-angular/scripts/generate-web.sh`, which regenerates that app into `web/` (it refuses when `web/angular.json` exists: delete `web/` first), and `examples/csharp-angular/scripts/run-suites.sh`, which runs every suite in `.codeo/config.json`, build then test
 
-The example has not been built by this repository's tests: its suite never runs .NET, Node or Docker, and it uses stub commands in their place. To use it in a project that adopted the templates:
+The example has not been built by this repository's tests: its suite never runs .NET, Node or Docker, and it uses stub commands in their place. The engineer built the example's image on their own host for #392. To use it in a project that adopted the templates:
 
 1. Copy the toolchain section of `examples/csharp-angular/.devcontainer/Dockerfile` into the section between the markers of your `.devcontainer/Dockerfile`.
 2. Merge the suites in `examples/csharp-angular/codeo-suites.json` into the `suites` array of your `.codeo/config.json`.

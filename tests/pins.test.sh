@@ -1028,6 +1028,15 @@ for s in 'claude install' 'agy install' 'image build' 'before `agy install` runs
 done
 assert_not_contains "rows" "may fetch files itself" "$rows"
 
+case_desc=installing_md_names_every_pin
+doc=$(cat "$plugin_root/docs/installing.md")
+for name in "${pin_names[@]}" "${example_pin_names[@]}"; do
+    assert_contains "installing.md" "$name" "$doc"
+done
+chromium_rows=$(grep '^|' <<<"$doc" | grep 'Chromium' || true)
+assert_contains "Chromium row" "not" "$chromium_rows"
+assert_contains "Chromium row" "checksum" "$chromium_rows"
+
 case_desc=installing_md_says_how_a_seed_dockerfile_gets_a_new_key
 sec=$(awk 'index($0, "What is pinned") == 1 {on=1} on && /^## / {exit} on' "$plugin_root/docs/installing.md")
 for s in GH_APT_FINGERPRINTS seed 'by hand'; do

@@ -51,10 +51,10 @@
 #   pins.sh refresh [--accept-key]
 #       Network. Reads every pin from its vendor (the registry digest of the template's ubuntu tag, the Claude Code and agy
 #       manifests, the gh keyring) and, for the example only, the .NET SDK version and its SHA512s (Microsoft's release
-#       metadata), kubectl's version and SHA256s (dl.k8s.io) and the Playwright version (the npm registry); checks all of
-#       them first, and only then rewrites the Dockerfiles (the example's own pins, the example only; its two apt key pins come
-#       from the Docker and NodeSource key files). Prints one line per pin, the nine first, then the example's nine: "pins: <NAME> unchanged" or
-#       "pins: <NAME> <old> -> <new>" (with "CHANGED under the same version" for a
+#       metadata), kubectl's version and SHA256s (dl.k8s.io), the Playwright version (the npm registry) and the Docker and
+#       NodeSource apt keyrings' fingerprints; checks all of them first, and only then rewrites the Dockerfiles (the
+#       example's own pins in the example only). Prints one line per pin, the nine first, then the example's nine:
+#       "pins: <NAME> unchanged" or "pins: <NAME> <old> -> <new>" (with "CHANGED under the same version" for a
 #       checksum that moved under an unmoved version). A changed apt key set (gh's, NodeSource's or Docker's) stops with exit 1
 #       and writes nothing unless --accept-key is given; each changed set is printed with "pins: the <NAME> changed".
 #
