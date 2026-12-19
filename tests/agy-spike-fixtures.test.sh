@@ -636,9 +636,30 @@ check "the script never uses --dangerously-skip-permissions (outside comments)" 
 check "spike-transcripts-result.txt has the item-5 shape" result_shape "$fx/spike-transcripts-result.txt" transcripts \
   transcript-path-in-hook transcript-format timestamps token-fields subagent-calls engineer-wait-print \
   engineer-wait-interactive app-location cleanup
-check "spike-transcripts-result.txt fixes the two unrecorded texts" bash -c '
-  grep -qx "engineer-wait-interactive: not-recorded — interactive capture not run" "$1" &&
-  grep -qx "app-location: not-recorded — no Antigravity App in the issue container" "$1"' _ "$fx/spike-transcripts-result.txt"
+check "spike-transcripts-result.txt fixes the app-location text" grep -qx "app-location: not-recorded — no Antigravity App in the issue container" "$fx/spike-transcripts-result.txt"
+# the engineer-wait-interactive value: the exact placeholder (capture not run yet), a recorded value, the --skip text,
+# or a not-recorded reason of a failed run; any other variant of the placeholder wording fails
+wait_value_ok() { # wait_value_ok <result-file>
+  local v
+  v=$(grep -m1 '^engineer-wait-interactive: ' "$1") || return 1
+  v=${v#engineer-wait-interactive: }
+  case "$v" in
+    "not-recorded — interactive capture not run" | "not-recorded — interactive capture not run in the time-box") return 0 ;;
+    *"interactive capture not run"*) return 1 ;;
+    "recorded — "?* | "not-recorded — "?*) return 0 ;;
+  esac
+  return 1
+}
+check "engineer-wait-interactive is the exact placeholder, the --skip text, a recorded value or a not-recorded reason" wait_value_ok "$fx/spike-transcripts-result.txt"
+wait_value_mut() { # wait_value_mut <value>: a copy of the fixture with that value must FAIL wait_value_ok
+  sed "s/^engineer-wait-interactive: .*/engineer-wait-interactive: $1/" "$fx/spike-transcripts-result.txt" >"$tmp/wv.txt"
+  ! wait_value_ok "$tmp/wv.txt"
+}
+check "a reworded placeholder fails" wait_value_mut "not-recorded — interactive capture not run yet"
+check "a bare placeholder fails" wait_value_mut "interactive capture not run"
+check "a recorded value with the placeholder wording fails" wait_value_mut "recorded — interactive capture not run"
+check "an empty value fails" wait_value_mut ""
+check "a bare word fails" wait_value_mut "none"
 
 # item_transcripts against a stub agy. STUB_MODE picks the transcript the run leaves in brain/<id>/ (with a
 # conversations/<id>.db next to it) and the transcriptPath the Stop and SessionStart hooks are given; STUB_FAILB
@@ -1184,5 +1205,125 @@ all_stale() {
   printf '%s\n' "$o" | grep -q '^env: not-recorded — the item wrote no result$'
 }
 check "all does not read a stale result file from an earlier run as this run's verdict" all_stale
+
+# item_transcripts_interactive against a stub agy (AGY): no real agy, no terminal. STUB_MODE picks what the
+# interactive session leaves in brain/<id>/; the result file is a temp copy of the committed one.
+cat >"$tmp/ti-stub-body" <<'STUBEOF'
+#!/usr/bin/env bash
+M=${STUB_MODE:-ok}
+printf '%s\n' "$*" >>"$HOME/agy-args"
+[ "$M" != fail3 ] || exit 3
+[ "$M" != t124 ] || exit 124
+[ "$M" != silent ] || exit 0
+st="$HOME/.gemini/antigravity-cli"
+id=00000000-0000-4000-8000-000000000010
+d="$st/brain/$id/.system_generated/logs"
+mkdir -p "$d" "$st/conversations"
+: >"$st/conversations/$id.db"
+u='{"created_at":"2026-12-19T10:00:00Z","source":"USER_EXPLICIT","status":"DONE","step_index":0,"type":"USER_INPUT"}'
+m='{"created_at":"2026-12-19T10:00:01Z","source":"MODEL","status":"DONE","step_index":1,"type":"PLANNER_RESPONSE"}'
+w='{"created_at":"2026-12-19T10:00:01Z","source":"MODEL","status":"WAITING_FOR_USER","step_index":1,"type":"PLANNER_RESPONSE"}'
+case "$M" in
+  ok) printf '%s\n%s\n%s\n%s\n' "$u" "$m" "$u" "$m" ;;
+  early) printf '%s\n%s\n' "$u" "$m" ;;
+  nomodel) printf '%s\n%s\n' "$u" "$u" ;;
+  waitf) printf '%s\n%s\n%s\n%s\n' "$u" "$m" "$u" "$w" ;;
+  empty) : ;;
+  garbage) echo 'not json' ;;
+esac >"$d/transcript_full.jsonl"
+exit 0
+STUBEOF
+ti_run() { # ti_run <name> <mode> [args...]: runs the function with a tty stub; sets TI_RC; result lands in $tmp/ti-<name>/
+  local name=$1 mode=$2 o="$tmp/ti-$1" h="$tmp/tihome-$1"
+  shift 2
+  mkdir -p "$o" "$h/.gemini/antigravity-cli/brain" "$h/.gemini/antigravity-cli/conversations"
+  cp "$fx/spike-transcripts-result.txt" "$o/spike-transcripts-result.txt"
+  cp "$tmp/ti-stub-body" "$tmp/ti-stub-$name"
+  chmod +x "$tmp/ti-stub-$name"
+  TI_RC=0
+  STUB_MODE="$mode" HOME="$h" AGY="$tmp/ti-stub-$name" timeout 60 bash -c '. "$1"; dir=$2; TMO=timeout; is_tty() { return 0; }; shift 2; mk_work; item_transcripts_interactive "$@"' _ "$script" "$o" "$@" >"$o/out" 2>&1 || TI_RC=$?
+}
+tiv() { grep "^engineer-wait-interactive: " "$tmp/ti-$1/spike-transcripts-result.txt"; }
+ti_nr() { # ti_nr <name> <needle>: the run left a not-recorded value naming the needle, never a recorded one
+  tiv "$1" | grep -q "^engineer-wait-interactive: not-recorded — .*$2" || { tiv "$1" >&2; return 1; }
+  ! tiv "$1" | grep -q ': recorded —' && wait_value_ok "$tmp/ti-$1/spike-transcripts-result.txt"
+}
+ti_only_line_changed() { # ti_only_line_changed <name>: every other line of the result is byte-identical to the committed file
+  diff <(grep -v '^engineer-wait-interactive: ' "$fx/spike-transcripts-result.txt") <(grep -v '^engineer-wait-interactive: ' "$tmp/ti-$1/spike-transcripts-result.txt") >/dev/null &&
+    [ "$(wc -l <"$fx/spike-transcripts-result.txt")" = "$(wc -l <"$tmp/ti-$1/spike-transcripts-result.txt")" ]
+}
+ti_clean() { # ti_clean <name>: the run left no brain entry and no conversation file in the stub home
+  [ -z "$(ls "$tmp/tihome-$1/.gemini/antigravity-cli/brain")" ] && [ -z "$(ls "$tmp/tihome-$1/.gemini/antigravity-cli/conversations")" ]
+}
+
+ti_ok() {
+  ti_run ok ok && [ "$TI_RC" -eq 0 ] && tiv ok | grep -q '^engineer-wait-interactive: recorded — none in the interactive JSONL transcript' &&
+    ti_only_line_changed ok && ti_clean ok && wait_value_ok "$tmp/ti-ok/spike-transcripts-result.txt" &&
+    grep -q -- '^-i Say hello' "$tmp/tihome-ok/agy-args" && ! grep -q -- 'dangerously' "$tmp/tihome-ok/agy-args" &&
+    grep -q 'Say hello in one short sentence' "$tmp/ti-ok/out" && grep -q 'read_file' "$tmp/ti-ok/out" && grep -q '/exit' "$tmp/ti-ok/out" &&
+    ! find "$tmp/tihome-ok" -path '*/.gemini/config*' | grep -q .
+}
+check "interactive: a two-prompt session records a value, prints the prompts and instructions, runs agy without --dangerously-skip-permissions, replaces only its line and cleans up" ti_ok
+ti_waitf() { ti_run waitf waitf && tiv waitf | grep -q 'recorded — wait-like field or value in the interactive JSONL transcript: .*WAITING_FOR_USER' && ti_only_line_changed waitf && ti_clean waitf; }
+check "interactive: a wait-like status is named, not called none" ti_waitf
+ti_early() { ti_run early early && ti_nr early 'quit too early' && ti_only_line_changed early && ti_clean early; }
+check "interactive: a session with one user input is not-recorded, quit too early" ti_early
+ti_nomodel() { ti_run nomodel nomodel && ti_nr nomodel 'no model-response' && ti_clean nomodel; }
+check "interactive: no model-response line is not-recorded" ti_nomodel
+ti_fail() { ti_run fail3 fail3 && ti_nr fail3 'agy exited 3' && ti_only_line_changed fail3 && ti_clean fail3; }
+check "interactive: a failing agy is not-recorded, never a verdict" ti_fail
+ti_t124() { ti_run t124 t124 && ti_nr t124 'agy exited 124' && ti_clean t124; }
+check "interactive: a timed-out agy (exit 124) is not-recorded" ti_t124
+ti_silent() { ti_run silent silent && ti_nr silent 'no readable transcript' && ti_only_line_changed silent; }
+check "interactive: an agy that leaves no transcript is not-recorded" ti_silent
+ti_empty() { ti_run empty empty && ti_nr empty 'no readable transcript' && ti_clean empty; }
+check "interactive: an empty transcript is not-recorded" ti_empty
+ti_garbage() { ti_run garbage garbage && ti_nr garbage 'no readable transcript' && ti_clean garbage; }
+check "interactive: a transcript that is not JSON lines is not-recorded" ti_garbage
+ti_skip() {
+  ti_run skip ok --skip && [ "$TI_RC" -eq 0 ] &&
+    [ "$(tiv skip)" = "engineer-wait-interactive: not-recorded — interactive capture not run in the time-box" ] &&
+    ti_only_line_changed skip && [ ! -e "$tmp/tihome-skip/agy-args" ]
+}
+check "interactive: --skip replaces only that line with the time-box text and never starts agy" ti_skip
+ti_skip_other() { # a result whose other lines carry odd bytes stays byte-identical under --skip
+  local o="$tmp/ti-odd" h="$tmp/tihome-odd"
+  mkdir -p "$o" "$h/.gemini"
+  { cat "$fx/spike-transcripts-result.txt"; printf 'zz: a \\ b & c | d / e\n'; } >"$o/spike-transcripts-result.txt"
+  cp "$o/spike-transcripts-result.txt" "$o/before"
+  HOME="$h" timeout 60 bash -c '. "$1"; dir=$2; TMO=timeout; mk_work; item_transcripts_interactive --skip' _ "$script" "$o" >/dev/null 2>&1 || return 1
+  diff <(grep -v '^engineer-wait-interactive: ' "$o/before") <(grep -v '^engineer-wait-interactive: ' "$o/spike-transcripts-result.txt") >/dev/null
+}
+check "interactive: --skip leaves every other line byte-identical" ti_skip_other
+ti_notty() { # without --skip and with a real non-terminal stdin it exits 1 and writes nothing
+  local o="$tmp/ti-notty" h="$tmp/tihome-notty" rc=0
+  mkdir -p "$o" "$h/.gemini"
+  cp "$fx/spike-transcripts-result.txt" "$o/spike-transcripts-result.txt"
+  HOME="$h" AGY="$tmp/ti-stub-ok" timeout 60 bash -c '. "$1"; dir=$2; TMO=timeout; mk_work; item_transcripts_interactive' _ "$script" "$o" </dev/null >"$o/out" 2>&1 || rc=$?
+  [ "$rc" -eq 1 ] && grep -q 'terminal' "$o/out" && cmp -s "$o/spike-transcripts-result.txt" "$fx/spike-transcripts-result.txt" && [ ! -e "$h/agy-args" ]
+}
+check "interactive: standard input that is not a terminal exits 1, starts no agy and writes nothing" ti_notty
+ti_main_skip() { # through main, with a stub agy on PATH whose usage fails: --skip still works, no sign-in needed
+  local o="$tmp/ti-mainskip" st="$tmp/ti-mainskip-stub"
+  mkdir -p "$o" "$st"
+  printf '#!/usr/bin/env bash\nexit 1\n' >"$st/agy"
+  chmod +x "$st/agy"
+  cp "$fx/spike-transcripts-result.txt" "$o/spike-transcripts-result.txt"
+  PATH="$st:$PATH" HOME="$tmp/tihome-mainskip" bash -c '. "$1"; dir=$2; main transcripts-interactive --skip' _ "$script" "$o" >/dev/null 2>&1 || return 1
+  grep -qx 'engineer-wait-interactive: not-recorded — interactive capture not run in the time-box' "$o/spike-transcripts-result.txt"
+}
+check "interactive: main passes --skip through" ti_main_skip
+ti_main_notty() {
+  local st="$tmp/ti-mainnotty-stub" rc=0
+  mkdir -p "$st"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$st/agy"
+  chmod +x "$st/agy"
+  # a copy of the script in an empty directory: a mutated script can never write the committed fixture
+  mkdir -p "$tmp/ti-mainnotty-dir"
+  cp "$script" "$tmp/ti-mainnotty-dir/spike-capture.sh"
+  PATH="$st:$PATH" HOME="$tmp/tihome-mainnotty" timeout 60 bash "$tmp/ti-mainnotty-dir/spike-capture.sh" transcripts-interactive </dev/null >/dev/null 2>&1 || rc=$?
+  [ "$rc" -eq 1 ] && [ ! -e "$tmp/ti-mainnotty-dir/spike-transcripts-result.txt" ]
+}
+check "interactive: the real entry point with a non-terminal stdin exits 1" ti_main_notty
 
 if [ "$fail" -eq 0 ]; then echo "all cases passed"; else exit 1; fi
