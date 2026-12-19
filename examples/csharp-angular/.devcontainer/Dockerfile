@@ -71,11 +71,21 @@ RUN apt-get update \
     && ln -s "${DOTNET_ROOT}/dotnet" /usr/local/bin/dotnet \
     && [ "$(dotnet --version)" = "${DOTNET_SDK_VERSION}" ]
 
-# Node 22 LTS from NodeSource.
-RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
+# Node 22 LTS from NodeSource's apt repository, its signing key pinned by fingerprint.
+ARG NODESOURCE_APT_FINGERPRINTS=6F71F525282841EEDAF851B42F59B5F99B1BE0B4
+RUN install -d -m 0755 /etc/apt/keyrings \
+    && curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key -o /tmp/nodesource.asc \
+    && fp="$(gpg --show-keys --with-colons /tmp/nodesource.asc | awk -F: '$1=="pub"{n=1} $1=="fpr"&&n{print $10;n=0}' | LC_ALL=C sort -u | paste -sd,)" \
+    && { [ "$fp" = "${NODESOURCE_APT_FINGERPRINTS}" ] || { echo "nodesource keyring: fingerprints are ${fp}, expected ${NODESOURCE_APT_FINGERPRINTS}" >&2; exit 1; }; } \
+    && install -m 0644 /tmp/nodesource.asc /etc/apt/keyrings/nodesource.asc \
+    && rm -f /tmp/nodesource.asc \
+    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/nodesource.asc] https://deb.nodesource.com/node_22.x nodistro main" \
+        > /etc/apt/sources.list.d/nodesource.list \
+    && printf 'Package: nodejs\nPin: origin deb.nodesource.com\nPin-Priority: 600\n' > /etc/apt/preferences.d/nodejs \
+    && apt-get update \
     && apt-get install -y --no-install-recommends nodejs \
     && rm -rf /var/lib/apt/lists/* \
-    && node --version
+    && [ "$(node --version | cut -d. -f1)" = v22 ]
 
 # Headless Chromium for the Angular tests: Ubuntu's chromium package is a snap and Google Chrome has no
 # arm64 build, so use Playwright's, installed with its system libraries into a shared path.
