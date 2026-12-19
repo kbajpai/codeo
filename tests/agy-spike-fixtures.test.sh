@@ -1113,4 +1113,76 @@ cl_tools_mcp() { # MCP connector tools under --tools "" are counted, not listed;
   [ "$(bash -c '. "$1"; cl_tools "$2"' _ "$script" "$f")" = "Read + 2 mcp__ tool(s)" ]
 }
 check "cl_tools counts mcp__ tools and lists built-in names only" cl_tools_mcp
+
+# --- all: the unattended items in the issue's priority order, then one summary line per item (#362 Task 8)
+all_order() { # run_all lists the six items in order, never the interactive one, and main calls it
+  local body
+  body=$(sed -n '/^run_all()/,/^}/p' "$script")
+  printf '%s' "$body" | grep -q 'for run in plugins hooks env skills transcripts claude; do' || return 1
+  ! printf '%s' "$body" | grep -q 'interactive' || return 1
+  sed -n '/^main()/,/^}/p' "$script" | grep -q '^    run_all$'
+}
+check "all runs plugins, hooks, env, skills, transcripts, claude in that order and never the interactive item" all_order
+check "the script defines item_plugins, item_hooks, item_env, item_skills, item_transcripts and item_claude" bash -c '
+  for i in plugins hooks env skills transcripts claude; do grep -q "^item_$i()" "$1" || exit 1; done' _ "$script"
+
+all_signedout() { # a signed-out agy (and a claude stub): exit 1, no result file in a scratch copy of the directory
+  local d="$tmp/allcopy" st="$tmp/allstubs" rc=0
+  mkdir -p "$d" "$st"
+  cp "$script" "$d/spike-capture.sh"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$st/claude"
+  printf '#!/usr/bin/env bash\nexit 1\n' >"$st/agy"
+  chmod +x "$st/claude" "$st/agy"
+  PATH="$st:$(path_without "$tmp/allmirror" agy claude)" timeout 60 bash "$d/spike-capture.sh" all >/dev/null 2>&1 || rc=$?
+  [ "$rc" -eq 1 ] && [ -z "$(find "$d" -name 'spike-*-result.txt')" ]
+}
+check "all with a signed-out agy exits 1 and writes no spike result file" all_signedout
+
+all_run() { # all_run <name> <mode>: runs run_all with stub items in a scratch directory and prints its output
+  local d="$tmp/allrun-$1"
+  mkdir -p "$d"
+  timeout 60 bash -c '
+    . "$1"; dir=$2; mode=$3; TMO=timeout; mk_work
+    for i in plugins hooks env skills transcripts claude; do
+      eval "item_$i() {
+        echo $i >>\"\$dir/order\"
+        case \"\$mode:$i\" in
+          fail:env) return 3 ;;
+          stale:env) return 0 ;;
+          part:env) printf \"status: not-recorded — every key is not recorded\nx: not-recorded — no sign-in carried\n\" >\"\$dir/spike-env-result.txt\" ;;
+          *) printf \"status: recorded\nx: recorded — fine\n\" >\"\$dir/spike-$i-result.txt\" ;;
+        esac
+      }"
+    done
+    item_transcripts_interactive() { echo interactive >>"$dir/order"; }
+    if [ "$mode" = stale ]; then printf "status: recorded\n" >"$dir/spike-env-result.txt"; sleep 1; fi
+    run_all
+  ' _ "$script" "$d" "$2" 2>&1
+}
+all_summary() {
+  local o
+  o=$(all_run sum ok) || return 1
+  [ "$(tr '\n' ' ' <"$tmp/allrun-sum/order")" = "plugins hooks env skills transcripts claude " ] || return 1
+  [ "$(printf '%s\n' "$o" | grep -c '^[a-z]*: recorded$')" -eq 6 ]
+}
+check "all prints one 'recorded' line per item, in order, without running the interactive item" all_summary
+all_partial() {
+  local o
+  o=$(all_run part part) || return 1
+  printf '%s\n' "$o" | grep -q '^env: not-recorded — no sign-in carried$' && printf '%s\n' "$o" | grep -q '^claude: recorded$'
+}
+check "all summarises an item whose keys are all not-recorded with its first reason" all_partial
+all_fail() {
+  local o
+  o=$(all_run fail fail) || return 1
+  printf '%s\n' "$o" | grep -q '^env: not-recorded — the item exited 3 and wrote no result$' && ! printf '%s\n' "$o" | grep -q '^env: recorded' && printf '%s\n' "$o" | grep -q '^claude: recorded$'
+}
+check "all never turns a failed item into 'recorded'; later items still run" all_fail
+all_stale() {
+  local o
+  o=$(all_run stale stale) || return 1
+  printf '%s\n' "$o" | grep -q '^env: not-recorded — the item wrote no result$'
+}
+check "all does not read a stale result file from an earlier run as this run's verdict" all_stale
+
 if [ "$fail" -eq 0 ]; then echo "all cases passed"; else exit 1; fi

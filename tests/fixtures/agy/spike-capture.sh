@@ -1492,6 +1492,30 @@ item_claude() {
   finish claude
 }
 
+# The unattended items in the issue's priority order, then one summary line per item. The interactive
+# transcript item needs the engineer's terminal and is never run from here. An item that failed, or that
+# wrote no result newer than this run, is never summarised as recorded.
+run_all() {
+  local run rc res line mark
+  mark="$work/all-start"
+  : >"$mark"
+  for run in plugins hooks env skills transcripts claude; do
+    rc=0
+    "item_$run" || rc=$?
+    res="$dir/spike-$run-result.txt"
+    if [ "$rc" -ne 0 ]; then
+      echo "$run: not-recorded — the item exited $rc and wrote no result"
+    elif [ ! -f "$res" ] || [ ! "$res" -nt "$mark" ]; then
+      echo "$run: not-recorded — the item wrote no result"
+    elif grep -q '^status: recorded$' "$res"; then
+      echo "$run: recorded"
+    else
+      line=$(grep -v '^status:' "$res" | grep -m1 ': not-recorded — ' | sed 's/^[^:]*: //' || true)
+      echo "$run: ${line:-not-recorded — no status line in the result}"
+    fi
+  done
+}
+
 main() {
   local item=${1:-} run
   case "$item" in
@@ -1505,7 +1529,7 @@ main() {
   signin_gate
   mk_work
   if [ "$item" = all ]; then
-    for run in plugins hooks env skills transcripts claude; do "item_$run"; done
+    run_all
   else
     "item_${item//-/_}"
   fi
