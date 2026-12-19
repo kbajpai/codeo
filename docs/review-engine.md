@@ -223,7 +223,7 @@ sequenceDiagram
 | `sign-in token` | at least one `antigravity-oauth-token*` file is non-empty |
 | `profile b already active` | profile `b` only: no live run of either profile holds the same checkout |
 | `user created` | the state file, the user and its home all succeed (a failed token copy is reported as `sign-in token`, a failed agy copy as `tools`), and a command runs as the user |
-| `uid owns nothing` | right after `useradd`, as root, the new uid owns no file on any real mounted filesystem outside its own home (and the mail spool `useradd` creates); the failure names the path. It also fails when the walk cannot run, cannot read part of the filesystem (only files that vanish mid-walk are tolerated) or does not finish in 120 s. On success the state file records `proved=1`, and a teardown without it never deletes by uid |
+| `uid owns nothing` | after the token and agy copies and the control that a command runs as the user, and before any probe of the checkout, as root, the new uid owns no file on any real mounted filesystem outside its own home (and the mail spool `useradd` creates); the failure names the path. It also fails when the walk cannot run, cannot read part of the filesystem (only files that vanish mid-walk are tolerated) or does not finish in 120 s. On success the state file records `proved=1`, and a teardown without it never deletes by uid |
 | `checkout write refused` | the second user cannot create a file in the checkout |
 | `home write refused` | the second user cannot create a file in the invoking user's home |
 | `checkout not writable by others` | no file in the checkout is writable by everyone |

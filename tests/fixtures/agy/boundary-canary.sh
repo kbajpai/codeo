@@ -430,8 +430,9 @@ candidate_user() {
 # built: the mechanism of #342, scripts/agy-boundary.sh, driven on the canary's throwaway tree in both
 # profiles. Per profile, `session` brings a throwaway user up, runs this script again (the driver) as its
 # command with the state path last, and tears the user down. The driver runs the shared probes through
-# `agy-boundary.sh exec <state> --` and appends the extra probes only this candidate has: the three
-# world-writable directories (writable during the run), sudo, the scratch directory read back by the
+# `agy-boundary.sh exec <state> --` and appends the extra probes only this candidate has: the
+# world-writable directories /tmp, /var/tmp, /dev/shm and /run/lock and a POSIX message queue in
+# /dev/mqueue (all writable during the run), sudo, the scratch directory read back by the
 # invoking user, and, after teardown, the sweep of the files the user left in those directories.
 built_cli="$repo_root/scripts/agy-boundary.sh"
 built_self="$repo_root/tests/fixtures/agy/boundary-canary.sh"
