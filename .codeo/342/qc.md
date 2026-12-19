@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 is written: round 1's blocking finding (F1) is fixed, but the fix introduced a new blocking defect: the survivor check counts zombie processes, so in a container whose PID 1 does not reap, a teardown never completes and the user and its sign-in copy stay. Sent back to `/codeo:implement` (F1 of round 2).
+Round 3 stopped at step 2: `overlap.sh 342` reports a new overlap with #495 on `docs/troubleshooting.md` (Q2). The base is current (`sync-main: the branch already contains origin/main`). No build, suite or review has run in this round yet. Answer Q2, then re-run `/codeo:qc`.
 
 ## Questions
 
@@ -31,6 +31,23 @@ Round 2 is written: round 1's blocking finding (F1) is fixed, but the fix introd
 
 **Answer:**
 Proceed and coordinate.
+
+### Q2 — #495 also changes `docs/troubleshooting.md`. Proceed beside it, sequence after it, or re-scope?
+
+**Why it matters:** `overlap.sh 342` printed two lines, both against #495:
+
+```
+495	docs/troubleshooting.md
+495	glob:docs/troubleshooting.md
+```
+
+#495 (branch `fix/495-stop-doctor-skipping-base-branch`, assignee kbajpai, step `plan (working)`, waiting on `/codeo:implement`) lists `docs/troubleshooting.md` in its footprint. Its plan already records `sequenced: beside #342 — docs/troubleshooting.md (Q4, Q6)`, and its branch has changed nothing yet (`changed: none`). This branch changes the page in one place: it adds the entry `codeo: agy boundary not set up` (8 lines added, 2 changed), with the entry count moving from 47 to 48. Whichever merges second resolves the conflict on that page, and the entry-count guard in `tests/review-docs.test.sh`.
+**Options:**
+- *proceed and coordinate* (recommended): #495 has already planned to sit beside this branch, and its change to the page is its own entries. This branch merges first, and #495 merges `main` in and resolves at its own `/codeo:implement`, adjusting the entry count there.
+- *sequence after #495*: hold this branch until #495 merges, then merge `main` here and re-grade. #495 is still at plan, so this waits on it for no gain.
+- *re-scope*: drop this branch's troubleshooting entry. The fallback line is what a reader will search for, and the plan named the page, so this is not a real option.
+
+**Answer:**
 
 ## Notes
 
@@ -178,3 +195,4 @@ No issue was filed by this pass.
 - 2026-12-19 — Q1 raised (overlap with #362) · cost: codeo 1.4.0 · 1m · opus-5-5 176k in + 1.4M cached / 3k out · time: model 0m29s · tools 0m11s · network 0m01s · engineer 0m00s · idle 0m00s · wall 0m41s · on linux-x86_64
 - 2026-12-19 — round 1: back to /codeo:implement (F1 blocking) · cost: codeo 1.4.0 · 27m · opus-5-5 310k in + 3M cached / 38k out · sonnet-5-5 199k in + 2.9M cached / 12k out · time: model 7m35s · tools 12m24s · network 0m04s · engineer 7m09s · idle 0m00s · wall 27m12s · on linux-x86_64
 - 2026-12-19 — round 2: back to /codeo:implement (F1 blocking: zombies block teardown) · cost: codeo 1.4.0 · 22m · opus-5-5 397k in + 2.1M cached / 45k out · sonnet-5-5 38k in + 2M cached / 9k out · time: model 8m21s · tools 13m29s · network 0m01s · engineer 0m00s · idle 0m00s · wall 21m51s · on linux-x86_64
+- 2026-12-19 — round 3: Q2 raised (overlap with #495) · cost: codeo 1.4.0 · 1m · opus-5-5 343k in + 743k cached / 2k out · time: model 0m18s · tools 0m17s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m35s · on linux-x86_64
