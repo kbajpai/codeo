@@ -27,6 +27,7 @@ What the exploration settled, so no question asks it:
 **My pick:** the first. Existing docs, hints (`see codeo list` in the `go` failure message) and muscle memory name `list`; `ls` is the shorthand the issue asks for.
 
 **Answer:**
+Keep `list` as the documented primary name and make `ls` an alias (with its own overview row, `codeo ls` help page, completion entry, and `codeo list` / `codeo ls` in `codeo.1`).
 
 ### Q2 — Which columns does the default output carry, and which belong to `--verbose` / `--full`?
 
@@ -35,6 +36,9 @@ What the exploration settled, so no question asks it:
 **My pick:** (a). The acceptance criteria put container name and workspace volume in the default output. For a container the volume has the container's name by construction, so `WORKSPACE` repeats `NAME` there; I would show the volume only when it differs (a sandbox shows its directory, an orphaned volume its own name) and `=` otherwise — say so if you would rather it always print in full.
 
 **Answer:**
+(a), with two tweaks:
+1. Put `BRANCH` last in the default table — `ISSUE  KIND  NAME  WORKSPACE  STATE  UP/AGE  TREE  BRANCH` — so long branch names don't push short columns off the right edge.
+2. In `--verbose` / `--full`, include image freshness (`image-check.sh` match/mismatch/unverifiable on running containers, alongside or instead of `IMAGE-AGE`), `IMAGE`, `RESOURCES`, `LOCK`, and the detail lines (labels, mounts, shared/orphaned volumes). For stopped containers under `--verbose`, show the workspace volume's `codeo.branch` label without starting the container.
 
 ### Q3 — Do the caller's `home` container and orphaned volumes show by default?
 
@@ -43,6 +47,7 @@ What the exploration settled, so no question asks it:
 **My pick:** home by default as a row `home` in the `ISSUE` column — it is the caller's own container and the thing people look for when `codeo shell` fails; orphans under `--verbose` only, listed after the issue rows, and a failure to list volumes there is reported on stderr and exits 1 like the other listing failures. Only the caller's own home is shown, never another owner's.
 
 **Answer:**
+Show the caller's own `home` container by default (at the top), and list orphaned caller workspace volumes only under `--verbose` / `--full`.
 
 ### Q4 — Is a header line always printed, and is the old row format retired outright?
 
@@ -51,6 +56,7 @@ What the exploration settled, so no question asks it:
 **My pick:** header always and no extra flag. The output is a table for people (machine-readable output is not asked for, and `codeo ls` of the empty case keeps its single line `no issue containers or sandboxes`). The changelog fragment says the format changed.
 
 **Answer:**
+Header always, retiring the old row format outright (keeping the single `no issue containers or sandboxes` line for the empty case).
 
 ### Q5 — What does the working-tree state column show?
 
@@ -59,6 +65,7 @@ What the exploration settled, so no question asks it:
 **My pick:** the second, written `clean`, `dirty`, `clean +2` or `dirty +2`, and `-` for a stopped container. `git status` is run with `--no-optional-locks` so listing never writes to the index, and one `docker exec` per running container, with no timer of its own added.
 
 **Answer:**
+`clean` / `dirty` plus unpushed commit count (`clean`, `dirty`, `clean +2`, `dirty +2`), using `git status --no-optional-locks` in the single `docker exec` per running container, and `-` for stopped containers.
 
 ### Q6 — What is the "lock summary" in `--verbose`?
 
@@ -67,6 +74,7 @@ What the exploration settled, so no question asks it:
 **My pick:** the workspace lock only: `started`, `host` and `user` from `.codeo/active` — `-` when stopped or absent — so `--verbose` stays offline and read-only.
 
 **Answer:**
+Workspace lock only (`.codeo/active` — `issue`, `started`, `host`, `user`), `-` when absent or stopped, keeping `--verbose` strictly offline and read-only.
 
 ### Q7 — Overlap with #500: both change the launcher template and its manifest
 
@@ -75,6 +83,7 @@ What the exploration settled, so no question asks it:
 **My pick:** proceed and coordinate. Whichever merges second reruns `bash scripts/containers.sh --stamp` and `--force` and keeps the other's change. Sequencing would hold this issue for an unrelated fix; it is not an `exclusive` resource (the config's only resource is `skill`).
 
 **Answer:**
+Proceed and coordinate with `#500` (different functions; whichever merges second re-runs `man-embed.sh`, `containers.sh --stamp`, and `containers.sh --force`).
 
 ## Notes
 
