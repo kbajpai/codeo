@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Plan round 3 has started (send-back from `qc.md` round 5, F1: the boundary opens and hands over whatever directory the caller names as scratch). Q5 and Q6 are open; nothing is drafted past them. Rounds 1 and 2 of the plan stand as built.
+Plan round 3 (send-back from `qc.md` round 5, F1) is being drafted. Q5 (option A) and Q6 (no new recording) are answered. The draft is `.codeo/342/plan-draft.md`, awaiting the engineer's approval; the plan file is not yet changed.
 
 ## Questions
 
@@ -75,6 +75,8 @@ Yes, record the canary once more, with the `/run/lock` and `/dev/mqueue` probes,
 
 **Answer:**
 
+A — require an empty, invoking-user-owned scratch directory (real directory, not a symlink, outside the checkout) and copy the staged inputs into it from a separate stage directory without following symlinks. (The engineer's answer, 2026-12-19.)
+
 
 ### Q6 — Should the canary be recorded again after this change?
 
@@ -84,6 +86,8 @@ Yes, record the canary once more, with the `/run/lock` and `/dev/mqueue` probes,
 - *Record once more, after the code change is reviewed*: one run, as in Q4, if you want the recording to match the final code exactly; needed under B or C, where the scratch probes' paths change.
 
 **Answer:**
+
+No new canary recording — real-user tests cover the updated setup cleanly under A. (The engineer's answer, 2026-12-19.)
 
 
 ## Notes
