@@ -11,6 +11,9 @@ template=templates/containers/.devcontainer/Dockerfile
 dockerfiles=("$template" .devcontainer/Dockerfile examples/csharp-angular/.devcontainer/Dockerfile)
 pin_names=(UBUNTU_DIGEST GH_APT_FINGERPRINTS CLAUDE_VERSION CLAUDE_SHA256_AMD64 CLAUDE_SHA256_ARM64
     AGY_URL_AMD64 AGY_SHA512_AMD64 AGY_URL_ARM64 AGY_SHA512_ARM64)
+example=examples/csharp-angular/.devcontainer/Dockerfile
+example_pin_names=(DOTNET_SDK_VERSION DOTNET_SHA512_AMD64 DOTNET_SHA512_ARM64 NODESOURCE_APT_FINGERPRINTS
+    DOCKER_APT_FINGERPRINTS KUBECTL_VERSION KUBECTL_SHA256_AMD64 KUBECTL_SHA256_ARM64 PLAYWRIGHT_VERSION)
 
 scratch_base=$(mktemp -d)
 cleanup() { rm -rf "$scratch_base"; }
@@ -108,6 +111,54 @@ for list in "$fp_b,$fp_a" "$fp_a,$fp_a"; do
     assert_eq "[$list] status" 1 "$status"
     assert_line "[$list] path and name" "$template" GH_APT_FINGERPRINTS "$out"
 done
+
+case_desc=check_names_each_missing_example_pin
+for name in "${example_pin_names[@]}"; do
+    root=$(scratch_root)
+    sed -i "/^ARG $name=/d" "$root/$example"
+    run_check "$root" check
+    assert_eq "$name status" 1 "$status"
+    assert_line "$name path and name" "$example" "$name: want exactly one ARG $name= line" "$out"
+done
+
+case_desc=check_names_a_malformed_example_pin
+for name in "${example_pin_names[@]}"; do
+    root=$(scratch_root)
+    sed -i "s|^ARG $name=.*|ARG $name=x|" "$root/$example"
+    run_check "$root" check
+    assert_eq "$name status" 1 "$status"
+    assert_line "$name path and name" "$example" "$name: malformed value [x]" "$out"
+done
+
+case_desc=check_refuses_an_example_pin_that_is_never_used
+root=$(scratch_root)
+# shellcheck disable=SC2016 # literal ${NAME} text
+sed -i 's|\${DOTNET_SDK_VERSION}|10.0.405|g' "$root/$example"
+run_check "$root" check
+assert_eq "status" 1 "$status"
+# shellcheck disable=SC2016 # literal ${NAME} text
+assert_line "path and name" "$example" 'DOTNET_SDK_VERSION is never used (no ${DOTNET_SDK_VERSION})' "$out"
+
+case_desc=check_refuses_an_unpinned_npx
+root=$(scratch_root)
+for f in "${dockerfiles[@]}"; do add_line "$root/$f" 'RUN npx --yes playwright install chromium' inside; done
+run_check "$root" check
+assert_eq "status" 1 "$status"
+for f in "${dockerfiles[@]}"; do assert_line "$f" "$f" "npx runs playwright with no pinned version" "$out"; done
+root=$(scratch_root)
+# shellcheck disable=SC2016 # literal ${NAME} text
+for f in "${dockerfiles[@]}"; do add_line "$root/$f" 'RUN npx -y playwright@1.2.3 install && /usr/bin/npx --yes tsc@${TSC_VERSION} -v' inside; done
+run_check "$root" check
+assert_eq "pinned status" 0 "$status"
+assert_eq "pinned output" "" "$out"
+
+case_desc=check_requires_the_playwright_run_to_use_the_pin
+root=$(scratch_root)
+# shellcheck disable=SC2016 # literal ${NAME} text
+sed -i 's|playwright@\${PLAYWRIGHT_VERSION}|playwright@1.2.3|' "$root/$example"
+run_check "$root" check
+assert_eq "status" 1 "$status"
+assert_line "path and name" "$example" "PLAYWRIGHT_VERSION is never used" "$out"
 
 case_desc=check_names_a_pin_that_differs_between_files
 root=$(scratch_root)

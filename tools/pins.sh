@@ -40,6 +40,11 @@
 #       it works (a check inside the body of an if is allowed); a & or ; inside a quoted URL cuts it, so such a download is
 #       refused as used before its check; a check inside an echo "$(...)" counts as a check though echo always succeeds; a
 #       missing "# ---- End project toolchain" line is a fault.
+#         - every RUN stage whose command word is npx (path-qualified or not) names its package with @<x.y.z> or @${NAME}
+#           once its -options (--yes, -y) are skipped; npx with no pinned version is refused, as it runs whatever is newest;
+#       and, in the example's Dockerfile only, the nine toolchain pins (EXAMPLE_PIN_NAMES: the .NET SDK version and its two
+#       SHA512s, the NodeSource and Docker apt key fingerprints, kubectl's version and two SHA256s, the Playwright version),
+#       each present once, well formed and used (${NAME} appears on some line besides its own ARG).
 #       Prints one "pins: <path>: <what is wrong>" line per fault; prints nothing when all is well.
 #   pins.sh refresh [--accept-key]
 #       Network. Reads every pin from its vendor (the registry digest of the template's ubuntu tag, the Claude Code and agy
@@ -57,6 +62,10 @@ PINS_ROOT=${PINS_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
 readonly PIN_NAMES=(UBUNTU_DIGEST GH_APT_FINGERPRINTS CLAUDE_VERSION CLAUDE_SHA256_AMD64 CLAUDE_SHA256_ARM64
     AGY_URL_AMD64 AGY_SHA512_AMD64 AGY_URL_ARM64 AGY_SHA512_ARM64)
 
+# The nine pins only the example's Project toolchain section holds (the template and codeo's own Dockerfile have none of them).
+readonly EXAMPLE_PIN_NAMES=(DOTNET_SDK_VERSION DOTNET_SHA512_AMD64 DOTNET_SHA512_ARM64 NODESOURCE_APT_FINGERPRINTS
+    DOCKER_APT_FINGERPRINTS KUBECTL_VERSION KUBECTL_SHA256_AMD64 KUBECTL_SHA256_ARM64 PLAYWRIGHT_VERSION)
+
 usage_error() { echo "usage: pins.sh check | refresh [--accept-key]" >&2; exit 2; }
 
 # The three Dockerfiles, relative to PINS_ROOT, the template first.
@@ -64,6 +73,9 @@ pin_files() {
     printf '%s\n' templates/containers/.devcontainer/Dockerfile .devcontainer/Dockerfile \
         examples/csharp-angular/.devcontainer/Dockerfile
 }
+
+# The example's Dockerfile, relative to PINS_ROOT.
+example_file() { echo examples/csharp-angular/.devcontainer/Dockerfile; }
 
 # pin_value <file> <NAME>: prints the value of the one "ARG NAME=" line; returns 1 when there are none or more than one.
 pin_value() {
@@ -78,13 +90,14 @@ pin_ok() {
     local name=$1 value=$2 sorted
     case "$name" in
         UBUNTU_DIGEST) [[ $value =~ ^sha256:[0-9a-f]{64}$ ]] ;;
-        GH_APT_FINGERPRINTS)
+        GH_APT_FINGERPRINTS|NODESOURCE_APT_FINGERPRINTS|DOCKER_APT_FINGERPRINTS)
             [[ $value =~ ^[0-9A-F]{40}(,[0-9A-F]{40})*$ ]] || return 1
             sorted=$(printf '%s\n' "${value//,/$'\n'}" | LC_ALL=C sort -u | paste -sd,)
             [[ $sorted == "$value" ]] ;;
-        CLAUDE_VERSION) [[ $value =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ;;
-        CLAUDE_SHA256_*) [[ $value =~ ^[0-9a-f]{64}$ ]] ;;
-        AGY_SHA512_*) [[ $value =~ ^[0-9a-f]{128}$ ]] ;;
+        CLAUDE_VERSION|DOTNET_SDK_VERSION|PLAYWRIGHT_VERSION) [[ $value =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ;;
+        KUBECTL_VERSION) [[ $value =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] ;;
+        CLAUDE_SHA256_*|KUBECTL_SHA256_*) [[ $value =~ ^[0-9a-f]{64}$ ]] ;;
+        AGY_SHA512_*|DOTNET_SHA512_*) [[ $value =~ ^[0-9a-f]{128}$ ]] ;;
         AGY_URL_*) [[ $value =~ ^https://storage\.googleapis\.com/antigravity-public/[^[:space:]]+$ ]] ;;
         *) return 1 ;;
     esac
@@ -189,6 +202,15 @@ check_run() {
         stage=${stages[k]}
         [[ ${seps[k]} == '|' ]] || piped=0
         [[ $stage =~ [^[:space:]] ]] || continue
+        # npx fetches and runs a package: its first word must carry @<x.y.z> or @${NAME}, after its -options.
+        lead_strip "$stage"
+        read -r w rest <<<"$LEAD" || true
+        if [[ ${w##*/} == npx ]]; then
+            while read -r w rest <<<"$rest" && [[ $w == -* ]]; do :; done
+            if [[ -n $w && ! $w =~ @([0-9]+\.[0-9]+\.[0-9]+|\$\{[A-Za-z_][A-Za-z0-9_]*\})$ ]]; then
+                fault "$rel" "line $start: npx runs $w with no pinned version (use npx --yes <package>@<x.y.z or \${NAME}>)"
+            fi
+        fi
         if is_check "$stage"; then
             # lead_strip (inside is_check) left the command word at the start of $LEAD.
             read -r w _ <<<"$LEAD" || true
@@ -360,6 +382,17 @@ check() {
                 fault "$rel" "$name is [$value] but ${seen_in[$name]} has [${seen[$name]}]"
             fi
         done
+        if [[ $rel == "$(example_file)" ]]; then
+            for name in "${EXAMPLE_PIN_NAMES[@]}"; do
+                if ! value=$(pin_value "$PINS_ROOT/$rel" "$name"); then
+                    fault "$rel" "$name: want exactly one ARG $name= line"
+                elif ! pin_ok "$name" "$value"; then
+                    fault "$rel" "$name: malformed value [$value]"
+                elif ! grep -v "^ARG ${name}=" "$PINS_ROOT/$rel" | grep -qF "\${${name}}"; then
+                    fault "$rel" "$name is never used (no \${${name}})"
+                fi
+            done
+        fi
         check_instructions "$rel"
         if [[ -z $tag_in ]]; then tag=$FIRST_TAG tag_in=$rel
         elif [[ -n $FIRST_TAG && -n $tag && $FIRST_TAG != "$tag" ]]; then
