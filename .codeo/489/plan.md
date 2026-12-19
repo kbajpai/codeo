@@ -111,6 +111,15 @@ Option 1 — keep the five exact lines in `codeo gate settings`, add `--sources`
 - 2026-12-19 — constraints that hold whatever the answers: the repository's committed `gate.*` values stay the fallback; the gate trusts only the gatekeeper's own settings, never the pull request's (`docs/gate.md` line 110), and `review_prepare` copies the config into the trial tree, so it needs to copy the merged view; `.github/workflows/` and the rulesets are not touched; `tests/run.sh` unsets `CODEO_*`, so tests supply the user file through an isolated `XDG_CONFIG_HOME`; no `SHA256SUMS` edit (`tools/release.sh prepare` writes it).
 - 2026-12-19 — exploration was delegated to a read-only Explore subagent on sonnet; its two load-bearing claims (`gate_settings` at `scripts/gate.sh:58` and doctor's skip at `scripts/doctor.sh:197` and `662`) were re-read here and hold. Its inference that a `github` user's label would be picked up by a `local` gatekeeper is from reading `gate.sh`, not from running it.
 
+### Footprint
+
+```
+files:      lib/gate-user.sh, lib/env.sh, scripts/gate.sh, scripts/doctor.sh, tests/gate-user.test.sh, tests/run.sh, tests/fixtures/doctor-lib.sh, tests/doctor-3.test.sh, tests/codeo-help.test.sh, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, docs/gate.md, docs/configuration.md, docs/troubleshooting.md, docs/skills.md, docs/release-checklist.md, docs/plans/2026-12-19-per-user-gate-mode-switch-489.md, CONTRIBUTING.md, changelog.d/489.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
