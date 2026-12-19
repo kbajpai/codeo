@@ -1,4 +1,4 @@
-# Issue — issue
+# Issue #493 — issue
 
 | | |
 |---|---|
@@ -18,7 +18,7 @@ Proposed: title "Fix three behaviour defects left by the per-user gate-mode swit
 
 ## Outcome
 
-_Pending — draft awaiting approval._
+Filed as #493, approved by the engineer at the review gate.
 
 ## Log
 
@@ -82,3 +82,4 @@ Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/code
 - Surfaced in `.codeo/done/489/qc.md` round 1 (F2, F6, F9); #489 merged as #492.
 - Code: `lib/gate-user.sh` (`gate_user_file`), `scripts/gate.sh`, `scripts/doctor.sh`; docs: `docs/gate.md`.
 - Found by `/codeo:triage`, run `2026-12-19.kbajpai.3`, Q1.
+- 2026-12-19 — filed #493
