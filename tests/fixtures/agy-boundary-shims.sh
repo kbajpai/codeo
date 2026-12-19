@@ -17,7 +17,9 @@
 #   flag.owned           the set-up ownership find (-user ... -print) prints /srv/leftover: the uid owns a file
 #   flag.sweepfail       the sweep find (-user ... -delete) exits 2   flag.sweepnoise  it exits 1 (expected noise)
 #   flag.walk127         the set-up ownership find exits 127          flag.walk-eacces  rc 1, stderr Permission denied
-#   flag.walk-enoent     rc 1, stderr only No such file or directory lines
+#   flag.walk-enoent     rc 1, stderr only `find: '<path>': No such file or directory` lines (and a blank one)
+#   flag.walk-rc2        rc 2        flag.walk-sudo-enoent  rc 1, stderr `sudo: x: No such file or directory`
+#   flag.walk-block      writes a stderr line, then blocks two seconds (an interrupted walk)
 #   flag.timeout-setup   the set-up ownership scan (timeout ... find ... -quit) times out (exit 124)
 #   flag.timeout-sweep   the teardown sweep (timeout ... -delete) times out (exit 124)
 # The ipcrm shim only logs its arguments.
@@ -152,7 +154,10 @@ for a in "$@"; do
         if [[ " $* " == *" -print "* ]]; then
             flag walk127 && exit 127
             flag walk-eacces && { echo "find: '/x': Permission denied" >&2; exit 1; }
-            flag walk-enoent && { printf "find: '/tmp/a': No such file or directory\nfind: '/tmp/b': No such file or directory\n" >&2; exit 1; }
+            flag walk-rc2 && exit 2
+            flag walk-sudo-enoent && { echo "sudo: x: No such file or directory" >&2; exit 1; }
+            flag walk-block && { echo "find: '/x': Permission denied" >&2; sleep 2; exit 1; }
+            flag walk-enoent && { printf "find: '/tmp/a': No such file or directory\n\nfind: '/tmp/b': No such file or directory\n" >&2; exit 1; }
         fi
         exit 0
     fi

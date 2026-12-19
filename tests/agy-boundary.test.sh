@@ -235,6 +235,8 @@ case_fail_uid_owns_nothing() {
     assert_match userdel '^userdel -r -f ' "$(grep '^userdel ' "$log")"
 }
 setup_walk127() { touch "$cdir/shim/flag.walk127"; }
+setup_walk_rc2() { touch "$cdir/shim/flag.walk-rc2"; }
+setup_walk_sudo_enoent() { touch "$cdir/shim/flag.walk-sudo-enoent"; }
 setup_walk_eacces() { touch "$cdir/shim/flag.walk-eacces"; }
 case_fail_uid_owns_nothing_walk_error() {
     fail_case "uid owns nothing" setup_walk127
@@ -242,6 +244,28 @@ case_fail_uid_owns_nothing_walk_error() {
     assert_eq no-delete "" "$(grep -E -- ' -delete|^ipcrm ' "$log" || true)"
     fail_case "uid owns nothing" setup_walk_eacces
     assert_match unreadable "^uid owns nothing — the ownership walk could not read find: '/x': Permission denied, so it could not be proved\$" "$boundary_failure"
+}
+case_fail_uid_owns_nothing_walk_error_more() {
+    fail_case "uid owns nothing" setup_walk_rc2
+    assert_match rc2 '^uid owns nothing — the ownership walk could not run \(exit 2\)$' "$boundary_failure"
+    fail_case "uid owns nothing" setup_walk_sudo_enoent
+    assert_match anchored '^uid owns nothing — the ownership walk could not read sudo: x: No such file or directory, so ' "$boundary_failure"
+}
+case_walk_stderr_removed_on_signal() {
+    new_case
+    touch "$cdir/shim/flag.walk-block"
+    set -m
+    bash "$cli" session a --checkout "$checkout" --scratch "$scr" --agy "$cdir/agy" -- true >/dev/null 2>&1 &
+    local pid=$! i
+    for ((i = 0; i < 100; i++)); do
+        grep -q -- ' -print -quit$' "$log" && break
+        sleep 0.05
+    done
+    kill -TERM "$pid"
+    wait "$pid" 2>/dev/null || true
+    set +m
+    assert_eq no-walk-file "" "$(find "$state_dir" -name '*.walk*')"
+    assert_clean
 }
 case_uid_owns_nothing_tolerates_vanished_files() {
     new_case
@@ -392,6 +416,10 @@ case_sweep_starting_points() {
         'tmpfs /dev/shm tmpfs rw,nosuid,nodev 0 0' \
         'mqueue /dev/mqueue mqueue rw 0 0' \
         'securityfs /sys/kernel/security securityfs rw 0 0' \
+        'portal /run/user/1000/doc fuse.portal rw 0 0' \
+        'gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0' \
+        'gvfs /run/user/1000/old fuse.gvfs-fuse-daemon rw 0 0' \
+        'sshfs /mnt/ssh fuse.sshfs rw 0 0' \
         '/dev/sda1 /mnt/a\040b ext4 rw 0 0' \
         'overlay / overlay rw,relatime 0 0' >"$cdir/shim/mounts"
     boundary_up a "$checkout" "$scr" "$cdir/agy"
@@ -400,8 +428,8 @@ case_sweep_starting_points() {
     home=$cdir/shim/home/$user
     boundary_down
     local excl="! -path $home ! -path $home/* ! -path /var/mail/$user ! -path /var/spool/mail/$user"
-    assert_eq sweep "find / /dev/shm /dev/mqueue /mnt/a b -xdev -depth -user $uid $excl -delete" "$(grep -E ' -delete$' "$log" | tr -d '\r')"
-    assert_eq setup-scan "find / /dev/shm /dev/mqueue /mnt/a b -xdev -user $uid $excl -print -quit" "$(grep -E ' -print -quit$' "$log" | grep -- ' -user ')"
+    assert_eq sweep "find / /dev/shm /dev/mqueue /mnt/ssh /mnt/a b -xdev -depth -user $uid $excl -delete" "$(grep -E ' -delete$' "$log" | tr -d '\r')"
+    assert_eq setup-scan "find / /dev/shm /dev/mqueue /mnt/ssh /mnt/a b -xdev -user $uid $excl -print -quit" "$(grep -E ' -print -quit$' "$log" | grep -- ' -user ')"
     n=$(grep -cE ' -delete$' "$log")
     assert_eq one-sweep 1 "$n"
 }
@@ -707,7 +735,7 @@ case_reap_removes_a_stale_tmp() {
     assert_eq tmp-gone "" "$(find "$state_dir" -mindepth 1)"
 }
 
-for c in fail_scratch_writable fail_uid_owns_nothing fail_uid_owns_nothing_timeout fail_uid_owns_nothing_walk_error uid_owns_nothing_tolerates_vanished_files reap_unproved_state_never_sweeps sweep_exit_one_is_quiet sweep_starting_points ipc_removed sweep_failure_continues short_mode_round_trip token_unified_layout token_only_empty signal_during_boundary_up name_collision reap_removes_a_stale_tmp checks_order fail_sudo fail_tools fail_tools_ps fail_sign_in_token fail_user_created fail_checkout_write_refused \
+for c in fail_scratch_writable fail_uid_owns_nothing fail_uid_owns_nothing_timeout fail_uid_owns_nothing_walk_error fail_uid_owns_nothing_walk_error_more walk_stderr_removed_on_signal uid_owns_nothing_tolerates_vanished_files reap_unproved_state_never_sweeps sweep_exit_one_is_quiet sweep_starting_points ipc_removed sweep_failure_continues short_mode_round_trip token_unified_layout token_only_empty signal_during_boundary_up name_collision reap_removes_a_stale_tmp checks_order fail_sudo fail_tools fail_tools_ps fail_sign_in_token fail_user_created fail_checkout_write_refused \
     fail_home_write_refused fail_checkout_not_writable_by_others fail_sudo_as_the_second_user_refused \
     fail_checkout_read fail_checkout_read_profile_b platform world_writable_in_checkout profile_b_mode \
     teardown_sweep_order survivor_blocks_root_steps zombie_does_not_block_teardown handback_failure_is_reported down_idempotent_and_signals reap_stale hostile_names useradd_fails cli_session; do

@@ -88,6 +88,8 @@ _b_sweep_starts() {
     while read -r dev mnt type rest; do
         case "$type" in
             proc | sysfs | cgroup | cgroup2 | devpts | securityfs | debugfs | tracefs | pstore | bpf | configfs | fusectl | binfmt_misc) continue ;;
+            # per-user FUSE mounts of a desktop session refuse even root (Permission denied)
+            fuse.portal | fuse.gvfsd-fuse | fuse.gvfs-fuse-daemon) continue ;;
         esac
         printf -v mnt '%b' "${mnt//\\/\\0}"
         [[ $mnt == /* && $mnt != *$'\n'* ]] || continue
@@ -270,7 +272,7 @@ _b_teardown() {
         fi
     fi
     if [[ -n $file ]]; then
-        rm -f -- "$file"
+        rm -f -- "$file" "$file.walk"
     fi
     return 0
 }
@@ -355,7 +357,7 @@ _b_probe_write() {
 
 _b_up_run() {
     local profile=$1 checkout=$2 scratch=$3 agy_cmd=$4
-    local os missing='' tool agy_path token tokens have_token suffix user entry uid home ww rc dir other state errf bad line
+    local os missing='' tool agy_path token tokens have_token suffix user entry uid home ww rc dir other state errf bad badline line
 
     if [[ $profile != a && $profile != b ]]; then
         boundary_failure="usage — the profile is a or b, not '$profile'"
@@ -474,14 +476,19 @@ _b_up_run() {
         return 3
     fi
     _b_owner_excl "$user" "$home"
-    errf=$(mktemp "$dir/$user.walk.XXXXXX") || { _b_fail "uid owns nothing" "cannot make a temporary file in $dir"; return 3; }
+    # find's stderr: a fixed sibling of the state file, so teardown (every handled ending, a reap
+    # included) removes it with the state
+    errf=$boundary_state.walk
+    (umask 077 && : >"$errf") || { _b_fail "uid owns nothing" "cannot make $errf"; return 3; }
     ww=$(timeout -k 5 120 sudo -n env PATH=$_b_root_path find "${_b_starts[@]}" -xdev -user "$uid" "${_b_excl[@]}" -print -quit 2>"$errf") || rc=$?
     # fail closed: only rc 0, or rc 1 whose every stderr line is a vanished file, counts as a walk
     # that finished
-    bad=
+    bad=0 badline=
     if [[ $rc -eq 1 ]]; then
         while IFS= read -r line || [[ -n $line ]]; do
-            [[ $line == *'No such file or directory' ]] || { bad=$line; break; }
+            [[ -z $line || $line == "find: '"*"': No such file or directory" ]] && continue
+            bad=1 badline=$line
+            break
         done <"$errf"
     fi
     rm -f -- "$errf"
@@ -497,8 +504,8 @@ _b_up_run() {
         _b_fail "uid owns nothing" "the ownership walk could not run (exit $rc)"
         return 3
     fi
-    if [[ $rc -eq 1 && -n $bad ]]; then
-        _b_fail "uid owns nothing" "the ownership walk could not read $bad, so it could not be proved"
+    if [[ $rc -eq 1 && $bad -eq 1 ]]; then
+        _b_fail "uid owns nothing" "the ownership walk could not read $badline, so it could not be proved"
         return 3
     fi
     printf '%s\n' "proved=1" >>"$boundary_state"
