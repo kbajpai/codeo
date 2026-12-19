@@ -13,6 +13,7 @@
 | [What it is and why](#what-it-is-and-why) | The private-repository cost and the serialized trial merge |
 | [Requirements](#requirements) | The gatekeeper and the optional Mac |
 | [Setting it up](#setting-it-up) | `gate.mode`, the keys, `codeo gate status`, the doctor row |
+| [Switching modes, per user](#switching-modes-per-user) | Your own mode, the user file, several people on one repository |
 | [Running it](#running-it) | Each subcommand, the exit codes, what each outcome does on the pull request |
 | [What runs from where](#what-runs-from-where) | Which copy of each script runs, and who may queue a pull request |
 | [The Mac](#the-mac) | What is sent, what counts as infrastructure |
@@ -28,7 +29,7 @@ On a private repository on GitHub Free, Actions minutes are limited and a branch
 
 ```mermaid
 flowchart TD
-  A["gate.sh run N"] --> B{"gate.mode local, or --dry-run?"}
+  A["gate.sh run N"] --> B{"effective gate mode local, or --dry-run?"}
   B -- no --> X2["exit 2"]
   B -- yes --> C{"flock -n"}
   C -- busy --> X75["exit 75"]
@@ -47,7 +48,7 @@ flowchart TD
   K --> L["proof comment; exit 0"]
 ```
 
-The queue is not a merge lock on GitHub. The trial merge and the squash merge are the same tree only while `origin/main` and the pull request head are unchanged, so the run re-fetches `origin/main` and re-reads the head immediately before merging and exits 3 if either moved. `--match-head-commit` pins only the pull request head: GitHub offers no way to pin the base, so `origin/main` moving between that final re-check and GitHub performing the squash is not caught, and that short window is accepted. A person merging by hand bypasses the queue, and with `gate.mode: "local"` the doctor reads no rulesets, so nothing server-side protects the base branch.
+The queue is not a merge lock on GitHub. The trial merge and the squash merge are the same tree only while `origin/main` and the pull request head are unchanged, so the run re-fetches `origin/main` and re-reads the head immediately before merging and exits 3 if either moved. `--match-head-commit` pins only the pull request head: GitHub offers no way to pin the base, so `origin/main` moving between that final re-check and GitHub performing the squash is not caught, and that short window is accepted. A person merging by hand bypasses the queue, and with the effective gate mode `local` the doctor reads no rulesets, so nothing server-side protects the base branch.
 
 ## Requirements
 
@@ -68,11 +69,78 @@ Put the keys in `.codeo/config.json` under `gate` (the full table is in [Configu
 { "gate": { "mode": "local", "macHost": "mini", "macMode": "advisory", "prReview": "off", "queueLabel": "ready-to-merge" } }
 ```
 
-- `gate.mode`: `github` (the default) or `local`. `run` (without `--dry-run`), `next` and `watch` refuse with exit 2 unless it is `local`; `--dry-run`, `status` and `settings` always work.
+- `gate.mode`: `github` (the default) or `local`; the repository's default, which your own setting overrides (see [Switching modes, per user](#switching-modes-per-user)). `run` (without `--dry-run`), `next` and `watch` refuse with exit 2 unless the effective mode is `local`; `--dry-run`, `status` and `settings` always work.
 - `gate.macHost`, `gate.macMode` (`off`, `advisory`, `required`; the default is `required` when a Mac host is set and `off` otherwise), `gate.prReview` (`off`, `advisory`, `required`), `gate.queueLabel`.
-- `CODEO_GATE_MAC_HOST` overrides `gate.macHost` for one run.
+- `gate.macHost`, `gate.macMode` and `gate.prReview` are likewise defaults that your own setting overrides. `CODEO_GATE_MAC_HOST` overrides `macHost`, yours and the repository's, for one run.
 
-Check the setup with `codeo gate status`, which prints the effective settings, who holds the lock and what is queued, and with `/codeo:doctor`, whose `gate` row appears for `local` mode and prints as `fail` for any other invalid `gate.mode` value (any value but `github` or `local`).
+Check the setup with `codeo gate status`, which prints the effective settings, who holds the lock and what is queued, and with `/codeo:doctor`, whose `gate` row appears when the effective mode (your own, else `gate.mode`) is `local`, and prints as `fail` for an invalid mode value (any value but `github` or `local`) and for an unusable user file.
+
+## Switching modes, per user
+
+`gate.mode` in `.codeo/config.json` is the repository's default. Each person can override it for themselves, on their own machine, without touching the repository. The settings live in `${XDG_CONFIG_HOME:-$HOME/.config}/codeo/gate.json`, a JSON object with one entry per repository, keyed by the lowercase `<owner>/<name>`:
+
+```json
+{ "acme/widgets": { "mode": "local", "macHost": "mini", "macMode": "advisory", "prReview": "off" } }
+```
+
+The four per-user keys are `mode`, `macHost`, `macMode` and `prReview`, with the same allowed values as their `gate.*` namesakes. `queueLabel` stays repository-wide, because the label is a hand-over between people. The file is created with mode `0600` in a `0700` directory, and the entry for another repository is never changed.
+
+| Command | What it does |
+|---|---|
+| `codeo gate config set <key> <value>` | Validates the value as `.codeo/config.json` would and stores it for this repository. |
+| `codeo gate config unset <key>` | Removes your setting, so the repository's value (or the default) applies again. |
+| `codeo gate config show` | Prints your own settings for this repository. |
+| `codeo gate settings --sources` | Prints the effective settings with where each came from. `codeo gate status` shows the same sources beside each value. |
+
+To become a gatekeeper, run `codeo gate config set mode local`, and add `macHost` and `macMode` for a Mac. To go back, run `codeo gate config unset mode` (or `codeo gate config set mode github`). Nothing else changes: the repository's file is not edited, so nothing is committed.
+
+Each setting comes from one of four sources, shown beside it by `--sources` and `status`:
+
+- `env`: `CODEO_GATE_MAC_HOST`, for `macHost` only, for one run.
+- `user`: your own setting.
+- `repo`: `gate.*` in `.codeo/config.json`.
+- `default`: the built-in default. A `macMode` that is derived (`required` with a host, else `off`) has the source `default`.
+
+```mermaid
+flowchart TD
+    A[gate.sh / doctor.sh start] --> B{CODEO_GATE_MAC_HOST set,<br/>for macHost only?}
+    B -- yes --> M[macHost = env, source env]
+    B -- no --> C{key in your user file<br/>for owner/name?}
+    C -- yes --> U[value = user, source user]
+    C -- no --> D{key in .codeo/config.json gate.*?}
+    D -- yes --> R[value = repo, source repo]
+    D -- no --> F[built-in default, source default]
+    U --> V[validate with the same rules]
+    R --> V
+    F --> V
+    M --> V
+```
+
+For `mode`, `macMode` and `prReview` the order is your own setting, then `gate.*`, then the default. For `macHost` it is `CODEO_GATE_MAC_HOST` (one run), then your own, then the repository's. The label is the repository's, then the default. Every value is validated by the same rules whatever its source, so a bad value in your own file is refused as a bad repository value is.
+
+If the user file cannot be used, `codeo gate` says so and names the file. Invalid JSON, or the wrong shape (the root, or this repository's entry, is not an object), makes every `config` verb exit 2 and leaves the file untouched: edit or delete it. A key that is present but not a non-empty string (`""`, a number, `null`) is repaired with `codeo gate config unset <key>`. A non-empty string that is not an allowed value is rejected like a bad repository value.
+
+### Several people on one repository
+
+Each person's mode is their own: one person can be the gatekeeper in `local` mode while another stays in `github` mode, on the same repository.
+
+```mermaid
+sequenceDiagram
+    participant A as alice (mode local)
+    participant GH as GitHub
+    participant B as bob (mode github)
+    B->>GH: opens a pull request
+    GH->>GH: CI runs the workflows
+    A->>GH: labels it ready-to-merge
+    A->>A: codeo gate run validates the trial merge
+    A->>GH: gh pr merge (succeeds once the required checks are in)
+    B->>GH: merges pull requests by hand
+```
+
+- GitHub CI keeps running for every pull request, because the gate never edits the workflows. The gate's merge call succeeds only once GitHub has the required checks, or when the account may bypass them.
+- The `ready-to-merge` label is the explicit hand-over to any gatekeeper. A person in GitHub mode does not apply it, and merges by hand.
+- The lock is per clone, so two gatekeepers are not serialized: a pull request validated by one can move `origin/main` under the other, which the final re-check then reports (exit 3).
+- The file is per person per machine, so a fresh clone or an issue container starts from the repository default until you set your own mode there.
 
 ## Running it
 
@@ -83,8 +151,9 @@ Check the setup with `codeo gate status`, which prints the effective settings, w
 | `codeo gate run <PR#> --no-merge` | The same as a merging run, except that it never calls `gh pr merge`; the proof comment says "validated, not merged". |
 | `codeo gate next` | Takes the oldest pull request carrying the queue label that the gate would accept and runs it. A queued pull request it would refuse (a draft, a fork, an author without write access) is skipped, with one `skipping PR #<n>: <reason>` line on stderr and no change to its label or comments. Prints that nothing is queued (or that nothing queued can be validated), and exits 0, when there is none. |
 | `codeo gate watch [--interval <s>] [--once]` | Loops `next`; the interval is 60 seconds by default. `--once` runs one cycle. Exits 0 on `INT` or `TERM` between cycles. |
-| `codeo gate status` | Prints the lock holder and the queue. |
-| `codeo gate settings` | Prints the effective settings, one `key=value` per line. |
+| `codeo gate status` | Prints the effective settings with a source beside each value, the lock holder and the queue. |
+| `codeo gate settings [--sources]` | Prints the effective settings, one `key=value` per line; `--sources` adds where each came from. |
+| `codeo gate config set\|unset\|show` | Your own settings for this repository (see [Switching modes, per user](#switching-modes-per-user)). |
 
 Every line it prints starts `codeo gate: `.
 
@@ -94,7 +163,7 @@ Every line it prints starts `codeo gate: `.
 |---|---|---|
 | 0 | Merged; or a green `--dry-run` or `--no-merge`; or nothing queued | Merged, then one proof comment |
 | 1 | A gate failed, or the trial merge conflicted | The queue label is removed and one failure comment is posted |
-| 2 | Usage, an invalid setting, no usable `.codeo/config.json` (or not a git repository), a missing prerequisite, a refused pull request, or `gate.mode` is not `local` for a merging run | The label is kept, no comment |
+| 2 | Usage, an invalid setting, no usable `.codeo/config.json` (or not a git repository), a missing prerequisite, a refused pull request, or the effective gate mode is not `local` for a merging run | The label is kept, no comment |
 | 3 | The pull request head or `origin/main` moved during the run; nothing merged | The label is kept, one comment says the pull request will be re-validated |
 | 4 | Infrastructure: `gh` or the network failed, `shellcheck` is missing or is a version other than the pin, a required Mac is unreachable or lacks bash 4.3, a required review did not run, the merge call itself failed (a call that failed after the pull request was merged, deleting the branch say, counts as merged: exit 0 with the proof comment), or (`next` and `watch`) a gate failed and `gh` could not take the label off | The label is kept and no comment is posted, except in the last case, where the failure comment was posted |
 | 75 | Another run holds the lock | The label is kept, no comment |
@@ -107,7 +176,7 @@ A refused pull request is one that is closed, a draft, aimed at another base, fr
 
 A queued pull request's tests run on your hardware, so the gate limits who can queue one: only a same-repository pull request whose author has write, maintain or admin permission is accepted.
 
-A run makes two temporary worktrees under `<git-common-dir>/codeo/gate/`: `main-<sha>`, a trusted copy of `origin/main`, and `trial-<PR>`, the trial merge. `scripts/qc-verdict.sh` runs from the `main` copy against the trial tree, with exact SHAs, so a pull request that rewrites it to `exit 0` still fails. `scripts/containers.sh --check`, `tools/shellcheck.sh` and `tests/run.sh` run in the trial worktree, because they judge its content. `gate-mac.sh` and `review.sh` are the gatekeeper's own installed copies, never the pull request's. The settings those scripts read are the gatekeeper's too: the `.codeo/config.json` of the checkout you started the gate in is the only configuration the gate trusts, and the pull request's own `.codeo/config.json` (which a pull request may change) is never used for the gate's, the review's or the Mac's settings. Before the review starts, the gate replaces the trial tree's copy with yours, in the working tree and in one extra commit on top of the trial merge (a pull request that deletes the file, or replaces it or `.codeo` with a link, gets yours all the same), and `review.agy.command` must then be a bare name found on `PATH` or an absolute path: a relative path with a slash would resolve inside the pull request's tree, so it is refused (exit 4, the label is kept). The four gates that run in the trial tree (`scripts/containers.sh --check`, `tools/shellcheck.sh`, `tests/run.sh`, and on the Mac `tests/mac-check.sh`) execute the pull request's own code by design, so they are as trusted as the pull request's author, which is why only writers may queue one. The trial merge commit is made as `codeo-gate <gate@codeo.invalid>`, not as you. On every exit path, `INT` and `TERM` included, both worktrees, the `refs/codeo-gate/*` refs and the Mac's job and temporary files are removed (see [The Mac](#the-mac)), and a run that takes the lock first sweeps what a crashed one left.
+A run makes two temporary worktrees under `<git-common-dir>/codeo/gate/`: `main-<sha>`, a trusted copy of `origin/main`, and `trial-<PR>`, the trial merge. `scripts/qc-verdict.sh` runs from the `main` copy against the trial tree, with exact SHAs, so a pull request that rewrites it to `exit 0` still fails. `scripts/containers.sh --check`, `tools/shellcheck.sh` and `tests/run.sh` run in the trial worktree, because they judge its content. `gate-mac.sh` and `review.sh` are the gatekeeper's own installed copies, never the pull request's. The settings those scripts read are the gatekeeper's too, and so is your user file, which is read only on the gatekeeper's machine and never copied into a trial tree: the `.codeo/config.json` of the checkout you started the gate in is the only configuration the gate trusts, and the pull request's own `.codeo/config.json` (which a pull request may change) is never used for the gate's, the review's or the Mac's settings. Before the review starts, the gate replaces the trial tree's copy with yours, in the working tree and in one extra commit on top of the trial merge (a pull request that deletes the file, or replaces it or `.codeo` with a link, gets yours all the same), and `review.agy.command` must then be a bare name found on `PATH` or an absolute path: a relative path with a slash would resolve inside the pull request's tree, so it is refused (exit 4, the label is kept). The four gates that run in the trial tree (`scripts/containers.sh --check`, `tools/shellcheck.sh`, `tests/run.sh`, and on the Mac `tests/mac-check.sh`) execute the pull request's own code by design, so they are as trusted as the pull request's author, which is why only writers may queue one. The trial merge commit is made as `codeo-gate <gate@codeo.invalid>`, not as you. On every exit path, `INT` and `TERM` included, both worktrees, the `refs/codeo-gate/*` refs and the Mac's job and temporary files are removed (see [The Mac](#the-mac)), and a run that takes the lock first sweeps what a crashed one left.
 
 Every gate except the Mac pipeline (`mac_start`) is started with `SIGINT` and `SIGQUIT` at their default, because the job that launches it resets them, so a test that traps `INT` sees it. A gatekeeper that was itself started with `SIGINT` ignored (a background job of a non-interactive script, say) cannot undo that. The `tests/run.sh` gate runs without the gatekeeper's `CODEO_*` variables, except `CODEO_TEST_JOBS` and `CODEO_TEST_TIMES`, which are the runner's own settings; `tests/run.sh` also drops them for the test files it starts. Every timestamp the gate prints is UTC (`…Z`), whatever the host's time zone and whether `TZ` is set.
 
@@ -123,7 +192,7 @@ Only three outcomes are infrastructure, which retries the pull request (exit 4 u
 - Turn on Remote Login on the Mac (System Settings, General, Sharing); without it `ssh` is refused whatever `~/.ssh/authorized_keys` holds.
 - Add the gatekeeper's public key to the Mac's `~/.ssh/authorized_keys`.
 - Check that `ssh -o BatchMode=yes <host> true` answers from the gatekeeper without a prompt.
-- Set the host with `gate.macHost` in `.codeo/config.json` (or `CODEO_GATE_MAC_HOST`); `/codeo:doctor`'s `gate` row probes it with the same `ssh` check.
+- Set the host with `codeo gate config set macHost <host>` for yourself, or `gate.macHost` in `.codeo/config.json` for everyone (or `CODEO_GATE_MAC_HOST` for one run); `/codeo:doctor`'s `gate` row probes it with the same `ssh` check.
 
 What runs there is `tests/mac-check.sh`. With `gate.macMode` `advisory`, a Mac pass prints nothing; a Mac failure or an unreachable Mac prints one line on stderr, `codeo gate: mac (advisory): <kind> (exit <rc>); not blocking`, and the merge is not stopped, so read the output and not only the exit status.
 
@@ -168,7 +237,7 @@ Enable it with `systemctl --user enable --now codeo-gate.timer`. Exit 75, a busy
 
 ## Turning off the GitHub workflows
 
-The gate does not edit or remove `.github/workflows/`. If the local queue replaces them, disable them yourself.
+The gate never edits or removes `.github/workflows/`. To stop using GitHub CI yourself, switch your own mode (see [Switching modes, per user](#switching-modes-per-user)); that changes nothing for anyone else. Disabling the workflows is a repository-wide decision for the repository's owner.
 
 ## First run
 

@@ -77,6 +77,8 @@
 #                           (default required with a host, else off), prReview off (default), advisory or required
 #                           (either sends the trial tree to Google), queueLabel the label that queues a pull request
 #                           (default ready-to-merge)
+#                           A person's own ${XDG_CONFIG_HOME:-$HOME/.config}/codeo/gate.json (keys mode, macHost, macMode,
+#                           prReview, under their lowercase owner/name) overrides these per user; lib/gate-user.sh reads it
 #   wiki{publish}           optional; publish is a bool, default false: true makes /codeo:close offer to refresh the generated user wiki after a merge that changed the docs, and /codeo:wiki run. Not the wiki entry of modules[]
 #   modules[]               optional modules the project enables
 #   plugin{repo,ref,sha,allow[]}  optional; the codeo plugin this project pins: repo (owner/name), ref (a vN.N.N tag), sha (40 hex: the commit the tag must resolve to) and allow[] (repos the default branch permits, default just its own plugin.repo); read by the dev container's plugins.sh

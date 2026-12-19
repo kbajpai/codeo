@@ -21,7 +21,8 @@
 # sees them in the project), overlays and superpowers (found under CLAUDE_CONFIG_DIR).
 # Printed only when they apply:
 #   priority-labels  only when issue.priority is true.
-#   gate             only when gate.mode is local (a fail row for any value other than github or local): the
+#   gate             only when the effective gate mode is local (the user's own mode from gate.sh config get mode, else
+#                    the committed gate.mode; a fail row for an unusable user file, or for any value other than github or local): the
 #                    gatekeeper's tools (flock, setsid with --wait, git, gh, jq, shellcheck, and tar when gate.macMode is not off) are found, an
 #                    installed shellcheck other than the one tools/shellcheck.sh pins fails, a missing timeout is a warning, and
 #                    with gate.macMode not off a gate.macHost (or CODEO_GATE_MAC_HOST) answers ssh. Under local the
@@ -183,7 +184,7 @@ fetch_gh=0
 command -v gh >/dev/null 2>&1 && fetch_gh=1
 [[ $fetch_gh -eq 0 ]] || fetch_start user gh api -i user
 
-board_owner="" projects="" gate="" gate_mode="" has_board=0
+board_owner="" projects="" gate="" gate_mode="" gate_mode_src=repo gate_user_err="" has_board=0
 repo="" base="" base_enc=""
 allow_repo="" allow_ref="" allow_sha="" allow_has_sha="" allow_base=""
 agy_settings="" agy_settings_rc=0 agy_diag="" agy_cmd="" agy_found=0 agy_keys=0
@@ -195,6 +196,13 @@ if [[ $config_ok -eq 1 ]]; then
     [[ -n "$board_owner" || -n "$projects" ]] && has_board=1
     gate=$(cfg '.board.gateProject // empty')
     gate_mode=$(cfg '.gate.mode // empty')
+    # The effective mode: the user's own (gate.sh config get mode), else the committed gate.mode. A user file that
+    # cannot be used is a gate fail row, and the ruleset rows then follow the committed mode.
+    if gate_user_mode=$(bash "$CODEO_PLUGIN_ROOT/scripts/gate.sh" config get mode 2>&1 </dev/null); then
+        gate_mode=$gate_user_mode gate_mode_src=user
+    elif [[ $? -eq 2 ]]; then
+        gate_user_err=$(head -n 1 <<<"${gate_user_mode#codeo gate: }")
+    fi
     [[ -z "$gate" ]] || projects=$(printf '%s\n%s\n' "$projects" "$gate" | awk 'NF && !seen[$0]++')
     repo="$(cfg .repo.owner)/$(cfg .repo.name)"
     base=$(cfg .baseBranch)
@@ -660,8 +668,10 @@ elif [[ $config_ok -eq 0 ]]; then
     report fail ruleset "skipped: config is unusable"
     ruleset_skip "skipped: config is unusable"
 elif [[ $gate_mode == local ]]; then
-    report ok ruleset "not checked, gate.mode is local"
-    for r in "${ruleset_rows[@]}"; do report ok "$r" "not checked, gate.mode is local"; done
+    gate_skip="not checked, gate.mode is local"
+    [[ $gate_mode_src != user ]] || gate_skip+=" (your user setting)"
+    report ok ruleset "$gate_skip"
+    for r in "${ruleset_rows[@]}"; do report ok "$r" "$gate_skip"; done
 elif ! command -v gh >/dev/null 2>&1; then
     report fail ruleset "gh is not installed"
     ruleset_skip "gh is not installed" "$(cfg .repo.owner)/$(cfg .repo.name)"
@@ -887,11 +897,15 @@ gate_shellcheck_pin_mismatch() {
     printf '%s %s\n' "${installed:-unknown}" "$pinned"
 }
 
-# gate: only when gate.mode is local (the gatekeeper runs on this machine), and a fail row for a mode that is
-# neither github nor local. The settings are read by gate.sh itself, so doctor and the gatekeeper agree on them.
-if [[ $config_ok -eq 1 && -n $gate_mode && $gate_mode != github ]]; then
+# gate: only when the effective mode is not github: the person's own mode (gate.sh config get mode), else the
+# committed gate.mode (local: the gatekeeper runs on this machine). It is also a fail row for a mode that is neither
+# github nor local, and for an unusable user settings file. The settings are read by gate.sh itself, so doctor and
+# the gatekeeper agree on them.
+if [[ $config_ok -eq 1 && ( -n $gate_user_err || ( -n $gate_mode && $gate_mode != github ) ) ]]; then
     gate_miss=() gate_msg="" gate_mac_state=ok
-    if [[ $gate_mode != local ]]; then
+    if [[ -n $gate_user_err ]]; then
+        report fail gate "$gate_user_err"
+    elif [[ $gate_mode != local ]]; then
         report fail gate "gate.mode must be \"github\" or \"local\", not \"$gate_mode\""
     elif ! gate_set=$(bash "$CODEO_PLUGIN_ROOT/scripts/gate.sh" settings 2>&1 </dev/null); then
         report fail gate "$(head -n 1 <<<"${gate_set#codeo gate: }")"

@@ -83,7 +83,7 @@ gate_setup() {
     export GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.com GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.com
     : >"$GIT_CONFIG_GLOBAL"
     unset CODEO_GATE_MAC_HOST CODEO_PROJECT_ROOT
-    rm -rf "$scratch/work" "$scratch/origin.git" "$scratch/stubs" "$scratch/ghstate" "$scratch/root"
+    rm -rf "$scratch/work" "$scratch/origin.git" "$scratch/stubs" "$scratch/ghstate" "$scratch/root" "$scratch/xdg"
     gate_bin=$plugin_root/scripts/gate.sh
     unset REVIEW_EXIT REVIEW_READY REVIEW_FIFO
     work=$scratch/work
