@@ -212,8 +212,8 @@ case_teardown_order() {
     sweep=$(line_of '^find /tmp /var/tmp /dev/shm -xdev -user '"$uid"' -delete')
     hand=$(line_of "^find $scr -user $uid -exec chown -h ")
     ud=$(line_of '^userdel -r -f ')
-    [[ $pk -gt 0 && $sweep -gt $pk && $hand -gt $sweep && $ud -gt $hand ]] ||
-        assert_eq "order" "pkill < sweep < hand-back < userdel" "$pk $sweep $hand $ud"
+    [[ $pk -gt 0 && $hand -gt $pk && $sweep -gt $hand && $ud -gt $sweep ]] ||
+        assert_eq "order" "pkill < hand-back < sweep < userdel" "$pk $hand $sweep $ud"
     assert_eq no-link-following "" "$(grep -E '^find .*( -L | -H )' "$log" || true)"
     assert_eq last-call-is-userdel "$ud" "$(wc -l <"$log" | tr -d ' ')"
     assert_clean

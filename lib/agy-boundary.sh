@@ -33,8 +33,8 @@
 # user created, checkout write refused, home write refused, checkout not writable by others,
 # sudo as the second user refused, checkout read.
 #
-# Teardown order: kill the user's processes, sweep /tmp /var/tmp /dev/shm by uid, hand back what the
-# user owns in the scratch directory, restore the checkout mode, userdel -r -f, remove the home, remove
+# Teardown order: kill the user's processes, hand back what the user owns in the scratch directory,
+# sweep /tmp /var/tmp /dev/shm by uid (after the hand-back: scratch may live under /tmp), restore the checkout mode, userdel -r -f, remove the home, remove
 # the state file last, so a crash in the middle leaves the state for the next reap. Concurrent runs on
 # one checkout are not supported.
 
@@ -125,13 +125,14 @@ _b_teardown() {
         fi
         # 1. kill every process the user owns (it may fork while it dies, so repeat while any match)
         while sudo -n pkill -KILL -u "$uid" 2>/dev/null && ((n++ < 30)); do sleep 0.1; done
-        # 2. sweep the world-writable directories by uid, so no file is left under a dead numeric owner
-        sudo -n find /tmp /var/tmp /dev/shm -xdev -user "$uid" -delete 2>/dev/null || true
-        # 3. hand back what the user owns in the scratch directory; find never follows a link and
-        #    chown -h acts on the link itself
+        # 2. hand back what the user owns in the scratch directory; find never follows a link and
+        #    chown -h acts on the link itself. This comes before the sweep: a scratch directory under
+        #    /tmp (mktemp's default) would otherwise lose agy's output to it.
         if [[ $scratch == /* && -d $scratch ]]; then
             sudo -n find "$scratch" -user "$uid" -exec chown -h "$(id -u):$(id -g)" {} + 2>/dev/null || true
         fi
+        # 3. sweep the world-writable directories by uid, so no file is left under a dead numeric owner
+        sudo -n find /tmp /var/tmp /dev/shm -xdev -user "$uid" -delete 2>/dev/null || true
     fi
     # 4. restore the checkout's mode (profile b closed its top directory); the invoking user owns it
     if [[ $profile == b && $checkout == /* && -d $checkout && $mode =~ ^[0-7]{3,4}$ ]]; then
