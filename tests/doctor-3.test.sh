@@ -888,6 +888,26 @@ doctor_gate_docs_name_the_row() {
     ! grep -q 'disable them yourself' "$plugin_root/docs/gate.md" || fail "docs/gate.md still says disable them yourself"
 }
 
+doctor_gate_docs_say_the_committed_mode_decides() {
+    local page phrase
+    local -a retired=(
+        'nothing server-side protects the base branch'
+        'does not read the rulesets'
+        '(your user setting)'
+        'the doctor reads no rulesets'
+        'With the effective gate mode'
+        'the base branch has no server-side protection'
+        'keeps no server-side protection'
+        '(your own setting, else `gate.mode`) the seven'
+    )
+    for page in gate configuration troubleshooting setting-up skills release-checklist; do
+        grep -qF 'the committed `gate.mode`' "$plugin_root/docs/$page.md" || fail "docs/$page.md does not say the committed gate.mode decides the ruleset rows"
+        for phrase in "${retired[@]}"; do
+            ! grep -qF -- "$phrase" "$plugin_root/docs/$page.md" || fail "docs/$page.md still says: $phrase"
+        done
+    done
+}
+
 helpers=(
     plugin_allow_origin_setup
     hs_stub
@@ -983,6 +1003,7 @@ cases=(
     doctor_gate_without_a_user_file_changes_nothing
     doctor_config_keys_accepts_the_gate_keys
     doctor_gate_docs_name_the_row
+    doctor_gate_docs_say_the_committed_mode_decides
 )
 
 for c in "${cases[@]}"; do "$c"; done

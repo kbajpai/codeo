@@ -68,14 +68,14 @@ row.
    bash scripts/doctor.sh
    ```
 
-   With the effective gate mode `github` (the default), `doctor` includes the ruleset checks: `ruleset-branches` wants `chore/**` and the label
+   With the committed `gate.mode` `github` (the default), `doctor` includes the ruleset checks, and a person's own `local` setting does not skip them: `ruleset-branches` wants `chore/**` and the label
    prefixes, `ruleset-review` wants the last matching CODEOWNERS line to own `/.github/` and `/.codeo/config.json`, and
    `ruleset-claims` fails when an active branch ruleset that covers all branches, or names
    `codeo-claim/**` or `codeo-live/**` directly, restricts creation, update, deletion or force-push on
    them, or requires signatures. Its `board` row also checks that the gate project's Status field
    has the five column names; another synced project without them is noted and skipped.
 
-   With the effective gate mode `local`, which this repository sets, `doctor` reads no ruleset: its `ruleset` row
+   With the committed `gate.mode` `local`, which this repository sets, `doctor` reads no ruleset, whatever a person's own setting is: its `ruleset` row
    and the six `ruleset-*` rows (seven rows) print `ok` with `not checked, gate.mode is local`, so
    `doctor`'s exit 0 proves nothing about the rulesets. `bash tools/rulesets.sh check` is then the
    only ruleset check; it compares the live rulesets with `.github/rulesets/` and does not do
