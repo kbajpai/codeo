@@ -223,7 +223,7 @@ t_help_lists_commands() {
     cm_run help
     [[ "$cm_status" -eq 0 ]] || fail "help exit $cm_status, want 0"
     local c
-    for c in home issue shell open list rm default update completion help; do
+    for c in home issue shell open list ls rm default update completion help; do
         grep -qw "$c" <<<"$cm_out" || fail "help does not name $c"
     done
     grep -q 'export PATH="$HOME/.local/bin:$PATH"' <<<"$cm_out" || fail "help lacks the PATH line"
@@ -810,6 +810,52 @@ t_comments_within_120_columns() {
 }
 
 t_list_extra_args_usage() { expect_usage list now; }
+
+# t_ls_is_list: codeo ls (with --verbose and --full) prints the same stdout and stderr and exits the same as codeo list,
+# with both programs listing and with docker failing.
+t_ls_is_list() {
+    cm_setup "$current"
+    list_stubs
+    printf 'codeo-alice-131\trunning\tUp 3 hours\ncodeo-alice-140\texited\tExited (0) 2 days ago\n' >"$cm_dir/docker_out"
+    printf 'NAME AGENT STATUS\ncodeo-133 claude running\n' >"$cm_dir/sbx_out"
+    local a want_out want_err want_status
+    for a in "" --verbose --full; do
+        cm_run list $a
+        want_out=$cm_out want_err=$cm_err want_status=$cm_status
+        [[ "$want_status" -eq 0 && "$want_out" == ISSUE* ]] || fail "list $a: $want_status $want_out"
+        cm_run ls $a
+        [[ "$cm_out" == "$want_out" ]] || fail "ls $a stdout differs from list: $cm_out"
+        [[ "$cm_err" == "$want_err" ]] || fail "ls $a stderr differs from list: $cm_err"
+        [[ "$cm_status" -eq "$want_status" ]] || fail "ls $a exit $cm_status, list $want_status"
+    done
+    touch "$cm_dir/docker_fail"
+    printf 'Cannot connect to the Docker daemon\n' >"$cm_dir/docker_err"
+    cm_run list
+    want_out=$cm_out want_err=$cm_err want_status=$cm_status
+    [[ "$want_status" -eq 1 ]] || fail "list with docker down exit $want_status, want 1"
+    cm_run ls
+    [[ "$cm_out" == "$want_out" && "$cm_err" == "$want_err" && "$cm_status" -eq 1 ]] || fail "ls with docker down differs: $cm_status $cm_out $cm_err"
+}
+
+# t_ls_help_forms: codeo ls --help, -h and help ls print the ls page, which says it is the same as list; a bad argument
+# prints the ls usage line.
+t_ls_help_forms() {
+    cm_setup "$current"
+    local f first
+    for f in "ls --help" "ls -h" "help ls"; do
+        cm_run $f
+        [[ "$cm_status" -eq 0 ]] || fail "$f exit $cm_status"
+        first=$(sed -n '2p' <<<"$cm_out")
+        [[ "$first" == "  codeo ls - "* ]] || fail "$f: NAME line is '$first'"
+        grep -qF 'codeo ls is the same command as codeo list' <<<"$cm_out" || fail "$f: the page does not say it is codeo list: $cm_out"
+        grep -qxF '  codeo ls [--verbose | --full]' <<<"$cm_out" || fail "$f: SYNOPSIS lacks the ls line"
+        ! grep -q '^  codeo list' <<<"$cm_out" || fail "$f: a line still starts with codeo list"
+    done
+    cm_run ls --nope
+    [[ "$cm_status" -eq 2 ]] || fail "ls --nope exit $cm_status, want 2"
+    [[ "$cm_err" == "usage: codeo ls [--verbose | --full]"$'\n'"Try 'codeo ls --help' for more information."* ]] || fail "ls --nope: $cm_err"
+    [[ ! -s "$cm_dir/calls" ]] || fail "ls help made calls"
+}
 
 t_host_kinds_exact_name() {
     cm_setup "$current"
@@ -2506,6 +2552,8 @@ cases=(
     t_help_names_kind_flags
     t_comments_within_120_columns
     t_list_extra_args_usage
+    t_ls_is_list
+    t_ls_help_forms
     t_host_kinds_exact_name
     t_bootstrap_installs_a_missing_man_page
     t_bootstrap_leaves_an_existing_page

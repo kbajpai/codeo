@@ -112,16 +112,21 @@ case_every_flag_of_every_command_is_completed() {
 }
 
 case_list_completes_verbose_and_full() {
-    local got zsh_file
+    local got zsh_file c
     gen bash
-    got=$(complete_with codeo list -)
-    grep -qxF -- --verbose <<<"$got" || fail "codeo list -<TAB> lacks --verbose: $(tr '\n' ' ' <<<"$got")"
-    grep -qxF -- --full <<<"$got" || fail "codeo list -<TAB> lacks --full: $(tr '\n' ' ' <<<"$got")"
+    got=$(complete_with codeo "")
+    grep -qxF ls <<<"$got" || fail "codeo <TAB> lacks ls: $(tr '\n' ' ' <<<"$got")"
+    for c in list ls; do
+        got=$(complete_with codeo "$c" -)
+        grep -qxF -- --verbose <<<"$got" || fail "codeo $c -<TAB> lacks --verbose: $(tr '\n' ' ' <<<"$got")"
+        grep -qxF -- --full <<<"$got" || fail "codeo $c -<TAB> lacks --full: $(tr '\n' ' ' <<<"$got")"
+    done
     gen zsh
     zsh_file=$h_scratch/zsh.list.$$
     cp "$h_dir/comp.zsh" "$zsh_file"
     grep -qF -- --verbose "$zsh_file" || fail "the zsh script lacks --verbose"
     grep -qF -- --full "$zsh_file" || fail "the zsh script lacks --full"
+    grep -qE "^ +'ls:" "$zsh_file" || grep -qF "ls:" "$zsh_file" || fail "the zsh script lacks ls"
 }
 
 case_the_script_runs_nothing() {

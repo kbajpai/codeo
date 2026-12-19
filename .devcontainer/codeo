@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 150
+# codeo-template: 152
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -351,6 +351,7 @@ DESCRIPTION
     shell       open a shell in the home or issue environment
     open        open the issue's container or sandbox in VS Code
     list        list issue containers and sandboxes
+    ls          alias of list
     rm          remove the issue's container or sandbox
     go          start the issue and open its container
     done        prove the issue finished and remove its container or sandbox
@@ -366,8 +367,8 @@ OPTIONS
   --version, -v  print the codeo version
 
 EXIT STATUS
-  0 on success, 1 on a failure (codeo list prints what it can and exits 1 when docker or sbx fails
-  to list), 2 on a usage error; otherwise the script's status.
+  0 on success, 1 on a failure (codeo list or codeo ls prints what it can and exits 1 when docker or
+  sbx fails to list), 2 on a usage error; otherwise the script's status.
 
 ENVIRONMENT
   CODEO_HOME        the directory holding the scripts and sandbox clones (default ~/codeo)
@@ -793,6 +794,20 @@ ENVIRONMENT
 EXAMPLES
   codeo list
 HELP
+            ;;
+        ls)
+            # The list page with its command lines renamed, and a sentence saying the two are one command. It is
+            # built whole and printed once, so a reader that stops early (short_usage reads one line) is not hit.
+            local l page out=""
+            page=$(help_text list)
+            while IFS= read -r l; do
+                case "$l" in
+                    "  codeo list"*) out+="  codeo ls${l#  codeo list}"$'\n' ;;
+                    "  Print a table"*) out+="  codeo ls is the same command as codeo list, and takes the same options."$'\n'"$l"$'\n' ;;
+                    *) out+="$l"$'\n' ;;
+                esac
+            done <<<"$page"
+            printf '%s' "$out"
             ;;
         rm)
             cat <<'HELP'
@@ -3945,7 +3960,8 @@ A container built before images carried a \fBdevcontainer.metadata\fR label open
 In an SSH session (\fBSSH_CONNECTION\fR set) the window opens through Remote\-SSH, to the host \fBCODEO_SSH_HOST\fR names. When a VS Code program is found, \fBCODEO_SSH_HOST\fR must be set and hold only letters, digits, \fB.\fR, \fB_\fR and \fB\-\fR, else \fBcodeo open\fR exits 1 before it starts anything; with no VS Code program it prints the message for attaching by hand and exits 1, after it has started a stopped container and written the window title.
 The VS Code program is \fBCODEO_CODE\fR when set, else \fBcode\fR on the \fBPATH\fR.
 .TP
-\fBcodeo list\fR [\fB\-\-verbose\fR|\fB\-\-full\fR]
+\fBcodeo list\fR [\fB\-\-verbose\fR | \fB\-\-full\fR], \fBcodeo ls\fR
+\fBcodeo ls\fR is the same command as \fBcodeo list\fR.
 Print a table with a header and one row per issue container or sandbox: \fBISSUE\fR, \fBKIND\fR, \fBNAME\fR, \fBWORKSPACE\fR, \fBSTATE\fR, \fBUP/AGE\fR, \fBTREE\fR (\fBclean\fR or \fBdirty\fR, then \fB+\fIN\fR for \fIN\fR commits on no origin branch) and \fBBRANCH\fR.
 The home container comes first, then containers by number, then unowned ones, then sandboxes.
 The kind is \fBcontainer\fR, \fBsandbox\fR or \fBunowned\fR.
@@ -4104,7 +4120,7 @@ With \fBgate\fR: print the settings with the source of each value (\fBenv\fR, \f
 Success; for \fBrm\fR, removed or nothing to remove.
 .TP
 .B 1
-A failure: a refusal, a failed download or lookup, a \fBSHA256SUMS\fR that cannot be fetched, a failed step of \fBgo\fR, a failed proof of \fBdone\fR, or docker or sbx failing to list in \fBcodeo list\fR, which still prints what it can.
+A failure: a refusal, a failed download or lookup, a \fBSHA256SUMS\fR that cannot be fetched, a failed step of \fBgo\fR, a failed proof of \fBdone\fR, or docker or sbx failing to list in \fBcodeo list\fR or \fBcodeo ls\fR, which still prints what it can.
 .TP
 .B 2
 A usage error; for \fBgate\fR also an invalid setting, a missing prerequisite, a refused pull request, or that the effective \fBgate.mode\fR is not \fBlocal\fR.
@@ -4241,6 +4257,7 @@ codeo issue 42
 codeo issue 42 \-\-sandbox \-\-yes
 codeo shell 42
 codeo list
+codeo ls
 codeo done 42
 codeo help rm
 .fi
@@ -4296,7 +4313,7 @@ main() {
         issue) cmd_issue ${ARGS[@]+"${ARGS[@]}"} ;;
         shell) cmd_shell ${ARGS[@]+"${ARGS[@]}"} ;;
         open) cmd_open ${ARGS[@]+"${ARGS[@]}"} ;;
-        list) cmd_list ${ARGS[@]+"${ARGS[@]}"} ;;
+        list | ls) cmd_list ${ARGS[@]+"${ARGS[@]}"} ;;
         rm) cmd_rm ${ARGS[@]+"${ARGS[@]}"} ;;
         go) cmd_go ${ARGS[@]+"${ARGS[@]}"} ;;
         done) cmd_done ${ARGS[@]+"${ARGS[@]}"} ;;
