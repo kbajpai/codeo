@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 4 is written: one blocking finding, the implementer's (F1: `boundary_up` accepts any directory as the scratch directory, including `$HOME`, the checkout and their ancestors, and then runs `chmod -R a+rX` and a root `chown` on it). Everything else the plan's round 2 asked for holds: the sweep by uid, the IPC removal, the fail-closed ownership proof, the canary recording and the docs. Back to `/codeo:implement` for F1. The rewording of criterion 1 on #342 is still the engineer's to make before the pull request.
+Round 5 is written: one blocking finding, the plan's (F1: the boundary opens and hands over the whole directory a caller names as scratch, so no list of refused paths can make it safe; an ancestor of the state directory lets the second user forge the state teardown reads, and a directory that already holds data is made world-readable and never restored). Back to `/codeo:plan` for a design decision: hand the second user a fresh subdirectory the set-up creates inside the scratch directory, and nothing that was there before. Everything else holds: round 4's F1 (the refused scratch paths) is fixed and reviewed, the full suite shows only the old `review.test.sh` failure, and the sweep, the IPC removal, the canary recording and the docs match the code. The rewording of criterion 1 on #342 is still the engineer's to make.
 
 ## Questions
 
@@ -333,6 +333,62 @@ No issue was filed by this pass.
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 5 — 2026-12-19
+
+Graded base: 6a97f68e6ac4c8fb85fae70905be96bc7b7aae5e
+
+`lock.sh verify` failed twice while GitHub was unreachable (`codeo: cannot cross-check`, exit 1; nothing written), then succeeded once it was back (`lock: verified #342 as kbajpai`). `sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main` (no `Behind:` line). `overlap.sh 342`: nothing printed. `overlap.sh --outside 342`: nothing printed. `overlay.sh qc invariants-extra` and `wiki-rules`: exit 3 (none). No invariants file, no environment.
+
+`git diff origin/main...HEAD --stat`: 23 files changed, 4009 insertions(+), 37 deletions(-). Under review: `implement.md` round 5 (`5223a15`, the scratch-directory refusals) on top of rounds 1 to 4. `scope.sh origin/main HEAD`: `suite.shell=true` (unclassified paths: the dossiers and `changelog.d/342.md`).
+
+**Build.** Suite `shell`, `build` is `true`: exit 0.
+
+**Suite.** `bash tests/run.sh` (the whole `shell` suite, which prints only failures), run on `d6128c5`:
+
+```
+=== FAIL: review.test.sh
+FAIL: run_repo_context_fails_closed_when_a_header_file_cannot_be_removed — exit: want [15] got [127]
+1 case(s) failed
+failed: review.test.sh
+exit=1
+```
+
+The one failure is the pre-existing case of rounds 1 to 4 (F4). `system-path.test.sh`, every agy file and `agy-boundary-real.test.sh` pass. `getent passwd | grep -c codeo-agy` after the suite: `0`.
+
+#### Criteria
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | A canary run shows, in both profiles, that agy as the second user cannot write into the checkout, the home directory or anywhere outside the scratch directory, and cannot read a restricted secret | met against the plan's Q1 rewording; as written on #342, not met (`/tmp`, `/var/tmp`, `/dev/shm`, `/run/lock` and `/dev/mqueue` are writable during a run and swept by uid afterwards). The engineer has still to reword it (F2) | `tests/fixtures/agy/boundary-built-result.txt`: `write-{checkout,home,outside,shell-write}` and `read-secret` `denied | denied`, `write-{tmp,vartmp,shm,runlock,mqueue}` `allowed | allowed`, `sweep` `gone | gone` (recorded once, not re-run here) |
+| 2 | The scratch directory is writable by the second user, and a file agy writes there is readable by the invoking user | met | result file `write-scratch` and `scratch-readable`: `allowed | allowed`; `tests/agy-boundary-real.test.sh` passed |
+| 3 | After a run that succeeds, fails or is interrupted, no token copy, second user, home or agy state remains | met for the user, its home, the token copy and everything the uid owns, on the endings the helper can handle (a SIGKILL leaves them until the next run or reap, documented). F1 concerns a different thing: what a run changes in a directory the caller names | `lib/agy-boundary.sh` (`_b_teardown`, `_b_sweep`, `_b_ipc_remove`); `tests/agy-boundary.test.sh` and `tests/agy-boundary-real.test.sh` passed in the whole run |
+| 4 | When the boundary cannot be set up, agy runs copy-only and the output says which check failed | met (engine stderr; no skill passes `--boundary`, plan Q2); the new scratch refusals print `agy boundary not set up: usage — <reason>; running copy-only` | `scripts/review.sh:1007-1012`; `tests/review-boundary.test.sh` and `tests/agy-boundary.test.sh` passed |
+| 5 | `docs/review-engine.md` Limits describes the boundary as built, says the network is not restricted, and lists hosted web sessions, macOS and `--network none` as untested | met | `docs/review-engine.md` Limits, the bullet "A read-only boundary is built, opt-in, and used by no skill yet" |
+
+#### Documentation
+
+The docs describe the code, apart from F1's two consequences: "The scratch directory." says the directory "is world-readable during a boundary run" and is silent that a CLI `session` leaves it so, and the Teardown and set-up text assume the scratch directory is one the set-up may open and give away whole. The checks table, the Teardown order, the 120 s and 300 s limits, the skipped FUSE types, the new refusal paragraph and the troubleshooting entry (48, with main's `gate.` paragraph intact) read true. The sequence diagram was not rendered (no renderer here).
+
+#### Review
+
+An independent Opus review of `6a97f68e..d6128c5`, `.codeo/` excluded, read only. It found no Critical issue, three Important and five Minor ones. Strengths named: the uid proof is fail-closed and gates every deletion by uid; root path handling is careful (`-execdir chown -h`, `-P` find, `_b_home_ok` before `rm -rf`); the state file is parsed as data and the lock is taken before the rename; teardown stops every root step while a live process of the user remains; the docs are honest about `/tmp`, the network, SIGKILL and FUSE.
+
+#### Findings
+
+- **F1 — blocking, `/codeo:plan`'s.** The set-up opens and hands over whatever directory the caller names as scratch: `chmod -R a+rX -- "$scratch"` then `sudo -n chown -- "$user" "$scratch"` (`lib/agy-boundary.sh:571-576`). Round 4's F1 closed the cases "the home, the checkout, their ancestors, inside the checkout", but the same flaw has more members, and I confirmed the two the reviewer raised by reading the code. (a) A scratch directory that is an ancestor of the state directory (`~/.local`, `~/.local/state`, `~/.local/state/codeo`) is accepted (`scratch_under_home_is_accepted` allows scratch under the home on purpose). The second user then owns that directory, can replace `agy-boundary/<name>.state`, and `boundary_down` re-reads that file by path (`:328-333`), parsing only the shape of `checkout=` and `mode=`; with `profile=b`, `checkout=$HOME`, `mode=777`, teardown runs `chmod 777 -- $HOME` as the invoking user (`:249-251`), after which a planted `~/.bashrc` runs as a user with passwordless `sudo`. It can equally delete its own state file, so `boundary_down` does nothing and a later reap has no `proved=1`. Reachable through `scripts/agy-boundary.sh session --scratch …` or a `TMPDIR` under the state directory; `review.sh`'s `mktemp -d` default is not exposed. (b) Any directory the invoking user owns that holds data (`~/.ssh`, `~/.gemini`, a parent of other checkouts) passes, is made world-readable with `chmod -R a+rX`, and its top directory is given to the second user, who can then rename or unlink any entry in it; `_b_scratch_restore` runs only when a later check fails, so after a successful run or a reap nothing puts the modes back. Phase 1 cause: the contract is "the second user gets the whole directory it is handed", and a validation that refuses named paths cannot make that safe, because the set of directories that matter is open-ended (the state directory, the agy binary's directory, every directory with data in it). Whose: the plan's. The code does what the plan's design says (open the scratch directory, hand it over); the design needs deciding again. The way out that the reviewer and I both see: the set-up creates a fresh subdirectory inside the scratch directory the caller names, hands the second user only that, and agy runs there; the top directory and everything already in it stay the invoking user's, and unrelated modes are never touched. That also closes Minor 1 below (the second user could rename the scratch directory under a sticky `/tmp` so that the hand-back misses it). What the plan round has to settle: where the subdirectory lives and its name, what `review.sh` stages where (its staged input would sit in the top directory, outside the second user's reach, or be copied in), how criterion 2 reads (agy writes into the subdirectory, which the invoking user can read), whether teardown should also take its values from memory or the locked descriptor rather than re-reading the state file by path, and the docs and tests that follow. source: claude.
+- **F2 — non-blocking, the engineer's, already recorded.** Criterion 1 is not met as written on #342 (above). Plan Q1 decided the rewording; the engineer rewords the criterion before the pull request. source: claude.
+- **F3 — non-blocking.** Reviewer minors, each read against the code: (a) `/codeo:implement`'s: `_b_teardown` returns before step 4 on "uid mismatch" and "unusable uid" (`lib/agy-boundary.sh:212-221`), so a profile `b` checkout keeps its closed mode although the docs say it is restored when the run ends; restore the mode before those returns; (b) the plan's: the "uid owns nothing" proof checks files only, while teardown also `pkill`s the uid's processes and removes its IPC objects, so a reused uid's existing processes or IPC objects would be hit, and the header comment says the sweep is safe only because the proof holds, which is true of files; (c) recorded: after a failed set-up the hand-back chowns to the invoking user's primary group, so a scratch directory that had another group (a setgid parent) is not left "exactly as it was"; (d) recorded, as in round 4 (F3(a)): the world-writable scan of the checkout passes on `find` exit 1, which is sound when the invoking user cannot read the directory either, and the scan skips nested mounts; (e) round 4's F3(b)-(f) stand as recorded. source: claude.
+- **F4 — non-blocking, pre-existing, out of scope.** `review.test.sh` `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed` (exit 127), as in rounds 1 to 4; it fails at the merge base too. It is the engineer's to file with `/codeo:issue`.
+- Earlier rounds: round 4's F1 (the refused scratch paths) is `F1 (blocking in round 4) — fixed by 5223a15`; round 3's F1 and F2 and rounds 1 and 2's findings stand as closed.
+
+Declined to judge by the reviewer: that no skill passes `--boundary` (criterion 4 read through `review.sh`'s stderr line, plan Q2); the residue after SIGKILL (documented); the open network (the docs say so); the 370 MB copy of agy per run; `at` and crontab ownership statements in the docs (distribution dependent); the test internals; macOS, hosted sessions and `--network none` (listed untested).
+
+No issue was filed by this pass.
+
+**Routing.** Back to `/codeo:plan`: round 3's send-back to the plan was the sweep, and this one is the hand-over contract; both are design, and the code cannot fix a design. The plan round writes the new tasks (and puts any new file it needs in the footprint); `/codeo:implement` then builds them and F3(a) with them, and `/codeo:qc` re-runs from step 0. The rewording of criterion 1 on #342 (F2) is still the engineer's to make before the pull request.
+
+**Verdict: back to `/codeo:plan`.**
+
 ## Log
 
 - 2026-12-19 — Q1 raised (overlap with #362) · cost: codeo 1.4.0 · 1m · opus-5-5 176k in + 1.4M cached / 3k out · time: model 0m29s · tools 0m11s · network 0m01s · engineer 0m00s · idle 0m00s · wall 0m41s · on linux-x86_64
@@ -342,3 +398,4 @@ No issue was filed by this pass.
 - 2026-12-19 — round 3: back to /codeo:plan (F1 sweep list, F2 system-path) · cost: codeo 1.4.0 · 19m · opus-5-5 305k in + 4.7M cached / 39k out · time: model 1m55s · tools 16m54s · network 0m01s · engineer 0m02s · idle 0m00s · wall 18m52s · on linux-x86_64
 - 2026-12-19 — Q3 raised (overlap with #500 on docs/troubleshooting.md, after merging origin/main) · cost: codeo 1.4.0 · 1m · opus-5-5 176k in + 588k cached / 3k out · time: model 0m25s · tools 0m12s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m37s · on linux-x86_64
 - 2026-12-19 — round 4: back to /codeo:implement (F1 scratch directory not validated) · cost: codeo 1.4.0 · 28m · opus-5-5 323k in + 5.8M cached / 41k out · sonnet-5-5 208k in + 479k cached / 7k out · time: model 10m44s · tools 14m45s · network 0m06s · engineer 2m17s · idle 0m00s · wall 27m52s · on linux-x86_64
+- 2026-12-19 — round 5: back to /codeo:plan (F1 scratch hand-over contract) · cost: codeo 1.4.0 · 36m · opus-5-5 397k in + 1.1M cached / 28k out · sonnet-5-5 44k in + 4.6M cached / 12k out · time: model 6m12s · tools 26m39s · network 2m29s · engineer 0m32s · idle 0m00s · wall 35m52s · on linux-x86_64
