@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3 is done: the blocking survivor-check defect from `qc.md` round 2 (F1) and its three small items (F2) are fixed and reviewed. Nothing is open; the next step is `/codeo:qc`.
+Round 4 is done: plan round 2's Tasks 7-9 are built and reviewed, and Task 10 (the whole suite) is left to `/codeo:qc`. Nothing is open; the next step is `/codeo:qc`. No environment is configured, so there is no deploy. The canary was recorded once, as the engineer approved (plan Q4); it must not be run again without a new yes.
 
 ## Questions
 
@@ -76,8 +76,26 @@ None.
 
 **Build.** Suite `shell`, `build` is `true`: exit 0. No documentation page beyond `docs/review-engine.md` changed. No environment is configured, so no deploy.
 
+### Round 4 — 2026-12-19
+
+(after plan.md round 2)
+
+`sync-main.sh`: `the branch already contains origin/main`; `overlap.sh 342` printed nothing. The plan file `docs/plans/2026-12-19-agy-throwaway-second-user-342.md` was committed (`5f9358a`) before the round started, as the engineer asked.
+
+**Built.**
+- **Task 7 (`64850fc`, `651daf7`, `12426eb`, `732e46f`).** `lib/agy-boundary.sh` has the set-up check `uid owns nothing` (after `user created`), which proves the new uid owns nothing on any real mounted filesystem outside its home and the useradd mail spool, and records `proved=1` in the state file. Teardown, only with `proved=1` and no live process left, hands back the scratch directory (`find -execdir chown -h`, no link followed), deletes everything the uid owns depth first from per-mount start points (never `/proc`, `/sys` or the other pseudo filesystems), removes the uid's System V IPC objects (root first, then the user itself where root lacks the capability), restores the checkout mode, then `userdel -r -f`. `ipcrm` joined the `tools` check; the old uid-collision scan inside `checkout write refused` is gone; `tests/agy-boundary.test.sh` no longer carries the system `PATH` literal (`qc.md` round 3, F2).
+- **Task 8 (`d723aa4`).** The canary probes `/run/lock` and a POSIX message queue in `/dev/mqueue` (through optional `python3` `ctypes`, skipped cleanly without it); recorded once, exit 0: `write-runlock` and `write-mqueue` `allowed | allowed`, `sweep` `gone | gone`, in both profiles.
+- **Task 9 (`1a73e45`, `9075278`).** `docs/review-engine.md` (the checks table, `tools` row, diagram, Teardown, What was recorded, Limits), `docs/troubleshooting.md`, `tests/review-docs.test.sh` pins, `changelog.d/342.md`, and the canary comments and fixtures README wording.
+
+**Review.** Task 7 went through a scoped sonnet review and three fix rounds, each verified: (1) the ownership check failed open when `find` printed nothing but failed, so it now fails closed on a walk it could not run or read (only vanished-file lines are tolerated); (2) its stderr file moved beside the state file so a signal cannot leak it, the tolerated line is matched exactly, and per-user desktop FUSE mounts (`fuse.portal`, `fuse.gvfsd-fuse`, `fuse.gvfs-fuse-daemon`) are skipped, because root is refused there; (3) the walk runs in the C locale and accepts typographic quotes, found when the parallel runner churned `/tmp` and `find` printed `‘…’` (the unit tests used ASCII quotes). A final round review of Tasks 8-9 and the last fix: no Critical or Important findings; its wording minors were fixed in `9075278`. Left unfixed, recorded: a canary re-record on a host without `python3` would fail the key-order guard, and `/dev/mqueue` or `/run/lock` missing would record `allowed | denied`.
+
+**Deviations from the plan.** (a) The FUSE types above are skipped in the walk, a call the plan did not make; the docs name it. (b) The plan's proof for Task 8, an `awk` that prints `0`, prints `8` before and after, because inconclusive agy rows are allowed by design: a defect in the plan's proof, not in the result. (c) Task 10, the whole suite, is not run here (implement builds only); the targeted set `bash tests/run.sh agy-boundary review-boundary system-path review-docs links changelog docs env-docs skills agy-fixtures` printed `all cases passed` twice in the parallel runner, shellcheck is clean on the touched files, and `getent passwd | grep -c codeo-agy` printed `0`.
+
+**Build.** Suite `shell`, `build` is `true`: exit 0. Documentation pages changed: `docs/review-engine.md`, `docs/troubleshooting.md`. No environment, so no deploy.
+
 ## Log
 
 - 2026-12-19 — implemented: docs/plans/2026-12-19-agy-throwaway-second-user-342.md, 6 tasks, 5 task fix rounds, 1 final fix wave · cost: codeo 1.4.0 · 112m · sonnet-5-5 1.6M in + 39.3M cached / 320k out · time: model 89m58s · tools 12m53s · network 0m05s · engineer 9m16s · idle 0m00s · wall 112m12s · on linux-x86_64
 - 2026-12-19 — implemented round 2: send-back from qc.md round 1 (F1, F2) · cost: codeo 1.4.0 · 7m · sonnet-5-5 140k in + 4.4M cached / 28k out · time: model 7m09s · tools 0m17s · network 0m00s · engineer 0m00s · idle 0m00s · wall 7m26s · on linux-x86_64
 - 2026-12-19 — implemented round 3: send-back from qc.md round 2 (F1, F2) · cost: codeo 1.4.0 · 6m · sonnet-5-5 136k in + 3.9M cached / 23k out · time: model 5m56s · tools 0m08s · network 0m01s · engineer 0m00s · idle 0m00s · wall 6m05s · on linux-x86_64
+- 2026-12-19 — implemented round 4: plan round 2 Tasks 7-9 (after plan.md round 2) · cost: codeo 1.4.0 · 47m · sonnet-5-5 763k in + 21.1M cached / 124k out · time: model 42m20s · tools 5m00s · network 0m04s · engineer 0m00s · idle 0m00s · wall 47m24s · on linux-x86_64
