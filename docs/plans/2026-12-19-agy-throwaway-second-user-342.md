@@ -21,7 +21,10 @@ No invariants document is configured, so there is no invariant check; the constr
 - **Stale-run detection (Q1 detail 3):** `flock` on the state file, held on fd 9 by the process that ran `boundary_up`, closed (`9>&-`) for the agy child so a surviving agy does not hold the lock; never a bare PID check. The state file is parsed line by line as `key=value` data and never sourced.
 - **Profile b (Q1 detail 2):** the checkout's top directory loses its "other" bits for the run (nothing inside is touched); the original mode is saved in the state file and restored on every ending including a reap. Concurrent runs on one checkout are not supported; `boundary_up b` refuses with the check `profile b already active` when a live state file names the same checkout, and the docs say so.
 - **Profile a exposes** everything world-readable: `.git`, `.codeo/` (the release-note role needs `.codeo/done`), other checkouts under the same parent. Secrets are protected only by their own modes. The docs say so; nothing is narrowed.
-- **The scratch directory** is `chmod -R a+rX` and its top directory is handed to the user for the run, so the invoking user's staged inputs are readable to agy and what agy writes is readable by the invoking user; it is world-readable during the run (documented). Teardown hands back everything the user owns there with `find -user <uid> -exec chown -h` (no symlink followed) before `review.sh` removes it.
+- **The scratch directory is empty, and the set-up fills it (Q5, A).** `boundary_up <profile> <checkout> <scratch> <agy> [<stage>]`. The scratch directory must be a real directory (not a symlink), owned by the invoking user, empty (dotfiles included), not `/`, not the home, not the checkout, not an ancestor of either and not inside the checkout (round 4's refusals stay); an empty directory cannot hold the state directory, the home or the checkout. The optional stage directory is the caller's own directory of inputs; it must be a real directory, and neither it nor the scratch directory may contain the other. The set-up copies the stage's contents into the scratch directory as the invoking user without following a symlink (`cp -R -P`; links stay links, nothing a link points at is read or changed), makes the copies readable to all (`chmod -R a+rX`, on the copies only), and gives every copy and the top directory to the second user (`find … -exec chown -h`, no link followed). Nothing that existed before is opened, given away or restored: the stage directory and everything outside the scratch directory keep their modes and owners, so the set-up has no modes to restore. Every refusal is a usage error (return 2, `usage — <reason>`) raised before any change. A failed set-up after the copy hands the copies back and removes them (`find <scratch> -mindepth 1 -delete` as the invoking user), leaving the scratch directory empty again.
+- **Everything in the scratch directory is the second user's while the run lasts, so the sweep covers it (Q5, A).** Teardown hands back what the user owns there (as built: `find -user <uid> -execdir chown -h`) before `review.sh` removes it; a scratch directory the second user renames or replaces during the run is owned by the uid and is deleted by the sweep, so no directory under a deleted numeric owner is left behind.
+- **Teardown does not trust a path the second user could write (Q5, A).** `boundary_down` uses the values `boundary_up` holds in memory in the process that set the boundary up: user, uid, home, checkout, mode, profile, scratch and whether the uid was proved to own nothing. The state file is read by path only by a later process's reap. The checkout mode of profile `b` is restored on every return of `_b_teardown`, including "uid mismatch" and "unusable uid".
+- **`review.sh` (Q5, A).** `review.sh` stages into its own temporary directory as before, which is now the stage; with `--boundary` it makes a second, empty temporary directory, passes it as the scratch directory and the first as the stage, and runs agy in the second. When a check fails, agy runs copy-only in the first, exactly as without the option.
 - **Linux only.** Anywhere else, or without passwordless `sudo`, the first failing check is named and agy runs copy-only. macOS, hosted web sessions and `--network none` stay untested; the network is not restricted.
 - **agy's own state** (`~/.gemini/antigravity-cli`, brain directories, conversations) lives in the throwaway home and goes with it; `review.sh`'s `list_brain`/`remove_run_state` do not run for a boundary run.
 - **Documentation moved:** `docs/review-engine.md` (banner, Contents, new section "The boundary", scratch-directory section, Limits, Deferred work), `docs/troubleshooting.md` (the fallback line), `tests/fixtures/agy/README.md`, `changelog.d/342.md`; the `wiki` module is not enabled. Task 5 owns them.
@@ -40,6 +43,10 @@ Inputs the issue implies that no criterion names, most likely to bite first, eac
 7. **A symlink the uid owns, pointing at a file somebody else owns:** the sweep removes the link and never the target (Task 7).
 8. **A slow or huge filesystem:** both walks run under a time limit (`timeout 120` at set-up, `timeout 300` at teardown); a set-up timeout fails the check by name, a teardown timeout prints a line and still removes the user, its home and the token copy, because those matter more than a stray file, and the next set-up check catches a uid that inherited one (Task 7).
 9. **The home is not swept:** `userdel -r` finds it, and `_b_home_ok` still guards the explicit removal (Task 7).
+10. **A scratch directory that is a symlink, is not empty, is owned by someone else, holds the state directory, or is the home, the checkout or an ancestor or part of them** is refused before anything changes: no `sudo`, no `useradd`, no mode or owner moved (Task 11).
+11. **A stage directory holding a symlink to a secret outside it, a symlink to a directory, a dotfile and a hard link:** the copies are links and files in the scratch directory, the target is never read or changed, a linked directory is not recursed into, and the stage directory is untouched (Task 11).
+12. **The second user replaces the state file or renames the scratch directory during the run:** teardown acts on its in-memory values, so a forged `checkout=`/`mode=` never reaches `chmod`, and the renamed tree, owned by the uid, is deleted by the sweep (Task 12).
+13. **Profile `b` when the passwd entry's uid changed or is unusable:** the user is left alone and the checkout's mode is restored all the same (Task 12).
 
 ---
 
@@ -57,15 +64,17 @@ Inputs the issue implies that no criterion names, most likely to bite first, eac
 | `tests/fixtures/agy/boundary-canary.sh`, `boundary-built-result.txt` (new), `README.md`, `tests/agy-fixtures.test.sh` | Task 4: the `built` candidate and its recorded result. |
 | `docs/review-engine.md`, `docs/troubleshooting.md`, `tests/review-docs.test.sh`, `changelog.d/342.md` | Task 5. |
 | Round 2 (after `qc.md` round 3): `lib/agy-boundary.sh`, its tests and shims, the canary and its recording, the same pages | Tasks 7-10: sweep by uid, the `uid owns nothing` check, IPC removal, `/run/lock` and `/dev/mqueue` probes. |
+| Round 3 (after `qc.md` round 5): `lib/agy-boundary.sh`, `scripts/agy-boundary.sh`, `scripts/review.sh`, their tests and shims, the same pages | Tasks 11-14: the empty scratch directory and the stage copy, teardown from memory, the profile `b` restore, `review.sh`'s second directory. The canary and its recording are not touched (Q6). |
 
 ```mermaid
 sequenceDiagram
     participant R as review.sh
     participant L as lib/agy-boundary.sh
     participant U as throwaway user
-    R->>L: boundary_up a|b checkout scratch agy
+    R->>L: boundary_up a|b checkout scratch agy [stage]
     L->>L: reap stale states (flock free), take flock on own state
     L->>L: checks: platform, sudo, tools, token, user created, uid owns nothing, writes refused, ...
+    L->>L: copy the stage into the empty scratch, hand the copies to the second user
     alt a check fails
         L-->>R: 3 + "check — detail" (nothing left behind)
         R->>R: stderr "agy boundary not set up: check — detail; running copy-only"
@@ -319,8 +328,106 @@ What each page must say afterwards (present tense, no issue numbers, no "now"):
 
 ---
 
+## Round 3 — the empty scratch directory (after `qc.md` round 5)
+
+Tasks 1-10 stay as built. `qc.md` round 5 (F1) found that the set-up opens and gives away whatever directory the caller names, and no list of refused paths makes that safe: a directory that holds the state directory lets the second user forge the file teardown reads, and one with data in it is made world-readable and never restored. Q5 (option A) and Q6 of `.codeo/342/plan.md` decide the fix; the Global Constraints above are the contract.
+
+### Task 11: The empty scratch directory and the stage copy
+
+**Files:**
+- Modify: `lib/agy-boundary.sh`, `scripts/agy-boundary.sh`, `tests/agy-boundary.test.sh`, `tests/agy-boundary-real.test.sh`, `tests/fixtures/agy-boundary-shims.sh`
+
+**Interfaces:**
+- Consumes: Task 1's `_b_up_run`, `_b_fail`, `boundary_failure`; round 4's refusal block in `_b_up_run`.
+- Produces: `boundary_up <profile> <checkout> <scratch> <agy> [<stage>]`; `scripts/agy-boundary.sh session <a|b> --checkout <dir> --scratch <dir> [--stage <dir>] [--agy <cmd>] -- <cmd> [args...]` (`-h` names `--stage`). New usage refusals, each `usage — <reason>`, return 2, before any `sudo` call: `the scratch directory must be a real directory, not a symlink` (tested with `-L` on the path as given, before it is canonicalised), `the scratch directory must be empty`, `the stage directory must be a real directory`, `the stage and scratch directories must not contain each other`. `_b_scratch_modes` and `_b_scratch_restore` are removed (nothing pre-existing is opened).
+
+- [ ] **Step 1: Write the failing tests** in `tests/agy-boundary.test.sh` (shims; each refusal asserts return 2, the reason, an empty `calls.log`, and that modes and owners are unchanged), registered in the `for c in` list:
+  - `case_scratch_must_be_empty`: a file, and separately a dotfile, in the scratch directory.
+  - `case_scratch_symlink_refused`: the scratch argument is a symlink to an empty directory.
+  - `case_scratch_holding_the_state_dir_refused`: the scratch directory is the state directory's parent; the state directory and the state file are untouched.
+  - `case_stage_refused`: missing, a file, equal to the scratch directory, inside it, containing it.
+  - `case_stage_copied_without_following_links`: a stage with `input/a.txt`, `.hidden`, a symlink to a file outside, a symlink to a directory outside and a hard link; after `boundary_up` returns 0 the scratch directory holds the same names, the links are still links (`[[ -L ]]`), the outside targets' content, modes and owners are unchanged, the stage directory is untouched, and `calls.log` shows `chmod` and `chown -h` on the scratch directory only.
+  - `case_failed_setup_empties_the_scratch_directory`: a check after the copy fails (`scratch writable`); the scratch directory is empty again and the stage unchanged.
+  - Adapt the existing cases that filled the scratch directory before `boundary_up` (they pass that content as the stage) and `scratch_under_home_is_accepted` and `scratch_name_prefix_is_not_ancestor` (an empty scratch directory); drop the assertions about restored scratch modes. In `tests/agy-boundary-real.test.sh` adapt the same way and add `case_stage_copy_readable_and_handed_back` (a staged file is readable by the second user; after the session every entry in the scratch directory is owned by the invoking user; the stage is unchanged) and `case_scratch_renamed_by_the_user_is_swept` (the parent is mode `1777`; the session command renames the scratch directory to a sibling and creates an empty directory at the old path; afterwards the renamed tree is gone and nothing under `getent`'s deleted uid remains).
+- [ ] **Step 2: Run to verify it fails.** `bash tests/run.sh agy-boundary` → FAIL on the new cases (the library accepts any directory).
+- [ ] **Step 3: Implement** in `lib/agy-boundary.sh`: the new refusals in `_b_up_run` before the platform check, after round 4's block; replace the open-and-hand-over step (the recorded modes, `chmod -R a+rX -- "$scratch"`, `sudo -n chown -- "$user" "$scratch"`) with the stage copy (`cp -R -P -- "$stage"/. "$scratch"/` as the invoking user), `chmod -R a+rX` on the scratch directory (now only copies), and `sudo -n find "$scratch" -xdev -exec chown -h -- "$user" {} +` with the fixed root `PATH` (the top directory included); on a failure after the copy, hand back and empty the scratch directory (see Global Constraints). In `scripts/agy-boundary.sh`, add `--stage` and pass it on.
+- [ ] **Step 4: Run to verify it passes.** `bash tests/run.sh agy-boundary system-path review-boundary` → `all cases passed` (the real-user file runs in the same call as `agy-boundary`'s pattern matches it) with no `command not found` line (a mistyped name in the case list stops a case with status 127); `bash tools/shellcheck.sh lib/agy-boundary.sh scripts/agy-boundary.sh tests/agy-boundary.test.sh tests/agy-boundary-real.test.sh tests/fixtures/agy-boundary-shims.sh` → no output; `getent passwd | grep -c codeo-agy` → `0`.
+- [ ] **Step 5: Commit.** `git add lib/agy-boundary.sh scripts/agy-boundary.sh tests/agy-boundary.test.sh tests/agy-boundary-real.test.sh tests/fixtures/agy-boundary-shims.sh && git commit -m "fix(agy-boundary): the scratch directory is empty and the set-up fills it from a stage directory (#342)"`
+
+**Proof of done:** `bash tests/run.sh agy-boundary system-path` prints `all cases passed` for each file and exits 0; the real-user file is among them.
+
+---
+
+### Task 12: Teardown from memory, and the profile `b` mode on every return
+
+**Files:**
+- Modify: `lib/agy-boundary.sh`, `tests/agy-boundary.test.sh`
+
+**Interfaces:**
+- Consumes: Task 11's library; `_b_teardown <user> <uid> <home> <checkout> <mode> <profile> <scratch> <statefile>`.
+- Produces: `boundary_up` keeps `user`, `uid`, `home`, `checkout`, `mode`, `profile`, `scratch` and `proved` in process variables; `boundary_down` passes them to `_b_teardown`, which takes `proved` as an optional ninth argument (`0|1`, used instead of reading the state file) and restores the profile `b` checkout mode before every return. `boundary_reap`, which runs in a later process, still reads the state files.
+
+- [ ] **Step 1: Write the failing tests** in `tests/agy-boundary.test.sh`:
+  - `case_teardown_ignores_a_rewritten_state_file`: after `boundary_up b` returns 0, the state file is rewritten with `checkout=<another directory>`, `mode=777`, `profile=b`; `boundary_down` leaves that directory's mode unchanged, restores the real checkout's mode, and runs `userdel`.
+  - `case_teardown_without_a_state_file`: the state file is deleted after `boundary_up`; `boundary_down` still kills, sweeps (the uid was proved) and runs `userdel`.
+  - `case_profile_b_mode_restored_on_early_return`: the `getent` shim reports another uid than the state says (then an unusable uid, `0`); `boundary_reap` leaves the user alone and the profile `b` checkout's mode is back to its original.
+- [ ] **Step 2: Run to verify it fails.** `bash tests/run.sh agy-boundary` → FAIL on the three cases.
+- [ ] **Step 3: Implement** the in-memory values and the extra argument; move the mode restore to a single place that every return of `_b_teardown` reaches (the early returns for a uid mismatch and an unusable uid included).
+- [ ] **Step 4: Run to verify it passes.** `bash tests/run.sh agy-boundary system-path` → `all cases passed`; shellcheck on the two files → no output; `getent passwd | grep -c codeo-agy` → `0`.
+- [ ] **Step 5: Commit.** `git add lib/agy-boundary.sh tests/agy-boundary.test.sh && git commit -m "fix(agy-boundary): teardown uses the values set-up holds, and the profile b mode is restored on every return (#342)"`
+
+**Proof of done:** `bash tests/run.sh agy-boundary system-path` prints `all cases passed` and exits 0.
+
+---
+
+### Task 13: `review.sh` runs agy in a second, empty directory
+
+**Files:**
+- Modify: `scripts/review.sh`, `tests/review-boundary.test.sh`
+
+**Interfaces:**
+- Consumes: Task 11's `boundary_up ... <stage>`. Produces: with `--boundary`, agy's working directory is a second `mktemp -d` directory holding copies of the staged input; without it, or after a failed check, agy runs in the original directory exactly as today.
+
+- [ ] **Step 1: Write the failing tests** in `tests/review-boundary.test.sh`: `case_boundary_runs_in_a_second_directory` (the stub agy records its working directory and the files it sees: the directory differs from the staging directory, holds copies of the input and the listing, and both directories are gone afterwards); `case_fallback_runs_in_the_staging_directory` (a failing check → agy's working directory is the staging directory, the second directory is gone, stderr names the check); `case_tmpdir_inside_the_checkout_falls_back` (the second directory would lie inside the checkout → `usage — …`, copy-only, nothing changed).
+- [ ] **Step 2: Run to verify it fails.** `bash tests/run.sh review-boundary` → FAIL on the new cases.
+- [ ] **Step 3: Implement** in `scripts/review.sh`: after `write_listing`, when a profile is set, `bscratch=$(mktemp -d)` (with the same "not inside the repository" check as the first directory), call `boundary_up "$profile" "${top:-$PWD}" "$bscratch" "$command" "$scratch"`; on success run agy from `$bscratch`; on any failure remove `$bscratch` and continue as before; the exit cleanup removes both directories (`chmod -R u+rwX` before `rm -rf`, as built).
+- [ ] **Step 4: Run to verify it passes.** `bash tests/run.sh review` → `all cases passed` for every matched file; shellcheck on the two files → no output.
+- [ ] **Step 5: Commit.** `git add scripts/review.sh tests/review-boundary.test.sh && git commit -m "feat(review): --boundary runs agy in a second empty directory filled from the staged input (#342)"`
+
+**Proof of done:** `bash tests/run.sh review` prints `all cases passed` for every matched file and exits 0.
+
+---
+
+### Task 14: Documentation
+
+**Files:**
+- Modify: `docs/review-engine.md`, `tests/review-docs.test.sh`, `changelog.d/342.md`, `tests/fixtures/agy/README.md` only if it names the scratch directory's modes
+
+**Interfaces:** Consumes Tasks 11-13. Pages describe what the system does, present tense, no issue numbers, no "now" or "no longer"; update, never delete, a pin the rewording breaks.
+
+- [ ] **Step 1: Write the pins first** in the `boundary` check of `tests/review-docs.test.sh`: the new "The scratch directory." paragraph (empty, owned by the invoking user, real directory, outside the checkout; the stage directory and the copy without following links; a refusal is a usage error that changes nothing), the diagram line `boundary_up a|b checkout scratch agy [stage]`, and a Limits sentence that the copies in the scratch directory are world-readable during a run while the stage directory is untouched. → `bash tests/run.sh review-docs` FAIL.
+- [ ] **Step 2: Write the pages.** In `docs/review-engine.md`: replace "The scratch directory." (round 4's paragraph) with the rules above, and say that `review.sh` runs agy in a second directory filled from its staged input; the Set-up paragraph names the copy and the hand-over of the copies; the Teardown paragraph says `boundary_down` acts on the values set-up holds and that a scratch directory the user renames is deleted by the sweep; the Limits bullet replaces "the scratch directory is world-readable during a run" with the copies' exposure. `changelog.d/342.md` gains the clause only where its text would be untrue.
+- [ ] **Step 3: Run to verify it passes.** `bash tests/run.sh review-docs links changelog docs env-docs skills agy-fixtures` → no FAIL line.
+- [ ] **Step 4: Commit.** `git add docs/review-engine.md tests/review-docs.test.sh changelog.d/342.md && git commit -m "docs(agy): the scratch directory is empty and the set-up fills it (#342)"`
+
+**Proof of done:** `bash tests/run.sh review-docs links changelog docs env-docs skills agy-fixtures` prints `all cases passed` for every matched file and exits 0.
+
+---
+
+### Task 15: The whole suite
+
+- [ ] `bash tests/run.sh` → no failure except `review.test.sh`'s `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed` (exit 127; it fails at the merge base too, `qc.md` F4); `shellcheck` on every shell file this round touched → no output; `getent passwd | grep -c codeo-agy` → `0`; `git status --short` shows only intended files. No canary run (Q6).
+
+**Proof of done:** the command's output above. This task is `/codeo:qc`'s; `/codeo:implement` runs the targeted set and the build only.
+
+---
+
+---
+
 ## Self-review
 
 - **Spec coverage:** criterion 1 → Tasks 2 and 4 (kernel denials, secret, world-writable probes recorded and swept; the engineer rewords the criterion on the issue); criterion 2 → Task 2 `case_scratch_readable_by_invoking_user`, Task 4 `scratch-readable`; criterion 3 → Task 2 `case_nothing_left_*` and `case_sigkill_then_reap`; criterion 4 → Task 1 `case_fail_*`, Task 3 `case_fallback_names_the_check`; criterion 5 → Task 5. Q1's three details → Global Constraints and Task 1 `case_teardown_order`, `case_profile_b_mode`, `case_reap_stale`.
 - **Documentation:** the pages above; no page outside `docs/review-engine.md`, `docs/troubleshooting.md` and the fixtures README moves.
 - **Round 2 coverage:** criterion 3 → Task 7 (`case_everything_the_uid_owns_is_gone`, `case_ipc_removed`, `case_fail_uid_owns_nothing`); criterion 1's world-writable probes → Task 8; the wording of Limits, Teardown and the checks table → Task 9; `qc.md` round 3 F2 (the system-`PATH` literal in a test) → Task 7. Not planned: round 3's minors F3(2)-(6) and the agy command line in `sudo`'s log, recorded in `qc.md`.
+- **Round 3 coverage:** `qc.md` round 5 F1 (a) the scratch directory that holds the state directory → Task 11 (`case_scratch_holding_the_state_dir_refused`, emptiness) and Task 12 (`case_teardown_ignores_a_rewritten_state_file`); F1 (b) a directory with data → Task 11 (`case_scratch_must_be_empty`, `case_stage_copied_without_following_links`); minor 1 (a renamed scratch directory) → Task 11 (`case_scratch_renamed_by_the_user_is_swept`); F3 (a) the profile `b` mode on early returns → Task 12; the docs → Task 14. Not planned, recorded: F3 (b) the proof's reach over processes and IPC objects, (c) the group after a failed set-up, (d) the world-writable scan's exit 1, (e) round 4's F3 (b)-(f).
+- **Cost, stated:** a boundary run copies the staged input once more, the exported tree included under `repoContext`.
