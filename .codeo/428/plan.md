@@ -39,6 +39,15 @@ One-off evidence (a): shown during `/codeo:implement`, recorded in `implement.md
 - 2026-12-19 — `superpowers:brainstorming` ran before the questions; its design conversation is Q1-Q2 here, by this skill's rule that questions go in the dossier.
 - No invariants document, shared environment or `wiki` module is configured; the one suite is `shell` (`bash tests/run.sh`, no single-test filter). The `skill` exclusive resource is not touched by `tests/serve.test.sh`.
 
+### Footprint
+
+```
+files:      tests/serve.test.sh, docs/plans/2026-12-19-isolate-home-docker-config-test-428.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
