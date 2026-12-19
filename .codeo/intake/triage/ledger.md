@@ -1129,3 +1129,7 @@
 | `issue:493` | Fix three behaviour defects left by the per-user gate-mode switch, Backlog, priority: medium | backlog | 2026-12-19 |
 | `issue:494` | Close the documentation wording and test-strength leftovers from #489, Backlog, priority: low | backlog | 2026-12-19 |
 | `issue:495` | Stop doctor skipping the base-branch ruleset checks for a local user, Backlog, priority: medium | backlog | 2026-12-19 |
+| `issue:500` | Filed, no branch, board Status `Backlog`: codeo go aborts on a recovered hook denial | ready | 2026-12-19 |
+| `qc:428:F1` | Plan Task 1 Step 3 names the wrong FAIL line (guard's name); deviation already in implement.md | dismissed — nothing goes wrong, plan already merged and archived | 2026-12-19 |
+| `qc:428:rm-shim` | review.test.sh rm-shim case fails under the session rm wrapper at the merge base | dismissed — same container-only rm-guard harness artefact as qc:403:F10 and qc:451:F4 | 2026-12-19 |
+| `scan:428` | every item decided | scanned | 2026-12-19 |
