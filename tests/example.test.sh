@@ -306,12 +306,25 @@ node_comes_from_nodesource_with_a_pinned_key() {
     done
 }
 
+the_docker_apt_key_is_pinned_by_fingerprint() {
+    local df="$ex/.devcontainer/Dockerfile" run n needle rest
+    n=$(grep -cE '^ARG DOCKER_APT_FINGERPRINTS=[0-9A-F]{40}$' "$df" || true)
+    [[ $n == 1 ]] || fail "expected one pinned ARG DOCKER_APT_FINGERPRINTS (40 hex digits), found $n"
+    run=$(sed -e ':a' -e '/\\$/{N;s/\\\n//;ba}' "$df" | grep 'docker\.asc' | grep 'apt-get install' || true)
+    [[ -n $run ]] || fail "no RUN installs docker-ce-cli from Docker's keyring"
+    rest=$run
+    for needle in 'download.docker.com/linux/ubuntu/gpg' 'gpg --show-keys' 'docker keyring: fingerprints are' 'exit 1' 'install -m 0644 /tmp/docker.asc /etc/apt/keyrings/docker.asc' 'apt-get install -y --no-install-recommends docker-ce-cli docker-buildx-plugin docker-compose-plugin'; do
+        [[ $rest == *"$needle"* ]] || fail "the Docker RUN lacks '$needle', or has it out of order"
+        rest=${rest#*"$needle"}
+    done
+}
+
 for c in suites_merge_into_a_config_and_doctor_resolves_them the_dockerfile_extends_the_template_only_inside_its_section \
     run_suites_stops_at_the_first_failure api_directory_resolves_to_exactly_one_solution_that_lists_the_test_project \
     run_suites_does_not_let_a_suite_swallow_the_rest run_suites_fails_when_a_test_phase_fails run_suites_passes_arguments_through_bash_c \
     run_suites_fails_on_invalid_config the_manifests_name_no_codeo_project \
     generate_web_names_a_pinned_cli_and_refuses_an_existing_app the_dockerfile_points_chrome_bin_at_a_no_sandbox_wrapper \
-    host_run_refuses_without_docker_and_arguments host_run_ignores_codeo_overrides host_run_checks_the_toolchain_before_the_suites host_run_accepts_only_the_unreadable_base_config_of_plugin_allow the_web_suite_installs_its_dependencies_before_it_builds the_dotnet_sdk_is_pinned_and_checked node_comes_from_nodesource_with_a_pinned_key; do
+    host_run_refuses_without_docker_and_arguments host_run_ignores_codeo_overrides host_run_checks_the_toolchain_before_the_suites host_run_accepts_only_the_unreadable_base_config_of_plugin_allow the_web_suite_installs_its_dependencies_before_it_builds the_dotnet_sdk_is_pinned_and_checked node_comes_from_nodesource_with_a_pinned_key the_docker_apt_key_is_pinned_by_fingerprint; do
     "$c"
 done
 echo "all cases passed"
