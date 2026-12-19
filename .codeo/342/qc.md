@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is written: the build passes, the full suite has one failure that also fails at the merge base, and all five acceptance criteria are met, but the independent review found one blocking defect in the root-run teardown (F1). Sent back to `/codeo:implement`.
+Round 2 is written: round 1's blocking finding (F1) is fixed, but the fix introduced a new blocking defect: the survivor check counts zombie processes, so in a container whose PID 1 does not reap, a teardown never completes and the user and its sign-in copy stay. Sent back to `/codeo:implement` (F1 of round 2).
 
 ## Questions
 
@@ -110,7 +110,71 @@ Declined to judge by the reviewer, for the engineer: the skill output for criter
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 2 — 2026-12-19
+
+Graded base: cdd3cd2e030be8611b3c62b6f3461114416f935e
+
+`sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main` (no `Behind:` line). `overlap.sh 342`: nothing printed (Q1 of this file stands answered: proceed and coordinate). `overlap.sh --outside 342`: `tests/review-pr.test.sh`, `tests/review.test.sh` (round 1's F3, unchanged).
+
+`git diff origin/main...HEAD --stat`: 23 files, 2942 insertions, 36 deletions; round 1's 22 files plus `.codeo/342/qc.md`; the fix round touched `lib/agy-boundary.sh`, `docs/review-engine.md`, `tests/agy-boundary.test.sh`, `tests/fixtures/agy-boundary-shims.sh`, `tests/review-boundary.test.sh`.
+
+`scope.sh origin/main HEAD`: `suite.shell=true` (unclassified paths: the dossiers and `changelog.d/342.md`).
+
+**Build.** Suite `shell`, `build` is `true`: exit 0.
+
+**Suite.** `bash tests/run.sh` (whole `shell` suite):
+
+```
+=== FAIL: meta.test.sh
+FAIL verbose_and_full_show_developer_details_without_secrets: --verbose and --full differ
+1 failure(s)
+=== FAIL: review.test.sh
+FAIL: run_repo_context_fails_closed_when_a_header_file_cannot_be_removed — exit: want [15] got [127]
+1 case(s) failed
+failed: meta.test.sh review.test.sh
+exit=1
+```
+
+The `review.test.sh` case is round 1's F5 (fails the same at the merge base). The `meta.test.sh` case passed in round 1's whole run and passed three times in a row when run alone (`bash tests/run.sh '^meta'`: `all cases passed` ×3); the diff touches neither `scripts/meta.sh` nor `tests/meta.test.sh`. Phase 1: the case compares two runs of `meta.sh` (`--verbose` and `--full`), whose output carries an uptime row, so a run slowed by the machine being busy (the reviewer was reading the tree, nothing was creating users) can differ between the two. Environment-dependent and unrelated to this diff (F6). After the run: `getent passwd | grep -c codeo-agy` printed 0.
+
+#### Criteria
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | A canary run shows, in both profiles, that agy as the second user cannot write into the checkout, the home directory or anywhere outside the scratch directory, and cannot read a restricted secret | met, against the engineer's Q1 rewording; as the issue text still reads (`/tmp`, `/var/tmp`, `/dev/shm` are writable during a run) it is not literally true and the rewording on #342 is still the engineer's to make | `tests/fixtures/agy/boundary-built-result.txt` (probe lines as in round 1, unchanged: this round's code change touches teardown only, which the canary does not drive); `case_cannot_write`, `case_secret_unreadable`, `case_tmp_writable_then_swept` in `tests/agy-boundary-real.test.sh`, passed in the whole run |
+| 2 | The scratch directory is writable by the second user, and a file agy writes there is readable by the invoking user | met | result file `probe-{a,b}-write-scratch`, `-scratch-readable: allowed`; `case_scratch_readable_by_invoking_user` |
+| 3 | After a run that succeeds, fails or is interrupted, no token copy, second user, home or agy state remains | not met in a container whose PID 1 does not reap children. Met in this container (PID 1 is `docker-init`) and for exit, failure, SIGTERM, SIGINT, SIGHUP and timeout; after SIGKILL the user stays until the next run or `reap`, as documented. See F1 | `case_nothing_left_success`, `_failure`, `_interrupt`, `case_sigkill_then_reap`, `case_survivor_blocks_root_steps` passed; the zombie case has no test |
+| 4 | When the boundary cannot be set up, agy runs copy-only and the output says which check failed | met (engine stderr; no skill passes `--boundary`, as plan Q2 decided) | `scripts/review.sh:1008`; a `case_fail_*` per check; `review-boundary.test.sh` `case_fallback_*` |
+| 5 | `docs/review-engine.md` Limits describes the boundary as built, says the network is not restricted, and lists hosted web sessions, macOS and `--network none` as untested | met | "The boundary" and the Limits bullets; the `boundary` case of `tests/review-docs.test.sh` |
+
+#### Documentation
+
+The round-1 corrections are in and true to the code: the Teardown paragraph (survivor gate, `-execdir`, the checkout mode restored), the profile `b` bullet (linked worktree's shared git directory stays readable) and the home-write sentence. The added lines carry no issue numbers, "now", "no longer" or history wording. Once F1 is fixed the Teardown paragraph must also say that a process in state `Z` does not hold teardown back. The project has no wiki module or overlay rules. The sequenceDiagram could not be rendered here (no renderer); not seen drawn, and its message lines carry no `;` or `#`.
+
+#### Review
+
+Opus reviewer on the criteria alone, read-only. Strengths recorded: state-file parsing as data; `_b_home_ok` before `rm -rf`; flock on the `.tmp` before the rename; `-execdir chown -h` with a real-user test; the round-1 fix holds (no root step runs while a process survives, checkout mode still restored); failed set-up restores scratch modes; docs match code on names, order and strings.
+
+#### Findings
+
+- **F1 (round 2) — blocking, `/codeo:implement`'s.** `lib/agy-boundary.sh:130-131`: the survivor test is `pgrep -u "$uid"`, which lists zombie processes, and `pkill -KILL -u` also returns 0 for them. Once the user's processes are killed, orphaned children are reparented to PID 1; if PID 1 never reaps (a container started without an init, such as a compose service running `sleep infinity`), the zombies stay for good. Then `alive=1` on every teardown and every `reap`: the user, its home with the sign-in token copy, and the state file are never removed, and each run prints "processes of <user> survive the kill; the next run retries". That fails criterion 3. A zombie runs no code and holds no file, so it cannot touch what root is about to hand back or sweep and should not block. The gate came in with `d39eda2` (round 1's F1 fix); before it, teardown proceeded regardless. Phase 1 cause: `pgrep` and `pkill` match on process existence, not on a live state, and the shim tests make both report a plain match or none, so no test has a zombie. Confirmed by reading the code and by `/proc` semantics, not by a run. Related, fold into the same change (reviewer's Minor 3): `pgrep` runs without `sudo`, and with `/proc` mounted `hidepid=1|2` it cannot see another user's processes, so the gate reads "none alive" and the root steps run anyway; the check has to see every process of the uid. What must change: the survivor test counts only processes of the uid that are not zombies (state not `Z`), as seen with enough privilege to see them all, and a test covers both a zombie that must not block and a live process that must; the Teardown paragraph in `docs/review-engine.md` says so. source: claude.
+- **F2 — non-blocking, `/codeo:implement`'s (fix while the round is open if cheap).** Reviewer minors with small fixes: (a) `scripts/review.sh:585`: a directory inside scratch that agy set to mode `000` is handed back but keeps its mode, so `rm -rf "$scratch"` fails and the staged input stays in `/tmp`; a `chmod -R u+rwX` before the `rm` closes it; (b) `lib/agy-boundary.sh:139`: `-execdir` makes GNU `find` refuse to run when `PATH` has an empty or relative entry, which skips the hand-back silently (`2>/dev/null || true`), after which the sweep removes agy's files from a `/tmp` scratch; a message or an explicit `PATH` in the call would show or avoid it; (c) the comment at `:141-142` ("no file is left under a dead numeric owner") overstates a sweep of three directories. source: claude.
+- **F3 — non-blocking, `/codeo:plan`'s.** The agy command line, `--print=<prompt>`, is an argument of `sudo -n runuser`, which `sudo` logs to syslog or journald where configured. Checked in `scripts/review.sh:688-699`: the prompt is the role's fixed instruction text plus the list of input paths, not the diff or the files under review (those sit in scratch), so the reviewer's wording ("the whole review prompt, the diff or files") is too strong: what lands in the log is the instructions and file names. Copy-only runs do not go through `sudo`. No page says the contrary; a line in `docs/review-engine.md` saying the command line appears in `sudo`'s log would be accurate. source: claude.
+- **F4 — non-blocking, recorded.** Reviewer minors, none asked for: the kill cap of about 3 s and one `kill -1` pass can be outrun by a process that keeps forking (now held back by the survivor gate, not removed); the sweep covers `/tmp`, `/var/tmp`, `/dev/shm` only, not `/run/lock`, `/dev/mqueue`, `/var/crash`, IPC objects or spools, and a `/dev/shm` shared with the host (`--ipc=host`) is swept by uid; `tests/agy-boundary-real.test.sh` skips (and prints a pass) when any `codeo-agy-*` user exists or passwordless `sudo` is missing, which a leaked user would then hide; `review.sh`'s real boundary command is run only with shims (round 1's F4 point); two profile `b` runs started together can both pass "already active" and a later restore can leave the checkout closed (documented as unsupported, but silent); `session` and `exec` hand the caller's stdin, possibly a terminal, to the throwaway user (the CLI helper only; `review.sh` uses `/dev/null`); the `-xdev` scans skip mounts inside the checkout, a consequence the docs do not state. source: claude.
+- **F5 — non-blocking, pre-existing, out of scope.** `review.test.sh` `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed` (exit 127), as in round 1.
+- **F6 — non-blocking, out of scope.** `meta.test.sh` `verbose_and_full_show_developer_details_without_secrets` failed once in the whole run and passes alone; cause above. Out-of-scope, promised for later: make the case insensitive to the uptime row; file it with `/codeo:issue`.
+- Round 1's F2 (doc statements) and F3 (footprint) stand as closed and as explained; round 1's F1 is `F1 (blocking in round 1) — fixed by d39eda2`.
+
+Declined to judge by the reviewer: the `/tmp`, `/var/tmp`, `/dev/shm` wording of criterion 1 (plan Q1; the engineer rewords); criterion 4's "skill output" (plan Q2); the open network; profile `a`'s breadth and the world-readable scratch (documented); macOS and hosted sessions (refused by the `platform` check, listed untested); the 370 MB copy; ACLs and group-write through extra groups; command lines visible in `/proc`; subordinate uid ranges and user namespaces.
+
+No issue was filed by this pass.
+
+**Routing.** Back to `/codeo:implement` for F1 (and F2's three small items in the same round). Re-run `/codeo:qc` from step 0 afterwards. The rewording of criterion 1 on #342 is still the engineer's to make before the pull request.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-19 — Q1 raised (overlap with #362) · cost: codeo 1.4.0 · 1m · opus-5-5 176k in + 1.4M cached / 3k out · time: model 0m29s · tools 0m11s · network 0m01s · engineer 0m00s · idle 0m00s · wall 0m41s · on linux-x86_64
 - 2026-12-19 — round 1: back to /codeo:implement (F1 blocking) · cost: codeo 1.4.0 · 27m · opus-5-5 310k in + 3M cached / 38k out · sonnet-5-5 199k in + 2.9M cached / 12k out · time: model 7m35s · tools 12m24s · network 0m04s · engineer 7m09s · idle 0m00s · wall 27m12s · on linux-x86_64
+- 2026-12-19 — round 2: back to /codeo:implement (F1 blocking: zombies block teardown) · cost: codeo 1.4.0 · 22m · opus-5-5 397k in + 2.1M cached / 45k out · sonnet-5-5 38k in + 2M cached / 9k out · time: model 8m21s · tools 13m29s · network 0m01s · engineer 0m00s · idle 0m00s · wall 21m51s · on linux-x86_64
