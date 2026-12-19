@@ -85,6 +85,13 @@ out=$(cd "$plugin_root" && bash tools/pins.sh check 2>&1) || status=$?
 assert_eq "status" 0 "$status"
 assert_eq "output" "" "$out"
 
+case_desc=check_is_steady_on_this_repository
+# A used pin must never be reported as unused: a pipeline into grep -q dies of SIGPIPE under pipefail now and then.
+for i in $(seq 20); do
+    run_check "$plugin_root" check
+    assert_eq "run $i output" "" "$out"
+done
+
 case_desc=check_names_each_missing_pin
 for name in "${pin_names[@]}"; do
     root=$(scratch_root)

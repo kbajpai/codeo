@@ -363,7 +363,7 @@ check_instructions() {
 }
 
 check() {
-    local rel name value tag="" tag_in=""
+    local rel name value body tag="" tag_in=""
     local -A seen=() seen_in=()
     while IFS= read -r rel; do
         if [[ ! -f $PINS_ROOT/$rel ]]; then fault "$rel" "file not found"; continue; fi
@@ -388,7 +388,7 @@ check() {
                     fault "$rel" "$name: want exactly one ARG $name= line"
                 elif ! pin_ok "$name" "$value"; then
                     fault "$rel" "$name: malformed value [$value]"
-                elif ! grep -v "^ARG ${name}=" "$PINS_ROOT/$rel" | grep -qF "\${${name}}"; then
+                elif body=$(grep -v "^ARG ${name}=" "$PINS_ROOT/$rel" || true); [[ $body != *"\${${name}}"* ]]; then
                     fault "$rel" "$name is never used (no \${${name}})"
                 fi
             done
