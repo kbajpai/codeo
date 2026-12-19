@@ -59,6 +59,22 @@ Proceed and coordinate. Taken from the engineer's Q3 answer ("Note the non-overl
 **Answer:**
 Proceed and coordinate. Taken from the engineer's Q3 answer ("… and docs/release-checklist.md (#392) during the overlap check"); recorded as `beside #392` in the footprint.
 
+### Q6 — `overlap.sh` reports `glob:docs/troubleshooting.md` with #342. Proceed alongside it?
+
+**Why it matters:** the same overlap as Q4, in the form the script prints it: #342 (`feat/342-run-agy-throwaway-second-os`, assignee kbajpai, step `qc`) and this plan both change `docs/troubleshooting.md`, in hunks that do not touch.
+**Options:** proceed and coordinate · sequence after #342 · re-scope.
+
+**Answer:**
+Proceed and coordinate, as Q4 (the engineer's Q3 answer).
+
+### Q7 — `overlap.sh` reports `glob:docs/release-checklist.md` with #392. Proceed alongside it?
+
+**Why it matters:** the same overlap as Q5, in the form the script prints it: #392 (`feat/392-pin-verify-toolchain-downloads-c`, assignee kbajpai, step `implement`) and this plan both change `docs/release-checklist.md`, in hunks 25 lines apart.
+**Options:** proceed and coordinate · sequence after #392 · re-scope.
+
+**Answer:**
+Proceed and coordinate, as Q5 (the engineer's Q3 answer).
+
 ## Notes
 
 Read for this plan: `scripts/doctor.sh` (the effective-mode read at 198-205, the fetch guard at 220-223, the skip at 670-674, the `gate` row at 904), `tests/doctor-3.test.sh` (`doctor_gate_user_local_over_a_github_repository`, which today asserts the skip and no ruleset read; `doctor_gate_user_github_over_a_local_repository`; `doctor_gate_user_file_invalid_is_a_gate_fail`, which already covers the third acceptance criterion's fallback), `.codeo/done/489/plan.md` Q4, and #491's text.
@@ -76,7 +92,7 @@ Other workflows in flight (#342, #362, #392) touch none of `scripts/doctor.sh`, 
 files:      scripts/doctor.sh, tests/doctor-3.test.sh, docs/gate.md, docs/configuration.md, docs/troubleshooting.md, docs/setting-up.md, docs/skills.md, docs/release-checklist.md, changelog.d/495.md, docs/plans/2026-12-19-doctor-ruleset-rows-follow-committed-gate-mode-495.md
 wiki:       none
 exclusive:  none
-sequenced:  beside #342 — docs/troubleshooting.md (Q4); beside #392 — docs/release-checklist.md (Q5); beside #491 — the skip branch of scripts/doctor.sh; #491 starts from #495's merge (Q2)
+sequenced:  beside #342 — docs/troubleshooting.md (Q4, Q6); beside #392 — docs/release-checklist.md (Q5, Q7); beside #491 — the skip branch of scripts/doctor.sh; #491 starts from #495's merge (Q2)
 ```
 
 ## Outcome
