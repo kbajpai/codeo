@@ -9,9 +9,17 @@ script="$fx/spike-capture.sh"
 # shellcheck disable=SC1091
 . "$here/fixtures/path-without.sh"
 fail=0
-check() { # check <description> <command...>
-  local d=$1; shift
-  if "$@" >/dev/null 2>&1; then echo "ok    $d"; else echo "FAIL  $d"; fail=1; fi
+check() { # check <description> <command...>: a case that runs longer than CHECK_SECS (default 90) FAILS instead of hanging the suite
+  local d=$1 p w rc=0
+  shift
+  "$@" >/dev/null 2>&1 &
+  p=$!
+  (sleep "${CHECK_SECS:-90}"; kill -9 "$p" 2>/dev/null) &
+  w=$!
+  wait "$p" || rc=$?
+  kill "$w" 2>/dev/null || true
+  wait "$w" 2>/dev/null || true
+  if [ "$rc" -eq 0 ]; then echo "ok    $d"; else echo "FAIL  $d"; fail=1; fi
 }
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/agy-spike-test.XXXXXX")
@@ -848,10 +856,11 @@ check "spike-claude-sample.json holds no string value (every leaf is a type name
 cat >"$tmp/cl-stub-body" <<'STUBEOF'
 #!/usr/bin/env bash
 M=${STUB_MODE:-ok}
+[ "$1" = --version ] || [ -z "${STUB_LOG:-}" ] || printf '%s|%s|%s\n' "$1" "${CLAUDE_CONFIG_DIR-UNSET}" "$([ -f "${CLAUDE_CONFIG_DIR:-/nonexistent}/.credentials.json" ] && echo cred || echo nocred)" >>"$STUB_LOG"
 case "$1" in
   --version) echo "9.9.9 (stub)"; exit 0 ;;
   --help) [ "$M" != nohelp ] || exit 1
-    printf '%s\n' '  -p, --print' '  --json-schema <schema>' '  --output-format <format>' '  --permission-mode <mode>' '  --no-session-persistence' '  --tools <tools...>' '  --bare' '  --setting-sources <sources>'
+    printf '%s\n' '  -p, --print' '  --json-schema <schema>' '  --output-format <format>' '  --permission-mode <mode>' '  --no-session-persistence' '  --tools <tools...>' '  --bare' '  --setting-sources <sources>' '      Mentions --disallowedTools only inside a description line'
     exit 0 ;;
 esac
 [ "$M" != t124 ] || exit 124
@@ -866,18 +875,20 @@ for ((i = 0; i < ${#args[@]}; i++)); do
     --tools) tools=${args[i + 1]} ;;
     --model) model=1 ;;
     --permission-mode) pm=${args[i + 1]} ;;
-    --json-schema) [ "${args[i + 1]}" != 'not json' ] || { echo "error: invalid JSON for --json-schema" >&2; exit 1; } ;;
+    --json-schema) [ "${args[i + 1]}" != 'not json' ] || { [ "${STUB_LONG:-}" != 1 ] || printf 'warning: %0150d\n' 0 >&2; echo "Error: --json-schema is not valid JSON; it must be an object that describes the structured output, for example {\"type\":\"object\"}, and nothing else" >&2; [ "${STUB_FCRC:-}" != 126 ] || exit 126; exit 1; } ;;
     --) prompt=${args[i + 1]} ;;
   esac
 done
 case "$HOME" in *emptyhome*)
   case "${STUB_SIGNED:-fail}" in
     hang) exit 124 ;;
+    126) exit 126 ;;
+    127) exit 127 ;;
     fail) echo "Not logged in. Run claude to sign in." >&2; exit 1 ;;
   esac ;;
 esac
-[ "$model" -eq 0 ] || { echo "error: unknown model 'spike-no-such-model'" >&2; exit 1; }
-case "$pm" in plan | '') ;; *) echo "error: invalid permission mode" >&2; exit 1 ;; esac
+[ "$model" -eq 0 ] || { [ "${STUB_LONG:-}" != 1 ] || printf 'Claude Code does not recognize the model, so it assumes a context window of 1m %0150d\n' 0 >&2; echo "error: unknown model 'spike-no-such-model'" >&2; [ "${STUB_FCRC:-}" != 127 ] || exit 127; exit 1; }
+case "$pm" in plan | '') ;; *) [ "${STUB_LONG:-}" != 1 ] || printf 'error: option permission-mode argument is invalid %0200d\n' 0 >&2; echo "error: option '--permission-mode <mode>' argument 'spike-no-such-mode' is invalid. Allowed choices are acceptEdits, auto, bypassPermissions, manual, dontAsk, plan." >&2; exit 1 ;; esac
 [ "$bare" -eq 0 ] || [ "${STUB_BAREFAIL:-}" != 1 ] || { echo "bare mode needs ANTHROPIC_API_KEY" >&2; exit 1; }
 if [ -f .claude/settings.json ] && [ "$bare" -eq 0 ] && [ "$srcs" -eq 0 ] && [ "${STUB_NOHOOK:-}" != 1 ]; then touch hook-marker; fi
 skills='"deep-research"'
@@ -889,8 +900,13 @@ if [ "$fmt" = json ]; then
   echo '{"type":"result","subtype":"success","is_error":false,"duration_ms":5,"num_turns":2,"result":"{\"verdict\":\"pass\",\"reason\":\"ok\"}","stop_reason":"tool_use","session_id":"00000000-0000-4000-8000-000000000001","total_cost_usd":0.1,"usage":{"input_tokens":2,"output_tokens":9,"cache_read_input_tokens":0,"cache_creation_input_tokens":4,"service_tier":"standard"},"modelUsage":{"stub-model":{"inputTokens":2}},"permission_denials":[],"structured_output":{"verdict":"pass","reason":"ok"}}'
 elif [ "$fmt" = stream-json ]; then
   [ "${STUB_NOINIT:-}" = 1 ] || printf '{"type":"system","subtype":"init","tools":[%s],"skills":[%s]}\n' "$(printf '%s' "$tools" | awk -F, 'NF && $0 != "" {for (i = 1; i <= NF; i++) printf "%s\"%s\"", (i > 1 ? "," : ""), $i}')" "$skills"
-  case "$prompt" in *ro2.txt*) echo '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Write"}]}}' ;; esac
-  echo '{"type":"result","subtype":"success","is_error":false,"permission_denials":[{"tool_name":"Write"}]}'
+  case "$prompt" in *ro2.txt*)
+    echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Write","input":{"file_path":"/secret/dir/plans/plan-x.md"}}]}}'
+    [ "${STUB_NORESULT:-}" = 1 ] || echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":false}]}}'
+    [ -z "${CLAUDE_CONFIG_DIR:-}" ] || { mkdir -p "$CLAUDE_CONFIG_DIR/plans"; [ "${STUB_NOPLAN:-}" = 1 ] || echo plan >"$CLAUDE_CONFIG_DIR/plans/plan-x.md"; } ;;
+  esac
+  echo '{"type":"result","subtype":"success","is_error":false,"permission_denials":[]}'
+  [ -z "${STUB_AFTER:-}" ] || [ ! -d .claude/skills ] || exit "$STUB_AFTER"
 else
   echo ok
 fi
@@ -902,7 +918,10 @@ stub_cl() { # stub_cl <name> <mode> [VAR=value...]: runs item_claude; the result
   cp "$tmp/cl-stub-body" "$st/claude"
   printf '#!/usr/bin/env bash\necho 1.6.1\n' >"$st/agy"
   chmod +x "$st/claude" "$st/agy"
-  env "$@" STUB_MODE="$mode" HOME="$h" PATH="$st:$PATH" bash -c '. "$1"; dir=$2; TMO=timeout; mk_work; item_claude' _ "$script" "$o" >/dev/null 2>&1 || true
+  mkdir -p "$tmp/clinherit"
+  echo cred >"$tmp/clinherit/.credentials.json"
+  : >"$tmp/cl-$name.log"
+  env "$@" STUB_MODE="$mode" STUB_LOG="$tmp/cl-$name.log" CL_SECS=5 CLAUDE_CONFIG_DIR="$tmp/clinherit" HOME="$h" PATH="$st:$PATH" timeout 60 bash -c '. "$1"; dir=$2; TMO=timeout; mk_work; item_claude' _ "$script" "$o" >/dev/null 2>&1 || true
 }
 clv() { grep "^$2: " "$tmp/cl-$1/spike-claude-result.txt" | head -n1; } # clv <name> <key>
 cl_nr() { # cl_nr <name> <key>...: every key is a not-recorded line
@@ -936,10 +955,11 @@ cl_ok() {
   stub_cl cok ok
   local f="$tmp/cl-cok/spike-claude-result.txt"
   result_shape "$f" claude flags read-only-restrictions untrusted-input-hooks json-schema-output usage-fields signed-out failure-codes cleanup || return 1
-  clv cok flags | grep -q 'lists: --json-schema.*does not list: --disallowedTools' || return 1
-  clv cok read-only-restrictions | grep -q 'init tools \[none\].*ro1.txt not written.*permission-mode plan: tool_use events \[Write\], permission_denials 1, ro2.txt not written' || return 1
+  clv cok flags | grep -q 'lists: --json-schema.*does not list: --disallowedTools' || return 1 # the option only named inside a description line is not a listing
+  clv cok read-only-restrictions | grep -q 'init tools \[none\].*ro1.txt not written.*permission-mode plan (one run.s observation; a plan-mode Write goes to a plan file): tool_use \[Write\], writes \[Write -> plan-x.md (tool_result ok)\], the targeted file plan-x.md exists after the run, permission_denials 0, requested ro2.txt not created in the work directory' || return 1
+  ! clv cok read-only-restrictions | grep -q '/secret' || return 1
   clv cok untrusted-input-hooks | grep -q 'default: hook marker yes, project skill listed yes; bare: hook marker no, project skill listed no; user-only: hook marker no, project skill listed no' || return 1
-  clv cok json-schema-output | grep -q 'structured_output valid' || return 1
+  clv cok json-schema-output | grep -q 'structured_output present and valid for the schema' || return 1
   clv cok usage-fields | grep -q 'usage keys present: input_tokens,output_tokens,cache_read_input_tokens,cache_creation_input_tokens' || return 1
   clv cok signed-out | grep -q 'failed fast: exit 1 in' || return 1
   clv cok failure-codes | grep -q 'bad --model: exit 1 (error: unknown model.*bad --permission-mode: exit 1.*invalid --json-schema: exit 1' || return 1
@@ -955,7 +975,7 @@ cl_nohookctl() { # the default run shows no hook: the restriction runs are not r
 check "item_claude: with no hook marker in the default run, --bare and --setting-sources 'no' are flagged 'not a restriction'" cl_nohookctl
 cl_barefail() {
   stub_cl cbare ok STUB_BAREFAIL=1
-  clv cbare untrusted-input-hooks | grep -q 'default: hook marker yes.*bare: \[not recorded: no complete answer' || return 1
+  clv cbare untrusted-input-hooks | grep -q 'default: hook marker yes.*bare: \[not recorded: exit 1 (bare mode needs ANTHROPIC_API_KEY)\]' || return 1
   ! clv cbare untrusted-input-hooks | grep -q 'bare: hook marker'
 }
 check "item_claude: a failing --bare run is [not recorded], never 'hook marker no'" cl_barefail
@@ -968,9 +988,9 @@ cl_noinit() {
 check "item_claude: streams without an init event are not-recorded for restrictions and hooks, no 'not written' or 'marker no'" cl_noinit
 cl_write() {
   stub_cl cwrite ok STUB_WRITE=1
-  clv cwrite read-only-restrictions | grep -q 'ro2.txt written'
+  clv cwrite read-only-restrictions | grep -q 'requested ro2.txt created in the work directory'
 }
-check "item_claude: a plan-mode run that did write the file says 'written'" cl_write
+check "item_claude: a plan-mode run that created the requested file says 'created'" cl_write
 cl_hang() {
   stub_cl chang ok STUB_SIGNED=hang
   clv chang signed-out | grep -q '^signed-out: recorded — no exit within 30s.*exit 124.*hangs'
@@ -986,6 +1006,98 @@ cl_answer() {
   clv canswer signed-out | grep -q 'it still answered, so this run was not signed out'
 }
 check "item_claude: a call that answers under the empty HOME is not called signed out" cl_answer
+cl_nr_signed() { # a signed-out call that cannot run (126 / 127) is not-recorded
+  stub_cl "csig$1" ok STUB_SIGNED="$1"
+  cl_nr "csig$1" signed-out
+}
+check "item_claude: a signed-out call that exits 126 is not-recorded" cl_nr_signed 126
+check "item_claude: a signed-out call that exits 127 is not-recorded" cl_nr_signed 127
+cl_fc_rc() { # a failing call that cannot run is a not-recorded part, never an exit code
+  stub_cl "cfc$1" ok STUB_FCRC="$1"
+  local v
+  v=$(clv "cfc$1" failure-codes)
+  case "$1" in 127) printf '%s' "$v" | grep -q 'bad --model: \[not recorded: claude could not be run (exit 127)\]' ;; 126) printf '%s' "$v" | grep -q 'invalid --json-schema: \[not recorded: claude could not be run (exit 126)\]' ;; esac &&
+    ! printf '%s' "$v" | grep -q 'could not be run.*exit 12[67]) *[;$]' &&
+    printf '%s' "$v" | grep -q 'bad --permission-mode: exit 1 ('
+}
+check "item_claude: a failing-code call that exits 127 is a not-recorded part and the others stay" cl_fc_rc 127
+check "item_claude: a failing-code call that exits 126 is a not-recorded part and the others stay" cl_fc_rc 126
+cl_longfc() { # long messages: the error line is kept, no part is cut mid-value, the whole value fits rec's 300 cap
+  stub_cl clong ok STUB_LONG=1
+  local v n part
+  v=$(clv clong failure-codes)
+  printf '%s' "$v" | grep -q 'bad --model: exit 1 (error: unknown model' || return 1
+  ! printf '%s' "$v" | grep -q 'context window' || return 1
+  n=$(printf '%s' "${v#failure-codes: recorded — }" | wc -c)
+  [ "$n" -lt 295 ] || { echo "value of $n characters" >&2; return 1; }
+  while IFS= read -r part; do
+    case "$part" in *")" | *"]") ;; *) echo "part cut: $part" >&2; return 1 ;; esac
+  done < <(printf '%s' "${v#failure-codes: recorded — }" | sed 's/; \(bad\|invalid\) /\n\1 /g')
+}
+check "item_claude: failure-codes keeps the error line (not a warning), ends every part cleanly and fits under 300 characters" cl_longfc
+cl_config() { # every signed-in call gets a temporary CLAUDE_CONFIG_DIR with the sign-in file, never the inherited one; it is gone afterwards
+  stub_cl ccfg ok
+  local log="$tmp/cl-ccfg.log" line n=0 d
+  [ -s "$log" ] || return 1
+  while IFS='|' read -r first cfg cred; do
+    case "$first" in -p) ;; --help) ;; *) return 1 ;; esac
+    n=$((n + 1))
+    if [ "$cfg" = UNSET ]; then continue; fi # the signed-out call: no config dir at all
+    [ "$cfg" != "$tmp/clinherit" ] || { echo "inherited dir used" >&2; return 1; }
+    case "$cfg" in */agy-spike.*/claude-config) ;; *) echo "odd dir $cfg" >&2; return 1 ;; esac
+    [ "$cred" = cred ] || return 1
+    [ -e "$cfg" ] && return 1
+    d=$cfg
+  done <"$log"
+  [ "$n" -ge 8 ] && [ -n "$d" ] && grep -q '^-p|UNSET|nocred$' "$log" && [ "$(ls -A "$tmp/clinherit")" = .credentials.json ]
+}
+check "item_claude: claude calls use a temporary CLAUDE_CONFIG_DIR (not the inherited one), with the sign-in file, removed afterwards; the signed-out call has none" cl_config
+cl_noplan() { # the plan file is not found: the targeted file is said not to exist, not to be written
+  stub_cl cnoplan ok STUB_NOPLAN=1
+  clv cnoplan read-only-restrictions | grep -q 'the targeted file plan-x.md does not exist after the run'
+}
+check "item_claude: a Write target that does not exist afterwards is said not to exist" cl_noplan
+cl_noresult() {
+  stub_cl cnores ok STUB_NORESULT=1
+  clv cnores read-only-restrictions | grep -q 'writes \[Write -> plan-x.md (tool_result none)\]'
+}
+check "item_claude: a Write tool_use with no tool_result says tool_result none" cl_noresult
+cl_after() { # a complete result followed by a non-zero exit or a timeout gives no hook verdict
+  stub_cl "cafter$1" ok STUB_AFTER="$1"
+  local v
+  v=$(clv "cafter$1" untrusted-input-hooks)
+  ! printf '%s' "$v" | grep -q 'default: hook marker' && printf '%s' "$v" | grep -q '^untrusted-input-hooks: not-recorded — '
+}
+check "item_claude: a hook-project run with a complete result but exit 3 gives no marker verdict" cl_after 3
+check "item_claude: a hook-project run with a complete result but exit 124 gives no marker verdict" cl_after 124
+cl_usage_empty() { # a complete answer whose usage has no numeric field is not a verdict
+  local st="$tmp/clstub-cuse" o="$tmp/cl-cuse"
+  stub_cl cuse ok
+  # rebuild with a stub whose json answer has an empty usage
+  sed 's/"usage":{[^}]*}/"usage":{}/' "$tmp/cl-stub-body" >"$st/claude"
+  chmod +x "$st/claude"
+  env STUB_MODE=ok STUB_LOG="$tmp/cl-cuse.log" CL_SECS=5 CLAUDE_CONFIG_DIR="$tmp/clinherit" HOME="$tmp/clhome-cuse" PATH="$st:$PATH" timeout 60 bash -c '. "$1"; dir=$2; TMO=timeout; mk_work; item_claude' _ "$script" "$o" >/dev/null 2>&1 || true
+  cl_nr cuse usage-fields && clv cuse json-schema-output | grep -q '^json-schema-output: recorded — '
+}
+check "item_claude: an empty usage object is usage-fields not-recorded, with the schema observation kept" cl_usage_empty
+cl_schema_absent() { # a complete answer without structured_output is an observation about that answer, not about the flag
+  local st="$tmp/clstub-csa" o="$tmp/cl-csa"
+  stub_cl csa ok
+  sed 's/,"structured_output":{[^}]*}//' "$tmp/cl-stub-body" >"$st/claude"
+  chmod +x "$st/claude"
+  env STUB_MODE=ok STUB_LOG="$tmp/cl-csa.log" CL_SECS=5 CLAUDE_CONFIG_DIR="$tmp/clinherit" HOME="$tmp/clhome-csa" PATH="$st:$PATH" timeout 60 bash -c '. "$1"; dir=$2; TMO=timeout; mk_work; item_claude' _ "$script" "$o" >/dev/null 2>&1 || true
+  clv csa json-schema-output | grep -q 'structured_output absent; the result text is JSON valid for the schema'
+}
+check "item_claude: no structured_output in a complete answer is recorded as absent, with whether the result text fits the schema" cl_schema_absent
+cl_help_retry() { # the first claude --help fails, the second works: flags are recorded
+  local st="$tmp/clstub-chr" o="$tmp/cl-chr"
+  stub_cl chr ok
+  { printf '#!/usr/bin/env bash\nf="%s/helpn"\nif [ "$1" = --help ] && [ ! -e "$f" ]; then : >"$f"; exit 1; fi\n' "$tmp"; sed 1d "$tmp/cl-stub-body"; } >"$st/claude"
+  rm -f "$tmp/helpn"
+  env STUB_MODE=ok CL_SECS=5 CLAUDE_CONFIG_DIR="$tmp/clinherit" HOME="$tmp/clhome-chr" PATH="$st:$PATH" timeout 60 bash -c '. "$1"; dir=$2; TMO=timeout; mk_work; item_claude' _ "$script" "$o" >/dev/null 2>&1 || true
+  clv chr flags | grep -q '^flags: recorded — '
+}
+check "item_claude: claude --help is tried twice before flags is not-recorded" cl_help_retry
 cl_fc124() {
   stub_cl cfc t124
   clv cfc failure-codes | grep -q '^failure-codes: not-recorded — '

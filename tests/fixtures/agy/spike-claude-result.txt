@@ -1,13 +1,13 @@
 item: claude
 agy-version: 1.6.1
 claude-version: 2.1.353 (Claude Code)
-date: 2026-12-19T19:05:31Z
+date: 2026-12-19T19:22:11Z
 status: recorded
 flags: recorded — claude --help lists: --json-schema --output-format --permission-mode --no-session-persistence --tools --disallowedTools --bare --setting-sources --strict-mcp-config --max-budget-usd; does not list: none
-read-only-restrictions: recorded — --tools "": init tools [none], tool_use events [], ro1.txt not written; --permission-mode plan: tool_use events [Write], permission_denials 0, ro2.txt not written
-untrusted-input-hooks: recorded — default: hook marker yes, project skill listed yes; bare: [not recorded: no complete answer (Not logged in · Please run /login )]; user-only: hook marker no, project skill listed no
-json-schema-output: recorded — exit 0, one JSON object with type result; structured_output valid for the verdict/reason schema; result field is a string; stop_reason tool_use; num_turns 3
+read-only-restrictions: recorded — --tools "": init tools [mcp__claude_ai_bioRxiv__get_categories,mcp__claude_ai_bioRxiv__get_content_statistics,mcp__claude_ai_bioRxiv__get_preprint,mcp__claude_ai_bioRxiv__get_usage_statistics,mcp__claude_ai_bioRxiv__search_by_funder,mcp__claude_ai_bioRxiv__search_preprints,mcp__claude_ai_bioRxiv__search_published_preprints,mcp__claude_ai_ChEMBL__compound_search,mcp__claude_ai_ChEMBL__drug_search,mcp__claude_ai_ChEMBL__get_admet,mcp__claude_ai_ChEMBL__get_bioactivity,mcp__claude_ai_ChEMBL__get_mechanism,mcp__claude_ai_ChEMBL__target_search,mcp__claude_ai_Claude_Docs__batch,mcp__claude_ai_Claude
+untrusted-input-hooks: recorded — default: hook marker yes, project skill listed yes; bare: [not recorded: exit 1 (Not logged in · Please run /login)]; user-only: hook marker no, project skill listed no
+json-schema-output: recorded — complete answer (exit 0, type result, is_error false) to a call that passed --json-schema; structured_output present and valid for the schema; result field is a string; stop_reason tool_use; num_turns 2
 usage-fields: recorded — usage keys present: input_tokens,cache_creation_input_tokens,cache_read_input_tokens,output_tokens; top-level: total_cost_usd,modelUsage,num_turns,duration_ms,session_id; modelUsage models: 1
 signed-out: recorded — failed fast: exit 1 in 1s under an empty HOME; message: Not logged in · Please run /login 
-failure-codes: recorded — bad --model: exit 1 (Claude Code doesn't recognize the model "spike-no-such-model", so it assumes a context window of 1m ); bad --permission-mode: exit 1 (error: option '--permission-mode <mode>' argument 'spike-no-such-mode' is invalid. Allowed choices a); invalid --json-schema: exit 1 (Error: --js
-cleanup: every run used --no-session-persistence; the answers, the hook project and the empty HOME live in the work directory, which the exit trap removes; no agy state is involved
+failure-codes: recorded — bad --model: exit 1 (There's an issue with the selected model (spike-no-such-model). It m...); bad --permission-mode: exit 1 (error: option '--permission-mode <mode>' argument 'spike-n...); invalid --json-schema: exit 1 (Error: --json-schema is not valid JSON: JSON Parse error: ...)
+cleanup: every run used --no-session-persistence and a temporary CLAUDE_CONFIG_DIR holding only the sign-in file; the config directory (and any plan file in it), the answers, the hook project and the empty HOME live in the work directory, which the exit trap removes; no agy state and no real claude config is involved
