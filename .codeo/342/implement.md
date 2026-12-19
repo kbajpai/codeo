@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 4 is done: plan round 2's Tasks 7-9 are built and reviewed, and Task 10 (the whole suite) is left to `/codeo:qc`. Nothing is open; the next step is `/codeo:qc`. No environment is configured, so there is no deploy. The canary was recorded once, as the engineer approved (plan Q4); it must not be run again without a new yes.
+Round 5 is done: `qc.md` round 4's one blocking finding (F1, the unvalidated scratch directory) is fixed and reviewed. Nothing is open; the next step is `/codeo:qc`. No environment is configured, so there is no deploy. The canary was recorded once, in round 4, as the engineer approved; it was not run again.
 
 ## Questions
 
@@ -93,9 +93,29 @@ None.
 
 **Build.** Suite `shell`, `build` is `true`: exit 0. Documentation pages changed: `docs/review-engine.md`, `docs/troubleshooting.md`. No environment, so no deploy.
 
+### Round 5 — 2026-12-19
+
+(send-back from qc.md round 4)
+
+`sync-main.sh`: `the branch already contains origin/main`; `overlap.sh 342` printed nothing. The round-4 dossier commit that the failed push left local was pushed first.
+
+**Findings checked, then fixed.**
+- **F1 (blocking).** Held on reading `lib/agy-boundary.sh`: after canonicalising, the only guards on the scratch directory were "both directories exist" and "no newline", and the `chmod -R a+rX` and root `chown` followed. `boundary_up` now refuses with return 2 and `usage — <reason>`, before the platform check and before any state change, unless the scratch directory is owned by the invoking user, is not `/`, is neither the home nor an ancestor of it, is neither the checkout nor an ancestor of it, and is not inside the checkout (`5223a15`). `scripts/review.sh` turns that into `codeo: agy boundary not set up: usage — …; running copy-only` and `scripts/agy-boundary.sh` into a usage error with exit 2, so a `TMPDIR` inside the checkout now falls back to copy-only.
+- **F2.** Not asked of this skill: the rewording of criterion 1 on #342 is the engineer's.
+- **F3, F4, F5.** Not asked for a change. F3(a), the world-writable scan passing on `find` exit 1, stays as it is: a directory the invoking user cannot read is, in practice, one the second user cannot traverse either, so a pass there is sound; the rest of F3 (the group id in the ownership proof, the scratch directory's modes after a CLI run, a hard link to the token copy, a failed sweep still removing the user, the orphan reap under another state directory) are recorded, not planned. F4 is the pre-existing `review.test.sh` failure; F5 is the canary re-record on a host without `python3` and the plan's Task 8 proof.
+
+**Tests.** Eight new cases in `tests/agy-boundary.test.sh`: six refusals (scratch is the home, an ancestor of the checkout, the checkout, inside the checkout, `/`, not owned by the invoking user) that each assert return 2, the `usage — ` reason, an unchanged mode and owner, no `useradd` or `sudo` call and no user; and two accepted cases (a name that only shares a prefix with the checkout, and a scratch directory under the home). A pin for the new sentence is in `tests/review-docs.test.sh`. The first run of the targeted set found a registration typo in the case list (two names run together, status 127); it was fixed, and then `bash tests/run.sh agy-boundary review-boundary system-path review-docs links changelog docs env-docs skills agy-fixtures` printed `all cases passed`. Shellcheck is clean on the touched files, and `getent passwd | grep -c codeo-agy` printed `0`. A check that the new cases fail without the fix, by reverting the library file, was blocked by the permission gate and not run; the reviewer traced each assertion instead.
+
+**Review.** One sonnet scoped review of `5223a15`: no Critical or Important findings. Minor, left as they are: the `/` case accepts either reason, so as a non-root user it exercises the ownership rule and the `/` rule cannot be told from its absence (the home rule refuses `/` anyway); the not-owned case skips as root; the accepted-under-home case only asserts that the return is not 2; and with `$HOME` empty the home rule compares against the current directory (the library already depends on `$HOME` elsewhere).
+
+**Documentation.** `docs/review-engine.md` gains a paragraph, "The scratch directory.", before "Set-up." in The boundary: the rules above, and that a refused one is a usage error (copy-only under `review.sh`). `changelog.d/342.md` stays true and is unchanged.
+
+**Build.** Suite `shell`, `build` is `true`: exit 0. No environment is configured, so no deploy.
+
 ## Log
 
 - 2026-12-19 — implemented: docs/plans/2026-12-19-agy-throwaway-second-user-342.md, 6 tasks, 5 task fix rounds, 1 final fix wave · cost: codeo 1.4.0 · 112m · sonnet-5-5 1.6M in + 39.3M cached / 320k out · time: model 89m58s · tools 12m53s · network 0m05s · engineer 9m16s · idle 0m00s · wall 112m12s · on linux-x86_64
 - 2026-12-19 — implemented round 2: send-back from qc.md round 1 (F1, F2) · cost: codeo 1.4.0 · 7m · sonnet-5-5 140k in + 4.4M cached / 28k out · time: model 7m09s · tools 0m17s · network 0m00s · engineer 0m00s · idle 0m00s · wall 7m26s · on linux-x86_64
 - 2026-12-19 — implemented round 3: send-back from qc.md round 2 (F1, F2) · cost: codeo 1.4.0 · 6m · sonnet-5-5 136k in + 3.9M cached / 23k out · time: model 5m56s · tools 0m08s · network 0m01s · engineer 0m00s · idle 0m00s · wall 6m05s · on linux-x86_64
 - 2026-12-19 — implemented round 4: plan round 2 Tasks 7-9 (after plan.md round 2) · cost: codeo 1.4.0 · 47m · sonnet-5-5 763k in + 21.1M cached / 124k out · time: model 42m20s · tools 5m00s · network 0m04s · engineer 0m00s · idle 0m00s · wall 47m24s · on linux-x86_64
+- 2026-12-19 — implemented round 5: qc round 4 F1, scratch directory validated (send-back from qc.md round 4) · cost: codeo 1.4.0 · 10m · sonnet-5-5 146k in + 5.8M cached / 28k out · time: model 4m11s · tools 3m25s · network 0m14s · engineer 2m09s · idle 0m00s · wall 9m59s · on linux-x86_64
