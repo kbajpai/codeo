@@ -457,7 +457,25 @@ case_single_home_wording() {
         fail "overview lists CODEO_HOME_CLONE with the old wording"
 }
 
+case_gate_names_the_per_user_switch() {
+    h_setup
+    h_run "$script" gate --help
+    [[ "$h_status" -eq 0 ]] || fail "status $h_status"
+    local flat
+    flat=$(tr -s ' \n' '  ' <<<"$h_out")
+    grep -qF 'config set' <<<"$h_out" || fail "gate help lacks config set"
+    grep -qF -- '--sources' <<<"$h_out" || fail "gate help lacks --sources"
+    grep -qF 'XDG_CONFIG_HOME' <<<"$h_out" || fail "gate help lacks XDG_CONFIG_HOME"
+    grep -qF 'the effective gate.mode is not local' <<<"$flat" || fail "gate help lacks the effective-mode exit line"
+    local man
+    man=$(sed -e 's/\\f[BIRP]//g' -e 's/\\-/-/g' "$repo/templates/containers/.devcontainer/codeo.1" | tr -s ' \n' '  ')
+    grep -qF 'config set' <<<"$man" || fail "man page lacks config set"
+    grep -qF -- '--sources' <<<"$man" || fail "man page lacks --sources"
+    grep -qF 'XDG_CONFIG_HOME' <<<"$man" || fail "man page lacks XDG_CONFIG_HOME"
+}
+
 cases=(
+    case_gate_names_the_per_user_switch
     case_serve_names_who_runs_the_pool_verbs
     case_overview_forms_agree
     case_overview_has_the_path_hint_only_when_off_path

@@ -1,4 +1,4 @@
-.\" codeo-template: 59
+.\" codeo-template: 60
 .TH CODEO 1 "2026-12-18" "codeo 1.4.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container or an sbx sandbox
@@ -156,13 +156,15 @@ None of them is run by hand.
 .TP
 \fBcodeo gate\fR \fBrun\fR \fIPR#\fR [\fB\-\-dry\-run\fR|\fB\-\-no\-merge\fR]
 .br
-\fBcodeo gate\fR \fBnext\fR|\fBstatus\fR|\fBsettings\fR
+\fBcodeo gate\fR \fBnext\fR|\fBstatus\fR|\fBsettings\fR [\fB\-\-sources\fR]
+.br
+\fBcodeo gate config set\fR \fIkey\fR \fIvalue\fR | \fBconfig unset\fR \fIkey\fR | \fBconfig show\fR
 .br
 \fBcodeo gate watch\fR [\fB\-\-interval\fR \fIseconds\fR] [\fB\-\-once\fR]
 A local, serialized merge queue: it validates a pull request against a fresh trial merge with the latest \fBmain\fR of origin on this machine, optionally on a Mac over ssh, and merges it with \fBgh pr merge \-\-squash\fR, one pull request at a time.
 It runs \fBscripts/gate.sh\fR of the installed codeo plugin (found through \fBCODEO_ROOT\fR, else the plugin registry) with the arguments unchanged and exits with its status; with no plugin it prints \fBcannot find the codeo plugin\fR and exits 1.
 \fBrun\fR takes one pull request, \fBnext\fR the oldest queued one, \fBwatch\fR loops \fBnext\fR (every \fB\-\-interval\fR seconds, default 60; \fB\-\-once\fR runs one cycle) and \fBstatus\fR prints the settings and who holds the lock.
-Merging needs \fBgate.mode\fR \fBlocal\fR in \fB.codeo/config.json\fR; \fB\-\-dry\-run\fR writes nothing to GitHub and merges nothing, and \fB\-\-no\-merge\fR validates and comments but never merges.
+Merging needs the effective \fBgate.mode\fR to be \fBlocal\fR: your own setting (\fBcodeo gate config set mode local\fR), else \fB.codeo/config.json\fR; \fB\-\-dry\-run\fR writes nothing to GitHub and merges nothing, and \fB\-\-no\-merge\fR validates and comments but never merges.
 .TP
 \fBcodeo completion\fR \fBbash\fR|\fBzsh\fR
 Print the completion script of that shell, built from the help texts.
@@ -207,6 +209,12 @@ List what \fBupdate\fR would change, a missing or differing completion included,
 .TP
 \fB\-\-\fR
 End of options; an argument after it that begins with \- is a usage error.
+.TP
+\fBconfig set\fR \fIkey\fR \fIvalue\fR, \fBconfig unset\fR \fIkey\fR, \fBconfig show\fR
+With \fBgate\fR: write your own settings for this repository (\fBmode\fR, \fBmacHost\fR, \fBmacMode\fR, \fBprReview\fR), remove one so the repository's \fBgate.*\fR applies again, or list them.
+.TP
+\fBsettings\fR \fB\-\-sources\fR
+With \fBgate\fR: print the settings with the source of each value (\fBuser\fR, \fBrepo\fR or \fBdefault\fR).
 .SH EXIT STATUS
 .TP
 .B 0
@@ -216,7 +224,7 @@ Success; for \fBrm\fR, removed or nothing to remove.
 A failure: a refusal, a failed download or lookup, a \fBSHA256SUMS\fR that cannot be fetched, a failed step of \fBgo\fR, a failed proof of \fBdone\fR, or docker or sbx failing to list in \fBcodeo list\fR, which still prints what it can.
 .TP
 .B 2
-A usage error.
+A usage error; for \fBgate\fR also an invalid setting, a missing prerequisite, a refused pull request, or that the effective \fBgate.mode\fR is not \fBlocal\fR.
 .TP
 .B 3
 \fBgate\fR: the pull request head or the base branch moved during the run; nothing was merged.
@@ -317,6 +325,9 @@ The installed plugin's directory (it holds \fBscripts/lock.sh\fR); \fBcodeo upda
 .TP
 .B CODEO_GATE_MAC_HOST
 The Mac \fBcodeo gate\fR runs \fBtests/mac\-check.sh\fR on over ssh; it overrides \fBgate.macHost\fR.
+.TP
+.B XDG_CONFIG_HOME
+Where \fBcodeo gate config\fR keeps your own gate settings: \fBcodeo/gate.json\fR under it, else under \fB$HOME/.config\fR.
 .TP
 .B HOME
 Where \fBcodeo update\fR installs this page (\fB$HOME/.local/share/man/man1\fR) and the completions (\fB$HOME/.local/share/bash\-completion/completions\fR, \fB$HOME/.local/share/zsh/site\-functions\fR).
