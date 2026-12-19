@@ -120,7 +120,7 @@ claude_verified_fails_when_the_checksum_is_dropped() {
 
 agy_run_checks_before_it_unpacks_or_installs() {
     local t s out
-    t=$(instructions "$1" | grep -F 'sha512sum -c -' || true)
+    t=$(instructions "$1" | grep -F 'sha512sum -c -' | grep -F '/tmp/agy.tar.gz' || true)
     out=$(agy_verified "$t") || { fail "$1: $out"; return 0; }
     s='&& echo "${sum}  /tmp/agy.tar.gz" | sha512sum -c - '
     [[ $t == *"$s"* ]] || { fail "$1: the agy check segment is not '$s'"; return 0; }
