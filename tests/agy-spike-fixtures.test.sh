@@ -364,4 +364,230 @@ stub_env_ws() { # usage fails inside the temporary HOME only: the workspace form
   case "$v" in "not-recorded — HOME isolation does not carry the sign-in"*) ;; *) echo "[$v]" >&2; return 1 ;; esac
 }
 check "item_env: with no sign-in under the temporary HOME the workspace forms run and plugin-root-name is not-recorded" stub_env_ws
+
+# item 4: skills, superpowers, subagent models
+check "spike-skills-result.txt has the item-4 shape" result_shape "$fx/spike-skills-result.txt" skills \
+  home-isolation superpowers-install superpowers-load frontmatter-model frontmatter-argument-hint \
+  namespaced-invocation skill-chaining subagent-models inherit-behaviour cleanup
+subagent_models_named() { # subagent-models is recorded only when it names a model name
+  local v
+  v=$(grep '^subagent-models: ' "$1") || return 1
+  case "${v#*: }" in
+    "recorded — "*) printf '%s' "$v" | grep -Eq 'flash_lite|flash|pro|inherit|gemini-' ;;
+    "not-recorded — "*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+check "subagent-models of the recorded result names a model name when recorded" subagent_models_named "$fx/spike-skills-result.txt"
+
+# item_skills against a stub agy: STUB_MODE picks what the calls do. install copies a plugin into the HOME it runs
+# under (a URL becomes a fake superpowers); a run expands /<plugin>:<skill>, runs the skill's fixed script and prints
+# stream-json init and result events.
+stub_item_skills() { # stub_item_skills <mode>: leaves the result in $tmp/sk-<mode>/spike-skills-result.txt
+  local m=$1 st="$tmp/skstub-$1" o="$tmp/sk-$1"
+  mkdir -p "$st" "$o" "$tmp/skhome-$m/.gemini"
+  cat >"$st/agy" <<'STUB'
+#!/usr/bin/env bash
+case "$1" in --version) echo 1.6.1; exit 0 ;; esac
+if [ "$1" = usage ]; then [ "$STUB_MODE" != nosign ] || [ "$HOME" = "$STUB_REALHOME" ] || exit 1; exit 0; fi
+[ "$STUB_MODE" != t124 ] || exit 124
+[ "$STUB_MODE" != silent ] || exit 0
+pd="$HOME/.gemini/config/plugins"
+case "$1" in
+  models)
+    if [ "$STUB_MODE" = nomodels ]; then echo "Fetching available models..."; exit 0; fi
+    printf 'Fetching available models...\ngemini-4-neon-high\tGemini Neon (High)\ngemini-helium-low\tGemini Helium (Low)\n'
+    exit 0 ;;
+  agents)
+    ls "$pd"/*/agents/*.md 2>/dev/null | sed 's#.*/##; s#\.md$##'
+    exit 0 ;;
+  plugin)
+    case "$2" in
+      install)
+        [ "$STUB_MODE" != instfail ] || { echo "Error: failed to clone plugin" >&2; exit 1; }
+        case "$3" in
+          https://*) mkdir -p "$pd/superpowers/skills/using-superpowers"; echo x >"$pd/superpowers/skills/using-superpowers/SKILL.md"
+            mkdir -p "$pd/superpowers/skills/other"; echo x >"$pd/superpowers/skills/other/SKILL.md" ;;
+          *) n=$(jq -r .name "$3/plugin.json"); mkdir -p "$pd/$n"; cp -r "$3"/. "$pd/$n/" ;;
+        esac
+        echo "  [ok]    installed"
+        [ ! -d "$3/agents" ] || echo "          ✔ agents      : 1 installed (helper)"
+        exit 0 ;;
+      list)
+        [ "$STUB_MODE" != emptylist ] || { echo '[]'; exit 0; }
+        for d in "$pd"/*/; do
+          [ -d "$d" ] || continue
+          jq -n --arg n "$(basename "$d")" --argjson s "$(ls "$d/skills" 2>/dev/null | jq -R . | jq -sc .)" '{name: $n, enabled: true, source: "antigravity", skills: $s}'
+        done | jq -s .
+        exit 0 ;;
+      uninstall) rm -rf "${pd:?}/$3"; exit 0 ;;
+      validate)
+        [ "$STUB_MODE" != valbad ] || { echo "garbage"; exit 0; }
+        ac=0 fs='[]'
+        for f in "$3"/agents/*.md; do
+          [ -f "$f" ] || continue
+          mo=$(sed -n 's/^model: //p' "$f")
+          [ "$STUB_MODE" != notiers ] || mo="x-$mo"
+          case "$mo" in
+            inherit | flash_lite | flash | pro) ac=$((ac + 1)) ;;
+            *) fs=$(printf '%s' "$fs" | jq -c --arg f "agents/$(basename "$f")" --arg m "$mo" '. + [{severity: "error", file: $f, message: ("model output error: invalid tool call error (invalid_args) Invalid model tier " + $m + ". The loader skips this agent")}]') ;;
+          esac
+        done
+        sc=$(ls "$3/skills" 2>/dev/null | wc -l)
+        echo "Error: validation failed" >&2
+        jq -n --argjson a "$ac" --argjson s "$sc" --argjson f "$fs" '{name: "x", components: {agents: $a, skills: $s}, findings: ($f + [{severity: "note", file: "plugin.json", message: "no logo"}])}'
+        exit 0 ;;
+    esac ;;
+esac
+# a run
+agent='' dis=0 prompt=''
+while [ $# -gt 0 ]; do
+  case "$1" in --print) prompt=$2; shift ;; --agent) agent=$2; shift ;; --disable-slash-commands) dis=1 ;; --settings) shift ;; esac
+  shift
+done
+exp='' skill=''
+if [[ "$prompt" =~ ^/([a-z-]+):([a-z-]+) ]]; then
+  [ -f "$pd/${BASH_REMATCH[1]}/skills/${BASH_REMATCH[2]}/SKILL.md" ] || skill=none
+  if [ -z "$skill" ]; then skill="$pd/${BASH_REMATCH[1]}/skills/${BASH_REMATCH[2]}/SKILL.md"; [ "$dis" -eq 1 ] || exp="${BASH_REMATCH[1]}:${BASH_REMATCH[2]}"; fi
+elif [[ "$prompt" =~ ^/([a-z-]+) ]]; then
+  skill=$(ls "$pd"/*/skills/"${BASH_REMATCH[1]}"/SKILL.md 2>/dev/null | head -n1 || true)
+fi
+[ "$STUB_MODE" = noinit ] || jq -nc --arg e "$exp" --arg a "$agent" --arg m "$STUB_MODE" '{event: "init", init: ({cwd: "x", tools: ["run_command", "invoke_subagent"], permission_mode: "request-review"} + (if $e != "" then {expanded_commands: [{name: $e, type: "skill"}]} else {} end) + (if $a != "" and $m != "noagent" then {agent: $a} else {} end))}'
+if [ "$STUB_MODE" = onlyprobe ] && [ -n "$skill" ] && [ "$skill" != none ]; then
+  bash -c "$(grep -h '^bash ' "$pd"/*/skills/probe/SKILL.md)"
+elif [ "$STUB_MODE" != norun ] && [ -n "$skill" ] && [ "$skill" != none ]; then
+  bash -c "$(grep '^bash ' "$skill")"
+  if grep -q 'follow the instructions of the skill named' "$skill" && [ "$STUB_MODE" != nochain ]; then bash -c "$(grep -h '^bash ' "$pd"/*/skills/probe/SKILL.md)"; fi
+fi
+if [ "$STUB_MODE" = errres ]; then echo '{"event":"result","result":{"status":"ERROR","response":""}}'; else echo '{"event":"result","result":{"status":"SUCCESS","response":"done"}}'; fi
+case "$STUB_MODE" in rc3) exit 3 ;; rc124) exit 124 ;; esac
+STUB
+  chmod +x "$st/agy"
+  STUB_MODE=$m STUB_REALHOME="$tmp/skhome-$m" HOME="$tmp/skhome-$m" PATH="$st:$PATH" bash -c '. "$1"; dir=$2; TMO=timeout; mk_work; item_skills' _ "$script" "$o" >/dev/null 2>&1
+}
+sk_val() { grep "^$2: " "$tmp/sk-$1/spike-skills-result.txt" | cut -d' ' -f2-; }
+sk_keys="superpowers-install superpowers-load frontmatter-model frontmatter-argument-hint namespaced-invocation skill-chaining subagent-models inherit-behaviour"
+sk_neg='ignored, not rejected|script ran: no|did not run|not chained|expanded \[nothing\]'
+sk_all_not_recorded() { # every probed key is not-recorded and no negative or verdict text is in the file
+  local m=$1 k v
+  [ -f "$tmp/sk-$m/spike-skills-result.txt" ] || { echo "$m: no result file" >&2; return 1; }
+  for k in $sk_keys; do
+    v=$(sk_val "$m" "$k")
+    case "$v" in "not-recorded — "*) ;; *) echo "$m: $k is [$v]" >&2; return 1 ;; esac
+  done
+  ! grep -Eq "$sk_neg|lists helper|rejected: " "$tmp/sk-$m/spike-skills-result.txt"
+}
+stub_sk_124() { stub_item_skills t124; sk_all_not_recorded t124; }
+check "item_skills with an agy that times out records every key not-recorded, with no negative claim" stub_sk_124
+stub_sk_silent() { stub_item_skills silent; sk_all_not_recorded silent; }
+check "item_skills with an agy that exits 0 and prints nothing records every key not-recorded" stub_sk_silent
+stub_sk_errres() { stub_item_skills errres; local v; v=$(sk_val errres frontmatter-model); case "$v" in *"ignored, not rejected"*) return 1 ;; esac; case "$(sk_val errres namespaced-invocation)$(sk_val errres skill-chaining)" in "not-recorded — "*"not-recorded — "*) ;; *) return 1 ;; esac; case "$(sk_val errres superpowers-load)" in "not-recorded — "*) ;; *) return 1 ;; esac; }
+check "item_skills: runs whose result status is ERROR are not-recorded (no load, namespace or chain verdict)" stub_sk_errres
+stub_sk_emptylist() { # install exits 0 but nothing is listed: not an installed superpowers
+  stub_item_skills emptylist
+  case "$(sk_val emptylist superpowers-install)" in "not-recorded — install exit 0, but plugin list shows no superpowers"*) ;; *) echo "[$(sk_val emptylist superpowers-install)]" >&2; return 1 ;; esac
+  case "$(sk_val emptylist superpowers-load)" in "not-recorded — superpowers is not installed"*) ;; *) return 1 ;; esac
+}
+check "item_skills: an install that exits 0 but lists no superpowers is not-recorded, and so is the load" stub_sk_emptylist
+stub_sk_instfail() {
+  local v
+  stub_item_skills instfail
+  case "$(sk_val instfail superpowers-install)" in "not-recorded — "*) ;; *) return 1 ;; esac
+  case "$(sk_val instfail superpowers-load)" in "not-recorded — "*) ;; *) return 1 ;; esac
+  v=$(sk_val instfail frontmatter-model)
+  case "$v" in "recorded — "*"[not recorded: the probe plugin install"*) ;; *) echo "[$v]" >&2; return 1 ;; esac
+  case "$v" in *"ignored, not rejected"*) return 1 ;; esac
+  case "$(sk_val instfail namespaced-invocation)$(sk_val instfail skill-chaining)" in "not-recorded — "*"not-recorded — "*) ;; *) return 1 ;; esac
+}
+check "item_skills: failing installs record no 'ignored' verdict, no namespace or chain result" stub_sk_instfail
+stub_sk_norun() { # runs complete but no skill script ever runs: no verdict that depends on it
+  local v
+  stub_item_skills norun
+  v=$(sk_val norun frontmatter-model)
+  case "$v" in "recorded — agy plugin validate exit 0"*"[not recorded: the skill's fixed script left no marker]"*) ;; *) echo "[$v]" >&2; return 1 ;; esac
+  ! grep -Eq "$sk_neg" "$tmp/sk-norun/spike-skills-result.txt" || return 1
+  case "$(sk_val norun namespaced-invocation)$(sk_val norun skill-chaining)" in "not-recorded — "*"not-recorded — "*) ;; *) return 1 ;; esac
+  case "$(sk_val norun subagent-models)" in "recorded — "*flash_lite*) ;; *) return 1 ;; esac
+}
+check "item_skills: skills whose script never ran give no 'ignored' verdict, no negative namespace or chain answer" stub_sk_norun
+stub_sk_ok() {
+  local v f="$tmp/sk-ok/spike-skills-result.txt"
+  stub_item_skills ok
+  [ -f "$f" ] || return 1
+  case "$(sk_val ok superpowers-install)" in "recorded — "*"skills=2"*) ;; *) echo "[$(sk_val ok superpowers-install)]" >&2; return 1 ;; esac
+  case "$(sk_val ok superpowers-load)" in "recorded — "*"superpowers:using-superpowers"*) ;; *) return 1 ;; esac
+  v=$(sk_val ok frontmatter-model)
+  case "$v" in "recorded — agy plugin validate exit 0: 0 findings name model: opus"*"ignored, not rejected"*) ;; *) echo "[$v]" >&2; return 1 ;; esac
+  case "$(sk_val ok frontmatter-argument-hint)" in "recorded — "*"0 findings name argument-hint: x"*"ignored, not rejected"*) ;; *) return 1 ;; esac
+  v=$(sk_val ok namespaced-invocation)
+  case "$v" in "recorded — /spike-probe:probe: agy expanded [spike-probe:probe], script ran: yes; /probe (plain name): agy expanded [nothing], script ran: yes; /nonesuch:probe"*"script ran: no; /probe (--disable-slash-commands): agy expanded [nothing], script ran: yes") ;; *) echo "[$v]" >&2; return 1 ;; esac
+  case "$(sk_val ok skill-chaining)" in "recorded — /spike-probe:two ran its own script and then the first skill's script (markers in order: two,probe)"*"init tool list: no") ;; *) echo "[$(sk_val ok skill-chaining)]" >&2; return 1 ;; esac
+  v=$(sk_val ok subagent-models)
+  case "$v" in "recorded — agent model values accepted by plugin validate: inherit,flash_lite,flash,pro; rejected: opus,sonnet,"*"agy models lists 2 ids in 2 families") ;; *) echo "[$v]" >&2; return 1 ;; esac
+  v=$(sk_val ok inherit-behaviour)
+  case "$v" in "recorded — "*"1 agent counted, 0 errors"*"agy agents lists helper"*"init event names it"*) ;; *) echo "[$v]" >&2; return 1 ;; esac
+  case "$(sk_val ok cleanup)" in "superpowers uninstall exit 0;"*) ;; *) return 1 ;; esac
+}
+check "item_skills against a working stub records every key with the verdicts the evidence supports" stub_sk_ok
+stub_sk_nochain() {
+  stub_item_skills nochain
+  case "$(sk_val nochain skill-chaining)" in "recorded — "*"first skill's script did not run, though its script ran alone in the control"*) ;; *) echo "[$(sk_val nochain skill-chaining)]" >&2; return 1 ;; esac
+}
+check "item_skills: a chain whose first script did not run is recorded only because the control ran it alone" stub_sk_nochain
+stub_sk_nomodels() {
+  stub_item_skills nomodels
+  case "$(sk_val nomodels subagent-models)" in "recorded — "*"inherit,flash_lite,flash,pro"*"agy models: [not recorded: it listed no model ids]") ;; *) echo "[$(sk_val nomodels subagent-models)]" >&2; return 1 ;; esac
+}
+check "item_skills: an empty agy models output is a not-recorded sub-answer, never 'no models'" stub_sk_nomodels
+stub_sk_valbad() {
+  local v
+  stub_item_skills valbad
+  case "$(sk_val valbad subagent-models)" in "not-recorded — validate printed no JSON report"*) ;; *) echo "[$(sk_val valbad subagent-models)]" >&2; return 1 ;; esac
+  v=$(sk_val valbad frontmatter-model)
+  case "$v" in "recorded — validate: [not recorded: validate printed no JSON report"*) ;; *) echo "[$v]" >&2; return 1 ;; esac
+  case "$v" in *"ignored, not rejected"*) return 1 ;; esac
+}
+check "item_skills: an unreadable validate report is not-recorded for subagent-models and gives no frontmatter verdict" stub_sk_valbad
+stub_sk_nosign() {
+  stub_item_skills nosign
+  case "$(sk_val nosign home-isolation)" in "no — "*) ;; *) return 1 ;; esac
+  case "$(sk_val nosign superpowers-load)" in "not-recorded — HOME isolation does not carry the sign-in") ;; *) return 1 ;; esac
+  case "$(sk_val nosign namespaced-invocation)" in "not-recorded — "*"HOME isolation"*) ;; *) return 1 ;; esac
+  case "$(sk_val nosign frontmatter-model)" in "recorded — agy plugin validate"*"[not recorded: HOME isolation does not carry the sign-in]"*) ;; *) return 1 ;; esac
+}
+check "item_skills: without the sign-in under the temporary HOME the model-backed keys are not-recorded and the validate ones recorded" stub_sk_nosign
+sk_runs_not_recorded() { # the model-backed keys of a mode whose runs are unusable carry no verdict
+  local m=$1 k v
+  stub_item_skills "$m"
+  [ -f "$tmp/sk-$m/spike-skills-result.txt" ] || return 1
+  for k in superpowers-load namespaced-invocation skill-chaining; do
+    v=$(sk_val "$m" "$k")
+    case "$v" in "not-recorded — "*) ;; *) echo "$m: $k is [$v]" >&2; return 1 ;; esac
+  done
+  case "$(sk_val "$m" frontmatter-model)" in *"ignored, not rejected"*) return 1 ;; esac
+  case "$(sk_val "$m" inherit-behaviour)" in *"init event names it"*) return 1 ;; esac
+  ! grep -Eq "$sk_neg" "$tmp/sk-$m/spike-skills-result.txt"
+}
+check "item_skills: a stream with a result but no init event is not-recorded everywhere" sk_runs_not_recorded noinit
+check "item_skills: complete streams from a run that exited 3 are not-recorded everywhere" sk_runs_not_recorded rc3
+check "item_skills: complete streams from a run that timed out (124) are not-recorded everywhere" sk_runs_not_recorded rc124
+stub_sk_onlyprobe() { # the first skill's script ran, the second skill's own never did
+  stub_item_skills onlyprobe
+  case "$(sk_val onlyprobe skill-chaining)" in "not-recorded — the second skill's own script left no marker"*) ;; *) echo "[$(sk_val onlyprobe skill-chaining)]" >&2; return 1 ;; esac
+}
+check "item_skills: a chain probe whose second skill never ran its own script is not-recorded" stub_sk_onlyprobe
+stub_sk_notiers() {
+  stub_item_skills notiers
+  case "$(sk_val notiers subagent-models)" in "not-recorded — no candidate model value was accepted"*) ;; *) echo "[$(sk_val notiers subagent-models)]" >&2; return 1 ;; esac
+}
+check "item_skills: subagent-models naming no accepted model value is not-recorded" stub_sk_notiers
+stub_sk_noagent() { # the run completed but agy's init event does not name the agent: no claim that --agent applied
+  local v
+  stub_item_skills noagent
+  v=$(sk_val noagent inherit-behaviour)
+  case "$v" in "recorded — "*"--agent run: [not recorded: the init event named agent 'none', not helper]"*) ;; *) echo "[$v]" >&2; return 1 ;; esac
+  case "$v" in *"init event names it"*) return 1 ;; esac
+}
+check "item_skills: an --agent run whose init event does not name the agent is not-recorded" stub_sk_noagent
+check "the script never uses --dangerously-skip-permissions (outside comments)" bash -c '! grep -v "^ *#" "$1" | grep -q -e "--dangerously-skip-permissions"' _ "$script"
 if [ "$fail" -eq 0 ]; then echo "all cases passed"; else exit 1; fi

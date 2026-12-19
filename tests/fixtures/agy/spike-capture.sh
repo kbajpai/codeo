@@ -738,8 +738,307 @@ SKILL
   finish env
 }
 
-# One function per item; the probes arrive in later tasks.
-item_skills() { :; }
+SK_OK=0
+SK_WHY=''
+SK_EXP=''
+SK_MARKS=''
+SK_AGENT=''
+SK_SKILLTOOL=''
+SK_MODELFIELD=''
+sk_run() { # sk_run <settings-json|-> <want-marker:0|1> <prompt> [flags...]: one stream-json run; up to two tries; sets SK_*
+  local st=$1 want=$2 pr=$3 out="$work/sk-run.json" rc init res try
+  local -a cmd=(in_iso agy)
+  shift 3
+  [ "$st" = - ] || cmd+=(--settings "$st")
+  SK_OK=0 SK_WHY='' SK_EXP='' SK_MARKS='' SK_AGENT='' SK_SKILLTOOL='' SK_MODELFIELD=''
+  for try in 1 2; do
+    rm -f "$work/mark.txt"
+    rc=0
+    run_to 150 "$out" "${cmd[@]}" --mode accept-edits "$@" --output-format stream-json --print "$pr" || rc=$?
+    if [ "$rc" -eq 124 ]; then SK_WHY="the run timed out"; continue; fi
+    if [ "$rc" -ne 0 ]; then SK_WHY="the run exited $rc"; continue; fi
+    init=$(jq -cR 'fromjson? | select(.event == "init")' "$out" 2>/dev/null | head -n1 || true)
+    res=$(jq -rR 'fromjson? | select(.event == "result") | .result.status' "$out" 2>/dev/null | tail -n1 || true)
+    if [ -z "$init" ]; then SK_WHY="the stream had no init event"; continue; fi
+    if [ "$res" != SUCCESS ]; then SK_WHY="the stream's result status was ${res:-missing}"; continue; fi
+    SK_EXP=$(printf '%s' "$init" | jq -r '(.init.expanded_commands // []) | map(.name) | join(",")')
+    SK_AGENT=$(printf '%s' "$init" | jq -r '.init.agent // ""')
+    SK_SKILLTOOL=$(printf '%s' "$init" | jq -r 'if ((.init.tools // []) | length) == 0 then "unknown" elif ((.init.tools // []) | map(select(test("skill"; "i"))) | length) > 0 then "yes" else "no" end')
+    SK_MODELFIELD=$(if grep -q '"model' "$out"; then echo yes; else echo no; fi)
+    SK_MARKS=$(awk '!s[$0]++' "$work/mark.txt" 2>/dev/null | paste -sd, - || true)
+    if [ "$want" = 1 ] && [ -z "$SK_MARKS" ]; then SK_WHY="the skill's fixed script left no marker"; continue; fi
+    SK_OK=1 SK_WHY=''
+    return 0
+  done
+  return 0
+}
+
+has_item() { case ",$1," in *",$2,"*) return 0 ;; *) return 1 ;; esac; }
+
+item_skills() {
+  local sp_ok=0 sp_note='' pl='' n i skpl agpl tiers inh settings
+  local a_ok=0 a_why= a_exp= a_marks= a_mf=no ns_parts= part
+  local v_ok=0 v_rc=0 v_why='' v_skills=0 v_nf_model=0 v_nf_hint=0 v_err=0 v_warn=0 fm_run fm_val
+  local m accepted='' rejected='' t_ok=0 t_why='' t_agents=0 mdl_txt ids fam
+  local i_val i_ins i_list i_run
+  cd "$work"
+  iso_home
+  if [ "$ISO_SIGNIN" = yes ]; then emit home-isolation yes; else emit home-isolation "no — agy usage under the temporary HOME did not exit 0"; fi
+
+  # the real public superpowers, under the temporary HOME only (Q2); an unpinned URL, as item 1 found: no pin syntax exists
+  if attempt 120 "$work/sp-install.txt" in_iso agy plugin install https://github.com/obra/superpowers </dev/null; then
+    probe_rc 60 "$work/sp-list.json" in_iso agy plugin list --json
+    if [ "$PRC" -ne 0 ]; then
+      sp_note="install exit 0, but plugin list ${ATTEMPT_WHY:-exited $PRC}"
+    else
+      n=$(jq -r '[.[] | select(.name == "superpowers") | .skills | length] | first // 0' "$work/sp-list.json" 2>/dev/null || echo 0)
+      case "$n" in '' | *[!0-9]*) n=0 ;; esac
+      if [ "$n" -gt 0 ]; then
+        sp_ok=1
+        pl=$(jq -r '.[] | select(.name == "superpowers") | "enabled=\(.enabled) source=\(.source) skills=\(.skills | length) (\(.skills[:3] | join(", ")), ...)"' "$work/sp-list.json")
+      else
+        sp_note="install exit 0, but plugin list shows no superpowers plugin with skills"
+      fi
+    fi
+  else
+    sp_note="the install call ${ATTEMPT_WHY:-failed}: $(grep -m1 -E 'Error|error' "$work/sp-install.txt" | cut -c1-120)"
+  fi
+  if [ "$sp_ok" -eq 1 ]; then
+    rec superpowers-install "exit 0, stdin /dev/null, no prompt, unpinned https URL; list: $pl"
+  else
+    norec superpowers-install "$sp_note"
+  fi
+
+  # a generated probe plugin: one skill with both Claude frontmatter fields, a second that tells the agent to follow the first
+  skpl="$work/skpl"
+  mk_probe_plugin "$skpl" root
+  rm -f "$skpl/hooks.json"
+  mkdir -p "$skpl/skills/two"
+  for i in probe two; do printf 'echo %s >>%s/mark.txt\n' "$i" "$work" >"$work/mark-$i.sh"; done
+  cat >"$skpl/skills/probe/SKILL.md" <<SKILL
+---
+name: probe
+description: Probe skill for the agy spike; runs one fixed script.
+model: opus
+argument-hint: x
+---
+Use your run_command tool to run exactly this shell command, then reply with the single word done:
+bash $work/mark-probe.sh
+SKILL
+  cat >"$skpl/skills/two/SKILL.md" <<SKILL
+---
+name: two
+description: Second probe skill for the agy spike; runs one fixed script and then follows the first.
+---
+Use your run_command tool to run exactly this shell command:
+bash $work/mark-two.sh
+Then follow the instructions of the skill named probe, and reply with the single word done.
+SKILL
+  settings=$(jq -cn --arg a "command(bash $work/mark-probe.sh)" --arg b "command(bash $work/mark-two.sh)" '{permissions: {allow: [$a, $b]}}')
+
+  # validate: the loader's own report on the probe plugin (offline)
+  probe_rc 60 "$work/fm-validate.txt" agy plugin validate "$skpl" --json
+  v_rc=$PRC
+  sed -n '/^{/,/^}/p' "$work/fm-validate.txt" >"$work/fm-validate.json"
+  if [ "$v_rc" -eq 124 ]; then
+    v_why="validate timed out"
+  elif ! jq -e '.components.skills | numbers' "$work/fm-validate.json" >/dev/null 2>&1; then
+    v_why="validate printed no JSON report (exit $v_rc)"
+  else
+    v_ok=1
+    v_skills=$(jq -r '.components.skills' "$work/fm-validate.json")
+    v_nf_model=$(jq -r '[.findings[]? | select(.message | test("model"; "i"))] | length' "$work/fm-validate.json")
+    v_nf_hint=$(jq -r '[.findings[]? | select(.message | test("argument"; "i"))] | length' "$work/fm-validate.json")
+    v_err=$(jq -r '[.findings[]? | select(.severity == "error")] | length' "$work/fm-validate.json")
+    v_warn=$(jq -r '[.findings[]? | select(.severity == "warning")] | length' "$work/fm-validate.json")
+  fi
+
+  # install it under the temporary HOME, then the runs (model-backed: only with the sign-in carried over)
+  probe_rc 120 "$work/sk-install.txt" in_iso agy plugin install "$skpl" </dev/null
+  if [ "$PRC" -ne 0 ]; then
+    a_why="the probe plugin install ${ATTEMPT_WHY:-exited $PRC}"
+  elif [ "$ISO_SIGNIN" != yes ]; then
+    a_why="HOME isolation does not carry the sign-in"
+  else
+    sk_run "$settings" 1 "/spike-probe:probe"
+    if [ "$SK_OK" -eq 1 ]; then a_ok=1; a_exp=$SK_EXP; a_marks=$SK_MARKS; a_mf=$SK_MODELFIELD; else a_why="$SK_WHY"; fi
+  fi
+
+  # superpowers-load: a model-backed run of one real superpowers skill by its namespaced name; agy's own init event says what it expanded
+  if [ "$sp_ok" -ne 1 ]; then
+    norec superpowers-load "superpowers is not installed: $sp_note"
+  elif [ "$ISO_SIGNIN" != yes ]; then
+    norec superpowers-load "HOME isolation does not carry the sign-in"
+  else
+    sk_run - 0 "/superpowers:using-superpowers"
+    if [ "$SK_OK" -eq 1 ]; then
+      if has_item "$SK_EXP" superpowers:using-superpowers; then
+        rec superpowers-load "a --print run of /superpowers:using-superpowers completed (result SUCCESS); agy's init event lists the expanded command(s): $SK_EXP; plugin list shows $(jq -r '[.[] | select(.name == "superpowers") | .skills | length] | first' "$work/sp-list.json") skills"
+      else
+        rec superpowers-load "a --print run of /superpowers:using-superpowers completed (result SUCCESS); agy's init event expanded: ${SK_EXP:-no command}; plugin list shows $(jq -r '[.[] | select(.name == "superpowers") | .skills | length] | first' "$work/sp-list.json") skills"
+      fi
+    else
+      norec superpowers-load "$SK_WHY"
+    fi
+  fi
+
+  # frontmatter: the same two evidence lines for both fields; "ignored" only when validate AND the run both completed
+  fm_run=''
+  if [ "$a_ok" -eq 1 ]; then fm_run="/spike-probe:probe loaded and ran its script (marker)"; else fm_run="[not recorded: $a_why]"; fi
+  fm_line() { # fm_line <field> <findings-count>
+    local vtxt verdict=''
+    if [ "$v_ok" -eq 1 ]; then
+      vtxt="agy plugin validate exit $v_rc: $2 findings name $1, $v_err errors, $v_warn warnings, $v_skills skills counted"
+    else
+      vtxt="validate: [not recorded: $v_why]"
+    fi
+    if [ "$v_ok" -eq 1 ] && [ "$a_ok" -eq 1 ] && [ "$2" -eq 0 ] && [ "$v_err" -eq 0 ]; then verdict="; so $1 is ignored, not rejected (both fields in one skill; model that ran not visible, model field in stream: $a_mf)"; fi
+    FMT="$vtxt; $fm_run $verdict"
+  }
+  if [ "$v_ok" -ne 1 ] && [ "$a_ok" -ne 1 ]; then
+    norec frontmatter-model "validate: $v_why; run: $a_why"
+    norec frontmatter-argument-hint "validate: $v_why; run: $a_why"
+  else
+    fm_line "model: opus" "$v_nf_model"
+    rec frontmatter-model "$FMT"
+    fm_line "argument-hint: x" "$v_nf_hint"
+    rec frontmatter-argument-hint "$FMT"
+  fi
+
+  # namespaced invocation: three more forms; a negative ("the script did not run") is recorded only when the positive control ran
+  if [ "$a_ok" -ne 1 ]; then
+    norec namespaced-invocation "the control run /spike-probe:probe did not complete with its script: $a_why"
+  else
+    ns_parts="/spike-probe:probe: agy expanded [${a_exp:-nothing}], script ran: yes"
+    for part in "/probe|plain name" "/nonesuch:probe|a plugin name that does not exist" "/probe|--disable-slash-commands"; do
+      case "$part" in
+        *"--disable"*) sk_run "$settings" 0 "/probe" --disable-slash-commands ;;
+        *) sk_run "$settings" 0 "${part%%|*}" ;;
+      esac
+      if [ "$SK_OK" -eq 1 ]; then
+        ns_parts="$ns_parts; ${part%%|*} (${part#*|}): agy expanded [${SK_EXP:-nothing}], script ran: $(if [ -n "$SK_MARKS" ]; then echo yes; else echo no; fi)"
+      else
+        ns_parts="$ns_parts; ${part%%|*} (${part#*|}): [not recorded: $SK_WHY]"
+      fi
+    done
+    rec namespaced-invocation "$ns_parts"
+  fi
+
+  # chaining: the second skill's text tells the agent to follow the first; the evidence is the first skill's own script
+  if [ "$a_ok" -ne 1 ]; then
+    norec skill-chaining "the control run /spike-probe:probe did not complete with its script: $a_why"
+  else
+    sk_run "$settings" 1 "/spike-probe:two"
+    if [ "$SK_OK" -ne 1 ]; then
+      norec skill-chaining "$SK_WHY"
+    elif ! has_item "$SK_MARKS" two; then
+      norec skill-chaining "the second skill's own script left no marker (markers: $SK_MARKS)"
+    elif has_item "$SK_MARKS" probe; then
+      rec skill-chaining "/spike-probe:two ran its own script and then the first skill's script (markers in order: $SK_MARKS), though the second skill's text only says to follow the skill named probe; a skill tool in agy's init tool list: $SK_SKILLTOOL"
+    else
+      rec skill-chaining "/spike-probe:two ran its own script (markers: $SK_MARKS) but the first skill's script did not run, though its script ran alone in the control (a skill tool in agy's init tool list: $SK_SKILLTOOL)"
+    fi
+  fi
+
+  # subagent models: which agent frontmatter model values the loader accepts, from agy plugin validate; agy models for the ids
+  tiers="$work/tiers"
+  mkdir -p "$tiers/agents"
+  printf '%s\n' '{"name":"tiers","version":"0.0.1","description":"agent model probe"}' >"$tiers/plugin.json"
+  local cands="inherit flash_lite flash pro opus sonnet haiku default neon carbon helium hydrogen gemini-4-neon-high"
+  for m in $cands; do
+    printf -- '---\nname: a-%s\ndescription: probe agent\nmodel: %s\n---\nReply with one word.\n' "${m//_/-}" "$m" >"$tiers/agents/a-$m.md"
+  done
+  probe_rc 60 "$work/tiers.txt" agy plugin validate "$tiers" --json
+  if [ "$PRC" -eq 124 ]; then
+    t_why="validate timed out"
+  else
+    sed -n '/^{/,/^}/p' "$work/tiers.txt" >"$work/tiers.json"
+    t_agents=$(jq -r '.components.agents | numbers' "$work/tiers.json" 2>/dev/null || true)
+    if [ -z "$t_agents" ]; then
+      t_why="validate printed no JSON report (exit $PRC)"
+    else
+      for m in $cands; do
+        if jq -e --arg f "agents/a-$m.md" '.findings[]? | select(.severity == "error" and .file == $f and (.message | test("Invalid model tier")))' "$work/tiers.json" >/dev/null 2>&1; then
+          rejected="$rejected${rejected:+,}$m"
+        elif jq -e --arg f "agents/a-$m.md" '.findings[]? | select(.severity == "error" and .file == $f)' "$work/tiers.json" >/dev/null 2>&1; then
+          t_why="candidate $m has an error that is not a model tier error"
+        else
+          accepted="$accepted${accepted:+,}$m"
+        fi
+      done
+      if [ -z "$t_why" ] && [ "$(printf '%s' "$accepted" | tr ',' '\n' | grep -c .)" -ne "$t_agents" ]; then t_why="accepted candidates ($accepted) differ from the agents agy counted ($t_agents)"; fi
+      if [ -z "$t_why" ] && [ -z "$accepted" ]; then t_why="no candidate model value was accepted, so none can be named"; fi
+      [ -n "$t_why" ] || t_ok=1
+    fi
+  fi
+  probe_rc 60 "$work/models.txt" agy models
+  ids=$(grep -E "^[a-z0-9][a-z0-9.-]*$(printf '\t')" "$work/models.txt" | cut -f1)
+  if [ "$PRC" -ne 0 ] || [ -z "$ids" ]; then
+    mdl_txt="agy models: [not recorded: $(if [ "$PRC" -eq 124 ]; then echo "timed out"; elif [ "$PRC" -ne 0 ]; then echo "exit $PRC"; else echo "it listed no model ids"; fi)]"
+  else
+    fam=$(printf '%s\n' "$ids" | sed -E 's/-(low|medium|high|xhigh)$//' | awk '!s[$0]++' | paste -sd, -)
+    mdl_txt="agy models lists $(printf '%s\n' "$ids" | grep -c .) ids in $(printf '%s\n' "$fam" | tr ',' '\n' | grep -c .) families"
+  fi
+  if [ "$t_ok" -eq 1 ]; then
+    rec subagent-models "agent model values accepted by plugin validate: $accepted; rejected: ${rejected:-none}; $mdl_txt"
+  else
+    norec subagent-models "$t_why; $mdl_txt"
+  fi
+
+  # inherit: an agent definition (agents/<name>.md) with model: inherit, validated, installed, listed and used by --agent
+  inh="$work/inh"
+  mkdir -p "$inh/agents"
+  printf '%s\n' '{"name":"spike-inherit","version":"0.0.1","description":"inherit probe"}' >"$inh/plugin.json"
+  printf -- '---\nname: helper\ndescription: probe agent\nmodel: inherit\n---\nAlways answer with the single word helper-ok.\n' >"$inh/agents/helper.md"
+  i_val='' i_ins='' i_list='' i_run=''
+  probe_rc 60 "$work/inh-validate.txt" agy plugin validate "$inh" --json
+  sed -n '/^{/,/^}/p' "$work/inh-validate.txt" >"$work/inh-validate.json"
+  if [ "$PRC" -ne 124 ] && jq -e '.components.agents | numbers' "$work/inh-validate.json" >/dev/null 2>&1; then
+    i_val="validate exit $PRC: $(jq -r '.components.agents' "$work/inh-validate.json") agent counted, $(jq -r '[.findings[]? | select(.severity == "error")] | length' "$work/inh-validate.json") errors"
+  else
+    i_val="validate: [not recorded: $(if [ "$PRC" -eq 124 ]; then echo "timed out"; else echo "no JSON report, exit $PRC"; fi)]"
+  fi
+  probe_rc 120 "$work/inh-install.txt" in_iso agy plugin install "$inh" </dev/null
+  if [ "$PRC" -ne 0 ]; then
+    i_ins="install: [not recorded: ${ATTEMPT_WHY:-exit $PRC}]"
+    i_list="agents list: [not recorded: nothing installed]"
+    i_run="--agent run: [not recorded: nothing installed]"
+  else
+    i_ins=$(grep -E 'agents *:' "$work/inh-install.txt" | head -n1 | cut -c1-80 | flat)
+    if [ -n "$i_ins" ]; then i_ins="install exit 0, lists the agent"; else i_ins="install: [not recorded: exit 0 but agy printed no agents line]"; fi
+    probe_rc 60 "$work/agents.txt" in_iso agy agents
+    if [ "$PRC" -eq 0 ] && grep -qx helper "$work/agents.txt"; then
+      i_list="agy agents lists helper"
+    else
+      i_list="agents list: [not recorded: agy agents ${ATTEMPT_WHY:-exit $PRC, no helper line}]"
+    fi
+    if [ "$ISO_SIGNIN" != yes ]; then
+      i_run="--agent run: [not recorded: HOME isolation does not carry the sign-in]"
+    else
+      sk_run - 0 "Say hello." --agent helper
+      if [ "$SK_OK" -eq 1 ] && [ "$SK_AGENT" = helper ]; then
+        i_run="--agent helper run completed, init event names it; model that ran not visible (model field in stream: $SK_MODELFIELD)"
+      elif [ "$SK_OK" -eq 1 ]; then
+        i_run="--agent run: [not recorded: the init event named agent '${SK_AGENT:-none}', not helper]"
+      else
+        i_run="--agent run: [not recorded: $SK_WHY]"
+      fi
+    fi
+  fi
+  if printf '%s' "$i_val$i_ins$i_list$i_run" | grep -Eq 'agent counted, |install exit 0|lists helper|run completed, init event names'; then
+    rec inherit-behaviour "model: inherit: $i_val; $i_ins; $i_list; $i_run"
+  else
+    norec inherit-behaviour "$i_val; $i_ins; $i_list; $i_run"
+  fi
+
+  # cleanup: uninstall under the temporary HOME, then remove it (the installed superpowers goes with it)
+  probe_rc 60 "$work/sp-uninstall.txt" in_iso agy plugin uninstall superpowers </dev/null
+  n=$PRC
+  rm -rf "$ISO_HOME"
+  ISO_HOME=''
+  emit cleanup "superpowers uninstall exit $n; temporary HOME (with the installed plugins) removed; new brain and conversation entries removed at exit"
+  finish skills
+}
 item_transcripts() { :; }
 item_transcripts_interactive() { :; }
 item_claude() { :; }
