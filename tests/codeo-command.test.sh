@@ -1615,6 +1615,126 @@ t_list_a_sandbox_clone_that_is_not_a_repository_has_no_tree() {
     [[ "$(list_cell "$(list_line '#4 ')" TREE BRANCH)" == - && "$(list_cell "$(list_line '#4 ')" BRANCH)" == - ]] || fail "output: $cm_out"
 }
 
+# list_verbose_setup: a running owned container (#1), one with nothing readable (#2), a stopped one (#3), an unowned
+# running one (#7), the home container and a sandbox (#8), for the --verbose tests.
+list_verbose_setup() {
+    cm_setup "$current"
+    list_stubs
+    rm -f "${cm_home:?}"/*.sh
+    local t=$'\t'
+    printf 'codeo-alice-1\trunning\tUp 1 hour\ncodeo-alice-2\trunning\tUp 1 hour\ncodeo-alice-3\texited\tExited (0) 1 day ago\ncodeo-7\trunning\tUp 1 hour\ncodeo-alice-home\trunning\tUp 4 hours\n' >"$cm_dir/docker_out"
+    printf 'img1%svol-1%sAlice%skbajpai/codeo%scontainer%s/workspaces=volume:vol-1 /cache=volume:ccache /src=bind:/srv/src\n' "$t" "$t" "$t" "$t" "$t" >"$cm_dir/dinfo_codeo-alice-1"
+    printf 'img2%svol-2\n' "$t" >"$cm_dir/dinfo_codeo-alice-2"
+    printf 'img3%svol-3\n' "$t" >"$cm_dir/dinfo_codeo-alice-3"
+    printf 'imgh%svol-h\n' "$t" >"$cm_dir/dinfo_codeo-alice-home"
+    printf 'b1\nclean\n0\n' >"$cm_dir/dprobe_codeo-alice-1"
+    printf 'match: the Dockerfile matches the image'"'"'s (abc, built from main)\n' >"$cm_dir/dimg_codeo-alice-1"
+    printf 'issue: 1\nstarted: 2026-12-19T10:00:00Z\nhost: devbox\nuser: alice\n' >"$cm_dir/dlock_codeo-alice-1"
+    printf 'mismatch: other\n' >"$cm_dir/dimg_codeo-alice-home"
+    printf 'codeo-alice-1\t0.30%%\t210MiB / 4GiB\ncodeo-alice-home\t1.00%%\t1GiB / 8GiB\n' >"$cm_dir/dstats_out"
+    printf 'feat/3-x\n' >"$cm_dir/dvol_vol-3"
+    echo 'NAME AGENT STATUS
+codeo-8 claude stopped' >"$cm_dir/sbx_out"
+    mkdir -p "$cm_home/codeo-8/.codeo"
+    printf 'issue: 8\nstarted: 2026-12-18T09:00:00Z\nhost: laptop\nuser: bob\n' >"$cm_home/codeo-8/.codeo/active"
+}
+
+t_list_verbose_columns() {
+    list_verbose_setup
+    cm_run list
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    ! grep -qE '^docker (stats|volume)|image-check|\.codeo/active' "$cm_dir/calls" || fail "default list made a verbose call: $(cat "$cm_dir/calls")"
+    [[ "$cm_out" != *'    labels:'* && "$cm_out" != *IMAGE* ]] || fail "default list shows verbose output: $cm_out"
+    cm_run list --verbose
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    local hdr=${cm_out%%$'\n'*} verbose=$cm_out
+    [[ "$hdr" =~ ^ISSUE\ \ KIND\ +NAME\ +WORKSPACE\ +STATE\ +UP/AGE\ +TREE\ +IMAGE\ +FRESH\ +RESOURCES\ +LOCK\ +BRANCH$ ]] || fail "header: $cm_out"
+    [[ "$(list_cell "$(list_line '#1 ')" IMAGE FRESH)" == img1 ]] || fail "image: $cm_out"
+    cm_run list --full
+    [[ "$cm_status" -eq 0 && "$cm_out" == "$verbose" ]] || fail "--full differs from --verbose: $cm_out"
+}
+
+t_list_verbose_details() {
+    list_verbose_setup
+    cm_run list --verbose
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    local l1 next
+    l1=$(grep -nF '#1 ' <<<"$cm_out" | head -n1 | cut -d: -f1)
+    next=$(sed -n "$((l1 + 1))p" <<<"$cm_out")
+    [[ "$next" == '    labels: codeo.owner=Alice codeo.repo=kbajpai/codeo codeo.kind=container' ]] || fail "labels line: '$next' in $cm_out"
+    next=$(sed -n "$((l1 + 2))p" <<<"$cm_out")
+    [[ "$next" == '    mounts: /workspaces=volume:vol-1 /cache=volume:ccache (shared) /src=bind:/srv/src (shared)' ]] || fail "mounts line: '$next' in $cm_out"
+    grep -qxF '    labels: -' <<<"$cm_out" || fail "unreadable labels not '-': $cm_out"
+    grep -qxF '    mounts: -' <<<"$cm_out" || fail "unreadable mounts not '-': $cm_out"
+    [[ "$(grep -c '^    labels:' <<<"$cm_out")" -eq 5 && "$(grep -c '^    mounts:' <<<"$cm_out")" -eq 5 ]] || fail "one pair per container, none for the sandbox: $cm_out"
+    local sb
+    sb=$(grep -nF '#8 ' <<<"$cm_out" | cut -d: -f1)
+    [[ -z "$(sed -n "$((sb + 1))p" <<<"$cm_out")" ]] || fail "detail under the sandbox: $cm_out"
+}
+
+t_list_verbose_freshness_and_lock() {
+    list_verbose_setup
+    cm_run list --verbose
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$(list_cell "$(list_line '#1 ')" FRESH RESOURCES)" == match ]] || fail "match: $cm_out"
+    [[ "$(list_cell "$(list_line '#1 ')" LOCK BRANCH)" == 'alice@devbox since 2026-12-19T10:00:00Z' ]] || fail "lock: $cm_out"
+    [[ "$(list_cell "$(list_line 'home ')" FRESH RESOURCES)" == mismatch ]] || fail "home: $cm_out"
+    [[ "$(list_cell "$(list_line '#2 ')" FRESH RESOURCES)" == - && "$(list_cell "$(list_line '#2 ')" LOCK BRANCH)" == - ]] || fail "unreadable: $cm_out"
+    [[ "$(list_cell "$(list_line '#3 ')" FRESH RESOURCES)" == - && "$(list_cell "$(list_line '#3 ')" LOCK BRANCH)" == - ]] || fail "stopped: $cm_out"
+    [[ "$(list_cell "$(list_line '#7 ')" FRESH RESOURCES)" == - && "$(list_cell "$(list_line '#7 ')" LOCK BRANCH)" == - ]] || fail "unowned: $cm_out"
+    [[ "$(list_cell "$(list_line '#8 ')" FRESH RESOURCES)" == - && "$(list_cell "$(list_line '#8 ')" LOCK BRANCH)" == 'bob@laptop since 2026-12-18T09:00:00Z' ]] || fail "sandbox: $cm_out"
+    expect_call 'docker exec codeo-alice-1 bash /workspaces/codeo-1/.devcontainer/scripts/image-check.sh /workspaces/codeo-1'
+    expect_call 'docker exec codeo-alice-1 cat /workspaces/codeo-1/.codeo/active'
+    expect_call 'docker exec codeo-alice-home cat /workspaces/codeo-home/.codeo/active'
+    ! grep -qE '^docker exec codeo-(alice-3|7) ' "$cm_dir/calls" || fail "exec into a stopped or unowned container: $(cat "$cm_dir/calls")"
+}
+
+t_list_verbose_resources() {
+    list_verbose_setup
+    cm_run list --verbose
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$(list_cell "$(list_line '#1 ')" RESOURCES LOCK)" == '0.30% 210MiB/4GiB' ]] || fail "cpu and memory: $cm_out"
+    [[ "$(list_cell "$(list_line 'home ')" RESOURCES LOCK)" == '1.00% 1GiB/8GiB' ]] || fail "home: $cm_out"
+    [[ "$(list_cell "$(list_line '#2 ')" RESOURCES LOCK)" == - && "$(list_cell "$(list_line '#3 ')" RESOURCES LOCK)" == - ]] || fail "no stats: $cm_out"
+    [[ "$(grep -c '^docker stats' "$cm_dir/calls")" -eq 1 ]] || fail "not one stats call: $(cat "$cm_dir/calls")"
+    grep -q '^docker stats --no-stream --format .* codeo-alice-1 codeo-alice-2 codeo-alice-home$' "$cm_dir/calls" || fail "stats names: $(cat "$cm_dir/calls")"
+    cm_setup "$current"
+    list_stubs
+    printf 'codeo-alice-3\texited\tExited (0) 1 day ago\n' >"$cm_dir/docker_out"
+    printf 'NAME AGENT STATUS\n' >"$cm_dir/sbx_out"
+    cm_run list --verbose
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    ! grep -q '^docker stats' "$cm_dir/calls" || fail "stats with nothing running: $(cat "$cm_dir/calls")"
+}
+
+t_list_verbose_stopped_branch_from_volume_label() {
+    list_verbose_setup
+    printf '\n' >"$cm_dir/dvol_vol-empty"
+    printf 'codeo-alice-3\texited\tExited (0) 1 day ago\ncodeo-alice-4\texited\tExited (0) 1 day ago\n' >"$cm_dir/docker_out"
+    printf 'img\tvol-empty\n' >"$cm_dir/dinfo_codeo-alice-4"
+    cm_run list --verbose
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$(list_cell "$(list_line '#3 ')" BRANCH)" == 'feat/3-x (label)' ]] || fail "label: $cm_out"
+    [[ "$(list_cell "$(list_line '#4 ')" BRANCH)" == - ]] || fail "empty label: $cm_out"
+    grep -qF 'docker volume inspect --format {{index .Labels "codeo.branch"}} vol-3' "$cm_dir/calls" || fail "no volume inspect: $(cat "$cm_dir/calls")"
+    ! grep -qE '^docker (start|exec codeo-alice-[34] )' "$cm_dir/calls" || fail "touched a stopped container: $(cat "$cm_dir/calls")"
+}
+
+t_list_verbose_changes_nothing() {
+    list_verbose_setup
+    cm_run list --verbose
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    ! grep -qE '^docker (start|run|stop|rm|pull|build|volume (rm|create))( |$)|^sbx (run|rm|stop|exec)' "$cm_dir/calls" || fail "changed something: $(cat "$cm_dir/calls")"
+    [[ ! -e "$cm_home/codeo-container.sh" ]] || fail "downloaded a script"
+}
+
+t_list_rejects_unknown_option() {
+    cm_setup "$current"
+    expect_usage list --nope
+    expect_usage list extra
+    expect_usage list --verbose extra
+}
+
 t_first_use_downloads_tracker() {
     cm_setup "$current"
     rm -f "$cm_home"/*.sh
@@ -2371,6 +2491,13 @@ cases=(
     t_list_inspect_noise_does_not_shift_workspaces
     t_list_detached_head_still_shows_the_tree
     t_list_a_sandbox_clone_that_is_not_a_repository_has_no_tree
+    t_list_verbose_columns
+    t_list_verbose_details
+    t_list_verbose_freshness_and_lock
+    t_list_verbose_resources
+    t_list_verbose_stopped_branch_from_volume_label
+    t_list_verbose_changes_nothing
+    t_list_rejects_unknown_option
     t_first_use_downloads_tracker
     t_shell_uses_a_tty_and_runs_on_the_holder
     t_shell_runs_on_the_holder_from_the_home

@@ -111,6 +111,19 @@ case_every_flag_of_every_command_is_completed() {
     done
 }
 
+case_list_completes_verbose_and_full() {
+    local got zsh_file
+    gen bash
+    got=$(complete_with codeo list -)
+    grep -qxF -- --verbose <<<"$got" || fail "codeo list -<TAB> lacks --verbose: $(tr '\n' ' ' <<<"$got")"
+    grep -qxF -- --full <<<"$got" || fail "codeo list -<TAB> lacks --full: $(tr '\n' ' ' <<<"$got")"
+    gen zsh
+    zsh_file=$h_scratch/zsh.list.$$
+    cp "$h_dir/comp.zsh" "$zsh_file"
+    grep -qF -- --verbose "$zsh_file" || fail "the zsh script lacks --verbose"
+    grep -qF -- --full "$zsh_file" || fail "the zsh script lacks --full"
+}
+
 case_the_script_runs_nothing() {
     gen bash
     complete_with codeo "" >/dev/null
@@ -141,6 +154,7 @@ cases=(
     case_zsh_script_is_valid
     case_bash_behaviour
     case_every_flag_of_every_command_is_completed
+    case_list_completes_verbose_and_full
     case_the_script_runs_nothing
     case_bad_arguments
 )

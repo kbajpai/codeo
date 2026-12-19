@@ -1,4 +1,4 @@
-.\" codeo-template: 61
+.\" codeo-template: 62
 .TH CODEO 1 "2026-12-18" "codeo 1.4.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container or an sbx sandbox
@@ -68,13 +68,18 @@ A container built before images carried a \fBdevcontainer.metadata\fR label open
 In an SSH session (\fBSSH_CONNECTION\fR set) the window opens through Remote\-SSH, to the host \fBCODEO_SSH_HOST\fR names. When a VS Code program is found, \fBCODEO_SSH_HOST\fR must be set and hold only letters, digits, \fB.\fR, \fB_\fR and \fB\-\fR, else \fBcodeo open\fR exits 1 before it starts anything; with no VS Code program it prints the message for attaching by hand and exits 1, after it has started a stopped container and written the window title.
 The VS Code program is \fBCODEO_CODE\fR when set, else \fBcode\fR on the \fBPATH\fR.
 .TP
-\fBcodeo list\fR
-Print one row per issue container or sandbox, "#\fIN\fR  \fIkind\fR  \fIstate\fR  \fIbranch\fR", containers first, each kind by number.
-It lists the caller's containers and sandboxes only: the containers whose owner label is your GitHub login, each container named \fBcodeo\-\fIN\fR that has no owner label (kind \fBunowned\fR), and your sandboxes.
+\fBcodeo list\fR [\fB\-\-verbose\fR|\fB\-\-full\fR]
+Print a table with a header and one row per issue container or sandbox: \fBISSUE\fR, \fBKIND\fR, \fBNAME\fR, \fBWORKSPACE\fR, \fBSTATE\fR, \fBUP/AGE\fR, \fBTREE\fR (\fBclean\fR or \fBdirty\fR, then \fB+\fIN\fR for \fIN\fR commits on no origin branch) and \fBBRANCH\fR.
+The home container comes first, then containers by number, then unowned ones, then sandboxes.
 The kind is \fBcontainer\fR, \fBsandbox\fR or \fBunowned\fR.
+It lists the caller's containers and sandboxes only: the containers whose owner label is your GitHub login, each container named \fBcodeo\-\fIN\fR that has no owner label (kind \fBunowned\fR), and your sandboxes.
 A container labelled for another login is not listed, and the repository label is not read.
-It needs neither the scripts nor a download.
+\fBTREE\fR and \fBBRANCH\fR are read inside a running container of yours, or in a sandbox's clone, and are \fB\-\fR for any other.
+It needs neither the scripts nor a download, and it starts nothing.
 A program that fails to list is reported on stderr and what the other shows is still printed.
+A detail that cannot be read prints \fB\-\fR and does not change the exit status.
+\fB\-\-verbose\fR (\fB\-\-full\fR is the same) adds \fBIMAGE\fR, \fBFRESH\fR (\fBmatch\fR, \fBmismatch\fR, \fBunverifiable\fR, \fBother\-route\fR or \fBno\-dockerfile\fR, from \fBimage\-check.sh\fR run in a running container), \fBRESOURCES\fR (CPU and memory, from one \fBdocker stats\fR call) and \fBLOCK\fR (the workspace lock, \fIuser\fB@\fIhost\fB since \fItime\fR) before \fBBRANCH\fR, and under each container its \fBlabels:\fR and \fBmounts:\fR (a mount other than \fB/workspaces\fR is marked \fBshared\fR).
+A stopped container shows the branch its workspace volume was labelled with, as \fIbranch\fR \fB(label)\fR, without being started.
 .TP
 \fBcodeo rm\fR \fIN\fR [\fB\-\-force\fR] [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-override\fR \fIwords\fR]
 Remove the container or sandbox of issue \fIN\fR and record the removal on the issue.

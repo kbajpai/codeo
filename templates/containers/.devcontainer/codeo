@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 144
+# codeo-template: 147
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -754,20 +754,30 @@ NAME
   codeo list - list issue containers and sandboxes
 
 SYNOPSIS
-  codeo list
+  codeo list [--verbose | --full]
 
 DESCRIPTION
-  Print one row per issue container or sandbox, "#<N>  <kind>  <state>  <branch>", containers
-  first, each kind by number. The kind is container, sandbox or unowned. It lists the
-  caller's containers and sandboxes only: the containers whose owner label is your GitHub login,
+  Print a table with one row per issue container or sandbox and a header: ISSUE, KIND, NAME, WORKSPACE, STATE,
+  UP/AGE, TREE (clean or dirty, then +N for N commits on no origin branch) and BRANCH. The home container comes
+  first, then containers by number, then unowned ones, then sandboxes. The kind is container, sandbox or unowned.
+  It lists the caller's containers and sandboxes only: the containers whose owner label is your GitHub login,
   each container named @CODENAME@-<N> that has no owner label (unowned), and your sandboxes. A container
-  labelled for another login is not listed, and the repository label is not read. It needs neither
-  the scripts nor a download. A program that fails to list is reported on stderr and what the
-  other shows is still printed.
+  labelled for another login is not listed, and the repository label is not read. TREE and BRANCH are read
+  inside a running container of yours, or in a sandbox's clone; they are - for any other. It needs neither
+  the scripts nor a download, and it starts nothing: it reads docker and sbx and the files they hold. A program
+  that fails to list is reported on stderr and what the other shows is still printed. A detail that cannot be
+  read prints - and does not change the exit status.
+
+  --verbose adds IMAGE, FRESH (match, mismatch, unverifiable, other-route or no-dockerfile, from image-check.sh
+  run in a running container), RESOURCES (CPU and memory from one docker stats call) and LOCK (the workspace lock,
+  user@host since time) before BRANCH, and under each container two lines, labels: and mounts: (a mount other
+  than /workspaces is marked shared). A stopped container shows the branch its workspace volume was labelled
+  with, as "<branch> (label)", without being started.
 
 OPTIONS
-  -h, --help  print this help and exit
-  --          end of options; an argument after it that begins with - is a usage error
+  --verbose, --full  also show the image, its freshness, resources, lock, labels and mounts; the two are the same
+  -h, --help         print this help and exit
+  --                 end of options; an argument after it that begins with - is a usage error
 
 EXIT STATUS
   0  success
@@ -2083,7 +2093,8 @@ cmd_open() {
 
 # list_table <column…>: print a table: the column names first, then the rows read from stdin, one per line with
 # its cells separated by tabs. Each column is as wide as its widest cell, every column but the last is padded to
-# that width, and the columns are joined by two spaces.
+# that width, and the columns are joined by two spaces. Cells after the last column are detail lines: each is printed
+# on a line of its own, indented four spaces, and takes no part in the widths.
 list_table() {
     local -a cols=("$@") trows=() w=()
     local n=$# i row rest cell out
@@ -2110,6 +2121,11 @@ list_table() {
             out+=$cell
         done
         printf '%s\n' "$out"
+        while [[ -n "$rest" ]]; do
+            cell=${rest%%$'\t'*}
+            if [[ "$rest" == *$'\t'* ]]; then rest=${rest#*$'\t'}; else rest=""; fi
+            printf '    %s\n' "$cell"
+        done
     done
 }
 
@@ -2150,20 +2166,65 @@ list_probe() {
     if ((cnt > 0)); then list_tree+=" +$cnt"; fi
 }
 
+# list_split <line>: split a line on tabs into the array list_f, keeping the empty cells.
+list_f=()
+list_split() {
+    local rest=$1
+    list_f=()
+    while :; do
+        list_f+=("${rest%%$'\t'*}")
+        [[ "$rest" == *$'\t'* ]] || break
+        rest=${rest#*$'\t'}
+    done
+}
+
+# list_lock_text: read the lines of a .codeo/active lock on stdin and print "<user>@<host> since <started>", or "-"
+# when one of the three is missing.
+list_lock_text() {
+    local line k v u="" h="" st=""
+    while IFS= read -r line; do
+        k=${line%%:*}
+        v=${line#*:}
+        v=${v# }
+        case "$k" in
+            user) u=$v ;;
+            host) h=$v ;;
+            started) st=$v ;;
+        esac
+    done
+    if [[ -n "$u" && -n "$h" && -n "$st" ]]; then printf '%s@%s since %s\n' "$u" "$h" "$st"; else echo -; fi
+}
+
 # list_row <container> <state> <docker status> <dir>: the cells of one container row. Sets list_state (paused and
 # restarting stay, anything else not running is stopped), list_up (docker's status text without its Up / Exited prefix
 # and ago suffix, "-" when empty), and list_tree and list_branch, read in <dir> inside the container when it is running
-# and <dir> is not empty.
+# and <dir> is not empty. With list_verbose=1 it also sets list_fresh (the first word image-check.sh prints in the
+# container) and list_lock (the workspace lock), both "-" when not running, not probed or unreadable.
 list_state="-"
 list_up="-"
+list_fresh="-"
+list_lock="-"
+list_verbose=0
 list_row() {
-    local up=${3#Up }
+    local up=${3#Up } out
     list_state=$2
     list_branch="-"
     list_tree="-"
+    list_fresh="-"
+    list_lock="-"
     case "$2" in
         running)
-            if [[ -n "$4" ]]; then list_probe "$1" "$4"; fi ;;
+            if [[ -n "$4" ]]; then
+                list_probe "$1" "$4"
+                if ((list_verbose)); then
+                    out=$(docker exec "$1" bash "$4/.devcontainer/scripts/image-check.sh" "$4" 2>/dev/null </dev/null) || out=""
+                    out=${out%%$'\n'*}
+                    out=${out%%[ :]*}
+                    if [[ "$out" =~ ^[a-z-]+$ ]]; then list_fresh=$out; fi
+                    out=$(docker exec "$1" cat "$4/.codeo/active" 2>/dev/null </dev/null) || out=""
+                    if [[ -n "$out" ]]; then list_lock=$(list_lock_text <<<"$out"); fi
+                fi
+            fi ;;
         paused | restarting) ;;
         *) list_state=stopped ;;
     esac
@@ -2173,18 +2234,30 @@ list_row() {
     list_up=${up:--}
 }
 
-# cmd_list: print a table of the issue containers and sandboxes, one row each:
-# ISSUE  KIND  NAME  WORKSPACE  STATE  UP/AGE  TREE  BRANCH. The caller's home container is first, then containers by
+# cmd_list [--verbose | --full]: print a table of the issue containers and sandboxes, one row each:
+# ISSUE  KIND  NAME  WORKSPACE  STATE  UP/AGE  TREE  BRANCH. --verbose (--full is the same) puts IMAGE  FRESH  RESOURCES
+# LOCK before BRANCH, prints the container's labels and mounts under its row, and shows a stopped container's branch
+# from its workspace volume's codeo.branch label. It reads only: docker inspect, stats and volume inspect, and docker
+# exec into a running container of the caller's. The caller's home container is first, then containers by
 # number, then unowned containers, then sandboxes. Needs neither the scripts nor a download. A missing program is
 # skipped; both programs missing is an error. A program that is installed but fails to list is reported on stderr,
 # what the other shows is still printed, and the exit status is 1. Nothing is started, stopped or fetched, and nothing
 # runs in a container that is not running or not the caller's: its TREE and BRANCH are "-", and its state is paused or
 # restarting when docker says so, else stopped.
 cmd_list() {
-    [[ $# -eq 0 ]] || short_usage
+    local verbose=0
+    while (($#)); do
+        case "$1" in
+            --verbose | --full) verbose=1 ;;
+            *) short_usage ;;
+        esac
+        shift
+    done
+    list_verbose=$verbose
     home_dir >/dev/null # a refused home directory ends the command before anything is listed
     local listing names name state status agent n rows="" failed=0 sbx slug owner kind ws info dir i l
-    local -a kept=() pre=() lines=()
+    local img owner_l repo_l kind_l mounts res b m row detail hdr running=""
+    local -a kept=() pre=() lines=() stats=() f=() mt=()
     command -v docker >/dev/null 2>&1 || sbx_prog >/dev/null ||
         die "neither docker nor sbx is installed: nothing to list"
     if ! command -v docker >/dev/null 2>&1; then
@@ -2201,7 +2274,7 @@ cmd_list() {
                 # The caller's own home container, first in the table; nobody else's home is listed.
                 list_row "$name" "$state" "$status" "/workspaces/@CODENAME@-home"
                 kept+=("$name")
-                pre+=("0"$'\t'"0"$'\t'"home"$'\t'"container"$'\t'"$name"$'\t'"$list_state"$'\t'"$list_up"$'\t'"$list_tree"$'\t'"$list_branch")
+                pre+=("0"$'\t'"0"$'\t'"home"$'\t'"container"$'\t'"$name"$'\t'"$list_state"$'\t'"$list_up"$'\t'"$list_tree"$'\t'"$list_fresh"$'\t'"$list_lock"$'\t'"$list_branch")
                 continue
             fi
             [[ "$name" =~ ^@CODENAME@-($slug-)?([0-9]+)$ ]] || continue
@@ -2229,29 +2302,83 @@ cmd_list() {
             kept+=("$name")
             i=1
             if [[ "$kind" != container ]]; then i=2; fi
-            # sort key, then the cells before WORKSPACE, then those after it
-            pre+=("$i"$'\t'"$n"$'\t'"#$n"$'\t'"$kind"$'\t'"$name"$'\t'"$list_state"$'\t'"$list_up"$'\t'"$list_tree"$'\t'"$list_branch")
+            # sort key, number, issue, kind, name, state, up, tree, fresh, lock, branch
+            pre+=("$i"$'\t'"$n"$'\t'"#$n"$'\t'"$kind"$'\t'"$name"$'\t'"$list_state"$'\t'"$list_up"$'\t'"$list_tree"$'\t'"$list_fresh"$'\t'"$list_lock"$'\t'"$list_branch")
         done <<<"$listing"
         if ((${#kept[@]})); then
-            # {{.Name}} first, so each line names its container; {{.Config.Image}} is kept for the verbose columns.
-            if ! info=$(docker inspect --format $'{{.Name}}\t{{.Config.Image}}\t{{range .Mounts}}{{if eq .Destination "/workspaces"}}{{if eq .Type "bind"}}bind {{.Source}}{{else}}{{.Name}}{{end}}{{end}}{{end}}' "${kept[@]}" 2>&1); then
+            # {{.Name}} first, so each line names its container: the image, the /workspaces volume, the owner, repo
+            # and kind labels, then the mounts as <destination>=<type>:<name or source>.
+            if ! info=$(docker inspect --format $'{{.Name}}\t{{.Config.Image}}\t{{range .Mounts}}{{if eq .Destination "/workspaces"}}{{if eq .Type "bind"}}bind {{.Source}}{{else}}{{.Name}}{{end}}{{end}}{{end}}\t{{index .Config.Labels "codeo.owner"}}\t{{index .Config.Labels "codeo.repo"}}\t{{index .Config.Labels "codeo.kind"}}\t{{range .Mounts}}{{.Destination}}={{.Type}}:{{if .Name}}{{.Name}}{{else}}{{.Source}}{{end}} {{end}}' "${kept[@]}" 2>&1); then
                 warn_listing "docker containers" "$info"
                 failed=1
             fi
             # a failed or noisy inspect still leaves every row; a container without a line has no workspace
             while IFS= read -r l; do lines+=("$l"); done <<<"$info"
+            if ((verbose)); then
+                # one stats call for the running containers that are the caller's
+                for ((i = 0; i < ${#kept[@]}; i++)); do
+                    list_split "${pre[i]}"
+                    if [[ "${list_f[5]}" == running && "${list_f[3]}" == container ]]; then running+=" ${kept[i]}"; fi
+                done
+                if [[ -n "$running" ]]; then
+                    # shellcheck disable=SC2086 # the names hold no spaces
+                    while IFS= read -r l; do stats+=("$l"); done < <(docker stats --no-stream --format $'{{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}' $running 2>/dev/null </dev/null)
+                fi
+            fi
             for ((i = 0; i < ${#kept[@]}; i++)); do
-                ws=""
+                ws="" img="" owner_l="" repo_l="" kind_l="" mounts=""
                 for l in ${lines[@]+"${lines[@]}"}; do
                     if [[ "$l" == "/${kept[i]}"$'\t'*$'\t'* ]]; then
-                        ws=${l#*$'\t'}
-                        ws=${ws#*$'\t'}
+                        list_split "$l"
+                        img=${list_f[1]-}
+                        ws=${list_f[2]-}
+                        owner_l=${list_f[3]-}
+                        repo_l=${list_f[4]-}
+                        kind_l=${list_f[5]-}
+                        mounts=${list_f[6]-}
                         break
                     fi
                 done
-                l=${pre[i]}
-                # insert the workspace after the fifth cell (sort key, number, issue, kind, name)
-                rows+="$(cut -f1-5 <<<"$l")"$'\t'"${ws:--}"$'\t'"$(cut -f6- <<<"$l")"$'\n'
+                list_split "${pre[i]}"
+                f=("${list_f[@]}")
+                # sort key, number, issue, kind, name, then the workspace, then state, up and tree
+                row="${f[0]}"$'\t'"${f[1]}"$'\t'"${f[2]}"$'\t'"${f[3]}"$'\t'"${f[4]}"$'\t'"${ws:--}"$'\t'"${f[5]}"$'\t'"${f[6]}"$'\t'"${f[7]}"
+                if ((verbose)); then
+                    res=-
+                    for l in ${stats[@]+"${stats[@]}"}; do
+                        if [[ "$l" == "${kept[i]}"$'\t'*$'\t'* ]]; then
+                            l=${l#*$'\t'}
+                            res="${l%%$'\t'*} ${l#*$'\t'}"
+                            res=${res// \/ /\/}
+                            break
+                        fi
+                    done
+                    b=${f[10]}
+                    if [[ "${f[5]}" != running && "$b" == - && -n "$ws" && "$ws" != "bind "* ]]; then
+                        # a container that is not running: the branch its workspace volume was labelled with
+                        if b=$(docker volume inspect --format '{{index .Labels "codeo.branch"}}' "$ws" 2>/dev/null </dev/null) &&
+                            b=${b%%$'\n'*} && [[ -n "$b" && "$b" != "<no value>" ]]; then
+                            b="$b (label)"
+                        else
+                            b=-
+                        fi
+                    fi
+                    detail="labels: -"
+                    if [[ -n "$owner_l$repo_l$kind_l" ]]; then
+                        detail="labels: codeo.owner=$owner_l codeo.repo=$repo_l codeo.kind=$kind_l"
+                    fi
+                    m=""
+                    read -r -a mt <<<"$mounts"
+                    for l in ${mt[@]+"${mt[@]}"}; do
+                        m+=" $l"
+                        if [[ "$l" != /workspaces=* ]]; then m+=" (shared)"; fi
+                    done
+                    detail+=$'\t'"mounts:${m:- -}"
+                    row+=$'\t'"${img:--}"$'\t'"${f[8]}"$'\t'"$res"$'\t'"${f[9]}"$'\t'"$b"$'\t'"$detail"
+                else
+                    row+=$'\t'"${f[10]}"
+                fi
+                rows+="$row"$'\n'
             done
         fi
     fi
@@ -2273,17 +2400,25 @@ cmd_list() {
             esac
             list_branch="-"
             list_tree="-"
+            list_lock="-"
             ws=-
             if [[ -d "$dir/$name" ]]; then
                 ws=$dir/$name
                 list_probe "" "$dir/$name"
+                if ((verbose)) && [[ -f "$dir/$name/.codeo/active" ]]; then
+                    list_lock=$(list_lock_text <"$dir/$name/.codeo/active" 2>/dev/null) || list_lock=-
+                fi
             fi
-            rows+="3"$'\t'"$n"$'\t'"#$n"$'\tsandbox\t'"$name"$'\t'"$ws"$'\t'"$state"$'\t-\t'"$list_tree"$'\t'"$list_branch"$'\n'
+            row="3"$'\t'"$n"$'\t'"#$n"$'\tsandbox\t'"$name"$'\t'"$ws"$'\t'"$state"$'\t-\t'"$list_tree"
+            if ((verbose)); then row+=$'\t-\t-\t-\t'"$list_lock"; fi
+            rows+="$row"$'\t'"$list_branch"$'\n'
         done <<<"$listing"
     fi
     if [[ -n "$rows" ]]; then
-        sort -t $'\t' -k1,1n -k2,2n <<<"${rows%$'\n'}" | cut -f3- |
-            list_table ISSUE KIND NAME WORKSPACE STATE UP/AGE TREE BRANCH
+        hdr="ISSUE KIND NAME WORKSPACE STATE UP/AGE TREE BRANCH"
+        if ((verbose)); then hdr="ISSUE KIND NAME WORKSPACE STATE UP/AGE TREE IMAGE FRESH RESOURCES LOCK BRANCH"; fi
+        # shellcheck disable=SC2086 # the column names are plain words
+        sort -t $'\t' -k1,1n -k2,2n <<<"${rows%$'\n'}" | cut -f3- | list_table $hdr
     elif ((!failed)); then
         echo "no issue containers or sandboxes"
     fi
@@ -3786,13 +3921,18 @@ A container built before images carried a \fBdevcontainer.metadata\fR label open
 In an SSH session (\fBSSH_CONNECTION\fR set) the window opens through Remote\-SSH, to the host \fBCODEO_SSH_HOST\fR names. When a VS Code program is found, \fBCODEO_SSH_HOST\fR must be set and hold only letters, digits, \fB.\fR, \fB_\fR and \fB\-\fR, else \fBcodeo open\fR exits 1 before it starts anything; with no VS Code program it prints the message for attaching by hand and exits 1, after it has started a stopped container and written the window title.
 The VS Code program is \fBCODEO_CODE\fR when set, else \fBcode\fR on the \fBPATH\fR.
 .TP
-\fBcodeo list\fR
-Print one row per issue container or sandbox, "#\fIN\fR  \fIkind\fR  \fIstate\fR  \fIbranch\fR", containers first, each kind by number.
-It lists the caller's containers and sandboxes only: the containers whose owner label is your GitHub login, each container named \fBcodeo\-\fIN\fR that has no owner label (kind \fBunowned\fR), and your sandboxes.
+\fBcodeo list\fR [\fB\-\-verbose\fR|\fB\-\-full\fR]
+Print a table with a header and one row per issue container or sandbox: \fBISSUE\fR, \fBKIND\fR, \fBNAME\fR, \fBWORKSPACE\fR, \fBSTATE\fR, \fBUP/AGE\fR, \fBTREE\fR (\fBclean\fR or \fBdirty\fR, then \fB+\fIN\fR for \fIN\fR commits on no origin branch) and \fBBRANCH\fR.
+The home container comes first, then containers by number, then unowned ones, then sandboxes.
 The kind is \fBcontainer\fR, \fBsandbox\fR or \fBunowned\fR.
+It lists the caller's containers and sandboxes only: the containers whose owner label is your GitHub login, each container named \fBcodeo\-\fIN\fR that has no owner label (kind \fBunowned\fR), and your sandboxes.
 A container labelled for another login is not listed, and the repository label is not read.
-It needs neither the scripts nor a download.
+\fBTREE\fR and \fBBRANCH\fR are read inside a running container of yours, or in a sandbox's clone, and are \fB\-\fR for any other.
+It needs neither the scripts nor a download, and it starts nothing.
 A program that fails to list is reported on stderr and what the other shows is still printed.
+A detail that cannot be read prints \fB\-\fR and does not change the exit status.
+\fB\-\-verbose\fR (\fB\-\-full\fR is the same) adds \fBIMAGE\fR, \fBFRESH\fR (\fBmatch\fR, \fBmismatch\fR, \fBunverifiable\fR, \fBother\-route\fR or \fBno\-dockerfile\fR, from \fBimage\-check.sh\fR run in a running container), \fBRESOURCES\fR (CPU and memory, from one \fBdocker stats\fR call) and \fBLOCK\fR (the workspace lock, \fIuser\fB@\fIhost\fB since \fItime\fR) before \fBBRANCH\fR, and under each container its \fBlabels:\fR and \fBmounts:\fR (a mount other than \fB/workspaces\fR is marked \fBshared\fR).
+A stopped container shows the branch its workspace volume was labelled with, as \fIbranch\fR \fB(label)\fR, without being started.
 .TP
 \fBcodeo rm\fR \fIN\fR [\fB\-\-force\fR] [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-override\fR \fIwords\fR]
 Remove the container or sandbox of issue \fIN\fR and record the removal on the issue.

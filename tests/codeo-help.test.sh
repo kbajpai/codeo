@@ -268,6 +268,14 @@ case_list_says_whose_rows_it_shows() {
     [[ "$h_out" != *"and this repository"* ]] || fail "list --help claims to filter by repository"
 }
 
+case_list_page_has_the_verbose_row() {
+    h_setup
+    h_run "$script" list --help
+    grep -qE '^  --verbose, --full  [^ ]' <<<"$(page_section "$h_out" OPTIONS)" || fail "list --help: no OPTIONS row for --verbose, --full"
+    grep -qF 'codeo list [--verbose | --full]' <<<"$(page_section "$h_out" SYNOPSIS)" || fail "list --help: SYNOPSIS lacks the flags"
+    [[ "$h_out" == *"starts nothing"* ]] || fail "list --help does not say nothing is started"
+}
+
 case_sbx_image_is_a_file() {
     h_setup
     local c
@@ -497,6 +505,7 @@ cases=(
     case_sbx_image_is_a_file
     case_per_command_help_says_whose_containers_it_means
     case_list_says_whose_rows_it_shows
+    case_list_page_has_the_verbose_row
     case_default_names_exit_1
     case_rm_dashdash_help_is_usage
     case_rm_unknown_option_names_its_own_help

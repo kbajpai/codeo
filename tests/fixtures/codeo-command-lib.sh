@@ -226,7 +226,9 @@ expect_no_script() {
 # name<TAB>state<TAB>status); docker inspect --format ...Mounts... <names> prints, for each trailing name, the line in
 # $d/dinfo_<name> (image<TAB>workspace mount), after "/<name><TAB>" like docker's {{.Name}}; dinfo_fail makes it fail, dinfo_noise
 # adds a stderr line; git rev-parse fails when gnorepo_<basename dir> exists; docker inspect <name> (the owner label) prints $d/downer_<name>; docker exec
-# <name> ... prints $d/dprobe_<name> (branch, clean or dirty, count of commits on no origin branch, one per line). git -C <dir>
+# <name> ... prints $d/dprobe_<name>, or $d/dimg_<name> for image-check.sh and $d/dlock_<name> for .codeo/active; docker stats
+# prints $d/dstats_out; docker volume inspect ... <name> prints $d/dvol_<name>. A dinfo line may go on with the labels owner,
+# repo, kind and the mounts, each after a tab. docker exec <name> ... prints $d/dprobe_<name> (branch, clean or dirty, count of commits on no origin branch, one per line). git -C <dir>
 # prints $d/gbranch_<basename dir> for branch, $d/gstatus_<basename dir> for status and $d/grev_<basename dir> for rev-list; a
 # docker_fail file makes docker exit 1.
 list_stubs() {
@@ -238,7 +240,14 @@ echo "ctx=${CODEO_CONTEXT-} img=${CODEO_SBX_IMAGE-} checkout=${CODEO_CHECKOUT-} 
 if [[ -e "$d/docker_fail" ]]; then cat "$d/docker_err" >&2 2>/dev/null; exit 1; fi
 case "$1" in
     ps) cat "$d/docker_out" 2>/dev/null || true ;;
-    exec) cat "$d/dprobe_$2" 2>/dev/null || true ;;
+    exec)
+        case "$*" in
+            *image-check.sh*) cat "$d/dimg_$2" 2>/dev/null || true ;;
+            *.codeo/active*) cat "$d/dlock_$2" 2>/dev/null || true ;;
+            *) cat "$d/dprobe_$2" 2>/dev/null || true ;;
+        esac ;;
+    stats) cat "$d/dstats_out" 2>/dev/null || true ;;
+    volume) [[ "$2" != inspect ]] || cat "$d/dvol_${!#}" 2>/dev/null || true ;;
     inspect)
         if [[ "$*" == *.Mounts* ]]; then
             [[ ! -e "$d/dinfo_noise" ]] || echo "WARNING: noise on stderr" >&2
