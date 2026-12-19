@@ -1,7 +1,7 @@
 # Development image: Ubuntu with git, jq, gh and Claude Code, running as the non-root user dev. It is
 # stack-neutral on purpose: no language runtimes, SDKs or cloud CLIs. Add yours in the "Project toolchain"
 # section below, and nowhere else, so an update of this template stays a small diff.
-# Every download outside the "Project toolchain" section is pinned and checked, except what claude install and agy install fetch themselves (apt packages are signature-checked, not version-pinned): the pins are the ARG lines (UBUNTU_DIGEST, GH_APT_FINGERPRINTS, ...). What you add there is yours to pin and check.
+# Every download in this file, the "Project toolchain" section included, is pinned and checked, except what claude install and agy install fetch themselves, and what a toolchain installer such as npx fetches itself (apt packages are signature-checked, not version-pinned): the pins are the ARG lines (UBUNTU_DIGEST, GH_APT_FINGERPRINTS, ...). In your own project, what you add to your section is yours to pin and check.
 # Overriding one with --build-arg is only for proving that a build fails when a pin is wrong; never to move a pin.
 # To move a pin, change the ARG line itself.
 ARG UBUNTU_DIGEST=sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
@@ -47,29 +47,53 @@ RUN userdel -r ubuntu \
 # .NET 10 SDK, Node 22, Playwright's Chromium (for ng test; it has amd64 and arm64 builds), the Docker CLI
 # (no engine, no socket) and kubectl.
 
-# .NET SDK from Microsoft's dotnet-install script, system-wide, with the native libraries it needs.
+# .NET SDK from Microsoft's release archive, system-wide, with the native libraries it needs. No installer script runs: the
+# archive is pinned by version and checked against the SHA512 Microsoft lists in release-metadata/10.0/releases.json.
+ARG DOTNET_SDK_VERSION=10.0.405
+ARG DOTNET_SHA512_AMD64=04194d97c08e371b9a91fa0617ad23dc6b228d3f7c776201c01af1433d569f95f3f30c88c6617c3bbc70f54eb8b4c4333a8b02bdb3ec80fb684dce54e2a37da5
+ARG DOTNET_SHA512_ARM64=edd11c67120c01ca567547f5eaf018fbff6dad7f3bf09b2528b81f4e52c99aec931be3a486552578b988937ef3fabf7a097e9d9fdc91473c79503ae3cee8d7bb
 ENV DOTNET_ROOT=/usr/share/dotnet \
     DOTNET_CLI_TELEMETRY_OPTOUT=1 \
     DOTNET_NOLOGO=1
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libicu-dev zlib1g libssl-dev \
     && rm -rf /var/lib/apt/lists/* \
-    && curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh \
-    && bash /tmp/dotnet-install.sh --channel 10.0 --install-dir "${DOTNET_ROOT}" \
-    && rm /tmp/dotnet-install.sh \
+    && case "$(dpkg --print-architecture)" in \
+        amd64) arch=x64; sum="${DOTNET_SHA512_AMD64}" ;; \
+        arm64) arch=arm64; sum="${DOTNET_SHA512_ARM64}" ;; \
+        *) echo "no pinned .NET SDK for $(dpkg --print-architecture)" >&2; exit 1 ;; \
+    esac \
+    && curl -fsSL "https://builds.dotnet.microsoft.com/dotnet/Sdk/${DOTNET_SDK_VERSION}/dotnet-sdk-${DOTNET_SDK_VERSION}-linux-${arch}.tar.gz" -o /tmp/dotnet.tar.gz \
+    && echo "${sum}  /tmp/dotnet.tar.gz" | sha512sum -c - \
+    && mkdir -p "${DOTNET_ROOT}" \
+    && tar -xzf /tmp/dotnet.tar.gz -C "${DOTNET_ROOT}" \
+    && rm -f /tmp/dotnet.tar.gz \
     && ln -s "${DOTNET_ROOT}/dotnet" /usr/local/bin/dotnet \
-    && dotnet --version
+    && [ "$(dotnet --version)" = "${DOTNET_SDK_VERSION}" ]
 
-# Node 22 LTS from NodeSource.
-RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
+# Node 22 LTS from NodeSource's apt repository, its signing key pinned by fingerprint.
+ARG NODESOURCE_APT_FINGERPRINTS=6F71F525282841EEDAF851B42F59B5F99B1BE0B4
+RUN install -d -m 0755 /etc/apt/keyrings \
+    && curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key -o /tmp/nodesource.asc \
+    && fp="$(gpg --show-keys --with-colons /tmp/nodesource.asc | awk -F: '$1=="pub"{n=1} $1=="fpr"&&n{print $10;n=0}' | LC_ALL=C sort -u | paste -sd,)" \
+    && { [ "$fp" = "${NODESOURCE_APT_FINGERPRINTS}" ] || { echo "nodesource keyring: fingerprints are ${fp}, expected ${NODESOURCE_APT_FINGERPRINTS}" >&2; exit 1; }; } \
+    && install -m 0644 /tmp/nodesource.asc /etc/apt/keyrings/nodesource.asc \
+    && rm -f /tmp/nodesource.asc \
+    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/nodesource.asc] https://deb.nodesource.com/node_22.x nodistro main" \
+        > /etc/apt/sources.list.d/nodesource.list \
+    && printf 'Package: nodejs\nPin: origin deb.nodesource.com\nPin-Priority: 600\n' > /etc/apt/preferences.d/nodejs \
+    && apt-get update \
     && apt-get install -y --no-install-recommends nodejs \
     && rm -rf /var/lib/apt/lists/* \
-    && node --version
+    && [ "$(node --version | cut -d. -f1)" = v22 ]
 
 # Headless Chromium for the Angular tests: Ubuntu's chromium package is a snap and Google Chrome has no
-# arm64 build, so use Playwright's, installed with its system libraries into a shared path.
+# arm64 build, so use Playwright's, installed with its system libraries into a shared path. The pinned package
+# version fixes which Chromium build Playwright downloads; the archive itself is not checked, because Playwright
+# publishes no checksum (docs/installing.md lists it as unverified).
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright
-RUN npx --yes playwright install --with-deps chromium \
+ARG PLAYWRIGHT_VERSION=1.66.1
+RUN npx --yes playwright@${PLAYWRIGHT_VERSION} install --with-deps chromium \
     && chmod -R a+rX "${PLAYWRIGHT_BROWSERS_PATH}" \
     && ln -s "$(find "${PLAYWRIGHT_BROWSERS_PATH}" -type f -path '*chromium-*' \( -name chrome -o -name headless_shell \) | head -n 1)" /usr/local/bin/chromium \
     && printf '#!/bin/sh\nexec /usr/local/bin/chromium --no-sandbox "$@"\n' >/usr/local/bin/chromium-nosandbox \
@@ -79,18 +103,31 @@ RUN npx --yes playwright install --with-deps chromium \
 ENV CHROME_BIN=/usr/local/bin/chromium-nosandbox
 
 # The Docker CLI only, from Docker's apt repository: no engine, and no socket is mounted.
-RUN curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc \
-    && chmod a+r /etc/apt/keyrings/docker.asc \
+ARG DOCKER_APT_FINGERPRINTS=9DC858229FC7DD38854AE2D88D81803C0EBFCD88
+RUN curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /tmp/docker.asc \
+    && fp="$(gpg --show-keys --with-colons /tmp/docker.asc | awk -F: '$1=="pub"{n=1} $1=="fpr"&&n{print $10;n=0}' | LC_ALL=C sort -u | paste -sd,)" \
+    && { [ "$fp" = "${DOCKER_APT_FINGERPRINTS}" ] || { echo "docker keyring: fingerprints are ${fp}, expected ${DOCKER_APT_FINGERPRINTS}" >&2; exit 1; }; } \
+    && install -m 0644 /tmp/docker.asc /etc/apt/keyrings/docker.asc \
+    && rm -f /tmp/docker.asc \
     && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}") stable" \
         > /etc/apt/sources.list.d/docker.list \
     && apt-get update \
     && apt-get install -y --no-install-recommends docker-ce-cli docker-buildx-plugin docker-compose-plugin \
     && rm -rf /var/lib/apt/lists/*
 
-# kubectl from the official release, for this machine's architecture.
-RUN KUBECTL_VERSION="$(curl -fsSL https://dl.k8s.io/release/stable.txt)" \
-    && curl -fsSL "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/$(dpkg --print-architecture)/kubectl" -o /usr/local/bin/kubectl \
-    && chmod +x /usr/local/bin/kubectl \
+# kubectl from the official release, pinned by version and checked against its recorded SHA-256.
+ARG KUBECTL_VERSION=v1.38.0
+ARG KUBECTL_SHA256_AMD64=1926169e7cc6b4db41157ea544fb523ef2bf610602d2685839e5628fea9c6cdd
+ARG KUBECTL_SHA256_ARM64=221b7e17e75568a6b65f8c73e8c2db5392784c0083328b83e9c80e603817eee0
+RUN case "$(dpkg --print-architecture)" in \
+        amd64) sum="${KUBECTL_SHA256_AMD64}" ;; \
+        arm64) sum="${KUBECTL_SHA256_ARM64}" ;; \
+        *) echo "no pinned kubectl for $(dpkg --print-architecture)" >&2; exit 1 ;; \
+    esac \
+    && curl -fsSL "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/$(dpkg --print-architecture)/kubectl" -o /tmp/kubectl \
+    && echo "${sum}  /tmp/kubectl" | sha256sum -c - \
+    && install -m 0755 /tmp/kubectl /usr/local/bin/kubectl \
+    && rm -f /tmp/kubectl \
     && kubectl version --client
 # ---- End project toolchain -----------------------------------------------------------------------
 

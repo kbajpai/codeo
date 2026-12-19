@@ -635,6 +635,26 @@ t_install_macos_writes_a_credential_free_docker_config() {
     [[ "$(<"$scratch/ihome/docker-config/config.json")" == "{\"auths\":{\"codeo.invalid\":{}}}" ]] || fail "config.json is: $(<"$scratch/ihome/docker-config/config.json")"
 }
 
+# The case above holds on a machine that has Docker CLI plugin directories (#428): run it with a HOME and a CODEO_HOST_ROOT that hold
+# them, as a Mac with Docker Desktop does. The control proves the directories are visible to `serve install`, so the guard cannot pass
+# for the wrong reason; dropping the case's own HOME and CODEO_HOST_ROOT makes the guard fail in CI, not only on such a Mac.
+t_the_credential_free_config_case_ignores_the_machines_plugin_dirs() {
+    rm -rf "$scratch/realhome" "$scratch/realroot"
+    mkdir -p "$scratch/realhome/.docker/cli-plugins" \
+        "$scratch/realroot/Applications/Docker.app/Contents/Resources/cli-plugins" \
+        "$scratch/realroot/opt/homebrew/lib/docker/cli-plugins"
+    inst_reset
+    echo Darwin >"$SERVE_CTL/uname"
+    HOME="$scratch/realhome" CODEO_HOST_ROOT="$scratch/realroot" inst install
+    rm -f "$SERVE_CTL/uname"
+    [[ "$rc" == 0 ]] || fail "control: rc=$rc err=$err"
+    [[ "$(<"$scratch/ihome/docker-config/config.json")" == *cliPluginsExtraDirs* ]] ||
+        fail "the polluted environment lists no plugin directory, so this guard proves nothing: $(<"$scratch/ihome/docker-config/config.json")"
+    local before=$failures
+    HOME="$scratch/realhome" CODEO_HOST_ROOT="$scratch/realroot" t_install_macos_writes_a_credential_free_docker_config
+    ((failures == before)) || fail "the credential-free config case changes under the machine's plugin directories"
+}
+
 # The Docker config the service gets on macOS lists the CLI plugin directories that exist (#381); candidates are
 # $HOME/.docker/cli-plugins, Docker.app's (system and per-user) and Homebrew's, the system ones under $CODEO_HOST_ROOT.
 t_install_macos_lists_existing_cli_plugin_dirs() {
@@ -2669,6 +2689,7 @@ cases=(
     t_install_records_kind_installed
     t_install_records_path_and_docker_host
     t_install_macos_writes_a_credential_free_docker_config
+    t_the_credential_free_config_case_ignores_the_machines_plugin_dirs
     t_install_macos_lists_existing_cli_plugin_dirs
     t_install_macos_lists_only_the_dirs_that_exist
     t_install_macos_with_no_plugin_dirs_writes_an_empty_config

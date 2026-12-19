@@ -48,7 +48,7 @@ flowchart TD
   K --> L["proof comment; exit 0"]
 ```
 
-The queue is not a merge lock on GitHub. The trial merge and the squash merge are the same tree only while `origin/main` and the pull request head are unchanged, so the run re-fetches `origin/main` and re-reads the head immediately before merging and exits 3 if either moved. `--match-head-commit` pins only the pull request head: GitHub offers no way to pin the base, so `origin/main` moving between that final re-check and GitHub performing the squash is not caught, and that short window is accepted. A person merging by hand bypasses the queue, and with the effective gate mode `local` the doctor reads no rulesets, so nothing server-side protects the base branch.
+The queue is not a merge lock on GitHub. The trial merge and the squash merge are the same tree only while `origin/main` and the pull request head are unchanged, so the run re-fetches `origin/main` and re-reads the head immediately before merging and exits 3 if either moved. `--match-head-commit` pins only the pull request head: GitHub offers no way to pin the base, so `origin/main` moving between that final re-check and GitHub performing the squash is not caught, and that short window is accepted. A person merging by hand bypasses the queue. Whether `/codeo:doctor` reads and judges the base branch's rulesets follows the committed `gate.mode` of the repository, not a person's own setting. Under a committed `local` it reads none, and nothing server-side is expected to protect the base branch. Under a committed `github` it judges them for everyone, including a person who has switched themselves to `local`.
 
 ## Requirements
 

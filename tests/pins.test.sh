@@ -11,6 +11,9 @@ template=templates/containers/.devcontainer/Dockerfile
 dockerfiles=("$template" .devcontainer/Dockerfile examples/csharp-angular/.devcontainer/Dockerfile)
 pin_names=(UBUNTU_DIGEST GH_APT_FINGERPRINTS CLAUDE_VERSION CLAUDE_SHA256_AMD64 CLAUDE_SHA256_ARM64
     AGY_URL_AMD64 AGY_SHA512_AMD64 AGY_URL_ARM64 AGY_SHA512_ARM64)
+example=examples/csharp-angular/.devcontainer/Dockerfile
+example_pin_names=(DOTNET_SDK_VERSION DOTNET_SHA512_AMD64 DOTNET_SHA512_ARM64 NODESOURCE_APT_FINGERPRINTS
+    DOCKER_APT_FINGERPRINTS KUBECTL_VERSION KUBECTL_SHA256_AMD64 KUBECTL_SHA256_ARM64 PLAYWRIGHT_VERSION)
 
 scratch_base=$(mktemp -d)
 cleanup() { rm -rf "$scratch_base"; }
@@ -82,6 +85,13 @@ out=$(cd "$plugin_root" && bash tools/pins.sh check 2>&1) || status=$?
 assert_eq "status" 0 "$status"
 assert_eq "output" "" "$out"
 
+case_desc=check_is_steady_on_this_repository
+# A used pin must never be reported as unused: a pipeline into grep -q dies of SIGPIPE under pipefail now and then.
+for i in $(seq 20); do
+    run_check "$plugin_root" check
+    assert_eq "run $i output" "" "$out"
+done
+
 case_desc=check_names_each_missing_pin
 for name in "${pin_names[@]}"; do
     root=$(scratch_root)
@@ -108,6 +118,54 @@ for list in "$fp_b,$fp_a" "$fp_a,$fp_a"; do
     assert_eq "[$list] status" 1 "$status"
     assert_line "[$list] path and name" "$template" GH_APT_FINGERPRINTS "$out"
 done
+
+case_desc=check_names_each_missing_example_pin
+for name in "${example_pin_names[@]}"; do
+    root=$(scratch_root)
+    sed -i "/^ARG $name=/d" "$root/$example"
+    run_check "$root" check
+    assert_eq "$name status" 1 "$status"
+    assert_line "$name path and name" "$example" "$name: want exactly one ARG $name= line" "$out"
+done
+
+case_desc=check_names_a_malformed_example_pin
+for name in "${example_pin_names[@]}"; do
+    root=$(scratch_root)
+    sed -i "s|^ARG $name=.*|ARG $name=x|" "$root/$example"
+    run_check "$root" check
+    assert_eq "$name status" 1 "$status"
+    assert_line "$name path and name" "$example" "$name: malformed value [x]" "$out"
+done
+
+case_desc=check_refuses_an_example_pin_that_is_never_used
+root=$(scratch_root)
+# shellcheck disable=SC2016 # literal ${NAME} text
+sed -i 's|\${DOTNET_SDK_VERSION}|10.0.405|g' "$root/$example"
+run_check "$root" check
+assert_eq "status" 1 "$status"
+# shellcheck disable=SC2016 # literal ${NAME} text
+assert_line "path and name" "$example" 'DOTNET_SDK_VERSION is never used (no ${DOTNET_SDK_VERSION})' "$out"
+
+case_desc=check_refuses_an_unpinned_npx
+root=$(scratch_root)
+for f in "${dockerfiles[@]}"; do add_line "$root/$f" 'RUN npx --yes playwright install chromium' inside; done
+run_check "$root" check
+assert_eq "status" 1 "$status"
+for f in "${dockerfiles[@]}"; do assert_line "$f" "$f" "npx runs playwright with no pinned version" "$out"; done
+root=$(scratch_root)
+# shellcheck disable=SC2016 # literal ${NAME} text
+for f in "${dockerfiles[@]}"; do add_line "$root/$f" 'RUN npx -y playwright@1.2.3 install && /usr/bin/npx --yes tsc@${TSC_VERSION} -v' inside; done
+run_check "$root" check
+assert_eq "pinned status" 0 "$status"
+assert_eq "pinned output" "" "$out"
+
+case_desc=check_requires_the_playwright_run_to_use_the_pin
+root=$(scratch_root)
+# shellcheck disable=SC2016 # literal ${NAME} text
+sed -i 's|playwright@\${PLAYWRIGHT_VERSION}|playwright@1.2.3|' "$root/$example"
+run_check "$root" check
+assert_eq "status" 1 "$status"
+assert_line "path and name" "$example" "PLAYWRIGHT_VERSION is never used" "$out"
 
 case_desc=check_names_a_pin_that_differs_between_files
 root=$(scratch_root)
@@ -387,13 +445,24 @@ for dropped in "${claude_checks[0]}" "$agy_check"; do
     assert_line "$dropped: message" "$template" "is not checked" "$out"
 done
 
-case_desc=check_ignores_the_toolchain_section
-root=$(scratch_root)
-add_line "$root/$template" 'RUN curl -fsSL https://example.test/i.sh | bash' inside
-add_line "$root/$template" 'RUN curl -fsSL https://example.test/x -o /tmp/x' inside
-run_check "$root" check
-assert_eq "status" 0 "$status"
-assert_eq "output" "" "$out"
+case_desc=check_judges_the_toolchain_section
+hex64=$(printf 'b%.0s' {1..64})
+for df in "${dockerfiles[@]}"; do
+    root=$(scratch_root)
+    add_line "$root/$df" 'RUN curl -fsSL https://example.test/x -o /tmp/x' inside
+    run_check "$root" check
+    assert_eq "$df unchecked download: status" 1 "$status"
+    assert_line "$df unchecked download: message" "$df" "line " "$out"
+    add_line "$root/$df" 'RUN curl -fsSL https://example.test/i.sh | bash' inside
+    run_check "$root" check
+    assert_eq "$df piped to a shell: status" 1 "$status"
+    assert_contains "$df piped to a shell: message" "pipes curl or wget into a shell" "$out"
+    root=$(scratch_root)
+    add_line "$root/$df" "RUN curl -fsSL https://example.test/x -o /tmp/x && echo \"$hex64  /tmp/x\" | sha256sum -c -" inside
+    run_check "$root" check
+    assert_eq "$df checked download: status" 0 "$status"
+    assert_eq "$df checked download: output" "" "$out"
+done
 
 case_desc=check_wants_the_from_line_to_use_the_digest_arg
 root=$(scratch_root)
@@ -507,6 +576,18 @@ GNUPGHOME=$keygnupg gpg --batch --quiet --pinentry-mode loopback --passphrase ''
 GNUPGHOME=$keygnupg gpg --batch --export > "$key_a"
 fixture_fp=$(GNUPGHOME=$keygnupg gpg --batch --with-colons --fingerprint | awk -F: '$1=="fpr" && !f { print $10; f = 1 }')
 assert_eq "fixture fingerprint length" 40 "${#fixture_fp}"
+# Two more keys for the example's apt repositories, both ASCII-armored like the vendors' files.
+make_key() {
+    local home="$scratch_base/gnupg-$1"
+    mkdir -m 700 "$home"
+    GNUPGHOME=$home gpg --batch --quiet --pinentry-mode loopback --passphrase '' --quick-gen-key "pins-test-$1 <$1@example.test>" ed25519 sign never 2>/dev/null
+    GNUPGHOME=$home gpg --batch --armor --export > "$scratch_base/key-$1.asc"
+    GNUPGHOME=$home gpg --batch --with-colons --fingerprint | awk -F: '$1=="fpr" && !f { print $10; f = 1 }'
+}
+node_fp=$(make_key node); docker_fp=$(make_key docker)
+key_node="$scratch_base/key-node.asc" key_docker="$scratch_base/key-docker.asc"
+assert_eq "node fingerprint length" 40 "${#node_fp}"
+assert_eq "docker fingerprint length" 40 "${#docker_fp}"
 
 claude_amd=$(printf 'a%.0s' {1..64})
 claude_arm=$(printf 'b%.0s' {1..64})
@@ -514,6 +595,14 @@ agy_amd=$(printf 'c%.0s' {1..128})
 agy_arm=$(printf 'd%.0s' {1..128})
 agy_url_amd=https://storage.googleapis.com/antigravity-public/antigravity-cli/7.7.7-1/linux-x64/cli_linux_x64.tar.gz
 agy_url_arm=https://storage.googleapis.com/antigravity-public/antigravity-cli/7.7.7-1/linux-arm/cli_linux_arm64.tar.gz
+dn_ver=10.0.499
+dn_amd=$(printf '1%.0s' {1..128})
+dn_arm=$(printf '2%.0s' {1..128})
+kube_ver=v1.99.0
+kube_amd=$(printf '3%.0s' {1..64})
+kube_arm=$(printf '4%.0s' {1..64})
+pw_ver=1.99.1
+dn_base=https://builds.dotnet.microsoft.com/dotnet
 
 # fixture_name <url>: the fixture file name for a url.
 fixture_name() { local u=$1; echo "${u//[^[:alnum:]]/_}"; }
@@ -531,11 +620,30 @@ make_fixtures() {
     printf '{"version":"7.7.7","url":"%s","sha512":"%s"}\n' "$agy_url_amd" "$agy_amd" > "$d/$(fixture_name "$m/linux_amd64.json")"
     printf '{"version":"7.7.7","url":"%s","sha512":"%s"}\n' "$agy_url_arm" "$agy_arm" > "$d/$(fixture_name "$m/linux_arm64.json")"
     cp "$key_a" "$d/$(fixture_name https://cli.github.com/packages/githubcli-archive-keyring.gpg)"
+    cp "$key_node" "$d/$(fixture_name https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key)"
+    cp "$key_docker" "$d/$(fixture_name https://download.docker.com/linux/ubuntu/gpg)"
+    # .NET: an older release first, then the latest, whose SDK is listed under .sdks[] (the shape some releases have).
+    printf '{"latest-sdk":"%s","releases":[{"sdk":{"version":"10.0.100","files":[{"name":"dotnet-sdk-linux-x64.tar.gz","rid":"linux-x64","url":"%s/Sdk/10.0.100/dotnet-sdk-10.0.100-linux-x64.tar.gz","hash":"%s"}]}},
+        {"sdk":{"version":"10.0.1","files":[]},"sdks":[{"version":"%s","files":[
+        {"name":"dotnet-sdk-win-x64.zip","rid":"win-x64","url":"%s/Sdk/%s/dotnet-sdk-%s-win-x64.zip","hash":"%s"},
+        {"name":"dotnet-sdk-linux-x64.tar.gz","rid":"linux-x64","url":"%s/Sdk/%s/dotnet-sdk-%s-linux-x64.tar.gz","hash":"%s"},
+        {"name":"dotnet-sdk-linux-arm64.tar.gz","rid":"linux-arm64","url":"%s/Sdk/%s/dotnet-sdk-%s-linux-arm64.tar.gz","hash":"%s"}]}]}]}\n' \
+        "$dn_ver" "$dn_base" "$dn_arm" "$dn_ver" "$dn_base" "$dn_ver" "$dn_ver" "$dn_arm" \
+        "$dn_base" "$dn_ver" "$dn_ver" "$dn_amd" "$dn_base" "$dn_ver" "$dn_ver" "$dn_arm" \
+        > "$d/$(fixture_name "$dn_base/release-metadata/10.0/releases.json")"
+    printf '%s' "$kube_ver" > "$d/$(fixture_name https://dl.k8s.io/release/stable.txt)"
+    printf '%s\n' "$kube_amd" > "$d/$(fixture_name "https://dl.k8s.io/release/$kube_ver/bin/linux/amd64/kubectl.sha256")"
+    printf '%s' "$kube_arm" > "$d/$(fixture_name "https://dl.k8s.io/release/$kube_ver/bin/linux/arm64/kubectl.sha256")"
+    printf '{"name":"playwright","version":"%s"}\n' "$pw_ver" > "$d/$(fixture_name https://registry.npmjs.org/playwright/latest)"
 }
 fx_registry=$(fixture_name 'https://registry-1.docker.io/v2/library/ubuntu/manifests/24.04')
 fx_claude=$(fixture_name https://downloads.claude.ai/claude-code-releases/9.9.9/manifest.json)
 fx_agy_amd=$(fixture_name https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json)
 fx_agy_arm=$(fixture_name https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_arm64.json)
+fx_dotnet=$(fixture_name https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json)
+fx_kube_stable=$(fixture_name https://dl.k8s.io/release/stable.txt)
+fx_kube_amd=$(fixture_name https://dl.k8s.io/release/v1.99.0/bin/linux/amd64/kubectl.sha256)
+fx_playwright=$(fixture_name https://registry.npmjs.org/playwright/latest)
 
 # run_refresh <root> <fixtures> [args...]: refresh with the stub curl first on PATH; sets status, out, err, urls (what was fetched).
 urls="" curl_args=""
@@ -570,11 +678,29 @@ status=0
 chk=$(PINS_ROOT="$root" bash "$pins" check 2>&1) || status=$?
 assert_eq "check status ($chk)" 0 "$status"
 
+case_desc=refresh_moves_the_example_version_and_checksum_pins
+# All nine pins the fixtures answer for change in the example only.
+ex_want=("$dn_ver" "$dn_amd" "$dn_arm" "$node_fp" "$docker_fp" "$kube_ver" "$kube_amd" "$kube_arm" "$pw_ver")
+for i in "${!example_pin_names[@]}"; do
+    name=${example_pin_names[i]}
+    got=$(grep "^ARG $name=" "$root/$example" || true)
+    assert_eq "$name" "ARG $name=${ex_want[i]}" "$got"
+    assert_line "$name printed" "pins: $name " "->" "$out"
+done
+for f in "$template" .devcontainer/Dockerfile; do
+    for name in "${example_pin_names[@]}"; do
+        assert_eq "$f has no $name" "" "$(grep "^ARG $name=" "$root/$f" || true)"
+    done
+    assert_eq "$f otherwise as before" "" "$(diff <(grep -vE '^(ARG [A-Z0-9_]*=|FROM ubuntu:)' "$plugin_root/$f") <(grep -vE '^(ARG [A-Z0-9_]*=|FROM ubuntu:)' "$root/$f") || true)"
+done
+printed=$(grep -o '^pins: [A-Z0-9_]*' <<<"$out" | cut -d' ' -f2 | paste -sd' ')
+assert_eq "printed order" "${pin_names[*]} ${example_pin_names[*]}" "$printed"
+
 case_desc=refresh_twice_reports_unchanged
 before=$(tree_sum "$root")
 run_refresh "$root" "$fx"
 assert_eq "status ($out $err)" 0 "$status"
-assert_eq "unchanged lines" 9 "$(grep -c ' unchanged$' <<<"$out")"
+assert_eq "unchanged lines" 18 "$(grep -c ' unchanged$' <<<"$out")"
 assert_eq "files" "$before" "$(tree_sum "$root")"
 
 case_desc=refresh_stops_on_a_changed_key_set_without_accept_key
@@ -585,6 +711,55 @@ assert_eq "files" "$before" "$(tree_sum "$root")"
 assert_contains "new set" "$fixture_fp" "$out"
 assert_contains "old set" "$fp_a,$fp_b" "$out"
 assert_contains "flag" "--accept-key" "$out"
+
+# set_pin <root> <NAME> <value>: every file that declares the pin gets the value (to make one key the only one that differs).
+set_pin() { local f; for f in "${dockerfiles[@]}"; do sed -i "s|^ARG $2=.*|ARG $2=$3|" "$1/$f"; done; }
+# key_root <NAME>: a scratch root where NAME is the only key pin that differs from the fixtures.
+key_root() {
+    root=$(scratch_root); set_tag "$root"
+    [[ $1 == GH_APT_FINGERPRINTS ]] || set_pin "$root" GH_APT_FINGERPRINTS "$fixture_fp"
+    [[ $1 == NODESOURCE_APT_FINGERPRINTS ]] || set_pin "$root" NODESOURCE_APT_FINGERPRINTS "$node_fp"
+    [[ $1 == DOCKER_APT_FINGERPRINTS ]] || set_pin "$root" DOCKER_APT_FINGERPRINTS "$docker_fp"
+}
+
+case_desc=refresh_stops_on_a_changed_docker_or_nodesource_key_set_without_accept_key
+fxk="$scratch_base/fxk"; make_fixtures "$fxk"
+for keyname in NODESOURCE_APT_FINGERPRINTS DOCKER_APT_FINGERPRINTS; do
+    key_root "$keyname"; before=$(tree_sum "$root")
+    run_refresh "$root" "$fxk"
+    assert_eq "$keyname status ($out)" 1 "$status"
+    assert_eq "$keyname files" "$before" "$(tree_sum "$root")"
+    assert_contains "$keyname message" "pins: the $keyname changed; read it, then run refresh --accept-key" "$out"
+    assert_contains "$keyname new line" "pins: $keyname " "$out"
+    assert_eq "$keyname is the only key named" 1 "$(grep -c 'changed; read it' <<<"$out")"
+done
+
+case_desc=refresh_writes_a_changed_docker_and_nodesource_key_set_with_accept_key
+for keyname in NODESOURCE_APT_FINGERPRINTS DOCKER_APT_FINGERPRINTS; do
+    key_root "$keyname"
+    run_refresh "$root" "$fxk" --accept-key
+    assert_eq "$keyname status ($out)" 0 "$status"
+    want_fp=$node_fp; [[ $keyname == DOCKER_APT_FINGERPRINTS ]] && want_fp=$docker_fp
+    assert_eq "$keyname written" "ARG $keyname=$want_fp" "$(grep "^ARG $keyname=" "$root/$example")"
+    assert_line "$keyname printed" "$keyname" "->" "$out"
+    assert_eq "$keyname absent from the template" "" "$(grep "^ARG $keyname=" "$root/$template" || true)"
+done
+
+case_desc=refresh_reports_a_second_key_change_even_when_gh_is_unchanged
+root=$(scratch_root); set_tag "$root"; set_pin "$root" GH_APT_FINGERPRINTS "$fixture_fp"
+before=$(tree_sum "$root")
+run_refresh "$root" "$fxk"
+assert_eq "status ($out)" 1 "$status"
+assert_eq "files" "$before" "$(tree_sum "$root")"
+assert_not_contains "gh not named" "the gh apt key changed" "$out"
+assert_contains "nodesource named" "the NODESOURCE_APT_FINGERPRINTS changed" "$out"
+assert_contains "docker named" "the DOCKER_APT_FINGERPRINTS changed" "$out"
+
+case_desc=the_dockerfile_and_refresh_fetch_each_key_from_the_same_url
+for url in https://download.docker.com/linux/ubuntu/gpg https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key; do
+    assert_contains "Dockerfile has $url" "$url" "$(<"$plugin_root/$example")"
+    assert_contains "pins.sh has $url" "$url" "$(<"$pins")"
+done
 
 case_desc=refresh_writes_nothing_when_any_fetch_fails
 root=$(scratch_root); set_tag "$root"; before=$(tree_sum "$root")
@@ -638,7 +813,7 @@ done
 
 case_desc=pins_sh_header_states_its_floor_and_its_rules
 header=$(awk '/^#/ {print; next} NR > 1 {exit}' "$pins")
-for word in 'bash 4.3' 'ADD' 'FROM' 'second download' 'heredoc' 'cannot fail' 'verifies nothing' 'COPY --from' 'loop body' 'a variable' 'quoted URL' 'condition of an if' 'End project toolchain'; do assert_contains "header" "$word" "$header"; done
+for word in 'bash 4.3' 'ADD' 'FROM' 'second download' 'heredoc' 'cannot fail' 'verifies nothing' 'COPY --from' 'loop body' 'a variable' 'quoted URL' 'condition of an if' 'End project toolchain' 'toolchain'; do assert_contains "header" "$word" "$header"; done
 assert_contains "floor covers check" 'bash 4.3' "${header%%pins.sh check*}"
 
 # refuse_case <mutation function, called with the fixture dir> <text the output must hold>
@@ -673,7 +848,7 @@ sed -i "s|\"linux-x64\":{\"checksum\":\"[0-9a-f]*\"|\"linux-x64\":{\"checksum\":
 run_refresh "$root" "$fx3"
 assert_eq "status ($out)" 0 "$status"
 assert_line "flagged" "CLAUDE_SHA256_AMD64 $claude_amd -> $changed_sum" "CHANGED under the same version" "$out"
-assert_eq "other pins unchanged" 8 "$(grep -c ' unchanged$' <<<"$out")"
+assert_eq "other pins unchanged" 17 "$(grep -c ' unchanged$' <<<"$out")"
 
 case_desc=refresh_keeps_the_ubuntu_tag_and_sends_the_registry_headers
 root=$(scratch_root); set_tag "$root" 25.10; fx4="$scratch_base/fx4"; make_fixtures "$fx4" 25.10
@@ -694,7 +869,7 @@ sed -i "s|\"sha512\":\"[0-9a-f]*\"|\"sha512\":\"$changed_agy\"|" "$fx5/$fx_agy_a
 run_refresh "$root" "$fx5"
 assert_eq "status ($out)" 0 "$status"
 assert_line "flagged" "AGY_SHA512_AMD64 $agy_amd -> $changed_agy" "CHANGED under the same version" "$out"
-assert_eq "other pins unchanged" 8 "$(grep -c ' unchanged$' <<<"$out")"
+assert_eq "other pins unchanged" 17 "$(grep -c ' unchanged$' <<<"$out")"
 
 # fetch_fails_case <fixture file name to remove> <text naming what could not be fetched>
 fetch_fails_case() {
@@ -713,6 +888,36 @@ fetch_fails_case "$(fixture_name https://downloads.claude.ai/claude-code-release
 case_desc=refresh_names_a_failed_registry_token_fetch
 fetch_fails_case "$(fixture_name 'https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/ubuntu:pull')" "auth.docker.io"
 
+case_desc=refresh_notes_a_new_dotnet_or_kubectl_checksum_under_the_same_version
+root=$(scratch_root); set_tag "$root"; fxe="$scratch_base/fxe"; make_fixtures "$fxe"
+run_refresh "$root" "$fxe" --accept-key
+assert_eq "first status ($out)" 0 "$status"
+new_dn=$(printf '9%.0s' {1..128}); new_kube=$(printf '8%.0s' {1..64})
+sed -i "s|\"hash\":\"$dn_amd\"|\"hash\":\"$new_dn\"|" "$fxe/$fx_dotnet"
+printf '%s\n' "$new_kube" > "$fxe/$fx_kube_amd"
+run_refresh "$root" "$fxe"
+assert_eq "status ($out)" 0 "$status"
+assert_line "dotnet flagged" "DOTNET_SHA512_AMD64 $dn_amd -> $new_dn" "CHANGED under the same version" "$out"
+assert_line "kubectl flagged" "KUBECTL_SHA256_AMD64 $kube_amd -> $new_kube" "CHANGED under the same version" "$out"
+assert_not_contains "versions not flagged" "KUBECTL_VERSION $kube_ver" "$out"
+assert_eq "others unchanged" 16 "$(grep -c ' unchanged$' <<<"$out")"
+
+mut_dotnet_url() { sed -i 's|builds.dotnet.microsoft.com/dotnet/Sdk/10.0.499/dotnet-sdk-10.0.499-linux-x64|evil.example.test/dotnet-sdk-linux-x64|' "$1/$fx_dotnet"; }
+mut_kube_sum() { echo not-a-checksum > "$1/$fx_kube_amd"; }
+mut_kube_stable() { echo latest > "$1/$fx_kube_stable"; }
+mut_dotnet_hash() { sed -i "s|\"hash\":\"$dn_amd\"|\"hash\":\"abc\"|" "$1/$fx_dotnet"; }
+mut_playwright() { echo '{"name":"playwright"}' > "$1/$fx_playwright"; }
+case_desc=refresh_refuses_a_dotnet_url_the_dockerfile_does_not_build;  refuse_case mut_dotnet_url "the Dockerfile builds"
+case_desc=refresh_refuses_a_dotnet_hash_that_is_not_128_hex;           refuse_case mut_dotnet_hash "128 hex"
+case_desc=refresh_refuses_a_kubectl_checksum_that_is_not_64_hex;       refuse_case mut_kube_sum "64-hex checksum"
+case_desc=refresh_refuses_a_kubectl_stable_version_that_is_not_vNNN;   refuse_case mut_kube_stable "vN.N.N"
+case_desc=refresh_refuses_a_playwright_answer_with_no_version;         refuse_case mut_playwright "playwright version"
+
+case_desc=refresh_writes_nothing_when_a_new_vendor_fetch_fails
+for gone in "$fx_dotnet" "$fx_kube_stable" "$fx_kube_amd" "$fx_playwright"; do
+    fetch_fails_case "$gone" "pins: cannot fetch"
+done
+
 case_desc=refresh_repairs_a_file_that_disagrees_with_the_vendor_and_the_template
 root=$(scratch_root); set_tag "$root"
 fx6="$scratch_base/fx6"; make_fixtures "$fx6"
@@ -725,7 +930,7 @@ assert_eq "check sees the disagreement" 1 "$status"
 run_refresh "$root" "$fx6"
 assert_eq "status ($out)" 0 "$status"
 assert_line "repair line" "CLAUDE_VERSION 1.0.0 -> 9.9.9" "" "$out"
-assert_eq "the others stay unchanged" 8 "$(grep -c ' unchanged$' <<<"$out")"
+assert_eq "the others stay unchanged" 17 "$(grep -c ' unchanged$' <<<"$out")"
 status=0; chk=$(PINS_ROOT="$root" bash "$pins" check 2>&1) || status=$?
 assert_eq "check after repair ($chk)" 0 "$status"
 
@@ -817,6 +1022,15 @@ for s in 'claude install' 'agy install' 'image build' 'before `agy install` runs
     assert_contains "rows" "$s" "$rows"
 done
 assert_not_contains "rows" "may fetch files itself" "$rows"
+
+case_desc=installing_md_names_every_pin
+doc=$(cat "$plugin_root/docs/installing.md")
+for name in "${pin_names[@]}" "${example_pin_names[@]}"; do
+    assert_contains "installing.md" "$name" "$doc"
+done
+chromium_rows=$(grep '^|' <<<"$doc" | grep 'Chromium' || true)
+assert_contains "Chromium row" "not" "$chromium_rows"
+assert_contains "Chromium row" "checksum" "$chromium_rows"
 
 case_desc=installing_md_says_how_a_seed_dockerfile_gets_a_new_key
 sec=$(awk 'index($0, "What is pinned") == 1 {on=1} on && /^## / {exit} on' "$plugin_root/docs/installing.md")
