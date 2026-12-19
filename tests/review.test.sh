@@ -1175,7 +1175,7 @@ usage_error_exits_2() {
     rc=0
     out=$(cd "$repo" && bash "$script" bogus 2>&1) || rc=$?
     assert_eq exit 2 "$rc"
-    assert_eq usage "usage: review.sh settings | status | manifest <point> <file>... | run <point> <file>... (point: qc, plan, issue, triage, wiki, map, tests or pr; pr takes [--base <ref>] and its files are optional)" "$out"
+    assert_eq usage "usage: review.sh settings | status | manifest [--boundary <a|b>] <point> <file>... | run [--boundary <a|b>] <point> <file>... (point: qc, plan, issue, triage, wiki, map, tests or pr; pr takes [--base <ref>] and its files are optional)" "$out"
 }
 
 path_without_hides_a_stub_named_agy() {
