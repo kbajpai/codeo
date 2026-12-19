@@ -21,6 +21,7 @@ Exploration found that the change this issue asks for is already on `main`: PR #
 - **c. Something else**: say what.
 
 **Answer:**
+Add the guard (a): one new case in `tests/serve.test.sh` that runs `t_install_macos_writes_a_credential_free_docker_config` under a polluted fake `HOME` and `CODEO_HOST_ROOT` holding the Docker CLI plugin directories, confirming the case stays isolated.
 
 ### Q2 — How should "the case still fails if `serve install` writes a credential" be shown?
 
@@ -31,6 +32,7 @@ Exploration found that the change this issue asks for is already on `main`: PR #
 - **c. Nothing further**: the existing assertion is the proof.
 
 **Answer:**
+One-off evidence (a): shown during `/codeo:implement`, recorded in `implement.md`, nothing extra committed.
 
 ## Notes
 
