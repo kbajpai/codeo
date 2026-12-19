@@ -35,8 +35,23 @@ Built from `docs/plans/2026-12-19-agy-plugins-hooks-transcripts-spike-362.md`, a
 - **Documentation pages changed:** the findings document, `tests/fixtures/agy/README.md`, `docs/review-engine.md`.
 - **Deferred minors:** recorded in the SDD ledger and reported in the chat hand-off; none judged must-fix by the final review.
 
+### Round 2 — 2026-12-19
+(send-back from qc.md round 1)
+
+Step 2a merged `origin/main` (1 commit, no file this branch changes); `overlap.sh 362` printed nothing. Each QC finding was checked against the code and fixtures before acting.
+
+- **F1 (blocking) — fixed.** Findings A12 is `not recorded` ("not rejected" recorded, "ignored" not); A13 stays `confirmed` and now says what it rests on (the `/superpowers:using-superpowers` run, the `superpowers` install, `/spike-probe:probe`, the chain), that plain `/probe` ran its script with nothing expanded, and that `/codeo:qc` itself is not recorded.
+- **F2 (blocking) — fixed.** "What could not be recorded and why" gains native discovery and claude-side loading (`claude-dual-discovery` is `claude plugin validate` only); A2's Verdict cell is `not recorded`, its text opens with "validates under both agy and claude (exit 0 each); coexistence in discovery and loading not recorded".
+- **Non-blocking fixed:** F3 (README retry wording matches `probe_rc`), F4 (the cut `events-offered` and `stdin-pretooluse` lines disclosed), F5 ("2 of 3 model-response lines"), F8 (`cleanup()` also removes `<uuid>.db-wal`/`.db-shm`, with a test), F10 (default-run hooks/skill finding stated directly in A16 and the symmetric-review recommendation), F11 ("agy transcripts" is `rewrite`), F12 (a stub `claude` on `PATH` for the whole spike test), F13 (README line on discarded refreshed credentials).
+- **Deferred, stated in the findings' capture limits (each needs a live re-capture): F6** (plan-mode target directory), **F7** (fixed-text `cleanup:` values), **F9** (interactive line carries the transcripts run's version and date).
+- **Pins:** every A1-A16 Verdict cell is exactly one of confirmed / different / not possible / not recorded; A2 and A12 are `not recorded`; wording pins for the other changes.
+- **Build:** suite `shell`, build `true`: exit 0. The spike test (`bash tests/run.sh agy-spike-fixtures`) printed "all cases passed", shellcheck on both scripts is clean and `tests/pipefail-safe.test.sh` passes (implementer's run; QC grades the suites). No environment is configured.
+- **Documentation pages changed:** the findings document and `tests/fixtures/agy/README.md`.
+- **Deviations from the plan:** none.
+
 ## Log
 
 
 - 2026-12-19 — Q1 raised (overlap with #342 at the hand-off check) · cost: codeo 1.4.0 · 416m · sonnet-5-5 2.6M in + 88.8M cached / 671k out · time: model 392m35s · tools 17m44s · network 0m03s · engineer 5m58s · idle 0m00s · wall 416m20s · on linux-x86_64
 - 2026-12-19 — implemented: all ten tasks built and reviewed, build ok · cost: codeo 1.4.0 · 418m · sonnet-5-5 2.6M in + 90.1M cached / 676k out · time: model 393m06s · tools 17m59s · network 0m06s · engineer 6m45s · idle 0m00s · wall 417m56s · on linux-x86_64
+- 2026-12-19 — round 2 (send-back from qc round 1): F1-F5, F8, F10-F13 fixed, F6/F7/F9 deferred, build ok · cost: codeo 1.4.0 · 14m · sonnet-5-5 185k in + 6.5M cached / 34k out · time: model 14m03s · tools 0m19s · network 0m00s · engineer 0m00s · idle 0m00s · wall 14m22s · on linux-x86_64
