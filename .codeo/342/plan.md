@@ -113,6 +113,15 @@ Other workflows in flight (`inflight.sh --except 342`): #362, #392 and #428, eac
 
 - 2026-12-19 — engineer approved the draft; the plan is `docs/plans/2026-12-19-agy-throwaway-second-user-342.md` (unstaged).
 
+### Footprint
+
+```
+files:      lib/agy-boundary.sh, scripts/agy-boundary.sh, scripts/review.sh, tests/agy-boundary.test.sh, tests/agy-boundary-real.test.sh, tests/review-boundary.test.sh, tests/fixtures/agy-boundary-shims.sh, tests/fixtures/agy/**, tests/agy-fixtures.test.sh, tests/review-docs.test.sh, tests/review-pr.test.sh, tests/review.test.sh, docs/review-engine.md, docs/troubleshooting.md, changelog.d/342.md, docs/plans/2026-12-19-agy-throwaway-second-user-342.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #362 — docs/review-engine.md, tests/fixtures/agy/README.md (qc Q1); beside #495 — docs/troubleshooting.md (qc Q2); beside #500 — docs/troubleshooting.md (qc Q3)
+```
+
 ## Outcome
 
 | | |
@@ -144,15 +153,6 @@ Other workflows in flight (`inflight.sh --except 342`): #362, #392 and #428, eac
 **Options rejected.** Find the world-writable directories at teardown (misses places writable another way, still needs the whole-filesystem search and separate IPC handling); a longer fixed list (wrong on the next host); no new canary run (the recording would not match the docs); special-casing remote filesystems (left to the time limits).
 
 **Documentation the plan moves** (Task 9): `docs/review-engine.md` (the checks table, the `tools` row, the Teardown paragraph, the diagram, "What was recorded", Limits), `docs/troubleshooting.md` (one line in the existing `agy boundary not set up` entry), plus `tests/review-docs.test.sh` pins, `changelog.d/342.md` and the fixtures README row. Not planned, recorded in `qc.md`: round 3's minors F3(2)-(6) and the agy command line in `sudo`'s log.
-
-### Footprint
-
-```
-files:      lib/agy-boundary.sh, scripts/agy-boundary.sh, scripts/review.sh, tests/agy-boundary.test.sh, tests/agy-boundary-real.test.sh, tests/review-boundary.test.sh, tests/fixtures/agy-boundary-shims.sh, tests/fixtures/agy/**, tests/agy-fixtures.test.sh, tests/review-docs.test.sh, tests/review-pr.test.sh, tests/review.test.sh, docs/review-engine.md, docs/troubleshooting.md, changelog.d/342.md, docs/plans/2026-12-19-agy-throwaway-second-user-342.md
-wiki:       none
-exclusive:  none
-sequenced:  beside #362 — docs/review-engine.md, tests/fixtures/agy/README.md (qc Q1); beside #495 — docs/troubleshooting.md (qc Q2)
-```
 
 ## Log
 
