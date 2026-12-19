@@ -13,9 +13,11 @@
 set -euo pipefail
 
 gate() {
-    local tool
+    local tool existing
     [[ $(uname -s) == Linux ]] || { echo "skip: not Linux"; return 1; }
     command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null || { echo "skip: passwordless sudo (sudo -n true) is not available"; return 1; }
+    existing=$(getent passwd | cut -d: -f1 | grep -m1 '^codeo-agy-' || true)
+    [[ -z $existing ]] || { echo "skip: a codeo-agy-* user already exists ($existing); not touching it"; return 1; }
     for tool in useradd userdel runuser; do
         command -v "$tool" >/dev/null 2>&1 || [[ -x /usr/sbin/$tool || -x /sbin/$tool ]] || { echo "skip: $tool is not installed"; return 1; }
     done
@@ -87,15 +89,20 @@ session_exec() {
     exec "$cli" session "$profile" --checkout "$root/checkout" --scratch "$root/scratch" --agy "$root/agy" -- bash -c "$pre $body" _ "$@" >"$root/out/log" 2>&1
 }
 
-# nothing_left: no throwaway user, no home, no state, no stray process of a uid (if given)
+# nothing_left <user> <uid>: this run's user (recorded by the session body) is gone, with its home, its
+# state and its processes. Scoped to that name; the gate guaranteed no other codeo-agy-* user exists.
 nothing_left() {
-    local uid=${1:-}
-    assert_eq "$case_desc passwd" 0 "$(getent passwd | grep -c '^codeo-agy-' || true)"
-    assert_eq "$case_desc homes" 0 "$(find /home -maxdepth 1 -name 'codeo-agy-*' 2>/dev/null | wc -l | tr -d ' ')"
-    assert_eq "$case_desc state" 0 "$(find "$state_dir" -type f | wc -l | tr -d ' ')"
-    if [[ -n $uid ]]; then
-        assert_eq "$case_desc processes of $uid" 0 "$(pgrep -u "$uid" | wc -l | tr -d ' ')"
+    local user=$1 uid=$2
+    if [[ ! $user =~ ^codeo-agy-[0-9a-f]{8}$ || ! $uid =~ ^[0-9]+$ ]]; then
+        fail "no user name or uid was recorded ([$user] [$uid])"
+        return 0
     fi
+    assert_eq "$case_desc passwd" "" "$(getent passwd "$user" || true)"
+    assert_eq "$case_desc uid" "" "$(getent passwd "$uid" || true)"
+    [[ ! -e /home/$user && ! -L /home/$user ]] || fail "$case_desc: /home/$user remains"
+    [[ ! -e $state_dir/$user.state ]] || fail "$case_desc: the state file remains"
+    assert_eq "$case_desc state files" 0 "$(find "$state_dir" -type f | wc -l | tr -d ' ')"
+    assert_eq "$case_desc processes of $uid" 0 "$(pgrep -u "$uid" | wc -l | tr -d ' ')"
 }
 
 fresh_scratch() {
@@ -199,32 +206,34 @@ case_no_sudo_for_the_user() {
 }
 
 # a session that leaves a background sleep owned by the user
-leave_sleeper='uid=$(grep ^uid= "$st" | cut -d= -f2); echo "$uid" >"$OUT/uid"; as sh -c "sleep 60 & echo \$! >\"\$1\"; wait" _ "$SCRATCH/sleeper" & sleep 0.5;'
+leave_sleeper='uid=$(grep ^uid= "$st" | cut -d= -f2); echo "$uid" >"$OUT/uid"; basename "$st" .state >"$OUT/user"; as sh -c "sleep 60 & echo \$! >\"\$1\"; wait" _ "$SCRATCH/sleeper" & sleep 0.5;'
 
 case_nothing_left_success() {
-    local p uid
+    local p uid user
     for p in a b; do
         fresh_scratch
         session "$p" "$leave_sleeper"'exit 0' || fail "$p: session returned $?"
         uid=$(cat "$root/out/uid" 2>/dev/null || true)
-        nothing_left "$uid"
+        user=$(cat "$root/out/user" 2>/dev/null || true)
+        nothing_left "$user" "$uid"
     done
 }
 
 case_nothing_left_failure() {
-    local p uid rc
+    local p uid user rc
     for p in a b; do
         fresh_scratch
         rc=0
         session "$p" "$leave_sleeper"'exit 1' || rc=$?
         assert_eq "$p status" 1 "$rc"
         uid=$(cat "$root/out/uid" 2>/dev/null || true)
-        nothing_left "$uid"
+        user=$(cat "$root/out/user" 2>/dev/null || true)
+        nothing_left "$user" "$uid"
     done
 }
 
 case_nothing_left_interrupt() {
-    local p uid pid i rc
+    local p uid user pid i rc
     for p in a b; do
         fresh_scratch
         session_exec "$p" "$leave_sleeper"'wait' &
@@ -239,7 +248,8 @@ case_nothing_left_interrupt() {
         wait "$pid" || rc=$?
         assert_eq "$p status" 143 "$rc"
         uid=$(cat "$root/out/uid" 2>/dev/null || true)
-        nothing_left "$uid"
+        user=$(cat "$root/out/user" 2>/dev/null || true)
+        nothing_left "$user" "$uid"
         assert_eq "$p checkout mode" 755 "$(stat -c %a "$root/checkout")"
     done
 }
@@ -255,18 +265,18 @@ case_sigkill_then_reap() {
             sleep 0.1
         done
         [[ -s $root/scratch/sleeper ]] || fail "$p: the sleeper never started"
-        uid=$(cat "$root/out/uid")
-        user=$(getent passwd "$uid" | cut -d: -f1)
+        uid=$(cat "$root/out/uid" 2>/dev/null || true)
+        user=$(cat "$root/out/user" 2>/dev/null || true)
+        [[ $uid =~ ^[0-9]+$ && $user =~ ^codeo-agy-[0-9a-f]{8}$ ]] || { fail "$p: no user or uid recorded"; continue; }
         # the session's process group: the session and the body; the lock-holder is the session
         kill -KILL "$pid"
         wait "$pid" 2>/dev/null || true
         # the body stays alive (orphaned) holding no lock; it ends with the reap or the kill below
-        [[ $user == codeo-agy-* ]] || fail "$p: no throwaway user for uid $uid"
         getent passwd "$user" >/dev/null || fail "$p: the user vanished with the SIGKILL"
         [[ $p == a || $(stat -c %a "$root/checkout") == 750 ]] || fail "$p: the checkout was not closed during the run"
         out=$("$cli" reap)
         assert_eq "$p reap output" "reaped: $user" "$out"
-        nothing_left "$uid"
+        nothing_left "$user" "$uid"
         assert_eq "$p checkout mode" 755 "$(stat -c %a "$root/checkout")"
     done
 }
@@ -278,6 +288,8 @@ case_handback_does_not_follow_symlinks() {
         fresh_scratch
         echo precious >"$victim"
         chmod 0640 "$victim"
+        # owned by someone else, so a hand-back that followed the link would change the owner
+        sudo -n chown 0:0 "$victim"
         before=$(stat -c '%u:%g %a' "$victim")
         VICTIM=$victim session "$p" 'as ln -s "$VICTIM" "$SCRATCH/link"; as sh -c "mkdir \"\$1/d\" && echo x > \"\$1/d/f\" && chmod 0700 \"\$1/d\"" _ "$SCRATCH"' ||
             fail "$p: session returned $?: $(cat "$root/out/log")"
@@ -288,6 +300,7 @@ case_handback_does_not_follow_symlinks() {
         rm -rf "$root/scratch" || fail "$p: rm -rf scratch failed"
         [[ ! -e $root/scratch ]] || fail "$p: scratch still there"
         [[ -e $victim ]] || fail "$p: the victim is gone"
+        sudo -n rm -f -- "$victim"
     done
 }
 
@@ -297,9 +310,9 @@ for c in cannot_write secret_unreadable scratch_readable_by_invoking_user profil
     no_sudo_for_the_user nothing_left_success nothing_left_failure nothing_left_interrupt sigkill_then_reap \
     handback_does_not_follow_symlinks; do
     case_desc=$c
-    (set -euo pipefail; "case_$c") || {
-        fail "the case itself stopped with status $?"
-    }
+    # a background subshell: errexit is dead inside an `if` or `||` context, alive here
+    (set -euo pipefail; "case_$c") &
+    wait $! || fail "the case itself stopped with status $?"
 done
 
 failures=$(wc -l <"$failures_file" | tr -d ' ')
