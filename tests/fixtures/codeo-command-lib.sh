@@ -222,9 +222,12 @@ expect_no_script() {
     ! grep -q '^codeo-.*\.sh ' "$cm_dir/calls" || fail "a script was called: $(cat "$cm_dir/calls")"
 }
 
-# list_stubs: replace the docker and git stubs with ones that answer list: docker ps prints
-# $d/docker_out, docker exec codeo-<N> ... prints $d/dbranch_codeo-<N>, docker inspect <name> prints the owner label $d/downer_<name>, and git -C <dir> branch
-# --show-current prints $d/gbranch_<basename dir>; a docker_fail file makes docker exit 1.
+# list_stubs: replace the docker and git stubs with ones that answer list. docker ps prints $d/docker_out (lines
+# name<TAB>state<TAB>status); docker inspect --format ...Mounts... <names> prints, for each trailing name, the line in
+# $d/dinfo_<name> (image<TAB>workspace mount); docker inspect <name> (the owner label) prints $d/downer_<name>; docker exec
+# <name> ... prints $d/dprobe_<name> (branch, clean or dirty, count of commits on no origin branch, one per line). git -C <dir>
+# prints $d/gbranch_<basename dir> for branch, $d/gstatus_<basename dir> for status and $d/grev_<basename dir> for rev-list; a
+# docker_fail file makes docker exit 1.
 list_stubs() {
     cat >"$cm_dir/bin/docker" <<'STUB'
 #!/bin/bash
@@ -234,8 +237,15 @@ echo "ctx=${CODEO_CONTEXT-} img=${CODEO_SBX_IMAGE-} checkout=${CODEO_CHECKOUT-} 
 if [[ -e "$d/docker_fail" ]]; then cat "$d/docker_err" >&2 2>/dev/null; exit 1; fi
 case "$1" in
     ps) cat "$d/docker_out" 2>/dev/null || true ;;
-    exec) cat "$d/dbranch_$2" 2>/dev/null || true ;;
-    inspect) cat "$d/downer_${!#}" 2>/dev/null || true ;;
+    exec) cat "$d/dprobe_$2" 2>/dev/null || true ;;
+    inspect)
+        if [[ "$*" == *.Mounts* ]]; then
+            [[ ! -e "$d/dinfo_fail" ]] || exit 1
+            shift 3
+            for n in "$@"; do cat "$d/dinfo_$n" 2>/dev/null || printf "img\t\n"; done
+        else
+            cat "$d/downer_${!#}" 2>/dev/null || true
+        fi ;;
 esac
 exit 0
 STUB
@@ -243,7 +253,15 @@ STUB
 #!/bin/bash
 d=${0%/bin/*}
 echo "${0##*/} $*" >>"$d/calls"
-[[ "$1" == -C ]] && cat "$d/gbranch_${2##*/}" 2>/dev/null
+if [[ "$1" == -C ]]; then
+    sub=$3
+    [[ "$sub" != --* ]] || sub=$4
+    case "$sub" in
+        branch) cat "$d/gbranch_${2##*/}" 2>/dev/null ;;
+        status) cat "$d/gstatus_${2##*/}" 2>/dev/null ;;
+        rev-list) cat "$d/grev_${2##*/}" 2>/dev/null ;;
+    esac
+fi
 exit 0
 STUB
     chmod +x "$cm_dir/bin/docker" "$cm_dir/bin/git"

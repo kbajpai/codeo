@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 135
+# codeo-template: 138
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -2088,29 +2088,96 @@ print_sorted() {
     sort -n -t $'\t' -k1,1 <<<"$1" | cut -f2-
 }
 
-# cmd_list: print one row per issue container or sandbox, "#<N>  <kind>  <state>  <branch>",
-# containers first, each kind by number. Needs neither the scripts nor a download. A missing program
-# is skipped; both programs missing is an error. A program that is installed but fails to list is
-# reported on stderr, what the other shows is still printed, and the exit status is 1. Nothing is
-# started or exec'd into a stopped environment: a container that is not running has branch "-", and
-# its state is paused or restarting when docker says so, else stopped.
+# list_table <column…>: print a table: the column names first, then the rows read from stdin, one per line with
+# its cells separated by tabs. Each column is as wide as its widest cell, every column but the last is padded to
+# that width, and the columns are joined by two spaces.
+list_table() {
+    local -a cols=("$@") trows=() w=()
+    local n=$# i row rest cell out
+    for ((i = 0; i < n; i++)); do w[i]=${#cols[i]}; done
+    trows+=("$(IFS=$'\t' && echo "$*")")
+    while IFS= read -r row; do
+        [[ -z "$row" ]] || trows+=("$row")
+    done
+    for row in "${trows[@]}"; do
+        rest=$row
+        for ((i = 0; i < n; i++)); do
+            cell=${rest%%$'\t'*}
+            if ((${#cell} > w[i])); then w[i]=${#cell}; fi
+            if [[ "$rest" == *$'\t'* ]]; then rest=${rest#*$'\t'}; else rest=""; fi
+        done
+    done
+    for row in "${trows[@]}"; do
+        rest=$row
+        out=""
+        for ((i = 0; i < n; i++)); do
+            cell=${rest%%$'\t'*}
+            if [[ "$rest" == *$'\t'* ]]; then rest=${rest#*$'\t'}; else rest=""; fi
+            if ((i < n - 1)); then printf -v cell '%-*s  ' "${w[i]}" "$cell"; fi
+            out+=$cell
+        done
+        printf '%s\n' "$out"
+    done
+}
+
+# list_probe <container> <dir>: read the working tree at <dir> and set list_branch and list_tree: the branch, and
+# clean or dirty followed by " +N" when N commits are on no origin branch. The tree is read inside the running
+# container named, or on the host when the name is empty. Both are "-" when nothing could be read. Read-only: git
+# runs with --no-optional-locks and nothing is fetched.
+list_branch="-"
+list_tree="-"
+list_probe() {
+    local out br st cnt line
+    list_branch="-"
+    list_tree="-"
+    if [[ -n "$1" ]]; then
+        out=$(docker exec "$1" bash -c 'git -C "$1" branch --show-current 2>/dev/null; if [ -n "$(git -C "$1" --no-optional-locks status --porcelain 2>/dev/null)" ]; then echo dirty; else echo clean; fi; git -C "$1" rev-list --branches --not --remotes=origin 2>/dev/null | wc -l' _ "$2" 2>/dev/null </dev/null) || return 0
+        br=${out%%$'\n'*}
+        out=${out#*$'\n'}
+        st=${out%%$'\n'*}
+        cnt=0
+        if [[ "$out" == *$'\n'* ]]; then cnt=${out#*$'\n'}; fi
+    else
+        br=$(git -C "$2" branch --show-current 2>/dev/null) || br=""
+        st=$(git -C "$2" --no-optional-locks status --porcelain 2>/dev/null) || st=""
+        if [[ -n "$st" ]]; then st=dirty; else st=clean; fi
+        cnt=0
+        while IFS= read -r line; do
+            if [[ -n "$line" ]]; then cnt=$((cnt + 1)); fi
+        done < <(git -C "$2" rev-list --branches --not --remotes=origin 2>/dev/null)
+    fi
+    cnt=${cnt//[[:space:]]/}
+    [[ "$cnt" =~ ^[0-9]+$ ]] || cnt=0
+    [[ "$st" == clean || "$st" == dirty ]] || return 0
+    if [[ -n "$br" ]]; then list_branch=$br; fi
+    list_tree=$st
+    if ((cnt > 0)); then list_tree+=" +$cnt"; fi
+}
+
+# cmd_list: print a table of the issue containers and sandboxes, one row each:
+# ISSUE  KIND  NAME  WORKSPACE  STATE  UP/AGE  TREE  BRANCH. Containers come first, by number, then unowned
+# containers, then sandboxes. Needs neither the scripts nor a download. A missing program is skipped; both programs
+# missing is an error. A program that is installed but fails to list is reported on stderr, what the other shows is
+# still printed, and the exit status is 1. Nothing is started, stopped or fetched, and nothing runs in a container
+# that is not running or not the caller's: its TREE and BRANCH are "-", and its state is paused or restarting when
+# docker says so, else stopped.
 cmd_list() {
     [[ $# -eq 0 ]] || short_usage
     home_dir >/dev/null # a refused home directory ends the command before anything is listed
-    local listing names name state branch dir agent status n rows shown=0 failed=0 sbx slug owner kind
+    local listing names name state status up agent n rows="" failed=0 sbx slug owner kind ws info dir i l
+    local -a kept=() pre=() lines=()
     command -v docker >/dev/null 2>&1 || sbx_prog >/dev/null ||
         die "neither docker nor sbx is installed: nothing to list"
-    rows=""
     if ! command -v docker >/dev/null 2>&1; then
         :
-    elif ! listing=$(docker ps -a --format '{{.Names}} {{.State}}' 2>&1); then
+    elif ! listing=$(docker ps -a --format $'{{.Names}}\t{{.State}}\t{{.Status}}' 2>&1); then
         warn_listing "docker containers" "$listing"
         failed=1
     else
         need_login
         slug=$(owner_slug "$caller_login") || exit 1
-        names=$(cut -d' ' -f1 <<<"$listing")
-        while read -r name state _; do
+        names=$(cut -f1 <<<"$listing")
+        while IFS=$'\t' read -r name state status; do
             [[ "$name" =~ ^codeo-($slug-)?([0-9]+)$ ]] || continue
             n=${BASH_REMATCH[2]}
             kind=container
@@ -2129,17 +2196,40 @@ cmd_list() {
                     continue # the same issue is listed under the login's name
                 fi
             fi
-            branch=""
-            if [[ "$state" == running ]]; then
-                [[ "$kind" == unowned ]] || branch=$(docker exec "$name" git -C "/workspaces/codeo-$n" branch --show-current 2>/dev/null </dev/null) || branch=""
-            else
-                case "$state" in paused | restarting) ;; *) state=stopped ;; esac
-            fi
-            rows+="$n"$'\t'"#$n  $kind  $state  ${branch:--}"$'\n'
+            list_branch="-"
+            list_tree="-"
+            case "$state" in
+                running)
+                    if [[ "$kind" != unowned ]]; then list_probe "$name" "/workspaces/codeo-$n"; fi ;;
+                paused | restarting) ;;
+                *) state=stopped ;;
+            esac
+            up=${status#Up }
+            up=${up#Exited (*) }
+            up=${up#Restarting (*) }
+            up=${up% ago}
+            kept+=("$name")
+            i=1
+            if [[ "$kind" != container ]]; then i=2; fi
+            # sort key, then the cells before WORKSPACE, then those after it
+            pre+=("$i"$'\t'"$n"$'\t'"#$n"$'\t'"$kind"$'\t'"$name"$'\t'"$state"$'\t'"${up:--}"$'\t'"$list_tree"$'\t'"$list_branch")
         done <<<"$listing"
-        if print_sorted "${rows%$'\n'}"; then shown=1; fi
+        if ((${#kept[@]})); then
+            if ! info=$(docker inspect --format $'{{.Config.Image}}\t{{range .Mounts}}{{if eq .Destination "/workspaces"}}{{if eq .Type "bind"}}bind {{.Source}}{{else}}{{.Name}}{{end}}{{end}}{{end}}' "${kept[@]}" 2>&1); then
+                warn_listing "docker containers" "$info"
+                failed=1
+            else
+                while IFS= read -r l; do lines+=("$l"); done <<<"$info"
+                for ((i = 0; i < ${#kept[@]}; i++)); do
+                    ws=""
+                    if [[ "${lines[i]:-}" == *$'\t'* ]]; then ws=${lines[i]#*$'\t'}; fi
+                    l=${pre[i]}
+                    # insert the workspace after the fifth cell (sort key, number, issue, kind, name)
+                    rows+="$(cut -f1-5 <<<"$l")"$'\t'"${ws:--}"$'\t'"$(cut -f6- <<<"$l")"$'\n'
+                done
+            fi
+        fi
     fi
-    rows=""
     dir=$(home_dir)
     if ! sbx=$(sbx_prog); then
         :
@@ -2156,18 +2246,25 @@ cmd_list() {
                 running*) state=running ;;
                 *) state=stopped ;;
             esac
-            branch=""
+            list_branch="-"
+            list_tree="-"
+            ws=-
             if [[ -d "$dir/$name" ]]; then
-                branch=$(git -C "$dir/$name" branch --show-current 2>/dev/null) || branch=""
+                ws=$dir/$name
+                list_probe "" "$dir/$name"
             fi
-            rows+="$n"$'\t'"#$n  sandbox  $state  ${branch:--}"$'\n'
+            rows+="3"$'\t'"$n"$'\t'"#$n"$'\tsandbox\t'"$name"$'\t'"$ws"$'\t'"$state"$'\t-\t'"$list_tree"$'\t'"$list_branch"$'\n'
         done <<<"$listing"
-        if print_sorted "${rows%$'\n'}"; then shown=1; fi
+    fi
+    if [[ -n "$rows" ]]; then
+        sort -t $'\t' -k1,1n -k2,2n <<<"${rows%$'\n'}" | cut -f3- |
+            list_table ISSUE KIND NAME WORKSPACE STATE UP/AGE TREE BRANCH
+    elif ((!failed)); then
+        echo "no issue containers or sandboxes"
     fi
     if ((failed)); then
         return 1
     fi
-    ((shown)) || echo "no issue containers or sandboxes"
 }
 
 # cmd_default [container|sandbox]: show the saved default kind, or save one.
