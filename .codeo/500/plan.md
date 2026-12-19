@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Approved by the engineer. The plan is written, unstaged, at `docs/plans/2026-12-19-codeo-go-recovered-denial-500.md`; nothing is open. Next: review and commit it, then `/codeo:implement`.
+Round 2, after a send-back from `/codeo:qc` round 1 (F1: `.devcontainer/README.md:373` was left saying a run needs "no permission denial"). Q5 and Q6 were asked with the question tool and are answered. The round-2 draft is at `.codeo/500/plan-draft.md` (uncommitted, by rule) and waits for the engineer's approval; nothing is open.
 
 ## Questions
 
@@ -43,6 +43,22 @@ Proceed and coordinate. (Given with the question tool, 2026-12-19.)
 
 **Answer:**
 Proceed and coordinate. (Given with the question tool, 2026-12-19.)
+
+### Q5 — Overlap with #499 on .devcontainer/README.md
+
+**Why it matters:** the round-2 plan must edit one sentence of `.devcontainer/README.md` (line 373, the "`codeo go` has eight steps" paragraph). #499 (branch `feat/499-enhance-codeo-list-codeo-ls`, assignee kbajpai, step `plan`, waiting for `/codeo:implement`) lists `.devcontainer/README.md` and `glob:.devcontainer/README.md` in its footprint, for its `codeo list` section. The answer decides whether the README task runs now, waits for #499, or is dropped with QC's blocking finding left standing.
+**Options:** proceed and coordinate · sequence after #499 · re-scope.
+
+**Answer:**
+Proceed and coordinate. (Given with the question tool, 2026-12-19.)
+
+### Q6 — Which of QC round 1's non-blocking findings does round 2 fix?
+
+**Why it matters:** F2 (the phrase "the container started" in `docs/troubleshooting.md:170`) is a one-clause documentation change; F4 (an empty-string `tool_name` prints no note) is a code change with a test, a second template revision and another full suite run. The answer sets the round's tasks and whether it touches code.
+**Options:** README and the troubleshooting wording · also the empty `tool_name` case · README only.
+
+**Answer:**
+README and the troubleshooting wording. (Given with the question tool, 2026-12-19.)
 
 ## Notes
 
@@ -82,3 +98,4 @@ sequenced:  beside #342 — docs/troubleshooting.md (Q3); beside #495 — docs/t
 
 - 2026-12-19 — Q1-Q4 raised and answered; draft presented for approval · cost: codeo 1.4.0 · 5m · fable-5-2 111k in + 1.4M cached / 19k out · time: model 3m18s · tools 0m07s · network 0m02s · engineer 1m40s · idle 0m00s · wall 5m07s · on linux-x86_64
 - 2026-12-19 — planned: docs/plans/2026-12-19-codeo-go-recovered-denial-500.md · cost: codeo 1.4.0 · 8m · fable-5-2 122k in + 1.7M cached / 22k out · sonnet-5-5 120k in + 297k cached / 2k out · time: model 3m45s · tools 0m15s · network 0m04s · engineer 4m13s · idle 0m00s · wall 8m17s · on linux-x86_64
+- 2026-12-19 — round 2: Q5-Q6 raised and answered; draft presented for approval · cost: codeo 1.4.0 · 2m · fable-5-2 276k in + 900k cached / 7k out · time: model 1m07s · tools 0m11s · network 0m01s · engineer 0m19s · idle 0m00s · wall 1m38s · on linux-x86_64
