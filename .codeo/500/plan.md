@@ -66,6 +66,14 @@ README and the troubleshooting wording. (Given with the question tool, 2026-12-1
 - `engineering:system-design` and `engineering:architecture` were not used: no new component, boundary or technology choice.
 - #362 is in flight too (`plan`); nothing overlaps with it.
 
+### Footprint
+
+```
+files:      templates/containers/.devcontainer/codeo, .devcontainer/codeo, templates/containers.manifest, tests/codeo-command-go-done-serve.test.sh, docs/troubleshooting.md, changelog.d/500.md, .devcontainer/README.md, docs/plans/2026-12-19-codeo-go-recovered-denial-500.md, docs/plans/2026-12-19-codeo-go-recovered-denial-500-round-2.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #342 — docs/troubleshooting.md (Q3); beside #495 — docs/troubleshooting.md (Q4); beside #499 — templates/containers/.devcontainer/codeo, .devcontainer/codeo, templates/containers.manifest (qc Q1); beside #499 — .devcontainer/README.md (Q5)
+```
 
 ## Outcome
 
@@ -85,14 +93,6 @@ README and the troubleshooting wording. (Given with the question tool, 2026-12-1
 
 **Tasks:** 1 code and tests, 2 documentation, 3 the whole gate.
 
-### Footprint
-
-```
-files:      templates/containers/.devcontainer/codeo, .devcontainer/codeo, templates/containers.manifest, tests/codeo-command-go-done-serve.test.sh, docs/troubleshooting.md, changelog.d/500.md, docs/plans/2026-12-19-codeo-go-recovered-denial-500.md
-wiki:       none
-exclusive:  none
-sequenced:  beside #342 — docs/troubleshooting.md (Q3); beside #495 — docs/troubleshooting.md (Q4)
-```
 
 ## Log
 
