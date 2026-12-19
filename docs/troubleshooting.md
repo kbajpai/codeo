@@ -9,7 +9,7 @@ The entries are in three groups. *During a workflow* covers what stops a step wh
 ## During a workflow
 
 <details>
-<summary>During a workflow (47 entries)</summary>
+<summary>During a workflow (48 entries)</summary>
 
 **A role-guard refusal.** The skill guard is the project's own: it is this project's role check, run at the start of each skill. A plain `/codeo:setup` project has none, and `/codeo:setup --containers` installs `.devcontainer/scripts/role.sh` and the role-guard overlays, so such a project can be refused. If you meet a refusal, you are in a project that has added the guard; [docs/home-checkout.md](home-checkout.md) and [.devcontainer/README.md](../.devcontainer/README.md#roles-and-the-guard) describe it. To add a guard to your own project, see [Adopting the guard in your project](home-checkout.md#adopting-the-guard-in-your-project).
 
@@ -257,7 +257,7 @@ To skip the sync for one command, set `CODEO_HOME_SYNC=off` in front of it.
 
 - **Symptom.** A review step shows the warning `codeo: agy not run: not signed in — <detail>` and asks what to do (`review.sh` exits 11).
 - **Cause.** agy is installed but has no sign-in; a signed-out agy waits for one rather than failing, so the helper stops it and names the cause.
-- **Fix.** Run `agy` once in a terminal (the container's shell in a container, the host otherwise), sign in there, and answer *retry*; a command typed in the session cannot finish the sign-in, because agy asks for an authorization code. The credentials are in `~/.gemini/antigravity-cli/antigravity-oauth-token`. In the dev container, `~/.gemini` is not on a volume, so a rebuild signs agy out; sign in again by running `agy` in a terminal. Elsewhere it survives where the home directory does. Or go on without agy. A review that asked for agy alone never passes without an independent review; with `agy & claude`, or at `plan`, `issue` and `triage`, you can go on without agy. See [the second reviewer](review-engine.md#when-agy-does-not-run).
+- **Fix.** Run `agy` once in a terminal (the container's shell in a container, the host otherwise), sign in there, and answer *retry*; a command typed in the session cannot finish the sign-in, because agy asks for an authorization code. The credentials are in files named `antigravity-oauth-token*` in `~/.gemini/antigravity-cli/`. In the dev container, `~/.gemini` is not on a volume, so a rebuild signs agy out; sign in again by running `agy` in a terminal. Elsewhere it survives where the home directory does. Or go on without agy. A review that asked for agy alone never passes without an independent review; with `agy & claude`, or at `plan`, `issue` and `triage`, you can go on without agy. See [the second reviewer](review-engine.md#when-agy-does-not-run).
 
 **agy did not run: timed out.**
 
@@ -282,6 +282,12 @@ To skip the sync for one command, set `CODEO_HOME_SYNC=off` in front of it.
 - **Symptom.** A review step shows the warning `codeo: agy not run: refused input — <file>: <why>` (`review.sh` exits 15).
 - **Cause.** A file handed to the helper is under a `.codeo` directory, is named like a dossier, or holds a dossier header line; or, with `repoContext` on, a dossier header line could not be removed from the repository copy; or, for `tests`, an input file is inside a git work tree (this repository, another one, a linked worktree or a submodule), or git could not say whether it is. Nothing was sent.
 - **Fix.** A retry cannot help: the refused input is the engineer's to fix, by leaving that text out of the input, or, for `tests`, by handing the helper a copy of the file outside every git work tree. Only an unchanged context line of a `qc` diff (` # Issue #12 — init`) that looks like a dossier header is refused, for the same reason; added or removed lines are not. The choices are to go on without agy, or to review with Claude (`qc` with `agy` alone: switch to Claude or stop). See [the second reviewer](review-engine.md#when-agy-does-not-run).
+
+**`codeo: agy boundary not set up: <check> — <detail>; running copy-only`.**
+
+- **Symptom.** A review run with `--boundary a|b` (which no skill passes; it is for an engineer running `review.sh` by hand) prints this line on stderr and goes on as without the option: agy runs copy-only, as the same user.
+- **Cause.** One check of the boundary failed and nothing was left behind ([the boundary](review-engine.md#the-boundary)). The check names the cause.
+- **Fix.** By check: `platform`: the boundary is Linux only, so macOS and hosted web sessions are unsupported. `sudo`: give the user passwordless `sudo` (`sudo -n true` must succeed). `tools`: install the missing command the detail names (`useradd`, `userdel` and `runuser` come from the shadow and util-linux packages), or put agy on the `PATH`. `sign-in token`: run `agy` once in a terminal and sign in, so a non-empty `antigravity-oauth-token*` file exists in `~/.gemini/antigravity-cli/`. `profile b already active`: another profile `b` run holds the same checkout; wait for it, since concurrent runs on one checkout are not supported. `user created`: `useradd` or the copies failed, and the detail says why (the user exists, no space under `/home`, a bad state directory). `checkout write refused`, `home write refused`: the second user could write where it must not; fix the mode of the path the detail names. `checkout not writable by others`: a file in the checkout is world-writable (the detail names it); `chmod o-w` it. `sudo as the second user refused`: a sudoers rule lets every user become root; narrow it. `checkout read`: the checkout's mode does not match the profile. After a `kill -9` of the run, `scripts/agy-boundary.sh reap` removes the user, its home and the state file it left.
 
 **`codeo: spec tests refused — <path>: <why>`.**
 

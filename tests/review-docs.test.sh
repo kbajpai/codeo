@@ -9,6 +9,7 @@
 #   pr               the pr review point is documented in review-engine.md (section, Contents row, commands, inputs, consent) and in the repoContext row of configuration.md
 #   paths            review-engine.md says the prompt names the input paths and repo-files.txt lists the copy; troubleshooting.md names the denied shell command
 #   diagnostics      review-engine.md and troubleshooting.md document the exit-14 line, its log and the auto-denied tool
+#   boundary         review-engine.md documents the opt-in boundary (section, Contents row, fallback, network, untested items) and no longer says none is built
 #
 #   bash tests/review-docs.test.sh
 #
@@ -268,7 +269,25 @@ diagnostics() {
     done
 }
 
-for c in headings links troubleshooting limits manifest entries handoff privacy plan_mode boundary_findings limits_match_boundary_findings roles pr paths diagnostics; do "$c"; done
+boundary() {
+    local section limits s
+    grep -qxF '## The boundary' "$page" || fail boundary "$page has no heading '## The boundary'"
+    grep -qF '| [The boundary](#the-boundary) |' "$page" || fail boundary "the Contents table has no row for The boundary"
+    section=$(awk '/^## The boundary/{f=1;next}/^## /{f=0}f' "$page")
+    for s in 'agy boundary not set up' 'running copy-only' '--boundary' 'scripts/agy-boundary.sh' 'agy-boundary.sh reap' 'SIGKILL' 'profile b already active' 'world-readable'; do
+        grep -qF -- "$s" <<< "$section" || fail boundary "the The boundary section does not hold '$s'"
+    done
+    grep -qF 'The network is not restricted' <<< "$section" || fail boundary "the The boundary section does not say the network is not restricted"
+    limits=$(awk '/^## Limits/{f=1;next}/^## /{f=0}f' "$page")
+    for s in 'hosted web sessions' 'macOS' '--network none'; do
+        grep -qF -- "$s" <<< "$limits" || fail boundary "the Limits section does not name '$s' as untested"
+    done
+    if grep -qE 'none is built|no boundary is built|No read-only boundary around agy is built|until one is built' "$page"; then
+        fail boundary "$page still says no boundary is built"
+    fi
+}
+
+for c in headings links troubleshooting limits manifest entries handoff privacy plan_mode boundary_findings limits_match_boundary_findings roles pr paths diagnostics boundary; do "$c"; done
 
 [[ $failed -eq 0 ]] || exit 1
 echo "all cases passed"
