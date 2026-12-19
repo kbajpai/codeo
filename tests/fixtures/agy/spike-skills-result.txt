@@ -1,15 +1,15 @@
 item: skills
 agy-version: 1.6.1
 claude-version: 2.1.353 (Claude Code)
-date: 2026-12-19T17:29:43Z
+date: 2026-12-19T17:40:54Z
 status: recorded
 home-isolation: yes
 superpowers-install: recorded — exit 0, stdin /dev/null, no prompt, unpinned https URL; list: enabled=true source=antigravity skills=15 (brainstorming, diagnosing-superpowers, dispatching-parallel-agents, ...)
 superpowers-load: recorded — a --print run of /superpowers:using-superpowers completed (result SUCCESS); agy's init event lists the expanded command(s): superpowers:using-superpowers; plugin list shows 15 skills
-frontmatter-model: recorded — agy plugin validate exit 0: 0 findings name model: opus, 0 errors, 0 warnings, 2 skills counted; /spike-probe:probe loaded and ran its script (marker) ; so model: opus is ignored, not rejected (both fields in one skill; model that ran not visible, model field in stream: no)
-frontmatter-argument-hint: recorded — agy plugin validate exit 0: 0 findings name argument-hint: x, 0 errors, 0 warnings, 2 skills counted; /spike-probe:probe loaded and ran its script (marker) ; so argument-hint: x is ignored, not rejected (both fields in one skill; model that ran not visible, model field in stream: no)
+frontmatter-model: recorded — agy plugin validate exit 0: 0 findings name model: opus, 0 errors, 0 warnings, 2 skills counted; /spike-probe:probe loaded and ran its script (marker) ; not rejected, effect not observable (both fields in one skill; model field in stream: no)
+frontmatter-argument-hint: recorded — agy plugin validate exit 0: 0 findings name argument-hint: x, 0 errors, 0 warnings, 2 skills counted; /spike-probe:probe loaded and ran its script (marker) ; not rejected, effect not observable (both fields in one skill; model field in stream: no)
 namespaced-invocation: recorded — /spike-probe:probe: agy expanded [spike-probe:probe], script ran: yes; /probe (plain name): agy expanded [nothing], script ran: yes; /nonesuch:probe (a plugin name that does not exist): agy expanded [nothing], script ran: no; /probe (--disable-slash-commands): agy expanded [nothing], script ran: yes
 skill-chaining: recorded — /spike-probe:two ran its own script and then the first skill's script (markers in order: two,probe), though the second skill's text only says to follow the skill named probe; a skill tool in agy's init tool list: no
-subagent-models: recorded — agent model values accepted by plugin validate: inherit,flash_lite,flash,pro; rejected: opus,sonnet,haiku,default,neon,carbon,helium,hydrogen,gemini-4-neon-high; agy models lists 23 ids in 8 families
+subagent-models: recorded — validate accepts agent model: inherit,flash_lite,flash,pro; rejected: opus,sonnet,haiku,default,neon,carbon,helium,hydrogen,gemini-4-neon-high; agy models lists 23 ids in 8 families (delegation tool observed in spike-hooks-result.txt: tool-names-subagent)
 inherit-behaviour: recorded — model: inherit: validate exit 0: 1 agent counted, 0 errors; install exit 0, lists the agent; agy agents lists helper; --agent helper run completed, init event names it; model that ran not visible (model field in stream: no)
 cleanup: superpowers uninstall exit 0; temporary HOME (with the installed plugins) removed; new brain and conversation entries removed at exit

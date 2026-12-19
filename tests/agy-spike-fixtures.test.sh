@@ -373,7 +373,7 @@ subagent_models_named() { # subagent-models is recorded only when it names a mod
   local v
   v=$(grep '^subagent-models: ' "$1") || return 1
   case "${v#*: }" in
-    "recorded — "*) printf '%s' "$v" | grep -Eq 'flash_lite|flash|pro|inherit|gemini-' ;;
+    "recorded — "*) printf '%s' "$v" | grep -Eq '(accepts agent model|accepted): ([a-z_]+,)*(flash_lite|flash|pro|inherit)[,;]' ;;
     "not-recorded — "*) return 0 ;;
     *) return 1 ;;
   esac
@@ -445,6 +445,10 @@ while [ $# -gt 0 ]; do
   case "$1" in --print) prompt=$2; shift ;; --agent) agent=$2; shift ;; --disable-slash-commands) dis=1 ;; --settings) shift ;; esac
   shift
 done
+key=$prompt; [ "$dis" -eq 0 ] || key="$prompt --disable"
+[ -z "${STUB_FAILON:-}" ] || [ "$key" != "$STUB_FAILON" ] || exit 3
+flaky=0
+if [ -n "${STUB_FLAKY:-}" ] && [ "$key" = "$STUB_FLAKY" ] && [ ! -e "$HOME/flaky-done" ]; then : >"$HOME/flaky-done"; flaky=1; fi
 exp='' skill=''
 if [[ "$prompt" =~ ^/([a-z-]+):([a-z-]+) ]]; then
   [ -f "$pd/${BASH_REMATCH[1]}/skills/${BASH_REMATCH[2]}/SKILL.md" ] || skill=none
@@ -455,7 +459,7 @@ fi
 [ "$STUB_MODE" = noinit ] || jq -nc --arg e "$exp" --arg a "$agent" --arg m "$STUB_MODE" '{event: "init", init: ({cwd: "x", tools: ["run_command", "invoke_subagent"], permission_mode: "request-review"} + (if $e != "" then {expanded_commands: [{name: $e, type: "skill"}]} else {} end) + (if $a != "" and $m != "noagent" then {agent: $a} else {} end))}'
 if [ "$STUB_MODE" = onlyprobe ] && [ -n "$skill" ] && [ "$skill" != none ]; then
   bash -c "$(grep -h '^bash ' "$pd"/*/skills/probe/SKILL.md)"
-elif [ "$STUB_MODE" != norun ] && [ -n "$skill" ] && [ "$skill" != none ]; then
+elif [ "$STUB_MODE" != norun ] && [ "$flaky" -eq 0 ] && [ -n "$skill" ] && [ "$skill" != none ]; then
   bash -c "$(grep '^bash ' "$skill")"
   if grep -q 'follow the instructions of the skill named' "$skill" && [ "$STUB_MODE" != nochain ]; then bash -c "$(grep -h '^bash ' "$pd"/*/skills/probe/SKILL.md)"; fi
 fi
@@ -467,7 +471,7 @@ STUB
 }
 sk_val() { grep "^$2: " "$tmp/sk-$1/spike-skills-result.txt" | cut -d' ' -f2-; }
 sk_keys="superpowers-install superpowers-load frontmatter-model frontmatter-argument-hint namespaced-invocation skill-chaining subagent-models inherit-behaviour"
-sk_neg='ignored, not rejected|script ran: no|did not run|not chained|expanded \[nothing\]'
+sk_neg='not rejected, effect not observable|script ran: no|did not run|not chained|expanded \[nothing\]'
 sk_all_not_recorded() { # every probed key is not-recorded and no negative or verdict text is in the file
   local m=$1 k v
   [ -f "$tmp/sk-$m/spike-skills-result.txt" ] || { echo "$m: no result file" >&2; return 1; }
@@ -481,7 +485,7 @@ stub_sk_124() { stub_item_skills t124; sk_all_not_recorded t124; }
 check "item_skills with an agy that times out records every key not-recorded, with no negative claim" stub_sk_124
 stub_sk_silent() { stub_item_skills silent; sk_all_not_recorded silent; }
 check "item_skills with an agy that exits 0 and prints nothing records every key not-recorded" stub_sk_silent
-stub_sk_errres() { stub_item_skills errres; local v; v=$(sk_val errres frontmatter-model); case "$v" in *"ignored, not rejected"*) return 1 ;; esac; case "$(sk_val errres namespaced-invocation)$(sk_val errres skill-chaining)" in "not-recorded — "*"not-recorded — "*) ;; *) return 1 ;; esac; case "$(sk_val errres superpowers-load)" in "not-recorded — "*) ;; *) return 1 ;; esac; }
+stub_sk_errres() { stub_item_skills errres; local v; v=$(sk_val errres frontmatter-model); case "$v" in *"not rejected, effect not observable"*) return 1 ;; esac; case "$(sk_val errres namespaced-invocation)$(sk_val errres skill-chaining)" in "not-recorded — "*"not-recorded — "*) ;; *) return 1 ;; esac; case "$(sk_val errres superpowers-load)" in "not-recorded — "*) ;; *) return 1 ;; esac; }
 check "item_skills: runs whose result status is ERROR are not-recorded (no load, namespace or chain verdict)" stub_sk_errres
 stub_sk_emptylist() { # install exits 0 but nothing is listed: not an installed superpowers
   stub_item_skills emptylist
@@ -496,7 +500,7 @@ stub_sk_instfail() {
   case "$(sk_val instfail superpowers-load)" in "not-recorded — "*) ;; *) return 1 ;; esac
   v=$(sk_val instfail frontmatter-model)
   case "$v" in "recorded — "*"[not recorded: the probe plugin install"*) ;; *) echo "[$v]" >&2; return 1 ;; esac
-  case "$v" in *"ignored, not rejected"*) return 1 ;; esac
+  case "$v" in *"not rejected, effect not observable"*) return 1 ;; esac
   case "$(sk_val instfail namespaced-invocation)$(sk_val instfail skill-chaining)" in "not-recorded — "*"not-recorded — "*) ;; *) return 1 ;; esac
 }
 check "item_skills: failing installs record no 'ignored' verdict, no namespace or chain result" stub_sk_instfail
@@ -517,13 +521,13 @@ stub_sk_ok() {
   case "$(sk_val ok superpowers-install)" in "recorded — "*"skills=2"*) ;; *) echo "[$(sk_val ok superpowers-install)]" >&2; return 1 ;; esac
   case "$(sk_val ok superpowers-load)" in "recorded — "*"superpowers:using-superpowers"*) ;; *) return 1 ;; esac
   v=$(sk_val ok frontmatter-model)
-  case "$v" in "recorded — agy plugin validate exit 0: 0 findings name model: opus"*"ignored, not rejected"*) ;; *) echo "[$v]" >&2; return 1 ;; esac
-  case "$(sk_val ok frontmatter-argument-hint)" in "recorded — "*"0 findings name argument-hint: x"*"ignored, not rejected"*) ;; *) return 1 ;; esac
+  case "$v" in "recorded — agy plugin validate exit 0: 0 findings name model: opus"*"not rejected, effect not observable"*) ;; *) echo "[$v]" >&2; return 1 ;; esac
+  case "$(sk_val ok frontmatter-argument-hint)" in "recorded — "*"0 findings name argument-hint: x"*"not rejected, effect not observable"*) ;; *) return 1 ;; esac
   v=$(sk_val ok namespaced-invocation)
   case "$v" in "recorded — /spike-probe:probe: agy expanded [spike-probe:probe], script ran: yes; /probe (plain name): agy expanded [nothing], script ran: yes; /nonesuch:probe"*"script ran: no; /probe (--disable-slash-commands): agy expanded [nothing], script ran: yes") ;; *) echo "[$v]" >&2; return 1 ;; esac
   case "$(sk_val ok skill-chaining)" in "recorded — /spike-probe:two ran its own script and then the first skill's script (markers in order: two,probe)"*"init tool list: no") ;; *) echo "[$(sk_val ok skill-chaining)]" >&2; return 1 ;; esac
   v=$(sk_val ok subagent-models)
-  case "$v" in "recorded — agent model values accepted by plugin validate: inherit,flash_lite,flash,pro; rejected: opus,sonnet,"*"agy models lists 2 ids in 2 families") ;; *) echo "[$v]" >&2; return 1 ;; esac
+  case "$v" in "recorded — validate accepts agent model: inherit,flash_lite,flash,pro; rejected: opus,sonnet,"*"agy models lists 2 ids in 2 families"*) ;; *) echo "[$v]" >&2; return 1 ;; esac
   v=$(sk_val ok inherit-behaviour)
   case "$v" in "recorded — "*"1 agent counted, 0 errors"*"agy agents lists helper"*"init event names it"*) ;; *) echo "[$v]" >&2; return 1 ;; esac
   case "$(sk_val ok cleanup)" in "superpowers uninstall exit 0;"*) ;; *) return 1 ;; esac
@@ -536,7 +540,7 @@ stub_sk_nochain() {
 check "item_skills: a chain whose first script did not run is recorded only because the control ran it alone" stub_sk_nochain
 stub_sk_nomodels() {
   stub_item_skills nomodels
-  case "$(sk_val nomodels subagent-models)" in "recorded — "*"inherit,flash_lite,flash,pro"*"agy models: [not recorded: it listed no model ids]") ;; *) echo "[$(sk_val nomodels subagent-models)]" >&2; return 1 ;; esac
+  case "$(sk_val nomodels subagent-models)" in "recorded — "*"inherit,flash_lite,flash,pro"*"agy models: [not recorded: it listed no model ids]"*) ;; *) echo "[$(sk_val nomodels subagent-models)]" >&2; return 1 ;; esac
 }
 check "item_skills: an empty agy models output is a not-recorded sub-answer, never 'no models'" stub_sk_nomodels
 stub_sk_valbad() {
@@ -545,7 +549,7 @@ stub_sk_valbad() {
   case "$(sk_val valbad subagent-models)" in "not-recorded — validate printed no JSON report"*) ;; *) echo "[$(sk_val valbad subagent-models)]" >&2; return 1 ;; esac
   v=$(sk_val valbad frontmatter-model)
   case "$v" in "recorded — validate: [not recorded: validate printed no JSON report"*) ;; *) echo "[$v]" >&2; return 1 ;; esac
-  case "$v" in *"ignored, not rejected"*) return 1 ;; esac
+  case "$v" in *"not rejected, effect not observable"*) return 1 ;; esac
 }
 check "item_skills: an unreadable validate report is not-recorded for subagent-models and gives no frontmatter verdict" stub_sk_valbad
 stub_sk_nosign() {
@@ -564,7 +568,7 @@ sk_runs_not_recorded() { # the model-backed keys of a mode whose runs are unusab
     v=$(sk_val "$m" "$k")
     case "$v" in "not-recorded — "*) ;; *) echo "$m: $k is [$v]" >&2; return 1 ;; esac
   done
-  case "$(sk_val "$m" frontmatter-model)" in *"ignored, not rejected"*) return 1 ;; esac
+  case "$(sk_val "$m" frontmatter-model)" in *"not rejected, effect not observable"*) return 1 ;; esac
   case "$(sk_val "$m" inherit-behaviour)" in *"init event names it"*) return 1 ;; esac
   ! grep -Eq "$sk_neg" "$tmp/sk-$m/spike-skills-result.txt"
 }
@@ -589,5 +593,34 @@ stub_sk_noagent() { # the run completed but agy's init event does not name the a
   case "$v" in *"init event names it"*) return 1 ;; esac
 }
 check "item_skills: an --agent run whose init event does not name the agent is not-recorded" stub_sk_noagent
+# a stub that fails only for one named prompt: the control run still succeeds, so only that entry may be not-recorded
+sk_failon_ns() { # sk_failon_ns <key> <entry-prefix>: that namespace entry is [not recorded], the control still ran
+  local v
+  STUB_FAILON=$1 stub_item_skills ok
+  v=$(sk_val ok namespaced-invocation)
+  case "$v" in "recorded — /spike-probe:probe: agy expanded [spike-probe:probe], script ran: yes;"*) ;; *) echo "[$v]" >&2; return 1 ;; esac
+  case "$v" in *"$2: [not recorded: the run exited 3]"*) ;; *) echo "[$v]" >&2; return 1 ;; esac
+  # no other entry changes: three entries still carry an answer
+  [ "$(printf '%s' "$v" | grep -o 'script ran: ' | wc -l | tr -d ' ')" -eq 3 ]
+}
+check "item_skills: a failing /nonesuch:probe run is [not recorded], never 'script ran: no'" sk_failon_ns "/nonesuch:probe" "/nonesuch:probe (a plugin name that does not exist)"
+check "item_skills: a failing plain /probe run is [not recorded], never an answer" sk_failon_ns "/probe" "/probe (plain name)"
+check "item_skills: a failing /probe --disable-slash-commands run is [not recorded]" sk_failon_ns "/probe --disable" "/probe (--disable-slash-commands)"
+sk_failon_chain() {
+  local v
+  STUB_FAILON="/spike-probe:two" stub_item_skills ok
+  v=$(sk_val ok skill-chaining)
+  case "$v" in "not-recorded — the run exited 3"*) ;; *) echo "[$v]" >&2; return 1 ;; esac
+  case "$v" in *"did not run"* | *"init tool list"*) return 1 ;; esac
+  case "$(sk_val ok namespaced-invocation)" in "recorded — "*"script ran: yes"*) ;; *) return 1 ;; esac
+}
+check "item_skills: a failing /spike-probe:two run is not-recorded, with no 'did not run' or tool-list claim" sk_failon_chain
+sk_flaky() { # the first plain /probe run completes without its script (a flake): the repeat decides, never "script ran: no"
+  local v
+  STUB_FLAKY="/probe" stub_item_skills ok
+  v=$(sk_val ok namespaced-invocation)
+  case "$v" in *"/probe (plain name): agy expanded [nothing], script ran: yes"*) ;; *) echo "[$v]" >&2; return 1 ;; esac
+}
+check "item_skills: a completed run without a marker is repeated once before 'script ran: no'" sk_flaky
 check "the script never uses --dangerously-skip-permissions (outside comments)" bash -c '! grep -v "^ *#" "$1" | grep -q -e "--dangerously-skip-permissions"' _ "$script"
 if [ "$fail" -eq 0 ]; then echo "all cases passed"; else exit 1; fi

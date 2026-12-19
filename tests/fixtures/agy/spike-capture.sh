@@ -892,7 +892,7 @@ SKILL
     else
       vtxt="validate: [not recorded: $v_why]"
     fi
-    if [ "$v_ok" -eq 1 ] && [ "$a_ok" -eq 1 ] && [ "$2" -eq 0 ] && [ "$v_err" -eq 0 ]; then verdict="; so $1 is ignored, not rejected (both fields in one skill; model that ran not visible, model field in stream: $a_mf)"; fi
+    if [ "$v_ok" -eq 1 ] && [ "$a_ok" -eq 1 ] && [ "$2" -eq 0 ] && [ "$v_err" -eq 0 ]; then verdict="; not rejected, effect not observable (both fields in one skill; model field in stream: $a_mf)"; fi
     FMT="$vtxt; $fm_run $verdict"
   }
   if [ "$v_ok" -ne 1 ] && [ "$a_ok" -ne 1 ]; then
@@ -915,6 +915,13 @@ SKILL
         *"--disable"*) sk_run "$settings" 0 "/probe" --disable-slash-commands ;;
         *) sk_run "$settings" 0 "${part%%|*}" ;;
       esac
+      # "script ran: no" must not rest on one run: a completed run without a marker is repeated once
+      if [ "$SK_OK" -eq 1 ] && [ -z "$SK_MARKS" ]; then
+        case "$part" in
+          *"--disable"*) sk_run "$settings" 0 "/probe" --disable-slash-commands ;;
+          *) sk_run "$settings" 0 "${part%%|*}" ;;
+        esac
+      fi
       if [ "$SK_OK" -eq 1 ]; then
         ns_parts="$ns_parts; ${part%%|*} (${part#*|}): agy expanded [${SK_EXP:-nothing}], script ran: $(if [ -n "$SK_MARKS" ]; then echo yes; else echo no; fi)"
       else
@@ -980,7 +987,7 @@ SKILL
     mdl_txt="agy models lists $(printf '%s\n' "$ids" | grep -c .) ids in $(printf '%s\n' "$fam" | tr ',' '\n' | grep -c .) families"
   fi
   if [ "$t_ok" -eq 1 ]; then
-    rec subagent-models "agent model values accepted by plugin validate: $accepted; rejected: ${rejected:-none}; $mdl_txt"
+    rec subagent-models "validate accepts agent model: $accepted; rejected: ${rejected:-none}; $mdl_txt (delegation tool observed in spike-hooks-result.txt: tool-names-subagent)"
   else
     norec subagent-models "$t_why; $mdl_txt"
   fi
