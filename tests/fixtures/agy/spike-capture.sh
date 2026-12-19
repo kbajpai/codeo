@@ -601,7 +601,7 @@ env_compact() { # env_compact <comma list>: the names, with the ANTIGRAVITY_ pre
   o=$(printf '%s\n' "$l" | tr ',' '\n' | { grep -v '^ANTIGRAVITY_' || true; } | grep . | paste -sd, - || true)
   if [ -n "$a" ]; then printf '%s' "${o:+$o,}ANTIGRAVITY_{$a}"; else printf '%s' "$o"; fi
 }
-env_run() { # env_run <hookfile> <skillfile> <command...>: up to two tries; sets ENV_RC; a file counts only with its end marker
+env_run() { # env_run <hookfile> <skillfile> <command...>: up to two tries (a second one when the hook or the skill's command left no marker); sets ENV_RC; a file counts only with its end marker
   local h=$1 s=$2 try
   shift 2
   for try in 1 2; do
@@ -609,7 +609,7 @@ env_run() { # env_run <hookfile> <skillfile> <command...>: up to two tries; sets
     ENV_RC=0
     run_to 150 "$work/env-run.txt" "$@" || ENV_RC=$?
     [ "$ENV_RC" -eq 0 ] || continue
-    if [ "$(tail -n1 "$h" 2>/dev/null)" = "done" ] || [ "$(tail -n1 "$s" 2>/dev/null)" = ran ]; then return 0; fi
+    if [ "$(tail -n1 "$h" 2>/dev/null)" = "done" ] && [ "$(tail -n1 "$s" 2>/dev/null)" = ran ]; then return 0; fi
   done
   return 0
 }
@@ -619,7 +619,7 @@ env_why() { # env_why <what>: why a listing is missing, from ENV_RC
 
 item_env() {
   local mode=plugin pdir hcmd p inh hook_ok=0 skill_ok=0 hwhy swhy hadd sadd hroot sroot label='' rootsame
-  local part_h part_s nm
+  local part_h part_s nm settings rline
   cd "$work"
   iso_home
   if [ "$ISO_SIGNIN" = yes ]; then emit home-isolation yes; else mode=workspace; emit home-isolation "no — agy usage under the temporary HOME did not exit 0"; fi
@@ -628,8 +628,18 @@ item_env() {
 
   # the hook: PreInvocation writes the names (never the values) of the matching variables, then whether PLUGIN_ROOT
   # is the install directory; the skill's command (run by the agent through run_command) writes its own names file
-  hcmd="env | cut -d= -f1 | grep -E '$ENV_RE' | sort >'$work/hook-env.tmp'; if [ \"\$PLUGIN_ROOT\" = '$pdir' ]; then echo same >'$work/hook-root.txt'; else echo different >'$work/hook-root.txt'; fi; mv '$work/hook-env.tmp' '$work/hook-env.txt'; echo done >>'$work/hook-env.txt'"
+  IFS= read -r -d '' hcmd <<'HOOKCMD' || true
+env | cut -d= -f1 | grep -E '@RE@' | sort >'@W@/hook-env.tmp'; for n in $(env | cut -d= -f1 | grep -E '@RR@'); do eval "v=\${$n}"; if [ "$v" = '@PD@' ]; then echo "$n same"; else echo "$n different"; fi; done >'@W@/hook-root.txt'; mv '@W@/hook-env.tmp' '@W@/hook-env.txt'; echo done >>'@W@/hook-env.txt'
+HOOKCMD
+  hcmd=${hcmd%$'\n'}
+  hcmd=${hcmd//@RE@/$ENV_RE}
+  hcmd=${hcmd//@RR@/$ENV_ROOT_RE}
+  hcmd=${hcmd//@W@/$work}
+  hcmd=${hcmd//@PD@/$pdir}
   printf '%s\n' "env | cut -d= -f1 | grep -E '$ENV_RE' | sort >'$work/skill-env.txt'; echo ran >>'$work/skill-env.txt'" >"$work/skill-cmd.sh"
+  # headless run_command is auto-denied unless allowed; the rule names the one fixed script (verified by experiment:
+  # another script is still denied), so the one-fixed-command property is enforced, not only prompt-held
+  settings=$(jq -cn --arg r "command(bash $work/skill-cmd.sh)" '{permissions: {allow: [$r]}}')
   if [ "$mode" = plugin ]; then
     p="$work/envplug"
     mk_probe_plugin "$p" dual
@@ -654,12 +664,12 @@ SKILL
       swhy=$hwhy
       ENV_RC=$PRC
     else
-      env_run "$work/hook-env.txt" "$work/skill-env.txt" in_iso agy --settings '{"permissions":{"allow":["command(bash)"]}}' --mode accept-edits --print "/probe"
+      env_run "$work/hook-env.txt" "$work/skill-env.txt" in_iso agy --settings "$settings" --mode accept-edits --print "/probe"
       hwhy=$(env_why "the PreInvocation hook wrote no listing")
       swhy=$(env_why "the agent ran no shell command from the skill (no names file)")
     fi
   else
-    env_run "$work/hook-env.txt" "$work/skill-env.txt" agy --settings '{"permissions":{"allow":["command(bash)"]}}' --mode accept-edits --print "/probe"
+    env_run "$work/hook-env.txt" "$work/skill-env.txt" agy --settings "$settings" --mode accept-edits --print "/probe"
     hwhy=$(env_why "the workspace hook wrote no listing")
     swhy=$(env_why "the agent ran no shell command from the workspace skill (no names file)")
     label="workspace-level form (the plugin-installed form is not-recorded — HOME isolation does not carry the sign-in): "
@@ -685,15 +695,24 @@ SKILL
 
   if [ "$mode" = workspace ]; then
     norec plugin-root-name "HOME isolation does not carry the sign-in, so no plugin was installed and a plugin's hook and skill were not run"
+  elif grep -qE "$ENV_ROOT_RE" "$work/env-inherited.txt"; then
+    # a plugin-root-like name in the capture's own environment passes through to both sides and cannot be told from agy's
+    norec plugin-root-name "an inherited name matches the plugin-root pattern ($(grep -E "$ENV_ROOT_RE" "$work/env-inherited.txt" | paste -sd, -))"
   elif [ "$hook_ok" -ne 1 ]; then
     norec plugin-root-name "no hook listing: $hwhy"
   else
     hroot=$(printf '%s\n' "$hadd" | tr ',' '\n' | { grep -E "$ENV_ROOT_RE" || true; } | paste -sd, -)
     sroot=''
     [ "$skill_ok" -ne 1 ] || sroot=$(printf '%s\n' "$sadd" | tr ',' '\n' | { grep -E "$ENV_ROOT_RE" || true; } | paste -sd, -)
-    rootsame=$(head -n1 "$work/hook-root.txt" 2>/dev/null || true)
     part_h="hooks: ${hroot:-no plugin-root variable}"
-    if [ -n "$hroot" ] && [ "$rootsame" = same ]; then part_h="$part_h (PLUGIN_ROOT equals the plugin's install directory)"; fi
+    for nm in $(printf '%s' "$hroot" | tr ',' ' '); do
+      rline=$(grep "^$nm " "$work/hook-root.txt" 2>/dev/null | head -n1 || true)
+      case "$rline" in
+        *" same") part_h="$part_h ($nm equals the plugin's install directory)" ;;
+        *" different") part_h="$part_h ($nm differs from the plugin's install directory)" ;;
+        *) part_h="$part_h ($nm: install-directory comparison not recorded)" ;;
+      esac
+    done
     part_s=''
     if [ "$skill_ok" -ne 1 ]; then
       part_s="skill's shell: [not recorded: $swhy]"

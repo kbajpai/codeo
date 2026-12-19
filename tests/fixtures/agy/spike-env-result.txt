@@ -1,7 +1,7 @@
 item: env
 agy-version: 1.6.1
 claude-version: 2.1.353 (Claude Code)
-date: 2026-12-19T16:53:21Z
+date: 2026-12-19T17:00:43Z
 status: recorded
 home-isolation: yes
 hook-env: recorded — names agy adds to a hook's environment: PLUGIN_DATA,PLUGIN_ROOT,ANTIGRAVITY_{CONVERSATION_ID}; 15 names inherited from the capture's own environment left out

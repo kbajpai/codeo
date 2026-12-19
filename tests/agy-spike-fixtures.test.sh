@@ -270,27 +270,31 @@ stub_item_env() { # stub_item_env <mode>: leaves the result in $tmp/env-<mode>/s
   mkdir -p "$st" "$o" "$tmp/envhome-$1/.gemini"
   cat >"$st/agy" <<'STUB'
 #!/usr/bin/env bash
-case "$1" in --version) echo 1.6.1; exit 0 ;; usage) exit 0 ;; esac
+case "$1" in --version) echo 1.6.1; exit 0 ;; esac
+if [ "$1" = usage ]; then [ "$STUB_MODE" != ws ] || [ "$HOME" = "$STUB_REALHOME" ] || exit 1; exit 0; fi
 if [ "$1" = plugin ]; then
+  [ "$STUB_MODE" != instfail ] || exit 1
   if [ "$2" = install ]; then mkdir -p "$HOME/.gemini/config/plugins/spike-probe"; cp -r "$3"/. "$HOME/.gemini/config/plugins/spike-probe/"; fi
   exit 0
 fi
 case "$STUB_MODE" in t124) exit 124 ;; silent) exit 0 ;; esac
 pd="$HOME/.gemini/config/plugins/spike-probe"
+[ "$STUB_MODE" != ws ] || pd="$PWD/.agents"
 hc=$(jq -r '.["probe-hook"].PreInvocation[0].command' "$pd/hooks.json")
 case "$STUB_MODE" in
-  hookonly | both | rootboth) PLUGIN_ROOT="$pd" PLUGIN_DATA=x ANTIGRAVITY_CONVERSATION_ID=c bash -c "$hc" ;;
+  hookonly | both | rootboth | failrun | rc124 | ws | inhroot) PLUGIN_ROOT="$pd" PLUGIN_DATA=x ANTIGRAVITY_CONVERSATION_ID=c bash -c "$hc" ;;
   bothnoroot) ANTIGRAVITY_CONVERSATION_ID=c bash -c "$hc" ;;
 esac
 sc=$(grep '^bash ' "$pd/skills/probe/SKILL.md")
 case "$STUB_MODE" in
-  both | bothnoroot) ANTIGRAVITY_AGENT=a bash -c "$sc" ;;
+  both | bothnoroot | failrun | rc124 | ws | inhroot) ANTIGRAVITY_AGENT=a bash -c "$sc" ;;
   rootboth) PLUGIN_ROOT="$pd" ANTIGRAVITY_AGENT=a bash -c "$sc" ;;
 esac
+case "$STUB_MODE" in failrun) exit 3 ;; rc124) exit 124 ;; esac
 echo done
 STUB
   chmod +x "$st/agy"
-  STUB_MODE=$m HOME="$tmp/envhome-$m" PATH="$st:$PATH" bash -c '. "$1"; dir=$2; TMO=timeout; mk_work; item_env' _ "$script" "$o" >/dev/null 2>&1
+  STUB_MODE=$m STUB_REALHOME="$tmp/envhome-$m" HOME="$tmp/envhome-$m" PATH="$st:$PATH" bash -c '. "$1"; dir=$2; TMO=timeout; mk_work; item_env' _ "$script" "$o" >/dev/null 2>&1
 }
 env_val() { grep "^$2: " "$tmp/env-$1/spike-env-result.txt" | cut -d' ' -f2-; }
 env_all_not_recorded() {
@@ -323,7 +327,7 @@ stub_env_both() { # PLUGIN_ROOT in the hook only: recorded, skill side says abse
   stub_item_env both
   case "$(env_val both skill-shell-env)" in "recorded — "*) ;; *) return 1 ;; esac
   v=$(env_val both plugin-root-name)
-  case "$v" in "recorded — "*PLUGIN_ROOT*absent*) ;; *) echo "[$v]" >&2; return 1 ;; esac
+  case "$v" in "recorded — "*PLUGIN_ROOT*"equals the plugin's install directory"*absent*) ;; *) echo "[$v]" >&2; return 1 ;; esac
   case "$(env_val both hook-env)$(env_val both skill-shell-env)" in *=*) return 1 ;; esac
 }
 check "item_env names PLUGIN_ROOT as hook-only when the skill's shell lacks it" stub_env_both
@@ -337,4 +341,27 @@ stub_env_none() {
   case "$(env_val bothnoroot plugin-root-name)" in "recorded — no plugin-root variable in either"*) ;; *) return 1 ;; esac
 }
 check "item_env records plainly when neither side has a plugin-root variable" stub_env_none
+stub_env_failrun() { stub_item_env failrun; env_all_not_recorded failrun; }
+check "item_env: hook and skill marker files written but the run exited 3 is not-recorded" stub_env_failrun
+stub_env_rc124() { stub_item_env rc124; env_all_not_recorded rc124; }
+check "item_env: hook and skill marker files written but the run timed out (124) is not-recorded" stub_env_rc124
+stub_env_instfail() { stub_item_env instfail; env_all_not_recorded instfail; }
+check "item_env: a failing plugin install records all three not-recorded" stub_env_instfail
+stub_env_inherited() { # PLUGIN_ROOT already in the capture's own environment passes through both sides
+  local v
+  PLUGIN_ROOT=/inherited stub_item_env inhroot
+  v=$(env_val inhroot plugin-root-name)
+  case "$v" in "not-recorded — an inherited name matches the plugin-root pattern (PLUGIN_ROOT)") ;; *) echo "[$v]" >&2; return 1 ;; esac
+}
+check "item_env: an inherited PLUGIN_ROOT is not-recorded, never 'no plugin-root variable in either'" stub_env_inherited
+stub_env_ws() { # usage fails inside the temporary HOME only: the workspace forms run, the plugin form does not
+  local v
+  stub_item_env ws
+  case "$(env_val ws home-isolation)" in "no — "*) ;; *) return 1 ;; esac
+  case "$(env_val ws hook-env)" in "recorded — workspace-level form"*) ;; *) return 1 ;; esac
+  case "$(env_val ws skill-shell-env)" in "recorded — workspace-level form"*) ;; *) return 1 ;; esac
+  v=$(env_val ws plugin-root-name)
+  case "$v" in "not-recorded — HOME isolation does not carry the sign-in"*) ;; *) echo "[$v]" >&2; return 1 ;; esac
+}
+check "item_env: with no sign-in under the temporary HOME the workspace forms run and plugin-root-name is not-recorded" stub_env_ws
 if [ "$fail" -eq 0 ]; then echo "all cases passed"; else exit 1; fi
