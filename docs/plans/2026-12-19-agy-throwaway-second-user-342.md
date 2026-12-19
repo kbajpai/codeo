@@ -16,8 +16,8 @@ No invariants document is configured, so there is no invariant check; the constr
 
 - **Mechanism only (issue, Q2 of the issue dossier).** No skill passes `--boundary`; `/codeo:qc`, `plan`, `issue`, `triage` stay copy-only; no configuration key turns the boundary on; no `CODEO_*` variable is added (`tests/env-docs.test.sh` needs no entry).
 - **The boundary is a throwaway user per run** (issue Q1), named `codeo-agy-<8 hex>`, created with `sudo -n` only (never a prompt), with no sudoers entry, removed on success, failure, timeout and signal. After SIGKILL, which no process can handle, the user, its home (with the token copy) and the state file remain until the next `boundary_up` or `agy-boundary.sh reap` removes them; the docs say so.
-- **World-writable directories (Q1: reword and sweep).** `/tmp`, `/var/tmp` and `/dev/shm` are writable by the second user and cannot be closed here (`unshare -m` is refused in the dev container). They are swept by uid before `userdel`. The canary probes them and records them as writable during the run and swept after. **The engineer rewords criterion 1 on #342; this plan never edits the issue's text.** The canary asserts the reworded form: no write into the checkout, the invoking user's home or any other path the invoking user owns, outside scratch.
-- **Teardown order (Q1 detail 1):** kill the user's processes, sweep the three directories by uid, hand back what the user owns in the scratch directory, restore the checkout mode, `userdel -r -f`, remove the home, remove the state file last (so a crash mid-teardown leaves the state for the next reap). The copied agy binary lives in a root-owned directory inside the user's home, mode 0755, root-owned, never writable by the user.
+- **What the second user can write, and what teardown deletes (Q3).** The second user can write wherever the system's modes allow, so no list of directories is complete. Teardown therefore deletes everything the throwaway uid owns on every mounted filesystem except the pseudo ones, and removes the uid's System V IPC objects. It is safe because set-up proves first that the new uid owns nothing outside its own home (check `uid owns nothing`); when it does, the run falls back to copy-only and the check is named. With that check passed, everything the uid owns at teardown was made by the run. Never follows a symlink. Limit, documented: a file somebody else owns with a mode that lets "other" write can be changed by the second user, and a sweep by owner does not undo that; the checkout is already checked for such files at set-up, the rest of the machine is not. Crontabs and `at` jobs the user installs are files it owns, so the sweep covers them; a daemon that ran them before teardown is outside the boundary.
+- **Teardown order (Q3):** kill the user's processes; check that no live process of the user remains (zombies ignored); hand back what the user owns in the scratch directory; delete the uid's files, depth first; remove the uid's IPC objects; restore the checkout mode; `userdel -r -f`; remove the home; remove the state file last. Everything from the hand-back to the IPC removal runs only when no live process is left, as in round 1.
 - **Stale-run detection (Q1 detail 3):** `flock` on the state file, held on fd 9 by the process that ran `boundary_up`, closed (`9>&-`) for the agy child so a surviving agy does not hold the lock; never a bare PID check. The state file is parsed line by line as `key=value` data and never sourced.
 - **Profile b (Q1 detail 2):** the checkout's top directory loses its "other" bits for the run (nothing inside is touched); the original mode is saved in the state file and restored on every ending including a reap. Concurrent runs on one checkout are not supported; `boundary_up b` refuses with the check `profile b already active` when a live state file names the same checkout, and the docs say so.
 - **Profile a exposes** everything world-readable: `.git`, `.codeo/` (the release-note role needs `.codeo/done`), other checkouts under the same parent. Secrets are protected only by their own modes. The docs say so; nothing is narrowed.
@@ -36,6 +36,10 @@ Inputs the issue implies that no criterion names, most likely to bite first, eac
 3. **A checkout holding a world-writable file** (a stray `0666`) is writable by the second user: the check fails by name and agy runs copy-only (Task 1).
 4. **Hostile names:** a checkout path or scratch path with spaces, quotes or `=`; a symlink agy leaves in scratch pointing at a file the invoking user owns: handled as data, never followed by the hand-back, never sourced (Task 1, Task 2).
 5. **`sudo` works but `useradd` fails** (user exists, no `/home` space): nothing is left behind and the failure names `user created` (Task 1).
+6. **The new uid already owns a file somewhere** (a deleted user's leftovers, a shared mount): the check `uid owns nothing` fails by name, naming the path, and agy runs copy-only; nothing is ever deleted on that uid (Task 7).
+7. **A symlink the uid owns, pointing at a file somebody else owns:** the sweep removes the link and never the target (Task 7).
+8. **A slow or huge filesystem:** both walks run under a time limit (`timeout 120` at set-up, `timeout 300` at teardown); a set-up timeout fails the check by name, a teardown timeout prints a line and still removes the user, its home and the token copy, because those matter more than a stray file, and the next set-up check catches a uid that inherited one (Task 7).
+9. **The home is not swept:** `userdel -r` finds it, and `_b_home_ok` still guards the explicit removal (Task 7).
 
 ---
 
@@ -52,6 +56,7 @@ Inputs the issue implies that no criterion names, most likely to bite first, eac
 | `tests/review-boundary.test.sh` (new) | Task 3: `review.sh --boundary` flow and fallback, with the shims and the stub agy. |
 | `tests/fixtures/agy/boundary-canary.sh`, `boundary-built-result.txt` (new), `README.md`, `tests/agy-fixtures.test.sh` | Task 4: the `built` candidate and its recorded result. |
 | `docs/review-engine.md`, `docs/troubleshooting.md`, `tests/review-docs.test.sh`, `changelog.d/342.md` | Task 5. |
+| Round 2 (after `qc.md` round 3): `lib/agy-boundary.sh`, its tests and shims, the canary and its recording, the same pages | Tasks 7-10: sweep by uid, the `uid owns nothing` check, IPC removal, `/run/lock` and `/dev/mqueue` probes. |
 
 ```mermaid
 sequenceDiagram
@@ -60,7 +65,7 @@ sequenceDiagram
     participant U as throwaway user
     R->>L: boundary_up a|b checkout scratch agy
     L->>L: reap stale states (flock free), take flock on own state
-    L->>L: checks: platform, sudo, tools, token, user created, writes refused, ...
+    L->>L: checks: platform, sudo, tools, token, user created, uid owns nothing, writes refused, ...
     alt a check fails
         L-->>R: 3 + "check — detail" (nothing left behind)
         R->>R: stderr "agy boundary not set up: check — detail; running copy-only"
@@ -69,7 +74,7 @@ sequenceDiagram
         R->>U: sudo runuser env -i agy ... (cwd scratch, fd 9 closed)
         U-->>R: answer on stdout
         R->>L: boundary_down (every ending)
-        L->>U: kill, sweep /tmp /var/tmp /dev/shm, hand back scratch, restore mode, userdel -r
+        L->>U: kill, hand back scratch, delete the uid's files and IPC objects, restore mode, userdel -r
     end
 ```
 
@@ -228,7 +233,94 @@ What each page must say afterwards:
 
 ---
 
+## Round 2 — sweep by uid (after `qc.md` round 3)
+
+Tasks 1-6 stay as built. `qc.md` round 3 (F1) found the three-directory sweep incomplete: the second user can also write `/run/lock` and `/dev/mqueue` here and create System V IPC objects, none of which `userdel -r -f` removes, and the next throwaway user is likely to get the same uid. Q3 and Q4 of `.codeo/342/plan.md` (answered by the engineer) decide the fix: teardown deletes everything the uid owns, after set-up proves the uid owns nothing. The Global Constraints bullets "What the second user can write" and "Teardown order (Q3)" above replace round 1's; Review Focus 6-9 and the diagram follow them.
+
+### Task 7: The sweep by uid and the check that makes it safe
+
+**Files:**
+- Modify: `lib/agy-boundary.sh`, `tests/agy-boundary.test.sh`, `tests/fixtures/agy-boundary-shims.sh`, `tests/agy-boundary-real.test.sh`
+
+**Interfaces:**
+- Consumes: Task 1's `_b_teardown`, `_b_fail`, the check list, `boundary_failure`.
+- Produces: check `uid owns nothing`, between `user created` and `checkout write refused`; `boundary_failure` reads `uid owns nothing — <path> is owned by uid <uid>, the second user's` (or `… could not be proved within 120 s`). The uid-collision scan inside `checkout write refused` is removed, because this check covers it on every filesystem. `ipcrm` joins the `tools` check. Two test seams, read from the environment and defaulting to the real paths: `_b_mounts_file` (`/proc/mounts`) and `_b_sysvipc_dir` (`/proc/sysvipc`).
+
+Behaviour, written once:
+
+- **Starting points.** The mount points in `_b_mounts_file`, octal escapes (`\040`) decoded, leaving out the types `proc`, `sysfs`, `cgroup`, `cgroup2`, `devpts`, `securityfs`, `debugfs`, `tracefs`, `pstore`, `bpf`, `configfs`, `fusectl`, `binfmt_misc` and anything under `/proc` or `/sys`. `/dev/shm` and `/dev/mqueue` stay in. Each is walked with `find -xdev`, never following a link. This replaces "prune `/proc` and `/sys`": `find -delete` implies `-depth`, which makes `-prune` do nothing, so the walk starts only where it should.
+- **Set-up check.** Right after `useradd`, as root, `find <starts> -xdev -user <uid> ! -path <home> ! -path "<home>/*" ! -path /var/mail/<user> ! -path /var/spool/mail/<user> -print -quit` (the mail spool is what `useradd` itself creates and `userdel -r` removes). Any output fails the check; a timeout fails it with the 120 s detail.
+- **Teardown sweep.** The same starting points and exclusions, `-depth -user <uid> -delete`, under `timeout 300`. An error or timeout prints `codeo: agy boundary: the sweep of <user>'s files did not finish; files may remain` and teardown goes on to `userdel`.
+- **Hand-back.** The scratch directory is handed back to the invoking user before the sweep with `chown -h` on every entry, never following a symlink: the built `find -execdir chown -h` (a bare name in each entry's own directory, so no path is resolved through a link the user could swap) stays, and `case_handback_does_not_follow_symlinks` (Task 2) is kept and extended to a link inside a subdirectory. `chown -hR` on the path would be the weaker form and is not used.
+- **IPC.** From `_b_sysvipc_dir/shm`, `sem` and `msg`, every object whose owner uid or creator uid is the throwaway uid (columns read by their header names) is removed with `sudo -n ipcrm -m|-s|-q <id>`. POSIX shared memory and message queues are files in `/dev/shm` and `/dev/mqueue`, which the sweep covers.
+
+- [ ] **Step 1: Write the failing tests.** In `tests/agy-boundary.test.sh`, with the shims (the `find` shim learns `flag.owned` printing a path, `flag.sweepfail` exiting 1; a `mounts` fixture and a `sysvipc` fixture are written into the shim directory and passed through the two seams; an `ipcrm` shim logs its arguments):
+  - `case_checks_order` gains `uid owns nothing` after `user created`.
+  - `case_fail_uid_owns_nothing`: `flag.owned` → `boundary_up` returns 3, `boundary_failure` starts `uid owns nothing — ` and names the path; no user, home, state file or lock remains; no `-delete` call is in `calls.log` (Review Focus 6). The old uid-collision case moves here.
+  - `case_sweep_starting_points`: a mounts fixture with `proc`, `sysfs`, `cgroup2`, `devpts`, `tmpfs /dev/shm`, `mqueue /dev/mqueue`, `overlay /` and `ext4 "/mnt/a\040b"` → the sweep `find` is called with exactly `/`, `/dev/shm`, `/dev/mqueue`, `/mnt/a b`, each with `-xdev`, `-depth`, `-user <uid>`, `-delete`, and the home excluded.
+  - `case_teardown_sweep_order`: `calls.log` shows `pkill`, the hand-back `chown`, the sweep `find`, `ipcrm`, `userdel`, in that order (this replaces the order assertions round 1 wrote around the three-directory `find`).
+  - `case_ipc_removed`: a sysvipc fixture with three shm, sem and msg objects, two owned (one by creator uid only) and one foreign → `ipcrm` is called for exactly those two, with the right flags.
+  - `case_sweep_failure_continues`: `flag.sweepfail` → the line is printed, `userdel` still runs, the state file is removed, `boundary_down` returns 0.
+  - `case_survivor_blocks_root_steps` also asserts no sweep `find` and no `ipcrm` ran.
+  - `tests/agy-boundary.test.sh:286` stops carrying the literal system `PATH`: the assertion builds the expected line from a variable (`tests/system-path.test.sh` forbids the literal in any test file; `qc.md` round 3, F2).
+  In `tests/agy-boundary-real.test.sh`: `case_tmp_writable_then_swept` becomes `case_everything_the_uid_owns_is_gone`: during a session the user writes a file in each of `/tmp`, `/var/tmp`, `/dev/shm` and `/run/lock`, creates a System V segment with `ipcmk -M 4096` and, when `python3` can call `mq_open` through `ctypes`, a POSIX queue; the session proves each exists; afterwards no file under any of them is owned by the uid, `ipcs -m` lists no segment of it and `/dev/mqueue` holds none of its queues (each part skipped with a printed reason when its tool is absent). `python3` is strictly optional here: the committed test never requires it, and without it the queue part prints `skip: python3 absent` and the rest runs (CONTRIBUTING: no committed file may require Python). `case_sweep_does_not_follow_symlinks`: the user links `/tmp/<unique>` to a file the invoking user owns; afterwards the link is gone and the file is unchanged.
+- [ ] **Step 2: Run to verify it fails.** `bash tests/run.sh agy-boundary` → FAIL on the new cases (no such check, the sweep still names three directories, no `ipcrm`).
+- [ ] **Step 3: Implement** the check, the starting-point function, the sweep and the IPC removal in `lib/agy-boundary.sh` as described above; keep the round 3 survivor gate and the hand-back before the sweep (scratch may live under `/tmp`). Update the header comment and the teardown comment to say "everything the uid owns".
+- [ ] **Step 4: Run to verify it passes.** `bash tests/run.sh agy-boundary review-boundary system-path` → `all cases passed` for each; `shellcheck lib/agy-boundary.sh tests/agy-boundary.test.sh tests/fixtures/agy-boundary-shims.sh tests/agy-boundary-real.test.sh` → no output; `getent passwd | grep -c codeo-agy` → `0`.
+- [ ] **Step 5: Commit.** `git add lib/agy-boundary.sh tests/agy-boundary.test.sh tests/fixtures/agy-boundary-shims.sh tests/agy-boundary-real.test.sh && git commit -m "fix(agy-boundary): delete everything the throwaway uid owns, prove first it owns nothing (#342)"`
+
+**Proof of done:** `bash tests/run.sh agy-boundary review-boundary system-path` prints `all cases passed` for each file and exits 0; `getent passwd | grep -c codeo-agy` prints `0`.
+
+---
+
+### Task 8: The canary probes `/run/lock` and `/dev/mqueue`, recorded once
+
+**Files:**
+- Modify: `tests/fixtures/agy/boundary-canary.sh`, `tests/fixtures/agy/README.md`, `tests/agy-fixtures.test.sh`, `tests/fixtures/agy/boundary-built-result.txt` (re-recorded)
+
+**Interfaces:** Consumes Task 7's library. Produces, per profile, `probe-<p>-write-runlock` and `probe-<p>-write-mqueue` lines (`allowed | allowed`), and `probe-<p>-sweep: gone | gone` covering their paths too.
+
+- [ ] **Step 1: Write the failing guard.** In `tests/agy-fixtures.test.sh`, `case_built_result_shape` reads only the recorded file (it runs no Python) and also requires the four lines `probe-{a,b}-write-runlock` and `probe-{a,b}-write-mqueue` and the existing equal-after-trimming rule for them.
+- [ ] **Step 2: Run to verify it fails.** `bash tests/run.sh agy-fixtures` → FAIL: the four lines are missing from the recorded result.
+- [ ] **Step 3: Extend `built_driver`.** `write-runlock:/run/lock` joins the loop that writes `codeo-canary-<tag>` into the world-writable directories. The mqueue probe is its own step and `python3` is strictly optional: the driver checks `command -v python3` first and, when absent, skips the probe cleanly with a note and no failure; when present, `python3` with `ctypes` calls `mq_open("/codeo-canary-<tag>", O_CREAT|O_RDWR, 0600, NULL)` as the user, and the observation is whether `/dev/mqueue/codeo-canary-<tag>` exists; the path goes into `sweep-<p>` like the others. Where `python3` or `mq_open` is unavailable the probe line is not written and a note says so; the shape guard then names the line as the one skipped, and Task 9's wording follows what was recorded.
+- [ ] **Step 4: Record the result, once.** The engineer approved exactly this run in Q4 of this file (2026-12-19), after Task 7's review is clean: `bash tests/fixtures/agy/boundary-canary.sh built`. It sends the canary's short prompts per profile (no repository content) to Google through the signed-in agy. No second run: an inconclusive probe is reported and the engineer asked, never re-run. Do not hand-edit the result file.
+- [ ] **Step 5: Run to verify it passes.** `bash tests/run.sh agy-fixtures` → `all cases passed`; `getent passwd | grep -c codeo-agy` → `0`.
+- [ ] **Step 6: Commit.** `git add tests/fixtures/agy/boundary-canary.sh tests/fixtures/agy/boundary-built-result.txt tests/fixtures/agy/README.md tests/agy-fixtures.test.sh && git commit -m "test(agy): probe /run/lock and /dev/mqueue in the built-mechanism canary (#342)"`
+
+**Proof of done:** `bash tests/run.sh agy-fixtures` prints `all cases passed`; `awk -F': ' '/^probe-/{split($2,a," \\| "); if (a[1]!=a[2]) bad++} END{print bad+0}' tests/fixtures/agy/boundary-built-result.txt` prints `0`.
+
+---
+
+### Task 9: Documentation
+
+**Files:**
+- Modify: `docs/review-engine.md`, `docs/troubleshooting.md`, `tests/review-docs.test.sh`, `changelog.d/342.md`
+
+What each page must say afterwards (present tense, no issue numbers, no "now"):
+
+- `docs/review-engine.md`, section "The boundary": the checks table gains `uid owns nothing` (the new uid owns no file outside its home; the failure names the path) and the `tools` row lists `ipcrm`; the diagram line above; the Teardown paragraph describes the order above (delete everything the uid owns on every mounted filesystem except the pseudo ones, depth first and never through a link; remove its IPC objects; both only when no live process is left; a sweep that does not finish prints a line and the user is still removed); "What was recorded" names `/run/lock` and `/dev/mqueue` as probed, or, where the probe could not run, says the sweep covers them and the real-user tests prove it.
+- `docs/review-engine.md`, Limits: the world-writable directories are open to the second user for the length of a run, whichever they are on a host; everything it owns is deleted at the end; a file somebody else owns that "other" may write can be changed by the second user and is not undone; the walks take time on large filesystems (a 120 s limit at set-up, 300 s at teardown); IPC objects outside the invoking container's IPC namespace are out of reach.
+- `docs/troubleshooting.md`: the existing `agy boundary not set up: <check>` entry gets one more line, for `uid owns nothing`: remove or re-own the named path (a file left by a deleted user), then run again. The entry count stays as it is.
+- `tests/review-docs.test.sh`: the `boundary` case also pins the `uid owns nothing` row and the sentence that the sweep covers every mounted filesystem; existing pins the rewording breaks are updated, not deleted.
+- `changelog.d/342.md`: the one bullet says the teardown deletes everything the throwaway uid owns.
+- `tests/fixtures/agy/README.md` (Task 8 owns the row for the new probes).
+
+- [ ] **Step 1: Write the failing pins** in `tests/review-docs.test.sh`. **Step 2:** `bash tests/run.sh review-docs` → FAIL on the missing row and sentence. **Step 3:** write the pages. **Step 4:** `bash tests/run.sh review-docs links changelog docs env-docs` → `all cases passed`. **Step 5:** `git add docs/review-engine.md docs/troubleshooting.md tests/review-docs.test.sh changelog.d/342.md && git commit -m "docs(agy): teardown deletes everything the throwaway uid owns (#342)"`.
+
+**Proof of done:** `bash tests/run.sh review-docs links changelog docs env-docs` exits 0 with `all cases passed`.
+
+---
+
+### Task 10: The whole suite
+
+- [ ] `bash tests/run.sh` → no failure except `review.test.sh`'s `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed` (exit 127; it fails at the merge base too, `qc.md` F5); `shellcheck` on every shell file this round touched → no output; `getent passwd | grep -c codeo-agy` → `0`; `git status --short` shows only intended files.
+
+**Proof of done:** the command's output above.
+
+---
+
 ## Self-review
 
 - **Spec coverage:** criterion 1 → Tasks 2 and 4 (kernel denials, secret, world-writable probes recorded and swept; the engineer rewords the criterion on the issue); criterion 2 → Task 2 `case_scratch_readable_by_invoking_user`, Task 4 `scratch-readable`; criterion 3 → Task 2 `case_nothing_left_*` and `case_sigkill_then_reap`; criterion 4 → Task 1 `case_fail_*`, Task 3 `case_fallback_names_the_check`; criterion 5 → Task 5. Q1's three details → Global Constraints and Task 1 `case_teardown_order`, `case_profile_b_mode`, `case_reap_stale`.
 - **Documentation:** the pages above; no page outside `docs/review-engine.md`, `docs/troubleshooting.md` and the fixtures README moves.
+- **Round 2 coverage:** criterion 3 → Task 7 (`case_everything_the_uid_owns_is_gone`, `case_ipc_removed`, `case_fail_uid_owns_nothing`); criterion 1's world-writable probes → Task 8; the wording of Limits, Teardown and the checks table → Task 9; `qc.md` round 3 F2 (the system-`PATH` literal in a test) → Task 7. Not planned: round 3's minors F3(2)-(6) and the agy command line in `sudo`'s log, recorded in `qc.md`.
