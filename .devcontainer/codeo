@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 147
+# codeo-template: 150
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -772,7 +772,8 @@ DESCRIPTION
   run in a running container), RESOURCES (CPU and memory from one docker stats call) and LOCK (the workspace lock,
   user@host since time) before BRANCH, and under each container two lines, labels: and mounts: (a mount other
   than /workspaces is marked shared). A stopped container shows the branch its workspace volume was labelled
-  with, as "<branch> (label)", without being started.
+  with, as "<branch> (label)", without being started. It also lists your workspace volumes that have no
+  container, as kind volume rows with the state no container.
 
 OPTIONS
   --verbose, --full  also show the image, its freshness, resources, lock, labels and mounts; the two are the same
@@ -2239,11 +2240,12 @@ list_row() {
 # LOCK before BRANCH, prints the container's labels and mounts under its row, and shows a stopped container's branch
 # from its workspace volume's codeo.branch label. It reads only: docker inspect, stats and volume inspect, and docker
 # exec into a running container of the caller's. The caller's home container is first, then containers by
-# number, then unowned containers, then sandboxes. Needs neither the scripts nor a download. A missing program is
-# skipped; both programs missing is an error. A program that is installed but fails to list is reported on stderr,
-# what the other shows is still printed, and the exit status is 1. Nothing is started, stopped or fetched, and nothing
-# runs in a container that is not running or not the caller's: its TREE and BRANCH are "-", and its state is paused or
-# restarting when docker says so, else stopped.
+# number, then unowned containers, then sandboxes, then (--verbose) the caller's workspace volumes that have no
+# container, as kind volume rows with STATE no container (one docker volume ls). Needs neither the scripts nor a
+# download. A missing program is skipped; both programs missing is an error. A program that is installed but fails
+# to list is reported on stderr, what the other shows is still printed, and the exit status is 1. Nothing is started,
+# stopped or fetched, and nothing runs in a container that is not running or not the caller's: its TREE and BRANCH are
+# "-", and its state is paused or restarting when docker says so, else stopped.
 cmd_list() {
     local verbose=0
     while (($#)); do
@@ -2380,6 +2382,28 @@ cmd_list() {
                 fi
                 rows+="$row"$'\n'
             done
+        fi
+        if ((verbose)); then
+            # the caller's workspace volumes that no container of that name uses, after every other row
+            if ! info=$(docker volume ls --format '{{.Name}}' 2>&1 </dev/null); then
+                warn_listing "docker volumes" "$info"
+                failed=1
+            else
+                while IFS= read -r name; do
+                    [[ "$name" =~ ^codeo-$slug-([0-9]+|home)$ ]] || continue
+                    ! grep -qxF "$name" <<<"$names" || continue
+                    n=${BASH_REMATCH[1]}
+                    b=-
+                    if b=$(docker volume inspect --format '{{index .Labels "codeo.branch"}}' "$name" 2>/dev/null </dev/null) &&
+                        b=${b%%$'\n'*} && [[ -n "$b" && "$b" != "<no value>" ]]; then
+                        b="$b (label)"
+                    else
+                        b=-
+                    fi
+                    if [[ "$n" == home ]]; then i=0 m=home; else i=$n m="#$n"; fi
+                    rows+="4"$'\t'"$i"$'\t'"$m"$'\tvolume\t-\t'"$name"$'\tno container\t-\t-\t-\t-\t-\t-\t'"$b"$'\n'
+                done <<<"$info"
+            fi
         fi
     fi
     dir=$(home_dir)
@@ -3933,6 +3957,7 @@ A program that fails to list is reported on stderr and what the other shows is s
 A detail that cannot be read prints \fB\-\fR and does not change the exit status.
 \fB\-\-verbose\fR (\fB\-\-full\fR is the same) adds \fBIMAGE\fR, \fBFRESH\fR (\fBmatch\fR, \fBmismatch\fR, \fBunverifiable\fR, \fBother\-route\fR or \fBno\-dockerfile\fR, from \fBimage\-check.sh\fR run in a running container), \fBRESOURCES\fR (CPU and memory, from one \fBdocker stats\fR call) and \fBLOCK\fR (the workspace lock, \fIuser\fB@\fIhost\fB since \fItime\fR) before \fBBRANCH\fR, and under each container its \fBlabels:\fR and \fBmounts:\fR (a mount other than \fB/workspaces\fR is marked \fBshared\fR).
 A stopped container shows the branch its workspace volume was labelled with, as \fIbranch\fR \fB(label)\fR, without being started.
+\fB\-\-verbose\fR also lists the caller's workspace volumes that have no container, as rows of kind \fBvolume\fR with the state \fBno container\fR.
 .TP
 \fBcodeo rm\fR \fIN\fR [\fB\-\-force\fR] [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-override\fR \fIwords\fR]
 Remove the container or sandbox of issue \fIN\fR and record the removal on the issue.

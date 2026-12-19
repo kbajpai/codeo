@@ -1728,6 +1728,78 @@ t_list_verbose_changes_nothing() {
     [[ ! -e "$cm_home/codeo-container.sh" ]] || fail "downloaded a script"
 }
 
+t_list_verbose_orphan_volumes() {
+    cm_setup "$current"
+    list_stubs
+    local t=$'\t'
+    printf 'codeo-alice-5\trunning\tUp 1 hour\n' >"$cm_dir/docker_out"
+    printf 'img%scodeo-alice-5\n' "$t" >"$cm_dir/dinfo_codeo-alice-5"
+    printf 'NAME AGENT STATUS\ncodeo-8 claude stopped\n' >"$cm_dir/sbx_out"
+    printf 'codeo-alice-7\ncodeo-alice-home\ncodeo-gh-alice\ncodeo-bob-9\ncodeo-alice-5\ncodeo-3\ncodeo-alice-12\n' >"$cm_dir/dvols_out"
+    printf 'feat/7-x\n' >"$cm_dir/dvol_codeo-alice-7"
+    cm_run list --verbose
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$(grep -c '^docker volume ls' "$cm_dir/calls")" -eq 1 ]] || fail "not one volume ls: $(cat "$cm_dir/calls")"
+    grep -qF 'docker volume ls --format {{.Name}}' "$cm_dir/calls" || fail "volume ls call: $(cat "$cm_dir/calls")"
+    local l7 lh l12 last_other first_orphan
+    l7=$(list_line '#7 ')
+    lh=$(list_line 'codeo-alice-home')
+    l12=$(list_line '#12 ')
+    [[ "$(list_cell "$l7" KIND NAME)" == volume && "$(list_cell "$l7" WORKSPACE STATE)" == codeo-alice-7 ]] || fail "#7: $cm_out"
+    [[ "$(list_cell "$l7" STATE UP/AGE)" == 'no container' && "$(list_cell "$l7" UP/AGE TREE)" == - ]] || fail "#7 state: $cm_out"
+    [[ "$(list_cell "$l7" BRANCH)" == 'feat/7-x (label)' && "$(list_cell "$l7" IMAGE FRESH)" == - && "$(list_cell "$l7" LOCK BRANCH)" == - ]] || fail "#7 cells: $cm_out"
+    [[ "$(list_cell "$lh" ISSUE KIND)" == home && "$(list_cell "$lh" KIND NAME)" == volume && "$(list_cell "$lh" BRANCH)" == - ]] || fail "home: $cm_out"
+    [[ "$(list_cell "$l12" KIND NAME)" == volume ]] || fail "#12: $cm_out"
+    [[ "$(grep -c ' volume ' <<<"$cm_out")" -eq 3 ]] || fail "rows: $cm_out"
+    ! grep -qE 'bob-9|gh-alice|codeo-3|alice-5 +no container' <<<"$cm_out" || fail "listed a volume that is not an orphan of the caller: $cm_out"
+    last_other=$(grep -nE '^[#h][^ ]* +(sandbox|container|unowned) ' <<<"$cm_out" | tail -n1 | cut -d: -f1)
+    first_orphan=$(grep -nE ' volume ' <<<"$cm_out" | head -n1 | cut -d: -f1)
+    ((first_orphan > last_other)) || fail "orphans not last: $cm_out"
+    [[ "$(grep -n 'codeo-alice-home' <<<"$cm_out" | cut -d: -f1)" -lt "$(grep -n 'codeo-alice-7' <<<"$cm_out" | cut -d: -f1)" ]] || fail "home not first: $cm_out"
+    [[ "$(grep -n 'codeo-alice-7' <<<"$cm_out" | cut -d: -f1)" -lt "$(grep -n 'codeo-alice-12' <<<"$cm_out" | cut -d: -f1)" ]] || fail "not numeric order: $cm_out"
+    [[ "$(grep -c '^    labels:' <<<"$cm_out")" -eq 1 ]] || fail "detail lines for orphans: $cm_out"
+    ! grep -qE '^docker volume (rm|create)' "$cm_dir/calls" || fail "changed a volume"
+}
+
+t_list_verbose_orphan_volumes_only() {
+    cm_setup "$current"
+    list_stubs
+    : >"$cm_dir/docker_out"
+    printf 'NAME AGENT STATUS\n' >"$cm_dir/sbx_out"
+    printf 'codeo-alice-7\n' >"$cm_dir/dvols_out"
+    cm_run list --verbose
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "${cm_out%%$'\n'*}" == ISSUE* && "$cm_out" == *$'\n'*'#7 '*volume* ]] || fail "orphan-only output: $cm_out"
+    printf '\n' >"$cm_dir/dvols_out"
+    cm_run list --verbose
+    [[ "$cm_status" -eq 0 && "$cm_out" == "no issue containers or sandboxes" ]] || fail "empty: $cm_out"
+}
+
+t_list_default_does_not_list_volumes() {
+    cm_setup "$current"
+    list_stubs
+    printf 'codeo-alice-5\trunning\tUp 1 hour\n' >"$cm_dir/docker_out"
+    printf 'codeo-alice-7\n' >"$cm_dir/dvols_out"
+    printf 'NAME AGENT STATUS\n' >"$cm_dir/sbx_out"
+    cm_run list
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    ! grep -q '^docker volume ls' "$cm_dir/calls" || fail "listed volumes: $(cat "$cm_dir/calls")"
+    [[ "$cm_out" != *volume* ]] || fail "orphan shown: $cm_out"
+}
+
+t_list_volume_listing_failure() {
+    cm_setup "$current"
+    list_stubs
+    printf 'codeo-alice-5\trunning\tUp 1 hour\n' >"$cm_dir/docker_out"
+    printf 'NAME AGENT STATUS\n' >"$cm_dir/sbx_out"
+    touch "$cm_dir/dvols_fail"
+    printf 'volume daemon down\n' >"$cm_dir/dvols_err"
+    cm_run list --verbose
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
+    [[ "$cm_err" == $'codeo: could not list docker volumes\n  volume daemon down' ]] || fail "stderr: $cm_err"
+    [[ "$cm_out" == *'#5 '* ]] || fail "other rows lost: $cm_out"
+}
+
 t_list_rejects_unknown_option() {
     cm_setup "$current"
     expect_usage list --nope
@@ -2497,6 +2569,10 @@ cases=(
     t_list_verbose_resources
     t_list_verbose_stopped_branch_from_volume_label
     t_list_verbose_changes_nothing
+    t_list_verbose_orphan_volumes
+    t_list_verbose_orphan_volumes_only
+    t_list_default_does_not_list_volumes
+    t_list_volume_listing_failure
     t_list_rejects_unknown_option
     t_first_use_downloads_tracker
     t_shell_uses_a_tty_and_runs_on_the_holder
