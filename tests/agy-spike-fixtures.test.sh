@@ -628,10 +628,9 @@ check "the script never uses --dangerously-skip-permissions (outside comments)" 
 check "spike-transcripts-result.txt has the item-5 shape" result_shape "$fx/spike-transcripts-result.txt" transcripts \
   transcript-path-in-hook transcript-format timestamps token-fields subagent-calls engineer-wait-print \
   engineer-wait-interactive app-location cleanup
-check "spike-transcripts-result.txt fixes the two unrecorded texts and no value is over 300 characters" bash -c '
+check "spike-transcripts-result.txt fixes the two unrecorded texts" bash -c '
   grep -qx "engineer-wait-interactive: not-recorded — interactive capture not run" "$1" &&
-  grep -qx "app-location: not-recorded — no Antigravity App in the issue container" "$1" &&
-  ! awk "length(\$0) > 340 { bad = 1 } END { exit !bad }" "$1"' _ "$fx/spike-transcripts-result.txt"
+  grep -qx "app-location: not-recorded — no Antigravity App in the issue container" "$1"' _ "$fx/spike-transcripts-result.txt"
 
 # item_transcripts against a stub agy. STUB_MODE picks the transcript the run leaves in brain/<id>/ (with a
 # conversations/<id>.db next to it) and the transcriptPath the Stop and SessionStart hooks are given; STUB_FAILB
@@ -656,7 +655,7 @@ cid=$(printf '00000000-0000-4000-8000-%012d' $((n * 10 + 1)))
 mkt() { # mkt <id> <with-subagent-call:0|1>: the transcript and the database of one conversation
   local d="$st/brain/$1/.system_generated/logs" f ts='"created_at":"2026-12-19T10:00:00Z",' tk='"input_tokens":5,"output_tokens":2,' sc='' wf=''
   mkdir -p "$d" "$st/conversations"
-  printf 'SQLite format 3\000' >"$st/conversations/$1.db"
+  if [ "$M" = emptydb ]; then : >"$st/conversations/$1.db"; else printf 'SQLite format 3\000' >"$st/conversations/$1.db"; fi
   f="$d/transcript_full.jsonl"
   case "$M" in notime) ts='' ;; notok) tk='' ;; esac
   [ "$2" -eq 0 ] || [ "$M" = nodeleg ] || sc='"tool_calls":[{"name":"invoke_subagent","args":{"Prompt":"x","Role":"y"}}],'
@@ -682,7 +681,7 @@ fire() { # fire <conversation> <root> <event>: runs the registered command of th
 }
 mkt "$id" "$sub"
 fire "$id" "$id" SessionStart
-if [ "$sub" -eq 1 ] && [ "$M" != nodeleg ]; then mkt "$cid" 0; fire "$cid" "$id" SessionStart; fi
+if [ "$sub" -eq 1 ] && [ "$M" != nodeleg ] && [ "$M" != nochild ]; then mkt "$cid" 0; fire "$cid" "$id" SessionStart; fi
 fire "$id" "$id" Stop
 echo '{"conversation_id":"x","status":"SUCCESS","response":"done","usage":{"input_tokens":5,"output_tokens":2}}'
 STUBEOF
@@ -755,9 +754,17 @@ tr_faila() {
   trv faila subagent-calls | grep -q '^subagent-calls: recorded — 1 invoke_subagent'
 }
 check "item_transcripts: a failed read run leaves its keys not-recorded while the subagent run still records" tr_faila
+mk_sq() { # mk_sq <name> <schema-line>...: a PATH directory holding a stub sqlite3 that prints those lines; echoes it
+  local d="$tmp/sq-$1/bin"
+  shift
+  mkdir -p "$d"
+  { echo '#!/usr/bin/env bash'; for l in "$@"; do printf 'echo "%s"\n' "$l"; done; } >"$d/sqlite3"
+  chmod +x "$d/sqlite3"
+  echo "$d"
+}
 tr_ok() {
   local f="$tmp/tr-ok/spike-transcripts-result.txt"
-  stub_tr ok ok
+  PATH="$(mk_sq ok "steps:idx,status"):$PATH" stub_tr ok ok
   result_shape "$f" transcripts transcript-path-in-hook transcript-format timestamps token-fields subagent-calls engineer-wait-print engineer-wait-interactive app-location cleanup || return 1
   trv ok transcript-path-in-hook | grep -q 'recorded — 2 of 2 logged payloads carry transcriptPath' || return 1
   trv ok transcript-format | grep -q 'recorded — JSONL (one JSON object per line), 2 lines' || return 1
@@ -770,8 +777,41 @@ tr_ok() {
 check "item_transcripts against a working stub records every key with the verdicts the evidence supports" tr_ok
 tr_waitf() {
   stub_tr waitf waitf
-  trv waitf engineer-wait-print | grep -q 'recorded — wait-like field or value present.*approval_state' && ! trv waitf engineer-wait-print | grep -q 'none:'
+  trv waitf engineer-wait-print | grep -q 'recorded — wait-like field or value in the JSONL print transcripts.*approval_state' && ! trv waitf engineer-wait-print | grep -q 'none:'
 }
+tr_nochild() {
+  stub_tr nochild nochild
+  trv nochild subagent-calls | grep -q "^subagent-calls: recorded — 1 invoke_subagent.*child rootConversationId = parent's: \[not recorded: no child hook payload logged\]" &&
+    ! trv nochild subagent-calls | grep -q "parent's: no"
+}
+check "item_transcripts: no child hook payload at all is [not recorded], never 'rootConversationId = parent's: no'" tr_nochild
+tr_childyes() { trv ok subagent-calls | grep -q "parent's: yes"; }
+check "item_transcripts: a logged child payload with the parent's root id says yes" tr_childyes
+tr_wait_db() {
+  PATH="$(mk_sq wdb "steps:idx,permissions" "trajectory_meta:trajectory_id"):$PATH" stub_tr wdb ok
+  trv wdb engineer-wait-print | grep -q '^engineer-wait-print: recorded — none in the JSONL transcript under accept-edits; wait-like SQLite column(s): steps.permissions (names only' &&
+    ! trv wdb engineer-wait-print | grep -q 'recorded — none: --print'
+}
+check "item_transcripts: a wait-like SQLite column (permissions) is named and the flat 'none' is withheld" tr_wait_db
+tr_wait_nodb() {
+  local np
+  np=$(path_without "$tmp/trnp2" sqlite3 python3)
+  PATH="$np" stub_tr wnodb ok
+  trv wnodb engineer-wait-print | grep -q '^engineer-wait-print: recorded — none in the JSONL transcript under accept-edits: --print has no engineer wait.*SQLite columns \[not recorded: schema not read\]' &&
+    ! trv wnodb engineer-wait-print | grep -q 'recorded — none: --print'
+}
+check "item_transcripts: with the database unread the wait value is scoped to the JSONL transcript" tr_wait_nodb
+tr_wait_jqfail() { ! bash -c '. "$1"; tr_wait_hits "$2"' _ "$script" "$tmp/no-such-file.jsonl"; }
+check "tr_wait_hits fails (not an empty answer) when jq cannot read its input" tr_wait_jqfail
+tr_emptydb() {
+  stub_tr emptydb emptydb
+  trv emptydb transcript-format | grep -q 'conversations/<id>.db \[not recorded: the copy is empty\]' && ! trv emptydb transcript-format | grep -q 'is not SQLite'
+}
+check "item_transcripts: an empty database copy is not-recorded, never 'is not SQLite 3'" tr_emptydb
+tr_cap() { # the text after "recorded — " is at most 300 characters, the limit rec applies
+  sed -E 's/^[a-z0-9-]+: (recorded|not-recorded) — //' "$1" | awk 'NR > 5 && length($0) > 300 { bad = 1 } END { exit bad }'
+}
+check "no value of spike-transcripts-result.txt exceeds rec's 300-character limit" tr_cap "$fx/spike-transcripts-result.txt"
 check "item_transcripts: a wait-like field in the transcript is named, not called 'none'" tr_waitf
 tr_sqlite() { # a stub sqlite3 answers the one schema query; with neither sqlite3 nor python3 the table list is not-recorded
   local sq="$tmp/trsq/bin" np

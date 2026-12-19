@@ -1099,8 +1099,12 @@ tr_fetch() {
   tr_copy "$p" "$3" 2>/dev/null || return 1
 }
 tr_wait_hits() { # tr_wait_hits <file>...: field names and enum values that look like a wait, approval or permission state
-  jq -r '(keys[]), ((.tool_calls // [])[]? | keys[]), (.type, .status, .source | strings)' "$@" 2>/dev/null |
-    grep -Ei 'wait|approv|permission|pending|confirm|await|interact' | sort -u | paste -sd, - || true
+  local names
+  names=$(jq -r '(keys[]), ((.tool_calls // [])[]? | keys[]), (.type, .status, .source | strings)' "$@" 2>/dev/null) || return 2
+  printf '%s\n' "$names" | grep -Ei 'wait|approv|permission|pending|confirm|await|interact' | sort -u | paste -sd, - || true
+}
+tr_db_wait_hits() { # tr_db_wait_hits <schema-file>: "table.column" names that look like a wait, approval or permission state
+  awk -F: '{ n = split($2, c, ","); for (i = 1; i <= n; i++) print $1 "." c[i] }' "$1" | grep -Ei '\.[^.]*(wait|approv|permission|pending|confirm|await|interact)' | paste -sd, - || true
 }
 
 item_transcripts() {
@@ -1149,13 +1153,16 @@ item_transcripts() {
   fi
 
   # the SQLite twin of the same conversation
-  local dbtxt='' sc=0
+  local dbtxt='' sc=0 dbread=0
   if [ "$a_ok" -eq 1 ] && printf '%s' "$root_id" | grep -Eq "$uuid" && tr_copy "$state/conversations/$root_id.db" "$db" 2>/dev/null; then
     for k in -wal -shm; do [ -f "$state/conversations/$root_id.db$k" ] && tr_copy "$state/conversations/$root_id.db$k" "$db$k" || true; done
-    if [ "$(head -c 15 "$db")" = "SQLite format 3" ]; then
+    if [ ! -s "$db" ]; then
+      dbtxt="conversations/<id>.db [not recorded: the copy is empty]"
+    elif [ "$(head -c 15 "$db")" = "SQLite format 3" ]; then
       db_schema "$db" >"$work/schema.txt" || sc=$?
       if [ "$sc" -eq 0 ] && [ -s "$work/schema.txt" ]; then
         nm=$(grep -c . "$work/schema.txt" || true)
+        dbread=1
         dbtxt="conversations/<id>.db is SQLite 3 with $nm tables (names and columns in spike-transcripts-shape.txt)"
       elif [ "$sc" -eq 2 ]; then
         dbtxt="conversations/<id>.db is SQLite 3; tables [not recorded: neither sqlite3 nor python3]"
@@ -1224,6 +1231,8 @@ item_transcripts() {
       local argn ids rootsame ctxt
       argn=$(jq -r '(.tool_calls // [])[]? | select(.name == "invoke_subagent") | (.args // {}) | keys[]' "$rb" | sort -u | paste -sd, -)
       ids=$(jq -r '.stdin.conversationId // empty' "$logb" | sort -u | grep -c . || true)
+      local nchild
+      nchild=$(jq -r 'select((.stdin.conversationId // "") != "" and .stdin.conversationId != .stdin.rootConversationId) | 1' "$logb" | wc -l | tr -d ' ')
       rootsame=$(jq -r 'select((.stdin.conversationId // "") != "" and .stdin.conversationId != .stdin.rootConversationId) | .stdin.rootConversationId' "$logb" | sort -u | grep -Fxc "$(tr_convid "$logb" root)" || true)
       if tr_fetch "$logb" child "$cb" && tr_load "$cb"; then
         c_ok=1
@@ -1231,7 +1240,7 @@ item_transcripts() {
       else
         ctxt="the subagent's own transcript [not recorded: not found or unparsed]"
       fi
-      rec subagent-calls "$nb invoke_subagent tool call(s) (tool_calls[].name), arg names $argn; $ids conversationIds in the hook log, child rootConversationId = parent's: $([ "$rootsame" -gt 0 ] && echo yes || echo no); $ctxt"
+      rec subagent-calls "$nb invoke_subagent tool call(s) (tool_calls[].name), arg names $argn; $ids conversationIds in the hook log, child rootConversationId = parent's: $(if [ "$nchild" -eq 0 ]; then echo "[not recorded: no child hook payload logged]"; elif [ "$rootsame" -gt 0 ]; then echo yes; else echo no; fi); $ctxt"
     fi
   fi
 
@@ -1243,13 +1252,21 @@ item_transcripts() {
   if [ "${#files[@]}" -eq 0 ]; then
     norec engineer-wait-print "no print-run transcript could be read, so a missing wait field cannot be told from an unread file"
   else
-    hits=$(tr_wait_hits "${files[@]}")
-    if [ -z "$hits" ] && [ "$(jq -r 'select(.source == "MODEL") | 1' "${files[@]}" | wc -l | tr -d ' ')" -eq 0 ]; then
+    local whrc=0 dh=''
+    hits=$(tr_wait_hits "${files[@]}") || whrc=$?
+    [ "$dbread" -eq 1 ] && dh=$(tr_db_wait_hits "$work/schema.txt")
+    if [ "$whrc" -ne 0 ]; then
+      norec engineer-wait-print "the wait scan of the parsed transcripts failed (jq exit $whrc)"
+    elif [ -z "$hits" ] && [ "$(jq -r 'select(.source == "MODEL") | 1' "${files[@]}" | wc -l | tr -d ' ')" -eq 0 ]; then
       norec engineer-wait-print "the parsed print transcripts hold no model-response line, so an absent wait field proves nothing"
     elif [ -n "$hits" ]; then
-      rec engineer-wait-print "wait-like field or value present in the print transcripts: $hits"
+      rec engineer-wait-print "wait-like field or value in the JSONL print transcripts: $hits${dh:+; wait-like SQLite columns: $dh}"
+    elif [ "$dbread" -ne 1 ]; then
+      rec engineer-wait-print "none in the JSONL transcript under accept-edits: --print has no engineer wait (${#files[@]} parsed transcript(s)); SQLite columns [not recorded: schema not read]"
+    elif [ -n "$dh" ]; then
+      rec engineer-wait-print "none in the JSONL transcript under accept-edits; wait-like SQLite column(s): $dh (names only, contents not read), so this is not a flat none"
     else
-      rec engineer-wait-print "none: --print has no engineer wait (no wait, approval or permission field in the top-level or tool_calls keys, nor in the type, status and source values of ${#files[@]} parsed transcript(s))"
+      rec engineer-wait-print "none: --print has no engineer wait (no wait, approval or permission name in the JSONL keys or type, status and source values of ${#files[@]} parsed transcript(s), nor in the SQLite column names; accept-edits)"
     fi
   fi
   emit engineer-wait-interactive "not-recorded — interactive capture not run"
