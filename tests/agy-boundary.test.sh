@@ -204,7 +204,7 @@ case_profile_b_mode() {
 case_teardown_order() {
     new_case
     boundary_up a "$checkout" "$scr" "$cdir/agy"
-    local uid=${boundary_state}
+    local uid
     uid=$(sed -n 's/^uid=//p' "$boundary_state")
     boundary_down
     local pk sweep hand ud
@@ -287,12 +287,16 @@ case_reap_stale() {
     # a passwd entry of ours with no state is removed; another comment is not
     local orphan=codeo-agy-deadbeef
     mkdir "$cdir/shim/home/$orphan"
-    echo "$orphan:x:2500:2500:codeo-agy-boundary:$cdir/shim/home/$orphan:/bin/bash" >>"$cdir/shim/passwd"
+    echo "$orphan:x:2500:2500:codeo-agy-boundary uid=$(id -u):$cdir/shim/home/$orphan:/bin/bash" >>"$cdir/shim/passwd"
+    local other=codeo-agy-feedface
+    mkdir "$cdir/shim/home/$other"
+    echo "$other:x:2502:2502:codeo-agy-boundary uid=$(( $(id -u) + 1 )):$cdir/shim/home/$other:/bin/bash" >>"$cdir/shim/passwd"
     echo "bob:x:2501:2501:someone:$cdir/shim/home/bob:/bin/bash" >>"$cdir/shim/passwd"
     out=$(boundary_reap)
     assert_eq orphan-reaped "reaped: $orphan" "$out"
-    assert_eq bob-stays "bob" "$(cut -d: -f1 "$cdir/shim/passwd")"
-    assert_eq orphan-home-gone "" "$(find "$cdir/shim/home" -mindepth 1)"
+    assert_eq others-stay "bob codeo-agy-feedface" "$(cut -d: -f1 "$cdir/shim/passwd" | sort | tr '\n' ' ' | sed 's/ $//')"
+    assert_eq no-calls-for-the-other-invoker "" "$(grep -E "^(pkill|userdel) .*$other" "$log" || true)"
+    assert_eq orphan-home-gone "$other" "$(find "$cdir/shim/home" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort)"
 }
 
 case_hostile_names() {
@@ -370,7 +374,60 @@ case_cli_session() {
     assert_eq reap-nothing "" "$state"
 }
 
-for c in checks_order fail_sudo fail_tools fail_sign_in_token fail_user_created fail_checkout_write_refused \
+case_signal_during_boundary_up() {
+    new_case
+    touch "$cdir/shim/flag.useradd-slow"
+    set -m
+    bash "$cli" session a --checkout "$checkout" --scratch "$scr" --agy "$cdir/agy" -- true >/dev/null 2>&1 &
+    local pid=$! i
+    for ((i = 0; i < 100; i++)); do
+        grep -q '^useradd ' "$log" && break
+        sleep 0.05
+    done
+    kill -TERM "$pid"
+    wait "$pid" 2>/dev/null || true
+    set +m
+    assert_match last-call '^userdel -r -f ' "$(tail -n1 "$log")"
+    assert_clean
+}
+
+case_name_collision() {
+    new_case
+    mkdir -p "$state_dir"
+    echo "user=codeo-agy-aaaaaaaa" >"$state_dir/codeo-agy-aaaaaaaa.state"
+    # a live run holds its lock; without it the state would be reaped as stale
+    exec 7<"$state_dir/codeo-agy-aaaaaaaa.state"
+    flock -n 7
+    echo 0 >"$cdir/draws"
+    _b_random_hex() {
+        local n
+        n=$(<"$cdir/draws")
+        echo $((n + 1)) >"$cdir/draws"
+        if [[ $n -eq 0 ]]; then echo aaaaaaaa; else echo bbbbbbbb; fi
+    }
+    boundary_up a "$checkout" "$scr" "$cdir/agy"
+    assert_eq other-name codeo-agy-bbbbbbbb "$boundary_user"
+    assert_eq existing-state-untouched "user=codeo-agy-aaaaaaaa" "$(cat "$state_dir/codeo-agy-aaaaaaaa.state")"
+    # a user of that name with no state collides too
+    boundary_down
+    exec 7<&-
+    echo 0 >"$cdir/draws"
+    echo "codeo-agy-aaaaaaaa:x:2400:2400:x:$cdir/shim/home/x:/bin/bash" >>"$cdir/shim/passwd"
+    rm "$state_dir/codeo-agy-aaaaaaaa.state"
+    boundary_up a "$checkout" "$scr" "$cdir/agy"
+    assert_eq other-name-2 codeo-agy-bbbbbbbb "$boundary_user"
+    boundary_down
+}
+
+case_reap_removes_a_stale_tmp() {
+    new_case
+    mkdir -p "$state_dir"
+    : >"$state_dir/codeo-agy-cccccccc.tmp"
+    boundary_reap >/dev/null
+    assert_eq tmp-gone "" "$(find "$state_dir" -mindepth 1)"
+}
+
+for c in signal_during_boundary_up name_collision reap_removes_a_stale_tmp checks_order fail_sudo fail_tools fail_sign_in_token fail_user_created fail_checkout_write_refused \
     fail_home_write_refused fail_checkout_not_writable_by_others fail_sudo_as_the_second_user_refused \
     fail_checkout_read fail_checkout_read_profile_b platform world_writable_in_checkout profile_b_mode \
     teardown_order down_idempotent_and_signals reap_stale hostile_names useradd_fails cli_session; do

@@ -25,7 +25,7 @@
 #                                    One boundary per process: fd 9 is the lock.
 #   boundary_down                    idempotent; safe when nothing is up; never fails the caller
 #   boundary_reap                    tears down every state whose lock is free and every passwd entry
-#                                    with the comment codeo-agy-boundary and no state; prints
+#                                    with the comment `codeo-agy-boundary uid=<this uid>` and no state; prints
 #                                    "reaped: <user>" for each; returns 0
 #   boundary_prefix_for <user> <home>  sets boundary_prefix for a user from a state file
 #
@@ -46,6 +46,11 @@ _b_user_re='^codeo-agy-[0-9a-f]{8}$'
 
 boundary_state_dir() {
     printf '%s\n' "${XDG_STATE_HOME:-$HOME/.local/state}/codeo/agy-boundary"
+}
+
+# _b_random_hex: eight hex digits (a function so a test can make the draw deterministic).
+_b_random_hex() {
+    od -An -N4 -tx1 /dev/urandom | tr -d ' \n'
 }
 
 # _b_have <command>: on the PATH, or (the three that live in sbin) in /usr/sbin or /sbin, where an
@@ -143,6 +148,10 @@ _b_teardown() {
     fi
     if _b_home_ok "$home" "$user" && [[ -e $home || -L $home ]]; then
         sudo -n rm -rf -- "$home" 2>/dev/null || true
+        if [[ -e $home || -L $home ]]; then
+            echo "codeo: agy boundary: could not remove $home; the next run retries" >&2
+            return 1
+        fi
     fi
     if [[ -n $file ]]; then
         rm -f -- "$file"
@@ -164,21 +173,34 @@ _b_reap_one() {
     return 0
 }
 
+# _b_reap_tmp <tmp>: with fd 8 open on it; a state that never got its name and whose run is gone.
+_b_reap_tmp() {
+    flock -n 8 || return 0
+    rm -f -- "$1"
+}
+
 boundary_reap() {
-    local dir state name uid comment home
+    local dir state name uid comment home me
     dir=$(boundary_state_dir)
+    me=$(id -u)
     if [[ -d $dir ]]; then
+        for state in "$dir"/*.tmp; do
+            [[ -f $state ]] || continue
+            # shellcheck disable=SC2094 # fd 8 only holds the lock
+            _b_reap_tmp "$state" 8<"$state" || true
+        done
         for state in "$dir"/*.state; do
             [[ -f $state ]] || continue
             # shellcheck disable=SC2094 # fd 8 only holds the lock; the function reads the file by name
             _b_reap_one "$state" 8<"$state" || true
         done
     fi
-    # a passwd entry of ours that no state file names (a crash before the state, or a lost state)
+    # a passwd entry this invoking user created (its comment names the uid) that no state file names
+    # (a crash before the state, or a lost state); another user's entries are theirs to reap
     while IFS=: read -r name _ uid _ comment home _; do
-        [[ $comment == "$_b_comment" && $name =~ $_b_user_re ]] || continue
+        [[ $comment == "$_b_comment uid=$me" && $name =~ $_b_user_re ]] || continue
         [[ -e $dir/$name.state || -e $dir/$name.tmp ]] && continue
-        if _b_teardown "$name" "$uid" "$home" '' '' '' '' ''; then
+        if _b_teardown "$name" "$uid" "$home" '' '' '' '' '' </dev/null; then
             echo "reaped: $name"
         fi
     done < <(getent passwd 2>/dev/null || true)
@@ -272,19 +294,26 @@ _b_up_run() {
     # unlocked), then the user
     (umask 077 && mkdir -p -- "$dir") || { _b_fail "user created" "cannot create the state directory $dir"; return 3; }
     while :; do
-        suffix=$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')
+        suffix=$(_b_random_hex)
         user=codeo-agy-$suffix
-        [[ -e $dir/$user.state ]] || ! getent passwd "$user" >/dev/null 2>&1 && break
+        # a fresh name: no state of that name and no such user
+        if [[ ! -e $dir/$user.state && ! -e $dir/$user.tmp ]] && ! getent passwd "$user" >/dev/null 2>&1; then
+            break
+        fi
     done
     exec 9>"$dir/$user.tmp"
     flock -n 9 || { _b_fail "user created" "cannot lock the state file"; return 3; }
-    printf '%s\n' "user=$user" "profile=$profile" "checkout=$checkout" "mode=$(stat -c %a -- "$checkout")" "scratch=$scratch" >&9
-    mv -- "$dir/$user.tmp" "$dir/$user.state"
+    if ! printf '%s\n' "user=$user" "profile=$profile" "checkout=$checkout" "mode=$(stat -c %a -- "$checkout")" "scratch=$scratch" >&9 ||
+        ! mv -- "$dir/$user.tmp" "$dir/$user.state"; then
+        rm -f -- "$dir/$user.tmp"
+        _b_fail "user created" "cannot write the state file in $dir"
+        return 3
+    fi
     boundary_state=$dir/$user.state
     boundary_user=$user
 
     rc=0
-    entry=$(sudo -n useradd --create-home --user-group --shell /bin/bash --comment "$_b_comment" "$user" 2>&1) || rc=$?
+    entry=$(sudo -n useradd --create-home --user-group --shell /bin/bash --comment "$_b_comment uid=$(id -u)" "$user" 2>&1) || rc=$?
     [[ $rc -eq 0 ]] || { _b_fail "user created" "useradd failed: ${entry:-no message}"; return 3; }
     entry=$(getent passwd "$user" 2>/dev/null) || entry=''
     uid=$(cut -d: -f3 <<<"$entry")

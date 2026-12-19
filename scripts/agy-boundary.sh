@@ -72,6 +72,10 @@ cmd_session() {
         esac
     done
     [[ -n $checkout && -n $scratch && $# -gt 0 ]] || die_usage "session needs --checkout, --scratch and a command after --"
+    trap 'boundary_down' EXIT
+    trap 'down_and_exit 143' TERM
+    trap 'down_and_exit 130' INT
+    trap 'down_and_exit 129' HUP
     boundary_up "$profile" "$checkout" "$scratch" "$agy" || rc=$?
     if [[ $rc -eq 2 ]]; then
         echo "codeo: $boundary_failure" >&2
@@ -80,10 +84,6 @@ cmd_session() {
         echo "codeo: agy boundary not set up: $boundary_failure" >&2
         exit 3
     fi
-    trap 'boundary_down' EXIT
-    trap 'down_and_exit 143' TERM
-    trap 'down_and_exit 130' INT
-    trap 'down_and_exit 129' HUP
     # In the background so a signal is handled at once; stdin kept; fd 9 (the lock) closed for it.
     exec 7<&0
     "$@" "$boundary_state" <&7 7<&- 9>&- &

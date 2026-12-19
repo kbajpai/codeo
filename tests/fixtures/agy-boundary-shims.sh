@@ -7,6 +7,7 @@
 # flag.<name> files, each of which makes one shim misbehave:
 #   flag.platform        uname prints Darwin          flag.sudo             sudo -n <anything> fails
 #   flag.useradd         useradd fails                flag.userdel          userdel fails (the user stays)
+#   flag.useradd-slow    useradd takes two seconds
 #   flag.sudo-as-user    sudo works for the user      flag.ls-readable      ls succeeds for the user anywhere
 #
 # The fake runuser runs the command as the caller, but marks the environment with SHIM_AS_USER=<name>
@@ -59,6 +60,7 @@ EOF
 
     shim useradd <<'EOF'
 log "useradd $*"
+if flag useradd-slow; then sleep 2; fi
 flag useradd && { echo "useradd: cannot lock /etc/passwd; try again later." >&2; exit 1; }
 comment=
 args=("$@")
