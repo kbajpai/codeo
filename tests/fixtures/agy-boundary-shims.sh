@@ -15,7 +15,9 @@
 #   flag.zombie          ps lists only zombie processes (stat Z) of the user
 #   flag.handback-fails  the hand-back find exits non-zero
 #   flag.owned           the set-up ownership find (-user ... -print) prints /srv/leftover: the uid owns a file
-#   flag.sweepfail       the sweep find (-user ... -delete) exits 1
+#   flag.sweepfail       the sweep find (-user ... -delete) exits 2   flag.sweepnoise  it exits 1 (expected noise)
+#   flag.walk127         the set-up ownership find exits 127          flag.walk-eacces  rc 1, stderr Permission denied
+#   flag.walk-enoent     rc 1, stderr only No such file or directory lines
 #   flag.timeout-setup   the set-up ownership scan (timeout ... find ... -quit) times out (exit 124)
 #   flag.timeout-sweep   the teardown sweep (timeout ... -delete) times out (exit 124)
 # The ipcrm shim only logs its arguments.
@@ -145,7 +147,13 @@ for a in "$@"; do
     # a flag says so, and nothing is deleted
     if [[ $a == -user ]]; then
         flag owned && [[ " $* " == *" -print "* ]] && echo /srv/leftover
-        flag sweepfail && [[ " $* " == *" -delete "* ]] && exit 1
+        flag sweepfail && [[ " $* " == *" -delete "* ]] && exit 2
+        flag sweepnoise && [[ " $* " == *" -delete "* ]] && exit 1
+        if [[ " $* " == *" -print "* ]]; then
+            flag walk127 && exit 127
+            flag walk-eacces && { echo "find: '/x': Permission denied" >&2; exit 1; }
+            flag walk-enoent && { printf "find: '/tmp/a': No such file or directory\nfind: '/tmp/b': No such file or directory\n" >&2; exit 1; }
+        fi
         exit 0
     fi
 done

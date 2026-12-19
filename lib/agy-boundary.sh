@@ -113,9 +113,11 @@ _b_sweep() {
     if _b_sweep_starts && _b_owner_excl "$1" "$3"; then
         timeout -k 5 300 sudo -n env PATH=$_b_root_path find "${_b_starts[@]}" -xdev -depth -user "$2" "${_b_excl[@]}" -delete 2>/dev/null || rc=$?
     else
-        rc=1
+        rc=2
     fi
-    [[ $rc -eq 0 ]] && return 0
+    # find's exit 1 (rmdir on a directory holding another owner's files, a bind mount walked twice) is
+    # expected noise; a timeout, a failure to run or a pre-step failure is not
+    [[ $rc -eq 0 || $rc -eq 1 ]] && return 0
     echo "codeo: agy boundary: the sweep of $1's files did not finish; files may remain" >&2
     return 1
 }
@@ -353,7 +355,7 @@ _b_probe_write() {
 
 _b_up_run() {
     local profile=$1 checkout=$2 scratch=$3 agy_cmd=$4
-    local os missing='' tool agy_path token tokens have_token suffix user entry uid home ww rc dir other state
+    local os missing='' tool agy_path token tokens have_token suffix user entry uid home ww rc dir other state errf bad line
 
     if [[ $profile != a && $profile != b ]]; then
         boundary_failure="usage — the profile is a or b, not '$profile'"
@@ -472,13 +474,31 @@ _b_up_run() {
         return 3
     fi
     _b_owner_excl "$user" "$home"
-    ww=$(timeout -k 5 120 sudo -n env PATH=$_b_root_path find "${_b_starts[@]}" -xdev -user "$uid" "${_b_excl[@]}" -print -quit 2>/dev/null) || rc=$?
+    errf=$(mktemp "$dir/$user.walk.XXXXXX") || { _b_fail "uid owns nothing" "cannot make a temporary file in $dir"; return 3; }
+    ww=$(timeout -k 5 120 sudo -n env PATH=$_b_root_path find "${_b_starts[@]}" -xdev -user "$uid" "${_b_excl[@]}" -print -quit 2>"$errf") || rc=$?
+    # fail closed: only rc 0, or rc 1 whose every stderr line is a vanished file, counts as a walk
+    # that finished
+    bad=
+    if [[ $rc -eq 1 ]]; then
+        while IFS= read -r line || [[ -n $line ]]; do
+            [[ $line == *'No such file or directory' ]] || { bad=$line; break; }
+        done <"$errf"
+    fi
+    rm -f -- "$errf"
     if [[ $rc -eq 124 ]]; then
         _b_fail "uid owns nothing" "that uid $uid owns nothing outside its home could not be proved within 120 s"
         return 3
     fi
     if [[ -n $ww ]]; then
         _b_fail "uid owns nothing" "$ww is owned by uid $uid, the second user's"
+        return 3
+    fi
+    if [[ $rc -ne 0 && $rc -ne 1 ]]; then
+        _b_fail "uid owns nothing" "the ownership walk could not run (exit $rc)"
+        return 3
+    fi
+    if [[ $rc -eq 1 && -n $bad ]]; then
+        _b_fail "uid owns nothing" "the ownership walk could not read $bad, so it could not be proved"
         return 3
     fi
     printf '%s\n' "proved=1" >>"$boundary_state"

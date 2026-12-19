@@ -234,6 +234,51 @@ case_fail_uid_owns_nothing() {
     assert_eq no-delete "" "$(grep -E -- ' -delete|^ipcrm ' "$log" || true)"
     assert_match userdel '^userdel -r -f ' "$(grep '^userdel ' "$log")"
 }
+setup_walk127() { touch "$cdir/shim/flag.walk127"; }
+setup_walk_eacces() { touch "$cdir/shim/flag.walk-eacces"; }
+case_fail_uid_owns_nothing_walk_error() {
+    fail_case "uid owns nothing" setup_walk127
+    assert_match not-run '^uid owns nothing — the ownership walk could not run \(exit 127\)$' "$boundary_failure"
+    assert_eq no-delete "" "$(grep -E -- ' -delete|^ipcrm ' "$log" || true)"
+    fail_case "uid owns nothing" setup_walk_eacces
+    assert_match unreadable "^uid owns nothing — the ownership walk could not read find: '/x': Permission denied, so it could not be proved\$" "$boundary_failure"
+}
+case_uid_owns_nothing_tolerates_vanished_files() {
+    new_case
+    touch "$cdir/shim/flag.walk-enoent"
+    local rc=0
+    boundary_up a "$checkout" "$scr" "$cdir/agy" || rc=$?
+    assert_eq rc 0 "$rc"
+    assert_match proved '(^|'$'\n'')proved=1($|'$'\n'')' "$(cat "$boundary_state")"
+    boundary_down
+    assert_clean
+}
+case_reap_unproved_state_never_sweeps() {
+    new_case
+    (
+        boundary_up a "$checkout" "$scr" "$cdir/agy"
+        # the run died before (or without) the proof: drop the line
+        grep -vx 'proved=1' "$boundary_state" >"$cdir/st" && cat "$cdir/st" >"$boundary_state"
+        kill -KILL "$BASHPID"
+    ) 2>/dev/null || true
+    echo 2345 >"$cdir/shim/next.uid"
+    : >"$log"
+    boundary_reap >/dev/null 2>&1
+    assert_eq no-sweep-no-ipcrm "" "$(grep -E -- ' -delete|^ipcrm ' "$log" || true)"
+    assert_match userdel '^userdel -r -f ' "$(grep '^userdel ' "$log")"
+    assert_clean
+}
+case_sweep_exit_one_is_quiet() {
+    new_case
+    boundary_up a "$checkout" "$scr" "$cdir/agy"
+    touch "$cdir/shim/flag.sweepnoise"
+    local err
+    _b_read_state "$boundary_state"
+    err=$(_b_teardown "$_b_user" "$_b_uid" "$_b_home" "$_b_checkout" "$_b_mode" "$_b_profile" "$_b_scratch" "$boundary_state" 2>&1 >/dev/null)
+    assert_eq quiet "" "$err"
+    boundary_down
+    assert_clean
+}
 case_fail_uid_owns_nothing_timeout() {
     fail_case "uid owns nothing" setup_timeout_setup
     assert_match detail 'could not be proved within 120 s$' "$boundary_failure"
@@ -662,7 +707,7 @@ case_reap_removes_a_stale_tmp() {
     assert_eq tmp-gone "" "$(find "$state_dir" -mindepth 1)"
 }
 
-for c in fail_scratch_writable fail_uid_owns_nothing fail_uid_owns_nothing_timeout sweep_starting_points ipc_removed sweep_failure_continues short_mode_round_trip token_unified_layout token_only_empty signal_during_boundary_up name_collision reap_removes_a_stale_tmp checks_order fail_sudo fail_tools fail_tools_ps fail_sign_in_token fail_user_created fail_checkout_write_refused \
+for c in fail_scratch_writable fail_uid_owns_nothing fail_uid_owns_nothing_timeout fail_uid_owns_nothing_walk_error uid_owns_nothing_tolerates_vanished_files reap_unproved_state_never_sweeps sweep_exit_one_is_quiet sweep_starting_points ipc_removed sweep_failure_continues short_mode_round_trip token_unified_layout token_only_empty signal_during_boundary_up name_collision reap_removes_a_stale_tmp checks_order fail_sudo fail_tools fail_tools_ps fail_sign_in_token fail_user_created fail_checkout_write_refused \
     fail_home_write_refused fail_checkout_not_writable_by_others fail_sudo_as_the_second_user_refused \
     fail_checkout_read fail_checkout_read_profile_b platform world_writable_in_checkout profile_b_mode \
     teardown_sweep_order survivor_blocks_root_steps zombie_does_not_block_teardown handback_failure_is_reported down_idempotent_and_signals reap_stale hostile_names useradd_fails cli_session; do
