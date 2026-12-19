@@ -1220,17 +1220,28 @@ id=00000000-0000-4000-8000-000000000010
 d="$st/brain/$id/.system_generated/logs"
 mkdir -p "$d" "$st/conversations"
 : >"$st/conversations/$id.db"
-u='{"created_at":"2026-12-19T10:00:00Z","source":"USER_EXPLICIT","status":"DONE","step_index":0,"type":"USER_INPUT"}'
-m='{"created_at":"2026-12-19T10:00:01Z","source":"MODEL","status":"DONE","step_index":1,"type":"PLANNER_RESPONSE"}'
-w='{"created_at":"2026-12-19T10:00:01Z","source":"MODEL","status":"WAITING_FOR_USER","step_index":1,"type":"PLANNER_RESPONSE"}'
-case "$M" in
-  ok) printf '%s\n%s\n%s\n%s\n' "$u" "$m" "$u" "$m" ;;
-  early) printf '%s\n%s\n' "$u" "$m" ;;
-  nomodel) printf '%s\n%s\n' "$u" "$u" ;;
-  waitf) printf '%s\n%s\n%s\n%s\n' "$u" "$m" "$u" "$w" ;;
-  empty) : ;;
-  garbage) echo 'not json' ;;
-esac >"$d/transcript_full.jsonl"
+mk() { # mk <time> <kind> [extra-json-fields-with-trailing-comma]
+  case "$2" in
+    u) printf '{"created_at":"2026-12-19T%s.123Z","source":"USER_EXPLICIT","status":"DONE","step_index":0,"type":"USER_INPUT"}\n' "$1" ;;
+    m) printf '{"created_at":"2026-12-19T%s.456Z",%s"source":"MODEL","status":"%s","step_index":1,"type":"PLANNER_RESPONSE"}\n' "$1" "${3:-}" "${4:-DONE}" ;;
+  esac
+}
+{
+  case "$M" in
+    ok) mk 10:00:00 u; mk 10:00:01 m; mk 10:00:20 u; mk 10:00:21 m ;;
+    early) mk 10:00:00 u; mk 10:00:01 m ;;
+    umu) mk 10:00:00 u; mk 10:00:01 m; mk 10:00:20 u ;;
+    quick) mk 10:00:00 u; mk 10:00:01 m; mk 10:00:03 u; mk 10:00:04 m ;;
+    badts) mk 10:00:00 u; mk 10:00:01 m; mk 10:00:20 u | sed 's/"created_at":"[^"]*"/"created_at":"nonsense"/'; mk 10:00:21 m ;;
+    toolc) mk 10:00:00 u; mk 10:00:01 m '"tool_calls":[{"name":"read_file"}],'; mk 10:00:20 u; mk 10:00:21 m ;;
+    nomodel) mk 10:00:00 u; mk 10:00:20 u ;;
+    waitf) mk 10:00:00 u; mk 10:00:01 m; mk 10:00:20 u; mk 10:00:21 m '' WAITING_FOR_USER ;;
+    sigint) mk 10:00:00 u; mk 10:00:01 m; mk 10:00:20 u; mk 10:00:21 m ;;
+    empty) : ;;
+    garbage) echo 'not json' ;;
+  esac
+} >"$d/transcript_full.jsonl"
+[ "$M" != sigint ] || { kill -TERM "$PPID"; sleep 2; }
 exit 0
 STUBEOF
 ti_run() { # ti_run <name> <mode> [args...]: runs the function with a tty stub; sets TI_RC; result lands in $tmp/ti-<name>/
@@ -1257,14 +1268,18 @@ ti_clean() { # ti_clean <name>: the run left no brain entry and no conversation 
 }
 
 ti_ok() {
-  ti_run ok ok && [ "$TI_RC" -eq 0 ] && tiv ok | grep -q '^engineer-wait-interactive: recorded — none in the interactive JSONL transcript' &&
+  ti_run ok ok && [ "$TI_RC" -eq 0 ] && tiv ok | grep -q '^engineer-wait-interactive: recorded — none in the interactive JSONL' &&
+    tiv ok | grep -q 'gap 19s (first reply to second user input)' && tiv ok | grep -q 'no tool-call lines' &&
+    tiv ok | grep -q 'no --mode flag' && tiv ok | grep -q 'approval wait not covered' && ! tiv ok | grep -qi 'default mode' &&
+    [ "$(tiv ok | wc -c)" -le 400 ] &&
     ti_only_line_changed ok && ti_clean ok && wait_value_ok "$tmp/ti-ok/spike-transcripts-result.txt" &&
-    grep -q -- '^-i Say hello' "$tmp/tihome-ok/agy-args" && ! grep -q -- 'dangerously' "$tmp/tihome-ok/agy-args" &&
-    grep -q 'Say hello in one short sentence' "$tmp/ti-ok/out" && grep -q 'read_file' "$tmp/ti-ok/out" && grep -q '/exit' "$tmp/ti-ok/out" &&
+    grep -q -- '^-i Reply with the single word: ready' "$tmp/tihome-ok/agy-args" && ! grep -q -- 'dangerously\|--mode' "$tmp/tihome-ok/agy-args" &&
+    grep -q 'Reply with the single word: ready' "$tmp/ti-ok/out" && grep -q 'Now reply with the single word: done' "$tmp/ti-ok/out" && grep -q '/exit' "$tmp/ti-ok/out" &&
+    ! grep -qi 'approve\|read_file' "$tmp/ti-ok/out" &&
     ! find "$tmp/tihome-ok" -path '*/.gemini/config*' | grep -q .
 }
-check "interactive: a two-prompt session records a value, prints the prompts and instructions, runs agy without --dangerously-skip-permissions, replaces only its line and cleans up" ti_ok
-ti_waitf() { ti_run waitf waitf && tiv waitf | grep -q 'recorded — wait-like field or value in the interactive JSONL transcript: .*WAITING_FOR_USER' && ti_only_line_changed waitf && ti_clean waitf; }
+check "interactive: a two-prompt session records a value, prints the prompts and instructions, runs agy without --dangerously-skip-permissions or --mode, with tool-free prompts, replaces only its line and cleans up" ti_ok
+ti_waitf() { ti_run waitf waitf && tiv waitf | grep -q 'recorded — wait-like field or value in the interactive JSONL: .*WAITING_FOR_USER' && ti_only_line_changed waitf && ti_clean waitf; }
 check "interactive: a wait-like status is named, not called none" ti_waitf
 ti_early() { ti_run early early && ti_nr early 'quit too early' && ti_only_line_changed early && ti_clean early; }
 check "interactive: a session with one user input is not-recorded, quit too early" ti_early
@@ -1280,6 +1295,33 @@ ti_empty() { ti_run empty empty && ti_nr empty 'no readable transcript' && ti_cl
 check "interactive: an empty transcript is not-recorded" ti_empty
 ti_garbage() { ti_run garbage garbage && ti_nr garbage 'no readable transcript' && ti_clean garbage; }
 check "interactive: a transcript that is not JSON lines is not-recorded" ti_garbage
+ti_umu() { ti_run umu umu && ti_nr umu 'no model-response line follows the second user input' && ti_only_line_changed umu && ti_clean umu; }
+check "interactive: user, model, user with no model reply after the second input is not-recorded" ti_umu
+ti_quick() { ti_run quick quick && ti_nr quick 'only 2s, too quickly' && ti_only_line_changed quick && ti_clean quick; }
+check "interactive: a gap under 5 seconds is not-recorded" ti_quick
+ti_badts() { ti_run badts badts && ti_nr badts 'could not be parsed' && ti_clean badts; }
+check "interactive: unparseable timestamps are not-recorded" ti_badts
+ti_toolc() { ti_run toolc toolc && tiv toolc | grep -q 'recorded — .*1 line(s) with tool calls' && ! tiv toolc | grep -q 'no tool-call lines'; }
+check "interactive: tool-call lines are counted in the value" ti_toolc
+ti_sigint() { # the stub signals its parent bash with SIGTERM after leaving a conversation: the exit trap still cleans up and the result is untouched
+  local o="$tmp/ti-sigint" h="$tmp/tihome-sigint"
+  mkdir -p "$o" "$h/.gemini/antigravity-cli/brain" "$h/.gemini/antigravity-cli/conversations"
+  cp "$fx/spike-transcripts-result.txt" "$o/spike-transcripts-result.txt"
+  cp "$tmp/ti-stub-body" "$tmp/ti-stub-sigint"
+  chmod +x "$tmp/ti-stub-sigint"
+  STUB_MODE=sigint HOME="$h" AGY="$tmp/ti-stub-sigint" timeout 60 bash -c '. "$1"; dir=$2; TMO=timeout; is_tty() { return 0; }; mk_work; item_transcripts_interactive' _ "$script" "$o" >/dev/null 2>&1 || true
+  ti_clean sigint && cmp -s "$o/spike-transcripts-result.txt" "$fx/spike-transcripts-result.txt"
+}
+check "interactive: a SIGTERM (SIGINT is ignored by background jobs of a non-interactive shell, so the test sends TERM) during the run still removes the brain and conversation entries and leaves the result untouched" ti_sigint
+ti_main_signedout_notty() { # the tty refusal comes before the sign-in gate: a signed-out agy still gets the terminal message
+  local st="$tmp/ti-so-stub" rc=0 err
+  mkdir -p "$st"
+  printf '#!/usr/bin/env bash\nexit 1\n' >"$st/agy"
+  chmod +x "$st/agy"
+  err=$(PATH="$st:$PATH" HOME="$tmp/tihome-so" timeout 60 bash "$script" transcripts-interactive </dev/null 2>&1 >/dev/null) || rc=$?
+  [ "$rc" -eq 1 ] && printf '%s' "$err" | grep -q 'terminal' && ! printf '%s' "$err" | grep -q 'agy usage'
+}
+check "interactive: with a signed-out agy and no terminal the refusal is the terminal message" ti_main_signedout_notty
 ti_skip() {
   ti_run skip ok --skip && [ "$TI_RC" -eq 0 ] &&
     [ "$(tiv skip)" = "engineer-wait-interactive: not-recorded — interactive capture not run in the time-box" ] &&

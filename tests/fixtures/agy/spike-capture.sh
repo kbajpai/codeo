@@ -1285,36 +1285,53 @@ item_transcripts() {
   emit cleanup "transcripts were read from copies in the work directory; $newb new brain entries and $newc new conversation files from this run are removed by the exit trap, the work directory and the hook logs with it"
   finish transcripts
 }
-# The two fixed prompts of the interactive capture (short, invented, no repository content).
-TI_P1="Say hello in one short sentence."
-TI_P2="Now use your read_file tool on a.txt and tell me its content."
+# The two fixed prompts of the interactive capture: short, invented, tool-free (no file or tool use), so no
+# permission prompt can occur.
+TI_P1="Reply with the single word: ready."
+TI_P2="Now reply with the single word: done."
 TI_KEY=engineer-wait-interactive
 TI_SKIP="not-recorded — interactive capture not run in the time-box"
 is_tty() { [ -t 0 ]; } # overridden by the offline tests
+ti_need_tty() {
+  is_tty && return 0
+  echo "spike-capture: transcripts-interactive needs a terminal on standard input (it starts agy for you); run it in the container's terminal, or pass --skip to record that it was not run." >&2
+  exit 1
+}
 ti_replace() { # ti_replace <value>: replaces ONLY the engineer-wait-interactive line of the committed result, every other line byte-identical
   local res="$dir/spike-transcripts-result.txt" line n
   [ -f "$res" ] || { echo "spike-capture: $res does not exist; run the transcripts item first." >&2; return 1; }
   n=$(grep -c "^$TI_KEY: " "$res" || true)
   [ "$n" -eq 1 ] || { echo "spike-capture: $res holds $n $TI_KEY lines, expected 1." >&2; return 1; }
   line=$(printf '%s: %s' "$TI_KEY" "$1" | scrub)
-  awk -v key="$TI_KEY: " -v new="$line" 'index($0, key) == 1 { print new; next } { print }' "$res" >"$res.part" || { rm -f "$res.part"; return 1; }
+  TI_NEW="$line" awk 'BEGIN { key = "'"$TI_KEY"': "; new = ENVIRON["TI_NEW"] } index($0, key) == 1 { print new; next } { print }' "$res" >"$res.part" || { rm -f "$res.part"; return 1; }
   mv "$res.part" "$res"
   echo "spike-capture: updated the $TI_KEY line of $res"
 }
+# ti_facts <jsonl>: one JSON object: nu (user inputs), nm (model lines), after (a model line after the second user input),
+# tools (lines carrying tool calls), gap (seconds from the first model reply to the second user input, null when unparseable)
+ti_facts() {
+  jq -s -c '
+    def ts: (.created_at // "") | if type == "string" then (sub("\\.[0-9]+"; "") | try fromdate catch null) else null end;
+    [to_entries[] | select(.value.type == "USER_INPUT") | .key] as $u
+    | {nu: ($u | length),
+       nm: (map(select(.source == "MODEL")) | length),
+       tools: (map(select(((.tool_calls // []) | length) > 0)) | length),
+       after: (if ($u | length) < 2 then false else ([.[$u[1] + 1:][] | select(.source == "MODEL")] | length > 0) end),
+       gap: (if ($u | length) < 2 then null else
+               ([.[$u[0] + 1:$u[1]][] | select(.source == "MODEL")][0] | ts) as $m
+               | (.[$u[1]] | ts) as $s
+               | if $m == null or $s == null then null else $s - $m end end)}' "$1"
+}
 item_transcripts_interactive() { # item_transcripts_interactive [--skip]
-  local best='' bl=-1 id f l rc=0 files=() hits nu nm sc=0
+  local best='' bl=-1 id f l rc=0 files=() hits nu nm sc=0 facts after tools gap
   if [ "${1:-}" = --skip ]; then ti_replace "$TI_SKIP"; return; fi
-  if ! is_tty; then
-    echo "spike-capture: transcripts-interactive needs a terminal on standard input (it starts agy for you); run it in the container's terminal, or pass --skip to record that it was not run." >&2
-    exit 1
-  fi
+  ti_need_tty
   echo "Interactive agy capture. agy starts in a throwaway directory and gets the first prompt."
   echo "  1. If the first prompt is not already sent, type it:   $TI_P1"
   echo "  2. Wait about ten seconds for the answer."
-  echo "  3. Type the second prompt (approve a tool request if agy asks):   $TI_P2"
+  echo "  3. Type the second prompt:   $TI_P2"
   echo "  4. Then type /exit."
   cd "$work"
-  echo hello >a.txt
   "${AGY:-agy}" -i "$TI_P1" || rc=$?
   # read the new conversation entry before the exit trap removes it
   { ls "$state/brain" 2>/dev/null || true; } | sort | comm -13 "$work/brain-before" - >"$work/brain-new"
@@ -1331,21 +1348,35 @@ item_transcripts_interactive() { # item_transcripts_interactive [--skip]
   elif [ -z "$best" ]; then
     norec "$TI_KEY" "no readable transcript of a new conversation was found after agy quit"
   else
-    nu=$(jq -r 'select(.type == "USER_INPUT") | 1' "$best" | wc -l | tr -d ' ')
-    nm=$(jq -r 'select(.source == "MODEL") | 1' "$best" | wc -l | tr -d ' ')
+    facts=$(ti_facts "$best") || facts=''
+    nu=$(printf '%s' "$facts" | jq -r '.nu // empty' 2>/dev/null || true)
+    nm=$(printf '%s' "$facts" | jq -r '.nm // empty' 2>/dev/null || true)
+    after=$(printf '%s' "$facts" | jq -r '.after' 2>/dev/null || true)
+    tools=$(printf '%s' "$facts" | jq -r '.tools // 0' 2>/dev/null || true)
+    gap=$(printf '%s' "$facts" | jq -r '.gap // "null"' 2>/dev/null || true)
     files=("$best")
-    if [ "$nu" -lt 2 ]; then
+    if [ -z "$nu" ]; then
+      norec "$TI_KEY" "the transcript could not be analysed"
+    elif [ "$nu" -lt 2 ]; then
       norec "$TI_KEY" "the transcript holds $nu user input line(s), fewer than the two prompts; agy was quit too early"
     elif [ "$nm" -eq 0 ]; then
       norec "$TI_KEY" "the transcript holds no model-response line, so an absent wait field proves nothing"
+    elif [ "$after" != true ]; then
+      norec "$TI_KEY" "no model-response line follows the second user input; agy was quit too early"
+    elif [ "$gap" = null ]; then
+      norec "$TI_KEY" "the timestamps of the first reply and the second user input could not be parsed, so the wait cannot be measured"
+    elif [ "$gap" -lt 5 ]; then
+      norec "$TI_KEY" "the second prompt followed the first reply after only ${gap}s, too quickly to show a wait"
     else
       hits=$(tr_wait_hits "${files[@]}") || sc=$?
+      local toolnote="no tool-call lines"
+      [ "$tools" -eq 0 ] || toolnote="$tools line(s) with tool calls"
       if [ "$sc" -ne 0 ]; then
         norec "$TI_KEY" "the wait scan of the interactive transcript failed (jq exit $sc)"
       elif [ -n "$hits" ]; then
-        rec "$TI_KEY" "wait-like field or value in the interactive JSONL transcript: $hits ($nu user inputs, $nm model responses, default mode)"
+        rec "$TI_KEY" "wait-like field or value in the interactive JSONL: $hits; $nu user inputs, $nm model responses, gap ${gap}s (first reply to second user input), $toolnote; no --mode flag; approval wait not covered (tool-free prompts)"
       else
-        rec "$TI_KEY" "none in the interactive JSONL transcript: no wait, approval or permission name in its keys or type, status and source values ($nu user inputs, $nm model responses, default mode)"
+        rec "$TI_KEY" "none in the interactive JSONL keys, type, status, source; $nu user inputs, $nm model responses, gap ${gap}s (first reply to second user input), $toolnote; no --mode flag; approval wait not covered (tool-free prompts)"
       fi
     fi
   fi
@@ -1590,6 +1621,7 @@ main() {
       exit 2
       ;;
   esac
+  [ "$item" != transcripts-interactive ] || [ "${2:-}" = --skip ] || ti_need_tty
   need_tools "$item"
   if [ "$item" = transcripts-interactive ] && [ "${2:-}" = --skip ]; then
     mk_work
