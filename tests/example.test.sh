@@ -292,6 +292,19 @@ the_dotnet_sdk_is_pinned_and_checked() {
     [[ $run =~ builds\.dotnet\.microsoft\.com/dotnet/Sdk/.*sha512sum\ -c.*tar\  ]] || fail "the SDK RUN does not check sha512sum -c between the download and tar"
 }
 
+# The key RUN $1 compares the keyring fingerprints with ARG $2 and only then, past its exit 1, installs the key with $3 ($4 names the RUN).
+the_key_is_compared_before_it_is_installed() {
+    local run=$1 var=$2 inst=$3 label=$4 cmp before rest
+    cmp="[ \"\$fp\" = \"\${${var}}\" ]"
+    [[ $run == *"$cmp"* ]] || fail "the $label RUN does not compare \$fp with \${${var}}"
+    before=${run%%"$cmp"*}
+    [[ $before != *"$inst"* ]] || fail "the $label RUN installs the key before it compares the fingerprints"
+    rest=${run#*"$cmp"}
+    [[ $rest == *'exit 1'* ]] || fail "the $label RUN has no exit 1 after the fingerprint compare"
+    rest=${rest#*'exit 1'}
+    [[ $rest == *"$inst"* ]] || fail "the $label RUN does not install the key after the compare"
+}
+
 node_comes_from_nodesource_with_a_pinned_key() {
     local df="$ex/.devcontainer/Dockerfile" run n needle rest
     ! grep -qE 'setup_22|\| *bash' "$df" || fail "the Dockerfile still pipes NodeSource's setup script into bash"
@@ -304,6 +317,12 @@ node_comes_from_nodesource_with_a_pinned_key() {
         [[ $rest == *"$needle"* ]] || fail "the Node RUN lacks '$needle', or has it out of order"
         rest=${rest#*"$needle"}
     done
+    # shellcheck disable=SC2016  # the literal $(...) text of the Dockerfile
+    for needle in 'printf '"'"'Package: nodejs\nPin: origin deb.nodesource.com\nPin-Priority: 600\n'"'"' > /etc/apt/preferences.d/nodejs' '&& [ "$(node --version | cut -d. -f1)" = v22 ]'; do
+        [[ $run == *"$needle"* ]] || fail "the Node RUN lacks '$needle'"
+    done
+    [[ $run == *'= v22 ]' ]] || fail "the Node RUN does not end with the v22 assertion"
+    the_key_is_compared_before_it_is_installed "$run" NODESOURCE_APT_FINGERPRINTS 'install -m 0644 /tmp/nodesource.asc' Node
 }
 
 the_docker_apt_key_is_pinned_by_fingerprint() {
@@ -317,6 +336,17 @@ the_docker_apt_key_is_pinned_by_fingerprint() {
         [[ $rest == *"$needle"* ]] || fail "the Docker RUN lacks '$needle', or has it out of order"
         rest=${rest#*"$needle"}
     done
+    the_key_is_compared_before_it_is_installed "$run" DOCKER_APT_FINGERPRINTS 'install -m 0644 /tmp/docker.asc' Docker
+}
+
+the_key_compare_check_notices_a_dropped_compare() {
+    local df="$ex/.devcontainer/Dockerfile" run cmp out
+    run=$(sed -e ':a' -e '/\\$/{N;s/\\\n//;ba}' "$df" | grep 'docker\.asc' | grep 'apt-get install')
+    # shellcheck disable=SC2016  # the literal ${...} text of the Dockerfile
+    cmp='[ "$fp" = "${DOCKER_APT_FINGERPRINTS}" ]'
+    out=$(the_key_is_compared_before_it_is_installed "$run" DOCKER_APT_FINGERPRINTS 'install -m 0644 /tmp/docker.asc' Docker 2>&1) || fail "the unmutated Docker RUN fails the compare check"
+    out=$(the_key_is_compared_before_it_is_installed "${run/"$cmp"/}" DOCKER_APT_FINGERPRINTS 'install -m 0644 /tmp/docker.asc' Docker 2>&1) || true
+    [[ $out == *FAIL* || $out == *"does not compare"* ]] || fail "dropping the Docker compare went unnoticed"
 }
 
 kubectl_is_pinned_and_checked() {
@@ -352,7 +382,7 @@ for c in suites_merge_into_a_config_and_doctor_resolves_them the_dockerfile_exte
     run_suites_does_not_let_a_suite_swallow_the_rest run_suites_fails_when_a_test_phase_fails run_suites_passes_arguments_through_bash_c \
     run_suites_fails_on_invalid_config the_manifests_name_no_codeo_project \
     generate_web_names_a_pinned_cli_and_refuses_an_existing_app the_dockerfile_points_chrome_bin_at_a_no_sandbox_wrapper \
-    host_run_refuses_without_docker_and_arguments host_run_ignores_codeo_overrides host_run_checks_the_toolchain_before_the_suites host_run_accepts_only_the_unreadable_base_config_of_plugin_allow the_web_suite_installs_its_dependencies_before_it_builds the_dotnet_sdk_is_pinned_and_checked node_comes_from_nodesource_with_a_pinned_key the_docker_apt_key_is_pinned_by_fingerprint kubectl_is_pinned_and_checked playwright_is_pinned_by_version; do
+    host_run_refuses_without_docker_and_arguments host_run_ignores_codeo_overrides host_run_checks_the_toolchain_before_the_suites host_run_accepts_only_the_unreadable_base_config_of_plugin_allow the_web_suite_installs_its_dependencies_before_it_builds the_dotnet_sdk_is_pinned_and_checked node_comes_from_nodesource_with_a_pinned_key the_docker_apt_key_is_pinned_by_fingerprint the_key_compare_check_notices_a_dropped_compare kubectl_is_pinned_and_checked playwright_is_pinned_by_version; do
     "$c"
 done
 echo "all cases passed"
