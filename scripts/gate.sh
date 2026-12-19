@@ -64,14 +64,12 @@ gate_cfg() {
 # gate_layer <key>: prints "<source> <value>" for a per-user key: the user layer, else the committed
 # gate.<key>, else "default" with an empty value. A user layer that cannot be used dies (exit 2) with its reason.
 gate_layer() {
-    local key=$1 v rc=0 msg
-    msg=$(mktemp) || die "cannot create a temporary file"
-    v=$(gate_user_get "$key" 2> "$msg") || rc=$?
+    local key=$1 v rc=0
+    # stdout carries only the value (rc 0); on rc 2 the reason is all that is printed
+    v=$(gate_user_get "$key" 2>&1) || rc=$?
     if ((rc == 2)); then
-        msg=$(<"$msg")
-        die "${msg#codeo gate: }"
+        die "${v#codeo gate: }"
     fi
-    rm -f "$msg"
     if ((rc == 0)); then
         printf 'user %s' "$v"
         return 0

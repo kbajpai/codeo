@@ -365,6 +365,21 @@ t_the_refusal_names_the_switch() {
     assert_contains "hint" "codeo gate config set mode local" "$err"
 }
 
+t_gate_layer_leaves_no_temp_files() {
+    gate_setup '{"mode":"local"}'
+    local tdir=$scratch/tmpdir
+    rm -rf "$tdir"
+    mkdir -p "$tdir" "$(dirname "$(ufile z)")"
+    echo '{not json' >"$(ufile z)"
+    TMPDIR=$tdir user_run z settings
+    assert_eq "corrupt rc" 2 "$rc"
+    assert_eq "corrupt leaves TMPDIR empty" "" "$(ls -A "$tdir")"
+    echo '{"o/r":{"mode":"local"}}' >"$(ufile z)"
+    TMPDIR=$tdir user_run z settings
+    assert_eq "valid rc" 0 "$rc"
+    assert_eq "valid leaves TMPDIR empty" "" "$(ls -A "$tdir")"
+}
+
 cases=(
     t_config_set_show_unset_round_trip
     t_config_set_refuses_bad_values_and_unknown_keys
@@ -390,6 +405,7 @@ cases=(
     t_settings_resolve_from_a_subdirectory_and_a_worktree
     t_an_invalid_user_value_is_reported_like_a_repository_one
     t_the_refusal_names_the_switch
+    t_gate_layer_leaves_no_temp_files
 )
 for c in "${cases[@]}"; do
     case_desc=$c

@@ -897,8 +897,10 @@ gate_shellcheck_pin_mismatch() {
     printf '%s %s\n' "${installed:-unknown}" "$pinned"
 }
 
-# gate: only when gate.mode is local (the gatekeeper runs on this machine), and a fail row for a mode that is
-# neither github nor local. The settings are read by gate.sh itself, so doctor and the gatekeeper agree on them.
+# gate: only when the effective mode is not github: the person's own mode (gate.sh config get mode), else the
+# committed gate.mode (local: the gatekeeper runs on this machine). It is also a fail row for a mode that is neither
+# github nor local, and for an unusable user settings file. The settings are read by gate.sh itself, so doctor and
+# the gatekeeper agree on them.
 if [[ $config_ok -eq 1 && ( -n $gate_user_err || ( -n $gate_mode && $gate_mode != github ) ) ]]; then
     gate_miss=() gate_msg="" gate_mac_state=ok
     if [[ -n $gate_user_err ]]; then

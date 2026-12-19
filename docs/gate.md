@@ -134,11 +134,11 @@ sequenceDiagram
     A->>GH: labels it ready-to-merge
     A->>A: codeo gate run validates the trial merge
     A->>GH: gh pr merge (succeeds once the required checks are in)
-    B->>GH: merges his own pull requests by hand
+    B->>GH: merges pull requests by hand
 ```
 
 - GitHub CI keeps running for every pull request, because the gate never edits the workflows. The gate's merge call succeeds only once GitHub has the required checks, or when the account may bypass them.
-- The ``ready-to-merge`` label is the explicit hand-over to any gatekeeper. A person in GitHub mode does not apply it, and merges by hand.
+- The `ready-to-merge` label is the explicit hand-over to any gatekeeper. A person in GitHub mode does not apply it, and merges by hand.
 - The lock is per clone, so two gatekeepers are not serialized: a pull request validated by one can move `origin/main` under the other, which the final re-check then reports (exit 3).
 - The file is per person per machine, so a fresh clone or an issue container starts from the repository default until you set your own mode there.
 
