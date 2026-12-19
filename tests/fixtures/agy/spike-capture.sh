@@ -1046,7 +1046,222 @@ SKILL
   emit cleanup "superpowers uninstall exit $n; temporary HOME (with the installed plugins) removed; new brain and conversation entries removed at exit"
   finish skills
 }
-item_transcripts() { :; }
+# --- item 5: transcripts (unattended) ------------------------------------------------------------------------
+TR_OK=0
+tr_load() { # tr_load <file>: TR_OK=1 only for a regular, non-empty file whose every line is a JSON object
+  TR_OK=0
+  [ -f "$1" ] && [ ! -L "$1" ] && [ -s "$1" ] || return 1
+  jq -e -s 'length > 0 and all(.[]; type == "object") and (map(keys | length) | add) > 0' "$1" >/dev/null 2>&1 || return 1
+  TR_OK=1
+}
+tr_copy() { # tr_copy <src> <dest>: a regular file (never a symlink) of at most 50 MB
+  [ -f "$1" ] && [ ! -L "$1" ] && [ "$(wc -c <"$1")" -le 52428800 ] || return 1
+  cp "$1" "$2"
+}
+tr_lines() { jq -c . "$1" | wc -l | tr -d ' '; }
+tr_keys() { jq -r 'keys[]' "$1" | sort -u | paste -sd, -; }
+db_schema() { # db_schema <db>: "table:col,col" per line; 2 when neither sqlite3 nor python3 exists, 1 when unreadable
+  local q="select m.name||':'||group_concat(p.name,',') from sqlite_master m, pragma_table_info(m.name) p where m.type='table' group by m.name order by m.name"
+  if command -v sqlite3 >/dev/null 2>&1; then
+    sqlite3 -readonly "$1" "$q" 2>/dev/null || return 1
+  elif command -v python3 >/dev/null 2>&1; then
+    python3 -I -c '
+import sqlite3, sys
+c = sqlite3.connect("file:" + sys.argv[1] + "?mode=ro", uri=True)
+for (n,) in c.execute("select name from sqlite_master where type=\"table\" order by name").fetchall():
+    print(n + ":" + ",".join(r[1] for r in c.execute("pragma table_info(\"%s\")" % n)))
+' "$1" 2>/dev/null || return 1
+  else
+    return 2
+  fi
+}
+
+TP_OK=0
+TP_WHY=''
+TP_LOG=''
+TP_OUT=''
+tr_probe() { # tr_probe <prompt>: one --print run with every hook logging its stdin; sets TP_OK, TP_WHY, TP_LOG, TP_OUT
+  TP_OK=0 TP_WHY=''
+  if hk_run transcripts all accept-edits "$1"; then TP_OK=1; else TP_WHY="the run $ATTEMPT_WHY"; fi
+  TP_LOG=$HK_LOG TP_OUT=$HK_OUT
+}
+tr_path() { # tr_path <log> <root|child>: the first transcriptPath logged by the root (or a child) conversation
+  jq -r --arg w "$2" 'select((.stdin.conversationId // "") != "" and ((.stdin.conversationId == .stdin.rootConversationId) == ($w == "root"))) | .stdin.transcriptPath // empty' "$1" 2>/dev/null | head -n1 || true
+}
+tr_convid() { # tr_convid <log> <root|child>
+  jq -r --arg w "$2" 'select((.stdin.conversationId // "") != "" and ((.stdin.conversationId == .stdin.rootConversationId) == ($w == "root"))) | .stdin.conversationId' "$1" 2>/dev/null | head -n1 || true
+}
+# tr_fetch <log> <root|child> <dest>: copies that conversation's transcript out of agy's state before the exit trap removes it
+tr_fetch() {
+  local p
+  p=$(tr_path "$1" "$2")
+  [ -n "$p" ] || return 1
+  tr_copy "$p" "$3" 2>/dev/null || return 1
+}
+tr_wait_hits() { # tr_wait_hits <file>...: field names and enum values that look like a wait, approval or permission state
+  jq -r '(keys[]), ((.tool_calls // [])[]? | keys[]), (.type, .status, .source | strings)' "$@" 2>/dev/null |
+    grep -Ei 'wait|approv|permission|pending|confirm|await|interact' | sort -u | paste -sd, - || true
+}
+
+item_transcripts() {
+  local pa_ok pa_why pb_ok pb_why logb outb rc n k ts tk fmt p id keys
+  local ra="$work/root-a.jsonl" rb="$work/root-b.jsonl" cb="$work/child-b.jsonl" db="$work/root-a.db" shape="$dir/spike-transcripts-shape.txt"
+  local a_ok=0 b_ok=0 c_ok=0 nm nb
+  cd "$work"
+  echo hello >a.txt
+
+  # probe A: a read, with every hook logging its stdin; the transcript is read before the exit trap removes it
+  tr_probe "Use your read_file tool on a.txt and tell me its content."
+  pa_ok=$TP_OK pa_why=$TP_WHY
+  local loga=$TP_LOG outa=$TP_OUT
+  # probe B: a subagent request (two tries when the model does not delegate)
+  pb_ok=0 pb_why=''
+  for _ in 1 2; do
+    tr_probe "Use a subagent (your delegation tool) to read a.txt and report its first word."
+    pb_ok=$TP_OK pb_why=$TP_WHY logb=$TP_LOG outb=$TP_OUT
+    [ "$pb_ok" -eq 1 ] || break
+    rm -f "$rb"
+    if tr_fetch "$logb" root "$rb" && tr_load "$rb" && [ "$(jq -r '(.tool_calls // [])[]? | .name' "$rb" | grep -c '^invoke_subagent$' || true)" -gt 0 ]; then break; fi
+  done
+  [ "$pb_ok" -eq 1 ] && [ -s "$rb" ] && { tr_load "$rb" || true; } && b_ok=$TR_OK
+
+  # transcript A
+  local pathn=0 totn=0 havep=0 root_id=''
+  if [ "$pa_ok" -eq 1 ]; then
+    totn=$(jq -r '.event' "$loga" 2>/dev/null | grep -c . || true)
+    pathn=$(jq -r 'select((.stdin.transcriptPath // "") != "") | 1' "$loga" 2>/dev/null | wc -l | tr -d ' ')
+    root_id=$(tr_convid "$loga" root)
+    if tr_fetch "$loga" root "$ra" && tr_load "$ra"; then a_ok=1; fi
+    if tr_path "$loga" root | grep -q .; then havep=1; fi
+  fi
+
+  # transcript-path-in-hook
+  if [ "$pa_ok" -ne 1 ]; then
+    norec transcript-path-in-hook "the read run $pa_why"
+  elif [ "$pathn" -eq 0 ] || [ "$havep" -eq 0 ]; then
+    norec transcript-path-in-hook "no logged hook payload carried a transcriptPath (the hook fired $totn times); not read as a verdict"
+  else
+    p=$(tr_path "$loga" root)
+    local where=elsewhere exists=no
+    case "$p" in */brain/*/.system_generated/logs/*) where="inside brain/<id>/.system_generated/logs/, file $(basename "$p")" ;; */brain/*) where="inside brain/<id>/" ;; esac
+    [ -f "$p" ] && exists=yes
+    rec transcript-path-in-hook "$pathn of $totn logged payloads carry transcriptPath; it points $where; the file exists after the run: $exists; also in payloads: conversationId, rootConversationId, artifactDirectoryPath"
+  fi
+
+  # the SQLite twin of the same conversation
+  local dbtxt='' sc=0
+  if [ "$a_ok" -eq 1 ] && printf '%s' "$root_id" | grep -Eq "$uuid" && tr_copy "$state/conversations/$root_id.db" "$db" 2>/dev/null; then
+    for k in -wal -shm; do [ -f "$state/conversations/$root_id.db$k" ] && tr_copy "$state/conversations/$root_id.db$k" "$db$k" || true; done
+    if [ "$(head -c 15 "$db")" = "SQLite format 3" ]; then
+      db_schema "$db" >"$work/schema.txt" || sc=$?
+      if [ "$sc" -eq 0 ] && [ -s "$work/schema.txt" ]; then
+        nm=$(grep -c . "$work/schema.txt" || true)
+        dbtxt="conversations/<id>.db is SQLite 3 with $nm tables (names and columns in spike-transcripts-shape.txt)"
+      elif [ "$sc" -eq 2 ]; then
+        dbtxt="conversations/<id>.db is SQLite 3; tables [not recorded: neither sqlite3 nor python3]"
+      else
+        dbtxt="conversations/<id>.db is SQLite 3; tables [not recorded: the schema could not be read]"
+      fi
+    else
+      dbtxt="conversations/<id>.db is not SQLite 3 (first bytes differ)"
+    fi
+  else
+    dbtxt="conversations/<id>.db [not recorded: not found or unreadable]"
+  fi
+
+  # transcript-format, timestamps, token-fields: all from the parsed transcript A
+  if [ "$a_ok" -ne 1 ]; then
+    for k in transcript-format timestamps token-fields; do norec "$k" "the transcript of the read run was not found, copied and parsed as JSON lines (${pa_why:-no readable transcript})"; done
+  else
+    n=$(tr_lines "$ra")
+    keys=$(tr_keys "$ra")
+    rec transcript-format "JSONL (one JSON object per line), $n lines in the read run, top-level keys: $keys; $dbtxt"
+    ts=$(jq -r 'keys[] | select(test("time|date|_at$|stamp|^ts$"; "i"))' "$ra" | sort -u | paste -sd, - || true)
+    if [ -n "$ts" ]; then
+      k=${ts%%,*}
+      rec timestamps "field(s) $ts: $k on $(jq -r --arg k "$k" 'select(has($k)) | 1' "$ra" | wc -l | tr -d ' ') of $n lines; value shape $(jq -r --arg k "$k" 'select(has($k)) | .[$k] | if type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}(\\.[0-9]+)?Z$") then "ISO-8601 UTC" else type end' "$ra" | sort -u | paste -sd, -)"
+    else
+      rec timestamps "no timestamp-like field among the $n parsed lines' top-level keys ($keys)"
+    fi
+    nm=$(jq -r 'select(.source == "MODEL") | 1' "$ra" | wc -l | tr -d ' ')
+    if [ "$nm" -eq 0 ]; then
+      norec token-fields "the parsed transcript holds no model-response line, so token fields cannot be told absent"
+    else
+      tk=$(jq -r 'select(.source == "MODEL") | keys[] | select(test("token"; "i"))' "$ra" | sort -u | paste -sd, - || true)
+      local usage=''
+      usage=$(grep '^{' "$outa" 2>/dev/null | tail -n1 | jq -r 'if (.usage | type) == "object" then "--output-format json reports usage keys " + (.usage | keys | join(",")) else "" end' 2>/dev/null || true)
+      [ -n "$usage" ] || usage="[print-mode usage keys not recorded: no usage object in the JSON answer]"
+      if [ -n "$tk" ]; then
+        rec token-fields "transcript model-response lines carry $tk ($(jq -r 'select(.source == "MODEL" and (keys | map(test("token")) | any)) | 1' "$ra" | wc -l | tr -d ' ') of $nm); $usage"
+      else
+        rec token-fields "no token field on the $nm model-response lines (keys: $keys); $usage"
+      fi
+    fi
+    {
+      echo "# Reduced shape of one print-mode transcript (names and types only; no conversation text)"
+      echo "transcript-file: transcript_full.jsonl, $n lines, one JSON object per line"
+      jq -rs --argjson n "$n" '[.[] | to_entries[] | {k: .key, t: (.value | type)}] | group_by(.k) | .[] | "line-key: \(.[0].k) \([.[].t] | unique | join("|")) on \(length) of \($n) lines"' "$ra"
+      echo "line-type-values: $(jq -r '.type // empty' "$ra" | sort -u | paste -sd, -)"
+      echo "line-status-values: $(jq -r '.status // empty' "$ra" | sort -u | paste -sd, -)"
+      echo "line-source-values: $(jq -r '.source // empty' "$ra" | sort -u | paste -sd, -)"
+      if [ "$sc" -eq 0 ] && [ -s "$work/schema.txt" ]; then
+        echo "db-file: conversations/<id>.db, SQLite format 3"
+        sed 's/^\([^:]*\):/db-table: \1 columns: /' "$work/schema.txt"
+      fi
+    } | scrub >"$work/shape.part"
+  fi
+
+  # subagent-calls: from probe B only
+  if [ "$pb_ok" -ne 1 ]; then
+    norec subagent-calls "the subagent run ${pb_why#the run }"
+  elif [ "$b_ok" -ne 1 ]; then
+    norec subagent-calls "the subagent run's transcript was not found, copied and parsed as JSON lines"
+  else
+    nb=$(jq -r '(.tool_calls // [])[]? | .name' "$rb" | grep -c '^invoke_subagent$' || true)
+    if [ "$nb" -eq 0 ]; then
+      norec subagent-calls "the model did not call invoke_subagent in either of two runs; not a statement about agy"
+    else
+      local argn ids rootsame ctxt
+      argn=$(jq -r '(.tool_calls // [])[]? | select(.name == "invoke_subagent") | (.args // {}) | keys[]' "$rb" | sort -u | paste -sd, -)
+      ids=$(jq -r '.stdin.conversationId // empty' "$logb" | sort -u | grep -c . || true)
+      rootsame=$(jq -r 'select((.stdin.conversationId // "") != "" and .stdin.conversationId != .stdin.rootConversationId) | .stdin.rootConversationId' "$logb" | sort -u | grep -Fxc "$(tr_convid "$logb" root)" || true)
+      if tr_fetch "$logb" child "$cb" && tr_load "$cb"; then
+        c_ok=1
+        ctxt="own transcript file of $(tr_lines "$cb") JSON lines, same keys as the parent's: $([ "$(tr_keys "$cb")" = "$(tr_keys "$rb")" ] && echo yes || echo no)"
+      else
+        ctxt="the subagent's own transcript [not recorded: not found or unparsed]"
+      fi
+      rec subagent-calls "$nb invoke_subagent tool call(s) (tool_calls[].name), arg names $argn; $ids conversationIds in the hook log, child rootConversationId = parent's: $([ "$rootsame" -gt 0 ] && echo yes || echo no); $ctxt"
+    fi
+  fi
+
+  # engineer-wait-print: scanned over every parsed transcript of the two print runs
+  local files=() hits
+  [ "$a_ok" -eq 1 ] && files+=("$ra")
+  [ "$b_ok" -eq 1 ] && files+=("$rb")
+  [ "$c_ok" -eq 1 ] && files+=("$cb")
+  if [ "${#files[@]}" -eq 0 ]; then
+    norec engineer-wait-print "no print-run transcript could be read, so a missing wait field cannot be told from an unread file"
+  else
+    hits=$(tr_wait_hits "${files[@]}")
+    if [ -z "$hits" ] && [ "$(jq -r 'select(.source == "MODEL") | 1' "${files[@]}" | wc -l | tr -d ' ')" -eq 0 ]; then
+      norec engineer-wait-print "the parsed print transcripts hold no model-response line, so an absent wait field proves nothing"
+    elif [ -n "$hits" ]; then
+      rec engineer-wait-print "wait-like field or value present in the print transcripts: $hits"
+    else
+      rec engineer-wait-print "none: --print has no engineer wait (no wait, approval or permission field in the top-level or tool_calls keys, nor in the type, status and source values of ${#files[@]} parsed transcript(s))"
+    fi
+  fi
+  emit engineer-wait-interactive "not-recorded — interactive capture not run"
+  emit app-location "not-recorded — no Antigravity App in the issue container"
+
+  if [ -s "$work/shape.part" ]; then mv "$work/shape.part" "$shape"; else rm -f "$shape"; fi
+  local newb newc
+  newb=$({ ls "$state/brain" 2>/dev/null || true; } | sort | comm -13 "$work/brain-before" - | grep -Ec "$uuid" || true)
+  newc=$({ ls "$state/conversations" 2>/dev/null || true; } | sort | comm -13 "$work/conversations-before" - | grep -Ec "$uuid_any" || true)
+  emit cleanup "transcripts were read from copies in the work directory; $newb new brain entries and $newc new conversation files from this run are removed by the exit trap, the work directory and the hook logs with it"
+  finish transcripts
+}
 item_transcripts_interactive() { :; }
 item_claude() { :; }
 

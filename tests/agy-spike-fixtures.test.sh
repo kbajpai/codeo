@@ -623,4 +623,169 @@ sk_flaky() { # the first plain /probe run completes without its script (a flake)
 }
 check "item_skills: a completed run without a marker is repeated once before 'script ran: no'" sk_flaky
 check "the script never uses --dangerously-skip-permissions (outside comments)" bash -c '! grep -v "^ *#" "$1" | grep -q -e "--dangerously-skip-permissions"' _ "$script"
+
+# item 5: transcripts, the unattended part
+check "spike-transcripts-result.txt has the item-5 shape" result_shape "$fx/spike-transcripts-result.txt" transcripts \
+  transcript-path-in-hook transcript-format timestamps token-fields subagent-calls engineer-wait-print \
+  engineer-wait-interactive app-location cleanup
+check "spike-transcripts-result.txt fixes the two unrecorded texts and no value is over 300 characters" bash -c '
+  grep -qx "engineer-wait-interactive: not-recorded — interactive capture not run" "$1" &&
+  grep -qx "app-location: not-recorded — no Antigravity App in the issue container" "$1" &&
+  ! awk "length(\$0) > 340 { bad = 1 } END { exit !bad }" "$1"' _ "$fx/spike-transcripts-result.txt"
+
+# item_transcripts against a stub agy. STUB_MODE picks the transcript the run leaves in brain/<id>/ (with a
+# conversations/<id>.db next to it) and the transcriptPath the Stop and SessionStart hooks are given; STUB_FAILB
+# makes the subagent run exit 3, STUB_FAILA the plain read run.
+cat >"$tmp/tr-stub-body" <<'STUBEOF'
+#!/usr/bin/env bash
+case "$1" in --version) echo 1.6.1; exit 0 ;; usage) exit 0 ;; esac
+M=${STUB_MODE:-ok}
+[ "$M" != t124 ] || exit 124
+[ "$M" != silent ] || exit 0
+prompt=''
+for a in "$@"; do case "$a" in --print=*) prompt=${a#--print=} ;; esac; done
+sub=0
+case "$prompt" in *subagent*) sub=1 ;; esac
+[ "${STUB_FAILB:-}" != 1 ] || [ "$sub" -eq 0 ] || exit 3
+[ "${STUB_FAILA:-}" != 1 ] || [ "$sub" -eq 1 ] || exit 3
+st="$HOME/.gemini/antigravity-cli"
+n=$(($(cat "$HOME/n" 2>/dev/null || echo 0) + 1))
+echo "$n" >"$HOME/n"
+id=$(printf '00000000-0000-4000-8000-%012d' $((n * 10)))
+cid=$(printf '00000000-0000-4000-8000-%012d' $((n * 10 + 1)))
+mkt() { # mkt <id> <with-subagent-call:0|1>: the transcript and the database of one conversation
+  local d="$st/brain/$1/.system_generated/logs" f ts='"created_at":"2026-12-19T10:00:00Z",' tk='"input_tokens":5,"output_tokens":2,' sc='' wf=''
+  mkdir -p "$d" "$st/conversations"
+  printf 'SQLite format 3\000' >"$st/conversations/$1.db"
+  f="$d/transcript_full.jsonl"
+  case "$M" in notime) ts='' ;; notok) tk='' ;; esac
+  [ "$2" -eq 0 ] || [ "$M" = nodeleg ] || sc='"tool_calls":[{"name":"invoke_subagent","args":{"Prompt":"x","Role":"y"}}],'
+  [ "$M" != waitf ] || wf='"approval_state":"x",'
+  case "$M" in
+    empty) : >"$f" ;;
+    garbage) echo 'this is not json' >"$f" ;;
+    nomodel) printf '{%s"source":"USER_EXPLICIT","status":"DONE","step_index":0,"type":"USER_INPUT"}\n' "$ts" >"$f" ;;
+    *)
+      printf '{%s"source":"USER_EXPLICIT","status":"DONE","step_index":0,"type":"USER_INPUT"}\n' "$ts" >"$f"
+      printf '{%s%s%s%s"source":"MODEL","status":"DONE","step_index":1,"type":"PLANNER_RESPONSE"}\n' "$ts" "$tk" "$sc" "$wf" >>"$f"
+      ;;
+  esac
+}
+tpath() { case "$M" in missing) echo "$st/brain/$1/.system_generated/logs/gone.jsonl" ;; nopath) echo '' ;; *) echo "$st/brain/$1/.system_generated/logs/transcript_full.jsonl" ;; esac; }
+fire() { # fire <conversation> <root> <event>: runs the registered command of that lifecycle event
+  local tp
+  tp=$(tpath "$1")
+  [ -f .agents/hooks.json ] || return 0
+  jq -r --arg e "$3" '(.hooks[$e] // [])[] | (.hooks // [.])[] | .command' .agents/hooks.json | while IFS= read -r c; do
+    jq -nc --arg e "$3" --arg c "$1" --arg r "$2" --arg t "$tp" '{hookEventName: $e, conversationId: $c, rootConversationId: $r, cwd: "x"} + (if $t == "" then {} else {transcriptPath: $t} end)' | bash -c "$c"
+  done
+}
+mkt "$id" "$sub"
+fire "$id" "$id" SessionStart
+if [ "$sub" -eq 1 ] && [ "$M" != nodeleg ]; then mkt "$cid" 0; fire "$cid" "$id" SessionStart; fi
+fire "$id" "$id" Stop
+echo '{"conversation_id":"x","status":"SUCCESS","response":"done","usage":{"input_tokens":5,"output_tokens":2}}'
+STUBEOF
+stub_tr() { # stub_tr <name> <mode> [VAR=value...]: runs item_transcripts; the result lands in $tmp/tr-<name>/
+  local name=$1 mode=$2 st="$tmp/trstub-$1" o="$tmp/tr-$1" h="$tmp/trhome-$1"
+  shift 2
+  mkdir -p "$st" "$o" "$h/.gemini"
+  cp "$tmp/tr-stub-body" "$st/agy"
+  chmod +x "$st/agy"
+  env "$@" STUB_MODE="$mode" HOME="$h" PATH="$st:$PATH" bash -c '. "$1"; dir=$2; TMO=timeout; mk_work; item_transcripts' _ "$script" "$o" >/dev/null 2>&1 || true
+}
+trv() { grep "^$2: " "$tmp/tr-$1/spike-transcripts-result.txt" | head -n1; } # trv <name> <key>
+tr_nr() { # tr_nr <name> <key>...: every key is a not-recorded line
+  local n=$1 k
+  shift
+  for k in "$@"; do trv "$n" "$k" | grep -q "^$k: not-recorded — " || { echo "$k: $(trv "$n" "$k")" >&2; return 1; }; done
+}
+tr_derived='transcript-path-in-hook transcript-format timestamps token-fields subagent-calls engineer-wait-print'
+tr_all_nr() { # tr_all_nr <name> <mode> [VAR=value...]
+  local name=$1
+  stub_tr "$@"
+  [ -f "$tmp/tr-$name/spike-transcripts-result.txt" ] || return 1
+  # shellcheck disable=SC2086
+  tr_nr "$name" $tr_derived || return 1
+  ! grep -Eq 'exit 124|no timestamp|no token|none:|did not call' "$tmp/tr-$name/spike-transcripts-result.txt"
+}
+check "item_transcripts with an agy that times out records every derived key not-recorded, no negative" tr_all_nr t124 t124
+check "item_transcripts with an agy that prints nothing records every derived key not-recorded" tr_all_nr silent silent
+tr_nopath() {
+  stub_tr nopath nopath
+  tr_nr nopath transcript-path-in-hook transcript-format timestamps token-fields subagent-calls engineer-wait-print &&
+    ! grep -Eq 'no timestamp|no token|none:|did not call' "$tmp/tr-nopath/spike-transcripts-result.txt"
+}
+check "item_transcripts: hook payloads without a transcriptPath give no transcript verdict and no negative" tr_nopath
+tr_unreadable() { # tr_unreadable <mode>: a transcriptPath that is missing, empty or not JSON never becomes a format, timestamp, token or wait verdict
+  stub_tr "u$1" "$1"
+  tr_nr "u$1" transcript-format timestamps token-fields subagent-calls engineer-wait-print &&
+    ! grep -Eq 'no timestamp|no token|none:|did not call' "$tmp/tr-u$1/spike-transcripts-result.txt"
+}
+check "item_transcripts: a transcriptPath to a missing file is not-recorded for format, timestamps, tokens, subagents and wait" tr_unreadable missing
+check "item_transcripts: an empty transcript file is not-recorded" tr_unreadable empty
+check "item_transcripts: a transcript that is not JSON lines is not-recorded" tr_unreadable garbage
+tr_missing_path() { trv umissing transcript-path-in-hook | grep -q "exists after the run: no"; }
+check "item_transcripts: a missing file's path-in-hook says the file was not found after the run" tr_missing_path
+tr_notime() { # a parsed transcript without a timestamp column, and a failed subagent run
+  stub_tr notime notime STUB_FAILB=1
+  trv notime timestamps | grep -q '^timestamps: recorded — no timestamp-like field among the 2 parsed lines' || return 1
+  tr_nr notime subagent-calls || return 1
+  ! trv notime subagent-calls | grep -q '^subagent-calls: recorded' && ! grep -q 'no invoke_subagent\|did not call' "$tmp/tr-notime/spike-transcripts-result.txt"
+}
+check "item_transcripts: no timestamp column is recorded only from a parsed transcript; the failed subagent run stays not-recorded" tr_notime
+tr_nomodel() {
+  stub_tr nomodel nomodel
+  trv nomodel timestamps | grep -q '^timestamps: recorded — field(s) created_at' && tr_nr nomodel token-fields engineer-wait-print
+}
+check "item_transcripts: a transcript with no model-response line is not-recorded for token fields" tr_nomodel
+tr_notok() {
+  stub_tr notok notok
+  trv notok token-fields | grep -q '^token-fields: recorded — no token field on the 1 model-response lines'
+}
+check "item_transcripts: no token field is recorded only beside a model-response line" tr_notok
+tr_nodeleg() {
+  stub_tr nodeleg nodeleg
+  tr_nr nodeleg subagent-calls && ! grep -q '^subagent-calls: recorded' "$tmp/tr-nodeleg/spike-transcripts-result.txt"
+}
+check "item_transcripts: a subagent run that never delegates is not-recorded, never 'no subagent calls'" tr_nodeleg
+tr_faila() {
+  stub_tr faila ok STUB_FAILA=1
+  tr_nr faila transcript-path-in-hook transcript-format timestamps token-fields || return 1
+  trv faila subagent-calls | grep -q '^subagent-calls: recorded — 1 invoke_subagent'
+}
+check "item_transcripts: a failed read run leaves its keys not-recorded while the subagent run still records" tr_faila
+tr_ok() {
+  local f="$tmp/tr-ok/spike-transcripts-result.txt"
+  stub_tr ok ok
+  result_shape "$f" transcripts transcript-path-in-hook transcript-format timestamps token-fields subagent-calls engineer-wait-print engineer-wait-interactive app-location cleanup || return 1
+  trv ok transcript-path-in-hook | grep -q 'recorded — 2 of 2 logged payloads carry transcriptPath' || return 1
+  trv ok transcript-format | grep -q 'recorded — JSONL (one JSON object per line), 2 lines' || return 1
+  trv ok timestamps | grep -q 'recorded — field(s) created_at: created_at on 2 of 2 lines; value shape ISO-8601 UTC' || return 1
+  trv ok token-fields | grep -q 'recorded — transcript model-response lines carry input_tokens,output_tokens (1 of 1)' || return 1
+  trv ok subagent-calls | grep -q 'recorded — 1 invoke_subagent tool call(s).*arg names Prompt,Role' || return 1
+  trv ok engineer-wait-print | grep -q 'recorded — none: --print has no engineer wait' || return 1
+  grep -qx 'engineer-wait-interactive: not-recorded — interactive capture not run' "$f"
+}
+check "item_transcripts against a working stub records every key with the verdicts the evidence supports" tr_ok
+tr_waitf() {
+  stub_tr waitf waitf
+  trv waitf engineer-wait-print | grep -q 'recorded — wait-like field or value present.*approval_state' && ! trv waitf engineer-wait-print | grep -q 'none:'
+}
+check "item_transcripts: a wait-like field in the transcript is named, not called 'none'" tr_waitf
+tr_sqlite() { # a stub sqlite3 answers the one schema query; with neither sqlite3 nor python3 the table list is not-recorded
+  local sq="$tmp/trsq/bin" np
+  mkdir -p "$sq"
+  printf '#!/usr/bin/env bash\necho "steps:idx,step_type"\necho "trajectory_meta:trajectory_id"\n' >"$sq/sqlite3"
+  chmod +x "$sq/sqlite3"
+  PATH="$sq:$PATH" stub_tr sq ok
+  grep -q '^db-table: steps columns: idx,step_type$' "$tmp/tr-sq/spike-transcripts-shape.txt" || return 1
+  trv sq transcript-format | grep -q 'SQLite 3 with 2 tables' || return 1
+  np=$(path_without "$tmp/trnp" sqlite3 python3)
+  PATH="$np" stub_tr none ok
+  trv none transcript-format | grep -q 'tables \[not recorded: neither sqlite3 nor python3\]'
+}
+check "item_transcripts: SQLite tables come from sqlite3 when present, and are not-recorded when neither it nor python3 exists" tr_sqlite
+check "spike-transcripts-shape.txt of the recorded run holds names only: no path, no value lines" bash -c '
+  f="$1"; [ -f "$f" ] && ! grep -Eq "/home/|/Users/|/tmp/|[A-Za-z0-9_-]{40,}" "$f" && grep -q "^line-key: created_at" "$f"' _ "$fx/spike-transcripts-shape.txt"
 if [ "$fail" -eq 0 ]; then echo "all cases passed"; else exit 1; fi
