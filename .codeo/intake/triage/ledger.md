@@ -1107,3 +1107,4 @@
 | `branch:release/v1.4.0` | Still on origin after PR #485 merged | dismissed — engineer deletes merged release branches by hand | 2026-12-18 |
 | `scan:483` | every item decided | scanned | 2026-12-18 |
 | `issue:487` | Close the documentation leftovers from #483, Backlog, priority: low | ready | 2026-12-18 |
+| `issue:489` | Support a reversible, per-user switch between GitHub CI and local (+ macOS) testing, not on the board, priority: medium | ready | 2026-12-19 |
