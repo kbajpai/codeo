@@ -8,22 +8,16 @@
 
 ## Where this stands
 
-Round 1. The code is read: the example's toolchain section holds five unchecked downloads, and
-`tools/pins.sh check` skips every toolchain section by design (`check_instructions` stops judging
-between the two markers; `tests/pins.test.sh` has `check_ignores_the_toolchain_section`). Nothing is
-drafted. Q1-Q6 decide what gets built; the draft starts once they are answered.
+Round 1, Q1-Q6 answered (all option (a)). The plan is drafted at `.codeo/392/plan-draft.md` (11 tasks: five Dockerfile pins, two `check` tasks, two `refresh` tasks, documentation, one build on the engineer's host) and waits for the engineer's approval; nothing is open in this file. After approval the plan is written to `docs/plans/2026-12-19-pin-example-toolchain-downloads-392.md` (unstaged), the footprint is committed and the outcome written.
 
-What needs no answer, and is my call unless you say otherwise:
+Draft footprint, checked against `inflight.sh` at 2026-12-19: no overlap with #342 or #362 (disjoint files); #428 is at `init` with no footprint and no changed files, so there is nothing of its to compare.
 
-- Docker's apt key is pinned the way the `gh` keyring is: an `ARG` with the key's fingerprint, the
-  key fetched to `/tmp`, its fingerprints compared, and installed only when they are equal.
-- kubectl is pinned by version and one SHA256 per architecture (`dl.k8s.io` publishes
-  `kubectl.sha256` beside each binary), replacing the read of `stable.txt` at build time.
-- The new `ARG` lines live inside the example's toolchain section, because
-  `tests/example.test.sh` holds the example equal to the template outside it.
-- One pull request, with a `changelog.d/392.md` entry.
-- No other workflow in flight overlaps: #342 and #362 name none of these files, and #428 is at
-  `init` with no footprint and no changed files yet, so there is nothing of its to compare.
+```
+files:      tools/pins.sh, tests/pins.test.sh, tests/example.test.sh, templates/containers/.devcontainer/Dockerfile, .devcontainer/Dockerfile, examples/csharp-angular/.devcontainer/Dockerfile, docs/installing.md, docs/container-templates.md, docs/release-checklist.md, .devcontainer/README.md, changelog.d/392.md, docs/plans/2026-12-19-pin-example-toolchain-downloads-392.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
 
 ## Questions
 
@@ -45,6 +39,7 @@ rewritten.
 - (c) Leave the lint alone and only require the example's new pins to be present and well formed.
 
 **Answer:**
+(a) Judge the toolchain section in all three Dockerfiles and remove the exemption.
 
 ### Q2 — Does `pins.sh refresh` move the example's new pins?
 
@@ -61,6 +56,7 @@ per vendor: about half of this change's size.
 - (c) `check` only here, and `refresh` for them is filed as its own issue.
 
 **Answer:**
+(a) Yes: pins.sh refresh moves the example's new pins from each vendor's listing, writing them to examples/csharp-angular/.devcontainer/Dockerfile only. Apply the --accept-key guard to both Docker's and NodeSource's apt keyring fingerprints, matching GH_APT_FINGERPRINTS.
 
 ### Q3 — .NET: fetch the pinned SDK archive directly, or keep `dotnet-install.sh`?
 
@@ -77,6 +73,7 @@ agy is to run no vendor installer: fetch the pinned artifact, check it, install 
 - (c) Keep the script pinned by a recorded SHA256. A build breaks whenever Microsoft edits the script.
 
 **Answer:**
+(a) Drop dotnet-install.sh. Pin the .NET 10 SDK version and one SHA512 per architecture from Microsoft's release-metadata/10.0/releases.json, fetch and verify the tar.gz, and unpack into DOTNET_ROOT.
 
 ### Q4 — Node: stay on NodeSource's apt repository, or take the official archive?
 
@@ -92,6 +89,7 @@ the lint refuses outright. Either option removes the pipe; they differ in what e
   goes, and there are three pins to refresh.
 
 **Answer:**
+(a) Stay on NodeSource's apt repository: pin its apt keyring by fingerprint in an ARG, verify it before installing, write the sources.list.d entry by hand, and apt-get install nodejs (removing setup_22.x | bash).
 
 ### Q5 — Playwright's Chromium: what is pinned, and what is listed as unverifiable?
 
@@ -112,6 +110,7 @@ unverifiable" clause most likely means. `pins.sh` also cannot see it: the lint k
   where Playwright expects it. Brittle: the URL scheme and directory layout are Playwright's internals.
 
 **Answer:**
+(a) Pin the playwright package version in an ARG (npx --yes playwright@${PLAYWRIGHT_VERSION}), require the ARG and its use in pins.sh check, and list Playwright's Chromium download and the npx npm fetch as unverifiable in docs/installing.md with the reason.
 
 ### Q6 — Is the example image built for real as part of this change?
 
@@ -131,6 +130,7 @@ will be a single `docker build …` line, which every shell passes through uncha
 only needed if one turns out not to be.
 
 **Answer:**
+(a) Yes: one successful build of the example Dockerfile on my host, plus one failing build per new pin with a wrong --build-arg. Shell: bash (change to zsh if you plan to run the Docker builds on your Mac instead of your Ubuntu host).
 
 ## Notes
 
@@ -146,3 +146,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-19 — Q1-Q6 raised · cost: codeo 1.4.0 · 2m · fable-5-2 106k in + 776k cached / 10k out · time: model 1m39s · tools 0m02s · network 0m07s · engineer 0m00s · idle 0m00s · wall 1m48s · on linux-x86_64
+- 2026-12-19 — Q1-Q6 answered, plan drafted at .codeo/392/plan-draft.md, awaiting approval · cost: codeo 1.4.0 · 20m · fable-5-2 111k in + 902k cached / 10k out · sonnet-5-5 148k in + 1.2M cached / 35k out · time: model 6m00s · tools 0m11s · network 0m10s · engineer 13m14s · idle 0m00s · wall 19m35s · on linux-x86_64
