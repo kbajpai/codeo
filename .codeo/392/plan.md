@@ -130,6 +130,22 @@ only needed if one turns out not to be.
   apt key, `dot.net/v1/dotnet-install.sig`, the npm registry's `playwright/latest`. Pin values can be
   read here during `/codeo:implement`.
 
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-19-pin-example-toolchain-downloads-392.md` (unstaged, awaiting the engineer's review and commit) |
+| Shape | A plan under `docs/plans/`, 11 tasks; no separate reference doc, the decisions table is inside it |
+| Documentation moved | `docs/installing.md`, `docs/container-templates.md`, `docs/release-checklist.md` (`.devcontainer/README.md` only if its example paragraph turns wrong); no wiki module |
+
+**Decisions (Q1-Q6, all option a).** `pins.sh check` judges the toolchain section in all three Dockerfiles (Q1); `refresh` moves the example's nine new pins, writing the example only, with `--accept-key` guarding the Docker, NodeSource and gh key fingerprints (Q2); .NET is the pinned SDK archive with a SHA512 check, no `dotnet-install.sh` (Q3); Node stays on NodeSource with its apt key pinned by fingerprint (Q4); Playwright is pinned by package version, required and used by `check`, and its Chromium archive and the `npx` fetch are listed in `docs/installing.md` as unverified (Q5); one successful build and five wrong-pin builds on the engineer's host, bash (Q6).
+
+**Options rejected.** Example-only or presence-only lint; hand-moved pins; verifying `dotnet-install.sh` by signature or hash; the `nodejs.org` archive; recording a Chromium checksum ourselves or fetching its archive from the CDN; text tests with no real build.
+
+**Order.** Tasks 1-5 edit the Dockerfile, 6-7 extend `check`, 8-9 extend `refresh`, 10 is documentation, 11 (`Runs on: the engineer's host`) is last. No environment resource is configured, so no task needs a lease.
+
+**Intake questions resolved.** None; `init` left nothing open. Optional skills: `engineering:architecture` was used; `engineering:system-design` was not needed (no new components or service boundaries).
+
 ### Footprint
 
 ```
@@ -139,11 +155,8 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-19 — Q1-Q6 raised · cost: codeo 1.4.0 · 2m · fable-5-2 106k in + 776k cached / 10k out · time: model 1m39s · tools 0m02s · network 0m07s · engineer 0m00s · idle 0m00s · wall 1m48s · on linux-x86_64
 - 2026-12-19 — Q1-Q6 answered, plan drafted at .codeo/392/plan-draft.md, awaiting approval · cost: codeo 1.4.0 · 20m · fable-5-2 111k in + 902k cached / 10k out · sonnet-5-5 148k in + 1.2M cached / 35k out · time: model 6m00s · tools 0m11s · network 0m10s · engineer 13m14s · idle 0m00s · wall 19m35s · on linux-x86_64
+- 2026-12-19 — planned: docs/plans/2026-12-19-pin-example-toolchain-downloads-392.md · cost: codeo 1.4.0 · 22m · fable-5-2 111k in + 902k cached / 10k out · sonnet-5-5 168k in + 1.9M cached / 40k out · time: model 6m28s · tools 0m11s · network 0m17s · engineer 14m43s · idle 0m00s · wall 21m39s · on linux-x86_64
