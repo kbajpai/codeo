@@ -52,11 +52,11 @@
 #       Network. Reads every pin from its vendor (the registry digest of the template's ubuntu tag, the Claude Code and agy
 #       manifests, the gh keyring) and, for the example only, the .NET SDK version and its SHA512s (Microsoft's release
 #       metadata), kubectl's version and SHA256s (dl.k8s.io) and the Playwright version (the npm registry); checks all of
-#       them first, and only then rewrites the Dockerfiles (the example's own pins, the example only; the two apt key pins are
-#       left as they are). Prints one line per pin, the nine first, then the example's nine: "pins: <NAME> unchanged" or
+#       them first, and only then rewrites the Dockerfiles (the example's own pins, the example only; its two apt key pins come
+#       from the Docker and NodeSource key files). Prints one line per pin, the nine first, then the example's nine: "pins: <NAME> unchanged" or
 #       "pins: <NAME> <old> -> <new>" (with "CHANGED under the same version" for a
-#       checksum that moved under an unmoved version). A changed gh key set stops with exit 1 and writes nothing unless
-#       --accept-key is given.
+#       checksum that moved under an unmoved version). A changed apt key set (gh's, NodeSource's or Docker's) stops with exit 1
+#       and writes nothing unless --accept-key is given; each changed set is printed with "pins: the <NAME> changed".
 #
 # PINS_ROOT names the repository root (default: the parent of this script's directory); tests set it to a scratch copy.
 # Exit codes: 0 ok, 1 a fault found, 2 a bad call (a "usage: pins.sh ..." line on stderr).
@@ -475,13 +475,19 @@ fetch_agy() {
     done
 }
 
-fetch_gh_key() {
-    local ring="$tmp/gh-keyring.gpg" fps
-    get https://cli.github.com/packages/githubcli-archive-keyring.gpg -o "$ring" || return 1
+# fetch_apt_key <NAME> <url> <what>: the fingerprints of the key at url (a binary keyring or an armored file; gpg reads both),
+# sorted and comma-joined, become NEW[NAME]. The Dockerfile fetches the same url itself.
+fetch_apt_key() {
+    local name=$1 url=$2 what=$3 ring fps
+    ring="$tmp/key-$name"
+    get "$url" -o "$ring" || return 1
     fps=$(gpg --show-keys --with-colons "$ring" 2>/dev/null | key_fingerprints | LC_ALL=C sort -u | paste -sd,) || fps=""
-    pin_ok GH_APT_FINGERPRINTS "$fps" || { echo "pins: cannot read the gh keyring's fingerprints: [$fps]"; return 1; }
-    NEW[GH_APT_FINGERPRINTS]=$fps
+    pin_ok "$name" "$fps" || { echo "pins: cannot read the $what's fingerprints: [$fps]"; return 1; }
+    NEW[$name]=$fps
 }
+fetch_gh_key() { fetch_apt_key GH_APT_FINGERPRINTS https://cli.github.com/packages/githubcli-archive-keyring.gpg "gh keyring"; }
+fetch_docker_key() { fetch_apt_key DOCKER_APT_FINGERPRINTS https://download.docker.com/linux/ubuntu/gpg "Docker key"; }
+fetch_nodesource_key() { fetch_apt_key NODESOURCE_APT_FINGERPRINTS https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key "NodeSource key"; }
 
 # fetch_dotnet: the latest SDK of the example's channel (its DOTNET_SDK_VERSION without the last component) and the SHA512 of
 # its linux-x64 and linux-arm64 tar.gz, from Microsoft's release metadata. The Dockerfile builds each url itself, so an entry
@@ -575,7 +581,7 @@ refresh() {
         [[ -f $PINS_ROOT/$rel ]] || { echo "pins: $rel: file not found"; exit 1; }
     done
 
-    fetch_ubuntu && fetch_claude && fetch_agy && fetch_gh_key && fetch_dotnet && fetch_kubectl && fetch_playwright || exit 1
+    fetch_ubuntu && fetch_claude && fetch_agy && fetch_gh_key && fetch_docker_key && fetch_nodesource_key && fetch_dotnet && fetch_kubectl && fetch_playwright || exit 1
 
     # Every file's value of every pin: a missing or doubled ARG line in any file stops the run before anything is written.
     # The nine pins come first (all three files), then the example's nine (the example only).
@@ -586,7 +592,7 @@ refresh() {
         if [[ " ${EXAMPLE_PIN_NAMES[*]} " == *" $name "* ]]; then pass_files=("$example"); else pass_files=("${files[@]}"); fi
         first_rel=${pass_files[0]}
         pin_value "$PINS_ROOT/$first_rel" "$name" >/dev/null || { echo "pins: $first_rel: want exactly one ARG $name= line"; exit 1; }
-        # A pin no fetch_* function reads (the apt key fingerprints, until their fetchers exist) keeps its current value.
+        # A pin no fetch_* function reads keeps its current value.
         if [[ -z ${NEW[$name]+set} ]]; then NEW[$name]=$(pin_value "$PINS_ROOT/$first_rel" "$name"); fi
         new=${NEW[$name]} first_old="" note=""
         for rel in "${pass_files[@]}"; do
@@ -614,11 +620,16 @@ refresh() {
         changed=1
         LINE[$name]="pins: $name $first_old -> $new$note"
     done
-    if [[ ${LINE[GH_APT_FINGERPRINTS]} != *" unchanged" && $accept -eq 0 ]]; then
-        echo "${LINE[GH_APT_FINGERPRINTS]}"
-        echo "pins: the gh apt key changed; read it, then run refresh --accept-key"
-        exit 1
-    fi
+    local stop=0 keyname
+    for keyname in GH_APT_FINGERPRINTS NODESOURCE_APT_FINGERPRINTS DOCKER_APT_FINGERPRINTS; do
+        [[ ${LINE[$keyname]} == *" unchanged" ]] && continue
+        [[ $accept -eq 0 ]] || continue
+        echo "${LINE[$keyname]}"
+        if [[ $keyname == GH_APT_FINGERPRINTS ]]; then echo "pins: the gh apt key changed; read it, then run refresh --accept-key"
+        else echo "pins: the $keyname changed; read it, then run refresh --accept-key"; fi
+        stop=1
+    done
+    [[ $stop -eq 0 ]] || exit 1
     if [[ $changed -eq 1 ]]; then
         # Stage the complete new text of every file that differs, then move the staged files into place. Three renames
         # cannot be one atomic step: the guarantee is that each file is complete (never half-rewritten) and a failed move

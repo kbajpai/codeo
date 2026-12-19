@@ -576,6 +576,18 @@ GNUPGHOME=$keygnupg gpg --batch --quiet --pinentry-mode loopback --passphrase ''
 GNUPGHOME=$keygnupg gpg --batch --export > "$key_a"
 fixture_fp=$(GNUPGHOME=$keygnupg gpg --batch --with-colons --fingerprint | awk -F: '$1=="fpr" && !f { print $10; f = 1 }')
 assert_eq "fixture fingerprint length" 40 "${#fixture_fp}"
+# Two more keys for the example's apt repositories, both ASCII-armored like the vendors' files.
+make_key() {
+    local home="$scratch_base/gnupg-$1"
+    mkdir -m 700 "$home"
+    GNUPGHOME=$home gpg --batch --quiet --pinentry-mode loopback --passphrase '' --quick-gen-key "pins-test-$1 <$1@example.test>" ed25519 sign never 2>/dev/null
+    GNUPGHOME=$home gpg --batch --armor --export > "$scratch_base/key-$1.asc"
+    GNUPGHOME=$home gpg --batch --with-colons --fingerprint | awk -F: '$1=="fpr" && !f { print $10; f = 1 }'
+}
+node_fp=$(make_key node); docker_fp=$(make_key docker)
+key_node="$scratch_base/key-node.asc" key_docker="$scratch_base/key-docker.asc"
+assert_eq "node fingerprint length" 40 "${#node_fp}"
+assert_eq "docker fingerprint length" 40 "${#docker_fp}"
 
 claude_amd=$(printf 'a%.0s' {1..64})
 claude_arm=$(printf 'b%.0s' {1..64})
@@ -608,6 +620,8 @@ make_fixtures() {
     printf '{"version":"7.7.7","url":"%s","sha512":"%s"}\n' "$agy_url_amd" "$agy_amd" > "$d/$(fixture_name "$m/linux_amd64.json")"
     printf '{"version":"7.7.7","url":"%s","sha512":"%s"}\n' "$agy_url_arm" "$agy_arm" > "$d/$(fixture_name "$m/linux_arm64.json")"
     cp "$key_a" "$d/$(fixture_name https://cli.github.com/packages/githubcli-archive-keyring.gpg)"
+    cp "$key_node" "$d/$(fixture_name https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key)"
+    cp "$key_docker" "$d/$(fixture_name https://download.docker.com/linux/ubuntu/gpg)"
     # .NET: an older release first, then the latest, whose SDK is listed under .sdks[] (the shape some releases have).
     printf '{"latest-sdk":"%s","releases":[{"sdk":{"version":"10.0.100","files":[{"name":"dotnet-sdk-linux-x64.tar.gz","rid":"linux-x64","url":"%s/Sdk/10.0.100/dotnet-sdk-10.0.100-linux-x64.tar.gz","hash":"%s"}]}},
         {"sdk":{"version":"10.0.1","files":[]},"sdks":[{"version":"%s","files":[
@@ -665,8 +679,8 @@ chk=$(PINS_ROOT="$root" bash "$pins" check 2>&1) || status=$?
 assert_eq "check status ($chk)" 0 "$status"
 
 case_desc=refresh_moves_the_example_version_and_checksum_pins
-# The seven pins the fixtures answer for change in the example only; the apt key pins are not read yet and stay as they are.
-ex_want=("$dn_ver" "$dn_amd" "$dn_arm" "" "" "$kube_ver" "$kube_amd" "$kube_arm" "$pw_ver")
+# All nine pins the fixtures answer for change in the example only.
+ex_want=("$dn_ver" "$dn_amd" "$dn_arm" "$node_fp" "$docker_fp" "$kube_ver" "$kube_amd" "$kube_arm" "$pw_ver")
 for i in "${!example_pin_names[@]}"; do
     name=${example_pin_names[i]}
     got=$(grep "^ARG $name=" "$root/$example" || true)
@@ -702,6 +716,55 @@ assert_eq "files" "$before" "$(tree_sum "$root")"
 assert_contains "new set" "$fixture_fp" "$out"
 assert_contains "old set" "$fp_a,$fp_b" "$out"
 assert_contains "flag" "--accept-key" "$out"
+
+# set_pin <root> <NAME> <value>: every file that declares the pin gets the value (to make one key the only one that differs).
+set_pin() { local f; for f in "${dockerfiles[@]}"; do sed -i "s|^ARG $2=.*|ARG $2=$3|" "$1/$f"; done; }
+# key_root <NAME>: a scratch root where NAME is the only key pin that differs from the fixtures.
+key_root() {
+    root=$(scratch_root); set_tag "$root"
+    [[ $1 == GH_APT_FINGERPRINTS ]] || set_pin "$root" GH_APT_FINGERPRINTS "$fixture_fp"
+    [[ $1 == NODESOURCE_APT_FINGERPRINTS ]] || set_pin "$root" NODESOURCE_APT_FINGERPRINTS "$node_fp"
+    [[ $1 == DOCKER_APT_FINGERPRINTS ]] || set_pin "$root" DOCKER_APT_FINGERPRINTS "$docker_fp"
+}
+
+case_desc=refresh_stops_on_a_changed_docker_or_nodesource_key_set_without_accept_key
+fxk="$scratch_base/fxk"; make_fixtures "$fxk"
+for keyname in NODESOURCE_APT_FINGERPRINTS DOCKER_APT_FINGERPRINTS; do
+    key_root "$keyname"; before=$(tree_sum "$root")
+    run_refresh "$root" "$fxk"
+    assert_eq "$keyname status ($out)" 1 "$status"
+    assert_eq "$keyname files" "$before" "$(tree_sum "$root")"
+    assert_contains "$keyname message" "pins: the $keyname changed; read it, then run refresh --accept-key" "$out"
+    assert_contains "$keyname new line" "pins: $keyname " "$out"
+    assert_eq "$keyname is the only key named" 1 "$(grep -c 'changed; read it' <<<"$out")"
+done
+
+case_desc=refresh_writes_a_changed_docker_and_nodesource_key_set_with_accept_key
+for keyname in NODESOURCE_APT_FINGERPRINTS DOCKER_APT_FINGERPRINTS; do
+    key_root "$keyname"
+    run_refresh "$root" "$fxk" --accept-key
+    assert_eq "$keyname status ($out)" 0 "$status"
+    want_fp=$node_fp; [[ $keyname == DOCKER_APT_FINGERPRINTS ]] && want_fp=$docker_fp
+    assert_eq "$keyname written" "ARG $keyname=$want_fp" "$(grep "^ARG $keyname=" "$root/$example")"
+    assert_line "$keyname printed" "$keyname" "->" "$out"
+    assert_eq "$keyname absent from the template" "" "$(grep "^ARG $keyname=" "$root/$template" || true)"
+done
+
+case_desc=refresh_reports_a_second_key_change_even_when_gh_is_unchanged
+root=$(scratch_root); set_tag "$root"; set_pin "$root" GH_APT_FINGERPRINTS "$fixture_fp"
+before=$(tree_sum "$root")
+run_refresh "$root" "$fxk"
+assert_eq "status ($out)" 1 "$status"
+assert_eq "files" "$before" "$(tree_sum "$root")"
+assert_not_contains "gh not named" "the gh apt key changed" "$out"
+assert_contains "nodesource named" "the NODESOURCE_APT_FINGERPRINTS changed" "$out"
+assert_contains "docker named" "the DOCKER_APT_FINGERPRINTS changed" "$out"
+
+case_desc=the_dockerfile_and_refresh_fetch_each_key_from_the_same_url
+for url in https://download.docker.com/linux/ubuntu/gpg https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key; do
+    assert_contains "Dockerfile has $url" "$url" "$(<"$plugin_root/$example")"
+    assert_contains "pins.sh has $url" "$url" "$(<"$pins")"
+done
 
 case_desc=refresh_writes_nothing_when_any_fetch_fails
 root=$(scratch_root); set_tag "$root"; before=$(tree_sum "$root")
