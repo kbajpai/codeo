@@ -62,6 +62,23 @@ Other workflows in flight (`inflight.sh --except 342`): #362, #392 and #428, eac
 
 - 2026-12-19 — engineer approved the draft; the plan is `docs/plans/2026-12-19-agy-throwaway-second-user-342.md` (unstaged).
 
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-19-agy-throwaway-second-user-342.md` (unstaged, approved by the engineer) |
+| Shape | an executable plan under `$PLANS`; no separate reference doc, the user-facing reference is the new "The boundary" section of `docs/review-engine.md` (Task 5) |
+
+**Decisions.** Q1: reword criterion 1 on #342 (the engineer does it; the plan never edits the issue) and sweep `/tmp`, `/var/tmp`, `/dev/shm` by uid on every ending, because a mount namespace is refused here (`unshare -m`). Q2: a library `lib/agy-boundary.sh` plus a thin CLI `scripts/agy-boundary.sh`, and an opt-in `--boundary a|b` on `review.sh run|manifest` that no skill passes yet. Engineer's details: kill, sweep, hand back, restore, then `userdel`; root-owned agy copy; profile b mode saved in the state file and restored by reap; stale-run detection by `flock`, not PID.
+
+**Options rejected.** Hold criterion 1 as written (cannot be met here); reword without a sweep; the helper alone (fallback unproved in the engine); a `review.agy.boundary` key (would switch the existing reviews, ruled out at intake); a container mechanism (out of scope).
+
+**Documentation the plan will change.** `docs/review-engine.md` (banner, Contents, new section, scratch-directory section, Limits, Deferred work), `docs/troubleshooting.md`, `tests/fixtures/agy/README.md`, `changelog.d/342.md`. No wiki pages (module not enabled).
+
+**Intake questions resolved here.** None open at intake. No `/codeo:issue` filed. `engineering:system-design` and `engineering:architecture` were not invoked; their structure is folded into the plan's Architecture, Global Constraints and the decisions above.
+
+**Overlap.** `overlap.sh 342` printed nothing; #362, #392 and #428 had no footprint yet. No exclusive resource, so no lock taken.
+
 ### Footprint
 
 ```
@@ -71,10 +88,9 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
 
-_Pending — written at the hand-off._
 
 ## Log
 
 - 2026-12-19 — Q1-Q2 raised · cost: codeo 1.4.0 · 2m · fable-5-2 137k in + 1.1M cached / 12k out · time: model 2m10s · tools 0m14s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m24s · on linux-x86_64
+- 2026-12-19 — planned: docs/plans/2026-12-19-agy-throwaway-second-user-342.md · cost: codeo 1.4.0 · 56m · fable-5-2 137k in + 1.2M cached / 13k out · sonnet-5-5 181k in + 1.8M cached / 34k out · time: model 6m20s · tools 0m16s · network 0m08s · engineer 49m03s · idle 0m00s · wall 55m47s · on linux-x86_64
