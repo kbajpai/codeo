@@ -88,6 +88,22 @@ Proceed & Coordinate
 - In flight beside this: #342, #392 and #428, all at `init` with no footprint and no changed files, so there is nothing to compare yet. #342 is the likeliest to touch `tests/fixtures/agy/` (Q5).
 - The `engineering` plugin's `system-design` and `architecture` skills are listed here; the spike decides no architecture, so the plan is not expected to use them.
 
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-19-agy-plugins-hooks-transcripts-spike-362.md` (unstaged, approved 2026-12-19) |
+| Shape | an executable plan under `docs/plans/`; the findings document is a task output, not a separate reference doc |
+| Tasks | 10: script skeleton and hygiene, items 1-6 in priority order, `all`, the engineer's interactive capture (Task 9), findings/README/pointer/changelog |
+
+**Decisions.** One `/codeo:implement` run is the time-box, with two attempts per probe before `not-recorded` (Q1). A generated probe plugin serves items 1-3 and the public `superpowers` is installed under a temporary `HOME` for item 4; codeo itself is never installed (Q2). Global-install probes run under a temporary `HOME` with a copied token, and fall back to workspace-level and offline probes when the sign-in does not carry (Q3). One interactive capture in the container, the App not recorded (Q4). One script `spike-capture.sh <item|all>` and a separate `tests/agy-spike-fixtures.test.sh` (Q5). One pointer sentence in `docs/review-engine.md`, README rows and a `changelog.d/362.md` fragment (Q6). Overlap with #342 on `tests/fixtures/agy/**` and `docs/review-engine.md`: proceed and coordinate (Q7, Q8).
+
+**Rejected.** One script per item; tests inside `agy-fixtures.test.sh`; global probes against the real `~/.gemini/config/` with a backup; installing codeo under `agy`; rewriting the Deferred work bullet from the findings.
+
+**Documentation moved.** `docs/review-engine.md` (Deferred work, one sentence), `tests/fixtures/agy/README.md` (rows and `## The spike capture`), the findings document, `changelog.d/362.md`. No wiki page.
+
+**Intake questions resolved.** The spike's time-box (one `/codeo:implement` run) and the per-fixture version rule (exact `agy --version` and `claude --version` and the date, no range).
+
 ### Footprint
 
 ```
@@ -97,11 +113,8 @@ exclusive:  none
 sequenced:  beside #342 — tests/fixtures/agy/** (README.md rows) (Q7); beside #342 — docs/review-engine.md (one sentence in Deferred work) (Q8)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-19 — Q1-Q6 raised · cost: codeo 1.4.0 · 2m · fable-5-2 97k in + 921k cached / 10k out · time: model 1m42s · tools 0m11s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m53s · on linux-x86_64
 - 2026-12-19 — plan drafted and approved; Q7-Q8 raised (overlap with #342) · cost: codeo 1.4.0 · 59m · fable-5-2 101k in + 1M cached / 11k out · sonnet-5-5 139k in + 1.4M cached / 28k out · time: model 5m02s · tools 0m22s · network 0m08s · engineer 53m09s · idle 0m00s · wall 58m41s · on linux-x86_64
+- 2026-12-19 — planned: docs/plans/2026-12-19-agy-plugins-hooks-transcripts-spike-362.md · cost: codeo 1.4.0 · 64m · fable-5-2 101k in + 1M cached / 11k out · sonnet-5-5 141k in + 1.9M cached / 31k out · time: model 5m21s · tools 0m22s · network 0m16s · engineer 58m11s · idle 0m00s · wall 64m10s · on linux-x86_64
