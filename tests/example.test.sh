@@ -278,12 +278,111 @@ the_web_suite_installs_its_dependencies_before_it_builds() {
     [[ $build != *:* ]] || fail "the web build holds a colon, which codeo-init.sh's --suite split would break: $build"
 }
 
+the_dotnet_sdk_is_pinned_and_checked() {
+    local df="$ex/.devcontainer/Dockerfile" run n name
+    ! grep -q 'dotnet-install' "$df" || fail "the Dockerfile still names dotnet-install"
+    n=$(grep -cE '^ARG DOTNET_SDK_VERSION=10\.0\.[0-9]+$' "$df" || true)
+    [[ $n == 1 ]] || fail "expected one pinned ARG DOTNET_SDK_VERSION=10.0.<n>, found $n"
+    for name in AMD64 ARM64; do
+        n=$(grep -cE "^ARG DOTNET_SHA512_${name}=[0-9a-f]{128}\$" "$df" || true)
+        [[ $n == 1 ]] || fail "expected one pinned ARG DOTNET_SHA512_${name} (128 hex digits), found $n"
+    done
+    run=$(sed -e ':a' -e '/\\$/{N;s/\\\n//;ba}' "$df" | grep 'builds\.dotnet\.microsoft\.com/dotnet/Sdk/\${DOTNET_SDK_VERSION}/' || true)
+    [[ -n $run ]] || fail "no RUN downloads the SDK from builds.dotnet.microsoft.com/dotnet/Sdk/\${DOTNET_SDK_VERSION}/"
+    [[ $run =~ builds\.dotnet\.microsoft\.com/dotnet/Sdk/.*sha512sum\ -c.*tar\  ]] || fail "the SDK RUN does not check sha512sum -c between the download and tar"
+}
+
+# The key RUN $1 compares the keyring fingerprints with ARG $2 and only then, past its exit 1, installs the key with $3 ($4 names the RUN).
+the_key_is_compared_before_it_is_installed() {
+    local run=$1 var=$2 inst=$3 label=$4 cmp before rest
+    cmp="[ \"\$fp\" = \"\${${var}}\" ]"
+    [[ $run == *"$cmp"* ]] || fail "the $label RUN does not compare \$fp with \${${var}}"
+    before=${run%%"$cmp"*}
+    [[ $before != *"$inst"* ]] || fail "the $label RUN installs the key before it compares the fingerprints"
+    rest=${run#*"$cmp"}
+    [[ $rest == *'exit 1'* ]] || fail "the $label RUN has no exit 1 after the fingerprint compare"
+    rest=${rest#*'exit 1'}
+    [[ $rest == *"$inst"* ]] || fail "the $label RUN does not install the key after the compare"
+}
+
+node_comes_from_nodesource_with_a_pinned_key() {
+    local df="$ex/.devcontainer/Dockerfile" run n needle rest
+    ! grep -qE 'setup_22|\| *bash' "$df" || fail "the Dockerfile still pipes NodeSource's setup script into bash"
+    n=$(grep -cE '^ARG NODESOURCE_APT_FINGERPRINTS=[0-9A-F]{40}$' "$df" || true)
+    [[ $n == 1 ]] || fail "expected one pinned ARG NODESOURCE_APT_FINGERPRINTS (40 hex digits), found $n"
+    run=$(sed -e ':a' -e '/\\$/{N;s/\\\n//;ba}' "$df" | grep 'nodesource\.asc' | grep 'apt-get install' || true)
+    [[ -n $run ]] || fail "no RUN installs nodejs from NodeSource's keyring"
+    rest=$run
+    for needle in 'curl' 'gpg --show-keys' 'nodesource keyring: fingerprints are' '/etc/apt/keyrings/nodesource.asc' 'apt-get install' 'nodejs'; do
+        [[ $rest == *"$needle"* ]] || fail "the Node RUN lacks '$needle', or has it out of order"
+        rest=${rest#*"$needle"}
+    done
+    # shellcheck disable=SC2016  # the literal $(...) text of the Dockerfile
+    for needle in 'printf '"'"'Package: nodejs\nPin: origin deb.nodesource.com\nPin-Priority: 600\n'"'"' > /etc/apt/preferences.d/nodejs' '&& [ "$(node --version | cut -d. -f1)" = v22 ]'; do
+        [[ $run == *"$needle"* ]] || fail "the Node RUN lacks '$needle'"
+    done
+    [[ $run == *'= v22 ]' ]] || fail "the Node RUN does not end with the v22 assertion"
+    the_key_is_compared_before_it_is_installed "$run" NODESOURCE_APT_FINGERPRINTS 'install -m 0644 /tmp/nodesource.asc' Node
+}
+
+the_docker_apt_key_is_pinned_by_fingerprint() {
+    local df="$ex/.devcontainer/Dockerfile" run n needle rest
+    n=$(grep -cE '^ARG DOCKER_APT_FINGERPRINTS=[0-9A-F]{40}$' "$df" || true)
+    [[ $n == 1 ]] || fail "expected one pinned ARG DOCKER_APT_FINGERPRINTS (40 hex digits), found $n"
+    run=$(sed -e ':a' -e '/\\$/{N;s/\\\n//;ba}' "$df" | grep 'docker\.asc' | grep 'apt-get install' || true)
+    [[ -n $run ]] || fail "no RUN installs docker-ce-cli from Docker's keyring"
+    rest=$run
+    for needle in 'download.docker.com/linux/ubuntu/gpg' 'gpg --show-keys' 'docker keyring: fingerprints are' 'exit 1' 'install -m 0644 /tmp/docker.asc /etc/apt/keyrings/docker.asc' 'apt-get install -y --no-install-recommends docker-ce-cli docker-buildx-plugin docker-compose-plugin'; do
+        [[ $rest == *"$needle"* ]] || fail "the Docker RUN lacks '$needle', or has it out of order"
+        rest=${rest#*"$needle"}
+    done
+    the_key_is_compared_before_it_is_installed "$run" DOCKER_APT_FINGERPRINTS 'install -m 0644 /tmp/docker.asc' Docker
+}
+
+the_key_compare_check_notices_a_dropped_compare() {
+    local df="$ex/.devcontainer/Dockerfile" run cmp out
+    run=$(sed -e ':a' -e '/\\$/{N;s/\\\n//;ba}' "$df" | grep 'docker\.asc' | grep 'apt-get install')
+    # shellcheck disable=SC2016  # the literal ${...} text of the Dockerfile
+    cmp='[ "$fp" = "${DOCKER_APT_FINGERPRINTS}" ]'
+    out=$(the_key_is_compared_before_it_is_installed "$run" DOCKER_APT_FINGERPRINTS 'install -m 0644 /tmp/docker.asc' Docker 2>&1) || fail "the unmutated Docker RUN fails the compare check"
+    out=$(the_key_is_compared_before_it_is_installed "${run/"$cmp"/}" DOCKER_APT_FINGERPRINTS 'install -m 0644 /tmp/docker.asc' Docker 2>&1) || true
+    [[ $out == *FAIL* || $out == *"does not compare"* ]] || fail "dropping the Docker compare went unnoticed"
+}
+
+kubectl_is_pinned_and_checked() {
+    local df="$ex/.devcontainer/Dockerfile" run n name needle rest
+    ! grep -q 'stable\.txt' "$df" || fail "the Dockerfile still reads kubectl's version from stable.txt"
+    n=$(grep -cE '^ARG KUBECTL_VERSION=v[0-9]+\.[0-9]+\.[0-9]+$' "$df" || true)
+    [[ $n == 1 ]] || fail "expected one pinned ARG KUBECTL_VERSION=v<n>.<n>.<n>, found $n"
+    for name in AMD64 ARM64; do
+        n=$(grep -cE "^ARG KUBECTL_SHA256_${name}=[0-9a-f]{64}\$" "$df" || true)
+        [[ $n == 1 ]] || fail "expected one pinned ARG KUBECTL_SHA256_${name} (64 hex digits), found $n"
+    done
+    run=$(sed -e ':a' -e '/\\$/{N;s/\\\n//;ba}' "$df" | grep 'dl\.k8s\.io/release/\${KUBECTL_VERSION}/' || true)
+    [[ -n $run ]] || fail "no RUN downloads kubectl from dl.k8s.io/release/\${KUBECTL_VERSION}/"
+    rest=$run
+    for needle in 'KUBECTL_SHA256_AMD64' 'KUBECTL_SHA256_ARM64' 'no pinned kubectl for' 'exit 1' 'curl' '-o /tmp/kubectl' \
+        'echo "${sum}  /tmp/kubectl" | sha256sum -c -' 'install -m 0755 /tmp/kubectl /usr/local/bin/kubectl' 'rm -f /tmp/kubectl' 'kubectl version --client'; do
+        [[ $rest == *"$needle"* ]] || fail "the kubectl RUN lacks '$needle', or has it out of order"
+        rest=${rest#*"$needle"}
+    done
+    [[ $run != *chmod* ]] || fail "the kubectl RUN still uses chmod instead of install -m 0755"
+}
+
+playwright_is_pinned_by_version() {
+    local df="$ex/.devcontainer/Dockerfile" n
+    n=$(grep -cE '^ARG PLAYWRIGHT_VERSION=[0-9]+\.[0-9]+\.[0-9]+$' "$df" || true)
+    [[ $n == 1 ]] || fail "expected one pinned ARG PLAYWRIGHT_VERSION=<n>.<n>.<n>, found $n"
+    grep -qF 'npx --yes playwright@${PLAYWRIGHT_VERSION} install' "$df" || fail "the Dockerfile does not run npx --yes playwright@\${PLAYWRIGHT_VERSION} install"
+    ! grep -qF 'npx --yes playwright install' "$df" || fail "the Dockerfile still runs an unpinned npx playwright"
+}
+
 for c in suites_merge_into_a_config_and_doctor_resolves_them the_dockerfile_extends_the_template_only_inside_its_section \
     run_suites_stops_at_the_first_failure api_directory_resolves_to_exactly_one_solution_that_lists_the_test_project \
     run_suites_does_not_let_a_suite_swallow_the_rest run_suites_fails_when_a_test_phase_fails run_suites_passes_arguments_through_bash_c \
     run_suites_fails_on_invalid_config the_manifests_name_no_codeo_project \
     generate_web_names_a_pinned_cli_and_refuses_an_existing_app the_dockerfile_points_chrome_bin_at_a_no_sandbox_wrapper \
-    host_run_refuses_without_docker_and_arguments host_run_ignores_codeo_overrides host_run_checks_the_toolchain_before_the_suites host_run_accepts_only_the_unreadable_base_config_of_plugin_allow the_web_suite_installs_its_dependencies_before_it_builds; do
+    host_run_refuses_without_docker_and_arguments host_run_ignores_codeo_overrides host_run_checks_the_toolchain_before_the_suites host_run_accepts_only_the_unreadable_base_config_of_plugin_allow the_web_suite_installs_its_dependencies_before_it_builds the_dotnet_sdk_is_pinned_and_checked node_comes_from_nodesource_with_a_pinned_key the_docker_apt_key_is_pinned_by_fingerprint the_key_compare_check_notices_a_dropped_compare kubectl_is_pinned_and_checked playwright_is_pinned_by_version; do
     "$c"
 done
 echo "all cases passed"

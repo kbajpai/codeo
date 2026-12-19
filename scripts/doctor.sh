@@ -25,8 +25,9 @@
 #                    the committed gate.mode; a fail row for an unusable user file, or for any value other than github or local): the
 #                    gatekeeper's tools (flock, setsid with --wait, git, gh, jq, shellcheck, and tar when gate.macMode is not off) are found, an
 #                    installed shellcheck other than the one tools/shellcheck.sh pins fails, a missing timeout is a warning, and
-#                    with gate.macMode not off a gate.macHost (or CODEO_GATE_MAC_HOST) answers ssh. Under local the
-#                    ruleset rows are printed ok, not checked, and no ruleset is read.
+#                    with gate.macMode not off a gate.macHost (or CODEO_GATE_MAC_HOST) answers ssh. The ruleset rows
+#                    follow the committed gate.mode, not the effective one: they are printed ok, not checked, and no
+#                    ruleset is read only when the committed gate.mode is local.
 #   tools            only in a dev container, and only when the config lists tools.
 #   agy              only when the configured review.agy.command is found or any review.agy.* key is set. Fails only
 #                    for an invalid review.agy.* setting; installed or not, signed in or not and the model are
@@ -184,7 +185,7 @@ fetch_gh=0
 command -v gh >/dev/null 2>&1 && fetch_gh=1
 [[ $fetch_gh -eq 0 ]] || fetch_start user gh api -i user
 
-board_owner="" projects="" gate="" gate_mode="" gate_mode_src=repo gate_user_err="" has_board=0
+board_owner="" projects="" gate="" gate_mode="" gate_repo_mode="" gate_user_err="" has_board=0
 repo="" base="" base_enc=""
 allow_repo="" allow_ref="" allow_sha="" allow_has_sha="" allow_base=""
 agy_settings="" agy_settings_rc=0 agy_diag="" agy_cmd="" agy_found=0 agy_keys=0
@@ -196,10 +197,12 @@ if [[ $config_ok -eq 1 ]]; then
     [[ -n "$board_owner" || -n "$projects" ]] && has_board=1
     gate=$(cfg '.board.gateProject // empty')
     gate_mode=$(cfg '.gate.mode // empty')
-    # The effective mode: the user's own (gate.sh config get mode), else the committed gate.mode. A user file that
-    # cannot be used is a gate fail row, and the ruleset rows then follow the committed mode.
+    # The committed mode alone decides whether the ruleset rows are read and judged; a person's own setting never does.
+    gate_repo_mode=$gate_mode
+    # The effective mode (for the gate row): the user's own (gate.sh config get mode), else the committed gate.mode. A
+    # user file that cannot be used is a gate fail row.
     if gate_user_mode=$(bash "$CODEO_PLUGIN_ROOT/scripts/gate.sh" config get mode 2>&1 </dev/null); then
-        gate_mode=$gate_user_mode gate_mode_src=user
+        gate_mode=$gate_user_mode
     elif [[ $? -eq 2 ]]; then
         gate_user_err=$(head -n 1 <<<"${gate_user_mode#codeo gate: }")
     fi
@@ -217,8 +220,8 @@ if [[ $config_ok -eq 1 ]]; then
             done <<<"$projects"
         fi
         [[ $(cfg '.issue.priority == true') != true ]] || fetch_start -q labels gh api --paginate "repos/$repo/labels" -q '.[].name'
-        # gate.mode local keeps no ruleset on the base branch, so the rulesets are not read.
-        if [[ $gate_mode != local ]]; then
+        # The committed gate.mode local keeps no ruleset on the base branch, so the rulesets are not read.
+        if [[ $gate_repo_mode != local ]]; then
             fetch_start rules gh api "repos/$repo/rules/branches/$base_enc"
             fetch_start rulesets gh api --paginate "repos/$repo/rulesets"
         fi
@@ -667,9 +670,8 @@ if [[ $config_ok -eq 0 && "$(cfg .baseBranch)" == TODO-set-me ]]; then
 elif [[ $config_ok -eq 0 ]]; then
     report fail ruleset "skipped: config is unusable"
     ruleset_skip "skipped: config is unusable"
-elif [[ $gate_mode == local ]]; then
+elif [[ $gate_repo_mode == local ]]; then
     gate_skip="not checked, gate.mode is local"
-    [[ $gate_mode_src != user ]] || gate_skip+=" (your user setting)"
     report ok ruleset "$gate_skip"
     for r in "${ruleset_rows[@]}"; do report ok "$r" "$gate_skip"; done
 elif ! command -v gh >/dev/null 2>&1; then

@@ -188,7 +188,7 @@ If a build needs more than the image holds, such as a different pinned sandbox i
 
 `examples/csharp-angular/` is a worked adoption for a C# API, an Angular web app and Kubernetes manifests. It holds:
 
-- `examples/csharp-angular/.devcontainer/Dockerfile`, whose toolchain section installs the .NET SDK, Node, a headless Chromium for the Angular tests, the Docker CLI and `kubectl`
+- `examples/csharp-angular/.devcontainer/Dockerfile`, whose toolchain section installs the .NET SDK, Node, a headless Chromium for the Angular tests, the Docker CLI and `kubectl`; its downloads are pinned and checked (the Chromium archive and the packages `npx` fetches are the exceptions, listed in [Installing](installing.md#what-is-downloaded-and-not-verified); apt packages are signature-checked, not version-pinned), and `bash tools/pins.sh check` judges them like the core Dockerfile's
 - `codeo-suites.json`, the three suites (`api`, `web`, `k8s`) as they would sit in `suites`
 - `api/`, a small .NET API with a test project
 - `k8s/`, the Kubernetes manifests for the API and the web app
