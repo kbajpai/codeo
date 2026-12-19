@@ -1,0 +1,100 @@
+# Issue #499 — plan
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/499 |
+| Branch | `feat/499-enhance-codeo-list-codeo-ls` |
+| Updated | 2026-12-19 |
+
+## Where this stands
+
+Round 1. Exploration is done; seven questions are open, and the plan is not drafted until they are answered.
+
+What the exploration settled, so no question asks it:
+
+- **The template is the source.** `templates/containers/.devcontainer/codeo` and `codeo.1` are edited; `.devcontainer/codeo` and `codeo.1` are renders of them. Every change ends with `bash tools/man-embed.sh`, `bash scripts/containers.sh --stamp`, `bash scripts/containers.sh --force`. `SHA256SUMS` is release-time only and is not touched.
+- **Completion is derived from help text.** An `ls` row in the overview's Commands list plus an `ls` help page gives both shells' completion with no extra code. The OPTIONS row for the new flag must keep two spaces before its description.
+- **Nothing parses `codeo list`'s output.** The only consumers are the literal assertions in `tests/codeo-command.test.sh` (about a dozen `t_list_*` cases, all of which change) and the pages named in the plan's documentation tasks: `.devcontainer/README.md`, `docs/quickstart.md`, `.sbx/README.md`, the man page and the in-code help.
+- **Read-only state is already available:** `container_label`, `volume_label` and `workspace_mount` (all `docker inspect`), and `docker exec ... git` for a running container. Uptime, stopped age, image creation time, resource use and orphaned volumes have no code today; `docker ps -a`, `docker inspect`, `docker image inspect`, `docker stats --no-stream` and `docker volume ls` would supply them. None of them starts a container.
+- **My calls, stated so they can be corrected:** no HOST column now (#383 is out of scope), but the table is built from a column list so one can be added as a single entry; a failed detail read for one row prints `-` in that cell and does not change the exit status, which stays `1` only when docker or sbx fails to list, as today; no `column` command (not on a minimal macOS), widths computed in bash; `docker stats` is read once for all running containers, in `--verbose` only.
+
+## Questions
+
+### Q1 — Is `ls` an alias of `list`, or the primary name?
+
+**Why it matters:** decides how the overview, `codeo help`, completion and the man page present the two names, and which help page carries the text. The overview's Commands list and `tests/completion.test.sh` take one row per name, and `tests/codeo-help.test.sh` requires a command's NAME line to read `codeo <name> - ...`, so `ls` needs its own row and page either way; the question is what they say.
+**Options:** `list` stays the documented name and `ls` is a row reading "alias of list" with the same help body under `codeo ls` (man page lists it once, as `codeo list` / `codeo ls`) · `ls` becomes the primary name and `list` the alias · both listed as equals.
+**My pick:** the first. Existing docs, hints (`see codeo list` in the `go` failure message) and muscle memory name `list`; `ls` is the shorthand the issue asks for.
+
+**Answer:**
+
+### Q2 — Which columns does the default output carry, and which belong to `--verbose` / `--full`?
+
+**Why it matters:** the issue leaves the split open and it fixes the table's shape, the tests' literals and the width of a typical terminal line.
+**Options:** (a) default `ISSUE  KIND  STATE  UP/AGE  BRANCH  TREE  NAME  WORKSPACE` (container or sandbox name, then the volume, or the sandbox's directory), verbose adds `IMAGE  IMAGE-AGE  RESOURCES  LOCK` plus labels and mounts on detail lines under each row · (b) a narrow default `ISSUE  KIND  STATE  UP/AGE  BRANCH  TREE` with `NAME` and `WORKSPACE` in verbose · (c) your own split.
+**My pick:** (a). The acceptance criteria put container name and workspace volume in the default output. For a container the volume has the container's name by construction, so `WORKSPACE` repeats `NAME` there; I would show the volume only when it differs (a sandbox shows its directory, an orphaned volume its own name) and `=` otherwise — say so if you would rather it always print in full.
+
+**Answer:**
+
+### Q3 — Do the caller's `home` container and orphaned volumes show by default?
+
+**Why it matters:** `cmd_list` skips `codeo-<owner>-home` because its name does not end in digits, and `t_list_rows` asserts that. Showing it changes that test and adds a row with no issue number. Orphaned volumes (a workspace volume with no container, left by a failed `rm`) need one more `docker volume ls` and a diff against the containers; a failure of it is a new way for `list` to partly fail.
+**Options:** home shown by default, orphaned volumes under `--verbose` only · both by default · both under `--verbose` only (default stays issue-only) · both under a new `--all` flag.
+**My pick:** home by default as a row `home` in the `ISSUE` column — it is the caller's own container and the thing people look for when `codeo shell` fails; orphans under `--verbose` only, listed after the issue rows, and a failure to list volumes there is reported on stderr and exits 1 like the other listing failures. Only the caller's own home is shown, never another owner's.
+
+**Answer:**
+
+### Q4 — Is a header line always printed, and is the old row format retired outright?
+
+**Why it matters:** no script in the repository parses the output, but a header on every run breaks anyone piping it elsewhere, and the issue gives no stability promise. A flag to drop it adds an OPTIONS row, a test and a man page line.
+**Options:** header always, the old format retired · header always, plus `--no-header` · header only when stdout is a terminal.
+**My pick:** header always and no extra flag. The output is a table for people (machine-readable output is not asked for, and `codeo ls` of the empty case keeps its single line `no issue containers or sandboxes`). The changelog fragment says the format changed.
+
+**Answer:**
+
+### Q5 — What does the working-tree state column show?
+
+**Why it matters:** a running container can say a lot (`git status`, unpushed commits, stash) with one `docker exec`; a stopped one can say nothing without being started, which the issue forbids; a sandbox's clone is read on the host, running or not. How much to show decides the one command run per container and the column's width.
+**Options:** `clean` / `dirty` only · `clean` / `dirty` plus the count of commits on no remote branch (no fetch, so only against what the clone already knows) · the full set `container_read` gathers (dirty, stash, unpushed).
+**My pick:** the second, written `clean`, `dirty`, `clean +2` or `dirty +2`, and `-` for a stopped container. `git status` is run with `--no-optional-locks` so listing never writes to the index, and one `docker exec` per running container, with no timer of its own added.
+
+**Answer:**
+
+### Q6 — What is the "lock summary" in `--verbose`?
+
+**Why it matters:** the acceptance criteria name a lock summary but the issue does not say which lock. The workspace lock (`.codeo/active`: issue, branch, host, user) is a local file; the environment and exclusive-resource leases live on `origin/codeo/intake` and reading them is a network call, which the issue puts out of scope.
+**Options:** the workspace lock only, read with `docker exec cat` from a running container or from the sandbox clone · workspace lock plus leases (network) · leases only.
+**My pick:** the workspace lock only: `started`, `host` and `user` from `.codeo/active` — `-` when stopped or absent — so `--verbose` stays offline and read-only.
+
+**Answer:**
+
+### Q7 — Overlap with #500: both change the launcher template and its manifest
+
+**Why it matters:** #500 (`fix/500-codeo-go-aborts-before-starting`, assignee kbajpai, at plan, waiting for `/codeo:implement`) lists `templates/containers/.devcontainer/codeo`, `.devcontainer/codeo` and `templates/containers.manifest` in its footprint, and so does this plan. The edits are in different functions (`cmd_go` there, `cmd_list` and the help and man text here), so a merge should be textually clean, but the `# codeo-template:` stamp and the manifest's revision and hash lines both move in both branches and conflict whenever they merge second-after-first; they are regenerated, not hand-merged.
+**Options:** proceed and coordinate · sequence after #500 · re-scope.
+**My pick:** proceed and coordinate. Whichever merges second reruns `bash scripts/containers.sh --stamp` and `--force` and keeps the other's change. Sequencing would hold this issue for an unrelated fix; it is not an `exclusive` resource (the config's only resource is `skill`).
+
+**Answer:**
+
+## Notes
+
+- 2026-12-19 — approved in advance by the command that started this run (carried from init.md; it does not answer any question here).
+
+### Footprint
+
+```
+files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, .devcontainer/codeo, .devcontainer/codeo.1, templates/containers.manifest, tests/codeo-command.test.sh, tests/codeo-help.test.sh, tests/manpage.test.sh, tests/completion.test.sh, tests/fixtures/codeo-command-lib.sh, .devcontainer/README.md, .sbx/README.md, docs/quickstart.md, changelog.d/499.md, docs/plans/2026-12-19-codeo-ls-richer-list-499.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
+(Draft footprint, from the exploration; it is amended with the answers and committed on its own before the hand-off. `sequenced:` is filled in once Q7 is answered.)
+
+## Outcome
+
+_Pending — written at the hand-off._
+
+## Log
+
+- 2026-12-19 — Q1-Q7 raised · cost: codeo 1.4.0 · 4m · fable-5-2 73k in + 541k cached / 4k out · sonnet-5-5 234k in + 1.9M cached / 24k out · time: model 3m24s · tools 0m14s · network 0m00s · engineer 0m00s · idle 0m00s · wall 3m38s · on linux-x86_64
