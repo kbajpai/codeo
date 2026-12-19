@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3 is written: two blocking findings, one the plan's (F1: the teardown sweeps three fixed directories, while `/run/lock` is world-writable here and System V IPC objects outlive `userdel`) and one the implementer's (F2: `system-path.test.sh` fails on a round-3 test line). Back to `/codeo:plan` for F1; `/codeo:implement` then builds the new plan round and fixes F2 with it.
+Round 4 has started after implement round 4 (plan round 2's Tasks 7-9). The sync merged 2 commits from `origin/main`, one of which (#495's fix, `6a97f68`) changed `docs/troubleshooting.md`. `overlap.sh 342` then printed a new overlap with #500 on the same page, raised as Q3. The pass stops until Q3 is answered, and no verdict is written while it is open.
 
 ## Questions
 
@@ -50,6 +50,23 @@ Proceed and coordinate.
 **Answer:**
 
 Proceed and coordinate. (The engineer's answer, 2026-12-19.)
+
+### Q3 — #500 also changes `docs/troubleshooting.md`. Proceed beside it, sequence after it, or re-scope?
+
+**Why it matters:** after the round's sync (`sync-main: merged origin/main (2 commit(s))`, `sync-main: also changed on main: docs/troubleshooting.md`), `overlap.sh 342` printed two lines, both against #500:
+
+```
+500	docs/troubleshooting.md
+500	glob:docs/troubleshooting.md
+```
+
+#500 (branch `fix/500-codeo-go-aborts-before-starting`, assignee kbajpai, step `plan (working)`, waiting on `/codeo:implement`) lists `docs/troubleshooting.md` in its footprint. Its plan already records `sequenced: beside #342 — docs/troubleshooting.md (Q3)`, and its branch has changed only its plan file so far. This branch changes the page in one place, its own `codeo: agy boundary not set up` entry. The change main just brought in (#495, the `gate.` paragraph) merged here without a conflict. Whichever of #342 and #500 merges second resolves any conflict on that page, and the entry-count guard in `tests/review-docs.test.sh`.
+**Options:**
+- *proceed and coordinate* (recommended): #500 has already planned to sit beside this branch, and its change to the page is its own entry. This branch merges first, and #500 merges `main` in and resolves at its own `/codeo:implement`.
+- *sequence after #500*: hold this branch until #500 merges, then merge `main` here and re-grade. #500 is still at plan, so this waits on it for no gain.
+- *re-scope*: drop this branch's troubleshooting entry. The plan named the page and the fallback line is what a reader searches for, so this is not a real option.
+
+**Answer:**
 
 ## Notes
 
@@ -260,3 +277,4 @@ No issue was filed by this pass.
 - 2026-12-19 — round 2: back to /codeo:implement (F1 blocking: zombies block teardown) · cost: codeo 1.4.0 · 22m · opus-5-5 397k in + 2.1M cached / 45k out · sonnet-5-5 38k in + 2M cached / 9k out · time: model 8m21s · tools 13m29s · network 0m01s · engineer 0m00s · idle 0m00s · wall 21m51s · on linux-x86_64
 - 2026-12-19 — round 3: Q2 raised (overlap with #495) · cost: codeo 1.4.0 · 1m · opus-5-5 343k in + 743k cached / 2k out · time: model 0m18s · tools 0m17s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m35s · on linux-x86_64
 - 2026-12-19 — round 3: back to /codeo:plan (F1 sweep list, F2 system-path) · cost: codeo 1.4.0 · 19m · opus-5-5 305k in + 4.7M cached / 39k out · time: model 1m55s · tools 16m54s · network 0m01s · engineer 0m02s · idle 0m00s · wall 18m52s · on linux-x86_64
+- 2026-12-19 — Q3 raised (overlap with #500 on docs/troubleshooting.md, after merging origin/main) · cost: codeo 1.4.0 · 1m · opus-5-5 176k in + 588k cached / 3k out · time: model 0m25s · tools 0m12s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m37s · on linux-x86_64
