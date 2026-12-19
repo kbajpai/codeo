@@ -282,6 +282,7 @@ boundary() {
     grep -qF 'L->>U: kill, hand back scratch, delete the uid'"'"'s files and IPC objects, restore mode, userdel -r' <<< "$section" || fail boundary "the sequence diagram does not show the teardown that deletes the uid's files and IPC objects"
     grep -qF 'user created, uid owns nothing, write probes' <<< "$section" || fail boundary "the sequence diagram's check list does not name 'uid owns nothing' after 'user created'"
     grep -qF 'The sweep covers every mounted filesystem' <<< "$section" || fail boundary "the Teardown paragraph does not say the sweep covers every mounted filesystem"
+    grep -qF 'must not be `/`, the home or the checkout or an ancestor of them, and must not lie inside the checkout' <<< "$section" || fail boundary "the The boundary section does not say which scratch directories are refused"
     grep -qF 'ipcrm' <<< "$section" || fail boundary "the checks table's tools row does not list ipcrm"
     grep -qF '/run/lock' <<< "$section" || fail boundary "'What was recorded' does not name /run/lock"
     grep -qF '/dev/mqueue' <<< "$section" || fail boundary "'What was recorded' does not name /dev/mqueue"

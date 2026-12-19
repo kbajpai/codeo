@@ -373,6 +373,30 @@ _b_up_run() {
         boundary_failure="usage — a path with a newline cannot be recorded"
         return 2
     fi
+    # The scratch directory is opened for reading and handed to the second user, so it must be one the
+    # invoking user owns and one that holds neither the home nor the checkout nor any part of them.
+    local home_real
+    home_real=$(cd -- "$HOME" 2>/dev/null && pwd -P) || home_real=$HOME
+    if [[ $(stat -c %u -- "$scratch") != "$(id -u)" ]]; then
+        boundary_failure="usage — the scratch directory must be owned by the invoking user"
+        return 2
+    fi
+    if [[ $scratch == / ]]; then
+        boundary_failure="usage — the scratch directory must not be /"
+        return 2
+    fi
+    if [[ $home_real == "$scratch" || $home_real == "${scratch%/}"/* ]]; then
+        boundary_failure="usage — the scratch directory is the home or an ancestor of it"
+        return 2
+    fi
+    if [[ $checkout == "$scratch" || $checkout == "${scratch%/}"/* ]]; then
+        boundary_failure="usage — the scratch directory is the checkout or an ancestor of it"
+        return 2
+    fi
+    if [[ $scratch == "${checkout%/}"/* ]]; then
+        boundary_failure="usage — the scratch directory is inside the checkout"
+        return 2
+    fi
 
     # platform
     os=$(uname -s)

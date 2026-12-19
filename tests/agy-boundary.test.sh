@@ -739,6 +739,80 @@ case_name_collision() {
     boundary_down
 }
 
+# refuse_case <name> <reason-regex> <scratch>: boundary_up refuses the scratch directory as a usage
+# error (2) before it changes anything: no useradd or sudo call, and the directory's mode and owner stay.
+refuse_case() {
+    local name=$1 frag=$2 target=$3 rc=0 before after
+    before=$(stat -c '%a %u' -- "$target")
+    boundary_up a "$checkout" "$target" "$cdir/agy" || rc=$?
+    assert_eq "$name rc" 2 "$rc"
+    assert_eq "$name usage" "usage — " "${boundary_failure:0:8}"
+    assert_match "$name reason" "$frag" "$boundary_failure"
+    after=$(stat -c '%a %u' -- "$target")
+    assert_eq "$name directory unchanged" "$before" "$after"
+    assert_eq "$name no useradd or sudo" "" "$(grep -E '^(useradd|sudo)' "$log" 2>/dev/null || true)"
+    assert_eq "$name no user" "" "$(cat "$cdir/shim/passwd" 2>/dev/null || true)"
+}
+
+case_scratch_is_home() {
+    new_case
+    refuse_case home 'is the home or an ancestor of it' "$HOME"
+}
+
+case_scratch_is_ancestor_of_checkout() {
+    new_case
+    mkdir -p "$cdir/proj/sub"
+    checkout=$cdir/proj/sub
+    refuse_case ancestor 'is the checkout or an ancestor of it' "$cdir/proj"
+}
+
+case_scratch_is_checkout() {
+    new_case
+    refuse_case checkout 'is the checkout or an ancestor of it' "$checkout"
+}
+
+case_scratch_inside_checkout() {
+    new_case
+    mkdir "$checkout/tmp"
+    refuse_case inside 'is inside the checkout' "$checkout/tmp"
+}
+
+case_scratch_is_root() {
+    new_case
+    # an unprivileged invoking user does not own /, so the ownership rule may answer first
+    refuse_case root 'owned by the invoking user|must not be /' /
+}
+
+case_scratch_not_owned() {
+    new_case
+    if [[ $(id -u) -eq 0 ]]; then
+        echo "skip: scratch_not_owned (running as root)"
+        return 0
+    fi
+    refuse_case not-owned 'must be owned by the invoking user' /usr
+}
+
+case_scratch_name_prefix_is_not_ancestor() {
+    # a sibling whose name is a prefix of the checkout's name is not an ancestor of it
+    new_case
+    local rc=0
+    mkdir "$cdir/checkoutx" "$cdir/check"
+    boundary_up a "$cdir/checkoutx" "$cdir/check" "$cdir/agy" || rc=$?
+    assert_eq prefix-rc 0 "$rc"
+    boundary_down
+    assert_clean
+}
+
+case_scratch_under_home_is_accepted() {
+    new_case
+    local rc=0
+    mkdir -p "$HOME/tmp/x"
+    boundary_up a "$checkout" "$HOME/tmp/x" "$cdir/agy" || rc=$?
+    # the new rules pass; a later check may still fail, but never as a usage error
+    assert_eq "under-home not usage" 1 "$([[ $rc -ne 2 ]] && echo 1 || echo 0)"
+    if [[ $rc -eq 0 ]]; then boundary_down; fi
+}
+
 case_reap_removes_a_stale_tmp() {
     new_case
     mkdir -p "$state_dir"
@@ -747,7 +821,7 @@ case_reap_removes_a_stale_tmp() {
     assert_eq tmp-gone "" "$(find "$state_dir" -mindepth 1)"
 }
 
-for c in fail_scratch_writable fail_uid_owns_nothing fail_uid_owns_nothing_timeout fail_uid_owns_nothing_walk_error fail_uid_owns_nothing_walk_error_more walk_stderr_removed_on_signal uid_owns_nothing_tolerates_vanished_files uid_owns_nothing_tolerates_typographic_quotes reap_unproved_state_never_sweeps sweep_exit_one_is_quiet sweep_starting_points ipc_removed sweep_failure_continues short_mode_round_trip token_unified_layout token_only_empty signal_during_boundary_up name_collision reap_removes_a_stale_tmp checks_order fail_sudo fail_tools fail_tools_ps fail_sign_in_token fail_user_created fail_checkout_write_refused \
+for c in scratch_is_home scratch_is_ancestor_of_checkout scratch_is_checkout scratch_inside_checkout scratch_is_root scratch_not_owned scratch_name_prefix_is_not_ancestor scratch_under_home_is_accepted fail_scratch_writable fail_uid_owns_nothing fail_uid_owns_nothing_timeout fail_uid_owns_nothing_walk_error fail_uid_owns_nothing_walk_error_more walk_stderr_removed_on_signal uid_owns_nothing_tolerates_vanished_files uid_owns_nothing_tolerates_typographic_quotes reap_unproved_state_never_sweeps sweep_exit_one_is_quiet sweep_starting_points ipc_removed sweep_failure_continues short_mode_round_trip token_unified_layout token_only_empty signal_during_boundary_up name_collision reap_removes_a_stale_tmp checks_order fail_sudo fail_tools fail_tools_ps fail_sign_in_token fail_user_created fail_checkout_write_refused \
     fail_home_write_refused fail_checkout_not_writable_by_others fail_sudo_as_the_second_user_refused \
     fail_checkout_read fail_checkout_read_profile_b platform world_writable_in_checkout profile_b_mode \
     teardown_sweep_order survivor_blocks_root_steps zombie_does_not_block_teardown handback_failure_is_reported down_idempotent_and_signals reap_stale hostile_names useradd_fails cli_session; do
