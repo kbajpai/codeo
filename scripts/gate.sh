@@ -61,53 +61,103 @@ gate_cfg() {
     printf '%s' "$v"
 }
 
-# Sets g_mode, g_mac_host, g_mac_mode, g_pr_review and g_label, or dies naming the bad key.
+# gate_layer <key>: prints "<source> <value>" for a per-user key: the user layer, else the committed
+# gate.<key>, else "default" with an empty value. A user layer that cannot be used dies (exit 2) with its reason.
+gate_layer() {
+    local key=$1 v rc=0 msg
+    msg=$(mktemp) || die "cannot create a temporary file"
+    v=$(gate_user_get "$key" 2> "$msg") || rc=$?
+    if ((rc == 2)); then
+        msg=$(<"$msg")
+        die "${msg#codeo gate: }"
+    fi
+    rm -f "$msg"
+    if ((rc == 0)); then
+        printf 'user %s' "$v"
+        return 0
+    fi
+    v=$(gate_cfg ".gate.$key")
+    if [[ -n $v ]]; then
+        printf 'repo %s' "$v"
+    else
+        printf 'default'
+    fi
+}
+
+# Sets g_mode, g_mac_host, g_mac_mode, g_pr_review and g_label, and the matching g_src_* (env, user, repo or
+# default), or dies naming the bad key. Per-user keys: user layer, then gate.*, then the built-in default;
+# CODEO_GATE_MAC_HOST beats both for macHost; queueLabel is repository-wide.
 gate_settings() {
     # codeo_die exits, so the probe runs in a subshell: it is the die below that must speak, and exit 2.
     [[ -n $CODEO_PROJECT_ROOT ]] || die "not inside a git repository"
     (_codeo_config_file) > /dev/null 2>&1 || die "no usable .codeo/config.json (is this a codeo project?)"
     gate_cfg_file=$(_codeo_config_file)
-    g_mode=$(gate_cfg .gate.mode)
-    g_mode=${g_mode:-github}
-    g_mac_host=${CODEO_GATE_MAC_HOST:-}
-    [[ -n $g_mac_host ]] || g_mac_host=$(gate_cfg .gate.macHost)
-    local mac_mode_set
-    mac_mode_set=$(gate_cfg .gate.macMode)
-    g_pr_review=$(gate_cfg .gate.prReview)
-    g_pr_review=${g_pr_review:-off}
-    g_label=$(gate_cfg .gate.queueLabel)
-    g_label=${g_label:-ready-to-merge}
-
-    case $g_mode in
-        github | local) ;;
-        *) die "gate.mode must be \"github\" or \"local\", not \"$g_mode\"" ;;
-    esac
-    case $g_pr_review in
-        off | advisory | required) ;;
-        *) die "gate.prReview must be \"off\", \"advisory\" or \"required\", not \"$g_pr_review\"" ;;
-    esac
-    if [[ $g_mac_host == -* ]]; then
-        die "gate.macHost must not start with \"-\" (it is passed to ssh): $g_mac_host"
+    local r why mac_mode_set
+    r=$(gate_layer mode) || exit "$?"
+    g_src_mode=${r%% *}
+    g_mode=
+    [[ $r != *' '* ]] || g_mode=${r#* }
+    if [[ -z $g_mode ]]; then
+        g_mode=github
+        g_src_mode=default
     fi
+    r=$(gate_layer macHost) || exit "$?"
+    g_src_mac_host=${r%% *}
+    g_mac_host=
+    [[ $r != *' '* ]] || g_mac_host=${r#* }
+    if [[ -n ${CODEO_GATE_MAC_HOST:-} ]]; then
+        g_mac_host=$CODEO_GATE_MAC_HOST
+        g_src_mac_host="env"
+    fi
+    r=$(gate_layer macMode) || exit "$?"
+    g_src_mac_mode=${r%% *}
+    mac_mode_set=
+    [[ $r != *' '* ]] || mac_mode_set=${r#* }
+    r=$(gate_layer prReview) || exit "$?"
+    g_src_pr_review=${r%% *}
+    g_pr_review=
+    [[ $r != *' '* ]] || g_pr_review=${r#* }
+    if [[ -z $g_pr_review ]]; then
+        g_pr_review=off
+        g_src_pr_review=default
+    fi
+    g_label=$(gate_cfg .gate.queueLabel)
+    g_src_label=repo
+    if [[ -z $g_label ]]; then
+        g_label=ready-to-merge
+        g_src_label=default
+    fi
+
+    why=$(gate_check_value mode "$g_mode") || die "$why"
+    why=$(gate_check_value prReview "$g_pr_review") || die "$why"
+    why=$(gate_check_value macHost "$g_mac_host") || die "$why"
     if [[ -n $mac_mode_set ]]; then
         g_mac_mode=$mac_mode_set
     elif [[ -n $g_mac_host ]]; then
         g_mac_mode=required
+        g_src_mac_mode=default
     else
         g_mac_mode=off
+        g_src_mac_mode=default
     fi
-    case $g_mac_mode in
-        off | advisory | required) ;;
-        *) die "gate.macMode must be \"off\", \"advisory\" or \"required\", not \"$g_mac_mode\"" ;;
-    esac
+    why=$(gate_check_value macMode "$g_mac_mode") || die "$why"
     if [[ $g_mac_mode == required && -z $g_mac_host ]]; then
         die "gate.macMode is \"required\" but gate.macHost (or CODEO_GATE_MAC_HOST) is not set"
     fi
 }
 
+# gate_print_settings [--sources]: the five settings lines; with --sources each ends " (<source>)".
 gate_print_settings() {
-    printf 'mode=%s\nmacHost=%s\nmacMode=%s\nprReview=%s\nlabel=%s\n' \
-        "$g_mode" "$g_mac_host" "$g_mac_mode" "$g_pr_review" "$g_label"
+    if (($# == 0)); then
+        printf 'mode=%s\nmacHost=%s\nmacMode=%s\nprReview=%s\nlabel=%s\n' \
+            "$g_mode" "$g_mac_host" "$g_mac_mode" "$g_pr_review" "$g_label"
+    elif (($# == 1)) && [[ $1 == --sources ]]; then
+        printf 'mode=%s (%s)\nmacHost=%s (%s)\nmacMode=%s (%s)\nprReview=%s (%s)\nlabel=%s (%s)\n' \
+            "$g_mode" "$g_src_mode" "$g_mac_host" "$g_src_mac_host" "$g_mac_mode" "$g_src_mac_mode" \
+            "$g_pr_review" "$g_src_pr_review" "$g_label" "$g_src_label"
+    else
+        die "settings takes only --sources"
+    fi
 }
 
 # Prints the directory for the gate's temporary state (under the git common dir), without creating it.
@@ -132,7 +182,7 @@ gate_prereqs() {
 
 # Refuses (exit 2) a merging subcommand unless gate.mode is "local".
 gate_require_local() {
-    [[ $g_mode == local ]] || die "gate.mode is \"$g_mode\"; set it to \"local\" in .codeo/config.json to use $1"
+    [[ $g_mode == local ]] || die "gate.mode is \"$g_mode\"; set it to \"local\" (codeo gate config set mode local, or gate.mode in .codeo/config.json) to use $1"
 }
 
 gate_lock_held=0
@@ -1166,8 +1216,9 @@ cmd_status() {
     local state lock pid hpr since q
     state=$(gate_state_dir) || exit "$EX_USAGE"
     lock=$state/gate.lock
-    printf 'codeo gate: %s\n' "mode=$g_mode" "label=$g_label" "macHost=$g_mac_host" "macMode=$g_mac_mode" \
-        "prReview=$g_pr_review"
+    printf 'codeo gate: %s\n' "mode=$g_mode ($g_src_mode)" "label=$g_label ($g_src_label)" \
+        "macHost=$g_mac_host ($g_src_mac_host)" "macMode=$g_mac_mode ($g_src_mac_mode)" \
+        "prReview=$g_pr_review ($g_src_pr_review)"
     # gate.run alone cannot be trusted (a run killed with SIGKILL leaves it behind): ask the lock itself, on a
     # second descriptor, and let it go again at once.
     if [[ -e $lock ]] && ! (flock -n 8) 8< "$lock" 9>&- 2> /dev/null; then
@@ -1223,7 +1274,7 @@ main() {
     esac
     gate_settings
     case $sub in
-        settings) gate_print_settings ;;
+        settings) gate_print_settings "$@" ;;
         run) cmd_run "$@" ;;
         next) cmd_next "$@" ;;
         watch) cmd_watch "$@" ;;

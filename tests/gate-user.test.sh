@@ -211,6 +211,160 @@ t_config_values_are_data_not_shell() {
     [[ ! -e $work/pwned && ! -e pwned ]] || { echo "FAIL: $case_desc — the value was executed"; failures=$((failures + 1)); }
 }
 
+t_no_user_file_changes_nothing() {
+    gate_setup '{"mode":"local","macHost":"studio","macMode":"advisory"}'
+    user_run n settings
+    assert_eq "rc" 0 "$rc"
+    assert_eq "settings" $'mode=local\nmacHost=studio\nmacMode=advisory\nprReview=off\nlabel=ready-to-merge' "$out"
+    gate_setup
+    user_run n settings
+    assert_eq "defaults" $'mode=github\nmacHost=\nmacMode=off\nprReview=off\nlabel=ready-to-merge' "$out"
+}
+
+t_user_layer_beats_the_repository_per_key() {
+    gate_setup '{"mode":"github","macMode":"off","prReview":"off","queueLabel":"shipit"}'
+    user_run o config set mode local
+    user_run o config set macHost studio
+    user_run o config set macMode advisory
+    user_run o config set prReview advisory
+    user_run o settings
+    assert_eq "rc" 0 "$rc"
+    assert_eq "settings" $'mode=local\nmacHost=studio\nmacMode=advisory\nprReview=advisory\nlabel=shipit' "$out"
+}
+
+t_switching_back_restores_the_repository_default() {
+    gate_setup '{"mode":"local"}'
+    user_run p config set mode github
+    user_run p run 7
+    assert_eq "run rc" 2 "$rc"
+    assert_contains "run msg" 'gate.mode is "github"' "$err"
+    user_run p watch --once
+    assert_eq "watch rc" 2 "$rc"
+    assert_contains "watch msg" 'gate.mode is "github"' "$err"
+    user_run p config unset mode
+    user_run p settings
+    assert_contains "repo mode again" "mode=local" "$out"
+}
+
+t_the_environment_still_beats_the_user_macHost() {
+    gate_setup '{"mode":"local"}'
+    user_run q config set macHost user-mac
+    CODEO_GATE_MAC_HOST=env-mac user_run q settings
+    assert_contains "env wins" "macHost=env-mac" "$out"
+    CODEO_GATE_MAC_HOST=env-mac user_run q settings --sources
+    assert_contains "env source" "macHost=env-mac (env)" "$out"
+}
+
+t_sources_flag_names_where_each_value_came_from() {
+    gate_setup '{"mode":"github","macHost":"studio","queueLabel":"shipit"}'
+    user_run r config set mode local
+    user_run r settings --sources
+    assert_eq "rc" 0 "$rc"
+    assert_eq "sources" $'mode=local (user)\nmacHost=studio (repo)\nmacMode=required (default)\nprReview=off (default)\nlabel=shipit (repo)' "$out"
+    gate_setup '{"mode":"local"}'
+    user_run r2 settings --sources
+    assert_eq "defaults" $'mode=local (repo)\nmacHost= (default)\nmacMode=off (default)\nprReview=off (default)\nlabel=ready-to-merge (default)' "$out"
+}
+
+t_settings_refuses_other_arguments() {
+    gate_setup '{"mode":"local"}'
+    user_run s settings --bogus
+    assert_eq "rc" 2 "$rc"
+    assert_contains "msg" "settings takes only --sources" "$err"
+}
+
+t_status_shows_the_source_beside_each_value() {
+    gate_setup '{"mode":"github"}'
+    gh_queue
+    user_run t config set mode local
+    user_run t status
+    assert_eq "rc" 0 "$rc"
+    assert_contains "mode" "codeo gate: mode=local (user)" "$out"
+    assert_contains "label" "codeo gate: label=ready-to-merge (default)" "$out"
+}
+
+t_a_user_local_checkout_can_merge_where_the_repository_says_github() {
+    gate_setup '{"mode":"github"}'
+    gh_queue
+    user_run u config set mode local
+    user_run u next
+    assert_eq "rc" 0 "$rc"
+    assert_lacks "no refusal" "gate.mode is" "$err"
+}
+
+t_two_users_coexist_on_one_repository() {
+    gate_setup '{"mode":"github"}'
+    gate_pr 7
+    git -C "$work" add -A >/dev/null 2>&1 || true
+    git -C "$work" commit -qm cfg >/dev/null 2>&1 || true
+    cp -R "$work/.codeo" "$scratch/codeo.before"
+    user_run alice config set mode local
+    user_run alice config set macHost studio
+    user_run bob config set mode github
+    user_run alice settings
+    assert_contains "alice mode" "mode=local" "$out"
+    assert_contains "alice host" "macHost=studio" "$out"
+    user_run bob settings
+    assert_contains "bob mode" "mode=github" "$out"
+    user_run bob run 7
+    assert_eq "bob rc" 2 "$rc"
+    assert_contains "bob msg" 'gate.mode is "github"' "$err"
+    user_run alice run 7 --dry-run
+    assert_lacks "alice not refused" "gate.mode is" "$err"
+    assert_eq "tree clean" "" "$(git -C "$work" status --porcelain)"
+    diff -r "$scratch/codeo.before" "$work/.codeo" >/dev/null || { echo "FAIL: $case_desc — .codeo changed"; failures=$((failures + 1)); }
+    rm -rf "$scratch/codeo.before"
+}
+
+t_an_invalid_user_file_stops_every_gate_command() {
+    gate_setup '{"mode":"local"}'
+    mkdir -p "$(dirname "$(ufile v)")"
+    echo '{not json' >"$(ufile v)"
+    local c
+    for c in settings status next; do
+        user_run v "$c"
+        assert_eq "$c rc" 2 "$rc"
+        assert_contains "$c path" "$(ufile v)" "$err"
+    done
+    rm -f "$(ufile v)"
+    user_run v settings
+    assert_eq "after rm rc" 0 "$rc"
+}
+
+t_settings_resolve_from_a_subdirectory_and_a_worktree() {
+    gate_setup '{"mode":"github"}'
+    git -C "$work" add -A >/dev/null 2>&1 || true
+    git -C "$work" commit -qm cfg >/dev/null 2>&1 || true
+    user_run w config set mode local
+    out=$(cd "$work/.codeo" && XDG_CONFIG_HOME=$scratch/xdg-w PATH="$gate_path" bash "$gate_bin" settings 2>&1) || true
+    assert_contains "subdirectory" "mode=local" "$out"
+    git -C "$work" worktree add -q "$scratch/wt" -b wtb >/dev/null 2>&1
+    out=$(cd "$scratch/wt" && XDG_CONFIG_HOME=$scratch/xdg-w PATH="$gate_path" bash "$gate_bin" settings 2>&1) || true
+    assert_contains "worktree" "mode=local" "$out"
+    git -C "$work" worktree remove --force "$scratch/wt" >/dev/null 2>&1 || true
+}
+
+t_an_invalid_user_value_is_reported_like_a_repository_one() {
+    gate_setup '{"mode":"local"}'
+    mkdir -p "$(dirname "$(ufile x)")"
+    echo '{"o/r":{"mode":"bogus"}}' >"$(ufile x)"
+    user_run x settings
+    assert_eq "rc" 2 "$rc"
+    assert_contains "msg" 'gate.mode must be "github" or "local", not "bogus"' "$err"
+    user_run x config unset mode
+    assert_eq "unset rc" 0 "$rc"
+    user_run x settings
+    assert_eq "settings rc" 0 "$rc"
+}
+
+t_the_refusal_names_the_switch() {
+    gate_setup '{"mode":"github"}'
+    user_run y run 7
+    assert_eq "rc" 2 "$rc"
+    assert_contains "prefix" 'gate.mode is "github"; set it to "local"' "$err"
+    assert_contains "hint" "codeo gate config set mode local" "$err"
+}
+
 cases=(
     t_config_set_show_unset_round_trip
     t_config_set_refuses_bad_values_and_unknown_keys
@@ -223,6 +377,19 @@ cases=(
     t_config_unset_repairs_a_bad_value
     t_sourcing_the_library_keeps_the_callers_umask
     t_config_values_are_data_not_shell
+    t_no_user_file_changes_nothing
+    t_user_layer_beats_the_repository_per_key
+    t_switching_back_restores_the_repository_default
+    t_the_environment_still_beats_the_user_macHost
+    t_sources_flag_names_where_each_value_came_from
+    t_settings_refuses_other_arguments
+    t_status_shows_the_source_beside_each_value
+    t_a_user_local_checkout_can_merge_where_the_repository_says_github
+    t_two_users_coexist_on_one_repository
+    t_an_invalid_user_file_stops_every_gate_command
+    t_settings_resolve_from_a_subdirectory_and_a_worktree
+    t_an_invalid_user_value_is_reported_like_a_repository_one
+    t_the_refusal_names_the_switch
 )
 for c in "${cases[@]}"; do
     case_desc=$c
