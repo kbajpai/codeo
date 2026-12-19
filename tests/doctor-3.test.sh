@@ -838,8 +838,10 @@ doctor_config_keys_accepts_the_gate_keys() {
 }
 
 doctor_gate_docs_name_the_row() {
-    grep -q 'and `gate`, printed only when `gate.mode` is `local`' <(awk '/^## doctor$/{f=1;next} /^## meta$/{f=0} f' "$plugin_root/docs/skills.md") || fail "docs/skills.md doctor section has no gate row"
+    grep -q 'and `gate`, printed only when the effective gate mode is `local` (your own setting, else `gate.mode`)' <(awk '/^## doctor$/{f=1;next} /^## meta$/{f=0} f' "$plugin_root/docs/skills.md") || fail "docs/skills.md doctor section has no gate row"
     grep -q '\*\*gate\.\*\*' "$plugin_root/docs/troubleshooting.md" || fail "docs/troubleshooting.md has no gate entry"
+    grep -q 'Switching modes, per user' "$plugin_root/docs/gate.md" || fail "docs/gate.md has no per-user section"
+    ! grep -q 'disable them yourself' "$plugin_root/docs/gate.md" || fail "docs/gate.md still says disable them yourself"
 }
 
 helpers=(
