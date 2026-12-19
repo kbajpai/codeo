@@ -133,7 +133,7 @@ When `clock.sh` cannot run, the skill prints `clock: unavailable — <the one li
 - 2026-03-04 — Plan written · cost: codeo 1.0.14 · 14m · fable-5-2 96k in + 1.2M cached / 18k out · time: model 4m12s · tools 1m05s · network 0m38s · engineer 6m40s · idle 0m00s · wall 12m35s · on linux-x86_64
 ```
 
-When agy ran inside the invocation, `usage.sh` puts one group per agy model after the Claude groups: `agy <model> <in> in + <cached> cached / <out> out (<t> thinking, <m>m<ss>s, <n> run|runs)`, rounded like the Claude groups (9928 prints `10k`). A line without an agy run is exactly the line without this group.
+When agy ran inside the invocation, `usage.sh` puts one group per agy model after the Claude groups: `agy <model> <in> in + <cached> cached / <out> out (<t> thinking, <m>m<ss>s, <n> run|runs)`, rounded like the Claude groups (9928 prints `10k`). A line without an agy run is exactly the line without this group. When the agy records cannot be read, `usage.sh` prints `usage.sh: the agy runs could not be read; the agy rows are left out` on stderr and prints the line without the agy groups; it does not stop.
 
 ```
 - 2026-03-04 — Tests written · cost: codeo 1.0.14 · 14m · fable-5-2 96k in + 1.2M cached / 18k out · agy gemini-4-neon-high 15k in + 18k cached / 5k out (1k thinking, 1m04s, 2 runs) · time: model 4m12s · tools 1m05s · network 0m38s · engineer 6m40s · idle 0m00s · wall 12m35s · on linux-x86_64
@@ -262,7 +262,7 @@ The time of an exit without a clock is lost. It appears in no Log line, no table
 A bucket is `unmeasured` when the transcript cannot show it, and it is never printed as zero:
 
 - **No request timestamps.** A transcript with no api-request entries cannot say when each request began, so the model bucket is `unmeasured`. The time that bucket would hold, taken from the user entry before each response, is reported as the unmeasured remainder; the other buckets are unaffected.
-- **A resumed session with no invocation marker.** The start of a snapshot is the latest invocation of the skill in the session's transcript. A session resumed from another one has none; `clock.sh snap` then needs `--since <ISO-8601>` (a time with `Z` or a `±HH:MM` offset) with the time the invocation began. A `--since` that is not ISO-8601 stops `clock.sh snap` with `clock.sh: --since is not an ISO-8601 time: <value>` (exit 1); an offset is read as the instant it names. Without it, it stops and the Log line reads `time: unavailable`.
+- **A resumed session with no invocation marker.** The start of a snapshot is the latest invocation of the skill in the session's transcript. A session resumed from another one has none; `clock.sh snap` then needs `--since <ISO-8601>` (a time with `Z`, or a `±HH:MM` or `±HHMM` offset) with the time the invocation began. A `--since` that is not ISO-8601 stops `clock.sh snap` with `clock.sh: --since is not an ISO-8601 time: <value>` (exit 1); an offset is read as the instant it names. Without it, it stops and the Log line reads `time: unavailable`.
 
 ## Limits
 
@@ -298,7 +298,7 @@ What the DGX Spark, like every platform, does not get: no accelerator or GPU tim
 
 | Variable | Read by | What it does |
 |---|---|---|
-| `CODEO_CLOCK_NOW` | `clock.sh snap` | Ends the snapshot at this ISO-8601 UTC time instead of now. For tests: a fixed end gives a fixed figure |
+| `CODEO_CLOCK_NOW` | `clock.sh snap` | Ends the snapshot at this ISO-8601 time (`Z` or an offset, as for `--since`) instead of now. For tests: a fixed end gives a fixed figure |
 | `CODEO_HOST_RECORD` | `lib/host.sh`, so the machine tag and label | The path of the host record, instead of `$HOME/.codeo-host`. The record is read as text, never sourced |
 | `CLAUDE_CODE_SESSION_ID` | `clock.sh snap`, `usage.sh`, `review.sh run` | Names the session whose transcript is read, and the session each agy record stores; set by Claude Code, and `snap` stops without it |
 | `CLAUDE_CONFIG_DIR` | `clock.sh snap` | Where the transcripts live, `$HOME/.claude` when unset |

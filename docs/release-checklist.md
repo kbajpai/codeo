@@ -68,15 +68,24 @@ row.
    bash scripts/doctor.sh
    ```
 
-   `doctor` includes the ruleset checks: `ruleset-branches` wants `chore/**` and the label
+   With `gate.mode` `"github"` (the default), `doctor` includes the ruleset checks: `ruleset-branches` wants `chore/**` and the label
    prefixes, `ruleset-review` wants the last matching CODEOWNERS line to own `/.github/` and `/.codeo/config.json`, and
    `ruleset-claims` fails when an active branch ruleset that covers all branches, or names
    `codeo-claim/**` or `codeo-live/**` directly, restricts creation, update, deletion or force-push on
    them, or requires signatures. Its `board` row also checks that the gate project's Status field
    has the five column names; another synced project without them is noted and skipped.
 
+   With `gate.mode` `"local"`, which this repository sets, `doctor` reads no ruleset: its `ruleset` row
+   and the six `ruleset-*` rows (seven rows) print `ok` with `not checked, gate.mode is local`, so
+   `doctor`'s exit 0 proves nothing about the rulesets. `bash tools/rulesets.sh check` is then the
+   only ruleset check; it compares the live rulesets with `.github/rulesets/` and does not do
+   `doctor`'s `ruleset-claims` check, which nothing runs under `local`. `doctor` is still run here for
+   its other rows (`board`, `gh-scopes`, `gate`). Run it on the Linux gatekeeper or in a dev container:
+   on a macOS host checkout of this repository its `gate` row fails (stock macOS has neither `flock`
+   nor `setsid`) and `doctor` exits 1 whatever the rulesets are.
+
    The list must show all four rulesets as `active`, and `bash tools/rulesets.sh check` and
-   `bash scripts/doctor.sh` must both exit 0 before the next step. Once a second collaborator
+   `bash scripts/doctor.sh` must both exit 0 on that machine before the next step. Once a second collaborator
    exists, that account force-pushes to and deletes a throwaway `feat/` branch; both must be
    refused.
 

@@ -542,7 +542,7 @@ hand-off, and `## Log`.
 ending with ` · cost: ` and the output of `bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" <your-step>`
 — wall time since this invocation began and tokens per model, subagents included. One `agy <model>` group per agy model that ran in the invocation
 follows the Claude groups (the headless runs `review.sh run` recorded). `--since` must be an ISO-8601 time,
-zone `Z` or `±HH:MM`; anything else stops the script with one line naming the value. Model tiers are a
+zone `Z`, `±HH:MM` or `±HHMM`; anything else stops the script with one line naming the value. Model tiers are a
 guess until a few issues' worth of these lines say where the time and the money actually go; a line
 without it is a data point lost. If the script cannot find the invocation (a resumed session), pass
 `--since <ISO-8601>`; if it cannot run at all, write `cost: unavailable` and why, never an estimate.
