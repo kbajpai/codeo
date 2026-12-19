@@ -100,4 +100,30 @@ check "every item_ function that calls agy or claude has cd \"\$work\"" item_bod
 check "the item stubs are defined" bash -c '
   for n in plugins hooks env skills transcripts transcripts_interactive claude; do grep -q "^item_$n() {" "$1" || exit 1; done' _ "$script"
 
+# result_shape <file> <item> <keys...>: the recorded result's header, key order, non-empty values and hygiene
+result_shape() {
+  local f=$1 item=$2 got want line v
+  shift 2
+  [ -f "$f" ] || { echo "missing $f" >&2; return 1; }
+  [ "$(sed -n 1p "$f")" = "item: $item" ] || { echo "item line" >&2; return 1; }
+  grep -Eq '^agy-version: [0-9]+\.[0-9]+\.[0-9]+' "$f" || { echo "agy-version" >&2; return 1; }
+  grep -Eq '^claude-version: .+' "$f" || { echo "claude-version" >&2; return 1; }
+  grep -Eq '^date: [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]+Z$' "$f" || { echo "date" >&2; return 1; }
+  grep -Eq '^status: (recorded|not-recorded — .+)$' "$f" || { echo "status" >&2; return 1; }
+  want=$(printf '%s\n' "$@")
+  got=$(sed -n '6,$p' "$f" | grep -Eo '^[a-z0-9-]+:' | tr -d ':' || true)
+  [ "$got" = "$want" ] || { echo "key order differs: got [$got]" >&2; return 1; }
+  while IFS= read -r line; do
+    v=${line#*: }
+    [ -n "$v" ] && [ "$v" != "$line" ] || { echo "empty value: $line" >&2; return 1; }
+  done < <(sed -n '2,$p' "$f" | grep -E '^[a-z0-9-]+:' || true)
+  if grep -Eq '/home/|/Users/|/var/folders/|/tmp/|code_challenge=|ya29\.|state=|client_id|[A-Za-z0-9_-]{40,}' "$f"; then
+    echo "path or token-shaped text" >&2
+    return 1
+  fi
+}
+check "spike-plugins-result.txt has the item-1 shape" result_shape "$fx/spike-plugins-result.txt" plugins \
+  home-isolation validate-dual validate-root-only validate-claude-only install-dir install-pin-ref \
+  install-noninteractive installed-metadata claude-dual-discovery cleanup
+
 if [ "$fail" -eq 0 ]; then echo "all cases passed"; else exit 1; fi
