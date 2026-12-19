@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3 stopped at step 2: `overlap.sh 342` reports a new overlap with #495 on `docs/troubleshooting.md` (Q2). The base is current (`sync-main: the branch already contains origin/main`). No build, suite or review has run in this round yet. Answer Q2, then re-run `/codeo:qc`.
+Round 3 is written: two blocking findings, one the plan's (F1: the teardown sweeps three fixed directories, while `/run/lock` is world-writable here and System V IPC objects outlive `userdel`) and one the implementer's (F2: `system-path.test.sh` fails on a round-3 test line). Back to `/codeo:plan` for F1; `/codeo:implement` then builds the new plan round and fixes F2 with it.
 
 ## Questions
 
@@ -192,9 +192,71 @@ No issue was filed by this pass.
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 3 — 2026-12-19
+
+Graded base: cdd3cd2e030be8611b3c62b6f3461114416f935e
+
+Q2 raised at the start of this round and answered (proceed and coordinate, beside #495 on `docs/troubleshooting.md`). `sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main` (no `Behind:` line). `overlap.sh 342` after the answer: nothing printed.
+
+`git diff origin/main...HEAD --stat`: 23 files changed, 3107 insertions(+), 37 deletions(-). Under review: `implement.md` round 3, commit `881f1f0` (survivor check ignores zombies and sees every process; `chmod -R u+rwX` before the scratch `rm`; fixed `PATH` for the root `find` calls).
+
+`scope.sh origin/main HEAD`: `suite.shell=true` (unclassified paths: the dossiers and `changelog.d/342.md`). `overlay.sh qc invariants-extra` and `wiki-rules`: exit 3 (none). No invariants file, no environment.
+
+`overlap.sh --outside 342`: `tests/review-pr.test.sh`, `tests/review.test.sh` (usage-string edits for `--boundary`, as in round 1's F3). `plan.md` has no `### Round 2`, so not blocking by rule; but see F1: the plan round it routes to must add both paths to `files:`, or they become blocking.
+
+**Build.** Suite `shell`, `build` is `true`: exit 0.
+
+**Suite.** `bash tests/run.sh` (whole `shell` suite, which prints only failures):
+
+```
+=== FAIL: review.test.sh
+FAIL: run_repo_context_fails_closed_when_a_header_file_cannot_be_removed — exit: want [15] got [127]
+1 case(s) failed
+=== FAIL: system-path.test.sh
+FAIL no_test_writes_a_system_directory_into_a_path: tests/agy-boundary.test.sh:286:    assert_eq safe-path-for-root-find "2" "$(grep -c '^sudo-env PATH=/usr/sbin:/usr/bin:/sbin:/bin$' "$log")"
+failed: review.test.sh system-path.test.sh
+exit=1
+```
+
+`bash tests/run.sh system-path` alone fails the same way (reproduced). `bash tests/run.sh agy-boundary-real` alone: `all cases passed`. `getent passwd | grep -c codeo-agy` after the suite: `0`. The `meta.test.sh` flake of round 2 (F6) did not recur.
+
+#### Criteria
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | A canary run shows, in both profiles, that agy as the second user cannot write into the checkout, the home directory or anywhere outside the scratch directory, and cannot read a restricted secret | met against the plan's Q1 rewording (the checkout, the invoking user's home and everything the invoking user owns are denied; named world-writable directories writable during the run). As written on #342, not met: the engineer has still to reword it. The recording does not probe `/run/lock` (see F1) | `tests/fixtures/agy/boundary-built-result.txt` (recorded, not re-run: no new canary run without the engineer's yes) |
+| 2 | The scratch directory is writable by the second user, and a file agy writes there is readable by the invoking user | met | result file `probe-{a,b}-write-scratch`, `-scratch-readable: allowed`; `tests/agy-boundary-real.test.sh` passed in this pass |
+| 3 | After a run that succeeds, fails or is interrupted, no token copy, second user, home or agy state remains | not met: a file the second user writes in `/run/lock` (mode 1777 in this container), and any System V IPC object it creates, outlives the teardown (F1). Round 2's zombie defect is fixed (`case_zombie_does_not_block_teardown` passes) | `lib/agy-boundary.sh:147-148` (sweep of `/tmp /var/tmp /dev/shm` only); `ls -ld /run/lock` → `drwxrwxrwt root root`; `find / -xdev -maxdepth 3 -type d -perm -0002` → `/tmp`, `/run/lock`, `/var/tmp` |
+| 4 | When the boundary cannot be set up, agy runs copy-only and the output says which check failed | met (engine stderr; no skill passes `--boundary`, as plan Q2 decided) | `scripts/review.sh:1008`; `tests/review-boundary.test.sh`, `tests/agy-boundary.test.sh` (`case_fail_tools_ps` among them) passed in the whole run |
+| 5 | `docs/review-engine.md` Limits describes the boundary as built, says the network is not restricted, and lists hosted web sessions, macOS and `--network none` as untested | met, except the clause F1 names | `docs/review-engine.md:334-339` |
+
+#### Documentation
+
+The round-3 edits are true to the code: the Teardown paragraph says the survivor check ignores zombies and sees every process of the user, and the `tools` row lists `ps`. Untrue as it stands (F1): Limits says "the world-writable directories are open to the second user for the length of a run", and Teardown and the sequence diagram name the sweep of `/tmp`, `/var/tmp` and `/dev/shm` as the whole clean-up; `/run/lock` is a world-writable directory the run leaves dirty. The diagram's step order (kill, hand back, sweep, restore mode, `userdel -r`) matches the code; it was not rendered (no renderer here). `docs/troubleshooting.md`: 48 entries, counted by the reviewer; Q2 settles the overlap with #495.
+
+#### Review
+
+Opus reviewer on the criteria alone, read-only, diff `cdd3cd2..e11f307` without `.codeo/`. No Critical. Strengths recorded: lock-based liveness with agy started `9>&-`; teardown order with a root-privileged, zombie-blind survivor check that holds back every root file step; `-execdir chown -h` after the kill and before the sweep; fallback leaves the scratch modes as found; state read as data and `_b_home_ok` before `rm -rf`; `boundary_down` before the group kill in `cleanup()`. Its Important 1 is F1 below (checked here: `/run/lock` is 1777 in this container; `ipcs`/`ipcrm` are present; `crontab` and `at` are not installed here, so the cron and `at` part is not checkable in this container). Its Important 2 and 3 are criteria 1 and 4 as narrowed by plan Q1 and Q2, already decided by the engineer: not findings. Its minors are F3.
+
+#### Findings
+
+- **F1 — blocking, `/codeo:plan`'s.** The teardown sweeps a fixed list, `/tmp`, `/var/tmp`, `/dev/shm` (`lib/agy-boundary.sh:147-148`), exactly as plan Q1 and the plan's Teardown order specify. The list is incomplete: `/run/lock` is world-writable (1777) in this very container, and hosts commonly add `/var/crash` (3777) and others; a file the second user leaves there survives `userdel -r -f`, owned by a uid that `useradd` (highest used + 1) is likely to hand the next throwaway user, which is a channel from one run to the next and a failure of criterion 3. System V IPC objects (`ipcs`) the user creates also survive `userdel`. The code does what the plan says; the plan's premise ("`/tmp`, `/var/tmp` and `/dev/shm` are writable by the second user") was wrong, so a new plan round must replace the fixed list (for example every world-writable directory on the root filesystem, found at teardown, or a uid-wide `find / -xdev -user`), add IPC removal by uid (and crontab and `at` jobs where those exist), extend the canary probe list and the real-user test to cover a directory beyond the three, and correct the Teardown, diagram and Limits wording. The canary would need a new run, which needs the engineer's yes. The new plan round's footprint must also list `tests/review-pr.test.sh` and `tests/review.test.sh` (`overlap.sh --outside`).
+- **F2 — blocking, `/codeo:implement`'s.** `system-path.test.sh` `no_test_writes_a_system_directory_into_a_path` fails on `tests/agy-boundary.test.sh:286`, added by `881f1f0`: the project forbids a system-directory `PATH` literal in any test file (`tests/system-path.test.sh:88-100`), and the new assertion greps for `sudo-env PATH=/usr/sbin:/usr/bin:/sbin:/bin`. Cause (Phase 1): round 3 verified with a narrow pattern list that left `system-path` out. The library line itself is not scanned and is not at fault.
+- **F3 — non-blocking, recorded.** Reviewer minors: (1) the uid sweep deletes as root whatever that uid owns in the swept directories, and the collision check scans only the checkout and the top of `$HOME`, so a stale or shared-mount owner of that uid loses files; (2) on the survivor path the scratch directory stays owned by the second user and `a+rX`, so the staged input stays world-readable in `/tmp` until a reap, which hands it back but does not delete it; (3) only the file `command -v agy` resolves to is copied, so a wrapper or shim agy fails as an agy error rather than a named `tools` check; (4) the library does not refuse a scratch directory inside the checkout (`review.sh` does; `scripts/agy-boundary.sh session` does not); (5) two profile-b runs started together can both pass the "already active" check and leave the checkout closed to others; (6) a failed `flock` leaves the `.tmp` state file until the next reap.
+- **F4 — non-blocking, recorded.** Round 2's F4 minors stand; round 2's F3 (the agy command line in `sudo`'s log) stays the plan's, unaddressed.
+- **F5 — non-blocking, pre-existing, out of scope.** `review.test.sh` `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed` (exit 127), as in rounds 1 and 2.
+- F1 (blocking in round 2) — fixed by 881f1f0. Round 2's F2 (a), (b), (c) — fixed by 881f1f0 (F2 (a) has no test, as `implement.md` round 3 says).
+
+No issue was filed by this pass.
+
+**Routing.** F1 is the plan's and blocks; F2 is the implementer's and blocks. A re-plan comes first, because the fix for F1 changes the teardown design, the canary and the docs; `/codeo:implement` then builds that round and fixes F2 in it. The rewording of criterion 1 on #342 is still the engineer's.
+
+**Verdict: back to `/codeo:plan`.**
+
 ## Log
 
 - 2026-12-19 — Q1 raised (overlap with #362) · cost: codeo 1.4.0 · 1m · opus-5-5 176k in + 1.4M cached / 3k out · time: model 0m29s · tools 0m11s · network 0m01s · engineer 0m00s · idle 0m00s · wall 0m41s · on linux-x86_64
 - 2026-12-19 — round 1: back to /codeo:implement (F1 blocking) · cost: codeo 1.4.0 · 27m · opus-5-5 310k in + 3M cached / 38k out · sonnet-5-5 199k in + 2.9M cached / 12k out · time: model 7m35s · tools 12m24s · network 0m04s · engineer 7m09s · idle 0m00s · wall 27m12s · on linux-x86_64
 - 2026-12-19 — round 2: back to /codeo:implement (F1 blocking: zombies block teardown) · cost: codeo 1.4.0 · 22m · opus-5-5 397k in + 2.1M cached / 45k out · sonnet-5-5 38k in + 2M cached / 9k out · time: model 8m21s · tools 13m29s · network 0m01s · engineer 0m00s · idle 0m00s · wall 21m51s · on linux-x86_64
 - 2026-12-19 — round 3: Q2 raised (overlap with #495) · cost: codeo 1.4.0 · 1m · opus-5-5 343k in + 743k cached / 2k out · time: model 0m18s · tools 0m17s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m35s · on linux-x86_64
+- 2026-12-19 — round 3: back to /codeo:plan (F1 sweep list, F2 system-path) · cost: codeo 1.4.0 · 19m · opus-5-5 305k in + 4.7M cached / 39k out · time: model 1m55s · tools 16m54s · network 0m01s · engineer 0m02s · idle 0m00s · wall 18m52s · on linux-x86_64
