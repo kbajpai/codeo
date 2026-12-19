@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Plan round 3 (send-back from `qc.md` round 5, F1) is being drafted. Q5 (option A) and Q6 (no new recording) are answered. The draft is `.codeo/342/plan-draft.md`, awaiting the engineer's approval; the plan file is not yet changed.
+Plan round 3 is written and approved: `docs/plans/2026-12-19-agy-throwaway-second-user-342.md`, Tasks 11-15 (modified, unstaged). Nothing is open. Next: `/codeo:implement`.
 
 ## Questions
 
@@ -113,15 +113,6 @@ Other workflows in flight (`inflight.sh --except 342`): #362, #392 and #428, eac
 
 - 2026-12-19 — engineer approved the draft; the plan is `docs/plans/2026-12-19-agy-throwaway-second-user-342.md` (unstaged).
 
-### Footprint
-
-```
-files:      lib/agy-boundary.sh, scripts/agy-boundary.sh, scripts/review.sh, tests/agy-boundary.test.sh, tests/agy-boundary-real.test.sh, tests/review-boundary.test.sh, tests/fixtures/agy-boundary-shims.sh, tests/fixtures/agy/**, tests/agy-fixtures.test.sh, tests/review-docs.test.sh, tests/review-pr.test.sh, tests/review.test.sh, docs/review-engine.md, docs/troubleshooting.md, changelog.d/342.md, docs/plans/2026-12-19-agy-throwaway-second-user-342.md
-wiki:       none
-exclusive:  none
-sequenced:  beside #362 — docs/review-engine.md, tests/fixtures/agy/README.md (qc Q1); beside #495 — docs/troubleshooting.md (qc Q2); beside #500 — docs/troubleshooting.md (qc Q3)
-```
-
 ## Outcome
 
 | | |
@@ -154,6 +145,30 @@ sequenced:  beside #362 — docs/review-engine.md, tests/fixtures/agy/README.md 
 
 **Documentation the plan moves** (Task 9): `docs/review-engine.md` (the checks table, the `tools` row, the Teardown paragraph, the diagram, "What was recorded", Limits), `docs/troubleshooting.md` (one line in the existing `agy boundary not set up` entry), plus `tests/review-docs.test.sh` pins, `changelog.d/342.md` and the fixtures README row. Not planned, recorded in `qc.md`: round 3's minors F3(2)-(6) and the agy command line in `sudo`'s log.
 
+### Round 3 — 2026-12-19
+
+(send-back from qc.md round 5)
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-19-agy-throwaway-second-user-342.md`, Tasks 11-15 appended; the scratch-directory bullet in Global Constraints replaced and two bullets added; Review Focus 10-13; the diagram and the File Structure table amended (modified, unstaged, approved by the engineer) |
+| Shape | the same executable plan under `$PLANS`; no separate reference doc |
+
+**Decisions.** Q5, option A: the scratch directory must be a real directory (not a symlink), empty, owned by the invoking user and outside the checkout; the caller names a separate stage directory, and the set-up copies its contents in without following symlinks (`cp -R -P`), makes the copies readable and gives them to the second user. Nothing that existed before is opened, given away or restored; a failed set-up empties the scratch directory again. `boundary_down` takes its values from the process that set the boundary up and reads the state file by path only on a later reap. The profile `b` checkout mode is restored on every return of `_b_teardown` (`qc.md` round 5 F3(a)). `review.sh --boundary` makes a second empty temporary directory and runs agy there. Q6: no new canary recording.
+
+**Options rejected.** B, a fresh subdirectory inside the caller's directory (the top and the files agy reads still need their modes opened; criterion 2 and the canary probe paths move); C, a work directory in the throwaway user's home with a copy-back (a root-run copy of files the second user wrote; criterion 2 holds only after teardown); D, keep the contract and refuse more paths (the list has no end).
+
+**Documentation the plan moves** (Task 14): `docs/review-engine.md` (the scratch-directory paragraph, Set-up, Teardown, the diagram, Limits), `tests/review-docs.test.sh` pins, `changelog.d/342.md` where untrue. Not planned, recorded in `qc.md`: round 5's F3(b)-(e).
+
+### Footprint
+
+```
+files:      lib/agy-boundary.sh, scripts/agy-boundary.sh, scripts/review.sh, tests/agy-boundary.test.sh, tests/agy-boundary-real.test.sh, tests/review-boundary.test.sh, tests/fixtures/agy-boundary-shims.sh, tests/fixtures/agy/**, tests/agy-fixtures.test.sh, tests/review-docs.test.sh, tests/review-pr.test.sh, tests/review.test.sh, docs/review-engine.md, docs/troubleshooting.md, changelog.d/342.md, docs/plans/2026-12-19-agy-throwaway-second-user-342.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #362 — docs/review-engine.md, tests/fixtures/agy/README.md (qc Q1); beside #495 — docs/troubleshooting.md (qc Q2); beside #500 — docs/troubleshooting.md (qc Q3)
+```
+
 ## Log
 
 - 2026-12-19 — Q1-Q2 raised · cost: codeo 1.4.0 · 2m · fable-5-2 137k in + 1.1M cached / 12k out · time: model 2m10s · tools 0m14s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m24s · on linux-x86_64
@@ -161,3 +176,4 @@ sequenced:  beside #362 — docs/review-engine.md, tests/fixtures/agy/README.md 
 - 2026-12-19 — Q3-Q4 raised (send-back from qc.md round 3) · cost: codeo 1.4.0 · 1m · fable-5-2 223k in + 740k cached / 5k out · time: model 0m51s · tools 0m04s · network 0m01s · engineer 0m00s · idle 0m00s · wall 0m56s · on linux-x86_64
 - 2026-12-19 — planned round 2: docs/plans/2026-12-19-agy-throwaway-second-user-342.md (Tasks 7-10, send-back from qc.md round 3) · cost: codeo 1.4.0 · 9m · fable-5-2 225k in + 983k cached / 5k out · sonnet-5-5 261k in + 2.4M cached / 27k out · time: model 4m09s · tools 0m10s · network 0m14s · engineer 4m12s · idle 0m00s · wall 8m45s · on linux-x86_64
 - 2026-12-19 — Q5-Q6 raised (send-back from qc.md round 5) · cost: codeo 1.4.0 · 2m · fable-5-2 333k in + 1.1M cached / 11k out · time: model 2m14s · tools 0m05s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m19s · on linux-x86_64
+- 2026-12-19 — planned: docs/plans/2026-12-19-agy-throwaway-second-user-342.md (round 3, Tasks 11-15) · cost: codeo 1.4.0 · 18m · fable-5-2 336k in + 1.4M cached / 12k out · sonnet-5-5 202k in + 2.2M cached / 25k out · time: model 5m18s · tools 0m08s · network 0m19s · engineer 12m09s · idle 0m00s · wall 17m54s · on linux-x86_64
