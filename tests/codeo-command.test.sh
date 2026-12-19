@@ -1534,6 +1534,57 @@ t_list_workspace_column() {
     [[ "$(list_cell "$(list_line '#8 ')" WORKSPACE STATE)" == "$cm_home/codeo-8" ]] || fail "sandbox clone: $cm_out"
 }
 
+t_list_inspect_failure_keeps_rows() {
+    cm_setup "$current"
+    list_stubs
+    printf 'codeo-alice-1\trunning\tUp 1 hour\ncodeo-alice-2\texited\tExited (0) 1 day ago\n' >"$cm_dir/docker_out"
+    printf 'b\nclean\n0\n' >"$cm_dir/dprobe_codeo-alice-1"
+    touch "$cm_dir/dinfo_fail"
+    printf 'NAME AGENT STATUS\n' >"$cm_dir/sbx_out"
+    cm_run list
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
+    [[ "$cm_err" == 'codeo: could not list docker containers'* ]] || fail "stderr: $cm_err"
+    [[ "$(list_cell "$(list_line '#1 ')" WORKSPACE STATE)" == - && "$(list_cell "$(list_line '#2 ')" NAME WORKSPACE)" == codeo-alice-2 ]] || fail "rows dropped: $cm_out"
+    [[ "$(list_cell "$(list_line '#1 ')" TREE BRANCH)" == clean ]] || fail "tree: $cm_out"
+}
+
+t_list_inspect_noise_does_not_shift_workspaces() {
+    cm_setup "$current"
+    list_stubs
+    local t=$'\t'
+    printf 'codeo-alice-1\texited\tExited (0) 1 day ago\ncodeo-alice-2\texited\tExited (0) 1 day ago\n' >"$cm_dir/docker_out"
+    printf 'img%svol-one\n' "$t" >"$cm_dir/dinfo_codeo-alice-1"
+    printf 'img%svol-two\n' "$t" >"$cm_dir/dinfo_codeo-alice-2"
+    touch "$cm_dir/dinfo_noise"
+    printf 'NAME AGENT STATUS\n' >"$cm_dir/sbx_out"
+    cm_run list
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$(list_cell "$(list_line '#1 ')" WORKSPACE STATE)" == vol-one && "$(list_cell "$(list_line '#2 ')" WORKSPACE STATE)" == vol-two ]] || fail "shifted: $cm_out"
+}
+
+t_list_detached_head_still_shows_the_tree() {
+    cm_setup "$current"
+    list_stubs
+    printf 'codeo-alice-1\trunning\tUp 1 hour\n' >"$cm_dir/docker_out"
+    printf '\ndirty\n1\n' >"$cm_dir/dprobe_codeo-alice-1"
+    printf 'NAME AGENT STATUS\n' >"$cm_dir/sbx_out"
+    cm_run list
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$(list_cell "$(list_line '#1 ')" TREE BRANCH)" == 'dirty +1' && "$(list_cell "$(list_line '#1 ')" BRANCH)" == - ]] || fail "output: $cm_out"
+    grep -q '^docker exec codeo-alice-1 bash -c .*echo "\$(git' "$cm_dir/calls" || fail "branch not on a guaranteed line: $(cat "$cm_dir/calls")"
+}
+
+t_list_a_sandbox_clone_that_is_not_a_repository_has_no_tree() {
+    cm_setup "$current"
+    list_stubs
+    printf 'NAME AGENT STATUS\ncodeo-4 claude stopped\n' >"$cm_dir/sbx_out"
+    mkdir -p "$cm_home/codeo-4"
+    touch "$cm_dir/gnorepo_codeo-4"
+    cm_run list
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$(list_cell "$(list_line '#4 ')" TREE BRANCH)" == - && "$(list_cell "$(list_line '#4 ')" BRANCH)" == - ]] || fail "output: $cm_out"
+}
+
 t_first_use_downloads_tracker() {
     cm_setup "$current"
     rm -f "$cm_home"/*.sh
@@ -2284,6 +2335,10 @@ cases=(
     t_list_tree_state
     t_list_up_age
     t_list_workspace_column
+    t_list_inspect_failure_keeps_rows
+    t_list_inspect_noise_does_not_shift_workspaces
+    t_list_detached_head_still_shows_the_tree
+    t_list_a_sandbox_clone_that_is_not_a_repository_has_no_tree
     t_first_use_downloads_tracker
     t_shell_uses_a_tty_and_runs_on_the_holder
     t_shell_runs_on_the_holder_from_the_home

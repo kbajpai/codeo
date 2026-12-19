@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 138
+# codeo-template: 139
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -2081,13 +2081,6 @@ cmd_open() {
     run_script "codeo-$kind.sh" open "$target" ${extra[@]+"${extra[@]}"}
 }
 
-# print_sorted <rows>: print "<N>\t<row>" lines sorted by N, without the number column; return 1 when
-# empty.
-print_sorted() {
-    [[ -n "$1" ]] || return 1
-    sort -n -t $'\t' -k1,1 <<<"$1" | cut -f2-
-}
-
 # list_table <column…>: print a table: the column names first, then the rows read from stdin, one per line with
 # its cells separated by tabs. Each column is as wide as its widest cell, every column but the last is padded to
 # that width, and the columns are joined by two spaces.
@@ -2131,13 +2124,16 @@ list_probe() {
     list_branch="-"
     list_tree="-"
     if [[ -n "$1" ]]; then
-        out=$(docker exec "$1" bash -c 'git -C "$1" branch --show-current 2>/dev/null; if [ -n "$(git -C "$1" --no-optional-locks status --porcelain 2>/dev/null)" ]; then echo dirty; else echo clean; fi; git -C "$1" rev-list --branches --not --remotes=origin 2>/dev/null | wc -l' _ "$2" 2>/dev/null </dev/null) || return 0
+        # bash and git must be in the image. The branch is echoed so its line exists on a detached HEAD, and a
+        # directory git cannot read prints nothing at all.
+        out=$(docker exec "$1" bash -c 'git -C "$1" rev-parse --git-dir >/dev/null 2>&1 || exit 0; echo "$(git -C "$1" branch --show-current 2>/dev/null)"; if [ -n "$(git -C "$1" --no-optional-locks status --porcelain 2>/dev/null)" ]; then echo dirty; else echo clean; fi; git -C "$1" rev-list --branches --not --remotes=origin 2>/dev/null | wc -l' _ "$2" 2>/dev/null </dev/null) || return 0
         br=${out%%$'\n'*}
         out=${out#*$'\n'}
         st=${out%%$'\n'*}
         cnt=0
         if [[ "$out" == *$'\n'* ]]; then cnt=${out#*$'\n'}; fi
     else
+        git -C "$2" rev-parse --git-dir >/dev/null 2>&1 || return 0
         br=$(git -C "$2" branch --show-current 2>/dev/null) || br=""
         st=$(git -C "$2" --no-optional-locks status --porcelain 2>/dev/null) || st=""
         if [[ -n "$st" ]]; then st=dirty; else st=clean; fi
@@ -2215,19 +2211,26 @@ cmd_list() {
             pre+=("$i"$'\t'"$n"$'\t'"#$n"$'\t'"$kind"$'\t'"$name"$'\t'"$state"$'\t'"${up:--}"$'\t'"$list_tree"$'\t'"$list_branch")
         done <<<"$listing"
         if ((${#kept[@]})); then
-            if ! info=$(docker inspect --format $'{{.Config.Image}}\t{{range .Mounts}}{{if eq .Destination "/workspaces"}}{{if eq .Type "bind"}}bind {{.Source}}{{else}}{{.Name}}{{end}}{{end}}{{end}}' "${kept[@]}" 2>&1); then
+            # {{.Name}} first, so each line names its container; {{.Config.Image}} is kept for the verbose columns.
+            if ! info=$(docker inspect --format $'{{.Name}}\t{{.Config.Image}}\t{{range .Mounts}}{{if eq .Destination "/workspaces"}}{{if eq .Type "bind"}}bind {{.Source}}{{else}}{{.Name}}{{end}}{{end}}{{end}}' "${kept[@]}" 2>&1); then
                 warn_listing "docker containers" "$info"
                 failed=1
-            else
-                while IFS= read -r l; do lines+=("$l"); done <<<"$info"
-                for ((i = 0; i < ${#kept[@]}; i++)); do
-                    ws=""
-                    if [[ "${lines[i]:-}" == *$'\t'* ]]; then ws=${lines[i]#*$'\t'}; fi
-                    l=${pre[i]}
-                    # insert the workspace after the fifth cell (sort key, number, issue, kind, name)
-                    rows+="$(cut -f1-5 <<<"$l")"$'\t'"${ws:--}"$'\t'"$(cut -f6- <<<"$l")"$'\n'
-                done
             fi
+            # a failed or noisy inspect still leaves every row; a container without a line has no workspace
+            while IFS= read -r l; do lines+=("$l"); done <<<"$info"
+            for ((i = 0; i < ${#kept[@]}; i++)); do
+                ws=""
+                for l in ${lines[@]+"${lines[@]}"}; do
+                    if [[ "$l" == "/${kept[i]}"$'\t'*$'\t'* ]]; then
+                        ws=${l#*$'\t'}
+                        ws=${ws#*$'\t'}
+                        break
+                    fi
+                done
+                l=${pre[i]}
+                # insert the workspace after the fifth cell (sort key, number, issue, kind, name)
+                rows+="$(cut -f1-5 <<<"$l")"$'\t'"${ws:--}"$'\t'"$(cut -f6- <<<"$l")"$'\n'
+            done
         fi
     fi
     dir=$(home_dir)

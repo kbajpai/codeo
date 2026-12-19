@@ -224,7 +224,8 @@ expect_no_script() {
 
 # list_stubs: replace the docker and git stubs with ones that answer list. docker ps prints $d/docker_out (lines
 # name<TAB>state<TAB>status); docker inspect --format ...Mounts... <names> prints, for each trailing name, the line in
-# $d/dinfo_<name> (image<TAB>workspace mount); docker inspect <name> (the owner label) prints $d/downer_<name>; docker exec
+# $d/dinfo_<name> (image<TAB>workspace mount), after "/<name><TAB>" like docker's {{.Name}}; dinfo_fail makes it fail, dinfo_noise
+# adds a stderr line; git rev-parse fails when gnorepo_<basename dir> exists; docker inspect <name> (the owner label) prints $d/downer_<name>; docker exec
 # <name> ... prints $d/dprobe_<name> (branch, clean or dirty, count of commits on no origin branch, one per line). git -C <dir>
 # prints $d/gbranch_<basename dir> for branch, $d/gstatus_<basename dir> for status and $d/grev_<basename dir> for rev-list; a
 # docker_fail file makes docker exit 1.
@@ -240,9 +241,10 @@ case "$1" in
     exec) cat "$d/dprobe_$2" 2>/dev/null || true ;;
     inspect)
         if [[ "$*" == *.Mounts* ]]; then
-            [[ ! -e "$d/dinfo_fail" ]] || exit 1
+            [[ ! -e "$d/dinfo_noise" ]] || echo "WARNING: noise on stderr" >&2
+            [[ ! -e "$d/dinfo_fail" ]] || { echo "Error: No such object" >&2; exit 1; }
             shift 3
-            for n in "$@"; do cat "$d/dinfo_$n" 2>/dev/null || printf "img\t\n"; done
+            for n in "$@"; do printf '/%s\t' "$n"; cat "$d/dinfo_$n" 2>/dev/null || printf 'img\t\n'; done
         else
             cat "$d/downer_${!#}" 2>/dev/null || true
         fi ;;
@@ -260,6 +262,7 @@ if [[ "$1" == -C ]]; then
         branch) cat "$d/gbranch_${2##*/}" 2>/dev/null ;;
         status) cat "$d/gstatus_${2##*/}" 2>/dev/null ;;
         rev-list) cat "$d/grev_${2##*/}" 2>/dev/null ;;
+        rev-parse) [[ ! -e "$d/gnorepo_${2##*/}" ]] || exit 128 ;;
     esac
 fi
 exit 0
