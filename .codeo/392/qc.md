@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 graded: not clear. One blocking finding (F1, the changelog fragment claims more verification than the code does), routed back to `/codeo:implement`. Q1 is answered; nothing is open.
+Round 2 graded: clear. Round 1's blocking finding (F1) is fixed and no blocking finding remains; the change goes forward to `/codeo:close`. Nothing is open.
 
 ## Questions
 
@@ -99,7 +99,58 @@ Findings F2 to F6 are non-blocking and on their own would not send the change ba
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 2 — 2026-12-19
+
+(after implement.md round 2, the send-back from round 1)
+
+Graded base: cdd3cd2e030be8611b3c62b6f3461114416f935e
+
+`sync-main.sh --abort-on-conflict` printed `the branch already contains origin/main`; `overlap.sh 392` printed nothing (Q1 of round 1, #495 beside #392 on `docs/release-checklist.md`, stays answered *proceed and coordinate*). `scope.sh origin/main HEAD` printed `suite.shell=true` for unclassified paths (the changelog fragment, the three Dockerfiles, `tools/pins.sh` and the dossiers). The change since round 1 is four files (`changelog.d/392.md`, `docs/container-templates.md`, `tests/pins.test.sh`, `tools/pins.sh`, 6 insertions and 10 deletions), re-read in full this pass.
+
+#### Build and suites
+
+- Build, `shell` suite: `true`, exit 0.
+- Test, `shell` suite, `bash tests/run.sh` (whole), on `5f9642d`: exit 1 with one failure and no other: `FAIL: run_repo_context_fails_closed_when_a_header_file_cannot_be_removed — exit: want [15] got [127]` in `review.test.sh`. Round 1 found the same line on `origin/main` in this container (an environment gap, exit 127 is a missing command), so it is not this change's. The `pins`, `containers`, `example`, `devcontainer`, `image-verify`, `links` and `env-docs` files all passed in this run.
+- `bash tools/pins.sh check`: no output, exit 0.
+
+#### Acceptance criteria
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | Each of the five downloads is pinned and checked, or listed in `docs/installing.md` as unverifiable with the reason | met | The example Dockerfile's five RUNs (.NET tarball under `sha512sum -c -`, NodeSource and Docker keys compared by fingerprint before `install`, kubectl under `sha256sum -c -`, Playwright pinned by `PLAYWRIGHT_VERSION`), pinned by `tests/example.test.sh`; Playwright's Chromium archive and the packages `npx` fetches are listed unverified with the reason in the `docs/installing.md` table row. The reviewer fetched every pin from its vendor and found each equal to the ARG line. |
+| 2 | `pins.sh check` covers the example Dockerfile and passes | met | `pins.sh check` exit 0; the reviewer ran `check` against the example's pre-change Dockerfile and it reported the nine missing pins, the unchecked `dotnet-install` and kubectl downloads, the `curl\|bash` and the unpinned `npx`; `|| true` after a checksum, `playwright@latest` and a dropped compare were also caught. |
+| 3 | The `pins`, `containers`, `example` and `devcontainer` tests pass | met | the whole-suite run above: none of the four files is among the failures. |
+
+Not this pass's evidence: the engineer's host Docker builds (one success, five failing builds) are recorded in `implement.md`; no Docker is available here.
+
+#### Documentation check
+
+`docs/installing.md`, `docs/container-templates.md`, `docs/release-checklist.md` and the changelog fragment were read against the code. Pages carry no issue number and no history phrasing (the one "no longer" at `release-checklist.md:215` predates this branch), the changelog's `(#392)` is its required format, the Mermaid flowchart is valid and matches the Dockerfile's step order, and every verification claim names its exceptions: the Chromium archive and `npx` packages unchecked, apt packages signature-checked and not version-pinned, Node floating within 22.x.
+
+#### Review
+
+The independent reviewer ran on opus, handed the criteria and the dossier-free diff. It found no Critical or Important defect.
+
+#### Findings
+
+- F1 (blocking in round 1) — fixed by `52dd9ef`: the changelog fragment names the Chromium archive and `npx` fetches as unchecked and the apt packages as not version-pinned.
+- F2, F5, F6 (round 1, non-blocking) — fixed by `52dd9ef`.
+- F3 — non-blocking, `/codeo:plan`'s, carried from round 1, not fixed: the `npx` rule accepts any `@${NAME}` (the reviewer's scratch copy with `ARG TSC_VERSION=latest` and `npx --yes tsc@${TSC_VERSION}` passed `check`), so the header's "npx with no pinned version is refused" is true of the literal form only. The example's `PLAYWRIGHT_VERSION` is safe because `pin_ok` requires `x.y.z`. A note under the header's limits would make the comment exact.
+- F4 — non-blocking, `/codeo:plan`'s, carried from round 1: `check` is a text lint, so replacing a key's fingerprint compare with an `echo` of the name still passes it; `tests/example.test.sh` `the_key_is_compared_before_it_is_installed` guards the compare for the two new keys.
+- F7 — non-blocking, `/codeo:plan`'s, carried from round 1: `tests/image-verify.test.sh` is outside the plan's footprint (first-round plan, so not blocking by rule). The edit is needed and right.
+- F8 — non-blocking, `/codeo:implement`'s. `docs/installing.md:293` lists the errors a failing build prints (a `sha256sum` or `sha512sum` mismatch, the `gh keyring: fingerprints are …` line, a base-image pull error) but not `nodesource keyring: fingerprints are …` and `docker keyring: fingerprints are …`, which the example's key steps print. Incomplete, not wrong.
+- F9 — non-blocking, `/codeo:implement`'s. `tests/example.test.sh:548` says "the Node RUN does not end with the v22 assertion" but tests that `= v22 ]` appears anywhere in the RUN; the `node --version` assertion is required by the needle loop above it, so nothing is lost.
+
+No blocking finding remains. F3, F4, F7, F8 and F9 are left to the engineer; none of them sends the change back.
+
+#### Routing
+
+**Verdict: clear — forward to `/codeo:close`.**
+
+No `environment.resource` is configured, so there is no lease to release.
+
 ## Log
 
 - 2026-12-19 — Q1 raised · cost: codeo 1.4.0 · 1m · opus-5-5 209k in + 926k cached / 3k out · time: model 0m28s · tools 0m11s · network 0m13s · engineer 0m00s · idle 0m00s · wall 0m52s · on linux-x86_64
 - 2026-12-19 — graded round 1: not clear, back to implement (F1) · cost: codeo 1.4.0 · 21m · opus-5-5 309k in + 3M cached / 20k out · sonnet-5-5 39k in + 2.8M cached / 9k out · time: model 18m26s · tools 0m20s · network 0m17s · engineer 1m48s · idle 0m00s · wall 20m51s · on linux-x86_64
+- 2026-12-19 — graded round 2: clear, forward to close · cost: codeo 1.4.0 · 21m · opus-5-5 402k in + 3.6M cached / 17k out · sonnet-5-5 30k in + 881k cached / 4k out · time: model 20m20s · tools 0m16s · network 0m00s · engineer 0m00s · idle 0m00s · wall 20m36s · on linux-x86_64
