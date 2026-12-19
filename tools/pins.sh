@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Checks the pins of the dev container image: the nine ARG lines (the base image digest, the gh key fingerprints, and the
-# Claude Code and agy downloads with their checksums) that the three Dockerfiles hold. This repository only, not part of
+# Claude Code and agy downloads with their checksums) that the three Dockerfiles hold, and the nine more that only the
+# example holds (the .NET SDK, kubectl, the NodeSource and Docker key fingerprints, and the Playwright version). This repository only, not part of
 # the shipped plugin scripts. Run it from any directory; it works at the repository root, or at PINS_ROOT when that is set.
 # Needs bash 4.3 or later; refresh also needs curl, jq, gpg and sha256sum.
 #

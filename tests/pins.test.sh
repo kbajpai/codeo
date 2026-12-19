@@ -684,13 +684,8 @@ ex_want=("$dn_ver" "$dn_amd" "$dn_arm" "$node_fp" "$docker_fp" "$kube_ver" "$kub
 for i in "${!example_pin_names[@]}"; do
     name=${example_pin_names[i]}
     got=$(grep "^ARG $name=" "$root/$example" || true)
-    if [[ -n ${ex_want[i]} ]]; then
-        assert_eq "$name" "ARG $name=${ex_want[i]}" "$got"
-        assert_line "$name printed" "pins: $name " "->" "$out"
-    else
-        assert_eq "$name untouched" "$(grep "^ARG $name=" "$plugin_root/$example")" "$got"
-        assert_contains "$name unchanged" "pins: $name unchanged" "$out"
-    fi
+    assert_eq "$name" "ARG $name=${ex_want[i]}" "$got"
+    assert_line "$name printed" "pins: $name " "->" "$out"
 done
 for f in "$template" .devcontainer/Dockerfile; do
     for name in "${example_pin_names[@]}"; do
