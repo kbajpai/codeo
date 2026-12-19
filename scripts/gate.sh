@@ -7,6 +7,10 @@
 #   gate.sh watch [--interval <s>] [--once]    loop next
 #   gate.sh status                             print the settings and who holds the lock
 #   gate.sh settings                           print the effective gate.* settings, one key=value per line
+#   gate.sh config set <key> <value> | unset <key> | show   change or print this user's own settings for this repository
+#                                              (user file ${XDG_CONFIG_HOME:-$HOME/.config}/codeo/gate.json; keys mode, macHost,
+#                                              macMode, prReview). Plumbing for doctor, not in the codeo gate help:
+#                                              config get <key> prints the value (exit 0), 1 absent, 2 unusable
 #   gate.sh -h | --help                        this text
 #
 # Settings (.codeo/config.json under gate): mode (github, the default, or local), macHost, macMode (off,
@@ -30,6 +34,8 @@ EX_BUSY=75
 gate_script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=../lib/env.sh
 source "$gate_script_dir/../lib/env.sh"
+# shellcheck source=../lib/gate-user.sh
+source "$gate_script_dir/../lib/gate-user.sh"
 # The plugin root above this script: the gatekeeper's own installed copy of review.sh and gate-mac.sh, never a PR's.
 GATE_ROOT=$(cd "$gate_script_dir/.." && pwd)
 
@@ -40,7 +46,7 @@ die() {
 
 usage() {
     cat >&2 <<'USAGE'
-codeo gate: usage: gate.sh run <PR#> [--dry-run|--no-merge] | next | watch [--interval <s>] [--once] | status | settings
+codeo gate: usage: gate.sh run <PR#> [--dry-run|--no-merge] | next | watch [--interval <s>] [--once] | status | settings | config set <key> <value> | config unset <key> | config show
 USAGE
     exit "$EX_USAGE"
 }
@@ -1186,6 +1192,22 @@ cmd_status() {
     exit 0
 }
 
+# config set <key> <value> | unset <key> | show | get <key>: the per-user layer (lib/gate-user.sh). It needs only the
+# project's repo.owner and repo.name, so a broken gate.* setting never blocks set or unset.
+cmd_config() {
+    [[ -n $CODEO_PROJECT_ROOT ]] || die "not inside a git repository"
+    (_codeo_config_file) > /dev/null 2>&1 || die "no usable .codeo/config.json (is this a codeo project?)"
+    local op=${1:-} rc=0
+    case $op in
+        set) (($# == 3)) || usage; gate_user_set "$2" "$3" || rc=$? ;;
+        unset) (($# == 2)) || usage; gate_user_unset "$2" || rc=$? ;;
+        show) (($# == 1)) || usage; gate_user_show || rc=$? ;;
+        get) (($# == 2)) || usage; gate_user_get "$2" || rc=$? ;;
+        *) usage ;;
+    esac
+    exit "$rc"
+}
+
 main() {
     (($# > 0)) || usage
     local sub=$1
@@ -1196,7 +1218,8 @@ main() {
             exit 0
             ;;
         run | next | watch | status | settings) ;;
-        *) die "unknown subcommand: $sub (run, next, watch, status, settings)" ;;
+        config) cmd_config "$@" ;;
+        *) die "unknown subcommand: $sub (run, next, watch, status, settings, config)" ;;
     esac
     gate_settings
     case $sub in

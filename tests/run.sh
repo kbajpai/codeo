@@ -65,6 +65,8 @@ cpu_count() {
 }
 jobs="${CODEO_TEST_JOBS:-$(cpu_count)}"
 logs=$(mktemp -d)
+mkdir -p "$logs/xdg"
+export XDG_CONFIG_HOME="$logs/xdg"
 trap 'rm -rf "$logs"' EXIT
 
 # name_matches <name> <pattern>: substring, or prefix when the pattern starts with ^.
