@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 143
+# codeo-template: 144
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -2150,6 +2150,29 @@ list_probe() {
     if ((cnt > 0)); then list_tree+=" +$cnt"; fi
 }
 
+# list_row <container> <state> <docker status> <dir>: the cells of one container row. Sets list_state (paused and
+# restarting stay, anything else not running is stopped), list_up (docker's status text without its Up / Exited prefix
+# and ago suffix, "-" when empty), and list_tree and list_branch, read in <dir> inside the container when it is running
+# and <dir> is not empty.
+list_state="-"
+list_up="-"
+list_row() {
+    local up=${3#Up }
+    list_state=$2
+    list_branch="-"
+    list_tree="-"
+    case "$2" in
+        running)
+            if [[ -n "$4" ]]; then list_probe "$1" "$4"; fi ;;
+        paused | restarting) ;;
+        *) list_state=stopped ;;
+    esac
+    up=${up#Exited (*) }
+    up=${up#Restarting (*) }
+    up=${up% ago}
+    list_up=${up:--}
+}
+
 # cmd_list: print a table of the issue containers and sandboxes, one row each:
 # ISSUE  KIND  NAME  WORKSPACE  STATE  UP/AGE  TREE  BRANCH. The caller's home container is first, then containers by
 # number, then unowned containers, then sandboxes. Needs neither the scripts nor a download. A missing program is
@@ -2160,7 +2183,7 @@ list_probe() {
 cmd_list() {
     [[ $# -eq 0 ]] || short_usage
     home_dir >/dev/null # a refused home directory ends the command before anything is listed
-    local listing names name state status up agent n rows="" failed=0 sbx slug owner kind ws info dir i l
+    local listing names name state status agent n rows="" failed=0 sbx slug owner kind ws info dir i l
     local -a kept=() pre=() lines=()
     command -v docker >/dev/null 2>&1 || sbx_prog >/dev/null ||
         die "neither docker nor sbx is installed: nothing to list"
@@ -2176,19 +2199,9 @@ cmd_list() {
         while IFS=$'\t' read -r name state status; do
             if [[ "$name" == "@CODENAME@-$slug-home" ]]; then
                 # The caller's own home container, first in the table; nobody else's home is listed.
-                list_branch="-"
-                list_tree="-"
-                if [[ "$state" == running ]]; then
-                    list_probe "$name" "/workspaces/@CODENAME@-home"
-                elif [[ "$state" != paused && "$state" != restarting ]]; then
-                    state=stopped
-                fi
-                up=${status#Up }
-                up=${up#Exited (*) }
-                up=${up#Restarting (*) }
-                up=${up% ago}
+                list_row "$name" "$state" "$status" "/workspaces/@CODENAME@-home"
                 kept+=("$name")
-                pre+=("0"$'\t'"0"$'\t'"home"$'\t'"container"$'\t'"$name"$'\t'"$state"$'\t'"${up:--}"$'\t'"$list_tree"$'\t'"$list_branch")
+                pre+=("0"$'\t'"0"$'\t'"home"$'\t'"container"$'\t'"$name"$'\t'"$list_state"$'\t'"$list_up"$'\t'"$list_tree"$'\t'"$list_branch")
                 continue
             fi
             [[ "$name" =~ ^@CODENAME@-($slug-)?([0-9]+)$ ]] || continue
@@ -2209,23 +2222,15 @@ cmd_list() {
                     continue # the same issue is listed under the login's name
                 fi
             fi
-            list_branch="-"
-            list_tree="-"
-            case "$state" in
-                running)
-                    if [[ "$kind" != unowned ]]; then list_probe "$name" "/workspaces/@CODENAME@-$n"; fi ;;
-                paused | restarting) ;;
-                *) state=stopped ;;
-            esac
-            up=${status#Up }
-            up=${up#Exited (*) }
-            up=${up#Restarting (*) }
-            up=${up% ago}
+            # an unowned container is never probed
+            dir=""
+            if [[ "$kind" != unowned ]]; then dir="/workspaces/@CODENAME@-$n"; fi
+            list_row "$name" "$state" "$status" "$dir"
             kept+=("$name")
             i=1
             if [[ "$kind" != container ]]; then i=2; fi
             # sort key, then the cells before WORKSPACE, then those after it
-            pre+=("$i"$'\t'"$n"$'\t'"#$n"$'\t'"$kind"$'\t'"$name"$'\t'"$state"$'\t'"${up:--}"$'\t'"$list_tree"$'\t'"$list_branch")
+            pre+=("$i"$'\t'"$n"$'\t'"#$n"$'\t'"$kind"$'\t'"$name"$'\t'"$list_state"$'\t'"$list_up"$'\t'"$list_tree"$'\t'"$list_branch")
         done <<<"$listing"
         if ((${#kept[@]})); then
             # {{.Name}} first, so each line names its container; {{.Config.Image}} is kept for the verbose columns.
