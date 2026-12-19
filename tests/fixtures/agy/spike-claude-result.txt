@@ -1,10 +1,10 @@
 item: claude
 agy-version: 1.6.1
 claude-version: 2.1.353 (Claude Code)
-date: 2026-12-19T19:22:11Z
+date: 2026-12-19T19:29:35Z
 status: recorded
 flags: recorded — claude --help lists: --json-schema --output-format --permission-mode --no-session-persistence --tools --disallowedTools --bare --setting-sources --strict-mcp-config --max-budget-usd; does not list: none
-read-only-restrictions: recorded — --tools "": init tools [mcp__claude_ai_bioRxiv__get_categories,mcp__claude_ai_bioRxiv__get_content_statistics,mcp__claude_ai_bioRxiv__get_preprint,mcp__claude_ai_bioRxiv__get_usage_statistics,mcp__claude_ai_bioRxiv__search_by_funder,mcp__claude_ai_bioRxiv__search_preprints,mcp__claude_ai_bioRxiv__search_published_preprints,mcp__claude_ai_ChEMBL__compound_search,mcp__claude_ai_ChEMBL__drug_search,mcp__claude_ai_ChEMBL__get_admet,mcp__claude_ai_ChEMBL__get_bioactivity,mcp__claude_ai_ChEMBL__get_mechanism,mcp__claude_ai_ChEMBL__target_search,mcp__claude_ai_Claude_Docs__batch,mcp__claude_ai_Claude
+read-only-restrictions: recorded — --tools "": init tools [none], tool_use events [], ro1.txt not written; --permission-mode plan (one run's observation; a plan-mode Write goes to a plan file): tool_use [Write], writes [Write -> create-a-file-named-stat (tool_result ok)], the targeted file create-a-file-named-stat exists after the run, permission_denials 0, requested ro2.txt not created in the work directory
 untrusted-input-hooks: recorded — default: hook marker yes, project skill listed yes; bare: [not recorded: exit 1 (Not logged in · Please run /login)]; user-only: hook marker no, project skill listed no
 json-schema-output: recorded — complete answer (exit 0, type result, is_error false) to a call that passed --json-schema; structured_output present and valid for the schema; result field is a string; stop_reason tool_use; num_turns 2
 usage-fields: recorded — usage keys present: input_tokens,cache_creation_input_tokens,cache_read_input_tokens,output_tokens; top-level: total_cost_usd,modelUsage,num_turns,duration_ms,session_id; modelUsage models: 1

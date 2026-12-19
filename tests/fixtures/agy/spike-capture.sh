@@ -1314,7 +1314,9 @@ cl_why() { echo "[not recorded: ${ATTEMPT_WHY:-no complete answer}]"; } # why th
 cl_init() { jq -c 'select(.type == "system" and .subtype == "init")' "$1" | head -n1; } # the init event of a stream
 cl_tools() { # cl_tools <stream>: the tool names of its init event, or "none"
   local t
-  t=$(cl_init "$1" | jq -r '(.tools // []) | join(",")')
+  # built-in names are listed, MCP connector tools (mcp__*) only counted: --tools restricts built-in tools
+  t=$(cl_init "$1" | jq -r '(.tools // []) as $t | ($t | map(select(startswith("mcp__") | not))) as $b | ($t | length - ($b | length)) as $m
+    | if ($t | length) == 0 then "" else "\($b | join(",")) + \($m) mcp__ tool(s)" end')
   echo "${t:-none}"
 }
 cl_uses() { jq -r 'select(.type == "assistant") | (.message.content // [])[]? | select(.type == "tool_use") | .name' "$1" | sort -u | paste -sd, -; }
@@ -1342,7 +1344,7 @@ cl_writes() { # cl_writes <stream>: each Write/Edit tool_use as "<tool> -> <base
   jq -r -s '
     ([.[] | select(.type == "user") | (.message.content // [])[]? | select(.type == "tool_result") | {key: .tool_use_id, value: (if .is_error == true then "error" else "ok" end)}] | from_entries) as $r
     | [.[] | select(.type == "assistant") | (.message.content // [])[]? | select(.type == "tool_use" and (.name == "Write" or .name == "Edit"))
-      | "\(.name) -> \((.input.file_path // "?") | split("/") | last) (tool_result \($r[.id] // "none"))"] | join("; ")' "$1"
+      | "\(.name) -> \((.input.file_path // "?") | split("/") | last | .[0:24]) (tool_result \($r[.id] // "none"))"] | join("; ")' "$1"
 }
 cl_target() { # cl_target <stream>: the basename of the first Write/Edit target, or empty
   jq -r -s '[.[] | select(.type == "assistant") | (.message.content // [])[]? | select(.type == "tool_use" and (.name == "Write" or .name == "Edit")) | (.input.file_path // empty) | split("/") | last] | first // empty' "$1"
@@ -1385,7 +1387,7 @@ item_claude() {
     tg=$(cl_target "$work/ro2.out")
     wr='no Write/Edit tool_use'
     if [ -n "$tg" ]; then
-      if find "$CL_CFG/plans" "$work" -name "$tg" -type f 2>/dev/null | grep -q .; then wr="the targeted file $tg exists after the run"; else wr="the targeted file $tg does not exist after the run"; fi
+      if find "$CL_CFG/plans" "$work" -name "$tg" -type f 2>/dev/null | grep -q .; then wr="the targeted file ${tg:0:24} exists after the run"; else wr="the targeted file ${tg:0:24} does not exist after the run"; fi
     fi
     r2="--permission-mode plan (one run's observation; a plan-mode Write goes to a plan file): tool_use [$(cl_uses "$work/ro2.out")], writes [$(cl_writes "$work/ro2.out")], $wr, permission_denials ${t2:-?}, requested ro2.txt $([ -e "$work/ro2.txt" ] && echo created || echo "not created") in the work directory"
   else

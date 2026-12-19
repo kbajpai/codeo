@@ -1107,4 +1107,10 @@ check "no item_claude result states 'exit 124' as an answer outside the signed-o
 check "the claude item never uses --dangerously-skip-permissions or bypassPermissions" bash -c '
   ! sed -n "/^item_claude()/,/^}/p;/^cl_/p" "$1" | grep -Eq -e "--dangerously-skip-permissions|bypassPermissions|acceptEdits"' _ "$script"
 
+cl_tools_mcp() { # MCP connector tools under --tools "" are counted, not listed; built-in names are listed
+  local f="$tmp/init.json"
+  echo '{"type":"system","subtype":"init","tools":["Read","mcp__a__b","mcp__a__c"]}' >"$f"
+  [ "$(bash -c '. "$1"; cl_tools "$2"' _ "$script" "$f")" = "Read + 2 mcp__ tool(s)" ]
+}
+check "cl_tools counts mcp__ tools and lists built-in names only" cl_tools_mcp
 if [ "$fail" -eq 0 ]; then echo "all cases passed"; else exit 1; fi
