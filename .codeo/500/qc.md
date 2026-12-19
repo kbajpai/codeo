@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is written: the change is correct and builds, but one user page it makes untrue was never named by the plan, so the verdict is back to `/codeo:plan`. Q1 (overlap with #499) is answered. Nothing is open.
+Round 2 is written: the round-1 blocking finding is fixed and the change is clear to go to `/codeo:close`. One non-blocking wording finding (F6) and the earlier non-blocking ones are recorded. Nothing is open.
 
 ## Questions
 
@@ -22,6 +22,7 @@ Proceed and coordinate. (Given by the engineer in the conversation, 2026-12-19.)
 
 ## Notes
 
+- 2026-12-19 — a follow-up for the wording of `docs/troubleshooting.md:172` for hook and deny-rule denials (F6, round 2) is promised and carries no issue number yet.
 - 2026-12-19 — a follow-up for the `review.test.sh` rm-shim failure in this container (F5, round 1) is promised and carries no issue number yet.
 - Sync: `sync-main: merged origin/main (1 commit(s))`, `sync-main: also changed on main: docs/troubleshooting.md`. Merge base after the sync: `6a97f68e6ac4c8fb85fae70905be96bc7b7aae5e`.
 - `inflight.sh` could not read origin for the #499 branch at the time of the check (`Could not resolve host: github.com`); the #499 details above come from its footprint as `inflight.sh` printed it.
@@ -76,7 +77,57 @@ Independent review by an opus reviewer (`QC review:`), criteria and diff only. I
 
 **Verdict: back to `/codeo:plan`.**
 
+### Round 2 — 2026-12-19
+
+(send-back answered: plan.md round 2, implement.md round 2)
+
+Graded base: 6a97f68e6ac4c8fb85fae70905be96bc7b7aae5e
+
+Sync: `sync-main: the branch already contains origin/main`. `overlap.sh 500` printed nothing and `overlap.sh --outside 500` printed nothing: no new overlap and no file outside the footprint (the round-2 footprint adds `.devcontainer/README.md`).
+
+Scope (`scope.sh origin/main HEAD`): `suite.shell=true`; unclassified paths `.codeo/500/*.md`, `changelog.d/500.md`, `templates/containers.manifest`, `templates/containers/.devcontainer/codeo`. No `deploy=` line: no shared environment is configured.
+
+**Build.** Suite `shell`, build `true`: exit 0.
+
+**Suites.**
+- `bash tests/run.sh` (suite `shell`): exit 1 after 25m25s. One failing file, `review.test.sh`: `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed — exit: want [15] got [127]`. Every other file passed, `codeo-command-go-done-serve.test.sh`, `gate-mac.test.sh`, `cmd-mode.test.sh` and the documentation tests included.
+- `bash scripts/containers.sh --check`: exit 0. `bash tools/shellcheck.sh`: exit 0.
+- `bash tests/mac-check.sh`: exit 0 (3m37s).
+
+**Criteria.**
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| With exit 0, `subtype: "success"`, `is_error: false`, non-empty `permission_denials` and a single pushed branch holding `.codeo/<N>/init.md`, `codeo go <N>` prints a note about the recovered denial(s) on stderr and starts the container | met | `tests/codeo-command-go-done-serve.test.sh`, `t_go_recovered_denial_starts_the_container`; `templates/containers/.devcontainer/codeo:3537` |
+| With non-empty `permission_denials` and no branch holding `.codeo/<N>/init.md`, `codeo go <N>` still fails with `codeo: go: init: the run was denied permission (<tools>)` and starts nothing | met | `t_go_stops_on_each_init_failure` (`denied` sub-case), `t_go_denied_run_without_a_branch_has_no_sign_out_hint`; `templates/containers/.devcontainer/codeo:3530` |
+| `tests/codeo-command-go-done-serve.test.sh`, `scripts/containers.sh --check`, `tools/shellcheck.sh`, `tests/mac-check.sh` and `bash tests/run.sh` pass | not met as written — `bash tests/run.sh` exits 1 on `review.test.sh` alone; the other four pass | F5: the same case fails identically on a clean `origin/main` and comes from this container, not from this change; non-blocking |
+
+**Documentation.**
+- `.devcontainer/README.md:373` says a run must report success, that one origin branch must hold `.codeo/<N>/init.md`, that a denied run that pushed its branch prints the note and goes on to the `container` step, and that a denied run that pushed none stops with the denied line and no signed-out line: matches `templates/containers/.devcontainer/codeo:3525-3538`.
+- `docs/troubleshooting.md:170-172` matches the code, except the Fix sentence (F6).
+- `changelog.d/500.md` matches the code and the template stamp (136). `codeo.1` names no denial behaviour and stays true.
+- `grep -rn 'permission denial'` over the pages outside `.codeo/`, `docs/plans/` and `changelog.d/` finds only these two pages.
+
+**Footprint.** `overlap.sh --outside 500`: nothing printed.
+
+#### Review
+
+Independent review by an opus reviewer (`QC review:`) on the criteria and the diff alone. No Critical or Important findings; the code meets criteria 1 and 2, the tests fail without the change, and the rendered copy and the manifest match the template.
+
+**Findings.**
+- F1 (blocking in round 1) — fixed by `54499ec`: the README sentence now matches the code.
+- F2 (non-blocking in round 1) — fixed by `f0648c5`: the troubleshooting clause says `go` went on to the `container` step.
+- F3 — non-blocking, `/codeo:implement`'s, unchanged from round 1: when the branch lookup fails after a denied run, only the lookup error is printed; with several branches plus denials only the `verify` line is printed. Both are the plan's recorded decisions (Q2).
+- F4 — non-blocking, `/codeo:implement`'s, unchanged from round 1: a denial whose `tool_name` is the empty string makes `denied` empty, so no note is printed. Unlikely in practice.
+- F5 — non-blocking, pre-existing, owned by neither skill: `review.test.sh` fails here because its `rm` shim cannot exec this container's rm-guard wrapper (root cause as in round 1; the same failure on a clean `origin/main`). The follow-up is promised in the Notes and has no issue number.
+- F6 — non-blocking, `/codeo:plan`'s: `docs/troubleshooting.md:172` (the Fix) says `/codeo:init #<N>` in `codeo shell home` is "where a refused call can be answered". That holds for a tool outside the allow-list, not for a call a hook or deny rule refused: `hooks/home-guard.sh` returns `permissionDecision: "deny"` (lines 54-57), and line 170 names that hook as a cause, so a user who reruns interactively meets the same denial. The sentence is the round-1 plan's own wording (Task 2) and the code does what the plan says, so it is the plan's. Suggested wording for a later change: "where a call outside the allow-list can be answered; a call a hook or deny rule refused needs another way". It does not stop the merge: the page stays accurate about what `codeo go` prints.
+
+**Declined findings.** None.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-19 — Q1 raised (overlap with #499) · cost: codeo 1.4.0 · 1m · opus-5-5 200k in + 238k cached / 1k out · time: model 0m24s · tools 0m07s · network 0m32s · engineer 0m00s · idle 0m00s · wall 1m03s · on linux-x86_64
 - 2026-12-19 — round 1: back to /codeo:plan · cost: codeo 1.4.0 · 40m · opus-5-5 87k in + 3M cached / 9k out · sonnet-5-5 241k in + 1.1M cached / 5k out · time: model 30m54s · tools 8m43s · network 0m20s · engineer 0m00s · idle 0m00s · wall 39m57s · on linux-x86_64
+- 2026-12-19 — round 2: clear, forward to /codeo:close · cost: codeo 1.4.0 · 31m · opus-5-5 373k in + 1.5M cached / 7k out · sonnet-5-5 30k in + 1.3M cached / 5k out · time: model 30m58s · tools 0m13s · network 0m00s · engineer 0m00s · idle 0m00s · wall 31m11s · on linux-x86_64
