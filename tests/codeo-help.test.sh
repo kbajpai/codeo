@@ -465,13 +465,15 @@ case_gate_names_the_per_user_switch() {
     flat=$(tr -s ' \n' '  ' <<<"$h_out")
     grep -qF 'config set' <<<"$h_out" || fail "gate help lacks config set"
     grep -qF -- '--sources' <<<"$h_out" || fail "gate help lacks --sources"
+    grep -qF '(env), (user), (repo) or (default)' <<<"$flat" || fail "gate help does not list env among the sources"
     grep -qF 'XDG_CONFIG_HOME' <<<"$h_out" || fail "gate help lacks XDG_CONFIG_HOME"
     grep -qF 'the effective gate.mode is not local' <<<"$flat" || fail "gate help lacks the effective-mode exit line"
-    local man
-    man=$(sed -e 's/\\f[BIRP]//g' -e 's/\\-/-/g' "$repo/templates/containers/.devcontainer/codeo.1" | tr -s ' \n' '  ')
-    grep -qF 'config set' <<<"$man" || fail "man page lacks config set"
-    grep -qF -- '--sources' <<<"$man" || fail "man page lacks --sources"
-    grep -qF 'XDG_CONFIG_HOME' <<<"$man" || fail "man page lacks XDG_CONFIG_HOME"
+    local page
+    page=$(sed -e 's/\\f[BIRP]//g' -e 's/\\-/-/g' "$repo/templates/containers/.devcontainer/codeo.1" | tr -s ' \n' '  ')
+    grep -qF 'config set' <<<"$page" || fail "man page lacks config set"
+    grep -qF -- '--sources' <<<"$page" || fail "man page lacks --sources"
+    grep -qF 'env, user, repo or default' <<<"$page" || fail "man page does not list env among the sources"
+    grep -qF 'XDG_CONFIG_HOME' <<<"$page" || fail "man page lacks XDG_CONFIG_HOME"
 }
 
 cases=(

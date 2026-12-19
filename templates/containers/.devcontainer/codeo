@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 134
+# codeo-template: 135
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -426,7 +426,7 @@ OPTIONS
   watch            loop next until interrupted; --interval <s> sets the pause (default 60), --once runs one cycle
   status           print the settings and who holds the lock
   settings         print the effective gate.* settings, one key=value per line
-  settings --sources  the same lines, each ending in (user), (repo) or (default): where the value comes from
+  settings --sources  the same lines, each ending in (env), (user), (repo) or (default): where the value comes from
   config set|unset|show  write your own settings for this repository (mode, macHost, macMode, prReview), list
                    them, or remove one to return to the repository's gate.*
   --dry-run        with run: validate, write nothing to GitHub, merge nothing
@@ -3810,7 +3810,7 @@ End of options; an argument after it that begins with \- is a usage error.
 With \fBgate\fR: write your own settings for this repository (\fBmode\fR, \fBmacHost\fR, \fBmacMode\fR, \fBprReview\fR), remove one so the repository's \fBgate.*\fR applies again, or list them.
 .TP
 \fBsettings\fR \fB\-\-sources\fR
-With \fBgate\fR: print the settings with the source of each value (\fBuser\fR, \fBrepo\fR or \fBdefault\fR).
+With \fBgate\fR: print the settings with the source of each value (\fBenv\fR, \fBuser\fR, \fBrepo\fR or \fBdefault\fR; \fBenv\fR is \fBCODEO_GATE_MAC_HOST\fR, for \fBmacHost\fR only).
 .SH EXIT STATUS
 .TP
 .B 0

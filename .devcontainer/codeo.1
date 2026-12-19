@@ -1,4 +1,4 @@
-.\" codeo-template: 60
+.\" codeo-template: 61
 .TH CODEO 1 "2026-12-18" "codeo 1.4.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container or an sbx sandbox
@@ -214,7 +214,7 @@ End of options; an argument after it that begins with \- is a usage error.
 With \fBgate\fR: write your own settings for this repository (\fBmode\fR, \fBmacHost\fR, \fBmacMode\fR, \fBprReview\fR), remove one so the repository's \fBgate.*\fR applies again, or list them.
 .TP
 \fBsettings\fR \fB\-\-sources\fR
-With \fBgate\fR: print the settings with the source of each value (\fBuser\fR, \fBrepo\fR or \fBdefault\fR).
+With \fBgate\fR: print the settings with the source of each value (\fBenv\fR, \fBuser\fR, \fBrepo\fR or \fBdefault\fR; \fBenv\fR is \fBCODEO_GATE_MAC_HOST\fR, for \fBmacHost\fR only).
 .SH EXIT STATUS
 .TP
 .B 0
