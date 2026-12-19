@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Exploration is done: the #325 findings note, `docs/review-engine.md`, `scripts/review.sh` and `tests/fixtures/agy/boundary-canary.sh` are read, and the dev container was probed (results under Notes). Two things would change what gets built and neither the issue nor the repository settles them: Q1 and Q2. Nothing is drafted until both are answered. The other design calls are listed under Notes as decisions; say so in an answer if one is wrong.
+Round 2 of the plan is open, sent back by `qc.md` round 3 (F1: the teardown sweeps only `/tmp`, `/var/tmp` and `/dev/shm`). Q3 and Q4 are open. Round 1's outcome below stands as written until they are answered.
 
 ## Questions
 
@@ -38,6 +38,27 @@ Three details for the Notes design calls:
 
 **Answer:**
 A helper (`scripts/agy-boundary.sh`) plus an opt-in `--boundary a|b` on `review.sh` (`run` and `manifest`), not passed by any skill yet, so the fallback to copy-only is exercised and tested in `review.sh` itself.
+
+### Q3 — How does teardown find what the throwaway user left behind?
+
+**Why it matters:** `qc.md` round 3 (F1) found the fixed list of round 1 incomplete, and criterion 3 ("no … agy state remains") fails on it. In this container the second user can also write `/run/lock` (1777), `/var/lib/pebble/default`, and `/dev/mqueue` (POSIX message queues, a mount of its own), and can create System V IPC objects; `userdel -r -f` removes none of them, and `useradd` is likely to hand the same uid to the next throwaway user. Any list written into the code goes stale on the next host. Measured here: a search of every mounted filesystem by owner takes about 0.3 s.
+**Options:**
+- *sweep by uid, everywhere* (recommended): teardown deletes every file the throwaway uid owns on every mounted filesystem (`/proc` and `/sys` left out), after the scratch hand-back, and removes its System V IPC objects (read from `/proc/sysvipc`, removed with `ipcrm`). To make that safe, set-up gains one named check, `uid owns nothing`: straight after `useradd`, the same search must find nothing outside the new home; if the uid already owns a file anywhere (a deleted user's leftovers, a shared mount), the check fails and agy runs copy-only. With that check passed, everything the uid owns at teardown was made by the run. This also closes round 3's minor about the sweep deleting someone else's files.
+- *find the world-writable directories at teardown*: search for directories with the "other" write bit and sweep only those. Narrower deletes, but it misses places writable some other way (message queues are covered only if `/dev/mqueue` is found), needs the same whole-filesystem search, and still needs IPC handled apart.
+- *a longer fixed list*: add `/run/lock`, `/dev/mqueue`, `/var/crash` and the like. Smallest change, and wrong again on the next host that has one more.
+
+One limit holds under every option and would be documented: a file someone else owns with mode 0666 can be changed by the second user, and no sweep by owner undoes that. The checkout is already checked for such files at set-up; the rest of the machine is not.
+
+**Answer:**
+
+### Q4 — May the canary be recorded once more, with probes for the places Q3 adds?
+
+**Why it matters:** `tests/fixtures/agy/boundary-built-result.txt` is the recorded evidence for criterion 1, and its probes cover only `/tmp`, `/var/tmp` and `/dev/shm`. Recording it again runs agy for real, which sends the canary's prompts to Google; you approved two such runs and no more. Without a new run the file stays as it is and the new places are proved only by the real-user tests (which run no agy).
+**Options:**
+- *yes, one more run* (recommended): the plan adds probes for `/run/lock` and `/dev/mqueue` (written during the run, gone after it) to the canary's built-mechanism driver, and `/codeo:implement` records once, after the code change is reviewed. The recording then matches what the docs say.
+- *no new run*: the plan leaves the canary and its recording untouched; the docs say the recording covers three directories and that the others are proved by `tests/agy-boundary-real.test.sh`.
+
+**Answer:**
 
 ## Notes
 
@@ -94,3 +115,4 @@ sequenced:  none
 
 - 2026-12-19 — Q1-Q2 raised · cost: codeo 1.4.0 · 2m · fable-5-2 137k in + 1.1M cached / 12k out · time: model 2m10s · tools 0m14s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m24s · on linux-x86_64
 - 2026-12-19 — planned: docs/plans/2026-12-19-agy-throwaway-second-user-342.md · cost: codeo 1.4.0 · 56m · fable-5-2 137k in + 1.2M cached / 13k out · sonnet-5-5 181k in + 1.8M cached / 34k out · time: model 6m20s · tools 0m16s · network 0m08s · engineer 49m03s · idle 0m00s · wall 55m47s · on linux-x86_64
+- 2026-12-19 — Q3-Q4 raised (send-back from qc.md round 3) · cost: codeo 1.4.0 · 1m · fable-5-2 223k in + 740k cached / 5k out · time: model 0m51s · tools 0m04s · network 0m01s · engineer 0m00s · idle 0m00s · wall 0m56s · on linux-x86_64
