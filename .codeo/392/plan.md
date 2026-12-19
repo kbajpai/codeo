@@ -8,16 +8,7 @@
 
 ## Where this stands
 
-Round 1, Q1-Q6 answered (all option (a)). The plan is drafted at `.codeo/392/plan-draft.md` (11 tasks: five Dockerfile pins, two `check` tasks, two `refresh` tasks, documentation, one build on the engineer's host) and waits for the engineer's approval; nothing is open in this file. After approval the plan is written to `docs/plans/2026-12-19-pin-example-toolchain-downloads-392.md` (unstaged), the footprint is committed and the outcome written.
-
-Draft footprint, checked against `inflight.sh` at 2026-12-19: no overlap with #342 or #362 (disjoint files); #428 is at `init` with no footprint and no changed files, so there is nothing of its to compare.
-
-```
-files:      tools/pins.sh, tests/pins.test.sh, tests/example.test.sh, templates/containers/.devcontainer/Dockerfile, .devcontainer/Dockerfile, examples/csharp-angular/.devcontainer/Dockerfile, docs/installing.md, docs/container-templates.md, docs/release-checklist.md, .devcontainer/README.md, changelog.d/392.md, docs/plans/2026-12-19-pin-example-toolchain-downloads-392.md
-wiki:       none
-exclusive:  none
-sequenced:  none
-```
+Round 1, Q1-Q6 answered (all option (a)) and the draft approved by the engineer. The plan is written to `docs/plans/2026-12-19-pin-example-toolchain-downloads-392.md` (unstaged, for review). Nothing is open.
 
 ## Questions
 
@@ -138,6 +129,15 @@ only needed if one turns out not to be.
   .NET's `release-metadata/10.0/releases.json`, `nodejs.org/dist/latest-v22.x/SHASUMS256.txt`, Docker's
   apt key, `dot.net/v1/dotnet-install.sig`, the npm registry's `playwright/latest`. Pin values can be
   read here during `/codeo:implement`.
+
+### Footprint
+
+```
+files:      tools/pins.sh, tests/pins.test.sh, tests/example.test.sh, templates/containers/.devcontainer/Dockerfile, .devcontainer/Dockerfile, examples/csharp-angular/.devcontainer/Dockerfile, docs/installing.md, docs/container-templates.md, docs/release-checklist.md, .devcontainer/README.md, changelog.d/392.md, docs/plans/2026-12-19-pin-example-toolchain-downloads-392.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
 
 ## Outcome
 
