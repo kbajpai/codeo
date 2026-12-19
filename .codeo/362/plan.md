@@ -70,6 +70,7 @@ Add one pointer sentence in docs/review-engine.md (Deferred work) linking the ne
 **Options:** proceed and coordinate (my recommendation) · sequence after #342 · re-scope.
 
 **Answer:**
+Proceed & Coordinate
 
 ### Q8 — Overlap with #342 on `glob:docs/review-engine.md`: proceed, sequence or re-scope?
 
@@ -79,6 +80,7 @@ Add one pointer sentence in docs/review-engine.md (Deferred work) linking the ne
 **Options:** proceed and coordinate (my recommendation) · sequence after #342 · re-scope.
 
 **Answer:**
+Proceed & Coordinate
 
 ## Notes
 
@@ -92,7 +94,7 @@ Add one pointer sentence in docs/review-engine.md (Deferred work) linking the ne
 files:      tests/fixtures/agy/spike-*, tests/fixtures/agy/README.md, tests/agy-spike-fixtures.test.sh, docs/plans/2026-12-19-agy-plugins-hooks-transcripts-spike-362.md, docs/plans/2026-12-19-agy-plugins-hooks-transcripts-spike-362-findings.md, docs/review-engine.md, changelog.d/362.md
 wiki:       none
 exclusive:  none
-sequenced:  none
+sequenced:  beside #342 — tests/fixtures/agy/** (README.md rows) (Q7); beside #342 — docs/review-engine.md (one sentence in Deferred work) (Q8)
 ```
 
 ## Outcome
