@@ -1473,7 +1473,18 @@ check "findings A12 keeps both halves (not rejected, ignored not recorded)" bash
 check "findings A16 names the setting-sources result" bash -c 'r=$(grep -E "^\| A16 \|" "$1"); grep -q "setting-sources user" <<<"$r"' _ "$fd"
 
 check "findings A12 verdict is not 'confirmed'" bash -c 'r=$(grep -E "^\| A12 \|" "$1"); ! grep -q "| confirmed |" <<<"$r"' _ "$fd"
-check "findings A2 says validation only, discovery and loading not recorded" bash -c 'r=$(grep -E "^\| A2 \|" "$1"); grep -q "confirmed for validation only" <<<"$r" && ! grep -q "claude the .\.claude-plugin/. one" <<<"$r"' _ "$fd"
+check "findings A2 text starts with validates under both, coexistence not recorded" bash -c 'r=$(grep -E "^\| A2 \|" "$1"); grep -q "| validates under both agy and claude (exit 0 each); coexistence in discovery and loading not recorded" <<<"$r"' _ "$fd"
+verdict_cells() { # verdict_cells <file>: prints "<id> <verdict cell>" for every A1-A16 row
+  awk -F'|' '/^\| A[0-9]+ \|/ { id=$2; v=$4; gsub(/^ +| +$/,"",id); gsub(/^ +| +$/,"",v); print id "=" v }' "$1"
+}
+export -f verdict_cells
+check "findings: every A1-A16 verdict cell is exactly one allowed word" bash -c '
+  c=$(verdict_cells "$1"); [ "$(wc -l <<<"$c")" -eq 16 ] || exit 1
+  while IFS== read -r id v; do case "$v" in confirmed | different | "not possible" | "not recorded") ;; *) exit 1 ;; esac; done <<<"$c"' _ "$fd"
+check "findings: the A2 and A12 verdict cells are not recorded" bash -c '
+  c=$(verdict_cells "$1"); grep -qx "A2=not recorded" <<<"$c" && grep -qx "A12=not recorded" <<<"$c"' _ "$fd"
+check "findings A13 rests on the superpowers run" bash -c 'r=$(grep -E "^\| A13 \|" "$1"); grep -q "rests on .*/superpowers:using-superpowers" <<<"$r"' _ "$fd"
+check "findings A16 says one default run and cross-references the plan-mode limit" bash -c 'r=$(grep -E "^\| A16 \|" "$1"); grep -q "in one default run, untrusted input" <<<"$r" && grep -q "plan-mode limit under Capture limits" <<<"$r"' _ "$fd"
 check "findings A13 says what the verdict rests on and that a plain /probe expanded nothing" bash -c 'r=$(grep -E "^\| A13 \|" "$1"); grep -q "rests on" <<<"$r" && grep -q "plain .*/probe.* ran its script with nothing expanded" <<<"$r"' _ "$fd"
 check "findings A15 says token fields are on 2 of 3 model-response lines" bash -c 'r=$(grep -E "^\| A15 \|" "$1"); grep -q "2 of 3 model-response lines" <<<"$r"' _ "$fd"
 check "findings A16 states the default run ran the project hook and listed the project skill" bash -c 'r=$(grep -E "^\| A16 \|" "$1"); grep -q "default: hook marker yes, project skill listed yes" <<<"$r" && grep -q "suppressed both" <<<"$r"' _ "$fd"
