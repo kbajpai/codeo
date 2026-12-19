@@ -60,6 +60,17 @@ Decisions taken without a question (each is stated in the draft; object in an an
 
 Other workflows in flight (`inflight.sh --except 342`): #362, #392 and #428, each at `init` with `changed: none`. None has a footprint yet, so there is nothing to compare; that is not the same as touching nothing.
 
+- 2026-12-19 — engineer approved the draft; the plan is `docs/plans/2026-12-19-agy-throwaway-second-user-342.md` (unstaged).
+
+### Footprint
+
+```
+files:      lib/agy-boundary.sh, scripts/agy-boundary.sh, scripts/review.sh, tests/agy-boundary.test.sh, tests/agy-boundary-real.test.sh, tests/review-boundary.test.sh, tests/fixtures/agy-boundary-shims.sh, tests/fixtures/agy/**, tests/agy-fixtures.test.sh, tests/review-docs.test.sh, docs/review-engine.md, docs/troubleshooting.md, changelog.d/342.md, docs/plans/2026-12-19-agy-throwaway-second-user-342.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
