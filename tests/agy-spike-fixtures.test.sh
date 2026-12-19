@@ -1368,4 +1368,69 @@ ti_main_notty() {
 }
 check "interactive: the real entry point with a non-terminal stdin exits 1" ti_main_notty
 
+# ---- Task 10: the findings document, README rows, pointer and changelog (#362) ----
+fd="$here/../docs/plans/2026-12-19-agy-plugins-hooks-transcripts-spike-362-findings.md"
+fname=2026-12-19-agy-plugins-hooks-transcripts-spike-362-findings.md
+check "findings document exists" test -s "$fd"
+check "findings document has a Status banner" grep -q '^> \*\*Status:\*\*' "$fd"
+check "findings document has a Contents section" grep -q '^## Contents$' "$fd"
+check "findings document has a Provenance section" grep -q '^## Provenance$' "$fd"
+check "findings document has a not-recorded section" grep -q '^## What could not be recorded and why$' "$fd"
+fnd_row() { grep -E "^\| $1 \|" "$fd"; }
+fnd_row_ok() { # fnd_row_ok <id>: one row, verdict column exactly one allowed word, existing fixture, tool version
+  local row verdict t n=0
+  row=$(fnd_row "$1")
+  [ "$(printf '%s\n' "$row" | wc -l)" -eq 1 ] && [ -n "$row" ] || return 1
+  verdict=$(printf '%s\n' "$row" | awk -F'|' '{gsub(/^ +| +$/,"",$4); print $4}')
+  case "$verdict" in confirmed | different | "not possible" | "not recorded") ;; *) return 1 ;; esac
+  grep -Eq 'agy [0-9]+(\.[0-9]+)+|claude [0-9]+(\.[0-9]+)+' <<<"$row" || return 1
+  while read -r t; do
+    [ -e "$fx/$t" ] || return 1
+    n=$((n + 1))
+  done < <(grep -Eo 'spike-[a-z-]*(result\.txt|\.json)' <<<"$row")
+  [ "$n" -ge 1 ]
+}
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do
+  check "findings table has one valid row for A$i" fnd_row_ok "A$i"
+done
+for pat in 'symmetric review engine' 'native plugin and hook adapter' 'host-neutral skills' 'agy transcripts' 'multi-model docs'; do
+  check "findings has one recommendation line for $pat" bash -c '
+    n=$(grep -Eic "^- \*\*$2:\*\* (file as written|rewrite|drop)( |$)" "$1"); [ "$n" -eq 1 ]' _ "$fd" "$pat"
+done
+fnd_links() { # every relative markdown link of the findings document resolves
+  local l p bad=0
+  while IFS= read -r l; do
+    [ -n "$l" ] || continue
+    p="$(dirname "$fd")/$l"
+    [ -e "$p" ] || { echo "dead link $l" >&2; bad=1; }
+  done < <(grep -Eo '\]\([^)#:]+(#[^)]*)?\)' "$fd" | sed -E 's/^\]\(//; s/\)$//; s/#.*//')
+  [ "$bad" -eq 0 ]
+}
+check "findings relative links resolve" fnd_links
+check "findings anchors resolve to headings" bash -c '
+  slugs=$(grep -E "^#+ " "$1" | tr "A-Z" "a-z" | sed -E "s/^#+ //; s/[^a-z0-9 -]//g; s/ /-/g")
+  for a in $(grep -Eo "\]\(#[a-z0-9-]+\)" "$1" | sed -E "s/^\]\(#//; s/\)$//"); do
+    grep -qx "$a" <<<"$slugs" || exit 1
+  done' _ "$fd"
+check "findings says --bare was not recorded" grep -Eq -- '--bare.*not recorded' "$fd"
+check "findings says the approval wait is not covered" grep -Eq 'approval wait.*not covered|not covered.*approval wait' "$fd"
+check "findings says installed-metadata is cut" grep -q 'installed-metadata' "$fd"
+check "findings names both tool versions" bash -c 'grep -q "agy 1.6.1" "$1" && grep -q "claude 2.1.353" "$1"' _ "$fd"
+for f in "$fx"/spike-* "$fx/README.md"; do
+  b=$(basename "$f")
+  case "$b" in README.md) continue ;; esac
+  check "README.md has a row for $b ending real or synthetic" grep -Eq "^\| \`$b\` \|.*\| (real|synthetic) \|$" "$fx/README.md"
+done
+check "README.md has a The spike capture heading" grep -q '^## The spike capture$' "$fx/README.md"
+check "review-engine.md links the findings document" grep -q "$fname" "$here/../docs/review-engine.md"
+check "review-engine.md names the findings in the agy running whole skills bullet" bash -c 'grep "agy running whole skills" "$1" | grep -q "$2"' _ "$here/../docs/review-engine.md" "$fname"
+cl="$here/../changelog.d/362.md"
+check "changelog fragment has the three header lines" bash -c '
+  [ "$(sed -n 1p "$1")" = "Config schema: 1 (unchanged)" ] && [ "$(sed -n 2p "$1")" = "Shared state: none" ] &&
+  [ "$(sed -n 3p "$1")" = "Safe to bump mid-workflow: yes" ]' _ "$cl"
+check "changelog fragment has a bullet ending (#362)" grep -Eq '^- .*\(#362\)$' "$cl"
+check "changelog.sh cat accepts the fragment" bash -c 'cd "$1" && bash tools/changelog.sh cat' _ "$here/.."
+check "new docs hold no /home/ path or token-shaped string" bash -c '
+  ! grep -Eq "/home/|ya29\.|AIza[0-9A-Za-z_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|eyJ[A-Za-z0-9_-]{20,}" "$@"' _ "$fd" "$cl" "$fx/README.md"
+
 if [ "$fail" -eq 0 ]; then echo "all cases passed"; else exit 1; fi
