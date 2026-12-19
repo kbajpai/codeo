@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. Q1-Q7 are answered and the plan is approved (`docs/plans/2026-12-19-codeo-ls-richer-list-499.md`, unstaged). Q8 is open: the overlap check wants #500's three shared globs confirmed as it prints them; Q7 already answered the substance. The outcome is written once Q8 is answered.
+Round 1, finished. Q1-Q8 are answered, the plan is approved and written (`docs/plans/2026-12-19-codeo-ls-richer-list-499.md`, unstaged), and the footprint is clear of every other workflow except the settled #500 overlap. The next step is `/codeo:implement`.
 
 What the exploration settled, so no question asks it, is below.
 
@@ -100,6 +100,19 @@ Proceed & Coordinate.
 
 - 2026-12-19 — approved in advance by the command that started this run (carried from init.md; it does not answer any question here).
 
+
+## Outcome
+
+**Plan:** `docs/plans/2026-12-19-codeo-ls-richer-list-499.md` — a scoped, executable plan (seven tasks, each with its own proof command; no reference doc, since no architectural choice outlives the work). It stays unstaged for review.
+
+**Decisions** (Q1-Q8): `list` stays the documented primary name and `ls` is an alias with its own overview row, help page, completion entry and man-page tag; default table `ISSUE  KIND  NAME  WORKSPACE  STATE  UP/AGE  TREE  BRANCH` with a header always printed and the old row format retired; the caller's own `home` container is the first row; `--verbose` / `--full` (one flag) add `IMAGE  FRESH  RESOURCES  LOCK` before `BRANCH`, `labels:` and `mounts:` detail lines, a stopped container's branch from its volume label, and the caller's orphaned workspace volumes; TREE is `clean`/`dirty` plus unpushed count from one `docker exec` per running container (`-` when stopped); LOCK is the workspace `.codeo/active` only, so verbose stays offline and read-only; proceed beside #500.
+
+**Rejected:** `ls` as the primary name; narrow default with name and workspace only in verbose; orphaned volumes and home under a new `--all`; a `--no-header` flag or header only on a terminal; leases (a network read) in LOCK; an IMAGE-AGE column (needs timestamp arithmetic the launcher has no portable helper for); the `column` command.
+
+**Documentation the plan changes:** `.devcontainer/README.md` (command table row and the `list` paragraph), `docs/quickstart.md`, `.sbx/README.md`, the in-code help and both man pages, and `changelog.d/499.md`. No wiki, no diagram changes.
+
+**Intake questions resolved here:** all three left open at intake — `ls` documented as an alias; the column split above; `home` by default and orphaned volumes under `--verbose`. No existing script parses `codeo list`'s text; only the `t_list_*` assertions in `tests/codeo-command.test.sh`, which Task 1 rewrites.
+
 ### Footprint
 
 ```
@@ -109,11 +122,8 @@ exclusive:  none
 sequenced:  beside #500 — templates/containers/.devcontainer/codeo, .devcontainer/codeo, templates/containers.manifest (Q7, Q8)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-19 — Q1-Q7 raised · cost: codeo 1.4.0 · 4m · fable-5-2 73k in + 541k cached / 4k out · sonnet-5-5 234k in + 1.9M cached / 24k out · time: model 3m24s · tools 0m14s · network 0m00s · engineer 0m00s · idle 0m00s · wall 3m38s · on linux-x86_64
 - 2026-12-19 — Q8 raised (overlap with #500) · cost: codeo 1.4.0 · 14m · fable-5-2 73k in + 541k cached / 4k out · sonnet-5-5 274k in + 4M cached / 56k out · time: model 7m02s · tools 0m20s · network 0m17s · engineer 6m14s · idle 0m00s · wall 13m53s · on linux-x86_64
+- 2026-12-19 — planned: docs/plans/2026-12-19-codeo-ls-richer-list-499.md · cost: codeo 1.4.0 · 15m · fable-5-2 73k in + 541k cached / 4k out · sonnet-5-5 278k in + 4.6M cached / 59k out · time: model 7m24s · tools 0m22s · network 0m30s · engineer 7m11s · idle 0m00s · wall 15m27s · on linux-x86_64
