@@ -8,17 +8,7 @@
 
 ## Where this stands
 
-Exploration is done and seven questions are open (Q1-Q7). Nothing is drafted past them. Each answer changes the shape of the plan: where the per-user setting lives, how it is changed, which keys it covers, what doctor skips, how two modes share one pull request, whether this repository's own committed config moves, and what `codeo gate settings` prints.
-
-What exploration found, so the questions make sense:
-
-- `gate.*` is resolved in one place in `scripts/gate.sh` (`gate_settings`, line 58); the only override today is `CODEO_GATE_MAC_HOST`. `codeo_cfg` (`lib/env.sh`) reads only the committed `.codeo/config.json`; there is no layering, no `*.local.*` file and no `git config codeo.*` anywhere.
-- `scripts/doctor.sh` reads `gate.mode` itself with a raw `jq` (line 197) and skips the seven `ruleset` rows when it is `local` (line 662). It asks `gate.sh settings` for the Mac values only. A per-user mode has to reach that line, or doctor and the gate would disagree.
-- The gate posts no commit status and no check run; it only comments, relabels and runs `gh pr merge`. So in `local` mode it cannot satisfy a ruleset's required checks; GitHub CI still reports them on every pull request, because the workflows are untouched.
-- The `ready-to-merge` label is shared by everyone, and the gate lock is per clone.
-- This repository commits `gate.mode: "local"`, so every checkout (CONTRIBUTING.md line 77) prints doctor's `gate` row, and a stock macOS checkout fails it.
-- `codeo gate settings` prints five exact lines that `tests/gate.test.sh` and doctor's `sed` depend on.
-- New env vars need a docs mention (`tests/env-docs.test.sh`); a new committed key needs `lib/config-keys.tsv`, the `lib/env.sh` header, a `docs/configuration.md` row and `known_keys` in `tests/readme.test.sh`; any edit to `.devcontainer/codeo` or its template needs `scripts/containers.sh --stamp`, and the man page in both copies.
+Planned and approved: `docs/plans/2026-12-19-per-user-gate-mode-switch-489.md`. Q1-Q7 are answered and nothing is open. Next is `/codeo:implement`, once the plan file is reviewed and committed; two follow-up issues are promised under `## Notes` and are filed from the home checkout.
 
 ## Questions
 
@@ -110,6 +100,26 @@ Option 1 — keep the five exact lines in `codeo gate settings`, add `--sources`
 - 2026-12-19 — planned documentation tasks, whatever the answers: `docs/gate.md` (a new section on switching modes, switching back and concurrent use, a Mermaid sequence of the precedence order, and the rewritten "Turning off the GitHub workflows" section, which currently tells users to disable workflows globally; plus the trust-model paragraph at line 110), `docs/configuration.md` (the `gate.*` rows and a note on the user layer), `docs/troubleshooting.md` (the `**gate.**` entry and the seven `ruleset` rows), `docs/skills.md` (the doctor section; its wording is pinned by `doctor_gate_docs_name_the_row`), `CONTRIBUTING.md` (the local merge queue paragraph), and `changelog.d/489.md`.
 - 2026-12-19 — constraints that hold whatever the answers: the repository's committed `gate.*` values stay the fallback; the gate trusts only the gatekeeper's own settings, never the pull request's (`docs/gate.md` line 110), and `review_prepare` copies the config into the trial tree, so it needs to copy the merged view; `.github/workflows/` and the rulesets are not touched; `tests/run.sh` unsets `CODEO_*`, so tests supply the user file through an isolated `XDG_CONFIG_HOME`; no `SHA256SUMS` edit (`tools/release.sh prepare` writes it).
 - 2026-12-19 — exploration was delegated to a read-only Explore subagent on sonnet; its two load-bearing claims (`gate_settings` at `scripts/gate.sh:58` and doctor's skip at `scripts/doctor.sh:197` and `662`) were re-read here and hold. Its inference that a `github` user's label would be picked up by a `local` gatekeeper is from reading `gate.sh`, not from running it.
+- 2026-12-19 — will be filed as its own issue, from the home checkout with `/codeo:issue` (the role check refused the call in this issue container): `/codeo:doctor` skips all seven `ruleset` rows, and their API reads, whenever the effective gate mode is `local` (`scripts/doctor.sh:212-217`, `662-664`), though only the required-checks row depends on the gate; the branch/claim prefix, release tag, bypass-actor and review rows describe protection that matters in every mode. To settle there: which rows still run under `local`, and how a plan without rulesets (GitHub Free) is detected so it does not turn into failures. Raised by Q4 and left out of #489 on purpose.
+- 2026-12-19 — will be filed as its own issue, from the home checkout with `/codeo:issue`, once #489 has shipped and the gatekeeper has set `codeo gate config set mode local` for themself: move this repository's committed `.codeo/config.json` `gate.mode` default from `local` to `github` (Q6), which also ends `fail gate` on macOS host checkouts and in containers (CONTRIBUTING.md, local merge queue).
+
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-19-per-user-gate-mode-switch-489.md` (unstaged, awaiting the engineer's review; approved at the gate) |
+| Shape | an executable plan under `$PLANS` (six tasks, each ending in its own proof command); no standalone reference doc: the user-facing reference is a new `docs/gate.md` section, written by Task 5 |
+| Architecture | a per-user layer, `${XDG_CONFIG_HOME:-$HOME/.config}/codeo/gate.json`, keyed by lowercase `<owner>/<name>`, for `mode`, `macHost`, `macMode`, `prReview`; resolved user, then committed `gate.*`, then default (`CODEO_GATE_MAC_HOST` still first for `macHost`); `gate.sh config set\|unset\|show\|get`; doctor asks `gate.sh config get mode` |
+
+**Decisions (Q1-Q7, answered by the engineer in the conversation and recorded in the file).** Q1 the user-level file keyed by repository. Q2 a generic `codeo gate config set|unset|show` command. Q3 four per-user keys, `queueLabel` repository-wide, and no new environment variables (my reading of an either/or in the reply). Q4 doctor keeps today's behaviour per effective mode; the over-wide ruleset skip is a separate follow-up. Q5 no new coexistence rule: the `ready-to-merge` label is the opt-in, the lock stays per clone, GitHub CI and its required checks keep running; all documented. Q6 the committed `.codeo/config.json` is untouched in #489. Q7 `codeo gate settings` keeps its five lines and gains `--sources`; `status` shows the source beside each value.
+
+**Options rejected.** A per-clone untracked file in the git directory (per clone, not per person) and `git config` (the global scope is not per repository); a `mode`-only shortcut command and a documented-file-only switch; per-user `prReview` left out and per-user `queueLabel` (a label is shared by every gatekeeper); doctor running only some ruleset rows under `local`, or deciding by the repository default; a gate that merges only its own user's pull requests, and a per-user queue label; changing the committed default in this issue; adding the source to every `settings` line or none.
+
+**Intake questions this plan resolved** (open at intake in `init.md`): where the per-user setting lives (Q1), how doctor decides which ruleset checks apply to a user (Q4: by the effective mode, as today), and how a local-mode and a GitHub-CI-mode user coexist on one pull request (Q5).
+
+**Documentation the plan changes (Task 4 and Task 5):** `docs/gate.md`, `docs/configuration.md`, `docs/troubleshooting.md`, `docs/skills.md`, `docs/release-checklist.md`, `CONTRIBUTING.md`, `.devcontainer/README.md`, the `codeo gate` help and man page in both copies, and `changelog.d/489.md`. The wiki module is not enabled.
+
+**Follow-ups promised, not filed here:** the ruleset-skip issue (Q4) and the default-to-`github` issue (Q6), both under `## Notes`; `/codeo:issue` is refused in an issue container, so each is filed from the home checkout.
 
 ### Footprint
 
@@ -120,10 +130,7 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-19 — Q1-Q7 raised · cost: codeo 1.4.0 · 4m · fable-5-2 70k in + 690k cached / 4k out · sonnet-5-5 254k in + 2.7M cached / 27k out · time: model 3m52s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 3m56s · on linux-x86_64
+- 2026-12-19 — planned: docs/plans/2026-12-19-per-user-gate-mode-switch-489.md · cost: codeo 1.4.0 · 43m · fable-5-2 70k in + 690k cached / 4k out · sonnet-5-5 329k in + 5.1M cached / 69k out · time: model 8m44s · tools 0m08s · network 0m10s · engineer 34m07s · idle 0m00s · wall 43m09s · on linux-x86_64 · /codeo:issue refused by the role check (follow-ups noted, not filed); the engineering plugin skills were applied directly (their structure folded into the plan), not invoked
