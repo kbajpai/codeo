@@ -95,10 +95,8 @@ Proceed and coordinate with `#500` (different functions; whichever merges second
 files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, .devcontainer/codeo, .devcontainer/codeo.1, templates/containers.manifest, tests/codeo-command.test.sh, tests/codeo-help.test.sh, tests/manpage.test.sh, tests/completion.test.sh, tests/fixtures/codeo-command-lib.sh, .devcontainer/README.md, .sbx/README.md, docs/quickstart.md, changelog.d/499.md, docs/plans/2026-12-19-codeo-ls-richer-list-499.md
 wiki:       none
 exclusive:  none
-sequenced:  none
+sequenced:  beside #500 — templates/containers/.devcontainer/codeo, .devcontainer/codeo, templates/containers.manifest (Q7)
 ```
-
-(Draft footprint, from the exploration; it is amended with the answers and committed on its own before the hand-off. `sequenced:` is filled in once Q7 is answered.)
 
 ## Outcome
 
