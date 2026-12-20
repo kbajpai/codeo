@@ -1,8 +1,8 @@
-# Issue draft — close the fail-open gaps left in the tools/pins.sh lint
+# Issue #521 — issue
 
 | | |
 |---|---|
-| Issue | _not filed yet_ |
+| Issue | https://github.com/kbajpai/codeo/issues/521 |
 | Updated | 2026-12-20 |
 
 ## Where this stands
@@ -31,3 +31,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-20 — draft written from triage
+- 2026-12-20 — filed as #521 with bug, priority: medium; engineer approved the draft
