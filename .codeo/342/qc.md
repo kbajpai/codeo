@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 6 is written: two blocking findings, both the plan's. F1: the `built` canary cannot run at HEAD (it reuses one scratch directory for both profiles, and an empty one is now required), and the recorded result predates the last three rounds of the mechanism. F2: `review.sh`'s cleanup runs `chmod -R u+rwX` on the second directory, which the second user can replace with a symlink, so the invoking user's cleanup changes modes outside the scratch directory. Back to `/codeo:plan`. Q4 (#362) is answered: proceed and coordinate. The rewording of criteria 1 and 4 on #342 is still the engineer's.
+Round 7 (after implement round 7) is graded except for the verdict. Build exit 0; the full suite fails only on the known `review.test.sh` case; no footprint gap; the agy review raised three blocking findings, of which one (the unprivileged `timeout` around `sudo`) does not reproduce on this host, and two restate criteria 1 and 4 as written. Q5 is open: whether criteria 1 and 4 are graded as written on the issue, or by the reading the plan recorded (plan Q1 and Q2). No verdict is written until it is answered.
 
 ## Questions
 
@@ -104,9 +104,31 @@ Proceed and coordinate. (The engineer's answer, 2026-12-19.)
 Proceed and coordinate. (The engineer's answer, 2026-12-19.)
 
 
+### Q5 — Criteria 1 and 4 on #342 are still worded as filed. Grade them as written, or by the reading the plan recorded?
+
+**Why it matters:** every other check this round is clear, so the verdict now turns on these two criteria alone. The issue body (read today with `gh api`) still says, for criterion 1, that the second user "cannot write into the checkout, the home directory or anywhere outside the scratch directory", and, for criterion 4, that "the skill output says which check failed". The recording made at `70a5a4e` (`tests/fixtures/agy/boundary-built-result.txt`, agy 1.6.1, 2026-12-20) shows, in both profiles, kernel denials for the checkout, the home, the sibling directory and the secret, and `allowed` for writes to `/tmp`, `/var/tmp`, `/dev/shm`, `/run/lock` and `/dev/mqueue`, each swept by uid afterwards (`probe-*-sweep: gone`). Plan Q1 decided that reading (world-writable writes allowed and swept; the criterion to be reworded on the issue), and plan Q2 decided criterion 4 is met by the engine's stderr line (`codeo: agy boundary not set up: <check> — <detail>; running copy-only`), since no skill passes `--boundary` yet. Rounds 3 to 6 recorded this as the engineer's (F3) and asked for the rewording, or an accepted reading recorded, before the pull request. agy's review of this round raised both again as blocking, against the text as written.
+**Options:**
+- *grade by the recorded reading, and reword the issue before `/codeo:close`* (recommended): criteria 1 and 4 are graded met as plan Q1 and Q2 read them, F3 stays non-blocking and the engineer's, and the verdict follows the other findings. You reword the two criteria on #342 yourself (codeo never edits the issue's text) before the pull request is opened.
+- *grade as written*: criteria 1 and 4 are `not met`; meeting criterion 1 literally needs a mount or namespace restriction on the world-writable directories, and criterion 4 needs a skill to pass `--boundary`, both outside this issue's plan, so the verdict is back to `/codeo:plan`.
+- *reword first, then grade*: you reword the issue now and re-run `/codeo:qc`, which grades the new text.
+
+**Answer:**
+
+
 ## Notes
 
-- 2026-12-19 — `overlap.sh --outside 342` printed `tests/review-pr.test.sh` and `tests/review.test.sh`: two files outside the footprint (to be classified in the round).
+- 2026-12-20 — round 7 pass so far (to be written into the round once Q5 is answered):
+  - `sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main`; `git merge-base HEAD origin/main` = `aef151a811c35b7d830273675a2e4663e7637a3c`.
+  - `overlap.sh 342`: nothing. `overlap.sh --outside 342`: nothing. `git diff origin/main...HEAD --stat`: 23 files changed, 5047 insertions(+), 37 deletions(-).
+  - `scope.sh origin/main HEAD`: `suite.shell=true` (unclassified: the dossiers and `changelog.d/342.md`).
+  - Build (`true`): exit 0. Full suite (`bash tests/run.sh`): `=== FAIL: review.test.sh` / `FAIL: run_repo_context_fails_closed_when_a_header_file_cannot_be_removed — exit: want [15] got [127]` / `1 case(s) failed` / `failed: review.test.sh` / `exit=1` — the known failure, also at the merge base (F5). `getent passwd | grep -c codeo-agy`: `0`.
+  - Overlays: `invariants-extra` exit 3, `wiki-rules` exit 3; no invariants file.
+  - agy review (`review.sh manifest qc`: `criteria.md 901 bytes`, `diff.patch 313698 bytes`, `description.txt 121 bytes`, total 314720; `repoContext=false`; `run qc` exit 0). The criteria in the issue body agree with `init.md`'s verbatim copy. agy's findings and how each was checked:
+    - [agy blocking] an unprivileged `timeout` around `sudo -n` (`scripts/review.sh:1055`, `lib/agy-boundary.sh:118,551`) and `cleanup`'s group kill cannot end root-owned `sudo`/`runuser`/`find`. Checked on this host: `timeout -k 2 2 sudo -n sleep 20` returned 124 after 2 s with no `sleep` left; a plain `kill -TERM` of a `sudo -n sleep` child returned 0 and the child ended (143); `timeout -k 2 2 sudo -n runuser -u nobody -- sleep 23` and the same with a TERM-ignoring child both returned 137 after 4-5 s with nothing left. Not reproduced: `sudo` relays the signal and `runuser` ends its session.
+    - [agy blocking] criterion 1 as written (world-writable directories allowed and swept) — Q5.
+    - [agy blocking] criterion 4 as written (no skill passes `--boundary`) — Q5.
+    - [agy non-blocking] `_b_teardown` hand-back (`lib/agy-boundary.sh:250`) tests `-d $scratch` without `! -L`: a symlink the second user leaves at the scratch path is `chown -h`'d to the invoking user and then survives the sweep (its target is not touched). Holds against the code.
+    - [agy non-blocking] `_b_up_run`: a failed `cd` (`:392`, `:430`) gives an unrelated usage message; the world-writable scan (`:589`) passes on a `find` exit other than 124, so an unreadable subdirectory can hide a world-writable file; `:564` reads 137 as a generic error. Holds against the code.
 
 ## Outcome
 
@@ -492,3 +514,4 @@ No issue was filed by this pass.
 - 2026-12-19 — round 5: back to /codeo:plan (F1 scratch hand-over contract) · cost: codeo 1.4.0 · 36m · opus-5-5 397k in + 1.1M cached / 28k out · sonnet-5-5 44k in + 4.6M cached / 12k out · time: model 6m12s · tools 26m39s · network 2m29s · engineer 0m32s · idle 0m00s · wall 35m52s · on linux-x86_64
 - 2026-12-19 — Q4 raised (overlap with #362, tests/fixtures/agy/spike-*) · cost: codeo 1.4.0 · 1m · opus-5-5 266k in + 872k cached / 3k out · time: model 0m24s · tools 0m18s · network 0m07s · engineer 0m00s · idle 0m00s · wall 0m49s · on linux-x86_64
 - 2026-12-20 — round 6: back to /codeo:plan (F1 canary unrunnable at HEAD, F2 cleanup chmod follows a planted symlink) · cost: codeo 1.4.0 · 19m · opus-5-5 420k in + 6.2M cached / 43k out · time: model 2m10s · tools 16m43s · network 0m15s · engineer 0m07s · idle 0m00s · wall 19m15s · on linux-x86_64
+- 2026-12-20 — Q5 raised (round 7, criteria 1 and 4 as written) · cost: codeo 1.4.0 · 21m · opus-5-5 282k in + 4.4M cached / 11k out · agy 174k in + 631k cached / 57k out (54k thinking, 6m36s, 1 run) · time: model 1m41s · tools 19m41s · network 0m03s · engineer 0m00s · idle 0m00s · wall 21m25s · on linux-x86_64
