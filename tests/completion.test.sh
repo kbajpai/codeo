@@ -126,7 +126,7 @@ case_list_completes_verbose_and_full() {
     cp "$h_dir/comp.zsh" "$zsh_file"
     grep -qF -- --verbose "$zsh_file" || fail "the zsh script lacks --verbose"
     grep -qF -- --full "$zsh_file" || fail "the zsh script lacks --full"
-    grep -qE "^ +'ls:" "$zsh_file" || grep -qF "ls:" "$zsh_file" || fail "the zsh script lacks ls"
+    grep -qF "'ls:alias of list'" "$zsh_file" || fail "the zsh script lacks ls"
 }
 
 case_the_script_runs_nothing() {

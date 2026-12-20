@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 152
+# codeo-template: 153
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -237,11 +237,15 @@ die() {
 # generic line when none was named) and a pointer to that command's --help (the overview's when it has none) on stderr,
 # then the message as one codeo: line, and exit 2. Every argument check calls it.
 short_usage() {
-    local line="" try="codeo"
+    local line="" try="codeo" page=""
     case "${cur_cmd:-}" in
         "" | help | overview) ;;
         *)
-            line=$(help_text "$cur_cmd" 2>/dev/null | sed -n "/^SYNOPSIS\$/{n;s/^ *//;p;q;}") || line=""
+            # The page is captured whole and parsed from a here-string, never through a pipe: `sed ... q` quits at
+            # the SYNOPSIS line, and a writer still printing then dies of SIGPIPE (141), which with pipefail would
+            # discard the line.
+            page=$(help_text "$cur_cmd" 2>/dev/null) || page=""
+            line=$(sed -n "/^SYNOPSIS\$/{n;s/^ *//;p;q;}" <<<"$page") || line=""
             [[ -z "$line" ]] || try="codeo $cur_cmd"
             ;;
     esac
@@ -2167,7 +2171,7 @@ list_probe() {
     else
         git -C "$2" rev-parse --git-dir >/dev/null 2>&1 || return 0
         br=$(git -C "$2" branch --show-current 2>/dev/null) || br=""
-        st=$(git -C "$2" --no-optional-locks status --porcelain 2>/dev/null) || st=""
+        st=$(git -C "$2" -c core.fsmonitor=false -c core.untrackedCache=false --no-optional-locks status --porcelain 2>/dev/null) || st=""
         if [[ -n "$st" ]]; then st=dirty; else st=clean; fi
         cnt=0
         while IFS= read -r line; do

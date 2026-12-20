@@ -300,7 +300,7 @@ ISSUE  KIND       NAME             WORKSPACE        STATE         UP/AGE   TREE 
     labels: codeo.owner=alice codeo.repo=owner/repo codeo.kind=container
     mounts: /workspaces=volume:codeo-alice-131 /cache=volume:ccache (shared)
 #140   container  codeo-alice-140  codeo-alice-140  stopped       2 days   -      -      -      -                  -                                        feat/140 (label)
-#7     volume     codeo-alice-7    codeo-alice-7    no container  -        -      -      -      -                  -                                        feat/7 (label)
+#7     volume     -                codeo-alice-7    no container  -        -      -      -      -                  -                                        feat/7 (label)
 ```
 
 When `docker` or `sbx` fails to list, `codeo list` prints a warning on stderr, still prints what the other program shows, withholds `no issue containers or sandboxes` and exits 1. With nothing to list it prints `no issue containers or sandboxes`; with neither `docker` nor `sbx` installed it says so and exits 1.

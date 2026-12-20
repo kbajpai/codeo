@@ -271,8 +271,14 @@ STUB
 d=${0%/bin/*}
 echo "${0##*/} $*" >>"$d/calls"
 if [[ "$1" == -C ]]; then
-    sub=$3
-    [[ "$sub" != --* ]] || sub=$4
+    dirarg=$2
+    shift 2
+    while [[ "$1" == -* ]]; do
+        [[ "$1" != -c ]] || shift
+        shift
+    done
+    sub=$1
+    set -- -C "$dirarg" "$sub"
     case "$sub" in
         branch) cat "$d/gbranch_${2##*/}" 2>/dev/null ;;
         status) cat "$d/gstatus_${2##*/}" 2>/dev/null ;;

@@ -594,7 +594,7 @@ home   container  codeo-alice-home  $w_d  running     4 hours             dirty 
     ! grep -qE '^(docker (start|run|stop|rm|exec codeo-alice-(140|9|10) )|sbx exec|curl)' "$cm_dir/calls" || fail "started something: $(cat "$cm_dir/calls")"
     [[ ! -e "$cm_home/codeo-container.sh" ]] || fail "downloaded a script"
     grep -q "^git -C $cm_home/codeo-133 branch --show-current" "$cm_dir/calls" || fail "no sandbox branch read"
-    grep -q "^git -C $cm_home/codeo-133 --no-optional-locks status --porcelain" "$cm_dir/calls" || fail "no sandbox status read"
+    grep -q "^git -C $cm_home/codeo-133 -c core.fsmonitor=false -c core.untrackedCache=false --no-optional-locks status --porcelain" "$cm_dir/calls" || fail "no sandbox status read"
     grep -q '^docker exec codeo-alice-131 bash -c ' "$cm_dir/calls" || fail "no container probe"
     [[ "$(grep -c '^docker inspect --format .*Mounts' "$cm_dir/calls")" -eq 1 ]] || fail "not one batched inspect: $(cat "$cm_dir/calls")"
 }
@@ -855,6 +855,37 @@ t_ls_help_forms() {
     [[ "$cm_status" -eq 2 ]] || fail "ls --nope exit $cm_status, want 2"
     [[ "$cm_err" == "usage: codeo ls [--verbose | --full]"$'\n'"Try 'codeo ls --help' for more information."* ]] || fail "ls --nope: $cm_err"
     [[ ! -s "$cm_dir/calls" ]] || fail "ls help made calls"
+}
+
+# t_ls_usage_survives_a_early_reader: short_usage keeps the SYNOPSIS line however the scheduler splits the writer and the
+# reader of the help page (a pipe let sed's early exit kill the writer with SIGPIPE under pipefail).
+t_ls_usage_survives_a_early_reader() {
+    cm_setup "$current"
+    local i c
+    for i in $(seq 1 40); do
+        for c in ls list; do
+            cm_run $c --nope
+            [[ "$cm_err" == "usage: codeo $c [--verbose | --full]"$'\n'* ]] || fail "round $i: $c --nope: $cm_err"
+        done
+    done
+}
+
+# t_list_host_status_disables_fsmonitor: a sandbox clone is writable by the sandbox agent, so the host git status on it
+# must not run a core.fsmonitor program from its config.
+t_list_host_status_disables_fsmonitor() {
+    cm_setup "$current"
+    list_stubs
+    rm -f "${cm_home:?}"/*.sh
+    : >"$cm_dir/docker_out"
+    printf 'NAME AGENT STATUS\ncodeo-8 claude running\n' >"$cm_dir/sbx_out"
+    mkdir -p "$cm_home/codeo-8"
+    printf ' M f\n' >"$cm_dir/gstatus_codeo-8"
+    cm_run list
+    local c
+    c=$(grep '^git .* status' "$cm_dir/calls" || true)
+    [[ -n "$c" ]] || fail "no host git status ran: $(cat "$cm_dir/calls")"
+    ! grep -qv -- '-c core.fsmonitor=false ' <<<"$c" || fail "a host git status lacks core.fsmonitor=false: $c"
+    [[ "$(list_cell "$(list_line '#8 ')" TREE BRANCH)" == dirty ]] || fail "TREE not read: $cm_out"
 }
 
 t_host_kinds_exact_name() {
@@ -2554,6 +2585,8 @@ cases=(
     t_list_extra_args_usage
     t_ls_is_list
     t_ls_help_forms
+    t_ls_usage_survives_a_early_reader
+    t_list_host_status_disables_fsmonitor
     t_host_kinds_exact_name
     t_bootstrap_installs_a_missing_man_page
     t_bootstrap_leaves_an_existing_page
