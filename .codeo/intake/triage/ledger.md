@@ -517,28 +517,28 @@
 | `branch:copilot/run-live-checks-and-post-merge-steps` | Pushed, PR #331 closed unmerged, last commit 2026-12-09 | dismissed — abandoned attempt at #294, which is in flight on its own branch | 2026-12-09 |
 | `issue:340` | Release v1.1.1 from main | ready | 2026-12-09 |
 | `implement:290:pin-downloads` | Pin and verify the image downloads | filed #344 | 2026-12-10 |
-| `implement:290:subagent-model-jq` | subagent-model.sh fails open without jq | filed #345 | 2026-12-10 |
-| `implement:290:legacy-named-hidden` | Legacy-named codeo-N hidden from list and rm | filed #345 | 2026-12-10 |
-| `qc:290:F1` | cmd_rm gate order, F8 lease wording; F2 not filed | filed #345 | 2026-12-10 |
-| `qc:308:F3` | Wording and test-hygiene findings F3-F8 | filed #347 | 2026-12-10 |
-| `qc:324:F3` | Canary and test hardening, doc wording | filed #346 | 2026-12-10 |
-| `unfiled:325:canary-leftovers` | F26-F30, Copilot's comments, re-record | filed #346 | 2026-12-10 |
-| `qc:294:F4` | README wording F4, F5, G3; G2 line on #339 is the engineer's | filed #347 | 2026-12-10 |
+| `implement:290:subagent-model-jq` | subagent-model.sh fails open without jq | filed #514 (consolidated from #345) | 2026-12-20 |
+| `implement:290:legacy-named-hidden` | Legacy-named codeo-N hidden from list and rm | filed #514 (consolidated from #345) | 2026-12-20 |
+| `qc:290:F1` | cmd_rm gate order, F8 lease wording; F2 not filed | filed #514 (consolidated from #345) | 2026-12-20 |
+| `qc:308:F3` | Wording and test-hygiene findings F3-F8 | dismissed — #347 closed not_planned (backlog consolidation) | 2026-12-20 |
+| `qc:324:F3` | Canary and test hardening, doc wording | filed #512 (consolidated from #346) | 2026-12-20 |
+| `unfiled:325:canary-leftovers` | F26-F30, Copilot's comments, re-record | filed #512 (consolidated from #346) | 2026-12-20 |
+| `qc:294:F4` | README wording F4, F5, G3; G2 line on #339 is the engineer's | dismissed — #347 closed not_planned (backlog consolidation) | 2026-12-20 |
 | `issue:339` | Filed 2026-12-09, no branch, board Status `Backlog` | backlog | 2026-12-10 |
 | `issue:342` | Run agy as a throwaway second OS user | ready | 2026-12-10 |
 | `issue:344` | Pin and verify image downloads; Dockerfile, installing.md, release-checklist.md | ready | 2026-12-11 |
-| `issue:345` | Filed 2026-12-10, board Status `Backlog` | backlog | 2026-12-10 |
-| `issue:346` | Filed 2026-12-10, board Status `Backlog` | backlog | 2026-12-10 |
-| `issue:347` | Filed 2026-12-10, board Status `Backlog` | backlog | 2026-12-10 |
+| `issue:345` | Filed 2026-12-10, board Status `Backlog` | dismissed — consolidated into #514 (closed not_planned, board Done) | 2026-12-20 |
+| `issue:346` | Filed 2026-12-10, board Status `Backlog` | dismissed — consolidated into #512 (closed not_planned, board Done) | 2026-12-20 |
+| `issue:347` | Filed 2026-12-10, board Status `Backlog` | dismissed — closed not_planned, board Done (backlog consolidation) | 2026-12-20 |
 | `qc:244:K1` | Network bucket always 0m00s; K2-K4, K6 wording and compare | filed #351 | 2026-12-11 |
-| `qc:322:N10` | Wiki check, prose and wording leftovers N10-N13, F7 | filed #352 | 2026-12-11 |
-| `qc:326:F22` | Agy-roles wording and lock.sh leftovers F21, F22 | filed #352 | 2026-12-11 |
+| `qc:322:N10` | Wiki check, prose and wording leftovers N10-N13, F7 | filed #512 (consolidated from #352) | 2026-12-20 |
+| `qc:326:F22` | Agy-roles wording and lock.sh leftovers F21, F22 | filed #512 (consolidated from #352) | 2026-12-20 |
 | `issue:351` | Clock leftovers: network bucket, docs, compare | ready | 2026-12-11 |
 | `qc:338:home-guard-flake` | home-guard.test.sh SIGPIPE race, about 2 full runs in 5 | filed #363 | 2026-12-12 |
 | `qc:336:F1` | Token redaction in codeo-track.sh misses `token <x>`, bare 40-hex and `user:pass@` | filed #371 | 2026-12-12 |
 | `qc:336:test-wording` | Small test-fixture and wording leftovers from #336 and #338 | dismissed — minor test-fixture/wording leftovers (engineer: "Go with your picks") | 2026-12-14 |
 | `qc:340:docs-accuracy` | Docs-accuracy leftovers from #340 (F2-F5, F7-F10, F12-F14) | dismissed — swept by #407 docs consolidation (engineer: "Go with your picks") | 2026-12-14 |
-| `issue:352` | Leftovers from the wiki and agy-roles work | ready | 2026-12-12 |
+| `issue:352` | Leftovers from the wiki and agy-roles work | dismissed — consolidated into #512 (closed not_planned, board Done) | 2026-12-20 |
 | `issue:355` | review.sh status reports sign-in=unknown on macOS | ready | 2026-12-12 |
 | `issue:357` | Strip host credentials from agy's environment | ready | 2026-12-12 |
 | `issue:358` | Persist agy sign-in on a Docker volume | backlog | 2026-12-12 |
@@ -547,41 +547,41 @@
 | `issue:362` | Spike: how Antigravity handles plugins, hooks and transcripts | backlog | 2026-12-12 |
 | `issue:363` | home-guard flake | backlog | 2026-12-12 |
 | `issue:371` | Redact token, 40-hex and user:pass@ in codeo-track.sh cause text | backlog | 2026-12-12 |
-| `qc:355:doctor-unbounded` | /codeo:doctor can hang with neither timeout nor gtimeout | filed #386 | 2026-12-12 |
+| `qc:355:doctor-unbounded` | /codeo:doctor can hang with neither timeout nor gtimeout | filed #512 (consolidated from #386) | 2026-12-20 |
 | `qc:371:redaction-edges` | Redaction gaps left by #371 (JSON Authorization, quoted token, `/` in URL password, over-redaction) | filed #387 | 2026-12-12 |
-| `qc:357:wording-leftovers` | wiki.md env list, serve-live Remote Login hint, second start after failed ping (#357, #335, #334) | filed #388 | 2026-12-12 |
+| `qc:357:wording-leftovers` | wiki.md env list, serve-live Remote Login hint, second start after failed ping (#357, #335, #334) | dismissed — #388 closed not_planned (backlog consolidation) | 2026-12-20 |
 | `issue:373` | review.sh: surface the cause of exit 14 and keep a redacted diagnostic log | ready | 2026-12-12 |
 | `issue:367` | gtimeout fallback across the remaining timeout-guarded scripts | ready | 2026-12-12 |
 | `issue:366` | shellcheck in CI and macOS portability coverage | ready | 2026-12-12 |
 | `issue:381` | Preserve Docker Desktop CLI plugins in macOS docker-config | ready | 2026-12-12 |
 | `issue:382` | Enforce single-controller and worker-only roles in the host pool | ready | 2026-12-12 |
 | `issue:383` | Make codeo list pool-aware on the controller | backlog — let #382 land first | 2026-12-12 |
-| `issue:386` | Bound the agy sign-in probe in review.sh status | ready | 2026-12-12 |
+| `issue:386` | Bound the agy sign-in probe in review.sh status | dismissed — consolidated into #512 (closed not_planned, board Done) | 2026-12-20 |
 | `issue:387` | Close the remaining gaps in gh_cause redaction | ready | 2026-12-12 |
-| `issue:388` | Three small wording and test leftovers from #357, #335 and #334 | ready | 2026-12-12 |
+| `issue:388` | Three small wording and test leftovers from #357, #335 and #334 | dismissed — closed not_planned, board Done (backlog consolidation) | 2026-12-20 |
 | `branch:release/v1.1.0` | Merged via #296, still on origin | dismissed — engineer deletes merged release branches by hand | 2026-12-12 |
-| `qc:368:leftovers` | #368 leftovers: HUP trap and temp-dir window in wiki.sh, weak interrupt and CDPATH tests, deferred minors | filed #390 | 2026-12-12 |
-| `issue:390` | Signal-handling and test-strength leftovers from #368 | backlog | 2026-12-12 |
+| `qc:368:leftovers` | #368 leftovers: HUP trap and temp-dir window in wiki.sh, weak interrupt and CDPATH tests, deferred minors | dismissed — #390 closed not_planned (backlog consolidation) | 2026-12-20 |
+| `issue:390` | Signal-handling and test-strength leftovers from #368 | dismissed — closed not_planned, board Done (backlog consolidation) | 2026-12-20 |
 | `issue:385` | Configure Antigravity permission defaults and sandbox posture in devcontainers | backlog | 2026-12-12 |
 | `qc:344:pins-gaps` | #344 pin-check gaps, minors and deferred tests | filed #391 | 2026-12-13 |
 | `implement:344:example-toolchain-downloads` | The example's own toolchain downloads are unpinned | filed #392 | 2026-12-13 |
-| `qc:351:F1-F6` | Clock classifier and compare edge cases | filed #393 | 2026-12-13 |
+| `qc:351:F1-F6` | Clock classifier and compare edge cases | dismissed — #393 closed not_planned (backlog consolidation) | 2026-12-20 |
 | `qc:363:F1-F2` | home-guard test-style nit and equivalent mutant | dismissed — pure test-style nit with no race risk; the mutant is recorded in implement.md | 2026-12-13 |
 | `issue:391` | Pin-check and image-verification gaps from #344 | backlog | 2026-12-13 |
 | `issue:392` | Example Dockerfile toolchain downloads | backlog | 2026-12-13 |
-| `issue:393` | Clock classifier and compare edge cases from #351 | backlog | 2026-12-13 |
-| `qc:365:release-checklist-sums` | `docs/release-checklist.md:202-204` describes a `prepare` command that no longer exists | filed #397 | 2026-12-13 |
-| `implement:365:wc-pins-leftovers` | `tools/pins.sh` has no `shasum` fallback; unpadded `wc` in five more files | filed #398 | 2026-12-13 |
+| `issue:393` | Clock classifier and compare edge cases from #351 | dismissed — closed not_planned, board Done (backlog consolidation) | 2026-12-20 |
+| `qc:365:release-checklist-sums` | `docs/release-checklist.md:202-204` describes a `prepare` command that no longer exists | filed #407 (consolidated from #397) | 2026-12-20 |
+| `implement:365:wc-pins-leftovers` | `tools/pins.sh` has no `shasum` fallback; unpadded `wc` in five more files | filed #513 (consolidated from #398) | 2026-12-20 |
 | `qc:365:F5-minors` | #365's deferred minors | dismissed — nothing breaks today; pre-1970 refusal unreachable, rest cosmetic (engineer: "go with your picks") | 2026-12-13 |
-| `issue:397` | Correct the stale prepare sentence in docs/release-checklist.md | backlog | 2026-12-13 |
-| `issue:398` | Fix the macOS leftovers #365 left | backlog | 2026-12-13 |
+| `issue:397` | Correct the stale prepare sentence in docs/release-checklist.md | dismissed — consolidated into #407 (closed not_planned, board Done) | 2026-12-20 |
+| `issue:398` | Fix the macOS leftovers #365 left | dismissed — consolidated into #513 (closed not_planned, board Done) | 2026-12-20 |
 | `qc:364:F4` | #364: no doctor check that the live Actions policy matches the file | filed #410 | 2026-12-13 |
 | `qc:364:F2` | #364: no concurrency group on qc-verdict.yml | filed #410 | 2026-12-13 |
-| `qc:372:F1-F8` | #372: eight review.sh and doc leftovers | filed #411 | 2026-12-13 |
+| `qc:372:F1-F8` | #372: eight review.sh and doc leftovers | filed #512 (consolidated from #411) | 2026-12-20 |
 | `qc:377:round3-leftovers` | #377: triage-scan, prune and plansDir leftovers | filed #412 | 2026-12-13 |
 | `qc:382:round5-leftovers` | #382: pool role and codeo serve leftovers | filed #413 | 2026-12-13 |
 | `issue:410` | Guard the qc-verdict Actions policy and add a concurrency group | backlog | 2026-12-13 |
-| `issue:411` | Close the eight review.sh and doc leftovers from #372 | backlog | 2026-12-13 |
+| `issue:411` | Close the eight review.sh and doc leftovers from #372 | dismissed — consolidated into #512 (closed not_planned, board Done) | 2026-12-20 |
 | `issue:412` | Close the triage-scan, prune and plansDir leftovers from #377 | backlog | 2026-12-13 |
 | `issue:413` | Close the pool role and codeo serve leftovers from #382 | backlog | 2026-12-13 |
 | `qc:387:F6` | #387: recurring tests/wiki-fingerprint.test.sh 8s fast timing flake under parallel load | filed #420 | 2026-12-14 |
@@ -595,17 +595,17 @@
 | `issue:403` | Auto-fast-forward the home checkout on entry and home skills | backlog | 2026-12-14 |
 | `issue:404` | Move internal codeo host state from ~/codeo to ~/.local/share/codeo with seamless fallback | backlog | 2026-12-14 |
 | `issue:406` | Make codeo update a single-command updater with host plugin sync and drift summary | backlog | 2026-12-14 |
-| `issue:407` | Consolidate user documentation and refresh the GitHub Wiki after #402-#406 | backlog | 2026-12-14 |
+| `issue:407` | Consolidate user documentation and refresh the GitHub Wiki after #402-#406 (folded #397, #400, #461) | backlog | 2026-12-20 |
 | `issue:415` | Fix codeo shell completion bugs and close man page (codeo.1) gaps | backlog | 2026-12-14 |
 | `issue:416` | Improve /codeo:meta with pool role, live container context, lower token cost, and polish fixes | backlog | 2026-12-14 |
-| `issue:400` | Add a wiki page dedicated to the codeo command | backlog | 2026-12-14 |
+| `issue:400` | Add a wiki page dedicated to the codeo command | dismissed — consolidated into #407 (closed not_planned, board Done) | 2026-12-20 |
 | `scan:387` | every item decided | scanned | 2026-12-14 |
 | `scan:408` | every item decided | scanned | 2026-12-14 |
 | `scan:409` | every item decided | scanned | 2026-12-14 |
 | `qc:366:N1` | The new `macos` CI job is red on `main` (serve-portable, cmd-mode, 30-minute cancel) | filed #427 | 2026-12-14 |
 | `qc:381:F2` | `t_install_macos_writes_a_credential_free_docker_config` is not isolated from the host's Docker plugin directories | filed #428 | 2026-12-14 |
 | `qc:381:F1+F3` | Changelog, man page and README wording about `serve install` and `check` | dismissed — the refusal names the right path; #413, #415 and #407 sweep codeo serve, codeo.1 and the docs | 2026-12-14 |
-| `qc:366:N2-N5` | shellcheck test that cannot fail, two scripts outside the bash -n loop, tools/shellcheck.sh mode and header, stale comment | filed #429 | 2026-12-14 |
+| `qc:366:N2-N5` | shellcheck test that cannot fail, two scripts outside the bash -n loop, tools/shellcheck.sh mode and header, stale comment | filed #513 (consolidated from #429) | 2026-12-20 |
 | `qc:381:heuristics` | `check_gh_token` heuristic and the `docker info` error line | dismissed — accepted by the plan | 2026-12-14 |
 | `qc:367:F4+F8` | No neither-binary case for doctor's wiki check; 60-second bound caveat | dismissed — low value | 2026-12-14 |
 | `unclosed:381` | #381 merged (PR #425), branch and claim ref still on origin | fix named — `/codeo:close` in #381's checkout | 2026-12-14 |
@@ -614,7 +614,7 @@
 | `qc:381:F8` | The wiki-fingerprint 8-second timing flake | already #420 | 2026-12-14 |
 | `issue:427` | Fix the red macos CI job on main | backlog | 2026-12-14 |
 | `issue:428` | Isolate HOME and CODEO_HOST_ROOT in the macOS docker-config install test | backlog | 2026-12-14 |
-| `issue:429` | Close the shellcheck test-strength and macOS portability leftovers from #366 | backlog | 2026-12-14 |
+| `issue:429` | Close the shellcheck test-strength and macOS portability leftovers from #366 | dismissed — consolidated into #513 (closed not_planned, board Done) | 2026-12-20 |
 | `scan:366` | every item decided | scanned | 2026-12-14 |
 | `scan:367` | every item decided | scanned | 2026-12-14 |
 | `scan:381` | every item decided | scanned | 2026-12-14 |
@@ -622,32 +622,32 @@
 | `qc:379:macos-cancel` | The macos job is cancelled at its 30-minute limit | already #427 | 2026-12-14 |
 | `qc:379:F7` | The wiki-fingerprint 8-second timing flake | already #420 | 2026-12-14 |
 | `implement:379:task8-hand-check` | Plan Task 8, the real VS Code attach, was never run | filed #431 | 2026-12-14 |
-| `qc:379:F14-F24` | codeo open's misleading run-time notes (rebuild hint, docker inspect, CODEO_CODE, remoteUser) | filed #432 | 2026-12-14 |
+| `qc:379:F14-F24` | codeo open's misleading run-time notes (rebuild hint, docker inspect, CODEO_CODE, remoteUser) | filed #514 (consolidated from #432) | 2026-12-20 |
 | `qc:379:F22-F28` | Documentation and help slips around codeo open | dismissed — #407 and #415 sweep these pages | 2026-12-14 |
 | `issue:430` | Tell the engineer when codeo-container.sh is out of date | backlog | 2026-12-14 |
 | `issue:431` | Run and record the real VS Code attach check | backlog | 2026-12-14 |
-| `issue:432` | Fix the misleading run-time notes of codeo open | backlog | 2026-12-14 |
+| `issue:432` | Fix the misleading run-time notes of codeo open | dismissed — consolidated into #514 (closed not_planned, board Done) | 2026-12-20 |
 | `scan:379` | every item decided | scanned | 2026-12-14 |
 | `qc:373:F1` | The exit-14 diagnostic log leaves generic credential forms unredacted | filed #433 | 2026-12-14 |
-| `qc:373:F4+F8` | BSD sed may reject review.sh's HOME escape; review.test.sh is not in the macOS job | filed #434 | 2026-12-14 |
+| `qc:373:F4+F8` | BSD sed may reject review.sh's HOME escape; review.test.sh is not in the macOS job | filed #512 (consolidated from #434) | 2026-12-20 |
 | `qc:373:F2-F7` | Narrow review.sh log leftovers (signal window, Authorization over-redaction, stream size, footprint) | dismissed — narrow edge cases, fail-safe over-redaction, no leaks | 2026-12-14 |
 | `issue:433` | Redact generic credential forms in the review.sh exit-14 log | backlog | 2026-12-14 |
-| `issue:434` | Make review.sh's HOME escape BSD-sed safe and run review.test.sh in the macOS job | backlog | 2026-12-14 |
+| `issue:434` | Make review.sh's HOME escape BSD-sed safe and run review.test.sh in the macOS job | dismissed — consolidated into #512 (closed not_planned, board Done) | 2026-12-20 |
 | `scan:373` | every item decided | scanned | 2026-12-14 |
 | `qc:ci:image-verify-tac-sigpipe` | `main` red: image-verify.test.sh `tac | awk` SIGPIPE race | filed #439 | 2026-12-15 |
 | `review:438:4928622339` | Copilot: GNU `sed -i` in tests/codeo-command-go-done-serve.test.sh:775 | filed #440 (as a line in it) | 2026-12-15 |
 | `qc:405:leftovers` | #405 non-blocking findings F4-F22 and `codeo rm {N}` | filed #440 | 2026-12-15 |
 | `qc:391:F29-F33` | tools/pins.sh check lint gaps (F27-F33, F8, minors) | filed #441 | 2026-12-15 |
 | `qc:417:H1-G7` | /codeo:doctor leftovers: H1, G1-G7, wording | filed #442 | 2026-12-15 |
-| `qc:417:bash32-ahead-of-deps` | doctor.sh bash 4 constructs ahead of the deps row | filed #443 | 2026-12-15 |
-| `qc:427:F7-F11` | #427 test-strength and doc leftovers | filed #444 | 2026-12-15 |
+| `qc:417:bash32-ahead-of-deps` | doctor.sh bash 4 constructs ahead of the deps row | dismissed — #443 closed not_planned (backlog consolidation) | 2026-12-20 |
+| `qc:427:F7-F11` | #427 test-strength and doc leftovers | filed #513 (consolidated from #444) | 2026-12-20 |
 | `qc:391:F23` | The wiki-fingerprint 8-second timing flake (also seen in #405, #417, #427) | already #420 | 2026-12-15 |
 | `issue:439` | image-verify SIGPIPE race on main | ready | 2026-12-15 |
 | `issue:440` | #405 leftovers | backlog | 2026-12-15 |
 | `issue:441` | pins.sh lint gaps | backlog | 2026-12-15 |
 | `issue:442` | doctor leftovers from #417 | backlog | 2026-12-15 |
-| `issue:443` | doctor bash 3.2 | backlog | 2026-12-15 |
-| `issue:444` | #427 leftovers | backlog | 2026-12-15 |
+| `issue:443` | doctor bash 3.2 | dismissed — closed not_planned, board Done (backlog consolidation) | 2026-12-20 |
+| `issue:444` | #427 leftovers | dismissed — consolidated into #513 (closed not_planned, board Done) | 2026-12-20 |
 | `scan:391` | every item decided | scanned | 2026-12-15 |
 | `scan:405` | every item decided | scanned | 2026-12-15 |
 | `scan:417` | every item decided | scanned | 2026-12-15 |
@@ -657,24 +657,24 @@
 | `qc:402:install-leftovers` | #402 installer findings F4-F6, G3-G5, H2-H5, J1-J4 and the launcher-replacement guard (J3 and F4's URL half dropped: fixed in 9c30fbf) | filed #452 | 2026-12-16 |
 | `review:449:4947232651` | Copilot: install.sh replaces an adopted project's rendered launcher | filed #452 | 2026-12-16 |
 | `review:449:4948005852` | Copilot: install.sh replaces an adopted project's rendered launcher (second thread) | filed #452 | 2026-12-16 |
-| `qc:416:leftovers` | #416 /codeo:meta findings F3, F5-F10, F12-F14, F18 | filed #453 | 2026-12-16 |
-| `review:448:4938651734` | Copilot: meta.sh accepts impossible calendar dates | filed #453 | 2026-12-16 |
-| `review:448:4938651806` | Copilot: meta.test.sh run helper returns sed's status | filed #453 | 2026-12-16 |
-| `qc:420:F1-F3` | #420 hashed-ignored can pass vacuously; tree_hash comment | filed #454 | 2026-12-16 |
-| `qc:439:hits-awk-gaps` | #439 hits.awk scanner gaps F1-F6 and Limits wording | filed #454 | 2026-12-16 |
-| `review:446:4936957902` | Copilot: hits.awk scanner gap on PR #446 | filed #454 | 2026-12-16 |
-| `review:446:4937287317` | Copilot: hits.awk scanner gap on PR #446 | filed #454 | 2026-12-16 |
-| `review:446:4937610419` | Copilot: hits.awk scanner gap on PR #446 | filed #454 | 2026-12-16 |
-| `review:446:4937610474` | Copilot: hits.awk scanner gap on PR #446 | filed #454 | 2026-12-16 |
-| `review:446:4937610530` | Copilot: hits.awk scanner gap on PR #446 | filed #454 | 2026-12-16 |
-| `review:446:4937833506` | Copilot: hits.awk scanner gap on PR #446 | filed #454 | 2026-12-16 |
-| `review:446:4937833593` | Copilot: hits.awk scanner gap on PR #446 | filed #454 | 2026-12-16 |
+| `qc:416:leftovers` | #416 /codeo:meta findings F3, F5-F10, F12-F14, F18 | dismissed — #453 closed not_planned (backlog consolidation) | 2026-12-20 |
+| `review:448:4938651734` | Copilot: meta.sh accepts impossible calendar dates | dismissed — #453 closed not_planned (backlog consolidation) | 2026-12-20 |
+| `review:448:4938651806` | Copilot: meta.test.sh run helper returns sed's status | dismissed — #453 closed not_planned (backlog consolidation) | 2026-12-20 |
+| `qc:420:F1-F3` | #420 hashed-ignored can pass vacuously; tree_hash comment | dismissed — #454 closed not_planned (backlog consolidation) | 2026-12-20 |
+| `qc:439:hits-awk-gaps` | #439 hits.awk scanner gaps F1-F6 and Limits wording | dismissed — #454 closed not_planned (backlog consolidation) | 2026-12-20 |
+| `review:446:4936957902` | Copilot: hits.awk scanner gap on PR #446 | dismissed — #454 closed not_planned (backlog consolidation) | 2026-12-20 |
+| `review:446:4937287317` | Copilot: hits.awk scanner gap on PR #446 | dismissed — #454 closed not_planned (backlog consolidation) | 2026-12-20 |
+| `review:446:4937610419` | Copilot: hits.awk scanner gap on PR #446 | dismissed — #454 closed not_planned (backlog consolidation) | 2026-12-20 |
+| `review:446:4937610474` | Copilot: hits.awk scanner gap on PR #446 | dismissed — #454 closed not_planned (backlog consolidation) | 2026-12-20 |
+| `review:446:4937610530` | Copilot: hits.awk scanner gap on PR #446 | dismissed — #454 closed not_planned (backlog consolidation) | 2026-12-20 |
+| `review:446:4937833506` | Copilot: hits.awk scanner gap on PR #446 | dismissed — #454 closed not_planned (backlog consolidation) | 2026-12-20 |
+| `review:446:4937833593` | Copilot: hits.awk scanner gap on PR #446 | dismissed — #454 closed not_planned (backlog consolidation) | 2026-12-20 |
 | `unclosed:359` | #359 merged (PR #447), `feat/359-record-agy-tokens-duration-review` still on origin | fix named — `/codeo:close` in #359's checkout; the branch delete is by hand | 2026-12-16 |
 | `issue:450` | Release v1.2.0 once #402 is closed; board Status `none` | ready | 2026-12-16 |
 | `issue:451` | filed 2026-12-16 by this run | backlog | 2026-12-16 |
 | `issue:452` | filed 2026-12-16 by this run | backlog | 2026-12-16 |
-| `issue:453` | filed 2026-12-16 by this run | backlog | 2026-12-16 |
-| `issue:454` | filed 2026-12-16 by this run | backlog | 2026-12-16 |
+| `issue:453` | filed 2026-12-16 by this run | dismissed — closed not_planned, board Done (backlog consolidation) | 2026-12-20 |
+| `issue:454` | filed 2026-12-16 by this run | dismissed — closed not_planned, board Done (backlog consolidation) | 2026-12-20 |
 | `scan:359` | every item decided | scanned | 2026-12-16 |
 | `scan:402` | every item decided | scanned | 2026-12-16 |
 | `scan:416` | every item decided | scanned | 2026-12-16 |
@@ -939,14 +939,14 @@
 | `qc:334:F2` | `tests/host-launch.test.sh:632-673`: five new `source \"$f\"` lines raise shellcheck SC109 | deferred | 2026-12-18 |
 | `qc:334:F3` | `case_` not `local` and `c` reused as an exit code in the Task 1 cases; `second_wording` a | deferred | 2026-12-18 |
 | `qc:335:deferred-minors` | an untested whitespace/control-character login, a host key that is not a regular file | deferred | 2026-12-18 |
-| `qc:403:F1` | a `merge --ff-only` that fails on a strict fast-forward ... prints the `diverged from orig | filed #477 | 2026-12-18 |
-| `qc:403:F2` | with neither `timeout` nor `gtimeout` (stock macOS host clone) every run prints the \"brew | filed #477 | 2026-12-18 |
-| `qc:403:F3` | the help text says `CODEO_HOME_SYNC_TIMEOUT` \"bounds its network steps\"; it bounds only  | filed #477 | 2026-12-18 |
-| `qc:403:F4` | the `plugins.sh` refresh is unbounded and silent before `shell home`/`open home` opens, so | filed #477 | 2026-12-18 |
-| `qc:403:F5` | on a freshly cloned private-repo home container the sync fetches before `gh auth setup-git | filed #477 | 2026-12-18 |
-| `qc:403:F6` | no `wiki.md` seed overlay, so a `--containers` project's `/codeo:wiki` does not run the sy | filed #477 | 2026-12-18 |
+| `qc:403:F1` | a `merge --ff-only` that fails on a strict fast-forward ... prints the `diverged from orig | filed #514 (consolidated from #477) | 2026-12-20 |
+| `qc:403:F2` | with neither `timeout` nor `gtimeout` (stock macOS host clone) every run prints the \"brew | filed #514 (consolidated from #477) | 2026-12-20 |
+| `qc:403:F3` | the help text says `CODEO_HOME_SYNC_TIMEOUT` \"bounds its network steps\"; it bounds only | filed #514 (consolidated from #477) | 2026-12-20 |
+| `qc:403:F4` | the `plugins.sh` refresh is unbounded and silent before `shell home`/`open home` opens, so | filed #514 (consolidated from #477) | 2026-12-20 |
+| `qc:403:F5` | on a freshly cloned private-repo home container the sync fetches before `gh auth setup-git | filed #514 (consolidated from #477) | 2026-12-20 |
+| `qc:403:F6` | no `wiki.md` seed overlay, so a `--containers` project's `/codeo:wiki` does not run the sy | filed #514 (consolidated from #477) | 2026-12-20 |
 | `qc:403:F7` | `docs/troubleshooting.md` says the sync \"never changes a checkout it does not fast-forwar | deferred | 2026-12-18 |
-| `qc:403:F8` | `case_bounded_under_load` uses a stub that exits 124 at once; no test lets a real fetch ha | filed #477 | 2026-12-18 |
+| `qc:403:F8` | `case_bounded_under_load` uses a stub that exits 124 at once; no test lets a real fetch ha | filed #514 (consolidated from #477) | 2026-12-20 |
 | `qc:403:F9` | `.devcontainer/README.md` says the sync prints \"one line starting `home:`\", but a pin mo | deferred | 2026-12-18 |
 | `qc:403:F10` | `review.test.sh` `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed` fail | dismissed — container-only rm-guard harness artefact, passes on native Linux | 2026-12-18 |
 | `qc:451:F1` | `docs/handoff.md:544-545` and the `scripts/usage.sh` header say the zone is `Z` or `±HH:MM | dismissed — F4 is the same container-only rm-guard artefact; F3 speculative for an unparsed field; F1, F2 wording | 2026-12-18 |
@@ -963,18 +963,18 @@
 | `implement:455:minors` | the `plansDir` exclusion is a git glob pathspec ... stderr of `git diff` is dropped ... `h | deferred | 2026-12-18 |
 | `qc:456:R2-3` | `proof_fetch` ... and `ensure_clone` ... place the host's `GH_TOKEN` in the environment of | filed #475 | 2026-12-18 |
 | `qc:456:R2-7` | git older than 2.31 ignores `GIT_CONFIG_COUNT`, so the scoped helper silently does nothing | filed #475 | 2026-12-18 |
-| `qc:456:R3-4` | With a token held, a curl failure or API 5xx has no public fallback (only 401/403 retry).  | filed #475 | 2026-12-18 |
+| `qc:456:R3-4` | With a token held, a curl failure or API 5xx has no public fallback (only 401/403 retry). | filed #475 | 2026-12-18 |
 | `qc:456:R3-6` | On a fresh container with no `gh` login, the in-container plugin install has no credential | filed #475 | 2026-12-18 |
-| `qc:456:R3-7` | `install.sh claude_at` puts `GH_TOKEN` in the whole `claude` process environment, broader  | filed #475 | 2026-12-18 |
+| `qc:456:R3-7` | `install.sh claude_at` puts `GH_TOKEN` in the whole `claude` process environment, broader | filed #475 | 2026-12-18 |
 | `qc:456:R4-6` | `proof_fetch` in `codeo rm` replaces the container's own git credentials with the host tok | filed #475 | 2026-12-18 |
 | `qc:456:R5-1` | `docs/setting-up.md` says that for a private codeo repository you fetch `codeo-init.sh` wi | filed #475 | 2026-12-18 |
-| `qc:456:R5-2` | The `codeo serve`, `open` and `done` help pages name neither `GH_TOKEN, GITHUB_TOKEN` nor  | filed #475 | 2026-12-18 |
+| `qc:456:R5-2` | The `codeo serve`, `open` and `done` help pages name neither `GH_TOKEN, GITHUB_TOKEN` nor | filed #475 | 2026-12-18 |
 | `qc:456:R5-3` | `upd_git ls-remote ... >/dev/null 2>&1` runs `gh_token_load` in the main shell with stderr | filed #475 | 2026-12-18 |
 | `qc:456:R5-4` | inside the container `devcontainer-start.sh` still runs `gh auth setup-git` before `plugin | filed #475 | 2026-12-18 |
 | `qc:456:R5-5` | `docs/updating.md` says a rejected token \"still fails, with a hint at the token, for a fi | deferred | 2026-12-18 |
 | `qc:456:F9` | `overlap.sh --outside 456` prints `docs/container-templates.md`, `tests/cmd-mode.test.sh`  | deferred | 2026-12-18 |
 | `implement:456:branch-mode-5xx` | branch mode cannot tell a public 404 from a public 5xx or timeout after a rejection, so th | filed #475 | 2026-12-18 |
-| `qc:457:N4` | a PR's own `mac-check` exiting 3, 124 or 255 reads as infrastructure (exit 4, label kept,  | filed #476 | 2026-12-18 |
+| `qc:457:N4` | a PR's own `mac-check` exiting 3, 124 or 255 reads as infrastructure (exit 4, label kept, | filed #476 | 2026-12-18 |
 | `qc:457:N8` | the 60000-byte cut in `gate_compose_comment` can split a multibyte character. | deferred | 2026-12-18 |
 | `qc:457:N9` | the man page and host help say \"the latest main of origin\" where the gate uses the confi | filed #476 | 2026-12-18 |
 | `qc:457:N10` | the host command exits 1 both for \"plugin not found\" and for \"a gate failed\", so a tim | filed #476 | 2026-12-18 |
@@ -984,7 +984,7 @@
 | `qc:457:gitattributes-stage-pr` | a pull request's `.gitattributes` can still shape `review.sh`'s `stage_pr` input (#455's c | filed #476 | 2026-12-18 |
 | `qc:457:N19` | The gate assumes codeo's own repository layout: `scripts/qc-verdict.sh`, `scripts/containe | deferred | 2026-12-18 |
 | `qc:457:N20` | `docs/configuration.md:106` ... and `docs/troubleshooting.md:420` ... still say a pull req | filed #476 | 2026-12-18 |
-| `qc:457:N21` | `scripts/gate.sh --help` still prints a planning note, \"validate one PR (the later tasks  | filed #476 | 2026-12-18 |
+| `qc:457:N21` | `scripts/gate.sh --help` still prints a planning note, \"validate one PR (the later tasks | filed #476 | 2026-12-18 |
 | `qc:457:N22` | a gh or network failure on the permission read is a refusal ... so the oldest queued PR is | filed #476 | 2026-12-18 |
 | `qc:457:N23` | A remote run ended by a signal from the Mac's side (a shutdown, an sshd restart) exits 143 | deferred | 2026-12-18 |
 | `qc:457:N24` | `gate-mac.sh:60-63` installs its HUP/INT/TERM trap only after `mac-check.sh` starts, and a | filed #476 | 2026-12-18 |
@@ -1077,57 +1077,57 @@
 | `scan:336` | every item decided | scanned | 2026-12-18 |
 | `scan:338` | every item decided | scanned | 2026-12-18 |
 | `scan:451` | every item decided | scanned | 2026-12-18 |
-| `qc:421:F1` | doctor-cases `defined_names` matches only `name() …` | filed #478 | 2026-12-18 |
-| `qc:421:F2` | CONTRIBUTING.md guard sentence overstates "two parts list" | filed #478 | 2026-12-18 |
-| `qc:421:F3` | plugin-allow.tsv:3 comment names the wrong test file | filed #478 | 2026-12-18 |
-| `qc:421:F4` | rulesets.test.sh:192-193 comment names the wrong stub location | filed #478 | 2026-12-18 |
+| `qc:421:F1` | doctor-cases `defined_names` matches only `name() …` | dismissed — #478 closed not_planned (backlog consolidation) | 2026-12-20 |
+| `qc:421:F2` | CONTRIBUTING.md guard sentence overstates "two parts list" | dismissed — #478 closed not_planned (backlog consolidation) | 2026-12-20 |
+| `qc:421:F3` | plugin-allow.tsv:3 comment names the wrong test file | dismissed — #478 closed not_planned (backlog consolidation) | 2026-12-20 |
+| `qc:421:F4` | rulesets.test.sh:192-193 comment names the wrong stub location | dismissed — #478 closed not_planned (backlog consolidation) | 2026-12-20 |
 | `qc:421:F5` | changelog fragment "finishes sooner" unmeasured | dismissed — minor changelog wording | 2026-12-18 |
 | `qc:421:F6` | doctor-3 margin 8s under the 90s target | dismissed — not a defect today; revisit only if CI exceeds 90s | 2026-12-18 |
-| `issue:461` | Docs that say less than the code does, Backlog | backlog | 2026-12-18 |
-| `issue:462` | changelog.sh mixed Safe-to-bump notes, Backlog | backlog | 2026-12-18 |
+| `issue:461` | Docs that say less than the code does, Backlog | dismissed — consolidated into #407 (closed not_planned, board Done) | 2026-12-20 |
+| `issue:462` | changelog.sh mixed Safe-to-bump notes, Backlog | dismissed — closed not_planned, board Done (backlog consolidation) | 2026-12-20 |
 | `issue:475` | #456 token-handling leftovers, Backlog | ready | 2026-12-18 |
 | `issue:476` | #457 queue leftovers; #473 closed, overlap gone | ready | 2026-12-18 |
-| `issue:477` | #403 home-checkout sync leftovers, Backlog | backlog | 2026-12-18 |
+| `issue:477` | #403 home-checkout sync leftovers, Backlog | dismissed — consolidated into #514 (closed not_planned, board Done) | 2026-12-20 |
 | `scan:421` | every item decided | scanned | 2026-12-18 |
-| `qc:473:F1` | `tests/fixtures/doctor-lib.sh` unsets only `CODEO_GATE_MAC_HOST`; `changelog.d/473.md:7` says the fixtures stop reading host `CODEO_*` | filed #482 | 2026-12-18 |
-| `qc:473:F5` | `docs/gate.md:58` does not say a pin that is not a version is not checked | filed #482 | 2026-12-18 |
-| `implement:473:deferred-minors` | the test gaps `implement.md` lists (TZ case, `CODEO_TEST_TIMES`/`GH_TOKEN_EXTRA` asserts, stub `tools/` leak, pin cases) | filed #482 | 2026-12-18 |
+| `qc:473:F1` | `tests/fixtures/doctor-lib.sh` unsets only `CODEO_GATE_MAC_HOST`; `changelog.d/473.md:7` says the fixtures stop reading host `CODEO_*` | dismissed — #482 closed not_planned (backlog consolidation) | 2026-12-20 |
+| `qc:473:F5` | `docs/gate.md:58` does not say a pin that is not a version is not checked | dismissed — #482 closed not_planned (backlog consolidation) | 2026-12-20 |
+| `implement:473:deferred-minors` | the test gaps `implement.md` lists (TZ case, `CODEO_TEST_TIMES`/`GH_TOKEN_EXTRA` asserts, stub `tools/` leak, pin cases) | dismissed — #482 closed not_planned (backlog consolidation) | 2026-12-20 |
 | `qc:473:F2` | `doctor.sh:918-920` pin-mismatch `elif` hides the timeout and ssh results | dismissed — cosmetic; matches the existing fail-fast `elif` chain | 2026-12-18 |
 | `qc:473:F3` | `doctor.sh:100-109` runs the checkout's `tools/shellcheck.sh --pin`, up to 10 s | dismissed — already bounded to 10 s and gives the right result | 2026-12-18 |
 | `qc:473:F4` | plan footprint left out three test files the work needed | dismissed — plan-level note on an already-merged branch | 2026-12-18 |
 | `qc:473:F6` | `review.test.sh` header-file case fails (127, want 15) on `origin/main` | dismissed — container-only rm-guard harness artefact, same as `qc:403:F10` and `qc:451:F4`; passes on native Linux and in CI | 2026-12-18 |
-| `issue:478` | #421 case-guard and stale-comment leftovers, Backlog | backlog | 2026-12-18 |
+| `issue:478` | #421 case-guard and stale-comment leftovers, Backlog | dismissed — closed not_planned, board Done (backlog consolidation) | 2026-12-20 |
 | `scan:473` | every item decided | scanned | 2026-12-18 |
 | `issue:483` | Release v1.4.0 and enable local codeo gate with Mac Studio testing, Backlog, priority: high | ready | 2026-12-18 |
 | `qc:483:F7` | CONTRIBUTING.md does not say macOS host checkouts fail doctor's `gate` row | filed #487 | 2026-12-18 |
 | `qc:483:F8` | docs/gate.md "four things have not been run" goes stale after Part 2 | filed #487 | 2026-12-18 |
 | `implement:483:doc-promises` | five documentation promises (installer lines, overlay pointer, usage.sh line, clock.sh comment, release-checklist step 5) | filed #487 | 2026-12-18 |
 | `implement:483:minor-parked` | clock.md `±HHMM` and CONTRIBUTING `macMode off` ssh probe | filed #487 | 2026-12-18 |
-| `issue:482` | #473 test-fixture, docs and test-hygiene leftovers, Backlog, priority: low | backlog — let #476 land first (overlaps docs/gate.md and doctor tests) | 2026-12-18 |
+| `issue:482` | #473 test-fixture, docs and test-hygiene leftovers, Backlog, priority: low | dismissed — closed not_planned, board Done (backlog consolidation) | 2026-12-20 |
 | `branch:release/v1.4.0` | Merged via #485, still on origin | dismissed — engineer deletes merged release branches by hand | 2026-12-20 |
 | `scan:483` | every item decided | scanned | 2026-12-18 |
 | `issue:487` | Close the documentation leftovers from #483, Backlog, priority: low | ready | 2026-12-18 |
 | `issue:489` | Support a reversible, per-user switch between GitHub CI and local (+ macOS) testing, not on the board, priority: medium | ready | 2026-12-19 |
-| `qc:487:F1-F9` | Wording notes F1-F9 in the pages #487 wrote (installing, CONTRIBUTING, setting-up, release-checklist, clock, devcontainer README, 487 plan) | filed #490 | 2026-12-19 |
-| `implement:487:parked-minors` | Two long release-checklist lines, long `ssh` sentence, `clock.sh:11` comment | filed #490 | 2026-12-19 |
+| `qc:487:F1-F9` | Wording notes F1-F9 in the pages #487 wrote (installing, CONTRIBUTING, setting-up, release-checklist, clock, devcontainer README, 487 plan) | dismissed — #490 closed not_planned (backlog consolidation) | 2026-12-20 |
+| `implement:487:parked-minors` | Two long release-checklist lines, long `ssh` sentence, `clock.sh:11` comment | dismissed — #490 closed not_planned (backlog consolidation) | 2026-12-20 |
 | `implement:487:promises` | `ruleset-claims` unchecked under `gate.mode: local`; `plugin-pin` misses an older plugin on a direct `doctor.sh` run | filed #491 | 2026-12-19 |
-| `issue:490` | Close the documentation wording leftovers from #487, Backlog, priority: low | backlog — overlaps in-progress #489 | 2026-12-19 |
+| `issue:490` | Close the documentation wording leftovers from #487, Backlog, priority: low | dismissed — closed not_planned, board Done (backlog consolidation) | 2026-12-20 |
 | `issue:491` | Check ruleset-claims under gate.mode local and fix the plugin-pin miss, Backlog, priority: medium | backlog | 2026-12-19 |
 | `scan:487` | every item decided | scanned | 2026-12-19 |
 | `qc:489:F1` | `review.test.sh` fails in this container (exit 127 from the `rm` shim) on the base as well | dismissed — container-only rm-guard harness artefact, same as `qc:403:F10`, `qc:451:F4` and `qc:473:F6` | 2026-12-19 |
 | `qc:489:F2` | relative `XDG_CONFIG_HOME` used as given; symlinked `gate.json` replaced; 0700 claim | filed #493 | 2026-12-19 |
 | `qc:489:F3` | docs say an effective `local` mode means nothing server-side protects the base branch | filed #495 | 2026-12-19 |
-| `qc:489:F4` | CONTRIBUTING says a switched checkout stops `fail gate`, then that every macOS checkout fails it | filed #494 | 2026-12-19 |
-| `qc:489:F5` | weak assertions in `t_two_users_coexist_on_one_repository` and the doctor macMode/host test | filed #494 | 2026-12-19 |
+| `qc:489:F4` | CONTRIBUTING says a switched checkout stops `fail gate`, then that every macOS checkout fails it | filed #513 (consolidated from #494) | 2026-12-20 |
+| `qc:489:F5` | weak assertions in `t_two_users_coexist_on_one_repository` and the doctor macMode/host test | filed #513 (consolidated from #494) | 2026-12-20 |
 | `qc:489:F6` | invalid user `"mode":"bogus"` error does not name the user file | filed #493 | 2026-12-19 |
-| `qc:489:F7` | troubleshooting `invalid JSON` for both bad JSON and wrong shape; man page synopsis `--sources` | filed #494 | 2026-12-19 |
+| `qc:489:F7` | troubleshooting `invalid JSON` for both bad JSON and wrong shape; man page synopsis `--sources` | filed #513 (consolidated from #494) | 2026-12-20 |
 | `qc:489:F8` | `docs/setting-up.md` missing from the merged plan's footprint | dismissed — plan-level note on an already-merged branch, same as `qc:473:F4` | 2026-12-19 |
 | `qc:489:F9` | running `codeo gate watch` keeps its mode after `config unset mode` | filed #493 | 2026-12-19 |
-| `implement:489:parked-minors` | null/false/empty root message, missing repo.* "absent", GNU-only `stat -c`, missing tests, merged stderr in doctor | filed #494 | 2026-12-19 |
+| `implement:489:parked-minors` | null/false/empty root message, missing repo.* "absent", GNU-only `stat -c`, missing tests, merged stderr in doctor | filed #513 (consolidated from #494) | 2026-12-20 |
 | `implement:489:promise-ruleset-skip` | doctor's over-wide ruleset skip under a user-local mode | filed #495 | 2026-12-19 |
 | `implement:489:promise-default-github` | move the committed `gate.mode` default to `github` once the switch has shipped | deferred | 2026-12-19 |
 | `issue:493` | Fix three behaviour defects left by the per-user gate-mode switch, Backlog, priority: medium | backlog | 2026-12-19 |
-| `issue:494` | Close the documentation wording and test-strength leftovers from #489, Backlog, priority: low | backlog | 2026-12-19 |
+| `issue:494` | Close the documentation wording and test-strength leftovers from #489, Backlog, priority: low | dismissed — consolidated into #513 (closed not_planned, board Done) | 2026-12-20 |
 | `issue:495` | Stop doctor skipping the base-branch ruleset checks for a local user, Backlog, priority: medium | backlog | 2026-12-19 |
 | `issue:500` | Filed, no branch, board Status `Backlog`: codeo go aborts on a recovered hook denial | ready | 2026-12-19 |
 | `qc:428:F1` | Plan Task 1 Step 3 names the wrong FAIL line (guard's name); deviation already in implement.md | dismissed — nothing goes wrong, plan already merged and archived | 2026-12-19 |
@@ -1186,3 +1186,7 @@
 | `scan:452` | every item decided | scanned | 2026-12-20 |
 | `scan:495` | every item decided | scanned | 2026-12-20 |
 | `scan:500` | every item decided | scanned | 2026-12-20 |
+| `issue:511` | Improve agy isolation, cleanup, and review quality (boundary wiring, DB cleanup, QC prompt, dual-review summary), Backlog, priority: medium | backlog | 2026-12-20 |
+| `issue:512` | Fix agy, review.sh, and wiki.sh bug leftovers (consolidated #346, #352, #386, #411, #434), Backlog, priority: medium | backlog | 2026-12-20 |
+| `issue:513` | Fix macOS portability and CI lint-guard leftovers (consolidated #398, #429, #444, #494), Backlog, priority: low | backlog | 2026-12-20 |
+| `issue:514` | Fix codeo CLI error-handling, codeo open notes, and home-sync leftovers (consolidated #345, #432, #477), Backlog, priority: low | backlog | 2026-12-20 |
