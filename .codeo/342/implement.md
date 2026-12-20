@@ -172,6 +172,22 @@ Raise the bound to 300 s (recommended) to match the teardown sweep, include the 
 
 **Build.** Suite `shell`, `build` is `true`: exit 0. No environment is configured, so no deploy.
 
+### Round 8
+
+2026-12-20
+
+(send-back from close.md round 2)
+
+CI run 50563688158 on #505 failed shard 6/6 (`agy-boundary-real.test.sh`, first case): the `uid owns nothing` walk did not finish in 120 s on the hosted runner. Checked against the code first: the walk and its fail-closed timeout are as designed; the evidence (only the first case failed, the same walk passed in every later case, 1.3 s over 131,202 entries here) fits a cold filesystem cache but is a reading, not a measurement. The bound is documented design, so it was raised as Q1 and the engineer answered: raise it to 300 s to match the teardown sweep, put the elapsed seconds in the failure line, update the docs row and the test pin.
+
+**Built, `efc57ec`** (one sonnet implementer; the controller read the whole diff): `lib/agy-boundary.sh` walks under `timeout -k 5 300` and the timeout failure reads `... could not be proved within 300 s (stopped after <n> s)`; `tests/agy-boundary.test.sh` pins the new text; `docs/review-engine.md` (the `uid owns nothing` row and the Limits line, now "300 s at set-up and at teardown") and `docs/troubleshooting.md` say 300 s. If CI still fails, its log now carries the real walk time.
+
+**Deviation from the plan text.** The plan file (`docs/plans/2026-12-19-agy-throwaway-second-user-342.md`, lines 264 and 269) still says 120 s. The plan's text is `/codeo:plan`'s and was not edited; the code, docs and test follow the engineer's answer. No separate scoped reviewer was dispatched for this six-line change; `/codeo:qc` reviews it.
+
+**Tests.** `bash tests/run.sh agy-boundary review-boundary system-path review-docs links changelog docs env-docs skills agy-fixtures` printed `all cases passed`; `tools/shellcheck.sh` on the two code files exit 0; `getent passwd | grep -c codeo-agy` printed 0. The real-user tests ran on this host; the CI failure itself cannot be reproduced here (cold cache on a hosted runner).
+
+**Build.** Suite `shell`, `build` is `true`: exit 0. No environment is configured, so no deploy.
+
 ## Log
 
 - 2026-12-19 — implemented: docs/plans/2026-12-19-agy-throwaway-second-user-342.md, 6 tasks, 5 task fix rounds, 1 final fix wave · cost: codeo 1.4.0 · 112m · sonnet-5-5 1.6M in + 39.3M cached / 320k out · time: model 89m58s · tools 12m53s · network 0m05s · engineer 9m16s · idle 0m00s · wall 112m12s · on linux-x86_64
@@ -182,3 +198,4 @@ Raise the bound to 300 s (recommended) to match the teardown sweep, include the 
 - 2026-12-19 — implemented round 6: plan round 3 Tasks 11-14, scratch directory emptied and filled from a stage (after plan.md round 3) · cost: codeo 1.4.0 · 42m · sonnet-5-5 629k in + 15.3M cached / 107k out · time: model 39m20s · tools 2m23s · network 0m04s · engineer 0m00s · idle 0m00s · wall 41m47s · on linux-x86_64
 - 2026-12-20 — implemented round 7: plan round 4 Tasks 16-20, cleanup never follows a link, the canary recorded once more (after plan.md round 4) · cost: codeo 1.4.0 · 30m · sonnet-5-5 882k in + 15.9M cached / 95k out · time: model 21m28s · tools 7m24s · network 0m09s · engineer 1m16s · idle 0m00s · wall 30m17s · on linux-x86_64
 - 2026-12-20 — implement round 8 stopped at step 4: send-back from close.md round 2 (CI shard 6/6), Q1 raised · cost: codeo 1.4.0 · 1m · sonnet-5-5 207k in + 1.6M cached / 4k out · time: model 0m36s · tools 0m14s · network 0m10s · engineer 0m00s · idle 0m00s · wall 1m00s · on linux-x86_64
+- 2026-12-20 — implemented round 8: send-back from close.md round 2, CI shard 6/6, uid walk bound 300 s (send-back from close.md round 2) · cost: codeo 1.4.0 · 5m · sonnet-5-5 78k in + 2.4M cached / 8k out · time: model 3m31s · tools 0m12s · network 0m03s · engineer 1m34s · idle 0m00s · wall 5m20s · on linux-x86_64
