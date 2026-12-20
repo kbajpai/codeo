@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3 (send-back from `qc.md` round 2) is built: the one blocking finding (a closing `)` eaten by the apt and URL strippers) is fixed with fixtures, and the two non-blocking ones rode along. The build (`true`, the `shell` suite's build command) passes. Nothing is open; the next step is `/codeo:qc`.
+Round 4 (send-back from `qc.md` round 3) is built: the one blocking finding (a closer glued to a redirection not counted by `group_depth`) is fixed with fixtures, `&>file` is now a lone `&` as in dash, and the changelog names what the lint cannot see. The build (`true`, the `shell` suite's build command) passes. Nothing is open; the next step is `/codeo:qc`.
 
 ## Questions
 
@@ -88,8 +88,30 @@ None.
 
 **Known remaining gaps, all named in the header and all present before this round:** a literal `$(` in single quotes, `$'…'` or after a backslash, and an opener after a quoted `&&`, `||` or `|`, hide a later `||`, `&` or `;`. Not fixed: a text lint cannot see quoting, and the plan rules out a shell parser.
 
+### Round 4
+2026-12-20
+(send-back from qc.md round 3)
+
+**Base sync:** `sync-main.sh`: the branch already contains `origin/main`; nothing to re-check. `overlap.sh 441`: nothing printed.
+
+**Findings checked against the code before any change** (`superpowers:receiving-code-review`): F1 and F2 reproduced (F1: each line below exits 1 on the base commit `a963478` and 0 on the graded head; F2: `sh -c 'false && echo hi &>/dev/null'` exits 0 under dash, `/bin/sh` here and in the images) and both hold; F3 holds. F4 (`(npx --yes pkg@x.y.z)` message), F5 (a quoted `--checksum` flag in `ADD`), F6 (the named gaps) and F7 (`review.test.sh`, environmental) are non-blocking and left for the engineer or QC; none is disputed, so no question is raised.
+
+**Built** (commit `0163ad1`, in `tools/pins.sh`, `tests/pins.test.sh` and `changelog.d/441.md`):
+1. F1: `group_depth` pads `<` and `>` with spaces, as it does `(` and `)`, so `}`, `fi` and `done` followed by a redirection are words of their own and count as closers. Refused fixtures, each failing before the change, after `curl … && sha256sum -c /a.sha && `: `while read l; do echo $l; done</list || true`, `if [ -f /k ]; then rm /k; fi>/dev/null || true`, `{ rm /k; }>/dev/null || true`, `for f in a; do rm $f; done>/dev/null; sh /a`; accepting twins with `&& sh /a` after the redirected group. The header's depth sentence now says a closer glued to a redirection counts.
+2. F2: `&>file` is a lone `&`: `&>>?` is gone from `apt_re` and the `>`-follows exception from the cutting loop's lone-`&` rule (the `[<>]&` look-behind stays for `2>&1`, `>&2`, `0<&-`). `… && apt-get install -y x &>/dev/null` is refused after the check (base 0, previous head 0); no existing fixture accepted `&>`. The header says only `2>&1`, `>&N` and `<&N` are redirections there and that `&>file` is a lone `&`.
+3. F3: a third bullet in `changelog.d/441.md` names what a text lint cannot see (a literal `$(` in single quotes, `$'…'` or backslash-escaped, an opener after a quoted `&&`, `||` or `|`).
+
+**Documentation pages changed:** none under `docs/`; the header of `tools/pins.sh` and `changelog.d/441.md` are the documentation.
+
+**Build result:** the `shell` suite's `build` is `true`: exit 0. Not graded here. For QC's information: `bash tests/run.sh pins image-verify` printed "all cases passed" after the last commit, `shellcheck` on both files is silent, and `bash tools/pins.sh check` printed nothing (exit 0). My probes on scratch copies of the three Dockerfiles, base / head: the four F1 lines 1 / 1 (previous head 0); `{ rm /k; } 2>&1 || true`, `{ rm /k; } >&2 || true`, `( cat /a )>/dev/null || true`, `cat <(echo a)>/dev/null || true` all 1 / 1; the shipped agy shape 0 / 0; `if curl … && sha256sum -c …; then /a; fi`, `echo "waiting for it" || true` and `(apt-get install -y /a.deb) || true` still 1 / 1; `{ rm /k; }>/dev/null && sh /a` 0 / 0.
+
+**Deviations from the plan, and why:** none.
+
+**Known remaining gaps, all named in the header and all present before this round:** a literal `$(` in single quotes, `$'…'` or after a backslash, and an opener after a quoted `&&`, `||` or `|`, hide a later `||`, `&` or `;`. Not fixed: a text lint cannot see quoting, and the plan rules out a shell parser.
+
 ## Log
 
 - 2026-12-20 — implemented: 6 plan tasks, build passes · cost: codeo 1.4.0 · 72m · sonnet-5-5 693k in + 18.2M cached / 106k out · time: model 72m11s · tools 0m13s · network 0m01s · engineer 0m00s · idle 0m00s · wall 72m25s · on linux-x86_64
 - 2026-12-20 — implemented round 2 (qc round 1: F1-F4), build passes · cost: codeo 1.4.0 · 32m · sonnet-5-5 386k in + 7M cached / 42k out · time: model 12m58s · tools 3m49s · network 0m02s · engineer 14m46s · idle 0m00s · wall 31m35s · on linux-x86_64
 - 2026-12-20 — implemented round 3 (qc round 2: F1-F3), build passes · cost: codeo 1.4.0 · 13m · sonnet-5-5 97k in + 2.4M cached / 14k out · time: model 11m07s · tools 2m20s · network 0m02s · engineer 0m00s · idle 0m00s · wall 13m29s · on linux-x86_64
+- 2026-12-20 — implemented round 4 (qc round 3: F1-F3), build passes · cost: codeo 1.4.0 · 8m · sonnet-5-5 94k in + 2.3M cached / 15k out · time: model 6m28s · tools 1m21s · network 0m01s · engineer 0m00s · idle 0m00s · wall 7m50s · on linux-x86_64
