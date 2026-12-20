@@ -1293,3 +1293,10 @@
 | `qc:412:F1` | review.test.sh rm-shim case, noted in #412 | already #519 | 2026-12-20 |
 | `scan:412` | every item decided | scanned | 2026-12-20 |
 | `scan:441` | every item decided | scanned | 2026-12-20 |
+| `qc:516:F1` | #516 plan Task 3 proof text out of date after a wording fix | dismissed — finished plan record; CONTRIBUTING.md has the accurate wording and implement.md already logged the deviation | 2026-12-20 |
+| `implement:516:lagging-summaries` | #516 five lagging summaries in codeo.1 and .devcontainer/README.md | filed #526 | 2026-12-20 |
+| `issue:526` | Close the five lagging summaries in codeo.1 and .devcontainer/README.md, filed 2026-12-20, Backlog, priority: low | backlog | 2026-12-20 |
+| `issue:521` | tools/pins.sh lint fail-open gaps left by #441, Backlog | backlog | 2026-12-20 |
+| `issue:522` | prune.sh leftovers from #412, Backlog | backlog | 2026-12-20 |
+| `issue:523` | Live progress feedback for codeo go and other long-running commands, Backlog | backlog | 2026-12-20 |
+| `scan:516` | every item decided | scanned | 2026-12-20 |
