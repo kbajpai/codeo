@@ -155,6 +155,23 @@ assert_eq "stderr" "triage-scan: #7 has an undecided item; not marked scanned
 triage-scan: #8 has an undecided item; not marked scanned
 triage-scan: #12 has an undecided item; not marked scanned" "$(cat "$scratch_root/serr.txt")"
 
+case_desc="a pipe inside a Decision cannot make a deferred row look firm"
+set_tip '| `qc:20:N1` | x | deferred — until a|b | 2026-01-14 |'
+assert_eq "open" "20" "$(run open)"
+assert_eq "settle" "" "$(settle 20)"
+
+case_desc="a pipe in the Item and a firm Decision stays firm"
+set_tip '| `qc:21:N1` | uses a | b pipe | filed #9 | 2026-01-14 |'
+assert_eq "open" "" "$(run open)"
+assert_eq "settle" "$(row 21)" "$(settle 21)"
+
+case_desc="an Item fragment that begins deferred holds the dossier back (the documented limit)"
+set_tip '| `qc:22:N1` | a | deferred b | filed #9 | 2026-01-14 |'
+assert_eq "open" "22" "$(run open)"
+
+case_desc="no statement pipes into a quiet grep"
+assert_eq "hits" "" "$(awk -v only=hard -f "$plugin_src/tests/fixtures/pipefail-safe/hits.awk" "$script")"
+
 case_desc="open prints open numbers ascending across a digit boundary and ignores a local-only weak row"
 set_tip '| `qc:100:N1` | x | deferred | 2026-01-14 |
 | `implement:9:a` | x | fix named — c | 2026-01-14 |
