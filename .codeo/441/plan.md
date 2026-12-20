@@ -67,6 +67,23 @@ The three fixes marked "a hole" let an unchecked download through today; the two
 
 - 2026-12-20 — The engineer approved the plan as drafted; agy's four non-blocking findings above were not applied to it.
 
+
+## Outcome
+
+**Plan:** `docs/plans/2026-12-20-close-pins-check-lint-gaps-441.md`, approved by the engineer as drafted and left unstaged. Shape: a plan under `docs/plans` (six TDD tasks, each proved by `bash tests/run.sh pins image-verify` and `shellcheck`); no reference doc, since this is a scoped fix, not a standing decision.
+
+**Decisions.**
+- F29: group-depth tracking in `check_run`; an ungrouped `||` or `&` at or below the check's depth is refused whatever follows. The shipped `{ agy install || true; } && …` shape still passes, and the existing fixture that asserted the hole is rewritten to it (Q2).
+- F30, F31, F32 are all fixed in code, each with a passing fixture (Q1).
+- Fixed as fail-open gaps: `ONBUILD RUN`/`ADD`, a quoted `ADD` source, a download inside a check's own stage; plus a negative control that a remote `ADD` in the toolchain section is refused (Q2).
+- Named in the header only: a quoted `;` after a check (F28) and `case … esac` after a check. Left as they are: F8's `--check` (already accepted) and a check in an `if` condition, `which curl`, an indented `FROM`, the JSON `ADD` (already named).
+- Rejected: fixing only F31, or only the criteria (Q1, Q2 options b and c); turning the lint into a parser (out of scope).
+
+**agy review (advisory, ran).** No blocking finding; four non-blocking ones, not applied to the approved plan and recorded in `## Notes`: running-minimum depth instead of the check's static depth; gaps in Task 2's `elif`/`else`/`for`/nested-`if` rules; `{echo …; }` in Task 4's fixture is invalid shell; Task 6's header assertion words do not match its header text. `/codeo:implement` should weigh them as it meets each task.
+
+**Documentation.** No page under `docs/` or the wiki moves; the rules live in `tools/pins.sh`'s header (Task 6). `changelog.d/441.md` is the changelog task.
+
+**Intake questions resolved here.** None; intake left none open.
 ### Footprint
 
 ```
@@ -76,10 +93,7 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-20 — Q1-Q2 raised · cost: codeo 1.4.0 · 3m · fable-5-2 131k in + 1.3M cached / 16k out · time: model 2m38s · tools 0m19s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m57s · on linux-x86_64
+- 2026-12-20 — planned: docs/plans/2026-12-20-close-pins-check-lint-gaps-441.md · cost: codeo 1.4.0 · 22m · fable-5-2 135k in + 1.6M cached / 17k out · sonnet-5-5 150k in + 1.5M cached / 16k out · agy 17k in + 12k cached / 35k out (33k thinking, 3m50s, 1 run) · time: model 8m46s · tools 0m24s · network 0m11s · engineer 12m35s · idle 0m00s · wall 21m56s · on linux-x86_64
