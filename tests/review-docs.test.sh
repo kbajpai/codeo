@@ -289,8 +289,7 @@ boundary() {
     grep -qF 'R->>L: boundary_up a|b checkout scratch agy [stage]' <<< "$section" || fail boundary "the sequence diagram does not show the [stage] argument"
     grep -qF 'L->>L: copy the stage into the empty scratch, hand the copies to the second user' <<< "$section" || fail boundary "the sequence diagram does not show the copy step"
     grep -qF '`boundary_down` acts on the values set-up holds' <<< "$section" || fail boundary "the Teardown paragraph does not say it acts on the values set-up holds"
-    grep -qF 'a scratch directory the second user renames is deleted by the sweep' <<< "$section" || fail boundary "the Teardown paragraph does not say a renamed scratch directory is swept"
-    grep -qF 'ipcrm' <<< "$section" || fail boundary "the checks table's tools row does not list ipcrm"
+        grep -qF 'ipcrm' <<< "$section" || fail boundary "the checks table's tools row does not list ipcrm"
     grep -qF '/run/lock' <<< "$section" || fail boundary "'What was recorded' does not name /run/lock"
     grep -qF '/dev/mqueue' <<< "$section" || fail boundary "'What was recorded' does not name /dev/mqueue"
     limits=$(awk '/^## Limits/{f=1;next}/^## /{f=0}f' "$page")
@@ -298,6 +297,16 @@ boundary() {
         grep -qF -- "$s" <<< "$limits" || fail boundary "the Limits section does not name '$s' as untested"
     done
     grep -qF 'the copies in the scratch directory are world-readable during a run, and the stage directory is untouched' <<< "$limits" || fail boundary "the Limits section does not say the copies are world-readable and the stage directory untouched"
+    grep -qF 'makes the copies readable to all (`chmod a+rX` over the copies, links skipped' <<< "$section" || fail boundary "Set-up does not say chmod a+rX runs over the copies with links skipped"
+    if grep -qF 'chmod -R a+rX' <<< "$section"; then fail boundary "Set-up still says chmod -R a+rX"; fi
+    grep -qF 'a scratch directory the second user renames or replaces during the run is owned by the uid, so the sweep deletes it' <<< "$section" || fail boundary "the Teardown paragraph does not say that a renamed scratch directory is deleted by the sweep"
+    [[ $(grep -oF 'second user renames' <<< "$section" | wc -l) -eq 1 ]] || fail boundary "the Teardown paragraph says more than once that a renamed scratch directory is swept"
+    grep -qF 'A set-up that fails after the copy makes the copies removable without following a link and leaves the scratch directory empty' <<< "$section" || fail boundary "the Set-up paragraph does not say a failed set-up empties the scratch directory without following a link"
+    grep -qF 'The invoking user'"'"'s cleanup in `review.sh` ends the agy child'"'"'s process group first, then kills the second user'"'"'s processes, and removes each directory through a step that follows no link: a directory the second user swapped for a link is removed as a link, never followed' <<< "$section" || fail boundary "the section does not describe review.sh's cleanup"
+    grep -qF 'agy under `--boundary` runs with an empty environment (`HOME`, `PATH`, `LANG` and `TERM` only), so proxy variables such as `HTTPS_PROXY` and `NO_PROXY` are not passed' <<< "$limits" || fail boundary "the Limits section does not say agy under --boundary gets no proxy variables"
+    grep -qF 'a host that reaches the network only through a proxy sees agy fail as an agy error' <<< "$limits" || fail boundary "the Limits section does not say what a host that needs a proxy sees"
+    grep -qF 'Profile `b` closes only the checkout'"'"'s top directory: sibling checkouts, world-readable files in the invoking user'"'"'s home and process command lines stay readable to the second user' <<< "$limits" || fail boundary "the Limits section does not say what profile b leaves readable"
+    grep -qE 'recorded with agy [^ ,)]+ at commit [0-9a-f]{7,40}\.' <<< "$section" || fail boundary "'What was recorded' does not end with the sentence shape 'recorded with agy <version> at commit <sha>.'"
     if grep -qE 'none is built|no boundary is built|No read-only boundary around agy is built|until one is built' "$page"; then
         fail boundary "$page still says no boundary is built"
     fi
