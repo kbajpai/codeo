@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 is written and goes back to `/codeo:implement`: round 1's two blocking findings are fixed, but one new blocking fail-open remains (a closing `)` eaten by the apt and URL strippers leaves group depth too high). The four acceptance criteria are met and the whole suite's one failure is unrelated.
+Round 3 is written and goes back to `/codeo:implement`: round 2's blocking finding is fixed, but the opus reviewer found one more fail-open, which this pass reproduced: a closer glued to a redirection (`done</list`, `fi>/dev/null`, `}>/dev/null`) is not counted by `group_depth`. The four acceptance criteria are met and the whole suite's one failure is unrelated.
 
 ## Questions
 
@@ -111,7 +111,59 @@ No issue was filed from this pass.
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 3 — 2026-12-20
+
+Graded base: ac2ea69aeb2a83e2e76548a0f755549643cfe7e2
+
+`sync-main.sh --abort-on-conflict`: "the branch already contains origin/main", exit 0, so no `Behind:` line and no files to re-check. Graded head: `9c1cc70` (code head `85fee10`). `overlap.sh 441` and `overlap.sh --outside 441`: nothing printed, exit 0.
+
+**Scope.** `scope.sh origin/main HEAD`: `suite.shell=true` (suite shell needed for unclassified paths: `.codeo/441/{implement,init,plan,qc}.md`, `changelog.d/441.md`, `tools/pins.sh`), exit 0. No `deploy=` line: no shared environment is configured.
+
+**Build.** The `shell` suite's `build` is `true`: exit 0.
+
+**Tests.** `bash tests/run.sh` (whole suite): `=== FAIL: review.test.sh`, `FAIL: run_repo_context_fails_closed_when_a_header_file_cannot_be_removed — exit: want [15] got [127]`, `1 case(s) failed`, `failed: review.test.sh`; every other file passed, `pins.test.sh` and `image-verify.test.sh` included. The failure is the one rounds 1 and 2 recorded (F5 below): it fails the same way on `origin/main`.
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| A fixture for `check && x \|\| true && y` fails the check, and a fixture for the shipped agy shape passes it | met | `tests/pins.test.sh` `check_refuses_a_check_whose_status_is_thrown_away` and `check_accepts_a_later_or_that_a_final_and_still_guards`; probes on a scratch copy: `C && tar xf /a \|\| true && echo y` exit 1, `C && tar xf /a && { agy install \|\| true; } && agy --version` exit 0 |
+| Each of F30, F31 and F32 has a fixture that passes, or a header line that names it | met | `check_accepts_a_redirection_after_an_apt_install`, `check_accepts_a_semicolon_inside_a_later_group`, `check_accepts_a_paren_glued_to_the_checks_echo`; all pass in the suite run above |
+| The `tools/pins.sh` header lists `ONBUILD RUN` and the ungrouped `\|\| x && y` case if they remain unseen | met | both are read and refused; the header (`tools/pins.sh:16`, `:26-29`) says so and lists neither as unseen |
+| `bash tests/run.sh pins image-verify` passes | met | the whole-suite run above: only `review.test.sh` failed, so `pins` and `image-verify` passed |
+
+**Earlier blocking findings.** F1 of round 2 (blocking in round 2) — fixed by `85fee10`: `C && (apt-get install -y /a.deb) || true`, `C && (apt-get install -y /a.deb); sh /a`, `C && (echo https://e.test/ok) || true` and `C && v=$(apt-get install -y /a.deb) || true` all exit 1 now (base 1, previous head 0). Round 1's F1 and F2 (blocking in round 1) stay fixed (`756b519`): the `if`/`while` condition lines and `echo "waiting for it" || true` still exit 1. This pass re-ran 45 probe lines on scratch copies of the three Dockerfiles against the base commit `a963478` and this head; none of the shapes round 1 and 2 reported is accepted by this head except the documented ones (see F4).
+
+**Documentation.** The plan moves no page under `docs/`; checked: none describes these rules, the header of `tools/pins.sh` does. The header is accurate except for two points: the closers it says are counted "wherever they stand" are not when a redirection is glued to them (F1), and it calls `&>file` a redirection (F2). `changelog.d/441.md` is in the form of `392.md`. Overlay rules (`invariants-extra`) and wiki rules: none (exit 3).
+
+#### Review — Claude
+
+source: claude (opus reviewer, `QC review:`) — verdict "With fixes": one Critical, one Important, three Minor; every acceptance criterion met with real fixtures.
+
+- F1 (source: claude, reproduced here) — Critical, `tools/pins.sh:209-218` (`group_depth`): only `(` and `)` are split out into their own words, so `}`, `fi` and `done` count only when they stand alone as words.
+- F2 (source: claude, reproduced here) — Important, `tools/pins.sh:31-32` and `apt_re` at `:228`: `&>file` is described as a redirection.
+- F3 (source: claude, non-blocking) — Minor, `changelog.d/441.md`: lists the tightenings but not the few shapes now accepted that the base refused.
+- F4 (source: claude, non-blocking) — Minor, `tools/pins.sh:141`: `(npx --yes pkg@1.2.3)` is refused with a confusing message.
+- F5 (source: claude, non-blocking) — Minor, `check_add`: a fully quoted `ADD "--checksum=sha256:<hex>" https://… /x` is accepted, which Docker rejects.
+
+The reviewer set aside, with reasons: a gpg `--show-keys` check followed by `|| true && y` (predates this change and the header says `--show-keys` verifies nothing), `wget -qO- URL | sha256sum -c -` taken as a check (predates, in the header), a quoted `;` and `case … esac` after a check (fail-closed, in the header), heredoc and JSON-form `ADD` (in the header), the shasum fallback and the example Dockerfile (out of scope), header wording density.
+
+#### Findings
+
+- **F1 — blocking, `/codeo:implement`'s (source: claude, reproduced here).** A closer glued to a redirection is not counted, so depth stays above the check's and a later top-level `||`, `&` or `;` is let through. On a scratch copy each line below exits 1 on the base commit (`a963478`) and 0 here, with the prefix `curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && `: `while read l; do echo $l; done</list || true`, `if [ -f /k ]; then rm /k; fi>/dev/null || true`, `{ rm /k; }>/dev/null || true`, `for f in a; do rm $f; done>/dev/null; sh /a`. With a space before the redirection (`done </list || true`) it is refused, so the miss is in the word split. These are valid shell: a redirection operator ends a word, so `}>/dev/null`, `fi>/dev/null` and `done</list` close their groups in dash (`/bin/sh` here and in the images). Root cause: `group_depth` (`tools/pins.sh:209-218`) pads only `(` and `)` before `read -ra` splits the stage on whitespace, so `}`, `fi` and `done` are recognised only as whole words; the header's "it counts the closers ) } fi done wherever they stand" is untrue for them. The shape of the fix: pad `<` and `>` (and `&`-redirections' `>`) with spaces the way `(` and `)` are, or match a closer followed by a redirection; then a fixture each (`}>`, `fi>`, `done<`, `done>`) refused after a check, and an accepting twin with `&&` after the redirected group. Also give the header's depth sentence the same words.
+- **F2 — non-blocking, `/codeo:implement`'s (source: claude, reproduced here).** `&>file` is a lone `&` under `/bin/sh` (dash): `sh -c 'false && echo hi &>/dev/null'` exits 0. The header (`tools/pins.sh:31-32`) says a redirection (`2>&1`, `&>file`) after `apt-get install` is skipped "not taken for a lone `&`", and `apt_re` now consumes `&>>?`. Behaviour is the same as on the base commit (`… sha256sum -c /a.sha &>/dev/null` base 0, head 0, and likewise after `apt-get install -y x`), so this is not a regression; but the text and the regex present a fail-open as sound. Fold into F1's change: either treat `&>` as a lone `&` (drop `&>>?` from `apt_re` and the `!= '>'` exception in the cut), or, if that widens the round, correct the header and list `&>` under what it cannot see.
+- **F3 — non-blocking, `/codeo:implement`'s (source: claude):** the changelog says only what is now refused and no longer falsely refused; one line could say a literal `$(` or a quoted `&&` before an opener can hide a later `||` (the header lists them).
+- **F4 — non-blocking, `/codeo:implement`'s (source: claude):** `RUN (npx --yes pkg@1.2.3)` is refused (base 0, head 1) with the message `npx runs pkg@1.2.3) with no pinned version`; fail-closed and named in the header. Stripping a trailing `)` from the package word would fix it.
+- **F5 — non-blocking, `/codeo:implement`'s (source: claude):** a fully quoted `ADD "--checksum=sha256:<hex>" https://… /x` is accepted by `check_add` (base 1, head 0), a form Docker takes as a missing local source and fails; not a fail-open for a download, but the lint endorses it.
+- **F6 — non-blocking, `/codeo:implement`'s:** the gaps the header already names (a literal `$(` that is single-quoted, in `$'…'` or backslash-escaped, an opener after a quoted `&&`, `||` or `|`: base 1, head 0 for `C && echo '$(' || true`, `C && echo "a | if b" || true`) stay recorded as limits of a text lint; the plan rules out a shell parser.
+- **F7 — non-blocking, neither skill's:** `tests/review.test.sh` `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed` fails here and on `origin/main` (the `rm` guard wrapper). Pre-existing; not this change's.
+
+No issue was filed from this pass.
+
+**Routing.** F1 is blocking and the code's: the plan asked for group depth tracking, and its word split loses closers glued to a redirection. Fix it with a fixture per shape and re-run `bash tests/run.sh pins image-verify`; F2 should ride along, F3-F5 may; then `/codeo:qc` again.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-20 — qc round 1: back to implement (2 blocking) · cost: codeo 1.4.0 · 33m · opus-5-5 296k in + 1.6M cached / 5k out · sonnet-5-5 302k in + 2.6M cached / 8k out · agy 27k in + 12k cached / 50k out (49k thinking, 5m23s, 1 run) · time: model 29m37s · tools 3m37s · network 0m02s · engineer 0m00s · idle 0m00s · wall 33m16s · on linux-x86_64
 - 2026-12-20 — qc round 2: back to implement (1 blocking) · cost: codeo 1.4.0 · 12m · opus-5-5 191k in + 1.9M cached / 7k out · sonnet-5-5 193k in + 1.3M cached / 6k out · agy 31k in + 38k cached / 54k out (52k thinking, 5m38s, 1 run) · time: model 6m23s · tools 5m25s · network 0m01s · engineer 0m00s · idle 0m00s · wall 11m49s · on linux-x86_64
+- 2026-12-20 — qc round 3: back to implement (1 blocking) · cost: codeo 1.4.0 · 13m · opus-5-5 351k in + 2.2M cached / 27k out · sonnet-5-5 36k in + 1.1M cached / 6k out · time: model 11m06s · tools 1m50s · network 0m01s · engineer 0m00s · idle 0m00s · wall 12m57s · on linux-x86_64
