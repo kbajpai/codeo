@@ -371,7 +371,7 @@ _b_probe_write() {
 
 _b_up_run() {
     local profile=$1 checkout=$2 scratch=$3 agy_cmd=$4 stage=${5:-}
-    local os missing='' tool agy_path token tokens have_token suffix user entry uid home ww rc dir other state errf bad badline line mode
+    local os missing='' tool agy_path token tokens have_token suffix user entry uid home ww rc dir other state errf walk_start bad badline line mode
 
     if [[ $profile != a && $profile != b ]]; then
         boundary_failure="usage — the profile is a or b, not '$profile'"
@@ -547,7 +547,8 @@ _b_up_run() {
     # included) removes it with the state
     errf=$boundary_state.walk
     (umask 077 && : >"$errf") || { _b_fail "uid owns nothing" "cannot make $errf"; return 3; }
-    ww=$(timeout -k 5 120 sudo -n env PATH=$_b_root_path LC_ALL=C find "${_b_starts[@]}" -xdev -user "$uid" "${_b_excl[@]}" -print -quit 2>"$errf") || rc=$?
+    walk_start=$SECONDS
+    ww=$(timeout -k 5 300 sudo -n env PATH=$_b_root_path LC_ALL=C find "${_b_starts[@]}" -xdev -user "$uid" "${_b_excl[@]}" -print -quit 2>"$errf") || rc=$?
     # fail closed: only rc 0, or rc 1 whose every stderr line is a vanished file, counts as a walk
     # that finished
     bad=0 badline=
@@ -561,7 +562,7 @@ _b_up_run() {
     fi
     rm -f -- "$errf"
     if [[ $rc -eq 124 ]]; then
-        _b_fail "uid owns nothing" "that uid $uid owns nothing outside its home could not be proved within 120 s"
+        _b_fail "uid owns nothing" "that uid $uid owns nothing outside its home could not be proved within 300 s (stopped after $((SECONDS - walk_start)) s)"
         return 3
     fi
     if [[ -n $ww ]]; then

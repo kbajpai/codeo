@@ -332,7 +332,7 @@ case_sweep_exit_one_is_quiet() {
 }
 case_fail_uid_owns_nothing_timeout() {
     fail_case "uid owns nothing" setup_timeout_setup
-    assert_match detail 'could not be proved within 120 s$' "$boundary_failure"
+    assert_match detail 'could not be proved within 300 s \(stopped after [0-9]+ s\)$' "$boundary_failure"
     assert_eq no-delete "" "$(grep -E -- ' -delete|^ipcrm ' "$log" || true)"
 }
 case_short_mode_round_trip() {
