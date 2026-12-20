@@ -73,7 +73,7 @@ Put the keys in `.codeo/config.json` under `gate` (the full table is in [Configu
 - `gate.macHost`, `gate.macMode` (`off`, `advisory`, `required`; the default is `required` when a Mac host is set and `off` otherwise), `gate.prReview` (`off`, `advisory`, `required`), `gate.queueLabel`.
 - `gate.macHost`, `gate.macMode` and `gate.prReview` are likewise defaults that your own setting overrides. `CODEO_GATE_MAC_HOST` overrides `macHost`, yours and the repository's, for one run.
 
-Check the setup with `codeo gate status`, which prints the effective settings, who holds the lock and what is queued, and with `/codeo:doctor`, whose `gate` row appears when the effective mode (your own, else `gate.mode`) is `local`, and prints as `fail` for an invalid mode value (any value but `github` or `local`) and for an unusable user file.
+Check the setup with `codeo gate status`, which prints the effective settings, who holds the lock and what is queued, and with `/codeo:doctor`, whose `gate` row appears when the effective mode (your own, else `gate.mode`) is `local`, and prints as `fail` for an invalid mode value (any value but `github` or `local`) and for an unusable user file. With the committed `gate.mode` `local`, `/codeo:doctor` does not read the base branch's rulesets (its `ruleset` row and five `ruleset-*` rows say `not checked, gate.mode is local`), but it does judge `ruleset-claims`, because a ruleset on `codeo-claim/**` or `codeo-live/**` breaks `/codeo:init` in a local project too; see [`ruleset-claims`](troubleshooting.md).
 
 ## Switching modes, per user
 

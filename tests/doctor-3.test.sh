@@ -990,6 +990,9 @@ doctor_gate_docs_say_the_committed_mode_decides() {
         'the base branch has no server-side protection'
         'keeps no server-side protection'
         '(your own setting, else `gate.mode`) the seven'
+        'which nothing runs under `local`'
+        'does not do `doctor`'"'"'s `ruleset-claims` check'
+        'reads no ruleset, whatever'
     )
     for page in gate configuration troubleshooting setting-up skills release-checklist; do
         grep -qF 'the committed `gate.mode`' "$plugin_root/docs/$page.md" || fail "docs/$page.md does not say the committed gate.mode decides the ruleset rows"
