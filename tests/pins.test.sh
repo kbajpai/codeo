@@ -475,6 +475,31 @@ for run in 'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c
     assert_eq "$run: output" "" "$out"
 done
 
+case_desc=check_refuses_a_quoted_else_or_elif_outside_any_if
+# A quoted "; else" or "; elif" is cut at its ; like a real one, but with no if open it ends no then-branch: it must not switch
+# off the later || & and ; checks.
+for run in 'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && echo "ok; else fail" || true' \
+    'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && echo "ok; elif fail" && x || true && y' \
+    'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && echo "ok; else fail"; sh /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && echo "x;  else y" || true'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$run"
+    run_check "$root" check
+    assert_eq "$run: status" 1 "$status"
+    assert_line "$run: message" "$template" "cannot fail the build" "$out"
+done
+
+case_desc=check_accepts_a_redirection_glued_after_the_fi_that_ends_a_check
+# fi>/dev/null after a then-branch's check hands over like } and ) followed by a redirection.
+for run in 'RUN if [ -f /k ]; then curl -o /a https://e.test/1 && sha256sum -c /a.sha; fi>/dev/null && tar -xzf /a' \
+    'RUN if [ -f /k ]; then curl -o /a https://e.test/1 && sha256sum -c /a.sha; fi</dev/null && tar -xzf /a'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$run"
+    run_check "$root" check
+    assert_eq "$run: status" 0 "$status"
+    assert_eq "$run: output" "" "$out"
+done
+
 case_desc=check_accepts_a_later_or_that_a_final_and_still_guards
 # The shipped agy RUN keeps "|| true" inside a group mid-chain; a && after it makes the last command the RUN's status. A || inside
 # $( ) or ( ) opened after the check is inside a group and is not the check's status.

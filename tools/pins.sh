@@ -29,7 +29,7 @@
 #           check's group depth or lower (the lowest depth reached since the check) is refused whatever follows it, && included, while one
 #           inside a group opened after the check is allowed (check && { x ; y ; } is fine; check && x || true && agy
 #           --version is refused, so the agy RUN groups its || true); 2>&1, >&N and <&N after apt-get install are
-#           redirections, skipped, not taken for a lone &, while &>file is a lone & as in dash; a check at the end of a loop body (; done) is refused, since a loop's status is
+#           redirections, skipped, not taken for a lone &, while &>file is a lone & as in dash; a ; before then or do is not a hand-over, so a check in an if, while or until condition is refused; a check at the end of a loop body (; done) is refused, since a loop's status is
 #           its last pass's; a gpg --show-keys whose output is piped on is allowed, a || directly after it is not;
 #         - a download piped on to a shell, through any chain (tee, env, sudo, a path-qualified shell), is refused;
 #         - an ADD of an http://, https://, git://, ssh:// or user@host: source (also in quotes), or of a source that starts with
@@ -39,7 +39,7 @@
 #       refused; case ... esac after a check is refused because of its ;; ; a literal $( (inside single quotes, in $'...', or
 #       backslash-escaped as \$( ) counts as a group opener; an opener (if, for, while, until, ( or {) at command position inside a
 #       string cut at a quoted &&, || or | (echo "x | if y"), or inside an echo's here-document, counts too; each can hide a later
-#       ; or ||; a ; before then or do is not a hand-over, so a check in an if, while or until condition is refused.
+#       ; or ||.
 #       A parenthesised npx (npx --yes pkg@x.y.z) is refused because of its trailing ); --checksum="sha256:<hex>" quoted inside the flag is refused;
 #       wget -qO- URL | sha256sum -c - is taken as a check; a check behind a case branch label
 #       (a) sha256sum -c ...) is not a command word and does not count; sudo with options before a shell
@@ -229,7 +229,7 @@ check_run() {
     local run_re='(^|[[:space:]"'\''(`=\\])(/[^[:space:]"'\'']*/)?(curl|wget)([^[:alnum:]_.-]|$)'
     local apt_re='(apt-get|apt)[[:space:]]+install([^;&|)]|[0-9]*[<>]&[0-9-]*)*' url_re='[A-Za-z][A-Za-z0-9+.-]*://[^[:space:])"'\'';&|]*'
     local stages=() seps=() cur="" sep="" i c two pending=0 piped=0 used=0 k stage w nxt j e m bad min sib dd d=0
-    local depth=() hand_re='^[[:space:]]*(\}|\)|fi([[:space:])}]|$))'
+    local depth=() hand_re='^[[:space:]]*(\}|\)|fi([[:space:])}<>]|$))'
     while [[ $text =~ $apt_re ]]; do text=${text/"${BASH_REMATCH[0]}"/ }; done
     while [[ $text =~ $url_re ]]; do text=${text/"${BASH_REMATCH[0]}"/URL}; done
     for ((i = 0; i < ${#text}; i++)); do
@@ -269,7 +269,7 @@ check_run() {
                 e=$((e + 1)); nxt=${seps[e + 1]:-}
             done
             # A ; before else or elif ends a then-branch: it hands over like one that closes a group.
-            [[ $nxt == ';' && ${stages[e + 1]:-} =~ ^[[:space:]]*(else|elif)([[:space:]]|$) ]] && nxt=""
+            [[ $nxt == ';' && ${depth[e]} -gt 0 && ${stages[e + 1]:-} =~ ^[[:space:]]*(else|elif)([[:space:]]|$) ]] && nxt=""
             # For a sha*sum check, a ; or || or & at or below the lowest group depth reached since the check (depth[k] to start) throws
             # a failed check away, whatever follows it: check && x || true, ( ... ) || true, check && x &, check; x. One deeper than
             # that is inside a group, if or loop opened after the check and is ignored. A ; that closes a group or an if hands over;
@@ -286,7 +286,7 @@ check_run() {
                         '||' | '&') [[ $dd -le $min ]] && { bad=${seps[m]}; break; } ;;
                         ';')
                             [[ $m -gt $e ]] || continue
-                            if [[ ${stages[m]:-} =~ ^[[:space:]]*(else|elif)([[:space:]]|$) ]]; then sib=$dd
+                            if [[ $dd -gt 0 && ${stages[m]:-} =~ ^[[:space:]]*(else|elif)([[:space:]]|$) ]]; then sib=$dd
                             elif ! [[ ${stages[m]:-} =~ $hand_re ]]; then
                                 [[ $dd -le $min ]] && { bad=';'; break; }
                             fi ;;
