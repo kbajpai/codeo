@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is written and goes back to `/codeo:implement`: two blocking findings, both new fail-open regressions in `tools/pins.sh check` (a shape the base commit refused now passes). Everything else holds: the four acceptance criteria are met, the build passes, and the whole suite's one failure is unrelated.
+Round 2 is written and goes back to `/codeo:implement`: round 1's two blocking findings are fixed, but one new blocking fail-open remains (a closing `)` eaten by the apt and URL strippers leaves group depth too high). The four acceptance criteria are met and the whole suite's one failure is unrelated.
 
 ## Questions
 
@@ -64,6 +64,54 @@ No issue was filed from this pass.
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 2 — 2026-12-20
+
+Graded base: ac2ea69aeb2a83e2e76548a0f755549643cfe7e2
+
+Behind: merged 1 commit(s) from origin/main before grading
+
+`sync-main.sh --abort-on-conflict`: "merged origin/main (1 commit(s))", exit 0. Also changed on `origin/main`: `ac2ea69` (#518, doctor and version tests); it touches 21 files, none of them `tools/pins.sh`, `tests/pins.test.sh` or `changelog.d/441.md`, so there is nothing of this branch's work to re-check against it. Graded head: `ba79c2a` (code head `7952de5`). `overlap.sh 441` and `overlap.sh --outside 441`: nothing printed, exit 0.
+
+**Scope.** `scope.sh origin/main HEAD`: `suite.shell=true` (suite shell needed for unclassified paths: `.codeo/441/{implement,init,plan,qc}.md`, `changelog.d/441.md`, `tools/pins.sh`), exit 0. No `deploy=` line: no shared environment is configured.
+
+**Build.** The `shell` suite's `build` is `true`: exit 0.
+
+**Tests.** `bash tests/run.sh` (whole suite): `=== FAIL: review.test.sh`, `FAIL: run_repo_context_fails_closed_when_a_header_file_cannot_be_removed — exit: want [15] got [127]`, `1 case(s) failed`, `failed: review.test.sh`; every other file passed, `pins.test.sh` and `image-verify.test.sh` included. The failure is not this change's (finding F5, and round 1: same case, same result on `origin/main`; the `rm` in this container is a guard wrapper).
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| A fixture for `check && x \|\| true && y` fails the check, and a fixture for the shipped agy shape passes it | met | `tests/pins.test.sh` `check_refuses_a_check_whose_status_is_thrown_away` and `check_accepts_a_later_or_that_a_final_and_still_guards`; probes on a scratch copy: ungrouped `C && tar xf /a \|\| true && echo y` exit 1, shipped shape `C && tar xf /a && { agy install \|\| true; } && agy --version` exit 0 |
+| Each of F30, F31 and F32 has a fixture that passes, or a header line that names it | met | `check_accepts_a_redirection_after_an_apt_install`, `check_accepts_a_semicolon_inside_a_later_group`, `check_accepts_a_paren_glued_to_the_checks_echo`; the three pass in the suite run above |
+| The `tools/pins.sh` header lists `ONBUILD RUN` and the ungrouped `\|\| x && y` case if they remain unseen | met | both are now read and refused; the header (`tools/pins.sh:16`, `:26-29`) says so and lists neither as unseen |
+| `bash tests/run.sh pins image-verify` passes | met | the whole-suite run above: only `review.test.sh` failed, so `pins` and `image-verify` passed |
+
+**Round 1's blocking findings.** F1 (blocking in round 1) — fixed by `756b519`: `RUN if curl … && sha256sum -c /a.sha && chmod +x /a; then /a; fi` exits 1 (prev head 0, base 1), as does the `until` form. F2 (blocking in round 1) — fixed by `756b519`: `C && echo "waiting for it" || true`, `echo done for now; sh /a`, `echo do if || true` all exit 1 (prev 0, base 1). The real `if … fi`, `for … done`, `{ …; }` and `$(… || …)` after a check still pass.
+
+**Documentation.** The plan moves no page under `docs/`; checked: none describes these rules, the header of `tools/pins.sh` does. The header agrees with the code on the depth rule, command-position openers, `ONBUILD` and the listed gaps, except one stale line (F3). `changelog.d/441.md` now names the later `;` and a check in a condition. Overlay rules (`invariants-extra`) and wiki rules: none (exit 3).
+
+#### Review — agy
+
+source: agy — summary: criteria met; one blocking fail-open regression, two non-blocking.
+
+- F1 (source: agy, verified here) — `tools/pins.sh:228-232`: `apt_re` and `url_re` run over the whole RUN before `group_depth` counts, and neither character class excludes `)`.
+- F2 (source: agy, non-blocking, not reproduced here) — `tools/pins.sh:228`: `apt_re` skips `>&` and `&>` but not `<&`, so `apt-get install -y /a.deb 0<&-` cuts at a lone `&` and is refused (fail-closed).
+- F3 (source: agy, non-blocking, verified by reading) — `tools/pins.sh:273-274` comment says a `;` "that precedes then or do, hands over", which the code (`hand_re`), the header and the tests no longer do.
+
+#### Findings
+
+- **F1 — blocking, `/codeo:implement`'s (source: agy; also reproduced by this pass's probes).** A closing `)` eaten by the apt or URL stripper leaves group depth above the check's, hiding a later `||`, `&` or `;`. On a scratch copy each line below exits 1 on the base commit (`a963478`) and 0 here (and 0 on the previous head): `C && (apt-get install -y /a.deb) || true`, `C && (apt-get install -y /a.deb); sh /a`, `C && (echo https://e.test/ok) || true`, `C && v=$(apt-get install -y /a.deb) || true` (`C` being `curl -fsSL https://e.test/a.deb -o /a.deb && echo "s  /a.deb" | sha256sum -c -`). `{ apt-get install -y /a.deb; } || true` is still refused, because the `;` stops the stripper before the `}`. Root cause: `check_run` replaces `apt_re` (`[^;&|]`) and `url_re` (`[^[:space:]"'';&|]*`) matches over the full text before the cutting loop, and both classes match `)`, so the `)` never reaches `group_depth` while its `(` or `$(` does. Not mentioned in `implement.md` or the header. The shape of the fix: neither class may consume `)`, then a fixture each (subshell and `$(…)` around an `apt-get install` and around a bare URL, refused after the check), and an accepting twin where the closed group is followed by `&&`.
+- **F2 — non-blocking, `/codeo:implement`'s (source: agy):** `<&` input redirections after an `apt-get install` are falsely refused (fail-closed). Fold it into `apt_re` with `>&` if F1's change touches it anyway.
+- **F3 — non-blocking, `/codeo:implement`'s (source: agy):** the comment at `tools/pins.sh:273-274` still says a `;` before `then` or `do` hands over. Remove the clause.
+- **F4 — non-blocking, `/codeo:implement`'s:** the gaps the header already names (a literal `$(` that is single-quoted, in `$'…'` or backslash-escaped, and an opener after a quoted `&&`, `||` or `|`) still pass shapes the base commit refused (`C && echo '$(' || true`, `C && echo "a | if b" || true`: base 1, head 0). They are documented as limits of a text lint and the plan rules out a shell parser, so they are recorded, not blocking.
+- **F5 — non-blocking, neither skill's:** `tests/review.test.sh` `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed` fails here and on `origin/main` (the `rm` guard wrapper). Pre-existing; not this change's.
+
+No issue was filed from this pass.
+
+**Routing.** F1 is blocking and the code's: the plan asked for depth tracking, and the pre-strip it runs on is what loses the `)`. Fix it with a fixture per shape and re-run `bash tests/run.sh pins image-verify`; F2 and F3 may ride along; then `/codeo:qc` again.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-20 — qc round 1: back to implement (2 blocking) · cost: codeo 1.4.0 · 33m · opus-5-5 296k in + 1.6M cached / 5k out · sonnet-5-5 302k in + 2.6M cached / 8k out · agy 27k in + 12k cached / 50k out (49k thinking, 5m23s, 1 run) · time: model 29m37s · tools 3m37s · network 0m02s · engineer 0m00s · idle 0m00s · wall 33m16s · on linux-x86_64
+- 2026-12-20 — qc round 2: back to implement (1 blocking) · cost: codeo 1.4.0 · 12m · opus-5-5 191k in + 1.9M cached / 7k out · sonnet-5-5 193k in + 1.3M cached / 6k out · agy 31k in + 38k cached / 54k out (52k thinking, 5m38s, 1 run) · time: model 6m23s · tools 5m25s · network 0m01s · engineer 0m00s · idle 0m00s · wall 11m49s · on linux-x86_64
