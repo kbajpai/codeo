@@ -535,10 +535,15 @@ merge_ledger() {
     merged=$(mktemp)
     if git show "$parent:$ledger" > "$theirs" 2>/dev/null; then
         awk -F'|' '
-            function keep(line,   f, n, key, d, dec, w, take) {
-                n = split(line, f, "|"); key = f[2]; d = f[n - 1]; dec = tolower(f[n - 2])
-                gsub(/ /, "", key); gsub(/ /, "", d); sub(/^[ \t]+/, "", dec)
-                w = (dec ~ /^(deferred|fix named)/) ? 1 : 0
+            function keep(line,   f, n, key, d, dec, w, j, take) {
+                n = split(line, f, "|"); key = f[2]; d = f[n - 1]
+                gsub(/ /, "", key); gsub(/ /, "", d)
+                # A "|" in a cell splits it; read every fragment from the Decision on conservatively.
+                w = 0
+                for (j = (n > 5 ? 4 : n - 2); j <= n - 2; j++) {
+                    dec = tolower(f[j]); sub(/^[ \t]+/, "", dec)
+                    if (dec ~ /^(deferred|fix named)/) w = 1
+                }
                 if (!(key in row)) order[++count] = key
                 if (!(key in row)) take = 1
                 else if (weak[key] != w) take = (weak[key] == 1)
