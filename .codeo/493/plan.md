@@ -47,6 +47,15 @@ Decided here, my call unless you object (none of these changes the task list's s
 
 - Engineer's condition on the defaults (2026-12-20, conversation): the allowed-value check lives only on the read path (`get`, `show`), never in `set`/`unset`, so a hand-edited invalid value stays repairable with `config unset` or `config set`.
 
+### Footprint
+
+```
+files:      lib/gate-user.sh, scripts/gate.sh, tests/gate-user.test.sh, tests/gate.test.sh, tests/doctor-3.test.sh, docs/gate.md, changelog.d/493.md, docs/plans/2026-12-20-per-user-gate-settings-fixes-493.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
