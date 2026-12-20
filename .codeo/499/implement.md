@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 1, finished. All seven tasks of `docs/plans/2026-12-19-codeo-ls-richer-list-499.md` are done, reviewed and committed, the build step passes, and nothing is open. `/codeo:qc` grades it next.
+Round 2, finished. The conflict with `origin/main` that `/codeo:qc` round 1 stopped on is resolved and committed (`b033d1a`); the gates pass on the merged tree. `/codeo:qc` grades it next, from step 0.
 
 ## Questions
 
@@ -63,6 +63,26 @@ None. The plan settled the design (Q1-Q8 in `plan.md`), and no question came up 
 
 Nothing in this round uses the shared environment: no `Deployed revision:`.
 
+### Round 2 — 2026-12-20
+
+(send-back from qc.md round 1)
+
+**Finding F1 (merge conflict with `origin/main`) held:** `bash scripts/sync-main.sh` merged `origin/main` (`aef151a`, #500) and conflicted in `.devcontainer/codeo`, `templates/containers/.devcontainer/codeo` and `templates/containers.manifest`, as qc reported.
+
+**What was resolved, and how:** the conflict was only the stamp and hash lines, in all three files (`# codeo-template: 156` against `136`; the manifest's `156 7f34…` against `136 ed81…`). Everything else in the template merged cleanly: #500's change to `cmd_go` (a denied run that pushed a branch is now a note, one that pushed none stops at init without the sign-out hint) sits beside this branch's `cmd_list`, `short_usage` and `help_text` work, and `.devcontainer/README.md` merged without a conflict. The markers were removed by taking one side, and the stamp, the rendered `.devcontainer/codeo` and the manifest were then regenerated with `bash tools/man-embed.sh && bash scripts/containers.sh --stamp && bash scripts/containers.sh --force` (the stamp is now 157). No line of either side's code was edited by hand. `SHA256SUMS` is untouched.
+
+**Checks after the merge** (the tree is `b033d1a`):
+
+- `bash tools/man-embed.sh --check`, `bash scripts/containers.sh --check` and `bash tools/shellcheck.sh`: exit 0.
+- `bash tests/run.sh codeo-command codeo-help manpage completion man-embed template-manifest containers cmd-mode pipefail-safe env-docs readme links quickstart changelog devcontainer`: all cases passed. `bash tests/run.sh codeo-command-go-done-serve` (#500's test, now running against this branch's `codeo`): all cases passed.
+- `bash tests/mac-check.sh`: `suites ok (167s)`, exit 0.
+- `bash tests/run.sh` (whole suite): one failing case, the same one as in round 1 and not caused by this branch: `review.test.sh › run_repo_context_fails_closed_when_a_header_file_cannot_be_removed` (`exit: want [15] got [127]`), which fails identically on a clean `origin/main` here because `rm` resolves to the container's rm-guard wrapper. Every other suite passed.
+- `bash scripts/overlap.sh 499` and `overlap.sh --outside 499`: nothing printed, exit 0.
+- Build (suite `shell`, build command `true`): exit 0.
+
+No documentation page, test or code changed in this round beyond the merge itself. No `Deployed revision:`: this round used no shared environment.
+
 ## Log
 
 - 2026-12-20 — implemented: 7 tasks, build passes, final review and fix wave clean · cost: codeo 1.4.0 · 219m · opus-5-5 308k in + 347k cached / 1k out · sonnet-5-5 1.7M in + 43M cached / 307k out · time: model 162m10s · tools 8m46s · network 0m03s · engineer 47m46s · idle 0m00s · wall 218m45s · on linux-x86_64
+- 2026-12-20 — round 2: merged origin/main (#500), resolved the stamp conflict in 3 files and re-rendered · cost: codeo 1.4.0 · 29m · sonnet-5-5 26k in + 2.6M cached / 7k out · time: model 2m37s · tools 5m59s · network 0m00s · engineer 20m06s · idle 0m00s · wall 28m42s · on linux-x86_64
