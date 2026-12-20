@@ -13,11 +13,13 @@
 # Each row is ok, unverified (the check could not prove anything; printed as `ok` in plain text, so the exit status is
 # untouched, and marked ⚠️ in the --markdown table, where ok is ✅ and fail is ❌) or fail.
 #
-# Checks, in the order they run. Always printed: config, schema, plugin-pin (the running plugin against plugin.ref),
-# plugin-allow (the pin against the default branch's allow-list), codename, config-keys (every key in the config
+# Checks, in the order they run. Always printed: config, schema, plugin-pin (the installed codeo plugin against plugin.ref: read from
+# the installed-plugins file, CODEO_PLUGINS_FILE, else $CLAUDE_CONFIG_DIR/plugins/installed_plugins.json, else
+# ~/.claude/plugins/installed_plugins.json, the project's own entry before the user's; the running tree's version when
+# that file has no codeo entry), plugin-allow (the pin against the default branch's allow-list), codename, config-keys (every key in the config
 # against lib/config-keys.tsv), gh-auth, gh-scopes, board, ruleset, ruleset-base, ruleset-review, ruleset-bypass,
 # ruleset-branches, ruleset-tags (judged only when plugin.repo names this repository), ruleset-claims (no active
-# branch ruleset blocks codeo-claim/** or codeo-live/**), suites, deps, git-identity (user.name and user.email, as git
+# branch ruleset blocks codeo-claim/** or codeo-live/**; judged under gate.mode local too), suites, deps, git-identity (user.name and user.email, as git
 # sees them in the project), overlays and superpowers (found under CLAUDE_CONFIG_DIR).
 # Printed only when they apply:
 #   priority-labels  only when issue.priority is true.
@@ -26,8 +28,10 @@
 #                    gatekeeper's tools (flock, setsid with --wait, git, gh, jq, shellcheck, and tar when gate.macMode is not off) are found, an
 #                    installed shellcheck other than the one tools/shellcheck.sh pins fails, a missing timeout is a warning, and
 #                    with gate.macMode not off a gate.macHost (or CODEO_GATE_MAC_HOST) answers ssh. The ruleset rows
-#                    follow the committed gate.mode, not the effective one: they are printed ok, not checked, and no
-#                    ruleset is read only when the committed gate.mode is local.
+#                    follow the committed gate.mode, not the effective one: under a committed local, ruleset and the five
+#                    ruleset-* rows (base, review, bypass, branches, tags) are printed ok, `not checked, gate.mode is
+#                    local`, the base branch's rules are not read, and ruleset-claims is read and judged (the rulesets
+#                    list, not the base branch's rules).
 #   tools            only in a dev container, and only when the config lists tools.
 #   agy              only when the configured review.agy.command is found or any review.agy.* key is set. Fails only
 #                    for an invalid review.agy.* setting; installed or not, signed in or not and the model are
