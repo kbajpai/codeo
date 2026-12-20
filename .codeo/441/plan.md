@@ -1,0 +1,71 @@
+# Issue #441 — plan
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/441 |
+| Branch | `fix/441-close-tools-pins-sh-check` |
+| Updated | 2026-12-20 |
+
+## Where this stands
+
+Explored `tools/pins.sh` (`check_run`, `lead_strip`, `check_add`, `check_instructions` and the header), `tests/pins.test.sh`, `tests/image-verify.test.sh`, the three Dockerfiles and #391's `qc.md` and `implement.md`. Every finding was probed on a scratch copy; the results are under Notes. Q1 and Q2 are open: they decide which findings are fixed in code and which are only named in the header. Nothing is drafted until they are answered. The engineer asked for an agy review of the draft (`/codeo:plan agy`); it runs at the review gate.
+
+## Questions
+
+### Q1 — F30, F31 and F32: fix all three in the code, or name some in the header only?
+
+**Why it matters:** the issue accepts either for each one ("a fixture that passes, or a header line that names it"). A fix adds code and a passing fixture to the plan; a header line adds one sentence and leaves the false refusal in place.
+
+What each fix would be:
+- **F31** (a `;` inside a later `if … fi` or `{ a; b; }` is refused). The group-depth tracking F29 needs settles this too: a `;`, `||` or `&` inside a group that opens after the check is ignored. No extra code beyond F29's. The `if …; then … check; else … check; fi && x` form needs one more rule: a check that ends a `then` branch (before `; else` or `; elif`) is treated like a check that ends a group.
+- **F30** (`2>&1` after an `apt-get install` is read as a lone `&`). One change to `apt_re`, so the strip does not stop at the `&` of a redirection.
+- **F32** (a `(` glued to the check's `echo` is refused as "used before checked"). `lead_strip` strips a glued `(` or `{` as `has_bang` already does.
+
+**Options:**
+- (a) Fix all three, each with a passing fixture. **Recommended**: F31 comes with F29's change anyway, and F30 and F32 are a few lines each.
+- (b) Fix F31 only (it comes with F29); name F30 and F32 in the header.
+- (c) Name all three in the header; the depth tracking then only refuses F29 and the `;` rule stays as it is.
+
+**Answer:**
+
+### Q2 — Which of the other findings does this issue fix, and which does it only name in the header?
+
+**Why it matters:** the acceptance criteria cover F29-F33 only; the issue's text also lists F27, F28, F8 and the deferred minors without saying what to do with each. Each "fix" below is a task with a fixture; each "header" is one sentence; each "nothing" is left as it is.
+
+Probed today on a scratch copy (see Notes):
+
+| Item | Today | Proposed |
+|---|---|---|
+| F33 `ONBUILD RUN curl …` is not read (passes) | a hole | **fix**: read `ONBUILD RUN` and `ONBUILD ADD` like `RUN` and `ADD`; about three lines in `check_instructions` |
+| F27 `ADD "https://…" /x` quoted passes | a hole | **fix**: strip the quotes around an `ADD` word before it is matched |
+| `sha256sum -c <(curl …)`: a download inside the check's own stage passes | a hole | **fix**: a check stage that itself holds `curl` or `wget` is refused |
+| F28 a quoted `;` after a check (`&& echo "done; ok"`) is refused | false refusal | **header**: a fix needs quote tracking, and the lint relies on cutting inside `"$( … )"` |
+| `case … esac` after a check is refused (its `;;`) | false refusal, not recorded before | **header** |
+| F8 `sha256sum --check` | already accepted, with a fixture | nothing |
+| F8 a check in the condition of an `if` | refused, named in the header | nothing |
+| `which curl`, `ls /usr/bin/curl`, an indented `FROM`, the JSON form of `ADD` | named in the header | nothing |
+| "no negative control that an `ADD` inside the toolchain section is not judged" | out of date: #392 made `check` judge the section | **fix (test only)**: one fixture that a remote `ADD` inside the section is refused |
+
+The three fixes marked "a hole" let an unchecked download through today; the two false refusals fail closed.
+
+**Options:**
+- (a) As proposed in the table. **Recommended.**
+- (b) Criteria only: F33 and everything else in the table is named in the header and nothing but F29-F32 changes in the code.
+- (c) As proposed, with changes (say which rows).
+
+**Answer:**
+
+## Notes
+
+- 2026-12-20 — Probes on a scratch copy of the three Dockerfiles, `C` being `curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c -`. Passes today (exit 0): `C && sh /a || true && test -x /a` (F29); `C && tar xf /a && { agy install || true; } && agy --version` (the shipped agy shape); `ONBUILD RUN curl …` (F33); `ADD "https://e.test/x" /tmp/x` (F27); `sha256sum --check` (F8); `sha256sum -c <(curl …) && sh /a`; `C && v="$(cat /v || echo 0)" && sh /a`; `C && ( agy install || true ) && agy --version`. Refused today (exit 1): `C && apt-get install -y /a.deb >/dev/null 2>&1` (F30, "followed later by &"); `C && if [ -d /x ]; then rm -rf /x; fi && tar xf /a`, `C && { tar xf /a; rm -f /a; } && true` and `if …; then curl … && check; else curl … && check; fi && tar xf /a` (F31); `curl … && (echo "s  /a" | sha256sum -c -) && tar xf /a` (F32); `C && echo "done; ok"` (F28); `C && case "$(uname -m)" in x86_64) a=1 ;; *) a=2 ;; esac && sh /a`; `C && { [ -x /a ] || { echo no >&2; exit 1; }; } && sh /a`.
+- 2026-12-20 — F29's fix turns an existing fixture round: `check_accepts_a_later_or_that_a_final_and_still_guards` in `tests/pins.test.sh` asserts that `… sha256sum -c - && sh /a || true && test -x /usr/bin/agy` passes. That is the F29 shape, so the plan rewrites the case to the grouped agy shape and moves the ungrouped line to the refused list.
+- 2026-12-20 — Decided without a question: one pull request; no task runs on the engineer's host (the lint is text only, no Docker build is needed); `changelog.d/441.md` gets a fragment, as #391's `pins.sh check` changes did; `tools/pins.sh` is not in `SHA256SUMS`, so no checksum moves.
+- 2026-12-20 — Other workflows in flight: #412 (`fix/412-close-triage-scan-prune-plansdir`, kbajpai, at `init`, waiting on its own plan questions) and #491 (`fix/491-check-ruleset-claims-under-gate`, kbajpai, at `init`). Neither has a footprint yet and neither branch has changed a file, so there is nothing to compare; `overlap.sh` runs again at the hand-off.
+
+## Outcome
+
+_Pending — written at the hand-off._
+
+## Log
+
+- 2026-12-20 — Q1-Q2 raised · cost: codeo 1.4.0 · 3m · fable-5-2 131k in + 1.3M cached / 16k out · time: model 2m38s · tools 0m19s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m57s · on linux-x86_64
