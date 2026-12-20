@@ -85,6 +85,19 @@ boundary_canary_files() {
     check "boundary-$c-result.txt holds no /home/, /Users/ or /var/folders/ path" bash -c '! grep -qE "/home/|/Users/|/var/folders/" "$1"' _ "$f"
   done
   case_built_result_shape
+  case_built_empties_scratch_before_each_session
+}
+
+# case_built_empties_scratch_before_each_session: a structural check (the canary cannot run in the suite).
+# Inside candidate_built, comment lines aside, a line that makes the scratch directory removable without
+# following links and a line that deletes its contents both come before the `session` call.
+case_built_empties_scratch_before_each_session() {
+  local f="$fx/boundary-canary.sh" body
+  body=$(awk '/^candidate_built\(\) \{/ { on = 1; next } on && /^\}/ { exit } on && $0 !~ /^[[:space:]]*#/ { print }' "$f")
+  check "candidate_built: the scratch directory is made removable without following links before the session call" \
+    bash -c 'printf "%s\n" "$1" | awk "/bash \"\\\$built_cli\" session/ { exit } /find \"\\\$scratch\" -mindepth 1 ! -type l -exec chmod u\+rwX/ { n++ } END { exit n > 0 ? 0 : 1 }"' _ "$body"
+  check "candidate_built: the scratch directory's contents are deleted before the session call" \
+    bash -c 'printf "%s\n" "$1" | awk "/bash \"\\\$built_cli\" session/ { exit } /find \"\\\$scratch\" -mindepth 1 -delete/ { n++ } END { exit n > 0 ? 0 : 1 }"' _ "$body"
 }
 
 # case_built_result_shape: the built candidate's recorded result. Every probe line has the expected

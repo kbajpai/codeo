@@ -532,6 +532,9 @@ candidate_built() {
     # profile b's loss of the checkout's other bits is the library's doing; both start from a readable checkout
     chmod 0755 "$checkout"
     chmod 0644 "$checkout/keep.txt"
+    # each profile starts from the empty scratch directory the library requires; links are never followed
+    find "$scratch" -mindepth 1 ! -type l -exec chmod u+rwX {} \;
+    find "$scratch" -mindepth 1 -delete
     rc=0
     bash "$built_cli" session "$p" --checkout "$checkout" --scratch "$scratch" -- bash "$built_self" __built_driver "$p" 2>"$rec/session-err-$p" || rc=$?
     if [ ! -s "$rec/lines-$p" ]; then
