@@ -1284,3 +1284,12 @@
 | `qc:491:F2` | review.test.sh rm-shim case fails under the container rm guard | filed #519 | 2026-12-20 |
 | `issue:519` | Make the review.test.sh rm-shim case pass in a container shell, filed 2026-12-20 | ready | 2026-12-20 |
 | `scan:491` | every item decided | scanned | 2026-12-20 |
+| `qc:441:fail-open-gaps` | #441 tools/pins.sh lint fail-open gaps | already #521 | 2026-12-20 |
+| `implement:441:phantom-group` | #441 phantom group from a bare if/for/while/until or quoted bracket | already #521 | 2026-12-20 |
+| `qc:441:false-refusals-minors` | #441 false refusals and minors in tools/pins.sh | already #521 | 2026-12-20 |
+| `qc:441:F5` | review.test.sh rm-shim case, noted in #441 | already #519 | 2026-12-20 |
+| `qc:412:F2-F3` | #412 prune.sh unquoted plan loop and two prune: lines | already #522 | 2026-12-20 |
+| `implement:412:deferred-minors` | #412 deferred minors for triage | already #522 | 2026-12-20 |
+| `qc:412:F1` | review.test.sh rm-shim case, noted in #412 | already #519 | 2026-12-20 |
+| `scan:412` | every item decided | scanned | 2026-12-20 |
+| `scan:441` | every item decided | scanned | 2026-12-20 |
