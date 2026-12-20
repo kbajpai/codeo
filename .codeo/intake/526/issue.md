@@ -1,4 +1,4 @@
-# Draft — Close the five lagging summaries in codeo.1 and .devcontainer/README.md left by #516
+# Issue #526 — issue
 
 | | |
 |---|---|
@@ -7,7 +7,7 @@
 
 ## Where this stands
 
-Delegated by `/codeo:triage` run 7 (item `implement:516:lagging-summaries`). Draft is at the review gate, awaiting approval.
+Filed as #526, in the Backlog.
 
 ## Questions
 
