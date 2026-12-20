@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Code, docs and tests for the per-user gate layer are read. Two of the acceptance criteria are written as "either … or …", and each choice changes the tasks, so they are Q1 and Q2 below. Everything else is decided (see `## Notes`); drafting starts once both are answered.
+Q1 and Q2 are answered (watch re-reads settings every cycle; a symlinked `gate.json` is refused). The engineer also confirmed the `## Notes` defaults, with one condition: the allowed-value check stays on the read path (`get`, `show`) so `set` and `unset` can still repair a hand-edited invalid value. The draft plan is at `.codeo/493/plan-draft.md`, awaiting approval.
 
 ## Questions
 
@@ -22,6 +22,7 @@ Code, docs and tests for the per-user gate layer are read. Two of the acceptance
 - **(c) document only.** `docs/gate.md` says a running `watch` keeps the settings it started with and must be restarted after `config set|unset` or a `.codeo/config.json` edit. No code, no test.
 
 **Answer:**
+(a) — re-read settings every cycle in watch and exit 2 with the usual refusal once the effective mode is no longer local (and update docs/gate.md to match). _(Relayed by the engineer in the conversation on 2026-12-20, copied verbatim.)_
 
 ### Q2 — When `gate.json` is a symbolic link, should `config set` / `config unset` refuse, or write through the link?
 
@@ -31,6 +32,7 @@ Code, docs and tests for the per-user gate layer are read. Two of the acceptance
 - **(b) write through.** The link stays and its target is rewritten atomically (a temp file beside the target). Kinder to someone who keeps the file in a dotfiles repository; a dangling link or a chain of links needs its own handling and tests.
 
 **Answer:**
+(a) — refuse config set and config unset on a symlinked gate.json with a message naming the link and its target. (Check -L before -e in gate_user_unset so a dangling symlink is refused too.) _(Relayed by the engineer in the conversation on 2026-12-20, copied verbatim.)_
 
 ## Notes
 
@@ -43,6 +45,8 @@ Decided here, my call unless you object (none of these changes the task list's s
 - **Other workflows in flight** (#342, #362, #499): none touches `lib/gate-user.sh`, `scripts/gate.sh`, `scripts/doctor.sh`, `docs/gate.md` or the gate and doctor tests. #499 changes `.devcontainer/README.md`; this plan leaves that file alone (its `codeo gate` row stays true), so no overlap question is raised.
 - No invariants document, no shared environment and no `wiki` module are configured. The lock's `host` is `container`, and no task needs the engineer's own host.
 
+- Engineer's condition on the defaults (2026-12-20, conversation): the allowed-value check lives only on the read path (`get`, `show`), never in `set`/`unset`, so a hand-edited invalid value stays repairable with `config unset` or `config set`.
+
 ## Outcome
 
 _Pending — written at the hand-off._
@@ -50,3 +54,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-20 — Q1-Q2 raised · cost: codeo 1.4.0 · 1m · fable-5-2 94k in + 713k cached / 7k out · time: model 1m14s · tools 0m13s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m27s · on linux-x86_64
+- 2026-12-20 — answers read, draft written to plan-draft.md, awaiting approval · cost: codeo 1.4.0 · 5m · fable-5-2 97k in + 827k cached / 8k out · sonnet-5-5 111k in + 515k cached / 14k out · time: model 2m53s · tools 0m13s · network 0m04s · engineer 1m39s · idle 0m00s · wall 4m49s · on linux-x86_64
