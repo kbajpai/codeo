@@ -594,7 +594,7 @@ The issue body still carries criteria 1 and 4 as first written; it agrees with `
 - **A6 (non-blocking) — `agy-boundary.sh exec --cwd` changes directory as the invoking user before switching users (`scripts/agy-boundary.sh:117-120`).** source: agy. Holds against the code: `cd -- "$cwd"` runs before `exec "${boundary_prefix[@]}"`, so a `--cwd` the invoking user cannot enter fails before `runuser` starts. It fails closed (nothing runs), and `review.sh` changes directory inside the prefix; a usability gap of the helper's `exec`, implement's.
 
 **Findings.**
-- **F1 (blocking in close.md round 2) — CI shard 6/6 failed on the 120 s walk bound — fixed by `efc57ec`**, the bound the engineer chose at implement Q1 (300 s, elapsed seconds in the failure line). Settled here by the code, the pin and the docs; settled on the runner only by the pull request's next CI run.
+- **F1 — non-blocking now, fixed by `efc57ec`: the CI failure close.md round 2 sent back (shard 6/6 failed on the 120 s walk bound)**, the bound the engineer chose at implement Q1 (300 s, elapsed seconds in the failure line). Settled here by the code, the pin and the docs; settled on the runner only by the pull request's next CI run.
 - **F2 — non-blocking, implement's.** A4, A5 and A6: the scratch-path symlink hand-back, the fail-open world-writable scan and the `exec --cwd` order. None widens what the second user can reach.
 - **F3 — non-blocking, the engineer's.** Criteria 1 and 4 on #342 are still worded as first filed; the engineer rewords them before the merge, to the readings plan Q1 and Q2 recorded (qc Q5).
 - **F4 — non-blocking.** The plan text still says 120 s (two lines); the deferred minors recorded in `implement.md` rounds 7 and 8 stand.
