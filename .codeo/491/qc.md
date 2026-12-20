@@ -133,9 +133,9 @@ Round 2 moved two pages: `docs/troubleshooting.md` no longer names the test seam
 
 #### Review — agy
 
-`source: agy`, exit 0. Summary: criteria 1-5 met; one blocking finding, one non-blocking.
+`source: agy`, exit 0. Summary: criteria 1-5 met; one claim marked blocking by agy (A1, rejected below) and one non-blocking finding (A2).
 
-- A1 (`source: agy`, blocking in agy's words) — the same finding as round 1: "`tests/fixtures/doctor-lib.sh` never adds `unset CLAUDE_CONFIG_DIR`". **Rejected, with evidence:** `tests/fixtures/doctor-lib.sh:130` reads `unset CLAUDE_CONFIG_DIR` (line 129 on `origin/main`), so the plan's step needed no diff; agy read the diff, not the file. Not a finding. (Round 1's run of the doctor and version tests with a hostile `CLAUDE_CONFIG_DIR` passed.)
+- A1 (`source: agy`, severity given by agy as blocking; rejected, so not a finding) — the same claim as round 1: "`tests/fixtures/doctor-lib.sh` never adds `unset CLAUDE_CONFIG_DIR`". **Rejected, with evidence:** `tests/fixtures/doctor-lib.sh:130` reads `unset CLAUDE_CONFIG_DIR` (line 129 on `origin/main`), so the plan's step needed no diff; agy read the diff, not the file. Not a finding. (Round 1's run of the doctor and version tests with a hostile `CLAUDE_CONFIG_DIR` passed.)
 - A2 (`source: agy`, non-blocking) — `pin_installed` in `tests/doctor-2.test.sh:518` writes an installed-plugins file with no `superpowers@…` entry, so the `superpowers` row also fails in those runs; the exit codes of `doctor_plugin_pin_judges_the_installed_plugin_when_older` are then not driven by `plugin-pin` alone, and `doctor_plugin_pin_installed_plugin_equal_to_the_pin_is_ok` does not assert `rc=0`. Real but small: each case asserts the exact `plugin-pin` line, which is what it exists to prove. Recorded as F2.
 
 #### Findings
