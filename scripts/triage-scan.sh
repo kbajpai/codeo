@@ -70,8 +70,11 @@ open_numbers() {
             if (n < 5) next
             fp = trim(f[2]); gsub(/`/, "", fp)
             if (fp !~ /^(qc|implement):[0-9]+:/) next
-            dec = tolower(trim(f[n - 2]))
-            if (dec ~ /^(deferred|fix named)/) weak[fp] = 1; else firm[fp] = 1
+            # A "|" in a cell splits it; read every fragment from the Decision on conservatively.
+            isweak = 0
+            for (i = (n > 5 ? 4 : n - 2); i <= n - 2; i++)
+                if (tolower(trim(f[i])) ~ /^(deferred|fix named)/) isweak = 1
+            if (isweak) weak[fp] = 1; else firm[fp] = 1
         }
         END {
             for (fp in weak) if (!(fp in firm)) { split(fp, p, ":"); print p[2] }
@@ -92,7 +95,7 @@ if [[ $mode == settle ]]; then
     today=${CODEO_TODAY:-$(date -u +%F)}
     open_now=$(open_numbers union)
     for n; do
-        if printf '%s\n' "$open_now" | grep -qx "$n"; then
+        if grep -qx -- "$n" <<<"$open_now"; then
             echo "triage-scan: #$n has an undecided item; not marked scanned" >&2
         else
             # shellcheck disable=SC2016
