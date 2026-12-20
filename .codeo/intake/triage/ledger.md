@@ -712,255 +712,255 @@
 | `scan:377` | every item decided | scanned | 2026-12-17 |
 | `scan:382` | every item decided | scanned | 2026-12-17 |
 | `scan:450` | every item decided | scanned | 2026-12-17 |
-| `qc:34:F1` | F1 non-blocking — `README.md:27`: the `doctor` list reads as exhaustive but omits `schema` | deferred | 2026-12-18 |
-| `qc:36:N4` | N4 — non-blocking, implement's. `devcontainer-start.sh:15`: the comment about equal mount  | deferred | 2026-12-18 |
-| `qc:36:carried-round-2-review-minors` | Carried from the reviews of round 2, all non-blocking and fail-safe: the unquoted `for wor | deferred | 2026-12-18 |
-| `implement:36:private-companion-repo` | A private companion repo for golden replay data and shadow-run notes was suggested as a se | deferred | 2026-12-18 |
-| `qc:45:manual-checks` | Manual checks (engineer, not yet made): the picker (`claude --resume`) and claude.ai/code  | deferred | 2026-12-18 |
-| `qc:51:F3` | F3 (non-blocking, unchanged) — an engineer with no host `~/.gitconfig` and no `GIT_AUTHOR_ | deferred | 2026-12-18 |
-| `qc:58:F4` | F4 — non-blocking. The branch's existence on 2026-11-12 is from planning-time observation  | deferred | 2026-12-18 |
-| `qc:70:K2` | `role.sh:132`: the finished refusal says \"/codeo:cleanup in the home container prints how | deferred | 2026-12-18 |
-| `qc:70:K3` | `role.sh:163-172`: in the folder `codeo-home` holding a lock, a home-only skill is told \" | deferred | 2026-12-18 |
-| `qc:70:K4` | `role.sh:96-108`: finished is judged from `origin/<base>` without a fetch, so a clone that | deferred | 2026-12-18 |
-| `qc:70:K5` | `docs/handoff.md:387`: the `cleanup` row gives one of its two endings ... with nothing pro | deferred | 2026-12-18 |
-| `qc:70:K6` | `skills/cleanup/SKILL.md:3`: the frontmatter description lists four proofs and omits the l | deferred | 2026-12-18 |
-| `qc:70:K8` | `skills/close/SKILL.md:3` and `skills/cleanup/SKILL.md:3` share a trigger phrase (\"clean  | deferred | 2026-12-18 |
-| `qc:70:own-note` | `role.sh:98-102` reads a clone with both a live `.codeo/<N>` and a base-carried `done/<N>` | deferred | 2026-12-18 |
-| `implement:70:plugin-pin-overlay-points` | the installed, pinned plugin (v1.0.6) does not know the `<skill>/role-guard` or `cleanup/r | deferred | 2026-12-18 |
-| `qc:75:F2` | F2 (non-blocking, no action) — `.codeo/75/issue.md:10` says the only release issue, #61, i | deferred | 2026-12-18 |
-| `qc:99:F23` | F23 — non-blocking — note for `/codeo:close`. ... On the consolidated branch, `.devcontain | deferred | 2026-12-18 |
-| `qc:103:F15` | `waits_of` calls `claim.sh --stash-live \"$n\" \"$branch\" .` ... In a project kept in a s | deferred | 2026-12-18 |
-| `qc:103:F16` | For a close send-back round with no `qc round at review:` line, `waits:` stays `/codeo:qc` | deferred | 2026-12-18 |
-| `implement:103:inherited-minors` | A verdict naming both `/codeo:plan` and `/codeo:implement` routes to implement. This order | deferred | 2026-12-18 |
-| `qc:104:F17` | `scripts/live.sh:9` says the signal is \"one parentless commit on the empty tree\", but th | deferred | 2026-12-18 |
-| `qc:104:F18` | `tests/live-signal.test.sh:148-152`: the last case starts detached beats against an unreac | deferred | 2026-12-18 |
-| `qc:104:F19` | `tests/live.test.sh:308-311` asserts a hung login lookup takes at most 3 whole seconds aga | deferred | 2026-12-18 |
-| `qc:104:F20` | A crashed session's ref is never deleted and `inflight.sh` fetches every ref, so origin ga | deferred | 2026-12-18 |
-| `qc:118:F7` | `docs/handoff.md:173` is 285 characters where its neighbours wrap at about 100; the 100-co | deferred | 2026-12-18 |
-| `qc:118:F8` | `tests/live-signal.test.sh:181` uses the awk interval `/^# {10,}/`. ... mawk 1.3.3 (older  | deferred | 2026-12-18 |
-| `qc:118:F9` | \"at 10 or more the hook can end `clear` during the REST delete\" is imprecise: at 20 or m | deferred | 2026-12-18 |
-| `qc:138:F24` | `hooks/live-signal.sh:44-46` bounds the whole `lock.sh take web` by `timeout 8`, including | deferred | 2026-12-18 |
-| `qc:138:F9` | `lock.sh take web` prints `lock: …` lines on `SessionStart` stdout (`.claude/settings.json | deferred | 2026-12-18 |
-| `qc:143:F11` | The minors parked in `implement.md` (an interrupt leaving `.<name>.XXXXXX`/`.lookup.XXXXXX | deferred | 2026-12-18 |
-| `qc:188:F4` | Three changed sentences have no test pin: `docs/release-checklist.md:92`, `docs/home-check | deferred | 2026-12-18 |
-| `qc:188:F6` | `skills/cleanup/SKILL.md:84`: "a validly named" is not defined anywhere in the skill; the  | deferred | 2026-12-18 |
-| `qc:188:F7` | `skills/close/SKILL.md:550`: "drop the `refs/heads/` prefix first" follows "Each line it p | deferred | 2026-12-18 |
-| `qc:188:F11` | The tracker is `CODEO_TRACK` when set" is slightly loose, since the scripts use `${CODEO_T | deferred | 2026-12-18 |
-| `qc:188:cleanup-skill-line-52` | `skills/cleanup/SKILL.md:52` says an issue whose only failed proof is `name` "still gets i | deferred | 2026-12-18 |
-| `qc:194:G7` | `codeo-container.sh --login-from-serve` is accepted from any local caller, who can point ` | deferred | 2026-12-18 |
-| `implement:194:round2-deferred-minors` | the recorded-override matcher does not track code fences inside `## Notes`; … `doctor`'s C | deferred | 2026-12-18 |
-| `qc:195:F1` | a `CODEO_GITHUB_LOGIN` that *matches* the pushed owner passes `verify` and `take` (with th | deferred | 2026-12-18 |
-| `qc:195:F2` | `README.md:339` (init, "It writes") still says "A failed assignment is reported in the clo | deferred | 2026-12-18 |
-| `qc:195:F3-F5` | `close-16` says to remove "the login `user whoami` prints", which is `<login><TAB><type>`; | deferred | 2026-12-18 |
-| `qc:196:F6` | A failing first take loses the issue's place in the queue; documented. Restoring the wait  | deferred | 2026-12-18 |
-| `qc:196:F7` | `README.md` (about lines 460-466, hook order and `hooks.onLeaseChange` wording) … Known ga | deferred | 2026-12-18 |
-| `qc:196:F10` | `user_label` in `scripts/live.sh:121-127` falls back to `git config user.name` or the assi | deferred | 2026-12-18 |
-| `qc:196:F11` | `clear` and `sweep` never delete the old-layout `refs/codeo/live/<N>/<machine>`; where the | deferred | 2026-12-18 |
-| `qc:196:F12` | The skills' exit-3 text does not say that a step 0 that needed `--override` must pass it a | deferred | 2026-12-18 |
-| `qc:196:F36` | `release-all <M>` removes `waiting/*-<M>.md` without checking the login or checkout, so an | deferred | 2026-12-18 |
-| `qc:196:F39` | An owner's steal is guarded by the live signal only, not by the lease's age, so a second c | deferred | 2026-12-18 |
-| `implement:196:stash-card-ready` | In `/codeo:close`'s stash path, after `release-all` exits 1 the assignee is still removed  | deferred | 2026-12-18 |
-| `implement:196:round3-followups` | `clear` with no cached login makes one bounded lookup and up to two deletes (24 s at the d | deferred | 2026-12-18 |
-| `implement:196:deferred-minors` | SIGKILL and SIGHUP between publish and the end of the hooks leave the lease for a manual ` | deferred | 2026-12-18 |
-| `qc:197:F7-F9` | `skills/plan/SKILL.md:264` (`inflight.sh --except <N>`) states no stop on exit 1 … The sev | deferred | 2026-12-18 |
-| `qc:197:F12` | The tracker recognises its comment only by author association (decision Q4-a); a login who | deferred | 2026-12-18 |
-| `qc:197:F20` | `README.md:578` says … "the move to In progress is refused with `board: skipped`". In a ho | deferred | 2026-12-18 |
-| `qc:197:F21-F27` | (F23) `skills/init/SKILL.md` steps 6.5 and 9: the assignee re-read does not exempt the act | deferred | 2026-12-18 |
-| `implement:197:hosted-proxy-push-untested` | the atomic push through a hosted-session proxy could not be tested here (`init` fails clos | deferred | 2026-12-18 |
-| `implement:197:resume-skipped-assignee` | 'Resume skipped when the stash left an assignee' … is conservative, not unsafe; left as is | deferred | 2026-12-18 |
-| `implement:197:review-minors` | `mark` verify treats a row erased entirely as success and matches any active row of that k | deferred | 2026-12-18 |
-| `implement:198:later-work-round1` | `skills/triage/SKILL.md` lines 84 and 199 still describe a draft as `new-<slug>/` and say  | deferred | 2026-12-18 |
-| `implement:198:later-work-round2` | the triage `must_lack` guards cover four of the ten sites that moved from `## Outcome` to  | deferred | 2026-12-18 |
-| `qc:199:F21` | Credentials in `CODEO_REPO_URL` (`https://user:TOKEN@github.com/o/n.git`) reach the `codeo | deferred | 2026-12-18 |
-| `qc:199:F24` | The sandbox's repository check runs after the sandbox is created and its start script has  | deferred | 2026-12-18 |
-| `qc:199:F26` | `volume_labels` joins three labels with `$'\001'` in the launcher, which must run on bash  | deferred | 2026-12-18 |
-| `qc:199:F30` | `codeo rm --force` with `/workspaces` mounted from another volume or an unreadable mount r | deferred | 2026-12-18 |
-| `qc:200:F4` | `/codeo:init`'s resume of a stashed dossier written by a newer codeo has no skew check; `l | deferred | 2026-12-18 |
-| `qc:200:F9` | `doctor` reads `plugin.ref` from `.codeo/config.json`, which only the container scripts re | deferred | 2026-12-18 |
-| `qc:200:F5-F8-F11` | the footprint in `plan.md` omits `lib/env.sh`, `tests/init.test.sh` and `tests/readme.test | deferred | 2026-12-18 |
-| `qc:200:F23` | One stray newer stamp (a pre-release run once on a project pinned to an older release) lea | deferred | 2026-12-18 |
-| `qc:200:F25` | The refusal for an unreadable stamp ends "update this codeo", while the docs say updating  | deferred | 2026-12-18 |
-| `qc:200:F29` | A non-string `plugin.ref` reads as `not pinned`; `plugin.repo` goes into the install URL w | deferred | 2026-12-18 |
-| `qc:200:F24-F26-F27-F28-F30-F31` | `config-keys` shows an array element as `suites.[].paralel` without an index or name, and  | deferred | 2026-12-18 |
-| `qc:200:F14-F15-F16` | The fence skip in `lib/version.sh` toggles only on a line starting with three backticks; a | deferred | 2026-12-18 |
-| `qc:204:G4` | the send-back waits for the next run's step 9. This is the design ruled in round 2 of impl | deferred | 2026-12-18 |
-| `qc:204:G7` | The push-before-`pr create` check joins the two steps' text, so any `git push` in step 4 p | deferred | 2026-12-18 |
-| `qc:204:G8` | On a return from review the staged rename waits for step 7; a run interrupted before it co | deferred | 2026-12-18 |
-| `qc:204:J1` | a pull request merged in that window leaves no record of its number, `/codeo:close` stops  | deferred | 2026-12-18 |
-| `qc:204:J2` | \"step 3 sends nothing back there and the run goes on to steps 6-7\" sits in the first con | deferred | 2026-12-18 |
-| `qc:204:J3` | \"the two resumed rows\" is ambiguous with three rows named \"resumed\". | deferred | 2026-12-18 |
-| `qc:204:J4` | The comment says \"the live dossier on the base side of the move still fails\" but only th | deferred | 2026-12-18 |
-| `qc:204:J5` | `lock.sh verify --override` writes its `override:` line into the local `init.md` | deferred | 2026-12-18 |
-| `implement:204:deferred-minors` | Open and left as deferred minors: step 3's sentence for the resumed-after-`pr create` row  | deferred | 2026-12-18 |
-| `qc:206:G3` | `docs/extension-points.md` (the `cleanup/removal-command` section) says `{{N}}` \"prints a | deferred | 2026-12-18 |
-| `qc:206:G4` | The README skills-table row says \"it stops listing them\", and the stderr note says recor | deferred | 2026-12-18 |
-| `qc:206:G5` | The `scripts/intake.sh` header says `commit` puts the directory \"as it stands in the work | deferred | 2026-12-18 |
-| `qc:207:F15` | main's `## Unreleased` section (#181) stays in `CHANGELOG.md`, so the first `assemble` aft | deferred | 2026-12-18 |
-| `qc:217:F12` | `tests/inventory.test.sh` changed (the init rule count 11 → 12) and is not in `plan.md`'s  | deferred | 2026-12-18 |
-| `qc:224:readme-omissions` | Later work: the README omissions Q1 left out (the older ones; the #217 and #207 ones are i | deferred | 2026-12-18 |
-| `qc:227:F1` | `tests/meta-skill.test.sh` (one needle at `:109`, commit `0b852fe`) is outside the plan's  | deferred | 2026-12-18 |
-| `qc:239:deferred-minors` | No linked-worktree test for `seq_file` was added (accepted gap: the plan's Review Focus as | deferred | 2026-12-18 |
-| `qc:240:r5F1` | `docs/home-checkout.md:66`: \"the hook returns early\" is wrong for a `git -C <worktree>`  | deferred | 2026-12-18 |
-| `qc:240:r5F2` | state the refusal of a newest `Config schema:` that is not a number as unconditional; `too | deferred | 2026-12-18 |
-| `qc:240:r5F3` | `.devcontainer/codeo.1:65` and `go --help` say an init or verify failure is followed by th | deferred | 2026-12-18 |
-| `implement:240:parked-minors` | Parked minors from the task reviews, none blocking: the schema-refusal message could name  | deferred | 2026-12-18 |
-| `qc:243:F4` | `overlap.sh --outside 243` prints `.sbx/README.md` and `tests/devcontainer.test.sh`, which | deferred | 2026-12-18 |
-| `qc:244:K5` | A merged close can post a second total comment when step 16 keeps the lock and the re-run  | deferred | 2026-12-18 |
-| `qc:244:F9` | `tests/clock-skills.test.sh` is outside the footprint; `plan.md` has no round 2, so it is  | deferred | 2026-12-18 |
-| `implement:244:deferred-minors` | Minor findings deferred, none blocking: the exact-60 s boundary has no fixture; `FOO=1 gh  | deferred | 2026-12-18 |
-| `qc:249:F7` | `tests/containers.test.sh:390-394` checks that the template Dockerfile and `templates/cont | deferred | 2026-12-18 |
-| `qc:256:F2` | `tests/live-signal.test.sh:305-312` — the `rc` file is never reset (reviewer: unreachable  | deferred | 2026-12-18 |
-| `qc:256:F3` | the `wslinfo` stub in `tests/host.test.sh:94` ignores its arguments. | deferred | 2026-12-18 |
-| `qc:256:F4` | no test for `mirrored\r`. | deferred | 2026-12-18 |
-| `qc:256:F5-F6` | `README.md:304`, `.devcontainer/README.md:230` and `.sbx/README.md:171` say `wslinfo` \"pr | deferred | 2026-12-18 |
-| `qc:257:F1` | `scripts/intake.sh:176-178` ends \"so neither puts back another engineer's file\", broader | deferred | 2026-12-18 |
-| `qc:257:F2` | `CONTRIBUTING.md:13` says \"everything under\" `templates/`, `.devcontainer/` and `.sbx/`  | deferred | 2026-12-18 |
-| `qc:257:F3` | `scripts/inflight.sh:20` and `docs/handoff.md:280` say the wait ends when `close` \"writes | deferred | 2026-12-18 |
-| `qc:259:F8` | In codeo's own checkout, doctor's `containers` line for a `newer` copy says \"the plugin i | deferred | 2026-12-18 |
-| `qc:259:F10` | `.devcontainer/README.md:308` lists only older, edited and missing as the causes of `--che | deferred | 2026-12-18 |
-| `implement:259:deferred-minors` | `--stamp`'s awk replacement regex is not bounded to nine digits like the reader, so a hand | deferred | 2026-12-18 |
-| `implement:262:deferred-minors` | a project that adopts codeo with the codename `codeo` is read as codeo's own repository (T | deferred | 2026-12-18 |
-| `qc:263:N9` | The zsh `_codeo` returns the status of its last `_describe`, so `codeo h<Tab>` returns 1 a | deferred | 2026-12-18 |
-| `qc:263:N10` | For bash-completion 1.x the pages say to add the `source` line to `~/.bashrc` and then \"o | deferred | 2026-12-18 |
-| `qc:265:F15` | `prepare` does not check that `release/vX.Y.Z` was cut from `origin/<base>`; the checklist | deferred | 2026-12-18 |
-| `qc:265:F19` | failures after the push exit 1 with the tag public, a failing `git tag` exits 128 under `s | deferred | 2026-12-18 |
-| `qc:265:F20` | `--commit` accepts any ancestor of `origin/<base>` that carries the right version, not onl | deferred | 2026-12-18 |
-| `qc:265:F25` | `tests/install.test.sh:236-239` (`t_latest_is_highest_release`): the change replaced the h | deferred | 2026-12-18 |
-| `qc:265:F26-F28` | `tests/release.test.sh:758` fails whenever `tests/install.test.sh` contains `v1.0.15`; a l | deferred | 2026-12-18 |
-| `implement:265:deferred-minors` | `usage()` is unused; several assertions could name their message (`not higher`, `does not  | deferred | 2026-12-18 |
-| `qc:286:F58` | `Config schema: 1 (adds …)` does not match the regex at `tools/changelog.sh:126`, so the r | deferred | 2026-12-18 |
-| `qc:286:F56` | the `close.md` overlay matches the lock's `volume:` against `^@CODENAME@-[0-9]+$`, which o | deferred | 2026-12-18 |
-| `qc:289:F5` | `t_update_hung_fetch_ends_within_the_timeout` exercises the curl stub's `--max-time`, whic | deferred | 2026-12-18 |
-| `qc:289:F8` | The `else` branch at `templates/containers/.devcontainer/codeo` line 2537 ... can never ru | deferred | 2026-12-18 |
-| `qc:289:F13` | `docs/updating.md`'s flowchart puts \"verify every file\" before \"download the eight file | deferred | 2026-12-18 |
-| `qc:289:F14` | An interrupt during the `--version` tag lookup is swallowed ... bash carries on and instal | deferred | 2026-12-18 |
-| `qc:289:F15` | The `update` help's ENVIRONMENT omits `CODEO_ROOT` and `CLAUDE_CONFIG_DIR` (both read for  | deferred | 2026-12-18 |
-| `qc:289:F16` | The completion-only `--check` output ... is not described as such, and the prose still def | deferred | 2026-12-18 |
-| `qc:289:F17` | `changelog.d/289.md` lists four commands whose downloads got timeouts; `shell`, `serve`, ` | deferred | 2026-12-18 |
-| `implement:289:codeo-root-help` | `CODEO_ROOT` help and man entries (Task 3) and the `awk` link in the test sandbox (Task 5) | deferred | 2026-12-18 |
-| `qc:290:F3` | `.devcontainer/README.md:748` (and its template) says a volume of another owner, repositor | deferred | 2026-12-18 |
-| `qc:290:F4` | `codeo.1:63` and the `codeo list` help ... write `\fBcodeo\-\fIN\fR` where the rest of the | deferred | 2026-12-18 |
-| `implement:290:accepted-minors` | the `ruleset-review` page does not say a final `/*` owns direct children only; ... no comm | deferred | 2026-12-18 |
-| `qc:291:F4` | README:471 and the init overlay quote the skip line as `skipped <name>: refused`; `home-la | deferred | 2026-12-18 |
-| `qc:291:F5` | `cmd_authorize` in `codeo-serve.sh` writes the key line and `serve.conf` on WSL1 and only  | deferred | 2026-12-18 |
-| `qc:291:F6` | Criterion 2's test skips without `sshd`; confirm on this branch's CI log that it passes an | deferred | 2026-12-18 |
-| `qc:291:F7` | The holder flowchart in `.devcontainer/README.md:478-500` sends `T -- yes` straight to `R` | deferred | 2026-12-18 |
-| `qc:291:F9` | `tests/codeo-pool.test.sh:37`, `tests/host-launch.test.sh:468` and `tests/serve.test.sh:41 | deferred | 2026-12-18 |
-| `qc:291:F10` | `do_status` in `codeo-serve.sh` prints `serve: <name> missing` while a first start is stil | deferred | 2026-12-18 |
-| `qc:291:F11` | `cmd_install` after the volume-suffix upgrade calls `drop_line` with no key and removes ev | deferred | 2026-12-18 |
-| `qc:291:F12` | `home-launch.sh:223-227` counts a timed-out `ping` or `status` as answered and labels it ` | deferred | 2026-12-18 |
-| `qc:291:F13` | `take_start_lock` (`codeo-serve.sh:275-277`): when the moved lock proves live, a third req | deferred | 2026-12-18 |
-| `qc:291:F14` | `lock_taken` (`codeo-serve.sh:334`) needs at least one space and at most one `#` | deferred | 2026-12-18 |
-| `qc:291:F15` | the \"same rule\" comments on `label_is_mine` and `local_has` overstate the match with `co | deferred | 2026-12-18 |
-| `qc:292:F7` | `tests/init.test.sh` (`an_unattended_run_adopts_another_project`) fails inside any codeo c | deferred | 2026-12-18 |
-| `qc:292:F9` | `changelog.d/292.md:1` says `Safe to bump mid-workflow: yes`, but the change bumps three m | deferred | 2026-12-18 |
-| `qc:292:F10` | `docs/setting-up.md:116` attaches \"and its `origin` is this repository\" to both the scri | deferred | 2026-12-18 |
-| `qc:292:F11` | The comment above `remote_ref` (`codeo-container.sh:463-466`) says git runs with prompts o | deferred | 2026-12-18 |
-| `qc:292:F12` | `tests/doctor.test.sh:717-726` repeats `image-check.sh`'s folder-to-command mapping, so a  | deferred | 2026-12-18 |
-| `qc:292:F13` | SIGHUP is not trapped. bash 5 removes the export directory on HUP through the EXIT trap; b | deferred | 2026-12-18 |
-| `implement:292:parked-minors` | Parked Minors, none blocking: the stub kill relies on the script being docker's direct par | deferred | 2026-12-18 |
-| `qc:293:F1` | Criterion 1 is unmet ... file the follow-up first, and either change the PR to `Refs #293` | deferred | 2026-12-18 |
-| `qc:293:F9` | `docs/skills.md` and `docs/updating.md` changed outside the plan's footprint; they are nee | deferred | 2026-12-18 |
-| `qc:293:F10` | `ruleset-claims` probes only `refs/heads/codeo-live/1/a/b`; codeo also writes `codeo-live/ | deferred | 2026-12-18 |
-| `qc:293:F12` | `tools/rulesets.sh` compares the CODEOWNERS owner case-sensitively (GitHub logins are not) | deferred | 2026-12-18 |
-| `qc:293:F14` | a partial live `exclude` such as `refs/tags/v0*` makes doctor fail `ruleset-tags` where `c | deferred | 2026-12-18 |
-| `qc:293:F15` | The `ruleset` ok line ... counts every required check in the rules, including ones not in  | deferred | 2026-12-18 |
-| `qc:293:F16` | On a jq error, `ruleset-bypass`, `ruleset-branches` and `ruleset-tags` fail with `no activ | deferred | 2026-12-18 |
-| `qc:293:F17` | The pages say a ruleset written with `**/` is not matched; `refs/heads/**/x` is matched, o | deferred | 2026-12-18 |
-| `qc:293:F18` | `scripts/codeo-init.sh` runs `git ls-remote https://github.com/<repo>.git` whenever it wri | deferred | 2026-12-18 |
-| `qc:294:F6` | `/codeo:doctor` was replaced by `scripts/doctor.sh` and `image-check.sh` and `sshd` was in | deferred | 2026-12-18 |
-| `implement:294:wsl2-plugin-mismatch` | A WSL2 note: the Claude Code plugin there is v1.0.11 against a v1.1.0 host command and `pl | deferred | 2026-12-18 |
-| `implement:294:keychain-partial` | The Mac's keychain check ran for the locked case only; `codeo done` and the unlocked `code | deferred | 2026-12-18 |
-| `qc:298:serve-live-owner-header` | the stale `CODEO_OWNER` owner-slug text in the `tests/serve-live.sh` header | deferred | 2026-12-18 |
-| `qc:299:F3` | `docs/troubleshooting.md:32-36` and `:59` call the recorded login the one `codeo serve ins | deferred | 2026-12-18 |
-| `qc:299:troubleshooting-30` | `docs/troubleshooting.md:30` sends a reader to `codeo serve check` and `codeo serve instal | deferred | 2026-12-18 |
-| `qc:299:F4` | `docs/uninstalling.md:56` says to run `codeo serve uninstall` on a pool host \"when it ran | deferred | 2026-12-18 |
-| `qc:299:F5` | The mismatch refusal's way out, `codeo serve install` there, does not work on a pool host  | deferred | 2026-12-18 |
-| `qc:299:F6` | Comments at `codeo-serve.sh:163` and `:636` and `codeo-container.sh:781`, and `request_log | deferred | 2026-12-18 |
-| `qc:299:F7` | `tests/codeo-help.test.sh` is outside the plan's footprint (round 1's F6; first-round plan | deferred | 2026-12-18 |
-| `qc:301:F6` | the suite's `paths` in `.codeo/config.json` do not list `README.md`, `install.sh` or `tool | deferred | 2026-12-18 |
-| `implement:301:parked-minors` | \"at the same URL\" is exact for `setup` and `doctor` only when `CODEO_PLUGIN_URL` is set. | deferred | 2026-12-18 |
-| `qc:302:F1` | with an unwritable `TMPDIR`, `fill` exits 1 with mktemp's raw message and not one `codeo:` | deferred | 2026-12-18 |
-| `qc:302:F2` | `docs/skills.md` (purpose paragraph) and `docs/first-workflow.md` (step 1) say the issue \ | deferred | 2026-12-18 |
-| `qc:302:F3` | `lib/issue-start.md` path 5 reads as a standalone start, but `codeo issue <N>` looks the b | deferred | 2026-12-18 |
-| `qc:302:F4` | `skills/issue/SKILL.md` step 6 does not say what to do when `add` exits non-zero | deferred | 2026-12-18 |
-| `qc:302:F5` | `skills/issue/SKILL.md` step 6 does not say to re-run `add` after a change requested at th | deferred | 2026-12-18 |
-| `implement:302:cosmetic-left` | Left alone as cosmetic: no blank line before `### Reference` in a body that has none, and  | deferred | 2026-12-18 |
-| `qc:307:F1` | `tests/init.test.sh:33-34`: the comment says the container's image \"never matches\" the s | deferred | 2026-12-18 |
-| `qc:307:F2` | `tests/manpage.test.sh` fails at base and on this branch (`mandoc: .devcontainer/codeo.1:1 | deferred | 2026-12-18 |
-| `qc:308:F9` | `tests/home-launch.test.sh` (four hung-host cases) and `tests/codeo-pool.test.sh` ... fail | deferred | 2026-12-18 |
-| `qc:308:G1` | `changelog.d/308.md:3` says the eight files no longer find a real `sbx`, `docker` or `code | deferred | 2026-12-18 |
-| `qc:308:G2` | the guard still lets through `PATH=\"${PATH:+$PATH:}/usr/bin\"` (a `}` before the director | deferred | 2026-12-18 |
-| `qc:308:G3` | the comment at `tests/serve.test.sh:202-204` says \"a host tool cannot change a result\";  | deferred | 2026-12-18 |
-| `qc:308:G4` | `tests/codeo-command.test.sh:1936` (`cm_tty`) appends `$mirror`, which holds a real `git`  | deferred | 2026-12-18 |
-| `qc:308:G5` | the guard's skip of `tests/fixtures/system-mirror.sh` (`tests/system-path.test.sh:93`) is  | deferred | 2026-12-18 |
-| `qc:308:G6` | the headers at `tests/home-launch.test.sh:5` (\"only a stub ssh\") and `tests/serve.test.s | deferred | 2026-12-18 |
-| `qc:309:F2` | `docs/quickstart.md:62` still says nothing about what `serve uninstall` leaves, so the iss | deferred | 2026-12-18 |
-| `qc:309:F3` | `docs/troubleshooting.md:105` says anyone but the assignee \"stops at its assignee check ( | deferred | 2026-12-18 |
-| `qc:309:F4` | `changelog.d/309.md:4` says `home`, `issue` and `shell home` \"check Docker first\", witho | deferred | 2026-12-18 |
-| `qc:309:F5` | `docs/setting-up.md:98` ... could be read as covering a missing `serve.conf`; ... no line  | deferred | 2026-12-18 |
-| `qc:310:F2` | the committed plan's Task 3 step 1 and the Q3 text in `plan.md` assert `current_user_can_b | deferred | 2026-12-18 |
-| `qc:310:F3` | the plan's last Review Focus bullet says Task 3 reads that the admin bypasses the issue-br | deferred | 2026-12-18 |
-| `qc:310:F4` | the \"Built\" row of `implement.md` says `apply` updated `main-checks` and `release tags`; | deferred | 2026-12-18 |
-| `qc:312:F8` | `strip_dossiers` runs `tr` and `grep` twice per file, so `manifest` and `run` are slow on  | deferred | 2026-12-18 |
-| `qc:312:F13` | the Dockerfiles' `curl … / bash && agy --version` fails the image build when the installer | deferred | 2026-12-18 |
-| `qc:312:F25` | a plain question about agy to a skill without a review point (\"/codeo:doctor — is agy sig | deferred | 2026-12-18 |
-| `qc:312:F40` | `scripts/review.sh:221` reads exit 3 as a timeout; only the stub produces it, and the fixt | deferred | 2026-12-18 |
-| `qc:312:F56` | the seven no-review-point skills say \"if the engineer's words ask for agy\" and do not na | deferred | 2026-12-18 |
-| `qc:312:F65` | `guard_path` calls `realpath`, absent on macOS 12 and older (set -e exits 127, no document | deferred | 2026-12-18 |
-| `qc:312:F67` | `header_re` needs `#<digits>`, so a pre-number intake draft's header or one after a byte-o | deferred | 2026-12-18 |
-| `qc:312:F68` | \"the same criteria and diff\" is not exact (Claude's reviewer diffs by SHA, which include | deferred | 2026-12-18 |
-| `qc:312:F69` | `scripts/review.sh:91`, `(.review.agy // {}) / type` turns `\"agy\": false` into `{}`, so  | deferred | 2026-12-18 |
-| `qc:312:F70` | `docs/dossier.md:377` says that when agy was asked for the round records \"two labels, `## | deferred | 2026-12-18 |
-| `qc:312:F71` | `agy_failure_cause` (`scripts/review.sh:244`) looks for \"Authentication required\" in the | deferred | 2026-12-18 |
-| `qc:312:F72` | `header_re` allows leading whitespace, so an unchanged diff context line such as ` # Issue | deferred | 2026-12-18 |
-| `qc:312:F73` | `sign-in no` means \"`agy usage` reported no sign-in\", but `status` maps every non-zero e | deferred | 2026-12-18 |
-| `qc:312:F74` | the exit-15 row in `docs/review-engine.md:111` (\"at `qc`, or *stop*\") does not say that  | deferred | 2026-12-18 |
-| `qc:312:F75` | the Engine-cue line in the seven no-review-point skills has no \"ask when ambiguous\" sent | deferred | 2026-12-18 |
-| `implement:312:known-minors` | `scripts/review.sh settings` swallows a missing config (`codeo_cfg // true`); the containe | deferred | 2026-12-18 |
-| `implement:312:plan-contradicts-sign-in` | The approved plan, `docs/plans/2026-12-07-agy-second-reviewer-312.md`, still says `! agy`  | deferred | 2026-12-18 |
-| `implement:312:fixture-older-wording` | The fixture `tests/fixtures/dossiers/good-qc-no-independent-review` and `tests/qc-verdict. | deferred | 2026-12-18 |
-| `qc:314:F1` | `tests/manpage.test.sh:142-152`: the renderer-free check does not flag every empty paragra | deferred | 2026-12-18 |
-| `qc:314:F2` | `tests/manpage.test.sh:3-4`: the header comment says the page \"is read as text … not rend | deferred | 2026-12-18 |
-| `qc:314:F3` | without a renderer the render case prints `skip: no man renderer` once per copy, so twice. | deferred | 2026-12-18 |
-| `implement:322:deferred-minors` | an empty-string `plansDir` makes `touched` never fire; `require_clone` is a deny-list and  | deferred | 2026-12-18 |
-| `implement:322:first-wiki-publish` | save a first page in the wiki editor so `<repo>.wiki.git` exists; sign agy in on their mac | deferred | 2026-12-18 |
-| `qc:324:env-test-failures` | the `codeo-pool` and `home-launch` tests count the VS Code server's own `sleep 1` watcher  | deferred | 2026-12-18 |
-| `qc:325:F13` | `home-launch.test.sh` fails in the full suite on `main` too (see Suite); `/codeo:triage` m | deferred | 2026-12-18 |
-| `qc:325:F31` | #342's Description says writes \"outside the tree were denied\"; the probe target `outside | deferred | 2026-12-18 |
-| `qc:326:F5` | a dedicated test-location setting for landed spec tests (for example `suites[].testPaths`) | deferred | 2026-12-18 |
-| `qc:326:F6` | The branch changed two files outside its footprint: `tests/readme.test.sh` ... and `tests/ | deferred | 2026-12-18 |
-| `qc:326:F9` | In `scripts/review.sh` `run()`, the spec-test guard runs `real=$(realpath -- \"$f\")` unde | deferred | 2026-12-18 |
-| `qc:326:F10` | Landed spec tests are still untracked when step 5's deploy-hook clean-tree check runs. Tha | deferred | 2026-12-18 |
-| `qc:326:F11` | the signal window after `ln` in `land`; umask 002 is untested; no direct test hands a host | deferred | 2026-12-18 |
-| `qc:326:F20-residual` | the two F20 items round 4 of `implement.md` did not take: the temp-name collision and the  | deferred | 2026-12-18 |
-| `implement:326:reviewer-minors-left` | `docs/review-engine.md:115` says \"one of the six named causes\" while step 4a now also re | deferred | 2026-12-18 |
-| `qc:334:pool-flag` | without `--pool` on a host that has a pool, `tests/serve-live.sh`'s real start can land on | deferred | 2026-12-18 |
-| `qc:334:F2` | `tests/host-launch.test.sh:632-673`: five new `source \"$f\"` lines raise shellcheck SC109 | deferred | 2026-12-18 |
-| `qc:334:F3` | `case_` not `local` and `c` reused as an exit code in the Task 1 cases; `second_wording` a | deferred | 2026-12-18 |
-| `qc:335:deferred-minors` | an untested whitespace/control-character login, a host key that is not a regular file | deferred | 2026-12-18 |
+| `qc:34:F1` | F1 non-blocking — `README.md:27`: the `doctor` list reads as exhaustive but omits `schema` | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:36:N4` | N4 — non-blocking, implement's. `devcontainer-start.sh:15`: the comment about equal mount  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:36:carried-round-2-review-minors` | Carried from the reviews of round 2, all non-blocking and fail-safe: the unquoted `for wor | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `implement:36:private-companion-repo` | A private companion repo for golden replay data and shadow-run notes was suggested as a se | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:45:manual-checks` | Manual checks (engineer, not yet made): the picker (`claude --resume`) and claude.ai/code  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:51:F3` | F3 (non-blocking, unchanged) — an engineer with no host `~/.gitconfig` and no `GIT_AUTHOR_ | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:58:F4` | F4 — non-blocking. The branch's existence on 2026-11-12 is from planning-time observation  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:70:K2` | `role.sh:132`: the finished refusal says \"/codeo:cleanup in the home container prints how | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:70:K3` | `role.sh:163-172`: in the folder `codeo-home` holding a lock, a home-only skill is told \" | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:70:K4` | `role.sh:96-108`: finished is judged from `origin/<base>` without a fetch, so a clone that | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:70:K5` | `docs/handoff.md:387`: the `cleanup` row gives one of its two endings ... with nothing pro | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:70:K6` | `skills/cleanup/SKILL.md:3`: the frontmatter description lists four proofs and omits the l | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:70:K8` | `skills/close/SKILL.md:3` and `skills/cleanup/SKILL.md:3` share a trigger phrase (\"clean  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:70:own-note` | `role.sh:98-102` reads a clone with both a live `.codeo/<N>` and a base-carried `done/<N>` | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `implement:70:plugin-pin-overlay-points` | the installed, pinned plugin (v1.0.6) does not know the `<skill>/role-guard` or `cleanup/r | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:75:F2` | F2 (non-blocking, no action) — `.codeo/75/issue.md:10` says the only release issue, #61, i | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:99:F23` | F23 — non-blocking — note for `/codeo:close`. ... On the consolidated branch, `.devcontain | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:103:F15` | `waits_of` calls `claim.sh --stash-live \"$n\" \"$branch\" .` ... In a project kept in a s | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:103:F16` | For a close send-back round with no `qc round at review:` line, `waits:` stays `/codeo:qc` | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `implement:103:inherited-minors` | A verdict naming both `/codeo:plan` and `/codeo:implement` routes to implement. This order | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:104:F17` | `scripts/live.sh:9` says the signal is \"one parentless commit on the empty tree\", but th | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:104:F18` | `tests/live-signal.test.sh:148-152`: the last case starts detached beats against an unreac | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:104:F19` | `tests/live.test.sh:308-311` asserts a hung login lookup takes at most 3 whole seconds aga | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:104:F20` | A crashed session's ref is never deleted and `inflight.sh` fetches every ref, so origin ga | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:118:F7` | `docs/handoff.md:173` is 285 characters where its neighbours wrap at about 100; the 100-co | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:118:F8` | `tests/live-signal.test.sh:181` uses the awk interval `/^# {10,}/`. ... mawk 1.3.3 (older  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:118:F9` | \"at 10 or more the hook can end `clear` during the REST delete\" is imprecise: at 20 or m | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:138:F24` | `hooks/live-signal.sh:44-46` bounds the whole `lock.sh take web` by `timeout 8`, including | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:138:F9` | `lock.sh take web` prints `lock: …` lines on `SessionStart` stdout (`.claude/settings.json | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:143:F11` | The minors parked in `implement.md` (an interrupt leaving `.<name>.XXXXXX`/`.lookup.XXXXXX | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:188:F4` | Three changed sentences have no test pin: `docs/release-checklist.md:92`, `docs/home-check | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:188:F6` | `skills/cleanup/SKILL.md:84`: "a validly named" is not defined anywhere in the skill; the  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:188:F7` | `skills/close/SKILL.md:550`: "drop the `refs/heads/` prefix first" follows "Each line it p | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:188:F11` | The tracker is `CODEO_TRACK` when set" is slightly loose, since the scripts use `${CODEO_T | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:188:cleanup-skill-line-52` | `skills/cleanup/SKILL.md:52` says an issue whose only failed proof is `name` "still gets i | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:194:G7` | `codeo-container.sh --login-from-serve` is accepted from any local caller, who can point ` | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `implement:194:round2-deferred-minors` | the recorded-override matcher does not track code fences inside `## Notes`; … `doctor`'s C | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:195:F1` | a `CODEO_GITHUB_LOGIN` that *matches* the pushed owner passes `verify` and `take` (with th | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:195:F2` | `README.md:339` (init, "It writes") still says "A failed assignment is reported in the clo | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:195:F3-F5` | `close-16` says to remove "the login `user whoami` prints", which is `<login><TAB><type>`; | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:196:F6` | A failing first take loses the issue's place in the queue; documented. Restoring the wait  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:196:F7` | `README.md` (about lines 460-466, hook order and `hooks.onLeaseChange` wording) … Known ga | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:196:F10` | `user_label` in `scripts/live.sh:121-127` falls back to `git config user.name` or the assi | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:196:F11` | `clear` and `sweep` never delete the old-layout `refs/codeo/live/<N>/<machine>`; where the | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:196:F12` | The skills' exit-3 text does not say that a step 0 that needed `--override` must pass it a | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:196:F36` | `release-all <M>` removes `waiting/*-<M>.md` without checking the login or checkout, so an | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:196:F39` | An owner's steal is guarded by the live signal only, not by the lease's age, so a second c | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `implement:196:stash-card-ready` | In `/codeo:close`'s stash path, after `release-all` exits 1 the assignee is still removed  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `implement:196:round3-followups` | `clear` with no cached login makes one bounded lookup and up to two deletes (24 s at the d | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `implement:196:deferred-minors` | SIGKILL and SIGHUP between publish and the end of the hooks leave the lease for a manual ` | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:197:F7-F9` | `skills/plan/SKILL.md:264` (`inflight.sh --except <N>`) states no stop on exit 1 … The sev | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:197:F12` | The tracker recognises its comment only by author association (decision Q4-a); a login who | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:197:F20` | `README.md:578` says … "the move to In progress is refused with `board: skipped`". In a ho | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:197:F21-F27` | (F23) `skills/init/SKILL.md` steps 6.5 and 9: the assignee re-read does not exempt the act | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `implement:197:hosted-proxy-push-untested` | the atomic push through a hosted-session proxy could not be tested here (`init` fails clos | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `implement:197:resume-skipped-assignee` | 'Resume skipped when the stash left an assignee' … is conservative, not unsafe; left as is | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `implement:197:review-minors` | `mark` verify treats a row erased entirely as success and matches any active row of that k | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `implement:198:later-work-round1` | `skills/triage/SKILL.md` lines 84 and 199 still describe a draft as `new-<slug>/` and say  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `implement:198:later-work-round2` | the triage `must_lack` guards cover four of the ten sites that moved from `## Outcome` to  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:199:F21` | Credentials in `CODEO_REPO_URL` (`https://user:TOKEN@github.com/o/n.git`) reach the `codeo | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:199:F24` | The sandbox's repository check runs after the sandbox is created and its start script has  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:199:F26` | `volume_labels` joins three labels with `$'\001'` in the launcher, which must run on bash  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:199:F30` | `codeo rm --force` with `/workspaces` mounted from another volume or an unreadable mount r | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:200:F4` | `/codeo:init`'s resume of a stashed dossier written by a newer codeo has no skew check; `l | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:200:F9` | `doctor` reads `plugin.ref` from `.codeo/config.json`, which only the container scripts re | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:200:F5-F8-F11` | the footprint in `plan.md` omits `lib/env.sh`, `tests/init.test.sh` and `tests/readme.test | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:200:F23` | One stray newer stamp (a pre-release run once on a project pinned to an older release) lea | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:200:F25` | The refusal for an unreadable stamp ends "update this codeo", while the docs say updating  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:200:F29` | A non-string `plugin.ref` reads as `not pinned`; `plugin.repo` goes into the install URL w | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:200:F24-F26-F27-F28-F30-F31` | `config-keys` shows an array element as `suites.[].paralel` without an index or name, and  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:200:F14-F15-F16` | The fence skip in `lib/version.sh` toggles only on a line starting with three backticks; a | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:204:G4` | the send-back waits for the next run's step 9. This is the design ruled in round 2 of impl | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:204:G7` | The push-before-`pr create` check joins the two steps' text, so any `git push` in step 4 p | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:204:G8` | On a return from review the staged rename waits for step 7; a run interrupted before it co | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:204:J1` | a pull request merged in that window leaves no record of its number, `/codeo:close` stops  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:204:J2` | \"step 3 sends nothing back there and the run goes on to steps 6-7\" sits in the first con | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:204:J3` | \"the two resumed rows\" is ambiguous with three rows named \"resumed\". | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:204:J4` | The comment says \"the live dossier on the base side of the move still fails\" but only th | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:204:J5` | `lock.sh verify --override` writes its `override:` line into the local `init.md` | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `implement:204:deferred-minors` | Open and left as deferred minors: step 3's sentence for the resumed-after-`pr create` row  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:206:G3` | `docs/extension-points.md` (the `cleanup/removal-command` section) says `{{N}}` \"prints a | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:206:G4` | The README skills-table row says \"it stops listing them\", and the stderr note says recor | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:206:G5` | The `scripts/intake.sh` header says `commit` puts the directory \"as it stands in the work | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:207:F15` | main's `## Unreleased` section (#181) stays in `CHANGELOG.md`, so the first `assemble` aft | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:217:F12` | `tests/inventory.test.sh` changed (the init rule count 11 → 12) and is not in `plan.md`'s  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:224:readme-omissions` | Later work: the README omissions Q1 left out (the older ones; the #217 and #207 ones are i | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:227:F1` | `tests/meta-skill.test.sh` (one needle at `:109`, commit `0b852fe`) is outside the plan's  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:239:deferred-minors` | No linked-worktree test for `seq_file` was added (accepted gap: the plan's Review Focus as | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:240:r5F1` | `docs/home-checkout.md:66`: \"the hook returns early\" is wrong for a `git -C <worktree>`  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:240:r5F2` | state the refusal of a newest `Config schema:` that is not a number as unconditional; `too | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:240:r5F3` | `.devcontainer/codeo.1:65` and `go --help` say an init or verify failure is followed by th | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `implement:240:parked-minors` | Parked minors from the task reviews, none blocking: the schema-refusal message could name  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:243:F4` | `overlap.sh --outside 243` prints `.sbx/README.md` and `tests/devcontainer.test.sh`, which | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:244:K5` | A merged close can post a second total comment when step 16 keeps the lock and the re-run  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:244:F9` | `tests/clock-skills.test.sh` is outside the footprint; `plan.md` has no round 2, so it is  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `implement:244:deferred-minors` | Minor findings deferred, none blocking: the exact-60 s boundary has no fixture; `FOO=1 gh  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:249:F7` | `tests/containers.test.sh:390-394` checks that the template Dockerfile and `templates/cont | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:256:F2` | `tests/live-signal.test.sh:305-312` — the `rc` file is never reset (reviewer: unreachable  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:256:F3` | the `wslinfo` stub in `tests/host.test.sh:94` ignores its arguments. | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:256:F4` | no test for `mirrored\r`. | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:256:F5-F6` | `README.md:304`, `.devcontainer/README.md:230` and `.sbx/README.md:171` say `wslinfo` \"pr | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:257:F1` | `scripts/intake.sh:176-178` ends \"so neither puts back another engineer's file\", broader | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:257:F2` | `CONTRIBUTING.md:13` says \"everything under\" `templates/`, `.devcontainer/` and `.sbx/`  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:257:F3` | `scripts/inflight.sh:20` and `docs/handoff.md:280` say the wait ends when `close` \"writes | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:259:F8` | In codeo's own checkout, doctor's `containers` line for a `newer` copy says \"the plugin i | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:259:F10` | `.devcontainer/README.md:308` lists only older, edited and missing as the causes of `--che | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `implement:259:deferred-minors` | `--stamp`'s awk replacement regex is not bounded to nine digits like the reader, so a hand | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `implement:262:deferred-minors` | a project that adopts codeo with the codename `codeo` is read as codeo's own repository (T | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:263:N9` | The zsh `_codeo` returns the status of its last `_describe`, so `codeo h<Tab>` returns 1 a | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:263:N10` | For bash-completion 1.x the pages say to add the `source` line to `~/.bashrc` and then \"o | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:265:F15` | `prepare` does not check that `release/vX.Y.Z` was cut from `origin/<base>`; the checklist | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:265:F19` | failures after the push exit 1 with the tag public, a failing `git tag` exits 128 under `s | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:265:F20` | `--commit` accepts any ancestor of `origin/<base>` that carries the right version, not onl | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:265:F25` | `tests/install.test.sh:236-239` (`t_latest_is_highest_release`): the change replaced the h | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:265:F26-F28` | `tests/release.test.sh:758` fails whenever `tests/install.test.sh` contains `v1.0.15`; a l | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `implement:265:deferred-minors` | `usage()` is unused; several assertions could name their message (`not higher`, `does not  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:286:F58` | `Config schema: 1 (adds …)` does not match the regex at `tools/changelog.sh:126`, so the r | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:286:F56` | the `close.md` overlay matches the lock's `volume:` against `^@CODENAME@-[0-9]+$`, which o | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:289:F5` | `t_update_hung_fetch_ends_within_the_timeout` exercises the curl stub's `--max-time`, whic | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:289:F8` | The `else` branch at `templates/containers/.devcontainer/codeo` line 2537 ... can never ru | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:289:F13` | `docs/updating.md`'s flowchart puts \"verify every file\" before \"download the eight file | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:289:F14` | An interrupt during the `--version` tag lookup is swallowed ... bash carries on and instal | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:289:F15` | The `update` help's ENVIRONMENT omits `CODEO_ROOT` and `CLAUDE_CONFIG_DIR` (both read for  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:289:F16` | The completion-only `--check` output ... is not described as such, and the prose still def | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:289:F17` | `changelog.d/289.md` lists four commands whose downloads got timeouts; `shell`, `serve`, ` | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `implement:289:codeo-root-help` | `CODEO_ROOT` help and man entries (Task 3) and the `awk` link in the test sandbox (Task 5) | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:290:F3` | `.devcontainer/README.md:748` (and its template) says a volume of another owner, repositor | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:290:F4` | `codeo.1:63` and the `codeo list` help ... write `\fBcodeo\-\fIN\fR` where the rest of the | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `implement:290:accepted-minors` | the `ruleset-review` page does not say a final `/*` owns direct children only; ... no comm | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:291:F4` | README:471 and the init overlay quote the skip line as `skipped <name>: refused`; `home-la | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:291:F5` | `cmd_authorize` in `codeo-serve.sh` writes the key line and `serve.conf` on WSL1 and only  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:291:F6` | Criterion 2's test skips without `sshd`; confirm on this branch's CI log that it passes an | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:291:F7` | The holder flowchart in `.devcontainer/README.md:478-500` sends `T -- yes` straight to `R` | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:291:F9` | `tests/codeo-pool.test.sh:37`, `tests/host-launch.test.sh:468` and `tests/serve.test.sh:41 | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:291:F10` | `do_status` in `codeo-serve.sh` prints `serve: <name> missing` while a first start is stil | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:291:F11` | `cmd_install` after the volume-suffix upgrade calls `drop_line` with no key and removes ev | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:291:F12` | `home-launch.sh:223-227` counts a timed-out `ping` or `status` as answered and labels it ` | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:291:F13` | `take_start_lock` (`codeo-serve.sh:275-277`): when the moved lock proves live, a third req | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:291:F14` | `lock_taken` (`codeo-serve.sh:334`) needs at least one space and at most one `#` | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:291:F15` | the \"same rule\" comments on `label_is_mine` and `local_has` overstate the match with `co | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:292:F7` | `tests/init.test.sh` (`an_unattended_run_adopts_another_project`) fails inside any codeo c | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:292:F9` | `changelog.d/292.md:1` says `Safe to bump mid-workflow: yes`, but the change bumps three m | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:292:F10` | `docs/setting-up.md:116` attaches \"and its `origin` is this repository\" to both the scri | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:292:F11` | The comment above `remote_ref` (`codeo-container.sh:463-466`) says git runs with prompts o | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:292:F12` | `tests/doctor.test.sh:717-726` repeats `image-check.sh`'s folder-to-command mapping, so a  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:292:F13` | SIGHUP is not trapped. bash 5 removes the export directory on HUP through the EXIT trap; b | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `implement:292:parked-minors` | Parked Minors, none blocking: the stub kill relies on the script being docker's direct par | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:293:F1` | Criterion 1 is unmet ... file the follow-up first, and either change the PR to `Refs #293` | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:293:F9` | `docs/skills.md` and `docs/updating.md` changed outside the plan's footprint; they are nee | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:293:F10` | `ruleset-claims` probes only `refs/heads/codeo-live/1/a/b`; codeo also writes `codeo-live/ | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:293:F12` | `tools/rulesets.sh` compares the CODEOWNERS owner case-sensitively (GitHub logins are not) | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:293:F14` | a partial live `exclude` such as `refs/tags/v0*` makes doctor fail `ruleset-tags` where `c | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:293:F15` | The `ruleset` ok line ... counts every required check in the rules, including ones not in  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:293:F16` | On a jq error, `ruleset-bypass`, `ruleset-branches` and `ruleset-tags` fail with `no activ | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:293:F17` | The pages say a ruleset written with `**/` is not matched; `refs/heads/**/x` is matched, o | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:293:F18` | `scripts/codeo-init.sh` runs `git ls-remote https://github.com/<repo>.git` whenever it wri | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:294:F6` | `/codeo:doctor` was replaced by `scripts/doctor.sh` and `image-check.sh` and `sshd` was in | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `implement:294:wsl2-plugin-mismatch` | A WSL2 note: the Claude Code plugin there is v1.0.11 against a v1.1.0 host command and `pl | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `implement:294:keychain-partial` | The Mac's keychain check ran for the locked case only; `codeo done` and the unlocked `code | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:298:serve-live-owner-header` | the stale `CODEO_OWNER` owner-slug text in the `tests/serve-live.sh` header | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:299:F3` | `docs/troubleshooting.md:32-36` and `:59` call the recorded login the one `codeo serve ins | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:299:troubleshooting-30` | `docs/troubleshooting.md:30` sends a reader to `codeo serve check` and `codeo serve instal | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:299:F4` | `docs/uninstalling.md:56` says to run `codeo serve uninstall` on a pool host \"when it ran | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:299:F5` | The mismatch refusal's way out, `codeo serve install` there, does not work on a pool host  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:299:F6` | Comments at `codeo-serve.sh:163` and `:636` and `codeo-container.sh:781`, and `request_log | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:299:F7` | `tests/codeo-help.test.sh` is outside the plan's footprint (round 1's F6; first-round plan | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:301:F6` | the suite's `paths` in `.codeo/config.json` do not list `README.md`, `install.sh` or `tool | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `implement:301:parked-minors` | \"at the same URL\" is exact for `setup` and `doctor` only when `CODEO_PLUGIN_URL` is set. | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:302:F1` | with an unwritable `TMPDIR`, `fill` exits 1 with mktemp's raw message and not one `codeo:` | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:302:F2` | `docs/skills.md` (purpose paragraph) and `docs/first-workflow.md` (step 1) say the issue \ | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:302:F3` | `lib/issue-start.md` path 5 reads as a standalone start, but `codeo issue <N>` looks the b | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:302:F4` | `skills/issue/SKILL.md` step 6 does not say what to do when `add` exits non-zero | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:302:F5` | `skills/issue/SKILL.md` step 6 does not say to re-run `add` after a change requested at th | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `implement:302:cosmetic-left` | Left alone as cosmetic: no blank line before `### Reference` in a body that has none, and  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:307:F1` | `tests/init.test.sh:33-34`: the comment says the container's image \"never matches\" the s | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:307:F2` | `tests/manpage.test.sh` fails at base and on this branch (`mandoc: .devcontainer/codeo.1:1 | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:308:F9` | `tests/home-launch.test.sh` (four hung-host cases) and `tests/codeo-pool.test.sh` ... fail | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:308:G1` | `changelog.d/308.md:3` says the eight files no longer find a real `sbx`, `docker` or `code | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:308:G2` | the guard still lets through `PATH=\"${PATH:+$PATH:}/usr/bin\"` (a `}` before the director | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:308:G3` | the comment at `tests/serve.test.sh:202-204` says \"a host tool cannot change a result\";  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:308:G4` | `tests/codeo-command.test.sh:1936` (`cm_tty`) appends `$mirror`, which holds a real `git`  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:308:G5` | the guard's skip of `tests/fixtures/system-mirror.sh` (`tests/system-path.test.sh:93`) is  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:308:G6` | the headers at `tests/home-launch.test.sh:5` (\"only a stub ssh\") and `tests/serve.test.s | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:309:F2` | `docs/quickstart.md:62` still says nothing about what `serve uninstall` leaves, so the iss | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:309:F3` | `docs/troubleshooting.md:105` says anyone but the assignee \"stops at its assignee check ( | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:309:F4` | `changelog.d/309.md:4` says `home`, `issue` and `shell home` \"check Docker first\", witho | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:309:F5` | `docs/setting-up.md:98` ... could be read as covering a missing `serve.conf`; ... no line  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:310:F2` | the committed plan's Task 3 step 1 and the Q3 text in `plan.md` assert `current_user_can_b | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:310:F3` | the plan's last Review Focus bullet says Task 3 reads that the admin bypasses the issue-br | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:310:F4` | the \"Built\" row of `implement.md` says `apply` updated `main-checks` and `release tags`; | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:312:F8` | `strip_dossiers` runs `tr` and `grep` twice per file, so `manifest` and `run` are slow on  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:312:F13` | the Dockerfiles' `curl … / bash && agy --version` fails the image build when the installer | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:312:F25` | a plain question about agy to a skill without a review point (\"/codeo:doctor — is agy sig | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:312:F40` | `scripts/review.sh:221` reads exit 3 as a timeout; only the stub produces it, and the fixt | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:312:F56` | the seven no-review-point skills say \"if the engineer's words ask for agy\" and do not na | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:312:F65` | `guard_path` calls `realpath`, absent on macOS 12 and older (set -e exits 127, no document | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:312:F67` | `header_re` needs `#<digits>`, so a pre-number intake draft's header or one after a byte-o | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:312:F68` | \"the same criteria and diff\" is not exact (Claude's reviewer diffs by SHA, which include | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:312:F69` | `scripts/review.sh:91`, `(.review.agy // {}) / type` turns `\"agy\": false` into `{}`, so  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:312:F70` | `docs/dossier.md:377` says that when agy was asked for the round records \"two labels, `## | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:312:F71` | `agy_failure_cause` (`scripts/review.sh:244`) looks for \"Authentication required\" in the | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:312:F72` | `header_re` allows leading whitespace, so an unchanged diff context line such as ` # Issue | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:312:F73` | `sign-in no` means \"`agy usage` reported no sign-in\", but `status` maps every non-zero e | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:312:F74` | the exit-15 row in `docs/review-engine.md:111` (\"at `qc`, or *stop*\") does not say that  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:312:F75` | the Engine-cue line in the seven no-review-point skills has no \"ask when ambiguous\" sent | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `implement:312:known-minors` | `scripts/review.sh settings` swallows a missing config (`codeo_cfg // true`); the containe | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `implement:312:plan-contradicts-sign-in` | The approved plan, `docs/plans/2026-12-07-agy-second-reviewer-312.md`, still says `! agy`  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `implement:312:fixture-older-wording` | The fixture `tests/fixtures/dossiers/good-qc-no-independent-review` and `tests/qc-verdict. | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:314:F1` | `tests/manpage.test.sh:142-152`: the renderer-free check does not flag every empty paragra | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:314:F2` | `tests/manpage.test.sh:3-4`: the header comment says the page \"is read as text … not rend | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:314:F3` | without a renderer the render case prints `skip: no man renderer` once per copy, so twice. | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `implement:322:deferred-minors` | an empty-string `plansDir` makes `touched` never fire; `require_clone` is a deny-list and  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `implement:322:first-wiki-publish` | save a first page in the wiki editor so `<repo>.wiki.git` exists; sign agy in on their mac | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:324:env-test-failures` | the `codeo-pool` and `home-launch` tests count the VS Code server's own `sleep 1` watcher  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:325:F13` | `home-launch.test.sh` fails in the full suite on `main` too (see Suite); `/codeo:triage` m | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:325:F31` | #342's Description says writes \"outside the tree were denied\"; the probe target `outside | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:326:F5` | a dedicated test-location setting for landed spec tests (for example `suites[].testPaths`) | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:326:F6` | The branch changed two files outside its footprint: `tests/readme.test.sh` ... and `tests/ | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:326:F9` | In `scripts/review.sh` `run()`, the spec-test guard runs `real=$(realpath -- \"$f\")` unde | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:326:F10` | Landed spec tests are still untracked when step 5's deploy-hook clean-tree check runs. Tha | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:326:F11` | the signal window after `ln` in `land`; umask 002 is untested; no direct test hands a host | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:326:F20-residual` | the two F20 items round 4 of `implement.md` did not take: the temp-name collision and the  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `implement:326:reviewer-minors-left` | `docs/review-engine.md:115` says \"one of the six named causes\" while step 4a now also re | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:334:pool-flag` | without `--pool` on a host that has a pool, `tests/serve-live.sh`'s real start can land on | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:334:F2` | `tests/host-launch.test.sh:632-673`: five new `source \"$f\"` lines raise shellcheck SC109 | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:334:F3` | `case_` not `local` and `c` reused as an exit code in the Task 1 cases; `second_wording` a | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:335:deferred-minors` | an untested whitespace/control-character login, a host key that is not a regular file | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
 | `qc:403:F1` | a `merge --ff-only` that fails on a strict fast-forward ... prints the `diverged from orig | filed #514 (consolidated from #477) | 2026-12-20 |
 | `qc:403:F2` | with neither `timeout` nor `gtimeout` (stock macOS host clone) every run prints the \"brew | filed #514 (consolidated from #477) | 2026-12-20 |
 | `qc:403:F3` | the help text says `CODEO_HOME_SYNC_TIMEOUT` \"bounds its network steps\"; it bounds only | filed #514 (consolidated from #477) | 2026-12-20 |
 | `qc:403:F4` | the `plugins.sh` refresh is unbounded and silent before `shell home`/`open home` opens, so | filed #514 (consolidated from #477) | 2026-12-20 |
 | `qc:403:F5` | on a freshly cloned private-repo home container the sync fetches before `gh auth setup-git | filed #514 (consolidated from #477) | 2026-12-20 |
 | `qc:403:F6` | no `wiki.md` seed overlay, so a `--containers` project's `/codeo:wiki` does not run the sy | filed #514 (consolidated from #477) | 2026-12-20 |
-| `qc:403:F7` | `docs/troubleshooting.md` says the sync \"never changes a checkout it does not fast-forwar | deferred | 2026-12-18 |
+| `qc:403:F7` | `docs/troubleshooting.md` says the sync \"never changes a checkout it does not fast-forwar | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
 | `qc:403:F8` | `case_bounded_under_load` uses a stub that exits 124 at once; no test lets a real fetch ha | filed #514 (consolidated from #477) | 2026-12-20 |
-| `qc:403:F9` | `.devcontainer/README.md` says the sync prints \"one line starting `home:`\", but a pin mo | deferred | 2026-12-18 |
+| `qc:403:F9` | `.devcontainer/README.md` says the sync prints \"one line starting `home:`\", but a pin mo | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
 | `qc:403:F10` | `review.test.sh` `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed` fail | dismissed — container-only rm-guard harness artefact, passes on native Linux | 2026-12-18 |
 | `qc:451:F1` | `docs/handoff.md:544-545` and the `scripts/usage.sh` header say the zone is `Z` or `±HH:MM | dismissed — F4 is the same container-only rm-guard artefact; F3 speculative for an unparsed field; F1, F2 wording | 2026-12-18 |
 | `qc:451:F2` | `docs/clock.md:265`: the new sentence sits between \"needs `--since`\" and \"Without it, i | dismissed — F4 is the same container-only rm-guard artefact; F3 speculative for an unparsed field; F1, F2 wording | 2026-12-18 |
 | `qc:451:F3` | no test runs `clock.sh snap` with an offset `ts` in the agy record; it passes today becaus | dismissed — F4 is the same container-only rm-guard artefact; F3 speculative for an unparsed field; F1, F2 wording | 2026-12-18 |
 | `qc:451:F4` | `tests/review.test.sh` case `run_repo_context_fails_closed_when_a_header_file_cannot_be_re | dismissed — F4 is the same container-only rm-guard artefact; F3 speculative for an unparsed field; F1, F2 wording | 2026-12-18 |
-| `qc:455:F1` | `:(exclude,literal)<path>` (`scripts/review.sh:596-614`) also matches everything below a d | deferred | 2026-12-18 |
-| `qc:455:F2` | `docs/review-engine.md:148` says the diff leaves out \"a symbolic link, a submodule or a d | deferred | 2026-12-18 |
-| `qc:455:F3` | `pr_defaults_to_origin_baseBranch_and_honours_base` (`tests/review-pr.test.sh:202-216`) po | deferred | 2026-12-18 |
-| `qc:455:F4` | The header guard runs on the cut `diff.patch`; a context line ` # Issue #5 — foo.bar` cut  | deferred | 2026-12-18 |
-| `qc:455:F5` | Any `git diff` failure after the base resolved (for example \"Argument list too long\" fro | deferred | 2026-12-18 |
-| `qc:455:F6` | `CODEO_REVIEW_PR_DIFF_MAX` with 20 or more digits passes `^[1-9][0-9]*$` and overflows the | deferred | 2026-12-18 |
-| `qc:455:F7` | `run pr -- <file>` exits 2 (`unknown option for pr: --`); the usage text does not promise  | deferred | 2026-12-18 |
-| `implement:455:minors` | the `plansDir` exclusion is a git glob pathspec ... stderr of `git diff` is dropped ... `h | deferred | 2026-12-18 |
+| `qc:455:F1` | `:(exclude,literal)<path>` (`scripts/review.sh:596-614`) also matches everything below a d | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:455:F2` | `docs/review-engine.md:148` says the diff leaves out \"a symbolic link, a submodule or a d | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:455:F3` | `pr_defaults_to_origin_baseBranch_and_honours_base` (`tests/review-pr.test.sh:202-216`) po | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:455:F4` | The header guard runs on the cut `diff.patch`; a context line ` # Issue #5 — foo.bar` cut  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:455:F5` | Any `git diff` failure after the base resolved (for example \"Argument list too long\" fro | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:455:F6` | `CODEO_REVIEW_PR_DIFF_MAX` with 20 or more digits passes `^[1-9][0-9]*$` and overflows the | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:455:F7` | `run pr -- <file>` exits 2 (`unknown option for pr: --`); the usage text does not promise  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `implement:455:minors` | the `plansDir` exclusion is a git glob pathspec ... stderr of `git diff` is dropped ... `h | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
 | `qc:456:R2-3` | `proof_fetch` ... and `ensure_clone` ... place the host's `GH_TOKEN` in the environment of | filed #475 | 2026-12-18 |
 | `qc:456:R2-7` | git older than 2.31 ignores `GIT_CONFIG_COUNT`, so the scoped helper silently does nothing | filed #475 | 2026-12-18 |
 | `qc:456:R3-4` | With a token held, a curl failure or API 5xx has no public fallback (only 401/403 retry). | filed #475 | 2026-12-18 |
@@ -971,38 +971,38 @@
 | `qc:456:R5-2` | The `codeo serve`, `open` and `done` help pages name neither `GH_TOKEN, GITHUB_TOKEN` nor | filed #475 | 2026-12-18 |
 | `qc:456:R5-3` | `upd_git ls-remote ... >/dev/null 2>&1` runs `gh_token_load` in the main shell with stderr | filed #475 | 2026-12-18 |
 | `qc:456:R5-4` | inside the container `devcontainer-start.sh` still runs `gh auth setup-git` before `plugin | filed #475 | 2026-12-18 |
-| `qc:456:R5-5` | `docs/updating.md` says a rejected token \"still fails, with a hint at the token, for a fi | deferred | 2026-12-18 |
-| `qc:456:F9` | `overlap.sh --outside 456` prints `docs/container-templates.md`, `tests/cmd-mode.test.sh`  | deferred | 2026-12-18 |
+| `qc:456:R5-5` | `docs/updating.md` says a rejected token \"still fails, with a hint at the token, for a fi | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:456:F9` | `overlap.sh --outside 456` prints `docs/container-templates.md`, `tests/cmd-mode.test.sh`  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
 | `implement:456:branch-mode-5xx` | branch mode cannot tell a public 404 from a public 5xx or timeout after a rejection, so th | filed #475 | 2026-12-18 |
 | `qc:457:N4` | a PR's own `mac-check` exiting 3, 124 or 255 reads as infrastructure (exit 4, label kept, | filed #476 | 2026-12-18 |
-| `qc:457:N8` | the 60000-byte cut in `gate_compose_comment` can split a multibyte character. | deferred | 2026-12-18 |
+| `qc:457:N8` | the 60000-byte cut in `gate_compose_comment` can split a multibyte character. | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
 | `qc:457:N9` | the man page and host help say \"the latest main of origin\" where the gate uses the confi | filed #476 | 2026-12-18 |
 | `qc:457:N10` | the host command exits 1 both for \"plugin not found\" and for \"a gate failed\", so a tim | filed #476 | 2026-12-18 |
 | `qc:457:N11` | the `tests/doctor.test.sh` shared `GIT_CONFIG_GLOBAL` flake predates this change (commit ` | filed #476 | 2026-12-18 |
 | `qc:457:N17` | A PR whose head or base keeps moving gets a fresh \"will be re-validated\" comment on ever | filed #476 | 2026-12-18 |
 | `qc:457:kill-escalation` | the lack of a KILL escalation when a PR's `mac-check.sh` ignores TERM. | filed #476 | 2026-12-18 |
 | `qc:457:gitattributes-stage-pr` | a pull request's `.gitattributes` can still shape `review.sh`'s `stage_pr` input (#455's c | filed #476 | 2026-12-18 |
-| `qc:457:N19` | The gate assumes codeo's own repository layout: `scripts/qc-verdict.sh`, `scripts/containe | deferred | 2026-12-18 |
+| `qc:457:N19` | The gate assumes codeo's own repository layout: `scripts/qc-verdict.sh`, `scripts/containe | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
 | `qc:457:N20` | `docs/configuration.md:106` ... and `docs/troubleshooting.md:420` ... still say a pull req | filed #476 | 2026-12-18 |
 | `qc:457:N21` | `scripts/gate.sh --help` still prints a planning note, \"validate one PR (the later tasks | filed #476 | 2026-12-18 |
 | `qc:457:N22` | a gh or network failure on the permission read is a refusal ... so the oldest queued PR is | filed #476 | 2026-12-18 |
-| `qc:457:N23` | A remote run ended by a signal from the Mac's side (a shutdown, an sshd restart) exits 143 | deferred | 2026-12-18 |
+| `qc:457:N23` | A remote run ended by a signal from the Mac's side (a shutdown, an sshd restart) exits 143 | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
 | `qc:457:N24` | `gate-mac.sh:60-63` installs its HUP/INT/TERM trap only after `mac-check.sh` starts, and a | filed #476 | 2026-12-18 |
 | `qc:457:N25` | A SIGKILL'd gatekeeper leaves its `setsid` children running ... which contradicts \"On eve | filed #476 | 2026-12-18 |
-| `qc:457:N26` | `gate status` probes the lock by briefly taking it, so a `run` or `next` started at that i | deferred | 2026-12-18 |
-| `qc:457:N27` | The exit-1 row of `docs/gate.md` says the label is removed, but under a plain `run` the ex | deferred | 2026-12-18 |
+| `qc:457:N26` | `gate status` probes the lock by briefly taking it, so a `run` or `next` started at that i | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:457:N27` | The exit-1 row of `docs/gate.md` says the label is removed, but under a plain `run` the ex | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
 | `implement:457:deferred-minors` | multi-line failure text lacks the `codeo gate: ` prefix after its first line on stderr; `d | filed #476 | 2026-12-18 |
 | `implement:467:promised-doc-gaps` | the `codeo gate status` wording in `codeo.1` and `codeo gate --help` (it also prints the q | filed #475 and #476 | 2026-12-18 |
-| `qc:463:F11` | `scripts/clock.sh` ~395-398 (the `table` token block) drops the All models row only when t | deferred | 2026-12-18 |
-| `qc:463:F12` | the comment's Tokens-by-model block is skipped only when the record has no `models` key, s | deferred | 2026-12-18 |
+| `qc:463:F11` | `scripts/clock.sh` ~395-398 (the `table` token block) drops the All models row only when t | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:463:F12` | the comment's Tokens-by-model block is skipped only when the record has no `models` key, s | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
 | `qc:463:F13` | Both `changelog.d/455.md` (on `main`) and `changelog.d/463.md` now say `Config schema: unc | dismissed — v1.3.0 already shipped | 2026-12-18 |
-| `implement:463:docs-skills-md-untrue` | `docs/skills.md` lines 83, 121, 158 and 193 still say each step prints its time and token  | deferred | 2026-12-18 |
-| `implement:463:parked-minors` | the footnote-before-block order is not asserted in a test; the `Log line(s)` footnote coun | deferred | 2026-12-18 |
-| `qc:467:F7` | `changelog.d/455.md` says it \"runs once, on demand, and no skill calls it yet\"; in the s | deferred | 2026-12-18 |
-| `qc:467:F8` | `docs/skills.md:377` reads \"`gate`, printed only when `gate.mode` is `local`\" and then t | deferred | 2026-12-18 |
-| `qc:467:F9` | `changelog.d/457.md` line 1 credits `clock.*` keys to #457's fragment (they are #463's); t | deferred | 2026-12-18 |
-| `qc:467:F10` | `docs/review-engine.md:56`: the paragraph opens \"Only the engineer's words in the invocat | deferred | 2026-12-18 |
-| `qc:467:F11` | `docs/gate.md:85`: \"any other invalid `gate.mode` value (any value but `github` or `local | deferred | 2026-12-18 |
+| `implement:463:docs-skills-md-untrue` | `docs/skills.md` lines 83, 121, 158 and 193 still say each step prints its time and token  | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `implement:463:parked-minors` | the footnote-before-block order is not asserted in a test; the `Log line(s)` footnote coun | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:467:F7` | `changelog.d/455.md` says it \"runs once, on demand, and no skill calls it yet\"; in the s | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:467:F8` | `docs/skills.md:377` reads \"`gate`, printed only when `gate.mode` is `local`\" and then t | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:467:F9` | `changelog.d/457.md` line 1 credits `clock.*` keys to #457's fragment (they are #463's); t | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:467:F10` | `docs/review-engine.md:56`: the paragraph opens \"Only the engineer's words in the invocat | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
+| `qc:467:F11` | `docs/gate.md:85`: \"any other invalid `gate.mode` value (any value but `github` or `local | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
 | `qc:467:F12` | An empty-string `gate.mode` makes `doctor.sh` print no `gate` row (`doctor.sh:196,877`) | filed #476 | 2026-12-18 |
 | `scan:39` | every item decided | scanned | 2026-12-18 |
 | `scan:44` | every item decided | scanned | 2026-12-18 |
@@ -1125,7 +1125,7 @@
 | `qc:489:F9` | running `codeo gate watch` keeps its mode after `config unset mode` | filed #493 | 2026-12-19 |
 | `implement:489:parked-minors` | null/false/empty root message, missing repo.* "absent", GNU-only `stat -c`, missing tests, merged stderr in doctor | filed #513 (consolidated from #494) | 2026-12-20 |
 | `implement:489:promise-ruleset-skip` | doctor's over-wide ruleset skip under a user-local mode | filed #495 | 2026-12-19 |
-| `implement:489:promise-default-github` | move the committed `gate.mode` default to `github` once the switch has shipped | deferred | 2026-12-19 |
+| `implement:489:promise-default-github` | move the committed `gate.mode` default to `github` once the switch has shipped | dismissed — old unverified non-blocking minors from archived dossiers, too broad to plan cleanly; resurface when the area is touched | 2026-12-20 |
 | `issue:493` | Fix three behaviour defects left by the per-user gate-mode switch, Backlog, priority: medium | backlog | 2026-12-19 |
 | `issue:494` | Close the documentation wording and test-strength leftovers from #489, Backlog, priority: low | dismissed — consolidated into #513 (closed not_planned, board Done) | 2026-12-20 |
 | `issue:495` | Stop doctor skipping the base-branch ruleset checks for a local user, Backlog, priority: medium | backlog | 2026-12-19 |
@@ -1190,3 +1190,89 @@
 | `issue:512` | Fix agy, review.sh, and wiki.sh bug leftovers (consolidated #346, #352, #386, #411, #434), Backlog, priority: medium | backlog | 2026-12-20 |
 | `issue:513` | Fix macOS portability and CI lint-guard leftovers (consolidated #398, #429, #444, #494), Backlog, priority: low | backlog | 2026-12-20 |
 | `issue:514` | Fix codeo CLI error-handling, codeo open notes, and home-sync leftovers (consolidated #345, #432, #477), Backlog, priority: low | backlog | 2026-12-20 |
+| `qc:342:F2` | Scratch-path symlink hand-back, fail-open world-writable scan, exec --cwd order | filed #515 | 2026-12-20 |
+| `qc:342:F4` | Plan text still says 120 s in two lines | filed #515 | 2026-12-20 |
+| `implement:342:deferred-minors` | Deferred minors in implement.md rounds 7 and 8 | filed #515 | 2026-12-20 |
+| `qc:493:F1` | gate.test.sh:1084 uses GNU sed -i | filed #515 | 2026-12-20 |
+| `qc:493:F2` | watch-follows-setting test does not show adoption of the new prReview | filed #515 | 2026-12-20 |
+| `qc:493:F3` | gate.sh header on a relative XDG_CONFIG_HOME | filed #515 | 2026-12-20 |
+| `qc:493:F4` | codeo, codeo.1 and README omit the relative XDG_CONFIG_HOME rule | filed #515 | 2026-12-20 |
+| `qc:499:F2` | .sbx/README.md:78 says a sandbox's TREE is read from its clone | filed #515 | 2026-12-20 |
+| `qc:499:F3` | list_lock_text skips a last line with no newline | filed #515 | 2026-12-20 |
+| `qc:342:F1` | Finding fixed by efc57ec | dismissed — fixed by efc57ec | 2026-12-20 |
+| `qc:342:F3` | The engineer's own rewording of #342's criteria | dismissed — the engineer's own rewording of #342's criteria | 2026-12-20 |
+| `qc:342:F5` | Container-only rm-guard review.test.sh case | dismissed — already dismissed as qc:428:rm-shim | 2026-12-20 |
+| `qc:499:F4` | Container-only rm-guard review.test.sh case | dismissed — already dismissed as qc:428:rm-shim | 2026-12-20 |
+| `qc:499:F5` | Recorded for the engineer | dismissed — recorded for the engineer, not a defect | 2026-12-20 |
+| `issue:515` | Close the non-blocking leftovers from #342, #493 and #499, Backlog, priority: low | backlog | 2026-12-20 |
+| `scan:34` | every item decided | scanned | 2026-12-20 |
+| `scan:36` | every item decided | scanned | 2026-12-20 |
+| `scan:45` | every item decided | scanned | 2026-12-20 |
+| `scan:51` | every item decided | scanned | 2026-12-20 |
+| `scan:58` | every item decided | scanned | 2026-12-20 |
+| `scan:70` | every item decided | scanned | 2026-12-20 |
+| `scan:75` | every item decided | scanned | 2026-12-20 |
+| `scan:99` | every item decided | scanned | 2026-12-20 |
+| `scan:103` | every item decided | scanned | 2026-12-20 |
+| `scan:104` | every item decided | scanned | 2026-12-20 |
+| `scan:118` | every item decided | scanned | 2026-12-20 |
+| `scan:138` | every item decided | scanned | 2026-12-20 |
+| `scan:143` | every item decided | scanned | 2026-12-20 |
+| `scan:188` | every item decided | scanned | 2026-12-20 |
+| `scan:194` | every item decided | scanned | 2026-12-20 |
+| `scan:195` | every item decided | scanned | 2026-12-20 |
+| `scan:196` | every item decided | scanned | 2026-12-20 |
+| `scan:197` | every item decided | scanned | 2026-12-20 |
+| `scan:198` | every item decided | scanned | 2026-12-20 |
+| `scan:199` | every item decided | scanned | 2026-12-20 |
+| `scan:200` | every item decided | scanned | 2026-12-20 |
+| `scan:204` | every item decided | scanned | 2026-12-20 |
+| `scan:206` | every item decided | scanned | 2026-12-20 |
+| `scan:207` | every item decided | scanned | 2026-12-20 |
+| `scan:217` | every item decided | scanned | 2026-12-20 |
+| `scan:224` | every item decided | scanned | 2026-12-20 |
+| `scan:227` | every item decided | scanned | 2026-12-20 |
+| `scan:239` | every item decided | scanned | 2026-12-20 |
+| `scan:240` | every item decided | scanned | 2026-12-20 |
+| `scan:243` | every item decided | scanned | 2026-12-20 |
+| `scan:244` | every item decided | scanned | 2026-12-20 |
+| `scan:249` | every item decided | scanned | 2026-12-20 |
+| `scan:256` | every item decided | scanned | 2026-12-20 |
+| `scan:257` | every item decided | scanned | 2026-12-20 |
+| `scan:259` | every item decided | scanned | 2026-12-20 |
+| `scan:262` | every item decided | scanned | 2026-12-20 |
+| `scan:263` | every item decided | scanned | 2026-12-20 |
+| `scan:265` | every item decided | scanned | 2026-12-20 |
+| `scan:286` | every item decided | scanned | 2026-12-20 |
+| `scan:289` | every item decided | scanned | 2026-12-20 |
+| `scan:290` | every item decided | scanned | 2026-12-20 |
+| `scan:291` | every item decided | scanned | 2026-12-20 |
+| `scan:292` | every item decided | scanned | 2026-12-20 |
+| `scan:293` | every item decided | scanned | 2026-12-20 |
+| `scan:294` | every item decided | scanned | 2026-12-20 |
+| `scan:298` | every item decided | scanned | 2026-12-20 |
+| `scan:299` | every item decided | scanned | 2026-12-20 |
+| `scan:301` | every item decided | scanned | 2026-12-20 |
+| `scan:302` | every item decided | scanned | 2026-12-20 |
+| `scan:307` | every item decided | scanned | 2026-12-20 |
+| `scan:308` | every item decided | scanned | 2026-12-20 |
+| `scan:309` | every item decided | scanned | 2026-12-20 |
+| `scan:310` | every item decided | scanned | 2026-12-20 |
+| `scan:312` | every item decided | scanned | 2026-12-20 |
+| `scan:314` | every item decided | scanned | 2026-12-20 |
+| `scan:322` | every item decided | scanned | 2026-12-20 |
+| `scan:324` | every item decided | scanned | 2026-12-20 |
+| `scan:325` | every item decided | scanned | 2026-12-20 |
+| `scan:326` | every item decided | scanned | 2026-12-20 |
+| `scan:334` | every item decided | scanned | 2026-12-20 |
+| `scan:335` | every item decided | scanned | 2026-12-20 |
+| `scan:342` | every item decided | scanned | 2026-12-20 |
+| `scan:403` | every item decided | scanned | 2026-12-20 |
+| `scan:455` | every item decided | scanned | 2026-12-20 |
+| `scan:456` | every item decided | scanned | 2026-12-20 |
+| `scan:457` | every item decided | scanned | 2026-12-20 |
+| `scan:463` | every item decided | scanned | 2026-12-20 |
+| `scan:467` | every item decided | scanned | 2026-12-20 |
+| `scan:489` | every item decided | scanned | 2026-12-20 |
+| `scan:493` | every item decided | scanned | 2026-12-20 |
+| `scan:499` | every item decided | scanned | 2026-12-20 |
