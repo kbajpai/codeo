@@ -614,8 +614,8 @@ cleanup() {
 plans_dir_at() {
     local plans
     plans=$(git -C "$1" show HEAD:.codeo/config.json 2> /dev/null | jq -r '.plansDir // "docs/plans"' 2> /dev/null || true)
-    while [[ $plans == ./* ]]; do plans=${plans#./}; done
     while [[ $plans == *//* ]]; do plans=${plans//\/\//\/}; done
+    while [[ $plans == ./* ]]; do plans=${plans#./}; done
     plans=${plans%/}
     case $plans in
         "" | . | .. | /* | ../* | */.. | */../* | */./* | */. | *[*?[\\]* | :*) plans=docs/plans ;;

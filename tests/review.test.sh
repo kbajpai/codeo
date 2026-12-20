@@ -1757,7 +1757,7 @@ run_repo_context_honours_a_configured_plansDir() {
 
 run_repo_context_ignores_an_unsafe_plansDir() {
     local p
-    for p in . .. /abs a/../b ./ '*' 'a?b' 'a[b]' x/./y ../x/.. ':(top)x'; do
+    for p in . .. /abs a/../b ./ '*' 'a?b' 'a[b]' x/./y ../x/.. ':(top)x' 'a\b'; do
         plans_repo "$p"
         AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc "$work/criteria.md"
         assert_eq "exit $p" 0 "$rc"
@@ -1769,7 +1769,7 @@ run_repo_context_ignores_an_unsafe_plansDir() {
 
 run_repo_context_normalises_a_written_plansDir() {
     local p
-    for p in plans/ ./plans plans//; do
+    for p in plans/ ./plans plans// .//plans ././plans; do
         plans_repo "$p"
         AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc "$work/criteria.md"
         assert_eq "exit $p" 0 "$rc"
