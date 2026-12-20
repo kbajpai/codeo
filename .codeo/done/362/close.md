@@ -45,7 +45,14 @@ The `macos` check was still running when this was written.
 
 qc round at review: 3
 
+### Round 3 — pull request updated
+2026-12-20
+(send-back from close.md round 2)
+
+Answers review round 2 (the `scrub` CI failure). `/codeo:implement` round 4 fixed it in `3418fe1`, and `/codeo:qc` round 4 (agy) cleared it: ``**Verdict: clear — forward to `/codeo:close`.**`` (qc round 4 is newer than the `qc round at review: 3` the send-back recorded). No override. #504 https://github.com/kbajpai/codeo/pull/504, the pull request already open; the lookup sees only the newest pull request for the branch. At QC time `tests`, `macos`, `shellcheck` and `containers` passed on the fix and `qc-verdict` failed only because the dossier was live.
+
 ## Log
 
 - 2026-12-20 — archived the dossier, opened #504, card In progress → In review · board: In review on #362 · cost: codeo 1.4.0 · 1m · sonnet-5-5 37k in + 1.9M cached / 3k out · time: model 0m22s · tools 0m07s · network 0m15s · engineer 0m00s · idle 0m00s · wall 0m44s · on linux-x86_64
 - 2026-12-20 — send-back (CI failure on #504: scrub test), dossier un-archived, card In review → In progress · board: In progress on #362 · cost: codeo 1.4.0 · 8m · sonnet-5-5 45k in + 5.3M cached / 9k out · time: model 1m07s · tools 0m08s · network 0m45s · engineer 6m09s · idle 0m00s · wall 8m09s · on linux-x86_64
+- 2026-12-20 — return from review: qc round 4 clear, dossier re-archived, #504 updated, card In progress → In review · board: In review on #362 · cost: codeo 1.4.0 · 1m · sonnet-5-5 178k in + 418k cached / 2k out · time: model 0m17s · tools 0m14s · network 0m05s · engineer 0m00s · idle 0m00s · wall 0m36s · on linux-x86_64
