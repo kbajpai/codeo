@@ -642,7 +642,12 @@ boundary_up() {
         boundary_down
         # a failure after the copy: the copies were handed back above; empty the directory again
         if [[ -n $_b_copied && -d $_b_copied && ! -L $_b_copied ]]; then
+            # a copy of a read-only directory cannot be emptied until it is writable; chmod never follows a link
+            find "$_b_copied" -mindepth 1 ! -type l -exec chmod u+rwX {} \; 2>/dev/null || true
             find "$_b_copied" -mindepth 1 -delete 2>/dev/null || true
+            if [[ -n $(find "$_b_copied" -mindepth 1 -print -quit 2>/dev/null) ]]; then
+                boundary_failure+="; the scratch directory was not emptied"
+            fi
         fi
     fi
     _b_copied=

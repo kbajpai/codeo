@@ -917,6 +917,34 @@ case_failed_setup_empties_the_scratch_directory() {
     assert_clean
 }
 
+case_failed_setup_empties_a_stage_with_a_readonly_directory() {
+    new_case
+    make_stage
+    local outside=$cdir/outside-ro rc=0 snap snap_out
+    mkdir "$stage/ro" "$outside"
+    echo inner >"$stage/ro/inner.txt"
+    echo keep >"$outside/keep.txt"
+    chmod 0400 "$outside/keep.txt"
+    ln -s "$outside" "$stage/link-out"
+    chmod 0555 "$stage/ro"
+    echo "$scr" >"$cdir/shim/deny.paths"
+    snap=$(tree_snap "$stage")
+    snap_out=$(tree_snap "$outside")
+    boundary_up a "$checkout" "$scr" "$cdir/agy" "$stage" || rc=$?
+    assert_eq rc 3 "$rc"
+    assert_match check '^scratch writable — ' "$boundary_failure"
+    assert_match check-names-the-probe 'cannot create and list a file' "$boundary_failure"
+    assert_eq emptied "" "$(ls -A "$scr")"
+    assert_eq not-emptied-note "" "$(grep -F 'was not emptied' <<<"$boundary_failure" || true)"
+    assert_eq stage-unchanged "$snap" "$(tree_snap "$stage")"
+    assert_eq ro-mode 555 "$(stat -c %a "$stage/ro")"
+    assert_eq outside-unchanged "$snap_out" "$(tree_snap "$outside")"
+    assert_eq outside-mode 400 "$(stat -c %a "$outside/keep.txt")"
+    assert_eq outside-content keep "$(cat "$outside/keep.txt")"
+    chmod 0755 "$stage/ro"
+    assert_clean
+}
+
 case_scratch_name_prefix_is_not_ancestor() {
     # a sibling whose name is a prefix of the checkout's name is not an ancestor of it
     new_case
@@ -1000,7 +1028,7 @@ case_profile_b_mode_restored_on_early_return() {
     done
 }
 
-for c in teardown_ignores_a_rewritten_state_file teardown_without_a_state_file profile_b_mode_restored_on_early_return scratch_must_be_empty scratch_symlink_refused scratch_holding_the_state_dir_refused stage_refused stage_copied_without_following_links failed_setup_empties_the_scratch_directory scratch_is_home scratch_is_ancestor_of_checkout scratch_is_checkout scratch_inside_checkout scratch_is_root scratch_not_owned scratch_name_prefix_is_not_ancestor scratch_under_home_is_accepted fail_scratch_writable fail_uid_owns_nothing fail_uid_owns_nothing_timeout fail_uid_owns_nothing_walk_error fail_uid_owns_nothing_walk_error_more walk_stderr_removed_on_signal uid_owns_nothing_tolerates_vanished_files uid_owns_nothing_tolerates_typographic_quotes reap_unproved_state_never_sweeps sweep_exit_one_is_quiet sweep_starting_points ipc_removed sweep_failure_continues short_mode_round_trip token_unified_layout token_only_empty signal_during_boundary_up name_collision reap_removes_a_stale_tmp checks_order fail_sudo fail_tools fail_tools_ps fail_sign_in_token fail_user_created fail_checkout_write_refused \
+for c in teardown_ignores_a_rewritten_state_file teardown_without_a_state_file profile_b_mode_restored_on_early_return scratch_must_be_empty scratch_symlink_refused scratch_holding_the_state_dir_refused stage_refused stage_copied_without_following_links failed_setup_empties_the_scratch_directory failed_setup_empties_a_stage_with_a_readonly_directory scratch_is_home scratch_is_ancestor_of_checkout scratch_is_checkout scratch_inside_checkout scratch_is_root scratch_not_owned scratch_name_prefix_is_not_ancestor scratch_under_home_is_accepted fail_scratch_writable fail_uid_owns_nothing fail_uid_owns_nothing_timeout fail_uid_owns_nothing_walk_error fail_uid_owns_nothing_walk_error_more walk_stderr_removed_on_signal uid_owns_nothing_tolerates_vanished_files uid_owns_nothing_tolerates_typographic_quotes reap_unproved_state_never_sweeps sweep_exit_one_is_quiet sweep_starting_points ipc_removed sweep_failure_continues short_mode_round_trip token_unified_layout token_only_empty signal_during_boundary_up name_collision reap_removes_a_stale_tmp checks_order fail_sudo fail_tools fail_tools_ps fail_sign_in_token fail_user_created fail_checkout_write_refused \
     fail_home_write_refused fail_checkout_not_writable_by_others fail_sudo_as_the_second_user_refused \
     fail_checkout_read fail_checkout_read_profile_b platform world_writable_in_checkout profile_b_mode \
     teardown_sweep_order survivor_blocks_root_steps zombie_does_not_block_teardown handback_failure_is_reported down_idempotent_and_signals reap_stale hostile_names useradd_fails cli_session; do
