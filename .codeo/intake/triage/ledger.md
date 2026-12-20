@@ -1279,3 +1279,8 @@
 | `issue:516` | Release v1.5.0 from main, board Backlog | ready | 2026-12-20 |
 | `unclosed:412` | #412 merged (PR #517), `fix/412-close-triage-scan-prune-plansdir` still on origin | fix named — `/codeo:close` in #412's checkout (`codeo-kbajpai-412`); the branch delete is by hand | 2026-12-20 |
 | `lease:skill:triage:412` | `skill:triage` lease still held by merged #412 | fix named — `/codeo:close` in #412's checkout releases it | 2026-12-20 |
+| `qc:491:F3-F4-A2` | #491 non-blocking leftovers: skills.md and release-checklist wording, projectPath null hardening, pin_installed test gap | dismissed — low-priority polish and doc/comment wording with no runtime defect today | 2026-12-20 |
+| `implement:491:minors` | #491 implement minors: doctor-2 -dev version assumption, gate.md anchor, plugin-pin comment width | dismissed — low-priority polish and doc/comment wording with no runtime defect today | 2026-12-20 |
+| `qc:491:F2` | review.test.sh rm-shim case fails under the container rm guard | filed #519 | 2026-12-20 |
+| `issue:519` | Make the review.test.sh rm-shim case pass in a container shell, filed 2026-12-20 | ready | 2026-12-20 |
+| `scan:491` | every item decided | scanned | 2026-12-20 |
