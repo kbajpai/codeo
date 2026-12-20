@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Plan round 4 has started (send-back from `qc.md` round 6: F1, the `built` canary cannot run at HEAD and its recording predates the final mechanism; F2, `review.sh`'s cleanup `chmod -R` follows a symlink the second user can plant). Q7 and Q8 are open; nothing is drafted past them. Rounds 1 to 3 of the plan stand as built.
+Plan round 4 (send-back from `qc.md` round 6) is being drafted. Q7 (fix the canary and record it once more after review) and Q8 (the three small findings and the docs line; the group walk and the second survivor check stay recorded) are answered. The draft is `.codeo/342/plan-draft.md`, awaiting the engineer's approval; the plan file is not yet changed.
 
 ## Questions
 
@@ -99,6 +99,8 @@ No new canary recording — real-user tests cover the updated setup cleanly unde
 
 **Answer:**
 
+Fix and record once more, after this round's code is reviewed (`bash tests/fixtures/agy/boundary-canary.sh built`), so the recorded result matches the merged code and closes criterion 1 cleanly. (The engineer's answer, 2026-12-20.)
+
 
 ### Q8 — Which of round 6's non-blocking findings ride along in this round?
 
@@ -109,6 +111,8 @@ No new canary recording — real-user tests cover the updated setup cleanly unde
 - *Only the blocking findings*: F1 and F2 alone; all of F4 stays recorded.
 
 **Answer:**
+
+Take the three small ones plus the one docs line (recommended). Keep the private-group gid walk and second survivor check recorded for triage rather than adding another whole-filesystem walk. When making failed-setup copies removable before emptying the scratch directory, ensure it also does not follow symlinks. Also check the leftover `chmod -R u+rwX -- "$scratch"` in `scripts/review.sh` `cleanup()` alongside the `$bscratch` symlink fix. (The engineer's answer, 2026-12-20.)
 
 
 ## Notes
