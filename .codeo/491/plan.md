@@ -50,6 +50,7 @@ One pull request for both gaps. _(the engineer's words from the chat reply of 20
 **Options:** proceed and coordinate (recommended) · sequence after #412 · re-scope.
 
 **Answer:**
+Proceed and coordinate. _(the engineer's words from the chat reply of 2026-12-20: "go ahead with your picks", taking the recommended option; entered here by the skill)_
 
 ### Q5 — #412 also changes `docs/skills.md` (`glob:docs/skills.md`). Proceed alongside it?
 
@@ -57,6 +58,7 @@ One pull request for both gaps. _(the engineer's words from the chat reply of 20
 **Options:** proceed and coordinate (recommended) · sequence after #412 · re-scope.
 
 **Answer:**
+Proceed and coordinate. _(the engineer's words from the chat reply of 2026-12-20: "go ahead with your picks", taking the recommended option; entered here by the skill)_
 
 ### Q6 — #412 also changes `docs/troubleshooting.md` (`glob:docs/troubleshooting.md`). Proceed alongside it?
 
@@ -64,6 +66,7 @@ One pull request for both gaps. _(the engineer's words from the chat reply of 20
 **Options:** proceed and coordinate (recommended) · sequence after #412 · re-scope.
 
 **Answer:**
+Proceed and coordinate. _(the engineer's words from the chat reply of 2026-12-20: "go ahead with your picks", taking the recommended option; entered here by the skill)_
 
 ## Notes
 
@@ -92,7 +95,7 @@ Advisory. Summary: the draft covers all six criteria and keeps scope tight, with
 files:      scripts/doctor.sh, lib/version.sh, tests/doctor-3.test.sh, tests/doctor-2.test.sh, tests/version.test.sh, tests/fixtures/doctor-lib.sh, docs/gate.md, docs/configuration.md, docs/troubleshooting.md, docs/skills.md, docs/setting-up.md, docs/release-checklist.md, CONTRIBUTING.md, changelog.d/491.md, docs/plans/2026-12-20-doctor-claims-under-local-installed-plugin-pin-491.md
 wiki:       none
 exclusive:  none
-sequenced:  none
+sequenced:  beside #412 — docs/configuration.md, docs/skills.md, docs/troubleshooting.md, different sections of each (Q4, Q5, Q6)
 ```
 
 ## Outcome
