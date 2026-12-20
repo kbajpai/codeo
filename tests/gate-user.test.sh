@@ -198,8 +198,18 @@ t_config_unset_repairs_a_bad_value() {
     done
     echo '{"acme/shop":{"mode":"bogus"}}' >"$(ufile h)"
     user_run h config get mode
-    assert_eq "bogus rc" 0 "$rc"
-    assert_eq "bogus" bogus "$out"
+    assert_eq "bogus rc" 2 "$rc"
+    assert_contains "bogus names the file" "user settings $(ufile h):" "$err"
+    assert_contains "bogus msg" 'gate.mode must be "github" or "local", not "bogus"' "$err"
+    user_run h config unset mode
+    assert_eq "bogus unset rc" 0 "$rc"
+    jq -e . "$(ufile h)" >/dev/null || { echo "FAIL: $case_desc — not valid JSON after unset"; failures=$((failures + 1)); }
+    echo '{"acme/shop":{"mode":"bogus"}}' >"$(ufile h)"
+    user_run h config set mode local
+    assert_eq "bogus set rc" 0 "$rc"
+    jq -e . "$(ufile h)" >/dev/null || { echo "FAIL: $case_desc — not valid JSON after set"; failures=$((failures + 1)); }
+    user_run h config get mode
+    assert_eq "bogus set get" local "$out"
 }
 
 t_sourcing_the_library_keeps_the_callers_umask() {
@@ -369,11 +379,32 @@ t_an_invalid_user_value_is_reported_like_a_repository_one() {
     echo '{"o/r":{"mode":"bogus"}}' >"$(ufile x)"
     user_run x settings
     assert_eq "rc" 2 "$rc"
+    assert_contains "names the file" "user settings $(ufile x):" "$err"
     assert_contains "msg" 'gate.mode must be "github" or "local", not "bogus"' "$err"
     user_run x config unset mode
     assert_eq "unset rc" 0 "$rc"
     user_run x settings
     assert_eq "settings rc" 0 "$rc"
+}
+
+t_every_per_user_key_is_checked_on_read_and_names_the_file() {
+    gate_setup '{"mode":"local"}'
+    mkdir -p "$(dirname "$(ufile k)")"
+    local pair key bad good c
+    for pair in 'macMode|maybe|off' 'prReview|x|advisory' 'macHost|-oProxyCommand=x|studio' 'mode|remote|local'; do
+        IFS='|' read -r key bad good <<<"$pair"
+        jq -n --arg k "$key" --arg v "$bad" '{"o/r": {($k): $v}}' >"$(ufile k)"
+        for c in "config get $key" "config show" "settings"; do
+            # shellcheck disable=SC2086
+            user_run k $c
+            assert_eq "$key $c rc" 2 "$rc"
+            assert_contains "$key $c names the file" "user settings $(ufile k):" "$err"
+        done
+        user_run k config set "$key" "$good"
+        assert_eq "$key repair rc" 0 "$rc"
+        user_run k config get "$key"
+        assert_eq "$key repaired" "$good" "$out"
+    done
 }
 
 t_config_set_refuses_a_symlinked_user_file() {
@@ -493,6 +524,7 @@ cases=(
     t_an_invalid_user_file_stops_every_gate_command
     t_settings_resolve_from_a_subdirectory_and_a_worktree
     t_an_invalid_user_value_is_reported_like_a_repository_one
+    t_every_per_user_key_is_checked_on_read_and_names_the_file
     t_config_set_refuses_a_symlinked_user_file
     t_config_unset_refuses_a_symlinked_user_file
     t_a_dangling_symlink_is_refused_not_ignored

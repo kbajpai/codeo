@@ -17,7 +17,8 @@
 #
 # A file that cannot be parsed, or whose root (or this repository's entry) is not an object, is refused by every
 # function and never changed: it may hold other repositories' settings. A key whose value is not a non-empty
-# string is judged by get and show only, so unset (and set) repair it.
+# string, or not an allowed value (gate_check_value), is judged by get and show only ("user settings <file>: ...",
+# rc 2), so unset (and set) repair it.
 
 gate_user_file() {
     local base=${XDG_CONFIG_HOME:-}
@@ -95,9 +96,11 @@ _gate_user_refuse_link() {
     fi
 }
 
-# _gate_user_value <key>: prints the key's value; returns 0 found, 1 absent, 2 the value is not a non-empty string.
+# _gate_user_value <key>: prints the key's value; returns 0 found, 1 absent, 2 the value is not a non-empty string
+# or is not an allowed value (gate_check_value's reason, prefixed with the file). Read path only: set and unset
+# never judge a stored value, so a hand-edited bad one can be repaired.
 _gate_user_value() {
-    local t
+    local t v why
     [[ -e $gu_file ]] || return 1
     t=$(jq -r --arg k "$gu_key" --arg f "$1" '(.[$k] // {}) as $e | if ($e | has($f)) then ($e[$f] | if type == "string" and . != "" then "s" else "bad" end) else "none" end' "$gu_file") || return 2
     case $t in
@@ -107,7 +110,12 @@ _gate_user_value() {
         return 2
         ;;
     esac
-    jq -r --arg k "$gu_key" --arg f "$1" '.[$k][$f]' "$gu_file"
+    v=$(jq -r --arg k "$gu_key" --arg f "$1" '.[$k][$f]' "$gu_file") || return 2
+    if ! why=$(gate_check_value "$1" "$v"); then
+        echo "codeo gate: user settings $gu_file: $why" >&2
+        return 2
+    fi
+    printf '%s\n' "$v"
 }
 
 gate_user_get() {

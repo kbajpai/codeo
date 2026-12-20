@@ -870,6 +870,16 @@ doctor_gate_user_file_invalid_is_a_gate_fail() {
     done
 }
 
+doctor_gate_user_bad_value_names_the_user_file() {
+    gate_cfg '{"mode":"github"}'
+    gate_user '{"mode":"bogus"}'
+    run
+    [[ $(grep -c '^[a-z]* gate:' <<<"$out") -eq 1 ]] || fail "not exactly one gate row: $out"
+    grep -q "^fail gate: .*$work/xdg/codeo/gate.json" <<<"$out" || fail "no fail gate row naming the user file: $out"
+    grep -q 'gate.mode must be "github" or "local", not "bogus"' <<<"$out" || fail "the reason is missing: $out"
+    [[ $rc -eq 1 ]] || fail "expected exit 1, got $rc: $out"
+}
+
 doctor_gate_without_a_user_file_changes_nothing() {
     rm -rf "$work/xdg"
     doctor_gate_github_mode_changes_nothing
@@ -1000,6 +1010,7 @@ cases=(
     doctor_gate_user_github_over_a_local_repository
     doctor_gate_row_takes_macmode_and_host_from_the_user_layer
     doctor_gate_user_file_invalid_is_a_gate_fail
+    doctor_gate_user_bad_value_names_the_user_file
     doctor_gate_without_a_user_file_changes_nothing
     doctor_config_keys_accepts_the_gate_keys
     doctor_gate_docs_name_the_row
