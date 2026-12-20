@@ -49,12 +49,14 @@ keep=$(bash "$CODEO_PLUGIN_ROOT/scripts/config.sh" get '.prune.keep // 25') || d
 keep=$((10#$keep))
 
 if ((apply)); then
-    [[ $(git rev-parse --abbrev-ref HEAD) != "$base" ]] || die "on $base; switch to a chore branch first"
+    branch=$(git symbolic-ref -q --short HEAD) || die "detached HEAD; switch to a chore branch first"
+    [[ $branch != "$base" ]] || die "on $base; switch to a chore branch first"
 fi
 
 git fetch -q --prune origin || die "fetch failed; nothing listed"
 # The removal records are read from refs/remotes/origin/*, which only a clone that fetches every branch keeps whole.
-git config --get-all remote.origin.fetch | grep -Eqx '\+?refs/heads/\*:refs/remotes/origin/\*' ||
+refspecs=$(git config --get-all remote.origin.fetch) || true
+grep -Eqx '\+?refs/heads/\*:refs/remotes/origin/\*' <<<"$refspecs" ||
     die "origin's fetch refspec does not cover every branch; nothing listed"
 base_sha=$(git rev-parse "origin/$base") || die "no origin/$base"
 
@@ -81,7 +83,7 @@ ordered=$(
 # The done/<N> directories and the file names of plans that tracked pages name, one per line (a page outside the plans
 # directory, .codeo/ and fixtures). A plan is matched on its file name, so `plans/x.md` and a bare `x.md` count as links; the
 # name must not continue a longer one (`y-x.md`), which is what the leading boundary character is for.
-page_specs=('*.md' ":!$plans" ":!$state_rel" ':!tests/fixtures')
+page_specs=('*.md' ":(exclude,literal)$plans" ":!$state_rel" ':!tests/fixtures')
 name_chars='A-Za-z0-9._-'
 # git_grep <args>…: the matches; no match is empty, any other failure ends the run (a swallowed error would read as "no links").
 git_grep() {
@@ -163,6 +165,7 @@ echo "prune: $kept newest kept, $pruned to prune, $held held back" >&2
 paths=("${prune_dirs[@]}" ${prune_files[@]+"${prune_files[@]}"})
 for p in "${paths[@]}"; do
     [[ -n $(git ls-files -- "$p") ]] || die "$p is not tracked here; nothing removed"
+    [[ -z $(git status --porcelain --untracked-files=no -- "$p") ]] || die "$p has local changes; nothing removed"
 done
 git rm -q -r -- "${paths[@]}"
 for n in "${prune_nums[@]}"; do printf 'removed #%s\n' "$n"; done

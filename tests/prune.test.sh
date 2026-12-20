@@ -371,10 +371,42 @@ echo edited >> "$REPO_WORK/.codeo/done/4/close.md"
 run_rc --apply
 assert_eq "exit" 1 "$rc"
 assert_eq "stdout" "" "$out"
+assert_eq "stderr" "prune: .codeo/done/4 has local changes; nothing removed" "$(tail -n 1 <<<"$err")"
 for p in .codeo/done/3 .codeo/done/4 .codeo/done/6 docs/plans/2026-01-05-feature-3.md docs/plans/2026-02-10-feature-4.md; do
     [[ -e $REPO_WORK/$p ]] || { echo "FAIL: $case_desc — $p was removed"; failures=$((failures + 1)); }
 done
 assert_eq "staged" "" "$(git -C "$REPO_WORK" diff --cached --name-only)"
+
+case_desc="--apply with a staged change under a to-be-pruned plan refuses and removes nothing"
+setup_repo 2 "${base_specs[@]}"
+git -C "$REPO_WORK" checkout -q -b chore/prune
+echo edited >> "$REPO_WORK/docs/plans/2026-02-10-feature-4.md"
+git -C "$REPO_WORK" add docs/plans/2026-02-10-feature-4.md
+run_rc --apply
+assert_eq "exit" 1 "$rc"
+assert_eq "stdout" "" "$out"
+assert_eq "stderr" "prune: docs/plans/2026-02-10-feature-4.md has local changes; nothing removed" "$(tail -n 1 <<<"$err")"
+[[ -d $REPO_WORK/.codeo/done/4 ]] || { echo "FAIL: $case_desc — done/4 removed"; failures=$((failures + 1)); }
+
+case_desc="--apply on a detached HEAD is refused and removes nothing"
+setup_repo 2 "${base_specs[@]}"
+git -C "$REPO_WORK" checkout -q --detach
+run_rc --apply
+assert_eq "exit" 1 "$rc"
+assert_eq "stderr" "prune: detached HEAD; switch to a chore branch first" "$err"
+assert_eq "tree" "" "$(git -C "$REPO_WORK" status --porcelain --untracked-files=no)"
+run_rc
+assert_eq "listing exit" 0 "$rc"
+
+case_desc="a glob character in plansDir is matched literally by the link search"
+setup_repo 2 "${base_specs[@]}"
+printf '{"schema":1,"repo":{"owner":"o","name":"n"},"baseBranch":"main","plansDir":"p*","prune":{"keep":2}}\n' > "$REPO_WORK/.codeo/config.json"
+push_main pages/x.md 'see .codeo/done/4/'
+run_rc
+assert_eq "line" "4${tab}keep${tab}linked from pages/x.md" "$(grep '^4' <<<"$out")"
+
+case_desc="no statement pipes into a quiet grep"
+assert_eq "hits" "" "$(awk -v only=hard -f "$plugin_src/tests/fixtures/pipefail-safe/hits.awk" "$script")"
 
 if ((failures)); then
     echo "$failures case(s) failed"
