@@ -65,6 +65,17 @@ The three fixes marked "a hole" let an unchecked download through today; the two
 - 2026-12-20 — Other workflows in flight: #412 (`fix/412-close-triage-scan-prune-plansdir`, kbajpai, at `init`, waiting on its own plan questions) and #491 (`fix/491-check-ruleset-claims-under-gate`, kbajpai, at `init`). Neither has a footprint yet and neither branch has changed a file, so there is nothing to compare; `overlap.sh` runs again at the hand-off.
 - 2026-12-20 — ### agy review — 2026-12-20 (advisory; sent `draft.md` 15407 bytes and `criteria.md` 392 bytes, no repository context). Summary: all four acceptance criteria are met by the plan; no blocking finding. Four non-blocking findings: (1) Tasks 1-2 compare later separators with the check's static depth, so a check inside `if … fi` followed by a new `{ … }` group is falsely refused; compare with the running minimum depth since the check instead. (2) Task 2's `elif`, `else`, `for` and nested-`if` depth rules have gaps (`elif cond; then`, `for … done`, `{ if …; fi; }`). (3) Task 4 accepts `{echo …; }`, which is a shell syntax error, and strips a glued `{`, which is inconsistent with Task 1's word-only `{`. (4) Task 6's header assertion words (`a quoted ;`) do not match the header text it asks for.
 
+- 2026-12-20 — The engineer approved the plan as drafted; agy's four non-blocking findings above were not applied to it.
+
+### Footprint
+
+```
+files:      tools/pins.sh, tests/pins.test.sh, changelog.d/441.md, docs/plans/2026-12-20-close-pins-check-lint-gaps-441.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
