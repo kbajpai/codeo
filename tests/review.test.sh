@@ -485,7 +485,9 @@ run_refuses_a_cr_only_header() {
 
 run_repo_context_fails_closed_when_a_header_file_cannot_be_removed() {
     local repo work log shim="$scratch/rmshim" real_rm
-    real_rm=$(command -v rm)
+    # Look up rm on the default system PATH so a session rm-guard first on PATH is bypassed without
+    # putting a system directory on PATH (tests/system-path.test.sh).
+    real_rm=$(command -p -v rm)
     repo_with_stub true
     printf 'x\r# Issue #5 — qc\r' > "$repo/copy.txt"
     git -C "$repo" add -f copy.txt
