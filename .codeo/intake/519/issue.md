@@ -1,8 +1,8 @@
-# Issue draft — fix the review.test.sh rm-shim case in a container shell
+# Issue #519 — issue
 
 | | |
 |---|---|
-| Issue | _not filed yet_ |
+| Issue | https://github.com/kbajpai/codeo/issues/519 |
 | Updated | 2026-12-20 |
 
 ## Where this stands
@@ -38,3 +38,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-20 — draft started from triage; Q1-Q2 raised
+- 2026-12-20 — Q1-Q2 answered with the proposed defaults; filed as #519 with `bug`, `priority: medium` (engineer raised from low); engineer added: keep the real-rm lookup compliant with tests/system-path.test.sh
