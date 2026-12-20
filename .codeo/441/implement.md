@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-All six tasks of `docs/plans/2026-12-20-close-pins-check-lint-gaps-441.md` are built, each reviewed clean, and a whole-branch review found nothing blocking. The build (`true`, the `shell` suite's build command) passes. Next: `/codeo:qc`.
+Round 2 (send-back from `qc.md` round 1) is built: F1 and F2, the two blocking fail-open regressions, are fixed with fixtures, and F3 and F4 rode along. A sonnet review of the fix approved it; its notes on the header's wording were applied. The build (`true`, the `shell` suite's build command) passes. Nothing is open; the next step is `/codeo:qc`.
 
 ## Questions
 
@@ -43,6 +43,31 @@ None.
 
 **Overlap:** none (`overlap.sh` printed nothing at the start of the round).
 
+### Round 2
+2026-12-20
+(send-back from qc.md round 1)
+
+**Base sync:** `sync-main.sh` merged `origin/main` (1 commit, `e486a2f`, #517: triage-scan, prune and plansDir work). It changed 22 files; none is `tools/pins.sh`, `tests/pins.test.sh` or `changelog.d/441.md`, so there is nothing of this branch's work to re-check against it. `overlap.sh 441`: nothing printed.
+
+**Findings checked against the code before any change** (`superpowers:receiving-code-review`): F1 and F2 both reproduced (each probe line exits 1 on the base commit `a963478` and 0 on the graded head) and both are the implementer's: each is a widening ruled in Task 2 beyond what the plan said. F3 and F4 hold. F5 (`review.test.sh`, environmental) is not this change's and needs no work. No finding was disputed, so no question is raised.
+
+**Built** (commits `756b519` and `7952de5`, in `tools/pins.sh`, `tests/pins.test.sh` and `changelog.d/441.md`):
+1. F1: `then|do` is gone from `hand_re`; a check in an `if`, `while` or `until` condition is refused again. Two fixtures.
+2. F2: `group_depth` counts `if`, `while`, `until`, `for`, `{` and `(` only where a command word stands (stage start, after `then`, `else`, `elif`, `do`, `!`, or after an opener), so `echo "waiting for it"`, `echo if`, `echo while`, `printf "(%s"`, `echo "("` and `echo {` no longer open a phantom group. Seven fixtures, each refused; accepting twins for a real `if`/`for`/`{ … }` after the check.
+3. F3: the stage is split with `read -ra`, so no pathname expansion runs against the host filesystem. No fixture: none was found that fails before the fix.
+4. F4: `hand_re`'s bracket expression is plain; `fi)` and `fi}` count as closers in the immediate-closer loop. The accepting fixtures hold the check inside the `if` (`(if …; then curl … && sha256sum -c …; fi) && tar …`). The QC report's literal shape `curl … && (if …; then sha256sum -c …; fi) && tar` stays refused, correctly: the check is inside the `if`, so the download is not guaranteed one.
+5. `changelog.d/441.md` names the ungrouped later `;` and a check in a condition.
+6. `7952de5` header wording after the review: the quoted-separator form that still hides an opener is a quoted `&&`, `||` or `|` (a quoted `;` is itself refused), and a literal `$(` hides one when single-quoted, in `$'…'` or backslash-escaped.
+
+**Documentation pages changed:** none under `docs/`; the header of `tools/pins.sh` is the documentation and now matches the code.
+
+**Build result:** the `shell` suite's `build` is `true`: exit 0. Not graded here. For QC's information: `bash tests/run.sh pins image-verify` printed "all cases passed" and `bash tools/pins.sh check` printed nothing (exit 0) after the last commit; `shellcheck` on both files is silent.
+
+**Deviations from the plan, and why:** none beyond QC's findings: F2's command-position rule is what the plan's Task 2 asked for (openers where a command word stands) and the earlier any-word-position ruling is withdrawn.
+
+**Known remaining gaps, all named in the header and all present before this round (the base commit refused them, the previous head passed them, and this head still passes them):** a literal `$(` in single quotes, `$'…'` or after a backslash, and an opener after a quoted `&&`, `||` or `|`, hide a later `||`, `&` or `;`. Not fixed here: a text lint cannot see quoting, and the plan rules out a shell parser. QC may weigh them; they are not new in this round.
+
 ## Log
 
 - 2026-12-20 — implemented: 6 plan tasks, build passes · cost: codeo 1.4.0 · 72m · sonnet-5-5 693k in + 18.2M cached / 106k out · time: model 72m11s · tools 0m13s · network 0m01s · engineer 0m00s · idle 0m00s · wall 72m25s · on linux-x86_64
+- 2026-12-20 — implemented round 2 (qc round 1: F1-F4), build passes · cost: codeo 1.4.0 · 32m · sonnet-5-5 386k in + 7M cached / 42k out · time: model 12m58s · tools 3m49s · network 0m02s · engineer 14m46s · idle 0m00s · wall 31m35s · on linux-x86_64
