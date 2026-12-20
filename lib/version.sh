@@ -8,6 +8,15 @@
 #                            $CODEO_PLUGIN_ROOT/.claude-plugin/plugin.json (the directory above lib/
 #                            when CODEO_PLUGIN_ROOT is unset). Prints nothing and returns 1 when the
 #                            file or its version is unreadable.
+#   codeo_installed_version [plugins-file [project-root]]
+#                            print the version of the installed codeo plugin, read from the installed-
+#                            plugins file (default: $CODEO_PLUGINS_FILE, else
+#                            $CLAUDE_CONFIG_DIR/plugins/installed_plugins.json, else
+#                            ~/.claude/plugins/installed_plugins.json). Only keys starting `codeo@`
+#                            count. An entry for project-root (default $CODEO_PROJECT_ROOT) wins over a
+#                            user entry (one without projectPath); another project's entry is never used.
+#                            Prints nothing and returns 1 when the file, a usable entry or its version is
+#                            missing or unreadable.
 #   codeo_version_cmp A B    print -1, 0 or 1 as A is older than, equal to or newer than B; print ?
 #                            when either is not exactly X.Y.Z (digits only), so it cannot be compared.
 #   codeo_stamps_of          read the text of ONE dossier file on stdin, print one stamp per line: the
@@ -32,6 +41,15 @@ codeo_version() {
     v=$(jq -er '.version | select(type == "string" and length > 0)' \
         "$root/.claude-plugin/plugin.json" 2>/dev/null) || return 1
     printf '%s\n' "$v"
+}
+
+# codeo_installed_version [plugins-file [project-root]]   see the header.
+codeo_installed_version() {
+    local f=${1:-${CODEO_PLUGINS_FILE:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json}} root=${2:-${CODEO_PROJECT_ROOT:-}}
+    jq -er --arg root "$root" '
+        [.plugins | to_entries[] | select(.key | startswith("codeo@")) | .value[]?
+         | select((.version | type) == "string" and (.version | length) > 0)] as $e
+        | ([$e[] | select(.projectPath == $root)] + [$e[] | select(has("projectPath") | not)]) | first | .version // empty' "$f" 2>/dev/null || return 1
 }
 
 # codeo_version_stampable   succeeds only when codeo_version prints an exact X.Y.Z. A development build
