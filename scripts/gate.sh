@@ -1162,11 +1162,16 @@ cmd_watch() {
         esac
         shift
     done
-    gate_require_local "watch"
-    gate_prereqs
     trap watch_on_signal INT TERM
     local rc nap
     while :; do
+        # The settings are read again before every cycle (main() read them once for the first): the user file may
+        # have changed since, and a cycle's subshell cannot change the parent's. A refusal has to be here, in the
+        # parent, with no child running: inside the subshell it would only read as a failed cycle and a nap. A cycle
+        # already started finishes with the settings it began with.
+        gate_settings
+        gate_require_local "watch"
+        gate_prereqs
         # One cycle per subshell, so that a run's own `exit` ends the cycle, not the loop; the run's EXIT trap
         # removes its worktrees. The loop never holds the lock fd.
         (gate_idle_rc=$GATE_IDLE cmd_next) 9>&- &
