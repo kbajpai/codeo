@@ -59,7 +59,7 @@
   "gate": {
     "mode": "local",
     "macHost": "studio.lan",
-    "macMode": "advisory",
+    "macMode": "required",
     "prReview": "off",
     "queueLabel": "ready-to-merge"
   }
