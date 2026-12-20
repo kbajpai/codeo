@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3 is written: clear, no blocking finding open (three non-blocking findings: F24-F26). Forward to `/codeo:close`.
+Round 4 is written: clear, no blocking finding open (the CI failure from close round 2 is fixed; non-blocking F27-F29 recorded). Forward to `/codeo:close`.
 
 ## Questions
 
@@ -191,8 +191,60 @@ No blocking finding is open.
 
 **Verdict: clear — forward to `/codeo:close`.**
 
+### Round 4 — 2026-12-20
+
+Graded base: aef151a811c35b7d830273675a2e4663e7637a3c
+
+Sync: `sync-main: the branch already contains origin/main` (exit 0). Overlap: `overlap.sh 362` and `overlap.sh --outside 362` printed nothing (exit 0). Graded commit `a492397`. This round answers `close.md` round 2 (the CI failure on #504). Engine cue `agy`: no Claude reviewer was dispatched; agy reviewed (mode plan, 278282 bytes sent: `criteria.md` 1014, `diff.patch` 277139, `description.txt` 129; `repoContext` false), and its findings were checked against the script and the fixtures before classifying.
+
+Scope (`scope.sh origin/main HEAD`): `suite.shell=true` (unclassified paths: the `.codeo/362/*` dossiers and `changelog.d/362.md`); no `deploy=` line, no shared environment.
+
+**Build.** Suite `shell`, build `true`: exit 0.
+
+**Suite.** `bash tests/run.sh` (whole suite), exit 1:
+
+```
+=== FAIL: review.test.sh
+FAIL: run_repo_context_fails_closed_when_a_header_file_cannot_be_removed — exit: want [15] got [127]
+failed: review.test.sh
+```
+
+That case fails identically on a clean `origin/main` (rounds 1-3) and the diff touches neither it nor `scripts/review.sh`: pre-existing, not a finding against this change. `agy-spike-fixtures.test.sh`, `meta.test.sh` and `pipefail-safe.test.sh` show no failure in the whole run. On #504 the CI checks `tests`, `macos`, `shellcheck` and `containers` pass on the fix; `qc-verdict` fails only because the dossier is live for the send-back.
+
+**Rules.** No invariants file; overlay `invariants-extra` and `wiki-rules` exit 3 (none); no wiki module.
+
+**The CI fix.** `3418fe1` makes `scrub`'s generic home, `/tmp/`, `/var/folders/` and uuid rules a second `sed -E` pass, and `scrub_case` runs with `HOME=/home/other`. Checked here by running the pre-fix `scrub` (`3798fb5`) and the new one under `HOME=/home/other`: the old prints `/home/dev/y /Users/dev/z` unscrubbed, the new prints `<root>/x <home>/y <home>/z <tmp> <challenge> <id>`. No committed fixture holds a `/home/`, `/Users/` or `code_challenge=` string.
+
+**Criteria.**
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | Every Key Requirements item has a fixture or a stated reason it could not be recorded | met | findings "What could not be recorded and why"; `spike-*-result.txt` |
+| 2 | Capture script: refuses without `agy usage`/`timeout`/`jq`, sends no repo content, isolates global installs, removes what it created | met for the committed script and fixtures (`need_tools`, `signin_gate`, `in_iso`, exit trap; `scrub` now removes homes and temp paths on a machine whose `HOME` is not the developer's); direct-run failure-path aborts stay F24 (non-blocking) | `spike-capture.sh`; `tests/agy-spike-fixtures.test.sh` cases "scrub leaves no /home/ …", the stubbed `item_*` cases |
+| 3 | Findings mark every assumption, citing fixture and exact version | met — A1-A16 each carry a verdict with fixture and version (a citation gap in A6 is F28, non-blocking) | findings A1-A16; pinned by the verdict-cell test |
+| 4 | A recommendation per on-hold item with reason | met | findings "Recommendations": five items, each `rewrite` with reasons |
+| 5 | Suite pins the shapes; `bash tests/run.sh` passes with no live call | met for this change — the pins pass offline and the scrub case now exercises the generic rule; the one whole-suite failure is not caused by this diff | suite output above; `bash tests/run.sh agy-spike-fixtures`: all cases passed (implement round 4) |
+| 6 | No product code, plugin package or backend | met | `git diff origin/main...HEAD --name-only` lists nothing under `scripts/`, `lib/`, `hooks/`, `skills/` |
+
+**Documentation.** No page changed in this round. The findings and README stand as graded in round 3.
+
+#### Review — agy
+
+source: agy. Summary: deliverables meet most criteria; one claimed blocking defect (set -e aborts on failure paths) and two non-blocking items. Checked against the files:
+
+- **F27 — non-blocking — `/codeo:implement` — source: agy** (agy called it blocking; it is round 3's F24, widened). Same defect class as F24 and the same classification: run directly under `set -euo pipefail`, a plain assignment whose command-substitution pipeline ends in a command that fails on no match exits the script. Lines 291, 812, 990 and 1022 are `grep` pipelines (as in F24). Line 1528 is new here: `label=$(jq -r 'select(.type == "result") | .result // empty' "$out" 2>/dev/null | flat | …)` exits when a failed `claude -p` call wrote plain text (reproduced: a plain-text input under `set -euo pipefail` ends the shell with status 5), before the plain-text fallback. Still not blocking: the failure is loud (the script exits non-zero and writes no result file), no wrong value is recorded, and the committed fixtures came from the success path. The next live capture guards these substitutions with `|| true` and runs the stubbed `item_*` cases under `set -euo pipefail`.
+- **F28 — non-blocking — `/codeo:implement` — source: agy.** Verified in part. Findings row A6 cites only `spike-hooks-stdin-preinvocation.json`; the offered-events line comes from `spike-hooks-result.txt` (`events-offered`), so the fixture cell should name both, as A5 and A7 do.
+- **F29 — non-blocking — `/codeo:implement` — source: agy.** Verified in part. `run_all` runs its items in the one work directory `main` made, and `item_env`'s fallback (`mode=workspace`, `ISO_SIGNIN=no`) writes `$work/.agents/` and never removes it, so a later item under `all` can inherit that workspace hook and skill; `finish` does clear `$work/pending`, so the pending-line leak agy names needs an aborted item. It affects only an `all` run in the fallback mode; the committed fixtures were each captured with their own item.
+
+**Earlier rounds.** F1, F2 (blocking in round 1) — fixed by `a628cb3`, `5808a8e`, `46eb99e`. F13, F14, F15 (blocking in round 2) — fixed by `84e59aa`. The CI failure raised in `close.md` round 2 (blocking: a failing test on #504) — fixed by `3418fe1`. Open and non-blocking from earlier rounds: F6, F7, F9, F16, F21, F24 (now F27), F25, F26.
+
+No blocking finding is open.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-19 — round 1: back to /codeo:implement (F1, F2 blocking) · cost: codeo 1.4.0 · 31m · opus-5-5 412k in + 7.6M cached / 37k out · time: model 1m42s · tools 29m06s · network 0m01s · engineer 0m00s · idle 0m00s · wall 30m49s · on linux-x86_64
 - 2026-12-20 — round 2: back to /codeo:implement (F13-F15 blocking) · cost: codeo 1.4.0 · 17m · opus-5-5 646k in + 3M cached / 23k out · sonnet-5-5 35k in + 1.4M cached / 4k out · time: model 7m09s · tools 10m10s · network 0m00s · engineer 0m00s · idle 0m00s · wall 17m19s · on linux-x86_64
 - 2026-12-20 — round 3 (agy): clear, forward to /codeo:close · cost: codeo 1.4.0 · 26m · opus-5-5 177k in + 1M cached / 2k out · sonnet-5-5 34k in + 1.6M cached / 7k out · agy 159k in + 984k cached / 41k out (38k thinking, 4m51s, 1 run) · time: model 5m55s · tools 19m45s · network 0m03s · engineer 0m00s · idle 0m00s · wall 25m43s · on linux-x86_64
+- 2026-12-20 — round 4 (agy): clear, forward to /codeo:close · cost: codeo 1.4.0 · 27m · opus-5-5 316k in + 1.4M cached / 2k out · sonnet-5-5 31k in + 2.7M cached / 5k out · agy 164k in + 863k cached / 49k out (46k thinking, 5m44s, 1 run) · time: model 6m40s · tools 20m07s · network 0m19s · engineer 0m00s · idle 0m00s · wall 27m06s · on linux-x86_64
