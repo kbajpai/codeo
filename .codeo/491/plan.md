@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q3 are answered and the plan is approved and written to `docs/plans/2026-12-20-doctor-claims-under-local-installed-plugin-pin-491.md`, unstaged for you to review. The overlap check against #412 found three shared pages (`docs/configuration.md`, `docs/skills.md`, `docs/troubleshooting.md`); Q4-Q6 are open and the outcome waits on them. Re-run `/codeo:plan` once they are answered.
+Done. The plan is approved and written to `docs/plans/2026-12-20-doctor-claims-under-local-installed-plugin-pin-491.md`, unstaged for the engineer to review and commit. Q1-Q6 are answered; nothing is open. The next step is `/codeo:implement`.
 
 ## Questions
 
@@ -87,7 +87,22 @@ Advisory. Summary: the draft covers all six criteria and keeps scope tight, with
 - **non-blocking — `rl` unset when `judge_claims` runs from the `local` branch** (Task 1 Step 2). Confirmed: `rl` is assigned at `scripts/doctor.sh:816`, inside the `github` branch. Applied: `judge_claims` assigns it itself.
 - **non-blocking — the `pull_request` sub-case had no covering prefix** (Task 2 Step 3). Confirmed: the fixture's default prefixes do not cover `codeo-claim/**`, so the case would pass without testing anything. Applied: it sets `GH_PREFIXES="~ALL"`.
 
-- 2026-12-20 — Footprint, from the approved plan's File Structure:
+## Outcome
+
+**Plan:** `docs/plans/2026-12-20-doctor-claims-under-local-installed-plugin-pin-491.md`, a scoped, executable plan (nine tasks, test-first, each with its own proof command), approved by the engineer and left unstaged. No reference doc: there is no standing architectural choice. Mermaid diagrams for both rows are in the plan.
+
+**Decisions.**
+- `ruleset-claims` is judged under a committed `gate.mode: local`; the other six rows stay `not checked` and the base branch's rules are still not read (the rulesets list is). The claims check stays in `scripts/doctor.sh`, not `tools/rulesets.sh`, which ships with no plugin (settled call).
+- Q1: any unreadable rulesets answer fails the row, except GitHub's plan-unavailable 403 (`HTTP 403` plus `Upgrade to GitHub Pro or make this repository public to enable this feature`), which is `ok`; generic 403s fail. The exception is local-only. Rejected: fail on everything (a private Free repository would fail `doctor` forever); `unverified` on everything (hides a blocking ruleset behind a quiet `ok`).
+- Q2: `plugin-pin` judges the installed plugin from the installed-plugins file (the project's own entry before the user's), same wording as `/codeo:doctor`, and falls back to the running tree when no `codeo` entry exists. Rejected: separate wording for the installed plugin; judging both.
+- Q3: one plan, one pull request. Rejected: splitting `plugin-pin` into a second issue.
+- Q4-Q6: proceed alongside #412 on `docs/configuration.md`, `docs/skills.md` and `docs/troubleshooting.md`; the sections differ.
+
+**Intake question resolved.** The cause of the `plugin-pin` miss, left open in `init.md`: `codeo_version` reads the running tree's `plugin.json` and the row never reads the installed-plugins file. Reproduced with a fake installed `1.3.0` beside a `1.4.0` checkout.
+
+**agy review.** Run on the draft; one blocking finding (`codeo_installed_version` printed `null` on no match) and two clarifications, all confirmed and applied (see Notes).
+
+**Documentation the plan changes:** `docs/gate.md`, `docs/configuration.md`, `docs/troubleshooting.md`, `docs/skills.md`, `docs/setting-up.md`, `docs/release-checklist.md`, `CONTRIBUTING.md`, the header comments of `scripts/doctor.sh`, and `changelog.d/491.md`. No wiki page. `README.md` stays true and is not edited.
 
 ### Footprint
 
@@ -98,12 +113,10 @@ exclusive:  none
 sequenced:  beside #412 — docs/configuration.md, docs/skills.md, docs/troubleshooting.md, different sections of each (Q4, Q5, Q6)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
 
 ## Log
 
 - 2026-12-20 — Q1-Q3 raised · cost: codeo 1.4.0 · 2m · fable-5-2 115k in + 983k cached / 12k out · time: model 1m54s · tools 0m14s · network 0m04s · engineer 0m00s · idle 0m00s · wall 2m12s · on linux-x86_64
 - 2026-12-20 — Q1-Q3 answered; draft written, agy review applied, awaiting approval · cost: codeo 1.4.0 · 26m · fable-5-2 120k in + 1.3M cached / 13k out · sonnet-5-5 170k in + 2.2M cached / 32k out · agy 21k in + 12k cached / 27k out (26k thinking, 3m01s, 1 run) · time: model 8m58s · tools 0m21s · network 2m08s · engineer 14m38s · idle 0m00s · wall 26m05s · on linux-x86_64
 - 2026-12-20 — plan approved and written; Q4-Q6 raised (overlap with #412) · cost: codeo 1.4.0 · 54m · fable-5-2 120k in + 1.3M cached / 13k out · sonnet-5-5 176k in + 3.2M cached / 39k out · agy 21k in + 12k cached / 27k out (26k thinking, 3m01s, 1 run) · time: model 9m28s · tools 0m21s · network 2m19s · engineer 41m40s · idle 0m00s · wall 53m48s · on linux-x86_64
+- 2026-12-20 — planned: docs/plans/2026-12-20-doctor-claims-under-local-installed-plugin-pin-491.md · cost: codeo 1.4.0 · 56m · fable-5-2 120k in + 1.3M cached / 13k out · sonnet-5-5 180k in + 3.8M cached / 43k out · agy 21k in + 12k cached / 27k out (26k thinking, 3m01s, 1 run) · time: model 9m51s · tools 0m21s · network 2m30s · engineer 43m19s · idle 0m00s · wall 56m01s · on linux-x86_64
