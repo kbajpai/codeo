@@ -282,6 +282,9 @@ check_run() {
             elif [[ -n $bad ]]; then
                 fault "$rel" "line $start: a check is followed later by $bad, which cannot fail the build"
             fi
+            if [[ $stage =~ $run_re ]]; then
+                fault "$rel" "line $start: a check reads a download (curl or wget) in its own command, which nothing checks"
+            fi
             pending=0
         elif [[ $stage =~ $run_re ]]; then
             if [[ $pending -eq 1 ]]; then
@@ -330,14 +333,19 @@ check_from() {
 # check_add <rel> <line> <instruction>: faults on an ADD with an http://, https://, git://, ssh:// or user@host: source unless its flags hold
 # --checksum=sha256: and 64 lowercase hex digits. A local source never faults.
 check_add() {
-    local rel=$1 n=$2 words w ok=0
+    local rel=$1 n=$2 words w ok=0 si
     read -ra words <<<"$3" || true
+    # One pair of surrounding quotes, single or double, is dropped from each word before it is tested.
+    for si in "${!words[@]}"; do
+        w=${words[si]}
+        if [[ $w =~ ^\"(.*)\"$ || $w =~ ^\'(.*)\'$ ]]; then words[si]=${BASH_REMATCH[1]}; fi
+    done
     for w in ${words[@]+"${words[@]}"}; do
         [[ $w =~ ^--checksum=sha256:[0-9a-f]{64}$ ]] && ok=1
     done
     [[ $ok -eq 0 ]] || return 0
     [[ ${#words[@]} -gt 1 ]] || return 0
-    local srcs=() si
+    local srcs=()
     for w in "${words[@]:1}"; do [[ $w == --* ]] || srcs+=("$w"); done
     for ((si = 0; si < ${#srcs[@]} - 1; si++)); do
         [[ ${srcs[si]} == '$'* ]] || continue
@@ -358,10 +366,13 @@ check_instructions() {
     FIRST_TAG="" STAGES=" "
     flush() {
         [[ -n $instr ]] || return 0
-        if [[ $instr =~ ^[[:space:]]*[Rr][Uu][Nn][[:space:]] ]]; then
+        # An ONBUILD prefix (any case) is read through: ONBUILD RUN and ONBUILD ADD are judged like RUN and ADD.
+        local ob='^[[:space:]]*([Oo][Nn][Bb][Uu][Ii][Ll][Dd][[:space:]]+)?'
+        if [[ $instr =~ ${ob}[Rr][Uu][Nn][[:space:]] ]]; then
             check_run "$rel" "$start" "${instr#"${BASH_REMATCH[0]}"}"
-        elif [[ $instr =~ ^[[:space:]]*[Aa][Dd][Dd][[:space:]] ]]; then
-            check_add "$rel" "$start" "$instr"
+        elif [[ $instr =~ ${ob}[Aa][Dd][Dd][[:space:]] ]]; then
+            instr=${instr#"${BASH_REMATCH[0]}"}
+            check_add "$rel" "$start" "ADD $instr"
         fi
         instr=""
     }

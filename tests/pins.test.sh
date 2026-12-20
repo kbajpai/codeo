@@ -530,6 +530,60 @@ for df in "${dockerfiles[@]}"; do
     assert_eq "$df checked download: output" "" "$out"
 done
 
+case_desc=check_reads_onbuild_run_and_add
+hex64=$(printf 'b%.0s' {1..64})
+for pre in ONBUILD onbuild; do
+    run=RUN add=ADD
+    [[ $pre == onbuild ]] && { run=run add=add; }
+    root=$(scratch_root)
+    add_line "$root/$template" "$pre $run curl -fsSL https://e.test/x -o /a"
+    run_check "$root" check
+    assert_eq "$pre RUN: status" 1 "$status"
+    assert_contains "$pre RUN: message" "is not checked" "$out"
+    root=$(scratch_root)
+    add_line "$root/$template" "$pre $add https://e.test/x /x"
+    run_check "$root" check
+    assert_eq "$pre ADD: status" 1 "$status"
+    assert_contains "$pre ADD: message" "ADD https://e.test/x" "$out"
+done
+root=$(scratch_root)
+add_line "$root/$template" "ONBUILD RUN curl -fsSL https://e.test/x -o /a && echo \"$hex64  /a\" | sha256sum -c -"
+add_line "$root/$template" 'ONBUILD COPY x /x'
+add_line "$root/$template" 'ONBUILD ENV A=1'
+run_check "$root" check
+assert_eq "ONBUILD checked, COPY, ENV: status" 0 "$status"
+assert_eq "ONBUILD checked, COPY, ENV: output" "" "$out"
+
+case_desc=check_refuses_a_quoted_add_source
+for add in 'ADD "https://e.test/x" /tmp/x' "ADD 'https://e.test/x' /tmp/x"; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$add"
+    run_check "$root" check
+    assert_eq "$add: status" 1 "$status"
+    assert_contains "$add: message" "https://e.test/x" "$out"
+done
+root=$(scratch_root)
+add_line "$root/$template" "ADD --checksum=sha256:$(printf 'a%.0s' {1..64}) \"https://e.test/x\" /tmp/x"
+run_check "$root" check
+assert_eq "quoted with a checksum: status" 0 "$status"
+assert_eq "quoted with a checksum: output" "" "$out"
+
+case_desc=check_refuses_a_download_inside_the_checks_own_stage
+root=$(scratch_root)
+add_line "$root/$template" 'RUN sha256sum -c <(curl -fsSL https://e.test/x.sha) && sh /a'
+run_check "$root" check
+assert_eq "status" 1 "$status"
+assert_contains "message" "a check reads a download" "$out"
+
+case_desc=check_judges_a_remote_add_inside_the_toolchain_section
+for df in "${dockerfiles[@]}"; do
+    root=$(scratch_root)
+    add_line "$root/$df" 'ADD https://e.test/x /x' inside
+    run_check "$root" check
+    assert_eq "$df remote ADD: status" 1 "$status"
+    assert_contains "$df remote ADD: message" "ADD https://e.test/x" "$out"
+done
+
 case_desc=check_wants_the_from_line_to_use_the_digest_arg
 root=$(scratch_root)
 sed -i 's|^FROM .*|FROM ubuntu:26.04|' "$root/$template"
