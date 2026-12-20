@@ -124,13 +124,14 @@ being looked at. A dossier with no `close.md` is dated by its newest commit on `
    fix-named. A prune reads the ledger on `origin/codeo/intake` only, never a local copy. A dossier
    with a deferred or fix-named item has no `scan:<N>` row, so it is read again by every triage run until
    it is decided, however many new merges there are. A `|` inside an Item or Decision cell can hold a
-   dossier back: the ledger parser reads any fragment from the second Item fragment through the
-   last-but-one that begins `deferred` or `fix named` as a weak decision. A cell holds no `|`.
+   dossier back: a `|` splits a cell, and every fragment after the first Item fragment, up to and
+   including the last Decision fragment, counts as a possible Decision. One that begins `deferred` or
+   `fix named` makes the row weak, so such a row holds its dossier back. A cell holds no `|`.
 3. Its container removal is recorded: `cleanup.sh record <N>` wrote a removal record, read from
    `origin/codeo/intake`. `/codeo:cleanup` finds issues by listing `done/<N>/` on the base branch, so
    a pruned issue could never be proven again.
 4. No tracked markdown page outside the plans directory, `.codeo/` and `tests/fixtures/` links its
-   `done/<N>/` directory or its plan.
+   `done/<N>/` directory or any plan it names.
 
 ```mermaid
 flowchart TD
@@ -160,8 +161,9 @@ stays; the dossier is still pruned. A plan that two pruned dossiers name is remo
 rule holds a plan back when any file under `.codeo/done/` that belongs to an issue not pruned in the run,
 or to a non-numeric directory there, mentions the plan's path anywhere in the file: a plain substring
 match, not only in its `## Outcome`. A longer path that contains the plan's path therefore keeps it too.
-A dossier whose `## Outcome` names no existing plan is pruned without a plan: its line lists `-` for
-the plan and the plans directory is untouched.
+A dossier whose `## Outcome` names no existing plan, or only plans that stay because another dossier
+names them, is pruned without a plan: its line lists `-` for the plan and the plans directory is
+untouched.
 
 On a first `/codeo:triage` in a project with no `scan:` rows, such as one that has just upgraded to the
 release that adds them, every archived dossier is listed. Later runs list only the new ones and the
@@ -170,14 +172,15 @@ undecided ones.
 `prune.sh` prints `<N>`, a tab, `prune` or `keep`, a tab, and the plan paths joined by single spaces
 (or `-`) or the reason, then a summary line on stderr. `--apply` refuses on the base branch and on a
 detached `HEAD`, removes nothing unless every path is tracked in the checkout, refuses a path with local
-changes, and never commits, pushes or rewrites history. Each refusal prints one `prune:` line and removes
-nothing: `prune: detached HEAD; switch to a chore branch first`, or `prune: <path> has local changes;
-nothing removed`. Commit the removals on a `chore/prune-<date>` branch and open a pull request. A pull
+changes, and never commits, pushes or rewrites history. The local-changes check ignores untracked files,
+which `git rm` leaves in place. These two refusals each print one `prune:` line and remove nothing:
+`prune: detached HEAD; switch to a chore branch first` and
+`prune: <path> has local changes; nothing removed`. Commit the removals on a `chore/prune-<date>` branch and open a pull request. A pull
 request that only deletes under `.codeo/done/` and the plans directory needs no `qc.md` and passes
 `qc-verdict`.
 
 A pruned issue loses its place in the working tree and nothing else in history: `/codeo:cleanup`
-can no longer list it, `clock.sh run <N>` finds no dossier, and a plan it names leaves the plans
+can no longer list it, `clock.sh run <N>` finds no dossier, and a plan only it names leaves the plans
 directory with it. `git log` and the older commits still hold every file.
 
 A root `.rgignore` lists `.codeo/done/` and `docs/plans/`, so a ripgrep search skips finished
