@@ -376,6 +376,75 @@ t_an_invalid_user_value_is_reported_like_a_repository_one() {
     assert_eq "settings rc" 0 "$rc"
 }
 
+t_config_set_refuses_a_symlinked_user_file() {
+    gate_setup '{"mode":"local"}'
+    local target=$scratch/target.json link before sum
+    link=$(ufile l)
+    mkdir -p "$(dirname "$link")"
+    echo '{"o/r":{"mode":"github"}}' >"$target"
+    ln -s "$target" "$link"
+    before=$(readlink "$link")
+    sum=$(cksum <"$target")
+    user_run l config set mode local
+    assert_eq "rc" 2 "$rc"
+    assert_contains "link path" "$link" "$err"
+    assert_contains "reason" "is a symbolic link" "$err"
+    assert_contains "target path" "$target" "$err"
+    assert_eq "still a link" yes "$([[ -L $link ]] && echo yes || echo no)"
+    assert_eq "link unchanged" "$before" "$(readlink "$link")"
+    assert_eq "target unchanged" "$sum" "$(cksum <"$target")"
+}
+
+t_config_unset_refuses_a_symlinked_user_file() {
+    gate_setup '{"mode":"local"}'
+    local target=$scratch/target.json link before sum
+    link=$(ufile m)
+    mkdir -p "$(dirname "$link")"
+    echo '{"o/r":{"mode":"github"}}' >"$target"
+    ln -s "$target" "$link"
+    before=$(readlink "$link")
+    sum=$(cksum <"$target")
+    user_run m config unset mode
+    assert_eq "rc" 2 "$rc"
+    assert_contains "link path" "$link" "$err"
+    assert_contains "reason" "is a symbolic link" "$err"
+    assert_contains "target path" "$target" "$err"
+    assert_eq "still a link" yes "$([[ -L $link ]] && echo yes || echo no)"
+    assert_eq "link unchanged" "$before" "$(readlink "$link")"
+    assert_eq "target unchanged" "$sum" "$(cksum <"$target")"
+}
+
+t_a_dangling_symlink_is_refused_not_ignored() {
+    gate_setup '{"mode":"local"}'
+    local target=$scratch/missing.json link
+    link=$(ufile dangling)
+    mkdir -p "$(dirname "$link")"
+    ln -s "$target" "$link"
+    user_run dangling config unset mode
+    assert_eq "unset rc" 2 "$rc"
+    assert_contains "unset reason" "is a symbolic link" "$err"
+    user_run dangling config set mode local
+    assert_eq "set rc" 2 "$rc"
+    assert_contains "set reason" "is a symbolic link" "$err"
+    assert_eq "no target created" absent "$([[ -e $target ]] && echo present || echo absent)"
+    assert_eq "still a link" yes "$([[ -L $link ]] && echo yes || echo no)"
+}
+
+t_reads_follow_a_symlinked_user_file() {
+    gate_setup '{"mode":"local"}'
+    local target=$scratch/target.json link
+    link=$(ufile reader)
+    mkdir -p "$(dirname "$link")"
+    echo '{"o/r":{"mode":"github"}}' >"$target"
+    ln -s "$target" "$link"
+    user_run reader config get mode
+    assert_eq "get rc" 0 "$rc"
+    assert_eq "get" github "$out"
+    user_run reader config show
+    assert_eq "show rc" 0 "$rc"
+    assert_contains "show" "mode=github" "$out"
+}
+
 t_the_refusal_names_the_switch() {
     gate_setup '{"mode":"github"}'
     user_run y run 7
@@ -424,6 +493,10 @@ cases=(
     t_an_invalid_user_file_stops_every_gate_command
     t_settings_resolve_from_a_subdirectory_and_a_worktree
     t_an_invalid_user_value_is_reported_like_a_repository_one
+    t_config_set_refuses_a_symlinked_user_file
+    t_config_unset_refuses_a_symlinked_user_file
+    t_a_dangling_symlink_is_refused_not_ignored
+    t_reads_follow_a_symlinked_user_file
     t_the_refusal_names_the_switch
     t_gate_layer_leaves_no_temp_files
 )

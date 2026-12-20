@@ -12,6 +12,9 @@
 #   gate_user_unset <key>        removes the key; returns 0, or 2 after printing the reason
 #   gate_user_show               prints file=<path>, then one key=value line per key set (or "none")
 #
+# set and unset refuse a gate.json that is a symbolic link (live or dangling) and leave it alone, since writing
+# would replace the link with a regular file; get and show follow it.
+#
 # A file that cannot be parsed, or whose root (or this repository's entry) is not an object, is refused by every
 # function and never changed: it may hold other repositories' settings. A key whose value is not a non-empty
 # string is judged by get and show only, so unset (and set) repair it.
@@ -82,6 +85,16 @@ _gate_user_structure() {
     fi
 }
 
+# _gate_user_refuse_link: 0 unless gu_file is a symbolic link (live or dangling), else prints the reason and returns 2.
+# The write replaces the file by rename, which would swap the link for a regular file, so set and unset refuse;
+# reads follow the link. Plain readlink: macOS's has no -f.
+_gate_user_refuse_link() {
+    if [[ -L $gu_file ]]; then
+        echo "codeo gate: user settings $gu_file is a symbolic link (to $(readlink "$gu_file")); edit the target, or remove the link" >&2
+        return 2
+    fi
+}
+
 # _gate_user_value <key>: prints the key's value; returns 0 found, 1 absent, 2 the value is not a non-empty string.
 _gate_user_value() {
     local t
@@ -135,6 +148,7 @@ gate_user_set() {
         return 2
     fi
     gu_key=$(gate_user_repo_key) || { echo "codeo gate: no usable repo.owner and repo.name in .codeo/config.json" >&2; return 2; }
+    _gate_user_refuse_link || return 2
     _gate_user_structure || return 2
     _gate_user_write '.[$k] = ((.[$k] // {}) + {($f): $v})' --arg k "$gu_key" --arg f "$key" --arg v "$v"
 }
@@ -154,6 +168,7 @@ gate_user_unset() {
         return 2
     fi
     gu_key=$(gate_user_repo_key) || { echo "codeo gate: no usable repo.owner and repo.name in .codeo/config.json" >&2; return 2; }
+    _gate_user_refuse_link || return 2
     _gate_user_structure || return 2
     [[ -e $gu_file ]] || return 0
     _gate_user_write 'if has($k) then .[$k] |= del(.[$f]) | (if (.[$k] | length) == 0 then del(.[$k]) else . end) else . end' --arg k "$gu_key" --arg f "$key"
