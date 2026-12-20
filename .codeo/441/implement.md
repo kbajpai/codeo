@@ -1,0 +1,48 @@
+# Issue #441 — implement
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/441 |
+| Branch | `fix/441-close-tools-pins-sh-check` |
+| Updated | 2026-12-20 |
+
+## Where this stands
+
+All six tasks of `docs/plans/2026-12-20-close-pins-check-lint-gaps-441.md` are built, each reviewed clean, and a whole-branch review found nothing blocking. The build (`true`, the `shell` suite's build command) passes. Next: `/codeo:qc`.
+
+## Questions
+
+None.
+
+## Notes
+
+- 2026-12-20 — `/codeo:implement agy` was refused once (the cue is `agy tests`); the round then ran with no cue, so no agy spec tests.
+
+## Outcome
+
+**Built** (commits `054715d`..`dcc50cc`, all in `tools/pins.sh`, `tests/pins.test.sh` and `changelog.d/441.md`):
+1. `054715d` F29: `group_depth` and a `depth[]` array in `check_run`; a `||` or lone `&` after a check is refused when its depth is at or below the lowest depth reached since the check, whatever follows. The grouped agy shape passes; the old fixture that asserted the hole is rewritten.
+2. `9440f9c` F31: `if`/`while`/`until`/`for` ... `fi`/`done` count as groups (at any word position); a `;` inside a group opened after the check, `elif cond; then`, and a check ending a `then` branch are no longer refused.
+3. `75025f6` F30: `apt_re` runs through `2>&1`, `>&N`, `&>file`.
+4. `a3dffc8` F32: `lead_strip` strips a `(` glued to the command word.
+5. `d915122` F33, F27 and the minors: `ONBUILD RUN` and `ONBUILD ADD` are read; a quoted `ADD` source is refused; a download inside a check's own command (`sha256sum -c <(curl …)`) is refused; a negative control that a remote `ADD` in the toolchain section is refused.
+6. `dcc50cc` Header documents the depth rule and what the lint still cannot see; `changelog.d/441.md`.
+
+**Documentation pages changed:** none under `docs/` (the plan names none; the rules live in the header of `tools/pins.sh`). `changelog.d/441.md` added.
+
+**Build result:** the one configured suite (`shell`) has `build` = `true`; it exits 0. Not graded here: the suites and the acceptance criteria are `/codeo:qc`'s. For its information: `bash tests/run.sh pins image-verify changelog` exit 0, `shellcheck tools/pins.sh tests/pins.test.sh` silent and `bash tools/pins.sh check` silent were reported by every task, and the whole suite's one failure, `tests/review.test.sh` `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed` (want 15, got 127), fails the same way without this branch's changes: it shims `rm`, and `rm` in this container is a guard wrapper.
+
+**Deviations from the plan, and why** (the rulings made at pre-flight from agy's plan review, and during execution):
+- Depth is compared with the running minimum since the check, not the check's static depth (agy finding 1): a new `{ … }` group after an enclosed check closes would otherwise be falsely refused.
+- Task 2 also treats `for` as an opener, counts openers at any word position, and exempts a `;` before `then`/`do` (agy finding 2). Fixtures for the running-minimum case and its static twin, the stray-closer clamp, `elif`, `for … done` and `{ if …; fi; }` were added (Task 1's review minors).
+- Task 4 strips only a glued `(`; the plan's `{echo …; }` fixture was dropped because `{echo` is a shell syntax error (agy finding 3).
+- Task 6's header words and assertion agree (agy finding 4).
+- `/codeo:implement` ran every dispatch on `sonnet` (`models.subagent` unset), including reviewers and the final whole-branch review.
+
+**Known remaining gaps, all named in the header, none a regression:** a bare `if`, `for`, `while` or `until` used as an argument (`check && echo "waiting for it" || true`), or a quoted `(`/`{`, opens a phantom group and can hide a later `||` or `;`: this is fail-open and follows from counting openers at any word position; the engineer may want it filed as its own issue. Fail-closed false refusals: a quoted `;`, `case … esac`, `(npx --yes pkg@x.y.z)`, `--checksum="sha256:…"` quoted inside the flag. `wget -qO- URL | sha256sum -c -` is taken as a check (pre-existing). Minors not fixed: `changelog.d/441.md` omits the ungrouped later `;`; the header's "cannot see" paragraph is dense; `ONBUILD ONBUILD RUN` is not read (Docker rejects it).
+
+**Overlap:** none (`overlap.sh` printed nothing at the start of the round).
+
+## Log
+
+- 2026-12-20 — implemented: 6 plan tasks, build passes · cost: codeo 1.4.0 · 72m · sonnet-5-5 693k in + 18.2M cached / 106k out · time: model 72m11s · tools 0m13s · network 0m01s · engineer 0m00s · idle 0m00s · wall 72m25s · on linux-x86_64
