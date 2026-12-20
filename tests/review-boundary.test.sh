@@ -94,6 +94,12 @@ new_agy() {
     echo "$f"
 }
 
+# last_call: the last logged call that is not a find: review.sh's own cleanup runs find (remove_tree) after
+# boundary_down has removed the user.
+last_call() {
+    grep -v '^find ' "$calls" | tail -1
+}
+
 reset_world() {
     : > "$calls"
     : > "$agy_log"
@@ -172,7 +178,7 @@ case_run_as_user() {
     # the user's shell starts in the run's scratch directory, which is under TMPDIR
     assert_has cwd "$(cd "$TMPDIR" && pwd -P)/" "$(head -1 "$agy_log")"
     assert_eq one-user 1 "$(count '^useradd' "$calls")"
-    assert_has down "userdel" "$(tail -1 "$calls")"
+    assert_has down "userdel" "$(last_call)"
 }
 
 case_profile_b() {
@@ -227,7 +233,7 @@ case_cleanup_every_ending() {
         run_review "$repo" run --boundary a qc file.txt
         assert_eq "$mode exit" "$want" "$rc"
         assert_eq "$mode userdel-count" 1 "$(count '^userdel' "$calls")"
-        assert_has "$mode last-call" "userdel" "$(tail -1 "$calls")"
+        assert_has "$mode last-call" "userdel" "$(last_call)"
         assert_eq "$mode scratch-gone" "" "$(find "$TMPDIR" -mindepth 1)"
         assert_eq "$mode no-passwd" "" "$(cat "$shims/passwd")"
     done
@@ -246,7 +252,7 @@ case_cleanup_every_ending() {
     wait "$pid" || rc=$?
     assert_eq term-exit 143 "$rc"
     assert_eq term-userdel-count 1 "$(count '^userdel' "$calls")"
-    assert_has term-last-call "userdel" "$(tail -1 "$calls")"
+    assert_has term-last-call "userdel" "$(last_call)"
     assert_eq term-scratch-gone "" "$(find "$TMPDIR" -mindepth 1)"
     assert_eq term-no-passwd "" "$(cat "$shims/passwd")"
 }
@@ -285,7 +291,7 @@ case_boundary_runs_in_a_second_directory() {
     run_review "$repo" run --boundary a qc file.txt
     assert_eq exit 0 "$rc"
     log=$(cat "$agy_log")
-    last=$(tail -1 "$calls")
+    last=$(last_call)
     assert_has as-user "as=codeo-agy-" "$log"
     assert_has two-directories "dirs=2" "$log"
     assert_has copy-of-input "saw=./input/file.txt" "$log"
@@ -344,7 +350,79 @@ case_tmpdir_inside_the_checkout_falls_back() {
     assert_eq tmp-empty "" "$(find "$TMPDIR" -mindepth 1)"
 }
 
-for c in case_usage case_manifest_line_and_no_user case_run_as_user case_profile_b case_fallback_names_the_check case_fallback_when_the_user_cannot_be_made case_cleanup_every_ending case_no_brain_cleanup case_boundary_runs_in_a_second_directory case_fallback_runs_in_the_staging_directory case_tmpdir_inside_the_checkout_falls_back; do
+# new_victim: a directory the second user could point a link at: a 0400 file and a 0555 subdirectory.
+# Sets victim; victim_sum is its modes and names.
+new_victim() {
+    victim=$(mktemp -d -p "$scratch" victim.XXXXXX)
+    echo secret > "$victim/keep"
+    chmod 400 "$victim/keep"
+    mkdir "$victim/sub"
+    chmod 555 "$victim/sub"
+    victim_sum=$(cd "$victim" && find . -printf '%p %m\n' | sort)
+}
+
+# replace_line <victim>: the extra agy line that renames its working directory away and leaves a symlink
+# to the victim at the old path, as the second user can in the sticky temporary directory.
+replace_line() {
+    printf 'd=$(pwd -P); mv "$d" "%s/moved.$$" && ln -s %q "$d"' "$scratch" "$1"
+}
+
+case_cleanup_does_not_follow_a_replaced_directory() {
+    local repo agy
+    reset_world
+    new_victim
+    agy=$(new_agy ok "$(replace_line "$victim")")
+    repo=$(new_repo "$agy")
+    run_review "$repo" run --boundary a qc file.txt
+    assert_eq victim-unchanged "$victim_sum" "$(cd "$victim" && find . -printf '%p %m\n' | sort)"
+    assert_eq tmp-empty "" "$(find "$TMPDIR" -mindepth 1)"
+    chmod -R u+rwX "$scratch"/moved.* 2> /dev/null || true
+    rm -rf "$scratch"/moved.* "$victim"
+}
+
+case_fallback_cleanup_does_not_follow_a_replaced_directory() {
+    local repo agy
+    reset_world
+    new_victim
+    agy=$(new_agy ok "$(replace_line "$victim")")
+    repo=$(new_repo "$agy")
+    touch "$shims/flag.useradd"
+    run_review "$repo" run --boundary b qc file.txt
+    assert_has fell-back "running copy-only" "$err"
+    assert_eq victim-unchanged "$victim_sum" "$(cd "$victim" && find . -printf '%p %m\n' | sort)"
+    assert_eq tmp-empty "" "$(find "$TMPDIR" -mindepth 1)"
+    chmod -R u+rwX "$scratch"/moved.* 2> /dev/null || true
+    rm -rf "$scratch"/moved.* "$victim"
+}
+
+case_group_is_ended_before_boundary_down() {
+    local repo agy pid i first_pkill term_line
+    reset_world
+    agy=$(mktemp -p "$scratch" agy.XXXXXX)
+    {
+        printf '#!/bin/sh\necho started >> %q\n' "$agy_log"
+        printf "trap 'echo agy-terminated >> %q; exit 0' TERM\n" "$calls"
+        printf 'while :; do sleep 0.1; done\n'
+    } > "$agy"
+    chmod 755 "$agy"
+    repo=$(new_repo "$agy")
+    (cd "$repo" && exec bash "$script" run --boundary a qc file.txt > /dev/null 2> "$scratch/err") &
+    pid=$!
+    for ((i = 0; i < 100; i++)); do
+        [[ -s $agy_log ]] && break
+        sleep 0.1
+    done
+    kill -TERM "$pid"
+    rc=0
+    wait "$pid" || rc=$?
+    term_line=$(grep -n '^agy-terminated' "$calls" | head -1 | cut -d: -f1)
+    first_pkill=$(grep -n '^pkill' "$calls" | head -1 | cut -d: -f1)
+    assert_eq agy-terminated-logged yes "$([[ -n $term_line ]] && echo yes)"
+    assert_eq terminated-before-pkill yes "$([[ -n $term_line && -n $first_pkill && $term_line -lt $first_pkill ]] && echo yes)"
+    assert_has userdel-last "userdel" "$(last_call)"
+}
+
+for c in case_usage case_manifest_line_and_no_user case_run_as_user case_profile_b case_fallback_names_the_check case_fallback_when_the_user_cannot_be_made case_cleanup_every_ending case_no_brain_cleanup case_boundary_runs_in_a_second_directory case_fallback_runs_in_the_staging_directory case_tmpdir_inside_the_checkout_falls_back case_cleanup_does_not_follow_a_replaced_directory case_fallback_cleanup_does_not_follow_a_replaced_directory case_group_is_ended_before_boundary_down; do
     case_desc=$c
     "$c"
 done
