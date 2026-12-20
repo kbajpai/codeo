@@ -138,6 +138,15 @@ Other workflows in flight (`inflight.sh --except 342`): #362, #392 and #428, eac
 
 - 2026-12-19 — engineer approved the draft; the plan is `docs/plans/2026-12-19-agy-throwaway-second-user-342.md` (unstaged).
 
+### Footprint
+
+```
+files:      lib/agy-boundary.sh, scripts/agy-boundary.sh, scripts/review.sh, tests/agy-boundary.test.sh, tests/agy-boundary-real.test.sh, tests/review-boundary.test.sh, tests/fixtures/agy-boundary-shims.sh, tests/fixtures/agy/**, tests/agy-fixtures.test.sh, tests/review-docs.test.sh, tests/review-pr.test.sh, tests/review.test.sh, docs/review-engine.md, docs/troubleshooting.md, changelog.d/342.md, docs/plans/2026-12-19-agy-throwaway-second-user-342.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #362 — docs/review-engine.md, tests/fixtures/agy/README.md (qc Q1); beside #495 — docs/troubleshooting.md (qc Q2); beside #500 — docs/troubleshooting.md (qc Q3); beside #362 — tests/fixtures/agy/spike-* (qc Q4)
+```
+
 ## Outcome
 
 | | |
@@ -184,15 +193,6 @@ Other workflows in flight (`inflight.sh --except 342`): #362, #392 and #428, eac
 **Options rejected.** B, a fresh subdirectory inside the caller's directory (the top and the files agy reads still need their modes opened; criterion 2 and the canary probe paths move); C, a work directory in the throwaway user's home with a copy-back (a root-run copy of files the second user wrote; criterion 2 holds only after teardown); D, keep the contract and refuse more paths (the list has no end).
 
 **Documentation the plan moves** (Task 14): `docs/review-engine.md` (the scratch-directory paragraph, Set-up, Teardown, the diagram, Limits), `tests/review-docs.test.sh` pins, `changelog.d/342.md` where untrue. Not planned, recorded in `qc.md`: round 5's F3(b)-(e).
-
-### Footprint
-
-```
-files:      lib/agy-boundary.sh, scripts/agy-boundary.sh, scripts/review.sh, tests/agy-boundary.test.sh, tests/agy-boundary-real.test.sh, tests/review-boundary.test.sh, tests/fixtures/agy-boundary-shims.sh, tests/fixtures/agy/**, tests/agy-fixtures.test.sh, tests/review-docs.test.sh, tests/review-pr.test.sh, tests/review.test.sh, docs/review-engine.md, docs/troubleshooting.md, changelog.d/342.md, docs/plans/2026-12-19-agy-throwaway-second-user-342.md
-wiki:       none
-exclusive:  none
-sequenced:  beside #362 — docs/review-engine.md, tests/fixtures/agy/README.md (qc Q1); beside #495 — docs/troubleshooting.md (qc Q2); beside #500 — docs/troubleshooting.md (qc Q3)
-```
 
 ## Log
 
