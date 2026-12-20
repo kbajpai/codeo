@@ -117,6 +117,25 @@ t_config_refuses_without_home_or_xdg() {
     assert_eq "get rc" 1 "$rc"
 }
 
+t_a_relative_xdg_config_home_is_ignored() {
+    gate_setup '{"mode":"github"}'
+    local x home=$scratch/home
+    for x in rel "" ./x; do
+        rm -rf "$home" "$work/rel" "$work/x"
+        HOME=$home XDG_CONFIG_HOME=$x gate_run config set mode local
+        assert_eq "set rc for '$x'" 0 "$rc"
+        assert_eq "nothing created in the checkout for '$x'" absent "$([[ -e $work/rel || -e $work/x ]] && echo present || echo absent)"
+        assert_eq "home file written for '$x'" present "$([[ -f $home/.config/codeo/gate.json ]] && echo present || echo absent)"
+        HOME=$home XDG_CONFIG_HOME=$x gate_run config get mode
+        assert_eq "get for '$x'" local "$out"
+    done
+    out=$(cd "$work" && env -u HOME XDG_CONFIG_HOME=rel PATH="$gate_path" bash "$gate_bin" config set mode local 2>"$scratch/err") && rc=0 || rc=$?
+    err=$(<"$scratch/err")
+    assert_eq "no HOME rc" 2 "$rc"
+    assert_contains "both unset" "XDG_CONFIG_HOME and HOME are both unset" "$err"
+    assert_eq "no rel without HOME" absent "$([[ -e $work/rel ]] && echo present || echo absent)"
+}
+
 t_config_names_an_invalid_user_file() {
     gate_setup '{"mode":"github"}'
     mkdir -p "$(dirname "$(ufile f)")"
@@ -387,6 +406,7 @@ cases=(
     t_config_unset_of_the_last_key_leaves_valid_json
     t_config_works_when_a_repository_setting_is_invalid
     t_config_refuses_without_home_or_xdg
+    t_a_relative_xdg_config_home_is_ignored
     t_config_names_an_invalid_user_file
     t_config_refuses_a_user_file_of_the_wrong_shape
     t_config_unset_repairs_a_bad_value

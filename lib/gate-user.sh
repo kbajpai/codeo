@@ -4,6 +4,7 @@
 # after lib/env.sh); it defines functions only. Messages go to stderr and start "codeo gate: ".
 #
 #   gate_user_file               prints the file's path; returns 1 when XDG_CONFIG_HOME and HOME are both empty
+#                                (a relative XDG_CONFIG_HOME is ignored, as the XDG spec says, and counts as empty)
 #   gate_user_repo_key           prints the lowercase owner/name from the project's config; returns 1 if either is missing
 #   gate_check_value <key> <v>   returns 0 when valid; else prints the one-line reason on stdout and returns 1
 #   gate_user_get <key>          prints the value; returns 0 found, 1 absent, 2 unusable (the reason on stderr)
@@ -17,6 +18,7 @@
 
 gate_user_file() {
     local base=${XDG_CONFIG_HOME:-}
+    [[ $base == /* ]] || base=
     if [[ -z $base ]]; then
         [[ -n ${HOME:-} ]] || return 1
         base=$HOME/.config
