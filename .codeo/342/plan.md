@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Plan round 4 (send-back from `qc.md` round 6) is being drafted. Q7 (fix the canary and record it once more after review) and Q8 (the three small findings and the docs line; the group walk and the second survivor check stay recorded) are answered. The draft is `.codeo/342/plan-draft.md`, awaiting the engineer's approval; the plan file is not yet changed.
+Plan round 4 is written and approved: `docs/plans/2026-12-19-agy-throwaway-second-user-342.md`, Tasks 16-21 (modified, unstaged). Nothing is open. Next: `/codeo:implement`. Task 20 records the canary once, on the engineer's yes in Q7.
 
 ## Questions
 
@@ -138,15 +138,6 @@ Other workflows in flight (`inflight.sh --except 342`): #362, #392 and #428, eac
 
 - 2026-12-19 — engineer approved the draft; the plan is `docs/plans/2026-12-19-agy-throwaway-second-user-342.md` (unstaged).
 
-### Footprint
-
-```
-files:      lib/agy-boundary.sh, scripts/agy-boundary.sh, scripts/review.sh, tests/agy-boundary.test.sh, tests/agy-boundary-real.test.sh, tests/review-boundary.test.sh, tests/fixtures/agy-boundary-shims.sh, tests/fixtures/agy/**, tests/agy-fixtures.test.sh, tests/review-docs.test.sh, tests/review-pr.test.sh, tests/review.test.sh, docs/review-engine.md, docs/troubleshooting.md, changelog.d/342.md, docs/plans/2026-12-19-agy-throwaway-second-user-342.md
-wiki:       none
-exclusive:  none
-sequenced:  beside #362 — docs/review-engine.md, tests/fixtures/agy/README.md (qc Q1); beside #495 — docs/troubleshooting.md (qc Q2); beside #500 — docs/troubleshooting.md (qc Q3); beside #362 — tests/fixtures/agy/spike-* (qc Q4)
-```
-
 ## Outcome
 
 | | |
@@ -194,6 +185,30 @@ sequenced:  beside #362 — docs/review-engine.md, tests/fixtures/agy/README.md 
 
 **Documentation the plan moves** (Task 14): `docs/review-engine.md` (the scratch-directory paragraph, Set-up, Teardown, the diagram, Limits), `tests/review-docs.test.sh` pins, `changelog.d/342.md` where untrue. Not planned, recorded in `qc.md`: round 5's F3(b)-(e).
 
+### Round 4 — 2026-12-20
+
+(send-back from qc.md round 6)
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-19-agy-throwaway-second-user-342.md`, Tasks 16-21 appended; four Global Constraints bullets added; Review Focus 14-16; the File Structure table amended; round 3's two "canary not touched" notes marked superseded (modified, unstaged, approved by the engineer) |
+| Shape | the same executable plan under `$PLANS`; no separate reference doc |
+
+**Decisions.** F2: one `remove_tree` helper in `scripts/review.sh` that removes a directory without following a link at its own path (a `[[ -d && ! -L ]]` guard, `find ! -type l -exec chmod u+rwX`, then `rm -rf`), used at all three `chmod -R u+rwX` sites, the staging directory's included (Q8). F4(c): the cleanup ends the child's process group before `boundary_down`. F4(f): a failed set-up makes the copies removable with a no-follow `find` before emptying the scratch directory. F4(e) and (d): two Limits sentences (profile `b`'s remaining exposure; the empty environment and proxy variables), plus the two docs wording slips. F1: `candidate_built` empties the scratch directory before each profile, guarded by a structural test, and Q7: the canary is recorded once more after Tasks 16-19 are reviewed (the engineer's yes, one run only; a result that is not complete stops `/codeo:implement`).
+
+**Options rejected.** All of F4: the private group and a gid ownership walk (a second whole-filesystem walk, up to 120 s more at set-up) and a second survivor check before `userdel`, left recorded for `/codeo:triage` (Q8); only the blocking findings (Q8); fixing the canary without recording it (Q7: criterion 1 would rest on an earlier build).
+
+**Documentation the plan moves** (Task 19, and the two values in Task 20): `docs/review-engine.md` (Set-up and Teardown wording, a cleanup sentence, a failed-set-up sentence, two Limits sentences, "What was recorded"), `tests/review-docs.test.sh` pins, `tests/fixtures/agy/README.md`.
+
+### Footprint
+
+```
+files:      lib/agy-boundary.sh, scripts/agy-boundary.sh, scripts/review.sh, tests/agy-boundary.test.sh, tests/agy-boundary-real.test.sh, tests/review-boundary.test.sh, tests/fixtures/agy-boundary-shims.sh, tests/fixtures/agy/**, tests/agy-fixtures.test.sh, tests/review-docs.test.sh, tests/review-pr.test.sh, tests/review.test.sh, docs/review-engine.md, docs/troubleshooting.md, changelog.d/342.md, docs/plans/2026-12-19-agy-throwaway-second-user-342.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #362 — docs/review-engine.md, tests/fixtures/agy/README.md (qc Q1); beside #495 — docs/troubleshooting.md (qc Q2); beside #500 — docs/troubleshooting.md (qc Q3); beside #362 — tests/fixtures/agy/spike-* (qc Q4)
+```
+
 ## Log
 
 - 2026-12-19 — Q1-Q2 raised · cost: codeo 1.4.0 · 2m · fable-5-2 137k in + 1.1M cached / 12k out · time: model 2m10s · tools 0m14s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m24s · on linux-x86_64
@@ -203,3 +218,4 @@ sequenced:  beside #362 — docs/review-engine.md, tests/fixtures/agy/README.md 
 - 2026-12-19 — Q5-Q6 raised (send-back from qc.md round 5) · cost: codeo 1.4.0 · 2m · fable-5-2 333k in + 1.1M cached / 11k out · time: model 2m14s · tools 0m05s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m19s · on linux-x86_64
 - 2026-12-19 — planned: docs/plans/2026-12-19-agy-throwaway-second-user-342.md (round 3, Tasks 11-15) · cost: codeo 1.4.0 · 18m · fable-5-2 336k in + 1.4M cached / 12k out · sonnet-5-5 202k in + 2.2M cached / 25k out · time: model 5m18s · tools 0m08s · network 0m19s · engineer 12m09s · idle 0m00s · wall 17m54s · on linux-x86_64
 - 2026-12-20 — Q7-Q8 raised (send-back from qc.md round 6) · cost: codeo 1.4.0 · 1m · fable-5-2 309k in + 675k cached / 3k out · time: model 0m27s · tools 0m04s · network 0m01s · engineer 0m00s · idle 0m00s · wall 0m32s · on linux-x86_64
+- 2026-12-20 — planned: docs/plans/2026-12-19-agy-throwaway-second-user-342.md (round 4, Tasks 16-21) · cost: codeo 1.4.0 · 6m · fable-5-2 311k in + 1M cached / 3k out · sonnet-5-5 332k in + 2.4M cached / 18k out · time: model 2m33s · tools 0m04s · network 0m19s · engineer 3m01s · idle 0m00s · wall 5m57s · on linux-x86_64
