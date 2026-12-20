@@ -1,8 +1,8 @@
-# Issue draft — release v1.5.0
+# Issue #516 — issue
 
 | | |
 |---|---|
-| Issue | _not filed yet_ |
+| Issue | https://github.com/kbajpai/codeo/issues/516 |
 | Updated | 2026-12-20 |
 
 ## Where this stands
@@ -43,3 +43,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-20 — draft and Q1-Q2 raised
+- 2026-12-20 — filed as #516, approved with the proposed defaults for Q1-Q2
