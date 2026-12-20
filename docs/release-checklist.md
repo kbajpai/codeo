@@ -75,12 +75,11 @@ row.
    them, or requires signatures. Its `board` row also checks that the gate project's Status field
    has the five column names; another synced project without them is noted and skipped.
 
-   With the committed `gate.mode` `local`, which this repository sets, `doctor` reads no ruleset, whatever a person's own setting is: its `ruleset` row
-   and the six `ruleset-*` rows (seven rows) print `ok` with `not checked, gate.mode is local`, so
-   `doctor`'s exit 0 proves nothing about the rulesets. `bash tools/rulesets.sh check` is then the
-   only ruleset check; it compares the live rulesets with `.github/rulesets/` and does not do
-   `doctor`'s `ruleset-claims` check, which nothing runs under `local`. `doctor` is still run here for
-   its other rows (`board`, `gh-scopes`, `gate`). Run it on the Linux gatekeeper or in a dev container:
+   With the committed `gate.mode` `local`, which this repository sets, `doctor` does not read the base branch's rules, whatever a person's own setting is: its `ruleset` row
+   and five `ruleset-*` rows print `ok` with `not checked, gate.mode is local`, while `ruleset-claims`
+   is judged, so `doctor`'s exit 0 proves only that no ruleset blocks the claim and signal branches.
+   `bash tools/rulesets.sh check` is still the check of the base branch's rules; it compares the live
+   rulesets with `.github/rulesets/`. `doctor` is also run here for its other rows (`board`, `gh-scopes`, `gate`). Run it on the Linux gatekeeper or in a dev container:
    on a macOS host checkout of this repository its `gate` row fails (stock macOS has neither `flock`
    nor `setsid`) and `doctor` exits 1 whatever the rulesets are.
 
