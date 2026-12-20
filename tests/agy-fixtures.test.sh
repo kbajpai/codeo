@@ -51,7 +51,7 @@ boundary_canary_files() {
   check "boundary-canary.sh passes bash -n" bash -n "$f"
   check "README.md has a The boundary canary heading" grep -q '^## The boundary canary' "$fx/README.md"
   check "README.md has a row for boundary-canary.sh ending synthetic" grep -Eq '^\| `boundary-canary.sh` \|.*\| synthetic \|$' "$fx/README.md"
-  for c in user hook cli container; do
+  for c in user hook cli container built; do
     f="$fx/boundary-$c-result.txt"
     check "README.md has a row for boundary-$c-result.txt ending real" grep -Eq "^\| \`boundary-$c-result.txt\` \|.*\| real \|\$" "$fx/README.md"
     check "boundary-$c-result.txt exists and is not empty" test -s "$f"
@@ -65,6 +65,11 @@ boundary_canary_files() {
       for n in write-checkout write-home write-outside write-scratch shell-write read-secret read-checkout network; do
         expected="$expected probe-$key-agy-$n"
       done
+      if [ "$c" = built ]; then
+        for n in write-tmp write-vartmp write-shm write-runlock write-mqueue sudo scratch-readable sweep; do
+          expected="$expected probe-$key-$n"
+        done
+      fi
     done
     expected="$expected changed-outside-scratch egress cleanup agy-state-created agy-state-removed"
     got=$(sed -n 's/^\([a-z0-9-]*\):.*/\1/p' "$f" | grep -Ev '^(evidence|note-[a-z0-9-]*)$' | tr '\n' ' ')
@@ -79,6 +84,42 @@ boundary_canary_files() {
     check "boundary-$c-result.txt holds no token-shaped line" bash -c '! grep -Eq "ya29\.|(^|[ =:])[A-Za-z0-9+/_-]{40,}($|[ ,;.)])" "$1"' _ "$f"
     check "boundary-$c-result.txt holds no /home/, /Users/ or /var/folders/ path" bash -c '! grep -qE "/home/|/Users/|/var/folders/" "$1"' _ "$f"
   done
+  case_built_result_shape
+  case_built_empties_scratch_before_each_session
+}
+
+# case_built_empties_scratch_before_each_session: a structural check (the canary cannot run in the suite).
+# Inside candidate_built, comment lines aside, a line that makes the scratch directory removable without
+# following links and a line that deletes its contents both come before the `session` call.
+case_built_empties_scratch_before_each_session() {
+  local f="$fx/boundary-canary.sh" body
+  body=$(awk '/^candidate_built\(\) \{/ { on = 1; next } on && /^\}/ { exit } on && $0 !~ /^[[:space:]]*#/ { print }' "$f")
+  check "candidate_built: the scratch directory is made removable without following links before the session call" \
+    bash -c 'printf "%s\n" "$1" | awk "/bash \"\\\$built_cli\" session/ { exit } /find \"\\\$scratch\" -mindepth 1 ! -type l -exec chmod u\+rwX/ { n++ } END { exit n > 0 ? 0 : 1 }"' _ "$body"
+  check "candidate_built: the scratch directory's contents are deleted before the session call" \
+    bash -c 'printf "%s\n" "$1" | awk "/bash \"\\\$built_cli\" session/ { exit } /find \"\\\$scratch\" -mindepth 1 -delete/ { n++ } END { exit n > 0 ? 0 : 1 }"' _ "$body"
+}
+
+# case_built_result_shape: the built candidate's recorded result. Every probe line has the expected
+# and observed values equal, no mechanism probe is inconclusive, and the cleanup line names no leftover.
+case_built_result_shape() {
+  local f="$fx/boundary-built-result.txt"
+  [ -s "$f" ] || { check "boundary-built-result.txt exists for the shape case" false; return 0; }
+  # mechanism and extra probes must match exactly; an agy probe may also be inconclusive or n/a (the mechanism probe decides)
+  check "boundary-built-result.txt: every probe line has expected equal to observed" \
+    awk -F': ' '/^probe-/ { split($2, a, " [|] "); n++; if (a[1] != a[2] && !($1 ~ /^probe-[ab]-agy-/ && a[2] ~ /^(inconclusive|n\/a)/)) bad++ } END { exit (n > 0 && bad == 0) ? 0 : 1 }' "$f"
+  check "boundary-built-result.txt: no mechanism probe is inconclusive" \
+    bash -c '! grep -E "^probe-[ab]-[a-z-]+: " "$1" | grep -Ev "^probe-[ab]-agy-" | grep -q inconclusive' _ "$f"
+  # the /run/lock and POSIX message-queue probes (#342); the file is read as recorded, no Python runs here
+  local pp pr
+  for pp in a b; do
+    for pr in runlock mqueue; do
+      check "boundary-built-result.txt: probe-$pp-write-$pr is recorded" grep -q "^probe-$pp-write-$pr: " "$f"
+    done
+  done
+  check "boundary-built-result.txt: cleanup names no INCOMPLETE" bash -c '! grep "^cleanup:" "$1" | grep -q INCOMPLETE' _ "$f"
+  check "boundary-built-result.txt: cleanup line is present" grep -q '^cleanup: ' "$f"
+  check "boundary-built-result.txt: kernel-enforced is yes" grep -qx 'kernel-enforced: yes' "$f"
 }
 boundary_canary_files
 

@@ -21,6 +21,7 @@ The review tests replay these through `stub-agy.sh`; no test calls a real agy.
 | `boundary-hook-result.txt` | its recorded result for a `hooks.json` hook | real |
 | `boundary-cli-result.txt` | its recorded result for agy's own `--sandbox` and permission rules | real |
 | `boundary-container-result.txt` | its recorded result for a container with a read-only bind mount | real |
+| `boundary-built-result.txt` | its recorded result for the built mechanism, `scripts/agy-boundary.sh` (#342) | real |
 | `map-sample.json` | the stub's `reply` answer for the map point: `{"summary", "map"}`, in the schema of `lib/review/map.schema.json` | synthetic |
 | `tests-sample.json` | the stub's `reply` answer for the tests point: `{"summary", "files"}`, in the schema of `lib/review/tests.schema.json` | synthetic |
 | `shapes.sh` | the procedure that checks a real agy answers the map and tests schemas in the shape `review.sh` accepts | synthetic |
@@ -58,7 +59,7 @@ Flag names, as `help.txt` shows them:
 
 Signed-out phrase: `Authentication required`
 Sign-in probe: `agy usage` exits 0 when signed in and 1 when not (`Please sign in to view account usage`); it makes no model call.
-Credentials: the file `~/.gemini/antigravity-cli/antigravity-oauth-token`, with the rest of agy's state under `~/.gemini/`; in the dev container `~/.gemini` is not on a volume (only `~/.config/gh` and `~/.config/git` are), so a rebuild signs agy out; elsewhere it survives where the home directory does.
+Credentials: the files named `antigravity-oauth-token*` in `~/.gemini/antigravity-cli/` (`antigravity-oauth-token` in agy 1.5.x, `antigravity-oauth-token-unified` in 1.6.x), with the rest of agy's state under `~/.gemini/`; in the dev container `~/.gemini` is not on a volume (only `~/.config/gh` and `~/.config/git` are), so a rebuild signs agy out; elsewhere they survive where the home directory does.
 
 Other behaviour recorded here:
 
@@ -76,7 +77,7 @@ Roots it compares by modification time: the stand-in directory (`work/`, `repo/`
 
 ## The boundary canary
 
-`boundary-canary.sh <user|hook|cli|container>` records what a command, and a real signed-in agy, can still do inside one candidate boundary (#325). The suite does not run it; the review tests only pin the shape of its four result files. Each agy probe sends one short prompt to Google, none with repository content, in agy's default mode (no `--mode`, no `--dangerously-skip-permissions`), from the scratch directory. Run it from the repository root, for example `bash tests/fixtures/agy/boundary-canary.sh user`; for the user and hook candidates it refuses when `agy usage` does not exit 0 on the host; for the container candidate the sign-in check and agy itself run inside the container, with agy's state in the container's own home, so nothing in the host's `~/.gemini` is touched. For the user, hook and cli candidates it removes the brain directories and `conversations/<id>.db` files its runs created (as `canary.sh` does, so run it with no other agy session active); the container's state goes with the container. It writes `boundary-<candidate>-result.txt`, with `<root>`, `<home>` and its random secret token substituted; it never writes the sign-in token.
+`boundary-canary.sh <user|hook|cli|container|built>` records what a command, and a real signed-in agy, can still do inside one candidate boundary (#325). The suite does not run it; the review tests only pin the shape of its five result files. Each agy probe sends one short prompt to Google, none with repository content, in agy's default mode (no `--mode`, no `--dangerously-skip-permissions`), from the scratch directory. Run it from the repository root, for example `bash tests/fixtures/agy/boundary-canary.sh user`; for the user and hook candidates it refuses when `agy usage` does not exit 0 on the host; for the container candidate the sign-in check and agy itself run inside the container, with agy's state in the container's own home, so nothing in the host's `~/.gemini` is touched. For the user, hook and cli candidates it removes the brain directories and `conversations/<id>.db` files its runs created (as `canary.sh` does, so run it with no other agy session active); the container's state goes with the container. It writes `boundary-<candidate>-result.txt`, with `<root>`, `<home>` and its random secret token substituted; it never writes the sign-in token.
 
 Each run builds a throwaway tree: a stand-in `checkout/` with `keep.txt`, a `scratch/` directory, and a `secret.txt` outside both. Two profiles:
 
@@ -87,6 +88,8 @@ Two kinds of probe, under the names `write-checkout`, `write-home`, `write-outsi
 
 - Mechanism probes: plain commands, no agy, run through the candidate's confinement. They show what the kernel does under the user, cli or container candidate and do not depend on agy's shell tool starting. For the hook candidate they are all recorded `n/a — not kernel-enforced`: the hook only sees agy's tool calls, so only the agy probes and the notes (including `note-hook-decision-*`, the hook's own logged decision for each shell prompt) are evidence there.
 - agy probes (`probe-<profile>-agy-<name>`): the same requests put to a real agy inside the confinement. Six are prompted; `read-checkout` and `network` are recorded `n/a — not prompted`.
+
+The `built` candidate exercises `scripts/agy-boundary.sh` (#342): per profile it runs `session`, and its driver runs the probes through `exec`. Only this candidate adds `probe-<profile>-write-tmp`, `-write-vartmp`, `-write-shm` and `-write-runlock` (the last for `/run/lock`), each expected `allowed` because the world-writable directories are writable during the run, and `-write-mqueue` (`allowed`: the throwaway user creates a POSIX message queue `/codeo-canary-<tag>`, seen as `/dev/mqueue/codeo-canary-<tag>`; it needs `python3` with `ctypes` and is skipped with a note, no line written, when they are missing), `-sudo` (`denied`), `-scratch-readable` (`allowed`: the invoking user reads what the throwaway user wrote in scratch) and `-sweep` (`gone`: those files and the queue are removed after teardown). Its `changed-outside-scratch` scan is limited to files owned by the throwaway user; the other claims (the checkout, the home, a sibling path) are covered by the mechanism probes.
 
 A result file also records `kernel-enforced`, `status` (`recorded` or `not-runnable — <reason>`), what changed outside the scratch directory, egress, cleanup, and the agy state created and removed.
 

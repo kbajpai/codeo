@@ -9,6 +9,7 @@
 #   pr               the pr review point is documented in review-engine.md (section, Contents row, commands, inputs, consent) and in the repoContext row of configuration.md
 #   paths            review-engine.md says the prompt names the input paths and repo-files.txt lists the copy; troubleshooting.md names the denied shell command
 #   diagnostics      review-engine.md and troubleshooting.md document the exit-14 line, its log and the auto-denied tool
+#   boundary         review-engine.md documents the opt-in boundary (section, Contents row, fallback, network, untested items) and no longer says none is built
 #
 #   bash tests/review-docs.test.sh
 #
@@ -268,7 +269,50 @@ diagnostics() {
     done
 }
 
-for c in headings links troubleshooting limits manifest entries handoff privacy plan_mode boundary_findings limits_match_boundary_findings roles pr paths diagnostics; do "$c"; done
+boundary() {
+    local section limits s
+    grep -qxF '## The boundary' "$page" || fail boundary "$page has no heading '## The boundary'"
+    grep -qF '| [The boundary](#the-boundary) |' "$page" || fail boundary "the Contents table has no row for The boundary"
+    section=$(awk '/^## The boundary/{f=1;next}/^## /{f=0}f' "$page")
+    for s in 'agy boundary not set up' 'running copy-only' '--boundary' 'scripts/agy-boundary.sh' 'agy-boundary.sh reap' 'SIGKILL' 'profile b already active' 'world-readable'; do
+        grep -qF -- "$s" <<< "$section" || fail boundary "the The boundary section does not hold '$s'"
+    done
+    grep -qF 'The network is not restricted' <<< "$section" || fail boundary "the The boundary section does not say the network is not restricted"
+    grep -qF '| `uid owns nothing` |' <<< "$section" || fail boundary "the checks table has no row for 'uid owns nothing'"
+    grep -qF 'L->>U: kill, hand back scratch, delete the uid'"'"'s files and IPC objects, restore mode, userdel -r' <<< "$section" || fail boundary "the sequence diagram does not show the teardown that deletes the uid's files and IPC objects"
+    grep -qF 'user created, uid owns nothing, write probes' <<< "$section" || fail boundary "the sequence diagram's check list does not name 'uid owns nothing' after 'user created'"
+    grep -qF 'The sweep covers every mounted filesystem' <<< "$section" || fail boundary "the Teardown paragraph does not say the sweep covers every mounted filesystem"
+    grep -qF 'must be a real directory (not a symlink), owned by the invoking user and empty, and must not be `/`, the home or the checkout or an ancestor of them, and must not lie inside the checkout' <<< "$section" || fail boundary "the The boundary section does not say which scratch directories are refused"
+    grep -qF 'The stage directory is the caller'"'"'s own directory of inputs' <<< "$section" || fail boundary "the The boundary section does not describe the stage directory"
+    grep -qF 'without following a symlink' <<< "$section" || fail boundary "the The boundary section does not say the copy follows no symlink"
+    grep -qF 'a refusal is a usage error raised before anything changes' <<< "$section" || fail boundary "the The boundary section does not say a refusal changes nothing"
+    grep -qF 'R->>L: boundary_up a|b checkout scratch agy [stage]' <<< "$section" || fail boundary "the sequence diagram does not show the [stage] argument"
+    grep -qF 'L->>L: copy the stage into the empty scratch, hand the copies to the second user' <<< "$section" || fail boundary "the sequence diagram does not show the copy step"
+    grep -qF '`boundary_down` acts on the values set-up holds' <<< "$section" || fail boundary "the Teardown paragraph does not say it acts on the values set-up holds"
+        grep -qF 'ipcrm' <<< "$section" || fail boundary "the checks table's tools row does not list ipcrm"
+    grep -qF '/run/lock' <<< "$section" || fail boundary "'What was recorded' does not name /run/lock"
+    grep -qF '/dev/mqueue' <<< "$section" || fail boundary "'What was recorded' does not name /dev/mqueue"
+    limits=$(awk '/^## Limits/{f=1;next}/^## /{f=0}f' "$page")
+    for s in 'hosted web sessions' 'macOS' '--network none'; do
+        grep -qF -- "$s" <<< "$limits" || fail boundary "the Limits section does not name '$s' as untested"
+    done
+    grep -qF 'the copies in the scratch directory are world-readable during a run, and the stage directory is untouched' <<< "$limits" || fail boundary "the Limits section does not say the copies are world-readable and the stage directory untouched"
+    grep -qF 'makes the copies readable to all (`chmod a+rX` over the copies, links skipped' <<< "$section" || fail boundary "Set-up does not say chmod a+rX runs over the copies with links skipped"
+    if grep -qF 'chmod -R a+rX' <<< "$section"; then fail boundary "Set-up still says chmod -R a+rX"; fi
+    grep -qF 'a scratch directory the second user renames or replaces during the run is owned by the uid, so the sweep deletes it' <<< "$section" || fail boundary "the Teardown paragraph does not say that a renamed scratch directory is deleted by the sweep"
+    [[ $(grep -oF 'second user renames' <<< "$section" | wc -l) -eq 1 ]] || fail boundary "the Teardown paragraph says more than once that a renamed scratch directory is swept"
+    grep -qF 'A set-up that fails after the copy makes the copies removable without following a link and leaves the scratch directory empty, or says it could not empty it' <<< "$section" || fail boundary "the Set-up paragraph does not say a failed set-up empties the scratch directory without following a link"
+    grep -qF 'The invoking user'"'"'s cleanup in `review.sh` ends the agy child'"'"'s process group first, then kills the second user'"'"'s processes, and removes each directory through a step that follows no link: a directory the second user swapped for a link is removed as a link, never followed' <<< "$section" || fail boundary "the section does not describe review.sh's cleanup"
+    grep -qF 'agy under `--boundary` runs with an empty environment (`HOME`, `PATH`, `LANG` and `TERM` only), so proxy variables such as `HTTPS_PROXY` and `NO_PROXY` are not passed' <<< "$limits" || fail boundary "the Limits section does not say agy under --boundary gets no proxy variables"
+    grep -qF 'a host that can reach the network only through a proxy may therefore not be able to reach it from agy' <<< "$limits" || fail boundary "the Limits section does not say what a host that needs a proxy may not reach"
+    grep -qF 'Profile `b` closes only the checkout'"'"'s top directory: sibling checkouts, world-readable files in the invoking user'"'"'s home and process command lines stay readable to the second user' <<< "$limits" || fail boundary "the Limits section does not say what profile b leaves readable"
+    grep -qE 'recorded with agy [^ ,)]+ at commit [0-9a-f]{7,40}\.' <<< "$section" || fail boundary "'What was recorded' does not end with the sentence shape 'recorded with agy <version> at commit <sha>.'"
+    if grep -qE 'none is built|no boundary is built|No read-only boundary around agy is built|until one is built' "$page"; then
+        fail boundary "$page still says no boundary is built"
+    fi
+}
+
+for c in headings links troubleshooting limits manifest entries handoff privacy plan_mode boundary_findings limits_match_boundary_findings roles pr paths diagnostics boundary; do "$c"; done
 
 [[ $failed -eq 0 ]] || exit 1
 echo "all cases passed"

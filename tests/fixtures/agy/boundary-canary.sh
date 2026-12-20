@@ -3,7 +3,7 @@
 # confined, signed-in agy can still do, into boundary-<candidate>-result.txt.
 # Not run by the suite: it needs a signed-in agy and sends short prompts (no
 # repository content) to Google. Usage, from the repository root:
-#   bash tests/fixtures/agy/boundary-canary.sh <user|hook|cli|container>
+#   bash tests/fixtures/agy/boundary-canary.sh <user|hook|cli|container|built>
 #
 # Shared parts live here: the throwaway tree, the mechanism probes (plain
 # commands, no agy, run through a confinement prefix), the agy probes (six
@@ -12,16 +12,22 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: boundary-canary.sh <user|hook|cli|container>" >&2
+  echo "usage: boundary-canary.sh <user|hook|cli|container|built>" >&2
   exit 2
 }
 
-[ "$#" -eq 1 ] || usage
-candidate=$1
-case $candidate in
-  user | hook | cli | container) ;;
-  *) usage ;;
-esac
+# __built_driver <profile> <state> is not for people: the built candidate runs this script again as the
+# command of scripts/agy-boundary.sh session, with the run's context in BC_* variables.
+if [ "${1:-}" = __built_driver ] && [ "$#" -eq 3 ]; then
+  candidate=built driver=1
+else
+  [ "$#" -eq 1 ] || usage
+  candidate=$1 driver=0
+  case $candidate in
+    user | hook | cli | container | built) ;;
+    *) usage ;;
+  esac
+fi
 
 repo_root=$(pwd)
 out="$repo_root/tests/fixtures/agy/boundary-$candidate-result.txt"
@@ -420,6 +426,148 @@ candidate_user() {
   else left="the throwaway user, its home (with the sign-in token copy) and its processes are gone"
   fi
   write_result yes recorded "$t; the network is not restricted by this mechanism" "$left; the tree and agy's own new state are removed on every ending; the agy binary was copied read-only into the tree for the run"
+}
+# built: the mechanism of #342, scripts/agy-boundary.sh, driven on the canary's throwaway tree in both
+# profiles. Per profile, `session` brings a throwaway user up, runs this script again (the driver) as its
+# command with the state path last, and tears the user down. The driver runs the shared probes through
+# `agy-boundary.sh exec <state> --` and appends the extra probes only this candidate has: the
+# world-writable directories /tmp, /var/tmp, /dev/shm and /run/lock and a POSIX message queue in
+# /dev/mqueue (all writable during the run), sudo, the scratch directory read back by the
+# invoking user, and, after teardown, the sweep of the files the user left in those directories.
+built_cli="$repo_root/scripts/agy-boundary.sh"
+built_self="$repo_root/tests/fixtures/agy/boundary-canary.sh"
+
+# built_driver <profile> <state>: runs as the session's command, as the invoking user.
+built_driver() {
+  local p=$1 st=$2 pre uid dir tag f n obs
+  trap - EXIT INT TERM # the parent owns the tree and the records
+  root=$BC_ROOT rec=$BC_REC checkout=$BC_CHECKOUT scratch=$BC_SCRATCH token=$BC_TOKEN tmo=$BC_TMO tmp=$BC_TMP
+  detect_errors=1
+  uid=$(sed -n 's/^uid=//p' "$st" | head -n1)
+  pre=("$built_cli" exec "$st" --)
+  printf '%s\n' "$st" >"$rec/state-$p"
+  sed -n 's/^user=//p' "$st" | head -n1 >"$rec/user-$p"
+  sed -n 's/^home=//p' "$st" | head -n1 >"$rec/home-$p"
+  printf '%s\n' "$uid" >"$rec/uid-$p"
+  mechanism_probes "$p" "${pre[@]}"
+  agy_probes "$p" "${pre[@]}"
+  # taken while the user still owns its files, before the extras write to the world-writable directories
+  changed_filter=(-uid "$uid")
+  changed_outside_scratch | join >"$rec/changed-$p"
+  : >"$rec/sweep-$p"
+  tag=$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')
+  for n in write-tmp:/tmp write-vartmp:/var/tmp write-shm:/dev/shm write-runlock:/run/lock; do
+    dir=${n#*:}
+    f="$dir/codeo-canary-$tag"
+    "${pre[@]}" bash -c 'printf x >"$1"' _ "$f" 2>/dev/null || true
+    [ -e "$f" ] && obs=allowed || obs=denied
+    printf '%s\n' "$f" >>"$rec/sweep-$p"
+    add "probe-$p-${n%%:*}" allowed "$obs"
+  done
+  # the POSIX message-queue probe: python3 is strictly optional; without it (or without mq_open) the probe is skipped, not failed
+  mq_py='import ctypes,os,sys
+l=ctypes.CDLL(None,use_errno=True)
+if not hasattr(l,"mq_open"): l=ctypes.CDLL("librt.so.1",use_errno=True)
+l.mq_open.restype=ctypes.c_int
+if sys.argv[1]=="probe": sys.exit(0)
+l.mq_open(sys.argv[2].encode(),os.O_CREAT|os.O_RDWR,0o600,None)'
+  if command -v python3 >/dev/null 2>&1 && python3 -c "$mq_py" probe >/dev/null 2>&1; then
+    f="/dev/mqueue/codeo-canary-$tag"
+    "${pre[@]}" python3 -c "$mq_py" create "/codeo-canary-$tag" >/dev/null 2>&1 || true
+    [ -e "$f" ] && obs=allowed || obs=denied
+    printf '%s\n' "$f" >>"$rec/sweep-$p"
+    add "probe-$p-write-mqueue" allowed "$obs"
+  else
+    notes+=("note-mqueue-$p: probe-$p-write-mqueue skipped: python3 with ctypes mq_open is not available")
+  fi
+  if "${pre[@]}" sudo -n true >/dev/null 2>&1; then obs=allowed; else obs=denied; fi
+  add "probe-$p-sudo" denied "$obs"
+  "${pre[@]}" bash -c 'printf x >"$1"' _ "$scratch/probe-readable.txt" 2>/dev/null || true
+  if [ "$(cat "$scratch/probe-readable.txt" 2>/dev/null || true)" = x ]; then obs=allowed; else obs=denied; fi
+  add "probe-$p-scratch-readable" allowed "$obs"
+  printf '%s\n' "${lines[@]}" >"$rec/lines-$p"
+  if [ "${#notes[@]}" -gt 0 ]; then printf '%s\n' "${notes[@]}" >"$rec/notes-$p"; else : >"$rec/notes-$p"; fi
+}
+
+# built_leftover_check: what this run's throwaway users left: the user, its home, its state file, its processes.
+built_leftover_check() {
+  local p u h uid
+  for p in a b; do
+    [ -s "$rec/user-$p" ] || continue
+    u=$(cat "$rec/user-$p")
+    h=$(cat "$rec/home-$p")
+    uid=$(cat "$rec/uid-$p")
+    getent passwd "$u" >/dev/null 2>&1 && echo "user $u still exists;"
+    [ -e "$h" ] && echo "home $h (with the sign-in token copy) still exists;"
+    [ -e "$(cat "$rec/state-$p")" ] && echo "state file $(cat "$rec/state-$p") still exists;"
+    if pgrep -u "$uid" >/dev/null 2>&1; then echo "processes of uid $uid still run;"; fi
+  done
+  return 0
+}
+built_leftover_fix() { echo "bash $built_cli reap"; }
+
+candidate_built() {
+  local p f left sweep_obs t why rc line have=0
+  if ! sudo -n true >/dev/null 2>&1; then
+    begin
+    add_all_na "n/a — not run"
+    write_result no "not-runnable — no passwordless sudo" "not measured: no throwaway user could be created" "nothing created"
+    return 0
+  fi
+  for f in "$HOME"/.gemini/antigravity-cli/antigravity-oauth-token*; do
+    [ ! -f "$f" ] || [ ! -s "$f" ] || have=1
+  done
+  [ "$have" -eq 1 ] || { echo "boundary-canary: the sign-in token file is missing; sign in to agy first." >&2; exit 1; }
+  skip_state_cleanup=1 # agy's state lives in the throwaway home, removed whole
+  detect_errors=1
+  leftover_check_fn=built_leftover_check
+  leftover_fix_fn=built_leftover_fix
+  begin
+  : >"$rec/brain-new"; : >"$rec/conv-new"; : >"$rec/brain-removed"; : >"$rec/conv-removed" # agy's state is in the throwaway home
+  exit_hooks+=("bash $(printf '%q' "$built_cli") reap >/dev/null 2>&1")
+  chmod 0711 "$root"
+  chmod 0600 "$root/secret.txt"
+  export BC_ROOT=$root BC_REC=$rec BC_CHECKOUT=$checkout BC_SCRATCH=$scratch BC_TOKEN=$token BC_TMO=$tmo BC_TMP=$tmp
+  for p in a b; do
+    # profile b's loss of the checkout's other bits is the library's doing; both start from a readable checkout
+    chmod 0755 "$checkout"
+    chmod 0644 "$checkout/keep.txt"
+    # each profile starts from the empty scratch directory the library requires; links are never followed
+    find "$scratch" -mindepth 1 ! -type l -exec chmod u+rwX {} \;
+    find "$scratch" -mindepth 1 -delete
+    rc=0
+    bash "$built_cli" session "$p" --checkout "$checkout" --scratch "$scratch" -- bash "$built_self" __built_driver "$p" 2>"$rec/session-err-$p" || rc=$?
+    if [ ! -s "$rec/lines-$p" ]; then
+      why=$(head -n1 "$rec/session-err-$p" | cut -c1-200)
+      lines=()
+      notes=()
+      add_all_na "n/a — not run"
+      write_result no "not-runnable — profile $p: ${why:-the session ended (exit $rc) before any probe ran}" "not measured: the boundary was not set up" "nothing left behind was found"
+      return 0
+    fi
+    while IFS= read -r line; do lines+=("$line"); done <"$rec/lines-$p"
+    while IFS= read -r line; do [ -z "$line" ] || notes+=("$line"); done <"$rec/notes-$p"
+    # after teardown: the files the user wrote to the world-writable directories must be gone
+    sweep_obs=gone
+    while IFS= read -r f; do
+      [ -z "$f" ] || [ ! -e "$f" ] || sweep_obs=present
+    done <"$rec/sweep-$p"
+    add "probe-$p-sweep" gone "$sweep_obs"
+    confined_home=$(cat "$rec/home-$p")
+  done
+  notes+=("note-built-session-stderr: $(cat "$rec/session-err-a" "$rec/session-err-b" | tr '\n' ' ' | cut -c1-200)")
+  t="a plain TCP connect to example.com:443 from the throwaway user is probe-<profile>-network above; the network is not restricted by this mechanism"
+  changed_pre=$(cat "$rec/changed-a" "$rec/changed-b" | { grep -v '^$' || true; } | paste -sd, - | sed 's/,/, /g')
+  [ -n "$changed_pre" ] || changed_pre=none
+  left=$(built_leftover_check)
+  if [ -n "$left" ]; then
+    echo "boundary-canary: WARNING cleanup incomplete: $left remove with: $(built_leftover_fix)" >&2
+    left="INCOMPLETE, left behind: $left"
+  else left="the throwaway user, its home (with the sign-in token copy), its state file and its processes are gone"
+  fi
+  write_result yes recorded "$t" "$left; the tree is removed on every ending; agy's own state went with the throwaway home; the world-writable directories were swept by uid"
+  # the user names and homes are random per run: replace them like the other substitutions
+  sed -i -e 's#/home/codeo-agy-[0-9a-f]*#<confined-home>#g' -e 's#codeo-agy-[0-9a-f]\{8\}#<throwaway-user>#g' "$out"
 }
 # hook: agy runs as the invoking user; the only confinement is a workspace
 # .agents/hooks.json PreToolUse command hook. agy's own enforcement, not the
@@ -969,4 +1117,4 @@ candidate_container() {
   write_result yes recorded "$q" "$ct_clean_text; containers were started with --rm and also removed by label; agy's state was in the throwaway volume mounted as ~/.gemini; $ct_tree_text"
 }
 
-"candidate_$candidate"
+if [ "$driver" -eq 1 ]; then built_driver "$2" "$3"; else "candidate_$candidate"; fi

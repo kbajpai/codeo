@@ -6,11 +6,11 @@
 #   review.sh status            print installed=<yes|no>, sign-in=<yes|no|unknown>, model=<name|default>
 #                               and claude-model=<yes|no>; always exits 0
 #   review.sh refuses <file>    exit 0 (the reason on stdout) when the input guard would refuse the file, 1 when not, 2 when it cannot be checked
-#   review.sh manifest <point> <file>...
+#   review.sh manifest [--boundary <a|b>] <point> <file>...
 #                               run every guard, the copy and the repository export exactly as run
 #                               does, print the list of what would be sent on stdout, remove the
 #                               scratch directory and exit 0; agy is never called
-#   review.sh run <point> <file>...
+#   review.sh run [--boundary <a|b>] <point> <file>...
 #                               send the files to agy for a review at <point> (qc, plan, issue, triage,
 #                               wiki, map, tests or pr; wiki answers summary and pages, map summary and a map string, tests
 #                               summary and files, the others findings; map always gets the repository copy, tests never); agy is handed only those files, copied into a scratch directory
@@ -24,6 +24,12 @@
 #                               diffstat.txt from `git diff <base>...HEAD` (<base> defaults to origin/<baseBranch>),
 #                               always gets the repository copy like map, never reads mapRepos, and, once agy is installed and
 #                               the settings are valid, exits 0 with no call when nothing is left to review; its files are optional
+#   --boundary <a|b>            opt in (right after run or manifest; no skill passes it yet) to run agy as a throwaway second
+#                               OS user, profile a (it reads the live checkout) or b (it cannot), created for the one run and removed on
+#                               every ending (lib/agy-boundary.sh). When a check fails, stderr names it
+#                               (`codeo: agy boundary not set up: <check> — <detail>; running copy-only`) and agy runs copy-only, as without
+#                               the option; on success stderr says `review: agy boundary: profile <p>, as <user>`. manifest only names the
+#                               profile and creates no user. A boundary run skips the brain-directory cleanup: agy's state is in the user's home.
 #
 # Settings come from .codeo/config.json under review.agy: command (default agy), model and effort
 # (default empty: agy's own), timeout (seconds, a positive integer, default 600) and repoContext
@@ -38,6 +44,8 @@ plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 source "$plugin_root/lib/env.sh"
 # shellcheck source=../lib/agy-runs.sh
 source "$plugin_root/lib/agy-runs.sh"
+# shellcheck source=../lib/agy-boundary.sh
+source "$plugin_root/lib/agy-boundary.sh"
 
 # agy's flag names, as tests/fixtures/agy/README.md records them for agy 1.5.25, plus --mode (accept-edits, auto, plan) and --disable-slash-commands ("Disable slash command and skill expansion in print mode"), which help.txt there lists too. The prompt is the
 # single argument --print=<prompt>.
@@ -60,7 +68,7 @@ timeout_grace=${CODEO_REVIEW_TIMEOUT_GRACE:-30}
 }
 
 usage() {
-    echo "usage: review.sh settings | status | manifest <point> <file>... | run <point> <file>... (point: qc, plan, issue, triage, wiki, map, tests or pr; pr takes [--base <ref>] and its files are optional)" >&2
+    echo "usage: review.sh settings | status | manifest [--boundary <a|b>] <point> <file>... | run [--boundary <a|b>] <point> <file>... (point: qc, plan, issue, triage, wiki, map, tests or pr; pr takes [--base <ref>] and its files are optional)" >&2
     exit 2
 }
 
@@ -507,6 +515,7 @@ agy_failure_detail() {
 }
 
 scratch=
+bscratch=
 out_file=
 err_file_global=
 brain_before=
@@ -559,7 +568,25 @@ remove_run_state() {
     return 0
 }
 
+# remove_tree <dir>: remove a directory made by mktemp -d without following a link at its path. The second user
+# can rename such a directory and leave a symlink at the old name, so a path that is not a real directory is not
+# walked: a symlink at the path is removed with rm -f (the link only, never its target) and anything else is left alone;
+# the entries are made removable with find, which
+# follows no link (the directory first, so find can read it), and then rm -rf removes the tree. Always returns 0.
+remove_tree() {
+    local dir=$1
+    if [[ -d "$dir" && ! -L "$dir" ]]; then
+        find "$dir" ! -type l -exec chmod u+rwX {} \; 2> /dev/null || true
+        rm -rf -- "$dir" 2> /dev/null || true
+    elif [[ -L "$dir" ]]; then
+        rm -f -- "$dir" 2> /dev/null || true
+    fi
+    return 0
+}
+
 cleanup() {
+    # First end the agy child's process group (TERM, then KILL): a sudo -> runuser chain that is still starting
+    # is gone before the uid-based steps run, and the group kill cannot reach another user's processes.
     if [[ -n "$child" ]]; then
         kill -TERM -- "-$child" 2> /dev/null || kill -TERM "$child" 2> /dev/null || true
         for _ in $(seq 20); do
@@ -570,8 +597,12 @@ cleanup() {
         wait "$child" 2> /dev/null || true
         child=
     fi
+    # Then boundary_down kills by uid (idempotent, and a no-op when no boundary was set up).
+    boundary_down || true
     remove_run_state || true
-    [[ -z "$scratch" ]] || rm -rf -- "$scratch"
+    # A directory agy set to mode 000 is handed back with its mode; remove_tree makes it removable first.
+    [[ -z "$scratch" ]] || remove_tree "$scratch"
+    [[ -z "$bscratch" ]] || remove_tree "$bscratch"
     [[ -z "$brain_before" ]] || rm -f -- "$brain_before"
     [[ -z "$out_file" ]] || rm -f -- "$out_file"
     [[ -z "$err_file_global" ]] || rm -f -- "$err_file_global"
@@ -951,6 +982,7 @@ run() {
         printf '%s\n' "${lines[@]}"
         echo "review:   total $total bytes"
         echo "review:   agy mode: plan"
+        [[ -z "$boundary_profile" ]] || echo "review:   agy boundary: profile $boundary_profile (set up at run; copy-only when a check fails)"
         return 0
     fi
     {
@@ -981,20 +1013,61 @@ run() {
     if [[ -n "$bin" ]]; then
         bound=("$bin" -k 5 "$((timeout + timeout_grace))")
     fi
-    # Kept outside $scratch: that is agy's working directory and holds only the input.
-    brain_before=$(mktemp)
-    # Set only once the listing is complete: a signal before this point, or a listing that fails, removes
-    # nothing, since an empty or partial listing would make every existing directory look new.
-    if list_brain > "$brain_before" 2> /dev/null; then
-        brain_listed=1
+    # The staging directory is complete: with --boundary, make a second, empty directory (the second user's
+    # working directory, not the staging directory), set the second user up with the first as the stage (its
+    # contents are copied into the second) and run agy in the second. A failed check leaves nothing behind (3), the second directory is removed and the run goes
+    # on in the first, exactly as without the option.
+    local boundary_on= agy_dir=$scratch
+    # boundary_user, boundary_failure, boundary_prefix and boundary_agy are set by lib/agy-boundary.sh.
+    # shellcheck disable=SC2154
+    if [[ -n "$boundary_profile" ]]; then
+        local up_rc=0 bfail=
+        bscratch=$(mktemp -d) || bscratch=
+        if [[ -z "$bscratch" ]]; then
+            bfail="usage — cannot make the second directory"
+        # With no repository ($top empty) there is no checkout the second directory could lie in, so the test is skipped.
+        elif [[ -n "$top" ]] && case "$(cd "$bscratch" && pwd -P)/" in "$(cd "$top" && pwd -P)"/*) true ;; *) false ;; esac; then
+            bfail="usage — the second directory is inside the repository"
+        else
+            boundary_up "$boundary_profile" "${top:-$PWD}" "$bscratch" "$command" "$scratch" || up_rc=$?
+            [[ $up_rc -eq 0 ]] || bfail=$boundary_failure
+        fi
+        if [[ -z "$bfail" ]]; then
+            boundary_on=1
+            agy_dir=$bscratch
+            echo "review: agy boundary: profile $boundary_profile, as $boundary_user" >&2
+        else
+            if [[ -n "$bscratch" ]]; then
+                remove_tree "$bscratch"
+                bscratch=
+            fi
+            echo "codeo: agy boundary not set up: $bfail; running copy-only" >&2
+        fi
     fi
-    agy_env_strip
-    (cd "$scratch" && exec env "${agy_strip[@]}" ${group[@]+"${group[@]}"} ${bound[@]+"${bound[@]}"} "$command" "${argv[@]}") > "$out_file" 2> "$err_file" < /dev/null &
+    if [[ -n "$boundary_on" ]]; then
+        # agy's state lives in the user's home and goes with it: no brain listing, no removal. The
+        # prefix is `sudo -n runuser -u <user> -- env -i ...`, so no agy_env_strip either. The user's
+        # shell starts in the second directory ($agy_dir); 9>&- keeps agy from holding the boundary's lock.
+        # shellcheck disable=SC2154
+        (exec ${group[@]+"${group[@]}"} ${bound[@]+"${bound[@]}"} "${boundary_prefix[@]}" bash -c 'cd "$1" && shift && exec "$@"' _ "$agy_dir" "$boundary_agy" "${argv[@]}") 9>&- > "$out_file" 2> "$err_file" < /dev/null &
+    else
+        # Kept outside $scratch: the staging directory is agy's working directory here and holds only the input.
+        brain_before=$(mktemp)
+        # Set only once the listing is complete: a signal before this point, or a listing that fails, removes
+        # nothing, since an empty or partial listing would make every existing directory look new.
+        if list_brain > "$brain_before" 2> /dev/null; then
+            brain_listed=1
+        fi
+        agy_env_strip
+        (cd "$scratch" && exec env "${agy_strip[@]}" ${group[@]+"${group[@]}"} ${bound[@]+"${bound[@]}"} "$command" "${argv[@]}") > "$out_file" 2> "$err_file" < /dev/null &
+    fi
     child=$!
     wait "$child" || rc=$?
     # timeout kills only its direct child: end the whole group, so no descendant outlives the call.
     [[ ${#group[@]} -eq 0 ]] || kill -KILL -- "-$child" 2> /dev/null || true
     child=
+    # The answer is in $out_file; end the user's processes and give the scratch directory back now.
+    boundary_down || true
     if [[ $rc -eq 0 ]] && "$valid_fn" "$out_file"; then
         codeo_agy_record "$point" "$out_file" "$model" || true
         jq '.structured_output' < "$out_file"
@@ -1019,6 +1092,14 @@ case "${1:-}" in
     run | manifest)
         mode=$1
         shift
+        # --boundary <a|b> comes right after the mode word, once.
+        boundary_profile=
+        if [[ "${1:-}" == --boundary ]]; then
+            [[ $# -ge 2 && ( "$2" == a || "$2" == b ) ]] || bad_setting "--boundary needs a or b"
+            boundary_profile=$2
+            shift 2
+            [[ "${1:-}" != --boundary ]] || bad_setting "--boundary needs a or b"
+        fi
         run "$mode" "$@"
         ;;
     status)
