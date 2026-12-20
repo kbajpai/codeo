@@ -25,6 +25,10 @@ No invariants document is configured, so there is no invariant check; the constr
 - **Everything in the scratch directory is the second user's while the run lasts, so the sweep covers it (Q5, A).** Teardown hands back what the user owns there (as built: `find -user <uid> -execdir chown -h`) before `review.sh` removes it; a scratch directory the second user renames or replaces during the run is owned by the uid and is deleted by the sweep, so no directory under a deleted numeric owner is left behind.
 - **Teardown does not trust a path the second user could write (Q5, A).** `boundary_down` uses the values `boundary_up` holds in memory in the process that set the boundary up: user, uid, home, checkout, mode, profile, scratch and whether the uid was proved to own nothing. The state file is read by path only by a later process's reap. The checkout mode of profile `b` is restored on every return of `_b_teardown`, including "uid mismatch" and "unusable uid".
 - **`review.sh` (Q5, A).** `review.sh` stages into its own temporary directory as before, which is now the stage; with `--boundary` it makes a second, empty temporary directory, passes it as the scratch directory and the first as the stage, and runs agy in the second. When a check fails, agy runs copy-only in the first, exactly as without the option.
+- **No step run as the invoking user on a path the second user could write follows a link at that path (`qc.md` round 6 F2, Q8).** The second directory (and, in a copy-only fallback, the staging directory) is a `mktemp -d` directory, in the sticky `/tmp` by default, and set-up gives the second directory to the second user, who can rename it and leave a symlink at its old name. `review.sh`'s cleanup therefore removes a directory through one helper, `remove_tree <dir>`: it does nothing for a path that is not a real directory (`[[ -d && ! -L ]]`), makes the entries removable with `find <dir> ! -type l -exec chmod u+rwX {} \;` (no link followed, the directory made removable before `find` reads it), and then `rm -rf -- <dir>`. Every `chmod -R u+rwX -- "$scratch"` and `chmod -R u+rwX -- "$bscratch"` in `scripts/review.sh` (cleanup, and the failed-set-up branch of `run()`) goes through it. `rm -rf` on a symlink removes the link, never its target.
+- **A failed set-up empties the scratch directory without following a link (Q8).** After the copy, the failure path of `boundary_up` first makes the copies removable, with `find <scratch> -mindepth 1 ! -type l -exec chmod u+rwX {} \;`, and only then removes them (`find <scratch> -mindepth 1 -delete`), so a stage that holds a directory without `u+w` leaves the scratch directory empty as the docs say.
+- **Teardown order in `review.sh` (Q8, `qc.md` round 6 F4(c)).** `cleanup` ends the agy child's process group first (TERM, then KILL), then calls `boundary_down` (which kills by uid, hands back, sweeps and removes the user), so a `sudo → runuser` chain that is still starting when a signal arrives is gone before the uid-based steps run.
+- **The canary gets one more recording (Q7, replacing round 3's "no new recording", Q6).** `candidate_built` gives each profile its own fresh, empty scratch directory (the library requires an empty one), and `boundary-built-result.txt` is recorded once more against the reviewed code. That run sends the canary's short prompts to Google; the engineer approved exactly one run in Q7 (2026-12-20), made by `/codeo:implement` after Tasks 16-19 are reviewed, never repeated, and never edited by hand. When that run does not end in a complete result (`not-runnable`, a probe that differs), `/codeo:implement` stops and reports; a second run needs a new yes.
 - **Linux only.** Anywhere else, or without passwordless `sudo`, the first failing check is named and agy runs copy-only. macOS, hosted web sessions and `--network none` stay untested; the network is not restricted.
 - **agy's own state** (`~/.gemini/antigravity-cli`, brain directories, conversations) lives in the throwaway home and goes with it; `review.sh`'s `list_brain`/`remove_run_state` do not run for a boundary run.
 - **Documentation moved:** `docs/review-engine.md` (banner, Contents, new section "The boundary", scratch-directory section, Limits, Deferred work), `docs/troubleshooting.md` (the fallback line), `tests/fixtures/agy/README.md`, `changelog.d/342.md`; the `wiki` module is not enabled. Task 5 owns them.
@@ -47,6 +51,9 @@ Inputs the issue implies that no criterion names, most likely to bite first, eac
 11. **A stage directory holding a symlink to a secret outside it, a symlink to a directory, a dotfile and a hard link:** the copies are links and files in the scratch directory, the target is never read or changed, a linked directory is not recursed into, and the stage directory is untouched (Task 11).
 12. **The second user replaces the state file or renames the scratch directory during the run:** teardown acts on its in-memory values, so a forged `checkout=`/`mode=` never reaches `chmod`, and the renamed tree, owned by the uid, is deleted by the sweep (Task 12).
 13. **Profile `b` when the passwd entry's uid changed or is unusable:** the user is left alone and the checkout's mode is restored all the same (Task 12).
+14. **The second user replaces its scratch directory with a symlink to a victim directory before teardown:** cleanup removes the link, and the victim directory's modes and files are unchanged (Task 16).
+15. **A stage holding a directory without `u+w` (mode `0555`) when set-up fails after the copy:** the scratch directory is empty afterwards, the stage and any symlink target are unchanged (Task 17).
+16. **The canary's two profiles run one after the other:** each starts from an empty scratch directory, so profile b is not refused (Task 18).
 
 ---
 
@@ -64,7 +71,8 @@ Inputs the issue implies that no criterion names, most likely to bite first, eac
 | `tests/fixtures/agy/boundary-canary.sh`, `boundary-built-result.txt` (new), `README.md`, `tests/agy-fixtures.test.sh` | Task 4: the `built` candidate and its recorded result. |
 | `docs/review-engine.md`, `docs/troubleshooting.md`, `tests/review-docs.test.sh`, `changelog.d/342.md` | Task 5. |
 | Round 2 (after `qc.md` round 3): `lib/agy-boundary.sh`, its tests and shims, the canary and its recording, the same pages | Tasks 7-10: sweep by uid, the `uid owns nothing` check, IPC removal, `/run/lock` and `/dev/mqueue` probes. |
-| Round 3 (after `qc.md` round 5): `lib/agy-boundary.sh`, `scripts/agy-boundary.sh`, `scripts/review.sh`, their tests and shims, the same pages | Tasks 11-14: the empty scratch directory and the stage copy, teardown from memory, the profile `b` restore, `review.sh`'s second directory. The canary and its recording are not touched (Q6). |
+| Round 3 (after `qc.md` round 5): `lib/agy-boundary.sh`, `scripts/agy-boundary.sh`, `scripts/review.sh`, their tests and shims, the same pages | Tasks 11-14: the empty scratch directory and the stage copy, teardown from memory, the profile `b` restore, `review.sh`'s second directory. The canary and its recording are not touched (Q6). Round 4 (Q7) supersedes this for the canary. |
+| Round 4 (after `qc.md` round 6): `scripts/review.sh`, `tests/review-boundary.test.sh`, `lib/agy-boundary.sh`, `tests/agy-boundary.test.sh`, `tests/fixtures/agy/boundary-canary.sh`, `boundary-built-result.txt` (re-recorded), `README.md`, `tests/agy-fixtures.test.sh`, `docs/review-engine.md`, `tests/review-docs.test.sh` | Tasks 16-21: cleanup that never follows a link and the group kill first, a failed set-up that empties no-follow, the canary's fresh scratch per profile and its second recording, the docs. |
 
 ```mermaid
 sequenceDiagram
@@ -416,11 +424,112 @@ Tasks 1-10 stay as built. `qc.md` round 5 (F1) found that the set-up opens and g
 
 ### Task 15: The whole suite
 
-- [ ] `bash tests/run.sh` → no failure except `review.test.sh`'s `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed` (exit 127; it fails at the merge base too, `qc.md` F4); `shellcheck` on every shell file this round touched → no output; `getent passwd | grep -c codeo-agy` → `0`; `git status --short` shows only intended files. No canary run (Q6).
+- [ ] `bash tests/run.sh` → no failure except `review.test.sh`'s `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed` (exit 127; it fails at the merge base too, `qc.md` F4); `shellcheck` on every shell file this round touched → no output; `getent passwd | grep -c codeo-agy` → `0`; `git status --short` shows only intended files. No canary run (Q6). Round 4 (Q7) supersedes this for the canary.
 
 **Proof of done:** the command's output above. This task is `/codeo:qc`'s; `/codeo:implement` runs the targeted set and the build only.
 
 ---
+
+---
+
+## Round 4 — cleanup, canary and docs (after `qc.md` round 6)
+
+Tasks 1-15 stay as built. `qc.md` round 6 found (F1) that the `built` canary cannot run at HEAD, since profile b reuses profile a's non-empty scratch directory, and that its recording predates the final mechanism, and (F2) that `review.sh`'s cleanup runs `chmod -R u+rwX` on a directory the second user can swap for a symlink. Q7 and Q8 of `.codeo/342/plan.md` decide the rest; the Global Constraints above are the contract.
+
+### Task 16: `review.sh` cleanup never follows a link, and ends the child's group first
+
+**Files:**
+- Modify: `scripts/review.sh`, `tests/review-boundary.test.sh`
+
+**Interfaces:**
+- Consumes: Task 13's `bscratch`, `cleanup`, the failed-set-up branch in `run()`.
+- Produces: `remove_tree <dir>` in `scripts/review.sh` (no output, always returns 0); `cleanup` order: child group kill, then `boundary_down`, then the removals through `remove_tree`.
+
+- [ ] **Step 1: Write the failing tests** in `tests/review-boundary.test.sh` (shims and the stub agy, registered in the `for c in` list with exact names):
+  - `case_cleanup_does_not_follow_a_replaced_directory`: the stub agy, running in its working directory (the second directory), renames it to a sibling and puts a symlink at the old path pointing at a `victim` directory that holds a `0400` file and a `0555` subdirectory; after `review.sh run --boundary a ...` returns, the victim's file and subdirectory still have their modes, nothing under `victim` changed, and no `tmp.*` directory or link is left in `$TMPDIR`.
+  - `case_fallback_cleanup_does_not_follow_a_replaced_directory`: the same with a failing boundary (the `sudo` shim fails); the copy-only run's own directory is replaced by a symlink to the victim during the run; the victim is unchanged afterwards.
+  - `case_group_is_ended_before_boundary_down`: the stub agy traps `TERM` and appends `agy-terminated` to the shim `calls.log`; a SIGTERM to `review.sh` mid-run leaves `agy-terminated` before the first `pkill` line and `userdel` last.
+- [ ] **Step 2: Run to verify it fails.** `bash tests/run.sh review-boundary` → FAIL on the first two (the victim's `0400` file is now `0600`) and on the third (`pkill` comes first).
+- [ ] **Step 3: Implement** `remove_tree` and use it at the three sites (the staging directory in `cleanup`, `bscratch` in `cleanup`, `bscratch` in the failed-set-up branch of `run()`); reorder `cleanup`; reword the comments at the boundary launch that still call the second directory "the scratch directory" (`scripts/review.sh` around the `bash -c 'cd "$1" ...'` launch and the "Kept outside $scratch" line), and add a one-line comment saying why the in-checkout test of the second directory is skipped when `$top` is empty.
+- [ ] **Step 4: Run to verify it passes.** `bash tests/run.sh review` → every `review*.test.sh` passes, except the known `review.test.sh` failure `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed` (exit 127, also at the merge base); `bash tools/shellcheck.sh scripts/review.sh tests/review-boundary.test.sh` → no output; `getent passwd | grep -c codeo-agy` → `0`.
+- [ ] **Step 5: Commit.** `git add scripts/review.sh tests/review-boundary.test.sh && git commit -m "fix(review): cleanup never follows a link at a directory the second user could write, and ends the agy group first (#342)"`
+
+**Proof of done:** `bash tests/run.sh review-boundary` prints `all cases passed` and exits 0.
+
+---
+
+### Task 17: A failed set-up makes the copies removable before emptying, without following a link
+
+**Files:**
+- Modify: `lib/agy-boundary.sh`, `tests/agy-boundary.test.sh`
+
+**Interfaces:** Consumes Task 11's failure path in `boundary_up` (`_b_copied`). Produces no new name.
+
+- [ ] **Step 1: Write the failing test** in `tests/agy-boundary.test.sh`: `case_failed_setup_empties_a_stage_with_a_readonly_directory` (the stage holds `ro/` at mode `0555` with `ro/inner.txt`, and a symlink to an outside directory holding a `0400` file; a check after the copy fails, `scratch writable`): afterwards the scratch directory is empty, the stage is unchanged (modes included), and the outside target's mode and content are unchanged. Register it in the `for c in` list.
+- [ ] **Step 2: Run to verify it fails.** `bash tests/run.sh agy-boundary` → FAIL: the scratch directory still holds `ro/`.
+- [ ] **Step 3: Implement** in the failure path of `boundary_up`, before `find <scratch> -mindepth 1 -delete`: `find "$_b_copied" -mindepth 1 ! -type l -exec chmod u+rwX {} \;`; when the delete leaves anything, append `; the scratch directory was not emptied` to `boundary_failure`.
+- [ ] **Step 4: Run to verify it passes.** `bash tests/run.sh agy-boundary system-path` → `all cases passed`; shellcheck on the two files → no output; `getent passwd | grep -c codeo-agy` → `0`.
+- [ ] **Step 5: Commit.** `git add lib/agy-boundary.sh tests/agy-boundary.test.sh && git commit -m "fix(agy-boundary): a failed set-up makes the copies removable, without following a link, before emptying the scratch directory (#342)"`
+
+**Proof of done:** `bash tests/run.sh agy-boundary system-path` prints `all cases passed` for each file and exits 0.
+
+---
+
+### Task 18: The built canary gives each profile its own empty scratch directory
+
+**Files:**
+- Modify: `tests/fixtures/agy/boundary-canary.sh`, `tests/agy-fixtures.test.sh`
+
+**Interfaces:** Consumes Task 11's emptiness rule. Produces no new name; the pinned `probe-*` lines are unchanged.
+
+- [ ] **Step 1: Write the failing guard** in `tests/agy-fixtures.test.sh`: `case_built_empties_scratch_before_each_session` reads `tests/fixtures/agy/boundary-canary.sh` (it runs no agy and no Python; the canary cannot run in the suite, so this is a structural check) and requires that, inside `candidate_built`, a line that makes the scratch directory removable without following links and deletes its contents comes before the `session` call in the profile loop.
+- [ ] **Step 2: Run to verify it fails.** `bash tests/run.sh agy-fixtures` → FAIL: no such line.
+- [ ] **Step 3: Implement** in `candidate_built`: before each `bash "$built_cli" session ...`, `find "$scratch" -mindepth 1 ! -type l -exec chmod u+rwX {} \;` then `find "$scratch" -mindepth 1 -delete`, so profile b starts from the empty directory the library requires; the probes that read the scratch directory after the hand-back (`probe-<p>-scratch-readable`) stay inside each session.
+- [ ] **Step 4: Run to verify it passes.** `bash tests/run.sh agy-fixtures` → `all cases passed`; `bash tools/shellcheck.sh tests/fixtures/agy/boundary-canary.sh tests/agy-fixtures.test.sh` → no output. No canary run here (Task 20).
+- [ ] **Step 5: Commit.** `git add tests/fixtures/agy/boundary-canary.sh tests/agy-fixtures.test.sh && git commit -m "test(agy): the built canary gives each profile its own empty scratch directory (#342)"`
+
+**Proof of done:** `bash tests/run.sh agy-fixtures` prints `all cases passed` and exits 0.
+
+---
+
+### Task 19: Documentation
+
+**Files:**
+- Modify: `docs/review-engine.md`, `tests/review-docs.test.sh`
+
+**Interfaces:** Consumes Tasks 16-18. Pages describe what the system does; no issue numbers, no "now", "no longer", no history; a pin the rewording breaks is updated, never deleted; pins are written first.
+
+- [ ] **Step 1: Write the pins first** in the `boundary` check of `tests/review-docs.test.sh`: the Limits sentence on profile `b` (only the checkout's top directory is closed; sibling checkouts, world-readable files in the home and process command lines stay readable), the Limits sentence that agy under `--boundary` runs with an empty environment, so proxy variables (`HTTPS_PROXY`, `NO_PROXY`) are not passed and a host that needs a proxy runs copy-only in effect (agy fails as an agy error), the cleanup sentence (the invoking user's cleanup removes the directories through a step that follows no link), the reworded set-up and teardown sentences below. → `bash tests/run.sh review-docs` FAIL.
+- [ ] **Step 2: Write the pages.** `docs/review-engine.md`: Set-up says `chmod a+rX` over the copies, links skipped (replacing "`chmod -R a+rX`, on the copies only"); the Teardown sentence on a renamed scratch directory reads once ("…is owned by the uid, so the sweep deletes it"); one sentence that a failed set-up makes the copies removable without following a link and leaves the scratch directory empty; one sentence on `review.sh`'s cleanup (the child's group is ended first, then the user's processes, and a directory the second user swapped for a link is removed as a link); the two Limits sentences above. The "What was recorded" text names the agy version and the commit of the final recording (Task 20 writes them after the run; this task leaves the sentence worded so that Task 20 only fills in the two values and `tests/review-docs.test.sh` pins the sentence, not the values).
+- [ ] **Step 3: Run to verify it passes.** `bash tests/run.sh review-docs links changelog docs env-docs skills agy-fixtures` → no FAIL line.
+- [ ] **Step 4: Commit.** `git add docs/review-engine.md tests/review-docs.test.sh && git commit -m "docs(agy): cleanup, the empty environment and profile b's exposure (#342)"`
+
+**Proof of done:** `bash tests/run.sh review-docs links changelog docs env-docs skills agy-fixtures` prints `all cases passed` for every matched file and exits 0.
+
+---
+
+### Task 20: The built canary, recorded once more
+
+**Files:**
+- Modify: `tests/fixtures/agy/boundary-built-result.txt` (re-recorded), `tests/fixtures/agy/README.md`, `docs/review-engine.md` (the two values Task 19 left)
+
+**Interfaces:** Consumes Tasks 16-19, reviewed. Produces the result file with every `probe-*` line `allowed | allowed` or `denied | denied` as before, `write-{tmp,vartmp,shm,runlock,mqueue}` allowed, `sweep` `gone | gone`, `probe-{a,b}-scratch-readable` allowed, and no `not-runnable`.
+
+- [ ] **Step 1: Run the guard.** `bash tests/run.sh agy-fixtures` → `all cases passed` (the guard of Task 18 holds).
+- [ ] **Step 2: Record the result, once.** The engineer approved exactly this run in Q7 of `.codeo/342/plan.md` (2026-12-20), after Tasks 16-19 are reviewed: `bash tests/fixtures/agy/boundary-canary.sh built`. It sends the canary's short prompts per profile (no repository content) to Google through the signed-in agy. Never run it a second time, never hand-edit the result. When the run ends `not-runnable`, or a `probe-*` line differs from its expected value, or `getent passwd | grep -c codeo-agy` is not `0`, stop and report to the engineer: the result file is left as the run wrote it, and a second run needs a new yes.
+- [ ] **Step 3: Fill in the two values** (the agy version the run printed and the commit it ran at) in the "What was recorded" sentence of `docs/review-engine.md` and the README row.
+- [ ] **Step 4: Run to verify.** `bash tests/run.sh agy-fixtures review-docs` → `all cases passed`; `getent passwd | grep -c codeo-agy` → `0`.
+- [ ] **Step 5: Commit.** `git add tests/fixtures/agy/boundary-built-result.txt tests/fixtures/agy/README.md docs/review-engine.md && git commit -m "test(agy): record the built boundary once more against the reviewed code (#342)"`
+
+**Proof of done:** `bash tests/run.sh agy-fixtures` prints `all cases passed`; `awk -F': ' '/^probe-/{split($2,a," \\| "); if (a[1]!=a[2]) bad++} END{print bad+0}' tests/fixtures/agy/boundary-built-result.txt` prints `0`; `grep -c not-runnable tests/fixtures/agy/boundary-built-result.txt` prints `0`.
+
+---
+
+### Task 21: The whole suite
+
+- [ ] `bash tests/run.sh` → no failure except `review.test.sh`'s `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed` (exit 127; also at the merge base, `qc.md` F5); shellcheck on every shell file the round touched → no output; `getent passwd | grep -c codeo-agy` → `0`; `git status --short` shows only intended files. This task is `/codeo:qc`'s.
+
+**Proof of done:** the command's output above.
 
 ---
 
@@ -431,3 +540,5 @@ Tasks 1-10 stay as built. `qc.md` round 5 (F1) found that the set-up opens and g
 - **Round 2 coverage:** criterion 3 → Task 7 (`case_everything_the_uid_owns_is_gone`, `case_ipc_removed`, `case_fail_uid_owns_nothing`); criterion 1's world-writable probes → Task 8; the wording of Limits, Teardown and the checks table → Task 9; `qc.md` round 3 F2 (the system-`PATH` literal in a test) → Task 7. Not planned: round 3's minors F3(2)-(6) and the agy command line in `sudo`'s log, recorded in `qc.md`.
 - **Round 3 coverage:** `qc.md` round 5 F1 (a) the scratch directory that holds the state directory → Task 11 (`case_scratch_holding_the_state_dir_refused`, emptiness) and Task 12 (`case_teardown_ignores_a_rewritten_state_file`); F1 (b) a directory with data → Task 11 (`case_scratch_must_be_empty`, `case_stage_copied_without_following_links`); minor 1 (a renamed scratch directory) → Task 11 (`case_scratch_renamed_by_the_user_is_swept`); F3 (a) the profile `b` mode on early returns → Task 12; the docs → Task 14. Not planned, recorded: F3 (b) the proof's reach over processes and IPC objects, (c) the group after a failed set-up, (d) the world-writable scan's exit 1, (e) round 4's F3 (b)-(f).
 - **Cost, stated:** a boundary run copies the staged input once more, the exported tree included under `repoContext`.
+- **Round 4 coverage:** `qc.md` round 6 F1 → Tasks 18 and 20 (`case_built_empties_scratch_before_each_session`; the recording); F2 → Task 16 (`case_cleanup_does_not_follow_a_replaced_directory`, `case_fallback_cleanup_does_not_follow_a_replaced_directory`); F4(c) → Task 16 (`case_group_is_ended_before_boundary_down`); F4(e), (d) and the docs wording slips → Task 19; F4(f) → Task 17. Not planned, recorded for `/codeo:triage`: F4(a) the private group and a gid proof, F4(b) the process-reuse race (Q8). F3 (criteria 1 and 4 on the issue) is the engineer's.
+- **Footprint:** every file is already named; `sequenced:` gains `beside #362 — tests/fixtures/agy/spike-* (qc Q4)`.
