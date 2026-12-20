@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Plan round 3 is written and approved: `docs/plans/2026-12-19-agy-throwaway-second-user-342.md`, Tasks 11-15 (modified, unstaged). Nothing is open. Next: `/codeo:implement`.
+Plan round 4 has started (send-back from `qc.md` round 6: F1, the `built` canary cannot run at HEAD and its recording predates the final mechanism; F2, `review.sh`'s cleanup `chmod -R` follows a symlink the second user can plant). Q7 and Q8 are open; nothing is drafted past them. Rounds 1 to 3 of the plan stand as built.
 
 ## Questions
 
@@ -88,6 +88,27 @@ A — require an empty, invoking-user-owned scratch directory (real directory, n
 **Answer:**
 
 No new canary recording — real-user tests cover the updated setup cleanly under A. (The engineer's answer, 2026-12-19.)
+
+
+### Q7 — The canary must be fixed to run again. Should it also be recorded once more against the final code?
+
+**Why it matters:** `qc.md` round 6 F1. `candidate_built` runs profile a and then profile b on one scratch directory; profile a leaves `probe-readable.txt` and agy's `agy-probe.txt` there, and an empty scratch directory is now required, so profile b is refused and the canary writes `not-runnable`. The fix to the script is not in question: each profile gets its own fresh, empty scratch directory. What is yours to decide is the recording. `tests/fixtures/agy/boundary-built-result.txt` was recorded at `d723aa4`, before the C-locale walk, the scratch refusals, the empty scratch directory and the stage, teardown from memory and `review.sh`'s second directory; the docs present it as the record of the boundary as built, and criterion 1 rests on it. A run sends the canary's short prompts (no repository content) to Google through the signed-in agy, so it happens only on your yes.
+**Options:**
+- *Fix the canary and record once more, after the code changes of this round are reviewed* (recommended): one run of `bash tests/fixtures/agy/boundary-canary.sh built`, as in Q4. The recording then matches the code that merges, and criterion 1 is evidenced by a run of the mechanism as built.
+- *Fix the canary, do not record*: the result file stays as recorded, and `docs/review-engine.md` and the fixtures README say which build it records (commit `d723aa4`) and what changed since. Criterion 1 then rests on a recording of an earlier build plus the real-user tests; `/codeo:qc` would have to accept that reading.
+
+**Answer:**
+
+
+### Q8 — Which of round 6's non-blocking findings ride along in this round?
+
+**Why it matters:** F2's fix (no step on the second directory may follow a link at its own path) is planned whatever you answer. `qc.md` round 6 F4 lists smaller items in the same files; each one taken adds a test and a little risk, each one left stays recorded for `/codeo:triage`.
+**Options:**
+- *The three small ones in files this round already touches, and one docs line* (recommended): (c) `review.sh` cleanup kills the child process group before `boundary_down`; (e) Limits says what profile `b` still leaves readable (sibling checkouts, world-readable files in the home); (f) a failed set-up makes the copies removable (`u+rwX`, no link followed) before emptying the scratch directory; (d) one sentence in Limits that the boundary runs agy with an empty environment, so proxy variables are not passed. Left recorded: (a) the private group and a gid ownership proof, (b) the process-reuse race.
+- *All of F4*: the above, plus (a) `groupdel` in teardown and a `-group` walk beside the uid proof (a second whole-filesystem walk at set-up, up to 120 s more on a slow filesystem), and (b) a second survivor check just before `userdel`.
+- *Only the blocking findings*: F1 and F2 alone; all of F4 stays recorded.
+
+**Answer:**
 
 
 ## Notes
@@ -177,3 +198,4 @@ sequenced:  beside #362 — docs/review-engine.md, tests/fixtures/agy/README.md 
 - 2026-12-19 — planned round 2: docs/plans/2026-12-19-agy-throwaway-second-user-342.md (Tasks 7-10, send-back from qc.md round 3) · cost: codeo 1.4.0 · 9m · fable-5-2 225k in + 983k cached / 5k out · sonnet-5-5 261k in + 2.4M cached / 27k out · time: model 4m09s · tools 0m10s · network 0m14s · engineer 4m12s · idle 0m00s · wall 8m45s · on linux-x86_64
 - 2026-12-19 — Q5-Q6 raised (send-back from qc.md round 5) · cost: codeo 1.4.0 · 2m · fable-5-2 333k in + 1.1M cached / 11k out · time: model 2m14s · tools 0m05s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m19s · on linux-x86_64
 - 2026-12-19 — planned: docs/plans/2026-12-19-agy-throwaway-second-user-342.md (round 3, Tasks 11-15) · cost: codeo 1.4.0 · 18m · fable-5-2 336k in + 1.4M cached / 12k out · sonnet-5-5 202k in + 2.2M cached / 25k out · time: model 5m18s · tools 0m08s · network 0m19s · engineer 12m09s · idle 0m00s · wall 17m54s · on linux-x86_64
+- 2026-12-20 — Q7-Q8 raised (send-back from qc.md round 6) · cost: codeo 1.4.0 · 1m · fable-5-2 309k in + 675k cached / 3k out · time: model 0m27s · tools 0m04s · network 0m01s · engineer 0m00s · idle 0m00s · wall 0m32s · on linux-x86_64
