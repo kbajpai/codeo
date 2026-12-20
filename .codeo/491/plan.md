@@ -63,6 +63,17 @@ Advisory. Summary: the draft covers all six criteria and keeps scope tight, with
 - **non-blocking — `rl` unset when `judge_claims` runs from the `local` branch** (Task 1 Step 2). Confirmed: `rl` is assigned at `scripts/doctor.sh:816`, inside the `github` branch. Applied: `judge_claims` assigns it itself.
 - **non-blocking — the `pull_request` sub-case had no covering prefix** (Task 2 Step 3). Confirmed: the fixture's default prefixes do not cover `codeo-claim/**`, so the case would pass without testing anything. Applied: it sets `GH_PREFIXES="~ALL"`.
 
+- 2026-12-20 — Footprint, from the approved plan's File Structure:
+
+### Footprint
+
+```
+files:      scripts/doctor.sh, lib/version.sh, tests/doctor-3.test.sh, tests/doctor-2.test.sh, tests/version.test.sh, tests/fixtures/doctor-lib.sh, docs/gate.md, docs/configuration.md, docs/troubleshooting.md, docs/skills.md, docs/setting-up.md, docs/release-checklist.md, CONTRIBUTING.md, changelog.d/491.md, docs/plans/2026-12-20-doctor-claims-under-local-installed-plugin-pin-491.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
