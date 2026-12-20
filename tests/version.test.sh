@@ -123,7 +123,9 @@ check "installed only other root prints nothing" "" "$iv_out"; check "installed 
 iv '{"plugins":{"codeo-extra@x":[{"scope":"user","version":"9.9.9"}],"superpowers@x":[{"scope":"user","version":"8.8.8"}]}}'
 check "installed other keys ignored" "" "$iv_out"; check "installed other keys rc" "1" "$iv_rc"
 iv '{"plugins":{"codeo-extra@x":[{"scope":"user","version":"9.9.9"}],"codeo@codeo":[{"scope":"user","version":"1.3.0"}]}}'
-check "installed other keys beside codeo" "1.3.0" "$iv_out"
+check "installed other keys beside codeo" "1.3.0" "$iv_out"; check "installed other keys beside codeo rc" "0" "$iv_rc"
+iv '{"plugins":{"codeo@codeo":["str",{"scope":"user","version":"1.3.0"}]}}'
+check "installed non-object element beside a valid entry" "1.3.0" "$iv_out"; check "installed non-object element rc" "0" "$iv_rc"
 rm -f "$pf"
 iv_out=$(codeo_installed_version "$pf" /proj) && iv_rc=0 || iv_rc=$?
 check "installed absent file prints nothing" "" "$iv_out"; check "installed absent file rc" "1" "$iv_rc"

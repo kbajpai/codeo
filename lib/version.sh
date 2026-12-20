@@ -47,7 +47,7 @@ codeo_version() {
 codeo_installed_version() {
     local f=${1:-${CODEO_PLUGINS_FILE:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json}} root=${2:-${CODEO_PROJECT_ROOT:-}}
     jq -er --arg root "$root" '
-        [.plugins | to_entries[] | select(.key | startswith("codeo@")) | .value[]?
+        [.plugins | to_entries[] | select(.key | startswith("codeo@")) | .value[]? | select(type == "object")
          | select((.version | type) == "string" and (.version | length) > 0)] as $e
         | ([$e[] | select(.projectPath == $root)] + [$e[] | select(has("projectPath") | not)]) | first | .version // empty' "$f" 2>/dev/null || return 1
 }

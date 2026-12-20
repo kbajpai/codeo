@@ -13,13 +13,15 @@
 # Each row is ok, unverified (the check could not prove anything; printed as `ok` in plain text, so the exit status is
 # untouched, and marked ⚠️ in the --markdown table, where ok is ✅ and fail is ❌) or fail.
 #
-# Checks, in the order they run. Always printed: config, schema, plugin-pin (the installed codeo plugin against plugin.ref: read from
-# the installed-plugins file, CODEO_PLUGINS_FILE, else $CLAUDE_CONFIG_DIR/plugins/installed_plugins.json, else
-# ~/.claude/plugins/installed_plugins.json, the project's own entry before the user's; the running tree's version when
-# that file has no codeo entry), plugin-allow (the pin against the default branch's allow-list), codename, config-keys (every key in the config
-# against lib/config-keys.tsv), gh-auth, gh-scopes, board, ruleset, ruleset-base, ruleset-review, ruleset-bypass,
-# ruleset-branches, ruleset-tags (judged only when plugin.repo names this repository), ruleset-claims (no active
-# branch ruleset blocks codeo-claim/** or codeo-live/**; judged under gate.mode local too), suites, deps, git-identity (user.name and user.email, as git
+# Checks, in the order they run. Always printed: config, schema, plugin-pin (the installed codeo plugin against
+# plugin.ref: read from the installed-plugins file, CODEO_PLUGINS_FILE, else
+# $CLAUDE_CONFIG_DIR/plugins/installed_plugins.json, else ~/.claude/plugins/installed_plugins.json, the project's own
+# entry before the user's; the running tree's version when that file has no usable codeo entry: absent, unreadable,
+# no codeo@... key, or no version), plugin-allow (the pin against the default branch's allow-list), codename,
+# config-keys (every key in the config against lib/config-keys.tsv), gh-auth, gh-scopes, board, ruleset,
+# ruleset-base, ruleset-review, ruleset-bypass, ruleset-branches, ruleset-tags (judged only when plugin.repo names
+# this repository), ruleset-claims (no active branch ruleset blocks codeo-claim/** or codeo-live/**; judged under
+# gate.mode local too), suites, deps, git-identity (user.name and user.email, as git
 # sees them in the project), overlays and superpowers (found under CLAUDE_CONFIG_DIR).
 # Printed only when they apply:
 #   priority-labels  only when issue.priority is true.
@@ -304,8 +306,8 @@ exec_word() {
     done
 }
 
-# plugin-pin: the running plugin must be the release plugin.ref pins, else the project's teammates and
-# container run another codeo than the one it names. Only a ref of exactly vX.Y.Z can be compared; a branch
+# plugin-pin: the installed codeo plugin (else the running tree) must be the release plugin.ref pins, else the
+# project's teammates and container run another codeo than the one it names. Only a ref of exactly vX.Y.Z can be compared; a branch
 # or SHA is "cannot verify", and no plugin.ref is "not pinned". The version judged is the installed codeo
 # plugin's when the installed-plugins file (the one the superpowers row reads) has one for this project or the
 # user, else the running tree's.

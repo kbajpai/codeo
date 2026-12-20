@@ -704,6 +704,7 @@ doctor_gate_local_user_github_still_judges_claims() {
     gate_user '{"mode":"github"}'
     GH_PREFIXES="refs/heads/**" run
     grep -q '^fail ruleset-claims: issue branches blocks' <<<"$out" || fail "claims not judged: $out"
+    [[ $rc -eq 1 ]] || fail "expected exit 1, got $rc: $out"
     local_rows_unchanged "user github"
 }
 
