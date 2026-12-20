@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Pull request #505 failed CI on shard 6/6 (`tests/agy-boundary-real.test.sh`, `cannot_write`); sent back to `/codeo:implement`, then `/codeo:qc`, then `/codeo:close` again. The pull request stays open.
+Pull request #505 is updated with the fix for the CI failure on shard 6/6 (`qc.md` round 8, clear) and waits for CI and review. The workflow stays open until it merges; run `/codeo:close` again afterwards.
 
 ## Questions
 
@@ -49,6 +49,17 @@ Only the first real-user case failed; the other cases of the file did not, on th
 
 qc round at review: 7
 
+### Round 3 — pull request updated
+
+2026-12-20
+
+(send-back from close.md round 2)
+
+#505 https://github.com/kbajpai/codeo/pull/505
+
+Answers round 2 (CI run 50563688158, shard 6/6, the `uid owns nothing` walk over its 120 s bound). `implement.md` round 8 raised the bound to 300 s with the elapsed seconds in the failure line (`efc57ec`, the engineer's answer to implement Q1), and `qc.md` round 8 cleared it: **Verdict: clear — forward to `/codeo:close`.** (round 8 is newer than the `qc round at review: 7` recorded in round 2). No override. Card moved back to In review (`board: In review on #342`).
+
 ## Log
 - 2026-12-20 — opened pull request #505 (archived the dossier; first open) · board: In review on #342 · cost: codeo 1.4.0 · 1m · sonnet-5-5 39k in + 2.1M cached / 5k out · time: model 0m34s · tools 0m05s · network 0m17s · engineer 0m00s · idle 0m00s · wall 0m56s · on linux-x86_64
 - 2026-12-20 — CI failed on #505 (shard 6/6): back to /codeo:implement · board: In progress on #342 · cost: codeo 1.4.0 · 14m · sonnet-5-5 46k in + 5.6M cached / 10k out · time: model 1m14s · tools 0m10s · network 3m01s · engineer 9m49s · idle 0m00s · wall 14m14s · on linux-x86_64
+- 2026-12-20 — pull request #505 updated after the CI send-back (qc round 8 clear) · board: In review on #342 · cost: codeo 1.4.0 · 0m · sonnet-5-5 33k in + 637k cached / 1k out · time: model 0m12s · tools 0m04s · network 0m05s · engineer 0m00s · idle 0m00s · wall 0m21s · on linux-x86_64
