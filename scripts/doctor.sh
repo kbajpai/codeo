@@ -220,11 +220,10 @@ if [[ $config_ok -eq 1 ]]; then
             done <<<"$projects"
         fi
         [[ $(cfg '.issue.priority == true') != true ]] || fetch_start -q labels gh api --paginate "repos/$repo/labels" -q '.[].name'
-        # The committed gate.mode local keeps no ruleset on the base branch, so the rulesets are not read.
-        if [[ $gate_repo_mode != local ]]; then
-            fetch_start rules gh api "repos/$repo/rules/branches/$base_enc"
-            fetch_start rulesets gh api --paginate "repos/$repo/rulesets"
-        fi
+        # The rulesets list is always read (ruleset-claims is judged under every mode); the committed gate.mode
+        # local keeps no ruleset on the base branch, so the base branch's effective rules are not read there.
+        [[ $gate_repo_mode == local ]] || fetch_start rules gh api "repos/$repo/rules/branches/$base_enc"
+        fetch_start rulesets gh api --paginate "repos/$repo/rulesets"
     fi
 
     # plugin-allow: the default branch (origin/HEAD, else asked of origin) and the commit the tag resolves to.
@@ -664,7 +663,6 @@ ruleset_skip() { # reason [repo]: every ruleset row fails with it, keeping one l
     done
 }
 read_rulesets() { # sets rs_err, rs_all and rs_unavail from the rulesets list and each ruleset
-    # shellcheck disable=SC2034 # nothing reads it until the local branch sets it (a later task)
     rs_unavail=""
     rs_err=""
     rs_all='[]'
@@ -689,6 +687,10 @@ read_rulesets() { # sets rs_err, rs_all and rs_unavail from the rulesets list an
         done <<<"$ids"
     else
         rs_err="could not read rulesets of $repo: $(printf '%s' "$rs_list" | head -n 1)"
+        # GitHub's answer for a repository whose plan has no rulesets; only the local branch treats it as ok.
+        if [[ $fetch_rc -ne 0 && $rs_list == *"HTTP 403"* && $rs_list == *"Upgrade to GitHub Pro or make this repository public to enable this feature"* ]]; then
+            rs_unavail=1
+        fi
     fi
 }
 judge_claims() { # judges rs_all against base: one ruleset-claims row
@@ -720,7 +722,17 @@ elif [[ $config_ok -eq 0 ]]; then
 elif [[ $gate_repo_mode == local ]]; then
     gate_skip="not checked, gate.mode is local"
     report ok ruleset "$gate_skip"
-    for r in "${ruleset_rows[@]}"; do report ok "$r" "$gate_skip"; done
+    for r in "${ruleset_rows[@]}"; do
+        [[ $r == ruleset-claims ]] || report ok "$r" "$gate_skip"
+    done
+    if ! command -v gh >/dev/null 2>&1; then report fail ruleset-claims "gh is not installed"
+    else
+        read_rulesets
+        if [[ -n $rs_err && -n $rs_unavail ]]; then
+            report ok ruleset-claims "rulesets are not available for $repo, so none blocks codeo-claim/** or codeo-live/**"
+        elif [[ -n $rs_err ]]; then report fail ruleset-claims "$rs_err"
+        else judge_claims; fi
+    fi
 elif ! command -v gh >/dev/null 2>&1; then
     report fail ruleset "gh is not installed"
     ruleset_skip "gh is not installed" "$(cfg .repo.owner)/$(cfg .repo.name)"
