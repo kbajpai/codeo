@@ -109,9 +109,31 @@ None.
 
 **Known remaining gaps, all named in the header and all present before this round:** a literal `$(` in single quotes, `$'…'` or after a backslash, and an opener after a quoted `&&`, `||` or `|`, hide a later `||`, `&` or `;`. Not fixed: a text lint cannot see quoting, and the plan rules out a shell parser.
 
+### Round 5
+2026-12-20
+(send-back from qc.md round 4)
+
+**Base sync:** `sync-main.sh`: the branch already contains `origin/main`; nothing to re-check. `overlap.sh 441`: nothing printed.
+
+**Findings checked against the code before any change** (`superpowers:receiving-code-review`): F1 reproduced: with the prefix `curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && `, `echo "ok; else fail" || true`, `echo "ok; elif fail" && x || true && y`, `echo "ok; else fail"; sh /a` and `echo "x;  else y" || true` each exit 1 on the base commit `a963478` and 0 on the graded head; the same lines with `; fi`, `; }` or `; )` stay refused. F2 reproduced: `if [ -f /k ]; then curl -o /a https://e.test/1 && sha256sum -c /a.sha; fi>/dev/null && tar -xzf /a` was refused on both. F3 holds: the sentence on a check in an if, while or until condition described a refusal under "What it cannot see".
+
+**Built** (commit `a551614`, in `tools/pins.sh` and `tests/pins.test.sh`):
+1. F1: both `else`/`elif` sibling rules (the hand-over after the check's own `;`, and the sibling skip in the separator loop) now need group depth above 0, since an `else` or `elif` branch exists only inside an open `if`. Four refused fixtures (`check_refuses_a_quoted_else_or_elif_outside_any_if`), each failing before the change; the real `if …; then check; else …; fi` fixtures still pass.
+2. F2: `hand_re` takes `<` and `>` after `fi`, as it does after `}` and `)`; fixture `check_accepts_a_redirection_glued_after_the_fi_that_ends_a_check` (`fi>/dev/null` and `fi</dev/null`).
+3. F3: the sentence moved from "What it cannot see" into the rules paragraph, after the redirection sentence; the test's `condition of an if` word is still in the header.
+
+**Documentation pages changed:** none under `docs/`; the header of `tools/pins.sh` is the documentation. `changelog.d/441.md` is unchanged.
+
+**Build result:** the `shell` suite's `build` is `true`: exit 0. Not graded here. For QC's information: `bash tests/run.sh pins image-verify` printed "all cases passed", `shellcheck` on both files is silent, and the four lines of F1 and the `fi>` line of F2 probe as base 1 / head 1 and base 1 / head 0 respectively.
+
+**Deviations from the plan, and why:** none. The fix was small and was made directly rather than through a dispatched subagent.
+
+**Known remaining gaps:** unchanged from round 4 (the quoted-opener and escaped-`$(` cases in the header).
+
 ## Log
 
 - 2026-12-20 — implemented: 6 plan tasks, build passes · cost: codeo 1.4.0 · 72m · sonnet-5-5 693k in + 18.2M cached / 106k out · time: model 72m11s · tools 0m13s · network 0m01s · engineer 0m00s · idle 0m00s · wall 72m25s · on linux-x86_64
 - 2026-12-20 — implemented round 2 (qc round 1: F1-F4), build passes · cost: codeo 1.4.0 · 32m · sonnet-5-5 386k in + 7M cached / 42k out · time: model 12m58s · tools 3m49s · network 0m02s · engineer 14m46s · idle 0m00s · wall 31m35s · on linux-x86_64
 - 2026-12-20 — implemented round 3 (qc round 2: F1-F3), build passes · cost: codeo 1.4.0 · 13m · sonnet-5-5 97k in + 2.4M cached / 14k out · time: model 11m07s · tools 2m20s · network 0m02s · engineer 0m00s · idle 0m00s · wall 13m29s · on linux-x86_64
 - 2026-12-20 — implemented round 4 (qc round 3: F1-F3), build passes · cost: codeo 1.4.0 · 8m · sonnet-5-5 94k in + 2.3M cached / 15k out · time: model 6m28s · tools 1m21s · network 0m01s · engineer 0m00s · idle 0m00s · wall 7m50s · on linux-x86_64
+- 2026-12-20 — implemented round 5 (qc round 4: F1-F3), build passes · cost: codeo 1.4.0 · 3m · sonnet-5-5 151k in + 1.7M cached / 6k out · time: model 1m02s · tools 2m19s · network 0m01s · engineer 0m00s · idle 0m00s · wall 3m22s · on linux-x86_64
