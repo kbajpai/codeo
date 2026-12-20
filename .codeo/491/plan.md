@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Explored; no plan drafted yet. Q1-Q3 are open and the draft waits on them. The `plugin-pin` miss is reproduced and its cause is known (see Notes). Re-run `/codeo:plan` once the three are answered.
+Q1-Q3 are answered (taking the recommendation each time) and the two settled calls are confirmed. The plan is drafted as `.codeo/491/plan-draft.md`, reviewed by agy (findings applied, under Notes), and waits for the engineer to approve it. Nothing is open.
 
 ## Questions
 
@@ -21,6 +21,7 @@ Explored; no plan drafted yet. Q1-Q3 are open and the draft waits on them. The `
 - **`unverified` on every unreadable answer.** Printed as `ok` (⚠️ in the table), exit status untouched. Never breaks a local project, but a network error or a missing `gh` then hides a blocking ruleset behind a quiet `ok`, which is the gap this issue closes.
 
 **Answer:**
+Fail on any unreadable `rulesets` answer under `local`, except GitHub's plan-unavailable 403 (`Upgrade to GitHub Pro or make this repository public to enable this feature`), which reports `ok`. Keep generic 403s (permissions, rate limit) failing closed. _(the engineer's words from the chat reply of 2026-12-20, entered here verbatim)_
 
 ### Q2 — On a direct run, which plugin does `plugin-pin` judge, and in which words?
 
@@ -31,6 +32,7 @@ Explored; no plan drafted yet. Q1-Q3 are open and the draft waits on them. The `
 - **Judge both.** The running tree as today, and the installed plugin as well; the row fails when either differs from the pin and names which. Loses nothing, but a development checkout ahead of the pin (`1.4.1-dev`, or a bumped version before a release) would differ from `/codeo:doctor` on purpose, and the row needs combined wordings.
 
 **Answer:**
+Judge the installed plugin (from the installed-plugins file the `superpowers` row reads) using the exact same wording `/codeo:doctor` prints. Fall back to the running tree's version when no installed `codeo` entry exists (e.g. CI or standalone runs). _(the engineer's words from the chat reply of 2026-12-20, entered here verbatim)_
 
 ### Q3 — One pull request for both gaps, or two?
 
@@ -40,6 +42,7 @@ Explored; no plan drafted yet. Q1-Q3 are open and the draft waits on them. The `
 - **Two.** This plan keeps `ruleset-claims` and the pages the criteria name; I would file the `plugin-pin` half with `/codeo:issue` (which this container's role check may refuse, in which case it becomes a note for `/codeo:triage`).
 
 **Answer:**
+One pull request for both gaps. _(the engineer's words from the chat reply of 2026-12-20, entered here verbatim)_
 
 ## Notes
 
@@ -50,6 +53,16 @@ Explored; no plan drafted yet. Q1-Q3 are open and the draft waits on them. The `
 - 2026-12-20 — **Other workflows in flight:** #412 (`fix/412-close-triage-scan-prune-plansdir`) and #441 (`fix/441-close-tools-pins-sh-check`), both kbajpai, both at `init` with plan questions open, no footprint yet and no changed files, so there is nothing to compare and no overlap question is raised now. The check is repeated against the written footprint.
 - 2026-12-20 — The project sets no overlay for `plan-shape`, `proof-of-done` or `wiki-rules`, no invariants document, no shared environment and no `wiki` module.
 
+- 2026-12-20 — agy ran on the draft (`plan-draft.md`, 28433 bytes, with the issue's acceptance criteria, 831 bytes; `repoContext` false, so nothing else was sent).
+
+### agy review — 2026-12-20
+
+Advisory. Summary: the draft covers all six criteria and keeps scope tight, with one blocking defect and two clarifications; all three were checked and applied to the draft.
+
+- **blocking — `codeo_installed_version` printed `null` on no match** (Task 3 Step 3, Task 4 Step 4). Confirmed with `jq`: `[] | first | .version` gives `null`, which `jq -e` prints before exiting 1, so the `|| codeo_version` fallback would have captured `null` plus the tree's version and `plugin-pin` would say `cannot verify`. Applied: `| first | .version // empty` and an explicit `|| return 1`.
+- **non-blocking — `rl` unset when `judge_claims` runs from the `local` branch** (Task 1 Step 2). Confirmed: `rl` is assigned at `scripts/doctor.sh:816`, inside the `github` branch. Applied: `judge_claims` assigns it itself.
+- **non-blocking — the `pull_request` sub-case had no covering prefix** (Task 2 Step 3). Confirmed: the fixture's default prefixes do not cover `codeo-claim/**`, so the case would pass without testing anything. Applied: it sets `GH_PREFIXES="~ALL"`.
+
 ## Outcome
 
 _Pending — written at the hand-off._
@@ -57,3 +70,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-20 — Q1-Q3 raised · cost: codeo 1.4.0 · 2m · fable-5-2 115k in + 983k cached / 12k out · time: model 1m54s · tools 0m14s · network 0m04s · engineer 0m00s · idle 0m00s · wall 2m12s · on linux-x86_64
+- 2026-12-20 — Q1-Q3 answered; draft written, agy review applied, awaiting approval · cost: codeo 1.4.0 · 26m · fable-5-2 120k in + 1.3M cached / 13k out · sonnet-5-5 170k in + 2.2M cached / 32k out · agy 21k in + 12k cached / 27k out (26k thinking, 3m01s, 1 run) · time: model 8m58s · tools 0m21s · network 2m08s · engineer 14m38s · idle 0m00s · wall 26m05s · on linux-x86_64
