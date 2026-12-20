@@ -1,8 +1,8 @@
-# Issue draft — close the non-blocking leftovers from #412
+# Issue #522 — issue
 
 | | |
 |---|---|
-| Issue | _not filed yet_ |
+| Issue | https://github.com/kbajpai/codeo/issues/522 |
 | Updated | 2026-12-20 |
 
 ## Where this stands
@@ -22,3 +22,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-20 — draft written from triage
+- 2026-12-20 — filed as #522 with enhancement, priority: low; engineer approved the draft
