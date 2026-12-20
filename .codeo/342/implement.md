@@ -12,7 +12,16 @@ Round 7 is done: plan round 4 (Tasks 16-20) is built and reviewed, which answers
 
 ## Questions
 
-None.
+### Q1 — CI failed on the `uid owns nothing` walk's 120 s bound. Raise it, and what else changes with it?
+
+**Why it matters:** `/codeo:close` sent the pull request back because CI shard 6/6 failed (run 50563688158): `agy-boundary-real.test.sh`, first case `cannot_write` profile a, `uid owns nothing — that uid 1002 owns nothing outside its home could not be proved within 120 s`. Checked against the code: the walk is `timeout -k 5 120 … find <every real mount> -xdev -user <uid> -print -quit` (`lib/agy-boundary.sh:550`), and it fails closed on a timeout, which is the design. Evidence: the failure is only the first real-user case; profile b of the same case and every later case passed on the same runner, and each runs the same walk. A walk that is slow once and quick afterwards fits a cold filesystem cache on a hosted runner. It is a reading, not a measurement: the CI log carries no per-case timings, and the same walk takes 1.3 s here (131,202 entries). The 120 s figure is stated in `docs/review-engine.md` (the `uid owns nothing` row), pinned in `tests/agy-boundary.test.sh:335`, and in the plan, so changing it moves the documented design and is not an implementer's call. The teardown's own sweep already allows 300 s.
+**Options:**
+- *Raise the bound to 300 s, the teardown sweep's, and put the elapsed seconds in the failure line* (recommended): one number in `lib/agy-boundary.sh`, the docs row, and the pin in `tests/agy-boundary.test.sh`. If CI still fails, its log then shows the walk's real time, so the next round works from a measurement and not a reading. Cost: a set-up on a very slow disk waits up to 300 s before it falls back to copy-only.
+- *Keep 120 s and make CI's real-user tests tolerant*: the test warms the filesystem cache first. Hides the slow walk from the one place it was seen, and a user's first run on a cold machine still falls back to copy-only.
+- *Narrow the walk*: skip large mounts (for example the runner's tool cache). Weakens the proof the teardown's delete-by-uid rests on; that is a re-plan.
+
+**Answer:**
+
 
 ## Notes
 
@@ -171,3 +180,4 @@ None.
 - 2026-12-19 — implemented round 5: qc round 4 F1, scratch directory validated (send-back from qc.md round 4) · cost: codeo 1.4.0 · 10m · sonnet-5-5 146k in + 5.8M cached / 28k out · time: model 4m11s · tools 3m25s · network 0m14s · engineer 2m09s · idle 0m00s · wall 9m59s · on linux-x86_64
 - 2026-12-19 — implemented round 6: plan round 3 Tasks 11-14, scratch directory emptied and filled from a stage (after plan.md round 3) · cost: codeo 1.4.0 · 42m · sonnet-5-5 629k in + 15.3M cached / 107k out · time: model 39m20s · tools 2m23s · network 0m04s · engineer 0m00s · idle 0m00s · wall 41m47s · on linux-x86_64
 - 2026-12-20 — implemented round 7: plan round 4 Tasks 16-20, cleanup never follows a link, the canary recorded once more (after plan.md round 4) · cost: codeo 1.4.0 · 30m · sonnet-5-5 882k in + 15.9M cached / 95k out · time: model 21m28s · tools 7m24s · network 0m09s · engineer 1m16s · idle 0m00s · wall 30m17s · on linux-x86_64
+- 2026-12-20 — implement round 8 stopped at step 4: send-back from close.md round 2 (CI shard 6/6), Q1 raised · cost: codeo 1.4.0 · 1m · sonnet-5-5 207k in + 1.6M cached / 4k out · time: model 0m36s · tools 0m14s · network 0m10s · engineer 0m00s · idle 0m00s · wall 1m00s · on linux-x86_64
