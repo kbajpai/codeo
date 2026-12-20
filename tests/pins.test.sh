@@ -933,7 +933,7 @@ done
 
 case_desc=pins_sh_header_states_its_floor_and_its_rules
 header=$(awk '/^#/ {print; next} NR > 1 {exit}' "$pins")
-for word in 'bash 4.3' 'ADD' 'FROM' 'second download' 'heredoc' 'cannot fail' 'verifies nothing' 'COPY --from' 'loop body' 'a variable' 'quoted URL' 'condition of an if' 'End project toolchain' 'toolchain'; do assert_contains "header" "$word" "$header"; done
+for word in 'bash 4.3' 'ADD' 'FROM' 'second download' 'heredoc' 'cannot fail' 'verifies nothing' 'COPY --from' 'loop body' 'a variable' 'quoted URL' 'condition of an if' 'End project toolchain' 'toolchain' 'group depth' 'esac' 'a quoted ;' 'ONBUILD'; do assert_contains "header" "$word" "$header"; done
 assert_contains "floor covers check" 'bash 4.3' "${header%%pins.sh check*}"
 
 # refuse_case <mutation function, called with the fixture dir> <text the output must hold>

@@ -13,24 +13,32 @@
 #         - every later FROM, the toolchain section included, names @sha256:<64 hex> or @${NAME}, except FROM scratch and a
 #           FROM of a stage defined earlier with AS (flags such as --platform and a trailing AS name are ignored);
 #       and, in every RUN and ADD of the file, the Project toolchain section included:
-#         - a RUN is judged command by command, cut at &&, ||, ; and |: every download (curl or wget as a command word,
-#           path-qualified or not; a URL is not one) must be followed by its own check (sha256sum -c, sha512sum -c or
-#           gpg --show-keys, as a command, not as text) before the next download and before the RUN ends, so a second
-#           download in a RUN that checks only one is refused; the first command after a download must be its check (or
-#           an echo or printf piped straight into one), so a download that is run or unpacked first is refused; and a
-#           check (sha256sum or sha512sum, also spelled --check) followed by ||, |, & or ;, or negated by ! (on the check,
-#           on the echo or printf piped into it, or on a { ( if or then before them), is refused since it cannot fail the
-#           build (a RUN is sh -c with no -e and no pipefail); a ; that closes a group or an if (; } ; ) ; fi) is allowed
-#           and what follows the group is judged in its place, so { ... ; } || true is refused; a || or a lone & later
-#           in the RUN, after a && chain or a group, is refused when no && follows it (check && x || true, ( ... ) || true,
-#           check && x &; the shipped agy RUN keeps its || true before a final && agy --version, which fails the build), and
-#           so is a ; later in the RUN that closes no group; a check at the end of a loop body (; done) is refused, since a
-#           loop's status is its last pass's; a gpg --show-keys whose output is piped on is allowed, a || directly after it is not;
+#         - a RUN (an ONBUILD RUN and an ONBUILD ADD are read like RUN and ADD) is judged command by command, cut at &&, ||, ;
+#           and |: every download (curl or wget as a command word, path-qualified or not; a URL is not one) must be followed
+#           by its own check (sha256sum -c, sha512sum -c or gpg --show-keys, as a command, not as text) before the next
+#           download and before the RUN ends, so a second download in a RUN that checks only one is refused; a download
+#           inside the check's own command (sha256sum -c <(curl ...)) is refused; the first command after a download must
+#           be its check (or an echo or printf piped straight into one), so a download that is run or unpacked first is
+#           refused; and a check (sha256sum or sha512sum, also spelled --check) followed by ||, |, & or ;, or negated by !
+#           (on the check, on the echo or printf piped into it, or on a { ( if or then before them), is refused since it
+#           cannot fail the build (a RUN is sh -c with no -e and no pipefail); a ; that closes a group or an if (; } ; ) ; fi)
+#           is allowed and what follows the group is judged in its place, so { ... ; } || true is refused; after the check,
+#           the group depth is tracked: it counts the characters ( and ), the standalone words { and }, and if, while, until
+#           and for (up to fi and done) at any word position, never below 0, and a || , a lone & or a ; at the check's group
+#           depth or lower (the lowest depth reached since the check) is refused whatever follows it, && included, while one
+#           inside a group opened after the check is allowed (check && { x ; y ; } is fine; check && x || true && agy
+#           --version is refused, so the agy RUN groups its || true); a redirection (2>&1, &>file) after apt-get install is
+#           skipped, not taken for a lone &; a check at the end of a loop body (; done) is refused, since a loop's status is
+#           its last pass's; a gpg --show-keys whose output is piped on is allowed, a || directly after it is not;
 #         - a download piped on to a shell, through any chain (tee, env, sudo, a path-qualified shell), is refused;
-#         - an ADD of an http://, https://, git://, ssh:// or user@host: source, or of a source that starts with $ (a variable
-#           is not read), is refused unless its flags hold --checksum=sha256:<64 hex>: it is a second download nothing else
-#           checks. ADD of a local file and COPY are never refused.
-#       What it cannot see: an && or | inside quotes is cut like any other; a check behind a case branch label
+#         - an ADD of an http://, https://, git://, ssh:// or user@host: source (also in quotes), or of a source that starts with
+#           $ (a variable is not read), is refused unless its flags hold --checksum=sha256:<64 hex>: it is a second download
+#           nothing else checks. ADD of a local file and COPY are never refused.
+#       What it cannot see: an && or | inside quotes is cut like any other, so a quoted ; after a check (echo "done; ok") is
+#       refused; case ... esac after a check is refused because of its ;; ; a quoted or unbalanced ( or { after a check, and a
+#       bare if, for, while or until used as an argument (echo if), count as a group opener and can hide a later ; or ||;
+#       (npx --yes pkg@x.y.z) is refused because of its trailing ); --checksum="sha256:<hex>" quoted inside the flag is refused;
+#       wget -qO- URL | sha256sum -c - is taken as a check; a check behind a case branch label
 #       (a) sha256sum -c ...) is not a command word and does not count; sudo with options before a shell
 #       (| sudo -u root bash) is not seen as a shell; an indented FROM and the JSON form of ADD are not read; and any
 #       stage that holds curl or wget as a word, such as "which curl" or "ls /usr/bin/curl", is judged a download; a RUN
