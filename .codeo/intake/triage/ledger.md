@@ -1276,3 +1276,6 @@
 | `scan:489` | every item decided | scanned | 2026-12-20 |
 | `scan:493` | every item decided | scanned | 2026-12-20 |
 | `scan:499` | every item decided | scanned | 2026-12-20 |
+| `issue:516` | Release v1.5.0 from main, board Backlog | ready | 2026-12-20 |
+| `unclosed:412` | #412 merged (PR #517), `fix/412-close-triage-scan-prune-plansdir` still on origin | fix named — `/codeo:close` in #412's checkout (`codeo-kbajpai-412`); the branch delete is by hand | 2026-12-20 |
+| `lease:skill:triage:412` | `skill:triage` lease still held by merged #412 | fix named — `/codeo:close` in #412's checkout releases it | 2026-12-20 |
