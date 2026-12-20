@@ -1,0 +1,24 @@
+# Reduced shape of one print-mode transcript (names and types only; no conversation text)
+transcript-file: transcript_full.jsonl, 4 lines, one JSON object per line
+line-key: cache_read_tokens number on 2 of 4 lines
+line-key: content string on 3 of 4 lines
+line-key: created_at string on 4 of 4 lines
+line-key: input_tokens number on 2 of 4 lines
+line-key: model string on 2 of 4 lines
+line-key: output_tokens number on 2 of 4 lines
+line-key: source string on 4 of 4 lines
+line-key: status string on 4 of 4 lines
+line-key: step_index number on 4 of 4 lines
+line-key: tool_calls array on 1 of 4 lines
+line-key: type string on 4 of 4 lines
+line-type-values: GENERIC,PLANNER_RESPONSE,USER_INPUT
+line-status-values: DONE
+line-source-values: MODEL,USER_EXPLICIT
+db-file: conversations/<id>.db, SQLite format 3
+db-table: battle_mode_infos columns: idx,data
+db-table: executor_metadata columns: idx,data
+db-table: gen_metadata columns: idx,data,size
+db-table: parent_references columns: idx,data
+db-table: steps columns: idx,step_type,status,has_subtrajectory,metadata,error_details,permissions,task_details,render_info,step_payload,step_format
+db-table: trajectory_meta columns: trajectory_id,cascade_id,trajectory_type,source
+db-table: trajectory_metadata_blob columns: id,data

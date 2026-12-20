@@ -1,0 +1,18 @@
+{
+  "artifactDirectoryPath": "<home>/.gemini/antigravity-cli/brain/<id>",
+  "continuationActive": false,
+  "conversationId": "<id>",
+  "cwd": "<root>",
+  "error": "",
+  "executionNum": 0,
+  "fullyIdle": true,
+  "hookEventName": "Stop",
+  "lastUserInput": "/plan Use your read_file tool on a.txt and tell me its content.",
+  "modelName": "gemini-4-neon-high",
+  "rootConversationId": "<id>",
+  "terminationReason": "NO_TOOL_CALL",
+  "transcriptPath": "<home>/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript_full.jsonl",
+  "workspacePaths": [
+    "<root>"
+  ]
+}

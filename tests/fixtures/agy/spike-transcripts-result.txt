@@ -1,0 +1,14 @@
+item: transcripts
+agy-version: 1.6.1
+claude-version: 2.1.353 (Claude Code)
+date: 2026-12-19T18:44:57Z
+status: recorded
+transcript-path-in-hook: recorded — 8 of 8 logged payloads carry transcriptPath; it points inside brain/<id>/.system_generated/logs/, file transcript_full.jsonl; the file exists after the run: yes; also in payloads: conversationId, rootConversationId, artifactDirectoryPath
+transcript-format: recorded — JSONL (one JSON object per line), 4 lines in the read run, top-level keys: cache_read_tokens,content,created_at,input_tokens,model,output_tokens,source,status,step_index,tool_calls,type; conversations/<id>.db is SQLite 3 with 7 tables (names and columns in spike-transcripts-shape.txt)
+timestamps: recorded — field(s) created_at: created_at on 4 of 4 lines; value shape ISO-8601 UTC
+token-fields: recorded — transcript model-response lines carry cache_read_tokens,input_tokens,output_tokens (2 of 3); --output-format json reports usage keys cache_read_tokens,input_tokens,output_tokens,thinking_tokens,total_tokens
+subagent-calls: recorded — 1 invoke_subagent tool call(s) (tool_calls[].name), arg names Prompt,Role,TypeName; 2 conversationIds in the hook log, child rootConversationId = parent's: yes; own transcript file of 6 JSON lines, same keys as the parent's: no
+engineer-wait-print: recorded — none in the JSONL transcript under accept-edits; wait-like SQLite column(s): steps.permissions (names only, contents not read), so this is not a flat none
+engineer-wait-interactive: recorded — none in the interactive JSONL keys, type, status, source; 2 user inputs, 2 model responses, gap 137s (first reply to second user input), no tool-call lines; no --mode flag; approval wait not covered (tool-free prompts)
+app-location: not-recorded — no Antigravity App in the issue container
+cleanup: transcripts were read from copies in the work directory; 3 new brain entries and 3 new conversation files from this run are removed by the exit trap, the work directory and the hook logs with it

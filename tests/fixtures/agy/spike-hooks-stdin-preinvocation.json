@@ -1,0 +1,15 @@
+{
+  "artifactDirectoryPath": "<home>/.gemini/antigravity-cli/brain/<id>",
+  "conversationId": "<id>",
+  "cwd": "<root>",
+  "hookEventName": "PreInvocation",
+  "initialNumSteps": 1,
+  "invocationNum": 0,
+  "lastUserInput": "/plan Use your read_file tool on a.txt and tell me its content.",
+  "modelName": "gemini-4-neon-high",
+  "rootConversationId": "<id>",
+  "transcriptPath": "<home>/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript_full.jsonl",
+  "workspacePaths": [
+    "<root>"
+  ]
+}

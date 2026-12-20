@@ -1,0 +1,15 @@
+item: plugins
+agy-version: 1.6.1
+claude-version: 2.1.353 (Claude Code)
+date: 2026-12-19T16:13:25Z
+status: recorded
+home-isolation: yes
+validate-dual: recorded — agy exit 0, manifest plugin.json, components hooks=1,skills=1, findings note plugin.json; strict exit 0; claude plugin validate exit 0
+validate-root-only: recorded — agy exit 0, manifest plugin.json, components hooks=1,skills=1, findings note plugin.json; strict exit 0; claude plugin validate exit 0
+validate-claude-only: recorded — agy exit 1, manifest none, components , findings error plugin.json: no plugin.json found at the plugin root or in .antigravity-plugin or .gemini-plugin. This looks like a Claude Code plugin: `plugin install` converts it, but it doesn't load as is; strict exit 1; claude plugin validate exit 0
+install-dir: recorded — exit 0; list before: 0, after: spike-probe enabled=true source=antigravity skills=1 hooks=1; hook fired in a --print call: yes, the PreInvocation hook wrote its stdin
+install-pin-ref: recorded — dir@ref: exit 1 not a directory; repo@tag, no scheme: exit 1 not a directory; https URL@tag: exit 1 clone failed, repo not found: yes; same URL unpinned: exit 0, repo not found: no; plugin help install: exit 0, general usage only: yes; install --help: not a directory
+install-noninteractive: recorded — exit 0 with stdin from /dev/null and no prompt; output: [ok] spike-probe Installed to <home>/.gemini/config/plugins/spike-probe 
+installed-metadata: recorded — directory install, list keys: enabled,hooks,name,path,skills,source,version; manifest: components,importedAt,name,source; repo/ref key: no; config.json changed: no; .git in copy: no; git install (unpinned URL): enabled,name,path,skills,source,version; repo or ref key: no; claude-only install: exit 0
+claude-dual-discovery: recorded — exit 0; Validating plugin manifest: <root>/dual/.claude-plugin/plugin.json ❯ skills: spike-probe:probe ✔ Validation passed with warnings 
+cleanup: uninstall exits 0 and 0; temporary HOME removed
