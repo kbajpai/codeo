@@ -20,21 +20,21 @@ Each question quotes one page's two lines from `overlap.sh 412`. #491 is on bran
 **Options:** proceed and coordinate (my pick: different rows, a clean merge, and #491 already records `beside #412`) · sequence after #491 · re-scope.
 
 **Answer:**
-
+proceed and coordinate (engineer, 2026-12-20: "Q1-Q3 - Proceed & Coordinate"). #491 already records `beside #412` for this page.
 ### Q2 — #491 overlaps `docs/skills.md` (`glob:docs/skills.md`)
 
 **Why it matters:** #412 changes the `/codeo:triage` entry (lines 271-272). #491 changes the `/codeo:doctor` entry (lines 377 and 381). They are different entries and merge cleanly.
 **Options:** proceed and coordinate (my pick) · sequence after #491 · re-scope.
 
 **Answer:**
-
+proceed and coordinate (engineer, 2026-12-20: "Q1-Q3 - Proceed & Coordinate"). #491 already records `beside #412` for this page.
 ### Q3 — #491 overlaps `docs/troubleshooting.md` (`glob:docs/troubleshooting.md`)
 
 **Why it matters:** #412 changes the `prune:` entry (lines 520-528). #491 changes the `doctor` `fail schema` and `fail ruleset-*` entries (lines 354, 436 and 442). They are different entries and merge cleanly.
 **Options:** proceed and coordinate (my pick) · sequence after #491 · re-scope.
 
 **Answer:**
-
+proceed and coordinate (engineer, 2026-12-20: "Q1-Q3 - Proceed & Coordinate"). #491 already records `beside #412` for this page.
 ## Notes
 
 Step 0-2 output, this pass:
