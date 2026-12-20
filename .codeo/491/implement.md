@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Done. The plan's tasks 1-8 are built, reviewed and pushed (nine commits, `143e843`..`77d304e`); Task 9 is left to `/codeo:qc` (Ruling 2 below). Nothing is open. The next step is `/codeo:qc`.
+Done. Round 2 builds plan Tasks 10 and 11 (documentation only), answering qc.md round 1; nothing is open. The next step is `/codeo:qc`.
 
 ## Questions
 
@@ -36,6 +36,24 @@ None.
 
 **Deviations from the plan:** Notes, Ruling 1 (pin moved into Task 6) and Ruling 2 (Task 9 left to `/codeo:qc`).
 
+### Round 2
+
+2026-12-20
+(send-back from qc.md round 1)
+
+`superpowers:receiving-code-review` applied before any edit: F1 reproduced on the merged tree (`bash tests/run.sh env-docs` fails with `CODEO_PLUGINS_FILE is on tests/env-allow.tsv but is now documented`) and F3's phrase confirmed at `docs/gate.md:76`; both held. F2 (`review.test.sh` exit 127, Claude's `rm` guard) and F4 are not this round's work (the plan's constraints say so). `sync-main.sh` merged `origin/main` (1 commit, #412) and printed `also changed on main: docs/configuration.md`, `docs/skills.md`, `docs/troubleshooting.md`; the two edits here touch none of #412's sections, and the merge had no conflict.
+
+**Built** (plan `docs/plans/2026-12-20-doctor-claims-under-local-installed-plugin-pin-491-round-2.md`, Tasks 10 and 11 as written):
+- Task 10, `61a14b3`: `docs/troubleshooting.md`'s `plugin-pin` entry lists the installed-plugins file as `$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json`, else `~/.claude/plugins/installed_plugins.json`, without `CODEO_PLUGINS_FILE`; `tests/env-allow.tsv` is untouched, its row stays.
+- Task 11, `20386aa`: `docs/gate.md:76` says `/codeo:doctor` does not read the base branch's *rules* (was *rulesets*); line 51 is unchanged, as the plan says.
+
+**Documentation pages changed:** `docs/troubleshooting.md`, `docs/gate.md`. Each task's proof ran before its commit: `bash tests/run.sh env-docs doctor-3 readme quickstart` and `bash tests/run.sh doctor-3 readme`, both exit 0 ("all cases passed"). Each task passed a sonnet spec and quality review with no findings.
+
+**Build result:** the configured suite `shell` has `build` `true`; it exits 0. No environment is configured.
+
+**Deviations from the plan:** none. No whole-branch final review was dispatched (`/codeo:qc` grades the whole change). The full suite, the acceptance criteria and the independent review are left to `/codeo:qc`.
+
 ## Log
 
 - 2026-12-20 — implemented: plan tasks 1-8, fix wave, build ok · cost: codeo 1.4.0 · 48m · sonnet-5-5 896k in + 23.2M cached / 113k out · time: model 47m19s · tools 0m09s · network 0m07s · engineer 0m00s · idle 0m00s · wall 47m35s · on linux-x86_64
+- 2026-12-20 — implemented round 2: plan Tasks 10-11, build ok · cost: codeo 1.4.0 · 9m · sonnet-5-5 199k in + 5.7M cached / 17k out · time: model 4m58s · tools 0m11s · network 0m04s · engineer 4m12s · idle 0m00s · wall 9m25s · on linux-x86_64
