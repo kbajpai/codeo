@@ -302,7 +302,10 @@ exec_word() {
 
 # plugin-pin: the running plugin must be the release plugin.ref pins, else the project's teammates and
 # container run another codeo than the one it names. Only a ref of exactly vX.Y.Z can be compared; a branch
-# or SHA is "cannot verify", and no plugin.ref is "not pinned".
+# or SHA is "cannot verify", and no plugin.ref is "not pinned". The version judged is the installed codeo
+# plugin's when the installed-plugins file (the one the superpowers row reads) has one for this project or the
+# user, else the running tree's.
+plugins_file=${CODEO_PLUGINS_FILE:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json}
 if [[ $config_ok -eq 0 ]]; then
     report fail plugin-pin "skipped: config is unusable"
 else
@@ -311,9 +314,9 @@ else
         report ok plugin-pin "not pinned"
     elif [[ ! $pin_ref =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
         report unverified plugin-pin "cannot verify, plugin.ref \"$pin_ref\" is not a vX.Y.Z tag"
-    elif ! running=$(codeo_version); then
+    elif ! running=$(codeo_installed_version "$plugins_file" "$CODEO_PROJECT_ROOT" || codeo_version); then
         report unverified plugin-pin "cannot verify, this plugin's version is unreadable"
-    elif ! codeo_version_stampable; then
+    elif [[ ! $running =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
         report unverified plugin-pin "cannot verify, this plugin's version ($running) is not a release version"
     elif [[ $(codeo_version_cmp "$running" "${pin_ref#v}") == 0 ]]; then
         report ok plugin-pin "this plugin is $running, as plugin.ref pins"
@@ -1110,7 +1113,6 @@ fi
 # superpowers: plan and implement call its skills. The source of truth is the installed-plugins file
 # the claude CLI keeps; claude itself is never run (slow, may prompt). CODEO_PLUGINS_FILE overrides
 # the path and exists for the tests only; otherwise it is $CLAUDE_CONFIG_DIR/plugins (default ~/.claude), as plugins.sh does. A file we cannot read or parse is "cannot verify", never a fail.
-plugins_file=${CODEO_PLUGINS_FILE:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json}
 if [[ -r "$plugins_file" ]] && jq -e '.plugins | type == "object"' "$plugins_file" >/dev/null 2>&1; then
     if jq -e '.plugins | keys | any(startswith("superpowers@"))' "$plugins_file" >/dev/null 2>&1; then
         report ok superpowers "installed"

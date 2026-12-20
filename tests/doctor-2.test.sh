@@ -514,6 +514,69 @@ doctor_plugin_pin_remedy_has_a_private_form() {
     [[ $(wc -l <<<"$out") -eq 21 ]] || fail "line count changed: $out"
 }
 
+# The installed-plugins file (#491): plugin-pin judges the installed codeo plugin, not the running tree.
+pin_installed() { # $1 = plugin.ref, $2 = installed version; writes $work/plugins.json and runs doctor
+    jq --arg r "$1" '.plugin = {repo: "o/codeo", ref: $r}' <<<"$healthy" > .codeo/config.json
+    jq -n --arg v "$2" '{plugins: {"codeo@codeo": [{scope: "user", version: $v}]}}' > "$work/plugins.json"
+    CODEO_PLUGINS_FILE="$work/plugins.json" run
+}
+
+doctor_plugin_pin_judges_the_installed_plugin_when_older() {
+    pin_installed "v$plugin_version" 0.9.0
+    [[ $rc -eq 1 ]] || fail "expected exit 1, got $rc: $out"
+    grep -q "^fail plugin-pin: this plugin is 0.9.0 but plugin.ref pins $plugin_version; install the pinned release with: curl -fsSL " <<<"$out" || fail "installed plugin not judged: $out"
+}
+
+doctor_plugin_pin_installed_plugin_equal_to_the_pin_is_ok() {
+    pin_installed v0.9.0 0.9.0
+    grep -qxF "ok plugin-pin: this plugin is 0.9.0, as plugin.ref pins" <<<"$out" || fail "equal not ok: $out"
+}
+
+doctor_plugin_pin_installed_plugin_newer_than_the_pin() {
+    pin_installed v0.8.0 0.9.0
+    grep -q '^fail plugin-pin: this plugin is 0.9.0 but plugin.ref pins 0.8.0; the pin is behind, so move it forward' <<<"$out" || fail "newer not judged: $out"
+}
+
+doctor_plugin_pin_prefers_this_projects_entry() {
+    local root
+    root=$(git rev-parse --show-toplevel)
+    jq '.plugin = {repo: "o/codeo", ref: "v0.9.0"}' <<<"$healthy" > .codeo/config.json
+    jq -n --arg p "$root" '{plugins: {"codeo@codeo": [
+        {scope: "user", version: "0.9.0"},
+        {scope: "project", projectPath: $p, version: "0.5.0"}]}}' > "$work/plugins.json"
+    CODEO_PLUGINS_FILE="$work/plugins.json" run
+    grep -q '^fail plugin-pin: this plugin is 0.5.0 but plugin.ref pins 0.9.0' <<<"$out" || fail "project entry not preferred: $out"
+    jq -n '{plugins: {"codeo@codeo": [
+        {scope: "user", version: "0.9.0"},
+        {scope: "project", projectPath: "/elsewhere", version: "0.5.0"}]}}' > "$work/plugins.json"
+    CODEO_PLUGINS_FILE="$work/plugins.json" run
+    grep -qxF "ok plugin-pin: this plugin is 0.9.0, as plugin.ref pins" <<<"$out" || fail "other project's entry used: $out"
+}
+
+doctor_plugin_pin_falls_back_to_the_running_tree() {
+    local want got
+    jq --arg r "v$plugin_version" '.plugin = {repo: "o/codeo", ref: $r}' <<<"$healthy" > .codeo/config.json
+    run
+    want=$(grep '^[a-z]* plugin-pin: ' <<<"$out") || fail "no plugin-pin row: $out"
+    rm -f "$work/plugins.json"
+    CODEO_PLUGINS_FILE="$work/plugins.json" run
+    got=$(grep '^[a-z]* plugin-pin: ' <<<"$out")
+    [[ $got == "$want" ]] || fail "absent file changed the row: $got"
+    echo '{not json' > "$work/plugins.json"
+    CODEO_PLUGINS_FILE="$work/plugins.json" run
+    got=$(grep '^[a-z]* plugin-pin: ' <<<"$out")
+    [[ $got == "$want" ]] || fail "bad JSON changed the row: $got"
+    echo '{"plugins":{"other@x":[{"scope":"user","version":"0.0.1"}]}}' > "$work/plugins.json"
+    CODEO_PLUGINS_FILE="$work/plugins.json" run
+    got=$(grep '^[a-z]* plugin-pin: ' <<<"$out")
+    [[ $got == "$want" ]] || fail "file without a codeo entry changed the row: $got"
+}
+
+doctor_plugin_pin_installed_version_that_is_not_a_release() {
+    pin_installed v1.0.0 1.0.14-dev
+    grep -qxF "ok plugin-pin: cannot verify, this plugin's version (1.0.14-dev) is not a release version" <<<"$out" || fail "dev installed version: $out"
+}
+
 doctor_config_keys_rejects_a_flat_dotted_key() {
     local line
     jq '. + {"plugin.ref": "v9.9.9"}' <<<"$healthy" > .codeo/config.json
@@ -691,6 +754,7 @@ helpers=(
     image_cleanup
     containers_project_with_pin
     make_tag_repo
+    pin_installed
 )
 
 cases=(
@@ -698,6 +762,12 @@ cases=(
     doctor_config_keys_rejects_a_flat_dotted_key
     doctor_plugin_pin_ok_when_the_pin_is_this_plugin
     doctor_plugin_pin_fails_on_an_older_or_newer_pin
+    doctor_plugin_pin_judges_the_installed_plugin_when_older
+    doctor_plugin_pin_installed_plugin_equal_to_the_pin_is_ok
+    doctor_plugin_pin_installed_plugin_newer_than_the_pin
+    doctor_plugin_pin_prefers_this_projects_entry
+    doctor_plugin_pin_falls_back_to_the_running_tree
+    doctor_plugin_pin_installed_version_that_is_not_a_release
     doctor_plugin_pin_remedy_has_a_private_form
     doctor_plugin_pin_cannot_verify_a_ref_that_is_not_a_tag
     doctor_plugin_pin_ok_when_not_pinned
