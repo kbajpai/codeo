@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 is written: three blocking findings in the documentation (A1/A2 under-report the installed dual layout, hook output is recorded for PreToolUse only and not listed as unrecorded, the README states an absolute safety claim the findings call unverified). Back to `/codeo:implement`.
+Round 3 is written: clear, no blocking finding open (three non-blocking findings: F24-F26). Forward to `/codeo:close`.
 
 ## Questions
 
@@ -140,7 +140,59 @@ Only that case fails, and it fails identically on a clean `origin/main` (round 1
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 3 — 2026-12-20
+
+Graded base: aef151a811c35b7d830273675a2e4663e7637a3c
+
+Sync: `sync-main: the branch already contains origin/main` (exit 0). Overlap: `overlap.sh 362` and `overlap.sh --outside 362` printed nothing (exit 0). Graded commit `facedfc`. Engine cue `agy`: no Claude reviewer was dispatched; agy reviewed (mode plan, 277774 bytes sent: `criteria.md` 1014, `diff.patch` 276631, `description.txt` 129; `repoContext` false), and its findings were each checked against the script and the fixtures before classifying.
+
+Scope (`scope.sh origin/main HEAD`): `suite.shell=true` (unclassified paths: the `.codeo/362/*` dossiers and `changelog.d/362.md`); no `deploy=` line, no shared environment.
+
+**Build.** Suite `shell`, build `true`: exit 0.
+
+**Suite.** `bash tests/run.sh` (whole suite), exit 1:
+
+```
+=== FAIL: meta.test.sh
+FAIL verbose_and_full_show_developer_details_without_secrets: --verbose and --full differ
+=== FAIL: review.test.sh
+FAIL: run_repo_context_fails_closed_when_a_header_file_cannot_be_removed — exit: want [15] got [127]
+failed: meta.test.sh review.test.sh
+```
+
+`review.test.sh` fails identically on a clean `origin/main` (rounds 1 and 2); the diff touches neither it nor `scripts/review.sh`. `meta.test.sh` failed once in the whole run only: `bash tests/run.sh meta` printed "all cases passed" on three reruns, and the diff changes no file under `scripts/` or any meta file, so it is load-dependent and unrelated. `agy-spike-fixtures.test.sh` and `pipefail-safe.test.sh` show no failure in the whole run.
+
+**Rules.** No invariants file; overlay `invariants-extra` and `wiki-rules` exit 3 (none); no wiki module.
+
+**Criteria.**
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | Every Key Requirements item has a fixture or a stated reason it could not be recorded | met — hook output on non-`PreToolUse` events and `--disallowedTools` are now listed with reasons | findings "What could not be recorded and why" (bullets "Hook output on other events (A8)", "`--disallowedTools` (A16)"); `spike-hooks-result.txt` |
+| 2 | Capture script: refuses without `agy usage`/`timeout`/`jq`, sends no repo content, isolates global installs, removes what it created | met for the committed script and fixtures (`need_tools`, `signin_gate`, `in_iso`, exit trap; pinned offline); direct failure-path aborts are F24 (non-blocking) and the README's real-`HOME` sentence is now accurate in the safe direction (F26) | `spike-capture.sh`; `tests/agy-spike-fixtures.test.sh`; README lines 98-106 |
+| 3 | Findings mark every assumption, citing fixture and exact version | met — A1-A16 each carry one of confirmed / different / not recorded with fixture and version; A1 and A2 now name the dual layout as the installed one (`spike-capture.sh:270`, `install-dir`) | findings A1-A16; pinned by the verdict-cell test |
+| 4 | A recommendation per on-hold item with reason | met | findings "Recommendations": five items, each `rewrite` with reasons |
+| 5 | Suite pins the shapes; `bash tests/run.sh` passes with no live call | met for this change — the pins pass and make no live call; the failures above are not caused by this diff | suite output above; `bash tests/run.sh agy-spike-fixtures`: all cases passed |
+| 6 | No product code, plugin package or backend | met | `git diff origin/main...HEAD --name-only` lists nothing under `scripts/`, `lib/`, `hooks/`, `skills/` |
+
+**Documentation.** Round 2's F13 (A1/A2 under-report the installed dual layout), F14 (hook output scoped to `PreToolUse`) and F15 (README `~/.gemini/config/` claim) are fixed on the page; `docs/review-engine.md` keeps its one sentence. Remaining wording issues are F25 and F26 below.
+
+#### Review — agy
+
+source: agy. Summary: covers all six spike items with scrubbed fixtures, isolates install probes under a temporary HOME, adds no product code, pins shapes offline; one blocking claim (set -e aborts) and two documentation inaccuracies. Checked against the files:
+
+- **F24 — non-blocking — `/codeo:implement` — source: agy** (agy called it blocking). Verified in part. Run directly, `main` enables `set -euo pipefail` (`spike-capture.sh:1641`), and a plain assignment whose command substitution is a pipeline ending in a non-matching `grep` exits the script under `pipefail` (reproduced with a short `bash -c`); lines 290, 810, 988, 1020 (and 438) do this, so on those failure paths the script aborts with exit 1 and writes no result file, where the README says a failed probe is recorded `not-recorded`. The offline tests source the script without `set -euo pipefail`, so they do not see it. agy's other claim, that standalone `[ cond ] && cmd` lines (1136, 1157, 1255-1257, 1263) abort, is wrong: a failing test that is not the last command of an `&&` list does not trigger `set -e` (reproduced). Not blocking because the failure is loud (exit 1), writes no wrong data, and the committed fixtures were captured on the success path; fixed on the next live capture by guarding those substitutions with `|| true` and running the stubs under `set -euo pipefail`.
+- **F25 — non-blocking — `/codeo:implement` — source: agy.** Verified. A5 says "five have a key list in the result file"; `spike-hooks-result.txt` has key lists for four events (`PostToolUse`, `Stop`, `SessionStart`, `PreInvocation`), the `PreToolUse` line carries only `camelCase: yes`, and `PostInvocation` has no line there, only `spike-hooks-stdin-postinvocation.json`. A5's citation omits that sample. Round 3's own A5 rewording introduced the "five".
+- **F26 — non-blocking — `/codeo:implement` — source: agy.** README line 102 says the model runs (`--print`, `-i`) use the real `HOME`; in `plugins`, `skills` and the signed-in `env` form the plugin-backed `--print` calls run under `in_iso`. The sentence over-states the real-`HOME` set (safe direction) but is not exact.
+
+**Earlier rounds.** F1 (blocking in round 1) — fixed by `a628cb3`, `5808a8e`, `46eb99e`. F2 (blocking in round 1) — fixed by `5808a8e`, `46eb99e`. F13 (blocking in round 2) — fixed by `84e59aa`. F14 (blocking in round 2) — fixed by `84e59aa`. F15 (blocking in round 2) — fixed by `84e59aa`. Still open and non-blocking from earlier rounds: F6, F7, F9 (live re-capture, stated in the findings), F16 (the fourth verdict `not recorded`; note it in the pull request), F21 (cut result values, disclosed).
+
+No blocking finding is open.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-19 — round 1: back to /codeo:implement (F1, F2 blocking) · cost: codeo 1.4.0 · 31m · opus-5-5 412k in + 7.6M cached / 37k out · time: model 1m42s · tools 29m06s · network 0m01s · engineer 0m00s · idle 0m00s · wall 30m49s · on linux-x86_64
 - 2026-12-20 — round 2: back to /codeo:implement (F13-F15 blocking) · cost: codeo 1.4.0 · 17m · opus-5-5 646k in + 3M cached / 23k out · sonnet-5-5 35k in + 1.4M cached / 4k out · time: model 7m09s · tools 10m10s · network 0m00s · engineer 0m00s · idle 0m00s · wall 17m19s · on linux-x86_64
+- 2026-12-20 — round 3 (agy): clear, forward to /codeo:close · cost: codeo 1.4.0 · 26m · opus-5-5 177k in + 1M cached / 2k out · sonnet-5-5 34k in + 1.6M cached / 7k out · agy 159k in + 984k cached / 41k out (38k thinking, 4m51s, 1 run) · time: model 5m55s · tools 19m45s · network 0m03s · engineer 0m00s · idle 0m00s · wall 25m43s · on linux-x86_64
