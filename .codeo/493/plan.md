@@ -47,6 +47,18 @@ Decided here, my call unless you object (none of these changes the task list's s
 
 - Engineer's condition on the defaults (2026-12-20, conversation): the allowed-value check lives only on the read path (`get`, `show`), never in `set`/`unset`, so a hand-edited invalid value stays repairable with `config unset` or `config set`.
 
+## Outcome
+
+**Plan:** `docs/plans/2026-12-20-per-user-gate-settings-fixes-493.md` (approved by the engineer 2026-12-20; left unstaged for review). **Shape:** an executable plan under `docs/plans/` with five checkbox tasks; no separate reference doc, `docs/gate.md` is the user-facing reference.
+
+**Decisions.** Q1: `watch` re-reads its settings every cycle and exits 2 with the usual refusal once the effective mode is no longer `local` (rejected: idle and resume; document a restart only). Q2: `config set`/`unset` refuse a symlinked `gate.json`, `-L` tested before `-e` so a dangling link is refused (rejected: write through the link). A relative `XDG_CONFIG_HOME` is ignored (fall back to `$HOME/.config`). The allowed-value check lives on the read path only (`get`, `show`, so the gate and `doctor` name the user file), never in `set`/`unset`, so a bad value stays repairable. The directory-permission fix is in the docs (`0700` only when `codeo/` is newly created).
+
+**Behaviour change flagged:** `config get` on a stored bad value goes from printing it (exit 0) to exit 2 with `user settings <file>: …`; `t_config_unset_repairs_a_bad_value` is updated in Task 3.
+
+**Documentation the plan changes:** `docs/gate.md` (per-user section, command table, `watch` row), `changelog.d/493.md`. `.devcontainer/README.md` stays as it is (in #499's footprint, still true). No wiki module, invariants document or shared environment is configured.
+
+**Intake questions resolved:** none (init left none open). No `/codeo:issue` filed; the `agy` cue was not given. The `engineering:*` skills were not needed (no new component or technology choice).
+
 ### Footprint
 
 ```
@@ -56,11 +68,9 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
 
 ## Log
 
 - 2026-12-20 — Q1-Q2 raised · cost: codeo 1.4.0 · 1m · fable-5-2 94k in + 713k cached / 7k out · time: model 1m14s · tools 0m13s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m27s · on linux-x86_64
 - 2026-12-20 — answers read, draft written to plan-draft.md, awaiting approval · cost: codeo 1.4.0 · 5m · fable-5-2 97k in + 827k cached / 8k out · sonnet-5-5 111k in + 515k cached / 14k out · time: model 2m53s · tools 0m13s · network 0m04s · engineer 1m39s · idle 0m00s · wall 4m49s · on linux-x86_64
+- 2026-12-20 — planned: docs/plans/2026-12-20-per-user-gate-settings-fixes-493.md · cost: codeo 1.4.0 · 6m · fable-5-2 97k in + 827k cached / 8k out · sonnet-5-5 121k in + 924k cached / 17k out · time: model 3m13s · tools 0m13s · network 0m18s · engineer 2m10s · idle 0m00s · wall 5m54s · on linux-x86_64
