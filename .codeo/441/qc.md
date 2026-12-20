@@ -1,0 +1,69 @@
+# Issue #441 — qc
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/441 |
+| Branch | `fix/441-close-tools-pins-sh-check` |
+| Updated | 2026-12-20 |
+
+## Where this stands
+
+Round 1 is written and goes back to `/codeo:implement`: two blocking findings, both new fail-open regressions in `tools/pins.sh check` (a shape the base commit refused now passes). Everything else holds: the four acceptance criteria are met, the build passes, and the whole suite's one failure is unrelated.
+
+## Questions
+
+None.
+
+## Notes
+
+- 2026-12-20 — agy asked for (`/codeo:qc agy`): ran, no Claude reviewer (agy alone). Sent `criteria.md` 392 bytes, `diff.patch` 42197 bytes, `description.txt` 103 bytes; `repoContext` false.
+
+## Outcome
+
+### Round 1 — 2026-12-20
+
+Graded base: 408712eb242449959c6a344776155dff91b38a4f
+
+Graded head: `80b8273` (code head `dcc50cc`). `sync-main.sh --abort-on-conflict`: "the branch already contains origin/main". `overlap.sh 441` and `overlap.sh --outside 441`: nothing printed, exit 0.
+
+**Scope.** `scope.sh origin/main HEAD`: `suite.shell=true` ("suite shell needed for unclassified paths: .codeo/441/implement.md, .codeo/441/init.md, .codeo/441/plan.md, changelog.d/441.md, tools/pins.sh"), exit 0. No `deploy=` line: no shared environment is configured.
+
+**Build.** The `shell` suite's `build` is `true`: exit 0.
+
+**Tests.** `bash tests/run.sh` (whole suite, the one suite): `=== FAIL: review.test.sh`, `FAIL: run_repo_context_fails_closed_when_a_header_file_cannot_be_removed — exit: want [15] got [127]`, `1 case(s) failed`, `failed: review.test.sh`. Every other file passed, `pins.test.sh` and `image-verify.test.sh` included. The failure is not this change's: the diff touches neither `review.sh` nor `review.test.sh`, and the same file fails the same way on a throwaway worktree of `origin/main` (`1 case(s) failed`, `failed: review.test.sh`); the case shims `rm`, and `rm` in this container is a guard wrapper (`type rm` names `/workspaces/.claude/rm-guard/…/rm`).
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| A fixture for `check && x \|\| true && y` fails the check, and a fixture for the shipped agy shape passes it | met | `tests/pins.test.sh` `check_refuses_a_check_whose_status_is_thrown_away` (ungrouped line) and `check_accepts_a_later_or_that_a_final_and_still_guards` (shipped shape); probes on a scratch copy: ungrouped `exit=1 … followed later by \|\|`, grouped agy shape `exit=0` |
+| Each of F30, F31 and F32 has a fixture that passes, or a header line that names it | met | `check_accepts_a_redirection_after_an_apt_install`, `check_accepts_a_semicolon_inside_a_later_group`, `check_accepts_a_paren_glued_to_the_checks_echo`; each probe `exit=0` here |
+| The `tools/pins.sh` header lists `ONBUILD RUN` and the ungrouped `\|\| x && y` case if they remain unseen | met | both are now read and refused (probes `exit=1`); the header says so (`tools/pins.sh:16`, `:26`) and no longer lists either as unseen |
+| `bash tests/run.sh pins image-verify` passes | met | the whole `bash tests/run.sh` above reported only `review.test.sh` failing, so `pins` and `image-verify` passed |
+
+**Documentation.** The plan says no page under `docs/` moves; checked: no page under `docs/` describes the lint's rules, only the header of `tools/pins.sh` does. The header is accurate about the depth rule, `ONBUILD`, and the listed false refusals, but it documents, as an accepted limit, the very gap F2 below turns into a regression. `changelog.d/441.md` is in the form of `392.md`; it omits the ungrouped later `;` (minor, F6). Overlay rules (`invariants-extra`) and wiki rules: none (exit 3).
+
+#### Review — agy
+
+source: agy — summary: all four criteria are addressed; one blocking regression and two non-blocking issues.
+
+- F1 (source: agy, verified here) — `tools/pins.sh:219` `hand_re` includes `then|do`, so a `;` before `then` or `do` is treated as a hand-over and a check in the condition of an `if`, `while` or `until` is no longer refused.
+- F3 (source: agy, non-blocking, not reproduced here) — `tools/pins.sh:201` `group_depth` iterates `for w in $t` unquoted: pathname expansion against the working directory, so a glob in a `RUN` stage (`rm -rf /var/lib/apt/lists/*`) can miscount depth if an entry is named `if`, `fi`, `{` and so on.
+- F4 (source: agy, non-blocking) — `tools/pins.sh:219` `[[:space:]\\)}]` holds a literal backslash, and `tools/pins.sh:255` `fi([[:space:]]|$)` does not match `fi)`, so `curl … && (if [ -f /k ]; then sha256sum -c /a.sha; fi) && tar -xzf /a` is falsely refused (it was refused on the base commit too).
+
+#### Findings
+
+- **F1 — blocking, `/codeo:implement`'s.** A check in the condition of an `if` or `while` passes again: `RUN if curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && chmod +x /a; then /a; fi` and `RUN while curl … && sha256sum -c /a.sha && chmod +x /a; do ( break ) done` exit 1 on the base commit (`a963478`) and exit 0 here. A failed checksum there only skips the `then`, so the RUN still exits 0 and the build goes on. Root cause: the implementer's ruling 2 for Task 2 (`;` before `then`/`do` is never refused) became `then|do` in `hand_re` (`tools/pins.sh:219`, used at `:262-263`, `:277`). The plan asked only for a check that ends a `then` or `else` branch to count like one that ends a group, and its own Global Constraints say fail-open comes before fail-closed. agy's note that `then|do` is not needed for any valid fixture (an opener's `;` is already at a deeper depth, and `elif … ; then` is skipped by `sib`) is the direction.
+- **F2 — blocking, `/codeo:implement`'s (found by this pass's probes, not by a reviewer).** An ordinary word after a check opens a phantom group and hides a thrown-away `||`, `&` or `;`. On the base commit each line below exits 1; here each exits 0: `C && echo "waiting for it" || true`, `C && echo done for now; sh /a`, `C && echo if || true`, `C && echo while & sh /a`, `C && printf "(%s" x || true`, `C && echo "(" ; sh /a`, `C && echo { ; sh /a` (`C` being `curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c -`). Root cause: Task 2's ruling 2 made `group_depth` (`tools/pins.sh:193-208`) count `if`, `for`, `while`, `until` at any word position; the plan's Task 2 said at a stage's start or after `;`, `then`, `do`, `else`. The header documents it (`tools/pins.sh:38-39`) as a limit, but the limit is new and is hit by plain English in an `echo`, which is the thing the lint exists to stop. The shape of the fix is the plan's: openers only where a command word stands, and the quoted text of a stage not counted for `(`, `{`, `)`, `}`; the header then says what remains.
+- **F3 — non-blocking** (agy, above): glob expansion in `group_depth`.
+- **F4 — non-blocking** (agy, above): the `fi)` false refusal (pre-existing) and the stray backslash.
+- **F5 — non-blocking, neither skill's:** `tests/review.test.sh` `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed` fails in this container on `origin/main` too (the `rm` guard wrapper). Pre-existing; not this change's.
+- **F6 — non-blocking, `/codeo:implement`'s:** `changelog.d/441.md` omits the ungrouped later `;` among what is now refused; the header's "cannot see" paragraph is one dense run-on; `(npx --yes pkg@x.y.z)` is falsely refused; `--checksum="sha256:…"` quoted inside the flag is falsely refused. All named in `implement.md`; none blocks.
+
+No issue was filed from this pass.
+
+**Routing.** F1 and F2 are blocking and are the code's, not the plan's: each is a widening the implementer ruled for beyond what Task 2 said, and each lets through a thrown-away check the base commit refused. Fix both with a fixture each (the lines above), and re-run `bash tests/run.sh pins image-verify`; then `/codeo:qc` again. F3, F4 and F6 may ride along.
+
+**Verdict: back to `/codeo:implement`.**
+
+## Log
+
+- 2026-12-20 — qc round 1: back to implement (2 blocking) · cost: codeo 1.4.0 · 33m · opus-5-5 296k in + 1.6M cached / 5k out · sonnet-5-5 302k in + 2.6M cached / 8k out · agy 27k in + 12k cached / 50k out (49k thinking, 5m23s, 1 run) · time: model 29m37s · tools 3m37s · network 0m02s · engineer 0m00s · idle 0m00s · wall 33m16s · on linux-x86_64
