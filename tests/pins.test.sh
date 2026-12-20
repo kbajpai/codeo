@@ -225,6 +225,22 @@ run_check "$root" check
 assert_eq "status" 0 "$status"
 assert_eq "output" "" "$out"
 
+case_desc=check_accepts_a_redirection_after_an_apt_install
+for tail in '' ' && tar -xzf /x'; do
+    root=$(scratch_root)
+    add_line "$root/$template" 'RUN curl -fsSL https://e.test/a.deb -o /a.deb && echo "s  /a.deb" | sha256sum -c - && apt-get install -y /a.deb >/dev/null 2>&1'"$tail"
+    run_check "$root" check
+    assert_eq "status$tail" 0 "$status"
+    assert_eq "output$tail" "" "$out"
+done
+
+case_desc=check_still_cuts_a_real_ampersand_after_apt_install
+root=$(scratch_root)
+add_line "$root/$template" 'RUN curl -fsSL https://e.test/a.deb -o /a.deb && echo "s  /a.deb" | sha256sum -c - && apt-get install -y /a.deb & echo done'
+run_check "$root" check
+assert_eq "status" 1 "$status"
+assert_contains "message" "followed later by &" "$out"
+
 case_desc=check_refuses_a_path_qualified_curl_or_wget
 for run in 'RUN /usr/bin/curl -fsSL https://e.test/x -o /tmp/x' 'RUN /usr/bin/wget https://e.test/x' \
     'RUN env /usr/bin/curl -O https://e.test/x'; do

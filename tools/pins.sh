@@ -205,7 +205,7 @@ group_depth() {
 check_run() {
     local rel=$1 start=$2 text=$3
     local run_re='(^|[[:space:]"'\''(`=\\])(/[^[:space:]"'\'']*/)?(curl|wget)([^[:alnum:]_.-]|$)'
-    local apt_re='(apt-get|apt)[[:space:]]+install[^;&|]*' url_re='[A-Za-z][A-Za-z0-9+.-]*://[^[:space:]"'\'';&|]*'
+    local apt_re='(apt-get|apt)[[:space:]]+install([^;&|]|[0-9]*>&[0-9-]*|&>>?)*' url_re='[A-Za-z][A-Za-z0-9+.-]*://[^[:space:]"'\'';&|]*'
     local stages=() seps=() cur="" sep="" i c two pending=0 piped=0 used=0 k stage w nxt j e m bad min sib dd d=0
     local depth=() hand_re='^[[:space:]]*(\}|\)|(fi|then|do)([[:space:]\)}]|$))'
     while [[ $text =~ $apt_re ]]; do text=${text/"${BASH_REMATCH[0]}"/ }; done
