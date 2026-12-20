@@ -87,6 +87,18 @@ Advisory. Summary: the draft covers all six criteria and keeps scope tight, with
 - **non-blocking — `rl` unset when `judge_claims` runs from the `local` branch** (Task 1 Step 2). Confirmed: `rl` is assigned at `scripts/doctor.sh:816`, inside the `github` branch. Applied: `judge_claims` assigns it itself.
 - **non-blocking — the `pull_request` sub-case had no covering prefix** (Task 2 Step 3). Confirmed: the fixture's default prefixes do not cover `codeo-claim/**`, so the case would pass without testing anything. Applied: it sets `GH_PREFIXES="~ALL"`.
 
+- 2026-12-20 — **Round 2 (send-back from qc.md round 1).** F1 (`tests/env-docs.test.sh` fails because `docs/troubleshooting.md` names the test seam `CODEO_PLUGINS_FILE`, which `tests/env-allow.tsv` lists as undocumented) is fixed in the page, not the allow-list, so the footprint gains only the round-2 plan file; every path the branch changed is already in `files:` (`overlap.sh --outside 491` printed nothing). No question was raised: the plan's own constraints settle the choice and the engineer approved the draft.
+- 2026-12-20 — agy ran on the round-2 draft (`draft.md` 6112 bytes, `criteria.md` 831 bytes; `repoContext` false). Advisory; no blocking finding. Three non-blocking suggestions, all applied: run each task's proof before its commit; say what the deferred `docs/release-checklist.md` leftover is; account for Round 1's Task 9 in the numbering.
+
+### Footprint
+
+```
+files:      scripts/doctor.sh, lib/version.sh, tests/doctor-3.test.sh, tests/doctor-2.test.sh, tests/version.test.sh, tests/fixtures/doctor-lib.sh, docs/gate.md, docs/configuration.md, docs/troubleshooting.md, docs/skills.md, docs/setting-up.md, docs/release-checklist.md, CONTRIBUTING.md, changelog.d/491.md, docs/plans/2026-12-20-doctor-claims-under-local-installed-plugin-pin-491.md, docs/plans/2026-12-20-doctor-claims-under-local-installed-plugin-pin-491-round-2.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #412 — docs/configuration.md, docs/skills.md, docs/troubleshooting.md, different sections of each (Q4, Q5, Q6)
+```
+
 ## Outcome
 
 **Plan:** `docs/plans/2026-12-20-doctor-claims-under-local-installed-plugin-pin-491.md`, a scoped, executable plan (nine tasks, test-first, each with its own proof command), approved by the engineer and left unstaged. No reference doc: there is no standing architectural choice. Mermaid diagrams for both rows are in the plan.
@@ -104,14 +116,6 @@ Advisory. Summary: the draft covers all six criteria and keeps scope tight, with
 
 **Documentation the plan changes:** `docs/gate.md`, `docs/configuration.md`, `docs/troubleshooting.md`, `docs/skills.md`, `docs/setting-up.md`, `docs/release-checklist.md`, `CONTRIBUTING.md`, the header comments of `scripts/doctor.sh`, and `changelog.d/491.md`. No wiki page. `README.md` stays true and is not edited.
 
-### Footprint
-
-```
-files:      scripts/doctor.sh, lib/version.sh, tests/doctor-3.test.sh, tests/doctor-2.test.sh, tests/version.test.sh, tests/fixtures/doctor-lib.sh, docs/gate.md, docs/configuration.md, docs/troubleshooting.md, docs/skills.md, docs/setting-up.md, docs/release-checklist.md, CONTRIBUTING.md, changelog.d/491.md, docs/plans/2026-12-20-doctor-claims-under-local-installed-plugin-pin-491.md
-wiki:       none
-exclusive:  none
-sequenced:  beside #412 — docs/configuration.md, docs/skills.md, docs/troubleshooting.md, different sections of each (Q4, Q5, Q6)
-```
 
 
 ## Log
