@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 (send-back from `qc.md` round 1) is built: F1 and F2, the two blocking fail-open regressions, are fixed with fixtures, and F3 and F4 rode along. A sonnet review of the fix approved it; its notes on the header's wording were applied. The build (`true`, the `shell` suite's build command) passes. Nothing is open; the next step is `/codeo:qc`.
+Round 3 (send-back from `qc.md` round 2) is built: the one blocking finding (a closing `)` eaten by the apt and URL strippers) is fixed with fixtures, and the two non-blocking ones rode along. The build (`true`, the `shell` suite's build command) passes. Nothing is open; the next step is `/codeo:qc`.
 
 ## Questions
 
@@ -67,7 +67,29 @@ None.
 
 **Known remaining gaps, all named in the header and all present before this round (the base commit refused them, the previous head passed them, and this head still passes them):** a literal `$(` in single quotes, `$'…'` or after a backslash, and an opener after a quoted `&&`, `||` or `|`, hide a later `||`, `&` or `;`. Not fixed here: a text lint cannot see quoting, and the plan rules out a shell parser. QC may weigh them; they are not new in this round.
 
+### Round 3
+2026-12-20
+(send-back from qc.md round 2)
+
+**Base sync:** `sync-main.sh`: the branch already contains `origin/main`; nothing to re-check. `overlap.sh 441`: nothing printed.
+
+**Findings checked against the code before any change** (`superpowers:receiving-code-review`): F1 reproduced by QC's own probes and mine (each line below exits 1 on the base commit `a963478` and 0 on the graded head) and holds: the plan asked for depth tracking, and the pre-strip that runs ahead of it loses the closer. F2 and F3 hold. F4 (the gaps the header already names) and F5 (`review.test.sh`, environmental) need no work. No finding was disputed, so no question is raised.
+
+**Built** (commit `85fee10`, in `tools/pins.sh` and `tests/pins.test.sh`):
+1. F1: neither `apt_re` nor `url_re` consumes `)` any more (`[^;&|)]` and a `)` in the URL class), so the `)` that closes a `(` or `$(` reaches `group_depth`. Refused fixtures, each failing before the change: `C && (apt-get install -y /a.deb) || true`, `C && (apt-get install -y /a.deb); sh /a`, `C && (echo https://e.test/ok) || true`, `C && v=$(apt-get install -y /a.deb) || true`; accepting twins: the first and last with `&& …` after the group instead.
+2. F2: `apt_re` skips `[0-9]*[<>]&[0-9-]*` (input as well as output redirections): `C && apt-get install -y /a.deb 0<&- && sh /a` passes.
+3. F3: the comment in `check_run` no longer says a `;` before `then` or `do` hands over.
+
+**Documentation pages changed:** none; the header and `changelog.d/441.md` already describe the rules and needed no change.
+
+**Build result:** the `shell` suite's `build` is `true`: exit 0. Not graded here. For QC's information: `bash tests/run.sh pins image-verify` printed "all cases passed" after the last commit, `shellcheck` on both files is silent, and `bash tools/pins.sh check` printed nothing (exit 0). My probes on scratch copies of the three Dockerfiles: the four F1 lines exit 1; the shipped agy shape, `if … fi`, `for … done` and `{ …; }` after a check pass; `if curl … && sha256sum -c …; then /a; fi` and `echo "waiting for it" || true` are refused.
+
+**Deviations from the plan, and why:** none.
+
+**Known remaining gaps, all named in the header and all present before this round:** a literal `$(` in single quotes, `$'…'` or after a backslash, and an opener after a quoted `&&`, `||` or `|`, hide a later `||`, `&` or `;`. Not fixed: a text lint cannot see quoting, and the plan rules out a shell parser.
+
 ## Log
 
 - 2026-12-20 — implemented: 6 plan tasks, build passes · cost: codeo 1.4.0 · 72m · sonnet-5-5 693k in + 18.2M cached / 106k out · time: model 72m11s · tools 0m13s · network 0m01s · engineer 0m00s · idle 0m00s · wall 72m25s · on linux-x86_64
 - 2026-12-20 — implemented round 2 (qc round 1: F1-F4), build passes · cost: codeo 1.4.0 · 32m · sonnet-5-5 386k in + 7M cached / 42k out · time: model 12m58s · tools 3m49s · network 0m02s · engineer 14m46s · idle 0m00s · wall 31m35s · on linux-x86_64
+- 2026-12-20 — implemented round 3 (qc round 2: F1-F3), build passes · cost: codeo 1.4.0 · 13m · sonnet-5-5 97k in + 2.4M cached / 14k out · time: model 11m07s · tools 2m20s · network 0m02s · engineer 0m00s · idle 0m00s · wall 13m29s · on linux-x86_64
