@@ -335,7 +335,13 @@ for run in 'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c
     'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && sh /a || true && test -x /usr/bin/agy' \
     'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && sh /a && { agy install || true; } && x || true && test -x /a' \
     'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && sh /a & test -x /a && y' \
-    'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && chmod +x /a; true'; do
+    'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && chmod +x /a; true' \
+    'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha; tar -xzf /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && { sha256sum -c /a.sha; } ; tar -xzf /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && ( echo "s  /a" | sha256sum -c - ) && y || true && w' \
+    'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha ) && x || true && y' \
+    'RUN curl -fsSL https://e.test/x -o /a && { if x; then sha256sum -c /a.sha; fi; } ; tar -xzf /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && if c; then sha256sum -c /a.sha; else y; fi && x || true && w'; do
     root=$(scratch_root)
     add_line "$root/$template" "$run"
     run_check "$root" check
@@ -350,6 +356,25 @@ case_desc=check_accepts_a_later_or_that_a_final_and_still_guards
 for run in 'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && tar -xzf /a -C /opt && { agy install || true; } && test -x /usr/bin/agy' \
     'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && v="$(cat /v || echo 0)" && sh /a' \
     'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && ( agy install || true ) && test -x /a'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$run"
+    run_check "$root" check
+    assert_eq "$run: status" 0 "$status"
+    assert_eq "$run: output" "" "$out"
+done
+
+case_desc=check_accepts_a_semicolon_inside_a_later_group
+# A ; inside a group, if or loop opened after the check is that group's own, not the check's status; a check that ends a then or else
+# branch hands over to what follows the if; a ; after elif's condition belongs to the elif.
+for run in 'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && if [ -d /x ]; then rm -rf /x; fi && tar -xzf /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && { tar -xzf /a; rm -f /a; } && true' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && ( cd /x; tar -xzf /a ) && true' \
+    'RUN if [ -f /k ]; then curl -o /a https://e.test/1 && sha256sum -c /a.sha; else curl -o /a https://e.test/2 && sha256sum -c /a.sha; fi && tar -xzf /a' \
+    'RUN if [ -f /k ]; then curl -o /a https://e.test/1 && sha256sum -c /a.sha; elif [ -f /j ]; then true; else y || true; fi && tar -xzf /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && for u in a b; do tar -xzf /a; done && true' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && { if x; then y; fi; } && true' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && ( for a in b; do c; done ) && true' \
+    'RUN curl -fsSL https://e.test/x -o /a && ( echo "s  /a" | sha256sum -c - ) && ( y || true ) && w'; do
     root=$(scratch_root)
     add_line "$root/$template" "$run"
     run_check "$root" check
