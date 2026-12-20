@@ -420,8 +420,11 @@ is the container the message names.
 6. **Record and report.** Append every decision to the ledger — built from the intake branch's
    copy, as above — and, for the dossiers named on the `Dossiers read:` line, the rows
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/triage-scan.sh" settle <N>…` prints (merged into the ledger like any other row).
+   Write no `|` in an Item or a Decision: a `|` splits a ledger cell.
    Write this run's decision rows to the local ledger copy before calling `settle`, since `settle` reads the local ledger;
    a `settle` call made earlier treats every item decided this run as still open.
+   When the `Dossiers read:` line names no dossier, make no `settle` call.
+   A run abandoned before this step writes no `scan:<N>` row, so the next run reads those dossiers again.
    Call `settle` only with the dossiers on the `Dossiers read:` line whose every item has a recorded firm decision in the ledger,
    that is, every fingerprint listed beside the number has a firm row in the ledger, written this run or an earlier one.
    A dossier with a fingerprint that has no row at all stays out of the call.

@@ -277,6 +277,11 @@ ledger=$(ledger_meet '| `fp1` | item | filed #4 | 2026-10-01 |' '| `fp1` | item 
 assert_contains "filed stays" '| `fp1` | item | filed #4 | 2026-10-01 |' "$ledger"
 assert_eq "one row" 1 "$(grep -c '^| `' <<<"$ledger")"
 
+case_desc="deferred_with_a_pipe_cannot_replace_filed"
+ledger=$(ledger_meet '| `fp1` | item | filed #4 | 2026-10-01 |' '| `fp1` | item | deferred — until a|b | 2026-10-09 |')
+assert_contains "filed kept" '| `fp1` | item | filed #4 | 2026-10-01 |' "$ledger"
+assert_eq "one row" 1 "$(grep -c '^| `fp1`' <<<"$ledger")"
+
 case_desc="deferred_cannot_replace_dismissed"
 ledger=$(ledger_meet '| `fp1` | item | dismissed | 2026-10-01 |' '| `fp1` | item | deferred — later | 2026-10-09 |')
 assert_contains "dismissed stays" '| `fp1` | item | dismissed | 2026-10-01 |' "$ledger"
