@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 156
+# codeo-template: 157
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -3742,7 +3742,8 @@ go_start_container() {
 # "go: <step>: <reason>" (and, for init and verify, the run's result text) and the later steps do not run. Only a
 # Ready card starts; init runs with CODEO_LAUNCH=caller, so the container is started here by go_start_container.
 # Prints "container: <name>" ("sandbox:" for a sandbox), "branch: <branch>" and "host: <name>" (local, or the pool
-# host); everything else goes to stderr.
+# host); everything else goes to stderr. A run that reports permission denials but pushed its one branch is a note,
+# not a failure; a denied run that pushed none stops at init without the sign-out hint.
 cmd_go() {
     local n="" arg yes="" root dir out rc status ready result branch errf berr kind row state res issue
     local -a found=()
@@ -3853,14 +3854,17 @@ cmd_go() {
         go_init_fail "permission_denials in claude's output is not a list"
     denied=$(jq -r '[(.permission_denials // [])[] | if type == "object" and (.tool_name | type) == "string" then .tool_name else "unknown" end] | join(", ")' <<<"$out") ||
         go_init_fail "could not read permission_denials from claude's output"
-    [[ -z "$denied" ]] || go_init_fail "the run was denied permission (${denied})"
 
     out=$(go_branches "$n" verify) || exit 1
-    [[ -n "$out" ]] || go_fail verify "the run pushed no branch holding .codeo/$n/init.md; nothing started" "$result"
+    if [[ -z "$out" ]]; then
+        [[ -z "$denied" ]] || go_fail init "the run was denied permission (${denied})" "$result"
+        go_fail verify "the run pushed no branch holding .codeo/$n/init.md; nothing started" "$result"
+    fi
     mapfile -t found <<<"$out"
     [[ ${#found[@]} -eq 1 ]] ||
         go_fail verify "several branches hold .codeo/$n/init.md (${found[*]}); pass one: codeo issue $n <branch>" "$result"
     branch=${found[0]}
+    [[ -z "$denied" ]] || echo "codeo: note: go: init: recovered from permission denial(s) (${denied})" >&2
 
     kind=$kind_flag
     [[ -n "$kind" ]] || kind=$(saved_default)
