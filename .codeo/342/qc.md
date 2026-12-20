@@ -534,9 +534,9 @@ Graded base: aef151a811c35b7d830273675a2e4663e7637a3c
 #### Review — agy
 
 `review.sh manifest qc` sent `criteria.md` (901 bytes, from the issue body, which agrees with `init.md`), `diff.patch` (313698 bytes) and `description.txt` (121 bytes), 314720 bytes in all (`repoContext=false`); `run qc` exit 0. No Claude reviewer was dispatched (`agy` alone). Its findings, each checked against the code or the host:
-- **A1 (blocking per agy) — `timeout` runs unprivileged around `sudo -n` and cannot end root-owned `sudo`/`runuser`/`find`/agy (`scripts/review.sh:1055`, `:587-601`, `lib/agy-boundary.sh:118`, `:551`).** source: agy. Not reproduced. On this host `timeout -k 2 2 sudo -n sleep 20` returned 124 after 2 s with nothing left; a `kill -TERM` of a `sudo -n sleep` child returned 0 and the child ended (143); `timeout -k 2 2 sudo -n runuser -u nobody -- sleep 23` and the same with a TERM-ignoring child returned 137 after 4-5 s with nothing left. `sudo` relays the signal and `runuser` ends its session, so the claim that a hung agy outlives its limit does not hold here. Recorded as not a finding.
-- **A2 (blocking per agy) — criterion 1 as written.** source: agy. Q5 answered: graded by the recorded reading, met; F3 below.
-- **A3 (blocking per agy) — criterion 4 as written.** source: agy. Q5 answered: graded by the recorded reading, met; F3 below.
+- **A1 (non-blocking; agy rated it high severity, not reproduced) — `timeout` runs unprivileged around `sudo -n` and cannot end root-owned `sudo`/`runuser`/`find`/agy (`scripts/review.sh:1055`, `:587-601`, `lib/agy-boundary.sh:118`, `:551`).** source: agy. Not reproduced. On this host `timeout -k 2 2 sudo -n sleep 20` returned 124 after 2 s with nothing left; a `kill -TERM` of a `sudo -n sleep` child returned 0 and the child ended (143); `timeout -k 2 2 sudo -n runuser -u nobody -- sleep 23` and the same with a TERM-ignoring child returned 137 after 4-5 s with nothing left. `sudo` relays the signal and `runuser` ends its session, so the claim that a hung agy outlives its limit does not hold here. Recorded as not a finding.
+- **A2 (non-blocking; agy rated it high severity, answered at Q5) — criterion 1 as written.** source: agy. Q5 answered: graded by the recorded reading, met; F3 below.
+- **A3 (non-blocking; agy rated it high severity, answered at Q5) — criterion 4 as written.** source: agy. Q5 answered: graded by the recorded reading, met; F3 below.
 - **A4 (non-blocking) — `_b_teardown` hands back `$scratch` without `! -L` (`lib/agy-boundary.sh:250`).** source: agy. Holds against the code: a symlink the second user leaves at the scratch path (after renaming the directory in a sticky `/tmp`) is `chown -h`'d to the invoking user and so escapes the sweep by uid; its target is never touched, and `review.sh`'s `remove_tree` removes it on that path. Recorded as F2.
 - **A5 (non-blocking) — `_b_up_run` fails open or unclear in three places (`lib/agy-boundary.sh:392,430,564,589`).** source: agy. Holds against the code: a failed `cd` gives an unrelated usage message; the world-writable scan passes on a `find` exit other than 124; exit 137 is read as a generic error. Recorded as F2.
 
@@ -549,7 +549,7 @@ Graded base: aef151a811c35b7d830273675a2e4663e7637a3c
 
 No issue was filed by this pass.
 
-**Routing.** Clear: no blocking finding. The two open blocking claims of round 6 are fixed with a recording at the reviewed code, criteria 1 and 4 are graded by the reading the engineer confirmed, and what remains is non-blocking and recorded. The engineer rewords criteria 1 and 4 on #342 before the pull request is opened. No environment is configured, so there is no lease to release.
+**Routing.** Clear: nothing in this round must stop the merge. Round 6's two open problems are fixed with a recording at the reviewed code, criteria 1 and 4 are graded by the reading the engineer confirmed, and what remains is non-blocking and recorded. The engineer rewords criteria 1 and 4 on #342 before the pull request is opened. No environment is configured, so there is no lease to release.
 
 **Verdict: clear — forward to `/codeo:close`.**
 
