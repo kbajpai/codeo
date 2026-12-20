@@ -15,7 +15,7 @@ tpl="$repo/templates/containers/.devcontainer/codeo.1"
 # shellcheck source=fixtures/help-harness.sh
 source "$repo/tests/fixtures/help-harness.sh"
 
-commands="home issue shell open list rm go done default update serve gate completion help"
+commands="home issue shell open list ls rm go done default update serve gate completion help"
 sections=$'NAME\nSYNOPSIS\nDESCRIPTION\nCOMMANDS\nOPTIONS\nEXIT STATUS\nENVIRONMENT\nFILES\nEXAMPLES\nSEE ALSO'
 case_name=""
 
@@ -261,6 +261,15 @@ case_list_says_whose_rows_it_shows() {
     done
 }
 
+case_list_entry_names_the_verbose_flags() {
+    local f entry
+    for f in "$page" "$tpl"; do
+        entry=$(text "$f" | awk '/^codeo list \[/{on=1; next} /^\.TP/{on=0} on')
+        grep -qF -- "--verbose" <<<"$entry" || fail "$f: the list entry lacks --verbose"
+        grep -qF -- "--full" <<<"$entry" || fail "$f: the list entry lacks --full"
+    done
+}
+
 case_serve_install_names_the_rebuild_and_the_pool_timeout_is_listed() {
     local f
     for f in "$page" "$tpl"; do
@@ -284,6 +293,7 @@ cases=(
     case_serve_variables_are_in_help_and_page
     case_serve_install_names_the_rebuild_and_the_pool_timeout_is_listed
     case_list_says_whose_rows_it_shows
+    case_list_entry_names_the_verbose_flags
     case_template_matches_the_live_page
     case_no_placeholder_survives_a_render
     case_no_empty_paragraph_macro

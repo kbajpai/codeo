@@ -222,9 +222,16 @@ expect_no_script() {
     ! grep -q '^codeo-.*\.sh ' "$cm_dir/calls" || fail "a script was called: $(cat "$cm_dir/calls")"
 }
 
-# list_stubs: replace the docker and git stubs with ones that answer list: docker ps prints
-# $d/docker_out, docker exec codeo-<N> ... prints $d/dbranch_codeo-<N>, docker inspect <name> prints the owner label $d/downer_<name>, and git -C <dir> branch
-# --show-current prints $d/gbranch_<basename dir>; a docker_fail file makes docker exit 1.
+# list_stubs: replace the docker and git stubs with ones that answer list. docker ps prints $d/docker_out (lines
+# name<TAB>state<TAB>status); docker inspect --format ...Mounts... <names> prints, for each trailing name, the line in
+# $d/dinfo_<name> (image<TAB>workspace mount), after "/<name><TAB>" like docker's {{.Name}}; dinfo_fail makes it fail, dinfo_noise
+# adds a stderr line; git rev-parse fails when gnorepo_<basename dir> exists; docker inspect <name> (the owner label) prints $d/downer_<name>; docker exec
+# <name> ... prints $d/dprobe_<name>, or $d/dimg_<name> for image-check.sh and $d/dlock_<name> for .codeo/active; docker stats
+# prints $d/dstats_out; docker volume inspect ... <name> prints $d/dvol_<name>; docker volume ls prints $d/dvols_out, or
+# fails with $d/dvols_err when dvols_fail exists. A dinfo line may go on with the labels owner,
+# repo, kind and the mounts, each after a tab. docker exec <name> ... prints $d/dprobe_<name> (branch, clean or dirty, count of commits on no origin branch, one per line). git -C <dir>
+# prints $d/gbranch_<basename dir> for branch, $d/gstatus_<basename dir> for status and $d/grev_<basename dir> for rev-list; a
+# docker_fail file makes docker exit 1.
 list_stubs() {
     cat >"$cm_dir/bin/docker" <<'STUB'
 #!/bin/bash
@@ -234,8 +241,28 @@ echo "ctx=${CODEO_CONTEXT-} img=${CODEO_SBX_IMAGE-} checkout=${CODEO_CHECKOUT-} 
 if [[ -e "$d/docker_fail" ]]; then cat "$d/docker_err" >&2 2>/dev/null; exit 1; fi
 case "$1" in
     ps) cat "$d/docker_out" 2>/dev/null || true ;;
-    exec) cat "$d/dbranch_$2" 2>/dev/null || true ;;
-    inspect) cat "$d/downer_${!#}" 2>/dev/null || true ;;
+    exec)
+        case "$*" in
+            *image-check.sh*) cat "$d/dimg_$2" 2>/dev/null || true ;;
+            *.codeo/active*) cat "$d/dlock_$2" 2>/dev/null || true ;;
+            *) cat "$d/dprobe_$2" 2>/dev/null || true ;;
+        esac ;;
+    stats) cat "$d/dstats_out" 2>/dev/null || true ;;
+    volume)
+        [[ "$2" != inspect ]] || cat "$d/dvol_${!#}" 2>/dev/null || true
+        if [[ "$2" == ls ]]; then
+            [[ ! -e "$d/dvols_fail" ]] || { cat "$d/dvols_err" >&2 2>/dev/null; exit 1; }
+            cat "$d/dvols_out" 2>/dev/null || true
+        fi ;;
+    inspect)
+        if [[ "$*" == *.Mounts* ]]; then
+            [[ ! -e "$d/dinfo_noise" ]] || echo "WARNING: noise on stderr" >&2
+            [[ ! -e "$d/dinfo_fail" ]] || { echo "Error: No such object" >&2; exit 1; }
+            shift 3
+            for n in "$@"; do printf '/%s\t' "$n"; cat "$d/dinfo_$n" 2>/dev/null || printf 'img\t\n'; done
+        else
+            cat "$d/downer_${!#}" 2>/dev/null || true
+        fi ;;
 esac
 exit 0
 STUB
@@ -243,7 +270,22 @@ STUB
 #!/bin/bash
 d=${0%/bin/*}
 echo "${0##*/} $*" >>"$d/calls"
-[[ "$1" == -C ]] && cat "$d/gbranch_${2##*/}" 2>/dev/null
+if [[ "$1" == -C ]]; then
+    dirarg=$2
+    shift 2
+    while [[ "$1" == -* ]]; do
+        [[ "$1" != -c ]] || shift
+        shift
+    done
+    sub=$1
+    set -- -C "$dirarg" "$sub"
+    case "$sub" in
+        branch) cat "$d/gbranch_${2##*/}" 2>/dev/null ;;
+        status) cat "$d/gstatus_${2##*/}" 2>/dev/null ;;
+        rev-list) cat "$d/grev_${2##*/}" 2>/dev/null ;;
+        rev-parse) [[ ! -e "$d/gnorepo_${2##*/}" ]] || exit 128 ;;
+    esac
+fi
 exit 0
 STUB
     chmod +x "$cm_dir/bin/docker" "$cm_dir/bin/git"

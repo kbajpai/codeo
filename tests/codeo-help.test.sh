@@ -12,7 +12,7 @@ script="$repo/.devcontainer/codeo"
 # shellcheck source=fixtures/help-harness.sh
 source "$repo/tests/fixtures/help-harness.sh"
 
-commands="home issue shell open list rm go done default update serve gate completion help"
+commands="home issue shell open list ls rm go done default update serve gate completion help"
 seven=$'NAME\nSYNOPSIS\nDESCRIPTION\nOPTIONS\nEXIT STATUS\nENVIRONMENT\nEXAMPLES'
 case_name=""
 
@@ -111,8 +111,8 @@ case_every_variable_is_documented() {
 
 case_every_command_has_a_page_of_help() {
     local got want c
-    got=$(grep -E '^ +[a-z|-]+\) cmd_' "$script" | grep -oE 'cmd_[a-z]+' | sed 's/^cmd_//' | sort -u | tr '\n' ' ')
-    want=$(printf '%s\n' $commands version | sort | tr '\n' ' ')
+    got=$(grep -E '^ +[a-z| -]+\) cmd_' "$script" | grep -oE 'cmd_[a-z]+' | sed 's/^cmd_//' | sort -u | tr '\n' ' ')
+    want=$(printf '%s\n' $commands version | grep -vx ls | sort | tr '\n' ' ')
     [[ "$got" == "$want" ]] || fail "main dispatches: $got; want: $want"
     h_setup
     for c in $got; do
@@ -127,7 +127,7 @@ page_section() {
     awk -v h="$2" '$0 == h { on = 1; next } /^[A-Z][A-Z ]*$/ { on = 0 } on && NF' <<<"$1"
 }
 
-hostcommands="home issue shell open list rm go done default update serve gate completion"
+hostcommands="home issue shell open list ls rm go done default update serve gate completion"
 
 case_every_command_three_ways() {
     h_setup
@@ -225,7 +225,7 @@ case_every_variable_is_in_some_page() {
             home) want="CODEO_OWNER CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_CONTEXT CODEO_NO_GH_AUTH" ;;
             issue | shell) want="CODEO_OWNER CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_CONTEXT CODEO_SBX CODEO_SBX_IMAGE CODEO_NO_GH_AUTH" ;;
             open) want="CODEO_OWNER CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_SBX CODEO_SBX_IMAGE CODEO_CODE CODEO_SSH_HOST" ;;
-            list) want="CODEO_OWNER CODEO_HOME CODEO_SBX" ;;
+            list | ls) want="CODEO_OWNER CODEO_HOME CODEO_SBX" ;;
             rm) want="CODEO_OWNER CODEO_HOME CODEO_RAW_URL CODEO_SBX CODEO_TRACK CODEO_REPO_URL CODEO_NO_GH_AUTH" ;;
             go) want="$all CODEO_OWNER CODEO_NO_GH_AUTH" ;;
             done) want="CODEO_HOME_CLONE CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_SBX" ;;
@@ -249,7 +249,7 @@ case_every_variable_is_in_some_page() {
 case_per_command_help_says_whose_containers_it_means() {
     h_setup
     local c env_section
-    for c in home issue shell list rm go; do
+    for c in home issue shell list ls rm go; do
         h_run "$script" "$c" --help
         env_section=$(page_section "$h_out" ENVIRONMENT)
         grep -q '^  CODEO_OWNER  *not read' <<<"$env_section" || fail "$c: ENVIRONMENT does not list CODEO_OWNER as not read"
@@ -266,6 +266,14 @@ case_list_says_whose_rows_it_shows() {
     [[ "$h_out" == *unowned* ]] || fail "list --help does not name the unowned kind"
     [[ "$h_out" == *"owner label"* ]] || fail "list --help does not name the owner label"
     [[ "$h_out" != *"and this repository"* ]] || fail "list --help claims to filter by repository"
+}
+
+case_list_page_has_the_verbose_row() {
+    h_setup
+    h_run "$script" list --help
+    grep -qE '^  --verbose, --full  [^ ]' <<<"$(page_section "$h_out" OPTIONS)" || fail "list --help: no OPTIONS row for --verbose, --full"
+    grep -qF 'codeo list [--verbose | --full]' <<<"$(page_section "$h_out" SYNOPSIS)" || fail "list --help: SYNOPSIS lacks the flags"
+    [[ "$h_out" == *"starts nothing"* ]] || fail "list --help does not say nothing is started"
 }
 
 case_sbx_image_is_a_file() {
@@ -497,6 +505,7 @@ cases=(
     case_sbx_image_is_a_file
     case_per_command_help_says_whose_containers_it_means
     case_list_says_whose_rows_it_shows
+    case_list_page_has_the_verbose_row
     case_default_names_exit_1
     case_rm_dashdash_help_is_usage
     case_rm_unknown_option_names_its_own_help

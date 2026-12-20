@@ -131,11 +131,19 @@ codeo issue <N>
 
 With the host service, `/codeo:init` in the home container starts the issue's container itself, as `codeo go` does through the same pool, and you run no `codeo issue <N>`; if it cannot, it prints the manual commands. The service is optional and is set up once; see [*Running on the host*](setting-up.md#running-on-the-host).
 
-`codeo list` shows your own issue containers and sandboxes, plus any named without an owner:
+`codeo list` (or `codeo ls`) shows your own issue containers and sandboxes, plus any named without an owner, as a table with your `home` container first:
 
 ```bash
 codeo list
 ```
+
+```text
+ISSUE  KIND       NAME              WORKSPACE         STATE    UP/AGE   TREE   BRANCH
+home   container  codeo-alice-home  codeo-alice-home  running  4 hours  dirty  main
+#131   container  codeo-alice-131   codeo-alice-131   running  3 hours  clean  fix/a
+```
+
+`codeo list --verbose` adds the image, its freshness, resources, the workspace lock, and each container's labels and mounts.
 
 Open a shell in the issue's container and continue the workflow there:
 
