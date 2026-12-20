@@ -18,6 +18,7 @@ The code, the docs and #377's dossier are read. Q1-Q6 are open; nothing is draft
 **Options:** keep the re-read and state it plainly in the docs as the design (my pick) · show deferred items from the ledger row without re-reading the dossier.
 
 **Answer:**
+Keep the re-read for deferred dossiers and state it in the docs (engineer: "take your picks on all six" — Claude's pick).
 
 ### Q2 — F3: how is a `|` inside a ledger Decision cell handled?
 
@@ -25,6 +26,7 @@ The code, the docs and #377's dossier are read. Q1-Q6 are open; nothing is draft
 **Options:** (a) read conservatively: a `qc:`/`implement:` row is weak when any cell fragment after the fingerprint starts with `deferred` or `fix named`, in both `triage-scan.sh` and `intake.sh merge_ledger`, with a test in each, and the skill says to write a Decision without `|` (my pick: an Item fragment that happens to start with `deferred` then holds a dossier back, which is the safe direction) · (b) the same reading in `triage-scan.sh` only, `intake.sh` left as it is and named as a known limit · (c) no parser change: the skill forbids `|` in a Decision, `triage-scan.sh` treats a row with more than four cells as weak, and the limit is documented.
 
 **Answer:**
+The conservative `|` check in both `scripts/triage-scan.sh` and `scripts/intake.sh` (`merge_ledger` has the same `f[n - 2]` parser and stays in sync) (engineer, 2026-12-20, adding `intake.sh` to Claude's pick (a)).
 
 ### Q3 — F7 and the shared plan: does `prune.sh` remove every plan a dossier names, and what happens to a plan a kept dossier also names?
 
@@ -32,6 +34,7 @@ The code, the docs and #377's dossier are read. Q1-Q6 are open; nothing is draft
 **Options:** (a) every plan in the `## Outcome` that exists on `origin/<baseBranch>` is removed, except a plan that any dossier not pruned in this run also names, which stays while the dossier is still pruned (my pick) · (b) as (a), but a dossier sharing a plan with a kept one is held back whole, with the reason `plan shared with #<M>` · (c) keep the first-plan rule, add only the shared-plan guard, and state the single-plan scope in `docs/dossier.md`.
 
 **Answer:**
+Remove every plan a pruned dossier names, leaving any plan that a kept dossier also names (engineer: Claude's pick (a)).
 
 ### Q4 — F6: when a path to remove has local changes, does `prune.sh --apply` check first and print its own line, or do the docs just describe git's error?
 
@@ -39,6 +42,7 @@ The code, the docs and #377's dossier are read. Q1-Q6 are open; nothing is draft
 **Options:** add the check and a test, and name the new line in `docs/troubleshooting.md` and `docs/dossier.md` (my pick) · documentation only: say that git's own error is printed and nothing is removed.
 
 **Answer:**
+Add the pre-check before `git rm` that prints a `prune:` line when a target path has local changes (engineer: Claude's pick).
 
 ### Q5 — The `plansDir` check: does the literal exclude also go into `prune.sh`?
 
@@ -46,6 +50,7 @@ The code, the docs and #377's dossier are read. Q1-Q6 are open; nothing is draft
 **Options:** fix `prune.sh`'s pathspec too, with a test (my pick) · leave it and record it under `## Notes` for `/codeo:triage` to file.
 
 **Answer:**
+Fix `:(exclude,literal)` in `scripts/prune.sh` alongside `scripts/review.sh` (engineer: Claude's pick).
 
 ### Q6 — Does the plan also close the one deferred item of #377 that the issue text left out?
 
@@ -53,6 +58,7 @@ The code, the docs and #377's dossier are read. Q1-Q6 are open; nothing is draft
 **Options:** include it (my pick) · leave it out and record it under `## Notes` for `/codeo:triage`.
 
 **Answer:**
+Include the triage step 6 abandoned-run note, one sentence and one test (engineer: Claude's pick).
 
 ## Notes
 
@@ -66,6 +72,24 @@ Calls made without a question, because the issue or the code settles them. Say s
 - `plansDir` in `review.sh`: a leading `./` and a trailing `/` are stripped, then the value falls back to `docs/plans` when it is empty, has a `.` or `..` component, a glob character (`*`, `?`, `[`), a backslash or a leading `:`. So `./` and `*` fall back, `../x/..` already does (a test pins it), and `./myplans` keeps meaning `myplans`. Tried here with git 2.53: `:(exclude,literal)docs/plans` leaves 0 plan files in the archive; `:(exclude)./` and `:(exclude)*` fail with `pathspec … did not match any files`, which is today's loud failure.
 - F8: `docs/dossier.md` says outright that Glob's handling of `.rgignore` is not tested and is to be assumed absent.
 - Other workflows in flight: #441 and #491, both at `init` with no footprint and no changed files, so there is nothing to compare yet. `exclusive:` will name `skill:triage`.
+
+### agy review — 2026-12-20
+
+Advisory; sent `draft.md` and the issue's acceptance criteria only (31564 bytes, `repoContext` off). Verdict: all seven criteria covered, no blocking finding. Four non-blocking findings, all taken into the draft:
+
+- Review Focus promised a three-plan case Task 4 did not test: the line now says two plans, one missing, and Task 4 has a test for it (plan code `o`).
+- Task 5 did not say to register `run_the_plans_pathspecs_are_literal` in the `for c in` list: it does now.
+- Task 6 named step 5 and step 6 for the no-`|` sentence: it is step 6 only.
+- Tasks 7 and 8 counted lines with `grep -c`: both now loop over each required phrase and expect no output.
+
+### Footprint
+
+```
+files:      scripts/triage-scan.sh, scripts/intake.sh, scripts/prune.sh, scripts/review.sh, skills/triage/SKILL.md, tests/triage-scan.test.sh, tests/intake.test.sh, tests/prune.test.sh, tests/review.test.sh, tests/triage-skill.test.sh, docs/dossier.md, docs/troubleshooting.md, docs/skills.md, docs/review-engine.md, docs/configuration.md, changelog.d/412.md, docs/plans/2026-12-20-close-377-leftovers-412.md
+wiki:       none
+exclusive:  skill:triage
+sequenced:  none
+```
 
 ## Outcome
 
