@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Explored and rehearsed; two questions are open (Q1-Q2) and the plan is not drafted until they are answered. Everything else is settled in `## Notes`: the version, the pins, the assembled changelog section and the documentation drift found.
+Planned and approved: `docs/plans/2026-12-20-release-v1-5-0-516.md` (unstaged). Q1-Q2 are answered and nothing is open. Next is `/codeo:implement`, which runs Part 1 (Tasks 1-5) on this branch.
 
 ## Questions
 
@@ -53,6 +53,24 @@ Advisory, `agy` cue; two files sent (the draft, 19850 bytes, and the issue's acc
 - **Taken in part:** the finding that a pin refresh puts three Dockerfiles in the release PR is right, and Step 6's expected file list now allows them. Its second half (the manifest going out of sync) is not: the Dockerfiles are seed files, so no managed file or manifest line changes, as the checklist says.
 - **Not taken, said plainly:** the five lagging summaries left out by Q2 option A are omissions in detailed-page-correct text, with one exception worth knowing: `codeo.1`'s `codeo list` KIND list names three kinds and omits `volume`, so it is a closed list that is incomplete rather than a missing sentence. The engineer chose option A; it is a promise for `/codeo:triage`, not fixed here.
 
+- 2026-12-20 — **Not questions.** `inflight.sh --except 516`: `no other workflow in flight`, and no pull request is open. No invariants document, no shared environment (no `Needs lease:` task) and no `wiki` module are configured; the plan overlay has no `plan-shape`, `proof-of-done` or `wiki-rules` section (exit 3 each), so the generic shape and the existing pages' conventions apply. The lock's `host` is `container`, so `publish`, the update and rebuild are marked `Runs on: the engineer's host`, each a single neutral command, so no shell question is needed. The `skill` exclusive resource covers `skills/**` and `tests/*-skill.test.sh`; no option in Q2 touches either, so the footprint's `exclusive:` is `none`. Out of scope by the issue and not planned: changing `docs/release-checklist.md` or `tools/release.sh`, and post-release housekeeping (step 9).
+
+## Outcome
+
+Plan saved to `docs/plans/2026-12-20-release-v1-5-0-516.md` (unstaged, approved by the engineer). Shape: a plan under `docs/plans/` with checkbox tasks, in two parts (Q1: two pull requests, docs first): Part 1 on this branch (Tasks 1-5), Part 2 after it merges (Tasks 6-11). No reference doc.
+
+**Decisions:**
+- Version `v1.5.0`, confirmed against the thirteen fragments on `main` at `31a7a72`; the assembled section reads `Config schema: 1 (unchanged)`, `Shared state: none`, `Safe to bump mid-workflow: yes`. Rehearsed `prepare v1.5.0` in a scratch clone: exit 0, sums all `OK`.
+- Q1: two pull requests, docs first, so the fixes ship in the tag. Q2 option A: four wrong statements fixed (`docs/handoff.md` `meta` row; `README.md` and `docs/skills.md` `meta` wording; `CONTRIBUTING.md` macOS `doctor` sentence; `XDG_CONFIG_HOME` in `codeo.1` and `.devcontainer/README.md`).
+- Found by the rehearsal, not asked: `tests/agy-spike-fixtures.test.sh` reads `changelog.d/362.md` and fails once `prepare` deletes it, which would make `publish` refuse; Task 1 fixes it with the repository's own fall-back-to-`CHANGELOG.md` pattern. The known sandbox failure in `review.test.sh` is recorded, not fixed.
+- The agy review (advisory) added a checkout-to-`main` step before the rebuild, a re-check of the fragments when Part 2 starts, and the `CODEO_VERSION` and `.TH` checks.
+
+**Options rejected:** release only with the docs after; docs inside the release PR (not possible); Q2 options B (the other lagging summaries) and C (README row only).
+
+**Documentation pages the plan changes:** `docs/handoff.md`, `README.md`, `docs/skills.md`, `CONTRIBUTING.md`, `templates/containers/.devcontainer/codeo.1` (with its regenerated copies) and `.devcontainer/README.md`. No wiki module. Promises for `/codeo:triage`, not filed now: the five lagging summaries of Q2 option B, among them `codeo.1`'s `codeo list` KIND list omitting `volume`.
+
+**Intake questions resolved:** the version (criterion 1). No `/codeo:issue` filed; the `engineering` skills were not needed (no new components or technology choice).
+
 ### Footprint
 
 ```
@@ -62,12 +80,7 @@ exclusive:  none
 sequenced:  none
 ```
 
-- 2026-12-20 — **Not questions.** `inflight.sh --except 516`: `no other workflow in flight`, and no pull request is open. No invariants document, no shared environment (no `Needs lease:` task) and no `wiki` module are configured; the plan overlay has no `plan-shape`, `proof-of-done` or `wiki-rules` section (exit 3 each), so the generic shape and the existing pages' conventions apply. The lock's `host` is `container`, so `publish`, the update and rebuild are marked `Runs on: the engineer's host`, each a single neutral command, so no shell question is needed. The `skill` exclusive resource covers `skills/**` and `tests/*-skill.test.sh`; no option in Q2 touches either, so the footprint's `exclusive:` is `none`. Out of scope by the issue and not planned: changing `docs/release-checklist.md` or `tools/release.sh`, and post-release housekeeping (step 9).
-
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-20 — Q1-Q2 raised · cost: codeo 1.4.0 · 6m · fable-5-2 119k in + 1M cached / 6k out · sonnet-5-5 375k in + 12.8M cached / 42k out · time: model 6m15s · tools 0m05s · network 0m04s · engineer 0m00s · idle 0m00s · wall 6m24s · on linux-x86_64
+- 2026-12-20 — planned: docs/plans/2026-12-20-release-v1-5-0-516.md · cost: codeo 1.4.0 · 22m · fable-5-2 119k in + 1M cached / 6k out · sonnet-5-5 425k in + 17.5M cached / 75k out · agy 19k in + 12k cached / 33k out (31k thinking, 3m32s, 1 run) · time: model 15m58s · tools 3m39s · network 0m07s · engineer 2m43s · idle 0m00s · wall 22m27s · on linux-x86_64
