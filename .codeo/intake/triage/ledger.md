@@ -1104,7 +1104,7 @@
 | `implement:483:doc-promises` | five documentation promises (installer lines, overlay pointer, usage.sh line, clock.sh comment, release-checklist step 5) | filed #487 | 2026-12-18 |
 | `implement:483:minor-parked` | clock.md `±HHMM` and CONTRIBUTING `macMode off` ssh probe | filed #487 | 2026-12-18 |
 | `issue:482` | #473 test-fixture, docs and test-hygiene leftovers, Backlog, priority: low | backlog — let #476 land first (overlaps docs/gate.md and doctor tests) | 2026-12-18 |
-| `branch:release/v1.4.0` | Still on origin after PR #485 merged | dismissed — engineer deletes merged release branches by hand | 2026-12-18 |
+| `branch:release/v1.4.0` | Merged via #485, still on origin | dismissed — engineer deletes merged release branches by hand | 2026-12-20 |
 | `scan:483` | every item decided | scanned | 2026-12-18 |
 | `issue:487` | Close the documentation leftovers from #483, Backlog, priority: low | ready | 2026-12-18 |
 | `issue:489` | Support a reversible, per-user switch between GitHub CI and local (+ macOS) testing, not on the board, priority: medium | ready | 2026-12-19 |
@@ -1133,3 +1133,56 @@
 | `qc:428:F1` | Plan Task 1 Step 3 names the wrong FAIL line (guard's name); deviation already in implement.md | dismissed — nothing goes wrong, plan already merged and archived | 2026-12-19 |
 | `qc:428:rm-shim` | review.test.sh rm-shim case fails under the session rm wrapper at the merge base | dismissed — same container-only rm-guard harness artefact as qc:403:F10 and qc:451:F4 | 2026-12-19 |
 | `scan:428` | every item decided | scanned | 2026-12-19 |
+| `qc:433:F14` | #433 redaction gap, non-blocking | filed #508 | 2026-12-20 |
+| `qc:433:F15` | #433 redaction gap, non-blocking | filed #508 | 2026-12-20 |
+| `qc:433:F19` | #433 redaction gap, non-blocking | filed #508 | 2026-12-20 |
+| `qc:433:F20` | #433 redaction gap, non-blocking | filed #508 | 2026-12-20 |
+| `qc:433:F21` | #433 redaction gap, non-blocking | filed #508 | 2026-12-20 |
+| `qc:433:F13` | #433 finding | dismissed — already fixed in #433 round 4/5 (qc.md round 5) | 2026-12-20 |
+| `qc:433:F17` | #433 finding | dismissed — already fixed in #433 round 4/5 (qc.md round 5) | 2026-12-20 |
+| `qc:433:F18` | #433 finding | dismissed — already fixed in #433 round 4/5 (qc.md round 5) | 2026-12-20 |
+| `qc:433:F22` | #433 prose over-redacted into a misleading line | dismissed — accepted trade-off (redaction on the safe side) | 2026-12-20 |
+| `qc:452:F4` | #452 installer leftover, non-blocking | filed #509 | 2026-12-20 |
+| `qc:452:F5` | #452 installer leftover, non-blocking | filed #509 | 2026-12-20 |
+| `qc:452:F6` | #452 installer leftover, non-blocking | filed #509 | 2026-12-20 |
+| `qc:452:F7` | #452 installer leftover, non-blocking | filed #509 | 2026-12-20 |
+| `qc:452:F10` | #452 installer leftover, non-blocking | filed #509 | 2026-12-20 |
+| `qc:452:F11` | #452 installer leftover, non-blocking | filed #509 | 2026-12-20 |
+| `qc:452:F12` | #452 installer leftover, non-blocking | filed #509 | 2026-12-20 |
+| `qc:452:F13` | #452 installer leftover, non-blocking | filed #509 | 2026-12-20 |
+| `qc:452:F15` | #452 installer leftover, non-blocking | filed #509 | 2026-12-20 |
+| `qc:452:F16` | #452 installer leftover, non-blocking | filed #509 | 2026-12-20 |
+| `qc:452:F17` | #452 installer leftover, non-blocking | filed #509 | 2026-12-20 |
+| `qc:452:F18` | #452 installer leftover, non-blocking | filed #509 | 2026-12-20 |
+| `qc:452:F19` | #452 installer leftover, non-blocking | filed #509 | 2026-12-20 |
+| `qc:452:F20` | #452 installer leftover, non-blocking | filed #509 | 2026-12-20 |
+| `qc:452:F21` | #452 installer leftover, non-blocking | filed #509 | 2026-12-20 |
+| `qc:452:F22` | #452 installer leftover, non-blocking | filed #509 | 2026-12-20 |
+| `qc:452:F23` | #452 installer leftover, non-blocking | filed #509 | 2026-12-20 |
+| `qc:362:F6` | #362 spike capture/record leftover, non-blocking | filed #510 | 2026-12-20 |
+| `qc:362:F7` | #362 spike capture/record leftover, non-blocking | filed #510 | 2026-12-20 |
+| `qc:362:F9` | #362 spike capture/record leftover, non-blocking | filed #510 | 2026-12-20 |
+| `qc:362:F16` | #362 spike capture/record leftover, non-blocking | filed #510 | 2026-12-20 |
+| `qc:362:F21` | #362 spike capture/record leftover, non-blocking | filed #510 | 2026-12-20 |
+| `qc:362:F25` | #362 spike capture/record leftover, non-blocking | filed #510 | 2026-12-20 |
+| `qc:362:F26` | #362 spike capture/record leftover, non-blocking | filed #510 | 2026-12-20 |
+| `qc:362:F27` | #362 spike capture/record leftover, non-blocking | filed #510 | 2026-12-20 |
+| `qc:362:F28` | #362 spike capture/record leftover, non-blocking | filed #510 | 2026-12-20 |
+| `qc:362:F29` | #362 spike capture/record leftover, non-blocking | filed #510 | 2026-12-20 |
+| `qc:392:F4` | pins.sh check is a text lint for the key compare | filed #510 | 2026-12-20 |
+| `qc:392:F7` | tests/image-verify.test.sh outside the plan footprint | dismissed — the edit is needed and right | 2026-12-20 |
+| `qc:495:F1` | doctor skip reason wording, not a defect | dismissed — not a defect | 2026-12-20 |
+| `qc:495:F2` | no test for a non-github/local committed gate.mode with user local | filed #510 | 2026-12-20 |
+| `qc:500:F3` | lookup-failure and multi-branch denial output | dismissed — recorded plan decision (Q2) | 2026-12-20 |
+| `qc:500:F4` | empty tool_name denial prints no note | dismissed — unlikely, recorded plan decision | 2026-12-20 |
+| `qc:500:F5` | review.test.sh rm-shim vs rm-guard wrapper | dismissed — container-only rm-guard artefact, as qc:428:rm-shim | 2026-12-20 |
+| `qc:500:F6` | troubleshooting Fix sends a user to the same hook denial | filed #510 | 2026-12-20 |
+| `issue:508` | filed 2026-12-20 by this run, Backlog, priority: low | backlog | 2026-12-20 |
+| `issue:509` | filed 2026-12-20 by this run, Backlog, priority: low | backlog | 2026-12-20 |
+| `issue:510` | filed 2026-12-20 by this run, Backlog, priority: low | backlog | 2026-12-20 |
+| `scan:362` | every item decided | scanned | 2026-12-20 |
+| `scan:392` | every item decided | scanned | 2026-12-20 |
+| `scan:433` | every item decided | scanned | 2026-12-20 |
+| `scan:452` | every item decided | scanned | 2026-12-20 |
+| `scan:495` | every item decided | scanned | 2026-12-20 |
+| `scan:500` | every item decided | scanned | 2026-12-20 |
