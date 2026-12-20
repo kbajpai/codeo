@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 4 is written and goes back to `/codeo:implement`: round 3's blocking finding is fixed, but agy found one more fail-open, which this pass reproduced: a quoted `; else` or `; elif` at group depth 0 sets the sibling-skip and silences every later `||`, `&` and `;`. The four acceptance criteria are met and the whole suite's one failure is unrelated.
+Round 5 is written and clears: round 4's blocking finding is fixed and agy found nothing blocking. The four acceptance criteria are met, and the whole suite's one failure is unrelated and also fails on `origin/main`. One fail-open shape remains in the family the header already names, recorded below as non-blocking.
 
 ## Questions
 
@@ -207,9 +207,53 @@ No issue was filed from this pass. Four rounds in a row have each found one more
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 5 — 2026-12-20
+
+Graded base: ac2ea69aeb2a83e2e76548a0f755549643cfe7e2
+
+`sync-main.sh --abort-on-conflict`: "the branch already contains origin/main", exit 0, so no `Behind:` line and no files to re-check. Graded head: `9d97461` (code head `a551614`). `overlap.sh 441` and `overlap.sh --outside 441`: nothing printed, exit 0.
+
+**Scope.** `scope.sh origin/main HEAD`: `suite.shell=true` (suite shell needed for unclassified paths: `.codeo/441/{implement,init,plan,qc}.md`, `changelog.d/441.md`, `tools/pins.sh`), exit 0. No `deploy=` line: no shared environment is configured. Diff: 8 files changed, 971 insertions, 48 deletions.
+
+**Build.** The `shell` suite's `build` is `true`: exit 0.
+
+**Tests.** `bash tests/run.sh` (whole suite): `=== FAIL: review.test.sh`, `FAIL: run_repo_context_fails_closed_when_a_header_file_cannot_be_removed — exit: want [15] got [127]`, `1 case(s) failed`, `failed: review.test.sh`; every other file passed, `pins.test.sh` and `image-verify.test.sh` included. The same case fails the same way on `origin/main` (F4 below).
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| A fixture for `check && x \|\| true && y` fails the check, and a fixture for the shipped agy shape passes it | met | `tests/pins.test.sh` `check_refuses_a_check_whose_status_is_thrown_away` and `check_accepts_a_later_or_that_a_final_and_still_guards`; this pass's probes on a scratch copy: `C && x \|\| true && y` exit 1, the shipped shape `C && tar xf /a && { agy install \|\| true; } && test -x /usr/bin/agy` exit 0 |
+| Each of F30, F31 and F32 has a fixture that passes, or a header line that names it | met | `check_accepts_a_redirection_after_an_apt_install`, `check_accepts_a_semicolon_inside_a_later_group`, `check_accepts_a_paren_glued_to_the_checks_echo`; all pass in the suite run above |
+| The `tools/pins.sh` header lists `ONBUILD RUN` and the ungrouped `\|\| x && y` case if they remain unseen | met | both are read and refused, so neither is listed as unseen; the header (`tools/pins.sh:16`, `:26-29`) says how |
+| `bash tests/run.sh pins image-verify` passes | met | the whole-suite run above: only `review.test.sh` failed, so `pins` and `image-verify` passed |
+
+**Earlier blocking findings.** F1 of round 4 (blocking in round 4) — fixed by `a551614`: with the prefix `curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && `, `echo "ok; else fail" || true`, `echo "ok; elif fail" && x || true && y`, `echo "ok; else fail"; sh /a`, `echo "x;  else y" || true` and `echo "ok" ; else true || true` all exit 1 on the base commit `a963478` and now. Round 3's F1 (blocking in round 3) — fixed by `0163ad1`; round 2's F1 (blocking in round 2) — fixed by `85fee10`; round 1's F1 and F2 (blocking in round 1) — fixed by `756b519`. Their probe lines still exit 1. This pass re-ran about 90 probe lines on scratch copies of the Dockerfiles against the base commit and this head; the shapes the head accepts that the base refused are the sound `if … fi`, `for … done` and `{ …; }` groups, `0<&-`, `fi>/dev/null`, the documented quoted-opener and escaped-`$(` gaps, a shell syntax error, and the shape in F1 below.
+
+**Documentation.** No page under `docs/` describes these rules; the header of `tools/pins.sh` does, and it agrees with the code on depth, redirections, `ONBUILD` and the listed gaps, except for F1's shape and F2's duplicate sentence. `changelog.d/441.md` is in the form of `392.md`. Overlay rules (`invariants-extra`) and wiki rules: none (exit 3).
+
+#### Review — agy
+
+source: agy — summary: criteria met; two non-blocking findings, none blocking.
+
+- F1 (source: agy, reproduced here, non-blocking) — `tools/pins.sh:273,289`: a quoted `; else` or `; elif` inside a group that is not an `if` still sets the sibling skip.
+- F2 (source: agy, non-blocking) — the header names a check in an `if` condition in two places.
+
+#### Findings
+
+- **F1 — non-blocking, `/codeo:implement`'s (source: agy, reproduced here).** With a group open, a quoted `; else` or `; elif` is taken for the end of a then-branch, since depth is one integer for `(`, `{`, `if`, `for` and `while` alike. On a scratch copy, each line below exits 1 on the base commit and 0 now: `{ C && echo "a; else b" || true; } && sh /a`, `( C && echo "ok; else fail" || true )`, `for u in a b; do C && echo "ok; else fail"; done` (agy's two) and `if [ -f /k ]; then C && echo "x; else y" || true; fi`. The same text with `; fi`, `; }` or `; )` quoted stays refused. A real `then check; else …; fi` is textually identical to the quoted form, so telling them apart needs the quote tracking the plan rules out (a text lint, not a shell parser). It sits with the quoted-opener gaps the header already names, needs a string literal holding `; else` inside a group right after a check, and the round 4 blocking shape (the same text at depth 0, no group) is fixed. Not blocking; the header should name it beside them.
+- **F2 — non-blocking, `/codeo:implement`'s (source: agy).** The header says a check in the condition of an `if`, `while` or `until` is refused in the rules paragraph (the sentence moved there) and again under "What it cannot see" (`tools/pins.sh:51`). The two agree, so nothing contradicts; the second is redundant. Cosmetic.
+- **F3 — non-blocking, `/codeo:implement`'s:** the gaps the header already names, `(npx --yes pkg@x.y.z)` and a quoted `--checksum` flag in `ADD` stay recorded as in rounds 3 and 4.
+- **F4 — non-blocking, neither skill's:** `tests/review.test.sh` `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed` fails here and on `origin/main` (the `rm` guard wrapper). Pre-existing; not this change's.
+
+No issue was filed from this pass. Five rounds in a row have each found one more shape of a quoted or glued token skewing the lint's group bookkeeping, and the plan rules out the parser that would end the series. F1 is the one to name in the header or take to `/codeo:triage`; it does not stop the merge.
+
+**Routing.** Nothing blocks: round 4's fix holds, the four criteria are met, and what remains is documented limits of a text lint.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-20 — qc round 1: back to implement (2 blocking) · cost: codeo 1.4.0 · 33m · opus-5-5 296k in + 1.6M cached / 5k out · sonnet-5-5 302k in + 2.6M cached / 8k out · agy 27k in + 12k cached / 50k out (49k thinking, 5m23s, 1 run) · time: model 29m37s · tools 3m37s · network 0m02s · engineer 0m00s · idle 0m00s · wall 33m16s · on linux-x86_64
 - 2026-12-20 — qc round 2: back to implement (1 blocking) · cost: codeo 1.4.0 · 12m · opus-5-5 191k in + 1.9M cached / 7k out · sonnet-5-5 193k in + 1.3M cached / 6k out · agy 31k in + 38k cached / 54k out (52k thinking, 5m38s, 1 run) · time: model 6m23s · tools 5m25s · network 0m01s · engineer 0m00s · idle 0m00s · wall 11m49s · on linux-x86_64
 - 2026-12-20 — qc round 3: back to implement (1 blocking) · cost: codeo 1.4.0 · 13m · opus-5-5 351k in + 2.2M cached / 27k out · sonnet-5-5 36k in + 1.1M cached / 6k out · time: model 11m06s · tools 1m50s · network 0m01s · engineer 0m00s · idle 0m00s · wall 12m57s · on linux-x86_64
 - 2026-12-20 — qc round 4: back to implement (1 blocking) · cost: codeo 1.4.0 · 12m · opus-5-5 326k in + 1.4M cached / 3k out · sonnet-5-5 35k in + 3.8M cached / 8k out · agy 32k in + 38k cached / 52k out (51k thinking, 5m32s, 1 run) · time: model 4m25s · tools 7m26s · network 0m04s · engineer 0m19s · idle 0m00s · wall 12m14s · on linux-x86_64
+- 2026-12-20 — qc round 5: clear (0 blocking) · cost: codeo 1.4.0 · 12m · opus-5-5 182k in + 815k cached / 6k out · sonnet-5-5 31k in + 1.2M cached / 5k out · agy 33k in + 38k cached / 49k out (48k thinking, 5m21s, 1 run) · time: model 5m27s · tools 6m18s · network 0m06s · engineer 0m00s · idle 0m00s · wall 11m51s · on linux-x86_64
