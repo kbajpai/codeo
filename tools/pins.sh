@@ -225,7 +225,7 @@ group_depth() {
 check_run() {
     local rel=$1 start=$2 text=$3
     local run_re='(^|[[:space:]"'\''(`=\\])(/[^[:space:]"'\'']*/)?(curl|wget)([^[:alnum:]_.-]|$)'
-    local apt_re='(apt-get|apt)[[:space:]]+install([^;&|]|[0-9]*>&[0-9-]*|&>>?)*' url_re='[A-Za-z][A-Za-z0-9+.-]*://[^[:space:]"'\'';&|]*'
+    local apt_re='(apt-get|apt)[[:space:]]+install([^;&|)]|[0-9]*[<>]&[0-9-]*|&>>?)*' url_re='[A-Za-z][A-Za-z0-9+.-]*://[^[:space:])"'\'';&|]*'
     local stages=() seps=() cur="" sep="" i c two pending=0 piped=0 used=0 k stage w nxt j e m bad min sib dd d=0
     local depth=() hand_re='^[[:space:]]*(\}|\)|fi([[:space:])}]|$))'
     while [[ $text =~ $apt_re ]]; do text=${text/"${BASH_REMATCH[0]}"/ }; done
@@ -270,9 +270,9 @@ check_run() {
             [[ $nxt == ';' && ${stages[e + 1]:-} =~ ^[[:space:]]*(else|elif)([[:space:]]|$) ]] && nxt=""
             # For a sha*sum check, a ; or || or & at or below the lowest group depth reached since the check (depth[k] to start) throws
             # a failed check away, whatever follows it: check && x || true, ( ... ) || true, check && x &, check; x. One deeper than
-            # that is inside a group, if or loop opened after the check and is ignored. A ; that closes a group or an if, or that
-            # precedes then or do, hands over; one before else or elif ends a then-branch and the sibling branches up to the closing
-            # fi (depth below the branch's) are skipped, since only one of them runs.
+            # that is inside a group, if or loop opened after the check and is ignored. A ; that closes a group or an if hands over;
+            # one before else or elif ends a then-branch and the sibling branches up to the closing fi (depth below the branch's)
+            # are skipped, since only one of them runs.
             bad="" min=${depth[k]} sib=-1
             if [[ $w == sha256sum || $w == sha512sum ]]; then
                 for ((m = k + 1; m < ${#seps[@]}; m++)); do

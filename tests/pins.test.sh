@@ -234,6 +234,37 @@ for tail in '' ' && tar -xzf /x'; do
     assert_eq "output$tail" "" "$out"
 done
 
+case_desc=check_accepts_an_input_redirection_after_an_apt_install
+root=$(scratch_root)
+add_line "$root/$template" 'RUN curl -fsSL https://e.test/a.deb -o /a.deb && echo "s  /a.deb" | sha256sum -c - && apt-get install -y /a.deb 0<&- && sh /a'
+run_check "$root" check
+assert_eq "status" 0 "$status"
+assert_eq "output" "" "$out"
+
+case_desc=check_refuses_a_closer_eaten_by_the_apt_and_url_strip
+# shellcheck disable=SC2016 # the $( is fixture text, not to expand
+for run in 'RUN curl -fsSL https://e.test/a.deb -o /a.deb && echo "s  /a.deb" | sha256sum -c - && (apt-get install -y /a.deb) || true' \
+    'RUN curl -fsSL https://e.test/a.deb -o /a.deb && echo "s  /a.deb" | sha256sum -c - && (apt-get install -y /a.deb); sh /a' \
+    'RUN curl -fsSL https://e.test/a.deb -o /a.deb && echo "s  /a.deb" | sha256sum -c - && (echo https://e.test/ok) || true' \
+    'RUN curl -fsSL https://e.test/a.deb -o /a.deb && echo "s  /a.deb" | sha256sum -c - && v=$(apt-get install -y /a.deb) || true'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$run"
+    run_check "$root" check
+    assert_eq "$run: status" 1 "$status"
+    assert_line "$run: message" "$template" "cannot fail the build" "$out"
+done
+
+case_desc=check_accepts_an_apt_install_in_a_group_or_substitution_before_a_real_and
+# shellcheck disable=SC2016 # the $( is fixture text, not to expand
+for run in 'RUN curl -fsSL https://e.test/a.deb -o /a.deb && echo "s  /a.deb" | sha256sum -c - && (apt-get install -y /a.deb) && tar xf /a' \
+    'RUN curl -fsSL https://e.test/a.deb -o /a.deb && echo "s  /a.deb" | sha256sum -c - && v=$(apt-get install -y /a.deb) && sh /a'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$run"
+    run_check "$root" check
+    assert_eq "$run: status" 0 "$status"
+    assert_eq "$run: output" "" "$out"
+done
+
 case_desc=check_still_cuts_a_real_ampersand_after_apt_install
 root=$(scratch_root)
 add_line "$root/$template" 'RUN curl -fsSL https://e.test/a.deb -o /a.deb && echo "s  /a.deb" | sha256sum -c - && apt-get install -y /a.deb & echo done'
