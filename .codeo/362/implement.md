@@ -49,9 +49,24 @@ Step 2a merged `origin/main` (1 commit, no file this branch changes); `overlap.s
 - **Documentation pages changed:** the findings document and `tests/fixtures/agy/README.md`.
 - **Deviations from the plan:** none.
 
+### Round 3 — 2026-12-20
+(send-back from qc.md round 2)
+
+Step 2a: the branch already contained `origin/main`; `overlap.sh 362` printed nothing. Each QC finding was checked against the findings document, README and fixtures before editing.
+
+- **F13 (blocking) — fixed.** `spike-capture.sh:270` installs the dual layout and `install-dir` records its hook firing; A1 now says the dual layout was installed, listed and fired (root-only was only validated), and A2 says agy did install it while native discovery and claude loading stay not recorded. The Recommendations line no longer cites "(A1, A2)" for the layout holding (F17).
+- **F14 (blocking) — fixed.** "What could not be recorded and why" gains a bullet that hook output and failing/invalid behaviour were probed on `PreToolUse` only (time-box); A8 says so.
+- **F15 (blocking) — fixed.** README: `~/.gemini/config/` is not written by the install/uninstall/enable/disable/import subcommands; `--print` and `-i` runs use the real `HOME` and are not checked.
+- **Non-blocking fixed:** F18 (`--bare` cause not recorded, in A16 and the `--bare` bullet), F19 (`--disallowedTools` listed as not recorded), F20 (A5 counts six samples, five key lists), F22 (README names `transcripts-interactive --skip`), F23 (A2 repeat and A13 sentence tidied).
+- **Not changed:** F16 is the plan's accepted fourth verdict `not recorded` (findings line 16), to be noted in the pull request; F21 (cut result values) is already disclosed in the capture limits and needs a live re-capture (`rec_long` on the next run).
+- **Build:** suite `shell`, build `true`: exit 0. `bash tests/run.sh agy-spike-fixtures` printed "all cases passed" (the A2 wording pin kept its required opening).
+- **Documentation pages changed:** the findings document and `tests/fixtures/agy/README.md`. No code or fixture changed.
+- **Deviations from the plan:** none.
+
 ## Log
 
 
 - 2026-12-19 — Q1 raised (overlap with #342 at the hand-off check) · cost: codeo 1.4.0 · 416m · sonnet-5-5 2.6M in + 88.8M cached / 671k out · time: model 392m35s · tools 17m44s · network 0m03s · engineer 5m58s · idle 0m00s · wall 416m20s · on linux-x86_64
 - 2026-12-19 — implemented: all ten tasks built and reviewed, build ok · cost: codeo 1.4.0 · 418m · sonnet-5-5 2.6M in + 90.1M cached / 676k out · time: model 393m06s · tools 17m59s · network 0m06s · engineer 6m45s · idle 0m00s · wall 417m56s · on linux-x86_64
 - 2026-12-19 — round 2 (send-back from qc round 1): F1-F5, F8, F10-F13 fixed, F6/F7/F9 deferred, build ok · cost: codeo 1.4.0 · 14m · sonnet-5-5 185k in + 6.5M cached / 34k out · time: model 14m03s · tools 0m19s · network 0m00s · engineer 0m00s · idle 0m00s · wall 14m22s · on linux-x86_64
+- 2026-12-20 — round 3 (send-back from qc round 2): F13-F15 fixed, F18-F20, F22, F23 fixed, F16/F21 left, build ok · cost: codeo 1.4.0 · 5m · sonnet-5-5 150k in + 1.4M cached / 5k out · time: model 0m40s · tools 4m10s · network 0m01s · engineer 0m00s · idle 0m00s · wall 4m51s · on linux-x86_64
