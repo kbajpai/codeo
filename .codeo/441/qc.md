@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3 is written and goes back to `/codeo:implement`: round 2's blocking finding is fixed, but the opus reviewer found one more fail-open, which this pass reproduced: a closer glued to a redirection (`done</list`, `fi>/dev/null`, `}>/dev/null`) is not counted by `group_depth`. The four acceptance criteria are met and the whole suite's one failure is unrelated.
+Round 4 is written and goes back to `/codeo:implement`: round 3's blocking finding is fixed, but agy found one more fail-open, which this pass reproduced: a quoted `; else` or `; elif` at group depth 0 sets the sibling-skip and silences every later `||`, `&` and `;`. The four acceptance criteria are met and the whole suite's one failure is unrelated.
 
 ## Questions
 
@@ -162,8 +162,54 @@ No issue was filed from this pass.
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 4 — 2026-12-20
+
+Graded base: ac2ea69aeb2a83e2e76548a0f755549643cfe7e2
+
+`sync-main.sh --abort-on-conflict`: "the branch already contains origin/main", exit 0, so no `Behind:` line and no files to re-check. Graded head: `a06d1be` (code head `0163ad1`). `overlap.sh 441` and `overlap.sh --outside 441`: nothing printed, exit 0.
+
+**Scope.** `scope.sh origin/main HEAD`: `suite.shell=true` (suite shell needed for unclassified paths: `.codeo/441/{implement,init,plan,qc}.md`, `changelog.d/441.md`, `tools/pins.sh`), exit 0. No `deploy=` line: no shared environment is configured.
+
+**Build.** The `shell` suite's `build` is `true`: exit 0.
+
+**Tests.** `bash tests/run.sh` (whole suite): `=== FAIL: review.test.sh`, `FAIL: run_repo_context_fails_closed_when_a_header_file_cannot_be_removed — exit: want [15] got [127]`, `1 case(s) failed`, `failed: review.test.sh`; every other file passed, `pins.test.sh` and `image-verify.test.sh` included. Same failure as rounds 1-3 (F5 below): the same case fails the same way on `origin/main`.
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| A fixture for `check && x \|\| true && y` fails the check, and a fixture for the shipped agy shape passes it | met | `tests/pins.test.sh` `check_refuses_a_check_whose_status_is_thrown_away` and `check_accepts_a_later_or_that_a_final_and_still_guards`; probes on a scratch copy: `C && tar xf /a \|\| true && echo y` exit 1, the shipped shape `C && tar xf /a && { agy install \|\| true; } && agy --version` exit 0 |
+| Each of F30, F31 and F32 has a fixture that passes, or a header line that names it | met | `check_accepts_a_redirection_after_an_apt_install`, `check_accepts_a_semicolon_inside_a_later_group`, `check_accepts_a_paren_glued_to_the_checks_echo`; all pass in the suite run above |
+| The `tools/pins.sh` header lists `ONBUILD RUN` and the ungrouped `\|\| x && y` case if they remain unseen | met | both are read and refused; the header (`tools/pins.sh:16`, `:26-29`) says so and lists neither as unseen |
+| `bash tests/run.sh pins image-verify` passes | met | the whole-suite run above: only `review.test.sh` failed, so `pins` and `image-verify` passed |
+
+**Earlier blocking findings.** F1 of round 3 (blocking in round 3) — fixed by `0163ad1`: `while read l; do echo $l; done</list || true`, `if [ -f /k ]; then rm /k; fi>/dev/null || true`, `{ rm /k; }>/dev/null || true` and `for f in a; do rm $f; done>/dev/null; sh /a` after a check all exit 1 (base 1, previous head 0), and `&>file` is a lone `&`. F1 of round 2 (blocking in round 2) — fixed by `85fee10`, and F1 and F2 of round 1 (blocking in round 1) — fixed by `756b519`: their probe lines still exit 1. This pass re-ran about 70 probe lines (rounds 1-4's lists and new shapes) on scratch copies of the three Dockerfiles against the base commit `a963478` and this head. The only shapes this head accepts that the base refused are the sound `if … fi`, `for … done`, `{ …; }` groups, `0<&-`, the documented quoted-opener and escaped-`$(` gaps, `C && then if x || true` (a shell syntax error), and the quoted `; else` shape in F1 below. `{ …; }2>/dev/null || true` (accepted) is a syntax error in dash, so it is no gap.
+
+**Documentation.** The plan moves no page under `docs/`; checked: none describes these rules, the header of `tools/pins.sh` does. The header agrees with the code on the depth rule, redirections, `ONBUILD` and the listed gaps, except that it presents the refusal of a check in an `if`/`while`/`until` condition under "What it cannot see" (F3). `changelog.d/441.md` is in the form of `392.md` and now names what a text lint cannot see. Overlay rules (`invariants-extra`) and wiki rules: none (exit 3).
+
+#### Review — agy
+
+source: agy — summary: criteria met; one blocking fail-open, two non-blocking.
+
+- F1 (source: agy, reproduced here) — `tools/pins.sh:272,283-289`: a `;` followed by a stage starting with `else` or `elif` sets `sib=$dd` without requiring depth above 0, so a quoted `; else` at depth 0 sets `sib=0` and every later separator is skipped.
+- F2 (source: agy, non-blocking) — `tools/pins.sh:232` `hand_re`: `fi` is not followed by `<` or `>` in the closer test, so a check ending an `if` branch with a glued redirection is falsely refused.
+- F3 (source: agy, non-blocking) — `tools/pins.sh:42` and `tests/pins.test.sh:1030`: the header lists a refusal under "What it cannot see".
+
+#### Findings
+
+- **F1 — blocking, `/codeo:implement`'s (source: agy, reproduced here).** A quoted `; else` or `; elif` at group depth 0 hides every later `||`, `&` and `;`. On a scratch copy each line below exits 1 on the base commit (`a963478`) and 0 here, with the prefix `curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && `: `echo "ok; else fail" || true`, `echo "ok; elif fail" && x || true && y`, `echo "ok; else fail"; sh /a`, `echo "x;  else y" || true`. The same line with `; fi`, `; }` or `; )` in the quotes is still refused, so the miss is the sibling skip alone. Root cause: the cutting loop cuts the quoted `;`, and the stage that follows starts with `else` or `elif`; the code at `tools/pins.sh:272` (`nxt=""`) and `:283-289` (`sib=$dd`) treats it as the end of a then-branch although no `if` is open, and because `group_depth` clamps at 0, `sib=0` makes `[[ $sib -ge 0 && $dd -ge $sib ]]` true for every later stage. An `else` or `elif` branch can exist only inside an `if`, so both uses need depth above 0 (`depth[e]` for the first, `$dd` for the second). The shape of the fix: guard both with a depth test, then a fixture each (the four lines above, refused) and an accepting twin that keeps the real `if …; then check; else …; fi` shapes passing; add the header's wording for it only if something remains unseen.
+- **F2 — non-blocking, `/codeo:implement`'s (source: agy):** `RUN if [ -f /k ]; then curl -o /a https://e.test/1 && sha256sum -c /a.sha; fi>/dev/null && tar -xzf /a` is refused (base 1, head 1, so not a regression); `hand_re` takes `}` and `)` followed by a redirection but `fi` only before whitespace, `)`, `}` or end. Allow `<` and `>` after `fi`.
+- **F3 — non-blocking, `/codeo:implement`'s (source: agy):** the header sentence "a ; before then or do is not a hand-over, so a check in an if, while or until condition is refused" describes a refusal, not a limit, and sits under "What it cannot see". Move it to the rules paragraph.
+- **F4 — non-blocking, `/codeo:implement`'s:** the gaps the header already names (a literal `$(` that is single-quoted, in `$'…'` or backslash-escaped, and an opener after a quoted `&&`, `||` or `|`) stay recorded as limits of a text lint; `(npx --yes pkg@x.y.z)` and a quoted `--checksum` flag in `ADD` (round 3's F4, F5) are likewise unchanged and non-blocking.
+- **F5 — non-blocking, neither skill's:** `tests/review.test.sh` `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed` fails here and on `origin/main` (the `rm` guard wrapper). Pre-existing; not this change's.
+
+No issue was filed from this pass. Four rounds in a row have each found one more way a quoted or glued token skews the group-depth bookkeeping; every fix so far was local and correct. The next round could also add a short list of "quoted `;` followed by an else, elif, fi, `}` or `)` word" fixtures, so the whole family is pinned once.
+
+**Routing.** F1 is blocking and the code's: the plan's depth tracking has to treat `else`/`elif` as sibling markers only inside an open `if`. Fix it with a fixture per shape and re-run `bash tests/run.sh pins image-verify`; F2 and F3 may ride along; then `/codeo:qc` again.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-20 — qc round 1: back to implement (2 blocking) · cost: codeo 1.4.0 · 33m · opus-5-5 296k in + 1.6M cached / 5k out · sonnet-5-5 302k in + 2.6M cached / 8k out · agy 27k in + 12k cached / 50k out (49k thinking, 5m23s, 1 run) · time: model 29m37s · tools 3m37s · network 0m02s · engineer 0m00s · idle 0m00s · wall 33m16s · on linux-x86_64
 - 2026-12-20 — qc round 2: back to implement (1 blocking) · cost: codeo 1.4.0 · 12m · opus-5-5 191k in + 1.9M cached / 7k out · sonnet-5-5 193k in + 1.3M cached / 6k out · agy 31k in + 38k cached / 54k out (52k thinking, 5m38s, 1 run) · time: model 6m23s · tools 5m25s · network 0m01s · engineer 0m00s · idle 0m00s · wall 11m49s · on linux-x86_64
 - 2026-12-20 — qc round 3: back to implement (1 blocking) · cost: codeo 1.4.0 · 13m · opus-5-5 351k in + 2.2M cached / 27k out · sonnet-5-5 36k in + 1.1M cached / 6k out · time: model 11m06s · tools 1m50s · network 0m01s · engineer 0m00s · idle 0m00s · wall 12m57s · on linux-x86_64
+- 2026-12-20 — qc round 4: back to implement (1 blocking) · cost: codeo 1.4.0 · 12m · opus-5-5 326k in + 1.4M cached / 3k out · sonnet-5-5 35k in + 3.8M cached / 8k out · agy 32k in + 38k cached / 52k out (51k thinking, 5m32s, 1 run) · time: model 4m25s · tools 7m26s · network 0m04s · engineer 0m19s · idle 0m00s · wall 12m14s · on linux-x86_64
