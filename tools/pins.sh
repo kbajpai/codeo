@@ -23,9 +23,10 @@
 #           (on the check, on the echo or printf piped into it, or on a { ( if or then before them), is refused since it
 #           cannot fail the build (a RUN is sh -c with no -e and no pipefail); a ; that closes a group or an if (; } ; ) ; fi)
 #           is allowed and what follows the group is judged in its place, so { ... ; } || true is refused; after the check,
-#           the group depth is tracked: it counts the characters ( and ), the standalone words { and }, and if, while, until
-#           and for (up to fi and done) at any word position, never below 0, and a || , a lone & or a ; at the check's group
-#           depth or lower (the lowest depth reached since the check) is refused whatever follows it, && included, while one
+#           the group depth is tracked: it counts the closers ) } fi done wherever they stand, and the openers ( { if while until
+#           for only where a command word stands (the first word of a stage, or after then, else, elif, do, ! or another
+#           opener), so echo if or printf "(%s" opens nothing, plus $( anywhere; never below 0; a || , a lone & or a ; at the
+#           check's group depth or lower (the lowest depth reached since the check) is refused whatever follows it, && included, while one
 #           inside a group opened after the check is allowed (check && { x ; y ; } is fine; check && x || true && agy
 #           --version is refused, so the agy RUN groups its || true); a redirection (2>&1, &>file) after apt-get install is
 #           skipped, not taken for a lone &; a check at the end of a loop body (; done) is refused, since a loop's status is
@@ -35,8 +36,10 @@
 #           $ (a variable is not read), is refused unless its flags hold --checksum=sha256:<64 hex>: it is a second download
 #           nothing else checks. ADD of a local file and COPY are never refused.
 #       What it cannot see: an && or | inside quotes is cut like any other, so a quoted ; after a check (echo "done; ok") is
-#       refused; case ... esac after a check is refused because of its ;; ; a quoted or unbalanced ( or { after a check, and a
-#       bare if, for, while or until used as an argument (echo if), count as a group opener and can hide a later ; or ||;
+#       refused; case ... esac after a check is refused because of its ;; ; a $( inside single quotes counts as a group opener, and
+#       so does an opener keyword at command position inside an echo's here-document or a quoted string cut at a quoted ;, and
+#       either can hide a later ; or ||; a ; before then or do is not a hand-over, so a check in an if, while or until condition
+#       is refused;
 #       (npx --yes pkg@x.y.z) is refused because of its trailing ); --checksum="sha256:<hex>" quoted inside the flag is refused;
 #       wget -qO- URL | sha256sum -c - is taken as a check; a check behind a case branch label
 #       (a) sha256sum -c ...) is not a command word and does not count; sudo with options before a shell
@@ -190,19 +193,27 @@ has_bang() {
     done
 }
 
-# group_depth <stage> <depth>: sets d to the group depth after <stage>, given the depth before it. Counts the characters ( and ),
-# and the words { and } (so ${VAR} is not one), and the words if, while, until, for (openers) and fi, done (closers) wherever they
-# stand in the stage; then, do, else and elif change nothing. Depth never goes below 0, so a stray closer cannot excuse a later || or &.
-# d is the caller's variable (check_run's).
+# group_depth <stage> <depth>: sets d to the group depth after <stage>, given the depth before it. Closers count wherever they
+# stand: the characters ) and the words } fi done. Openers count only where a command word stands: the first word of the stage, or
+# after a leading then, else, elif, do or !, or after an opener. There if, while, until, { and ( open a group and keep the position
+# (a command follows), for opens one and ends it; any other word ends it, so echo if, echo { and printf "(%s" open nothing. A $(
+# opens a group anywhere, since it is one, and a command follows it. Depth never goes below 0, so a stray closer cannot excuse a
+# later || or &. d is the caller's variable (check_run's); words are split with read -ra, so a stage is never globbed.
 group_depth() {
-    local t=$1 w
+    local t=$1 w ws=() cmd=1 open=$'\x01'
     d=$2
+    t=${t//"\$("/ "$open" }
     t=${t//\(/ ( }
     t=${t//\)/ ) }
-    for w in $t; do
+    read -ra ws <<<"$t" || true
+    for w in ${ws[@]+"${ws[@]}"}; do
         case $w in
-            '(' | '{' | if | while | until | for) d=$((d + 1)) ;;
+            "$open") d=$((d + 1)); cmd=1 ;;
+            if | while | until | '{' | '(') if [[ $cmd -eq 1 ]]; then d=$((d + 1)); fi ;;
+            for) [[ $cmd -eq 1 ]] && d=$((d + 1)); cmd=0 ;;
+            then | else | elif | do | '!') ;;
             ')' | '}' | fi | done) [[ $d -eq 0 ]] || d=$((d - 1)) ;;
+            *) cmd=0 ;;
         esac
     done
 }
@@ -216,7 +227,7 @@ check_run() {
     local run_re='(^|[[:space:]"'\''(`=\\])(/[^[:space:]"'\'']*/)?(curl|wget)([^[:alnum:]_.-]|$)'
     local apt_re='(apt-get|apt)[[:space:]]+install([^;&|]|[0-9]*>&[0-9-]*|&>>?)*' url_re='[A-Za-z][A-Za-z0-9+.-]*://[^[:space:]"'\'';&|]*'
     local stages=() seps=() cur="" sep="" i c two pending=0 piped=0 used=0 k stage w nxt j e m bad min sib dd d=0
-    local depth=() hand_re='^[[:space:]]*(\}|\)|(fi|then|do)([[:space:]\)}]|$))'
+    local depth=() hand_re='^[[:space:]]*(\}|\)|fi([[:space:])}]|$))'
     while [[ $text =~ $apt_re ]]; do text=${text/"${BASH_REMATCH[0]}"/ }; done
     while [[ $text =~ $url_re ]]; do text=${text/"${BASH_REMATCH[0]}"/URL}; done
     for ((i = 0; i < ${#text}; i++)); do
@@ -252,7 +263,7 @@ check_run() {
             while [[ $j -gt 0 && ${seps[j]} == '|' ]]; do j=$((j - 1)); done
             # The separator that follows the check; a ; that closes a group (} or ) or fi) hands over to what follows the group.
             e=$k nxt=${seps[k + 1]:-}
-            while [[ $nxt == ';' && ${stages[e + 1]:-} =~ ^[[:space:]]*(\}|\)|fi([[:space:]]|$)) ]]; do
+            while [[ $nxt == ';' && ${stages[e + 1]:-} =~ $hand_re ]]; do
                 e=$((e + 1)); nxt=${seps[e + 1]:-}
             done
             # A ; before else or elif ends a then-branch: it hands over like one that closes a group.

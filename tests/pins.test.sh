@@ -381,6 +381,39 @@ for run in 'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c
     assert_line "$run: message" "$template" "cannot fail the build" "$out"
 done
 
+case_desc=check_refuses_a_check_in_a_condition_and_words_that_look_like_openers
+# A check in an if, while or until condition only skips the branch; plain words after a check (echo if, echo "(") open no group.
+for run in 'RUN if curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && chmod +x /a; then /a; fi' \
+    'RUN while curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && chmod +x /a; do ( break ) done' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && echo "waiting for it" || true' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && echo done for now; sh /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && echo if || true' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && echo while & sh /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && printf "(%s" x || true' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && echo "(" ; sh /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && echo { ; sh /a'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$run"
+    run_check "$root" check
+    assert_eq "$run: status" 1 "$status"
+    assert_line "$run: message" "$template" "cannot fail the build" "$out"
+done
+
+case_desc=check_accepts_real_groups_after_a_check_and_a_closer_glued_to_fi
+# shellcheck disable=SC2016 # the "$u" is fixture text, not to expand
+for run in 'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && if [ -d /x ]; then rm -rf /x; fi && tar -xzf /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && for u in a b; do echo "$u"; done && sh /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && while [ -f /l ]; do rm /l; done && sh /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && echo "waiting for it" && sh /a' \
+    'RUN (if [ -f /k ]; then curl -o /a https://e.test/1 && sha256sum -c /a.sha; fi) && tar -xzf /a' \
+    'RUN { if [ -f /k ]; then curl -o /a https://e.test/1 && sha256sum -c /a.sha; fi; } && tar -xzf /a'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$run"
+    run_check "$root" check
+    assert_eq "$run: status" 0 "$status"
+    assert_eq "$run: output" "" "$out"
+done
+
 case_desc=check_accepts_a_later_or_that_a_final_and_still_guards
 # The shipped agy RUN keeps "|| true" inside a group mid-chain; a && after it makes the last command the RUN's status. A || inside
 # $( ) or ( ) opened after the check is inside a group and is not the check's status.
