@@ -6,6 +6,7 @@ CODEO_DOCTOR_SERIAL_READS	test seam: forces the foreground, one-after-the-other 
 CODEO_EXTENSION_POINTS	test seam: replaces the registry `overlay.sh` and `doctor.sh` read (`overlay.sh` says it exists for the tests only)
 CODEO_HOST_ROOT	test seam: a prefix for the absolute Docker Desktop and Homebrew plugin directories `codeo-serve.sh` looks for on macOS (default empty, so `/Applications` and `/opt/homebrew`)
 CODEO_INIT_FETCHED	set by `codeo-init.sh` before it re-runs from the fetched clone, so a second fetch does not happen
+CODEO_MAC_KILL_GRACE	test seam: tenths of a second `gate-mac.sh` waits after SIGTERM before escalating to SIGKILL (default 30); tests shorten it
 CODEO_MEMINFO	test seam: file `codeo-host.sh` reads the memory size from (default `/proc/meminfo`)
 CODEO_MOUNTINFO	test seam: file `lock.sh` and `devcontainer-start.sh` read mounts from (default `/proc/self/mountinfo`)
 CODEO_NO_MAN_PAGE	set by `codeo` on its own inner calls so they do not install the man page again; a user could set it to skip the install, deliberately undocumented
