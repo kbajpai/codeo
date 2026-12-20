@@ -865,6 +865,25 @@ exit 0
 SLEEP
     chmod +x "$stubs/sleep"
 }
+# Replaces the sleep stub: logs to $stubs/sleep.log, runs the shell command $1 (in the watch loop's cwd and
+# environment) at its first call and sends TERM to its parent at its third, so an unfixed `gate watch` ends by
+# TERM and never hangs.
+install_mutating_sleep() {
+    cat >"$stubs/sleep" <<SLEEP
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >>"$stubs/sleep.log"
+n=\$(wc -l <"$stubs/sleep.log")
+if ((n == 1)); then $1; fi
+if ((n >= 3)); then kill -TERM "\$PPID"; fi
+exit 0
+SLEEP
+    chmod +x "$stubs/sleep"
+}
+# gate_run for the watch cases: bounded, so a regression cannot hang the suite.
+watch_run() {
+    out=$(cd "$work" && PATH="$gate_path" timeout 20 bash "$gate_bin" watch --interval 5 2>"$scratch/err") && rc=0 || rc=$?
+    err=$(<"$scratch/err")
+}
 sleep_calls() { [[ -f $stubs/sleep.log ]] && wc -l <"$stubs/sleep.log" || echo 0; }
 list_calls() { gh_calls | grep -c '^pr list' || true; }
 lock_is_free() {
@@ -1026,6 +1045,47 @@ t_watch_sleeps_after_exits_3_4_75_but_not_after_0_or_1() {
         esac
         [[ $what == 0 || $what == 1 ]] || assert_contains "[$what] exit reported" "next exited $what" "$out$err"
     done
+}
+
+t_watch_stops_with_exit_2_when_the_user_unsets_the_mode() {
+    gate_setup '{"mode":"github"}'
+    gate_run config set mode local
+    install_mutating_sleep "bash '$gate_bin' config unset mode >/dev/null 2>&1"
+    watch_run
+    assert_eq "rc" 2 "$rc"
+    assert_contains "names the mode" 'gate.mode is "github"' "$err"
+    assert_contains "names watch" "watch" "$err"
+    assert_eq "one nap, then refused" 1 "$(sleep_calls)"
+}
+
+t_watch_stops_with_exit_2_when_the_repository_mode_changes() {
+    gate_setup '{"mode":"local"}'
+    install_mutating_sleep "jq '.gate.mode = \"github\"' .codeo/config.json >.codeo/config.json.new && mv .codeo/config.json.new .codeo/config.json"
+    watch_run
+    assert_eq "rc" 2 "$rc"
+    assert_contains "names the mode" 'gate.mode is "github"' "$err"
+    assert_contains "names watch" "watch" "$err"
+    assert_eq "one nap, then refused" 1 "$(sleep_calls)"
+}
+
+t_watch_follows_a_changed_setting_without_stopping() {
+    gate_setup '{"mode":"local"}'
+    install_mutating_sleep "bash '$gate_bin' config set prReview advisory >/dev/null 2>&1"
+    watch_run
+    assert_eq "rc after TERM" 0 "$rc"
+    assert_eq "three naps" 3 "$(sleep_calls)"
+    gate_run settings
+    assert_contains "the new value is in force" "prReview=advisory" "$out"
+}
+
+t_watch_stops_with_exit_2_when_a_setting_becomes_invalid() {
+    gate_setup '{"mode":"local"}'
+    # (`config set` writes under this repository's key; the stub then makes the value invalid by hand)
+    install_mutating_sleep "bash '$gate_bin' config set macMode off >/dev/null 2>&1 && sed -i 's/\"off\"/\"maybe\"/' \"\$XDG_CONFIG_HOME/codeo/gate.json\""
+    watch_run
+    assert_eq "rc" 2 "$rc"
+    assert_contains "names the user file" "$XDG_CONFIG_HOME/codeo/gate.json" "$err"
+    assert_eq "one nap, then refused" 1 "$(sleep_calls)"
 }
 
 t_watch_rejects_a_bad_interval() {
@@ -1871,6 +1931,10 @@ cases=(
     t_watch_once_is_next
     t_watch_sleeps_the_interval_when_idle
     t_watch_sleeps_after_exits_3_4_75_but_not_after_0_or_1
+    t_watch_stops_with_exit_2_when_the_user_unsets_the_mode
+    t_watch_stops_with_exit_2_when_the_repository_mode_changes
+    t_watch_follows_a_changed_setting_without_stopping
+    t_watch_stops_with_exit_2_when_a_setting_becomes_invalid
     t_watch_rejects_a_bad_interval
     t_watch_stops_with_exit_0_on_term_after_cleanup
     t_status_prints_settings_lock_and_queue

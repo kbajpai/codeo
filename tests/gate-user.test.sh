@@ -117,6 +117,25 @@ t_config_refuses_without_home_or_xdg() {
     assert_eq "get rc" 1 "$rc"
 }
 
+t_a_relative_xdg_config_home_is_ignored() {
+    gate_setup '{"mode":"github"}'
+    local x home=$scratch/home
+    for x in rel "" ./x; do
+        rm -rf "$home" "$work/rel" "$work/x"
+        HOME=$home XDG_CONFIG_HOME=$x gate_run config set mode local
+        assert_eq "set rc for '$x'" 0 "$rc"
+        assert_eq "nothing created in the checkout for '$x'" absent "$([[ -e $work/rel || -e $work/x ]] && echo present || echo absent)"
+        assert_eq "home file written for '$x'" present "$([[ -f $home/.config/codeo/gate.json ]] && echo present || echo absent)"
+        HOME=$home XDG_CONFIG_HOME=$x gate_run config get mode
+        assert_eq "get for '$x'" local "$out"
+    done
+    out=$(cd "$work" && env -u HOME XDG_CONFIG_HOME=rel PATH="$gate_path" bash "$gate_bin" config set mode local 2>"$scratch/err") && rc=0 || rc=$?
+    err=$(<"$scratch/err")
+    assert_eq "no HOME rc" 2 "$rc"
+    assert_contains "both unset" "XDG_CONFIG_HOME and HOME are both unset" "$err"
+    assert_eq "no rel without HOME" absent "$([[ -e $work/rel ]] && echo present || echo absent)"
+}
+
 t_config_names_an_invalid_user_file() {
     gate_setup '{"mode":"github"}'
     mkdir -p "$(dirname "$(ufile f)")"
@@ -179,8 +198,18 @@ t_config_unset_repairs_a_bad_value() {
     done
     echo '{"acme/shop":{"mode":"bogus"}}' >"$(ufile h)"
     user_run h config get mode
-    assert_eq "bogus rc" 0 "$rc"
-    assert_eq "bogus" bogus "$out"
+    assert_eq "bogus rc" 2 "$rc"
+    assert_contains "bogus names the file" "user settings $(ufile h):" "$err"
+    assert_contains "bogus msg" 'gate.mode must be "github" or "local", not "bogus"' "$err"
+    user_run h config unset mode
+    assert_eq "bogus unset rc" 0 "$rc"
+    jq -e . "$(ufile h)" >/dev/null || { echo "FAIL: $case_desc — not valid JSON after unset"; failures=$((failures + 1)); }
+    echo '{"acme/shop":{"mode":"bogus"}}' >"$(ufile h)"
+    user_run h config set mode local
+    assert_eq "bogus set rc" 0 "$rc"
+    jq -e . "$(ufile h)" >/dev/null || { echo "FAIL: $case_desc — not valid JSON after set"; failures=$((failures + 1)); }
+    user_run h config get mode
+    assert_eq "bogus set get" local "$out"
 }
 
 t_sourcing_the_library_keeps_the_callers_umask() {
@@ -350,11 +379,101 @@ t_an_invalid_user_value_is_reported_like_a_repository_one() {
     echo '{"o/r":{"mode":"bogus"}}' >"$(ufile x)"
     user_run x settings
     assert_eq "rc" 2 "$rc"
+    assert_contains "names the file" "user settings $(ufile x):" "$err"
     assert_contains "msg" 'gate.mode must be "github" or "local", not "bogus"' "$err"
     user_run x config unset mode
     assert_eq "unset rc" 0 "$rc"
     user_run x settings
     assert_eq "settings rc" 0 "$rc"
+}
+
+t_every_per_user_key_is_checked_on_read_and_names_the_file() {
+    gate_setup '{"mode":"local"}'
+    mkdir -p "$(dirname "$(ufile k)")"
+    local pair key bad good c
+    for pair in 'macMode|maybe|off' 'prReview|x|advisory' 'macHost|-oProxyCommand=x|studio' 'mode|remote|local'; do
+        IFS='|' read -r key bad good <<<"$pair"
+        jq -n --arg k "$key" --arg v "$bad" '{"o/r": {($k): $v}}' >"$(ufile k)"
+        for c in "config get $key" "config show" "settings"; do
+            # shellcheck disable=SC2086
+            user_run k $c
+            assert_eq "$key $c rc" 2 "$rc"
+            assert_contains "$key $c names the file" "user settings $(ufile k):" "$err"
+        done
+        user_run k config set "$key" "$good"
+        assert_eq "$key repair rc" 0 "$rc"
+        user_run k config get "$key"
+        assert_eq "$key repaired" "$good" "$out"
+    done
+}
+
+t_config_set_refuses_a_symlinked_user_file() {
+    gate_setup '{"mode":"local"}'
+    local target=$scratch/target.json link before sum
+    link=$(ufile l)
+    mkdir -p "$(dirname "$link")"
+    echo '{"o/r":{"mode":"github"}}' >"$target"
+    ln -s "$target" "$link"
+    before=$(readlink "$link")
+    sum=$(cksum <"$target")
+    user_run l config set mode local
+    assert_eq "rc" 2 "$rc"
+    assert_contains "link path" "$link" "$err"
+    assert_contains "reason" "is a symbolic link" "$err"
+    assert_contains "target path" "$target" "$err"
+    assert_eq "still a link" yes "$([[ -L $link ]] && echo yes || echo no)"
+    assert_eq "link unchanged" "$before" "$(readlink "$link")"
+    assert_eq "target unchanged" "$sum" "$(cksum <"$target")"
+}
+
+t_config_unset_refuses_a_symlinked_user_file() {
+    gate_setup '{"mode":"local"}'
+    local target=$scratch/target.json link before sum
+    link=$(ufile m)
+    mkdir -p "$(dirname "$link")"
+    echo '{"o/r":{"mode":"github"}}' >"$target"
+    ln -s "$target" "$link"
+    before=$(readlink "$link")
+    sum=$(cksum <"$target")
+    user_run m config unset mode
+    assert_eq "rc" 2 "$rc"
+    assert_contains "link path" "$link" "$err"
+    assert_contains "reason" "is a symbolic link" "$err"
+    assert_contains "target path" "$target" "$err"
+    assert_eq "still a link" yes "$([[ -L $link ]] && echo yes || echo no)"
+    assert_eq "link unchanged" "$before" "$(readlink "$link")"
+    assert_eq "target unchanged" "$sum" "$(cksum <"$target")"
+}
+
+t_a_dangling_symlink_is_refused_not_ignored() {
+    gate_setup '{"mode":"local"}'
+    local target=$scratch/missing.json link
+    link=$(ufile dangling)
+    mkdir -p "$(dirname "$link")"
+    ln -s "$target" "$link"
+    user_run dangling config unset mode
+    assert_eq "unset rc" 2 "$rc"
+    assert_contains "unset reason" "is a symbolic link" "$err"
+    user_run dangling config set mode local
+    assert_eq "set rc" 2 "$rc"
+    assert_contains "set reason" "is a symbolic link" "$err"
+    assert_eq "no target created" absent "$([[ -e $target ]] && echo present || echo absent)"
+    assert_eq "still a link" yes "$([[ -L $link ]] && echo yes || echo no)"
+}
+
+t_reads_follow_a_symlinked_user_file() {
+    gate_setup '{"mode":"local"}'
+    local target=$scratch/target.json link
+    link=$(ufile reader)
+    mkdir -p "$(dirname "$link")"
+    echo '{"o/r":{"mode":"github"}}' >"$target"
+    ln -s "$target" "$link"
+    user_run reader config get mode
+    assert_eq "get rc" 0 "$rc"
+    assert_eq "get" github "$out"
+    user_run reader config show
+    assert_eq "show rc" 0 "$rc"
+    assert_contains "show" "mode=github" "$out"
 }
 
 t_the_refusal_names_the_switch() {
@@ -387,6 +506,7 @@ cases=(
     t_config_unset_of_the_last_key_leaves_valid_json
     t_config_works_when_a_repository_setting_is_invalid
     t_config_refuses_without_home_or_xdg
+    t_a_relative_xdg_config_home_is_ignored
     t_config_names_an_invalid_user_file
     t_config_refuses_a_user_file_of_the_wrong_shape
     t_config_unset_repairs_a_bad_value
@@ -404,6 +524,11 @@ cases=(
     t_an_invalid_user_file_stops_every_gate_command
     t_settings_resolve_from_a_subdirectory_and_a_worktree
     t_an_invalid_user_value_is_reported_like_a_repository_one
+    t_every_per_user_key_is_checked_on_read_and_names_the_file
+    t_config_set_refuses_a_symlinked_user_file
+    t_config_unset_refuses_a_symlinked_user_file
+    t_a_dangling_symlink_is_refused_not_ignored
+    t_reads_follow_a_symlinked_user_file
     t_the_refusal_names_the_switch
     t_gate_layer_leaves_no_temp_files
 )

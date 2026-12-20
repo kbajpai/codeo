@@ -77,22 +77,23 @@ Check the setup with `codeo gate status`, which prints the effective settings, w
 
 ## Switching modes, per user
 
-`gate.mode` in `.codeo/config.json` is the repository's default. Each person can override it for themselves, on their own machine, without touching the repository. The settings live in `${XDG_CONFIG_HOME:-$HOME/.config}/codeo/gate.json`, a JSON object with one entry per repository, keyed by the lowercase `<owner>/<name>`:
+`gate.mode` in `.codeo/config.json` is the repository's default. Each person can override it for themselves, on their own machine, without touching the repository. The settings live in `$XDG_CONFIG_HOME/codeo/gate.json`, or in `$HOME/.config/codeo/gate.json` when `XDG_CONFIG_HOME` is unset, empty or not an absolute path (a relative one is ignored, so the file never lands inside a checkout). The file is a JSON object with one entry per repository, keyed by the lowercase `<owner>/<name>`:
 
 ```json
 { "acme/widgets": { "mode": "local", "macHost": "mini", "macMode": "advisory", "prReview": "off" } }
 ```
 
-The four per-user keys are `mode`, `macHost`, `macMode` and `prReview`, with the same allowed values as their `gate.*` namesakes. `queueLabel` stays repository-wide, because the label is a hand-over between people. The file is created with mode `0600` in a `0700` directory, and the entry for another repository is never changed.
+The four per-user keys are `mode`, `macHost`, `macMode` and `prReview`, with the same allowed values as their `gate.*` namesakes. `queueLabel` stays repository-wide, because the label is a hand-over between people. The file is created with mode `0600`. The `codeo/` directory is created with mode `0700` when it does not exist, and an existing directory keeps its mode. The entry for another repository is never changed.
 
 | Command | What it does |
 |---|---|
 | `codeo gate config set <key> <value>` | Validates the value as `.codeo/config.json` would and stores it for this repository. |
 | `codeo gate config unset <key>` | Removes your setting, so the repository's value (or the default) applies again. |
+| `codeo gate config get <key>` | Prints your own value for the key (exit 0), or nothing and exit 1 when you have none. |
 | `codeo gate config show` | Prints your own settings for this repository. |
 | `codeo gate settings --sources` | Prints the effective settings with where each came from. `codeo gate status` shows the same sources beside each value. |
 
-To become a gatekeeper, run `codeo gate config set mode local`, and add `macHost` and `macMode` for a Mac. To go back, run `codeo gate config unset mode` (or `codeo gate config set mode github`). Nothing else changes: the repository's file is not edited, so nothing is committed.
+To become a gatekeeper, run `codeo gate config set mode local`, and add `macHost` and `macMode` for a Mac. To go back, run `codeo gate config unset mode` (or `codeo gate config set mode github`). Nothing else changes: the repository's file is not edited, so nothing is committed. `config set` and `config unset` refuse a `gate.json` that is a symbolic link, naming the link and its target, and change nothing: edit the target, or remove the link. `config get` and `config show` follow the link.
 
 Each setting comes from one of four sources, shown beside it by `--sources` and `status`:
 
@@ -118,7 +119,7 @@ flowchart TD
 
 For `mode`, `macMode` and `prReview` the order is your own setting, then `gate.*`, then the default. For `macHost` it is `CODEO_GATE_MAC_HOST` (one run), then your own, then the repository's. The label is the repository's, then the default. Every value is validated by the same rules whatever its source, so a bad value in your own file is refused as a bad repository value is.
 
-If the user file cannot be used, `codeo gate` says so and names the file. Invalid JSON, or the wrong shape (the root, or this repository's entry, is not an object), makes every `config` verb exit 2 and leaves the file untouched: edit or delete it. A key that is present but not a non-empty string (`""`, a number, `null`) is repaired with `codeo gate config unset <key>`. A non-empty string that is not an allowed value is rejected like a bad repository value.
+If the user file cannot be used, `codeo gate` says so and names the file. Invalid JSON, or the wrong shape (the root, or this repository's entry, is not an object), makes every `config` verb exit 2 and leaves the file untouched: edit or delete it. A key that is present but not a non-empty string (`""`, a number, `null`) is repaired with `codeo gate config unset <key>`. A non-empty string that is not an allowed value (`"mode":"bogus"`) is reported by `config get`, `config show`, every gate command and `/codeo:doctor` as `user settings <file>: gate.mode must be …`, naming the user file and not `.codeo/config.json`; repair it with `codeo gate config unset <key>` or `codeo gate config set <key> <valid>`.
 
 ### Several people on one repository
 
@@ -150,10 +151,10 @@ sequenceDiagram
 | `codeo gate run <PR#> --dry-run` | The same checks, and no GitHub write at all, whatever the outcome. The agy review still runs if it is configured. |
 | `codeo gate run <PR#> --no-merge` | The same as a merging run, except that it never calls `gh pr merge`; the proof comment says "validated, not merged". |
 | `codeo gate next` | Takes the oldest pull request carrying the queue label that the gate would accept and runs it. A queued pull request it would refuse (a draft, a fork, an author without write access) is skipped, with one `skipping PR #<n>: <reason>` line on stderr and no change to its label or comments. Prints that nothing is queued (or that nothing queued can be validated), and exits 0, when there is none. |
-| `codeo gate watch [--interval <s>] [--once]` | Loops `next`; the interval is 60 seconds by default. `--once` runs one cycle. Exits 0 on `INT` or `TERM` between cycles. |
+| `codeo gate watch [--interval <s>] [--once]` | Loops `next`; the interval is 60 seconds by default. `--once` runs one cycle. Before every cycle it re-reads the settings (your user file and `.codeo/config.json`), and exits 2 with the usual refusal when the effective mode is no longer `local` or a setting is invalid. So `codeo gate config unset mode` stops a running `watch` at its next cycle, within the interval and after a run in flight finishes; going back to `local` needs a new `watch`. Exits 0 on `INT` or `TERM` between cycles. |
 | `codeo gate status` | Prints the effective settings with a source beside each value, the lock holder and the queue. |
 | `codeo gate settings [--sources]` | Prints the effective settings, one `key=value` per line; `--sources` adds where each came from. |
-| `codeo gate config set\|unset\|show` | Your own settings for this repository (see [Switching modes, per user](#switching-modes-per-user)). |
+| `codeo gate config set\|unset\|get\|show` | Your own settings for this repository (see [Switching modes, per user](#switching-modes-per-user)). |
 
 Every line it prints starts `codeo gate: `.
 
