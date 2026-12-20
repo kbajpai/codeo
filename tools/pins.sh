@@ -116,7 +116,7 @@ key_fingerprints() { awk -F: '$1=="pub"{n=1} $1=="fpr"&&n{print $10;n=0}'; }
 faults=0
 fault() { echo "pins: $1: $2"; faults=$((faults + 1)); }
 
-# lead_strip <stage>: sets LEAD to the stage without its leading shell glue: then, else, do, {, (, !, a NAME= assignment
+# lead_strip <stage>: sets LEAD to the stage without its leading shell glue: then, else, do, {, (, a ( glued to the command word, !, a NAME= assignment
 # prefix and a "$( or $( opener. What is left starts with the command word.
 LEAD=""
 lead_strip() {
@@ -127,6 +127,7 @@ lead_strip() {
         case "$w" in
             then|else|do|'{'|'('|'!') s=$rest; continue ;;
         esac
+        if [[ $w == '('[!'(']* ]]; then s=${s#'('}; continue; fi
         if [[ $w =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then
             s=${s#*=}
             if [[ $s == "$q1"* ]]; then s=${s#"$q1"}; elif [[ $s == "$q2"* ]]; then s=${s#"$q2"}

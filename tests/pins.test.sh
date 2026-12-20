@@ -307,6 +307,22 @@ for run in 'RUN curl -fsSL https://e.test/x -o /tmp/x && sh /tmp/x && echo "s  /
     assert_line "$run: message" "$template" "uses the download before it is checked" "$out"
 done
 
+case_desc=check_accepts_a_paren_glued_to_the_checks_echo
+run='RUN curl -fsSL https://e.test/x -o /a && (echo "s  /a" | sha256sum -c -) && tar -xzf /a'
+root=$(scratch_root)
+add_line "$root/$template" "$run"
+run_check "$root" check
+assert_eq "$run: status" 0 "$status"
+assert_eq "$run: output" "" "$out"
+
+case_desc=check_refuses_a_use_inside_a_paren_before_the_check
+run='RUN curl -fsSL https://e.test/x -o /a && (tar -xzf /a) && echo "s  /a" | sha256sum -c -'
+root=$(scratch_root)
+add_line "$root/$template" "$run"
+run_check "$root" check
+assert_eq "$run: status" 1 "$status"
+assert_line "$run: message" "$template" "uses the download before it is checked" "$out"
+
 case_desc=check_accepts_a_download_whose_next_command_is_its_check
 for run in 'RUN curl -fsSL https://e.test/x -o /tmp/x && echo "s  /tmp/x" | sha256sum -c - && chmod +x /tmp/x' \
     'RUN curl -fsSL https://e.test/x -o /tmp/x && printf "%s  %s" s /tmp/x | sha512sum -c - && sh /tmp/x' \
