@@ -1,0 +1,59 @@
+# Issue #491 — plan
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/491 |
+| Branch | `fix/491-check-ruleset-claims-under-gate` |
+| Updated | 2026-12-20 |
+
+## Where this stands
+
+Explored; no plan drafted yet. Q1-Q3 are open and the draft waits on them. The `plugin-pin` miss is reproduced and its cause is known (see Notes). Re-run `/codeo:plan` once the three are answered.
+
+## Questions
+
+### Q1 — Under `gate.mode: local`, what does `ruleset-claims` say when the rulesets cannot be read?
+
+**Why it matters:** `ruleset-claims` will read the rulesets under a committed `local` (the list, then each ruleset by id; the base branch's effective rules are still not read, and the other six rows stay `ok … not checked, gate.mode is local`). The acceptance criteria cover a readable answer only. `docs/gate.md` says the local gate exists for a private repository on GitHub Free, where "a branch ruleset is not available", and on such a repository GitHub is expected to refuse the rulesets API (a 403 asking for an upgrade; I could not confirm the exact answer from here, since `kbajpai/codeo` is public and answers normally). So the choice below decides whether every such project gets a failing `doctor` from this change. It also decides the row when `gh` is missing or the network is down.
+**Options:**
+- **Fail on any unreadable answer, except "rulesets are not available on this plan", which is `ok` (recommended).** `gh` missing: `fail ruleset-claims: gh is not installed`. A list or a ruleset that cannot be read: `fail ruleset-claims: could not read rulesets of <repo>: …`, the text the `github` path prints today. Only an answer that says the plan has no rulesets (HTTP 403 whose message asks to upgrade the plan or make the repository public) is `ok ruleset-claims: rulesets are not available for <repo>, so none blocks codeo-claim/** or codeo-live/**`: no ruleset can be enforced there, so none can block a claim. The plan would pin the recognised message in a test, and name in the docs that an unrecognised refusal fails. The cost: the match rests on GitHub's wording, which I cannot observe here; if you have a private Free repository at hand, its answer to `gh api repos/<owner>/<name>/rulesets` would settle the pattern.
+- **Fail on every unreadable answer, no exception.** The same rule as the `github` path ("nothing passes on an unreadable answer"). Simplest, but a local project on a plan without rulesets then fails `doctor` forever, for a risk it cannot have.
+- **`unverified` on every unreadable answer.** Printed as `ok` (⚠️ in the table), exit status untouched. Never breaks a local project, but a network error or a missing `gh` then hides a blocking ruleset behind a quiet `ok`, which is the gap this issue closes.
+
+**Answer:**
+
+### Q2 — On a direct run, which plugin does `plugin-pin` judge, and in which words?
+
+**Why it matters:** the row compares the version of the tree `doctor.sh` runs from with `plugin.ref`. Run as `bash scripts/doctor.sh` from a `codeo` checkout, that tree is the checkout, so an older installed plugin is never looked at (reproduced, see Notes). The fix has to find the installed plugin, and the criterion "prints the same `plugin-pin` result as `/codeo:doctor`" can be read as the same row text or only the same status. What I would build: read the installed-plugins file the `superpowers` row already reads (`CODEO_PLUGINS_FILE`, else `$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json`); take the `codeo@…` entry whose `projectPath` is this project, else the user-scope one; when `doctor.sh` is not running from that entry's `installPath`, it is a direct run. With no such file or no `codeo` entry (CI, a gatekeeper that has no plugin installed) the row stays as it is today.
+**Options:**
+- **Judge the installed plugin instead, same text as `/codeo:doctor` (recommended).** On a direct run the row's version is the installed one, and every line is byte-for-byte what `/codeo:doctor` prints there: `fail plugin-pin: this plugin is 1.3.0 but plugin.ref pins 1.4.0; install the pinned release with: …`. It meets the criterion literally and adds no wording to document. The cost: "this plugin" then means the installed plugin, not the checkout the script ran from, and a checkout whose own `plugin.json` disagrees with the pin is no longer reported on a direct run where a plugin is installed (the release checklist checks that version separately).
+- **Judge the installed plugin, with its own words.** The same decision, but the row says `the installed plugin is 1.3.0 but plugin.ref pins 1.4.0; …` and `ok plugin-pin: the installed plugin is 1.4.0, as plugin.ref pins`. Clearer about what was read; the status matches `/codeo:doctor` but the text does not, so the criterion is met only in its looser reading, and `docs/troubleshooting.md` gains a second set of lines.
+- **Judge both.** The running tree as today, and the installed plugin as well; the row fails when either differs from the pin and names which. Loses nothing, but a development checkout ahead of the pin (`1.4.1-dev`, or a bumped version before a release) would differ from `/codeo:doctor` on purpose, and the row needs combined wordings.
+
+**Answer:**
+
+### Q3 — One pull request for both gaps, or two?
+
+**Why it matters:** the two fixes share a file (`scripts/doctor.sh`) but not a hunk: `ruleset-claims` is the fetch guard near line 224 and the skip branch near line 673; `plugin-pin` is the block near line 304. The issue files them together and its criteria cover both. One plan gives one branch and one review; two would need #491 re-cut and a second issue for the other half.
+**Options:**
+- **One plan, one pull request (recommended).** Tasks ordered `ruleset-claims` first, then `plugin-pin`, then the documentation pages, each with its own tests, so a reviewer can read them apart commit by commit.
+- **Two.** This plan keeps `ruleset-claims` and the pages the criteria name; I would file the `plugin-pin` half with `/codeo:issue` (which this container's role check may refuse, in which case it becomes a note for `/codeo:triage`).
+
+**Answer:**
+
+## Notes
+
+- 2026-12-20 — **`plugin-pin` miss reproduced; cause known.** `codeo_version` (`lib/version.sh`) reads `$CODEO_PLUGIN_ROOT/.claude-plugin/plugin.json`, and `lib/env.sh` sets `CODEO_PLUGIN_ROOT` to the directory above the script that runs. The row never reads the installed-plugins file. With an installed-plugins file naming `codeo@codeo` at version `1.3.0` (`CODEO_PLUGINS_FILE=<file> bash scripts/doctor.sh`, checkout at `1.4.0`, `plugin.ref` `v1.4.0`) the direct run printed `ok plugin-pin: this plugin is 1.4.0, as plugin.ref pins`. This resolves what `init.md` left open at intake.
+- 2026-12-20 — **Decided without a question (the issue leaves it to the plan):** the claims check stays in `scripts/doctor.sh` and is not moved into `tools/rulesets.sh`. `tools/rulesets.sh` is this repository's own tool and is not shipped with the plugin, so a check placed there would cover no other local-mode project; `doctor.sh` already holds the evaluation and its tests.
+- 2026-12-20 — **For the draft:** the doctor tests isolate `HOME` but not `CLAUDE_CONFIG_DIR`, so once `plugin-pin` reads the installed-plugins file, `tests/fixtures/doctor-lib.sh` must point `CODEO_PLUGINS_FILE` at a scratch file by default, or the cases depend on the plugin installed on the machine that runs them.
+- 2026-12-20 — **Pages the change moves** (beyond the three the criteria name, to be confirmed in the draft): `docs/release-checklist.md` step 5, `CONTRIBUTING.md`, `docs/configuration.md` (`gate.mode` row: "seven `ruleset` rows"), `docs/troubleshooting.md` (`plugin-pin`, `ruleset-claims`), `docs/skills.md`, `docs/setting-up.md`, the header comment of `scripts/doctor.sh`, `changelog.d/491.md`. `docs/gate.md` is named by the criteria but has no sentence about the `local`-mode ruleset rows today; the draft says what it gains.
+- 2026-12-20 — **Other workflows in flight:** #412 (`fix/412-close-triage-scan-prune-plansdir`) and #441 (`fix/441-close-tools-pins-sh-check`), both kbajpai, both at `init` with plan questions open, no footprint yet and no changed files, so there is nothing to compare and no overlap question is raised now. The check is repeated against the written footprint.
+- 2026-12-20 — The project sets no overlay for `plan-shape`, `proof-of-done` or `wiki-rules`, no invariants document, no shared environment and no `wiki` module.
+
+## Outcome
+
+_Pending — written at the hand-off._
+
+## Log
+
+- 2026-12-20 — Q1-Q3 raised · cost: codeo 1.4.0 · 2m · fable-5-2 115k in + 983k cached / 12k out · time: model 1m54s · tools 0m14s · network 0m04s · engineer 0m00s · idle 0m00s · wall 2m12s · on linux-x86_64
