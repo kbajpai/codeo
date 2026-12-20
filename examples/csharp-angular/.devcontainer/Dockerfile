@@ -143,9 +143,9 @@ ENV CLAUDE_CONFIG_DIR=/home/${USERNAME}/.claude \
 # Each download is pinned by version and checked against a recorded checksum before it runs. The build checks the downloaded binary,
 # then the installed one: the file `claude install` put on PATH must match the same checksum. The last step, `claude install`,
 # is what claude.ai/install.sh ran as it stood on 2026-12-11. The final claude --version fails the build if nothing installed.
-ARG CLAUDE_VERSION=2.1.352
-ARG CLAUDE_SHA256_AMD64=8bc94a846d365351c589c3e249b3c15de0f4fa7b17e32b903ad137d9cfdfa2fa
-ARG CLAUDE_SHA256_ARM64=c8cb45c2b0d99c8ff8c8d5c82bee3164a367da500de74635afb656278edf8588
+ARG CLAUDE_VERSION=2.1.353
+ARG CLAUDE_SHA256_AMD64=6c8bbf41f69362e84ab62bfc261cd6d191de8c8c004fe4c4a93774e4c08df399
+ARG CLAUDE_SHA256_ARM64=c0a351036fc325af165946ea617f801764388bfa24adf211f778fcbcefb5b75c
 RUN case "$(dpkg --print-architecture)" in \
         amd64) arch=x64; sum="${CLAUDE_SHA256_AMD64}" ;; \
         arm64) arch=arm64; sum="${CLAUDE_SHA256_ARM64}" ;; \
@@ -166,10 +166,10 @@ RUN case "$(dpkg --print-architecture)" in \
 # the last step of antigravity.google/cli/install.sh as it stood on 2026-12-11. The final agy --version fails the build if
 # nothing was installed. `agy install || true` is kept because agy is optional and the vendor's own installer ignores a failure of
 # that step the same way; the agy --version on the last line fails the build when no usable binary exists.
-ARG AGY_URL_AMD64=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.0-6289397793030144/linux-x64/cli_linux_x64.tar.gz
-ARG AGY_SHA512_AMD64=213ec4765c6d34a570a65755ab67ffb3f64888be7481e2359873aaaa828a99bda23e8b982375a560d05026b52fa12a4750e791b129b78659a35a4fc0669ca843
-ARG AGY_URL_ARM64=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.0-6289397793030144/linux-arm/cli_linux_arm64.tar.gz
-ARG AGY_SHA512_ARM64=ca6f71b519e4d00c010dc15895c49eddf51cd7701cd2a8c2629b2fa29d5e5f383600988d18f240531cf4318561315e2f133e51cb92d6e7b28043a152de8a4564
+ARG AGY_URL_AMD64=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.1-5833254750781440/linux-x64/cli_linux_x64.tar.gz
+ARG AGY_SHA512_AMD64=30b9f46b8d3574f6b264ea4599d98ef026e32b46e0bcb1605221d8e2796968adf7ab5e5fafefde73719bca5fc3cc481fdc2716061d0463c76961533e3ebcf2c0
+ARG AGY_URL_ARM64=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.1-5833254750781440/linux-arm/cli_linux_arm64.tar.gz
+ARG AGY_SHA512_ARM64=285b61051acd1d6ff45caf837e7ec8c967fd19ebaae3f9f497f1e1518d90c7eed0cff59a5d210d59f52488655868e405f4fef4cd3d9c9908cd7288edf75cd474
 RUN case "$(dpkg --print-architecture)" in \
         amd64) url="${AGY_URL_AMD64}"; sum="${AGY_SHA512_AMD64}" ;; \
         arm64) url="${AGY_URL_ARM64}"; sum="${AGY_SHA512_ARM64}" ;; \
