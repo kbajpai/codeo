@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Done. The plan is approved and written to `docs/plans/2026-12-20-doctor-claims-under-local-installed-plugin-pin-491.md`, unstaged for the engineer to review and commit. Q1-Q6 are answered; nothing is open. The next step is `/codeo:implement`.
+Done. Round 2 is approved and written to `docs/plans/2026-12-20-doctor-claims-under-local-installed-plugin-pin-491-round-2.md`, unstaged for the engineer to review and commit; round 1 stays as built. Nothing is open. The next step is `/codeo:implement`.
 
 ## Questions
 
@@ -90,14 +90,6 @@ Advisory. Summary: the draft covers all six criteria and keeps scope tight, with
 - 2026-12-20 — **Round 2 (send-back from qc.md round 1).** F1 (`tests/env-docs.test.sh` fails because `docs/troubleshooting.md` names the test seam `CODEO_PLUGINS_FILE`, which `tests/env-allow.tsv` lists as undocumented) is fixed in the page, not the allow-list, so the footprint gains only the round-2 plan file; every path the branch changed is already in `files:` (`overlap.sh --outside 491` printed nothing). No question was raised: the plan's own constraints settle the choice and the engineer approved the draft.
 - 2026-12-20 — agy ran on the round-2 draft (`draft.md` 6112 bytes, `criteria.md` 831 bytes; `repoContext` false). Advisory; no blocking finding. Three non-blocking suggestions, all applied: run each task's proof before its commit; say what the deferred `docs/release-checklist.md` leftover is; account for Round 1's Task 9 in the numbering.
 
-### Footprint
-
-```
-files:      scripts/doctor.sh, lib/version.sh, tests/doctor-3.test.sh, tests/doctor-2.test.sh, tests/version.test.sh, tests/fixtures/doctor-lib.sh, docs/gate.md, docs/configuration.md, docs/troubleshooting.md, docs/skills.md, docs/setting-up.md, docs/release-checklist.md, CONTRIBUTING.md, changelog.d/491.md, docs/plans/2026-12-20-doctor-claims-under-local-installed-plugin-pin-491.md, docs/plans/2026-12-20-doctor-claims-under-local-installed-plugin-pin-491-round-2.md
-wiki:       none
-exclusive:  none
-sequenced:  beside #412 — docs/configuration.md, docs/skills.md, docs/troubleshooting.md, different sections of each (Q4, Q5, Q6)
-```
 
 ## Outcome
 
@@ -118,9 +110,34 @@ sequenced:  beside #412 — docs/configuration.md, docs/skills.md, docs/troubles
 
 
 
+### Round 2
+
+2026-12-20
+(send-back from qc.md round 1)
+
+**Plan:** `docs/plans/2026-12-20-doctor-claims-under-local-installed-plugin-pin-491-round-2.md`, a two-task documentation plan (Tasks 10 and 11, proved by `bash tests/run.sh env-docs doctor-3 readme quickstart` and `bash tests/run.sh doctor-3 readme`), approved by the engineer and left unstaged. Round 1's plan file stays as built. No reference doc.
+
+**Decisions.** F1: `docs/troubleshooting.md`'s `plugin-pin` entry stops naming the test seam `CODEO_PLUGINS_FILE`; its row on `tests/env-allow.tsv` stays, as for every other test seam. Rejected: deleting the row, which would make the seam a documented setting and add a file this branch has no other reason to touch. F3's `docs/gate.md:76` wording ("rules", not "rulesets") is taken. Left out, with reasons in the plan's constraints: F4 (`"projectPath": null`, no writer), the other F3 wording leftovers (for `/codeo:triage`), and F2 (`review.test.sh` exit 127 from Claude's `rm` guard, not this branch's).
+
+**agy review.** Run on the draft; three non-blocking suggestions, all applied (see Notes).
+
+**Documentation the plan changes:** `docs/troubleshooting.md` and `docs/gate.md`. No wiki module or invariants document.
+
+**Intake.** None resolved this round.
+
+### Footprint
+
+```
+files:      scripts/doctor.sh, lib/version.sh, tests/doctor-3.test.sh, tests/doctor-2.test.sh, tests/version.test.sh, tests/fixtures/doctor-lib.sh, docs/gate.md, docs/configuration.md, docs/troubleshooting.md, docs/skills.md, docs/setting-up.md, docs/release-checklist.md, CONTRIBUTING.md, changelog.d/491.md, docs/plans/2026-12-20-doctor-claims-under-local-installed-plugin-pin-491.md, docs/plans/2026-12-20-doctor-claims-under-local-installed-plugin-pin-491-round-2.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #412 — docs/configuration.md, docs/skills.md, docs/troubleshooting.md, different sections of each (Q4, Q5, Q6)
+```
+
 ## Log
 
 - 2026-12-20 — Q1-Q3 raised · cost: codeo 1.4.0 · 2m · fable-5-2 115k in + 983k cached / 12k out · time: model 1m54s · tools 0m14s · network 0m04s · engineer 0m00s · idle 0m00s · wall 2m12s · on linux-x86_64
 - 2026-12-20 — Q1-Q3 answered; draft written, agy review applied, awaiting approval · cost: codeo 1.4.0 · 26m · fable-5-2 120k in + 1.3M cached / 13k out · sonnet-5-5 170k in + 2.2M cached / 32k out · agy 21k in + 12k cached / 27k out (26k thinking, 3m01s, 1 run) · time: model 8m58s · tools 0m21s · network 2m08s · engineer 14m38s · idle 0m00s · wall 26m05s · on linux-x86_64
 - 2026-12-20 — plan approved and written; Q4-Q6 raised (overlap with #412) · cost: codeo 1.4.0 · 54m · fable-5-2 120k in + 1.3M cached / 13k out · sonnet-5-5 176k in + 3.2M cached / 39k out · agy 21k in + 12k cached / 27k out (26k thinking, 3m01s, 1 run) · time: model 9m28s · tools 0m21s · network 2m19s · engineer 41m40s · idle 0m00s · wall 53m48s · on linux-x86_64
 - 2026-12-20 — planned: docs/plans/2026-12-20-doctor-claims-under-local-installed-plugin-pin-491.md · cost: codeo 1.4.0 · 56m · fable-5-2 120k in + 1.3M cached / 13k out · sonnet-5-5 180k in + 3.8M cached / 43k out · agy 21k in + 12k cached / 27k out (26k thinking, 3m01s, 1 run) · time: model 9m51s · tools 0m21s · network 2m30s · engineer 43m19s · idle 0m00s · wall 56m01s · on linux-x86_64
+- 2026-12-20 — planned (round 2): docs/plans/2026-12-20-doctor-claims-under-local-installed-plugin-pin-491-round-2.md · cost: codeo 1.4.0 · 20m · fable-5-2 195k in + 1.5M cached / 9k out · sonnet-5-5 42k in + 1.5M cached / 7k out · agy 14k in + 12k cached / 15k out (15k thinking, 1m42s, 1 run) · time: model 3m55s · tools 0m07s · network 0m04s · engineer 15m46s · idle 0m00s · wall 19m52s · on linux-x86_64
