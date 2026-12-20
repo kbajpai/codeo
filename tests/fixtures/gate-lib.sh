@@ -193,11 +193,16 @@ case "$1 $2" in
     "pr comment")
         n=$3
         shift 3
+        bfile=
         while (($#)); do
-            [[ $1 == --body-file ]] && cat "$2" >>"$GH_STATE/comments-$n" && echo "=====" >>"$GH_STATE/comments-$n"
+            [[ $1 == --body-file ]] && bfile=$2 && cat "$2" >>"$GH_STATE/comments-$n" && echo "=====" >>"$GH_STATE/comments-$n"
             shift
         done
         [[ ! -f $GH_STATE/comment-fail ]] || exit 1
+        if [[ -n $bfile && -f $GH_STATE/pr-$n.json ]]; then
+            jq --rawfile b "$bfile" '.comments = ((.comments // []) + [{body: $b}])' "$GH_STATE/pr-$n.json" >"$GH_STATE/pr-$n.tmp" &&
+                mv "$GH_STATE/pr-$n.tmp" "$GH_STATE/pr-$n.json"
+        fi
         ;;
     *) exit 0 ;;
 esac
@@ -306,7 +311,7 @@ gate_pr() {
     git -C "$work" branch -q -D "pr-$n"
     mkdir -p "$GH_STATE"
     jq -n --argjson n "$n" --arg sha "$sha" '{number:$n,state:"OPEN",isDraft:false,baseRefName:"main",
-        headRefOid:$sha,isCrossRepository:false,author:{login:"dev"},labels:[]}' >"$GH_STATE/pr-$n.json"
+        headRefOid:$sha,isCrossRepository:false,author:{login:"dev"},labels:[],comments:[]}' >"$GH_STATE/pr-$n.json"
 }
 
 gh_pr_edit() {

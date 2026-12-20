@@ -202,6 +202,7 @@ if [[ $config_ok -eq 1 ]]; then
     has_board=0
     [[ -n "$board_owner" || -n "$projects" ]] && has_board=1
     gate=$(cfg '.board.gateProject // empty')
+    gate_mode_set=$(cfg 'if (.gate | type == "object") and (.gate | has("mode")) then "1" else "0" end')
     gate_mode=$(cfg '.gate.mode // empty')
     # The committed mode alone decides whether the ruleset rows are read and judged; a person's own setting never does.
     gate_repo_mode=$gate_mode
@@ -933,7 +934,7 @@ gate_shellcheck_pin_mismatch() {
 # committed gate.mode (local: the gatekeeper runs on this machine). It is also a fail row for a mode that is neither
 # github nor local, and for an unusable user settings file. The settings are read by gate.sh itself, so doctor and
 # the gatekeeper agree on them.
-if [[ $config_ok -eq 1 && ( -n $gate_user_err || ( -n $gate_mode && $gate_mode != github ) ) ]]; then
+if [[ $config_ok -eq 1 && ( -n $gate_user_err || ( -n $gate_mode && $gate_mode != github ) || ( ${gate_mode_set:-0} == 1 && -z $gate_mode ) ) ]]; then
     gate_miss=() gate_msg="" gate_mac_state=ok
     if [[ -n $gate_user_err ]]; then
         report fail gate "$gate_user_err"

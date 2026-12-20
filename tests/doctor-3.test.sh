@@ -848,6 +848,24 @@ doctor_gate_row_invalid_mode_fails() {
     grep -q '^ok ruleset-base: ' <<<"$out" || fail "an invalid mode changed the ruleset rows: $out"
 }
 
+doctor_gate_row_empty_mode_fails() {
+    gate_cfg '{"mode":""}'
+    run
+    grep -qxF 'fail gate: gate.mode must be "github" or "local", not ""' <<<"$out" || fail "no fail gate row for empty mode: $out"
+    [[ $rc -eq 1 ]] || fail "expected exit 1, got $rc: $out"
+    grep -q '^ok ruleset-base: ' <<<"$out" || fail "an empty mode changed the ruleset rows: $out"
+}
+
+doctor_gate_invalid_committed_mode_with_user_local_reads_the_rulesets() {
+    gate_cfg '{"mode":"remote"}'
+    gate_user '{"mode":"local"}'
+    : > "$work/gh.log"
+    GH_LOG="$work/gh.log" run
+    grep -q 'rules/branches' "$work/gh.log" || fail "the branch rules were not read: $(cat "$work/gh.log")"
+    ! grep -q 'not checked, gate.mode is local' <<<"$out" || fail "a ruleset row was skipped: $out"
+    grep -q '^ok gate: local;' <<<"$out" || fail "no ok gate row for user local: $out"
+}
+
 doctor_gate_github_mode_changes_nothing() {
     local want
     echo "$healthy" > .codeo/config.json
@@ -1094,11 +1112,13 @@ cases=(
     doctor_gate_row_advisory_mac_unreachable_is_unverified
     doctor_gate_row_required_mode_without_host_fails
     doctor_gate_row_invalid_mode_fails
+    doctor_gate_row_empty_mode_fails
     doctor_gate_github_mode_changes_nothing
     doctor_gate_user_local_over_a_github_repository
     doctor_gate_user_local_over_a_github_repository_reports_a_weak_ruleset
     doctor_gate_user_local_over_a_local_repository_has_no_user_suffix
     doctor_gate_absent_committed_mode_with_user_local_reads_the_rulesets
+    doctor_gate_invalid_committed_mode_with_user_local_reads_the_rulesets
     doctor_gate_user_github_over_a_local_repository
     doctor_gate_row_takes_macmode_and_host_from_the_user_layer
     doctor_gate_user_file_invalid_is_a_gate_fail

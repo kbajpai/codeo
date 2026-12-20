@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # codeo gate: a local, serialized merge queue. It validates a pull request against a fresh trial merge
-# with origin/main on this machine and merges it, one PR at a time.
+# with the configured base branch on origin on this machine and merges it, one PR at a time.
 #
-#   gate.sh run <PR#> [--dry-run|--no-merge]   validate one PR (the later tasks add the gates)
+#   gate.sh run <PR#> [--dry-run|--no-merge]   validate one PR and merge it
 #   gate.sh next                               take the oldest queued PR and run it
 #   gate.sh watch [--interval <s>] [--once]    loop next
-#   gate.sh status                             print the settings and who holds the lock
+#   gate.sh status                             print the effective settings, the lock holder and the queue
 #   gate.sh settings                           print the effective gate.* settings, one key=value per line
 #   gate.sh config set <key> <value> | unset <key> | show   change or print this user's own settings for this repository
-#                                              (user file ${XDG_CONFIG_HOME:-$HOME/.config}/codeo/gate.json; keys mode, macHost,
-#                                              macMode, prReview). Plumbing for doctor, not in the codeo gate help:
-#                                              config get <key> prints the value (exit 0), 1 absent, 2 unusable
+#                                              (user file codeo/gate.json under XDG_CONFIG_HOME when it is an absolute path,
+#                                              else $HOME/.config; keys mode, macHost, macMode, prReview). Plumbing for doctor,
+#                                              not in the codeo gate help: config get <key> prints the value (exit 0), 1 absent, 2 unusable
 #   gate.sh -h | --help                        this text
 #
 # Settings (.codeo/config.json under gate): mode (github, the default, or local), macHost, macMode (off,
@@ -24,7 +24,6 @@
 # Every line printed starts "codeo gate: ".
 set -uo pipefail
 
-# shellcheck disable=SC2034  # used by the later tasks
 EX_FAIL=1
 EX_USAGE=2
 EX_MOVED=3
@@ -445,8 +444,10 @@ pr_trust() {
     [[ $PR_CROSS != true ]] || gate_refuse "PR #$pr comes from a fork"
     [[ $PR_AUTHOR =~ ^[A-Za-z0-9][A-Za-z0-9-]*(\[bot\])?$ ]] ||
         gate_refuse "PR #$pr has no usable author login"
-    perm=$(gh api "repos/$gate_repo/collaborators/$PR_AUTHOR/permission" --jq .permission 2> /dev/null) ||
-        gate_refuse "could not read the permission of $PR_AUTHOR (failing closed)"
+    if ! perm=$(gh api "repos/$gate_repo/collaborators/$PR_AUTHOR/permission" --jq .permission 2> /dev/null 9>&-); then
+        echo "codeo gate: could not read the permission of $PR_AUTHOR (failing closed)" >&2
+        exit "$EX_INFRA"
+    fi
     case $perm in
         write | maintain | admin) ;;
         *) gate_refuse "$PR_AUTHOR has \"$perm\" permission; write, maintain or admin is required" ;;
@@ -496,7 +497,6 @@ trial_merge() {
         gate_fail conflict -
         return "$EX_FAIL"
     fi
-    # shellcheck disable=SC2034  # used by the later tasks
     TRIAL_SHA=$(git -C "$trial_wt" rev-parse HEAD) || exit "$EX_INFRA"
 }
 
@@ -556,7 +556,7 @@ mac_remote_cmd() {
     printf '%s' 'read -r n || exit 3; case $n in ""|*[!0-9]*) exit 3;; esac; '
     printf '%s' 'head -c "$n" | tar -x -f - -C "$d" || exit 3; '
     printf '%s' 'exec 3<&0; m=$$; '
-    printf '%s' 'sh "$d/gate-mac.sh" "$d" '"$1"' </dev/null & p=$!; '
+    printf '%s' 'sh "$d/gate-mac.sh" "$d" '"$1"' </dev/null 3<&- & p=$!; '
     printf '%s' '( cat <&3 >/dev/null 2>&1; kill -TERM "$m" 2>/dev/null ) </dev/null & w=$!; '
     printf '%s' 'wait "$p"'
 }
@@ -643,10 +643,10 @@ mac_cancel() {
 }
 
 # mac_wait: collects the Mac job, sets MAC_KIND (pass, fail or infra), RES_mac and SECS_mac. A failure of
-# tests/mac-check.sh (its exit status; gate-mac.sh reports a 3, 124 or 255 of the script's own as 1) is "fail";
-# ssh 255 (also: no local ssh), a remote that cannot run it (3) and a timeout (124) are "infra"; every other
-# status, 127 and a signal's included, is the PR's own and a "fail". Under macMode advisory the result is
-# recorded as advisory-fail / advisory-infra and never blocks.
+# tests/mac-check.sh (its exit status; gate-mac.sh reports a 3, 124, 137 or 255 of the script's own as 1) is "fail";
+# ssh 255 (also: no local ssh), a remote that cannot run it (3), a timeout (124) and a timeout -k KILL (137) are
+# "infra"; every other status, 127 and other signals included, is the PR's own and a "fail". Under macMode advisory
+# the result is recorded as advisory-fail / advisory-infra and never blocks.
 mac_wait() {
     local rc=0 pre=
     [[ $MAC_STATE != none ]] || return 0
@@ -660,7 +660,7 @@ mac_wait() {
     MAC_RC=$rc
     case $rc in
         0) MAC_KIND=pass ;;
-        3 | 124 | 255) MAC_KIND=infra ;;
+        3 | 124 | 137 | 255) MAC_KIND=infra ;;
         *) MAC_KIND=fail ;;
     esac
     [[ $g_mac_mode == required || $MAC_KIND == pass ]] || pre=advisory-
@@ -912,12 +912,18 @@ recheck_moved() {
 }
 
 # gate_report_moved: the PR keeps its label and gets one comment saying it will be re-validated (none in
-# --dry-run). Returns 3.
+# --dry-run, and skipped when the latest codeo-gate comment on the PR is already a moved notice). Returns 3.
 gate_report_moved() {
     if [[ $gate_run_mode != dry-run ]]; then
-        local body=$gate_state/logs/$gate_pr_number/moved.md
-        gate_compose_comment "$body" "<!-- codeo-gate -->"$'\n'"**codeo gate:** the PR head or \`$gate_base_branch\` moved while PR #$gate_pr_number was being validated, so nothing was merged. The PR keeps its label and will be re-validated." "" -
-        gate_post_comment "$body" "re-validation" || true
+        local last_gate
+        last_gate=$(gh pr view "$gate_pr_number" --repo "$gate_repo" --json comments \
+            --jq '[.comments[]? | select((.body // "") | contains("<!-- codeo-gate"))] | last | .body // ""' \
+            2> /dev/null 9>&-) || last_gate=
+        if [[ $last_gate != *"<!-- codeo-gate:moved -->"* ]]; then
+            local body=$gate_state/logs/$gate_pr_number/moved.md
+            gate_compose_comment "$body" "<!-- codeo-gate -->"$'\n'"<!-- codeo-gate:moved -->"$'\n'"**codeo gate:** the PR head or \`$gate_base_branch\` moved while PR #$gate_pr_number was being validated, so nothing was merged. The PR keeps its label and will be re-validated." "" -
+            gate_post_comment "$body" "re-validation" || true
+        fi
     fi
     return "$EX_MOVED"
 }
