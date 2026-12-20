@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-The code, the docs and #377's dossier are read. Q1-Q6 are open; nothing is drafted until they are answered. The calls I made without asking are listed under `## Notes` so they can be corrected in the same pass.
+Planned and approved: Q1-Q6 are answered, agy reviewed the draft (no blocking finding) and the engineer approved it. The plan is `docs/plans/2026-12-20-close-377-leftovers-412.md` (unstaged, awaiting commit); the `skill:triage` lease is held. Next is `/codeo:implement`.
 
 ## Questions
 
@@ -82,6 +82,26 @@ Advisory; sent `draft.md` and the issue's acceptance criteria only (31564 bytes,
 - Task 6 named step 5 and step 6 for the no-`|` sentence: it is step 6 only.
 - Tasks 7 and 8 counted lines with `grep -c`: both now loop over each required phrase and expect no output.
 
+
+## Outcome
+
+**Plan:** `docs/plans/2026-12-20-close-377-leftovers-412.md`, a scoped, executable plan under `docs/plans/` (13 tasks, test-first). No reference doc: the reference pages the plan edits are `docs/dossier.md`, `docs/review-engine.md` and `docs/troubleshooting.md`.
+
+**Decisions** (Q1-Q6, each the engineer's, Q2 widened to `intake.sh`):
+- F1: a dossier with a deferred or fix-named item stays re-read every run; the docs say so. Rejected: showing deferred items from the ledger row.
+- F3: a ledger row is weak when any fragment from the second Item fragment through the last-but-one begins `deferred` or `fix named`, in `triage-scan.sh` and `intake.sh` alike. Rejected: `triage-scan.sh` only; forbidding `|` with no parser change.
+- F7 and the shared plan: a pruned dossier removes every plan its Outcome names that exists on `origin/<base>`, except one a dossier that is not pruned also names. Rejected: holding a dossier back whole; the first-plan rule.
+- F6: `--apply` checks for local changes and prints `prune: <path> has local changes; nothing removed`. Rejected: documenting git's error.
+- `prune.sh` also gets `:(exclude,literal)`; `review.sh`'s `plans_dir_at` normalises `./`, `//` and a trailing `/` and refuses glob characters, `.`/`..` components and a leading `:`.
+- Triage step 6 skips `settle` on an empty `Dossiers read:`, says to write no `|` in a cell, and says what an abandoned run leaves.
+- First-run scan cost goes in `changelog.d/412.md` and the docs; no seeding command (this repository's 186 archived dossiers already have `scan:` rows).
+
+**Documentation pages the plan changes:** `docs/dossier.md`, `docs/troubleshooting.md`, `docs/skills.md`, `docs/review-engine.md`, `docs/configuration.md`, plus `skills/triage/SKILL.md` and the fragment `changelog.d/412.md`. No wiki page.
+
+**Intake questions resolved here:** none; intake left none open. `/codeo:issue` was not called.
+**Optional skills:** `engineering:system-design` and `engineering:architecture` were not run: no new component, data flow or technology choice is decided.
+**Reviews:** agy reviewed the draft (advisory, nothing blocking, four non-blocking points taken into the plan; see `## Notes`).
+
 ### Footprint
 
 ```
@@ -91,10 +111,7 @@ exclusive:  skill:triage
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-20 — Q1-Q6 raised · cost: codeo 1.4.0 · 2m · fable-5-2 96k in + 1.1M cached / 11k out · time: model 2m01s · tools 0m07s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m08s · on linux-x86_64
+- 2026-12-20 — planned: docs/plans/2026-12-20-close-377-leftovers-412.md · cost: codeo 1.4.0 · 31m · fable-5-2 100k in + 1.3M cached / 12k out · sonnet-5-5 174k in + 4M cached / 41k out · agy 22k in + 12k cached / 32k out (32k thinking, 3m30s, 1 run) · time: model 10m31s · tools 2m15s · network 0m07s · engineer 18m11s · idle 0m00s · wall 31m04s · on linux-x86_64
