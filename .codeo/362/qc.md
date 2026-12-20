@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is written: two blocking findings in the findings document (a `confirmed` verdict resting on half its assumption, and a Key Requirement sub-item neither recorded nor declared unrecorded). Back to `/codeo:implement`.
+Round 2 is written: three blocking findings in the documentation (A1/A2 under-report the installed dual layout, hook output is recorded for PreToolUse only and not listed as unrecorded, the README states an absolute safety claim the findings call unverified). Back to `/codeo:implement`.
 
 ## Questions
 
@@ -87,6 +87,60 @@ No other file failed, `agy-spike-fixtures.test.sh` included. The same case fails
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 2 — 2026-12-20
+
+Graded base: aef151a811c35b7d830273675a2e4663e7637a3c
+
+Sync: `sync-main: the branch already contains origin/main` (exit 0). Overlap: `overlap.sh 362` printed nothing (exit 0); `overlap.sh --outside 362` printed nothing (exit 0). Graded commit `d17b35c`.
+
+Scope (`scope.sh origin/main HEAD`): `suite.shell=true` (unclassified paths: the `.codeo/362/*` dossiers and `changelog.d/362.md`); no `deploy=` line, no shared environment.
+
+**Build.** Suite `shell`, build `true`: exit 0.
+
+**Suite.** `bash tests/run.sh` (whole suite), exit 1:
+
+```
+=== FAIL: review.test.sh
+FAIL: run_repo_context_fails_closed_when_a_header_file_cannot_be_removed — exit: want [15] got [127]
+failed: review.test.sh
+```
+
+Only that case fails, and it fails identically on a clean `origin/main` (round 1 ran it there; this diff touches neither `scripts/review.sh` nor `tests/review.test.sh`): pre-existing, not a finding against this change. The reviewer's own run of `bash tests/run.sh agy-spike-fixtures` exited 0 ("all cases passed") and shellcheck on both scripts is clean; the whole suite shows no failure in `agy-spike-fixtures.test.sh` or `pipefail-safe.test.sh`.
+
+**Rules.** No invariants file; no overlay further rules (`invariants-extra` exit 3); no wiki module.
+
+**Criteria.**
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | Every Key Requirements item has a fixture or a stated reason it could not be recorded | not met — hook stdout/failure behaviour was probed on `PreToolUse` only and the other events' output is neither recorded nor listed as not recorded (F14) | `spike-capture.sh:567-582`, `spike-hooks-result.txt` lines 12-15; findings "What could not be recorded and why" |
+| 2 | Capture script: refuses without `agy usage`/`timeout`/`jq`, sends no repo content, isolates global installs, removes what it created | met for the script (`need_tools`, `signin_gate`, `in_iso`, temporary `HOME` and `CLAUDE_CONFIG_DIR`, exit trap, pinned by `tests/agy-spike-fixtures.test.sh`); the README states one absolute safety claim the findings call unverified (F15) | `tests/fixtures/agy/spike-capture.sh`; README line 102 against findings line 50 |
+| 3 | Findings mark every assumption, citing fixture and exact version | not met — A2 reports loading as not recorded though the dual layout was installed and its hook fired, and A1 credits that run to the root-only layout (F13) | `spike-capture.sh:270` (`agy plugin install "$dual"`), `spike-plugins-result.txt` `install-dir`; findings A1, A2 |
+| 4 | A recommendation per on-hold item with reason | met | findings "Recommendations": five items, each `rewrite` with reasons |
+| 5 | Suite pins the shapes; `bash tests/run.sh` passes with no live call | met for this change — the shape pins pass with stubs and no live call; the one whole-suite failure fails identically on `origin/main` | suite output above |
+| 6 | No product code, plugin package or backend | met | `git diff origin/main...HEAD --name-only` lists nothing under `scripts/`, `lib/`, `hooks/` or `skills/` |
+
+**Documentation.** Round 1's F1 and F2 are fixed on the page (A12 and A2 read `not recorded`; native discovery and claude-side loading are in the not-recorded list); `docs/review-engine.md` still has its one sentence. F13-F15 below are the pages saying something the fixtures do not support or leaving a Key Requirement sub-item unaccounted for.
+
+**Review** (independent, `superpowers:requesting-code-review`, opus; criteria from `init.md`, diff `aef151a..d17b35c`, `.codeo` excluded). Its assessment: "Ready to merge? With fixes", no Critical issues.
+
+**Findings.** Round 1's F1 (blocking in round 1) and F2 (blocking in round 1) — fixed by `5808a8e` and `46eb99e`; F3, F4, F5, F8, F10-F13 of round 1 fixed in the same commits and F6, F7, F9 deferred in the findings (still stated there). New this round, each checked against the files:
+
+- **F13 — blocking — `/codeo:implement`.** `item_plugins` installs the dual layout (`spike-capture.sh:270`, `agy plugin install "$dual"`), lists it and its `PreInvocation` hook fires in a `--print` call (`spike-plugins-result.txt` `install-dir`). Findings A2 still says coexistence in discovery and loading is not recorded, and A1 says "installed from a directory, its `PreInvocation` hook fired" as if the root-only layout were the one installed (the root-only layout was only validated). Change: A1 and A2 name the dual layout as the one installed, listed and fired; what stays not recorded is native workspace discovery and claude loading the layout (re-check the recommendation text that cites "the layout holds (A1, A2)" accordingly); optionally name `layout: dual` in the `install-dir` value on the next capture.
+- **F14 — blocking — `/codeo:implement`.** Key Requirement 2 asks for the stdin and stdout JSON of each hook event; hook output and failing/invalid behaviour were probed on the `PreToolUse` layout only (`spike-capture.sh:567-582`). That the other events' output handling is unrecorded is not in "What could not be recorded and why". Change: add the bullet with the reason (time-box) and scope A8 to `PreToolUse`.
+- **F15 — blocking — `/codeo:implement`.** `tests/fixtures/agy/README.md` (the second bullet of `## The spike capture`, line 102) says "The engineer's `~/.gemini/config/` is never written", but the `hooks`, `transcripts` and `transcripts-interactive` items run `agy --print`/`-i` in the real `HOME`, and findings line 50 calls that unverified. The README is where an engineer decides whether the capture is safe to run. Change: narrow the sentence to the global-state subcommands (`plugin install|uninstall|enable|disable|import`) and say model runs in the real `HOME` are not checked for config writes.
+- **F16 — non-blocking.** Acceptance criterion 3 names three verdicts (confirmed, different, not possible); the findings add `not recorded` (A2, A12) and the changelog repeats it; the plan accepted this, so note the departure in the pull request.
+- **F17 — non-blocking.** Recommendations cite "the layout holds (A1, A2)" while A2 is `not recorded` (resolved with F13).
+- **F18 — non-blocking.** A16 and the `--bare` bullet say `--bare` failed "because it needs an API key"; the fixture records only `exit 1 (Not logged in · Please run /login)`, so the cause is not recorded.
+- **F19 — non-blocking.** `--disallowedTools` (Key Requirement 6) was only looked for in `--help`, never exercised, and is not listed as not recorded.
+- **F20 — non-blocking.** A5 says "five events with a recorded key list (`PreToolUse`, …)"; the `stdin-pretooluse` result line carries no key list (its keys are in the JSON sample) and six events have samples.
+- **F21 — non-blocking.** `events-offered`, `stdin-pretooluse` and `installed-metadata` are cut at 300 characters (acknowledged in the findings; `rec_long` exists for the next capture).
+- **F22 — non-blocking.** The README does not mention that `transcripts-interactive --skip` skips the sign-in gate and rewrites the committed result line.
+- **F23 — non-blocking.** Findings A2 repeats "validates under both agy and claude (exit 0 each)" and A13 has a garbled sentence ("The verdict rests on … running, strongest, on …").
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-19 — round 1: back to /codeo:implement (F1, F2 blocking) · cost: codeo 1.4.0 · 31m · opus-5-5 412k in + 7.6M cached / 37k out · time: model 1m42s · tools 29m06s · network 0m01s · engineer 0m00s · idle 0m00s · wall 30m49s · on linux-x86_64
+- 2026-12-20 — round 2: back to /codeo:implement (F13-F15 blocking) · cost: codeo 1.4.0 · 17m · opus-5-5 646k in + 3M cached / 23k out · sonnet-5-5 35k in + 1.4M cached / 4k out · time: model 7m09s · tools 10m10s · network 0m00s · engineer 0m00s · idle 0m00s · wall 17m19s · on linux-x86_64
