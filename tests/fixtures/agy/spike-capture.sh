@@ -123,12 +123,14 @@ scrub() { # stdin to stdout: work directory -> <root>, homes -> <home>, conversa
   [ -z "$work" ] || args+=(-e "s|$(esc "$work")|<root>|g")
   [ -z "$ISO_HOME" ] || args+=(-e "s|$(esc "$ISO_HOME")|<home>|g")
   [ -z "${HOME:-}" ] || [ "$HOME" = / ] || args+=(-e "s|$(esc "$HOME")|<home>|g")
-  args+=(-e 's/code_challenge=[^& "]*/<challenge>/g'
-    -e 's#/(home|Users)/[^/ "]+#<home>#g'
-    -e 's#/var/folders/[^ "]*#<tmp>#g'
-    -e 's#/tmp/[^ "]*#<tmp>#g'
-    -E -e "s/$uuid_any/<id>/g")
-  sed "${args[@]}"
+  # the known paths are basic regular expressions (esc quotes for that); the generic rules are a second pass with -E first,
+  # because GNU sed reads each -e in the mode in force at that point and a later -E leaves earlier rules basic
+  args+=(-e 's/code_challenge=[^& "]*/<challenge>/g')
+  sed "${args[@]}" | sed -E \
+    -e 's#/(home|Users)/[^/ "]+#<home>#g' \
+    -e 's#/var/folders/[^ "]*#<tmp>#g' \
+    -e 's#/tmp/[^ "]*#<tmp>#g' \
+    -e "s/$uuid_any/<id>/g"
 }
 
 emit() { printf '%s: %s\n' "$1" "$(printf '%s' "$2" | scrub)" >>"$work/pending"; }

@@ -73,9 +73,10 @@ attempt_timeout() {
 check "attempt reports timed out after 1s" attempt_timeout
 scrub_case() {
   local got
-  got=$(bash -c '. "$1"; work=$(mktemp -d); printf "%s\n" "$work/x /home/dev/y code_challenge=abc" | scrub; rm -rf "$work"' _ "$script")
-  case "$got" in *"/home/"* | *"code_challenge="*) return 1 ;; esac
-  case "$got" in *"<root>"*) return 0 ;; esac
+  # HOME is not /home/dev, so only the generic rule can remove /home/dev/y (a CI runner's HOME differs from a developer's)
+  got=$(HOME=/home/other bash -c '. "$1"; work=$(mktemp -d); printf "%s\n" "$work/x /home/dev/y /Users/dev/z /tmp/q code_challenge=abc 0123abcd-0123-4abc-8abc-0123456789ab" | scrub; rm -rf "$work"' _ "$script")
+  case "$got" in *"/home/"* | */Users/* | */tmp/* | *"code_challenge="* | *0123abcd*) return 1 ;; esac
+  case "$got" in *"<root>"*"<home>"*"<tmp>"*"<id>"*) return 0 ;; esac
   return 1
 }
 check "scrub leaves no /home/ or code_challenge= and shows <root>" scrub_case
