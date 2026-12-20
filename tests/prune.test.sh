@@ -38,6 +38,8 @@ removed_rel=.codeo/intake/cleanup/removed
 #   y  docs/plans/<date>-feature-N.md, named by the dossier's plan.md Outcome
 #   f  docs/plans/<date>-feature-N.md exists but the Outcome does not name it (never guessed from the file name)
 #   o  docs/plans/odd-name.md, named by the Outcome alongside a plan that does not exist
+#   m  two plans, docs/plans/<date>-feature-N.md and docs/plans/<date>-feature-N-round2.md, both named by the Outcome
+#   s  docs/plans/shared.md (created if absent), named by the Outcome, so several issues can name the same plan
 #   n  no plan
 # A scratch origin whose main archives each issue in its own commit dated <date>, then a codeo/intake branch whose
 # triage ledger holds a scan row and whose cleanup/removed holds a record for every issue except those in SKIP_SCAN and
@@ -72,6 +74,15 @@ setup_repo() {
             o)
                 printf 'plan %s\n' "$n" > "$work/docs/plans/odd-name.md"
                 printf 'Plan: docs/plans/gone.md and docs/plans/odd-name.md\n' >> "$work/.codeo/done/$n/plan.md"
+                ;;
+            m)
+                printf 'plan %s\n' "$n" > "$work/docs/plans/$date-feature-$n.md"
+                printf 'round2 %s\n' "$n" > "$work/docs/plans/$date-feature-$n-round2.md"
+                printf 'Plans: docs/plans/%s-feature-%s.md and docs/plans/%s-feature-%s-round2.md\n' "$date" "$n" "$date" "$n" >> "$work/.codeo/done/$n/plan.md"
+                ;;
+            s)
+                [[ -e $work/docs/plans/shared.md ]] || printf 'shared\n' > "$work/docs/plans/shared.md"
+                printf 'Plan: docs/plans/shared.md\n' >> "$work/.codeo/done/$n/plan.md"
                 ;;
         esac
         git -C "$work" add -A
@@ -404,6 +415,54 @@ printf '{"schema":1,"repo":{"owner":"o","name":"n"},"baseBranch":"main","plansDi
 push_main pages/x.md 'see .codeo/done/4/'
 run_rc
 assert_eq "line" "4${tab}keep${tab}linked from pages/x.md" "$(grep '^4' <<<"$out")"
+
+case_desc="every plan a pruned dossier names is listed and removed"
+setup_repo 0 1:2026-03-01:m
+run_rc
+assert_eq "exit" 0 "$rc"
+assert_eq "line" "1${tab}prune${tab}docs/plans/2026-03-01-feature-1.md docs/plans/2026-03-01-feature-1-round2.md" "$out"
+git -C "$REPO_WORK" checkout -q -b chore/prune
+run_rc --apply
+assert_eq "apply exit" 0 "$rc"
+for p in docs/plans/2026-03-01-feature-1.md docs/plans/2026-03-01-feature-1-round2.md; do
+    [[ ! -e $REPO_WORK/$p ]] || { echo "FAIL: $case_desc — $p still exists"; failures=$((failures + 1)); }
+done
+
+case_desc="a plan a kept dossier also names stays"
+setup_repo 1 1:2026-03-01:s 2:2026-01-05:s
+run_rc
+assert_eq "line" "2${tab}prune${tab}-" "$out"
+git -C "$REPO_WORK" checkout -q -b chore/prune
+run_rc --apply
+assert_eq "apply exit" 0 "$rc"
+[[ -f $REPO_WORK/docs/plans/shared.md ]] || { echo "FAIL: $case_desc — shared plan removed"; failures=$((failures + 1)); }
+[[ ! -e $REPO_WORK/.codeo/done/2 ]] || { echo "FAIL: $case_desc — done/2 still exists"; failures=$((failures + 1)); }
+
+case_desc="a plan a held-back dossier also names stays"
+SKIP_REC="1" setup_repo 0 1:2026-03-01:s 2:2026-01-05:s
+run_rc
+assert_eq "lines" "1${tab}keep${tab}no removal record (run /codeo:cleanup, or cleanup.sh record 1 then intake.sh commit cleanup)
+2${tab}prune${tab}-" "$out"
+git -C "$REPO_WORK" checkout -q -b chore/prune
+run_rc --apply
+assert_eq "apply exit" 0 "$rc"
+[[ -f $REPO_WORK/docs/plans/shared.md ]] || { echo "FAIL: $case_desc — shared plan removed"; failures=$((failures + 1)); }
+
+case_desc="a plan the Outcome names but origin lacks is not listed"
+setup_repo 0 2:2026-01-05:o
+run_rc
+assert_eq "line" "2${tab}prune${tab}docs/plans/odd-name.md" "$out"
+
+case_desc="a plan two pruned dossiers name is removed once"
+setup_repo 0 1:2026-03-01:s 2:2026-01-05:s
+run_rc
+assert_eq "lines" "1${tab}prune${tab}docs/plans/shared.md
+2${tab}prune${tab}docs/plans/shared.md" "$out"
+git -C "$REPO_WORK" checkout -q -b chore/prune
+run_rc --apply
+assert_eq "exit" 0 "$rc"
+assert_eq "removed" $'removed #1\nremoved #2' "$out"
+[[ ! -e $REPO_WORK/docs/plans/shared.md ]] || { echo "FAIL: $case_desc — shared plan still exists"; failures=$((failures + 1)); }
 
 case_desc="no statement pipes into a quiet grep"
 assert_eq "hits" "" "$(awk -v only=hard -f "$plugin_src/tests/fixtures/pipefail-safe/hits.awk" "$script")"
