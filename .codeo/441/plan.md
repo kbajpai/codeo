@@ -27,6 +27,7 @@ What each fix would be:
 - (c) Name all three in the header; the depth tracking then only refuses F29 and the `;` rule stays as it is.
 
 **Answer:**
+(a) Fix all three (F30, F31 and F32) in code. (engineer, in chat, 2026-12-20)
 
 ### Q2 — Which of the other findings does this issue fix, and which does it only name in the header?
 
@@ -54,6 +55,7 @@ The three fixes marked "a hole" let an unchecked download through today; the two
 - (c) As proposed, with changes (say which rows).
 
 **Answer:**
+(a) The table as proposed: fix the three fail-open gaps (`ONBUILD RUN curl …`, quoted `ADD "https://…"`, `sha256sum -c <(curl …)`); name the two fail-closed false refusals (a quoted `;` and `case … esac` after a check) in the header; add the remote-`ADD`-in-the-toolchain-section test; leave what is already accepted or named. Rewrite `check_accepts_a_later_or_that_a_final_and_still_guards` to the grouped agy shape and move the ungrouped `|| true &&` form to the refused list. (engineer, in chat, 2026-12-20)
 
 ## Notes
 
