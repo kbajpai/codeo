@@ -182,8 +182,22 @@ case "$1 $2" in
         [[ ! -f $GH_STATE/list-fail ]] || exit 1
         cat "$GH_STATE/list.json" 2>/dev/null || echo '[]'
         ;;
+    "api -X")
+        if [[ $3 == DELETE && $4 == repos/*/issues/*/labels/* ]]; then
+            [[ ! -f $GH_STATE/edit-fail ]] || exit 1
+            n=${4#*/issues/}
+            n=${n%%/labels/*}
+            gh_unqueue "$n"
+            exit 0
+        fi
+        exit 0
+        ;;
     "pr edit")
-        # fails when $GH_STATE/edit-fail exists; otherwise taking the label off takes the PR out of the queue
+        # fails when $GH_STATE/edit-fail exists; edit-projectcards simulates gh 2.46 Projects (classic) deprecation
+        if [[ -f $GH_STATE/edit-projectcards ]]; then
+            echo "GraphQL: Projects (classic) is being deprecated (repository.pullRequest.projectCards)" >&2
+            exit 1
+        fi
         [[ ! -f $GH_STATE/edit-fail ]] || exit 1
         for a in "$@"; do
             [[ $a == --remove-label ]] && gh_unqueue "$3"

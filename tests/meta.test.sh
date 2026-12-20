@@ -717,19 +717,25 @@ TOOL
     done
 
     # --verbose and --full produce identical output and include all developer rows, with zero secret values leaked.
+    local nv nf
     live_args=(--verbose)
-    live_cwd=$d live_run "$cg" PATH="$stubbin:$PATH" HOME="$scratch/vhome" GH_TOKEN="supersecret_token_value" GIT_CONFIG_GLOBAL="$scratch/no-gitcfg"
+    live_cwd=$d live_run "$cg" PATH="$stubbin:$PATH" HOME="$scratch/vhome" GH_TOKEN="supersecret_token_value" GIT_CONFIG_GLOBAL="$scratch/no-gitcfg" SSH_AUTH_SOCK=""
     out_v=$out
 
     live_args=(--full)
-    live_cwd=$d live_run "$cg" PATH="$stubbin:$PATH" HOME="$scratch/vhome" GH_TOKEN="supersecret_token_value" GIT_CONFIG_GLOBAL="$scratch/no-gitcfg"
+    live_cwd=$d live_run "$cg" PATH="$stubbin:$PATH" HOME="$scratch/vhome" GH_TOKEN="supersecret_token_value" GIT_CONFIG_GLOBAL="$scratch/no-gitcfg" SSH_AUTH_SOCK=""
     out_f=$out
     unset live_args live_cwd
 
-    [[ $out_v == "$out_f" ]] || fail "--verbose and --full differ"
+    # Live free disk space and uptime can tick between two back-to-back invocations under parallel test load.
+    nv=$(sed -E -e 's/^(\| Workspace \| .+ · ).+( free \|)$/\1<FREE>\2/' -e 's/^(\| Uptime & TZ \| ).*(TZ [A-Za-z0-9_+-]+ \|)$/\1<UP>\2/' <<<"$out_v")
+    nf=$(sed -E -e 's/^(\| Workspace \| .+ · ).+( free \|)$/\1<FREE>\2/' -e 's/^(\| Uptime & TZ \| ).*(TZ [A-Za-z0-9_+-]+ \|)$/\1<UP>\2/' <<<"$out_f")
+    [[ $nv == "$nf" ]] || fail "--verbose and --full differ"
     ! grep -qF 'supersecret_token_value' <<<"$out_v" || fail "GH_TOKEN leaked into output"
     grep -qE '^\| Workspace \| .+ · .+ free \|$' <<<"$out_v" || fail "Workspace row missing: $out_v"
+    grep -qE '^\| Workspace \| .+ · .+ free \|$' <<<"$out_f" || fail "Workspace row missing (--full): $out_f"
     grep -qE '^\| Uptime & TZ \| .*TZ [A-Za-z0-9_+-]+ \|$' <<<"$out_v" || fail "Uptime & TZ row missing: $out_v"
+    grep -qE '^\| Uptime & TZ \| .*TZ [A-Za-z0-9_+-]+ \|$' <<<"$out_f" || fail "Uptime & TZ row missing (--full): $out_f"
     grep -qF '| Git identity | ' <<<"$out_v" || fail "Git identity row missing: $out_v"
     grep -qF '| Auth & SSH | gh: token in env · claude: configured · SSH agent: unset |' <<<"$out_v" || fail "Auth & SSH wrong: $out_v"
     grep -qF '| Project config | suites: shell · gate: local (studio.lan) · wiki: on |' <<<"$out_v" || fail "Project config wrong: $out_v"

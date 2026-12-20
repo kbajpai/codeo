@@ -379,7 +379,7 @@ gate_label_stuck=0 # 1 when a failed gate could not take the label off (see gate
 # gate_fail <gate> <logfile|->: reports a failed gate on stderr (FAIL_TEXT, then the tail of the log) and,
 # unless --dry-run, takes the PR out of the queue (label off) and comments on it. Returns 1.
 gate_fail() {
-    local gate=$1 log=${2:--} body
+    local gate=$1 log=${2:--} body edit_err label_enc
     echo "codeo gate: $gate failed" >&2
     [[ -z ${FAIL_TEXT:-} ]] || sed 's/^/codeo gate: /' <<< "$FAIL_TEXT" >&2
     if [[ $log != - && -f $log ]]; then
@@ -389,10 +389,18 @@ gate_fail() {
         mkdir -p "$gate_state/logs/$gate_pr_number"
         body=$gate_state/logs/$gate_pr_number/comment.md
         gate_comment_body "$gate" "$log" "$body"
-        gh pr edit "$gate_pr_number" --repo "$gate_repo" --remove-label "$g_label" > /dev/null 2>&1 9>&- || {
-            echo "codeo gate: could not remove the label \"$g_label\" from PR #$gate_pr_number" >&2
-            gate_label_stuck=1
-        }
+        if ! edit_err=$(gh pr edit "$gate_pr_number" --repo "$gate_repo" --remove-label "$g_label" 2>&1 9>&-); then
+            if [[ $edit_err == *projectCards* || $edit_err == *"Projects (classic)"* ]]; then
+                label_enc=$(jq -rn --arg l "$g_label" '$l | @uri')
+                gh api -X DELETE "repos/$gate_repo/issues/$gate_pr_number/labels/$label_enc" > /dev/null 2>&1 9>&- || {
+                    echo "codeo gate: could not remove the label \"$g_label\" from PR #$gate_pr_number" >&2
+                    gate_label_stuck=1
+                }
+            else
+                echo "codeo gate: could not remove the label \"$g_label\" from PR #$gate_pr_number" >&2
+                gate_label_stuck=1
+            fi
+        fi
         gh pr comment "$gate_pr_number" --repo "$gate_repo" --body-file "$body" > /dev/null 2>&1 9>&- ||
             echo "codeo gate: could not comment on PR #$gate_pr_number" >&2
     fi
