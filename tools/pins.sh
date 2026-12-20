@@ -36,11 +36,11 @@
 #           $ (a variable is not read), is refused unless its flags hold --checksum=sha256:<64 hex>: it is a second download
 #           nothing else checks. ADD of a local file and COPY are never refused.
 #       What it cannot see: an && or | inside quotes is cut like any other, so a quoted ; after a check (echo "done; ok") is
-#       refused; case ... esac after a check is refused because of its ;; ; a $( inside single quotes counts as a group opener, and
-#       so does an opener keyword at command position inside an echo's here-document or a quoted string cut at a quoted ;, and
-#       either can hide a later ; or ||; a ; before then or do is not a hand-over, so a check in an if, while or until condition
-#       is refused;
-#       (npx --yes pkg@x.y.z) is refused because of its trailing ); --checksum="sha256:<hex>" quoted inside the flag is refused;
+#       refused; case ... esac after a check is refused because of its ;; ; a literal $( (inside single quotes, in $'...', or
+#       backslash-escaped as \$( ) counts as a group opener; an opener (if, for, while, until, ( or {) at command position inside a
+#       string cut at a quoted &&, || or | (echo "x | if y"), or inside an echo's here-document, counts too; each can hide a later
+#       ; or ||; a ; before then or do is not a hand-over, so a check in an if, while or until condition is refused.
+#       A parenthesised npx (npx --yes pkg@x.y.z) is refused because of its trailing ); --checksum="sha256:<hex>" quoted inside the flag is refused;
 #       wget -qO- URL | sha256sum -c - is taken as a check; a check behind a case branch label
 #       (a) sha256sum -c ...) is not a command word and does not count; sudo with options before a shell
 #       (| sudo -u root bash) is not seen as a shell; an indented FROM and the JSON form of ADD are not read; and any

@@ -382,6 +382,7 @@ for run in 'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c
 done
 
 case_desc=check_refuses_a_check_in_a_condition_and_words_that_look_like_openers
+# Known remaining gaps, not fixtures: echo '$(' ; sh /a, and an opener after a quoted | or && (echo "x | if y"); do not widen them.
 # A check in an if, while or until condition only skips the branch; plain words after a check (echo if, echo "(") open no group.
 for run in 'RUN if curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && chmod +x /a; then /a; fi' \
     'RUN while curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && chmod +x /a; do ( break ) done' \
