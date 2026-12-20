@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 154
+# codeo-template: 156
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -2175,15 +2175,25 @@ list_probe() {
         # repository check and the branch name are read, and the tree stays "-".
         git -C "$2" rev-parse --git-dir >/dev/null 2>&1 || return 0
         br=$(git -C "$2" branch --show-current 2>/dev/null) || br=""
-        if [[ -n "$br" ]]; then list_branch=$br; fi
+        list_clean "$br"
+        if [[ -n "$list_cl" ]]; then list_branch=$list_cl; fi
         return 0
     fi
     cnt=${cnt//[[:space:]]/}
     [[ "$cnt" =~ ^[0-9]+$ ]] || cnt=0
     [[ "$st" == clean || "$st" == dirty ]] || return 0
-    if [[ -n "$br" ]]; then list_branch=$br; fi
+    list_clean "$br"
+    if [[ -n "$list_cl" ]]; then list_branch=$list_cl; fi
     list_tree=$st
     if ((cnt > 0)); then list_tree+=" +$cnt"; fi
+}
+
+# list_clean <text>: set list_cl to <text> without any control character (TAB, ESC, CR, DEL and the rest). Text read
+# from a container, a clone or a label is the agent's to write; it must not reach the terminal as an escape sequence
+# nor add a cell to a tab-joined row.
+list_cl=""
+list_clean() {
+    list_cl=${1//[[:cntrl:]]/}
 }
 
 # list_split <line>: split a line on tabs into the array list_f, keeping the empty cells.
@@ -2212,6 +2222,12 @@ list_lock_text() {
             started) st=$v ;;
         esac
     done
+    list_clean "$u"
+    u=$list_cl
+    list_clean "$h"
+    h=$list_cl
+    list_clean "$st"
+    st=$list_cl
     if [[ -n "$u" && -n "$h" && -n "$st" ]]; then printf '%s@%s since %s\n' "$u" "$h" "$st"; else echo -; fi
 }
 
@@ -2357,6 +2373,18 @@ cmd_list() {
                         repo_l=${list_f[4]-}
                         kind_l=${list_f[5]-}
                         mounts=${list_f[6]-}
+                        list_clean "$img"
+                        img=$list_cl
+                        list_clean "$ws"
+                        ws=$list_cl
+                        list_clean "$owner_l"
+                        owner_l=$list_cl
+                        list_clean "$repo_l"
+                        repo_l=$list_cl
+                        list_clean "$kind_l"
+                        kind_l=$list_cl
+                        list_clean "$mounts"
+                        mounts=$list_cl
                         break
                     fi
                 done
@@ -2371,6 +2399,8 @@ cmd_list() {
                             l=${l#*$'\t'}
                             res="${l%%$'\t'*} ${l#*$'\t'}"
                             res=${res// \/ /\/}
+                            list_clean "$res"
+                            res=$list_cl
                             break
                         fi
                     done
@@ -2378,7 +2408,7 @@ cmd_list() {
                     if [[ "${f[5]}" != running && "$b" == - && -n "$ws" && "$ws" != "bind "* ]]; then
                         # a container that is not running: the branch its workspace volume was labelled with
                         if b=$(docker volume inspect --format '{{index .Labels "codeo.branch"}}' "$ws" 2>/dev/null </dev/null) &&
-                            b=${b%%$'\n'*} && [[ -n "$b" && "$b" != "<no value>" ]]; then
+                            b=${b%%$'\n'*} && list_clean "$b" && b=$list_cl && [[ -n "$b" && "$b" != "<no value>" ]]; then
                             b="$b (label)"
                         else
                             b=-
@@ -2414,7 +2444,7 @@ cmd_list() {
                     n=${BASH_REMATCH[1]}
                     b=-
                     if b=$(docker volume inspect --format '{{index .Labels "codeo.branch"}}' "$name" 2>/dev/null </dev/null) &&
-                        b=${b%%$'\n'*} && [[ -n "$b" && "$b" != "<no value>" ]]; then
+                        b=${b%%$'\n'*} && list_clean "$b" && b=$list_cl && [[ -n "$b" && "$b" != "<no value>" ]]; then
                         b="$b (label)"
                     else
                         b=-

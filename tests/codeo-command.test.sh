@@ -1838,6 +1838,40 @@ t_list_verbose_orphan_volumes() {
     ! grep -qE '^docker volume (rm|create)' "$cm_dir/calls" || fail "changed a volume"
 }
 
+# t_list_lock_control_characters_are_stripped: .codeo/active is written by the container's or sandbox's agent, so a TAB or
+# an ESC in a user, host or started value must neither reach the terminal nor shift a column.
+t_list_lock_control_characters_are_stripped() {
+    list_verbose_setup
+    local esc=$'\033' t=$'\t' want
+    printf 'issue: 1\nstarted: 2026-12-19T10:00:00Z%s\nhost: dev%s[0mbox\nuser: al%sice%s[31m\n' "$t" "$esc" "$t" "$esc" >"$cm_dir/dlock_codeo-alice-1"
+    printf 'issue: 8\nstarted: 2026-12-18%sT09:00:00Z\nhost: lap%s[2Jtop\nuser: b%sob%s[31m\n' "$t" "$esc" "$t" "$esc" >"$cm_home/codeo-8/.codeo/active"
+    printf 'feat/8\n' >"$cm_dir/gbranch_codeo-8"
+    cm_run list --verbose
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$cm_out" != *"$esc"* ]] || fail "an ESC reached the output: $cm_out"
+    [[ "$cm_out" != *"$t"* ]] || fail "a TAB reached the output: $cm_out"
+    want='alice[31m@dev[0mbox since 2026-12-19T10:00:00Z'
+    [[ "$(list_cell "$(list_line '#1 ')" LOCK BRANCH)" == "$want" ]] || fail "container lock: $cm_out"
+    [[ "$(list_cell "$(list_line '#1 ')" BRANCH)" == b1 ]] || fail "container BRANCH shifted: $cm_out"
+    want='bob[31m@lap[2Jtop since 2026-12-18T09:00:00Z'
+    [[ "$(list_cell "$(list_line '#8 ')" LOCK BRANCH)" == "$want" ]] || fail "sandbox lock: $cm_out"
+    [[ "$(list_cell "$(list_line '#8 ')" BRANCH)" == feat/8 ]] || fail "sandbox BRANCH shifted: $cm_out"
+}
+
+# t_list_branch_and_label_control_characters_are_stripped: a branch read in a container and a codeo.branch label are the
+# agent's text too.
+t_list_branch_and_label_control_characters_are_stripped() {
+    list_verbose_setup
+    local esc=$'\033' t=$'\t'
+    printf 'b%s1%s[31mx\nclean\n0\n' "$t" "$esc" >"$cm_dir/dprobe_codeo-alice-1"
+    printf 'feat%s/3%s[0m-x\n' "$t" "$esc" >"$cm_dir/dvol_vol-3"
+    cm_run list --verbose
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$cm_out" != *"$esc"* && "$cm_out" != *"$t"* ]] || fail "a control character reached the output: $cm_out"
+    [[ "$(list_cell "$(list_line '#1 ')" BRANCH)" == 'b1[31mx' ]] || fail "branch: $cm_out"
+    [[ "$(list_cell "$(list_line '#3 ')" BRANCH)" == 'feat/3[0m-x (label)' ]] || fail "label: $cm_out"
+}
+
 t_list_verbose_orphan_volumes_only() {
     cm_setup "$current"
     list_stubs
@@ -2652,6 +2686,8 @@ cases=(
     t_list_verbose_changes_nothing
     t_list_verbose_orphan_volumes
     t_list_verbose_orphan_volumes_only
+    t_list_lock_control_characters_are_stripped
+    t_list_branch_and_label_control_characters_are_stripped
     t_list_default_does_not_list_volumes
     t_list_volume_listing_failure
     t_list_rejects_unknown_option
