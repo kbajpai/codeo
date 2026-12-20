@@ -13,11 +13,15 @@
 # Each row is ok, unverified (the check could not prove anything; printed as `ok` in plain text, so the exit status is
 # untouched, and marked ⚠️ in the --markdown table, where ok is ✅ and fail is ❌) or fail.
 #
-# Checks, in the order they run. Always printed: config, schema, plugin-pin (the running plugin against plugin.ref),
-# plugin-allow (the pin against the default branch's allow-list), codename, config-keys (every key in the config
-# against lib/config-keys.tsv), gh-auth, gh-scopes, board, ruleset, ruleset-base, ruleset-review, ruleset-bypass,
-# ruleset-branches, ruleset-tags (judged only when plugin.repo names this repository), ruleset-claims (no active
-# branch ruleset blocks codeo-claim/** or codeo-live/**), suites, deps, git-identity (user.name and user.email, as git
+# Checks, in the order they run. Always printed: config, schema, plugin-pin (the installed codeo plugin against
+# plugin.ref: read from the installed-plugins file, CODEO_PLUGINS_FILE, else
+# $CLAUDE_CONFIG_DIR/plugins/installed_plugins.json, else ~/.claude/plugins/installed_plugins.json, the project's own
+# entry before the user's; the running tree's version when that file has no usable codeo entry: absent, unreadable,
+# no codeo@... key, or no version), plugin-allow (the pin against the default branch's allow-list), codename,
+# config-keys (every key in the config against lib/config-keys.tsv), gh-auth, gh-scopes, board, ruleset,
+# ruleset-base, ruleset-review, ruleset-bypass, ruleset-branches, ruleset-tags (judged only when plugin.repo names
+# this repository), ruleset-claims (no active branch ruleset blocks codeo-claim/** or codeo-live/**; judged under
+# gate.mode local too), suites, deps, git-identity (user.name and user.email, as git
 # sees them in the project), overlays and superpowers (found under CLAUDE_CONFIG_DIR).
 # Printed only when they apply:
 #   priority-labels  only when issue.priority is true.
@@ -26,8 +30,10 @@
 #                    gatekeeper's tools (flock, setsid with --wait, git, gh, jq, shellcheck, and tar when gate.macMode is not off) are found, an
 #                    installed shellcheck other than the one tools/shellcheck.sh pins fails, a missing timeout is a warning, and
 #                    with gate.macMode not off a gate.macHost (or CODEO_GATE_MAC_HOST) answers ssh. The ruleset rows
-#                    follow the committed gate.mode, not the effective one: they are printed ok, not checked, and no
-#                    ruleset is read only when the committed gate.mode is local.
+#                    follow the committed gate.mode, not the effective one: under a committed local, ruleset and the five
+#                    ruleset-* rows (base, review, bypass, branches, tags) are printed ok, `not checked, gate.mode is
+#                    local`, the base branch's rules are not read, and ruleset-claims is read and judged (the rulesets
+#                    list, not the base branch's rules).
 #   tools            only in a dev container, and only when the config lists tools.
 #   agy              only when the configured review.agy.command is found or any review.agy.* key is set. Fails only
 #                    for an invalid review.agy.* setting; installed or not, signed in or not and the model are
@@ -220,11 +226,10 @@ if [[ $config_ok -eq 1 ]]; then
             done <<<"$projects"
         fi
         [[ $(cfg '.issue.priority == true') != true ]] || fetch_start -q labels gh api --paginate "repos/$repo/labels" -q '.[].name'
-        # The committed gate.mode local keeps no ruleset on the base branch, so the rulesets are not read.
-        if [[ $gate_repo_mode != local ]]; then
-            fetch_start rules gh api "repos/$repo/rules/branches/$base_enc"
-            fetch_start rulesets gh api --paginate "repos/$repo/rulesets"
-        fi
+        # The rulesets list is always read (ruleset-claims is judged under every mode); the committed gate.mode
+        # local keeps no ruleset on the base branch, so the base branch's effective rules are not read there.
+        [[ $gate_repo_mode == local ]] || fetch_start rules gh api "repos/$repo/rules/branches/$base_enc"
+        fetch_start rulesets gh api --paginate "repos/$repo/rulesets"
     fi
 
     # plugin-allow: the default branch (origin/HEAD, else asked of origin) and the commit the tag resolves to.
@@ -301,9 +306,12 @@ exec_word() {
     done
 }
 
-# plugin-pin: the running plugin must be the release plugin.ref pins, else the project's teammates and
-# container run another codeo than the one it names. Only a ref of exactly vX.Y.Z can be compared; a branch
-# or SHA is "cannot verify", and no plugin.ref is "not pinned".
+# plugin-pin: the installed codeo plugin (else the running tree) must be the release plugin.ref pins, else the
+# project's teammates and container run another codeo than the one it names. Only a ref of exactly vX.Y.Z can be compared; a branch
+# or SHA is "cannot verify", and no plugin.ref is "not pinned". The version judged is the installed codeo
+# plugin's when the installed-plugins file (the one the superpowers row reads) has one for this project or the
+# user, else the running tree's.
+plugins_file=${CODEO_PLUGINS_FILE:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json}
 if [[ $config_ok -eq 0 ]]; then
     report fail plugin-pin "skipped: config is unusable"
 else
@@ -312,9 +320,9 @@ else
         report ok plugin-pin "not pinned"
     elif [[ ! $pin_ref =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
         report unverified plugin-pin "cannot verify, plugin.ref \"$pin_ref\" is not a vX.Y.Z tag"
-    elif ! running=$(codeo_version); then
+    elif ! running=$(codeo_installed_version "$plugins_file" "$CODEO_PROJECT_ROOT" || codeo_version); then
         report unverified plugin-pin "cannot verify, this plugin's version is unreadable"
-    elif ! codeo_version_stampable; then
+    elif [[ ! $running =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
         report unverified plugin-pin "cannot verify, this plugin's version ($running) is not a release version"
     elif [[ $(codeo_version_cmp "$running" "${pin_ref#v}") == 0 ]]; then
         report ok plugin-pin "this plugin is $running, as plugin.ref pins"
@@ -663,6 +671,56 @@ ruleset_skip() { # reason [repo]: every ruleset row fails with it, keeping one l
         else report fail "$r" "$1"; fi
     done
 }
+read_rulesets() { # sets rs_err, rs_all and rs_unavail from the rulesets list and each ruleset
+    rs_unavail=""
+    rs_err=""
+    rs_all='[]'
+    fetch_get rulesets
+    rs_list=$fetch_out
+    if [[ $fetch_rc -eq 0 ]] && ids=$(jq -r '.[].id' <<<"$rs_list" 2>/dev/null); then
+        # Wave 2: one read per ruleset, all started before any is read.
+        while IFS= read -r id; do
+            [[ -n "$id" ]] || continue
+            fetch_start "ruleset-$id" gh api "repos/$repo/rulesets/$id"
+        done <<<"$ids"
+        while IFS= read -r id; do
+            [[ -n "$id" ]] || continue
+            fetch_get "ruleset-$id"
+            one=$fetch_out
+            if [[ $fetch_rc -eq 0 ]] && jq -e 'type == "object"' >/dev/null 2>&1 <<<"$one"; then
+                rs_all=$(jq --argjson o "$one" '. + [$o]' <<<"$rs_all")
+            else
+                rs_err="could not read ruleset $id of $repo: $(printf '%s' "$one" | head -n 1)"
+                break
+            fi
+        done <<<"$ids"
+    else
+        rs_err="could not read rulesets of $repo: $(printf '%s' "$rs_list" | head -n 1)"
+        # GitHub's answer for a repository whose plan has no rulesets; only the local branch treats it as ok.
+        if [[ $fetch_rc -ne 0 && $rs_list == *"HTTP 403"* && $rs_list == *"Upgrade to GitHub Pro or make this repository public to enable this feature"* ]]; then
+            rs_unavail=1
+        fi
+    fi
+}
+judge_claims() { # judges rs_all against base: one ruleset-claims row
+    local rl="$CODEO_PLUGIN_ROOT/lib"
+    # codeo creates codeo-claim/<N> (a create-only push) and force-pushes and deletes codeo-live/* itself. An active
+    # branch ruleset that covers them and restricts creation, update, deletion, force-push or requires signatures (codeo's claim push is an unsigned API commit) stops it; bypass is not
+    # judged (the caller cannot be determined), so a match fails.
+    if ! blocked=$(jq -r -L "$rl" --arg base "$base" 'include "refmatch"; [.[] | select(.target == "branch" and .enforcement == "active"
+        and ([.rules[]?.type] | any(. == "creation" or . == "update" or . == "deletion" or . == "non_fast_forward" or . == "required_signatures")))
+        | . as $rs | .name as $n
+        | [(if rs_applies($rs; "refs/heads/codeo-claim/1"; $base) then "codeo-claim/**" else empty end),
+           (if rs_applies($rs; "refs/heads/codeo-live/1/a/b"; $base) then "codeo-live/**" else empty end)]
+        | select(length > 0) | "\($n) blocks \(join(" and ")): it covers them with creation, update, deletion, non_fast_forward or required_signatures"]
+        | join("; ")' <<<"$rs_all" 2>/dev/null); then
+        report fail ruleset-claims "could not evaluate the rulesets"
+    elif [[ -z "$blocked" ]]; then
+        report ok ruleset-claims "no active branch ruleset blocks codeo-claim/** or codeo-live/**"
+    else
+        report fail ruleset-claims "$blocked"
+    fi
+}
 
 if [[ $config_ok -eq 0 && "$(cfg .baseBranch)" == TODO-set-me ]]; then
     report fail ruleset "skipped: baseBranch is not set"
@@ -673,7 +731,17 @@ elif [[ $config_ok -eq 0 ]]; then
 elif [[ $gate_repo_mode == local ]]; then
     gate_skip="not checked, gate.mode is local"
     report ok ruleset "$gate_skip"
-    for r in "${ruleset_rows[@]}"; do report ok "$r" "$gate_skip"; done
+    for r in "${ruleset_rows[@]}"; do
+        [[ $r == ruleset-claims ]] || report ok "$r" "$gate_skip"
+    done
+    if ! command -v gh >/dev/null 2>&1; then report fail ruleset-claims "gh is not installed"
+    else
+        read_rulesets
+        if [[ -n $rs_err && -n $rs_unavail ]]; then
+            report ok ruleset-claims "rulesets are not available for $repo, so none blocks codeo-claim/** or codeo-live/**"
+        elif [[ -n $rs_err ]]; then report fail ruleset-claims "$rs_err"
+        else judge_claims; fi
+    fi
 elif ! command -v gh >/dev/null 2>&1; then
     report fail ruleset "gh is not installed"
     ruleset_skip "gh is not installed" "$(cfg .repo.owner)/$(cfg .repo.name)"
@@ -783,30 +851,7 @@ else
     # read by id. Which refs a ruleset applies to is decided by lib/refmatch.jq (include minus exclude, with the
     # ~ALL, ~DEFAULT_BRANCH, *, ** and ? patterns), the same matcher tools/rulesets.sh uses. Bypass actors are
     # visible to repository admins only; a ruleset without the key was read by a non-admin.
-    rs_err=""
-    rs_all='[]'
-    fetch_get rulesets
-    rs_list=$fetch_out
-    if [[ $fetch_rc -eq 0 ]] && ids=$(jq -r '.[].id' <<<"$rs_list" 2>/dev/null); then
-        # Wave 2: one read per ruleset, all started before any is read.
-        while IFS= read -r id; do
-            [[ -n "$id" ]] || continue
-            fetch_start "ruleset-$id" gh api "repos/$repo/rulesets/$id"
-        done <<<"$ids"
-        while IFS= read -r id; do
-            [[ -n "$id" ]] || continue
-            fetch_get "ruleset-$id"
-            one=$fetch_out
-            if [[ $fetch_rc -eq 0 ]] && jq -e 'type == "object"' >/dev/null 2>&1 <<<"$one"; then
-                rs_all=$(jq --argjson o "$one" '. + [$o]' <<<"$rs_all")
-            else
-                rs_err="could not read ruleset $id of $repo: $(printf '%s' "$one" | head -n 1)"
-                break
-            fi
-        done <<<"$ids"
-    else
-        rs_err="could not read rulesets of $repo: $(printf '%s' "$rs_list" | head -n 1)"
-    fi
+    read_rulesets
     if [[ -n "$rs_err" ]]; then
         report fail ruleset-bypass "$rs_err"
         report fail ruleset-branches "$rs_err"
@@ -866,22 +911,7 @@ else
             report fail ruleset-tags "no active tag ruleset restricts creation, update and deletion of v* tags"
         fi
 
-        # codeo creates codeo-claim/<N> (a create-only push) and force-pushes and deletes codeo-live/* itself. An active
-        # branch ruleset that covers them and restricts creation, update, deletion, force-push or requires signatures (codeo's claim push is an unsigned API commit) stops it; bypass is not
-        # judged (the caller cannot be determined), so a match fails.
-        if ! blocked=$(jq -r -L "$rl" --arg base "$base" 'include "refmatch"; [.[] | select(.target == "branch" and .enforcement == "active"
-            and ([.rules[]?.type] | any(. == "creation" or . == "update" or . == "deletion" or . == "non_fast_forward" or . == "required_signatures")))
-            | . as $rs | .name as $n
-            | [(if rs_applies($rs; "refs/heads/codeo-claim/1"; $base) then "codeo-claim/**" else empty end),
-               (if rs_applies($rs; "refs/heads/codeo-live/1/a/b"; $base) then "codeo-live/**" else empty end)]
-            | select(length > 0) | "\($n) blocks \(join(" and ")): it covers them with creation, update, deletion, non_fast_forward or required_signatures"]
-            | join("; ")' <<<"$rs_all" 2>/dev/null); then
-            report fail ruleset-claims "could not evaluate the rulesets"
-        elif [[ -z "$blocked" ]]; then
-            report ok ruleset-claims "no active branch ruleset blocks codeo-claim/** or codeo-live/**"
-        else
-            report fail ruleset-claims "$blocked"
-        fi
+        judge_claims
     fi
 fi
 
@@ -1089,7 +1119,6 @@ fi
 # superpowers: plan and implement call its skills. The source of truth is the installed-plugins file
 # the claude CLI keeps; claude itself is never run (slow, may prompt). CODEO_PLUGINS_FILE overrides
 # the path and exists for the tests only; otherwise it is $CLAUDE_CONFIG_DIR/plugins (default ~/.claude), as plugins.sh does. A file we cannot read or parse is "cannot verify", never a fail.
-plugins_file=${CODEO_PLUGINS_FILE:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json}
 if [[ -r "$plugins_file" ]] && jq -e '.plugins | type == "object"' "$plugins_file" >/dev/null 2>&1; then
     if jq -e '.plugins | keys | any(startswith("superpowers@"))' "$plugins_file" >/dev/null 2>&1; then
         report ok superpowers "installed"

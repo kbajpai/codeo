@@ -616,16 +616,96 @@ gate_run() { PATH="$work/sshbin:$PATH" run "$@"; } # the stub ssh first; the PAT
 gate_cfg() { rm -rf "$work/xdg"; jq -c --argjson g "$1" '.gate = $g' <<<"$healthy" > .codeo/config.json; }
 gate_user() { mkdir -p "$work/xdg/codeo"; jq -n --argjson v "$1" '{"acme/widgets": $v}' > "$work/xdg/codeo/gate.json"; }
 
-doctor_gate_local_skips_the_ruleset_reads() {
+doctor_gate_local_reads_only_the_rulesets_for_claims() {
     local row
     gate_cfg '{"mode":"local"}'
     : > "$work/gh.log"
-    GH_LOG="$work/gh.log" GH_RULESET_LIST_FAIL=1 run
-    ! grep -q 'rules/branches\|rulesets' "$work/gh.log" || fail "a ruleset read was started: $(cat "$work/gh.log")"
-    for row in ruleset ruleset-base ruleset-review ruleset-bypass ruleset-branches ruleset-tags ruleset-claims; do
+    GH_LOG="$work/gh.log" run
+    ! grep -q 'rules/branches' "$work/gh.log" || fail "the base branch rules were read: $(cat "$work/gh.log")"
+    grep -q 'rulesets' "$work/gh.log" || fail "the rulesets were not read: $(cat "$work/gh.log")"
+    for row in $gate_rows; do
         grep -qxF "ok $row: not checked, gate.mode is local" <<<"$out" || fail "no not-checked line for $row: $out"
     done
+    grep -qxF 'ok ruleset-claims: no active branch ruleset blocks codeo-claim/** or codeo-live/**' <<<"$out" || fail "no ok claims row: $out"
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
+}
+
+local_rows_unchanged() { # <label>: the six not-checked rows are still there
+    local row
+    for row in $gate_rows; do
+        grep -qxF "ok $row: not checked, gate.mode is local" <<<"$out" || fail "no not-checked line for $row ($1): $out"
+    done
+}
+
+doctor_gate_local_fails_ruleset_claims_when_a_ruleset_blocks_them() {
+    gate_cfg '{"mode":"local"}'
+    GH_PREFIXES="refs/heads/**" run
+    grep -qxF 'fail ruleset-claims: issue branches blocks codeo-claim/** and codeo-live/**: it covers them with creation, update, deletion, non_fast_forward or required_signatures' <<<"$out" || fail "no blocking fail: $out"
+    local_rows_unchanged blocked
+    [[ $rc -eq 1 ]] || fail "expected exit 1, got $rc: $out"
+    GH_PREFIXES="~ALL" GH_ISSUE_RULES="required_signatures" run
+    grep -q '^fail ruleset-claims: issue branches blocks' <<<"$out" || fail "required_signatures not failed: $out"
+    [[ $rc -eq 1 ]] || fail "expected exit 1 (signatures), got $rc: $out"
+    GH_PREFIXES="~ALL" GH_ISSUE_RULES="pull_request" run
+    grep -qxF 'ok ruleset-claims: no active branch ruleset blocks codeo-claim/** or codeo-live/**' <<<"$out" || fail "pull_request alone not ok: $out"
+    [[ $rc -eq 0 ]] || fail "expected exit 0 (pull_request), got $rc: $out"
+}
+
+doctor_gate_local_claims_fails_when_the_rulesets_cannot_be_read() {
+    local msg
+    gate_cfg '{"mode":"local"}'
+    GH_RULESET_LIST_FAIL=1 run
+    grep -q '^fail ruleset-claims: could not read' <<<"$out" || fail "list unreadable: $out"
+    local_rows_unchanged list
+    [[ $rc -eq 1 ]] || fail "expected exit 1 (list), got $rc: $out"
+    GH_RULESET_FAIL=1 run
+    grep -q '^fail ruleset-claims: could not read' <<<"$out" || fail "ruleset unreadable: $out"
+    [[ $rc -eq 1 ]] || fail "expected exit 1 (ruleset), got $rc: $out"
+    for msg in "gh: API rate limit exceeded (HTTP 403)" "gh: Resource not accessible by integration (HTTP 403)"; do
+        GH_RULESET_LIST_ERR="$msg" run
+        grep -qxF "fail ruleset-claims: could not read rulesets of acme/widgets: $msg" <<<"$out" || fail "no fail for $msg: $out"
+        local_rows_unchanged "$msg"
+        [[ $rc -eq 1 ]] || fail "expected exit 1 ($msg), got $rc: $out"
+    done
+}
+
+doctor_gate_local_claims_is_ok_when_rulesets_are_unavailable_on_the_plan() {
+    local up="Upgrade to GitHub Pro or make this repository public to enable this feature"
+    gate_cfg '{"mode":"local"}'
+    GH_RULESET_LIST_ERR="gh: $up. (HTTP 403)" run
+    grep -qxF 'ok ruleset-claims: rulesets are not available for acme/widgets, so none blocks codeo-claim/** or codeo-live/**' <<<"$out" || fail "no unavailable ok row: $out"
+    local_rows_unchanged unavailable
+    [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
+    GH_RULESET_LIST_ERR="gh: $up." run
+    grep -q '^fail ruleset-claims: could not read' <<<"$out" || fail "text without HTTP 403 not failed: $out"
+    [[ $rc -eq 1 ]] || fail "expected exit 1 (no 403), got $rc: $out"
+    GH_RULESET_LIST_ERR="gh: Something else entirely (HTTP 403)" run
+    grep -q '^fail ruleset-claims: could not read' <<<"$out" || fail "403 with other text not failed: $out"
+    [[ $rc -eq 1 ]] || fail "expected exit 1 (other text), got $rc: $out"
+}
+
+doctor_gate_github_keeps_failing_when_rulesets_are_unavailable_on_the_plan() {
+    gate_cfg '{"mode":"github"}'
+    GH_RULESET_LIST_ERR="gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)" run
+    grep -q '^fail ruleset-claims: could not read rulesets of acme/widgets' <<<"$out" || fail "github mode not failed: $out"
+    [[ $rc -eq 1 ]] || fail "expected exit 1, got $rc: $out"
+}
+
+doctor_gate_local_claims_fails_without_gh() {
+    gate_cfg '{"mode":"local"}'
+    PATH="$(path_without_names gh)" run
+    grep -qxF 'fail ruleset-claims: gh is not installed' <<<"$out" || fail "no gh fail: $out"
+    local_rows_unchanged nogh
+    [[ $rc -eq 1 ]] || fail "expected exit 1, got $rc: $out"
+}
+
+doctor_gate_local_user_github_still_judges_claims() {
+    gate_cfg '{"mode":"local"}'
+    gate_user '{"mode":"github"}'
+    GH_PREFIXES="refs/heads/**" run
+    grep -q '^fail ruleset-claims: issue branches blocks' <<<"$out" || fail "claims not judged: $out"
+    [[ $rc -eq 1 ]] || fail "expected exit 1, got $rc: $out"
+    local_rows_unchanged "user github"
 }
 
 doctor_gate_row_ok() {
@@ -778,13 +858,15 @@ doctor_gate_github_mode_changes_nothing() {
     [[ $out == "$want" ]] || fail "github mode changed the rows: $out"
 }
 
-# The seven ruleset rows, each skipped only by the committed gate.mode local.
-gate_rows="ruleset ruleset-base ruleset-review ruleset-bypass ruleset-branches ruleset-tags ruleset-claims"
+# The six ruleset rows skipped by the committed gate.mode local; ruleset-claims is judged there.
+gate_rows="ruleset ruleset-base ruleset-review ruleset-bypass ruleset-branches ruleset-tags"
 gate_all_skipped() { # <label>: every ruleset row is exactly the not-checked line
     local row
     for row in $gate_rows; do
         grep -qxF "ok $row: not checked, gate.mode is local" <<<"$out" || fail "no not-checked line for $row ($1): $out"
     done
+    grep -q '^ok ruleset-claims: no active branch ruleset blocks' <<<"$out" || fail "no judged claims row ($1): $out"
+    ! grep -q '^[a-z]* ruleset-claims: not checked' <<<"$out" || fail "claims says not checked ($1): $out"
 }
 
 doctor_gate_user_local_over_a_github_repository() {
@@ -820,7 +902,7 @@ doctor_gate_user_github_over_a_local_repository() {
     gate_user '{"mode":"github"}'
     : > "$work/gh.log"
     GH_LOG="$work/gh.log" run
-    ! grep -q 'rules/branches\|rulesets' "$work/gh.log" || fail "a ruleset read was started: $(cat "$work/gh.log")"
+    ! grep -q 'rules/branches' "$work/gh.log" || fail "a ruleset read was started: $(cat "$work/gh.log")"
     gate_all_skipped "user github over local"
     ! grep -q 'your user setting' <<<"$out" || fail "a user-setting suffix printed: $out"
     ! grep -q '^[a-z]* gate:' <<<"$out" || fail "a gate row printed: $out"
@@ -909,6 +991,9 @@ doctor_gate_docs_say_the_committed_mode_decides() {
         'the base branch has no server-side protection'
         'keeps no server-side protection'
         '(your own setting, else `gate.mode`) the seven'
+        'which nothing runs under `local`'
+        'does not do `doctor`'"'"'s `ruleset-claims` check'
+        'reads no ruleset, whatever'
     )
     for page in gate configuration troubleshooting setting-up skills release-checklist; do
         grep -qF 'the committed `gate.mode`' "$plugin_root/docs/$page.md" || fail "docs/$page.md does not say the committed gate.mode decides the ruleset rows"
@@ -929,6 +1014,7 @@ helpers=(
     gate_cfg
     gate_user
     gate_all_skipped
+    local_rows_unchanged
 )
 
 cases=(
@@ -987,7 +1073,13 @@ cases=(
     doctor_host_service_silent_names_a_broken_setup
     doctor_skill_is_cheap_and_names_no_row_counts
     doctor_docs_describe_the_new_rows
-    doctor_gate_local_skips_the_ruleset_reads
+    doctor_gate_local_reads_only_the_rulesets_for_claims
+    doctor_gate_local_fails_ruleset_claims_when_a_ruleset_blocks_them
+    doctor_gate_local_claims_fails_when_the_rulesets_cannot_be_read
+    doctor_gate_local_claims_is_ok_when_rulesets_are_unavailable_on_the_plan
+    doctor_gate_github_keeps_failing_when_rulesets_are_unavailable_on_the_plan
+    doctor_gate_local_claims_fails_without_gh
+    doctor_gate_local_user_github_still_judges_claims
     doctor_gate_row_ok
     doctor_gate_row_takes_the_host_from_the_environment
     doctor_gate_fails_on_a_shellcheck_that_differs_from_the_pin

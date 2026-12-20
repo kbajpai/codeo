@@ -58,6 +58,7 @@ case "$1 ${2:-}" in
                 + (($m[$k] // $i) as $id | if $id == "none" then {} else {integration_id:($id|tonumber)} end)))}}]
             | map(select(.type as $t | ($omit|split(" ")|index($t)) == null))' ;;
     "api repos/"*"/rulesets")
+        [[ -z "${GH_RULESET_LIST_ERR:-}" ]] || { echo "$GH_RULESET_LIST_ERR" >&2; exit 1; }
         # The list carries no conditions or bypass actors, as on GitHub. GH_RULESETS_NONE: empty list.
         [[ -z "${GH_RULESET_LIST_FAIL:-}" ]] || { echo "HTTP 403" >&2; exit 1; }
         [[ -z "${GH_RULESETS_NONE:-}" ]] || { echo '[]'; exit 0; }
