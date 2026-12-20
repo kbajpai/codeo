@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 157
+# codeo-template: 158
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -4264,7 +4264,7 @@ The installed plugin's directory (it holds \fBscripts/lock.sh\fR); \fBcodeo upda
 The Mac \fBcodeo gate\fR runs \fBtests/mac\-check.sh\fR on over ssh; it overrides \fBgate.macHost\fR.
 .TP
 .B XDG_CONFIG_HOME
-Where \fBcodeo gate config\fR keeps your own gate settings: \fBcodeo/gate.json\fR under it, else under \fB$HOME/.config\fR.
+Where \fBcodeo gate config\fR keeps your own gate settings: \fBcodeo/gate.json\fR under it when it is an absolute path, else under \fB$HOME/.config\fR.
 .TP
 .B HOME
 Where \fBcodeo update\fR installs this page (\fB$HOME/.local/share/man/man1\fR) and the completions (\fB$HOME/.local/share/bash\-completion/completions\fR, \fB$HOME/.local/share/zsh/site\-functions\fR).

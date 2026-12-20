@@ -1452,13 +1452,20 @@ check "README.md has a The spike capture heading" grep -q '^## The spike capture
 check "review-engine.md links the findings document" grep -q "$fname" "$here/../docs/review-engine.md"
 check "review-engine.md names the findings in the agy running whole skills bullet" bash -c 'grep "agy running whole skills" "$1" | grep -q "$2"' _ "$here/../docs/review-engine.md" "$fname"
 cl="$here/../changelog.d/362.md"
-check "changelog fragment has the three header lines" bash -c '
-  [ "$(sed -n 1p "$1")" = "Config schema: 1 (unchanged)" ] && [ "$(sed -n 2p "$1")" = "Shared state: none" ] &&
-  [ "$(sed -n 3p "$1")" = "Safe to bump mid-workflow: yes" ]' _ "$cl"
-check "changelog fragment has a bullet ending (#362)" grep -Eq '^- .*\(#362\)$' "$cl"
+if [[ -f "$cl" ]]; then
+  check "changelog fragment has the three header lines" bash -c '
+    [ "$(sed -n 1p "$1")" = "Config schema: 1 (unchanged)" ] && [ "$(sed -n 2p "$1")" = "Shared state: none" ] &&
+    [ "$(sed -n 3p "$1")" = "Safe to bump mid-workflow: yes" ]' _ "$cl"
+  check "changelog fragment has a bullet ending (#362)" grep -Eq '^- .*\(#362\)$' "$cl"
+  scan_cl=$cl
+else
+  # A release commit has assembled the fragment away; its bullet is in CHANGELOG.md.
+  check "CHANGELOG.md has a bullet ending (#362)" grep -Eq '^- .*\(#362\)$' "$here/../CHANGELOG.md"
+  scan_cl=
+fi
 check "changelog.sh cat accepts the fragment" bash -c 'cd "$1" && bash tools/changelog.sh cat' _ "$here/.."
 check "new docs hold no /home/ path or token-shaped string" bash -c '
-  ! grep -Eq "/home/|ya29\.|AIza[0-9A-Za-z_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|eyJ[A-Za-z0-9_-]{20,}" "$@"' _ "$fd" "$cl" "$fx/README.md"
+  ! grep -Eq "/home/|ya29\.|AIza[0-9A-Za-z_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|eyJ[A-Za-z0-9_-]{20,}" "$@"' _ "$fd" ${scan_cl:+"$scan_cl"} "$fx/README.md"
 
 # pins for claims that fixtures contradicted once (#362 fix round 1)
 check "findings: the model-field claim is backed by the hooks fixture (modelName on every event)" bash -c '
