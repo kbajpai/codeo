@@ -190,6 +190,14 @@ t_mac_timeout_is_infra() {
     assert_eq "no github write" "" "$(gh_writes)"
 }
 
+t_mac_timeout_kill_137_is_infra() {
+    mac_world required
+    export SSH_EXIT=137
+    gate_run run 7
+    assert_eq "rc" 4 "$rc"
+    assert_eq "no github write" "" "$(gh_writes)"
+}
+
 t_a_failing_mac_check_beats_nothing_but_a_failing_suite_wins() {
     mac_world required "FAIL_TESTS=1" "FAIL_MAC=1"
     gate_run run 7
@@ -222,13 +230,34 @@ t_a_mac_check_exiting_127_is_a_mac_failure() {
 
 t_a_mac_check_exiting_3_124_or_255_is_a_mac_failure_not_infrastructure() {
     local code
-    for code in 3 124 255; do
+    for code in 3 124 137 255; do
         mac_world required "tests/mac-check.sh=exit $code"
         gate_run run 7
         assert_eq "rc for a mac-check exiting $code" 1 "$rc"
         assert_contains "mac gate named ($code)" '`mac` failed' "$(gh_comments 7)"
         assert_contains "label removed ($code)" "--remove-label ready-to-merge" "$(gh_calls)"
     done
+}
+
+t_mac_check_ignoring_term_is_killed_after_grace() {
+    local pidfile=$scratch/mac-pid job
+    mac_world required \
+        "tests/run.sh=for _ in \$(seq 1 200); do [[ -e $pidfile ]] && exit 1; read -r -t 0.05 _ <> <(:) || true; done; exit 1" \
+        "tests/mac-check.sh=trap '' TERM; echo \$\$ >$pidfile; for _ in \$(seq 1 300); do read -r -t 0.1 _ <> <(:) || true; done"
+    export SSH_DETACH=1 CODEO_MAC_KILL_GRACE=5
+    gate_run run 7
+    unset CODEO_MAC_KILL_GRACE
+    assert_eq "rc" 1 "$rc"
+    assert_eq "the mac job had started" yes "$([[ -e $pidfile ]] && echo yes || echo no)"
+    job=$(cat "$pidfile")
+    wait_gone "$job" || { echo "FAIL: $case_desc — the TERM-ignoring remote job still runs after grace"; failures=$((failures + 1)); }
+    assert_clean "after killing a TERM-ignoring mac-check"
+}
+
+t_mac_check_does_not_inherit_fd_3() {
+    mac_world required 'tests/mac-check.sh=if (: >&3) 2>/dev/null; then echo "fd 3 leaked" >&2; exit 1; fi; exit 0'
+    gate_run run 7
+    assert_eq "rc" 0 "$rc"
 }
 
 t_a_timeout_without_foreground_runs_unbounded() {
@@ -403,11 +432,14 @@ cases=(
     t_mac_unreachable_advisory_is_noted
     t_mac_without_bash_43_is_infra
     t_mac_timeout_is_infra
+    t_mac_timeout_kill_137_is_infra
     t_the_mac_log_tail_on_stderr_has_no_control_characters
     t_a_failing_mac_check_beats_nothing_but_a_failing_suite_wins
     t_a_pr_without_mac_check_is_a_mac_failure
     t_a_mac_check_exiting_127_is_a_mac_failure
     t_a_mac_check_exiting_3_124_or_255_is_a_mac_failure_not_infrastructure
+    t_mac_check_ignoring_term_is_killed_after_grace
+    t_mac_check_does_not_inherit_fd_3
     t_a_timeout_without_foreground_runs_unbounded
     t_mac_runs_beside_the_linux_suite
     t_a_mac_failure_stops_nothing_early_but_the_suite_failure_cancels_the_mac

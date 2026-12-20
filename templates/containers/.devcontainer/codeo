@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 159
+# codeo-template: 161
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -418,9 +418,9 @@ SYNOPSIS
 
 DESCRIPTION
   A local, serialized merge queue. codeo gate runs the codeo plugin's scripts/gate.sh, which validates a
-  pull request against a fresh trial merge with the latest main of origin on this machine (optionally on a Mac over ssh)
+  pull request against a fresh trial merge with the configured base branch on origin on this machine (optionally on a Mac over ssh)
   and merges it with gh pr merge --squash, one pull request at a time. run takes one PR, next takes the
-  oldest queued one, watch loops next, status prints the settings and who holds the lock. Merging needs
+  oldest queued one, watch loops next, status prints the effective settings (with sources), the lock holder and the queue. Merging needs
   the effective gate.mode to be "local": your own setting (codeo gate config set mode local), else
   .codeo/config.json; --dry-run, status, settings and config work without it. The arguments and the exit
   status are those of gate.sh; codeo only finds the plugin (CODEO_ROOT, else the plugin registry).
@@ -429,7 +429,7 @@ OPTIONS
   run <PR#>        validate and merge one pull request
   next             take the oldest queued pull request and run it
   watch            loop next until interrupted; --interval <s> sets the pause (default 60), --once runs one cycle
-  status           print the settings and who holds the lock
+  status           print the effective settings, the lock holder and the queue
   settings         print the effective gate.* settings, one key=value per line
   settings --sources  the same lines, each ending in (env), (user), (repo) or (default): where the value comes from
   config set|unset|show  write your own settings for this repository (mode, macHost, macMode, prReview), list
@@ -440,17 +440,17 @@ OPTIONS
 
 EXIT STATUS
   0   merged, a green --dry-run or --no-merge, or nothing queued
-  1   a gate failed or the trial merge conflicted; also the plugin was not found
+  1   a gate failed or the trial merge conflicted
   2   usage error, an invalid setting, a missing prerequisite, a refused PR, or the effective gate.mode is not local
   3   the PR head or the base branch moved during the run (nothing merged)
-  4   infrastructure failure: gh or the network, shellcheck, an unreachable Mac or one without bash 4.3, a required
-      review that did not run, a failed merge call, or (next and watch) a failed gate whose label gh could not remove
+  4   infrastructure failure: no codeo plugin found, gh or the network, shellcheck, an unreachable Mac or one without bash 4.3,
+      a required review that did not run, a failed merge call, or (next and watch) a failed gate whose label gh could not remove
   75  another run holds the lock
 
 ENVIRONMENT
   CODEO_ROOT           the installed plugin's directory (it holds scripts/lock.sh and scripts/gate.sh)
   CODEO_GATE_MAC_HOST  the Mac to run tests/mac-check.sh on over ssh; it overrides gate.macHost
-  XDG_CONFIG_HOME      where the per-user settings file lives (codeo/gate.json under it; else ~/.config)
+  XDG_CONFIG_HOME      where the per-user settings file lives (codeo/gate.json under it when it is an absolute path; else ~/.config)
 
 EXAMPLES
   codeo gate status
@@ -1845,13 +1845,14 @@ cmd_serve() {
 }
 
 # cmd_gate <args>: run the plugin's scripts/gate.sh with the arguments unchanged and pass its exit status through
-# (0, 1, 2, 3, 4, 75). It finds the plugin with upd_plugin_root; with none, or one without scripts/gate.sh, it exits 1.
+# (0, 1, 2, 3, 4, 75). It finds the plugin with upd_plugin_root; with none, or one without scripts/gate.sh, it exits 4.
 cmd_gate() {
     [[ $# -ge 1 ]] || short_usage
     local root
     root=$(upd_plugin_root)
     if [[ -z "$root" || ! -f "$root/scripts/gate.sh" ]]; then
-        die "gate: cannot find the codeo plugin; install it, or set CODEO_ROOT to its directory"
+        echo "codeo: gate: cannot find the codeo plugin; install it, or set CODEO_ROOT to its directory" >&2
+        exit 4
     fi
     exec bash "$root/scripts/gate.sh" "$@"
 }
@@ -4098,9 +4099,9 @@ None of them is run by hand.
 \fBcodeo gate config set\fR \fIkey\fR \fIvalue\fR | \fBconfig unset\fR \fIkey\fR | \fBconfig show\fR
 .br
 \fBcodeo gate watch\fR [\fB\-\-interval\fR \fIseconds\fR] [\fB\-\-once\fR]
-A local, serialized merge queue: it validates a pull request against a fresh trial merge with the latest \fBmain\fR of origin on this machine, optionally on a Mac over ssh, and merges it with \fBgh pr merge \-\-squash\fR, one pull request at a time.
-It runs \fBscripts/gate.sh\fR of the installed codeo plugin (found through \fBCODEO_ROOT\fR, else the plugin registry) with the arguments unchanged and exits with its status; with no plugin it prints \fBcannot find the codeo plugin\fR and exits 1.
-\fBrun\fR takes one pull request, \fBnext\fR the oldest queued one, \fBwatch\fR loops \fBnext\fR (every \fB\-\-interval\fR seconds, default 60; \fB\-\-once\fR runs one cycle) and \fBstatus\fR prints the settings and who holds the lock.
+A local, serialized merge queue: it validates a pull request against a fresh trial merge with the configured base branch on origin on this machine, optionally on a Mac over ssh, and merges it with \fBgh pr merge \-\-squash\fR, one pull request at a time.
+It runs \fBscripts/gate.sh\fR of the installed codeo plugin (found through \fBCODEO_ROOT\fR, else the plugin registry) with the arguments unchanged and exits with its status; with no plugin it prints \fBcannot find the codeo plugin\fR and exits 4.
+\fBrun\fR takes one pull request, \fBnext\fR the oldest queued one, \fBwatch\fR loops \fBnext\fR (every \fB\-\-interval\fR seconds, default 60; \fB\-\-once\fR runs one cycle) and \fBstatus\fR prints the effective settings, who holds the lock and what is queued.
 Merging needs the effective \fBgate.mode\fR to be \fBlocal\fR: your own setting (\fBcodeo gate config set mode local\fR), else \fB.codeo/config.json\fR; \fB\-\-dry\-run\fR writes nothing to GitHub and merges nothing, and \fB\-\-no\-merge\fR validates and comments but never merges.
 .TP
 \fBcodeo completion\fR \fBbash\fR|\fBzsh\fR
@@ -4167,7 +4168,7 @@ A usage error; for \fBgate\fR also an invalid setting, a missing prerequisite, a
 \fBgate\fR: the pull request head or the base branch moved during the run; nothing was merged.
 .TP
 .B 4
-\fBgate\fR: an infrastructure failure (\fBgh\fR or the network, \fBshellcheck\fR, an unreachable Mac, a required review that did not run, the merge call itself).
+\fBgate\fR: an infrastructure failure (no codeo plugin found, \fBgh\fR or the network, \fBshellcheck\fR, an unreachable Mac, a required review that did not run, the merge call itself).
 .TP
 .B 75
 \fBgate\fR: another run holds the lock.

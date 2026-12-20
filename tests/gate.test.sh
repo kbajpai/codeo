@@ -287,7 +287,7 @@ t_permission_read_failure_fails_closed() {
     gate_pr 7
     gh_perm dev fail
     gate_run run 7 --dry-run
-    assert_eq "rc" 2 "$rc"
+    assert_eq "rc" 4 "$rc"
     assert_contains "says failing closed" "failing closed" "$err"
     assert_clean "failed read"
 }
@@ -980,6 +980,33 @@ t_next_read_failure_exit_4() {
     lock_is_free
 }
 
+t_next_does_not_skip_oldest_pr_on_permission_read_failure() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 6
+    gate_pr 7
+    gh_pr_edit 6 '.author.login="alice"'
+    gh_perm alice fail
+    gh_queue "6:2026-01-01T00:00:00Z" "7:2026-01-02T00:00:00Z"
+    gate_run next
+    assert_eq "rc" 4 "$rc"
+    assert_contains "says failing closed" "failing closed" "$err"
+    assert_lacks "younger PR not merged" "pr merge 7" "$(gh_calls)"
+    assert_eq "no gh write" "" "$(gh_writes)"
+    lock_is_free
+}
+
+t_moved_comment_is_not_duplicated_across_consecutive_cycles() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    gh_pr_edit 7 '.headRefOid="'"$(printf '%040d' 5)"'"'
+    gate_run run 7
+    assert_eq "first moved rc" 3 "$rc"
+    assert_eq "one moved comment after first run" 1 "$(grep -c 'will be re-validated' <<<"$(gh_comments 7)" || true)"
+    gate_run run 7
+    assert_eq "second moved rc" 3 "$rc"
+    assert_eq "still one moved comment after second consecutive run" 1 "$(grep -c 'will be re-validated' <<<"$(gh_comments 7)" || true)"
+}
+
 t_watch_once_is_next() {
     gate_setup '{"mode":"local"}'
     gate_pr 7
@@ -1070,18 +1097,21 @@ t_watch_stops_with_exit_2_when_the_repository_mode_changes() {
 
 t_watch_follows_a_changed_setting_without_stopping() {
     gate_setup '{"mode":"local"}'
-    install_mutating_sleep "bash '$gate_bin' config set prReview advisory >/dev/null 2>&1"
+    gate_stub_review
+    gate_pr 7
+    install_mutating_sleep "bash '$gate_bin' config set prReview advisory >/dev/null 2>&1 && printf '[{\"number\":7,\"createdAt\":\"2026-01-01T00:00:00Z\"}]\n' >'$GH_STATE/list.json'"
     watch_run
     assert_eq "rc after TERM" 0 "$rc"
     assert_eq "three naps" 3 "$(sleep_calls)"
-    gate_run settings
-    assert_contains "the new value is in force" "prReview=advisory" "$out"
+    assert_contains "PR 7 merged" "pr merge 7 --squash" "$(gh_calls)"
+    assert_eq "running watch adopted prReview=advisory" 1 "$(grep -c '^REVIEW ' "$GATE_LOG" || true)"
+    assert_contains "proof has the review row" "| review | pass |" "$(gh_comments 7)"
 }
 
 t_watch_stops_with_exit_2_when_a_setting_becomes_invalid() {
     gate_setup '{"mode":"local"}'
     # (`config set` writes under this repository's key; the stub then makes the value invalid by hand)
-    install_mutating_sleep "bash '$gate_bin' config set macMode off >/dev/null 2>&1 && sed -i 's/\"off\"/\"maybe\"/' \"\$XDG_CONFIG_HOME/codeo/gate.json\""
+    install_mutating_sleep "bash '$gate_bin' config set macMode off >/dev/null 2>&1 && jq '.\"o/r\".macMode = \"maybe\"' \"\$XDG_CONFIG_HOME/codeo/gate.json\" >\"\$XDG_CONFIG_HOME/codeo/gate.json.new\" && mv \"\$XDG_CONFIG_HOME/codeo/gate.json.new\" \"\$XDG_CONFIG_HOME/codeo/gate.json\""
     watch_run
     assert_eq "rc" 2 "$rc"
     assert_contains "names the user file" "$XDG_CONFIG_HOME/codeo/gate.json" "$err"
@@ -1928,6 +1958,8 @@ cases=(
     t_next_is_refused_unless_local
     t_next_busy_75
     t_next_read_failure_exit_4
+    t_next_does_not_skip_oldest_pr_on_permission_read_failure
+    t_moved_comment_is_not_duplicated_across_consecutive_cycles
     t_watch_once_is_next
     t_watch_sleeps_the_interval_when_idle
     t_watch_sleeps_after_exits_3_4_75_but_not_after_0_or_1

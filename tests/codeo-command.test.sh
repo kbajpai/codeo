@@ -84,16 +84,16 @@ t_gate_execs_the_plugin_gate_sh() {
     [[ ! -s "$cm_dir/calls" ]] || fail "made calls: $(cat "$cm_dir/calls")"
 }
 
-t_gate_without_a_plugin_exits_1() {
+t_gate_without_a_plugin_exits_4() {
     cm_setup "$current"
     local root="$cm_dir/noplugin"
     mkdir -p "$root/scripts"
     : >"$root/scripts/lock.sh" # a plugin root without scripts/gate.sh
     CODEO_ROOT=$root cm_run gate status
-    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
+    [[ "$cm_status" -eq 4 ]] || fail "exit $cm_status, want 4"
     [[ "$cm_err" == 'codeo: gate: cannot find the codeo plugin; install it, or set CODEO_ROOT to its directory' ]] || fail "stderr: $cm_err"
     CODEO_ROOT=$cm_dir/nowhere cm_run gate status
-    [[ "$cm_status" -eq 1 ]] || fail "no root: exit $cm_status, want 1"
+    [[ "$cm_status" -eq 4 ]] || fail "no root: exit $cm_status, want 4"
     [[ "$cm_err" == 'codeo: gate: cannot find the codeo plugin; '* ]] || fail "no root: stderr: $cm_err"
 }
 
@@ -2533,7 +2533,7 @@ cases=(
     t_rm_proof_fetch_unchanged_without_a_token
     t_gate_without_args_usage
     t_gate_execs_the_plugin_gate_sh
-    t_gate_without_a_plugin_exits_1
+    t_gate_without_a_plugin_exits_4
     t_shell_ignores_another_owners_legacy_named_container
     t_resolve_reads_no_label_when_the_listing_fails
     t_home_passes_the_clone_it_was_started_in
