@@ -23,13 +23,13 @@
 #           (on the check, on the echo or printf piped into it, or on a { ( if or then before them), is refused since it
 #           cannot fail the build (a RUN is sh -c with no -e and no pipefail); a ; that closes a group or an if (; } ; ) ; fi)
 #           is allowed and what follows the group is judged in its place, so { ... ; } || true is refused; after the check,
-#           the group depth is tracked: it counts the closers ) } fi done wherever they stand, and the openers ( { if while until
+#           the group depth is tracked: it counts the closers ) } fi done wherever they stand (also glued to a redirection, } >f, fi>f, done<f), and the openers ( { if while until
 #           for only where a command word stands (the first word of a stage, or after then, else, elif, do, ! or another
 #           opener), so echo if or printf "(%s" opens nothing, plus $( anywhere; never below 0; a || , a lone & or a ; at the
 #           check's group depth or lower (the lowest depth reached since the check) is refused whatever follows it, && included, while one
 #           inside a group opened after the check is allowed (check && { x ; y ; } is fine; check && x || true && agy
-#           --version is refused, so the agy RUN groups its || true); a redirection (2>&1, &>file) after apt-get install is
-#           skipped, not taken for a lone &; a check at the end of a loop body (; done) is refused, since a loop's status is
+#           --version is refused, so the agy RUN groups its || true); 2>&1, >&N and <&N after apt-get install are
+#           redirections, skipped, not taken for a lone &, while &>file is a lone & as in dash; a check at the end of a loop body (; done) is refused, since a loop's status is
 #           its last pass's; a gpg --show-keys whose output is piped on is allowed, a || directly after it is not;
 #         - a download piped on to a shell, through any chain (tee, env, sudo, a path-qualified shell), is refused;
 #         - an ADD of an http://, https://, git://, ssh:// or user@host: source (also in quotes), or of a source that starts with
@@ -194,7 +194,7 @@ has_bang() {
 }
 
 # group_depth <stage> <depth>: sets d to the group depth after <stage>, given the depth before it. Closers count wherever they
-# stand: the characters ) and the words } fi done. Openers count only where a command word stands: the first word of the stage, or
+# stand: the characters ) and the words } fi done, also glued to a redirection (a < or > ends a word, so done</list is done). Openers count only where a command word stands: the first word of the stage, or
 # after a leading then, else, elif, do or !, or after an opener. There if, while, until, { and ( open a group and keep the position
 # (a command follows), for opens one and ends it; any other word ends it, so echo if, echo { and printf "(%s" open nothing. A $(
 # opens a group anywhere, since it is one, and a command follows it. Depth never goes below 0, so a stray closer cannot excuse a
@@ -205,6 +205,8 @@ group_depth() {
     t=${t//"\$("/ "$open" }
     t=${t//\(/ ( }
     t=${t//\)/ ) }
+    t=${t//</ < }
+    t=${t//>/ > }
     read -ra ws <<<"$t" || true
     for w in ${ws[@]+"${ws[@]}"}; do
         case $w in
@@ -225,7 +227,7 @@ group_depth() {
 check_run() {
     local rel=$1 start=$2 text=$3
     local run_re='(^|[[:space:]"'\''(`=\\])(/[^[:space:]"'\'']*/)?(curl|wget)([^[:alnum:]_.-]|$)'
-    local apt_re='(apt-get|apt)[[:space:]]+install([^;&|)]|[0-9]*[<>]&[0-9-]*|&>>?)*' url_re='[A-Za-z][A-Za-z0-9+.-]*://[^[:space:])"'\'';&|]*'
+    local apt_re='(apt-get|apt)[[:space:]]+install([^;&|)]|[0-9]*[<>]&[0-9-]*)*' url_re='[A-Za-z][A-Za-z0-9+.-]*://[^[:space:])"'\'';&|]*'
     local stages=() seps=() cur="" sep="" i c two pending=0 piped=0 used=0 k stage w nxt j e m bad min sib dd d=0
     local depth=() hand_re='^[[:space:]]*(\}|\)|fi([[:space:])}]|$))'
     while [[ $text =~ $apt_re ]]; do text=${text/"${BASH_REMATCH[0]}"/ }; done
@@ -235,7 +237,7 @@ check_run() {
         if [[ $two == '&&' || $two == '||' ]]; then
             stages+=("$cur"); seps+=("$sep"); group_depth "$cur" "$d"; depth+=("$d"); cur="" sep=$two; i=$((i + 1))
         elif [[ $c == ';' || $c == '|' ]] ||
-            [[ $c == '&' && ${text:i-1:1} != [\<\>] && ${text:i+1:1} != '>' ]]; then
+            [[ $c == '&' && ${text:i-1:1} != [\<\>] ]]; then
             stages+=("$cur"); seps+=("$sep"); group_depth "$cur" "$d"; depth+=("$d"); cur="" sep=$c
         else
             cur+=$c

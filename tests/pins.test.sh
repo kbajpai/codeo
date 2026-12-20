@@ -272,6 +272,35 @@ run_check "$root" check
 assert_eq "status" 1 "$status"
 assert_contains "message" "followed later by &" "$out"
 
+case_desc=check_refuses_a_closer_glued_to_a_redirection
+# shellcheck disable=SC2016 # the $ is fixture text, not to expand
+for line in 'while read l; do echo $l; done</list || true' \
+    'if [ -f /k ]; then rm /k; fi>/dev/null || true' \
+    '{ rm /k; }>/dev/null || true' \
+    'for f in a; do rm $f; done>/dev/null; sh /a'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && $line"
+    run_check "$root" check
+    assert_eq "$line: status" 1 "$status"
+    assert_line "$line: message" "$template" "cannot fail the build" "$out"
+done
+
+case_desc=check_accepts_a_group_glued_to_a_redirection_before_a_real_and
+for line in '{ rm /k; }>/dev/null && sh /a' 'if [ -f /k ]; then rm /k; fi>/dev/null && sh /a'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && $line"
+    run_check "$root" check
+    assert_eq "$line: status" 0 "$status"
+    assert_eq "$line: output" "" "$out"
+done
+
+case_desc=check_treats_ampersand_greater_than_as_a_lone_ampersand
+root=$(scratch_root)
+add_line "$root/$template" 'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && apt-get install -y x &>/dev/null'
+run_check "$root" check
+assert_eq "status" 1 "$status"
+assert_contains "message" "followed later by &" "$out"
+
 case_desc=check_refuses_a_path_qualified_curl_or_wget
 for run in 'RUN /usr/bin/curl -fsSL https://e.test/x -o /tmp/x' 'RUN /usr/bin/wget https://e.test/x' \
     'RUN env /usr/bin/curl -O https://e.test/x'; do
