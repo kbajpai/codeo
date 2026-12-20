@@ -225,6 +225,82 @@ run_check "$root" check
 assert_eq "status" 0 "$status"
 assert_eq "output" "" "$out"
 
+case_desc=check_accepts_a_redirection_after_an_apt_install
+for tail in '' ' && tar -xzf /x'; do
+    root=$(scratch_root)
+    add_line "$root/$template" 'RUN curl -fsSL https://e.test/a.deb -o /a.deb && echo "s  /a.deb" | sha256sum -c - && apt-get install -y /a.deb >/dev/null 2>&1'"$tail"
+    run_check "$root" check
+    assert_eq "status$tail" 0 "$status"
+    assert_eq "output$tail" "" "$out"
+done
+
+case_desc=check_accepts_an_input_redirection_after_an_apt_install
+root=$(scratch_root)
+add_line "$root/$template" 'RUN curl -fsSL https://e.test/a.deb -o /a.deb && echo "s  /a.deb" | sha256sum -c - && apt-get install -y /a.deb 0<&- && sh /a'
+run_check "$root" check
+assert_eq "status" 0 "$status"
+assert_eq "output" "" "$out"
+
+case_desc=check_refuses_a_closer_eaten_by_the_apt_and_url_strip
+# shellcheck disable=SC2016 # the $( is fixture text, not to expand
+for run in 'RUN curl -fsSL https://e.test/a.deb -o /a.deb && echo "s  /a.deb" | sha256sum -c - && (apt-get install -y /a.deb) || true' \
+    'RUN curl -fsSL https://e.test/a.deb -o /a.deb && echo "s  /a.deb" | sha256sum -c - && (apt-get install -y /a.deb); sh /a' \
+    'RUN curl -fsSL https://e.test/a.deb -o /a.deb && echo "s  /a.deb" | sha256sum -c - && (echo https://e.test/ok) || true' \
+    'RUN curl -fsSL https://e.test/a.deb -o /a.deb && echo "s  /a.deb" | sha256sum -c - && v=$(apt-get install -y /a.deb) || true'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$run"
+    run_check "$root" check
+    assert_eq "$run: status" 1 "$status"
+    assert_line "$run: message" "$template" "cannot fail the build" "$out"
+done
+
+case_desc=check_accepts_an_apt_install_in_a_group_or_substitution_before_a_real_and
+# shellcheck disable=SC2016 # the $( is fixture text, not to expand
+for run in 'RUN curl -fsSL https://e.test/a.deb -o /a.deb && echo "s  /a.deb" | sha256sum -c - && (apt-get install -y /a.deb) && tar xf /a' \
+    'RUN curl -fsSL https://e.test/a.deb -o /a.deb && echo "s  /a.deb" | sha256sum -c - && v=$(apt-get install -y /a.deb) && sh /a'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$run"
+    run_check "$root" check
+    assert_eq "$run: status" 0 "$status"
+    assert_eq "$run: output" "" "$out"
+done
+
+case_desc=check_still_cuts_a_real_ampersand_after_apt_install
+root=$(scratch_root)
+add_line "$root/$template" 'RUN curl -fsSL https://e.test/a.deb -o /a.deb && echo "s  /a.deb" | sha256sum -c - && apt-get install -y /a.deb & echo done'
+run_check "$root" check
+assert_eq "status" 1 "$status"
+assert_contains "message" "followed later by &" "$out"
+
+case_desc=check_refuses_a_closer_glued_to_a_redirection
+# shellcheck disable=SC2016 # the $ is fixture text, not to expand
+for line in 'while read l; do echo $l; done</list || true' \
+    'if [ -f /k ]; then rm /k; fi>/dev/null || true' \
+    '{ rm /k; }>/dev/null || true' \
+    'for f in a; do rm $f; done>/dev/null; sh /a'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && $line"
+    run_check "$root" check
+    assert_eq "$line: status" 1 "$status"
+    assert_line "$line: message" "$template" "cannot fail the build" "$out"
+done
+
+case_desc=check_accepts_a_group_glued_to_a_redirection_before_a_real_and
+for line in '{ rm /k; }>/dev/null && sh /a' 'if [ -f /k ]; then rm /k; fi>/dev/null && sh /a'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && $line"
+    run_check "$root" check
+    assert_eq "$line: status" 0 "$status"
+    assert_eq "$line: output" "" "$out"
+done
+
+case_desc=check_treats_ampersand_greater_than_as_a_lone_ampersand
+root=$(scratch_root)
+add_line "$root/$template" 'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && apt-get install -y x &>/dev/null'
+run_check "$root" check
+assert_eq "status" 1 "$status"
+assert_contains "message" "followed later by &" "$out"
+
 case_desc=check_refuses_a_path_qualified_curl_or_wget
 for run in 'RUN /usr/bin/curl -fsSL https://e.test/x -o /tmp/x' 'RUN /usr/bin/wget https://e.test/x' \
     'RUN env /usr/bin/curl -O https://e.test/x'; do
@@ -291,6 +367,22 @@ for run in 'RUN curl -fsSL https://e.test/x -o /tmp/x && sh /tmp/x && echo "s  /
     assert_line "$run: message" "$template" "uses the download before it is checked" "$out"
 done
 
+case_desc=check_accepts_a_paren_glued_to_the_checks_echo
+run='RUN curl -fsSL https://e.test/x -o /a && (echo "s  /a" | sha256sum -c -) && tar -xzf /a'
+root=$(scratch_root)
+add_line "$root/$template" "$run"
+run_check "$root" check
+assert_eq "$run: status" 0 "$status"
+assert_eq "$run: output" "" "$out"
+
+case_desc=check_refuses_a_use_inside_a_paren_before_the_check
+run='RUN curl -fsSL https://e.test/x -o /a && (tar -xzf /a) && echo "s  /a" | sha256sum -c -'
+root=$(scratch_root)
+add_line "$root/$template" "$run"
+run_check "$root" check
+assert_eq "$run: status" 1 "$status"
+assert_line "$run: message" "$template" "uses the download before it is checked" "$out"
+
 case_desc=check_accepts_a_download_whose_next_command_is_its_check
 for run in 'RUN curl -fsSL https://e.test/x -o /tmp/x && echo "s  /tmp/x" | sha256sum -c - && chmod +x /tmp/x' \
     'RUN curl -fsSL https://e.test/x -o /tmp/x && printf "%s  %s" s /tmp/x | sha512sum -c - && sh /tmp/x' \
@@ -332,7 +424,16 @@ for run in 'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c
     'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && tar -xzf /a -C /opt || echo optional' \
     'RUN ( curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && sh /a ) || true' \
     'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && sh /a &' \
-    'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && chmod +x /a; true'; do
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && sh /a || true && test -x /usr/bin/agy' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && sh /a && { agy install || true; } && x || true && test -x /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && sh /a & test -x /a && y' \
+    'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && chmod +x /a; true' \
+    'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha; tar -xzf /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && { sha256sum -c /a.sha; } ; tar -xzf /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && ( echo "s  /a" | sha256sum -c - ) && y || true && w' \
+    'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha ) && x || true && y' \
+    'RUN curl -fsSL https://e.test/x -o /a && { if x; then sha256sum -c /a.sha; fi; } ; tar -xzf /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && if c; then sha256sum -c /a.sha; else y; fi && x || true && w'; do
     root=$(scratch_root)
     add_line "$root/$template" "$run"
     run_check "$root" check
@@ -340,13 +441,97 @@ for run in 'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c
     assert_line "$run: message" "$template" "cannot fail the build" "$out"
 done
 
+case_desc=check_refuses_a_check_in_a_condition_and_words_that_look_like_openers
+# Known remaining gaps, not fixtures: echo '$(' ; sh /a, and an opener after a quoted | or && (echo "x | if y"); do not widen them.
+# A check in an if, while or until condition only skips the branch; plain words after a check (echo if, echo "(") open no group.
+for run in 'RUN if curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && chmod +x /a; then /a; fi' \
+    'RUN while curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && chmod +x /a; do ( break ) done' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && echo "waiting for it" || true' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && echo done for now; sh /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && echo if || true' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && echo while & sh /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && printf "(%s" x || true' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && echo "(" ; sh /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && echo { ; sh /a'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$run"
+    run_check "$root" check
+    assert_eq "$run: status" 1 "$status"
+    assert_line "$run: message" "$template" "cannot fail the build" "$out"
+done
+
+case_desc=check_accepts_real_groups_after_a_check_and_a_closer_glued_to_fi
+# shellcheck disable=SC2016 # the "$u" is fixture text, not to expand
+for run in 'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && if [ -d /x ]; then rm -rf /x; fi && tar -xzf /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && for u in a b; do echo "$u"; done && sh /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && while [ -f /l ]; do rm /l; done && sh /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && echo "waiting for it" && sh /a' \
+    'RUN (if [ -f /k ]; then curl -o /a https://e.test/1 && sha256sum -c /a.sha; fi) && tar -xzf /a' \
+    'RUN { if [ -f /k ]; then curl -o /a https://e.test/1 && sha256sum -c /a.sha; fi; } && tar -xzf /a'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$run"
+    run_check "$root" check
+    assert_eq "$run: status" 0 "$status"
+    assert_eq "$run: output" "" "$out"
+done
+
+case_desc=check_refuses_a_quoted_else_or_elif_outside_any_if
+# A quoted "; else" or "; elif" is cut at its ; like a real one, but with no if open it ends no then-branch: it must not switch
+# off the later || & and ; checks.
+for run in 'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && echo "ok; else fail" || true' \
+    'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && echo "ok; elif fail" && x || true && y' \
+    'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && echo "ok; else fail"; sh /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && echo "x;  else y" || true'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$run"
+    run_check "$root" check
+    assert_eq "$run: status" 1 "$status"
+    assert_line "$run: message" "$template" "cannot fail the build" "$out"
+done
+
+case_desc=check_accepts_a_redirection_glued_after_the_fi_that_ends_a_check
+# fi>/dev/null after a then-branch's check hands over like } and ) followed by a redirection.
+for run in 'RUN if [ -f /k ]; then curl -o /a https://e.test/1 && sha256sum -c /a.sha; fi>/dev/null && tar -xzf /a' \
+    'RUN if [ -f /k ]; then curl -o /a https://e.test/1 && sha256sum -c /a.sha; fi</dev/null && tar -xzf /a'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$run"
+    run_check "$root" check
+    assert_eq "$run: status" 0 "$status"
+    assert_eq "$run: output" "" "$out"
+done
+
 case_desc=check_accepts_a_later_or_that_a_final_and_still_guards
-# The shipped agy RUN keeps "|| true" mid-chain; a && after it makes the last command the RUN's status.
-root=$(scratch_root)
-add_line "$root/$template" 'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && sh /a || true && test -x /usr/bin/agy'
-run_check "$root" check
-assert_eq "status" 0 "$status"
-assert_eq "output" "" "$out"
+# The shipped agy RUN keeps "|| true" inside a group mid-chain; a && after it makes the last command the RUN's status. A || inside
+# $( ) or ( ) opened after the check is inside a group and is not the check's status.
+# shellcheck disable=SC2016 # the $( ) is fixture text, not to expand
+for run in 'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && tar -xzf /a -C /opt && { agy install || true; } && test -x /usr/bin/agy' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && v="$(cat /v || echo 0)" && sh /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && ( agy install || true ) && test -x /a'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$run"
+    run_check "$root" check
+    assert_eq "$run: status" 0 "$status"
+    assert_eq "$run: output" "" "$out"
+done
+
+case_desc=check_accepts_a_semicolon_inside_a_later_group
+# A ; inside a group, if or loop opened after the check is that group's own, not the check's status; a check that ends a then or else
+# branch hands over to what follows the if; a ; after elif's condition belongs to the elif.
+for run in 'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && if [ -d /x ]; then rm -rf /x; fi && tar -xzf /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && { tar -xzf /a; rm -f /a; } && true' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && ( cd /x; tar -xzf /a ) && true' \
+    'RUN if [ -f /k ]; then curl -o /a https://e.test/1 && sha256sum -c /a.sha; else curl -o /a https://e.test/2 && sha256sum -c /a.sha; fi && tar -xzf /a' \
+    'RUN if [ -f /k ]; then curl -o /a https://e.test/1 && sha256sum -c /a.sha; elif [ -f /j ]; then true; else y || true; fi && tar -xzf /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && for u in a b; do tar -xzf /a; done && true' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && { if x; then y; fi; } && true' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && ( for a in b; do c; done ) && true' \
+    'RUN curl -fsSL https://e.test/x -o /a && ( echo "s  /a" | sha256sum -c - ) && ( y || true ) && w'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$run"
+    run_check "$root" check
+    assert_eq "$run: status" 0 "$status"
+    assert_eq "$run: output" "" "$out"
+done
 
 case_desc=check_refuses_a_toolchain_section_that_is_not_closed
 root=$(scratch_root)
@@ -462,6 +647,60 @@ for df in "${dockerfiles[@]}"; do
     run_check "$root" check
     assert_eq "$df checked download: status" 0 "$status"
     assert_eq "$df checked download: output" "" "$out"
+done
+
+case_desc=check_reads_onbuild_run_and_add
+hex64=$(printf 'b%.0s' {1..64})
+for pre in ONBUILD onbuild; do
+    run=RUN add=ADD
+    [[ $pre == onbuild ]] && { run=run add=add; }
+    root=$(scratch_root)
+    add_line "$root/$template" "$pre $run curl -fsSL https://e.test/x -o /a"
+    run_check "$root" check
+    assert_eq "$pre RUN: status" 1 "$status"
+    assert_contains "$pre RUN: message" "is not checked" "$out"
+    root=$(scratch_root)
+    add_line "$root/$template" "$pre $add https://e.test/x /x"
+    run_check "$root" check
+    assert_eq "$pre ADD: status" 1 "$status"
+    assert_contains "$pre ADD: message" "ADD https://e.test/x" "$out"
+done
+root=$(scratch_root)
+add_line "$root/$template" "ONBUILD RUN curl -fsSL https://e.test/x -o /a && echo \"$hex64  /a\" | sha256sum -c -"
+add_line "$root/$template" 'ONBUILD COPY x /x'
+add_line "$root/$template" 'ONBUILD ENV A=1'
+run_check "$root" check
+assert_eq "ONBUILD checked, COPY, ENV: status" 0 "$status"
+assert_eq "ONBUILD checked, COPY, ENV: output" "" "$out"
+
+case_desc=check_refuses_a_quoted_add_source
+for add in 'ADD "https://e.test/x" /tmp/x' "ADD 'https://e.test/x' /tmp/x"; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$add"
+    run_check "$root" check
+    assert_eq "$add: status" 1 "$status"
+    assert_contains "$add: message" "https://e.test/x" "$out"
+done
+root=$(scratch_root)
+add_line "$root/$template" "ADD --checksum=sha256:$(printf 'a%.0s' {1..64}) \"https://e.test/x\" /tmp/x"
+run_check "$root" check
+assert_eq "quoted with a checksum: status" 0 "$status"
+assert_eq "quoted with a checksum: output" "" "$out"
+
+case_desc=check_refuses_a_download_inside_the_checks_own_stage
+root=$(scratch_root)
+add_line "$root/$template" 'RUN sha256sum -c <(curl -fsSL https://e.test/x.sha) && sh /a'
+run_check "$root" check
+assert_eq "status" 1 "$status"
+assert_contains "message" "a check reads a download" "$out"
+
+case_desc=check_judges_a_remote_add_inside_the_toolchain_section
+for df in "${dockerfiles[@]}"; do
+    root=$(scratch_root)
+    add_line "$root/$df" 'ADD https://e.test/x /x' inside
+    run_check "$root" check
+    assert_eq "$df remote ADD: status" 1 "$status"
+    assert_contains "$df remote ADD: message" "ADD https://e.test/x" "$out"
 done
 
 case_desc=check_wants_the_from_line_to_use_the_digest_arg
@@ -813,7 +1052,7 @@ done
 
 case_desc=pins_sh_header_states_its_floor_and_its_rules
 header=$(awk '/^#/ {print; next} NR > 1 {exit}' "$pins")
-for word in 'bash 4.3' 'ADD' 'FROM' 'second download' 'heredoc' 'cannot fail' 'verifies nothing' 'COPY --from' 'loop body' 'a variable' 'quoted URL' 'condition of an if' 'End project toolchain' 'toolchain'; do assert_contains "header" "$word" "$header"; done
+for word in 'bash 4.3' 'ADD' 'FROM' 'second download' 'heredoc' 'cannot fail' 'verifies nothing' 'COPY --from' 'loop body' 'a variable' 'quoted URL' 'condition of an if' 'End project toolchain' 'toolchain' 'group depth' 'esac' 'a quoted ;' 'ONBUILD'; do assert_contains "header" "$word" "$header"; done
 assert_contains "floor covers check" 'bash 4.3' "${header%%pins.sh check*}"
 
 # refuse_case <mutation function, called with the fixture dir> <text the output must hold>

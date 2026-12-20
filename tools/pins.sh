@@ -13,24 +13,35 @@
 #         - every later FROM, the toolchain section included, names @sha256:<64 hex> or @${NAME}, except FROM scratch and a
 #           FROM of a stage defined earlier with AS (flags such as --platform and a trailing AS name are ignored);
 #       and, in every RUN and ADD of the file, the Project toolchain section included:
-#         - a RUN is judged command by command, cut at &&, ||, ; and |: every download (curl or wget as a command word,
-#           path-qualified or not; a URL is not one) must be followed by its own check (sha256sum -c, sha512sum -c or
-#           gpg --show-keys, as a command, not as text) before the next download and before the RUN ends, so a second
-#           download in a RUN that checks only one is refused; the first command after a download must be its check (or
-#           an echo or printf piped straight into one), so a download that is run or unpacked first is refused; and a
-#           check (sha256sum or sha512sum, also spelled --check) followed by ||, |, & or ;, or negated by ! (on the check,
-#           on the echo or printf piped into it, or on a { ( if or then before them), is refused since it cannot fail the
-#           build (a RUN is sh -c with no -e and no pipefail); a ; that closes a group or an if (; } ; ) ; fi) is allowed
-#           and what follows the group is judged in its place, so { ... ; } || true is refused; a || or a lone & later
-#           in the RUN, after a && chain or a group, is refused when no && follows it (check && x || true, ( ... ) || true,
-#           check && x &; the shipped agy RUN keeps its || true before a final && agy --version, which fails the build), and
-#           so is a ; later in the RUN that closes no group; a check at the end of a loop body (; done) is refused, since a
-#           loop's status is its last pass's; a gpg --show-keys whose output is piped on is allowed, a || directly after it is not;
+#         - a RUN (an ONBUILD RUN and an ONBUILD ADD are read like RUN and ADD) is judged command by command, cut at &&, ||, ;
+#           and |: every download (curl or wget as a command word, path-qualified or not; a URL is not one) must be followed
+#           by its own check (sha256sum -c, sha512sum -c or gpg --show-keys, as a command, not as text) before the next
+#           download and before the RUN ends, so a second download in a RUN that checks only one is refused; a download
+#           inside the check's own command (sha256sum -c <(curl ...)) is refused; the first command after a download must
+#           be its check (or an echo or printf piped straight into one), so a download that is run or unpacked first is
+#           refused; and a check (sha256sum or sha512sum, also spelled --check) followed by ||, |, & or ;, or negated by !
+#           (on the check, on the echo or printf piped into it, or on a { ( if or then before them), is refused since it
+#           cannot fail the build (a RUN is sh -c with no -e and no pipefail); a ; that closes a group or an if (; } ; ) ; fi)
+#           is allowed and what follows the group is judged in its place, so { ... ; } || true is refused; after the check,
+#           the group depth is tracked: it counts the closers ) } fi done wherever they stand (also glued to a redirection, } >f, fi>f, done<f), and the openers ( { if while until
+#           for only where a command word stands (the first word of a stage, or after then, else, elif, do, ! or another
+#           opener), so echo if or printf "(%s" opens nothing, plus $( anywhere; never below 0; a || , a lone & or a ; at the
+#           check's group depth or lower (the lowest depth reached since the check) is refused whatever follows it, && included, while one
+#           inside a group opened after the check is allowed (check && { x ; y ; } is fine; check && x || true && agy
+#           --version is refused, so the agy RUN groups its || true); 2>&1, >&N and <&N after apt-get install are
+#           redirections, skipped, not taken for a lone &, while &>file is a lone & as in dash; a ; before then or do is not a hand-over, so a check in an if, while or until condition is refused; a check at the end of a loop body (; done) is refused, since a loop's status is
+#           its last pass's; a gpg --show-keys whose output is piped on is allowed, a || directly after it is not;
 #         - a download piped on to a shell, through any chain (tee, env, sudo, a path-qualified shell), is refused;
-#         - an ADD of an http://, https://, git://, ssh:// or user@host: source, or of a source that starts with $ (a variable
-#           is not read), is refused unless its flags hold --checksum=sha256:<64 hex>: it is a second download nothing else
-#           checks. ADD of a local file and COPY are never refused.
-#       What it cannot see: an && or | inside quotes is cut like any other; a check behind a case branch label
+#         - an ADD of an http://, https://, git://, ssh:// or user@host: source (also in quotes), or of a source that starts with
+#           $ (a variable is not read), is refused unless its flags hold --checksum=sha256:<64 hex>: it is a second download
+#           nothing else checks. ADD of a local file and COPY are never refused.
+#       What it cannot see: an && or | inside quotes is cut like any other, so a quoted ; after a check (echo "done; ok") is
+#       refused; case ... esac after a check is refused because of its ;; ; a literal $( (inside single quotes, in $'...', or
+#       backslash-escaped as \$( ) counts as a group opener; an opener (if, for, while, until, ( or {) at command position inside a
+#       string cut at a quoted &&, || or | (echo "x | if y"), or inside an echo's here-document, counts too; each can hide a later
+#       ; or ||.
+#       A parenthesised npx (npx --yes pkg@x.y.z) is refused because of its trailing ); --checksum="sha256:<hex>" quoted inside the flag is refused;
+#       wget -qO- URL | sha256sum -c - is taken as a check; a check behind a case branch label
 #       (a) sha256sum -c ...) is not a command word and does not count; sudo with options before a shell
 #       (| sudo -u root bash) is not seen as a shell; an indented FROM and the JSON form of ADD are not read; and any
 #       stage that holds curl or wget as a word, such as "which curl" or "ls /usr/bin/curl", is judged a download; a RUN
@@ -116,7 +127,7 @@ key_fingerprints() { awk -F: '$1=="pub"{n=1} $1=="fpr"&&n{print $10;n=0}'; }
 faults=0
 fault() { echo "pins: $1: $2"; faults=$((faults + 1)); }
 
-# lead_strip <stage>: sets LEAD to the stage without its leading shell glue: then, else, do, {, (, !, a NAME= assignment
+# lead_strip <stage>: sets LEAD to the stage without its leading shell glue: then, else, do, {, (, a ( glued to the command word, !, a NAME= assignment
 # prefix and a "$( or $( opener. What is left starts with the command word.
 LEAD=""
 lead_strip() {
@@ -127,6 +138,7 @@ lead_strip() {
         case "$w" in
             then|else|do|'{'|'('|'!') s=$rest; continue ;;
         esac
+        if [[ $w == '('[!'(']* ]]; then s=${s#'('}; continue; fi
         if [[ $w =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then
             s=${s#*=}
             if [[ $s == "$q1"* ]]; then s=${s#"$q1"}; elif [[ $s == "$q2"* ]]; then s=${s#"$q2"}
@@ -181,6 +193,33 @@ has_bang() {
     done
 }
 
+# group_depth <stage> <depth>: sets d to the group depth after <stage>, given the depth before it. Closers count wherever they
+# stand: the characters ) and the words } fi done, also glued to a redirection (a < or > ends a word, so done</list is done). Openers count only where a command word stands: the first word of the stage, or
+# after a leading then, else, elif, do or !, or after an opener. There if, while, until, { and ( open a group and keep the position
+# (a command follows), for opens one and ends it; any other word ends it, so echo if, echo { and printf "(%s" open nothing. A $(
+# opens a group anywhere, since it is one, and a command follows it. Depth never goes below 0, so a stray closer cannot excuse a
+# later || or &. d is the caller's variable (check_run's); words are split with read -ra, so a stage is never globbed.
+group_depth() {
+    local t=$1 w ws=() cmd=1 open=$'\x01'
+    d=$2
+    t=${t//"\$("/ "$open" }
+    t=${t//\(/ ( }
+    t=${t//\)/ ) }
+    t=${t//</ < }
+    t=${t//>/ > }
+    read -ra ws <<<"$t" || true
+    for w in ${ws[@]+"${ws[@]}"}; do
+        case $w in
+            "$open") d=$((d + 1)); cmd=1 ;;
+            if | while | until | '{' | '(') if [[ $cmd -eq 1 ]]; then d=$((d + 1)); fi ;;
+            for) [[ $cmd -eq 1 ]] && d=$((d + 1)); cmd=0 ;;
+            then | else | elif | do | '!') ;;
+            ')' | '}' | fi | done) [[ $d -eq 0 ]] || d=$((d - 1)) ;;
+            *) cmd=0 ;;
+        esac
+    done
+}
+
 # check_run <rel> <start-line> <instruction>: judges one RUN instruction command by command. It is a text lint, not a
 # shell parser: it cuts at &&, ||, ; and | wherever they stand, so a quoted separator is not seen as quoted. A download
 # (curl or wget as a command word, path-qualified or not; a URL is not one) must be followed by a check before the next
@@ -188,22 +227,23 @@ has_bang() {
 check_run() {
     local rel=$1 start=$2 text=$3
     local run_re='(^|[[:space:]"'\''(`=\\])(/[^[:space:]"'\'']*/)?(curl|wget)([^[:alnum:]_.-]|$)'
-    local apt_re='(apt-get|apt)[[:space:]]+install[^;&|]*' url_re='[A-Za-z][A-Za-z0-9+.-]*://[^[:space:]"'\'';&|]*'
-    local stages=() seps=() cur="" sep="" i c two pending=0 piped=0 used=0 k stage w nxt j e m bad lastor
+    local apt_re='(apt-get|apt)[[:space:]]+install([^;&|)]|[0-9]*[<>]&[0-9-]*)*' url_re='[A-Za-z][A-Za-z0-9+.-]*://[^[:space:])"'\'';&|]*'
+    local stages=() seps=() cur="" sep="" i c two pending=0 piped=0 used=0 k stage w nxt j e m bad min sib dd d=0
+    local depth=() hand_re='^[[:space:]]*(\}|\)|fi([[:space:])}<>]|$))'
     while [[ $text =~ $apt_re ]]; do text=${text/"${BASH_REMATCH[0]}"/ }; done
     while [[ $text =~ $url_re ]]; do text=${text/"${BASH_REMATCH[0]}"/URL}; done
     for ((i = 0; i < ${#text}; i++)); do
         c=${text:i:1} two=${text:i:2}
         if [[ $two == '&&' || $two == '||' ]]; then
-            stages+=("$cur"); seps+=("$sep"); cur="" sep=$two; i=$((i + 1))
+            stages+=("$cur"); seps+=("$sep"); group_depth "$cur" "$d"; depth+=("$d"); cur="" sep=$two; i=$((i + 1))
         elif [[ $c == ';' || $c == '|' ]] ||
-            [[ $c == '&' && ${text:i-1:1} != [\<\>] && ${text:i+1:1} != '>' ]]; then
-            stages+=("$cur"); seps+=("$sep"); cur="" sep=$c
+            [[ $c == '&' && ${text:i-1:1} != [\<\>] ]]; then
+            stages+=("$cur"); seps+=("$sep"); group_depth "$cur" "$d"; depth+=("$d"); cur="" sep=$c
         else
             cur+=$c
         fi
     done
-    stages+=("$cur"); seps+=("$sep")
+    stages+=("$cur"); seps+=("$sep"); group_depth "$cur" "$d"; depth+=("$d")
     for k in "${!stages[@]}"; do
         stage=${stages[k]}
         [[ ${seps[k]} == '|' ]] || piped=0
@@ -225,23 +265,33 @@ check_run() {
             while [[ $j -gt 0 && ${seps[j]} == '|' ]]; do j=$((j - 1)); done
             # The separator that follows the check; a ; that closes a group (} or ) or fi) hands over to what follows the group.
             e=$k nxt=${seps[k + 1]:-}
-            while [[ $nxt == ';' && ${stages[e + 1]:-} =~ ^[[:space:]]*(\}|\)|fi([[:space:]]|$)) ]]; do
+            while [[ $nxt == ';' && ${stages[e + 1]:-} =~ $hand_re ]]; do
                 e=$((e + 1)); nxt=${seps[e + 1]:-}
             done
-            # For a sha*sum check, a ; later in the RUN that closes no group, or a || or & that ends the RUN's and-or list (no &&
-            # after the last one), throws a failed check away: check && x || true, ( ... ) || true, check && x &.
-            bad="" lastor=-1
+            # A ; before else or elif ends a then-branch: it hands over like one that closes a group.
+            [[ $nxt == ';' && ${depth[e]} -gt 0 && ${stages[e + 1]:-} =~ ^[[:space:]]*(else|elif)([[:space:]]|$) ]] && nxt=""
+            # For a sha*sum check, a ; or || or & at or below the lowest group depth reached since the check (depth[k] to start) throws
+            # a failed check away, whatever follows it: check && x || true, ( ... ) || true, check && x &, check; x. One deeper than
+            # that is inside a group, if or loop opened after the check and is ignored. A ; that closes a group or an if hands over;
+            # one before else or elif ends a then-branch and the sibling branches up to the closing fi (depth below the branch's)
+            # are skipped, since only one of them runs.
+            bad="" min=${depth[k]} sib=-1
             if [[ $w == sha256sum || $w == sha512sum ]]; then
-                for ((m = e + 1; m < ${#seps[@]}; m++)); do
+                for ((m = k + 1; m < ${#seps[@]}; m++)); do
+                    dd=${depth[m - 1]}
+                    [[ $dd -ge $min ]] || min=$dd
+                    [[ $sib -ge 0 && $dd -ge $sib ]] && continue
+                    sib=-1
                     case ${seps[m]} in
-                        '||' | '&') lastor=$m ;;
-                        ';') ! [[ ${stages[m]:-} =~ ^[[:space:]]*(\}|\)|fi([[:space:]]|$)) ]] && { bad=';'; break; } ;;
+                        '||' | '&') [[ $dd -le $min ]] && { bad=${seps[m]}; break; } ;;
+                        ';')
+                            [[ $m -gt $e ]] || continue
+                            if [[ $dd -gt 0 && ${stages[m]:-} =~ ^[[:space:]]*(else|elif)([[:space:]]|$) ]]; then sib=$dd
+                            elif ! [[ ${stages[m]:-} =~ $hand_re ]]; then
+                                [[ $dd -le $min ]] && { bad=';'; break; }
+                            fi ;;
                     esac
                 done
-                if [[ -z $bad && $lastor -ge 0 ]]; then
-                    bad=${seps[lastor]}
-                    for ((m = lastor + 1; m < ${#seps[@]}; m++)); do [[ ${seps[m]} == '&&' ]] && { bad=""; break; }; done
-                fi
             fi
             if has_bang "${stages[j]}" || has_bang "$stage"; then
                 fault "$rel" "line $start: a check is negated by !, which cannot fail the build"
@@ -252,6 +302,9 @@ check_run() {
                 fault "$rel" "line $start: a check is followed by $nxt, which cannot fail the build"
             elif [[ -n $bad ]]; then
                 fault "$rel" "line $start: a check is followed later by $bad, which cannot fail the build"
+            fi
+            if [[ $stage =~ $run_re ]]; then
+                fault "$rel" "line $start: a check reads a download (curl or wget) in its own command, which nothing checks"
             fi
             pending=0
         elif [[ $stage =~ $run_re ]]; then
@@ -301,14 +354,19 @@ check_from() {
 # check_add <rel> <line> <instruction>: faults on an ADD with an http://, https://, git://, ssh:// or user@host: source unless its flags hold
 # --checksum=sha256: and 64 lowercase hex digits. A local source never faults.
 check_add() {
-    local rel=$1 n=$2 words w ok=0
+    local rel=$1 n=$2 words w ok=0 si
     read -ra words <<<"$3" || true
+    # One pair of surrounding quotes, single or double, is dropped from each word before it is tested.
+    for si in "${!words[@]}"; do
+        w=${words[si]}
+        if [[ $w =~ ^\"(.*)\"$ || $w =~ ^\'(.*)\'$ ]]; then words[si]=${BASH_REMATCH[1]}; fi
+    done
     for w in ${words[@]+"${words[@]}"}; do
         [[ $w =~ ^--checksum=sha256:[0-9a-f]{64}$ ]] && ok=1
     done
     [[ $ok -eq 0 ]] || return 0
     [[ ${#words[@]} -gt 1 ]] || return 0
-    local srcs=() si
+    local srcs=()
     for w in "${words[@]:1}"; do [[ $w == --* ]] || srcs+=("$w"); done
     for ((si = 0; si < ${#srcs[@]} - 1; si++)); do
         [[ ${srcs[si]} == '$'* ]] || continue
@@ -329,10 +387,13 @@ check_instructions() {
     FIRST_TAG="" STAGES=" "
     flush() {
         [[ -n $instr ]] || return 0
-        if [[ $instr =~ ^[[:space:]]*[Rr][Uu][Nn][[:space:]] ]]; then
+        # An ONBUILD prefix (any case) is read through: ONBUILD RUN and ONBUILD ADD are judged like RUN and ADD.
+        local ob='^[[:space:]]*([Oo][Nn][Bb][Uu][Ii][Ll][Dd][[:space:]]+)?'
+        if [[ $instr =~ ${ob}[Rr][Uu][Nn][[:space:]] ]]; then
             check_run "$rel" "$start" "${instr#"${BASH_REMATCH[0]}"}"
-        elif [[ $instr =~ ^[[:space:]]*[Aa][Dd][Dd][[:space:]] ]]; then
-            check_add "$rel" "$start" "$instr"
+        elif [[ $instr =~ ${ob}[Aa][Dd][Dd][[:space:]] ]]; then
+            instr=${instr#"${BASH_REMATCH[0]}"}
+            check_add "$rel" "$start" "ADD $instr"
         fi
         instr=""
     }
