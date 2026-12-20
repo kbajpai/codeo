@@ -63,6 +63,18 @@ Step 2a: the branch already contained `origin/main`; `overlap.sh 362` printed no
 - **Documentation pages changed:** the findings document and `tests/fixtures/agy/README.md`. No code or fixture changed.
 - **Deviations from the plan:** none.
 
+### Round 4 — 2026-12-20
+(send-back from close.md round 2)
+
+Step 2a: the branch already contained `origin/main`; `overlap.sh 362` printed nothing. The finding (CI failure on #504, `agy-spike-fixtures.test.sh` case "scrub leaves no /home/ or code_challenge= and shows <root>") held: reproduced with `HOME=/home/runner`, where `/home/dev/y` came out unscrubbed.
+
+- **Cause confirmed.** In `scrub`, `-E` came after the first expressions; GNU sed reads each `-e` in the mode in force at that point, so the generic `/(home|Users)/`, `/var/folders/` and `/tmp/` rules and the later uuid rule ran as basic regex for the first of them. It passed locally only because `HOME` is `/home/dev`.
+- **Fixed.** `scrub` in `tests/fixtures/agy/spike-capture.sh` is now two passes: the known paths and the challenge rule as basic regex, then `sed -E` first for the generic rules and the uuid rule. `scrub_case` in `tests/agy-spike-fixtures.test.sh` runs with `HOME=/home/other` and checks `/home/`, `/Users/`, `/tmp/`, the challenge and a uuid are all gone and `<root>`, `<home>`, `<tmp>`, `<id>` are present, so the generic rule is exercised.
+- **Checked.** Run by hand with `HOME=/home/other` and `HOME=/home/dev`, both print `<root>/x <home>/y <home>/z <tmp> <challenge> <id>`. `shellcheck` on both files is clean and `bash tests/run.sh agy-spike-fixtures` printed "all cases passed". No committed fixture changes (the earlier fixtures were already scrubbed by the `$HOME` and work-directory rules).
+- **Build:** suite `shell`, build `true`: exit 0.
+- **Documentation pages changed:** none. **Deviations from the plan:** none.
+- **Not done here:** the macOS job on #504 had not finished when the round started; if it fails for another reason it comes back as a new round.
+
 ## Log
 
 
@@ -70,3 +82,4 @@ Step 2a: the branch already contained `origin/main`; `overlap.sh 362` printed no
 - 2026-12-19 — implemented: all ten tasks built and reviewed, build ok · cost: codeo 1.4.0 · 418m · sonnet-5-5 2.6M in + 90.1M cached / 676k out · time: model 393m06s · tools 17m59s · network 0m06s · engineer 6m45s · idle 0m00s · wall 417m56s · on linux-x86_64
 - 2026-12-19 — round 2 (send-back from qc round 1): F1-F5, F8, F10-F13 fixed, F6/F7/F9 deferred, build ok · cost: codeo 1.4.0 · 14m · sonnet-5-5 185k in + 6.5M cached / 34k out · time: model 14m03s · tools 0m19s · network 0m00s · engineer 0m00s · idle 0m00s · wall 14m22s · on linux-x86_64
 - 2026-12-20 — round 3 (send-back from qc round 2): F13-F15 fixed, F18-F20, F22, F23 fixed, F16/F21 left, build ok · cost: codeo 1.4.0 · 5m · sonnet-5-5 150k in + 1.4M cached / 5k out · time: model 0m40s · tools 4m10s · network 0m01s · engineer 0m00s · idle 0m00s · wall 4m51s · on linux-x86_64
+- 2026-12-20 — round 4 (send-back from close round 2): scrub generic rules made extended-regex, test uses a different HOME, build ok · cost: codeo 1.4.0 · 3m · sonnet-5-5 19k in + 1.2M cached / 4k out · time: model 0m25s · tools 2m16s · network 0m03s · engineer 0m00s · idle 0m00s · wall 2m44s · on linux-x86_64
