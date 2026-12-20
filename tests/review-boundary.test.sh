@@ -376,6 +376,7 @@ case_cleanup_does_not_follow_a_replaced_directory() {
     run_review "$repo" run --boundary a qc file.txt
     assert_eq victim-unchanged "$victim_sum" "$(cd "$victim" && find . -printf '%p %m\n' | sort)"
     assert_eq tmp-empty "" "$(find "$TMPDIR" -mindepth 1)"
+    assert_eq replaced yes "$(compgen -G "$scratch/moved.*" > /dev/null && echo yes)"
     chmod -R u+rwX "$scratch"/moved.* 2> /dev/null || true
     rm -rf "$scratch"/moved.* "$victim"
 }
@@ -391,6 +392,7 @@ case_fallback_cleanup_does_not_follow_a_replaced_directory() {
     assert_has fell-back "running copy-only" "$err"
     assert_eq victim-unchanged "$victim_sum" "$(cd "$victim" && find . -printf '%p %m\n' | sort)"
     assert_eq tmp-empty "" "$(find "$TMPDIR" -mindepth 1)"
+    assert_eq replaced yes "$(compgen -G "$scratch/moved.*" > /dev/null && echo yes)"
     chmod -R u+rwX "$scratch"/moved.* 2> /dev/null || true
     rm -rf "$scratch"/moved.* "$victim"
 }

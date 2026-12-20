@@ -569,8 +569,9 @@ remove_run_state() {
 }
 
 # remove_tree <dir>: remove a directory made by mktemp -d without following a link at its path. The second user
-# can rename such a directory and leave a symlink at the old name, so a path that is not a real directory is left
-# alone (rm -rf on a link removes the link, never its target); the entries are made removable with find, which
+# can rename such a directory and leave a symlink at the old name, so a path that is not a real directory is not
+# walked: a symlink at the path is removed with rm -f (the link only, never its target) and anything else is left alone;
+# the entries are made removable with find, which
 # follows no link (the directory first, so find can read it), and then rm -rf removes the tree. Always returns 0.
 remove_tree() {
     local dir=$1
