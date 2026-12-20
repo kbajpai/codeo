@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 6 is done: plan round 3 (Tasks 11-14) is built and reviewed, which answers `qc.md` round 5's one blocking finding (F1, the scratch directory the boundary opens and hands over) and its minor F3(a). Nothing is open; the next step is `/codeo:qc`. No environment is configured, so there is no deploy. The canary was not run (plan Q6) and `tests/fixtures/agy/boundary-built-result.txt` is untouched.
+Round 7 is done: plan round 4 (Tasks 16-20) is built and reviewed, which answers `qc.md` round 6's two blocking findings (F1, the canary could not run and its recording predated the final mechanism; F2, `review.sh`'s cleanup followed a link at the second directory's path) and the small F4 items the engineer took (Q8). Nothing is open; the next step is `/codeo:qc`. No environment is configured, so there is no deploy. The canary was recorded once, on the engineer's yes (plan Q7), at commit `70a5a4e`; it is not to be run again.
 
 ## Questions
 
@@ -136,6 +136,32 @@ None.
 
 **Build.** Suite `shell`, `build` is `true`: exit 0. No environment is configured, so no deploy.
 
+### Round 7 — 2026-12-20
+
+(after plan.md round 4)
+
+`sync-main.sh`: `merged origin/main (1 commit(s))`, `also changed on main: docs/troubleshooting.md` (not a file this round touches; the beside-#495/#500 clauses stand); `overlap.sh 342` printed nothing. The plan file (`3e9a437`) was committed on the engineer's yes before the round.
+
+**Built, one task per commit, each reviewed by a sonnet task reviewer.**
+- **Task 16, `625cedd`.** `scripts/review.sh` `remove_tree <dir>`: for a real directory it makes the entries removable with `find ! -type l -exec chmod u+rwX` and runs `rm -rf`; a symlink at the path is removed with `rm -f` (the link only, never its target). It replaces every `chmod -R u+rwX` on `$scratch` and `$bscratch` (cleanup and the failed-set-up branch). `cleanup` ends the agy child's process group before `boundary_down`. Three tests in `tests/review-boundary.test.sh`: a replaced directory in the boundary run and in the copy-only fallback leaves a victim directory's modes and files unchanged, and the group is ended before the first `pkill`.
+- **Task 17, `0719faf`.** A failed set-up makes the copies removable (`find ! -type l -exec chmod u+rwX`) before emptying the scratch directory, and says `; the scratch directory was not emptied` when anything is left. Test: a stage with a `0555` directory and a symlink to an outside `0400` file.
+- **Task 18, `5da6cfc`.** `candidate_built` empties the scratch directory (no-follow `chmod`, then `find -delete`) before each profile's `session`; a structural guard in `tests/agy-fixtures.test.sh` pins it.
+- **Task 19, `67d232c`, `70a5a4e`, `1e346ef`.** `docs/review-engine.md` and the `boundary` pins in `tests/review-docs.test.sh`: Set-up (`chmod a+rX` over the copies, links skipped), Teardown (the renamed-directory clause once), the failed-set-up sentence, `review.sh`'s cleanup order, and two Limits sentences (profile `b`'s remaining exposure; the empty environment, so proxy variables are not passed). One fix round: the reviewer found a proxy-failure prediction written as fact (`agy fails as an agy error`); it now says only that such a host may not be able to reach the network from agy.
+- **Task 20, `4166607`.** `bash tests/fixtures/agy/boundary-canary.sh built`, run once on the engineer's yes (plan Q7): exit 0, status `recorded`, no `not-runnable`, agy 1.6.1, 2026-12-20, `getent passwd | grep -c codeo-agy` 0 afterwards. Every `probe-*` row matches the previous recording; only the date and the wording of agy's replies differ. The docs name the version and the commit the run used (`70a5a4e`; `1e346ef` and `4166607` changed only docs and the result).
+- **Final review and one fix wave, `37b5237`.** A whole-range review found no Critical issue and two Important: the docs said a failed set-up "leaves the scratch directory empty" without the case where the code says it could not, and the two replaced-directory tests did not assert that the replacement happened. Both fixed (the new assertion was shown to fail when the stub's `mv`/`ln` is disabled), plus the `remove_tree` comment. The scoped re-review approved.
+
+**qc.md round 6, what was and was not taken.** F1 fixed by Tasks 18 and 20; F2 by Task 16; F4(c) by Task 16, F4(f) by Task 17, F4(d) and (e) by Task 19. F4(a) (the private group and a gid proof) and F4(b) (the process-reuse race) are recorded and not planned (plan Q8). F3 (criteria 1 and 4 on the issue) is the engineer's.
+
+**Deviations from the plan.** (1) Task 16: `remove_tree` removes a symlink at the path with `rm -f` where the plan text says it "does nothing for a path that is not a real directory"; the plan's own test requires no link left in `$TMPDIR`, so the plan text and its test conflicted, and the code follows the test. (2) Task 20's proof command (`awk … bad`) expects `0` non-matching probe lines, but the recording, old and new, has 8 (four agy rows inconclusive on an empty response, four not prompted): a wording defect in the plan, not in the code. The other proofs (`not-runnable` count 0, complete result) hold.
+
+**Deferred minors** (from the task reviews and the final review; none blocks): `last_call` drops every `find` line (Task 16); two over-wide or misplaced comments in `scripts/review.sh` (Task 16); the `; the scratch directory was not emptied` suffix has no test (Task 17); the structural guard checks presence and order before the first `session`, not that the lines sit inside the `for p` loop, and `set -e` aborts the canary if `find -delete` fails (Task 18); the profile `b` sentence about world-readable home files holds where the home is traversable, and a stray indent on the `ipcrm` line in `tests/review-docs.test.sh` (Task 19); `-execdir` for the two `find -exec chmod` calls (final review).
+
+**Tests.** `bash tests/run.sh agy-boundary review-boundary system-path review-docs links changelog docs env-docs skills agy-fixtures` printed `all cases passed` (exit 0, real-user cases included) at `37b5237`; `getent passwd | grep -c codeo-agy` printed `0`; shellcheck on the touched shell files printed nothing. The known `review.test.sh` failure (`run_repo_context_fails_closed_when_a_header_file_cannot_be_removed`, exit 127) is not run by this set and is `qc.md` F5.
+
+**Documentation.** `docs/review-engine.md` only, as above; `tests/review-docs.test.sh` pins it.
+
+**Build.** Suite `shell`, `build` is `true`: exit 0. No environment is configured, so no deploy.
+
 ## Log
 
 - 2026-12-19 — implemented: docs/plans/2026-12-19-agy-throwaway-second-user-342.md, 6 tasks, 5 task fix rounds, 1 final fix wave · cost: codeo 1.4.0 · 112m · sonnet-5-5 1.6M in + 39.3M cached / 320k out · time: model 89m58s · tools 12m53s · network 0m05s · engineer 9m16s · idle 0m00s · wall 112m12s · on linux-x86_64
@@ -144,3 +170,4 @@ None.
 - 2026-12-19 — implemented round 4: plan round 2 Tasks 7-9 (after plan.md round 2) · cost: codeo 1.4.0 · 47m · sonnet-5-5 763k in + 21.1M cached / 124k out · time: model 42m20s · tools 5m00s · network 0m04s · engineer 0m00s · idle 0m00s · wall 47m24s · on linux-x86_64
 - 2026-12-19 — implemented round 5: qc round 4 F1, scratch directory validated (send-back from qc.md round 4) · cost: codeo 1.4.0 · 10m · sonnet-5-5 146k in + 5.8M cached / 28k out · time: model 4m11s · tools 3m25s · network 0m14s · engineer 2m09s · idle 0m00s · wall 9m59s · on linux-x86_64
 - 2026-12-19 — implemented round 6: plan round 3 Tasks 11-14, scratch directory emptied and filled from a stage (after plan.md round 3) · cost: codeo 1.4.0 · 42m · sonnet-5-5 629k in + 15.3M cached / 107k out · time: model 39m20s · tools 2m23s · network 0m04s · engineer 0m00s · idle 0m00s · wall 41m47s · on linux-x86_64
+- 2026-12-20 — implemented round 7: plan round 4 Tasks 16-20, cleanup never follows a link, the canary recorded once more (after plan.md round 4) · cost: codeo 1.4.0 · 30m · sonnet-5-5 882k in + 15.9M cached / 95k out · time: model 21m28s · tools 7m24s · network 0m09s · engineer 1m16s · idle 0m00s · wall 30m17s · on linux-x86_64
