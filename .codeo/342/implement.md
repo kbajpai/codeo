@@ -22,6 +22,7 @@ Round 7 is done: plan round 4 (Tasks 16-20) is built and reviewed, which answers
 
 **Answer:**
 
+Raise the bound to 300 s (recommended) to match the teardown sweep, include the elapsed seconds in the failure line, and update the docs row and test pin accordingly.
 
 ## Notes
 
