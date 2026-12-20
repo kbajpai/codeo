@@ -332,6 +332,9 @@ for run in 'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c
     'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && tar -xzf /a -C /opt || echo optional' \
     'RUN ( curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && sh /a ) || true' \
     'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && sh /a &' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && sh /a || true && test -x /usr/bin/agy' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && sh /a && { agy install || true; } && x || true && test -x /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && sh /a & test -x /a && y' \
     'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && chmod +x /a; true'; do
     root=$(scratch_root)
     add_line "$root/$template" "$run"
@@ -341,12 +344,18 @@ for run in 'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c
 done
 
 case_desc=check_accepts_a_later_or_that_a_final_and_still_guards
-# The shipped agy RUN keeps "|| true" mid-chain; a && after it makes the last command the RUN's status.
-root=$(scratch_root)
-add_line "$root/$template" 'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && sh /a || true && test -x /usr/bin/agy'
-run_check "$root" check
-assert_eq "status" 0 "$status"
-assert_eq "output" "" "$out"
+# The shipped agy RUN keeps "|| true" inside a group mid-chain; a && after it makes the last command the RUN's status. A || inside
+# $( ) or ( ) opened after the check is inside a group and is not the check's status.
+# shellcheck disable=SC2016 # the $( ) is fixture text, not to expand
+for run in 'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && tar -xzf /a -C /opt && { agy install || true; } && test -x /usr/bin/agy' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && v="$(cat /v || echo 0)" && sh /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && ( agy install || true ) && test -x /a'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$run"
+    run_check "$root" check
+    assert_eq "$run: status" 0 "$status"
+    assert_eq "$run: output" "" "$out"
+done
 
 case_desc=check_refuses_a_toolchain_section_that_is_not_closed
 root=$(scratch_root)
