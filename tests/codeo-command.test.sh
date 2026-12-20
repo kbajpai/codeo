@@ -589,12 +589,12 @@ home   container  codeo-alice-home  $w_d  running     4 hours             dirty 
 #140   container  codeo-alice-140   $w_d  stopped     2 days              -      -
 #5     sandbox    codeo-5           $w_d  detached    -                   -      -
 #12    sandbox    codeo-12          $w_d  stopped     -                   -      -
-#133   sandbox    codeo-133         $ws  running     -                   clean  feat/s"
+#133   sandbox    codeo-133         $ws  running     -                   -      feat/s"
     [[ "$cm_out" == "$want" ]] || fail "output: $cm_out"
     ! grep -qE '^(docker (start|run|stop|rm|exec codeo-alice-(140|9|10) )|sbx exec|curl)' "$cm_dir/calls" || fail "started something: $(cat "$cm_dir/calls")"
     [[ ! -e "$cm_home/codeo-container.sh" ]] || fail "downloaded a script"
     grep -q "^git -C $cm_home/codeo-133 branch --show-current" "$cm_dir/calls" || fail "no sandbox branch read"
-    grep -q "^git -C $cm_home/codeo-133 -c core.fsmonitor=false -c core.untrackedCache=false --no-optional-locks status --porcelain" "$cm_dir/calls" || fail "no sandbox status read"
+    ! grep -qE '^git .* (status|rev-list)( |$)' "$cm_dir/calls" || fail "host git status or rev-list ran: $(cat "$cm_dir/calls")"
     grep -q '^docker exec codeo-alice-131 bash -c ' "$cm_dir/calls" || fail "no container probe"
     [[ "$(grep -c '^docker inspect --format .*Mounts' "$cm_dir/calls")" -eq 1 ]] || fail "not one batched inspect: $(cat "$cm_dir/calls")"
 }
@@ -870,22 +870,24 @@ t_ls_usage_survives_a_early_reader() {
     done
 }
 
-# t_list_host_status_disables_fsmonitor: a sandbox clone is writable by the sandbox agent, so the host git status on it
-# must not run a core.fsmonitor program from its config.
-t_list_host_status_disables_fsmonitor() {
+# t_list_sandbox_clone_is_never_hashed: a sandbox clone is writable by the sandbox, and git status or rev-list there can run
+# a filter or program its config names, so list only checks the repository and reads the branch; TREE is -.
+t_list_sandbox_clone_is_never_hashed() {
     cm_setup "$current"
     list_stubs
     rm -f "${cm_home:?}"/*.sh
     : >"$cm_dir/docker_out"
     printf 'NAME AGENT STATUS\ncodeo-8 claude running\n' >"$cm_dir/sbx_out"
     mkdir -p "$cm_home/codeo-8"
+    printf 'feat/8\n' >"$cm_dir/gbranch_codeo-8"
     printf ' M f\n' >"$cm_dir/gstatus_codeo-8"
     cm_run list
-    local c
-    c=$(grep '^git .* status' "$cm_dir/calls" || true)
-    [[ -n "$c" ]] || fail "no host git status ran: $(cat "$cm_dir/calls")"
-    ! grep -qv -- '-c core.fsmonitor=false ' <<<"$c" || fail "a host git status lacks core.fsmonitor=false: $c"
-    [[ "$(list_cell "$(list_line '#8 ')" TREE BRANCH)" == dirty ]] || fail "TREE not read: $cm_out"
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    ! grep -qE '^git .* (status|rev-list)( |$)' "$cm_dir/calls" || fail "a host git status or rev-list ran: $(cat "$cm_dir/calls")"
+    grep -q "^git -C $cm_home/codeo-8 rev-parse " "$cm_dir/calls" || fail "no rev-parse: $(cat "$cm_dir/calls")"
+    grep -q "^git -C $cm_home/codeo-8 branch --show-current" "$cm_dir/calls" || fail "no branch read: $(cat "$cm_dir/calls")"
+    [[ "$(list_cell "$(list_line '#8 ')" TREE BRANCH)" == - ]] || fail "TREE is not -: $cm_out"
+    [[ "$(list_cell "$(list_line '#8 ')" BRANCH)" == feat/8 ]] || fail "BRANCH not shown: $cm_out"
 }
 
 t_host_kinds_exact_name() {
@@ -1596,11 +1598,9 @@ t_list_tree_state() {
     printf 'b\ndirty\n9\n' >"$cm_dir/dprobe_codeo-6"
     printf 'NAME AGENT STATUS\ncodeo-8 claude running\ncodeo-9 claude stopped\n' >"$cm_dir/sbx_out"
     mkdir -p "$cm_home/codeo-8"
-    printf ' M f\n' >"$cm_dir/gstatus_codeo-8"
-    printf 'a\nb\nc\n' >"$cm_dir/grev_codeo-8"
     cm_run list
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    local want_1=clean want_2=dirty want_3='clean +2' want_4='dirty +12' want_5=- want_6=- want_8='dirty +3' want_9=- i w
+    local want_1=clean want_2=dirty want_3='clean +2' want_4='dirty +12' want_5=- want_6=- want_8=- want_9=- i w
     for i in 1 2 3 4 5 6 8 9; do
         w=want_$i
         [[ "$(list_cell "$(list_line "#$i ")" TREE BRANCH)" == "${!w}" ]] || fail "#$i TREE: $(list_line "#$i ") in $cm_out"
@@ -2586,7 +2586,7 @@ cases=(
     t_ls_is_list
     t_ls_help_forms
     t_ls_usage_survives_a_early_reader
-    t_list_host_status_disables_fsmonitor
+    t_list_sandbox_clone_is_never_hashed
     t_host_kinds_exact_name
     t_bootstrap_installs_a_missing_man_page
     t_bootstrap_leaves_an_existing_page

@@ -1,4 +1,4 @@
-.\" codeo-template: 64
+.\" codeo-template: 65
 .TH CODEO 1 "2026-12-18" "codeo 1.4.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container or an sbx sandbox
@@ -75,7 +75,7 @@ The home container comes first, then containers by number, then unowned ones, th
 The kind is \fBcontainer\fR, \fBsandbox\fR or \fBunowned\fR.
 It lists the caller's containers and sandboxes only: the containers whose owner label is your GitHub login, each container named \fBcodeo\-\fIN\fR that has no owner label (kind \fBunowned\fR), and your sandboxes.
 A container labelled for another login is not listed, and the repository label is not read.
-\fBTREE\fR and \fBBRANCH\fR are read inside a running container of yours, or in a sandbox's clone, and are \fB\-\fR for any other.
+\fBTREE\fR and \fBBRANCH\fR are read inside a running container of yours; a sandbox's \fBBRANCH\fR is read from its clone and its \fBTREE\fR is \fB\-\fR, since the clone belongs to the sandbox. Both are \fB\-\fR for any other.
 It needs neither the scripts nor a download, and it starts nothing.
 A program that fails to list is reported on stderr and what the other shows is still printed.
 A detail that cannot be read prints \fB\-\fR and does not change the exit status.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 153
+# codeo-template: 154
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -768,7 +768,8 @@ DESCRIPTION
   It lists the caller's containers and sandboxes only: the containers whose owner label is your GitHub login,
   each container named codeo-<N> that has no owner label (unowned), and your sandboxes. A container
   labelled for another login is not listed, and the repository label is not read. TREE and BRANCH are read
-  inside a running container of yours, or in a sandbox's clone; they are - for any other. It needs neither
+  inside a running container of yours; a sandbox's BRANCH is read from its clone and its TREE is -, since the
+  clone belongs to the sandbox. Both are - for any other. It needs neither
   the scripts nor a download, and it starts nothing: it reads docker and sbx and the files they hold. A program
   that fails to list is reported on stderr and what the other shows is still printed. A detail that cannot be
   read prints - and does not change the exit status.
@@ -2151,12 +2152,12 @@ list_table() {
 
 # list_probe <container> <dir>: read the working tree at <dir> and set list_branch and list_tree: the branch, and
 # clean or dirty followed by " +N" when N commits are on no origin branch. The tree is read inside the running
-# container named, or on the host when the name is empty. Both are "-" when nothing could be read. Read-only: git
-# runs with --no-optional-locks and nothing is fetched.
+# container named, or on the host when the name is empty, where only the branch is read and the tree stays "-" (see
+# below). Both are "-" when nothing could be read. Read-only: git runs with --no-optional-locks and nothing is fetched.
 list_branch="-"
 list_tree="-"
 list_probe() {
-    local out br st cnt line
+    local out br st cnt
     list_branch="-"
     list_tree="-"
     if [[ -n "$1" ]]; then
@@ -2169,14 +2170,13 @@ list_probe() {
         cnt=0
         if [[ "$out" == *$'\n'* ]]; then cnt=${out#*$'\n'}; fi
     else
+        # The clone belongs to the sandbox, which can write its config and .gitattributes. git status and rev-list
+        # may run a filter or program the clone names, so nothing here hashes or filters its files: only the
+        # repository check and the branch name are read, and the tree stays "-".
         git -C "$2" rev-parse --git-dir >/dev/null 2>&1 || return 0
         br=$(git -C "$2" branch --show-current 2>/dev/null) || br=""
-        st=$(git -C "$2" -c core.fsmonitor=false -c core.untrackedCache=false --no-optional-locks status --porcelain 2>/dev/null) || st=""
-        if [[ -n "$st" ]]; then st=dirty; else st=clean; fi
-        cnt=0
-        while IFS= read -r line; do
-            if [[ -n "$line" ]]; then cnt=$((cnt + 1)); fi
-        done < <(git -C "$2" rev-list --branches --not --remotes=origin 2>/dev/null)
+        if [[ -n "$br" ]]; then list_branch=$br; fi
+        return 0
     fi
     cnt=${cnt//[[:space:]]/}
     [[ "$cnt" =~ ^[0-9]+$ ]] || cnt=0
@@ -3971,7 +3971,7 @@ The home container comes first, then containers by number, then unowned ones, th
 The kind is \fBcontainer\fR, \fBsandbox\fR or \fBunowned\fR.
 It lists the caller's containers and sandboxes only: the containers whose owner label is your GitHub login, each container named \fBcodeo\-\fIN\fR that has no owner label (kind \fBunowned\fR), and your sandboxes.
 A container labelled for another login is not listed, and the repository label is not read.
-\fBTREE\fR and \fBBRANCH\fR are read inside a running container of yours, or in a sandbox's clone, and are \fB\-\fR for any other.
+\fBTREE\fR and \fBBRANCH\fR are read inside a running container of yours; a sandbox's \fBBRANCH\fR is read from its clone and its \fBTREE\fR is \fB\-\fR, since the clone belongs to the sandbox. Both are \fB\-\fR for any other.
 It needs neither the scripts nor a download, and it starts nothing.
 A program that fails to list is reported on stderr and what the other shows is still printed.
 A detail that cannot be read prints \fB\-\fR and does not change the exit status.
