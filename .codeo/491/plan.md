@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q3 are answered (taking the recommendation each time) and the two settled calls are confirmed. The plan is drafted as `.codeo/491/plan-draft.md`, reviewed by agy (findings applied, under Notes), and waits for the engineer to approve it. Nothing is open.
+Q1-Q3 are answered and the plan is approved and written to `docs/plans/2026-12-20-doctor-claims-under-local-installed-plugin-pin-491.md`, unstaged for you to review. The overlap check against #412 found three shared pages (`docs/configuration.md`, `docs/skills.md`, `docs/troubleshooting.md`); Q4-Q6 are open and the outcome waits on them. Re-run `/codeo:plan` once they are answered.
 
 ## Questions
 
@@ -43,6 +43,27 @@ Judge the installed plugin (from the installed-plugins file the `superpowers` ro
 
 **Answer:**
 One pull request for both gaps. _(the engineer's words from the chat reply of 2026-12-20, entered here verbatim)_
+
+### Q4 — #412 also changes `docs/configuration.md` (`glob:docs/configuration.md`). Proceed alongside it?
+
+**Why it matters:** #412 (`fix/412-close-triage-scan-prune-plansdir`, assignee kbajpai, at `plan`, finished and waiting on `/codeo:implement`) lists `docs/configuration.md` in its footprint. This plan edits the `gate.mode` row (the sentence about the `ruleset` rows); #412's plan says it changes the `plansDir` / config-key wording. Its hunks are not written yet, so I judge by section: they look apart, in which case the two merge in either order and whichever merges second rebases the file. If they touch, the second to merge resolves a conflict by hand.
+**Options:** proceed and coordinate (recommended) · sequence after #412 · re-scope.
+
+**Answer:**
+
+### Q5 — #412 also changes `docs/skills.md` (`glob:docs/skills.md`). Proceed alongside it?
+
+**Why it matters:** #412 (`fix/412-close-triage-scan-prune-plansdir`, assignee kbajpai, at `plan`, finished and waiting on `/codeo:implement`) lists `docs/skills.md` in its footprint. This plan edits the `doctor` section (the `plugin-pin` read and the local-mode rows); #412's plan says it changes its `/codeo:triage` section. Its hunks are not written yet, so I judge by section: they look apart, in which case the two merge in either order and whichever merges second rebases the file. If they touch, the second to merge resolves a conflict by hand.
+**Options:** proceed and coordinate (recommended) · sequence after #412 · re-scope.
+
+**Answer:**
+
+### Q6 — #412 also changes `docs/troubleshooting.md` (`glob:docs/troubleshooting.md`). Proceed alongside it?
+
+**Why it matters:** #412 (`fix/412-close-triage-scan-prune-plansdir`, assignee kbajpai, at `plan`, finished and waiting on `/codeo:implement`) lists `docs/troubleshooting.md` in its footprint. This plan edits the `**plugin-pin.**`, `**ruleset-claims.**` and `**gate.**` entries; #412's plan says it changes its `prune.sh` and `triage` entries. Its hunks are not written yet, so I judge by section: they look apart, in which case the two merge in either order and whichever merges second rebases the file. If they touch, the second to merge resolves a conflict by hand.
+**Options:** proceed and coordinate (recommended) · sequence after #412 · re-scope.
+
+**Answer:**
 
 ## Notes
 
@@ -82,3 +103,4 @@ _Pending — written at the hand-off._
 
 - 2026-12-20 — Q1-Q3 raised · cost: codeo 1.4.0 · 2m · fable-5-2 115k in + 983k cached / 12k out · time: model 1m54s · tools 0m14s · network 0m04s · engineer 0m00s · idle 0m00s · wall 2m12s · on linux-x86_64
 - 2026-12-20 — Q1-Q3 answered; draft written, agy review applied, awaiting approval · cost: codeo 1.4.0 · 26m · fable-5-2 120k in + 1.3M cached / 13k out · sonnet-5-5 170k in + 2.2M cached / 32k out · agy 21k in + 12k cached / 27k out (26k thinking, 3m01s, 1 run) · time: model 8m58s · tools 0m21s · network 2m08s · engineer 14m38s · idle 0m00s · wall 26m05s · on linux-x86_64
+- 2026-12-20 — plan approved and written; Q4-Q6 raised (overlap with #412) · cost: codeo 1.4.0 · 54m · fable-5-2 120k in + 1.3M cached / 13k out · sonnet-5-5 176k in + 3.2M cached / 39k out · agy 21k in + 12k cached / 27k out (26k thinking, 3m01s, 1 run) · time: model 9m28s · tools 0m21s · network 2m19s · engineer 41m40s · idle 0m00s · wall 53m48s · on linux-x86_64
