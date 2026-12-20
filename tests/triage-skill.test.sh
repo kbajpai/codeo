@@ -197,6 +197,9 @@ must_contain 'rows are written before settle' 'Write this run'"'"'s decision row
 must_contain 'an early settle sees items as open' 'treats every item decided this run as still open'
 must_contain 'list wording covers open items' 'with no scan row or with an undecided item'
 must_contain 'a nothing-new run lists empty dossiers' 'each listed as `<N> ()`'
+must_contain 'an empty read skips settle' 'When the `Dossiers read:` line names no dossier, make no `settle` call'
+must_contain 'a cell holds no pipe' 'Write no `|` in an Item or a Decision'
+must_contain 'an abandoned run leaves nothing scanned' 'A run abandoned before this step writes no `scan:<N>` row, so the next run reads those dossiers again'
 
 if ((failures)); then
     echo "$failures case(s) failed"

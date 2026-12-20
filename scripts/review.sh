@@ -609,11 +609,17 @@ cleanup() {
 }
 
 # plans_dir_at <top>: the plans directory the committed config at HEAD of the repository at <top> names;
-# docs/plans when the key is absent, empty, absolute or climbs out with "..".
+# docs/plans when the key is absent or, after dropping a leading ./, repeated / and a trailing /, is empty, absolute,
+# has a . or .. component, a glob character, a backslash or a leading colon.
 plans_dir_at() {
     local plans
     plans=$(git -C "$1" show HEAD:.codeo/config.json 2> /dev/null | jq -r '.plansDir // "docs/plans"' 2> /dev/null || true)
-    case $plans in "" | . | .. | /* | ../* | */.. | */../*) plans=docs/plans ;; esac
+    while [[ $plans == *//* ]]; do plans=${plans//\/\//\/}; done
+    while [[ $plans == ./* ]]; do plans=${plans#./}; done
+    plans=${plans%/}
+    case $plans in
+        "" | . | .. | /* | ../* | */.. | */../* | */./* | */. | *[*?[\\]* | :*) plans=docs/plans ;;
+    esac
     printf '%s\n' "$plans"
 }
 
@@ -633,7 +639,7 @@ stage_pr() {
         exit 1
     fi
     plans=$(plans_dir_at "$top")
-    local -a spec=(-- . ':(exclude).codeo' ":(exclude)$plans")
+    local -a spec=(-- . ':(exclude).codeo' ":(exclude,literal)$plans")
     local -a opts=(--no-ext-diff --no-textconv --no-color --submodule=short)
     # The repository copy drops a path with a .codeo component, a dossier's name or a dossier header line; the
     # diff leaves out the same paths, judged on the blob at the merge-base and at HEAD. The copy keeps only regular
@@ -688,7 +694,7 @@ export_copy() {
     export_err=$(
         top=$(git -C "$src" rev-parse --show-toplevel 2>&1) || { printf '%s\n' "$top"; exit 1; }
         plans=$(plans_dir_at "$top")
-        cd "$top" && git archive --format=tar --output="$dest.tar" HEAD -- . ':(exclude).codeo' ":(exclude)$plans" 2>&1 \
+        cd "$top" && git archive --format=tar --output="$dest.tar" HEAD -- . ':(exclude).codeo' ":(exclude,literal)$plans" 2>&1 \
             && tar -x -f "$dest.tar" -C "$dest" 2>&1
     ) || {
         echo "codeo: cannot export $what: $(printf '%s\n' "$export_err" | head -n 1 | sed 's/^fatal: //')" >&2

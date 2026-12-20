@@ -2,7 +2,7 @@
 # Lists, and with --apply removes from the working tree, the archived dossiers (and the plan each names) that are no longer needed.
 #
 #   prune.sh            prints, for every archived issue past the newest prune.keep, one tab-separated line:
-#                           <N> TAB prune TAB <plan path, or ->
+#                           <N> TAB prune TAB <plan paths separated by spaces, or ->
 #                           <N> TAB keep  TAB <reason>
 #                       reasons: `no scan row (run /codeo:triage)`,
 #                                `undecided triage item (run /codeo:triage)`,
@@ -22,8 +22,10 @@
 # record on origin/codeo/intake (as cleanup.sh reads it: /codeo:cleanup finds issues by listing done/<N>, so a pruned issue could
 # never be proven again), and no tracked markdown page outside the plans directory, .codeo/ and tests/fixtures/ naming its
 # done/<N>/ directory or its plan.
-# An issue's plan is the first <plansDir>/….md path in done/<N>/plan.md's `## Outcome` that exists on origin/<baseBranch>, else
-# `-`: a plan is never guessed from a file name, so the plans directory is untouched when the Outcome names none.
+# An issue's plans are every <plansDir>/….md path in done/<N>/plan.md's `## Outcome` that exists on origin/<baseBranch> (`-` when
+# none): a plan is never guessed from a file name, so the plans directory is untouched when the Outcome names none. A plan that
+# a dossier outside this run's prune set (kept, held back or newest) also names stays; the dossier is still pruned. A plan two
+# pruned dossiers name is listed on both lines and removed once.
 #
 # Config keys read: baseBranch, plansDir, prune.keep (see lib/env.sh).
 set -euo pipefail
@@ -49,12 +51,14 @@ keep=$(bash "$CODEO_PLUGIN_ROOT/scripts/config.sh" get '.prune.keep // 25') || d
 keep=$((10#$keep))
 
 if ((apply)); then
-    [[ $(git rev-parse --abbrev-ref HEAD) != "$base" ]] || die "on $base; switch to a chore branch first"
+    branch=$(git symbolic-ref -q --short HEAD) || die "detached HEAD; switch to a chore branch first"
+    [[ $branch != "$base" ]] || die "on $base; switch to a chore branch first"
 fi
 
 git fetch -q --prune origin || die "fetch failed; nothing listed"
 # The removal records are read from refs/remotes/origin/*, which only a clone that fetches every branch keeps whole.
-git config --get-all remote.origin.fetch | grep -Eqx '\+?refs/heads/\*:refs/remotes/origin/\*' ||
+refspecs=$(git config --get-all remote.origin.fetch) || true
+grep -Eqx '\+?refs/heads/\*:refs/remotes/origin/\*' <<<"$refspecs" ||
     die "origin's fetch refspec does not cover every branch; nothing listed"
 base_sha=$(git rev-parse "origin/$base") || die "no origin/$base"
 
@@ -81,7 +85,7 @@ ordered=$(
 # The done/<N> directories and the file names of plans that tracked pages name, one per line (a page outside the plans
 # directory, .codeo/ and fixtures). A plan is matched on its file name, so `plans/x.md` and a bare `x.md` count as links; the
 # name must not continue a longer one (`y-x.md`), which is what the leading boundary character is for.
-page_specs=('*.md' ":!$plans" ":!$state_rel" ':!tests/fixtures')
+page_specs=('*.md' ":(exclude,literal)$plans" ":!$state_rel" ':!tests/fixtures')
 name_chars='A-Za-z0-9._-'
 # git_grep <args>…: the matches; no match is empty, any other failure ends the run (a swallowed error would read as "no links").
 git_grep() {
@@ -92,67 +96,115 @@ git_grep() {
 raw_links=$(git_grep -ohE -e 'done/[0-9]+' -e "(^|[^$name_chars])[$name_chars]+\.md" "$base_sha" -- "${page_specs[@]}") || exit 1
 links=$(printf '%s\n' "$raw_links" | sed "s/^[^$name_chars]//" | LC_ALL=C sort -u)
 
-# The plan path for issue $1 on origin/<base>, or `-`.
-plan_of() {
+# The plan paths for issue $1 on origin/<base>, one per line without duplicates; nothing when its Outcome names none that exists.
+plans_of() {
     local n=$1 p
+    declare -A seen=()
     while IFS= read -r p; do
-        [[ -n $p ]] || continue
-        if git cat-file -e "$base_sha:$p" 2>/dev/null; then echo "$p"; return; fi
+        [[ -n $p && -z ${seen[$p]:-} ]] || continue
+        seen[$p]=1
+        if git cat-file -e "$base_sha:$p" 2>/dev/null; then echo "$p"; fi
     done < <(git show "$base_sha:$state_rel/done/$n/plan.md" 2>/dev/null |
         awk '/^## /{ inout = ($0 ~ /^## Outcome[ \t]*$/); next } inout' |
         grep -oE "$plans/[A-Za-z0-9._-]+\\.md" || true)
-    echo -
 }
 
-# Sets `page` to the first page naming `done/<N>` or the plan's file name, or to nothing.
+# linked_from <N> <plan path>…: sets `page` to the first page naming `done/<N>` or the file name of any plan, or to nothing.
 linked_from() {
-    local n=$1 plan=$2 name='' out
+    local n=$1 p name hit=0 out
+    shift
     page=
-    [[ $plan == - ]] || name=${plan##*/}
-    grep -qxF "done/$n" <<<"$links" || { [[ -n $name ]] && grep -qxF "$name" <<<"$links"; } || return 0
     local pats=(-e "done/$n([^0-9]|\$)")
-    if [[ -n $name ]]; then pats+=(-e "(^|[^$name_chars])$(printf '%s' "$name" | sed 's/[.]/[.]/g')"); fi
+    grep -qxF "done/$n" <<<"$links" && hit=1
+    for p in "$@"; do
+        name=${p##*/}
+        grep -qxF "$name" <<<"$links" && hit=1
+        pats+=(-e "(^|[^$name_chars])$(printf '%s' "$name" | sed 's/[.]/[.]/g')")
+    done
+    ((hit)) || return 0
     out=$(git_grep -lE "${pats[@]}" "$base_sha" -- "${page_specs[@]}") || exit 1
     page=$(printf '%s\n' "$out" | sed -n '1s/^[^:]*://p')
     page=${page:-?}
 }
 
-kept=0 pruned=0 held=0 listing=
-prune_dirs=() prune_files=() prune_nums=()
+# Pass 1 decides each issue, newest first: a keep line is final; a candidate's plans wait for the shared-plan check in pass 2.
+kept=0 pruned=0 held=0
+order=()
+declare -A line=() cand_plans=() is_cand=()
 while IFS= read -r n; do
     [[ -n $n ]] || continue
     if ((kept < keep)); then
         kept=$((kept + 1))
         continue
     fi
+    order+=("$n")
     if ! grep -qxF "$n" <<<"$scanned"; then
-        listing+=$(printf '%s\tkeep\tno scan row (run /codeo:triage)' "$n")$'\n'
+        line[$n]=$(printf '%s\tkeep\tno scan row (run /codeo:triage)' "$n")
         held=$((held + 1))
         continue
     fi
     if grep -qxF "$n" <<<"$undecided"; then
-        listing+=$(printf '%s\tkeep\tundecided triage item (run /codeo:triage)' "$n")$'\n'
+        line[$n]=$(printf '%s\tkeep\tundecided triage item (run /codeo:triage)' "$n")
         held=$((held + 1))
         continue
     fi
     if ! grep -qxF "$n" <<<"$recorded"; then
-        listing+=$(printf '%s\tkeep\tno removal record (run /codeo:cleanup, or cleanup.sh record %s then intake.sh commit cleanup)' "$n" "$n")$'\n'
+        line[$n]=$(printf '%s\tkeep\tno removal record (run /codeo:cleanup, or cleanup.sh record %s then intake.sh commit cleanup)' "$n" "$n")
         held=$((held + 1))
         continue
     fi
-    plan=$(plan_of "$n")
-    linked_from "$n" "$plan"
+    mapfile -t plan_list < <(plans_of "$n")
+    linked_from "$n" ${plan_list[@]+"${plan_list[@]}"}
     if [[ -n $page ]]; then
-        listing+=$(printf '%s\tkeep\tlinked from %s' "$n" "$page")$'\n'
+        line[$n]=$(printf '%s\tkeep\tlinked from %s' "$n" "$page")
         held=$((held + 1))
         continue
     fi
-    listing+=$(printf '%s\tprune\t%s' "$n" "$plan")$'\n'
+    is_cand[$n]=1
+    cand_plans[$n]=${plan_list[*]-}
     pruned=$((pruned + 1))
+done <<<"$ordered"
+
+# Pass 2: a plan any dossier outside the prune set also names stays, though the dossier that shares it is still pruned.
+declare -A plan_stays=() plan_checked=()
+for n in ${order[@]+"${order[@]}"}; do
+    [[ -n ${is_cand[$n]:-} ]] || continue
+    for p in ${cand_plans[$n]}; do
+        [[ -z ${plan_checked[$p]:-} ]] || continue
+        plan_checked[$p]=1
+        users=$(git_grep -lF -e "$p" "$base_sha" -- "$state_rel/done") || exit 1
+        while IFS= read -r u; do
+            [[ -n $u ]] || continue
+            m=${u#*:"$state_rel"/done/}
+            m=${m%%/*}
+            [[ -n ${is_cand[$m]:-} ]] || plan_stays[$p]=1
+        done <<<"$users"
+    done
+done
+
+listing= prune_dirs=() prune_files=() prune_nums=()
+declare -A file_queued=()
+for n in ${order[@]+"${order[@]}"}; do
+    [[ -n $n ]] || continue
+    if [[ -z ${is_cand[$n]:-} ]]; then
+        listing+=${line[$n]}$'\n'
+        continue
+    fi
+    removing=()
+    for p in ${cand_plans[$n]}; do
+        [[ -z ${plan_stays[$p]:-} ]] || continue
+        removing+=("$p")
+        if [[ -z ${file_queued[$p]:-} ]]; then
+            file_queued[$p]=1
+            prune_files+=("$p")
+        fi
+    done
+    col=-
+    ((${#removing[@]})) && col=${removing[*]}
+    listing+=$(printf '%s\tprune\t%s' "$n" "$col")$'\n'
     prune_nums+=("$n")
     prune_dirs+=("$state_rel/done/$n")
-    if [[ $plan != - ]]; then prune_files+=("$plan"); fi
-done <<<"$ordered"
+done
 if ((!apply)); then printf '%s' "$listing"; fi
 echo "prune: $kept newest kept, $pruned to prune, $held held back" >&2
 
@@ -163,6 +215,7 @@ echo "prune: $kept newest kept, $pruned to prune, $held held back" >&2
 paths=("${prune_dirs[@]}" ${prune_files[@]+"${prune_files[@]}"})
 for p in "${paths[@]}"; do
     [[ -n $(git ls-files -- "$p") ]] || die "$p is not tracked here; nothing removed"
+    [[ -z $(git status --porcelain --untracked-files=no -- "$p") ]] || die "$p has local changes; nothing removed"
 done
 git rm -q -r -- "${paths[@]}"
 for n in "${prune_nums[@]}"; do printf 'removed #%s\n' "$n"; done
