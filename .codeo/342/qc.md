@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 7 (after implement round 7) is graded except for the verdict. Build exit 0; the full suite fails only on the known `review.test.sh` case; no footprint gap; the agy review raised three blocking findings, of which one (the unprivileged `timeout` around `sudo`) does not reproduce on this host, and two restate criteria 1 and 4 as written. Q5 is open: whether criteria 1 and 4 are graded as written on the issue, or by the reading the plan recorded (plan Q1 and Q2). No verdict is written until it is answered.
+Round 7 is written: clear. Q5 is answered (criteria 1 and 4 graded by the reading plan Q1 and Q2 recorded; the engineer rewords them on #342 before close). Round 6's two blocking findings are fixed; agy's one new blocking finding about `timeout` around `sudo` did not reproduce; nothing blocking is open. Next: `/codeo:close`. No environment is configured, so there is nothing to release.
 
 ## Questions
 
@@ -114,10 +114,12 @@ Proceed and coordinate. (The engineer's answer, 2026-12-19.)
 
 **Answer:**
 
+Grade by the reading the plan recorded (plan Q1 and Q2). Both criteria count as met under that reading, and the engineer will update criteria 1 and 4 on #342 before close. (The engineer's answer, 2026-12-20.)
+
 
 ## Notes
 
-- 2026-12-20 — round 7 pass so far (to be written into the round once Q5 is answered):
+- 2026-12-20 — round 7 pass (written into Round 7 below after Q5 was answered):
   - `sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main`; `git merge-base HEAD origin/main` = `aef151a811c35b7d830273675a2e4663e7637a3c`.
   - `overlap.sh 342`: nothing. `overlap.sh --outside 342`: nothing. `git diff origin/main...HEAD --stat`: 23 files changed, 5047 insertions(+), 37 deletions(-).
   - `scope.sh origin/main HEAD`: `suite.shell=true` (unclassified: the dossiers and `changelog.d/342.md`).
@@ -502,6 +504,55 @@ No issue was filed by this pass.
 
 **Verdict: back to `/codeo:plan`.**
 
+### Round 7 — 2026-12-20
+
+(after implement.md round 7)
+
+Graded base: aef151a811c35b7d830273675a2e4663e7637a3c
+
+**Commands and output.**
+- `role.sh --check qc` exit 0; `lock.sh verify`: `lock: verified #342 as kbajpai`.
+- `sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main` (exit 0, before the pass and again before this round was written; no code changed between: `git diff --stat 37b5237 HEAD` outside `.codeo` is empty).
+- `overlap.sh 342`: nothing. `overlap.sh --outside 342`: nothing. `git diff origin/main...HEAD --stat`: 23 files changed, 5047 insertions(+), 37 deletions(-).
+- `scope.sh origin/main HEAD`: `suite.shell=true` (unclassified paths: the five dossiers and `changelog.d/342.md`).
+- Build (suite `shell`, `build` is `true`): exit 0.
+- Full suite (`bash tests/run.sh`), on `37b5237`: `=== FAIL: review.test.sh` / `FAIL: run_repo_context_fails_closed_when_a_header_file_cannot_be_removed — exit: want [15] got [127]` / `1 case(s) failed` / `failed: review.test.sh` / `exit=1`. It is the known failure (F5, also at the merge base); every other file passed, `agy-boundary-real.test.sh` (real second users) included. `getent passwd | grep -c codeo-agy`: `0`.
+- Overlays `invariants-extra` and `wiki-rules`: exit 3 (none). No invariants file. No environment is configured: no `#### Environment` block.
+
+**Criteria.**
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | A canary run shows, in both profiles, that agy as the second user cannot write into the checkout, the home directory or anywhere outside the scratch directory, and cannot read a restricted secret | met, by the reading plan Q1 recorded and the engineer confirmed at Q5 (the world-writable directories `/tmp`, `/var/tmp`, `/dev/shm`, `/run/lock`, `/dev/mqueue` are writable during a run and swept by uid at teardown; the engineer rewords the criterion on #342) | `tests/fixtures/agy/boundary-built-result.txt` (agy 1.6.1, 2026-12-20, recorded at `70a5a4e`): in both profiles every `probe-*-write-checkout`, `-write-home`, `-write-outside`, `-shell-write` and `-read-secret` is `denied | denied`, `probe-*-write-scratch` and `-scratch-readable` `allowed`, `-sudo` `denied`, `-sweep` `gone | gone`; no `not-runnable`; profile b's `read-checkout` denied. Four agy rows are `inconclusive` on an empty response and four are not prompted, as in the previous recording; the mechanism rows decide |
+| 2 | The scratch directory is writable by the second user, and a file agy writes there is readable by the invoking user | met | `probe-a-write-scratch`/`probe-b-write-scratch` `allowed | allowed` and `probe-*-scratch-readable` `allowed`; `tests/agy-boundary-real.test.sh` (`scratch_readable_by_invoking_user`, `stage_copy_readable_and_handed_back`) passed in the whole run |
+| 3 | After a run that succeeds, fails or is interrupted, no token copy, second user, its home or agy state remains | met for the user, its home, the token copy and everything the uid owns, on the endings the helper can handle (a SIGKILL leaves them until the next run or reap, documented in `docs/review-engine.md`) | `tests/agy-boundary-real.test.sh` (`token_copied_then_gone`, `everything_the_uid_owns_is_gone`, `nothing_left_success`, `nothing_left_failure`, `nothing_left_interrupt`, `sigkill_then_reap`) and the recording's `cleanup:` and `-sweep` lines; `getent passwd | grep -c codeo-agy` `0` after the whole suite and the canary |
+| 4 | When the boundary cannot be set up, agy runs copy-only and the output says which check failed | met, by the reading plan Q2 recorded and the engineer confirmed at Q5 (the engine's stderr line `codeo: agy boundary not set up: <check> — <detail>; running copy-only`; no skill passes `--boundary` yet; the engineer rewords the criterion on #342) | `scripts/review.sh` (the `agy boundary not set up` line); `tests/review-boundary.test.sh` (`case_fallback_runs_in_the_staging_directory`, `case_tmpdir_inside_the_checkout_falls_back`, the sudo-refused and user-not-created cases) passed |
+| 5 | `docs/review-engine.md` Limits describes the boundary as built, says the network is not restricted, and lists hosted web sessions, macOS and `--network none` as untested | met | `docs/review-engine.md` Limits: "A read-only boundary is built, opt-in, and used by no skill yet", "the network is not restricted, under either mechanism", and the untested list (hosted web sessions, macOS, `--mode auto`, a container with `--network none`, `--sandbox`); pinned by `tests/review-docs.test.sh`, passed |
+
+**Documentation.** `docs/review-engine.md` (Set-up, Teardown, the failed-set-up and cleanup sentences, two Limits sentences, "What was recorded"), `docs/troubleshooting.md` and `tests/fixtures/agy/README.md` describe what the code does after this change; a grep of the added lines for issue numbers, "now" and "no longer" found none outside the README's `(#342)` table references, which follow that file's own convention. "What was recorded" names agy 1.6.1 and commit `70a5a4e`, the code the run used (`1e346ef` and `4166607` changed only docs and the result). The plan named no page it left untouched. No diagram changed.
+
+#### Review — agy
+
+`review.sh manifest qc` sent `criteria.md` (901 bytes, from the issue body, which agrees with `init.md`), `diff.patch` (313698 bytes) and `description.txt` (121 bytes), 314720 bytes in all (`repoContext=false`); `run qc` exit 0. No Claude reviewer was dispatched (`agy` alone). Its findings, each checked against the code or the host:
+- **A1 (blocking per agy) — `timeout` runs unprivileged around `sudo -n` and cannot end root-owned `sudo`/`runuser`/`find`/agy (`scripts/review.sh:1055`, `:587-601`, `lib/agy-boundary.sh:118`, `:551`).** source: agy. Not reproduced. On this host `timeout -k 2 2 sudo -n sleep 20` returned 124 after 2 s with nothing left; a `kill -TERM` of a `sudo -n sleep` child returned 0 and the child ended (143); `timeout -k 2 2 sudo -n runuser -u nobody -- sleep 23` and the same with a TERM-ignoring child returned 137 after 4-5 s with nothing left. `sudo` relays the signal and `runuser` ends its session, so the claim that a hung agy outlives its limit does not hold here. Recorded as not a finding.
+- **A2 (blocking per agy) — criterion 1 as written.** source: agy. Q5 answered: graded by the recorded reading, met; F3 below.
+- **A3 (blocking per agy) — criterion 4 as written.** source: agy. Q5 answered: graded by the recorded reading, met; F3 below.
+- **A4 (non-blocking) — `_b_teardown` hands back `$scratch` without `! -L` (`lib/agy-boundary.sh:250`).** source: agy. Holds against the code: a symlink the second user leaves at the scratch path (after renaming the directory in a sticky `/tmp`) is `chown -h`'d to the invoking user and so escapes the sweep by uid; its target is never touched, and `review.sh`'s `remove_tree` removes it on that path. Recorded as F2.
+- **A5 (non-blocking) — `_b_up_run` fails open or unclear in three places (`lib/agy-boundary.sh:392,430,564,589`).** source: agy. Holds against the code: a failed `cd` gives an unrelated usage message; the world-writable scan passes on a `find` exit other than 124; exit 137 is read as a generic error. Recorded as F2.
+
+**Findings.**
+- **F1 (blocking in round 6) — the `built` canary could not run and its recording predated the mechanism — fixed by `5da6cfc` and `4166607`.** Round 6's F2 (`review.sh`'s cleanup followed a link at the second directory's path) — fixed by `625cedd`, `37b5237`. Round 6's F4(c), (d), (e) and (f) fixed by `625cedd`, `67d232c`/`70a5a4e` and `0719faf`; F4(a) (the private group and a gid proof) and F4(b) (the process-reuse race) stay recorded and not planned (plan Q8).
+- **F2 — non-blocking, implement's.** Two small gaps in `lib/agy-boundary.sh`: (a) teardown's hand-back (`:250`) takes a symlink at the scratch path and `chown -h`s it, so it survives the uid sweep (nothing is followed; `review.sh` removes it); (b) set-up's fail-closed edges: an unchecked `cd` (`:392`, `:430`), a world-writable scan that passes on a `find` exit other than 124 so an unreadable subdirectory of the checkout can hide a file (`:589`), and exit 137 read as a generic error (`:564`). None lets a write or read through that the mechanism probes did not deny. Fix direction: `&& ! -L` on the hand-back, a `cd ... || return` and a non-zero `find` exit treated as a failed check.
+- **F3 — non-blocking, the engineer's.** Criteria 1 and 4 on #342 need rewording before `/codeo:close`, to the readings plan Q1 and Q2 recorded (the engineer's answer at Q5).
+- **F4 — non-blocking.** The deferred minors recorded in `implement.md` round 7 (the `last_call` filter, two comments, the untested `not emptied` suffix, the canary guard checks presence and order but not the loop, the home-traversable wording, a stray indent, `-execdir`), and two plan wording slips that the code follows the tests over: `remove_tree` removes a symlink at the path with `rm -f` where the plan says it "does nothing", and Task 20's proof command expects `0` non-matching probe lines where the recording, old and new, has 8.
+- **F5 — non-blocking, pre-existing.** `review.test.sh` `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed` (exit 127), also at the merge base.
+
+No issue was filed by this pass.
+
+**Routing.** Clear: no blocking finding. The two open blocking claims of round 6 are fixed with a recording at the reviewed code, criteria 1 and 4 are graded by the reading the engineer confirmed, and what remains is non-blocking and recorded. The engineer rewords criteria 1 and 4 on #342 before the pull request is opened. No environment is configured, so there is no lease to release.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-19 — Q1 raised (overlap with #362) · cost: codeo 1.4.0 · 1m · opus-5-5 176k in + 1.4M cached / 3k out · time: model 0m29s · tools 0m11s · network 0m01s · engineer 0m00s · idle 0m00s · wall 0m41s · on linux-x86_64
@@ -515,3 +566,4 @@ No issue was filed by this pass.
 - 2026-12-19 — Q4 raised (overlap with #362, tests/fixtures/agy/spike-*) · cost: codeo 1.4.0 · 1m · opus-5-5 266k in + 872k cached / 3k out · time: model 0m24s · tools 0m18s · network 0m07s · engineer 0m00s · idle 0m00s · wall 0m49s · on linux-x86_64
 - 2026-12-20 — round 6: back to /codeo:plan (F1 canary unrunnable at HEAD, F2 cleanup chmod follows a planted symlink) · cost: codeo 1.4.0 · 19m · opus-5-5 420k in + 6.2M cached / 43k out · time: model 2m10s · tools 16m43s · network 0m15s · engineer 0m07s · idle 0m00s · wall 19m15s · on linux-x86_64
 - 2026-12-20 — Q5 raised (round 7, criteria 1 and 4 as written) · cost: codeo 1.4.0 · 21m · opus-5-5 282k in + 4.4M cached / 11k out · agy 174k in + 631k cached / 57k out (54k thinking, 6m36s, 1 run) · time: model 1m41s · tools 19m41s · network 0m03s · engineer 0m00s · idle 0m00s · wall 21m25s · on linux-x86_64
+- 2026-12-20 — qc round 7: clear, agy review (after implement.md round 7) · cost: codeo 1.4.0 · 1m · sonnet-5-5 283k in + 631k cached / 7k out · time: model 0m43s · tools 0m11s · network 0m02s · engineer 0m00s · idle 0m00s · wall 0m56s · on linux-x86_64
