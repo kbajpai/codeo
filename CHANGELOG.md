@@ -1,5 +1,27 @@
 # Changelog
 
+## v1.5.1 — 2026-12-21
+
+Config schema: 1 (unchanged)
+Shared state: none
+Safe to bump mid-workflow: yes
+
+- **Hardened private-repository token handling, standalone `codeo-init.sh` auth, and help/doc gaps (`#475`):**
+  - `codeo rm` (`proof_fetch`) and `codeo-container.sh` (`ensure_clone`) now try the container's own git credentials first and only fall back to the host token on failure, isolating system and global git config (`GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`, and safe `-c` overrides); `proof_fetch` also inspects the repository's local git config and refuses to forward `GH_TOKEN` if any key could redirect or capture it (`http.*`, `url.*`, `credential.*`, `include.*`, `includeIf.*`, `remote.*.proxy`, or core hooks/proxy/ssh/askpass). A host token without access no longer causes `codeo rm` to refuse when the container's own credentials work.
+  - `install.sh` no longer places `GH_TOKEN` or `GITHUB_TOKEN` in `claude`'s process environment; instead it passes a short-lived mode-`0700` git credential helper directory that is removed when each `claude` call ends.
+  - Standalone `scripts/codeo-init.sh` (when piped via `gh api … | bash`) now resolves and clones its release under the same scoped `GIT_CONFIG_*` credential helper (`GH_TOKEN`, `GITHUB_TOKEN`, or `gh auth token --hostname github.com`, respecting `CODEO_NO_GH_AUTH`).
+  - `codeo update --version` now loads the token before redirecting stderr so invalid-token notes are not lost; `codeo serve`, `codeo open`, and `codeo done` help pages document `GH_TOKEN`, `GITHUB_TOKEN`, and `CODEO_NO_GH_AUTH`; docs record the git 2.31+ floor for `GIT_CONFIG_COUNT` and the private-repository `plugin-pin` remedy in `docs/skills.md`.
+- **`codeo gate` reliability, signal handling, and doctor fixes (`#476`):**
+  - Treat a failed collaborator-permission read in `scripts/gate.sh` as infrastructure (exit `4`) so `codeo gate next` stops rather than skipping the oldest queued PR; deduplicate consecutive re-validation comments when a PR keeps moving across `watch` cycles.
+  - Distinguish the gatekeeper's `timeout -k` `SIGKILL` (`137`, infrastructure) from a PR's `tests/mac-check.sh` exiting `137` (mapped to `1` by `scripts/gate-mac.sh`); add `SIGKILL` escalation after grace when `mac-check.sh` ignores `SIGTERM`, early trap handling during remote git setup, and `3<&-` so fd 3 does not leak into the Mac worker.
+  - Exit `4` (instead of `1`) from host `codeo gate` when the codeo plugin is not found so unattended timers can distinguish setup/infrastructure failures from gate failures.
+  - Report an explicit empty `gate.mode` (`""`) as a failing `gate` row in `/codeo:doctor`, align `gate.sh --help`, `codeo gate --help`, `codeo.1`, and docs with the queue and `XDG_CONFIG_HOME` rules, and fix BSD `sed` portability and `watch` setting-adoption coverage in `tests/gate.test.sh`.
+- **Container-safe `rm` lookup in `tests/review.test.sh` (`#519`):** `run_repo_context_fails_closed_when_a_header_file_cannot_be_removed` now resolves the real `rm` via `command -p -v rm` instead of `command -v rm`, so it no longer loops against a Claude Code container shell's `rm`-guard wrapper on `PATH`.
+- **Mac checks required in this repository's gate, a REST fallback for the queue label, and First run status (`#529`):**
+  - `.codeo/config.json` sets `gate.macMode` to `required` (it was `advisory`), so in this repository a failing Mac check blocks the merge and a Mac that gives no verdict stops `codeo gate` with exit `4` and keeps the label; no default changes.
+  - When `gh pr edit --remove-label` fails with GitHub's Projects (classic) deprecation error (`projectCards`), `codeo gate` removes the queue label through the REST API (`DELETE repos/<repo>/issues/<PR>/labels/<label>`); any other failure, or a failed REST call, still prints `could not remove the label`, and `next` (and `watch --once`) then exits `4` instead of `1`.
+  - The First run section of `docs/gate.md` records that dry-runs, `--no-merge`, merging `codeo gate run`, `watch --once` and `next` under a `systemd` user timer have run on a Linux gatekeeper and a real Mac; `tests/meta.test.sh` clears `SSH_AUTH_SOCK` and `tests/gate.test.sh` covers the fallback.
+
 ## v1.5.0 — 2026-12-20
 
 Config schema: 1 (unchanged)
