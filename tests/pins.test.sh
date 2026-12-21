@@ -154,10 +154,15 @@ assert_eq "status" 1 "$status"
 for f in "${dockerfiles[@]}"; do assert_line "$f" "$f" "npx runs playwright with no pinned version" "$out"; done
 root=$(scratch_root)
 # shellcheck disable=SC2016 # literal ${NAME} text
-for f in "${dockerfiles[@]}"; do add_line "$root/$f" 'RUN npx -y playwright@1.2.3 install && /usr/bin/npx --yes tsc@${TSC_VERSION} -v' inside; done
+for f in "${dockerfiles[@]}"; do add_line "$root/$f" 'RUN npx -y playwright@1.2.3 install && /usr/bin/npx --yes tsc@${TSC_VERSION} -v && (npx --yes pkg@1.2.3) && v=$(npx --yes pkg@1.2.3)' inside; done
 run_check "$root" check
 assert_eq "pinned status" 0 "$status"
 assert_eq "pinned output" "" "$out"
+root=$(scratch_root)
+add_line "$root/$template" 'RUN (npx --yes pkg)' inside
+run_check "$root" check
+assert_eq "unpinned paren npx status" 1 "$status"
+assert_line "unpinned paren npx" "$template" "npx runs pkg with no pinned version" "$out"
 
 case_desc=check_requires_the_playwright_run_to_use_the_pin
 root=$(scratch_root)
@@ -442,8 +447,8 @@ for run in 'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c
 done
 
 case_desc=check_refuses_a_check_in_a_condition_and_words_that_look_like_openers
-# Known remaining gaps, not fixtures: echo '$(' ; sh /a, and an opener after a quoted | or && (echo "x | if y"); do not widen them.
-# A check in an if, while or until condition only skips the branch; plain words after a check (echo if, echo "(") open no group.
+# A check in an if, while or until condition only skips the branch; plain words or quoted tokens after a check open no group.
+# shellcheck disable=SC2016 # literal $( is fixture text, not to expand
 for run in 'RUN if curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && chmod +x /a; then /a; fi' \
     'RUN while curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && chmod +x /a; do ( break ) done' \
     'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && echo "waiting for it" || true' \
@@ -452,13 +457,41 @@ for run in 'RUN if curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && c
     'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && echo while & sh /a' \
     'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && printf "(%s" x || true' \
     'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && echo "(" ; sh /a' \
-    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && echo { ; sh /a'; do
+    'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c - && echo { ; sh /a' \
+    'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && echo '\''$('\'' || true' \
+    'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && echo $'\''$('\'' || true' \
+    'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && echo "a | if b" || true' \
+    'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && echo "a && if b" || true' \
+    'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && echo "a || if b" || true' \
+    'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && echo '\''a; else b'\'' || true'; do
     root=$(scratch_root)
     add_line "$root/$template" "$run"
     run_check "$root" check
     assert_eq "$run: status" 1 "$status"
     assert_line "$run: message" "$template" "cannot fail the build" "$out"
 done
+# Backslash-escaped \$( and "\$(" must not open a phantom group either (use add_raw so backslashes survive literally).
+# shellcheck disable=SC2016 # literal \$( is fixture text
+for run in 'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && echo \$( || true' \
+    'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && echo "\$(" || true'; do
+    root=$(scratch_root)
+    add_raw "$root/$template" "$run"
+    run_check "$root" check
+    assert_eq "$run: status" 1 "$status"
+    assert_line "$run: message" "$template" "cannot fail the build" "$out"
+done
+
+case_desc=check_does_not_glob_stage_words_in_group_depth
+glob_dir="$scratch_base/globdir"
+mkdir -p "$glob_dir"
+: > "$glob_dir/if"
+: > "$glob_dir/for"
+root=$(scratch_root)
+add_line "$root/$template" 'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && echo * || true'
+status=0
+out=$(cd "$glob_dir" && PINS_ROOT="$root" bash "$pins" check 2>"$scratch_base/err") || status=$?
+assert_eq "globbed echo *: status" 1 "$status"
+assert_line "globbed echo *: message" "$template" "cannot fail the build" "$out"
 
 case_desc=check_accepts_real_groups_after_a_check_and_a_closer_glued_to_fi
 # shellcheck disable=SC2016 # the "$u" is fixture text, not to expand
@@ -476,18 +509,56 @@ for run in 'RUN curl -fsSL https://e.test/x -o /a && echo "s  /a" | sha256sum -c
 done
 
 case_desc=check_refuses_a_quoted_else_or_elif_outside_any_if
-# A quoted "; else" or "; elif" is cut at its ; like a real one, but with no if open it ends no then-branch: it must not switch
-# off the later || & and ; checks.
+# A quoted "; else" or "; elif" is literal text (never ends a then-branch, whether inside or outside an open group),
+# and an unquoted else/elif inside a non-if group ({, (, for) does not end an if branch either.
 for run in 'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && echo "ok; else fail" || true' \
     'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && echo "ok; elif fail" && x || true && y' \
     'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && echo "ok; else fail"; sh /a' \
-    'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && echo "x;  else y" || true'; do
+    'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && echo "x;  else y" || true' \
+    'RUN { curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && echo "a; else b" || true; } && sh /a' \
+    'RUN ( curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && echo "ok; else fail" || true )' \
+    'RUN for u in a b; do curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && echo "ok; else fail"; done' \
+    'RUN if [ -f /k ]; then curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && echo "x; else y" || true; fi' \
+    'RUN { curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && true; else echo x || true; } && sh /a'; do
     root=$(scratch_root)
     add_line "$root/$template" "$run"
     run_check "$root" check
     assert_eq "$run: status" 1 "$status"
     assert_line "$run: message" "$template" "cannot fail the build" "$out"
 done
+
+case_desc=check_accepts_quoted_semicolons_and_query_urls
+for run in 'RUN curl -fsSL https://e.test/x -o /a && sha256sum -c /a.sha && echo "done; ok"' \
+    'RUN curl -fsSL "https://e.test/x?a=1&b=2" -o /a && sha256sum -c /a.sha && sh /a'; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$run"
+    run_check "$root" check
+    assert_eq "$run: status" 0 "$status"
+    assert_eq "$run: output" "" "$out"
+done
+
+case_desc=check_refuses_gpg_show_keys_without_a_failing_fingerprint_compare
+# Replacing any apt key's fingerprint comparison with an echo of the pin variable, or with || true, must fail check.
+root=$(scratch_root)
+sed -i 's#\[ "\$fp" = "\${GH_APT_FINGERPRINTS}" \] || { echo .* exit 1; };#echo "${GH_APT_FINGERPRINTS}";#' "$root/$template"
+run_check "$root" check
+assert_eq "gh echo status" 1 "$status"
+assert_line "gh echo message" "$template" "fingerprint comparison" "$out"
+root=$(scratch_root)
+sed -i 's#\[ "\$fp" = "\${DOCKER_APT_FINGERPRINTS}" \] || { echo .* exit 1; };#echo "${DOCKER_APT_FINGERPRINTS}";#' "$root/$example"
+run_check "$root" check
+assert_eq "docker echo status" 1 "$status"
+assert_line "docker echo message" "$example" "fingerprint comparison" "$out"
+root=$(scratch_root)
+sed -i 's#\[ "\$fp" = "\${NODESOURCE_APT_FINGERPRINTS}" \] || { echo .* exit 1; };#echo "${NODESOURCE_APT_FINGERPRINTS}";#' "$root/$example"
+run_check "$root" check
+assert_eq "nodesource echo status" 1 "$status"
+assert_line "nodesource echo message" "$example" "fingerprint comparison" "$out"
+root=$(scratch_root)
+sed -i 's#{ echo "gh keyring:.*exit 1; }#true#' "$root/$template"
+run_check "$root" check
+assert_eq "gh or-true status" 1 "$status"
+assert_line "gh or-true message" "$template" "fingerprint comparison" "$out"
 
 case_desc=check_accepts_a_redirection_glued_after_the_fi_that_ends_a_check
 # fi>/dev/null after a then-branch's check hands over like } and ) followed by a redirection.
@@ -682,10 +753,18 @@ for add in 'ADD "https://e.test/x" /tmp/x' "ADD 'https://e.test/x' /tmp/x"; do
     assert_contains "$add: message" "https://e.test/x" "$out"
 done
 root=$(scratch_root)
-add_line "$root/$template" "ADD --checksum=sha256:$(printf 'a%.0s' {1..64}) \"https://e.test/x\" /tmp/x"
+sum64=$(printf 'a%.0s' {1..64})
+add_line "$root/$template" "ADD --checksum=sha256:$sum64 \"https://e.test/x\" /tmp/x"
+add_line "$root/$template" "ADD --checksum=\"sha256:$sum64\" https://e.test/y /tmp/y"
+add_line "$root/$template" "ADD --checksum='sha256:$sum64' https://e.test/z /tmp/z"
 run_check "$root" check
 assert_eq "quoted with a checksum: status" 0 "$status"
 assert_eq "quoted with a checksum: output" "" "$out"
+root=$(scratch_root)
+add_line "$root/$template" 'ADD --checksum="sha256:abc" https://e.test/y /tmp/y'
+run_check "$root" check
+assert_eq "quoted short checksum: status" 1 "$status"
+assert_line "quoted short checksum: message" "$template" "ADD" "$out"
 
 case_desc=check_refuses_a_download_inside_the_checks_own_stage
 root=$(scratch_root)
@@ -1052,7 +1131,7 @@ done
 
 case_desc=pins_sh_header_states_its_floor_and_its_rules
 header=$(awk '/^#/ {print; next} NR > 1 {exit}' "$pins")
-for word in 'bash 4.3' 'ADD' 'FROM' 'second download' 'heredoc' 'cannot fail' 'verifies nothing' 'COPY --from' 'loop body' 'a variable' 'quoted URL' 'condition of an if' 'End project toolchain' 'toolchain' 'group depth' 'esac' 'a quoted ;' 'ONBUILD'; do assert_contains "header" "$word" "$header"; done
+for word in 'bash 4.3' 'ADD' 'FROM' 'second download' 'heredoc' 'cannot fail' 'verifies nothing' 'COPY --from' 'loop body' 'a variable' 'if, while or until condition' 'End project toolchain' 'toolchain' 'group depth' 'esac' 'fingerprint comparison' 'ONBUILD'; do assert_contains "header" "$word" "$header"; done
 assert_contains "floor covers check" 'bash 4.3' "${header%%pins.sh check*}"
 
 # refuse_case <mutation function, called with the fixture dir> <text the output must hold>

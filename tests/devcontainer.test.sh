@@ -195,7 +195,7 @@ dockerfile_is_ubuntu_2604_with_the_tools() {
 }
 
 dockerfile_trusts_the_gh_key_only_after_comparing_fingerprints() {
-    local code awk_prog show_line install_line
+    local code awk_prog show_line cmp_line install_line
     code=$(dockerfile_code) || { fail 'Dockerfile is missing or unreadable'; return 0; }
     grep -qE '^ARG GH_APT_FINGERPRINTS=([0-9A-F]{40})(,[0-9A-F]{40})*$' <<<"$code" || fail 'no ARG GH_APT_FINGERPRINTS of comma-separated 40-hex fingerprints'
     grep -qF -- '-o /tmp/gh-keyring.gpg' <<<"$code" || fail 'the gh key is not downloaded to /tmp/gh-keyring.gpg'
@@ -205,10 +205,13 @@ dockerfile_trusts_the_gh_key_only_after_comparing_fingerprints() {
     awk_prog='awk -F: '\''$1=="pub"{n=1} $1=="fpr"&&n{print $10;n=0}'\'
     grep -qF -- "$awk_prog" <<<"$code" || fail 'the fingerprint awk program is missing'
     show_line=$(grep -nF -- 'gpg --show-keys --with-colons' <<<"$code" | head -n1 | cut -d: -f1)
+    # shellcheck disable=SC2016 # literal Dockerfile text
+    cmp_line=$(grep -nF -- '[ "$fp" = "${GH_APT_FINGERPRINTS}" ]' <<<"$code" | head -n1 | cut -d: -f1)
     install_line=$(grep -nF -- 'install -m 0644 /tmp/gh-keyring.gpg /etc/apt/keyrings/githubcli-archive-keyring.gpg' <<<"$code" | head -n1 | cut -d: -f1)
-    if [[ -z "$show_line" || -z "$install_line" ]] || (( show_line >= install_line )); then
-        fail 'gpg --show-keys does not come before the install of the gh key'
+    if [[ -z "$show_line" || -z "$cmp_line" || -z "$install_line" ]] || (( show_line >= cmp_line || cmp_line >= install_line )); then
+        fail 'gpg --show-keys and the fingerprint compare do not come before the install of the gh key'
     fi
+    grep -qF -- 'exit 1' <<<"$(sed -n "${cmp_line},${install_line}p" <<<"$code")" || fail 'no exit 1 between the gh fingerprint compare and the key install'
     grep -qF -- 'gh keyring: fingerprints are' <<<"$code" || fail 'the failure does not name both fingerprint sets'
 }
 
