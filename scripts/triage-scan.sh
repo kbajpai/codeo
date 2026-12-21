@@ -71,6 +71,8 @@ open_numbers() {
             fp = trim(f[2]); gsub(/`/, "", fp)
             if (fp !~ /^(qc|implement):[0-9]+:/) next
             # A "|" in a cell splits it; read every fragment from the Decision on conservatively.
+            # Standard 4-column rows have n >= 6 (f[4]..f[n-2] are Decision fragments); a compact
+            # 3-column row without an Item cell has n == 5, so its Decision sits at f[3] = f[n-2].
             isweak = 0
             for (i = (n > 5 ? 4 : n - 2); i <= n - 2; i++)
                 if (tolower(trim(f[i])) ~ /^(deferred|fix named)/) isweak = 1

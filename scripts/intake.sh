@@ -526,7 +526,9 @@ holder_live() {
 # Two triage runs on two machines both append to the one shared file, so a rebuild on a newer tip
 # unions the rows by fingerprint rather than letting the later push drop the earlier one's
 # decisions. A decision cell starting "deferred" or "fix named" is weak, every other is firm: a weak
-# row never replaces a firm one and a firm row always replaces a weak one, whatever the dates. Within
+# row never replaces a firm one and a firm row always replaces a weak one, whatever the dates. When
+# a "|" inside a cell splits a row into extra fragments, every fragment from the Decision column on
+# (up to the Date column) is read conservatively so any weak fragment keeps the row weak. Within
 # one tier the later Date wins; a tie keeps the local row.
 merge_ledger() {
     local parent=$1 ledger=$base/triage/ledger.md theirs merged

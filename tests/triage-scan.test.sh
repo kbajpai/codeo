@@ -257,6 +257,17 @@ out=$(cd "$REPO_WORK" && bash "$script" bogus 2>&1) || rc=$?
 assert_eq "exit" 1 "$rc"
 [[ $out == triage-scan:* ]] || { echo "FAIL: $case_desc — message: $out"; failures=$((failures + 1)); }
 
+case_desc="a compact 3-column (n == 5) ledger row is read as weak or firm"
+setup_repo intake
+set_tip '| `qc:3:N1` | deferred | 2026-01-14 |'
+assert_eq "open-n5-weak" "3" "$(run open)"
+assert_eq "settle-n5-weak" "" "$(settle 3)"
+assert_eq "settle-n5-err" "triage-scan: #3 has an undecided item; not marked scanned" "$(cat "$scratch_root/serr.txt")"
+set_tip '| `qc:3:N1` | deferred | 2026-01-14 |
+| `qc:3:N1` | file | 2026-01-15 |'
+assert_eq "open-n5-firm" "" "$(run open)"
+assert_eq "settle-n5-firm" "$(row 3)" "$(settle 3)"
+
 case_desc="an unreachable origin is exit 1 and nothing on stdout"
 git -C "$REPO_WORK" remote set-url origin "$scratch_root/does-not-exist"
 rc=0
