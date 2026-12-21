@@ -382,7 +382,7 @@ echo edited >> "$REPO_WORK/.codeo/done/4/close.md"
 run_rc --apply
 assert_eq "exit" 1 "$rc"
 assert_eq "stdout" "" "$out"
-assert_eq "stderr" "prune: .codeo/done/4 has local changes; nothing removed" "$(tail -n 1 <<<"$err")"
+assert_eq "stderr" "prune: .codeo/done/4 has local changes; nothing removed" "$err"
 for p in .codeo/done/3 .codeo/done/4 .codeo/done/6 docs/plans/2026-01-05-feature-3.md docs/plans/2026-02-10-feature-4.md; do
     [[ -e $REPO_WORK/$p ]] || { echo "FAIL: $case_desc — $p was removed"; failures=$((failures + 1)); }
 done
@@ -396,7 +396,7 @@ git -C "$REPO_WORK" add docs/plans/2026-02-10-feature-4.md
 run_rc --apply
 assert_eq "exit" 1 "$rc"
 assert_eq "stdout" "" "$out"
-assert_eq "stderr" "prune: docs/plans/2026-02-10-feature-4.md has local changes; nothing removed" "$(tail -n 1 <<<"$err")"
+assert_eq "stderr" "prune: docs/plans/2026-02-10-feature-4.md has local changes; nothing removed" "$err"
 [[ -d $REPO_WORK/.codeo/done/4 ]] || { echo "FAIL: $case_desc — done/4 removed"; failures=$((failures + 1)); }
 
 case_desc="--apply on a detached HEAD is refused and removes nothing"
@@ -463,6 +463,50 @@ run_rc --apply
 assert_eq "exit" 0 "$rc"
 assert_eq "removed" $'removed #1\nremoved #2' "$out"
 [[ ! -e $REPO_WORK/docs/plans/shared.md ]] || { echo "FAIL: $case_desc — shared plan still exists"; failures=$((failures + 1)); }
+
+case_desc="a plansDir containing a space lists and removes the right plan files"
+setup_repo 0 1:2026-03-01:n
+printf '{"schema":1,"repo":{"owner":"o","name":"n"},"baseBranch":"main","plansDir":"docs/my plans","prune":{"keep":0}}\n' > "$REPO_WORK/.codeo/config.json"
+mkdir -p "$REPO_WORK/docs/my plans"
+printf 'plan a\n' > "$REPO_WORK/docs/my plans/plan-a.md"
+printf 'plan b\n' > "$REPO_WORK/docs/my plans/plan-b.md"
+printf '# Plan\n\n## Outcome\n\nPlans: docs/my plans/plan-a.md and docs/my plans/plan-b.md\n' > "$REPO_WORK/.codeo/done/1/plan.md"
+git -C "$REPO_WORK" add -A
+git -C "$REPO_WORK" commit -q -m "spaced plansDir"
+git -C "$REPO_WORK" push -q origin main
+run_rc
+assert_eq "exit" 0 "$rc"
+assert_eq "line" "1${tab}prune${tab}docs/my plans/plan-a.md docs/my plans/plan-b.md" "$out"
+git -C "$REPO_WORK" checkout -q -b chore/prune
+run_rc --apply
+assert_eq "apply exit" 0 "$rc"
+assert_eq "removed" "removed #1" "$out"
+for p in "docs/my plans/plan-a.md" "docs/my plans/plan-b.md" ".codeo/done/1"; do
+    [[ ! -e $REPO_WORK/$p ]] || { echo "FAIL: $case_desc — $p still exists"; failures=$((failures + 1)); }
+done
+
+case_desc=".hidden/plans and my.plans are kept as written for plansDir"
+for pd in ".hidden/plans" "my.plans"; do
+    setup_repo 0 1:2026-03-01:n
+    printf '{"schema":1,"repo":{"owner":"o","name":"n"},"baseBranch":"main","plansDir":"%s","prune":{"keep":0}}\n' "$pd" > "$REPO_WORK/.codeo/config.json"
+    mkdir -p "$REPO_WORK/$pd" "$REPO_WORK/myXplans"
+    printf 'plan\n' > "$REPO_WORK/$pd/spec.md"
+    printf 'decoy\n' > "$REPO_WORK/myXplans/decoy.md"
+    printf '# Plan\n\n## Outcome\n\nPlan: %s/spec.md and myXplans/decoy.md\n' "$pd" > "$REPO_WORK/.codeo/done/1/plan.md"
+    git -C "$REPO_WORK" add -A
+    git -C "$REPO_WORK" commit -q -m "plansDir $pd"
+    git -C "$REPO_WORK" push -q origin main
+    run_rc
+    assert_eq "exit $pd" 0 "$rc"
+    assert_eq "line $pd" "1${tab}prune${tab}$pd/spec.md" "$out"
+done
+
+case_desc="a page naming only a second plan holds the dossier back"
+setup_repo 0 1:2026-03-01:m
+push_main docs/guide.md 'See 2026-03-01-feature-1-round2.md for details.'
+run_rc
+assert_eq "exit" 0 "$rc"
+assert_eq "line" "1${tab}keep${tab}linked from docs/guide.md" "$out"
 
 case_desc="no statement pipes into a quiet grep"
 assert_eq "hits" "" "$(awk -v only=hard -f "$plugin_src/tests/fixtures/pipefail-safe/hits.awk" "$script")"

@@ -9,7 +9,7 @@
 #                                `no removal record (run /codeo:cleanup, or cleanup.sh record <N> then intake.sh commit cleanup)`,
 #                                `linked from <path>`
 #                       and one stderr line: `prune: <k> newest kept, <p> to prune, <q> held back`
-#   prune.sh --apply    refuses on the base branch, then `git rm`s every `prune` line's dossier directory and plan file from
+#   prune.sh --apply    refuses on the base branch, then `git rm`s every `prune` line's dossier directory and plan files from
 #                       the working tree (every path must be tracked here, or nothing is removed), printing `removed #<N>`
 #                       per issue. It never commits, pushes or rewrites history.
 #
@@ -44,6 +44,7 @@ cd "$(git rev-parse --show-toplevel)"
 base=$(codeo_base_branch)
 plans=$(codeo_plans_dir)
 plans=${plans%/}
+plans_re=$(printf '%s' "$plans" | sed 's/[][\.*^$+?(){}|]/\\&/g')
 state_rel=${CODEO_STATE_DIR#"$CODEO_PROJECT_ROOT"/}
 
 keep=$(bash "$CODEO_PLUGIN_ROOT/scripts/config.sh" get '.prune.keep // 25') || die "could not read prune.keep"
@@ -106,7 +107,7 @@ plans_of() {
         if git cat-file -e "$base_sha:$p" 2>/dev/null; then echo "$p"; fi
     done < <(git show "$base_sha:$state_rel/done/$n/plan.md" 2>/dev/null |
         awk '/^## /{ inout = ($0 ~ /^## Outcome[ \t]*$/); next } inout' |
-        grep -oE "$plans/[A-Za-z0-9._-]+\\.md" || true)
+        grep -oE "${plans_re}/[A-Za-z0-9._-]+\\.md" || true)
 }
 
 # linked_from <N> <plan path>…: sets `page` to the first page naming `done/<N>` or the file name of any plan, or to nothing.
@@ -161,7 +162,11 @@ while IFS= read -r n; do
         continue
     fi
     is_cand[$n]=1
-    cand_plans[$n]=${plan_list[*]-}
+    if ((${#plan_list[@]})); then
+        printf -v "cand_plans[$n]" '%s\n' "${plan_list[@]}"
+    else
+        cand_plans[$n]=
+    fi
     pruned=$((pruned + 1))
 done <<<"$ordered"
 
@@ -169,7 +174,8 @@ done <<<"$ordered"
 declare -A plan_stays=() plan_checked=()
 for n in ${order[@]+"${order[@]}"}; do
     [[ -n ${is_cand[$n]:-} ]] || continue
-    for p in ${cand_plans[$n]}; do
+    while IFS= read -r p; do
+        [[ -n $p ]] || continue
         [[ -z ${plan_checked[$p]:-} ]] || continue
         plan_checked[$p]=1
         users=$(git_grep -lF -e "$p" "$base_sha" -- "$state_rel/done") || exit 1
@@ -179,7 +185,7 @@ for n in ${order[@]+"${order[@]}"}; do
             m=${m%%/*}
             [[ -n ${is_cand[$m]:-} ]] || plan_stays[$p]=1
         done <<<"$users"
-    done
+    done <<<"${cand_plans[$n]}"
 done
 
 listing= prune_dirs=() prune_files=() prune_nums=()
@@ -191,31 +197,38 @@ for n in ${order[@]+"${order[@]}"}; do
         continue
     fi
     removing=()
-    for p in ${cand_plans[$n]}; do
+    while IFS= read -r p; do
+        [[ -n $p ]] || continue
         [[ -z ${plan_stays[$p]:-} ]] || continue
         removing+=("$p")
         if [[ -z ${file_queued[$p]:-} ]]; then
             file_queued[$p]=1
             prune_files+=("$p")
         fi
-    done
+    done <<<"${cand_plans[$n]}"
     col=-
     ((${#removing[@]})) && col=${removing[*]}
     listing+=$(printf '%s\tprune\t%s' "$n" "$col")$'\n'
     prune_nums+=("$n")
     prune_dirs+=("$state_rel/done/$n")
 done
-if ((!apply)); then printf '%s' "$listing"; fi
-echo "prune: $kept newest kept, $pruned to prune, $held held back" >&2
+if ((!apply)); then
+    printf '%s' "$listing"
+    echo "prune: $kept newest kept, $pruned to prune, $held held back" >&2
+    exit 0
+fi
 
-((apply)) || exit 0
-((pruned)) || exit 0
+if ((!pruned)); then
+    echo "prune: $kept newest kept, $pruned to prune, $held held back" >&2
+    exit 0
+fi
 
-# All or nothing: every path must be tracked in this working tree.
+# All or nothing: every path must be tracked in this working tree and clean before printing the summary or removing anything.
 paths=("${prune_dirs[@]}" ${prune_files[@]+"${prune_files[@]}"})
 for p in "${paths[@]}"; do
     [[ -n $(git ls-files -- "$p") ]] || die "$p is not tracked here; nothing removed"
     [[ -z $(git status --porcelain --untracked-files=no -- "$p") ]] || die "$p has local changes; nothing removed"
 done
+echo "prune: $kept newest kept, $pruned to prune, $held held back" >&2
 git rm -q -r -- "${paths[@]}"
 for n in "${prune_nums[@]}"; do printf 'removed #%s\n' "$n"; done

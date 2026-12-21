@@ -170,10 +170,12 @@ release that adds them, every archived dossier is listed. Later runs list only t
 undecided ones.
 
 `prune.sh` prints `<N>`, a tab, `prune` or `keep`, a tab, and the plan paths joined by single spaces
-(or `-`) or the reason, then a summary line on stderr. `--apply` refuses on the base branch and on a
+(or `-`) or the reason, then a summary line on stderr. `plansDir` is kept as written (matched literally
+in the link-search exclusion and regex-escaped when reading `plan.md`, so paths with spaces, leading
+dots or dots such as `.hidden/plans` and `my.plans` work without rewriting). `--apply` refuses on the base branch and on a
 detached `HEAD`, removes nothing unless every path is tracked in the checkout, refuses a path with local
 changes, and never commits, pushes or rewrites history. The local-changes check ignores untracked files,
-which `git rm` leaves in place. These two refusals each print one `prune:` line and remove nothing:
+which `git rm` leaves in place. These two refusals each print one `prune:` line (without the summary line) and remove nothing:
 `prune: detached HEAD; switch to a chore branch first` and
 `prune: <path> has local changes; nothing removed`. Commit the removals on a `chore/prune-<date>` branch and open a pull request. A pull
 request that only deletes under `.codeo/done/` and the plans directory needs no `qc.md` and passes
