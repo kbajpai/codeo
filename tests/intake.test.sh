@@ -853,7 +853,7 @@ assert_eq "run-file exit" 0 "$status"
 case_desc="run_file_stops_on_an_edited_stale_run_beside_a_newer_open_run_every_time"
 finished_on_origin_stale_locally
 dossier "$ca" "$run_rel" "${pending_run/keep it/something new}"
-newer=triage/$(date -u -d "$today +1 day" +%F 2>/dev/null || echo 9999-12-31).alice.md
+newer=triage/$(date -u -d "$today +1 day" +%F 2>/dev/null || echo 9999-12-31).alice.md # gnu-free: ok
 dossier "$ca" "$newer" "$open_run"
 for i in 1 2 3 4; do
     run "$ca" run-file triage

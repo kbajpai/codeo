@@ -12,7 +12,7 @@ bash --version | head -1
 jq --version
 
 failed=0
-for file in .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/scripts/home-launch.sh .devcontainer/codeo-container.sh; do
+for file in .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/scripts/home-launch.sh .devcontainer/codeo-container.sh .devcontainer/codeo-track.sh .devcontainer/codeo-host.sh; do
   if /bin/bash -n "$file"; then
     echo "mac-check: bash -n $file ok"
   else
@@ -29,10 +29,11 @@ done
 # here and file an issue for the case; never drop it silently.
 patterns=(^gnu-free.test ^inflight ^intake ^qc-verdict ^dossier-check ^release ^portable-time ^serve-portable ^cmd-mode ^host.test ^install.test ^review-redact)
 
+suite_start=$SECONDS
 if CODEO_TEST_TIMES=1 bash tests/run.sh "${patterns[@]}"; then
-  echo "mac-check: suites ok (${SECONDS}s)"
+  echo "mac-check: suites ok ($((SECONDS - suite_start))s)"
 else
-  echo "mac-check: suites FAILED (${SECONDS}s)"
+  echo "mac-check: suites FAILED ($((SECONDS - suite_start))s)"
   failed=1
 fi
 

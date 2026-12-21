@@ -1015,6 +1015,11 @@ doctor_gate_row_takes_macmode_and_host_from_the_user_layer() {
     SSH_LOG="$work/ssh.log" gate_run
     grep -q '^ok gate: .*no Mac' <<<"$out" || fail "the row does not say there is no Mac: $out"
     [[ ! -s $work/ssh.log ]] || fail "ssh was called: $(cat "$work/ssh.log")"
+    gate_user '{"macHost":"user-mac","macMode":"required"}'
+    : > "$work/ssh.log"
+    SSH_LOG="$work/ssh.log" gate_run
+    grep -q 'user-mac' "$work/ssh.log" || fail "ssh did not use user macHost: $(cat "$work/ssh.log")"
+    grep -q '^ok gate: ' <<<"$out" || fail "user macHost did not pass: $out"
 }
 
 doctor_gate_user_file_invalid_is_a_gate_fail() {

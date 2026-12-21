@@ -99,6 +99,7 @@ lint_points() {
         [[ -n "$row" ]] || continue
         # -o puts each marker on its own line, so two on one line count as two.
         n=$(grep -oF "<!-- point: $skill/$row -->" "$file" | wc -l)
+        n=${n//[[:space:]]/}
         if [[ "$n" -eq 0 ]]; then
             lint_fail "$skill" 4 points "registry row $skill/$row has no marker"
         elif [[ "$n" -gt 1 ]]; then

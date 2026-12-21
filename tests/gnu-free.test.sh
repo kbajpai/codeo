@@ -27,12 +27,12 @@ fail() {
 # "gnu-free: ok" (as a trailing comment) is exempt in every file. The tests listed in macos_tests run on the
 # macOS job (issue #427): they are scanned with the same pattern, and a pipeline use of sha256sum
 # (`sha256sum |` or `| sha256sum`) is a hit there too; a tool-name list such as `... shasum sha256sum; do` is not.
-gnu_re='date +(-[a-zA-Z]+ +)*(-[a-zA-Z]*d|--date)|sed +(-[a-zA-Z]+ +)*(-[a-zA-Z]*i|--in-place)'
+gnu_re='date[[:space:]]+((-[a-zA-Z]+)[[:space:]]+)*(-[a-zA-Z]*d|--date)|sed[[:space:]]+((-[a-zA-Z]*[ef][[:space:]]+([^[:space:]'"'"'"]+|'"'"'[^'"'"']*'"'"'|"[^"]*")|-[a-zA-Z]+)[[:space:]]+)*(-[a-zA-Z]*i([[:space:]]|$)|--in-place)'
 scripts=(scripts/inflight.sh scripts/intake.sh scripts/qc-verdict.sh scripts/dossier-check.sh tools/release.sh)
 covered=(inflight intake-lease intake-lease-steal qc-verdict dossier-check release)
 libs=(intake-lease-lib)
-macos_tests=(cmd-mode serve serve-portable)
-sha_pipe_re='sha256sum[[:space:]]*\||\|[[:space:]]*sha256sum'
+macos_tests=(cmd-mode serve serve-portable host install intake portable-time)
+sha_pipe_re='sha256sum[[:space:]]*\||\|[[:space:]]*sha256sum|\$\(sha256sum([[:space:]<]|$)|(^|[[:space:];|&(])sha256sum[[:space:]]+["'"'"'$/<-]'
 
 # scan_for_gnu_forms: comments and blank lines are dropped; each hit is named by file and line.
 scan_for_gnu_forms() {
@@ -104,10 +104,25 @@ the_intake_lease_library_is_scanned() {
     [[ -f "$repo/tests/fixtures/intake-lease-lib.sh" ]] || fail "tests/fixtures/intake-lease-lib.sh is missing"
 }
 
+# scanner_catches_tricky_gnu_and_sha_forms: self-test that gnu_re and sha_pipe_re catch the subtle forms (#444/#513).
+scanner_catches_tricky_gnu_and_sha_forms() {
+    local s
+    for s in 'sed -e s/a/b/ -i f' "sed -e 's/a/b/' -i f" $'sed\t-i f'; do
+        [[ $s =~ $gnu_re ]] || fail "gnu_re missed: $s"
+    done
+    for s in 'sha256sum "$f" | cut -d" " -f1' 'h=$(sha256sum <"$f")' 'printf x | sha256sum'; do
+        [[ $s =~ $sha_pipe_re ]] || fail "sha_pipe_re missed: $s"
+    done
+    if [[ 'for tool in shasum sha256sum; do' =~ $sha_pipe_re ]]; then
+        fail "sha_pipe_re falsely flagged a tool list"
+    fi
+}
+
 cases=(
     scan_for_gnu_forms
     every_covered_suite_has_a_wrapper
     the_intake_lease_library_is_scanned
+    scanner_catches_tricky_gnu_and_sha_forms
 )
 for current in "${cases[@]}"; do
     "$current"

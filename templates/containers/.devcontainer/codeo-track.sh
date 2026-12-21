@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 23
+# codeo-template: 24
 # Records an issue's branch, containers, images, volumes and sandboxes, and their removal, in ONE
 # comment on the issue (found by its hidden marker, created once, then edited). Bash 3.2 and
 # macOS portable; needs only `gh` (api, --paginate, --jq, -F body=@file, -X PATCH, -X DELETE), `hostname`,
@@ -339,9 +339,8 @@ load() {
     esac
 }
 
-# The effect the caller wants written: eff_cmd (add|mark), eff_kind, eff_name, eff_host and, for mark,
-# eff_status (for override: eff_line, the line to append, and eff_before, how many such lines the text outside
-# the table held before it). `effect_present` reads the rows[] just parsed and succeeds when it is there: for add an active
+# The effect the caller wants written: eff_cmd (add|mark), eff_kind, eff_name and eff_host (for override:
+# eff_line, the line to append, and eff_before, how many such lines the text outside the table held before it). `effect_present` reads the rows[] just parsed and succeeds when it is there: for add an active
 # row of that kind, name and host; for mark no active row of that kind and name (on this host unless a
 # branch) is left. It is a check of the effect, not of the bytes, so a later writer that merged our row
 # keeps it true. `wrote` is 1 once this run has written the comment.

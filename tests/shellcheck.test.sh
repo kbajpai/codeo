@@ -39,41 +39,86 @@ skip_note() {
     printf 'shellcheck test: skipped (shellcheck %s is not the pinned 0.11.0)\n' "${v:-not installed}"
 }
 
-# scope: the gate's --list output, or empty (with a failure) when it cannot run.
-scope() {
-    bash "$gate" --list 2>&1 || fail "bash tools/shellcheck.sh --list exited $?"
+# read_scope: populate `scope_out` from tools/shellcheck.sh --list; record a failure (in the parent shell) and return 1 on error.
+scope_out=""
+read_scope() {
+    local rc=0
+    scope_out=$(bash "$gate" --list 2>&1) || rc=$?
+    if [[ $rc -ne 0 ]]; then
+        fail "bash tools/shellcheck.sh --list exited $rc: $scope_out"
+        return 1
+    fi
+}
+
+# is_bash_or_sh_shebang <file>: independent check (not sharing shellcheck.sh's regex) that line 1 invokes sh or bash.
+is_bash_or_sh_shebang() {
+    local line interp
+    IFS= read -r line <"$1" 2>/dev/null || return 1
+    [[ $line == '#!'* ]] || return 1
+    line=${line#'#!'}
+    line=${line#"${line%%[![:space:]]*}"}
+    read -r interp line <<<"$line" || true
+    case "${interp##*/}" in
+        sh | bash) return 0 ;;
+        env)
+            while [[ $line == -* ]]; do read -r interp line <<<"$line" || true; done
+            read -r interp _ <<<"$line" || true
+            case "${interp##*/}" in sh | bash) return 0 ;; esac
+            ;;
+    esac
+    return 1
 }
 
 scope_lists_each_kind_of_shipped_shell_file() {
-    local out want
-    out=$(scope)
+    local want
+    read_scope || return 0
     for want in scripts/lock.sh lib/container-stamp.sh hooks/home-guard.sh tools/release.sh install.sh \
         .devcontainer/codeo .devcontainer/scripts/home-launch.sh .sbx/codeo-sandbox.sh \
         templates/containers/.devcontainer/codeo-serve.sh; do
-        grep -qxF "$want" <<<"$out" || fail "the scope does not list $want"
+        grep -qxF "$want" <<<"$scope_out" || fail "the scope does not list $want"
     done
 }
 
 scope_leaves_out_tests_examples_and_non_shell_files() {
-    local out
-    out=$(scope)
-    if grep -E '^(tests/|examples/|\.claude/)' <<<"$out" >/dev/null; then
+    read_scope || return 0
+    if grep -E '^(tests/|examples/|\.claude/)' <<<"$scope_out" >/dev/null; then
         fail "the scope holds a path under tests/, examples/ or .claude/"
     fi
-    if grep -xE 'hooks/hooks\.json|lib/clock\.jq|lib/config-keys\.tsv' <<<"$out" >/dev/null; then
+    if grep -xE 'hooks/hooks\.json|lib/clock\.jq|lib/config-keys\.tsv' <<<"$scope_out" >/dev/null; then
         fail "the scope holds a non-shell file"
     fi
 }
 
 scope_holds_every_tracked_shell_file_under_the_roots() {
-    local out expected f
-    out=$(scope)
+    local expected f
+    read_scope || return 0
     expected=$(cd "$repo" && git ls-files -- "${roots[@]}" | while IFS= read -r f; do
-        if [[ $f == *.sh ]] || grep -qE '^#!.*(bash|sh)' <(head -n1 -- "$f" 2>/dev/null); then
+        if [[ $f == *.sh ]] || is_bash_or_sh_shebang "$f"; then
             printf '%s\n' "$f"
         fi
     done | LC_ALL=C sort)
-    [[ $out == "$expected" ]] || fail "the scope differs from the independent list: $(diff <(printf '%s\n' "$expected") <(printf '%s\n' "$out") | head -n 6 | tr '\n' ' ')"
+    [[ $scope_out == "$expected" ]] || fail "the scope differs from the independent list: $(diff <(printf '%s\n' "$expected") <(printf '%s\n' "$scope_out") | head -n 6 | tr '\n' ' ')"
+}
+
+scope_ignores_zsh_and_fish_shebangs() {
+    local tmp_repo=$scratch/shebang-repo out
+    mkdir -p "$tmp_repo/scripts" "$tmp_repo/tools"
+    cp "$gate" "$tmp_repo/tools/shellcheck.sh"
+    printf '#!/usr/bin/env bash\necho ok\n' >"$tmp_repo/scripts/good-bash"
+    printf '#!/bin/sh\necho ok\n' >"$tmp_repo/scripts/good-sh"
+    printf '#!/usr/bin/env zsh\necho nope\n' >"$tmp_repo/scripts/not-zsh"
+    printf '#!/usr/bin/env fish\necho nope\n' >"$tmp_repo/scripts/not-fish"
+    git -C "$tmp_repo" init -q
+    git -C "$tmp_repo" add scripts/ tools/shellcheck.sh
+    out=$(bash "$tmp_repo/tools/shellcheck.sh" --list 2>&1) || { fail "--list failed on fixture repo: $out"; return 0; }
+    grep -qxF 'scripts/good-bash' <<<"$out" || fail "missing bash shebang file: $out"
+    grep -qxF 'scripts/good-sh' <<<"$out" || fail "missing sh shebang file: $out"
+    ! grep -qxF 'scripts/not-zsh' <<<"$out" || fail "zsh shebang file entered scope: $out"
+    ! grep -qxF 'scripts/not-fish' <<<"$out" || fail "fish shebang file entered scope: $out"
+}
+
+gate_script_is_executable() {
+    [[ -x $gate ]] || fail "tools/shellcheck.sh is not executable"
 }
 
 shellcheckrc_disables_exactly_sc1007_with_a_reason() {
@@ -116,7 +161,8 @@ shipped_scripts_are_shellcheck_clean() {
 }
 
 cases=(scope_lists_each_kind_of_shipped_shell_file scope_leaves_out_tests_examples_and_non_shell_files
-    scope_holds_every_tracked_shell_file_under_the_roots shellcheckrc_disables_exactly_sc1007_with_a_reason
+    scope_holds_every_tracked_shell_file_under_the_roots scope_ignores_zsh_and_fish_shebangs
+    gate_script_is_executable shellcheckrc_disables_exactly_sc1007_with_a_reason
     pin_is_printed a_warning_fails_the_gate_and_a_clean_file_passes shipped_scripts_are_shellcheck_clean)
 for c in "${cases[@]}"; do
     current=$c

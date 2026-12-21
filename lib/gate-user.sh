@@ -76,7 +76,7 @@ _gate_user_setup() {
 # _gate_user_structure: 0 when the file is absent or structurally sound, else prints the reason and returns 2.
 _gate_user_structure() {
     [[ -e $gu_file ]] || return 0
-    if ! jq -e . "$gu_file" >/dev/null 2>&1; then
+    if ! jq . "$gu_file" >/dev/null 2>&1; then
         echo "codeo gate: user settings $gu_file: invalid JSON" >&2
         return 2
     fi

@@ -3,7 +3,7 @@
 # Claude Code and agy downloads with their checksums) that the three Dockerfiles hold, and the nine more that only the
 # example holds (the .NET SDK, kubectl, the NodeSource and Docker key fingerprints, and the Playwright version). This repository only, not part of
 # the shipped plugin scripts. Run it from any directory; it works at the repository root, or at PINS_ROOT when that is set.
-# Needs bash 4.3 or later; refresh also needs curl, jq, gpg and sha256sum.
+# Needs bash 4.3 or later; refresh also needs curl, jq, gpg and sha256sum (or shasum).
 #
 #   pins.sh check
 #       Read-only; a text lint, not a Dockerfile or shell parser. For each of templates/containers/.devcontainer/Dockerfile,
@@ -588,6 +588,15 @@ get() {
     curl -fsSL --max-time 30 "$@" "$url" || { echo "pins: cannot fetch $url"; return 1; }
 }
 
+# sha256_file <path>: print the lowercase SHA-256 hex digest of <path>, using sha256sum or shasum -a 256.
+sha256_file() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum -- "$1" | awk '{print $1}'
+    else
+        shasum -a 256 -- "$1" | awk '{print $1}'
+    fi
+}
+
 fetch_ubuntu() {
     local line tag token body digest
     line=$(grep -m1 '^FROM ubuntu:' "$PINS_ROOT/$(pin_files | head -n1)" || true)
@@ -602,7 +611,7 @@ fetch_ubuntu() {
         -H "Accept: application/vnd.docker.distribution.manifest.list.v2+json" || return 1
     jq -e '.manifests | type == "array"' "$body" >/dev/null 2>&1 \
         || { echo "pins: ubuntu:$tag is not a multi-architecture index (no .manifests array)"; return 1; }
-    digest="sha256:$(sha256sum "$body" | cut -d' ' -f1)"
+    digest="sha256:$(sha256_file "$body")"
     pin_ok UBUNTU_DIGEST "$digest" || { echo "pins: bad ubuntu digest [$digest]"; return 1; }
     NEW[UBUNTU_DIGEST]=$digest
 }
@@ -739,7 +748,10 @@ refresh() {
     for arg in "$@"; do
         if [[ $arg == --accept-key ]]; then accept=1; else usage_error; fi
     done
-    for tool in curl jq gpg sha256sum; do command -v "$tool" >/dev/null 2>&1 || missing+=("$tool"); done
+    for tool in curl jq gpg; do command -v "$tool" >/dev/null 2>&1 || missing+=("$tool"); done
+    if ! command -v sha256sum >/dev/null 2>&1 && ! command -v shasum >/dev/null 2>&1; then
+        missing+=("sha256sum")
+    fi
     if [[ ${#missing[@]} -gt 0 ]]; then echo "pins: needs ${missing[*]}"; exit 1; fi
     tmp=$(mktemp -d)
     trap 'rm -rf "${tmp:?}"; rm -f ${STAGED[@]+"${STAGED[@]}"}' EXIT

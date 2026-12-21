@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The shellcheck gate for this repository's shipped shell scripts (issue #366). It owns the scope (which
 # files) and the flags, so CI, tests/run.sh and a developer all run the same check. Run it from any
-# directory; it works at the repository root so .shellcheckrc is found. This repository only, not part of
-# the shipped plugin scripts.
+# directory; it runs from the repository root so repository-relative paths resolve cleanly. This repository
+# only, not part of the shipped plugin scripts.
 #
 #   tools/shellcheck.sh
 #       Runs shellcheck --severity=warning over the scope: every tracked file under scripts/ lib/ hooks/
@@ -17,7 +17,8 @@
 #   tools/shellcheck.sh -h | --help
 #       Prints this text.
 #
-# Exit codes: 0 clean, 1 findings, 2 a usage error or shellcheck is not installed.
+# Exit codes: 0 clean, 1 findings, 2 a usage error or shellcheck is not installed (shellcheck's own non-zero
+# exit codes, 1 to 4, pass through unchanged).
 set -euo pipefail
 
 pin=0.11.0
@@ -32,7 +33,7 @@ usage_error() { echo "shellcheck.sh: $*" >&2; usage_text >&2; exit 2; }
 scope() {
     local f
     git -C "$root" ls-files -- "${roots[@]}" | while IFS= read -r f; do
-        if [[ $f == *.sh ]] || grep -qE '^#!.*(bash|sh)' <(head -n 1 -- "$root/$f" 2>/dev/null); then
+        if [[ $f == *.sh ]] || grep -qE '^#![[:space:]]*(/[^[:space:]]*/)?(env[[:space:]]+(-S[[:space:]]+)?)?(ba)?sh([[:space:]]|$)' <(head -n 1 -- "$root/$f" 2>/dev/null); then
             printf '%s\n' "$f"
         fi
     done | LC_ALL=C sort

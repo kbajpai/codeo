@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 164
+# codeo-template: 165
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -4132,7 +4132,9 @@ None of them is run by hand.
 .br
 \fBcodeo gate\fR \fBqueue\fR|\fBunqueue\fR [\fIPR#\fR]
 .br
-\fBcodeo gate\fR \fBnext\fR|\fBstatus\fR|\fBsettings\fR [\fB\-\-sources\fR]
+\fBcodeo gate\fR \fBnext\fR|\fBstatus\fR
+.br
+\fBcodeo gate\fR \fBsettings\fR [\fB\-\-sources\fR]
 .br
 \fBcodeo gate config set\fR \fIkey\fR \fIvalue\fR | \fBconfig unset\fR \fIkey\fR | \fBconfig show\fR
 .br
