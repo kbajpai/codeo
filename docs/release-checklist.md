@@ -80,13 +80,12 @@ row.
    With the committed `gate.mode` `local`, which this repository sets, `doctor` does not read the base branch's rules, whatever a person's own setting is: its `ruleset` row
    and five `ruleset-*` rows print `ok` with `not checked, gate.mode is local`, while `ruleset-claims`
    is judged, so `doctor`'s exit 0 proves only that no ruleset blocks the claim and signal branches.
-   `bash tools/rulesets.sh check` is still the check of the base branch's rules; it compares the live
-   rulesets with `.github/rulesets/`. `doctor` is also run here for its other rows (`board`, `gh-scopes`, `gate`). Run it on the Linux gatekeeper or in a dev container:
+   On `kbajpai/codeo` under local `codeo gate`, the GitHub Actions workflows (`ci`, `qc-verdict`) and the `main-checks` ruleset are disabled and `default branch` requires 0 approvals (while `issue branches` and `release tags` stay `active`); `.github/rulesets/` keeps the GitHub-CI ruleset definitions for repositories running `gate.mode` `github`, so `bash tools/rulesets.sh check` compares against those GitHub-CI definitions and will report the intentional local-gate relaxation. `doctor` is run here on the Linux gatekeeper for its other rows (`board`, `gh-scopes`, `gate`):
    on a macOS host checkout of this repository its `gate` row fails (stock macOS has neither `flock`
    nor `setsid`) and `doctor` exits 1 whatever the rulesets are.
 
-   The list must show all four rulesets as `active`, and `bash tools/rulesets.sh check` and
-   `bash scripts/doctor.sh` must both exit 0 on that machine before the next step. Once a second collaborator
+   Under `gate.mode` `github`, all four rulesets must show as `active` and both `bash tools/rulesets.sh check` and
+   `bash scripts/doctor.sh` must exit 0 before the next step; under `gate.mode` `local`, confirm `issue branches` and `release tags` are `active` and `bash scripts/doctor.sh` exits 0 on the Linux gatekeeper. Once a second collaborator
    exists, that account force-pushes to and deletes a throwaway `feat/` branch; both must be
    refused.
 
@@ -220,11 +219,11 @@ row.
 
    When the release pull request merges on top of a `main` that changed a covered file, the merged
    `SHA256SUMS` no longer matches that file and `publish` refuses before any tag exists. Land a
-   follow-up pull request that regenerates it: from a branch off `origin/main`, run
-   `sha256sum` over the covered files, sorted in the `C` locale, into `SHA256SUMS` at the repository
-   root (the command `prepare` runs is
-   `printf '%s\n' <covered files> | LC_ALL=C sort | xargs sha256sum > SHA256SUMS`), then run
-   `bash tools/release.sh publish vX.Y.Z --commit <that tip>`, where the tip is the follow-up's
+   follow-up pull request that regenerates it: from a branch off `origin/main`, hash the covered
+   files, sorted in the `C` locale, into `SHA256SUMS` at the repository root (using `sha256sum` on
+   Linux, or `shasum -a 256` on macOS:
+   `printf '%s\n' <covered files> | LC_ALL=C sort | while IFS= read -r f; do (command -v sha256sum >/dev/null && sha256sum "$f" || shasum -a 256 "$f"); done > SHA256SUMS`),
+   then run `bash tools/release.sh publish vX.Y.Z --commit <that tip>`, where the tip is the follow-up's
    merge commit on `origin/main` (`--commit` takes any ancestor of `origin/main`; `publish` checks
    out that commit and tags it).
 

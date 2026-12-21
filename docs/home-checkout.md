@@ -22,9 +22,8 @@ Keeping it current:
 
 - Claude Code: `claude update`.
 - The `gh` login: `gh auth status`; when it fails, `gh auth login`. `/codeo:doctor` checks it too.
-- The codeo plugin and the host command: run `install.sh` again (see [*Updating*](updating.md)).
-- The `codeo` command, its scripts, its man page and its completions: `codeo update`. A first install of the command is in the [quick start](quickstart.md).
-- The clone: codeo fast-forwards it on entry; on a clone with no `.devcontainer/scripts/home-sync.sh`, run `git pull` on the base branch once, and codeo does it from then on.
+- The `codeo` command, its scripts, man page, completions, any installed host `codeo@codeo` plugin, and clean running home checkout: `codeo update` (pass `--cli-only` to skip the host plugin; see [*Updating*](updating.md)). A first install is in the [quick start](quickstart.md).
+- The clone: codeo fast-forwards it on entry (and during `codeo update`); on a clone with no `.devcontainer/scripts/home-sync.sh`, run `git pull` on the base branch once, and codeo does it from then on.
 
 It works on Linux, on macOS and on Windows through WSL2. On macOS, `install.sh` and the `codeo` command need bash 4.3 or later (for example from Homebrew), and the `codeo` command also needs `flock` (`brew install flock`); the stock bash 3.2 is too old for them; the role guard and `codeo-container.sh` run on 3.2. Over SSH, `codeo home` can stop at the Docker build with a keychain error until the login keychain is unlocked, and `codeo go` and `codeo done` stop before any change on a locked keychain and print the unlock command (the headless run behind `go` has the reach described in [Starting and finishing an issue with one command](../.devcontainer/README.md#starting-and-finishing-an-issue-with-one-command)); see [The keychain over SSH on macOS](../.devcontainer/README.md#the-keychain-over-ssh-on-macos). On Windows run everything inside WSL2, `codeo` and `gh` included.
 

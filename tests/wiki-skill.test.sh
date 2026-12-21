@@ -184,9 +184,9 @@ overlay="$repo/.codeo/overlays/wiki.md"
 guard=$(bash "$repo/scripts/overlay.sh" wiki role-guard 2>&1) || check_fail "overlay.sh wiki role-guard failed: $guard"
 [[ $guard == *'role.sh --check wiki'* ]] || check_fail "the role-guard overlay does not run role.sh --check wiki"
 pages=$(bash "$repo/scripts/overlay.sh" wiki pages 2>&1) || check_fail "overlay.sh wiki pages failed: $pages"
-[[ $(grep -c . <<<"$pages") -eq 6 ]] || check_fail "the pages overlay is not six lines: $pages"
+[[ $(grep -c . <<<"$pages") -eq 7 ]] || check_fail "the pages overlay is not seven lines: $pages"
 names=$(sed -n 's/^\([A-Za-z_-]*\): .*/\1/p' <<<"$pages" | paste -sd' ')
-[[ $names == 'Home Getting-started Skills Troubleshooting Configuration _Sidebar' ]] || check_fail "the pages overlay names: $names"
+[[ $names == 'Home Getting-started Skills Codeo-command Troubleshooting Configuration _Sidebar' ]] || check_fail "the pages overlay names: $names"
 [[ $(jq -c '.wiki' "$repo/.codeo/config.json") == '{"publish":true}' ]] || check_fail ".codeo/config.json does not set wiki.publish true"
 home=$(CODEO_PLUGIN_ROOT="$repo" bash "$repo/scripts/wiki.sh" settings 2>&1) || true
 grep -qxF 'publish=true' <<<"$home" || check_fail "wiki.sh settings does not say publish=true here: $home"
