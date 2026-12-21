@@ -12,8 +12,8 @@
 #
 # Exit codes: 0 done; 1 a prerequisite is missing or another failure; 2 a usage error, before any
 # command runs. Every message line starts with "install: ". It never installs a system package. The
-# prerequisites depend on the mode: --plugin-only needs bash 4.3, jq, git, gh and claude; --cli-only needs
-# bash 4.3, git, curl, cmp and a hash tool; the default mode needs the CLI's tools, and the plugin tools too
+# prerequisites depend on the mode: --plugin-only needs bash 4.3, grep, jq, git, gh and claude; --cli-only needs
+# bash 4.3, grep, git, curl, cmp and a hash tool; the default mode needs the CLI's tools, and the plugin tools too
 # when claude is on PATH.
 
 # The arguments are parsed before the prerequisite check, so a usage error exits 2 and --help exits 0
@@ -54,17 +54,19 @@ DESCRIPTION
   held (GH_TOKEN, GITHUB_TOKEN or gh) it is refused: exit 1, nothing changed. A token GitHub rejects
   (401 or 403) is skipped for that file and the public URL is tried once. The plugin half is the
   Claude Code plugins above. With neither --cli-only nor --plugin-only it installs the CLI, and the
-  plugins too when claude is on PATH. --cli-only needs bash 4.3, git, curl, cmp and sha256sum or
+  plugins too when claude is on PATH. --cli-only needs bash 4.3, grep, git, curl, cmp and sha256sum or
   shasum; it never requires jq, gh or claude (gh is only asked for a token). The plugin half needs
-  bash 4.3, jq, git, gh and claude: with claude on PATH the default mode needs jq and gh too and
+  bash 4.3, grep, jq, git, gh and claude: with claude on PATH the default mode needs jq and gh too and
   names every missing tool it can find before the release is resolved (sha256sum or shasum is checked
   once the release's SHA256SUMS is fetched, since a release that publishes none needs neither); without claude it skips the plugins with one
   note. --plugin-only is what this script did before the CLI half existed and writes nothing under
   ~/.local.
 
-  The CLI half first looks at ~/.local/bin/codeo: when that file is not codeo's own command (another
-  project's, or a fork's) the whole run is refused before anything is fetched or written, unless
-  --replace-command is given.
+  The CLI half first looks at ~/.local/bin/codeo: when that path is a directory, a broken symbolic
+  link, an unreadable file or not codeo's own command (another project's, or a fork's) the whole run
+  is refused before the release is looked up and before anything is fetched or written, unless
+  --replace-command is given (for another command or a broken symbolic link). A requested --version
+  below v1.0.12 is also refused before the release lookup.
 
   Run it as: curl -fsSL <url>/install.sh | bash -s -- [options]
 
@@ -179,10 +181,12 @@ else
 fi
 missing=""
 cli_blocked=0
+missing_pkg=0
 if [ "$bash_major" -lt 4 ] || { [ "$bash_major" -eq 4 ] && [ "$bash_minor" -lt 3 ]; }; then
     missing="${missing}install: bash 4.3 or later is required (found ${bash_major}.${bash_minor})
 "
     cli_blocked=1
+    missing_pkg=1
 fi
 # The default mode installs the plugins only when claude is on PATH; then it needs jq, git and gh as well.
 skip_note=0
@@ -191,26 +195,42 @@ if [ "$mode" = all ] && ! command -v claude >/dev/null 2>&1; then
     skip_note=1
 fi
 if [ "$want_plugins" = 1 ]; then
-    command -v jq >/dev/null 2>&1 || missing="${missing}install: jq is not installed
+    command -v jq >/dev/null 2>&1 || {
+        missing="${missing}install: jq is not installed
 "
+        missing_pkg=1
+    }
 fi
 if ! command -v git >/dev/null 2>&1; then
     missing="${missing}install: git is not installed
 "
     [ "$want_cli" != 1 ] || cli_blocked=1
+    missing_pkg=1
+fi
+if ! command -v grep >/dev/null 2>&1; then
+    missing="${missing}install: grep is not installed
+"
+    [ "$want_cli" != 1 ] || cli_blocked=1
+    missing_pkg=1
 fi
 if [ "$want_cli" = 1 ]; then
-    # The CLI half needs git, curl and cmp (a hash tool is checked once the sums are known); never jq, gh or claude.
+    # The CLI half needs git, grep, curl and cmp (a hash tool is checked once the sums are known, and also blocks
+    # advising --cli-only when absent); never jq, gh or claude.
     command -v curl >/dev/null 2>&1 || {
         missing="${missing}install: curl is not installed
 "
         cli_blocked=1
+        missing_pkg=1
     }
     command -v cmp >/dev/null 2>&1 || {
         missing="${missing}install: cmp is not installed
 "
         cli_blocked=1
+        missing_pkg=1
     }
+    if ! command -v sha256sum >/dev/null 2>&1 && ! command -v shasum >/dev/null 2>&1; then
+        cli_blocked=1
+    fi
 fi
 # A default-mode run without claude skips the plugins; --scope project has nothing to install then.
 if [ "$skip_note" = 1 ] && [ "$scope" = project ]; then
@@ -218,21 +238,33 @@ if [ "$skip_note" = 1 ] && [ "$scope" = project ]; then
 "
 fi
 if [ "$want_plugins" = 1 ]; then
-    command -v gh >/dev/null 2>&1 || missing="${missing}install: gh is not installed
+    command -v gh >/dev/null 2>&1 || {
+        missing="${missing}install: gh is not installed
 "
-    [ "$mode" = all ] || command -v claude >/dev/null 2>&1 || missing="${missing}install: claude (Claude Code) is not installed
+        missing_pkg=1
+    }
+    [ "$mode" = all ] || command -v claude >/dev/null 2>&1 || {
+        missing="${missing}install: claude (Claude Code) is not installed
 "
+        missing_pkg=1
+    }
 fi
 if [ -n "$missing" ]; then
     printf '%s' "$missing" >&2
-    if [ "$mode" = all ] && [ "$cli_blocked" = 0 ]; then
+    if [ "$skip_note" = 1 ] && [ "$scope" = project ] && [ "$missing_pkg" = 0 ]; then
+        if [ "$cli_blocked" = 0 ]; then
+            echo "install: nothing was installed. Install claude (Claude Code), or run install.sh --cli-only to install the codeo command alone." >&2
+        else
+            echo "install: nothing was installed. Install claude (Claude Code), then run this again." >&2
+        fi
+    elif [ "$mode" = all ] && [ "$cli_blocked" = 0 ]; then
         echo "install: nothing was installed. Install the tools above with your system's package manager, or run install.sh --cli-only to install the codeo command alone." >&2
     else
         echo "install: nothing was installed. Install the tools above with your system's package manager, then run this again." >&2
     fi
     exit 1
 fi
-unset bash_major bash_minor missing cli_blocked
+unset bash_major bash_minor missing cli_blocked missing_pkg
 set -euo pipefail
 
 # say <text>: one line on stdout.
@@ -402,6 +434,7 @@ resolve_release() {
 raw_url="https://raw.githubusercontent.com/kbajpai/codeo"
 cli_stage_dir=""
 cli_tmps=()
+cli_created_dirs=()
 cli_changed=0
 cli_newdoc=0
 cli_foreign=0
@@ -412,11 +445,34 @@ declare -A cli_skip=()
 cli_code=""
 cli_rc=0
 
-# cli_cleanup: remove the stage directory and any temporary file not yet renamed into place.
+# cli_cleanup: remove the stage directory, any temporary file not yet renamed into place, and any empty
+# directory created for this run before it succeeded.
 cli_cleanup() {
-    local f
+    local f i
     [[ -z $cli_stage_dir ]] || rm -rf "$cli_stage_dir"
     for f in "${cli_tmps[@]+"${cli_tmps[@]}"}"; do rm -f "$f"; done
+    if [[ ${#cli_created_dirs[@]} -gt 0 ]]; then
+        for ((i = ${#cli_created_dirs[@]} - 1; i >= 0; i--)); do
+            rmdir "${cli_created_dirs[i]}" 2>/dev/null || true
+        done
+    fi
+}
+
+# cli_mkdir_p <dir>: create <dir> and its missing parents, recording every newly created directory so a
+# rollback removes them cleanly.
+cli_mkdir_p() {
+    local d=$1 p k
+    local -a todo=()
+    p=$d
+    while [[ -n $p && $p != / && ! -d $p ]]; do
+        todo+=("$p")
+        [[ $p == */* ]] || break
+        p=${p%/*}
+    done
+    mkdir -p "$d" || return 1
+    for ((k = ${#todo[@]} - 1; k >= 0; k--)); do
+        cli_created_dirs+=("${todo[k]}")
+    done
 }
 
 # cli_home: print the directory the helper scripts go in: CODEO_HOME (absolute against $PWD), else ~/codeo,
@@ -674,12 +730,30 @@ cli_launcher_own() {
     return 0
 }
 
-# cli_guard_launcher: the first thing main does when the CLI is wanted. A command at ~/.local/bin/codeo that is not
-# codeo's own refuses the whole run (exit 1, nothing fetched or written) unless --replace-command, which sets cli_foreign.
+# cli_guard_launcher: the first thing main does when the CLI is wanted. A directory, broken symbolic link,
+# unreadable file or command at ~/.local/bin/codeo that is not codeo's own refuses the whole run (exit 1,
+# nothing fetched or written) unless --replace-command is given for a foreign command or broken link.
 cli_guard_launcher() {
-    local dest="$HOME/.local/bin/codeo" name repo details=""
-    if [[ ! -e $dest && ! -L $dest ]] || [[ -d $dest ]]; then
+    local dest="$HOME/.local/bin/codeo" name repo details="" target
+    if [[ ! -e $dest && ! -L $dest ]]; then
         return 0
+    fi
+    if [[ -d $dest ]]; then
+        die "could not write $dest: it is a directory; nothing was installed"
+    fi
+    if [[ -L $dest && ! -e $dest ]]; then
+        if [[ $replace_command -eq 1 ]]; then
+            return 0
+        fi
+        target=$(readlink "$dest" 2>/dev/null) || target=""
+        echo "install: $dest is a broken symbolic link${target:+ (to $target)}; nothing was installed" >&2
+        echo "install: remove it, run install.sh --plugin-only to install the plugins alone, or run install.sh --replace-command to replace it with codeo's own command" >&2
+        exit 1
+    fi
+    if [[ ! -r $dest ]]; then
+        echo "install: $dest is not readable, so it could not be checked; nothing was installed" >&2
+        echo "install: make it readable (or remove it), or run install.sh --plugin-only to install the plugins alone" >&2
+        exit 1
     fi
     if cli_launcher_own "$dest"; then
         return 0
@@ -718,17 +792,17 @@ install_cli() {
     for i in "${!names[@]}"; do
         name=${names[i]} dest=${dests[i]}
         tmps[i]="" links[i]="" existed[i]=0
-        [[ -e $dest || -L $dest ]] && existed[i]=1
+        [[ -e $dest ]] && existed[i]=1
         bits=755
         case $name in codeo.1 | completion.*) bits=644 ;; esac
         if [[ -d $dest ]]; then
             die "could not write $dest: it is a directory"
         elif [[ -L $dest ]]; then
-            links[i]=$(readlink "$dest") || links[i]="?"
+            links[i]=$(readlink "$dest") || die "could not read symbolic link $dest; nothing changed"
         elif [[ -f $dest ]] && cmp -s "$stage/$name" "$dest" && { [[ $bits -ne 755 ]] || [[ -x $dest ]]; }; then
             continue
         fi
-        mkdir -p "${dest%/*}" || die "could not write $dest"
+        cli_mkdir_p "${dest%/*}" || die "could not write $dest"
         tmps[i]=$(mktemp "${dest%/*}/.${name}.XXXXXX") || die "could not write $dest"
         cli_tmps+=("${tmps[i]}")
         cat "$stage/$name" >"${tmps[i]}" || die "could not write $dest"
@@ -736,8 +810,8 @@ install_cli() {
     done
     # Move pass: every file but codeo, then codeo, so a failure never leaves a new command beside old helpers.
     # Each existing destination is copied to $stage/old first, so a failed move can be undone.
-    local -a order=() moved=() bad=()
-    local j k rest
+    local -a order=() moved=() bad_new=() bad_missing=() bad_all=()
+    local j k rest state_parts verb in_bad b
     for i in "${!names[@]}"; do
         [[ -n ${tmps[i]} && ${names[i]} != codeo ]] && order+=("$i")
     done
@@ -757,21 +831,50 @@ install_cli() {
             for ((k = ${#moved[@]} - 1; k >= 0; k--)); do
                 j=${moved[k]}
                 if [[ -n ${links[j]} ]]; then
-                    { rm -f "${dests[j]}" && ln -s "${links[j]}" "${dests[j]}"; } || bad+=("${names[j]}")
+                    if rm -f "${dests[j]}"; then
+                        if ! ln -s "${links[j]}" "${dests[j]}"; then
+                            bad_missing+=("${dests[j]}")
+                            bad_all+=("${dests[j]}")
+                        fi
+                    else
+                        bad_new+=("${dests[j]}")
+                        bad_all+=("${dests[j]}")
+                    fi
                 elif [[ -e $stage/old/${names[j]} ]]; then
-                    mv -f "$stage/old/${names[j]}" "${dests[j]}" || bad+=("${names[j]}")
+                    if ! mv -f "$stage/old/${names[j]}" "${dests[j]}"; then
+                        bad_new+=("${dests[j]}")
+                        bad_all+=("${dests[j]}")
+                    fi
                 else
-                    rm -f "${dests[j]}" || bad+=("${names[j]}")
+                    if ! rm -f "${dests[j]}"; then
+                        bad_new+=("${dests[j]}")
+                        bad_all+=("${dests[j]}")
+                    fi
                 fi
             done
-            if [[ ${#bad[@]} -eq 0 ]]; then
+            if [[ ${#bad_all[@]} -eq 0 ]]; then
                 die "could not write $dest; nothing changed"
+            fi
+            state_parts=""
+            if [[ ${#bad_new[@]} -gt 0 ]]; then
+                verb=are
+                [[ ${#bad_new[@]} -ne 1 ]] || verb=is
+                state_parts="$(IFS=,; echo "${bad_new[*]}" | sed 's/,/, /g') $verb new"
+            fi
+            if [[ ${#bad_missing[@]} -gt 0 ]]; then
+                verb=were
+                [[ ${#bad_missing[@]} -ne 1 ]] || verb=was
+                state_parts+="${state_parts:+, }$(IFS=,; echo "${bad_missing[*]}" | sed 's/,/, /g') $verb removed (old link not restored)"
             fi
             rest=""
             for j in "${order[@]}"; do
-                case " ${bad[*]} " in *" ${names[j]} "*) ;; *) rest+="${rest:+, }${names[j]}" ;; esac
+                in_bad=0
+                for b in "${bad_all[@]}"; do
+                    if [[ $b == "${dests[j]}" ]]; then in_bad=1; break; fi
+                done
+                [[ $in_bad -eq 1 ]] || rest+="${rest:+, }${dests[j]}"
             done
-            die "install failed part-way: $(IFS=,; echo "${bad[*]}" | sed 's/,/, /g') are new, $rest still old; run install.sh again to finish"
+            die "install failed part-way: ${state_parts}${rest:+, $rest still old}; run install.sh again to finish"
         fi
         moved+=("$i")
     done
@@ -789,6 +892,7 @@ install_cli() {
         case ${names[i]} in codeo.1 | completion.*) [[ ${existed[i]} -eq 1 ]] || cli_newdoc=1 ;; esac
     done
     cli_tmps=()
+    cli_created_dirs=()
     cli_hints
 }
 
@@ -1119,6 +1223,11 @@ summary() {
 
 main() {
     [[ $want_cli -eq 0 ]] || cli_guard_launcher
+    if [[ $want_cli -eq 1 && -n $want_version ]]; then
+        tag="v${want_version#v}"
+        ! cli_tag_predates_host || die "$tag predates the host command files the installer needs (.devcontainer/codeo-host.sh was first published in v1.0.12); to install that release's plugins run install.sh --plugin-only --version $tag; nothing changed"
+        tag=""
+    fi
     [[ $want_plugins -eq 0 ]] || enter_project
     gh_token_load || true
     resolve_release
