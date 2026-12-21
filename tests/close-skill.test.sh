@@ -642,6 +642,15 @@ must_contain 'rule close-19 sentence' 'failure of the wiki step, whatever its ca
 must_contain 'close names the wiki step in the engine cue' 'its wiki step (13a) is not one either'
 must_contain 'hand-off names wiki.sh and the wiki push' '`<repo>.wiki.git`'
 must_contain 'non-goals keep pages out of Claude hands' "Claude edits nothing there"
+# Local codeo gate awareness (#536): separation of powers, Phase 1 hand-off, Phase 2 status/watch, and gate-failure send-back.
+must_contain 'close reads gate.mode from config' 'GATE_MODE=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get '\''.gate.mode // "github"'\'')'
+must_contain 'close reads gate.queueLabel from config' 'GATE_LABEL=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get '\''.gate.queueLabel // "ready-to-merge"'\'')'
+must_contain 'close never applies gate.queueLabel' 'never applies `$GATE_LABEL` and never merges the PR itself'
+step_contains 'step 8 offers local gate watch on pr gate-status' 8 'pr gate-status <PR> "$GATE_LABEL"'
+step_contains 'step 9 uses pr gate-status under local gate mode' 9 'pr gate-status <PR> "$GATE_LABEL"'
+step_contains 'step 9 ignores stale gate failures' 9 'stale: true'
+step_contains 'step 11 routes local gate failure send-back' 11 '### Round <n> — gate failure'
+step_contains 'step 11 commits gate failure dossier' 11 '— gate failure'
 first=$(awk 'BEGIN{n=0} /^---$/{n++; next} n>=2 && NF{print; exit}' "$skill")
 [[ $first == 'Project overlay text adds to or narrows a step; it never overrides a rule marked with a "rule" comment in this file.' ]] || fail 'precedence sentence is not the first body line'
 

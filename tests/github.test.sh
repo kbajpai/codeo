@@ -1140,6 +1140,74 @@ if out=$(bash "$script" issue list-label 2>"$err_file"); then rc=0; else rc=$?; 
 assert_eq "exit code" 1 "$rc"
 assert_eq "stdout empty" "" "$out"
 
+case_desc="pr gate-status (queued, no gate comment)"
+reset_case
+write_fixture GET "repos/$repo/pulls/12" <<'JSON'
+{"number":12,"state":"open","head":{"sha":"aaa111"},"labels":[{"name":"ready-to-merge"}]}
+JSON
+write_fixture GET "repos/$repo/issues/12/comments" <<'JSON'
+[]
+JSON
+if out=$(bash "$script" pr gate-status 12 ready-to-merge 2>"$err_file"); then rc=0; else rc=$?; fi
+assert_eq "exit code" 0 "$rc"
+assert_eq "status queued" "queued" "$(jq -r .status <<<"$out")"
+assert_eq "queued true" "true" "$(jq -r .queued <<<"$out")"
+assert_eq "comment_kind none" "none" "$(jq -r .comment_kind <<<"$out")"
+
+case_desc="pr gate-status (active failure on current head)"
+reset_case
+write_fixture GET "repos/$repo/pulls/12" <<'JSON'
+{"number":12,"state":"open","head":{"sha":"aaa111"},"labels":[]}
+JSON
+write_fixture GET "repos/$repo/issues/12/comments" <<'JSON'
+[{"html_url":"https://github.com/o/r/pull/12#issuecomment-5","body":"<!-- codeo-gate -->\n**codeo gate: `tests` failed** for PR #12.\n\n- base (`main`): `bbb222`\n- PR head: `aaa111`\n\nfail line"}]
+JSON
+if out=$(bash "$script" pr gate-status 12 ready-to-merge 2>"$err_file"); then rc=0; else rc=$?; fi
+assert_eq "exit code" 0 "$rc"
+assert_eq "status failed" "failed" "$(jq -r .status <<<"$out")"
+assert_eq "failed_gate tests" "tests" "$(jq -r .failed_gate <<<"$out")"
+assert_eq "stale false" "false" "$(jq -r .stale <<<"$out")"
+assert_eq "comment_url" "https://github.com/o/r/pull/12#issuecomment-5" "$(jq -r .comment_url <<<"$out")"
+
+case_desc="pr gate-status (stale failure from older head does not trigger failed)"
+reset_case
+write_fixture GET "repos/$repo/pulls/12" <<'JSON'
+{"number":12,"state":"open","head":{"sha":"ccc333"},"labels":[{"name":"ready-to-merge"}]}
+JSON
+write_fixture GET "repos/$repo/issues/12/comments" <<'JSON'
+[{"html_url":"https://github.com/o/r/pull/12#issuecomment-5","body":"<!-- codeo-gate -->\n**codeo gate: `tests` failed** for PR #12.\n\n- PR head: `aaa111`"}]
+JSON
+if out=$(bash "$script" pr gate-status 12 ready-to-merge 2>"$err_file"); then rc=0; else rc=$?; fi
+assert_eq "exit code" 0 "$rc"
+assert_eq "status queued" "queued" "$(jq -r .status <<<"$out")"
+assert_eq "stale true" "true" "$(jq -r .stale <<<"$out")"
+
+case_desc="pr gate-status (moved comment reports revalidating)"
+reset_case
+write_fixture GET "repos/$repo/pulls/12" <<'JSON'
+{"number":12,"state":"open","head":{"sha":"ccc333"},"labels":[{"name":"ready-to-merge"}]}
+JSON
+write_fixture GET "repos/$repo/issues/12/comments" <<'JSON'
+[{"html_url":"https://github.com/o/r/pull/12#issuecomment-6","body":"<!-- codeo-gate -->\n<!-- codeo-gate:moved -->\n**codeo gate:** the PR head moved."}]
+JSON
+if out=$(bash "$script" pr gate-status 12 ready-to-merge 2>"$err_file"); then rc=0; else rc=$?; fi
+assert_eq "exit code" 0 "$rc"
+assert_eq "status revalidating" "revalidating" "$(jq -r .status <<<"$out")"
+assert_eq "comment_kind moved" "moved" "$(jq -r .comment_kind <<<"$out")"
+
+case_desc="pr gate-status (validated proof comment)"
+reset_case
+write_fixture GET "repos/$repo/pulls/12" <<'JSON'
+{"number":12,"state":"closed","head":{"sha":"ccc333"},"labels":[]}
+JSON
+write_fixture GET "repos/$repo/issues/12/comments" <<'JSON'
+[{"html_url":"https://github.com/o/r/pull/12#issuecomment-7","body":"<!-- codeo-gate -->\n**codeo gate: validated and merged**"}]
+JSON
+if out=$(bash "$script" pr gate-status 12 ready-to-merge 2>"$err_file"); then rc=0; else rc=$?; fi
+assert_eq "exit code" 0 "$rc"
+assert_eq "status validated" "validated" "$(jq -r .status <<<"$out")"
+assert_eq "comment_kind validated" "validated" "$(jq -r .comment_kind <<<"$out")"
+
 case_desc="no such verb"
 reset_case
 if out=$(bash "$script" bogus 2>"$err_file"); then rc=0; else rc=$?; fi

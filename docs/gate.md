@@ -207,6 +207,14 @@ What runs there is `tests/mac-check.sh`. With `gate.macMode` `advisory`, a Mac p
 
 `next` reads up to 1000 pull requests carrying `gate.queueLabel` and serves them oldest first, skipping any that it would refuse (see the end of [Exit codes](#exit-codes)): a refused pull request keeps its label and does not delay the others, and when every queued pull request is refused `next` exits 0 like an idle cycle. A pull request stuck on exit 3 or 4 keeps its label and is retried every interval, so it delays the ones behind it (head-of-line blocking). `watch` naps for the interval after an idle cycle and after exit 2, 3, 4 or 75, but not after a merge or a gate failure that took the label off; a failure whose label `gh` could not take off counts as exit 4 for `next` (one failure comment per interval, not one every few seconds). To let the others pass, remove its label with `codeo gate unqueue <PR#>`.
 
+## Working with `/codeo:close`
+
+When `.codeo/config.json` sets `gate.mode` to `"local"`, `/codeo:close` adapts its waiting and send-back flow without giving up separation of powers (it never merges the pull request and never applies `gate.queueLabel` itself):
+
+- **Phase 1 hand-off:** reports the pull request URL and tells the engineer to queue it with `gate.queueLabel` (or `codeo gate queue <PR#>`).
+- **Phase 2 status & watch:** reads `scripts/github.sh pr gate-status <PR> <label>` (plain REST, web-session safe) instead of treating absent GitHub Actions check runs as missing required checks, reporting whether the PR is `queued`, `not queued`, `re-validating`, `validated`, or `gate failed`. Its background watch wakes on either `.state != "open"` or `.status == "failed"`.
+- **Gate failure send-backs:** when the latest `<!-- codeo-gate -->` comment is a failure for the current PR head SHA (ignoring `<!-- codeo-gate:moved -->`, proof comments, and older failures superseded by a newer push), `/codeo:close` un-archives the dossier, records a `### Round <n> — gate failure` round with the failed gate and log tail, moves the board card back to In progress, and hands off to `/codeo:implement` → `/codeo:qc`.
+
 ## Running it under systemd
 
 The gate ships no unit files. To poll every minute from a user timer, with the repository at `/home/you/project`:

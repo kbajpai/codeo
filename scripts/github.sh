@@ -13,7 +13,7 @@
 #
 #   Verbs: issue view|assignee-add|assignee-remove|search|list|comment|comments|create|list-label, issue-types (prints nothing
 #   when the owner is a user, who has none), user login|whoami (whoami: <login><TAB><type>, a person only),
-#   pr list-for-branch|view|get|files|reviews|comments|review-comments|checks|create [--draft]|comment
+#   pr list-for-branch|view|get|files|reviews|comments|review-comments|checks|gate-status|create [--draft]|comment
 #   (issue list [open|closed|all] prints {number,title,state} only; read one issue's body with
 #   issue view <N>; issue comment <N> <body-file> prints nothing; issue comments <N> and issue list-label <label>
 #   print one compact JSON object per line; issue create <title> <body-file> [label...] prints
@@ -244,6 +244,38 @@ case $group in
                     || die "pr checks $n: GET failed"
                 jq -s '.' <<<"$out"
                 ;;
+            gate-status)
+                n=${1:?pr number}
+                qlabel=${2:-ready-to-merge}
+                pr=$(gh api "repos/$repo/pulls/$n") || die "pr gate-status $n: GET failed"
+                [[ -n $pr ]] || die "pr gate-status $n: empty response"
+                comments=$(gh api --paginate "repos/$repo/issues/$n/comments") \
+                    || die "pr gate-status $n: could not read comments"
+                jq -n --argjson pr "$pr" --arg l "$qlabel" --argjson cs "$(jq -s 'add // []' <<<"$comments")" '
+                    ($pr.head.sha // "") as $sha
+                    | ([($pr.labels // [])[].name] | any(. == $l)) as $queued
+                    | ([$cs[] | select((.body // "") | contains("<!-- codeo-gate -->"))] | last // null) as $last
+                    | if $last == null then
+                        {comment_kind: "none", failed_gate: null, stale: false, comment_url: null, comment_body: null,
+                         status: (if $queued then "queued" else "not_queued" end)}
+                      elif (($last.body // "") | contains("<!-- codeo-gate:moved -->")) then
+                        {comment_kind: "moved", failed_gate: null, stale: false,
+                         comment_url: ($last.html_url // null), comment_body: ($last.body // null),
+                         status: (if $queued then "revalidating" else "not_queued" end)}
+                      elif (($last.body // "") | test("\\*\\*codeo gate: `[^`]+` failed\\*\\*")) then
+                        (($last.body // "") | capture("\\*\\*codeo gate: `(?<g>[^`]+)` failed\\*\\*").g) as $gate
+                        | (($sha != "") and (($last.body // "") | contains("- PR head: `" + $sha + "`"))) as $matches_head
+                        | {comment_kind: "failed", failed_gate: $gate, stale: ($matches_head | not),
+                           comment_url: ($last.html_url // null), comment_body: ($last.body // null),
+                           status: (if $matches_head then "failed" elif $queued then "queued" else "not_queued" end)}
+                      else
+                        {comment_kind: "validated", failed_gate: null, stale: false,
+                         comment_url: ($last.html_url // null), comment_body: ($last.body // null),
+                         status: (if $queued then "queued" else "validated" end)}
+                      end
+                    | {number: ($pr.number // null), state: ($pr.state // ""), head_sha: $sha, label: $l, queued: $queued} + .
+                ' || die "pr gate-status $n: unreadable response"
+                ;;
             create)
                 # --draft opens it as a draft; -F so GitHub receives the boolean, not the string. The +
                 # expansion keeps an empty array legal under set -u on bash 4.3.
@@ -351,6 +383,6 @@ case $group in
         esac
         ;;
     *)
-        die "usage: github.sh issue view|assignee-add|assignee-remove|search|list|comment|comments|create|list-label | issue-types | user login | pr list-for-branch|view|get|files|reviews|comments|review-comments|checks|create|comment | run list | workflow dispatch | label list|create | ref put|delete"
+        die "usage: github.sh issue view|assignee-add|assignee-remove|search|list|comment|comments|create|list-label | issue-types | user login | pr list-for-branch|view|get|files|reviews|comments|review-comments|checks|gate-status|create|comment | run list | workflow dispatch | label list|create | ref put|delete"
         ;;
 esac
