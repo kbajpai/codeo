@@ -225,9 +225,9 @@ t_sourcing_the_library_keeps_the_callers_umask() {
         source "$plugin_root/lib/gate-user.sh"
         gate_user_set mode local
         umask
-        stat -c %a "$XDG_CONFIG_HOME/codeo/gate.json"
+        ls -ld "$XDG_CONFIG_HOME/codeo/gate.json" | awk '{print substr($1, 1, 10)}'
     )
-    assert_eq "umask and file mode" $'0022\n600' "$got"
+    assert_eq "umask and file mode" $'0022\n-rw-------' "$got"
 }
 
 t_config_values_are_data_not_shell() {
@@ -340,6 +340,7 @@ t_two_users_coexist_on_one_repository() {
     assert_contains "bob msg" 'gate.mode is "github"' "$err"
     user_run alice run 7 --dry-run
     assert_lacks "alice not refused" "gate.mode is" "$err"
+    [[ $rc -ne 2 ]] || { echo "FAIL: $case_desc — alice dry-run exited 2 ($err)"; failures=$((failures + 1)); }
     assert_eq "tree clean" "" "$(git -C "$work" status --porcelain)"
     diff -r "$scratch/codeo.before" "$work/.codeo" >/dev/null || { echo "FAIL: $case_desc — .codeo changed"; failures=$((failures + 1)); }
     rm -rf "$scratch/codeo.before"
@@ -499,6 +500,26 @@ t_gate_layer_leaves_no_temp_files() {
     assert_eq "valid leaves TMPDIR empty" "" "$(ls -A "$tdir")"
 }
 
+t_config_unset_rejects_unknown_key() {
+    gate_setup '{"mode":"github"}'
+    user_run unk config unset colour
+    assert_eq "unset colour rc" 2 "$rc"
+    assert_contains "unset colour msg" "colour is not a per-user setting" "$err"
+}
+
+t_null_false_and_empty_user_file_report_expected_object() {
+    gate_setup '{"mode":"github"}'
+    local f content
+    f=$(ufile nf)
+    mkdir -p "$(dirname "$f")"
+    for content in 'null' 'false' ''; do
+        printf '%s' "$content" >"$f"
+        user_run nf config get mode
+        assert_eq "[$content] rc" 2 "$rc"
+        assert_contains "[$content] msg" "expected an object" "$err"
+    done
+}
+
 cases=(
     t_config_set_show_unset_round_trip
     t_config_set_refuses_bad_values_and_unknown_keys
@@ -527,6 +548,8 @@ cases=(
     t_every_per_user_key_is_checked_on_read_and_names_the_file
     t_config_set_refuses_a_symlinked_user_file
     t_config_unset_refuses_a_symlinked_user_file
+    t_config_unset_rejects_unknown_key
+    t_null_false_and_empty_user_file_report_expected_object
     t_a_dangling_symlink_is_refused_not_ignored
     t_reads_follow_a_symlinked_user_file
     t_the_refusal_names_the_switch

@@ -188,7 +188,7 @@ a_lone_script_with_no_release_fails_in_one_line() {
     mkdir -p "$lone"; cp "$init" "$lone/codeo-init.sh"
     d=$(new_clone norelease git@github.com:acme-co/norelease.git)
     if (cd "$d" && CODEO_PLUGIN_URL="$empty" bash "$lone/codeo-init.sh" --yes --skip-install >"$work/out" 2>&1); then fail "ran with no release"; fi
-    [[ $(wc -l <"$work/out") == 1 ]] || fail "not one line: $(cat "$work/out")"
+    [[ $(wc -l <"$work/out") -eq 1 ]] || fail "not one line: $(cat "$work/out")"
     grep -q '^init: fail fetch: ' "$work/out" || fail "wrong line: $(cat "$work/out")"
     [[ ! -e $d/.codeo ]] || fail "wrote into the project"
 }

@@ -129,6 +129,7 @@ cmd_stage() {
         check_path "$path"
         check_unique "$path"
         content_len=$(jq -j ".files[$i].content" "$answer" | wc -c)
+        content_len=${content_len//[[:space:]]/}
         [[ "$content_len" -gt 0 ]] || refuse "$path" "empty content"
         total=$((total + content_len))
         [[ "$total" -le "$max_bytes" ]] || refuse "$path" "more than $max_bytes bytes of content in all"
@@ -163,6 +164,7 @@ cmd_land() {
         check_unique "$path"
         [[ -f "$stage/files/$path" && ! -L "$stage/files/$path" ]] || refuse "$path" "staged file is missing"
         size=$(wc -c < "$stage/files/$path")
+        size=${size//[[:space:]]/}
         [[ "$size" -gt 0 ]] || refuse "$path" "empty content"
         total=$((total + size))
         [[ "$total" -le "$max_bytes" ]] || refuse "$path" "more than $max_bytes bytes of content in all"

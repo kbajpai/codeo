@@ -1303,6 +1303,27 @@ assert_eq "status" 1 "$status"
 assert_contains "message" "pins: needs jq" "$out"
 assert_eq "files" "$before" "$(tree_sum "$root")"
 
+case_desc=refresh_works_with_only_shasum_on_path
+root=$(scratch_root); set_tag "$root"
+fx_shasum="$scratch_base/fx_shasum"; make_fixtures "$fx_shasum"
+onlyshasum="$scratch_base/onlyshasum"; mkdir -p "$onlyshasum"
+for t in bash cat chmod cp cut dirname env grep gpg head mkdir mktemp mv paste rm sed sort tail tr awk; do
+    if command -v "$t" >/dev/null 2>&1; then ln -sf "$(command -v "$t")" "$onlyshasum/$t"; fi
+done
+if command -v shasum >/dev/null 2>&1; then
+    ln -sf "$(command -v shasum)" "$onlyshasum/shasum"
+else
+    real_sha=$(command -v sha256sum)
+    printf '#!/usr/bin/env bash\nshift 2\nexec "%s" "$@"\n' "$real_sha" >"$onlyshasum/shasum"
+    chmod +x "$onlyshasum/shasum"
+fi
+ln -sf "$(command -v jq)" "$onlyshasum/jq"
+ln -sf "$stub_bin/curl" "$onlyshasum/curl"
+status=0
+out=$(PATH="$onlyshasum" PINS_FIXTURES=$fx_shasum PINS_LOG="$scratch_base/urls" PINS_ROOT="$root" \
+    "$(command -v bash)" "$pins" refresh --accept-key 2>&1) || status=$?
+assert_eq "shasum-only status ($out)" 0 "$status"
+
 case_desc=refresh_bad_calls_exit_2
 root=$(scratch_root)
 for args in "--frob" "extra" "--accept-key extra"; do

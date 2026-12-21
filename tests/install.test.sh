@@ -314,7 +314,7 @@ FAKE
         .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh \
         .sbx/codeo-sandbox.sh .devcontainer/codeo.1 install.sh; do
         if command -v sha256sum >/dev/null 2>&1; then
-            hash=$(sha256sum "$dir/$f" | cut -d' ' -f1)
+            hash=$(sha256sum "$dir/$f" | cut -d' ' -f1) # gnu-free: ok
         else
             hash=$(shasum -a 256 "$dir/$f" | cut -d' ' -f1)
         fi
@@ -2111,7 +2111,7 @@ t_fixture_serves_a_release() {
     [[ $(wc -l <"$STUB_DIR/release/v1.1.1/SHA256SUMS") -eq 9 ]] || fail "SHA256SUMS does not list nine files"
     grep -q 'refs/tags/v1.1.1$' "$STUB_DIR/tags" || fail "tag not appended"
     if command -v sha256sum >/dev/null 2>&1; then
-        (cd "$STUB_DIR/release/v1.1.1" && sha256sum -c SHA256SUMS >/dev/null) || fail "sha256sum -c failed"
+        (cd "$STUB_DIR/release/v1.1.1" && sha256sum -c SHA256SUMS >/dev/null) || fail "sha256sum -c failed" # gnu-free: ok
     else
         (cd "$STUB_DIR/release/v1.1.1" && shasum -a 256 -c SHA256SUMS >/dev/null) || fail "shasum -c failed"
     fi

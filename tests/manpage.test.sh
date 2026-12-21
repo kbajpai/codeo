@@ -158,16 +158,16 @@ case_no_empty_paragraph_macro() {
         [[ -z $out ]] || fail "$out"
     done
     printf '.SH A\n.PP\n.TP\nx\n' >"$probe"
-    n=$(empty_paragraphs "$probe" | wc -l)
+    n=$(empty_paragraphs "$probe" | wc -l); n=${n//[[:space:]]/}
     [[ $n -eq 1 ]] || fail "empty_paragraphs: .PP then .TP gave $n lines, not 1"
     printf '.SH A\n.PP\n.B x\n' >"$probe"
-    n=$(empty_paragraphs "$probe" | wc -l)
+    n=$(empty_paragraphs "$probe" | wc -l); n=${n//[[:space:]]/}
     [[ $n -eq 0 ]] || fail "empty_paragraphs: .PP then .B x gave $n lines, not 0"
     printf '.SH A\ntext\n.PP\n' >"$probe"
-    n=$(empty_paragraphs "$probe" | wc -l)
+    n=$(empty_paragraphs "$probe" | wc -l); n=${n//[[:space:]]/}
     [[ $n -eq 1 ]] || fail "empty_paragraphs: .PP as the last line gave $n lines, not 1"
     printf '.SH A\n.PP\n.\\" note\n.SH B\n' >"$probe"
-    n=$(empty_paragraphs "$probe" | wc -l)
+    n=$(empty_paragraphs "$probe" | wc -l); n=${n//[[:space:]]/}
     [[ $n -eq 1 ]] || fail "empty_paragraphs: .PP, a comment, then .SH gave $n lines, not 1"
 }
 
