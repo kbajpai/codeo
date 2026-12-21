@@ -23,6 +23,7 @@ key, which points to a patch. A minor bump changes the title, the branch name an
 **Options:** `v1.5.1` · `v1.6.0` · other.
 
 **Answer:**
+Yes, `v1.5.1` (engineer said "Yes, go ahead" to the proposed defaults).
 
 ### Q2 — #529 has no `changelog.d/` fragment. Does the release add one?
 
@@ -32,6 +33,7 @@ CHANGELOG section.
 **Options:** add a fragment in the release PR · leave it out (internal chore) · you pick.
 
 **Answer:**
+Add a fragment in the release PR (the proposed default, accepted).
 
 ### Q3 — Same shape as #516 otherwise?
 
@@ -43,8 +45,11 @@ actions. Post-release triage/prune is out of scope.
 **Options:** yes · changes (say which).
 
 **Answer:**
+Yes.
 
 ## Notes
+
+Draft for review: title `Release v1.5.1 from main, check the README, and pin codeo to it`; no Issue Type (`issue-types` printed nothing); labels `enhancement`, proposed `priority: medium`. Body drafted in the conversation.
 
 ## Outcome
 
