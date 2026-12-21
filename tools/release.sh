@@ -9,11 +9,14 @@
 #       higher than the current version. Writes nothing when it refuses.
 #       Otherwise bumps the versions, assembles the changelog, refreshes the man page embedded in the template
 #       codeo (tools/man-embed.sh), then stamps and regenerates the container files and SHA256SUMS.
-#   release.sh publish vX.Y.Z [--commit <sha>] [--dry-run]
+#   release.sh publish vX.Y.Z [--commit <sha>] [--dry-run] [--yes]
 #       From a clean clone of origin at its tip, which must be the release commit (or --commit, an ancestor of
 #       origin/<base>; publish refuses naming --commit when other commits have merged after the release commit):
-#       checks agreement, SHA256SUMS and the suite; then tags, pushes, creates the GitHub Release and verifies
-#       the published files. --dry-run runs every check and prints what it would run. Never moves the tag.
+#       checks agreement, SHA256SUMS and the suite, prints the release summary (commit SHA, tag, covered files and
+#       checksums), prompts once ([y/N]) on an interactive terminal (unless --yes is given), then tags, pushes,
+#       creates the GitHub Release, verifies the tag, release view and published files, and removes any clean
+#       linked release/vX.Y.Z worktree. --dry-run runs every check and prints what it would run without prompting.
+#       Never moves the tag.
 #       The release pull request reaches origin/<base> as one commit (a squash merge or a merge commit): publish takes
 #       the first commit of the release version as the release commit, so a rebase merge that lands several commits
 #       needs --commit <the last of them>.
@@ -37,16 +40,17 @@ source "$root/lib/version.sh"
 usage_text() {
     cat <<'USAGE'
 usage: release.sh prepare vX.Y.Z [--date YYYY-MM-DD]
-       release.sh publish vX.Y.Z [--commit <sha>] [--dry-run]
+       release.sh publish vX.Y.Z [--commit <sha>] [--dry-run] [--yes]
        release.sh -h | --help
 
   prepare   on branch release/vX.Y.Z, check the refusals and prepare the release commit
-  publish   tag and publish the merged release (--dry-run proves it without pushing)
+  publish   verify, confirm, tag, publish and verify the merged release (--dry-run proves it without pushing)
 
 Environment:
   CODEO_RELEASE_TEST_CMD   suite command publish runs in the clean clone (default: bash tests/run.sh)
   CODEO_RELEASE_RAW_BASE   where publish fetches the tag's files from
                            (default: https://raw.githubusercontent.com/<owner>/<repo>)
+  CODEO_RELEASE_CONFIRM    when set to 1, force the interactive [y/N] prompt even without a TTY (unless --yes)
 
 Exit codes: 0 done, 1 a refusal (nothing changed), 2 a usage error.
 USAGE
@@ -58,7 +62,7 @@ die() { echo "release: $*" >&2; exit 1; }
 
 usage_error() {
     echo "release: $*" >&2
-    echo "usage: release.sh prepare vX.Y.Z [--date YYYY-MM-DD] | release.sh publish vX.Y.Z [--commit <sha>] [--dry-run]" >&2
+    echo "usage: release.sh prepare vX.Y.Z [--date YYYY-MM-DD] | release.sh publish vX.Y.Z [--commit <sha>] [--dry-run] [--yes]" >&2
     exit 2
 }
 
@@ -299,9 +303,49 @@ release_commit() {
     echo "${found:-$2}"
 }
 
-# publish <tag> <commit-or-empty> <dry-run 0|1>
+# cleanup_release_worktree <tag>   removes any clean linked worktree checked out on refs/heads/release/<tag>
+# (never the checkout publish is running in, and never a dirty worktree).
+cleanup_release_worktree() {
+    local tag=$1 want="refs/heads/release/$1" cur_wt="" cur_br="" line root_real wt_real
+    root_real=$(cd "$root" && pwd -P)
+    while IFS= read -r line || [[ -n $line ]]; do
+        if [[ -z $line ]]; then
+            if [[ -n $cur_wt && $cur_br == "$want" && -d $cur_wt ]]; then
+                wt_real=$(cd "$cur_wt" && pwd -P)
+                if [[ $wt_real != "$root_real" ]]; then
+                    if [[ -z $(git -C "$cur_wt" status --porcelain 2>/dev/null || echo dirty) ]]; then
+                        if git worktree remove "$cur_wt" >/dev/null 2>&1; then
+                            echo "release: removed release worktree $cur_wt"
+                        else
+                            echo "release: note: could not remove release worktree $cur_wt" >&2
+                        fi
+                    else
+                        echo "release: kept dirty release worktree $cur_wt" >&2
+                    fi
+                fi
+            fi
+            cur_wt="" cur_br=""
+        elif [[ $line == "worktree "* ]]; then
+            cur_wt=${line#worktree }
+        elif [[ $line == "branch "* ]]; then
+            cur_br=${line#branch }
+        fi
+    done < <(git worktree list --porcelain; printf '\n')
+}
+
+# print_publish_summary <tag> <sha> <sums-file>
+print_publish_summary() {
+    local tag=$1 sha=$2 sums=$3 line
+    echo "release: summary: tag $tag at $sha"
+    while IFS= read -r line; do
+        [[ -n $line ]] || continue
+        echo "release:   $line"
+    done < "$sums"
+}
+
+# publish <tag> <commit-or-empty> <dry-run 0|1> <yes 0|1>
 cmd_publish() {
-    local tag=$1 commit=$2 dry_run=$3 sha clone notes dl
+    local tag=$1 commit=$2 dry_run=$3 assume_yes=${4:-0} sha clone notes dl reply
     tmp='' keep=0 # global: the EXIT trap reads them
     cd "$root"
     local missing= t
@@ -351,14 +395,26 @@ cmd_publish() {
         echo "release: warning: CODEO_RELEASE_RAW_BASE is set ($CODEO_RELEASE_RAW_BASE); it replaces https://raw.githubusercontent.com/$owner/$repo_name as the place the published files are fetched from" >&2
     local base=${CODEO_RELEASE_RAW_BASE:-https://raw.githubusercontent.com/$owner/$repo_name}
     local create_cmd="gh release create $tag --verify-tag --title $tag --notes-file $notes SHA256SUMS"
+    print_publish_summary "$tag" "$sha" "$clone/SHA256SUMS"
     if ((dry_run)); then
         echo "release: dry run, every check passed for $tag at $sha; nothing created. It would run:"
         echo "release:   git tag $tag $sha"
         echo "release:   git push origin $tag"
         echo "release:   git ls-remote --tags origin $tag"
         echo "release:   (in a clone at $sha) $create_cmd"
+        echo "release:   gh release view $tag"
         echo "release:   gh release download $tag --pattern SHA256SUMS, then fetch each covered file from $base/$tag/<path>"
         return 0
+    fi
+
+    if (( ! assume_yes )) && { [[ -t 0 ]] || [[ ${CODEO_RELEASE_CONFIRM:-0} == 1 ]]; }; then
+        printf 'release: publish %s at %s? [y/N] ' "$tag" "${sha:0:12}" >&2
+        reply=""
+        IFS= read -r reply || reply=""
+        case $reply in
+            y | Y | yes | YES) ;;
+            *) die "aborted; nothing was published" ;;
+        esac
     fi
 
     git tag "$tag" "$sha"
@@ -377,6 +433,8 @@ cmd_publish() {
     dl=$tmp/download
     mkdir -p "$dl"
     local after="the tag $tag and its release stay; the clone is kept at $clone"
+    (cd "$clone" && gh release view "$tag" >/dev/null 2>&1) ||
+        die "gh release view $tag failed after creation; $after"
     (cd "$clone" && gh release download "$tag" --pattern SHA256SUMS --dir "$dl") ||
         die "cannot download SHA256SUMS from the release; $after. Check: gh release view $tag"
     cmp -s "$dl/SHA256SUMS" "$clone/SHA256SUMS" ||
@@ -390,6 +448,7 @@ cmd_publish() {
     done < <(sed 's/^\([0-9a-f]*\)  \(.*\)$/\1 \2/' "$clone/SHA256SUMS")
     # shellcheck disable=SC2034 # read by the EXIT trap set in this function
     keep=0
+    cleanup_release_worktree "$tag"
     echo "release: published $tag; SHA256SUMS and every covered file match the published copies"
 }
 
@@ -410,7 +469,7 @@ main() {
     shift
     [[ $tag =~ $version_re ]] || usage_error "version must look like vX.Y.Z, got: $tag"
 
-    local date commit= dry_run=0
+    local date commit= dry_run=0 assume_yes=0
     date=$(date -u +%F)
     while (($# > 0)); do
         case $1 in
@@ -432,13 +491,18 @@ main() {
             dry_run=1
             shift
             ;;
+        --yes)
+            [[ $cmd == publish ]] || usage_error "--yes is for publish"
+            assume_yes=1
+            shift
+            ;;
         *) usage_error "unexpected argument: $1" ;;
         esac
     done
 
     case $cmd in
     prepare) cmd_prepare "$tag" "$date" ;;
-    publish) cmd_publish "$tag" "$commit" "$dry_run" ;;
+    publish) cmd_publish "$tag" "$commit" "$dry_run" "$assume_yes" ;;
     esac
 }
 
