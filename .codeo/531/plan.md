@@ -67,6 +67,15 @@ Advisory, `agy` cue; two files sent (the draft, 20886 bytes, and the issue's acc
 - **Taken:** the version re-confirmation (Task 5 Step 2) now reads the new fragments with `tools/changelog.sh cat` instead of listing filenames; the section check (Task 5 Step 5) and the Release body check (Task 8) count all four fragments' lead bullets instead of trusting a truncated head; the heading-date recovery (Task 5 Step 6) now says how to redo `prepare` (`git reset --hard HEAD~1`, re-run with `--date`, `--force-with-lease`) without hand-editing `CHANGELOG.md`; Task 9 says where `claude plugin list` runs (the shell where Claude Code runs) and `codeo --version` on the host; Task 3's assembly proof is its own Step 5 after the commit; Task 10's criterion 5 comment records that the root `README.md` was audited and needs no change, and names the Q2 option A carve-out as left out on purpose.
 - **Not taken:** none.
 
+### Footprint
+
+```
+files:      CONTRIBUTING.md, .devcontainer/README.md, docs/container-templates.md, changelog.d/529.md, docs/plans/2026-12-21-release-v1-5-1-531.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
