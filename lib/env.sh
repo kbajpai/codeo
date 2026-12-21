@@ -21,6 +21,9 @@
 #   codeo_docs_dir                docsDir, or "docs" when the key is absent
 #   codeo_plans_dir               plansDir, or "docs/plans" when the key is absent
 #   codeo_timeout_bin             prints timeout when it is on the PATH, else gtimeout (Homebrew's GNU coreutils), else nothing; always exits 0
+#   codeo_run_bounded <sec> <cmd> [args...]
+#                                 run <cmd> bounded by <sec> seconds (5 s grace before KILL), using
+#                                 timeout/gtimeout when present or a pure-bash watchdog otherwise (exit 124 on timeout)
 #
 # Config keys (.codeo/config.json). A new key is also added to lib/config-keys.tsv, the table
 # /codeo:doctor's config-keys check reads; without it doctor reports the key as unknown:
@@ -147,4 +150,57 @@ codeo_timeout_bin() {
         echo gtimeout
     fi
     return 0
+}
+
+# _codeo_kill_tree <sig> <pid>: signal <pid> and its descendant tree when pgrep is available.
+_codeo_kill_tree() {
+    local sig=$1 pid=$2 child
+    if command -v pgrep > /dev/null 2>&1; then
+        for child in $(pgrep -P "$pid" 2> /dev/null || true); do
+            _codeo_kill_tree "$sig" "$child"
+        done
+    fi
+    kill "-$sig" "$pid" 2> /dev/null || true
+}
+
+# codeo_run_bounded <seconds> <cmd> [args...]: run a command with a wall-clock bound.
+# Uses timeout or gtimeout when on PATH; otherwise runs a pure-bash watchdog that kills the
+# command tree and returns 124 on timeout, killing its own sleep cleanly when the command finishes fast.
+codeo_run_bounded() {
+    local secs=$1 bin
+    shift
+    bin=$(codeo_timeout_bin)
+    if [[ -n "$bin" ]]; then
+        "$bin" -k 5 "$secs" "$@"
+        return $?
+    fi
+    local flag cmd_pid wd_pid rc=0
+    flag=$(mktemp "${TMPDIR:-/tmp}/codeo-bound.XXXXXX")
+    "$@" &
+    cmd_pid=$!
+    (
+        spid=
+        trap '[ -z "${spid:-}" ] || kill "$spid" 2>/dev/null || true; exit 0' TERM INT
+        sleep "$secs" &
+        spid=$!
+        wait "$spid" 2> /dev/null || true
+        spid=
+        printf '1\n' > "$flag"
+        _codeo_kill_tree TERM "$cmd_pid"
+        sleep 5 &
+        spid=$!
+        wait "$spid" 2> /dev/null || true
+        spid=
+        _codeo_kill_tree KILL "$cmd_pid"
+    ) &
+    wd_pid=$!
+    wait "$cmd_pid" || rc=$?
+    _codeo_kill_tree TERM "$wd_pid"
+    wait "$wd_pid" 2> /dev/null || true
+    if [[ -s "$flag" ]]; then
+        rm -f -- "$flag"
+        return 124
+    fi
+    rm -f -- "$flag"
+    return "$rc"
 }

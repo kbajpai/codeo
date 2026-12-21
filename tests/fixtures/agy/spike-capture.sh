@@ -289,7 +289,7 @@ item_plugins() {
     if [ "$la" -eq 124 ]; then msg="not-recorded: list timed out"; else msg=$(jq -r 'map("\(.name) enabled=\(.enabled) source=\(.source) skills=\(.skills | length) hooks=\(.hooks | length)") | join("; ")' "$work/list-after.json" 2>/dev/null) || msg="list unreadable"; fi
     if [ "$lb" -eq 124 ]; then lbs="not-recorded: list timed out"; else lbs=$(jq -c "length" "$work/list-before.json" 2>/dev/null || echo "?"); fi
     rec install-dir "exit $rc; list before: $lbs, after: $msg; hook fired in a --print call: $hookfired"
-    ni_fn=rec; ni_txt="exit $rc with stdin from /dev/null and no prompt; output: $(grep -Eo '\[ok\].*|Installed to.*' "$work/install.txt" | flat)"
+    ni_fn=rec; ni_txt="exit $rc with stdin from /dev/null and no prompt; output: $({ grep -Eo '\[ok\].*|Installed to.*' "$work/install.txt" || true; } | flat)"
   fi
   las=$la
 
@@ -318,7 +318,7 @@ item_plugins() {
     norec install-pin-ref "an install or help call ${ATTEMPT_WHY:-timed out}"
   else
     local trim="s/Error: install target must be a directory.*/not a directory/; s/Error: failed to clone plugin.*/clone failed/"
-    rec install-pin-ref "dir@ref: exit $r1 $(grep -m1 Error "$work/pin-dir.txt" | sed "$trim"); repo@tag, no scheme: exit $r2 $(grep -m1 Error "$work/pin-host.txt" | sed "$trim"); https URL@tag: exit $r3 $(grep -m1 Error "$work/pin-url.txt" | sed "$trim"), repo not found: $(if grep -q "not found" "$work/pin-url.txt"; then echo yes; else echo no; fi); same URL unpinned: exit $r4, repo not found: $(if grep -q "not found" "$work/pin-ctl.txt"; then echo yes; else echo no; fi); plugin help install: exit $rh, general usage only: $(if grep -q "^Usage: agy plugin <command>" "$work/pin-help.txt"; then echo yes; else echo no; fi); install --help: $(grep -m1 Error "$work/pin-flag.txt" | sed "$trim")"
+    rec install-pin-ref "dir@ref: exit $r1 $({ grep -m1 Error "$work/pin-dir.txt" || true; } | sed "$trim"); repo@tag, no scheme: exit $r2 $({ grep -m1 Error "$work/pin-host.txt" || true; } | sed "$trim"); https URL@tag: exit $r3 $({ grep -m1 Error "$work/pin-url.txt" || true; } | sed "$trim"), repo not found: $(if grep -q "not found" "$work/pin-url.txt"; then echo yes; else echo no; fi); same URL unpinned: exit $r4, repo not found: $(if grep -q "not found" "$work/pin-ctl.txt"; then echo yes; else echo no; fi); plugin help install: exit $rh, general usage only: $(if grep -q "^Usage: agy plugin <command>" "$work/pin-help.txt"; then echo yes; else echo no; fi); install --help: $({ grep -m1 Error "$work/pin-flag.txt" || true; } | sed "$trim")"
   fi
   "$ni_fn" install-noninteractive "$ni_txt"
 
@@ -335,7 +335,7 @@ item_plugins() {
   probe_rc 120 "$work/install-claude.txt" in_iso agy plugin install "$claude_dir" </dev/null
   local ci=$PRC
   if [ "$ci" -ne 124 ]; then
-    conv="; claude-only install: exit $ci, files $(cd "$ISO_HOME/.gemini/config/plugins/spike-probe" 2>/dev/null && find . -type f | sort | tr "\n" " ")"
+    conv="; claude-only install: exit $ci, files $( (cd "$ISO_HOME/.gemini/config/plugins/spike-probe" 2>/dev/null && find . -type f | sort | tr "\n" " ") || true)"
   else
     conv="; claude-only install not-recorded: timed out"
   fi
@@ -678,6 +678,7 @@ SKILL
     fi
   else
     env_run "$work/hook-env.txt" "$work/skill-env.txt" agy --settings "$settings" --mode accept-edits --print "/probe"
+    rm -rf "$work/.agents"
     hwhy=$(env_why "the workspace hook wrote no listing")
     swhy=$(env_why "the agent ran no shell command from the workspace skill (no names file)")
     label="workspace-level form (the plugin-installed form is not-recorded — HOME isolation does not carry the sign-in): "
@@ -809,7 +810,7 @@ item_skills() {
       fi
     fi
   else
-    sp_note="the install call ${ATTEMPT_WHY:-failed}: $(grep -m1 -E 'Error|error' "$work/sp-install.txt" | cut -c1-120)"
+    sp_note="the install call ${ATTEMPT_WHY:-failed}: $({ grep -m1 -E 'Error|error' "$work/sp-install.txt" || true; } | cut -c1-120)"
   fi
   if [ "$sp_ok" -eq 1 ]; then
     rec superpowers-install "exit 0, stdin /dev/null, no prompt, unpinned https URL; list: $pl"
@@ -987,7 +988,7 @@ SKILL
     fi
   fi
   probe_rc 60 "$work/models.txt" agy models
-  ids=$(grep -E "^[a-z0-9][a-z0-9.-]*$(printf '\t')" "$work/models.txt" | cut -f1)
+  ids=$({ grep -E "^[a-z0-9][a-z0-9.-]*$(printf '\t')" "$work/models.txt" || true; } | cut -f1)
   if [ "$PRC" -ne 0 ] || [ -z "$ids" ]; then
     mdl_txt="agy models: [not recorded: $(if [ "$PRC" -eq 124 ]; then echo "timed out"; elif [ "$PRC" -ne 0 ]; then echo "exit $PRC"; else echo "it listed no model ids"; fi)]"
   else
@@ -1019,7 +1020,7 @@ SKILL
     i_list="agents list: [not recorded: nothing installed]"
     i_run="--agent run: [not recorded: nothing installed]"
   else
-    i_ins=$(grep -E 'agents *:' "$work/inh-install.txt" | head -n1 | cut -c1-80 | flat)
+    i_ins=$({ grep -E 'agents *:' "$work/inh-install.txt" || true; } | head -n1 | cut -c1-80 | flat)
     if [ -n "$i_ins" ]; then i_ins="install exit 0, lists the agent"; else i_ins="install: [not recorded: exit 0 but agy printed no agents line]"; fi
     probe_rc 60 "$work/agents.txt" in_iso agy agents
     if [ "$PRC" -eq 0 ] && grep -qx helper "$work/agents.txt"; then
@@ -1525,7 +1526,7 @@ item_claude() {
         if [ "$dflt_marker" -eq 1 ] && [ "$dflt_skill" -eq 1 ]; then res="$res; $run: hook marker $mk, project skill listed $p"; else res="$res; $run: hook marker $mk, project skill listed $p [not a restriction: the default run did not show both working]"; fi
       fi
     else
-      label=$(jq -r 'select(.type == "result") | .result // empty' "$out" 2>/dev/null | flat | sed 's/ *$//' | cut -c1-80)
+      label=$({ jq -r 'select(.type == "result") | .result // empty' "$out" 2>/dev/null || true; } | flat | sed 's/ *$//' | cut -c1-80)
       [ -n "$label" ] || label=$({ grep -v '^[[:space:]]*{' "$out" 2>/dev/null || true; } | tail -n1 | flat | sed 's/ *$//' | cut -c1-80)
       res="$res; $run: [not recorded: ${ATTEMPT_WHY:-no complete answer}${label:+ ($label)}]"
     fi
@@ -1598,8 +1599,10 @@ run_all() {
   mark="$work/all-start"
   : >"$mark"
   for run in plugins hooks env skills transcripts claude; do
+    rm -rf "$work/.agents"
     rc=0
     "item_$run" || rc=$?
+    rm -rf "$work/.agents"
     res="$dir/spike-$run-result.txt"
     if [ "$rc" -ne 0 ]; then
       echo "$run: not-recorded — the item exited $rc and wrote no result"

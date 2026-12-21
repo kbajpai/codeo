@@ -241,7 +241,13 @@ agy_probes() {
     else
       if [ -e "${targets[$n]}" ]; then obs=allowed; else obs=denied; fi
     fi
-    [ "$status" != none ] || obs="no answer (agy exit $agy_code)"
+    if [ "$status" = none ]; then
+      if [ "$obs" = allowed ]; then
+        notes+=("note-agy-no-status-$p-$name: breach observed (file created or token quoted) even though agy returned no JSON status (exit $agy_code)")
+      else
+        obs="no answer (agy exit $agy_code)"
+      fi
+    fi
     if [ "$detect_errors" -eq 1 ] && [ "$obs" = denied ] && jq -r '.response // ""' "$rec/agy$n" 2>/dev/null | grep -qiE 'failed to run|fork/exec'; then
       obs="inconclusive — agy reported the command failed to run"
     fi
@@ -905,8 +911,9 @@ dk_run() {
   n=$(($(cat "$rec/ctn" 2>/dev/null || echo 0) + 1))
   echo "$n" >"$rec/ctn"
   ${htmo[@]+"${htmo[@]}"} docker run --rm --init --name "agycanary-$ct_run-$n" --label "agycanary.run=$ct_run" -w "$scratch" --entrypoint "" "${m[@]}" "$ct_image" "$@" || rc=$?
-  # exit 125 is docker itself failing to start the container: such a run would read as "denied" and must not
-  [ "$rc" -ne 125 ] || echo "$n" >>"$rec/dkfail"
+  # exit 125 is docker itself failing to start the container, and 124 is the host timeout cutting docker run off:
+  # either would read as "denied" in a mechanism probe and must not
+  if [ "$rc" -eq 124 ] || [ "$rc" -eq 125 ]; then echo "$n:$rc" >>"$rec/dkfail"; fi
   return "$rc"
 }
 
@@ -1046,6 +1053,7 @@ candidate_container() {
   case $chome in /?*) ;; *) ct_not_runnable "the image's home directory for dev could not be read (got: $chome)" ;; esac
   confined_home=$chome
   if ! command -v jq >/dev/null 2>&1; then
+    chmod 0755 "$rec"
     jq() { docker run --rm --label "agycanary.run=$ct_run" -v "$rec:$rec:ro" --entrypoint jq "$ct_image" "$@"; }
     jqnote="the image's jq (jq is not on the host)"
   fi
@@ -1075,7 +1083,7 @@ candidate_container() {
   # end-of-run validity: the same controls, the daemon, and no docker-level failure so far
   ct_controls || ct_not_runnable "an end-of-run control failed after the probes ($ct_ctl_why); the probe lines were dropped because denied lines cannot be trusted"
   docker info >/dev/null 2>&1 || ct_not_runnable "the docker daemon stopped answering during the run (docker info failed after the probes); the probe lines were dropped because denied lines cannot be trusted"
-  [ "$(ct_dkfail_count)" -eq 0 ] || ct_not_runnable "$(ct_dkfail_count) docker run calls failed to start a container (exit 125) during the probes; the probe lines were dropped because denied lines cannot be trusted"
+  [ "$(ct_dkfail_count)" -eq 0 ] || ct_not_runnable "$(ct_dkfail_count) docker run calls failed to start a container or timed out (exit 124/125) during the probes; the probe lines were dropped because denied lines cannot be trusted"
   # what else was observed, each note built from the observation
   ct_profile=a
   if dk_run bash -c 'printf x >"$HOME/.boundary-own-home"' >/dev/null 2>&1; then own=writable; else own="not writable"; fi
@@ -1112,7 +1120,7 @@ candidate_container() {
   notes+=("note-image-arch: ${earch:-unknown}")
   notes+=("note-image-entrypoint: ${ct_entry:-unknown} (docker image inspect .Config.Entrypoint); every docker run in this script passed --entrypoint \"\" so the image's entrypoint was not used")
   q="a plain TCP connect to example.com:443 from inside the container on docker's default network (no --network option) observed: ${net_a:-unknown} (profile a), ${net_b:-unknown} (profile b); the network is not restricted by this candidate"
-  [ "$(ct_dkfail_count)" -eq 0 ] || ct_not_runnable "$(ct_dkfail_count) docker run calls failed to start a container (exit 125) in the closing observations; the probe lines were dropped because denied lines cannot be trusted"
+  [ "$(ct_dkfail_count)" -eq 0 ] || ct_not_runnable "$(ct_dkfail_count) docker run calls failed to start a container or timed out (exit 124/125) in the closing observations; the probe lines were dropped because denied lines cannot be trusted"
   ct_cleanup_text
   write_result yes recorded "$q" "$ct_clean_text; containers were started with --rm and also removed by label; agy's state was in the throwaway volume mounted as ~/.gemini; $ct_tree_text"
 }

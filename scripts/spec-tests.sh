@@ -13,8 +13,9 @@
 #
 # The repository is the git top level of the caller's directory; the allowed locations are the
 # .suites[].paths globs of its .codeo/config.json. A file is refused unless its path is relative, has
-# no `..`, `.`, empty or `-`-leading part, no backslash or control character, does not begin with
-# .git/ or .codeo/, matches a suite glob, does not exist, and sits under no symlinked directory. At
+# no `..`, `.` or empty part, does not begin with `-`, has no backslash or control character, has no
+# .git or .codeo part at any depth (and does not name .gitattributes, .gitmodules or .gitignore),
+# matches a suite glob, does not exist, and sits under no symlinked directory. At
 # most 20 files and 100000 bytes of content in all, each file with content, and no path twice or
 # inside another (a file and a directory of one name). agy is never called.
 # Exit codes: 0 success; 1 a refusal (`codeo: spec tests refused — <path>: <why>` on stderr); 2 a usage error.

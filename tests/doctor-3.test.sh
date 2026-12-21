@@ -1098,6 +1098,24 @@ helpers=(
     local_rows_unchanged
 )
 
+doctor_agy_status_bounded_without_timeout_and_no_leaked_sleep() {
+    local saved=$PATH sbin="$work/agy-sleepbin" ledger="$work/agy-sleep.ledger" stall="$work/stall-agy" bare
+    # shellcheck source=fixtures/sleep-ledger.sh
+    source "$plugin_root/tests/fixtures/sleep-ledger.sh"
+    cat > "$stall" <<'EOF'
+#!/usr/bin/env bash
+sleep 30
+EOF
+    chmod +x "$stall"
+    jq --arg cmd "$stall" '.review = {agy: {command: $cmd}}' <<<"$healthy" > .codeo/config.json
+    bare=$(path_without "$work/no-timeouts-agy" timeout gtimeout)
+    sleep_ledger_install "$sbin" "$ledger"
+    PATH="$sbin:$bare" CODEO_STATUS_TIMEOUT=1 CODEO_DOCTOR_STATUS_TIMEOUT=3 run
+    PATH=$saved
+    grep -qF 'ok agy: installed; sign-in not verified' <<<"$out" || fail "expected bounded agy row: $out"
+    [[ "$(sleep_ledger_left "$ledger")" -eq 0 ]] || fail "sleep process leaked: $(sleep_ledger_left "$ledger")"
+}
+
 cases=(
     doctor_tools_fails_naming_every_missing_tool
     doctor_tools_is_ok_when_all_resolve
@@ -1193,6 +1211,7 @@ cases=(
     doctor_config_keys_accepts_the_gate_keys
     doctor_gate_docs_name_the_row
     doctor_gate_docs_say_the_committed_mode_decides
+    doctor_agy_status_bounded_without_timeout_and_no_leaked_sleep
 )
 
 for c in "${cases[@]}"; do "$c"; done

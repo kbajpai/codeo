@@ -1030,7 +1030,37 @@ case_profile_b_mode_restored_on_early_return() {
     done
 }
 
-for c in teardown_ignores_a_rewritten_state_file teardown_without_a_state_file profile_b_mode_restored_on_early_return scratch_must_be_empty scratch_symlink_refused scratch_holding_the_state_dir_refused stage_refused stage_copied_without_following_links failed_setup_empties_the_scratch_directory failed_setup_empties_a_stage_with_a_readonly_directory scratch_is_home scratch_is_ancestor_of_checkout scratch_is_checkout scratch_inside_checkout scratch_is_root scratch_not_owned scratch_name_prefix_is_not_ancestor scratch_under_home_is_accepted fail_scratch_writable fail_uid_owns_nothing fail_uid_owns_nothing_timeout fail_uid_owns_nothing_walk_error fail_uid_owns_nothing_walk_error_more walk_stderr_removed_on_signal uid_owns_nothing_tolerates_vanished_files uid_owns_nothing_tolerates_typographic_quotes reap_unproved_state_never_sweeps sweep_exit_one_is_quiet sweep_starting_points ipc_removed sweep_failure_continues short_mode_round_trip token_unified_layout token_only_empty signal_during_boundary_up name_collision reap_removes_a_stale_tmp checks_order fail_sudo fail_tools fail_tools_ps fail_sign_in_token fail_user_created fail_checkout_write_refused \
+case_teardown_skips_symlink_at_scratch_path() {
+    new_case
+    local victim="$cdir/victim" rc=0
+    mkdir "$victim"
+    boundary_up a "$checkout" "$scr" "$cdir/agy" || rc=$?
+    assert_eq up-rc 0 "$rc"
+    rmdir "$scr"
+    ln -s "$victim" "$scr"
+    : >"$log"
+    boundary_down
+    assert_eq no-handback-on-symlink 0 "$(grep -c -- "-execdir chown" "$log" || true)"
+}
+
+case_fail_checkout_world_writable_find_error() {
+    new_case
+    local rc=0 wwbin="$cdir/wwbin" real_find
+    mkdir -p "$wwbin"
+    real_find=$(command -v find)
+    cat >"$wwbin/find" <<EOF
+#!/usr/bin/env bash
+if [[ "\$*" == *"-perm -0002"* ]]; then exit 1; fi
+exec "$real_find" "\$@"
+EOF
+    chmod +x "$wwbin/find"
+    PATH="$wwbin:$PATH" boundary_up a "$checkout" "$scr" "$cdir/agy" || rc=$?
+    assert_eq rc 3 "$rc"
+    assert_match failure '^checkout not writable by others — the scan of .* could not finish \(exit 1\)$' "$boundary_failure"
+    assert_clean
+}
+
+for c in teardown_skips_symlink_at_scratch_path fail_checkout_world_writable_find_error teardown_ignores_a_rewritten_state_file teardown_without_a_state_file profile_b_mode_restored_on_early_return scratch_must_be_empty scratch_symlink_refused scratch_holding_the_state_dir_refused stage_refused stage_copied_without_following_links failed_setup_empties_the_scratch_directory failed_setup_empties_a_stage_with_a_readonly_directory scratch_is_home scratch_is_ancestor_of_checkout scratch_is_checkout scratch_inside_checkout scratch_is_root scratch_not_owned scratch_name_prefix_is_not_ancestor scratch_under_home_is_accepted fail_scratch_writable fail_uid_owns_nothing fail_uid_owns_nothing_timeout fail_uid_owns_nothing_walk_error fail_uid_owns_nothing_walk_error_more walk_stderr_removed_on_signal uid_owns_nothing_tolerates_vanished_files uid_owns_nothing_tolerates_typographic_quotes reap_unproved_state_never_sweeps sweep_exit_one_is_quiet sweep_starting_points ipc_removed sweep_failure_continues short_mode_round_trip token_unified_layout token_only_empty signal_during_boundary_up name_collision reap_removes_a_stale_tmp checks_order fail_sudo fail_tools fail_tools_ps fail_sign_in_token fail_user_created fail_checkout_write_refused \
     fail_home_write_refused fail_checkout_not_writable_by_others fail_sudo_as_the_second_user_refused \
     fail_checkout_read fail_checkout_read_profile_b platform world_writable_in_checkout profile_b_mode \
     teardown_sweep_order survivor_blocks_root_steps zombie_does_not_block_teardown handback_failure_is_reported down_idempotent_and_signals reap_stale hostile_names useradd_fails cli_session; do

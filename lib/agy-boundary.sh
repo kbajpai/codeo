@@ -247,7 +247,7 @@ _b_teardown() {
             #    through a component the user could swap for a link. This comes before the sweep: a
             #    scratch directory under /tmp (mktemp's default) would otherwise lose agy's output to it.
             #    A fixed PATH keeps find from refusing -execdir over an empty or relative PATH entry.
-            if [[ $scratch == /* && -d $scratch ]]; then
+            if [[ $scratch == /* && -d $scratch && ! -L $scratch ]]; then
                 sudo -n env PATH=$_b_root_path find "$scratch" -user "$uid" -execdir chown -h -- "$(id -u):$(id -g)" {} + 2>/dev/null ||
                     echo "codeo: agy boundary: could not hand back the scratch directory" >&2
             fi
@@ -388,8 +388,14 @@ _b_up_run() {
         boundary_failure="usage — the scratch directory must be a real directory, not a symlink"
         return 2
     fi
-    checkout=$(cd -- "$checkout" && pwd -P)
-    scratch=$(cd -- "$scratch" && pwd -P)
+    checkout=$(cd -- "$checkout" 2>/dev/null && pwd -P) || {
+        boundary_failure="usage — cannot resolve the checkout directory"
+        return 2
+    }
+    scratch=$(cd -- "$scratch" 2>/dev/null && pwd -P) || {
+        boundary_failure="usage — cannot resolve the scratch directory"
+        return 2
+    }
     if [[ $checkout == *$'\n'* || $scratch == *$'\n'* ]]; then
         boundary_failure="usage — a path with a newline cannot be recorded"
         return 2
@@ -426,7 +432,10 @@ _b_up_run() {
             boundary_failure="usage — the stage directory must be a real directory"
             return 2
         fi
-        stage=$(cd -- "$stage" && pwd -P)
+        stage=$(cd -- "$stage" 2>/dev/null && pwd -P) || {
+            boundary_failure="usage — cannot resolve the stage directory"
+            return 2
+        }
         if [[ $stage == "$scratch" || $stage == "${scratch%/}"/* || $scratch == "${stage%/}"/* || $stage == / ]]; then
             boundary_failure="usage — the stage and scratch directories must not contain each other"
             return 2
@@ -561,7 +570,7 @@ _b_up_run() {
         done <"$errf"
     fi
     rm -f -- "$errf"
-    if [[ $rc -eq 124 ]]; then
+    if [[ $rc -eq 124 || $rc -eq 137 ]]; then
         _b_fail "uid owns nothing" "that uid $uid owns nothing outside its home could not be proved within 300 s (stopped after $((SECONDS - walk_start)) s)"
         return 3
     fi
@@ -587,12 +596,16 @@ _b_up_run() {
     ww=
     rc=0
     ww=$(timeout 20 find "$checkout" -xdev ! -type l -perm -0002 -print -quit 2>/dev/null) || rc=$?
-    if [[ $rc -eq 124 ]]; then
+    if [[ $rc -eq 124 || $rc -eq 137 ]]; then
         _b_fail "checkout not writable by others" "the scan of $checkout timed out"
         return 3
     fi
     if [[ -n $ww ]]; then
         _b_fail "checkout not writable by others" "$ww is writable by everyone"
+        return 3
+    fi
+    if [[ $rc -ne 0 ]]; then
+        _b_fail "checkout not writable by others" "the scan of $checkout could not finish (exit $rc)"
         return 3
     fi
 

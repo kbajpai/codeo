@@ -63,7 +63,7 @@ limits() {
     # shellcheck disable=SC2016
     grep -qF '`timeout`, or `gtimeout` when `timeout` is absent' "$page" || fail limits "$page does not name the timeout binaries in order"
     # shellcheck disable=SC2016
-    grep -qF 'unbounded when neither is on the `PATH`' "$page" || fail limits "$page does not say status runs unbounded without a timeout binary"
+    grep -qF 'pure-bash 20-second bound when neither is on the `PATH`' "$page" || fail limits "$page does not say status falls back to a pure-bash bound without a timeout binary"
     # shellcheck disable=SC2016
     if grep -qF 'where `timeout` is not installed' "$page"; then fail limits "$page still describes the bound by timeout alone"; fi
 }
@@ -289,7 +289,7 @@ boundary() {
     grep -qF 'R->>L: boundary_up a|b checkout scratch agy [stage]' <<< "$section" || fail boundary "the sequence diagram does not show the [stage] argument"
     grep -qF 'L->>L: copy the stage into the empty scratch, hand the copies to the second user' <<< "$section" || fail boundary "the sequence diagram does not show the copy step"
     grep -qF '`boundary_down` acts on the values set-up holds' <<< "$section" || fail boundary "the Teardown paragraph does not say it acts on the values set-up holds"
-        grep -qF 'ipcrm' <<< "$section" || fail boundary "the checks table's tools row does not list ipcrm"
+    grep -qF 'ipcrm' <<< "$section" || fail boundary "the checks table's tools row does not list ipcrm"
     grep -qF '/run/lock' <<< "$section" || fail boundary "'What was recorded' does not name /run/lock"
     grep -qF '/dev/mqueue' <<< "$section" || fail boundary "'What was recorded' does not name /dev/mqueue"
     limits=$(awk '/^## Limits/{f=1;next}/^## /{f=0}f' "$page")

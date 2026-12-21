@@ -490,7 +490,11 @@ is the container the message names.
 
     Remove the `mktemp -d` directory and `<scratch>` (`git worktree remove --force <scratch>`)
     afterwards, on every path — success, decline, refusal, failure — whether or not the helper succeeded;
-    remove `<scratch>` only if it exists.
+    remove `<scratch>` only if it exists. If `git push` of any step-10a dossier commit (context map,
+    declined or not run) fails, report git's message, reset the local `<branch>` back to
+    `origin/<branch>` (never leave an unpushed commit for step 11 to take a lock over), remove
+    `<scratch>` and the `mktemp -d` directory, note in the closing message that the map note was not
+    pushed, and go on to step 11; init-14 holds.
 
 11. **Take the lock and hand off** to `/codeo:plan`. With a host workflow, do as its text says —
     where the lock is taken and how that checkout is opened — and say so here.

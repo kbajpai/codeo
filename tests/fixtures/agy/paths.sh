@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Records whether a real, signed-in agy, told the staged file paths (#372), reviews at plan, with
 # repoContext and at map without a denied shell command, into paths-result.txt. Not run by the suite:
-# it needs a signed-in agy and sends three reviews of invented content (made-up files in throwaway
-# repositories) to Google, nothing from this repository.
+# it needs bash 4+ (associative arrays), timeout, jq, git and a signed-in agy, and sends three reviews
+# of invented content (made-up files in throwaway repositories) to Google, nothing from this repository.
+# Cleanup removes every new UUID-named brain/ directory created during the run, a concurrent agy
+# session's included, so run it with no other agy session active.
 # Usage, from the repository root: bash tests/fixtures/agy/paths.sh
 set -euo pipefail
 dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
