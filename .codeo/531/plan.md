@@ -21,6 +21,7 @@ Round 1. Exploration is done and the questions below are raised; nothing is draf
 - **Docs in the release pull request:** not possible, for the reasons above.
 
 **Answer:**
+Two pull requests, docs first — land Part 1 (doc fixes + changelog.d/529.md) from this branch, then cut release/v1.5.1 from the merged main for pins + tools/release.sh prepare. _(The engineer's words, given in the conversation on 2026-12-21 and copied here.)_
 
 
 ### Q2 — How much of the documentation drift is fixed in this issue?
@@ -35,6 +36,7 @@ Round 1. Exploration is done and the questions below are raised; nothing is draf
 - **C: only `CONTRIBUTING.md:77`.** The smallest. `v1.5.1` then ships a private-repository paragraph that contradicts the fix it announces.
 
 **Answer:**
+Option A — fix the confirmed wrong statements only (CONTRIBUTING.md:77, .devcontainer/README.md:719, and docs/container-templates.md:228); leave lagging summaries / codeo.1 / help edits out of this release. _(The engineer's words, given in the conversation on 2026-12-21 and copied here.)_
 
 
 ### Q3 — Where does the #529 changelog fragment land?
@@ -45,6 +47,7 @@ Round 1. Exploration is done and the questions below are raised; nothing is draf
 - **As its own commit on `release/v1.5.1`, before `prepare`,** as the issue words it, beside the pins commit.
 
 **Answer:**
+In Part 1 on this branch (feat/531-release-v1-5-1-main) so /codeo:qc grades changelog.d/529.md before release/v1.5.1 is cut. Notes look good. _(The engineer's words, given in the conversation on 2026-12-21 and copied here.)_
 
 
 ## Notes
@@ -57,6 +60,12 @@ Round 1. Exploration is done and the questions below are raised; nothing is draf
 - 2026-12-21 — **Page guards that constrain the edits:** neither `CONTRIBUTING.md:77`, `.devcontainer/README.md:719` nor `docs/container-templates.md:228` has a managed copy (`templates/containers.manifest` lists no README) and no test quotes the sentences to change. `tests/links.test.sh` reads all live Markdown; `tests/changelog.test.sh` reads `CONTRIBUTING.md`'s headings; `tests/readme.test.sh` is the guard for `README.md`, which Q2 does not touch.
 - 2026-12-21 — **How the two pull requests relate (answers init's note).** `init.md` records that the issue says the release runs on `release/v1.5.1` with no dossier while this branch carries the dossier. They are two different branches: this one (`feat/531-release-v1-5-1-main`) is what `/codeo:implement`, `/codeo:qc` and `/codeo:close` work on and carries Part 1 and the dossier; the release branch is cut by Part 2 from the merged `main` in a worktree and never contains a `.codeo/531/` file.
 - 2026-12-21 — **Not questions.** `inflight.sh --except 531`: `no other workflow in flight`, and no pull request is open, so the footprint has no overlap. No invariants document, no shared environment (no `Needs lease:` task) and no `wiki` module are configured; the plan overlay has no `plan-shape`, `proof-of-done` or `wiki-rules` section (exit 3 each), so the generic shape and the proof default apply: the one suite is `shell` (`bash tests/run.sh`; no `filter`, `build` is `true`). The `skill` exclusive resource covers `skills/**` and `tests/*-skill.test.sh`; no option touches either, so `exclusive:` is `none`. The lock's `host` is `container`, so `publish`, the merges and the update and rebuild are marked `Runs on: the engineer's host`, each a single neutral command, so no shell question is needed. Out of scope by the issue and not planned: changing `docs/release-checklist.md` or `tools/release.sh`, and post-release housekeeping (step 9).
+
+### agy review — 2026-12-21
+
+Advisory, `agy` cue; two files sent (the draft, 20886 bytes, and the issue's acceptance criteria, 1173 bytes), `repoContext` false. Six non-blocking findings, none blocking; all taken into the draft.
+- **Taken:** the version re-confirmation (Task 5 Step 2) now reads the new fragments with `tools/changelog.sh cat` instead of listing filenames; the section check (Task 5 Step 5) and the Release body check (Task 8) count all four fragments' lead bullets instead of trusting a truncated head; the heading-date recovery (Task 5 Step 6) now says how to redo `prepare` (`git reset --hard HEAD~1`, re-run with `--date`, `--force-with-lease`) without hand-editing `CHANGELOG.md`; Task 9 says where `claude plugin list` runs (the shell where Claude Code runs) and `codeo --version` on the host; Task 3's assembly proof is its own Step 5 after the commit; Task 10's criterion 5 comment records that the root `README.md` was audited and needs no change, and names the Q2 option A carve-out as left out on purpose.
+- **Not taken:** none.
 
 ## Outcome
 
