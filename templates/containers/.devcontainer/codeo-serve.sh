@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 61
+# codeo-template: 63
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -89,7 +89,7 @@ EXIT STATUS
 
 ENVIRONMENT
   SSH_ORIGINAL_COMMAND  the request, set by sshd for a forced command
-  CODEO_SERVE_HOME      where serve.conf lives (default $CODEO_HOME, else ~/@CODENAME@)
+  CODEO_SERVE_HOME      where serve.conf lives (default $CODEO_HOME, else ~/@CODENAME@ when that already exists and is not a git checkout, else ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@)
   CODEO_SSH_DIR         the directory of authorized_keys (default ~/.ssh)
   CODEO_SSHD_KEY        the host public key (default /etc/ssh/ssh_host_ed25519_key.pub)
   CODEO_SERVE_PORT      the sshd port the home container connects to (default 22)
@@ -152,7 +152,8 @@ owner_slug() {
 
 # conf_value <key>: the value of <key> in serve.conf read with a line loop (never sourced); empty when there is none.
 conf_value() {
-    local conf="${CODEO_SERVE_HOME:-${CODEO_HOME:-$HOME/@CODENAME@}}/serve.conf" key value
+    local conf key value
+    conf="$(serve_home)/serve.conf"
     [[ -r "$conf" && -f "$conf" ]] || return 0
     while IFS='=' read -r key value || [[ -n "$key" ]]; do
         if [[ "$key" == "$1" ]]; then
@@ -189,7 +190,8 @@ conf_container_script=""
 
 # read_conf: read repo_url and container_script from serve.conf with a line loop (never sourced), or refuse.
 read_conf() {
-    local conf="${CODEO_SERVE_HOME:-${CODEO_HOME:-$HOME/@CODENAME@}}/serve.conf" key value
+    local conf key value
+    conf="$(serve_home)/serve.conf"
     [[ -r "$conf" && -f "$conf" ]] || refuse "the service is not installed (no serve.conf)"
     while IFS='=' read -r key value || [[ -n "$key" ]]; do
         case "$key" in
@@ -373,7 +375,7 @@ do_start() {
     # CODEO_TRACK_HOST is the pool name serve.conf gives this host, or the hostname when that is local (validated: no space
     # or glob); unset when there is none, and the tracker then names the host by its serve.conf pool name, else its hostname.
     # shellcheck disable=SC2086 # the optional word is one validated word
-    env -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_TRACK -u CODEO_HOST -u CODEO_TRACK_HOST -u CODEO_OWNER ${track_host:+CODEO_TRACK_HOST=$track_host} CODEO_REPO_URL="$conf_repo_url" CODEO_SERVE_HOME="${CODEO_SERVE_HOME:-${CODEO_HOME:-$HOME/@CODENAME@}}" \
+    env -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_TRACK -u CODEO_HOST -u CODEO_TRACK_HOST -u CODEO_OWNER ${track_host:+CODEO_TRACK_HOST=$track_host} CODEO_REPO_URL="$conf_repo_url" CODEO_SERVE_HOME="$(serve_home)" \
         bash "$conf_container_script" issue "$n" "$branch" --login-from-serve </dev/null >"$log" 2>&1 &
     local pid=$! tail_pid
     tail -n +1 -f "$log" 2>/dev/null &
@@ -514,14 +516,14 @@ request() {
 serve_volume=""
 home_image=""
 legacy_home_image="@CODENAME@-dev:@CODENAME@-home"
-# serve_suffix <serve home>: empty for the default home ($HOME/@CODENAME@), else "-" and the first 8 hex characters of the
-# SHA-256 of the home's path, so installs with different homes keep separate volumes. The same text is in codeo-serve.sh,
-# codeo-pool.sh and codeo-container.sh (the home container's mount): they must agree.
+# serve_suffix <serve home>: empty for a standard default home ($HOME/@CODENAME@ or $HOME/.local/share/@CODENAME@), else
+# "-" and the first 8 hex characters of the SHA-256 of the home's path, so installs with different homes keep separate
+# volumes. The same text is in codeo-serve.sh, codeo-pool.sh and codeo-container.sh (the home container's mount): they must agree.
 serve_suffix() {
     local sum home=$1
     # Trailing slashes name the same directory (a lone / stays).
     while [[ "$home" == ?*/ ]]; do home=${home%/}; done
-    [[ "$home" != "$HOME/@CODENAME@" ]] || return 0
+    [[ "$home" != "$HOME/@CODENAME@" && "$home" != "$HOME/.local/share/@CODENAME@" ]] || return 0
     if command -v shasum >/dev/null 2>&1; then
         sum=$(printf '%s' "$home" | shasum -a 256) || sum=''
     elif command -v sha256sum >/dev/null 2>&1; then
@@ -562,9 +564,31 @@ cat >/d/id_ed25519
 chmod 600 /d/id_ed25519 /d/known_hosts /d/client.conf
 chown "$uid:$uid" /d /d/id_ed25519 /d/known_hosts /d/client.conf'
 
-# ssh_dir, serve_home: where authorized_keys and serve.conf live.
+# ssh_dir, default_home, serve_home: where authorized_keys and serve.conf live.
+# default_home: legacy $HOME/@CODENAME@ when it already exists as a directory and is not a git checkout, else
+# ${XDG_DATA_HOME:-$HOME/.local/share}/@CODENAME@ (honouring XDG_DATA_HOME when absolute). Keep in step with codeo-pool.sh,
+# codeo-container.sh, codeo-host.sh and codeo.
 ssh_dir() { echo "${CODEO_SSH_DIR:-$HOME/.ssh}"; }
-serve_home() { echo "${CODEO_SERVE_HOME:-${CODEO_HOME:-$HOME/@CODENAME@}}"; }
+default_home() {
+    local xdg
+    if [[ -n "${HOME:-}" && -d "$HOME/@CODENAME@" && ! -e "$HOME/@CODENAME@/.git" ]]; then
+        printf '%s\n' "$HOME/@CODENAME@"
+        return 0
+    fi
+    if [[ "${XDG_DATA_HOME:-}" == /* ]]; then
+        xdg=$XDG_DATA_HOME
+        while [[ "$xdg" == */ && "$xdg" != / ]]; do xdg=${xdg%/}; done
+        printf '%s\n' "${xdg%/}/@CODENAME@"
+        return 0
+    fi
+    printf '%s\n' "${HOME:-}/.local/share/@CODENAME@"
+}
+serve_home() {
+    if [[ -n "${CODEO_SERVE_HOME:-}" ]]; then printf '%s\n' "$CODEO_SERVE_HOME"
+    elif [[ -n "${CODEO_HOME:-}" ]]; then printf '%s\n' "$CODEO_HOME"
+    else default_home
+    fi
+}
 
 # forced_command: the exact forced command install writes for this script and this serve home. sshd runs it without
 # the engineer's environment, so the serve home travels in the command.

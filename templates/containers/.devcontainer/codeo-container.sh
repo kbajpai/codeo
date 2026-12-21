@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 48
+# codeo-template: 50
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -235,7 +235,7 @@ ENVIRONMENT
                   codeo sets it to the clone it was started in, or unsets it
   CODEO_REPO_URL  the repository to clone, and to build from instead of the local checkout when set
                   (default https://github.com/@REPO_SLUG@.git)
-  CODEO_SERVE_HOME  where serve.conf lives (default $CODEO_HOME, else ~/@CODENAME@); read only for the option
+  CODEO_SERVE_HOME  where serve.conf lives (default $CODEO_HOME, else ~/@CODENAME@ when that already exists and is not a git checkout, else ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@); read only for the option
                   codeo serve passes, which takes the login serve.conf records in place of gh's
   CODEO_HOME      the home of codeo's files (see CODEO_SERVE_HOME)
   CODEO_TRACK     the tracker script (default: codeo-track.sh beside this script); an issue container,
@@ -360,9 +360,32 @@ owner_raw() {
     printf '%s\n' "$o"
 }
 
+# default_home, serve_home: where serve.conf lives. Keep in step with codeo-serve.sh.
+default_home() {
+    local xdg
+    if [[ -n "${HOME:-}" && -d "$HOME/@CODENAME@" && ! -e "$HOME/@CODENAME@/.git" ]]; then
+        printf '%s\n' "$HOME/@CODENAME@"
+        return 0
+    fi
+    if [[ "${XDG_DATA_HOME:-}" == /* ]]; then
+        xdg=$XDG_DATA_HOME
+        while [[ "$xdg" == */ && "$xdg" != / ]]; do xdg=${xdg%/}; done
+        printf '%s\n' "${xdg%/}/@CODENAME@"
+        return 0
+    fi
+    printf '%s\n' "${HOME:-}/.local/share/@CODENAME@"
+}
+serve_home() {
+    if [[ -n "${CODEO_SERVE_HOME:-}" ]]; then printf '%s\n' "$CODEO_SERVE_HOME"
+    elif [[ -n "${CODEO_HOME:-}" ]]; then printf '%s\n' "$CODEO_HOME"
+    else default_home
+    fi
+}
+
 # conf_value <key>: the value of <key> in serve.conf read with a line loop (never sourced); empty when there is none.
 conf_value() {
-    local conf="${CODEO_SERVE_HOME:-${CODEO_HOME:-$HOME/@CODENAME@}}/serve.conf" key value
+    local conf key value
+    conf="$(serve_home)/serve.conf"
     [[ -r "$conf" && -f "$conf" ]] || return 0
     while IFS='=' read -r key value || [[ -n "$key" ]]; do
         if [[ "$key" == "$1" ]]; then
@@ -774,14 +797,14 @@ check_volume() {
     fi
 }
 
-# serve_suffix <serve home>: empty for the default home ($HOME/@CODENAME@), else "-" and the first 8 hex characters of the
-# SHA-256 of the home's path, so installs with different homes keep separate volumes. The same text is in codeo-serve.sh,
-# codeo-pool.sh and codeo-container.sh (the home container's mount): they must agree.
+# serve_suffix <serve home>: empty for a standard default home ($HOME/@CODENAME@ or $HOME/.local/share/@CODENAME@), else
+# "-" and the first 8 hex characters of the SHA-256 of the home's path, so installs with different homes keep separate
+# volumes. The same text is in codeo-serve.sh, codeo-pool.sh and codeo-container.sh (the home container's mount): they must agree.
 serve_suffix() {
     local sum home=$1
     # Trailing slashes name the same directory (a lone / stays).
     while [[ "$home" == ?*/ ]]; do home=${home%/}; done
-    [[ "$home" != "$HOME/@CODENAME@" ]] || return 0
+    [[ "$home" != "$HOME/@CODENAME@" && "$home" != "$HOME/.local/share/@CODENAME@" ]] || return 0
     if command -v shasum >/dev/null 2>&1; then
         sum=$(printf '%s' "$home" | shasum -a 256) || sum=''
     elif command -v sha256sum >/dev/null 2>&1; then
@@ -834,7 +857,7 @@ ensure_container() {
     slug=$(owner_slug "$owner") || exit 1
     # Before any change: no hash tool refuses here, rather than after the old container is removed.
     sfx=""
-    if [[ $kind == home ]]; then sfx=$(serve_suffix "${CODEO_SERVE_HOME:-${CODEO_HOME:-$HOME/@CODENAME@}}") || exit 1; fi
+    if [[ $kind == home ]]; then sfx=$(serve_suffix "$(serve_home)") || exit 1; fi
     if [[ "$fresh_only" == 1 && "$rebuild" == 0 && "$state" != missing ]]; then
         n=$suffix
         if [[ "$tracked" == 1 ]]; then echo "codeo-container: warning: $name already exists on this host ($state)" >&2; fi

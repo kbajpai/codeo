@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# codeo-template: 165
+# codeo-template: 166
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
-# ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
+# ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
+# not a git checkout). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
 #
 #   codeo help
 #
@@ -299,19 +300,42 @@ valid_branch() {
     [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && "$1" != *..* ]]
 }
 
+# default_home: print the default internal directory when CODEO_HOME is unset: legacy $HOME/@CODENAME@ when it
+# already exists as a directory and is not a git checkout, else ${XDG_DATA_HOME:-$HOME/.local/share}/@CODENAME@
+# (honouring XDG_DATA_HOME when absolute). Keep in step with codeo-serve.sh, codeo-pool.sh, codeo-container.sh
+# and codeo-host.sh.
+default_home() {
+    local xdg
+    if [[ -n "${HOME:-}" && -d "$HOME/@CODENAME@" && ! -e "$HOME/@CODENAME@/.git" ]]; then
+        printf '%s\n' "$HOME/@CODENAME@"
+        return 0
+    fi
+    if [[ "${XDG_DATA_HOME:-}" == /* ]]; then
+        xdg=$XDG_DATA_HOME
+        while [[ "$xdg" == */ && "$xdg" != / ]]; do xdg=${xdg%/}; done
+        printf '%s\n' "${xdg%/}/@CODENAME@"
+        return 0
+    fi
+    [[ -n "${HOME:-}" ]] || return 1
+    printf '%s\n' "$HOME/.local/share/@CODENAME@"
+}
+
 # home_dir: print the directory holding the scripts and sandbox clones.
 home_dir() {
     local d=${CODEO_HOME:-}
     if [[ -z "$d" ]]; then
-        [[ -n "${HOME:-}" ]] || die "set CODEO_HOME or HOME"
-        d=$HOME/@CODENAME@
-        # In $(home_dir) this die ends only the subshell: callers must assign the result, or run ensure_home first.
-        # shellcheck disable=SC2088 # the tilde is message text, not a path
-        [[ ! -e "$d/.git" ]] ||
-            die "~/@CODENAME@ is a git checkout; set CODEO_HOME to the directory codeo should keep its files in"
+        d=$(default_home) || die "set CODEO_HOME or HOME"
     fi
     case $d in /*) ;; *) d=$PWD/$d ;; esac
     printf '%s\n' "$d"
+}
+
+# serve_home: print the directory holding serve.conf and pool.conf (never dies).
+serve_home() {
+    if [[ -n "${CODEO_SERVE_HOME:-}" ]]; then printf '%s\n' "$CODEO_SERVE_HOME"
+    elif [[ -n "${CODEO_HOME:-}" ]]; then printf '%s\n' "$CODEO_HOME"
+    else default_home 2>/dev/null || printf '%s\n' "/nonexistent/@CODENAME@"
+    fi
 }
 
 # abs_path_env <VAR> <always|slash>: make VAR, when set and non-empty, an absolute path against $PWD, so a later
@@ -344,7 +368,7 @@ SYNOPSIS
   codeo --version | -v
 
 DESCRIPTION
-  codeo wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default ~/@CODENAME@).
+  codeo wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@).
   A bad or missing argument, or an unknown command, prints a short usage on stderr, exits 2 and
   runs nothing. -h or --help among a command's arguments, before any --, prints that command's
   help; after a --, an argument that begins with - is a usage error.
@@ -375,7 +399,7 @@ EXIT STATUS
   sbx fails to list), 2 on a usage error; otherwise the script's status.
 
 ENVIRONMENT
-  CODEO_HOME        the directory holding the scripts and sandbox clones (default ~/@CODENAME@)
+  CODEO_HOME        the directory holding the scripts and sandbox clones (default ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or ~/@CODENAME@ when that already exists and is not a git checkout)
   CODEO_OWNER       not read: you are your GitHub login (gh auth login); codeo rm, shell and issue refuse another owner's
                     container unless --override "<words>" records why
   CODEO_RAW_URL     the base URL the scripts are downloaded from
@@ -388,7 +412,7 @@ ENVIRONMENT
                     on the issue's branch for issue), and CODEO_REPO_URL is not set,
                     else from the remote
   CODEO_POOL_TIMEOUT  seconds a pool host gets to answer a lookup before it is abandoned (a positive number; default 20, 0 and anything else is 20)
-  CODEO_SERVE_HOME  where serve.conf and pool.conf live (default $CODEO_HOME, else ~/@CODENAME@); the role of this host is read from it
+  CODEO_SERVE_HOME  where serve.conf and pool.conf live (default $CODEO_HOME, else ~/@CODENAME@ when that already exists and is not a git checkout, else ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@); the role of this host is read from it
   CODEO_SBX         the sbx program to run
   CODEO_SBX_IMAGE   a file holding the one-line image pin a sandbox starts from
   CODEO_HOME_CLONE  the explicit fallback home checkout; without it go and done use the home container
@@ -498,7 +522,7 @@ SYNOPSIS
   codeo home [--rebuild]
 
 DESCRIPTION
-  Start the home dev container from the scripts in $CODEO_HOME (default ~/@CODENAME@), downloading any
+  Start the home dev container from the scripts in $CODEO_HOME (default ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@), downloading any
   that are missing. It is the container codeo shell home opens a shell in. It first fast-forwards the home
   checkout in the container to origin when that checkout is clean on the base branch (a line starting home:
   says what it did or why it did not; CODEO_HOME_SYNC=off skips it). It runs only on the controller of a
@@ -517,7 +541,7 @@ EXIT STATUS
 
 ENVIRONMENT
   CODEO_OWNER     not read: you are your GitHub login (gh auth login)
-  CODEO_HOME      the directory holding the scripts and sandbox clones (default ~/@CODENAME@)
+  CODEO_HOME      the directory holding the scripts and sandbox clones (default ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or ~/@CODENAME@ when that already exists and is not a git checkout)
   CODEO_RAW_URL   the base URL the scripts are downloaded from
   CODEO_REPO_URL  the repository codeo clones and records removals against
   CODEO_TRACK     the tracker script codeo rm marks removals with
@@ -553,7 +577,7 @@ DESCRIPTION
   container: it needs sshd, adds one restricted key line to ~/.ssh/authorized_keys, and fills the
   @CODENAME@-serve-<owner> volume the home container mounts read-only; for a home container without the mount, run codeo home --rebuild. check reports
   whether the service is installed (the authorized_keys line, serve.conf and the volume are present; it does not contact sshd), and changes nothing. uninstall removes the authorized_keys line, serve.conf and the volume (or, when a container still uses the volume, the key files on it);
-  nothing else is touched. The scripts come from $CODEO_HOME (default ~/@CODENAME@), downloaded when missing. No request
+  nothing else is touched. The scripts come from $CODEO_HOME (default ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@), downloaded when missing. No request
   words are accepted from the command line: the service answers requests from the home container only.
   The pool is more hosts that start issue containers too. add enrols a host over your own ssh login (no prompt: the
   login must work with BatchMode), and the home container's starts then rotate across the pool; the host needs codeo
@@ -590,9 +614,9 @@ EXIT STATUS
   otherwise the status of the script that ran
 
 ENVIRONMENT
-  CODEO_HOME        the directory holding the scripts and sandbox clones (default ~/@CODENAME@)
+  CODEO_HOME        the directory holding the scripts and sandbox clones (default ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or ~/@CODENAME@ when that already exists and is not a git checkout)
   CODEO_RAW_URL     the base URL the scripts are downloaded from
-  CODEO_SERVE_HOME  where serve.conf and pool.conf live (default $CODEO_HOME, else ~/@CODENAME@)
+  CODEO_SERVE_HOME  where serve.conf and pool.conf live (default $CODEO_HOME, else ~/@CODENAME@ when that already exists and is not a git checkout, else ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@)
   CODEO_SERVE_PORT  the sshd port the home container connects to (default 22), read by serve install
   CODEO_NO_GH_AUTH
                   set (not empty or 0), every token source is ignored: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
@@ -643,7 +667,7 @@ EXIT STATUS
 
 ENVIRONMENT
   CODEO_OWNER      not read: you are your GitHub login (gh auth login)
-  CODEO_HOME       the directory holding the scripts and sandbox clones (default ~/@CODENAME@)
+  CODEO_HOME       the directory holding the scripts and sandbox clones (default ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or ~/@CODENAME@ when that already exists and is not a git checkout)
   CODEO_RAW_URL    the base URL the scripts are downloaded from
   CODEO_REPO_URL   the repository codeo clones and records removals against
   CODEO_TRACK      the tracker script codeo rm marks removals with
@@ -694,7 +718,7 @@ EXIT STATUS
 
 ENVIRONMENT
   CODEO_OWNER      not read: you are your GitHub login (gh auth login)
-  CODEO_HOME       the directory holding the scripts and sandbox clones (default ~/@CODENAME@)
+  CODEO_HOME       the directory holding the scripts and sandbox clones (default ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or ~/@CODENAME@ when that already exists and is not a git checkout)
   CODEO_RAW_URL    the base URL the scripts are downloaded from
   CODEO_REPO_URL   the repository codeo clones and records removals against
   CODEO_TRACK      the tracker script codeo rm marks removals with
@@ -748,7 +772,7 @@ EXIT STATUS
 
 ENVIRONMENT
   CODEO_OWNER      not read: you are your GitHub login (gh auth login)
-  CODEO_HOME       the directory holding the scripts and sandbox clones (default ~/@CODENAME@)
+  CODEO_HOME       the directory holding the scripts and sandbox clones (default ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or ~/@CODENAME@ when that already exists and is not a git checkout)
   CODEO_RAW_URL    the base URL the scripts are downloaded from
   CODEO_REPO_URL   the repository codeo records overrides against
   CODEO_SBX        the sbx program to run
@@ -809,7 +833,7 @@ EXIT STATUS
 
 ENVIRONMENT
   CODEO_OWNER not read: you are your GitHub login (gh auth login)
-  CODEO_HOME  the directory holding the scripts and sandbox clones (default ~/@CODENAME@)
+  CODEO_HOME  the directory holding the scripts and sandbox clones (default ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or ~/@CODENAME@ when that already exists and is not a git checkout)
   CODEO_SBX   the sbx program to run
 
 EXAMPLES
@@ -860,7 +884,7 @@ EXIT STATUS
 
 ENVIRONMENT
   CODEO_OWNER     not read: you are your GitHub login (gh auth login)
-  CODEO_HOME      the directory holding the scripts and sandbox clones (default ~/@CODENAME@)
+  CODEO_HOME      the directory holding the scripts and sandbox clones (default ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or ~/@CODENAME@ when that already exists and is not a git checkout)
   CODEO_RAW_URL   the base URL the scripts are downloaded from
   CODEO_REPO_URL  the repository codeo clones and records removals against; it also decides which repository's containers count
   CODEO_TRACK     the tracker script codeo rm marks removals with
@@ -916,7 +940,7 @@ EXIT STATUS
 ENVIRONMENT
   CODEO_HOME_CLONE  the explicit fallback home checkout; without it go and done use the home container
   CODEO_OWNER       not read: you are your GitHub login (gh auth login)
-  CODEO_HOME        the directory holding the scripts and sandbox clones (default ~/@CODENAME@)
+  CODEO_HOME        the directory holding the scripts and sandbox clones (default ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or ~/@CODENAME@ when that already exists and is not a git checkout)
   CODEO_RAW_URL     the base URL the scripts are downloaded from
   CODEO_REPO_URL    the repository codeo clones and records removals against
   CODEO_TRACK       the tracker script codeo rm marks removals with
@@ -966,7 +990,7 @@ EXIT STATUS
 
 ENVIRONMENT
   CODEO_HOME_CLONE  the explicit fallback home checkout; without it go and done use the home container
-  CODEO_HOME        the directory holding the scripts and sandbox clones (default ~/@CODENAME@)
+  CODEO_HOME        the directory holding the scripts and sandbox clones (default ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or ~/@CODENAME@ when that already exists and is not a git checkout)
   CODEO_RAW_URL     the base URL the scripts are downloaded from
   CODEO_REPO_URL    the repository codeo clones and records removals against
   CODEO_TRACK       the tracker script codeo rm marks removals with
@@ -1007,7 +1031,7 @@ EXIT STATUS
   2  usage error
 
 ENVIRONMENT
-  CODEO_HOME  the directory holding the scripts and sandbox clones (default ~/@CODENAME@)
+  CODEO_HOME  the directory holding the scripts and sandbox clones (default ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or ~/@CODENAME@ when that already exists and is not a git checkout)
 
 EXAMPLES
   codeo default
@@ -1079,7 +1103,7 @@ EXIT STATUS
   143  interrupted by SIGTERM (nothing was changed unless the install had finished)
 
 ENVIRONMENT
-  CODEO_HOME      the directory holding the scripts and sandbox clones (default ~/@CODENAME@)
+  CODEO_HOME      the directory holding the scripts and sandbox clones (default ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or ~/@CODENAME@ when that already exists and is not a git checkout)
   CODEO_RAW_URL   the whole base URL the scripts are downloaded from; no release is looked up and
                   SHA256SUMS is not checked
   CODEO_REPO_URL  the git repository the release tags are read from; the files come from
@@ -1753,14 +1777,14 @@ pool_run() {
 }
 
 # serve_role: print this host's role in a pool: unconfigured, controller or worker; always succeeds. Read from
-# serve.conf alone, in the serve home (CODEO_SERVE_HOME, else CODEO_HOME, else ~/@CODENAME@; never home_dir, which
-# dies on a git checkout). First match wins: no serve.conf is unconfigured; role=controller or role=worker is that
-# role (any other role= value is ignored); kind=installed or a serve.known_hosts file is a controller; name=local is
-# a controller; any other name= is a worker; with no name, unconfigured. A trailing CR is dropped. Keep in step with
-# codeo-pool.sh.
+# serve.conf alone, in the serve home (CODEO_SERVE_HOME, else CODEO_HOME, else legacy ~/@CODENAME@ when it
+# exists and is not a git checkout, else ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@). First match wins: no
+# serve.conf is unconfigured; role=controller or role=worker is that role (any other role= value is ignored);
+# kind=installed or a serve.known_hosts file is a controller; name=local is a controller; any other name= is a
+# worker; with no name, unconfigured. A trailing CR is dropped. Keep in step with codeo-pool.sh.
 serve_role() {
     local home conf key value role="" kind="" name=""
-    home="${CODEO_SERVE_HOME:-${CODEO_HOME:-${HOME:-/nonexistent}/@CODENAME@}}"
+    home=$(serve_home)
     conf="$home/serve.conf"
     if [[ ! -r "$conf" || ! -f "$conf" ]]; then echo unconfigured; return 0; fi
     while IFS='=' read -r key value || [[ -n "$key" ]]; do
@@ -1784,7 +1808,7 @@ serve_role() {
 need_not_worker() {
     [[ "$(serve_role)" == worker ]] || return 0
     local name
-    name=$(grep -m1 '^name=' "${CODEO_SERVE_HOME:-${CODEO_HOME:-${HOME:-/nonexistent}/@CODENAME@}}/serve.conf" 2>/dev/null || true)
+    name=$(grep -m1 '^name=' "$(serve_home)/serve.conf" 2>/dev/null || true)
     name=${name#name=}
     name=${name//$'\r'/}
     die "$1: this host is a worker (${name:-unnamed}); run codeo $1 on the controller"
@@ -2049,7 +2073,7 @@ cmd_issue() {
         # start is local, and a controller with a pool says so.
         pool_holder "$n" force
         [[ "$holder_host" == local ]] || die "issue: #$n's container is on $holder_host; enter it with codeo shell $n"
-        pool_home="${CODEO_SERVE_HOME:-${CODEO_HOME:-${HOME:-/nonexistent}/@CODENAME@}}"
+        pool_home=$(serve_home)
         # go's fallback passes CODEO_ISSUE_QUIET_POOL_NOTE: it has just tried the pool, so the note would mislead.
         if [[ "$(serve_role)" == controller && -s "$pool_home/pool.conf" && ! -v CODEO_ISSUE_QUIET_POOL_NOTE ]]; then
             echo "codeo: note: starting on this machine; codeo go $n or /codeo:init starts it on a pool host" >&2
@@ -2664,7 +2688,7 @@ track_note=""
 track_mark() {
     local home tracker
     # shellcheck disable=SC2088 # the tilde is text for the message below; the fallback is not expanded
-    home=$(home_dir 2>/dev/null) || home="~/@CODENAME@" # a refused home directory must not stop a removal
+    home=$(home_dir 2>/dev/null) || home="~/.local/share/@CODENAME@" # a missing HOME must not stop a removal
     tracker=${CODEO_TRACK:-$home/codeo-track.sh}
     if [[ ! -f "$tracker" ]]; then
         [[ -n "$track_note" ]] ||
@@ -3995,7 +4019,10 @@ and
 which live in
 .B $CODEO_HOME
 (default
-.BR ~/@CODENAME@ ).
+.BR ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@ ,
+or
+.B ~/@CODENAME@
+when that already exists as a directory and is not a git checkout).
 A bad or missing argument, or an unknown command, prints a short usage on stderr, exits 2 and runs nothing.
 \fB\-h\fR or \fB\-\-help\fR among a command's arguments, before any \fB\-\-\fR, prints that command's help;
 after a \fB\-\-\fR, an argument that begins with \- is a usage error.
@@ -4230,7 +4257,7 @@ The dev container image is built from the first of these that applies: \fBCODEO_
 The build says which source it used.
 .TP
 .B CODEO_HOME
-The directory holding the scripts and sandbox clones (default \fB~/@CODENAME@\fR).
+The directory holding the scripts and sandbox clones (default \fB${XDG_DATA_HOME:-~/.local/share}/@CODENAME@\fR, or \fB~/@CODENAME@\fR when that already exists as a directory and is not a git checkout).
 .TP
 .B CODEO_OWNER
 Ignored. Your dev containers belong to your GitHub login (\fBgh api user\fR); with no login \fBlist\fR (when \fBdocker\fR is installed and answers), \fBhome\fR, \fBopen\fR, \fBrm\fR, \fBshell\fR, \fBissue\fR, \fBserve install\fR, \fBserve check\fR, \fBserve uninstall\fR, \fBserve add\fR and \fBserve remove\fR print \fBcannot tell who you are: gh could not answer. Sign in with gh auth login; on a macOS host reached over ssh the token must not sit in the locked login keychain (gh auth login \-\-insecure\-storage)\fR (\fBrm\fR and \fBshell\fR do not ask with \fB\-\-sandbox\fR, \fBopen\fR does not ask with \fB\-\-sandbox\fR, and \fBissue\fR does not ask with \fB\-\-sandbox\fR or when \fBcodeo default sandbox\fR saved the sandbox as the default and \fB\-\-container\fR is not given). \fBhome\fR and \fBshell home\fR, and \fBissue\fR unless it starts a sandbox, print \fBDocker is not available\fR before they ask, when Docker is missing or does not answer. The other serve verbs (hosts, authorize, deauthorize and holds) do not ask, and neither does \fBserve uninstall\fR on a worker with a name. A refusal prints \fBnote: CODEO_OWNER is ignored\fR when it is set.
@@ -4258,7 +4285,7 @@ The container's clone and the proof checks of \fBcodeo rm\fR try the container's
 \fBcodeo done\fR fetches in the home container (or the host clone, when that is the home) under that environment's own credentials; only the sandbox route clones with the host's git and its credentials.
 .TP
 .B CODEO_SERVE_HOME
-Where \fBserve.conf\fR and \fBpool.conf\fR live (default \fB$CODEO_HOME\fR, else \fB~/@CODENAME@\fR).
+Where \fBserve.conf\fR and \fBpool.conf\fR live (default \fB$CODEO_HOME\fR, else \fB~/@CODENAME@\fR when that already exists as a directory and is not a git checkout, else \fB${XDG_DATA_HOME:-~/.local/share}/@CODENAME@\fR).
 .TP
 .B CODEO_POOL_TIMEOUT
 Seconds a pool host gets to answer a lookup or status call before it is abandoned and reads as \fBdocker did not answer\fR (a positive number; default 20, 0 and anything else is 20).
@@ -4308,6 +4335,9 @@ The Mac \fBcodeo gate\fR runs \fBtests/mac\-check.sh\fR on over ssh; it override
 .B XDG_CONFIG_HOME
 Where \fBcodeo gate config\fR keeps your own gate settings: \fBcodeo/gate.json\fR under it when it is an absolute path, else under \fB$HOME/.config\fR.
 .TP
+.B XDG_DATA_HOME
+Where \fBcodeo\fR keeps its default internal state directory (\fB@CODENAME@\fR under it when it is an absolute path, else under \fB$HOME/.local/share\fR) when \fBCODEO_HOME\fR is unset and legacy \fB~/@CODENAME@\fR is absent or a git checkout.
+.TP
 .B HOME
 Where \fBcodeo update\fR installs this page (\fB$HOME/.local/share/man/man1\fR) and the completions (\fB$HOME/.local/share/bash\-completion/completions\fR, \fB$HOME/.local/share/zsh/site\-functions\fR).
 Any other \fBcodeo\fR command installs the page there when it is missing.
@@ -4317,7 +4347,7 @@ Any other \fBcodeo\fR command installs the page there when it is missing.
 The command.
 .TP
 .B $CODEO_HOME
-Default \fB~/@CODENAME@\fR.
+Default \fB${XDG_DATA_HOME:-~/.local/share}/@CODENAME@\fR (or legacy \fB~/@CODENAME@\fR when it already exists as a directory and is not a git checkout).
 Holds \fBcodeo-container.sh\fR, \fBcodeo-host.sh\fR, \fBcodeo-track.sh\fR, \fBcodeo-serve.sh\fR, \fBcodeo-pool.sh\fR and \fBcodeo-sandbox.sh\fR, the file \fBpool.conf\fR, and the sandbox clones.
 .TP
 .B $CODEO_HOME/default

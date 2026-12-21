@@ -1382,13 +1382,54 @@ t_a_trailing_slash_names_the_same_volume() {
         CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$scratch/bin:$PATH" \
         "$bash_abs" "$serve" check >"$scratch/out" 2>/dev/null || true
     [[ "$(<"$scratch/out")" == *"volume codeo-serve-tester$vsuf: "* ]] || fail "slash, non-default: $(<"$scratch/out")"
-    # the default home, with and without a slash, has no suffix
-    for h in "$HOME/codeo" "$HOME/codeo/" "$HOME/codeo//"; do
+    # both standard default homes (~/<codename> and ~/.local/share/<codename>), with and without a slash, have no suffix
+    for h in "$HOME/codeo" "$HOME/codeo/" "$HOME/codeo//" "$HOME/.local/share/codeo" "$HOME/.local/share/codeo/" "$HOME/.local/share/codeo//"; do
         CODEO_SERVE_HOME="$h" CODEO_SSH_DIR="$scratch/ssh" CODEO_SSHD_KEY="$scratch/hostkey.pub" \
             CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$scratch/bin:$PATH" \
             "$bash_abs" "$serve" check >"$scratch/out" 2>/dev/null || true
         [[ "$(<"$scratch/out")" == *"volume codeo-serve-tester: "* ]] || fail "default $h: $(<"$scratch/out")"
     done
+}
+
+t_serve_default_home_xdg_and_legacy_precedence() {
+    local fh=$scratch/fh xdg=$scratch/xdg vol
+    # 1. Fresh host: uses ~/.local/share/codeo with unsuffixed volume and never creates ~/codeo.
+    inst_reset
+    : >"$calls"
+    rm -rf "$fh" "$xdg"
+    mkdir -p "$fh" "$xdg"
+    env -u CODEO_SERVE_HOME -u CODEO_HOME -u XDG_DATA_HOME HOME="$fh" CODEO_SSH_DIR="$scratch/ssh" \
+        CODEO_SSHD_KEY="$scratch/hostkey.pub" CODEO_REPO_URL=https://example.invalid/codeo.git \
+        PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" install >"$scratch/out" 2>&1 || fail "fresh install: $(<"$scratch/out")"
+    [[ -f "$fh/.local/share/codeo/serve.conf" ]] || fail "fresh: serve.conf not in ~/.local/share/codeo"
+    [[ ! -e "$fh/codeo" ]] || fail "fresh: ~/codeo was created"
+    grep -qF "CODEO_SERVE_HOME=$fh/.local/share/codeo " "$scratch/ssh/authorized_keys" || fail "fresh forced command: $(<"$scratch/ssh/authorized_keys")"
+    grep -q '^docker run --rm -i .* -v codeo-serve-tester:/d ' "$calls" || fail "fresh volume: $(<"$calls")"
+
+    # 2. Git clone at ~/codeo: falls through to ~/.local/share/codeo (or XDG_DATA_HOME/codeo) without error.
+    inst_reset
+    : >"$calls"
+    rm -rf "$fh" "$xdg"
+    mkdir -p "$fh/codeo/.git" "$xdg"
+    env -u CODEO_SERVE_HOME -u CODEO_HOME HOME="$fh" XDG_DATA_HOME="$xdg" CODEO_SSH_DIR="$scratch/ssh" \
+        CODEO_SSHD_KEY="$scratch/hostkey.pub" CODEO_REPO_URL=https://example.invalid/codeo.git \
+        PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" install >"$scratch/out" 2>&1 || fail "xdg install: $(<"$scratch/out")"
+    [[ -f "$xdg/codeo/serve.conf" ]] || fail "xdg: serve.conf not in XDG_DATA_HOME/codeo"
+    [[ ! -e "$fh/codeo/serve.conf" ]] || fail "xdg: wrote into git clone ~/codeo"
+    vol=$(grep '^docker run --rm -i ' "$calls" | sed -n '1s/.* -v \(codeo-serve-tester[^: ]*\):\/d .*/\1/p')
+    [[ "$vol" =~ ^codeo-serve-tester-[0-9a-f]{8}$ ]] || fail "xdg custom volume: $vol"
+
+    # 3. Legacy ~/codeo (existing dir without .git): keeps ~/codeo and unsuffixed volume even with XDG_DATA_HOME set.
+    inst_reset
+    : >"$calls"
+    rm -rf "$fh" "$xdg"
+    mkdir -p "$fh/codeo" "$xdg"
+    env -u CODEO_SERVE_HOME -u CODEO_HOME HOME="$fh" XDG_DATA_HOME="$xdg" CODEO_SSH_DIR="$scratch/ssh" \
+        CODEO_SSHD_KEY="$scratch/hostkey.pub" CODEO_REPO_URL=https://example.invalid/codeo.git \
+        PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" install >"$scratch/out" 2>&1 || fail "legacy install: $(<"$scratch/out")"
+    [[ -f "$fh/codeo/serve.conf" ]] || fail "legacy: serve.conf not in ~/codeo"
+    [[ ! -e "$xdg/codeo" ]] || fail "legacy: wrote XDG_DATA_HOME/codeo"
+    grep -q '^docker run --rm -i .* -v codeo-serve-tester:/d ' "$calls" || fail "legacy volume: $(<"$calls")"
 }
 
 t_check_reports_missing_parts() {
@@ -2820,6 +2861,7 @@ cases=(
     t_check_on_a_controller_prints_its_role_and_keeps_every_check
     t_check_on_an_unconfigured_host
     t_check_reports_a_second_codeo_serve_line_on_a_controller
+    t_serve_default_home_xdg_and_legacy_precedence
 )
 
 for current in "${cases[@]}"; do

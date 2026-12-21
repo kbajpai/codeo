@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 32
+# codeo-template: 33
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -75,7 +75,7 @@ EXIT STATUS
   2  a usage error
 
 ENVIRONMENT
-  CODEO_SERVE_HOME  where serve.conf, pool.conf and the known_hosts files live (default $CODEO_HOME, else ~/@CODENAME@)
+  CODEO_SERVE_HOME  where serve.conf, pool.conf and the known_hosts files live (default $CODEO_HOME, else ~/@CODENAME@ when that already exists and is not a git checkout, else ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@)
   CODEO_HOME        the codeo home when CODEO_SERVE_HOME is not set
   Who the containers belong to is your GitHub login, as gh api user answers it; CODEO_OWNER is not read.
   CODEO_POOL_TIMEOUT seconds a pool host gets to answer holder's lookup before it is abandoned (a positive number of seconds; default 20, 0 and anything else is 20)
@@ -102,8 +102,27 @@ valid_login() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,38}$ ]]; }
 valid_address() { [[ "$1" =~ ^[A-Za-z0-9._:-]+$ && "$1" != -* ]]; }
 valid_port() { [[ "$1" =~ ^[1-9][0-9]{0,4}$ ]] && (($1 <= 65535)); }
 
-# serve_home: where serve.conf and the pool files live. Keep in step with codeo-serve.sh.
-serve_home() { echo "${CODEO_SERVE_HOME:-${CODEO_HOME:-$HOME/@CODENAME@}}"; }
+# default_home, serve_home: where serve.conf and the pool files live. Keep in step with codeo-serve.sh.
+default_home() {
+    local xdg
+    if [[ -n "${HOME:-}" && -d "$HOME/@CODENAME@" && ! -e "$HOME/@CODENAME@/.git" ]]; then
+        printf '%s\n' "$HOME/@CODENAME@"
+        return 0
+    fi
+    if [[ "${XDG_DATA_HOME:-}" == /* ]]; then
+        xdg=$XDG_DATA_HOME
+        while [[ "$xdg" == */ && "$xdg" != / ]]; do xdg=${xdg%/}; done
+        printf '%s\n' "${xdg%/}/@CODENAME@"
+        return 0
+    fi
+    printf '%s\n' "${HOME:-}/.local/share/@CODENAME@"
+}
+serve_home() {
+    if [[ -n "${CODEO_SERVE_HOME:-}" ]]; then printf '%s\n' "$CODEO_SERVE_HOME"
+    elif [[ -n "${CODEO_HOME:-}" ]]; then printf '%s\n' "$CODEO_HOME"
+    else default_home
+    fi
+}
 
 # conf_value <key>: the value of <key> in serve.conf read with a line loop (never sourced); empty when there is none.
 # Keep in step with codeo-serve.sh.
@@ -148,14 +167,14 @@ owner_slug() {
 serve_volume=""
 home_image=""
 legacy_home_image="@CODENAME@-dev:@CODENAME@-home"
-# serve_suffix <serve home>: empty for the default home ($HOME/@CODENAME@), else "-" and the first 8 hex characters of the
-# SHA-256 of the home's path, so installs with different homes keep separate volumes. The same text is in codeo-serve.sh,
-# codeo-pool.sh and codeo-container.sh (the home container's mount): they must agree.
+# serve_suffix <serve home>: empty for a standard default home ($HOME/@CODENAME@ or $HOME/.local/share/@CODENAME@), else
+# "-" and the first 8 hex characters of the SHA-256 of the home's path, so installs with different homes keep separate
+# volumes. The same text is in codeo-serve.sh, codeo-pool.sh and codeo-container.sh (the home container's mount): they must agree.
 serve_suffix() {
     local sum home=$1
     # Trailing slashes name the same directory (a lone / stays).
     while [[ "$home" == ?*/ ]]; do home=${home%/}; done
-    [[ "$home" != "$HOME/@CODENAME@" ]] || return 0
+    [[ "$home" != "$HOME/@CODENAME@" && "$home" != "$HOME/.local/share/@CODENAME@" ]] || return 0
     if command -v shasum >/dev/null 2>&1; then
         sum=$(printf '%s' "$home" | shasum -a 256) || sum=''
     elif command -v sha256sum >/dev/null 2>&1; then
