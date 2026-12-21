@@ -61,7 +61,7 @@ must_precede 'the leftover-landed-path check sits before the build step' 'git st
 must_precede 'the first-task rule sits in step 5' '5. **Invoke the plan'\''s own required sub-skill' 'the first task'\''s commit stages the landed paths by name'
 spos() { awk -v h="$1" 'BEGIN{print index(ENVIRON["T"], h)}'; }
 export T="$spec_step"
-q_dir=$(spos 'mktemp -d'); q_man=$(spos 'review.sh" manifest tests'); q_run=$(spos 'review.sh" run tests')
+q_dir=$(spos 'mktemp -d'); q_man=$(spos 'review.sh" manifest --boundary b tests'); q_run=$(spos 'review.sh" run --boundary b tests')
 q_stage=$(spos 'spec-tests.sh" stage'); q_show=$(spos 'in the conversation'); q_yes=$(spos 'only after the engineer says yes to the diff')
 q_land=$(spos 'spec-tests.sh" land')
 if ! ((q_dir > 0 && q_man > q_dir && q_run > q_man && q_stage > q_run && q_show > q_stage && q_yes > q_show && q_land > q_yes)); then

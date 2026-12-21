@@ -265,8 +265,8 @@ is the container the message names.
    byte count, and never calls agy. Tell the engineer, in your own words, which files and how many
    bytes will be sent; when `repoContext` is true (`review.sh settings` prints it), say that the whole
    committed tree at `HEAD` goes to Google as well and wait for an explicit yes; when `CODEO_REVIEW_DEFAULT`
-   pre-filled the cue (rather than a typed cue), always wait for an explicit yes before sending; otherwise
-   tell the engineer what is sent and run. A *no* the engineer gives to the send
+   pre-filled the cue (rather than a typed cue), always wait for an explicit yes before sending;
+   otherwise tell the engineer what is sent and run. A *no* the engineer gives to the send
    is treated as agy not having run, with the cause `declined by the engineer`, and the choices
    below follow: when `CODEO_REVIEW_DEFAULT=agy` was pre-filled (not typed), proceed cleanly with
    Claude's review alone; with typed `agy` alone, *switch to Claude* or *stop*; with `agy & claude`, only *go on with

@@ -23,8 +23,10 @@ check_skill() {
     grep -qF -- 'whether or not the helper succeeded' "$file" || fail "$1 — no cleanup on failure"
     grep -qF -- '(exit 10 not installed, 11 not signed in, 12 timed out,' "$file" || fail "$1 — no exit-code list"
     grep -qF -- '13 agy error, 14 unusable output, 15 refused input)' "$file" || fail "$1 — no exit-code list tail"
-    grep -qF -- 'scripts/review.sh" run '"$2" "$file" || fail "$1 — no scripts/review.sh\" run $2"
-    grep -qF -- 'scripts/review.sh" manifest '"$2" "$file" || fail "$1 — no scripts/review.sh\" manifest $2"
+    local b=""
+    [[ "$1" != qc ]] || b="--boundary a "
+    grep -qF -- 'scripts/review.sh" run '"$b$2" "$file" || fail "$1 — no scripts/review.sh\" run $b$2"
+    grep -qF -- 'scripts/review.sh" manifest '"$b$2" "$file" || fail "$1 — no scripts/review.sh\" manifest $b$2"
 }
 
 check_skill qc qc
@@ -63,7 +65,7 @@ want='**Engine cue.** This skill'"'"'s only agy role is the context map, asked f
 grep -qxF -- "$want" "$file" || fail "init — no context-map Engine cue paragraph"
 first=$(awk 'BEGIN{n=0} /^---$/{n++; next} n>=2 && NF{print; exit}' "$file")
 [[ "$first" == "$precedence" ]] || fail "init — precedence sentence is not the first body line"
-for s in 'scripts/review.sh" manifest map' 'scripts/review.sh" run map' 'mktemp -d' 'outside the repository' \
+for s in 'scripts/review.sh" manifest --boundary a map' 'scripts/review.sh" run --boundary a map' 'mktemp -d' 'outside the repository' \
     'whether or not the helper succeeded' '(exit 10 not installed, 11 not signed in, 12 timed out,' \
     '13 agy error, 14 unusable output, 15 refused input)' 'agy map declined by the engineer' 'agy map not run:'; do
     grep -qF -- "$s" "$file" || fail "init — no [$s]"
@@ -75,7 +77,7 @@ want='**Engine cue.** This skill'"'"'s only agy role is blind spec tests, asked 
 grep -qxF -- "$want" "$file" || fail "implement — no spec-tests Engine cue paragraph"
 first=$(awk 'BEGIN{n=0} /^---$/{n++; next} n>=2 && NF{print; exit}' "$file")
 [[ "$first" == "$precedence" ]] || fail "implement — precedence sentence is not the first body line"
-for s in 'criteria.md' 'approved-plan.md' 'conventions.md' 'scripts/review.sh" manifest tests' 'scripts/review.sh" run tests' \
+for s in 'criteria.md' 'approved-plan.md' 'conventions.md' 'scripts/review.sh" manifest --boundary b tests' 'scripts/review.sh" run --boundary b tests' \
     'scripts/spec-tests.sh" stage' 'scripts/spec-tests.sh" land' 'mktemp -d' 'outside every repository and worktree' \
     'only after the engineer says yes to the diff' 'agy tests declined by the engineer' 'agy tests not run:' \
     '(exit 10 not installed, 11 not signed in, 12 timed out,' '13 agy error, 14 unusable output, 15 refused input)'; do
