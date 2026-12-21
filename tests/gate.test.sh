@@ -2039,7 +2039,26 @@ t_queue_and_unqueue_resolve_current_branch_pr_or_fail_cleanly() {
     assert_eq "extra arg rc" 2 "$rc"
 }
 
+t_run_emits_phase_progress_on_stderr_without_ansi() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    gate_run run 7 --dry-run
+    assert_eq "rc" 0 "$rc"
+    assert_eq "stdout unchanged" "codeo gate: PR #7 validated (dry run); nothing merged or written" "$out"
+    assert_contains "PR header" "codeo gate: PR #7" "$err"
+    assert_contains "fetch phase" "fetch & worktree" "$err"
+    assert_contains "trial merge phase" "trial merge" "$err"
+    assert_contains "qc-verdict gate" "qc-verdict" "$err"
+    assert_contains "tests gate" "tests" "$err"
+    assert_lacks "no ANSI escape" $'\033' "$err"
+    assert_lacks "no CR" $'\r' "$err"
+    CODEO_PROGRESS=0 gate_run run 7 --dry-run
+    assert_eq "quiet rc" 0 "$rc"
+    assert_lacks "CODEO_PROGRESS=0 silences progress" "trial merge" "$err"
+}
+
 cases=(
+    t_run_emits_phase_progress_on_stderr_without_ansi
     t_no_args_and_unknown_subcommand_exit_2
     t_help_lists_the_five_subcommands
     t_settings_defaults

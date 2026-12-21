@@ -153,7 +153,7 @@ t_done_names_the_failed_proof_and_removes_nothing() {
         printf '5\tfailed\t%s\n' "$p" >"$cm_dir/prove_out"
         done_run done 5 --container
         [[ "$cm_status" -eq 1 ]] || fail "$p: exit $cm_status"
-        [[ "$cm_err" == "codeo: done: #5 is not finished: $p failed; nothing removed" ]] || fail "$p: stderr: $cm_err"
+        grep -qxF "codeo: done: #5 is not finished: $p failed; nothing removed" "$cm_dir/err" || fail "$p: stderr: $cm_err"
         ! grep -q '^docker' "$cm_dir/calls" || fail "$p: docker called"
         ! grep -qE 'cleanup.sh record|intake.sh' "$cm_dir/calls" || fail "$p: recorded"
     done
@@ -215,7 +215,7 @@ t_done_container_not_found_records_nothing() {
     done_setup "$current"
     touch "$cm_dir/gone" "$cm_dir/start_fail"
     done_run done 5 --container
-    [[ "$cm_status" -eq 1 && "$cm_err" == "codeo: no container codeo-alice-5 found; nothing removed" ]] || fail "$cm_status $cm_err"
+    [[ "$cm_status" -eq 1 ]] && grep -qxF "codeo: no container codeo-alice-5 found; nothing removed" "$cm_dir/err" || fail "$cm_status $cm_err"
     ! grep -qE 'cleanup.sh record|intake.sh' "$cm_dir/calls" || fail "recorded"
 }
 
@@ -224,7 +224,7 @@ t_done_record_failure_warns_and_exits_zero() {
     touch "$cm_dir/record_fail"
     done_run done 5 --container
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status"
-    [[ "$cm_err" == "codeo: warning: #5 was removed but the removal was not recorded: cleanup: no origin" ]] || fail "stderr: $cm_err"
+    grep -qxF "codeo: warning: #5 was removed but the removal was not recorded: cleanup: no origin" "$cm_dir/err" || fail "stderr: $cm_err"
     ! grep -q 'intake.sh' "$cm_dir/calls" || fail "committed after a failed record"
 }
 
@@ -324,7 +324,7 @@ t_done_without_any_home_says_what_to_run() {
     cm_cwd="$cm_dir/h"
     done_run done 5
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
-    [[ "$cm_err" == "codeo: done: no home container and no home checkout: run codeo home, sign in to claude in it with codeo shell home, then run this again" ]] || fail "stderr: $cm_err"
+    grep -qxF "codeo: done: no home container and no home checkout: run codeo home, sign in to claude in it with codeo shell home, then run this again" "$cm_dir/err" || fail "stderr: $cm_err"
     ! grep -q 'cleanup.sh' "$cm_dir/calls" || fail "cleanup called"
 }
 
@@ -444,7 +444,7 @@ t_go_missing_jq_stops_before_the_board() {
     rm -f "$cm_dir/bin/jq" "$cm_dir/sys/jq"
     done_run go 5
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
-    [[ "$cm_err" == "codeo: go: home: jq is not installed" ]] || fail "stderr: $cm_err"
+    grep -qxF "codeo: go: home: jq is not installed" "$cm_dir/err" || fail "stderr: $cm_err"
     ! grep -qE '^(board.sh|claude|codeo-container)' "$cm_dir/calls" || fail "later step ran: $(cat "$cm_dir/calls")"
 }
 
@@ -453,7 +453,7 @@ t_go_missing_claude_stops_before_the_board() {
     rm -f "$cm_dir/bin/claude"
     done_run go 5
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
-    [[ "$cm_err" == "codeo: go: home: claude is not installed" ]] || fail "stderr: $cm_err"
+    grep -qxF "codeo: go: home: claude is not installed" "$cm_dir/err" || fail "stderr: $cm_err"
     ! grep -qE '^(board.sh|codeo-container)' "$cm_dir/calls" || fail "later step ran: $(cat "$cm_dir/calls")"
 }
 
@@ -474,7 +474,7 @@ t_go_existing_branch_stops_before_the_board() {
     printf 'feat/5-old\n' >"$cm_dir/has"
     done_run go 5
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
-    [[ "$cm_err" == "codeo: go: branch: "*"feat/5-old"*"codeo issue 5 feat/5-old"*"/codeo:init #5"* ]] || fail "stderr: $cm_err"
+    grep -q '^codeo: go: branch: .*feat/5-old.*codeo issue 5 feat/5-old.*/codeo:init #5' "$cm_dir/err" || fail "stderr: $cm_err"
     ! grep -qE '^(board.sh|claude|codeo-container)' "$cm_dir/calls" || fail "later step ran: $(cat "$cm_dir/calls")"
 }
 
@@ -494,14 +494,16 @@ t_go_stops_on_each_init_failure() {
         esac
         done_run go 5
         [[ "$cm_status" -eq 1 ]] || fail "$c: exit $cm_status"
-        [[ "$(head -n 1 "$cm_dir/err")" == "codeo: go: init: "* || "$(head -n 1 "$cm_dir/err")" == "codeo: go: verify: "* ]] || fail "$c: stderr: $cm_err"
+        local c_line
+        c_line=$(grep -m1 '^codeo: ' "$cm_dir/err" || true)
+        [[ "$c_line" == "codeo: go: init: "* || "$c_line" == "codeo: go: verify: "* ]] || fail "$c: stderr: $cm_err"
         [[ "$(grep -c '^codeo: ' "$cm_dir/err")" -eq 1 ]] || fail "$c: not one codeo line: $cm_err"
         ! grep -q '^codeo-container.sh' "$cm_dir/calls" || fail "$c: container step ran"
         case $c in
-            exit) [[ "$(head -n 1 "$cm_dir/err")" == "codeo: go: init: claude exited 1" ]] || fail "$c: $cm_err" ;;
+            exit) [[ "$c_line" == "codeo: go: init: claude exited 1" ]] || fail "$c: $cm_err" ;;
             nonjson) grep -q 'not JSON' <<<"$cm_err" || fail "$c: $cm_err" ;;
             subtype) grep -q 'error_max_turns' <<<"$cm_err" && grep -q '^    ran out$' "$cm_dir/err" || fail "$c: $cm_err" ;;
-            denied) [[ "$(head -n 1 "$cm_dir/err")" == "codeo: go: init: the run was denied permission (Bash, Write)" ]] && grep -q '^    blocked$' "$cm_dir/err" || fail "$c: $cm_err" ;;
+            denied) [[ "$c_line" == "codeo: go: init: the run was denied permission (Bash, Write)" ]] && grep -q '^    blocked$' "$cm_dir/err" || fail "$c: $cm_err" ;;
             nobranch) grep -q '^codeo: go: verify: ' "$cm_dir/err" && grep -q '^    Which scope do you want?$' "$cm_dir/err" || fail "$c: $cm_err" ;;
             two) grep -q '^codeo: go: verify: .*feat/5-x feat/5-y' "$cm_dir/err" || fail "$c: $cm_err" ;;
         esac
@@ -537,7 +539,9 @@ t_go_denied_run_without_a_branch_has_no_sign_out_hint() {
     cm_cwd="$cm_dir/h"
     done_run go 5
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
-    [[ "$cm_err" == $'codeo: go: init: the run was denied permission (Bash)\n    blocked' ]] || fail "stderr: $cm_err"
+    grep -qxF 'codeo: go: init: the run was denied permission (Bash)' "$cm_dir/err" &&
+        grep -qxF '    blocked' "$cm_dir/err" &&
+        ! grep -q 'sign in with codeo shell home' "$cm_dir/err" || fail "stderr: $cm_err"
     ! grep -q 'home-launch.sh start' "$cm_dir/calls" || fail "container step ran"
 }
 
@@ -559,7 +563,7 @@ t_go_unsuccessful_run_in_the_home_container_keeps_the_hint() {
     cm_cwd="$cm_dir/h"
     done_run go 5
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
-    [[ "$(sed -n 1p "$cm_dir/err")" == "codeo: go: init: the run did not succeed (error_max_turns)" ]] || fail "stderr: $cm_err"
+    grep -qxF "codeo: go: init: the run did not succeed (error_max_turns)" "$cm_dir/err" || fail "stderr: $cm_err"
     [[ "$(tail -n 1 "$cm_dir/err")" == "codeo: go: init: if claude is signed out, sign in with codeo shell home" ]] || fail "stderr: $cm_err"
 }
 
@@ -694,7 +698,7 @@ t_go_home_that_cannot_be_created_is_one_home_line() {
     cm_home="$cm_dir/afile/codeo"
     done_run go 5
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
-    [[ "$cm_err" == "codeo: go: home: could not create $cm_home" ]] || fail "stderr: $cm_err"
+    grep -qxF "codeo: go: home: could not create $cm_home" "$cm_dir/err" || fail "stderr: $cm_err"
     ! grep -qE '^(board.sh|claude)' "$cm_dir/calls" || fail "later step ran"
 }
 
@@ -715,7 +719,7 @@ t_go_shows_the_last_claude_stderr_line() {
     echo '{"result":"partial"}' >"$cm_dir/claude_out"
     done_run go 5
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
-    [[ "$(head -n 1 "$cm_dir/err")" == "codeo: go: init: claude exited 1: not logged in" ]] || fail "stderr: $cm_err"
+    grep -qxF "codeo: go: init: claude exited 1: not logged in" "$cm_dir/err" || fail "stderr: $cm_err"
     [[ "$(grep -c '^codeo: ' "$cm_dir/err")" -eq 1 ]] || fail "not one codeo line: $cm_err"
     grep -q '^    partial$' "$cm_dir/err" || fail "result text missing: $cm_err"
 }
@@ -756,7 +760,7 @@ t_go_refuses_a_card_that_is_not_ready() {
             unset) want="codeo: go: board: the card of #5 is without a status, not Ready; nothing started: run /codeo:triage and mark it Ready" ;;
             *) want="codeo: go: board: the card of #5 is $s, not Ready; nothing started: run /codeo:triage and mark it Ready" ;;
         esac
-        [[ "$cm_err" == "$want" ]] || fail "$s: stderr: $cm_err"
+        grep -qxF "$want" "$cm_dir/err" || fail "$s: stderr: $cm_err"
         ! grep -qE '^(board.sh set|claude|home-launch|codeo-container)' "$cm_dir/calls" || fail "$s: later step ran: $(cat "$cm_dir/calls")"
         [[ "$cm_out" == "" ]] || fail "$s: stdout: $cm_out"
     done
@@ -768,7 +772,7 @@ t_go_custom_ready_name_is_named_in_the_refusal() {
     echo Done >"$cm_dir/board_status"
     done_run go 5
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
-    [[ "$cm_err" == "codeo: go: board: the card of #5 is Done, not Go; nothing started: run /codeo:triage and mark it Go" ]] || fail "stderr: $cm_err"
+    grep -qxF "codeo: go: board: the card of #5 is Done, not Go; nothing started: run /codeo:triage and mark it Go" "$cm_dir/err" || fail "stderr: $cm_err"
 }
 
 t_go_never_reads_the_backlog_name() {
@@ -895,7 +899,7 @@ t_go_started_without_a_started_on_line_points_at_shell() {
     echo 0 >"$cm_dir/hl_rc"
     done_run go 5
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, err: $cm_err"
-    [[ "$cm_err" == "codeo: go: container: home-launch.sh did not say where it started the container; the branch is pushed: it may be running: enter it with codeo shell 5, or see codeo list" ]] || fail "stderr: $cm_err"
+    grep -qxF "codeo: go: container: home-launch.sh did not say where it started the container; the branch is pushed: it may be running: enter it with codeo shell 5, or see codeo list" "$cm_dir/err" || fail "stderr: $cm_err"
 }
 
 t_go_other_exit_code_names_the_status() {
@@ -903,7 +907,7 @@ t_go_other_exit_code_names_the_status() {
     echo 7 >"$cm_dir/hl_rc"
     done_run go 5
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, err: $cm_err"
-    [[ "$cm_err" == "codeo: go: container: home-launch.sh exited 7; the branch is pushed: retry with codeo issue 5 feat/5-x" ]] || fail "stderr: $cm_err"
+    grep -qxF "codeo: go: container: home-launch.sh exited 7; the branch is pushed: retry with codeo issue 5 feat/5-x" "$cm_dir/err" || fail "stderr: $cm_err"
 }
 
 t_go_exit_1_stops_at_container() {
@@ -954,7 +958,7 @@ t_go_missing_claude_in_the_home_stops_at_home() {
     cm_cwd="$cm_dir/h"
     done_run go 5
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
-    [[ "$cm_err" == "codeo: go: home: claude is not installed in the home container; run codeo home --rebuild" ]] || fail "stderr: $cm_err"
+    grep -qxF "codeo: go: home: claude is not installed in the home container; run codeo home --rebuild" "$cm_dir/err" || fail "stderr: $cm_err"
     ! grep -qE 'board.sh' "$cm_dir/calls" || fail "later step ran"
 }
 
@@ -965,7 +969,7 @@ t_go_signed_out_claude_stops_at_init_with_the_hint() {
     cm_cwd="$cm_dir/h"
     done_run go 5
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
-    [[ "$(sed -n 1p "$cm_dir/err")" == "codeo: go: init: claude exited 1: Please run /login" ]] || fail "stderr: $cm_err"
+    grep -qxF "codeo: go: init: claude exited 1: Please run /login" "$cm_dir/err" || fail "stderr: $cm_err"
     [[ "$(tail -n 1 "$cm_dir/err")" == "codeo: go: init: if claude is signed out, sign in with codeo shell home" ]] || fail "stderr: $cm_err"
     ! grep -q '^board.sh set' "$cm_dir/calls" || fail "board written"
 }
@@ -975,11 +979,11 @@ t_go_home_root_error_has_one_prefix() {
     printf '#!/bin/bash\necho "codeo: could not download the plugin" >&2\nexit 1\n' >"$cm_dir/clone/.devcontainer/scripts/codeo-root.sh"
     done_run go 5
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
-    [[ "$cm_err" == "codeo: go: home: could not download the plugin" ]] || fail "go stderr: $cm_err"
+    grep -qxF "codeo: go: home: could not download the plugin" "$cm_dir/err" || fail "go stderr: $cm_err"
     go_setup "$current-done"
     printf '#!/bin/bash\necho "codeo: could not download the plugin" >&2\nexit 1\n' >"$cm_dir/clone/.devcontainer/scripts/codeo-root.sh"
     done_run done 5
-    [[ "$cm_err" == "codeo: could not download the plugin" ]] || fail "done stderr: $cm_err"
+    grep -qxF "codeo: could not download the plugin" "$cm_dir/err" || fail "done stderr: $cm_err"
 }
 
 # sync_stub: make the home's codeo-container.sh answer "sync home": it logs the call, prints $d/sync_out (when
@@ -1075,8 +1079,33 @@ t_go_off_switch_runs_nothing_noisy() {
     rm -f "$cm_dir/clone/.devcontainer/scripts/home-sync.sh"
     CODEO_HOME_SYNC=off done_run go 5
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    [[ -z "$cm_err" ]] || fail "stderr with off: $cm_err"
+    ! grep -q '^home:' <<<"$cm_err" || fail "home sync noise with off: $cm_err"
     [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
+}
+
+t_go_and_done_emit_plain_progress_without_ansi_on_pipe() {
+    go_setup "$current"
+    done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "go: exit $cm_status, err: $cm_err"
+    [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "go stdout: $cm_out"
+    for step in "[1/7] home" "[2/7] branch" "[3/7] board" "[4/7] leases" "[5/7] init" "[6/7] verify" "[7/7] container"; do
+        grep -qF "$step" "$cm_dir/err" || fail "go stderr lacks $step: $cm_err"
+    done
+    ! grep -q $'\033' "$cm_dir/err" || fail "go non-TTY stderr has ANSI escape: $(cat -v "$cm_dir/err")"
+    ! grep -q $'\r' "$cm_dir/err" || fail "go non-TTY stderr has CR: $(cat -v "$cm_dir/err")"
+    # CODEO_PROGRESS=0 suppresses step lines while preserving stdout
+    go_setup "$current-quiet"
+    CODEO_PROGRESS=0 done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "quiet go: exit $cm_status, err: $cm_err"
+    ! grep -qF '[1/7] home' "$cm_dir/err" || fail "CODEO_PROGRESS=0 still printed progress: $cm_err"
+    # done emits step lines too
+    done_setup "$current-done"
+    done_run done 5 --container
+    [[ "$cm_status" -eq 0 ]] || fail "done: exit $cm_status, err: $cm_err"
+    for step in "home" "prove" "remove" "record"; do
+        grep -qF "$step" "$cm_dir/err" || fail "done stderr lacks $step: $cm_err"
+    done
+    ! grep -q $'\033' "$cm_dir/err" || fail "done non-TTY stderr has ANSI escape"
 }
 
 t_sync_failure_does_not_stop_go() {
@@ -1111,6 +1140,7 @@ STUB
 
 cases=(
     t_go_streams_home_launch_progress_to_stderr
+    t_go_and_done_emit_plain_progress_without_ansi_on_pipe
     t_serve_runs_script
     t_serve_bad_arguments_are_usage_errors
     t_serve_pool_verbs_run_scripts

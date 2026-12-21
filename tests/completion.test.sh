@@ -84,11 +84,54 @@ case_bash_behaviour() {
     got=$(complete_with codeo default "")
     [[ "$got" == $'container\nsandbox' ]] || fail "codeo default <TAB> offers: $(tr '\n' ' ' <<<"$got")"
     got=$(complete_with codeo serve "")
-    [[ "$got" == $'add\nauthorize\ncheck\ndeauthorize\nenv\nholds\nhosts\ninstall\nremove\nuninstall' ]] || fail "codeo serve <TAB> offers: $(tr '\n' ' ' <<<"$got")"
+    [[ "$got" == $'add\ncheck\nhosts\ninstall\nremove\nuninstall' ]] || fail "codeo serve <TAB> offers: $(tr '\n' ' ' <<<"$got")"
+    got=$(complete_with codeo shell "")
+    [[ "$got" == home ]] || fail "codeo shell <TAB> offers: $(tr '\n' ' ' <<<"$got")"
+    got=$(complete_with codeo open "")
+    [[ "$got" == home ]] || fail "codeo open <TAB> offers: $(tr '\n' ' ' <<<"$got")"
     got=$(complete_with codeo rm -- "")
     [[ -z "$got" ]] || fail "codeo rm -- <TAB> offers: $(tr '\n' ' ' <<<"$got")"
     got=$(complete_with codeo nosuch --)
     [[ -z "$got" ]] || fail "codeo nosuch -- offers: $(tr '\n' ' ' <<<"$got")"
+}
+
+case_bash_color_depth_and_value_flags() {
+    local got
+    gen bash
+    # --color= expands to valid values, never bare --color
+    got=$(complete_with codeo update --color)
+    [[ "$got" == $'--color=always\n--color=auto\n--color=never' ]] || fail "codeo update --color offers: $(tr '\n' ' ' <<<"$got")"
+    got=$(complete_with codeo update --color "=" "")
+    [[ "$got" == $'always\nauto\nnever' ]] || fail "codeo update --color = offers: $(tr '\n' ' ' <<<"$got")"
+    # positional depth: single-value commands stop offering values after first positional
+    got=$(complete_with codeo help rm "")
+    [[ -z "$got" ]] || fail "codeo help rm <TAB> offers: $got"
+    got=$(complete_with codeo default container "")
+    [[ -z "$got" ]] || fail "codeo default container <TAB> offers: $got"
+    got=$(complete_with codeo completion bash "")
+    [[ -z "$got" ]] || fail "codeo completion bash <TAB> offers: $got"
+    got=$(complete_with codeo serve install "")
+    [[ -z "$got" ]] || fail "codeo serve install <TAB> offers: $got"
+    # value-taking flags (--version, --override) do not suggest unrelated positional values
+    got=$(complete_with codeo update --version "")
+    [[ -z "$got" ]] || fail "codeo update --version <TAB> offers: $got"
+    got=$(complete_with codeo shell --override "")
+    [[ -z "$got" ]] || fail "codeo shell --override <TAB> offers: $got"
+    # generated bash script passes shellcheck when installed
+    if command -v shellcheck >/dev/null 2>&1; then
+        shellcheck -s bash "$h_dir/comp.bash" || fail "shellcheck failed on generated bash completion"
+    fi
+}
+
+case_zsh_descriptions_and_serve_filtering() {
+    gen zsh
+    grep -qF -- '--color=auto:' "$h_dir/comp.zsh" || fail "zsh lacks --color=auto"
+    grep -qF -- '--color=always:' "$h_dir/comp.zsh" || fail "zsh lacks --color=always"
+    grep -qF -- '--color=never:' "$h_dir/comp.zsh" || fail "zsh lacks --color=never"
+    grep -qF "'home:the home dev container'" "$h_dir/comp.zsh" || fail "zsh lacks shell/open home"
+    ! grep -qE "'(authorize|deauthorize|holds|env):" "$h_dir/comp.zsh" || fail "zsh exposes internal serve verbs"
+    # wrapped OPTIONS descriptions (e.g. --version) include continuation text
+    grep -qF 'not with CODEO_RAW_URL' "$h_dir/comp.zsh" || fail "zsh truncated --version continuation line"
 }
 
 case_every_flag_of_every_command_is_completed() {
@@ -105,6 +148,13 @@ case_every_flag_of_every_command_is_completed() {
         [[ -n "$flags" ]] || fail "codeo $c: no flags found in OPTIONS"
         got=$(complete_with codeo "$c" -)
         for f in $flags; do
+            if [[ "$f" == --color ]]; then
+                for v in --color=auto --color=always --color=never; do
+                    grep -qxF -- "$v" <<<"$got" || fail "codeo $c -<TAB> lacks $v"
+                    grep -qF -- "$v" "$zsh_file" || fail "codeo $c: the zsh script lacks $v"
+                done
+                continue
+            fi
             grep -qxF -- "$f" <<<"$got" || fail "codeo $c -<TAB> lacks $f"
             grep -qF -- "$f" "$zsh_file" || fail "codeo $c: the zsh script lacks $f"
         done
@@ -158,6 +208,8 @@ cases=(
     case_bash_script_is_valid
     case_zsh_script_is_valid
     case_bash_behaviour
+    case_bash_color_depth_and_value_flags
+    case_zsh_descriptions_and_serve_filtering
     case_every_flag_of_every_command_is_completed
     case_list_completes_verbose_and_full
     case_the_script_runs_nothing

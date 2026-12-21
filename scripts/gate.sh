@@ -231,7 +231,89 @@ gate_kill_group() {
     kill -KILL -- "$target" > /dev/null 2>&1 || true
 }
 
+gate_prog_spin_pid=
+
+gate_prog_is_tty() {
+    [[ -t 2 && ${CODEO_PROGRESS:-} != 0 ]]
+}
+
+gate_prog_use_color() {
+    gate_prog_is_tty && [[ -z ${NO_COLOR:-} ]]
+}
+
+gate_prog_spin_stop() {
+    if [[ -n $gate_prog_spin_pid ]]; then
+        kill "$gate_prog_spin_pid" > /dev/null 2>&1 || true
+        wait "$gate_prog_spin_pid" > /dev/null 2>&1 || true
+        gate_prog_spin_pid=
+        if gate_prog_is_tty; then
+            if [[ -z ${NO_COLOR:-} ]]; then
+                printf '\r\033[K' >&2 2> /dev/null || true
+            else
+                printf '\r%72s\r' '' >&2 2> /dev/null || true
+            fi
+        fi
+    fi
+}
+
+gate_prog_spin_start() {
+    local label=$1
+    gate_prog_spin_stop
+    gate_prog_is_tty || return 0
+    (
+        sp=""
+        trap '[ -z "$sp" ] || kill "$sp" 2>/dev/null || true; exit 0' INT TERM HUP
+        local frames='-\|/' i=0 elapsed=0 f
+        while :; do
+            f=${frames:$((i % 4)):1}
+            if [[ -z ${NO_COLOR:-} ]]; then
+                printf '\r  %s %s (%ds)\033[K' "$f" "$label" "$elapsed" >&2 2> /dev/null || exit 0
+            else
+                printf '\r  %s %s (%ds)   ' "$f" "$label" "$elapsed" >&2 2> /dev/null || exit 0
+            fi
+            sleep 1 &
+            sp=$!
+            wait "$sp" || exit 0
+            sp=""
+            i=$((i + 1))
+            elapsed=$((elapsed + 1))
+        done
+    ) < /dev/null 9>&- &
+    gate_prog_spin_pid=$!
+}
+
+# gate_prog_start <phase> <msg>: announce a phase on stderr (TTY spinner, or plain line on non-TTY).
+gate_prog_start() {
+    local phase=$1 msg=$2
+    [[ ${CODEO_PROGRESS:-} != 0 ]] || return 0
+    if gate_prog_is_tty; then
+        gate_prog_spin_start "$(printf '%-16s %s' "$phase" "$msg")"
+    else
+        printf 'codeo gate: %-16s %s\n' "$phase" "$msg" >&2 2> /dev/null || true
+    fi
+}
+
+# gate_prog_settle <pass|fail|skip> <phase> <detail> <secs>: settle a completed phase on stderr.
+gate_prog_settle() {
+    local kind=$1 phase=$2 detail=$3 secs=$4 mark code=""
+    gate_prog_spin_stop
+    [[ ${CODEO_PROGRESS:-} != 0 ]] || return 0
+    case $kind in
+        pass) mark='✓' code=32 ;;
+        fail) mark='✗' code=31 ;;
+        *) mark='-' code=33 ;;
+    esac
+    if gate_prog_use_color; then
+        printf '  \033[%sm%s\033[0m %-16s %s (%ss)\n' "$code" "$mark" "$phase" "$detail" "$secs" >&2 2> /dev/null || true
+    elif gate_prog_is_tty; then
+        printf '  %s %-16s %s (%ss)\n' "$mark" "$phase" "$detail" "$secs" >&2 2> /dev/null || true
+    else
+        printf 'codeo gate: %-16s %s (%ss)\n' "$phase" "$detail" "$secs" >&2 2> /dev/null || true
+    fi
+}
+
 gate_cleanup() {
+    gate_prog_spin_stop
     if [[ -n $gate_child ]]; then
         gate_kill_group "$gate_child"
         gate_child=
@@ -528,21 +610,29 @@ trial_merge() {
 # command's status. The child never inherits the lock fd. The command starts with default INT and QUIT (a
 # background job of a non-interactive shell starts with both ignored).
 gate_exec() {
-    local name=$1 dir=$2 key log start rc=0
+    local name=$1 dir=$2 key log start rc=0 secs msg
     shift 2
     key=${name//-/_}
     log=$gate_state/logs/$gate_pr_number/$name.log
     mkdir -p "${log%/*}"
     start=$(date +%s)
+    msg="running..."
+    if [[ $name == tests && $MAC_STATE == running ]]; then
+        msg="running tests/run.sh... [mac: running on $g_mac_host]"
+    fi
+    gate_prog_start "$name" "$msg"
     (cd "$dir" && trap - INT QUIT && exec setsid --wait "$@") > "$log" 2>&1 9>&- &
     gate_child=$!
     wait "$gate_child" || rc=$?
     gate_child=
-    printf -v "SECS_$key" '%s' "$(($(date +%s) - start))"
+    secs=$(($(date +%s) - start))
+    printf -v "SECS_$key" '%s' "$secs"
     if ((rc == 0)); then
         printf -v "RES_$key" pass
+        gate_prog_settle pass "$name" "pass" "$secs"
     else
         printf -v "RES_$key" fail
+        gate_prog_settle fail "$name" "fail (exit $rc)" "$secs"
     fi
     return "$rc"
 }
@@ -674,6 +764,7 @@ mac_wait() {
     local rc=0 pre=
     [[ $MAC_STATE != none ]] || return 0
     if [[ $MAC_STATE == running ]]; then
+        gate_prog_start mac "waiting on $g_mac_host..."
         wait "$gate_mac_child" || rc=$?
         gate_mac_child=
     else
@@ -691,6 +782,11 @@ mac_wait() {
     RES_mac=$pre$MAC_KIND
     # shellcheck disable=SC2034
     SECS_mac=$(($(date +%s) - mac_start_ts))
+    if [[ $MAC_KIND == pass ]]; then
+        gate_prog_settle pass mac "pass on $g_mac_host" "$SECS_mac"
+    else
+        gate_prog_settle fail mac "$RES_mac on $g_mac_host (exit $rc)" "$SECS_mac"
+    fi
     if [[ -n $pre ]]; then
         echo "codeo gate: mac (advisory): $MAC_KIND (exit $rc); not blocking" >&2
     fi
@@ -1008,20 +1104,38 @@ run_pr() {
     gate_run_mode=$mode
     rm -rf "${gate_state:?}/logs/$pr"
     mkdir -p "$gate_state/logs/$pr"
+    [[ ${CODEO_PROGRESS:-} == 0 ]] || printf 'codeo gate: PR #%s (%s)\n' "$pr" "${PR_HEAD_REF:-HEAD}" >&2 2> /dev/null || true
+    local phase_t
+    phase_t=$SECONDS
+    gate_prog_start "fetch & worktree" "fetching $gate_base_branch and PR #$pr..."
     rc=0
     wt_setup "$pr" || rc=$?
     ((rc == 0)) || {
+        gate_prog_settle fail "fetch & worktree" "failed (exit $rc)" "$((SECONDS - phase_t))"
         ((rc == EX_MOVED)) && gate_report_moved
         return "$rc"
     }
-    trial_merge "$pr" || return $?
+    gate_prog_settle pass "fetch & worktree" "$gate_base_branch@${BASE_SHA:0:7}, PR #$pr@${PR_HEAD:0:7}" "$((SECONDS - phase_t))"
+    phase_t=$SECONDS
+    gate_prog_start "trial merge" "merging PR #$pr into $gate_base_branch..."
+    rc=0
+    trial_merge "$pr" || rc=$?
+    if ((rc != 0)); then
+        gate_prog_settle fail "trial merge" "failed (exit $rc)" "$((SECONDS - phase_t))"
+        return "$rc"
+    fi
+    gate_prog_settle pass "trial merge" "clean" "$((SECONDS - phase_t))"
     run_gates "$pr" "$mode" || return $?
+    phase_t=$SECONDS
+    gate_prog_start "recheck" "verifying $gate_base_branch and PR #$pr head..."
     rc=0
     recheck_moved || rc=$?
     ((rc == 0)) || {
+        gate_prog_settle fail "recheck" "moved or failed (exit $rc)" "$((SECONDS - phase_t))"
         ((rc == EX_MOVED)) && gate_report_moved
         return "$rc"
     }
+    gate_prog_settle pass "recheck" "unchanged" "$((SECONDS - phase_t))"
     if [[ $mode == dry-run ]]; then
         echo "codeo gate: PR #$pr validated (dry run); nothing merged or written"
         return 0
@@ -1032,11 +1146,15 @@ run_pr() {
         echo "codeo gate: PR #$pr validated, not merged (--no-merge)"
         return 0
     fi
+    phase_t=$SECONDS
+    gate_prog_start "merge" "merging PR #$pr..."
     merge_pr || {
         rc=$?
+        gate_prog_settle fail "merge" "failed (exit $rc)" "$((SECONDS - phase_t))"
         ((rc == EX_MOVED)) && gate_report_moved
         return "$rc"
     }
+    gate_prog_settle pass "merge" "merged PR #$pr" "$((SECONDS - phase_t))"
     echo "codeo gate: merged PR #$pr"
     proof_comment "$gate_state/logs/$pr/proof.md" merged
     gate_post_comment "$gate_state/logs/$pr/proof.md" proof || true

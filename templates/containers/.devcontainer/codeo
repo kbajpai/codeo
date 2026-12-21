@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 170
+# codeo-template: 172
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -230,8 +230,124 @@ fetch_src() {
 
 # die <message> [code]: print "codeo: <message>" on stderr and exit with code (default 1).
 die() {
+    prog_spin_stop
     echo "codeo: $1" >&2
     exit "${2:-1}"
+}
+
+# Progress feedback helpers (stderr only; never write to stdout). Interactive TTYs render a live spinner
+# with elapsed seconds and colour (honouring NO_COLOR); non-TTY stderr emits plain lines with no ANSI
+# escape codes or carriage returns. CODEO_PROGRESS=0 suppresses progress; CODEO_PROGRESS=1 forces plain
+# transient progress lines on non-TTY stderr.
+prog_spin_pid=""
+prog_step_t=0
+
+prog_is_tty() {
+    [[ -t 2 && "${CODEO_PROGRESS:-}" != 0 ]]
+}
+
+prog_use_color() {
+    prog_is_tty && [[ -z "${NO_COLOR:-}" ]]
+}
+
+# prog_spin_stop: terminate any active spinner cleanly and erase its transient TTY line.
+prog_spin_stop() {
+    if [[ -n "$prog_spin_pid" ]]; then
+        kill "$prog_spin_pid" 2>/dev/null || true
+        wait "$prog_spin_pid" 2>/dev/null || true
+        prog_spin_pid=""
+        if prog_is_tty; then
+            if [[ -z "${NO_COLOR:-}" ]]; then
+                printf '\r\033[K' >&2 2>/dev/null || true
+            else
+                printf '\r%72s\r' '' >&2 2>/dev/null || true
+            fi
+        fi
+    fi
+}
+
+# prog_spin_start <label>: on an interactive TTY, display an in-place spinner with elapsed seconds on stderr.
+# Uses no ANSI escape codes when NO_COLOR is set, and interrupts its sleep immediately on TERM.
+prog_spin_start() {
+    local label=$1
+    prog_spin_stop
+    prog_is_tty || return 0
+    (
+        sp=""
+        trap '[ -z "$sp" ] || kill "$sp" 2>/dev/null || true; exit 0' INT TERM HUP
+        local frames='-\|/' i=0 elapsed=0 f
+        while :; do
+            f=${frames:$((i % 4)):1}
+            if [[ -z "${NO_COLOR:-}" ]]; then
+                printf '\r  %s %s (%ds)\033[K' "$f" "$label" "$elapsed" >&2 2>/dev/null || exit 0
+            else
+                printf '\r  %s %s (%ds)   ' "$f" "$label" "$elapsed" >&2 2>/dev/null || exit 0
+            fi
+            sleep 1 &
+            sp=$!
+            wait "$sp" || exit 0
+            sp=""
+            i=$((i + 1))
+            elapsed=$((elapsed + 1))
+        done
+    ) </dev/null &
+    prog_spin_pid=$!
+}
+
+# prog_transient_start <msg>: show a transient status line for a wait phase (erased before stdout or shell).
+prog_transient_start() {
+    [[ "${CODEO_PROGRESS:-}" != 0 ]] || return 0
+    if prog_is_tty; then
+        prog_spin_start "$1"
+    elif [[ "${CODEO_PROGRESS:-}" == 1 ]]; then
+        printf '  %s\n' "$1" >&2 2>/dev/null || true
+    fi
+}
+
+# prog_transient_clear: stop and erase any transient wait status.
+prog_transient_clear() {
+    prog_spin_stop
+}
+
+# prog_step_start <tag> <msg> [announce]: begin a named step; on TTY starts a spinner, on non-TTY prints
+# a plain line when announce is 1 (used for long-running steps like init and container).
+prog_step_start() {
+    local tag=$1 msg=$2 announce=${3:-0}
+    prog_step_t=$SECONDS
+    [[ "${CODEO_PROGRESS:-}" != 0 ]] || return 0
+    if prog_is_tty; then
+        prog_spin_start "$tag  $msg"
+    elif [[ "$announce" == 1 ]]; then
+        printf '  %s  %s\n' "$tag" "$msg" >&2 2>/dev/null || true
+    fi
+}
+
+# prog_step_done <tag> <msg>: settle a completed step on stderr with elapsed time.
+prog_step_done() {
+    local tag=$1 msg=$2 elapsed=$((SECONDS - prog_step_t))
+    prog_spin_stop
+    [[ "${CODEO_PROGRESS:-}" != 0 ]] || return 0
+    if prog_use_color; then
+        printf '  \033[32m✓\033[0m %s  %s (%ds)\n' "$tag" "$msg" "$elapsed" >&2 2>/dev/null || true
+    elif prog_is_tty; then
+        printf '  ✓ %s  %s (%ds)\n' "$tag" "$msg" "$elapsed" >&2 2>/dev/null || true
+    else
+        printf '  %s  %s (%ds)\n' "$tag" "$msg" "$elapsed" >&2 2>/dev/null || true
+    fi
+}
+
+# prog_step_fail <tag> <msg>: settle a failed step on stderr with elapsed time.
+prog_step_fail() {
+    local tag=$1 msg=$2 elapsed=$((SECONDS - prog_step_t))
+    prog_spin_stop
+    [[ "${CODEO_PROGRESS:-}" != 0 ]] || return 0
+    if prog_use_color; then
+        printf '  \033[31m✗\033[0m %s  %s (%ds)\n' "$tag" "$msg" "$elapsed" >&2 2>/dev/null || true
+    elif prog_is_tty; then
+        printf '  ✗ %s  %s (%ds)\n' "$tag" "$msg" "$elapsed" >&2 2>/dev/null || true
+    else
+        printf '  %s  %s (%ds)\n' "$tag" "$msg" "$elapsed" >&2 2>/dev/null || true
+    fi
 }
 
 # short_usage [<message>]: print "usage: " and the one SYNOPSIS line of the command being run (cur_cmd; the
@@ -418,6 +534,7 @@ ENVIRONMENT
   CODEO_HOME_CLONE  the explicit fallback home checkout; without it go and done use the home container
   CODEO_HOME_SYNC   off (exactly) skips the fast-forward of the home checkout on entry; forwarded into the home container's execs
   CODEO_HOME_SYNC_TIMEOUT  seconds the sync's fetch may take (a positive integer; default 10, anything else is 10); forwarded likewise
+  CODEO_PROGRESS    0 suppresses stderr progress output; 1 forces plain transient progress lines on non-TTY stderr
   CODEO_CODE        the VS Code program codeo open runs, instead of code
   CODEO_SSH_HOST    the host name VS Code reaches this machine by; codeo open uses it only in an SSH session, where it must be set whenever a VS Code program is found
   CODEO_ROOT        the installed plugin's directory (it holds scripts/lock.sh); codeo update reads it for the plugin version
@@ -438,13 +555,13 @@ NAME
 
 SYNOPSIS
   codeo gate run <PR#> [--dry-run|--no-merge] | next | watch [--interval <s>] [--once] | queue [<PR#>] | unqueue [<PR#>]
-  | status | settings [--sources] | config set <key> <value> | config unset <key> | config show
+  | status | settings [--sources] | config set <key> <value> | config unset <key> | config get <key> | config show
 
 DESCRIPTION
   A local, serialized merge queue. codeo gate runs the codeo plugin's scripts/gate.sh, which validates a
   pull request against a fresh trial merge with the configured base branch on origin on this machine (optionally on a Mac over ssh)
   and merges it with gh pr merge --squash, one pull request at a time. run takes one PR, next takes the
-  oldest queued one, watch loops next, queue and unqueue add or remove gate.queueLabel via the GitHub REST API, and
+  oldest queued one, watch loops next (re-reading its settings on each cycle), queue and unqueue add or remove gate.queueLabel via the GitHub REST API, and
   status prints the effective settings (with sources), the lock holder and the queue. Merging needs
   the effective gate.mode to be "local": your own setting (codeo gate config set mode local), else
   .codeo/config.json; --dry-run, queue, unqueue, status, settings and config work without it (and queue/unqueue need
@@ -454,14 +571,14 @@ DESCRIPTION
 OPTIONS
   run <PR#>        validate and merge one pull request
   next             take the oldest queued pull request and run it
-  watch            loop next until interrupted; --interval <s> sets the pause (default 60), --once runs one cycle
+  watch            loop next until interrupted (re-reads settings each cycle); --interval <s> sets the pause (default 60), --once runs one cycle
   queue            check PR eligibility and add gate.queueLabel via REST (takes <PR#>, or the current branch's PR)
   unqueue          remove gate.queueLabel from a pull request via REST (takes <PR#>, or the current branch's PR)
   status           print the effective settings, the lock holder and the queue
   settings         print the effective gate.* settings, one key=value per line
   settings --sources  the same lines, each ending in (env), (user), (repo) or (default): where the value comes from
-  config set|unset|show  write your own settings for this repository (mode, macHost, macMode, prReview), list
-                   them, or remove one to return to the repository's gate.*
+  config set|unset|get|show  write your own settings for this repository (mode, macHost, macMode, prReview),
+                   read one, list them, or remove one to return to the repository's gate.*
   --dry-run        with run: validate, write nothing to GitHub, merge nothing
   --no-merge       with run: validate and comment, but never merge
   -h, --help       print this help and exit
@@ -704,6 +821,7 @@ DESCRIPTION
   fast-forwarded to origin first when it is clean on the base branch (CODEO_HOME_SYNC=off skips it).
 
 OPTIONS
+  home         the home dev container
   --container  the issue's container
   --sandbox    the issue's sandbox
   --override <words>  enter another owner's container anyway; the words are recorded on the issue first (not for home)
@@ -754,6 +872,7 @@ DESCRIPTION
   to origin first when it is clean on the base branch (CODEO_HOME_SYNC=off skips it).
 
 OPTIONS
+  home         the home dev container
   --container  the issue's container
   --sandbox    the issue's sandbox
   --override <words>  open another owner's container anyway; the words are recorded on the issue first (not for home or a sandbox)
@@ -925,7 +1044,9 @@ DESCRIPTION
   branch; its home: line goes to stderr (CODEO_HOME_SYNC=off skips it).
   The issue's card must be Ready on the board when a board is
   configured, and nothing else starts it. A failed step prints codeo: go: <step>: <reason> (an init or verify
-  failure adds the run's result text, indented) and the later steps do not run. It ends by printing the
+  failure adds the run's result text, indented) and the later steps do not run; when an init run reports
+  permission denials but still pushed its branch, go notes recovered from permission denial(s) on stderr and
+  continues. It ends by printing the
   kind and name (container: @CODENAME@-<owner>-<N>), the branch and a host: line, the pool host's name, the
   address a single-host service answers on, or local when the container started here without a service.
   Without a service and with no pool, go starts the container on this machine. When a pool host did not
@@ -1051,7 +1172,7 @@ NAME
   codeo update - update codeo and its scripts
 
 SYNOPSIS
-  codeo update [--version <tag>] [-q|--quiet] [--color=auto|always|never] [--dry-run|--check]
+  codeo update [--version <tag>] [-q|--quiet] [--color=auto|always|never] [--dry-run|--check] [--cli-only]
 
 DESCRIPTION
   Download codeo and its six scripts, check each is a non-empty script, and only then move them into
@@ -1081,7 +1202,15 @@ DESCRIPTION
   files already moved back, and so does an interrupt during the install, even inside a move
   (it prints "interrupted; nothing was changed" and exits 130 or 143); an interrupt before it installs
   nothing and exits 130 or 143 without a message, and one after it keeps the new files.
-  --check also reports a missing or differing completion, but only when the eight files are identical.
+  After the CLI files, unless --cli-only is given, update also brings a host codeo@codeo Claude Code
+  plugin in line with the release tag when claude is installed on the host and has codeo@codeo installed
+  at another version (skipping quietly when claude or the plugin is absent), safely fast-forwards a
+  clean running home container or CODEO_HOME_CLONE checkout (unless CODEO_HOME_SYNC=off), and prints
+  concise drift hints if the running home container's image needs codeo home --rebuild or reachable
+  pool workers are behind; any failure in these post-CLI steps is a non-fatal note and never rolls back
+  the CLI update.
+  --check also reports a missing or differing completion (when the eight files are identical), a host
+  plugin or home checkout that would update, and any drift hints, without writing anything to disk.
 
 OPTIONS
   --version <tag>     update to this release (v1.0.13 or 1.0.13) instead of the highest one;
@@ -1091,8 +1220,9 @@ OPTIONS
   --dry-run, --check  download and verify as update does, list what would change (Would get:N for a
                       file that differs or is missing, Hit:N for an identical one; with the eight
                       files identical, also Would install <shell> completion for a completion that
-                      is missing or differs), write nothing and install nothing; the same option
-                      under two names
+                      is missing or differs, plus host plugin and home checkout status), write nothing
+                      and install nothing; the same option under two names
+  --cli-only          update only the CLI, scripts, man page and completions (skip host plugin sync)
   -h, --help          print this help and exit
   --                  end of options; an argument after it that begins with - is a usage error
 
@@ -1140,8 +1270,9 @@ SYNOPSIS
 
 DESCRIPTION
   Print a completion script for the shell named, built from codeo's own help texts: Tab completes
-  the commands, each command's options and, for codeo default, codeo help and codeo completion, their
-  values. It offers nothing after a --, and it never runs codeo, docker, sbx or git. The install line
+  the commands, each command's options (including --color=auto|always|never) and, for codeo default,
+  codeo help, codeo completion, codeo serve, codeo shell and codeo open, their values. It offers
+  nothing after a --, and it never runs codeo, docker, sbx or git. The install line
   and codeo update write the script to these files:
     bash  ~/.local/share/bash-completion/completions/codeo
     zsh   ~/.local/share/zsh/site-functions/_codeo
@@ -1183,28 +1314,70 @@ comp_commands() {
 }
 
 # comp_options <page>: print "flag<TAB>description" for each flag of the page's OPTIONS rows that begin with -,
-# except --; a row of several flags ("-h, --help") gives one line per flag.
+# except --; a row of several flags ("-h, --help") gives one line per flag, with wrapped continuation lines
+# joined so descriptions never truncate mid-sentence. --color=WHEN expands to --color=auto|always|never.
 comp_options() {
-    local line col desc f
+    local line cur_col="" cur_desc=""
     local re='^  (-[^ ]*(, -[^ ]*)*)( <[^>]*>)?  +(.*)$'
-    while IFS= read -r line; do
-        [[ "$line" =~ $re ]] || continue
-        col=${BASH_REMATCH[1]}
-        desc=${BASH_REMATCH[4]}
-        for f in ${col//,/ }; do
-            [[ "$f" == -- ]] || printf '%s\t%s\n' "${f%%=*}" "$desc"
+    local cont_re='^          +(.*)$'
+    comp_emit_opt() {
+        [[ -n "$cur_col" ]] || return 0
+        local f
+        for f in ${cur_col//,/ }; do
+            case "$f" in
+                --) ;;
+                --color=*)
+                    printf '%s\t%s\n' "--color=auto" "colour output on a terminal unless NO_COLOR is set"
+                    printf '%s\t%s\n' "--color=always" "always colour output"
+                    printf '%s\t%s\n' "--color=never" "never colour output"
+                    ;;
+                *) printf '%s\t%s\n' "${f%%=*}" "$cur_desc" ;;
+            esac
         done
+    }
+    while IFS= read -r line; do
+        if [[ "$line" =~ $re ]]; then
+            comp_emit_opt
+            cur_col=${BASH_REMATCH[1]}
+            cur_desc=${BASH_REMATCH[4]}
+        elif [[ -n "$cur_col" && "$line" =~ $cont_re ]]; then
+            cur_desc+=" ${BASH_REMATCH[1]}"
+        else
+            comp_emit_opt
+            cur_col="" cur_desc=""
+        fi
     done < <(comp_section "$1" OPTIONS)
+    comp_emit_opt
 }
 
-# comp_values <page>: print "value<TAB>description" for each OPTIONS row of the page that begins with neither - nor <.
+# comp_values <page>: print "value<TAB>description" for each OPTIONS row of the page that begins with neither -
+# nor <. Continuation lines are joined. For serve, internal SSH-only verbs are omitted from user Tab completion.
 comp_values() {
-    local line
+    local page=$1 line cur_val="" cur_desc=""
     local re='^  ([^-< ][^ ]*)  +(.*)$'
+    local cont_re='^          +(.*)$'
+    comp_emit_val() {
+        [[ -n "$cur_val" ]] || return 0
+        if [[ "$page" == serve ]]; then
+            case "$cur_val" in
+                authorize | deauthorize | holds | env) return 0 ;;
+            esac
+        fi
+        printf '%s\t%s\n' "$cur_val" "$cur_desc"
+    }
     while IFS= read -r line; do
-        [[ "$line" =~ $re ]] || continue
-        printf '%s\t%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
-    done < <(comp_section "$1" OPTIONS)
+        if [[ "$line" =~ $re ]]; then
+            comp_emit_val
+            cur_val=${BASH_REMATCH[1]}
+            cur_desc=${BASH_REMATCH[2]}
+        elif [[ -n "$cur_val" && "$line" =~ $cont_re ]]; then
+            cur_desc+=" ${BASH_REMATCH[1]}"
+        else
+            comp_emit_val
+            cur_val="" cur_desc=""
+        fi
+    done < <(comp_section "$page" OPTIONS)
+    comp_emit_val
 }
 
 # comp_words: read "word<TAB>description" lines; print the words on one line, separated by spaces.
@@ -1212,32 +1385,73 @@ comp_words() {
     cut -f1 | tr '\n' ' ' | sed 's/ $//'
 }
 
-# comp_bash: print the bash completion script. One function, a case on the command word and a compgen per branch:
-# only complete, compgen, COMP_WORDS, COMP_CWORD and COMPREPLY, so it loads in bash 3.2 without bash-completion.
+# comp_single_value <cmd>: succeed when <cmd> takes at most one subcommand/value positional word.
+comp_single_value() {
+    case "$1" in
+        help | default | completion | serve | shell | open) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+# comp_bash: print the bash completion script. One function, a case on the command word and a bash-3.2-safe
+# compgen loop per branch (no SC2207 unquoted substitution): only complete, compgen, COMP_WORDS, COMP_CWORD and
+# COMPREPLY, so it loads in bash 3.2 without bash-completion and runs no external command on Tab.
 comp_bash() {
     local name _d words values
     cat <<'HEAD'
 # bash completion for codeo
 # Generated by `codeo completion bash` from the help texts of codeo; see `codeo completion --help`.
+_codeo_reply() {
+    local w
+    while IFS= read -r w; do
+        COMPREPLY[${#COMPREPLY[@]}]=$w
+    done < <(compgen -W "$1" -- "$2")
+}
 _codeo() {
-    local cur=${COMP_WORDS[COMP_CWORD]} i
+    local cur=${COMP_WORDS[COMP_CWORD]} prev="" i pos=0 skip=0
     COMPREPLY=()
+    if [ "$COMP_CWORD" -gt 0 ]; then
+        prev=${COMP_WORDS[COMP_CWORD - 1]}
+    fi
 HEAD
-    printf '    if [ "$COMP_CWORD" -eq 1 ]; then\n        COMPREPLY=($(compgen -W "%s %s" -- "$cur"))\n        return 0\n    fi\n' \
+    printf '    if [ "$COMP_CWORD" -eq 1 ]; then\n        _codeo_reply "%s %s" "$cur"\n        return 0\n    fi\n' \
         "$(comp_commands | comp_words)" "$(comp_options overview | comp_words)"
     cat <<'MID'
     i=1
     while [ "$i" -lt "$COMP_CWORD" ]; do
         [ "${COMP_WORDS[i]}" = -- ] && return 0
+        if [ "$i" -gt 1 ]; then
+            if [ "$skip" -eq 1 ]; then
+                skip=0
+            else
+                case "${COMP_WORDS[i]}" in
+                    --version | --override) skip=1 ;;
+                    -*) ;;
+                    *) pos=$((pos + 1)) ;;
+                esac
+            fi
+        fi
         i=$((i + 1))
     done
+    case "$prev" in
+        --version | --override) return 0 ;;
+    esac
+    if [ "${COMP_WORDS[1]}" = update ] && [ "$prev" = "=" ] && [ "$COMP_CWORD" -ge 3 ] && [ "${COMP_WORDS[COMP_CWORD - 2]}" = "--color" ]; then
+        _codeo_reply "auto always never" "$cur"
+        return 0
+    fi
     case "${COMP_WORDS[1]}" in
 MID
     while IFS=$'\t' read -r name _d; do
         words=$(comp_options "$name" | comp_words)
         if [[ "$name" == help ]]; then values=$(comp_commands | comp_words); else values=$(comp_values "$name" | comp_words); fi
-        printf '        %s)\n            if [ "${cur#-}" != "$cur" ]; then\n                COMPREPLY=($(compgen -W "%s" -- "$cur"))\n            else\n                COMPREPLY=($(compgen -W "%s" -- "$cur"))\n            fi\n            ;;\n' \
-            "$name" "$words" "$values"
+        if comp_single_value "$name"; then
+            printf '        %s)\n            if [ "${cur#-}" != "$cur" ]; then\n                _codeo_reply "%s" "$cur"\n            elif [ "$pos" -eq 0 ]; then\n                _codeo_reply "%s" "$cur"\n            fi\n            ;;\n' \
+                "$name" "$words" "$values"
+        else
+            printf '        %s)\n            if [ "${cur#-}" != "$cur" ]; then\n                _codeo_reply "%s" "$cur"\n            else\n                _codeo_reply "%s" "$cur"\n            fi\n            ;;\n' \
+                "$name" "$words" "$values"
+        fi
     done < <(comp_commands)
     cat <<'TAIL'
     esac
@@ -1273,7 +1487,7 @@ comp_zsh() {
         "# Generated by \`codeo completion zsh\` from the help texts of codeo; see \`codeo completion --help\`." \
         '_codeo() {' \
         '    local -a cmds opts vals' \
-        '    local w' \
+        '    local w prev="" pos=0 skip=0 single=0' \
         '    if (( CURRENT == 2 )); then' \
         '        cmds=('
     while IFS=$'\t' read -r name _d; do
@@ -1291,10 +1505,28 @@ comp_zsh() {
         '    for w in "${(@)words[2,CURRENT-1]}"; do' \
         '        [ "$w" = -- ] && return 1' \
         '    done' \
+        '    prev=$words[CURRENT-1]' \
+        '    case "$prev" in' \
+        '        --version | --override) return 0 ;;' \
+        '    esac' \
+        '    for w in "${(@)words[3,CURRENT-1]}"; do' \
+        '        if (( skip )); then' \
+        '            skip=0' \
+        '        else' \
+        '            case "$w" in' \
+        '                --version | --override) skip=1 ;;' \
+        '                -*) ;;' \
+        '                *) pos=$((pos + 1)) ;;' \
+        '            esac' \
+        '        fi' \
+        '    done' \
         '    opts=() vals=()' \
         '    case "$words[2]" in'
     while IFS=$'\t' read -r name _d; do
         printf '        %s)\n' "$name"
+        if comp_single_value "$name"; then
+            printf '            single=1\n'
+        fi
         comp_zsh_array opts comp_options "$name"
         if [[ "$name" == help ]]; then comp_zsh_array vals comp_commands; else comp_zsh_array vals comp_values "$name"; fi
         printf '            ;;\n'
@@ -1302,7 +1534,7 @@ comp_zsh() {
     printf '%s\n' '    esac' \
         '    if [[ "$words[CURRENT]" == -* ]]; then' \
         "        _describe -o 'option' opts" \
-        '    else' \
+        '    elif (( !single || pos == 0 )); then' \
         "        _describe 'value' vals" \
         '    fi' \
         '}' \
@@ -1367,17 +1599,21 @@ ensure_home() {
         # Loaded here, when a download is about to happen and outside the redirected fetch below, so a token that
         # is not valid is noted once on stderr and no lookup runs when every script is installed.
         [[ -n "${CODEO_RAW_URL:-}" ]] || gh_token_load || true
-        tmp=$(mktemp "$dir/.$name.XXXXXX") || die "could not create a temporary file in $dir"
+        prog_transient_start "downloading $name..."
+        tmp=$(mktemp "$dir/.$name.XXXXXX") || { prog_transient_clear; die "could not create a temporary file in $dir"; }
         if ! home_fetch "$base" "$f" "$tmp"; then
             rm -f "$tmp"
+            prog_transient_clear
             die "could not download $(src_named "$base/$f")$(src_hint)"
         fi
         if [[ "$(head -c2 "$tmp")" != "#!" ]]; then
             rm -f "$tmp"
+            prog_transient_clear
             die "$(src_named "$base/$f") is not a script"
         fi
         chmod +x "$tmp" 2>/dev/null || true
         mv -f "$tmp" "$dir/$name"
+        prog_transient_clear
     done
 }
 
@@ -1415,22 +1651,34 @@ branches_for() {
     exec 9>"$dir/.lookup.lock" || die "could not open the lookup lock in $dir"
     flock 9 || die "could not take the lookup lock in $dir"
     if [[ ! -d "$dir/.lookup.git" ]]; then
-        tmp=$(mktemp -d "$dir/.lookup.XXXXXX") || die "could not create a temporary directory in $dir"
+        prog_transient_start "cloning branch index..."
+        tmp=$(mktemp -d "$dir/.lookup.XXXXXX") || { prog_transient_clear; die "could not create a temporary directory in $dir"; }
         gh_git_run git clone --bare -q --filter=blob:none "$repo_url" "$tmp" 2>&1 | redact_stream >&2 || {
             rm -rf "$tmp"
+            prog_transient_clear
             die "could not clone $(redact_url "$repo_url")"
         }
         mv "$tmp" "$dir/.lookup.git" || {
             rm -rf "$tmp"
+            prog_transient_clear
             die "could not create $dir/.lookup.git"
         }
+        prog_transient_clear
     fi
-    git -C "$dir/.lookup.git" remote set-url origin "$repo_url" 2>&1 | redact_stream >&2 ||
+    prog_transient_start "looking up branch for #$n..."
+    git -C "$dir/.lookup.git" remote set-url origin "$repo_url" 2>&1 | redact_stream >&2 || {
+        prog_transient_clear
         die "could not point the lookup clone at $(redact_url "$repo_url")"
-    gh_git_run git -C "$dir/.lookup.git" fetch -q --prune origin '+refs/heads/*:refs/heads/*' 2>&1 | redact_stream >&2 ||
+    }
+    gh_git_run git -C "$dir/.lookup.git" fetch -q --prune origin '+refs/heads/*:refs/heads/*' 2>&1 | redact_stream >&2 || {
+        prog_transient_clear
         die "could not fetch $(redact_url "$repo_url")"
-    refs=$(git -C "$dir/.lookup.git" for-each-ref --format='%(refname:lstrip=2)' refs/heads) ||
+    }
+    refs=$(git -C "$dir/.lookup.git" for-each-ref --format='%(refname:lstrip=2)' refs/heads) || {
+        prog_transient_clear
         die "could not list branches of $(redact_url "$repo_url")"
+    }
+    prog_transient_clear
     while IFS= read -r b; do
         [[ -n "$b" ]] || continue
         if git -C "$dir/.lookup.git" rev-parse -q --verify "refs/heads/$b:.codeo/$n/init.md" >/dev/null 2>&1; then
@@ -1754,7 +2002,9 @@ pool_holder() {
     trap 'holder_restore; exit 130' INT
     trap 'holder_restore; exit 143' TERM
     # (bash runs a trap only once the foreground child has ended, so an interrupt is answered after the lookup returns.)
+    prog_transient_start "locating #$n across pool hosts..."
     holder_host=$(cd "$home" && bash "$script" holder "$n" 2>"$holder_errf" </dev/null) || rc=$?
+    prog_transient_clear
     if [[ "$rc" -ne 0 ]]; then
         holder_host=local
         if [[ "$rc" -eq 3 || "$rc" -eq 4 ]] && [[ -z "$kind_flag" ]] && kinds=$(host_kinds "$n") && [[ "$kinds" == sandbox ]]; then
@@ -1910,6 +2160,12 @@ cmd_serve() {
             ensure_home codeo-pool.sh
             ;;
         *) ensure_home codeo-serve.sh codeo-pool.sh ;;
+    esac
+    case "$1" in
+        install | uninstall | check | add | remove)
+            prog_transient_start "running codeo serve $1..."
+            prog_transient_clear
+            ;;
     esac
     run_script "$script" "$@"
 }
@@ -2401,6 +2657,9 @@ cmd_list() {
     local -a kept=() pre=() lines=() stats=() f=() mt=()
     command -v docker >/dev/null 2>&1 || ((!pool_rows && pooled)) || { ((!pool_rows)) && sbx_prog >/dev/null; } ||
         die "neither docker nor sbx is installed: nothing to list"
+    if ((!pool_rows)) && ((verbose || pooled)); then
+        prog_transient_start "probing containers and pool hosts..."
+    fi
     if ! command -v docker >/dev/null 2>&1; then
         :
     elif ! listing=$(docker ps -a --format $'{{.Names}}\t{{.State}}\t{{.Status}}' 2>&1); then
@@ -2621,6 +2880,7 @@ cmd_list() {
             done <<<"$pout"
         fi
     fi
+    prog_transient_clear
     if [[ -n "$rows" ]]; then
         if ((pooled)); then
             hdr="ISSUE KIND NAME WORKSPACE STATE UP/AGE TREE BRANCH HOST"
@@ -2842,18 +3102,16 @@ cmd_rm() {
     [[ "$kind" != sandbox || -z "$override_words" ]] || short_usage "--override applies only to a container, and the kind here is a sandbox"
     if [[ "$kind" == sandbox ]]; then
         ensure_home
-        # Not run_script: it execs, and a failure needs a hint after the script's own output. The script's
-        # stderr is kept in a file and shown after it exits, not live, so the hint can tell whether it
-        # already named sbx rm --force.
+        # Stream codeo-sandbox.sh end stderr live via tee while recording it in $errf for the post-exit hint check.
         local errf
         cd "$(home_dir)"
         errf=$(mktemp "$(home_dir)/.rm-err.XXXXXX") || die "could not create a temporary file in $(home_dir)"
-        trap 'rm -f "$errf"' EXIT # an interrupt must not leave it in the home directory
-        # An interrupt still shows what the script wrote before it.
-        trap 'cat "$errf" >&2; exit 130' INT
-        trap 'cat "$errf" >&2; exit 143' TERM
-        bash "$(home_dir)/codeo-sandbox.sh" end "$n" ${force:+--force} 2>"$errf" || rc=$?
-        cat "$errf" >&2
+        trap 'prog_spin_stop; rm -f "$errf"' EXIT # an interrupt must not leave it in the home directory
+        trap 'prog_spin_stop; rm -f "$errf"; exit 130' INT
+        trap 'prog_spin_stop; rm -f "$errf"; exit 143' TERM
+        exec 3>&1
+        bash "$(home_dir)/codeo-sandbox.sh" end "$n" ${force:+--force} 2>&1 1>&3 | tee "$errf" >&2 || rc=${PIPESTATUS[0]}
+        exec 3>&-
         if [[ "$rc" -ne 0 ]]; then
             if [[ -z "$force" ]]; then
                 # The script refuses over unpushed or uncommitted work on stdout, with no codeo-sandbox: line; every
@@ -2896,7 +3154,9 @@ cmd_rm() {
     fi
     no_restart=""
     [[ -n "$mount" || -n "$force" ]] || no_restart=--no-restart
+    prog_transient_start "checking $name for unsaved work..."
     report=$(container_check "$name" "$no_restart" ${force:+--quiet-stop}) || rc=$?
+    prog_transient_clear
     case "$rc" in
         0) ;;
         1)
@@ -3005,6 +3265,7 @@ cmd_rm() {
 upd_tmp=""
 upd_new=""
 upd_cleanup() {
+    prog_spin_stop
     [[ -z "$upd_tmp" ]] || rm -rf "$upd_tmp"
     [[ -z "$upd_new" ]] || rm -f "$upd_new"
 }
@@ -3015,11 +3276,12 @@ upd_man_note() {
     if [[ -n "$upd_check" ]]; then upd_note "$1; the man page would not be updated"; else upd_note "$1; the man page was not updated"; fi
 }
 
-# upd_version upd_quiet upd_color upd_check: the options of codeo update (set by upd_parse_args).
+# upd_version upd_quiet upd_color upd_check upd_cli_only: the options of codeo update (set by upd_parse_args).
 upd_version=""
 upd_quiet=""
 upd_color=auto
 upd_check=""
+upd_cli_only=""
 # upd_codename: the codename this command was rendered for. codeo's own repository (codename codeo) follows its
 # release tags; any other project downloads from its base branch.
 upd_codename=@CODENAME@
@@ -3032,11 +3294,11 @@ upd_mode() {
 upd_tag=""
 upd_base=""
 
-# upd_parse_args <args...>: set upd_version (vX.Y.Z or empty), upd_quiet, upd_color and upd_check from the
-# arguments of codeo update; anything else is a usage error, before anything is fetched. --dry-run and
+# upd_parse_args <args...>: set upd_version (vX.Y.Z or empty), upd_quiet, upd_color, upd_check and upd_cli_only
+# from the arguments of codeo update; anything else is a usage error, before anything is fetched. --dry-run and
 # --check are synonyms. CODEO_RAW_URL names the whole source, so --version with it is a usage error.
 upd_parse_args() {
-    upd_version="" upd_quiet="" upd_color=auto upd_check=""
+    upd_version="" upd_quiet="" upd_color=auto upd_check="" upd_cli_only=""
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --version)
@@ -3048,6 +3310,7 @@ upd_parse_args() {
             -q | --quiet) upd_quiet=1 ;;
             --color=auto | --color=always | --color=never) upd_color=${1#--color=} ;;
             --dry-run | --check) upd_check=1 ;;
+            --cli-only) upd_cli_only=1 ;;
             *) short_usage ;;
         esac
         shift
@@ -3231,6 +3494,206 @@ upd_plugin_line() {
         msg+=" and plugin.ref is v$r"
     fi
     upd_say "$msg; see docs/updating.md"
+}
+
+# upd_host_plugin_ver: when claude and jq are installed on the host and codeo@codeo is present in the host's
+# Claude plugin registry, print its installed version/ref (without a leading v); print nothing otherwise.
+upd_host_plugin_ver() {
+    local cfg registry mkt ip v=""
+    command -v claude >/dev/null 2>&1 || return 0
+    command -v jq >/dev/null 2>&1 || return 0
+    cfg="${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}"
+    registry="$cfg/plugins/installed_plugins.json"
+    [[ -f "$registry" ]] || return 0
+    ip=$(jq -r '.plugins["codeo@codeo"][0].installPath // empty' "$registry" 2>/dev/null || true)
+    v=$(jq -r '.plugins["codeo@codeo"][0].version // empty' "$registry" 2>/dev/null || true)
+    [[ -n "$ip" || -n "$v" ]] || return 0
+    mkt="$cfg/plugins/known_marketplaces.json"
+    if [[ -f "$mkt" ]]; then
+        local ref
+        ref=$(jq -r 'select(.codeo) | .codeo.source.ref // empty' "$mkt" 2>/dev/null || true)
+        [[ -z "$ref" ]] || v=$ref
+    fi
+    if [[ -z "$v" && -n "$ip" && -f "$ip/.claude-plugin/plugin.json" ]]; then
+        v=$(jq -r '.version // empty' "$ip/.claude-plugin/plugin.json" 2>/dev/null || true)
+    fi
+    printf '%s\n' "${v#v}"
+}
+
+# upd_sync_plugin <tag>: bring the host codeo@codeo Claude Code plugin into line with <tag> when claude is
+# installed on the host and already has codeo@codeo at a different version. Under --check, reports what would
+# update and sets upd_extra_changes=1 without writing. Never fails or rolls back the CLI update.
+upd_extra_changes=0
+upd_home_c=""
+upd_sync_plugin() {
+    local tag=$1 cur want inst out rc=0 last got want_hash
+    [[ -z "$upd_cli_only" && "$(upd_mode)" == releases && -n "$tag" ]] || return 0
+    cur=$(upd_host_plugin_ver)
+    [[ -n "$cur" ]] || return 0
+    want=${tag#v}
+    [[ "$cur" != "$want" ]] || return 0
+    if [[ -n "$upd_check" ]]; then
+        upd_extra_changes=1
+        upd_say "$(upd_paint get "Would update host plugin") v$cur → $tag"
+        return 0
+    fi
+    [[ -n "$upd_quiet" ]] || prog_transient_start "updating host Claude plugin to $tag..."
+    inst=$upd_tmp/install.sh
+    if ! upd_fetch install.sh "$inst" || [[ ! -s "$inst" || "$(head -c2 "$inst")" != "#!" ]]; then
+        prog_transient_clear
+        upd_note "could not download install.sh to update the host plugin to $tag"
+        return 0
+    fi
+    if [[ -n "$upd_have_sums" && -n "${upd_sums[install.sh]-}" ]]; then
+        want_hash=${upd_sums[install.sh]}
+        got=$(upd_hash "$inst" 2>/dev/null || true)
+        if [[ "$got" != "$want_hash" ]]; then
+            prog_transient_clear
+            upd_note "install.sh does not match SHA256SUMS; host plugin was not updated"
+            return 0
+        fi
+    fi
+    out=$(bash "$inst" --plugin-only --version "$tag" 2>&1 </dev/null) || rc=$?
+    prog_transient_clear
+    if [[ $rc -eq 0 ]]; then
+        upd_say "host plugin v$cur → $tag"
+        upd_say "restart any Claude Code sessions already open to load the plugins"
+    else
+        last=$(printf '%s\n' "$out" | sed '/^[[:space:]]*$/d' | tail -n 1)
+        upd_note "could not update host plugin to $tag${last:+: $last}"
+    fi
+    return 0
+}
+
+# upd_find_running_home: set upd_home_c to the caller's running home container (@CODENAME@-<owner>-home or an
+# owned legacy @CODENAME@-home), or empty when Docker is absent or no home container is running. Never starts a
+# stopped container and never calls gh when no candidate container is running.
+upd_find_running_home() {
+    local running cand slug owner
+    upd_home_c=""
+    command -v docker >/dev/null 2>&1 || return 0
+    running=$(docker ps --filter status=running --format '{{.Names}}' 2>/dev/null </dev/null) || return 0
+    cand=$(grep -E '^@CODENAME@-(.+-)?home$' <<<"$running" || true)
+    [[ -n "$cand" ]] || return 0
+    if need_login 2>/dev/null; then
+        slug=$(owner_slug "$caller_login" 2>/dev/null) || slug=""
+        if [[ -n "$slug" ]] && grep -qxF "@CODENAME@-$slug-home" <<<"$cand"; then
+            upd_home_c="@CODENAME@-$slug-home"
+            return 0
+        fi
+        if grep -qxF "@CODENAME@-home" <<<"$cand"; then
+            owner=$(container_label "@CODENAME@-home" codeo.owner 2>/dev/null) || owner=""
+            if [[ -n "$owner" ]] && owner_is_mine "$owner"; then
+                upd_home_c="@CODENAME@-home"
+                return 0
+            fi
+        fi
+    fi
+    return 0
+}
+
+# upd_clone_behind <dir>: return 0 when <dir> is clean on @BASE_BRANCH@ and behind origin/@BASE_BRANCH@ (read-only).
+upd_clone_behind() {
+    local d=$1 br head remote
+    command -v git >/dev/null 2>&1 || return 1
+    [[ -d "$d/.git" || -f "$d/.git" ]] || return 1
+    br=$(git -C "$d" symbolic-ref --quiet --short HEAD 2>/dev/null) || return 1
+    [[ "$br" == "@BASE_BRANCH@" ]] || return 1
+    [[ -z "$(git -C "$d" status --porcelain 2>/dev/null)" ]] || return 1
+    head=$(git -C "$d" rev-parse HEAD 2>/dev/null) || return 1
+    remote=$(git -C "$d" rev-parse "refs/remotes/origin/@BASE_BRANCH@" 2>/dev/null) || return 1
+    [[ "$head" != "$remote" ]] && git -C "$d" merge-base --is-ancestor "$head" "$remote" 2>/dev/null
+}
+
+# upd_sync_homes: safely fast-forward the active home checkout ($CODEO_HOME_CLONE and/or running home container)
+# unless CODEO_HOME_SYNC=off. Under --check, performs a read-only check and sets upd_extra_changes=1 when behind.
+# Never fails or rolls back the CLI update.
+upd_sync_homes() {
+    local out rc head remote br dirty
+    [[ "${CODEO_HOME_SYNC:-}" != off ]] || return 0
+    if [[ -n "${CODEO_HOME_CLONE:-}" && -d "$CODEO_HOME_CLONE" ]]; then
+        if [[ -n "$upd_check" ]]; then
+            if upd_clone_behind "$CODEO_HOME_CLONE"; then
+                upd_extra_changes=1
+                upd_say "$(upd_paint get "Would fast-forward home checkout") ($CODEO_HOME_CLONE)"
+            fi
+        elif [[ -f "$CODEO_HOME_CLONE/.devcontainer/scripts/home-sync.sh" ]]; then
+            [[ -n "$upd_quiet" ]] || prog_transient_start "syncing home checkout..."
+            rc=0
+            out=$(cd "$CODEO_HOME_CLONE" && bash "$CODEO_HOME_CLONE/.devcontainer/scripts/home-sync.sh" 2>&1 </dev/null) || rc=$?
+            prog_transient_clear
+            if [[ $rc -ne 0 ]]; then
+                upd_note "home sync failed ($CODEO_HOME_CLONE)${out:+: ${out%%$'\n'*}}"
+            elif [[ -n "$out" ]]; then
+                upd_say "$out"
+            fi
+        fi
+    fi
+    if [[ -n "$upd_home_c" ]]; then
+        if [[ -n "$upd_check" ]]; then
+            br=$(docker exec "$upd_home_c" git -C "/workspaces/@CODENAME@-home" symbolic-ref --quiet --short HEAD 2>/dev/null </dev/null) || br=""
+            if [[ "$br" == "@BASE_BRANCH@" ]]; then
+                dirty=$(docker exec "$upd_home_c" git -C "/workspaces/@CODENAME@-home" status --porcelain 2>/dev/null </dev/null) || dirty="x"
+                if [[ -z "$dirty" ]]; then
+                    head=$(docker exec "$upd_home_c" git -C "/workspaces/@CODENAME@-home" rev-parse HEAD 2>/dev/null </dev/null) || head=""
+                    remote=$(docker exec "$upd_home_c" git -C "/workspaces/@CODENAME@-home" rev-parse "refs/remotes/origin/@BASE_BRANCH@" 2>/dev/null </dev/null) || remote=""
+                    if [[ -n "$head" && -n "$remote" && "$head" != "$remote" ]] &&
+                        docker exec "$upd_home_c" git -C "/workspaces/@CODENAME@-home" merge-base --is-ancestor "$head" "$remote" 2>/dev/null </dev/null; then
+                        upd_extra_changes=1
+                        upd_say "$(upd_paint get "Would fast-forward home container") ($upd_home_c)"
+                    fi
+                fi
+            fi
+        else
+            [[ -n "$upd_quiet" ]] || prog_transient_start "syncing home container $upd_home_c..."
+            rc=0
+            out=$(docker exec -e "CODEO_HOME_SYNC=${CODEO_HOME_SYNC:-}" -e "CODEO_HOME_SYNC_TIMEOUT=${CODEO_HOME_SYNC_TIMEOUT:-}" \
+                "$upd_home_c" bash "/workspaces/@CODENAME@-home/.devcontainer/scripts/home-sync.sh" 2>&1 </dev/null) || rc=$?
+            prog_transient_clear
+            if [[ $rc -ne 0 ]]; then
+                upd_note "home sync failed ($upd_home_c)${out:+: ${out%%$'\n'*}}"
+            elif [[ -n "$out" ]]; then
+                upd_say "$out"
+            fi
+        fi
+    fi
+    return 0
+}
+
+# upd_drift_summary <new-version>: print concise post-update drift hints only when action is still needed:
+# (1) a running home container whose image Dockerfile hash mismatches, and (2) reachable pool workers running
+# a different codeo version. Unreachable workers produce one non-fatal note; never fails the update.
+upd_drift_summary() {
+    local want=${1#v} fresh conf line wname wuser waddr wport wout wver
+    local -a behind=()
+    [[ -z "$upd_quiet" ]] || return 0
+    if [[ -n "$upd_home_c" ]]; then
+        fresh=$(docker exec "$upd_home_c" bash "/workspaces/@CODENAME@-home/.devcontainer/scripts/image-check.sh" 2>/dev/null </dev/null) || fresh=""
+        if [[ "${fresh%% *}" == mismatch ]]; then
+            upd_say "codeo: home container $upd_home_c image is out of date; run codeo home --rebuild"
+        fi
+    fi
+    conf="$(serve_home)/pool.conf"
+    if [[ "$(serve_role)" != worker && -r "$conf" && -s "$conf" ]] && command -v ssh >/dev/null 2>&1; then
+        while IFS=' ' read -r wname wuser waddr wport _; do
+            [[ -n "$wname" && "$wname" != \#* && -n "$wuser" && -n "$waddr" ]] || continue
+            wport=${wport:-22}
+            if wout=$(ssh -o BatchMode=yes -o ConnectTimeout=5 -p "$wport" "$wuser@$waddr" 'codeo --version' 2>/dev/null </dev/null); then
+                wout=${wout%%$'\n'*}
+                wver=${wout#codeo }
+                wver=${wver#v}
+                if [[ -n "$wver" && "$wver" != "$want" ]]; then
+                    behind+=("$wname (v$wver)")
+                fi
+            else
+                upd_note "could not check pool worker $wname"
+            fi
+        done <"$conf"
+        if ((${#behind[@]} > 0)); then
+            upd_say "codeo: pool worker(s) behind v$want: $(upd_join "${behind[@]}"); run codeo update on each"
+        fi
+    fi
+    return 0
 }
 
 # upd_fetch <repo-path> <dest>: download $upd_base/<repo-path> into <dest>; non-zero, and silent, on failure.
@@ -3571,11 +4034,15 @@ upd_self() {
 # stderr; one that fails its checksum is a refusal. Needs no script to be present beforehand.
 cmd_update() {
     upd_parse_args "$@"
-    local dir self self_dir f name new_ver rc
+    local dir self self_dir f name new_ver rc fnum=0
+    upd_extra_changes=0
+    upd_home_c=""
     dir=$(home_dir)
     SECONDS=0
     upd_color_resolve
+    [[ -n "$upd_quiet" ]] || prog_transient_start "resolving latest release..."
     upd_resolve
+    prog_transient_clear
     command -v cmp >/dev/null 2>&1 ||
         die "cmp is needed to compare the downloads with the installed files; nothing changed"
     self=$(upd_self) || die "could not resolve the path of ${BASH_SOURCE[0]}; nothing changed"
@@ -3594,16 +4061,24 @@ cmd_update() {
     fi
     if [[ -n "${CODEO_RAW_URL:-}" ]]; then
         upd_note "CODEO_RAW_URL is set; the downloads were not verified"
-    elif upd_fetch_sums; then
-        upd_sums_load
     else
-        [[ "$(upd_mode)" == branch ]] || upd_note "this release publishes no SHA256SUMS; the downloads were not verified"
+        [[ -n "$upd_quiet" ]] || prog_transient_start "fetching SHA256SUMS..."
+        if upd_fetch_sums; then
+            prog_transient_clear
+            upd_sums_load
+        else
+            prog_transient_clear
+            [[ "$(upd_mode)" == branch ]] || upd_note "this release publishes no SHA256SUMS; the downloads were not verified"
+        fi
     fi
     for f in .devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo; do
         name=${f##*/}
+        fnum=$((fnum + 1))
+        [[ -n "$upd_quiet" ]] || prog_transient_start "fetching $fnum/8: $name..."
         if [[ -n "$upd_version" && ( "$name" == codeo-serve.sh || "$name" == codeo-pool.sh ) ]]; then
             rc=0
             upd_fetch_opt "$f" "$upd_tmp/$name" || rc=$?
+            prog_transient_clear
             if [[ $rc -eq 2 ]]; then
                 [[ -n "$upd_quiet" ]] || echo "codeo: $name is not in $upd_version; the installed one is kept" >&2 || true
                 upd_skip[$name]=1
@@ -3611,16 +4086,20 @@ cmd_update() {
             fi
             [[ $rc -eq 0 ]] || die "could not download $(src_named "$upd_base/$f")$(src_hint); nothing changed"
         else
-            upd_fetch "$f" "$upd_tmp/$name" || die "could not download $(src_named "$upd_base/$f")$(src_hint); nothing changed"
+            upd_fetch "$f" "$upd_tmp/$name" || { prog_transient_clear; die "could not download $(src_named "$upd_base/$f")$(src_hint); nothing changed"; }
+            prog_transient_clear
         fi
         upd_verify "$f" "$upd_tmp/$name"
         [[ -s "$upd_tmp/$name" ]] || die "$(src_named "$upd_base/$f") is empty; nothing changed"
         [[ "$(head -c2 "$upd_tmp/$name")" == "#!" ]] || die "$(src_named "$upd_base/$f") is not a script; nothing changed"
     done
     upd_man_ok=""
+    [[ -n "$upd_quiet" ]] || prog_transient_start "fetching 8/8: codeo.1..."
     if ! upd_fetch .devcontainer/codeo.1 "$upd_tmp/codeo.1"; then
+        prog_transient_clear
         upd_man_note "could not download $(src_named "$upd_base/.devcontainer/codeo.1")$(src_hint)"
     else
+        prog_transient_clear
         upd_verify .devcontainer/codeo.1 "$upd_tmp/codeo.1"
         if [[ ! -s "$upd_tmp/codeo.1" || "$(head -c1 "$upd_tmp/codeo.1")" != "." ]]; then
             upd_man_note "$(src_named "$upd_base/.devcontainer/codeo.1") is not a man page"
@@ -3664,16 +4143,27 @@ cmd_update() {
                 ! upd_comp_stale "$name" "$self" || stale+=("$name")
             done
         fi
+        upd_find_running_home
         if [[ "${#stale[@]}" -gt 0 ]]; then
             for name in "${stale[@]}"; do
                 upd_say "$(upd_paint get "Would install $name completion")"
             done
+            upd_sync_plugin "$upd_tag"
+            upd_sync_homes
             upd_say "$(upd_paint bold "codeo v$new_ver (files refreshed)")"
             if [[ "${#stale[@]}" -eq 1 ]]; then
                 upd_say "1 file would change; run codeo update"
             else
                 upd_say "${#stale[@]} files would change; run codeo update"
             fi
+            upd_drift_summary "$new_ver"
+            upd_plugin_line "$new_ver"
+            exit "$UPD_AVAILABLE"
+        fi
+        upd_sync_plugin "$upd_tag"
+        upd_sync_homes
+        if [[ "$upd_extra_changes" -ne 0 ]]; then
+            upd_drift_summary "$new_ver"
             upd_plugin_line "$new_ver"
             exit "$UPD_AVAILABLE"
         fi
@@ -3681,6 +4171,12 @@ cmd_update() {
     if [[ "$gets" -eq 0 ]]; then
         upd_say "codeo is already the newest version (v$new_ver)."
         [[ -n "$upd_check" ]] || upd_completions "$self"
+        if [[ -z "$upd_check" ]]; then
+            upd_find_running_home
+            upd_sync_plugin "$upd_tag"
+            upd_sync_homes
+        fi
+        upd_drift_summary "$new_ver"
         upd_plugin_line "$new_ver"
         return 0
     fi
@@ -3704,6 +4200,10 @@ cmd_update() {
         else
             upd_say "$gets files would change; run codeo update"
         fi
+        upd_find_running_home
+        upd_sync_plugin "$upd_tag"
+        upd_sync_homes
+        upd_drift_summary "$new_ver"
         upd_plugin_line "$new_ver"
         exit "$UPD_AVAILABLE"
     fi
@@ -3733,6 +4233,10 @@ cmd_update() {
         upd_say "$(upd_paint bold "codeo v$CODEO_VERSION → v$new_ver")"
     fi
     upd_completions "$self"
+    upd_find_running_home
+    upd_sync_plugin "$upd_tag"
+    upd_sync_homes
+    upd_drift_summary "$new_ver"
     upd_plugin_line "$new_ver"
 }
 
@@ -3820,9 +4324,12 @@ home_root() {
     printf '%s\n' "$out"
 }
 
-# go_fail <step> <reason> [<result text>]: print "codeo: go: <step>: <reason>", then the run's result text
-# indented when there is one, and exit 1.
+# go_fail <step> <reason> [<result text>]: settle the active step as failed, print "codeo: go: <step>: <reason>",
+# then the run's result text indented when there is one, and exit 1.
+go_step_tag=""
 go_fail() {
+    [[ -z "$go_step_tag" ]] || prog_step_fail "$go_step_tag" "failed"
+    go_step_tag=""
     printf 'codeo: go: %s: %s\n' "$1" "$2" >&2
     [[ -z "${3:-}" ]] || sed 's/^/    /' <<<"$3" >&2
     exit 1
@@ -3920,8 +4427,14 @@ cmd_go() {
     done
     [[ -n "$n" ]] && valid_number "$n" || short_usage
     need_not_worker go
+    trap prog_spin_stop EXIT
+    trap 'prog_spin_stop; exit 130' INT
+    trap 'prog_spin_stop; exit 143' TERM
     keychain_check
+    go_step_tag="[1/7] home"
+    prog_step_start "$go_step_tag" "checking home..."
     home_pick || go_fail home "${hm_err}"
+    prog_spin_stop
     home_sync_entry
     errf=$(mktemp) || go_fail home "could not create a temporary file"
     root=$(home_root 2>"$errf") || {
@@ -3943,19 +4456,26 @@ cmd_go() {
         fi
         go_fail home "claude is not installed"
     fi
+    prog_step_done "$go_step_tag" "ready"
 
+    go_step_tag="[2/7] branch"
+    prog_step_start "$go_step_tag" "checking branches for #$n..."
     out=$(go_branches "$n" branch) || exit 1
     if [[ -n "$out" ]]; then
         mapfile -t found <<<"$out"
         go_fail branch "#$n already has ${found[*]}; for a lost container run: codeo issue $n ${found[0]}; for a stashed workflow run /codeo:init #$n in ${hm_clone:-the home container}"
     fi
+    prog_step_done "$go_step_tag" "no existing branch for #$n"
 
+    go_step_tag="[3/7] board"
+    prog_step_start "$go_step_tag" "checking board status for #$n..."
     rc=0
     berr=$(mktemp) || go_fail board "could not create a temporary file"
     status=$(home_exec bash "$root/scripts/board.sh" status "$n" 2>"$berr") || rc=$?
     status=${status%%$'\n'*}
     if [[ $rc -eq 3 ]]; then
         rm -f "$berr"
+        prog_step_done "$go_step_tag" "not configured, skipped"
         echo "codeo: note: go: board: not configured, skipped" >&2
     elif [[ $rc -ne 0 ]]; then
         out=$(grep -v '^[[:space:]]*$' "$berr" | head -n 1) || out=""
@@ -3971,11 +4491,15 @@ cmd_go() {
             [[ "$status" != unset ]] || state="without a status"
             go_fail board "the card of #$n is $state, not $ready; nothing started: run /codeo:triage and mark it $ready"
         fi
+        prog_step_done "$go_step_tag" "#$n is $ready"
     fi
 
+    go_step_tag="[4/7] leases"
+    prog_step_start "$go_step_tag" "checking leases..."
     rc=0
     errf=$(mktemp) || go_fail leases "could not create a temporary file"
     res=$(home_exec bash "$root/scripts/intake.sh" lease list --tsv 2>"$errf") || rc=$?
+    prog_step_done "$go_step_tag" "checked"
     if [[ $rc -ne 0 ]]; then
         out=$(grep -v '^[[:space:]]*$' <<<"$res"$'\n'"$(<"$errf")" | head -n 1) || out=""
         echo "codeo: note: go: leases: could not read the leases: ${out:-intake.sh exited $rc}" >&2
@@ -3990,6 +4514,8 @@ cmd_go() {
     fi
     rm -f "$errf"
 
+    go_step_tag="[5/7] init"
+    prog_step_start "$go_step_tag" "running /codeo:init #$n..." 1
     errf=$(mktemp) || go_fail init "could not create a temporary file"
     rc=0
     out=$(home_exec env CODEO_LAUNCH=caller claude -p "/codeo:init #$n --approved" --output-format json --permission-prompts none \
@@ -3998,6 +4524,8 @@ cmd_go() {
     rm -f "$errf"
     result=$(jq -r 'if (.result | type) == "string" then .result else "" end' <<<"$out" 2>/dev/null) || result=""
     go_init_fail() {
+        [[ -z "$go_step_tag" ]] || prog_step_fail "$go_step_tag" "failed"
+        go_step_tag=""
         printf 'codeo: go: init: %s\n' "$1" >&2
         [[ -z "$result" ]] || sed 's/^/    /' <<<"$result" >&2
         [[ "$hm_mode" != container ]] || echo "codeo: go: init: if claude is signed out, sign in with codeo shell home" >&2
@@ -4016,22 +4544,31 @@ cmd_go() {
         go_init_fail "permission_denials in claude's output is not a list"
     denied=$(jq -r '[(.permission_denials // [])[] | if type == "object" and (.tool_name | type) == "string" then .tool_name else "unknown" end] | join(", ")' <<<"$out") ||
         go_init_fail "could not read permission_denials from claude's output"
+    prog_step_done "$go_step_tag" "done"
 
+    go_step_tag="[6/7] verify"
+    prog_step_start "$go_step_tag" "verifying pushed branch..."
     out=$(go_branches "$n" verify) || exit 1
     if [[ -z "$out" ]]; then
-        [[ -z "$denied" ]] || go_fail init "the run was denied permission (${denied})" "$result"
+        [[ -z "$denied" ]] || { go_step_tag="[5/7] init"; go_fail init "the run was denied permission (${denied})" "$result"; }
         go_fail verify "the run pushed no branch holding .codeo/$n/init.md; nothing started" "$result"
     fi
     mapfile -t found <<<"$out"
     [[ ${#found[@]} -eq 1 ]] ||
         go_fail verify "several branches hold .codeo/$n/init.md (${found[*]}); pass one: codeo issue $n <branch>" "$result"
     branch=${found[0]}
+    prog_step_done "$go_step_tag" "$branch"
     [[ -z "$denied" ]] || echo "codeo: note: go: init: recovered from permission denial(s) (${denied})" >&2
 
+    go_step_tag="[7/7] container"
     kind=$kind_flag
     [[ -n "$kind" ]] || kind=$(saved_default)
     [[ "$kind" == sandbox ]] || kind=container
+    prog_step_t=$SECONDS
+    [[ "${CODEO_PROGRESS:-}" == 0 ]] || printf '  %s  starting %s...\n' "$go_step_tag" "$kind" >&2 2>/dev/null || true
     go_start_container "$n" "$branch" "$yes" "$kind"
+    prog_step_done "$go_step_tag" "started $go_name on $go_host"
+    go_step_tag=""
     printf '%s: %s\nbranch: %s\nhost: %s\n' "$kind" "$go_name" "$branch" "$go_host"
 }
 
@@ -4059,32 +4596,49 @@ cmd_done() {
     done
     [[ -n "$n" ]] && valid_number "$n" || short_usage
     need_not_worker "done"
+    trap prog_spin_stop EXIT
+    trap 'prog_spin_stop; exit 130' INT
+    trap 'prog_spin_stop; exit 143' TERM
     keychain_check
-    home_pick || die "done: ${hm_err}"
+    prog_step_start "home" "syncing home..."
+    home_pick || { prog_step_fail "home" "failed"; die "done: ${hm_err}"; }
+    prog_spin_stop
     home_sync_entry
     root=$(home_root)
+    prog_step_done "home" "ready"
+    prog_step_start "prove" "fetching origin and proving #$n finished..."
     [[ "$hm_mode" == container ]] || fetch=(git -C "$hm_clone" fetch -q origin)
-    home_exec "${fetch[@]}" >/dev/null 2>&1 || die "done: could not fetch in ${hm_clone:-the home container}; nothing removed"
-    out=$(home_exec bash "$root/scripts/cleanup.sh" prove "$n" 2>&1) ||
+    home_exec "${fetch[@]}" >/dev/null 2>&1 || { prog_step_fail "prove" "failed"; die "done: could not fetch in ${hm_clone:-the home container}; nothing removed"; }
+    out=$(home_exec bash "$root/scripts/cleanup.sh" prove "$n" 2>&1) || {
+        prog_step_fail "prove" "failed"
         die "done: could not prove #$n finished: ${out%%$'\n'*}"
+    }
     line=$(grep -m1 -E "^$n"$'\t'"(proven|failed)" <<<"$out") || line=""
     case "$line" in
-        "$n"$'\t'proven) ;;
-        "$n"$'\t'failed$'\t'*) die "done: #$n is not finished: ${line#"$n"$'\t'failed$'\t'} failed; nothing removed" ;;
-        *) die "done: could not prove #$n finished: ${out%%$'\n'*}" ;;
+        "$n"$'\t'proven) prog_step_done "prove" "#$n proven finished" ;;
+        "$n"$'\t'failed$'\t'*) prog_step_fail "prove" "failed"; die "done: #$n is not finished: ${line#"$n"$'\t'failed$'\t'} failed; nothing removed" ;;
+        *) prog_step_fail "prove" "failed"; die "done: could not prove #$n finished: ${out%%$'\n'*}" ;;
     esac
     # On a pool host the removal runs there (never --force); otherwise cmd_rm below finds the holder is this machine.
+    prog_step_start "remove" "locating and removing #$n..."
     pool_holder "$n"
     holder_known=1
     if [[ "$holder_host" != local ]]; then
+        prog_spin_stop
         pool_run "$holder_host" rm "$n" || exit $?
     else
+        prog_spin_stop
         # A subshell contains the exit, cd and traps of cmd_rm (its sandbox branch always exits); set -e still applies.
         ( cmd_rm "$n" ${rm_args[@]+"${rm_args[@]}"} )
     fi
+    prog_step_done "remove" "removed #$n on $holder_host"
+    prog_step_start "record" "recording cleanup for #$n..."
     if ! out=$(home_exec bash "$root/scripts/cleanup.sh" record "$n" 2>&1 &&
         home_exec bash "$root/scripts/intake.sh" commit cleanup "docs(codeo): cleanup removal recorded for #$n" 2>&1); then
+        prog_step_fail "record" "not recorded"
         echo "codeo: warning: #$n was removed but the removal was not recorded: ${out%%$'\n'*}" >&2
+    else
+        prog_step_done "record" "recorded on codeo/intake"
     fi
 }
 
@@ -4167,8 +4721,8 @@ The VS Code program is \fBCODEO_CODE\fR when set, else \fBcode\fR on the \fBPATH
 \fBcodeo ls\fR is the same command as \fBcodeo list\fR.
 Print a table with a header and one row per issue container or sandbox: \fBISSUE\fR, \fBKIND\fR, \fBNAME\fR, \fBWORKSPACE\fR, \fBSTATE\fR, \fBUP/AGE\fR, \fBTREE\fR (\fBclean\fR or \fBdirty\fR, then \fB+\fIN\fR for \fIN\fR commits on no origin branch) and \fBBRANCH\fR.
 The home container comes first, then containers by number, then unowned ones, then sandboxes.
-The kind is \fBcontainer\fR, \fBsandbox\fR or \fBunowned\fR.
-It lists the caller's containers and sandboxes only: the containers whose owner label is your GitHub login, each container named \fBcodeo\-\fIN\fR that has no owner label (kind \fBunowned\fR), and your sandboxes.
+The kind is \fBcontainer\fR, \fBsandbox\fR, \fBunowned\fR, or (with \fB\-\-verbose\fR) \fBvolume\fR.
+It lists the caller's containers and sandboxes only: the containers whose owner label is your GitHub login, each container named \fB@CODENAME@\-\fIN\fR that has no owner label (kind \fBunowned\fR), and your sandboxes.
 A container labelled for another login is not listed, and the repository label is not read.
 \fBTREE\fR and \fBBRANCH\fR are read inside a running container of yours; a sandbox's \fBBRANCH\fR is read from its clone and its \fBTREE\fR is \fB\-\fR, since the clone belongs to the sandbox. Both are \fB\-\fR for any other.
 It needs neither the scripts nor a download, and it starts nothing.
@@ -4193,6 +4747,8 @@ The leases and the container start also run in the home.
 Once, before the home step, the home checkout is fast\-forwarded to origin when it is clean on the base branch; its \fBhome:\fR line goes to stderr (\fBCODEO_HOME_SYNC=off\fR skips it).
 The issue's card must be Ready on the board when a board is configured, and nothing else starts it.
 A failed step prints "codeo: go: \fIstep\fR: \fIreason\fR", followed by the run's result text, indented, for init and verify, and the later steps do not run.
+When an init run reports permission denials but still pushed its branch, \fBcodeo go\fR notes \fBrecovered from permission denial(s)\fR on stderr and continues.
+Live step progress is written to stderr (animated on a TTY, plain lines when piped) while stdout keeps the three summary lines.
 It ends by printing the kind and name, the branch and a \fBhost:\fR line, the pool host's name, the address a single-host service answers on, or \fBlocal\fR when the container started here without a service.
 Without a service and with no pool, \fBcodeo go\fR starts the container on this machine. When a pool host did not answer, \fBcodeo issue\fR refuses (a second container here could duplicate the one on that host) and \fBcodeo go\fR stops at the container step, naming the host and \fBcodeo serve remove\fR \fIname\fR, which drops it from the pool.
 It runs only on the controller of a pool; a worker refuses it.
@@ -4207,30 +4763,79 @@ It runs only on the controller of a pool; a worker refuses it.
 With no argument, print the saved default kind, container until one is saved.
 With one, save it in \fB$CODEO_HOME/default\fR; \fBcodeo issue\fR and \fBcodeo go\fR start that kind unless told otherwise.
 .TP
-\fBcodeo update\fR [\fB\-\-version\fR \fItag\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-color\fR=\fIwhen\fR] [\fB\-\-dry\-run\fR|\fB\-\-check\fR]
+\fBcodeo update\fR [\fB\-\-version\fR \fItag\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-color\fR=\fIwhen\fR] [\fB\-\-dry\-run\fR|\fB\-\-check\fR] [\fB\-\-cli\-only\fR]
 Download codeo, its six scripts and this man page.
-In codeo's own repository they come from the highest release tag (\fBvX.Y.Z\fR), or from the release \fB\-\-version\fR names, never from \fBmain\fR; in any other project (an adopted project) they come from its base branch (\fB@BASE_BRANCH@\fR), which has no releases, and \fB\-\-version\fR is a usage error.
-Each download is checked against the \fBSHA256SUMS\fR published beside it: a hash that does not match, or a file the sums leave out, is refused.
-Only a 404 means that none is published: a release that publishes no \fBSHA256SUMS\fR prints one note and goes on unverified (a project that downloads from its base branch prints no note); any other status, a timeout or any other failure to fetch \fBSHA256SUMS\fR is refused, \fB\-\-check\fR included, with exit 1.
+In codeo's own repository they come from the highest release tag (\fBvX.Y.Z\fR),
+or from the release \fB\-\-version\fR names, never from \fBmain\fR;
+in any other project (an adopted project) they come from its base branch (\fB@BASE_BRANCH@\fR),
+which has no releases, and \fB\-\-version\fR is a usage error.
+.IP
+Each download is checked against the \fBSHA256SUMS\fR published beside it:
+a hash that does not match, or a file the sums leave out, is refused.
+Only a 404 means that none is published:
+a release that publishes no \fBSHA256SUMS\fR prints one note and goes on unverified
+(a project that downloads from its base branch prints no note);
+any other status, a timeout or any other failure to fetch \fBSHA256SUMS\fR is refused,
+\fB\-\-check\fR included, with exit 1.
 With \fBCODEO_RAW_URL\fR set, \fBSHA256SUMS\fR is not fetched or checked and one note says so.
-With a token held (\fBGH_TOKEN\fR, else \fBGITHUB_TOKEN\fR, else \fBgh auth token --hostname github.com\fR) the files, \fBSHA256SUMS\fR included, come from the GitHub API, so a private repository updates; git runs under a credential helper set for that one command and nothing is written to \fB~/.gitconfig\fR.
-There a 404 for \fBSHA256SUMS\fR in a release is refused with exit 1 and \fBnothing changed\fR, because a token without access to the repository also gets 404; a base branch's 404 stays silent.
+With a token held (\fBGH_TOKEN\fR, else \fBGITHUB_TOKEN\fR,
+else \fBgh auth token \-\-hostname github.com\fR) the files, \fBSHA256SUMS\fR included,
+come from the GitHub API, so a private repository updates;
+git runs under a credential helper set for that one command and nothing is written to \fB~/.gitconfig\fR.
+There a 404 for \fBSHA256SUMS\fR in a release is refused with exit 1 and \fBnothing changed\fR,
+because a token without access to the repository also gets 404;
+a base branch's 404 stays silent.
 With \fBCODEO_NO_GH_AUTH=1\fR set, that refusal gives way to the note that the release publishes no \fBSHA256SUMS\fR.
-A token GitHub rejects (HTTP 401 or 403) is skipped for that file and the public URL is tried once; a private repository then still fails, with a hint at the token. In a project that downloads from its base branch, a rejected token whose public retry finds no \fBSHA256SUMS\fR goes on as with no token.
+A token GitHub rejects (HTTP 401 or 403) is skipped for that file and the public URL is tried once;
+a private repository then still fails, with a hint at the token.
+In a project that downloads from its base branch, a rejected token whose public retry finds no \fBSHA256SUMS\fR goes on as with no token.
 The token is never sent to a \fBCODEO_RAW_URL\fR host.
 Every download waits at most 10 seconds to connect and 60 seconds in all.
-Each script must also be non-empty and start with \fB#!\fR; only then are the files moved into place, codeo last, and a failed download, check or install leaves the installed files as they were: a move that fails puts the files already moved back, an interrupt during the install, inside a move too, does the same and exits 130 (SIGINT) or 143 (SIGTERM) (one before it installs nothing and exits the same way, one after it keeps the new files), and only when one cannot be put back does the message name the files that are new and those still old.
-The man page is installed as \fB$HOME/.local/share/man/man1/codeo.1\fR; a missing, invalid or unwritable page is one note on stderr and the update continues, but a page whose checksum does not match, or that \fBSHA256SUMS\fR omits, is refused like any other file.
-It then writes the bash and zsh completions, generated by the new codeo, to \fB$HOME/.local/share/bash\-completion/completions/codeo\fR and \fB$HOME/.local/share/zsh/site\-functions/_codeo\fR; a completion that is missing or differs is written and an identical one is left alone, and a problem with the page or with a completion is one note on stderr and the update continues.
-The output is apt-style: \fBGet:\fR\fIN\fR \fIfile\fR [\fIsize\fR] for a file that is written, \fBHit:\fR\fIN\fR \fIfile\fR for an identical one, \fBFetched\fR \fIN\fR \fBfiles\fR (\fIsize\fR) \fBin\fR \fIN\fR\fBs\fR, then \fBcodeo v\fR\fIA\fR \(-> \fBv\fR\fIB\fR.
-When every file is identical it prints \fBcodeo is already the newest version (v\fR\fIX.Y.Z\fR\fB).\fR and changes no script or man page; a completion that is missing or differs is still written.
-A completion that is written adds \fBinstalling\fR \fIshell\fR \fBcompletion\fR and \fBinstalled\fR \fIshell\fR \fBcompletion\fR lines after the version line, before the plugin line; \fB\-\-check\fR never writes one.
-.br
+.IP
+Each script must also be non-empty and start with \fB#!\fR;
+only then are the files moved into place, codeo last, and a failed download, check or install leaves the installed files as they were:
+a move that fails puts the files already moved back,
+an interrupt during the install, inside a move too, does the same and exits 130 (SIGINT) or 143 (SIGTERM)
+(one before it installs nothing and exits the same way, one after it keeps the new files),
+and only when one cannot be put back does the message name the files that are new and those still old.
+The man page is installed as \fB$HOME/.local/share/man/man1/codeo.1\fR;
+a missing, invalid or unwritable page is one note on stderr and the update continues,
+but a page whose checksum does not match, or that \fBSHA256SUMS\fR omits, is refused like any other file.
+It then writes the bash and zsh completions, generated by the new codeo,
+to \fB$HOME/.local/share/bash\-completion/completions/codeo\fR and \fB$HOME/.local/share/zsh/site\-functions/_codeo\fR;
+a completion that is missing or differs is written and an identical one is left alone,
+and a problem with the page or with a completion is one note on stderr and the update continues.
+.IP
+The output is apt-style: \fBGet:\fR\fIN\fR \fIfile\fR [\fIsize\fR] for a file that is written,
+\fBHit:\fR\fIN\fR \fIfile\fR for an identical one,
+\fBFetched\fR \fIN\fR \fBfiles\fR (\fIsize\fR) \fBin\fR \fIN\fR\fBs\fR,
+then \fBcodeo v\fR\fIA\fR \(-> \fBv\fR\fIB\fR.
+When every file is identical it prints \fBcodeo is already the newest version (v\fR\fIX.Y.Z\fR\fB).\fR
+and changes no script or man page; a completion that is missing or differs is still written.
+A completion that is written adds \fBinstalling\fR \fIshell\fR \fBcompletion\fR and \fBinstalled\fR \fIshell\fR \fBcompletion\fR lines
+after the version line, before the plugin line; \fB\-\-check\fR never writes one.
+.IP
+Unless \fB\-\-cli\-only\fR is given, \fBcodeo update\fR also updates a host \fBcodeo@codeo\fR Claude Code plugin
+when \fBclaude\fR is installed on the host and has \fBcodeo@codeo\fR at a different version
+(skipping quietly when absent),
+safely fast-forwards a clean running home container or \fBCODEO_HOME_CLONE\fR checkout
+(unless \fBCODEO_HOME_SYNC=off\fR),
+and prints concise drift hints if the running home container's image needs \fBcodeo home \-\-rebuild\fR
+or reachable pool workers are behind.
+Any failure in these post-CLI steps is a non-fatal note and never rolls back the CLI update.
+.IP
 \fB\-q\fR, \fB\-\-quiet\fR print only errors.
 \fB\-\-color\fR=\fBauto\fR|\fBalways\fR|\fBnever\fR colours the output; \fBauto\fR colours a terminal unless \fBNO_COLOR\fR is set.
-\fB\-\-dry\-run\fR and \fB\-\-check\fR are one option: they download and verify as above, list what would change (\fBWould get:\fR\fIN\fR for a file that differs or is missing), write nothing, and exit 100 when an update would change something and 0 when nothing differs.
-When the eight files are identical, \fB\-\-check\fR also lists \fBWould install\fR \fIshell\fR \fBcompletion\fR for a completion that is missing or differs, and exits 100 for it; when any of the eight differs it does not look at the completions.
-It exits 100 for a newer release, the same version with a differing file, a missing or differing completion, or (in codeo's own repository) a host ahead of the latest release, which \fBupdate\fR moves back.
+\fB\-\-dry\-run\fR and \fB\-\-check\fR are one option: they download and verify as above,
+list what would change (\fBWould get:\fR\fIN\fR for a file that differs or is missing,
+plus host plugin and home checkout status), write nothing,
+and exit 100 when an update would change something and 0 when nothing differs.
+When the eight files are identical, \fB\-\-check\fR also lists \fBWould install\fR \fIshell\fR \fBcompletion\fR
+for a completion that is missing or differs, and exits 100 for it;
+when any of the eight differs it does not look at the completions.
+It exits 100 for a newer release, the same version with a differing file,
+a missing or differing completion, a host plugin or home checkout update,
+or (in codeo's own repository) a host ahead of the latest release, which \fBupdate\fR moves back.
 .TP
 \fBcodeo serve\fR \fBinstall\fR|\fBuninstall\fR|\fBcheck\fR
 .br
@@ -4245,11 +4850,13 @@ Linux, macOS or WSL2 host.
 \fBcheck\fR reports whether the service is installed (the \fBauthorized_keys\fR line, \fBserve.conf\fR and the volume are present), does not contact \fBsshd\fR, and changes nothing.
 \fBuninstall\fR removes the \fBauthorized_keys\fR line, \fBserve.conf\fR and the volume, or, when a container still uses the volume, the key files on it; nothing else is touched.
 No request words are accepted from the command line; the service answers requests from the home container only.
+.IP
 The pool is more hosts that start issue containers too.
 \fBadd\fR enrols a host over your own ssh login (no prompt: the login must work in BatchMode), and the home container's starts then rotate across the pool; the host needs codeo installed and \fBcodeo update\fR run on it; \fBadd\fR sends your GitHub login; \fBauthorize\fR records it when the host has none and refuses when the host records another.
 \fBremove\fR takes a host out and \fBhosts\fR lists the pool.
 The pool is the file \fBpool.conf\fR in the serve home (\fB$CODEO_HOME\fR), one "\fIname\fR \fIuser\fR \fIaddress\fR \fIport\fR" line per host, kept by \fBcodeo\-pool.sh\fR; \fIname\fR is a lowercase letter, then lowercase letters, digits and \-, at most 24 characters, and \fBlocal\fR is the home machine's own name.
 \fBcodeo shell\fR, \fBrm\fR and \fBdone\fR act on the host that holds the container.
+.IP
 A host has one role, \fBcontroller\fR, \fBworker\fR or \fBunconfigured\fR: a pool has one controller; every other host is a worker, and \fBadd\fR, \fBremove\fR, \fBhosts\fR, \fBhome\fR, \fBgo\fR and \fBdone\fR run only on the controller.
 \fBcheck\fR prints a \fBrole:\fR line with the role it finds; \fBuninstall\fR on a worker with a name needs neither \fBgh\fR nor Docker, and on an unnamed worker it also clears the volume when \fBgh\fR and Docker answer.
 \fBauthorize\fR \fItype\fR \fIblob\fR \fIname\fR [\fIlogin\fR] and \fBdeauthorize\fR \fItype\fR \fIblob\fR are the verbs \fBadd\fR and \fBremove\fR run over SSH on the other host.
@@ -4265,18 +4872,18 @@ None of them is run by hand.
 .br
 \fBcodeo gate\fR \fBsettings\fR [\fB\-\-sources\fR]
 .br
-\fBcodeo gate config set\fR \fIkey\fR \fIvalue\fR | \fBconfig unset\fR \fIkey\fR | \fBconfig show\fR
+\fBcodeo gate config set\fR \fIkey\fR \fIvalue\fR | \fBconfig unset\fR \fIkey\fR | \fBconfig get\fR \fIkey\fR | \fBconfig show\fR
 .br
 \fBcodeo gate watch\fR [\fB\-\-interval\fR \fIseconds\fR] [\fB\-\-once\fR]
 A local, serialized merge queue: it validates a pull request against a fresh trial merge with the configured base branch on origin on this machine, optionally on a Mac over ssh, and merges it with \fBgh pr merge \-\-squash\fR, one pull request at a time.
 It runs \fBscripts/gate.sh\fR of the installed codeo plugin (found through \fBCODEO_ROOT\fR, else the plugin registry) with the arguments unchanged and exits with its status; with no plugin it prints \fBcannot find the codeo plugin\fR and exits 4.
-\fBrun\fR takes one pull request, \fBnext\fR the oldest queued one, \fBwatch\fR loops \fBnext\fR (every \fB\-\-interval\fR seconds, default 60; \fB\-\-once\fR runs one cycle), \fBqueue\fR validates pull request eligibility and adds \fBgate.queueLabel\fR via the GitHub REST API (defaulting to the current branch's open PR when \fIPR#\fR is omitted), \fBunqueue\fR removes \fBgate.queueLabel\fR via REST, and \fBstatus\fR prints the effective settings, who holds the lock and what is queued.
+\fBrun\fR takes one pull request, \fBnext\fR the oldest queued one, \fBwatch\fR loops \fBnext\fR and re\-reads its settings on each cycle (every \fB\-\-interval\fR seconds, default 60; \fB\-\-once\fR runs one cycle), \fBqueue\fR validates pull request eligibility and adds \fBgate.queueLabel\fR via the GitHub REST API (defaulting to the current branch's open PR when \fIPR#\fR is omitted), \fBunqueue\fR removes \fBgate.queueLabel\fR via REST, and \fBstatus\fR prints the effective settings, who holds the lock and what is queued.
 Merging needs the effective \fBgate.mode\fR to be \fBlocal\fR: your own setting (\fBcodeo gate config set mode local\fR), else \fB.codeo/config.json\fR; \fB\-\-dry\-run\fR writes nothing to GitHub and merges nothing, and \fB\-\-no\-merge\fR validates and comments but never merges.
 \fBqueue\fR and \fBunqueue\fR need only \fBgh\fR and \fBjq\fR (no \fBflock\fR, \fBsetsid\fR or \fBlocal\fR mode), so they work from macOS and dev containers.
 .TP
 \fBcodeo completion\fR \fBbash\fR|\fBzsh\fR
 Print the completion script of that shell, built from the help texts.
-Tab then completes the commands, each command's options and the values of \fBcodeo default\fR, \fBcodeo help\fR and \fBcodeo completion\fR, and offers nothing after a \fB\-\-\fR.
+Tab then completes the commands, each command's options (including \fB\-\-color=auto\fR, \fB\-\-color=always\fR and \fB\-\-color=never\fR) and the values of \fBcodeo default\fR, \fBcodeo help\fR, \fBcodeo completion\fR, \fBcodeo serve\fR (excluding internal SSH\-only verbs), \fBcodeo shell\fR (\fBhome\fR) and \fBcodeo open\fR (\fBhome\fR), and offers nothing after a \fB\-\-\fR.
 It never runs \fBcodeo\fR, \fBdocker\fR, \fBsbx\fR or \fBgit\fR.
 zsh finds its file when the directory is on \fBfpath\fR before \fBcompinit\fR runs, which \fBfpath=(~/.local/share/zsh/site\-functions $fpath)\fR in \fB~/.zshrc\fR does; \fBcompinit\fR must run after it.
 .TP
@@ -4306,6 +4913,12 @@ Answer yes to the script's question, so nothing waits for input (\fBissue\fR, \f
 \fB\-\-force\fR
 Remove even when the container holds unsaved work, or when the check cannot run (\fBrm\fR).
 .TP
+\fB\-\-override\fR \fIwords\fR
+Act on another owner's container anyway (\fBrm\fR, \fBshell\fR, \fBopen\fR, and \fBissue \-\-rebuild\fR); the words are recorded on the issue before anything changes (\fB\-\-force\fR does not replace it).
+.TP
+\fB\-\-verbose\fR, \fB\-\-full\fR
+Show extra columns (image, freshness, resources, lock), per\-container label and mount lines, and unattached workspace volumes (\fBlist\fR, \fBls\fR).
+.TP
 \fB\-q\fR, \fB\-\-quiet\fR
 Print only errors (\fBupdate\fR); notes are silenced too.
 .TP
@@ -4313,13 +4926,26 @@ Print only errors (\fBupdate\fR); notes are silenced too.
 Colour the output: \fBauto\fR (a terminal, unless \fBNO_COLOR\fR is set), \fBalways\fR or \fBnever\fR (\fBupdate\fR).
 .TP
 \fB\-\-dry\-run\fR, \fB\-\-check\fR
-List what \fBupdate\fR would change, a missing or differing completion included, and write nothing; exit 100 when it would change something, 0 when nothing differs.
+List what \fBupdate\fR would change, a missing or differing completion, host plugin or home checkout included, and write nothing; exit 100 when it would change something, 0 when nothing differs.
+With \fBgate run\fR, \fB\-\-dry\-run\fR validates without writing to GitHub or merging.
+.TP
+\fB\-\-cli\-only\fR
+Update only the CLI, helper scripts, man page and completions; skip host Claude plugin sync (\fBupdate\fR).
+.TP
+\fB\-\-no\-merge\fR
+With \fBgate run\fR: validate and post a comment, but never merge.
+.TP
+\fB\-\-interval\fR \fIseconds\fR
+With \fBgate watch\fR: seconds to pause between idle cycles (default 60).
+.TP
+\fB\-\-once\fR
+With \fBgate watch\fR: run one cycle and exit.
 .TP
 \fB\-\-\fR
 End of options; an argument after it that begins with \- is a usage error.
 .TP
-\fBconfig set\fR \fIkey\fR \fIvalue\fR, \fBconfig unset\fR \fIkey\fR, \fBconfig show\fR
-With \fBgate\fR: write your own settings for this repository (\fBmode\fR, \fBmacHost\fR, \fBmacMode\fR, \fBprReview\fR), remove one so the repository's \fBgate.*\fR applies again, or list them.
+\fBconfig set\fR \fIkey\fR \fIvalue\fR, \fBconfig unset\fR \fIkey\fR, \fBconfig get\fR \fIkey\fR, \fBconfig show\fR
+With \fBgate\fR: write your own settings for this repository (\fBmode\fR, \fBmacHost\fR, \fBmacMode\fR, \fBprReview\fR), read one, remove one so the repository's \fBgate.*\fR applies again, or list them.
 .TP
 \fBsettings\fR \fB\-\-sources\fR
 With \fBgate\fR: print the settings with the source of each value (\fBenv\fR, \fBuser\fR, \fBrepo\fR or \fBdefault\fR; \fBenv\fR is \fBCODEO_GATE_MAC_HOST\fR, for \fBmacHost\fR only).
@@ -4434,6 +5060,12 @@ The installed plugin's directory (it holds \fBscripts/lock.sh\fR); \fBcodeo upda
 .B CODEO_GATE_MAC_HOST
 The Mac \fBcodeo gate\fR runs \fBtests/mac\-check.sh\fR on over ssh; it overrides \fBgate.macHost\fR.
 .TP
+.B CODEO_PROGRESS
+When \fB0\fR, suppresses stderr progress output; when \fB1\fR, emits plain transient wait lines even when stderr is not a terminal.
+.TP
+.B NO_COLOR
+When set to any non\-empty value, disables ANSI colour output in \fBcodeo update \-\-color=auto\fR and in TTY progress indicators.
+.TP
 .B XDG_CONFIG_HOME
 Where \fBcodeo gate config\fR keeps your own gate settings: \fBcodeo/gate.json\fR under it when it is an absolute path, else under \fB$HOME/.config\fR.
 .TP
@@ -4455,6 +5087,18 @@ Holds \fBcodeo-container.sh\fR, \fBcodeo-host.sh\fR, \fBcodeo-track.sh\fR, \fBco
 .B $CODEO_HOME/default
 The saved default kind, written by \fBcodeo default\fR.
 .TP
+.B $CODEO_SERVE_HOME/serve.conf
+Host service role, name and docker configuration written by \fBcodeo serve install\fR or \fBcodeo serve add\fR.
+.TP
+.B $CODEO_SERVE_HOME/serve.known_hosts
+SSH host key recorded by \fBcodeo serve install\fR for the home container.
+.TP
+.B $CODEO_SERVE_HOME/pool.known_hosts
+SSH host keys of enrolled pool workers, recorded by \fBcodeo serve add\fR.
+.TP
+.B $CODEO_HOME/docker\-config/config.json
+Per\-command Docker configuration directory used when invoking Docker from helper scripts.
+.TP
 .B ~/.local/share/man/man1/codeo.1
 This page.
 .TP
@@ -4465,18 +5109,26 @@ The bash completion, printed by \fBcodeo completion bash\fR; the install line an
 The zsh completion, printed by \fBcodeo completion zsh\fR; the install line and \fBcodeo update\fR write it.
 .SH EXAMPLES
 .nf
+codeo home
+codeo go 42
 codeo issue 42
 codeo issue 42 \-\-sandbox \-\-yes
+codeo shell home
 codeo shell 42
-codeo list
-codeo ls
+codeo list \-\-verbose
+codeo serve check
+codeo update \-\-check
 codeo done 42
 codeo help rm
 .fi
 .SH SEE ALSO
 .BR codeo " \-\-help" ,
-.BR codeo-container.sh " \-\-help" ,
-.BR codeo-sandbox.sh " \-\-help"
+.BR codeo\-container.sh " \-\-help" ,
+.BR codeo\-sandbox.sh " \-\-help" ,
+.BR codeo\-serve.sh " \-\-help" ,
+.BR codeo\-pool.sh " \-\-help" ,
+.BR docker (1),
+.BR gh (1)
 CODEO_MAN_PAGE
 }
 # man-page: end
