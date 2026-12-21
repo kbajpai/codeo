@@ -232,7 +232,7 @@ l_image="image inspect codeo-dev:codeo-tester-home"
 l_export="build -f- -o type=local,dest=TMPDIR $url#main:.devcontainer"
 def_sha=$(sha256_text $'FROM scratch\n')
 l_build="build -t codeo-dev:codeo-tester-home --label codeo.dockerfile.sha256=$def_sha --label codeo.ref=unknown --label codeo.owner=tester --label codeo.repo=kbajpai/codeo TMPDIR"
-l_jq='run --rm -i --entrypoint jq codeo-dev:codeo-tester-home -c --arg wf /workspaces/codeo-home [{remoteUser: .remoteUser, workspaceFolder: $wf, customizations: {vscode: {extensions: (.customizations.vscode.extensions // []), settings: (.customizations.vscode.settings // {})}}, postAttachCommand: "bash .devcontainer/scripts/window-title.sh || true"}]'
+l_jq='run --rm -i --entrypoint jq codeo-dev:codeo-tester-home -c --arg wf /workspaces/codeo-home [((if .remoteUser != null then {remoteUser: .remoteUser} else {} end) + {workspaceFolder: $wf, customizations: {vscode: {extensions: (.customizations.vscode.extensions // []), settings: (.customizations.vscode.settings // {})}}, postAttachCommand: "bash .devcontainer/scripts/window-title.sh || true"})]'
 l_meta='build -t codeo-dev:codeo-tester-home --label devcontainer.metadata=[{"remoteUser":"dev","workspaceFolder":"/workspaces/codeo-home","customizations":{"vscode":{"extensions":[],"settings":{}}}}] -'
 l_iown='image inspect --format {{index .Config.Labels "codeo.owner"}} codeo-dev:codeo-tester-home'
 l_irepo='image inspect --format {{index .Config.Labels "codeo.repo"}} codeo-dev:codeo-tester-home'
@@ -280,7 +280,7 @@ home_creates_builds_clones_and_starts() {
     cm_setup fresh
     cm_run home
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
-    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_ps" "$l_legacy" "$l_ps" "$l_image" "$l_export" "$l_build" "$l_jq" "$l_meta" "$l_lsha" "$l_lref" "$l_vol" "$l_run" "$l_chown" "$l_test" "$l_clone" "$l_tf" "$l_syncnp" "$l_start")" ]] \
+    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_ps" "$l_legacy" "$l_ps" "$l_image" "$l_export" "$l_build" "$l_jq" "$l_meta" "$l_lsha" "$l_lref" "$l_vol" "$l_run" "$l_chown" "$l_test" "$l_clone" "$l_start")" ]] \
         || fail "calls were: $(cm_calls)"
     [[ "$cm_out" == *"devcontainer-start: ready"* ]] || fail "start script output missing: $cm_out"
 }
@@ -344,7 +344,7 @@ home_builds_from_a_local_context_when_codeo_context_is_set() {
     cm_setup context
     CM_CONTEXT=/x cm_run home
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
-    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_ps" "$l_legacy" "$l_ps" "$l_image" "build -t codeo-dev:codeo-tester-home --label codeo.ref=unknown --label codeo.owner=tester --label codeo.repo=kbajpai/codeo /x" "$l_lsha" "$l_lref" "$l_vol" "$l_run" "$l_chown" "$l_test" "$l_clone" "$l_tf" "$l_syncnp" "$l_start")" ]] \
+    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_ps" "$l_legacy" "$l_ps" "$l_image" "build -t codeo-dev:codeo-tester-home --label codeo.ref=unknown --label codeo.owner=tester --label codeo.repo=kbajpai/codeo /x" "$l_lsha" "$l_lref" "$l_vol" "$l_run" "$l_chown" "$l_test" "$l_clone" "$l_start")" ]] \
         || fail "calls were: $(cm_calls)"
 }
 
@@ -358,7 +358,7 @@ identity_is_passed_to_the_start_script_only() {
     cm_run home
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
     local want="exec -e GIT_AUTHOR_NAME=Ada O'Neil -e GIT_AUTHOR_EMAIL=ada@example.com $l_start_id"
-    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_ps" "$l_legacy" "$l_ps" "$l_image" "$l_export" "$l_build" "$l_jq" "$l_meta" "$l_lsha" "$l_lref" "$l_vol" "$l_run" "$l_chown" "$l_test" "$l_clone" "$l_tf" "$l_syncnp" "$want")" ]] \
+    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_ps" "$l_legacy" "$l_ps" "$l_image" "$l_export" "$l_build" "$l_jq" "$l_meta" "$l_lsha" "$l_lref" "$l_vol" "$l_run" "$l_chown" "$l_test" "$l_clone" "$want")" ]] \
         || fail "calls were: $(cm_calls)"
     if grep -q GIT_AUTHOR <(cm_calls | grep '^run '); then fail "run carries the identity"; fi
 }
@@ -1378,14 +1378,14 @@ docker_run_passes_the_labels_as_env() {
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
     [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_ps" "$l_legacy" "$l_ps" "$l_image" "$l_iown" "$l_irepo" "$l_lsha" "$l_lref" \
         "$l_vol" "${l_run/-e CODEO_IMAGE_DOCKERFILE_SHA256= -e CODEO_IMAGE_REF=/-e CODEO_IMAGE_DOCKERFILE_SHA256=aaa111 -e CODEO_IMAGE_REF=bbb222}" \
-        "$l_chown" "$l_test" "$l_clone" "$l_tf" "$l_syncnp" "$l_start")" ]] || fail "calls were: $(cm_calls)"
+        "$l_chown" "$l_test" "$l_clone" "$l_start")" ]] || fail "calls were: $(cm_calls)"
 }
 
 docker_run_passes_empty_env_for_an_unlabelled_image() {
     cm_setup runempty
     STUB_IMAGE=present cm_run home
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
-    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_ps" "$l_legacy" "$l_ps" "$l_image" "$l_iown" "$l_irepo" "$l_lsha" "$l_lref" "$l_vol" "$l_run" "$l_chown" "$l_test" "$l_clone" "$l_tf" "$l_syncnp" "$l_start")" ]] \
+    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_ps" "$l_legacy" "$l_ps" "$l_image" "$l_iown" "$l_irepo" "$l_lsha" "$l_lref" "$l_vol" "$l_run" "$l_chown" "$l_test" "$l_clone" "$l_start")" ]] \
         || fail "calls were: $(cm_calls)"
     [[ "$(cm_calls)" == *"-e CODEO_IMAGE_DOCKERFILE_SHA256= -e CODEO_IMAGE_REF= codeo-dev:codeo-tester-home sleep"* ]] || fail "no empty env: $(cm_calls)"
     cm_setup runnovalue
@@ -1758,6 +1758,33 @@ home_from_feature_branch_or_crlf_git_builds_from_remote() {
         || fail "main crlf did not use local checkout: $cm_err"
 }
 
+open_runtime_notes_cover_override_inspect_fail_and_bad_code() {
+    # 1. Invalid CODEO_CODE names CODEO_CODE instead of saying "no VS Code CLI (code) found".
+    cm_setup openbadcode
+    echo running >"$cm_dir/state"
+    CM_CODE=/no/such/code-cli cm_run open home
+    ((cm_rc == 1)) || fail "bad CODEO_CODE exited $cm_rc, want 1: $cm_err"
+    [[ "$cm_err" == *"CODEO_CODE (/no/such/code-cli) is not an executable program"* ]] || fail "bad CODEO_CODE stderr: $cm_err"
+    [[ "$cm_err" != *"no VS Code CLI (code) found"* ]] || fail "misleading code CLI note: $cm_err"
+
+    # 2. Missing metadata with --override includes --override in the rebuild hint.
+    cm_setup openoverride
+    echo running >"$cm_dir/state"
+    echo bob >"$cm_dir/owner"
+    cm_code
+    # Create a no-op tracker stub so --override records cleanly.
+    printf '#!/usr/bin/env bash\nexit 0\n' >"$cm_dir/track.sh"
+    chmod +x "$cm_dir/track.sh"
+    STUB_META='' CM_TRACK="$cm_dir/track.sh" cm_run open 12 --override pairing
+    ((cm_rc == 0)) || fail "open override exited $cm_rc: $cm_err"
+    [[ "$cm_err" == *"codeo issue 12 --rebuild --override \"pairing\""* ]] || fail "rebuild hint missing --override: $cm_err"
+
+    # 3. Real jq filter omits remoteUser when null.
+    local rendered
+    rendered=$(jq -c --arg wf /workspaces/codeo-5 '[((if .remoteUser != null then {remoteUser: .remoteUser} else {} end) + {workspaceFolder: $wf, customizations: {vscode: {extensions: (.customizations.vscode.extensions // []), settings: (.customizations.vscode.settings // {})}}, postAttachCommand: "bash .devcontainer/scripts/window-title.sh || true"})]' <<<'{}')
+    [[ "$rendered" != *remoteUser* ]] || fail "null remoteUser was not omitted: $rendered"
+}
+
 cases=(
     build_adds_the_devcontainer_metadata_label
     metadata_is_skipped_with_one_note_when_jq_fails
@@ -1881,6 +1908,7 @@ cases=(
     clone_without_script_notice
     sync_failure_is_not_fatal
     home_from_feature_branch_or_crlf_git_builds_from_remote
+    open_runtime_notes_cover_override_inspect_fail_and_bad_code
 )
 
 for current in "${cases[@]}"; do

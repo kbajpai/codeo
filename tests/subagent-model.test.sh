@@ -119,6 +119,16 @@ assert_eq "an unset key is normal and silent" "" "$out"
 p=$(project nocfg '' x)
 out=$(run_hook "$p" '{"model":"sonnet"}')
 assert_eq "no config is silent" "" "$out"
+
+case_desc=subagent_model_reports_missing_jq
+# shellcheck source=fixtures/path-without.sh
+source "$plugin_root/tests/fixtures/path-without.sh"
+no_jq=$(path_without "$scratch_root/nojq" jq)
+rc=0
+out=$(printf '{"cwd":"%s","tool_input":{"model":"opus"}}\n' "$p" | PATH="$no_jq" bash "$hook") || rc=$?
+assert_eq "missing jq exits 0" 0 "$rc"
+assert_contains "missing jq systemMessage" "codeo: subagent-model: not checking — jq is not installed" "$out"
+
 if [[ $failures -gt 0 ]]; then
     echo "$failures assertion(s) failed" >&2
     exit 1

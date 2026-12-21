@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 6
+# codeo-template: 7
 # Prints a record of the host machine's facts (name, user, OS, CPUs, memory, LAN address, Wi-Fi)
 # for the launchers to store in the host's home directory. Bash 3.2 and macOS portable; reads
 # local commands and files only, never a network service, and never evals or sources anything.
@@ -213,9 +213,10 @@ fact_pool() {
             esac
         done <"$conf"
         if [[ -n $role ]]; then prole=$role
-        elif [[ $kind == installed || -e $home/serve.known_hosts ]]; then prole=controller
+        elif [[ $kind == installed ]]; then prole=controller
         elif [[ $name == local ]]; then prole=controller
         elif [[ -n $name ]]; then prole=worker
+        elif [[ -e $home/serve.known_hosts ]]; then prole=controller
         fi
         if [[ $prole != none ]]; then pname=${name:-unnamed}; fi
     fi

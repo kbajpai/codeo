@@ -217,10 +217,15 @@ t_pool_installed_kind_is_controller() {
 t_pool_known_hosts_file_is_controller() {
     current=pool_known_hosts_file_is_controller
     hs_setup pk linux
-    pool_conf sv 'name=box\n'
+    # Pre-name controller with serve.known_hosts and no name= reads as controller.
+    pool_conf sv 'owner=dev\n'
     : >"$hs_dir/sv/serve.known_hosts"
     hs_capture
-    want 'pool_role=controller'; want 'pool_name=box'
+    want 'pool_role=controller'; want 'pool_name=unnamed'
+    # Legacy worker (name=box, no role=/kind=) with lingering serve.known_hosts reads as worker (#413 F27).
+    pool_conf sv 'name=box\n'
+    hs_capture
+    want 'pool_role=worker'; want 'pool_name=box'
 }
 
 t_pool_worker_without_a_name_is_unnamed() {

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 33
+# codeo-template: 34
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -7,7 +7,7 @@
 # material and host data reach docker only on stdin, to a constant script; nothing from pool.conf reaches a shell
 # unquoted (each field is checked against a strict rule on every read).
 #
-#   codeo-pool.sh add <name> <user>@<address>[:<port>] | remove <name> | hosts | sync | holder <N> | run <host> shell|rm <N> [--force]
+#   codeo-pool.sh add <name> <user>@<address>[:<port>] | remove <name> | hosts | sync | holder <N> | run <host> shell|rm <N> [--force] | list [--verbose]
 set -euo pipefail
 export LC_ALL=C
 
@@ -20,7 +20,7 @@ die() {
 # usage: print the usage on stderr and exit 2.
 usage() {
     {
-        echo 'usage: codeo-pool.sh add <name> <user>@<address>[:<port>] | remove <name> | hosts | sync | holder <N> | run <host> shell|rm <N> [--force]'
+        echo 'usage: codeo-pool.sh add <name> <user>@<address>[:<port>] | remove <name> | hosts | sync | holder <N> | run <host> shell|rm <N> [--force] | list [--verbose]'
         echo "Try 'codeo-pool.sh --help' for more information."
     } >&2
     exit 2
@@ -39,9 +39,11 @@ SYNOPSIS
   codeo-pool.sh sync
   codeo-pool.sh holder <N>
   codeo-pool.sh run <host> shell|rm <N> [--force]
+  codeo-pool.sh list [--verbose]
 
 DESCRIPTION
-  add, remove and hosts run only on the controller (the host where codeo serve install ran).
+  add and remove run only on the controller (the host where codeo serve install ran); hosts also runs
+  on an unconfigured host.
   The pool is pool.conf in the serve home, one "<name> <user> <address> <port>" line per host; blank
   lines and lines starting with # are ignored. <name> is a lowercase letter, then lowercase letters,
   digits and -, at most 24 characters; "local" is reserved for this machine.
@@ -62,6 +64,9 @@ DESCRIPTION
            did not answer, 5 when a host did not answer and none of the others holds it.
   run      run "codeo shell|rm <N> [--force] --container" on a pool host over the engineer's own ssh login
            and exit with ssh's status (shell gets a terminal).
+  list     query every worker in pool.conf for its caller-owned issue containers over the engineer's own ssh
+           login (bounded by CODEO_POOL_TIMEOUT), printing "<host>\t<row>" lines on stdout; unreachable hosts
+           are reported on stderr and cause exit 1 while still printing rows from responding hosts.
 
 OPTIONS
   -h, --help  print this help and exit
@@ -270,9 +275,10 @@ machine_role() {
         esac
     done <"$conf"
     if [[ -n "$role" ]]; then echo "$role"
-    elif [[ "$kind" == installed || -e "$home/serve.known_hosts" ]]; then echo controller
+    elif [[ "$kind" == installed ]]; then echo controller
     elif [[ "$name" == local ]]; then echo controller
     elif [[ -n "$name" ]]; then echo worker
+    elif [[ -e "$home/serve.known_hosts" ]]; then echo controller
     else echo unconfigured
     fi
 }
@@ -709,6 +715,107 @@ cmd_run() {
     fi
 }
 
+# cmd_list [--verbose]: query every worker in pool.conf for its caller-owned issue containers over the engineer's
+# own ssh login (bounded by CODEO_POOL_TIMEOUT), printing "<host>\t<row>" lines on stdout. A worker that does not
+# answer or times out is reported on stderr and causes exit 1 while still printing rows from responding hosts.
+cmd_list() {
+    local entries name user address port tmo failed=0 vflag=""
+    local envout erc k v exports bad_env lrc out errf first line row_re
+    if [[ $# -eq 1 && "$1" == --verbose ]]; then
+        vflag=" --verbose"
+    elif [[ $# -ne 0 ]]; then
+        usage
+    fi
+    [[ -f "$(pool_conf)" ]] || return 0
+    entries=$(pool_lines) || exit 1
+    [[ -n "$entries" ]] || return 0
+    tmo=$(pool_timeout)
+    row_re=$'^[124]\t[0-9]+\t'
+    while read -r name user address port; do
+        [[ -n "$name" ]] || continue
+        exports=""
+        erc=0
+        if [[ "$port" == 22 ]]; then
+            envout=$(bounded "$tmo" ssh -o BatchMode=yes -o ConnectTimeout=10 -- "$user@$address" "bash -lc 'codeo serve env'" </dev/null 2>/dev/null) || erc=$?
+        else
+            envout=$(bounded "$tmo" ssh -o BatchMode=yes -o ConnectTimeout=10 -p "$port" -- "$user@$address" "bash -lc 'codeo serve env'" </dev/null 2>/dev/null) || erc=$?
+        fi
+        if [[ "$erc" == 124 ]]; then
+            echo "codeo: skipped $name: docker did not answer" >&2
+            failed=1
+            continue
+        elif [[ "$erc" == 255 ]]; then
+            echo "codeo: skipped $name: did not answer" >&2
+            failed=1
+            continue
+        elif [[ "$erc" != 0 ]]; then
+            envout=""
+        fi
+        bad_env=0
+        while IFS='=' read -r k v || [[ -n "$k" ]]; do
+            v=${v//$'\r'/}
+            [[ -n "$k" ]] || continue
+            case "$k" in
+                path)
+                    [[ -z "$v" ]] && continue
+                    valid_conf_path "$v" || { bad_env=1; break; }
+                    exports="${exports}PATH=$v:\$PATH "
+                    ;;
+                docker_host)
+                    [[ -z "$v" ]] && continue
+                    valid_conf_setting "$v" || { bad_env=1; break; }
+                    exports="${exports}DOCKER_HOST=$v "
+                    ;;
+                docker_config)
+                    [[ -z "$v" ]] && continue
+                    valid_conf_setting "$v" || { bad_env=1; break; }
+                    exports="${exports}DOCKER_CONFIG=$v "
+                    ;;
+            esac
+        done <<<"$envout"
+        if [[ "$bad_env" == 1 ]]; then
+            echo "codeo: skipped $name: the host's docker setting is not valid" >&2
+            failed=1
+            continue
+        fi
+        errf=$(mktemp) || die "could not create a temporary file"
+        lrc=0
+        if [[ "$port" == 22 ]]; then
+            out=$(bounded "$tmo" ssh -o BatchMode=yes -o ConnectTimeout=10 -- "$user@$address" "bash -lc '${exports}codeo list --pool-rows${vflag}'" </dev/null 2>"$errf") || lrc=$?
+        else
+            out=$(bounded "$tmo" ssh -o BatchMode=yes -o ConnectTimeout=10 -p "$port" -- "$user@$address" "bash -lc '${exports}codeo list --pool-rows${vflag}'" </dev/null 2>"$errf") || lrc=$?
+        fi
+        if [[ "$lrc" == 124 ]]; then
+            rm -f "$errf"
+            echo "codeo: skipped $name: docker did not answer" >&2
+            failed=1
+            continue
+        elif [[ "$lrc" == 255 ]]; then
+            rm -f "$errf"
+            echo "codeo: skipped $name: did not answer" >&2
+            failed=1
+            continue
+        elif [[ "$lrc" != 0 ]]; then
+            first=$(head -n 1 "$errf" 2>/dev/null || true)
+            rm -f "$errf"
+            if [[ "$first" == *"docker"* ]]; then
+                echo "codeo: skipped $name: docker did not answer" >&2
+            else
+                echo "codeo: skipped $name: did not answer" >&2
+            fi
+            failed=1
+            continue
+        fi
+        rm -f "$errf"
+        while IFS= read -r line; do
+            [[ -n "$line" ]] || continue
+            [[ "$line" =~ $row_re ]] || continue
+            printf '%s\t%s\n' "$name" "$line"
+        done <<<"$out"
+    done <<<"$entries"
+    return "$failed"
+}
+
 # wants_help <args...>: succeed when -h or --help appears before any --.
 wants_help() {
     local a
@@ -729,7 +836,7 @@ main() {
             help_text
             exit 0
             ;;
-        add | remove | hosts | sync | holder | run) ;;
+        add | remove | hosts | sync | holder | run | list) ;;
         *) usage ;;
     esac
     local verb=$1 a seen=0
@@ -760,6 +867,10 @@ main() {
         run)
             [[ $# -eq 3 || $# -eq 4 ]] || usage
             cmd_run "$@"
+            ;;
+        list)
+            [[ $# -eq 0 || $# -eq 1 ]] || usage
+            cmd_list "$@"
             ;;
         hosts | sync)
             [[ $# -eq 0 ]] || usage

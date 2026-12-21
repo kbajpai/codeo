@@ -820,14 +820,14 @@ not_holder_line() {
     local checkout
     checkout=$(field "$2" "$3" checkout)
     if [[ -z $checkout && $(field "$2" "$3" by) != *@* ]]; then
-        echo "$1 is held by $(field "$2" "$3" by) (#$(holder "$2" "$3")) — only the holder releases it, or steals it once it is stale"
+        echo "$1 is held by $(field "$2" "$3" by) (#$(holder "$2" "$3")) — only the holder releases it; another checkout can steal it once it is stale"
         return 0
     fi
     if [[ -z $checkout ]]; then
-        echo "$1 is held by $(field "$2" "$3" by) (#$(holder "$2" "$3")) — the lease predates holder checkouts, so no login holds it; take it over with: intake.sh lease steal $1 $(holder "$2" "$3") \"<reason>\" once it is stale"
+        echo "$1 is held by $(field "$2" "$3" by) (#$(holder "$2" "$3")) — the lease predates holder checkouts, so no login holds it; take it over with: intake.sh lease steal $1 <your issue> \"<reason>\" once it is stale"
         return 0
     fi
-    echo "$1 is held by $(field "$2" "$3" by)${checkout:+ in $checkout} (#$(holder "$2" "$3")) — only the holder releases it, or steals it once it is stale"
+    echo "$1 is held by $(field "$2" "$3" by)${checkout:+ in $checkout} (#$(holder "$2" "$3")) — only the holder releases it; another checkout can steal it once it is stale"
 }
 
 # The commit time (epoch seconds) of the newest commit on origin's intake branch that deleted

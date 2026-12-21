@@ -216,7 +216,7 @@ case_ff_merge_failure_is_one_notice() {
     run_sync
     lines=$(printf '%s\n' "$out" | wc -l | tr -d ' ')
     assert_eq "one line" 1 "$lines"
-    assert_eq "notice shape" "home: not synced: " "${out:0:18}"
+    assert_eq "notice text" "home: not synced: local files would be overwritten by origin/main" "$out"
     assert_eq status 0 "$status"
     assert_eq head "$before" "$(head_of)"
     assert_eq "untracked file untouched" "mine" "$(cat "$clone/new.txt")"

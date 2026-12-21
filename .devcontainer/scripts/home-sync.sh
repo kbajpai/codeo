@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 1
+# codeo-template: 2
 # Fast-forwards the home checkout's base branch to origin/<base> when that is safe, and tells the
 # engineer in one line when it is not. Run by the launcher before it enters the home checkout and
 # by the home skills' overlays; it acts only in the home role (role.sh answers "home"), so issue
@@ -19,8 +19,9 @@
 # Prints nothing when the checkout is current, or is not the home checkout. Otherwise one line on stdout:
 #   home: fast-forwarded <base> (<old7> → <new7>)
 #   home: not synced: <reason>   (uncommitted changes to tracked files; ahead of origin/<base> by <n>
-#       commit(s); diverged from origin/<base>; not on <base>; origin did not answer within <n>s; could
-#       not fetch origin/<base>; neither timeout nor gtimeout is installed (brew install coreutils))
+#       commit(s); diverged from origin/<base>; local files would be overwritten by origin/<base>;
+#       not on <base>; origin did not answer within <n>s; could not fetch origin/<base>;
+#       neither timeout nor gtimeout is installed (brew install coreutils))
 # After a fast-forward inside a container that changed the plugin pin (plugin.ref or plugin.sha in
 # .codeo/config.json), plugins.sh runs once, then one more line:
 #   home: plugin pin moved to <ref>; plugins.sh ran, restart any open Claude session
@@ -110,10 +111,9 @@ main() {
     pin_before=$(pin_of "$root")
     old=$(git -C "$root" rev-parse --short=7 HEAD)
     # The history is already known to be a strict fast-forward here, so a failure is not a divergence: the
-    # realistic cause is an untracked file that the incoming commits would overwrite, which git refuses to
-    # clobber. The reasons are a fixed list, so this reuses the divergence line rather than adding one.
+    # realistic cause is an untracked/local file that incoming commits would overwrite, which git refuses to clobber.
     if ! git -C "$root" merge -q --ff-only "origin/$base" >/dev/null 2>&1; then
-        echo "home: not synced: diverged from origin/$base"
+        echo "home: not synced: local files would be overwritten by origin/$base"
         exit 0
     fi
     new=$(git -C "$root" rev-parse --short=7 HEAD)

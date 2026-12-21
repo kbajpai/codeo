@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 63
+# codeo-template: 64
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -669,9 +669,10 @@ machine_role() {
         esac
     done <"$conf"
     if [[ -n "$role" ]]; then echo "$role"
-    elif [[ "$kind" == installed || -e "$home/serve.known_hosts" ]]; then echo controller
+    elif [[ "$kind" == installed ]]; then echo controller
     elif [[ "$name" == local ]]; then echo controller
     elif [[ -n "$name" ]]; then echo worker
+    elif [[ -e "$home/serve.known_hosts" ]]; then echo controller
     elif [[ $(our_line_count) -gt 0 ]]; then echo worker
     else echo unconfigured
     fi
@@ -964,8 +965,11 @@ cmd_authorize() {
     elif [[ "$role" == worker ]]; then
         cur=$(machine_name)
         if has_key_line "$ktype" "$kblob"; then
-            [[ "$cur" == unnamed || "$cur" == "$name" ]] || die "this host is already in the pool as $cur: run codeo serve remove $cur on the controller first"
+            [[ "$cur" == unnamed || "$cur" == "$name" ]] || die "this host is already in the pool as $cur: run codeo serve remove $cur on the controller, or codeo serve uninstall here, first"
         elif [[ $(our_line_count) -gt 0 ]]; then
+            if [[ "$cur" == unnamed ]]; then
+                die "this host is already a worker for another controller's key: run codeo serve uninstall here first"
+            fi
             die "this host is already a worker for another controller's key: run codeo serve remove $cur on that controller, or codeo serve uninstall here, first"
         fi
     fi
@@ -1221,8 +1225,6 @@ check_gh_token() {
 # cmd_check: print one line per part and succeed only when all are present.
 cmd_check() {
     need_platform
-    caller_login=$(owner_raw) || exit 1
-    init_names
     local ok=0 conf role n="" lines fix="run codeo serve install" nofix="run codeo serve install"
     conf="$(serve_home)/serve.conf"
     role=$(machine_role)
@@ -1234,9 +1236,11 @@ cmd_check() {
     else
         echo "role: $role"
     fi
+    caller_login=$(owner_raw) || exit 1
+    init_names
     lines=$(our_line_count)
     if ((lines > 1)) && [[ "$role" == controller ]]; then
-        echo "authorized_keys line: present, and $((lines - 1)) other codeo-serve line(s): another controller's key; delete it from authorized_keys by hand"
+        echo "authorized_keys line: present, and $((lines - 1)) other codeo-serve line(s): another controller's key; run codeo serve uninstall, then codeo serve install, or delete the other line from authorized_keys by hand"
         ok=1
     elif has_line; then echo "authorized_keys line: present"; else echo "authorized_keys line: missing"; ok=1; fi
     if [[ -f "$conf" ]]; then echo "serve.conf: present"; else echo "serve.conf: missing"; ok=1; fi

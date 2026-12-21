@@ -842,7 +842,26 @@ t_help_and_usage() {
     [[ "$rc" == 2 ]] || fail "extra argument: rc=$rc"
 }
 
+t_pool_list_queries_workers_and_handles_unreachable_and_hung() {
+    pool3
+    printf '1\t42\t#42\tcontainer\tcodeo-tester-42\tcodeo-tester-42\trunning\t2 hours\tclean\tfeat/42\n' >"$POOL_CTL/ssh_out_10.0.0.2"
+    echo 255 >"$POOL_CTL/ssh_rc_10.0.0.3"
+    : >"$POOL_CTL/ssh_hang_10.0.0.4"
+    CODEO_POOL_TIMEOUT=1 run_pool list
+    [[ "$rc" == 1 ]] || fail "rc=$rc out=$out err=$err"
+    [[ "$out" == $'b\t1\t42\t#42\tcontainer\tcodeo-tester-42\tcodeo-tester-42\trunning\t2 hours\tclean\tfeat/42' ]] || fail "out=$out"
+    [[ "$err" == *"codeo: skipped c: did not answer"* ]] || fail "missing down worker: $err"
+    [[ "$err" == *"codeo: skipped d: docker did not answer"* ]] || fail "missing hung worker: $err"
+    # F27: legacy worker (name=box1, no role=/kind=) with lingering serve.known_hosts is a worker, so hosts refuses.
+    reset
+    printf 'host.docker.internal ssh-ed25519 AAAAHOST\n' >"$scratch/home/serve.known_hosts"
+    printf 'name=box1\nuser=dev\nport=22\n' >"$scratch/home/serve.conf"
+    run_pool hosts
+    [[ "$rc" == 1 && "$err" == *"this host is a worker (box1)"* ]] || fail "F27 hosts on worker: rc=$rc err=$err"
+}
+
 cases=(
+    t_pool_list_queries_workers_and_handles_unreachable_and_hung
     t_an_install_from_before_kind_keeps_its_local_line
     t_add_compares_the_address_without_case
     t_add_refuses_a_duplicate_address_and_port

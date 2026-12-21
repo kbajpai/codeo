@@ -825,7 +825,7 @@ t_check_reports_a_second_codeo_serve_line_on_a_controller() {
     before=$(snap)
     inst check
     [[ "$rc" == 1 ]] || fail "rc=$rc out=$out"
-    [[ "$out" == *"authorized_keys line: present, and 1 other codeo-serve line(s): another controller's key; delete it from authorized_keys by hand"* ]] || fail "out=$out"
+    [[ "$out" == *"authorized_keys line: present, and 1 other codeo-serve line(s): another controller's key; run codeo serve uninstall, then codeo serve install, or delete the other line from authorized_keys by hand"* ]] || fail "out=$out"
     [[ "$(snap)" == "$before" ]] || fail "check changed a file"
 }
 
@@ -2099,7 +2099,7 @@ t_authorize_refuses_a_rename_on_a_worker() {
     local before
     before=$(snap)
     verb authorize ssh-ed25519 AAAAPOOLKEY1 box2
-    refused_untouched "$before" "this host is already in the pool as box1: run codeo serve remove box1 on the controller first"
+    refused_untouched "$before" "this host is already in the pool as box1: run codeo serve remove box1 on the controller, or codeo serve uninstall here, first"
 }
 
 t_authorize_same_key_and_name_on_a_worker_changes_nothing() {
@@ -2673,7 +2673,41 @@ t_the_loser_of_a_stale_takeover_leaves_the_winners_lock() {
     [[ "$(<"$calls")" != *codeo-container* ]] || fail "started the container: $(<"$calls")"
 }
 
+t_f27_install_uninstall_legacy_worker_reads_as_worker() {
+    inst_reset
+    # Simulate install -> uninstall -> legacy worker add (lingering serve.known_hosts + name=box1, no role=/kind=).
+    mkdir -p "$scratch/ihome" "$scratch/ssh"
+    printf 'host.docker.internal ssh-ed25519 AAAAHOST\n' >"$scratch/ihome/serve.known_hosts"
+    printf 'name=box1\nowner=tester\nuser=dev\nport=22\n' >"$scratch/ihome/serve.conf"
+    printf 'restrict,command="CODEO_SERVE_HOME=%s bash %s request" ssh-ed25519 AAAAPOOLKEY1 codeo-serve\n' "$scratch/ihome" "$serve" >"$scratch/ssh/authorized_keys"
+    inst check
+    [[ "$out" == *"role: worker (box1)"* ]] || fail "expected role: worker (box1), got: $out"
+}
+
+t_f28_unnamed_worker_authorize_never_prints_remove_unnamed() {
+    worker_fixture box1 AAAAPOOLKEY1
+    # Unnamed worker (serve.conf has no name=) holding another controller's key.
+    printf 'owner=tester\nrole=worker\n' >"$scratch/ihome/serve.conf"
+    local before
+    before=$(snap)
+    verb authorize ssh-ed25519 AAAAOTHERKEY box2
+    [[ "$rc" == 1 ]] || fail "rc=$rc out=$out err=$err"
+    [[ "$err" != *"remove unnamed"* ]] || fail "printed remove unnamed: $err"
+    [[ "$err" == *"codeo serve uninstall here first"* ]] || fail "missing uninstall advice: $err"
+    [[ "$(snap)" == "$before" ]] || fail "files changed"
+}
+
+t_f29_check_prints_platform_and_role_before_gh() {
+    worker_fixture box1 AAAAPOOLKEY1
+    STUB_LOGIN= verb check
+    [[ "$rc" == 1 ]] || fail "rc=$rc out=$out err=$err"
+    [[ "$out" == *"platform: linux"* && "$out" == *"role: worker (box1)"* ]] || fail "missing platform/role before gh failure: out=$out err=$err"
+}
+
 cases=(
+    t_f27_install_uninstall_legacy_worker_reads_as_worker
+    t_f28_unnamed_worker_authorize_never_prints_remove_unnamed
+    t_f29_check_prints_platform_and_role_before_gh
     t_lsremote_failure_message_hides_credentials
     t_git_checks_run_under_gtimeout_when_timeout_is_absent
     t_git_checks_run_without_a_timeout_binary

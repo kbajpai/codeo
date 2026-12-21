@@ -267,7 +267,7 @@ override_volume_refusal_does_not_say_it_is_yours() {
     ow_vol codeo-bob-12 alice kbajpai/codeo feat/y
     ow_run bob issue 12 feat/x --rebuild --override "alice is out"
     ((ow_rc == 1)) || fail "exited $ow_rc: $ow_err"
-    [[ "$ow_err" == *"belongs to alice (repo kbajpai/codeo, branch feat/y); not reused: it is not yours for this repository, so ask alice before removing it"* ]] || fail "stderr was: $ow_err"
+    [[ "$ow_err" == *"belongs to alice (repo kbajpai/codeo, branch feat/y); not reused: it is not yours, so ask alice before removing it"* ]] || fail "stderr was: $ow_err"
     [[ "$ow_err" != *"it is yours"* && "$ow_err" != *"docker volume rm"* ]] || fail "stderr was: $ow_err"
 }
 
