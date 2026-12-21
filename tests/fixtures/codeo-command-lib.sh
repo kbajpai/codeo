@@ -410,7 +410,7 @@ STUB
 
 # expect_nothing_removed: no docker rm, volume rm or rmi call was made.
 expect_nothing_removed() {
-    ! grep -qE '^docker (rm|volume|rmi)' "$cm_dir/calls" || fail "removed something: $(tr '\n' '|' <"$cm_dir/calls")"
+    ! grep -qE '^docker (rm|volume rm|rmi)' "$cm_dir/calls" || fail "removed something: $(tr '\n' '|' <"$cm_dir/calls")"
 }
 
 # expect_refused <text>: exit 1, stderr names <text>, nothing removed.

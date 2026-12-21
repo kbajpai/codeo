@@ -17,13 +17,13 @@ rc=0
 out=$(bash scripts/overlay.sh close host-workflow 2>/dev/null) || rc=$?
 [[ "$rc" -eq 0 ]] || fail "overlay.sh close host-workflow exited $rc"
 for needle in 'codeo rm <N>' 'codeo done <N>' '^codeo-([a-z0-9][a-z0-9-]{0,23}-)?<N>$' 'unknown' 'docker ps' \
-    'not inside this container' 'git status' 'bash shell on the host (Linux, macOS, or WSL2 on Windows)' 'docker rm -f codeo-<N>' 'docker volume rm codeo-<N>' 'does not check for unpushed work' \
+    'not inside this container' 'git status' 'bash shell on the host (Linux, macOS, or WSL2 on Windows)' 'docker rm -f codeo-<owner>-<N>' 'docker volume rm codeo-<owner>-<N>' 'does not check for unpushed work' \
     'When the lock'"'"'s `host` is `container`' 'no checkout to remove' '/codeo:triage' '/codeo:cleanup' 'home checkout' 'the host clone named `codeo-home`' \
     'After a finished close' 'After a stash:' 'After an abandon:' \
     'its number is the lock'"'"'s `issue`' '/codeo:init #<N>' 'codeo help' \
     'When the lock has a `sandbox:` line' 'codeo-sandbox.sh issue <N> <branch>' \
     'bash .devcontainer/codeo-track.sh mark <N> branch <branch> deleted' 'track:' 'project root' 'step 14' \
-    'in the closing message as `Tracking: not recorded — <the track: line>; add the row by hand`, then carry on' 'docker rmi codeo-dev:codeo-<N>' 'on the host that created the container' 'bash codeo-sandbox.sh end <N>' 'does not end a sandbox'; do
+    'in the closing message as `Tracking: not recorded — <the track: line>; add the row by hand`, then carry on' 'docker rmi codeo-dev:codeo-<owner>-<N>' 'on the host that created the container' 'bash codeo-sandbox.sh end <N>' 'does not end a sandbox'; do
     [[ "$out" == *"$needle"* ]] || fail "overlay output lacks: $needle"
 done
 
@@ -44,7 +44,7 @@ check_overlay() {
     fin=${fin%%'After a stash:'*}
     [[ "$fin" == *"$cmd"* && "$fin" != *'codeo rm <N>'* ]] \
         || { echo "check a: finished-close paragraph lacks the removal command"; return 1; }
-    [[ "$fin" == *'docker rm -f codeo-<N>'* ]] \
+    [[ "$fin" == *'docker rm -f codeo-<owner>-<N>'* ]] \
         || { echo "check a: finished-close paragraph lacks the docker fallback"; return 1; }
     rest='After a stash:'${text#*'After a stash:'}
     stash=${rest%%'After an abandon:'*}
@@ -199,7 +199,7 @@ fallback_checks_unpushed_work() {
         for needle in 'codeo-<you>-{N}' 'codeo-{N}'; do
             [[ "$line" == *"$needle"* ]] || fail "$f fallback does not name $needle"
         done
-        grep -q '^command: codeo rm {N}$' "$f" || fail "$f command: line changed"
+        grep -q '^command: codeo done {N}$' "$f" || fail "$f command: line changed"
         grep -Eq '^name: [a-z@A-Z]+-\{N\}$' "$f" || fail "$f name: line changed"
         grep -Eq '^pattern: \^[a-z@A-Z]+-\[0-9\]\+\$$' "$f" || fail "$f pattern: line changed"
     done

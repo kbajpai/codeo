@@ -1015,7 +1015,7 @@ LEASE_LOGIN=alice run_full "$c" lease take dev 7 deploy
 before=$(lease_on dev)
 LEASE_LOGIN=bob run_full "$c" lease release dev 7
 assert_eq "exit" 1 "$status"
-assert_contains "line" "intake: dev is held by alice in box-a (#7) — only the holder releases it, or steals it once it is stale" "$err"
+assert_contains "line" "intake: dev is held by alice in box-a (#7) — only the holder releases it; another checkout can steal it once it is stale" "$err"
 assert_eq "unchanged" "$before" "$(lease_on dev)"
 assert_eq "revoke not run" "" "$(hooks_run)"
 
@@ -1140,7 +1140,7 @@ git -C "$t" push -q origin codeo/intake
 rm -rf "$t"
 LEASE_LOGIN=alice run_full "$c" lease release terraform 7
 assert_eq "a login that is not the caller" 1 "$status"
-assert_contains "names the holder" "terraform is held by bob (#7) — only the holder releases it, or steals it once it is stale" "$err"
+assert_contains "names the holder" "terraform is held by bob (#7) — only the holder releases it; another checkout can steal it once it is stale" "$err"
 assert_eq "no predates line for a login" "" "$(grep -F "predates holder checkouts" <<<"$err")"
 
 case_desc="old_lease_with_email_by_is_not_retaken_by_its_own_author"

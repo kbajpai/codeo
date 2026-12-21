@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 51
+# codeo-template: 52
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -794,7 +794,10 @@ check_volume() {
         if owner_is_mine "$v_owner" && [[ "$v_repo" == "$repo" ]]; then
             die "volume $name belongs to $v_owner (repo $v_repo, branch $v_branch); not reused: it is yours, so docker volume rm $name once nothing in it is needed"
         fi
-        die "volume $name belongs to $v_owner (repo $v_repo, branch $v_branch); not reused: it is not yours for this repository, so ask $v_owner before removing it"
+        if [[ "$v_repo" != "$repo" ]]; then
+            die "volume $name belongs to $v_owner (repo $v_repo, branch $v_branch); not reused: it is not yours and is for another repository, so ask $v_owner before removing it"
+        fi
+        die "volume $name belongs to $v_owner (repo $v_repo, branch $v_branch); not reused: it is not yours, so ask $v_owner before removing it"
     fi
 }
 
@@ -822,7 +825,7 @@ serve_suffix() {
 # jq inside <image> (the host needs no jq). Exit 1 with nothing on stdout when jq fails, JSONC included.
 devcontainer_metadata() {
     local image=$1 file=$2 folder=$3
-    docker run --rm -i --entrypoint jq "$image" -c --arg wf "$folder" '[{remoteUser: .remoteUser, workspaceFolder: $wf, customizations: {vscode: {extensions: (.customizations.vscode.extensions // []), settings: (.customizations.vscode.settings // {})}}, postAttachCommand: "bash .devcontainer/scripts/window-title.sh || true"}]' <"$file" 2>/dev/null
+    docker run --rm -i --entrypoint jq "$image" -c --arg wf "$folder" '[((if .remoteUser != null then {remoteUser: .remoteUser} else {} end) + {workspaceFolder: $wf, customizations: {vscode: {extensions: (.customizations.vscode.extensions // []), settings: (.customizations.vscode.settings // {})}}, postAttachCommand: "bash .devcontainer/scripts/window-title.sh || true"})]' <"$file" 2>/dev/null
 }
 
 # add_metadata <name> <folder>: add the devcontainer.metadata label to the image just built, from $build_context/devcontainer.json
@@ -936,9 +939,12 @@ ensure_container() {
 }
 
 # ensure_clone <name> <folder> <ref> <check_branch:0|1>: in container <name>, clone the repository at <ref> into
-# /workspaces/<folder> unless it is there. With check_branch (issue) a clone already there must be on <ref>.
+# /workspaces/<folder> unless it is there. Sets cloned_now=1 when a fresh clone was made. With check_branch (issue)
+# a clone already there must be on <ref>.
+cloned_now=0
 ensure_clone() {
     local name=$1 folder=$2 ref=$3 check_branch=$4 current line
+    cloned_now=0
     gh_token_load || true
     if ! docker exec "$name" test -d "/workspaces/$folder/.git"; then
         if [[ -z "$gh_tok" ]]; then
@@ -954,6 +960,7 @@ ensure_clone() {
             { GH_TOKEN="$gh_tok" docker exec "$@" "$name" git -c http.proxy= -c http.sslVerify=true -c core.hooksPath=/dev/null -c core.fsmonitor=false clone --branch "$ref" "$repo_url" "/workspaces/$folder" 2>&1 1>&3 | redact_stream >&2; } 3>&1 \
                 || die "could not clone branch $ref of $(redact_url "$repo_url") into $name"
         fi
+        cloned_now=1
     elif [[ "$check_branch" == 1 ]]; then
         current=$(docker exec "$name" git -C "/workspaces/$folder" branch --show-current) || current=''
         [[ "$current" == "$ref" ]] && return 0
@@ -1058,7 +1065,7 @@ bring_up() {
     ensure_container "$resolved_name" "$1" "$2" "$3" "$4" "${5:-0}" "$resolved_state"
     ensure_record "$resolved_name" "codeo-dev:$resolved_name" "$created_now"
     ensure_clone "$resolved_name" "$folder" "$2" "$4"
-    if [[ "$1" == home ]]; then home_sync "$resolved_name" "$folder" --no-plugins; fi
+    if [[ "$1" == home && "$cloned_now" == 0 ]]; then home_sync "$resolved_name" "$folder" --no-plugins; fi
     run_start "$resolved_name" "$folder"
 }
 
@@ -1237,16 +1244,22 @@ cmd_open() {
     # With a VS Code CLI in reach, a bad CODEO_SSH_HOST stops before an override is recorded or a container is started.
     if code=$(find_code); then check_ssh_host; else code=''; fi
     ready_container "$@"
+    if [[ -n "$override_words" ]]; then again="$again --override \"$override_words\""; fi
     if [[ "$1" == home ]]; then home_sync "$ready_name" "$ready_folder"; fi
-    meta=$(container_label "$ready_name" devcontainer.metadata) || meta=''
-    if [[ -z "$meta" ]]; then
+    if ! meta=$(container_label "$ready_name" devcontainer.metadata); then
+        echo "codeo-container: could not read devcontainer.metadata from $ready_name (docker inspect failed)" >&2
+    elif [[ -z "$meta" ]]; then
         echo "codeo-container: $ready_name has no devcontainer.metadata label, so VS Code installs no extensions in it; rebuild it with '$again' to add it" >&2
     fi
     if ! docker exec -w "/workspaces/$ready_folder" "$ready_name" bash .devcontainer/scripts/window-title.sh >/dev/null 2>&1; then
         echo "codeo-container: could not write the window title in $ready_name" >&2
     fi
     if [[ -z "$code" ]]; then
-        echo "codeo-container: no VS Code CLI (code) found; attach VS Code to $ready_name and open /workspaces/$ready_folder" >&2
+        if [[ -n "${CODEO_CODE:-}" ]]; then
+            echo "codeo-container: CODEO_CODE ($CODEO_CODE) is not an executable program; attach VS Code to $ready_name and open /workspaces/$ready_folder" >&2
+        else
+            echo "codeo-container: no VS Code CLI (code) found; attach VS Code to $ready_name and open /workspaces/$ready_folder" >&2
+        fi
         exit 1
     fi
     uri=$(attach_uri "$ready_name" "$ready_folder") || exit 1

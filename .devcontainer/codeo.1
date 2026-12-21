@@ -1,4 +1,4 @@
-.\" codeo-template: 75
+.\" codeo-template: 77
 .TH CODEO 1 "2026-12-21" "codeo 1.5.1" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container or an sbx sandbox
@@ -85,6 +85,7 @@ A detail that cannot be read prints \fB\-\fR and does not change the exit status
 \fB\-\-verbose\fR (\fB\-\-full\fR is the same) adds \fBIMAGE\fR, \fBFRESH\fR (\fBmatch\fR, \fBmismatch\fR, \fBunverifiable\fR, \fBother\-route\fR or \fBno\-dockerfile\fR, from \fBimage\-check.sh\fR run in a running container), \fBRESOURCES\fR (CPU and memory, from one \fBdocker stats\fR call) and \fBLOCK\fR (the workspace lock, \fIuser\fB@\fIhost\fB since \fItime\fR) before \fBBRANCH\fR, and under each container its \fBlabels:\fR and \fBmounts:\fR (a mount other than \fB/workspaces\fR is marked \fBshared\fR).
 A stopped container shows the branch its workspace volume was labelled with, as \fIbranch\fR \fB(label)\fR, without being started.
 \fB\-\-verbose\fR also lists the caller's workspace volumes that have no container, as rows of kind \fBvolume\fR with the state \fBno container\fR.
+On a pool controller with hosts in \fBpool.conf\fR, \fBcodeo list\fR also queries each worker over your ssh login (bounded by \fBCODEO_POOL_TIMEOUT\fR) for your issue containers and adds a \fBHOST\fR column (\fBlocal\fR for this host and its sandboxes, or the worker's pool name), sorted by issue number then host name; a worker that does not answer is reported on stderr, rows from responding hosts are still printed, and the exit status is 1.
 .TP
 \fBcodeo rm\fR \fIN\fR [\fB\-\-force\fR] [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-override\fR \fIwords\fR]
 Remove the container or sandbox of issue \fIN\fR and record the removal on the issue.
@@ -94,8 +95,8 @@ It refuses (exit 1, nothing removed) a container that belongs to another owner o
 \fB\-\-force\fR does not replace it, \fBcodeo home\fR has none, it is not forwarded to a pool host (run the command there), and with a sandbox it is a usage error.
 .TP
 \fBcodeo go\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-yes\fR]
-Take issue \fIN\fR through its steps: keychain, home, branch, board, init, verify, container.
-The home, board and init steps run in the home container (\fBcodeo\-\fIowner\fB\-home\fR), which starts when it is stopped; a home checkout takes its place only when \fBCODEO_HOME_CLONE\fR names one, or when there is no home container and the current directory is one.
+Take issue \fIN\fR through its steps: keychain, home, branch, board, leases, init, verify, container.
+The home, board, leases, init and container start steps run in the home container (\fBcodeo\-\fIowner\fB\-home\fR), which starts when it is stopped; a home checkout takes its place only when \fBCODEO_HOME_CLONE\fR names one, or when there is no home container and the current directory is one.
 The leases and the container start also run in the home.
 Once, before the home step, the home checkout is fast\-forwarded to origin when it is clean on the base branch; its \fBhome:\fR line goes to stderr (\fBCODEO_HOME_SYNC=off\fR skips it).
 The issue's card must be Ready on the board when a board is configured, and nothing else starts it.

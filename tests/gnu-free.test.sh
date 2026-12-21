@@ -31,7 +31,7 @@ gnu_re='date[[:space:]]+((-[a-zA-Z]+)[[:space:]]+)*(-[a-zA-Z]*d|--date)|sed[[:sp
 scripts=(scripts/inflight.sh scripts/intake.sh scripts/qc-verdict.sh scripts/dossier-check.sh tools/release.sh)
 covered=(inflight intake-lease intake-lease-steal qc-verdict dossier-check release)
 libs=(intake-lease-lib)
-macos_tests=(cmd-mode serve serve-portable host install intake portable-time)
+macos_tests=(cmd-mode codeo-command-go-done-serve serve serve-portable host install intake portable-time)
 sha_pipe_re='sha256sum[[:space:]]*\||\|[[:space:]]*sha256sum|\$\(sha256sum([[:space:]<]|$)|(^|[[:space:];|&(])sha256sum[[:space:]]+["'"'"'$/<-]'
 
 # scan_for_gnu_forms: comments and blank lines are dropped; each hit is named by file and line.

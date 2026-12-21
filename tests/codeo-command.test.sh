@@ -1436,7 +1436,7 @@ t_home_clone_refuses_a_non_home_checkout() {
     cm_clone "$cm_dir/clone" stray
     CODEO_HOME_CLONE="$cm_dir/clone" cm_run go 5
     [[ $cm_status -eq 1 ]] || fail "status $cm_status"
-    [[ "$cm_err" == "codeo: go: home: $cm_dir/clone is not a codeo home checkout (its role is stray); run this in your codeo-home clone or set CODEO_HOME_CLONE" ]] ||
+    [[ "$cm_err" == "codeo: go: home: $cm_dir/clone is not a codeo home checkout (its role is stray); run this in your codeo-home clone, set CODEO_HOME_CLONE, or unset CODEO_HOME_CLONE to use the home container" ]] ||
         fail "stderr: $cm_err"
 }
 
@@ -2564,7 +2564,87 @@ t_rm_proof_fetch_unchanged_without_a_token() {
     ! grep -q '^docker exec -e' "$cm_dir/calls" || fail "-e without a token"
 }
 
+t_stale_container_script_warns_to_run_update() {
+    cm_setup "$current"
+    printf '#!/bin/bash\n' >"$cm_home/codeo-sandbox.sh"
+    printf '#!/bin/bash\n' >"$cm_home/codeo-host.sh"
+    printf '#!/bin/bash\n' >"$cm_home/codeo-track.sh"
+    cat >"$cm_home/codeo-container.sh" <<'OLD'
+#!/usr/bin/env bash
+echo 'usage: codeo-container.sh home | issue | shell' >&2
+case "${1:-}" in
+    home | issue | shell) exit 0 ;;
+    *) exit 2 ;;
+esac
+OLD
+    chmod +x "$cm_home/codeo-container.sh"
+    cm_run open home
+    [[ "$cm_status" -eq 1 ]] || fail "stale open exit $cm_status, want 1: $cm_err"
+    [[ "$cm_err" == *"$cm_home/codeo-container.sh"* && "$cm_err" == *"codeo update"* ]] || fail "stale stderr: $cm_err"
+    ! grep -q '^curl ' "$cm_dir/calls" || fail "made a network call"
+    # A genuinely unknown verb still prints usage and exits 2.
+    cm_run frobnicate
+    [[ "$cm_status" -eq 2 && "$cm_err" == *"usage: codeo"* ]] || fail "unknown verb: rc=$cm_status err=$cm_err"
+}
+
+t_list_sandbox_lock_without_trailing_newline() {
+    list_verbose_setup
+    printf 'user: bob\nhost: laptop\nstarted: 2026-12-18T09:00:00Z' >"$cm_home/codeo-8/.codeo/active"
+    cm_run list --verbose
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$(list_cell "$(list_line '#8 ')" LOCK BRANCH)" == 'bob@laptop since 2026-12-18T09:00:00Z' ]] || fail "lock without trailing newline: $cm_out"
+}
+
+t_list_pool_aware_on_controller() {
+    cm_setup "$current"
+    list_stubs
+    # Without pool.conf, output has no HOST column.
+    printf 'codeo-alice-5\trunning\tUp 2 hours\n' >"$cm_dir/docker_out"
+    printf '/codeo-alice-5\timg:5\tcodeo-alice-5\talice\tkbajpai/codeo\tissue\t/workspaces=volume:codeo-alice-5\n' >"$cm_dir/inspect_out"
+    cm_run list
+    [[ "$cm_status" -eq 0 ]] || fail "unpooled exit $cm_status, err: $cm_err"
+    [[ "$(head -n 1 <<<"$cm_out")" != *HOST* ]] || fail "unpooled had HOST column: $cm_out"
+
+    # Controller with pool.conf + stubbed codeo-pool.sh: adds HOST column, merges remote rows, keeps local sandbox, handles down worker.
+    printf 'role=controller\nname=local\nowner=alice\n' >"$cm_home/serve.conf"
+    printf 'mac eng@mac.lan 22\ndown eng@down.lan 22\n' >"$cm_home/pool.conf"
+    cat >"$cm_home/codeo-pool.sh" <<POOLSTUB
+#!/usr/bin/env bash
+if [[ "\${1:-}" == list ]]; then
+    printf 'mac\t1\t5\t#5\tcontainer\tcodeo-alice-5\tcodeo-alice-5\trunning\t1 hour\tclean\tfeat/5-mac\n'
+    printf 'mac\t1\t9\t#9\tcontainer\tcodeo-alice-9\tcodeo-alice-9\tstopped\t3 hours\t-\t-\n'
+    if [[ -e "$cm_dir/pool_fail" ]]; then
+        echo "codeo: skipped down: did not answer" >&2
+        exit 1
+    fi
+    exit 0
+fi
+exit 0
+POOLSTUB
+    chmod +x "$cm_home/codeo-pool.sh"
+    printf 'codeo-7  claude  running (detached)\n' >"$cm_dir/sbx_out"
+    cm_run list
+    [[ "$cm_status" -eq 0 ]] || fail "pooled exit $cm_status, err: $cm_err"
+    [[ "$(head -n 1 <<<"$cm_out")" == *BRANCH*HOST ]] || fail "pooled header missing HOST: $cm_out"
+    # Duplicate issue #5 appears twice (local and mac), #9 on mac, local sandbox #7 gets local.
+    [[ "$(grep -c '^#5 ' <<<"$cm_out")" -eq 2 ]] || fail "duplicate #5 not both shown: $cm_out"
+    grep -qE '^#5 .* local$' <<<"$cm_out" || fail "missing local #5: $cm_out"
+    grep -qE '^#5 .* mac$' <<<"$cm_out" || fail "missing mac #5: $cm_out"
+    grep -qE '^#9 .* mac$' <<<"$cm_out" || fail "missing mac #9: $cm_out"
+    grep -qE '^#7 .*sandbox.* local$' <<<"$cm_out" || fail "sandbox missing local host: $cm_out"
+
+    # Unreachable worker reported on stderr, responding hosts still printed, exit 1.
+    touch "$cm_dir/pool_fail"
+    cm_run list
+    [[ "$cm_status" -eq 1 ]] || fail "partial failure exit $cm_status, want 1"
+    [[ "$cm_err" == *"codeo: skipped down: did not answer"* ]] || fail "stderr: $cm_err"
+    grep -qE '^#9 .* mac$' <<<"$cm_out" || fail "responding host omitted on partial failure: $cm_out"
+}
+
 cases=(
+    t_stale_container_script_warns_to_run_update
+    t_list_sandbox_lock_without_trailing_newline
+    t_list_pool_aware_on_controller
     t_issue_branch_lookup_uses_scoped_helper
     t_rm_proof_fetch_forwards_the_token_by_name
     t_rm_proof_fetch_uses_container_credentials_first

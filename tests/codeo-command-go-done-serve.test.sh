@@ -11,6 +11,8 @@ set -euo pipefail
 
 # shellcheck source=fixtures/codeo-command-lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/fixtures/codeo-command-lib.sh"
+# shellcheck source=portable-helpers.sh
+source "$(dirname "${BASH_SOURCE[0]}")/portable-helpers.sh"
 
 t_serve_runs_script() {
     local sub
@@ -766,7 +768,7 @@ t_go_custom_ready_name_is_named_in_the_refusal() {
     echo Done >"$cm_dir/board_status"
     done_run go 5
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
-    [[ "$cm_err" == "codeo: go: board: the card of #5 is Done, not Go; nothing started: run /codeo:triage and mark it Ready" ]] || fail "stderr: $cm_err"
+    [[ "$cm_err" == "codeo: go: board: the card of #5 is Done, not Go; nothing started: run /codeo:triage and mark it Go" ]] || fail "stderr: $cm_err"
 }
 
 t_go_never_reads_the_backlog_name() {
@@ -828,7 +830,7 @@ t_go_uses_the_claude_in_the_home_not_the_host() {
     mv "$cm_dir/bin/claude" "$cm_dir/bin/claude.home"
     printf '#!/bin/bash\nexec "%s/bin/claude.home" "$@"\n' "$cm_dir" >"$cm_dir/homebin/claude"
     chmod +x "$cm_dir/homebin/claude"
-    sed -i 's|cd "\$d/clone" \&\& exec "\$@"|cd "$d/clone" \&\& PATH="$d/homebin:$PATH" exec "$@"|' "$cm_home/codeo-container.sh"
+    edit_in_place 's|cd "\$d/clone" \&\& exec "\$@"|cd "$d/clone" \&\& PATH="$d/homebin:$PATH" exec "$@"|' "$cm_home/codeo-container.sh"
     grep -q homebin "$cm_home/codeo-container.sh" || fail "stub not patched"
     cm_cwd="$cm_dir/h"
     done_run go 5
@@ -1091,7 +1093,24 @@ t_sync_failure_does_not_stop_go() {
     grep -q '^claude ' "$cm_dir/calls" || fail "go stopped before init"
 }
 
+t_go_streams_home_launch_progress_to_stderr() {
+    go_setup "$current"
+    cat >"$cm_dir/clone/.devcontainer/scripts/home-launch.sh" <<'STUB'
+#!/usr/bin/env bash
+echo "building remote image step 1"
+echo "remote warning line" >&2
+echo "home-launch: started on pool2"
+STUB
+    chmod +x "$cm_dir/clone/.devcontainer/scripts/home-launch.sh"
+    done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout polluted: $cm_out"
+    [[ "$cm_err" == *"building remote image step 1"* && "$cm_err" == *"remote warning line"* ]] || fail "progress missing on stderr: $cm_err"
+    [[ "$cm_err" != *"home-launch: started on pool2"* ]] || fail "protocol line leaked to stderr: $cm_err"
+}
+
 cases=(
+    t_go_streams_home_launch_progress_to_stderr
     t_serve_runs_script
     t_serve_bad_arguments_are_usage_errors
     t_serve_pool_verbs_run_scripts

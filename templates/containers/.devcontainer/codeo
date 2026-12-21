@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 167
+# codeo-template: 170
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -821,6 +821,11 @@ DESCRIPTION
   with, as "<branch> (label)", without being started. It also lists your workspace volumes that have no
   container, as kind volume rows with the state no container.
 
+  On a pool controller with hosts in pool.conf, list also queries each worker over your ssh login (bounded by
+  CODEO_POOL_TIMEOUT) for your issue containers and adds a HOST column (local for this host and its sandboxes,
+  or the worker's pool name), sorted by issue number then host name. A worker that does not answer is reported
+  on stderr, rows from responding hosts are still printed, and the exit status is 1.
+
 OPTIONS
   --verbose, --full  also show the image, its freshness, resources, lock, labels and mounts; the two are the same
   -h, --help         print this help and exit
@@ -828,13 +833,15 @@ OPTIONS
 
 EXIT STATUS
   0  success
-  1  docker or sbx could not list, or neither is installed
+  1  docker, sbx or a pool worker could not list, or neither docker nor sbx is installed
   2  usage error
 
 ENVIRONMENT
-  CODEO_OWNER not read: you are your GitHub login (gh auth login)
-  CODEO_HOME  the directory holding the scripts and sandbox clones (default ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or ~/@CODENAME@ when that already exists and is not a git checkout)
-  CODEO_SBX   the sbx program to run
+  CODEO_OWNER        not read: you are your GitHub login (gh auth login)
+  CODEO_HOME         the directory holding the scripts and sandbox clones (default ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or ~/@CODENAME@ when that already exists and is not a git checkout)
+  CODEO_SERVE_HOME   where serve.conf and pool.conf live (default $CODEO_HOME, else the default home)
+  CODEO_POOL_TIMEOUT seconds a pool worker gets to answer before it is skipped (positive integer, default 20)
+  CODEO_SBX          the sbx program to run
 
 EXAMPLES
   codeo list
@@ -910,8 +917,8 @@ SYNOPSIS
   codeo go <N> [--container|--sandbox] [--yes]
 
 DESCRIPTION
-  Take issue N through its steps: keychain, home, branch, board, init, verify, container. The home,
-  board and init steps run in the home container (@CODENAME@-<owner>-home), which starts when it is
+  Take issue N through its steps: keychain, home, branch, board, leases, init, verify, container. The home,
+  board, leases, init and container start steps run in the home container (@CODENAME@-<owner>-home), which starts when it is
   stopped; a home checkout takes its place only when CODEO_HOME_CLONE names one, or when there is no
   home container and the current directory is one. The leases and the container start also run in the home.
   Once, before the home step, the home checkout is fast-forwarded to origin when it is clean on the base
@@ -1692,10 +1699,19 @@ local_checkout() {
 }
 
 # run_script <script> <args...>: run a script from the home directory; its exit status is ours.
+# When delegating a verb to codeo-container.sh, detect an older downloaded copy that does not yet support it
+# (without any network call) and point the engineer at `codeo update`.
 run_script() {
-    local script
-    script="$(home_dir)/$1"
+    local name=$1 script verb=${2:-}
+    script="$(home_dir)/$name"
     shift
+    if [[ "$name" == codeo-container.sh && -n "$verb" && "$verb" != -* && -r "$script" ]]; then
+        if grep -q 'usage: codeo-container.sh ' "$script" 2>/dev/null; then
+            if ! grep -Eq "^[[:space:]]*(.*\|[[:space:]]*)?${verb}([[:space:]]*\||\))" "$script" 2>/dev/null; then
+                die "$script does not support '$verb' (it is older than codeo); run codeo update"
+            fi
+        fi
+    fi
     cd "$(home_dir)"
     exec bash "$script" "$@"
 }
@@ -1797,9 +1813,10 @@ serve_role() {
         esac
     done <"$conf"
     if [[ -n "$role" ]]; then echo "$role"
-    elif [[ "$kind" == installed || -e "$home/serve.known_hosts" ]]; then echo controller
+    elif [[ "$kind" == installed ]]; then echo controller
     elif [[ "$name" == local ]]; then echo controller
     elif [[ -n "$name" ]]; then echo worker
+    elif [[ -e "$home/serve.known_hosts" ]]; then echo controller
     else echo unconfigured
     fi
 }
@@ -1807,10 +1824,17 @@ serve_role() {
 # need_not_worker <command>: die unless this host may run <command>: a worker never does, it runs on the controller.
 need_not_worker() {
     [[ "$(serve_role)" == worker ]] || return 0
-    local name
-    name=$(grep -m1 '^name=' "$(serve_home)/serve.conf" 2>/dev/null || true)
-    name=${name#name=}
-    name=${name//$'\r'/}
+    local conf key value name=""
+    conf="$(serve_home)/serve.conf"
+    if [[ -r "$conf" && -f "$conf" ]]; then
+        while IFS='=' read -r key value || [[ -n "$key" ]]; do
+            key=${key//$'\r'/}
+            if [[ "$key" == name ]]; then
+                name=${value//$'\r'/}
+                break
+            fi
+        done <"$conf"
+    fi
     die "$1: this host is a worker (${name:-unnamed}); run codeo $1 on the controller"
 }
 
@@ -2259,7 +2283,7 @@ list_split() {
 # when one of the three is missing.
 list_lock_text() {
     local line k v u="" h="" st=""
-    while IFS= read -r line; do
+    while IFS= read -r line || [[ -n "$line" ]]; do
         k=${line%%:*}
         v=${line#*:}
         v=${v# }
@@ -2328,21 +2352,54 @@ list_row() {
 # to list is reported on stderr, what the other shows is still printed, and the exit status is 1. Nothing is started,
 # stopped or fetched, and nothing runs in a container that is not running or not the caller's: its TREE and BRANCH are
 # "-", and its state is paused or restarting when docker says so, else stopped.
+# list_pool_has_hosts: succeed when this host is a pool controller with at least one host in pool.conf.
+list_pool_has_hosts() {
+    local conf line
+    [[ "$(serve_role)" == controller ]] || return 1
+    conf="$(serve_home)/pool.conf"
+    [[ -r "$conf" && -f "$conf" ]] || return 1
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        [[ -n "${line//[[:space:]]/}" && "$line" != '#'* ]] && return 0
+    done <"$conf"
+    return 1
+}
+
+# list_inject_host <row> <host> <verbose>: add <host> as sort key 3 and as the HOST column right after BRANCH
+# (before any verbose detail fields).
+list_inject_host() {
+    local row=$1 host=$2 verb=$3 limit=10 i out=""
+    if ((verb)); then limit=14; fi
+    list_split "$row"
+    out="${list_f[0]}"$'\t'"${list_f[1]}"$'\t'"$host"
+    for ((i = 2; i < limit; i++)); do
+        out+=$'\t'"${list_f[i]-}"
+    done
+    out+=$'\t'"$host"
+    for ((i = limit; i < ${#list_f[@]}; i++)); do
+        out+=$'\t'"${list_f[i]}"
+    done
+    printf '%s\n' "$out"
+}
+
 cmd_list() {
-    local verbose=0
+    local verbose=0 pool_rows=0 pooled=0
     while (($#)); do
         case "$1" in
             --verbose | --full) verbose=1 ;;
+            --pool-rows) pool_rows=1 ;;
             *) short_usage ;;
         esac
         shift
     done
     list_verbose=$verbose
-    home_dir >/dev/null # a refused home directory ends the command before anything is listed
+    if ((!pool_rows)); then
+        home_dir >/dev/null # a refused home directory ends the command before anything is listed
+        if list_pool_has_hosts; then pooled=1; fi
+    fi
     local listing names name state status agent n rows="" failed=0 sbx slug owner kind ws info dir i l
     local img owner_l repo_l kind_l mounts res b m row detail hdr running=""
     local -a kept=() pre=() lines=() stats=() f=() mt=()
-    command -v docker >/dev/null 2>&1 || sbx_prog >/dev/null ||
+    command -v docker >/dev/null 2>&1 || ((!pool_rows && pooled)) || { ((!pool_rows)) && sbx_prog >/dev/null; } ||
         die "neither docker nor sbx is installed: nothing to list"
     if ! command -v docker >/dev/null 2>&1; then
         :
@@ -2355,6 +2412,7 @@ cmd_list() {
         names=$(cut -f1 <<<"$listing")
         while IFS=$'\t' read -r name state status; do
             if [[ "$name" == "@CODENAME@-$slug-home" ]]; then
+                if ((pool_rows)); then continue; fi
                 # The caller's own home container, first in the table; nobody else's home is listed.
                 list_row "$name" "$state" "$status" "/workspaces/@CODENAME@-home"
                 kept+=("$name")
@@ -2476,6 +2534,7 @@ cmd_list() {
                 else
                     row+=$'\t'"${f[10]}"
                 fi
+                if ((pooled)); then row=$(list_inject_host "$row" local "$verbose"); fi
                 rows+="$row"$'\n'
             done
         fi
@@ -2489,6 +2548,7 @@ cmd_list() {
                     [[ "$name" =~ ^@CODENAME@-$slug-([0-9]+|home)$ ]] || continue
                     ! grep -qxF "$name" <<<"$names" || continue
                     n=${BASH_REMATCH[1]}
+                    if ((pool_rows)) && [[ "$n" == home ]]; then continue; fi
                     b=-
                     if b=$(docker volume inspect --format '{{index .Labels "codeo.branch"}}' "$name" 2>/dev/null </dev/null) &&
                         b=${b%%$'\n'*} && list_clean "$b" && b=$list_cl && [[ -n "$b" && "$b" != "<no value>" ]]; then
@@ -2497,10 +2557,17 @@ cmd_list() {
                         b=-
                     fi
                     if [[ "$n" == home ]]; then i=0 m=home; else i=$n m="#$n"; fi
-                    rows+="4"$'\t'"$i"$'\t'"$m"$'\tvolume\t-\t'"$name"$'\tno container\t-\t-\t-\t-\t-\t-\t'"$b"$'\n'
+                    row="4"$'\t'"$i"$'\t'"$m"$'\tvolume\t-\t'"$name"$'\tno container\t-\t-\t-\t-\t-\t-\t'"$b"
+                    if ((pooled)); then row=$(list_inject_host "$row" local 1); fi
+                    rows+="$row"$'\n'
                 done <<<"$info"
             fi
         fi
+    fi
+    if ((pool_rows)); then
+        printf '%s' "$rows"
+        if ((failed)); then return 1; fi
+        return 0
     fi
     dir=$(home_dir)
     if ! sbx=$(sbx_prog); then
@@ -2531,14 +2598,41 @@ cmd_list() {
             fi
             row="3"$'\t'"$n"$'\t'"#$n"$'\tsandbox\t'"$name"$'\t'"$ws"$'\t'"$state"$'\t-\t'"$list_tree"
             if ((verbose)); then row+=$'\t-\t-\t-\t'"$list_lock"; fi
-            rows+="$row"$'\t'"$list_branch"$'\n'
+            row+=$'\t'"$list_branch"
+            if ((pooled)); then row=$(list_inject_host "$row" local "$verbose"); fi
+            rows+="$row"$'\n'
         done <<<"$listing"
     fi
+    if ((pooled)); then
+        local pscript="$dir/codeo-pool.sh" pout="" prc=0 phost prow
+        if [[ ! -f "$pscript" ]]; then
+            echo "codeo: pool.conf exists but codeo-pool.sh is not installed; run codeo serve hosts to fetch it" >&2
+            failed=1
+        else
+            pout=$(cd "$dir" && bash "$pscript" list ${verbose:+--verbose} </dev/null) || prc=$?
+            if ((prc != 0)); then failed=1; fi
+            while IFS= read -r l; do
+                [[ -n "$l" ]] || continue
+                phost=${l%%$'\t'*}
+                prow=${l#*$'\t'}
+                [[ -n "$phost" && "$prow" != "$l" ]] || continue
+                row=$(list_inject_host "$prow" "$phost" "$verbose")
+                rows+="$row"$'\n'
+            done <<<"$pout"
+        fi
+    fi
     if [[ -n "$rows" ]]; then
-        hdr="ISSUE KIND NAME WORKSPACE STATE UP/AGE TREE BRANCH"
-        if ((verbose)); then hdr="ISSUE KIND NAME WORKSPACE STATE UP/AGE TREE IMAGE FRESH RESOURCES LOCK BRANCH"; fi
-        # shellcheck disable=SC2086 # the column names are plain words
-        sort -t $'\t' -k1,1n -k2,2n <<<"${rows%$'\n'}" | cut -f3- | list_table $hdr
+        if ((pooled)); then
+            hdr="ISSUE KIND NAME WORKSPACE STATE UP/AGE TREE BRANCH HOST"
+            if ((verbose)); then hdr="ISSUE KIND NAME WORKSPACE STATE UP/AGE TREE IMAGE FRESH RESOURCES LOCK BRANCH HOST"; fi
+            # shellcheck disable=SC2086 # the column names are plain words
+            sort -t $'\t' -k1,1n -k2,2n -k3,3 <<<"${rows%$'\n'}" | cut -f4- | list_table $hdr
+        else
+            hdr="ISSUE KIND NAME WORKSPACE STATE UP/AGE TREE BRANCH"
+            if ((verbose)); then hdr="ISSUE KIND NAME WORKSPACE STATE UP/AGE TREE IMAGE FRESH RESOURCES LOCK BRANCH"; fi
+            # shellcheck disable=SC2086 # the column names are plain words
+            sort -t $'\t' -k1,1n -k2,2n <<<"${rows%$'\n'}" | cut -f3- | list_table $hdr
+        fi
     elif ((!failed)); then
         echo "no issue containers or sandboxes"
     fi
@@ -2794,9 +2888,12 @@ cmd_rm() {
         owner_gate "$name"
     fi
     commit_override "$n"
-    # Ask what /workspaces mounts before the check restarts anything: a refusal over a failed inspect must not
-    # have ended a shell or agent first. The case below uses the result.
+    # Ask what /workspaces mounts and gate the volume before the check starts or restarts anything: a refused
+    # volume gate or failed inspect must never start a stopped container or end a shell or agent first.
     mount=$(workspace_mount "$name") || mount=""
+    if [[ "$resolved_missing" == 0 && ( "$mount" == volume || -n "$force" ) ]]; then
+        rm_volume_gate "$name" "$n"
+    fi
     no_restart=""
     [[ -n "$mount" || -n "$force" ]] || no_restart=--no-restart
     report=$(container_check "$name" "$no_restart" ${force:+--quiet-stop}) || rc=$?
@@ -3661,7 +3758,7 @@ home_pick() {
         c=$CODEO_HOME_CLONE
         role=$(bash "$c/.devcontainer/scripts/role.sh" "$c" 2>/dev/null </dev/null) || role=unknown
         if [[ "$role" != home ]]; then
-            hm_err="$c is not a codeo home checkout (its role is ${role:-unknown}); run this in your @CODENAME@-home clone or set CODEO_HOME_CLONE"
+            hm_err="$c is not a codeo home checkout (its role is ${role:-unknown}); run this in your @CODENAME@-home clone, set CODEO_HOME_CLONE, or unset CODEO_HOME_CLONE to use the home container"
             return 1
         fi
         hm_mode=clone
@@ -3756,10 +3853,14 @@ go_start_container() {
     go_host=local go_name=""
     if [[ "$kind" == container ]]; then
         errf=$(mktemp) || go_fail container "could not create a temporary file"
-        out=$(home_exec bash .devcontainer/scripts/home-launch.sh start "$n" "$branch" 2>"$errf") || rc=$?
-        cat "$errf" >&2
+        # Stream home-launch.sh progress live to stderr (stdout stays the three go lines); keep the full output in errf.
+        local l
+        { home_exec bash .devcontainer/scripts/home-launch.sh start "$n" "$branch" >&2; } 2>&1 | while IFS= read -r l; do
+            printf '%s\n' "$l" >>"$errf"
+            [[ "$l" == "home-launch: started on "* ]] || printf '%s\n' "$l" >&2
+        done || rc=${PIPESTATUS[0]}
         if [[ $rc -eq 0 ]]; then
-            line=$(grep -h -m1 '^home-launch: started on ' <<<"$out"$'\n'"$(<"$errf")") || line=""
+            line=$(grep -h -m1 '^home-launch: started on ' "$errf") || line=""
             rm -f "$errf"
             go_host=${line#home-launch: started on }
             [[ -n "$line" && -n "$go_host" ]] || go_fail container "home-launch.sh did not say where it started the container; the branch is pushed: it may be running: enter it with codeo shell $n, or see codeo list"
@@ -3769,7 +3870,7 @@ go_start_container() {
         if [[ $rc -eq 127 ]]; then
             echo "codeo: note: go: container: home-launch.sh is not in the home; starting on this machine" >&2
         elif [[ $rc -ne 3 ]]; then
-            reason=$(grep -h -E '^(home-launch|serve):' <<<"$out"$'\n'"$(<"$errf")" | tail -n 1) || reason=""
+            reason=$(grep -h -E '^(home-launch|serve):' "$errf" | tail -n 1) || reason=""
             rm -f "$errf"
             go_fail container "${reason:-home-launch.sh exited $rc}; the branch is pushed: retry with codeo issue $n $branch"
         fi
@@ -3868,7 +3969,7 @@ cmd_go() {
             state=$status
             [[ "$status" != none ]] || state="not on the board"
             [[ "$status" != unset ]] || state="without a status"
-            go_fail board "the card of #$n is $state, not $ready; nothing started: run /codeo:triage and mark it Ready"
+            go_fail board "the card of #$n is $state, not $ready; nothing started: run /codeo:triage and mark it $ready"
         fi
     fi
 
@@ -4076,6 +4177,7 @@ A detail that cannot be read prints \fB\-\fR and does not change the exit status
 \fB\-\-verbose\fR (\fB\-\-full\fR is the same) adds \fBIMAGE\fR, \fBFRESH\fR (\fBmatch\fR, \fBmismatch\fR, \fBunverifiable\fR, \fBother\-route\fR or \fBno\-dockerfile\fR, from \fBimage\-check.sh\fR run in a running container), \fBRESOURCES\fR (CPU and memory, from one \fBdocker stats\fR call) and \fBLOCK\fR (the workspace lock, \fIuser\fB@\fIhost\fB since \fItime\fR) before \fBBRANCH\fR, and under each container its \fBlabels:\fR and \fBmounts:\fR (a mount other than \fB/workspaces\fR is marked \fBshared\fR).
 A stopped container shows the branch its workspace volume was labelled with, as \fIbranch\fR \fB(label)\fR, without being started.
 \fB\-\-verbose\fR also lists the caller's workspace volumes that have no container, as rows of kind \fBvolume\fR with the state \fBno container\fR.
+On a pool controller with hosts in \fBpool.conf\fR, \fBcodeo list\fR also queries each worker over your ssh login (bounded by \fBCODEO_POOL_TIMEOUT\fR) for your issue containers and adds a \fBHOST\fR column (\fBlocal\fR for this host and its sandboxes, or the worker's pool name), sorted by issue number then host name; a worker that does not answer is reported on stderr, rows from responding hosts are still printed, and the exit status is 1.
 .TP
 \fBcodeo rm\fR \fIN\fR [\fB\-\-force\fR] [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-override\fR \fIwords\fR]
 Remove the container or sandbox of issue \fIN\fR and record the removal on the issue.
@@ -4085,8 +4187,8 @@ It refuses (exit 1, nothing removed) a container that belongs to another owner o
 \fB\-\-force\fR does not replace it, \fBcodeo home\fR has none, it is not forwarded to a pool host (run the command there), and with a sandbox it is a usage error.
 .TP
 \fBcodeo go\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-yes\fR]
-Take issue \fIN\fR through its steps: keychain, home, branch, board, init, verify, container.
-The home, board and init steps run in the home container (\fB@CODENAME@\-\fIowner\fB\-home\fR), which starts when it is stopped; a home checkout takes its place only when \fBCODEO_HOME_CLONE\fR names one, or when there is no home container and the current directory is one.
+Take issue \fIN\fR through its steps: keychain, home, branch, board, leases, init, verify, container.
+The home, board, leases, init and container start steps run in the home container (\fB@CODENAME@\-\fIowner\fB\-home\fR), which starts when it is stopped; a home checkout takes its place only when \fBCODEO_HOME_CLONE\fR names one, or when there is no home container and the current directory is one.
 The leases and the container start also run in the home.
 Once, before the home step, the home checkout is fast\-forwarded to origin when it is clean on the base branch; its \fBhome:\fR line goes to stderr (\fBCODEO_HOME_SYNC=off\fR skips it).
 The issue's card must be Ready on the board when a board is configured, and nothing else starts it.
