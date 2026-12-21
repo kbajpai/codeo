@@ -146,6 +146,9 @@ STUB
 echo "gh $*" >>"$STUB_DIR/gh-calls"
 # gh auth token prints the contents of $STUB_DIR/gh-token when that file exists, else nothing.
 if [[ ${1:-} == auth && ${2:-} == token && -f $STUB_DIR/gh-token ]]; then cat "$STUB_DIR/gh-token"; fi
+if [[ ${1:-} == auth && ${2:-} == git-credential && ${3:-} == get ]]; then
+    printf 'username=x-access-token\npassword=%s\n' "${GH_TOKEN:-}"
+fi
 STUB
     cat >"$in_dir/bin/git" <<STUB
 #!/usr/bin/env bash
@@ -167,7 +170,10 @@ STUB
 set -euo pipefail
 echo "$*" >>"$STUB_DIR/calls"
 echo "$PWD" >>"$STUB_DIR/pwds"
-{ echo "--- $*"; env | grep -E '^(GIT_CONFIG_|GH_TOKEN=)' || true; } >>"$STUB_DIR/claude-env"
+{ echo "--- $*"; env | grep -E '^(GIT_CONFIG_|GH_TOKEN=|GITHUB_TOKEN=)' || true; } >>"$STUB_DIR/claude-env"
+if [[ -f $STUB_DIR/probe-helper && -n ${GIT_CONFIG_VALUE_1:-} && ! -f $STUB_DIR/probe-helper.out ]]; then
+    /bin/sh -c "${GIT_CONFIG_VALUE_1#!} get" >"$STUB_DIR/probe-helper.out" 2>&1 || true
+fi
 [[ ! -f $STUB_DIR/drain ]] || cat >/dev/null
 list="$STUB_DIR/list.json"
 market="$CLAUDE_CONFIG_DIR/plugins/known_marketplaces.json"
@@ -3195,13 +3201,21 @@ t_private_git_keeps_callers_config() {
 t_private_marketplace_add_sees_the_helper() {
     in_setup private_market; in_mode=''
     in_release v1.1.1
-    GH_TOKEN=$private_tok
+    : >"$STUB_DIR/probe-helper"
+    GH_TOKEN=$private_tok GITHUB_TOKEN=$private_tok
     in_run
     [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
-    local e
+    local e helper_line helper_path
     e=$(env_of claude-env '^--- plugin marketplace add kbajpai/codeo@v1.1.1')
-    [[ $e == *'GIT_CONFIG_COUNT=2'* && $e == *'GIT_CONFIG_VALUE_1=!gh auth git-credential'* ]] || fail "claude did not see the helper: $e"
-    [[ $e == *"GH_TOKEN=$private_tok"* ]] || fail "GH_TOKEN absent from claude's environment"
+    [[ $e == *'GIT_CONFIG_COUNT=2'* && $e == *'GIT_CONFIG_KEY_0=credential.https://github.com.helper'* && $e == *'GIT_CONFIG_KEY_1=credential.https://github.com.helper'* ]] || fail "claude did not see the helper: $e"
+    [[ $e == *"GIT_CONFIG_VALUE_1=!'/"*"/codeo-git-auth."*"/credential-helper'"* ]] || fail "claude did not see the scoped temp helper: $e"
+    [[ $e != *'GH_TOKEN='* && $e != *'GITHUB_TOKEN='* ]] || fail "token leaked into claude's process environment: $e"
+    grep -qx "password=$private_tok" "$STUB_DIR/probe-helper.out" || fail "helper did not supply the token: $(cat "$STUB_DIR/probe-helper.out" 2>/dev/null || true)"
+    rm -f "$STUB_DIR/probe-helper.out"
+    helper_line=$(grep '^GIT_CONFIG_VALUE_1=' <<<"$e" | head -n 1)
+    helper_path=${helper_line#GIT_CONFIG_VALUE_1=!\'}
+    helper_path=${helper_path%\'}
+    [[ ! -e "${helper_path%/*}" ]] || fail "temporary helper directory was not removed: ${helper_path%/*}"
     expect_token_absent "marketplace add"
 }
 

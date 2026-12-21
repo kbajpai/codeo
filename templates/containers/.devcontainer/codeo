@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 161
+# codeo-template: 162
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -588,6 +588,11 @@ ENVIRONMENT
   CODEO_RAW_URL     the base URL the scripts are downloaded from
   CODEO_SERVE_HOME  where serve.conf and pool.conf live (default $CODEO_HOME, else ~/@CODENAME@)
   CODEO_SERVE_PORT  the sshd port the home container connects to (default 22), read by serve install
+  CODEO_NO_GH_AUTH
+                  set (not empty or 0), every token source is ignored: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
+  GH_TOKEN, GITHUB_TOKEN
+                    a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
+                    API, so a private repository works; with none the public path is used; never sent to a CODEO_RAW_URL host
 
 EXAMPLES
   codeo serve install
@@ -745,6 +750,11 @@ ENVIRONMENT
   CODEO_CODE       the VS Code program codeo open runs, instead of code
   CODEO_SSH_HOST   the host name VS Code reaches this machine by; used only in an SSH session,
                    where it must be set whenever a VS Code program is found
+  CODEO_NO_GH_AUTH
+                  set (not empty or 0), every token source is ignored: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
+  GH_TOKEN, GITHUB_TOKEN
+                   a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
+                   API, so a private repository works; with none the public path is used; never sent to a CODEO_RAW_URL host
 
 EXAMPLES
   codeo open home
@@ -955,6 +965,12 @@ ENVIRONMENT
   CODEO_REPO_URL    the repository codeo clones and records removals against
   CODEO_TRACK       the tracker script codeo rm marks removals with
   CODEO_SBX         the sbx program to run
+  CODEO_NO_GH_AUTH
+                  set (not empty or 0), every token source is ignored: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
+  GH_TOKEN, GITHUB_TOKEN
+                    a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
+                    API and git runs under a scoped credential helper, so a private repository works;
+                    with none the public path is used; never sent to a CODEO_RAW_URL host
 
 EXAMPLES
   codeo done 42
@@ -2557,20 +2573,32 @@ container_read() {
     return "$dirty"
 }
 
-# proof_fetch <name> <folder> <git fetch args...>: git fetch inside the container, which contacts origin. With a
-# token held it is handed to that one exec by name (GH_TOKEN is never an argv value) together with the scoped
-# credential helper entries, so the container's git can read a private origin; nothing persists in the container.
+# proof_fetch <name> <folder> <git fetch args...>: git fetch inside the container, which contacts origin.
+# Tries the container's own credentials first, so a host token that lacks access cannot make codeo rm refuse
+# and no host token enters the container when the container can fetch on its own. Only on failure with a host
+# token held does it fall back to GH_TOKEN by name (never an argv value) for that one exec, and only after
+# checking that the repository's local git config has no key that could redirect or capture it (http.*, url.*,
+# credential.*, include.*, includeIf.*, remote.*.proxy, or core hooks/proxy/ssh/askpass); system and global
+# git config are disabled for that exec and safe -c overrides are passed, so nothing persists in the container.
 proof_fetch() {
-    local name=$1 folder=$2 line
+    local name=$1 folder=$2 line cfg_keys
     local -a pairs=()
     shift 2
-    gh_token_load || true
-    if [[ -z "$gh_tok" ]]; then
-        docker exec "$name" git -C "$folder" fetch "$@" >/dev/null 2>&1 </dev/null
-        return
+    if docker exec "$name" git -C "$folder" fetch "$@" >/dev/null 2>&1 </dev/null; then
+        return 0
     fi
+    gh_token_load || true
+    [[ -n "$gh_tok" ]] || return 1
+    cfg_keys=$(docker exec -e GIT_CONFIG_NOSYSTEM=1 -e GIT_CONFIG_GLOBAL=/dev/null "$name" \
+        git -C "$folder" config --local --name-only --list 2>/dev/null </dev/null) || return 1
+    if grep -qiE '^(http|url|credential|include|includeif)\.|^remote\.[^.]+\.proxy$|^core\.(hookspath|fsmonitor|sshcommand|gitproxy|askpass)$' <<<"$cfg_keys"; then
+        return 1
+    fi
+    pairs=(-e GIT_CONFIG_NOSYSTEM=1 -e GIT_CONFIG_GLOBAL=/dev/null)
     while IFS= read -r line; do pairs+=(-e "$line"); done < <(gh_git_env gh 0)
-    GH_TOKEN="$gh_tok" docker exec -e GH_TOKEN "${pairs[@]}" "$name" git -C "$folder" fetch "$@" >/dev/null 2>&1 </dev/null
+    GH_TOKEN="$gh_tok" docker exec -e GH_TOKEN "${pairs[@]}" "$name" \
+        git -c http.proxy= -c http.sslVerify=true -c core.hooksPath=/dev/null -c core.fsmonitor=false \
+        -C "$folder" fetch "$@" >/dev/null 2>&1 </dev/null
 }
 
 # container_check <name> [--no-restart] [--quiet-stop]: check the issue container's repository for work that exists only
@@ -2934,6 +2962,8 @@ upd_resolve() {
         return 0
     fi
     command -v git >/dev/null 2>&1 || die "git is needed to find the release; install git, or set CODEO_RAW_URL"
+    # Load once in the main shell before stderr is redirected below, so an invalid-token note is never swallowed.
+    gh_token_load || true
     if [[ -n "$upd_version" ]]; then
         upd_tag=$upd_version
         upd_git ls-remote --exit-code --tags "$url" "refs/tags/$upd_tag" >/dev/null 2>&1 || rc=$?
@@ -4208,12 +4238,12 @@ An environment variable only; there is no \fB.codeo/config.json\fR key.
 .TQ
 .B GITHUB_TOKEN
 A GitHub token; with neither, \fBgh auth token --hostname github.com\fR is tried when \fBgh\fR is installed.
-With one, the files of \fBcodeo update\fR come from the GitHub API, git runs under a credential helper for \fBhttps://github.com\fR set for that one command (nothing is written to \fB~/.gitconfig\fR), the container's clone gets the token for that one command, and an image Docker cannot fetch is built from a clone the host's git makes, so a private repository works.
+With one, the files of \fBcodeo update\fR come from the GitHub API, git runs under a credential helper for \fBhttps://github.com\fR set for that one command through \fBGIT_CONFIG_*\fR (needs git 2.31 or newer; nothing is written to \fB~/.gitconfig\fR; on older git use \fBgh auth setup\-git\fR), the container's clone falls back to the token for that one command when the container's own credentials cannot read the repository, and an image Docker cannot fetch is built from a clone the host's git makes, so a private repository works.
 A value is trimmed of leading and trailing whitespace, a trailing newline included, and used; one with a space, a quote or another character a token cannot hold inside it is ignored with a note that names the variable.
 The token reaches no image layer, build argument, label or log.
 A token GitHub rejects (HTTP 401 or 403) is skipped for that file and the public URL is tried once; a private repository then still fails, with a hint at the token. In a project that downloads from its base branch, a rejected token whose public retry finds no \fBSHA256SUMS\fR goes on as with no token.
 With none the public path is unchanged.
-The container's clone and the proof checks of \fBcodeo rm\fR get the token by name through \fBdocker exec \-e GH_TOKEN\fR, with the helper variables, for that one command.
+The container's clone and the proof checks of \fBcodeo rm\fR try the container's own credentials first and only on failure forward the host token by name through \fBdocker exec \-e GH_TOKEN\fR (with system and global git config disabled and safe \fB\-c\fR overrides; \fBcodeo rm\fR also refuses to forward the host token if the repository's local git config sets any key that could redirect or capture it).
 \fBcodeo done\fR fetches in the home container (or the host clone, when that is the home) under that environment's own credentials; only the sandbox route clones with the host's git and its credentials.
 .TP
 .B CODEO_SERVE_HOME

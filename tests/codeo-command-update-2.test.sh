@@ -695,6 +695,13 @@ t_update_release_lookup_prefers_timeout() {
     ! grep -q '^gtimeout ' "$cm_dir/calls" || fail "gtimeout was called"
 }
 
+t_update_version_invalid_token_note_shown() {
+    update_setup "$current"
+    GH_TOKEN='bad token' cm_run update --version v1.0.14
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    grep -qxF 'codeo: GH_TOKEN is not a valid token and is ignored' <<<"$cm_err" || fail "invalid token note lost on --version: $cm_err"
+}
+
 cases=(
     t_update_through_symlink
     t_update_through_symlink_without_readlink_f
@@ -712,6 +719,7 @@ cases=(
     t_update_release_lookup_uses_gtimeout_when_timeout_is_absent
     t_update_release_lookup_runs_without_a_timeout_binary
     t_update_release_lookup_prefers_timeout
+    t_update_version_invalid_token_note_shown
     t_update_raw_url_is_the_whole_base
     t_update_adopted_project_follows_its_base_branch
     t_update_private_branch_mode_no_sums_is_silent

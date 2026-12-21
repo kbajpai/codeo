@@ -362,10 +362,30 @@ case "$1" in
     exec)
         echo "GH_TOKEN=${GH_TOKEN-unset}" >>"$d/docker-env"
         # a token forwarded to the exec comes as -e NAME[=VALUE] pairs before the container name
-        while [[ "$2" == -e ]]; do shift 2; done
-        sub=$6
-        [[ "$sub" != fetch || ! -e "$d/fetch_fail" ]] || exit 1
+        has_tok_flag=0
+        while [[ "$2" == -e ]]; do
+            [[ "$3" != GH_TOKEN ]] || has_tok_flag=1
+            shift 2
+        done
+        # $2 is container name, $3 is git; skip git global options (-c k=v, -C dir) to find the subcommand
+        shift 3
+        while [[ "${1:-}" == -* ]]; do
+            case "$1" in
+                -c | -C) shift 2 ;;
+                *) shift ;;
+            esac
+        done
+        sub=${1:-}
+        if [[ "$sub" == fetch ]]; then
+            [[ ! -e "$d/fetch_fail" ]] || exit 1
+            if [[ -e "$d/fetch_unauth_fail" && "$has_tok_flag" -eq 0 ]]; then exit 1; fi
+            if [[ -e "$d/fetch_auth_fail" && "$has_tok_flag" -eq 1 ]]; then exit 1; fi
+        fi
         [[ "$*" != *refs/pull/* || ! -e "$d/prfetch_fail" ]] || exit 1
+        if [[ "$sub" == config ]]; then
+            cat "$d/g_config" 2>/dev/null || true
+            exit 0
+        fi
         # once the pull-request head fetch ran: rev-list prints nothing when rev_pr_covered exists, and
         # branch -r --contains prints g_branch_r_pr when that exists
         prf=0

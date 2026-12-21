@@ -152,6 +152,35 @@ a_lone_script_fetches_its_release() {
     grep -q '^init: ok config' "$work/out" || fail "no config: $(cat "$work/out")"
 }
 
+a_lone_script_uses_scoped_git_auth_for_private_repo() {
+    local bare lone d gbin real_git
+    bare=$(release_repo relauth)
+    lone="$work/lone-auth"
+    gbin="$work/git-log-bin"
+    real_git=$(command -v git)
+    mkdir -p "$lone" "$gbin"
+    cp "$init" "$lone/codeo-init.sh"
+    cat >"$gbin/git" <<EOF
+#!/usr/bin/env bash
+printf '%s|%s|%s|%s\n' "\$1" "\${GH_TOKEN-unset}" "\${GIT_CONFIG_COUNT-unset}" "\${GIT_CONFIG_KEY_1-unset}" >>"\$GIT_LOG_FILE"
+exec "$real_git" "\$@"
+EOF
+    chmod +x "$gbin/git"
+    d=$(new_clone fetched-auth git@github.com:acme-co/fetched-auth.git)
+    : >"$work/git-auth.log"
+    (cd "$d" && PATH="$gbin:$PATH" GIT_LOG_FILE="$work/git-auth.log" GH_TOKEN=tok_init123 CODEO_PLUGIN_URL="$bare" bash "$lone/codeo-init.sh" --yes --skip-install >"$work/out" 2>&1) || true
+    grep -q '^init: ok config' "$work/out" || fail "auth fetch failed: $(cat "$work/out")"
+    grep -q '^ls-remote|tok_init123|2|credential\.https://github\.com\.helper$' "$work/git-auth.log" || fail "ls-remote missing scoped auth: $(cat "$work/git-auth.log")"
+    grep -q '^clone|tok_init123|2|credential\.https://github\.com\.helper$' "$work/git-auth.log" || fail "clone missing scoped auth: $(cat "$work/git-auth.log")"
+    # CODEO_NO_GH_AUTH=1 opts out of git auth
+    d=$(new_clone fetched-noauth git@github.com:acme-co/fetched-noauth.git)
+    : >"$work/git-noauth.log"
+    (cd "$d" && PATH="$gbin:$PATH" GIT_LOG_FILE="$work/git-noauth.log" GH_TOKEN=tok_init123 CODEO_NO_GH_AUTH=1 CODEO_PLUGIN_URL="$bare" bash "$lone/codeo-init.sh" --yes --skip-install >"$work/out" 2>&1) || true
+    grep -q '^init: ok config' "$work/out" || fail "noauth fetch failed: $(cat "$work/out")"
+    grep -q '^ls-remote|tok_init123|unset|unset$' "$work/git-noauth.log" || fail "CODEO_NO_GH_AUTH did not opt out on ls-remote: $(cat "$work/git-noauth.log")"
+    grep -q '^clone|tok_init123|unset|unset$' "$work/git-noauth.log" || fail "CODEO_NO_GH_AUTH did not opt out on clone: $(cat "$work/git-noauth.log")"
+}
+
 a_lone_script_with_no_release_fails_in_one_line() {
     local empty="$work/empty.git" lone="$work/lone2" d
     git init -q --bare "$empty"
@@ -476,7 +505,7 @@ the_wizard_installs_the_plugins_only() {
 for c in the_wizard_installs_the_plugins_only refuses_without_an_origin refuses_a_repository_gh_cannot_see_and_creates_nothing \
     refuses_when_gh_is_not_logged_in an_unattended_run_adopts_another_project a_rerun_keeps_the_config \
     questions_are_asked_only_for_what_flags_left an_unattended_run_never_asks \
-    a_lone_script_fetches_its_release a_lone_script_with_no_release_fails_in_one_line \
+    a_lone_script_fetches_its_release a_lone_script_uses_scoped_git_auth_for_private_repo a_lone_script_with_no_release_fails_in_one_line \
     a_pipe_without_a_terminal_takes_the_defaults a_closed_stdin_under_a_terminal_takes_the_defaults \
     a_suite_test_command_may_hold_colons a_suite_build_command_cannot_hold_a_colon \
     a_clone_without_origin_head_does_not_say_ok_and_skips_the_containers a_mixed_case_repo_name_gets_a_derived_codename a_repo_name_that_cannot_yield_a_codename_fails_before_writing \

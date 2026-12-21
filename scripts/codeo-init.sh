@@ -47,12 +47,61 @@ if [[ -z $here || ! -f $here/lib/prompt.sh ]]; then
                 ;;
         esac
     done
+    init_tok=""
+    case ${CODEO_NO_GH_AUTH:-0} in
+        0)
+            for _n in GH_TOKEN GITHUB_TOKEN; do
+                _v=${!_n:-}
+                _v=${_v#"${_v%%[![:space:]]*}"}
+                _v=${_v%"${_v##*[![:space:]]}"}
+                [[ -n $_v ]] || continue
+                case $_v in *[!A-Za-z0-9_.~+/=-]*) printf 'init: %s is not a valid token and is ignored\n' "$_n" >&2; continue ;; esac
+                init_tok=$_v
+                break
+            done
+            if [[ -z $init_tok ]] && command -v gh >/dev/null 2>&1; then
+                _t=""
+                if command -v timeout >/dev/null 2>&1; then _t=timeout; elif command -v gtimeout >/dev/null 2>&1; then _t=gtimeout; fi
+                if [[ -n $_t ]]; then
+                    _v=$("$_t" 10 gh auth token --hostname github.com 2>/dev/null </dev/null) || _v=""
+                else
+                    _v=$(gh auth token --hostname github.com 2>/dev/null </dev/null) || _v=""
+                fi
+                _v=${_v#"${_v%%[![:space:]]*}"}
+                _v=${_v%"${_v##*[![:space:]]}"}
+                if [[ -n $_v ]]; then
+                    case $_v in
+                        *[!A-Za-z0-9_.~+/=-]*) printf 'init: gh auth token --hostname github.com gave an invalid token and it is ignored\n' >&2 ;;
+                        *) init_tok=$_v ;;
+                    esac
+                fi
+            fi
+            ;;
+    esac
+    init_git() {
+        if [[ -z $init_tok ]]; then
+            git "$@"
+            return
+        fi
+        (
+            local _i=${GIT_CONFIG_COUNT:-0} _h='!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f'
+            case $_i in "" | *[!0-9]*) _i=0 ;; esac
+            if command -v gh >/dev/null 2>&1; then _h='!gh auth git-credential'; fi
+            export GIT_TERMINAL_PROMPT=0 GH_TOKEN="$init_tok"
+            export "GIT_CONFIG_KEY_$_i=credential.https://github.com.helper"
+            export "GIT_CONFIG_VALUE_$_i="
+            export "GIT_CONFIG_KEY_$((_i + 1))=credential.https://github.com.helper"
+            export "GIT_CONFIG_VALUE_$((_i + 1))=$_h"
+            export "GIT_CONFIG_COUNT=$((_i + 2))"
+            git "$@"
+        )
+    }
     if [[ -z $tag ]]; then
-        tag=$(git ls-remote --tags --refs "$plugin_url" 'v*' 2>/dev/null | sed 's|.*refs/tags/||' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+        tag=$(init_git ls-remote --tags --refs "$plugin_url" 'v*' 2>/dev/null | sed 's|.*refs/tags/||' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
         [[ -n $tag ]] || fetch_fail "no release (vX.Y.Z tag) found at $plugin_url"
     fi
     tmp=$(mktemp -d 2>/dev/null) || fetch_fail "cannot create a temporary directory"
-    git clone -q --depth 1 --branch "$tag" "$plugin_url" "$tmp" >/dev/null 2>&1 || { rm -rf "$tmp"; fetch_fail "cannot clone $tag from $plugin_url"; }
+    init_git clone -q --depth 1 --branch "$tag" "$plugin_url" "$tmp" >/dev/null 2>&1 || { rm -rf "$tmp"; fetch_fail "cannot clone $tag from $plugin_url"; }
     [[ -f $tmp/scripts/codeo-init.sh ]] || { rm -rf "$tmp"; fetch_fail "$tag has no scripts/codeo-init.sh"; }
     # The clone in $tmp is left in place on purpose: the script runs from it, and the OS cleans the temp directory.
     export CODEO_INIT_FETCHED=1
