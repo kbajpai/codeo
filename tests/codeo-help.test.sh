@@ -472,6 +472,8 @@ case_gate_names_the_per_user_switch() {
     local flat
     flat=$(tr -s ' \n' '  ' <<<"$h_out")
     grep -qF 'config set' <<<"$h_out" || fail "gate help lacks config set"
+    grep -qF 'queue' <<<"$h_out" || fail "gate help lacks queue"
+    grep -qF 'unqueue' <<<"$h_out" || fail "gate help lacks unqueue"
     grep -qF -- '--sources' <<<"$h_out" || fail "gate help lacks --sources"
     grep -qF '(env), (user), (repo) or (default)' <<<"$flat" || fail "gate help does not list env among the sources"
     grep -qF 'XDG_CONFIG_HOME' <<<"$h_out" || fail "gate help lacks XDG_CONFIG_HOME"

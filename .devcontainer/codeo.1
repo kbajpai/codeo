@@ -1,4 +1,4 @@
-.\" codeo-template: 71
+.\" codeo-template: 72
 .TH CODEO 1 "2026-12-21" "codeo 1.5.1" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container or an sbx sandbox
@@ -163,6 +163,8 @@ None of them is run by hand.
 .TP
 \fBcodeo gate\fR \fBrun\fR \fIPR#\fR [\fB\-\-dry\-run\fR|\fB\-\-no\-merge\fR]
 .br
+\fBcodeo gate\fR \fBqueue\fR|\fBunqueue\fR [\fIPR#\fR]
+.br
 \fBcodeo gate\fR \fBnext\fR|\fBstatus\fR|\fBsettings\fR [\fB\-\-sources\fR]
 .br
 \fBcodeo gate config set\fR \fIkey\fR \fIvalue\fR | \fBconfig unset\fR \fIkey\fR | \fBconfig show\fR
@@ -170,8 +172,9 @@ None of them is run by hand.
 \fBcodeo gate watch\fR [\fB\-\-interval\fR \fIseconds\fR] [\fB\-\-once\fR]
 A local, serialized merge queue: it validates a pull request against a fresh trial merge with the configured base branch on origin on this machine, optionally on a Mac over ssh, and merges it with \fBgh pr merge \-\-squash\fR, one pull request at a time.
 It runs \fBscripts/gate.sh\fR of the installed codeo plugin (found through \fBCODEO_ROOT\fR, else the plugin registry) with the arguments unchanged and exits with its status; with no plugin it prints \fBcannot find the codeo plugin\fR and exits 4.
-\fBrun\fR takes one pull request, \fBnext\fR the oldest queued one, \fBwatch\fR loops \fBnext\fR (every \fB\-\-interval\fR seconds, default 60; \fB\-\-once\fR runs one cycle) and \fBstatus\fR prints the effective settings, who holds the lock and what is queued.
+\fBrun\fR takes one pull request, \fBnext\fR the oldest queued one, \fBwatch\fR loops \fBnext\fR (every \fB\-\-interval\fR seconds, default 60; \fB\-\-once\fR runs one cycle), \fBqueue\fR validates pull request eligibility and adds \fBgate.queueLabel\fR via the GitHub REST API (defaulting to the current branch's open PR when \fIPR#\fR is omitted), \fBunqueue\fR removes \fBgate.queueLabel\fR via REST, and \fBstatus\fR prints the effective settings, who holds the lock and what is queued.
 Merging needs the effective \fBgate.mode\fR to be \fBlocal\fR: your own setting (\fBcodeo gate config set mode local\fR), else \fB.codeo/config.json\fR; \fB\-\-dry\-run\fR writes nothing to GitHub and merges nothing, and \fB\-\-no\-merge\fR validates and comments but never merges.
+\fBqueue\fR and \fBunqueue\fR need only \fBgh\fR and \fBjq\fR (no \fBflock\fR, \fBsetsid\fR or \fBlocal\fR mode), so they work from macOS and dev containers.
 .TP
 \fBcodeo completion\fR \fBbash\fR|\fBzsh\fR
 Print the completion script of that shell, built from the help texts.

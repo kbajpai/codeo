@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 163
+# codeo-template: 164
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -413,22 +413,26 @@ NAME
   codeo gate - validate and merge pull requests on this machine
 
 SYNOPSIS
-  codeo gate run <PR#> [--dry-run|--no-merge] | next | watch [--interval <s>] [--once] | status | settings [--sources]
-  | config set <key> <value> | config unset <key> | config show
+  codeo gate run <PR#> [--dry-run|--no-merge] | next | watch [--interval <s>] [--once] | queue [<PR#>] | unqueue [<PR#>]
+  | status | settings [--sources] | config set <key> <value> | config unset <key> | config show
 
 DESCRIPTION
   A local, serialized merge queue. codeo gate runs the codeo plugin's scripts/gate.sh, which validates a
   pull request against a fresh trial merge with the configured base branch on origin on this machine (optionally on a Mac over ssh)
   and merges it with gh pr merge --squash, one pull request at a time. run takes one PR, next takes the
-  oldest queued one, watch loops next, status prints the effective settings (with sources), the lock holder and the queue. Merging needs
+  oldest queued one, watch loops next, queue and unqueue add or remove gate.queueLabel via the GitHub REST API, and
+  status prints the effective settings (with sources), the lock holder and the queue. Merging needs
   the effective gate.mode to be "local": your own setting (codeo gate config set mode local), else
-  .codeo/config.json; --dry-run, status, settings and config work without it. The arguments and the exit
+  .codeo/config.json; --dry-run, queue, unqueue, status, settings and config work without it (and queue/unqueue need
+  only gh and jq, so they work on macOS and in dev containers). The arguments and the exit
   status are those of gate.sh; codeo only finds the plugin (CODEO_ROOT, else the plugin registry).
 
 OPTIONS
   run <PR#>        validate and merge one pull request
   next             take the oldest queued pull request and run it
   watch            loop next until interrupted; --interval <s> sets the pause (default 60), --once runs one cycle
+  queue            check PR eligibility and add gate.queueLabel via REST (takes <PR#>, or the current branch's PR)
+  unqueue          remove gate.queueLabel from a pull request via REST (takes <PR#>, or the current branch's PR)
   status           print the effective settings, the lock holder and the queue
   settings         print the effective gate.* settings, one key=value per line
   settings --sources  the same lines, each ending in (env), (user), (repo) or (default): where the value comes from
@@ -439,7 +443,7 @@ OPTIONS
   -h, --help       print this help and exit
 
 EXIT STATUS
-  0   merged, a green --dry-run or --no-merge, or nothing queued
+  0   merged, queued or unqueued, a green --dry-run or --no-merge, or nothing queued
   1   a gate failed or the trial merge conflicted
   2   usage error, an invalid setting, a missing prerequisite, a refused PR, or the effective gate.mode is not local
   3   the PR head or the base branch moved during the run (nothing merged)
@@ -454,6 +458,8 @@ ENVIRONMENT
 
 EXAMPLES
   codeo gate status
+  codeo gate queue 12
+  codeo gate unqueue 12
   codeo gate run 12 --dry-run
 HELP
             ;;
@@ -4124,6 +4130,8 @@ None of them is run by hand.
 .TP
 \fBcodeo gate\fR \fBrun\fR \fIPR#\fR [\fB\-\-dry\-run\fR|\fB\-\-no\-merge\fR]
 .br
+\fBcodeo gate\fR \fBqueue\fR|\fBunqueue\fR [\fIPR#\fR]
+.br
 \fBcodeo gate\fR \fBnext\fR|\fBstatus\fR|\fBsettings\fR [\fB\-\-sources\fR]
 .br
 \fBcodeo gate config set\fR \fIkey\fR \fIvalue\fR | \fBconfig unset\fR \fIkey\fR | \fBconfig show\fR
@@ -4131,8 +4139,9 @@ None of them is run by hand.
 \fBcodeo gate watch\fR [\fB\-\-interval\fR \fIseconds\fR] [\fB\-\-once\fR]
 A local, serialized merge queue: it validates a pull request against a fresh trial merge with the configured base branch on origin on this machine, optionally on a Mac over ssh, and merges it with \fBgh pr merge \-\-squash\fR, one pull request at a time.
 It runs \fBscripts/gate.sh\fR of the installed codeo plugin (found through \fBCODEO_ROOT\fR, else the plugin registry) with the arguments unchanged and exits with its status; with no plugin it prints \fBcannot find the codeo plugin\fR and exits 4.
-\fBrun\fR takes one pull request, \fBnext\fR the oldest queued one, \fBwatch\fR loops \fBnext\fR (every \fB\-\-interval\fR seconds, default 60; \fB\-\-once\fR runs one cycle) and \fBstatus\fR prints the effective settings, who holds the lock and what is queued.
+\fBrun\fR takes one pull request, \fBnext\fR the oldest queued one, \fBwatch\fR loops \fBnext\fR (every \fB\-\-interval\fR seconds, default 60; \fB\-\-once\fR runs one cycle), \fBqueue\fR validates pull request eligibility and adds \fBgate.queueLabel\fR via the GitHub REST API (defaulting to the current branch's open PR when \fIPR#\fR is omitted), \fBunqueue\fR removes \fBgate.queueLabel\fR via REST, and \fBstatus\fR prints the effective settings, who holds the lock and what is queued.
 Merging needs the effective \fBgate.mode\fR to be \fBlocal\fR: your own setting (\fBcodeo gate config set mode local\fR), else \fB.codeo/config.json\fR; \fB\-\-dry\-run\fR writes nothing to GitHub and merges nothing, and \fB\-\-no\-merge\fR validates and comments but never merges.
+\fBqueue\fR and \fBunqueue\fR need only \fBgh\fR and \fBjq\fR (no \fBflock\fR, \fBsetsid\fR or \fBlocal\fR mode), so they work from macOS and dev containers.
 .TP
 \fBcodeo completion\fR \fBbash\fR|\fBzsh\fR
 Print the completion script of that shell, built from the help texts.

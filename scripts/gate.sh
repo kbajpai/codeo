@@ -5,6 +5,8 @@
 #   gate.sh run <PR#> [--dry-run|--no-merge]   validate one PR and merge it
 #   gate.sh next                               take the oldest queued PR and run it
 #   gate.sh watch [--interval <s>] [--once]    loop next
+#   gate.sh queue [<PR#>]                      validate PR eligibility and add the queue label via REST
+#   gate.sh unqueue [<PR#>]                    remove the queue label from a PR via REST
 #   gate.sh status                             print the effective settings, the lock holder and the queue
 #   gate.sh settings                           print the effective gate.* settings, one key=value per line
 #   gate.sh config set <key> <value> | unset <key> | show   change or print this user's own settings for this repository
@@ -16,9 +18,9 @@
 # Settings (.codeo/config.json under gate): mode (github, the default, or local), macHost, macMode (off,
 # advisory or required), prReview (off, advisory or required) and queueLabel (default ready-to-merge);
 # CODEO_GATE_MAC_HOST overrides gate.macHost. run (without --dry-run), next and watch refuse unless
-# gate.mode is "local".
+# gate.mode is "local"; queue and unqueue need only gh and jq (no flock, setsid or local mode).
 #
-# Exit codes: 0 merged, a green --dry-run/--no-merge, or nothing queued; 1 a gate failed or the trial merge
+# Exit codes: 0 merged, queued/unqueued, a green --dry-run/--no-merge, or nothing queued; 1 a gate failed or the trial merge
 # conflicted; 2 usage, an invalid setting, a missing prerequisite or a refused PR or mode; 3 the PR head or
 # origin/main moved during the run; 4 infrastructure failure; 75 another run holds the lock.
 # Every line printed starts "codeo gate: ".
@@ -45,7 +47,7 @@ die() {
 
 usage() {
     cat >&2 <<'USAGE'
-codeo gate: usage: gate.sh run <PR#> [--dry-run|--no-merge] | next | watch [--interval <s>] [--once] | status | settings | config set <key> <value> | config unset <key> | config show
+codeo gate: usage: gate.sh run <PR#> [--dry-run|--no-merge] | next | watch [--interval <s>] [--once] | queue [<PR#>] | unqueue [<PR#>] | status | settings | config set <key> <value> | config unset <key> | config show
 USAGE
     exit "$EX_USAGE"
 }
@@ -163,6 +165,14 @@ gate_state_dir() {
     common=$(git rev-parse --git-common-dir 2> /dev/null) || die "not inside a git repository"
     common=$(cd "$common" && pwd) || die "cannot resolve the git directory"
     printf '%s/codeo/gate\n' "$common"
+}
+
+# Exit 2 unless gh and jq are present (enough for queue and unqueue on any OS or container).
+gate_gh_prereqs() {
+    local tool
+    for tool in gh jq; do
+        command -v "$tool" > /dev/null 2>&1 || die "$tool is required but not on PATH"
+    done
 }
 
 # Exit 2 unless the programs a run needs are present.
@@ -421,7 +431,7 @@ gate_repo_load() {
     gate_base_branch=${gate_base_branch:-main}
 }
 
-# pr_load <pr>: reads the PR once; sets PR_HEAD, PR_BASE_REF, PR_AUTHOR (and PR_STATE, PR_DRAFT, PR_CROSS).
+# pr_load <pr>: reads the PR once; sets PR_HEAD, PR_BASE_REF, PR_AUTHOR, PR_STATE, PR_DRAFT, PR_CROSS, PR_HAS_LABEL.
 pr_load() {
     local pr=$1 json
     gate_repo_load
@@ -436,6 +446,11 @@ pr_load() {
     PR_HEAD=$(jq -r '.headRefOid // ""' <<< "$json" 2> /dev/null) || PR_HEAD=
     PR_CROSS=$(jq -r '.isCrossRepository // false' <<< "$json" 2> /dev/null) || PR_CROSS=
     PR_AUTHOR=$(jq -r '.author.login // ""' <<< "$json" 2> /dev/null) || PR_AUTHOR=
+    if jq -e --arg l "$g_label" '(.labels // []) | any(.name == $l)' <<< "$json" > /dev/null 2>&1; then
+        PR_HAS_LABEL=1
+    else
+        PR_HAS_LABEL=0
+    fi
     if [[ ! $PR_HEAD =~ ^[0-9a-f]{40,64}$ ]]; then
         echo "codeo gate: gh returned no usable head commit for PR #$pr" >&2
         exit "$EX_INFRA"
@@ -1226,6 +1241,72 @@ gate_when() {
     printf '%(%Y-%m-%dT%H:%M:%SZ)T' "$1"
 }
 
+# gate_resolve_pr <subcommand> [<PR#>]: resolves an explicit PR number or, when omitted on a feature branch,
+# asks gh for the current branch's PR number. Sets RESOLVED_PR or dies (exit 2).
+RESOLVED_PR=
+gate_resolve_pr() {
+    local sub=$1 branch num
+    shift
+    RESOLVED_PR=
+    if (($# > 1)); then
+        die "$sub takes at most one PR number"
+    fi
+    if (($# == 1)); then
+        [[ $1 =~ ^[1-9][0-9]*$ ]] || die "$sub needs a PR number (a positive integer)"
+        RESOLVED_PR=$1
+        return 0
+    fi
+    branch=$(git symbolic-ref --short HEAD 2> /dev/null || true)
+    [[ -n $branch ]] || die "$sub needs a PR number (HEAD is detached)"
+    [[ $branch != "$gate_base_branch" ]] || die "$sub needs a PR number (currently on \"$gate_base_branch\")"
+    num=$(gh pr view "$branch" --repo "$gate_repo" --json number --jq .number 2> /dev/null) || num=
+    [[ $num =~ ^[1-9][0-9]*$ ]] || die "no pull request found for branch \"$branch\"; pass a PR number"
+    RESOLVED_PR=$num
+}
+
+cmd_queue() {
+    gate_gh_prereqs
+    gate_repo_load
+    gate_resolve_pr queue "$@"
+    local pr=$RESOLVED_PR
+    pr_load "$pr"
+    pr_trust "$pr"
+    if ((PR_HAS_LABEL)); then
+        echo "codeo gate: PR #$pr is already queued (label \"$g_label\")"
+        exit 0
+    fi
+    jq -cn --arg l "$g_label" '{labels: [$l]}' |
+        gh api -X POST "repos/$gate_repo/issues/$pr/labels" --input - > /dev/null 2>&1 || {
+        echo "codeo gate: could not add the label \"$g_label\" to PR #$pr" >&2
+        exit "$EX_INFRA"
+    }
+    echo "codeo gate: queued PR #$pr (label \"$g_label\")"
+    exit 0
+}
+
+cmd_unqueue() {
+    gate_gh_prereqs
+    gate_repo_load
+    gate_resolve_pr unqueue "$@"
+    local pr=$RESOLVED_PR label_enc del_err
+    pr_load "$pr"
+    if ((!PR_HAS_LABEL)); then
+        echo "codeo gate: PR #$pr is not queued (no label \"$g_label\")"
+        exit 0
+    fi
+    label_enc=$(jq -rn --arg l "$g_label" '$l | @uri')
+    if ! del_err=$(gh api -X DELETE "repos/$gate_repo/issues/$pr/labels/$label_enc" 2>&1); then
+        if [[ $del_err == *"404"* || $del_err == *"Label does not exist"* ]]; then
+            echo "codeo gate: PR #$pr is not queued (no label \"$g_label\")"
+            exit 0
+        fi
+        echo "codeo gate: could not remove the label \"$g_label\" from PR #$pr" >&2
+        exit "$EX_INFRA"
+    fi
+    echo "codeo gate: unqueued PR #$pr (removed label \"$g_label\")"
+    exit 0
+}
+
 cmd_status() {
     (($# == 0)) || die "status takes no arguments"
     gate_prereqs
@@ -1285,9 +1366,9 @@ main() {
             sed -n '2,/^set -uo/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//'
             exit 0
             ;;
-        run | next | watch | status | settings) ;;
+        run | next | watch | queue | unqueue | status | settings) ;;
         config) cmd_config "$@" ;;
-        *) die "unknown subcommand: $sub (run, next, watch, status, settings, config)" ;;
+        *) die "unknown subcommand: $sub (run, next, watch, queue, unqueue, status, settings, config)" ;;
     esac
     gate_settings
     case $sub in
@@ -1295,6 +1376,8 @@ main() {
         run) cmd_run "$@" ;;
         next) cmd_next "$@" ;;
         watch) cmd_watch "$@" ;;
+        queue) cmd_queue "$@" ;;
+        unqueue) cmd_unqueue "$@" ;;
         status) cmd_status "$@" ;;
     esac
 }

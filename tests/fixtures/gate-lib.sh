@@ -139,15 +139,19 @@ gh_unqueue() {
 }
 case "$1 $2" in
     "pr view")
-        [[ -f $GH_STATE/pr-$3.json ]] || exit 1
+        target=$3
+        if [[ ! -f $GH_STATE/pr-$target.json && -f $GH_STATE/branch-${target//\//_}.num ]]; then
+            target=$(<"$GH_STATE/branch-${target//\//_}.num")
+        fi
+        [[ -f $GH_STATE/pr-$target.json ]] || exit 1
         filter=
         for ((i = 1; i <= $#; i++)); do
             [[ ${!i} == --jq ]] && j=$((i + 1)) && filter=${!j}
         done
         if [[ -n $filter ]]; then
-            jq -r "$filter" "$GH_STATE/pr-$3.json"
+            jq -r "$filter" "$GH_STATE/pr-$target.json"
         else
-            cat "$GH_STATE/pr-$3.json"
+            cat "$GH_STATE/pr-$target.json"
         fi
         ;;
     "api repos"*)
@@ -183,7 +187,23 @@ case "$1 $2" in
         cat "$GH_STATE/list.json" 2>/dev/null || echo '[]'
         ;;
     "api -X")
+        if [[ $3 == POST && $4 == repos/*/issues/*/labels ]]; then
+            body=$(cat)
+            printf '%s\n' "$body" >>"$(dirname "$0")/gh-body.log"
+            [[ ! -f $GH_STATE/edit-fail ]] || exit 1
+            n=${4#*/issues/}
+            n=${n%%/labels}
+            if [[ -f $GH_STATE/pr-$n.json ]]; then
+                jq --argjson add "$body" '.labels = ((.labels // []) + ($add.labels | map({name: .})))' \
+                    "$GH_STATE/pr-$n.json" >"$GH_STATE/pr-$n.tmp" && mv "$GH_STATE/pr-$n.tmp" "$GH_STATE/pr-$n.json"
+            fi
+            exit 0
+        fi
         if [[ $3 == DELETE && $4 == repos/*/issues/*/labels/* ]]; then
+            if [[ -f $GH_STATE/delete-404 ]]; then
+                echo "gh: Label does not exist (HTTP 404)" >&2
+                exit 1
+            fi
             [[ ! -f $GH_STATE/edit-fail ]] || exit 1
             n=${4#*/issues/}
             n=${n%%/labels/*}
@@ -343,7 +363,7 @@ gh_comments() {
 }
 
 gh_writes() {
-    gh_calls | grep -E '^pr (merge|edit|comment)' || true
+    gh_calls | grep -E '^(pr (merge|edit|comment)|api -X (POST|DELETE))' || true
 }
 
 gh_queue() {
