@@ -72,7 +72,7 @@ in_setup() {
     CLAUDE_CONFIG_DIR="$in_dir/claude"
     mkdir -p "$in_dir/bin" "$in_dir/work" "$in_dir/home" "$STUB_DIR" "$CLAUDE_CONFIG_DIR/plugins"
     local n p
-    for n in bash env cat grep sed awk sort mkdir rm cp mv date tr head tail cut dirname basename \
+    for n in bash env cat grep sed awk sort mkdir rmdir rm cp mv date tr head tail cut dirname basename \
         mktemp jq ls wc printf uname timeout cmp chmod ln readlink touch stat sha256sum shasum; do
         p=$(command -v "$n" 2>/dev/null || true)
         [[ -z $p || $p != /* ]] || ln -s "$p" "$in_dir/bin/$n"
@@ -2561,6 +2561,7 @@ t_plugin_only_ignores_a_foreign_launcher() {
     seed_launcher acme acme/widgets
     before=$(cat "$dest")
     in_run
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
     [[ $in_err != *"is not codeo's own command"* ]] || fail "guard fired: $in_err"
     [[ $(cat "$dest") == "$before" ]] || fail "launcher changed"
 }
@@ -3332,6 +3333,130 @@ t_setup_clears_an_exported_codeo_home() {
     [[ -x $in_dir/home/codeo/codeo-host.sh ]] || fail "helpers not under the scratch home: $in_out"
 }
 
+t_509_missing_jq_and_hash_tool_does_not_advise_cli_only() {
+    in_setup no_jq_no_hash; in_mode=''
+    in_hide jq sha256sum shasum
+    in_run
+    [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1"
+    [[ $in_err == *'install: jq is not installed'* ]] || fail "jq not named: $in_err"
+    [[ $in_err != *'--cli-only'* ]] || fail "advised --cli-only without hash tool: $in_err"
+    [[ $in_err == *'then run this again'* ]] || fail "missing closing line: $in_err"
+}
+
+t_509_dangling_link_and_unreadable_launcher_messages() {
+    local dest
+    in_setup dangling_launcher; in_mode=''
+    dest="$in_dir/home/.local/bin/codeo"
+    mkdir -p "${dest%/*}"
+    ln -s /nonexistent/target "$dest"
+    in_run --cli-only
+    [[ $in_rc -eq 1 ]] || fail "dangling exit $in_rc, want 1"
+    [[ $in_err == *"is a broken symbolic link"* ]] || fail "dangling message: $in_err"
+    [[ $in_err != *"is not codeo's own command"* ]] || fail "dangling called foreign: $in_err"
+    [[ ! -s $STUB_DIR/git-calls ]] || fail "release was looked up before dangling refusal"
+
+    in_setup unreadable_own_launcher; in_mode=''
+    dest="$in_dir/home/.local/bin/codeo"
+    seed_launcher codeo kbajpai/codeo
+    chmod 000 "$dest"
+    in_run --cli-only
+    chmod 644 "$dest"
+    [[ $in_rc -eq 1 ]] || fail "unreadable exit $in_rc, want 1"
+    [[ $in_err == *"is not readable, so it could not be checked"* ]] || fail "unreadable message: $in_err"
+    [[ $in_err != *"--replace-command"* ]] || fail "unreadable suggested --replace-command: $in_err"
+    [[ $in_err != *"is not codeo's own command"* ]] || fail "unreadable called foreign: $in_err"
+}
+
+t_509_missing_grep_named_and_never_calls_own_launcher_foreign() {
+    in_setup missing_grep; in_mode=''
+    seed_launcher codeo kbajpai/codeo
+    in_hide grep
+    in_run --cli-only
+    [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1"
+    [[ $in_err == *'install: grep is not installed'* ]] || fail "grep not named: $in_err"
+    [[ $in_err != *"is not codeo's own command"* ]] || fail "own launcher called foreign without grep: $in_err"
+}
+
+t_509_scope_project_without_claude_does_not_say_package_manager() {
+    in_setup proj_noclaude_msg; in_mode=''
+    in_hide claude
+    in_run --scope project
+    [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1"
+    [[ $in_err == *'install: --scope project needs claude (Claude Code), which is not installed'* ]] || fail "msg: $in_err"
+    [[ $in_err != *'package manager'* ]] || fail "mentioned package manager when only claude missing: $in_err"
+    [[ $in_err == *'Install claude (Claude Code)'* ]] || fail "did not advise installing claude: $in_err"
+}
+
+t_509_old_version_and_directory_refused_before_release_lookup() {
+    in_setup old_ver_before_lookup; in_mode=''
+    in_release v1.0.11 --no-sums
+    in_run --cli-only --version v1.0.11
+    [[ $in_rc -eq 1 ]] || fail "old-ver exit $in_rc, want 1"
+    [[ $in_out != *'install: release v1.0.11'* ]] || fail "printed release line before refusal: $in_out"
+    [[ ! -s $STUB_DIR/git-calls ]] || fail "git ls-remote ran before old-version refusal"
+
+    in_setup dir_before_lookup; in_mode=''
+    in_release v1.1.1
+    mkdir -p "$in_dir/home/.local/bin/codeo"
+    in_run --cli-only
+    [[ $in_rc -eq 1 ]] || fail "dir exit $in_rc, want 1"
+    [[ $in_err == *"could not write $in_dir/home/.local/bin/codeo: it is a directory"* ]] || fail "dir msg: $in_err"
+    [[ $in_out != *'install: release'* ]] || fail "printed release before dir refusal: $in_out"
+    [[ ! -s $STUB_DIR/git-calls ]] || fail "git ls-remote ran before dir refusal"
+}
+
+t_509_rollback_removes_created_dirs_and_partway_uses_user_paths_and_singular() {
+    in_setup rollback_dirs; in_mode=''
+    in_release v1.1.1
+    fail_mv_wrapper 0
+    in_run --cli-only
+    [[ $in_rc -eq 1 ]] || fail "rollback exit $in_rc, want 1"
+    [[ $in_err == *'nothing changed'* ]] || fail "rollback err: $in_err"
+    [[ ! -e $in_dir/home/.local ]] || fail "rollback left created ~/.local directory behind"
+
+    # Singular grammar & user paths in part-way failure when 1 file fails restore.
+    in_setup partway_singular; in_mode=''
+    in_release v1.1.1
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "seed exit $in_rc"
+    in_release v1.1.2
+    fail_mv_wrapper 1
+    in_run --cli-only --version v1.1.2
+    [[ $in_rc -eq 1 ]] || fail "partway exit $in_rc, want 1"
+    [[ $in_err == *"$in_dir/home/codeo/"* ]] || fail "partway did not use user paths: $in_err"
+    [[ $in_err == *' is new, '* || $in_err == *' are new, '* ]] || fail "partway grammar: $in_err"
+
+    # Failed readlink stops before any move and never creates a link to '?'.
+    local real_readlink
+    real_readlink=$(command -v readlink)
+    in_setup bad_readlink; in_mode=''
+    in_release v1.1.1
+    mkdir -p "$in_dir/home/.local/share/man/man1"
+    ln -s /tmp/some-man "$in_dir/home/.local/share/man/man1/codeo.1"
+    rm -f "$in_dir/bin/readlink"
+    cat >"$in_dir/bin/readlink" <<'EOF'
+#!/usr/bin/env bash
+exit 1
+EOF
+    chmod 755 "$in_dir/bin/readlink"
+    in_run --cli-only
+    [[ $in_rc -eq 1 ]] || fail "readlink-fail exit $in_rc, want 1"
+    [[ $in_err == *'could not read symbolic link'* && $in_err == *'nothing changed'* ]] || fail "readlink-fail err: $in_err"
+    [[ $("$real_readlink" "$in_dir/home/.local/share/man/man1/codeo.1") == "/tmp/some-man" ]] || fail "link altered"
+}
+
+t_509_dangling_man_page_prints_setup_hint() {
+    in_setup dangling_man_hint; in_mode=''
+    in_release v1.1.1
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "first exit $in_rc"
+    rm -f "$in_dir/home/.local/share/man/man1/codeo.1"
+    ln -s /nonexistent/man "$in_dir/home/.local/share/man/man1/codeo.1"
+    in_run --cli-only
+    [[ $in_rc -eq 0 ]] || fail "second exit $in_rc (stderr: $in_err)"
+    [[ $in_out == *'for man codeo and tab completion, set your shell up once'* ]] || fail "missing setup hint for dangling man link: $in_out"
+}
+
 cases=(
     t_launcher_foreign_is_refused
     t_launcher_fork_with_codeo_codename_is_refused
@@ -3342,6 +3467,13 @@ cases=(
     t_replace_command_is_harmless_without_a_launcher
     t_replace_command_with_plugin_only_is_a_usage_error
     t_plugin_only_ignores_a_foreign_launcher
+    t_509_missing_jq_and_hash_tool_does_not_advise_cli_only
+    t_509_dangling_link_and_unreadable_launcher_messages
+    t_509_missing_grep_named_and_never_calls_own_launcher_foreign
+    t_509_scope_project_without_claude_does_not_say_package_manager
+    t_509_old_version_and_directory_refused_before_release_lookup
+    t_509_rollback_removes_created_dirs_and_partway_uses_user_paths_and_singular
+    t_509_dangling_man_page_prints_setup_hint
     t_help_documents_replace_command
     t_help_states_what_sha256sums_covers
     t_setup_clears_an_exported_codeo_home
