@@ -16,6 +16,7 @@ CODEO_PLUGIN_ROOT	set by `lib/env.sh` for the scripts; not a setting
 CODEO_PROC_VERSION	test seam: file `codeo-serve.sh` reads to tell WSL2 from Linux (default `/proc/version`)
 CODEO_PROJECT_ROOT	set by `lib/env.sh` for the scripts; not a setting
 CODEO_PROMPT_TTY	test seam: stands in for a terminal in `lib/prompt.sh`
+CODEO_RELEASE_CONFIRM	test seam: forces the interactive [y/N] prompt in `tools/release.sh publish` even without a TTY (unless `--yes`); named in that script's own `--help`
 CODEO_RELEASE_RAW_BASE	maintainer-only seam of `tools/release.sh` (not shipped to adopters); named in that script's own `--help`
 CODEO_RELEASE_TEST_CMD	maintainer-only seam of `tools/release.sh` (not shipped to adopters); named in that script's own `--help`
 CODEO_REVIEW_TIMEOUT_GRACE	test seam: seconds added to review.agy.timeout for the helper's own limit (default 30); deliberately not a config key

@@ -1,7 +1,9 @@
 # Release checklist
 
-The engineer's own actions, in order. Nothing here is done by an agent. The first release followed
+The engineer's own actions, in order. Nothing here is merged or published by an agent. The first release followed
 exactly these steps.
+
+For routine `vX.Y.Z` releases of this repository, the repo-local skill [`.claude/skills/release/SKILL.md`](../.claude/skills/release/SKILL.md) automates Phase 1 (inspecting `changelog.d/`, refreshing pins, running `tools/release.sh prepare`, and opening the release PR with `Refs #<N>`) and Phase 3 (verifying the tag and GitHub Release, removing any leftover clean release worktree, printing host update commands, and closing the release issue), while keeping PR merging and `tools/release.sh publish` as explicit engineer gates.
 
 Rulesets come after the first push: a pull-request rule on the default branch would otherwise block
 the very push that creates it. The default-branch ruleset lets a repository admin (role id 5) bypass
@@ -189,13 +191,19 @@ row.
 
 7. After the release pull request merges, run `publish` right away. Between the merge and the tag
    push `main`'s `plugin.ref` names a tag that does not exist: `plugins.sh` keeps the installed
-   codeo and `doctor` fails `plugin-pin`. Check first, then publish, from the repository's own
-   checkout:
+   codeo and `doctor` fails `plugin-pin`. Run `publish` from the repository's own checkout:
 
    ```bash
-   bash tools/release.sh publish vX.Y.Z --dry-run
    bash tools/release.sh publish vX.Y.Z
    ```
+
+   On an interactive terminal, `publish` runs every preflight check first (clean clone, version
+   agreement, `SHA256SUMS`, full test suite, and `CHANGELOG.md` notes), prints the release summary
+   (commit SHA, tag, covered files and checksums), and prompts once (`[y/N]`) before tagging,
+   pushing, or creating the GitHub Release; after publishing it verifies `git ls-remote --tags`,
+   `gh release view`, `SHA256SUMS`, and the raw files, and removes any clean linked `release/vX.Y.Z`
+   worktree. Pass `--dry-run` for a non-interactive check-only run that creates nothing, or `--yes`
+   to skip the interactive prompt.
 
    `publish` clones `origin` at its tip, which must be the release commit, and refuses
    naming `--commit <sha>` when other commits have merged after it (`--commit` names the release

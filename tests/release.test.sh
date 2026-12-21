@@ -149,7 +149,7 @@ new_release_repo() {
 rr() {
     local errf="$scratch_root/err"
     rc=0
-    out=$(cd "$repo" && bash tools/release.sh "$@" 2>"$errf") || rc=$?
+    out=$(cd "$repo" && bash tools/release.sh "$@" </dev/null 2>"$errf") || rc=$?
     err=$(cat "$errf")
 }
 
@@ -680,6 +680,9 @@ case "${1:-} ${2:-}" in
 "release create")
     if [[ -e $GH_STUB_DIR/fail_create ]]; then echo "stub gh: create failed" >&2; exit 1; fi
     ;;
+"release view")
+    if [[ -e $GH_STUB_DIR/fail_view ]]; then echo "stub gh: view failed" >&2; exit 1; fi
+    ;;
 "release download") cp "$GH_STUB_DIR/sums" "$dl_dir/SHA256SUMS" ;;
 esac
 exit 0
@@ -699,7 +702,7 @@ new_published_repo() {
     commit_all "release v99.0.0"
     (cd "$repo" && git push -q origin HEAD:main)
     rel_sha=$(cd "$repo" && git rev-parse HEAD)
-    rm -rf "$gh_dir/calls" "$gh_dir/notes" "$gh_dir/fail_create" "$gh_dir/fail_auth" "$scratch_root/raw"
+    rm -rf "$gh_dir/calls" "$gh_dir/notes" "$gh_dir/fail_create" "$gh_dir/fail_view" "$gh_dir/fail_auth" "$scratch_root/raw"
     cp "$repo/SHA256SUMS" "$gh_dir/sums"
     local f
     for f in $covered_paths; do
@@ -982,5 +985,47 @@ assert_eq "rc" 1 "$rc"
 assert_contains "names the tools" "publish needs these tools, missing:" "$err"
 assert_contains "names the GNU tool" "256sum" "$err"
 assert_contains "names shasum" "shasum" "$err"
+
+case_desc=publish_confirm_prompt_aborts_on_no_and_publishes_on_yes_with_view_and_worktree_cleanup
+new_published_repo
+# Create a clean linked worktree on release/v99.0.0 from main checkout to verify post-publish cleanup.
+(cd "$repo" && git checkout -q main && git branch -f release/v99.0.0 "$rel_sha" && git worktree add -q "$scratch_root/wt-clean" release/v99.0.0)
+# Answer 'n': prints summary, aborts with exit 1, creates no tag/release, keeps worktree.
+rc=0
+out=$(cd "$repo" && CODEO_RELEASE_CONFIRM=1 bash tools/release.sh publish v99.0.0 <<<"n" 2>"$scratch_root/err") || rc=$?
+err=$(cat "$scratch_root/err")
+assert_eq "abort rc" 1 "$rc"
+assert_contains "summary tag and sha" "release: summary: tag v99.0.0 at $rel_sha" "$out"
+assert_contains "summary lists install.sh" "install.sh" "$out"
+assert_contains "prompted" "publish v99.0.0 at ${rel_sha:0:12}? [y/N]" "$err"
+assert_contains "aborted msg" "aborted; nothing was published" "$err"
+assert_eq "no origin tag on abort" "" "$(origin_tag v99.0.0)"
+[[ -d "$scratch_root/wt-clean" ]] || fail "clean worktree removed on abort"
+# Answer 'y': publishes, runs gh release view, and removes clean release worktree.
+rc=0
+out=$(cd "$repo" && CODEO_RELEASE_CONFIRM=1 bash tools/release.sh publish v99.0.0 <<<"y" 2>"$scratch_root/err") || rc=$?
+err=$(cat "$scratch_root/err")
+assert_eq "confirm yes rc" 0 "$rc"
+assert_contains "tag pushed" "$rel_sha	refs/tags/v99.0.0" "$(origin_tag v99.0.0)"
+assert_contains "gh release view called" "release view v99.0.0" "$(gh_calls)"
+assert_contains "worktree removed note" "removed release worktree" "$out"
+[[ ! -e "$scratch_root/wt-clean" ]] || fail "clean release worktree was not removed"
+# --yes skips confirmation even with CODEO_RELEASE_CONFIRM=1; dirty release worktree is kept.
+new_published_repo
+(cd "$repo" && git checkout -q main && git branch -f release/v99.0.0 "$rel_sha" && git worktree add -q "$scratch_root/wt-dirty" release/v99.0.0)
+echo "local edit" > "$scratch_root/wt-dirty/untracked.txt"
+rc=0
+out=$(cd "$repo" && CODEO_RELEASE_CONFIRM=1 bash tools/release.sh publish v99.0.0 --yes </dev/null 2>"$scratch_root/err") || rc=$?
+err=$(cat "$scratch_root/err")
+assert_eq "--yes rc" 0 "$rc"
+assert_contains "dirty worktree kept note" "kept dirty release worktree" "$err"
+[[ -d "$scratch_root/wt-dirty" ]] || fail "dirty release worktree was removed"
+
+case_desc=repo_local_release_skill_enforces_phases_and_human_gates
+rel_skill="$plugin_root/.claude/skills/release/SKILL.md"
+[[ -f "$rel_skill" ]] || fail "missing .claude/skills/release/SKILL.md"
+for needle in 'Phase 1 — Prepare' 'Phase 2 — Publish' 'Phase 3 — Verify' 'Never merge the release PR' 'Never run `tools/release.sh publish`' 'Refs #<N>' 'Closes #<N>'; do
+    grep -qF -- "$needle" "$rel_skill" || fail "release skill missing [$needle]"
+done
 
 finish_cases
