@@ -3,6 +3,7 @@
 # no longer read, or is now documented, fails tests/env-docs.test.sh, so delete it then.
 CODEO_ASSUME_YES	exported by `codeo-init.sh --yes` for `lib/prompt.sh`; a user's environment can also set it (`CODEO_ASSUME_YES=1`), deliberately undocumented: the flag is the interface
 CODEO_DOCTOR_SERIAL_READS	test seam: forces the foreground, one-after-the-other read path `doctor.sh` takes on bash older than 4 (any non-empty value)
+CODEO_DOCTOR_STATUS_TIMEOUT	test seam: seconds `doctor.sh` allows `review.sh status` before timing out (default 40); tests shorten it
 CODEO_EXTENSION_POINTS	test seam: replaces the registry `overlay.sh` and `doctor.sh` read (`overlay.sh` says it exists for the tests only)
 CODEO_HOST_ROOT	test seam: a prefix for the absolute Docker Desktop and Homebrew plugin directories `codeo-serve.sh` looks for on macOS (default empty, so `/Applications` and `/opt/homebrew`)
 CODEO_INIT_FETCHED	set by `codeo-init.sh` before it re-runs from the fetched clone, so a second fetch does not happen
@@ -24,6 +25,7 @@ CODEO_SERVE_LOCK_SLEEP	tuning for how long `codeo-serve.sh` waits for its lock (
 CODEO_SERVE_LOCK_TRIES	tuning for how many times `codeo-serve.sh` waits for its lock (default 30); tests shorten it; not a user setting
 CODEO_SSHD_KEY	test seam: the host public key `codeo-serve.sh` reads (default `/etc/ssh/ssh_host_ed25519_key.pub`); named in that script's own `--help`
 CODEO_SSH_DIR	test seam: the `authorized_keys` directory for `codeo-serve.sh` (default `~/.ssh`); named in that script's own `--help`
+CODEO_STATUS_TIMEOUT	test seam: seconds `review.sh status` allows the `agy usage` probe before timing out (default 20); tests shorten it
 CODEO_TEST_BASH_VERSION	test seam: replaces `BASH_VERSINFO` in `install.sh`, for the tests only
 CODEO_TODAY	test seam: replaces today's date in `inflight.sh` and `intake.sh`
 CODEO_TRACK_TTY	test seam: makes `codeo-track.sh confirm` read stdin instead of a terminal; named in that script's own `--help`
