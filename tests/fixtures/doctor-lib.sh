@@ -25,7 +25,13 @@ cd "$work/repo"
 cat > "$work/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >> "${GH_LOG:-/dev/null}"
+if [[ -n ${GH_CONCUR_DIR:-} ]]; then
+    : > "$GH_CONCUR_DIR/$$"
+    n=$(find "$GH_CONCUR_DIR" -maxdepth 1 -type f | wc -l)
+    echo "$n" >> "$GH_CONCUR_DIR.counts"
+fi
 [[ -z ${GH_DELAY:-} ]] || sleep "$GH_DELAY"
+[[ -z ${GH_CONCUR_DIR:-} ]] || rm -f "$GH_CONCUR_DIR/$$"
 # A paginated rulesets list: GH_RULESET_PAGES answers two arrays one after another, as gh does for two pages.
 if [[ "$*" == "api --paginate repos/"*"/rulesets" ]]; then
     [[ -z "${GH_RULESET_PAGES:-}" ]] || {
@@ -101,6 +107,20 @@ case "$1 ${2:-}" in
                  conditions:{ref_name:{include:(if $raw != "" then ($raw|fromjson) else ($inc|split(" ")) end),exclude:($exc|split(" ")|map(select(. != "")))}},
                  rules:($r|split(" ")|map({type:.})),
                  bypass_actors:[{actor_id:5,actor_type:"RepositoryRole",bypass_mode:"always"}]}'
+        fi ;;
+    "api repos/"*"/actions/policies")
+        [[ -z "${GH_AP_LIST_ERR:-}" ]] || { echo "$GH_AP_LIST_ERR" >&2; exit 1; }
+        if [[ -n "${GH_AP_LIST:-}" ]]; then
+            printf '%s\n' "$GH_AP_LIST"
+        else
+            echo '{"total_count":1,"policies":[{"id":99,"name":"Allow pull_request_target for qc-verdict","enforcement":"active"}]}'
+        fi ;;
+    "api repos/"*"/actions/policies/"*)
+        [[ -z "${GH_AP_DETAIL_ERR:-}" ]] || { echo "$GH_AP_DETAIL_ERR" >&2; exit 1; }
+        if [[ -n "${GH_AP_DETAIL:-}" ]]; then
+            printf '%s\n' "$GH_AP_DETAIL"
+        else
+            echo '{"id":99,"name":"Allow pull_request_target for qc-verdict","enforcement":"active","conditions":{"workflow_path":{"include":[".github/workflows/qc-verdict.yml"],"exclude":[]}},"rules":[{"type":"restrict_action_events","parameters":{"allowed_events":["pull_request_target"]}}]}'
         fi ;;
     "api repos/"*)
         echo '[]' ;;

@@ -12,6 +12,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: qc-verdict-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   # The required check `qc-verdict`: reads the archived dossier's qc verdict and fails closed on a
   # live dossier.

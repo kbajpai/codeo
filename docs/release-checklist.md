@@ -57,7 +57,7 @@ row.
      (`.github/actions-policies/qc-verdict.json`), without which `qc-verdict.yml` ends
      `startup_failure` on a public repository. Create it once with
      `gh api --method POST repos/kbajpai/codeo/actions/policies --input .github/actions-policies/qc-verdict.json`;
-     `tools/rulesets.sh check` does not read it.
+     `/codeo:doctor` checks it in its `actions-policy` row (`tools/rulesets.sh check` does not read it).
 
 5. The tag ruleset, so only an admin can create, move or delete `v*` tags, is applied by step 4
    from `.github/rulesets/release-tags.json`. Check the result:

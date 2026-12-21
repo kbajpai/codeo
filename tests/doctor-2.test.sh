@@ -9,17 +9,18 @@ set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/fixtures/doctor-lib.sh"
 
-# The network reads run in the background: with every gh call taking a second, the run takes well under the sum.
+# The network reads run in the background: prove multiple gh calls overlap concurrently rather than relying on tight wall-clock margins.
 doctor_network_reads_run_in_parallel() {
-    local calls elapsed
+    local calls peak
     echo "$healthy" > .codeo/config.json
     : > "$work/gh.log"
-    SECONDS=0
-    GH_DELAY=1 GH_LOG="$work/gh.log" run
-    elapsed=$SECONDS
+    rm -rf "$work/gh-concur" "$work/gh-concur.counts"
+    mkdir -p "$work/gh-concur"
+    GH_DELAY=0.5 GH_CONCUR_DIR="$work/gh-concur" GH_LOG="$work/gh.log" run
     calls=$(wc -l < "$work/gh.log")
     [[ $calls -ge 6 ]] || fail "expected the stub gh to be called at least 6 times, got $calls: $out"
-    (( 3 * elapsed < 2 * calls )) || fail "the reads ran in series: $calls calls took $elapsed s"
+    peak=$(sort -nr "$work/gh-concur.counts" 2>/dev/null | head -n 1 || echo 0)
+    (( peak >= 2 )) || fail "the reads ran in series: peak concurrency was $peak across $calls calls"
 }
 
 doctor_output_is_the_same_with_parallel_reads() {

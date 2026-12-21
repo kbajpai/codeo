@@ -347,6 +347,14 @@ qc_workflow_job_is_named_qc_verdict() {
     [[ $(grep -c '^  [a-z-]*:$' <<<"$(sed -n '/^jobs:/,$p' "$qc_wf")") -eq 1 ]] || fail "expected exactly one job"
 }
 
+qc_workflow_cancels_superseded_runs_per_pr() {
+    [[ -f "$qc_wf" ]] || fail "$qc_wf is missing"
+    local block
+    block=$(sed -n '/^concurrency:/,/^[a-z]/p' "$qc_wf")
+    grep -q 'group: qc-verdict-\${{ github\.event\.pull_request\.number }}' <<<"$block" || fail "qc-verdict.yml lacks PR-scoped concurrency group"
+    grep -q 'cancel-in-progress: true' <<<"$block" || fail "qc-verdict.yml lacks cancel-in-progress: true"
+}
+
 actions_policy_file_allows_only_pull_request_target_for_the_qc_workflow() {
     local f="$plugin_root/.github/actions-policies/qc-verdict.json"
     [[ -f "$f" ]] || fail "$f is missing"
@@ -375,7 +383,7 @@ for c in rulesets_check_passes_when_live_matches rulesets_check_names_a_missing_
     rulesets_usage_errors_exit_two rulesets_files_keep_main_checks_free_of_a_review_rule \
     rulesets_issue_branches_file_covers_every_prefix_codeo_cuts rulesets_files_are_valid_gh_bodies qc_workflow_triggers_on_pull_request_target \
     qc_workflow_never_checks_out_the_head qc_workflow_passes_untrusted_values_through_env \
-    qc_workflow_job_is_named_qc_verdict qc_workflow_fetch_step_gets_its_token_through_env \
+    qc_workflow_job_is_named_qc_verdict qc_workflow_cancels_superseded_runs_per_pr qc_workflow_fetch_step_gets_its_token_through_env \
     actions_policy_file_allows_only_pull_request_target_for_the_qc_workflow \
     ci_workflow_has_no_head_run_qc_verdict_job; do
     "$c"

@@ -25,6 +25,9 @@
 # sees them in the project), overlays and superpowers (found under CLAUDE_CONFIG_DIR).
 # Printed only when they apply:
 #   priority-labels  only when issue.priority is true.
+#   actions-policy   only when .github/workflows/qc-verdict.yml runs on pull_request_target: checks that an active
+#                    Actions policy allows pull_request_target for .github/workflows/qc-verdict.yml (unverified on an
+#                    API permission/lookup error).
 #   gate             only when the effective gate mode is local (the user's own mode from gate.sh config get mode, else
 #                    the committed gate.mode; a fail row for an unusable user file, or for any value other than github or local): the
 #                    gatekeeper's tools (flock, setsid with --wait, git, gh, jq, shellcheck, and tar when gate.macMode is not off) are found, an
@@ -140,12 +143,18 @@ if fetch_parallel_ok; then
     fetch_parallel=1
     declare -A fetch_pid=()
 fi
-fetch_cleanup() { # stop the reads nobody consumed (and their child) without waiting for them, then remove the directory
+fetch_kill_tree() { # recursively stop a background read and every descendant (e.g. git-remote-https)
+    local p=$1 c
+    for c in $(pgrep -P "$p" 2>/dev/null || true); do
+        fetch_kill_tree "$c"
+    done
+    kill "$p" 2>/dev/null || true
+}
+fetch_cleanup() { # stop the reads nobody consumed (and all their descendants) without waiting for them, then remove the directory
     local pid
     for pid in ${fetch_pid[@]+"${fetch_pid[@]}"}; do
         if kill -0 "$pid" 2>/dev/null; then
-            pkill -P "$pid" 2>/dev/null || true
-            kill "$pid" 2>/dev/null || true
+            fetch_kill_tree "$pid"
             wait "$pid" 2>/dev/null || true
         fi
     done
@@ -231,6 +240,12 @@ if [[ $config_ok -eq 1 ]]; then
         # local keeps no ruleset on the base branch, so the base branch's effective rules are not read there.
         [[ $gate_repo_mode == local ]] || fetch_start rules gh api "repos/$repo/rules/branches/$base_enc"
         fetch_start rulesets gh api --paginate "repos/$repo/rulesets"
+        # actions-policy: only when .github/workflows/qc-verdict.yml uses pull_request_target.
+        qc_wf_file="$CODEO_PROJECT_ROOT/.github/workflows/qc-verdict.yml"
+        if [[ -f $qc_wf_file ]] && grep -v '^[[:space:]]*#' "$qc_wf_file" | grep -qE '^[[:space:]]*pull_request_target([[:space:]:]|$)'; then
+            ap_check=1
+            fetch_start actions-policies gh api "repos/$repo/actions/policies"
+        fi
     fi
 
     # plugin-allow: the default branch (origin/HEAD, else asked of origin) and the commit the tag resolves to.
@@ -679,22 +694,31 @@ read_rulesets() { # sets rs_err, rs_all and rs_unavail from the rulesets list an
     fetch_get rulesets
     rs_list=$fetch_out
     if [[ $fetch_rc -eq 0 ]] && ids=$(jq -r '.[].id' <<<"$rs_list" 2>/dev/null); then
-        # Wave 2: one read per ruleset, all started before any is read.
+        # Wave 2: read each ruleset in bounded batches of 8 so repositories with many rulesets stay under secondary rate limits.
+        local -a rs_ids=()
+        local rs_i rs_end rs_j
         while IFS= read -r id; do
             [[ -n "$id" ]] || continue
-            fetch_start "ruleset-$id" gh api "repos/$repo/rulesets/$id"
+            rs_ids+=("$id")
         done <<<"$ids"
-        while IFS= read -r id; do
-            [[ -n "$id" ]] || continue
-            fetch_get "ruleset-$id"
-            one=$fetch_out
-            if [[ $fetch_rc -eq 0 ]] && jq -e 'type == "object"' >/dev/null 2>&1 <<<"$one"; then
-                rs_all=$(jq --argjson o "$one" '. + [$o]' <<<"$rs_all")
-            else
-                rs_err="could not read ruleset $id of $repo: $(printf '%s' "$one" | head -n 1)"
-                break
-            fi
-        done <<<"$ids"
+        for ((rs_i = 0; rs_i < ${#rs_ids[@]}; rs_i += 8)); do
+            rs_end=$((rs_i + 8))
+            ((rs_end <= ${#rs_ids[@]})) || rs_end=${#rs_ids[@]}
+            for ((rs_j = rs_i; rs_j < rs_end; rs_j++)); do
+                fetch_start "ruleset-${rs_ids[rs_j]}" gh api "repos/$repo/rulesets/${rs_ids[rs_j]}"
+            done
+            for ((rs_j = rs_i; rs_j < rs_end; rs_j++)); do
+                id=${rs_ids[rs_j]}
+                fetch_get "ruleset-$id"
+                one=$fetch_out
+                if [[ $fetch_rc -eq 0 ]] && jq -e 'type == "object"' >/dev/null 2>&1 <<<"$one"; then
+                    rs_all=$(jq --argjson o "$one" '. + [$o]' <<<"$rs_all")
+                else
+                    rs_err="could not read ruleset $id of $repo: $(printf '%s' "$one" | head -n 1)"
+                    break 2
+                fi
+            done
+        done
     else
         rs_err="could not read rulesets of $repo: $(printf '%s' "$rs_list" | head -n 1)"
         # GitHub's answer for a repository whose plan has no rulesets; only the local branch treats it as ok.
@@ -916,6 +940,56 @@ else
     fi
 fi
 
+# actions-policy: only when .github/workflows/qc-verdict.yml triggers on pull_request_target.
+if [[ $config_ok -eq 1 && ${ap_check:-0} -eq 1 ]]; then
+    if ! command -v gh >/dev/null 2>&1; then
+        report fail actions-policy "gh is not installed"
+    else
+        fetch_get actions-policies
+        ap_list=$fetch_out
+        if [[ $fetch_rc -ne 0 ]] || ! ap_ids=$(jq -r '(if type == "array" then . else (.policies // []) end)[] | select(.enforcement == "active") | .id // empty' <<<"$ap_list" 2>/dev/null); then
+            report unverified actions-policy "cannot verify Actions policies for $repo: $(printf '%s' "$ap_list" | head -n 1)"
+        else
+            ap_id_arr=() ap_match="" ap_err=""
+            while IFS= read -r ap_id; do
+                [[ -n $ap_id ]] || continue
+                ap_id_arr+=("$ap_id")
+            done <<<"$ap_ids"
+            for ((ap_i = 0; ap_i < ${#ap_id_arr[@]}; ap_i += 8)); do
+                ap_end=$((ap_i + 8))
+                ((ap_end <= ${#ap_id_arr[@]})) || ap_end=${#ap_id_arr[@]}
+                for ((ap_j = ap_i; ap_j < ap_end; ap_j++)); do
+                    fetch_start "actions-policy-${ap_id_arr[ap_j]}" gh api "repos/$repo/actions/policies/${ap_id_arr[ap_j]}"
+                done
+                for ((ap_j = ap_i; ap_j < ap_end; ap_j++)); do
+                    ap_id=${ap_id_arr[ap_j]}
+                    fetch_get "actions-policy-$ap_id"
+                    ap_one=$fetch_out
+                    if [[ $fetch_rc -ne 0 ]] || ! jq -e 'type == "object"' >/dev/null 2>&1 <<<"$ap_one"; then
+                        ap_err="cannot verify Actions policy $ap_id for $repo: $(printf '%s' "$ap_one" | head -n 1)"
+                        break 2
+                    fi
+                    if ap_name=$(jq -r 'select(.enforcement == "active"
+                        and ((.conditions.workflow_path.include // []) | any(. == ".github/workflows/qc-verdict.yml" or . == "~ALL"))
+                        and ((.conditions.workflow_path.exclude // []) | all(. != ".github/workflows/qc-verdict.yml"))
+                        and ((.rules // []) | any(.type == "restrict_action_events" and ((.parameters.allowed_events // []) | any(. == "pull_request_target")))))
+                        | .name // "unnamed"' <<<"$ap_one" 2>/dev/null) && [[ -n $ap_name ]]; then
+                        ap_match=$ap_name
+                        break 2
+                    fi
+                done
+            done
+            if [[ -n $ap_match ]]; then
+                report ok actions-policy "active policy \"$ap_match\" allows pull_request_target for .github/workflows/qc-verdict.yml"
+            elif [[ -n $ap_err ]]; then
+                report unverified actions-policy "$ap_err"
+            else
+                report fail actions-policy "no active Actions policy allows pull_request_target for .github/workflows/qc-verdict.yml; create it from .github/actions-policies/qc-verdict.json with: gh api --method POST repos/$repo/actions/policies --input .github/actions-policies/qc-verdict.json"
+            fi
+        fi
+    fi
+fi
+
 # gate_shellcheck_pin_mismatch: when the project's tools/shellcheck.sh pins a shellcheck version other than the installed
 # one, prints "<installed> <pinned>" and returns 0; returns 1 with no output when they agree or the pin cannot be read
 # (no script, no output, a failure or a timeout). As gate.sh probes it: no lock fd, no stdin, a time bound where one exists.
@@ -1057,18 +1131,22 @@ fi
 
 # git-identity: every dossier commit needs user.name and user.email; read where the project's commits are made.
 # Independent of the config, so it prints even when the config is unusable.
-gi_git=(git)
-[[ -z ${CODEO_PROJECT_ROOT:-} ]] || gi_git=(git -C "$CODEO_PROJECT_ROOT")
-gi_name=$("${gi_git[@]}" config user.name 2>/dev/null || true)
-gi_email=$("${gi_git[@]}" config user.email 2>/dev/null || true)
-gi_missing=()
-[[ -n $gi_name ]] || gi_missing+=('user.name is not set; run: git config --global user.name "Your Name"')
-[[ -n $gi_email ]] || gi_missing+=('user.email is not set; run: git config --global user.email "you@example.com"')
-if [[ ${#gi_missing[@]} -eq 0 ]]; then
-    report ok git-identity "$gi_name <$gi_email>"
+if ! command -v git >/dev/null 2>&1; then
+    report fail git-identity "git is not installed"
 else
-    gi_detail=$(printf '%s; ' "${gi_missing[@]}")
-    report fail git-identity "${gi_detail%; }"
+    gi_git=(git)
+    [[ -z ${CODEO_PROJECT_ROOT:-} ]] || gi_git=(git -C "$CODEO_PROJECT_ROOT")
+    gi_name=$("${gi_git[@]}" config user.name 2>/dev/null || true)
+    gi_email=$("${gi_git[@]}" config user.email 2>/dev/null || true)
+    gi_missing=()
+    [[ -n $gi_name ]] || gi_missing+=('user.name is not set; run: git config --global user.name "Your Name"')
+    [[ -n $gi_email ]] || gi_missing+=('user.email is not set; run: git config --global user.email "you@example.com"')
+    if [[ ${#gi_missing[@]} -eq 0 ]]; then
+        report ok git-identity "$gi_name <$gi_email>"
+    else
+        gi_detail=$(printf '%s; ' "${gi_missing[@]}")
+        report fail git-identity "${gi_detail%; }"
+    fi
 fi
 
 # overlays: every "## <name>" in $CODEO_STATE_DIR/overlays/<skill>.md must be a registered
@@ -1247,22 +1325,27 @@ if [[ $hs_start -eq 1 ]]; then
         hs_errout=$(cat "$fetch_dir/hostservice.err" 2>/dev/null)
         case $hs_rc in
             0)
-                # A pool exits 0 when any host answers, a refusing host included: every answer a refusal is a failure.
-                hs_refusal="" hs_usable=0
+                # A pool exits 0 when any host answers, a refusing or hung host included: every answer a refusal fails,
+                # and a pool whose every answer hung ("serve: docker did not answer") is unverified, not ok.
+                hs_refusal="" hs_hung=0 hs_usable=0
                 while IFS= read -r hs_line; do
                     [[ -n $hs_line ]] || continue
                     if [[ $hs_line =~ ^([^:]+:\ )?serve:\ refused(:\ .*)?$ ]]; then
                         [[ -n $hs_refusal ]] || hs_refusal=$hs_line
+                    elif [[ $hs_line =~ ^([^:]+:\ )?serve:\ docker\ did\ not\ answer$ ]]; then
+                        hs_hung=1
                     else
                         hs_usable=1
                     fi
                 done <<<"$hs_out"
-                if [[ -n $hs_refusal && $hs_usable -eq 0 ]]; then
+                hs_all=$hs_out
+                [[ -z $hs_errout ]] || hs_all="${hs_all:+$hs_all$'\n'}$hs_errout"
+                hs_all=${hs_all//$'\n'/; }
+                if [[ $hs_usable -eq 0 && -n $hs_refusal ]]; then
                     report fail host-service "$hs_refusal"
+                elif [[ $hs_usable -eq 0 && $hs_hung -eq 1 ]]; then
+                    report unverified host-service "$hs_all; /codeo:init falls back to the manual start"
                 else
-                    hs_all=$hs_out
-                    [[ -z $hs_errout ]] || hs_all="${hs_all:+$hs_all$'\n'}$hs_errout"
-                    hs_all=${hs_all//$'\n'/; }
                     report ok host-service "$hs_all"
                 fi
                 ;;
