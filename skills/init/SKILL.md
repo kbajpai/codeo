@@ -435,15 +435,16 @@ is the container the message names.
     repository and worktree (never inside `<scratch>`): the issue's
     title and its body, from `gh api repos/<owner>/<name>/issues/<N> --jq .body`, as plain text —
     never `init.md` or any other dossier file, which the helper refuses. Then, from inside `<scratch>`, run
-    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" manifest map <dir>/task.md`: it makes the same checks
+    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" manifest --boundary a map <dir>/task.md`: it makes the same checks
     and copies as `run`, prints on stdout every file it would send and its byte count, and never
-    calls agy. Tell the engineer, in your own words, which files and how many bytes will be sent,
+    calls agy. (`CODEO_REVIEW_DEFAULT` is ignored here: `agy map` runs only on the exact words in the
+    invocation.) Tell the engineer, in your own words, which files and how many bytes will be sent,
     and that **the whole committed tree of the new branch at `origin/<branch>`, and each repository
     `review.agy.mapRepos` names, goes to Google**; wait for an explicit yes. If the engineer declines,
     *go on without the map*: nothing is sent, and `init.md`'s `## Notes` records
     `agy map declined by the engineer`, committed alone, staged by name, with the subject
     `docs(codeo): context map for #<N> — declined`, and pushed, in `<scratch>`. Then, from inside `<scratch>`, run
-    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" run map <dir>/task.md`. A run can last
+    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" run --boundary a map <dir>/task.md` (when the OS-user boundary is unavailable on this host, `review.sh` prints a named stderr notice and falls back cleanly to copy-only). A run can last
     `review.agy.timeout` + 30 s (630 s by default), longer than the Bash tool's 120 s default and 600 s
     maximum, so run it in the background (Bash `run_in_background`) with stdout redirected to a file
     and stderr to a log file in that same directory, wait for the completion notice (never poll or

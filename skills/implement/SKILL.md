@@ -168,16 +168,18 @@ is the container the message names.
    `issue.md`, `plan.md`, `close.md`, `qc.md` and every implementation file are never an input; the
    helper refuses a dossier file, and nothing else is copied.
 
-   Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" manifest tests <criteria.md> <approved-plan.md> <conventions.md>`
+   Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" manifest --boundary b tests <criteria.md> <approved-plan.md> <conventions.md>`
    first: it makes the same checks as `run`, prints every file it would send and its byte count, and
-   never calls agy. Tell the engineer, in your own words, which files and how many bytes go to
+   never calls agy. (`CODEO_REVIEW_DEFAULT` is ignored here: `agy tests` runs only on the exact words
+   in the invocation.) Tell the engineer, in your own words, which files and how many bytes go to
    Google, and that nothing else from the checkout goes: the plan goes as a copy, and `conventions.md` holds file
    names, never contents; wait for an explicit yes. If the engineer declines, *go
    on without the tests*: nothing is sent, and `## Notes` of `.codeo/<N>/implement.md` (created when
    absent, in the shape `${CLAUDE_PLUGIN_ROOT}/docs/dossier.md → The shape of a file` gives) records
    `agy tests declined by the engineer`, committed, staged by name, with the subject
    `docs(codeo): implement dossier for #<N> — agy tests`, and pushed as at step 4. Then run
-   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" run tests <criteria.md> <approved-plan.md> <conventions.md>`
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" run --boundary b tests <criteria.md> <approved-plan.md> <conventions.md>`
+   (when the OS-user boundary is unavailable on this host, `review.sh` prints a named stderr notice and falls back cleanly to copy-only)
    in the background (Bash `run_in_background`; a run can outlast the Bash tool's 120 s default),
    stdout to a file and stderr to a log file in that directory; wait for the completion notice, never
    poll or sleep, then read the exit status, the log and the file. A call that ends without a status

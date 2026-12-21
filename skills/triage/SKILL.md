@@ -109,9 +109,14 @@ a dossier with a deferred or fix-named item has none and is read again next run,
 **Engine cue.** The engineer's words in the invocation can add a second opinion on the collected items:
 `agy`, `agy & claude`, `agy and claude` or `both`. Claude drafts as before whatever the words; agy
 only reviews the items. Since Claude drafts anyway, `agy & claude`, `agy and claude` and
-`both` mean the same here as `agy`. Nothing in the project's configuration turns agy on. With no such words, or
-with `claude`, nothing changes. When the words are ambiguous — `agy` appearing inside an unrelated
-sentence, say — ask which is meant instead of guessing. The mechanics are in step 3.
+`both` mean the same here as `agy`. Nothing in the project's configuration turns agy on. When no cue
+is typed in the invocation, run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" default` once to
+check the engineer's personal `CODEO_REVIEW_DEFAULT` environment variable (`agy`, `both`, `claude`,
+or `unset`; on exit 2, report the stderr warning and treat it as `unset`). A typed cue always
+overrides it (typing `claude` skips agy even when `CODEO_REVIEW_DEFAULT=agy`); when pre-filled by
+`CODEO_REVIEW_DEFAULT`, always show the manifest and wait for an explicit yes before sending. With
+no cue and `unset` (or `claude`), nothing changes. When the words are ambiguous — `agy` appearing
+inside an unrelated sentence, say — ask which is meant instead of guessing. The mechanics are in step 3.
 
 ## Workflow
 

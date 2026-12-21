@@ -1,8 +1,14 @@
 #!/usr/bin/env bash
 # The optional second reviewer: agy (the Antigravity CLI) beside the /codeo:qc code reviewer.
 #
-#   review.sh settings          print the review.agy.* settings, one name=value per line:
-#                               command, model, effort, timeout, repoContext, mapRepos
+#   review.sh settings [<point>]
+#                               print the review.agy.* settings, one name=value per line:
+#                               command, model, effort, timeout, repoContext, mapRepos; with <point>
+#                               (qc, plan, issue, triage, wiki, map, tests or pr), resolve per-point
+#                               review.agy.points.<point>.{model,effort} over the top-level values
+#   review.sh default           print the engineer's personal default review engine from CODEO_REVIEW_DEFAULT
+#                               (agy, both, claude, or unset); ignores .codeo/config.json; invalid value
+#                               prints unset on stdout, warns on stderr and exits 2
 #   review.sh status            print installed=<yes|no>, sign-in=<yes|no|unknown>, model=<name|default>
 #                               and claude-model=<yes|no>; always exits 0
 #   review.sh refuses <file>    exit 0 (the reason on stdout) when the input guard would refuse the file, 1 when not, 2 when it cannot be checked
@@ -24,12 +30,13 @@
 #                               diffstat.txt from `git diff <base>...HEAD` (<base> defaults to origin/<baseBranch>),
 #                               always gets the repository copy like map, never reads mapRepos, and, once agy is installed and
 #                               the settings are valid, exits 0 with no call when nothing is left to review; its files are optional
-#   --boundary <a|b>            opt in (right after run or manifest; no skill passes it yet) to run agy as a throwaway second
+#   --boundary <a|b>            opt in (right after run or manifest; /codeo:implement agy tests passes b,
+#                               and /codeo:qc and /codeo:init agy map pass a) to run agy as a throwaway second
 #                               OS user, profile a (it reads the live checkout) or b (it cannot), created for the one run and removed on
 #                               every ending (lib/agy-boundary.sh). When a check fails, stderr names it
 #                               (`codeo: agy boundary not set up: <check> — <detail>; running copy-only`) and agy runs copy-only, as without
 #                               the option; on success stderr says `review: agy boundary: profile <p>, as <user>`. manifest only names the
-#                               profile and creates no user. A boundary run skips the brain-directory cleanup: agy's state is in the user's home.
+#                               profile and creates no user. A boundary run skips the brain and conversation-DB cleanup: agy's state is in the user's home.
 #
 # Settings come from .codeo/config.json under review.agy: command (default agy), model and effort
 # (default empty: agy's own), timeout (seconds, a positive integer, default 600) and repoContext
@@ -68,7 +75,7 @@ timeout_grace=${CODEO_REVIEW_TIMEOUT_GRACE:-30}
 }
 
 usage() {
-    echo "usage: review.sh settings | status | manifest [--boundary <a|b>] <point> <file>... | run [--boundary <a|b>] <point> <file>... (point: qc, plan, issue, triage, wiki, map, tests or pr; pr takes [--base <ref>] and its files are optional)" >&2
+    echo "usage: review.sh settings [<point>] | default | status | manifest [--boundary <a|b>] <point> <file>... | run [--boundary <a|b>] <point> <file>... (point: qc, plan, issue, triage, wiki, map, tests or pr; pr takes [--base <ref>] and its files are optional)" >&2
     exit 2
 }
 
@@ -108,8 +115,87 @@ agy_command() {
     printf '%s\n' "$command"
 }
 
+# is_valid_point <point>: true for the eight review points.
+is_valid_point() {
+    case "${1:-}" in
+        qc | plan | issue | triage | wiki | map | tests | pr) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+# valid_effort <value>: true for empty (unset) or one of agy's five effort levels.
+valid_effort() {
+    case "${1:-}" in
+        "" | low | medium | high | xhigh | max) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+# validate_agy_points: verify review.agy.points (when present) names only known points, each an object
+# with optional non-empty string model and valid effort.
+validate_agy_points() {
+    local pkind p p_obj k val
+    pkind=$(codeo_cfg '.review.agy.points | if . == null then "absent" else type end' || true)
+    [[ "$pkind" == absent || "$pkind" == "" ]] && return 0
+    [[ "$pkind" == object ]] || bad_setting "review.agy.points must be an object"
+    while IFS= read -r p; do
+        [[ -n "$p" ]] || continue
+        is_valid_point "$p" || bad_setting "review.agy.points.$p is not a known point (expected qc, plan, issue, triage, wiki, map, tests or pr)"
+        p_obj=$(codeo_cfg ".review.agy.points.\"$p\" | if . == null then \"absent\" else type end" || true)
+        [[ "$p_obj" == absent ]] && continue
+        [[ "$p_obj" == object ]] || bad_setting "review.agy.points.$p must be an object"
+        while IFS= read -r k; do
+            [[ -n "$k" ]] || continue
+            case "$k" in
+                model)
+                    val=$(codeo_cfg ".review.agy.points.\"$p\".model | if . == null then \"absent\" elif type == \"string\" and . != \"\" then \"ok\" + . else \"bad\" end" || true)
+                    [[ "$val" == absent || "$val" == ok* ]] || bad_setting "review.agy.points.$p.model must be a non-empty string"
+                    ;;
+                effort)
+                    val=$(codeo_cfg ".review.agy.points.\"$p\".effort | if . == null then \"absent\" elif type == \"string\" and . != \"\" then \"ok\" + . else \"bad\" end" || true)
+                    [[ "$val" == absent || "$val" == ok* ]] || bad_setting "review.agy.points.$p.effort must be a non-empty string"
+                    if [[ "$val" == ok* ]]; then
+                        valid_effort "${val#ok}" || bad_setting "review.agy.points.$p.effort must be one of low, medium, high, xhigh or max"
+                    fi
+                    ;;
+                *)
+                    bad_setting "review.agy.points.$p.$k is not a known setting (expected model or effort)"
+                    ;;
+            esac
+        done < <(codeo_cfg ".review.agy.points.\"$p\" | keys[]" || true)
+    done < <(codeo_cfg '.review.agy.points | keys[]' || true)
+}
+
+# agy_point_setting <point> <model|effort> <fallback>: per-point override when set, else fallback.
+agy_point_setting() {
+    local point=$1 key=$2 fallback=$3 val
+    val=$(codeo_cfg ".review.agy.points.\"$point\".\"$key\" | if . == null then \"absent\" elif type == \"string\" and . != \"\" then \"ok\" + . else \"bad\" end" || true)
+    case "$val" in
+        absent | "") printf '%s\n' "$fallback" ;;
+        ok*) printf '%s\n' "${val#ok}" ;;
+        *) bad_setting "review.agy.points.$point.$key must be a non-empty string" ;;
+    esac
+}
+
+# default_engine: resolve CODEO_REVIEW_DEFAULT from the engineer's environment (never from config.json).
+default_engine() {
+    local val=${CODEO_REVIEW_DEFAULT:-}
+    case "$val" in
+        "") printf 'unset\n'; return 0 ;;
+        agy | both | claude) printf '%s\n' "$val"; return 0 ;;
+        *)
+            printf 'unset\n'
+            echo "codeo: CODEO_REVIEW_DEFAULT must be agy, both or claude (got '$val'); treating as unset" >&2
+            return 2
+            ;;
+    esac
+}
+
 settings() {
-    local command model effort timeout repo_context kind map_repos
+    local point=${1:-} command model effort timeout repo_context kind map_repos
+    if [[ -n "$point" ]]; then
+        is_valid_point "$point" || bad_setting "unknown review point '$point' (expected qc, plan, issue, triage, wiki, map, tests or pr)"
+    fi
     # A config that cannot be read, or a review.agy that is not an object, is not a bad value.
     kind=$( (codeo_cfg '(.review.agy // {}) | type') 2> /dev/null) || kind=
     [[ "$kind" == object ]] || bad_setting "cannot read review.agy settings from the config"
@@ -117,6 +203,12 @@ settings() {
     command=$(agy_command) || exit $?
     model=$(agy_setting model "") || exit $?
     effort=$(agy_setting effort "") || exit $?
+    valid_effort "$effort" || bad_setting "review.agy.effort must be one of low, medium, high, xhigh or max"
+    validate_agy_points || exit $?
+    if [[ -n "$point" ]]; then
+        model=$(agy_point_setting "$point" model "$model") || exit $?
+        effort=$(agy_point_setting "$point" effort "$effort") || exit $?
+    fi
     timeout=$(agy_setting timeout 600) || exit $?
     [[ "$timeout" =~ ^[1-9][0-9]*$ ]] || bad_setting "review.agy.timeout must be a positive integer"
     # jq's // treats false as absent, so read the key's own text.
@@ -179,8 +271,14 @@ status() {
             *) signin=no ;;
         esac
     fi
+    local pmodel
     shopt -s nocasematch
     [[ "$model" =~ (^|[^a-z])(claude|opus|sonnet|haiku) ]] && claude=yes
+    if [[ "$claude" != yes ]]; then
+        while IFS= read -r pmodel; do
+            [[ "$pmodel" =~ (^|[^a-z])(claude|opus|sonnet|haiku) ]] && { claude=yes; break; }
+        done < <(codeo_cfg '(.review.agy.points // {}) | if type == "object" then .[] | if type == "object" then .model // empty | strings else empty end else empty end' 2>/dev/null || true)
+    fi
     shopt -u nocasematch
     printf 'installed=%s\nsign-in=%s\nmodel=%s\nclaude-model=%s\n' \
         "$installed" "$signin" "${model:-default}" "$claude"
@@ -533,6 +631,8 @@ out_file=
 err_file_global=
 brain_before=
 brain_listed=
+conv_before=
+conv_listed=
 child=
 uuid_re='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
 
@@ -550,34 +650,84 @@ list_brain() {
     done | LC_ALL=C sort
 }
 
-# remove_run_state: does nothing until the before-listing is complete; then removes the brain directory this run made (the one agy's answer names when it is
-# new, else every new one). Never fails a run.
+# list_conversations: the uuid-named .db files under $HOME/.gemini/antigravity-cli/conversations/, sorted;
+# nothing when HOME is unset or the directory is absent. Same safety contract as list_brain.
+list_conversations() {
+    local dir=${HOME:-}/.gemini/antigravity-cli/conversations f name
+    [[ -n "${HOME:-}" && -d "$dir" ]] || return 0
+    for f in "$dir"/*.db; do
+        [[ -f "$f" && ! -L "$f" ]] || continue
+        name=${f##*/}
+        name=${name%.db}
+        [[ ! "$name" =~ $uuid_re ]] || echo "$name"
+    done | LC_ALL=C sort
+}
+
+# remove_run_state: does nothing until the before-listing is complete; then removes the brain directory and
+# conversation DB this run made (the one agy's answer names when it is new, else every new one). Never fails a run.
 remove_run_state() {
-    local before=$brain_before dir=${HOME:-}/.gemini/antigravity-cli/brain id name
-    [[ -n "$brain_listed" && -n "$before" && -f "$before" && -n "${HOME:-}" && -d "$dir" ]] || return 0
-    local -a fresh=()
-    local -A seen=()
-    while IFS= read -r name; do
-        [[ -z "$name" ]] || seen[$name]=1
-    done < "$before"
-    while IFS= read -r name; do
-        [[ -n "$name" ]] || continue
-        [[ -z "${seen[$name]:-}" ]] && fresh+=("$name")
-    done < <(list_brain || true)
-    [[ ${#fresh[@]} -gt 0 ]] || return 0
-    id=
+    local id="" name
     [[ -z "$out_file" ]] || id=$(jq -r '.conversation_id // empty | strings' < "$out_file" 2> /dev/null || true)
-    if [[ "$id" =~ $uuid_re ]]; then
-        for name in "${fresh[@]}"; do
-            if [[ "$name" == "$id" ]]; then
-                rm -rf -- "${dir:?}/$id" 2> /dev/null || true
-                return 0
+
+    local before=$brain_before dir=${HOME:-}/.gemini/antigravity-cli/brain
+    if [[ -n "$brain_listed" && -n "$before" && -f "$before" && -n "${HOME:-}" && -d "$dir" ]]; then
+        local -a fresh=()
+        local -A seen=()
+        local matched=0
+        while IFS= read -r name; do
+            [[ -z "$name" ]] || seen[$name]=1
+        done < "$before"
+        while IFS= read -r name; do
+            [[ -n "$name" ]] || continue
+            [[ -z "${seen[$name]:-}" ]] && fresh+=("$name")
+        done < <(list_brain || true)
+        if [[ ${#fresh[@]} -gt 0 ]]; then
+            if [[ "$id" =~ $uuid_re ]]; then
+                for name in "${fresh[@]}"; do
+                    if [[ "$name" == "$id" ]]; then
+                        rm -rf -- "${dir:?}/$id" 2> /dev/null || true
+                        matched=1
+                        break
+                    fi
+                done
             fi
-        done
+            if [[ $matched -eq 0 ]]; then
+                for name in "${fresh[@]}"; do
+                    rm -rf -- "${dir:?}/$name" 2> /dev/null || true
+                done
+            fi
+        fi
     fi
-    for name in "${fresh[@]}"; do
-        rm -rf -- "${dir:?}/$name" 2> /dev/null || true
-    done
+
+    local cbefore=$conv_before cdir=${HOME:-}/.gemini/antigravity-cli/conversations
+    if [[ -n "$conv_listed" && -n "$cbefore" && -f "$cbefore" && -n "${HOME:-}" && -d "$cdir" ]]; then
+        local -a cfresh=()
+        local -A cseen=()
+        local cmatched=0
+        while IFS= read -r name; do
+            [[ -z "$name" ]] || cseen[$name]=1
+        done < "$cbefore"
+        while IFS= read -r name; do
+            [[ -n "$name" ]] || continue
+            [[ -z "${cseen[$name]:-}" ]] && cfresh+=("$name")
+        done < <(list_conversations || true)
+        if [[ ${#cfresh[@]} -gt 0 ]]; then
+            if [[ "$id" =~ $uuid_re ]]; then
+                for name in "${cfresh[@]}"; do
+                    if [[ "$name" == "$id" ]]; then
+                        rm -f -- "${cdir:?}/$id.db" "${cdir:?}/$id.db-wal" "${cdir:?}/$id.db-shm" 2> /dev/null || true
+                        cmatched=1
+                        break
+                    fi
+                done
+            fi
+            if [[ $cmatched -eq 0 ]]; then
+                for name in "${cfresh[@]}"; do
+                    rm -f -- "${cdir:?}/$name.db" "${cdir:?}/$name.db-wal" "${cdir:?}/$name.db-shm" 2> /dev/null || true
+                done
+            fi
+        fi
+    fi
     return 0
 }
 
@@ -617,6 +767,7 @@ cleanup() {
     [[ -z "$scratch" ]] || remove_tree "$scratch"
     [[ -z "$bscratch" ]] || remove_tree "$bscratch"
     [[ -z "$brain_before" ]] || rm -f -- "$brain_before"
+    [[ -z "$conv_before" ]] || rm -f -- "$conv_before"
     [[ -z "$out_file" ]] || rm -f -- "$out_file"
     [[ -z "$err_file_global" ]] || rm -f -- "$err_file_global"
 }
@@ -847,7 +998,7 @@ run() {
         seen[$base]=1
     done
     local s
-    s=$(settings) || exit $?
+    s=$(settings "$point") || exit $?
     while IFS="=" read -r key value; do
         case "$key" in
             command) command=$value ;;
@@ -1080,10 +1231,14 @@ run() {
         # Kept outside $scratch: the staging directory is agy's working directory here and holds the input,
         # any repository copies and repo-files.txt.
         brain_before=$(mktemp)
+        conv_before=$(mktemp)
         # Set only once the listing is complete: a signal before this point, or a listing that fails, removes
-        # nothing, since an empty or partial listing would make every existing directory look new.
+        # nothing, since an empty or partial listing would make every existing entry look new.
         if list_brain > "$brain_before" 2> /dev/null; then
             brain_listed=1
+        fi
+        if list_conversations > "$conv_before" 2> /dev/null; then
+            conv_listed=1
         fi
         agy_env_strip
         (cd "$scratch" && exec env "${agy_strip[@]}" ${group[@]+"${group[@]}"} ${bound[@]+"${bound[@]}"} "$command" "${argv[@]}") > "$out_file" 2> "$err_file" < /dev/null &
@@ -1133,9 +1288,13 @@ case "${1:-}" in
         [[ $# -eq 1 ]] || usage
         status
         ;;
-    settings)
+    default)
         [[ $# -eq 1 ]] || usage
-        settings
+        default_engine
+        ;;
+    settings)
+        [[ $# -le 2 ]] || usage
+        settings "${2:-}"
         ;;
     refuses)
         # refuses <file>: exit 0 and the reason on stdout when the input guard would refuse the file, 1 when not, 2 when it cannot be checked.

@@ -16,12 +16,20 @@ what was actually asked for, and routes: forward to a pull request when everythi
 <!-- rule: qc-17 -->
 **Engine cue.** The engineer's words in the invocation choose who reviews the code in step 7:
 `agy`, `agy & claude`, `agy and claude` or `both`. `qc` reads those words and nothing in the
-project's configuration does, so a project can never turn agy on for the engineer. With no such
-words, or with `claude`, the review is Claude's alone, exactly as before. With `agy` alone no
-Claude reviewer is dispatched. With `agy & claude`, `agy and claude` or `both` the Claude reviewer
-is dispatched and agy runs in the same turn, on the same criteria and diff (the criteria come from
-the issue body for agy and from `init.md` for Claude, and agree unless the body was edited after
-init), and neither sees the other's output.
+project's configuration does, so a project can never turn agy on for the engineer. When no cue is
+typed in the invocation, run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" default` once to check
+the engineer's personal `CODEO_REVIEW_DEFAULT` environment variable (`agy`, `both`, `claude`, or
+`unset`; on exit 2, report the stderr warning and treat it as `unset`). A cue typed in the
+invocation always overrides `CODEO_REVIEW_DEFAULT` — typing `claude` skips agy even when
+`CODEO_REVIEW_DEFAULT=agy`. With no cue and `unset` (or `claude`), the review is Claude's alone,
+exactly as before. With `agy` alone no Claude reviewer is dispatched. With `agy & claude`,
+`agy and claude` or `both` the Claude reviewer is dispatched and agy runs in the same turn, on the
+same criteria and diff (the criteria come from the issue body for agy and from `init.md` for Claude,
+and agree unless the body was edited after init), and neither sees the other's output.
+When `CODEO_REVIEW_DEFAULT` pre-fills `agy` or `both` (rather than a typed cue), step 7 still shows
+the manifest and waits for an explicit yes before sending, and if the engineer declines a pre-filled
+`CODEO_REVIEW_DEFAULT=agy`, proceed cleanly with Claude's review instead of prompting *switch to
+Claude* / *stop*.
 When the words are ambiguous — `agy` appearing inside an unrelated sentence, say — ask which
 reviewer is meant instead of guessing.
 
@@ -252,15 +260,19 @@ is the container the message names.
    body was edited after init, and then say so in the round), plus the `$INVARIANTS` text and the overlay rules, as below; `diff.patch`, from
    `git diff "$(git merge-base origin/<base> HEAD)" HEAD -- . ':(exclude).codeo'`, which leaves
    every dossier out; and `description.txt`, one line naming the issue. Then run
-   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" manifest qc <criteria.md> <diff.patch> <description.txt>`:
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" manifest --boundary a qc <criteria.md> <diff.patch> <description.txt>`:
    it makes the same checks and copies as `run`, prints on stdout every file it would send and its
    byte count, and never calls agy. Tell the engineer, in your own words, which files and how many
    bytes will be sent; when `repoContext` is true (`review.sh settings` prints it), say that the whole
-   committed tree at `HEAD` goes to Google as well and wait for an explicit yes; otherwise tell the engineer what is sent and run. A *no* the engineer gives to the send
+   committed tree at `HEAD` goes to Google as well and wait for an explicit yes; when `CODEO_REVIEW_DEFAULT`
+   pre-filled the cue (rather than a typed cue), always wait for an explicit yes before sending;
+   otherwise tell the engineer what is sent and run. A *no* the engineer gives to the send
    is treated as agy not having run, with the cause `declined by the engineer`, and the choices
-   below follow: with `agy` alone, *switch to Claude* or *stop*; with `agy & claude`, only *go on with
+   below follow: when `CODEO_REVIEW_DEFAULT=agy` was pre-filled (not typed), proceed cleanly with
+   Claude's review alone; with typed `agy` alone, *switch to Claude* or *stop*; with `agy & claude`, only *go on with
    Claude's review alone*; with `agy & claude` the Claude review may be dispatched in the same turn. Then run
-   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" run qc <criteria.md> <diff.patch> <description.txt>`.
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" run --boundary a qc <criteria.md> <diff.patch> <description.txt>`
+   (when the OS-user boundary is unavailable on this host, `review.sh` prints a named stderr notice and falls back cleanly to copy-only).
    A run can last `review.agy.timeout` + 30 s (630 s by default), longer than the Bash tool's 120 s default and 600 s maximum, so run it in the background (Bash `run_in_background`) with stdout redirected to a findings file and stderr to a log file in that same directory, wait for the completion notice (never poll or sleep), then read the exit status, the log and the file. A call that ends without a status (the tool or session stopped it) is treated as `timed out`: the same choices as exit 12.
    On success it prints only the findings document on stdout, `{"summary": …,
    "findings": [{"title", "severity", "where", "detail"}]}`, and each finding goes to step 8. The
@@ -514,8 +526,12 @@ is the container the message names.
     of any issue `/codeo:issue` filed for this pass, and the routing decision.
     When agy was asked for (`agy` or `agy & claude`), step 7's review is recorded under its own
     labels: `#### Review — Claude` and `#### Review — agy`, each holding
-    that reviewer's findings, unmerged, every finding marked `source: claude` or `source: agy`. A
-    reviewer that was asked for and did not run has its block read `not run: <cause>` (with `agy` alone there is no Claude block unless the engineer switched to Claude). A round with no cue or
+    that reviewer's findings, unmerged, every finding marked `source: claude` or `source: agy`. When
+    both reviewers ran (`agy & claude`, `agy and claude`, or `both`), add a brief
+    `#### Dual-review comparison` summary beside those two independent sections listing: agreed
+    blockers, Claude-only findings, and agy-only findings (never merging or removing items from the
+    two per-reviewer sections). A reviewer that was asked for and did not run has its block read
+    `not run: <cause>` (with `agy` alone there is no Claude block unless the engineer switched to Claude). A round with no cue or
     `claude` records the review unlabelled, with no `source:` marks. Only when no reviewer reviewed
     (`agy` alone and the engineer chose *stop*, or the Claude dispatch failed as well), the round
     carries the blocking finding `No independent review: no reviewer ran (<cause>)`

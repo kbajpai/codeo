@@ -167,12 +167,12 @@ pos() { awk -v h="$1" 'BEGIN{r=index(ENVIRON["T"], h); print r}'; }
 export T="$map_step"
 p_wt=$(pos 'First make the scratch worktree')
 p_rel=$(pos 'inside `<scratch>`, read `review.agy.mapRepos`')
-p_man=$(pos 'review.sh" manifest map')
+p_man=$(pos 'review.sh" manifest --boundary a map')
 if ! ((p_wt > 0 && p_rel > p_wt && p_man > p_rel)); then
     fail "step 10a order is not worktree add, relative-entry check, manifest ($p_wt $p_rel $p_man)"
 fi
 p_ask=$(pos 'ask before replacing it')
-p_man2=$(pos 'review.sh" manifest map')
+p_man2=$(pos 'review.sh" manifest --boundary a map')
 if ! ((p_ask > 0 && p_ask < p_man2)); then
     fail "step 10a asks before replacing the old map only after the manifest ($p_ask $p_man2)"
 fi

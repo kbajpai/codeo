@@ -62,7 +62,7 @@ only_init_and_implement_call_the_roles() {
     for file in "$roots"/skills/*/SKILL.md; do
         name=$(basename "$(dirname "$file")")
         for role in map tests; do
-            if grep -qF -e "run $role" "$file"; then
+            if grep -qE "run (--boundary [ab] )?$role" "$file"; then
                 case "$role:$name" in
                     map:init | tests:implement) ;;
                     *) assert_eq "$name runs $role" no yes ;;
@@ -89,7 +89,7 @@ each_role_names_its_cue_words() {
 no_config_key_turns_a_role_on() {
     local keys
     keys=$(grep '^review' "$roots/lib/config-keys.tsv" | cut -f1 | sort | tr '\n' ' ')
-    assert_eq keys 'review review.agy review.agy.command review.agy.effort review.agy.mapRepos review.agy.model review.agy.repoContext review.agy.timeout ' "$keys"
+    assert_eq keys 'review review.agy review.agy.command review.agy.effort review.agy.mapRepos review.agy.model review.agy.points review.agy.points.issue review.agy.points.issue.effort review.agy.points.issue.model review.agy.points.map review.agy.points.map.effort review.agy.points.map.model review.agy.points.plan review.agy.points.plan.effort review.agy.points.plan.model review.agy.points.pr review.agy.points.pr.effort review.agy.points.pr.model review.agy.points.qc review.agy.points.qc.effort review.agy.points.qc.model review.agy.points.tests review.agy.points.tests.effort review.agy.points.tests.model review.agy.points.triage review.agy.points.triage.effort review.agy.points.triage.model review.agy.points.wiki review.agy.points.wiki.effort review.agy.points.wiki.model review.agy.repoContext review.agy.timeout ' "$keys"
 }
 
 manifests_never_call_agy() {
