@@ -1179,7 +1179,7 @@ usage_error_exits_2() {
     rc=0
     out=$(cd "$repo" && bash "$script" bogus 2>&1) || rc=$?
     assert_eq exit 2 "$rc"
-    assert_eq usage "usage: review.sh settings | status | manifest [--boundary <a|b>] <point> <file>... | run [--boundary <a|b>] <point> <file>... (point: qc, plan, issue, triage, wiki, map, tests or pr; pr takes [--base <ref>] and its files are optional)" "$out"
+    assert_eq usage "usage: review.sh settings [<point>] | default | status | manifest [--boundary <a|b>] <point> <file>... | run [--boundary <a|b>] <point> <file>... (point: qc, plan, issue, triage, wiki, map, tests or pr; pr takes [--base <ref>] and its files are optional)" "$out"
 }
 
 path_without_hides_a_stub_named_agy() {
@@ -2247,6 +2247,128 @@ EOF
     assert_eq keptfail-agy-uncalled 0 "$([[ -s $log ]] && echo 1 || echo 0)"
 }
 
+run_removes_its_conversation_db_and_keeps_preexisting() {
+    local repo work fake_home cdir mine old stub_conv out err rc=0
+    work=$(mktemp -d -p "$scratch")
+    fake_home="$work/home"
+    cdir="$fake_home/.gemini/antigravity-cli/conversations"
+    mkdir -p "$cdir"
+    old=11111111-1111-4111-8111-111111111111
+    mine=22222222-2222-4222-8222-222222222222
+    printf 'old-db' > "$cdir/$old.db"
+    stub_conv="$work/agy-conv"
+    cat > "$stub_conv" <<EOF
+#!/usr/bin/env bash
+mkdir -p "$cdir"
+printf 'new-db' > "$cdir/$mine.db"
+printf 'wal' > "$cdir/$mine.db-wal"
+printf 'shm' > "$cdir/$mine.db-shm"
+printf '{"status":"SUCCESS","conversation_id":"%s","structured_output":{"summary":"ok","findings":[]}}\n' "$mine"
+EOF
+    chmod +x "$stub_conv"
+    repo=$(new_repo "{\"agy\":{\"command\":\"$stub_conv\"}}")
+    printf 'criteria\n' > "$work/criteria.md"
+    out=$(cd "$repo" && HOME="$fake_home" bash "$script" run qc "$work/criteria.md" 2>"$work/err") || rc=$?
+    err=$(cat "$work/err")
+    assert_eq exit 0 "$rc"
+    assert_eq mine-removed no "$([[ -e "$cdir/$mine.db" ]] && echo yes || echo no)"
+    assert_eq wal-removed no "$([[ -e "$cdir/$mine.db-wal" ]] && echo yes || echo no)"
+    assert_eq shm-removed no "$([[ -e "$cdir/$mine.db-shm" ]] && echo yes || echo no)"
+    assert_eq old-kept yes "$([[ -f "$cdir/$old.db" ]] && echo yes || echo no)"
+}
+
+qc_prompt_and_skills_wire_boundary_and_dual_summary() {
+    local prompt
+    prompt=$(cat "$plugin_root/lib/review/prompt-qc.txt")
+    [[ "$prompt" == *"non-blocking"* && "$prompt" == *"runtime"* ]] || assert_eq prompt "mentions non-blocking runtime verification" "$prompt"
+    grep -qF 'review.sh" manifest --boundary b tests' "$plugin_root/skills/implement/SKILL.md" || assert_eq impl-m "boundary b manifest" "missing"
+    grep -qF 'review.sh" run --boundary b tests' "$plugin_root/skills/implement/SKILL.md" || assert_eq impl-r "boundary b run" "missing"
+    grep -qF 'review.sh" manifest --boundary a qc' "$plugin_root/skills/qc/SKILL.md" || assert_eq qc-m "boundary a manifest" "missing"
+    grep -qF 'review.sh" run --boundary a qc' "$plugin_root/skills/qc/SKILL.md" || assert_eq qc-r "boundary a run" "missing"
+    grep -qF '#### Dual-review comparison' "$plugin_root/skills/qc/SKILL.md" || assert_eq qc-dual "Dual-review comparison heading" "missing"
+    grep -qF 'review.sh" manifest --boundary a map' "$plugin_root/skills/init/SKILL.md" || assert_eq init-m "boundary a map manifest" "missing"
+    grep -qF 'review.sh" run --boundary a map' "$plugin_root/skills/init/SKILL.md" || assert_eq init-r "boundary a map run" "missing"
+}
+
+per_point_model_and_effort_override_and_validate() {
+    local repo work log out err rc=0
+    agy_repo '"model":"gemini-base","effort":"low","points":{"qc":{"model":"gemini-qc","effort":"xhigh"},"triage":{"effort":"medium"}}'
+    out=$(cd "$repo" && bash "$script" settings qc 2>"$work/err") || rc=$?
+    assert_eq qc-settings-rc 0 "$rc"
+    assert_eq qc-model "model=gemini-qc" "$(grep '^model=' <<<"$out")"
+    assert_eq qc-effort "effort=xhigh" "$(grep '^effort=' <<<"$out")"
+    out=$(cd "$repo" && bash "$script" settings triage 2>"$work/err") || rc=$?
+    assert_eq triage-settings-rc 0 "$rc"
+    assert_eq triage-model "model=gemini-base" "$(grep '^model=' <<<"$out")"
+    assert_eq triage-effort "effort=medium" "$(grep '^effort=' <<<"$out")"
+    out=$(cd "$repo" && bash "$script" settings plan 2>"$work/err") || rc=$?
+    assert_eq plan-model "model=gemini-base" "$(grep '^model=' <<<"$out")"
+    assert_eq plan-effort "effort=low" "$(grep '^effort=' <<<"$out")"
+
+    # Verify per-point flags actually reach agy only for that point.
+    AGY_STUB_MODE=ok AGY_STUB_LOG=$log run_split "$repo" qc "$work/criteria.md"
+    assert_eq run-qc-rc 0 "$rc"
+    assert_eq run-qc-model $'--model\ngemini-qc' "$(grep -x -A1 -e '--model' "$log")"
+    assert_eq run-qc-effort $'--effort\nxhigh' "$(grep -x -A1 -e '--effort' "$log")"
+    : > "$log"
+    AGY_STUB_MODE=ok AGY_STUB_LOG=$log run_split "$repo" plan "$work/criteria.md"
+    assert_eq run-plan-rc 0 "$rc"
+    assert_eq run-plan-model $'--model\ngemini-base' "$(grep -x -A1 -e '--model' "$log")"
+    assert_eq run-plan-effort $'--effort\nlow' "$(grep -x -A1 -e '--effort' "$log")"
+
+    # Unknown point name and invalid effort exit 2.
+    rc=0
+    (cd "$repo" && bash "$script" settings bogus >"$work/out" 2>"$work/err") || rc=$?
+    assert_eq unknown-arg-rc 2 "$rc"
+    local bad_repo
+    for extra in '"points":{"bogus":{"model":"x"}}' '"points":{"qc":{"effort":"turbo"}}' '"points":{"qc":{"unknown":"x"}}' '"effort":"turbo"'; do
+        bad_repo=$(new_repo "{\"agy\":{$extra}}")
+        rc=0
+        (cd "$bad_repo" && bash "$script" settings >"$work/out" 2>"$work/err") || rc=$?
+        assert_eq "bad-$extra" 2 "$rc"
+    done
+
+    # Per-point Claude model triggers claude-model=yes in status.
+    local claude_repo
+    claude_repo=$(new_repo "{\"agy\":{\"command\":\"$stub\",\"model\":\"gemini-base\",\"points\":{\"qc\":{\"model\":\"claude-opus-4\"}}}}")
+    out=$(cd "$claude_repo" && AGY_STUB_MODE=ok bash "$script" status 2>/dev/null)
+    assert_eq per-point-claude "claude-model=yes" "$(grep '^claude-model=' <<<"$out")"
+}
+
+default_engine_helper_and_skill_contracts() {
+    local repo work out err rc=0
+    work=$(mktemp -d -p "$scratch")
+    repo=$(new_repo '{"agy":{"model":"gemini-base"}}')
+    # Unset -> unset, exit 0.
+    out=$(cd "$repo" && env -u CODEO_REVIEW_DEFAULT bash "$script" default 2>"$work/err") || rc=$?
+    assert_eq unset-rc 0 "$rc"
+    assert_eq unset-out "unset" "$out"
+    # Valid values -> echoed, exit 0.
+    local v
+    for v in agy both claude; do
+        rc=0
+        out=$(cd "$repo" && CODEO_REVIEW_DEFAULT=$v bash "$script" default 2>"$work/err") || rc=$?
+        assert_eq "val-$v-rc" 0 "$rc"
+        assert_eq "val-$v-out" "$v" "$out"
+    done
+    # Invalid value -> unset on stdout, warning on stderr, exit 2.
+    rc=0
+    out=$(cd "$repo" && CODEO_REVIEW_DEFAULT=bogus bash "$script" default 2>"$work/err") || rc=$?
+    err=$(cat "$work/err")
+    assert_eq bad-rc 2 "$rc"
+    assert_eq bad-out "unset" "$out"
+    [[ "$err" == *"CODEO_REVIEW_DEFAULT must be agy, both or claude"* ]] || assert_eq bad-err "warning naming valid values" "$err"
+
+    # Review skills read review.sh default; init and implement ignore CODEO_REVIEW_DEFAULT.
+    local s
+    for s in qc plan issue triage; do
+        grep -qF 'review.sh" default' "$plugin_root/skills/$s/SKILL.md" || assert_eq "skill-$s" "reads review.sh default" "missing"
+    done
+    for s in init implement; do
+        grep -qF 'CODEO_REVIEW_DEFAULT` is ignored' "$plugin_root/skills/$s/SKILL.md" || assert_eq "ignore-$s" "ignores CODEO_REVIEW_DEFAULT" "missing"
+    done
+}
+
 review_redaction_keeps_the_codeo_track_rules() {
     local mine
     mine=$(fn_body "$plugin_root/scripts/review.sh")
@@ -2255,7 +2377,7 @@ review_redaction_keeps_the_codeo_track_rules() {
     assert_eq template "$(fn_body "$plugin_root/templates/containers/.devcontainer/codeo-track.sh")" "$mine"
 }
 
-for c in run_repo_context_leaves_the_plans_directory_out run_repo_context_honours_a_configured_plansDir run_repo_context_ignores_an_unsafe_plansDir run_repo_context_normalises_a_written_plansDir run_the_plans_pathspecs_are_literal run_still_sends_a_plan_file_passed_as_input map_repository_copies_leave_their_own_plansDir_out map_refuses_an_entry_that_is_not_a_repository_root map_refuses_the_repository_itself_and_a_missing_directory settings_mapRepos_defaults_to_empty settings_rejects_a_mapRepos_that_is_not_a_list_of_strings map_manifest_lists_each_extra_repository map_extra_repository_has_no_dossiers_or_symlinks map_refuses_a_repository_that_is_not_one map_refuses_two_entries_with_one_name qc_never_sends_mapRepos map_point_returns_the_map tests_point_returns_files map_oversize_is_unusable_output tests_oversize_is_unusable_output map_manifest_always_lists_a_repository_copy tests_never_sends_a_repository_copy tests_refuses_an_input_inside_the_repository tests_refuses_when_the_repository_cannot_be_determined tests_refuses_an_input_inside_another_repository tests_refuses_an_input_git_cannot_place map_names_a_subdirectory_and_a_file_entry tests_accepts_an_input_given_as_a_relative_path_outside_the_repository new_points_name_the_six_failures new_points_leave_the_review_points_alone run_removes_its_brain_directory_after_success run_removes_its_brain_directory_after_failure run_removes_its_brain_directory_after_a_helper_timeout run_removes_its_brain_directory_after_a_print_timeout run_removes_its_brain_directory_after_a_sigterm run_removes_nothing_when_a_signal_arrives_before_the_listing_is_complete run_removes_nothing_when_the_before_listing_fails run_keeps_another_sessions_directory_when_the_answer_names_its_own run_removes_every_new_directory_when_there_is_no_answer run_never_removes_a_path_an_answer_names run_without_a_brain_directory_is_unchanged run_passes_agy_the_plan_mode run_disables_slash_commands_at_every_point every_review_prompt_forbids_shell_commands run_names_the_input_files_in_the_prompt run_sends_no_path_when_an_input_is_refused run_repo_context_lists_the_copy_in_repo_files map_lists_the_repository_and_each_extra_one run_without_a_copy_writes_no_list run_lists_a_large_repository_outside_the_prompt run_listing_leaves_no_temp_file_in_tmpdir manifest_and_run_name_the_mode settings_defaults settings_reads_the_keys settings_rejects_a_zero_timeout settings_rejects_a_string_repoContext settings_and_run_resolve_a_relative_command run_repo_export_failure_is_a_codeo_line_and_exit_1 settings_rejects_a_false_or_empty_timeout run_repo_context_counts_without_gnu_find_or_unpadded_wc run_refuses_a_tmpdir_inside_the_repository settings_report_an_unreadable_config_not_a_bad_repoContext run_and_manifest_refuse_when_find_fails_or_leaves_a_link run_refuses_a_link_inside_a_codeo_directory_as_passed usage_error_exits_2 status_reports_not_installed status_installed_with_the_stub status_flags_a_claude_model status_never_exits_non_zero status_without_a_timeout_binary_reads_the_probe status_uses_gtimeout_when_timeout_is_absent status_prefers_timeout_and_keeps_unknown_on_124 run_uses_gtimeout_when_timeout_is_absent run_strips_host_credentials_from_agys_environment status_strips_host_credentials_from_agys_environment path_without_hides_a_stub_named_agy no_agy_on_the_test_path run_refuses_dossier_files run_announces_files_and_bytes_before_calling_agy run_agy_cwd_is_outside_the_repo_and_holds_only_input run_scratch_removed_after_success_failure_and_sigterm run_repo_context_exports_the_committed_tree_only run_repo_context_exports_head_content run_repo_context_drops_symlinks_nested_codeo_and_dossiers run_refuses_header_variants_and_symlinked_names run_does_not_refuse_a_lookalike_directory run_refuses_a_cr_only_header run_repo_context_fails_closed_when_a_header_file_cannot_be_removed run_cleanup_is_bounded_when_agy_ignores_term run_refuses_a_large_file_with_a_header_on_line_one run_repo_context_strips_a_large_header_file run_refuses_when_the_header_check_cannot_run run_repo_context_off_sends_no_repo run_refuses_duplicate_basenames run_success_prints_findings run_not_installed run_not_signed_in run_timed_out_by_agy run_timed_out_by_the_helper run_agy_error run_unusable_output run_failure_messages_are_distinct run_passes_the_configured_flags run_status_error_is_a_failure run_error_detail_has_no_control_characters run_timed_out_when_agy_ignores_term run_rejects_a_bad_timeout_grace run_kills_a_descendant_agy_left_behind run_print_timeout_is_a_timeout_however_it_is_printed manifest_never_calls_agy_and_prints_what_run_prints manifest_refuses_dossier_files_like_run run_works_without_timeout_and_never_calls_it_not_installed run_and_manifest_refuse_a_bad_setting_with_exit_2 run_unusable_output_names_the_denied_actions run_unusable_output_quotes_the_stderr_diagnostic_when_the_response_is_empty run_unusable_output_redacts_every_credential_form run_unusable_output_redacts_before_it_cuts run_unusable_output_rewrites_only_the_home_directory run_unusable_output_survives_odd_denied_actions run_unusable_output_keeps_a_redacted_log run_unusable_output_bounds_the_log run_unusable_output_keeps_the_log_when_sigpipe_is_ignored run_unusable_output_without_a_writable_log_still_exits_14 run_unusable_output_without_a_complete_log_is_not_kept run_other_endings_leave_no_log status_pure_bash_timeout_without_timeout_binaries_and_no_leaked_sleep run_refuses_control_characters_in_input_basenames write_listing_handles_spaces_find_failure_and_kept_write_failure review_redaction_keeps_the_codeo_track_rules; do
+for c in run_repo_context_leaves_the_plans_directory_out run_repo_context_honours_a_configured_plansDir run_repo_context_ignores_an_unsafe_plansDir run_repo_context_normalises_a_written_plansDir run_the_plans_pathspecs_are_literal run_still_sends_a_plan_file_passed_as_input map_repository_copies_leave_their_own_plansDir_out map_refuses_an_entry_that_is_not_a_repository_root map_refuses_the_repository_itself_and_a_missing_directory settings_mapRepos_defaults_to_empty settings_rejects_a_mapRepos_that_is_not_a_list_of_strings map_manifest_lists_each_extra_repository map_extra_repository_has_no_dossiers_or_symlinks map_refuses_a_repository_that_is_not_one map_refuses_two_entries_with_one_name qc_never_sends_mapRepos map_point_returns_the_map tests_point_returns_files map_oversize_is_unusable_output tests_oversize_is_unusable_output map_manifest_always_lists_a_repository_copy tests_never_sends_a_repository_copy tests_refuses_an_input_inside_the_repository tests_refuses_when_the_repository_cannot_be_determined tests_refuses_an_input_inside_another_repository tests_refuses_an_input_git_cannot_place map_names_a_subdirectory_and_a_file_entry tests_accepts_an_input_given_as_a_relative_path_outside_the_repository new_points_name_the_six_failures new_points_leave_the_review_points_alone run_removes_its_brain_directory_after_success run_removes_its_brain_directory_after_failure run_removes_its_brain_directory_after_a_helper_timeout run_removes_its_brain_directory_after_a_print_timeout run_removes_its_brain_directory_after_a_sigterm run_removes_nothing_when_a_signal_arrives_before_the_listing_is_complete run_removes_nothing_when_the_before_listing_fails run_keeps_another_sessions_directory_when_the_answer_names_its_own run_removes_every_new_directory_when_there_is_no_answer run_never_removes_a_path_an_answer_names run_without_a_brain_directory_is_unchanged run_passes_agy_the_plan_mode run_disables_slash_commands_at_every_point every_review_prompt_forbids_shell_commands run_names_the_input_files_in_the_prompt run_sends_no_path_when_an_input_is_refused run_repo_context_lists_the_copy_in_repo_files map_lists_the_repository_and_each_extra_one run_without_a_copy_writes_no_list run_lists_a_large_repository_outside_the_prompt run_listing_leaves_no_temp_file_in_tmpdir manifest_and_run_name_the_mode settings_defaults settings_reads_the_keys settings_rejects_a_zero_timeout settings_rejects_a_string_repoContext settings_and_run_resolve_a_relative_command run_repo_export_failure_is_a_codeo_line_and_exit_1 settings_rejects_a_false_or_empty_timeout run_repo_context_counts_without_gnu_find_or_unpadded_wc run_refuses_a_tmpdir_inside_the_repository settings_report_an_unreadable_config_not_a_bad_repoContext run_and_manifest_refuse_when_find_fails_or_leaves_a_link run_refuses_a_link_inside_a_codeo_directory_as_passed usage_error_exits_2 status_reports_not_installed status_installed_with_the_stub status_flags_a_claude_model status_never_exits_non_zero status_without_a_timeout_binary_reads_the_probe status_uses_gtimeout_when_timeout_is_absent status_prefers_timeout_and_keeps_unknown_on_124 run_uses_gtimeout_when_timeout_is_absent run_strips_host_credentials_from_agys_environment status_strips_host_credentials_from_agys_environment path_without_hides_a_stub_named_agy no_agy_on_the_test_path run_refuses_dossier_files run_announces_files_and_bytes_before_calling_agy run_agy_cwd_is_outside_the_repo_and_holds_only_input run_scratch_removed_after_success_failure_and_sigterm run_repo_context_exports_the_committed_tree_only run_repo_context_exports_head_content run_repo_context_drops_symlinks_nested_codeo_and_dossiers run_refuses_header_variants_and_symlinked_names run_does_not_refuse_a_lookalike_directory run_refuses_a_cr_only_header run_repo_context_fails_closed_when_a_header_file_cannot_be_removed run_cleanup_is_bounded_when_agy_ignores_term run_refuses_a_large_file_with_a_header_on_line_one run_repo_context_strips_a_large_header_file run_refuses_when_the_header_check_cannot_run run_repo_context_off_sends_no_repo run_refuses_duplicate_basenames run_success_prints_findings run_not_installed run_not_signed_in run_timed_out_by_agy run_timed_out_by_the_helper run_agy_error run_unusable_output run_failure_messages_are_distinct run_passes_the_configured_flags run_status_error_is_a_failure run_error_detail_has_no_control_characters run_timed_out_when_agy_ignores_term run_rejects_a_bad_timeout_grace run_kills_a_descendant_agy_left_behind run_print_timeout_is_a_timeout_however_it_is_printed manifest_never_calls_agy_and_prints_what_run_prints manifest_refuses_dossier_files_like_run run_works_without_timeout_and_never_calls_it_not_installed run_and_manifest_refuse_a_bad_setting_with_exit_2 run_unusable_output_names_the_denied_actions run_unusable_output_quotes_the_stderr_diagnostic_when_the_response_is_empty run_unusable_output_redacts_every_credential_form run_unusable_output_redacts_before_it_cuts run_unusable_output_rewrites_only_the_home_directory run_unusable_output_survives_odd_denied_actions run_unusable_output_keeps_a_redacted_log run_unusable_output_bounds_the_log run_unusable_output_keeps_the_log_when_sigpipe_is_ignored run_unusable_output_without_a_writable_log_still_exits_14 run_unusable_output_without_a_complete_log_is_not_kept run_other_endings_leave_no_log status_pure_bash_timeout_without_timeout_binaries_and_no_leaked_sleep run_refuses_control_characters_in_input_basenames write_listing_handles_spaces_find_failure_and_kept_write_failure run_removes_its_conversation_db_and_keeps_preexisting qc_prompt_and_skills_wire_boundary_and_dual_summary per_point_model_and_effort_override_and_validate default_engine_helper_and_skill_contracts review_redaction_keeps_the_codeo_track_rules; do
     case_desc=$c
     "$c"
 done

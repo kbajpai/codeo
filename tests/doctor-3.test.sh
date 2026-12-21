@@ -1116,6 +1116,26 @@ EOF
     [[ "$(sleep_ledger_left "$ledger")" -eq 0 ]] || fail "sleep process leaked: $(sleep_ledger_left "$ledger")"
 }
 
+doctor_agy_warns_when_container_file_sets_review_default_and_config_keys_checks_points() {
+    printf '%s\n' "$healthy" > .codeo/config.json
+    mkdir -p .devcontainer
+    printf '{"containerEnv":{"CODEO_REVIEW_DEFAULT":"agy"}}\n' > .devcontainer/devcontainer.json
+    run
+    rm -rf .devcontainer
+    grep -q '^ok agy: .*warning: CODEO_REVIEW_DEFAULT is set in .devcontainer/devcontainer.json' <<<"$out" ||
+        fail "expected CODEO_REVIEW_DEFAULT warning: $out"
+
+    # config-keys accepts review.agy.points.qc.model and rejects review.agy.points.bogus.
+    jq '.review = {"agy": {"points": {"qc": {"model": "gemini-qc", "effort": "high"}}}}' <<<"$healthy" > .codeo/config.json
+    run
+    grep -q '^ok config-keys: ' <<<"$out" || fail "valid per-point key refused: $out"
+
+    jq '.review = {"agy": {"points": {"bogus": {"model": "x"}}}}' <<<"$healthy" > .codeo/config.json
+    run
+    grep -q '^fail config-keys: .*review\.agy\.points\.bogus' <<<"$out" || fail "unknown point key not rejected: $out"
+    printf '%s\n' "$healthy" > .codeo/config.json
+}
+
 cases=(
     doctor_tools_fails_naming_every_missing_tool
     doctor_tools_is_ok_when_all_resolve
@@ -1212,6 +1232,7 @@ cases=(
     doctor_gate_docs_name_the_row
     doctor_gate_docs_say_the_committed_mode_decides
     doctor_agy_status_bounded_without_timeout_and_no_leaked_sleep
+    doctor_agy_warns_when_container_file_sets_review_default_and_config_keys_checks_points
 )
 
 for c in "${cases[@]}"; do "$c"; done

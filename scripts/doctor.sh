@@ -1212,19 +1212,30 @@ else
     report unverified superpowers "cannot verify"
 fi
 
-# agy: the optional second reviewer. Printed only when the configured command is found or any review.agy.* key is
-# set. It is informational: an absent, signed-out or failing agy never fails doctor, but a malformed review.agy.* setting does (the diagnostic of review.sh settings). The facts come from
+# agy: the optional second reviewer. Printed only when the configured command is found, any review.agy.* key is
+# set, or a committed container file sets CODEO_REVIEW_DEFAULT. It is informational: an absent, signed-out or failing agy never fails doctor, but a malformed review.agy.* setting does (the diagnostic of review.sh settings). The facts come from
 # review.sh status (one place for the logic) under a timeout; anything odd reads as "sign-in not verified".
 if [[ $config_ok -eq 1 ]]; then
+    # Check whether any committed container file sets CODEO_REVIEW_DEFAULT (it must come from the engineer's own environment).
+    agy_default_files=()
+    for agy_cf in .devcontainer/devcontainer.json .devcontainer/Dockerfile \
+        templates/containers/.devcontainer/devcontainer.json templates/containers/.devcontainer/Dockerfile; do
+        if [[ -f "$CODEO_PROJECT_ROOT/$agy_cf" ]] && grep -qE '(^|[^A-Za-z0-9_])CODEO_REVIEW_DEFAULT([^A-Za-z0-9_]|$)' "$CODEO_PROJECT_ROOT/$agy_cf" 2>/dev/null; then
+            agy_default_files+=("$agy_cf")
+        fi
+    done
     # The settings, agy_found and agy_keys come from the fetch phase above.
     if [[ $agy_settings_rc -ne 0 ]]; then
         [[ -n "$agy_diag" ]] || agy_diag="review.sh settings failed"
         report fail agy "${agy_diag#codeo: }"
     else
-        if [[ $agy_found -eq 1 || "${agy_keys:-0}" =~ ^[1-9][0-9]*$ ]]; then
-            fetch_get agy-status
-            agy_status=$fetch_out
-            [[ $fetch_rc -eq 0 ]] || agy_status=""
+        if [[ $agy_found -eq 1 || "${agy_keys:-0}" =~ ^[1-9][0-9]*$ || ${#agy_default_files[@]} -gt 0 ]]; then
+            agy_status=""
+            if [[ $agy_found -eq 1 || "${agy_keys:-0}" =~ ^[1-9][0-9]*$ ]]; then
+                fetch_get agy-status
+                agy_status=$fetch_out
+                [[ $fetch_rc -eq 0 ]] || agy_status=""
+            fi
             agy_get() { sed -n "s/^$1=//p" <<<"$agy_status" | head -n 1; }
             agy_installed=$(agy_get installed)
             # No answer from status, but the command resolved above: it is installed, only its sign-in is unknown.
@@ -1240,7 +1251,10 @@ if [[ $config_ok -eq 1 ]]; then
             esac
             agy_msg="$agy_msg; model $agy_model"
             [[ "$(agy_get claude-model)" != yes ]] || agy_msg="$agy_msg; warning: the model is a Claude model, which defeats an independent review"
-            if [[ $agy_signin == yes || $agy_signin == no ]]; then report ok agy "$agy_msg"; else report unverified agy "$agy_msg"; fi
+            if [[ ${#agy_default_files[@]} -gt 0 ]]; then
+                agy_msg="$agy_msg; warning: CODEO_REVIEW_DEFAULT is set in ${agy_default_files[*]} (keep it in the engineer's personal environment, not committed container files)"
+            fi
+            if [[ $agy_signin == yes || $agy_signin == no || ( $agy_found -eq 0 && ! "${agy_keys:-0}" =~ ^[1-9][0-9]*$ ) ]]; then report ok agy "$agy_msg"; else report unverified agy "$agy_msg"; fi
         fi
     fi
 fi
