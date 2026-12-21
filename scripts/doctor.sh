@@ -217,7 +217,7 @@ if [[ $config_ok -eq 1 ]]; then
     gate_repo_mode=$gate_mode
     # The effective mode (for the gate row): the user's own (gate.sh config get mode), else the committed gate.mode. A
     # user file that cannot be used is a gate fail row.
-    gate_user_err_file=$(mktemp)
+    gate_user_err_file=$fetch_dir/gate-user.err
     gate_user_rc=0
     gate_user_mode=$(bash "$CODEO_PLUGIN_ROOT/scripts/gate.sh" config get mode 2>"$gate_user_err_file" </dev/null) || gate_user_rc=$?
     if [[ $gate_user_rc -eq 0 ]]; then
