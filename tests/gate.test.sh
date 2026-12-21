@@ -1876,6 +1876,18 @@ t_a_failure_whose_label_cannot_be_removed_makes_watch_nap() {
     assert_eq "next: the failure that left the label is infrastructure, exit 4" 4 "$rc"
 }
 
+t_label_removal_falls_back_to_rest_on_projectcards_deprecation() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7 "FAIL_TESTS=1"
+    gh_queue "7:2026-01-01T00:00:00Z"
+    : >"$GH_STATE/edit-projectcards"
+    gate_run next
+    assert_eq "rc is gate failure (1), not stuck-label infra (4)" 1 "$rc"
+    assert_lacks "no stuck-label error" "could not remove the label" "$err"
+    assert_contains "REST DELETE called" "api -X DELETE repos/o/r/issues/7/labels/ready-to-merge" "$(gh_calls)"
+    assert_eq "PR unqueued" "[]" "$(cat "$GH_STATE/list.json")"
+}
+
 t_tar_is_required_only_when_the_mac_gate_runs() {
     gate_setup '{"mode":"local"}'
     gate_path="$stubs:$(PATH=$gate_path path_without "$scratch/no-tar" tar)"
@@ -2007,6 +2019,7 @@ cases=(
     t_a_shellcheck_exit_2_the_pr_causes_is_an_ordinary_failure
     t_a_missing_shellcheck_is_infra_exit_4_with_no_comment
     t_a_failure_whose_label_cannot_be_removed_makes_watch_nap
+    t_label_removal_falls_back_to_rest_on_projectcards_deprecation
     t_gate_exec_gives_the_tests_default_sigint
     t_a_shellcheck_older_than_the_pin_is_infra_exit_4
     t_a_pin_that_is_not_a_version_means_the_version_is_not_checked
