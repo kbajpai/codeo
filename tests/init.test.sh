@@ -13,6 +13,7 @@ init="$plugin_root/scripts/codeo-init.sh"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export HOME="$work/home"
+unset CLAUDE_CONFIG_DIR
 mkdir -p "$HOME" "$work/bin"
 export GH_LOG="$work/gh.log"
 

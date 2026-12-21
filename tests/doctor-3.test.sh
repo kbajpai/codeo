@@ -188,6 +188,48 @@ doctor_without_the_flag_is_unchanged() {
     [[ $(grep -c '^ok ' <<<"$out") -eq 21 ]] || fail "expected twenty-one ok lines"
 }
 
+doctor_git_identity_names_missing_git() {
+    echo "$healthy" > .codeo/config.json
+    local saved=$PATH
+    PATH=$(path_without_names git)
+    out=$(bash "$script" 2>&1) && rc=0 || rc=$?
+    PATH=$saved
+    grep -qxF 'fail git-identity: git is not installed' <<<"$out" || fail "missing git not named: $out"
+}
+
+doctor_actions_policy_checks_qc_verdict_workflow() {
+    echo "$healthy" > .codeo/config.json
+    # Without .github/workflows/qc-verdict.yml, no actions-policy row is printed.
+    rm -rf .github
+    run
+    ! grep -q ' actions-policy:' <<<"$out" || fail "actions-policy row printed without workflow: $out"
+    # With workflow not using pull_request_target, still not printed.
+    mkdir -p .github/workflows
+    printf 'name: qc-verdict\non:\n  pull_request:\n' > .github/workflows/qc-verdict.yml
+    run
+    ! grep -q ' actions-policy:' <<<"$out" || fail "actions-policy row printed without pull_request_target: $out"
+    # With pull_request_target and an active matching policy -> ok.
+    printf 'name: qc-verdict\non:\n  pull_request_target:\n' > .github/workflows/qc-verdict.yml
+    run
+    grep -qxF 'ok actions-policy: active policy "Allow pull_request_target for qc-verdict" allows pull_request_target for .github/workflows/qc-verdict.yml' <<<"$out" || fail "active policy did not pass: $out"
+    # Deleted (empty list) -> fail naming the policy and fix.
+    GH_AP_LIST='{"total_count":0,"policies":[]}' run
+    [[ $rc -ne 0 ]] || fail "deleted policy exited 0"
+    grep -q '^fail actions-policy: no active Actions policy allows pull_request_target for \.github/workflows/qc-verdict\.yml; create it from \.github/actions-policies/qc-verdict\.json' <<<"$out" || fail "deleted policy message wrong: $out"
+    # Disabled policy (enforcement != active) -> fail.
+    GH_AP_LIST='{"total_count":1,"policies":[{"id":99,"name":"Allow pull_request_target for qc-verdict","enforcement":"disabled"}]}' run
+    [[ $rc -ne 0 ]] || fail "disabled policy exited 0"
+    grep -q '^fail actions-policy: ' <<<"$out" || fail "disabled policy did not fail: $out"
+    # Active policy missing the pull_request_target rule -> fail.
+    GH_AP_DETAIL='{"id":99,"name":"Other","enforcement":"active","conditions":{"workflow_path":{"include":[".github/workflows/qc-verdict.yml"],"exclude":[]}},"rules":[{"type":"restrict_action_events","parameters":{"allowed_events":["push"]}}]}' run
+    [[ $rc -ne 0 ]] || fail "wrong-rule policy exited 0"
+    grep -q '^fail actions-policy: ' <<<"$out" || fail "wrong-rule policy did not fail: $out"
+    # API lookup/permission error -> unverified (⚠️), not a false pass ✅.
+    GH_AP_LIST_ERR='gh: Forbidden (HTTP 403)' run --markdown
+    grep -qF '| actions-policy | ⚠️ | cannot verify Actions policies for acme/widgets:' <<<"$out" || fail "API error did not report warning: $out"
+    rm -rf .github
+}
+
 doctor_git_identity_ok_when_both_are_set() {
     echo "$healthy" > .codeo/config.json
     run
@@ -402,9 +444,9 @@ doctor_docs_describe_the_new_rows() {
 
 # host-service: a stub home-launch.sh in the scratch project; hs_stub <exit> <stdout> <stderr> writes it and logs each call.
 hs_stub() {
-    mkdir -p .devcontainer/scripts "$work/hs-serve"; : > "$work/in-container"; : > "$work/hs.log"
-    printf '#!/usr/bin/env bash\necho "$*" >> "%s"\n[[ -z %q ]] || printf "%%s\\n" %q\n[[ -z %q ]] || printf "%%s\\n" %q >&2\nexit %s\n' \
-        "$work/hs.log" "$2" "$2" "$3" "$3" "$1" > .devcontainer/scripts/home-launch.sh
+    mkdir -p .devcontainer/scripts "$work/hs-serve"; : > "$work/in-container"; : > "$work/hs.log"; : > "$work/hs-env.log"
+    printf '#!/usr/bin/env bash\necho "$*" >> "%s"\necho "CODEO_POOL_TIMEOUT=${CODEO_POOL_TIMEOUT:-}" >> "%s"\n[[ -z %q ]] || printf "%%s\\n" %q\n[[ -z %q ]] || printf "%%s\\n" %q >&2\nexit %s\n' \
+        "$work/hs.log" "$work/hs-env.log" "$2" "$2" "$3" "$3" "$1" > .devcontainer/scripts/home-launch.sh
 }
 hs_run() { CODEO_DOCKERENV="$work/in-container" CODEO_SERVE_DIR="$work/hs-serve" run "$@"; }
 hs_cleanup() { rm -rf .devcontainer "$work/hs-serve"; }
@@ -502,6 +544,27 @@ doctor_host_service_without_timeout_runs_nothing() {
     grep -qxF 'ok host-service: not checked: no timeout or gtimeout on PATH' <<<"$plain" || fail "row wrong: $plain"
     [[ ! -s $work/hs.log ]] || fail "script ran without a bound: $(cat "$work/hs.log")"
     grep -qF '| host-service | ⚠️ |' <<<"$md" || fail "no warning mark: $md"
+    hs_cleanup
+}
+
+doctor_host_service_hung_pool_is_unverified_and_timeout_paths_work() {
+    local code
+    echo "$healthy" > .codeo/config.json
+    # A pool whose every host hung ("serve: docker did not answer") must be ⚠️, not ✅, and passes CODEO_POOL_TIMEOUT=10.
+    hs_stub 0 $'a: serve: docker did not answer\nb: serve: docker did not answer' ''
+    hs_run --markdown
+    grep -qF '| host-service | ⚠️ |' <<<"$out" || fail "hung pool was not marked warning: $out"
+    grep -qxF 'CODEO_POOL_TIMEOUT=10' "$work/hs-env.log" || fail "CODEO_POOL_TIMEOUT=10 did not reach home-launch.sh: $(cat "$work/hs-env.log")"
+    # A pool with one hung host and one healthy host stays ✅.
+    hs_stub 0 $'a: serve: docker did not answer\nb: serve: ready' ''
+    hs_run --markdown
+    grep -qF '| host-service | ✅ |' <<<"$out" || fail "pool with a healthy host was not ok: $out"
+    # Timeout exit codes 124 and 137 both report ⚠️ "no answer within 40 s".
+    for code in 124 137; do
+        hs_stub "$code" '' ''
+        hs_run --markdown
+        grep -qF '| host-service | ⚠️ | no answer within 40 s |' <<<"$out" || fail "exit $code did not report 40s warning: $out"
+    done
     hs_cleanup
 }
 
@@ -1079,6 +1142,8 @@ cases=(
     doctor_skill_runs_the_script_with_the_flag
     doctor_git_identity_ok_when_both_are_set
     doctor_git_identity_names_only_what_is_missing
+    doctor_git_identity_names_missing_git
+    doctor_actions_policy_checks_qc_verdict_workflow
     doctor_markdown_marks_an_unverified_row
     doctor_markdown_keeps_an_informational_row_verified
     doctor_host_service_answered_is_ok
@@ -1087,6 +1152,7 @@ cases=(
     doctor_host_service_refused_fails
     doctor_host_service_prints_nothing_outside_a_container_or_without_the_serve_directory
     doctor_host_service_without_timeout_runs_nothing
+    doctor_host_service_hung_pool_is_unverified_and_timeout_paths_work
     doctor_host_service_pool_refused_by_every_host_fails
     doctor_host_service_silent_names_a_broken_setup
     doctor_skill_is_cheap_and_names_no_row_counts
