@@ -107,7 +107,9 @@ nothing_left() {
     [[ ! -e /home/$user && ! -L /home/$user ]] || fail "$case_desc: /home/$user remains"
     [[ ! -e $state_dir/$user.state ]] || fail "$case_desc: the state file remains"
     assert_eq "$case_desc state files" 0 "$(find "$state_dir" -type f | wc -l | tr -d ' ')"
-    assert_eq "$case_desc processes of $uid" 0 "$(pgrep -u "$uid" | wc -l | tr -d ' ')"
+    local live
+    live=$(sudo -n ps -u "$uid" -o stat= 2>/dev/null | grep -cvE '^[[:space:]]*(Z.*)?$' || true)
+    assert_eq "$case_desc processes of $uid" 0 "$live"
 }
 
 fresh_scratch() {

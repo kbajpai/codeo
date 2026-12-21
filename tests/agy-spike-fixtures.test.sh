@@ -1503,4 +1503,75 @@ check "findings discloses both cut hooks lines" bash -c 'grep -q "events-offered
 check "findings lists the deferred capture limits (plan-mode target, cleanup values, interactive line)" bash -c 'grep -q "plan-mode target" "$1" && grep -q "cleanup:. values" "$1" && grep -q "interactive line of .spike-transcripts-result.txt" "$1"' _ "$fd"
 check "README says a probe is retried only on a timeout" bash -c 'grep -q "retried once, never a negative" "$1"' _ "$fx/README.md"
 check "README says a refreshed copied credential is discarded and speculative" bash -c 'grep -q "refreshed inside the temporary" "$1" && grep -qi "speculative" "$1"' _ "$fx/README.md"
+
+# #512 (F27 & F29): guarded pipelines never abort on no-match / plain-text failure under set -euo pipefail,
+# and item_env workspace fallback removes $work/.agents so later items under all never inherit it.
+stub_env_ws_cleans_agents() {
+  local st="$tmp/envstub-wsclean" o="$tmp/env-wsclean" h="$tmp/envhome-wsclean" left
+  mkdir -p "$st" "$o" "$h/.gemini"
+  cat >"$st/agy" <<'STUB'
+#!/usr/bin/env bash
+case "$1" in
+  --version) echo 1.6.1; exit 0 ;;
+  usage) [ "$HOME" = "$STUB_REALHOME" ] || exit 1; exit 0 ;;
+  *) echo done; exit 0 ;;
+esac
+STUB
+  chmod +x "$st/agy"
+  left=$(STUB_REALHOME="$h" HOME="$h" PATH="$st:$PATH" bash -c '
+    set -euo pipefail
+    . "$1"; dir=$2; TMO=timeout; mk_work; item_env >/dev/null 2>&1
+    [ -e "$work/.agents" ] && echo leftover || echo clean
+  ' _ "$script" "$o")
+  [ "$left" = clean ]
+}
+check "item_env workspace fallback removes \$work/.agents (F29)" stub_env_ws_cleans_agents
+
+stub_f27_no_match_does_not_abort() {
+  local st="$tmp/f27stub" o="$tmp/f27out" h="$tmp/f27home"
+  mkdir -p "$st" "$o" "$h/.gemini"
+  # Stub agy: install succeeds with no "[ok]"/"Installed to"/"agents :" line; models prints no tabs;
+  # superpowers install fails with plain text containing no "Error"/"error".
+  cat >"$st/agy" <<'STUB'
+#!/usr/bin/env bash
+case "$1" in
+  --version) echo 1.6.1; exit 0 ;;
+  usage) exit 0 ;;
+  models) echo "no models here"; exit 0 ;;
+  agents) exit 0 ;;
+  plugin)
+    case "$2" in
+      install)
+        case "$3" in
+          https://*) echo "network down" >&2; exit 1 ;;
+          *) echo "done quietly"; exit 0 ;;
+        esac ;;
+      list) echo '[]'; exit 0 ;;
+      validate) echo '{"components":{"agents":0,"skills":0},"findings":[]}'; exit 0 ;;
+      uninstall) exit 0 ;;
+    esac ;;
+  *) exit 1 ;;
+esac
+STUB
+  # Stub claude: fails with plain non-JSON text on stderr/stdout so jq exits non-zero in item_claude F27.
+  cat >"$st/claude" <<'STUB'
+#!/usr/bin/env bash
+case "$1" in
+  --version) echo "2.1.353 (stub)"; exit 0 ;;
+  --help) echo "--bare --setting-sources --tools --permission-mode --json-schema"; exit 0 ;;
+  *) echo "Not logged in plain text"; exit 1 ;;
+esac
+STUB
+  chmod +x "$st/agy" "$st/claude"
+  HOME="$h" PATH="$st:$PATH" bash -c '
+    set -euo pipefail
+    . "$1"; dir=$2; TMO=timeout; mk_work
+    item_plugins >/dev/null 2>&1
+    item_skills >/dev/null 2>&1
+    item_claude >/dev/null 2>&1
+  ' _ "$script" "$o"
+  [ -f "$o/spike-plugins-result.txt" ] && [ -f "$o/spike-skills-result.txt" ] && [ -f "$o/spike-claude-result.txt" ]
+}
+check "no-match grep and plain-text claude failures do not abort under set -euo pipefail (F27)" stub_f27_no_match_does_not_abort
+
 if [ "$fail" -eq 0 ]; then echo "all cases passed"; else exit 1; fi

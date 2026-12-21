@@ -27,7 +27,7 @@ done
 # which the real BSD tools on a Mac make redundant, and they still run in the CI shards on Linux.
 # Unanchored entries would select them again. To take an entry out of the list, write the reason beside it
 # here and file an issue for the case; never drop it silently.
-patterns=(^gnu-free.test ^inflight ^intake ^qc-verdict ^dossier-check ^release ^portable-time ^serve-portable ^cmd-mode ^host.test ^install.test)
+patterns=(^gnu-free.test ^inflight ^intake ^qc-verdict ^dossier-check ^release ^portable-time ^serve-portable ^cmd-mode ^host.test ^install.test ^review-redact)
 
 if CODEO_TEST_TIMES=1 bash tests/run.sh "${patterns[@]}"; then
   echo "mac-check: suites ok (${SECONDS}s)"

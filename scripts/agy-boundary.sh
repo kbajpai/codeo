@@ -115,7 +115,7 @@ cmd_exec() {
     _b_home_ok "$_b_home" "$_b_user" || { echo "codeo: $state names no usable home" >&2; exit 2; }
     boundary_prefix_for "$_b_user" "$_b_home"
     if [[ -n $cwd ]]; then
-        cd -- "$cwd"
+        exec "${boundary_prefix[@]}" bash -c 'cd -- "$1" && shift && exec "$@"' _ "$cwd" "$@"
     fi
     exec "${boundary_prefix[@]}" "$@"
 }

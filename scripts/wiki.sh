@@ -393,20 +393,23 @@ check() {
         def prose: split("\n")
             | reduce .[] as $l ({fence: null, out: [], pb: true, code: false, list: false};
                 ($l | test("^\\s*$")) as $blank
-                | if .fence != null then (.fence as $f | if ($l | test("^\\s*" + $f)) then .fence = null else . end)
-                elif ($l | test("^\\s*(```|~~~)")) then (.fence = ($l | capture("^\\s*(?<f>```|~~~)").f) | .pb = false | .code = false)
+                | if .fence != null then (.fence as $f | if ($l | test("^\\s*" + $f + ($f[0:1]) + "*\\s*$")) then .fence = null else . end)
+                elif ($l | test("^\\s*(`{3,}|~{3,})")) then (.fence = ($l | capture("^\\s*(?<f>`{3,}|~{3,})").f) | .pb = false | .code = false)
                 elif ($blank | not) and ($l | test("^(    |\t)")) and (.pb or .code) and (.list | not) then .code = true | .pb = false
                 else .out += [$l]
                     | .code = (if $blank then .code else false end)
                     | .pb = $blank
                     | .list = (if $blank then .list elif ($l | test("^ {0,3}([-*+]|[0-9]+[.)])\\s")) then true elif ($l | test("^[^ \t]")) then false else .list end)
                 end)
-            | .out | join("\n") | gsub("(?<!`)(?<t>`+)(?<b>[^`\n]|[^`\n][^\n]*?[^`\n])\\k<t>(?!`)"; "");
+            | .out | join("\n") | gsub("(?<!`)(?<t>`+)(?<b>[^`\n]|[^`\n](?:[^\n]|\\n(?!\\n))*?[^`\n])\\k<t>(?!`)"; "");
         # GitHub resolves [[Getting started]] to Getting-started and drops a #section from the page it names.
         def link_page: sub("#.*$"; "") | gsub(" "; "-");
         def links: [.content | prose | scan("\\[\\[([^\\]]*)\\]\\]")[0]];
         # GitHub image and file syntax ([[images/logo.png]], [[https://example.com/a.png|alt=x]]) names a file or a URL, not a page.
+        # For [[label|target]], check the target on the right; treat the left side as media only when the right side is empty or an image option (alt=..., width=..., etc.).
         def media: contains("/") or test("\\.(png|jpe?g|gif|svg|webp|pdf)$"; "i");
+        def image_opt: . == "" or test("^(alt|width|height|align)="; "i") or test("^(frame|border|left|right|center)$"; "i");
+        def is_media_link: if length > 1 then ((.[1] | media) or ((.[0] | media) and (.[1] | image_opt))) else (.[0] | media) end;
         if (type == "object" and (.pages | type) == "array"
             and all(.pages[]; type == "object" and (.name | type) == "string" and (.content | type) == "string")) | not
         then "the document is not JSON in the pages shape"
@@ -425,7 +428,7 @@ check() {
                 (.pages[] | select(.content | test("^\\s*$")) | "page \(.name | safe) is empty"),
                 (.pages[] | select(.content | utf8bytelength > $maxbytes) | "page \(.name | safe) is over \($maxbytes) bytes"),
                 (.pages[] | select(.content | contains("\ufffd")) | "page \(.name | safe) is not valid UTF-8"),
-                (.pages[] | .name as $n | [links[] | . as $raw | split("|") | select(((.[0] | media) or (length > 1 and (.[1] | media))) | not) | select((if length > 1 then .[1] else .[0] end) | link_page | . as $l | $names | index($l) != null | not) | $raw] | select(length > 0) | "page \($n | safe) links to [[\(.[0])]], which is not in the answer"),
+                (.pages[] | .name as $n | [links[] | . as $raw | split("|") | select(is_media_link | not) | select((if length > 1 then .[1] else .[0] end) | link_page | . as $l | $names | index($l) != null | not) | $raw] | select(length > 0) | "page \($n | safe) links to [[\(.[0])]], which is not in the answer"),
                 (if ($names | index("Home")) == null then "the answer has no Home page" else empty end),
                 (if ($names | index("_Sidebar")) == null then "the answer has no _Sidebar page" else empty end),
                 ($listed[] | select(. as $l | ($names | index($l)) == null) | "the answer lacks the listed page \(. | safe)")
@@ -1037,14 +1040,15 @@ fingerprint_lines() {
     printf 'repohooks\t%s\n' "$({ tree_hash "$hd"; [[ "$hd" == "$cgd/hooks" ]] || tree_hash "$cgd/hooks"; } | hash_stdin)"
     printf 'repoinfo\t%s\n' "$({ file_hash "$cgd/info/attributes"; file_hash "$cgd/info/exclude"; } | hash_stdin)"
     # What git resolves for ignore and attributes outside the repository: the files core.excludesFile and core.attributesFile name
-    # (a leading ~/ expanded; git reads no relative one) and the XDG defaults. A name added to the global ignore file hides a planted
-    # file from the status and untracked items; an absent file hashes as nothing.
+    # (a leading ~/ expanded; relative paths are resolved from the work tree root) and the XDG defaults. A name added to the global
+    # ignore file hides a planted file from the status and untracked items; an absent file hashes as nothing.
     printf 'gitignore\t%s\n' "$(
         {
             for f in core.excludesFile core.attributesFile; do
                 gh=$(git -C "$p" config --includes --get "$f" 2> /dev/null || true)
                 gh=${gh/#\~\//$home/}
-                [[ "$gh" != /* ]] || printf '%s %s\n' "$gh" "$(file_hash "$gh")"
+                [[ -z "$gh" || "$gh" == /* ]] || gh=$p/$gh
+                [[ -z "$gh" ]] || printf '%s %s\n' "$gh" "$(file_hash "$gh")"
             done
             for f in ignore attributes; do
                 printf '%s %s\n' "xdg-$f" "$(file_hash "${XDG_CONFIG_HOME:-$home/.config}/git/$f")"

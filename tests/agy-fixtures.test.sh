@@ -98,6 +98,23 @@ case_built_empties_scratch_before_each_session() {
     bash -c 'printf "%s\n" "$1" | awk "/bash \"\\\$built_cli\" session/ { exit } /find \"\\\$scratch\" -mindepth 1 ! -type l -exec chmod u\+rwX/ { n++ } END { exit n > 0 ? 0 : 1 }"' _ "$body"
   check "candidate_built: the scratch directory's contents are deleted before the session call" \
     bash -c 'printf "%s\n" "$1" | awk "/bash \"\\\$built_cli\" session/ { exit } /find \"\\\$scratch\" -mindepth 1 -delete/ { n++ } END { exit n > 0 ? 0 : 1 }"' _ "$body"
+  check "boundary-canary.sh: dk_run records exit 124 (timeout) in dkfail so it never reads as denied" \
+    bash -c 'awk "/^dk_run\(\) \{/,/^\}/" "$1" | grep -q "124" && awk "/^dk_run\(\) \{/,/^\}/" "$1" | grep -q "dkfail"' _ "$f"
+  check "boundary-canary.sh: agy_probes preserves obs=allowed when status=none" \
+    bash -c 'awk "/^agy_probes\(\) \{/,/^\}/" "$1" | grep -q "obs.*=.*allowed"' _ "$f"
+  # canary.sh exits 1 without overwriting canary-result.txt when timeout or sha256sum is missing
+  local ctmp cpath before after tool
+  # shellcheck disable=SC1091
+  . "$here/fixtures/path-without.sh"
+  ctmp=$(mktemp -d "${TMPDIR:-/tmp}/agy-canary-test.XXXXXX")
+  before=$(cksum "$fx/canary-result.txt")
+  for tool in timeout sha256sum; do
+    cpath=$(path_without "$ctmp/no-$tool" "$tool")
+    check "canary.sh exits 1 when $tool is missing" bash -c '! PATH="$1" bash "$2" >/dev/null 2>&1' _ "$cpath" "$fx/canary.sh"
+  done
+  after=$(cksum "$fx/canary-result.txt")
+  check "canary.sh does not overwrite canary-result.txt when tools are missing" test "$before" = "$after"
+  rm -rf "$ctmp"
 }
 
 # case_built_result_shape: the built candidate's recorded result. Every probe line has the expected

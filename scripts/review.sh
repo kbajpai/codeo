@@ -153,8 +153,7 @@ agy_env_strip() {
 # "unknown", as is an absent command. The probe runs with the same stripped environment as a review
 # (agy_env_strip).
 status() {
-    local command model bin installed=no signin=unknown claude=no rc=0
-    local -a bound=()
+    local command model secs installed=no signin=unknown claude=no rc=0
     # status never fails: a setting that settings refuses reads as its default here.
     command=$(agy_command 2> /dev/null) || command=agy
     model=$(agy_setting model "" 2> /dev/null) || model=""
@@ -165,9 +164,15 @@ status() {
     fi
     if [[ "$installed" == yes ]]; then
         agy_env_strip
+        local bin
+        secs=${CODEO_STATUS_TIMEOUT:-20}
+        [[ "$secs" =~ ^[1-9][0-9]*$ ]] || secs=20
         bin=$(codeo_timeout_bin)
-        [[ -z "$bin" ]] || bound=("$bin" -k 5 20)
-        env "${agy_strip[@]}" ${bound[@]+"${bound[@]}"} "$command" usage > /dev/null 2>&1 < /dev/null || rc=$?
+        if [[ -n "$bin" ]]; then
+            env "${agy_strip[@]}" "$bin" -k 5 "$secs" "$command" usage > /dev/null 2>&1 < /dev/null || rc=$?
+        else
+            codeo_run_bounded "$secs" env "${agy_strip[@]}" "$command" usage > /dev/null 2>&1 < /dev/null || rc=$?
+        fi
         case "$rc" in
             0) signin=yes ;;
             124 | 137 | 126 | 127) signin=unknown ;;
@@ -372,9 +377,17 @@ agy_failure_cause() {
 # quote that never closes: to the end of the line; in one level of JSON escaping an escaped quote or backslash inside the
 # value does not end it; a single-quoted value may open with `\'`), otherwise up to a space, quote or `&`; the name may be
 # followed by a quote of either kind, plain or escaped (`\"`), whatever quotes the value, with one level of JSON escaping; the
-# value of `code`, `access_token`, `refresh_token`, `id_token` and `key` in a URL query or fragment; the userinfo of a
-# URL, up to the last `@` before the first `/` or, when a `:` comes first, before the next space; 40 or more hex digits.
-# Keywords match in any case.
+# redact_credentials: standard input to standard output, replacing common token, header, credential-assignment and URL
+# forms with `<redacted>`. Kept byte-for-byte with codeo-track.sh (`tests/review.test.sh` pins the match): GitHub tokens;
+# `Bearer <word>`; `Authorization:` headers (preserving prose sentences like "Authorization: permission denied"); `token`
+# values of 20+ characters; `Cookie:` / `Set-Cookie:` lines; values after `api_key`/`api-key`/`apikey`, `password`,
+# `passwd`, `secret`, `secret_key`/`secret-key`, `secret_access_key`/`secret-access-key`, `access_token`/`access-token`,
+# `refresh_token`/`refresh-token` and `id_token`/`id-token` (with `=` or `:`, optional `==`/`=>`, quoted or unquoted,
+# including 1-2 letter or `$` quote prefixes such as `b'...'`, `u"..."`, `$'...'`, up to closing quote or whitespace/quote/`&`,
+# in plain text and one level of JSON escaping — text JSON-escaped more than once is not covered); the value of `code`,
+# `access_token`, `refresh_token`, `id_token` and `key` in a URL query or fragment (after `?`, `&`, `#`, `\u0026`, `&amp;`
+# or `%26`); the userinfo of a URL, up to the last `@` before the first `/` or, when a `:` comes first, before the next
+# space; 40 or more hex digits. Keywords match in any case.
 redact_credentials() {
     sed -E '
         s/(ghp_|gho_|ghu_|ghs_|ghr_|github_pat_)[A-Za-z0-9_]*/<redacted>/g
@@ -387,14 +400,14 @@ redact_credentials() {
         :rest
         s#([Tt][Oo][Kk][Ee][Nn])([ =:"'"'"']+)[A-Za-z0-9_+-][A-Za-z0-9_.~+/=-]{19,}#\1\2<redacted>#g
         s#(^|[^A-Za-z0-9])([Cc][Oo][Oo][Kk][Ii][Ee]\\?["'"'"']? *: *\\?["'"'"']?)[^ ].*#\1\2<redacted>#
-        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy])\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*\\")(\\\\\\"|\\\\\\\\|\\\\[^\\]|\\[^"\\]|[^\\])+\\"#\1<redacted>\\"#g
-        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy])\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*\\")(\\\\\\"|\\\\\\\\|\\\\[^\\]|\\[^"\\]|[^\\])+$#\1<redacted>#
-        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy])\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*")([^"\\]|\\.)+"#\1<redacted>"#g
-        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy])\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*")([^"\\]|\\.)+$#\1<redacted>#
-        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy])\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*\\?'"'"')[^'"'"']+'"'"'#\1<redacted>'"'"'#g
-        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy])\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*\\?'"'"')[^'"'"']+$#\1<redacted>#
-        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy])\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*)(\\[^"'"'"']|>[^ "'"'"'&]|[^[:space:]"'"'"'&=:>\\])[^ "'"'"'&]*#\1<redacted>#g
-        s#([?&#]([Cc][Oo][Dd][Ee]|[Aa][Cc][Cc][Ee][Ss][Ss][_-]?[Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-]?[Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-]?[Tt][Oo][Kk][Ee][Nn]|[Kk][Ee][Yy])=)[^& #"'"'"'<>]*#\1<redacted>#g
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss][_-][Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-][Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-][Tt][Oo][Kk][Ee][Nn])\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*)([A-Za-z]{1,2}|\$)?\\"(\\\\\\"|\\\\\\\\|\\\\[^\\]|\\[^"\\]|[^\\])+\\"#\1\\"<redacted>\\"#g
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss][_-][Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-][Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-][Tt][Oo][Kk][Ee][Nn])\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*)([A-Za-z]{1,2}|\$)?\\"(\\\\\\"|\\\\\\\\|\\\\[^\\]|\\[^"\\]|[^\\])+$#\1\\"<redacted>#
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss][_-][Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-][Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-][Tt][Oo][Kk][Ee][Nn])\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*)([A-Za-z]{1,2}|\$)?"([^"\\]|\\.)+"#\1"<redacted>"#g
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss][_-][Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-][Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-][Tt][Oo][Kk][Ee][Nn])\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*)([A-Za-z]{1,2}|\$)?"([^"\\]|\\.)+$#\1"<redacted>#
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss][_-][Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-][Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-][Tt][Oo][Kk][Ee][Nn])\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*)([A-Za-z]{1,2}|\$)?(\\?'"'"')[^'"'"']+'"'"'#\1\5<redacted>'"'"'#g
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss][_-][Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-][Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-][Tt][Oo][Kk][Ee][Nn])\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*)([A-Za-z]{1,2}|\$)?(\\?'"'"')[^'"'"']+$#\1\5<redacted>#
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss][_-][Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-][Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-][Tt][Oo][Kk][Ee][Nn])\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*)(\\[^"'"'"']|>[^[:space:]"'"'"'&]|[^[:space:]"'"'"'&=:>\\])[^[:space:]"'"'"'&]*#\1<redacted>#g
+        s#(([?&#]|\\[Uu]0026|&[Aa][Mm][Pp];|%26)([Cc][Oo][Dd][Ee]|[Aa][Cc][Cc][Ee][Ss][Ss][_-]?[Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-]?[Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-]?[Tt][Oo][Kk][Ee][Nn]|[Kk][Ee][Yy])=)[^& #"'"'"'<>\\]+#\1<redacted>#g
         s#://[^/ ]*(:[^ ]*)?@#://<redacted>@#g
         s/[0-9A-Fa-f]{40,}/<redacted>/g'
 }
@@ -411,7 +424,7 @@ redact_text() {
         s/AIza[A-Za-z0-9_-]{20,}/<redacted>/g' |
         if [[ -n $home && $home != / ]]; then
             home=${home%/}
-            esc=$(printf '%s' "$home" | sed 's/[][\.*^$+?(){}|#\\/]/\\&/g')
+            esc=$(printf '%s' "$home" | sed 's/[][\.*^$+?(){}|#\\]/\\&/g')
             sed -E "s#${esc}([^A-Za-z0-9_.-]|\$)#~\\1#g"
         else
             cat
@@ -744,10 +757,16 @@ write_listing() {
         echo "codeo: cannot list the repository copy" >&2
         exit 1
     fi
-    while IFS= read -r -d '' path; do
-        [[ "$path" != *[[:cntrl:]]* ]] || continue
-        printf '%s\n' "$path"
-    done < "$raw" > "$kept"
+    if ! (
+        while IFS= read -r -d '' path; do
+            [[ "$path" != *[[:cntrl:]]* ]] || continue
+            printf '%s\n' "$path" || exit 1
+        done < "$raw" > "$kept"
+    ) 2> /dev/null; then
+        rm -f -- "$raw" "$kept"
+        echo "codeo: cannot list the repository copy" >&2
+        exit 1
+    fi
     if ! LC_ALL=C sort "$kept" > "$dir/repo-files.txt"; then
         rm -f -- "$raw" "$kept" "$dir/repo-files.txt"
         echo "codeo: cannot list the repository copy" >&2
@@ -822,6 +841,7 @@ run() {
             fi
         fi
         base=$(basename -- "$f")
+        [[ "$base" != *[[:cntrl:]]* ]] || bad_setting "a file name with a control character is not accepted: $(printf '%s' "$f" | tr '[:cntrl:]' '?')"
         [[ "$base" != *[[:space:]]* ]] || bad_setting "a file name with a space is not accepted: $f"
         [[ -z "${seen[$base]:-}" ]] || bad_setting "two inputs are named $base"
         seen[$base]=1
@@ -1057,7 +1077,8 @@ run() {
         # shellcheck disable=SC2154
         (exec ${group[@]+"${group[@]}"} ${bound[@]+"${bound[@]}"} "${boundary_prefix[@]}" bash -c 'cd "$1" && shift && exec "$@"' _ "$agy_dir" "$boundary_agy" "${argv[@]}") 9>&- > "$out_file" 2> "$err_file" < /dev/null &
     else
-        # Kept outside $scratch: the staging directory is agy's working directory here and holds only the input.
+        # Kept outside $scratch: the staging directory is agy's working directory here and holds the input,
+        # any repository copies and repo-files.txt.
         brain_before=$(mktemp)
         # Set only once the listing is complete: a signal before this point, or a listing that fails, removes
         # nothing, since an empty or partial listing would make every existing directory look new.

@@ -269,11 +269,15 @@ if [[ $config_ok -eq 1 ]]; then
             fi
         fi
         if [[ $agy_found -eq 1 || "${agy_keys:-0}" =~ ^[1-9][0-9]*$ ]]; then
-            # Bounded by timeout, or gtimeout when timeout is absent; with neither (stock macOS) review.sh status runs unbounded, as its own probe does.
-            agy_bound=()
+            # Bounded by timeout, or gtimeout when timeout is absent, or a pure-bash watchdog when neither is on PATH.
+            agy_secs=${CODEO_DOCTOR_STATUS_TIMEOUT:-40}
+            [[ "$agy_secs" =~ ^[1-9][0-9]*$ ]] || agy_secs=40
             agy_bin=$(codeo_timeout_bin)
-            [[ -z $agy_bin ]] || agy_bound=("$agy_bin" 40)
-            fetch_start -q agy-status ${agy_bound[@]+"${agy_bound[@]}"} bash "$CODEO_PLUGIN_ROOT/scripts/review.sh" status
+            if [[ -n $agy_bin ]]; then
+                fetch_start -q agy-status "$agy_bin" "$agy_secs" bash "$CODEO_PLUGIN_ROOT/scripts/review.sh" status
+            else
+                fetch_start -q agy-status codeo_run_bounded "$agy_secs" bash "$CODEO_PLUGIN_ROOT/scripts/review.sh" status
+            fi
         fi
     fi
 
