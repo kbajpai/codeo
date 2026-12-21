@@ -7,7 +7,8 @@
   "runArgs": ["--name=${containerWorkspaceFolderBasename}", "--memory=4g"],
   "mounts": [
     "source=@CODENAME@-gh,target=/home/dev/.config/gh,type=volume",
-    "source=@CODENAME@-git,target=/home/dev/.config/git,type=volume"
+    "source=@CODENAME@-git,target=/home/dev/.config/git,type=volume",
+    "source=@CODENAME@-gemini,target=/home/dev/.gemini,type=volume"
   ],
   "containerEnv": {
     "GIT_CONFIG_GLOBAL": "/home/dev/.config/git/config"

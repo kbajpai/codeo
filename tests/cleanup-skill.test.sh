@@ -110,7 +110,7 @@ run() {
     (cd "$scratch/work" && PATH="$scratch/bin:$PATH" bash "$repo/scripts/cleanup.sh" 2>&1) || true
 }
 
-for bad in codeo-home codeo-gh codeo-git codeo-; do
+for bad in codeo-home codeo-gh codeo-git codeo-gemini codeo-; do
     out=$(run "${body//codeo-\{N\}/$bad}")
     [[ $out == $'70\tfailed\tname' ]] || check_fail "the overlay's pattern does not reject $bad: $out"
 done

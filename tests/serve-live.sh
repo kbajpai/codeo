@@ -39,7 +39,7 @@
 #   home container; the forced-command key refuses a shell; cleanup.
 #
 # Cases on a macOS host only (after serve check; "skip macOS docker config" elsewhere), proving the service's
-# Docker config under <serve home>/docker-config (CODEO_SERVE_HOME, else CODEO_HOME, else ~/codeo):
+# Docker config under <serve home>/docker-config (CODEO_SERVE_HOME, else CODEO_HOME, else legacy ~/codeo or ${XDG_DATA_HOME:-~/.local/share}/codeo):
 #   docker-config/config.json has no credsStore and holds "auths" (so Docker never asks the keychain), and names
 #   ~/.docker/cli-plugins when that directory exists;
 #   docker buildx answers under the service's config and the DOCKER_HOST that serve.conf records (docker_host=; none
@@ -80,7 +80,7 @@
 # The real-start checks leave codeo-<owner>-<issue> running; remove it yourself with `codeo rm <issue>`.
 #
 # When the run goes through the installed codeo (CODEO_BIN set or codeo on PATH), the launcher runs the copy it
-# downloaded into $CODEO_HOME/codeo-serve.sh (default ~/codeo), not the clone's; a differing copy fails a
+# downloaded into $CODEO_HOME/codeo-serve.sh (default ~/.local/share/codeo or legacy ~/codeo), not the clone's; a differing copy fails a
 # precondition (fix: cp .devcontainer/codeo-serve.sh $CODEO_HOME/codeo-serve.sh).
 #
 # Exit status: 0 every check passed (skips are not failures); 1 a check failed, or a precondition is missing
@@ -351,8 +351,20 @@ hostkey=${CODEO_SSHD_KEY:-/etc/ssh/ssh_host_ed25519_key.pub}
 docker image inspect "$image" >/dev/null 2>&1 || need "the image $image does not exist; run 'codeo home' once"
 [[ -f "$launch" && -f "$serve_sh" ]] || need "the clone lacks .devcontainer/codeo-serve.sh or scripts/home-launch.sh"
 # The installed codeo runs <serve home>/codeo-serve.sh, so a stale copy would test the wrong code.
+_default_codeo_home() {
+    local xdg
+    if [[ -n "${HOME:-}" && -d "$HOME/codeo" && ! -e "$HOME/codeo/.git" ]]; then
+        printf '%s\n' "$HOME/codeo"
+    elif [[ "${XDG_DATA_HOME:-}" == /* ]]; then
+        xdg=$XDG_DATA_HOME
+        while [[ "$xdg" == */ && "$xdg" != / ]]; do xdg=${xdg%/}; done
+        printf '%s\n' "${xdg%/}/codeo"
+    else
+        printf '%s\n' "${HOME:-}/.local/share/codeo"
+    fi
+}
 if [[ -n "${CODEO_BIN:-}" ]] || command -v codeo >/dev/null 2>&1; then
-    installed_sh="${CODEO_HOME:-$HOME/codeo}/codeo-serve.sh"
+    installed_sh="${CODEO_HOME:-$(_default_codeo_home)}/codeo-serve.sh"
     case $installed_sh in /*) ;; *) installed_sh=$PWD/$installed_sh ;; esac
     if [[ -f "$installed_sh" ]] && ! cmp -s "$installed_sh" "$serve_sh"; then
         need "$installed_sh differs from the clone's .devcontainer/codeo-serve.sh, and codeo runs that copy, so this run would test the wrong code; fix: cp .devcontainer/codeo-serve.sh $installed_sh"
@@ -368,7 +380,7 @@ check_run "serve check after install" 0 "volume $serve_volume: present" serve_cm
 # 2a. macOS only: the service's Docker config keeps the CLI plugins and never names a credential helper.
 macos_docker_config() {
     local home_d cfg bin ctx marker serve_home conf_host
-    serve_home="${CODEO_SERVE_HOME:-${CODEO_HOME:-$HOME/codeo}}"
+    serve_home="${CODEO_SERVE_HOME:-${CODEO_HOME:-$(_default_codeo_home)}}"
     home_d="$serve_home/docker-config"
     # The engine may be reached through a Docker context: use the DOCKER_HOST serve.conf records, none when absent.
     conf_host=""

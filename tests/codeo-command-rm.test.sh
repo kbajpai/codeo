@@ -1334,8 +1334,7 @@ t_rm_container_with_git_checkout_home_goes_ahead() {
     cm_run rm 152
     cm_nohome=""
     [[ "$cm_status" -eq 0 && "$cm_out" == "removed codeo-alice-152 "* ]] || fail "exit $cm_status out=$cm_out err=$cm_err"
-    [[ "$(grep -c 'codeo: note:' <<<"$cm_err")" -eq 1 ]] || fail "want one note: $cm_err"
-    ! grep -q '^curl ' "$cm_dir/calls" || fail "downloaded: $(cat "$cm_dir/calls")"
+    [[ -x "$cm_dir/h/.local/share/codeo/codeo-track.sh" ]] || fail "did not install tracker into ~/.local/share/codeo"
     [[ "$(ls -A "$cm_dir/h/codeo")" == ".git" ]] || fail "wrote into ~/codeo: $(ls -A "$cm_dir/h/codeo")"
 }
 

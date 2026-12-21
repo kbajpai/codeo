@@ -1,4 +1,4 @@
-.\" codeo-template: 73
+.\" codeo-template: 75
 .TH CODEO 1 "2026-12-21" "codeo 1.5.1" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container or an sbx sandbox
@@ -28,7 +28,10 @@ and
 which live in
 .B $CODEO_HOME
 (default
-.BR ~/@CODENAME@ ).
+.BR ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@ ,
+or
+.B ~/@CODENAME@
+when that already exists as a directory and is not a git checkout).
 A bad or missing argument, or an unknown command, prints a short usage on stderr, exits 2 and runs nothing.
 \fB\-h\fR or \fB\-\-help\fR among a command's arguments, before any \fB\-\-\fR, prints that command's help;
 after a \fB\-\-\fR, an argument that begins with \- is a usage error.
@@ -263,11 +266,11 @@ The dev container image is built from the first of these that applies: \fBCODEO_
 The build says which source it used.
 .TP
 .B CODEO_HOME
-The directory holding the scripts and sandbox clones (default \fB~/@CODENAME@\fR).
+The directory holding the scripts and sandbox clones (default \fB${XDG_DATA_HOME:-~/.local/share}/@CODENAME@\fR, or \fB~/@CODENAME@\fR when that already exists as a directory and is not a git checkout).
 .TP
 .B CODEO_OWNER
 Ignored. Your dev containers belong to your GitHub login (\fBgh api user\fR); with no login \fBlist\fR (when \fBdocker\fR is installed and answers), \fBhome\fR, \fBopen\fR, \fBrm\fR, \fBshell\fR, \fBissue\fR, \fBserve install\fR, \fBserve check\fR, \fBserve uninstall\fR, \fBserve add\fR and \fBserve remove\fR print \fBcannot tell who you are: gh could not answer. Sign in with gh auth login; on a macOS host reached over ssh the token must not sit in the locked login keychain (gh auth login \-\-insecure\-storage)\fR (\fBrm\fR and \fBshell\fR do not ask with \fB\-\-sandbox\fR, \fBopen\fR does not ask with \fB\-\-sandbox\fR, and \fBissue\fR does not ask with \fB\-\-sandbox\fR or when \fBcodeo default sandbox\fR saved the sandbox as the default and \fB\-\-container\fR is not given). \fBhome\fR and \fBshell home\fR, and \fBissue\fR unless it starts a sandbox, print \fBDocker is not available\fR before they ask, when Docker is missing or does not answer. The other serve verbs (hosts, authorize, deauthorize and holds) do not ask, and neither does \fBserve uninstall\fR on a worker with a name. A refusal prints \fBnote: CODEO_OWNER is ignored\fR when it is set.
-The login names the containers (\fB@CODENAME@\-\fIowner\fB\-\fIN\fR) and the per-owner \fBgh\fR and \fBgit\fR credential volumes (\fB@CODENAME@\-gh\-\fIowner\fR, \fB@CODENAME@\-git\-\fIowner\fR).
+The login names the containers (\fB@CODENAME@\-\fIowner\fB\-\fIN\fR) and the per-owner \fBgh\fR, \fBgit\fR and \fBgemini\fR credential volumes (\fB@CODENAME@\-gh\-\fIowner\fR, \fB@CODENAME@\-git\-\fIowner\fR, \fB@CODENAME@\-gemini\-\fIowner\fR).
 .TP
 .B CODEO_RAW_URL
 The whole base URL \fBcodeo update\fR downloads from, the scripts and the man page; no release is looked up, \fBSHA256SUMS\fR is not checked, and \fB\-\-version\fR with it is a usage error.
@@ -291,7 +294,7 @@ The container's clone and the proof checks of \fBcodeo rm\fR try the container's
 \fBcodeo done\fR fetches in the home container (or the host clone, when that is the home) under that environment's own credentials; only the sandbox route clones with the host's git and its credentials.
 .TP
 .B CODEO_SERVE_HOME
-Where \fBserve.conf\fR and \fBpool.conf\fR live (default \fB$CODEO_HOME\fR, else \fB~/@CODENAME@\fR).
+Where \fBserve.conf\fR and \fBpool.conf\fR live (default \fB$CODEO_HOME\fR, else \fB~/@CODENAME@\fR when that already exists as a directory and is not a git checkout, else \fB${XDG_DATA_HOME:-~/.local/share}/@CODENAME@\fR).
 .TP
 .B CODEO_POOL_TIMEOUT
 Seconds a pool host gets to answer a lookup or status call before it is abandoned and reads as \fBdocker did not answer\fR (a positive number; default 20, 0 and anything else is 20).
@@ -341,6 +344,9 @@ The Mac \fBcodeo gate\fR runs \fBtests/mac\-check.sh\fR on over ssh; it override
 .B XDG_CONFIG_HOME
 Where \fBcodeo gate config\fR keeps your own gate settings: \fBcodeo/gate.json\fR under it when it is an absolute path, else under \fB$HOME/.config\fR.
 .TP
+.B XDG_DATA_HOME
+Where \fBcodeo\fR keeps its default internal state directory (\fB@CODENAME@\fR under it when it is an absolute path, else under \fB$HOME/.local/share\fR) when \fBCODEO_HOME\fR is unset and legacy \fB~/@CODENAME@\fR is absent or a git checkout.
+.TP
 .B HOME
 Where \fBcodeo update\fR installs this page (\fB$HOME/.local/share/man/man1\fR) and the completions (\fB$HOME/.local/share/bash\-completion/completions\fR, \fB$HOME/.local/share/zsh/site\-functions\fR).
 Any other \fBcodeo\fR command installs the page there when it is missing.
@@ -350,7 +356,7 @@ Any other \fBcodeo\fR command installs the page there when it is missing.
 The command.
 .TP
 .B $CODEO_HOME
-Default \fB~/@CODENAME@\fR.
+Default \fB${XDG_DATA_HOME:-~/.local/share}/@CODENAME@\fR (or legacy \fB~/@CODENAME@\fR when it already exists as a directory and is not a git checkout).
 Holds \fBcodeo-container.sh\fR, \fBcodeo-host.sh\fR, \fBcodeo-track.sh\fR, \fBcodeo-serve.sh\fR, \fBcodeo-pool.sh\fR and \fBcodeo-sandbox.sh\fR, the file \fBpool.conf\fR, and the sandbox clones.
 .TP
 .B $CODEO_HOME/default

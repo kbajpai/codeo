@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 5
+# codeo-template: 6
 # Prints a record of the host machine's facts (name, user, OS, CPUs, memory, LAN address, Wi-Fi)
 # for the launchers to store in the host's home directory. Bash 3.2 and macOS portable; reads
 # local commands and files only, never a network service, and never evals or sources anything.
@@ -178,10 +178,29 @@ fact_name() {
 # fact_pool: pool_role (controller, worker or none) and pool_name (the serve name, unnamed when a role has none, none exactly
 # when pool_role is none). A copy of machine_role in codeo-pool.sh, written for bash 3.2 and standing alone: keep it in step
 # with codeo-pool.sh. serve.conf is read with a line loop (never sourced), a trailing CR dropped, under CODEO_SERVE_HOME,
-# else CODEO_HOME, else $HOME/codeo. First match wins: role= controller or worker (any other value ignored); kind=installed
-# or a serve.known_hosts file is a controller; name=local is a controller; any other name= is a worker; else none.
+# else CODEO_HOME, else legacy $HOME/codeo when it exists as a directory and is not a git checkout, else
+# ${XDG_DATA_HOME:-$HOME/.local/share}/codeo. First match wins: role= controller or worker (any other value ignored);
+# kind=installed or a serve.known_hosts file is a controller; name=local is a controller; any other name= is a worker; else none.
+default_home() {
+    local xdg
+    if [[ -n "${HOME:-}" && -d "$HOME/codeo" && ! -e "$HOME/codeo/.git" ]]; then
+        printf '%s\n' "$HOME/codeo"
+        return 0
+    fi
+    if [[ "${XDG_DATA_HOME:-}" == /* ]]; then
+        xdg=$XDG_DATA_HOME
+        while [[ "$xdg" == */ && "$xdg" != / ]]; do xdg=${xdg%/}; done
+        printf '%s\n' "${xdg%/}/codeo"
+        return 0
+    fi
+    printf '%s\n' "${HOME:-}/.local/share/codeo"
+}
 fact_pool() {
-    local home=${CODEO_SERVE_HOME:-${CODEO_HOME:-${HOME:-}/codeo}} conf key value role= kind= name= prole=none pname=none
+    local home conf key value role= kind= name= prole=none pname=none
+    if [[ -n "${CODEO_SERVE_HOME:-}" ]]; then home=$CODEO_SERVE_HOME
+    elif [[ -n "${CODEO_HOME:-}" ]]; then home=$CODEO_HOME
+    else home=$(default_home)
+    fi
     conf=$home/serve.conf
     if [[ -r $conf && -f $conf ]]; then
         while IFS='=' read -r key value || [[ -n $key ]]; do

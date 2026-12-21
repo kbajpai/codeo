@@ -167,6 +167,21 @@ t_pool_controller_from_the_default_home() {
     want "pool_name=local"
 }
 
+t_pool_controller_from_xdg_default_home() {
+    current=pool_controller_from_xdg_default_home
+    hs_setup poolxdg linux
+    mkdir -p "$hs_dir/home/codeo/.git" "$hs_dir/home/.local/share/codeo"
+    printf 'name=local\n' >"$hs_dir/home/.local/share/codeo/serve.conf"
+    HS_ENV="CODEO_SERVE_HOME=" hs_capture
+    want "pool_role=controller"
+    want "pool_name=local"
+    mkdir -p "$hs_dir/xdg/codeo"
+    printf 'role=worker\nname=w9\n' >"$hs_dir/xdg/codeo/serve.conf"
+    HS_ENV="CODEO_SERVE_HOME= XDG_DATA_HOME=$hs_dir/xdg" hs_capture
+    want "pool_role=worker"
+    want "pool_name=w9"
+}
+
 t_pool_worker_from_a_name() {
     current=pool_worker_from_a_name
     hs_setup pw linux
@@ -1029,6 +1044,7 @@ cases=(
     t_pool_none_without_serve_conf
     t_pool_controller_from_name_local
     t_pool_controller_from_the_default_home
+    t_pool_controller_from_xdg_default_home
     t_pool_worker_from_a_name
     t_pool_role_key_wins_over_name
     t_pool_unknown_role_value_is_ignored

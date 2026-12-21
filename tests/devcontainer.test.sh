@@ -145,8 +145,31 @@ no_workspace_trust_setting_in_devcontainer_json() {
 }
 
 volumes_hold_the_gh_login_and_the_git_config() {
-    jq -e '.mounts == ["source=codeo-gh,target=/home/dev/.config/gh,type=volume","source=codeo-git,target=/home/dev/.config/git,type=volume"]' "$(dc_json)" >/dev/null \
-        || fail 'mounts is not the codeo-gh volume at /home/dev/.config/gh then the codeo-git volume at /home/dev/.config/git'
+    jq -e '.mounts == ["source=codeo-gh,target=/home/dev/.config/gh,type=volume","source=codeo-git,target=/home/dev/.config/git,type=volume","source=codeo-gemini,target=/home/dev/.gemini,type=volume"]' "$(dc_json)" >/dev/null \
+        || fail 'mounts is not the codeo-gh, codeo-git and codeo-gemini volumes'
+}
+
+dockerfile_creates_and_cleans_gemini_dir() {
+    local code
+    code=$(dockerfile_code) || { fail 'Dockerfile unreadable'; return 0; }
+    grep -q '/home/${USERNAME}/\.gemini' <<<"$code" || fail 'Dockerfile does not create /home/${USERNAME}/.gemini'
+    grep -q 'find "/home/${USERNAME}/\.gemini" -mindepth 1 -maxdepth 1 -exec rm -rf {} +' <<<"$code" || fail 'Dockerfile does not strip build-time ~/.gemini state'
+}
+
+start_seeds_agy_settings_idempotently_and_never_clobbers_user_rules() {
+    ds_setup agyseed || return 0
+    ds_lock_ready
+    ((ds_rc == 0)) || fail "first run exit $ds_rc: $ds_err"
+    local sf="$ds_dir/home/.gemini/antigravity-cli/settings.json"
+    [[ -f $sf ]] || { fail "settings.json not seeded at $sf"; return 0; }
+    jq -e '(.permissions.deny | index("command(rm -rf)")) != null and (.permissions.ask | index("command(sudo)")) != null' "$sf" >/dev/null \
+        || fail "seeded settings.json lacks baseline deny/ask rules: $(cat "$sf")"
+    [[ ! -e "$ds_dir/home/.gemini/config/config.json" ]] || fail "touched ~/.gemini/config/config.json"
+    # Existing user rules must never be overwritten on a second start.
+    printf '{"permissions":{"allow":["command(make test)"]}}\n' > "$sf"
+    ds_lock_ready
+    ((ds_rc == 0)) || fail "second run exit $ds_rc: $ds_err"
+    [[ "$(cat "$sf")" == '{"permissions":{"allow":["command(make test)"]}}' ]] || fail "clobbered user settings.json: $(cat "$sf")"
 }
 
 git_config_global_points_into_the_git_volume() {
@@ -3700,6 +3723,8 @@ cases=(
     docs_describe_open_of_a_container
     docs_changelog_names_folder_trust
     every_plugins_test_is_listed
+    dockerfile_creates_and_cleans_gemini_dir
+    start_seeds_agy_settings_idempotently_and_never_clobbers_user_rules
 )
 
 for current in "${cases[@]}"; do

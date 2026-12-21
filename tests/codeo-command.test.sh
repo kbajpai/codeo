@@ -1088,35 +1088,14 @@ t_home_checkout_collision() {
     cm_setup "$current"
     mkdir -p "$cm_dir/h/codeo/.git"
     cm_nohome=1 cm_run list
-    [[ "$cm_status" -eq 1 ]] || fail "list: exit $cm_status, want 1"
-    [[ "$cm_err" == "codeo: ~/codeo is a git checkout; set CODEO_HOME to the directory codeo should keep its files in" ]] ||
-        fail "list: stderr is '$cm_err'"
+    [[ "$cm_status" -eq 0 ]] || fail "list with git clone at ~/codeo: exit $cm_status, err: $cm_err"
     home_untouched list
-    [[ ! -s "$cm_dir/calls" ]] || fail "list made calls: $(cat "$cm_dir/calls")"
-    cm_nohome=1 cm_run issue 5
-    [[ "$cm_status" -eq 1 ]] || fail "issue: exit $cm_status, want 1"
-    [[ "$cm_err" == "codeo: ~/codeo is a git checkout; set CODEO_HOME to the directory codeo should keep its files in" ]] ||
-        fail "issue: stderr is '$cm_err'"
-    home_untouched issue
-    expect_no_script
-    cm_nohome=1 cm_run issue 5 --container
-    [[ "$cm_status" -eq 1 ]] || fail "issue --container: exit $cm_status, want 1"
-    [[ "$cm_err" == "codeo: ~/codeo is a git checkout; set CODEO_HOME to the directory codeo should keep its files in" ]] ||
-        fail "issue --container: stderr is '$cm_err'"
-    expect_no_script
-    cm_nohome=1 cm_run issue 5 --sandbox --rebuild
-    [[ "$cm_status" -eq 2 ]] || fail "issue --sandbox --rebuild: exit $cm_status, want 2"
-    grep -q '^usage:' "$cm_dir/err" || fail "issue --sandbox --rebuild: no usage"
-    [[ "$(tail -n 1 "$cm_dir/err")" == "codeo: --rebuild applies only to a container, and the kind here is a sandbox" ]] ||
-        fail "issue --sandbox --rebuild: last line is '$(tail -n 1 "$cm_dir/err")'"
-    cm_nohome=1 cm_run issue 5 --rebuild
-    [[ "$cm_status" -eq 1 ]] || fail "issue --rebuild: exit $cm_status, want 1"
-    [[ "$cm_err" == "codeo: ~/codeo is a git checkout; set CODEO_HOME to the directory codeo should keep its files in" ]] ||
-        fail "issue --rebuild: stderr is '$cm_err'"
-    expect_no_script
     cm_nohome=1 cm_run default sandbox
-    [[ "$cm_status" -eq 1 ]] || fail "default: exit $cm_status, want 1"
+    [[ "$cm_status" -eq 0 ]] || fail "default sandbox with git clone at ~/codeo: exit $cm_status, err: $cm_err"
     home_untouched default
+    [[ "$(cat "$cm_dir/h/.local/share/codeo/default")" == sandbox ]] || fail "default not written to XDG home"
+    cm_nohome=1 cm_run default
+    [[ "$cm_status" -eq 0 && "$cm_out" == sandbox ]] || fail "default read: exit $cm_status out='$cm_out' err='$cm_err'"
     cm_nohome=1 cm_run default bogus
     [[ "$cm_status" -eq 2 ]] || fail "default bogus: exit $cm_status, want 2"
     grep -q "^usage:" "$cm_dir/err" || fail "default bogus: no usage"
@@ -1131,20 +1110,15 @@ t_home_checkout_collision() {
 }
 
 t_home_checkout_collision_stops_go_and_sandbox_done() {
-    local want="~/codeo is a git checkout; set CODEO_HOME to the directory codeo should keep its files in" c acted
-    local -a cmds=("go 5" "shell 5 --sandbox" "update" "open 5 --sandbox" "rm 5 --sandbox" "done 5 --sandbox")
-    for c in "${cmds[@]}"; do
-        done_setup "$current"
-        mkdir -p "$cm_dir/h/codeo/.git"
-        # shellcheck disable=SC2086
-        cm_nohome=1 done_run $c
-        [[ "$cm_status" -eq 1 ]] || fail "$c: exit $cm_status, want 1, err: $cm_err"
-        [[ "$cm_err" == *"$want" ]] || fail "$c: stderr is '$cm_err'"
-        home_untouched "$c"
-        expect_no_script
-        acted=$(grep -cE '^(docker (rm|run|start|stop)|sbx (rm|run))' "$cm_dir/calls" || true)
-        [[ "$acted" -eq 0 ]] || fail "$c: acted: $(cat "$cm_dir/calls")"
-    done
+    cm_setup "$current"
+    mkdir -p "$cm_dir/h/codeo/.git" "$cm_dir/h/.local/share/codeo"
+    printf '#!/bin/bash\necho "codeo-sandbox.sh $* pwd=$PWD" >>"%s/calls"\n' "$cm_dir" >"$cm_dir/h/.local/share/codeo/codeo-sandbox.sh"
+    printf '#!/bin/bash\nexit 0\n' >"$cm_dir/h/.local/share/codeo/codeo-host.sh"
+    chmod +x "$cm_dir/h/.local/share/codeo/codeo-sandbox.sh" "$cm_dir/h/.local/share/codeo/codeo-host.sh"
+    cm_nohome=1 cm_run issue 5 feat/5-x --sandbox
+    [[ "$cm_status" -eq 0 ]] || fail "issue --sandbox with git clone at ~/codeo: exit $cm_status, err: $cm_err"
+    home_untouched "issue --sandbox"
+    expect_call "codeo-sandbox.sh issue 5 feat/5-x pwd=$cm_dir/h/.local/share/codeo"
 }
 
 t_home_checkout_collision_git_file() {
@@ -1152,17 +1126,51 @@ t_home_checkout_collision_git_file() {
     mkdir -p "$cm_dir/h/codeo"
     echo "gitdir: elsewhere" >"$cm_dir/h/codeo/.git"
     cm_nohome=1 cm_run list
-    [[ "$cm_status" -eq 1 ]] || fail "list: exit $cm_status, want 1"
-    [[ "$cm_err" == "codeo: ~/codeo is a git checkout; set CODEO_HOME to the directory codeo should keep its files in" ]] ||
-        fail "list: stderr is '$cm_err'"
+    [[ "$cm_status" -eq 0 ]] || fail "list with .git file at ~/codeo: exit $cm_status, err: $cm_err"
     home_untouched list
     cm_nohome=1 cm_run default sandbox
-    [[ "$cm_status" -eq 1 ]] || fail "default: exit $cm_status, want 1"
+    [[ "$cm_status" -eq 0 ]] || fail "default with .git file at ~/codeo: exit $cm_status, err: $cm_err"
     home_untouched default
+    [[ "$(cat "$cm_dir/h/.local/share/codeo/default")" == sandbox ]] || fail "default not written to XDG home"
     cm_nohome=1 cm_run default bogus
     [[ "$cm_status" -eq 2 ]] || fail "default bogus: exit $cm_status, want 2"
     grep -q '^usage:' "$cm_dir/err" || fail "default bogus: no usage"
     home_untouched "default bogus"
+}
+
+t_home_dir_xdg_and_legacy_precedence() {
+    # 1. Fresh host: uses ~/.local/share/codeo and never creates ~/codeo.
+    cm_setup "$current-fresh"
+    cm_nohome=1 cm_run default sandbox
+    [[ "$cm_status" -eq 0 ]] || fail "fresh: exit $cm_status, err: $cm_err"
+    [[ "$(cat "$cm_dir/h/.local/share/codeo/default")" == sandbox ]] || fail "fresh: default not in ~/.local/share/codeo"
+    [[ ! -e "$cm_dir/h/codeo" ]] || fail "fresh: ~/codeo was created"
+
+    # 2. XDG_DATA_HOME override (with trailing slash) and relative XDG_DATA_HOME ignored.
+    cm_setup "$current-xdg"
+    XDG_DATA_HOME="$cm_dir/xdg/" cm_nohome=1 cm_run default sandbox
+    [[ "$cm_status" -eq 0 ]] || fail "xdg: exit $cm_status, err: $cm_err"
+    [[ "$(cat "$cm_dir/xdg/codeo/default")" == sandbox ]] || fail "xdg: default not in \$XDG_DATA_HOME/codeo"
+    [[ ! -e "$cm_dir/h/codeo" && ! -e "$cm_dir/h/.local/share/codeo" ]] || fail "xdg: created fallback dirs"
+    XDG_DATA_HOME="rel/xdg" cm_nohome=1 cm_run default container
+    [[ "$cm_status" -eq 0 ]] || fail "rel xdg: exit $cm_status, err: $cm_err"
+    [[ "$(cat "$cm_dir/h/.local/share/codeo/default")" == container ]] || fail "rel xdg: did not fall back to ~/.local/share/codeo"
+
+    # 3. Legacy ~/codeo (existing dir without .git) wins over XDG_DATA_HOME.
+    cm_setup "$current-legacy"
+    mkdir -p "$cm_dir/h/codeo"
+    XDG_DATA_HOME="$cm_dir/xdg" cm_nohome=1 cm_run default sandbox
+    [[ "$cm_status" -eq 0 ]] || fail "legacy: exit $cm_status, err: $cm_err"
+    [[ "$(cat "$cm_dir/h/codeo/default")" == sandbox ]] || fail "legacy: default not in ~/codeo"
+    [[ ! -e "$cm_dir/xdg/codeo" && ! -e "$cm_dir/h/.local/share/codeo" ]] || fail "legacy: wrote XDG dir"
+
+    # 4. Explicit CODEO_HOME always wins over both legacy ~/codeo and XDG_DATA_HOME.
+    cm_setup "$current-explicit"
+    mkdir -p "$cm_dir/h/codeo"
+    XDG_DATA_HOME="$cm_dir/xdg" cm_run default sandbox
+    [[ "$cm_status" -eq 0 ]] || fail "explicit: exit $cm_status, err: $cm_err"
+    [[ "$(cat "$cm_home/default")" == sandbox ]] || fail "explicit: default not in CODEO_HOME"
+    [[ ! -e "$cm_dir/h/codeo/default" && ! -e "$cm_dir/xdg/codeo" ]] || fail "explicit: wrote outside CODEO_HOME"
 }
 
 t_default_mkdir_failure_is_one_line() {
@@ -2668,6 +2676,7 @@ cases=(
     t_home_checkout_collision
     t_home_checkout_collision_git_file
     t_home_checkout_collision_stops_go_and_sandbox_done
+    t_home_dir_xdg_and_legacy_precedence
     t_default_mkdir_failure_is_one_line
     t_home_unset
     t_home_dir_uncreatable

@@ -68,9 +68,10 @@ no_shipped_file_names_codeo_where_the_project_belongs() {
     # is the repository, the container, volume and sandbox names, a ~/codeo home directory and the window titles.
     # One allowed exception: the header comment of .devcontainer/scripts/session-title.sh, a script codeo ships as it is,
     # quotes the window titles of codeo's own window-title.sh. It is a comment, not a name the project sees run.
-    grep -q '/shop}' "$d/.devcontainer/codeo-host.sh" || fail "codeo-host.sh does not read the project's serve home"
-    ! grep -q '/codeo}' "$d/.devcontainer/codeo-host.sh" || fail "codeo-host.sh hardcodes the codeo serve home"
-    hits=$(grep -rInE 'kbajpai|codeo-(home|gh|git|dev|live|serve-|[0-9]|<N>)|codeo-\$(\{?[1nN]|num|target)|~/codeo([^-.a-zA-Z]|$)|codeo \[(home|#)' "$d" --exclude-dir=.git --exclude=config.json || true)
+    grep -q '/.local/share/shop"' "$d/.devcontainer/codeo-host.sh" || fail "codeo-host.sh does not read the project's XDG serve home"
+    grep -q '/shop"' "$d/.devcontainer/codeo-host.sh" || fail "codeo-host.sh does not read the project's legacy serve home"
+    ! grep -q '/codeo"' "$d/.devcontainer/codeo-host.sh" || fail "codeo-host.sh hardcodes the codeo serve home"
+    hits=$(grep -rInE 'kbajpai|codeo-(home|gh|git|gemini|dev|live|serve-|[0-9]|<N>)|codeo-\$(\{?[1nN]|num|target)|~/(\.local/share/)?codeo([^-.a-zA-Z]|$)|codeo \[(home|#)' "$d" --exclude-dir=.git --exclude=config.json || true)
     hits=$(grep -v "/[.]devcontainer/scripts/session-title[.]sh:[0-9]*:#" <<<"$hits" || true)
     [[ -z $hits ]] || fail "codeo's names remain: $hits"
 }
