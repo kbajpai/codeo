@@ -805,16 +805,50 @@ plugins_changed=0
 
 # claude_at <scope> <args...>: claude, never reading the script from stdin. User scope runs from $HOME,
 # so no project's settings are involved; project scope always runs from the project's top level,
-# wherever the installer was started.
+# wherever the installer was started. With a token held, git inside claude receives a temporary
+# scoped credential helper for https://github.com while GH_TOKEN and GITHUB_TOKEN are unset from
+# claude's own process environment; the helper directory is removed when the call ends.
 claude_at() {
-    local s=$1 top
+    local s=$1 top dir="" old_umask i q_helper
     shift
     if [[ $s == user ]]; then
-        (cd "$HOME" && gh_git_run claude "$@" </dev/null)
+        top=$HOME
     else
         top=$(project_root) || die "project scope must run inside the project's git repository"
-        (cd "$top" && gh_git_run claude "$@" </dev/null)
     fi
+    if [[ -z $gh_tok ]]; then
+        (cd "$top" && claude "$@" </dev/null)
+        return
+    fi
+    (
+        old_umask=$(umask)
+        umask 077
+        dir=$(mktemp -d "${TMPDIR:-/tmp}/codeo-git-auth.XXXXXX") || exit 1
+        trap 'rm -rf "$dir"' EXIT
+        printf '%s\n' "$gh_tok" >"$dir/token"
+        cat >"$dir/credential-helper" <<'HELPER'
+#!/bin/sh
+[ "${1:-}" = get ] || exit 0
+d=${0%/*}
+IFS= read -r tok <"$d/token" || exit 1
+if command -v gh >/dev/null 2>&1; then
+    GH_TOKEN=$tok exec gh auth git-credential "$@"
+fi
+printf 'username=x-access-token\npassword=%s\n' "$tok"
+HELPER
+        chmod 700 "$dir/credential-helper"
+        umask "$old_umask"
+        i=${GIT_CONFIG_COUNT:-0}
+        case $i in "" | *[!0-9]*) i=0 ;; esac
+        q_helper="'${dir//\'/\'\\\'\'}/credential-helper'"
+        unset GH_TOKEN GITHUB_TOKEN
+        export "GIT_CONFIG_KEY_$i=credential.https://github.com.helper"
+        export "GIT_CONFIG_VALUE_$i="
+        export "GIT_CONFIG_KEY_$((i + 1))=credential.https://github.com.helper"
+        export "GIT_CONFIG_VALUE_$((i + 1))=!$q_helper"
+        export "GIT_CONFIG_COUNT=$((i + 2))"
+        cd "$top" && claude "$@" </dev/null
+    )
 }
 
 # last_line <text>: the last non-blank line, "claude failed" when there is none.

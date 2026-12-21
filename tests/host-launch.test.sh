@@ -310,7 +310,9 @@ case "$1" in
         case "$*" in
             *"test -s"*) exit 0 ;;
             *" test -d "*) [[ -e "$d/clone" ]] || exit 1 ;;
-            *" git clone "*) : >"$d/clone" ;;
+            *" clone "*)
+                if [[ -e "$d/clone_unauth_fail" && "$*" != *" -e GH_TOKEN "* ]]; then exit 1; fi
+                : >"$d/clone" ;;
         esac ;;
 esac
 exit 0
@@ -435,11 +437,13 @@ t_private_clone_forwards_the_token_by_name() {
     # The token comes only from `gh auth token`: neither GH_TOKEN nor GITHUB_TOKEN is in the launcher's environment,
     # so the exec's GH_TOKEN can only be there because the code sets it for that one command.
     printf '%s\n' "$pv_tok" >"$pv_dir/gh_token"
+    # Container lacks its own credentials, so the first unauthenticated clone fails and triggers the host-token fallback.
+    : >"$pv_dir/clone_unauth_fail"
     pv_run "" home
     [[ "$pv_rc" == 0 ]] || fail "home exited $pv_rc: $pv_err"
     local call
-    call=$(grep ' git clone ' "$pv_dir/calls") || true
-    [[ "$call" == 'exec -e GH_TOKEN -e GIT_CONFIG_KEY_0=credential.https://github.com.helper -e GIT_CONFIG_VALUE_0= -e GIT_CONFIG_KEY_1=credential.https://github.com.helper -e GIT_CONFIG_VALUE_1=!gh auth git-credential -e GIT_CONFIG_COUNT=2 codeo-tester-home git clone --branch main https://github.com/kbajpai/codeo.git /workspaces/codeo-home' ]] || fail "clone argv: $call"
+    call=$(grep ' -e GH_TOKEN ' "$pv_dir/calls") || true
+    [[ "$call" == 'exec -e GH_TOKEN -e GIT_CONFIG_NOSYSTEM=1 -e GIT_CONFIG_GLOBAL=/dev/null -e GIT_CONFIG_KEY_0=credential.https://github.com.helper -e GIT_CONFIG_VALUE_0= -e GIT_CONFIG_KEY_1=credential.https://github.com.helper -e GIT_CONFIG_VALUE_1=!gh auth git-credential -e GIT_CONFIG_COUNT=2 codeo-tester-home git -c http.proxy= -c http.sslVerify=true -c core.hooksPath=/dev/null -c core.fsmonitor=false clone --branch main https://github.com/kbajpai/codeo.git /workspaces/codeo-home' ]] || fail "clone argv: $call"
     grep -qx "GH_TOKEN=$pv_tok" "$pv_dir/docker-env" || fail "the exec's environment lacks the token: $(<"$pv_dir/docker-env")"
     ! grep -qF "$pv_tok" "$pv_dir/calls" || fail "docker's argv carries the token"
     ! grep -qF "$pv_tok" "$pv_dir/gcalls" || fail "git's argv carries the token"
@@ -454,6 +458,15 @@ t_private_clone_forwards_the_token_by_name() {
         [[ "$line" != *"--label"*"token"* && "$line" != *"-l "*"token"* ]] || fail "a docker run/build call labels a token: $line"
     done < <(grep -E '^(run|build) ' "$pv_dir/calls" || true)
     [[ $n -ge 1 ]] || fail "no docker run or build call was logged: $(<"$pv_dir/calls")"
+}
+
+t_private_clone_uses_container_credentials_first() {
+    pv_setup container-first
+    printf '%s\n' "$pv_tok" >"$pv_dir/gh_token"
+    pv_run "" home
+    [[ "$pv_rc" == 0 ]] || fail "home exited $pv_rc: $pv_err"
+    ! grep -q -- '-e GH_TOKEN' "$pv_dir/calls" || fail "host token was forwarded though container credentials worked: $(<"$pv_dir/calls")"
+    ! grep -qx "GH_TOKEN=$pv_tok" "$pv_dir/docker-env" || fail "host token entered docker exec environment"
 }
 
 t_no_token_clone_argv_unchanged() {
@@ -968,6 +981,7 @@ cases=(
     t_private_build_shows_the_held_stderr_of_a_good_export
     t_public_build_keeps_the_remote_context
     t_private_clone_forwards_the_token_by_name
+    t_private_clone_uses_container_credentials_first
     t_no_token_clone_argv_unchanged
     t_no_credential_in_any_docker_argument
     t_sandbox_creation_writes_the_record

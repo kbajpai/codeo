@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 47
+# codeo-template: 48
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -920,12 +920,14 @@ ensure_clone() {
         if [[ -z "$gh_tok" ]]; then
             { docker exec "$name" git clone --branch "$ref" "$repo_url" "/workspaces/$folder" 2>&1 1>&3 | redact_stream >&2; } 3>&1 \
                 || die "could not clone branch $ref of $(redact_url "$repo_url") into $name"
-        else
-            # The token goes to this one exec by name (never an argv value) with the scoped credential helper entries
-            # (the image has gh); nothing persists in the container.
-            set -- -e GH_TOKEN
+        elif ! docker exec -e GIT_TERMINAL_PROMPT=0 "$name" git clone --branch "$ref" "$repo_url" "/workspaces/$folder" >/dev/null 2>&1 </dev/null; then
+            # The container's own credentials could not read the repository: fall back to the host token for
+            # this one exec by name (never an argv value), with system and global git config disabled and safe
+            # -c overrides so container-controlled config (http.proxy, http.sslVerify, url.*.insteadOf) cannot
+            # redirect it; nothing persists in the container.
+            set -- -e GH_TOKEN -e GIT_CONFIG_NOSYSTEM=1 -e GIT_CONFIG_GLOBAL=/dev/null
             while IFS= read -r line; do set -- "$@" -e "$line"; done < <(gh_git_env gh 0)
-            { GH_TOKEN="$gh_tok" docker exec "$@" "$name" git clone --branch "$ref" "$repo_url" "/workspaces/$folder" 2>&1 1>&3 | redact_stream >&2; } 3>&1 \
+            { GH_TOKEN="$gh_tok" docker exec "$@" "$name" git -c http.proxy= -c http.sslVerify=true -c core.hooksPath=/dev/null -c core.fsmonitor=false clone --branch "$ref" "$repo_url" "/workspaces/$folder" 2>&1 1>&3 | redact_stream >&2; } 3>&1 \
                 || die "could not clone branch $ref of $(redact_url "$repo_url") into $name"
         fi
     elif [[ "$check_branch" == 1 ]]; then
