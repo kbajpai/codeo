@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 50
+# codeo-template: 51
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -585,6 +585,7 @@ choose_context() {
         else
             root=${dir%/*}
             branch=$(git -C "$root" branch --show-current 2>/dev/null) || branch=''
+            branch=${branch//$'\r'/}
             [[ -n "$branch" ]] || branch='(no branch)'
             if [[ "$branch" == "$ref" ]]; then
                 build_context=$dir
@@ -922,11 +923,11 @@ ensure_container() {
     fi
     docker run -d --init --name "$name" --hostname "$name" --memory=4g ${extra[@]+"${extra[@]}"} \
         --label "codeo.owner=$owner" --label "codeo.repo=$(repo_id)" --label "codeo.kind=$kind" \
-        -v "$name:/workspaces" -v "codeo-gh-$slug:/home/dev/.config/gh" -v "codeo-git-$slug:/home/dev/.config/git" \
+        -v "$name:/workspaces" -v "codeo-gh-$slug:/home/dev/.config/gh" -v "codeo-git-$slug:/home/dev/.config/git" -v "codeo-gemini-$slug:/home/dev/.gemini" \
         -e GIT_CONFIG_GLOBAL=/home/dev/.config/git/config -e CLAUDE_CONFIG_DIR=/workspaces/.claude \
         -e CODEO_CMD_MODE=1 -e "CODEO_IMAGE_DOCKERFILE_SHA256=$image_sha" -e "CODEO_IMAGE_REF=$image_ref" "codeo-dev:$name" sleep infinity
     created_now=1
-    docker exec -u root "$name" chown dev:dev /workspaces
+    docker exec -u root "$name" chown dev:dev /workspaces /home/dev/.gemini
     if [[ "$tracked" == 1 ]]; then
         if [[ "$built" == 1 ]]; then track add "$n" image "codeo-dev:$name"; fi
         track add "$n" container "$name"

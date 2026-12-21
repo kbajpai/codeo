@@ -508,7 +508,7 @@ case_desc="a pull request whose head ref is empty fails the branch proof"
 printf '{"state":"closed","merged_at":"2026-01-01T00:00:00Z","head":{"ref":""}}' > "$GH_STUB_DIR/GET_repos_o_n_pulls_41.json"
 assert_eq "line" "12${tab}failed${tab}branch" "$(run_cleanup)"
 
-for bad in codeo-home codeo-gh codeo-git; do
+for bad in codeo-home codeo-gh codeo-git codeo-gemini; do
     case_desc="name template expands to $bad"
     setup_repo "12:$body"
     fixture 12 closed 41 2026-01-01T00:00:00Z feat/12

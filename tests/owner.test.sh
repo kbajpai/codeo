@@ -149,7 +149,7 @@ names_carry_the_owner() {
     local line
     line=$(ow_run_line)
     [[ "$line" == *"--name codeo-alice-home --hostname codeo-alice-home "* ]] || fail "name or hostname: $line"
-    [[ "$line" == *"-v codeo-alice-home:/workspaces -v codeo-gh-alice:/home/dev/.config/gh -v codeo-git-alice:/home/dev/.config/git "* ]] || fail "volumes: $line"
+    [[ "$line" == *"-v codeo-alice-home:/workspaces -v codeo-gh-alice:/home/dev/.config/gh -v codeo-git-alice:/home/dev/.config/git -v codeo-gemini-alice:/home/dev/.gemini "* ]] || fail "volumes: $line"
     [[ "$line" == *" codeo-dev:codeo-alice-home sleep infinity" ]] || fail "image: $line"
     grep -qx 'exec codeo-alice-home git clone --branch main https://github.com/kbajpai/codeo.git /workspaces/codeo-home' "$ow_dir/calls" || fail "home clone: $(<"$ow_dir/calls")"
     grep -qx 'exec -w /workspaces/codeo-home codeo-alice-home bash .devcontainer/scripts/devcontainer-start.sh' "$ow_dir/calls" || fail "home start: $(<"$ow_dir/calls")"
@@ -172,7 +172,7 @@ two_users_two_names() {
     b=$(ow_run_line)
     [[ -n "$a" && -n "$b" && "$a" != "$b" ]] || fail "the run lines are empty or equal: $a | $b"
     [[ "$a" == *codeo-alice-12* && "$a" != *codeo-bob* && "$b" == *codeo-bob-12* && "$b" != *codeo-alice* ]] || fail "names leak: $a | $b"
-    [[ "$a" == *codeo-gh-alice* && "$b" == *codeo-gh-bob* && "$b" == *codeo-git-bob* ]] || fail "credential volumes: $a | $b"
+    [[ "$a" == *codeo-gh-alice* && "$a" == *codeo-gemini-alice* && "$b" == *codeo-gh-bob* && "$b" == *codeo-git-bob* && "$b" == *codeo-gemini-bob* ]] || fail "credential volumes: $a | $b"
 }
 
 owner_is_sanitised() {

@@ -241,8 +241,8 @@ l_lref='image inspect --format {{index .Config.Labels "codeo.ref"}} codeo-dev:co
 l_vol='volume inspect codeo-tester-home
 volume ls --format {{.Name}}
 volume create --label codeo.owner=tester --label codeo.repo=kbajpai/codeo --label codeo.branch=main codeo-tester-home'
-l_run='run -d --init --name codeo-tester-home --hostname codeo-tester-home --memory=4g -v codeo-serve-tester:/home/dev/.config/codeo-serve:ro --add-host=host.docker.internal:host-gateway --label codeo.owner=tester --label codeo.repo=kbajpai/codeo --label codeo.kind=home -v codeo-tester-home:/workspaces -v codeo-gh-tester:/home/dev/.config/gh -v codeo-git-tester:/home/dev/.config/git -e GIT_CONFIG_GLOBAL=/home/dev/.config/git/config -e CLAUDE_CONFIG_DIR=/workspaces/.claude -e CODEO_CMD_MODE=1 -e CODEO_IMAGE_DOCKERFILE_SHA256= -e CODEO_IMAGE_REF= codeo-dev:codeo-tester-home sleep infinity'
-l_chown='exec -u root codeo-tester-home chown dev:dev /workspaces'
+l_run='run -d --init --name codeo-tester-home --hostname codeo-tester-home --memory=4g -v codeo-serve-tester:/home/dev/.config/codeo-serve:ro --add-host=host.docker.internal:host-gateway --label codeo.owner=tester --label codeo.repo=kbajpai/codeo --label codeo.kind=home -v codeo-tester-home:/workspaces -v codeo-gh-tester:/home/dev/.config/gh -v codeo-git-tester:/home/dev/.config/git -v codeo-gemini-tester:/home/dev/.gemini -e GIT_CONFIG_GLOBAL=/home/dev/.config/git/config -e CLAUDE_CONFIG_DIR=/workspaces/.claude -e CODEO_CMD_MODE=1 -e CODEO_IMAGE_DOCKERFILE_SHA256= -e CODEO_IMAGE_REF= codeo-dev:codeo-tester-home sleep infinity'
+l_chown='exec -u root codeo-tester-home chown dev:dev /workspaces /home/dev/.gemini'
 l_test='exec codeo-tester-home test -d /workspaces/codeo-home/.git'
 l_clone="exec codeo-tester-home git clone --branch main $url /workspaces/codeo-home"
 l_start='exec -w /workspaces/codeo-home codeo-tester-home bash .devcontainer/scripts/devcontainer-start.sh'
@@ -406,8 +406,8 @@ issue_uses_the_numbered_name_and_the_branch() {
         'build -t codeo-dev:codeo-tester-113 --label devcontainer.metadata=[{"remoteUser":"dev","workspaceFolder":"/workspaces/codeo-113","customizations":{"vscode":{"extensions":[],"settings":{}}}}] -' \
         "image inspect --format {{index .Config.Labels \"codeo.dockerfile.sha256\"}} codeo-dev:codeo-tester-113" "image inspect --format {{index .Config.Labels \"codeo.ref\"}} codeo-dev:codeo-tester-113" \
         'volume inspect codeo-tester-113' 'volume ls --format {{.Name}}' "volume create --label codeo.owner=tester --label codeo.repo=kbajpai/codeo --label codeo.branch=$b codeo-tester-113" \
-        'run -d --init --name codeo-tester-113 --hostname codeo-tester-113 --memory=4g --label codeo.owner=tester --label codeo.repo=kbajpai/codeo --label codeo.kind=issue -v codeo-tester-113:/workspaces -v codeo-gh-tester:/home/dev/.config/gh -v codeo-git-tester:/home/dev/.config/git -e GIT_CONFIG_GLOBAL=/home/dev/.config/git/config -e CLAUDE_CONFIG_DIR=/workspaces/.claude -e CODEO_CMD_MODE=1 -e CODEO_IMAGE_DOCKERFILE_SHA256= -e CODEO_IMAGE_REF= codeo-dev:codeo-tester-113 sleep infinity' \
-        'exec -u root codeo-tester-113 chown dev:dev /workspaces' 'exec codeo-tester-113 test -d /workspaces/codeo-113/.git' \
+        'run -d --init --name codeo-tester-113 --hostname codeo-tester-113 --memory=4g --label codeo.owner=tester --label codeo.repo=kbajpai/codeo --label codeo.kind=issue -v codeo-tester-113:/workspaces -v codeo-gh-tester:/home/dev/.config/gh -v codeo-git-tester:/home/dev/.config/git -v codeo-gemini-tester:/home/dev/.gemini -e GIT_CONFIG_GLOBAL=/home/dev/.config/git/config -e CLAUDE_CONFIG_DIR=/workspaces/.claude -e CODEO_CMD_MODE=1 -e CODEO_IMAGE_DOCKERFILE_SHA256= -e CODEO_IMAGE_REF= codeo-dev:codeo-tester-113 sleep infinity' \
+        'exec -u root codeo-tester-113 chown dev:dev /workspaces /home/dev/.gemini' 'exec codeo-tester-113 test -d /workspaces/codeo-113/.git' \
         "exec codeo-tester-113 git clone --branch $b $url /workspaces/codeo-113" \
         'exec -w /workspaces/codeo-113 codeo-tester-113 bash .devcontainer/scripts/devcontainer-start.sh')
     [[ "$(cm_calls)" == "$want" ]] || fail "calls were: $(cm_calls)"
@@ -1735,6 +1735,29 @@ sync_failure_is_not_fatal() {
     ((cm_rc == 0)) || fail "shell home exited $cm_rc: $cm_err"
 }
 
+home_from_feature_branch_or_crlf_git_builds_from_remote() {
+    cm_setup "$current"
+    mkdir -p "$cm_dir/checkout/.devcontainer" "$cm_dir/gbin"
+    printf 'FROM ubuntu:26.04\n' > "$cm_dir/checkout/.devcontainer/Dockerfile"
+    # Feature branch with CRLF (as a Windows-mounted WSL2 clone can emit) must build from the remote.
+    printf '#!/bin/bash\nif [[ "$*" == *"branch --show-current"* ]]; then printf "feat/294-x\\r\\n"; exit 0; fi\nexit 0\n' > "$cm_dir/gbin/git"
+    chmod +x "$cm_dir/gbin/git"
+    cm_git_bin="$cm_dir/gbin" CM_CHECKOUT="$cm_dir/checkout" cm_run home
+    [[ "$cm_rc" == 0 ]] || fail "feature branch exit $cm_rc: $cm_err"
+    [[ "$cm_err" == *"building codeo-dev:codeo-tester-home from $url#main:.devcontainer (the remote branch main: the local checkout is on feat/294-x)"* ]] \
+        || fail "did not build from remote on feature branch: $cm_err"
+    # Base branch with CRLF matches main and builds from the local checkout.
+    cm_setup "$current-main"
+    mkdir -p "$cm_dir/checkout/.devcontainer" "$cm_dir/gbin"
+    printf 'FROM ubuntu:26.04\n' > "$cm_dir/checkout/.devcontainer/Dockerfile"
+    printf '#!/bin/bash\nif [[ "$*" == *"branch --show-current"* ]]; then printf "main\\r\\n"; exit 0; fi\nexit 0\n' > "$cm_dir/gbin/git"
+    chmod +x "$cm_dir/gbin/git"
+    cm_git_bin="$cm_dir/gbin" CM_CHECKOUT="$cm_dir/checkout" cm_run home
+    [[ "$cm_rc" == 0 ]] || fail "main crlf exit $cm_rc: $cm_err"
+    [[ "$cm_err" == *"building codeo-dev:codeo-tester-home from $cm_dir/checkout/.devcontainer (the local checkout)"* ]] \
+        || fail "main crlf did not use local checkout: $cm_err"
+}
+
 cases=(
     build_adds_the_devcontainer_metadata_label
     metadata_is_skipped_with_one_note_when_jq_fails
@@ -1857,6 +1880,7 @@ cases=(
     env_forwarded_to_the_sync_of_sync_and_open
     clone_without_script_notice
     sync_failure_is_not_fatal
+    home_from_feature_branch_or_crlf_git_builds_from_remote
 )
 
 for current in "${cases[@]}"; do

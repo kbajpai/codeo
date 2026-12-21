@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 8
+# codeo-template: 9
 # The dev container's postCreateCommand. Trusts the clone (and takes ownership of it when it is on a Docker volume), records the clone as trusted in Claude Code, installs the Claude Code
 # plugins, writes the window title, turns on Claude Code Remote Control (remoteControlAtStartup in the user
 # settings), restores the executable bit the index records on tracked files and turns core.fileMode back on, only on a clone on a Docker volume where the filesystem keeps the bit as set, wires git to the GitHub login, and prints what is still left for the engineer to do
@@ -384,6 +384,40 @@ if [[ -n $agy_root && -f $agy_root/scripts/review.sh ]]; then
         add_todo 'agy (optional second reviewer) is installed but not signed in: run `agy` and sign in, or ignore this to review with Claude only'
     elif grep -qx 'installed=yes' <<<"$agy_status" && ! grep -qx 'sign-in=yes' <<<"$agy_status"; then
         add_todo 'agy (optional second reviewer) is installed but not verified as signed in: run `agy` and sign in, or ignore this to review with Claude only'
+    fi
+fi
+
+# 3c''. Antigravity CLI baseline guardrails: seed ~/.gemini/antigravity-cli/settings.json only when absent, never
+# overwriting existing user rules and never touching ~/.gemini/config/config.json (owned by the language server).
+# Docker's default seccomp profile is kept intact (no seccomp=unconfined); these rules guard credential files and
+# external/privileged commands if the engineer uses interactive agy or Turbo/always-proceed inside the container.
+agy_cli_dir=$HOME/.gemini/antigravity-cli
+agy_cli_settings=$agy_cli_dir/settings.json
+if [[ ! -e $agy_cli_settings ]]; then
+    if mkdir -p "$agy_cli_dir" 2>/dev/null \
+        && agy_tmp=$(umask 077 && mktemp "$agy_cli_dir/.settings.XXXXXX" 2>/dev/null); then
+        if cat > "$agy_tmp" <<'JSON' && mv -- "$agy_tmp" "$agy_cli_settings"; then
+{
+  "permissions": {
+    "deny": [
+      "read_file(/home/dev/.config/gh)",
+      "read_file(/home/dev/.config/gh/**)",
+      "read_file(/home/dev/.gemini/antigravity-cli/antigravity-oauth-token*)",
+      "command(rm -rf)"
+    ],
+    "ask": [
+      "command(git push)",
+      "command(gh)",
+      "command(sudo)"
+    ]
+  }
+}
+JSON
+            :
+        else
+            rm -f "$agy_tmp"
+            add_todo "could not write $agy_cli_settings: Antigravity baseline guardrails were not seeded"
+        fi
     fi
 fi
 

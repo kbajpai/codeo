@@ -59,7 +59,7 @@ limits() {
     grep -qF 'runs as the same user' <<< "$section" || fail limits "the Limits section does not state the same-user limit"
     grep -qF 'convenience, not a boundary' <<< "$section" || fail limits "the Limits section does not say the working directory is not a boundary"
     if grep -q 'nothing else visible' "$page"; then fail limits "$page still says nothing else is visible to agy"; fi
-    grep -q 'is not on a volume' "$page" || fail limits "$page does not say ~/.gemini is not on a volume"
+    grep -q 'persisted on a Docker volume' "$page" || fail limits "$page does not say ~/.gemini is persisted on a Docker volume"
     # shellcheck disable=SC2016
     grep -qF '`timeout`, or `gtimeout` when `timeout` is absent' "$page" || fail limits "$page does not name the timeout binaries in order"
     # shellcheck disable=SC2016
