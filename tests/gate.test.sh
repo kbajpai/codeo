@@ -63,7 +63,7 @@ t_help_lists_the_five_subcommands() {
     for flag in -h --help; do
         gate_run "$flag"
         assert_eq "$flag rc" 0 "$rc"
-        for s in run next watch status settings; do
+        for s in run next watch queue unqueue status settings; do
             assert_contains "$flag lists $s" "$s" "$out"
         done
     done
@@ -1912,6 +1912,133 @@ t_every_line_of_a_multi_line_failure_text_carries_the_prefix() {
     assert_eq "every line is prefixed" "" "$(grep -v '^codeo gate: ' <<<"$err" || true)"
 }
 
+t_queue_adds_label_via_rest_and_is_idempotent() {
+    gate_setup '{"mode":"github","queueLabel":"ready to merge"}'
+    gate_pr 7
+    gate_run queue 7
+    assert_eq "rc" 0 "$rc"
+    assert_contains "output" 'codeo gate: queued PR #7 (label "ready to merge")' "$out"
+    assert_contains "REST POST called" "api -X POST repos/o/r/issues/7/labels --input -" "$(gh_calls)"
+    assert_contains "POST body" '{"labels":["ready to merge"]}' "$(<"$stubs/gh-body.log")"
+    assert_lacks "no pr edit" "pr edit" "$(gh_calls)"
+    # Second call sees the label already present and makes no second POST.
+    : >"$stubs/gh.log"
+    gate_run queue 7
+    assert_eq "second rc" 0 "$rc"
+    assert_contains "already queued" 'codeo gate: PR #7 is already queued (label "ready to merge")' "$out"
+    assert_eq "no writes on second call" "" "$(gh_writes)"
+}
+
+t_queue_refuses_ineligible_prs_before_labelling() {
+    gate_setup '{"mode":"local"}'
+    # Draft PR
+    gate_pr 7
+    gh_pr_edit 7 '.isDraft = true'
+    gate_run queue 7
+    assert_eq "draft rc" 2 "$rc"
+    assert_contains "draft msg" "draft" "$err"
+    assert_eq "draft no write" "" "$(gh_writes)"
+    # Closed PR
+    gh_pr_edit 7 '.isDraft = false | .state = "CLOSED"'
+    gate_run queue 7
+    assert_eq "closed rc" 2 "$rc"
+    assert_contains "closed msg" "not open" "$err"
+    # Wrong base branch
+    gh_pr_edit 7 '.state = "OPEN" | .baseRefName = "develop"'
+    gate_run queue 7
+    assert_eq "base rc" 2 "$rc"
+    assert_contains "base msg" "develop" "$err"
+    # Fork PR
+    gh_pr_edit 7 '.baseRefName = "main" | .isCrossRepository = true'
+    gate_run queue 7
+    assert_eq "fork rc" 2 "$rc"
+    assert_contains "fork msg" "fork" "$err"
+    # Non-writer author
+    gh_pr_edit 7 '.isCrossRepository = false'
+    gh_perm dev read
+    gate_run queue 7
+    assert_eq "perm rc" 2 "$rc"
+    assert_contains "perm msg" "permission" "$err"
+    # Permission read failure fails closed with exit 4
+    gh_perm dev fail
+    gate_run queue 7
+    assert_eq "perm infra rc" 4 "$rc"
+    assert_eq "no writes on any refusal" "" "$(gh_writes)"
+}
+
+t_unqueue_removes_label_via_rest_and_is_idempotent() {
+    gate_setup '{"mode":"github","queueLabel":"ready to merge"}'
+    gate_pr 7
+    # Not queued yet: exits 0 without calling DELETE
+    gate_run unqueue 7
+    assert_eq "not queued rc" 0 "$rc"
+    assert_contains "not queued msg" 'codeo gate: PR #7 is not queued (no label "ready to merge")' "$out"
+    assert_eq "no DELETE when absent" "" "$(gh_writes)"
+    # Present on a draft PR: unqueue still removes it via URL-encoded REST DELETE
+    gh_pr_edit 7 '.isDraft = true | .labels = [{"name":"ready to merge"}]'
+    gate_run unqueue 7
+    assert_eq "unqueue rc" 0 "$rc"
+    assert_contains "unqueue msg" 'codeo gate: unqueued PR #7 (removed label "ready to merge")' "$out"
+    assert_contains "REST DELETE encoded" "api -X DELETE repos/o/r/issues/7/labels/ready%20to%20merge" "$(gh_calls)"
+    # Race where label disappeared between pr_load and DELETE (HTTP 404): still exits 0 cleanly
+    : >"$GH_STATE/delete-404"
+    gate_run unqueue 7
+    assert_eq "404 race rc" 0 "$rc"
+    assert_contains "404 race msg" 'not queued' "$out"
+    rm -f "$GH_STATE/delete-404"
+    # Real API failure exits 4
+    : >"$GH_STATE/edit-fail"
+    gate_run unqueue 7
+    assert_eq "api fail rc" 4 "$rc"
+    assert_contains "api fail msg" 'could not remove the label' "$err"
+}
+
+t_queue_and_unqueue_work_without_flock_setsid_shellcheck_or_local_mode() {
+    gate_setup '{"mode":"github"}'
+    gate_pr 7
+    local saved=$gate_path
+    gate_path="$stubs:$(PATH="$saved" path_without "$scratch/noflock" flock setsid shellcheck tar)"
+    gate_run queue 7
+    assert_eq "queue rc" 0 "$rc"
+    assert_contains "queued" "queued PR #7" "$out"
+    gate_run unqueue 7
+    assert_eq "unqueue rc" 0 "$rc"
+    assert_contains "unqueued" "unqueued PR #7" "$out"
+    gate_path=$saved
+}
+
+t_queue_and_unqueue_resolve_current_branch_pr_or_fail_cleanly() {
+    gate_setup '{"mode":"github"}'
+    gate_pr 7
+    # On base branch main with no arg: exit 2
+    gate_run queue
+    assert_eq "main no arg rc" 2 "$rc"
+    assert_contains "main no arg msg" 'currently on "main"' "$err"
+    # On feature branch with a mapped PR: resolves PR #7
+    git -C "$work" checkout -q -b feat/test-branch
+    printf '7\n' >"$GH_STATE/branch-feat_test-branch.num"
+    gate_run queue
+    assert_eq "branch queue rc" 0 "$rc"
+    assert_contains "branch queued" "queued PR #7" "$out"
+    gate_run unqueue
+    assert_eq "branch unqueue rc" 0 "$rc"
+    assert_contains "branch unqueued" "unqueued PR #7" "$out"
+    # On feature branch with no PR: exit 2
+    rm -f "$GH_STATE/branch-feat_test-branch.num"
+    gate_run queue
+    assert_eq "no pr rc" 2 "$rc"
+    assert_contains "no pr msg" "no pull request found" "$err"
+    # Bad argument shapes: exit 2
+    for bad in 0 abc --bogus; do
+        gate_run queue "$bad"
+        assert_eq "queue $bad rc" 2 "$rc"
+        gate_run unqueue "$bad"
+        assert_eq "unqueue $bad rc" 2 "$rc"
+    done
+    gate_run queue 7 8
+    assert_eq "extra arg rc" 2 "$rc"
+}
+
 cases=(
     t_no_args_and_unknown_subcommand_exit_2
     t_help_lists_the_five_subcommands
@@ -2029,6 +2156,11 @@ cases=(
     t_a_failing_pin_probe_means_the_version_is_not_checked
     t_tar_is_required_only_when_the_mac_gate_runs
     t_every_line_of_a_multi_line_failure_text_carries_the_prefix
+    t_queue_adds_label_via_rest_and_is_idempotent
+    t_queue_refuses_ineligible_prs_before_labelling
+    t_unqueue_removes_label_via_rest_and_is_idempotent
+    t_queue_and_unqueue_work_without_flock_setsid_shellcheck_or_local_mode
+    t_queue_and_unqueue_resolve_current_branch_pr_or_fail_cleanly
 )
 ran=0
 for c in "${cases[@]}"; do

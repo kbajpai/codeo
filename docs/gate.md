@@ -69,7 +69,7 @@ Put the keys in `.codeo/config.json` under `gate` (the full table is in [Configu
 { "gate": { "mode": "local", "macHost": "mini", "macMode": "advisory", "prReview": "off", "queueLabel": "ready-to-merge" } }
 ```
 
-- `gate.mode`: `github` (the default) or `local`; the repository's default, which your own setting overrides (see [Switching modes, per user](#switching-modes-per-user)). `run` (without `--dry-run`), `next` and `watch` refuse with exit 2 unless the effective mode is `local`; `--dry-run`, `status` and `settings` always work.
+- `gate.mode`: `github` (the default) or `local`; the repository's default, which your own setting overrides (see [Switching modes, per user](#switching-modes-per-user)). `run` (without `--dry-run`), `next` and `watch` refuse with exit 2 unless the effective mode is `local`; `--dry-run`, `queue`, `unqueue`, `status` and `settings` always work (and `queue` and `unqueue` need only `gh` and `jq`, not Linux-only `flock`/`setsid`, so they work on macOS and in dev containers).
 - `gate.macHost`, `gate.macMode` (`off`, `advisory`, `required`; the default is `required` when a Mac host is set and `off` otherwise), `gate.prReview` (`off`, `advisory`, `required`), `gate.queueLabel`.
 - `gate.macHost`, `gate.macMode` and `gate.prReview` are likewise defaults that your own setting overrides. `CODEO_GATE_MAC_HOST` overrides `macHost`, yours and the repository's, for one run.
 
@@ -152,6 +152,8 @@ sequenceDiagram
 | `codeo gate run <PR#> --no-merge` | The same as a merging run, except that it never calls `gh pr merge`; the proof comment says "validated, not merged". |
 | `codeo gate next` | Takes the oldest pull request carrying the queue label that the gate would accept and runs it. A queued pull request it would refuse (a draft, a fork, an author without write access) is skipped, with one `skipping PR #<n>: <reason>` line on stderr and no change to its label or comments. Prints that nothing is queued (or that nothing queued can be validated), and exits 0, when there is none. |
 | `codeo gate watch [--interval <s>] [--once]` | Loops `next`; the interval is 60 seconds by default. `--once` runs one cycle. Before every cycle it re-reads the settings (your user file and `.codeo/config.json`), and exits 2 with the usual refusal when the effective mode is no longer `local` or a setting is invalid. So `codeo gate config unset mode` stops a running `watch` at its next cycle, within the interval and after a run in flight finishes; going back to `local` needs a new `watch`. Exits 0 on `INT` or `TERM` between cycles. |
+| `codeo gate queue [<PR#>]` | Validates that the pull request is open, not a draft, targets `baseBranch`, is not from a fork, and has a writer/maintainer/admin author, then adds `gate.queueLabel` via the GitHub REST API. Idempotent if already queued; defaults to the current feature branch's open PR when `<PR#>` is omitted. Needs only `gh` and `jq` (no `flock`, `setsid` or `local` mode). |
+| `codeo gate unqueue [<PR#>]` | Removes `gate.queueLabel` from the pull request via the GitHub REST API (works on any PR state, including drafts or stuck PRs). Idempotent if not queued; defaults to the current feature branch's PR when `<PR#>` is omitted. Needs only `gh` and `jq`. |
 | `codeo gate status` | Prints the effective settings with a source beside each value, the lock holder and the queue. |
 | `codeo gate settings [--sources]` | Prints the effective settings, one `key=value` per line; `--sources` adds where each came from. |
 | `codeo gate config set\|unset\|get\|show` | Your own settings for this repository (see [Switching modes, per user](#switching-modes-per-user)). |
@@ -162,7 +164,7 @@ Every line it prints starts `codeo gate: `.
 
 | Code | Meaning | On the pull request |
 |---|---|---|
-| 0 | Merged; or a green `--dry-run` or `--no-merge`; or nothing queued | Merged, then one proof comment |
+| 0 | Merged; queued or unqueued; a green `--dry-run` or `--no-merge`; or nothing queued | Merged, then one proof comment (or label added/removed for `queue`/`unqueue`) |
 | 1 | A gate failed, or the trial merge conflicted | The queue label is removed and one failure comment is posted |
 | 2 | Usage, an invalid setting, no usable `.codeo/config.json` (or not a git repository), a missing prerequisite, a refused pull request, or the effective gate mode is not `local` for a merging run | The label is kept, no comment |
 | 3 | The pull request head or `origin/main` moved during the run; nothing merged | The label is kept, one comment says the pull request will be re-validated (skipped when the latest gate comment is already that notice) |
@@ -203,7 +205,7 @@ What runs there is `tests/mac-check.sh`. With `gate.macMode` `advisory`, a Mac p
 
 ## The queue
 
-`next` reads up to 1000 pull requests carrying `gate.queueLabel` and serves them oldest first, skipping any that it would refuse (see the end of [Exit codes](#exit-codes)): a refused pull request keeps its label and does not delay the others, and when every queued pull request is refused `next` exits 0 like an idle cycle. A pull request stuck on exit 3 or 4 keeps its label and is retried every interval, so it delays the ones behind it (head-of-line blocking). `watch` naps for the interval after an idle cycle and after exit 2, 3, 4 or 75, but not after a merge or a gate failure that took the label off; a failure whose label `gh` could not take off counts as exit 4 for `next` (one failure comment per interval, not one every few seconds). To let the others pass, remove its label by hand.
+`next` reads up to 1000 pull requests carrying `gate.queueLabel` and serves them oldest first, skipping any that it would refuse (see the end of [Exit codes](#exit-codes)): a refused pull request keeps its label and does not delay the others, and when every queued pull request is refused `next` exits 0 like an idle cycle. A pull request stuck on exit 3 or 4 keeps its label and is retried every interval, so it delays the ones behind it (head-of-line blocking). `watch` naps for the interval after an idle cycle and after exit 2, 3, 4 or 75, but not after a merge or a gate failure that took the label off; a failure whose label `gh` could not take off counts as exit 4 for `next` (one failure comment per interval, not one every few seconds). To let the others pass, remove its label with `codeo gate unqueue <PR#>`.
 
 ## Running it under systemd
 
