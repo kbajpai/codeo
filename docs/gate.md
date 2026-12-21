@@ -227,6 +227,9 @@ Description=codeo gate: take the oldest queued pull request
 [Service]
 Type=oneshot
 WorkingDirectory=/home/you/project
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+# Optional: point directly at a local codeo plugin checkout instead of the Claude plugin registry
+# Environment=CODEO_ROOT=/home/you/codeo-home
 ExecStart=/usr/bin/env codeo gate next
 SuccessExitStatus=75
 ```
@@ -244,7 +247,7 @@ OnUnitInactiveSec=1min
 WantedBy=timers.target
 ```
 
-Enable it with `systemctl --user enable --now codeo-gate.timer`. Exit 75, a busy lock, is treated as success; other non-zero exits show in `journalctl --user -u codeo-gate`.
+Enable it with `systemctl --user enable --now codeo-gate.timer`. For an unattended gatekeeper that keeps polling when you are not logged in, also enable lingering once (`loginctl enable-linger "$USER"`). Exit 75, a busy lock, is treated as success; other non-zero exits show in `journalctl --user -u codeo-gate`.
 
 ## Turning off the GitHub workflows
 

@@ -107,7 +107,7 @@ agy not installed, signed out, timed out, an agy error, unusable output, a refus
 
 ## The pages
 
-Home, Getting-started, Troubleshooting and `_Sidebar` by default (`lib/wiki/default-pages.txt`). A project lists its own in `.codeo/overlays/wiki.md`, section `pages`, one `<Page>: <what it is for>` line each ([detail](extension-points.md#wikipages)); at most 8 pages come back whatever the list. The mirror replaces the wiki's top-level pages with the generated ones, so a hand-made page such as `_Footer.md` or `_Header.md` is deleted by a refresh unless the page list names it, and the diff shows the deletion. codeo's own list adds Skills and Configuration.
+Home, Getting-started, Troubleshooting and `_Sidebar` by default (`lib/wiki/default-pages.txt`). A project lists its own in `.codeo/overlays/wiki.md`, section `pages`, one `<Page>: <what it is for>` line each ([detail](extension-points.md#wikipages)); at most 8 pages come back whatever the list. The mirror replaces the wiki's top-level pages with the generated ones, so a hand-made page such as `_Footer.md` or `_Header.md` is deleted by a refresh unless the page list names it, and the diff shows the deletion. codeo's own list adds Skills, Codeo-command and Configuration.
 
 ## Settings
 

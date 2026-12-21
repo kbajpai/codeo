@@ -11,6 +11,7 @@ Then, when the check exited 0, run `bash .devcontainer/scripts/home-sync.sh` fro
 Home: what codeo is, who it is for and where to start
 Getting-started: how to install it, set up a project and run a first workflow
 Skills: what each /codeo: skill does, in plain language, and when to use it
+Codeo-command: the codeo host command (subcommands, CODEO_* environment variables, $CODEO_HOME vs home checkout, and how codeo splits work with /codeo:* skills)
 Troubleshooting: the common problems and their fixes
 Configuration: the settings a user may change
 _Sidebar: the navigation links to every page
