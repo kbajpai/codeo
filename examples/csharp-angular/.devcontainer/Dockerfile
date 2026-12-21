@@ -181,5 +181,5 @@ RUN case "$(dpkg --print-architecture)" in \
     && install -D -m 0755 /tmp/antigravity "/home/${USERNAME}/.local/bin/agy" \
     && rm -f /tmp/agy.tar.gz /tmp/antigravity \
     && { agy install || true; } \
-    && agy --version \
-    && find "/home/${USERNAME}/.gemini" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+    && find "/home/${USERNAME}/.gemini" -mindepth 1 -maxdepth 1 -exec rm -rf {} + \
+    && agy --version
