@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. Exploration is done and the questions below are raised; nothing is drafted past them. Answer Q1-Q3 in this file and re-invoke `/codeo:plan`.
+Planned and approved: `docs/plans/2026-12-21-release-v1-5-1-531.md` (unstaged). Q1-Q3 are answered and nothing is open. Next is `/codeo:implement`, which runs Part 1 (Tasks 1-4) on this branch.
 
 ## Questions
 
@@ -67,6 +67,22 @@ Advisory, `agy` cue; two files sent (the draft, 20886 bytes, and the issue's acc
 - **Taken:** the version re-confirmation (Task 5 Step 2) now reads the new fragments with `tools/changelog.sh cat` instead of listing filenames; the section check (Task 5 Step 5) and the Release body check (Task 8) count all four fragments' lead bullets instead of trusting a truncated head; the heading-date recovery (Task 5 Step 6) now says how to redo `prepare` (`git reset --hard HEAD~1`, re-run with `--date`, `--force-with-lease`) without hand-editing `CHANGELOG.md`; Task 9 says where `claude plugin list` runs (the shell where Claude Code runs) and `codeo --version` on the host; Task 3's assembly proof is its own Step 5 after the commit; Task 10's criterion 5 comment records that the root `README.md` was audited and needs no change, and names the Q2 option A carve-out as left out on purpose.
 - **Not taken:** none.
 
+
+## Outcome
+
+Plan saved to `docs/plans/2026-12-21-release-v1-5-1-531.md` (unstaged, approved by the engineer). Shape: a plan under `docs/plans/` with checkbox tasks, in two parts (Q1: two pull requests, docs first): Part 1 on this branch (Tasks 1-4), Part 2 after it merges (Tasks 5-10). No reference doc.
+
+**Decisions:**
+- Version `v1.5.1` (patch), confirmed against the fragments for #475, #476 and #519 on `main` at `e4779b4`; `prepare v1.5.1` rehearsed in a scratch clone with a stand-in #529 fragment: exit 0, sums all `OK`, section reads `Config schema: 1 (unchanged)`, `Shared state: none`, `Safe to bump mid-workflow: yes`; the whole suite on that release commit passed.
+- Q1: two pull requests, docs first, so the fixes ship in the tag. Q2 option A: three wrong statements fixed (`CONTRIBUTING.md:77` the Mac check is now `required`; `.devcontainer/README.md:719` and `docs/container-templates.md:228` the #475 token wording). Q3: `changelog.d/529.md` is written in Part 1 so `/codeo:qc` grades it before the release branch is cut.
+- The agy review (advisory) added a contents read of new fragments, counts of all four fragments in the section and the Release body, a recovery path for a one-day date difference, the shell for `claude plugin list`, and the README and carve-out record in the final comment.
+
+**Options rejected:** release only with the docs after; docs inside the release PR (not possible); Q2 options B (the lagging summaries, the man page and the help pages) and C (`CONTRIBUTING.md` only); the fragment as a commit on the release branch.
+
+**Documentation pages the plan changes:** `CONTRIBUTING.md`, `.devcontainer/README.md`, `docs/container-templates.md`. No wiki module. Promises for `/codeo:triage`, not filed now: the `origin/main` wording in `docs/gate.md` and `.devcontainer/README.md:340`, the empty-`gate.mode` wording in `docs/configuration.md` and `docs/troubleshooting.md`, and the git 2.31 floor in the `--help` pages and the man page.
+
+**Intake questions resolved:** the version (criterion 1). No `/codeo:issue` filed; the `engineering` skills were not needed (no new components or technology choice).
+
 ### Footprint
 
 ```
@@ -76,10 +92,8 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
 
 ## Log
 
 - 2026-12-21 — Q1-Q3 raised · cost: codeo 1.5.0 · 12m · fable-5-2 102k in + 926k cached / 7k out · sonnet-5-5 287k in + 6.5M cached / 32k out · time: model 4m59s · tools 6m55s · network 0m05s · engineer 0m00s · idle 0m00s · wall 11m59s · on linux-x86_64
+- 2026-12-21 — planned: docs/plans/2026-12-21-release-v1-5-1-531.md · cost: codeo 1.5.0 · 42m · fable-5-2 102k in + 926k cached / 7k out · sonnet-5-5 331k in + 9.6M cached / 62k out · agy 19k in + 12k cached / 35k out (33k thinking, 3m49s, 1 run) · time: model 12m11s · tools 9m01s · network 0m15s · engineer 20m59s · idle 0m00s · wall 42m26s · on linux-x86_64
