@@ -19,8 +19,7 @@ then review feedback still has somewhere to go (a send-back to `/codeo:implement
 them, still holds. The work is mechanical and needs little judgment, which is why this skill runs on
 Sonnet.
 
-**It never merges, approves or reviews.** The merge is the engineer's; a skill that merged its own
-workflow's change would be grading it as well.
+**It never merges, approves, reviews, or applies `gate.queueLabel`.** The merge — and queuing a pull request for local `codeo gate` — is the engineer's; a skill that merged or queued its own workflow's change would be grading it as well.
 
 **It runs in phases and works out which one from facts, never from memory** — the lock, where the
 dossier sits, and the pull request's state on GitHub. Every invocation starts at step 0, so running
@@ -33,6 +32,8 @@ BASE=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get .baseBranch)
 DOCS=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get '.docsDir // "docs"')
 ENV_RESOURCE=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get .environment.resource)
 BOARD=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get .board)
+GATE_MODE=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get '.gate.mode // "github"')
+GATE_LABEL=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get '.gate.queueLabel // "ready-to-merge"')
 SUBAGENT_MODEL=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get '.models.subagent // "sonnet"')
 ```
 
@@ -141,7 +142,7 @@ is the container the message names.
    counts as not recorded. That run takes the "resumed after `pr create`" row, step 3 keeps the modified
    `.codeo/done/<N>/close.md` as it stands, step 6 adds no second round, and step 7 commits it.
    The first-open-resumed row is the open pull request with the dossier at `.codeo/<N>/` and no round recording it
-   in `close.md`, or a recording round with no `— review feedback`, `— conflicts with <base>` or `— base moved` round after it;
+   in `close.md`, or a recording round with no `— review feedback`, `— conflicts with <base>`, `— base moved` or `— gate failure` round after it;
    a conflict round from before the pull request existed does not make a return from review. That is the first open resumed, not a return from review: the pull
    request exists, so step 5 is skipped, and the archive rides in step 7's one commit with the record. A conflict found at step 3
    un-archives in its own send-back commit only when no pull request exists yet (the "resumed after the archive push" row), as step 11 does; when a pull request is open, step 3 sends nothing back and step 11 does, from the next run. A merged pull request cannot be
@@ -177,15 +178,15 @@ is the container the message names.
 
    <!-- rule: close-03 -->
    After a send-back from this skill, the clear round must be newer than the send-back:
-   `/codeo:qc` has to have seen the changes the review or the conflict asked for. Every send-back
-   round this skill writes in `close.md` — `— review feedback`, `— conflicts with <base>` and `— base moved` alike —
+   `/codeo:qc` has to have seen the changes the review, conflict, or gate failure asked for. Every send-back
+   round this skill writes in `close.md` — `— review feedback`, `— conflicts with <base>`, `— base moved` and `— gate failure` alike —
    records the line `qc round at review: <k>`, where `<k>` is the number of the latest `### Round`
    in `qc.md`'s `## Outcome` when it was written. The clear round's number must be greater than the
    highest `<k>` recorded in `close.md`; equal or lower means `/codeo:qc` has not run since the
    send-back, which is a stop routed to `/codeo:qc`.
    Before that stop, `git fetch origin` and `git log --format=%s @{u}..HEAD`: when the send-back's
    own commit (`docs(codeo): close dossier for #<N> — review feedback`,
-   `— conflicts with <base>` or `— base moved`) is among the commits ahead, its push failed and `/codeo:implement`
+   `— conflicts with <base>`, `— base moved` or `— gate failure`) is among the commits ahead, its push failed and `/codeo:implement`
    has never seen the round. `git push`, and on success hand off to `/codeo:implement` as step 11
    (or step 3) does; on failure report it as that step does and stop. Routing this to `/codeo:qc`
    would let a clear round on unchanged code pass the review. With no `qc round at review:` line in
@@ -354,13 +355,23 @@ is the container the message names.
 8. **Hand the pull request to the engineer, and keep the lock.** Report its URL and say plainly
    that the workflow stays open until it merges, that merging is the engineer's, and that running
    `/codeo:close` again afterwards — in this checkout, or any checkout holding the lock — finishes
-   it. Every exit of this skill ends with the closing block
+   it. When `$GATE_MODE` is `local`, also tell the engineer that applying the `$GATE_LABEL` label
+   (or running `codeo gate queue <PR#>`) queues the pull request for local `codeo gate` (this skill
+   never applies `$GATE_LABEL` and never merges the PR itself), and that running `/codeo:close`
+   afterwards finishes cleanup once merged or routes a gate failure back to `/codeo:implement`. Every exit of this skill ends with the closing block
    (`${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Closing block`) for the exit taken, and immediately above every
    one of them prints the output of `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" table "${TMPDIR:-/tmp}/codeo-clock-<N>-close.json"`, which is empty unless `clock.chat` is `step`; when it is not empty, copy it into your own message text (not left in the tool output, which the chat collapses) (the same snapshot the exit's Log line used, taken right before that line, above the closing block), or, when `clock.sh` could not run or stopped on an invalid `clock.*` value, `clock: unavailable — <the one line it printed>` in its place (the line names the key, so an invalid `clock.*` value is shown there); a Log line written then still ends with its time part, because `snap` and `log` read no setting, and ` · time: unavailable`, never an estimate, only when `snap` or `log` itself failed. Then `rm -f "${TMPDIR:-/tmp}/codeo-clock-<N>-close.json"`. Exits that write no time part and print no tables, and take no snapshot: a role-guard or lock stop. Its question stop and overlap stop write the Log line as at step 6, with the time part, and print the compact table only when `clock.chat` is `step`. Here: the goal is
-   the merged pull request; the steps are to review and merge it, then run `/codeo:close` again.
+   the merged pull request; the steps are to review and merge it (or queue it with `$GATE_LABEL` / `codeo gate queue <PR#>` when `$GATE_MODE` is `local`), then run `/codeo:close` again.
 
    **Offer a background watch** rather than only ending the turn: the Monitor tool on an
-   until-loop,
+   until-loop. When `$GATE_MODE` is `local`, poll `pr gate-status` so the session wakes on either a
+   merge/close or a `<!-- codeo-gate -->` failure comment for the current head:
+
+   ```bash
+   until bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" pr gate-status <PR> "$GATE_LABEL" | jq -e '.state != "open" or .status == "failed"' >/dev/null; do sleep 60; done
+   ```
+
+   Otherwise (`$GATE_MODE` is `github` or unset), poll `pr list-for-branch`:
 
    ```bash
    until bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" pr list-for-branch <branch> | jq -e '.state != "open" or .review_decision == "APPROVED"' >/dev/null; do sleep 60; done
@@ -391,12 +402,20 @@ is the container the message names.
    route to `/codeo:qc`. When that push carries a `— round <n>` commit, post step 7's review-return
    comment now, on the pull request. Behind and not ahead means an *Update branch* merge GitHub
    made — `git pull --ff-only`, and nothing more; ahead and behind both is a stop. Steps 10 and 11
-   then never act on a stale tip. Then `review_decision` from step 1's lookup; the state of
-   its checks, from `bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" pr checks <PR>`, which prints
-   the head commit's check runs as one array, each with its `name`, `status` and `conclusion`; and
-   whether it can merge, from `bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" pr view <PR>`, which
-   prints `mergeable` and `mergeStateStatus`. When the config lists the checks the base branch
-   requires — `bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get '.ci.requiredChecks[]?'`, one
+   then never act on a stale tip. Then `review_decision` from step 1's lookup; and whether it can
+   merge, from `bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" pr view <PR>`, which prints
+   `mergeable` and `mergeStateStatus`. When `$GATE_MODE` is `local`, inspect the local gate state
+   with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" pr gate-status <PR> "$GATE_LABEL"` (plain
+   REST: returns `queued`, `status`, `failed_gate`, `comment_kind`, `stale`, `comment_url` and
+   `comment_body`) instead of treating absent GitHub Actions check runs (`pr checks` /
+   `ci.requiredChecks`) as missing required checks: report whether the PR carries `$GATE_LABEL` and
+   the latest `<!-- codeo-gate -->` state — `queued (<label>)`, `not queued (no <label> label)`,
+   `re-validating (head/base moved)`, `validated`, or `gate failed (<failed_gate>)` (noting any
+   failure with `stale: true` as superseded by a newer push so an older failure never triggers a
+   false send-back). When `$GATE_MODE` is not `local`, read the state of its checks from
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" pr checks <PR>`, which prints the head commit's
+   check runs as one array, each with its `name`, `status` and `conclusion`. When the config lists
+   the checks the base branch requires — `bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get '.ci.requiredChecks[]?'`, one
    per line, exit 1 when none are listed — report each of those by name first, and a required
    check with no run as missing; with none listed, report every run. Required checks are matched
    against check runs only, so one the base branch requires as a legacy commit status has no run
@@ -438,8 +457,9 @@ is the container the message names.
    - **`CONFLICTING`** — a parallel workflow merged first. It is a send-back exactly like step 3's,
      made at step 11.
 
-   Then step 11 when the review asked for changes, the branch conflicts or the moved-base check
-   printed paths, otherwise step 10 when the review approved. Otherwise stop here, and offer step 8's watch again — after an approval, the
+   Then step 11 when the review asked for changes, the branch conflicts, the moved-base check
+   printed paths, or (`$GATE_MODE` is `local`) `pr gate-status` reports `status == "failed"` for the
+   current PR head (`stale: false`), otherwise step 10 when the review approved. Otherwise stop here, and offer step 8's watch again — under `local`, the `pr gate-status` watch; otherwise, after an approval, the
    merge-only one, which ends on `.state != "open"` alone (on a `web` host, only running
    `/codeo:close` again, as step 8 says).
 
@@ -465,9 +485,12 @@ is the container the message names.
     review round that needs the environment again takes it again, behind whoever is waiting
     (`${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Parallel workflows`).
 
-11. **Review asked for changes, the branch conflicts with `<base>`, or the base moved?** When
+11. **Review asked for changes, the branch conflicts with `<base>`, the base moved, or local `codeo gate` failed?** When
     `review_decision` is `CHANGES_REQUESTED`, when the engineer says review feedback needs acting
-    on, when step 9 found a conflict, or when step 9's moved-base check printed paths, this is a send-back to `/codeo:implement`, under the same rule as
+    on, when step 9 found a conflict, when step 9's moved-base check printed paths, or when
+    `$GATE_MODE` is `local` and `pr gate-status` reported `status == "failed"` (`stale: false`, a
+    `<!-- codeo-gate -->` failure comment on the current PR head — never `<!-- codeo-gate:moved -->`
+    or a proof comment), this is a send-back to `/codeo:implement`, under the same rule as
     `/codeo:qc`'s: name what must change and stop; **never start the fixing** — not a one-line
     fix, not a suggested patch.
     - Collect the feedback verbatim: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" pr reviews <PR>`
@@ -476,17 +499,19 @@ is the container the message names.
       `bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" pr review-comments <PR>` for the inline
       comments, each with its `html_url`. For a conflict, collect the files and the changes on
       `<base>` that touched them instead, as at step 3. For a moved base, the paths `base-moved.sh` printed.
-      The round has no review points, so the paths stand in for them. When review feedback and a moved base arrive in the same pass,
+      For a local gate failure, quote the failed gate name (`failed_gate`), the comment link
+      (`comment_url`), and the log tail from `comment_body` verbatim.
+      The round has no review points, so the paths (or gate failure details) stand in for them. When review feedback and a moved base arrive in the same pass,
       the round is headed `— review feedback` and lists the moved paths after the review's points under the words `Base moved under graded files:`; one round, one send-back.
     - Un-archive first, so a refusal writes no round: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/archive.sh" --undo <N>`. A refusal from it is a stop, reported as at step 4. The dossier's place is what tells every
       later invocation that review work is in flight (step 1's table), and a live dossier keeps the
       `qc-verdict` check failing until step 4 archives it again — staged on this return path and
       committed with step 7's record, or committed alone and pushed when step 3 sent back a first open
       that had no pull request yet.
-    - Add `### Round <n> — review feedback` (or `### Round <n> — conflicts with <base>`, or `### Round <n> — base moved`) to
+    - Add `### Round <n> — review feedback` (or `### Round <n> — conflicts with <base>`, `### Round <n> — base moved`, or `### Round <n> — gate failure`) to
       `close.md`'s `## Outcome` — the next round after the highest `### Round` already there —
       with the date as its first line; then each point verbatim with its link (or each file with
-      its log, or each path `base-moved.sh` printed, one per line); then the line `qc round at review: <k>`, where `<k>` is the number of the latest
+      its log, each path `base-moved.sh` printed, or the failed gate, comment URL and log tail); then the line `qc round at review: <k>`, where `<k>` is the number of the latest
       `### Round` in `qc.md`'s `## Outcome` now, which step 2 compares the next clear round
       against. This round is what `/codeo:implement` reads after the send-back.
     - Move the card back, with a board:
@@ -501,7 +526,8 @@ is the container the message names.
       Commit, staged by name — the
       rename `archive.sh` staged, and `.codeo/<N>/close.md` — with the subject
       `docs(codeo): close dossier for #<N> — review feedback` (or `— conflicts with <base>`), and
-      push; a moved base's subject is `docs(codeo): close dossier for #<N> — base moved`. A failed push is reported loudly and the commit kept, and there is no hand-off until
+      push; a moved base's subject is `docs(codeo): close dossier for #<N> — base moved`, and a local
+      gate failure's subject is `docs(codeo): close dossier for #<N> — gate failure`. A failed push is reported loudly and the commit kept, and there is no hand-off until
       it lands: `/codeo:implement` reads the round from origin. Say what failed, and that the
       round reaches `/codeo:implement` once `git push` from this checkout succeeds.
     - Hand off to `/codeo:implement` and stop. It works the feedback (for a moved base, it merges
@@ -923,7 +949,8 @@ ran.
 - **Never touches** code, tests, documentation pages, the plan's text, the issue's text, another
   skill's dossier file, or the base branch.
 - **Hands off to** `/codeo:implement` when review asks for changes, the branch conflicts with
-  the base branch, or the base changed files QC graded — a send-back; otherwise nobody. The workflow ends when the merged branch is
+  the base branch, the base changed files QC graded, or local `codeo gate` failed on the current
+  PR head — a send-back; otherwise nobody. The workflow ends when the merged branch is
   cleaned up and the lock released.
 - **Spins out subagents** on the configured subagent model (`$SUBAGENT_MODEL`: `models.subagent`,
   sonnet when unset), passed explicitly on every dispatch, and prefers a direct `grep`/`Read` over
@@ -932,7 +959,7 @@ ran.
 
 ## Non-goals
 
-- Doesn't merge, approve or review the pull request, and doesn't answer review comments on the
+- Doesn't merge, approve, review, or apply `gate.queueLabel` to the pull request, and doesn't answer review comments on the
   implementer's behalf beyond step 7's summary of what changed.
 - Doesn't re-run the build, the suites or the acceptance criteria — that is `/codeo:qc`'s, and
   re-running them here for a friendlier answer would defeat the gate.
