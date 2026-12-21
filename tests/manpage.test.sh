@@ -71,24 +71,23 @@ case_every_command_is_described() {
 }
 
 case_every_flag_is_described() {
-    local c out flags f
+    local c out flags f opts
+    opts=$(section "$page" OPTIONS)
     for c in $commands; do
         out=$(help_of "$c")
         flags=$(in_section "$out" OPTIONS | grep -E '^  -' | sed 's/  .*//;s/^ *//' | grep -oE -- '--?[a-zA-Z][a-zA-Z-]*' | sort -u || true)
         for f in $flags; do
-            section "$page" OPTIONS >"$h_dir/opts"
-            section "$page" COMMANDS >>"$h_dir/opts"
-            grep -qF -- "$f" "$h_dir/opts" || fail "codeo $c: $f is not on the page"
+            grep -qF -- "$f" <<<"$opts" || fail "codeo $c: $f is not in OPTIONS"
         done
     done
-    for f in --version -v -h --help; do
-        grep -qF -- "$f" <<<"$(section "$page" OPTIONS)" || fail "$f is not in OPTIONS"
+    for f in --version -v -h --help --override --cli-only; do
+        grep -qF -- "$f" <<<"$opts" || fail "$f is not in OPTIONS"
     done
 }
 
 case_every_variable_is_described() {
     local v
-    for v in $(in_section "$(help_of)" ENVIRONMENT | grep -oE '^  CODEO_[A-Z_]+' | tr -d ' ') CODEO_CODE; do
+    for v in $(in_section "$(help_of)" ENVIRONMENT | grep -oE '^  CODEO_[A-Z_]+' | tr -d ' ') CODEO_CODE NO_COLOR; do
         grep -qF "$v" <<<"$(section "$page" ENVIRONMENT)" || fail "$v is not in ENVIRONMENT"
     done
 }
@@ -96,8 +95,23 @@ case_every_variable_is_described() {
 case_exit_codes_are_described() {
     local n body
     body=$(section "$page" "EXIT STATUS")
-    for n in 0 1 2 130 143; do
+    for n in 0 1 2 100 130 143; do
         grep -qE "(^|[^0-9])$n([^0-9]|$)" <<<"$body" || fail "EXIT STATUS lacks $n"
+    done
+}
+
+case_files_and_lagging_summaries() {
+    local f files cmds
+    for f in "$page" "$tpl"; do
+        files=$(section "$f" FILES)
+        for n in serve.conf serve.known_hosts pool.known_hosts docker-config/config.json; do
+            grep -qF -- "$n" <<<"$files" || fail "$f: FILES lacks $n"
+        done
+        cmds=$(section "$f" COMMANDS)
+        grep -qF 'config get' <<<"$cmds" || fail "$f: COMMANDS lacks gate config get"
+        grep -qF 're-reads its settings' <<<"$cmds" || fail "$f: COMMANDS lacks gate watch settings re-read"
+        grep -qF 'recovered from permission denial(s)' <<<"$cmds" || fail "$f: COMMANDS lacks go denial recovery note"
+        grep -qF 'volume' <<<"$cmds" || fail "$f: COMMANDS lacks list volume kind"
     done
 }
 
@@ -287,6 +301,7 @@ cases=(
     case_every_flag_is_described
     case_every_variable_is_described
     case_exit_codes_are_described
+    case_files_and_lagging_summaries
     case_update_entry_describes_release_tags_and_check
     case_environment_gives_the_branch_condition_for_the_local_checkout
     case_cannot_tell_list_matches_the_code

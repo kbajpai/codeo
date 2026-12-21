@@ -1436,7 +1436,7 @@ t_home_clone_refuses_a_non_home_checkout() {
     cm_clone "$cm_dir/clone" stray
     CODEO_HOME_CLONE="$cm_dir/clone" cm_run go 5
     [[ $cm_status -eq 1 ]] || fail "status $cm_status"
-    [[ "$cm_err" == "codeo: go: home: $cm_dir/clone is not a codeo home checkout (its role is stray); run this in your codeo-home clone, set CODEO_HOME_CLONE, or unset CODEO_HOME_CLONE to use the home container" ]] ||
+    grep -qxF "codeo: go: home: $cm_dir/clone is not a codeo home checkout (its role is stray); run this in your codeo-home clone, set CODEO_HOME_CLONE, or unset CODEO_HOME_CLONE to use the home container" "$cm_dir/err" ||
         fail "stderr: $cm_err"
 }
 
@@ -1451,7 +1451,7 @@ t_home_clone_env_wins_over_cwd() {
     pushd "$cm_dir/cwd" >/dev/null
     cm_run go 5
     popd >/dev/null
-    [[ "$cm_err" == "codeo: go: home: no home container and no home checkout: "* ]] || fail "cwd not checked: $cm_err"
+    grep -q '^codeo: go: home: no home container and no home checkout: ' "$cm_dir/err" || fail "cwd not checked: $cm_err"
 }
 
 t_bad_arguments_are_usage_before_the_keychain() {

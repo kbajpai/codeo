@@ -1,4 +1,4 @@
-.\" codeo-template: 77
+.\" codeo-template: 78
 .TH CODEO 1 "2026-12-21" "codeo 1.5.1" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container or an sbx sandbox
@@ -75,8 +75,8 @@ The VS Code program is \fBCODEO_CODE\fR when set, else \fBcode\fR on the \fBPATH
 \fBcodeo ls\fR is the same command as \fBcodeo list\fR.
 Print a table with a header and one row per issue container or sandbox: \fBISSUE\fR, \fBKIND\fR, \fBNAME\fR, \fBWORKSPACE\fR, \fBSTATE\fR, \fBUP/AGE\fR, \fBTREE\fR (\fBclean\fR or \fBdirty\fR, then \fB+\fIN\fR for \fIN\fR commits on no origin branch) and \fBBRANCH\fR.
 The home container comes first, then containers by number, then unowned ones, then sandboxes.
-The kind is \fBcontainer\fR, \fBsandbox\fR or \fBunowned\fR.
-It lists the caller's containers and sandboxes only: the containers whose owner label is your GitHub login, each container named \fBcodeo\-\fIN\fR that has no owner label (kind \fBunowned\fR), and your sandboxes.
+The kind is \fBcontainer\fR, \fBsandbox\fR, \fBunowned\fR, or (with \fB\-\-verbose\fR) \fBvolume\fR.
+It lists the caller's containers and sandboxes only: the containers whose owner label is your GitHub login, each container named \fB@CODENAME@\-\fIN\fR that has no owner label (kind \fBunowned\fR), and your sandboxes.
 A container labelled for another login is not listed, and the repository label is not read.
 \fBTREE\fR and \fBBRANCH\fR are read inside a running container of yours; a sandbox's \fBBRANCH\fR is read from its clone and its \fBTREE\fR is \fB\-\fR, since the clone belongs to the sandbox. Both are \fB\-\fR for any other.
 It needs neither the scripts nor a download, and it starts nothing.
@@ -101,6 +101,8 @@ The leases and the container start also run in the home.
 Once, before the home step, the home checkout is fast\-forwarded to origin when it is clean on the base branch; its \fBhome:\fR line goes to stderr (\fBCODEO_HOME_SYNC=off\fR skips it).
 The issue's card must be Ready on the board when a board is configured, and nothing else starts it.
 A failed step prints "codeo: go: \fIstep\fR: \fIreason\fR", followed by the run's result text, indented, for init and verify, and the later steps do not run.
+When an init run reports permission denials but still pushed its branch, \fBcodeo go\fR notes \fBrecovered from permission denial(s)\fR on stderr and continues.
+Live step progress is written to stderr (animated on a TTY, plain lines when piped) while stdout keeps the three summary lines.
 It ends by printing the kind and name, the branch and a \fBhost:\fR line, the pool host's name, the address a single-host service answers on, or \fBlocal\fR when the container started here without a service.
 Without a service and with no pool, \fBcodeo go\fR starts the container on this machine. When a pool host did not answer, \fBcodeo issue\fR refuses (a second container here could duplicate the one on that host) and \fBcodeo go\fR stops at the container step, naming the host and \fBcodeo serve remove\fR \fIname\fR, which drops it from the pool.
 It runs only on the controller of a pool; a worker refuses it.
@@ -115,30 +117,79 @@ It runs only on the controller of a pool; a worker refuses it.
 With no argument, print the saved default kind, container until one is saved.
 With one, save it in \fB$CODEO_HOME/default\fR; \fBcodeo issue\fR and \fBcodeo go\fR start that kind unless told otherwise.
 .TP
-\fBcodeo update\fR [\fB\-\-version\fR \fItag\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-color\fR=\fIwhen\fR] [\fB\-\-dry\-run\fR|\fB\-\-check\fR]
+\fBcodeo update\fR [\fB\-\-version\fR \fItag\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-color\fR=\fIwhen\fR] [\fB\-\-dry\-run\fR|\fB\-\-check\fR] [\fB\-\-cli\-only\fR]
 Download codeo, its six scripts and this man page.
-In codeo's own repository they come from the highest release tag (\fBvX.Y.Z\fR), or from the release \fB\-\-version\fR names, never from \fBmain\fR; in any other project (an adopted project) they come from its base branch (\fB@BASE_BRANCH@\fR), which has no releases, and \fB\-\-version\fR is a usage error.
-Each download is checked against the \fBSHA256SUMS\fR published beside it: a hash that does not match, or a file the sums leave out, is refused.
-Only a 404 means that none is published: a release that publishes no \fBSHA256SUMS\fR prints one note and goes on unverified (a project that downloads from its base branch prints no note); any other status, a timeout or any other failure to fetch \fBSHA256SUMS\fR is refused, \fB\-\-check\fR included, with exit 1.
+In codeo's own repository they come from the highest release tag (\fBvX.Y.Z\fR),
+or from the release \fB\-\-version\fR names, never from \fBmain\fR;
+in any other project (an adopted project) they come from its base branch (\fB@BASE_BRANCH@\fR),
+which has no releases, and \fB\-\-version\fR is a usage error.
+.IP
+Each download is checked against the \fBSHA256SUMS\fR published beside it:
+a hash that does not match, or a file the sums leave out, is refused.
+Only a 404 means that none is published:
+a release that publishes no \fBSHA256SUMS\fR prints one note and goes on unverified
+(a project that downloads from its base branch prints no note);
+any other status, a timeout or any other failure to fetch \fBSHA256SUMS\fR is refused,
+\fB\-\-check\fR included, with exit 1.
 With \fBCODEO_RAW_URL\fR set, \fBSHA256SUMS\fR is not fetched or checked and one note says so.
-With a token held (\fBGH_TOKEN\fR, else \fBGITHUB_TOKEN\fR, else \fBgh auth token --hostname github.com\fR) the files, \fBSHA256SUMS\fR included, come from the GitHub API, so a private repository updates; git runs under a credential helper set for that one command and nothing is written to \fB~/.gitconfig\fR.
-There a 404 for \fBSHA256SUMS\fR in a release is refused with exit 1 and \fBnothing changed\fR, because a token without access to the repository also gets 404; a base branch's 404 stays silent.
+With a token held (\fBGH_TOKEN\fR, else \fBGITHUB_TOKEN\fR,
+else \fBgh auth token \-\-hostname github.com\fR) the files, \fBSHA256SUMS\fR included,
+come from the GitHub API, so a private repository updates;
+git runs under a credential helper set for that one command and nothing is written to \fB~/.gitconfig\fR.
+There a 404 for \fBSHA256SUMS\fR in a release is refused with exit 1 and \fBnothing changed\fR,
+because a token without access to the repository also gets 404;
+a base branch's 404 stays silent.
 With \fBCODEO_NO_GH_AUTH=1\fR set, that refusal gives way to the note that the release publishes no \fBSHA256SUMS\fR.
-A token GitHub rejects (HTTP 401 or 403) is skipped for that file and the public URL is tried once; a private repository then still fails, with a hint at the token. In a project that downloads from its base branch, a rejected token whose public retry finds no \fBSHA256SUMS\fR goes on as with no token.
+A token GitHub rejects (HTTP 401 or 403) is skipped for that file and the public URL is tried once;
+a private repository then still fails, with a hint at the token.
+In a project that downloads from its base branch, a rejected token whose public retry finds no \fBSHA256SUMS\fR goes on as with no token.
 The token is never sent to a \fBCODEO_RAW_URL\fR host.
 Every download waits at most 10 seconds to connect and 60 seconds in all.
-Each script must also be non-empty and start with \fB#!\fR; only then are the files moved into place, codeo last, and a failed download, check or install leaves the installed files as they were: a move that fails puts the files already moved back, an interrupt during the install, inside a move too, does the same and exits 130 (SIGINT) or 143 (SIGTERM) (one before it installs nothing and exits the same way, one after it keeps the new files), and only when one cannot be put back does the message name the files that are new and those still old.
-The man page is installed as \fB$HOME/.local/share/man/man1/codeo.1\fR; a missing, invalid or unwritable page is one note on stderr and the update continues, but a page whose checksum does not match, or that \fBSHA256SUMS\fR omits, is refused like any other file.
-It then writes the bash and zsh completions, generated by the new codeo, to \fB$HOME/.local/share/bash\-completion/completions/codeo\fR and \fB$HOME/.local/share/zsh/site\-functions/_codeo\fR; a completion that is missing or differs is written and an identical one is left alone, and a problem with the page or with a completion is one note on stderr and the update continues.
-The output is apt-style: \fBGet:\fR\fIN\fR \fIfile\fR [\fIsize\fR] for a file that is written, \fBHit:\fR\fIN\fR \fIfile\fR for an identical one, \fBFetched\fR \fIN\fR \fBfiles\fR (\fIsize\fR) \fBin\fR \fIN\fR\fBs\fR, then \fBcodeo v\fR\fIA\fR \(-> \fBv\fR\fIB\fR.
-When every file is identical it prints \fBcodeo is already the newest version (v\fR\fIX.Y.Z\fR\fB).\fR and changes no script or man page; a completion that is missing or differs is still written.
-A completion that is written adds \fBinstalling\fR \fIshell\fR \fBcompletion\fR and \fBinstalled\fR \fIshell\fR \fBcompletion\fR lines after the version line, before the plugin line; \fB\-\-check\fR never writes one.
-.br
+.IP
+Each script must also be non-empty and start with \fB#!\fR;
+only then are the files moved into place, codeo last, and a failed download, check or install leaves the installed files as they were:
+a move that fails puts the files already moved back,
+an interrupt during the install, inside a move too, does the same and exits 130 (SIGINT) or 143 (SIGTERM)
+(one before it installs nothing and exits the same way, one after it keeps the new files),
+and only when one cannot be put back does the message name the files that are new and those still old.
+The man page is installed as \fB$HOME/.local/share/man/man1/codeo.1\fR;
+a missing, invalid or unwritable page is one note on stderr and the update continues,
+but a page whose checksum does not match, or that \fBSHA256SUMS\fR omits, is refused like any other file.
+It then writes the bash and zsh completions, generated by the new codeo,
+to \fB$HOME/.local/share/bash\-completion/completions/codeo\fR and \fB$HOME/.local/share/zsh/site\-functions/_codeo\fR;
+a completion that is missing or differs is written and an identical one is left alone,
+and a problem with the page or with a completion is one note on stderr and the update continues.
+.IP
+The output is apt-style: \fBGet:\fR\fIN\fR \fIfile\fR [\fIsize\fR] for a file that is written,
+\fBHit:\fR\fIN\fR \fIfile\fR for an identical one,
+\fBFetched\fR \fIN\fR \fBfiles\fR (\fIsize\fR) \fBin\fR \fIN\fR\fBs\fR,
+then \fBcodeo v\fR\fIA\fR \(-> \fBv\fR\fIB\fR.
+When every file is identical it prints \fBcodeo is already the newest version (v\fR\fIX.Y.Z\fR\fB).\fR
+and changes no script or man page; a completion that is missing or differs is still written.
+A completion that is written adds \fBinstalling\fR \fIshell\fR \fBcompletion\fR and \fBinstalled\fR \fIshell\fR \fBcompletion\fR lines
+after the version line, before the plugin line; \fB\-\-check\fR never writes one.
+.IP
+Unless \fB\-\-cli\-only\fR is given, \fBcodeo update\fR also updates a host \fBcodeo@codeo\fR Claude Code plugin
+when \fBclaude\fR is installed on the host and has \fBcodeo@codeo\fR at a different version
+(skipping quietly when absent),
+safely fast-forwards a clean running home container or \fBCODEO_HOME_CLONE\fR checkout
+(unless \fBCODEO_HOME_SYNC=off\fR),
+and prints concise drift hints if the running home container's image needs \fBcodeo home \-\-rebuild\fR
+or reachable pool workers are behind.
+Any failure in these post-CLI steps is a non-fatal note and never rolls back the CLI update.
+.IP
 \fB\-q\fR, \fB\-\-quiet\fR print only errors.
 \fB\-\-color\fR=\fBauto\fR|\fBalways\fR|\fBnever\fR colours the output; \fBauto\fR colours a terminal unless \fBNO_COLOR\fR is set.
-\fB\-\-dry\-run\fR and \fB\-\-check\fR are one option: they download and verify as above, list what would change (\fBWould get:\fR\fIN\fR for a file that differs or is missing), write nothing, and exit 100 when an update would change something and 0 when nothing differs.
-When the eight files are identical, \fB\-\-check\fR also lists \fBWould install\fR \fIshell\fR \fBcompletion\fR for a completion that is missing or differs, and exits 100 for it; when any of the eight differs it does not look at the completions.
-It exits 100 for a newer release, the same version with a differing file, a missing or differing completion, or (in codeo's own repository) a host ahead of the latest release, which \fBupdate\fR moves back.
+\fB\-\-dry\-run\fR and \fB\-\-check\fR are one option: they download and verify as above,
+list what would change (\fBWould get:\fR\fIN\fR for a file that differs or is missing,
+plus host plugin and home checkout status), write nothing,
+and exit 100 when an update would change something and 0 when nothing differs.
+When the eight files are identical, \fB\-\-check\fR also lists \fBWould install\fR \fIshell\fR \fBcompletion\fR
+for a completion that is missing or differs, and exits 100 for it;
+when any of the eight differs it does not look at the completions.
+It exits 100 for a newer release, the same version with a differing file,
+a missing or differing completion, a host plugin or home checkout update,
+or (in codeo's own repository) a host ahead of the latest release, which \fBupdate\fR moves back.
 .TP
 \fBcodeo serve\fR \fBinstall\fR|\fBuninstall\fR|\fBcheck\fR
 .br
@@ -153,11 +204,13 @@ Linux, macOS or WSL2 host.
 \fBcheck\fR reports whether the service is installed (the \fBauthorized_keys\fR line, \fBserve.conf\fR and the volume are present), does not contact \fBsshd\fR, and changes nothing.
 \fBuninstall\fR removes the \fBauthorized_keys\fR line, \fBserve.conf\fR and the volume, or, when a container still uses the volume, the key files on it; nothing else is touched.
 No request words are accepted from the command line; the service answers requests from the home container only.
+.IP
 The pool is more hosts that start issue containers too.
 \fBadd\fR enrols a host over your own ssh login (no prompt: the login must work in BatchMode), and the home container's starts then rotate across the pool; the host needs codeo installed and \fBcodeo update\fR run on it; \fBadd\fR sends your GitHub login; \fBauthorize\fR records it when the host has none and refuses when the host records another.
 \fBremove\fR takes a host out and \fBhosts\fR lists the pool.
 The pool is the file \fBpool.conf\fR in the serve home (\fB$CODEO_HOME\fR), one "\fIname\fR \fIuser\fR \fIaddress\fR \fIport\fR" line per host, kept by \fBcodeo\-pool.sh\fR; \fIname\fR is a lowercase letter, then lowercase letters, digits and \-, at most 24 characters, and \fBlocal\fR is the home machine's own name.
 \fBcodeo shell\fR, \fBrm\fR and \fBdone\fR act on the host that holds the container.
+.IP
 A host has one role, \fBcontroller\fR, \fBworker\fR or \fBunconfigured\fR: a pool has one controller; every other host is a worker, and \fBadd\fR, \fBremove\fR, \fBhosts\fR, \fBhome\fR, \fBgo\fR and \fBdone\fR run only on the controller.
 \fBcheck\fR prints a \fBrole:\fR line with the role it finds; \fBuninstall\fR on a worker with a name needs neither \fBgh\fR nor Docker, and on an unnamed worker it also clears the volume when \fBgh\fR and Docker answer.
 \fBauthorize\fR \fItype\fR \fIblob\fR \fIname\fR [\fIlogin\fR] and \fBdeauthorize\fR \fItype\fR \fIblob\fR are the verbs \fBadd\fR and \fBremove\fR run over SSH on the other host.
@@ -173,18 +226,18 @@ None of them is run by hand.
 .br
 \fBcodeo gate\fR \fBsettings\fR [\fB\-\-sources\fR]
 .br
-\fBcodeo gate config set\fR \fIkey\fR \fIvalue\fR | \fBconfig unset\fR \fIkey\fR | \fBconfig show\fR
+\fBcodeo gate config set\fR \fIkey\fR \fIvalue\fR | \fBconfig unset\fR \fIkey\fR | \fBconfig get\fR \fIkey\fR | \fBconfig show\fR
 .br
 \fBcodeo gate watch\fR [\fB\-\-interval\fR \fIseconds\fR] [\fB\-\-once\fR]
 A local, serialized merge queue: it validates a pull request against a fresh trial merge with the configured base branch on origin on this machine, optionally on a Mac over ssh, and merges it with \fBgh pr merge \-\-squash\fR, one pull request at a time.
 It runs \fBscripts/gate.sh\fR of the installed codeo plugin (found through \fBCODEO_ROOT\fR, else the plugin registry) with the arguments unchanged and exits with its status; with no plugin it prints \fBcannot find the codeo plugin\fR and exits 4.
-\fBrun\fR takes one pull request, \fBnext\fR the oldest queued one, \fBwatch\fR loops \fBnext\fR (every \fB\-\-interval\fR seconds, default 60; \fB\-\-once\fR runs one cycle), \fBqueue\fR validates pull request eligibility and adds \fBgate.queueLabel\fR via the GitHub REST API (defaulting to the current branch's open PR when \fIPR#\fR is omitted), \fBunqueue\fR removes \fBgate.queueLabel\fR via REST, and \fBstatus\fR prints the effective settings, who holds the lock and what is queued.
+\fBrun\fR takes one pull request, \fBnext\fR the oldest queued one, \fBwatch\fR loops \fBnext\fR and re\-reads its settings on each cycle (every \fB\-\-interval\fR seconds, default 60; \fB\-\-once\fR runs one cycle), \fBqueue\fR validates pull request eligibility and adds \fBgate.queueLabel\fR via the GitHub REST API (defaulting to the current branch's open PR when \fIPR#\fR is omitted), \fBunqueue\fR removes \fBgate.queueLabel\fR via REST, and \fBstatus\fR prints the effective settings, who holds the lock and what is queued.
 Merging needs the effective \fBgate.mode\fR to be \fBlocal\fR: your own setting (\fBcodeo gate config set mode local\fR), else \fB.codeo/config.json\fR; \fB\-\-dry\-run\fR writes nothing to GitHub and merges nothing, and \fB\-\-no\-merge\fR validates and comments but never merges.
 \fBqueue\fR and \fBunqueue\fR need only \fBgh\fR and \fBjq\fR (no \fBflock\fR, \fBsetsid\fR or \fBlocal\fR mode), so they work from macOS and dev containers.
 .TP
 \fBcodeo completion\fR \fBbash\fR|\fBzsh\fR
 Print the completion script of that shell, built from the help texts.
-Tab then completes the commands, each command's options and the values of \fBcodeo default\fR, \fBcodeo help\fR and \fBcodeo completion\fR, and offers nothing after a \fB\-\-\fR.
+Tab then completes the commands, each command's options (including \fB\-\-color=auto\fR, \fB\-\-color=always\fR and \fB\-\-color=never\fR) and the values of \fBcodeo default\fR, \fBcodeo help\fR, \fBcodeo completion\fR, \fBcodeo serve\fR (excluding internal SSH\-only verbs), \fBcodeo shell\fR (\fBhome\fR) and \fBcodeo open\fR (\fBhome\fR), and offers nothing after a \fB\-\-\fR.
 It never runs \fBcodeo\fR, \fBdocker\fR, \fBsbx\fR or \fBgit\fR.
 zsh finds its file when the directory is on \fBfpath\fR before \fBcompinit\fR runs, which \fBfpath=(~/.local/share/zsh/site\-functions $fpath)\fR in \fB~/.zshrc\fR does; \fBcompinit\fR must run after it.
 .TP
@@ -214,6 +267,12 @@ Answer yes to the script's question, so nothing waits for input (\fBissue\fR, \f
 \fB\-\-force\fR
 Remove even when the container holds unsaved work, or when the check cannot run (\fBrm\fR).
 .TP
+\fB\-\-override\fR \fIwords\fR
+Act on another owner's container anyway (\fBrm\fR, \fBshell\fR, \fBopen\fR, and \fBissue \-\-rebuild\fR); the words are recorded on the issue before anything changes (\fB\-\-force\fR does not replace it).
+.TP
+\fB\-\-verbose\fR, \fB\-\-full\fR
+Show extra columns (image, freshness, resources, lock), per\-container label and mount lines, and unattached workspace volumes (\fBlist\fR, \fBls\fR).
+.TP
 \fB\-q\fR, \fB\-\-quiet\fR
 Print only errors (\fBupdate\fR); notes are silenced too.
 .TP
@@ -221,13 +280,26 @@ Print only errors (\fBupdate\fR); notes are silenced too.
 Colour the output: \fBauto\fR (a terminal, unless \fBNO_COLOR\fR is set), \fBalways\fR or \fBnever\fR (\fBupdate\fR).
 .TP
 \fB\-\-dry\-run\fR, \fB\-\-check\fR
-List what \fBupdate\fR would change, a missing or differing completion included, and write nothing; exit 100 when it would change something, 0 when nothing differs.
+List what \fBupdate\fR would change, a missing or differing completion, host plugin or home checkout included, and write nothing; exit 100 when it would change something, 0 when nothing differs.
+With \fBgate run\fR, \fB\-\-dry\-run\fR validates without writing to GitHub or merging.
+.TP
+\fB\-\-cli\-only\fR
+Update only the CLI, helper scripts, man page and completions; skip host Claude plugin sync (\fBupdate\fR).
+.TP
+\fB\-\-no\-merge\fR
+With \fBgate run\fR: validate and post a comment, but never merge.
+.TP
+\fB\-\-interval\fR \fIseconds\fR
+With \fBgate watch\fR: seconds to pause between idle cycles (default 60).
+.TP
+\fB\-\-once\fR
+With \fBgate watch\fR: run one cycle and exit.
 .TP
 \fB\-\-\fR
 End of options; an argument after it that begins with \- is a usage error.
 .TP
-\fBconfig set\fR \fIkey\fR \fIvalue\fR, \fBconfig unset\fR \fIkey\fR, \fBconfig show\fR
-With \fBgate\fR: write your own settings for this repository (\fBmode\fR, \fBmacHost\fR, \fBmacMode\fR, \fBprReview\fR), remove one so the repository's \fBgate.*\fR applies again, or list them.
+\fBconfig set\fR \fIkey\fR \fIvalue\fR, \fBconfig unset\fR \fIkey\fR, \fBconfig get\fR \fIkey\fR, \fBconfig show\fR
+With \fBgate\fR: write your own settings for this repository (\fBmode\fR, \fBmacHost\fR, \fBmacMode\fR, \fBprReview\fR), read one, remove one so the repository's \fBgate.*\fR applies again, or list them.
 .TP
 \fBsettings\fR \fB\-\-sources\fR
 With \fBgate\fR: print the settings with the source of each value (\fBenv\fR, \fBuser\fR, \fBrepo\fR or \fBdefault\fR; \fBenv\fR is \fBCODEO_GATE_MAC_HOST\fR, for \fBmacHost\fR only).
@@ -342,6 +414,12 @@ The installed plugin's directory (it holds \fBscripts/lock.sh\fR); \fBcodeo upda
 .B CODEO_GATE_MAC_HOST
 The Mac \fBcodeo gate\fR runs \fBtests/mac\-check.sh\fR on over ssh; it overrides \fBgate.macHost\fR.
 .TP
+.B CODEO_PROGRESS
+When \fB0\fR, suppresses stderr progress output; when \fB1\fR, emits plain transient wait lines even when stderr is not a terminal.
+.TP
+.B NO_COLOR
+When set to any non\-empty value, disables ANSI colour output in \fBcodeo update \-\-color=auto\fR and in TTY progress indicators.
+.TP
 .B XDG_CONFIG_HOME
 Where \fBcodeo gate config\fR keeps your own gate settings: \fBcodeo/gate.json\fR under it when it is an absolute path, else under \fB$HOME/.config\fR.
 .TP
@@ -363,6 +441,18 @@ Holds \fBcodeo-container.sh\fR, \fBcodeo-host.sh\fR, \fBcodeo-track.sh\fR, \fBco
 .B $CODEO_HOME/default
 The saved default kind, written by \fBcodeo default\fR.
 .TP
+.B $CODEO_SERVE_HOME/serve.conf
+Host service role, name and docker configuration written by \fBcodeo serve install\fR or \fBcodeo serve add\fR.
+.TP
+.B $CODEO_SERVE_HOME/serve.known_hosts
+SSH host key recorded by \fBcodeo serve install\fR for the home container.
+.TP
+.B $CODEO_SERVE_HOME/pool.known_hosts
+SSH host keys of enrolled pool workers, recorded by \fBcodeo serve add\fR.
+.TP
+.B $CODEO_HOME/docker\-config/config.json
+Per\-command Docker configuration directory used when invoking Docker from helper scripts.
+.TP
 .B ~/.local/share/man/man1/codeo.1
 This page.
 .TP
@@ -373,15 +463,23 @@ The bash completion, printed by \fBcodeo completion bash\fR; the install line an
 The zsh completion, printed by \fBcodeo completion zsh\fR; the install line and \fBcodeo update\fR write it.
 .SH EXAMPLES
 .nf
+codeo home
+codeo go 42
 codeo issue 42
 codeo issue 42 \-\-sandbox \-\-yes
+codeo shell home
 codeo shell 42
-codeo list
-codeo ls
+codeo list \-\-verbose
+codeo serve check
+codeo update \-\-check
 codeo done 42
 codeo help rm
 .fi
 .SH SEE ALSO
 .BR codeo " \-\-help" ,
-.BR codeo-container.sh " \-\-help" ,
-.BR codeo-sandbox.sh " \-\-help"
+.BR codeo\-container.sh " \-\-help" ,
+.BR codeo\-sandbox.sh " \-\-help" ,
+.BR codeo\-serve.sh " \-\-help" ,
+.BR codeo\-pool.sh " \-\-help" ,
+.BR docker (1),
+.BR gh (1)

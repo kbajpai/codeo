@@ -702,7 +702,72 @@ t_update_version_invalid_token_note_shown() {
     grep -qxF 'codeo: GH_TOKEN is not a valid token and is ignored' <<<"$cm_err" || fail "invalid token note lost on --version: $cm_err"
 }
 
+t_update_syncs_host_plugin_and_honours_cli_only() {
+    # When claude is present and codeo@codeo is at an older tag, codeo update runs install.sh --plugin-only --version <tag>.
+    update_setup "$current"
+    rm -f "$cm_dir/bin/jq"
+    printf '#!/bin/bash\necho "claude $*" >>"%s/calls"\n' "$cm_dir" >"$cm_dir/bin/claude"
+    chmod +x "$cm_dir/bin/claude"
+    mkdir -p "$cm_dir/h/.claude/plugins" "$cm_dir/plug/.claude-plugin"
+    printf '{"plugins":{"codeo@codeo":[{"installPath":"%s","version":"1.0.13"}]}}\n' "$cm_dir/plug" >"$cm_dir/h/.claude/plugins/installed_plugins.json"
+    printf '{"codeo":{"source":{"repo":"kbajpai/codeo","ref":"v1.0.13"}}}\n' >"$cm_dir/h/.claude/plugins/known_marketplaces.json"
+    printf '{"version":"1.0.13"}\n' >"$cm_dir/plug/.claude-plugin/plugin.json"
+    printf '#!/bin/bash\necho "install.sh $*" >>"%s/calls"\n' "$cm_dir" >"$cm_dir/body_install.sh"
+    # --check reports Would update host plugin and exits 100 without running install.sh
+    cm_run update --check
+    [[ "$cm_status" -eq 100 ]] || fail "--check: exit $cm_status: $cm_err"
+    grep -qF 'Would update host plugin v1.0.13 → v1.0.14' <<<"$cm_out" || fail "--check stdout: $cm_out"
+    ! grep -q '^install.sh ' "$cm_dir/calls" || fail "--check ran install.sh"
+    # --cli-only skips the host plugin update
+    cm_run update --cli-only
+    [[ "$cm_status" -eq 0 ]] || fail "--cli-only: exit $cm_status: $cm_err"
+    ! grep -q '^install.sh ' "$cm_dir/calls" || fail "--cli-only ran install.sh"
+    # Normal update syncs the host plugin and reminds to restart Claude Code sessions
+    update_setup "$current-sync"
+    rm -f "$cm_dir/bin/jq"
+    printf '#!/bin/bash\necho "claude $*" >>"%s/calls"\n' "$cm_dir" >"$cm_dir/bin/claude"
+    chmod +x "$cm_dir/bin/claude"
+    mkdir -p "$cm_dir/h/.claude/plugins" "$cm_dir/plug/.claude-plugin"
+    printf '{"plugins":{"codeo@codeo":[{"installPath":"%s","version":"1.0.13"}]}}\n' "$cm_dir/plug" >"$cm_dir/h/.claude/plugins/installed_plugins.json"
+    printf '{"codeo":{"source":{"repo":"kbajpai/codeo","ref":"v1.0.13"}}}\n' >"$cm_dir/h/.claude/plugins/known_marketplaces.json"
+    printf '#!/bin/bash\necho "install.sh $*" >>"%s/calls"\n' "$cm_dir" >"$cm_dir/body_install.sh"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "sync: exit $cm_status: $cm_err"
+    grep -qxF 'install.sh --plugin-only --version v1.0.14' "$cm_dir/calls" || fail "install.sh not run: $(cat "$cm_dir/calls")"
+    grep -qF 'host plugin v1.0.13 → v1.0.14' <<<"$cm_out" || fail "no plugin line: $cm_out"
+    grep -qF 'restart any Claude Code sessions already open' <<<"$cm_out" || fail "no restart reminder: $cm_out"
+}
+
+t_update_syncs_home_clone_and_reports_worker_drift() {
+    update_setup "$current"
+    update_codeo_body 1.0.14 >"$cm_dir/body_codeo"
+    # Configure a CODEO_HOME_CLONE with a stub home-sync.sh
+    mkdir -p "$cm_dir/clone/.devcontainer/scripts"
+    printf '#!/bin/bash\necho "home-sync ran" >>"%s/calls"\necho "home: fast-forwarded main (aaa → bbb)"\n' "$cm_dir" >"$cm_dir/clone/.devcontainer/scripts/home-sync.sh"
+    chmod +x "$cm_dir/clone/.devcontainer/scripts/home-sync.sh"
+    # Configure a controller pool with one outdated worker and one unreachable worker
+    printf 'role=controller\n' >"$cm_home/serve.conf"
+    printf 'w1 eng 10.0.0.2 22\nw2 eng 10.0.0.3 22\n' >"$cm_home/pool.conf"
+    cat >"$cm_dir/bin/ssh" <<STUB
+#!/bin/bash
+if [[ "\$*" == *"10.0.0.2"* ]]; then
+    echo "codeo 1.0.10"
+    exit 0
+fi
+exit 255
+STUB
+    chmod +x "$cm_dir/bin/ssh"
+    CODEO_HOME_CLONE="$cm_dir/clone" cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    grep -qxF 'home-sync ran' "$cm_dir/calls" || fail "home-sync did not run"
+    grep -qF 'home: fast-forwarded main (aaa → bbb)' <<<"$cm_out" || fail "no home sync line: $cm_out"
+    grep -qF 'pool worker(s) behind v1.0.14: w1 (v1.0.10)' <<<"$cm_out" || fail "no worker drift line: $cm_out"
+    grep -qF 'codeo: note: could not check pool worker w2' <<<"$cm_err" || fail "no unreachable worker note: $cm_err"
+}
+
 cases=(
+    t_update_syncs_host_plugin_and_honours_cli_only
+    t_update_syncs_home_clone_and_reports_worker_drift
     t_update_through_symlink
     t_update_through_symlink_without_readlink_f
     t_update_through_relative_symlink_chain
