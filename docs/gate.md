@@ -57,7 +57,7 @@ The gatekeeper is a Linux machine with:
 - `flock` and `setsid` (util-linux; Linux only); `setsid` must support `--wait` (util-linux 2.24 or later), and the gate refuses to run with exit 2 when `setsid --wait true` fails,
 - `git`, `gh` (logged in as someone who may merge) and `jq`,
 - `shellcheck` (a missing one is infrastructure, exit 4, and so is one whose version differs from the one `tools/shellcheck.sh --pin` prints in the trial tree, newer or older: exit 4, the label is kept, no comment, and `/codeo:doctor` reports it on its `gate` row; a tree without `tools/shellcheck.sh`, or one that prints no pin, is not checked; the gate never installs or upgrades it; the gatekeeper checks for it itself, so a `tools/shellcheck.sh` that exits 2 in the trial tree, for example over a tracked script shellcheck cannot open, is a failure of the pull request),
-- `tar` and `ssh`, only when `gate.macMode` is not `off` (the gate refuses to run with exit 2 without `tar`), and `timeout` or `gtimeout`, optional there; `/codeo:doctor` probes the same tools and `setsid --wait true`.
+- `tar` and `ssh`, only when `gate.macMode` is not `off` (the gate refuses to run with exit 2 without `tar`), and `timeout` or `gtimeout`, optional there; `/codeo:doctor` probes the same tools and `setsid --wait true`. These probes, the `shellcheck` pin and the `ssh` check describe the machine that runs `codeo gate`, so inside a dev container or sandbox (`/.dockerenv`, `/run/.containerenv` or the sandbox marker) the row validates the settings and the user file, and fails on a bad one, but skips every probe and prints ⚠️ (`ok` in plain text) with `host-only checks skipped inside a container`; run `/codeo:doctor` on the host for the full check.
 
 The Mac, only if you use one, needs `git`, `jq`, bash 4.3 or later (Homebrew: `brew install bash`) and an SSH key the gatekeeper can log in with. It holds no GitHub credential and keeps no state.
 
@@ -73,7 +73,7 @@ Put the keys in `.codeo/config.json` under `gate` (the full table is in [Configu
 - `gate.macHost`, `gate.macMode` (`off`, `advisory`, `required`; the default is `required` when a Mac host is set and `off` otherwise), `gate.prReview` (`off`, `advisory`, `required`), `gate.queueLabel`.
 - `gate.macHost`, `gate.macMode` and `gate.prReview` are likewise defaults that your own setting overrides. `CODEO_GATE_MAC_HOST` overrides `macHost`, yours and the repository's, for one run.
 
-Check the setup with `codeo gate status`, which prints the effective settings, who holds the lock and what is queued, and with `/codeo:doctor`, whose `gate` row appears when the effective mode (your own, else `gate.mode`) is `local`, and prints as `fail` for an invalid mode value (any value but `github` or `local`) and for an unusable user file. With the committed `gate.mode` `local`, `/codeo:doctor` does not read the base branch's rules (its `ruleset` row and five `ruleset-*` rows say `not checked, gate.mode is local`), but it does judge `ruleset-claims`, because a ruleset on `codeo-claim/**` or `codeo-live/**` breaks `/codeo:init` in a local project too; see [`ruleset-claims`](troubleshooting.md).
+Check the setup with `codeo gate status`, which prints the effective settings, who holds the lock and what is queued, and with `/codeo:doctor`, whose `gate` row appears when the effective mode (your own, else `gate.mode`) is `local`, and prints as `fail` for an invalid mode value (any value but `github` or `local`) and for an unusable user file; inside a container or sandbox it prints ⚠️ (`ok` in plain text) with `host-only checks skipped inside a container`, because the gatekeeper's tools and the Mac belong to the host. With the committed `gate.mode` `local`, `/codeo:doctor` does not read the base branch's rules (its `ruleset` row and five `ruleset-*` rows say `not checked, gate.mode is local`), but it does judge `ruleset-claims`, because a ruleset on `codeo-claim/**` or `codeo-live/**` breaks `/codeo:init` in a local project too; see [`ruleset-claims`](troubleshooting.md).
 
 ## Switching modes, per user
 
@@ -195,7 +195,7 @@ Only four outcomes are infrastructure, which retries the pull request (exit 4 un
 - Turn on Remote Login on the Mac (System Settings, General, Sharing); without it `ssh` is refused whatever `~/.ssh/authorized_keys` holds.
 - Add the gatekeeper's public key to the Mac's `~/.ssh/authorized_keys`.
 - Check that `ssh -o BatchMode=yes <host> true` answers from the gatekeeper without a prompt.
-- Set the host with `codeo gate config set macHost <host>` for yourself, or `gate.macHost` in `.codeo/config.json` for everyone (or `CODEO_GATE_MAC_HOST` for one run); `/codeo:doctor`'s `gate` row probes it with the same `ssh` check.
+- Set the host with `codeo gate config set macHost <host>` for yourself, or `gate.macHost` in `.codeo/config.json` for everyone (or `CODEO_GATE_MAC_HOST` for one run); `/codeo:doctor`'s `gate` row probes it with the same `ssh` check on the host (inside a container the row skips it).
 
 What runs there is `tests/mac-check.sh`. With `gate.macMode` `advisory`, a Mac pass prints nothing; a Mac failure or an unreachable Mac prints one line on stderr, `codeo gate: mac (advisory): <kind> (exit <rc>); not blocking`, and the merge is not stopped, so read the output and not only the exit status.
 
