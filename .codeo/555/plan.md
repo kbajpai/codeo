@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2, after a send-back from `/codeo:qc` (qc.md round 1). The blocking finding is F1: the test fixture the plan mandated passes the caller's own `DOCKER_CONFIG` into the stubbed host, so the go/done suite fails for an engineer who exports it. Round 2 replaces that with a fixture-only variable and a case proving an exported `DOCKER_CONFIG` is ignored; that needs no question. Q9 and Q10 are open: whether to close the pool race (F2), and which non-blocking findings to take. The round-2 plan is drafted once they are answered.
+Round 2, after a send-back from `/codeo:qc` (qc.md round 1). The blocking finding is F1: the test fixture the plan mandated passes the caller's own `DOCKER_CONFIG` into the stubbed host, so the go/done suite fails for an engineer who exports it. Round 2 replaces that with a fixture-only variable and a case proving an exported `DOCKER_CONFIG` is ignored; that needs no question. Q9 and Q10 are answered (close the pool race; take F4-F7, leave F8). The footprint check raised Q11; the round-2 draft follows its answer.
 
 ## Questions
 
@@ -97,6 +97,7 @@ Proceed and coordinate (including `tests/fixtures/codeo-command-lib.sh`; whichev
 - **Keep the cost.** No code change; the README says a start that falls back to this machine after the gate passed can end in Docker's own keychain error.
 
 **Answer:**
+Close it — re-check `keychain_locked` + `docker_reaches_keychain` on the local fallback in `go_start_container` and stop at the `container` step with the unlock command and retry hint. _(The engineer's words, given in the conversation on 2026-12-22 and copied here.)_
 
 ### Q10 — Which of qc round 1's non-blocking findings does round 2 take?
 
@@ -108,8 +109,23 @@ Proceed and coordinate (including `tests/fixtures/codeo-command-lib.sh`; whichev
 - **F8 — leave, and file it (recommended).** `tests/mac-check.sh` neither syntax-checks `.devcontainer/codeo` nor runs the codeo-command suites, so it gives this change no bash 3.2 coverage. That is a gap in the Mac check for every change to the host command, not this issue's: I would hand it to `/codeo:issue` as its own issue.
 
 **Answer:**
+- F5: take (remove the inaccurate `gh auth login --insecure-storage` hint).
+- F6: take (add the `done --sandbox` / `sbx` sentence).
+- F4 & F7: take together (`prog_step_fail` on refusal and `checking keychain...` while `ping` runs — fine to hand-merge with #556).
+- F8: leave (file separately via triage/issue; out of #555's scope).
+ _(The engineer's words, given in the conversation on 2026-12-22 and copied here.)_
 
 ## Notes
+
+### Footprint
+
+```
+files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, tests/fixtures/codeo-command-lib.sh, tests/codeo-command-go-done-serve.test.sh, tests/codeo-command.test.sh, .devcontainer/README.md, docs/setting-up.md, docs/troubleshooting.md, changelog.d/555.md, docs/plans/2026-12-22-keychain-only-when-needed-555.md, docs/plans/2026-12-22-keychain-only-when-needed-555-round-2.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #554 — docs/troubleshooting.md, docs/setting-up.md and changelog.d/** overlap, different passages (Q5, Q7), #554 has merged; beside #556 — templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, docs/troubleshooting.md, .devcontainer/README.md, tests/codeo-command-go-done-serve.test.sh overlap, generated files re-run not hand-merged (Q6, Q8)
+```
+
 
 Calls I made myself; each goes into the plan as written unless an answer corrects it.
 
@@ -140,14 +156,6 @@ Calls I made myself; each goes into the plan as written unless an answer correct
 
 **Intake questions resolved here.** Clone-mode `done` needs no keychain (Q1); the exact Docker condition for `go` (Q2).
 
-### Footprint
-
-```
-files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, .devcontainer/codeo, .devcontainer/codeo.1, tests/fixtures/codeo-command-lib.sh, tests/codeo-command-go-done-serve.test.sh, tests/codeo-command.test.sh, .devcontainer/README.md, docs/setting-up.md, docs/troubleshooting.md, changelog.d/555.md, docs/plans/2026-12-22-keychain-only-when-needed-555.md
-wiki:       none
-exclusive:  none
-sequenced:  beside #554 — docs/troubleshooting.md, docs/setting-up.md and changelog.d/** overlap, different passages (Q5, Q7); beside #556 — templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, docs/troubleshooting.md, .devcontainer/README.md, tests/codeo-command-go-done-serve.test.sh overlap, generated files re-run not hand-merged (Q6, Q8)
-```
 
 ## Log
 
