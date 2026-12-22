@@ -1411,10 +1411,11 @@ t_keychain_locked_stops_before_any_call() {
     cm_keychain
     echo Darwin >"$cm_dir/uname_out"
     echo 36 >"$cm_dir/security_status"
-    cm_run done 5
+    cm_clone "$cm_dir/clone" home
+    CODEO_HOME_CLONE="$cm_dir/clone" cm_run go 5
     [[ $cm_status -eq 1 ]] || fail "status $cm_status"
-    local want="codeo: the login keychain is locked, and claude and docker read it; unlock it, then run this again: security -v unlock-keychain ~/Library/Keychains/login.keychain-db"
-    [[ "$cm_err" == "$want" ]] || fail "stderr: $cm_err"
+    local want="codeo: go: home: the login keychain is locked, and claude on this host reads it; unlock it, then run this again: security -v unlock-keychain ~/Library/Keychains/login.keychain-db"
+    [[ "${cm_err##*$'\n'}" == "$want" ]] || fail "stderr: $cm_err"
     [[ "$(cat "$cm_dir/calls")" == "security show-keychain-info $cm_dir/h/Library/Keychains/login.keychain-db" ]] ||
         fail "calls: $(cat "$cm_dir/calls")"
 }
@@ -1472,10 +1473,9 @@ t_keychain_unlocked_goes_on() {
     cm_setup "$current"
     cm_keychain
     echo Darwin >"$cm_dir/uname_out"
-    cm_clone "$cm_dir/clone" stray
-    CODEO_HOME_CLONE="$cm_dir/clone" cm_run done 5
+    cm_clone "$cm_dir/clone" home
+    CODEO_HOME_CLONE="$cm_dir/clone" cm_run go 5
     if grep -q "keychain is locked" <<<"$cm_err"; then fail "keychain line present: $cm_err"; fi
-    grep -qF "is not a codeo home checkout" <<<"$cm_err" || fail "no home_clone message: $cm_err"
     grep -qxF "security show-keychain-info $cm_dir/h/Library/Keychains/login.keychain-db" "$cm_dir/calls" || fail "security not called: $(cat "$cm_dir/calls")"
 }
 
@@ -2196,7 +2196,7 @@ t_keychain_missing_file_goes_on() {
     echo Darwin >"$cm_dir/uname_out"
     echo 36 >"$cm_dir/security_status"
     cm_clone "$cm_dir/clone" stray
-    CODEO_HOME_CLONE="$cm_dir/clone" cm_run done 5
+    CODEO_HOME_CLONE="$cm_dir/clone" cm_run go 5
     if grep -q "keychain is locked" <<<"$cm_err"; then fail "locked message without a keychain file: $cm_err"; fi
     grep -qF "is not a codeo home checkout" <<<"$cm_err" || fail "did not go on: $cm_err"
 }

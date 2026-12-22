@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 190
+# codeo-template: 192
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -1079,12 +1079,18 @@ SYNOPSIS
   codeo go <N> [--container|--sandbox] [--yes] [--verbose]
 
 DESCRIPTION
-  Take issue N through its steps: keychain, home, branch, board, leases, init, verify, container. The home,
+  Take issue N through its steps: home, branch, board, leases, init, verify, container. The home,
   board, leases, init and container start steps run in the home container (codeo-<owner>-home), which starts when it is
   stopped; a home checkout takes its place only when CODEO_HOME_CLONE names one, or when there is no
   home container and the current directory is one. The leases and the container start also run in the home.
   Once, before the home step, the home checkout is fast-forwarded to origin when it is clean on the base
   branch; its home: line goes to stderr (CODEO_HOME_SYNC=off skips it).
+  On macOS, a locked login keychain stops go at the home step only when a program on this host needs it, and the
+  line names which: claude (a home checkout, CODEO_HOME_CLONE), sbx (a sandbox) or docker (a container started on
+  this machine, when Docker's config reaches the keychain); the line starts codeo: go: home: and the home step settles
+  as failed. A start through the host service or a pool host never needs it. When a start falls back to this machine
+  after that check passed, go checks again at the container step and stops there with codeo: go: container: and the
+  retry command, codeo issue <N> <branch> (not go, because the branch is already pushed).
   The issue's card must be Ready on the board when a board is
   configured, and nothing else starts it. A failed step prints codeo: go: <step>: <reason> (an init or verify
   failure adds the run's result text, indented) and the later steps do not run; when an init run reports
@@ -1146,7 +1152,7 @@ DESCRIPTION
   and there is no home container), and only then remove its container or
   sandbox, as codeo rm does without
   --force. Once, before the proof, the home checkout is fast-forwarded to origin when it is clean on the
-  base branch; its home: line goes to stderr (CODEO_HOME_SYNC=off skips it). A failed proof names the first check that failed and removes nothing. It runs only on the
+  base branch; its home: line goes to stderr (CODEO_HOME_SYNC=off skips it). A failed proof names the first check that failed and removes nothing. codeo done needs no keychain check, even when the macOS login keychain is locked; removing a sandbox (done --sandbox) runs sbx, which may read the keychain itself. It runs only on the
   controller of a pool; a worker refuses it.
 
 OPTIONS
@@ -4289,14 +4295,83 @@ cmd_update() {
     upd_plugin_line "$new_ver"
 }
 
-# keychain_check: on macOS, stop when the login keychain is locked, because claude and docker read it. Any
-# other OS, no security program, or no login keychain file passes. The security call is the only call it makes.
-keychain_check() {
-    [[ "$(uname -s)" == Darwin ]] || return 0
-    command -v security >/dev/null 2>&1 || return 0
-    [[ -e "$HOME/Library/Keychains/login.keychain-db" ]] || return 0
-    security show-keychain-info "$HOME/Library/Keychains/login.keychain-db" >/dev/null 2>&1 ||
-        die "the login keychain is locked, and claude and docker read it; unlock it, then run this again: security -v unlock-keychain ~/Library/Keychains/login.keychain-db"
+# keychain_locked: succeeds when this host is a Mac whose login keychain file exists and is locked. Any other OS, no
+# security program, or no login keychain file fails (not locked). The security call is the only call it makes.
+keychain_locked() {
+    [[ "$(uname -s)" == Darwin ]] || return 1
+    command -v security >/dev/null 2>&1 || return 1
+    [[ -e "$HOME/Library/Keychains/login.keychain-db" ]] || return 1
+    ! security show-keychain-info "$HOME/Library/Keychains/login.keychain-db" >/dev/null 2>&1
+}
+
+# keychain_line <who>: the locked-keychain sentence, naming the program on this host that reads it.
+keychain_line() {
+    printf '%s' "the login keychain is locked, and $1 reads it; unlock it, then run this again: security -v unlock-keychain ~/Library/Keychains/login.keychain-db"
+}
+
+# keychain_refuse <who>: settle the home step as failed with the locked-keychain line.
+keychain_refuse() {
+    go_fail home "$(keychain_line "$1")"
+}
+
+# docker_reaches_keychain: succeeds when a docker started on this host would read the macOS keychain: the Docker
+# config (${DOCKER_CONFIG:-$HOME/.docker}/config.json) is missing, unreadable or not an object, names desktop or
+# osxkeychain as a helper, or names no helper and holds no auths entry (docker then falls back to
+# docker-credential-osxkeychain). Fails for any other helper or a non-empty auths. Stops with the jq line when jq
+# is missing, before it reads the file.
+docker_reaches_keychain() {
+    local cfg=${DOCKER_CONFIG:-$HOME/.docker}/config.json rc=0
+    command -v jq >/dev/null 2>&1 || go_fail home "jq is not installed"
+    [[ -f "$cfg" ]] || return 0
+    jq -e 'def osx: . == "desktop" or . == "osxkeychain";
+def obj: if type == "object" then . else {} end;
+if type != "object" then true
+elif ((.credsStore // "") | type) != "string" then true
+else
+  (.credsStore // "") as $store
+  | (.credHelpers | obj) as $helpers
+  | (.auths | obj) as $auths
+  | ($store | osx)
+    or ($helpers | to_entries | any(.value | osx))
+    or ($store == "" and ($helpers | length) == 0 and ($auths | length) == 0)
+end' "$cfg" >/dev/null 2>&1 || rc=$?
+    [[ $rc -ne 1 ]]
+}
+
+# go_starts_here: succeeds when the container go starts would start on this machine, not on a service: the home's
+# home-launch.sh ping exits 3 (no service configured or none answers) or 127 (the script is not in the home).
+go_starts_here() {
+    local rc=0
+    home_exec bash .devcontainer/scripts/home-launch.sh ping >/dev/null 2>&1 || rc=$?
+    [[ $rc -eq 3 || $rc -eq 127 ]]
+}
+
+# go_ensure_home: in container mode, run ensure_home in a subshell so a failure (a home script that is missing and
+# cannot be downloaded) is one "go: home:" line; the keychain ping hides stderr, so it would otherwise fail silently.
+go_ensure_home() {
+    [[ "$hm_mode" == container ]] || return 0
+    local errf rc=0 msg
+    errf=$(mktemp) || go_fail home "could not create a temporary file"
+    (ensure_home) 2>"$errf" || rc=$?
+    msg=$(tail -n 1 "$errf")
+    rm -f "$errf"
+    [[ $rc -eq 0 ]] || go_fail home "${msg#codeo: }"
+}
+
+# go_keychain_gate: after home_pick, stop on a locked macOS keychain only when something go runs on this host reads
+# it: claude in clone mode, sbx for a sandbox, docker when the container starts here with a keychain credential
+# helper. An unlocked keychain costs nothing more than the security call. Uses hm_mode and kind.
+go_keychain_gate() {
+    keychain_locked || return 0
+    [[ "$hm_mode" != clone ]] || keychain_refuse "claude on this host"
+    [[ "$kind" != sandbox ]] || keychain_refuse sbx
+    go_ensure_home
+    local here=0
+    prog_transient_start "checking keychain..."
+    go_starts_here || here=$?
+    prog_transient_clear
+    [[ $here -eq 0 ]] || return 0
+    ! docker_reaches_keychain || keychain_refuse "docker on this host"
 }
 
 # home_pick: choose where the project's scripts run. Sets hm_mode (clone or container) and, for a clone, hm_clone
@@ -4524,7 +4599,8 @@ go_capture_tail() {
 # go_start_container <N> <branch> <yes> <kind>: start issue N's container or sandbox and set go_host (the pool host's
 # name, or local) and go_name. A sandbox, and a container where home-launch.sh has no service (exit 3) or is not in
 # the home (exit 127), start through codeo issue on this machine; a container where it answers is started by it on the
-# host it picks. Any other status stops go at the container step.
+# host it picks. Any other status stops go at the container step. Before that start on this machine, a container whose
+# Docker config would read a locked login keychain stops go at the container step too (the gate and ping ran earlier).
 go_start_container() {
     local n=$1 branch=$2 yes=$3 kind=$4 out errf rc=0 line reason
     local -a issue_args=(issue "$n" "$branch")
@@ -4562,6 +4638,11 @@ go_start_container() {
         rm -f "$errf"
         go_cap_file=""
     fi
+    # A start that passed the gate and the ping and then runs here reads the Docker config on this machine, and the
+    # login keychain can lock while init runs: re-check. The line is built here, not with keychain_line: a second
+    # codeo go would stop at the branch step, so the retry is codeo issue.
+    [[ "$kind" != container ]] || ! keychain_locked || ! docker_reaches_keychain ||
+        go_fail container "the login keychain is locked, and docker on this host reads it; unlock it with security -v unlock-keychain ~/Library/Keychains/login.keychain-db; the branch is pushed: then retry with codeo ${issue_args[*]}"
     errf=$(mktemp) || go_fail container "could not create a temporary file"
     go_cap_file=$errf
     rc=0
@@ -4593,7 +4674,7 @@ go_start_container() {
 }
 
 # cmd_go <N> [--container|--sandbox] [--yes]: start issue N and open its container, running the project's scripts in
-# the home (home_pick), in steps (keychain, home, branch, board, leases, init, verify, container); a failed step prints
+# the home (home_pick), in steps (home, branch, board, leases, init, verify, container); a failed step prints
 # "go: <step>: <reason>" (and, for init and verify, the run's result text) and the later steps do not run. Only a
 # Ready card starts; init runs with CODEO_LAUNCH=caller, so the container is started here by go_start_container.
 # Prints "container: <name>" ("sandbox:" for a sandbox), "branch: <branch>" and "host: <name>" (local, or the pool
@@ -4617,11 +4698,14 @@ cmd_go() {
     trap 'prog_spin_stop; rm -f "$prog_label_file" "$go_cap_file"' EXIT
     trap 'prog_spin_stop; rm -f "$prog_label_file" "$go_cap_file"; exit 130' INT
     trap 'prog_spin_stop; rm -f "$prog_label_file" "$go_cap_file"; exit 143' TERM
-    keychain_check
+    kind=$kind_flag
+    [[ -n "$kind" ]] || kind=$(saved_default)
+    [[ "$kind" == sandbox ]] || kind=container
     go_step_tag="[1/7] home"
     prog_step_start "$go_step_tag" "checking home..."
     home_pick || go_fail home "${hm_err}"
     prog_spin_stop
+    go_keychain_gate
     home_sync_entry
     errf=$(mktemp) || go_fail home "could not create a temporary file"
     root=$(home_root 2>"$errf") || {
@@ -4748,9 +4832,6 @@ cmd_go() {
     [[ -z "$denied" ]] || echo "codeo: note: go: init: recovered from permission denial(s) (${denied})" >&2
 
     go_step_tag="[7/7] container"
-    kind=$kind_flag
-    [[ -n "$kind" ]] || kind=$(saved_default)
-    [[ "$kind" == sandbox ]] || kind=container
     if verbose_on; then
         prog_step_t=$SECONDS
         [[ "${CODEO_PROGRESS:-}" == 0 ]] || printf '  %s  starting %s...\n' "$go_step_tag" "$kind" >&2 2>/dev/null || true
@@ -4800,7 +4881,6 @@ cmd_done() {
     trap prog_spin_stop EXIT
     trap 'prog_spin_stop; exit 130' INT
     trap 'prog_spin_stop; exit 143' TERM
-    keychain_check
     prog_step_start "home" "syncing home..."
     home_pick || { prog_step_fail "home" "failed"; die "done: ${hm_err}"; }
     prog_spin_stop
@@ -4942,10 +5022,13 @@ It refuses (exit 1, nothing removed) a container that belongs to another owner o
 \fB\-\-force\fR does not replace it, \fBcodeo home\fR has none, it is not forwarded to a pool host (run the command there), and with a sandbox it is a usage error.
 .TP
 \fBcodeo go\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-yes\fR] [\fB\-\-verbose\fR]
-Take issue \fIN\fR through its steps: keychain, home, branch, board, leases, init, verify, container.
+Take issue \fIN\fR through its steps: home, branch, board, leases, init, verify, container.
 The home, board, leases, init and container start steps run in the home container (\fBcodeo\-\fIowner\fB\-home\fR), which starts when it is stopped; a home checkout takes its place only when \fBCODEO_HOME_CLONE\fR names one, or when there is no home container and the current directory is one.
 The leases and the container start also run in the home.
 Once, before the home step, the home checkout is fast\-forwarded to origin when it is clean on the base branch; its \fBhome:\fR line goes to stderr (\fBCODEO_HOME_SYNC=off\fR skips it).
+On macOS, a locked login keychain stops \fBcodeo go\fR at the home step only when a program on this host needs it, and the line names which: \fBclaude\fR (a home checkout, \fBCODEO_HOME_CLONE\fR), \fBsbx\fR (a sandbox) or \fBdocker\fR (a container started on this machine, when Docker's config reaches the keychain); the line starts \fBcodeo: go: home:\fR and the home step settles as failed.
+A start through the host service or a pool host never needs it.
+When a start falls back to this machine after that check passed, \fBgo\fR checks again at the container step and stops there with \fBcodeo: go: container:\fR and the retry command, \fBcodeo issue\fR \fI<N>\fR \fI<branch>\fR (not \fBgo\fR, because the branch is already pushed).
 The issue's card must be Ready on the board when a board is configured, and nothing else starts it.
 A failed step prints "codeo: go: \fIstep\fR: \fIreason\fR", followed by the run's result text, indented, for init and verify, and the later steps do not run.
 When an init run reports permission denials but still pushed its branch, \fBcodeo go\fR notes \fBrecovered from permission denial(s)\fR on stderr and continues.
@@ -4958,6 +5041,7 @@ It runs only on the controller of a pool; a worker refuses it.
 Prove issue \fIN\fR is finished (issue closed, pull request merged, branch gone from origin), in the home container (a home checkout when \fBCODEO_HOME_CLONE\fR names one; the current directory when it is a home checkout and there is no home container), and only then remove its container or sandbox, as \fBcodeo rm\fR does without \fB\-\-force\fR.
 Once, before the proof, the home checkout is fast\-forwarded to origin when it is clean on the base branch; its \fBhome:\fR line goes to stderr (\fBCODEO_HOME_SYNC=off\fR skips it).
 A failed proof names the first check that failed and removes nothing.
+\fBcodeo done\fR needs no keychain check, even when the macOS login keychain is locked; removing a sandbox (\fBdone \-\-sandbox\fR) runs \fBsbx\fR, which may read the keychain itself.
 It runs only on the controller of a pool; a worker refuses it.
 .TP
 \fBcodeo default\fR [\fBcontainer\fR|\fBsandbox\fR]
