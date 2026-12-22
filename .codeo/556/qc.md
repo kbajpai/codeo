@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3 is written: back to `/codeo:implement` with two fixes (H1, H2). Nothing is open.
+Round 4 is written: clear, forward to `/codeo:close`. Nothing is open.
 
 ## Questions
 
@@ -163,7 +163,56 @@ No issue was filed by this pass. Routing: two small fixes (H1, H2); nothing in t
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 4 — 2026-12-22
+
+Graded base: 59166e9ad85560c2b52201456e314ae9b2c206b3
+
+`sync-main.sh`: the branch already contained `origin/main`; no `Behind:` line. `overlap.sh 556` printed nothing. `overlap.sh --outside 556` printed `tests/codeo-help.test.sh`, already recorded as non-blocking F8 in round 1. `scope.sh origin/main HEAD`: `suite.shell=true`, no `deploy=` line, no environment configured.
+
+#### Commands and output
+
+- Build (`shell`: `true`): exit 0.
+- `bash tests/run.sh`: `all cases passed`, exit 0, no `FAIL` line (nothing else ran tests on the machine during the run).
+- `bash scripts/containers.sh --check`: exit 0. `bash tools/shellcheck.sh`: exit 0. `bash tests/mac-check.sh`: `mac-check: suites ok (65s)`, exit 0.
+
+#### Earlier findings
+
+H1 (blocking in round 3) — fixed by `bc88920`: `go_prompt_context` prints the duplicate-container list before the prompt (the reviewer read it with the prompt-prefix stripping and found it correct; the test asserts the list precedes the prompt and an unrelated `#6 CACHED` line is absent). H2 (blocking in round 3) — fixed by `bc88920`: the README states both orders of the kept-path line. G1, G2, G4 (blocking in round 2) and F1–F4 (blocking in round 1) stay fixed. F5–F8, G3, G5–G8, H3 (fixed by `bc88920`), H4 and H5 (non-blocking) stand.
+
+#### Criteria
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| A successful `codeo go` prints only the `[1/7]`–`[7/7]` lines, actionable lines and the 3 stdout lines; no BuildKit layers, container ID or fallback plumbing | met | `t_go_quiet_hides_home_launch_noise`, `t_go_quiet_fallback_hides_plumbing`, `t_go_quiet_hides_buildkit_warning_lines`, `t_quiet_success_hides_buildkit_warning_lines` |
+| `TODO` lines from `devcontainer-start.sh` / `lock.sh` appear without `--verbose` | met | `t_go_quiet_shows_todo_lines_beneath_the_step_line`, `t_quiet_success_shows_only_actionable_lines`, `t_go_quiet_shows_plugins_failure_lines_only` |
+| A build, clone or start failure shows the captured output; exit code unchanged | met | `t_go_quiet_failure_shows_the_capture`, `t_go_quiet_fallback_failure_keeps_the_exit_code`, `t_quiet_failure_keeps_a_long_log_and_names_it`, `t_quiet_failure_ends_with_the_reason` |
+| `--verbose` / `CODEO_VERBOSE=1` stream the raw output live | met for the local `codeo issue` fallback and standalone `issue`/`home`; a container a host service starts keeps the service's default (user decision, `plan.md` Q4), stated in the help, man page, README, quickstart and troubleshooting | `t_go_codeo_verbose_env_streams`, `t_verbose_streams_everything_live`, `t_issue_verbose_flag_sets_codeo_verbose_and_is_not_forwarded` |
+| A slow uncached build keeps showing live activity and elapsed time; #523 TTY, `NO_COLOR` and SIGINT rules hold | met | `t_go_tty_quiet_spinner_shows_live_activity`, `t_go_tty_fallback_spinner_shows_the_build_line`, `t_spinner_no_color_frame_fits_what_stop_erases`, `t_go_term_stops_spinner_and_removes_label_file` |
+| `containers.sh --check`, `shellcheck.sh`, `mac-check.sh` and `tests/run.sh` pass | met | the commands above, this pass |
+
+#### Documentation
+
+The README "Quiet output" paragraph, troubleshooting section, quickstart, help, man page and changelog fragment agree on the scope of `--verbose`, the order of the kept-path line and the lines that still show. Two small imprecisions remain, both non-blocking (H6, H7 below).
+
+#### Review
+
+Independent review (Claude, opus): Critical none; Important none; Minor 7; its own assessment "Ready to merge: Yes". I confirmed items 1, 3 and 4 in the code and docs. Findings, classified:
+
+- **H6 (non-blocking, `/codeo:implement`'s) —** `docs/troubleshooting.md`'s symptom ("only `codeo-container`'s own lines and the container ID") and README's "after the error line" are slightly imprecise: a standalone start also prints the start script's stdout lines (`devcontainer-start: ready`, `plugins: superpowers, codeo …`, `lock: took the lock …`), and a `docker build` failure has no `codeo-container:` error line, so the header and dump come first.
+- **H7 (non-blocking, `/codeo:implement`'s) —** three commands run uncaptured under `set -e` after a build has filled the log (`docker rm -f` at `codeo-container.sh` l.974, `docker volume create` l.980, `docker exec … chown` l.995). When one fails its own error prints, then `cap_exit` dumps the build log, so the last line is a BuildKit line and a host-service start reports `serve: failed: #12 …`; the troubleshooting sentence that the last line is the reason is untrue on those rare paths. A `|| die "…"` on each would close it.
+- **H8 (non-blocking) —** spinner frames are padded to about 75 columns (`prog_text_w=62`) and wrap in terminals narrower than that; 80 columns is fine.
+- **H9 (non-blocking) —** on Linux hosts without swap accounting, Docker's `WARNING: Your kernel does not support swap limit capabilities` passes the notice filter on every successful start.
+- **H10 (non-blocking) —** for a host-service start the "full output is kept in <path>" line names a path on the pool host (G5, restated).
+- **H11 (non-blocking) —** declining the duplicate-container prompt prints the "already has containers on record" block twice (cosmetic).
+
+Declined by the reviewer as outside the plan or already recorded: Ctrl-C dumping the log (deliberate, tested), a silent cold standalone build (G3), two informational start-script lines hidden under `go`, the unredacted held export stderr (pre-existing), legacy builder output, `CODEO_PROGRESS=1` on non-TTY stderr (earlier work).
+
+No issue was filed by this pass. These non-blocking findings are for `/codeo:triage`: the plan needs no change and the code does what the plan says.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 - 2026-12-22 — qc round 1: back to implement, F1-F4 blocking · cost: codeo 1.6.0 · 14m · opus-5-5 289k in + 4.1M cached / 28k out · sonnet-5-5 196k in + 660k cached / 6k out · time: model 6m14s · tools 7m49s · network 0m01s · engineer 0m00s · idle 0m00s · wall 14m04s · on macos-arm64
 - 2026-12-22 — qc round 2: back to implement, G1, G2, G4 blocking · cost: codeo 1.6.0 · 13m · opus-5-5 381k in + 3M cached / 24k out · sonnet-5-5 38k in + 2.1M cached / 7k out · time: model 5m33s · tools 7m35s · network 0m00s · engineer 0m00s · idle 0m00s · wall 13m08s · on macos-arm64
 - 2026-12-22 — qc round 3: back to implement, H1, H2 blocking · cost: codeo 1.6.0 · 6m · opus-5-5 482k in + 4.5M cached / 35k out · sonnet-5-5 508k in + 1.1M cached / 6k out · time: model 6m10s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 6m14s · on macos-arm64
+- 2026-12-22 — qc round 4: clear, forward to close · cost: codeo 1.6.0 · 7m · opus-5-5 372k in + 3.9M cached / 41k out · sonnet-5-5 34k in + 954k cached / 4k out · time: model 6m40s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 6m44s · on macos-arm64
