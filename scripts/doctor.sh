@@ -1018,6 +1018,7 @@ gate_shellcheck_pin_mismatch() {
 # committed gate.mode (local: the gatekeeper runs on this machine). It is also a fail row for a mode that is neither
 # github nor local, and for an unusable user settings file. The settings are read by gate.sh itself, so doctor and
 # the gatekeeper agree on them.
+# Inside a container or sandbox the row skips every host probe (tools, setsid, shellcheck pin, ssh) and is unverified.
 if [[ $config_ok -eq 1 && ( -n $gate_user_err || ( -n $gate_mode && $gate_mode != github ) || ( ${gate_mode_set:-0} == 1 && -z $gate_mode ) ) ]]; then
     gate_miss=() gate_msg="" gate_mac_state=ok
     if [[ -n $gate_user_err ]]; then
@@ -1026,6 +1027,9 @@ if [[ $config_ok -eq 1 && ( -n $gate_user_err || ( -n $gate_mode && $gate_mode !
         report fail gate "gate.mode must be \"github\" or \"local\", not \"$gate_mode\""
     elif ! gate_set=$(bash "$CODEO_PLUGIN_ROOT/scripts/gate.sh" settings 2>&1 </dev/null); then
         report fail gate "$(head -n 1 <<<"${gate_set#codeo gate: }")"
+    elif [[ -e ${CODEO_DOCKERENV:-/.dockerenv} || -e ${CODEO_CONTAINERENV:-/run/.containerenv} || -e ${CODEO_SANDBOX_MARK:-${HOME:-}/.codeo-sandbox} ]]; then
+        # codeo gate runs on the host: its tools and the Mac are not this container's to probe.
+        report unverified gate "local; settings valid; host-only checks skipped inside a container (codeo gate runs on the host; run /codeo:doctor there)"
     else
         gate_host=$(sed -n 's/^macHost=//p' <<<"$gate_set")
         gate_macmode=$(sed -n 's/^macMode=//p' <<<"$gate_set")
