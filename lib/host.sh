@@ -1,148 +1,76 @@
 #!/usr/bin/env bash
-# Host runtime mode (claude vs agy) and single-engine isolation policy. Source after lib/env.sh;
-# safe under `set -euo pipefail`, does nothing at source time.
+# Names the machine a codeo run happened on, from the host record (${CODEO_HOST_RECORD:-$HOME/.codeo-host}, the
+# key=value file scripts/meta.sh shows). Source it; it is safe under `set -euo pipefail` and does nothing at
+# source time. The record is read line by line and never sourced or evaluated; CRLF line endings are tolerated.
 #
-# Environment variables:
-#   CODEO_HOST_MODE       optional override: "claude" or "agy". When unset, "agy" is selected if any
-#                         ANTIGRAVITY_* variable is set in the environment, else "claude".
-#   CODEO_CROSS_ENGINE    optional per-session opt-in for cross-engine agy calls from claude mode:
-#                         1/true/yes/on/allow enables; 0/false/no/off disables (beats config).
-#   CODEO_AGY_PLUGINS_DIR optional override for agy's installed plugins directory (default
-#                         $HOME/.gemini/config/plugins; tests only).
+#   codeo_host_tag     prints a short machine tag, `<os>-<arch>` lowercased, <os> being the
+#                      OS family: `wsl1`/`wsl2` when host_os carries a `(WSL2, <distro>)` marker, `macos` for macOS/Darwin,
+#                      else `linux` (Ubuntu, DGX OS ... the distro is in codeo_host_label only), then host_arch. E.g. `linux-x86_64`, `macos-arm64`, `wsl2-x86_64`. Prints `unrecorded` when
+#                      there is no readable record or host_os or host_arch is missing.
+#   codeo_host_label   prints the full label `<host_name> · <host_os> <host_arch> · <N> CPUs · <memory> · <engine>`,
+#                      leaving out a fact the record lacks; `unrecorded` when there is no readable record or no fact.
 #
-# Config keys (.codeo/config.json):
-#   review.crossEngine    boolean, default false: project-level opt-in for cross-engine agy usage
-#                         when running in claude host mode.
-#   models.agy.subagent   optional agy subagent model tier (flash_lite, flash, pro, inherit).
-#   models.agy.reviewer   optional agy QC reviewer model tier (flash_lite, flash, pro, inherit).
-#
-# Functions:
-#   codeo_host_mode            print "claude" or "agy"; exit 2 on invalid CODEO_HOST_MODE
-#   codeo_cross_engine_status  print "on" or "off"; exit 2 on invalid CODEO_CROSS_ENGINE or review.crossEngine
-#   codeo_cross_engine_enabled return 0 when cross-engine is on, 1 when off, 2 on invalid setting
-#   codeo_agy_allowed          return 0 when agy may be invoked (agy mode, or claude mode with cross-engine on),
-#                              1 when blocked by single-engine claude mode, 2 on invalid setting
-#   codeo_agy_single_engine_msg print the canonical single-engine refusal line
-#   codeo_agy_model_for <tier> map a Claude tier (haiku/sonnet/opus) to agy's tier (flash_lite/flash/pro),
-#                              or pass an agy model tier/name through unchanged
-#   codeo_agy_plugins_dir      print the agy installed plugins directory
-#   codeo_plugin_root_resolve  print the codeo plugin root without requiring CLAUDE_PLUGIN_ROOT
+# A fact that reads `unknown: <reason>` counts as missing. Both always return 0.
 
-codeo_agy_plugins_dir() {
-    printf '%s\n' "${CODEO_AGY_PLUGINS_DIR:-${HOME:-}/.gemini/config/plugins}"
+# _codeo_host_read   sets _codeo_h_name/_os/_arch/_cpus/_mem/_engine from the record; returns 1 without a readable one.
+_codeo_host_read() {
+    local record=${CODEO_HOST_RECORD:-${HOME:-}/.codeo-host} line key value
+    _codeo_h_name='' _codeo_h_os='' _codeo_h_arch='' _codeo_h_cpus='' _codeo_h_mem='' _codeo_h_engine=''
+    [[ -f $record && -r $record ]] || return 1
+    while IFS= read -r line || [[ -n $line ]]; do
+        line=${line%$'\r'}
+        [[ $line == '#'* || $line != *=* ]] && continue
+        key=${line%%=*}
+        value=${line#*=}
+        [[ $value == 'unknown:'* ]] && value=
+        case $key in
+            host_name) _codeo_h_name=$value ;;
+            host_os) _codeo_h_os=$value ;;
+            host_arch) _codeo_h_arch=$value ;;
+            host_cpus) _codeo_h_cpus=$value ;;
+            host_memory) _codeo_h_mem=$value ;;
+            engine) _codeo_h_engine=$value ;;
+        esac
+    done < "$record"
+    return 0
 }
 
-codeo_host_mode() {
-    local val=${CODEO_HOST_MODE:-}
-    if [[ -n "$val" ]]; then
-        case "$val" in
-            claude | agy) printf '%s\n' "$val"; return 0 ;;
-            *)
-                echo "codeo: CODEO_HOST_MODE must be claude or agy (got '$val')" >&2
-                return 2
-                ;;
-        esac
-    fi
-    # Spike #362 A10/A11: agy exports ANTIGRAVITY_* variables into both hooks and skill shells.
-    if [[ -n "${ANTIGRAVITY_AGENT:-}${ANTIGRAVITY_CONVERSATION_ID:-}${ANTIGRAVITY_PROJECT_ID:-}${ANTIGRAVITY_CLI:-}" ]]; then
-        printf 'agy\n'
+codeo_host_tag() {
+    local os word
+    if ! _codeo_host_read || [[ -z $_codeo_h_os || -z $_codeo_h_arch ]]; then
+        echo unrecorded
         return 0
     fi
-    local var
-    while IFS= read -r var; do
-        case "$var" in
-            ANTIGRAVITY_*)
-                if [[ -n "${!var:-}" ]]; then
-                    printf 'agy\n'
-                    return 0
-                fi
-                ;;
-        esac
-    done < <(compgen -e 2>/dev/null || true)
-    printf 'claude\n'
-}
-
-codeo_cross_engine_status() {
-    local env_val=${CODEO_CROSS_ENGINE:-}
-    if [[ -n "$env_val" ]]; then
-        case "$env_val" in
-            1 | true | yes | on | allow) printf 'on\n'; return 0 ;;
-            0 | false | no | off) printf 'off\n'; return 0 ;;
-            *)
-                echo "codeo: CODEO_CROSS_ENGINE must be 1/true/yes/on or 0/false/no/off (got '$env_val')" >&2
-                return 2
-                ;;
+    if [[ $_codeo_h_os =~ \(WSL([0-9]*) ]]; then
+        os=wsl${BASH_REMATCH[1]}
+    else
+        word=$(printf '%s' "${_codeo_h_os%%[[:space:]]*}" | tr '[:upper:]' '[:lower:]')
+        case $word in
+            macos | darwin | mac*) os=macos ;;
+            *) os=linux ;;
         esac
     fi
-    local cfg_file="${CODEO_STATE_DIR:-}/config.json" cfg_val=absent
-    if [[ -n "${CODEO_PROJECT_ROOT:-}" && -f "$cfg_file" ]] && jq empty "$cfg_file" >/dev/null 2>&1; then
-        cfg_val=$(jq -r 'if (.review | type) != "object" or (.review.crossEngine == null) then "absent"
-            elif (.review.crossEngine | type) == "boolean" then (.review.crossEngine | tostring)
-            else "bad" end' "$cfg_file" 2>/dev/null || echo "absent")
-    fi
-    case "$cfg_val" in
-        true) printf 'on\n'; return 0 ;;
-        false | absent) printf 'off\n'; return 0 ;;
-        *)
-            echo "codeo: review.crossEngine must be true or false" >&2
-            return 2
-            ;;
-    esac
+    printf '%s-%s\n' "$os" "$(printf '%s' "$_codeo_h_arch" | tr '[:upper:]' '[:lower:]' | tr -s '[:space:]' '-')"
 }
 
-codeo_cross_engine_enabled() {
-    local st rc=0
-    st=$(codeo_cross_engine_status) || rc=$?
-    ((rc == 0)) || return "$rc"
-    [[ "$st" == on ]]
-}
-
-codeo_agy_single_engine_msg() {
-    printf '%s\n' 'codeo: single-engine claude mode is active; cross-engine agy calls are off by default (set CODEO_CROSS_ENGINE=1 or "review": {"crossEngine": true} in .codeo/config.json to opt in)'
-}
-
-codeo_agy_allowed() {
-    local mode rc=0
-    mode=$(codeo_host_mode) || rc=$?
-    ((rc == 0)) || return "$rc"
-    if [[ "$mode" == agy ]]; then
+codeo_host_label() {
+    local parts=() sys=
+    if ! _codeo_host_read; then
+        echo unrecorded
         return 0
     fi
-    codeo_cross_engine_enabled
-}
-
-codeo_agy_model_for() {
-    case "${1:-}" in
-        haiku) printf 'flash_lite\n' ;;
-        sonnet) printf 'flash\n' ;;
-        opus) printf 'pro\n' ;;
-        "") printf 'flash\n' ;;
-        *) printf '%s\n' "$1" ;;
-    esac
-}
-
-codeo_plugin_root_resolve() {
-    local d
-    for d in "${CLAUDE_PLUGIN_ROOT:-}" "${PLUGIN_ROOT:-}"; do
-        if [[ -n "$d" && -f "$d/lib/env.sh" ]]; then
-            (cd "$d" 2>/dev/null && pwd) && return 0
-        fi
-    done
-    local agy_dir
-    agy_dir="$(codeo_agy_plugins_dir)/codeo"
-    if [[ -f "$agy_dir/lib/env.sh" ]]; then
-        (cd "$agy_dir" 2>/dev/null && pwd) && return 0
+    [[ -n $_codeo_h_name ]] && parts+=("$_codeo_h_name")
+    sys=${_codeo_h_os:+$_codeo_h_os}
+    [[ -n $_codeo_h_arch ]] && sys=${sys:+$sys }$_codeo_h_arch
+    [[ -n $sys ]] && parts+=("$sys")
+    [[ -n $_codeo_h_cpus ]] && parts+=("$_codeo_h_cpus CPUs")
+    [[ -n $_codeo_h_mem ]] && parts+=("$_codeo_h_mem")
+    [[ -n $_codeo_h_engine ]] && parts+=("$_codeo_h_engine")
+    if ((${#parts[@]} == 0)); then
+        echo unrecorded
+        return 0
     fi
-    if command -v agy >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
-        d=$(agy plugin list --json 2>/dev/null | jq -r '.[] | select(.name == "codeo") | .path // empty' 2>/dev/null | head -n 1 || true)
-        if [[ -n "$d" && -f "$d/lib/env.sh" ]]; then
-            (cd "$d" 2>/dev/null && pwd) && return 0
-        fi
-    fi
-    if [[ -n "${CODEO_PLUGIN_ROOT:-}" && -f "$CODEO_PLUGIN_ROOT/lib/env.sh" ]]; then
-        (cd "$CODEO_PLUGIN_ROOT" 2>/dev/null && pwd) && return 0
-    fi
-    d=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd) || return 1
-    [[ -f "$d/lib/env.sh" ]] || return 1
-    printf '%s\n' "$d"
+    local out=${parts[0]} p
+    for p in "${parts[@]:1}"; do out+=" · $p"; done
+    printf '%s\n' "$out"
 }

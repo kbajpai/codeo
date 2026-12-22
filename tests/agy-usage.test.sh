@@ -14,6 +14,7 @@ export HOME="$scratch_root/home"
 export CLAUDE_CONFIG_DIR="$scratch_root/claude"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 mkdir -p "$HOME" "$CLAUDE_CONFIG_DIR"
+export CODEO_CROSS_ENGINE=1
 
 failures=0
 case_desc=

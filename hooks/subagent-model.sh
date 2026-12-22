@@ -39,8 +39,8 @@ cd "$root" || exit 0
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck source=../lib/env.sh
 source "$here/lib/env.sh"
-# shellcheck source=../lib/host.sh
-source "$here/lib/host.sh"
+# shellcheck source=../lib/engine.sh
+source "$here/lib/engine.sh"
 
 # A missing or unusable config must never break the session's tool calls: fall back to defaults.
 # The lookup runs in a subshell, so codeo_cfg's exit on a bad config only ends that subshell.

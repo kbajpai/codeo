@@ -13,8 +13,8 @@ set -euo pipefail
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck source=../lib/env.sh
 source "$plugin_root/lib/env.sh"
-# shellcheck source=../lib/host.sh
-source "$plugin_root/lib/host.sh"
+# shellcheck source=../lib/engine.sh
+source "$plugin_root/lib/engine.sh"
 
 usage() {
     echo "usage: host.sh mode | cross-engine | agy-allowed | plugin-root | models" >&2

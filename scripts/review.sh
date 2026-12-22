@@ -50,8 +50,8 @@ set -euo pipefail
 
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 source "$plugin_root/lib/env.sh"
-# shellcheck source=../lib/host.sh
-source "$plugin_root/lib/host.sh"
+# shellcheck source=../lib/engine.sh
+source "$plugin_root/lib/engine.sh"
 # shellcheck source=../lib/agy-runs.sh
 source "$plugin_root/lib/agy-runs.sh"
 # shellcheck source=../lib/agy-boundary.sh

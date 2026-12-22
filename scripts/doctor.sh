@@ -90,7 +90,7 @@ for arg in "$@"; do
 done
 
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
-source "$(dirname "${BASH_SOURCE[0]}")/../lib/host.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/engine.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/codename.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/mdcell.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/version.sh"

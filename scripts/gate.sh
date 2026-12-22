@@ -35,8 +35,8 @@ EX_BUSY=75
 gate_script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=../lib/env.sh
 source "$gate_script_dir/../lib/env.sh"
-# shellcheck source=../lib/host.sh
-source "$gate_script_dir/../lib/host.sh"
+# shellcheck source=../lib/engine.sh
+source "$gate_script_dir/../lib/engine.sh"
 # shellcheck source=../lib/gate-user.sh
 source "$gate_script_dir/../lib/gate-user.sh"
 # The plugin root above this script: the gatekeeper's own installed copy of review.sh and gate-mac.sh, never a PR's.
