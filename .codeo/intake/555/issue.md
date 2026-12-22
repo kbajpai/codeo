@@ -1,4 +1,4 @@
-# Issue — draft: keychain-check-only-when-needed
+# Issue #555 — issue
 
 | | |
 |---|---|
@@ -87,6 +87,7 @@ Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/code
 
 ## Outcome
 
-_Pending — written at filing._
+Filed as #555 (labels bug, priority: medium; no Issue Type: user-owned repository). Draft approved by the engineer at the review gate.
 
 ## Log
+- 2026-12-22 — filed #555 · cost: codeo 1.6.0 · 2m · opus-5-5 84k in + 519k cached / 5k out · sonnet-5-5 22k in + 188k cached / 1k out
