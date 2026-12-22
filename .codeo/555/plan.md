@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-The plan is approved and written: `docs/plans/2026-12-22-keychain-only-when-needed-555.md` (unstaged). The hand-off waits on Q7 and Q8, which the footprint check raised because it reads exact tokens: they restate the proceed-and-coordinate answers of Q5 and Q6 for #554 and #556 (the latter's footprint is now pushed and a little wider). Answer them and re-run `/codeo:plan`; nothing else is open.
+Planned and approved: `docs/plans/2026-12-22-keychain-only-when-needed-555.md` (unstaged). Q1-Q8 are answered and nothing is open. Next is `/codeo:implement`.
 
 ## Questions
 
@@ -101,6 +101,25 @@ Calls I made myself; each goes into the plan as written unless an answer correct
 - **No shared environment** is configured, so no task carries a lease marker. The `skill` resource is not touched (no file under `skills/**` or `tests/*-skill.test.sh`).
 - The engineering plugin's skills are available; none was needed for the questions.
 
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-22-keychain-only-when-needed-555.md` (unstaged, approved by the engineer) |
+| Shape | An implementation plan under `docs/plans/`, five tasks, one pull request; no separate reference document (Notes). |
+
+**Decisions.**
+- `codeo done` has no keychain check in either mode (Q1).
+- `codeo go` decides after `home_pick`, only when the keychain is locked (Q2): clone mode refuses naming `claude on this host`; a sandbox start refuses naming `sbx` (Q3); a container start refuses naming `docker on this host` only when `home-launch.sh ping` exits 3 or 127 (it starts here) and the Docker config (`${DOCKER_CONFIG:-~/.docker}/config.json`) reaches the keychain. `jq` is required before reading it; unreadable or invalid JSON counts as reaching it; `auths: {}` counts as absent and `credsStore: ""` as unset.
+- Proof is stubs and CI only, no task on the engineer's host (Q4).
+- Overlaps with #554 and #556 proceed and coordinate (Q5-Q8); the generated files are re-run, not hand-merged.
+
+**Rejected.** Keeping the check in clone-mode `done` (Q1); a hint after the failure instead of a check ahead of time, and a config test without the ping (Q2); leaving a sandbox start to `sbx` itself (Q3); a Mac run before merge (Q4); sequencing after #554 or #556 (Q5-Q8).
+
+**Documentation the plan changes.** `.devcontainer/README.md` (the `go`/`done` section, its flowchart, *The keychain over SSH on macOS*), `docs/setting-up.md`, `docs/troubleshooting.md` (one new entry), the `go` and `done` help text and `codeo.1`, and `changelog.d/555.md`. No wiki module.
+
+**Intake questions resolved here.** Clone-mode `done` needs no keychain (Q1); the exact Docker condition for `go` (Q2).
+
 ### Footprint
 
 ```
@@ -110,12 +129,9 @@ exclusive:  none
 sequenced:  beside #554 — docs/troubleshooting.md, docs/setting-up.md and changelog.d/** overlap, different passages (Q5, Q7); beside #556 — templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, docs/troubleshooting.md, .devcontainer/README.md, tests/codeo-command-go-done-serve.test.sh overlap, generated files re-run not hand-merged (Q6, Q8)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-22 — Q1-Q5 raised · cost: codeo 1.6.0 · 3m · fable-5-2 118k in + 1.1M cached / 15k out · time: model 2m38s · tools 0m04s · network 0m01s · engineer 0m00s · idle 0m00s · wall 2m43s · on macos-arm64
 - 2026-12-22 — Q1-Q6 answered, draft written to plan-draft.md and presented at the review gate · cost: codeo 1.6.0 · 18m · fable-5-2 125k in + 1.2M cached / 16k out · sonnet-5-5 164k in + 1.7M cached / 27k out · time: model 6m12s · tools 0m11s · network 0m03s · engineer 11m05s · idle 0m00s · wall 17m31s · on macos-arm64
 - 2026-12-22 — plan approved and written; Q7-Q8 raised by the footprint check · cost: codeo 1.6.0 · 32m · fable-5-2 125k in + 1.2M cached / 16k out · sonnet-5-5 168k in + 2.5M cached / 31k out · time: model 6m32s · tools 0m25s · network 0m08s · engineer 25m14s · idle 0m00s · wall 32m19s · on macos-arm64
+- 2026-12-22 — planned: docs/plans/2026-12-22-keychain-only-when-needed-555.md · cost: codeo 1.6.0 · 36m · fable-5-2 125k in + 1.2M cached / 16k out · sonnet-5-5 173k in + 3M cached / 34k out · time: model 6m55s · tools 0m13s · network 0m26s · engineer 28m15s · idle 0m00s · wall 35m49s · on macos-arm64
