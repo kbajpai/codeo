@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 is written: back to `/codeo:implement` with three fixes. Nothing is open.
+Round 3 is written: back to `/codeo:implement` with two fixes (H1, H2). Nothing is open.
 
 ## Questions
 
@@ -116,6 +116,54 @@ No issue was filed by this pass. Routing: three small fixes (G1, G2, G4); nothin
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 3 — 2026-12-22
+
+Graded base: 59166e9ad85560c2b52201456e314ae9b2c206b3
+
+`sync-main.sh`: the branch already contained `origin/main`; no `Behind:` line. `overlap.sh 556` printed nothing. `overlap.sh --outside 556` printed `tests/codeo-help.test.sh`, already recorded as non-blocking F8 in round 1. `scope.sh origin/main HEAD`: `suite.shell=true`, no `deploy=` line, no environment configured.
+
+#### Commands and output
+
+- Build (`shell`: `true`): exit 0.
+- `bash tests/run.sh`: `all cases passed`, exit 0, no `FAIL` line (nothing else ran tests on the machine during this run).
+- `bash scripts/containers.sh --check`: exit 0. `bash tools/shellcheck.sh`: exit 0. `bash tests/mac-check.sh`: `mac-check: suites ok (65s)`, exit 0.
+
+#### Earlier findings
+
+G1 (blocking in round 2) — fixed by `5504bdd`: `cap_exit` prints the kept-path line before the last 40 lines and prints a `die` message again as the last line, so the line `codeo-serve.sh` takes is the reason (`t_quiet_failure_ends_with_the_reason`; the reviewer traced `codeo-serve.sh:392` and the traps). G2 (blocking in round 2) — fixed by `5504bdd`: both filters show `plugins: ` failure lines and hide its three success lines (`plugins.sh` lines read; filter run on sample input). G4 (blocking in round 2) — fixed by `5504bdd`: the troubleshooting symptom now names `codeo-container`'s own lines and the container ID. F5–F8 and G3, G5–G8 (non-blocking) stand.
+
+#### Criteria
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| A successful `codeo go` prints only the `[1/7]`–`[7/7]` lines, actionable lines and the 3 stdout lines; no BuildKit layers, container ID or fallback plumbing | met | `t_go_quiet_hides_home_launch_noise`, `t_go_quiet_fallback_hides_plumbing`, `t_go_quiet_hides_buildkit_warning_lines`, `t_quiet_success_hides_buildkit_warning_lines` |
+| `TODO` lines from `devcontainer-start.sh` / `lock.sh` appear without `--verbose`, and what they point at | met | `t_go_quiet_shows_todo_lines_beneath_the_step_line`, `t_go_quiet_shows_plugins_failure_lines_only`, `t_quiet_success_shows_plugins_failure_lines_only` |
+| A build, clone or start failure shows the captured output; exit code unchanged | met | `t_go_quiet_failure_shows_the_capture`, `t_go_quiet_fallback_failure_keeps_the_exit_code`, `t_quiet_failure_keeps_a_long_log_and_names_it`, `t_quiet_failure_ends_with_the_reason` |
+| `--verbose` / `CODEO_VERBOSE=1` stream the raw output live | met for the local `codeo issue` fallback and standalone `issue`/`home`; a container a host service starts keeps the service's default (user decision, `plan.md` Q4), stated in the help, man page, README, quickstart and troubleshooting | `t_go_codeo_verbose_env_streams`, `t_verbose_streams_everything_live`, `t_issue_verbose_flag_sets_codeo_verbose_and_is_not_forwarded` |
+| A slow uncached build keeps showing live activity and elapsed time; #523 TTY, `NO_COLOR` and SIGINT rules hold | met | `t_go_tty_quiet_spinner_shows_live_activity`, `t_go_tty_fallback_spinner_shows_the_build_line`, `t_spinner_no_color_frame_fits_what_stop_erases`, `t_go_term_stops_spinner_and_removes_label_file` |
+| `containers.sh --check`, `shellcheck.sh`, `mac-check.sh` and `tests/run.sh` pass | met | the commands above, this pass |
+
+#### Documentation
+
+One statement is untrue (H2): `.devcontainer/README.md` (the "Quiet output" paragraph) says a long failure log prints "its last 40 lines followed by `codeo-container: the full output is kept in <path>`", but since `5504bdd` `cap_exit` prints the kept-path line first, right after the `codeo-container: output of the failed run:` header, and the tail follows it. `docs/troubleshooting.md` states the order correctly. The README's list of what still shows also omits the `plugins:` failure lines (H3). No page describes the duplicate-container question (H1).
+
+#### Review
+
+Independent review (Claude, opus): Critical none; Important 1, Minor 4; its own assessment "with fixes". Strengths it named: capture scoped to named commands, pipefail-safe status handling, the round-3 `cap_exit` order, identical filters, credential redaction before the log. Findings, classified (I reproduced H1 and H2 in the code):
+
+- **H1 (blocking, `/codeo:implement`'s) —** `codeo go` asks the duplicate-container question with its context hidden. On the local fallback without `--yes`, when the issue's tracking comment already lists a container, `codeo-container.sh` runs `track_confirm`, and `codeo-track.sh confirm` (l.515–528) writes `Issue #<N> already has containers on record:`, one `  - container … on host …` line per row, `A row on another host is not proof the container still exists.` and then the prompt `Create another? [y/N] ` to stdout. `go_capture_loop` (`codeo` l.4437) appends each finished line to the capture and the spinner label, and prints only the unfinished `[y/N] ` prompt, so the user is asked whether to create another container without the list of what exists, the only information the answer turns on. Before this change the lines were shown as they came. `t_go_quiet_prompt_is_not_held_back` checks the prompt line only. Needed: the lines that explain the prompt reach the terminal before the prompt, without printing the rest of the capture, and a test whose stub prints that block before the prompt and asserts it reaches the TTY.
+- **H2 (blocking, `/codeo:implement`'s — documentation) —** the README order statement above; reword so the kept-path line comes before the tail for `codeo-container` (under `go` the `codeo: go:` line follows the tail).
+- **H3 (non-blocking, `/codeo:implement`'s) —** the README's list of what still shows (and the changelog fragment's "TODO and warning lines") leaves out the `plugins:` failure lines the filters show.
+- **H4 (non-blocking, `/codeo:plan`'s, for `/codeo:triage`) —** `devcontainer-start.sh` l.184's "fix what it printed" TODO still points at hidden output when `plugins.sh` fails without a `plugins:` line (a `set -e` abort, a raw `claude plugin` or `jq` error).
+- **H5 (non-blocking, `/codeo:implement`'s) —** `t_go_tty_quiet_spinner_shows_live_activity` and `t_go_quiet_prompt_is_not_held_back` depend on timing (a frame inside a 2 s window, a fixed `sleep 3`) and can flake on a loaded machine.
+
+Declined by the reviewer as outside the plan or already recorded: `--verbose` on the host-service route (Q4), `note:` lines hidden under `go` (Q2), the 127 note, a silent cold standalone build (G3), the kept log on the pool host (G5), spinner width in a non-UTF-8 locale and the label-file race (G6, G7), legacy builder output, a grandchild holding the pipe open.
+
+No issue was filed by this pass. Routing: two small fixes (H1, H2); nothing in the plan is wrong.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 - 2026-12-22 — qc round 1: back to implement, F1-F4 blocking · cost: codeo 1.6.0 · 14m · opus-5-5 289k in + 4.1M cached / 28k out · sonnet-5-5 196k in + 660k cached / 6k out · time: model 6m14s · tools 7m49s · network 0m01s · engineer 0m00s · idle 0m00s · wall 14m04s · on macos-arm64
 - 2026-12-22 — qc round 2: back to implement, G1, G2, G4 blocking · cost: codeo 1.6.0 · 13m · opus-5-5 381k in + 3M cached / 24k out · sonnet-5-5 38k in + 2.1M cached / 7k out · time: model 5m33s · tools 7m35s · network 0m00s · engineer 0m00s · idle 0m00s · wall 13m08s · on macos-arm64
+- 2026-12-22 — qc round 3: back to implement, H1, H2 blocking · cost: codeo 1.6.0 · 6m · opus-5-5 482k in + 4.5M cached / 35k out · sonnet-5-5 508k in + 1.1M cached / 6k out · time: model 6m10s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 6m14s · on macos-arm64
