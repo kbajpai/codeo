@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is written and sent back to `/codeo:plan`. The build and every suite pass, and the criteria are met in a clean environment, but the test fixture the plan mandated lets the caller's own `DOCKER_CONFIG` into the stubbed host, which breaks the suite for an engineer who exports it (F1, blocking). The plan also needs a decision on the pool race (F2).
+Round 2 is written and sent back to `/codeo:plan`. Every check passes and the criteria are met, and the exported-`DOCKER_CONFIG` defect is fixed. One blocking finding remains: `docs/home-checkout.md` is outside the plan's round 2 footprint (F1), which only a new plan round can fix. Six non-blocking findings are recorded.
 
 ## Questions
 
@@ -72,6 +72,58 @@ No `/codeo:issue` was filed.
 
 **Verdict: back to `/codeo:plan`.**
 
+### Round 2 — 2026-12-22
+(send-back answered: implement.md round 2, after plan.md round 2)
+
+Graded base: 59166e9ad85560c2b52201456e314ae9b2c206b3
+
+`sync-main` printed `the branch already contains origin/main`: nothing was merged and there are no `also changed on main` lines, so no `Behind:` line.
+
+**Scope.** `overlap.sh 555`: nothing printed. `scope.sh origin/main HEAD`: `suite.shell=true`, for the unclassified paths `.codeo/555/*`, `changelog.d/555.md`, `templates/containers.manifest`, `templates/containers/.devcontainer/codeo` and `templates/containers/.devcontainer/codeo.1`. `overlap.sh --outside 555` prints one path, `docs/home-checkout.md` (F1). `overlay.sh qc invariants-extra` and `wiki-rules`: exit 3, none.
+
+**Build and tests, on this pass's tree (`6e42a7a`).**
+- Suite `shell` build `true`: exit 0.
+- `bash tests/run.sh`: `all cases passed`, exit 0.
+- `bash tests/mac-check.sh`: `mac-check: suites ok (83s)`, exit 0.
+- `bash tools/shellcheck.sh`: exit 0.
+- `bash scripts/containers.sh --check`: 19 `ok`, exit 0. `bash tools/man-embed.sh --check`: exit 0.
+- `DOCKER_CONFIG=/nonexistent-dc bash tests/run.sh codeo-command-go-done-serve`: `all cases passed`, exit 0 (round 1 printed 9 `FAIL` lines). The reviewer ran the same with `codeo-command.test`: passed.
+- `go --help` and `done --help` read against the code: the go help says the line starts `codeo: go: home:`; the done help says it needs no keychain check.
+
+**Criteria.**
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| `codeo done <N>` in container mode with a locked keychain succeeds without failing on the keychain check | met | `t_done_locked_keychain_in_container_mode_goes_on` (and the clone-mode case): exit 0, `prove` ran, no `security` call |
+| `codeo go <N>` in container mode succeeds when host Docker does not depend on the keychain, and fails with an accurate message when it does | met — the fallback message wording is F2 (non-blocking) | `t_go_keychain_locked_container_service_answers_goes_on`, `..._local_start_with_a_credential_free_config_goes_on`, `..._local_start_refuses_naming_docker` (10 configs, ping 3 and 127), the fallback cases from round 2 (`..._fallback_after_a_ping_refuses_naming_docker`, `..._unlocked_at_the_gate_and_locked_at_the_fallback_...`) |
+| With `CODEO_HOME_CLONE` and a locked keychain, `codeo go <N>` still refuses before running host `claude` | met | `t_go_keychain_locked_clone_mode_refuses_naming_claude` (one call, `security`, then `codeo: go: home: … claude on this host reads it`) |
+| Managed templates re-stamped and re-rendered, docs and man page match | met | `containers.sh --check` 19 ok; `man-embed.sh --check` 0; help, `codeo.1`, README, troubleshooting, setting-up, home-checkout and changelog read against `go_keychain_gate`, `keychain_line`, `go_start_container` |
+| The four suites pass | met — and hermetic against an exported `DOCKER_CONFIG` | output above |
+
+**Documentation.** Every changed behaviour has its page and the pages say what the code does, in present tense and with no issue number outside the changelog fragment. `docs/home-checkout.md` line 28, which still said `go` and `done` "stop before any change on a locked keychain", was corrected at the engineer's word after `/codeo:implement`'s review found it; it was not in either round's plan, which is F1. Two other passages are wrong (F5, F6).
+
+#### Review — Claude
+
+Reviewer (`opus`, `QC review:`), verdict in plain text: ready to merge with optional fixes; no Critical or Important findings. Strengths it named: `done` has no check in either mode and two tests pin it; the gate runs after `home_pick` and before the home sync; clone mode refuses before any host `claude`; the Docker-config test matches the CLI's own credential-store choice and treats unreadable JSON as reaching the keychain; the fallback re-check closes the ping/start gap and the `hl_lock` case covers a keychain that locks during `init`; an unlocked keychain costs one `security` call; the fixture ignores the caller's `DOCKER_CONFIG`; no bash 4 construct was added. It judged out of scope (`gh` authentication): `home_pick`'s `container_name home` and `codeo rm` call host `gh`, which can fail on a Mac whose token sits in the locked keychain.
+
+**Findings.**
+
+- **F1 (blocking) — plan's.** `docs/home-checkout.md` is changed by the branch (line 28, corrected on the engineer's word) and is not in `plan.md`'s round 2 footprint. `overlap.sh --outside 555` prints it, and `plan.md` has a `### Round 2`, so the `qc-verdict` check fails the pull request that archives the dossier on this path. Only a new plan round can add a path to `files:`. The page edit is right and stays; the footprint was written before it.
+- **F2 (non-blocking) — plan's.** The fallback refusal at the `container` step reuses `keychain_line`, so it ends `unlock it, then run this again: security -v unlock-keychain …; the branch is pushed: retry with codeo issue <N> <branch>`. By then `init` has pushed the branch, so "run this again" would mean `codeo go` and a second `codeo go` stops at the `branch` step. The last clause is the right instruction, and the line carries both (`templates/containers/.devcontainer/codeo` lines 4260 and 4451). The plan told the implementer to reuse the one sentence.
+- **F3 (non-blocking) — plan's.** The fallback check can name `docker on this host` when docker would never have run: the ping answered, `start` exits 3 because a pool host stopped answering, and `codeo issue` would refuse on that host before running docker. The message is conservative, not wrong in effect; the user unlocks and gets the pool refusal.
+- **F4 (non-blocking) — plan's.** `.devcontainer/README.md`, the `codeo done <N>` paragraph: "a failure stops it at `prove` with that tool's line, before anything is removed" overstates. The reviewer reports `git fetch` output goes to `/dev/null` with `done: could not fetch in <clone>; nothing removed`, `codeo rm` runs host `gh` at the remove step, and the `intake.sh commit` push after the removal only warns. I checked the `cmd_done` header comment, which says the same as the reviewer; I did not run the failure paths.
+- **F5 (non-blocking) — implement's.** The `cmd_go` header comment (`templates/containers/.devcontainer/codeo:4477`) still says `in steps (keychain, home, branch, …)`; `keychain` is no longer a step.
+- **F6 (non-blocking) — plan's.** `docs/troubleshooting.md:77`: "On macOS the refusal comes before the keychain check." `done` has no keychain check, and for `go` the worker refusal comes before the home is picked.
+- **F7 (non-blocking) — implement's.** `changelog.d/555.md`: the clause about re-stamping sits between two clauses about `go`'s behaviour. Polish.
+- **F8 (non-blocking, note).** The README says a pool or service start "never stops `go`" because it runs under `sshd` with the credential-free `docker-config/config.json`; that holds when `serve install` wrote that file, which `serve check` verifies.
+
+Round 1's findings: F1 (blocking in round 1) — fixed by `fac1269`. F2 — fixed by `a6196c4` and `85ea4e0`. F3 — the manifest is in the round 2 footprint. F4 to F7 — fixed by `aabf65b` and `b49f2c7`; F5 and F6 — fixed by `b49f2c7`. Round 1's F8 (`tests/mac-check.sh` runs neither a syntax check of `.devcontainer/codeo` nor the codeo-command suites) is still to be filed with `/codeo:issue`; no issue was filed in this pass.
+
+**Routing.** F1 is blocking and is the plan's: the work needs `docs/home-checkout.md` and the footprint left it out, so a new plan round must add that path to `files:`. The round is small: the footprint, plus whichever of F2 to F7 the engineer wants taken (each is a line or two). Nothing else needs to change.
+
+**Verdict: back to `/codeo:plan`.**
+
 ## Log
 
 - 2026-12-22 — round 1: back to /codeo:plan (F1 blocking) · cost: codeo 1.6.0 · 10m · opus-5-5 393k in + 3.9M cached / 23k out · sonnet-5-5 302k in + 974k cached / 2k out · time: model 7m18s · tools 2m42s · network 0m01s · engineer 0m00s · idle 0m00s · wall 10m01s · on macos-arm64
+- 2026-12-22 — round 2: back to /codeo:plan (F1 blocking) · cost: codeo 1.6.0 · 7m · opus-5-5 375k in + 3.6M cached / 20k out · sonnet-5-5 35k in + 1.4M cached / 6k out · time: model 6m25s · tools 0m22s · network 0m03s · engineer 0m00s · idle 0m00s · wall 6m50s · on macos-arm64
