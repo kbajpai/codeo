@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 181
+# codeo-template: 183
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -4519,6 +4519,10 @@ go_start_container() {
         if [[ $rc -eq 0 ]]; then
             line=$(grep -h -m1 '^home-launch: started on ' "$errf") || line=""
             go_host=${line#home-launch: started on }
+            if [[ -z "$line" || -z "$go_host" ]]; then
+                if go_capture_tail "$errf"; then rm -f "$errf"; fi
+                go_cap_file=""
+            fi
             [[ -n "$line" && -n "$go_host" ]] || go_fail container "home-launch.sh did not say where it started the container; the branch is pushed: it may be running: enter it with codeo shell $n, or see codeo list"
             go_name=$(container_name "$n") || exit 1
             return 0
@@ -4552,7 +4556,11 @@ go_start_container() {
         go_fail container "codeo ${issue_args[*]} failed; the branch is pushed: retry with codeo ${issue_args[*]}"
     fi
     if [[ "$kind" == container ]]; then
-        go_name=$(find_container "$n") || go_fail container "the container started; see the line above; the branch is pushed, run codeo go $n again"
+        go_name=$(find_container "$n") || {
+            if go_capture_tail "$errf"; then rm -f "$errf"; fi
+            go_cap_file=""
+            go_fail container "the container started; see the line above; the branch is pushed, run codeo go $n again"
+        }
     else
         go_name=codeo-$n
     fi

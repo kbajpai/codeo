@@ -1256,6 +1256,34 @@ t_go_codeo_verbose_env_streams() {
     [[ "$(cat "$cm_dir/verbose_seen")" == 1 ]] || fail "the fallback did not see CODEO_VERBOSE=1: $(cat "$cm_dir/verbose_seen")"
 }
 
+t_go_quiet_no_started_on_line_shows_the_capture() {
+    go_setup "$current"
+    echo 0 >"$cm_dir/hl_rc"
+    printf '%s\n' 'noise before a silent start' '#6 CACHED' >"$cm_dir/hl_err"
+    done_run go 5
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, err: $cm_err"
+    local want="codeo: go: container: home-launch.sh did not say where it started the container; the branch is pushed: it may be running: enter it with codeo shell 5, or see codeo list"
+    grep -qxF "$want" "$cm_dir/err" || fail "failure line: $cm_err"
+    grep -qxF 'noise before a silent start' "$cm_dir/err" || fail "capture not shown: $cm_err"
+    [[ "$(grep -n -xF '#6 CACHED' "$cm_dir/err" | cut -d: -f1)" -lt "$(grep -n -xF "$want" "$cm_dir/err" | cut -d: -f1)" ]] ||
+        fail "capture not before the failure line: $cm_err"
+}
+
+t_go_quiet_unfound_container_shows_the_capture() {
+    go_setup "$current"
+    echo 3 >"$cm_dir/hl_rc"
+    echo codeo-5 >"$cm_dir/psnames"
+    touch "$cm_dir/label_fail"
+    printf '%s\n' 'fallback noise line' >"$cm_dir/stderr_text"
+    done_run go 5
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, err: $cm_err"
+    grep -qxF 'fallback noise line' "$cm_dir/err" || fail "capture not shown: $cm_err"
+    local at after
+    at=$(grep -n -xF 'fallback noise line' "$cm_dir/err" | cut -d: -f1)
+    after=$(grep -n 'the container started; see the line above' "$cm_dir/err" | cut -d: -f1)
+    [[ -n "$after" && "$at" -lt "$after" ]] || fail "capture not before the failure line: $cm_err"
+}
+
 t_go_quiet_redacts_before_writing() {
     go_setup "$current"
     echo 1 >"$cm_dir/hl_rc"
@@ -1535,6 +1563,8 @@ cases=(
     t_go_quiet_failure_shows_the_capture
     t_go_quiet_fallback_failure_keeps_the_exit_code
     t_go_codeo_verbose_env_streams
+    t_go_quiet_no_started_on_line_shows_the_capture
+    t_go_quiet_unfound_container_shows_the_capture
     t_go_quiet_redacts_before_writing
     t_go_quiet_prompt_is_not_held_back
     t_go_tty_quiet_spinner_shows_live_activity
