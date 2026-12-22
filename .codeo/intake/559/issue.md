@@ -1,4 +1,4 @@
-# Issue — draft: gate-status-without-setsid
+# Issue #559 — issue
 
 | | |
 |---|---|
@@ -91,6 +91,7 @@ Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/code
 
 ## Outcome
 
-_Pending — written at filing._
+Filed as #559 (labels bug, priority: medium; no Issue Type: user-owned repository). Draft approved by the engineer at the review gate.
 
 ## Log
+- 2026-12-22 — filed #559 · cost: codeo 1.6.0 · 29m · opus-5-5 169k in + 756k cached / 5k out · sonnet-5-5 165k in + 23k cached / 813 out
