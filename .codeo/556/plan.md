@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Exploration done; nothing drafted yet. The plan is approved and written (`docs/plans/2026-12-22-quiet-progress-output-556.md`, unstaged). Q1-Q8 are answered; the footprint is committed and the Outcome is written.
+Exploration done; nothing drafted yet. The plan is approved and written (`docs/plans/2026-12-22-quiet-progress-output-556.md`, unstaged). Q1-Q8 are answered. Q9 is open: #555 pushed its footprint after mine, so `overlap.sh` now prints nine overlaps with it that no question names verbatim. The Outcome waits for it.
 
 What exploration found, which the questions rest on:
 
@@ -103,6 +103,13 @@ Proceed and coordinate, as Q5: append a separate section at the end of `docs/tro
 Proceed and coordinate: different files under `changelog.d/`.
 (Answered in the conversation, 2026-12-22; recorded here.)
 
+### Q9 — Overlap with #555: the nine paths `overlap.sh` now prints
+
+**Why it matters:** #555 (`fix/555-only-require-unlocked-macos-login`, assignee kbajpai, step init) has pushed its footprint, and `overlap.sh` prints these nine overlaps with #556, each of which it counts as raised only when a question names `#555` and the token: `glob:.devcontainer/README.md`, `glob:.devcontainer/codeo`, `glob:.devcontainer/codeo.1`, `glob:docs/troubleshooting.md`, `glob:templates/containers/.devcontainer/codeo`, `glob:templates/containers/.devcontainer/codeo.1`, `glob:tests/codeo-command-go-done-serve.test.sh`, `glob:tests/codeo-command.test.sh`, `glob:tests/fixtures/codeo-command-lib.sh`. One question names all nine because they are one decision: both branches edit the launcher, its man page, its tests and the same docs, and both re-stamp. Q6 already chose *proceed and coordinate* (whichever lands second rebases and re-runs `man-embed`, `--stamp`, `--force`; the rendered copies and `templates/containers.manifest` are regenerated, never merged by hand), and #555's own footprint says the same about #556. The generated files `.devcontainer/codeo`, `.devcontainer/codeo.1` and the manifest conflict on every concurrent change whatever the plans say.
+**Options:** proceed and coordinate (recommended, as Q6) · sequence after #555 · re-scope.
+
+**Answer:**
+
 ## Notes
 
 Calls I made, so they can be corrected (none changes the question list):
@@ -132,3 +139,4 @@ _Pending — written at the hand-off._
 
 - 2026-12-22 — Q1-Q5 raised · cost: codeo 1.6.0 · 4m · fable-5-2 109k in + 855k cached / 6k out · sonnet-5-5 246k in + 2.1M cached / 26k out · time: model 3m46s · tools 0m18s · network 0m00s · engineer 0m00s · idle 0m00s · wall 4m04s · on macos-arm64
 - 2026-12-22 — Q7-Q8 raised (overlap with #554); plan approved, written to docs/plans/2026-12-22-quiet-progress-output-556.md · cost: codeo 1.6.0 · 30m · fable-5-2 109k in + 855k cached / 6k out · sonnet-5-5 320k in + 4.6M cached / 73k out · time: model 9m32s · tools 0m07s · network 0m21s · engineer 20m12s · idle 0m00s · wall 30m12s · on macos-arm64
+- 2026-12-22 — Q9 raised (overlap with #555) · cost: codeo 1.6.0 · 32m · fable-5-2 109k in + 855k cached / 6k out · sonnet-5-5 324k in + 5.3M cached / 77k out · time: model 9m55s · tools 0m07s · network 0m28s · engineer 21m25s · idle 0m00s · wall 31m55s · on macos-arm64
