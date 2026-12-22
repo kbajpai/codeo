@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3 stopped at step 2 and is sent back to `/codeo:implement`: merging `origin/main` (#556, `8bb7df6`) conflicts in seven files, the two templates, their renders, the manifest, the go/done/serve test file and the fixture. Nothing was graded. Round 4 runs the whole pass on the merged tree.
+Round 4 is written and sent back to `/codeo:implement`. Every check passes and the criteria are met, but one blocking defect remains: with a locked keychain, a missing home script and a failing download, `codeo go` exits 1 with no output (F1). Two non-blocking findings are recorded (F2, F3).
 
 ## Questions
 
@@ -155,8 +155,45 @@ Round 2's F1 (blocking in round 2) is answered by `plan.md` round 3, which added
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 4 — 2026-12-22
+
+Graded base: 8bb7df6270eb7f19e9ddec0fcb8c05d8fc8f5f54
+
+`sync-main.sh --abort-on-conflict` exited 0: the branch already contains `origin/main` (the merge `60d6f1a` of #556 made in round 4 of implement), so there is no `Behind:` line and no `also changed on` lines. HEAD `cdfecfd`.
+
+- `overlap.sh 555`: nothing printed. `inflight.sh --except 555`: no other workflow in flight.
+- `scope.sh origin/main HEAD`: `suite.shell=true` (unclassified paths: the dossier files, `changelog.d/555.md`, the manifest and the two templates).
+- `overlap.sh --outside 555`: nothing printed, so round 2's F1 (`docs/home-checkout.md`) is closed by `plan.md` round 3 (F1 (blocking in round 2) — fixed by the round-3 footprint).
+- Build: suite `shell` build is `true`, exit 0. Overlay points `invariants-extra` and `wiki-rules`: exit 3, none.
+- Tests, on the merged tree: `bash tests/run.sh` exit 0, `all cases passed`; `bash tests/mac-check.sh` exit 0, `run.sh: files 15, workers 18, total file seconds 467`, `all cases passed`, `mac-check: suites ok (94s)`; `bash tools/shellcheck.sh` exit 0; `bash scripts/containers.sh --check` exit 0, 19 `ok`; `bash tools/man-embed.sh --check` exit 0; `DOCKER_CONFIG=/nonexistent-dc bash tests/run.sh codeo-command-go-done-serve` exit 0, `all cases passed`.
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| `codeo done <N>` in container mode with a locked keychain succeeds without failing on the keychain check | met | `t_done_locked_keychain_in_container_mode_goes_on` and the clone-mode case: `cmd_done` has no keychain call; exit 0, `prove` ran, no `security` call |
+| `codeo go <N>` in container mode succeeds when host Docker does not depend on the keychain, and fails with an accurate message when it does | met for the refusals and the goes-on paths; one path fails with no message at all (F1, blocking) | `go_keychain_gate` and `go_start_container` in the template; `t_go_keychain_locked_*` cases (service answers, credential-free config, refuses naming docker, the fallback re-check); F1's reproduction |
+| With `CODEO_HOME_CLONE` and a locked keychain, `codeo go <N>` still refuses before running host `claude` | met | `t_go_keychain_locked_clone_mode_refuses_naming_claude`: one `security` call, then `codeo: go: home: … claude on this host reads it` |
+| Managed templates re-stamped and re-rendered; docs and man page match | met | `containers.sh --check` 19 ok, `man-embed.sh --check` 0; help, `codeo.1`, `.devcontainer/README.md`, `docs/troubleshooting.md`, `docs/home-checkout.md` read against `go_keychain_gate`, `keychain_line`, `go_start_container`, `cmd_done` |
+| The four suites pass | met, and hermetic against an exported `DOCKER_CONFIG` | output above |
+
+**Documentation check.** The pages read against the code say what it does: the container-step line (`unlock it with …; the branch is pushed: then retry with codeo issue <N> <branch>`, no "run this again"), the `home` line, "before the home is picked", the `codeo done` failure sentence, and `docs/home-checkout.md`'s locked-keychain sentence. No page talks about the issue, and none uses "now", "no longer" or an issue number. No diagram was changed in this round; the README flowchart's keychain nodes match the gate's order.
+
+#### Review — Claude
+
+An opus reviewer (`QC review:`), given the criteria and the diff and nothing of the implementer's account, found no Critical issue, one Important and two Minor. It ran `tests/run.sh codeo-command-go-done-serve`, the full suite, `shellcheck.sh` and `containers.sh --check`, all passing, and judged the quiet-progress merge sound: refusals settle `[1/7] home failed`, the `checking keychain...` line is cleared before the Docker refusal, and the `kind` move is harmless. Its assessment: ready to merge with one fix.
+
+#### Findings
+
+- **F1 — blocking, `/codeo:implement`'s.** With a locked keychain, a container-mode home whose scripts are missing from `CODEO_HOME`, and the download failing (offline or an unreachable `CODEO_RAW_URL`), `codeo go <N>` exits 1 with nothing on stderr. Root cause: `go_starts_here` runs `home_exec bash .devcontainer/scripts/home-launch.sh ping >/dev/null 2>&1`, and `home_exec` calls `ensure_home` in the current shell first, so `ensure_home`'s `die` (`codeo: could not download …`) goes to `/dev/null` and ends the program; the `[1/7] home` step never settles as failed and no `go: home:` line is printed. Confirmed here, not only reported: with the keychain unlocked the same setup prints `codeo: go: home: could not download file:///nonexistent/.devcontainer/codeo-container.sh`; with it locked, `STATUS=1 ERR=[] OUT=[]`. The plan asked the refusals to be accurate and nothing to be swallowed; the gate's ping swallows an error that every other path reports. The fix is for `/codeo:implement`: make the ping's own stop visible (run `ensure_home`/the download outside the redirected call, or run the ping so that its error becomes a `go_fail home` line), with a test for the locked-keychain, missing-script, failing-download case.
+- **F2 — non-blocking, `/codeo:implement`'s.** `docker_reaches_keychain` stops with `go_fail home "jq is not installed"`, and the re-check at the `container` step calls it too, so a missing `jq` there would settle `[7/7] container` as failed but print `codeo: go: home: jq is not installed`. It cannot happen today, because the `home` step already needs `jq`. This is the round-2 deferred minor, seen again by the reviewer.
+- **F3 — non-blocking, `/codeo:implement`'s.** The help text, `codeo.1` and the README describe the "claude on this host" refusal as `CODEO_HOME_CLONE`'s, but it also fires when the current directory is picked as the home with no `CODEO_HOME_CLONE` (`t_go_keychain_check_follows_home_pick` covers that). The wording narrows the condition slightly; nothing in it is false.
+
+Carried over, unchanged and not findings of this round: round 2's F3 and F7 (left at Q12), and round 1's F8 (`tests/mac-check.sh` gives the host command no bash 3.2 coverage), which is a promise line in `plan.md` `## Notes`, to be filed with `/codeo:issue`.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-22 — round 1: back to /codeo:plan (F1 blocking) · cost: codeo 1.6.0 · 10m · opus-5-5 393k in + 3.9M cached / 23k out · sonnet-5-5 302k in + 974k cached / 2k out · time: model 7m18s · tools 2m42s · network 0m01s · engineer 0m00s · idle 0m00s · wall 10m01s · on macos-arm64
 - 2026-12-22 — round 2: back to /codeo:plan (F1 blocking) · cost: codeo 1.6.0 · 7m · opus-5-5 375k in + 3.6M cached / 20k out · sonnet-5-5 35k in + 1.4M cached / 6k out · time: model 6m25s · tools 0m22s · network 0m03s · engineer 0m00s · idle 0m00s · wall 6m50s · on macos-arm64
 - 2026-12-22 — round 3: stopped at step 2, merge conflict with origin/main (#556); back to /codeo:implement · cost: codeo 1.6.0 · 1m · opus-5-5 163k in + 743k cached / 3k out · time: model 0m29s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m33s · on macos-arm64
+- 2026-12-22 — round 4: build and suites pass, criteria met; F1 blocking (silent exit in the keychain ping); back to /codeo:implement · cost: codeo 1.6.0 · 11m · opus-5-5 327k in + 3.8M cached / 20k out · sonnet-5-5 38k in + 2.3M cached / 5k out · time: model 11m09s · tools 0m06s · network 0m00s · engineer 0m00s · idle 0m00s · wall 11m15s · on macos-arm64
