@@ -69,6 +69,44 @@ An earlier transient `doctor-3` failure reported by the implement round did not 
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 2 — 2026-12-22
+
+Graded base: 7ec2cf5b876726cb0b16dd57329830cc6242fcef
+
+**Scope.** `scope.sh origin/main HEAD` printed `suite.shell=true` (unclassified paths: the `.codeo/554/*` dossiers and `changelog.d/554.md`); no `deploy=` line, no environment configured. The branch already contained `origin/main` (no merge, no `Behind:` line). `overlap.sh 554` and `overlap.sh --outside 554` printed nothing. The diff against `origin/main` is 14 files (`git diff origin/main...HEAD --stat`: 630 insertions, 8 deletions), the same footprint as round 1 plus nothing new.
+
+**Build.** Suite `shell`: `build` is `true`, exit 0.
+
+**Tests.** `bash tests/run.sh` (the suite's `test`, whole): exit 0 in 2m47s, output `all cases passed`. `bash tools/shellcheck.sh`: exit 0.
+
+**Acceptance criteria.**
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | In a container with `local` / `required` / unreachable host, no `ssh`, row `ok`/⚠️ saying the host-only check was skipped, exit 0 | met | `doctor_gate_in_a_container_skips_the_host_probes` (all three markers, plain and markdown, `ssh` stub log empty); `scripts/doctor.sh:1033-1035` |
+| 2 | In a container, an invalid mode, invalid `gate.*` setting or unusable user `gate.json` still `fail gate` | met | `doctor_gate_in_a_container_still_validates_the_settings`; the new `elif` follows the user-file, mode and `gate.sh settings` branches |
+| 3 | On the host the full check, `ssh` probe included, still runs and fails a required Mac that does not answer | met | `doctor_gate_on_the_host_still_probes_ssh` and the unchanged `doctor_gate_row_required_mac_unreachable_fails` |
+| 4 | The docs and the `doctor.sh` header describe container versus host | met | `doctor_gate_docs_describe_the_container_skip` and reading each page; every edit checked against the code by the reviewer and by me |
+| 5 | Tests cover valid and invalid configs in a container and the host; `bash tests/run.sh` and `bash tools/shellcheck.sh` pass | met | the five new `doctor-3` cases; whole suite exit 0; shellcheck exit 0 |
+
+**Documentation check.** Every page the plan named is changed and says what the code does, in the present tense; none carries an issue number or "now" outside `changelog.d/554.md`. Round 1's wording defects (F3, F4, F5) are fixed in the tree: `docs/skills.md` now reads "valid settings inside a container, where the host probes are skipped", `docs/troubleshooting.md` says the row "does not make doctor fail", and the header names the files the variables point at. No diagram changes, as the plan said. `overlay.sh qc wiki-rules` and `invariants-extra` printed nothing (exit 3: no project rules).
+
+**Findings.**
+
+- F1 (blocking in round 1) — fixed by `6683036` (`gate_marked` declared in `helpers`).
+- F2 (blocking in round 1) — fixed by `6683036` (`<(producer)` instead of a pipe into `grep -q`).
+- F3, F4, F5 (non-blocking in round 1) — fixed by `e4e7440`.
+- F7 — non-blocking, `/codeo:implement`'s (source: claude). `changelog.d/554.md:5`: "failing inside every dev container and sandbox when `gate.macMode` is `required`" overstates the old behaviour; the row failed only when the Mac did not answer ssh (and, whatever `macMode`, when a gatekeeper tool or the pinned `shellcheck` was missing in the container). Wording only.
+- F8 — non-blocking, `/codeo:implement`'s (source: claude). `docs/troubleshooting.md:443`: the list of messages that "appear only on the host" omits the `warning: no timeout or gtimeout on PATH` suffix and `ssh is not installed (macMode …)`, which are host-only too. The sentence is not false (the list is not claimed complete).
+- F6 from round 1 stands unchanged (test-comment precision; default sandbox marker path untested), recorded and not routed.
+
+**Review (independent, opus, one reviewer, no agy).** No Critical and no Important finding. Minor: F7 and F8. It confirmed: the new branch sits after the user-file, mode and `gate.sh settings` checks and before every host probe; `gate.sh settings` needs no host tool; the marker defaults match the `host-service`, `tools` and `image` rows; the suite running inside a container does not affect the host cases because `tests/fixtures/doctor-lib.sh:146` points all three markers at absent paths; each container test fails without the `elif`; `gate_marked` is in `helpers`, all new cases are in `cases`, and nothing pipes into `grep -q`; every documentation edit is true of the code. Its verdict in plain text: ready to merge. It declined to judge: other rows that use ssh in a container (`host-service`), the sandbox marker alone counting as a container for this row (the issue's intent covers it), and the out-of-scope items (mounting `~/.ssh`, running `codeo gate` in a container, `gate.sh` runtime behaviour).
+
+**Routing.** No blocking finding. F7 and F8 are polish and, on their own, send nothing back; they are recorded for the pull request. No issue was filed by this pass. No shared environment is configured, so there is no lease to release.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-22 — round 1: back to implement (2 blocking) · cost: codeo 1.6.0 · 4m · opus-5-5 288k in + 1.8M cached / 10k out · sonnet-5-5 32k in + 882k cached / 745 out · time: model 3m36s · tools 0m18s · network 0m03s · engineer 0m00s · idle 0m00s · wall 3m57s · on macos-arm64
+- 2026-12-22 — round 2: clear · cost: codeo 1.6.0 · 4m · opus-5-5 351k in + 1.6M cached / 11k out · sonnet-5-5 30k in + 852k cached / 257 out · time: model 3m39s · tools 0m03s · network 0m01s · engineer 0m00s · idle 0m00s · wall 3m43s · on macos-arm64
