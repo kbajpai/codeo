@@ -22,15 +22,25 @@ Explored `scripts/doctor.sh` (the `gate` row, lines 1017–1069), the gate cases
 - *Skip `ssh` and the pin, keep the PATH probes:* a middle form; I see no reason for it, since the PATH probes are as host-only as the rest.
 
 **Answer:**
+Skip every host probe (engineer, in the conversation, 2026-12-22). Validate the gate config and the user `gate.json`, then report `unverified` (⚠️ / plain `ok`) inside a container or sandbox with one fixed message: `codeo gate` runs on the host and the host probes were skipped.
 
 ## Notes
 
 Decisions this step made itself, to be confirmed with the draft:
 
-- **What counts as "inside a container".** `CODEO_DOCKERENV` (default `/.dockerenv`) or `CODEO_CONTAINERENV` (default `/run/.containerenv`) exists, as the issue's first criterion says. The sandbox marker does not exempt a sandbox: the issue names "every dev container and sandbox", and `codeo gate` does not run in a sandbox either.
-- **Tests.** The suite itself runs inside a dev container (`/.dockerenv` exists here), so today's gate cases in `tests/doctor-3.test.sh` would all take the new container branch. The plan points both markers at absent paths for the existing host cases (in `gate_run` and the gate cases that call `run` directly) and adds container cases with a marker present and an `ssh` stub that logs: the log must stay empty.
+- **What counts as "inside a container".** Any of `CODEO_DOCKERENV` (default `/.dockerenv`), `CODEO_CONTAINERENV` (default `/run/.containerenv`) or `CODEO_SANDBOX_MARK` (default `${HOME}/.codeo-sandbox`) exists (engineer's tweak, 2026-12-22: the sandbox marker is added to the issue's two). A test case covers each marker.
+- **Tests.** `tests/fixtures/doctor-lib.sh` already points all three markers at absent paths by default (engineer, 2026-12-22), so the existing host gate cases stay isolated and need no change. New cases set one marker to an existing file and use the logging `ssh` stub: its log must stay empty.
 - **Shape.** One implementation plan under `docs/plans/`, one pull request, no reference doc: no architectural choice is being made.
-- **Docs the change moves.** `docs/gate.md`, `docs/troubleshooting.md` (**gate.**), `docs/setting-up.md`, `docs/skills.md`, `docs/configuration.md` (`gate.mode`), the `scripts/doctor.sh` header comment, and a `CHANGELOG.md` entry if the project's convention asks for one on a fix.
+- **Docs the change moves.** `docs/gate.md`, `docs/troubleshooting.md` (**gate.**), `docs/setting-up.md`, `docs/skills.md`, `docs/configuration.md` (`gate.mode`), the `scripts/doctor.sh` header comment, and and a changelog fragment `changelog.d/554.md` (`CONTRIBUTING.md` says a plan's changelog task writes the fragment, never `CHANGELOG.md`). `doctor_gate_docs_name_the_row` pins a phrase in `docs/skills.md`'s doctor section (`and \`gate\`, printed only when the effective gate mode is \`local\` (your own setting, else \`gate.mode\`)`), so that text stays as it is.
+
+### Footprint
+
+```
+files:      scripts/doctor.sh, tests/doctor-3.test.sh, docs/gate.md, docs/troubleshooting.md, docs/setting-up.md, docs/skills.md, docs/configuration.md, changelog.d/**, docs/plans/2026-12-22-doctor-skip-host-only-gate-probes-554.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
 
 ## Outcome
 
