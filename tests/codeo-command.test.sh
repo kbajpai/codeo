@@ -1357,8 +1357,8 @@ t_keychain_locked_stops_before_any_call() {
     cm_clone "$cm_dir/clone" home
     CODEO_HOME_CLONE="$cm_dir/clone" cm_run go 5
     [[ $cm_status -eq 1 ]] || fail "status $cm_status"
-    local want="codeo: the login keychain is locked, and claude on this host reads it; unlock it, then run this again: security -v unlock-keychain ~/Library/Keychains/login.keychain-db"
-    [[ "$cm_err" == "$want" ]] || fail "stderr: $cm_err"
+    local want="codeo: go: home: the login keychain is locked, and claude on this host reads it; unlock it, then run this again: security -v unlock-keychain ~/Library/Keychains/login.keychain-db"
+    [[ "${cm_err##*$'\n'}" == "$want" ]] || fail "stderr: $cm_err"
     [[ "$(cat "$cm_dir/calls")" == "security show-keychain-info $cm_dir/h/Library/Keychains/login.keychain-db" ]] ||
         fail "calls: $(cat "$cm_dir/calls")"
 }

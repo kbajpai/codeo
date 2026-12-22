@@ -694,9 +694,10 @@ t_go_passes_yes_to_issue_on_the_fallback() {
 # expect_keychain_refusal <who>: go refused with the locked-keychain line naming <who>, and ran no board.sh, claude,
 # intake.sh or home-launch.sh start.
 expect_keychain_refusal() {
-    local want="codeo: the login keychain is locked, and $1 reads it; unlock it, then run this again: security -v unlock-keychain ~/Library/Keychains/login.keychain-db"
+    local want="codeo: go: home: the login keychain is locked, and $1 reads it; unlock it, then run this again: security -v unlock-keychain ~/Library/Keychains/login.keychain-db"
     [[ "$cm_status" -eq 1 ]] || fail "status $cm_status, err: $cm_err"
-    [[ "$cm_err" == "$want" ]] || fail "stderr: $cm_err"
+    [[ "${cm_err##*$'\n'}" == "$want" ]] || fail "stderr: $cm_err"
+    [[ "$cm_err" == *"[1/7] home  failed"* ]] || fail "no failed home step: $cm_err"
     [[ -z "$cm_out" ]] || fail "stdout: $cm_out"
     ! grep -qE '^(board\.sh|claude|intake\.sh|home-launch\.sh start)' "$cm_dir/calls" || fail "a later step ran: $(cat "$cm_dir/calls")"
 }
@@ -831,6 +832,24 @@ t_go_keychain_unlocked_makes_no_extra_call() {
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
     [[ "$(grep -c '^security' "$cm_dir/calls")" -eq 1 ]] || fail "security calls: $(cat "$cm_dir/calls")"
     ! grep -q '^home-launch.sh ping' "$cm_dir/calls" || fail "ping ran: $(cat "$cm_dir/calls")"
+}
+
+t_go_keychain_locked_ping_shows_a_line() {
+    go_container_setup "$current"
+    go_locked
+    echo 3 >"$cm_dir/ping_rc"
+    go_docker_config '{"auths":{"codeo.invalid":{}}}'
+    echo 3 >"$cm_dir/hl_rc"
+    CODEO_PROGRESS=1 done_run go 5
+    [[ "$cm_err" == *"checking keychain..."* ]] || fail "stderr: $cm_err"
+}
+
+t_go_keychain_unlocked_shows_no_checking_line() {
+    go_container_setup "$current"
+    cm_keychain
+    echo Darwin >"$cm_dir/uname_out"
+    CODEO_PROGRESS=1 done_run go 5
+    [[ "$cm_err" != *"checking keychain..."* ]] || fail "stderr: $cm_err"
 }
 
 t_go_keychain_check_follows_home_pick() {
@@ -1410,6 +1429,8 @@ cases=(
     t_go_keychain_locked_container_honours_docker_config_env
     t_go_keychain_locked_container_without_jq_stops_on_jq
     t_go_keychain_unlocked_makes_no_extra_call
+    t_go_keychain_locked_ping_shows_a_line
+    t_go_keychain_unlocked_shows_no_checking_line
     t_go_keychain_check_follows_home_pick
     t_go_never_passes_bare
     t_go_odd_claude_output_is_one_init_line

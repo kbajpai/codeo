@@ -4253,9 +4253,14 @@ keychain_locked() {
     ! security show-keychain-info "$HOME/Library/Keychains/login.keychain-db" >/dev/null 2>&1
 }
 
-# keychain_refuse <who>: stop with the one locked-keychain line, naming the program on this host that reads it.
+# keychain_line <who>: the locked-keychain sentence, naming the program on this host that reads it.
+keychain_line() {
+    printf '%s' "the login keychain is locked, and $1 reads it; unlock it, then run this again: security -v unlock-keychain ~/Library/Keychains/login.keychain-db"
+}
+
+# keychain_refuse <who>: settle the home step as failed with the locked-keychain line.
 keychain_refuse() {
-    die "the login keychain is locked, and $1 reads it; unlock it, then run this again: security -v unlock-keychain ~/Library/Keychains/login.keychain-db"
+    go_fail home "$(keychain_line "$1")"
 }
 
 # docker_reaches_keychain: succeeds when a docker started on this host would read the macOS keychain: the Docker
@@ -4297,7 +4302,11 @@ go_keychain_gate() {
     keychain_locked || return 0
     [[ "$hm_mode" != clone ]] || keychain_refuse "claude on this host"
     [[ "$kind" != sandbox ]] || keychain_refuse sbx
-    go_starts_here || return 0
+    local here=0
+    prog_transient_start "checking keychain..."
+    go_starts_here || here=$?
+    prog_transient_clear
+    [[ $here -eq 0 ]] || return 0
     ! docker_reaches_keychain || keychain_refuse "docker on this host"
 }
 
