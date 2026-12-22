@@ -898,6 +898,66 @@ doctor_gate_row_advisory_mac_unreachable_is_unverified() {
     grep -q '^| gate | ⚠️ |' <<<"$out" || fail "the row is not marked unverified: $out"
 }
 
+# Inside a container or a sandbox the gate row checks the settings and skips every host probe.
+# gate_marked <docker|container|sandbox> [args]: gate_run with that one marker present.
+gate_marked() {
+    local kind=$1; shift
+    : > "$work/marker"
+    case $kind in
+        docker) CODEO_DOCKERENV="$work/marker" gate_run "$@" ;;
+        container) CODEO_CONTAINERENV="$work/marker" gate_run "$@" ;;
+        sandbox) CODEO_SANDBOX_MARK="$work/marker" gate_run "$@" ;;
+    esac
+}
+gate_skipped_row='ok gate: local; settings valid; host-only checks skipped inside a container (codeo gate runs on the host; run /codeo:doctor there)'
+
+doctor_gate_in_a_container_skips_the_host_probes() {
+    local kind
+    for kind in docker container sandbox; do
+        gate_cfg '{"mode":"local","macHost":"build-mac","macMode":"required"}'
+        rm -f "$work/ssh.log"
+        GATE_SSH_RC=255 SSH_LOG="$work/ssh.log" gate_marked "$kind"
+        grep -qxF "$gate_skipped_row" <<<"$out" || fail "$kind: no skipped gate row: $out"
+        [[ $rc -eq 0 ]] || fail "$kind: an unreachable Mac failed doctor in a container: $rc: $out"
+        [[ ! -s $work/ssh.log ]] || fail "$kind: ssh was run: $(cat "$work/ssh.log")"
+        GATE_SSH_RC=255 gate_marked "$kind" --markdown
+        grep -q '^| gate | ⚠️ | local; settings valid; host-only checks skipped' <<<"$out" || fail "$kind: the row is not marked unverified: $out"
+    done
+}
+
+# The tool, setsid --wait and shellcheck-pin probes are host probes too.
+doctor_gate_in_a_container_skips_the_tool_probes() {
+    gate_cfg '{"mode":"local"}'
+    : > "$work/marker"
+    PATH="$work/sshbin:$(path_without_names flock)" CODEO_DOCKERENV="$work/marker" run
+    grep -qxF "$gate_skipped_row" <<<"$out" || fail "a missing flock failed the gate row in a container: $out"
+    [[ $rc -eq 0 ]] || fail "a missing flock failed doctor in a container: $rc"
+}
+
+doctor_gate_in_a_container_still_validates_the_settings() {
+    local bad
+    for bad in '{"mode":"bogus"}' '{"mode":"local","macMode":"bogus"}' '{"mode":"local","prReview":"bogus"}' \
+        '{"mode":"local","macMode":"required"}'; do
+        gate_cfg "$bad"
+        gate_marked docker
+        grep -q '^fail gate: ' <<<"$out" || fail "no fail gate row in a container for $bad: $out"
+        [[ $rc -ne 0 ]] || fail "expected non-zero in a container for $bad"
+    done
+    gate_cfg '{"mode":"local"}'
+    mkdir -p "$work/xdg/codeo"; printf '{not json' > "$work/xdg/codeo/gate.json"
+    gate_marked sandbox
+    grep -q '^fail gate: user settings .*gate.json: invalid JSON' <<<"$out" || fail "no fail gate row for an unusable user file in a container: $out"
+}
+
+# On the host (no marker) the same config still probes ssh and fails the row.
+doctor_gate_on_the_host_still_probes_ssh() {
+    gate_cfg '{"mode":"local","macHost":"build-mac","macMode":"required"}'
+    rm -f "$work/ssh.log"
+    GATE_SSH_RC=255 SSH_LOG="$work/ssh.log" gate_run
+    grep -qxF 'fail gate: build-mac does not answer ssh (macMode required)' <<<"$out" || fail "no fail gate row on the host: $out"
+    grep -q 'build-mac true' "$work/ssh.log" || fail "ssh was not probed on the host: $(cat "$work/ssh.log" 2>/dev/null)"
+}
+
 doctor_gate_row_required_mode_without_host_fails() {
     gate_cfg '{"mode":"local","macMode":"required"}'
     run
@@ -1099,9 +1159,19 @@ helpers=(
     gate_run
     gate_cfg
     gate_user
+    gate_marked
     gate_all_skipped
     local_rows_unchanged
 )
+
+doctor_gate_docs_describe_the_container_skip() {
+    local page
+    for page in docs/gate.md docs/troubleshooting.md docs/setting-up.md docs/configuration.md; do
+        grep -q 'host-only checks skipped inside a container' "$plugin_root/$page" || fail "$page does not describe the gate row inside a container"
+    done
+    grep -q 'host-only checks skipped inside a container' <(awk '/^## doctor$/{f=1;next} /^## meta$/{f=0} f' "$plugin_root/docs/skills.md") || fail "docs/skills.md doctor section does not describe the gate row inside a container"
+    grep -q 'host-only checks skipped inside a container' <(sed -n 1,70p "$plugin_root/scripts/doctor.sh") || fail "doctor.sh header does not describe the gate row inside a container"
+}
 
 doctor_agy_status_bounded_without_timeout_and_no_leaked_sleep() {
     local saved=$PATH sbin="$work/agy-sleepbin" ledger="$work/agy-sleep.ledger" stall="$work/stall-agy" bare
@@ -1219,6 +1289,10 @@ cases=(
     doctor_gate_row_warns_without_timeout
     doctor_gate_row_required_mac_unreachable_fails
     doctor_gate_row_advisory_mac_unreachable_is_unverified
+    doctor_gate_in_a_container_skips_the_host_probes
+    doctor_gate_in_a_container_skips_the_tool_probes
+    doctor_gate_in_a_container_still_validates_the_settings
+    doctor_gate_on_the_host_still_probes_ssh
     doctor_gate_row_required_mode_without_host_fails
     doctor_gate_row_invalid_mode_fails
     doctor_gate_row_empty_mode_fails
@@ -1236,6 +1310,7 @@ cases=(
     doctor_config_keys_accepts_the_gate_keys
     doctor_gate_docs_name_the_row
     doctor_gate_docs_say_the_committed_mode_decides
+    doctor_gate_docs_describe_the_container_skip
     doctor_agy_status_bounded_without_timeout_and_no_leaked_sleep
     doctor_agy_warns_when_container_file_sets_review_default_and_config_keys_checks_points
 )
