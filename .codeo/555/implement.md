@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 is built: all five tasks of `docs/plans/2026-12-22-keychain-only-when-needed-555-round-2.md` are done and every proof passes. The one plan gap (`docs/home-checkout.md` line 28) was fixed on the engineer's word. Nothing is open. Next is `/codeo:qc`.
+Round 3 is built: all three tasks of `docs/plans/2026-12-22-keychain-only-when-needed-555-round-3.md` are done and every proof passes. Nothing is open. Next is `/codeo:qc`.
 
 ## Questions
 
@@ -68,7 +68,23 @@ Plan: `docs/plans/2026-12-22-keychain-only-when-needed-555-round-2.md`. Every fi
 
 **Deferred minors (not fixed, none blocks):** `cm_run`'s header comment does not name `CM_DOCKER_CONFIG`; no test for sandbox plus locked at the fallback (the gate refuses a sandbox first); the README says the `ping` runs under `checking keychain...` without "when the keychain is locked"; the retry hint in the docs is `codeo issue <N> <branch>` while the code adds `--yes` or the kind flag when given; `docker_reaches_keychain`'s `jq is not installed` line reads `go: home:` even when the re-check at the `container` step reaches it. From round 1, still deferred: the `go_keychain_gate` precedence for `CODEO_HOME_CLONE` with `--sandbox` is undocumented, the flowchart omits ping exit 1, `mac-check` has no bash 3.2 coverage of this change (F8, to be filed with `/codeo:issue`).
 
+### Round 3 — 2026-12-22
+(after plan.md round 3)
+
+Plan: `docs/plans/2026-12-22-keychain-only-when-needed-555-round-3.md`. Findings checked against the code first: F2 (a second `codeo go` stops at the `branch` step because `init` has pushed the branch), F5 and F6 (grep), F4 (read against `cmd_done`) hold as `/codeo:qc` round 2 described.
+
+| Task | Commit | What |
+|---|---|---|
+| 1 | `3192b6c` | The fallback refusal at the `container` step reads `…unlock it with security -v unlock-keychain …; the branch is pushed: then retry with codeo issue <N> <branch>`; no "run this again". `keychain_line` and the gate's `home` line are unchanged. Both tests that assert the line follow, one also asserts the old wording is gone. |
+| 2 | `a46cd9b` | The `cmd_go` header comment drops `keychain` from its step list (F5); `docs/troubleshooting.md` line 77 says "before the home is picked" (F6); the README's `codeo done` sentence says what `cmd_done` does: a failed fetch (`done: could not fetch in <clone>; nothing removed`) or a failed proof (`done: could not prove #<N> finished: …`, or the first failed check) stops it before anything is removed, and the record after the removal only warns (F4); help text, `codeo.1`, README and troubleshooting quote the new container line. |
+| 3 | `220afa4` | `tools/man-embed.sh`, `scripts/containers.sh --stamp` and `--force` (`codeo` 176, `codeo.1` 82). |
+
+**Build and proofs this round:** `bash scripts/containers.sh --check` 19 ok, `bash tools/man-embed.sh --check` 0, `bash tools/shellcheck.sh` 0, `bash tests/mac-check.sh` 0 (`suites ok`), `bash tests/run.sh` `all cases passed`, and `DOCKER_CONFIG=/nonexistent-dc bash tests/run.sh codeo-command-go-done-serve` 0. `overlap.sh --outside 555` prints nothing. The suite `shell` build is `true` and passes. No environment is configured, so there is no deploy. `docs/home-checkout.md` needed no edit this round: it is in the footprint and its sentence is already right.
+
+**Deferred minors (none blocks):** the README `done` paragraph states the record-only-warns clause before "When all pass, it runs `codeo rm <N>`"; the Mermaid node in the README flowchart paraphrases the container line; `changelog.d/555.md` does not mention the `codeo issue` retry. Left as the engineer chose at Q12: F3 (the fallback can name docker where `codeo issue` would refuse on a pool host first) and F7 (changelog clause order). From earlier rounds, still deferred: `cm_run`'s header comment does not name `CM_DOCKER_CONFIG`, the README says the `ping` runs under `checking keychain...` without "when the keychain is locked", `mac-check` has no bash 3.2 coverage of this change (to be filed with `/codeo:issue`).
+
 ## Log
 
 - 2026-12-22 — implemented: 5 tasks, 6 commits, build ok · cost: codeo 1.6.0 · 26m · sonnet-5-5 548k in + 15.4M cached / 67k out · time: model 18m15s · tools 7m48s · network 0m04s · engineer 0m00s · idle 0m00s · wall 26m07s · on macos-arm64
 - 2026-12-22 — round 2 implemented: 5 tasks, 6 commits, build ok · cost: codeo 1.6.0 · 24m · sonnet-5-5 526k in + 12.6M cached / 63k out · time: model 23m43s · tools 0m07s · network 0m05s · engineer 0m00s · idle 0m00s · wall 23m55s · on macos-arm64
+- 2026-12-22 — round 3 implemented: 3 tasks, 3 commits, build ok · cost: codeo 1.6.0 · 11m · sonnet-5-5 275k in + 7.8M cached / 25k out · time: model 11m15s · tools 0m03s · network 0m02s · engineer 0m00s · idle 0m00s · wall 11m20s · on macos-arm64
