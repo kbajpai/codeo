@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 finished. Tasks 1-10 of `docs/plans/2026-12-22-doctor-skip-host-only-gate-probes-554.md` are done and committed; Task 11 (the whole suite) is left to `/codeo:qc`. Next: `/codeo:qc`.
+Round 2 finished (fixes for qc.md round 1). Round 1 finished earlier: tasks 1-10 of `docs/plans/2026-12-22-doctor-skip-host-only-gate-probes-554.md` are done and committed; Task 11 (the whole suite) is left to `/codeo:qc`. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -31,6 +31,23 @@ None.
 
 **For QC.** One `doctor-3` run failed once with the case unnamed in my output, and the Tasks 1-2 reviewer saw one transient `no fail gate row on the host` while other work ran in the checkout; neither reproduced in five later runs. Worth a rerun of the full suite.
 
+### Round 2
+2026-12-22
+(send-back from qc.md round 1)
+
+Findings checked against the code and the suite output before any change: F1, F2 (blocking) and F3, F4, F5 (non-blocking) all hold; F6 needed no change.
+
+- **F1.** `gate_marked` added to the `helpers=( … )` array of `tests/doctor-3.test.sh` (commit `6683036`). Root cause: Task 1 defined a helper function the plan's test sketch did not declare, and the meta-test `every_function_is_a_case_or_a_declared_helper` reads the array.
+- **F2.** `doctor_gate_docs_describe_the_container_skip` now reads both sources through `<(producer)` instead of a pipe into `grep -q` (same commit). Root cause: an early-exiting reader under `pipefail`, which `tests/pipefail-safe.test.sh` forbids.
+- **F3.** `docs/skills.md` doctor section: the ⚠️ row list now reads `gate` (an advisory Mac that does not answer, or valid settings inside a container, where the host probes are skipped) (commit `e4e7440`).
+- **F4.** `docs/troubleshooting.md` **gate.**: the row `does not make doctor fail` instead of `exits 0`.
+- **F5.** `scripts/doctor.sh` header: names the files the variables point at and their defaults; the phrase stays on one line within the first 70 lines.
+
+**Build result.** Suite `shell` `build` is `true`: exit 0. As QC asked, the two files that failed only in the whole suite were run directly: `bash tests/run.sh doctor-cases pipefail-safe doctor` printed `all cases passed`; `bash tools/shellcheck.sh` exited 0. The whole `bash tests/run.sh` is left to `/codeo:qc`.
+
+**Deviations from the plan.** None beyond round 1's. No documentation page beyond the plan's was written.
+
 ## Log
 
 - 2026-12-22 — implemented: tasks 1-10 · cost: codeo 1.6.0 · 14m · sonnet-5-5 206k in + 4.6M cached / 25k out · time: model 10m19s · tools 3m43s · network 0m03s · engineer 0m00s · idle 0m00s · wall 14m05s · on macos-arm64
+- 2026-12-22 — round 2: fixed qc.md round 1 findings F1-F5 · cost: codeo 1.6.0 · 3m · sonnet-5-5 77k in + 1.9M cached / 7k out · time: model 1m48s · tools 1m06s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m54s · on macos-arm64
