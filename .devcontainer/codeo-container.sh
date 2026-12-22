@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 60
+# codeo-template: 61
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -149,8 +149,10 @@ gh_git_run() {
 # gh-auth:end
 
 # die <message> [exit-code]: print the message as one line on stderr and exit (1 by default).
+cap_die_msg=''
 die() {
     echo "codeo-container: $1" >&2
+    cap_die_msg="codeo-container: $1"
     exit "${2:-1}"
 }
 
@@ -466,19 +468,22 @@ cap_init() {
 cap_sink() {
     if [[ -n "$cap_file" ]]; then redact_stream >>"$cap_file"; else redact_stream >&2; fi
 }
-# cap_notices <file>: the actionable lines of a captured log (never a BuildKit "#<n> " progress line). Keep in step with
+# cap_notices <file>: the actionable lines of a captured log (a TODO, the what-is-left block, a warning, a plugins.sh
+# failure message, never its success lines; never a BuildKit "#<n> " progress line). Keep in step with
 # go_notices in codeo.
 cap_notices() {
     awk '
         /what is left to do, in this order:/ { blk = 1; print; next }
         /^#[0-9]+ / { blk = 0; next }
         /: TODO — / || /warning:/ || /WARNING/ { print; next }
+        /^plugins: / && !/^plugins: (installed |superpowers, codeo )/ { print; next }
         blk && /^  [0-9]+\. / { print; next }
         { blk = 0 }
     ' "$1"
 }
 # cap_exit <status>: exit 0 shows the actionable lines and removes the log; a failure shows the log (whole when it has
-# 60 lines or fewer, else its last 40 lines) and keeps the file only in the long case, naming it.
+# 60 lines or fewer, else its last 40 lines, after a line naming the kept file) and keeps the file only in the long case.
+# The failure's reason stays the last line: Docker's own last line, or the die message printed again.
 cap_exit() {
     local rc=$1 n line
     [[ -n "$cap_file" && -e "$cap_file" ]] || return 0
@@ -499,9 +504,12 @@ cap_exit() {
         sed -n p "$cap_file" >&2
         rm -f "$cap_file"
     else
-        sed -n "$((n - 39)),\$p" "$cap_file" >&2
+        # The kept-path line comes before the tail so the last line stays the failure's own reason.
         echo "codeo-container: the full output is kept in $cap_file" >&2
+        sed -n "$((n - 39)),\$p" "$cap_file" >&2
     fi
+    # A failure that came from die repeats its message last, after the output.
+    if [[ -n "$cap_die_msg" ]]; then echo "$cap_die_msg" >&2; fi
 }
 
 # redact_url <url>: print the url without the user[:password]@ of a scheme:// url; an scp-style url is unchanged.

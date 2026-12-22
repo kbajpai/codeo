@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 187
+# codeo-template: 189
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -4398,13 +4398,14 @@ go_branches() {
 }
 
 # go_notices <file>: print the actionable lines of a captured start (a TODO line, the "what is left to do" block with
-# its numbered lines, a warning; never a BuildKit "#<n> " progress line), and nothing else. Keep in step with
-# cap_notices in codeo-container.sh.
+# its numbered lines, a warning, a plugins.sh failure message but not its success lines; never a BuildKit "#<n> "
+# progress line), and nothing else. Keep in step with cap_notices in codeo-container.sh.
 go_notices() {
     awk '
         /what is left to do, in this order:/ { blk = 1; print; next }
         /^#[0-9]+ / { blk = 0; next }
         /: TODO — / || /warning:/ || /WARNING/ { print; next }
+        /^plugins: / && !/^plugins: (installed |superpowers, codeo )/ { print; next }
         blk && /^  [0-9]+\. / { print; next }
         { blk = 0 }
     ' "$1"

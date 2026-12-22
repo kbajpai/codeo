@@ -1194,6 +1194,24 @@ t_go_quiet_hides_buildkit_warning_lines() {
     [[ "$cm_err" != *'unused variable'* && "$cm_err" != *'Running pip'* ]] || fail "a BuildKit progress line is shown: $cm_err"
 }
 
+t_go_quiet_shows_plugins_failure_lines_only() {
+    go_setup "$current"
+    {
+        go_noise_lines
+        echo 'plugins: installed superpowers'
+        echo 'plugins: superpowers is not installed: check the network, then re-run this script'
+        echo 'plugins: refusing o/r@x: bad ref'
+        echo 'plugins: superpowers, codeo x'
+        echo 'devcontainer-start: TODO — plugins.sh did not finish: fix what it printed, then re-run'
+    } >"$cm_dir/hl_err"
+    done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$cm_err" == *'devcontainer-start: TODO — plugins.sh did not finish'* ]] || fail "the TODO is missing: $cm_err"
+    [[ "$cm_err" == *'plugins: superpowers is not installed: check the network'* ]] || fail "the plugins failure is hidden: $cm_err"
+    [[ "$cm_err" == *'plugins: refusing o/r@x: bad ref'* ]] || fail "the refusing line is hidden: $cm_err"
+    [[ "$cm_err" != *'installed superpowers'* && "$cm_err" != *'plugins: superpowers, codeo'* ]] || fail "a plugins success line is shown: $cm_err"
+}
+
 t_go_quiet_fallback_hides_plumbing() {
     go_setup "$current"
     echo 3 >"$cm_dir/hl_rc"
@@ -1634,6 +1652,7 @@ cases=(
     t_go_quiet_hides_home_launch_noise
     t_go_quiet_shows_todo_lines_beneath_the_step_line
     t_go_quiet_hides_buildkit_warning_lines
+    t_go_quiet_shows_plugins_failure_lines_only
     t_go_quiet_fallback_hides_plumbing
     t_go_quiet_failure_shows_the_capture
     t_go_quiet_fallback_failure_keeps_the_exit_code

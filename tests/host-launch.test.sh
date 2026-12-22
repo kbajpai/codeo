@@ -323,6 +323,13 @@ case "$1" in
         { echo "$*"; echo "GH_TOKEN=${GH_TOKEN-unset}"; } >>"$d/docker-env"
         case "$*" in
             *devcontainer-start.sh*)
+                if [[ -f "$d/start_plugins" ]]; then
+                    echo 'plugins: installed superpowers' >&2
+                    echo 'plugins: superpowers is not installed: check the network, then re-run this script' >&2
+                    echo 'plugins: refusing o/r@x: bad ref' >&2
+                    echo 'plugins: superpowers, codeo x' >&2
+                    echo 'devcontainer-start: TODO — plugins.sh did not finish: fix what it printed above, then re-run' >&2
+                fi
                 if [[ -f "$d/start_todo" ]]; then
                     echo 'devcontainer-start: TODO — Claude Code is not logged in: run claude auth login' >&2
                     echo 'devcontainer-start: what is left to do, in this order:' >&2
@@ -478,6 +485,17 @@ t_quiet_success_hides_buildkit_warning_lines() {
     [[ "$pv_err" != *'unused variable'* && "$pv_err" != *'Running pip'* ]] || fail "a BuildKit progress line was shown: $pv_err"
 }
 
+t_quiet_success_shows_plugins_failure_lines_only() {
+    pv_setup quietplug
+    : >"$pv_dir/start_plugins"
+    pv_run "" issue 7 feat/x --yes
+    [[ "$pv_rc" == 0 ]] || fail "issue exited $pv_rc: $pv_err"
+    [[ "$pv_err" == *'devcontainer-start: TODO — plugins.sh did not finish: fix what it printed'* ]] || fail "no TODO line: $pv_err"
+    [[ "$pv_err" == *'plugins: superpowers is not installed: check the network'* ]] || fail "the plugins failure is hidden: $pv_err"
+    [[ "$pv_err" == *'plugins: refusing o/r@x: bad ref'* ]] || fail "the refusing line is hidden: $pv_err"
+    [[ "$pv_err" != *'installed superpowers'* && "$pv_err" != *'plugins: superpowers, codeo'* ]] || fail "a plugins success line is shown: $pv_err"
+}
+
 t_quiet_failure_prints_a_short_log_whole_and_removes_it() {
     pv_setup shortfail
     echo 10 >"$pv_dir/build_fail_lines"
@@ -504,6 +522,34 @@ t_quiet_failure_keeps_a_long_log_and_names_it() {
     [[ -n "$path" ]] || fail "the kept path is not named: $pv_err"
     [[ -f "$path" ]] || fail "the named file does not exist: $path"
     [[ "$(grep -c '^noise line ' "$path" || true)" == 100 ]] || fail "the kept log does not hold all 100 lines"
+}
+
+t_quiet_failure_ends_with_the_reason() {
+    # A long capture: the last stderr line is the stub docker's own last line, and the kept-path line is above the tail.
+    pv_setup lastlong
+    echo 100 >"$pv_dir/build_fail_lines"
+    pv_run "" issue 7 feat/x --yes
+    local last kept_n tail_n
+    last=$(sed -n '$p' "$pv_dir/err")
+    [[ "$last" == 'noise line 100' ]] || fail "the last line is not the build's last line: $last"
+    kept_n=$(grep -n '^codeo-container: the full output is kept in ' "$pv_dir/err" | head -n 1) || true
+    tail_n=$(grep -n '^noise line 61$' "$pv_dir/err" | head -n 1) || true
+    [[ -n "$kept_n" && -n "$tail_n" && "${kept_n%%:*}" -lt "${tail_n%%:*}" ]] || fail "the kept-path line is not above the tail: $pv_err"
+    # A die after a short capture: the message is printed again as the last line, after the output.
+    pv_setup lastdie
+    : >"$pv_dir/build_noise"
+    : >"$pv_dir/clone_unauth_fail"
+    pv_run "" issue 7 feat/x --yes
+    [[ "$pv_rc" == 1 ]] || fail "the clone failure exited $pv_rc, not 1: $pv_err"
+    last=$(sed -n '$p' "$pv_dir/err")
+    [[ "$last" == 'codeo-container: could not clone branch feat/x of '* ]] || fail "the last line is not the die message: $last"
+    [[ "$(grep -c '^codeo-container: could not clone branch' "$pv_dir/err" || true)" == 2 ]] || fail "the message is not shown first and last: $pv_err"
+    [[ "$pv_err" == *'codeo-container: output of the failed run:'* ]] || fail "no dump after the message: $pv_err"
+    # A die with an empty capture prints the message once.
+    pv_setup lastdie0
+    : >"$pv_dir/clone_unauth_fail"
+    pv_run "" issue 7 feat/x --yes
+    [[ "$(grep -c '^codeo-container: could not clone branch' "$pv_dir/err" || true)" == 1 ]] || fail "the message is repeated without a dump: $pv_err"
 }
 
 t_quiet_log_never_holds_a_credential() {
@@ -1132,8 +1178,10 @@ cases=(
     t_quiet_success_shows_only_actionable_lines
     t_quiet_success_shows_warning_lines
     t_quiet_success_hides_buildkit_warning_lines
+    t_quiet_success_shows_plugins_failure_lines_only
     t_quiet_failure_prints_a_short_log_whole_and_removes_it
     t_quiet_failure_keeps_a_long_log_and_names_it
+    t_quiet_failure_ends_with_the_reason
     t_quiet_log_never_holds_a_credential
     t_verbose_streams_everything_live
     t_quiet_interrupt_keeps_a_long_log
