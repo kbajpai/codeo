@@ -4599,7 +4599,6 @@ cmd_done() {
     trap prog_spin_stop EXIT
     trap 'prog_spin_stop; exit 130' INT
     trap 'prog_spin_stop; exit 143' TERM
-    keychain_check
     prog_step_start "home" "syncing home..."
     home_pick || { prog_step_fail "home" "failed"; die "done: ${hm_err}"; }
     prog_spin_stop

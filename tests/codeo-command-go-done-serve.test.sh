@@ -318,6 +318,33 @@ t_done_stopped_home_is_started_by_exec() {
     ! grep -qE '^docker (start|restart) codeo-alice-home' "$cm_dir/calls" || fail "done started the home itself: $(cat "$cm_dir/calls")"
 }
 
+t_done_locked_keychain_in_container_mode_goes_on() {
+    done_container_setup "$current"
+    cm_keychain
+    echo Darwin >"$cm_dir/uname_out"
+    echo 36 >"$cm_dir/security_status"
+    cm_cwd="$cm_dir/h"
+    done_run done 5 --container
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    if grep -q "keychain is locked" <<<"$cm_err"; then fail "keychain line present: $cm_err"; fi
+    grep -q 'cleanup.sh prove 5' "$cm_dir/calls" || fail "no prove: $(cat "$cm_dir/calls")"
+    ! grep -q '^security' "$cm_dir/calls" || fail "security called: $(cat "$cm_dir/calls")"
+}
+
+t_done_locked_keychain_in_clone_mode_goes_on() {
+    done_container_setup "$current"
+    cm_keychain
+    echo Darwin >"$cm_dir/uname_out"
+    echo 36 >"$cm_dir/security_status"
+    : >"$cm_dir/psnames"
+    cm_cwd="$cm_dir/clone"
+    done_run done 5 --sandbox
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    if grep -q "keychain is locked" <<<"$cm_err"; then fail "keychain line present: $cm_err"; fi
+    grep -q 'cleanup.sh prove 5' "$cm_dir/calls" || fail "no prove: $(cat "$cm_dir/calls")"
+    ! grep -q '^security' "$cm_dir/calls" || fail "security called: $(cat "$cm_dir/calls")"
+}
+
 t_done_without_any_home_says_what_to_run() {
     done_container_setup "$current"
     : >"$cm_dir/psnames"
@@ -1169,6 +1196,8 @@ cases=(
     t_done_precedence_container_beats_the_current_directory
     t_done_uses_the_current_directory_without_a_container
     t_done_stopped_home_is_started_by_exec
+    t_done_locked_keychain_in_container_mode_goes_on
+    t_done_locked_keychain_in_clone_mode_goes_on
     t_done_without_any_home_says_what_to_run
     t_done_docker_down_falls_to_the_clone
     t_done_legacy_home_name_is_found
