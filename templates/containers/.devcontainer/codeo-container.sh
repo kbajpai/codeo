@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 52
+# codeo-template: 61
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -149,8 +149,10 @@ gh_git_run() {
 # gh-auth:end
 
 # die <message> [exit-code]: print the message as one line on stderr and exit (1 by default).
+cap_die_msg=''
 die() {
     echo "codeo-container: $1" >&2
+    cap_die_msg="codeo-container: $1"
     exit "${2:-1}"
 }
 
@@ -238,6 +240,8 @@ ENVIRONMENT
   CODEO_SERVE_HOME  where serve.conf lives (default $CODEO_HOME, else ~/@CODENAME@ when that already exists and is not a git checkout, else ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@); read only for the option
                   codeo serve passes, which takes the login serve.conf records in place of gh's
   CODEO_HOME      the home of codeo's files (see CODEO_SERVE_HOME)
+  CODEO_VERBOSE   1 (or any value but 0): the raw docker build, clone and start output streams live instead of being
+                  captured to a log that is shown when the run fails (not for a container a host service starts)
   CODEO_TRACK     the tracker script (default: codeo-track.sh beside this script); an issue container,
                   its image and volume are recorded on the issue, and a duplicate on another host is
                   asked about first
@@ -296,7 +300,9 @@ cleanup_export() {
     if [[ -n "$export_dir" ]]; then rm -rf "$export_dir"; fi
     export_dir=''
 }
-trap cleanup_export EXIT
+cap_rc=0
+# The EXIT trap also settles the captured log (cap_exit); INT and TERM reach it through exit 130 / 143.
+trap 'cap_rc=$?; cleanup_export; cap_exit "$cap_rc"' EXIT
 trap 'cleanup_export; exit 130' INT
 trap 'cleanup_export; exit 143' TERM
 
@@ -448,6 +454,62 @@ url_norm() {
 # redact_stream: copy stdin to stdout without the user[:password]@ of any scheme:// url in it.
 redact_stream() {
     sed 's#://[^/]*@#://#g'
+}
+
+# Capture: unless CODEO_VERBOSE is on, the stderr of the named noisy commands (docker build, git clone, docker run, the
+# start script) goes through redact_stream into one temp log, so no credential reaches the disk. cap_exit settles it at exit.
+cap_file=''
+# Quiet unless CODEO_VERBOSE is set to something other than empty or 0. Keep in step with verbose_on in codeo.
+cap_init() {
+    [[ -z "${CODEO_VERBOSE:-}" || "${CODEO_VERBOSE}" == 0 ]] || return 0
+    cap_file=$(mktemp "${TMPDIR:-/tmp}/codeo-container-log.XXXXXX" 2>/dev/null) || cap_file=''
+}
+# cap_sink: redact stdin into the log, or onto stderr when there is no log.
+cap_sink() {
+    if [[ -n "$cap_file" ]]; then redact_stream >>"$cap_file"; else redact_stream >&2; fi
+}
+# cap_notices <file>: the actionable lines of a captured log (a TODO, the what-is-left block, a warning, a plugins.sh
+# failure message, never its success lines; never a BuildKit "#<n> " progress line). Keep in step with
+# go_notices in codeo.
+cap_notices() {
+    awk '
+        /what is left to do, in this order:/ { blk = 1; print; next }
+        /^#[0-9]+ / { blk = 0; next }
+        /: TODO — / || /warning:/ || /WARNING/ { print; next }
+        /^plugins: / && !/^plugins: (installed |superpowers, codeo )/ { print; next }
+        blk && /^  [0-9]+\. / { print; next }
+        { blk = 0 }
+    ' "$1"
+}
+# cap_exit <status>: exit 0 shows the actionable lines and removes the log; a failure shows the log (whole when it has
+# 60 lines or fewer, else its last 40 lines, after a line naming the kept file) and keeps the file only in the long case.
+# The failure's reason stays the last line: Docker's own last line, or the die message printed again.
+cap_exit() {
+    local rc=$1 n line
+    [[ -n "$cap_file" && -e "$cap_file" ]] || return 0
+    if [[ "$rc" -eq 0 ]]; then
+        cap_notices "$cap_file" >&2 || true
+        rm -f "$cap_file"
+        return 0
+    fi
+    # Only bash and sed here: the restricted PATH of a test, or a stripped host, may lack wc, cat and tail.
+    n=0
+    while IFS= read -r line || [[ -n "$line" ]]; do n=$((n + 1)); done <"$cap_file"
+    if [[ "$n" -eq 0 ]]; then
+        rm -f "$cap_file"
+        return 0
+    fi
+    echo 'codeo-container: output of the failed run:' >&2
+    if [[ "$n" -le 60 ]]; then
+        sed -n p "$cap_file" >&2
+        rm -f "$cap_file"
+    else
+        # The kept-path line comes before the tail so the last line stays the failure's own reason.
+        echo "codeo-container: the full output is kept in $cap_file" >&2
+        sed -n "$((n - 39)),\$p" "$cap_file" >&2
+    fi
+    # A failure that came from die repeats its message last, after the output.
+    if [[ -n "$cap_die_msg" ]]; then echo "$cap_die_msg" >&2; fi
 }
 
 # redact_url <url>: print the url without the user[:password]@ of a scheme:// url; an scp-style url is unchanged.
@@ -690,7 +752,7 @@ DOCKERFILE
                 then ok=1; fi
                 if [[ "$ok" -eq 1 ]]; then
                     ok=2
-                    redact_stream <"$held" >&2 || true
+                    cap_sink <"$held" || true
                     rm -f "$held"
                 elif fetch_context_git "$ref" "$export_dir"; then
                     rm -f "$held"
@@ -698,10 +760,10 @@ DOCKERFILE
                     label_sha=$(sha256_of "$build_context/Dockerfile") || label_sha=''
                     return 0
                 else
-                    redact_stream <"$held" >&2 || true
+                    cap_sink <"$held" || true
                     rm -f "$held"
                 fi
-            elif { docker build -f- -o "type=local,dest=$export_ctx" "$remote" 2>&1 1>&3 | redact_stream >&2; } 3>&1 <<'DOCKERFILE'
+            elif { docker build -f- -o "type=local,dest=$export_ctx" "$remote" 2>&1 1>&3 | cap_sink; } 3>&1 <<'DOCKERFILE'
 FROM scratch
 COPY . /
 DOCKERFILE
@@ -894,9 +956,9 @@ ensure_container() {
         choose_context "$ref" "@CODENAME@-dev:$name"
         record_of "$ref" "$repo_url#$ref:.devcontainer"
         if [[ -n "$label_sha" ]]; then
-            { docker build -t "@CODENAME@-dev:$name" --label "codeo.dockerfile.sha256=$label_sha" --label "codeo.ref=$label_ref" --label "codeo.owner=$owner" --label "codeo.repo=$(repo_id)" "$build_context" 2>&1 1>&3 | redact_stream >&2; } 3>&1 || rc=$?
+            { docker build -t "@CODENAME@-dev:$name" --label "codeo.dockerfile.sha256=$label_sha" --label "codeo.ref=$label_ref" --label "codeo.owner=$owner" --label "codeo.repo=$(repo_id)" "$build_context" 2>&1 1>&3 | cap_sink; } 3>&1 || rc=$?
         else
-            { docker build -t "@CODENAME@-dev:$name" --label "codeo.ref=$label_ref" --label "codeo.owner=$owner" --label "codeo.repo=$(repo_id)" "$build_context" 2>&1 1>&3 | redact_stream >&2; } 3>&1 || rc=$?
+            { docker build -t "@CODENAME@-dev:$name" --label "codeo.ref=$label_ref" --label "codeo.owner=$owner" --label "codeo.repo=$(repo_id)" "$build_context" 2>&1 1>&3 | cap_sink; } 3>&1 || rc=$?
         fi
         if [[ "$rc" -eq 0 ]]; then add_metadata "$name" "/workspaces/@CODENAME@-$suffix"; fi
         cleanup_export
@@ -924,11 +986,11 @@ ensure_container() {
         extra[1]=@CODENAME@-serve-$slug$sfx:/home/dev/.config/codeo-serve:ro
         extra[2]=--add-host=host.docker.internal:host-gateway
     fi
-    docker run -d --init --name "$name" --hostname "$name" --memory=4g ${extra[@]+"${extra[@]}"} \
+    { docker run -d --init --name "$name" --hostname "$name" --memory=4g ${extra[@]+"${extra[@]}"} \
         --label "codeo.owner=$owner" --label "codeo.repo=$(repo_id)" --label "codeo.kind=$kind" \
         -v "$name:/workspaces" -v "@CODENAME@-gh-$slug:/home/dev/.config/gh" -v "@CODENAME@-git-$slug:/home/dev/.config/git" -v "@CODENAME@-gemini-$slug:/home/dev/.gemini" \
         -e GIT_CONFIG_GLOBAL=/home/dev/.config/git/config -e CLAUDE_CONFIG_DIR=/workspaces/.claude \
-        -e CODEO_CMD_MODE=1 -e "CODEO_IMAGE_DOCKERFILE_SHA256=$image_sha" -e "CODEO_IMAGE_REF=$image_ref" "@CODENAME@-dev:$name" sleep infinity
+        -e CODEO_CMD_MODE=1 -e "CODEO_IMAGE_DOCKERFILE_SHA256=$image_sha" -e "CODEO_IMAGE_REF=$image_ref" "@CODENAME@-dev:$name" sleep infinity 2>&1 1>&3 | cap_sink; } 3>&1
     created_now=1
     docker exec -u root "$name" chown dev:dev /workspaces /home/dev/.gemini
     if [[ "$tracked" == 1 ]]; then
@@ -948,7 +1010,7 @@ ensure_clone() {
     gh_token_load || true
     if ! docker exec "$name" test -d "/workspaces/$folder/.git"; then
         if [[ -z "$gh_tok" ]]; then
-            { docker exec "$name" git clone --branch "$ref" "$repo_url" "/workspaces/$folder" 2>&1 1>&3 | redact_stream >&2; } 3>&1 \
+            { docker exec "$name" git clone --branch "$ref" "$repo_url" "/workspaces/$folder" 2>&1 1>&3 | cap_sink; } 3>&1 \
                 || die "could not clone branch $ref of $(redact_url "$repo_url") into $name"
         elif ! docker exec -e GIT_TERMINAL_PROMPT=0 "$name" git clone --branch "$ref" "$repo_url" "/workspaces/$folder" >/dev/null 2>&1 </dev/null; then
             # The container's own credentials could not read the repository: fall back to the host token for
@@ -957,7 +1019,7 @@ ensure_clone() {
             # redirect it; nothing persists in the container.
             set -- -e GH_TOKEN -e GIT_CONFIG_NOSYSTEM=1 -e GIT_CONFIG_GLOBAL=/dev/null
             while IFS= read -r line; do set -- "$@" -e "$line"; done < <(gh_git_env gh 0)
-            { GH_TOKEN="$gh_tok" docker exec "$@" "$name" git -c http.proxy= -c http.sslVerify=true -c core.hooksPath=/dev/null -c core.fsmonitor=false clone --branch "$ref" "$repo_url" "/workspaces/$folder" 2>&1 1>&3 | redact_stream >&2; } 3>&1 \
+            { GH_TOKEN="$gh_tok" docker exec "$@" "$name" git -c http.proxy= -c http.sslVerify=true -c core.hooksPath=/dev/null -c core.fsmonitor=false clone --branch "$ref" "$repo_url" "/workspaces/$folder" 2>&1 1>&3 | cap_sink; } 3>&1 \
                 || die "could not clone branch $ref of $(redact_url "$repo_url") into $name"
         fi
         cloned_now=1
@@ -995,7 +1057,7 @@ run_start() {
     if [[ -n "$git_email" ]]; then set -- "$@" -e "GIT_AUTHOR_EMAIL=$git_email"; fi
     sync_env_args
     set -- "$@" ${sync_env[@]+"${sync_env[@]}"} -w "/workspaces/$folder" "$name" bash .devcontainer/scripts/devcontainer-start.sh
-    docker "$@"
+    { docker "$@" 2>&1 1>&3 | cap_sink; } 3>&1
 }
 
 # sync_env_args: set the array sync_env to -e CODEO_HOME_SYNC=<v> and -e CODEO_HOME_SYNC_TIMEOUT=<v> for each of the two
@@ -1089,6 +1151,7 @@ cmd_home() {
         1) [[ "$1" == --rebuild ]] || usage; rebuild=1 ;;
         *) usage ;;
     esac
+    cap_init
     require_docker
     caller_login=$(owner_raw) || exit 1
     bring_up home "$base_ref" "$rebuild" 0
@@ -1129,6 +1192,7 @@ cmd_issue() {
     # --login-from-serve carries no login: it only says to take the one `codeo serve install` recorded in serve.conf, and
     # refuses, before docker or git, when there is none.
     if ((from_serve)); then caller_login=$(request_login) || exit 1; fi
+    cap_init
     require_docker
     if ((!from_serve)); then caller_login=$(owner_raw) || exit 1; fi
     bring_up "$num" "$branch" "$rebuild" 1 "$yes"

@@ -123,6 +123,24 @@ The one-command route starts issue N, which must be Ready on the board, runs its
 codeo go <N>
 ```
 
+It prints one line per step and stays quiet about Docker's build output; a `TODO` line, when there is one, shows beneath the last step:
+
+```text
+  ✓ [1/7] home  ready (1s)
+  ✓ [2/7] branch  no existing branch for #42 (2s)
+  ✓ [3/7] board  #42 is Ready (1s)
+  ✓ [4/7] leases  checked (1s)
+  ✓ [5/7] init  done (95s)
+  ✓ [6/7] verify  feat/42-example (2s)
+  ✓ [7/7] container  started codeo-alice-42 on local (48s)
+devcontainer-start: TODO — <what to do next>
+container: codeo-alice-42
+branch: feat/42-example
+host: local
+```
+
+When a step fails, the captured output is printed. Add `--verbose` (or set `CODEO_VERBOSE=1`) to stream the build and start output of the local `codeo issue` that `codeo go` falls back to; a container a host service starts keeps the service's own default.
+
 Alternatively, when you have started the issue yourself with `/codeo:init` in the home container and the host service is not set up, start only its container:
 
 ```bash

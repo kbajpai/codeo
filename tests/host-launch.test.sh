@@ -286,7 +286,8 @@ case "$1" in
         esac
         exit 0 ;;
     volume) case "$2" in inspect) exit 1 ;; esac ;;
-    run | start) echo running >"$d/state" ;;
+    run) echo running >"$d/state"; echo cid0123456789ab ;;
+    start) echo running >"$d/state" ;;
     rm) echo missing >"$d/state" ;;
     build)
         case "$*" in
@@ -299,15 +300,43 @@ case "$1" in
                 mkdir -p "$dest"
                 { [[ -e "${dest%/*}/.export.err" ]] && echo beside; [[ -e "$dest/.export.err" ]] && echo inside; } >"$d/held-where" || true
                 [[ ! -e "$d/export_warn" ]] || echo "WARNING: build progress line" >&2
+                [[ ! -e "$d/export_buildkit_warn" ]] || printf '%s\n' '#9 4.123 warning: unused variable' "#9 5.0 WARNING: Running pip as the 'root' user" 'warning: real notice' >&2
                 printf 'FROM scratch\n' >"$dest/Dockerfile"
                 exit 0 ;;
         esac
+        if [[ -f "$d/build_noise" ]]; then printf '%s\n' '#6 CACHED' '#7 CACHED' '#8 exporting layers' 'fetch https://user:secret@example.test/r.git' >&2; fi
+        if [[ -f "$d/build_fail_lines" ]]; then
+            i=1
+            n=$(<"$d/build_fail_lines")
+            while ((i <= n)); do echo "noise line $i" >&2; i=$((i + 1)); done
+            # build_hang: hold the build until the case writes release (a TERM reaches the script's trap only after it).
+            if [[ -f "$d/build_hang" ]]; then
+                i=0
+                while [[ ! -f "$d/release" ]] && ((i < 100)); do sleep 0.1; i=$((i + 1)); done
+            fi
+            exit 1
+        fi
         for last; do :; done
         { echo "$last"; [[ -f "$last/Dockerfile" ]] && echo has-dockerfile; } >"$d/build-ctx"
         : >"$d/image" ;;
     exec)
         { echo "$*"; echo "GH_TOKEN=${GH_TOKEN-unset}"; } >>"$d/docker-env"
         case "$*" in
+            *devcontainer-start.sh*)
+                if [[ -f "$d/start_plugins" ]]; then
+                    echo 'plugins: installed superpowers' >&2
+                    echo 'plugins: superpowers is not installed: check the network, then re-run this script' >&2
+                    echo 'plugins: refusing o/r@x: bad ref' >&2
+                    echo 'plugins: superpowers, codeo x' >&2
+                    echo 'devcontainer-start: TODO — plugins.sh did not finish: fix what it printed above, then re-run' >&2
+                fi
+                if [[ -f "$d/start_todo" ]]; then
+                    echo 'devcontainer-start: TODO — Claude Code is not logged in: run claude auth login' >&2
+                    echo 'devcontainer-start: what is left to do, in this order:' >&2
+                    echo '  1. run claude auth login' >&2
+                    echo 'devcontainer-start: ready'
+                fi
+                exit 0 ;;
             *"test -s"*) exit 0 ;;
             *" test -d "*) [[ -e "$d/clone" ]] || exit 1 ;;
             *" clone "*)
@@ -355,7 +384,7 @@ pv_run() {
     shift
     pv_rc=0
     : >"$pv_dir/gitconfig"
-    env -i ${tok:+GH_TOKEN="$tok"} CODEO_REPO_URL=https://github.com/kbajpai/codeo.git TMPDIR="$pv_dir/tmp" \
+    env -i ${tok:+GH_TOKEN="$tok"} ${PV_VERBOSE:+CODEO_VERBOSE="$PV_VERBOSE"} CODEO_REPO_URL=https://github.com/kbajpai/codeo.git TMPDIR="$pv_dir/tmp" \
         PATH="$pv_dir/bin:$mirror" HOME="$pv_dir" GIT_CONFIG_GLOBAL="$pv_dir/gitconfig" \
         CODEO_TRACK="$pv_dir/track.sh" CODEO_HOST="$host_script" "$bash_abs" "$container_script" "$@" \
         >"$pv_dir/out" 2>"$pv_dir/err" || pv_rc=$?
@@ -401,7 +430,7 @@ t_private_build_hides_the_failed_export() {
     pv_setup shown
     : >"$pv_dir/export_fail"
     : >"$pv_dir/git_fail"
-    pv_run "$pv_tok" home
+    PV_VERBOSE=1 pv_run "$pv_tok" home
     [[ "$pv_err" == *'export denied'* ]] || fail "the failed export was hidden though the host clone failed too: $pv_err"
     [[ "$pv_err" != *"$pv_tok"* ]] || fail "the token is on stderr"
     [[ -z "$(ls -A "$pv_dir/tmp")" ]] || fail "a temporary directory is left: $(ls -A "$pv_dir/tmp")"
@@ -419,6 +448,173 @@ t_private_build_shows_the_held_stderr_of_a_good_export() {
     ! grep -q "$pv_tok" "$pv_dir/out" "$pv_dir/err" || fail "the token is on stdout or stderr"
 }
 
+# pv_logs: the codeo-container-log files left in this case's TMPDIR.
+pv_logs() { find "$pv_dir/tmp" -name 'codeo-container-log.*' 2>/dev/null; }
+
+t_quiet_success_shows_only_actionable_lines() {
+    pv_setup quiet
+    : >"$pv_dir/build_noise"
+    : >"$pv_dir/start_todo"
+    pv_run "" issue 7 feat/x --yes
+    [[ "$pv_rc" == 0 ]] || fail "issue exited $pv_rc: $pv_err"
+    [[ "$pv_err" == *'devcontainer-start: TODO — Claude Code is not logged in: run claude auth login'* ]] || fail "no TODO line: $pv_err"
+    [[ "$pv_err" == *'devcontainer-start: what is left to do, in this order:'* ]] || fail "no what-is-left line: $pv_err"
+    [[ "$pv_err" == *$'\n  1. run claude auth login'* ]] || fail "no numbered line: $pv_err"
+    [[ "$pv_err" == *'codeo-container: building'* ]] || fail "the script's own building line is gone: $pv_err"
+    [[ "$pv_err" != *'#6 CACHED'* && "$pv_err" != *'#8 exporting layers'* ]] || fail "build noise on stderr: $pv_err"
+    grep -qx 'cid0123456789ab' "$pv_dir/out" || fail "the container id left stdout: $(<"$pv_dir/out")"
+    grep -qx 'devcontainer-start: ready' "$pv_dir/out" || fail "the ready line left stdout: $(<"$pv_dir/out")"
+    [[ -z "$(pv_logs)" ]] || fail "a log is left: $(pv_logs)"
+}
+
+t_quiet_success_shows_warning_lines() {
+    pv_setup quietwarn
+    : >"$pv_dir/export_warn"
+    pv_run "$pv_tok" home
+    [[ "$pv_rc" == 0 ]] || fail "home exited $pv_rc: $pv_err"
+    [[ "$pv_err" == *'WARNING: build progress line'* ]] || fail "the WARNING line was swallowed: $pv_err"
+    [[ -z "$(pv_logs)" ]] || fail "a log is left: $(pv_logs)"
+}
+
+t_quiet_success_hides_buildkit_warning_lines() {
+    pv_setup quietbk
+    : >"$pv_dir/export_buildkit_warn"
+    pv_run "$pv_tok" home
+    [[ "$pv_rc" == 0 ]] || fail "home exited $pv_rc: $pv_err"
+    [[ "$pv_err" == *'warning: real notice'* ]] || fail "the real warning was swallowed: $pv_err"
+    [[ "$pv_err" != *'unused variable'* && "$pv_err" != *'Running pip'* ]] || fail "a BuildKit progress line was shown: $pv_err"
+}
+
+t_quiet_success_shows_plugins_failure_lines_only() {
+    pv_setup quietplug
+    : >"$pv_dir/start_plugins"
+    pv_run "" issue 7 feat/x --yes
+    [[ "$pv_rc" == 0 ]] || fail "issue exited $pv_rc: $pv_err"
+    [[ "$pv_err" == *'devcontainer-start: TODO — plugins.sh did not finish: fix what it printed'* ]] || fail "no TODO line: $pv_err"
+    [[ "$pv_err" == *'plugins: superpowers is not installed: check the network'* ]] || fail "the plugins failure is hidden: $pv_err"
+    [[ "$pv_err" == *'plugins: refusing o/r@x: bad ref'* ]] || fail "the refusing line is hidden: $pv_err"
+    [[ "$pv_err" != *'installed superpowers'* && "$pv_err" != *'plugins: superpowers, codeo'* ]] || fail "a plugins success line is shown: $pv_err"
+}
+
+t_quiet_failure_prints_a_short_log_whole_and_removes_it() {
+    pv_setup shortfail
+    echo 10 >"$pv_dir/build_fail_lines"
+    pv_run "" issue 7 feat/x --yes
+    [[ "$pv_rc" != 0 ]] || fail 'a failed build exited 0'
+    [[ "$pv_rc" == 1 ]] || fail "the build's status was $pv_rc, not 1"
+    [[ "$pv_err" == *'codeo-container: output of the failed run:'* ]] || fail "no header: $pv_err"
+    local i
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        [[ "$pv_err" == *"noise line $i"$'\n'* || "$pv_err" == *"noise line $i" ]] || fail "noise line $i is not shown: $pv_err"
+    done
+    [[ -z "$(pv_logs)" ]] || fail "a short log is left: $(pv_logs)"
+}
+
+t_quiet_failure_keeps_a_long_log_and_names_it() {
+    pv_setup longfail
+    echo 100 >"$pv_dir/build_fail_lines"
+    pv_run "" issue 7 feat/x --yes
+    [[ "$pv_rc" == 1 ]] || fail "the build's status was $pv_rc, not 1"
+    [[ "$pv_err" == *'noise line 100'* && "$pv_err" == *'noise line 61'* ]] || fail "the last 40 lines are not shown: $pv_err"
+    [[ "$pv_err" != *'noise line 60'$'\n'* && "$pv_err" != *'noise line 1'$'\n'* ]] || fail "more than the last 40 lines are shown"
+    local path
+    path=$(sed -n 's/^codeo-container: the full output is kept in //p' "$pv_dir/err")
+    [[ -n "$path" ]] || fail "the kept path is not named: $pv_err"
+    [[ -f "$path" ]] || fail "the named file does not exist: $path"
+    [[ "$(grep -c '^noise line ' "$path" || true)" == 100 ]] || fail "the kept log does not hold all 100 lines"
+}
+
+t_quiet_failure_ends_with_the_reason() {
+    # A long capture: the last stderr line is the stub docker's own last line, and the kept-path line is above the tail.
+    pv_setup lastlong
+    echo 100 >"$pv_dir/build_fail_lines"
+    pv_run "" issue 7 feat/x --yes
+    local last kept_n tail_n
+    last=$(sed -n '$p' "$pv_dir/err")
+    [[ "$last" == 'noise line 100' ]] || fail "the last line is not the build's last line: $last"
+    kept_n=$(grep -n '^codeo-container: the full output is kept in ' "$pv_dir/err" | head -n 1) || true
+    tail_n=$(grep -n '^noise line 61$' "$pv_dir/err" | head -n 1) || true
+    [[ -n "$kept_n" && -n "$tail_n" && "${kept_n%%:*}" -lt "${tail_n%%:*}" ]] || fail "the kept-path line is not above the tail: $pv_err"
+    # A die after a short capture: the message is printed again as the last line, after the output.
+    pv_setup lastdie
+    : >"$pv_dir/build_noise"
+    : >"$pv_dir/clone_unauth_fail"
+    pv_run "" issue 7 feat/x --yes
+    [[ "$pv_rc" == 1 ]] || fail "the clone failure exited $pv_rc, not 1: $pv_err"
+    last=$(sed -n '$p' "$pv_dir/err")
+    [[ "$last" == 'codeo-container: could not clone branch feat/x of '* ]] || fail "the last line is not the die message: $last"
+    [[ "$(grep -c '^codeo-container: could not clone branch' "$pv_dir/err" || true)" == 2 ]] || fail "the message is not shown first and last: $pv_err"
+    [[ "$pv_err" == *'codeo-container: output of the failed run:'* ]] || fail "no dump after the message: $pv_err"
+    # A die with an empty capture prints the message once.
+    pv_setup lastdie0
+    : >"$pv_dir/clone_unauth_fail"
+    pv_run "" issue 7 feat/x --yes
+    [[ "$(grep -c '^codeo-container: could not clone branch' "$pv_dir/err" || true)" == 1 ]] || fail "the message is repeated without a dump: $pv_err"
+}
+
+t_quiet_log_never_holds_a_credential() {
+    pv_setup nocred
+    : >"$pv_dir/build_noise"
+    echo 100 >"$pv_dir/build_fail_lines"
+    pv_run "" issue 7 feat/x --yes
+    [[ "$pv_err" != *'user:secret@'* ]] || fail "the credential is on stderr: $pv_err"
+    [[ -n "$(pv_logs)" ]] || fail 'the long log was not kept'
+    ! grep -rq secret "$pv_dir/tmp" || fail "a credential reached a file under TMPDIR"
+    grep -rq 'fetch https://example.test/r.git' "$pv_dir/tmp" || fail 'the redacted line is not in the log'
+}
+
+t_verbose_streams_everything_live() {
+    pv_setup verbose
+    : >"$pv_dir/build_noise"
+    PV_VERBOSE=1 pv_run "" issue 7 feat/x --yes
+    [[ "$pv_rc" == 0 ]] || fail "issue exited $pv_rc: $pv_err"
+    [[ "$pv_err" == *'#6 CACHED'* && "$pv_err" == *'#8 exporting layers'* ]] || fail "noise is not streamed: $pv_err"
+    [[ -z "$(pv_logs)" ]] || fail "a log was created under CODEO_VERBOSE=1"
+    pv_setup verbose0
+    : >"$pv_dir/build_noise"
+    PV_VERBOSE=0 pv_run "" issue 7 feat/x --yes
+    [[ "$pv_err" != *'#6 CACHED'* ]] || fail "CODEO_VERBOSE=0 streamed: $pv_err"
+}
+
+t_quiet_interrupt_keeps_a_long_log() {
+    pv_setup interrupt
+    echo 100 >"$pv_dir/build_fail_lines"
+    : >"$pv_dir/build_hang"
+    : >"$pv_dir/gitconfig"
+    env -i CODEO_REPO_URL=https://github.com/kbajpai/codeo.git PATH="$pv_dir/bin:$mirror" TMPDIR="$pv_dir/tmp" HOME="$pv_dir" GIT_CONFIG_GLOBAL="$pv_dir/gitconfig" \
+        CODEO_TRACK="$pv_dir/track.sh" CODEO_HOST="$host_script" "$bash_abs" "$container_script" issue 7 feat/x --yes \
+        >"$pv_dir/out" 2>"$pv_dir/err" &
+    local pid=$! tries=0 rc=0
+    # The stub holds the build once it has written its lines; wait for the log to exist (sed buffers its writes, so the
+    # lines themselves reach it only when the build ends), then interrupt.
+    while [[ "$tries" -lt 100 ]] && [[ -z "$(pv_logs)" ]]; do
+        sleep 0.1
+        tries=$((tries + 1))
+    done
+    sleep 0.5
+    kill -TERM "$pid"
+    : >"$pv_dir/release"
+    wait "$pid" || rc=$?
+    [[ "$rc" == 143 ]] || fail "TERM exited $rc, not 143"
+    pv_err=$(<"$pv_dir/err")
+    local path
+    path=$(sed -n 's/^codeo-container: the full output is kept in //p' "$pv_dir/err")
+    [[ -n "$path" && -f "$path" ]] || fail "the log is not kept and named: $pv_err"
+}
+
+t_standalone_stdout_is_untouched() {
+    pv_setup stdoutq
+    : >"$pv_dir/build_noise"
+    : >"$pv_dir/start_todo"
+    pv_run "" issue 7 feat/x --yes
+    cp "$pv_dir/out" "$scratch/out-quiet"
+    pv_setup stdoutv
+    : >"$pv_dir/build_noise"
+    : >"$pv_dir/start_todo"
+    PV_VERBOSE=1 pv_run "" issue 7 feat/x --yes
+    cmp -s "$scratch/out-quiet" "$pv_dir/out" || fail "stdout differs between quiet and verbose: $(diff "$scratch/out-quiet" "$pv_dir/out" || true)"
+}
+
 t_public_build_keeps_the_remote_context() {
     pv_setup public
     pv_run "$pv_tok" home
@@ -427,7 +623,7 @@ t_public_build_keeps_the_remote_context() {
     [[ -z "$(ls -A "$pv_dir/tmp")" ]] || fail "a temporary directory is left"
     pv_setup nofallback
     : >"$pv_dir/export_fail"
-    pv_run "" home
+    PV_VERBOSE=1 pv_run "" home
     [[ "$pv_err" == *'export denied'* ]] || fail "with no token the failed export is shown as before: $pv_err"
     ! grep -q '^clone' "$pv_dir/gcalls" || fail "git cloned with no token"
 }
@@ -979,6 +1175,17 @@ cases=(
     t_private_build_falls_back_to_a_host_clone
     t_private_build_hides_the_failed_export
     t_private_build_shows_the_held_stderr_of_a_good_export
+    t_quiet_success_shows_only_actionable_lines
+    t_quiet_success_shows_warning_lines
+    t_quiet_success_hides_buildkit_warning_lines
+    t_quiet_success_shows_plugins_failure_lines_only
+    t_quiet_failure_prints_a_short_log_whole_and_removes_it
+    t_quiet_failure_keeps_a_long_log_and_names_it
+    t_quiet_failure_ends_with_the_reason
+    t_quiet_log_never_holds_a_credential
+    t_verbose_streams_everything_live
+    t_quiet_interrupt_keeps_a_long_log
+    t_standalone_stdout_is_untouched
     t_public_build_keeps_the_remote_context
     t_private_clone_forwards_the_token_by_name
     t_private_clone_uses_container_credentials_first
