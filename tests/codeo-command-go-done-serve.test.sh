@@ -779,6 +779,17 @@ t_go_keychain_locked_container_local_start_with_a_credential_free_config_goes_on
     done
 }
 
+t_go_keychain_locked_container_ignores_the_callers_docker_config() {
+    go_container_setup "$current"
+    go_locked
+    echo 3 >"$cm_dir/ping_rc"
+    go_docker_config '{"credsStore":"desktop"}'
+    mkdir -p "$cm_dir/dc"
+    echo '{"credsStore":"pass"}' >"$cm_dir/dc/config.json"
+    DOCKER_CONFIG="$cm_dir/dc" done_run go 5
+    expect_keychain_refusal "docker on this host"
+}
+
 t_go_keychain_locked_container_honours_docker_config_env() {
     go_container_setup "$current"
     go_locked
@@ -787,7 +798,7 @@ t_go_keychain_locked_container_honours_docker_config_env() {
     mkdir -p "$cm_dir/dc"
     echo '{"credsStore":"pass"}' >"$cm_dir/dc/config.json"
     go_docker_config '{}'
-    DOCKER_CONFIG="$cm_dir/dc" done_run go 5
+    CM_DOCKER_CONFIG="$cm_dir/dc" done_run go 5
     [[ "$cm_err" != *"keychain is locked"* ]] || fail "refused: $cm_err"
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
     go_container_setup "$current-r"
@@ -796,7 +807,7 @@ t_go_keychain_locked_container_honours_docker_config_env() {
     mkdir -p "$cm_dir/dc"
     echo '{}' >"$cm_dir/dc/config.json"
     go_docker_config '{"credsStore":"pass"}'
-    DOCKER_CONFIG="$cm_dir/dc" done_run go 5
+    CM_DOCKER_CONFIG="$cm_dir/dc" done_run go 5
     expect_keychain_refusal "docker on this host"
 }
 
@@ -1395,6 +1406,7 @@ cases=(
     t_go_keychain_locked_container_service_answers_goes_on
     t_go_keychain_locked_container_local_start_refuses_naming_docker
     t_go_keychain_locked_container_local_start_with_a_credential_free_config_goes_on
+    t_go_keychain_locked_container_ignores_the_callers_docker_config
     t_go_keychain_locked_container_honours_docker_config_env
     t_go_keychain_locked_container_without_jq_stops_on_jq
     t_go_keychain_unlocked_makes_no_extra_call
