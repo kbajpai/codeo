@@ -189,9 +189,12 @@ t_help_lists_verbose() {
         cm_run "$c" --help
         [[ "$cm_status" -eq 0 ]] || fail "$c --help: exit $cm_status"
         page=$cm_out
-        sed -n '/^SYNOPSIS$/,/^DESCRIPTION$/p' <<<"$page" | grep -qF -- '--verbose' || fail "$c: SYNOPSIS lacks --verbose"
-        sed -n '/^OPTIONS$/,/^EXIT STATUS$/p' <<<"$page" | grep -qF -- '--verbose' || fail "$c: OPTIONS lacks --verbose"
-        sed -n '/^ENVIRONMENT$/,/^EXAMPLES$/p' <<<"$page" | grep -qF 'CODEO_VERBOSE' || fail "$c: ENVIRONMENT lacks CODEO_VERBOSE"
+        section=$(sed -n '/^SYNOPSIS$/,/^DESCRIPTION$/p' <<<"$page")
+        grep -qF -- '--verbose' <<<"$section" || fail "$c: SYNOPSIS lacks --verbose"
+        section=$(sed -n '/^OPTIONS$/,/^EXIT STATUS$/p' <<<"$page")
+        grep -qF -- '--verbose' <<<"$section" || fail "$c: OPTIONS lacks --verbose"
+        section=$(sed -n '/^ENVIRONMENT$/,/^EXAMPLES$/p' <<<"$page")
+        grep -qF 'CODEO_VERBOSE' <<<"$section" || fail "$c: ENVIRONMENT lacks CODEO_VERBOSE"
     done
 }
 

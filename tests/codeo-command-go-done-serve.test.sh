@@ -1343,7 +1343,9 @@ STUB
     [[ "$(cat "$cm_dir/answer" 2>/dev/null)" == "answer=y" ]] || fail "the fallback never got its answer: $(cat -v "$cm_dir/tty")"
     grep -qF 'Create another? [y/N]' "$cm_dir/tty" || fail "prompt not shown: $(cat -v "$cm_dir/tty")"
     grep -qF 'TODO — after the prompt' "$cm_dir/tty" || fail "TODO after the prompt missing: $(cat -v "$cm_dir/tty")"
-    ! tr '\r' '\n' <"$cm_dir/tty" | grep -qx 'building noise' || fail "noise shown: $(cat -v "$cm_dir/tty")"
+    local tty_lines
+    tty_lines=$(tr '\r' '\n' <"$cm_dir/tty")
+    ! grep -qx 'building noise' <<<"$tty_lines" || fail "noise shown: $(cat -v "$cm_dir/tty")"
 }
 
 t_go_tty_quiet_spinner_shows_live_activity() {
