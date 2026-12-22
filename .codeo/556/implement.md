@@ -8,11 +8,17 @@
 
 ## Where this stands
 
-Round 2 answers `qc.md` round 1 (F1–F4, all fixed in `684382c`; scoped review clean). The suite's build passes. Nothing is open. Next is `/codeo:qc`.
+Round 2 (send-back from `qc.md` round 1) is built: F1–F4 are fixed in `684382c` (scoped review clean, the suite's build exits 0). Its `## Outcome` round is written once Q1 is answered. Q1 is open: `overlap.sh` printed one new overlap with #555 after the round was written. Answer it, then run `/codeo:implement` again to confirm the hand-off to `/codeo:qc`.
 
 ## Questions
 
-_None._
+### Q1 — Overlap with #555: `templates/containers.manifest`
+
+**Why it matters:** #555 (`fix/555-only-require-unlocked-macos-login`, assignee kbajpai, step qc) lists `templates/containers.manifest` in its footprint, and so does this branch (it is rendered by `scripts/containers.sh --stamp` and `--force` whenever a template changes). `overlap.sh 556` prints `555	glob:templates/containers.manifest`, which counts as raised only when a question names `#555` and that token. The manifest cannot merge by hand: whichever branch lands second must rebase on the other and re-run `bash tools/man-embed.sh`, `bash scripts/containers.sh --stamp`, `--force` and `--check`, as already agreed in `plan.md` Q6 and Q9 for the launcher, the man page and the other shared paths.
+**Options:** proceed and coordinate (recommended, as Q6 and Q9) · sequence after #555 · re-scope.
+
+**Answer:**
+
 
 ## Notes
 
@@ -48,24 +54,6 @@ _None._
 - docs: README l.402 "as it always has" has history wording; the quickstart sample `TODO` text is a placeholder.
 - `go_notices` and `cap_notices` are the same awk program in two files ("keep in step" comments); a drift risk.
 
-### Round 2 — 2026-12-22
-(send-back from qc.md round 1)
-
-`sync-main.sh`: the branch already contained `origin/main`; `overlap.sh 556` printed nothing.
-
-**Fixed** (one commit, `684382c`; sonnet implementer, scoped review by a sonnet reviewer: all four addressed, no new breakage):
-
-- F1 (documentation): `--verbose` and `CODEO_VERBOSE` now say they apply to the local `codeo issue` that `codeo go` falls back to and to standalone `codeo issue` and `codeo home`; a container started through a host service (a pool host, or a single-host service on this machine) keeps the service's own default, and its failure output returns through ssh into the capture. Changed in the launcher help (three option lines and the `CODEO_VERBOSE` entries), `codeo.1`, the `codeo-container.sh` help, `.devcontainer/README.md`, `docs/quickstart.md` and the `docs/troubleshooting.md` section. Forwarding verbosity through the service is not part of this fix.
-- F2: the notice allow-list in `cap_notices` and `go_notices` skips lines that start `#<n> ` (BuildKit progress), so `#9 4.1 warning: …` and pip `WARNING:` lines no longer print on success. Tests `t_quiet_success_hides_buildkit_warning_lines` and `t_go_quiet_hides_buildkit_warning_lines`, both RED first.
-- F3: the NO_COLOR spinner's padding and `prog_spin_stop`'s erase now share one width (78 columns, the widest frame with a 5-digit elapsed count). Test `t_spinner_no_color_frame_fits_what_stop_erases`, RED first (`stop erases 72 columns but a frame is 78 wide`).
-- F4 (documentation): the README and troubleshooting section say `codeo go` prints the capture before its `codeo: go:` line, and a standalone `codeo issue` or `codeo home` prints the error first and the captured output after it under `codeo-container: output of the failed run:`.
-
-**Documentation pages changed:** `.devcontainer/README.md`, `docs/quickstart.md`, `docs/troubleshooting.md`; launcher help and `codeo.1`.
-
-**Build result:** the configured suite's build (`true`) exits 0. The implementer also ran the affected suites (host-launch, codeo-command-go-done-serve, codeo-command, codeo-help, manpage, script-help, man-embed, pipefail-safe, shellcheck) and `containers.sh --check`, all passing; `/codeo:qc` grades the full gate.
-
-**Deviations:** none from the plan. F5 (no sign of life for a standalone `codeo issue`/`codeo home`), F6–F8 are recorded non-blocking in `qc.md` and not addressed here; the deferred minors of round 1 stand.
-
 ## Log
 - 2026-12-22 — implemented: docs/plans/2026-12-22-quiet-progress-output-556.md, 6 tasks · cost: codeo 1.6.0 · 99m · sonnet-5-5 1.3M in + 36.8M cached / 203k out · time: model 92m23s · tools 7m02s · network 0m03s · engineer 0m00s · idle 0m00s · wall 99m28s · on macos-arm64
-- 2026-12-22 — implemented round 2 (send-back from qc.md round 1): F1-F4 · cost: codeo 1.6.0 · 10m · sonnet-5-5 172k in + 4M cached / 26k out · time: model 10m04s · tools 0m03s · network 0m01s · engineer 0m00s · idle 0m00s · wall 10m08s · on macos-arm64
+- 2026-12-22 — Q1 raised (round 2 work done, outcome pending) · cost: codeo 1.6.0 · 10m · sonnet-5-5 172k in + 4M cached / 26k out · time: model 10m04s · tools 0m03s · network 0m01s · engineer 0m00s · idle 0m00s · wall 10m08s · on macos-arm64
