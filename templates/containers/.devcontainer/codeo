@@ -4297,9 +4297,12 @@ go_starts_here() {
 
 # go_keychain_gate: after home_pick, stop on a locked macOS keychain only when something go runs on this host reads
 # it: claude in clone mode, sbx for a sandbox, docker when the container starts here with a keychain credential
-# helper. An unlocked keychain costs nothing more than the security call. Uses hm_mode and kind.
+# helper. An unlocked keychain costs nothing more than the security call. Uses hm_mode and kind; sets go_keychain_locked
+# when the keychain was locked, for go_start_container's re-check.
+go_keychain_locked=0
 go_keychain_gate() {
     keychain_locked || return 0
+    go_keychain_locked=1
     [[ "$hm_mode" != clone ]] || keychain_refuse "claude on this host"
     [[ "$kind" != sandbox ]] || keychain_refuse sbx
     local here=0
@@ -4411,7 +4414,8 @@ go_branches() {
 # go_start_container <N> <branch> <yes> <kind>: start issue N's container or sandbox and set go_host (the pool host's
 # name, or local) and go_name. A sandbox, and a container where home-launch.sh has no service (exit 3) or is not in
 # the home (exit 127), start through codeo issue on this machine; a container where it answers is started by it on the
-# host it picks. Any other status stops go at the container step.
+# host it picks. Any other status stops go at the container step. Before that start on this machine, a container whose
+# Docker config would read a locked login keychain stops go at the container step too (the gate and ping ran earlier).
 go_start_container() {
     local n=$1 branch=$2 yes=$3 kind=$4 out errf rc=0 line reason
     local -a issue_args=(issue "$n" "$branch")
@@ -4443,6 +4447,10 @@ go_start_container() {
         fi
         rm -f "$errf"
     fi
+    # A start that passed the gate (which saw the keychain locked) and the ping and then runs here reads the Docker
+    # config on this machine: re-check. An unlocked keychain at the gate costs no second security call.
+    [[ "$kind" != container || "$go_keychain_locked" -ne 1 ]] || ! keychain_locked || ! docker_reaches_keychain ||
+        go_fail container "$(keychain_line "docker on this host"); the branch is pushed: retry with codeo ${issue_args[*]}"
     errf=$(mktemp) || go_fail container "could not create a temporary file"
     rc=0
     # Both streams go to stderr as they arrive (stdout stays the three go lines); tee keeps a copy for the lookup below.
