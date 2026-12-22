@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 is built: all five tasks of `docs/plans/2026-12-22-keychain-only-when-needed-555-round-2.md` are done and every proof passes. One plan gap is recorded in the outcome (`docs/home-checkout.md` line 28). Nothing is open. Next is `/codeo:qc`.
+Round 2 is built: all five tasks of `docs/plans/2026-12-22-keychain-only-when-needed-555-round-2.md` are done and every proof passes. The one plan gap (`docs/home-checkout.md` line 28) was fixed on the engineer's word. Nothing is open. Next is `/codeo:qc`.
 
 ## Questions
 
@@ -64,7 +64,7 @@ Plan: `docs/plans/2026-12-22-keychain-only-when-needed-555-round-2.md`. Every fi
 
 **Deviation from the plan.** Task 3's text contradicted itself: its code called `keychain_locked` again, but its fourth test asserted one `security` call for an unlocked run. The first implementation resolved it by remembering the gate's result in a global; that would miss a keychain that auto-locks while `init` runs, which is what Q9 closes. Ruled for a true re-check: an unlocked run that starts through a service makes one `security` call, an unlocked run that falls back to a local start makes two. Cost if wrong: one more cheap `security` call on a Mac local start.
 
-**Plan gap, not fixed (the page is not in the plan).** `docs/home-checkout.md` line 28 still says "`codeo go` and `codeo done` stop before any change on a locked keychain and print the unlock command". That has been untrue since round 1 (`done` never checks; `go` stops only when `claude`, `sbx` or `docker` on this host reads the keychain). The whole-branch reviewer found it; neither round's plan named the page. It needs a plan round or the engineer's word to edit it; suggested wording: "`codeo go` stops on a locked keychain only when a program it runs on this host reads it, and names that program; `codeo done` does not check it", with the same link.
+**Plan gap, fixed on the engineer's word ("Go with your picks", 2026-12-22; the page is not in the plan).** `docs/home-checkout.md` line 28 still says "`codeo go` and `codeo done` stop before any change on a locked keychain and print the unlock command". That has been untrue since round 1 (`done` never checks; `go` stops only when `claude`, `sbx` or `docker` on this host reads the keychain). The whole-branch reviewer found it; neither round's plan named the page. The engineer chose to fix it in this round; the sentence now reads, in substance: "`codeo go` stops on a locked keychain only when a program it runs on this host reads it, and names that program; `codeo done` does not check it", with the same link.
 
 **Deferred minors (not fixed, none blocks):** `cm_run`'s header comment does not name `CM_DOCKER_CONFIG`; no test for sandbox plus locked at the fallback (the gate refuses a sandbox first); the README says the `ping` runs under `checking keychain...` without "when the keychain is locked"; the retry hint in the docs is `codeo issue <N> <branch>` while the code adds `--yes` or the kind flag when given; `docker_reaches_keychain`'s `jq is not installed` line reads `go: home:` even when the re-check at the `container` step reaches it. From round 1, still deferred: the `go_keychain_gate` precedence for `CODEO_HOME_CLONE` with `--sandbox` is undocumented, the flowchart omits ping exit 1, `mac-check` has no bash 3.2 coverage of this change (F8, to be filed with `/codeo:issue`).
 
