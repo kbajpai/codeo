@@ -4447,9 +4447,10 @@ go_start_container() {
         rm -f "$errf"
     fi
     # A start that passed the gate and the ping and then runs here reads the Docker config on this machine, and the
-    # login keychain can lock while init runs: re-check.
+    # login keychain can lock while init runs: re-check. The line is built here, not with keychain_line: a second
+    # codeo go would stop at the branch step, so the retry is codeo issue.
     [[ "$kind" != container ]] || ! keychain_locked || ! docker_reaches_keychain ||
-        go_fail container "$(keychain_line "docker on this host"); the branch is pushed: retry with codeo ${issue_args[*]}"
+        go_fail container "the login keychain is locked, and docker on this host reads it; unlock it with security -v unlock-keychain ~/Library/Keychains/login.keychain-db; the branch is pushed: then retry with codeo ${issue_args[*]}"
     errf=$(mktemp) || go_fail container "could not create a temporary file"
     rc=0
     # Both streams go to stderr as they arrive (stdout stays the three go lines); tee keeps a copy for the lookup below.

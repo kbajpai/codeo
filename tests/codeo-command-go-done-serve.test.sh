@@ -792,7 +792,8 @@ t_go_keychain_locked_fallback_after_a_ping_refuses_naming_docker() {
         go_docker_config '{"credsStore":"desktop"}'
         done_run go 5
         [[ "$cm_status" -eq 1 ]] || fail "status $cm_status (rc $rc), err: $cm_err"
-        [[ "${cm_err##*$'\n'}" == "codeo: go: container: the login keychain is locked, and docker on this host reads it; unlock it, then run this again: security -v unlock-keychain ~/Library/Keychains/login.keychain-db; the branch is pushed: retry with codeo issue 5 feat/5-x" ]] || fail "stderr (rc $rc): $cm_err"
+        [[ "${cm_err##*$'\n'}" == "codeo: go: container: the login keychain is locked, and docker on this host reads it; unlock it with security -v unlock-keychain ~/Library/Keychains/login.keychain-db; the branch is pushed: then retry with codeo issue 5 feat/5-x" ]] || fail "stderr (rc $rc): $cm_err"
+        [[ "${cm_err##*$'\n'}" != *"run this again"* ]] || fail "container line says run this again (rc $rc): $cm_err"
         grep -q '^home-launch.sh start' "$cm_dir/calls" || fail "no start (rc $rc): $(cat "$cm_dir/calls")"
         ! grep -q '^codeo-container.sh issue' "$cm_dir/calls" || fail "local issue ran (rc $rc): $(cat "$cm_dir/calls")"
     done
@@ -833,7 +834,7 @@ t_go_keychain_unlocked_at_the_gate_and_locked_at_the_fallback_refuses_naming_doc
     go_docker_config '{"credsStore":"desktop"}'
     done_run go 5
     [[ "$cm_status" -eq 1 ]] || fail "status $cm_status, err: $cm_err"
-    [[ "${cm_err##*$'\n'}" == "codeo: go: container: the login keychain is locked, and docker on this host reads it; unlock it, then run this again: security -v unlock-keychain ~/Library/Keychains/login.keychain-db; the branch is pushed: retry with codeo issue 5 feat/5-x" ]] || fail "stderr: $cm_err"
+    [[ "${cm_err##*$'\n'}" == "codeo: go: container: the login keychain is locked, and docker on this host reads it; unlock it with security -v unlock-keychain ~/Library/Keychains/login.keychain-db; the branch is pushed: then retry with codeo issue 5 feat/5-x" ]] || fail "stderr: $cm_err"
     ! grep -q '^codeo-container.sh issue' "$cm_dir/calls" || fail "local issue ran: $(cat "$cm_dir/calls")"
 }
 
