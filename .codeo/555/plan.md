@@ -79,6 +79,7 @@ Proceed and coordinate, as for Q5 ("note that overlap as well"). _(Taken from th
 **Options:** proceed and coordinate (recommended, as in Q5) · sequence after #554 · re-scope.
 
 **Answer:**
+Proceed and coordinate (different passages from #554; rebase cleanly after #554 merges). _(The engineer's words, given in the conversation on 2026-12-22 and copied here.)_
 
 ### Q8 — The footprint overlaps #556 on `glob:.devcontainer/README.md`, `glob:.devcontainer/codeo`, `glob:.devcontainer/codeo.1`, `glob:docs/troubleshooting.md`, `glob:templates/containers/.devcontainer/codeo`, `glob:templates/containers/.devcontainer/codeo.1`, `glob:tests/codeo-command-go-done-serve.test.sh`, `glob:tests/codeo-command.test.sh` and `glob:tests/fixtures/codeo-command-lib.sh`; confirm how the two proceed.
 
@@ -86,6 +87,7 @@ Proceed and coordinate, as for Q5 ("note that overlap as well"). _(Taken from th
 **Options:** proceed and coordinate (recommended, as in Q6) · sequence after #556 · re-scope.
 
 **Answer:**
+Proceed and coordinate (including `tests/fixtures/codeo-command-lib.sh`; whichever of #555/#556 lands second will rebase, merge `cmd_go`, and re-run `tools/man-embed.sh` and `scripts/containers.sh --stamp --force`). _(The engineer's words, given in the conversation on 2026-12-22 and copied here.)_
 
 ## Notes
 
@@ -105,7 +107,7 @@ Calls I made myself; each goes into the plan as written unless an answer correct
 files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, .devcontainer/codeo, .devcontainer/codeo.1, tests/fixtures/codeo-command-lib.sh, tests/codeo-command-go-done-serve.test.sh, tests/codeo-command.test.sh, .devcontainer/README.md, docs/setting-up.md, docs/troubleshooting.md, changelog.d/555.md, docs/plans/2026-12-22-keychain-only-when-needed-555.md
 wiki:       none
 exclusive:  none
-sequenced:  beside #554 — docs/troubleshooting.md, docs/setting-up.md and changelog.d/** overlap, different passages (Q5); beside #556 — templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, docs/troubleshooting.md, .devcontainer/README.md, tests/codeo-command-go-done-serve.test.sh overlap, generated files re-run not hand-merged (Q6)
+sequenced:  beside #554 — docs/troubleshooting.md, docs/setting-up.md and changelog.d/** overlap, different passages (Q5, Q7); beside #556 — templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, docs/troubleshooting.md, .devcontainer/README.md, tests/codeo-command-go-done-serve.test.sh overlap, generated files re-run not hand-merged (Q6, Q8)
 ```
 
 ## Outcome
