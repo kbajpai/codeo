@@ -169,6 +169,7 @@ STUB
 #!/bin/bash
 d=${0%/home/*}
 echo "${0##*/} $* pwd=$(pwd)" >>"$d/calls"
+echo "${CODEO_VERBOSE-unset}" >"$d/verbose_seen"
 echo "ctx=${CODEO_CONTEXT-} img=${CODEO_SBX_IMAGE-} checkout=${CODEO_CHECKOUT-} sbx=${CODEO_SBX-}" >"$d/env"
 [[ ! -e "$d/stdout_text" ]] || cat "$d/stdout_text"
 [[ ! -e "$d/stderr_text" ]] || cat "$d/stderr_text" >&2
@@ -198,7 +199,7 @@ cm_run() {
         ${CODEO_CHECKOUT:+CODEO_CHECKOUT="$CODEO_CHECKOUT"} ${CODEO_CONTEXT:+CODEO_CONTEXT="$CODEO_CONTEXT"} ${CODEO_SBX_IMAGE:+CODEO_SBX_IMAGE="$CODEO_SBX_IMAGE"} \
         ${CODEO_HOME_CLONE:+CODEO_HOME_CLONE="$CODEO_HOME_CLONE"} ${CODEO_SERVE_HOME:+CODEO_SERVE_HOME="$CODEO_SERVE_HOME"} \
         ${XDG_DATA_HOME:+XDG_DATA_HOME="$XDG_DATA_HOME"} \
-        ${CODEO_ROOT:+CODEO_ROOT="$CODEO_ROOT"} ${CODEO_HOME_SYNC:+CODEO_HOME_SYNC="$CODEO_HOME_SYNC"} ${CODEO_PROGRESS:+CODEO_PROGRESS="$CODEO_PROGRESS"} ${GH_TOKEN:+GH_TOKEN="$GH_TOKEN"} ${GITHUB_TOKEN:+GITHUB_TOKEN="$GITHUB_TOKEN"} ${STUB_GH_TOKEN:+STUB_GH_TOKEN="$STUB_GH_TOKEN"} ${CODEO_NO_GH_AUTH:+CODEO_NO_GH_AUTH="$CODEO_NO_GH_AUTH"} ${cm_tmp:+TMPDIR="$cm_tmp"} ${CM_CDPATH:+CDPATH="$CM_CDPATH"} \
+        ${CODEO_ROOT:+CODEO_ROOT="$CODEO_ROOT"} ${CODEO_HOME_SYNC:+CODEO_HOME_SYNC="$CODEO_HOME_SYNC"} ${CODEO_PROGRESS:+CODEO_PROGRESS="$CODEO_PROGRESS"} ${CODEO_VERBOSE:+CODEO_VERBOSE="$CODEO_VERBOSE"} ${GH_TOKEN:+GH_TOKEN="$GH_TOKEN"} ${GITHUB_TOKEN:+GITHUB_TOKEN="$GITHUB_TOKEN"} ${STUB_GH_TOKEN:+STUB_GH_TOKEN="$STUB_GH_TOKEN"} ${CODEO_NO_GH_AUTH:+CODEO_NO_GH_AUTH="$CODEO_NO_GH_AUTH"} ${cm_tmp:+TMPDIR="$cm_tmp"} ${CM_CDPATH:+CDPATH="$CM_CDPATH"} \
         "$bash_abs" "${cm_script:-$script}" "$@") >"$cm_dir/out" 2>"$cm_dir/err" || cm_status=$?
     cm_out=$(cat "$cm_dir/out")
     cm_err=$(cat "$cm_dir/err")

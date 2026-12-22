@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 173
+# codeo-template: 174
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -234,6 +234,10 @@ die() {
     echo "codeo: $1" >&2
     exit "${2:-1}"
 }
+
+# verbose_on: CODEO_VERBOSE is set to anything but empty or 0, so build and start output streams live. Commands
+# that take --verbose export CODEO_VERBOSE=1 while parsing it.
+verbose_on() { [[ -n "${CODEO_VERBOSE:-}" && "${CODEO_VERBOSE}" != 0 ]]; }
 
 # Progress feedback helpers (stderr only; never write to stdout). Interactive TTYs render a live spinner
 # with elapsed seconds and colour (honouring NO_COLOR); non-TTY stderr emits plain lines with no ANSI
@@ -535,6 +539,7 @@ ENVIRONMENT
   CODEO_HOME_SYNC   off (exactly) skips the fast-forward of the home checkout on entry; forwarded into the home container's execs
   CODEO_HOME_SYNC_TIMEOUT  seconds the sync's fetch may take (a positive integer; default 10, anything else is 10); forwarded likewise
   CODEO_PROGRESS    0 suppresses stderr progress output; 1 forces plain transient progress lines on non-TTY stderr
+  CODEO_VERBOSE     1 (or any value but 0) does the same as --verbose on go, issue and home; go's local codeo issue inherits it
   CODEO_CODE        the VS Code program codeo open runs, instead of code
   CODEO_SSH_HOST    the host name VS Code reaches this machine by; codeo open uses it only in an SSH session, where it must be set whenever a VS Code program is found
   CODEO_ROOT        the installed plugin's directory (it holds scripts/lock.sh); codeo update reads it for the plugin version
@@ -636,7 +641,7 @@ NAME
   codeo home - start the home dev container
 
 SYNOPSIS
-  codeo home [--rebuild]
+  codeo home [--rebuild] [--verbose]
 
 DESCRIPTION
   Start the home dev container from the scripts in $CODEO_HOME (default ${XDG_DATA_HOME:-~/.local/share}/codeo), downloading any
@@ -647,6 +652,7 @@ DESCRIPTION
 
 OPTIONS
   --rebuild   rebuild the container image instead of reusing it
+  --verbose   stream the raw build and start output live instead of capturing it (on this machine; a pool host keeps its own default)
   -h, --help  print this help and exit
   --          end of options; an argument after it that begins with - is a usage error
 
@@ -659,6 +665,7 @@ EXIT STATUS
 ENVIRONMENT
   CODEO_OWNER     not read: you are your GitHub login (gh auth login)
   CODEO_HOME      the directory holding the scripts and sandbox clones (default ${XDG_DATA_HOME:-~/.local/share}/codeo, or ~/codeo when that already exists and is not a git checkout)
+  CODEO_VERBOSE   1 (or any value but 0) does the same as --verbose
   CODEO_RAW_URL   the base URL the scripts are downloaded from
   CODEO_REPO_URL  the repository codeo clones and records removals against
   CODEO_TRACK     the tracker script codeo rm marks removals with
@@ -756,7 +763,7 @@ NAME
   codeo issue - start work on issue N
 
 SYNOPSIS
-  codeo issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--yes] [--override <words>]
+  codeo issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--yes] [--verbose] [--override <words>]
 
 DESCRIPTION
   Start a dev container (codeo-<owner>-<N>) or an sbx sandbox for issue N on its branch. Without <branch>
@@ -772,6 +779,7 @@ OPTIONS
   --container   start a dev container
   --sandbox     start an sbx sandbox
   --yes         answer yes to the script's question, so nothing waits for input
+  --verbose     stream the raw build and start output live instead of capturing it (on this machine; a pool host keeps its own default)
   --override <words>  with --rebuild, rebuild another owner's container anyway; the words are recorded on the issue first
   -h, --help    print this help and exit
   --            end of options; an argument after it that begins with - is a usage error
@@ -794,6 +802,7 @@ ENVIRONMENT
                    and CODEO_REPO_URL is not set, else from the remote
   CODEO_SBX        the sbx program to run
   CODEO_SBX_IMAGE  a file holding the one-line image pin a sandbox starts from
+  CODEO_VERBOSE    1 (or any value but 0) does the same as --verbose
   CODEO_NO_GH_AUTH
                   set (not empty or 0), every token source is ignored: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
   GH_TOKEN, GITHUB_TOKEN
@@ -1033,7 +1042,7 @@ NAME
   codeo go - start the issue and open its container
 
 SYNOPSIS
-  codeo go <N> [--container|--sandbox] [--yes]
+  codeo go <N> [--container|--sandbox] [--yes] [--verbose]
 
 DESCRIPTION
   Take issue N through its steps: keychain, home, branch, board, leases, init, verify, container. The home,
@@ -1057,6 +1066,7 @@ OPTIONS
   --container  start a dev container
   --sandbox    start an sbx sandbox
   --yes        answer yes to the script's question, so nothing waits for input
+  --verbose    stream the raw build and start output live instead of capturing it (on this machine; a pool host keeps its own default)
   -h, --help   print this help and exit
   --           end of options; an argument after it that begins with - is a usage error
 
@@ -1075,6 +1085,7 @@ ENVIRONMENT
   CODEO_CONTEXT     the build context of the dev container image; it overrides the local checkout and the remote
   CODEO_SBX         the sbx program to run
   CODEO_SBX_IMAGE   a file holding the one-line image pin a sandbox starts from
+  CODEO_VERBOSE     1 (or any value but 0) does the same as --verbose, and is inherited by the local codeo issue
   CODEO_NO_GH_AUTH
                   set (not empty or 0), every token source is ignored: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
   GH_TOKEN, GITHUB_TOKEN
@@ -2091,16 +2102,19 @@ need_not_worker() {
 # cmd_home [--rebuild]: start the home dev container; at most one argument.
 cmd_home() {
     need_not_worker home
-    [[ $# -le 1 ]] || short_usage
-    local a
+    local a rebuild=""
     for a in "$@"; do
-        [[ "$a" == --rebuild ]] || short_usage
+        case "$a" in
+            --rebuild) [[ -z "$rebuild" ]] || short_usage; rebuild=--rebuild ;;
+            --verbose) export CODEO_VERBOSE=1 ;;
+            *) short_usage ;;
+        esac
     done
     ensure_home
     local checkout
     checkout=$(local_checkout)
     if [[ -n "$checkout" ]]; then export CODEO_CHECKOUT="$checkout"; else unset CODEO_CHECKOUT; fi
-    run_script codeo-container.sh home "$@"
+    run_script codeo-container.sh home ${rebuild:+"$rebuild"}
 }
 
 # serve_valid_name <name>: a pool host's name. Keep in step with codeo-pool.sh and codeo-serve.sh.
@@ -2320,6 +2334,7 @@ cmd_issue() {
         case "$a" in
             --rebuild) rebuild=--rebuild ;;
             --yes) yes=--yes ;;
+            --verbose) export CODEO_VERBOSE=1 ;;
             --container | --sandbox) parse_kind_flag "$a" ;;
             --override)
                 [[ $# -ge 2 ]] || short_usage
@@ -4421,6 +4436,7 @@ cmd_go() {
         case "$arg" in
             --container | --sandbox) parse_kind_flag "$arg" ;;
             --yes) yes=--yes ;;
+            --verbose) export CODEO_VERBOSE=1 ;;
             -*) short_usage ;;
             *) [[ -z "$n" ]] || short_usage; n=$arg ;;
         esac
@@ -4683,13 +4699,13 @@ A bad or missing argument, or an unknown command, prints a short usage on stderr
 after a \fB\-\-\fR, an argument that begins with \- is a usage error.
 .SH COMMANDS
 .TP
-\fBcodeo home\fR [\fB\-\-rebuild\fR]
+\fBcodeo home\fR [\fB\-\-rebuild\fR] [\fB\-\-verbose\fR]
 Start the home dev container from the scripts in \fB$CODEO_HOME\fR, downloading any that are missing.
 It is the container \fBcodeo shell home\fR opens a shell in.
 It first fast\-forwards the home checkout in the container to origin when that checkout is clean on the base branch; a line starting \fBhome:\fR says what it did or why it did not (\fBCODEO_HOME_SYNC=off\fR skips it).
 It runs only on the controller of a pool; a worker refuses it.
 .TP
-\fBcodeo issue\fR \fIN\fR [\fIbranch\fR] [\fB\-\-rebuild\fR] [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-yes\fR] [\fB\-\-override\fR \fIwords\fR]
+\fBcodeo issue\fR \fIN\fR [\fIbranch\fR] [\fB\-\-rebuild\fR] [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-yes\fR] [\fB\-\-verbose\fR] [\fB\-\-override\fR \fIwords\fR]
 Start a dev container (\fBcodeo\-\fIowner\fB\-\fIN\fR) or an sbx sandbox for issue \fIN\fR on its branch.
 The owner is your GitHub login, read with \fBgh api user\fR, so \fBgh\fR must be signed in on the host; the volume has the container's name, the image is \fBcodeo\-dev:\fR\fIcontainer name\fR, and the clone folder inside stays \fBcodeo\-\fIN\fR.
 A container named \fBcodeo\-\fIN\fR is found only when its owner label is your login; one with no owner label, or another owner's, is refused, and so is a volume with no owner label. Remove an unlabelled one with \fBdocker rm\fR or \fBdocker volume rm\fR.
@@ -4740,7 +4756,7 @@ It refuses (exit 1, nothing removed) a container that belongs to another owner o
 \fB\-\-override\fR \fIwords\fR acts on that owner's container anyway: the words are recorded in the issue's tracking comment, once, before anything changes, and nothing is touched when the record fails.
 \fB\-\-force\fR does not replace it, \fBcodeo home\fR has none, it is not forwarded to a pool host (run the command there), and with a sandbox it is a usage error.
 .TP
-\fBcodeo go\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-yes\fR]
+\fBcodeo go\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-yes\fR] [\fB\-\-verbose\fR]
 Take issue \fIN\fR through its steps: keychain, home, branch, board, leases, init, verify, container.
 The home, board, leases, init and container start steps run in the home container (\fBcodeo\-\fIowner\fB\-home\fR), which starts when it is stopped; a home checkout takes its place only when \fBCODEO_HOME_CLONE\fR names one, or when there is no home container and the current directory is one.
 The leases and the container start also run in the home.
@@ -4910,6 +4926,9 @@ Rebuild the container image instead of reusing it (\fBhome\fR, \fBissue\fR); a c
 \fB\-\-yes\fR
 Answer yes to the script's question, so nothing waits for input (\fBissue\fR, \fBgo\fR).
 .TP
+\fB\-\-verbose\fR
+Stream the raw build and start output live instead of capturing it (\fBgo\fR, \fBissue\fR, \fBhome\fR); on this machine only, a pool host keeps its own default.
+.TP
 \fB\-\-force\fR
 Remove even when the container holds unsaved work, or when the check cannot run (\fBrm\fR).
 .TP
@@ -5062,6 +5081,9 @@ The Mac \fBcodeo gate\fR runs \fBtests/mac\-check.sh\fR on over ssh; it override
 .TP
 .B CODEO_PROGRESS
 When \fB0\fR, suppresses stderr progress output; when \fB1\fR, emits plain transient wait lines even when stderr is not a terminal.
+.TP
+.B CODEO_VERBOSE
+When set to anything but empty or \fB0\fR, does the same as \fB\-\-verbose\fR for \fBgo\fR, \fBissue\fR and \fBhome\fR; the local \fBcodeo issue\fR that \fBcodeo go\fR falls back to inherits it.
 .TP
 .B NO_COLOR
 When set to any non\-empty value, disables ANSI colour output in \fBcodeo update \-\-color=auto\fR and in TTY progress indicators.

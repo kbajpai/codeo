@@ -141,6 +141,60 @@ t_the_image_check_fix_text_is_accepted_with_a_sandbox_default() {
     expect_call "codeo-container.sh issue 5 fix/x --rebuild pwd=$cm_home"
 }
 
+t_issue_verbose_flag_sets_codeo_verbose_and_is_not_forwarded() {
+    local args
+    for args in "5 feat/5-x --verbose" "5 --verbose feat/5-x"; do
+        cm_setup "$current"
+        # shellcheck disable=SC2086
+        cm_run issue $args
+        [[ "$cm_status" -eq 0 ]] || fail "issue $args: exit $cm_status, err: $cm_err"
+        expect_call "codeo-container.sh issue 5 feat/5-x pwd=$cm_home"
+        [[ "$(cat "$cm_dir/verbose_seen")" == 1 ]] || fail "issue $args: CODEO_VERBOSE is $(cat "$cm_dir/verbose_seen"), want 1"
+    done
+}
+
+t_home_verbose_flag_in_either_order() {
+    local args want
+    for args in "--verbose" "--verbose --rebuild" "--rebuild --verbose"; do
+        cm_setup "$current"
+        # shellcheck disable=SC2086
+        cm_run home $args
+        [[ "$cm_status" -eq 0 ]] || fail "home $args: exit $cm_status, err: $cm_err"
+        want="codeo-container.sh home pwd=$cm_home"
+        [[ "$args" == *--rebuild* ]] && want="codeo-container.sh home --rebuild pwd=$cm_home"
+        expect_call "$want"
+        [[ "$(cat "$cm_dir/verbose_seen")" == 1 ]] || fail "home $args: CODEO_VERBOSE is $(cat "$cm_dir/verbose_seen"), want 1"
+    done
+}
+
+t_codeo_verbose_env_is_inherited_and_zero_is_off() {
+    local v
+    for v in 1 0; do
+        cm_setup "$current"
+        CODEO_VERBOSE=$v cm_run issue 5 feat/5-x
+        [[ "$cm_status" -eq 0 ]] || fail "CODEO_VERBOSE=$v: exit $cm_status, err: $cm_err"
+        [[ "$(cat "$cm_dir/verbose_seen")" == "$v" ]] || fail "CODEO_VERBOSE=$v: the script saw $(cat "$cm_dir/verbose_seen")"
+    done
+}
+
+t_verbose_is_rejected_where_it_does_not_apply() {
+    expect_usage shell home --verbose
+    expect_usage rm 5 --verbose
+}
+
+t_help_lists_verbose() {
+    local c page
+    for c in go issue home; do
+        cm_setup "$current"
+        cm_run "$c" --help
+        [[ "$cm_status" -eq 0 ]] || fail "$c --help: exit $cm_status"
+        page=$cm_out
+        sed -n '/^SYNOPSIS$/,/^DESCRIPTION$/p' <<<"$page" | grep -qF -- '--verbose' || fail "$c: SYNOPSIS lacks --verbose"
+        sed -n '/^OPTIONS$/,/^EXIT STATUS$/p' <<<"$page" | grep -qF -- '--verbose' || fail "$c: OPTIONS lacks --verbose"
+        sed -n '/^ENVIRONMENT$/,/^EXAMPLES$/p' <<<"$page" | grep -qF 'CODEO_VERBOSE' || fail "$c: ENVIRONMENT lacks CODEO_VERBOSE"
+    done
+}
+
 t_home_bad_flag_usage() { expect_usage home --bogus; }
 
 t_issue_branch_lookup_one() {
@@ -1311,7 +1365,7 @@ t_usage_and_help_list_yes() {
     cm_run issue --help
     grep -qF 'issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--yes]' <<<"$cm_out" || fail "help lacks --yes: $cm_out"
     cm_run issue
-    expect_short_usage "$cm_err" "codeo issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--yes] [--override <words>]"
+    expect_short_usage "$cm_err" "codeo issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--yes] [--verbose] [--override <words>]"
 }
 
 t_version_flags_print_the_constant() {
@@ -2822,6 +2876,11 @@ cases=(
     t_remote_holder_with_container_flag_or_no_sandbox_runs_remotely
     t_shell_names_docker_when_this_docker_did_not_answer
     t_sandbox_flag_stays_local
+    t_issue_verbose_flag_sets_codeo_verbose_and_is_not_forwarded
+    t_home_verbose_flag_in_either_order
+    t_codeo_verbose_env_is_inherited_and_zero_is_off
+    t_verbose_is_rejected_where_it_does_not_apply
+    t_help_lists_verbose
     t_updating_docs_have_no_known_wording_defects
     t_plugin_root_matches_codeo_root_sh
     t_keychain_missing_file_goes_on
