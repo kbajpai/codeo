@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 answers `qc.md` round 1 (F1–F4, fixed in `684382c`; scoped review clean). The suite's build passes. Q1 is answered. Nothing is open. Next is `/codeo:qc`.
+Round 3 answers `qc.md` round 2 (G1, G2, G4, fixed in `5504bdd`; scoped review clean). The suite's build passes. Nothing is open. Next is `/codeo:qc`.
 
 ## Questions
 
@@ -74,6 +74,24 @@ Proceed and coordinate, as Q6 and Q9 ("Go with your picks").
 
 **Deviations:** none from the plan. F5 (no sign of life for a standalone `codeo issue`/`codeo home`) and F6–F8 are recorded non-blocking in `qc.md` and not addressed here; the deferred minors of round 1 stand.
 
+### Round 3 — 2026-12-22
+(send-back from qc.md round 2)
+
+`sync-main.sh`: the branch already contained `origin/main`; `overlap.sh 556` printed nothing.
+
+**Fixed** (one commit, `5504bdd`; sonnet implementer, scoped review by a sonnet reviewer: all three addressed, no new breakage):
+
+- G1: in `codeo-container.sh`, `cap_exit` prints `codeo-container: the full output is kept in <path>` right after the `codeo-container: output of the failed run:` header and before the last-40-lines tail, so a failing run's last line is Docker's own error; and when the failure came from `die`, `cap_exit` prints that message again as the last line after a dump (`die` records it in `cap_die_msg`). `codeo-serve.sh`, which takes its reason from the last line of the log, now reports the cause instead of a temp path, with no change to it. Test `t_quiet_failure_ends_with_the_reason`, RED first.
+- G2: `cap_notices` and `go_notices` also show lines starting `plugins: `, except plugins.sh's three success lines (`plugins: installed …`, `plugins: superpowers, codeo …`); the two awk programs stay identical. Chosen as an exclusion list so a new plugins.sh failure message is never hidden. Tests `t_quiet_success_shows_plugins_failure_lines_only` and `t_go_quiet_shows_plugins_failure_lines_only`, RED first.
+- G4 (documentation): the `docs/troubleshooting.md` symptom says a standalone start shows only `codeo-container`'s own lines and the container ID; its cause and fix also name the `plugins:` lines and the line order.
+
+**Documentation pages changed:** `docs/troubleshooting.md` (this branch's own section only).
+
+**Build result:** the configured suite's build (`true`) exits 0. The implementer also ran host-launch, codeo-command-go-done-serve, codeo-command, codeo-help, manpage, script-help, man-embed, pipefail-safe, shellcheck and serve, and `containers.sh --check`, all passing; `/codeo:qc` grades the full gate.
+
+**Deviations:** none from the plan. Not verified against a real Docker/BuildKit run or a real ssh service path; only stubs ran. G3 and G5–G8 stay recorded non-blocking in `qc.md`.
+
 ## Log
 - 2026-12-22 — implemented: docs/plans/2026-12-22-quiet-progress-output-556.md, 6 tasks · cost: codeo 1.6.0 · 99m · sonnet-5-5 1.3M in + 36.8M cached / 203k out · time: model 92m23s · tools 7m02s · network 0m03s · engineer 0m00s · idle 0m00s · wall 99m28s · on macos-arm64
 - 2026-12-22 — implemented round 2 (send-back from qc.md round 1): F1-F4 · cost: codeo 1.6.0 · 113m · sonnet-5-5 423k in + 5.3M cached / 32k out · time: model 10m51s · tools 0m06s · network 0m08s · engineer 102m00s · idle 0m00s · wall 113m05s · on macos-arm64
+- 2026-12-22 — implemented round 3 (send-back from qc.md round 2): G1, G2, G4 · cost: codeo 1.6.0 · 10m · sonnet-5-5 439k in + 3.7M cached / 23k out · time: model 10m35s · tools 0m03s · network 0m01s · engineer 0m00s · idle 0m00s · wall 10m39s · on macos-arm64
