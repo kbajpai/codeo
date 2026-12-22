@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Exploration done; nothing drafted yet. The plan is approved and written (`docs/plans/2026-12-22-quiet-progress-output-556.md`, unstaged). Q1-Q8 are answered. Q9 is open: #555 pushed its footprint after mine, so `overlap.sh` now prints nine overlaps with it that no question names verbatim. The Outcome waits for it.
+Exploration done; nothing drafted yet. The plan is approved and written (`docs/plans/2026-12-22-quiet-progress-output-556.md`, unstaged). Q1-Q9 are answered; the footprint is committed.
 
 What exploration found, which the questions rest on:
 
@@ -109,6 +109,8 @@ Proceed and coordinate: different files under `changelog.d/`.
 **Options:** proceed and coordinate (recommended, as Q6) · sequence after #555 · re-scope.
 
 **Answer:**
+Proceed and coordinate, as Q6.
+(Answered in the conversation, 2026-12-22; recorded here.)
 
 ## Notes
 
@@ -128,7 +130,7 @@ Calls I made, so they can be corrected (none changes the question list):
 files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo-container.sh, .devcontainer/codeo.1, tests/fixtures/codeo-command-lib.sh, tests/codeo-command.test.sh, tests/host-launch.test.sh, tests/codeo-command-go-done-serve.test.sh, .devcontainer/README.md, docs/quickstart.md, docs/troubleshooting.md, changelog.d/556.md, docs/plans/2026-12-22-quiet-progress-output-556.md
 wiki:       none
 exclusive:  none
-sequenced:  beside #554 — docs/troubleshooting.md, appended as a new section (Q5, Q7); beside #554 — changelog.d/**, one fragment per issue (Q8); beside #555 — launcher, man page, docs/troubleshooting.md, go tests, re-stamp (Q6)
+sequenced:  beside #554 — docs/troubleshooting.md, appended as a new section (Q5, Q7); beside #554 — changelog.d/**, one fragment per issue (Q8); beside #555 — launcher, man page, docs/troubleshooting.md, .devcontainer/README.md, the three command tests, re-stamp (Q6, Q9)
 ```
 
 ## Outcome
