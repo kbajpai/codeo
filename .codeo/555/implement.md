@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-All five tasks of `docs/plans/2026-12-22-keychain-only-when-needed-555.md` are done and the build passes. Nothing is open. Next is `/codeo:qc`.
+Round 2 is built: all five tasks of `docs/plans/2026-12-22-keychain-only-when-needed-555-round-2.md` are done and every proof passes. One plan gap is recorded in the outcome (`docs/home-checkout.md` line 28). Nothing is open. Next is `/codeo:qc`.
 
 ## Questions
 
@@ -47,6 +47,28 @@ None.
 
 Nothing was verified on a real Mac; the README says so.
 
+### Round 2 — 2026-12-22
+(after plan.md round 2; send-back from qc.md round 1)
+
+Plan: `docs/plans/2026-12-22-keychain-only-when-needed-555-round-2.md`. Every finding was checked against the code first: F1 reproduced (9 `FAIL` lines with `DOCKER_CONFIG=/nonexistent-dc` exported); F2, F4, F5, F6, F7 hold as `/codeo:qc` described.
+
+| Task | Commit | What |
+|---|---|---|
+| 1 | `fac1269` | `cm_run` passes a fixture-only `CM_DOCKER_CONFIG` as `DOCKER_CONFIG`; the caller's is dropped; new case `..._ignores_the_callers_docker_config` (the caller's config is `pass`, the HOME one `desktop`, so only a leak flips the result). |
+| 2 | `aabf65b` | `keychain_refuse` goes through `go_fail home`, so `[1/7] home` settles failed and the line reads `codeo: go: home: …`; `keychain_line` helper; `checking keychain...` around the `ping`; `expect_keychain_refusal` checks the last stderr line; `tests/codeo-command.test.sh` follows. |
+| 3 | `a6196c4`, `85ea4e0` | `go_start_container` re-checks `keychain_locked` and `docker_reaches_keychain` before the local `codeo issue` and stops at the `container` step with the retry hint; four new cases, including a keychain unlocked at the gate and locked at the fallback (a one-line `hl_lock` switch in the `home-launch.sh` stub). |
+| 4 | `b49f2c7` | `go` and `done` help, `codeo.1`, `.devcontainer/README.md` (flowchart node and section), `docs/troubleshooting.md` (the `gh` hint dropped from the keychain entry, forms in the Symptom, `done --sandbox` sentence), `changelog.d/555.md`. |
+| 5 | `afab8a2` | `tools/man-embed.sh`, `scripts/containers.sh --stamp` and `--force` (`codeo` 175, `codeo.1` 81). |
+
+**Build and proofs this round:** `bash scripts/containers.sh --check` 19 ok, `bash tools/man-embed.sh --check` 0, `bash tools/shellcheck.sh` 0, `bash tests/mac-check.sh` 0 (`suites ok`), `bash tests/run.sh` `all cases passed`, and `DOCKER_CONFIG=/nonexistent-dc bash tests/run.sh codeo-command-go-done-serve` 0. The suite `shell` build is `true` and passes. No environment is configured, so there is no deploy.
+
+**Deviation from the plan.** Task 3's text contradicted itself: its code called `keychain_locked` again, but its fourth test asserted one `security` call for an unlocked run. The first implementation resolved it by remembering the gate's result in a global; that would miss a keychain that auto-locks while `init` runs, which is what Q9 closes. Ruled for a true re-check: an unlocked run that starts through a service makes one `security` call, an unlocked run that falls back to a local start makes two. Cost if wrong: one more cheap `security` call on a Mac local start.
+
+**Plan gap, not fixed (the page is not in the plan).** `docs/home-checkout.md` line 28 still says "`codeo go` and `codeo done` stop before any change on a locked keychain and print the unlock command". That has been untrue since round 1 (`done` never checks; `go` stops only when `claude`, `sbx` or `docker` on this host reads the keychain). The whole-branch reviewer found it; neither round's plan named the page. It needs a plan round or the engineer's word to edit it; suggested wording: "`codeo go` stops on a locked keychain only when a program it runs on this host reads it, and names that program; `codeo done` does not check it", with the same link.
+
+**Deferred minors (not fixed, none blocks):** `cm_run`'s header comment does not name `CM_DOCKER_CONFIG`; no test for sandbox plus locked at the fallback (the gate refuses a sandbox first); the README says the `ping` runs under `checking keychain...` without "when the keychain is locked"; the retry hint in the docs is `codeo issue <N> <branch>` while the code adds `--yes` or the kind flag when given; `docker_reaches_keychain`'s `jq is not installed` line reads `go: home:` even when the re-check at the `container` step reaches it. From round 1, still deferred: the `go_keychain_gate` precedence for `CODEO_HOME_CLONE` with `--sandbox` is undocumented, the flowchart omits ping exit 1, `mac-check` has no bash 3.2 coverage of this change (F8, to be filed with `/codeo:issue`).
+
 ## Log
 
 - 2026-12-22 — implemented: 5 tasks, 6 commits, build ok · cost: codeo 1.6.0 · 26m · sonnet-5-5 548k in + 15.4M cached / 67k out · time: model 18m15s · tools 7m48s · network 0m04s · engineer 0m00s · idle 0m00s · wall 26m07s · on macos-arm64
+- 2026-12-22 — round 2 implemented: 5 tasks, 6 commits, build ok · cost: codeo 1.6.0 · 24m · sonnet-5-5 526k in + 12.6M cached / 63k out · time: model 23m43s · tools 0m07s · network 0m05s · engineer 0m00s · idle 0m00s · wall 23m55s · on macos-arm64
