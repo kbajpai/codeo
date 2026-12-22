@@ -1163,6 +1163,15 @@ helpers=(
     local_rows_unchanged
 )
 
+doctor_gate_docs_describe_the_container_skip() {
+    local page
+    for page in docs/gate.md docs/troubleshooting.md docs/setting-up.md docs/configuration.md; do
+        grep -q 'host-only checks skipped inside a container' "$plugin_root/$page" || fail "$page does not describe the gate row inside a container"
+    done
+    awk '/^## doctor$/{f=1;next} /^## meta$/{f=0} f' "$plugin_root/docs/skills.md" | grep -q 'host-only checks skipped inside a container' || fail "docs/skills.md doctor section does not describe the gate row inside a container"
+    sed -n 1,70p "$plugin_root/scripts/doctor.sh" | grep -q 'host-only checks skipped inside a container' || fail "doctor.sh header does not describe the gate row inside a container"
+}
+
 doctor_agy_status_bounded_without_timeout_and_no_leaked_sleep() {
     local saved=$PATH sbin="$work/agy-sleepbin" ledger="$work/agy-sleep.ledger" stall="$work/stall-agy" bare
     # shellcheck source=fixtures/sleep-ledger.sh
@@ -1300,6 +1309,7 @@ cases=(
     doctor_config_keys_accepts_the_gate_keys
     doctor_gate_docs_name_the_row
     doctor_gate_docs_say_the_committed_mode_decides
+    doctor_gate_docs_describe_the_container_skip
     doctor_agy_status_bounded_without_timeout_and_no_leaked_sleep
     doctor_agy_warns_when_container_file_sets_review_default_and_config_keys_checks_points
 )
