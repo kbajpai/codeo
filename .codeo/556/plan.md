@@ -8,16 +8,7 @@
 
 ## Where this stands
 
-Exploration done; nothing drafted yet. The plan is approved and written (`docs/plans/2026-12-22-quiet-progress-output-556.md`, unstaged). Q1-Q9 are answered; the footprint is committed.
-
-What exploration found, which the questions rest on:
-
-- The noise has two producers. **Inside the container scripts**: `codeo-container.sh` streams `docker build` (lines 897/899, `2>&1 1>&3 | redact_stream >&2`), the clone (951, 960), `docker run -d` (927, prints the 64-char container ID on **stdout**) and `run_start` → `devcontainer-start.sh` (997; its `TODO` lines are on stderr, its `say` lines on stdout). **In the launcher**: `go_start_container` (`codeo` 4355) re-streams `home-launch.sh` stderr live (4365) and the local `codeo issue` fallback through `tee` (4389); `cmd_issue`/`cmd_home` end in `run_script`, which `exec`s the script, so the launcher never sees their output.
-- `home-launch: no host service configured` (`home-launch.sh` 136/140/199, exit 3) and `no pool host holds` are fallback signals the launcher already reads by exit code; they are noise only because they are echoed.
-- `codeo issue` without `--yes` can wait on a question from the script, so the whole child cannot be blindly captured; the capture has to wrap named commands.
-- Tests: `t_go_streams_home_launch_progress_to_stderr` (`tests/codeo-command-go-done-serve.test.sh:1125`) pins today's raw streaming and must change; `tests/fixtures/codeo-command-lib.sh` forwards only listed variables, so `CODEO_VERBOSE` must be added; no TTY/spinner test exists for `go` (the `script -qc` harness is in `tests/codeo-command-update.test.sh`).
-- Pipeline: edit `templates/containers/.devcontainer/*`, `tools/man-embed.sh`, `scripts/containers.sh --stamp`, `--force`, `--check`. Completions are generated from help text at runtime, so `--verbose` in the help is enough. `CODEO_VERBOSE` must be named in `.devcontainer/codeo.1` or `README` (`tests/env-docs.test.sh`) and in the man page ENVIRONMENT section (`tests/manpage.test.sh`).
-- Other workflows: #554 (implement) lists `docs/troubleshooting.md`; #555 (init) has no footprint yet.
+Planned: `docs/plans/2026-12-22-quiet-progress-output-556.md`. Q1-Q9 are answered, the footprint is recorded, nothing is open. Next is `/codeo:implement`.
 
 ## Questions
 
@@ -124,6 +115,23 @@ Calls I made, so they can be corrected (none changes the question list):
 - Engineer requirements added with the answers: (1) pass every captured line through `redact_stream` before it is written to the temp log, so no credential reaches disk or the spinner label; (2) the EXIT trap must not delete the log when the exit is non-zero and the log is over 60 lines, so the printed path stays readable.
 - `changelog.d/556.md` is a task of the plan; `SHA256SUMS` is left to the release.
 
+## Outcome
+
+**Plan:** `docs/plans/2026-12-22-quiet-progress-output-556.md` (approved by the engineer; left unstaged for review). Shape: a `$PLANS` implementation plan with six tasks; no reference doc, because the change is output plumbing in two scripts. No optional skill was unavailable.
+
+**Decisions** (Q1-Q9):
+- Capture lives in `codeo-container.sh` (named commands only: image and export `docker build`, both clones, `docker run -d`, the start exec; **stderr only**, through `redact_stream`), plus a launcher-side capture of the `home-launch.sh` stream and the local `codeo issue` fallback in `go_start_container`. The launcher parses `--verbose` and exports `CODEO_VERBOSE=1`. The script's own `building / built / note:` lines are kept (Q1). Rejected: capture in the launcher only (swallows prompts, cannot tell phase text from noise).
+- Allow-list of actionable lines: `: TODO — `, the `what is left to do, in this order:` block with its numbered lines, `warning:` / `WARNING` (Q2). Rejected: deny-list, allow-list plus every `note:`.
+- Standalone `codeo issue` / `codeo home` stdout, the container ID included, is untouched; only `codeo go` hides it (Q3).
+- `--verbose` covers this machine only; a pool host keeps its own default, and `codeo-serve.sh` and the ssh request protocol are unchanged (Q4). Rejected: forwarding a verbose request.
+- Overlaps all *proceed and coordinate*: #554 on `docs/troubleshooting.md` (a new section appended at the end) and `changelog.d/**` (one fragment per issue) (Q5, Q7, Q8); #555 on the launcher, its man page, three test files, `.devcontainer/README.md` and `docs/troubleshooting.md` (whichever lands second rebases and re-runs `man-embed`, `--stamp`, `--force`) (Q6, Q9).
+- Engineer requirements carried into the plan: every captured line is redacted before it is written to a log, notice file or the spinner label; no exit handler removes a failed run's log of more than 60 lines, so its printed path stays readable.
+- My calls: failure shows the whole log up to 60 lines, else the last 40 plus the kept path; the spinner label is the latest log line; non-TTY keeps one announce line for step 7; sandbox start path unchanged; the INT cleanup test uses TERM.
+
+**Documentation the plan changes:** `.devcontainer/README.md`, `docs/quickstart.md`, `docs/troubleshooting.md` (appended section), the launcher help and `codeo.1` (Task 1), and `changelog.d/556.md`. No wiki pages (no `wiki` module).
+
+**Intake questions this skill resolved:** none; the issue left none open.
+
 ### Footprint
 
 ```
@@ -133,12 +141,9 @@ exclusive:  none
 sequenced:  beside #554 — docs/troubleshooting.md, appended as a new section (Q5, Q7); beside #554 — changelog.d/**, one fragment per issue (Q8); beside #555 — launcher, man page, docs/troubleshooting.md, .devcontainer/README.md, the three command tests, re-stamp (Q6, Q9)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-22 — Q1-Q5 raised · cost: codeo 1.6.0 · 4m · fable-5-2 109k in + 855k cached / 6k out · sonnet-5-5 246k in + 2.1M cached / 26k out · time: model 3m46s · tools 0m18s · network 0m00s · engineer 0m00s · idle 0m00s · wall 4m04s · on macos-arm64
 - 2026-12-22 — Q7-Q8 raised (overlap with #554); plan approved, written to docs/plans/2026-12-22-quiet-progress-output-556.md · cost: codeo 1.6.0 · 30m · fable-5-2 109k in + 855k cached / 6k out · sonnet-5-5 320k in + 4.6M cached / 73k out · time: model 9m32s · tools 0m07s · network 0m21s · engineer 20m12s · idle 0m00s · wall 30m12s · on macos-arm64
 - 2026-12-22 — Q9 raised (overlap with #555) · cost: codeo 1.6.0 · 32m · fable-5-2 109k in + 855k cached / 6k out · sonnet-5-5 324k in + 5.3M cached / 77k out · time: model 9m55s · tools 0m07s · network 0m28s · engineer 21m25s · idle 0m00s · wall 31m55s · on macos-arm64
+- 2026-12-22 — planned: docs/plans/2026-12-22-quiet-progress-output-556.md · cost: codeo 1.6.0 · 33m · fable-5-2 109k in + 855k cached / 6k out · sonnet-5-5 328k in + 6M cached / 80k out · time: model 10m18s · tools 0m07s · network 0m34s · engineer 22m16s · idle 0m00s · wall 33m15s · on macos-arm64
