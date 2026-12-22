@@ -85,6 +85,15 @@ Calls I made myself; each goes into the plan as written unless an answer correct
 - **No shared environment** is configured, so no task carries a lease marker. The `skill` resource is not touched (no file under `skills/**` or `tests/*-skill.test.sh`).
 - The engineering plugin's skills are available; none was needed for the questions.
 
+### Footprint
+
+```
+files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, .devcontainer/codeo, .devcontainer/codeo.1, tests/fixtures/codeo-command-lib.sh, tests/codeo-command-go-done-serve.test.sh, tests/codeo-command.test.sh, .devcontainer/README.md, docs/setting-up.md, docs/troubleshooting.md, changelog.d/555.md, docs/plans/2026-12-22-keychain-only-when-needed-555.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #554 — docs/troubleshooting.md, docs/setting-up.md and changelog.d/** overlap, different passages (Q5); beside #556 — templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, docs/troubleshooting.md, .devcontainer/README.md, tests/codeo-command-go-done-serve.test.sh overlap, generated files re-run not hand-merged (Q6)
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
