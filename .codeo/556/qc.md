@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is written: back to `/codeo:implement` with five fixes. Nothing is open.
+Round 2 is written: back to `/codeo:implement` with three fixes. Nothing is open.
 
 ## Questions
 
@@ -68,5 +68,54 @@ No issue was filed by this pass. Routing: the code needs four fixes (F1–F4) an
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 2 — 2026-12-22
+
+Graded base: 59166e9ad85560c2b52201456e314ae9b2c206b3
+
+`sync-main.sh`: the branch already contained `origin/main`; no `Behind:` line. `overlap.sh 556` printed nothing (Q1 of `implement.md` settled #555's manifest overlap). `overlap.sh --outside 556` printed `tests/codeo-help.test.sh`, already recorded as non-blocking F8 in round 1. `scope.sh origin/main HEAD`: `suite.shell=true`, no `deploy=` line, no environment configured.
+
+#### Commands and output
+
+- Build (`shell`: `true`): exit 0.
+- `bash tests/run.sh`, first run: exit 1, one failure, `t_go_creates_a_missing_home` in `codeo-command-go-done-serve.test.sh` (`home not created`, `calls lack 'board.sh status 5 …'`), while the independent reviewer was running tests on the same machine. That file then passed five separate runs, and a second full `bash tests/run.sh` with nothing else running gave `all cases passed`, exit 0, no `FAIL` line. The test is not touched by this branch (`git diff 59166e9..HEAD` has no hunk for it); recorded as non-blocking finding G8.
+- `bash scripts/containers.sh --check`: exit 0. `bash tools/shellcheck.sh`: exit 0. `bash tests/mac-check.sh`: `mac-check: suites ok (65s)`, exit 0.
+
+#### Round 1 findings
+
+F1 (blocking in round 1) — fixed by `684382c` (docs state that a container a host service starts keeps the service's default). F2 (blocking in round 1) — fixed by `684382c`; `#<n> ` lines are skipped in both filters. F3 (blocking in round 1) — fixed by `684382c`; padding and erase share one 78-column width. F4 (blocking in round 1) — fixed by `684382c`. F5–F8 (non-blocking, round 1) stand.
+
+#### Criteria
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| A successful `codeo go` prints only the `[1/7]`–`[7/7]` lines, actionable lines and the 3 stdout lines; no BuildKit layers, container ID or fallback plumbing | met | `t_go_quiet_hides_home_launch_noise`, `t_go_quiet_fallback_hides_plumbing`, `t_go_quiet_hides_buildkit_warning_lines`, `t_quiet_success_hides_buildkit_warning_lines` |
+| `TODO` lines from `devcontainer-start.sh` / `lock.sh` appear without `--verbose` | met — but two of those TODOs point at `plugins.sh` output the filter hides (G2) | `t_go_quiet_shows_todo_lines_beneath_the_step_line`, `t_quiet_success_shows_only_actionable_lines`; the filter run on `plugins:` lines (reviewer, reproduced) |
+| A build, clone or start failure shows the captured output; exit code unchanged | met for the output and the exit code; the one-line reason `go` shows for a service-started failure names a temp path instead of the cause (G1) | `t_go_quiet_failure_shows_the_capture`, `t_go_quiet_fallback_failure_keeps_the_exit_code`, `t_quiet_failure_keeps_a_long_log_and_names_it`; `codeo-serve.sh:392` (`tail -n 1 "$log"`) against `cap_exit` |
+| `--verbose` / `CODEO_VERBOSE=1` stream the raw output live | met for the local `codeo issue` fallback and standalone `issue`/`home`; a container a host service starts keeps the service's default, which the help, man page, README, quickstart and troubleshooting now state (user decision, `plan.md` Q4) | `t_go_codeo_verbose_env_streams`, `t_verbose_streams_everything_live`, `t_issue_verbose_flag_sets_codeo_verbose_and_is_not_forwarded` |
+| A slow uncached build keeps showing live activity and elapsed time; #523 TTY, `NO_COLOR` and SIGINT rules hold | met | `t_go_tty_quiet_spinner_shows_live_activity`, `t_go_tty_fallback_spinner_shows_the_build_line`, `t_spinner_no_color_frame_fits_what_stop_erases`, `t_go_term_stops_spinner_and_removes_label_file` |
+| `containers.sh --check`, `shellcheck.sh`, `mac-check.sh` and `tests/run.sh` pass | met | the commands above, this pass (the full suite on its second run) |
+
+#### Documentation
+
+Round 1's two untrue statements are fixed: the README, troubleshooting section, quickstart, help and man page agree on the scope of `--verbose` and on the order of the error line and the captured output. One statement is still untrue (G4): the troubleshooting symptom says a standalone `codeo issue` or `codeo home` shows "nothing but the container ID", while `codeo-container: building … (why)`, the `built from …` record line, `codeo-container: note:` lines and `devcontainer-start:` stdout lines still print.
+
+#### Review
+
+Independent review (Claude, opus): Critical none; Important 3, Minor 5; its own assessment "with fixes". Findings, classified (I reproduced the first two in the code):
+
+- **G1 (blocking, `/codeo:implement`'s) —** a failure of a container the host service starts reports a useless reason. `codeo-serve.sh:392` takes the reason from `tail -n 1` of the log it keeps for `codeo-container.sh`; `codeo-container.sh` runs there without `CODEO_VERBOSE`, so it now ends with `cap_exit`'s dump, and its last line is either the last captured line or, for a failure over 60 lines (a normal BuildKit failure), `codeo-container: the full output is kept in /tmp/codeo-container-log.XXXX`. `go` then shows `codeo: go: container: serve: failed: codeo-container: the full output is kept in /tmp/…`, a temp path (possibly on another host) instead of the cause, and the kept file is never removed on that host. This is the main `codeo go` route. `codeo-serve.sh` is outside the plan (`plan.md` Q4), so the fix stays inside `codeo-container.sh`: print the error line that `die` wrote as the last line after the dump (or otherwise keep the reason as the last line), and add a test of the reason `codeo-serve.sh` would take from a failing run.
+- **G2 (blocking, `/codeo:implement`'s) —** `devcontainer-start.sh` (l.184, l.258) adds `TODO — plugins.sh did not finish: fix what it printed …` and `… fix what plugins.sh printed above …`, but `plugins.sh`'s messages (`plugins: superpowers is not installed: …`, `plugins: refusing <repo>@<ref>: …`) are neither TODO nor warning lines and the start still exits 0, so the filters drop them: the TODO points at output the user cannot see. Fix: show lines starting `plugins: ` in `cap_notices` and `go_notices` (kept identical), and add a test in each place.
+- **G4 (blocking, `/codeo:implement`'s — documentation) —** the troubleshooting symptom line above; reword to "only `codeo-container`'s own lines and the container ID".
+- **G3 (non-blocking, `/codeo:plan`'s, for `/codeo:triage`) —** a cold build in a standalone `codeo issue`/`codeo home` is silent (round 1 F5, raised again by the reviewer).
+- **G5 (non-blocking, `/codeo:implement`'s) —** for a host-service start the kept file is on the pool host, in the service's TMPDIR; the docs say "that file stays" without saying where.
+- **G6 (non-blocking) —** the spinner counts bytes in a non-UTF-8 locale, so a multi-byte character can be cut in half.
+- **G7 (non-blocking) —** the label file is truncated and rewritten, so a tick can read it empty for a moment; Ctrl-C in a standalone run prints the dump; HUP leaves the capture file.
+- **G8 (non-blocking, `/codeo:implement`'s) —** `t_go_creates_a_missing_home` failed once while another process ran tests on the same machine and passes alone and in a quiet full run; the test is not part of this change.
+
+No issue was filed by this pass. Routing: three small fixes (G1, G2, G4); nothing in the plan is wrong.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 - 2026-12-22 — qc round 1: back to implement, F1-F4 blocking · cost: codeo 1.6.0 · 14m · opus-5-5 289k in + 4.1M cached / 28k out · sonnet-5-5 196k in + 660k cached / 6k out · time: model 6m14s · tools 7m49s · network 0m01s · engineer 0m00s · idle 0m00s · wall 14m04s · on macos-arm64
+- 2026-12-22 — qc round 2: back to implement, G1, G2, G4 blocking · cost: codeo 1.6.0 · 13m · opus-5-5 381k in + 3M cached / 24k out · sonnet-5-5 38k in + 2.1M cached / 7k out · time: model 5m33s · tools 7m35s · network 0m00s · engineer 0m00s · idle 0m00s · wall 13m08s · on macos-arm64
