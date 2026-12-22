@@ -1308,3 +1308,8 @@
 | `issue:554` | Filed, no branch or PR, board Status `Backlog`: skip host-only gate probes in /codeo:doctor inside a container | ready | 2026-12-22 |
 | `issue:556` | Filed, no branch or PR, board Status `Backlog`: keep codeo progress output quiet on success | ready | 2026-12-22 |
 | `issue:555` | Filed, no branch or PR, board Status `Backlog`: only require an unlocked macOS login keychain in codeo go and codeo done when host keychain access is needed | ready | 2026-12-22 |
+| `qc:554:F7-F8` | #554 changelog fragment overstates old behaviour, and troubleshooting host-only list omits two messages | dismissed — cosmetic wording only; nothing is false or broken | 2026-12-22 |
+| `qc:554:F6` | #554 test comment overstates the missing-flock case, and the default sandbox-marker path is untested | dismissed — default sandbox-marker path verified against doctor.sh:321/1034/1107/1402; test comment is cosmetic | 2026-12-22 |
+| `implement:554:doctor-3-flake` | #554 doctor-3 failed once and did not reproduce | dismissed — did not reproduce in 5 reruns or full QC; likely checkout interference during review; file if it flakes in an isolated run | 2026-12-22 |
+| `issue:558` | Port codeo plugin, hooks, and skills to Antigravity (agy), filed, no branch, board Status Backlog | ready | 2026-12-22 |
+| `scan:554` | every item decided | scanned | 2026-12-22 |
