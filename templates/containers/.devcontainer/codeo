@@ -1047,7 +1047,7 @@ DESCRIPTION
   this machine, when Docker's config reaches the keychain); the line starts codeo: go: home: and the home step settles
   as failed. A start through the host service or a pool host never needs it. When a start falls back to this machine
   after that check passed, go checks again at the container step and stops there with codeo: go: container: and the
-  retry command.
+  retry command, codeo issue <N> <branch> (not go, because the branch is already pushed).
   The issue's card must be Ready on the board when a board is
   configured, and nothing else starts it. A failed step prints codeo: go: <step>: <reason> (an init or verify
   failure adds the run's result text, indented) and the later steps do not run; when an init run reports
@@ -4475,7 +4475,7 @@ go_start_container() {
 }
 
 # cmd_go <N> [--container|--sandbox] [--yes]: start issue N and open its container, running the project's scripts in
-# the home (home_pick), in steps (keychain, home, branch, board, leases, init, verify, container); a failed step prints
+# the home (home_pick), in steps (home, branch, board, leases, init, verify, container); a failed step prints
 # "go: <step>: <reason>" (and, for init and verify, the run's result text) and the later steps do not run. Only a
 # Ready card starts; init runs with CODEO_LAUNCH=caller, so the container is started here by go_start_container.
 # Prints "container: <name>" ("sandbox:" for a sandbox), "branch: <branch>" and "host: <name>" (local, or the pool
@@ -4814,7 +4814,7 @@ The leases and the container start also run in the home.
 Once, before the home step, the home checkout is fast\-forwarded to origin when it is clean on the base branch; its \fBhome:\fR line goes to stderr (\fBCODEO_HOME_SYNC=off\fR skips it).
 On macOS, a locked login keychain stops \fBcodeo go\fR at the home step only when a program on this host needs it, and the line names which: \fBclaude\fR (a home checkout, \fBCODEO_HOME_CLONE\fR), \fBsbx\fR (a sandbox) or \fBdocker\fR (a container started on this machine, when Docker's config reaches the keychain); the line starts \fBcodeo: go: home:\fR and the home step settles as failed.
 A start through the host service or a pool host never needs it.
-When a start falls back to this machine after that check passed, \fBgo\fR checks again at the container step and stops there with \fBcodeo: go: container:\fR and the retry command.
+When a start falls back to this machine after that check passed, \fBgo\fR checks again at the container step and stops there with \fBcodeo: go: container:\fR and the retry command, \fBcodeo issue\fR \fI<N>\fR \fI<branch>\fR (not \fBgo\fR, because the branch is already pushed).
 The issue's card must be Ready on the board when a board is configured, and nothing else starts it.
 A failed step prints "codeo: go: \fIstep\fR: \fIreason\fR", followed by the run's result text, indented, for init and verify, and the later steps do not run.
 When an init run reports permission denials but still pushed its branch, \fBcodeo go\fR notes \fBrecovered from permission denial(s)\fR on stderr and continues.
