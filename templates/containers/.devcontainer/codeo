@@ -4240,14 +4240,61 @@ cmd_update() {
     upd_plugin_line "$new_ver"
 }
 
-# keychain_check: on macOS, stop when the login keychain is locked, because claude and docker read it. Any
-# other OS, no security program, or no login keychain file passes. The security call is the only call it makes.
-keychain_check() {
-    [[ "$(uname -s)" == Darwin ]] || return 0
-    command -v security >/dev/null 2>&1 || return 0
-    [[ -e "$HOME/Library/Keychains/login.keychain-db" ]] || return 0
-    security show-keychain-info "$HOME/Library/Keychains/login.keychain-db" >/dev/null 2>&1 ||
-        die "the login keychain is locked, and claude and docker read it; unlock it, then run this again: security -v unlock-keychain ~/Library/Keychains/login.keychain-db"
+# keychain_locked: succeeds when this host is a Mac whose login keychain file exists and is locked. Any other OS, no
+# security program, or no login keychain file fails (not locked). The security call is the only call it makes.
+keychain_locked() {
+    [[ "$(uname -s)" == Darwin ]] || return 1
+    command -v security >/dev/null 2>&1 || return 1
+    [[ -e "$HOME/Library/Keychains/login.keychain-db" ]] || return 1
+    ! security show-keychain-info "$HOME/Library/Keychains/login.keychain-db" >/dev/null 2>&1
+}
+
+# keychain_refuse <who>: stop with the one locked-keychain line, naming the program on this host that reads it.
+keychain_refuse() {
+    die "the login keychain is locked, and $1 reads it; unlock it, then run this again: security -v unlock-keychain ~/Library/Keychains/login.keychain-db"
+}
+
+# docker_reaches_keychain: succeeds when a docker started on this host would read the macOS keychain: the Docker
+# config (${DOCKER_CONFIG:-$HOME/.docker}/config.json) is missing, unreadable or not an object, names desktop or
+# osxkeychain as a helper, or names no helper and holds no auths entry (docker then falls back to
+# docker-credential-osxkeychain). Fails for any other helper or a non-empty auths. Stops with the jq line when jq
+# is missing, before it reads the file.
+docker_reaches_keychain() {
+    local cfg=${DOCKER_CONFIG:-$HOME/.docker}/config.json rc=0
+    command -v jq >/dev/null 2>&1 || go_fail home "jq is not installed"
+    [[ -f "$cfg" ]] || return 0
+    jq -e 'def osx: . == "desktop" or . == "osxkeychain";
+def obj: if type == "object" then . else {} end;
+if type != "object" then true
+elif ((.credsStore // "") | type) != "string" then true
+else
+  (.credsStore // "") as $store
+  | (.credHelpers | obj) as $helpers
+  | (.auths | obj) as $auths
+  | ($store | osx)
+    or ($helpers | to_entries | any(.value | osx))
+    or ($store == "" and ($helpers | length) == 0 and ($auths | length) == 0)
+end' "$cfg" >/dev/null 2>&1 || rc=$?
+    [[ $rc -ne 1 ]]
+}
+
+# go_starts_here: succeeds when the container go starts would start on this machine, not on a service: the home's
+# home-launch.sh ping exits 3 (no service configured or none answers) or 127 (the script is not in the home).
+go_starts_here() {
+    local rc=0
+    home_exec bash .devcontainer/scripts/home-launch.sh ping >/dev/null 2>&1 || rc=$?
+    [[ $rc -eq 3 || $rc -eq 127 ]]
+}
+
+# go_keychain_gate: after home_pick, stop on a locked macOS keychain only when something go runs on this host reads
+# it: claude in clone mode, sbx for a sandbox, docker when the container starts here with a keychain credential
+# helper. An unlocked keychain costs nothing more than the security call. Uses hm_mode and kind.
+go_keychain_gate() {
+    keychain_locked || return 0
+    [[ "$hm_mode" != clone ]] || keychain_refuse "claude on this host"
+    [[ "$kind" != sandbox ]] || keychain_refuse sbx
+    go_starts_here || return 0
+    ! docker_reaches_keychain || keychain_refuse "docker on this host"
 }
 
 # home_pick: choose where the project's scripts run. Sets hm_mode (clone or container) and, for a clone, hm_clone
@@ -4430,11 +4477,14 @@ cmd_go() {
     trap prog_spin_stop EXIT
     trap 'prog_spin_stop; exit 130' INT
     trap 'prog_spin_stop; exit 143' TERM
-    keychain_check
+    kind=$kind_flag
+    [[ -n "$kind" ]] || kind=$(saved_default)
+    [[ "$kind" == sandbox ]] || kind=container
     go_step_tag="[1/7] home"
     prog_step_start "$go_step_tag" "checking home..."
     home_pick || go_fail home "${hm_err}"
     prog_spin_stop
+    go_keychain_gate
     home_sync_entry
     errf=$(mktemp) || go_fail home "could not create a temporary file"
     root=$(home_root 2>"$errf") || {
@@ -4561,9 +4611,6 @@ cmd_go() {
     [[ -z "$denied" ]] || echo "codeo: note: go: init: recovered from permission denial(s) (${denied})" >&2
 
     go_step_tag="[7/7] container"
-    kind=$kind_flag
-    [[ -n "$kind" ]] || kind=$(saved_default)
-    [[ "$kind" == sandbox ]] || kind=container
     prog_step_t=$SECONDS
     [[ "${CODEO_PROGRESS:-}" == 0 ]] || printf '  %s  starting %s...\n' "$go_step_tag" "$kind" >&2 2>/dev/null || true
     go_start_container "$n" "$branch" "$yes" "$kind"

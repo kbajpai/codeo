@@ -419,6 +419,7 @@ STUB
 #!/bin/bash
 d=${PWD%/clone}
 echo "home-launch.sh $* pwd=$(pwd)" >>"$d/calls"
+if [[ "$1" == ping ]]; then exit "$(cat "$d/ping_rc" 2>/dev/null || echo 0)"; fi
 [[ ! -e "$d/hl_err" ]] || cat "$d/hl_err" >&2
 if [[ -e "$d/hl_rc" ]]; then exit "$(cat "$d/hl_rc")"; fi
 echo "home-launch: started on ${HL_HOST:-pool2}"
@@ -439,6 +440,19 @@ STUB
 go_container_setup() {
     go_setup "$1"
     done_container_stubs
+}
+
+# go_docker_config <json>: the Docker config of the scratch HOME.
+go_docker_config() {
+    mkdir -p "$cm_dir/h/.docker"
+    printf '%s\n' "$1" >"$cm_dir/h/.docker/config.json"
+}
+
+# go_locked: a locked login keychain on a Mac.
+go_locked() {
+    cm_keychain
+    echo Darwin >"$cm_dir/uname_out"
+    echo 36 >"$cm_dir/security_status"
 }
 
 go_calls() { grep -E '^(security|board\.sh|claude|codeo-container\.sh|home-launch\.sh|intake\.sh lease)' "$cm_dir/calls"; }
@@ -664,15 +678,147 @@ t_go_passes_yes_to_issue_on_the_fallback() {
     expect_call "codeo-container.sh issue 5 feat/5-x --yes pwd=$cm_home"
 }
 
-t_go_keychain_locked_makes_no_other_call() {
+# expect_keychain_refusal <who>: go refused with the locked-keychain line naming <who>, and ran no board.sh, claude,
+# intake.sh or home-launch.sh start.
+expect_keychain_refusal() {
+    local want="codeo: the login keychain is locked, and $1 reads it; unlock it, then run this again: security -v unlock-keychain ~/Library/Keychains/login.keychain-db"
+    [[ "$cm_status" -eq 1 ]] || fail "status $cm_status, err: $cm_err"
+    [[ "$cm_err" == "$want" ]] || fail "stderr: $cm_err"
+    [[ -z "$cm_out" ]] || fail "stdout: $cm_out"
+    ! grep -qE '^(board\.sh|claude|intake\.sh|home-launch\.sh start)' "$cm_dir/calls" || fail "a later step ran: $(cat "$cm_dir/calls")"
+}
+
+t_go_keychain_locked_clone_mode_refuses_naming_claude() {
     go_setup "$current"
+    go_locked
+    done_run go 5
+    expect_keychain_refusal "claude on this host"
+    [[ "$(wc -l <"$cm_dir/calls")" -eq 1 ]] || fail "calls: $(cat "$cm_dir/calls")"
+    [[ "$(cat "$cm_dir/calls")" == "security show-keychain-info $cm_dir/h/Library/Keychains/login.keychain-db" ]] || fail "calls: $(cat "$cm_dir/calls")"
+}
+
+t_go_keychain_locked_clone_mode_with_sandbox_still_names_claude() {
+    go_setup "$current"
+    go_locked
+    done_run go 5 --sandbox
+    expect_keychain_refusal "claude on this host"
+}
+
+t_go_keychain_locked_container_sandbox_refuses_naming_sbx() {
+    go_container_setup "$current"
+    go_locked
+    done_run go 5 --sandbox
+    expect_keychain_refusal sbx
+    ! grep -q '^home-launch.sh ping' "$cm_dir/calls" || fail "ping ran: $(cat "$cm_dir/calls")"
+    go_container_setup "$current-d"
+    go_locked
+    echo sandbox >"$cm_home/default"
+    done_run go 5
+    expect_keychain_refusal sbx
+    ! grep -q '^home-launch.sh ping' "$cm_dir/calls" || fail "ping ran (saved default): $(cat "$cm_dir/calls")"
+}
+
+t_go_keychain_locked_container_service_answers_goes_on() {
+    go_container_setup "$current"
+    go_locked
+    go_docker_config '{}'
+    done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    local p s
+    p=$(grep -n '^home-launch.sh ping' "$cm_dir/calls" | head -n 1 | cut -d: -f1)
+    s=$(grep -n '^home-launch.sh start 5 feat/5-x' "$cm_dir/calls" | head -n 1 | cut -d: -f1)
+    [[ -n "$p" && -n "$s" && "$p" -lt "$s" ]] || fail "ping/start order: $(cat "$cm_dir/calls")"
+    [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
+}
+
+t_go_keychain_locked_container_local_start_refuses_naming_docker() {
+    local rc cfg i=0
+    local -a cfgs=('{}' NONE '{"auths":{}}' '{"credsStore":""}' '{"credsStore":"desktop"}'
+        '{"credsStore":"osxkeychain","auths":{"a":{}}}' '{"credHelpers":{"x.io":"desktop"},"auths":{"a":{}}}'
+        '[]' 'not json' '{"credsStore":5,"auths":{"a":{}}}')
+    for rc in 3 127; do
+        for cfg in "${cfgs[@]}"; do
+            i=$((i + 1))
+            go_container_setup "$current-$i"
+            go_locked
+            echo "$rc" >"$cm_dir/ping_rc"
+            [[ "$cfg" == NONE ]] || go_docker_config "$cfg"
+            done_run go 5
+            expect_keychain_refusal "docker on this host"
+            grep -q '^home-launch.sh ping' "$cm_dir/calls" || fail "no ping (rc $rc, config $cfg)"
+        done
+    done
+}
+
+t_go_keychain_locked_container_local_start_with_a_credential_free_config_goes_on() {
+    local cfg i=0
+    for cfg in '{"auths":{"codeo.invalid":{}}}' '{"credsStore":"pass"}' '{"credHelpers":{"x.io":"ecr-login"}}'; do
+        i=$((i + 1))
+        go_container_setup "$current-$i"
+        go_locked
+        echo 3 >"$cm_dir/ping_rc"
+        echo 3 >"$cm_dir/hl_rc"
+        go_docker_config "$cfg"
+        done_run go 5
+        [[ "$cm_err" != *"keychain is locked"* ]] || fail "refused with $cfg: $cm_err"
+        [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status with $cfg, err: $cm_err"
+        grep -q '^codeo-container.sh issue 5 feat/5-x' "$cm_dir/calls" || fail "no local issue with $cfg: $(cat "$cm_dir/calls")"
+    done
+}
+
+t_go_keychain_locked_container_honours_docker_config_env() {
+    go_container_setup "$current"
+    go_locked
+    echo 3 >"$cm_dir/ping_rc"
+    echo 3 >"$cm_dir/hl_rc"
+    mkdir -p "$cm_dir/dc"
+    echo '{"credsStore":"pass"}' >"$cm_dir/dc/config.json"
+    go_docker_config '{}'
+    DOCKER_CONFIG="$cm_dir/dc" done_run go 5
+    [[ "$cm_err" != *"keychain is locked"* ]] || fail "refused: $cm_err"
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    go_container_setup "$current-r"
+    go_locked
+    echo 3 >"$cm_dir/ping_rc"
+    mkdir -p "$cm_dir/dc"
+    echo '{}' >"$cm_dir/dc/config.json"
+    go_docker_config '{"credsStore":"pass"}'
+    DOCKER_CONFIG="$cm_dir/dc" done_run go 5
+    expect_keychain_refusal "docker on this host"
+}
+
+t_go_keychain_locked_container_without_jq_stops_on_jq() {
+    go_container_setup "$current"
+    go_locked
+    echo 3 >"$cm_dir/ping_rc"
+    go_docker_config 'not json'
+    rm -f "$cm_dir/bin/jq" "$cm_dir/sys/jq"
+    done_run go 5
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, err: $cm_err"
+    grep -qxF "codeo: go: home: jq is not installed" "$cm_dir/err" || fail "stderr: $cm_err"
+    [[ "$cm_err" != *"keychain is locked"* ]] || fail "read the config: $cm_err"
+}
+
+t_go_keychain_unlocked_makes_no_extra_call() {
+    go_container_setup "$current"
     cm_keychain
     echo Darwin >"$cm_dir/uname_out"
-    echo 36 >"$cm_dir/security_status"
     done_run go 5
-    [[ "$cm_status" -eq 1 ]] || fail "status $cm_status"
-    [[ "$cm_err" == "codeo: the login keychain is locked, "* ]] || fail "stderr: $cm_err"
-    [[ "$(wc -l <"$cm_dir/calls")" -eq 1 ]] || fail "calls: $(cat "$cm_dir/calls")"
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$(grep -c '^security' "$cm_dir/calls")" -eq 1 ]] || fail "security calls: $(cat "$cm_dir/calls")"
+    ! grep -q '^home-launch.sh ping' "$cm_dir/calls" || fail "ping ran: $(cat "$cm_dir/calls")"
+}
+
+t_go_keychain_check_follows_home_pick() {
+    go_setup "$current"
+    go_locked
+    : >"$cm_dir/psnames"
+    unset CODEO_HOME_CLONE
+    cm_cwd="$cm_dir/h"
+    done_run go 5
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, err: $cm_err"
+    grep -q '^codeo: go: home: no home container and no home checkout: ' <<<"$cm_err" || fail "stderr: $cm_err"
+    [[ "$cm_err" != *"keychain is locked"* ]] || fail "stderr: $cm_err"
 }
 
 t_go_never_passes_bare() {
@@ -1229,7 +1375,16 @@ cases=(
     t_go_names_the_retry_when_the_label_read_fails_after_the_start
     t_go_names_the_refusal_when_the_started_container_is_not_the_callers
     t_go_passes_kind_and_yes_to_issue
-    t_go_keychain_locked_makes_no_other_call
+    t_go_keychain_locked_clone_mode_refuses_naming_claude
+    t_go_keychain_locked_clone_mode_with_sandbox_still_names_claude
+    t_go_keychain_locked_container_sandbox_refuses_naming_sbx
+    t_go_keychain_locked_container_service_answers_goes_on
+    t_go_keychain_locked_container_local_start_refuses_naming_docker
+    t_go_keychain_locked_container_local_start_with_a_credential_free_config_goes_on
+    t_go_keychain_locked_container_honours_docker_config_env
+    t_go_keychain_locked_container_without_jq_stops_on_jq
+    t_go_keychain_unlocked_makes_no_extra_call
+    t_go_keychain_check_follows_home_pick
     t_go_never_passes_bare
     t_go_odd_claude_output_is_one_init_line
     t_go_stderr_warning_on_success_is_not_the_path
