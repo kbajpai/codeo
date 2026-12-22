@@ -1223,9 +1223,31 @@ sleep 5 &
 wait $!'
     go_tty_run
     [[ -f "$scratch/go-tty/label" ]] || fail "the label file is gone"
-    local last
-    last=$(tr '\r' '\n' <"$scratch/go-tty/tty" | sed 's/\x1b\[K//g' | tr -d ' ' | grep -v '^$' | tail -n 1 || true)
-    [[ "$last" != *"startingcontainer"* ]] || fail "spinner text left behind: $(cat -v "$scratch/go-tty/tty")"
+    # The transcript's script(1) banner lines are not spinner output; the last thing printed before "Script done" must be the erase.
+    local body
+    body=$(grep -v '^Script ' "$scratch/go-tty/tty" | tr -d '\n')
+    [[ "$body" == *$'\r\033[K' ]] || fail "the spinner line was not erased at the end: $(cat -v "$scratch/go-tty/tty")"
+    [[ "${body%$'\r\033[K'}" == *"#12 building"* ]] || fail "the spinner never showed the label: $(cat -v "$scratch/go-tty/tty")"
+}
+
+t_spinner_no_color_frame_has_fixed_width() {
+    go_need_script || return 0
+    go_driver 'lf="$PWD/label"; printf "%s\n" "#12 [6/9] RUN a-very-long-docker-step-line-xxxxxxxxxxxxxxxxx" >"$lf"
+prog_label_file=$lf
+prog_spin_start "[7/7] container  starting container..."
+sleep 1.3; printf "%s\n" "#13 done" >"$lf"
+sleep 1.8
+prog_spin_stop'
+    go_tty_run NO_COLOR=1
+    ! grep -q $'\033' "$scratch/go-tty/tty" || fail "escape codes under NO_COLOR: $(cat -v "$scratch/go-tty/tty")"
+    local frames first last
+    frames=$(grep -v '^Script ' "$scratch/go-tty/tty" | tr '\r' '\n' | sed 's/—/-/' | grep 'starting container')
+    first=$(head -n 1 <<<"$frames")
+    last=$(tail -n 1 <<<"$frames")
+    [[ "$last" == *"#13 done"* ]] || fail "last frame lacks the new text: $last"
+    [[ "$last" != *"docker-step"* ]] || fail "last frame keeps the old text: $last"
+    # A shorter text must still overwrite the longer one: frames are padded to one width (the counter may grow by a digit).
+    [[ $((${#first} - ${#last})) -le 0 ]] || fail "a shorter frame (${#last}) than the first (${#first}) would leave the old tail on screen: $frames"
 }
 
 t_spinner_term_exits_143() {
@@ -1246,6 +1268,7 @@ cases=(
     t_redact_line_strips_userinfo
     t_spinner_stops_on_term_and_removes_nothing_it_does_not_own
     t_spinner_term_exits_143
+    t_spinner_no_color_frame_has_fixed_width
     t_go_streams_home_launch_progress_to_stderr
     t_go_and_done_emit_plain_progress_without_ansi_on_pipe
     t_serve_runs_script

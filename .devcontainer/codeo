@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 177
+# codeo-template: 179
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -294,7 +294,7 @@ prog_spin_start() {
     (
         sp=""
         trap '[ -z "$sp" ] || kill "$sp" 2>/dev/null || true; exit 0' INT TERM HUP
-        local frames='-\|/' i=0 elapsed=$start f cur text room
+        local frames='-\|/' i=0 elapsed=$start f cur text room cols pad
         while :; do
             f=${frames:$((i % 4)):1}
             cur=''
@@ -304,11 +304,18 @@ prog_spin_start() {
             cur=${cur//[[:cntrl:]]/}
             room=$((62 - ${#label} - 3))
             text=$label
-            [[ -z "$cur" || "$room" -lt 1 ]] || text="$label — ${cur:0:room}"
+            cols=${#label}
+            if [[ -n "$cur" && "$room" -ge 1 ]]; then
+                cur=${cur:0:room}
+                text="$label — $cur"
+                cols=$((cols + 3 + ${#cur})) # the dash is one column, whatever its byte length
+            fi
+            pad=$((62 - cols))
+            [[ "$pad" -gt 0 ]] || pad=0
             if [[ -z "${NO_COLOR:-}" ]]; then
                 printf '\r  %s %s (%ds)\033[K' "$f" "$text" "$elapsed" >&2 2>/dev/null || exit 0
             else
-                printf '\r  %s %s (%ds)   ' "$f" "$text" "$elapsed" >&2 2>/dev/null || exit 0
+                printf '\r  %s %s%*s (%ds)   ' "$f" "$text" "$pad" '' "$elapsed" >&2 2>/dev/null || exit 0
             fi
             sleep 1 &
             sp=$!
