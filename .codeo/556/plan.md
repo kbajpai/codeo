@@ -97,6 +97,15 @@ Calls I made, so they can be corrected (none changes the question list):
 - Engineer requirements added with the answers: (1) pass every captured line through `redact_stream` before it is written to the temp log, so no credential reaches disk or the spinner label; (2) the EXIT trap must not delete the log when the exit is non-zero and the log is over 60 lines, so the printed path stays readable.
 - `changelog.d/556.md` is a task of the plan; `SHA256SUMS` is left to the release.
 
+### Footprint
+
+```
+files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo-container.sh, .devcontainer/codeo.1, tests/fixtures/codeo-command-lib.sh, tests/codeo-command.test.sh, tests/host-launch.test.sh, tests/codeo-command-go-done-serve.test.sh, .devcontainer/README.md, docs/quickstart.md, docs/troubleshooting.md, changelog.d/556.md, docs/plans/2026-12-22-quiet-progress-output-556.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #554 — docs/troubleshooting.md, appended as a new section (Q5); beside #555 — launcher, man page, docs/troubleshooting.md, go tests, re-stamp (Q6)
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
