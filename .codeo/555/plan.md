@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q6 are answered (Q6 is taken from the engineer's note on Q5, to be confirmed). The draft is `.codeo/555/plan-draft.md`, at the review gate: five tasks, one pull request. Nothing is written under `docs/plans/` until the engineer approves.
+The plan is approved and written: `docs/plans/2026-12-22-keychain-only-when-needed-555.md` (unstaged). The hand-off waits on Q7 and Q8, which the footprint check raised because it reads exact tokens: they restate the proceed-and-coordinate answers of Q5 and Q6 for #554 and #556 (the latter's footprint is now pushed and a little wider). Answer them and re-run `/codeo:plan`; nothing else is open.
 
 ## Questions
 
@@ -73,6 +73,20 @@ Proceed and coordinate (different passages from #554). Heads-up: #556 now has it
 **Answer:**
 Proceed and coordinate, as for Q5 ("note that overlap as well"). _(Taken from the engineer's words on Q5, given in the conversation on 2026-12-22; confirm if you meant otherwise.)_
 
+### Q7 — The footprint overlaps #554 on `glob:docs/setting-up.md` and `glob:docs/troubleshooting.md`; confirm how the two proceed.
+
+**Why it matters:** Q5 already answered *proceed and coordinate* for #554 in the engineer's words, but the overlap check reads the footprint's exact tokens and does not count that answer. #554 (`fix/554-skip-host-only-gate-probes`, assignee kbajpai, step `qc`, verdict clear, waits for `/codeo:close`) will probably merge first. Its `changed:` list holds both pages. This plan edits the keychain and `codeo go`/`codeo done` passages of them, which #554's doctor and gate passages do not touch, so a rebase of this branch after #554 merges should be clean.
+**Options:** proceed and coordinate (recommended, as in Q5) · sequence after #554 · re-scope.
+
+**Answer:**
+
+### Q8 — The footprint overlaps #556 on `glob:.devcontainer/README.md`, `glob:.devcontainer/codeo`, `glob:.devcontainer/codeo.1`, `glob:docs/troubleshooting.md`, `glob:templates/containers/.devcontainer/codeo`, `glob:templates/containers/.devcontainer/codeo.1`, `glob:tests/codeo-command-go-done-serve.test.sh`, `glob:tests/codeo-command.test.sh` and `glob:tests/fixtures/codeo-command-lib.sh`; confirm how the two proceed.
+
+**Why it matters:** #556 (`feat/556-keep-codeo-progress-output-quiet`, assignee kbajpai, step `init`, its plan waiting) has now pushed a footprint, and it is wider than the list in the answer to Q5: it also names `tests/codeo-command-lib.sh`'s fixture file `tests/fixtures/codeo-command-lib.sh` and `tests/codeo-command.test.sh`, plus `templates/containers.manifest` and `tests/host-launch.test.sh`, which this plan does not touch. Its `sequenced:` line already says *beside #555*. The generated `.devcontainer/codeo`, `.devcontainer/codeo.1` and the `codeo-template` stamps conflict whatever the diff looks like; whichever branch merges second resolves the template files and re-runs `tools/man-embed.sh`, `scripts/containers.sh --stamp` and `--force`, as the plan's Global Constraints say. In `cmd_go` this plan moves `kind` resolution and the keychain call; #556's progress-output work likely edits the same function, so expect a hand merge there.
+**Options:** proceed and coordinate (recommended, as in Q6) · sequence after #556 · re-scope.
+
+**Answer:**
+
 ## Notes
 
 Calls I made myself; each goes into the plan as written unless an answer corrects it.
@@ -102,3 +116,4 @@ _Pending — written at the hand-off._
 
 - 2026-12-22 — Q1-Q5 raised · cost: codeo 1.6.0 · 3m · fable-5-2 118k in + 1.1M cached / 15k out · time: model 2m38s · tools 0m04s · network 0m01s · engineer 0m00s · idle 0m00s · wall 2m43s · on macos-arm64
 - 2026-12-22 — Q1-Q6 answered, draft written to plan-draft.md and presented at the review gate · cost: codeo 1.6.0 · 18m · fable-5-2 125k in + 1.2M cached / 16k out · sonnet-5-5 164k in + 1.7M cached / 27k out · time: model 6m12s · tools 0m11s · network 0m03s · engineer 11m05s · idle 0m00s · wall 17m31s · on macos-arm64
+- 2026-12-22 — plan approved and written; Q7-Q8 raised by the footprint check · cost: codeo 1.6.0 · 32m · fable-5-2 125k in + 1.2M cached / 16k out · sonnet-5-5 168k in + 2.5M cached / 31k out · time: model 6m32s · tools 0m25s · network 0m08s · engineer 25m14s · idle 0m00s · wall 32m19s · on macos-arm64
