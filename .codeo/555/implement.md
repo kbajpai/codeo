@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3 is built: all three tasks of `docs/plans/2026-12-22-keychain-only-when-needed-555-round-3.md` are done and every proof passes. Nothing is open. Next is `/codeo:qc`.
+Round 4 merged `origin/main` (#556) into the branch and re-rendered the managed files; every proof passes. Nothing is open. Next is `/codeo:qc`.
 
 ## Questions
 
@@ -83,8 +83,28 @@ Plan: `docs/plans/2026-12-22-keychain-only-when-needed-555-round-3.md`. Findings
 
 **Deferred minors (none blocks):** the README `done` paragraph states the record-only-warns clause before "When all pass, it runs `codeo rm <N>`"; the Mermaid node in the README flowchart paraphrases the container line; `changelog.d/555.md` does not mention the `codeo issue` retry. Left as the engineer chose at Q12: F3 (the fallback can name docker where `codeo issue` would refuse on a pool host first) and F7 (changelog clause order). From earlier rounds, still deferred: `cm_run`'s header comment does not name `CM_DOCKER_CONFIG`, the README says the `ping` runs under `checking keychain...` without "when the keychain is locked", `mac-check` has no bash 3.2 coverage of this change (to be filed with `/codeo:issue`).
 
+### Round 4 — 2026-12-22
+(send-back from qc.md round 3)
+
+`/codeo:qc` round 3 stopped at its sync: `origin/main` gained #556 (`8bb7df6`, quiet progress output) and merging it conflicted. F1 (a merge conflict in seven files) holds: `bash scripts/sync-main.sh` exited 2 on the same seven files. No code change was asked beyond the merge. The merge commit is `60d6f1a`; the plan is unchanged (`docs/plans/2026-12-22-keychain-only-when-needed-555-round-3.md`, tasks 1-3 done in round 3).
+
+`also changed on origin/main:` `.devcontainer/README.md`, `.devcontainer/codeo-container.sh` and its template, `changelog.d/556.md`, `docs/quickstart.md`, `docs/troubleshooting.md`, `tests/codeo-command.test.sh`, `tests/codeo-help.test.sh`, `tests/host-launch.test.sh`, and the seven conflicted files. The README, troubleshooting and the three test files merged cleanly; I re-read this branch's keychain passages in the README and troubleshooting against them and nothing there describes progress output.
+
+| File | Resolution |
+|---|---|
+| `templates/containers/.devcontainer/codeo` | `cmd_go`: #556's `EXIT`/`INT`/`TERM` traps (they also remove the label and capture files), without the old `keychain_check` call; this branch's early `kind` resolution kept above the `home` step, because the gate needs it, and removed from step 7, where #556's verbose/quiet block now starts after `kind` is set. The template stamp is re-stamped. |
+| `templates/containers/.devcontainer/codeo.1` | #556's `[--verbose]` usage; the step list without `keychain`. |
+| `tests/codeo-command-go-done-serve.test.sh` | Both case lists kept; this branch's `t_go_streams_home_launch_progress_to_stderr` dropped, because #556 renamed it `t_go_verbose_streams_home_launch_progress_to_stderr`. |
+| `tests/fixtures/codeo-command-lib.sh` | Both environment lists kept: `CM_DOCKER_CONFIG` and `CODEO_VERBOSE`. |
+| `.devcontainer/codeo`, `.devcontainer/codeo.1`, `templates/containers.manifest` | Not hand-merged: `bash tools/man-embed.sh`, `bash scripts/containers.sh --stamp` and `--force` (`codeo` 191, `codeo.1` 82). |
+
+**Build and proofs, on the merged tree:** `bash scripts/containers.sh --check` 19 ok, `bash tools/man-embed.sh --check` 0, `bash tools/shellcheck.sh` 0, `bash tests/mac-check.sh` 0 (`suites ok (65s)`), `bash tests/run.sh` `all cases passed`, `DOCKER_CONFIG=/nonexistent-dc bash tests/run.sh codeo-command-go-done-serve` `all cases passed`. `overlap.sh 555` and `overlap.sh --outside 555` print nothing. The suite `shell` build is `true`. There is no environment, so no deploy.
+
+Still deferred, unchanged: round 3's minors, F3 and F7 (left at Q12), and `mac-check`'s bash 3.2 coverage (to be filed with `/codeo:issue`).
+
 ## Log
 
 - 2026-12-22 — implemented: 5 tasks, 6 commits, build ok · cost: codeo 1.6.0 · 26m · sonnet-5-5 548k in + 15.4M cached / 67k out · time: model 18m15s · tools 7m48s · network 0m04s · engineer 0m00s · idle 0m00s · wall 26m07s · on macos-arm64
 - 2026-12-22 — round 2 implemented: 5 tasks, 6 commits, build ok · cost: codeo 1.6.0 · 24m · sonnet-5-5 526k in + 12.6M cached / 63k out · time: model 23m43s · tools 0m07s · network 0m05s · engineer 0m00s · idle 0m00s · wall 23m55s · on macos-arm64
 - 2026-12-22 — round 3 implemented: 3 tasks, 3 commits, build ok · cost: codeo 1.6.0 · 11m · sonnet-5-5 275k in + 7.8M cached / 25k out · time: model 11m15s · tools 0m03s · network 0m02s · engineer 0m00s · idle 0m00s · wall 11m20s · on macos-arm64
+- 2026-12-22 — round 4 implemented: merged origin/main (#556), re-rendered, build ok · cost: codeo 1.6.0 · 11m · sonnet-5-5 196k in + 2.8M cached / 8k out · time: model 1m01s · tools 9m42s · network 0m01s · engineer 0m00s · idle 0m00s · wall 10m44s · on macos-arm64
