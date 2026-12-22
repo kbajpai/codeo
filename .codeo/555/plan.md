@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Read-only exploration is done; nothing is drafted yet. Q1-Q5 are open: Q1-Q3 are the two points the issue left to this step (clone-mode `done`, and the exact Docker condition for `go`), Q4 is whether a real Mac takes part in the proof, Q5 is an overlap with #554. The plan is drafted once they are answered. The calls I have made myself are under Notes; correct any of them in an answer.
+Q1-Q6 are answered (Q6 is taken from the engineer's note on Q5, to be confirmed). The draft is `.codeo/555/plan-draft.md`, at the review gate: five tasks, one pull request. Nothing is written under `docs/plans/` until the engineer approves.
 
 ## Questions
 
@@ -20,6 +20,7 @@ Read-only exploration is done; nothing is drafted yet. Q1-Q5 are open: Q1-Q3 are
 - **Keep the check in clone mode.** The rule becomes "clone mode checks, container mode does not" for both commands. Simpler to state, but it blocks a clone-mode `done` over SSH that would have worked, which is the kind of refusal this issue removes.
 
 **Answer:**
+No check in `done`, in either mode. _(The engineer's words, given in the conversation on 2026-12-22 and copied here.)_
 
 ### Q2 — In container mode, when does `codeo go` count host Docker as needing the keychain?
 
@@ -30,6 +31,7 @@ Read-only exploration is done; nothing is drafted yet. Q1-Q5 are open: Q1-Q3 are
 - **C: the config test of A without the ping.** Refuses whenever the keychain is locked and Docker's config can reach it, even when a pool host would have started the container. Fails the issue's "pool/serve path" example, so I do not recommend it.
 
 **Answer:**
+A — precise check before `init` (only when the keychain is locked): `home-launch.sh ping` + Docker `config.json` inspection. Two edge cases to handle in the config check: (1) ensure `jq` is checked before reading `config.json` and treat unreadable/invalid JSON conservatively as needing the keychain; (2) treat an empty `auths: {}` as absent (consistent with #381, require a non-empty `auths` object) and `credsStore: ""` as unset. _(The engineer's words, given in the conversation on 2026-12-22 and copied here.)_
 
 ### Q3 — Does a sandbox start (`codeo go <N> --sandbox`, or a saved sandbox default) count as needing the keychain?
 
@@ -39,6 +41,7 @@ Read-only exploration is done; nothing is drafted yet. Q1-Q5 are open: Q1-Q3 are
 - **No: let `sbx` fail or succeed by itself.** One branch less; when `sbx` does need the keychain the failure comes at the `container` step, after the branch is pushed.
 
 **Answer:**
+Yes — refuse a locked keychain before `init` for sandbox starts, naming `sbx`. _(The engineer's words, given in the conversation on 2026-12-22 and copied here.)_
 
 ### Q4 — Does a real Mac take part in the proof before the merge?
 
@@ -49,6 +52,7 @@ Read-only exploration is done; nothing is drafted yet. Q1-Q5 are open: Q1-Q3 are
 - **C: B, and a live run over SSH with the keychain locked.** `bash .devcontainer/codeo done <a finished N>` from the branch's checkout must get past the keychain, and `CODEO_HOME_CLONE=<a home clone> bash .devcontainer/codeo go <N>` must refuse. It needs a finished issue whose container still exists, so say which number to use.
 
 **Answer:**
+A — stubs and CI only, no manual Mac task before merge. _(The engineer's words, given in the conversation on 2026-12-22 and copied here.)_
 
 ### Q5 — #554 is in flight and touches `docs/troubleshooting.md`, `docs/setting-up.md` and `glob:changelog.d/**`. How do the two proceed?
 
@@ -59,6 +63,15 @@ Read-only exploration is done; nothing is drafted yet. Q1-Q5 are open: Q1-Q3 are
 - **Re-scope.** Drop the two `docs/` pages from this issue; criterion 4 (the docs match the new behaviour) then cannot be met here.
 
 **Answer:**
+Proceed and coordinate (different passages from #554). Heads-up: #556 now has its plan questions up and will also touch `templates/containers/.devcontainer/codeo`, `codeo.1`, `docs/troubleshooting.md`, `.devcontainer/README.md`, and `tests/codeo-command-go-done-serve.test.sh` (plus man-embed/re-stamp), so note that overlap as well. _(The engineer's words, given in the conversation on 2026-12-22 and copied here.)_
+
+### Q6 — #556 (`feat/556-keep-codeo-progress-output-quiet`, assignee kbajpai, step `init`/plan questions up) has no footprint yet, but the engineer says it touches the same files. How do the two proceed?
+
+**Why it matters:** #556 has no pushed footprint, so `overlap.sh` cannot compare it; the engineer named the overlap in the answer to Q5: `templates/containers/.devcontainer/codeo` (+ its `.devcontainer/` stamped copy), `templates/containers/.devcontainer/codeo.1`, `docs/troubleshooting.md`, `.devcontainer/README.md` and `tests/codeo-command-go-done-serve.test.sh`, plus man-embed and re-stamp. The re-stamp and the embedded man page are regenerated files, so both branches changing them conflict whatever the diff looks like; whichever merges second must re-run `tools/man-embed.sh` and `scripts/containers.sh --stamp/--force`, not hand-merge.
+**Options:** proceed and coordinate (recommended, given Q5) · sequence after #556 · re-scope.
+
+**Answer:**
+Proceed and coordinate, as for Q5 ("note that overlap as well"). _(Taken from the engineer's words on Q5, given in the conversation on 2026-12-22; confirm if you meant otherwise.)_
 
 ## Notes
 
@@ -79,3 +92,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-22 — Q1-Q5 raised · cost: codeo 1.6.0 · 3m · fable-5-2 118k in + 1.1M cached / 15k out · time: model 2m38s · tools 0m04s · network 0m01s · engineer 0m00s · idle 0m00s · wall 2m43s · on macos-arm64
+- 2026-12-22 — Q1-Q6 answered, draft written to plan-draft.md and presented at the review gate · cost: codeo 1.6.0 · 18m · fable-5-2 125k in + 1.2M cached / 16k out · sonnet-5-5 164k in + 1.7M cached / 27k out · time: model 6m12s · tools 0m11s · network 0m03s · engineer 11m05s · idle 0m00s · wall 17m31s · on macos-arm64
