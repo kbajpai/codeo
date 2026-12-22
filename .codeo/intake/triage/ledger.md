@@ -1307,3 +1307,4 @@
 | `scan:531` | every item decided | scanned | 2026-12-22 |
 | `issue:554` | Filed, no branch or PR, board Status `Backlog`: skip host-only gate probes in /codeo:doctor inside a container | ready | 2026-12-22 |
 | `issue:556` | Filed, no branch or PR, board Status `Backlog`: keep codeo progress output quiet on success | ready | 2026-12-22 |
+| `issue:555` | Filed, no branch or PR, board Status `Backlog`: only require an unlocked macOS login keychain in codeo go and codeo done when host keychain access is needed | ready | 2026-12-22 |
