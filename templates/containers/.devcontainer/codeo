@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 174
+# codeo-template: 175
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -4811,8 +4811,9 @@ Take issue \fIN\fR through its steps: home, branch, board, leases, init, verify,
 The home, board, leases, init and container start steps run in the home container (\fB@CODENAME@\-\fIowner\fB\-home\fR), which starts when it is stopped; a home checkout takes its place only when \fBCODEO_HOME_CLONE\fR names one, or when there is no home container and the current directory is one.
 The leases and the container start also run in the home.
 Once, before the home step, the home checkout is fast\-forwarded to origin when it is clean on the base branch; its \fBhome:\fR line goes to stderr (\fBCODEO_HOME_SYNC=off\fR skips it).
-On macOS, a locked login keychain stops \fBcodeo go\fR at the home step only when a program on this host needs it, and the line names which: \fBclaude\fR (a home checkout, \fBCODEO_HOME_CLONE\fR), \fBsbx\fR (a sandbox) or \fBdocker\fR (a container started on this machine, when Docker's config reaches the keychain).
+On macOS, a locked login keychain stops \fBcodeo go\fR at the home step only when a program on this host needs it, and the line names which: \fBclaude\fR (a home checkout, \fBCODEO_HOME_CLONE\fR), \fBsbx\fR (a sandbox) or \fBdocker\fR (a container started on this machine, when Docker's config reaches the keychain); the line starts \fBcodeo: go: home:\fR and the home step settles as failed.
 A start through the host service or a pool host never needs it.
+When a start falls back to this machine after that check passed, \fBgo\fR checks again at the container step and stops there with \fBcodeo: go: container:\fR and the retry command.
 The issue's card must be Ready on the board when a board is configured, and nothing else starts it.
 A failed step prints "codeo: go: \fIstep\fR: \fIreason\fR", followed by the run's result text, indented, for init and verify, and the later steps do not run.
 When an init run reports permission denials but still pushed its branch, \fBcodeo go\fR notes \fBrecovered from permission denial(s)\fR on stderr and continues.
@@ -4825,7 +4826,7 @@ It runs only on the controller of a pool; a worker refuses it.
 Prove issue \fIN\fR is finished (issue closed, pull request merged, branch gone from origin), in the home container (a home checkout when \fBCODEO_HOME_CLONE\fR names one; the current directory when it is a home checkout and there is no home container), and only then remove its container or sandbox, as \fBcodeo rm\fR does without \fB\-\-force\fR.
 Once, before the proof, the home checkout is fast\-forwarded to origin when it is clean on the base branch; its \fBhome:\fR line goes to stderr (\fBCODEO_HOME_SYNC=off\fR skips it).
 A failed proof names the first check that failed and removes nothing.
-\fBcodeo done\fR needs no keychain check, even when the macOS login keychain is locked.
+\fBcodeo done\fR needs no keychain check, even when the macOS login keychain is locked; removing a sandbox (\fBdone \-\-sandbox\fR) runs \fBsbx\fR, which may read the keychain itself.
 It runs only on the controller of a pool; a worker refuses it.
 .TP
 \fBcodeo default\fR [\fBcontainer\fR|\fBsandbox\fR]
