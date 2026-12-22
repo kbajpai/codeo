@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Planned and approved: `docs/plans/2026-12-22-keychain-only-when-needed-555.md` (unstaged). Q1-Q8 are answered and nothing is open. Next is `/codeo:implement`.
+Round 2, after a send-back from `/codeo:qc` (qc.md round 1). The blocking finding is F1: the test fixture the plan mandated passes the caller's own `DOCKER_CONFIG` into the stubbed host, so the go/done suite fails for an engineer who exports it. Round 2 replaces that with a fixture-only variable and a case proving an exported `DOCKER_CONFIG` is ignored; that needs no question. Q9 and Q10 are open: whether to close the pool race (F2), and which non-blocking findings to take. The round-2 plan is drafted once they are answered.
 
 ## Questions
 
@@ -89,6 +89,26 @@ Proceed and coordinate (different passages from #554; rebase cleanly after #554 
 **Answer:**
 Proceed and coordinate (including `tests/fixtures/codeo-command-lib.sh`; whichever of #555/#556 lands second will rebase, merge `cmd_go`, and re-run `tools/man-embed.sh` and `scripts/containers.sh --stamp --force`). _(The engineer's words, given in the conversation on 2026-12-22 and copied here.)_
 
+### Q9 — Does round 2 close the pool race on the fallback path (qc round 1, F2)?
+
+**Why it matters:** it decides whether round 2 changes `go_start_container` and adds tests, or only fixes the test fixture. The gate asks `home-launch.sh ping`, which exits 0 when any pool host answered, including one whose Docker is down or that timed out. `home-launch.sh start` then exits 3 when no host is usable, and `go` falls back to `codeo issue` on this machine. The same happens when the service stops answering during the `init` run, which can take minutes. In both cases the build runs with a locked keychain and ends in Docker's own keychain error, after the branch is pushed. Q2 option A named this as its cost; the independent reviewer rated it Important because criterion 2 asks for an accurate message whenever the keychain is needed.
+**Options:**
+- **Close it (recommended).** When `start` exits 3 or 127 and the kind is a container, `go_start_container` checks again (`keychain_locked`, then `docker_reaches_keychain`) before it runs `codeo issue` here. A locked keychain that Docker reaches stops `go` at the `container` step with one line that names `docker on this host`, the unlock command, and the existing `the branch is pushed: retry with codeo issue <N> <branch>`. It costs one more `security` call on the fallback path, on macOS only, and about four test cases. The gate before `init` stays as it is, so the common case still fails early.
+- **Keep the cost.** No code change; the README says a start that falls back to this machine after the gate passed can end in Docker's own keychain error.
+
+**Answer:**
+
+### Q10 — Which of qc round 1's non-blocking findings does round 2 take?
+
+**Why it matters:** each one taken is a task (or a step of one) with its own proof; each one left stays as a recorded non-blocking finding that `/codeo:triage` collects later. F1 (the fixture leaks the caller's `DOCKER_CONFIG`) and F3 (`templates/containers.manifest` joins the footprint) are in round 2 whatever the answer: F1 is the blocking finding and a later plan round must cover every path the branch changes.
+**Options (pick any):**
+- **F5 — take (recommended).** `docs/troubleshooting.md` lists `gh auth login --insecure-storage` as a fix for the refusal; it removes none of the three causes. One sentence removed.
+- **F6 — take (recommended).** The `done` help, `codeo.1` and the README say `done` needs no keychain check; they gain one sentence saying that removing a sandbox goes through `sbx`, which may itself need the keychain. No code change: whether `sbx` does is not verified on a real Mac.
+- **F4 and F7 together — take (recommended, with a caveat).** The refusal keeps its wording but the `home` step is settled as failed first (`prog_step_fail`), so the progress output shows a ✗ line like every other step failure, and the step's progress line reads `checking keychain...` while the `ping` runs (up to `CODEO_POOL_TIMEOUT` per pool host). The caveat: #556 (`feat/556-keep-codeo-progress-output-quiet`, at `qc`, sent back to `/codeo:implement`) is changing the progress output in the same function, so these lines are where the two branches are most likely to need a hand merge. Leaving F4 and F7 for after #556 merges is the other reasonable call.
+- **F8 — leave, and file it (recommended).** `tests/mac-check.sh` neither syntax-checks `.devcontainer/codeo` nor runs the codeo-command suites, so it gives this change no bash 3.2 coverage. That is a gap in the Mac check for every change to the host command, not this issue's: I would hand it to `/codeo:issue` as its own issue.
+
+**Answer:**
+
 ## Notes
 
 Calls I made myself; each goes into the plan as written unless an answer corrects it.
@@ -135,3 +155,4 @@ sequenced:  beside #554 — docs/troubleshooting.md, docs/setting-up.md and chan
 - 2026-12-22 — Q1-Q6 answered, draft written to plan-draft.md and presented at the review gate · cost: codeo 1.6.0 · 18m · fable-5-2 125k in + 1.2M cached / 16k out · sonnet-5-5 164k in + 1.7M cached / 27k out · time: model 6m12s · tools 0m11s · network 0m03s · engineer 11m05s · idle 0m00s · wall 17m31s · on macos-arm64
 - 2026-12-22 — plan approved and written; Q7-Q8 raised by the footprint check · cost: codeo 1.6.0 · 32m · fable-5-2 125k in + 1.2M cached / 16k out · sonnet-5-5 168k in + 2.5M cached / 31k out · time: model 6m32s · tools 0m25s · network 0m08s · engineer 25m14s · idle 0m00s · wall 32m19s · on macos-arm64
 - 2026-12-22 — planned: docs/plans/2026-12-22-keychain-only-when-needed-555.md · cost: codeo 1.6.0 · 36m · fable-5-2 125k in + 1.2M cached / 16k out · sonnet-5-5 173k in + 3M cached / 34k out · time: model 6m55s · tools 0m13s · network 0m26s · engineer 28m15s · idle 0m00s · wall 35m49s · on macos-arm64
+- 2026-12-22 — round 2 (send-back from qc.md round 1): Q9-Q10 raised · cost: codeo 1.6.0 · 0m · fable-5-2 337k in + 375k cached / 3k out · time: model 0m32s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m36s · on macos-arm64
