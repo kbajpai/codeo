@@ -77,6 +77,12 @@ The plugin also ships an edit guard, `hooks/home-guard.sh` (registered in `hooks
 - **Cause.** `add`, `remove`, `hosts`, `home`, `go` and `done` run only on the controller. The host is a worker because `codeo serve add` ran `authorize` on it. On macOS the refusal comes before the keychain check.
 - **Fix.** Run the command on the controller. To use this host as a controller instead, take it out of the pool (`codeo serve remove <name>` on the controller, or `codeo serve uninstall` here) and run `codeo serve install`. `codeo issue`, `shell`, `rm`, `list` and `open` run on a worker.
 
+**`codeo: the login keychain is locked, and … reads it`.** This applies to a macOS host.
+
+- **Symptom.** `codeo go <N>` prints `codeo: the login keychain is locked, and <claude on this host|sbx|docker on this host> reads it; unlock it, then run this again: security -v unlock-keychain ~/Library/Keychains/login.keychain-db` and exits 1.
+- **Cause.** The login keychain is locked (an SSH session has no GUI to unlock it) and a program `go` runs on this host reads it. `claude on this host` is the `claude` of a home checkout (`CODEO_HOME_CLONE`); `sbx` starts a sandbox; `docker on this host` builds or pulls for a container started on this machine through a Docker config that reaches the keychain (the config is missing or unreadable, names `desktop` or `osxkeychain` as `credsStore` or in `credHelpers`, or has no `credsStore`, no `credHelpers` and no non-empty `auths`; `DOCKER_CONFIG` selects the file).
+- **Fix.** Unlock the keychain with `security -v unlock-keychain ~/Library/Keychains/login.keychain-db`, or remove the need: start through the host service or a pool host, run `codeo serve install` for the credential-free Docker config, point `DOCKER_CONFIG` at a config with a non-empty `auths` and no helper, or run `gh auth login --insecure-storage` for `gh`'s token. `codeo done` is not affected. See [the keychain over SSH on macOS](../.devcontainer/README.md#the-keychain-over-ssh-on-macos).
+
 **A finished issue that `codeo done` will not remove.** This applies to a project with containers.
 
 - **Symptom.** `codeo done <N>` prints `done: #<N> is not finished: <proof> failed; nothing removed`.
