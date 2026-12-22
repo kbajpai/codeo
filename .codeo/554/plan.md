@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Explored `scripts/doctor.sh` (the `gate` row, lines 1017–1069), the gate cases in `tests/doctor-3.test.sh` and the five doc pages the issue lists. One question is open: Q1, the probe scope the issue left to this step. The draft waits for it. No other workflow is in flight (`inflight.sh --except 554`), so there is no overlap to raise yet.
+Plan approved and written at `docs/plans/2026-12-22-doctor-skip-host-only-gate-probes-554.md`, unstaged for the engineer to commit. Q1 answered. Footprint clean. Next: `/codeo:implement`.
 
 ## Questions
 
@@ -33,6 +33,19 @@ Decisions this step made itself, to be confirmed with the draft:
 - **Shape.** One implementation plan under `docs/plans/`, one pull request, no reference doc: no architectural choice is being made.
 - **Docs the change moves.** `docs/gate.md`, `docs/troubleshooting.md` (**gate.**), `docs/setting-up.md`, `docs/skills.md`, `docs/configuration.md` (`gate.mode`), the `scripts/doctor.sh` header comment, and and a changelog fragment `changelog.d/554.md` (`CONTRIBUTING.md` says a plan's changelog task writes the fragment, never `CHANGELOG.md`). `doctor_gate_docs_name_the_row` pins a phrase in `docs/skills.md`'s doctor section (`and \`gate\`, printed only when the effective gate mode is \`local\` (your own setting, else \`gate.mode\`)`), so that text stays as it is.
 
+## Outcome
+
+**Plan:** `docs/plans/2026-12-22-doctor-skip-host-only-gate-probes-554.md` (unstaged, for the engineer to commit). Shape: one implementation plan, 11 tasks, one pull request; no reference doc, since no architectural choice is being made.
+
+**Decisions.**
+- Q1 (engineer): inside a container or sandbox the `gate` row validates the settings and user `gate.json`, then is always `unverified` (⚠️ / plain `ok`) with one fixed message; every host probe is skipped (`ssh`, tool PATH checks, `setsid --wait`, `shellcheck` pin, `tar`).
+- Container test: `CODEO_DOCKERENV`, `CODEO_CONTAINERENV` or `CODEO_SANDBOX_MARK` present (engineer added the sandbox marker); one test case per marker. The fixture already isolates host cases.
+- Implementation: one `elif` in the row's chain after `gate.sh settings`, so invalid-config failures are untouched.
+
+**Rejected.** Skip only `ssh` (keeps a false ❌ for a missing `flock` or other `shellcheck` in the container); skip `ssh` and the pin only; a message varying with `macMode`; editing `CHANGELOG.md` directly.
+
+**Documentation the plan changes.** `docs/gate.md`, `docs/troubleshooting.md` (**gate.**), `docs/setting-up.md`, `docs/skills.md` (doctor section), `docs/configuration.md` (`gate.mode`), the `scripts/doctor.sh` header comment, and a new `changelog.d/554.md`. No diagram changes. No intake question was resolved here; no `/codeo:issue` was filed; the optional `engineering` skills were not used (no new component or technology choice).
+
 ### Footprint
 
 ```
@@ -42,10 +55,8 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
 
 ## Log
 
 - 2026-12-22 — Q1 raised · cost: codeo 1.6.0 · 1m · fable-5-2 86k in + 491k cached / 4k out · time: model 1m01s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m05s · on macos-arm64
+- 2026-12-22 — planned: docs/plans/2026-12-22-doctor-skip-host-only-gate-probes-554.md · cost: codeo 1.6.0 · 6m · fable-5-2 95k in + 709k cached / 7k out · sonnet-5-5 120k in + 905k cached / 16k out · time: model 2m51s · tools 0m06s · network 0m15s · engineer 3m01s · idle 0m00s · wall 6m13s · on macos-arm64
