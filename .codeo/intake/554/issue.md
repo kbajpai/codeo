@@ -1,8 +1,8 @@
-# Issue — doctor gate row inside a container
+# Issue #554 — issue
 
 | | |
 |---|---|
-| Issue | _not filed yet_ |
+| Issue | https://github.com/kbajpai/codeo/issues/554 |
 | Updated | 2026-12-22 |
 
 ## Where this stands
@@ -86,7 +86,7 @@ Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/code
 
 ## Outcome
 
-_Pending — written at filing._
+Filed as #554 (bug, priority: medium). No questions were left open; the flock/setsid/tar/shellcheck probe scope is carried into the issue for /codeo:plan.
 
 ## Log
 
