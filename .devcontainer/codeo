@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 191
+# codeo-template: 192
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -4346,6 +4346,18 @@ go_starts_here() {
     [[ $rc -eq 3 || $rc -eq 127 ]]
 }
 
+# go_ensure_home: in container mode, run ensure_home in a subshell so a failure (a home script that is missing and
+# cannot be downloaded) is one "go: home:" line; the keychain ping hides stderr, so it would otherwise fail silently.
+go_ensure_home() {
+    [[ "$hm_mode" == container ]] || return 0
+    local errf rc=0 msg
+    errf=$(mktemp) || go_fail home "could not create a temporary file"
+    (ensure_home) 2>"$errf" || rc=$?
+    msg=$(tail -n 1 "$errf")
+    rm -f "$errf"
+    [[ $rc -eq 0 ]] || go_fail home "${msg#codeo: }"
+}
+
 # go_keychain_gate: after home_pick, stop on a locked macOS keychain only when something go runs on this host reads
 # it: claude in clone mode, sbx for a sandbox, docker when the container starts here with a keychain credential
 # helper. An unlocked keychain costs nothing more than the security call. Uses hm_mode and kind.
@@ -4353,6 +4365,7 @@ go_keychain_gate() {
     keychain_locked || return 0
     [[ "$hm_mode" != clone ]] || keychain_refuse "claude on this host"
     [[ "$kind" != sandbox ]] || keychain_refuse sbx
+    go_ensure_home
     local here=0
     prog_transient_start "checking keychain..."
     go_starts_here || here=$?

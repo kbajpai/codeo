@@ -902,6 +902,21 @@ t_go_keychain_locked_ping_shows_a_line() {
     [[ "$cm_err" == *"checking keychain..."* ]] || fail "stderr: $cm_err"
 }
 
+t_go_keychain_locked_missing_home_script_names_the_download_failure() {
+    go_container_setup "$current"
+    go_locked
+    echo 3 >"$cm_dir/ping_rc"
+    go_docker_config '{"auths":{"codeo.invalid":{}}}'
+    rm -f "$cm_home/codeo-container.sh"
+    : >"$cm_dir/curl_fail"
+    CODEO_RAW_URL="file:///nonexistent" done_run go 5
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$(tail -n 1 <<<"$cm_err")" == "codeo: go: home: could not download file:///nonexistent/.devcontainer/codeo-container.sh" ]] ||
+        fail "stderr: $cm_err"
+    [[ "$cm_err" == *"[1/7] home  failed"* ]] || fail "stderr: $cm_err"
+    [[ -z "$cm_out" ]] || fail "stdout: $cm_out"
+}
+
 t_go_keychain_unlocked_shows_no_checking_line() {
     go_container_setup "$current"
     cm_keychain
@@ -2077,6 +2092,7 @@ cases=(
     t_go_keychain_locked_container_without_jq_stops_on_jq
     t_go_keychain_unlocked_makes_no_extra_call
     t_go_keychain_locked_ping_shows_a_line
+    t_go_keychain_locked_missing_home_script_names_the_download_failure
     t_go_keychain_unlocked_shows_no_checking_line
     t_go_keychain_check_follows_home_pick
     t_go_never_passes_bare
