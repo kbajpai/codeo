@@ -1389,6 +1389,63 @@ STUB
     ! grep -qx 'building noise' <<<"$tty_lines" || fail "noise shown: $(cat -v "$cm_dir/tty")"
 }
 
+# go_dup_stub: a fallback stub that prints an earlier noise line, the duplicate-container explanation and its prompt.
+go_dup_stub() {
+    cat >"$cm_home/codeo-container.sh" <<'STUB'
+#!/bin/bash
+d=${0%/home/*}
+echo "#6 CACHED" >&2
+echo "Issue #5 already has containers on record:"
+echo "  - codeo-5 on hostA (running)"
+echo "  - codeo-5b on hostB"
+echo "A row on another host is not proof the container still exists."
+printf 'Create another? [y/N] '
+IFS= read -r ans
+echo "answer=$ans" >"$d/answer"
+exit 0
+STUB
+}
+
+t_go_quiet_prompt_shows_the_duplicate_list_first() {
+    go_need_script || return 0
+    go_pty_setup "$current"
+    echo 3 >"$cm_dir/hl_rc"
+    go_dup_stub
+    echo y >"$cm_dir/typed"
+    done_run go 5
+    cm_script=""
+    cm_tmp=""
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err; tty: $(cat -v "$cm_dir/tty")"
+    [[ "$(cat "$cm_dir/answer" 2>/dev/null)" == "answer=y" ]] || fail "no answer: $(cat -v "$cm_dir/tty")"
+    local tty_lines p h r a
+    tty_lines=$(tr '\r' '\n' <"$cm_dir/tty")
+    p=$(grep -n 'Create another? \[y/N\]' <<<"$tty_lines" | head -n 1 | cut -d: -f1)
+    h=$(grep -n 'Issue #5 already has containers on record:' <<<"$tty_lines" | head -n 1 | cut -d: -f1)
+    r=$(grep -n '  - codeo-5b on hostB' <<<"$tty_lines" | head -n 1 | cut -d: -f1)
+    a=$(grep -n 'A row on another host is not proof' <<<"$tty_lines" | head -n 1 | cut -d: -f1)
+    [[ -n "$p" && -n "$h" && -n "$r" && -n "$a" ]] || fail "list or prompt missing: $(cat -v "$cm_dir/tty")"
+    [[ "$h" -lt "$r" && "$r" -lt "$a" && "$a" -le "$p" ]] || fail "list not before the prompt: $(cat -v "$cm_dir/tty")"
+    ! grep -qx '#6 CACHED' <<<"$tty_lines" || fail "unrelated capture shown: $(cat -v "$cm_dir/tty")"
+}
+
+t_go_verbose_prompt_shows_the_duplicate_list_once() {
+    go_need_script || return 0
+    go_pty_setup "$current"
+    echo 3 >"$cm_dir/hl_rc"
+    go_dup_stub
+    echo y >"$cm_dir/typed"
+    CODEO_VERBOSE=1 done_run go 5
+    cm_script=""
+    cm_tmp=""
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err; tty: $(cat -v "$cm_dir/tty")"
+    local tty_lines n
+    tty_lines=$(tr '\r' '\n' <"$cm_dir/tty")
+    n=$(grep -c 'Issue #5 already has containers on record:' <<<"$tty_lines" || true)
+    [[ "$n" -eq 1 ]] || fail "header shown $n times: $(cat -v "$cm_dir/tty")"
+    n=$(grep -c '  - codeo-5b on hostB' <<<"$tty_lines" || true)
+    [[ "$n" -eq 1 ]] || fail "row shown $n times: $(cat -v "$cm_dir/tty")"
+}
+
 t_go_tty_quiet_spinner_shows_live_activity() {
     go_need_script || return 0
     go_pty_setup "$current"
@@ -1661,6 +1718,8 @@ cases=(
     t_go_quiet_unfound_container_shows_the_capture
     t_go_quiet_redacts_before_writing
     t_go_quiet_prompt_is_not_held_back
+    t_go_quiet_prompt_shows_the_duplicate_list_first
+    t_go_verbose_prompt_shows_the_duplicate_list_once
     t_go_tty_quiet_spinner_shows_live_activity
     t_go_tty_fallback_spinner_shows_the_build_line
     t_go_quiet_unnamed_container_shows_the_capture
