@@ -1159,6 +1159,7 @@ helpers=(
     gate_run
     gate_cfg
     gate_user
+    gate_marked
     gate_all_skipped
     local_rows_unchanged
 )
@@ -1168,8 +1169,8 @@ doctor_gate_docs_describe_the_container_skip() {
     for page in docs/gate.md docs/troubleshooting.md docs/setting-up.md docs/configuration.md; do
         grep -q 'host-only checks skipped inside a container' "$plugin_root/$page" || fail "$page does not describe the gate row inside a container"
     done
-    awk '/^## doctor$/{f=1;next} /^## meta$/{f=0} f' "$plugin_root/docs/skills.md" | grep -q 'host-only checks skipped inside a container' || fail "docs/skills.md doctor section does not describe the gate row inside a container"
-    sed -n 1,70p "$plugin_root/scripts/doctor.sh" | grep -q 'host-only checks skipped inside a container' || fail "doctor.sh header does not describe the gate row inside a container"
+    grep -q 'host-only checks skipped inside a container' <(awk '/^## doctor$/{f=1;next} /^## meta$/{f=0} f' "$plugin_root/docs/skills.md") || fail "docs/skills.md doctor section does not describe the gate row inside a container"
+    grep -q 'host-only checks skipped inside a container' <(sed -n 1,70p "$plugin_root/scripts/doctor.sh") || fail "doctor.sh header does not describe the gate row inside a container"
 }
 
 doctor_agy_status_bounded_without_timeout_and_no_leaked_sleep() {
