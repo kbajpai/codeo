@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Exploration done; nothing drafted yet. Q1-Q6 are answered (Q1-Q5 by the engineer in the conversation; Q6 is my reading of their heads-up); the plan is being drafted.
+Exploration done; nothing drafted yet. The plan is approved and written (`docs/plans/2026-12-22-quiet-progress-output-556.md`, unstaged). Q7-Q8 (the two overlap tokens `overlap.sh` printed for #554) are open; the Outcome waits for them.
 
 What exploration found, which the questions rest on:
 
@@ -85,6 +85,20 @@ Heads-up from the engineer: #555 is also planning edits to `templates/containers
 **Answer:**
 Proceed and coordinate. This is my reading of the engineer's "note that overlap too" in the Q5 reply, not an explicit choice: correct it here if it should be *sequence after #555*.
 
+### Q7 — Overlap with #554 on `glob:docs/troubleshooting.md`: confirm how we proceed
+
+**Why it matters:** `overlap.sh` reports `554 glob:docs/troubleshooting.md` against the written footprint. #554 (`fix/554-skip-host-only-gate-probes`, assignee kbajpai, step qc, sent back to implement) changes the same page. Q5 already chose *proceed and coordinate* (append a new section at the end of the page, edit nothing else); this question records it against the printed token so the footprint's `sequenced:` line can cite it.
+**Options:** proceed and coordinate (recommended, as Q5) · sequence after #554 · re-scope.
+
+**Answer:**
+
+### Q8 — Overlap with #554 on `glob:changelog.d/**`: how do we proceed?
+
+**Why it matters:** both plans add a fragment under `changelog.d/` (#554 `changelog.d/554.md`, this plan `changelog.d/556.md`). Different files, so no textual conflict; the glob overlap is only a coordination note. If you would rather not record it as an overlap, *proceed and coordinate* is the same outcome.
+**Options:** proceed and coordinate (recommended: one fragment per issue, no shared file) · sequence after #554 · re-scope.
+
+**Answer:**
+
 ## Notes
 
 Calls I made, so they can be corrected (none changes the question list):
@@ -113,3 +127,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-22 — Q1-Q5 raised · cost: codeo 1.6.0 · 4m · fable-5-2 109k in + 855k cached / 6k out · sonnet-5-5 246k in + 2.1M cached / 26k out · time: model 3m46s · tools 0m18s · network 0m00s · engineer 0m00s · idle 0m00s · wall 4m04s · on macos-arm64
+- 2026-12-22 — Q7-Q8 raised (overlap with #554); plan approved, written to docs/plans/2026-12-22-quiet-progress-output-556.md · cost: codeo 1.6.0 · 30m · fable-5-2 109k in + 855k cached / 6k out · sonnet-5-5 320k in + 4.6M cached / 73k out · time: model 9m32s · tools 0m07s · network 0m21s · engineer 20m12s · idle 0m00s · wall 30m12s · on macos-arm64
