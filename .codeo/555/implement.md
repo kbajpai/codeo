@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 4 merged `origin/main` (#556) into the branch and re-rendered the managed files; every proof passes. Nothing is open. Next is `/codeo:qc`.
+Round 5 fixed QC round 4's F1 (a silent exit in the keychain ping) and re-stamped the managed files; every proof passes. Nothing is open. Next is `/codeo:qc`.
 
 ## Questions
 
@@ -102,9 +102,25 @@ Plan: `docs/plans/2026-12-22-keychain-only-when-needed-555-round-3.md`. Findings
 
 Still deferred, unchanged: round 3's minors, F3 and F7 (left at Q12), and `mac-check`'s bash 3.2 coverage (to be filed with `/codeo:issue`).
 
+### Round 5 — 2026-12-22
+(send-back from qc.md round 4)
+
+`/codeo:qc` round 4 found one blocking defect, F1, and two non-blocking ones. Checked against the code first: F1 holds. `go_starts_here` runs `home_exec …ping >/dev/null 2>&1`, and `home_exec` calls `ensure_home` in the current shell, so with a locked keychain, a container-mode home whose scripts are missing and a failing download, `ensure_home`'s `die` is thrown away and `go` exits 1 with an empty stderr. Reproduced before the fix (`STATUS=1 ERR=[] OUT=[]`; the same setup unlocked prints `codeo: go: home: could not download …`). `sync-main.sh`: the branch already contains `origin/main`; `overlap.sh 555` prints nothing. No plan task covers it, but the fix is a defect in the gate's own contract (a refusal or stop is always one `go: <step>:` line), inside the footprint, so it was done under the round-3 plan's scope rather than sent back to `/codeo:plan`.
+
+| Finding | Commit | What |
+|---|---|---|
+| F1 (blocking) | `70edc5f` | New `go_ensure_home`: in container mode it runs `ensure_home` in a subshell with stderr captured and turns a failure into `codeo: go: home: <message>` with `[1/7] home` settled as failed, as `home_root` does for the unlocked path. `go_keychain_gate` calls it after the clone and sandbox refusals and before `checking keychain...`, so an unlocked keychain still costs one `security` call and nothing else. New case `t_go_keychain_locked_missing_home_script_names_the_download_failure` (seen failing first, with empty stderr), registered in `cases`. The managed files are re-stamped (`codeo` 192). |
+| F2 (non-blocking) | — | Left: `docker_reaches_keychain`'s `go: home: jq is not installed` cannot appear at the `container` step today, because the `home` step already needs `jq`. Still deferred from round 2. |
+| F3 (non-blocking) | — | Left: the help, man page and README tie the `claude on this host` refusal to `CODEO_HOME_CLONE`, which is true but narrower than the code (it also fires when the current directory is picked as the home). No page says anything false. |
+
+**Build and proofs:** `bash scripts/containers.sh --check` 19 ok, `bash tools/man-embed.sh --check` 0, `bash tools/shellcheck.sh` 0, `bash tests/mac-check.sh` 0 (`suites ok (65s)`), `bash tests/run.sh` `all cases passed`, `bash tests/run.sh codeo-command` `all cases passed`, `DOCKER_CONFIG=/nonexistent-dc bash tests/run.sh codeo-command-go-done-serve` `all cases passed`. `overlap.sh --outside 555` prints nothing. The suite `shell` build is `true`; there is no environment, so no deploy. The man page is unchanged, so `tools/man-embed.sh` was not re-run. No documentation page changes: none describes the download failure.
+
+Still deferred, unchanged: F3 and F7 from earlier rounds (left at Q12), round 3's minors, and `mac-check`'s bash 3.2 coverage of this change (to be filed with `/codeo:issue`).
+
 ## Log
 
 - 2026-12-22 — implemented: 5 tasks, 6 commits, build ok · cost: codeo 1.6.0 · 26m · sonnet-5-5 548k in + 15.4M cached / 67k out · time: model 18m15s · tools 7m48s · network 0m04s · engineer 0m00s · idle 0m00s · wall 26m07s · on macos-arm64
 - 2026-12-22 — round 2 implemented: 5 tasks, 6 commits, build ok · cost: codeo 1.6.0 · 24m · sonnet-5-5 526k in + 12.6M cached / 63k out · time: model 23m43s · tools 0m07s · network 0m05s · engineer 0m00s · idle 0m00s · wall 23m55s · on macos-arm64
 - 2026-12-22 — round 3 implemented: 3 tasks, 3 commits, build ok · cost: codeo 1.6.0 · 11m · sonnet-5-5 275k in + 7.8M cached / 25k out · time: model 11m15s · tools 0m03s · network 0m02s · engineer 0m00s · idle 0m00s · wall 11m20s · on macos-arm64
 - 2026-12-22 — round 4 implemented: merged origin/main (#556), re-rendered, build ok · cost: codeo 1.6.0 · 11m · sonnet-5-5 196k in + 2.8M cached / 8k out · time: model 1m01s · tools 9m42s · network 0m01s · engineer 0m00s · idle 0m00s · wall 10m44s · on macos-arm64
+- 2026-12-22 — round 5 implemented: F1 fixed (go_ensure_home), build ok · cost: codeo 1.6.0 · 11m · sonnet-5-5 77k in + 2.3M cached / 10k out · time: model 4m28s · tools 6m31s · network 0m00s · engineer 0m00s · idle 0m00s · wall 10m59s · on macos-arm64
