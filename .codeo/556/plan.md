@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Exploration done; nothing drafted yet. Five questions are open (Q1-Q5); the plan is drafted once they are answered.
+Exploration done; nothing drafted yet. Q1-Q6 are answered (Q1-Q5 by the engineer in the conversation; Q6 is my reading of their heads-up); the plan is being drafted.
 
 What exploration found, which the questions rest on:
 
@@ -30,6 +30,8 @@ What exploration found, which the questions rest on:
 - **(c) no preference, you pick.**
 
 **Answer:**
+(a). Capture named subcommands inside `codeo-container.sh`, parse `--verbose` / `CODEO_VERBOSE=1` in the launcher, and capture `home-launch.sh` and the local fallback in `go_start_container`. Keep `codeo-container.sh`'s own building/built/note lines intact so direct `cmd-mode.test.sh` / `host-launch.test.sh` assertions stay valid, and let `go_start_container`'s allow-list filter them out for `codeo go`.
+(Answered in the conversation, 2026-12-22; recorded here.)
 
 ### Q2 — Which lines count as "actionable" and still show on a successful run?
 
@@ -40,6 +42,8 @@ What exploration found, which the questions rest on:
 - **(c) Allow-list that also shows every `note:` line.**
 
 **Answer:**
+(a). Allow-list: `: TODO — `, the `what is left to do, in this order:` block with its numbered lines, and `warning:` / `WARNING`.
+(Answered in the conversation, 2026-12-22; recorded here.)
 
 ### Q3 — Standalone `codeo issue` prints the container ID on stdout. Keep it there?
 
@@ -49,6 +53,8 @@ What exploration found, which the questions rest on:
 - **(b) Move the ID to the log** for all three commands.
 
 **Answer:**
+(a). Leave standalone `codeo issue` / `codeo home` stdout untouched; only `codeo go` hides the container ID.
+(Answered in the conversation, 2026-12-22; recorded here.)
 
 ### Q4 — With `go --verbose`, should a pool host's raw output stream too?
 
@@ -58,6 +64,8 @@ What exploration found, which the questions rest on:
 - **(b) Forward a verbose request** through the `home-launch.sh` → forced-command protocol. It changes a security-sensitive surface (`codeo-serve.sh`, its request word and tests) and needs the pool hosts updated, so it is a larger plan.
 
 **Answer:**
+(a). `--verbose` covers this machine only; document that pool hosts keep their own default.
+(Answered in the conversation, 2026-12-22; recorded here.)
 
 ### Q5 — Overlap with #554 on `docs/troubleshooting.md`: how do we proceed?
 
@@ -65,6 +73,17 @@ What exploration found, which the questions rest on:
 **Options:** proceed and coordinate (recommended: add a separate section at the end of the page, so the merge is a clean append) · sequence after #554 · re-scope (drop the `docs/troubleshooting.md` change and put the text in `docs/quickstart.md` and `.devcontainer/README.md` only).
 
 **Answer:**
+Proceed and coordinate: append a separate section at the end of `docs/troubleshooting.md` so it merges cleanly with #554.
+Heads-up from the engineer: #555 is also planning edits to `templates/containers/.devcontainer/codeo`, `codeo.1`, `docs/troubleshooting.md` and `tests/codeo-command-go-done-serve.test.sh` (plus man-embed and re-stamp); see Q6.
+(Answered in the conversation, 2026-12-22; recorded here.)
+
+### Q6 — Overlap with #555 on four files: how do we proceed?
+
+**Why it matters:** #555 (`fix/555-only-require-unlocked-macos-login`, assignee kbajpai, step init) has no pushed footprint, but the engineer reports it plans to edit `templates/containers/.devcontainer/codeo`, `templates/containers/.devcontainer/codeo.1`, `docs/troubleshooting.md` and `tests/codeo-command-go-done-serve.test.sh`, and to re-embed and re-stamp. This plan edits the same four, plus the stamp and manifest, which both branches rewrite. The launcher is a 5,000-line file and the stamp number and `templates/containers.manifest` conflict on every concurrent change.
+**Options:** proceed and coordinate (recommended: land the second branch after rebasing and re-running `man-embed`, `--stamp`, `--force`) · sequence after #555 · re-scope.
+
+**Answer:**
+Proceed and coordinate. This is my reading of the engineer's "note that overlap too" in the Q5 reply, not an explicit choice: correct it here if it should be *sequence after #555*.
 
 ## Notes
 
@@ -75,6 +94,7 @@ Calls I made, so they can be corrected (none changes the question list):
 - Live progress: the TTY spinner label shows the step plus the latest log line (trimmed to the width), so a 1-3 minute build shows activity. No new marker protocol. Non-TTY keeps the #523 rule (one announce line per long step), so a successful run still prints only the compact lines.
 - Exit codes and the `go` stdout lines are unchanged; `home-launch.sh` exit 3 (fall back) and 127 keep their meaning.
 - Interactive paths (`shell`, `open`, the `exec` at `codeo-container.sh` 1182/1193) are never captured.
+- Engineer requirements added with the answers: (1) pass every captured line through `redact_stream` before it is written to the temp log, so no credential reaches disk or the spinner label; (2) the EXIT trap must not delete the log when the exit is non-zero and the log is over 60 lines, so the printed path stays readable.
 - `changelog.d/556.md` is a task of the plan; `SHA256SUMS` is left to the release.
 
 ## Outcome
