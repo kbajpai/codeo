@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2, after a send-back from `/codeo:qc` (qc.md round 1). The blocking finding is F1: the test fixture the plan mandated passes the caller's own `DOCKER_CONFIG` into the stubbed host, so the go/done suite fails for an engineer who exports it. Round 2 replaces that with a fixture-only variable and a case proving an exported `DOCKER_CONFIG` is ignored; that needs no question. Q9 and Q10 are answered (close the pool race; take F4-F7, leave F8). The footprint check raised Q11 (the manifest overlap with #556); the round-2 draft follows its answer.
+Round 2 is planned and approved; the plan file is written and unstaged. Next: commit it, then `/codeo:implement`.
 
 ## Questions
 
@@ -125,14 +125,6 @@ Go with your picks. _(The engineer's words, given in the conversation on 2026-12
 
 ## Notes
 
-### Footprint
-
-```
-files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, tests/fixtures/codeo-command-lib.sh, tests/codeo-command-go-done-serve.test.sh, tests/codeo-command.test.sh, .devcontainer/README.md, docs/setting-up.md, docs/troubleshooting.md, changelog.d/555.md, docs/plans/2026-12-22-keychain-only-when-needed-555.md, docs/plans/2026-12-22-keychain-only-when-needed-555-round-2.md
-wiki:       none
-exclusive:  none
-sequenced:  beside #554 — docs/troubleshooting.md, docs/setting-up.md and changelog.d/** overlap, different passages (Q5, Q7), #554 has merged; beside #556 — templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, docs/troubleshooting.md, .devcontainer/README.md, tests/codeo-command-go-done-serve.test.sh overlap, generated files re-run not hand-merged (Q6, Q8); beside #556 — glob:templates/containers.manifest, stamp lines re-run by whichever merges second (Q11)
-```
 
 
 - Promised later work, no issue yet (qc round 1, F8): `tests/mac-check.sh` neither syntax-checks `.devcontainer/codeo` nor runs the codeo-command suites, so it gives changes to the host command no bash 3.2 coverage; to be filed with `/codeo:issue` (the engineer: out of #555's scope).
@@ -165,6 +157,28 @@ Calls I made myself; each goes into the plan as written unless an answer correct
 
 **Intake questions resolved here.** Clone-mode `done` needs no keychain (Q1); the exact Docker condition for `go` (Q2).
 
+### Round 2 — 2026-12-22
+(send-back from qc.md round 1)
+
+Plan file: `docs/plans/2026-12-22-keychain-only-when-needed-555-round-2.md` (an implementation plan, five tasks; round 1's plan is unchanged). It is the engineer's to review and commit; `/codeo:implement` needs it committed.
+
+**Decisions.**
+- F1 (blocking, the plan's): a fixture-only `CM_DOCKER_CONFIG` replaces the pass-through of the caller's `DOCKER_CONFIG`; a case proves an exported one is ignored. Needed no question.
+- Q9: close the pool race. `go_start_container` re-checks `keychain_locked` and `docker_reaches_keychain` before it falls back to `codeo issue` here, and stops at the `container` step. Rejected: keeping the cost and only documenting it.
+- Q10: take F4 and F7 (the refusal goes through `go_fail home`, so the step settles as failed and the line reads `codeo: go: home: …`; `ping` runs under `checking keychain...`), F5 (drop the `gh auth login --insecure-storage` hint from this entry) and F6 (`done --sandbox` goes through `sbx`). Leave F8, to be filed with `/codeo:issue`.
+- Q11: proceed and coordinate with #556 on `templates/containers.manifest`.
+
+**Documentation pages the plan changes:** `.devcontainer/README.md`, `docs/troubleshooting.md`, the `go` and `done` help and `codeo.1`, `changelog.d/555.md`; `docs/setting-up.md` only if it contradicts them.
+
+
+### Footprint
+
+```
+files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, tests/fixtures/codeo-command-lib.sh, tests/codeo-command-go-done-serve.test.sh, tests/codeo-command.test.sh, .devcontainer/README.md, docs/setting-up.md, docs/troubleshooting.md, changelog.d/555.md, docs/plans/2026-12-22-keychain-only-when-needed-555.md, docs/plans/2026-12-22-keychain-only-when-needed-555-round-2.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #554 — docs/troubleshooting.md, docs/setting-up.md and changelog.d/** overlap, different passages (Q5, Q7), #554 has merged; beside #556 — templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, docs/troubleshooting.md, .devcontainer/README.md, tests/codeo-command-go-done-serve.test.sh overlap, generated files re-run not hand-merged (Q6, Q8); beside #556 — glob:templates/containers.manifest, stamp lines re-run by whichever merges second (Q11)
+```
 
 ## Log
 
@@ -174,3 +188,4 @@ Calls I made myself; each goes into the plan as written unless an answer correct
 - 2026-12-22 — planned: docs/plans/2026-12-22-keychain-only-when-needed-555.md · cost: codeo 1.6.0 · 36m · fable-5-2 125k in + 1.2M cached / 16k out · sonnet-5-5 173k in + 3M cached / 34k out · time: model 6m55s · tools 0m13s · network 0m26s · engineer 28m15s · idle 0m00s · wall 35m49s · on macos-arm64
 - 2026-12-22 — round 2 (send-back from qc.md round 1): Q9-Q10 raised · cost: codeo 1.6.0 · 0m · fable-5-2 337k in + 375k cached / 3k out · time: model 0m32s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m36s · on macos-arm64
 - 2026-12-22 — round 2: Q9-Q10 answered, footprint moved to Notes with glob:templates/containers.manifest added, Q11 raised (overlap with #556) · cost: codeo 1.6.0 · 2m · sonnet-5-5 37k in + 2.1M cached / 10k out · time: model 1m22s · tools 0m01s · network 0m09s · engineer 0m00s · idle 0m00s · wall 1m32s · on macos-arm64
+- 2026-12-22 — planned round 2: docs/plans/2026-12-22-keychain-only-when-needed-555-round-2.md · cost: codeo 1.6.0 · 127m · sonnet-5-5 352k in + 3.5M cached / 29k out · time: model 3m20s · tools 0m04s · network 0m14s · engineer 122m59s · idle 0m00s · wall 126m37s · on macos-arm64
