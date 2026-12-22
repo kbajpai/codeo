@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Exploration done; nothing drafted yet. The plan is approved and written (`docs/plans/2026-12-22-quiet-progress-output-556.md`, unstaged). Q7-Q8 (the two overlap tokens `overlap.sh` printed for #554) are open; the Outcome waits for them.
+Exploration done; nothing drafted yet. The plan is approved and written (`docs/plans/2026-12-22-quiet-progress-output-556.md`, unstaged). Q1-Q8 are answered; the footprint is committed and the Outcome is written.
 
 What exploration found, which the questions rest on:
 
@@ -83,7 +83,7 @@ Heads-up from the engineer: #555 is also planning edits to `templates/containers
 **Options:** proceed and coordinate (recommended: land the second branch after rebasing and re-running `man-embed`, `--stamp`, `--force`) · sequence after #555 · re-scope.
 
 **Answer:**
-Proceed and coordinate. This is my reading of the engineer's "note that overlap too" in the Q5 reply, not an explicit choice: correct it here if it should be *sequence after #555*.
+Proceed and coordinate. Confirmed by the engineer in the conversation, 2026-12-22: rebase and re-run man-embed / --stamp / --force on whichever lands second.
 
 ### Q7 — Overlap with #554 on `glob:docs/troubleshooting.md`: confirm how we proceed
 
@@ -91,6 +91,8 @@ Proceed and coordinate. This is my reading of the engineer's "note that overlap 
 **Options:** proceed and coordinate (recommended, as Q5) · sequence after #554 · re-scope.
 
 **Answer:**
+Proceed and coordinate, as Q5: append a separate section at the end of `docs/troubleshooting.md`.
+(Answered in the conversation, 2026-12-22; recorded here.)
 
 ### Q8 — Overlap with #554 on `glob:changelog.d/**`: how do we proceed?
 
@@ -98,6 +100,8 @@ Proceed and coordinate. This is my reading of the engineer's "note that overlap 
 **Options:** proceed and coordinate (recommended: one fragment per issue, no shared file) · sequence after #554 · re-scope.
 
 **Answer:**
+Proceed and coordinate: different files under `changelog.d/`.
+(Answered in the conversation, 2026-12-22; recorded here.)
 
 ## Notes
 
@@ -117,7 +121,7 @@ Calls I made, so they can be corrected (none changes the question list):
 files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo-container.sh, .devcontainer/codeo.1, tests/fixtures/codeo-command-lib.sh, tests/codeo-command.test.sh, tests/host-launch.test.sh, tests/codeo-command-go-done-serve.test.sh, .devcontainer/README.md, docs/quickstart.md, docs/troubleshooting.md, changelog.d/556.md, docs/plans/2026-12-22-quiet-progress-output-556.md
 wiki:       none
 exclusive:  none
-sequenced:  beside #554 — docs/troubleshooting.md, appended as a new section (Q5); beside #555 — launcher, man page, docs/troubleshooting.md, go tests, re-stamp (Q6)
+sequenced:  beside #554 — docs/troubleshooting.md, appended as a new section (Q5, Q7); beside #554 — changelog.d/**, one fragment per issue (Q8); beside #555 — launcher, man page, docs/troubleshooting.md, go tests, re-stamp (Q6)
 ```
 
 ## Outcome
