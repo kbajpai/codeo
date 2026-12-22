@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3 answers `qc.md` round 2 (G1, G2, G4, fixed in `5504bdd`; scoped review clean). The suite's build passes. Nothing is open. Next is `/codeo:qc`.
+Round 4 answers `qc.md` round 3 (H1, H2, fixed in `bc88920`; H3 taken with it). The suite's build passes. Nothing is open. Next is `/codeo:qc`.
 
 ## Questions
 
@@ -91,7 +91,25 @@ Proceed and coordinate, as Q6 and Q9 ("Go with your picks").
 
 **Deviations:** none from the plan. Not verified against a real Docker/BuildKit run or a real ssh service path; only stubs ran. G3 and G5–G8 stay recorded non-blocking in `qc.md`.
 
+### Round 4 — 2026-12-22
+(send-back from qc.md round 3)
+
+`sync-main.sh`: the branch already contained `origin/main`; `overlap.sh 556` printed nothing.
+
+**Fixed** (one commit, `bc88920`; sonnet implementer; I read the whole diff, and the independent review is `/codeo:qc`'s):
+
+- H1: `go_capture_loop` in the launcher calls a new `go_prompt_context` when it detects a `[y/N] ` prompt, which prints on stderr the captured lines from the last `Issue #<N> already has containers on record:` line to the end (the rows and the `A row on another host…` line), before the prompt. Nothing is printed when no such line exists, and nothing under `--verbose`, which printed each line as it came. Tests in `tests/codeo-command-go-done-serve.test.sh`: the list reaches the terminal before the prompt and an unrelated captured `#6 CACHED` line does not (RED first: the header was missing from the pty output), and under `CODEO_VERBOSE=1` the list appears once.
+- H2 (documentation): the README's "Quiet output" paragraph states both orders for a long failure log: `codeo-container` prints the kept-path line before the last 40 lines, `go` prints the 40 lines and then `codeo: go: the full output is kept in <path>`.
+- H3 (taken with H2): the README list of what still shows and this branch's changelog fragment name the `plugins:` failure messages.
+
+**Documentation pages changed:** `.devcontainer/README.md` ("Quiet output" paragraph); `changelog.d/556.md`.
+
+**Build result:** the configured suite's build (`true`) exits 0. The implementer also ran `codeo-command-go-done-serve`, `host-launch`, `codeo-command`, `codeo-help`, `manpage`, `script-help`, `man-embed`, `pipefail-safe`, `shellcheck`, the docs, readme, quickstart, changelog and env-docs tests, and `containers.sh --check`, all passing; `/codeo:qc` grades the full gate.
+
+**Deviations:** none from the plan. No separate scoped review ran this round (the change is one launcher helper plus two documentation lines). The new pty tests reuse the helper's fixed 3 s sleep before typing the answer; their assertions run after the process exits. The verbose-once test also passes before the fix, because it guards against double printing. H4 and H5 and the earlier non-blocking findings stay recorded in `qc.md`.
+
 ## Log
 - 2026-12-22 — implemented: docs/plans/2026-12-22-quiet-progress-output-556.md, 6 tasks · cost: codeo 1.6.0 · 99m · sonnet-5-5 1.3M in + 36.8M cached / 203k out · time: model 92m23s · tools 7m02s · network 0m03s · engineer 0m00s · idle 0m00s · wall 99m28s · on macos-arm64
 - 2026-12-22 — implemented round 2 (send-back from qc.md round 1): F1-F4 · cost: codeo 1.6.0 · 113m · sonnet-5-5 423k in + 5.3M cached / 32k out · time: model 10m51s · tools 0m06s · network 0m08s · engineer 102m00s · idle 0m00s · wall 113m05s · on macos-arm64
 - 2026-12-22 — implemented round 3 (send-back from qc.md round 2): G1, G2, G4 · cost: codeo 1.6.0 · 10m · sonnet-5-5 439k in + 3.7M cached / 23k out · time: model 10m35s · tools 0m03s · network 0m01s · engineer 0m00s · idle 0m00s · wall 10m39s · on macos-arm64
+- 2026-12-22 — implemented round 4 (send-back from qc.md round 3): H1, H2, H3 · cost: codeo 1.6.0 · 7m · sonnet-5-5 91k in + 1.7M cached / 12k out · time: model 6m34s · tools 0m05s · network 0m01s · engineer 0m00s · idle 0m00s · wall 6m40s · on macos-arm64
