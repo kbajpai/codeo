@@ -1249,9 +1249,18 @@ t_go_codeo_verbose_env_streams() {
     CODEO_VERBOSE=0 done_run go 5
     [[ "$cm_status" -eq 0 ]] || fail "zero: exit $cm_status, err: $cm_err"
     ! grep -qF '#6 CACHED' "$cm_dir/err" || fail "CODEO_VERBOSE=0 streamed: $cm_err"
+    go_setup "$current-child"
+    echo 3 >"$cm_dir/hl_rc"
+    echo 'raw build noise' >"$cm_dir/stderr_text"
+    done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "child: exit $cm_status, err: $cm_err"
+    [[ "$(cat "$cm_dir/verbose_seen")" == 1 ]] || fail "quiet go: the fallback child sees $(cat "$cm_dir/verbose_seen"), want 1"
+    ! grep -qF 'raw build noise' "$cm_dir/err" || fail "quiet go streamed the child's output: $cm_err"
     go_setup "$current-flag"
     echo 3 >"$cm_dir/hl_rc"
+    echo 'raw build noise' >"$cm_dir/stderr_text"
     done_run go 5 --verbose
+    grep -qxF 'raw build noise' "$cm_dir/err" || fail "go --verbose hid the child's output: $cm_err"
     [[ "$cm_status" -eq 0 ]] || fail "flag: exit $cm_status, err: $cm_err"
     [[ "$(cat "$cm_dir/verbose_seen")" == 1 ]] || fail "the fallback did not see CODEO_VERBOSE=1: $(cat "$cm_dir/verbose_seen")"
 }
@@ -1414,17 +1423,51 @@ for _ in {1..40}; do
     sleep 0.25
 done
 sleep 1
+compgen -G "$cm_dir/tmp/codeo-go-label.*" >"$cm_dir/label_seen" || true
 "$pkill_abs" -TERM -f "^$bash_abs $script go 5\$" || true
 wait \$sp
 WRAP
     done_run go 5
     cm_script=""
     [[ "$cm_status" -eq 143 ]] || fail "exit $cm_status, want 143; tty: $(cat -v "$cm_dir/tty")"
+    [[ -s "$cm_dir/label_seen" ]] || fail "no codeo-go-label.* file existed before TERM (the check below would be vacuous)"
     local left
     left=$(find "$cm_dir/tmp" -name 'codeo-go-label.*' 2>/dev/null)
     cm_tmp=""
     [[ -z "$left" ]] || fail "label file left behind: $left"
     pkill -f "$cm_dir/clone/.devcontainer/scripts/home-launch.sh" 2>/dev/null || true
+}
+
+t_go_tty_fallback_spinner_shows_the_build_line() {
+    go_need_script || return 0
+    go_pty_setup "$current"
+    echo 3 >"$cm_dir/hl_rc"
+    cat >"$cm_home/codeo-container.sh" <<'STUB'
+#!/bin/bash
+d=${0%/home/*}
+echo "${0##*/} $* pwd=$(pwd)" >>"$d/calls"
+echo "#12 [6/9] RUN npm ci" >&2
+sleep 2.5
+exit 0
+STUB
+    done_run go 5
+    cm_script=""
+    cm_tmp=""
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err; tty: $(cat -v "$cm_dir/tty")"
+    local frames
+    frames=$(tr '\r' '\n' <"$cm_dir/tty")
+    grep -q 'starting container\.\.\. — #12 \[6/9\] RUN npm ci (' <<<"$frames" ||
+        fail "no spinner frame carrying the build line: $(cat -v "$cm_dir/tty")"
+    ! grep -qx '#12 \[6/9\] RUN npm ci' <<<"$frames" || fail "raw build line shown: $(cat -v "$cm_dir/tty")"
+}
+
+t_go_quiet_unnamed_container_shows_the_capture() {
+    go_setup "$current"
+    echo 0 >"$cm_dir/hl_rc"
+    printf '%s\n' 'noise before the name lookup' 'home-launch: started on pool2' >"$cm_dir/hl_err"
+    STUB_LOGIN="" done_run go 5
+    [[ "$cm_status" -ne 0 ]] || { echo "skip $current: the stubbed host still names the container"; return 0; }
+    grep -qxF 'noise before the name lookup' "$cm_dir/err" || fail "capture not shown: $cm_err"
 }
 
 # go_driver <body>: write $scratch/go-tty/driver.sh, which sources every helper of the rendered launcher (all of it but
@@ -1570,6 +1613,8 @@ cases=(
     t_go_quiet_redacts_before_writing
     t_go_quiet_prompt_is_not_held_back
     t_go_tty_quiet_spinner_shows_live_activity
+    t_go_tty_fallback_spinner_shows_the_build_line
+    t_go_quiet_unnamed_container_shows_the_capture
     t_go_non_tty_announces_step_7_once
     t_go_term_stops_spinner_and_removes_label_file
     t_go_and_done_emit_plain_progress_without_ansi_on_pipe

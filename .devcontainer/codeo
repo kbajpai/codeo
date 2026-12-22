@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 183
+# codeo-template: 184
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -4524,7 +4524,11 @@ go_start_container() {
                 go_cap_file=""
             fi
             [[ -n "$line" && -n "$go_host" ]] || go_fail container "home-launch.sh did not say where it started the container; the branch is pushed: it may be running: enter it with codeo shell $n, or see codeo list"
-            go_name=$(container_name "$n") || exit 1
+            go_name=$(container_name "$n") || {
+                if go_capture_tail "$errf"; then rm -f "$errf"; fi
+                go_cap_file=""
+                exit 1
+            }
             return 0
         fi
         if [[ $rc -eq 127 ]]; then
@@ -4541,8 +4545,10 @@ go_start_container() {
     errf=$(mktemp) || go_fail container "could not create a temporary file"
     go_cap_file=$errf
     rc=0
-    # Both streams are captured (stdout stays the three go lines); the capture is read for the lookup below.
-    go_run_captured "$errf" env CODEO_ISSUE_QUIET_POOL_NOTE=1 "$BASH" "${BASH_SOURCE[0]}" "${issue_args[@]}" || rc=$?
+    # Both streams are captured (stdout stays the three go lines); the capture is read for the lookup below. The child
+    # alone gets CODEO_VERBOSE=1, so it streams its build output raw to go_capture_loop (the spinner's live label, one
+    # redaction, one failure view) instead of keeping a private log; go's own verbose_on stays as the caller set it.
+    go_run_captured "$errf" env CODEO_VERBOSE=1 CODEO_ISSUE_QUIET_POOL_NOTE=1 "$BASH" "${BASH_SOURCE[0]}" "${issue_args[@]}" || rc=$?
     if [[ $rc -ne 0 ]]; then
         reason=$(grep -h -m1 'it may be on a host that did not answer:' "$errf") || reason=""
         if go_capture_tail "$errf"; then rm -f "$errf"; fi
