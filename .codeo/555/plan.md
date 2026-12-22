@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3, after a send-back from `/codeo:qc` (qc.md round 2). The blocking finding is F1: `docs/home-checkout.md` is outside the round 2 footprint. Q12 is answered (take F2, F4, F5, F6; leave F3, F7); the round-3 draft awaits the engineer's approval.
+Round 3 is planned and approved; the plan file is written and unstaged. Next: commit it, then `/codeo:implement`.
 
 ## Questions
 
@@ -188,11 +188,23 @@ Plan file: `docs/plans/2026-12-22-keychain-only-when-needed-555-round-2.md` (an 
 
 **Documentation pages the plan changes:** `.devcontainer/README.md`, `docs/troubleshooting.md`, the `go` and `done` help and `codeo.1`, `changelog.d/555.md`; `docs/setting-up.md` only if it contradicts them.
 
+### Round 3 — 2026-12-22
+(send-back from qc.md round 2)
+
+Plan file: `docs/plans/2026-12-22-keychain-only-when-needed-555-round-3.md` (an implementation plan, three tasks; rounds 1 and 2 are unchanged). It is the engineer's to review and commit; `/codeo:implement` needs it committed.
+
+**Decisions.**
+- F1 (blocking, the plan's): `docs/home-checkout.md`, corrected on the engineer's word after round 2's implement step, joins the footprint. The page needs no further edit. Needed no question.
+- Q12: take F2 (the container-step refusal reads `…unlock it with security -v unlock-keychain …; the branch is pushed: then retry with codeo issue <N> <branch>`, with no "run this again"; the `home` step's line is unchanged), F4 (the README's `codeo done` failure sentence is reworded to what `cmd_done` does), F5 (the stale `cmd_go` comment) and F6 (`docs/troubleshooting.md` line 77). Leave F3 (copying `codeo issue`'s pool decision into `go`) and F7 (changelog clause order).
+- Round 1's F8 (`tests/mac-check.sh` gives the host command no bash 3.2 coverage) stays a promise line for `/codeo:issue`; no issue number yet.
+
+**Documentation pages the plan changes:** `.devcontainer/README.md`, `docs/troubleshooting.md`, the go help in the template and `codeo.1`.
+
 
 ### Footprint
 
 ```
-files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, tests/fixtures/codeo-command-lib.sh, tests/codeo-command-go-done-serve.test.sh, tests/codeo-command.test.sh, .devcontainer/README.md, docs/setting-up.md, docs/troubleshooting.md, changelog.d/555.md, docs/plans/2026-12-22-keychain-only-when-needed-555.md, docs/plans/2026-12-22-keychain-only-when-needed-555-round-2.md
+files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, tests/fixtures/codeo-command-lib.sh, tests/codeo-command-go-done-serve.test.sh, tests/codeo-command.test.sh, .devcontainer/README.md, docs/setting-up.md, docs/troubleshooting.md, changelog.d/555.md, docs/plans/2026-12-22-keychain-only-when-needed-555.md, docs/plans/2026-12-22-keychain-only-when-needed-555-round-2.md, docs/plans/2026-12-22-keychain-only-when-needed-555-round-3.md, docs/home-checkout.md
 wiki:       none
 exclusive:  none
 sequenced:  beside #554 — docs/troubleshooting.md, docs/setting-up.md and changelog.d/** overlap, different passages (Q5, Q7), #554 has merged; beside #556 — templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, docs/troubleshooting.md, .devcontainer/README.md, tests/codeo-command-go-done-serve.test.sh overlap, generated files re-run not hand-merged (Q6, Q8); beside #556 — glob:templates/containers.manifest, stamp lines re-run by whichever merges second (Q11)
@@ -208,3 +220,4 @@ sequenced:  beside #554 — docs/troubleshooting.md, docs/setting-up.md and chan
 - 2026-12-22 — round 2: Q9-Q10 answered, footprint moved to Notes with glob:templates/containers.manifest added, Q11 raised (overlap with #556) · cost: codeo 1.6.0 · 2m · sonnet-5-5 37k in + 2.1M cached / 10k out · time: model 1m22s · tools 0m01s · network 0m09s · engineer 0m00s · idle 0m00s · wall 1m32s · on macos-arm64
 - 2026-12-22 — planned round 2: docs/plans/2026-12-22-keychain-only-when-needed-555-round-2.md · cost: codeo 1.6.0 · 127m · sonnet-5-5 352k in + 3.5M cached / 29k out · time: model 3m20s · tools 0m04s · network 0m14s · engineer 122m59s · idle 0m00s · wall 126m37s · on macos-arm64
 - 2026-12-22 — round 3 (send-back from qc.md round 2): Q12 raised · cost: codeo 1.6.0 · 0m · fable-5-2 291k in + 20k cached / 2k out · time: model 0m17s · tools 0m00s · network 0m03s · engineer 0m00s · idle 0m00s · wall 0m20s · on macos-arm64
+- 2026-12-22 — planned round 3: docs/plans/2026-12-22-keychain-only-when-needed-555-round-3.md · cost: codeo 1.6.0 · 6m · fable-5-2 292k in + 330k cached / 2k out · sonnet-5-5 29k in + 1.2M cached / 8k out · time: model 1m17s · tools 0m00s · network 0m09s · engineer 5m02s · idle 0m00s · wall 6m28s · on macos-arm64
