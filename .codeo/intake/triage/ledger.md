@@ -1300,3 +1300,8 @@
 | `issue:522` | prune.sh leftovers from #412, Backlog | backlog | 2026-12-20 |
 | `issue:523` | Live progress feedback for codeo go and other long-running commands, Backlog | backlog | 2026-12-20 |
 | `scan:516` | every item decided | scanned | 2026-12-20 |
+| `implement:531:gate-exit4-row` | #531 docs/gate.md:167 exit-4 row misses a failed gate whose queue label could not be removed | dismissed — already documented in docs/gate.md's exit-4 row ("or (next and watch) a gate failed and gh could not take the label off") | 2026-12-22 |
+| `implement:531:lagging-summaries` | #531 lagging summaries left out by plan Q2 option A: origin/main wording, empty gate.mode wording, git 2.31 floor | dismissed — minor wording polish; docs/configuration.md already covers invalid gate.mode values, and origin/main holds for the default base branch | 2026-12-22 |
+| `qc:531:F1` | #531 plan file backtick code span renders badly | dismissed — cosmetic rendering nit in a finished archived plan file | 2026-12-22 |
+| `qc:531:F2` | #531 plan file Mermaid label renders wrongly | dismissed — cosmetic Mermaid label nit in a finished archived plan file | 2026-12-22 |
+| `scan:531` | every item decided | scanned | 2026-12-22 |
