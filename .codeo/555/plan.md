@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3, after a send-back from `/codeo:qc` (qc.md round 2). The blocking finding is F1: `docs/home-checkout.md` is outside the round 2 footprint. Q12 asks which non-blocking findings to take with it; the round is drafted once it is answered.
+Round 3, after a send-back from `/codeo:qc` (qc.md round 2). The blocking finding is F1: `docs/home-checkout.md` is outside the round 2 footprint. Q12 is answered (take F2, F4, F5, F6; leave F3, F7); the round-3 draft awaits the engineer's approval.
 
 ## Questions
 
@@ -135,6 +135,11 @@ Go with your picks. _(The engineer's words, given in the conversation on 2026-12
 - **Footprint only.** Take none: round 3 is the footprint and nothing else, and `/codeo:implement` has no task.
 
 **Answer:**
+- F2: take (use the proposed container-step message without "run this again").
+- F4, F5, F6: take (quick one-line doc/comment fixes alongside F2).
+- F3: leave (don't duplicate `codeo issue`'s pool decision into `go`).
+- F7: leave (polish only).
+ _(The engineer's words, given in the conversation on 2026-12-22 and copied here.)_
 
 ## Notes
 
