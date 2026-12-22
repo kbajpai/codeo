@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 174
+# codeo-template: 177
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -245,6 +245,9 @@ verbose_on() { [[ -n "${CODEO_VERBOSE:-}" && "${CODEO_VERBOSE}" != 0 ]]; }
 # transient progress lines on non-TTY stderr.
 prog_spin_pid=""
 prog_step_t=0
+# prog_label_file: when it names a readable file, the spinner appends " — <its first line>" to its label
+# on every tick. The owner of the file removes it; the spinner never does.
+prog_label_file=""
 
 prog_is_tty() {
     [[ -t 2 && "${CODEO_PROGRESS:-}" != 0 ]]
@@ -270,22 +273,42 @@ prog_spin_stop() {
     fi
 }
 
-# prog_spin_start <label>: on an interactive TTY, display an in-place spinner with elapsed seconds on stderr.
+# redact_line <text>: print the text with every "://<userinfo>@" replaced by "://", so a credential in a URL never
+# reaches a file or the spinner label (the bash form of redact_stream's rule in codeo-container.sh).
+redact_line() {
+    local t=$1
+    while [[ "$t" =~ ://[^/@[:space:]]*@ ]]; do
+        t=${t/"${BASH_REMATCH[0]}"/://}
+    done
+    printf '%s\n' "$t"
+}
+
+# prog_spin_start <label> [<elapsed-offset>]: on an interactive TTY, display an in-place spinner with elapsed seconds on
+# stderr, counting from the offset (default 0) so a restart can continue a step's elapsed time. When prog_label_file
+# names a readable file, its first line follows the label, control characters removed, cut to fit 72 columns.
 # Uses no ANSI escape codes when NO_COLOR is set, and interrupts its sleep immediately on TERM.
 prog_spin_start() {
-    local label=$1
+    local label=$1 start=${2:-0} pf=$prog_label_file
     prog_spin_stop
     prog_is_tty || return 0
     (
         sp=""
         trap '[ -z "$sp" ] || kill "$sp" 2>/dev/null || true; exit 0' INT TERM HUP
-        local frames='-\|/' i=0 elapsed=0 f
+        local frames='-\|/' i=0 elapsed=$start f cur text room
         while :; do
             f=${frames:$((i % 4)):1}
+            cur=''
+            if [[ -n "$pf" && -r "$pf" ]]; then
+                IFS= read -r cur <"$pf" || true
+            fi
+            cur=${cur//[[:cntrl:]]/}
+            room=$((62 - ${#label} - 3))
+            text=$label
+            [[ -z "$cur" || "$room" -lt 1 ]] || text="$label — ${cur:0:room}"
             if [[ -z "${NO_COLOR:-}" ]]; then
-                printf '\r  %s %s (%ds)\033[K' "$f" "$label" "$elapsed" >&2 2>/dev/null || exit 0
+                printf '\r  %s %s (%ds)\033[K' "$f" "$text" "$elapsed" >&2 2>/dev/null || exit 0
             else
-                printf '\r  %s %s (%ds)   ' "$f" "$label" "$elapsed" >&2 2>/dev/null || exit 0
+                printf '\r  %s %s (%ds)   ' "$f" "$text" "$elapsed" >&2 2>/dev/null || exit 0
             fi
             sleep 1 &
             sp=$!
@@ -2099,7 +2122,7 @@ need_not_worker() {
     die "$1: this host is a worker (${name:-unnamed}); run codeo $1 on the controller"
 }
 
-# cmd_home [--rebuild]: start the home dev container; at most one argument.
+# cmd_home [--rebuild] [--verbose]: start the home dev container; the flags may come in either order.
 cmd_home() {
     need_not_worker home
     local a rebuild=""

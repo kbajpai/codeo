@@ -167,7 +167,7 @@ t_home_verbose_flag_in_either_order() {
     done
 }
 
-t_codeo_verbose_env_is_inherited_and_zero_is_off() {
+t_codeo_verbose_env_is_passed_through() {
     local v
     for v in 1 0; do
         cm_setup "$current"
@@ -2878,7 +2878,7 @@ cases=(
     t_sandbox_flag_stays_local
     t_issue_verbose_flag_sets_codeo_verbose_and_is_not_forwarded
     t_home_verbose_flag_in_either_order
-    t_codeo_verbose_env_is_inherited_and_zero_is_off
+    t_codeo_verbose_env_is_passed_through
     t_verbose_is_rejected_where_it_does_not_apply
     t_help_lists_verbose
     t_updating_docs_have_no_known_wording_defects

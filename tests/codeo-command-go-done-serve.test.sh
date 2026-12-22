@@ -1138,7 +1138,114 @@ STUB
     [[ "$cm_err" != *"home-launch: started on pool2"* ]] || fail "protocol line leaked to stderr: $cm_err"
 }
 
+# go_driver <body>: write $scratch/go-tty/driver.sh, which sources every helper of the rendered launcher (all of it but
+# the final main call) and then runs <body>.
+go_driver() {
+    mkdir -p "$scratch/go-tty"
+    {
+        printf '#!/usr/bin/env bash\n'
+        printf 'source <(sed '"'"'$d'"'"' "%s")\n' "$script"
+        printf '%s\n' "$1"
+    } >"$scratch/go-tty/driver.sh"
+    chmod +x "$scratch/go-tty/driver.sh"
+}
+
+# go_tty_run [VAR=value ...]: run the driver under script(1) so stderr is a terminal; transcript in $scratch/go-tty/tty.
+go_tty_run() {
+    rm -f "$scratch/go-tty/tty"
+    (cd "$scratch/go-tty" && env -i HOME="$scratch/go-tty" PATH="$PATH" "$@" \
+        script -qc "$bash_abs $scratch/go-tty/driver.sh" "$scratch/go-tty/tty" >/dev/null 2>&1) || true
+}
+
+# go_need_script: succeed when script(1) exists; otherwise print the skip line and fail.
+go_need_script() {
+    command -v script >/dev/null 2>&1 && return 0
+    echo "skip $current: tty case (no script(1) on this host)"
+    return 1
+}
+
+t_spinner_label_follows_the_label_file() {
+    go_need_script || return 0
+    go_driver 'lf="$PWD/label"; printf "%s\n" "#12 [6/9] RUN npm ci" >"$lf"
+prog_label_file=$lf
+prog_spin_start "[7/7] container  starting container..."
+sleep 1.3; printf "%s\n" "#13 exporting layers" >"$lf"
+sleep 1.8
+prog_spin_stop'
+    go_tty_run
+    grep -q '#12 \[6/9\] RUN npm ci' "$scratch/go-tty/tty" || fail "first label missing: $(cat -v "$scratch/go-tty/tty")"
+    grep -q '#13 exporting layers' "$scratch/go-tty/tty" || fail "second label missing: $(cat -v "$scratch/go-tty/tty")"
+    grep -Eq '\((2|3)s\)' "$scratch/go-tty/tty" || fail "no elapsed counter: $(cat -v "$scratch/go-tty/tty")"
+}
+
+t_spinner_restart_keeps_elapsed() {
+    go_need_script || return 0
+    go_driver 'prog_spin_start "restarted step" 7
+sleep 0.5
+prog_spin_stop'
+    go_tty_run
+    grep -Eq '\((7|8)s\)' "$scratch/go-tty/tty" || fail "no (7s) counter: $(cat -v "$scratch/go-tty/tty")"
+    ! grep -q '(0s)' "$scratch/go-tty/tty" || fail "counter restarted at 0: $(cat -v "$scratch/go-tty/tty")"
+}
+
+t_spinner_label_no_color_has_no_escapes() {
+    go_need_script || return 0
+    go_driver 'lf="$PWD/label"; printf "%s\n" "#12 [6/9] RUN npm ci" >"$lf"
+prog_label_file=$lf
+prog_spin_start "[7/7] container  starting container..."
+sleep 1.5
+prog_spin_stop'
+    go_tty_run NO_COLOR=1
+    grep -q '#12 \[6/9\] RUN npm ci' "$scratch/go-tty/tty" || fail "label missing: $(cat -v "$scratch/go-tty/tty")"
+    ! grep -q $'\033' "$scratch/go-tty/tty" || fail "escape codes under NO_COLOR: $(cat -v "$scratch/go-tty/tty")"
+}
+
+t_redact_line_strips_userinfo() {
+    go_driver 'redact_line "fetch https://user:secret@example.test/r.git ok"
+redact_line "plain line, no url"
+redact_line "a https://u:p@h/x and ssh://git@h2/y done"'
+    local out
+    out=$("$bash_abs" "$scratch/go-tty/driver.sh")
+    [[ "$(sed -n 1p <<<"$out")" == "fetch https://example.test/r.git ok" ]] || fail "one url: $out"
+    [[ "$(sed -n 2p <<<"$out")" == "plain line, no url" ]] || fail "unchanged line: $out"
+    [[ "$(sed -n 3p <<<"$out")" == "a https://h/x and ssh://h2/y done" ]] || fail "two urls: $out"
+}
+
+t_spinner_stops_on_term_and_removes_nothing_it_does_not_own() {
+    go_need_script || return 0
+    go_driver 'trap "prog_spin_stop; exit 143" TERM
+lf="$PWD/label"; printf "%s\n" "#12 building" >"$lf"
+prog_label_file=$lf
+prog_spin_start "[7/7] container  starting container..."
+sleep 0.5
+kill -TERM $$
+sleep 5 &
+wait $!'
+    go_tty_run
+    [[ -f "$scratch/go-tty/label" ]] || fail "the label file is gone"
+    local last
+    last=$(tr '\r' '\n' <"$scratch/go-tty/tty" | sed 's/\x1b\[K//g' | tr -d ' ' | grep -v '^$' | tail -n 1 || true)
+    [[ "$last" != *"startingcontainer"* ]] || fail "spinner text left behind: $(cat -v "$scratch/go-tty/tty")"
+}
+
+t_spinner_term_exits_143() {
+    go_driver 'trap "prog_spin_stop; exit 143" TERM
+prog_spin_start "[7/7] container  starting container..."
+kill -TERM $$
+sleep 5 &
+wait $!'
+    local st=0
+    "$bash_abs" "$scratch/go-tty/driver.sh" </dev/null >/dev/null 2>&1 || st=$?
+    [[ "$st" -eq 143 ]] || fail "exit status $st, want 143"
+}
+
 cases=(
+    t_spinner_label_follows_the_label_file
+    t_spinner_restart_keeps_elapsed
+    t_spinner_label_no_color_has_no_escapes
+    t_redact_line_strips_userinfo
+    t_spinner_stops_on_term_and_removes_nothing_it_does_not_own
+    t_spinner_term_exits_143
     t_go_streams_home_launch_progress_to_stderr
     t_go_and_done_emit_plain_progress_without_ansi_on_pipe
     t_serve_runs_script
