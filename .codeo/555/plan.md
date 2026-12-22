@@ -121,6 +121,7 @@ Close it — re-check `keychain_locked` + `docker_reaches_keychain` on the local
 **Options:** proceed and coordinate (recommended, as in Q6 and Q8) · sequence after #556 · re-scope.
 
 **Answer:**
+Go with your picks. _(The engineer's words, given in the conversation on 2026-12-22 and copied here. Q11's recommended pick is *proceed and coordinate*.)_
 
 ## Notes
 
@@ -130,7 +131,7 @@ Close it — re-check `keychain_locked` + `docker_reaches_keychain` on the local
 files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, tests/fixtures/codeo-command-lib.sh, tests/codeo-command-go-done-serve.test.sh, tests/codeo-command.test.sh, .devcontainer/README.md, docs/setting-up.md, docs/troubleshooting.md, changelog.d/555.md, docs/plans/2026-12-22-keychain-only-when-needed-555.md, docs/plans/2026-12-22-keychain-only-when-needed-555-round-2.md
 wiki:       none
 exclusive:  none
-sequenced:  beside #554 — docs/troubleshooting.md, docs/setting-up.md and changelog.d/** overlap, different passages (Q5, Q7), #554 has merged; beside #556 — templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, docs/troubleshooting.md, .devcontainer/README.md, tests/codeo-command-go-done-serve.test.sh overlap, generated files re-run not hand-merged (Q6, Q8)
+sequenced:  beside #554 — docs/troubleshooting.md, docs/setting-up.md and changelog.d/** overlap, different passages (Q5, Q7), #554 has merged; beside #556 — templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, docs/troubleshooting.md, .devcontainer/README.md, tests/codeo-command-go-done-serve.test.sh overlap, generated files re-run not hand-merged (Q6, Q8); beside #556 — glob:templates/containers.manifest, stamp lines re-run by whichever merges second (Q11)
 ```
 
 
