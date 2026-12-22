@@ -864,7 +864,7 @@ t_go_exit_3_falls_back_to_codeo_issue() {
     go_setup "$current"
     echo 3 >"$cm_dir/hl_rc"
     echo "home-launch: no host answered" >"$cm_dir/hl_err"
-    done_run go 5
+    done_run go 5 --verbose
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
     grep -qxF 'home-launch: no host answered' "$cm_dir/err" || fail "stderr: $cm_err"
     expect_call "codeo-container.sh issue 5 feat/5-x pwd=$cm_home"
@@ -876,7 +876,7 @@ t_go_fallback_keeps_stdout_clean_and_streams_stderr() {
     echo 3 >"$cm_dir/hl_rc"
     echo "container-id-abc" >"$cm_dir/stdout_text"
     echo "build step 1" >"$cm_dir/stderr_text"
-    done_run go 5
+    done_run go 5 --verbose
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
     [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: local' ]] || fail "stdout: $cm_out"
     grep -qxF 'container-id-abc' "$cm_dir/err" || fail "stub stdout not on stderr: $cm_err"
@@ -1122,7 +1122,7 @@ t_sync_failure_does_not_stop_go() {
     grep -q '^claude ' "$cm_dir/calls" || fail "go stopped before init"
 }
 
-t_go_streams_home_launch_progress_to_stderr() {
+t_go_verbose_streams_home_launch_progress_to_stderr() {
     go_setup "$current"
     cat >"$cm_dir/clone/.devcontainer/scripts/home-launch.sh" <<'STUB'
 #!/usr/bin/env bash
@@ -1131,15 +1131,600 @@ echo "remote warning line" >&2
 echo "home-launch: started on pool2"
 STUB
     chmod +x "$cm_dir/clone/.devcontainer/scripts/home-launch.sh"
-    done_run go 5
+    done_run go 5 --verbose
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
     [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout polluted: $cm_out"
     [[ "$cm_err" == *"building remote image step 1"* && "$cm_err" == *"remote warning line"* ]] || fail "progress missing on stderr: $cm_err"
     [[ "$cm_err" != *"home-launch: started on pool2"* ]] || fail "protocol line leaked to stderr: $cm_err"
 }
 
+# go_noise_lines: the raw noise a quiet go must hide, one per line.
+go_noise_lines() {
+    printf '%s\n' '#6 CACHED' '#7 CACHED' \
+        'sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef' \
+        'home-launch: no host service configured' \
+        '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08'
+}
+
+t_go_quiet_hides_home_launch_noise() {
+    go_setup "$current"
+    go_noise_lines >"$cm_dir/hl_err"
+    done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
+    grep -q '\[1/7\] home' "$cm_dir/err" || fail "no step 1: $cm_err"
+    grep -q '\[7/7\] container  started' "$cm_dir/err" || fail "no settled step 7: $cm_err"
+    local noise
+    while IFS= read -r noise; do
+        ! grep -qF "$noise" "$cm_dir/err" || fail "noise shown: $noise in $cm_err"
+    done < <(go_noise_lines)
+}
+
+t_go_quiet_shows_todo_lines_beneath_the_step_line() {
+    go_setup "$current"
+    {
+        go_noise_lines
+        echo 'devcontainer-start: TODO — add a token'
+        echo 'devcontainer-start: what is left to do, in this order:'
+        echo '  1. run claude auth login'
+        echo 'warning: x'
+        echo
+        echo '  2. noise'
+    } >"$cm_dir/hl_err"
+    done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    local after
+    after=$(sed -n '/\[7\/7\] container  started/,$p' "$cm_dir/err" | tail -n +2)
+    [[ "$after" == $'devcontainer-start: TODO — add a token\ndevcontainer-start: what is left to do, in this order:\n  1. run claude auth login\nwarning: x' ]] ||
+        fail "lines after the step line: $after (stderr: $cm_err)"
+    [[ "$cm_err" != *"  2. noise"* ]] || fail "unrelated numbered line shown: $cm_err"
+}
+
+t_go_quiet_hides_buildkit_warning_lines() {
+    go_setup "$current"
+    {
+        go_noise_lines
+        echo '#9 4.123 warning: unused variable'
+        echo "#9 5.0 WARNING: Running pip as the 'root' user"
+        echo 'warning: real notice'
+    } >"$cm_dir/hl_err"
+    done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$cm_err" == *'warning: real notice'* ]] || fail "the real warning is missing: $cm_err"
+    [[ "$cm_err" != *'unused variable'* && "$cm_err" != *'Running pip'* ]] || fail "a BuildKit progress line is shown: $cm_err"
+}
+
+t_go_quiet_shows_plugins_failure_lines_only() {
+    go_setup "$current"
+    {
+        go_noise_lines
+        echo 'plugins: installed superpowers'
+        echo 'plugins: superpowers is not installed: check the network, then re-run this script'
+        echo 'plugins: refusing o/r@x: bad ref'
+        echo 'plugins: superpowers, codeo x'
+        echo 'devcontainer-start: TODO — plugins.sh did not finish: fix what it printed, then re-run'
+    } >"$cm_dir/hl_err"
+    done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$cm_err" == *'devcontainer-start: TODO — plugins.sh did not finish'* ]] || fail "the TODO is missing: $cm_err"
+    [[ "$cm_err" == *'plugins: superpowers is not installed: check the network'* ]] || fail "the plugins failure is hidden: $cm_err"
+    [[ "$cm_err" == *'plugins: refusing o/r@x: bad ref'* ]] || fail "the refusing line is hidden: $cm_err"
+    [[ "$cm_err" != *'installed superpowers'* && "$cm_err" != *'plugins: superpowers, codeo'* ]] || fail "a plugins success line is shown: $cm_err"
+}
+
+t_go_quiet_fallback_hides_plumbing() {
+    go_setup "$current"
+    echo 3 >"$cm_dir/hl_rc"
+    printf '%s\n' 'no pool host holds #5' 'codeo-container: building image' 'docker-desktop://x' \
+        'devcontainer-start: TODO — x' >"$cm_dir/stderr_text"
+    done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    grep -qxF 'devcontainer-start: TODO — x' "$cm_dir/err" || fail "TODO missing: $cm_err"
+    [[ "$cm_err" != *"no pool host holds"* && "$cm_err" != *"building image"* && "$cm_err" != *"docker-desktop://"* ]] ||
+        fail "plumbing shown: $cm_err"
+    [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: local' ]] || fail "stdout: $cm_out"
+}
+
+t_go_quiet_failure_shows_the_capture() {
+    go_setup "$current"
+    echo 1 >"$cm_dir/hl_rc"
+    { seq -f 'line %g' 1 11; echo 'home-launch: boom'; } >"$cm_dir/hl_err"
+    done_run go 5
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, err: $cm_err"
+    local want="codeo: go: container: home-launch: boom; the branch is pushed: retry with codeo issue 5 feat/5-x"
+    grep -qxF "$want" "$cm_dir/err" || fail "failure line: $cm_err"
+    local i
+    for i in 1 6 11; do
+        grep -qxF "line $i" "$cm_dir/err" || fail "line $i missing: $cm_err"
+    done
+    [[ "$(grep -n -xF 'line 11' "$cm_dir/err" | cut -d: -f1)" -lt "$(grep -n -xF "$want" "$cm_dir/err" | cut -d: -f1)" ]] ||
+        fail "capture not before the failure line: $cm_err"
+    [[ "$cm_out" == "" ]] || fail "stdout: $cm_out"
+    # A long capture: the last 40 lines, then the kept file's path.
+    go_setup "$current-long"
+    echo 1 >"$cm_dir/hl_rc"
+    { seq -f 'line %g' 1 99; echo 'home-launch: boom'; } >"$cm_dir/hl_err"
+    cm_tmp="$cm_dir/tmp"
+    mkdir -p "$cm_tmp"
+    done_run go 5
+    cm_tmp=""
+    [[ "$cm_status" -eq 1 ]] || fail "long: exit $cm_status, err: $cm_err"
+    grep -qxF 'line 61' "$cm_dir/err" || fail "long: line 61 (the 40th from the end) missing: $cm_err"
+    ! grep -qxF 'line 60' "$cm_dir/err" || fail "long: more than the last 40 lines: $cm_err"
+    local kept
+    kept=$(sed -n 's/^codeo: go: the full output is kept in //p' "$cm_dir/err")
+    [[ -n "$kept" && -f "$kept" ]] || fail "long: no kept file ($kept): $cm_err"
+    [[ "$(wc -l <"$kept")" -eq 100 ]] || fail "long: kept file is not the whole output"
+    rm -f "$kept"
+}
+
+t_go_quiet_fallback_failure_keeps_the_exit_code() {
+    go_setup "$current"
+    echo 3 >"$cm_dir/hl_rc"
+    echo 7 >"$cm_dir/status"
+    printf '%s\n' 'fallback line a' 'fallback line b' >"$cm_dir/stderr_text"
+    done_run go 5
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$(tail -n 1 "$cm_dir/err")" == "codeo: go: container: codeo issue 5 feat/5-x failed; the branch is pushed: retry with codeo issue 5 feat/5-x" ]] ||
+        fail "stderr: $cm_err"
+    grep -qxF 'fallback line b' "$cm_dir/err" || fail "capture not shown: $cm_err"
+}
+
+t_go_codeo_verbose_env_streams() {
+    go_setup "$current"
+    go_noise_lines >"$cm_dir/hl_err"
+    CODEO_VERBOSE=1 done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    grep -qxF '#6 CACHED' "$cm_dir/err" || fail "CODEO_VERBOSE=1 did not stream: $cm_err"
+    go_setup "$current-zero"
+    go_noise_lines >"$cm_dir/hl_err"
+    CODEO_VERBOSE=0 done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "zero: exit $cm_status, err: $cm_err"
+    ! grep -qF '#6 CACHED' "$cm_dir/err" || fail "CODEO_VERBOSE=0 streamed: $cm_err"
+    go_setup "$current-child"
+    echo 3 >"$cm_dir/hl_rc"
+    echo 'raw build noise' >"$cm_dir/stderr_text"
+    done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "child: exit $cm_status, err: $cm_err"
+    [[ "$(cat "$cm_dir/verbose_seen")" == 1 ]] || fail "quiet go: the fallback child sees $(cat "$cm_dir/verbose_seen"), want 1"
+    ! grep -qF 'raw build noise' "$cm_dir/err" || fail "quiet go streamed the child's output: $cm_err"
+    go_setup "$current-flag"
+    echo 3 >"$cm_dir/hl_rc"
+    echo 'raw build noise' >"$cm_dir/stderr_text"
+    done_run go 5 --verbose
+    grep -qxF 'raw build noise' "$cm_dir/err" || fail "go --verbose hid the child's output: $cm_err"
+    [[ "$cm_status" -eq 0 ]] || fail "flag: exit $cm_status, err: $cm_err"
+    [[ "$(cat "$cm_dir/verbose_seen")" == 1 ]] || fail "the fallback did not see CODEO_VERBOSE=1: $(cat "$cm_dir/verbose_seen")"
+}
+
+t_go_quiet_no_started_on_line_shows_the_capture() {
+    go_setup "$current"
+    echo 0 >"$cm_dir/hl_rc"
+    printf '%s\n' 'noise before a silent start' '#6 CACHED' >"$cm_dir/hl_err"
+    done_run go 5
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, err: $cm_err"
+    local want="codeo: go: container: home-launch.sh did not say where it started the container; the branch is pushed: it may be running: enter it with codeo shell 5, or see codeo list"
+    grep -qxF "$want" "$cm_dir/err" || fail "failure line: $cm_err"
+    grep -qxF 'noise before a silent start' "$cm_dir/err" || fail "capture not shown: $cm_err"
+    [[ "$(grep -n -xF '#6 CACHED' "$cm_dir/err" | cut -d: -f1)" -lt "$(grep -n -xF "$want" "$cm_dir/err" | cut -d: -f1)" ]] ||
+        fail "capture not before the failure line: $cm_err"
+}
+
+t_go_quiet_unfound_container_shows_the_capture() {
+    go_setup "$current"
+    echo 3 >"$cm_dir/hl_rc"
+    echo codeo-5 >"$cm_dir/psnames"
+    touch "$cm_dir/label_fail"
+    printf '%s\n' 'fallback noise line' >"$cm_dir/stderr_text"
+    done_run go 5
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, err: $cm_err"
+    grep -qxF 'fallback noise line' "$cm_dir/err" || fail "capture not shown: $cm_err"
+    local at after
+    at=$(grep -n -xF 'fallback noise line' "$cm_dir/err" | cut -d: -f1)
+    after=$(grep -n 'the container started; see the line above' "$cm_dir/err" | cut -d: -f1)
+    [[ -n "$after" && "$at" -lt "$after" ]] || fail "capture not before the failure line: $cm_err"
+}
+
+t_go_quiet_redacts_before_writing() {
+    go_setup "$current"
+    echo 1 >"$cm_dir/hl_rc"
+    { echo 'fetch https://user:secret@example.test/r.git'; seq -f 'line %g' 1 99; echo 'home-launch: boom'; } >"$cm_dir/hl_err"
+    cm_tmp="$cm_dir/tmp"
+    mkdir -p "$cm_tmp"
+    done_run go 5
+    cm_tmp=""
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, err: $cm_err"
+    local kept
+    kept=$(sed -n 's/^codeo: go: the full output is kept in //p' "$cm_dir/err")
+    [[ -n "$kept" && -f "$kept" ]] || fail "no kept file: $cm_err"
+    ! grep -q secret "$kept" || fail "credential reached the kept file: $(head -n 2 "$kept")"
+    grep -qF 'fetch https://example.test/r.git' "$kept" || fail "redacted line missing: $(head -n 2 "$kept")"
+    ! grep -q secret "$cm_dir/err" || fail "credential on stderr"
+    rm -f "$kept"
+}
+
+# go_pty_setup <name>: go_setup, with cm_script pointed at a wrapper that runs the launcher on a pty (script(1)): the
+# transcript lands in $cm_dir/tty, $cm_dir/typed (when present) is typed after PTY_DELAY seconds, and the launcher's
+# exit status is the wrapper's.
+go_pty_setup() {
+    go_setup "$1"
+    cm_tmp="$cm_dir/tmp"
+    mkdir -p "$cm_tmp"
+    local script_abs
+    script_abs=$(command -v script)
+    cat >"$cm_dir/pty.sh" <<WRAP
+#!/bin/bash
+cmd=\$(printf '%q ' "$bash_abs" "$script" "\$@")
+{ sleep 3; [[ ! -e "$cm_dir/typed" ]] || cat "$cm_dir/typed"; } | "$script_abs" -qec "\$cmd" "$cm_dir/tty" >/dev/null &
+wait \$!
+WRAP
+    cm_script="$cm_dir/pty.sh"
+}
+
+t_go_quiet_prompt_is_not_held_back() {
+    go_need_script || return 0
+    go_pty_setup "$current"
+    echo 3 >"$cm_dir/hl_rc"
+    cat >"$cm_home/codeo-container.sh" <<'STUB'
+#!/bin/bash
+d=${0%/home/*}
+echo "${0##*/} $* pwd=$(pwd)" >>"$d/calls"
+echo "building noise" >&2
+printf 'Create another? [y/N] '
+IFS= read -r ans
+echo "answer=$ans" >"$d/answer"
+echo "devcontainer-start: TODO — after the prompt" >&2
+exit 0
+STUB
+    echo y >"$cm_dir/typed"
+    done_run go 5
+    cm_script=""
+    cm_tmp=""
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err; tty: $(cat -v "$cm_dir/tty")"
+    [[ "$(cat "$cm_dir/answer" 2>/dev/null)" == "answer=y" ]] || fail "the fallback never got its answer: $(cat -v "$cm_dir/tty")"
+    grep -qF 'Create another? [y/N]' "$cm_dir/tty" || fail "prompt not shown: $(cat -v "$cm_dir/tty")"
+    grep -qF 'TODO — after the prompt' "$cm_dir/tty" || fail "TODO after the prompt missing: $(cat -v "$cm_dir/tty")"
+    local tty_lines
+    tty_lines=$(tr '\r' '\n' <"$cm_dir/tty")
+    ! grep -qx 'building noise' <<<"$tty_lines" || fail "noise shown: $(cat -v "$cm_dir/tty")"
+}
+
+# go_dup_stub: a fallback stub that prints an earlier noise line, the duplicate-container explanation and its prompt.
+go_dup_stub() {
+    cat >"$cm_home/codeo-container.sh" <<'STUB'
+#!/bin/bash
+d=${0%/home/*}
+echo "#6 CACHED" >&2
+echo "Issue #5 already has containers on record:"
+echo "  - codeo-5 on hostA (running)"
+echo "  - codeo-5b on hostB"
+echo "A row on another host is not proof the container still exists."
+printf 'Create another? [y/N] '
+IFS= read -r ans
+echo "answer=$ans" >"$d/answer"
+exit 0
+STUB
+}
+
+t_go_quiet_prompt_shows_the_duplicate_list_first() {
+    go_need_script || return 0
+    go_pty_setup "$current"
+    echo 3 >"$cm_dir/hl_rc"
+    go_dup_stub
+    echo y >"$cm_dir/typed"
+    done_run go 5
+    cm_script=""
+    cm_tmp=""
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err; tty: $(cat -v "$cm_dir/tty")"
+    [[ "$(cat "$cm_dir/answer" 2>/dev/null)" == "answer=y" ]] || fail "no answer: $(cat -v "$cm_dir/tty")"
+    local tty_lines p h r a
+    tty_lines=$(tr '\r' '\n' <"$cm_dir/tty")
+    p=$(grep -n 'Create another? \[y/N\]' <<<"$tty_lines" | head -n 1 | cut -d: -f1)
+    h=$(grep -n 'Issue #5 already has containers on record:' <<<"$tty_lines" | head -n 1 | cut -d: -f1)
+    r=$(grep -n '  - codeo-5b on hostB' <<<"$tty_lines" | head -n 1 | cut -d: -f1)
+    a=$(grep -n 'A row on another host is not proof' <<<"$tty_lines" | head -n 1 | cut -d: -f1)
+    [[ -n "$p" && -n "$h" && -n "$r" && -n "$a" ]] || fail "list or prompt missing: $(cat -v "$cm_dir/tty")"
+    [[ "$h" -lt "$r" && "$r" -lt "$a" && "$a" -le "$p" ]] || fail "list not before the prompt: $(cat -v "$cm_dir/tty")"
+    ! grep -qx '#6 CACHED' <<<"$tty_lines" || fail "unrelated capture shown: $(cat -v "$cm_dir/tty")"
+}
+
+t_go_verbose_prompt_shows_the_duplicate_list_once() {
+    go_need_script || return 0
+    go_pty_setup "$current"
+    echo 3 >"$cm_dir/hl_rc"
+    go_dup_stub
+    echo y >"$cm_dir/typed"
+    CODEO_VERBOSE=1 done_run go 5
+    cm_script=""
+    cm_tmp=""
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err; tty: $(cat -v "$cm_dir/tty")"
+    local tty_lines n
+    tty_lines=$(tr '\r' '\n' <"$cm_dir/tty")
+    n=$(grep -c 'Issue #5 already has containers on record:' <<<"$tty_lines" || true)
+    [[ "$n" -eq 1 ]] || fail "header shown $n times: $(cat -v "$cm_dir/tty")"
+    n=$(grep -c '  - codeo-5b on hostB' <<<"$tty_lines" || true)
+    [[ "$n" -eq 1 ]] || fail "row shown $n times: $(cat -v "$cm_dir/tty")"
+}
+
+t_go_tty_quiet_spinner_shows_live_activity() {
+    go_need_script || return 0
+    go_pty_setup "$current"
+    cat >"$cm_dir/clone/.devcontainer/scripts/home-launch.sh" <<'STUB'
+#!/usr/bin/env bash
+echo "#6 CACHED" >&2
+sleep 2
+echo "#7 exporting" >&2
+sleep 1.5
+echo "home-launch: started on pool2"
+STUB
+    chmod +x "$cm_dir/clone/.devcontainer/scripts/home-launch.sh"
+    done_run go 5
+    cm_script=""
+    cm_tmp=""
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err; tty: $(cat -v "$cm_dir/tty")"
+    local frames
+    frames=$(tr '\r' '\n' <"$cm_dir/tty")
+    grep -E '\[7/7\] container  starting container\.\.\. . #6 CACHED' <<<"$frames" >/dev/null ||
+        grep -E 'starting container\.\.\. — #6 CACHED' <<<"$frames" >/dev/null || fail "no frame with #6 CACHED: $(cat -v "$cm_dir/tty")"
+    grep -E '#6 CACHED.*\(([1-9][0-9]*)s\)' <<<"$frames" >/dev/null || fail "no elapsed counter on the #6 frame: $(cat -v "$cm_dir/tty")"
+    grep -q 'starting container\.\.\. — #7 exporting' <<<"$frames" || fail "no frame with #7 exporting: $(cat -v "$cm_dir/tty")"
+    grep -q '\[7/7\] container  started' <<<"$frames" || fail "no settled step: $(cat -v "$cm_dir/tty")"
+    # No raw noise as a line of its own (a frame carries it after the label, never alone).
+    ! grep -qx '#6 CACHED' <<<"$(tr -d '\033' <<<"$frames" | sed 's/\[K//')" || fail "raw noise line: $(cat -v "$cm_dir/tty")"
+}
+
+t_go_non_tty_announces_step_7_once() {
+    go_setup "$current"
+    go_noise_lines >"$cm_dir/hl_err"
+    done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$(grep -c '^  \[7/7\] container  starting container\.\.\.$' "$cm_dir/err")" -eq 1 ]] || fail "announce count: $cm_err"
+    ! grep -q $'\033' "$cm_dir/err" || fail "escape in non-TTY stderr"
+    ! grep -q $'\r' "$cm_dir/err" || fail "CR in non-TTY stderr"
+    go_setup "$current-off"
+    go_noise_lines >"$cm_dir/hl_err"
+    CODEO_PROGRESS=0 done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "off: exit $cm_status, err: $cm_err"
+    ! grep -q '\[7/7\]' "$cm_dir/err" || fail "CODEO_PROGRESS=0 printed a step line: $cm_err"
+    ! grep -qF '#6 CACHED' "$cm_dir/err" || fail "CODEO_PROGRESS=0 showed noise: $cm_err"
+}
+
+t_go_term_stops_spinner_and_removes_label_file() {
+    go_need_script || return 0
+    go_pty_setup "$current"
+    cat >"$cm_dir/clone/.devcontainer/scripts/home-launch.sh" <<'STUB'
+#!/usr/bin/env bash
+echo "#6 CACHED" >&2
+sleep 20
+STUB
+    chmod +x "$cm_dir/clone/.devcontainer/scripts/home-launch.sh"
+    # The wrapper TERMs the launcher itself (its exact command line) once the spinner has drawn a frame.
+    local script_abs pkill_abs
+    script_abs=$(command -v script)
+    pkill_abs=$(command -v pkill) || { echo "skip $current: no pkill"; return 0; }
+    cat >"$cm_dir/pty.sh" <<WRAP
+#!/bin/bash
+cmd=\$(printf '%q ' "$bash_abs" "$script" "\$@")
+"$script_abs" -qec "\$cmd" "$cm_dir/tty" </dev/null >/dev/null &
+sp=\$!
+for _ in {1..40}; do
+    [[ -e "$cm_dir/tty" && "\$(<"$cm_dir/tty")" == *"starting container"* ]] && break
+    sleep 0.25
+done
+sleep 1
+compgen -G "$cm_dir/tmp/codeo-go-label.*" >"$cm_dir/label_seen" || true
+"$pkill_abs" -TERM -f "^$bash_abs $script go 5\$" || true
+wait \$sp
+WRAP
+    done_run go 5
+    cm_script=""
+    [[ "$cm_status" -eq 143 ]] || fail "exit $cm_status, want 143; tty: $(cat -v "$cm_dir/tty")"
+    [[ -s "$cm_dir/label_seen" ]] || fail "no codeo-go-label.* file existed before TERM (the check below would be vacuous)"
+    local left
+    left=$(find "$cm_dir/tmp" -name 'codeo-go-label.*' 2>/dev/null)
+    cm_tmp=""
+    [[ -z "$left" ]] || fail "label file left behind: $left"
+    pkill -f "$cm_dir/clone/.devcontainer/scripts/home-launch.sh" 2>/dev/null || true
+}
+
+t_go_tty_fallback_spinner_shows_the_build_line() {
+    go_need_script || return 0
+    go_pty_setup "$current"
+    echo 3 >"$cm_dir/hl_rc"
+    cat >"$cm_home/codeo-container.sh" <<'STUB'
+#!/bin/bash
+d=${0%/home/*}
+echo "${0##*/} $* pwd=$(pwd)" >>"$d/calls"
+echo "#12 [6/9] RUN npm ci" >&2
+sleep 2.5
+exit 0
+STUB
+    done_run go 5
+    cm_script=""
+    cm_tmp=""
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err; tty: $(cat -v "$cm_dir/tty")"
+    local frames
+    frames=$(tr '\r' '\n' <"$cm_dir/tty")
+    grep -q 'starting container\.\.\. — #12 \[6/9\] RUN npm ci (' <<<"$frames" ||
+        fail "no spinner frame carrying the build line: $(cat -v "$cm_dir/tty")"
+    ! grep -qx '#12 \[6/9\] RUN npm ci' <<<"$frames" || fail "raw build line shown: $(cat -v "$cm_dir/tty")"
+}
+
+t_go_quiet_unnamed_container_shows_the_capture() {
+    go_setup "$current"
+    echo 0 >"$cm_dir/hl_rc"
+    printf '%s\n' 'noise before the name lookup' 'home-launch: started on pool2' >"$cm_dir/hl_err"
+    STUB_LOGIN="" done_run go 5
+    [[ "$cm_status" -ne 0 ]] || { echo "skip $current: the stubbed host still names the container"; return 0; }
+    grep -qxF 'noise before the name lookup' "$cm_dir/err" || fail "capture not shown: $cm_err"
+}
+
+# go_driver <body>: write $scratch/go-tty/driver.sh, which sources every helper of the rendered launcher (all of it but
+# the final main call) and then runs <body>.
+go_driver() {
+    mkdir -p "$scratch/go-tty"
+    {
+        printf '#!/usr/bin/env bash\n'
+        printf 'source <(sed '"'"'$d'"'"' "%s")\n' "$script"
+        printf '%s\n' "$1"
+    } >"$scratch/go-tty/driver.sh"
+    chmod +x "$scratch/go-tty/driver.sh"
+}
+
+# go_tty_run [VAR=value ...]: run the driver under script(1) so stderr is a terminal; transcript in $scratch/go-tty/tty.
+go_tty_run() {
+    rm -f "$scratch/go-tty/tty"
+    (cd "$scratch/go-tty" && env -i HOME="$scratch/go-tty" PATH="$PATH" "$@" \
+        script -qc "$bash_abs $scratch/go-tty/driver.sh" "$scratch/go-tty/tty" >/dev/null 2>&1) || true
+}
+
+# go_need_script: succeed when script(1) exists; otherwise print the skip line and fail.
+go_need_script() {
+    command -v script >/dev/null 2>&1 && return 0
+    echo "skip $current: tty case (no script(1) on this host)"
+    return 1
+}
+
+t_spinner_label_follows_the_label_file() {
+    go_need_script || return 0
+    go_driver 'lf="$PWD/label"; printf "%s\n" "#12 [6/9] RUN npm ci" >"$lf"
+prog_label_file=$lf
+prog_spin_start "[7/7] container  starting container..."
+sleep 1.3; printf "%s\n" "#13 exporting layers" >"$lf"
+sleep 1.8
+prog_spin_stop'
+    go_tty_run
+    grep -q '#12 \[6/9\] RUN npm ci' "$scratch/go-tty/tty" || fail "first label missing: $(cat -v "$scratch/go-tty/tty")"
+    grep -q '#13 exporting layers' "$scratch/go-tty/tty" || fail "second label missing: $(cat -v "$scratch/go-tty/tty")"
+    grep -Eq '\((2|3)s\)' "$scratch/go-tty/tty" || fail "no elapsed counter: $(cat -v "$scratch/go-tty/tty")"
+}
+
+t_spinner_restart_keeps_elapsed() {
+    go_need_script || return 0
+    go_driver 'prog_spin_start "restarted step" 7
+sleep 0.5
+prog_spin_stop'
+    go_tty_run
+    grep -Eq '\((7|8)s\)' "$scratch/go-tty/tty" || fail "no (7s) counter: $(cat -v "$scratch/go-tty/tty")"
+    ! grep -q '(0s)' "$scratch/go-tty/tty" || fail "counter restarted at 0: $(cat -v "$scratch/go-tty/tty")"
+}
+
+t_spinner_label_no_color_has_no_escapes() {
+    go_need_script || return 0
+    go_driver 'lf="$PWD/label"; printf "%s\n" "#12 [6/9] RUN npm ci" >"$lf"
+prog_label_file=$lf
+prog_spin_start "[7/7] container  starting container..."
+sleep 1.5
+prog_spin_stop'
+    go_tty_run NO_COLOR=1
+    grep -q '#12 \[6/9\] RUN npm ci' "$scratch/go-tty/tty" || fail "label missing: $(cat -v "$scratch/go-tty/tty")"
+    ! grep -q $'\033' "$scratch/go-tty/tty" || fail "escape codes under NO_COLOR: $(cat -v "$scratch/go-tty/tty")"
+}
+
+t_redact_line_strips_userinfo() {
+    go_driver 'redact_line "fetch https://user:secret@example.test/r.git ok"
+redact_line "plain line, no url"
+redact_line "a https://u:p@h/x and ssh://git@h2/y done"'
+    local out
+    out=$("$bash_abs" "$scratch/go-tty/driver.sh")
+    [[ "$(sed -n 1p <<<"$out")" == "fetch https://example.test/r.git ok" ]] || fail "one url: $out"
+    [[ "$(sed -n 2p <<<"$out")" == "plain line, no url" ]] || fail "unchanged line: $out"
+    [[ "$(sed -n 3p <<<"$out")" == "a https://h/x and ssh://h2/y done" ]] || fail "two urls: $out"
+}
+
+t_spinner_stops_on_term_and_removes_nothing_it_does_not_own() {
+    go_need_script || return 0
+    go_driver 'trap "prog_spin_stop; exit 143" TERM
+lf="$PWD/label"; printf "%s\n" "#12 building" >"$lf"
+prog_label_file=$lf
+prog_spin_start "[7/7] container  starting container..."
+sleep 0.5
+kill -TERM $$
+sleep 5 &
+wait $!'
+    go_tty_run
+    [[ -f "$scratch/go-tty/label" ]] || fail "the label file is gone"
+    # The transcript's script(1) banner lines are not spinner output; the last thing printed before "Script done" must be the erase.
+    local body
+    body=$(grep -v '^Script ' "$scratch/go-tty/tty" | tr -d '\n')
+    [[ "$body" == *$'\r\033[K' ]] || fail "the spinner line was not erased at the end: $(cat -v "$scratch/go-tty/tty")"
+    [[ "${body%$'\r\033[K'}" == *"#12 building"* ]] || fail "the spinner never showed the label: $(cat -v "$scratch/go-tty/tty")"
+}
+
+t_spinner_no_color_frame_has_fixed_width() {
+    go_need_script || return 0
+    go_driver 'lf="$PWD/label"; printf "%s\n" "#12 [6/9] RUN a-very-long-docker-step-line-xxxxxxxxxxxxxxxxx" >"$lf"
+prog_label_file=$lf
+prog_spin_start "[7/7] container  starting container..."
+sleep 1.3; printf "%s\n" "#13 done" >"$lf"
+sleep 1.8
+prog_spin_stop'
+    go_tty_run NO_COLOR=1
+    ! grep -q $'\033' "$scratch/go-tty/tty" || fail "escape codes under NO_COLOR: $(cat -v "$scratch/go-tty/tty")"
+    local frames first last
+    frames=$(grep -v '^Script ' "$scratch/go-tty/tty" | tr '\r' '\n' | sed 's/—/-/' | grep 'starting container')
+    first=$(head -n 1 <<<"$frames")
+    last=$(tail -n 1 <<<"$frames")
+    [[ "$last" == *"#13 done"* ]] || fail "last frame lacks the new text: $last"
+    [[ "$last" != *"docker-step"* ]] || fail "last frame keeps the old text: $last"
+    # A shorter text must still overwrite the longer one: frames are padded to one width (the counter may grow by a digit).
+    [[ $((${#first} - ${#last})) -le 0 ]] || fail "a shorter frame (${#last}) than the first (${#first}) would leave the old tail on screen: $frames"
+}
+
+t_spinner_no_color_frame_fits_what_stop_erases() {
+    go_need_script || return 0
+    go_driver 'prog_spin_start "[7/7] container  starting container..." 99996
+sleep 2.5
+prog_spin_stop'
+    go_tty_run NO_COLOR=1
+    local segs widest erase
+    segs=$(grep -v '^Script ' "$scratch/go-tty/tty" | tr '\r' '\n' | sed 's/—/-/')
+    widest=$(grep 'starting container' <<<"$segs" | awk '{ if (length($0) > m) m = length($0) } END { print m + 0 }')
+    erase=$(grep -E '^ +$' <<<"$segs" | awk '{ if (length($0) > m) m = length($0) } END { print m + 0 }')
+    [[ "$widest" -gt 0 ]] || fail "no frame was drawn: $(cat -v "$scratch/go-tty/tty")"
+    [[ "$erase" -ge "$widest" ]] || fail "stop erases $erase columns but a frame is $widest wide: a tail survives on the next line"
+}
+
+t_spinner_term_exits_143() {
+    go_driver 'trap "prog_spin_stop; exit 143" TERM
+prog_spin_start "[7/7] container  starting container..."
+kill -TERM $$
+sleep 5 &
+wait $!'
+    local st=0
+    "$bash_abs" "$scratch/go-tty/driver.sh" </dev/null >/dev/null 2>&1 || st=$?
+    [[ "$st" -eq 143 ]] || fail "exit status $st, want 143"
+}
+
 cases=(
-    t_go_streams_home_launch_progress_to_stderr
+    t_spinner_label_follows_the_label_file
+    t_spinner_restart_keeps_elapsed
+    t_spinner_label_no_color_has_no_escapes
+    t_redact_line_strips_userinfo
+    t_spinner_stops_on_term_and_removes_nothing_it_does_not_own
+    t_spinner_term_exits_143
+    t_spinner_no_color_frame_has_fixed_width
+    t_spinner_no_color_frame_fits_what_stop_erases
+    t_go_verbose_streams_home_launch_progress_to_stderr
+    t_go_quiet_hides_home_launch_noise
+    t_go_quiet_shows_todo_lines_beneath_the_step_line
+    t_go_quiet_hides_buildkit_warning_lines
+    t_go_quiet_shows_plugins_failure_lines_only
+    t_go_quiet_fallback_hides_plumbing
+    t_go_quiet_failure_shows_the_capture
+    t_go_quiet_fallback_failure_keeps_the_exit_code
+    t_go_codeo_verbose_env_streams
+    t_go_quiet_no_started_on_line_shows_the_capture
+    t_go_quiet_unfound_container_shows_the_capture
+    t_go_quiet_redacts_before_writing
+    t_go_quiet_prompt_is_not_held_back
+    t_go_quiet_prompt_shows_the_duplicate_list_first
+    t_go_verbose_prompt_shows_the_duplicate_list_once
+    t_go_tty_quiet_spinner_shows_live_activity
+    t_go_tty_fallback_spinner_shows_the_build_line
+    t_go_quiet_unnamed_container_shows_the_capture
+    t_go_non_tty_announces_step_7_once
+    t_go_term_stops_spinner_and_removes_label_file
     t_go_and_done_emit_plain_progress_without_ansi_on_pipe
     t_serve_runs_script
     t_serve_bad_arguments_are_usage_errors

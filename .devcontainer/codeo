@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 173
+# codeo-template: 190
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -235,12 +235,23 @@ die() {
     exit "${2:-1}"
 }
 
+# verbose_on: CODEO_VERBOSE is set to anything but empty or 0, so build and start output streams live. Commands
+# that take --verbose export CODEO_VERBOSE=1 while parsing it.
+verbose_on() { [[ -n "${CODEO_VERBOSE:-}" && "${CODEO_VERBOSE}" != 0 ]]; }
+
 # Progress feedback helpers (stderr only; never write to stdout). Interactive TTYs render a live spinner
 # with elapsed seconds and colour (honouring NO_COLOR); non-TTY stderr emits plain lines with no ANSI
 # escape codes or carriage returns. CODEO_PROGRESS=0 suppresses progress; CODEO_PROGRESS=1 forces plain
 # transient progress lines on non-TTY stderr.
 prog_spin_pid=""
 prog_step_t=0
+# prog_label_file: when it names a readable file, the spinner appends " — <its first line>" to its label
+# on every tick. The owner of the file removes it; the spinner never does.
+prog_label_file=""
+# prog_text_w: the columns of label text a spinner frame holds; prog_erase_w: the columns the NO_COLOR stop erases,
+# enough for the widest frame (the glyph, the padded text, " (<5 digits>s)" and the trailing spaces: text + 16).
+prog_text_w=62
+prog_erase_w=$((prog_text_w + 16))
 
 prog_is_tty() {
     [[ -t 2 && "${CODEO_PROGRESS:-}" != 0 ]]
@@ -260,28 +271,55 @@ prog_spin_stop() {
             if [[ -z "${NO_COLOR:-}" ]]; then
                 printf '\r\033[K' >&2 2>/dev/null || true
             else
-                printf '\r%72s\r' '' >&2 2>/dev/null || true
+                printf '\r%*s\r' "$prog_erase_w" '' >&2 2>/dev/null || true
             fi
         fi
     fi
 }
 
-# prog_spin_start <label>: on an interactive TTY, display an in-place spinner with elapsed seconds on stderr.
+# redact_line <text>: print the text with every "://<userinfo>@" replaced by "://", so a credential in a URL never
+# reaches a file or the spinner label (the bash form of redact_stream's rule in codeo-container.sh).
+redact_line() {
+    local t=$1
+    while [[ "$t" =~ ://[^/@[:space:]]*@ ]]; do
+        t=${t/"${BASH_REMATCH[0]}"/://}
+    done
+    printf '%s\n' "$t"
+}
+
+# prog_spin_start <label> [<elapsed-offset>]: on an interactive TTY, display an in-place spinner with elapsed seconds on
+# stderr, counting from the offset (default 0) so a restart can continue a step's elapsed time. When prog_label_file
+# names a readable file, its first line follows the label, control characters removed, cut to fit 72 columns.
 # Uses no ANSI escape codes when NO_COLOR is set, and interrupts its sleep immediately on TERM.
 prog_spin_start() {
-    local label=$1
+    local label=$1 start=${2:-0} pf=$prog_label_file
     prog_spin_stop
     prog_is_tty || return 0
     (
         sp=""
         trap '[ -z "$sp" ] || kill "$sp" 2>/dev/null || true; exit 0' INT TERM HUP
-        local frames='-\|/' i=0 elapsed=0 f
+        local frames='-\|/' i=0 elapsed=$start f cur text room cols pad
         while :; do
             f=${frames:$((i % 4)):1}
+            cur=''
+            if [[ -n "$pf" && -r "$pf" ]]; then
+                IFS= read -r cur <"$pf" || true
+            fi
+            cur=${cur//[[:cntrl:]]/}
+            room=$((prog_text_w - ${#label} - 3))
+            text=$label
+            cols=${#label}
+            if [[ -n "$cur" && "$room" -ge 1 ]]; then
+                cur=${cur:0:room}
+                text="$label — $cur"
+                cols=$((cols + 3 + ${#cur})) # the dash is one column, whatever its byte length
+            fi
+            pad=$((prog_text_w - cols))
+            [[ "$pad" -gt 0 ]] || pad=0
             if [[ -z "${NO_COLOR:-}" ]]; then
-                printf '\r  %s %s (%ds)\033[K' "$f" "$label" "$elapsed" >&2 2>/dev/null || exit 0
+                printf '\r  %s %s (%ds)\033[K' "$f" "$text" "$elapsed" >&2 2>/dev/null || exit 0
             else
-                printf '\r  %s %s (%ds)   ' "$f" "$label" "$elapsed" >&2 2>/dev/null || exit 0
+                printf '\r  %s %s%*s (%ds)   ' "$f" "$text" "$pad" '' "$elapsed" >&2 2>/dev/null || exit 0
             fi
             sleep 1 &
             sp=$!
@@ -535,6 +573,7 @@ ENVIRONMENT
   CODEO_HOME_SYNC   off (exactly) skips the fast-forward of the home checkout on entry; forwarded into the home container's execs
   CODEO_HOME_SYNC_TIMEOUT  seconds the sync's fetch may take (a positive integer; default 10, anything else is 10); forwarded likewise
   CODEO_PROGRESS    0 suppresses stderr progress output; 1 forces plain transient progress lines on non-TTY stderr
+  CODEO_VERBOSE     1 (or any value but 0) does the same as --verbose on go, issue and home; go's local codeo issue inherits it
   CODEO_CODE        the VS Code program codeo open runs, instead of code
   CODEO_SSH_HOST    the host name VS Code reaches this machine by; codeo open uses it only in an SSH session, where it must be set whenever a VS Code program is found
   CODEO_ROOT        the installed plugin's directory (it holds scripts/lock.sh); codeo update reads it for the plugin version
@@ -636,7 +675,7 @@ NAME
   codeo home - start the home dev container
 
 SYNOPSIS
-  codeo home [--rebuild]
+  codeo home [--rebuild] [--verbose]
 
 DESCRIPTION
   Start the home dev container from the scripts in $CODEO_HOME (default ${XDG_DATA_HOME:-~/.local/share}/codeo), downloading any
@@ -647,6 +686,7 @@ DESCRIPTION
 
 OPTIONS
   --rebuild   rebuild the container image instead of reusing it
+  --verbose   stream the raw build and start output live (not for a container a host service starts; it keeps its own default)
   -h, --help  print this help and exit
   --          end of options; an argument after it that begins with - is a usage error
 
@@ -659,6 +699,7 @@ EXIT STATUS
 ENVIRONMENT
   CODEO_OWNER     not read: you are your GitHub login (gh auth login)
   CODEO_HOME      the directory holding the scripts and sandbox clones (default ${XDG_DATA_HOME:-~/.local/share}/codeo, or ~/codeo when that already exists and is not a git checkout)
+  CODEO_VERBOSE   1 (or any value but 0) does the same as --verbose
   CODEO_RAW_URL   the base URL the scripts are downloaded from
   CODEO_REPO_URL  the repository codeo clones and records removals against
   CODEO_TRACK     the tracker script codeo rm marks removals with
@@ -756,7 +797,7 @@ NAME
   codeo issue - start work on issue N
 
 SYNOPSIS
-  codeo issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--yes] [--override <words>]
+  codeo issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--yes] [--verbose] [--override <words>]
 
 DESCRIPTION
   Start a dev container (codeo-<owner>-<N>) or an sbx sandbox for issue N on its branch. Without <branch>
@@ -772,6 +813,7 @@ OPTIONS
   --container   start a dev container
   --sandbox     start an sbx sandbox
   --yes         answer yes to the script's question, so nothing waits for input
+  --verbose     stream the raw build and start output live (not for a container a host service starts; it keeps its own default)
   --override <words>  with --rebuild, rebuild another owner's container anyway; the words are recorded on the issue first
   -h, --help    print this help and exit
   --            end of options; an argument after it that begins with - is a usage error
@@ -794,6 +836,7 @@ ENVIRONMENT
                    and CODEO_REPO_URL is not set, else from the remote
   CODEO_SBX        the sbx program to run
   CODEO_SBX_IMAGE  a file holding the one-line image pin a sandbox starts from
+  CODEO_VERBOSE    1 (or any value but 0) does the same as --verbose
   CODEO_NO_GH_AUTH
                   set (not empty or 0), every token source is ignored: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
   GH_TOKEN, GITHUB_TOKEN
@@ -1033,7 +1076,7 @@ NAME
   codeo go - start the issue and open its container
 
 SYNOPSIS
-  codeo go <N> [--container|--sandbox] [--yes]
+  codeo go <N> [--container|--sandbox] [--yes] [--verbose]
 
 DESCRIPTION
   Take issue N through its steps: keychain, home, branch, board, leases, init, verify, container. The home,
@@ -1057,6 +1100,7 @@ OPTIONS
   --container  start a dev container
   --sandbox    start an sbx sandbox
   --yes        answer yes to the script's question, so nothing waits for input
+  --verbose    stream the raw build and start output live (not for a container a host service starts; it keeps its own default)
   -h, --help   print this help and exit
   --           end of options; an argument after it that begins with - is a usage error
 
@@ -1075,6 +1119,7 @@ ENVIRONMENT
   CODEO_CONTEXT     the build context of the dev container image; it overrides the local checkout and the remote
   CODEO_SBX         the sbx program to run
   CODEO_SBX_IMAGE   a file holding the one-line image pin a sandbox starts from
+  CODEO_VERBOSE     1 (or any value but 0) does the same as --verbose, and is inherited by the local codeo issue
   CODEO_NO_GH_AUTH
                   set (not empty or 0), every token source is ignored: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
   GH_TOKEN, GITHUB_TOKEN
@@ -2088,19 +2133,22 @@ need_not_worker() {
     die "$1: this host is a worker (${name:-unnamed}); run codeo $1 on the controller"
 }
 
-# cmd_home [--rebuild]: start the home dev container; at most one argument.
+# cmd_home [--rebuild] [--verbose]: start the home dev container; the flags may come in either order.
 cmd_home() {
     need_not_worker home
-    [[ $# -le 1 ]] || short_usage
-    local a
+    local a rebuild=""
     for a in "$@"; do
-        [[ "$a" == --rebuild ]] || short_usage
+        case "$a" in
+            --rebuild) [[ -z "$rebuild" ]] || short_usage; rebuild=--rebuild ;;
+            --verbose) export CODEO_VERBOSE=1 ;;
+            *) short_usage ;;
+        esac
     done
     ensure_home
     local checkout
     checkout=$(local_checkout)
     if [[ -n "$checkout" ]]; then export CODEO_CHECKOUT="$checkout"; else unset CODEO_CHECKOUT; fi
-    run_script codeo-container.sh home "$@"
+    run_script codeo-container.sh home ${rebuild:+"$rebuild"}
 }
 
 # serve_valid_name <name>: a pool host's name. Keep in step with codeo-pool.sh and codeo-serve.sh.
@@ -2320,6 +2368,7 @@ cmd_issue() {
         case "$a" in
             --rebuild) rebuild=--rebuild ;;
             --yes) yes=--yes ;;
+            --verbose) export CODEO_VERBOSE=1 ;;
             --container | --sandbox) parse_kind_flag "$a" ;;
             --override)
                 [[ $# -ge 2 ]] || short_usage
@@ -4348,6 +4397,130 @@ go_branches() {
     printf '%s\n' "$out"
 }
 
+# go_notices <file>: print the actionable lines of a captured start (a TODO line, the "what is left to do" block with
+# its numbered lines, a warning, a plugins.sh failure message but not its success lines; never a BuildKit "#<n> "
+# progress line), and nothing else. Keep in step with cap_notices in codeo-container.sh.
+go_notices() {
+    awk '
+        /what is left to do, in this order:/ { blk = 1; print; next }
+        /^#[0-9]+ / { blk = 0; next }
+        /: TODO — / || /warning:/ || /WARNING/ { print; next }
+        /^plugins: / && !/^plugins: (installed |superpowers, codeo )/ { print; next }
+        blk && /^  [0-9]+\. / { print; next }
+        { blk = 0 }
+    ' "$1"
+}
+
+# go_spin_label: the label of the step-7 spinner while one runs, so a note or a prompt can stop it and start it again.
+go_spin_label=""
+# go_cap_file: the capture file of the start in progress (or just finished); the traps of cmd_go remove it.
+go_cap_file=""
+
+# go_spin_resume: start the step-7 spinner again, continuing its elapsed time.
+go_spin_resume() {
+    [[ -z "$go_spin_label" ]] || prog_spin_start "$go_spin_label" $((SECONDS - prog_step_t))
+}
+
+# go_note <text>: print a note on stderr between spinner frames.
+go_note() {
+    prog_spin_stop
+    printf '%s\n' "$1" >&2
+    go_spin_resume
+}
+
+# go_prompt_context <file>: before a prompt, print on stderr the lines of the capture that explain it: from the last
+# "Issue #N already has containers on record:" line to the end. Nothing when there is no such line, or under --verbose,
+# which printed every line as it came.
+go_prompt_context() {
+    local from
+    verbose_on && return 0
+    [[ -s "$1" ]] || return 0
+    from=$(grep -n -E '^Issue #[0-9]+ already has containers on record:' "$1" | tail -n 1 | cut -d: -f1) || true
+    [[ -n "$from" ]] || return 0
+    tail -n +"$from" "$1" >&2
+}
+
+# go_capture_loop <file>: read stdin as lines; each line is redacted (no credential reaches the file or the label),
+# appended to <file> and, cut to 48 characters, becomes the spinner's label. With --verbose the line is also printed on
+# stderr, except the "home-launch: started on" protocol line. A line that stays unfinished for a second and ends in
+# "[y/N] " is a prompt (codeo-track.sh confirm writes one to stdout with no newline): the spinner stops and the prompt
+# is printed at once, so it can be answered. Runs in the calling shell (lastpipe), so the spinner it restarts is the
+# caller's.
+go_capture_loop() {
+    local cf=$1 acc="" part rc l shown="" paused=0
+    while :; do
+        part="" rc=0
+        IFS= read -r -t 1 part || rc=$?
+        acc+=$part
+        if ((rc > 128)); then
+            if [[ -z "$shown" && "$acc" == *"[y/N] " ]]; then
+                prog_spin_stop
+                paused=1
+                shown=$(redact_line "$acc")
+                go_prompt_context "$cf"
+                printf '%s' "$shown" >&2
+            fi
+            continue
+        fi
+        if ((rc != 0)) && [[ -z "$acc" ]]; then
+            break
+        fi
+        l=$acc
+        if [[ "$l" == *://*@* ]]; then
+            l=$(redact_line "$l")
+        fi
+        # The prompt was printed already; what follows it on the same line is all that is new.
+        if [[ -n "$shown" && "$l" == "$shown"* ]]; then
+            l=${l#"$shown"}
+        fi
+        printf '%s\n' "$l" >>"$cf"
+        if [[ "$l" != "home-launch: started on "* ]]; then
+            if [[ -n "$prog_label_file" ]]; then
+                printf '%s\n' "${l:0:48}" >"$prog_label_file"
+            fi
+            if verbose_on; then
+                printf '%s\n' "$l" >&2
+            fi
+        fi
+        if ((paused)); then
+            paused=0
+            go_spin_resume
+        fi
+        acc="" shown=""
+        if ((rc != 0)); then
+            break
+        fi
+    done
+}
+
+# go_run_captured <file> <command...>: run the command with both streams read by go_capture_loop; returns its status.
+go_run_captured() {
+    local cf=$1 rc=0 had=0
+    shift
+    ! shopt -q lastpipe || had=1
+    shopt -s lastpipe
+    { "$@" >&2; } 2>&1 | go_capture_loop "$cf" || rc=${PIPESTATUS[0]}
+    ((had)) || shopt -u lastpipe
+    return "$rc"
+}
+
+# go_capture_tail <file>: after a failed start, show what it printed: the whole capture when it has 60 lines or fewer,
+# else its last 40 lines and where the full output is kept (returns 1: the file stays). Nothing under --verbose, which
+# printed it as it came.
+go_capture_tail() {
+    local lines
+    prog_spin_stop
+    verbose_on && return 0
+    lines=$(wc -l <"$1")
+    if ((lines <= 60)); then
+        cat "$1" >&2
+        return 0
+    fi
+    tail -n 40 "$1" >&2
+    printf 'codeo: go: the full output is kept in %s\n' "$1" >&2
+    return 1
+}
+
 # go_start_container <N> <branch> <yes> <kind>: start issue N's container or sandbox and set go_host (the pool host's
 # name, or local) and go_name. A sandbox, and a container where home-launch.sh has no service (exit 3) or is not in
 # the home (exit 127), start through codeo issue on this machine; a container where it answers is started by it on the
@@ -4360,36 +4533,46 @@ go_start_container() {
     go_host=local go_name=""
     if [[ "$kind" == container ]]; then
         errf=$(mktemp) || go_fail container "could not create a temporary file"
-        # Stream home-launch.sh progress live to stderr (stdout stays the three go lines); keep the full output in errf.
-        local l
-        { home_exec bash .devcontainer/scripts/home-launch.sh start "$n" "$branch" >&2; } 2>&1 | while IFS= read -r l; do
-            printf '%s\n' "$l" >>"$errf"
-            [[ "$l" == "home-launch: started on "* ]] || printf '%s\n' "$l" >&2
-        done || rc=${PIPESTATUS[0]}
+        go_cap_file=$errf
+        # home-launch.sh's output (stdout stays the three go lines) is captured; --verbose streams it as it comes.
+        go_run_captured "$errf" home_exec bash .devcontainer/scripts/home-launch.sh start "$n" "$branch" || rc=$?
         if [[ $rc -eq 0 ]]; then
             line=$(grep -h -m1 '^home-launch: started on ' "$errf") || line=""
-            rm -f "$errf"
             go_host=${line#home-launch: started on }
+            if [[ -z "$line" || -z "$go_host" ]]; then
+                if go_capture_tail "$errf"; then rm -f "$errf"; fi
+                go_cap_file=""
+            fi
             [[ -n "$line" && -n "$go_host" ]] || go_fail container "home-launch.sh did not say where it started the container; the branch is pushed: it may be running: enter it with codeo shell $n, or see codeo list"
-            go_name=$(container_name "$n") || exit 1
+            go_name=$(container_name "$n") || {
+                if go_capture_tail "$errf"; then rm -f "$errf"; fi
+                go_cap_file=""
+                exit 1
+            }
             return 0
         fi
         if [[ $rc -eq 127 ]]; then
-            echo "codeo: note: go: container: home-launch.sh is not in the home; starting on this machine" >&2
+            go_note "codeo: note: go: container: home-launch.sh is not in the home; starting on this machine"
         elif [[ $rc -ne 3 ]]; then
             reason=$(grep -h -E '^(home-launch|serve):' "$errf" | tail -n 1) || reason=""
-            rm -f "$errf"
+            if go_capture_tail "$errf"; then rm -f "$errf"; fi
+            go_cap_file=""
             go_fail container "${reason:-home-launch.sh exited $rc}; the branch is pushed: retry with codeo issue $n $branch"
         fi
         rm -f "$errf"
+        go_cap_file=""
     fi
     errf=$(mktemp) || go_fail container "could not create a temporary file"
+    go_cap_file=$errf
     rc=0
-    # Both streams go to stderr as they arrive (stdout stays the three go lines); tee keeps a copy for the lookup below.
-    { CODEO_ISSUE_QUIET_POOL_NOTE=1 "$BASH" "${BASH_SOURCE[0]}" "${issue_args[@]}" >&2; } 2>&1 | tee "$errf" >&2 || rc=${PIPESTATUS[0]}
+    # Both streams are captured (stdout stays the three go lines); the capture is read for the lookup below. The child
+    # alone gets CODEO_VERBOSE=1, so it streams its build output raw to go_capture_loop (the spinner's live label, one
+    # redaction, one failure view) instead of keeping a private log; go's own verbose_on stays as the caller set it.
+    go_run_captured "$errf" env CODEO_VERBOSE=1 CODEO_ISSUE_QUIET_POOL_NOTE=1 "$BASH" "${BASH_SOURCE[0]}" "${issue_args[@]}" || rc=$?
     if [[ $rc -ne 0 ]]; then
         reason=$(grep -h -m1 'it may be on a host that did not answer:' "$errf") || reason=""
-        rm -f "$errf"
+        if go_capture_tail "$errf"; then rm -f "$errf"; fi
+        go_cap_file=""
         if [[ -n "$reason" ]]; then
             reason=${reason#*did not answer:}
             reason=${reason%%)*}
@@ -4398,9 +4581,12 @@ go_start_container() {
         fi
         go_fail container "codeo ${issue_args[*]} failed; the branch is pushed: retry with codeo ${issue_args[*]}"
     fi
-    rm -f "$errf"
     if [[ "$kind" == container ]]; then
-        go_name=$(find_container "$n") || go_fail container "the container started; see the line above; the branch is pushed, run codeo go $n again"
+        go_name=$(find_container "$n") || {
+            if go_capture_tail "$errf"; then rm -f "$errf"; fi
+            go_cap_file=""
+            go_fail container "the container started; see the line above; the branch is pushed, run codeo go $n again"
+        }
     else
         go_name=codeo-$n
     fi
@@ -4421,15 +4607,16 @@ cmd_go() {
         case "$arg" in
             --container | --sandbox) parse_kind_flag "$arg" ;;
             --yes) yes=--yes ;;
+            --verbose) export CODEO_VERBOSE=1 ;;
             -*) short_usage ;;
             *) [[ -z "$n" ]] || short_usage; n=$arg ;;
         esac
     done
     [[ -n "$n" ]] && valid_number "$n" || short_usage
     need_not_worker go
-    trap prog_spin_stop EXIT
-    trap 'prog_spin_stop; exit 130' INT
-    trap 'prog_spin_stop; exit 143' TERM
+    trap 'prog_spin_stop; rm -f "$prog_label_file" "$go_cap_file"' EXIT
+    trap 'prog_spin_stop; rm -f "$prog_label_file" "$go_cap_file"; exit 130' INT
+    trap 'prog_spin_stop; rm -f "$prog_label_file" "$go_cap_file"; exit 143' TERM
     keychain_check
     go_step_tag="[1/7] home"
     prog_step_start "$go_step_tag" "checking home..."
@@ -4564,11 +4751,25 @@ cmd_go() {
     kind=$kind_flag
     [[ -n "$kind" ]] || kind=$(saved_default)
     [[ "$kind" == sandbox ]] || kind=container
-    prog_step_t=$SECONDS
-    [[ "${CODEO_PROGRESS:-}" == 0 ]] || printf '  %s  starting %s...\n' "$go_step_tag" "$kind" >&2 2>/dev/null || true
+    if verbose_on; then
+        prog_step_t=$SECONDS
+        [[ "${CODEO_PROGRESS:-}" == 0 ]] || printf '  %s  starting %s...\n' "$go_step_tag" "$kind" >&2 2>/dev/null || true
+    else
+        if prog_is_tty; then
+            prog_label_file=$(mktemp "${TMPDIR:-/tmp}/codeo-go-label.XXXXXX") || prog_label_file=""
+            go_spin_label="$go_step_tag  starting $kind..."
+        fi
+        prog_step_start "$go_step_tag" "starting $kind..." 1
+    fi
     go_start_container "$n" "$branch" "$yes" "$kind"
     prog_step_done "$go_step_tag" "started $go_name on $go_host"
     go_step_tag=""
+    go_spin_label=""
+    if [[ -n "$go_cap_file" ]]; then
+        verbose_on || go_notices "$go_cap_file" >&2
+        rm -f "$go_cap_file" "$prog_label_file"
+        go_cap_file="" prog_label_file=""
+    fi
     printf '%s: %s\nbranch: %s\nhost: %s\n' "$kind" "$go_name" "$branch" "$go_host"
 }
 
@@ -4683,13 +4884,13 @@ A bad or missing argument, or an unknown command, prints a short usage on stderr
 after a \fB\-\-\fR, an argument that begins with \- is a usage error.
 .SH COMMANDS
 .TP
-\fBcodeo home\fR [\fB\-\-rebuild\fR]
+\fBcodeo home\fR [\fB\-\-rebuild\fR] [\fB\-\-verbose\fR]
 Start the home dev container from the scripts in \fB$CODEO_HOME\fR, downloading any that are missing.
 It is the container \fBcodeo shell home\fR opens a shell in.
 It first fast\-forwards the home checkout in the container to origin when that checkout is clean on the base branch; a line starting \fBhome:\fR says what it did or why it did not (\fBCODEO_HOME_SYNC=off\fR skips it).
 It runs only on the controller of a pool; a worker refuses it.
 .TP
-\fBcodeo issue\fR \fIN\fR [\fIbranch\fR] [\fB\-\-rebuild\fR] [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-yes\fR] [\fB\-\-override\fR \fIwords\fR]
+\fBcodeo issue\fR \fIN\fR [\fIbranch\fR] [\fB\-\-rebuild\fR] [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-yes\fR] [\fB\-\-verbose\fR] [\fB\-\-override\fR \fIwords\fR]
 Start a dev container (\fBcodeo\-\fIowner\fB\-\fIN\fR) or an sbx sandbox for issue \fIN\fR on its branch.
 The owner is your GitHub login, read with \fBgh api user\fR, so \fBgh\fR must be signed in on the host; the volume has the container's name, the image is \fBcodeo\-dev:\fR\fIcontainer name\fR, and the clone folder inside stays \fBcodeo\-\fIN\fR.
 A container named \fBcodeo\-\fIN\fR is found only when its owner label is your login; one with no owner label, or another owner's, is refused, and so is a volume with no owner label. Remove an unlabelled one with \fBdocker rm\fR or \fBdocker volume rm\fR.
@@ -4740,7 +4941,7 @@ It refuses (exit 1, nothing removed) a container that belongs to another owner o
 \fB\-\-override\fR \fIwords\fR acts on that owner's container anyway: the words are recorded in the issue's tracking comment, once, before anything changes, and nothing is touched when the record fails.
 \fB\-\-force\fR does not replace it, \fBcodeo home\fR has none, it is not forwarded to a pool host (run the command there), and with a sandbox it is a usage error.
 .TP
-\fBcodeo go\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-yes\fR]
+\fBcodeo go\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-yes\fR] [\fB\-\-verbose\fR]
 Take issue \fIN\fR through its steps: keychain, home, branch, board, leases, init, verify, container.
 The home, board, leases, init and container start steps run in the home container (\fBcodeo\-\fIowner\fB\-home\fR), which starts when it is stopped; a home checkout takes its place only when \fBCODEO_HOME_CLONE\fR names one, or when there is no home container and the current directory is one.
 The leases and the container start also run in the home.
@@ -4910,6 +5111,9 @@ Rebuild the container image instead of reusing it (\fBhome\fR, \fBissue\fR); a c
 \fB\-\-yes\fR
 Answer yes to the script's question, so nothing waits for input (\fBissue\fR, \fBgo\fR).
 .TP
+\fB\-\-verbose\fR
+Stream the raw build and start output live instead of capturing it. It applies to the local \fBcodeo issue\fR that \fBcodeo go\fR falls back to and to \fBcodeo issue\fR and \fBcodeo home\fR; a container started through a host service (a pool host, or a single\-host service on this machine) keeps the service's own default, and its failure output comes back through ssh into the capture.
+.TP
 \fB\-\-force\fR
 Remove even when the container holds unsaved work, or when the check cannot run (\fBrm\fR).
 .TP
@@ -5062,6 +5266,9 @@ The Mac \fBcodeo gate\fR runs \fBtests/mac\-check.sh\fR on over ssh; it override
 .TP
 .B CODEO_PROGRESS
 When \fB0\fR, suppresses stderr progress output; when \fB1\fR, emits plain transient wait lines even when stderr is not a terminal.
+.TP
+.B CODEO_VERBOSE
+When set to anything but empty or \fB0\fR, does the same as \fB\-\-verbose\fR: it applies to the local \fBcodeo issue\fR that \fBcodeo go\fR falls back to and to \fBcodeo issue\fR and \fBcodeo home\fR, not to a container started through a host service.
 .TP
 .B NO_COLOR
 When set to any non\-empty value, disables ANSI colour output in \fBcodeo update \-\-color=auto\fR and in TTY progress indicators.
