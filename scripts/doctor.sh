@@ -33,7 +33,8 @@
 #                    gatekeeper's tools (flock, setsid with --wait, git, gh, jq, shellcheck, and tar when gate.macMode is not off) are found, an
 #                    installed shellcheck other than the one tools/shellcheck.sh pins fails, a missing timeout is a warning, and
 #                    with gate.macMode not off a gate.macHost (or CODEO_GATE_MAC_HOST) answers ssh. In a container or
-#                    sandbox (CODEO_DOCKERENV, CODEO_CONTAINERENV or CODEO_SANDBOX_MARK present) none of those probes runs: the
+#                    sandbox (the file CODEO_DOCKERENV, CODEO_CONTAINERENV or CODEO_SANDBOX_MARK points at exists; defaults
+#                    /.dockerenv, /run/.containerenv and ~/.codeo-sandbox) none of those probes runs: the
 #                    settings and the user file are still validated, and the row is unverified,
 #                    "host-only checks skipped inside a container". The ruleset rows
 #                    follow the committed gate.mode, not the effective one: under a committed local, ruleset and the five
