@@ -1306,3 +1306,4 @@
 | `qc:531:F2` | #531 plan file Mermaid label renders wrongly | dismissed — cosmetic Mermaid label nit in a finished archived plan file | 2026-12-22 |
 | `scan:531` | every item decided | scanned | 2026-12-22 |
 | `issue:554` | Filed, no branch or PR, board Status `Backlog`: skip host-only gate probes in /codeo:doctor inside a container | ready | 2026-12-22 |
+| `issue:556` | Filed, no branch or PR, board Status `Backlog`: keep codeo progress output quiet on success | ready | 2026-12-22 |
