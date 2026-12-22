@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 179
+# codeo-template: 181
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -4393,6 +4393,114 @@ go_branches() {
     printf '%s\n' "$out"
 }
 
+# go_notices <file>: print the actionable lines of a captured start (a TODO line, the "what is left to do" block with
+# its numbered lines, a warning), and nothing else. Keep in step with cap_notices in codeo-container.sh.
+go_notices() {
+    awk '
+        /what is left to do, in this order:/ { blk = 1; print; next }
+        /: TODO — / || /warning:/ || /WARNING/ { print; next }
+        blk && /^  [0-9]+\. / { print; next }
+        { blk = 0 }
+    ' "$1"
+}
+
+# go_spin_label: the label of the step-7 spinner while one runs, so a note or a prompt can stop it and start it again.
+go_spin_label=""
+# go_cap_file: the capture file of the start in progress (or just finished); the traps of cmd_go remove it.
+go_cap_file=""
+
+# go_spin_resume: start the step-7 spinner again, continuing its elapsed time.
+go_spin_resume() {
+    [[ -z "$go_spin_label" ]] || prog_spin_start "$go_spin_label" $((SECONDS - prog_step_t))
+}
+
+# go_note <text>: print a note on stderr between spinner frames.
+go_note() {
+    prog_spin_stop
+    printf '%s\n' "$1" >&2
+    go_spin_resume
+}
+
+# go_capture_loop <file>: read stdin as lines; each line is redacted (no credential reaches the file or the label),
+# appended to <file> and, cut to 48 characters, becomes the spinner's label. With --verbose the line is also printed on
+# stderr, except the "home-launch: started on" protocol line. A line that stays unfinished for a second and ends in
+# "[y/N] " is a prompt (codeo-track.sh confirm writes one to stdout with no newline): the spinner stops and the prompt
+# is printed at once, so it can be answered. Runs in the calling shell (lastpipe), so the spinner it restarts is the
+# caller's.
+go_capture_loop() {
+    local cf=$1 acc="" part rc l shown="" paused=0
+    while :; do
+        part="" rc=0
+        IFS= read -r -t 1 part || rc=$?
+        acc+=$part
+        if ((rc > 128)); then
+            if [[ -z "$shown" && "$acc" == *"[y/N] " ]]; then
+                prog_spin_stop
+                paused=1
+                shown=$(redact_line "$acc")
+                printf '%s' "$shown" >&2
+            fi
+            continue
+        fi
+        if ((rc != 0)) && [[ -z "$acc" ]]; then
+            break
+        fi
+        l=$acc
+        if [[ "$l" == *://*@* ]]; then
+            l=$(redact_line "$l")
+        fi
+        # The prompt was printed already; what follows it on the same line is all that is new.
+        if [[ -n "$shown" && "$l" == "$shown"* ]]; then
+            l=${l#"$shown"}
+        fi
+        printf '%s\n' "$l" >>"$cf"
+        if [[ "$l" != "home-launch: started on "* ]]; then
+            if [[ -n "$prog_label_file" ]]; then
+                printf '%s\n' "${l:0:48}" >"$prog_label_file"
+            fi
+            if verbose_on; then
+                printf '%s\n' "$l" >&2
+            fi
+        fi
+        if ((paused)); then
+            paused=0
+            go_spin_resume
+        fi
+        acc="" shown=""
+        if ((rc != 0)); then
+            break
+        fi
+    done
+}
+
+# go_run_captured <file> <command...>: run the command with both streams read by go_capture_loop; returns its status.
+go_run_captured() {
+    local cf=$1 rc=0 had=0
+    shift
+    ! shopt -q lastpipe || had=1
+    shopt -s lastpipe
+    { "$@" >&2; } 2>&1 | go_capture_loop "$cf" || rc=${PIPESTATUS[0]}
+    ((had)) || shopt -u lastpipe
+    return "$rc"
+}
+
+# go_capture_tail <file>: after a failed start, show what it printed: the whole capture when it has 60 lines or fewer,
+# else its last 40 lines and where the full output is kept (returns 1: the file stays). Nothing under --verbose, which
+# printed it as it came.
+go_capture_tail() {
+    local lines
+    prog_spin_stop
+    verbose_on && return 0
+    lines=$(wc -l <"$1")
+    if ((lines <= 60)); then
+        cat "$1" >&2
+        return 0
+    fi
+    tail -n 40 "$1" >&2
+    printf 'codeo: go: the full output is kept in %s\n' "$1" >&2
+    return 1
+}
+
 # go_start_container <N> <branch> <yes> <kind>: start issue N's container or sandbox and set go_host (the pool host's
 # name, or local) and go_name. A sandbox, and a container where home-launch.sh has no service (exit 3) or is not in
 # the home (exit 127), start through codeo issue on this machine; a container where it answers is started by it on the
@@ -4405,36 +4513,36 @@ go_start_container() {
     go_host=local go_name=""
     if [[ "$kind" == container ]]; then
         errf=$(mktemp) || go_fail container "could not create a temporary file"
-        # Stream home-launch.sh progress live to stderr (stdout stays the three go lines); keep the full output in errf.
-        local l
-        { home_exec bash .devcontainer/scripts/home-launch.sh start "$n" "$branch" >&2; } 2>&1 | while IFS= read -r l; do
-            printf '%s\n' "$l" >>"$errf"
-            [[ "$l" == "home-launch: started on "* ]] || printf '%s\n' "$l" >&2
-        done || rc=${PIPESTATUS[0]}
+        go_cap_file=$errf
+        # home-launch.sh's output (stdout stays the three go lines) is captured; --verbose streams it as it comes.
+        go_run_captured "$errf" home_exec bash .devcontainer/scripts/home-launch.sh start "$n" "$branch" || rc=$?
         if [[ $rc -eq 0 ]]; then
             line=$(grep -h -m1 '^home-launch: started on ' "$errf") || line=""
-            rm -f "$errf"
             go_host=${line#home-launch: started on }
             [[ -n "$line" && -n "$go_host" ]] || go_fail container "home-launch.sh did not say where it started the container; the branch is pushed: it may be running: enter it with codeo shell $n, or see codeo list"
             go_name=$(container_name "$n") || exit 1
             return 0
         fi
         if [[ $rc -eq 127 ]]; then
-            echo "codeo: note: go: container: home-launch.sh is not in the home; starting on this machine" >&2
+            go_note "codeo: note: go: container: home-launch.sh is not in the home; starting on this machine"
         elif [[ $rc -ne 3 ]]; then
             reason=$(grep -h -E '^(home-launch|serve):' "$errf" | tail -n 1) || reason=""
-            rm -f "$errf"
+            if go_capture_tail "$errf"; then rm -f "$errf"; fi
+            go_cap_file=""
             go_fail container "${reason:-home-launch.sh exited $rc}; the branch is pushed: retry with codeo issue $n $branch"
         fi
         rm -f "$errf"
+        go_cap_file=""
     fi
     errf=$(mktemp) || go_fail container "could not create a temporary file"
+    go_cap_file=$errf
     rc=0
-    # Both streams go to stderr as they arrive (stdout stays the three go lines); tee keeps a copy for the lookup below.
-    { CODEO_ISSUE_QUIET_POOL_NOTE=1 "$BASH" "${BASH_SOURCE[0]}" "${issue_args[@]}" >&2; } 2>&1 | tee "$errf" >&2 || rc=${PIPESTATUS[0]}
+    # Both streams are captured (stdout stays the three go lines); the capture is read for the lookup below.
+    go_run_captured "$errf" env CODEO_ISSUE_QUIET_POOL_NOTE=1 "$BASH" "${BASH_SOURCE[0]}" "${issue_args[@]}" || rc=$?
     if [[ $rc -ne 0 ]]; then
         reason=$(grep -h -m1 'it may be on a host that did not answer:' "$errf") || reason=""
-        rm -f "$errf"
+        if go_capture_tail "$errf"; then rm -f "$errf"; fi
+        go_cap_file=""
         if [[ -n "$reason" ]]; then
             reason=${reason#*did not answer:}
             reason=${reason%%)*}
@@ -4443,7 +4551,6 @@ go_start_container() {
         fi
         go_fail container "codeo ${issue_args[*]} failed; the branch is pushed: retry with codeo ${issue_args[*]}"
     fi
-    rm -f "$errf"
     if [[ "$kind" == container ]]; then
         go_name=$(find_container "$n") || go_fail container "the container started; see the line above; the branch is pushed, run codeo go $n again"
     else
@@ -4473,9 +4580,9 @@ cmd_go() {
     done
     [[ -n "$n" ]] && valid_number "$n" || short_usage
     need_not_worker go
-    trap prog_spin_stop EXIT
-    trap 'prog_spin_stop; exit 130' INT
-    trap 'prog_spin_stop; exit 143' TERM
+    trap 'prog_spin_stop; rm -f "$prog_label_file" "$go_cap_file"' EXIT
+    trap 'prog_spin_stop; rm -f "$prog_label_file" "$go_cap_file"; exit 130' INT
+    trap 'prog_spin_stop; rm -f "$prog_label_file" "$go_cap_file"; exit 143' TERM
     keychain_check
     go_step_tag="[1/7] home"
     prog_step_start "$go_step_tag" "checking home..."
@@ -4610,11 +4717,25 @@ cmd_go() {
     kind=$kind_flag
     [[ -n "$kind" ]] || kind=$(saved_default)
     [[ "$kind" == sandbox ]] || kind=container
-    prog_step_t=$SECONDS
-    [[ "${CODEO_PROGRESS:-}" == 0 ]] || printf '  %s  starting %s...\n' "$go_step_tag" "$kind" >&2 2>/dev/null || true
+    if verbose_on; then
+        prog_step_t=$SECONDS
+        [[ "${CODEO_PROGRESS:-}" == 0 ]] || printf '  %s  starting %s...\n' "$go_step_tag" "$kind" >&2 2>/dev/null || true
+    else
+        if prog_is_tty; then
+            prog_label_file=$(mktemp "${TMPDIR:-/tmp}/codeo-go-label.XXXXXX") || prog_label_file=""
+            go_spin_label="$go_step_tag  starting $kind..."
+        fi
+        prog_step_start "$go_step_tag" "starting $kind..." 1
+    fi
     go_start_container "$n" "$branch" "$yes" "$kind"
     prog_step_done "$go_step_tag" "started $go_name on $go_host"
     go_step_tag=""
+    go_spin_label=""
+    if [[ -n "$go_cap_file" ]]; then
+        verbose_on || go_notices "$go_cap_file" >&2
+        rm -f "$go_cap_file" "$prog_label_file"
+        go_cap_file="" prog_label_file=""
+    fi
     printf '%s: %s\nbranch: %s\nhost: %s\n' "$kind" "$go_name" "$branch" "$go_host"
 }
 
