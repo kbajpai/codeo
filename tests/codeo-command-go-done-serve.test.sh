@@ -1180,6 +1180,20 @@ t_go_quiet_shows_todo_lines_beneath_the_step_line() {
     [[ "$cm_err" != *"  2. noise"* ]] || fail "unrelated numbered line shown: $cm_err"
 }
 
+t_go_quiet_hides_buildkit_warning_lines() {
+    go_setup "$current"
+    {
+        go_noise_lines
+        echo '#9 4.123 warning: unused variable'
+        echo "#9 5.0 WARNING: Running pip as the 'root' user"
+        echo 'warning: real notice'
+    } >"$cm_dir/hl_err"
+    done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$cm_err" == *'warning: real notice'* ]] || fail "the real warning is missing: $cm_err"
+    [[ "$cm_err" != *'unused variable'* && "$cm_err" != *'Running pip'* ]] || fail "a BuildKit progress line is shown: $cm_err"
+}
+
 t_go_quiet_fallback_hides_plumbing() {
     go_setup "$current"
     echo 3 >"$cm_dir/hl_rc"
@@ -1582,6 +1596,20 @@ prog_spin_stop'
     [[ $((${#first} - ${#last})) -le 0 ]] || fail "a shorter frame (${#last}) than the first (${#first}) would leave the old tail on screen: $frames"
 }
 
+t_spinner_no_color_frame_fits_what_stop_erases() {
+    go_need_script || return 0
+    go_driver 'prog_spin_start "[7/7] container  starting container..." 99996
+sleep 2.5
+prog_spin_stop'
+    go_tty_run NO_COLOR=1
+    local segs widest erase
+    segs=$(grep -v '^Script ' "$scratch/go-tty/tty" | tr '\r' '\n' | sed 's/—/-/')
+    widest=$(grep 'starting container' <<<"$segs" | awk '{ if (length($0) > m) m = length($0) } END { print m + 0 }')
+    erase=$(grep -E '^ +$' <<<"$segs" | awk '{ if (length($0) > m) m = length($0) } END { print m + 0 }')
+    [[ "$widest" -gt 0 ]] || fail "no frame was drawn: $(cat -v "$scratch/go-tty/tty")"
+    [[ "$erase" -ge "$widest" ]] || fail "stop erases $erase columns but a frame is $widest wide: a tail survives on the next line"
+}
+
 t_spinner_term_exits_143() {
     go_driver 'trap "prog_spin_stop; exit 143" TERM
 prog_spin_start "[7/7] container  starting container..."
@@ -1601,9 +1629,11 @@ cases=(
     t_spinner_stops_on_term_and_removes_nothing_it_does_not_own
     t_spinner_term_exits_143
     t_spinner_no_color_frame_has_fixed_width
+    t_spinner_no_color_frame_fits_what_stop_erases
     t_go_verbose_streams_home_launch_progress_to_stderr
     t_go_quiet_hides_home_launch_noise
     t_go_quiet_shows_todo_lines_beneath_the_step_line
+    t_go_quiet_hides_buildkit_warning_lines
     t_go_quiet_fallback_hides_plumbing
     t_go_quiet_failure_shows_the_capture
     t_go_quiet_fallback_failure_keeps_the_exit_code

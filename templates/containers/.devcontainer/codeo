@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 184
+# codeo-template: 187
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -248,6 +248,10 @@ prog_step_t=0
 # prog_label_file: when it names a readable file, the spinner appends " — <its first line>" to its label
 # on every tick. The owner of the file removes it; the spinner never does.
 prog_label_file=""
+# prog_text_w: the columns of label text a spinner frame holds; prog_erase_w: the columns the NO_COLOR stop erases,
+# enough for the widest frame (the glyph, the padded text, " (<5 digits>s)" and the trailing spaces: text + 16).
+prog_text_w=62
+prog_erase_w=$((prog_text_w + 16))
 
 prog_is_tty() {
     [[ -t 2 && "${CODEO_PROGRESS:-}" != 0 ]]
@@ -267,7 +271,7 @@ prog_spin_stop() {
             if [[ -z "${NO_COLOR:-}" ]]; then
                 printf '\r\033[K' >&2 2>/dev/null || true
             else
-                printf '\r%72s\r' '' >&2 2>/dev/null || true
+                printf '\r%*s\r' "$prog_erase_w" '' >&2 2>/dev/null || true
             fi
         fi
     fi
@@ -302,7 +306,7 @@ prog_spin_start() {
                 IFS= read -r cur <"$pf" || true
             fi
             cur=${cur//[[:cntrl:]]/}
-            room=$((62 - ${#label} - 3))
+            room=$((prog_text_w - ${#label} - 3))
             text=$label
             cols=${#label}
             if [[ -n "$cur" && "$room" -ge 1 ]]; then
@@ -310,7 +314,7 @@ prog_spin_start() {
                 text="$label — $cur"
                 cols=$((cols + 3 + ${#cur})) # the dash is one column, whatever its byte length
             fi
-            pad=$((62 - cols))
+            pad=$((prog_text_w - cols))
             [[ "$pad" -gt 0 ]] || pad=0
             if [[ -z "${NO_COLOR:-}" ]]; then
                 printf '\r  %s %s (%ds)\033[K' "$f" "$text" "$elapsed" >&2 2>/dev/null || exit 0
@@ -682,7 +686,7 @@ DESCRIPTION
 
 OPTIONS
   --rebuild   rebuild the container image instead of reusing it
-  --verbose   stream the raw build and start output live instead of capturing it (on this machine; a pool host keeps its own default)
+  --verbose   stream the raw build and start output live (not for a container a host service starts; it keeps its own default)
   -h, --help  print this help and exit
   --          end of options; an argument after it that begins with - is a usage error
 
@@ -809,7 +813,7 @@ OPTIONS
   --container   start a dev container
   --sandbox     start an sbx sandbox
   --yes         answer yes to the script's question, so nothing waits for input
-  --verbose     stream the raw build and start output live instead of capturing it (on this machine; a pool host keeps its own default)
+  --verbose     stream the raw build and start output live (not for a container a host service starts; it keeps its own default)
   --override <words>  with --rebuild, rebuild another owner's container anyway; the words are recorded on the issue first
   -h, --help    print this help and exit
   --            end of options; an argument after it that begins with - is a usage error
@@ -1096,7 +1100,7 @@ OPTIONS
   --container  start a dev container
   --sandbox    start an sbx sandbox
   --yes        answer yes to the script's question, so nothing waits for input
-  --verbose    stream the raw build and start output live instead of capturing it (on this machine; a pool host keeps its own default)
+  --verbose    stream the raw build and start output live (not for a container a host service starts; it keeps its own default)
   -h, --help   print this help and exit
   --           end of options; an argument after it that begins with - is a usage error
 
@@ -4394,10 +4398,12 @@ go_branches() {
 }
 
 # go_notices <file>: print the actionable lines of a captured start (a TODO line, the "what is left to do" block with
-# its numbered lines, a warning), and nothing else. Keep in step with cap_notices in codeo-container.sh.
+# its numbered lines, a warning; never a BuildKit "#<n> " progress line), and nothing else. Keep in step with
+# cap_notices in codeo-container.sh.
 go_notices() {
     awk '
         /what is left to do, in this order:/ { blk = 1; print; next }
+        /^#[0-9]+ / { blk = 0; next }
         /: TODO — / || /warning:/ || /WARNING/ { print; next }
         blk && /^  [0-9]+\. / { print; next }
         { blk = 0 }
@@ -5092,7 +5098,7 @@ Rebuild the container image instead of reusing it (\fBhome\fR, \fBissue\fR); a c
 Answer yes to the script's question, so nothing waits for input (\fBissue\fR, \fBgo\fR).
 .TP
 \fB\-\-verbose\fR
-Stream the raw build and start output live instead of capturing it (\fBgo\fR, \fBissue\fR, \fBhome\fR); on this machine only, a pool host keeps its own default.
+Stream the raw build and start output live instead of capturing it. It applies to the local \fBcodeo issue\fR that \fBcodeo go\fR falls back to and to \fBcodeo issue\fR and \fBcodeo home\fR; a container started through a host service (a pool host, or a single\-host service on this machine) keeps the service's own default, and its failure output comes back through ssh into the capture.
 .TP
 \fB\-\-force\fR
 Remove even when the container holds unsaved work, or when the check cannot run (\fBrm\fR).
@@ -5248,7 +5254,7 @@ The Mac \fBcodeo gate\fR runs \fBtests/mac\-check.sh\fR on over ssh; it override
 When \fB0\fR, suppresses stderr progress output; when \fB1\fR, emits plain transient wait lines even when stderr is not a terminal.
 .TP
 .B CODEO_VERBOSE
-When set to anything but empty or \fB0\fR, does the same as \fB\-\-verbose\fR for \fBgo\fR, \fBissue\fR and \fBhome\fR; the local \fBcodeo issue\fR that \fBcodeo go\fR falls back to inherits it.
+When set to anything but empty or \fB0\fR, does the same as \fB\-\-verbose\fR: it applies to the local \fBcodeo issue\fR that \fBcodeo go\fR falls back to and to \fBcodeo issue\fR and \fBcodeo home\fR, not to a container started through a host service.
 .TP
 .B NO_COLOR
 When set to any non\-empty value, disables ANSI colour output in \fBcodeo update \-\-color=auto\fR and in TTY progress indicators.

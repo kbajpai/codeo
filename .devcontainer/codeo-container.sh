@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 58
+# codeo-template: 60
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -239,7 +239,7 @@ ENVIRONMENT
                   codeo serve passes, which takes the login serve.conf records in place of gh's
   CODEO_HOME      the home of codeo's files (see CODEO_SERVE_HOME)
   CODEO_VERBOSE   1 (or any value but 0): the raw docker build, clone and start output streams live instead of being
-                  captured to a log that is shown when the run fails
+                  captured to a log that is shown when the run fails (not for a container a host service starts)
   CODEO_TRACK     the tracker script (default: codeo-track.sh beside this script); an issue container,
                   its image and volume are recorded on the issue, and a duplicate on another host is
                   asked about first
@@ -466,10 +466,12 @@ cap_init() {
 cap_sink() {
     if [[ -n "$cap_file" ]]; then redact_stream >>"$cap_file"; else redact_stream >&2; fi
 }
-# cap_notices <file>: the actionable lines of a captured log. Keep in step with go_notices in codeo.
+# cap_notices <file>: the actionable lines of a captured log (never a BuildKit "#<n> " progress line). Keep in step with
+# go_notices in codeo.
 cap_notices() {
     awk '
         /what is left to do, in this order:/ { blk = 1; print; next }
+        /^#[0-9]+ / { blk = 0; next }
         /: TODO — / || /warning:/ || /WARNING/ { print; next }
         blk && /^  [0-9]+\. / { print; next }
         { blk = 0 }

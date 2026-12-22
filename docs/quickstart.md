@@ -139,7 +139,7 @@ branch: feat/42-example
 host: local
 ```
 
-When a step fails, the captured output is printed. Add `--verbose` (or set `CODEO_VERBOSE=1`) to stream the build and start output live.
+When a step fails, the captured output is printed. Add `--verbose` (or set `CODEO_VERBOSE=1`) to stream the build and start output of the local `codeo issue` that `codeo go` falls back to; a container a host service starts keeps the service's own default.
 
 Alternatively, when you have started the issue yourself with `/codeo:init` in the home container and the host service is not set up, start only its container:
 

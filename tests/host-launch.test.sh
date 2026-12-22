@@ -300,6 +300,7 @@ case "$1" in
                 mkdir -p "$dest"
                 { [[ -e "${dest%/*}/.export.err" ]] && echo beside; [[ -e "$dest/.export.err" ]] && echo inside; } >"$d/held-where" || true
                 [[ ! -e "$d/export_warn" ]] || echo "WARNING: build progress line" >&2
+                [[ ! -e "$d/export_buildkit_warn" ]] || printf '%s\n' '#9 4.123 warning: unused variable' "#9 5.0 WARNING: Running pip as the 'root' user" 'warning: real notice' >&2
                 printf 'FROM scratch\n' >"$dest/Dockerfile"
                 exit 0 ;;
         esac
@@ -466,6 +467,15 @@ t_quiet_success_shows_warning_lines() {
     [[ "$pv_rc" == 0 ]] || fail "home exited $pv_rc: $pv_err"
     [[ "$pv_err" == *'WARNING: build progress line'* ]] || fail "the WARNING line was swallowed: $pv_err"
     [[ -z "$(pv_logs)" ]] || fail "a log is left: $(pv_logs)"
+}
+
+t_quiet_success_hides_buildkit_warning_lines() {
+    pv_setup quietbk
+    : >"$pv_dir/export_buildkit_warn"
+    pv_run "$pv_tok" home
+    [[ "$pv_rc" == 0 ]] || fail "home exited $pv_rc: $pv_err"
+    [[ "$pv_err" == *'warning: real notice'* ]] || fail "the real warning was swallowed: $pv_err"
+    [[ "$pv_err" != *'unused variable'* && "$pv_err" != *'Running pip'* ]] || fail "a BuildKit progress line was shown: $pv_err"
 }
 
 t_quiet_failure_prints_a_short_log_whole_and_removes_it() {
@@ -1121,6 +1131,7 @@ cases=(
     t_private_build_shows_the_held_stderr_of_a_good_export
     t_quiet_success_shows_only_actionable_lines
     t_quiet_success_shows_warning_lines
+    t_quiet_success_hides_buildkit_warning_lines
     t_quiet_failure_prints_a_short_log_whole_and_removes_it
     t_quiet_failure_keeps_a_long_log_and_names_it
     t_quiet_log_never_holds_a_credential

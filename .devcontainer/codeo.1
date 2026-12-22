@@ -1,4 +1,4 @@
-.\" codeo-template: 80
+.\" codeo-template: 81
 .TH CODEO 1 "2026-12-21" "codeo 1.6.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container or an sbx sandbox
@@ -265,7 +265,7 @@ Rebuild the container image instead of reusing it (\fBhome\fR, \fBissue\fR); a c
 Answer yes to the script's question, so nothing waits for input (\fBissue\fR, \fBgo\fR).
 .TP
 \fB\-\-verbose\fR
-Stream the raw build and start output live instead of capturing it (\fBgo\fR, \fBissue\fR, \fBhome\fR); on this machine only, a pool host keeps its own default.
+Stream the raw build and start output live instead of capturing it. It applies to the local \fBcodeo issue\fR that \fBcodeo go\fR falls back to and to \fBcodeo issue\fR and \fBcodeo home\fR; a container started through a host service (a pool host, or a single\-host service on this machine) keeps the service's own default, and its failure output comes back through ssh into the capture.
 .TP
 \fB\-\-force\fR
 Remove even when the container holds unsaved work, or when the check cannot run (\fBrm\fR).
@@ -421,7 +421,7 @@ The Mac \fBcodeo gate\fR runs \fBtests/mac\-check.sh\fR on over ssh; it override
 When \fB0\fR, suppresses stderr progress output; when \fB1\fR, emits plain transient wait lines even when stderr is not a terminal.
 .TP
 .B CODEO_VERBOSE
-When set to anything but empty or \fB0\fR, does the same as \fB\-\-verbose\fR for \fBgo\fR, \fBissue\fR and \fBhome\fR; the local \fBcodeo issue\fR that \fBcodeo go\fR falls back to inherits it.
+When set to anything but empty or \fB0\fR, does the same as \fB\-\-verbose\fR: it applies to the local \fBcodeo issue\fR that \fBcodeo go\fR falls back to and to \fBcodeo issue\fR and \fBcodeo home\fR, not to a container started through a host service.
 .TP
 .B NO_COLOR
 When set to any non\-empty value, disables ANSI colour output in \fBcodeo update \-\-color=auto\fR and in TTY progress indicators.
