@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 is written and sent back to `/codeo:plan`. Every check passes and the criteria are met, and the exported-`DOCKER_CONFIG` defect is fixed. One blocking finding remains: `docs/home-checkout.md` is outside the plan's round 2 footprint (F1), which only a new plan round can fix. Six non-blocking findings are recorded.
+Round 3 stopped at step 2 and is sent back to `/codeo:implement`: merging `origin/main` (#556, `8bb7df6`) conflicts in seven files, the two templates, their renders, the manifest, the go/done/serve test file and the fixture. Nothing was graded. Round 4 runs the whole pass on the merged tree.
 
 ## Questions
 
@@ -123,7 +123,40 @@ Round 1's findings: F1 (blocking in round 1) — fixed by `fac1269`. F2 — fixe
 
 **Verdict: back to `/codeo:plan`.**
 
+### Round 3 — 2026-12-22
+
+The pass stopped at step 2. `bash scripts/sync-main.sh --abort-on-conflict` exited 2: `origin/main` gained `8bb7df6 feat(cli): keep codeo go/issue/home progress output quiet on success (#556) (#560)`, and merging it into this branch (HEAD `2393060`, base `59166e9`) conflicts. The merge was aborted and the tree is as before. Its output:
+
+```
+sync-main: conflict: .devcontainer/codeo
+sync-main: conflict: .devcontainer/codeo.1
+sync-main: conflict: templates/containers.manifest
+sync-main: conflict: templates/containers/.devcontainer/codeo
+sync-main: conflict: templates/containers/.devcontainer/codeo.1
+sync-main: conflict: tests/codeo-command-go-done-serve.test.sh
+sync-main: conflict: tests/fixtures/codeo-command-lib.sh
+```
+
+This is the overlap Q7, Q8 and Q11 in `plan.md` anticipated (*proceed and coordinate* beside #556): whichever of #555 and #556 lands second merges `cmd_go` and the fixture by hand and re-runs `tools/man-embed.sh`, `scripts/containers.sh --stamp` and `--force`. #556 landed first. No build, suite, criterion check or review ran on a tree that a merge would replace, and the round records no `Graded base:` line.
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| `codeo done <N>` in container mode with a locked keychain succeeds without failing on the keychain check | not yet checkable — pass stopped at step 2 | — |
+| `codeo go <N>` in container mode succeeds when host Docker does not depend on the keychain, and fails with an accurate message when it does | not yet checkable — pass stopped at step 2 | — |
+| With `CODEO_HOME_CLONE` and a locked keychain, `codeo go <N>` still refuses before running host `claude` | not yet checkable — pass stopped at step 2 | — |
+| Managed templates re-stamped and re-rendered, docs and man page match | not yet checkable — pass stopped at step 2 | — |
+| The four suites pass | not yet checkable — pass stopped at step 2 | — |
+
+#### Findings
+
+- **F1 — blocking, `/codeo:implement`'s.** The branch conflicts with `origin/main` after #556 (`8bb7df6`) merged, in the seven files above. Resolve each against both changes' intent: #556's quiet-on-success progress output and this branch's keychain gate in `go_keychain_gate`, the transient `checking keychain...` line, and the `container`-step re-check in `go_start_container`; #556's and this branch's test cases and fixture changes (`CM_DOCKER_CONFIG`) both kept. Do not hand-merge the rendered `.devcontainer/codeo`, `.devcontainer/codeo.1` or `templates/containers.manifest`: take the templates' merge, then re-run `bash tools/man-embed.sh`, `bash scripts/containers.sh --stamp` and `bash scripts/containers.sh --force`. Then this pass runs again from step 0 as round 4.
+
+Round 2's F1 (blocking in round 2) is answered by `plan.md` round 3, which added `docs/home-checkout.md` to the footprint; this round did not reach the footprint check, so round 4 re-checks it.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-22 — round 1: back to /codeo:plan (F1 blocking) · cost: codeo 1.6.0 · 10m · opus-5-5 393k in + 3.9M cached / 23k out · sonnet-5-5 302k in + 974k cached / 2k out · time: model 7m18s · tools 2m42s · network 0m01s · engineer 0m00s · idle 0m00s · wall 10m01s · on macos-arm64
 - 2026-12-22 — round 2: back to /codeo:plan (F1 blocking) · cost: codeo 1.6.0 · 7m · opus-5-5 375k in + 3.6M cached / 20k out · sonnet-5-5 35k in + 1.4M cached / 6k out · time: model 6m25s · tools 0m22s · network 0m03s · engineer 0m00s · idle 0m00s · wall 6m50s · on macos-arm64
+- 2026-12-22 — round 3: stopped at step 2, merge conflict with origin/main (#556); back to /codeo:implement · cost: codeo 1.6.0 · 1m · opus-5-5 163k in + 743k cached / 3k out · time: model 0m29s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m33s · on macos-arm64
