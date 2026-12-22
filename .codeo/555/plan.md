@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2, after a send-back from `/codeo:qc` (qc.md round 1). The blocking finding is F1: the test fixture the plan mandated passes the caller's own `DOCKER_CONFIG` into the stubbed host, so the go/done suite fails for an engineer who exports it. Round 2 replaces that with a fixture-only variable and a case proving an exported `DOCKER_CONFIG` is ignored; that needs no question. Q9 and Q10 are answered (close the pool race; take F4-F7, leave F8). The footprint check raised Q11; the round-2 draft follows its answer.
+Round 2, after a send-back from `/codeo:qc` (qc.md round 1). The blocking finding is F1: the test fixture the plan mandated passes the caller's own `DOCKER_CONFIG` into the stubbed host, so the go/done suite fails for an engineer who exports it. Round 2 replaces that with a fixture-only variable and a case proving an exported `DOCKER_CONFIG` is ignored; that needs no question. Q9 and Q10 are answered (close the pool race; take F4-F7, leave F8). The footprint check raised Q11 (the manifest overlap with #556); the round-2 draft follows its answer.
 
 ## Questions
 
@@ -115,6 +115,13 @@ Close it — re-check `keychain_locked` + `docker_reaches_keychain` on the local
 - F8: leave (file separately via triage/issue; out of #555's scope).
  _(The engineer's words, given in the conversation on 2026-12-22 and copied here.)_
 
+### Q11 — Round 2's footprint adds `glob:templates/containers.manifest`, which #556 also changes; confirm how the two proceed.
+
+**Why it matters:** the footprint check reads exact tokens, and round 1's answers (Q6, Q8) named other files, not this one. #556 (`feat/556-keep-codeo-progress-output-quiet`, assignee kbajpai, step `qc`, verdict back to `/codeo:implement`) changes `templates/containers.manifest` too, and its own `sequenced:` line already says *beside #555* with the re-stamp. The manifest holds each managed template's revision and sha, so both branches bumping `codeo` and `codeo.1` conflict whatever the diff looks like. Whichever merges second takes the other's manifest and re-runs `bash tools/man-embed.sh`, `bash scripts/containers.sh --stamp` and `--force`, as Q8 said for the other generated files. Round 2 also edits `cmd_go` (the gate and the `container` step) near where #556 edits progress output (Q10, F4 and F7), which is the likeliest hand merge.
+**Options:** proceed and coordinate (recommended, as in Q6 and Q8) · sequence after #556 · re-scope.
+
+**Answer:**
+
 ## Notes
 
 ### Footprint
@@ -127,6 +134,7 @@ sequenced:  beside #554 — docs/troubleshooting.md, docs/setting-up.md and chan
 ```
 
 
+- Promised later work, no issue yet (qc round 1, F8): `tests/mac-check.sh` neither syntax-checks `.devcontainer/codeo` nor runs the codeo-command suites, so it gives changes to the host command no bash 3.2 coverage; to be filed with `/codeo:issue` (the engineer: out of #555's scope).
 Calls I made myself; each goes into the plan as written unless an answer corrects it.
 
 - **Where the check runs.** `keychain_check` moves to after `home_pick` in `cmd_go`, inside the `home` step. In clone mode `go` refuses a locked keychain as today, before `claude` or any board, lease or `git` call; only the `security` and `role.sh` calls come first.
@@ -164,3 +172,4 @@ Calls I made myself; each goes into the plan as written unless an answer correct
 - 2026-12-22 — plan approved and written; Q7-Q8 raised by the footprint check · cost: codeo 1.6.0 · 32m · fable-5-2 125k in + 1.2M cached / 16k out · sonnet-5-5 168k in + 2.5M cached / 31k out · time: model 6m32s · tools 0m25s · network 0m08s · engineer 25m14s · idle 0m00s · wall 32m19s · on macos-arm64
 - 2026-12-22 — planned: docs/plans/2026-12-22-keychain-only-when-needed-555.md · cost: codeo 1.6.0 · 36m · fable-5-2 125k in + 1.2M cached / 16k out · sonnet-5-5 173k in + 3M cached / 34k out · time: model 6m55s · tools 0m13s · network 0m26s · engineer 28m15s · idle 0m00s · wall 35m49s · on macos-arm64
 - 2026-12-22 — round 2 (send-back from qc.md round 1): Q9-Q10 raised · cost: codeo 1.6.0 · 0m · fable-5-2 337k in + 375k cached / 3k out · time: model 0m32s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m36s · on macos-arm64
+- 2026-12-22 — round 2: Q9-Q10 answered, footprint moved to Notes with glob:templates/containers.manifest added, Q11 raised (overlap with #556) · cost: codeo 1.6.0 · 2m · sonnet-5-5 37k in + 2.1M cached / 10k out · time: model 1m22s · tools 0m01s · network 0m09s · engineer 0m00s · idle 0m00s · wall 1m32s · on macos-arm64
