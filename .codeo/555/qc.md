@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 4 is written and sent back to `/codeo:implement`. Every check passes and the criteria are met, but one blocking defect remains: with a locked keychain, a missing home script and a failing download, `codeo go` exits 1 with no output (F1). Two non-blocking findings are recorded (F2, F3).
+Round 5 is written and the verdict is clear: every check passes, the criteria are met, and round 4's blocking finding (a silent exit in the keychain ping) is fixed by `70edc5f`. Non-blocking findings F2-F6 are recorded. Next is `/codeo:close`.
 
 ## Questions
 
@@ -191,9 +191,51 @@ Carried over, unchanged and not findings of this round: round 2's F3 and F7 (lef
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 5 — 2026-12-22
+
+Graded base: 8bb7df6270eb7f19e9ddec0fcb8c05d8fc8f5f54
+
+`sync-main.sh --abort-on-conflict` exited 0: the branch already contains `origin/main`, so there is no `Behind:` line and no `also changed on` lines. HEAD `80c3371`.
+
+- `overlap.sh 555`: nothing printed. `overlap.sh --outside 555`: nothing printed, so the footprint covers every changed path, `docs/home-checkout.md` included.
+- `scope.sh origin/main HEAD`: `suite.shell=true` (unclassified paths: the dossier files, `changelog.d/555.md`, the manifest and the two templates).
+- Build: suite `shell` build is `true`, exit 0. Overlay points `invariants-extra` and `wiki-rules`: exit 3, none.
+- Tests: `bash tools/shellcheck.sh` exit 0; `bash scripts/containers.sh --check` exit 0, 19 `ok`; `bash tools/man-embed.sh --check` exit 0; `bash tests/mac-check.sh` exit 0, `run.sh: files 15, workers 18, total file seconds 393`, `all cases passed`, `mac-check: suites ok (66s)`; `DOCKER_CONFIG=/nonexistent-dc bash tests/run.sh codeo-command-go-done-serve` exit 0, `all cases passed`.
+- **`bash tests/run.sh` — a flaky first run, then clean.** The first full run, made while the opus reviewer was running the same tests on this machine, exited 1: `FAIL t_go_and_done_emit_plain_progress_without_ansi_on_pipe: go stderr lacks [5/7] init:` (and the same for `[6/7] verify:` and `[7/7] container:`), `failed: codeo-command-go-done-serve.test.sh`. Three reruns of `bash tests/run.sh codeo-command-go-done-serve`: the first failed (a pty spinner case, exit 143), the second and third printed `all cases passed`; one more rerun and the reviewer's own two reruns also passed. After the reviewer finished, with the machine otherwise quiet, `bash tests/run.sh` exit 0, `all cases passed`. The reviewer saw its own first run fail `t_go_term_stops_spinner_and_removes_label_file` ("no codeo-go-label.* file existed before TERM") and, once, `cmd-mode.test.sh` fail with `awk: command not found`, which I could not reproduce (`/usr/bin/awk` is present and the full suite passes). Both spinner cases come from the merged-in #556 tests and are timing-sensitive; neither goes through the keychain code this branch changed. Recorded as F4.
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| `codeo done <N>` in container mode with a locked keychain succeeds without failing on the keychain check | met | `t_done_locked_keychain_in_container_mode_goes_on` and the clone-mode case: `cmd_done` has no keychain call; exit 0, `prove` ran, no `security` call |
+| `codeo go <N>` in container mode succeeds when host Docker does not depend on the keychain, and fails with an accurate message when it does | met | `t_go_keychain_locked_container_service_answers_goes_on`, `..._local_start_with_a_credential_free_config_goes_on`, `..._local_start_refuses_naming_docker` (10 configs, ping 3 and 127), the fallback re-check cases, and `t_go_keychain_locked_missing_home_script_names_the_download_failure` for the stop round 4 found |
+| With `CODEO_HOME_CLONE` and a locked keychain, `codeo go <N>` still refuses before running host `claude` | met | `t_go_keychain_locked_clone_mode_refuses_naming_claude` (one `security` call, then `codeo: go: home: … claude on this host reads it`) |
+| Managed templates re-stamped and re-rendered; docs and man page match | met | `containers.sh --check` 19 ok (`codeo` stamp 192), `man-embed.sh --check` 0; help, `codeo.1`, `.devcontainer/README.md`, `docs/troubleshooting.md`, `docs/home-checkout.md` read against `go_keychain_gate`, `go_ensure_home`, `keychain_line`, `go_start_container`, `cmd_done` |
+| The four suites pass | met, and hermetic against an exported `DOCKER_CONFIG`; `tests/run.sh` flaky once under load (F4) | output above |
+
+**Documentation check.** The pages read against the code say what it does: the container-step line, the `home` line, "before the home is picked", the `codeo done` failure sentence, the locked-keychain sentence in `docs/home-checkout.md`. The round-4 fix added no behaviour a page describes (a download failure was always a `go: home:` line on every other path). No page talks about the issue, and none uses "now", "no longer" or an issue number. No diagram changed in this round.
+
+#### Review — Claude
+
+An opus reviewer (`QC review:`), given the criteria and the diff and nothing of the implementer's account, found no Critical and no Important issue, and seven Minor. Its checks: the gate refuses only when a host program reads the keychain (claude in clone mode, sbx for a sandbox, docker when the start runs here and the config reaches it); `codeo done` has no keychain call; the jq rule matches Docker's own fallback; every refusal goes through `go_fail`, settling the step and printing one `codeo: go: <step>:` line, with the `checking keychain...` line cleared first; the `container`-step re-check covers a pool whose ping answered and whose start then fell back to this machine. Its assessment: ready to merge.
+
+#### Findings
+
+- F1 (blocking in round 4) — fixed by `70edc5f`: `go_ensure_home` runs `ensure_home` in a subshell with stderr captured, so a download failure with a locked keychain is `codeo: go: home: could not download …` with `[1/7] home` settled as failed; `t_go_keychain_locked_missing_home_script_names_the_download_failure` passes.
+- F2 — non-blocking, `/codeo:implement`'s, carried over from rounds 2 and 4: `docker_reaches_keychain` prints `go: home: jq is not installed` even from the `container` step; unreachable today, because the `home` step already needs `jq`.
+- F3 — non-blocking, carried over from round 4: the help text, man page and README tie the "claude on this host" refusal to `CODEO_HOME_CLONE`, which is true but narrower than the code. Nothing in the wording is false.
+- F4 — non-blocking, not this change's: timing-sensitive spinner and progress cases from #556 (`t_go_and_done_emit_plain_progress_without_ansi_on_pipe`, `t_go_term_stops_spinner_and_removes_label_file`) failed once each when the machine was loaded and pass on rerun and in a quiet full run. Worth a look from whoever owns the quiet-progress tests; `/codeo:issue` files it.
+- F5 — non-blocking, `/codeo:implement`'s: the new `go_ensure_home` has small rough edges, from the reviewer's minors 1-5, none reproduced. (a) It runs `ensure_home` inside an `||` list, so a failing non-`die` command in it (for example the `mv` of a downloaded script) is ignored there; `go_starts_here` then runs `ensure_home` again with output discarded, so a second failure would exit silently. (b) An empty captured message gives `codeo: go: home: ` with no reason; `home_root` guards this with a fallback and `go_ensure_home` does not. (c) Only the last stderr line is shown, so a `GH_TOKEN` note ahead of the download error is lost on the locked path. (d) No `downloading …` spinner shows on the locked path's first download. (e) The temp file is left behind by Ctrl-C during the download.
+- F6 — non-blocking, observations only: the saved-default lookup now runs before the home step (the reviewer's minor 6, practically unreachable: it needs both `HOME` and `CODEO_HOME` unset), and the gate's ping can wait up to `CODEO_POOL_TIMEOUT` per pool host under `checking keychain...` (minor 7, by design and documented).
+
+Carried over, not findings of this round: round 2's F3 and F7 (left at Q12), round 3's deferred minors, and round 1's F8 (`tests/mac-check.sh` gives the host command no bash 3.2 coverage), a promise line in `plan.md` `## Notes`, to be filed with `/codeo:issue`.
+
+No blocking finding remains, and no question is open.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-22 — round 1: back to /codeo:plan (F1 blocking) · cost: codeo 1.6.0 · 10m · opus-5-5 393k in + 3.9M cached / 23k out · sonnet-5-5 302k in + 974k cached / 2k out · time: model 7m18s · tools 2m42s · network 0m01s · engineer 0m00s · idle 0m00s · wall 10m01s · on macos-arm64
 - 2026-12-22 — round 2: back to /codeo:plan (F1 blocking) · cost: codeo 1.6.0 · 7m · opus-5-5 375k in + 3.6M cached / 20k out · sonnet-5-5 35k in + 1.4M cached / 6k out · time: model 6m25s · tools 0m22s · network 0m03s · engineer 0m00s · idle 0m00s · wall 6m50s · on macos-arm64
 - 2026-12-22 — round 3: stopped at step 2, merge conflict with origin/main (#556); back to /codeo:implement · cost: codeo 1.6.0 · 1m · opus-5-5 163k in + 743k cached / 3k out · time: model 0m29s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m33s · on macos-arm64
 - 2026-12-22 — round 4: build and suites pass, criteria met; F1 blocking (silent exit in the keychain ping); back to /codeo:implement · cost: codeo 1.6.0 · 11m · opus-5-5 327k in + 3.8M cached / 20k out · sonnet-5-5 38k in + 2.3M cached / 5k out · time: model 11m09s · tools 0m06s · network 0m00s · engineer 0m00s · idle 0m00s · wall 11m15s · on macos-arm64
+- 2026-12-22 — round 5: build and suites pass (tests/run.sh flaky once under load), criteria met, no blocking finding; clear · cost: codeo 1.6.0 · 16m · opus-5-5 406k in + 2.9M cached / 25k out · sonnet-5-5 33k in + 2.5M cached / 6k out · time: model 9m53s · tools 6m15s · network 0m01s · engineer 0m00s · idle 0m00s · wall 16m09s · on macos-arm64
