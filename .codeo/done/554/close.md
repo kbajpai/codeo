@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Phase 1, before the archive. The verdict is clear (`qc.md` round 2), the tree is clean and pushed, the merge with `origin/main` is clean and `base-moved.sh` printed nothing. Stopped at the overlap check: two other workflows in flight touch pages this branch changes. The pull request is not opened and the dossier is not archived until Q1-Q2 are answered.
+Phase 2, waiting: pull request #557 is open, the dossier is archived. The engineer reviews and merges (or queues it for `codeo gate`); run `/codeo:close` again afterwards. The verdict is clear (`qc.md` round 2), the tree is clean and pushed, the merge with `origin/main` is clean and `base-moved.sh` printed nothing. Stopped at the overlap check: two other workflows in flight touch pages this branch changes. The pull request is not opened and the dossier is not archived until Q1-Q2 are answered.
 
 ## Questions
 
@@ -21,6 +21,7 @@ Phase 1, before the archive. The verdict is clear (`qc.md` round 2), the tree is
 **Options:** proceed and coordinate (recommended: the passages differ, and the second to merge resolves any textual conflict through `/codeo:close`'s own conflict send-back) · sequence after #555 · re-scope.
 
 **Answer:**
+Proceed and coordinate: different passages from #555; #554 lands first (engineer, in the conversation, 2026-12-22).
 
 ### Q2 — #556 changes `docs/troubleshooting.md` too: proceed beside it, sequence after it, or re-scope?
 
@@ -31,6 +32,7 @@ Phase 1, before the archive. The verdict is clear (`qc.md` round 2), the tree is
 **Options:** proceed and coordinate (recommended) · sequence after #556 · re-scope.
 
 **Answer:**
+Proceed and coordinate: different passages from #556; #554 lands first (engineer, in the conversation, 2026-12-22).
 
 ## Notes
 
@@ -38,8 +40,13 @@ Phase 1, before the archive. The verdict is clear (`qc.md` round 2), the tree is
 
 ## Outcome
 
-_Pending — written at the hand-off._
+### Round 1 — pull request opened
+2026-12-22
+#557 https://github.com/kbajpai/codeo/pull/557
+
+Went out on `qc.md` round 2: **Verdict: clear — forward to `/codeo:close`.** (plain text quote). Overlap with #555 and #556 settled as proceed and coordinate, #554 lands first (Q1, Q2). `gate.mode` is `local`: queueing the pull request is the engineer's.
 
 ## Log
 
 - 2026-12-22 — Q1-Q2 raised (overlap with #555, #556) · board: unchanged · cost: codeo 1.6.0 · 0m · sonnet-5-5 37k in + 963k cached / 2k out · time: model 0m24s · tools 0m04s · network 0m04s · engineer 0m00s · idle 0m00s · wall 0m32s · on macos-arm64
+- 2026-12-22 — answers recorded (Q1-Q2), archived, opened #557 · board: In review on #554 · cost: codeo 1.6.0 · 4m · sonnet-5-5 45k in + 3M cached / 7k out · time: model 0m57s · tools 0m09s · network 0m12s · engineer 2m18s · idle 0m00s · wall 3m36s · on macos-arm64
