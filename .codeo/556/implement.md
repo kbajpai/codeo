@@ -1,0 +1,52 @@
+# Issue #556 — implement
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/556 |
+| Branch | `feat/556-keep-codeo-progress-output-quiet` |
+| Updated | 2026-12-22 |
+
+## Where this stands
+
+All six tasks of `docs/plans/2026-12-22-quiet-progress-output-556.md` are done and the whole gate is green at HEAD. Nothing is open. Next is `/codeo:qc`.
+
+## Questions
+
+_None._
+
+## Notes
+
+- Base: the branch already contained `origin/main` at the start of the round (`sync-main.sh`); no merge. `overlap.sh 556` printed nothing.
+- No shared environment is configured: no lease, no deploy, no `Deployed revision:`.
+
+## Outcome
+
+**Built** (8 task commits, 4 fix commits, one gate-fix commit; subagent model `sonnet` throughout):
+
+- Task 1 (`ba7e9e1`): `--verbose` on `codeo go`, `issue` and `home`; `verbose_on`; `CODEO_VERBOSE` (any value but empty or `0`) exported by the flag; help text and `codeo.1`; `tests/codeo-help.test.sh` and the fixture whitelist.
+- Task 2 (`80f175a`): `codeo-container.sh` captures the stderr of its image/export `docker build`, both clones, `docker run -d` and the start exec into a temp log (through `redact_stream`); success shows only the allow-list (`cap_notices`), failure prints the log whole up to 60 lines, else the last 40 plus the kept path; one `EXIT` handler (`cap_exit`), which keeps a long log after a non-zero exit including TERM.
+- Task 3 (`b40e9f6`, fix `a3f64ba`): spinner label from `prog_label_file`, `prog_spin_start <label> [<offset>]`, `redact_line`; NO_COLOR frames keep one width.
+- Task 4 (`08a113a`, fixes `8b013d4`, `a7c702d`): `go_start_container` captures the `home-launch.sh` stream and the local fallback (`go_capture_loop`, `go_capture_tail`, `go_notices`, prompt guard), step 7 uses `prog_step_start`, notices print beneath the step line; the fallback child runs with `CODEO_VERBOSE=1` for the child only so the spinner sees the build lines.
+- Task 5 (`6ab5b46`): `.devcontainer/README.md`, `docs/quickstart.md`, `docs/troubleshooting.md` (pure append), `changelog.d/556.md`.
+- Task 6 and gate fix (`61a4555`): `CODEO_VERBOSE` added to `codeo-container.sh`'s own help; early-exiting readers in new tests rewritten for `pipefail-safe`.
+
+**Documentation pages changed:** `.devcontainer/README.md`, `docs/quickstart.md`, `docs/troubleshooting.md`; launcher help and `codeo.1`; `changelog.d/556.md`.
+
+**Build result:** the configured suite's build (`true`) exits 0. For the record, the whole gate also passed at HEAD `a7c702d`: `bash scripts/containers.sh --check`, `bash tools/shellcheck.sh`, `bash tests/mac-check.sh` and `bash tests/run.sh` all exit 0. `/codeo:qc` grades the suites and criteria.
+
+**Deviations from the plan, and why:**
+- `codeo-container.sh`'s `cap_exit` uses only bash and `sed` (a test PATH lacks `wc`), and prints no header and removes the log when the log is empty on a non-zero exit, so existing one-line-stderr assertions hold.
+- Two `tests/host-launch.test.sh` assertions moved to `CODEO_VERBOSE=1`; three `go` tests that pinned raw streaming now run `--verbose`.
+- `tests/codeo-help.test.sh` and the issue usage line in `tests/codeo-command.test.sh` changed (the help pins each command's ENVIRONMENT set).
+- Final review changed one design point: the fallback child runs verbose so there is one capture layer under `go` (the plan's Task 4 left it quiet, which stacked two layers and hid the build lines from the spinner).
+- The new pty test `t_go_tty_fallback_spinner_shows_the_build_line` also passes without that change; the real change is pinned by the child-sees-`CODEO_VERBOSE=1` assertion.
+- The TERM/SIGINT cleanup tests send TERM (same handler); a background job cannot receive SIGINT.
+
+**Deferred minors** (none blocks merge; for `/codeo:qc` and `/codeo:triage`):
+- spinner: `IFS= read -r cur <"$pf"` can print "No such file" if the file is removed between the `-r` test and the redirect; `${2:-0}` offset not validated and `prog_label_file` must be set before `prog_spin_start` (no comment says so); byte-based truncation in a C locale, tabs glue words, `redact_line` stricter than `redact_stream`.
+- `go_capture_loop` appends one empty line to the capture file at EOF after a printed prompt with no newline; label read can race the truncating `printf`; a loose first grep alternative in `t_go_tty_quiet_spinner_shows_live_activity`; a fixed `sleep 3` in the prompt test.
+- docs: README l.402 "as it always has" has history wording; the quickstart sample `TODO` text is a placeholder.
+- `go_notices` and `cap_notices` are the same awk program in two files ("keep in step" comments); a drift risk.
+
+## Log
+- 2026-12-22 — implemented: docs/plans/2026-12-22-quiet-progress-output-556.md, 6 tasks · cost: codeo 1.6.0 · 99m · sonnet-5-5 1.3M in + 36.8M cached / 203k out · time: model 92m23s · tools 7m02s · network 0m03s · engineer 0m00s · idle 0m00s · wall 99m28s · on macos-arm64
