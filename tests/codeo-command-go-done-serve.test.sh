@@ -434,6 +434,7 @@ d=${PWD%/clone}
 echo "home-launch.sh $* pwd=$(pwd)" >>"$d/calls"
 if [[ "$1" == ping ]]; then exit "$(cat "$d/ping_rc" 2>/dev/null || echo 0)"; fi
 [[ ! -e "$d/hl_err" ]] || cat "$d/hl_err" >&2
+[[ ! -e "$d/hl_lock" ]] || echo 36 >"$d/security_status"
 if [[ -e "$d/hl_rc" ]]; then exit "$(cat "$d/hl_rc")"; fi
 echo "home-launch: started on ${HL_HOST:-pool2}"
 exit 0
@@ -808,7 +809,7 @@ t_go_keychain_locked_fallback_with_a_credential_free_config_goes_on() {
     grep -q '^codeo-container.sh issue 5 feat/5-x' "$cm_dir/calls" || fail "no local issue: $(cat "$cm_dir/calls")"
 }
 
-t_go_keychain_unlocked_fallback_makes_no_extra_security_call() {
+t_go_keychain_unlocked_fallback_rechecks_once() {
     go_container_setup "$current"
     cm_keychain
     echo Darwin >"$cm_dir/uname_out"
@@ -818,7 +819,22 @@ t_go_keychain_unlocked_fallback_makes_no_extra_security_call() {
     done_run go 5
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
     grep -q '^codeo-container.sh issue 5 feat/5-x' "$cm_dir/calls" || fail "no local issue: $(cat "$cm_dir/calls")"
-    [[ "$(grep -c '^security' "$cm_dir/calls")" -eq 1 ]] || fail "security calls: $(cat "$cm_dir/calls")"
+    # the gate's call, and the fallback's re-check
+    [[ "$(grep -c '^security' "$cm_dir/calls")" -eq 2 ]] || fail "security calls: $(cat "$cm_dir/calls")"
+}
+
+t_go_keychain_unlocked_at_the_gate_and_locked_at_the_fallback_refuses_naming_docker() {
+    go_container_setup "$current"
+    cm_keychain
+    echo Darwin >"$cm_dir/uname_out"
+    echo 0 >"$cm_dir/ping_rc"
+    echo 3 >"$cm_dir/hl_rc"
+    : >"$cm_dir/hl_lock"
+    go_docker_config '{"credsStore":"desktop"}'
+    done_run go 5
+    [[ "$cm_status" -eq 1 ]] || fail "status $cm_status, err: $cm_err"
+    [[ "${cm_err##*$'\n'}" == "codeo: go: container: the login keychain is locked, and docker on this host reads it; unlock it, then run this again: security -v unlock-keychain ~/Library/Keychains/login.keychain-db; the branch is pushed: retry with codeo issue 5 feat/5-x" ]] || fail "stderr: $cm_err"
+    ! grep -q '^codeo-container.sh issue' "$cm_dir/calls" || fail "local issue ran: $(cat "$cm_dir/calls")"
 }
 
 t_go_keychain_locked_container_ignores_the_callers_docker_config() {
@@ -1398,7 +1414,8 @@ STUB
 cases=(
     t_go_keychain_locked_fallback_after_a_ping_refuses_naming_docker
     t_go_keychain_locked_fallback_with_a_credential_free_config_goes_on
-    t_go_keychain_unlocked_fallback_makes_no_extra_security_call
+    t_go_keychain_unlocked_fallback_rechecks_once
+    t_go_keychain_unlocked_at_the_gate_and_locked_at_the_fallback_refuses_naming_docker
     t_go_help_lists_seven_steps_and_the_keychain_rule
     t_go_streams_home_launch_progress_to_stderr
     t_go_and_done_emit_plain_progress_without_ansi_on_pipe
