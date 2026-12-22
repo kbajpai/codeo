@@ -18,7 +18,7 @@
 # Settings (.codeo/config.json under gate): mode (github, the default, or local), macHost, macMode (off,
 # advisory or required), prReview (off, advisory or required) and queueLabel (default ready-to-merge);
 # CODEO_GATE_MAC_HOST overrides gate.macHost. run (without --dry-run), next and watch refuse unless
-# gate.mode is "local"; queue and unqueue need only gh and jq (no flock, setsid or local mode).
+# gate.mode is "local"; queue, unqueue and status need only gh, git and jq (no flock, setsid, tar or local mode).
 #
 # Exit codes: 0 merged, queued/unqueued, a green --dry-run/--no-merge, or nothing queued; 1 a gate failed or the trial merge
 # conflicted; 2 usage, an invalid setting, a missing prerequisite or a refused PR or mode; 3 the PR head or
@@ -167,10 +167,10 @@ gate_state_dir() {
     printf '%s/codeo/gate\n' "$common"
 }
 
-# Exit 2 unless gh and jq are present (enough for queue and unqueue on any OS or container).
+# Exit 2 unless gh, git and jq are present (enough for queue, unqueue and status on any OS or container).
 gate_gh_prereqs() {
     local tool
-    for tool in gh jq; do
+    for tool in gh git jq; do
         command -v "$tool" > /dev/null 2>&1 || die "$tool is required but not on PATH"
     done
 }
@@ -1427,7 +1427,7 @@ cmd_unqueue() {
 
 cmd_status() {
     (($# == 0)) || die "status takes no arguments"
-    gate_prereqs
+    gate_gh_prereqs
     gate_repo_load
     local state lock pid hpr since q
     state=$(gate_state_dir) || exit "$EX_USAGE"
@@ -1436,8 +1436,12 @@ cmd_status() {
         "macHost=$g_mac_host ($g_src_mac_host)" "macMode=$g_mac_mode ($g_src_mac_mode)" \
         "prReview=$g_pr_review ($g_src_pr_review)"
     # gate.run alone cannot be trusted (a run killed with SIGKILL leaves it behind): ask the lock itself, on a
-    # second descriptor, and let it go again at once.
-    if [[ -e $lock ]] && ! (flock -n 8) 8< "$lock" 9>&- 2> /dev/null; then
+    # second descriptor, and let it go again at once. Without flock on PATH, an existing lock file cannot be probed.
+    if [[ ! -e $lock ]]; then
+        echo "codeo gate: lock: free"
+    elif ! command -v flock > /dev/null 2>&1; then
+        echo "codeo gate: lock: unknown (flock is not on PATH)"
+    elif ! (flock -n 8) 8< "$lock" 9>&- 2> /dev/null; then
         pid=$(sed -n 's/^pid=//p' "$state/gate.run" 2> /dev/null | head -n 1)
         hpr=$(sed -n 's/^pr=//p' "$state/gate.run" 2> /dev/null | head -n 1)
         since=$(sed -n 's/^started=//p' "$state/gate.run" 2> /dev/null | head -n 1)

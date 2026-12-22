@@ -69,7 +69,7 @@ Put the keys in `.codeo/config.json` under `gate` (the full table is in [Configu
 { "gate": { "mode": "local", "macHost": "mini", "macMode": "advisory", "prReview": "off", "queueLabel": "ready-to-merge" } }
 ```
 
-- `gate.mode`: `github` (the default) or `local`; the repository's default, which your own setting overrides (see [Switching modes, per user](#switching-modes-per-user)). `run` (without `--dry-run`), `next` and `watch` refuse with exit 2 unless the effective mode is `local`; `--dry-run`, `queue`, `unqueue`, `status` and `settings` always work (and `queue` and `unqueue` need only `gh` and `jq`, not Linux-only `flock`/`setsid`, so they work on macOS and in dev containers).
+- `gate.mode`: `github` (the default) or `local`; the repository's default, which your own setting overrides (see [Switching modes, per user](#switching-modes-per-user)). `run` (without `--dry-run`), `next` and `watch` refuse with exit 2 unless the effective mode is `local`; `--dry-run`, `queue`, `unqueue`, `status` and `settings` always work (and `queue`, `unqueue` and `status` need only `gh`, `git` and `jq`, not Linux-only `flock`/`setsid` or `tar`, so they work on macOS and in dev containers).
 - `gate.macHost`, `gate.macMode` (`off`, `advisory`, `required`; the default is `required` when a Mac host is set and `off` otherwise), `gate.prReview` (`off`, `advisory`, `required`), `gate.queueLabel`.
 - `gate.macHost`, `gate.macMode` and `gate.prReview` are likewise defaults that your own setting overrides. `CODEO_GATE_MAC_HOST` overrides `macHost`, yours and the repository's, for one run.
 
@@ -154,7 +154,7 @@ sequenceDiagram
 | `codeo gate watch [--interval <s>] [--once]` | Loops `next`; the interval is 60 seconds by default. `--once` runs one cycle. Before every cycle it re-reads the settings (your user file and `.codeo/config.json`), and exits 2 with the usual refusal when the effective mode is no longer `local` or a setting is invalid. So `codeo gate config unset mode` stops a running `watch` at its next cycle, within the interval and after a run in flight finishes; going back to `local` needs a new `watch`. Exits 0 on `INT` or `TERM` between cycles. |
 | `codeo gate queue [<PR#>]` | Validates that the pull request is open, not a draft, targets `baseBranch`, is not from a fork, and has a writer/maintainer/admin author, then adds `gate.queueLabel` via the GitHub REST API. Idempotent if already queued; defaults to the current feature branch's open PR when `<PR#>` is omitted. Needs only `gh` and `jq` (no `flock`, `setsid` or `local` mode). |
 | `codeo gate unqueue [<PR#>]` | Removes `gate.queueLabel` from the pull request via the GitHub REST API (works on any PR state, including drafts or stuck PRs). Idempotent if not queued; defaults to the current feature branch's PR when `<PR#>` is omitted. Needs only `gh` and `jq`. |
-| `codeo gate status` | Prints the effective settings with a source beside each value, the lock holder and the queue. |
+| `codeo gate status` | Prints the effective settings with a source beside each value, the lock state (`unknown` if `gate.lock` exists without `flock`) and the queue. Needs only `gh`, `git` and `jq` (no `flock`, `setsid`, `tar` or `local` mode). |
 | `codeo gate settings [--sources]` | Prints the effective settings, one `key=value` per line; `--sources` adds where each came from. |
 | `codeo gate config set\|unset\|get\|show` | Your own settings for this repository (see [Switching modes, per user](#switching-modes-per-user)). |
 

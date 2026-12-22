@@ -1595,7 +1595,7 @@ t_setsid_without_wait_is_refused_exit_2() {
 exit 0
 STUB
     chmod +x "$stubs/setsid"
-    gate_run status
+    gate_run next
     assert_eq "rc" 2 "$rc"
     assert_contains "says what is needed" "codeo gate: setsid --wait is required" "$err"
 }
@@ -1891,11 +1891,11 @@ t_label_removal_falls_back_to_rest_on_projectcards_deprecation() {
 t_tar_is_required_only_when_the_mac_gate_runs() {
     gate_setup '{"mode":"local"}'
     gate_path="$stubs:$(PATH=$gate_path path_without "$scratch/no-tar" tar)"
-    gate_run status
+    gate_run next
     assert_eq "no Mac: rc" 0 "$rc"
     gate_setup '{"mode":"local","macHost":"studio","macMode":"advisory"}'
     gate_path="$stubs:$(PATH=$gate_path path_without "$scratch/no-tar" tar)"
-    gate_run status
+    gate_run next
     assert_eq "Mac: rc" 2 "$rc"
     assert_eq "Mac: message" "codeo gate: tar is required for the mac gate (gate.macMode is \"advisory\") but not on PATH" "$err"
 }
@@ -2004,6 +2004,42 @@ t_queue_and_unqueue_work_without_flock_setsid_shellcheck_or_local_mode() {
     gate_run unqueue 7
     assert_eq "unqueue rc" 0 "$rc"
     assert_contains "unqueued" "unqueued PR #7" "$out"
+    gate_path=$saved
+}
+
+t_status_works_without_flock_setsid_or_tar_and_reports_unknown_lock() {
+    gate_setup '{"mode":"local","macHost":"studio","macMode":"required"}'
+    gh_queue "7:2026-01-01T00:00:00Z"
+    local saved=$gate_path
+    gate_path="$stubs:$(PATH="$saved" path_without "$scratch/noflock" flock setsid tar)"
+    # No lock file yet: exits 0, reports settings, lock free, and queued PRs
+    gate_run status
+    assert_eq "status without lock file rc" 0 "$rc"
+    assert_contains "status mode" "codeo gate: mode=local" "$out"
+    assert_contains "status macMode" "codeo gate: macMode=required" "$out"
+    assert_contains "status lock free" "codeo gate: lock: free" "$out"
+    assert_contains "status queued" "codeo gate: queued: PR #7 (2026-01-01T00:00:00Z)" "$out"
+    # Existing gate.lock without flock: exits 0, lock line is unknown (neither free nor busy)
+    local common lock_line
+    common=$(git -C "$work" rev-parse --git-common-dir)
+    [[ $common == /* ]] || common="$work/$common"
+    mkdir -p "$common/codeo/gate"
+    : >"$common/codeo/gate/gate.lock"
+    gate_run status
+    assert_eq "status with lock file and no flock rc" 0 "$rc"
+    lock_line=$(grep '^codeo gate: lock:' <<<"$out" || true)
+    assert_contains "lock unknown" "lock: unknown" "$lock_line"
+    assert_contains "mentions flock" "flock" "$lock_line"
+    assert_lacks "not free" "free" "$lock_line"
+    assert_lacks "not busy" "busy" "$lock_line"
+    assert_contains "still prints queue" "codeo gate: queued: PR #7" "$out"
+    # run (without --dry-run), next, and watch still exit 2 when setsid or flock is missing
+    gate_run run 7
+    assert_eq "run without flock/setsid rc" 2 "$rc"
+    gate_run next
+    assert_eq "next without flock/setsid rc" 2 "$rc"
+    gate_run watch --once
+    assert_eq "watch without flock/setsid rc" 2 "$rc"
     gate_path=$saved
 }
 
@@ -2179,6 +2215,7 @@ cases=(
     t_queue_refuses_ineligible_prs_before_labelling
     t_unqueue_removes_label_via_rest_and_is_idempotent
     t_queue_and_unqueue_work_without_flock_setsid_shellcheck_or_local_mode
+    t_status_works_without_flock_setsid_or_tar_and_reports_unknown_lock
     t_queue_and_unqueue_resolve_current_branch_pr_or_fail_cleanly
 )
 ran=0
