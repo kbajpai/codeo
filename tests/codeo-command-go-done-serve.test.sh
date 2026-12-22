@@ -111,6 +111,19 @@ t_serve_home_beats_codeo_home_for_the_role() {
     expect_no_script
 }
 
+t_go_help_lists_seven_steps_and_the_keychain_rule() {
+    cm_setup "$current"
+    cm_run go --help
+    [[ "$cm_status" -eq 0 ]] || fail "go --help exit $cm_status"
+    [[ "$cm_out" == *"home, branch, board, leases, init, verify, container"* ]] || fail "go help lacks the seven steps"
+    [[ "$cm_out" != *"keychain, home"* ]] || fail "go help still lists keychain as a step"
+    local rest="${cm_out#*login keychain}"
+    [[ "$rest" != "$cm_out" && "$rest" != *"login keychain"* ]] || fail "go help must hold 'login keychain' exactly once"
+    cm_run done --help
+    [[ "$cm_status" -eq 0 ]] || fail "done --help exit $cm_status"
+    [[ "$cm_out" == *"needs no keychain"* ]] || fail "done help lacks 'needs no keychain'"
+}
+
 t_go_prints_the_resolved_name() {
     go_setup "$current"
     cm_keychain
@@ -1312,6 +1325,7 @@ STUB
 }
 
 cases=(
+    t_go_help_lists_seven_steps_and_the_keychain_rule
     t_go_streams_home_launch_progress_to_stderr
     t_go_and_done_emit_plain_progress_without_ansi_on_pipe
     t_serve_runs_script
