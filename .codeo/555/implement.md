@@ -48,7 +48,7 @@ None.
 Nothing was verified on a real Mac; the README says so.
 
 ### Round 2 — 2026-12-22
-(after plan.md round 2; send-back from qc.md round 1)
+(after plan.md round 2)
 
 Plan: `docs/plans/2026-12-22-keychain-only-when-needed-555-round-2.md`. Every finding was checked against the code first: F1 reproduced (9 `FAIL` lines with `DOCKER_CONFIG=/nonexistent-dc` exported); F2, F4, F5, F6, F7 hold as `/codeo:qc` described.
 
