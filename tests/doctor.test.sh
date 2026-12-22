@@ -172,35 +172,35 @@ doctor_agy_absent_prints_nothing() {
 doctor_agy_installed_reports_ok() {
     jq --arg c "$stub_agy" '.review = {agy: {command: $c}}' <<<"$healthy" > .codeo/config.json
     echo '{"version":2,"plugins":{"superpowers@superpowers-marketplace":[{}]}}' > "$work/plugins.json"
-    AGY_STUB_MODE=ok CODEO_PLUGINS_FILE="$work/plugins.json" run
+    CODEO_CROSS_ENGINE=1 AGY_STUB_MODE=ok CODEO_PLUGINS_FILE="$work/plugins.json" run
     grep -qxF 'ok agy: installed; sign-in yes; model default' <<<"$out" || fail "no ok agy line: $out"
     [[ $(grep -n '^ok superpowers:' <<<"$out" | cut -d: -f1) -lt $(grep -n '^ok agy:' <<<"$out" | cut -d: -f1) ]] || fail "agy not after superpowers: $out"
-    AGY_STUB_MODE=not-signed-in run
+    CODEO_CROSS_ENGINE=1 AGY_STUB_MODE=not-signed-in run
     grep -qxF 'ok agy: installed; sign-in no; model default' <<<"$out" || fail "signed-out not reported: $out"
     jq --arg c "$stub_agy" '.review = {agy: {command: $c, model: "gemini-3"}}' <<<"$healthy" > .codeo/config.json
-    AGY_STUB_MODE=ok run --markdown
+    CODEO_CROSS_ENGINE=1 AGY_STUB_MODE=ok run --markdown
     grep -qF '| agy | ✅ | installed; sign-in yes; model gemini-3 |' <<<"$out" || fail "no markdown agy row: $out"
 }
 
 doctor_agy_configured_but_missing_is_ok_not_fail() {
     jq '.review = {agy: {command: "/no/such/agy"}}' <<<"$healthy" > .codeo/config.json
-    run
+    CODEO_CROSS_ENGINE=1 run
     grep -qxF 'ok agy: not found; sign-in not verified (checked on first use); model default' <<<"$out" || fail "missing agy not ok: $out"
     jq '.review = {agy: {model: "gemini-3"}}' <<<"$healthy" > .codeo/config.json
-    run
+    CODEO_CROSS_ENGINE=1 run
     grep -qxF 'ok agy: not found; sign-in not verified (checked on first use); model gemini-3' <<<"$out" || fail "a model key alone did not print the row: $out"
 }
 
 doctor_agy_claude_model_warns_and_stays_ok() {
     jq --arg c "$stub_agy" '.review = {agy: {command: $c, model: "claude-sonnet-4"}}' <<<"$healthy" > .codeo/config.json
-    AGY_STUB_MODE=ok run
+    CODEO_CROSS_ENGINE=1 AGY_STUB_MODE=ok run
     grep -qxF 'ok agy: installed; sign-in yes; model claude-sonnet-4; warning: the model is a Claude model, which defeats an independent review' <<<"$out" || fail "no warning: $out"
     [[ $rc -eq 0 ]] || fail "a warning failed doctor: $rc"
 }
 
 doctor_agy_never_fails_when_the_stub_errors() {
     jq --arg c "$stub_agy" '.review = {agy: {command: $c}}' <<<"$healthy" > .codeo/config.json
-    AGY_STUB_MODE=error run
+    CODEO_CROSS_ENGINE=1 AGY_STUB_MODE=error run
     grep -q '^ok agy: installed; sign-in ' <<<"$out" || fail "erroring agy not ok: $out"
     ! grep -q '^fail agy' <<<"$out" || fail "agy failed: $out"
     [[ $rc -eq 0 ]] || fail "doctor failed: $rc"
@@ -211,7 +211,7 @@ doctor_agy_without_timeout_still_reports_installed() {
     local saved=$PATH; PATH=$(path_without "$work/no-timeouts" timeout gtimeout)
     ! PATH=$PATH command -v timeout >/dev/null 2>&1 || fail "the test PATH still has timeout"
     ! PATH=$PATH command -v gtimeout >/dev/null 2>&1 || fail "the test PATH still has gtimeout"
-    AGY_STUB_MODE=ok run
+    CODEO_CROSS_ENGINE=1 AGY_STUB_MODE=ok run
     PATH=$saved
     grep -qxF 'ok agy: installed; sign-in yes; model default' <<<"$out" || fail "installed agy not reported without timeout: $out"
     ! grep -q 'not found' <<<"$out" || fail "reported not found without timeout: $out"
@@ -223,7 +223,7 @@ doctor_agy_uses_gtimeout_when_timeout_is_absent() {
     rm -rf "$work/gt"; mkdir -p "$work/gt"; : > "$tlog"
     ln -s "$plugin_root/tests/fixtures/stub-timeout.sh" "$work/gt/gtimeout"
     PATH="$work/gt:$(path_without "$work/no-timeouts-g" timeout gtimeout)"
-    TIMEOUT_STUB_LOG=$tlog AGY_STUB_MODE=ok run
+    CODEO_CROSS_ENGINE=1 TIMEOUT_STUB_LOG=$tlog AGY_STUB_MODE=ok run
     PATH=$saved
     grep -qxF 'ok agy: installed; sign-in yes; model default' <<<"$out" || fail "no signed-in agy row with only gtimeout: $out"
     grep -q '^gtimeout 40 bash .*/scripts/review\.sh status$' "$tlog" || fail "doctor's outer guard did not use gtimeout: $(cat "$tlog")"
@@ -233,17 +233,17 @@ doctor_agy_uses_gtimeout_when_timeout_is_absent() {
 
 doctor_agy_invalid_settings_fail_naming_the_diagnostic() {
     jq --arg c "$stub_agy" '.review = {agy: {command: $c, timeout: "90"}}' <<<"$healthy" > .codeo/config.json
-    AGY_STUB_MODE=ok run
+    CODEO_CROSS_ENGINE=1 AGY_STUB_MODE=ok run
     grep -qxF 'fail agy: review.agy.timeout must be a positive integer' <<<"$out" || fail "no fail agy for a string timeout: $out"
     [[ $rc -eq 1 ]] || fail "expected exit 1, got $rc"
     jq --arg c "$stub_agy" '.review = {agy: {command: $c, timeout: 0, repoContext: "yes"}}' <<<"$healthy" > .codeo/config.json
-    AGY_STUB_MODE=ok run
+    CODEO_CROSS_ENGINE=1 AGY_STUB_MODE=ok run
     grep -qxF 'fail agy: review.agy.timeout must be a positive integer' <<<"$out" || fail "no fail agy naming the first bad setting: $out"
     jq '.review = {agy: "x"}' <<<"$healthy" > .codeo/config.json
-    run
+    CODEO_CROSS_ENGINE=1 run
     grep -qxF 'fail agy: cannot read review.agy settings from the config' <<<"$out" || fail "no fail agy for a non-object: $out"
     jq --arg c "$stub_agy" '.review = {agy: {command: $c}}' <<<"$healthy" > .codeo/config.json
-    AGY_STUB_MODE=ok run
+    CODEO_CROSS_ENGINE=1 AGY_STUB_MODE=ok run
     grep -q '^ok agy: installed; ' <<<"$out" || fail "valid settings no longer ok: $out"
     [[ $rc -eq 0 ]] || fail "valid agy failed doctor: $rc"
 }

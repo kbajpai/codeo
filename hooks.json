@@ -1,0 +1,52 @@
+{
+  "codeo": {
+    "PreToolUse": [
+      {
+        "matcher": "invoke_subagent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"./hooks/subagent-model.sh\"",
+            "timeout": 60
+          }
+        ]
+      },
+      {
+        "matcher": "edit_file|write_file|replace_file_content|write_to_file|notebook_edit|run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"./hooks/home-guard.sh\"",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "bash \"./hooks/live-signal.sh\" beat",
+        "timeout": 10
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"./hooks/live-signal.sh\" beat",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "bash \"./hooks/live-signal.sh\" clear",
+        "timeout": 20
+      }
+    ]
+  }
+}

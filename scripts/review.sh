@@ -43,12 +43,15 @@
 # (true or false, default false); at the map point also mapRepos (a JSON list of repository paths).
 # Exit codes: 0 findings on stdout; 2 a usage error or a setting that is not valid; 10 agy not
 # installed; 11 not signed in; 12 timed out; 13 agy error; 14 unusable output; 15 an input refused;
+# 16 cross-engine agy call blocked in single-engine claude mode;
 # 1 any other failure. A failure of agy or its input prints `codeo: agy not run: <cause> — <detail>`
 # on stderr; exits 2 and 1 usually print a `codeo:` line without "agy not run" (a retry cannot fix a bad setting).
 set -euo pipefail
 
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 source "$plugin_root/lib/env.sh"
+# shellcheck source=../lib/host.sh
+source "$plugin_root/lib/host.sh"
 # shellcheck source=../lib/agy-runs.sh
 source "$plugin_root/lib/agy-runs.sh"
 # shellcheck source=../lib/agy-boundary.sh
@@ -178,11 +181,25 @@ agy_point_setting() {
 }
 
 # default_engine: resolve CODEO_REVIEW_DEFAULT from the engineer's environment (never from config.json).
+# In single-engine claude mode (cross-engine off), agy/both defaults are ignored cleanly with a notice.
 default_engine() {
-    local val=${CODEO_REVIEW_DEFAULT:-}
+    local val=${CODEO_REVIEW_DEFAULT:-} allow_rc=0
     case "$val" in
         "") printf 'unset\n'; return 0 ;;
-        agy | both | claude) printf '%s\n' "$val"; return 0 ;;
+        claude) printf '%s\n' "$val"; return 0 ;;
+        agy | both)
+            codeo_agy_allowed || allow_rc=$?
+            if ((allow_rc == 0)); then
+                printf '%s\n' "$val"
+                return 0
+            elif ((allow_rc == 1)); then
+                printf 'unset\n'
+                codeo_agy_single_engine_msg >&2
+                return 0
+            fi
+            printf 'unset\n'
+            return "$allow_rc"
+            ;;
         *)
             printf 'unset\n'
             echo "codeo: CODEO_REVIEW_DEFAULT must be agy, both or claude (got '$val'); treating as unset" >&2
@@ -961,6 +978,14 @@ run() {
         qc | plan | issue | triage | wiki | map | tests | pr) ;;
         *) bad_setting "unknown review point: $point (use qc, plan, issue, triage, wiki, map, tests or pr)" ;;
     esac
+    local allow_rc=0
+    codeo_agy_allowed || allow_rc=$?
+    if ((allow_rc == 1)); then
+        codeo_agy_single_engine_msg >&2
+        exit 16
+    elif ((allow_rc != 0)); then
+        exit "$allow_rc"
+    fi
     local prompt_file schema_file valid_fn
     point_parts "$point"
     local -A seen=()

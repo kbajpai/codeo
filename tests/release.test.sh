@@ -397,6 +397,7 @@ want=$(
     {
         printf '%s\n' " M .claude-plugin/plugin.json" " M .codeo/config.json" " M CHANGELOG.md" \
             " M .devcontainer/codeo" " M .devcontainer/codeo.1" " M $tpl_dir/codeo" " M $tpl_dir/codeo.1" " M templates/containers.manifest"
+        [[ ! -f "$repo/plugin.json" ]] || printf '%s\n' " M plugin.json"
         printf '%s\n' "$frags"
     } | LC_ALL=C sort
 )

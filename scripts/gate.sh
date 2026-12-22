@@ -35,6 +35,8 @@ EX_BUSY=75
 gate_script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=../lib/env.sh
 source "$gate_script_dir/../lib/env.sh"
+# shellcheck source=../lib/host.sh
+source "$gate_script_dir/../lib/host.sh"
 # shellcheck source=../lib/gate-user.sh
 source "$gate_script_dir/../lib/gate-user.sh"
 # The plugin root above this script: the gatekeeper's own installed copy of review.sh and gate-mac.sh, never a PR's.
@@ -946,16 +948,23 @@ review_findings_md() {
 # Returns 0 (does not block) or 1 (failed, already reported); exits 4 when a required review gave no verdict.
 review_pr() {
     [[ $g_pr_review != off ]] || return 0
-    local dir=$gate_state/logs/$gate_pr_number rc=0 detail= nblock= line
+    local dir=$gate_state/logs/$gate_pr_number rc=0 detail= nblock= line allow_rc=0
     local log=$dir/review.log err=$dir/review.err
-    review_prepare || detail=$REVIEW_PREP_ERR
+    codeo_agy_allowed || allow_rc=$?
+    if ((allow_rc == 1)); then
+        detail=$(codeo_agy_single_engine_msg)
+        detail=${detail#codeo: }
+    elif ((allow_rc != 0)); then
+        detail="invalid cross-engine setting (exit $allow_rc)"
+    fi
+    [[ -n $detail ]] || review_prepare || detail=$REVIEW_PREP_ERR
     [[ -n $detail ]] || gate_exec review "$trial_wt" bash -c 'e=$1; shift; exec env -u CODEO_PROJECT_ROOT bash "$@" 2> "$e"' _ "$err" \
         "$GATE_ROOT/scripts/review.sh" run pr --base "$BASE_SHA" || rc=$?
     if [[ -n $detail ]]; then
         :
     elif ((rc != 0)); then
         detail="review.sh exited $rc"
-        if ((rc >= 10 && rc <= 15)); then
+        if ((rc >= 10 && rc <= 16)); then
             detail="agy did not run (exit $rc)"
         fi
         line=$(grep -m1 'codeo: ' "$err" 2> /dev/null | tr -cd '[:print:]') || line=

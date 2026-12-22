@@ -14,6 +14,7 @@ scratch_root=$(mktemp -d)
 trap 'rm -rf "$scratch_root"' EXIT
 export HOME="$scratch_root/home"
 mkdir -p "$HOME"
+unset PLUGIN_ROOT ANTIGRAVITY_CONVERSATION_ID
 
 failures=0
 case_desc=

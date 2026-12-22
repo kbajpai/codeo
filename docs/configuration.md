@@ -91,8 +91,11 @@ The table runs in five groups, in this order: required keys, project and suites,
 
 | Key | Required? | Default | What it does |
 |---|---|---|---|
-| `models.subagent` | no | `sonnet` | The model every subagent of a workflow runs on; a hook refuses any other while a workflow is active. |
+| `models.subagent` | no | `sonnet` | The model every subagent of a workflow runs on in `claude` host mode; a hook refuses any other while a workflow is active. |
 | `models.reviewer` | no | `opus` | The model of the Claude code reviewer in `/codeo:qc` (agy has its own `review.agy.model`), the one subagent allowed to differ. |
+| `models.agy.subagent` | no | mapped from `models.subagent` (`flash`) | Optional Antigravity (`agy`) subagent model tier (`flash_lite`, `flash`, `pro`, `inherit`) enforced by `hooks/subagent-model.sh` in `agy` host mode. When unset, Claude tiers map automatically (`haiku`→`flash_lite`, `sonnet`→`flash`, `opus`→`pro`). |
+| `models.agy.reviewer` | no | mapped from `models.reviewer` (`pro`) | Optional Antigravity (`agy`) QC reviewer model tier (`flash_lite`, `flash`, `pro`, `inherit`) enforced by `hooks/subagent-model.sh` in `agy` host mode. |
+| `review.crossEngine` | no | `false` | Boolean opt-in enabling cross-engine `agy` calls (`review.sh`, `/codeo:wiki`, `gate.prReview`) when running in `claude` host mode. Single-engine isolation is the default; per-session `CODEO_CROSS_ENGINE=1` (or `0` to force off) overrides this key, and `CODEO_HOST_MODE` (`claude` or `agy`) overrides host-mode detection. |
 | `review.agy.command` | no | `agy` | The command that runs agy, the Antigravity CLI, as an optional second reviewer; a name found on `PATH` or a path, as a non-empty string. |
 | `review.agy.model` | no | agy's own | The model agy runs, one of the names `agy models` lists, as a non-empty string. |
 | `review.agy.effort` | no | agy's own | The effort agy applies: `low`, `medium`, `high`, `xhigh` or `max`, as a non-empty string. |

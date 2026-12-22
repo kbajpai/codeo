@@ -15,6 +15,7 @@ export HOME="$scratch/home"
 # The exit-14 runs keep a diagnostic log in TMPDIR: keep them out of the machine's own.
 export TMPDIR="$scratch/tmp"
 mkdir -p "$HOME" "$TMPDIR"
+export CODEO_CROSS_ENGINE=1
 
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 script="$plugin_root/scripts/review.sh"

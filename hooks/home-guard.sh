@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
 # PreToolUse guard that keeps project changes out of a checkout whose role is home, stale:? or stray
-# (as .devcontainer/scripts/role.sh prints it): Edit, Write and NotebookEdit are refused there, and so are
-# git writes run through Bash (bash_guard). The role comes from the checkout's own role.sh, never a copy of its rules. Every other role, a path
-# under <root>/.codeo/, a path outside any repository and every failure to find out allows the call:
-# the guard fails open. CODEO_HOME_EDITS=allow in the hook's own environment switches it off.
-# An abnormal fail-open (no jq, a role.sh that errors, a command over 16384 characters) still exits 0 but says
-# so in a systemMessage; the normal ones (no path, no repository, no role.sh, the override) stay silent.
+# (as .devcontainer/scripts/role.sh prints it): Edit, Write and NotebookEdit (Claude Code) and
+# edit_file, write_file, replace_file_content, write_to_file and notebook_edit (Antigravity / agy) are
+# refused there, and so are git writes run through Bash / run_command (bash_guard). The role comes from
+# the checkout's own role.sh, never a copy of its rules. Every other role, a path under <root>/.codeo/,
+# a path outside any repository and every failure to find out allows the call: the guard fails open.
+# CODEO_HOME_EDITS=allow in the hook's own environment switches it off.
+# An abnormal fail-open (no jq, a role.sh that errors, a command over 16384 characters) still exits 0
+# and in Claude Code says so in a systemMessage; under agy (which fails open on non-zero exit or non-JSON
+# output, Spike #362 A8) the hook always prints valid JSON (or empty stdout) and exits 0.
 # No set -e: every failure is swallowed, and the exit status is always 0.
+
+hook_host=claude
 
 # guarded_role <dir>: prints the role and returns 0 when the checkout holding <dir> is guarded; returns 2 when
 # the checkout's role.sh exists but fails (the caller says so), 1 otherwise.
@@ -38,9 +43,20 @@ in_project_p() {
 }
 
 # say_not_checking <reason>: prints the one-line notice that a check was skipped, as the systemMessage the
-# session shows. It is the one output the hook gives without jq, so it escapes the text by hand then.
+# session shows in Claude Code, or a valid allow JSON in agy. It is the one output the hook gives without
+# jq, so it escapes the text by hand then.
 say_not_checking() {
     local m="codeo: home-guard: not checking — $1" e
+    if [[ ${hook_host:-claude} == agy ]]; then
+        if command -v jq >/dev/null 2>&1; then
+            jq -n --arg r "$m" '{decision: "allow", reason: $r}'
+        else
+            e=${m//\\/\\\\}
+            e=${e//\"/\\\"}
+            printf '{"decision":"allow","reason":"%s"}\n' "$e"
+        fi
+        return 0
+    fi
     if command -v jq >/dev/null 2>&1; then
         jq -n --arg m "$m" '{systemMessage: $m}'
     else
@@ -50,8 +66,13 @@ say_not_checking() {
     fi
 }
 
-# deny <role>: prints the one-line deny object.
+# deny <role>: prints the one-line deny object in the active host's hook response format.
 deny() {
+    if [[ ${hook_host:-claude} == agy ]]; then
+        jq -n --arg r "codeo: this checkout's role is $1, so project changes are not made here. File the issue with /codeo:issue, start it with 'codeo issue <N>', and work in its checkout. To allow it for this session, start agy with CODEO_HOME_EDITS=allow." \
+            '{decision: "deny", reason: $r}'
+        return 0
+    fi
     jq -n --arg r "codeo: this checkout's role is $1, so project changes are not made here. File the issue with /codeo:issue, start it with 'codeo issue <N>', and work in its checkout. To allow it for this session, start Claude Code with CODEO_HOME_EDITS=allow." \
         '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny",
         permissionDecisionReason: $r}}'
@@ -254,34 +275,45 @@ bash_guard() {
 
 main() {
     [[ ${CODEO_HOME_EDITS:-} == allow ]] && return 0
+    hook_host=claude
+    if [[ -n "${ANTIGRAVITY_CONVERSATION_ID:-}${PLUGIN_ROOT:-}" && -z "${CLAUDE_PLUGIN_ROOT:-}" ]]; then
+        hook_host=agy
+    fi
     if ! command -v jq >/dev/null 2>&1; then
         # The project is found without jq: the input's cwd is unreadable, so the hook's own working directory stands in.
-        local jproj=${CLAUDE_PROJECT_DIR:-} jtop
+        local jproj=${CLAUDE_PROJECT_DIR:-${ANTIGRAVITY_PROJECT_DIR:-}} jtop
         [[ -d $jproj ]] || jproj=.
         jtop=$(git -C "$jproj" rev-parse --show-toplevel 2>/dev/null) || jtop=$jproj
         [[ -f $jtop/.devcontainer/scripts/role.sh ]] || return 0
         say_not_checking "jq is missing, so no edit or git write is judged"
         return 0
     fi
-    local input tool cwd path proj ptop
+    local input payload_host tool cwd path proj ptop
     input=$(cat) || return 0
-    # One jq run: the tool, the cwd and the command (Bash) or the path (the file tools), NUL-separated.
-    { IFS= read -r -d '' tool; IFS= read -r -d '' cwd; IFS= read -r -d '' path; } < <(printf '%s' "$input" | jq -j \
-        '(.tool_name // ""), "\u0000", (.cwd // ""), "\u0000",
-        (if .tool_name == "NotebookEdit" then .tool_input.notebook_path else (.tool_input.command // .tool_input.file_path) end // ""), "\u0000"' 2>/dev/null)
+    # One jq run: host format (agy vs claude), the tool, the cwd and the command (Bash/run_command) or path (file tools), NUL-separated.
+    { IFS= read -r -d '' payload_host; IFS= read -r -d '' tool; IFS= read -r -d '' cwd; IFS= read -r -d '' path; } < <(printf '%s' "$input" | jq -j '
+        (if (type == "object") and (has("hookEventName") or has("toolCall")) then "agy" else "claude" end), "\u0000",
+        (.tool_name // .toolCall.name // ""), "\u0000",
+        (.cwd // .workspacePaths[0] // ""), "\u0000",
+        (if .tool_name == "NotebookEdit" then .tool_input.notebook_path
+         elif has("toolCall") then
+             (.toolCall.args.CommandLine // .toolCall.args.command // .toolCall.args.Path // .toolCall.args.TargetFile // .toolCall.args.file_path // .toolCall.args.path // .toolCall.args.notebook_path)
+         else (.tool_input.command // .tool_input.file_path) end // ""), "\u0000"' 2>/dev/null)
+    [[ -z $payload_host ]] || hook_host=$payload_host
     case $tool in
-        Bash)
+        Bash | run_command)
             [[ -n $path ]] || return 0
             case $path in *git*) ;; *) return 0 ;; esac ;;
-        Edit | Write | NotebookEdit) [[ -n $path ]] || return 0 ;;
+        Edit | Write | NotebookEdit | edit_file | write_file | replace_file_content | write_to_file | notebook_edit)
+            [[ -n $path ]] || return 0 ;;
         *) return 0 ;;
     esac
-    proj=${CLAUDE_PROJECT_DIR:-}
+    proj=${CLAUDE_PROJECT_DIR:-${ANTIGRAVITY_PROJECT_DIR:-}}
     [[ -d $proj ]] || proj=${cwd:-.}
     # A project without the role check judges nothing.
     ptop=$(git -C "$proj" rev-parse --show-toplevel 2>/dev/null) || return 0
     [[ -f $ptop/.devcontainer/scripts/role.sh ]] || return 0
-    if [[ $tool == Bash ]]; then
+    if [[ $tool == Bash || $tool == run_command ]]; then
         bash_guard "${cwd:-.}" "$path" "$proj"
         return 0
     fi

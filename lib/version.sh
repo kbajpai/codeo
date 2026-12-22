@@ -5,9 +5,15 @@
 #
 # Functions:
 #   codeo_version            print this plugin's version, read from
-#                            $CODEO_PLUGIN_ROOT/.claude-plugin/plugin.json (the directory above lib/
-#                            when CODEO_PLUGIN_ROOT is unset). Prints nothing and returns 1 when the
+#                            $CODEO_PLUGIN_ROOT/.claude-plugin/plugin.json (falling back to
+#                            $CODEO_PLUGIN_ROOT/plugin.json; the directory above lib/ when
+#                            CODEO_PLUGIN_ROOT is unset). Prints nothing and returns 1 when the
 #                            file or its version is unreadable.
+#   codeo_agy_installed_version [plugins-dir]
+#                            print the version of the codeo plugin installed under Antigravity
+#                            (<plugins-dir>/codeo/plugin.json, default
+#                            ${CODEO_AGY_PLUGINS_DIR:-$HOME/.gemini/config/plugins}/codeo/plugin.json).
+#                            Prints nothing and returns 1 when missing or unreadable.
 #   codeo_installed_version [plugins-file [project-root]]
 #                            print the version of the installed codeo plugin, read from the installed-
 #                            plugins file (default: $CODEO_PLUGINS_FILE, else
@@ -36,10 +42,21 @@
 #                            this plugin or unreadable; silent when this plugin's version is not X.Y.Z.
 
 codeo_version() {
-    local root v
+    local root v f
     root=${CODEO_PLUGIN_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
+    for f in "$root/.claude-plugin/plugin.json" "$root/plugin.json"; do
+        [[ -r "$f" ]] || continue
+        v=$(jq -er '.version | select(type == "string" and length > 0)' "$f" 2>/dev/null) || continue
+        printf '%s\n' "$v"
+        return 0
+    done
+    return 1
+}
+
+codeo_agy_installed_version() {
+    local dir=${1:-${CODEO_AGY_PLUGINS_DIR:-${HOME:-}/.gemini/config/plugins}} v
     v=$(jq -er '.version | select(type == "string" and length > 0)' \
-        "$root/.claude-plugin/plugin.json" 2>/dev/null) || return 1
+        "$dir/codeo/plugin.json" 2>/dev/null) || return 1
     printf '%s\n' "$v"
 }
 

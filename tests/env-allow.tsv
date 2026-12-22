@@ -1,6 +1,7 @@
 # One row per CODEO_* variable the code reads but the documentation does not name: NAME<TAB>reason.
 # Rules: a row needs a non-empty reason; rows are sorted (LC_ALL=C) with one row per name; a row whose variable is
 # no longer read, or is now documented, fails tests/env-docs.test.sh, so delete it then.
+CODEO_AGY_PLUGINS_DIR	test seam: overrides the Antigravity plugins directory (`~/.gemini/config/plugins`) in `lib/host.sh` and `lib/version.sh`
 CODEO_ASSUME_YES	exported by `codeo-init.sh --yes` for `lib/prompt.sh`; a user's environment can also set it (`CODEO_ASSUME_YES=1`), deliberately undocumented: the flag is the interface
 CODEO_DOCTOR_SERIAL_READS	test seam: forces the foreground, one-after-the-other read path `doctor.sh` takes on bash older than 4 (any non-empty value)
 CODEO_DOCTOR_STATUS_TIMEOUT	test seam: seconds `doctor.sh` allows `review.sh status` before timing out (default 40); tests shorten it

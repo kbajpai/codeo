@@ -57,7 +57,11 @@ prune.keep
 models
 models.subagent
 models.reviewer
+models.agy
+models.agy.subagent
+models.agy.reviewer
 review
+review.crossEngine
 review.agy
 review.agy.command
 review.agy.model
