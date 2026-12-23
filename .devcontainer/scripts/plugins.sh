@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# codeo-template: 9
-# Installs the two Claude Code plugins the project's issue containers need: superpowers, and codeo at the
+# codeo-template: 10
+# Installs the two plugins the project's issue containers need, into claude or agy as host-mode.sh says:
+# superpowers, and codeo at the
 # version pinned in .codeo/config.json (plugin.repo and plugin.ref). Safe to re-run: what is already
 # installed at the pin is left alone, and a changed pin (repo or ref) replaces the installed codeo. Claude loads
 # plugins when a session starts, so a session already open will not see a change until it restarts.
@@ -9,6 +10,10 @@
 # branch controls), at a vN.N.N tag, and, when plugin.sha is set, only when the tag resolves to that commit
 # (an annotated tag by the commit it peels to).
 # A refusal installs and removes nothing: an installed codeo stays as it is, and superpowers is still installed.
+# Under agy, which cannot install by tag, the pinned tag is cloned into a temporary folder and that folder is
+# installed (agy copies it, into $CODEO_AGY_PLUGINS_DIR, default ~/.gemini/config/plugins). The installed
+# codeo/.codeo-pin records "<repo> <ref> <sha>", and codeo is replaced when it differs from the pin, so the
+# project whose pin ran last wins. The refusals above apply, and plugin.sha is checked against the clone too.
 # Prints "plugins: ..." lines on stdout; exits 1 with the reason on stderr when either plugin is
 # not installed at the end.
 #
@@ -16,12 +21,15 @@
 set -euo pipefail
 
 root=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
+mode=$(bash "$(dirname "${BASH_SOURCE[0]}")/host-mode.sh")
+agy_plugins=${CODEO_AGY_PLUGINS_DIR:-$HOME/.gemini/config/plugins}
 config_dir=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
 say() { echo "plugins: $*"; }
 ok=1
 # claude never runs inside a git repository: `plugin marketplace remove` rewrites the repository's
 # tracked .claude/settings.json when it does.
 claude_out() { (cd "$HOME" && claude "$@"); }
+agy_out() { (cd "$HOME" && agy "$@"); }
 # The list is captured, then compared word by word: a plugin counts only when its whole name is a word
 # of the list (grep would match codeo@codeo inside codeo@codeo-fork, and grep -w treats - as a boundary).
 has_plugin() {
@@ -43,12 +51,18 @@ git_auth() {
 }
 git_auth
 
-has_plugin 'superpowers@superpowers-marketplace' || {
-    if claude_out plugin marketplace add obra/superpowers-marketplace >/dev/null 2>&1 &&
-        claude_out plugin install superpowers@superpowers-marketplace --scope user >/dev/null 2>&1; then
-        say "installed superpowers"
-    else ok=; echo "plugins: superpowers is not installed: check the network, then re-run this script" >&2; fi
+install_superpowers() {
+    if [[ $mode == agy ]]; then
+        [[ ! -d $agy_plugins/superpowers ]] || return 0
+        agy_out plugin install https://github.com/obra/superpowers >/dev/null 2>&1 || return 1
+    else
+        ! has_plugin 'superpowers@superpowers-marketplace' || return 0
+        claude_out plugin marketplace add obra/superpowers-marketplace >/dev/null 2>&1 &&
+            claude_out plugin install superpowers@superpowers-marketplace --scope user >/dev/null 2>&1 || return 1
+    fi
+    say "installed superpowers"
 }
+install_superpowers || { ok=; echo "plugins: superpowers is not installed: check the network, then re-run this script" >&2; }
 
 repo=$(jq -r '.plugin.repo // empty' "$root/.codeo/config.json" 2>/dev/null || true)
 sha=$(jq -r '.plugin.sha // empty' "$root/.codeo/config.json" 2>/dev/null || true)
@@ -98,8 +112,44 @@ refusal() {
     return 0
 }
 
+# install_codeo_agy: clones the pinned tag and installs that folder, then records the pin in it. Nothing
+# installed is touched until the clone is there and, when plugin.sha is set, its HEAD is that commit.
+install_codeo_agy() {
+    local head
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    if ! GIT_TERMINAL_PROMPT=0 timeout 60 git clone -q --depth 1 --branch "$ref" "https://github.com/$repo" "$tmp/codeo" >/dev/null 2>&1; then
+        ok=
+        if [[ -d $agy_plugins/codeo ]]; then
+            read -r have_repo have_ref _ 2>/dev/null <"$agy_plugins/codeo/.codeo-pin" || true
+            echo "plugins: codeo stays at ${have_ref:-its current version}: the pin $ref could not be fetched: check the network and the pin, then re-run this script" >&2
+        else echo "plugins: codeo is not installed at $ref: check the network, then re-run this script" >&2; fi
+        return 0
+    fi
+    if [[ -n $sha ]]; then
+        head=$(git -C "$tmp/codeo" rev-parse HEAD 2>/dev/null || true)
+        if [[ $head != "$sha" ]]; then
+            ok=; echo "plugins: refusing $repo@$ref: the clone of $ref is not at plugin.sha" >&2
+            return 0
+        fi
+    fi
+    # agy exits 1 on uninstalling what is not installed.
+    [[ ! -d $agy_plugins/codeo ]] || agy_out plugin uninstall codeo >/dev/null 2>&1 || true
+    if agy_out plugin install "$tmp/codeo" >/dev/null 2>&1 && printf '%s\n' "$pin" >"$agy_plugins/codeo/.codeo-pin"; then
+        say "installed codeo $ref"
+    else ok=; echo "plugins: codeo is not installed at $ref: check agy, then re-run this script" >&2; fi
+}
+
+pin="$repo $ref $sha"
 if [[ -z $repo || -z $ref ]]; then
     ok=; echo "plugins: .codeo/config.json has no plugin.repo and plugin.ref, so codeo is not installed" >&2
+elif [[ $mode == agy ]]; then
+    if [[ $(cat "$agy_plugins/codeo/.codeo-pin" 2>/dev/null || true) != "$pin" ]]; then
+        reason=$(refusal "$repo" "$ref")
+        if [[ -n $reason ]]; then
+            ok=; echo "plugins: refusing ${repo//[[:cntrl:]]/?}@${ref//[[:cntrl:]]/?}: $reason" >&2
+        else install_codeo_agy; fi
+    fi
 elif [[ $have_ref != "$ref" || (-n $have_repo && $have_repo != "$repo") ]] || ! has_plugin 'codeo@codeo'; then
     reason=$(refusal "$repo" "$ref")
     if [[ -n $reason ]]; then

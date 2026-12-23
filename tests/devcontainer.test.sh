@@ -43,6 +43,8 @@ isolate_git_config() {
     export GIT_CONFIG_GLOBAL="$iso_dir/gitconfig-global" GIT_CONFIG_NOSYSTEM=1 XDG_CONFIG_HOME="$iso_dir/xdg"
 }
 isolate_git_config
+# The engine is each case's own choice: a run from inside agy must not turn the claude cases into agy ones.
+unset CODEO_HOST_MODE ANTIGRAVITY_AGENT ANTIGRAVITY_CONVERSATION_ID CODEO_AGY_PLUGINS_DIR
 
 failures=0
 current=""
@@ -316,6 +318,8 @@ pl_setup() {
     git -C "$pl_dir/repo" init -q || { fail 'git init failed'; return 1; }
     cp "$repo/.devcontainer/scripts/plugins.sh" "$pl_dir/repo/.devcontainer/scripts/plugins.sh" \
         || { fail 'plugins.sh is missing'; return 1; }
+    cp "$repo/.devcontainer/scripts/host-mode.sh" "$pl_dir/repo/.devcontainer/scripts/host-mode.sh" \
+        || { fail 'host-mode.sh is missing'; return 1; }
     if [[ $plugin == none ]]; then
         echo '{"codename":"x"}' > "$pl_dir/repo/.codeo/config.json"
     else
@@ -366,8 +370,18 @@ STUB
     cat > "$pl_dir/bin/git" <<STUB
 #!/usr/bin/env bash
 orig=("\$@"); [[ \${1:-} != -C ]] || shift 2
-case "\${1:-}" in fetch|ls-remote) echo "git \$*" >> "\$STUB_DIR/order" ;; esac
+case "\${1:-}" in fetch|ls-remote|clone) echo "git \$*" >> "\$STUB_DIR/order" ;; esac
 case "\${1:-}" in
+    clone)
+        # A clone is a folder holding a codeo plugin.json at the --branch version; its HEAD is STUB_HEAD.
+        [[ \${STUB_CLONE_RC:-0} == 0 ]] || exit "\$STUB_CLONE_RC"
+        ref= prev=
+        for a in "\$@"; do [[ \$prev != --branch ]] || ref=\$a; prev=\$a; done
+        mkdir -p "\${!#}"
+        printf '{"name":"codeo","version":"%s"}\n' "\${ref#v}" > "\${!#}/plugin.json"
+        exit 0 ;;
+    rev-parse)
+        if [[ \$* == 'rev-parse HEAD' ]]; then echo "\${STUB_HEAD:-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}"; exit 0; fi ;;
     symbolic-ref)
         [[ -z \${STUB_NO_ORIGIN_HEAD:-} ]] || exit 1
         echo "refs/remotes/origin/\${STUB_BASE:-main}"; exit 0 ;;
@@ -755,6 +769,146 @@ plugins_still_installs_superpowers_when_codeo_is_refused() {
     pl_run
     pl_refused 'evil/codeo@v1.0.3' 'plugin.allow'
     grep -qxF 'superpowers@superpowers-marketplace' "$pl_dir/stub/installed" || fail 'superpowers was not installed'
+}
+
+# pl_agy_setup <name> <config-plugin-json>: pl_setup, plus a stub agy and a tools folder that is, with the
+# stubs, the whole PATH of pl_agy_run, so no claude can be found. Sets pl_plugins, agy's plugin folder.
+# `agy plugin install <url>` (superpowers) is played here; everything else goes to the fixture stub.
+pl_agy_setup() {
+    local t
+    pl_setup "$1" "$2" || return 1
+    rm "$pl_dir/bin/claude"
+    mkdir -p "$pl_dir/tools" "$pl_dir/tmp"
+    for t in bash env jq timeout mktemp rm cat cp mkdir dirname; do ln -s "$(command -v "$t")" "$pl_dir/tools/$t"; done
+    cp "$repo/tests/fixtures/agy/stub-agy-plugin.sh" "$pl_dir/stub/agy-plugin.sh"
+    cat > "$pl_dir/bin/agy" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "${1:-} ${2:-}" == "plugin install" && ${3:-} == https://* ]]; then
+    printf '%s\n' "$*" >> "$STUB_AGY_LOG"
+    mkdir -p "$CODEO_AGY_PLUGINS_DIR/${3##*/}"
+    printf '{"name":"%s","version":"1.0.0"}\n' "${3##*/}" > "$CODEO_AGY_PLUGINS_DIR/${3##*/}/plugin.json"
+    exit 0
+fi
+exec bash "$STUB_DIR/agy-plugin.sh" "$@"
+STUB
+    chmod +x "$pl_dir/bin/agy"
+    : > "$pl_dir/stub/agy-calls"
+    pl_plugins="$pl_dir/home/.gemini/config/plugins"
+}
+
+# pl_agy_run: pl_run under CODEO_HOST_MODE=agy with no claude on PATH.
+pl_agy_run() {
+    pl_rc=0
+    env PATH="$pl_dir/bin:$pl_dir/tools" HOME="$pl_dir/home" TMPDIR="$pl_dir/tmp" STUB_DIR="$pl_dir/stub" \
+        CODEO_HOST_MODE=agy CODEO_AGY_PLUGINS_DIR="$pl_dir/home/.gemini/config/plugins" STUB_AGY_LOG="$pl_dir/stub/agy-calls" \
+        bash "$pl_dir/repo/.devcontainer/scripts/plugins.sh" > "$pl_dir/out" 2> "$pl_dir/err" || pl_rc=$?
+    pl_err=$(cat "$pl_dir/err")
+}
+
+# pl_agy_has_codeo <version> <marker>: the installed codeo is at the version and records the pin.
+pl_agy_has_codeo() {
+    local v m
+    v=$(jq -r .version "$pl_plugins/codeo/plugin.json" 2>/dev/null || true)
+    m=$(cat "$pl_plugins/codeo/.codeo-pin" 2>/dev/null || true)
+    [[ $v == "$1" ]] || fail "installed codeo is '$v', wanted $1"
+    [[ $m == "$2" ]] || fail "marker is '$m', wanted '$2'"
+}
+
+# pl_agy_preinstall <version> <marker>: a codeo already installed in agy.
+pl_agy_preinstall() {
+    mkdir -p "$pl_plugins/codeo" "$pl_plugins/superpowers"
+    printf '{"name":"codeo","version":"%s"}\n' "$1" > "$pl_plugins/codeo/plugin.json"
+    printf '%s\n' "$2" > "$pl_plugins/codeo/.codeo-pin"
+}
+
+plugins_agy_installs_without_claude() {
+    pl_agy_setup agyfresh "$pl_pin" || return 0
+    pl_agy_run
+    ((pl_rc == 0)) || fail "exit $pl_rc, stderr: $pl_err"
+    grep -qxF 'plugins: superpowers, codeo v1.0.3' "$pl_dir/out" || fail "no summary line: $(cat "$pl_dir/out")"
+    grep -qxF 'plugin install https://github.com/obra/superpowers' "$pl_dir/stub/agy-calls" || fail 'superpowers was not installed'
+    pl_agy_has_codeo 1.0.3 'kbajpai/codeo v1.0.3 '
+    grep -qE '^git clone .*--depth 1 --branch v1\.0\.3 https://github\.com/kbajpai/codeo ' "$pl_dir/stub/order" \
+        || fail "no shallow clone of the tag: $(cat "$pl_dir/stub/order")"
+    ! grep -q 'plugin uninstall' "$pl_dir/stub/agy-calls" || fail 'uninstalled a codeo that was not there'
+    [[ -z $(ls -A "$pl_dir/tmp") ]] || fail "the clone was left behind: $(ls -A "$pl_dir/tmp")"
+}
+
+plugins_agy_rerun_changes_nothing() {
+    pl_agy_setup agyrerun "$pl_pin" || return 0
+    pl_agy_run
+    ((pl_rc == 0)) || fail "first run exit $pl_rc, stderr: $pl_err"
+    : > "$pl_dir/stub/agy-calls"
+    : > "$pl_dir/stub/order"
+    pl_agy_run
+    ((pl_rc == 0)) || fail "second run exit $pl_rc, stderr: $pl_err"
+    [[ ! -s $pl_dir/stub/agy-calls ]] || fail "second run called agy: $(cat "$pl_dir/stub/agy-calls")"
+    ! grep -q '^git clone' "$pl_dir/stub/order" || fail 'second run cloned'
+}
+
+plugins_agy_pin_change_replaces_codeo() {
+    local ref
+    pl_agy_setup agypin "$pl_pin" || return 0
+    pl_agy_preinstall 1.0.2 'kbajpai/codeo v1.0.2 '
+    # An upgrade, then a downgrade: the last run's pin is what is installed.
+    for ref in v1.0.3 v1.0.1; do
+        printf '{"codename":"x","plugin":{"repo":"kbajpai/codeo","ref":"%s"}}\n' "$ref" > "$pl_dir/repo/.codeo/config.json"
+        : > "$pl_dir/stub/agy-calls"
+        pl_agy_run
+        ((pl_rc == 0)) || fail "$ref: exit $pl_rc, stderr: $pl_err"
+        pl_agy_has_codeo "${ref#v}" "kbajpai/codeo $ref "
+        [[ $(grep -c '^plugin uninstall codeo$' "$pl_dir/stub/agy-calls") == 1 ]] || fail "$ref: not uninstalled once"
+        ! grep -q superpowers "$pl_dir/stub/agy-calls" || fail "$ref: superpowers was reinstalled"
+    done
+}
+
+plugins_agy_repo_change_reinstalls() {
+    pl_agy_setup agyrepo "$pl_pin" || return 0
+    pl_agy_preinstall 1.0.3 'someone/codeo-fork v1.0.3 '
+    pl_agy_run
+    ((pl_rc == 0)) || fail "exit $pl_rc, stderr: $pl_err"
+    grep -qE '^git clone .* https://github\.com/kbajpai/codeo ' "$pl_dir/stub/order" || fail 'the pinned repo was not cloned'
+    pl_agy_has_codeo 1.0.3 'kbajpai/codeo v1.0.3 '
+}
+
+# pl_agy_untouched: exit 1, the v1.0.2 codeo is still installed and agy was asked to change nothing.
+pl_agy_untouched() {
+    ((pl_rc == 1)) || fail "exit $pl_rc, wanted 1; stderr: $pl_err"
+    pl_agy_has_codeo 1.0.2 'kbajpai/codeo v1.0.2 '
+    [[ ! -s $pl_dir/stub/agy-calls ]] || fail "agy was called: $(cat "$pl_dir/stub/agy-calls")"
+}
+
+plugins_agy_offline_keeps_codeo() {
+    pl_agy_setup agyoffline "$pl_pin" || return 0
+    pl_agy_preinstall 1.0.2 'kbajpai/codeo v1.0.2 '
+    STUB_CLONE_RC=128 pl_agy_run
+    pl_agy_untouched
+    grep -qF 'codeo stays at v1.0.2' <<<"$pl_err" || fail "stderr does not say codeo stays: $pl_err"
+    [[ -z $(ls -A "$pl_dir/tmp") ]] || fail "the clone folder was left behind: $(ls -A "$pl_dir/tmp")"
+}
+
+plugins_agy_refuses_a_repo_the_base_does_not_allow() {
+    pl_agy_setup agyrefused '{"repo":"evil/codeo","ref":"v1.0.3"}' || return 0
+    echo '{"plugin":{"repo":"kbajpai/codeo"}}' > "$pl_dir/stub/base_config"
+    pl_agy_preinstall 1.0.2 'kbajpai/codeo v1.0.2 '
+    pl_agy_run
+    pl_agy_untouched
+    grep -qF 'plugins: refusing evil/codeo@v1.0.3: evil/codeo is not in plugin.allow' <<<"$pl_err" || fail "no refusal: $pl_err"
+    ! grep -q '^git clone' "$pl_dir/stub/order" || fail 'a refused repo was cloned'
+}
+
+# The tag resolves to plugin.sha when looked up, but the clone's HEAD is another commit.
+plugins_agy_sha_mismatch_installs_nothing() {
+    pl_agy_setup agysha "{\"repo\":\"kbajpai/codeo\",\"ref\":\"v1.0.3\",\"sha\":\"$pl_sha_a\"}" || return 0
+    printf '%s\trefs/tags/v1.0.3\n' "$pl_sha_a" > "$pl_dir/stub/tags"
+    pl_agy_preinstall 1.0.2 'kbajpai/codeo v1.0.2 '
+    STUB_HEAD=$pl_sha_b pl_agy_run
+    pl_agy_untouched
+    grep -qF 'plugin.sha' <<<"$pl_err" || fail "stderr does not name plugin.sha: $pl_err"
+    STUB_HEAD=$pl_sha_a pl_agy_run
+    ((pl_rc == 0)) || fail "matching HEAD: exit $pl_rc, stderr: $pl_err"
+    pl_agy_has_codeo 1.0.3 "kbajpai/codeo v1.0.3 $pl_sha_a"
 }
 
 # ds_setup <name>: a scratch git repo holding devcontainer-start.sh and a stub plugins.sh, with stub gh,
@@ -3807,6 +3961,13 @@ cases=(
     host_mode_reads_antigravity_env
     host_mode_rejects_other_values
     codeo_root_finds_the_agy_plugin
+    plugins_agy_installs_without_claude
+    plugins_agy_rerun_changes_nothing
+    plugins_agy_pin_change_replaces_codeo
+    plugins_agy_repo_change_reinstalls
+    plugins_agy_offline_keeps_codeo
+    plugins_agy_refuses_a_repo_the_base_does_not_allow
+    plugins_agy_sha_mismatch_installs_nothing
 )
 
 for current in "${cases[@]}"; do
