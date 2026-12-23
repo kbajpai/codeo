@@ -81,6 +81,15 @@ Proceed and coordinate; #570 is small and will likely land first.
 
 - 2026-12-23 — the engineer: the calls under "Where this stands" are accepted; #568 also plans edits to `devcontainer-start.sh`, `codeo-container.sh` and `templates/containers.manifest` — proceed and coordinate, #570 likely lands first.
 
+### Footprint
+
+```
+files:      templates/containers/.devcontainer/codeo-container.sh, .devcontainer/codeo-container.sh, .devcontainer/scripts/devcontainer-start.sh, templates/containers.manifest, tests/host-launch.test.sh, tests/devcontainer.test.sh, docs/troubleshooting.md, docs/plans/2026-12-23-quiet-output-hides-reason-570.md, changelog.d/**
+wiki:       none
+exclusive:  none
+sequenced:  beside #568 — glob:templates/containers/**, templates/containers.manifest, glob:.devcontainer/**, glob:tests/**, glob:docs/** (Q5)
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
