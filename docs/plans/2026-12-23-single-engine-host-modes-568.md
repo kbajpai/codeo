@@ -36,6 +36,7 @@ flowchart TD
 - **The engine does not travel over `home-launch.sh`** (host service or pool host): that machine uses its own `CODEO_HOST_MODE`, saved engine or auto-detect. `codeo-serve.sh` is not changed. (My call; see Review Focus.)
 - **Templates:** edit sources (`templates/containers/.devcontainer/*`, `.devcontainer/scripts/*`), then from the root: `bash tools/man-embed.sh && bash scripts/containers.sh --stamp && bash scripts/containers.sh --force && bash scripts/containers.sh --check`. Seed files (`Dockerfile`, `devcontainer.json`) are edited in both copies by hand. Never edit `SHA256SUMS`, `CHANGELOG.md` or a rendered copy.
 - **Tests never call a real `agy` or `claude`.** Only Task 1 does, by hand.
+- **Unattended `agy` init runs only in the home container** (decided during implementation, after Task 1; `docs/plans/2026-12-23-agy-headless-init-568-findings.md`). Its `--settings` allows every command and replaces the saved `ask` list with `command(sudo)`; the saved `deny` rules stay, but they stop `agy`'s file tool, not a shell command. **A shell command in the home container can read the container's `gh` token, as in Claude mode.** In host-clone mode `codeo go` under `agy` refuses.
 - No invariants document, shared environment or wiki module is configured. The GitHub Wiki is refreshed with `/codeo:wiki` after merge, not by a task.
 
 ## Review Focus
@@ -145,6 +146,10 @@ The `agy` half: same clone-then-replace order as Task 3, using the token credent
 
 **Consumes:** `engine` (Task 6), `GO_AGY_SETTINGS` (Task 1).
 
+**Host-clone mode (decided after Task 1):** when `hm_mode` is `clone` and the engine is `agy`, step 1 fails before anything is read or claimed: `codeo: go: home: unattended agy init runs only in the home container; run agy in this checkout and /codeo:init #N yourself, or use the home container (codeo home)`. Test: `t_go_agy_in_a_home_checkout_is_refused` (stub `agy` is never run).
+
+`GO_AGY_SETTINGS` is the findings file's JSON, its paths built from the container's `$HOME` and `${TMPDIR:-/tmp}`, not the host's: `{"permissions":{"ask":["command(sudo)"],"allow":["command(*)","read_file(<home>/.gemini/config/plugins/codeo)","read_file(<tmp>)","write_file(<tmp>)"]}}`, with no `deny` key.
+
 **Produces:** under `agy`, step 1 checks `command -v agy` (`agy is not installed in the home container; run codeo home --rebuild`); step 5 runs `env CODEO_LAUNCH=caller CODEO_HOST_MODE=agy agy --print "/codeo:init #N --approved" --output-format json --mode accept-edits --settings "$GO_AGY_SETTINGS"` with `--allowedTools` nowhere. Success is `.status == "SUCCESS"` and `finished_reason` not `print_timeout`; the result text is `.response`; denials are `.denied_actions[] | .display_name // .action`, handled as `permission_denials` is today. Hints and the keychain line say `agy`. Field names and flags follow Task 1's findings where they differ.
 
 - [ ] **Step 1:** Failing cases: `t_go_agy_runs_init_and_never_claude`, `t_go_agy_status_error_stops_at_init`, `t_go_agy_denied_without_branch_stops_at_init`, `t_go_agy_denied_but_pushed_is_a_note`, `t_go_agy_sandbox_is_refused`.
@@ -176,7 +181,7 @@ The `agy` half: same clone-then-replace order as Task 3, using the token credent
 | `docs/updating.md` | updating, superpowers, pin | `agy` update; one shared plugin folder, last container wins |
 | `docs/review-engine.md` | intro, Limits | native host vs second reviewer; `CODEO_CROSS_ENGINE`, `review.crossEngine`; hooks do run under `agy` |
 | `docs/skills.md` | intro | every skill runs under either engine; single-engine default |
-| `.devcontainer/README.md` | commands, `go` diagram, start script | `codeo engine`, both init paths in the mermaid diagram, `--sandbox` is Claude-only, the engine does not reach a host service or pool host (Review Focus 1) |
+| `.devcontainer/README.md` | commands, `go` diagram, start script | `codeo engine`, both init paths in the mermaid diagram, `--sandbox` is Claude-only, the engine does not reach a host service or pool host (Review Focus 1); unattended `agy` `go` needs the home container, and a shell command there can read its `gh` token, as in Claude mode |
 | `codeo.1` | ENVIRONMENT, FILES | `CODEO_HOST_MODE`, `$CODEO_HOME/engine` |
 
 Keep the strings `tests/readme.test.sh`, `quickstart.test.sh`, `review-docs.test.sh` and `install.test.sh` pin (five `##` headings in README, five "never runs on agy" bullets in `skills.md`, "no host `claude`" in the quickstart).

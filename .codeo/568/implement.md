@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1, implementing `docs/plans/2026-12-23-single-engine-host-modes-568.md`. Q1-Q3 are answered. Task 1 is done; `agy` did read past the 24000-byte skill cut in both trial runs.
+Round 1, implementing `docs/plans/2026-12-23-single-engine-host-modes-568.md`. Q1-Q4 are answered; Q4 replaces Q3. Task 1 is done; `agy` did read past the 24000-byte skill cut in both trial runs.
 
 ## Questions
 
@@ -37,6 +37,15 @@ Proceed and coordinate.
 
 **Answer:**
 Allow all commands.
+(Answered in the conversation, 2026-12-23; recorded here.)
+
+### Q4 — Correction to Q3: a shell `cat` reads files the saved `deny` rules name. Which now?
+
+**Why it matters:** Q3 was answered on the statement that saved `deny` rules still protect the `gh` token files. A dummy-file probe showed they stop only `agy`'s file tool, not a shell command.
+**Options:** allow all commands anyway · containers only · no unattended init.
+
+**Answer:**
+Containers only: unattended `agy` init inside the home container (Claude mode's container boundary, keeping any baseline deny rules that still apply); refuse unattended `agy` init in host-clone mode with a clear message to run `agy` interactively or use the home container. Document that shell access inside the home container can read the container's `gh` token, same as Claude mode.
 (Answered in the conversation, 2026-12-23; recorded here.)
 
 ## Notes
