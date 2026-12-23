@@ -83,6 +83,8 @@ Proceed and coordinate; #570 is small and will likely land first.
 **Options:** proceed and coordinate (recommended: the edit is small and in one existing section) · sequence after #566 · re-scope (drop the troubleshooting edit).
 
 **Answer:**
+Proceed and coordinate.
+(Answered in the conversation, 2026-12-23; recorded here.)
 
 ### Q7 — #568: `glob:templates/containers.manifest` and `glob:changelog.d/568.md`
 
@@ -102,7 +104,7 @@ Proceed and coordinate, as at Q5: the engineer's note named `templates/container
 files:      templates/containers/.devcontainer/codeo-container.sh, .devcontainer/codeo-container.sh, .devcontainer/scripts/devcontainer-start.sh, templates/containers.manifest, tests/host-launch.test.sh, tests/devcontainer.test.sh, docs/troubleshooting.md, docs/plans/2026-12-23-quiet-output-hides-reason-570.md, changelog.d/**
 wiki:       none
 exclusive:  none
-sequenced:  beside #568 — glob:templates/containers/**, templates/containers.manifest, glob:.devcontainer/**, glob:tests/**, glob:docs/** (Q5)
+sequenced:  beside #568 — glob:templates/containers/**, templates/containers.manifest, glob:.devcontainer/**, glob:tests/**, glob:docs/** (Q5); beside #566 — glob:docs/troubleshooting.md, glob:changelog.d/566.md (Q6)
 ```
 
 ## Outcome
