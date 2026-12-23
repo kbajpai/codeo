@@ -12,6 +12,10 @@ bash --version | head -1
 jq --version
 
 failed=0
+if ! command -v flock >/dev/null; then
+  echo "mac-check: flock not found (brew install flock)"
+  failed=1
+fi
 for file in .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/scripts/home-launch.sh .devcontainer/codeo-container.sh .devcontainer/codeo-track.sh .devcontainer/codeo-host.sh; do
   if /bin/bash -n "$file"; then
     echo "mac-check: bash -n $file ok"
@@ -27,10 +31,12 @@ done
 # which the real BSD tools on a Mac make redundant, and they still run in the CI shards on Linux.
 # Unanchored entries would select them again. To take an entry out of the list, write the reason beside it
 # here and file an issue for the case; never drop it silently.
-patterns=(^gnu-free.test ^inflight ^intake ^qc-verdict ^dossier-check ^release ^portable-time ^serve-portable ^cmd-mode ^host.test ^install.test ^review-redact)
+patterns=(^gnu-free.test ^inflight ^intake ^qc-verdict ^dossier-check ^release ^portable-time ^serve-portable ^cmd-mode ^host.test ^install.test ^review-redact ^codeo-command)
 
 suite_start=$SECONDS
-if CODEO_TEST_TIMES=1 bash tests/run.sh "${patterns[@]}"; then
+# The merge gate starts this script with INT and QUIT ignored, which bash cannot undo and every child inherits,
+# so perl restores the defaults for the suites that send those signals.
+if CODEO_TEST_TIMES=1 perl -e '$SIG{INT} = $SIG{QUIT} = "DEFAULT"; exec @ARGV or die "mac-check: exec: $!\n"' bash tests/run.sh "${patterns[@]}"; then
   echo "mac-check: suites ok ($((SECONDS - suite_start))s)"
 else
   echo "mac-check: suites FAILED ($((SECONDS - suite_start))s)"

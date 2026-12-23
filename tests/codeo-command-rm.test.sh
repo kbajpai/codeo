@@ -848,7 +848,7 @@ t_rm_force_does_not_report_a_failed_stop() {
 # rm_stubs_152: rm_stubs for issue 152 (the stub names codeo-alice-5).
 rm_stubs_152() {
     rm_stubs
-    sed -i 's/codeo-alice-5/codeo-alice-152/g' "$cm_dir/bin/docker"
+    edit_in_place 's/codeo-alice-5/codeo-alice-152/g' "$cm_dir/bin/docker"
     echo "volume codeo-alice-152" >"$cm_dir/mounts"
 }
 

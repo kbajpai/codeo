@@ -26,7 +26,7 @@ t_check_skew_line_is_last() {
 # check_listing: every file and directory under the home dir, the install dir and the man dir with its
 # mtime, inode and checksum.
 check_listing() {
-    find "$cm_home" "$cm_dir/inst" "$cm_dir/h" -printf '%p %y %T@ %i\n' | sort
+    find "$cm_home" "$cm_dir/inst" "$cm_dir/h" | sort | while IFS= read -r f; do file_state "$f"; done
     update_snapshot
 }
 
@@ -37,6 +37,16 @@ expect_check_clean() {
     while IFS= read -r o; do
         [[ "$o" == "$cm_tmp/codeo-check."*/* ]] || fail "curl wrote outside the staging directory: $o"
     done < <(grep '^curl ' "$cm_dir/calls" | sed -n 's/.* -o \([^ ]*\) .*/\1/p')
+}
+
+t_check_listing_sees_a_touched_file() {
+    check_setup
+    local before
+    before=$(check_listing)
+    [[ "$before" == *"$cm_dir/inst/codeo "* ]] || fail "listing has no state line for codeo: $before"
+    sleep 1.1
+    touch "$cm_dir/inst/codeo"
+    [[ "$(check_listing)" != "$before" ]] || fail "a touched file left the listing unchanged"
 }
 
 t_check_exits_0_when_current() {
@@ -143,7 +153,7 @@ t_check_failures_are_1_not_100() {
             checksum) printf '%s  .devcontainer/codeo\n' 0000000000000000000000000000000000000000000000000000000000000000 >"$cm_dir/body_SHA256SUMS" ;;
             version) ;;
             nocmp) rm -f "$cm_dir/sys/cmp" "$cm_dir/bin/cmp" ;;
-            nosha) rm -f "$cm_dir/sys/sha256sum" "$cm_dir/bin/sha256sum" ;;
+            nosha) rm -f "$cm_dir/sys/sha256sum" "$cm_dir/sys/shasum" "$cm_dir/bin/sha256sum" ;;
         esac
         printf '#!/bin/bash\n# changed container\n' >"$cm_dir/body_codeo-container.sh"
         if [[ "$c" == version ]]; then cm_run update --check --version v9.9.9; else cm_run update --check; fi
@@ -281,6 +291,7 @@ t_check_adopted_project() {
 }
 
 cases=(
+    t_check_listing_sees_a_touched_file
     t_check_exits_0_when_current
     t_check_lists_files_and_exits_100_when_behind
     t_check_changes_nothing

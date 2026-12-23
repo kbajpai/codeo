@@ -7,6 +7,11 @@
 # iso_in <seconds>        now plus the offset (may be negative) as YYYY-MM-DDTHH:MM:SSZ
 # iso_epoch <iso>         epoch seconds of a YYYY-MM-DDTHH:MM:SSZ time
 # edit_in_place [-E] <sed script> <file>   sed through a temp file and mv, keeping the file's mode
+# mode_of <path>          the octal permission bits
+# modes_of <path>...      the distinct octal permission bits of the paths
+# mtime_inode_of <path>   name, mtime in seconds and inode
+# file_state <path>       name, type, sub-second mtime and inode, so a rewrite in place shows
+# make_pty_run <dest> <bash>  write <dest>, which runs a command under script(1) (GNU or BSD)
 # sha256_of <file>        the bare SHA-256 hash, by sha256sum or shasum -a 256
 # sha256_text <string>    the bare SHA-256 of exactly the string given (a trailing newline in it counts), same tools
 # make_bsd_stubs <dir>    stub date, sed, shasum and wc in <dir>, and <dir>/nosha256, symlinks to the other tools;
@@ -31,6 +36,25 @@ edit_in_place() {
     }
     # cat over the file keeps its inode, so its mode stays.
     cat "$tmp" > "$file" && rm -f "$tmp"
+}
+
+# GNU first in each: GNU's stat -f is a different query that succeeds.
+mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+modes_of() { local f; for f; do mode_of "$f"; done | sort -u; }
+mtime_inode_of() { stat -c '%n %Y %i' "$1" 2>/dev/null || stat -f '%N %m %i' "$1"; }
+file_state() { stat -c '%n %F %y %i' "$1" 2>/dev/null || stat -f '%N %HT %Fm %i' "$1"; }
+
+# make_pty_run <dest> <bash>: write "<dest> <transcript> <command>", which runs the command under script(1) so its
+# output is a terminal. BSD script takes the command as arguments and needs -t 0 to write the transcript as it comes.
+make_pty_run() {
+    local script_abs
+    script_abs=$(command -v script) || return 1
+    cat >"$1" <<PTY
+#!/bin/bash
+if "$script_abs" --version >/dev/null 2>&1; then exec "$script_abs" -qec "\$2" "\$1"; fi # gnu-free: ok
+exec "$script_abs" -q -t 0 "\$1" "$2" -c "\$2"
+PTY
+    chmod +x "$1"
 }
 
 sha256_of() {
