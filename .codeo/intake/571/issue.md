@@ -1,4 +1,4 @@
-# Draft — issue
+# Issue #571 — issue
 
 ## Questions
 
@@ -53,3 +53,4 @@ Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/code
 ## Log
 
 - 2026-12-23 — drafted from triage, at the review gate
+- 2026-12-23 — approved and filed as #571
