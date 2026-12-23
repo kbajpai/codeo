@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 9
+# codeo-template: 10
 # The dev container's postCreateCommand. Trusts the clone (and takes ownership of it when it is on a Docker volume), records the clone as trusted in Claude Code, installs the Claude Code
 # plugins, writes the window title, turns on Claude Code Remote Control (remoteControlAtStartup in the user
 # settings), restores the executable bit the index records on tracked files and turns core.fileMode back on, only on a clone on a Docker volume where the filesystem keeps the bit as set, wires git to the GitHub login, and prints what is still left for the engineer to do
@@ -180,8 +180,21 @@ if [[ $(git config --type=bool core.fileMode 2>/dev/null || true) == false ]]; t
     fi
 fi
 
-# 3. Plugins.
-bash .devcontainer/scripts/plugins.sh || add_todo "plugins.sh did not finish: fix what it printed, then run bash .devcontainer/scripts/plugins.sh"
+# 3. Plugins. Under a launcher this script's output is captured and only its notices are shown, so the TODO for a
+# failed plugins.sh carries the last line it wrote to stderr (copied as it streams; credentials in a URL removed).
+plugins_rc=0
+if plugins_log=$(mktemp "${TMPDIR:-/tmp}/codeo-plugins.XXXXXX" 2>/dev/null); then
+    { bash .devcontainer/scripts/plugins.sh 2>&1 1>&3 | tee "$plugins_log" >&2; } 3>&1 || plugins_rc=${PIPESTATUS[0]}
+else
+    plugins_log=
+    bash .devcontainer/scripts/plugins.sh || plugins_rc=$?
+fi
+if ((plugins_rc != 0)); then
+    plugins_last=
+    [[ -z $plugins_log ]] || plugins_last=$(sed '/^[[:space:]]*$/d' "$plugins_log" | tail -n 1 | sed 's/[[:cntrl:]]/ /g; s/ *$//; s#://[^/]*@#://#g') || plugins_last=
+    add_todo "plugins.sh did not finish: ${plugins_last:+$plugins_last — }run bash .devcontainer/scripts/plugins.sh to see its full output"
+fi
+[[ -z $plugins_log ]] || rm -f -- "$plugins_log"
 
 # 3a. The workflow lock: .codeo/active, taken by codeo's own lock.sh from the .codeo/<N>/init.md that
 # names this branch. The home container is on the base branch (.codeo/config.json's baseBranch, else
@@ -255,7 +268,11 @@ elif [[ $branch != "$base" ]]; then
         fi
         ((lock_rc == 0)) || add_todo "codeo's lock.sh failed (exit $lock_rc): ${lock_out//$'\n'/ / }"
     else
-        add_todo "codeo is not installed, so no lock was taken: fix what plugins.sh printed above, then re-run this script"
+        if ((plugins_rc != 0)); then
+            add_todo "codeo is not installed, so no lock was taken: see the plugins.sh TODO above, then re-run this script"
+        else
+            add_todo "codeo is not installed, so no lock was taken: run bash .devcontainer/scripts/plugins.sh, then re-run this script"
+        fi
     fi
 fi
 
@@ -305,6 +322,8 @@ if [[ ! -e $mark && -f .codeo/config.json ]]; then
 fi
 
 # 3b. Window title: write this clone's title into .vscode/settings.json. Cmd mode (CODEO_CMD_MODE set) skips it: there is no VS Code to name.
+# window-title.sh's output is on screen wherever its TODO can print (cmd mode, whose output a launcher captures, skips it), so "fix what it
+# printed" holds; anything that runs it under a capture must carry the reason in the TODO, as step 3 does.
 [[ -n ${CODEO_CMD_MODE:-} ]] || bash .devcontainer/scripts/window-title.sh || add_todo "window-title.sh did not finish: fix what it printed, then run bash .devcontainer/scripts/window-title.sh"
 
 # 3b'. Host record placeholder. None is written when a record already exists (a launcher wrote it before this script ran, and it is never
