@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. The code, tests and docs in scope are mapped. Nothing is drafted: Q1-Q5 decide the shape of the plan.
+Round 2. Q1-Q5 are answered. The draft plan is in `.codeo/568/plan-draft.md`, waiting for approval.
 
 ## Questions
 
@@ -21,6 +21,8 @@ Round 1. The code, tests and docs in scope are mapped. Nothing is drafted: Q1-Q5
 - **(c) `--engine` / `CODEO_HOST_MODE` per run only**, nothing saved.
 
 **Answer:**
+(a) — saved per-user `codeo engine [claude|agy]` with `--engine` for one run (precedence: `--engine` > `CODEO_HOST_MODE` > saved `codeo engine` > auto-detect).
+(Answered in the conversation, 2026-12-23; recorded here.)
 
 ### Q2 — Should `codeo go <N>` in agy mode run `/codeo:init` unattended, and with what permissions?
 
@@ -31,6 +33,8 @@ Round 1. The code, tests and docs in scope are mapped. Nothing is drafted: Q1-Q5
 - **(c) No unattended init in agy mode:** `go` prepares the branch container and tells you to start `agy` and run `/codeo:init` yourself.
 
 **Answer:**
+(a) — unattended `agy --print` with `--mode accept-edits` and per-run `--settings` allowing only what init needs; verify in Task 1 that `--settings` overrides saved `ask` rules.
+(Answered in the conversation, 2026-12-23; recorded here.)
 
 ### Q3 — In containers, what happens when two projects pin different codeo versions under agy?
 
@@ -41,6 +45,8 @@ Round 1. The code, tests and docs in scope are mapped. Nothing is drafted: Q1-Q5
 - **(c) Keep agy's plugin folder per project** with a separate volume: true pinning, but a change to `devcontainer.json` and the container script, and existing containers need a rebuild.
 
 **Answer:**
+(a) — last container started installs its project's pin (make sure reinstalling over an existing `codeo` plugin replaces it cleanly); `doctor` reports mismatches.
+(Answered in the conversation, 2026-12-23; recorded here.)
 
 ### Q4 — With no `--engine` flag on a machine that has both `claude` and `agy`, which should `install.sh` and `codeo update` install for?
 
@@ -50,6 +56,8 @@ Round 1. The code, tests and docs in scope are mapped. Nothing is drafted: Q1-Q5
 - **(b) Both.**
 
 **Answer:**
+(a) — install/update whichever already has `codeo` installed, else Claude.
+(Answered in the conversation, 2026-12-23; recorded here.)
 
 ### Q5 — Is agy mode for `--sandbox` out of scope?
 
@@ -59,6 +67,8 @@ Round 1. The code, tests and docs in scope are mapped. Nothing is drafted: Q1-Q5
 - **(b) In scope:** add an agy sandbox to this plan.
 
 **Answer:**
+(a) — `--sandbox` under `agy` is out of scope; refuse with a one-line message pointing to `--container`.
+(Answered in the conversation, 2026-12-23; recorded here.)
 
 ## Notes
 
@@ -68,7 +78,7 @@ Round 1. The code, tests and docs in scope are mapped. Nothing is drafted: Q1-Q5
   - `plugins.sh` calls `claude` unguarded; the start script's sign-in TODOs and folder trust are Claude-only.
   - `install.sh` skips plugins entirely when `claude` is absent, and `--plugin-only` fails.
   - `docs/setting-up.md:187` wrongly says `~/.gemini` is not on a volume.
-- My calls unless you say otherwise: the version pin keeps being read from the project's `.claude/settings.json` in both modes; both CLIs stay baked into the dev container image; an existing seeded agy settings file is not rewritten.
+- My calls unless you say otherwise: the version pin (`plugin.repo`, `plugin.ref`, `plugin.sha`, `plugin.allow`) keeps being read from `.codeo/config.json` in both modes (corrected 2026-12-23 by the engineer; this note first named `.claude/settings.json`); both CLIs stay baked into the dev container image; an existing seeded agy settings file is not rewritten.
 
 ## Outcome
 
@@ -77,3 +87,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-23 — Q1-Q5 raised · cost: codeo 1.7.0 · 3m · fable-5-2 84k in + 668k cached / 5k out · sonnet-5-6 372k in + 2.5M cached / 27k out · time: model 3m21s · tools 0m07s · network 0m01s · engineer 0m00s · idle 0m00s · wall 3m29s · on linux-x86_64
+- 2026-12-23 — Q1-Q5 answered, draft presented for approval · cost: codeo 1.7.0 · 7m · fable-5-2 84k in + 668k cached / 5k out · sonnet-5-6 463k in + 3.6M cached / 49k out · time: model 5m37s · tools 0m07s · network 0m05s · engineer 1m18s · idle 0m00s · wall 7m07s · on linux-x86_64
