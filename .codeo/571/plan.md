@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Explored and reproduced; blocked on Q1 (how far the fix reaches inside the test file). Nothing is drafted yet. The findings the plan will rest on are under `## Notes`.
+Q1 is (a). The plan is drafted and waits for the engineer's approval (the draft is `.codeo/571/plan-draft.md`, not committed). Q4, the overlap with #570, is open.
 
 ## Questions
 
@@ -31,6 +31,33 @@ None of these was seen to fail, in the two QC passes or in my load runs. They ar
 - **(a) The five, plus the seven sibling cases, in this plan** (recommended). One helper (wait until the transcript shows a frame, with a long ceiling that only bounds a hang) replaces the sleeps in all of them, so the extra cost is seven small edits to the test bodies and the same proof run. The second criterion then holds for the whole file, and the gate does not meet the same flake again from a case nobody named.
 - **(b) The five only.** The plan touches the two shared pieces and the bodies of the five. The seven siblings keep their fixed sleeps and go into a promise line for `/codeo:issue`.
 - **(c) no preference, you pick.** I would take (a).
+
+**Answer:**
+(a). Fix the five named cases plus the seven sibling spinner cases in `tests/codeo-command-go-done-serve.test.sh` using the shared event-driven wait helper.
+(Answered in the conversation, 2026-12-23; recorded here.)
+
+### Q2 — Overlap with #568
+
+**Why it matters:** #568 (`feat/568-wire-single-engine-host-modes`, kbajpai, at plan) also changes `glob:tests/**` and `glob:docs/**`. The first includes the test file this plan edits; under `docs/` the two write different files.
+**Options:** proceed and coordinate · sequence after #568 · re-scope.
+
+**Answer:**
+Proceed and coordinate. "#568 and #572 also touch `tests/codeo-command-go-done-serve.test.sh` (fine to proceed and coordinate; #571 is focused on this one file and will likely land first)."
+(Answered in the conversation, 2026-12-23; recorded here.)
+
+### Q3 — Overlap with #572
+
+**Why it matters:** #572 (`feat/572-mac-check-runs-no-codeo`, kbajpai, at plan) also changes `glob:tests/codeo-command*.test.sh` and `glob:changelog.d/**` (the fragments are separate files). Its dossier ports these terminal cases to macOS, `script` included. This plan adds `-f` (GNU) to every `script` call, which the port has to carry over (`-F` on BSD).
+**Options:** proceed and coordinate · sequence after #572 · re-scope.
+
+**Answer:**
+Proceed and coordinate. "#568 and #572 also touch `tests/codeo-command-go-done-serve.test.sh` (fine to proceed and coordinate; #571 is focused on this one file and will likely land first)."
+(Answered in the conversation, 2026-12-23; recorded here.)
+
+### Q4 — Overlap with #570
+
+**Why it matters:** #570 (`fix/570-quiet-output-can-hide-real`, kbajpai, at plan) lists `glob:changelog.d/**`. This plan adds only its own `changelog.d/571.md`, so there is nothing to merge by hand. It is not one you named.
+**Options:** proceed and coordinate (recommended) · sequence after #570 · re-scope.
 
 **Answer:**
 
@@ -57,6 +84,15 @@ None of these was seen to fail, in the two QC passes or in my load runs. They ar
 - Promised later work, no issue yet: `tests/gate.test.sh` `t_term_kills_the_gates_grandchildren` asserts with `pgrep -f 'sleep 61.457'`, a pattern that matches the same grandchild of any other run of that file on the machine, so `grandchild gone` can fail when two runs overlap. Same class as this issue, another file; to be filed with `/codeo:issue` in a home checkout (the role check refuses `/codeo:issue` in this issue's container).
 - Promised later work, no issue yet: `tests/agy-boundary-real.test.sh` fails when two full suite runs overlap on one machine (2026-12-23: many `FAIL` lines in both runs, among them `session returned 3: reaped: codeo-agy-…`; the file alone then passed, exit 0, and no test user was left). My reading, not traced in the code: one run's `agy-boundary.sh reap` removes the other run's throwaway user. Another file, not one of the five tests; to be filed with `/codeo:issue` in a home checkout.
 
+### Footprint
+
+```
+files:      tests/codeo-command-go-done-serve.test.sh, changelog.d/571.md, docs/plans/2026-12-23-event-driven-go-tests-571.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #568 — glob:tests/**, glob:docs/** (Q2); beside #572 — glob:tests/codeo-command*.test.sh, glob:changelog.d/** (Q3)
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
@@ -64,3 +100,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-23 — Q1-Q1 raised · cost: codeo 1.7.0 · 18m · fable-5-2 145k in + 1.7M cached / 20k out · time: model 3m29s · tools 14m58s · network 0m00s · engineer 0m00s · idle 0m00s · wall 18m27s · on linux-x86_64
+- 2026-12-23 — Q2-Q4 raised, plan drafted for approval · cost: codeo 1.7.0 · 46m · fable-5-2 149k in + 1.8M cached / 21k out · sonnet-5-6 181k in + 2.2M cached / 29k out · time: model 17m40s · tools 18m25s · network 0m19s · engineer 9m13s · idle 0m00s · wall 45m37s · on linux-x86_64
