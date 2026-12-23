@@ -14,6 +14,29 @@ source "$(dirname "${BASH_SOURCE[0]}")/fixtures/codeo-command-lib.sh"
 # shellcheck source=portable-helpers.sh
 source "$(dirname "${BASH_SOURCE[0]}")/portable-helpers.sh"
 
+# $scratch/waitfor <file> <ERE>: block until a line of <file>, split also at \r (spinner frames), matches. The ceiling
+# (CM_WAIT_MAX seconds, default 120) only bounds a hang; a wait that reaches it records itself in $scratch/wait-timeouts.
+# The default is written into the script because stubs and drivers run under env -i.
+cat >"$scratch/waitfor" <<WAITFOR
+#!$bash_abs
+end=\$((SECONDS + \${CM_WAIT_MAX:-${CM_WAIT_MAX:-120}}))
+until grep -qE -- "\$2" <(tr '\r' '\n' 2>/dev/null <"\$1"); do
+    if ((SECONDS >= end)); then
+        echo "waitfor: never saw /\$2/ in \$1" >>"$scratch/wait-timeouts"
+        exit 1
+    fi
+    sleep 0.1
+done
+WAITFOR
+chmod +x "$scratch/waitfor"
+
+# expect_no_wait_timeout: a timeout inside a stub or driver has no one reading its status, so fail the case here.
+expect_no_wait_timeout() {
+    [[ -s "$scratch/wait-timeouts" ]] || return 0
+    fail "$(cat "$scratch/wait-timeouts")"
+    : >"$scratch/wait-timeouts"
+}
+
 t_serve_runs_script() {
     local sub
     for sub in install uninstall check; do
@@ -1644,7 +1667,7 @@ go_pty_setup() {
     cat >"$cm_dir/pty.sh" <<WRAP
 #!/bin/bash
 cmd=\$(printf '%q ' "$bash_abs" "$script" "\$@")
-{ sleep 3; [[ ! -e "$cm_dir/typed" ]] || cat "$cm_dir/typed"; } | "$script_abs" -qec "\$cmd" "$cm_dir/tty" >/dev/null &
+{ sleep 3; [[ ! -e "$cm_dir/typed" ]] || cat "$cm_dir/typed"; } | "$script_abs" -qefc "\$cmd" "$cm_dir/tty" >/dev/null &
 wait \$!
 WRAP
     cm_script="$cm_dir/pty.sh"
@@ -1740,10 +1763,11 @@ t_go_tty_quiet_spinner_shows_live_activity() {
     go_pty_setup "$current"
     cat >"$cm_dir/clone/.devcontainer/scripts/home-launch.sh" <<'STUB'
 #!/usr/bin/env bash
+d=${PWD%/clone}
 echo "#6 CACHED" >&2
-sleep 2
+"$d/../waitfor" "$d/tty" '#6 CACHED.*\([1-9][0-9]*s\)'
 echo "#7 exporting" >&2
-sleep 1.5
+"$d/../waitfor" "$d/tty" 'starting container\.\.\. — #7 exporting'
 echo "home-launch: started on pool2"
 STUB
     chmod +x "$cm_dir/clone/.devcontainer/scripts/home-launch.sh"
@@ -1825,7 +1849,7 @@ t_go_tty_fallback_spinner_shows_the_build_line() {
 d=${0%/home/*}
 echo "${0##*/} $* pwd=$(pwd)" >>"$d/calls"
 echo "#12 [6/9] RUN npm ci" >&2
-sleep 2.5
+"$d/../waitfor" "$d/tty" 'starting container\.\.\. — #12 \[6/9\] RUN npm ci \('
 exit 0
 STUB
     done_run go 5
@@ -1855,6 +1879,7 @@ go_driver() {
     {
         printf '#!/usr/bin/env bash\n'
         printf 'source <(sed '"'"'$d'"'"' "%s")\n' "$script"
+        printf 'waitfor() { "%s" "$@"; }\n' "$scratch/waitfor"
         printf '%s\n' "$1"
     } >"$scratch/go-tty/driver.sh"
     chmod +x "$scratch/go-tty/driver.sh"
@@ -1864,7 +1889,7 @@ go_driver() {
 go_tty_run() {
     rm -f "$scratch/go-tty/tty"
     (cd "$scratch/go-tty" && env -i HOME="$scratch/go-tty" PATH="$PATH" "$@" \
-        script -qc "$bash_abs $scratch/go-tty/driver.sh" "$scratch/go-tty/tty" >/dev/null 2>&1) || true
+        script -qefc "$bash_abs $scratch/go-tty/driver.sh" "$scratch/go-tty/tty" >/dev/null 2>&1) || true
 }
 
 # go_need_script: succeed when script(1) exists; otherwise print the skip line and fail.
@@ -1874,13 +1899,25 @@ go_need_script() {
     return 1
 }
 
+t_waitfor_waits_for_a_frame_and_reports_a_missing_one() {
+    local st=0
+    printf 'a\rframe two (3s)\r' >"$scratch/probe"
+    "$scratch/waitfor" "$scratch/probe" '^frame two \(3s\)$' || fail "a frame after \\r was not found"
+    CM_WAIT_MAX=1 "$scratch/waitfor" "$scratch/probe" 'a.*frame' || st=$?
+    [[ "$st" -eq 1 ]] || fail "two frames matched as one, or wrong status: $st"
+    grep -qF 'never saw /a.*frame/' "$scratch/wait-timeouts" 2>/dev/null || fail "the timeout was not recorded"
+    : >"$scratch/wait-timeouts"
+}
+
 t_spinner_label_follows_the_label_file() {
     go_need_script || return 0
     go_driver 'lf="$PWD/label"; printf "%s\n" "#12 [6/9] RUN npm ci" >"$lf"
 prog_label_file=$lf
 prog_spin_start "[7/7] container  starting container..."
-sleep 1.3; printf "%s\n" "#13 exporting layers" >"$lf"
-sleep 1.8
+waitfor "$PWD/tty" "#12 \[6/9\] RUN npm ci"
+printf "%s\n" "#13 exporting layers" >"$lf"
+waitfor "$PWD/tty" "#13 exporting layers"
+waitfor "$PWD/tty" "\(2s\)"
 prog_spin_stop'
     go_tty_run
     grep -q '#12 \[6/9\] RUN npm ci' "$scratch/go-tty/tty" || fail "first label missing: $(cat -v "$scratch/go-tty/tty")"
@@ -1891,7 +1928,7 @@ prog_spin_stop'
 t_spinner_restart_keeps_elapsed() {
     go_need_script || return 0
     go_driver 'prog_spin_start "restarted step" 7
-sleep 0.5
+waitfor "$PWD/tty" "\(7s\)"
 prog_spin_stop'
     go_tty_run
     grep -Eq '\((7|8)s\)' "$scratch/go-tty/tty" || fail "no (7s) counter: $(cat -v "$scratch/go-tty/tty")"
@@ -1903,7 +1940,7 @@ t_spinner_label_no_color_has_no_escapes() {
     go_driver 'lf="$PWD/label"; printf "%s\n" "#12 [6/9] RUN npm ci" >"$lf"
 prog_label_file=$lf
 prog_spin_start "[7/7] container  starting container..."
-sleep 1.5
+waitfor "$PWD/tty" "#12 \[6/9\] RUN npm ci"
 prog_spin_stop'
     go_tty_run NO_COLOR=1
     grep -q '#12 \[6/9\] RUN npm ci' "$scratch/go-tty/tty" || fail "label missing: $(cat -v "$scratch/go-tty/tty")"
@@ -1927,7 +1964,7 @@ t_spinner_stops_on_term_and_removes_nothing_it_does_not_own() {
 lf="$PWD/label"; printf "%s\n" "#12 building" >"$lf"
 prog_label_file=$lf
 prog_spin_start "[7/7] container  starting container..."
-sleep 0.5
+waitfor "$PWD/tty" "#12 building"
 kill -TERM $$
 sleep 5 &
 wait $!'
@@ -1945,8 +1982,9 @@ t_spinner_no_color_frame_has_fixed_width() {
     go_driver 'lf="$PWD/label"; printf "%s\n" "#12 [6/9] RUN a-very-long-docker-step-line-xxxxxxxxxxxxxxxxx" >"$lf"
 prog_label_file=$lf
 prog_spin_start "[7/7] container  starting container..."
-sleep 1.3; printf "%s\n" "#13 done" >"$lf"
-sleep 1.8
+waitfor "$PWD/tty" "#12 \[6/9\]"
+printf "%s\n" "#13 done" >"$lf"
+waitfor "$PWD/tty" "#13 done"
 prog_spin_stop'
     go_tty_run NO_COLOR=1
     ! grep -q $'\033' "$scratch/go-tty/tty" || fail "escape codes under NO_COLOR: $(cat -v "$scratch/go-tty/tty")"
@@ -1963,7 +2001,7 @@ prog_spin_stop'
 t_spinner_no_color_frame_fits_what_stop_erases() {
     go_need_script || return 0
     go_driver 'prog_spin_start "[7/7] container  starting container..." 99996
-sleep 2.5
+waitfor "$PWD/tty" "\(99998s\)"
 prog_spin_stop'
     go_tty_run NO_COLOR=1
     local segs widest erase
@@ -1986,6 +2024,7 @@ wait $!'
 }
 
 cases=(
+    t_waitfor_waits_for_a_frame_and_reports_a_missing_one
     t_go_keychain_locked_fallback_after_a_ping_refuses_naming_docker
     t_go_keychain_locked_fallback_with_a_credential_free_config_goes_on
     t_go_keychain_unlocked_fallback_rechecks_once
@@ -2126,6 +2165,7 @@ cases=(
 
 for current in "${cases[@]}"; do
     "$current"
+    expect_no_wait_timeout
 done
 
 if ((failures > 0)); then
