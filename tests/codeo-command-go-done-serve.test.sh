@@ -1662,12 +1662,11 @@ go_pty_setup() {
     go_setup "$1"
     cm_tmp="$cm_dir/tmp"
     mkdir -p "$cm_tmp"
-    local script_abs
-    script_abs=$(command -v script)
+    make_pty_run "$cm_dir/pty_run" "$bash_abs"
     cat >"$cm_dir/pty.sh" <<WRAP
 #!/bin/bash
 cmd=\$(printf '%q ' "$bash_abs" "$script" "\$@")
-{ [[ ! -e "$cm_dir/typed" ]] || { "$scratch/waitfor" "$cm_dir/tty" 'Create another\? \[y/N\]' && cat "$cm_dir/typed"; }; } | "$script_abs" -qefc "\$cmd" "$cm_dir/tty" >/dev/null &
+{ [[ ! -e "$cm_dir/typed" ]] || { "$scratch/waitfor" "$cm_dir/tty" 'Create another\? \[y/N\]' && cat "$cm_dir/typed"; }; } | "$cm_dir/pty_run" "$cm_dir/tty" "\$cmd" >/dev/null &
 wait \$!
 WRAP
     cm_script="$cm_dir/pty.sh"
@@ -1813,12 +1812,11 @@ exec sleep 120
 STUB
     chmod +x "$cm_dir/clone/.devcontainer/scripts/home-launch.sh"
     # The wrapper records the launcher's PID and TERMs that one process once the spinner has drawn a frame.
-    local script_abs
-    script_abs=$(command -v script)
+    make_pty_run "$cm_dir/pty_run" "$bash_abs"
     cat >"$cm_dir/pty.sh" <<WRAP
 #!/bin/bash
 cmd=\$(printf '%q ' "$bash_abs" -c 'echo \$\$ >"\$0"; exec "\$@"' "$cm_dir/go.pid" "$bash_abs" "$script" "\$@")
-"$script_abs" -qefc "\$cmd" "$cm_dir/tty" </dev/null >/dev/null &
+"$cm_dir/pty_run" "$cm_dir/tty" "\$cmd" </dev/null >/dev/null &
 sp=\$!
 "$scratch/waitfor" "$cm_dir/tty" 'starting container\.\.\. — #6 CACHED'
 compgen -G "$cm_dir/tmp/codeo-go-label.*" >"$cm_dir/label_seen" || true
@@ -1891,8 +1889,9 @@ go_driver() {
 # go_tty_run [VAR=value ...]: run the driver under script(1) so stderr is a terminal; transcript in $scratch/go-tty/tty.
 go_tty_run() {
     rm -f "$scratch/go-tty/tty"
+    make_pty_run "$scratch/go-tty/pty_run" "$bash_abs"
     (cd "$scratch/go-tty" && env -i HOME="$scratch/go-tty" PATH="$PATH" "$@" \
-        script -qefc "$bash_abs $scratch/go-tty/driver.sh" "$scratch/go-tty/tty" >/dev/null 2>&1) || true
+        "$scratch/go-tty/pty_run" "$scratch/go-tty/tty" "$bash_abs $scratch/go-tty/driver.sh" </dev/null >/dev/null 2>&1) || true
 }
 
 # go_need_script: succeed when script(1) exists; otherwise print the skip line and fail.

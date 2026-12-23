@@ -995,7 +995,7 @@ t_plugin_root_matches_codeo_root_sh() {
             h) entries="$mine"; env_root="$cm_dir/bad" ;;
         esac
         printf '{"plugins":{"codeo@codeo":[%s]}}\n' "$entries" >"$reg"
-        want=$(cd "$cm_dir/proj" && env -i HOME="$cm_dir/h" PATH="$mirror" ${env_root:+CODEO_ROOT="$env_root"} bash .devcontainer/scripts/codeo-root.sh 2>/dev/null) || want=""
+        want=$(cd "$cm_dir/proj" && env -i HOME="$cm_dir/h" PATH="$cm_dir/sys:$mirror" ${env_root:+CODEO_ROOT="$env_root"} bash .devcontainer/scripts/codeo-root.sh 2>/dev/null) || want=""
         CODEO_ROOT="$env_root"
         cm_run update
         unset CODEO_ROOT
@@ -1028,7 +1028,7 @@ t_bootstrap_installs_a_missing_man_page() {
     [[ -z "$cm_err" ]] || fail "stderr: $cm_err"
     repo_page_body >"$cm_dir/expected"
     cmp -s "$cm_dir/expected" "$(bootstrap_page)" || fail "page missing or different"
-    [[ "$(stat -c %a "$(bootstrap_page)")" == 644 ]] || fail "mode is not 644"
+    [[ "$(mode_of "$(bootstrap_page)")" == 644 ]] || fail "mode is not 644"
     [[ -z "$(find "$cm_dir/h/.local/share/man/man1" -name '.codeo*')" ]] || fail "temporary file left"
 }
 
@@ -2698,7 +2698,20 @@ POOLSTUB
     grep -qE '^#9 .* mac$' <<<"$cm_out" || fail "responding host omitted on partial failure: $cm_out"
 }
 
+# The tool directory holds the host's own bash and lock and hash tools: on a Mac /usr/bin and /bin have bash 3.2 and no flock.
+t_harness_tool_dir_has_the_hosts_tools() {
+    cm_setup "$current"
+    [[ "$cm_dir/sys/bash" -ef "$bash_abs" ]] || fail "sys/bash is not $bash_abs"
+    local t
+    for t in flock jq sha256sum shasum; do
+        command -v "$t" >/dev/null 2>&1 || continue
+        [[ -x "$cm_dir/sys/$t" ]] || fail "sys/$t is missing"
+    done
+    [[ "$scratch" == "$(cd "$scratch" && pwd -P)" ]] || fail "scratch is not a physical path: $scratch"
+}
+
 cases=(
+    t_harness_tool_dir_has_the_hosts_tools
     t_stale_container_script_warns_to_run_update
     t_list_sandbox_lock_without_trailing_newline
     t_list_pool_aware_on_controller

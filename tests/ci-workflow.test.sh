@@ -160,12 +160,52 @@ mac_check_checks_host_scripts_with_bin_bash_first() {
     grep -Fq '/bin/bash -n' "$repo/tests/mac-check.sh" || fail "mac-check.sh does not run /bin/bash -n"
 }
 
+mac_check_runs_every_codeo_command_suite() {
+    local line selected f
+    line=$(grep -E '^patterns=\(' "$repo/tests/mac-check.sh" || true)
+    line=${line#patterns=(}
+    line=${line%%)*}
+    # shellcheck disable=SC2086  # the patterns are separate words
+    selected=$(cd "$repo" && bash tests/run.sh --list $line 2>/dev/null || true)
+    for f in "$repo"/tests/codeo-command*.test.sh; do
+        [[ "$selected" == *"${f##*/}"* ]] || fail "mac-check does not run ${f##*/}"
+    done
+}
+
+mac_check_suites_get_default_int_and_quit() {
+    local d f out rc=0
+    d=$(mktemp -d)
+    mkdir -p "$d/tests" "$d/.devcontainer/scripts"
+    cp "$repo/tests/mac-check.sh" "$d/tests/"
+    for f in codeo-serve.sh codeo-pool.sh scripts/home-launch.sh codeo-container.sh codeo-track.sh codeo-host.sh; do
+        : >"$d/.devcontainer/$f"
+    done
+    # A signal ignored on entry cannot be trapped, so the handlers only run when it is at its default.
+    cat >"$d/tests/run.sh" <<'STUB'
+trap 'echo stub: INT delivered' INT
+trap 'echo stub: QUIT delivered' QUIT
+kill -INT $$
+kill -QUIT $$
+exit 0
+STUB
+    out=$(trap '' INT QUIT; bash "$d/tests/mac-check.sh" 2>&1) || rc=$?
+    grep -Fxq 'stub: INT delivered' <<<"$out" || fail "the suites run with SIGINT ignored"
+    grep -Fxq 'stub: QUIT delivered' <<<"$out" || fail "the suites run with SIGQUIT ignored"
+    [[ $rc -eq 0 ]] || fail "mac-check exited $rc with a passing stub: $out"
+    echo 'exit 1' >"$d/tests/run.sh"
+    rc=0
+    out=$(trap '' INT QUIT; bash "$d/tests/mac-check.sh" 2>&1) || rc=$?
+    [[ $rc -ne 0 ]] || fail "mac-check exited 0 although the suites failed"
+    rm -rf "$d"
+}
+
 cases=(tests_job_is_an_aggregator_that_always_runs tests_job_requires_every_result_to_be_success
     containers_job_checks_the_rendered_files shard_job_is_a_six_way_matrix_of_run_sh
     every_shard_number_is_listed_once main_checks_ruleset_still_requires_tests
     shellcheck_job_runs_the_pinned_release_with_a_checksum ruleset_requires_no_new_check
     macos_job_is_outside_the_aggregator mac_check_patterns_each_select_a_test_file
-    mac_check_runs_every_pattern_in_one_call mac_check_checks_host_scripts_with_bin_bash_first)
+    mac_check_runs_every_pattern_in_one_call mac_check_checks_host_scripts_with_bin_bash_first
+    mac_check_runs_every_codeo_command_suite mac_check_suites_get_default_int_and_quit)
 for c in "${cases[@]}"; do
     current=$c
     "$c"

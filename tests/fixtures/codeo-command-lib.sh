@@ -9,6 +9,8 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/fixtures/system-mirror.
 
 repo_root() { cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd; }
 repo=$(repo_root)
+# shellcheck source=../portable-helpers.sh
+source "$repo/tests/portable-helpers.sh"
 script="$repo/.devcontainer/codeo"
 bash_abs=$(command -v bash)
 
@@ -27,7 +29,7 @@ fail() {
     failures=$((failures + 1))
 }
 
-scratch=$(mktemp -d)
+scratch=$(mktemp -d) && scratch=$(cd "$scratch" && pwd -P) || exit 1
 trap 'rm -rf "$scratch"' EXIT
 mirror="$scratch/system"
 system_mirror "$mirror"
@@ -37,12 +39,23 @@ system_mirror "$mirror"
 # whatever the host has installed. A case never touches it: cm_sys copies it.
 cm_sys_shared="$scratch/sys-shared"
 mkdir -p "$cm_sys_shared"
-for cm_t in bash env cat grep sed sort cut head tail tr wc mkdir mv cp rm chmod mktemp readlink \
-    dirname basename ls sleep date find id flock cmp jq sha256sum awk tee; do
+for cm_t in env cat grep sed sort cut head tail tr wc mkdir mv cp rm chmod mktemp readlink \
+    dirname basename ls sleep date find id cmp awk tee; do
     # A fixed list of plain tools, never a host-only sbx, docker or code, so the mirror's copy is the same one.
     cm_p=$(PATH="$mirror" command -v "$cm_t" 2>/dev/null) || continue
     ln -sf "$cm_p" "$cm_sys_shared/$cm_t"
 done
+# These come from the host's own PATH: a Mac's /usr/bin and /bin hold bash 3.2, no flock, and maybe no jq or sha256sum.
+ln -sf "$bash_abs" "$cm_sys_shared/bash"
+for cm_t in flock jq sha256sum; do
+    cm_p=$(command -v "$cm_t" 2>/dev/null) || continue
+    ln -sf "$cm_p" "$cm_sys_shared/$cm_t"
+done
+# shasum is a script that looks beside itself, so it gets a wrapper, not a link.
+if cm_p=$(command -v shasum 2>/dev/null); then
+    printf '#!/bin/sh\nexec "%s" "$@"\n' "$cm_p" >"$cm_sys_shared/shasum"
+    chmod +x "$cm_sys_shared/shasum"
+fi
 unset cm_t cm_p
 
 # cm_sys: $cm_dir/sys is a private copy of cm_sys_shared (a real directory of links), so a case that removes a tool
@@ -529,7 +542,8 @@ body() {
 }
 for key in .devcontainer/codeo .devcontainer/codeo-container.sh .devcontainer/codeo-host.sh \
     .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo.1 .sbx/codeo-sandbox.sh; do
-    h=$(body "${key##*/}" | sha256sum)
+    if command -v sha256sum >/dev/null 2>&1; then h=$(body "${key##*/}" | sha256sum) # gnu-free: ok
+    else h=$(body "${key##*/}" | shasum -a 256); fi
     echo "${h%% *}  $key"
 done
 STUB
