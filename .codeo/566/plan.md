@@ -99,6 +99,7 @@ Proceed and coordinate — #566 touches gate/ruleset tests and gate doc passages
 - **Re-scope.** Leave the troubleshooting entry out of this issue.
 
 **Answer:**
+Proceed and coordinate _(The engineer's words, given in the conversation on 2026-12-23 and copied here.)_
 
 ## Notes
 
@@ -115,7 +116,7 @@ Proceed and coordinate — #566 touches gate/ruleset tests and gate doc passages
 files:      scripts/gate.sh, tools/rulesets.sh, .github/rulesets/codeo-gate.json, tests/gate.test.sh, tests/fixtures/gate-lib.sh, tests/rulesets.test.sh, docs/gate.md, docs/troubleshooting.md, docs/configuration.md, docs/handoff.md, docs/release-checklist.md, CONTRIBUTING.md, .claude/skills/release/SKILL.md, changelog.d/566.md, docs/plans/2026-12-23-gate-commit-status-required-check-566.md
 wiki:       none
 exclusive:  none
-sequenced:  beside #568 — glob:docs/**, glob:tests/** (Q7)
+sequenced:  beside #568 — glob:docs/**, glob:tests/** (Q7); beside #570 — glob:changelog.d/**, glob:docs/troubleshooting.md (Q8)
 ```
 
 ## Outcome
