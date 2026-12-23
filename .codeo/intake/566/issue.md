@@ -1,14 +1,14 @@
-# Issue (draft) — issue
+# Issue #566 — issue
 
 | | |
 |---|---|
-| Issue | _not filed yet_ |
+| Issue | https://github.com/kbajpai/codeo/issues/566 |
 | Branch | _none — intake only_ |
 | Updated | 2026-12-23 |
 
 ## Where this stands
 
-Round 1. Problem restated and confirmed against the code and the live rulesets; no duplicate
+Filed as #566 after Q1 (a), Q2 (stop at code; apply post-merge), Q3 (priority: high). Round 1. Problem restated and confirmed against the code and the live rulesets; no duplicate
 issue found (closest: #457, #535, #536, all closed and not covering commit statuses). The
 engineer's request already defers the design choices (status context name, `pending` on queue,
 `--no-merge` behaviour, status-API failure handling, doctor check, which ruleset file) to
@@ -68,4 +68,4 @@ click Merge" as an acceptable workaround.
 
 ## Outcome
 
-_Pending — written at the hand-off._
+Filed as #566 with labels enhancement and priority: high; Q1 (a), Q2, Q3 answered as proposed.
