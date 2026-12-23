@@ -792,24 +792,64 @@ t_merge_gives_up_after_three_retries() {
     assert_eq "states" "pending success error " "$(status_states)"
 }
 
-t_signal_after_success_overwrites_it() {
-    gate_setup '{"mode":"local"}'
-    gate_pr 7
-    local pid wrc=0
-    mkfifo "$GH_STATE/merge-block"
-    echo 'GraphQL: Pull request is not mergeable' >"$GH_STATE/merge-fail"
+# signal_while_blocked <fifo> <marker> <signal>: starts `run 7`, signals it once the gh stub has touched
+# $GH_STATE/<marker>, then releases the fifo (only then: with no reader the write would hang); sets wrc
+signal_while_blocked() {
+    local fifo=$GH_STATE/$1 marker=$GH_STATE/$2 pid
+    mkfifo "$fifo"
     (cd "$work" && PATH="$gate_path" exec bash "$plugin_root/scripts/gate.sh" run 7 >/dev/null 2>&1) &
     pid=$!
     for _ in $(seq 1 200); do
-        [[ -e $GH_STATE/merge-blocked ]] && break
+        [[ -e $marker ]] && break
         sleep 0.05
     done
-    assert_eq "merge is running" yes "$([[ -e $GH_STATE/merge-blocked ]] && echo yes || echo no)"
-    kill -TERM "$pid"
-    echo x >"$GH_STATE/merge-block"
+    assert_eq "$2" yes "$([[ -e $marker ]] && echo yes || echo no)"
+    kill "-$3" "$pid" 2>/dev/null || true
+    [[ ! -e $marker ]] || echo x >"$fifo"
+    wrc=0
     wait "$pid" || wrc=$?
+}
+
+t_signal_after_success_overwrites_it() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    local wrc
+    echo 'GraphQL: Pull request is not mergeable' >"$GH_STATE/merge-fail"
+    signal_while_blocked merge-block merge-blocked TERM
     assert_eq "exit code" 143 "$wrc"
     assert_eq "states" "pending success error " "$(status_states)"
+}
+
+t_signal_during_the_success_write_overwrites_it() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    local wrc
+    signal_while_blocked status-block-success status-blocked TERM
+    assert_eq "exit code" 143 "$wrc"
+    assert_eq "no merge" 0 "$(gh_calls | grep -c '^pr merge')"
+    assert_eq "states" "pending success error " "$(status_states)"
+}
+
+t_hangup_after_success_overwrites_it() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    local wrc
+    echo 'GraphQL: Pull request is not mergeable' >"$GH_STATE/merge-fail"
+    signal_while_blocked merge-block merge-blocked HUP
+    assert_eq "exit code" 129 "$wrc"
+    assert_eq "states" "pending success error " "$(status_states)"
+}
+
+t_main_moving_during_a_merge_retry_stops_the_merge() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    echo 'the base branch policy prohibits the merge' >"$GH_STATE/merge-fail-once"
+    # main moves while the gate waits to retry
+    printf '#!/usr/bin/env bash\n%s\n' "$(move_main_script)" >"$stubs/sleep"
+    gate_run run 7
+    assert_eq "rc" 3 "$rc"
+    assert_eq "one merge call" 1 "$(gh_calls | grep -c '^pr merge')"
+    assert_eq "states" "pending success pending " "$(status_states)"
 }
 
 t_no_merge_comments_but_never_merges() {
@@ -2429,6 +2469,9 @@ cases=(
     t_merge_retries_while_github_has_not_counted_the_status
     t_merge_gives_up_after_three_retries
     t_signal_after_success_overwrites_it
+    t_signal_during_the_success_write_overwrites_it
+    t_hangup_after_success_overwrites_it
+    t_main_moving_during_a_merge_retry_stops_the_merge
 )
 ran=0
 for c in "${cases[@]}"; do

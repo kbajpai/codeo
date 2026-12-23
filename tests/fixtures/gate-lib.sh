@@ -38,7 +38,8 @@
 #   gh_comments <n>            prints the bodies of the comments posted on PR <n>
 #   gh_writes                  the logged gh calls that write (pr merge, edit, comment; not commit statuses)
 #   gh_statuses                one "<sha> <state> <description>" line per commit status write attempted; the gh stub fails
-#                              a write of state S with "gh: forbidden (HTTP 403)" when $GH_STATE/status-fail-S exists
+#                              a write of state S with "gh: forbidden (HTTP 403)" when $GH_STATE/status-fail-S exists,
+#                              and with a fifo $GH_STATE/status-block-S it touches $GH_STATE/status-blocked and waits
 #   assert_eq, assert_contains, assert_lacks   count failures in $failures; $case_desc names the case
 #
 # Needs $plugin_root set by the caller.
@@ -209,6 +210,10 @@ case "$1 $2" in
                 esac
             done
             printf '%s %s %s\n' "$sha" "$state" "$desc" >>"$(dirname "$0")/gh-statuses.log"
+            if [[ -p $GH_STATE/status-block-$state ]]; then
+                : >"$GH_STATE/status-blocked"
+                read -r -t 60 _ <>"$GH_STATE/status-block-$state"
+            fi
             if [[ -f $GH_STATE/status-fail-$state ]]; then
                 echo "gh: forbidden (HTTP 403)" >&2
                 exit 1

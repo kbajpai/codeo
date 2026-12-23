@@ -527,6 +527,8 @@ gate_status() {
     local state=$1 desc=${2:0:140} msg
     [[ -n $gate_status_sha ]] || return 0
     GATE_STATUS_ERR=
+    # recorded before the call: a signal during it runs the EXIT trap before the line after it
+    [[ $state != success ]] || gate_status_last=success
     if ! msg=$(gh api -X POST "repos/$gate_repo/statuses/$gate_status_sha" -f "state=$state" \
         -f "context=$GATE_STATUS_CONTEXT" -f "description=$desc" 2>&1 > /dev/null 9>&-); then
         GATE_STATUS_ERR=${msg%%$'\n'*}
@@ -1235,6 +1237,7 @@ run_pr() {
 
 gate_install_traps() {
     trap gate_cleanup EXIT
+    trap 'exit 129' HUP
     trap 'exit 130' INT
     trap 'exit 143' TERM
 }
