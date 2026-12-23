@@ -1028,7 +1028,7 @@ t_bootstrap_installs_a_missing_man_page() {
     [[ -z "$cm_err" ]] || fail "stderr: $cm_err"
     repo_page_body >"$cm_dir/expected"
     cmp -s "$cm_dir/expected" "$(bootstrap_page)" || fail "page missing or different"
-    [[ "$(stat -c %a "$(bootstrap_page)")" == 644 ]] || fail "mode is not 644"
+    [[ "$(mode_of "$(bootstrap_page)")" == 644 ]] || fail "mode is not 644"
     [[ -z "$(find "$cm_dir/h/.local/share/man/man1" -name '.codeo*')" ]] || fail "temporary file left"
 }
 

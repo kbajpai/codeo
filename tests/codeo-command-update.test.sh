@@ -24,7 +24,7 @@ t_update_replaces_three() {
     [[ -x "$cm_home/codeo-track.sh" ]] || fail "tracker not executable"
     [[ -x "$cm_home/codeo-container.sh" && -x "$cm_home/codeo-sandbox.sh" && -x "$cm_dir/inst/codeo" ]] ||
         fail "an installed file is not executable"
-    [[ "$(stat -c %a "$cm_home/codeo-container.sh" "$cm_home/codeo-sandbox.sh" "$cm_dir/inst/codeo" | sort -u)" == 755 ]] || fail "installed files are not all mode 755"
+    [[ "$(modes_of "$cm_home/codeo-container.sh" "$cm_home/codeo-sandbox.sh" "$cm_dir/inst/codeo")" == 755 ]] || fail "installed files are not all mode 755"
     [[ "$(grep -c "^curl " "$cm_dir/calls")" -eq 9 ]] || fail "want nine curl calls (SHA256SUMS and eight files): $(cat "$cm_dir/calls")"
     local mvs
     mvs=$(grep '^mv ' "$cm_dir/calls")
@@ -71,7 +71,7 @@ t_update_already_newest() {
     cm_run update
     [[ -s "$(update_comp_bash)" && -s "$(update_comp_zsh)" ]] || fail "completions not written"
     : >"$cm_dir/calls"
-    snap() { for f in "$cm_home"/*.sh "$cm_dir/inst/codeo" "$(update_man)"; do stat -c '%n %Y %i' "$f"; done; }
+    snap() { for f in "$cm_home"/*.sh "$cm_dir/inst/codeo" "$(update_man)"; do mtime_inode_of "$f"; done; }
     before=$(snap)
     sleep 1.1
     cm_run update
@@ -321,7 +321,7 @@ t_update_installs_the_man_page() {
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
     cmp -s "$cm_dir/body_codeo.1" "$(update_man)" || fail "page missing or different"
-    [[ "$(stat -c %a "$(update_man)")" == 644 ]] || fail "mode is not 644"
+    [[ "$(mode_of "$(update_man)")" == 644 ]] || fail "mode is not 644"
     [[ "$(grep '^mv ' "$cm_dir/calls" | grep -v completion | tail -n 1)" == "mv "*" $cm_dir/inst/codeo" ]] || fail "last mv is not onto codeo"
     [[ -z "$cm_err" ]] || fail "stderr: $cm_err"
 }
@@ -436,7 +436,7 @@ t_update_installs_completions() {
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
     [[ "$(cat "$(update_comp_bash)")" == "# bash completion stub" ]] || fail "bash file: $(cat "$(update_comp_bash)" 2>&1)"
     [[ "$(cat "$(update_comp_zsh)")" == "#compdef codeo" ]] || fail "zsh file: $(cat "$(update_comp_zsh)" 2>&1)"
-    [[ "$(stat -c %a "$(update_comp_bash)" "$(update_comp_zsh)" | sort -u)" == 644 ]] || fail "modes are not 644"
+    [[ "$(modes_of "$(update_comp_bash)" "$(update_comp_zsh)")" == 644 ]] || fail "modes are not 644"
     [[ "$(grep -A4 "^codeo v" <<<"$cm_out" | tail -n +2)" == $'installing bash completion\ninstalled bash completion\ninstalling zsh completion\ninstalled zsh completion' ]] ||
         fail "stdout: $cm_out"
     [[ -z "$cm_err" ]] || fail "stderr: $cm_err"
@@ -546,7 +546,7 @@ t_update_non_executable_identical_script_is_installed() {
     grep -q '^Get:3 codeo-host.sh ' <<<"$cm_out" || fail "stdout: $cm_out"
     grep -q '^Hit:8 codeo.1$' <<<"$cm_out" || fail "man page not a hit: $cm_out"
     [[ -x "$cm_home/codeo-host.sh" ]] || fail "codeo-host.sh not executable after update"
-    [[ "$(stat -c %a "$cm_home/codeo-host.sh")" == 755 ]] || fail "mode is not 755"
+    [[ "$(mode_of "$cm_home/codeo-host.sh")" == 755 ]] || fail "mode is not 755"
 }
 
 t_update_usage_extra_args() { expect_usage update now; }

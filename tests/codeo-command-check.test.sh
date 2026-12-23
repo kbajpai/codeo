@@ -26,7 +26,7 @@ t_check_skew_line_is_last() {
 # check_listing: every file and directory under the home dir, the install dir and the man dir with its
 # mtime, inode and checksum.
 check_listing() {
-    find "$cm_home" "$cm_dir/inst" "$cm_dir/h" -printf '%p %y %T@ %i\n' | sort
+    find "$cm_home" "$cm_dir/inst" "$cm_dir/h" | sort | while IFS= read -r f; do file_state "$f"; done
     update_snapshot
 }
 
@@ -37,6 +37,16 @@ expect_check_clean() {
     while IFS= read -r o; do
         [[ "$o" == "$cm_tmp/codeo-check."*/* ]] || fail "curl wrote outside the staging directory: $o"
     done < <(grep '^curl ' "$cm_dir/calls" | sed -n 's/.* -o \([^ ]*\) .*/\1/p')
+}
+
+t_check_listing_sees_a_touched_file() {
+    check_setup
+    local before
+    before=$(check_listing)
+    [[ "$before" == *"$cm_dir/inst/codeo "* ]] || fail "listing has no state line for codeo: $before"
+    sleep 1.1
+    touch "$cm_dir/inst/codeo"
+    [[ "$(check_listing)" != "$before" ]] || fail "a touched file left the listing unchanged"
 }
 
 t_check_exits_0_when_current() {
@@ -281,6 +291,7 @@ t_check_adopted_project() {
 }
 
 cases=(
+    t_check_listing_sees_a_touched_file
     t_check_exits_0_when_current
     t_check_lists_files_and_exits_100_when_behind
     t_check_changes_nothing
