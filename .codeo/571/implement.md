@@ -8,17 +8,28 @@
 
 ## Where this stands
 
-Round 1 (tasks 1-3) is built. `/codeo:qc` round 1 sent it back to resolve a conflict with #572, which lands first. Waiting for PR #574 to be merged; no code has changed since round 1.
+Round 2, after a send-back from `/codeo:qc`. The conflict with #572 is resolved and pushed (merge `3577e23`), and the load proof passed again on it. Waiting for Q1 before the round's outcome is written.
+
+- Merge `3577e23`: `sync-main.sh` conflicted only in `tests/codeo-command-go-done-serve.test.sh`. Resolved by keeping #572's `make_pty_run` with this branch's event waits and recorded-PID TERM.
+- Outside the plan and the footprint: `make_pty_run` in `tests/portable-helpers.sh` now passes `-f` to util-linux `script`, so a test can wait on the transcript.
+- Build (suite `shell`, `true`): exit 0. No shared environment.
+- Proof on `3577e23`: the test file passed 20 of 20 runs (`taskset -c 0-3 env CODEO_TEST_JOBS=8`, 119-242 s each) with `bash tests/run.sh` looping beside it; then one full suite run alone exited 0 (896 s).
 
 ## Questions
 
-None.
+### Q1 — Overlap with #568
+
+**Why it matters:** `overlap.sh` printed `#568` and `tests/portable-helpers.sh`, the file this round changes by one flag. #568 (`feat/568-wire-single-engine-host-modes`, kbajpai, at qc (working), its round 1 sent back to implement) lists all of `tests/**` in its footprint; its branch does not change `tests/portable-helpers.sh` today.
+**Options:** proceed and coordinate (recommended) · sequence after #568 · re-scope (drop the `-f`, which leaves the terminal tests unable to wait on the transcript with util-linux).
+
+**Answer:**
 
 ## Notes
 
 - Minor, left as is (final review): the decoy `cat` in `t_go_term_stops_spinner_and_removes_label_file` can outlive a run interrupted during that case; it sits idle on a FIFO.
 - Minor, left as is (final review): the same case does not notice a wrong `hl.pid` path; the stub it would leave is `sleep 120` and ends by itself.
-- `origin/main` gained `e51765d` (#570) that this branch does not contain yet. It changes none of this branch's files.
+- `origin/main` gained `c23905d` (#577) during the round 2 proof. It changes none of this branch's files and a trial merge is clean; `/codeo:qc`'s sync takes it.
+- macOS was not run here; CI's macOS job on the pull request covers it.
 
 ## Outcome
 
@@ -43,3 +54,4 @@ None.
 
 - 2026-12-23 — implemented: tasks 1-3, build ok, load proof 20/20 · cost: codeo 1.7.0 · 288m · sonnet-5-6 824k in + 10.2M cached / 64k out ·  · time: model 219m34s · tools 0m17s · network 0m04s · engineer 68m21s · idle 0m00s · wall 288m16s · on linux-x86_64
 - 2026-12-23 — stopped: PR #574 (#572) not merged yet, nothing to resolve · cost: codeo 1.7.0 · 0m · sonnet-5-6 168k in + 212k cached / 1k out · time: model 0m09s · tools 0m00s · network 0m06s · engineer 0m00s · idle 0m00s · wall 0m15s · on linux-x86_64
+- 2026-12-23 — Q1-Q1 raised: round 2 merge resolved (3577e23), load proof 20/20 · cost: codeo 1.7.0 · 141m · sonnet-5-6 313k in + 4.2M cached / 12k out · time: model 113m32s · tools 3m49s · network 0m14s · engineer 23m44s · idle 0m00s · wall 141m19s · on linux-x86_64
