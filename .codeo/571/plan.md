@@ -60,6 +60,8 @@ Proceed and coordinate. "#568 and #572 also touch `tests/codeo-command-go-done-s
 **Options:** proceed and coordinate (recommended) · sequence after #570 · re-scope.
 
 **Answer:**
+Proceed and coordinate (separate files under `changelog.d/`).
+(Answered in the conversation, 2026-12-23; recorded here.)
 
 ## Notes
 
@@ -90,7 +92,7 @@ Proceed and coordinate. "#568 and #572 also touch `tests/codeo-command-go-done-s
 files:      tests/codeo-command-go-done-serve.test.sh, changelog.d/571.md, docs/plans/2026-12-23-event-driven-go-tests-571.md
 wiki:       none
 exclusive:  none
-sequenced:  beside #568 — glob:tests/**, glob:docs/** (Q2); beside #572 — glob:tests/codeo-command*.test.sh, glob:changelog.d/** (Q3)
+sequenced:  beside #568 — glob:tests/**, glob:docs/** (Q2); beside #572 — glob:tests/codeo-command*.test.sh, glob:changelog.d/** (Q3); beside #570 — glob:changelog.d/** (Q4)
 ```
 
 ## Outcome
