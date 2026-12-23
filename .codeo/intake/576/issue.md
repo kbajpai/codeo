@@ -1,4 +1,4 @@
-# Draft — issue
+# Issue #576 — issue
 
 ## Questions
 
@@ -24,14 +24,14 @@ A `plugins.sh` error that names a URL and the plugin `codeo@codeo` on one line c
 
 ### Key Requirements
 
-- Redaction never crosses whitespace, in `.devcontainer/scripts/devcontainer-start.sh`, `.devcontainer/codeo-container.sh` and `.devcontainer/codeo`.
+- Redaction never crosses whitespace, in `.devcontainer/scripts/devcontainer-start.sh`, `.devcontainer/codeo-container.sh`, `.devcontainer/codeo`, `.devcontainer/codeo-serve.sh` and `.sbx/codeo-sandbox.sh`.
 - `user:password@` and `token@` are still removed from URLs.
 - Templates under `templates/containers/` stay in step with the installed files.
 
 ### Acceptance Criteria
 
-- [ ] In all three files, `see https://github.com for codeo@codeo` comes through unchanged.
-- [ ] In all three files, `https://user:token@host/path` still comes out as `https://host/path`.
+- [ ] In all five files, `see https://github.com for codeo@codeo` comes through unchanged.
+- [ ] In all five files, `https://user:token@host/path` still comes out as `https://host/path`.
 - [ ] A test covers both cases.
 
 ### Out of Scope
@@ -60,3 +60,4 @@ Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/code
 ## Log
 
 - 2026-12-23 — drafted from triage, at the review gate
+- 2026-12-23 — approved with five files covered; filing
