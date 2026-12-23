@@ -765,7 +765,25 @@ STUB
     grep -qF 'codeo: note: could not check pool worker w2' <<<"$cm_err" || fail "no unreachable worker note: $cm_err"
 }
 
+t_update_passes_the_agy_engine_to_the_home_container_sync() {
+    local e
+    for e in agy claude; do
+        update_setup "$current-$e"
+        echo "$e" >"$cm_home/engine"
+        echo codeo-alice-home >"$cm_dir/docker_out"
+        cm_run update --cli-only
+        [[ "$cm_status" -eq 0 ]] || fail "$e: exit $cm_status: $cm_err"
+        grep -q '^docker exec .*home-sync\.sh$' "$cm_dir/calls" || fail "$e: no home sync exec: $(grep '^docker ' "$cm_dir/calls")"
+        if [[ $e == agy ]]; then
+            grep -q '^docker exec .*-e CODEO_HOST_MODE=agy .*home-sync\.sh$' "$cm_dir/calls" || fail "agy: exec lacks the engine: $(grep '^docker exec' "$cm_dir/calls")"
+        else
+            ! grep -q 'CODEO_HOST_MODE' "$cm_dir/calls" || fail "claude: the engine was passed: $(grep '^docker exec' "$cm_dir/calls")"
+        fi
+    done
+}
+
 cases=(
+    t_update_passes_the_agy_engine_to_the_home_container_sync
     t_update_syncs_host_plugin_and_honours_cli_only
     t_update_syncs_home_clone_and_reports_worker_drift
     t_update_through_symlink

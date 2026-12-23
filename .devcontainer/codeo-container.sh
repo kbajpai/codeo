@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 61
+# codeo-template: 62
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -1062,6 +1062,8 @@ run_start() {
 
 # sync_env_args: set the array sync_env to -e CODEO_HOME_SYNC=<v> and -e CODEO_HOME_SYNC_TIMEOUT=<v> for each of the two
 # that is set in the host's environment (empty otherwise), for the docker execs that run the container's scripts.
+# It adds -e CODEO_HOST_MODE=agy when CODEO_HOST_MODE is agy, or is unset or empty and the engine file beside this
+# script (saved by codeo engine) says agy. --shell leaves that one out: a claude started from the shell is not agy.
 sync_env_args() {
     # Indexed assignments, not an array literal: the bash 3.2 check forbids it.
     local n=0
@@ -1073,6 +1075,13 @@ sync_env_args() {
     if [[ -n "${CODEO_HOME_SYNC_TIMEOUT+x}" ]]; then
         sync_env[n++]=-e
         sync_env[n++]=CODEO_HOME_SYNC_TIMEOUT=$CODEO_HOME_SYNC_TIMEOUT
+    fi
+    [[ "${1:-}" != --shell ]] || return 0
+    local mode=${CODEO_HOST_MODE:-}
+    if [[ -z "$mode" && -r "$script_dir/engine" ]]; then IFS= read -r mode <"$script_dir/engine" || true; fi
+    if [[ "$mode" == agy ]]; then
+        sync_env[n++]=-e
+        sync_env[n++]=CODEO_HOST_MODE=agy
     fi
 }
 
@@ -1242,7 +1251,7 @@ cmd_shell() {
     flags=-i
     if [ -t 0 ] && [ -t 1 ]; then flags=-it; fi
     # shellcheck disable=SC2086
-    sync_env_args
+    sync_env_args --shell
     exec docker exec $flags ${sync_env[@]+"${sync_env[@]}"} -w "/workspaces/$ready_folder" "$ready_name" bash -l
 }
 

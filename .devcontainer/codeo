@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 195
+# codeo-template: 199
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -502,6 +502,59 @@ abs_path_env() {
     export "$1=$PWD/$v"
 }
 
+# engine_resolve <flag-or-empty>: set engine to claude or agy and export CODEO_HOST_MODE with it. The first of these
+# that is non-empty wins: the --engine value, CODEO_HOST_MODE, the engine codeo engine saved in the home directory;
+# with none, agy when ANTIGRAVITY_AGENT or ANTIGRAVITY_CONVERSATION_ID is set, or agy is on PATH and claude is not,
+# else claude. Any other value exits 2. codeo-container.sh hands agy on to the container's scripts, never to a shell.
+engine=""
+engine_resolve() {
+    local v=$1 from=--engine d
+    if [[ -z "$v" ]]; then v=${CODEO_HOST_MODE:-} from=CODEO_HOST_MODE; fi
+    if [[ -z "$v" ]]; then
+        d=$(home_dir 2>/dev/null) || d=""
+        if [[ -n "$d" && -r "$d/engine" ]]; then
+            from=$d/engine
+            IFS= read -r v <"$d/engine" || true
+        fi
+    fi
+    if [[ -z "$v" ]]; then
+        v=claude
+        if [[ -n ${ANTIGRAVITY_AGENT:-}${ANTIGRAVITY_CONVERSATION_ID:-} ]] ||
+            { command -v agy >/dev/null 2>&1 && ! command -v claude >/dev/null 2>&1; }; then
+            v=agy
+        fi
+    fi
+    if [[ "$v" != claude && "$v" != agy ]]; then
+        echo "codeo: engine: $from must be claude or agy (got '$v')" >&2
+        exit 2
+    fi
+    engine=$v
+    export CODEO_HOST_MODE=$v
+}
+
+# refuse_agy_sandbox <command> <kind>: a sandbox runs Claude only.
+refuse_agy_sandbox() {
+    [[ "$2" != sandbox || "$engine" != agy ]] || die "$1: --sandbox does not support agy; use --container"
+}
+
+# cmd_engine [claude|agy]: with no argument print the effective engine; with one, save it in the home directory.
+cmd_engine() {
+    local d
+    case $# in
+        0)
+            engine_resolve ""
+            echo "$engine"
+            ;;
+        1)
+            [[ "$1" == claude || "$1" == agy ]] || short_usage
+            d=$(home_dir)
+            mkdir -p "$d" 2>/dev/null || die "could not create $d"
+            printf '%s\n' "$1" >"$d/engine"
+            ;;
+        *) short_usage ;;
+    esac
+}
+
 # cmd_version: print "codeo <version>" on stdout.
 cmd_version() {
     [[ $# -eq 0 ]] || short_usage
@@ -538,6 +591,7 @@ DESCRIPTION
     go          start the issue and open its container
     done        prove the issue finished and remove its container or sandbox
     default     show or set the default kind for issue
+    engine      show or set the engine, claude or agy
     update      update codeo and its scripts
     serve       let the home container start issue containers (Linux, macOS or WSL2 host)
     gate        validate and merge pull requests on this machine
@@ -577,8 +631,9 @@ ENVIRONMENT
   CODEO_CODE        the VS Code program codeo open runs, instead of code
   CODEO_SSH_HOST    the host name VS Code reaches this machine by; codeo open uses it only in an SSH session, where it must be set whenever a VS Code program is found
   CODEO_ROOT        the installed plugin's directory (it holds scripts/lock.sh); codeo update reads it for the plugin version
-  CODEO_HOST_MODE   claude or agy, the engine whose installed plugin codeo update and codeo gate look for; unset or
-                    empty, agy when ANTIGRAVITY_AGENT or ANTIGRAVITY_CONVERSATION_ID is set, else claude
+  CODEO_HOST_MODE   claude or agy, the engine codeo runs for, over the one codeo engine saved (see codeo help engine);
+                    unset or empty, the saved engine, else agy when ANTIGRAVITY_AGENT or ANTIGRAVITY_CONVERSATION_ID
+                    is set or agy is on PATH and claude is not, else claude
   CODEO_AGY_PLUGINS_DIR  agy's installed plugins directory (default $HOME/.gemini/config/plugins)
   GH_TOKEN, GITHUB_TOKEN
                     a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
@@ -678,7 +733,7 @@ NAME
   codeo home - start the home dev container
 
 SYNOPSIS
-  codeo home [--rebuild] [--verbose]
+  codeo home [--rebuild] [--verbose] [--engine claude|agy]
 
 DESCRIPTION
   Start the home dev container from the scripts in $CODEO_HOME (default ${XDG_DATA_HOME:-~/.local/share}/codeo), downloading any
@@ -689,6 +744,7 @@ DESCRIPTION
 
 OPTIONS
   --rebuild   rebuild the container image instead of reusing it
+  --engine <claude|agy>  the engine for this run, instead of the one codeo engine or CODEO_HOST_MODE names
   --verbose   stream the raw build and start output live (not for a container a host service starts; it keeps its own default)
   -h, --help  print this help and exit
   --          end of options; an argument after it that begins with - is a usage error
@@ -800,7 +856,7 @@ NAME
   codeo issue - start work on issue N
 
 SYNOPSIS
-  codeo issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--yes] [--verbose] [--override <words>]
+  codeo issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--engine claude|agy] [--yes] [--verbose] [--override <words>]
 
 DESCRIPTION
   Start a dev container (codeo-<owner>-<N>) or an sbx sandbox for issue N on its branch. Without <branch>
@@ -809,6 +865,7 @@ DESCRIPTION
   refuses when a pool host holds the container or did not answer, and names that host (a second container here
   could duplicate the one there; codeo serve remove <name> drops an unreachable host), and on a controller with
   a pool it prints a note that codeo go starts it on a pool host.
+  --sandbox is refused (exit 1) when the engine is agy.
 
 OPTIONS
   <branch>      the branch to work on, when it cannot be found from the issue number
@@ -816,6 +873,7 @@ OPTIONS
   --container   start a dev container
   --sandbox     start an sbx sandbox
   --yes         answer yes to the script's question, so nothing waits for input
+  --engine <claude|agy>  the engine for this run, instead of the one codeo engine or CODEO_HOST_MODE names
   --verbose     stream the raw build and start output live (not for a container a host service starts; it keeps its own default)
   --override <words>  with --rebuild, rebuild another owner's container anyway; the words are recorded on the issue first
   -h, --help    print this help and exit
@@ -1079,7 +1137,7 @@ NAME
   codeo go - start the issue and open its container
 
 SYNOPSIS
-  codeo go <N> [--container|--sandbox] [--yes] [--verbose]
+  codeo go <N> [--container|--sandbox] [--engine claude|agy] [--yes] [--verbose]
 
 DESCRIPTION
   Take issue N through its steps: home, branch, board, leases, init, verify, container. The home,
@@ -1104,11 +1162,13 @@ DESCRIPTION
   Without a service and with no pool, go starts the container on this machine. When a pool host did not
   answer, codeo issue refuses (a second container here could duplicate the one on that host) and go stops at
   the container step, naming the host and codeo serve remove <name>, which drops it from the pool. It runs only on the controller of a pool; a worker refuses it.
+  --sandbox is refused (exit 1) when the engine is agy.
 
 OPTIONS
   --container  start a dev container
   --sandbox    start an sbx sandbox
   --yes        answer yes to the script's question, so nothing waits for input
+  --engine <claude|agy>  the engine for this run, instead of the one codeo engine or CODEO_HOST_MODE names
   --verbose    stream the raw build and start output live (not for a container a host service starts; it keeps its own default)
   -h, --help   print this help and exit
   --           end of options; an argument after it that begins with - is a usage error
@@ -1187,6 +1247,41 @@ ENVIRONMENT
 EXAMPLES
   codeo done 42
   codeo done 42 --container
+HELP
+            ;;
+        engine)
+            cat <<'HELP'
+NAME
+  codeo engine - show or set the engine, claude or agy
+
+SYNOPSIS
+  codeo engine [claude|agy]
+
+DESCRIPTION
+  With no argument, print the engine in effect. With one, save it in $CODEO_HOME/engine. The engine is the
+  first of: --engine (on go, issue and home), CODEO_HOST_MODE, the saved engine; else agy when
+  ANTIGRAVITY_AGENT or ANTIGRAVITY_CONVERSATION_ID is set, or agy is on PATH and claude is not; else claude.
+  Under agy the dev container's scripts run for agy; codeo shell does not pass the engine into the shell.
+  A host service or pool host uses its own engine.
+
+OPTIONS
+  claude      save claude as the engine
+  agy         save agy as the engine
+  -h, --help  print this help and exit
+  --          end of options; an argument after it that begins with - is a usage error
+
+EXIT STATUS
+  0  success
+  1  a home directory that cannot be created
+  2  usage error, or CODEO_HOST_MODE or the saved engine is neither claude nor agy
+
+ENVIRONMENT
+  CODEO_HOME       the directory holding the scripts and sandbox clones (default ${XDG_DATA_HOME:-~/.local/share}/codeo, or ~/codeo when that already exists and is not a git checkout)
+  CODEO_HOST_MODE  claude or agy, over the saved engine; empty counts as unset
+
+EXAMPLES
+  codeo engine
+  codeo engine agy
 HELP
             ;;
         default)
@@ -1442,7 +1537,7 @@ comp_words() {
 # comp_single_value <cmd>: succeed when <cmd> takes at most one subcommand/value positional word.
 comp_single_value() {
     case "$1" in
-        help | default | completion | serve | shell | open) return 0 ;;
+        help | default | engine | completion | serve | shell | open) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -1479,7 +1574,7 @@ HEAD
                 skip=0
             else
                 case "${COMP_WORDS[i]}" in
-                    --version | --override) skip=1 ;;
+                    --version | --override | --engine) skip=1 ;;
                     -*) ;;
                     *) pos=$((pos + 1)) ;;
                 esac
@@ -1489,6 +1584,10 @@ HEAD
     done
     case "$prev" in
         --version | --override) return 0 ;;
+        --engine)
+            _codeo_reply "claude agy" "$cur"
+            return 0
+            ;;
     esac
     if [ "${COMP_WORDS[1]}" = update ] && [ "$prev" = "=" ] && [ "$COMP_CWORD" -ge 3 ] && [ "${COMP_WORDS[COMP_CWORD - 2]}" = "--color" ]; then
         _codeo_reply "auto always never" "$cur"
@@ -1562,13 +1661,14 @@ comp_zsh() {
         '    prev=$words[CURRENT-1]' \
         '    case "$prev" in' \
         '        --version | --override) return 0 ;;' \
+        '        --engine) compadd claude agy; return ;;' \
         '    esac' \
         '    for w in "${(@)words[3,CURRENT-1]}"; do' \
         '        if (( skip )); then' \
         '            skip=0' \
         '        else' \
         '            case "$w" in' \
-        '                --version | --override) skip=1 ;;' \
+        '                --version | --override | --engine) skip=1 ;;' \
         '                -*) ;;' \
         '                *) pos=$((pos + 1)) ;;' \
         '            esac' \
@@ -2142,17 +2242,24 @@ need_not_worker() {
     die "$1: this host is a worker (${name:-unnamed}); run codeo $1 on the controller"
 }
 
-# cmd_home [--rebuild] [--verbose]: start the home dev container; the flags may come in either order.
+# cmd_home [--rebuild] [--verbose] [--engine claude|agy]: start the home dev container; the flags may come in any order.
 cmd_home() {
     need_not_worker home
-    local a rebuild=""
-    for a in "$@"; do
-        case "$a" in
+    local rebuild="" flag=""
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
             --rebuild) [[ -z "$rebuild" ]] || short_usage; rebuild=--rebuild ;;
             --verbose) export CODEO_VERBOSE=1 ;;
+            --engine)
+                [[ "${2:-}" == claude || "${2:-}" == agy ]] || short_usage
+                flag=$2
+                shift
+                ;;
             *) short_usage ;;
         esac
+        shift
     done
+    engine_resolve "$flag"
     ensure_home
     local checkout
     checkout=$(local_checkout)
@@ -2232,6 +2339,8 @@ cmd_serve() {
 cmd_gate() {
     [[ $# -ge 1 ]] || short_usage
     local root
+    # A set CODEO_HOST_MODE is left to upd_plugin_root, which finds nothing for any value but claude and agy.
+    [[ -n "${CODEO_HOST_MODE:-}" ]] || engine_resolve ""
     root=$(upd_plugin_root)
     if [[ -z "$root" || ! -f "$root/scripts/gate.sh" ]]; then
         echo "codeo: gate: cannot find the codeo plugin; install it, or set CODEO_ROOT to its directory" >&2
@@ -2365,11 +2474,11 @@ need_login() {
     [[ -n "$caller_login" ]] || caller_login=$(owner_raw) || exit 1
 }
 
-# cmd_issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--yes] [--override <words>]: start work on issue N;
-# --yes and --override are passed on to the script as its last arguments.
+# cmd_issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--engine claude|agy] [--yes] [--override <words>]: start
+# work on issue N; --yes and --override are passed on to the script as its last arguments.
 cmd_issue() {
     [[ $# -ge 1 ]] || short_usage
-    local n=$1 branch="" rebuild="" yes="" a kind
+    local n=$1 branch="" rebuild="" yes="" flag="" a kind
     shift
     valid_number "$n" || short_usage
     while [[ $# -gt 0 ]]; do
@@ -2379,6 +2488,11 @@ cmd_issue() {
             --yes) yes=--yes ;;
             --verbose) export CODEO_VERBOSE=1 ;;
             --container | --sandbox) parse_kind_flag "$a" ;;
+            --engine)
+                [[ "${2:-}" == claude || "${2:-}" == agy ]] || short_usage
+                flag=$2
+                shift
+                ;;
             --override)
                 [[ $# -ge 2 ]] || short_usage
                 take_override "$2"
@@ -2399,6 +2513,8 @@ cmd_issue() {
     fi
     [[ "$kind" == container || -z "$rebuild" ]] || short_usage "--rebuild applies only to a container, and the kind here is a sandbox"
     [[ "$kind" == container || -z "$override_words" ]] || short_usage "--override applies only to a container, and the kind here is a sandbox"
+    engine_resolve "$flag"
+    refuse_agy_sandbox issue "$kind"
     ensure_home
     if [[ -z "$branch" ]]; then
         branch=$(find_branch "$n")
@@ -2453,6 +2569,7 @@ cmd_shell() {
     parse_target "$@"
     if [[ "$target" == home ]]; then
         [[ -z "$kind_flag" && -z "$override_words" ]] || short_usage
+        engine_resolve "" # for the home sync
         ensure_home
         run_script codeo-container.sh shell home
     fi
@@ -2480,6 +2597,7 @@ cmd_open() {
     parse_target "$@"
     if [[ "$target" == home ]]; then
         [[ -z "$kind_flag" && -z "$override_words" ]] || short_usage
+        engine_resolve "" # for the home sync
         ensure_home
         run_script codeo-container.sh open home
     fi
@@ -3718,7 +3836,9 @@ upd_sync_homes() {
         else
             [[ -n "$upd_quiet" ]] || prog_transient_start "syncing home container $upd_home_c..."
             rc=0
-            out=$(docker exec -e "CODEO_HOME_SYNC=${CODEO_HOME_SYNC:-}" -e "CODEO_HOME_SYNC_TIMEOUT=${CODEO_HOME_SYNC_TIMEOUT:-}" \
+            local -a mode_env=()
+            [[ "${CODEO_HOST_MODE:-}" != agy ]] || mode_env=(-e CODEO_HOST_MODE=agy)
+            out=$(docker exec -e "CODEO_HOME_SYNC=${CODEO_HOME_SYNC:-}" -e "CODEO_HOME_SYNC_TIMEOUT=${CODEO_HOME_SYNC_TIMEOUT:-}" ${mode_env[@]+"${mode_env[@]}"} \
                 "$upd_home_c" bash "/workspaces/codeo-home/.devcontainer/scripts/home-sync.sh" 2>&1 </dev/null) || rc=$?
             prog_transient_clear
             if [[ $rc -ne 0 ]]; then
@@ -4105,6 +4225,8 @@ upd_self() {
 # stderr; one that fails its checksum is a refusal. Needs no script to be present beforehand.
 cmd_update() {
     upd_parse_args "$@"
+    # Before upd_plugin_line and the home sync; a set CODEO_HOST_MODE is left to upd_plugin_root, as in cmd_gate.
+    [[ -n "${CODEO_HOST_MODE:-}" ]] || engine_resolve ""
     local dir self self_dir f name new_ver rc fnum=0
     upd_extra_changes=0
     upd_home_c=""
@@ -4689,25 +4811,33 @@ go_start_container() {
     fi
 }
 
-# cmd_go <N> [--container|--sandbox] [--yes]: start issue N and open its container, running the project's scripts in
-# the home (home_pick), in steps (home, branch, board, leases, init, verify, container); a failed step prints
-# "go: <step>: <reason>" (and, for init and verify, the run's result text) and the later steps do not run. Only a
-# Ready card starts; init runs with CODEO_LAUNCH=caller, so the container is started here by go_start_container.
+# cmd_go <N> [--container|--sandbox] [--engine claude|agy] [--yes]: start issue N and open its container, running the
+# project's scripts in the home (home_pick), in steps (home, branch, board, leases, init, verify, container); a failed
+# step prints "go: <step>: <reason>" (and, for init and verify, the run's result text) and the later steps do not run.
+# Only a Ready card starts; init runs with CODEO_LAUNCH=caller, so the container is started here by go_start_container.
 # Prints "container: <name>" ("sandbox:" for a sandbox), "branch: <branch>" and "host: <name>" (local, or the pool
 # host); everything else goes to stderr. A run that reports permission denials but pushed its one branch is a note,
 # not a failure; a denied run that pushed none stops at init without the sign-out hint.
 cmd_go() {
     local n="" arg yes="" root dir out rc status ready result branch errf berr kind row state res issue
     local -a found=()
+    local flag=""
     kind_flag=""
-    for arg in "$@"; do
+    while [[ $# -gt 0 ]]; do
+        arg=$1
         case "$arg" in
             --container | --sandbox) parse_kind_flag "$arg" ;;
+            --engine)
+                [[ "${2:-}" == claude || "${2:-}" == agy ]] || short_usage
+                flag=$2
+                shift
+                ;;
             --yes) yes=--yes ;;
             --verbose) export CODEO_VERBOSE=1 ;;
             -*) short_usage ;;
             *) [[ -z "$n" ]] || short_usage; n=$arg ;;
         esac
+        shift
     done
     [[ -n "$n" ]] && valid_number "$n" || short_usage
     need_not_worker go
@@ -4717,6 +4847,8 @@ cmd_go() {
     kind=$kind_flag
     [[ -n "$kind" ]] || kind=$(saved_default)
     [[ "$kind" == sandbox ]] || kind=container
+    engine_resolve "$flag"
+    refuse_agy_sandbox go "$kind"
     go_step_tag="[1/7] home"
     prog_step_start "$go_step_tag" "checking home..."
     home_pick || go_fail home "${hm_err}"
@@ -4898,6 +5030,7 @@ cmd_done() {
     trap 'prog_spin_stop; exit 130' INT
     trap 'prog_spin_stop; exit 143' TERM
     prog_step_start "home" "syncing home..."
+    engine_resolve "" # for the home sync
     home_pick || { prog_step_fail "home" "failed"; die "done: ${hm_err}"; }
     prog_spin_stop
     home_sync_entry
@@ -4980,13 +5113,13 @@ A bad or missing argument, or an unknown command, prints a short usage on stderr
 after a \fB\-\-\fR, an argument that begins with \- is a usage error.
 .SH COMMANDS
 .TP
-\fBcodeo home\fR [\fB\-\-rebuild\fR] [\fB\-\-verbose\fR]
+\fBcodeo home\fR [\fB\-\-rebuild\fR] [\fB\-\-verbose\fR] [\fB\-\-engine\fR \fBclaude\fR|\fBagy\fR]
 Start the home dev container from the scripts in \fB$CODEO_HOME\fR, downloading any that are missing.
 It is the container \fBcodeo shell home\fR opens a shell in.
 It first fast\-forwards the home checkout in the container to origin when that checkout is clean on the base branch; a line starting \fBhome:\fR says what it did or why it did not (\fBCODEO_HOME_SYNC=off\fR skips it).
 It runs only on the controller of a pool; a worker refuses it.
 .TP
-\fBcodeo issue\fR \fIN\fR [\fIbranch\fR] [\fB\-\-rebuild\fR] [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-yes\fR] [\fB\-\-verbose\fR] [\fB\-\-override\fR \fIwords\fR]
+\fBcodeo issue\fR \fIN\fR [\fIbranch\fR] [\fB\-\-rebuild\fR] [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-engine\fR \fBclaude\fR|\fBagy\fR] [\fB\-\-yes\fR] [\fB\-\-verbose\fR] [\fB\-\-override\fR \fIwords\fR]
 Start a dev container (\fBcodeo\-\fIowner\fB\-\fIN\fR) or an sbx sandbox for issue \fIN\fR on its branch.
 The owner is your GitHub login, read with \fBgh api user\fR, so \fBgh\fR must be signed in on the host; the volume has the container's name, the image is \fBcodeo\-dev:\fR\fIcontainer name\fR, and the clone folder inside stays \fBcodeo\-\fIN\fR.
 A container named \fBcodeo\-\fIN\fR is found only when its owner label is your login; one with no owner label, or another owner's, is refused, and so is a volume with no owner label. Remove an unlabelled one with \fBdocker rm\fR or \fBdocker volume rm\fR.
@@ -5037,7 +5170,7 @@ It refuses (exit 1, nothing removed) a container that belongs to another owner o
 \fB\-\-override\fR \fIwords\fR acts on that owner's container anyway: the words are recorded in the issue's tracking comment, once, before anything changes, and nothing is touched when the record fails.
 \fB\-\-force\fR does not replace it, \fBcodeo home\fR has none, it is not forwarded to a pool host (run the command there), and with a sandbox it is a usage error.
 .TP
-\fBcodeo go\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-yes\fR] [\fB\-\-verbose\fR]
+\fBcodeo go\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-engine\fR \fBclaude\fR|\fBagy\fR] [\fB\-\-yes\fR] [\fB\-\-verbose\fR]
 Take issue \fIN\fR through its steps: home, branch, board, leases, init, verify, container.
 The home, board, leases, init and container start steps run in the home container (\fBcodeo\-\fIowner\fB\-home\fR), which starts when it is stopped; a home checkout takes its place only when \fBCODEO_HOME_CLONE\fR names one, or when there is no home container and the current directory is one.
 The leases and the container start also run in the home.
@@ -5063,6 +5196,13 @@ It runs only on the controller of a pool; a worker refuses it.
 \fBcodeo default\fR [\fBcontainer\fR|\fBsandbox\fR]
 With no argument, print the saved default kind, container until one is saved.
 With one, save it in \fB$CODEO_HOME/default\fR; \fBcodeo issue\fR and \fBcodeo go\fR start that kind unless told otherwise.
+.TP
+\fBcodeo engine\fR [\fBclaude\fR|\fBagy\fR]
+With no argument, print the engine in effect.
+With one, save it in \fB$CODEO_HOME/engine\fR.
+The engine is the first of: \fB\-\-engine\fR (on \fBgo\fR, \fBissue\fR and \fBhome\fR), \fBCODEO_HOST_MODE\fR, the saved engine; else \fBagy\fR when \fBANTIGRAVITY_AGENT\fR or \fBANTIGRAVITY_CONVERSATION_ID\fR is set, or \fBagy\fR is on \fBPATH\fR and \fBclaude\fR is not; else \fBclaude\fR.
+Under \fBagy\fR the dev container's scripts run for \fBagy\fR; \fBcodeo shell\fR does not pass the engine into the shell.
+A host service or pool host uses its own engine.
 .TP
 \fBcodeo update\fR [\fB\-\-version\fR \fItag\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-color\fR=\fIwhen\fR] [\fB\-\-dry\-run\fR|\fB\-\-check\fR] [\fB\-\-cli\-only\fR]
 Download codeo, its six scripts and this man page.
@@ -5184,7 +5324,7 @@ Merging needs the effective \fBgate.mode\fR to be \fBlocal\fR: your own setting 
 .TP
 \fBcodeo completion\fR \fBbash\fR|\fBzsh\fR
 Print the completion script of that shell, built from the help texts.
-Tab then completes the commands, each command's options (including \fB\-\-color=auto\fR, \fB\-\-color=always\fR and \fB\-\-color=never\fR) and the values of \fBcodeo default\fR, \fBcodeo help\fR, \fBcodeo completion\fR, \fBcodeo serve\fR (excluding internal SSH\-only verbs), \fBcodeo shell\fR (\fBhome\fR) and \fBcodeo open\fR (\fBhome\fR), and offers nothing after a \fB\-\-\fR.
+Tab then completes the commands, each command's options (including \fB\-\-color=auto\fR, \fB\-\-color=always\fR and \fB\-\-color=never\fR) and the values of \fBcodeo default\fR, \fBcodeo engine\fR, \fB\-\-engine\fR, \fBcodeo help\fR, \fBcodeo completion\fR, \fBcodeo serve\fR (excluding internal SSH\-only verbs), \fBcodeo shell\fR (\fBhome\fR) and \fBcodeo open\fR (\fBhome\fR), and offers nothing after a \fB\-\-\fR.
 It never runs \fBcodeo\fR, \fBdocker\fR, \fBsbx\fR or \fBgit\fR.
 zsh finds its file when the directory is on \fBfpath\fR before \fBcompinit\fR runs, which \fBfpath=(~/.local/share/zsh/site\-functions $fpath)\fR in \fB~/.zshrc\fR does; \fBcompinit\fR must run after it.
 .TP
@@ -5204,6 +5344,10 @@ Choose the dev container kind (\fBissue\fR, \fBgo\fR), or look for the issue's c
 .TP
 \fB\-\-sandbox\fR
 Choose the sbx sandbox kind, or the issue's sandbox.
+.TP
+\fB\-\-engine\fR \fBclaude\fR|\fBagy\fR
+The engine for this run (\fBhome\fR, \fBissue\fR, \fBgo\fR), over \fBCODEO_HOST_MODE\fR and the engine \fBcodeo engine\fR saved.
+\fB\-\-sandbox\fR is refused with \fBagy\fR.
 .TP
 \fB\-\-rebuild\fR
 Rebuild the container image instead of reusing it (\fBhome\fR, \fBissue\fR); a container only.
@@ -5362,8 +5506,8 @@ The host name VS Code reaches this machine by.
 The installed plugin's directory (it holds \fBscripts/lock.sh\fR); \fBcodeo update\fR reads it for the plugin version.
 .TP
 .B CODEO_HOST_MODE
-\fBclaude\fR or \fBagy\fR: the engine whose installed plugin \fBcodeo update\fR and \fBcodeo gate\fR look for.
-Unset or empty, it is \fBagy\fR when \fBANTIGRAVITY_AGENT\fR or \fBANTIGRAVITY_CONVERSATION_ID\fR is set, else \fBclaude\fR.
+\fBclaude\fR or \fBagy\fR: the engine \fBcodeo\fR runs for, over the one \fBcodeo engine\fR saved.
+Unset or empty, it is the saved engine, else \fBagy\fR when \fBANTIGRAVITY_AGENT\fR or \fBANTIGRAVITY_CONVERSATION_ID\fR is set or \fBagy\fR is on \fBPATH\fR and \fBclaude\fR is not, else \fBclaude\fR.
 .TP
 .B CODEO_AGY_PLUGINS_DIR
 agy's installed plugins directory (default \fB$HOME/.gemini/config/plugins\fR).
@@ -5397,6 +5541,9 @@ The command.
 .B $CODEO_HOME
 Default \fB${XDG_DATA_HOME:-~/.local/share}/codeo\fR (or legacy \fB~/codeo\fR when it already exists as a directory and is not a git checkout).
 Holds \fBcodeo-container.sh\fR, \fBcodeo-host.sh\fR, \fBcodeo-track.sh\fR, \fBcodeo-serve.sh\fR, \fBcodeo-pool.sh\fR and \fBcodeo-sandbox.sh\fR, the file \fBpool.conf\fR, and the sandbox clones.
+.TP
+.B $CODEO_HOME/engine
+The saved engine, written by \fBcodeo engine\fR.
 .TP
 .B $CODEO_HOME/default
 The saved default kind, written by \fBcodeo default\fR.
@@ -5496,6 +5643,7 @@ main() {
         go) cmd_go ${ARGS[@]+"${ARGS[@]}"} ;;
         done) cmd_done ${ARGS[@]+"${ARGS[@]}"} ;;
         default) cmd_default ${ARGS[@]+"${ARGS[@]}"} ;;
+        engine) cmd_engine ${ARGS[@]+"${ARGS[@]}"} ;;
         update) cmd_update ${ARGS[@]+"${ARGS[@]}"} ;;
         gate) cmd_gate ${ARGS[@]+"${ARGS[@]}"} ;;
         completion) cmd_completion ${ARGS[@]+"${ARGS[@]}"} ;;

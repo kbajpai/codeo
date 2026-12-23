@@ -72,6 +72,124 @@ t_codeo_serve_needs_it() {
 
 t_gate_without_args_usage() { expect_usage gate; }
 
+# expect_engine <value>: codeo engine prints it and exits 0.
+expect_engine() {
+    [[ "$cm_status" -eq 0 && "$cm_out" == "$1" ]] || fail "${2:-engine}: exit $cm_status, printed '$cm_out', want '$1'; stderr: $cm_err"
+}
+
+# expect_host_mode <value>: the CODEO_HOST_MODE the stub script saw.
+expect_host_mode() {
+    [[ "$(cat "$cm_dir/host_mode" 2>/dev/null)" == "$1" ]] || fail "${2:-script}: CODEO_HOST_MODE was '$(cat "$cm_dir/host_mode" 2>/dev/null)', want '$1'; stderr: $cm_err"
+}
+
+t_engine_saves_and_prints() {
+    cm_setup "$current"
+    cm_run engine
+    expect_engine claude unsaved
+    cm_run engine agy
+    [[ "$cm_status" -eq 0 && -z "$cm_out" ]] || fail "engine agy: exit $cm_status, out '$cm_out', err $cm_err"
+    [[ "$(cat "$cm_home/engine")" == agy ]] || fail "not saved in \$CODEO_HOME/engine"
+    cm_run engine
+    expect_engine agy saved
+    cm_run engine claude
+    cm_run engine
+    expect_engine claude resaved
+    [[ ! -s "$cm_dir/calls" ]] || fail "made calls: $(cat "$cm_dir/calls")"
+}
+
+t_engine_precedence_flag_env_saved_detect() {
+    cm_setup "$current"
+    ANTIGRAVITY_AGENT=1 cm_run engine
+    expect_engine agy ANTIGRAVITY_AGENT
+    ANTIGRAVITY_CONVERSATION_ID=c1 cm_run engine
+    expect_engine agy ANTIGRAVITY_CONVERSATION_ID
+    printf '#!/bin/bash\n' >"$cm_dir/bin/agy"
+    chmod +x "$cm_dir/bin/agy"
+    cm_run engine
+    expect_engine claude "agy and claude on PATH"
+    rm "$cm_dir/bin/claude"
+    cm_run engine
+    expect_engine agy "only agy on PATH"
+    echo claude >"$cm_home/engine"
+    ANTIGRAVITY_AGENT=1 cm_run engine
+    expect_engine claude "saved over detection"
+    CODEO_HOST_MODE=agy cm_run engine
+    expect_engine agy "environment over saved"
+    # the flag beats the environment and the saved engine
+    CODEO_HOST_MODE=claude cm_run issue 5 fix/x --engine agy
+    [[ "$cm_status" -eq 0 ]] || fail "--engine agy: exit $cm_status: $cm_err"
+    expect_host_mode agy "--engine over CODEO_HOST_MODE"
+    expect_call "codeo-container.sh issue 5 fix/x pwd=$cm_home"
+    echo agy >"$cm_home/engine"
+    cm_run home --engine claude
+    expect_host_mode claude "home --engine over saved"
+    cm_run home
+    expect_host_mode agy "home with the saved engine"
+}
+
+t_engine_rejects_other_values() {
+    local a
+    for a in "engine gemini" "engine claude agy" "issue 5 fix/x --engine gemini" "issue 5 --engine" "home --engine x" "go 5 --engine x" "go 5 --engine"; do
+        # shellcheck disable=SC2086
+        expect_usage $a
+    done
+    cm_setup "$current"
+    CODEO_HOST_MODE=gemini cm_run engine
+    [[ "$cm_status" -eq 2 && "$cm_err" == "codeo: engine: CODEO_HOST_MODE must be claude or agy (got 'gemini')" ]] || fail "env: exit $cm_status: $cm_err"
+    CODEO_HOST_MODE=gemini cm_run home
+    [[ "$cm_status" -eq 2 ]] || fail "home with a bad CODEO_HOST_MODE: exit $cm_status"
+    expect_no_script
+    echo gemini >"$cm_home/engine"
+    cm_run engine
+    [[ "$cm_status" -eq 2 && "$cm_err" == "codeo: engine: $cm_home/engine must be claude or agy (got 'gemini')" ]] || fail "saved: exit $cm_status: $cm_err"
+}
+
+t_issue_sandbox_agy_is_refused() {
+    cm_setup "$current"
+    local a cmd
+    for a in "issue 5 fix/x --sandbox --engine agy" "go 5 --sandbox --engine agy"; do
+        cmd=${a%% *}
+        # shellcheck disable=SC2086
+        cm_run $a
+        [[ "$cm_status" -eq 1 && "$cm_err" == "codeo: $cmd: --sandbox does not support agy; use --container" ]] || fail "$a: exit $cm_status: $cm_err"
+    done
+    echo sandbox >"$cm_home/default"
+    echo agy >"$cm_home/engine"
+    for cmd in issue go; do
+        cm_run "$cmd" 5
+        [[ "$cm_status" -eq 1 && "$cm_err" == "codeo: $cmd: --sandbox does not support agy; use --container" ]] || fail "saved default, $cmd: exit $cm_status: $cm_err"
+    done
+    [[ ! -s "$cm_dir/calls" ]] || fail "made calls: $(cat "$cm_dir/calls")"
+    cm_run issue 5 fix/x --sandbox --engine claude
+    [[ "$cm_status" -eq 0 ]] || fail "claude sandbox: exit $cm_status: $cm_err"
+    expect_call "codeo-sandbox.sh issue 5 fix/x pwd=$cm_home"
+}
+
+t_shell_and_open_home_resolve_the_engine() {
+    cm_setup "$current"
+    printf '#!/bin/bash\n' >"$cm_dir/bin/agy"
+    chmod +x "$cm_dir/bin/agy"
+    rm "$cm_dir/bin/claude"
+    local c
+    for c in shell open; do
+        rm -f "$cm_dir/host_mode"
+        cm_run "$c" home
+        expect_host_mode agy "$c home on an agy-only host"
+    done
+}
+
+t_gate_honours_the_saved_agy_engine() {
+    cm_setup "$current"
+    local agy="$cm_dir/agy"
+    mkdir -p "$agy/codeo/scripts"
+    : >"$agy/codeo/scripts/lock.sh"
+    printf '#!/bin/bash\necho "gate under ${CODEO_HOST_MODE-unset}"\n' >"$agy/codeo/scripts/gate.sh"
+    rm -f "$cm_dir/bin/jq" # upd_plugin_root needs a jq on PATH; the real one is in sys/
+    echo agy >"$cm_home/engine"
+    CODEO_AGY_PLUGINS_DIR=$agy cm_run gate status
+    [[ "$cm_status" -eq 0 && "$cm_out" == 'gate under agy' ]] || fail "exit $cm_status, out '$cm_out', err $cm_err"
+}
+
 t_gate_execs_the_plugin_gate_sh() {
     cm_setup "$current"
     local root="$cm_dir/plugin"
@@ -965,7 +1083,7 @@ t_host_kinds_exact_name() {
 t_plugin_root_matches_codeo_root_sh() {
     local new=9.9.9 scen entries want v
     local reg
-    for scen in a b c d e f g h i j k l; do
+    for scen in a b c d e f g h i j k l m; do
         update_setup "$current"
         update_codeo_body "$new" >"$cm_dir/body_codeo"
         rm -f "$cm_dir/bin/jq"
@@ -983,7 +1101,7 @@ t_plugin_root_matches_codeo_root_sh() {
         local mine="{\"projectPath\":\"$cm_dir/proj\",\"installPath\":\"$cm_dir/pl/1.0.1\"}"
         local noproj="{\"installPath\":\"$cm_dir/pl/1.0.2\"}"
         local foreign="{\"projectPath\":\"$cm_dir/elsewhere\",\"installPath\":\"$cm_dir/pl/1.0.3\"}"
-        local env_root="" mode="" agent=""
+        local env_root="" mode="" agent="" conv=""
         rm -rf "$cm_dir/agy"
         case "$scen" in
             a) entries="$foreign,$mine,$noproj" ;;
@@ -999,20 +1117,21 @@ t_plugin_root_matches_codeo_root_sh() {
             j) entries="$mine"; agent=1 ;;
             k) entries="$mine"; mode=agy ;;
             l) entries="$mine"; mode=gemini ;;
+            m) entries="$mine"; conv=c1 ;;
         esac
         case "$scen" in
-            i | j) mkdir -p "$cm_dir/agy" && cp -r "$cm_dir/pl/1.0.5" "$cm_dir/agy/codeo" ;;
+            i | j | m) mkdir -p "$cm_dir/agy" && cp -r "$cm_dir/pl/1.0.5" "$cm_dir/agy/codeo" ;;
         esac
         printf '{"plugins":{"codeo@codeo":[%s]}}\n' "$entries" >"$reg"
         want=$(cd "$cm_dir/proj" && env -i HOME="$cm_dir/h" PATH="$mirror" CODEO_AGY_PLUGINS_DIR="$cm_dir/agy" CODEO_HOST_MODE="$mode" \
-            ANTIGRAVITY_AGENT="$agent" ${env_root:+CODEO_ROOT="$env_root"} bash .devcontainer/scripts/codeo-root.sh 2>/dev/null) || want=""
+            ANTIGRAVITY_AGENT="$agent" ANTIGRAVITY_CONVERSATION_ID="$conv" ${env_root:+CODEO_ROOT="$env_root"} bash .devcontainer/scripts/codeo-root.sh 2>/dev/null) || want=""
         case "$scen" in
-            i | j) [[ "$want" == "$cm_dir/agy/codeo" ]] || fail "($scen) script printed '$want', not the agy install" ;;
+            i | j | m) [[ "$want" == "$cm_dir/agy/codeo" ]] || fail "($scen) script printed '$want', not the agy install" ;;
             k | l) [[ -z "$want" ]] || fail "($scen) script printed '$want', want nothing" ;;
         esac
-        CODEO_AGY_PLUGINS_DIR="$cm_dir/agy" CODEO_HOST_MODE="$mode" ANTIGRAVITY_AGENT="$agent" CODEO_ROOT="$env_root"
+        CODEO_AGY_PLUGINS_DIR="$cm_dir/agy" CODEO_HOST_MODE="$mode" ANTIGRAVITY_AGENT="$agent" ANTIGRAVITY_CONVERSATION_ID="$conv" CODEO_ROOT="$env_root"
         cm_run update
-        unset CODEO_ROOT CODEO_AGY_PLUGINS_DIR CODEO_HOST_MODE ANTIGRAVITY_AGENT
+        unset CODEO_ROOT CODEO_AGY_PLUGINS_DIR CODEO_HOST_MODE ANTIGRAVITY_AGENT ANTIGRAVITY_CONVERSATION_ID
         [[ "$cm_status" -eq 0 ]] || fail "($scen) exit $cm_status: $cm_err"
         if [[ -n "$want" ]]; then
             v=$(jq -r .version "$want/.claude-plugin/plugin.json")
@@ -1380,9 +1499,9 @@ t_yes_refused_elsewhere() {
 t_usage_and_help_list_yes() {
     cm_setup "$current"
     cm_run issue --help
-    grep -qF 'issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--yes]' <<<"$cm_out" || fail "help lacks --yes: $cm_out"
+    grep -qF 'issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--engine claude|agy] [--yes]' <<<"$cm_out" || fail "help lacks --yes: $cm_out"
     cm_run issue
-    expect_short_usage "$cm_err" "codeo issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--yes] [--verbose] [--override <words>]"
+    expect_short_usage "$cm_err" "codeo issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--engine claude|agy] [--yes] [--verbose] [--override <words>]"
 }
 
 t_version_flags_print_the_constant() {
@@ -2722,6 +2841,12 @@ cases=(
     t_rm_proof_fetch_refuses_host_token_on_unsafe_repo_config
     t_rm_proof_fetch_unchanged_without_a_token
     t_gate_without_args_usage
+    t_engine_saves_and_prints
+    t_engine_precedence_flag_env_saved_detect
+    t_engine_rejects_other_values
+    t_issue_sandbox_agy_is_refused
+    t_shell_and_open_home_resolve_the_engine
+    t_gate_honours_the_saved_agy_engine
     t_gate_execs_the_plugin_gate_sh
     t_gate_without_a_plugin_exits_4
     t_shell_ignores_another_owners_legacy_named_container
