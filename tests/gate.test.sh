@@ -616,6 +616,93 @@ t_green_run_merges_with_match_head_commit() {
     assert_clean "merged"
 }
 
+status_states() { gh_statuses | awk '{print $2}' | tr '\n' ' '; }
+
+t_green_run_posts_pending_then_success_before_the_merge() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    local head success_line merge_line
+    head=$(jq -r .headRefOid "$GH_STATE/pr-7.json")
+    gate_run run 7
+    assert_eq "rc" 0 "$rc"
+    assert_eq "states" "pending success " "$(status_states)"
+    assert_eq "every status on the head" "$head" "$(gh_statuses | awk '{print $1}' | sort -u)"
+    success_line=$(gh_calls | grep -n 'state=success' | cut -d: -f1 || true)
+    merge_line=$(gh_calls | grep -n '^pr merge' | cut -d: -f1 || true)
+    assert_eq "success before the merge" yes "$([[ -n $success_line && -n $merge_line ]] && ((success_line < merge_line)) && echo yes || echo no)"
+    assert_contains "context" "context=codeo/gate" "$(gh_calls)"
+}
+
+t_gate_failure_posts_failure() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7 FAIL_TESTS=
+    gate_run run 7
+    assert_eq "rc" 1 "$rc"
+    assert_eq "states" "pending failure " "$(status_states)"
+    assert_contains "description" "gate tests failed" "$(gh_statuses)"
+}
+
+t_conflict_posts_failure() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7 README=from-the-pr
+    echo changed-on-main >"$work/README"
+    git -C "$work" commit -q -am "main moves"
+    git -C "$work" push -q origin main 2>/dev/null
+    gate_run run 7
+    assert_eq "rc" 1 "$rc"
+    assert_eq "states" "pending failure " "$(status_states)"
+}
+
+t_no_merge_never_posts_success() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    gate_run run 7 --no-merge
+    assert_eq "rc" 0 "$rc"
+    assert_eq "states" "pending pending " "$(status_states)"
+    assert_contains "description" "validated with --no-merge; not merged" "$(gh_statuses)"
+}
+
+t_dry_run_posts_no_status() {
+    local files
+    for files in '' 'FAIL_TESTS='; do
+        gate_setup '{"mode":"local"}'
+        gate_pr 7 ${files:+"$files"}
+        gate_run run 7 --dry-run
+        assert_eq "no status [$files]" "" "$(gh_statuses)"
+        assert_eq "no gh write [$files]" "" "$(gh_writes)"
+    done
+}
+
+t_moved_leaves_pending() {
+    local mover
+    for mover in move_head_script move_main_script; do
+        gate_setup '{"mode":"local"}'
+        gate_pr 7 "tests/run.sh=$("$mover")"
+        gate_run run 7
+        assert_eq "$mover rc" 3 "$rc"
+        assert_eq "$mover states" "pending pending " "$(status_states)"
+        assert_contains "$mover description" "re-validation pending" "$(gh_statuses)"
+    done
+}
+
+t_status_description_is_capped_at_140() {
+    gate_setup '{"mode":"local"}'
+    (
+        cd "$work"
+        export PATH="$gate_path"
+        # shellcheck source=../scripts/gate.sh
+        source "$plugin_root/scripts/gate.sh"
+        # shellcheck disable=SC2034  # read by gate_status
+        gate_repo=o/r
+        # shellcheck disable=SC2034
+        gate_status_sha=$(printf 'a%.0s' {1..40})
+        gate_status error "$(printf 'x%.0s' {1..300})"
+    ) || true
+    local desc
+    desc=$(gh_statuses | cut -d' ' -f3-)
+    assert_eq "length" 140 "${#desc}"
+}
+
 t_no_merge_comments_but_never_merges() {
     gate_setup '{"mode":"local"}'
     gate_pr 7
@@ -2217,6 +2304,13 @@ cases=(
     t_queue_and_unqueue_work_without_flock_setsid_shellcheck_or_local_mode
     t_status_works_without_flock_setsid_or_tar_and_reports_unknown_lock
     t_queue_and_unqueue_resolve_current_branch_pr_or_fail_cleanly
+    t_green_run_posts_pending_then_success_before_the_merge
+    t_gate_failure_posts_failure
+    t_conflict_posts_failure
+    t_no_merge_never_posts_success
+    t_dry_run_posts_no_status
+    t_moved_leaves_pending
+    t_status_description_is_capped_at_140
 )
 ran=0
 for c in "${cases[@]}"; do

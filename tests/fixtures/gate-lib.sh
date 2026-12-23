@@ -35,7 +35,9 @@
 #   with the text of $GH_STATE/merge-fail when it exists; pr comment appends each body to
 #   $GH_STATE/comments-<n> and fails when $GH_STATE/comment-fail exists; pr edit fails when $GH_STATE/edit-fail exists)
 #   gh_comments <n>            prints the bodies of the comments posted on PR <n>
-#   gh_writes                  the logged gh calls that write (pr merge, edit, comment)
+#   gh_writes                  the logged gh calls that write (pr merge, edit, comment; not commit statuses)
+#   gh_statuses                one "<sha> <state> <description>" line per commit status written; the gh stub fails
+#                              a write of state S with "gh: forbidden (HTTP 403)" when $GH_STATE/status-fail-S exists
 #   assert_eq, assert_contains, assert_lacks   count failures in $failures; $case_desc names the case
 #
 # Needs $plugin_root set by the caller.
@@ -187,6 +189,22 @@ case "$1 $2" in
         cat "$GH_STATE/list.json" 2>/dev/null || echo '[]'
         ;;
     "api -X")
+        if [[ $3 == POST && $4 == repos/*/statuses/* ]]; then
+            sha=${4##*/}
+            state= desc=
+            for a in "$@"; do
+                case $a in
+                    state=*) state=${a#state=} ;;
+                    description=*) desc=${a#description=} ;;
+                esac
+            done
+            if [[ -f $GH_STATE/status-fail-$state ]]; then
+                echo "gh: forbidden (HTTP 403)" >&2
+                exit 1
+            fi
+            printf '%s %s %s\n' "$sha" "$state" "$desc" >>"$(dirname "$0")/gh-statuses.log"
+            exit 0
+        fi
         if [[ $3 == POST && $4 == repos/*/issues/*/labels ]]; then
             body=$(cat)
             printf '%s\n' "$body" >>"$(dirname "$0")/gh-body.log"
@@ -364,7 +382,11 @@ gh_comments() {
 }
 
 gh_writes() {
-    gh_calls | grep -E '^(pr (merge|edit|comment)|api -X (POST|DELETE))' || true
+    gh_calls | grep -E '^(pr (merge|edit|comment)|api -X (POST|DELETE))' | grep -vE '^api -X POST repos/[^ ]+/statuses/' || true
+}
+
+gh_statuses() {
+    cat "$stubs/gh-statuses.log" 2>/dev/null || true
 }
 
 gh_queue() {
