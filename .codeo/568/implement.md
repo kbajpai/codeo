@@ -76,4 +76,4 @@ Not proven: no real `codeo go --engine agy` or `/codeo:init` has run under `agy`
 Note for QC: `tests/agy-host-mode.test.sh` (from #558) calls the real `agy plugin validate` and `list` when `agy` is installed.
 
 ## Log
-- 2026-12-23 — implemented: nine tasks and the final fix round · cost: codeo 1.7.0 · 421m · sonnet-5-6 5.2M in + 67.7M cached / 406k out · time:  · time: model 343m44s · tools 0m33s · network 0m20s · engineer 75m57s · idle 0m00s · wall 420m34s · on linux-x86_64
+- 2026-12-23 — implemented: nine tasks and the final fix round · cost: codeo 1.7.0 · 421m · sonnet-5-6 5.2M in + 67.7M cached / 406k out · time: model 343m44s · tools 0m33s · network 0m20s · engineer 75m57s · idle 0m00s · wall 420m34s · on linux-x86_64
