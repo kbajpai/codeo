@@ -1334,3 +1334,13 @@
 | `issue:573` | Filed by this triage run | backlog | 2026-12-23 |
 | `scan:555` | every item decided | scanned | 2026-12-23 |
 | `scan:556` | every item decided | scanned | 2026-12-23 |
+| `qc:570:G4` | URL redaction can cross spaces | filed #576 | 2026-12-23 |
+| `implement:570:redaction-pattern` | URL redaction can cross spaces | filed #576 | 2026-12-23 |
+| `implement:570:run-failed-no-output` | Run failed with no output | already #571 | 2026-12-23 |
+| `qc:570:G1` | Minor edge case from #570 | dismissed — unobserved minor edge cases | 2026-12-23 |
+| `qc:570:G2` | Minor edge case from #570 | dismissed — unobserved minor edge cases | 2026-12-23 |
+| `qc:570:G3` | Minor edge case from #570 | dismissed — unobserved minor edge cases | 2026-12-23 |
+| `qc:570:G5` | Minor edge case from #570 | dismissed — unobserved minor edge cases | 2026-12-23 |
+| `implement:570:deferred-minors` | Minor edge case from #570 | dismissed — unobserved minor edge cases | 2026-12-23 |
+| `issue:576` | Filed by this triage run | backlog | 2026-12-23 |
+| `scan:570` | every item decided | scanned | 2026-12-23 |
