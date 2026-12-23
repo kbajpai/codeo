@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1, implementing `docs/plans/2026-12-23-single-engine-host-modes-568.md`. Q1-Q4 are answered; Q4 replaces Q3. Task 1 is done; `agy` did read past the 24000-byte skill cut in both trial runs.
+Round 1 is built, reviewed and pushed. Q1-Q4 are answered; Q4 replaces Q3. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -52,6 +52,28 @@ Containers only: unattended `agy` init inside the home container (Claude mode's 
 
 ## Outcome
 
-_Pending — written at the hand-off._
+Built all nine tasks of `docs/plans/2026-12-23-single-engine-host-modes-568.md`, then one round of fixes after the whole-branch review (commit 2aa3a6d):
+
+- `codeo engine [claude|agy]` and `--engine` on the host, passed into containers when it is `agy`; `install.sh --engine`; `plugins.sh` and start-up work for `agy` without Claude.
+- `codeo go` under `agy` runs unattended init in the home container only; a home checkout is refused.
+- `codeo update` and `doctor` handle the `agy` plugin.
+
+Documentation: `README.md`, `.devcontainer/README.md`, `docs/quickstart.md`, `docs/installing.md`, `docs/setting-up.md`, `docs/updating.md`, `docs/review-engine.md`, `docs/skills.md`, `docs/home-checkout.md`, `docs/troubleshooting.md`, `codeo.1`, `changelog.d/568.md`.
+
+Build: the one suite (`shell`) has the build command `true`; exit 0.
+
+Checks: `tests/run.sh`, `tests/mac-check.sh` (on Linux), `containers.sh --check` and `shellcheck.sh` passed at 1de1e27. The fix commit 2aa3a6d ran only the affected test files, shellcheck, `containers.sh --check` and mac-check; `tests/run.sh` has not run on it.
+
+Deviations from the plan:
+
+- Unattended `agy` init is containers only (Q4), not the plan's first per-run settings.
+- `plugins.sh` and `install.sh` install over an existing `agy` codeo and never uninstall it first.
+- Under `agy`, a pushed branch with a denied command says init stopped early rather than "recovered".
+- `codeo-container.sh` detects `agy` itself when nothing names the engine; the host prints one line when it picked `agy` only because `claude` is not on PATH.
+
+Not proven: no real `codeo go --engine agy` or `/codeo:init` has run under `agy`; loading an installed `agy` plugin's skills and hooks is not established; "sudo is refused" and the `agy` superpowers update command in `docs/updating.md` were never tried.
+
+Note for QC: `tests/agy-host-mode.test.sh` (from #558) calls the real `agy plugin validate` and `list` when `agy` is installed.
 
 ## Log
+- 2026-12-23 — implemented: nine tasks and the final fix round · cost: codeo 1.7.0 · 421m · sonnet-5-6 5.2M in + 67.7M cached / 406k out · time:  · time: model 343m44s · tools 0m33s · network 0m20s · engineer 75m57s · idle 0m00s · wall 420m34s · on linux-x86_64
