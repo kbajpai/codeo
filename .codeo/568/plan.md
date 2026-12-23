@@ -80,6 +80,15 @@ Round 2. Q1-Q5 are answered. The draft plan is in `.codeo/568/plan-draft.md`, wa
   - `docs/setting-up.md:187` wrongly says `~/.gemini` is not on a volume.
 - My calls unless you say otherwise: the version pin (`plugin.repo`, `plugin.ref`, `plugin.sha`, `plugin.allow`) keeps being read from `.codeo/config.json` in both modes (corrected 2026-12-23 by the engineer; this note first named `.claude/settings.json`); both CLIs stay baked into the dev container image; an existing seeded agy settings file is not rewritten.
 
+### Footprint
+
+```
+files:      install.sh, templates/containers/**, templates/containers.manifest, .devcontainer/**, scripts/doctor.sh, tests/**, docs/**, README.md, changelog.d/568.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
