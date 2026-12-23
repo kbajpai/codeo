@@ -44,8 +44,9 @@ case "$method $endpoint" in
     "GET repos/"*"/rulesets") cat "$GH_LIVE/list.json"; [[ -z "$paginate" || ! -f "$GH_LIVE/list2.json" ]] || cat "$GH_LIVE/list2.json" ;;
     "GET repos/"*"/rulesets/"*) cat "$GH_LIVE/${endpoint##*/}.json" ;;
     "POST "*|"PUT "*)
-        [[ -z "${GH_FAIL_ON:-}" ]] || { echo "boom" >&2; exit 1; }
         while [[ $# -gt 0 && "$1" != --input ]]; do shift; done
+        # GH_FAIL_ON names the ruleset file whose write fails.
+        [[ "${2##*/}" != "${GH_FAIL_ON:-}" ]] || { echo "boom" >&2; exit 1; }
         cp "$2" "$GH_LIVE/body-${2##*/}" ;;
     *) echo "unexpected gh $*" >&2; exit 1 ;;
 esac
@@ -285,9 +286,50 @@ rulesets_check_and_apply_read_every_page_of_the_listing() {
 
 rulesets_apply_names_the_failing_ruleset() {
     live_matches
-    GH_FAIL_ON=1 run apply --repo acme/widgets
+    GH_FAIL_ON=main-checks.json run apply --repo acme/widgets
     [[ $rc -eq 1 ]] || fail "expected exit 1, got $rc"
-    grep -q '^rulesets: .*: apply failed' <<<"$out" || fail "failing ruleset not named"
+    grep -q '^rulesets: main-checks: apply failed' <<<"$out" || fail "failing ruleset not named"
+    grep -qxF 'rulesets: the remaining rulesets were not applied' <<<"$out" || fail "stop not said"
+}
+
+# Under local, codeo-gate is written first: if it fails, main-checks and the review rule stay as they were.
+rulesets_apply_stops_at_a_failed_codeo_gate_write_under_local() {
+    set_mode local
+    live_matches
+    GH_FAIL_ON=codeo-gate.json run apply --repo acme/widgets
+    [[ $rc -eq 1 ]] || fail "expected exit 1, got $rc"
+    grep -q '^rulesets: codeo-gate: apply failed' <<<"$out" || fail "codeo-gate not named"
+    grep -qxF 'rulesets: the remaining rulesets were not applied' <<<"$out" || fail "stop not said"
+    [[ $(grep -cE -- '-X (POST|PUT)' "$GH_LOG") -eq 1 ]] || fail "wrote after the failed write: $(cat "$GH_LOG")"
+}
+
+# Under github, codeo-gate is written last: if main-checks fails, the required check stays active.
+rulesets_apply_leaves_codeo_gate_alone_after_a_failure_under_github() {
+    set_mode github
+    live_matches
+    GH_FAIL_ON=main-checks.json run apply --repo acme/widgets
+    [[ $rc -eq 1 ]] || fail "expected exit 1, got $rc"
+    ! grep -q -- 'codeo-gate.json' "$GH_LOG" || fail "codeo-gate was written: $(cat "$GH_LOG")"
+    : > "$GH_LOG"
+    run apply --repo acme/widgets
+    [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc"
+    [[ $(grep -E -- '-X (POST|PUT)' "$GH_LOG" | tail -n 1) == *codeo-gate.json ]] || fail "codeo-gate not written last"
+    set_mode local
+}
+
+rulesets_empty_ruleset_file_exits_1() {
+    local cmd_ content
+    for content in '' '  '; do
+        printf '%s' "$content" > "$work/root/.github/rulesets/zz-empty.json"
+        for cmd_ in check apply; do
+            rm -f "$GH_LOG"
+            run "$cmd_" --repo acme/widgets
+            [[ $rc -eq 1 ]] || fail "$cmd_: expected exit 1, got $rc"
+            grep -qxF 'rulesets: cannot read zz-empty.json' <<<"$out" || fail "$cmd_: empty file not named"
+            [[ ! -e "$GH_LOG" ]] || fail "$cmd_: gh was called"
+        done
+    done
+    rm -f "$work/root/.github/rulesets/zz-empty.json"
 }
 
 rulesets_usage_errors_exit_two() {
@@ -343,6 +385,11 @@ assert_bodies() {
     got=$(jq -r '.rules[] | select(.type == "pull_request") | .parameters
         | "\(.required_approving_review_count) \(.require_code_owner_review)"' "$work/live/body-default-branch.json")
     [[ $got == "$3 $4" ]] || fail "default branch pull_request is '$got', not '$3 $4'"
+    local f
+    for f in issue-branches.json release-tags.json; do
+        [[ $(jq -S . "$work/live/body-$f") == "$(jq -S . "$plugin_root/.github/rulesets/$f")" ]] \
+            || fail "the body sent for $f differs from the file"
+    done
 }
 
 rulesets_apply_follows_local_mode() {
@@ -504,7 +551,9 @@ for c in rulesets_check_passes_when_live_matches rulesets_check_names_a_missing_
     actions_policy_file_allows_only_pull_request_target_for_the_qc_workflow \
     ci_workflow_has_no_head_run_qc_verdict_job rulesets_apply_follows_local_mode rulesets_apply_follows_github_mode \
     rulesets_check_fails_under_the_other_mode rulesets_check_requires_the_codeo_gate_context \
-    rulesets_ignore_the_users_own_mode rulesets_invalid_mode_exits_1 rulesets_codeo_gate_file_has_no_bypass; do
+    rulesets_ignore_the_users_own_mode rulesets_invalid_mode_exits_1 rulesets_codeo_gate_file_has_no_bypass \
+    rulesets_apply_stops_at_a_failed_codeo_gate_write_under_local \
+    rulesets_apply_leaves_codeo_gate_alone_after_a_failure_under_github rulesets_empty_ruleset_file_exits_1; do
     "$c"
 done
 echo "all cases passed"
