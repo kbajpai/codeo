@@ -94,6 +94,11 @@ read_versions() {
     done
     plugin_ver=$(jq -r '.version // ""' "$dir/.claude-plugin/plugin.json") ||
         die "cannot read $dir/.claude-plugin/plugin.json"
+    root_plugin_ver=
+    if [[ -f $dir/plugin.json ]]; then
+        root_plugin_ver=$(jq -r '.version // ""' "$dir/plugin.json") ||
+            die "cannot read $dir/plugin.json"
+    fi
     pin_ver=$(jq -r '.plugin.ref // ""' "$dir/$config") || die "cannot read $dir/$config"
     pin_ver=${pin_ver#v}
     script_ver=$(sed -n 's/^CODEO_VERSION=//p' "$dir/$tpl_script" | head -n 1)
@@ -107,6 +112,9 @@ read_versions() {
 check_agreement() {
     local dir=${1:-.}
     read_versions "$dir"
+    if [[ -n $root_plugin_ver && $root_plugin_ver != "$plugin_ver" ]]; then
+        die "plugin.json version $root_plugin_ver and .claude-plugin/plugin.json version $plugin_ver disagree"
+    fi
     if [[ $plugin_ver != "$pin_ver" ]]; then
         die "plugin.json version $plugin_ver and $config plugin.ref $pin_ver disagree"
     fi
@@ -152,8 +160,14 @@ set_key() {
 move_versions() {
     local ver=$1 date=$2 f
     check_single_key .claude-plugin/plugin.json version .version
+    if [[ -f plugin.json ]]; then
+        check_single_key plugin.json version .version
+    fi
     check_single_key "$config" ref .plugin.ref
     set_key .claude-plugin/plugin.json .version "$ver"
+    if [[ -f plugin.json ]]; then
+        set_key plugin.json .version "$ver"
+    fi
     set_key "$config" .plugin.ref "v$ver"
     if [[ $(jq ".plugin | objects | has(\"sha\")" "$config") == true ]]; then
         jq "del(.plugin.sha)" "$config" > "$config.new" && keep_mode "$config.new" "$config" || { rm -f "$config.new"; die "could not remove plugin.sha from $config"; }

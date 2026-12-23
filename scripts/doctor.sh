@@ -90,6 +90,7 @@ for arg in "$@"; do
 done
 
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/engine.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/codename.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/mdcell.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/version.sh"
@@ -208,6 +209,8 @@ board_owner="" projects="" gate="" gate_mode="" gate_repo_mode="" gate_user_err=
 repo="" base="" base_enc=""
 allow_repo="" allow_ref="" allow_sha="" allow_has_sha="" allow_base=""
 agy_settings="" agy_settings_rc=0 agy_diag="" agy_cmd="" agy_found=0 agy_keys=0
+host_mode="" agy_allowed=0 agy_cross_rc=0 agy_cross_err=""
+host_mode=$(codeo_host_mode 2>/dev/null) || host_mode=claude
 hs_script="$CODEO_PROJECT_ROOT/.devcontainer/scripts/home-launch.sh" hs_bin="" hs_start=0
 if [[ $config_ok -eq 1 ]]; then
     board_owner=$(cfg '.board.owner // empty')
@@ -277,8 +280,15 @@ if [[ $config_ok -eq 1 ]]; then
         fetch_start -q pinsha codeo_pin_sha "$allow_repo" "$allow_ref"
     fi
 
-    # agy: the settings are local and stay inline (one call, stdout and stderr kept apart: a non-zero status is a
-    # malformed review.agy.* setting, and stderr names it); the status read starts when the check would run it.
+    # agy: check host mode / cross-engine opt-in first so single-engine claude mode never invokes agy.
+    # Settings are still validated locally (no agy call); the status probe runs only when agy is allowed.
+    agy_cross_err_file=$fetch_dir/agy-cross.err
+    agy_cross_rc=0
+    codeo_agy_allowed >/dev/null 2>"$agy_cross_err_file" || agy_cross_rc=$?
+    agy_cross_err=$(head -n 1 "$agy_cross_err_file" 2>/dev/null) || agy_cross_err=""
+    rm -f "$agy_cross_err_file"
+    [[ $agy_cross_rc -ne 0 ]] || agy_allowed=1
+
     agy_err=$(mktemp "$fetch_dir/agy.XXXXXX") || agy_err=/dev/null
     agy_settings=$(bash "$CODEO_PLUGIN_ROOT/scripts/review.sh" settings 2>"$agy_err") || agy_settings_rc=$?
     agy_diag=$(head -n 1 "$agy_err" 2>/dev/null) || agy_diag=""
@@ -293,7 +303,7 @@ if [[ $config_ok -eq 1 ]]; then
                 agy_found=1
             fi
         fi
-        if [[ $agy_found -eq 1 || "${agy_keys:-0}" =~ ^[1-9][0-9]*$ ]]; then
+        if [[ $agy_allowed -eq 1 && ( $host_mode == agy || $agy_found -eq 1 || "${agy_keys:-0}" =~ ^[1-9][0-9]*$ ) ]]; then
             # Bounded by timeout, or gtimeout when timeout is absent, or a pure-bash watchdog when neither is on PATH.
             agy_secs=${CODEO_DOCTOR_STATUS_TIMEOUT:-40}
             [[ "$agy_secs" =~ ^[1-9][0-9]*$ ]] || agy_secs=40
@@ -350,7 +360,7 @@ else
         report ok plugin-pin "not pinned"
     elif [[ ! $pin_ref =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
         report unverified plugin-pin "cannot verify, plugin.ref \"$pin_ref\" is not a vX.Y.Z tag"
-    elif ! running=$(codeo_installed_version "$plugins_file" "$CODEO_PROJECT_ROOT" || codeo_version); then
+    elif ! running=$(if [[ $host_mode == agy ]]; then codeo_agy_installed_version || codeo_version; else codeo_installed_version "$plugins_file" "$CODEO_PROJECT_ROOT" || codeo_version; fi); then
         report unverified plugin-pin "cannot verify, this plugin's version is unreadable"
     elif [[ ! $running =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
         report unverified plugin-pin "cannot verify, this plugin's version ($running) is not a release version"
@@ -359,6 +369,9 @@ else
     else
         if [[ $(codeo_version_cmp "$running" "${pin_ref#v}") == 1 ]]; then
             report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; the pin is behind, so move it forward instead of downgrading: set plugin.ref to v$running; when plugin.sha is set, set it to the commit v$running points at (not to the tag), or remove it; set ref under extraKnownMarketplaces.codeo.source in .claude/settings.json to v$running; commit (see docs/updating.md, Moving a project's pin)"
+        elif [[ $host_mode == agy ]]; then
+            pin_repo=$(cfg '.plugin.repo // empty | select(type == "string")')
+            report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; update the agy codeo plugin from https://github.com/${pin_repo:-kbajpai/codeo} at $pin_ref (for example: git clone --branch $pin_ref --depth 1 https://github.com/${pin_repo:-kbajpai/codeo}.git /tmp/codeo-$pin_ref && agy plugin install /tmp/codeo-$pin_ref)"
         else
             pin_repo=$(cfg '.plugin.repo // empty | select(type == "string")')
             report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; install the pinned release with: curl -fsSL https://raw.githubusercontent.com/${pin_repo:-kbajpai/codeo}/main/install.sh | bash -s -- --plugin-only --version $pin_ref; for a private repository: gh api 'repos/${pin_repo:-kbajpai/codeo}/contents/install.sh?ref=main' -H 'Accept: application/vnd.github.raw' | bash -s -- --plugin-only --version $pin_ref (see docs/updating.md, Moving a project's pin)"
@@ -1213,10 +1226,16 @@ else
     fi
 fi
 
-# superpowers: plan and implement call its skills. The source of truth is the installed-plugins file
-# the claude CLI keeps; claude itself is never run (slow, may prompt). CODEO_PLUGINS_FILE overrides
-# the path and exists for the tests only; otherwise it is $CLAUDE_CONFIG_DIR/plugins (default ~/.claude), as plugins.sh does. A file we cannot read or parse is "cannot verify", never a fail.
-if [[ -r "$plugins_file" ]] && jq -e '.plugins | type == "object"' "$plugins_file" >/dev/null 2>&1; then
+# superpowers: plan and implement call its skills. In claude mode, read the installed-plugins file the claude CLI keeps;
+# in agy mode, check the agy plugins directory without requiring claude. Neither CLI is invoked here.
+if [[ $host_mode == agy ]]; then
+    agy_sp_dir="$(codeo_agy_plugins_dir)/superpowers"
+    if [[ -d "$agy_sp_dir" && ( -f "$agy_sp_dir/plugin.json" || -d "$agy_sp_dir/skills" ) ]]; then
+        report ok superpowers "installed (agy)"
+    else
+        report fail superpowers "not installed; install it with: agy plugin install https://github.com/obra/superpowers"
+    fi
+elif [[ -r "$plugins_file" ]] && jq -e '.plugins | type == "object"' "$plugins_file" >/dev/null 2>&1; then
     if jq -e '.plugins | keys | any(startswith("superpowers@"))' "$plugins_file" >/dev/null 2>&1; then
         report ok superpowers "installed"
     else
@@ -1226,9 +1245,9 @@ else
     report unverified superpowers "cannot verify"
 fi
 
-# agy: the optional second reviewer. Printed only when the configured command is found, any review.agy.* key is
-# set, or a committed container file sets CODEO_REVIEW_DEFAULT. It is informational: an absent, signed-out or failing agy never fails doctor, but a malformed review.agy.* setting does (the diagnostic of review.sh settings). The facts come from
-# review.sh status (one place for the logic) under a timeout; anything odd reads as "sign-in not verified".
+# agy: native host in agy mode, or opt-in second reviewer in claude mode. In single-engine claude mode
+# (cross-engine off), agy is never invoked: settings are still validated locally and committed CODEO_REVIEW_DEFAULT
+# is still warned on, and when review.agy.* keys exist the row notes that single-engine claude mode is active.
 if [[ $config_ok -eq 1 ]]; then
     # Check whether any committed container file sets CODEO_REVIEW_DEFAULT (it must come from the engineer's own environment).
     agy_default_files=()
@@ -1238,14 +1257,24 @@ if [[ $config_ok -eq 1 ]]; then
             agy_default_files+=("$agy_cf")
         fi
     done
-    # The settings, agy_found and agy_keys come from the fetch phase above.
-    if [[ $agy_settings_rc -ne 0 ]]; then
+    # The settings, agy_found, agy_keys and agy_allowed come from the fetch phase above.
+    if [[ $agy_cross_rc -eq 2 ]]; then
+        report fail agy "${agy_cross_err#codeo: }"
+    elif [[ $agy_settings_rc -ne 0 ]]; then
         [[ -n "$agy_diag" ]] || agy_diag="review.sh settings failed"
         report fail agy "${agy_diag#codeo: }"
+    elif [[ $agy_allowed -eq 0 ]]; then
+        if [[ "${agy_keys:-0}" =~ ^[1-9][0-9]*$ || ${#agy_default_files[@]} -gt 0 ]]; then
+            agy_msg="skipped (single-engine claude mode; set CODEO_CROSS_ENGINE=1 or review.crossEngine=true to opt in)"
+            if [[ ${#agy_default_files[@]} -gt 0 ]]; then
+                agy_msg="$agy_msg; warning: CODEO_REVIEW_DEFAULT is set in ${agy_default_files[*]} (keep it in the engineer's personal environment, not committed container files)"
+            fi
+            report ok agy "$agy_msg"
+        fi
     else
-        if [[ $agy_found -eq 1 || "${agy_keys:-0}" =~ ^[1-9][0-9]*$ || ${#agy_default_files[@]} -gt 0 ]]; then
+        if [[ $host_mode == agy || $agy_found -eq 1 || "${agy_keys:-0}" =~ ^[1-9][0-9]*$ || ${#agy_default_files[@]} -gt 0 ]]; then
             agy_status=""
-            if [[ $agy_found -eq 1 || "${agy_keys:-0}" =~ ^[1-9][0-9]*$ ]]; then
+            if [[ $host_mode == agy || $agy_found -eq 1 || "${agy_keys:-0}" =~ ^[1-9][0-9]*$ ]]; then
                 fetch_get agy-status
                 agy_status=$fetch_out
                 [[ $fetch_rc -eq 0 ]] || agy_status=""
@@ -1268,7 +1297,7 @@ if [[ $config_ok -eq 1 ]]; then
             if [[ ${#agy_default_files[@]} -gt 0 ]]; then
                 agy_msg="$agy_msg; warning: CODEO_REVIEW_DEFAULT is set in ${agy_default_files[*]} (keep it in the engineer's personal environment, not committed container files)"
             fi
-            if [[ $agy_signin == yes || $agy_signin == no || ( $agy_found -eq 0 && ! "${agy_keys:-0}" =~ ^[1-9][0-9]*$ ) ]]; then report ok agy "$agy_msg"; else report unverified agy "$agy_msg"; fi
+            if [[ $agy_signin == yes || $agy_signin == no || ( $host_mode != agy && $agy_found -eq 0 && ! "${agy_keys:-0}" =~ ^[1-9][0-9]*$ ) ]]; then report ok agy "$agy_msg"; else report unverified agy "$agy_msg"; fi
         fi
     fi
 fi

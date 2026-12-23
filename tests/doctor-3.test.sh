@@ -1185,7 +1185,7 @@ EOF
     jq --arg cmd "$stall" '.review = {agy: {command: $cmd}}' <<<"$healthy" > .codeo/config.json
     bare=$(path_without "$work/no-timeouts-agy" timeout gtimeout)
     sleep_ledger_install "$sbin" "$ledger"
-    PATH="$sbin:$bare" CODEO_STATUS_TIMEOUT=1 CODEO_DOCTOR_STATUS_TIMEOUT=3 run
+    PATH="$sbin:$bare" CODEO_CROSS_ENGINE=1 CODEO_STATUS_TIMEOUT=1 CODEO_DOCTOR_STATUS_TIMEOUT=3 run
     PATH=$saved
     grep -qF 'ok agy: installed; sign-in not verified' <<<"$out" || fail "expected bounded agy row: $out"
     [[ "$(sleep_ledger_left "$ledger")" -eq 0 ]] || fail "sleep process leaked: $(sleep_ledger_left "$ledger")"

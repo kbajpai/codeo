@@ -285,6 +285,7 @@ gate_run() {
 
 gate_stub_review() {
     local doc=${1-'{"summary":"nothing to report","findings":[]}'}
+    export CODEO_CROSS_ENGINE=1
     mkdir -p "$scratch/root"
     cp -R "$plugin_root/scripts" "$plugin_root/lib" "$scratch/root/"
     printf '%s' "$doc" >"$scratch/review.json"

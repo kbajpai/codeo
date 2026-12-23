@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Keeps the live-session signal (scripts/live.sh) fresh while a codeo session works and clears it
 # when the session ends. Hooked to UserPromptSubmit and PostToolUse (`beat`) and SessionEnd
-# (`clear`).
+# (`clear`) in Claude Code, and PreInvocation and PostToolUse (`beat`) and Stop (`clear`) in
+# Antigravity (agy). Under agy, Stop clears only when fullyIdle is not false.
 #
 #   live-signal.sh beat|clear
 #       Reads the hook JSON on stdin and judges the project its cwd names, falling back to the
@@ -22,7 +23,8 @@
 
 mode=${1:-}
 input=$(cat 2> /dev/null) || input=
-cwd=$(jq -r '.cwd // empty' <<< "$input" 2> /dev/null) || cwd=
+cwd=$(jq -r '.cwd // .workspacePaths[0] // empty' <<< "$input" 2> /dev/null) || cwd=
+event=$(jq -r '.hook_event_name // .hookEventName // empty' <<< "$input" 2> /dev/null) || event=
 root=$(git -C "${cwd:-.}" rev-parse --show-toplevel 2> /dev/null) || exit 0
 [[ -n $root ]] || exit 0
 
@@ -31,7 +33,6 @@ here="$(dirname "${BASH_SOURCE[0]}")/.."
 live="$here/scripts/live.sh"
 
 if [[ ! -f $root/.codeo/active ]]; then
-    event=$(jq -r '.hook_event_name // empty' <<< "$input" 2> /dev/null) || event=
     [[ $mode == beat && $event == UserPromptSubmit && ${CLAUDE_CODE_REMOTE:-} == true \
         && -d $root/.codeo ]] || exit 0
     prefix=$(git rev-parse --git-path codeo-live-lock-try 2> /dev/null) || exit 0
@@ -54,6 +55,13 @@ fi
 
 case $mode in
     beat) (bash "$live" beat < /dev/null > /dev/null 2>&1 &) > /dev/null 2>&1 ;;
-    clear) bash "$live" clear < /dev/null > /dev/null 2>&1 ;;
+    clear)
+        if [[ $event == Stop ]]; then
+            fully_idle=$(jq -r 'if has("fullyIdle") then (.fullyIdle | tostring) else "true" end' \
+                <<< "$input" 2> /dev/null) || fully_idle=true
+            [[ $fully_idle != false ]] || exit 0
+        fi
+        bash "$live" clear < /dev/null > /dev/null 2>&1
+        ;;
 esac
 exit 0

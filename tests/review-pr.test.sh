@@ -17,6 +17,7 @@ mkdir -p "$HOME" "$TMPDIR"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 # Nothing inherited from the engineer's shell may leak in.
 unset CODEO_REVIEW_PR_DIFF_MAX CODEO_HOME CLAUDE_CONFIG_DIR
+export CODEO_CROSS_ENGINE=1
 
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 script="$plugin_root/scripts/review.sh"

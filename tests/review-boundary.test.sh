@@ -19,6 +19,7 @@ export HOME="$scratch/home"
 export XDG_STATE_HOME="$scratch/state"
 export TMPDIR="$scratch/tmp"
 mkdir -p "$HOME/.gemini/antigravity-cli" "$TMPDIR"
+export CODEO_CROSS_ENGINE=1
 echo token > "$HOME/.gemini/antigravity-cli/antigravity-oauth-token"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 
