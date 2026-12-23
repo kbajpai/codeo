@@ -8,13 +8,7 @@
 
 ## Where this stands
 
-Round 2 (send-back from qc.md round 1). `main` is merged in ac6d99d and the build passed; only Q5 and the round's outcome are left.
-
-- `devcontainer-start.sh`: kept `main`'s reason line in the `plugins.sh` TODO and this branch's skip on an unknown engine; every printed retry command, `main`'s two new ones included, carries `CODEO_HOST_MODE=agy` under `agy`.
-- `tests/codeo-command.test.sh`: this branch's `agy` scenarios with `main`'s `PATH`.
-- `codeo-container.sh` and `devcontainer-start.sh`: restamped 65 and 12; the manifest regenerated.
-
-Affected tests (devcontainer, codeo-command, go-done-serve, update-2, host-launch, template-manifest), shellcheck, `containers.sh --check` and `mac-check.sh` (on Linux) passed.
+Round 2 is built and pushed. Q1-Q5 are answered; Q4 replaces Q3. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -60,6 +54,8 @@ Containers only: unattended `agy` init inside the home container (Claude mode's 
 **Options:** proceed and coordinate · sequence after #571 · re-scope.
 
 **Answer:**
+Proceed and coordinate.
+(Answered in the conversation, 2026-12-23; recorded here.)
 
 ## Notes
 
@@ -88,6 +84,21 @@ Not proven: no real `codeo go --engine agy` or `/codeo:init` has run under `agy`
 
 Note for QC: `tests/agy-host-mode.test.sh` (from #558) calls the real `agy plugin validate` and `list` when `agy` is installed.
 
+### Round 2 — 2026-12-23
+(send-back from qc.md round 1)
+
+F1: `main` (618d968: #570, #572) is merged in ac6d99d. Resolved:
+
+- `.devcontainer/scripts/devcontainer-start.sh`: `main`'s reason line in the `plugins.sh` TODO and this branch's skip on an unknown engine; every printed retry command, `main`'s two new ones included, carries `CODEO_HOST_MODE=agy` under `agy`.
+- `tests/codeo-command.test.sh`: this branch's `agy` scenarios with `main`'s `PATH`.
+- `codeo-container.sh` and its template, `devcontainer-start.sh`, `templates/containers.manifest`: restamped (65, 12) and regenerated.
+- `tests/devcontainer.test.sh`: the retry-command assertions follow `main`'s TODO wording, with one new case for the lock TODO.
+
+F2: `mac-check.sh` (on Linux), which runs the codeo-command suites, passed on the merged tree. Of the files `main` also changed, the go-done-serve, update-2, devcontainer and host-launch tests passed; `docs/troubleshooting.md` merged cleanly.
+
+Build: `true`, exit 0. shellcheck and `containers.sh --check` passed. `tests/run.sh` has not run on the merged tree.
+
 ## Log
 - 2026-12-23 — implemented: nine tasks and the final fix round · cost: codeo 1.7.0 · 421m · sonnet-5-6 5.2M in + 67.7M cached / 406k out · time: model 343m44s · tools 0m33s · network 0m20s · engineer 75m57s · idle 0m00s · wall 420m34s · on linux-x86_64
 - 2026-12-23 — round 2: merged main; Q5 raised · cost: codeo 1.7.0 · 24m · sonnet-5-6 221k in + 2.6M cached / 9k out · time: model 13m08s · tools 11m05s · network 0m01s · engineer 0m00s · idle 0m00s · wall 24m14s · on linux-x86_64
+- 2026-12-23 — round 2: Q5 answered, main merged · cost: codeo 1.7.0 · 26m · sonnet-5-6 223k in + 3.1M cached / 11k out · time: model 13m21s · tools 11m05s · network 0m11s · engineer 1m48s · idle 0m00s · wall 26m25s · on linux-x86_64
