@@ -29,7 +29,7 @@ fail() {
     failures=$((failures + 1))
 }
 
-scratch=$(cd "$(mktemp -d)" && pwd -P)
+scratch=$(mktemp -d) && scratch=$(cd "$scratch" && pwd -P) || exit 1
 trap 'rm -rf "$scratch"' EXIT
 mirror="$scratch/system"
 system_mirror "$mirror"
