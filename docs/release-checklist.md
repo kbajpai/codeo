@@ -6,9 +6,10 @@ exactly these steps.
 For routine `vX.Y.Z` releases of this repository, the repo-local skill [`.claude/skills/release/SKILL.md`](../.claude/skills/release/SKILL.md) automates Phase 1 (inspecting `changelog.d/`, refreshing pins, running `tools/release.sh prepare`, and opening the release PR with `Refs #<N>`) and Phase 3 (verifying the tag and GitHub Release, removing any leftover clean release worktree, printing host update commands, and closing the release issue), while keeping PR merging and `tools/release.sh publish` as explicit engineer gates.
 
 Rulesets come after the first push: a pull-request rule on the default branch would otherwise block
-the very push that creates it. Under `gate.mode` `github`, the default-branch ruleset lets a repository admin (role id 5) bypass
-it in `pull_request` mode only, so the owner's own change still goes through a pull request. With one collaborator the owner cannot
-approve their own pull request, so every merge by the owner is a recorded bypass of the review rule. `main-checks` and `codeo-gate` have no bypass actor. The
+the very push that creates it. The default-branch ruleset lets a repository admin (role id 5) bypass
+it in `pull_request` mode only, in both gate modes, so the owner's own change still goes through a pull request. Under `gate.mode`
+`github` it also requires an approving review, and with one collaborator the owner cannot approve their own pull request, so every
+merge by the owner is a recorded bypass of the review rule. `main-checks` and `codeo-gate` have no bypass actor. The
 issue-branch and tag rulesets let the admin bypass them always, so they constrain other people and
 accidents, not the owner.
 
@@ -43,9 +44,27 @@ row.
    reviewed. The five rulesets are the JSON files under `.github/rulesets/`; the script creates each
    one that is missing and updates each one that exists. `apply` and `check` follow the committed
    `gate.mode` of the `.codeo/config.json` in the checkout they run from, never a person's own
-   setting, so run them from an up-to-date `main`. `apply` stops at the first failed write. Under
-   `local`, `apply` activates `codeo-gate`: read step 5's
-   one-time step first, because applied too early it blocks every merge.
+   setting, so run them from an up-to-date `main`. `apply` stops at the first failed write.
+
+   **On this repository under `local`, do not run `apply` until the codeo installed on the gatekeeper
+   posts `codeo/gate`** ([Turning `codeo-gate` on](#turning-codeo-gate-on)): it activates `codeo-gate`,
+   which until then blocks every merge. `apply` cannot leave one ruleset out. On a repository being set
+   up for the first time, create the other four by hand with the values `apply` would send under
+   `local`; where they already exist, leave them as they are.
+
+   ```bash
+   for f in issue-branches release-tags; do
+     gh api -X POST repos/kbajpai/codeo/rulesets --input ".github/rulesets/$f.json"
+   done
+   jq '.enforcement = "disabled"' .github/rulesets/main-checks.json |
+     gh api -X POST repos/kbajpai/codeo/rulesets --input -
+   jq '(.rules[] | select(.type == "pull_request") | .parameters) |=
+       (.required_approving_review_count = 0 | .require_code_owner_review = false)' \
+     .github/rulesets/default-branch.json |
+     gh api -X POST repos/kbajpai/codeo/rulesets --input -
+   ```
+
+   Under `github`, or under `local` once the gatekeeper posts the status:
 
    ```bash
    bash tools/rulesets.sh apply
@@ -88,31 +107,19 @@ row.
    With the committed `gate.mode` `local`, which this repository sets, `doctor` does not read the base branch's rules, whatever a person's own setting is: its `ruleset` row
    and five `ruleset-*` rows print `ok` with `not checked, gate.mode is local`, while `ruleset-claims`
    is judged, so `doctor`'s exit 0 proves only that no ruleset blocks the claim and signal branches.
-   On `kbajpai/codeo` under local `codeo gate`, the GitHub Actions workflows (`ci`, `qc-verdict`) are disabled, `codeo-gate` is `active`, `main-checks` is `disabled` and `default branch` requires 0 approvals and no code-owner review (`issue branches` and `release tags` stay `active`), so the gate is the only way into `main`. `bash tools/rulesets.sh check` compares the live rulesets with these states and passes. `doctor` is run here on the Linux gatekeeper for its other rows (`board`, `gh-scopes`, `gate`):
+   On `kbajpai/codeo` under local `codeo gate`, the GitHub Actions workflows (`ci`, `qc-verdict`) are disabled, `main-checks` is `disabled` and `default branch` requires 0 approvals and no code-owner review (`issue branches` and `release tags` stay `active`). Once `codeo-gate` has been turned on by the [one-time step](#turning-codeo-gate-on), it is `active`, the gate is the only way into `main` and `bash tools/rulesets.sh check` passes; until then `check` reports `codeo-gate: not found live`. `doctor` is run here on the Linux gatekeeper for its other rows (`board`, `gh-scopes`, `gate`):
    on a macOS host checkout of this repository its `gate` row fails (stock macOS has neither `flock`
    nor `setsid`) and `doctor` exits 1 whatever the rulesets are.
 
-   Before the next step, both `bash tools/rulesets.sh check` and `bash scripts/doctor.sh` must exit 0
-   (`doctor` on the Linux gatekeeper under `local`), with these states:
+   Before the next step, `bash scripts/doctor.sh` must exit 0 (on the Linux gatekeeper under `local`)
+   and `bash tools/rulesets.sh check` must show these states:
 
    - `gate.mode` `github`: `default branch`, `main-checks`, `issue branches` and `release tags` are
-     `active`, and `codeo-gate` is `disabled`.
-   - `gate.mode` `local`: `codeo-gate`, `default branch`, `issue branches` and `release tags` are
-     `active`, and `main-checks` is `disabled`. Until the one-time step below has run, `codeo-gate`
-     is not live yet and `check` reports it; confirm `issue branches` and `release tags` are `active`
-     and `doctor` exits 0.
-
-   **Turning `codeo-gate` on (once, under `local`).** The gatekeeper runs its installed codeo, not the
-   pull request's, so applying `codeo-gate` before a release that posts the status is installed there
-   blocks every merge, a release pull request included. To recover, disable the `codeo-gate` ruleset in
-   the repository settings.
-
-   1. After the first release that posts the status, install it on the gatekeeper.
-   2. Run a pull request through the gate (`codeo gate run <PR#>`).
-   3. Confirm that `gh api repos/kbajpai/codeo/commits/<head>/statuses` lists `codeo/gate`, where
-      `<head>` is that pull request's head commit.
-   4. From an up-to-date `main`, run `bash tools/rulesets.sh apply`, then
-      `bash tools/rulesets.sh check`.
+     `active`, `codeo-gate` is `disabled`, and `check` exits 0.
+   - `gate.mode` `local`: `default branch`, `issue branches` and `release tags` are `active` and
+     `main-checks` is `disabled`. Before the [one-time step](#turning-codeo-gate-on), `check` exits 1
+     and its only difference is `codeo-gate: not found live`: go on. After it, `codeo-gate` is
+     `active` and `check` exits 0.
 
    Once a second collaborator
    exists, that account force-pushes to and deletes a throwaway `feat/` branch; both must be
@@ -293,3 +300,18 @@ let the owner move one by mistake, so this rule is a convention that GitHub does
    for one held back with `undecided triage item`, run `/codeo:triage` and decide the item; then run
    `bash scripts/prune.sh --apply`, commit on a `chore/prune-<date>` branch and merge it. See
    [Pruning](dossier.md#pruning).
+
+## Turning `codeo-gate` on
+
+Once, under `gate.mode` `local`, after the first release that posts the `codeo/gate` status is
+published (steps 7 and 8). The gatekeeper runs its installed codeo, not the pull request's, so
+applying `codeo-gate` before that release is installed there blocks every merge, a release pull
+request included. To recover, disable the `codeo-gate` ruleset in the repository settings.
+
+1. Install the release on the gatekeeper by running the install command there again
+   ([Updating](updating.md); a first install is in [Installing](installing.md)).
+2. Run a pull request through the gate (`codeo gate run <PR#>`).
+3. Confirm that `gh api repos/kbajpai/codeo/commits/<head>/statuses` lists `codeo/gate`, where
+   `<head>` is that pull request's head commit.
+4. From an up-to-date `main`, run `bash tools/rulesets.sh apply`, then `bash tools/rulesets.sh check`,
+   which must exit 0.
