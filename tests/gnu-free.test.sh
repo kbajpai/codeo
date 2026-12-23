@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Guards the portability of the core scripts and release tooling (issue #365): no GNU-only `date -d`, `sed -i`,
-# `sed ...//I` or bare `sha256sum`. Three cases, each a function named in the final cases=( ... ) array:
-# a scan of the scripts and their tests for the GNU forms, and a check that each covered suite has its
-# tests/gnu-free-<suite>.test.sh wrapper, and a check that the intake-lease library is scanned too. The wrappers run
+# `sed ...//I` or bare `sha256sum`. The tests in macos_tests and the libraries in macos_libs (tests/fixtures/) run
+# on macOS and are also refused `stat -c`, `find -printf` and `script -c` (#572). Each case is a function named in
+# the final cases=( ... ) array: a scan of the scripts and their tests for those forms, a check that each covered
+# suite has its tests/gnu-free-<suite>.test.sh wrapper, a check that the intake-lease library is scanned too, and a
+# self-test of the patterns. The wrappers run
 # the suites under a `date` and a `sed` that refuse
 # the GNU flags and with sha256sum hidden (tests/gnu-free-run.sh); tests/run.sh schedules them as files (#408).
 #
