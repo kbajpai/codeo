@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-The draft was approved and saved to `docs/plans/2026-12-23-quiet-output-hides-reason-570.md` (unstaged). The footprint is committed. The footprint check found an overlap with #566: Q6 is open, and the outcome is written once it is answered.
+Planned: `docs/plans/2026-12-23-quiet-output-hides-reason-570.md`. Q1-Q7 are answered, the footprint is recorded, nothing is open. Next is `/codeo:implement`.
 
 What the code shows today:
 
@@ -98,6 +98,23 @@ Proceed and coordinate, as at Q5: the engineer's note named `templates/container
 
 - 2026-12-23 — the engineer: the calls under "Where this stands" are accepted; #568 also plans edits to `devcontainer-start.sh`, `codeo-container.sh` and `templates/containers.manifest` — proceed and coordinate, #570 likely lands first.
 
+## Outcome
+
+Plan: `docs/plans/2026-12-23-quiet-output-hides-reason-570.md` (approved by the engineer, 2026-12-23). Shape: a scoped implementation plan, no reference doc.
+
+**Decisions**
+- `codeo-container.sh`: a `docker_step` helper for `docker rm -f`, `docker volume create` and the `chown` exec; it dies with the step plus Docker's redacted last stderr line, without the suffix when stderr is empty (Q3).
+- `devcontainer-start.sh`: `plugins.sh`'s stderr streams as before and is copied; the TODO carries its last line and the command for the full output (Q1).
+- The lock TODO is in scope (Q2) and has two wordings, approved with the draft: it points at the `plugins.sh` TODO only when `plugins.sh` failed, since it can succeed with codeo still not found.
+- The `window-title.sh` wording stays; a test and a comment are added (Q4).
+- #568 (Q5, Q7) and #566 (Q6): proceed and coordinate.
+
+**Rejected:** rewording the plugins TODO without the reason; widening the notice filters; `die` messages with the step alone.
+
+**Limit:** an error `plugins.sh` reports only on stdout does not reach the TODO.
+
+**Documentation to change:** `docs/troubleshooting.md` ("printed no build output" section), `changelog.d/570.md`.
+
 ### Footprint
 
 ```
@@ -107,12 +124,9 @@ exclusive:  none
 sequenced:  beside #568 — glob:templates/containers/**, templates/containers.manifest, glob:.devcontainer/**, glob:tests/**, glob:docs/** (Q5); beside #566 — glob:docs/troubleshooting.md, glob:changelog.d/566.md (Q6)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-23 — Q1-Q4 raised · cost: codeo 1.7.0 · 2m · fable-5-2 112k in + 1.1M cached / 11k out · time: model 1m51s · tools 0m08s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m59s · on linux-x86_64
 - 2026-12-23 — Q1-Q5 answered; draft at the review gate (engineering skills not used: no new component or technology choice) · cost: codeo 1.7.0 · 5m · fable-5-2 115k in + 1.2M cached / 11k out · sonnet-5-6 153k in + 1.1M cached / 15k out · time: model 3m21s · tools 0m22s · network 0m03s · engineer 1m43s · idle 0m00s · wall 5m29s · on linux-x86_64
 - 2026-12-23 — draft approved, plan saved, footprint committed; Q6 raised (Q7 recorded) · cost: codeo 1.7.0 · 7m · fable-5-2 115k in + 1.2M cached / 11k out · sonnet-5-6 161k in + 1.6M cached / 17k out · time: model 3m44s · tools 0m27s · network 0m15s · engineer 2m19s · idle 0m00s · wall 6m45s · on linux-x86_64
+- 2026-12-23 — planned: docs/plans/2026-12-23-quiet-output-hides-reason-570.md · cost: codeo 1.7.0 · 0m · sonnet-5-6 262 in + 369k cached / 991 out · time: model 0m13s · tools 0m00s · network 0m08s · engineer 0m00s · idle 0m00s · wall 0m21s · on linux-x86_64
