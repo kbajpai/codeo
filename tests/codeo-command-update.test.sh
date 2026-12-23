@@ -553,11 +553,18 @@ t_update_usage_extra_args() { expect_usage update now; }
 
 t_update_hung_fetch_ends_within_the_timeout() {
     update_setup "$current"
-    local timeout_abs before
-    timeout_abs=$(command -v timeout)
+    local before
     sed -e 's/^fetch_connect_timeout=.*/fetch_connect_timeout=1/' -e 's/^fetch_max_time=.*/fetch_max_time=2/' "$cm_dir/inst/codeo" >"$cm_dir/inst/codeo.short"
     mv "$cm_dir/inst/codeo.short" "$cm_dir/inst/codeo"
-    printf '#!/bin/bash\nexec "%s" 30 "%s" "%s/inst/codeo" "$@"\n' "$timeout_abs" "$bash_abs" "$cm_dir" >"$cm_dir/wrap"
+    local guard
+    if ! guard=$(command -v timeout || command -v gtimeout); then
+        guard="$cm_dir/guard"
+        printf '#!/bin/sh\nexec perl -e "alarm shift; exec @ARGV" "$@"\n' >"$guard"
+        chmod +x "$guard"
+        # cm_run's PATH holds only the harness tools, so the guard's perl is linked in.
+        ln -sf "$(command -v perl)" "$cm_dir/bin/perl"
+    fi
+    printf '#!/bin/bash\nexec "%s" 30 "%s" "%s/inst/codeo" "$@"\n' "$guard" "$bash_abs" "$cm_dir" >"$cm_dir/wrap"
     chmod +x "$cm_dir/wrap"
     cm_script="$cm_dir/wrap"
     touch "$cm_dir/hang_codeo-pool.sh"
