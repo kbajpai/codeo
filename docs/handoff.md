@@ -616,11 +616,13 @@ What is enforced is what the project's ruleset on the base branch requires — o
   `qc-verdict` check fails closed on a live dossier the head still carries, so the open PR stays
   unmergeable until `/codeo:close` archives it to `done/` again.
 - **Admin bypass only through a pull request.** The default-branch ruleset lets the admin role
-  bypass in `pull_request` mode; `main-checks` has no bypass actor. `/codeo:doctor`'s
+  bypass in `pull_request` mode; `main-checks` has no bypass actor, and `codeo-gate`, which requires the
+  [`codeo/gate` status](gate.md#the-codeogate-status-and-ruleset), has none either. `/codeo:doctor`'s
   `ruleset-bypass` check fails any `always` bypass on the base branch.
-- **Review and code-owner rule.** The base branch requires a pull request with an approving review
-  and code-owner review; `.github/CODEOWNERS` names the owner for the paths that decide what ships
-  (`ruleset-review`). With one collaborator the owner cannot approve their own pull request, so every merge by the owner
+- **Review and code-owner rule.** The base branch always requires a pull request. Under a committed
+  `gate.mode` `github` it also requires an approving review and code-owner review;
+  `.github/CODEOWNERS` names the owner for the paths that decide what ships (`ruleset-review`). There,
+  with one collaborator the owner cannot approve their own pull request, so every merge by the owner
   is a recorded bypass of the review rule, not only a merge that touches a code-owner path.
 - **No force-push, no deletion** of the base branch (`ruleset-base`), and none of an issue branch
   (`chore/**` and one per `labelTypes` value: `feat/**`, `fix/**` and `docs/**` by default) for anyone but an admin (`ruleset-branches`), so
