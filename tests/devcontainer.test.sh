@@ -4,7 +4,7 @@
 # Today it checks .codeo/config.json: the codename, the plugin pin, and that the shell suite's paths
 # cover .devcontainer/**. It also checks .devcontainer/devcontainer.json: it is valid JSON that runs as
 # the dev user and names the Dockerfile and start script, caps memory, names the container after its
-# clone folder alone (--name=${containerWorkspaceFolderBasename}, runArgs exactly that and the memory cap), mounts only the two named volumes, codeo-gh (the gh login) and codeo-git (the git config), and carries no bind mounts, secrets or localEnv.
+# clone folder alone (--name=${containerWorkspaceFolderBasename}, runArgs exactly that and the memory cap), mounts only the two named volumes, codeo-gh (the gh login) and codeo-git (the git config), and carries no bind mounts, secrets or localEnv (but for CODEO_HOST_MODE, the engine's name).
 # It also checks .devcontainer/Dockerfile (over its non-comment lines): Ubuntu 26.04 with the tools codeo needs, user dev at UID 1000 with the
 # gh config directory, and none of the tools the image deliberately leaves out. Finally it runs
 # .devcontainer/scripts/plugins.sh in a scratch repo against stub claude and git executables: a fresh
@@ -146,6 +146,14 @@ no_workspace_trust_setting_in_devcontainer_json() {
     done
 }
 
+devcontainer_json_passes_the_host_mode() {
+    local f
+    for f in "$repo/.devcontainer/devcontainer.json" "$repo/templates/containers/.devcontainer/devcontainer.json"; do
+        jq -e '.remoteEnv == {"CODEO_HOST_MODE": "${localEnv:CODEO_HOST_MODE}"}' "$f" >/dev/null \
+            || fail "$f does not pass CODEO_HOST_MODE in remoteEnv"
+    done
+}
+
 volumes_hold_the_gh_login_and_the_git_config() {
     jq -e '.mounts == ["source=codeo-gh,target=/home/dev/.config/gh,type=volume","source=codeo-git,target=/home/dev/.config/git,type=volume","source=codeo-gemini,target=/home/dev/.gemini,type=volume"]' "$(dc_json)" >/dev/null \
         || fail 'mounts is not the codeo-gh, codeo-git and codeo-gemini volumes'
@@ -183,6 +191,8 @@ no_bind_mounts_or_secrets() {
     local f text word
     f=$(dc_json)
     text=$(cat "$f") || { fail 'devcontainer.json is unreadable'; return 0; }
+    # The one host value let in is the engine's name (claude or agy); no other localEnv.
+    text=${text/'"CODEO_HOST_MODE": "${localEnv:CODEO_HOST_MODE}"'/}
     for word in type=bind secrets localEnv; do
         if grep -q -- "$word" <<<"$text"; then
             fail "devcontainer.json contains $word"
@@ -381,7 +391,12 @@ case "\${1:-}" in
         printf '{"name":"codeo","version":"%s"}\n' "\${ref#v}" > "\${!#}/plugin.json"
         exit 0 ;;
     rev-parse)
-        if [[ \$* == 'rev-parse HEAD' ]]; then echo "\${STUB_HEAD:-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}"; exit 0; fi ;;
+        if [[ \$* == 'rev-parse HEAD' ]]; then echo "\${STUB_HEAD:-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}"; exit 0; fi
+        # The clone's tag: at HEAD unless STUB_TAG_HEAD says otherwise; "none" means the clone has no such tag.
+        if [[ \$* == 'rev-parse --verify -q refs/tags/'*'^{commit}' ]]; then
+            [[ \${STUB_TAG_HEAD:-} != none ]] || exit 1
+            echo "\${STUB_TAG_HEAD:-\${STUB_HEAD:-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}}"; exit 0
+        fi ;;
     symbolic-ref)
         [[ -z \${STUB_NO_ORIGIN_HEAD:-} ]] || exit 1
         echo "refs/remotes/origin/\${STUB_BASE:-main}"; exit 0 ;;
@@ -919,6 +934,30 @@ plugins_agy_sha_mismatch_installs_nothing() {
     pl_agy_has_codeo 1.0.3 "kbajpai/codeo v1.0.3 $pl_sha_a"
 }
 
+# A branch named like the tag wins `git clone --branch`: the clone's HEAD is then not the tag's commit.
+plugins_agy_branch_named_like_the_tag_installs_nothing() {
+    local tag
+    pl_agy_setup agybranch "$pl_pin" || return 0
+    pl_agy_preinstall 1.0.2 'kbajpai/codeo v1.0.2 '
+    for tag in "$pl_sha_b" none; do
+        STUB_HEAD=$pl_sha_a STUB_TAG_HEAD=$tag pl_agy_run
+        pl_agy_untouched
+        grep -qF 'plugins: refusing kbajpai/codeo@v1.0.3: the clone of v1.0.3 is not at the tag v1.0.3' <<<"$pl_err" \
+            || fail "tag $tag: no refusal: $pl_err"
+    done
+}
+
+# An installed codeo with no .codeo-pin has no known version: Claude's marketplace record is not agy's.
+plugins_agy_unmarked_codeo_does_not_report_claudes_version() {
+    pl_agy_setup agyunmarked "$pl_pin" || return 0
+    pl_agy_preinstall 1.0.2 'kbajpai/codeo v1.0.2 '
+    rm "$pl_plugins/codeo/.codeo-pin"
+    jq -n '{codeo: {source: {repo: "kbajpai/codeo", ref: "v9.9.9"}}}' > "$pl_dir/claude/plugins/known_marketplaces.json"
+    CLAUDE_CONFIG_DIR="$pl_dir/claude" STUB_CLONE_RC=128 pl_agy_run
+    ((pl_rc == 1)) || fail "exit $pl_rc, wanted 1; stderr: $pl_err"
+    grep -qF 'codeo stays at its current version' <<<"$pl_err" || fail "stderr names another version: $pl_err"
+}
+
 # ds_setup <name>: a scratch git repo holding devcontainer-start.sh and a stub plugins.sh, with stub gh,
 # claude, sudo and stat first on PATH and an empty global git config. Sets ds_dir. `calls` logs every
 # stubbed gh setup-git and sudo call. A case sets STUB_* variables before ds_run: STUB_GH_RC, STUB_GH_OUT,
@@ -1003,7 +1042,8 @@ ds_identity() { git config --file "$ds_dir/gitconfig" user.name Dev && git confi
 # ds_run: run the scratch start script (through $DS_REPO when set, else the repo itself); sets ds_rc, ds_out and ds_err.
 ds_run() {
     ds_rc=0
-    env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY -u ANTHROPIC_BASE_URL -u CODEO_ROOT -u CODEO_IMAGE_DOCKERFILE_SHA256 -u CODEO_IMAGE_REF -u CODEO_CMD_MODE -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL \
+    env -u CODEO_HOST_MODE -u ANTIGRAVITY_AGENT -u ANTIGRAVITY_CONVERSATION_ID -u CODEO_AGY_PLUGINS_DIR \
+        -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY -u ANTHROPIC_BASE_URL -u CODEO_ROOT -u CODEO_IMAGE_DOCKERFILE_SHA256 -u CODEO_IMAGE_REF -u CODEO_CMD_MODE -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL \
         ${DS_CODEO_ROOT:+CODEO_ROOT="$DS_CODEO_ROOT"} \
         CODEO_SANDBOX_MARK="$ds_dir/no-such-mark" ${DS_SET:+"$DS_SET"} ${DS_CMD_MODE:+CODEO_CMD_MODE=1} \
         ${DS_IMAGE_SHA:+CODEO_IMAGE_DOCKERFILE_SHA256="$DS_IMAGE_SHA"} ${DS_IMAGE_SHA:+CODEO_IMAGE_REF=abc1234} \
@@ -2258,6 +2298,64 @@ start_lists_no_agy_todo_and_no_error_when_review_sh_is_missing() {
     ((ds_rc == 0)) || fail "exit $ds_rc, wanted 0"
     n=$(ds_todos "agy"); ((n == 0)) || fail "an agy TODO without review.sh: $ds_err"
     [[ $ds_err != *review* && $ds_err != *'No such file'* ]] || fail "a stray error without review.sh: $ds_err"
+}
+
+start_agy_never_calls_claude() {
+    ds_setup agynoclaude || return 0
+    ds_identity || { fail 'could not set the scratch git identity'; return 0; }
+    DS_SET=CODEO_HOST_MODE=agy ds_agy_run 0
+    ((ds_rc == 0)) || fail "exit $ds_rc, wanted 0: $ds_err"
+    [[ ! -e $ds_dir/claude-pwds ]] || fail 'claude was run'
+    [[ $ds_err != *Claude* && $ds_err != *'claude auth'* ]] || fail "stderr speaks of Claude: $ds_err"
+    [[ ! -e $ds_dir/claude && ! -e $ds_dir/home/.claude.json ]] || fail 'a Claude settings or state file was written'
+    # A variable that only blocks Remote Control is no TODO here.
+    DS_SET=CODEO_HOST_MODE=agy DS_AUTHOR_NAME=x ANTHROPIC_API_KEY=k ds_agy_run 0
+    [[ $ds_err != *ANTHROPIC* ]] || fail "a Remote Control TODO under agy: $ds_err"
+}
+
+start_agy_signed_out_lists_agy_login() {
+    local n rc
+    ds_setup agysignedout || return 0
+    ds_identity || { fail 'could not set the scratch git identity'; return 0; }
+    DS_SET=CODEO_HOST_MODE=agy ds_agy_run 1
+    ((ds_rc == 0)) || fail "exit $ds_rc, wanted 0"
+    n=$(ds_todos 'agy is not signed in: run `agy` and sign in$'); ((n == 1)) || fail "wanted one sign-in TODO, got $n: $ds_err"
+    n=$(ds_todos 'optional second reviewer'); ((n == 0)) || fail "agy called optional under agy: $ds_err"
+    grep -qxE '  [0-9]+\. agy' <<<"$ds_err" || fail "agy is not in the login list: $ds_err"
+    # After GitHub, before the re-run line.
+    DS_SET=CODEO_HOST_MODE=agy STUB_GH_RC=1 ds_run
+    [[ $ds_err == *$'  1. gh auth login -s project\n  2. agy\n  3. bash .devcontainer/scripts/devcontainer-start.sh'* ]] \
+        || fail "wrong login order: $ds_err"
+    for rc in 0 127; do
+        DS_SET=CODEO_HOST_MODE=agy ds_agy_run "$rc"
+        n=$(ds_todos 'agy is not signed in'); ((n == 0)) || fail "usage exit $rc: said not signed in: $ds_err"
+    done
+    n=$(ds_todos 'agy is not verified as signed in: run `agy` and sign in$'); ((n == 1)) || fail "wanted one not-verified TODO: $ds_err"
+}
+
+start_claude_todos_unchanged() {
+    local n
+    ds_setup claudetodos || return 0
+    ds_identity || { fail 'could not set the scratch git identity'; return 0; }
+    STUB_GH_RC=0 STUB_GH_OUT="'project'" STUB_CLAUDE_RC=1 ds_run
+    n=$(ds_todos 'Claude Code is not logged in: run claude auth login$'); ((n == 1)) || fail "wanted the Claude login TODO: $ds_err"
+    grep -qxF '  1. claude auth login' <<<"$ds_err" || fail "claude is not in the login list: $ds_err"
+    n=$(ds_todos 'agy is not'); ((n == 0)) || fail "an agy-mode TODO in claude mode: $ds_err"
+    jq -e '.remoteControlAtStartup == true' "$ds_dir/claude/settings.json" >/dev/null || fail 'Remote Control was not enabled'
+    [[ -s $ds_dir/claude/.claude.json ]] || fail 'the clone was not recorded as trusted'
+}
+
+# A bad CODEO_HOST_MODE is its own TODO, not "codeo is not installed".
+start_reports_a_bad_host_mode() {
+    local n
+    ds_setup badmode || return 0
+    ds_branch feat/x
+    DS_SET=CODEO_HOST_MODE=gemini ds_lock_ready
+    ((ds_rc == 0)) || fail "exit $ds_rc, wanted 0: $ds_err"
+    n=$(ds_todos "CODEO_HOST_MODE must be claude or agy (got 'gemini')"); ((n == 1)) || fail "wanted one bad-mode TODO, got $n: $ds_err"
+    n=$(ds_todos 'codeo is not installed'); ((n == 0)) || fail "reported as not installed: $ds_err"
+    n=$(ds_todos 'plugins.sh'); ((n == 0)) || fail "a plugins TODO as well: $ds_err"
+    [[ ! -e $ds_dir/claude-pwds && ! -e $ds_dir/claude ]] || fail 'the Claude steps ran'
 }
 
 start_says_nothing_when_every_tool_resolves() {
@@ -3977,6 +4075,13 @@ cases=(
     plugins_agy_failed_install_keeps_codeo
     plugins_agy_refuses_a_repo_the_base_does_not_allow
     plugins_agy_sha_mismatch_installs_nothing
+    plugins_agy_branch_named_like_the_tag_installs_nothing
+    plugins_agy_unmarked_codeo_does_not_report_claudes_version
+    devcontainer_json_passes_the_host_mode
+    start_agy_never_calls_claude
+    start_agy_signed_out_lists_agy_login
+    start_claude_todos_unchanged
+    start_reports_a_bad_host_mode
 )
 
 for current in "${cases[@]}"; do

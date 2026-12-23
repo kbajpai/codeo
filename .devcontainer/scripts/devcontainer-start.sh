@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 9
+# codeo-template: 10
 # The dev container's postCreateCommand. Trusts the clone (and takes ownership of it when it is on a Docker volume), records the clone as trusted in Claude Code, installs the Claude Code
 # plugins, writes the window title, turns on Claude Code Remote Control (remoteControlAtStartup in the user
 # settings), restores the executable bit the index records on tracked files and turns core.fileMode back on, only on a clone on a Docker volume where the filesystem keeps the bit as set, wires git to the GitHub login, and prints what is still left for the engineer to do
@@ -7,6 +7,8 @@
 # It also runs image-check.sh and lists a TODO when the image was built from a Dockerfile other than the clone's, or records none to check (a rebuild fixes both).
 # With CODEO_CMD_MODE set (a container started from a host command line, no VS Code) it skips the window title and the wait for the host ~/.gitconfig.
 # It also lists each command in the config's tools that is not installed (not in a sandbox).
+# The engine is what host-mode.sh says. Under agy, Claude is never run: Remote Control, Claude's folder trust and its login are skipped, and a
+# missing agy sign-in is a TODO with `agy` in the login list. A bad CODEO_HOST_MODE is one TODO, and no plugins, lock or engine setup follows.
 # It always exits 0, so it never fails the container's creation; what is undone is reported instead.
 # The home container (on the base branch) takes no workflow lock; an issue container takes it with codeo's lock.sh from the init.md
 # on its branch, and its clone folder is checked against the lock. A .codeo/active that names no issue, or cannot be read, or is empty and cannot be removed, is reported and left alone.
@@ -180,8 +182,16 @@ if [[ $(git config --type=bool core.fileMode 2>/dev/null || true) == false ]]; t
     fi
 fi
 
+# 2c. The engine, claude or agy. Empty when host-mode.sh refuses CODEO_HOST_MODE: the steps that depend on it are skipped.
+if ! mode=$(bash .devcontainer/scripts/host-mode.sh 2>/dev/null); then
+    mode_why=$(bash .devcontainer/scripts/host-mode.sh 2>&1) || true
+    mode_why=${mode_why#host-mode: }
+    mode=
+    add_todo "${mode_why//$'\n'/ / }: unset it or correct it, then re-run this script; until then no plugins are installed, no lock is taken and no engine is set up"
+fi
+
 # 3. Plugins.
-bash .devcontainer/scripts/plugins.sh || add_todo "plugins.sh did not finish: fix what it printed, then run bash .devcontainer/scripts/plugins.sh"
+[[ -z $mode ]] || bash .devcontainer/scripts/plugins.sh || add_todo "plugins.sh did not finish: fix what it printed, then run bash .devcontainer/scripts/plugins.sh"
 
 # 3a. The workflow lock: .codeo/active, taken by codeo's own lock.sh from the .codeo/<N>/init.md that
 # names this branch. The home container is on the base branch (.codeo/config.json's baseBranch, else
@@ -229,6 +239,8 @@ elif [[ -n $empty_stuck ]]; then
     : # the empty file could not be removed and lock.sh would refuse it; its own TODO is already listed
 elif [[ -z $branch ]]; then
     add_todo "HEAD is detached, so no branch names an issue: check out the issue's branch, then re-run this script"
+elif [[ -z $mode ]]; then
+    : # codeo-root.sh would refuse the same CODEO_HOST_MODE, which has its own TODO
 elif [[ $branch != "$base" ]]; then
     if codeo_root=$(bash .devcontainer/scripts/codeo-root.sh 2>/dev/null); then
         lock_rc=0
@@ -342,44 +354,50 @@ fi
 # 3c. Remote Control: merge {"remoteControlAtStartup": true} into the user-scope Claude settings, keeping every other key.
 # A symlinked settings.json is written through (readlink -f), and the file keeps its mode. A file that is not valid
 # JSON, or not a JSON object, is left untouched; a path that exists but is not a regular file is reported as a TODO and left alone. The merge goes through a temp file beside the target, removed on failure.
-claude_dir=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
-claude_settings=$claude_dir/settings.json
-mkdir -p "$claude_dir" || add_todo "could not create $claude_dir: Remote Control was not enabled"
-if [[ ! -e $claude_settings ]]; then
-    echo '{}' > "$claude_settings" || add_todo "could not create $claude_settings: Remote Control was not enabled"
-fi
-if [[ -f $claude_settings ]]; then
-    claude_target=$(readlink -f -- "$claude_settings" 2>/dev/null || true)
-    claude_kind=
-    [[ -z $claude_target ]] || claude_kind=$(jq -rn '[inputs] | if length == 0 then "object" elif length == 1 then (.[0] | type) else "multi" end' "$claude_target" 2>/dev/null || true)
-    if [[ -z $claude_target ]]; then
-        add_todo "could not resolve $claude_settings: Remote Control was not enabled"
-    elif [[ -z $claude_kind || $claude_kind == multi ]]; then
-        add_todo "$claude_settings is not valid JSON and was left alone: fix it, then add \"remoteControlAtStartup\": true"
-    elif [[ $claude_kind != object ]]; then
-        add_todo "$claude_settings is not a JSON object and was left alone: fix it, then add \"remoteControlAtStartup\": true"
-    elif claude_tmp=$(mktemp "$(dirname "$claude_target")/.settings.XXXXXX" 2>/dev/null); then
-        if jq -n '([inputs][0] // {}) + {remoteControlAtStartup: true}' "$claude_target" > "$claude_tmp" 2>/dev/null \
-            && [[ -s $claude_tmp ]] \
-            && chmod --reference="$claude_target" -- "$claude_tmp" 2>/dev/null \
-            && mv -- "$claude_tmp" "$claude_target"; then
-            :
+if [[ $mode == claude ]]; then
+    claude_dir=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
+    claude_settings=$claude_dir/settings.json
+    mkdir -p "$claude_dir" || add_todo "could not create $claude_dir: Remote Control was not enabled"
+    if [[ ! -e $claude_settings ]]; then
+        echo '{}' > "$claude_settings" || add_todo "could not create $claude_settings: Remote Control was not enabled"
+    fi
+    if [[ -f $claude_settings ]]; then
+        claude_target=$(readlink -f -- "$claude_settings" 2>/dev/null || true)
+        claude_kind=
+        [[ -z $claude_target ]] || claude_kind=$(jq -rn '[inputs] | if length == 0 then "object" elif length == 1 then (.[0] | type) else "multi" end' "$claude_target" 2>/dev/null || true)
+        if [[ -z $claude_target ]]; then
+            add_todo "could not resolve $claude_settings: Remote Control was not enabled"
+        elif [[ -z $claude_kind || $claude_kind == multi ]]; then
+            add_todo "$claude_settings is not valid JSON and was left alone: fix it, then add \"remoteControlAtStartup\": true"
+        elif [[ $claude_kind != object ]]; then
+            add_todo "$claude_settings is not a JSON object and was left alone: fix it, then add \"remoteControlAtStartup\": true"
+        elif claude_tmp=$(mktemp "$(dirname "$claude_target")/.settings.XXXXXX" 2>/dev/null); then
+            if jq -n '([inputs][0] // {}) + {remoteControlAtStartup: true}' "$claude_target" > "$claude_tmp" 2>/dev/null \
+                && [[ -s $claude_tmp ]] \
+                && chmod --reference="$claude_target" -- "$claude_tmp" 2>/dev/null \
+                && mv -- "$claude_tmp" "$claude_target"; then
+                :
+            else
+                rm -f "$claude_tmp"
+                add_todo "could not write $claude_target: Remote Control was not enabled"
+            fi
         else
-            rm -f "$claude_tmp"
             add_todo "could not write $claude_target: Remote Control was not enabled"
         fi
-    else
-        add_todo "could not write $claude_target: Remote Control was not enabled"
+    elif [[ -e $claude_settings ]]; then
+        add_todo "$claude_settings is not a regular file and was left alone: fix it, then add \"remoteControlAtStartup\": true"
     fi
-elif [[ -e $claude_settings ]]; then
-    add_todo "$claude_settings is not a regular file and was left alone: fix it, then add \"remoteControlAtStartup\": true"
 fi
 
-# 3c'. agy, the optional second reviewer: when it is installed and not signed in (or not verified as signed in), one TODO. The answer is codeo's review.sh status (the
-# plugin root is the one codeo-root.sh finds); no plugin, no review.sh or a failing one adds nothing and prints nothing.
+# 3c'. agy's sign-in: the answer is codeo's review.sh status (the plugin root is the one codeo-root.sh finds); no plugin, no review.sh or a
+# failing one adds nothing and prints nothing. Under claude, agy is the optional second reviewer and a TODO is listed here; under agy it is
+# the engine, and step 6 reports it.
+agy_status=
 agy_root=$(bash .devcontainer/scripts/codeo-root.sh 2>/dev/null) || agy_root=
 if [[ -n $agy_root && -f $agy_root/scripts/review.sh ]]; then
     agy_status=$(bash "$agy_root/scripts/review.sh" status 2>/dev/null </dev/null) || agy_status=
+fi
+if [[ $mode == claude ]]; then
     if grep -qx 'installed=yes' <<<"$agy_status" && grep -qx 'sign-in=no' <<<"$agy_status"; then
         add_todo 'agy (optional second reviewer) is installed but not signed in: run `agy` and sign in, or ignore this to review with Claude only'
     elif grep -qx 'installed=yes' <<<"$agy_status" && ! grep -qx 'sign-in=yes' <<<"$agy_status"; then
@@ -425,39 +443,41 @@ fi
 # The file is $CLAUDE_CONFIG_DIR/.claude.json, else $HOME/.claude.json; a missing one is created as {} with mode 600. Only the clone's own
 # key is set (.projects[<top>].hasTrustDialogAccepted), every other key kept. It runs after step 3 because `claude plugin ...` writes this file too.
 # An empty or whitespace-only file counts as {}. A file that is not valid JSON, not an object, or whose projects is not an object is left untouched, and one TODO says so.
-trust_key=${top:-$clone}
-trust_state=${CLAUDE_CONFIG_DIR:+$CLAUDE_CONFIG_DIR/.claude.json}
-trust_state=${trust_state:-$HOME/.claude.json}
-if [[ ! -e $trust_state ]]; then
-    (umask 077 && echo '{}' > "$trust_state") 2>/dev/null || add_todo "could not create $trust_state: $trust_key is not trusted in Claude Code"
-fi
-if [[ -f $trust_state ]]; then
-    trust_target=$(readlink -f -- "$trust_state" 2>/dev/null || true)
-    trust_kind=
-    [[ -z $trust_target ]] || trust_kind=$(jq -rn '[inputs] | if length == 0 then "object" elif length == 1 then (.[0] | if type != "object" then type elif has("projects") and (.projects | type) != "object" then "projects-not-object" else "object" end) else "multi" end' "$trust_target" 2>/dev/null || true)
-    if [[ -z $trust_target ]]; then
-        add_todo "could not resolve $trust_state: $trust_key is not trusted in Claude Code"
-    elif [[ -z $trust_kind || $trust_kind == multi ]]; then
-        add_todo "$trust_state is not valid JSON and was left alone: fix it, then trust $trust_key in Claude Code"
-    elif [[ $trust_kind == projects-not-object ]]; then
-        add_todo "$trust_state has a projects value that is not an object and was left alone: fix it, then trust $trust_key in Claude Code"
-    elif [[ $trust_kind != object ]]; then
-        add_todo "$trust_state is not a JSON object and was left alone: fix it, then trust $trust_key in Claude Code"
-    elif trust_tmp=$(mktemp "$(dirname "$trust_target")/.claude.json.XXXXXX" 2>/dev/null); then
-        if jq -n --arg p "$trust_key" '([inputs][0] // {}) | .projects[$p] = ((.projects[$p] // {}) + {hasTrustDialogAccepted: true})' "$trust_target" > "$trust_tmp" 2>/dev/null \
-            && [[ -s $trust_tmp ]] \
-            && chmod --reference="$trust_target" -- "$trust_tmp" 2>/dev/null \
-            && mv -- "$trust_tmp" "$trust_target"; then
-            :
+if [[ $mode == claude ]]; then
+    trust_key=${top:-$clone}
+    trust_state=${CLAUDE_CONFIG_DIR:+$CLAUDE_CONFIG_DIR/.claude.json}
+    trust_state=${trust_state:-$HOME/.claude.json}
+    if [[ ! -e $trust_state ]]; then
+        (umask 077 && echo '{}' > "$trust_state") 2>/dev/null || add_todo "could not create $trust_state: $trust_key is not trusted in Claude Code"
+    fi
+    if [[ -f $trust_state ]]; then
+        trust_target=$(readlink -f -- "$trust_state" 2>/dev/null || true)
+        trust_kind=
+        [[ -z $trust_target ]] || trust_kind=$(jq -rn '[inputs] | if length == 0 then "object" elif length == 1 then (.[0] | if type != "object" then type elif has("projects") and (.projects | type) != "object" then "projects-not-object" else "object" end) else "multi" end' "$trust_target" 2>/dev/null || true)
+        if [[ -z $trust_target ]]; then
+            add_todo "could not resolve $trust_state: $trust_key is not trusted in Claude Code"
+        elif [[ -z $trust_kind || $trust_kind == multi ]]; then
+            add_todo "$trust_state is not valid JSON and was left alone: fix it, then trust $trust_key in Claude Code"
+        elif [[ $trust_kind == projects-not-object ]]; then
+            add_todo "$trust_state has a projects value that is not an object and was left alone: fix it, then trust $trust_key in Claude Code"
+        elif [[ $trust_kind != object ]]; then
+            add_todo "$trust_state is not a JSON object and was left alone: fix it, then trust $trust_key in Claude Code"
+        elif trust_tmp=$(mktemp "$(dirname "$trust_target")/.claude.json.XXXXXX" 2>/dev/null); then
+            if jq -n --arg p "$trust_key" '([inputs][0] // {}) | .projects[$p] = ((.projects[$p] // {}) + {hasTrustDialogAccepted: true})' "$trust_target" > "$trust_tmp" 2>/dev/null \
+                && [[ -s $trust_tmp ]] \
+                && chmod --reference="$trust_target" -- "$trust_tmp" 2>/dev/null \
+                && mv -- "$trust_tmp" "$trust_target"; then
+                :
+            else
+                rm -f "$trust_tmp"
+                add_todo "could not write $trust_target: $trust_key is not trusted in Claude Code"
+            fi
         else
-            rm -f "$trust_tmp"
             add_todo "could not write $trust_target: $trust_key is not trusted in Claude Code"
         fi
-    else
-        add_todo "could not write $trust_target: $trust_key is not trusted in Claude Code"
+    elif [[ -e $trust_state ]]; then
+        add_todo "$trust_state is not a regular file and was left alone: fix it, then trust $trust_key in Claude Code"
     fi
-elif [[ -e $trust_state ]]; then
-    add_todo "$trust_state is not a regular file and was left alone: fix it, then trust $trust_key in Claude Code"
 fi
 
 # 4. GitHub: wire git to the login, and check the project scope the board needs.
@@ -523,28 +543,38 @@ if ((${#missing_keys[@]} > 0)); then
     add_todo "git identity is not set (missing: ${missing_list%, }; tried ~/.gitconfig, then GIT_AUTHOR_NAME / GIT_AUTHOR_EMAIL): run git config --global user.name 'Your Name' and git config --global user.email you@example.com"
 fi
 
-# 6. Claude Code login.
-# Remote Control needs a claude.ai login, so these credentials must not be set. The output is captured before it is read.
-# While CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY is set the check is skipped: the variable overrides any login, so
-# `claude auth login` would not help, and the "unset it" TODO below is the advice.
-if [[ -z ${CLAUDE_CODE_OAUTH_TOKEN:-} && -z ${ANTHROPIC_API_KEY:-} ]]; then
-    # Run from $HOME, the way plugins.sh's claude_out does, so claude does not touch the clone.
-    if claude_status=$(cd "$HOME" && claude auth status 2>&1); then
-        auth_method=$(jq -r '.authMethod // empty' <<<"$claude_status" 2>/dev/null || true)
-        if [[ -n $auth_method && $auth_method != "claude.ai" ]]; then
-            add_todo "Claude Code is logged in with $auth_method, not claude.ai, and Remote Control needs claude.ai: run claude auth login"
-            need_login+=("claude auth login")
-        fi
-    else
-        add_todo "Claude Code is not logged in: run claude auth login"
-        need_login+=("claude auth login")
+# 6. The engine's login: agy's sign-in, or Claude Code's.
+if [[ $mode == agy ]] && grep -qx 'installed=yes' <<<"$agy_status"; then
+    if grep -qx 'sign-in=no' <<<"$agy_status"; then
+        add_todo 'agy is not signed in: run `agy` and sign in'
+        need_login+=("agy")
+    elif ! grep -qx 'sign-in=yes' <<<"$agy_status"; then
+        add_todo 'agy is not verified as signed in: run `agy` and sign in'
     fi
 fi
-for var in CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY ANTHROPIC_BASE_URL; do
-    if [[ -n ${!var:-} ]]; then
-        add_todo "$var is set, and Remote Control does not work while it is set: unset it"
+if [[ $mode == claude ]]; then
+    # Remote Control needs a claude.ai login, so these credentials must not be set. The output is captured before it is read.
+    # While CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY is set the check is skipped: the variable overrides any login, so
+    # `claude auth login` would not help, and the "unset it" TODO below is the advice.
+    if [[ -z ${CLAUDE_CODE_OAUTH_TOKEN:-} && -z ${ANTHROPIC_API_KEY:-} ]]; then
+        # Run from $HOME, the way plugins.sh's claude_out does, so claude does not touch the clone.
+        if claude_status=$(cd "$HOME" && claude auth status 2>&1); then
+            auth_method=$(jq -r '.authMethod // empty' <<<"$claude_status" 2>/dev/null || true)
+            if [[ -n $auth_method && $auth_method != "claude.ai" ]]; then
+                add_todo "Claude Code is logged in with $auth_method, not claude.ai, and Remote Control needs claude.ai: run claude auth login"
+                need_login+=("claude auth login")
+            fi
+        else
+            add_todo "Claude Code is not logged in: run claude auth login"
+            need_login+=("claude auth login")
+        fi
     fi
-done
+    for var in CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY ANTHROPIC_BASE_URL; do
+        if [[ -n ${!var:-} ]]; then
+            add_todo "$var is set, and Remote Control does not work while it is set: unset it"
+        fi
+    done
+fi
 
 # 7. Report.
 if ((${#todo[@]} == 0)); then

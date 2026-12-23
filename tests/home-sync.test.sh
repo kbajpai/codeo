@@ -287,14 +287,14 @@ case_pin_moved_runs_plugins_in_container() {
     push_pin v2 aaa
     CODEO_DOCKERENV="$cdir/dockerenv" run_sync
     assert_eq stdout "home: fast-forwarded main ($(git -C "$clone" rev-parse --short=7 HEAD~1) → $(git -C "$clone" rev-parse --short=7 HEAD))
-home: plugin pin moved to v2; plugins.sh ran, restart any open Claude session" "$out"
+home: plugin pin moved to v2; plugins.sh ran, restart any open session" "$out"
     assert_eq ledger 1 "$(ledger_count)"
     # A plugin.sha change alone does the same.
     : >"$ledger"
     push_pin v2 bbb
     CODEO_DOCKERENV="$cdir/dockerenv" run_sync
     assert_eq "sha-only ledger" 1 "$(ledger_count)"
-    assert_eq "sha-only line" "home: plugin pin moved to v2; plugins.sh ran, restart any open Claude session" "$(tail -n 1 <<<"$out")"
+    assert_eq "sha-only line" "home: plugin pin moved to v2; plugins.sh ran, restart any open session" "$(tail -n 1 <<<"$out")"
 }
 case_pin_unchanged_or_no_plugins_flag_or_host() {
     new_case pin_unchanged_or_no_plugins_flag_or_host

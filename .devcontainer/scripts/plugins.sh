@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 11
+# codeo-template: 12
 # Installs the two plugins the project's issue containers need, into claude or agy as host-mode.sh says:
 # superpowers, and codeo at the
 # version pinned in .codeo/config.json (plugin.repo and plugin.ref). Safe to re-run: what is already
@@ -10,7 +10,8 @@
 # branch controls), at a vN.N.N tag, and, when plugin.sha is set, only when the tag resolves to that commit
 # (an annotated tag by the commit it peels to).
 # A refusal installs and removes nothing: an installed codeo stays as it is, and superpowers is still installed.
-# Under agy, which cannot install by tag, the pinned tag is cloned into a temporary folder and that folder is
+# Under agy, which cannot install by tag, the pinned tag is cloned into a temporary folder and, when the clone's
+# HEAD is that tag's commit (not a branch of the same name), that folder is
 # installed (agy copies it, into $CODEO_AGY_PLUGINS_DIR, default ~/.gemini/config/plugins). The installed
 # codeo/.codeo-pin records "<repo> <ref> <sha>", and codeo is replaced when it differs from the pin, so the
 # project whose pin ran last wins. The refusals above apply, and plugin.sha is checked against the clone too.
@@ -115,7 +116,7 @@ refusal() {
 # install_codeo_agy: clones the pinned tag and installs that folder, then records the pin in it. Nothing
 # installed is touched until the clone is there and, when plugin.sha is set, its HEAD is that commit.
 install_codeo_agy() {
-    local head
+    local head tag
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
     if ! GIT_TERMINAL_PROMPT=0 timeout 60 git clone -q --depth 1 --branch "$ref" "https://github.com/$repo" "$tmp/codeo" >/dev/null 2>&1; then
@@ -126,8 +127,14 @@ install_codeo_agy() {
         else echo "plugins: codeo is not installed at $ref: check the network, then re-run this script" >&2; fi
         return 0
     fi
+    # clone --branch takes a branch over a tag of the same name, so HEAD must be the tag's own commit.
+    head=$(git -C "$tmp/codeo" rev-parse HEAD 2>/dev/null || true)
+    tag=$(git -C "$tmp/codeo" rev-parse --verify -q "refs/tags/$ref^{commit}" 2>/dev/null || true)
+    if [[ -z $tag || $head != "$tag" ]]; then
+        ok=; echo "plugins: refusing $repo@$ref: the clone of $ref is not at the tag $ref" >&2
+        return 0
+    fi
     if [[ -n $sha ]]; then
-        head=$(git -C "$tmp/codeo" rev-parse HEAD 2>/dev/null || true)
         if [[ $head != "$sha" ]]; then
             ok=; echo "plugins: refusing $repo@$ref: the clone of $ref is not at plugin.sha" >&2
             return 0
@@ -143,6 +150,8 @@ pin="$repo $ref $sha"
 if [[ -z $repo || -z $ref ]]; then
     ok=; echo "plugins: .codeo/config.json has no plugin.repo and plugin.ref, so codeo is not installed" >&2
 elif [[ $mode == agy ]]; then
+    # What claude's marketplace records says nothing about agy's codeo: only its own .codeo-pin does.
+    have_repo='' have_ref=''
     if [[ $(cat "$agy_plugins/codeo/.codeo-pin" 2>/dev/null || true) != "$pin" ]]; then
         reason=$(refusal "$repo" "$ref")
         if [[ -n $reason ]]; then
