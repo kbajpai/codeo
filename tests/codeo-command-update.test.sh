@@ -190,8 +190,9 @@ cm_tty() {
     [[ -z "${NO_COLOR:-}" ]] || nc="NO_COLOR=${NO_COLOR}"
     printf '#!/bin/bash\n%s\nexec "%s" "%s" "$@"\n' "${nc:+export $nc}" "$bash_abs" "$s" >"$cm_dir/ttyrun"
     chmod +x "$cm_dir/ttyrun"
+    make_pty_run "$cm_dir/pty_run" "$bash_abs"
     (cd "${cm_cwd:-.}" && env -i HOME="$cm_dir/h" CODEO_HOME="$cm_home" PATH="$cm_dir/bin:$cm_dir/sys:$mirror" \
-        CODEO_REPO_URL="$cm_repo" script -qc "$cm_dir/ttyrun $*" "$cm_dir/tty" >/dev/null 2>&1) || true
+        CODEO_REPO_URL="$cm_repo" "$cm_dir/pty_run" "$cm_dir/tty" "$cm_dir/ttyrun $*" </dev/null >/dev/null 2>&1) || true
 }
 
 t_update_skew_line() {
