@@ -17,6 +17,7 @@ None.
 ## Notes
 
 - The pull request lookup sees only the newest pull request for the branch; none existed before #581.
+- The `ci` and `qc-verdict` workflows are disabled on GitHub (`gh workflow list --all`: `disabled_manually`), so no check runs on #581. macOS has not been run; `codeo gate` runs `tests/mac-check.sh` on the Mac (`gate.macMode` `required`). `qc.md`, which says CI's macOS job runs the test file, is wrong on that.
 
 ## Outcome
 
