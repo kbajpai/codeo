@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2. Q1-Q5 are answered. Planned and approved; nothing is open. Next is `/codeo:implement`.
+Round 3 (send-back from qc.md round 2). Q6-Q8 are open; Q1-Q5 stand. The earlier outcome below is unchanged until they are answered.
 
 ## Questions
 
@@ -70,6 +70,41 @@ Round 2. Q1-Q5 are answered. Planned and approved; nothing is open. Next is `/co
 (a) — `--sandbox` under `agy` is out of scope; refuse with a one-line message pointing to `--container`.
 (Answered in the conversation, 2026-12-23; recorded here.)
 
+### Q6 — How should a host service or pool host pick the engine for a container it starts?
+
+**Why it matters:** qc.md round 2, F3. Today `codeo-container.sh` guesses `agy` when `agy` is on `PATH` and `claude` is not. The service runs on a short `PATH` (the folders of docker, git and gh, plus the system ones), so it can miss an installed `claude` and set a Claude user's container up for `agy` without a word. A command you type yourself is not affected: `codeo` resolves the engine first and passes it on.
+**Options:**
+- **(a) Saved engine only** (recommended): the service uses the engine `codeo engine` saved on that machine, else `claude`. No guess. An `agy` user runs `codeo engine agy` once on each service or pool host; until then that host starts containers for Claude. Small change, no change to the service's protocol.
+- **(b) The engine travels with the request:** the home container sends its engine with `start <N> <branch>`, so the issue container always matches the session that ran init, and `codeo go --engine agy` works through a service with no setup. It changes the request format in `home-launch.sh`, `codeo-serve.sh` and the pool path, and an older service refuses the longer request until that host is updated.
+- **(c) Both:** (a) now, and (b) filed as its own issue.
+
+**Answer:**
+
+### Q7 — Which of QC's non-blocking findings go into this round?
+
+**Why it matters:** each one widens the round; the blocking ones (F3, F4) are in regardless. My proposal: take the four cheap ones and file the fifth.
+**Options:**
+- **(a) F5, F6, F8, F10 in; F7 filed as its own issue** (recommended).
+  - F5: say `sudo` is refused, not "still asks" (wording).
+  - F6: a normal `codeo home`, `issue` or `go` shows the line that says how to re-run the start script under `agy`.
+  - F8: on a host under `agy`, `doctor` says to move the pin forward when the installed plugin is newer, as it does for Claude; in a container it still says to re-run `plugins.sh`.
+  - F10: `docs/uninstalling.md` gets the `agy` removal steps and the saved `engine` file.
+  - F7 (with both engines, a Claude failure stops the `agy` install or update) changes how `install.sh` handles errors, which is a riskier edit than the rest.
+- **(b) All five in.**
+- **(c) Only the blocking ones;** the rest are filed.
+
+**Answer:**
+
+### Q8 — May a task prove, in this container, that `agy` loads an installed plugin in an unattended run?
+
+**Why it matters:** `codeo go` under `agy` depends on it, and it has never been seen: the trial runs used a throwaway home folder, which cannot sign in. The proof needs your real signed-in `agy` here. It would install a small stand-in plugin named `codeo-probe` (one skill that prints a fixed word, one hook that writes a marker file) into `~/.gemini/config/plugins`, run `agy --print` once in a scratch repository, and uninstall it. It does not touch an installed `codeo`, runs no `/codeo:init`, and copies no credentials.
+**Options:**
+- **(a) Yes, in this container, removed afterwards** (recommended): the docs then state what was seen.
+- **(b) No:** it stays a stated unknown in the docs, as it is.
+- **(c) No probe; you run one real `codeo go <N> --engine agy` on a throwaway Ready issue before merge.**
+
+**Answer:**
+
 ## Notes
 
 - Overlap: #566 is the only other workflow in flight (at init, no footprint, no changed files), so there is nothing to compare yet.
@@ -79,6 +114,7 @@ Round 2. Q1-Q5 are answered. Planned and approved; nothing is open. Next is `/co
   - `install.sh` skips plugins entirely when `claude` is absent, and `--plugin-only` fails.
   - `docs/setting-up.md:187` wrongly says `~/.gemini` is not on a volume.
 - My calls unless you say otherwise: the version pin (`plugin.repo`, `plugin.ref`, `plugin.sha`, `plugin.allow`) keeps being read from `.codeo/config.json` in both modes (corrected 2026-12-23 by the engineer; this note first named `.claude/settings.json`); both CLIs stay baked into the dev container image; an existing seeded agy settings file is not rewritten.
+- Round 3, my calls unless you say otherwise: `codeo` typed on your own machine keeps choosing `agy` when `agy` is on `PATH` and `claude` is not, with its one-line notice (Q1's answer); the round is a short second plan file that names what it replaces in the first; F4's three untrue statements are fixed as written in qc.md.
 
 ## Outcome
 
@@ -110,3 +146,4 @@ sequenced:  none
 - 2026-12-23 — Q1-Q5 raised · cost: codeo 1.7.0 · 3m · fable-5-2 84k in + 668k cached / 5k out · sonnet-5-6 372k in + 2.5M cached / 27k out · time: model 3m21s · tools 0m07s · network 0m01s · engineer 0m00s · idle 0m00s · wall 3m29s · on linux-x86_64
 - 2026-12-23 — Q1-Q5 answered, draft presented for approval · cost: codeo 1.7.0 · 7m · fable-5-2 84k in + 668k cached / 5k out · sonnet-5-6 463k in + 3.6M cached / 49k out · time: model 5m37s · tools 0m07s · network 0m05s · engineer 1m18s · idle 0m00s · wall 7m07s · on linux-x86_64
 - 2026-12-23 — planned: docs/plans/2026-12-23-single-engine-host-modes-568.md (engineering:architecture and system-design structure not invoked; decisions recorded in Q1-Q5) · cost: codeo 1.7.0 · 8m · fable-5-2 84k in + 668k cached / 5k out · sonnet-5-6 466k in + 4.3M cached / 52k out · time: model 5m55s · tools 0m07s · network 0m15s · engineer 1m40s · idle 0m00s · wall 7m57s · on linux-x86_64
+- 2026-12-23 — round 3: Q6-Q8 raised · cost: codeo 1.7.0 · 1m · fable-5-2 334k in + 697k cached / 8k out · time: model 1m27s · tools 0m03s · network 0m01s · engineer 0m00s · idle 0m00s · wall 1m31s · on linux-x86_64
