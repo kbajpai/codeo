@@ -2698,7 +2698,20 @@ POOLSTUB
     grep -qE '^#9 .* mac$' <<<"$cm_out" || fail "responding host omitted on partial failure: $cm_out"
 }
 
+# The tool directory holds the host's own bash and lock and hash tools: on a Mac /usr/bin and /bin have bash 3.2 and no flock.
+t_harness_tool_dir_has_the_hosts_tools() {
+    cm_setup "$current"
+    [[ "$cm_dir/sys/bash" -ef "$bash_abs" ]] || fail "sys/bash is not $bash_abs"
+    local t
+    for t in flock jq sha256sum shasum; do
+        command -v "$t" >/dev/null 2>&1 || continue
+        [[ -x "$cm_dir/sys/$t" ]] || fail "sys/$t is missing"
+    done
+    [[ "$scratch" == "$(cd "$scratch" && pwd -P)" ]] || fail "scratch is not a physical path: $scratch"
+}
+
 cases=(
+    t_harness_tool_dir_has_the_hosts_tools
     t_stale_container_script_warns_to_run_update
     t_list_sandbox_lock_without_trailing_newline
     t_list_pool_aware_on_controller

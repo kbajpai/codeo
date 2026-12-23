@@ -143,7 +143,7 @@ t_check_failures_are_1_not_100() {
             checksum) printf '%s  .devcontainer/codeo\n' 0000000000000000000000000000000000000000000000000000000000000000 >"$cm_dir/body_SHA256SUMS" ;;
             version) ;;
             nocmp) rm -f "$cm_dir/sys/cmp" "$cm_dir/bin/cmp" ;;
-            nosha) rm -f "$cm_dir/sys/sha256sum" "$cm_dir/bin/sha256sum" ;;
+            nosha) rm -f "$cm_dir/sys/sha256sum" "$cm_dir/sys/shasum" "$cm_dir/bin/sha256sum" ;;
         esac
         printf '#!/bin/bash\n# changed container\n' >"$cm_dir/body_codeo-container.sh"
         if [[ "$c" == version ]]; then cm_run update --check --version v9.9.9; else cm_run update --check; fi

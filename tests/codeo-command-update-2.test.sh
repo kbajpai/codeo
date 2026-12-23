@@ -434,21 +434,23 @@ t_update_shasum_fallback() {
     local before
     update_setup "$current-shasum"
     update_sums
-    rm -f "$cm_dir/sys/sha256sum"
-    printf '#!/bin/bash\necho "shasum $*" >>"%s/calls"\nshift 2\nexec "%s" "$@"\n' "$cm_dir" "$(command -v sha256sum)" >"$cm_dir/bin/shasum"
+    rm -f "$cm_dir/sys/sha256sum" "$cm_dir/sys/shasum"
+    local real_sha
+    real_sha=$(command -v sha256sum) || real_sha="$(command -v shasum) -a 256"
+    printf '#!/bin/bash\necho "shasum $*" >>"%s/calls"\nshift 2\nexec %s "$@"\n' "$cm_dir" "$real_sha" >"$cm_dir/bin/shasum"
     chmod +x "$cm_dir/bin/shasum"
     cm_run update
     expect_update_ok
     grep -q '^shasum -a 256 ' "$cm_dir/calls" || fail "shasum was not used"
     update_setup "$current-neither"
     update_sums
-    rm -f "$cm_dir/sys/sha256sum"
+    rm -f "$cm_dir/sys/sha256sum" "$cm_dir/sys/shasum"
     before=$(update_snapshot)
     cm_run update
     expect_update_untouched "$before" "neither sha256sum nor shasum"
     update_setup "$current-neither-nosums"
     echo 404 >"$cm_dir/status_SHA256SUMS"
-    rm -f "$cm_dir/sys/sha256sum"
+    rm -f "$cm_dir/sys/sha256sum" "$cm_dir/sys/shasum"
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "no sums, no hash tool: exit $cm_status: $cm_err"
     [[ "$cm_err" == "codeo: note: this release publishes no SHA256SUMS; the downloads were not verified" ]] || fail "stderr: $cm_err"
