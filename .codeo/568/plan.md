@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3 (send-back from qc.md round 2). Q6-Q8 are answered; the draft `.codeo/568/plan-draft.md` awaits approval. Q1-Q5 stand.
+Round 3 planned and approved; nothing is open. Next is `/codeo:implement` with the second plan file.
 
 ## Questions
 
@@ -124,15 +124,6 @@ Round 3 (send-back from qc.md round 2). Q6-Q8 are answered; the draft `.codeo/56
 - Later work, to file with `/codeo:issue` in a home checkout (this checkout's role refuses it): send the engine along with a host service or pool `start` request, so the issue container matches the session that ran init and `codeo go --engine agy` needs no setup on the host (Q6).
 - Later work, to file with `/codeo:issue` in a home checkout: with both engines installed, a failure in the Claude half of `install.sh` or `codeo update` should not stop the `agy` half, and the message should say which one was updated (Q7, qc.md F7).
 
-### Footprint
-
-```
-files:      install.sh, templates/containers/**, templates/containers.manifest, .devcontainer/**, scripts/doctor.sh, tests/**, docs/**, README.md, changelog.d/568.md
-wiki:       none
-exclusive:  none
-sequenced:  beside #566 — shared files (implement.md Q1); beside #570 — shared files (implement.md Q2); beside #571 — shared tests and its plan file (implement.md Q5)
-```
-
 ## Outcome
 
 Plan: `docs/plans/2026-12-23-single-engine-host-modes-568.md` (an implementation plan, nine tasks; no reference doc). Approved by the engineer on 2026-12-23. The plan file is left uncommitted for review.
@@ -149,6 +140,27 @@ Plan: `docs/plans/2026-12-23-single-engine-host-modes-568.md` (an implementation
 
 **Documentation to change.** `README.md`, `docs/quickstart.md`, `docs/installing.md`, `docs/setting-up.md`, `docs/updating.md`, `docs/review-engine.md`, `docs/skills.md`, `.devcontainer/README.md`, `codeo.1`. The GitHub Wiki is refreshed with `/codeo:wiki` after merge.
 
+### Round 2 — 2026-12-23
+
+(send-back from qc.md round 2)
+
+Plan: `docs/plans/2026-12-23-single-engine-host-modes-qc2-568.md` (six tasks). Approved by the engineer on 2026-12-23. The plan file is left uncommitted for review. It adds to the first plan and replaces one line of it.
+
+**Decided.** A host service or pool host uses the saved engine, else `claude`, with no `PATH` guess (Q6). F5, F6, F8 and F10 are in; F7 is later work (Q7). A task proves by hand that `agy` loads an installed plugin unattended (Q8).
+
+**Rejected.** The engine travelling with the request in this issue; fixing the partial-install handling here.
+
+**Documentation to change.** `.devcontainer/README.md`, `docs/installing.md`, `docs/uninstalling.md`, `codeo.1`, the `agy` findings page. No wiki module.
+
+### Footprint
+
+```
+files:      install.sh, templates/containers/**, templates/containers.manifest, .devcontainer/**, scripts/doctor.sh, tests/**, docs/**, README.md, changelog.d/568.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #566 — shared files (implement.md Q1); beside #570 — shared files (implement.md Q2); beside #571 — shared tests and its plan file (implement.md Q5)
+```
+
 ## Log
 
 - 2026-12-23 — Q1-Q5 raised · cost: codeo 1.7.0 · 3m · fable-5-2 84k in + 668k cached / 5k out · sonnet-5-6 372k in + 2.5M cached / 27k out · time: model 3m21s · tools 0m07s · network 0m01s · engineer 0m00s · idle 0m00s · wall 3m29s · on linux-x86_64
@@ -156,3 +168,4 @@ Plan: `docs/plans/2026-12-23-single-engine-host-modes-568.md` (an implementation
 - 2026-12-23 — planned: docs/plans/2026-12-23-single-engine-host-modes-568.md (engineering:architecture and system-design structure not invoked; decisions recorded in Q1-Q5) · cost: codeo 1.7.0 · 8m · fable-5-2 84k in + 668k cached / 5k out · sonnet-5-6 466k in + 4.3M cached / 52k out · time: model 5m55s · tools 0m07s · network 0m15s · engineer 1m40s · idle 0m00s · wall 7m57s · on linux-x86_64
 - 2026-12-23 — round 3: Q6-Q8 raised · cost: codeo 1.7.0 · 1m · fable-5-2 334k in + 697k cached / 8k out · time: model 1m27s · tools 0m03s · network 0m01s · engineer 0m00s · idle 0m00s · wall 1m31s · on linux-x86_64
 - 2026-12-23 — round 3: Q6-Q8 answered, draft presented for approval · cost: codeo 1.7.0 · 5m · fable-5-2 336k in + 1M cached / 9k out · sonnet-5-6 220k in + 1.5M cached / 14k out · time: model 3m08s · tools 0m03s · network 0m07s · engineer 1m15s · idle 0m00s · wall 4m33s · on linux-x86_64
+- 2026-12-23 — planned: docs/plans/2026-12-23-single-engine-host-modes-qc2-568.md (round 3; two follow-ups noted, to file from a home checkout) · cost: codeo 1.7.0 · 5m · fable-5-2 336k in + 1M cached / 9k out · sonnet-5-6 221k in + 2.1M cached / 17k out · time: model 3m24s · tools 0m03s · network 0m16s · engineer 1m42s · idle 0m00s · wall 5m25s · on linux-x86_64
