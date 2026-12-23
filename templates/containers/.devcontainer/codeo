@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 199
+# codeo-template: 200
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -1163,6 +1163,10 @@ DESCRIPTION
   answer, codeo issue refuses (a second container here could duplicate the one on that host) and go stops at
   the container step, naming the host and codeo serve remove <name>, which drops it from the pool. It runs only on the controller of a pool; a worker refuses it.
   --sandbox is refused (exit 1) when the engine is agy.
+  Under agy the init step runs agy --print, only in the home container; with a home checkout go stops at the home
+  step. That run allows every command without asking, in place of the saved ask list (sudo still asks; the saved
+  deny rules stay, but they do not stop a shell command): as under claude, a shell command there can read the
+  container's gh token.
 
 OPTIONS
   --container  start a dev container
@@ -4544,7 +4548,7 @@ home_pick() {
         hm_clone=$PWD
         return 0
     fi
-    hm_err="no home container and no home checkout: run codeo home, sign in to claude in it with codeo shell home, then run this again"
+    hm_err="no home container and no home checkout: run codeo home, sign in to $engine in it with codeo shell home, then run this again"
     return 1
 }
 
@@ -4595,6 +4599,14 @@ go_fail() {
     printf 'codeo: go: %s: %s\n' "$1" "$2" >&2
     [[ -z "${3:-}" ]] || sed 's/^/    /' <<<"$3" >&2
     exit 1
+}
+
+# go_agy_settings <home> <tmp>: the --settings of the unattended agy init, for a home container with that $HOME and
+# $TMPDIR. It allows every command and its ask list replaces the saved one; with no deny key the saved deny rules stay.
+# Those stop agy's file tool, not a shell command, which can read the container's gh token, as under claude.
+go_agy_settings() {
+    jq -cn --arg h "$1" --arg t "$2" '{permissions: {ask: ["command(sudo)"], allow: ["command(*)",
+        "read_file(\($h)/.gemini/config/plugins/codeo)", "read_file(\($t))", "write_file(\($t))"]}}'
 }
 
 # go_branches <N> <step>: print every origin branch holding .codeo/<N>/init.md; a failed lookup is one go line.
@@ -4814,6 +4826,7 @@ go_start_container() {
 # cmd_go <N> [--container|--sandbox] [--engine claude|agy] [--yes]: start issue N and open its container, running the
 # project's scripts in the home (home_pick), in steps (home, branch, board, leases, init, verify, container); a failed
 # step prints "go: <step>: <reason>" (and, for init and verify, the run's result text) and the later steps do not run.
+# Under agy, init runs only in the home container; a home checkout is refused before anything is read or claimed.
 # Only a Ready card starts; init runs with CODEO_LAUNCH=caller, so the container is started here by go_start_container.
 # Prints "container: <name>" ("sandbox:" for a sandbox), "branch: <branch>" and "host: <name>" (local, or the pool
 # host); everything else goes to stderr. A run that reports permission denials but pushed its one branch is a note,
@@ -4852,6 +4865,8 @@ cmd_go() {
     go_step_tag="[1/7] home"
     prog_step_start "$go_step_tag" "checking home..."
     home_pick || go_fail home "${hm_err}"
+    [[ "$engine" != agy || "$hm_mode" != clone ]] ||
+        go_fail home "unattended agy init runs only in the home container; run agy in this checkout and /codeo:init #$n yourself, or use the home container (codeo home)"
     prog_spin_stop
     go_keychain_gate
     home_sync_entry
@@ -4869,11 +4884,18 @@ cmd_go() {
     rm -f "$errf"
     mkdir -p "$dir" 2>/dev/null || go_fail home "could not create $dir"
     command -v jq >/dev/null 2>&1 || go_fail home "jq is not installed"
-    if ! home_exec bash -c 'command -v claude' >/dev/null 2>&1; then
+    if ! home_exec bash -c "command -v $engine" >/dev/null 2>&1; then
         if [[ "$hm_mode" == container ]]; then
-            go_fail home "claude is not installed in the home container; run codeo home --rebuild"
+            go_fail home "$engine is not installed in the home container; run codeo home --rebuild"
         fi
-        go_fail home "claude is not installed"
+        go_fail home "$engine is not installed"
+    fi
+    local agy_settings="" paths
+    if [[ "$engine" == agy ]]; then
+        # The container's $HOME and $TMPDIR, not this host's.
+        paths=$(home_exec bash -c 'printf "%s\n%s\n" "$HOME" "${TMPDIR:-/tmp}"' 2>/dev/null) || paths=""
+        [[ "$paths" == /*$'\n'/* ]] || go_fail home "could not read HOME and TMPDIR in the home container"
+        agy_settings=$(go_agy_settings "${paths%%$'\n'*}" "${paths#*$'\n'}") || go_fail home "could not build the agy settings"
     fi
     prog_step_done "$go_step_tag" "ready"
 
@@ -4937,32 +4959,47 @@ cmd_go() {
     prog_step_start "$go_step_tag" "running /codeo:init #$n..." 1
     errf=$(mktemp) || go_fail init "could not create a temporary file"
     rc=0
-    out=$(home_exec env CODEO_LAUNCH=caller claude -p "/codeo:init #$n --approved" --output-format json --permission-prompts none \
-        --allowedTools Skill Read Glob Grep Write Edit Bash 2>"$errf") || rc=$?
+    # The result text and the denials are named differently by the two engines.
+    local text_key=.result denied_key=permission_denials denied_name='.tool_name'
+    if [[ "$engine" == agy ]]; then
+        text_key=.response denied_key=denied_actions denied_name='(.display_name // .action)'
+        out=$(home_exec env CODEO_LAUNCH=caller CODEO_HOST_MODE=agy agy --print "/codeo:init #$n --approved" --output-format json \
+            --mode accept-edits --settings "$agy_settings" 2>"$errf") || rc=$?
+    else
+        out=$(home_exec env CODEO_LAUNCH=caller claude -p "/codeo:init #$n --approved" --output-format json --permission-prompts none \
+            --allowedTools Skill Read Glob Grep Write Edit Bash 2>"$errf") || rc=$?
+    fi
     berr=$(grep -v '^[[:space:]]*$' "$errf" | tail -n 1) || berr=""
     rm -f "$errf"
-    result=$(jq -r 'if (.result | type) == "string" then .result else "" end' <<<"$out" 2>/dev/null) || result=""
+    result=$(jq -r "if ($text_key | type) == \"string\" then $text_key else \"\" end" <<<"$out" 2>/dev/null) || result=""
     go_init_fail() {
         [[ -z "$go_step_tag" ]] || prog_step_fail "$go_step_tag" "failed"
         go_step_tag=""
         printf 'codeo: go: init: %s\n' "$1" >&2
         [[ -z "$result" ]] || sed 's/^/    /' <<<"$result" >&2
-        [[ "$hm_mode" != container ]] || echo "codeo: go: init: if claude is signed out, sign in with codeo shell home" >&2
+        [[ "$hm_mode" != container ]] || echo "codeo: go: init: if $engine is signed out, sign in with codeo shell home" >&2
         exit 1
     }
-    [[ $rc -eq 0 ]] || go_init_fail "claude exited $rc${berr:+: $berr}"
-    jq -e . >/dev/null 2>&1 <<<"$out" || go_init_fail "claude's output is not JSON"
-    jq -e 'type == "object"' >/dev/null 2>&1 <<<"$out" || go_init_fail "claude's output is not a JSON object"
+    [[ $rc -eq 0 ]] || go_init_fail "$engine exited $rc${berr:+: $berr}"
+    jq -e . >/dev/null 2>&1 <<<"$out" || go_init_fail "$engine's output is not JSON"
+    jq -e 'type == "object"' >/dev/null 2>&1 <<<"$out" || go_init_fail "$engine's output is not a JSON object"
     local subtype is_error denied
-    subtype=$(jq -r 'if (.subtype | type) == "string" then .subtype else "" end' <<<"$out") || go_init_fail "could not read subtype from claude's output"
-    is_error=$(jq -r 'if .is_error == true then "true" else "false" end' <<<"$out") || go_init_fail "could not read is_error from claude's output"
-    if [[ "$subtype" != success || "$is_error" == true ]]; then
-        go_init_fail "the run did not succeed (${subtype:-no subtype})"
+    if [[ "$engine" == agy ]]; then
+        # SUCCESS does not mean the work ran: a refused call leaves it, so the denials and the branch are checked too.
+        subtype=$(jq -r 'if .finished_reason == "print_timeout" then "print_timeout" elif (.status | type) == "string" then .status else "" end' <<<"$out") ||
+            go_init_fail "could not read status from agy's output"
+        [[ "$subtype" == SUCCESS ]] || go_init_fail "the run did not succeed (${subtype:-no status})"
+    else
+        subtype=$(jq -r 'if (.subtype | type) == "string" then .subtype else "" end' <<<"$out") || go_init_fail "could not read subtype from claude's output"
+        is_error=$(jq -r 'if .is_error == true then "true" else "false" end' <<<"$out") || go_init_fail "could not read is_error from claude's output"
+        if [[ "$subtype" != success || "$is_error" == true ]]; then
+            go_init_fail "the run did not succeed (${subtype:-no subtype})"
+        fi
     fi
-    jq -e '(.permission_denials // []) | type == "array"' >/dev/null 2>&1 <<<"$out" ||
-        go_init_fail "permission_denials in claude's output is not a list"
-    denied=$(jq -r '[(.permission_denials // [])[] | if type == "object" and (.tool_name | type) == "string" then .tool_name else "unknown" end] | join(", ")' <<<"$out") ||
-        go_init_fail "could not read permission_denials from claude's output"
+    jq -e "(.$denied_key // []) | type == \"array\"" >/dev/null 2>&1 <<<"$out" ||
+        go_init_fail "$denied_key in $engine's output is not a list"
+    denied=$(jq -r "[(.$denied_key // [])[] | if type == \"object\" and ($denied_name | type) == \"string\" then $denied_name else \"unknown\" end] | join(\", \")" <<<"$out") ||
+        go_init_fail "could not read $denied_key from $engine's output"
     prog_step_done "$go_step_tag" "done"
 
     go_step_tag="[6/7] verify"
@@ -5185,6 +5222,9 @@ Live step progress is written to stderr (animated on a TTY, plain lines when pip
 It ends by printing the kind and name, the branch and a \fBhost:\fR line, the pool host's name, the address a single-host service answers on, or \fBlocal\fR when the container started here without a service.
 Without a service and with no pool, \fBcodeo go\fR starts the container on this machine. When a pool host did not answer, \fBcodeo issue\fR refuses (a second container here could duplicate the one on that host) and \fBcodeo go\fR stops at the container step, naming the host and \fBcodeo serve remove\fR \fIname\fR, which drops it from the pool.
 It runs only on the controller of a pool; a worker refuses it.
+\fB\-\-sandbox\fR is refused (exit 1) when the engine is \fBagy\fR.
+Under \fBagy\fR the init step runs \fBagy \-\-print\fR, only in the home container; with a home checkout \fBcodeo go\fR stops at the home step.
+That run allows every command without asking, in place of the saved ask list (\fBsudo\fR still asks; the saved deny rules stay, but they do not stop a shell command): as under \fBclaude\fR, a shell command there can read the container's \fBgh\fR token.
 .TP
 \fBcodeo done\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR]
 Prove issue \fIN\fR is finished (issue closed, pull request merged, branch gone from origin), in the home container (a home checkout when \fBCODEO_HOME_CLONE\fR names one; the current directory when it is a home checkout and there is no home container), and only then remove its container or sandbox, as \fBcodeo rm\fR does without \fB\-\-force\fR.
