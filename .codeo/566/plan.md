@@ -1,0 +1,80 @@
+# Issue #566 — plan
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/566 |
+| Branch | `feat/566-enforce-local-codeo-gate-results` |
+| Updated | 2026-12-23 |
+
+## Where this stands
+
+Explored `scripts/gate.sh`, `tools/rulesets.sh`, `.github/rulesets/`, `scripts/doctor.sh` and the gate docs. Q1-Q5 are open; nothing is drafted until they are answered. Next: answer them under each `**Answer:**`, then run `/codeo:plan` again.
+
+## Questions
+
+### Q1 — Which ruleset file carries the `codeo/gate` check, and how does `tools/rulesets.sh` treat it beside `main-checks`?
+
+**Why it matters:** `codeo/gate` (local mode) and `main-checks` (`tests` + `qc-verdict` from GitHub Actions) cannot both be active: whichever mode is off has nothing posting its check, so its ruleset would block every merge. Today `tools/rulesets.sh` knows nothing about modes: it compares and applies every file as written, `main-checks.json` says `active` while the live ruleset is disabled, so `check` already reports `main-checks: enforcement differs` on `kbajpai/codeo`, and `apply` would switch `main-checks` back on. The answer decides whether the tool changes behaviour or only gains a file, and what the "switching modes" doc section says.
+**Options:**
+- **A: a new file `.github/rulesets/codeo-gate.json`, and `tools/rulesets.sh` follows the committed `gate.mode` (recommended).** The file requires `codeo/gate` on `~DEFAULT_BRANCH`, `bypass_actors: []`, `strict_required_status_checks_policy: false` (the gate validates a trial merge and re-checks the base itself; strict would block the gate's own merge of a branch that is behind `main`). Under a committed `local`, `check` expects `codeo-gate` active and `main-checks` disabled, and `apply` sends them that way; under `github`, the reverse. Switching modes is then: change `gate.mode`, merge, run `bash tools/rulesets.sh apply`. `check` goes green on this repository for the first time under `local`.
+- **B: the new file only; the tool stays mode-blind.** Both files say `active`; whoever switches modes disables the other ruleset by hand in GitHub's settings, and `check` keeps reporting the disabled one as `enforcement differs`. Less code, but `apply` under `local` would activate `main-checks` and lock `main` until someone disables it again.
+- **C: add the check to `default-branch.json`.** Not recommended: that ruleset lets the Admin role bypass in `pull_request` mode, so the owner could still merge an unvalidated PR, which is the gap this issue closes.
+
+**Answer:**
+
+### Q2 — Is the status context fixed as `codeo/gate`, or configurable (`gate.statusContext`)?
+
+**Why it matters:** a key means one more entry in `lib/config-keys.tsv`, `gate.sh settings`, the docs and tests, and a second place (the ruleset file) that must be edited to match or merging locks.
+**Options:**
+- **Fixed `codeo/gate` (recommended).** One name in the script, the ruleset file and the docs. A key can be added later if a project ever needs a second gate on one repository.
+- **Configurable, default `codeo/gate`.** `tools/rulesets.sh check` would also compare the file's context with the setting.
+
+**Answer:**
+
+### Q3 — What does `codeo gate run <PR#> --no-merge` leave on the head commit when every gate passes?
+
+**Why it matters:** the acceptance criteria say `success` is posted "immediately before merging", and `--no-merge` never merges. A `success` it leaves behind stays on that SHA for good: with the ruleset active, anyone could then merge by hand later, against a `main` that has moved since the validation (the ruleset cannot be strict, see Q1). It decides one branch of `run_pr` and one test.
+**Options:**
+- **A: no `success`; it ends as `pending` with the description `validated with --no-merge; not merged` (recommended).** `pending` at start, `failure` on a failed gate, as a merging run. Only a merging run's final step can unblock the Merge button, so the gate stays the only way in. The proof comment still records the green run.
+- **B: `success`, like a merging run.** `--no-merge` becomes "validate, then let me press Merge myself". Simpler to explain, but a hand merge is no longer tied to the base that was validated.
+
+**Answer:**
+
+### Q4 — What does a run do when the status call itself fails (network, token without status permission)?
+
+**Why it matters:** it sets the exit code and whether the merge is attempted. With the ruleset active, a missing `success` means `gh pr merge` is refused anyway; without the ruleset (a project on a plan with no rulesets) the merge would go through with no status. These are the calls I would make; say which to change.
+**Options:**
+- **A: fail closed on `success` only (recommended).** A failed `pending` or `failure` write is a one-line warning and the run goes on, as a failed comment is today. A failed `success` write stops the run with exit 4 (infrastructure), nothing merged, label kept, so `watch` naps and retries.
+- **B: every status write is best effort.** Warn and carry on to the merge; with the ruleset active the merge then fails with exit 4 through `merge_pr`, with GitHub's message.
+- **C: every status write is required.** A failed `pending` at start stops the run with exit 4 before any gate runs.
+
+Along with either: a run that ends 3 (head or `main` moved) leaves `pending` with `re-validation pending`; a run that ends 4 after the first write posts `error`, best effort, and so does a merge that fails after `success` was posted; a killed run leaves the `pending` it wrote, which the next run overwrites. `--dry-run` writes nothing. The status is posted in every project under `gate.mode` `local`, with or without the ruleset.
+
+**Answer:**
+
+### Q5 — Do `codeo gate queue` and `/codeo:doctor` change in this issue?
+
+**Why it matters:** both are named as open in the issue and neither is in the acceptance criteria; each adds files, tests and doc pages to the plan.
+**Options:**
+- **Neither (recommended).** `queue` stays label-only: GitHub already shows a required check with no status as "Expected", `queue` runs on machines that are not the gatekeeper, and `unqueue` would leave a stale `pending`. `/codeo:doctor` keeps saying `not checked, gate.mode is local`; `bash tools/rulesets.sh check` is the check that the ruleset is live, and the docs say so. A doctor row for it (which must not fail projects that cannot have rulesets, or this repository between the merge and the post-merge `apply`) goes to its own issue through `/codeo:issue`.
+- **`queue` posts `pending` (`queued`).** The PR shows the check as pending from the moment it is queued.
+- **A `ruleset-gate` doctor row now.** Under a committed `local`: `ok` when the base branch requires `codeo/gate`, ⚠️ `unverified` when it does not or rulesets are unavailable; it never fails. Touches `scripts/doctor.sh`, the doctor tests and the check counts in `docs/skills.md` and `docs/troubleshooting.md`.
+- **Both.**
+
+**Answer:**
+
+## Notes
+
+- Engine cue: none typed; `CODEO_REVIEW_DEFAULT` unset, so no agy review.
+- No invariants document, no shared environment and no `wiki` module are configured: no invariants check, no lease marker, footprint `wiki: none`.
+- Known limit, not a question: the gatekeeper posts the status with its own `gh` token, so the ruleset entry can carry no `integration_id`, and any account or app with write access to commit statuses can post `codeo/gate`. Closing that needs the dedicated GitHub App the issue puts out of scope; the docs task will state it.
+- Found while exploring, outside this issue: `.github/rulesets/default-branch.json` requires 1 approving review while `CONTRIBUTING.md` and `docs/release-checklist.md` say the live ruleset requires 0 under the local gate, so `tools/rulesets.sh check` reports a difference there too. A later issue should settle which is right.
+- One pull request; shape will be a plan under `docs/plans/` (`2026-12-23-gate-commit-status-required-check-566.md`), with documentation tasks for `docs/gate.md`, `docs/release-checklist.md`, `CONTRIBUTING.md`, `docs/troubleshooting.md` and `changelog.d/566.md`.
+
+## Outcome
+
+_Pending — written at the hand-off._
+
+## Log
+
+- 2026-12-23 — Q1-Q5 raised · cost: codeo 1.7.0 · 2m · fable-5-2 100k in + 804k cached / 11k out · time: model 1m49s · tools 0m04s · network 0m01s · engineer 0m00s · idle 0m00s · wall 1m54s · on linux-x86_64
