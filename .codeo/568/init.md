@@ -46,4 +46,4 @@ install and update are still Claude-first, `codeo go` has no `agy` path, and doc
 
 ## Log
 
-- 2026-12-23 — initialized: branch feat/568-wire-single-engine-host-modes off main at 0bf4a838560d291c63e1e223b77d25bbaa42e555 · cost: codeo 1.7.0 · 0m · sonnet-5-6 55k in + 269k cached / 4k out · time:  · time: model 0m21s · tools 0m01s · network 0m05s · engineer 0m00s · idle 0m00s · wall 0m27s · on linux-x86_64
+- 2026-12-23 — initialized: branch feat/568-wire-single-engine-host-modes off main at 0bf4a838560d291c63e1e223b77d25bbaa42e555 · cost: codeo 1.7.0 · 0m · sonnet-5-6 55k in + 269k cached / 4k out · time: model 0m21s · tools 0m01s · network 0m05s · engineer 0m00s · idle 0m00s · wall 0m27s · on linux-x86_64
