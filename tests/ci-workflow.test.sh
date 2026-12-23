@@ -160,12 +160,25 @@ mac_check_checks_host_scripts_with_bin_bash_first() {
     grep -Fq '/bin/bash -n' "$repo/tests/mac-check.sh" || fail "mac-check.sh does not run /bin/bash -n"
 }
 
+mac_check_runs_every_codeo_command_suite() {
+    local line selected f
+    line=$(grep -E '^patterns=\(' "$repo/tests/mac-check.sh" || true)
+    line=${line#patterns=(}
+    line=${line%%)*}
+    # shellcheck disable=SC2086  # the patterns are separate words
+    selected=$(cd "$repo" && bash tests/run.sh --list $line 2>/dev/null || true)
+    for f in "$repo"/tests/codeo-command*.test.sh; do
+        [[ "$selected" == *"${f##*/}"* ]] || fail "mac-check does not run ${f##*/}"
+    done
+}
+
 cases=(tests_job_is_an_aggregator_that_always_runs tests_job_requires_every_result_to_be_success
     containers_job_checks_the_rendered_files shard_job_is_a_six_way_matrix_of_run_sh
     every_shard_number_is_listed_once main_checks_ruleset_still_requires_tests
     shellcheck_job_runs_the_pinned_release_with_a_checksum ruleset_requires_no_new_check
     macos_job_is_outside_the_aggregator mac_check_patterns_each_select_a_test_file
-    mac_check_runs_every_pattern_in_one_call mac_check_checks_host_scripts_with_bin_bash_first)
+    mac_check_runs_every_pattern_in_one_call mac_check_checks_host_scripts_with_bin_bash_first
+    mac_check_runs_every_codeo_command_suite)
 for c in "${cases[@]}"; do
     current=$c
     "$c"
