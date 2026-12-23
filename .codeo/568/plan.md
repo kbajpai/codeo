@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3 (send-back from qc.md round 2). Q6-Q8 are open; Q1-Q5 stand. The earlier outcome below is unchanged until they are answered.
+Round 3 (send-back from qc.md round 2). Q6-Q8 are answered; the draft `.codeo/568/plan-draft.md` awaits approval. Q1-Q5 stand.
 
 ## Questions
 
@@ -79,6 +79,8 @@ Round 3 (send-back from qc.md round 2). Q6-Q8 are open; Q1-Q5 stand. The earlier
 - **(c) Both:** (a) now, and (b) filed as its own issue.
 
 **Answer:**
+(c) — saved engine only now, file engine-in-request as its own follow-up issue.
+(Answered in the conversation, 2026-12-23; recorded here.)
 
 ### Q7 — Which of QC's non-blocking findings go into this round?
 
@@ -94,6 +96,8 @@ Round 3 (send-back from qc.md round 2). Q6-Q8 are open; Q1-Q5 stand. The earlier
 - **(c) Only the blocking ones;** the rest are filed.
 
 **Answer:**
+(a) — four in, file the install.sh partial-failure handling as its own issue.
+(Answered in the conversation, 2026-12-23; recorded here.)
 
 ### Q8 — May a task prove, in this container, that `agy` loads an installed plugin in an unattended run?
 
@@ -104,6 +108,8 @@ Round 3 (send-back from qc.md round 2). Q6-Q8 are open; Q1-Q5 stand. The earlier
 - **(c) No probe; you run one real `codeo go <N> --engine agy` on a throwaway Ready issue before merge.**
 
 **Answer:**
+(a) — yes, run the codeo-probe unattended check in this container and remove it afterwards.
+(Answered in the conversation, 2026-12-23; recorded here.)
 
 ## Notes
 
@@ -115,6 +121,8 @@ Round 3 (send-back from qc.md round 2). Q6-Q8 are open; Q1-Q5 stand. The earlier
   - `docs/setting-up.md:187` wrongly says `~/.gemini` is not on a volume.
 - My calls unless you say otherwise: the version pin (`plugin.repo`, `plugin.ref`, `plugin.sha`, `plugin.allow`) keeps being read from `.codeo/config.json` in both modes (corrected 2026-12-23 by the engineer; this note first named `.claude/settings.json`); both CLIs stay baked into the dev container image; an existing seeded agy settings file is not rewritten.
 - Round 3, my calls unless you say otherwise: `codeo` typed on your own machine keeps choosing `agy` when `agy` is on `PATH` and `claude` is not, with its one-line notice (Q1's answer); the round is a short second plan file that names what it replaces in the first; F4's three untrue statements are fixed as written in qc.md.
+- Later work, to file with `/codeo:issue` in a home checkout (this checkout's role refuses it): send the engine along with a host service or pool `start` request, so the issue container matches the session that ran init and `codeo go --engine agy` needs no setup on the host (Q6).
+- Later work, to file with `/codeo:issue` in a home checkout: with both engines installed, a failure in the Claude half of `install.sh` or `codeo update` should not stop the `agy` half, and the message should say which one was updated (Q7, qc.md F7).
 
 ## Outcome
 
@@ -147,3 +155,4 @@ sequenced:  none
 - 2026-12-23 — Q1-Q5 answered, draft presented for approval · cost: codeo 1.7.0 · 7m · fable-5-2 84k in + 668k cached / 5k out · sonnet-5-6 463k in + 3.6M cached / 49k out · time: model 5m37s · tools 0m07s · network 0m05s · engineer 1m18s · idle 0m00s · wall 7m07s · on linux-x86_64
 - 2026-12-23 — planned: docs/plans/2026-12-23-single-engine-host-modes-568.md (engineering:architecture and system-design structure not invoked; decisions recorded in Q1-Q5) · cost: codeo 1.7.0 · 8m · fable-5-2 84k in + 668k cached / 5k out · sonnet-5-6 466k in + 4.3M cached / 52k out · time: model 5m55s · tools 0m07s · network 0m15s · engineer 1m40s · idle 0m00s · wall 7m57s · on linux-x86_64
 - 2026-12-23 — round 3: Q6-Q8 raised · cost: codeo 1.7.0 · 1m · fable-5-2 334k in + 697k cached / 8k out · time: model 1m27s · tools 0m03s · network 0m01s · engineer 0m00s · idle 0m00s · wall 1m31s · on linux-x86_64
+- 2026-12-23 — round 3: Q6-Q8 answered, draft presented for approval · cost: codeo 1.7.0 · 5m · fable-5-2 336k in + 1M cached / 9k out · sonnet-5-6 220k in + 1.5M cached / 14k out · time: model 3m08s · tools 0m03s · network 0m07s · engineer 1m15s · idle 0m00s · wall 4m33s · on linux-x86_64
