@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 64
+# codeo-template: 65
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -513,6 +513,21 @@ cap_exit() {
     # A failure that came from die repeats its message last, after the output.
     if [[ -n "$cap_die_msg" ]]; then echo "$cap_die_msg" >&2; fi
 }
+# docker_step <failure message> <docker arguments...>: run docker with stdout untouched and its stderr redacted onto
+# stderr; when it fails, die with the message and Docker's last stderr line, which cap_exit repeats after the log.
+docker_step() {
+    local msg=$1 err='' rc=0 last
+    shift
+    { err=$(docker "$@" 2>&1 1>&3) || rc=$?; } 3>&1
+    if [[ -n "$err" ]]; then
+        err=$(printf '%s\n' "$err" | redact_stream)
+        printf '%s\n' "$err" >&2
+    fi
+    [[ "$rc" -ne 0 ]] || return 0
+    last=${err##*$'\n'}
+    last=${last%$'\r'}
+    die "$msg${last:+: $last}"
+}
 
 # redact_url <url>: print the url without the user[:password]@ of a scheme:// url; an scp-style url is unchanged.
 redact_url() {
@@ -973,13 +988,13 @@ ensure_container() {
     check_volume "$name" "$ref"
     # Last: the old container goes only once the image is built and the volume is known usable.
     if [[ "$rebuild" == 1 && "$state" != missing ]]; then
-        docker rm -f "$name"
+        docker_step "could not remove the old container $name" rm -f "$name"
         if [[ "$tracked" == 1 ]]; then
             track mark "$n" container "$name" removed
         fi
     fi
     if [[ "$volume_missing" == 1 ]]; then
-        docker volume create --label "codeo.owner=$owner" --label "codeo.repo=$(repo_id)" --label "codeo.branch=$ref" "$name" >/dev/null
+        docker_step "could not create the volume $name" volume create --label "codeo.owner=$owner" --label "codeo.repo=$(repo_id)" --label "codeo.branch=$ref" "$name" >/dev/null
     fi
     # Indexed assignments, not extra=(...): the bash 3.2 check forbids the array literal.
     local -a extra
@@ -994,7 +1009,8 @@ ensure_container() {
         -e GIT_CONFIG_GLOBAL=/home/dev/.config/git/config -e CLAUDE_CONFIG_DIR=/workspaces/.claude \
         -e CODEO_CMD_MODE=1 -e "CODEO_IMAGE_DOCKERFILE_SHA256=$image_sha" -e "CODEO_IMAGE_REF=$image_ref" "codeo-dev:$name" sleep infinity 2>&1 1>&3 | cap_sink; } 3>&1
     created_now=1
-    docker exec -u root "$name" chown dev:dev /workspaces /home/dev/.gemini
+    docker_step "could not give dev the ownership of /workspaces and /home/dev/.gemini in $name" \
+        exec -u root "$name" chown dev:dev /workspaces /home/dev/.gemini
     if [[ "$tracked" == 1 ]]; then
         if [[ "$built" == 1 ]]; then track add "$n" image "codeo-dev:$name"; fi
         track add "$n" container "$name"

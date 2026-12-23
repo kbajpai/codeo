@@ -965,7 +965,7 @@ plugins_agy_unmarked_codeo_does_not_report_claudes_version() {
 # ds_setup <name>: a scratch git repo holding devcontainer-start.sh and a stub plugins.sh, with stub gh,
 # claude, sudo and stat first on PATH and an empty global git config. Sets ds_dir. `calls` logs every
 # stubbed gh setup-git and sudo call. A case sets STUB_* variables before ds_run: STUB_GH_RC, STUB_GH_OUT,
-# STUB_CLAUDE_RC, STUB_CLAUDE_OUT, STUB_PLUGINS_RC, STUB_SETUP_GIT_RC, STUB_STAT_UID (default: the real uid), CODEO_MOUNTINFO,
+# STUB_CLAUDE_RC, STUB_CLAUDE_OUT, STUB_PLUGINS_RC, STUB_PLUGINS_OUT and STUB_PLUGINS_ERR (printed by the stub plugins.sh), STUB_SETUP_GIT_RC, STUB_STAT_UID (default: the real uid), CODEO_MOUNTINFO,
 # DS_AUTHOR_NAME and DS_AUTHOR_EMAIL (passed to the script as GIT_AUTHOR_NAME and GIT_AUTHOR_EMAIL; both are unset otherwise) and DS_GITCONFIG_WAIT
 # (seconds the script may wait for the host ~/.gitconfig, as CODEO_GITCONFIG_WAIT; default 0). The host file of a case is $ds_dir/home/.gitconfig, the volume file $ds_dir/gitconfig.
 ds_setup() {
@@ -993,6 +993,8 @@ ds_setup() {
         || { fail 'host-mode.sh is missing'; return 1; }
     cat > "$ds_dir/codeo-home/.devcontainer/scripts/plugins.sh" <<'STUB'
 #!/usr/bin/env bash
+[[ -z ${STUB_PLUGINS_OUT:-} ]] || printf '%s\n' "$STUB_PLUGINS_OUT"
+[[ -z ${STUB_PLUGINS_ERR:-} ]] || printf '%s\n' "$STUB_PLUGINS_ERR" >&2
 exit "${STUB_PLUGINS_RC:-0}"
 STUB
     : > "$ds_dir/calls"
@@ -1610,6 +1612,54 @@ start_plugins_failure_is_a_todo_not_a_failure() {
     n=$(ds_todos 'plugins.sh'); ((n == 1)) || fail "wanted one TODO naming plugins.sh, got $n: $ds_err"
     grep -qxF 'gh auth setup-git' "$ds_dir/calls" || fail 'later steps did not run after plugins.sh failed'
     if grep -qF 'devcontainer-start: ready' <<<"$ds_out"; then fail 'said ready with plugins.sh failed'; fi
+}
+
+start_plugins_todo_carries_the_last_stderr_line() {
+    local want
+    ds_setup pluginsreason || return 0
+    STUB_PLUGINS_RC=1 STUB_PLUGINS_ERR=$'first\njq: error: bad https://u:s3cret@example.test/x\n\n' ds_lock_ready
+    ((ds_rc == 0)) || fail "exit $ds_rc, wanted 0"
+    want='devcontainer-start: TODO — plugins.sh did not finish: jq: error: bad https://example.test/x — run bash .devcontainer/scripts/plugins.sh to see its full output'
+    grep -qxF "$want" <<<"$ds_err" || fail "no TODO carrying the reason: $ds_err"
+    grep -qxF first <<<"$ds_err" || fail "plugins.sh's stderr was not passed through: $ds_err"
+}
+
+start_plugins_todo_without_stderr_has_no_blank_reason() {
+    local want
+    ds_setup pluginsnoreason || return 0
+    STUB_PLUGINS_RC=1 STUB_PLUGINS_OUT=boom ds_lock_ready
+    ((ds_rc == 0)) || fail "exit $ds_rc, wanted 0"
+    want='devcontainer-start: TODO — plugins.sh did not finish: run bash .devcontainer/scripts/plugins.sh to see its full output'
+    grep -qxF "$want" <<<"$ds_err" || fail "wrong TODO: $ds_err"
+    grep -qxF boom <<<"$ds_out" || fail "plugins.sh's stdout was not passed through: $ds_out"
+}
+
+start_lock_todo_points_at_the_plugins_todo() {
+    local n
+    ds_setup lockabove || return 0
+    ds_branch feat/x
+    STUB_PLUGINS_RC=1 ds_lock_ready
+    n=$(ds_todos 'codeo is not installed, so no lock was taken: see the plugins.sh TODO above, then re-run this script')
+    ((n == 1)) || fail "wanted one TODO pointing at the plugins.sh TODO, got $n: $ds_err"
+    if grep -qF 'printed above' <<<"$ds_err"; then fail "still points at printed output: $ds_err"; fi
+}
+
+start_lock_todo_without_a_plugins_failure() {
+    local n
+    ds_setup lockalone || return 0
+    ds_branch feat/x
+    STUB_PLUGINS_RC=0 ds_lock_ready
+    n=$(ds_todos 'codeo is not installed, so no lock was taken: run bash .devcontainer/scripts/plugins.sh, then re-run this script')
+    ((n == 1)) || fail "wanted one TODO naming plugins.sh to run, got $n: $ds_err"
+}
+
+start_cmd_mode_never_lists_the_window_title_todo() {
+    local n
+    ds_setup cmdtitle || return 0
+    printf '#!/usr/bin/env bash\nexit 1\n' > "$ds_dir/codeo-home/.devcontainer/scripts/window-title.sh"
+    DS_CMD_MODE=1 ds_lock_ready
+    ((ds_rc == 0)) || fail "exit $ds_rc, wanted 0"
+    n=$(ds_todos 'window-title.sh'); ((n == 0)) || fail "cmd mode listed a window-title.sh TODO: $ds_err"
 }
 
 # ds_mountinfo <root> <mountpoint>...: write a stub mountinfo file with one line per (root, mountpoint) pair
@@ -2342,11 +2392,16 @@ start_agy_recovery_commands_name_the_engine() {
     ds_setup agyrecovery || return 0
     ds_identity || { fail 'could not set the scratch git identity'; return 0; }
     DS_SET=CODEO_HOST_MODE=agy STUB_PLUGINS_RC=1 STUB_GH_RC=0 STUB_GH_OUT="'project'" ds_agy_run 0
-    [[ $ds_err == *'then run CODEO_HOST_MODE=agy bash .devcontainer/scripts/plugins.sh'* ]] || fail "plugins TODO: $ds_err"
+    [[ $ds_err == *'run CODEO_HOST_MODE=agy bash .devcontainer/scripts/plugins.sh to see its full output'* ]] || fail "plugins TODO: $ds_err"
     [[ $ds_err == *'devcontainer-start: to re-run this script: CODEO_HOST_MODE=agy bash .devcontainer/scripts/devcontainer-start.sh'* ]] \
         || fail "no re-run command: $ds_err"
     STUB_PLUGINS_RC=1 ds_ready_run
-    [[ $ds_err != *CODEO_HOST_MODE* && $ds_err == *'then run bash .devcontainer/scripts/plugins.sh'* ]] || fail "claude wording changed: $ds_err"
+    [[ $ds_err != *CODEO_HOST_MODE* && $ds_err == *'run bash .devcontainer/scripts/plugins.sh to see its full output'* ]] || fail "claude wording changed: $ds_err"
+    ds_setup agylock || return 0
+    ds_branch feat/x
+    DS_SET=CODEO_HOST_MODE=agy STUB_PLUGINS_RC=0 ds_lock_ready
+    [[ $ds_err == *'no lock was taken: run CODEO_HOST_MODE=agy bash .devcontainer/scripts/plugins.sh, then re-run this script'* ]] \
+        || fail "lock TODO: $ds_err"
 }
 
 start_claude_todos_unchanged() {
@@ -3926,6 +3981,11 @@ cases=(
     start_ready_when_everything_is_set_up
     start_project_scope_missing_is_a_todo
     start_plugins_failure_is_a_todo_not_a_failure
+    start_plugins_todo_carries_the_last_stderr_line
+    start_plugins_todo_without_stderr_has_no_blank_reason
+    start_lock_todo_points_at_the_plugins_todo
+    start_lock_todo_without_a_plugins_failure
+    start_cmd_mode_never_lists_the_window_title_todo
     start_chowns_the_clone_on_a_named_volume
     start_never_chowns_a_bind_mount
     start_bind_mount_todo_does_not_claim_trust_when_the_add_failed

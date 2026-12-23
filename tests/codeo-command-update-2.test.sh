@@ -252,7 +252,7 @@ t_update_adopted_project_without_sums_is_silent() {
     grep -q 'new codeo$' "$cm_dir/inst/codeo" || fail "codeo not replaced"
     adopted_setup "$current-wrong"
     update_sums
-    sed -i "/  .devcontainer\/codeo-track.sh\$/ s/^[0-9a-f]\{64\}/$(printf 'e%.0s' {1..64})/" "$cm_dir/body_SHA256SUMS"
+    edit_in_place "/  .devcontainer\/codeo-track.sh\$/ s/^[0-9a-f]\{64\}/$(printf 'e%.0s' {1..64})/" "$cm_dir/body_SHA256SUMS"
     before=$(update_snapshot)
     cm_run update
     expect_update_untouched "$before" .devcontainer/codeo-track.sh
@@ -344,7 +344,7 @@ t_update_checksum_mismatch_changes_nothing() {
     while IFS= read -r key; do
         update_setup "$current-${key//\//_}"
         update_sums
-        sed -i "/  ${key//\//\\/}\$/ s/^[0-9a-f]\{64\}/$(printf 'e%.0s' {1..64})/" "$cm_dir/body_SHA256SUMS"
+        edit_in_place "/  ${key//\//\\/}\$/ s/^[0-9a-f]\{64\}/$(printf 'e%.0s' {1..64})/" "$cm_dir/body_SHA256SUMS"
         before=$(update_snapshot)
         cm_run update
         expect_update_untouched "$before" "$key"
@@ -419,13 +419,14 @@ t_update_raw_url_skips_the_sums() {
 t_update_sums_formats() {
     update_setup "$current-binary"
     update_sums
-    sed -i 's/  / */' "$cm_dir/body_SHA256SUMS"
+    edit_in_place 's/  / */' "$cm_dir/body_SHA256SUMS"
     grep -q ' \*\.' "$cm_dir/body_SHA256SUMS" || fail "fixture has no binary markers"
     cm_run update
     expect_update_ok
     update_setup "$current-crlf"
     update_sums
-    sed -i 's/$/\r/' "$cm_dir/body_SHA256SUMS"
+    edit_in_place "s/\$/$(printf '\r')/" "$cm_dir/body_SHA256SUMS"
+    grep -q $'\r$' "$cm_dir/body_SHA256SUMS" || fail "fixture has no CRLF"
     cm_run update
     expect_update_ok
 }
@@ -434,21 +435,23 @@ t_update_shasum_fallback() {
     local before
     update_setup "$current-shasum"
     update_sums
-    rm -f "$cm_dir/sys/sha256sum"
-    printf '#!/bin/bash\necho "shasum $*" >>"%s/calls"\nshift 2\nexec "%s" "$@"\n' "$cm_dir" "$(command -v sha256sum)" >"$cm_dir/bin/shasum"
+    rm -f "$cm_dir/sys/sha256sum" "$cm_dir/sys/shasum"
+    local real_sha
+    real_sha=$(command -v sha256sum) || real_sha="$(command -v shasum) -a 256"
+    printf '#!/bin/bash\necho "shasum $*" >>"%s/calls"\nshift 2\nexec %s "$@"\n' "$cm_dir" "$real_sha" >"$cm_dir/bin/shasum"
     chmod +x "$cm_dir/bin/shasum"
     cm_run update
     expect_update_ok
     grep -q '^shasum -a 256 ' "$cm_dir/calls" || fail "shasum was not used"
     update_setup "$current-neither"
     update_sums
-    rm -f "$cm_dir/sys/sha256sum"
+    rm -f "$cm_dir/sys/sha256sum" "$cm_dir/sys/shasum"
     before=$(update_snapshot)
     cm_run update
     expect_update_untouched "$before" "neither sha256sum nor shasum"
     update_setup "$current-neither-nosums"
     echo 404 >"$cm_dir/status_SHA256SUMS"
-    rm -f "$cm_dir/sys/sha256sum"
+    rm -f "$cm_dir/sys/sha256sum" "$cm_dir/sys/shasum"
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "no sums, no hash tool: exit $cm_status: $cm_err"
     [[ "$cm_err" == "codeo: note: this release publishes no SHA256SUMS; the downloads were not verified" ]] || fail "stderr: $cm_err"
