@@ -285,10 +285,18 @@ case "$1" in
             *) [[ -e "$d/image" ]] || exit 1 ;;
         esac
         exit 0 ;;
-    volume) case "$2" in inspect) exit 1 ;; esac ;;
+    volume)
+        case "$2" in
+            inspect) exit 1 ;;
+            create)
+                [[ ! -e "$d/warn_volume" ]] || echo 'WARNING: from volume create' >&2
+                if [[ -e "$d/fail_volume" ]]; then [[ ! -s "$d/fail_volume" ]] || echo "$(<"$d/fail_volume")" >&2; exit 1; fi ;;
+        esac ;;
     run) echo running >"$d/state"; echo cid0123456789ab ;;
     start) echo running >"$d/state" ;;
-    rm) echo missing >"$d/state" ;;
+    rm)
+        if [[ -e "$d/fail_rm" ]]; then [[ ! -s "$d/fail_rm" ]] || echo "$(<"$d/fail_rm")" >&2; exit 1; fi
+        echo missing >"$d/state" ;;
     build)
         case "$*" in
             *" -o type=local,dest="*)
@@ -338,6 +346,8 @@ case "$1" in
                 fi
                 exit 0 ;;
             *"test -s"*) exit 0 ;;
+            *" chown "*)
+                if [[ -e "$d/fail_chown" ]]; then [[ ! -s "$d/fail_chown" ]] || echo "$(<"$d/fail_chown")" >&2; exit 1; fi ;;
             *" test -d "*) [[ -e "$d/clone" ]] || exit 1 ;;
             *" clone "*)
                 if [[ -e "$d/clone_unauth_fail" && "$*" != *" -e GH_TOKEN "* ]]; then exit 1; fi
@@ -550,6 +560,48 @@ t_quiet_failure_ends_with_the_reason() {
     : >"$pv_dir/clone_unauth_fail"
     pv_run "" issue 7 feat/x --yes
     [[ "$(grep -c '^codeo-container: could not clone branch' "$pv_dir/err" || true)" == 1 ]] || fail "the message is repeated without a dump: $pv_err"
+}
+
+# The docker steps after a build name themselves when they fail; the captured log is not empty, so cap_exit repeats it.
+t_quiet_failed_rm_names_the_step() {
+    pv_setup failrm
+    : >"$pv_dir/build_noise"
+    echo running >"$pv_dir/state"
+    echo 'Error response from daemon: boom' >"$pv_dir/fail_rm"
+    pv_run "" issue 7 feat/x --rebuild --yes
+    [[ "$pv_rc" == 1 ]] || fail "the rm failure exited $pv_rc, not 1: $pv_err"
+    last=$(sed -n '$p' "$pv_dir/err")
+    [[ "$last" == 'codeo-container: could not remove the old container codeo-tester-7: Error response from daemon: boom' ]] || fail "last line: $last"
+}
+
+t_quiet_failed_volume_create_names_the_step() {
+    pv_setup failvolume
+    : >"$pv_dir/build_noise"
+    echo 'Error: no space https://u:s3cret@example.test/x' >"$pv_dir/fail_volume"
+    pv_run "" issue 7 feat/x --yes
+    [[ "$pv_rc" == 1 ]] || fail "the volume failure exited $pv_rc, not 1: $pv_err"
+    last=$(sed -n '$p' "$pv_dir/err")
+    [[ "$last" == 'codeo-container: could not create the volume codeo-tester-7: Error: no space https://example.test/x' ]] || fail "last line: $last"
+    [[ "$pv_err" != *s3cret* ]] || fail "the credential is on stderr: $pv_err"
+}
+
+t_quiet_failed_chown_names_the_step() {
+    pv_setup failchown
+    : >"$pv_dir/build_noise"
+    : >"$pv_dir/fail_chown"
+    pv_run "" issue 7 feat/x --yes
+    [[ "$pv_rc" == 1 ]] || fail "the chown failure exited $pv_rc, not 1: $pv_err"
+    last=$(sed -n '$p' "$pv_dir/err")
+    [[ "$last" == 'codeo-container: could not give dev the ownership of /workspaces and /home/dev/.gemini in codeo-tester-7' ]] || fail "last line: $last"
+}
+
+t_docker_step_keeps_a_success_warning() {
+    pv_setup warnvolume
+    : >"$pv_dir/build_noise"
+    : >"$pv_dir/warn_volume"
+    pv_run "" issue 7 feat/x --yes
+    [[ "$pv_rc" == 0 ]] || fail "issue exited $pv_rc: $pv_err"
+    grep -qx 'WARNING: from volume create' "$pv_dir/err" || fail "the warning is lost: $pv_err"
 }
 
 t_quiet_log_never_holds_a_credential() {
@@ -1182,6 +1234,10 @@ cases=(
     t_quiet_failure_prints_a_short_log_whole_and_removes_it
     t_quiet_failure_keeps_a_long_log_and_names_it
     t_quiet_failure_ends_with_the_reason
+    t_quiet_failed_rm_names_the_step
+    t_quiet_failed_volume_create_names_the_step
+    t_quiet_failed_chown_names_the_step
+    t_docker_step_keeps_a_success_warning
     t_quiet_log_never_holds_a_credential
     t_verbose_streams_everything_live
     t_quiet_interrupt_keeps_a_long_log
