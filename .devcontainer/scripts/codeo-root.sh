@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# codeo-template: 1
+# codeo-template: 2
 # Prints the root of the installed codeo plugin, the directory that holds scripts/lock.sh.
 #
 #   .devcontainer/scripts/codeo-root.sh
 #
 # Exit 0 with the root on stdout; exit 1 with one "codeo-root:" line on stderr when there is none.
-# Order: $CODEO_ROOT when set, else the installPath of codeo@codeo in the plugin registry under
+# Order: $CODEO_ROOT when set. Else, when host-mode.sh (beside this script) says agy, agy's install,
+# ${CODEO_AGY_PLUGINS_DIR:-$HOME/.gemini/config/plugins}/codeo, and never the claude registry; a bad
+# CODEO_HOST_MODE exits 2 with host-mode.sh's line. Else (claude) the installPath of codeo@codeo in the plugin registry under
 # ${CLAUDE_CONFIG_DIR:-$HOME/.claude} (the lookup devcontainer-start.sh does): the first entry whose projectPath
 # is this clone's root (compared after the recorded path is resolved: trailing slash, symlink), else the first with no
 # projectPath; an entry with no installPath never qualifies. An entry for another project is never taken,
@@ -20,6 +22,14 @@ has_lock() { [[ -f $1/scripts/lock.sh ]]; }
 if [[ -n ${CODEO_ROOT:-} ]]; then
     has_lock "$CODEO_ROOT" || { echo "codeo-root: CODEO_ROOT=$CODEO_ROOT has no scripts/lock.sh" >&2; exit 1; }
     echo "$CODEO_ROOT"
+    exit 0
+fi
+
+mode=$(bash "$(dirname "${BASH_SOURCE[0]}")/host-mode.sh")
+if [[ $mode == agy ]]; then
+    root="${CODEO_AGY_PLUGINS_DIR:-$HOME/.gemini/config/plugins}/codeo"
+    has_lock "$root" || { echo "codeo-root: no installed codeo with scripts/lock.sh at $root; install it or set CODEO_ROOT" >&2; exit 1; }
+    echo "$root"
     exit 0
 fi
 

@@ -784,6 +784,8 @@ ds_setup() {
         || { fail 'image-check.sh is missing'; return 1; }
     cp "$repo/.devcontainer/scripts/codeo-root.sh" "$ds_dir/codeo-home/.devcontainer/scripts/codeo-root.sh" \
         || { fail 'codeo-root.sh is missing'; return 1; }
+    cp "$repo/.devcontainer/scripts/host-mode.sh" "$ds_dir/codeo-home/.devcontainer/scripts/host-mode.sh" \
+        || { fail 'host-mode.sh is missing'; return 1; }
     cat > "$ds_dir/codeo-home/.devcontainer/scripts/plugins.sh" <<'STUB'
 #!/usr/bin/env bash
 exit "${STUB_PLUGINS_RC:-0}"
@@ -3484,6 +3486,81 @@ every_plugins_test_is_listed() {
     done < <(grep -oE '^plugins_[A-Za-z0-9_]+\(\)' <<<"$src" | tr -d '()')
 }
 
+# hm_run [VAR=value...]: runs host-mode.sh with only the given mode variables. Sets hm_rc, hm_out, hm_err.
+hm_run() {
+    local errf
+    errf=$(mktemp -p "$iso_dir")
+    hm_rc=0
+    hm_out=$(env -u CODEO_HOST_MODE -u ANTIGRAVITY_AGENT -u ANTIGRAVITY_CONVERSATION_ID "$@" \
+        bash "$repo/.devcontainer/scripts/host-mode.sh" 2>"$errf") || hm_rc=$?
+    hm_err=$(cat "$errf")
+}
+
+# hm_prints <mode> [VAR=value...]: host-mode.sh exits 0 printing <mode> and nothing on stderr.
+hm_prints() {
+    local want=$1
+    shift
+    hm_run "$@"
+    [[ $hm_rc == 0 && $hm_out == "$want" && -z $hm_err ]] \
+        || fail "with '$*': wanted '$want', got exit $hm_rc out '$hm_out' err '$hm_err'"
+}
+
+host_mode_defaults_to_claude() {
+    hm_prints claude
+    # Only the two variables the launcher's auto-detect reads select agy.
+    hm_prints claude ANTIGRAVITY_PROJECT_ID=p
+    hm_prints claude CODEO_HOST_MODE=claude ANTIGRAVITY_AGENT=1
+}
+
+host_mode_empty_override_is_unset() {
+    hm_prints claude CODEO_HOST_MODE=
+    hm_prints agy CODEO_HOST_MODE= ANTIGRAVITY_AGENT=1
+}
+
+host_mode_reads_antigravity_env() {
+    hm_prints agy ANTIGRAVITY_AGENT=1
+    hm_prints agy ANTIGRAVITY_CONVERSATION_ID=c
+    hm_prints agy CODEO_HOST_MODE=agy
+}
+
+host_mode_rejects_other_values() {
+    hm_run CODEO_HOST_MODE=gemini
+    [[ $hm_rc == 2 && -z $hm_out && $hm_err == "host-mode: CODEO_HOST_MODE must be claude or agy (got 'gemini')" ]] \
+        || fail "exit $hm_rc out '$hm_out' err '$hm_err'"
+}
+
+# ar_run [VAR=value...]: runs codeo-root.sh under agy against the scratch plugins dir $ar_dir. Sets ar_rc, ar_out, ar_err.
+ar_run() {
+    ar_rc=0
+    ar_out=$(env -u CODEO_ROOT -u ANTIGRAVITY_AGENT -u ANTIGRAVITY_CONVERSATION_ID HOME="$ar_dir/home" \
+        CLAUDE_CONFIG_DIR="$ar_dir/cfg" CODEO_HOST_MODE=agy "$@" \
+        bash "$repo/.devcontainer/scripts/codeo-root.sh" 2>"$ar_dir/err") || ar_rc=$?
+    ar_err=$(cat "$ar_dir/err")
+}
+
+codeo_root_finds_the_agy_plugin() {
+    local d
+    ar_dir=$(mktemp -d -p "$iso_dir")
+    for d in agy/codeo home/.gemini/config/plugins/codeo claude override; do
+        mkdir -p "$ar_dir/$d/scripts"
+        : >"$ar_dir/$d/scripts/lock.sh"
+    done
+    mkdir -p "$ar_dir/cfg/plugins"
+    printf '{"plugins":{"codeo@codeo":[{"installPath":"%s"}]}}\n' "$ar_dir/claude" \
+        >"$ar_dir/cfg/plugins/installed_plugins.json"
+    ar_run CODEO_AGY_PLUGINS_DIR="$ar_dir/agy"
+    [[ $ar_rc == 0 && $ar_out == "$ar_dir/agy/codeo" ]] || fail "plugins dir: exit $ar_rc '$ar_out' $ar_err"
+    ar_run CODEO_AGY_PLUGINS_DIR=
+    [[ $ar_rc == 0 && $ar_out == "$ar_dir/home/.gemini/config/plugins/codeo" ]] || fail "default dir: exit $ar_rc '$ar_out' $ar_err"
+    ar_run CODEO_AGY_PLUGINS_DIR="$ar_dir/agy" CODEO_ROOT="$ar_dir/override"
+    [[ $ar_rc == 0 && $ar_out == "$ar_dir/override" ]] || fail "CODEO_ROOT: exit $ar_rc '$ar_out' $ar_err"
+    # No agy install: the claude registry's codeo is another engine's, never taken.
+    ar_run CODEO_AGY_PLUGINS_DIR="$ar_dir/none"
+    [[ $ar_rc == 1 && -z $ar_out && $ar_err == codeo-root:* && $ar_err != *$'\n'* ]] || fail "no install: exit $ar_rc '$ar_out' '$ar_err'"
+    ar_run CODEO_HOST_MODE=gemini
+    [[ $ar_rc == 2 && -z $ar_out && $ar_err == host-mode:* ]] || fail "bad mode: exit $ar_rc '$ar_out' '$ar_err'"
+}
+
 cases=(
     config_has_codename_pin_and_suite_path
     devcontainer_json_is_valid_and_runs_as_dev
@@ -3725,6 +3802,11 @@ cases=(
     every_plugins_test_is_listed
     dockerfile_creates_and_cleans_gemini_dir
     start_seeds_agy_settings_idempotently_and_never_clobbers_user_rules
+    host_mode_defaults_to_claude
+    host_mode_empty_override_is_unset
+    host_mode_reads_antigravity_env
+    host_mode_rejects_other_values
+    codeo_root_finds_the_agy_plugin
 )
 
 for current in "${cases[@]}"; do

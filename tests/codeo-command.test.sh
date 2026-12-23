@@ -965,25 +965,26 @@ t_host_kinds_exact_name() {
 t_plugin_root_matches_codeo_root_sh() {
     local new=9.9.9 scen entries want v
     local reg
-    for scen in a b c d e f g h; do
+    for scen in a b c d e f g h i j k l; do
         update_setup "$current"
         update_codeo_body "$new" >"$cm_dir/body_codeo"
         rm -f "$cm_dir/bin/jq"
         reg="$cm_dir/h/.claude/plugins/installed_plugins.json"
         mkdir -p "$cm_dir/h/.claude/plugins" "$cm_dir/proj/.devcontainer/scripts" "$cm_dir/proj/.codeo" "$cm_dir/elsewhere"
-        for v in 1.0.1 1.0.2 1.0.3 1.0.4; do
+        for v in 1.0.1 1.0.2 1.0.3 1.0.4 1.0.5; do
             mkdir -p "$cm_dir/pl/$v/scripts" "$cm_dir/pl/$v/.claude-plugin"
             echo '#!/bin/bash' >"$cm_dir/pl/$v/scripts/lock.sh"
             printf '{"version":"%s"}\n' "$v" >"$cm_dir/pl/$v/.claude-plugin/plugin.json"
         done
         mkdir -p "$cm_dir/bad"
-        cp "$repo/.devcontainer/scripts/codeo-root.sh" "$cm_dir/proj/.devcontainer/scripts/"
+        cp "$repo/.devcontainer/scripts/codeo-root.sh" "$repo/.devcontainer/scripts/host-mode.sh" "$cm_dir/proj/.devcontainer/scripts/"
         git -C "$cm_dir/proj" init -q 2>/dev/null || fail "git init"
         cm_cwd="$cm_dir/proj"
         local mine="{\"projectPath\":\"$cm_dir/proj\",\"installPath\":\"$cm_dir/pl/1.0.1\"}"
         local noproj="{\"installPath\":\"$cm_dir/pl/1.0.2\"}"
         local foreign="{\"projectPath\":\"$cm_dir/elsewhere\",\"installPath\":\"$cm_dir/pl/1.0.3\"}"
-        local env_root=""
+        local env_root="" mode="" agent=""
+        rm -rf "$cm_dir/agy"
         case "$scen" in
             a) entries="$foreign,$mine,$noproj" ;;
             b) entries="{\"projectPath\":\"$cm_dir/proj/\",\"installPath\":\"$cm_dir/pl/1.0.1\"}" ;;
@@ -993,12 +994,25 @@ t_plugin_root_matches_codeo_root_sh() {
             f) entries="{\"projectPath\":\"$cm_dir/proj\"},$noproj" ;;
             g) entries="$mine"; env_root="$cm_dir/pl/1.0.4" ;;
             h) entries="$mine"; env_root="$cm_dir/bad" ;;
+            # agy: its own plugin folder, never the claude registry (k: none installed there; l: a bad mode).
+            i) entries="$mine"; mode=agy ;;
+            j) entries="$mine"; agent=1 ;;
+            k) entries="$mine"; mode=agy ;;
+            l) entries="$mine"; mode=gemini ;;
+        esac
+        case "$scen" in
+            i | j) mkdir -p "$cm_dir/agy" && cp -r "$cm_dir/pl/1.0.5" "$cm_dir/agy/codeo" ;;
         esac
         printf '{"plugins":{"codeo@codeo":[%s]}}\n' "$entries" >"$reg"
-        want=$(cd "$cm_dir/proj" && env -i HOME="$cm_dir/h" PATH="$mirror" ${env_root:+CODEO_ROOT="$env_root"} bash .devcontainer/scripts/codeo-root.sh 2>/dev/null) || want=""
-        CODEO_ROOT="$env_root"
+        want=$(cd "$cm_dir/proj" && env -i HOME="$cm_dir/h" PATH="$mirror" CODEO_AGY_PLUGINS_DIR="$cm_dir/agy" CODEO_HOST_MODE="$mode" \
+            ANTIGRAVITY_AGENT="$agent" ${env_root:+CODEO_ROOT="$env_root"} bash .devcontainer/scripts/codeo-root.sh 2>/dev/null) || want=""
+        case "$scen" in
+            i | j) [[ "$want" == "$cm_dir/agy/codeo" ]] || fail "($scen) script printed '$want', not the agy install" ;;
+            k | l) [[ -z "$want" ]] || fail "($scen) script printed '$want', want nothing" ;;
+        esac
+        CODEO_AGY_PLUGINS_DIR="$cm_dir/agy" CODEO_HOST_MODE="$mode" ANTIGRAVITY_AGENT="$agent" CODEO_ROOT="$env_root"
         cm_run update
-        unset CODEO_ROOT
+        unset CODEO_ROOT CODEO_AGY_PLUGINS_DIR CODEO_HOST_MODE ANTIGRAVITY_AGENT
         [[ "$cm_status" -eq 0 ]] || fail "($scen) exit $cm_status: $cm_err"
         if [[ -n "$want" ]]; then
             v=$(jq -r .version "$want/.claude-plugin/plugin.json")

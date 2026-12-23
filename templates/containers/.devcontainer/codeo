@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 194
+# codeo-template: 195
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -577,6 +577,9 @@ ENVIRONMENT
   CODEO_CODE        the VS Code program codeo open runs, instead of code
   CODEO_SSH_HOST    the host name VS Code reaches this machine by; codeo open uses it only in an SSH session, where it must be set whenever a VS Code program is found
   CODEO_ROOT        the installed plugin's directory (it holds scripts/lock.sh); codeo update reads it for the plugin version
+  CODEO_HOST_MODE   claude or agy, the engine whose installed plugin codeo update and codeo gate look for; unset or
+                    empty, agy when ANTIGRAVITY_AGENT or ANTIGRAVITY_CONVERSATION_ID is set, else claude
+  CODEO_AGY_PLUGINS_DIR  agy's installed plugins directory (default $HOME/.gemini/config/plugins)
   GH_TOKEN, GITHUB_TOKEN
                     a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
                     API and git runs under a scoped credential helper, so a private repository works;
@@ -3484,18 +3487,31 @@ upd_paint() {
 # projectPath with the physical current directory (pwd -P), where codeo-root.sh uses the git toplevel. They
 # agree when the current directory is the clone root, the only place the project's
 # .devcontainer/scripts/codeo-root.sh is found, and so the only place the plugin line is printed.
-# The rule: $CODEO_ROOT when set (one without scripts/lock.sh yields nothing,
-# with no fall-through to the registry), else the codeo@codeo entries of the plugin registry under
-# ${CLAUDE_CONFIG_DIR:-$HOME/.claude}: the first whose projectPath resolves (trailing slash, symlink) to the physical
-# path of the current directory, else the first with no projectPath; an entry with no installPath never qualifies.
+# The rule: $CODEO_ROOT when set (one without scripts/lock.sh yields nothing, with no fall-through). Else under agy
+# (host-mode.sh's rule: CODEO_HOST_MODE when non-empty, else either ANTIGRAVITY_AGENT or ANTIGRAVITY_CONVERSATION_ID)
+# ${CODEO_AGY_PLUGINS_DIR:-$HOME/.gemini/config/plugins}/codeo, never the registry; any other CODEO_HOST_MODE value
+# yields nothing. Else the codeo@codeo entries of the plugin registry under ${CLAUDE_CONFIG_DIR:-$HOME/.claude}: the
+# first whose projectPath resolves (trailing slash, symlink) to the physical path of the current directory, else the
+# first with no projectPath; an entry with no installPath never qualifies.
 # The root must hold scripts/lock.sh. Needs jq; no git is run.
 upd_plugin_root() {
-    local registry root="" here entries line pp ip resolved fallback=""
+    local registry root="" here entries line pp ip resolved fallback="" mode
     command -v jq >/dev/null 2>&1 || return 0
     if [[ -n ${CODEO_ROOT:-} ]]; then
         [[ -f $CODEO_ROOT/scripts/lock.sh ]] && printf '%s\n' "$CODEO_ROOT"
         return 0
     fi
+    mode=${CODEO_HOST_MODE:-}
+    if [[ -z $mode ]]; then
+        mode=claude
+        [[ -z ${ANTIGRAVITY_AGENT:-}${ANTIGRAVITY_CONVERSATION_ID:-} ]] || mode=agy
+    fi
+    if [[ $mode == agy ]]; then
+        root="${CODEO_AGY_PLUGINS_DIR:-$HOME/.gemini/config/plugins}/codeo"
+        [[ -f $root/scripts/lock.sh ]] && printf '%s\n' "$root"
+        return 0
+    fi
+    [[ $mode == claude ]] || return 0
     registry="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json"
     [[ -f $registry ]] || return 0
     here=$(pwd -P) || here=""
@@ -5344,6 +5360,13 @@ The host name VS Code reaches this machine by.
 .TP
 .B CODEO_ROOT
 The installed plugin's directory (it holds \fBscripts/lock.sh\fR); \fBcodeo update\fR reads it for the plugin version.
+.TP
+.B CODEO_HOST_MODE
+\fBclaude\fR or \fBagy\fR: the engine whose installed plugin \fBcodeo update\fR and \fBcodeo gate\fR look for.
+Unset or empty, it is \fBagy\fR when \fBANTIGRAVITY_AGENT\fR or \fBANTIGRAVITY_CONVERSATION_ID\fR is set, else \fBclaude\fR.
+.TP
+.B CODEO_AGY_PLUGINS_DIR
+agy's installed plugins directory (default \fB$HOME/.gemini/config/plugins\fR).
 .TP
 .B CODEO_GATE_MAC_HOST
 The Mac \fBcodeo gate\fR runs \fBtests/mac\-check.sh\fR on over ssh; it overrides \fBgate.macHost\fR.

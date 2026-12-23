@@ -53,7 +53,7 @@ cr_run() {
     local errf
     errf=$(mktemp -p "$root")
     cr_rc=0
-    cr_out=$(env -u CODEO_ROOT ${1:+CODEO_ROOT="$1"} HOME="$root/home" CLAUDE_CONFIG_DIR="$root/cfg" \
+    cr_out=$(env -u CODEO_ROOT -u CODEO_HOST_MODE -u ANTIGRAVITY_AGENT -u ANTIGRAVITY_CONVERSATION_ID ${1:+CODEO_ROOT="$1"} HOME="$root/home" CLAUDE_CONFIG_DIR="$root/cfg" \
         bash "$cr_clone/.devcontainer/scripts/codeo-root.sh" 2>"$errf") || cr_rc=$?
     cr_err=$(cat "$errf")
 }
@@ -70,7 +70,7 @@ setup() {
     root=$(mktemp -d)
     mkdir -p "$root/clone/.devcontainer/scripts"
     git -C "$root/clone" init -q
-    cp "$script" "$root/clone/.devcontainer/scripts/codeo-root.sh"
+    cp "$script" "$repo/.devcontainer/scripts/host-mode.sh" "$root/clone/.devcontainer/scripts/"
     cr_clone=$(cd "$root/clone" && pwd -P)
 }
 teardown() { rm -rf "$root"; root=""; }
@@ -209,7 +209,7 @@ registry_matches_a_project_path_with_a_backslash() {
     bs="$root/back\\slash"
     mkdir -p "$bs/.devcontainer/scripts"
     git -C "$bs" init -q
-    cp "$script" "$bs/.devcontainer/scripts/codeo-root.sh"
+    cp "$script" "$repo/.devcontainer/scripts/host-mode.sh" "$bs/.devcontainer/scripts/"
     cr_clone=$(cd "$bs" && pwd -P)
     want=$(plugin mine)
     registry "$(plugin user)" "$want|$cr_clone"

@@ -1,4 +1,4 @@
-.\" codeo-template: 84
+.\" codeo-template: 85
 .TH CODEO 1 "2026-12-23" "codeo 1.7.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container or an sbx sandbox
@@ -417,6 +417,13 @@ The host name VS Code reaches this machine by.
 .TP
 .B CODEO_ROOT
 The installed plugin's directory (it holds \fBscripts/lock.sh\fR); \fBcodeo update\fR reads it for the plugin version.
+.TP
+.B CODEO_HOST_MODE
+\fBclaude\fR or \fBagy\fR: the engine whose installed plugin \fBcodeo update\fR and \fBcodeo gate\fR look for.
+Unset or empty, it is \fBagy\fR when \fBANTIGRAVITY_AGENT\fR or \fBANTIGRAVITY_CONVERSATION_ID\fR is set, else \fBclaude\fR.
+.TP
+.B CODEO_AGY_PLUGINS_DIR
+agy's installed plugins directory (default \fB$HOME/.gemini/config/plugins\fR).
 .TP
 .B CODEO_GATE_MAC_HOST
 The Mac \fBcodeo gate\fR runs \fBtests/mac\-check.sh\fR on over ssh; it overrides \fBgate.macHost\fR.
