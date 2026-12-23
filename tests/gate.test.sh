@@ -256,6 +256,9 @@ t_refused_prs_exit_2() {
         assert_contains "$label refused" "codeo gate: refused" "$err"
         assert_eq "$label: no worktree was made" "" "$(cat "$stubs/git-wt.log" 2>/dev/null)"
     done
+    gate_run run "$n"
+    assert_eq "fork, merging run rc" 2 "$rc"
+    assert_eq "fork: no status written" "" "$(gh_statuses)"
     n=$((n + 1))
     gate_pr "$n"
     gh_perm dev read
@@ -519,7 +522,7 @@ t_term_mid_gate_cleans_up() {
     local fifo=$scratch/gterm.fifo ready=$scratch/gterm.ready pid
     mkfifo "$fifo"
     gate_pr 7 "tests/run.sh=: >$ready; read -r -t 60 _ <>$fifo"
-    (cd "$work" && PATH="$gate_path" exec bash "$plugin_root/scripts/gate.sh" run 7 --dry-run >/dev/null 2>&1) &
+    (cd "$work" && PATH="$gate_path" exec bash "$plugin_root/scripts/gate.sh" run 7 >/dev/null 2>&1) &
     pid=$!
     for _ in $(seq 1 200); do
         [[ -e $ready ]] && break
@@ -531,6 +534,7 @@ t_term_mid_gate_cleans_up() {
     wait "$pid" || wrc=$?
     assert_eq "exit code" 143 "$wrc"
     assert_clean "after TERM in a gate"
+    assert_eq "states" "pending " "$(status_states)"
     flock -n "$(state_dir)/gate.lock" true || {
         echo "FAIL: $case_desc — lock still held after TERM"
         failures=$((failures + 1))
@@ -701,6 +705,111 @@ t_status_description_is_capped_at_140() {
     local desc
     desc=$(gh_statuses | cut -d' ' -f3-)
     assert_eq "length" 140 "${#desc}"
+}
+
+t_success_write_failure_exit_4_nothing_merged() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    : >"$GH_STATE/status-fail-success"
+    gate_run run 7
+    assert_eq "rc" 4 "$rc"
+    assert_eq "no merge" 0 "$(gh_calls | grep -c '^pr merge')"
+    assert_eq "label kept" 0 "$(gh_calls | grep -c '^pr edit')"
+    assert_contains "stderr" "could not post the codeo/gate success status" "$err"
+    assert_contains "GitHub's message" "HTTP 403" "$err"
+    assert_eq "states" "pending success error " "$(status_states)"
+}
+
+t_pending_write_failure_is_a_warning() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    : >"$GH_STATE/status-fail-pending"
+    gate_run run 7
+    assert_eq "rc" 0 "$rc"
+    assert_eq "merged" 1 "$(gh_calls | grep -c '^pr merge')"
+    assert_contains "warning" "warning: could not post the codeo/gate pending status" "$err"
+}
+
+t_failure_write_failure_changes_nothing_else() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7 FAIL_TESTS=
+    : >"$GH_STATE/status-fail-failure"
+    gate_run run 7
+    assert_eq "rc" 1 "$rc"
+    assert_contains "label removed" "pr edit 7 --repo o/r --remove-label ready-to-merge" "$(gh_calls)"
+    assert_eq "one comment" 1 "$(gh_calls | grep -c '^pr comment')"
+    assert_contains "warning" "warning: could not post the codeo/gate failure status" "$err"
+}
+
+t_infrastructure_exit_posts_error() {
+    gate_setup '{"mode":"local","prReview":"required"}'
+    gate_stub_review
+    export REVIEW_EXIT=12
+    gate_pr 7
+    gate_run run 7
+    assert_eq "rc" 4 "$rc"
+    assert_eq "states" "pending error " "$(status_states)"
+    assert_contains "description" "run stopped before the merge; not merged" "$(gh_statuses)"
+}
+
+t_merge_failure_overwrites_success() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    echo 'GraphQL: Pull request is not mergeable' >"$GH_STATE/merge-fail"
+    gate_run run 7
+    assert_eq "rc" 4 "$rc"
+    assert_eq "states" "pending success error " "$(status_states)"
+    assert_eq "not retried" 1 "$(gh_calls | grep -c '^pr merge')"
+}
+
+t_merge_head_moved_overwrites_success() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    echo 'GraphQL: Head branch was modified.' >"$GH_STATE/merge-fail"
+    gate_run run 7
+    assert_eq "rc" 3 "$rc"
+    assert_eq "states" "pending success pending " "$(status_states)"
+}
+
+t_merge_retries_while_github_has_not_counted_the_status() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    echo 'the base branch policy prohibits the merge' >"$GH_STATE/merge-fail-once"
+    gate_run run 7
+    assert_eq "rc" 0 "$rc"
+    assert_eq "two merge calls" 2 "$(gh_calls | grep -c '^pr merge')"
+    assert_eq "waited" 5 "$(cat "$stubs/sleep.log" 2>/dev/null)"
+    assert_eq "states" "pending success " "$(status_states)"
+}
+
+t_merge_gives_up_after_three_retries() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    echo 'the base branch policy prohibits the merge' >"$GH_STATE/merge-fail"
+    gate_run run 7
+    assert_eq "rc" 4 "$rc"
+    assert_eq "four merge calls" 4 "$(gh_calls | grep -c '^pr merge')"
+    assert_eq "states" "pending success error " "$(status_states)"
+}
+
+t_signal_after_success_overwrites_it() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    local pid wrc=0
+    mkfifo "$GH_STATE/merge-block"
+    echo 'GraphQL: Pull request is not mergeable' >"$GH_STATE/merge-fail"
+    (cd "$work" && PATH="$gate_path" exec bash "$plugin_root/scripts/gate.sh" run 7 >/dev/null 2>&1) &
+    pid=$!
+    for _ in $(seq 1 200); do
+        [[ -e $GH_STATE/merge-blocked ]] && break
+        sleep 0.05
+    done
+    assert_eq "merge is running" yes "$([[ -e $GH_STATE/merge-blocked ]] && echo yes || echo no)"
+    kill -TERM "$pid"
+    echo x >"$GH_STATE/merge-block"
+    wait "$pid" || wrc=$?
+    assert_eq "exit code" 143 "$wrc"
+    assert_eq "states" "pending success error " "$(status_states)"
 }
 
 t_no_merge_comments_but_never_merges() {
@@ -2311,6 +2420,15 @@ cases=(
     t_dry_run_posts_no_status
     t_moved_leaves_pending
     t_status_description_is_capped_at_140
+    t_success_write_failure_exit_4_nothing_merged
+    t_pending_write_failure_is_a_warning
+    t_failure_write_failure_changes_nothing_else
+    t_infrastructure_exit_posts_error
+    t_merge_failure_overwrites_success
+    t_merge_head_moved_overwrites_success
+    t_merge_retries_while_github_has_not_counted_the_status
+    t_merge_gives_up_after_three_retries
+    t_signal_after_success_overwrites_it
 )
 ran=0
 for c in "${cases[@]}"; do

@@ -32,11 +32,12 @@
 #   (the base commit holds stub gates scripts/qc-verdict.sh, scripts/containers.sh, tools/shellcheck.sh,
 #   tests/run.sh and tests/mac-check.sh (the last also writes the marker file mac-ran in its directory) logging to $GATE_LOG; a PR adds FAIL_<QC_VERDICT|CONTAINERS|SHELLCHECK|TESTS|MAC> to fail one)
 #   (pr merge fails with "Head branch was modified" when --match-head-commit is not the stub PR's headRefOid, or
-#   with the text of $GH_STATE/merge-fail when it exists; pr comment appends each body to
+#   with the text of $GH_STATE/merge-fail when it exists; the text of $GH_STATE/merge-fail-once fails only the first
+#   call; a fifo $GH_STATE/merge-block makes it touch $GH_STATE/merge-blocked and wait for a line; pr comment appends each body to
 #   $GH_STATE/comments-<n> and fails when $GH_STATE/comment-fail exists; pr edit fails when $GH_STATE/edit-fail exists)
 #   gh_comments <n>            prints the bodies of the comments posted on PR <n>
 #   gh_writes                  the logged gh calls that write (pr merge, edit, comment; not commit statuses)
-#   gh_statuses                one "<sha> <state> <description>" line per commit status written; the gh stub fails
+#   gh_statuses                one "<sha> <state> <description>" line per commit status write attempted; the gh stub fails
 #                              a write of state S with "gh: forbidden (HTTP 403)" when $GH_STATE/status-fail-S exists
 #   assert_eq, assert_contains, assert_lacks   count failures in $failures; $case_desc names the case
 #
@@ -170,6 +171,15 @@ case "$1 $2" in
             [[ $1 == --match-head-commit ]] && want=$2
             shift
         done
+        if [[ -p $GH_STATE/merge-block ]]; then
+            : >"$GH_STATE/merge-blocked"
+            read -r -t 60 _ <>"$GH_STATE/merge-block"
+        fi
+        if [[ -f $GH_STATE/merge-fail-once ]]; then
+            cat "$GH_STATE/merge-fail-once" >&2
+            rm -f "$GH_STATE/merge-fail-once"
+            exit 1
+        fi
         if [[ -f $GH_STATE/merge-fail ]]; then
             # merge-lands: the merge happened and a later step failed (deleting the branch, say)
             if [[ -f $GH_STATE/merge-lands ]]; then
@@ -198,11 +208,11 @@ case "$1 $2" in
                     description=*) desc=${a#description=} ;;
                 esac
             done
+            printf '%s %s %s\n' "$sha" "$state" "$desc" >>"$(dirname "$0")/gh-statuses.log"
             if [[ -f $GH_STATE/status-fail-$state ]]; then
                 echo "gh: forbidden (HTTP 403)" >&2
                 exit 1
             fi
-            printf '%s %s %s\n' "$sha" "$state" "$desc" >>"$(dirname "$0")/gh-statuses.log"
             exit 0
         fi
         if [[ $3 == POST && $4 == repos/*/issues/*/labels ]]; then
