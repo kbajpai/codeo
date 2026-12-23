@@ -124,6 +124,15 @@ Round 3 (send-back from qc.md round 2). Q6-Q8 are answered; the draft `.codeo/56
 - Later work, to file with `/codeo:issue` in a home checkout (this checkout's role refuses it): send the engine along with a host service or pool `start` request, so the issue container matches the session that ran init and `codeo go --engine agy` needs no setup on the host (Q6).
 - Later work, to file with `/codeo:issue` in a home checkout: with both engines installed, a failure in the Claude half of `install.sh` or `codeo update` should not stop the `agy` half, and the message should say which one was updated (Q7, qc.md F7).
 
+### Footprint
+
+```
+files:      install.sh, templates/containers/**, templates/containers.manifest, .devcontainer/**, scripts/doctor.sh, tests/**, docs/**, README.md, changelog.d/568.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #566 — shared files (implement.md Q1); beside #570 — shared files (implement.md Q2); beside #571 — shared tests and its plan file (implement.md Q5)
+```
+
 ## Outcome
 
 Plan: `docs/plans/2026-12-23-single-engine-host-modes-568.md` (an implementation plan, nine tasks; no reference doc). Approved by the engineer on 2026-12-23. The plan file is left uncommitted for review.
@@ -139,15 +148,6 @@ Plan: `docs/plans/2026-12-23-single-engine-host-modes-568.md` (an implementation
 **Rejected.** A project-level engine setting; `--dangerously-skip-permissions`; a per-project `agy` plugin volume; installing into both engines by default; an `agy` sandbox.
 
 **Documentation to change.** `README.md`, `docs/quickstart.md`, `docs/installing.md`, `docs/setting-up.md`, `docs/updating.md`, `docs/review-engine.md`, `docs/skills.md`, `.devcontainer/README.md`, `codeo.1`. The GitHub Wiki is refreshed with `/codeo:wiki` after merge.
-
-### Footprint
-
-```
-files:      install.sh, templates/containers/**, templates/containers.manifest, .devcontainer/**, scripts/doctor.sh, tests/**, docs/**, README.md, changelog.d/568.md
-wiki:       none
-exclusive:  none
-sequenced:  none
-```
 
 ## Log
 
