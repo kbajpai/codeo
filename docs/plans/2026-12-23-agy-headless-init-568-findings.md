@@ -84,6 +84,16 @@ In a throwaway `HOME`, from `git archive HEAD` of this branch:
 
 ## What the plan has to take into account
 
-- **Skill bodies are cut.** `agy plugin validate` warns `only the first 24000 are loaded` for `close` (88270 bytes), `implement`, `init` (51773), `issue`, `plan`, `qc` and `triage`. The claim is step 9 of `init`, well past 24000 bytes. Whether the agent then reads the rest of the file itself is `NOT ESTABLISHED`. This affects `codeo go` and interactive `agy` alike, and no setting tried here touches it.
+- **Skill bodies are cut.** `agy plugin validate` warns `only the first 24000 are loaded` for `close` (88270 bytes), `implement`, `init` (51773), `issue`, `plan`, `qc` and `triage`. The claim is step 9 of `init`, well past 24000 bytes. In two print runs with a stand-in skill the agent read the rest itself (see [Instructions past the cut](#instructions-past-the-cut)). No setting tried here moves the cut.
 - `agy plugin validate` also says `hooks/hooks.json` is never loaded; only the root `hooks.json` is.
 - Task 7 should treat `denied_actions` with no pushed branch as a failure, whatever `status` says.
+
+## Instructions past the cut
+
+Runs L1 and L2: a workspace stand-in plugin, skill `probe:flow`, a `SKILL.md` of 49,941 bytes in 150 numbered steps. Step 2 wrote `marker-early.txt`, a step at byte 38,275 wrote `marker-late.txt`, the last step wrote `marker-final.txt`. The print prompt was `/probe:flow` alone, with the `--settings` JSON above.
+
+- **Both runs wrote all three markers.** Nothing in the prompt asked for the file to be read.
+- The expanded prompt ends in `<truncated 25873 bytes>`. In both transcripts the first tool call was `read_file` on the skill's `SKILL.md`, before any marker was written.
+- One `read_file` call returns at most 46,080 bytes. L2 read from the start and called again with `ByteOffset: 46080`; L1 read lines 140-940.
+
+So the cut did not lose steps here. It is the model's choice to read on, not something agy enforces: two runs, one model (`gemini-4-neon-high` in the L2 transcript), filler steps, and a skill inside the workspace. An installed plugin's file is outside the workspace (hence its `read_file` rule, not exercised). A skill reached by another skill's instructions, not expanded from the prompt, was not tried.
