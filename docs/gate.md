@@ -208,7 +208,7 @@ stateDiagram-v2
 | `success` | `all gates passed` | Only in a merging run, after the last re-check of the head and `origin/main`, just before `gh pr merge`. |
 | `error` | `run stopped before the merge; not merged` | The run ends with exit 4, or stops with a non-zero exit after `success` and before the merge. A head or `origin/main` that moves at the merge (exit 3) posts `pending` instead. |
 
-A run stopped by `TERM`, `INT` or `HUP` after `success` posts `error`; stopped before `success`, its status stays `pending`. `SIGKILL` or a power loss runs no cleanup, so the status stays as last written, `success` included.
+A run stopped by `TERM`, `INT` or `HUP` after `success` posts `error`; stopped before `success`, its status stays `pending`. `SIGKILL` or a power loss runs no cleanup, so the status stays as last written, `success` included. A failed `error`, `pending` or `failure` write (for example a network outage that fails both the merge and the `error` write) can also leave `success` on the head until a later run overwrites it.
 
 GitHub can refuse a merge for a moment because it has not counted the status. The gate then waits 5 seconds, checks the head and `origin/main` again and retries, up to 3 times; after that the run ends with exit 4.
 
@@ -222,6 +222,8 @@ A status call that fails:
 **Fork pull requests.** The gate refuses a pull request from a fork, so it gets no status and cannot be merged while `codeo-gate` is active. Put its commits on a branch of this repository and open a pull request from there.
 
 ### Turning it on
+
+`tools/rulesets.sh` is this repository's own tool, not part of the plugin. Another project sets the two rulesets, its required CI checks and `codeo/gate`, by hand. The steps below are this repository's.
 
 1. Install on the gatekeeper a codeo release that posts the status. The gatekeeper runs its installed codeo, not the pull request's, so a ruleset applied before this blocks every merge, a release pull request included.
 2. With the committed `gate.mode` `local`, run `bash tools/rulesets.sh apply` from an up-to-date `main`. The tool reads `gate.mode` from the `.codeo/config.json` of the checkout it is in.
@@ -238,8 +240,6 @@ The tool follows the committed `gate.mode`, never a person's own setting:
 `apply` writes `codeo-gate` first under `local` and last under `github`, so a partial run leaves the required check in place. It stops at the first failed write: fix the cause and run it again.
 
 ### Switching the repository between local and github
-
-`tools/rulesets.sh` is this repository's own tool, not part of the plugin. Another project sets the two rulesets, its required CI checks and `codeo/gate`, by hand.
 
 Before switching to `local`, meet step 1 of [Turning it on](#turning-it-on): a `codeo-gate` ruleset that no installed gate posts to blocks every merge. To recover from that lockout, disable the `codeo-gate` ruleset in the repository settings; the next `apply` under `local` activates it again.
 

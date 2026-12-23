@@ -255,10 +255,11 @@ t_refused_prs_exit_2() {
         assert_eq "$label rc" 2 "$rc"
         assert_contains "$label refused" "codeo gate: refused" "$err"
         assert_eq "$label: no worktree was made" "" "$(cat "$stubs/git-wt.log" 2>/dev/null)"
+        # A --dry-run never posts a status, so only a merging run can show that a refusal posts none.
+        gate_run run "$n"
+        assert_eq "$label, merging run rc" 2 "$rc"
+        assert_eq "$label: no status written" "" "$(gh_statuses)"
     done
-    gate_run run "$n"
-    assert_eq "fork, merging run rc" 2 "$rc"
-    assert_eq "fork: no status written" "" "$(gh_statuses)"
     n=$((n + 1))
     gate_pr "$n"
     gh_perm dev read
@@ -270,6 +271,7 @@ t_refused_prs_exit_2() {
     gate_run run "$n"
     assert_eq "triage rc" 2 "$rc"
     assert_eq "triage: no worktree was made" "" "$(cat "$stubs/git-wt.log" 2>/dev/null)"
+    assert_eq "triage: no status written" "" "$(gh_statuses)"
     assert_eq "no gh write" "" "$(gh_writes)"
     assert_clean "refused"
 }
