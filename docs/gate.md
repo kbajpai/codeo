@@ -59,7 +59,7 @@ The gatekeeper is a Linux machine with:
 - `shellcheck` (a missing one is infrastructure, exit 4, and so is one whose version differs from the one `tools/shellcheck.sh --pin` prints in the trial tree, newer or older: exit 4, the label is kept, no comment, and `/codeo:doctor` reports it on its `gate` row; a tree without `tools/shellcheck.sh`, or one that prints no pin, is not checked; the gate never installs or upgrades it; the gatekeeper checks for it itself, so a `tools/shellcheck.sh` that exits 2 in the trial tree, for example over a tracked script shellcheck cannot open, is a failure of the pull request),
 - `tar` and `ssh`, only when `gate.macMode` is not `off` (the gate refuses to run with exit 2 without `tar`), and `timeout` or `gtimeout`, optional there; `/codeo:doctor` probes the same tools and `setsid --wait true`. These probes, the `shellcheck` pin and the `ssh` check describe the machine that runs `codeo gate`, so inside a dev container or sandbox (`/.dockerenv`, `/run/.containerenv` or the sandbox marker) the row validates the settings and the user file, and fails on a bad one, but skips every probe and prints ⚠️ (`ok` in plain text) with `host-only checks skipped inside a container`; run `/codeo:doctor` on the host for the full check.
 
-The Mac, only if you use one, needs `git`, `jq`, bash 4.3 or later (Homebrew: `brew install bash`) and an SSH key the gatekeeper can log in with. It holds no GitHub credential and keeps no state.
+The Mac, only if you use one, needs `git`, `jq`, `flock` (Homebrew: `brew install flock`), bash 4.3 or later (Homebrew: `brew install bash`) and an SSH key the gatekeeper can log in with. It holds no GitHub credential and keeps no state.
 
 ## Setting it up
 
@@ -191,7 +191,7 @@ Only four outcomes are infrastructure, which retries the pull request (exit 4 un
 
 ### Setting up the Mac
 
-- Install Homebrew bash 4.3 or later (`brew install bash`) in `/opt/homebrew/bin` or `/usr/local/bin`, which `gate-mac.sh` puts first on `PATH`; the stock `/bin/bash` 3.2 is not enough. Install `git` and `jq` too: `tests/mac-check.sh` runs `jq --version`, and the suites it runs use `jq`.
+- Install Homebrew bash 4.3 or later (`brew install bash`) in `/opt/homebrew/bin` or `/usr/local/bin`, which `gate-mac.sh` puts first on `PATH`; the stock `/bin/bash` 3.2 is not enough. Install `git` and `jq` too: `tests/mac-check.sh` runs `jq --version`, and the suites it runs use `jq`. Install `flock` as well (`brew install flock`): `tests/mac-check.sh` runs the `codeo` command's suites, and `codeo` takes its lock with `flock`, which macOS does not ship.
 - Turn on Remote Login on the Mac (System Settings, General, Sharing); without it `ssh` is refused whatever `~/.ssh/authorized_keys` holds.
 - Add the gatekeeper's public key to the Mac's `~/.ssh/authorized_keys`.
 - Check that `ssh -o BatchMode=yes <host> true` answers from the gatekeeper without a prompt.
