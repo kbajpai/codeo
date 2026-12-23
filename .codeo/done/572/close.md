@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-The `mac` gate failed on pull request #574. Next is `/codeo:implement`.
+Pull request #574 is updated with the gate fix. Next is the engineer's: queue it, then `/codeo:close`.
 
 ## Questions
 
@@ -86,6 +86,16 @@ Running the two failing suites on Linux under `trap "" INT` gave the same two fa
 
 qc round at review: 1
 
+### Round 3 — pull request updated
+
+2026-12-23
+(send-back from close.md round 2)
+
+#574 https://github.com/kbajpai/codeo/pull/574
+
+Went out on `qc.md` round 2: **Verdict: clear — forward to `/codeo:close`.** No override.
+
 ## Log
 - 2026-12-23 — opened pull request #574 · board: In review on #3 · cost: codeo 1.7.0 · 1m · sonnet-5-6 38k in + 1.4M cached / 4k out · time: model 0m19s · tools 0m00s · network 0m18s · engineer 0m00s · idle 0m00s · wall 0m37s · on linux-x86_64
 - 2026-12-23 — sent back to implement: mac gate failed on #574 · board: In progress on #3 · cost: codeo 1.7.0 · 0m · sonnet-5-6 36k in + 477k cached / 3k out · time: model 0m16s · tools 0m00s · network 0m17s · engineer 0m00s · idle 0m00s · wall 0m33s · on linux-x86_64
+- 2026-12-23 — updated pull request #574 after the gate failure · board: In review on #3 · cost: codeo 1.7.0 · 1m · sonnet-5-6 185k in + 225k cached / 3k out · time: model 0m17s · tools 0m06s · network 0m11s · engineer 0m00s · idle 0m00s · wall 0m34s · on linux-x86_64
