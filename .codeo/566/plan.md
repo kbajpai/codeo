@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q6 are answered and the plan is drafted (working draft `.codeo/566/plan-draft.md`, not committed). Q7 (overlap with #568) is open, and the draft awaits approval.
+The plan is approved and written to `docs/plans/2026-12-23-gate-commit-status-required-check-566.md` (unstaged, for the engineer to review and commit). Q8 (overlap with #570, found by the footprint check) is open; the hand-off waits for it.
 
 ## Questions
 
@@ -90,6 +90,16 @@ A — under committed `gate.mode: "local"`, have `tools/rulesets.sh` expect and 
 **Answer:**
 Proceed and coordinate — #566 touches gate/ruleset tests and gate doc passages only, and landing it ahead of #568 gets `main` protected sooner. _(The engineer's words, given in the conversation on 2026-12-23 and copied here.)_
 
+### Q8 — This plan's footprint overlaps #570 on `glob:changelog.d/**` and `glob:docs/troubleshooting.md`. How do the two proceed?
+
+**Why it matters:** #570 (`fix/570-quiet-output-can-hide-real`, assignee kbajpai, step `init`, its plan waiting on its own Q6) makes a failed container start show its reason. It published its footprint after this plan was drafted and has changed no files yet. Each issue writes its own changelog fragment (`changelog.d/566.md` here), and this plan adds one `codeo/gate` entry to `docs/troubleshooting.md`, so a conflict is unlikely. The answer goes on the footprint's `sequenced:` line.
+**Options:**
+- **Proceed and coordinate (recommended).** Nothing in the plan changes; whichever merges second resolves any conflict in `docs/troubleshooting.md`.
+- **Sequence after #570.** No conflict, but `main` stays unprotected until #570 has merged.
+- **Re-scope.** Leave the troubleshooting entry out of this issue.
+
+**Answer:**
+
 ## Notes
 
 - Engine cue: none typed; `CODEO_REVIEW_DEFAULT` unset, so no agy review.
@@ -117,3 +127,4 @@ _Pending — written at the hand-off._
 - 2026-12-23 — Q1-Q5 raised · cost: codeo 1.7.0 · 2m · fable-5-2 100k in + 804k cached / 11k out · time: model 1m49s · tools 0m04s · network 0m01s · engineer 0m00s · idle 0m00s · wall 1m54s · on linux-x86_64
 - 2026-12-23 — Q1-Q5 answered, Q6-Q6 raised · cost: codeo 1.7.0 · 7m · fable-5-2 105k in + 924k cached / 11k out · sonnet-5-6 148k in + 726k cached / 8k out · time: model 2m46s · tools 0m10s · network 0m09s · engineer 4m22s · idle 0m00s · wall 7m27s · on linux-x86_64
 - 2026-12-23 — Q6 answered; plan drafted, Q7-Q7 raised, awaiting approval · cost: codeo 1.7.0 · 11m · fable-5-2 105k in + 924k cached / 11k out · sonnet-5-6 199k in + 1.8M cached / 30k out · time: model 4m58s · tools 0m11s · network 0m11s · engineer 5m26s · idle 0m00s · wall 10m46s · on linux-x86_64
+- 2026-12-23 — Q7 answered, plan approved and written; Q8-Q8 raised · cost: codeo 1.7.0 · 14m · fable-5-2 105k in + 924k cached / 11k out · sonnet-5-6 206k in + 3.4M cached / 36k out · time: model 5m36s · tools 0m26s · network 0m30s · engineer 7m31s · idle 0m00s · wall 14m03s · on linux-x86_64
