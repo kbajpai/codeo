@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 203
+# codeo-template: 205
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -1154,7 +1154,7 @@ DESCRIPTION
   retry command, codeo issue <N> <branch> (not go, because the branch is already pushed).
   The issue's card must be Ready on the board when a board is
   configured, and nothing else starts it. A failed step prints codeo: go: <step>: <reason> (an init or verify
-  failure adds the run's result text, indented) and the later steps do not run; when an init run reports
+  failure adds the run's result text, indented) and the later steps do not run; under claude, when an init run reports
   permission denials but still pushed its branch, go notes recovered from permission denial(s) on stderr and
   continues. It ends by printing the
   kind and name (container: @CODENAME@-<owner>-<N>), the branch and a host: line, the pool host's name, the
@@ -3663,9 +3663,9 @@ upd_plugin_root() {
 }
 
 # upd_plugin_line <new-version>: one "codeo:" line on stdout when the installed plugin's version (the root
-# upd_plugin_root finds, its .claude-plugin/plugin.json, or under agy the plugin.json at its top; looked for only in a codeo project, a directory holding
-# .devcontainer/scripts/codeo-root.sh, which is never run) or plugin.ref (in .codeo/config.json) differs from
-# v<new-version>. Nothing when a source or jq is missing.
+# upd_plugin_root finds, its .claude-plugin/plugin.json, or under agy the plugin.json at its top; looked for only in a
+# codeo project, a directory holding .devcontainer/scripts/codeo-root.sh, which is never run) or plugin.ref (in
+# .codeo/config.json) differs from v<new-version>. Nothing when a source or jq is missing.
 upd_plugin_line() {
     local new=${1#v} root p="" r="" msg manifest=.claude-plugin/plugin.json
     command -v jq >/dev/null 2>&1 || return 0
@@ -5251,7 +5251,7 @@ A start through the host service or a pool host never needs it.
 When a start falls back to this machine after that check passed, \fBgo\fR checks again at the container step and stops there with \fBcodeo: go: container:\fR and the retry command, \fBcodeo issue\fR \fI<N>\fR \fI<branch>\fR (not \fBgo\fR, because the branch is already pushed).
 The issue's card must be Ready on the board when a board is configured, and nothing else starts it.
 A failed step prints "codeo: go: \fIstep\fR: \fIreason\fR", followed by the run's result text, indented, for init and verify, and the later steps do not run.
-When an init run reports permission denials but still pushed its branch, \fBcodeo go\fR notes \fBrecovered from permission denial(s)\fR on stderr and continues.
+Under \fBclaude\fR, when an init run reports permission denials but still pushed its branch, \fBcodeo go\fR notes \fBrecovered from permission denial(s)\fR on stderr and continues.
 Live step progress is written to stderr (animated on a TTY, plain lines when piped) while stdout keeps the three summary lines.
 It ends by printing the kind and name, the branch and a \fBhost:\fR line, the pool host's name, the address a single-host service answers on, or \fBlocal\fR when the container started here without a service.
 Without a service and with no pool, \fBcodeo go\fR starts the container on this machine. When a pool host did not answer, \fBcodeo issue\fR refuses (a second container here could duplicate the one on that host) and \fBcodeo go\fR stops at the container step, naming the host and \fBcodeo serve remove\fR \fIname\fR, which drops it from the pool.
@@ -5331,8 +5331,8 @@ and changes no script or man page; a completion that is missing or differs is st
 A completion that is written adds \fBinstalling\fR \fIshell\fR \fBcompletion\fR and \fBinstalled\fR \fIshell\fR \fBcompletion\fR lines
 after the version line, before the plugin line; \fB\-\-check\fR never writes one.
 .IP
-Unless \fB\-\-cli\-only\fR is given, \fBcodeo update\fR also updates a host \fBcodeo@codeo\fR Claude Code plugin
-when \fBclaude\fR is installed on the host and has \fBcodeo@codeo\fR at a different version
+Unless \fB\-\-cli\-only\fR is given, \fBcodeo update\fR also updates the host codeo plugin, in Claude Code, \fBagy\fR or both,
+when \fBclaude\fR or \fBagy\fR is installed on the host and has codeo at a different version
 (skipping quietly when absent),
 safely fast-forwards a clean running home container or \fBCODEO_HOME_CLONE\fR checkout
 (unless \fBCODEO_HOME_SYNC=off\fR),

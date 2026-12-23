@@ -11,19 +11,19 @@ What codeo needs on your machine, the one command that installs it, and its opti
 - `curl`, `cmp` and `sha256sum` or `shasum`, which the host command half uses
 - `jq`, only for the plugin half
 - `gh`, the GitHub CLI, only for the plugin half (`--cli-only` needs it only to read `gh auth token --hostname github.com`; a `GH_TOKEN` or `GITHUB_TOKEN` does without it); board use also needs `gh project`, which reads GraphQL, so the token must be allowed to use it
-- `claude`, Claude Code, only for the plugin half
+- `claude` (Claude Code) or `agy` (the Antigravity CLI), only for the plugin half; one is enough, and `agy` alone needs no `claude`
 
-`jq`, `gh` and `claude` are needed only to install the plugins. The installer checks the tools its mode needs in one run and names every missing or too old tool it can find before the release is resolved (`sha256sum` or `shasum` is checked once `SHA256SUMS` is fetched, because a release that publishes none needs neither); `/codeo:doctor` checks bash, `jq` and `git`, its `gh-auth` check covers `gh`, and it never runs `claude`. The installer installs none of them: use your system's package manager, then run it again.
+`jq`, `gh` and the engine's CLI are needed only to install the plugins. The installer checks the tools its mode needs in one run and names every missing or too old tool it can find before the release is resolved (`sha256sum` or `shasum` is checked once `SHA256SUMS` is fetched, because a release that publishes none needs neither); `/codeo:doctor` checks bash, `jq` and `git`, its `gh-auth` check covers `gh`, and it never runs `claude`. The installer installs none of them: use your system's package manager, then run it again.
 
 ## Installing
 
-One command installs the `codeo` host command, with its man page `codeo(1)`, its bash and zsh completions and its six helper scripts, and, when `claude` is on `PATH`, codeo and the superpowers plugin it builds on, for you, in every project:
+One command installs the `codeo` host command, with its man page `codeo(1)`, its bash and zsh completions and its six helper scripts, and, when `claude` or `agy` is on `PATH`, codeo and the superpowers plugin it builds on, for you, in every project ([which of the two](#the-engine-claude-or-agy)):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/kbajpai/codeo/main/install.sh | bash
 ```
 
-It installs the latest release, which is the highest `vX.Y.Z` tag of the repository. The host command half runs first, then the plugin half. Claude Code sessions that are already open need a restart to load the plugins. It prints one `install:` line per step, between the lines `claude` prints itself. On a host without `claude`, it installs the host command alone and prints once `install: host Claude plugins skipped: claude is not installed (the containers install their own)`.
+It installs the latest release, which is the highest `vX.Y.Z` tag of the repository. The host command half runs first, then the plugin half. Claude Code or `agy` sessions that are already open need a restart to load the plugins. It prints one `install:` line per step, between the lines `claude` or `agy` prints itself. On a host with neither `claude` nor `agy`, it installs the host command alone and prints once `install: host Claude plugins skipped: claude is not installed (the containers install their own)`.
 
 ```mermaid
 flowchart TD
@@ -32,7 +32,7 @@ flowchart TD
   B --> L{CLI wanted and the command at ~/.local/bin/codeo is not codeo's own?}
   L -- yes, no --replace-command --> R[refuse: exit 1, nothing fetched or written]
   L -- no, or --replace-command --> C[resolve release once]
-  C --> S{default mode and no claude?}
+  C --> S{default mode, no engine named,<br/>neither claude nor agy?}
   S -- yes --> I[one skip note]
   S -- no --> D
   I --> D{CLI wanted?}
@@ -41,12 +41,12 @@ flowchart TD
   E --> F[place files, codeo last, undo on a failed move]
   D -- no --> G
   F --> G{plugins wanted?}
-  G -- yes --> H[superpowers, then codeo plugin]
+  G -- yes --> H["superpowers, then codeo,<br/>for each engine: claude, agy or both"]
   G -- no --> J[summary]
   H --> J
 ```
 
-A plain run prints the release, then (on a host without `claude`) one note that the plugins were skipped, then one line for each host command file it writes (`codeo` is moved into place last on disk so a failure never leaves a new command beside old helpers, and its `wrote` line prints first in the list below). When `~/.local/bin` is not on `PATH` it prints two lines that say how to add it, and when it writes the man page or a completion for the first time it prints one line pointing at the shell setup (replacing a broken symbolic link counts as first time); its summary joins to the plugin summary. On a host without `claude`:
+A plain run prints the release, then (on a host with neither `claude` nor `agy`) one note that the plugins were skipped, then one line for each host command file it writes (`codeo` is moved into place last on disk so a failure never leaves a new command beside old helpers, and its `wrote` line prints first in the list below). When `~/.local/bin` is not on `PATH` it prints two lines that say how to add it, and when it writes the man page or a completion for the first time it prints one line pointing at the shell setup (replacing a broken symbolic link counts as first time); its summary joins to the plugin summary. On a host with neither `claude` nor `agy`:
 
 ```
 install: release v1.3.0
@@ -67,7 +67,7 @@ install: for man codeo and tab completion, set your shell up once: see https://g
 install: done - codeo command v1.3.0
 ```
 
-Run it again at the same release and it exits 0 and no file's modification time moves. It prints the release line, the skip note (without `claude`), the two `PATH` lines while `~/.local/bin` is still not on `PATH`, and then `install: nothing changed - codeo command v1.3.0` (with the plugins, `install: nothing changed - codeo command v1.3.0, codeo v1.3.0, user scope, superpowers 7.0.2`).
+Run it again at the same release and it exits 0 and no file's modification time moves. It prints the release line, the skip note (with neither CLI), the two `PATH` lines while `~/.local/bin` is still not on `PATH`, and then `install: nothing changed - codeo command v1.3.0` (with the plugins, `install: nothing changed - codeo command v1.3.0, codeo v1.3.0, user scope, superpowers 7.0.2`).
 
 The host command transcripts on this page come from `v1.3.0`, a release that publishes every file; the `--plugin-only` transcripts from `v1.0.13` and `v1.0.14`. A release before v1.1.0 prints the note that it publishes no `SHA256SUMS`, the notes for the files it lacks and the notes about the completions that the transcripts leave out. A release that lacks `codeo-serve.sh`, `codeo-pool.sh` or `codeo.1` and does not list it in its `SHA256SUMS` prints `install: <file> is not in <tag>; skipped` for each one it lacks and installs the rest, and a release that publishes no `SHA256SUMS` prints the note described below.
 
@@ -125,6 +125,20 @@ Installed plugins:
     Status: ✔ enabled
 ```
 
+## The engine: claude or agy
+
+The plugin half installs into the first of these that applies:
+
+1. `--engine claude`, `--engine agy` or `--engine both`.
+2. `CODEO_HOST_MODE` (`claude` or `agy`; another value is a usage error).
+3. Every CLI on `PATH` that already has codeo, so running the command again updates both when both have it.
+4. `claude`, when it is on `PATH`.
+5. `agy`, when it is on `PATH`.
+
+A named engine whose CLI is missing stops the run. An `agy` user who also has `claude` on the host names it, by ending the install command with `bash -s -- --engine agy`.
+
+`agy` cannot install a plugin by tag, so the release tag is cloned, checked to be at the tag's own commit, and installed with `agy plugin install` over any installed codeo, which is never uninstalled first: a failed clone or install keeps what is there, and a codeo already at the release's version is left alone. superpowers is installed into `agy` from `https://github.com/obra/superpowers` when it is absent. `agy` has no scopes: `--scope` applies to Claude Code only, and `--scope project` with `agy` alone is a usage error. The `codeo` command has its own setting for which engine it runs, [`codeo engine`](../.devcontainer/README.md#running-on-claude-or-agy), which the installer does not read.
+
 ## Options
 
 `--version` installs a release other than the latest (`v1.0.13`, or `1.0.13`). The installer checks the tag exists before it changes anything. Asking for a different version than the one installed replaces it; [docs/updating.md](updating.md) shows what that prints, including a downgrade:
@@ -133,7 +147,7 @@ Installed plugins:
 curl -fsSL https://raw.githubusercontent.com/kbajpai/codeo/main/install.sh | bash -s -- --version v1.0.13
 ```
 
-`--cli-only` installs the `codeo` host command alone: it never requires `claude`, `jq` or `gh` (`gh` is consulted only to look for a token), and it cannot be combined with `--plugin-only` or `--scope`. `--replace-command` replaces `~/.local/bin/codeo` even when it is not codeo's own command or is a broken symbolic link (see below), and cannot be combined with `--plugin-only`. `--plugin-only` installs the Claude Code plugins alone, and is the mode that touches nothing outside Claude Code's configuration: it needs `grep`, `jq`, `git`, `gh` and `claude` but not `curl`, it does not look at `CODEO_HOME` or `~/codeo`, and it writes nothing under `~/.local`. With neither option the installer installs the host command and, when `claude` is on `PATH`, the plugins; with `claude` present and any of `jq`, `git`, `grep` or `gh` missing it names every missing tool it can find before the release is resolved, installs nothing and exits 1. When bash 4.3+, `git`, `grep`, `curl`, `cmp` and `sha256sum` or `shasum` are present it ends with `install: nothing was installed. Install the tools above with your system's package manager, or run install.sh --cli-only to install the codeo command alone.`; when bash is older than 4.3 or any of those tools is missing, `--cli-only` could not help, and it ends with `install: nothing was installed. Install the tools above with your system's package manager, then run this again.` `--scope project` without `claude` on `PATH` is refused with `install: --scope project needs claude (Claude Code), which is not installed` (and when only `claude` is missing, advises installing Claude Code rather than a system package).
+`--engine claude|agy|both` chooses where the plugins go ([above](#the-engine-claude-or-agy)). `--cli-only` installs the `codeo` host command alone: it never requires `claude`, `agy`, `jq` or `gh` (`gh` is consulted only to look for a token), and it cannot be combined with `--plugin-only`, `--scope` or `--engine`. `--replace-command` replaces `~/.local/bin/codeo` even when it is not codeo's own command or is a broken symbolic link (see below), and cannot be combined with `--plugin-only`. `--plugin-only` installs the plugins alone, and is the mode that touches nothing outside the engine's own configuration: it needs `grep`, `jq`, `git`, `gh` and the engine's CLI but not `curl`, it does not look at `CODEO_HOME` or `~/codeo`, and it writes nothing under `~/.local`. With neither option the installer installs the host command and, when `claude` or `agy` is on `PATH`, the plugins; with one of them present and any of `jq`, `git`, `grep` or `gh` missing it names every missing tool it can find before the release is resolved, installs nothing and exits 1. When bash 4.3+, `git`, `grep`, `curl`, `cmp` and `sha256sum` or `shasum` are present it ends with `install: nothing was installed. Install the tools above with your system's package manager, or run install.sh --cli-only to install the codeo command alone.`; when bash is older than 4.3 or any of those tools is missing, `--cli-only` could not help, and it ends with `install: nothing was installed. Install the tools above with your system's package manager, then run this again.` `--scope project` without `claude` on `PATH` is refused with `install: --scope project needs claude (Claude Code), which is not installed` (and when only `claude` is missing, advises installing Claude Code rather than a system package).
 
 A plain or `--cli-only` run of a release before v1.0.12 (when given with `--version`, refused before the release is looked up; otherwise before anything is fetched), which publishes no `codeo-host.sh`, is refused with `install: <tag> predates the host command files the installer needs (.devcontainer/codeo-host.sh was first published in v1.0.12); to install that release's plugins run install.sh --plugin-only --version <tag>; nothing changed` and exit 1; `--plugin-only --version <tag>` installs that release's plugins. A required file missing from a later release is refused with `install: <file> is not in <tag>; nothing changed`.
 

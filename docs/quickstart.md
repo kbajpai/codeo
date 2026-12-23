@@ -12,7 +12,7 @@ This guide takes a machine with none of codeo's tools and brings it to a running
 | [1. Prerequisites](#1-prerequisites) | bash 4.3 or later, `flock`, `jq`, `git`, `gh`, Docker |
 | [2. Log in](#2-log-in) | `gh auth login` |
 | [3. Install the codeo command](#3-install-the-codeo-command) | The host command and its man page |
-| [4. Start the home container](#4-start-the-home-container) | `codeo home`, then `codeo shell home` and `claude` once |
+| [4. Start the home container](#4-start-the-home-container) | `codeo home`, then `codeo shell home` and `claude` (or `agy`) once |
 | [5. Your first issue](#5-your-first-issue) | File it, start it, finish it |
 | [Or use a sandbox](#or-use-a-sandbox) | The same flow in an sbx sandbox |
 | [A home checkout on the host instead](#a-home-checkout-on-the-host-instead) | `claude` and the plugins on the host, a clone, `CODEO_HOME_CLONE` |
@@ -56,7 +56,7 @@ The first line must say 4.3 or later. If it says 3.2, put Homebrew's `bin` first
 gh auth login
 ```
 
-`gh auth login` signs the GitHub CLI in. `claude` runs in the home container, where you sign in once (step 4); the host needs no `claude` and no plugin. The containers are named for your GitHub login, so `codeo home`, `issue`, `shell`, `rm`, `list` (when `docker` is installed and answers), `open` and `serve install`, `check`, `uninstall`, `add` and `remove` stop with `cannot tell who you are: gh could not answer. Sign in with gh auth login; on a macOS host reached over ssh the token must not sit in the locked login keychain (gh auth login --insecure-storage)` while `gh` is signed out on the host (`serve uninstall` on a worker does not ask `gh`; elsewhere it has already removed its key line, `serve.conf` and `docker-config/config.json` first; `rm`, `shell` and `open` do not ask with `--sandbox`; `issue` does not ask with `--sandbox` or when `codeo default sandbox` saved the sandbox as the default and `--container` is not given). `home` and `shell home`, and `issue` unless it starts a sandbox, stop with `Docker is not available` before they ask, when Docker is missing or does not answer.
+`gh auth login` signs the GitHub CLI in. `claude`, or `agy`, runs in the home container, where you sign in once (step 4); the host needs no `claude`, no `agy` and no plugin. The containers are named for your GitHub login, so `codeo home`, `issue`, `shell`, `rm`, `list` (when `docker` is installed and answers), `open` and `serve install`, `check`, `uninstall`, `add` and `remove` stop with `cannot tell who you are: gh could not answer. Sign in with gh auth login; on a macOS host reached over ssh the token must not sit in the locked login keychain (gh auth login --insecure-storage)` while `gh` is signed out on the host (`serve uninstall` on a worker does not ask `gh`; elsewhere it has already removed its key line, `serve.conf` and `docker-config/config.json` first; `rm`, `shell` and `open` do not ask with `--sandbox`; `issue` does not ask with `--sandbox` or when `codeo default sandbox` saved the sandbox as the default and `--container` is not given). `home` and `shell home`, and `issue` unless it starts a sandbox, stop with `Docker is not available` before they ask, when Docker is missing or does not answer.
 
 ## 3. Install the codeo command
 
@@ -64,7 +64,7 @@ gh auth login
 curl -fsSL https://raw.githubusercontent.com/kbajpai/codeo/main/install.sh | bash -s -- --cli-only
 ```
 
-`install.sh` installs the `codeo` command, its man page, its bash and zsh completions and its six helper scripts, and checks every file against the release's `SHA256SUMS` before it writes the first one. `--cli-only` needs no `claude` and no `jq`; a host that also runs `claude` runs the same command without `--cli-only` to get the plugins in the same run.
+`install.sh` installs the `codeo` command, its man page, its bash and zsh completions and its six helper scripts, and checks every file against the release's `SHA256SUMS` before it writes the first one. `--cli-only` needs no `claude`, no `agy` and no `jq`; a host that also runs `claude` or `agy` runs the same command without `--cli-only` to get the plugins in the same run.
 
 Put `~/.local/bin` on `PATH`. In zsh, add this line to `~/.zshrc`; in bash, add it to `~/.bashrc`, or to `~/.bash_profile` on macOS:
 
@@ -94,7 +94,7 @@ autoload -U compinit && compinit
 
 Open a new terminal, and `codeo <Tab>` completes the commands. `codeo` never edits a shell profile.
 
-`codeo help` lists the commands and `codeo help <command>` explains one. `codeo update` brings the command, its scripts, the man page, the completions, any installed host `codeo@codeo` Claude Code plugin (unless `--cli-only` is given), and a clean running home checkout up to date, and prints concise drift hints when a home image rebuild or pool worker update is still needed. An installed `codeo` that predates the man page does not fetch it during that update; the new `codeo` it leaves behind carries a copy of the page, and the first `codeo` command you run afterwards (any command except `update`) writes it to `~/.local/share/man/man1/codeo.1` when nothing is there, without a message and without touching a page that exists. One that predates the completions does not write them either, so run `codeo update` again to install them. See [*Installing the `codeo` command*](../.devcontainer/README.md#installing-the-codeo-command).
+`codeo help` lists the commands and `codeo help <command>` explains one. `codeo update` brings the command, its scripts, the man page, the completions, any installed host codeo plugin in Claude Code or `agy` (unless `--cli-only` is given), and a clean running home checkout up to date, and prints concise drift hints when a home image rebuild or pool worker update is still needed. An installed `codeo` that predates the man page does not fetch it during that update; the new `codeo` it leaves behind carries a copy of the page, and the first `codeo` command you run afterwards (any command except `update`) writes it to `~/.local/share/man/man1/codeo.1` when nothing is there, without a message and without touching a page that exists. One that predates the completions does not write them either, so run `codeo update` again to install them. See [*Installing the `codeo` command*](../.devcontainer/README.md#installing-the-codeo-command).
 
 ## 4. Start the home container
 
@@ -105,17 +105,27 @@ codeo home
 codeo shell home
 ```
 
-`codeo home` builds the image and starts `codeo-<owner>-home`; the first build takes a few minutes. `codeo shell home` opens a shell in it. There, run `claude` and sign in once: the container's `claude` and its plugins live on the home volume, so the sign-in stays until you remove the volume. On a Mac over SSH the build can stop on a locked keychain; see [the keychain over SSH on macOS](../.devcontainer/README.md#the-keychain-over-ssh-on-macos).
+`codeo home` builds the image and starts `codeo-<owner>-home`; the first build takes a few minutes. `codeo shell home` opens a shell in it. There, run `claude` and sign in once: the container's `claude` and its plugins live on the home volume, so the sign-in stays until you remove the volume.
+
+**To run codeo on `agy` instead of Claude Code**, save the engine on the host before `codeo home`:
+
+```bash
+codeo engine agy
+codeo home
+codeo shell home
+```
+
+The start script then installs codeo into `agy`, and in the shell you run `agy` once and sign in; `~/.gemini` is on a volume, so that sign-in stays too. `--engine claude|agy` on `home`, `issue` and `go` overrides the saved engine for one run. A pool or service host does not receive your engine: run `codeo engine agy` there too ([the engine](../.devcontainer/README.md#running-on-claude-or-agy)). On a Mac over SSH the build can stop on a locked keychain; see [the keychain over SSH on macOS](../.devcontainer/README.md#the-keychain-over-ssh-on-macos).
 
 ## 5. Your first issue
 
-In the shell of the home container, start `claude` and file the issue:
+In the shell of the home container, start `claude` (or `agy`) and file the issue:
 
 ```text
 /codeo:issue
 ```
 
-Then run these on the host, with no clone and no `CODEO_HOME_CLONE`. `codeo go` and `codeo done` run in the home container `codeo-<owner>-home`, and start it when it is stopped. With no home container and no home checkout they stop with `codeo: go: home: no home container and no home checkout: run codeo home, sign in to claude in it with codeo shell home, then run this again` (`codeo: done: no home container and no home checkout: …` for `done`). The host needs no host clone and no host `claude`; its prerequisites are the ones in [1. Prerequisites](#1-prerequisites).
+Then run these on the host, with no clone and no `CODEO_HOME_CLONE`. `codeo go` and `codeo done` run in the home container `codeo-<owner>-home`, and start it when it is stopped. With no home container and no home checkout they stop with `codeo: go: home: no home container and no home checkout: run codeo home, sign in to claude in it with codeo shell home, then run this again` (`sign in to agy` under `agy`; `codeo: done: no home container and no home checkout: …` for `done`). The host needs no host clone and no host `claude`; its prerequisites are the ones in [1. Prerequisites](#1-prerequisites).
 
 The one-command route starts issue N, which must be Ready on the board, runs its init step in the home container and starts the issue's container on a pool host when the home container has a configured pool and a host answers, otherwise on this machine (a host-clone home or a home container with no pool starts locally). It prints the container, the branch and the host: `host:` is the pool host's name, the address the service answers on for a single-host service (what `home-launch: started on <x>` prints), or `local` when it started here without a service. When a pool host did not answer, `codeo issue` refuses to start a second container here, and `go` names the host and `codeo serve remove <name>`, which drops it from the pool:
 
@@ -138,6 +148,8 @@ container: codeo-alice-42
 branch: feat/42-example
 host: local
 ```
+
+**`codeo go` under `agy`.** The init step runs `agy --print` unattended, only in the home container; with a home checkout `go` stops and tells you to run `agy` there yourself or to use the home container. That run allows every shell command and replaces your saved `ask` rules with `command(sudo)`. The saved `deny` rules stay, but they stop only `agy`'s file tool, so a shell command there can read the container's `gh` token, as under Claude Code. Init reads the issue body, which is untrusted text: run `go` on issues you have read.
 
 When a step fails, the captured output is printed. Add `--verbose` (or set `CODEO_VERBOSE=1`) to stream the build and start output of the local `codeo issue` that `codeo go` falls back to; a container a host service starts keeps the service's own default.
 
@@ -181,7 +193,7 @@ To let `/codeo:init` start the container from the home container, set up the hos
 
 See [*Starting and finishing an issue with one command*](../.devcontainer/README.md#starting-and-finishing-an-issue-with-one-command) and [Your first workflow](first-workflow.md).
 
-The dev container image installs agy, the Antigravity CLI. Add the word `agy` to `/codeo:qc` (or `agy & claude` for both) and agy reviews the code instead of Claude or beside it; sign in once by running `agy` in a terminal. See [the second reviewer](review-engine.md).
+The dev container image installs agy, the Antigravity CLI. Add the word `agy` to `/codeo:qc` (or `agy & claude` for both) and agy reviews the code instead of Claude or beside it; sign in once by running `agy` in a terminal. Beside Claude Code this is off until the project or session opts in (`review.crossEngine` or `CODEO_CROSS_ENGINE=1`). See [the second reviewer](review-engine.md).
 
 ## Or use a sandbox
 
@@ -203,7 +215,7 @@ git clone https://github.com/kbajpai/codeo.git ~/codeo-home
 export CODEO_HOME_CLONE=~/codeo-home
 ```
 
-Without `--cli-only`, `install.sh` also installs the codeo and superpowers plugins when `claude` is on `PATH`; Claude Code sessions that are already open need a restart (see [*Installing*](installing.md)). `CODEO_HOME_CLONE` always wins over the home container: with it set, `codeo go` and `codeo done` run in that clone, which must be a home checkout, and stop with `is not a codeo home checkout` when it is not. Without it they use the container, and use the current directory only when there is no container and it is a home checkout. See [the home checkout](home-checkout.md#the-home-checkout).
+Without `--cli-only`, `install.sh` also installs the codeo and superpowers plugins when `claude` or `agy` is on `PATH`; Claude Code and `agy` sessions that are already open need a restart (see [*Installing*](installing.md)). `CODEO_HOME_CLONE` always wins over the home container: with it set, `codeo go` and `codeo done` run in that clone, which must be a home checkout, and stop with `is not a codeo home checkout` when it is not. Without it they use the container, and use the current directory only when there is no container and it is a home checkout. See [the home checkout](home-checkout.md#the-home-checkout).
 
 ## When something fails
 

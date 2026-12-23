@@ -1715,7 +1715,7 @@ t_shell_never_passes_host_mode() {
     mkdir -p "$cm_dir/s"
     echo agy >"$cm_dir/s/engine"
     cm_run shell home
-    if grep 'bash -l' <(cm_calls) | grep -q CODEO_HOST_MODE; then fail "shell exec from the engine file: $(cm_calls)"; fi
+    if grep -q CODEO_HOST_MODE <(grep 'bash -l' <(cm_calls)); then fail "shell exec from the engine file: $(cm_calls)"; fi
     : >"$cm_dir/calls"
     cm_run exec home true
     grep -qx 'exec -i -e CODEO_HOST_MODE=agy -w /workspaces/codeo-home codeo-tester-home true' <(cm_calls) || fail "exec verb: $(cm_calls)"

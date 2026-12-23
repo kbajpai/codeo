@@ -5,7 +5,7 @@
 [![ci](https://github.com/kbajpai/codeo/actions/workflows/ci.yml/badge.svg)](https://github.com/kbajpai/codeo/actions/workflows/ci.yml)
 [![release](https://img.shields.io/github/v/tag/kbajpai/codeo?label=release&sort=semver)](https://github.com/kbajpai/codeo/tags)
 
-codeo is an agent-workflow plugin for Claude Code, for engineers who work from GitHub issues. It carries a piece of work from issue to merged pull request through six steps (issue, init, plan, implement, QC and close) and keeps a dossier of each step in the repository, so the next step, and you, can read what was decided. It needs bash 4.3 or later, `jq`, `git`, `gh` and `claude`, and a GitHub repository to work in. It is unrelated to SYSGO's CODEO IDE and to GoCodeo.
+codeo is an agent-workflow plugin for Claude Code and `agy` (the Antigravity CLI), for engineers who work from GitHub issues. It carries a piece of work from issue to merged pull request through six steps (issue, init, plan, implement, QC and close) and keeps a dossier of each step in the repository, so the next step, and you, can read what was decided. It needs bash 4.3 or later, `jq`, `git`, `gh` and `claude` or `agy`, and a GitHub repository to work in. It is unrelated to SYSGO's CODEO IDE and to GoCodeo.
 
 ## How it works
 
@@ -32,9 +32,9 @@ Several engineers can work one repository at once. Each issue has one owner, che
 curl -fsSL https://raw.githubusercontent.com/kbajpai/codeo/main/install.sh | bash
 ```
 
-`install.sh` is the single install command: it installs the `codeo` host command, its man page, completions and helper scripts, and, when `claude` is on the host, the codeo and superpowers plugins. [Installing](docs/installing.md) lists its options. It refuses to replace another project's `codeo` command at `~/.local/bin/codeo` (exit 1, nothing installed) and says to run `--plugin-only` for the plugins, or `--replace-command` when the replacement is meant.
+`install.sh` is the single install command: it installs the `codeo` host command, its man page, completions and helper scripts, and, when `claude` or `agy` is on the host, the codeo and superpowers plugins. One of the two CLIs is enough; `--engine claude|agy|both` chooses which gets the plugins. [Installing](docs/installing.md) lists its options. It refuses to replace another project's `codeo` command at `~/.local/bin/codeo` (exit 1, nothing installed) and says to run `--plugin-only` for the plugins, or `--replace-command` when the replacement is meant.
 
-1. Restart Claude Code, so the new session lists the codeo commands.
+1. Restart Claude Code or `agy`, so the new session lists the codeo commands.
 2. In your project, run `/codeo:setup`, then `/codeo:doctor` until every check passes.
 3. File your first issue with `/codeo:issue`.
 4. Run `/codeo:init #<N>`, then `/codeo:plan`, `/codeo:implement` and `/codeo:qc`; each hands off to the next.

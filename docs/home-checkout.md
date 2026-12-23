@@ -49,7 +49,7 @@ flowchart TD
     C -- "diverged" --> N6["home: not synced: diverged from origin"]
     C -- "behind" --> M["merge --ff-only, home: fast-forwarded"]
     M --> P{"in the container, and the plugin pin moved?"}
-    P -- yes --> R["plugins.sh runs, restart any open Claude session"]
+    P -- yes --> R["plugins.sh runs, restart any open session"]
 ```
 
 It never stashes, resets, rebases, merges a non-fast-forward, checks out or deletes anything. The only writes are `git fetch`, which moves `refs/remotes/origin/<baseBranch>`, and `git merge --ff-only` on a clean checkout that is strictly behind. Untracked files do not count as changes. It always exits 0, so it never stops the command or the skill it runs in. When the checkout is current it prints nothing; otherwise it prints one line starting `home:`:
@@ -65,7 +65,7 @@ It never stashes, resets, rebases, merges a non-fast-forward, checks out or dele
 | `home: not synced: origin did not answer within <n>s` | The fetch took longer than the bound. Check the network, or raise `CODEO_HOME_SYNC_TIMEOUT`. |
 | `home: not synced: could not fetch origin/<base>` | The fetch failed. Run `git fetch origin <base>` in the checkout to see why. |
 | `home: not synced: neither timeout nor gtimeout is installed (brew install coreutils)` | There is no program to bound the fetch, so codeo does not fetch (even if the checkout happens to be current). Install coreutils (macOS), which provides `gtimeout`. |
-| `home: plugin pin moved to <ref>; plugins.sh ran, restart any open Claude session` | The fast-forward changed `plugin.ref` or `plugin.sha` in `.codeo/config.json`, and `plugins.sh` refreshed the plugin in the container. A Claude session that was already open still runs the old plugin: restart it. `codeo home` leaves this to the container's own plugin setup, so it prints no such line. |
+| `home: plugin pin moved to <ref>; plugins.sh ran, restart any open session` | The fast-forward changed `plugin.ref` or `plugin.sha` in `.codeo/config.json`, and `plugins.sh` refreshed the plugin in the container. A Claude session that was already open still runs the old plugin: restart it. `codeo home` leaves this to the container's own plugin setup, so it prints no such line. |
 | `home: plugins.sh did not finish: run bash .devcontainer/scripts/plugins.sh` | The refresh failed. Run the command it names inside the container. |
 | `home: not synced: this clone has no .devcontainer/scripts/home-sync.sh; run git pull in it once` | The clone is older than the sync. Run `git pull` in it once; after that codeo does it. |
 

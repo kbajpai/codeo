@@ -3701,7 +3701,7 @@ t_agy_private_token_stays_out_of_agy() {
     GH_TOKEN=tok_secret123 in_run --engine agy
     [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
     [[ ! -s $STUB_DIR/agy-env ]] || fail "agy saw a token variable"
-    grep -A6 '^--- clone' "$STUB_DIR/git-env" | grep -q 'credential-helper' || fail "clone ran without the credential helper"
+    grep -q 'credential-helper' <(grep -A6 '^--- clone' "$STUB_DIR/git-env") || fail "clone ran without the credential helper"
     [[ $in_out != *tok_secret123* && $in_err != *tok_secret123* ]] || fail "token printed"
 }
 

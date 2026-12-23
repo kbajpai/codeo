@@ -202,7 +202,7 @@ Another `lock: TODO` line, specific to a container lock, is `--sandbox needs a n
 | `home: not synced: could not fetch origin/<base>` | `git fetch origin <base>` failed for a reason other than time: a credential, a missing remote or branch. | Run `git fetch origin <base>` in the checkout and fix what it says. |
 | `home: not synced: neither timeout nor gtimeout is installed (brew install coreutils)` | A stock macOS has neither program, so the fetch cannot be bounded and is not run. | `brew install coreutils`, which provides `gtimeout`. In the home container the sync has `timeout` already. |
 | `home: not synced: this clone has no .devcontainer/scripts/home-sync.sh; run git pull in it once` | The home clone is older than the sync, so it has no script to run. | Run `git pull` on the base branch in that clone once; after that codeo does it on entry. |
-| `home: plugins.sh did not finish: run bash .devcontainer/scripts/plugins.sh` | The fast-forward moved the plugin pin and the refresh failed. | Run that command in the home container, then restart any open Claude session. |
+| `home: plugins.sh did not finish: run bash .devcontainer/scripts/plugins.sh` | The fast-forward moved the plugin pin and the refresh failed. | Run that command in the home container, then restart any open session. |
 
 To skip the sync for one command, set `CODEO_HOME_SYNC=off` in front of it.
 

@@ -1120,7 +1120,11 @@ t_plugin_root_matches_codeo_root_sh() {
             m) entries="$mine"; conv=c1 ;;
         esac
         case "$scen" in
-            i | j | m) mkdir -p "$cm_dir/agy" && cp -r "$cm_dir/pl/1.0.5" "$cm_dir/agy/codeo" ;;
+            i | j | m)
+                mkdir -p "$cm_dir/agy" && cp -r "$cm_dir/pl/1.0.5" "$cm_dir/agy/codeo"
+                # agy's manifest is the plugin.json at the top.
+                cp "$cm_dir/pl/1.0.5/.claude-plugin/plugin.json" "$cm_dir/agy/codeo/plugin.json"
+                ;;
         esac
         printf '{"plugins":{"codeo@codeo":[%s]}}\n' "$entries" >"$reg"
         want=$(cd "$cm_dir/proj" && env -i HOME="$cm_dir/h" PATH="$mirror" CODEO_AGY_PLUGINS_DIR="$cm_dir/agy" CODEO_HOST_MODE="$mode" \
