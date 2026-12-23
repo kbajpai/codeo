@@ -15,6 +15,7 @@
 | [Setting it up](#setting-it-up) | `gate.mode`, the keys, `codeo gate status`, the doctor row |
 | [Switching modes, per user](#switching-modes-per-user) | Your own mode, the user file, several people on one repository |
 | [Running it](#running-it) | Each subcommand, the exit codes, what each outcome does on the pull request |
+| [The codeo/gate status and ruleset](#the-codeogate-status-and-ruleset) | The commit status, the required check, turning it on, switching modes for the repository |
 | [What runs from where](#what-runs-from-where) | Which copy of each script runs, and who may queue a pull request |
 | [The Mac](#the-mac) | What is sent, what counts as infrastructure |
 | [The agy review](#the-agy-review) | The standing consent |
@@ -25,7 +26,7 @@
 
 ## What it is and why
 
-On a private repository on GitHub Free, Actions minutes are limited and a branch ruleset is not available, so nothing keeps `main` green. The gate does that work on your own hardware, at no minutes cost. It serializes: a run takes a lock, so within one clone two pull requests are never validated against the same `origin/main` at once (the lock lives under that clone's git directory, so two clones, or two machines, are not serialized, and the final re-check before the merge only narrows that window), and each is merged only after it has been tried on a merge with the `origin/main` it will land on.
+On a private repository on GitHub Free, Actions minutes are limited and a branch ruleset is not available, so nothing on GitHub keeps `main` green there. The gate does that work on your own hardware, at no minutes cost. It serializes: a run takes a lock, so within one clone two pull requests are never validated against the same `origin/main` at once (the lock lives under that clone's git directory, so two clones, or two machines, are not serialized, and the final re-check before the merge only narrows that window), and each is merged only after it has been tried on a merge with the `origin/main` it will land on.
 
 ```mermaid
 flowchart TD
@@ -35,27 +36,29 @@ flowchart TD
   C -- busy --> X75["exit 75"]
   C -- held --> D["gh pr view; trust check"]
   D -- refused --> X2
-  D --> E["fetch origin main and the PR head; two worktrees; trial merge"]
-  E -- conflict --> F["exit 1: label off, comment"]
+  D --> P["post codeo/gate pending (not under --dry-run)"]
+  P --> E["fetch origin main and the PR head; two worktrees; trial merge"]
+  E -- conflict --> F["exit 1: post failure, label off, comment (none under --dry-run)"]
   E --> G["qc-verdict (main copy), containers --check, shellcheck: first failure stops"]
   G -- fail --> F
   G --> H["tests/run.sh  ||  Mac: bundle over ssh, tests/mac-check.sh"]
   H --> I["agy review if gate.prReview is not off"]
   I -- fail --> F
   I --> J{"head or origin/main moved?"}
-  J -- yes --> X3["exit 3: label kept"]
-  J -- no --> K["gh pr merge --squash --delete-branch --match-head-commit"]
+  J -- yes --> X3["exit 3: post pending (not under --dry-run), label kept"]
+  J -- no --> S["post codeo/gate success (not under --dry-run or --no-merge)"]
+  S --> K["gh pr merge --squash --delete-branch --match-head-commit"]
   K --> L["proof comment; exit 0"]
 ```
 
-The queue is not a merge lock on GitHub. The trial merge and the squash merge are the same tree only while `origin/main` and the pull request head are unchanged, so the run re-fetches `origin/main` and re-reads the head immediately before merging and exits 3 if either moved. `--match-head-commit` pins only the pull request head: GitHub offers no way to pin the base, so `origin/main` moving between that final re-check and GitHub performing the squash is not caught, and that short window is accepted. A person merging by hand bypasses the queue. Whether `/codeo:doctor` reads and judges the base branch's rulesets follows the committed `gate.mode` of the repository, not a person's own setting. Under a committed `local` it reads none, and nothing server-side is expected to protect the base branch. Under a committed `github` it judges them for everyone, including a person who has switched themselves to `local`.
+The queue alone is not a merge lock on GitHub. The trial merge and the squash merge are the same tree only while `origin/main` and the pull request head are unchanged, so the run re-fetches `origin/main` and re-reads the head immediately before merging and exits 3 if either moved. `--match-head-commit` pins only the pull request head: GitHub offers no way to pin the base, so `origin/main` moving between that final re-check and GitHub performing the squash is not caught, and that short window is accepted. Where the repository's plan allows rulesets, the `codeo-gate` ruleset requires the `codeo/gate` status on the base branch, with no bypass actor, so GitHub refuses to merge a head that has no `success` status, by hand or otherwise (see [The codeo/gate status and ruleset](#the-codeogate-status-and-ruleset)). Without that ruleset a person merging by hand bypasses the queue. Whether `/codeo:doctor` reads and judges the base branch's rulesets follows the committed `gate.mode` of the repository, not a person's own setting. Under a committed `local` it reads none, and it does not check `codeo-gate`. Under a committed `github` it judges them for everyone, including a person who has switched themselves to `local`.
 
 ## Requirements
 
 The gatekeeper is a Linux machine with:
 
 - `flock` and `setsid` (util-linux; Linux only); `setsid` must support `--wait` (util-linux 2.24 or later), and the gate refuses to run with exit 2 when `setsid --wait true` fails,
-- `git`, `gh` (logged in as someone who may merge) and `jq`,
+- `git`, `gh` (logged in as someone who may merge and may write commit statuses) and `jq`,
 - `shellcheck` (a missing one is infrastructure, exit 4, and so is one whose version differs from the one `tools/shellcheck.sh --pin` prints in the trial tree, newer or older: exit 4, the label is kept, no comment, and `/codeo:doctor` reports it on its `gate` row; a tree without `tools/shellcheck.sh`, or one that prints no pin, is not checked; the gate never installs or upgrades it; the gatekeeper checks for it itself, so a `tools/shellcheck.sh` that exits 2 in the trial tree, for example over a tracked script shellcheck cannot open, is a failure of the pull request),
 - `tar` and `ssh`, only when `gate.macMode` is not `off` (the gate refuses to run with exit 2 without `tar`), and `timeout` or `gtimeout`, optional there; `/codeo:doctor` probes the same tools and `setsid --wait true`. These probes, the `shellcheck` pin and the `ssh` check describe the machine that runs `codeo gate`, so inside a dev container or sandbox (`/.dockerenv`, `/run/.containerenv` or the sandbox marker) the row validates the settings and the user file, and fails on a bad one, but skips every probe and prints ⚠️ (`ok` in plain text) with `host-only checks skipped inside a container`; run `/codeo:doctor` on the host for the full check.
 
@@ -125,21 +128,26 @@ If the user file cannot be used, `codeo gate` says so and names the file. Invali
 
 Each person's mode is their own: one person can be the gatekeeper in `local` mode while another stays in `github` mode, on the same repository.
 
+With `codeo-gate` active (the repository's committed `gate.mode` is `local` and `apply` has run), nobody merges by hand: only a head the gate has passed can be merged, so a person in `github` mode queues the pull request for the gatekeeper too. `codeo gate queue` works in either mode.
+
 ```mermaid
 sequenceDiagram
     participant A as alice (mode local)
     participant GH as GitHub
     participant B as bob (mode github)
     B->>GH: opens a pull request
-    GH->>GH: CI runs the workflows
-    A->>GH: labels it ready-to-merge
-    A->>A: codeo gate run validates the trial merge
-    A->>GH: gh pr merge (succeeds once the required checks are in)
-    B->>GH: merges pull requests by hand
+    B->>GH: codeo gate queue (adds ready-to-merge)
+    A->>GH: codeo gate run posts codeo/gate pending
+    A->>A: validates the trial merge
+    A->>GH: posts codeo/gate success
+    A->>GH: gh pr merge
 ```
 
-- GitHub CI keeps running for every pull request, because the gate never edits the workflows. The gate's merge call succeeds only once GitHub has the required checks, or when the account may bypass them.
-- The `ready-to-merge` label is the explicit hand-over to any gatekeeper. A person in GitHub mode does not apply it, and merges by hand.
+With `codeo-gate` disabled (the committed `gate.mode` is `github`), one person can still be a gatekeeper through their own setting:
+
+- GitHub CI runs for every pull request, because the gate never edits the workflows. The gate's merge call succeeds only once GitHub has the required checks, or when the account may bypass them.
+- A person in `github` mode merges by hand, or applies `ready-to-merge` to hand a pull request to the gatekeeper.
+- The `ready-to-merge` label is the explicit hand-over to any gatekeeper.
 - The lock is per clone, so two gatekeepers are not serialized: a pull request validated by one can move `origin/main` under the other, which the final re-check then reports (exit 3).
 - The file is per person per machine, so a fresh clone or an issue container starts from the repository default until you set your own mode there.
 
@@ -148,8 +156,8 @@ sequenceDiagram
 | Command | What it does |
 |---|---|
 | `codeo gate run <PR#>` | Validates one pull request and merges it. |
-| `codeo gate run <PR#> --dry-run` | The same checks, and no GitHub write at all, whatever the outcome. The agy review still runs if it is configured. |
-| `codeo gate run <PR#> --no-merge` | The same as a merging run, except that it never calls `gh pr merge`; the proof comment says "validated, not merged". |
+| `codeo gate run <PR#> --dry-run` | The same checks, and no GitHub write at all, no commit status included, whatever the outcome. The agy review still runs if it is configured. |
+| `codeo gate run <PR#> --no-merge` | The same as a merging run, except that it never calls `gh pr merge` and never posts `success`: the `codeo/gate` status ends `pending`, and the proof comment says "validated, not merged". |
 | `codeo gate next` | Takes the oldest pull request carrying the queue label that the gate would accept and runs it. A queued pull request it would refuse (a draft, a fork, an author without write access) is skipped, with one `skipping PR #<n>: <reason>` line on stderr and no change to its label or comments. Prints that nothing is queued (or that nothing queued can be validated), and exits 0, when there is none. |
 | `codeo gate watch [--interval <s>] [--once]` | Loops `next`; the interval is 60 seconds by default. `--once` runs one cycle. Before every cycle it re-reads the settings (your user file and `.codeo/config.json`), and exits 2 with the usual refusal when the effective mode is no longer `local` or a setting is invalid. So `codeo gate config unset mode` stops a running `watch` at its next cycle, within the interval and after a run in flight finishes; going back to `local` needs a new `watch`. Exits 0 on `INT` or `TERM` between cycles. |
 | `codeo gate queue [<PR#>]` | Validates that the pull request is open, not a draft, targets `baseBranch`, is not from a fork, and has a writer/maintainer/admin author, then adds `gate.queueLabel` via the GitHub REST API. Idempotent if already queued; defaults to the current feature branch's open PR when `<PR#>` is omitted. Needs only `gh` and `jq` (no `flock`, `setsid` or `local` mode). |
@@ -168,12 +176,79 @@ Every line it prints starts `codeo gate: `.
 | 1 | A gate failed, or the trial merge conflicted | The queue label is removed and one failure comment is posted |
 | 2 | Usage, an invalid setting, no usable `.codeo/config.json` (or not a git repository), a missing prerequisite, a refused pull request, or the effective gate mode is not `local` for a merging run | The label is kept, no comment |
 | 3 | The pull request head or `origin/main` moved during the run; nothing merged | The label is kept, one comment says the pull request will be re-validated (skipped when the latest gate comment is already that notice) |
-| 4 | Infrastructure: no codeo plugin found (host `codeo gate`), `gh` or the network failed (including a failed collaborator-permission read), `shellcheck` is missing or is a version other than the pin, a required Mac is unreachable, timed out, or lacks bash 4.3, a required review did not run, the merge call itself failed (a call that failed after the pull request was merged, deleting the branch say, counts as merged: exit 0 with the proof comment), or (`next` and `watch`) a gate failed and `gh` could not take the label off | The label is kept and no comment is posted, except in the last case, where the failure comment was posted |
+| 4 | Infrastructure: no codeo plugin found (host `codeo gate`), `gh` or the network failed (including a failed collaborator-permission read), `shellcheck` is missing or is a version other than the pin, a required Mac is unreachable, timed out, or lacks bash 4.3, a required review did not run, the `codeo/gate` `success` status could not be written (nothing is merged), the merge call itself failed (a call that failed after the pull request was merged, deleting the branch say, counts as merged: exit 0 with the proof comment), or (`next` and `watch`) a gate failed and `gh` could not take the label off | The label is kept and no comment is posted, except in the last case, where the failure comment was posted |
 | 75 | Another run holds the lock | The label is kept, no comment |
 
 A hung test run holds the lock: the Linux gates have no local time limit, and only the Mac job has one (1800 seconds, when `timeout` or `gtimeout` exists). Stop a stuck run by hand with `SIGTERM` (not `SIGKILL`: a `SIGKILL`ed gatekeeper cannot run its cleanup trap, so its `setsid` children keep running until they exit or are stopped by hand; the next run sweeps the leftover worktrees, refs and `gate.run`).
 
 A refused pull request is one that is closed, a draft, aimed at another base, from a fork, or by an author without write, maintain or admin permission on the repository. When the permission read itself fails, the gate fails closed as infrastructure (exit 4) so `next` stops rather than skipping the oldest pull request.
+
+## The codeo/gate status and ruleset
+
+Every run except `--dry-run` reports a commit status with the context `codeo/gate` on the pull request's head commit. The ruleset `.github/rulesets/codeo-gate.json` requires that context on the default branch, has no bypass actor, and does not require the branch to be up to date.
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending: run starts
+    pending --> failure: a gate or the trial merge fails
+    pending --> pending: head or main moved, or --no-merge
+    pending --> error: infrastructure failure (exit 4)
+    pending --> success: all gates and the re-check pass
+    success --> merged: gh pr merge
+    success --> error: merge fails or the run is stopped
+    success --> pending: head moved at the merge
+```
+
+| State | Description | Written when |
+|---|---|---|
+| `pending` | `validating` | A run accepts the pull request. A refused one (exit 2) gets no status, and neither does a busy lock (exit 75). |
+| `pending` | `re-validation pending` | The head or `origin/main` moved (exit 3). |
+| `pending` | `validated with --no-merge; not merged` | A `--no-merge` run passed. |
+| `failure` | `gate <name> failed` | A gate failed, or the trial merge conflicted (exit 1). |
+| `success` | `all gates passed` | Only in a merging run, after the last re-check of the head and `origin/main`, just before `gh pr merge`. |
+| `error` | `run stopped before the merge; not merged` | The run ends with exit 4, or stops with a non-zero exit after `success` and before the merge. A head or `origin/main` that moves at the merge (exit 3) posts `pending` instead. |
+
+A run stopped by `TERM`, `INT` or `HUP` after `success` posts `error`; stopped before `success`, its status stays `pending`. `SIGKILL` or a power loss runs no cleanup, so the status stays as last written, `success` included. A failed `error`, `pending` or `failure` write (for example a network outage that fails both the merge and the `error` write) can also leave `success` on the head until a later run overwrites it.
+
+GitHub can refuse a merge for a moment because it has not counted the status. The gate then waits 5 seconds, checks the head and `origin/main` again and retries, up to 3 times; after that the run ends with exit 4.
+
+A status call that fails:
+
+- A failed `success` write ends the run with exit 4: nothing is merged and the queue label is kept.
+- A failed `pending`, `failure` or `error` write prints one warning line and the run goes on. A failed gate still takes the label off and posts its comment.
+
+**Known limit.** The ruleset accepts the context from any source, so any account or app that can write commit statuses on the repository can post `codeo/gate`.
+
+**Fork pull requests.** The gate refuses a pull request from a fork, so it gets no status and cannot be merged while `codeo-gate` is active. Put its commits on a branch of this repository and open a pull request from there.
+
+### Turning it on
+
+`tools/rulesets.sh` is this repository's own tool, not part of the plugin. Another project sets the two rulesets, its required CI checks and `codeo/gate`, by hand. The steps below are this repository's.
+
+1. Install on the gatekeeper a codeo release that posts the status. The gatekeeper runs its installed codeo, not the pull request's, so a ruleset applied before this blocks every merge, a release pull request included.
+2. With the committed `gate.mode` `local`, run `bash tools/rulesets.sh apply` from an up-to-date `main`. The tool reads `gate.mode` from the `.codeo/config.json` of the checkout it is in.
+3. Run `bash tools/rulesets.sh check`.
+
+The tool follows the committed `gate.mode`, never a person's own setting:
+
+| Ruleset | `local` | `github` |
+|---|---|---|
+| `codeo-gate` | active | disabled |
+| `main-checks` | disabled | active |
+| `default branch: PR only, no force-push, no delete` | 0 approvals, no code-owner review | as the file says: 1 approval and code-owner review |
+
+`apply` writes `codeo-gate` first under `local` and last under `github`, so a partial run leaves the required check in place. It stops at the first failed write: fix the cause and run it again.
+
+### Switching the repository between local and github
+
+Before switching to `local`, meet step 1 of [Turning it on](#turning-it-on): a `codeo-gate` ruleset that no installed gate posts to blocks every merge. To recover from that lockout, disable the `codeo-gate` ruleset in the repository settings; the next `apply` under `local` activates it again.
+
+1. Change `gate.mode` in `.codeo/config.json` in a pull request.
+2. Merge it under the mode still in force: through the gate when the repository is `local`, through GitHub CI when it is `github`.
+3. Disable the `ci` and `qc-verdict` workflows for `local`, or enable them for `github` (`gh workflow disable <name>`, `gh workflow enable <name>`).
+4. From an up-to-date `main`, run `bash tools/rulesets.sh apply`, then `bash tools/rulesets.sh check`.
+
+When switching to `local`, merges are blocked from the moment the workflows are disabled until `apply` succeeds, because `main-checks` still requires their checks. Update the gatekeeper's checkout after either switch: the gate reads `.codeo/config.json` from it. After switching to `github`, a pull request that is already open needs a new push for the workflows to run on it.
 
 ## What runs from where
 

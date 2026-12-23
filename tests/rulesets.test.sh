@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Exercises tools/rulesets.sh against a stubbed gh: check passing, naming a missing ruleset, a bypass
-# that differs, a CODEOWNERS file lacking a required path, apply creating and updating, and the
-# shape of the ruleset files. Makes no network call.
+# that differs, a CODEOWNERS file lacking a required path, apply creating and updating, the rulesets
+# following the committed gate.mode, and the shape of the ruleset files. Makes no network call.
 #
 #   rulesets.test.sh
 #       Exits non-zero and names the first failing case; prints "all cases passed" otherwise.
@@ -44,9 +44,10 @@ case "$method $endpoint" in
     "GET repos/"*"/rulesets") cat "$GH_LIVE/list.json"; [[ -z "$paginate" || ! -f "$GH_LIVE/list2.json" ]] || cat "$GH_LIVE/list2.json" ;;
     "GET repos/"*"/rulesets/"*) cat "$GH_LIVE/${endpoint##*/}.json" ;;
     "POST "*|"PUT "*)
-        [[ -z "${GH_FAIL_ON:-}" ]] || { echo "boom" >&2; exit 1; }
         while [[ $# -gt 0 && "$1" != --input ]]; do shift; done
-        cp "$2" "$GH_LIVE/last-body.json" ;;
+        # GH_FAIL_ON names the ruleset file whose write fails.
+        [[ "${2##*/}" != "${GH_FAIL_ON:-}" ]] || { echo "boom" >&2; exit 1; }
+        cp "$2" "$GH_LIVE/body-${2##*/}" ;;
     *) echo "unexpected gh $*" >&2; exit 1 ;;
 esac
 STUB
@@ -56,14 +57,30 @@ export PATH="$work/bin:$PATH"
 fail() { echo "FAIL: $1" >&2; echo "${out:-}" >&2; exit 1; }
 run() { out=$(bash "$script" "$@" 2>&1) && rc=0 || rc=$?; }
 
-# Makes the live state equal to the files, plus the extra default keys GitHub returns.
+# Sets the committed gate.mode to $1 (github or local); "absent" removes it.
+set_mode() {
+    jq --arg m "$1" 'if $m == "absent" then del(.gate.mode) else .gate.mode = $m end' \
+        "$plugin_root/.codeo/config.json" > "$work/root/.codeo/config.json"
+}
+
+current_mode() { jq -r '.gate.mode // "github"' "$work/root/.codeo/config.json"; }
+
+# Makes the live state equal to the files as the current mode wants them, plus the extra default keys
+# GitHub returns.
 live_matches() {
     rm -f "$work"/live/*.json "$GH_LOG"
-    local i=0 f
+    local i=0 f mode
+    mode=$(current_mode)
     echo '[]' > "$work/live/list.json"
     for f in "$work"/root/.github/rulesets/*.json; do
         i=$((i + 1))
-        jq --argjson id "$i" '. + {id:$id, source_type:"Repository"}
+        jq --argjson id "$i" --arg m "$mode" --arg b "${f##*/}" '. + {id:$id, source_type:"Repository"}
+            | if $b == "codeo-gate.json" then .enforcement = (if $m == "local" then "active" else "disabled" end)
+              elif $b == "main-checks.json" then .enforcement = (if $m == "local" then "disabled" else "active" end)
+              elif $b == "default-branch.json" and $m == "local" then
+                (.rules[] | select(.type == "pull_request") | .parameters) |=
+                  (.required_approving_review_count = 0 | .require_code_owner_review = false)
+              else . end
             | .rules |= map(if .parameters then .parameters += {extra_default:false} else . end)' "$f" > "$work/live/$i.json"
         jq --slurpfile l "$work/live/list.json" --argjson id "$i" --slurpfile f "$f" -n \
             '$l[0] + [{id:$id, name:$f[0].name}]' > "$work/live/list.tmp" && mv "$work/live/list.tmp" "$work/live/list.json"
@@ -73,10 +90,15 @@ live_matches() {
 id_of() { jq -r --arg n "$1" '.[] | select(.name == $n) | .id' "$work/live/list.json"; }
 
 rulesets_check_passes_when_live_matches() {
-    live_matches
-    run check --repo acme/widgets
-    [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc"
-    [[ -z "$out" ]] || fail "expected no output"
+    local mode
+    for mode in local github; do
+        set_mode "$mode"
+        live_matches
+        run check --repo acme/widgets
+        [[ $rc -eq 0 ]] || fail "$mode: expected exit 0, got $rc"
+        [[ -z "$out" ]] || fail "$mode: expected no output"
+    done
+    set_mode local
 }
 
 rulesets_check_names_a_missing_ruleset() {
@@ -241,7 +263,7 @@ rulesets_apply_posts_a_missing_ruleset_and_puts_an_existing_one() {
     grep -q '^api -X POST repos/acme/widgets/rulesets ' "$GH_LOG" || fail "no POST for the missing ruleset"
     grep -q "^api -X PUT repos/acme/widgets/rulesets/$id " "$GH_LOG" || fail "no PUT for the existing ruleset"
     [[ $(grep -c -- '-X POST' "$GH_LOG") -eq 1 ]] || fail "expected exactly one POST"
-    [[ $(grep -c -- '-X PUT' "$GH_LOG") -eq 3 ]] || fail "expected three PUTs"
+    [[ $(grep -c -- '-X PUT' "$GH_LOG") -eq 4 ]] || fail "expected four PUTs"
 }
 
 # A repository with more rulesets than one page holds: the ruleset a file names is on the second page.
@@ -264,9 +286,50 @@ rulesets_check_and_apply_read_every_page_of_the_listing() {
 
 rulesets_apply_names_the_failing_ruleset() {
     live_matches
-    GH_FAIL_ON=1 run apply --repo acme/widgets
+    GH_FAIL_ON=main-checks.json run apply --repo acme/widgets
     [[ $rc -eq 1 ]] || fail "expected exit 1, got $rc"
-    grep -q '^rulesets: .*: apply failed' <<<"$out" || fail "failing ruleset not named"
+    grep -q '^rulesets: main-checks: apply failed' <<<"$out" || fail "failing ruleset not named"
+    grep -qxF 'rulesets: the remaining rulesets were not applied' <<<"$out" || fail "stop not said"
+}
+
+# Under local, codeo-gate is written first: if it fails, main-checks and the review rule stay as they were.
+rulesets_apply_stops_at_a_failed_codeo_gate_write_under_local() {
+    set_mode local
+    live_matches
+    GH_FAIL_ON=codeo-gate.json run apply --repo acme/widgets
+    [[ $rc -eq 1 ]] || fail "expected exit 1, got $rc"
+    grep -q '^rulesets: codeo-gate: apply failed' <<<"$out" || fail "codeo-gate not named"
+    grep -qxF 'rulesets: the remaining rulesets were not applied' <<<"$out" || fail "stop not said"
+    [[ $(grep -cE -- '-X (POST|PUT)' "$GH_LOG") -eq 1 ]] || fail "wrote after the failed write: $(cat "$GH_LOG")"
+}
+
+# Under github, codeo-gate is written last: if main-checks fails, the required check stays active.
+rulesets_apply_leaves_codeo_gate_alone_after_a_failure_under_github() {
+    set_mode github
+    live_matches
+    GH_FAIL_ON=main-checks.json run apply --repo acme/widgets
+    [[ $rc -eq 1 ]] || fail "expected exit 1, got $rc"
+    ! grep -q -- 'codeo-gate.json' "$GH_LOG" || fail "codeo-gate was written: $(cat "$GH_LOG")"
+    : > "$GH_LOG"
+    run apply --repo acme/widgets
+    [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc"
+    [[ $(grep -E -- '-X (POST|PUT)' "$GH_LOG" | tail -n 1) == *codeo-gate.json ]] || fail "codeo-gate not written last"
+    set_mode local
+}
+
+rulesets_empty_ruleset_file_exits_1() {
+    local cmd_ content
+    for content in '' '  '; do
+        printf '%s' "$content" > "$work/root/.github/rulesets/zz-empty.json"
+        for cmd_ in check apply; do
+            rm -f "$GH_LOG"
+            run "$cmd_" --repo acme/widgets
+            [[ $rc -eq 1 ]] || fail "$cmd_: expected exit 1, got $rc"
+            grep -qxF 'rulesets: cannot read zz-empty.json' <<<"$out" || fail "$cmd_: empty file not named"
+            [[ ! -e "$GH_LOG" ]] || fail "$cmd_: gh was called"
+        done
+    done
+    rm -f "$work/root/.github/rulesets/zz-empty.json"
 }
 
 rulesets_usage_errors_exit_two() {
@@ -297,7 +360,108 @@ rulesets_files_are_valid_gh_bodies() {
     for f in "$plugin_root"/.github/rulesets/*.json; do
         jq -e 'has("name") and has("target") and has("enforcement") and has("rules")' "$f" >/dev/null || fail "$f is not a valid body"
     done
-    [[ $(ls "$plugin_root"/.github/rulesets/*.json | wc -l) -eq 4 ]] || fail "expected four ruleset files"
+    [[ $(ls "$plugin_root"/.github/rulesets/*.json | wc -l) -eq 5 ]] || fail "expected five ruleset files"
+}
+
+default_name="default branch: PR only, no force-push, no delete"
+
+# Applies under mode $1 to an empty listing and leaves the sent bodies in $work/live/body-*.json.
+apply_to_nothing() {
+    set_mode "$1"
+    rm -f "$work"/live/*.json "$GH_LOG"
+    echo '[]' > "$work/live/list.json"
+    run apply --repo acme/widgets
+    [[ $rc -eq 0 ]] || fail "$1: expected exit 0, got $rc"
+    [[ $(grep -c -- '-X POST' "$GH_LOG") -eq 5 ]] || fail "$1: expected five POSTs"
+}
+
+# $1: codeo-gate enforcement, $2: main-checks enforcement, $3: review count, $4: code-owner review.
+assert_bodies() {
+    local got
+    got=$(jq -r .enforcement "$work/live/body-codeo-gate.json")
+    [[ $got == "$1" ]] || fail "codeo-gate enforcement is $got, not $1"
+    got=$(jq -r .enforcement "$work/live/body-main-checks.json")
+    [[ $got == "$2" ]] || fail "main-checks enforcement is $got, not $2"
+    got=$(jq -r '.rules[] | select(.type == "pull_request") | .parameters
+        | "\(.required_approving_review_count) \(.require_code_owner_review)"' "$work/live/body-default-branch.json")
+    [[ $got == "$3 $4" ]] || fail "default branch pull_request is '$got', not '$3 $4'"
+    local f
+    for f in issue-branches.json release-tags.json; do
+        [[ $(jq -S . "$work/live/body-$f") == "$(jq -S . "$plugin_root/.github/rulesets/$f")" ]] \
+            || fail "the body sent for $f differs from the file"
+    done
+}
+
+rulesets_apply_follows_local_mode() {
+    apply_to_nothing local
+    assert_bodies active disabled 0 false
+    set_mode local
+}
+
+rulesets_apply_follows_github_mode() {
+    local mode
+    for mode in github absent; do
+        apply_to_nothing "$mode"
+        assert_bodies disabled active 1 true
+    done
+    set_mode local
+}
+
+rulesets_check_fails_under_the_other_mode() {
+    set_mode github
+    live_matches
+    set_mode local
+    run check --repo acme/widgets
+    [[ $rc -eq 1 ]] || fail "expected exit 1, got $rc"
+    grep -qxF 'rulesets: codeo-gate: enforcement differs' <<<"$out" || fail "codeo-gate not named"
+    grep -qxF 'rulesets: main-checks: enforcement differs' <<<"$out" || fail "main-checks not named"
+    grep -qxF "rulesets: $default_name: rules differ" <<<"$out" || fail "default branch not named"
+}
+
+rulesets_check_requires_the_codeo_gate_context() {
+    set_mode local
+    live_matches
+    local id
+    id=$(id_of codeo-gate)
+    jq '(.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks) = []' \
+        "$work/live/$id.json" > "$work/x" && mv "$work/x" "$work/live/$id.json"
+    run check --repo acme/widgets
+    [[ $rc -eq 1 ]] || fail "expected exit 1, got $rc"
+    grep -qxF 'rulesets: codeo-gate: rules differ' <<<"$out" || fail "missing context not named"
+}
+
+rulesets_ignore_the_users_own_mode() {
+    mkdir -p "$work/xdg/codeo"
+    echo '{"acme/widgets":{"mode":"github"}}' > "$work/xdg/codeo/gate.json"
+    XDG_CONFIG_HOME="$work/xdg" apply_to_nothing local
+    assert_bodies active disabled 0 false
+}
+
+rulesets_invalid_mode_exits_1() {
+    local cmd_
+    set_mode locale
+    for cmd_ in check apply; do
+        rm -f "$GH_LOG"
+        run "$cmd_" --repo acme/widgets
+        [[ $rc -eq 1 ]] || fail "$cmd_: expected exit 1, got $rc"
+        [[ $out == 'rulesets: gate.mode must be "github" or "local"' ]] || fail "$cmd_: wrong message"
+        [[ ! -e "$GH_LOG" ]] || fail "$cmd_: gh was called"
+    done
+    # A config that cannot be parsed must not read as github: apply would then re-enable main-checks.
+    echo '{' > "$work/root/.codeo/config.json"
+    run apply --repo acme/widgets
+    [[ $rc -eq 1 ]] || fail "unparseable config: expected exit 1, got $rc"
+    [[ ! -e "$GH_LOG" ]] || fail "unparseable config: gh was called"
+    set_mode local
+}
+
+rulesets_codeo_gate_file_has_no_bypass() {
+    local f="$plugin_root/.github/rulesets/codeo-gate.json"
+    [[ $(jq -c '.bypass_actors' "$f") == '[]' ]] || fail "codeo-gate has bypass actors"
+    jq -e '[.rules[] | select(.type == "required_status_checks") | .parameters]
+        | length == 1 and .[0].strict_required_status_checks_policy == false
+          and .[0].required_status_checks == [{context: "codeo/gate"}]' "$f" >/dev/null \
+        || fail "codeo-gate does not require exactly codeo/gate, unpinned and not strict"
 }
 
 qc_wf="$plugin_root/.github/workflows/qc-verdict.yml"
@@ -385,7 +549,11 @@ for c in rulesets_check_passes_when_live_matches rulesets_check_names_a_missing_
     qc_workflow_never_checks_out_the_head qc_workflow_passes_untrusted_values_through_env \
     qc_workflow_job_is_named_qc_verdict qc_workflow_cancels_superseded_runs_per_pr qc_workflow_fetch_step_gets_its_token_through_env \
     actions_policy_file_allows_only_pull_request_target_for_the_qc_workflow \
-    ci_workflow_has_no_head_run_qc_verdict_job; do
+    ci_workflow_has_no_head_run_qc_verdict_job rulesets_apply_follows_local_mode rulesets_apply_follows_github_mode \
+    rulesets_check_fails_under_the_other_mode rulesets_check_requires_the_codeo_gate_context \
+    rulesets_ignore_the_users_own_mode rulesets_invalid_mode_exits_1 rulesets_codeo_gate_file_has_no_bypass \
+    rulesets_apply_stops_at_a_failed_codeo_gate_write_under_local \
+    rulesets_apply_leaves_codeo_gate_alone_after_a_failure_under_github rulesets_empty_ruleset_file_exits_1; do
     "$c"
 done
 echo "all cases passed"

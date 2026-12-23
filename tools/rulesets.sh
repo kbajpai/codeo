@@ -3,17 +3,27 @@
 # This repository only, not part of the shipped plugin scripts. Run it from any directory; it works at
 # the repository root. The default repository comes from .repo.owner and .repo.name of .codeo/config.json.
 #
+# The rulesets follow the committed .gate.mode of .codeo/config.json ("github" or "local"; absent is
+# "github"; a person's own gate settings are not read). check and apply use copies of the files changed
+# as follows, every other value and file as it is:
+#   codeo-gate.json      enforcement: local active, github disabled
+#   main-checks.json     enforcement: local disabled, github active
+#   default-branch.json  pull_request: local requires 0 approvals and no code-owner review,
+#                        github keeps what the file says
+#
 #   rulesets.sh check [--repo <owner/name>]
-#       Read-only. For each file, finds the live ruleset by name and compares name, target, enforcement,
-#       conditions and rules and bypass_actors. target, enforcement and bypass_actors must be equal;
+#       Read-only. For each file (as the mode wants it), finds the live ruleset by name and compares name,
+#       target, enforcement, conditions and rules and bypass_actors. target, enforcement and bypass_actors
+#       must be equal;
 #       conditions and rules compare by meaning: the live ref patterns must apply to a probe ref of each
 #       pattern in the file (lib/refmatch.jq, the matcher doctor uses) and no live exclude may remove one,
 #       and each file rule needs a live rule of the same type whose parameters cover the file's.
 #       Also checks that .github/CODEOWNERS lists each required path with the repository owner. Prints one
 #       "rulesets: <name>: <what differs>" line per difference; exit 1 if any, else 0.
 #   rulesets.sh apply [--repo <owner/name>]
-#       Creates each missing ruleset (POST) and updates each existing one by id (PUT).
-#       Exit 0, or 1 naming the ruleset that failed.
+#       Creates each missing ruleset (POST) and updates each existing one by id (PUT), codeo-gate first
+#       under local and last under github, so that a partial run leaves the required check in place.
+#       Stops at the first failed write. Exit 0, or 1 naming the ruleset that failed.
 #   rulesets.sh -h | --help
 #       Prints this text.
 #
@@ -49,6 +59,30 @@ fi
 shopt -s nullglob
 files=("$root"/.github/rulesets/*.json)
 [[ ${#files[@]} -gt 0 ]] || { echo "rulesets: no ruleset files under .github/rulesets" >&2; exit 1; }
+
+# A config that is there but unreadable stops the run: read as "github" it would re-enable main-checks.
+mode=github
+if [[ -e "$root/.codeo/config.json" ]]; then
+    mode=$(jq -r 'if .gate.mode == null then "github" else .gate.mode end' "$root/.codeo/config.json") \
+        || { echo "rulesets: cannot read gate.mode of .codeo/config.json" >&2; exit 1; }
+fi
+[[ "$mode" == github || "$mode" == local ]] || { echo 'rulesets: gate.mode must be "github" or "local"' >&2; exit 1; }
+
+# The copies keep the file names; check and apply read only these.
+copies=$(mktemp -d)
+trap 'rm -rf "$copies"' EXIT
+for i in "${!files[@]}"; do
+    f=${files[$i]}
+    copy="$copies/${f##*/}"
+    jq --arg mode "$mode" --arg file "${f##*/}" '
+        if $file == "codeo-gate.json" then .enforcement = (if $mode == "local" then "active" else "disabled" end)
+        elif $file == "main-checks.json" then .enforcement = (if $mode == "local" then "disabled" else "active" end)
+        elif $file == "default-branch.json" and $mode == "local" then
+            (.rules[] | select(.type == "pull_request") | .parameters) |=
+                (.required_approving_review_count = 0 | .require_code_owner_review = false)
+        else . end' "$f" > "$copy" && [[ -s "$copy" ]] || { echo "rulesets: cannot read ${f##*/}" >&2; exit 1; }
+    files[i]=$copy
+done
 
 owner=$(jq -r '.repo.owner // empty' "$root/.codeo/config.json" 2>/dev/null) || owner=""
 [[ -n "$owner" ]] || owner=${repo%%/*}
@@ -115,17 +149,25 @@ do_check() {
 }
 
 do_apply() {
-    local bad=0 f name id
-    for f in "${files[@]}"; do
+    local f name id gate="$copies/codeo-gate.json" ordered=()
+    for f in "${files[@]}"; do [[ "$f" == "$gate" ]] || ordered+=("$f"); done
+    if [[ -e "$gate" ]]; then
+        if [[ "$mode" == local ]]; then ordered=("$gate" "${ordered[@]}"); else ordered+=("$gate"); fi
+    fi
+    for f in "${ordered[@]}"; do
         name=$(jq -r .name "$f")
         id=$(id_for "$name")
         if [[ -z "$id" ]]; then
-            gh api -X POST "repos/$repo/rulesets" --input "$f" >/dev/null || { echo "rulesets: $name: apply failed (create)" >&2; bad=1; }
+            gh api -X POST "repos/$repo/rulesets" --input "$f" >/dev/null || { apply_stopped "$name" create; return 1; }
         else
-            gh api -X PUT "repos/$repo/rulesets/$id" --input "$f" >/dev/null || { echo "rulesets: $name: apply failed (update $id)" >&2; bad=1; }
+            gh api -X PUT "repos/$repo/rulesets/$id" --input "$f" >/dev/null || { apply_stopped "$name" "update $id"; return 1; }
         fi
     done
-    return "$bad"
+}
+
+apply_stopped() {
+    echo "rulesets: $1: apply failed ($2)" >&2
+    echo "rulesets: the remaining rulesets were not applied" >&2
 }
 
 case "$cmd" in

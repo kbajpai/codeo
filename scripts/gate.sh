@@ -20,6 +20,10 @@
 # CODEO_GATE_MAC_HOST overrides gate.macHost. run (without --dry-run), next and watch refuse unless
 # gate.mode is "local"; queue, unqueue and status need only gh, git and jq (no flock, setsid, tar or local mode).
 #
+# Every run except --dry-run reports a codeo/gate commit status on the PR head: pending at the start, failure when a
+# gate or the trial merge fails, pending again when the head or base moved or under --no-merge, and success only in a
+# merging run, after the last re-check and just before the merge.
+#
 # Exit codes: 0 merged, queued/unqueued, a green --dry-run/--no-merge, or nothing queued; 1 a gate failed or the trial merge
 # conflicted; 2 usage, an invalid setting, a missing prerequisite or a refused PR or mode; 3 the PR head or
 # origin/main moved during the run; 4 infrastructure failure; 75 another run holds the lock.
@@ -315,6 +319,7 @@ gate_prog_settle() {
 }
 
 gate_cleanup() {
+    local rc=$?
     gate_prog_spin_stop
     if [[ -n $gate_child ]]; then
         gate_kill_group "$gate_child"
@@ -323,6 +328,11 @@ gate_cleanup() {
     if [[ -n $gate_mac_child ]]; then
         gate_kill_group "$gate_mac_child"
         gate_mac_child=
+    fi
+    # a run that stops here must not leave a success it never merged on, nor pending after an infrastructure failure
+    if [[ -n $gate_status_sha ]] && { ((rc == EX_INFRA)) || { [[ $gate_status_last == success ]] && ((rc != 0)); }; }; then
+        gate_status_warn error "run stopped before the merge; not merged"
+        gate_status_sha=
     fi
     if ((gate_lock_held)); then
         wt_cleanup
@@ -480,6 +490,8 @@ gate_fail() {
         gate_log_tail "$log" 20
     fi
     if [[ $gate_run_mode != dry-run && -n $gate_pr_number ]]; then
+        gate_status_warn failure "gate $gate failed"
+        gate_status_sha=
         mkdir -p "$gate_state/logs/$gate_pr_number"
         body=$gate_state/logs/$gate_pr_number/comment.md
         gate_comment_body "$gate" "$log" "$body"
@@ -503,6 +515,34 @@ gate_fail() {
 
 gate_repo=
 gate_base_branch=
+
+GATE_STATUS_CONTEXT=codeo/gate
+gate_status_sha=  # the head whose status this run owns; empty when it writes none
+gate_status_last= # the last state written
+GATE_STATUS_ERR=  # the first line of gh's message for the last failed write
+
+# gate_status <state> <description>: writes the commit status on gate_status_sha (the description cut to 140
+# characters, GitHub's limit). Returns 0 when written or when the run owns no head, 1 when gh fails.
+gate_status() {
+    local state=$1 desc=${2:0:140} msg
+    [[ -n $gate_status_sha ]] || return 0
+    GATE_STATUS_ERR=
+    # recorded before the call: a signal during it runs the EXIT trap before the line after it
+    [[ $state != success ]] || gate_status_last=success
+    if ! msg=$(gh api -X POST "repos/$gate_repo/statuses/$gate_status_sha" -f "state=$state" \
+        -f "context=$GATE_STATUS_CONTEXT" -f "description=$desc" 2>&1 > /dev/null 9>&-); then
+        GATE_STATUS_ERR=${msg%%$'\n'*}
+        return 1
+    fi
+    gate_status_last=$state
+}
+
+# gate_status_warn <state> <description>: gate_status, where a failed write is only a warning. Returns 0.
+gate_status_warn() {
+    gate_status "$1" "$2" ||
+        echo "codeo gate: warning: could not post the $GATE_STATUS_CONTEXT $1 status on ${gate_status_sha:0:12}: $GATE_STATUS_ERR" >&2
+    return 0
+}
 
 # gate_repo_load: sets gate_repo (owner/name) and gate_base_branch from the config, or dies.
 gate_repo_load() {
@@ -1043,6 +1083,7 @@ recheck_moved() {
 # --dry-run, and skipped when the latest codeo-gate comment on the PR is already a moved notice). Returns 3.
 gate_report_moved() {
     if [[ $gate_run_mode != dry-run ]]; then
+        gate_status_warn pending "re-validation pending"
         local last_gate
         last_gate=$(gh pr view "$gate_pr_number" --repo "$gate_repo" --json comments \
             --jq '[.comments[]? | select((.body // "") | contains("<!-- codeo-gate"))] | last | .body // ""' \
@@ -1059,25 +1100,35 @@ gate_report_moved() {
 # merge_pr: the squash merge, pinned to the head that was validated. Returns 0 merged (also when the call failed
 # after merging and a re-read says MERGED); 3 when GitHub or a
 # re-read says the head moved; 4 for any other failure. The label is kept and nothing is commented here.
+# GitHub can refuse for a moment because it has not counted the success status yet: that refusal is retried up to
+# 3 times, after recheck_moved (whose status is returned when not 0).
 merge_pr() {
-    local mout head state
-    if mout=$(gh pr merge "$gate_pr_number" --squash --delete-branch --match-head-commit "$PR_HEAD" \
-        --repo "$gate_repo" 2>&1 9>&-); then
-        return 0
-    fi
-    # a merge that went through and failed afterwards (deleting the branch, say) is a merge
-    state=$(gh pr view "$gate_pr_number" --repo "$gate_repo" --json state --jq .state 2> /dev/null 9>&-) || state=
-    if [[ $state == MERGED ]]; then
-        echo "codeo gate: PR #$gate_pr_number is merged, but gh pr merge reported: $(head -n 1 <<< "$mout")" >&2
-        return 0
-    fi
-    head=$(gh pr view "$gate_pr_number" --repo "$gate_repo" --json headRefOid --jq .headRefOid 2> /dev/null 9>&-) || head=
-    if [[ -n $head && $head != "$PR_HEAD" ]] || [[ ${mout,,} == *"head branch was modified"* ]]; then
-        echo "codeo gate: the head of PR #$gate_pr_number changed before the merge; nothing merged" >&2
-        return "$EX_MOVED"
-    fi
-    echo "codeo gate: gh pr merge failed for PR #$gate_pr_number: $(head -n 1 <<< "$mout")" >&2
-    return "$EX_INFRA"
+    local mout head state retries=0
+    while :; do
+        if mout=$(gh pr merge "$gate_pr_number" --squash --delete-branch --match-head-commit "$PR_HEAD" \
+            --repo "$gate_repo" 2>&1 9>&-); then
+            return 0
+        fi
+        # a merge that went through and failed afterwards (deleting the branch, say) is a merge
+        state=$(gh pr view "$gate_pr_number" --repo "$gate_repo" --json state --jq .state 2> /dev/null 9>&-) || state=
+        if [[ $state == MERGED ]]; then
+            echo "codeo gate: PR #$gate_pr_number is merged, but gh pr merge reported: $(head -n 1 <<< "$mout")" >&2
+            return 0
+        fi
+        head=$(gh pr view "$gate_pr_number" --repo "$gate_repo" --json headRefOid --jq .headRefOid 2> /dev/null 9>&-) || head=
+        if [[ -n $head && $head != "$PR_HEAD" ]] || [[ ${mout,,} == *"head branch was modified"* ]]; then
+            echo "codeo gate: the head of PR #$gate_pr_number changed before the merge; nothing merged" >&2
+            return "$EX_MOVED"
+        fi
+        if ((retries < 3)) && [[ ${mout,,} == *"base branch policy prohibits"* || ${mout,,} == *"required status check"* ]]; then
+            retries=$((retries + 1))
+            sleep 5 9>&-
+            recheck_moved || return $?
+            continue
+        fi
+        echo "codeo gate: gh pr merge failed for PR #$gate_pr_number: $(head -n 1 <<< "$mout")" >&2
+        return "$EX_INFRA"
+    done
 }
 
 # proof_comment <file> <merged|validated>: writes the proof comment.
@@ -1107,6 +1158,8 @@ run_pr() {
         unset "RES_$n" "SECS_$n"
     done
     FAIL_TEXT= TRIAL_SHA= REVIEW_MD=
+    # shellcheck disable=SC2034  # gate_status_last is part of the status state, set by gate_status
+    gate_status_sha= gate_status_last= GATE_STATUS_ERR=
     pr_load "$pr"
     pr_trust "$pr"
     gate_pr_number=$pr
@@ -1114,6 +1167,10 @@ run_pr() {
     rm -rf "${gate_state:?}/logs/$pr"
     mkdir -p "$gate_state/logs/$pr"
     [[ ${CODEO_PROGRESS:-} == 0 ]] || printf 'codeo gate: PR #%s (%s)\n' "$pr" "${PR_HEAD_REF:-HEAD}" >&2 2> /dev/null || true
+    if [[ $mode != dry-run ]]; then
+        gate_status_sha=$PR_HEAD
+        gate_status_warn pending "validating"
+    fi
     local phase_t
     phase_t=$SECONDS
     gate_prog_start "fetch & worktree" "fetching $gate_base_branch and PR #$pr..."
@@ -1150,11 +1207,18 @@ run_pr() {
         return 0
     fi
     if [[ $mode == no-merge ]]; then
+        gate_status_warn pending "validated with --no-merge; not merged"
+        gate_status_sha=
         proof_comment "$gate_state/logs/$pr/proof.md" validated
         gate_post_comment "$gate_state/logs/$pr/proof.md" proof || true
         echo "codeo gate: PR #$pr validated, not merged (--no-merge)"
         return 0
     fi
+    # before the spinner starts, so a message never prints over it
+    gate_status success "all gates passed" || {
+        echo "codeo gate: could not post the $GATE_STATUS_CONTEXT success status on ${gate_status_sha:0:12}: $GATE_STATUS_ERR; nothing merged" >&2
+        return "$EX_INFRA"
+    }
     phase_t=$SECONDS
     gate_prog_start "merge" "merging PR #$pr..."
     merge_pr || {
@@ -1163,6 +1227,7 @@ run_pr() {
         ((rc == EX_MOVED)) && gate_report_moved
         return "$rc"
     }
+    gate_status_sha=
     gate_prog_settle pass "merge" "merged PR #$pr" "$((SECONDS - phase_t))"
     echo "codeo gate: merged PR #$pr"
     proof_comment "$gate_state/logs/$pr/proof.md" merged
@@ -1172,6 +1237,7 @@ run_pr() {
 
 gate_install_traps() {
     trap gate_cleanup EXIT
+    trap 'exit 129' HUP
     trap 'exit 130' INT
     trap 'exit 143' TERM
 }
