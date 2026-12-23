@@ -12,6 +12,10 @@ bash --version | head -1
 jq --version
 
 failed=0
+if ! command -v flock >/dev/null; then
+  echo "mac-check: flock not found (brew install flock)"
+  failed=1
+fi
 for file in .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/scripts/home-launch.sh .devcontainer/codeo-container.sh .devcontainer/codeo-track.sh .devcontainer/codeo-host.sh; do
   if /bin/bash -n "$file"; then
     echo "mac-check: bash -n $file ok"

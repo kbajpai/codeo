@@ -995,7 +995,7 @@ t_plugin_root_matches_codeo_root_sh() {
             h) entries="$mine"; env_root="$cm_dir/bad" ;;
         esac
         printf '{"plugins":{"codeo@codeo":[%s]}}\n' "$entries" >"$reg"
-        want=$(cd "$cm_dir/proj" && env -i HOME="$cm_dir/h" PATH="$mirror" ${env_root:+CODEO_ROOT="$env_root"} bash .devcontainer/scripts/codeo-root.sh 2>/dev/null) || want=""
+        want=$(cd "$cm_dir/proj" && env -i HOME="$cm_dir/h" PATH="$cm_dir/sys:$mirror" ${env_root:+CODEO_ROOT="$env_root"} bash .devcontainer/scripts/codeo-root.sh 2>/dev/null) || want=""
         CODEO_ROOT="$env_root"
         cm_run update
         unset CODEO_ROOT
