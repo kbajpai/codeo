@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 12
+# codeo-template: 13
 # Installs the two plugins the project's issue containers need, into claude or agy as host-mode.sh says:
 # superpowers, and codeo at the
 # version pinned in .codeo/config.json (plugin.repo and plugin.ref). Safe to re-run: what is already
@@ -26,6 +26,9 @@ mode=$(bash "$(dirname "${BASH_SOURCE[0]}")/host-mode.sh")
 agy_plugins=${CODEO_AGY_PLUGINS_DIR:-$HOME/.gemini/config/plugins}
 config_dir=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
 say() { echo "plugins: $*"; }
+# What the failure messages say to re-run. Under agy it is the whole command: a codeo shell carries no CODEO_HOST_MODE.
+again="this script"
+[[ $mode != agy ]] || again="CODEO_HOST_MODE=agy bash .devcontainer/scripts/plugins.sh"
 ok=1
 # claude never runs inside a git repository: `plugin marketplace remove` rewrites the repository's
 # tracked .claude/settings.json when it does.
@@ -63,7 +66,7 @@ install_superpowers() {
     fi
     say "installed superpowers"
 }
-install_superpowers || { ok=; echo "plugins: superpowers is not installed: check the network, then re-run this script" >&2; }
+install_superpowers || { ok=; echo "plugins: superpowers is not installed: check the network, then re-run $again" >&2; }
 
 repo=$(jq -r '.plugin.repo // empty' "$root/.codeo/config.json" 2>/dev/null || true)
 sha=$(jq -r '.plugin.sha // empty' "$root/.codeo/config.json" 2>/dev/null || true)
@@ -123,8 +126,8 @@ install_codeo_agy() {
         ok=
         if [[ -d $agy_plugins/codeo ]]; then
             read -r have_repo have_ref _ 2>/dev/null <"$agy_plugins/codeo/.codeo-pin" || true
-            echo "plugins: codeo stays at ${have_ref:-its current version}: the pin $ref could not be fetched: check the network and the pin, then re-run this script" >&2
-        else echo "plugins: codeo is not installed at $ref: check the network, then re-run this script" >&2; fi
+            echo "plugins: codeo stays at ${have_ref:-its current version}: the pin $ref could not be fetched: check the network and the pin, then re-run $again" >&2
+        else echo "plugins: codeo is not installed at $ref: check the network, then re-run $again" >&2; fi
         return 0
     fi
     # clone --branch takes a branch over a tag of the same name, so HEAD must be the tag's own commit.
@@ -143,7 +146,7 @@ install_codeo_agy() {
     # No uninstall first: install replaces the installed codeo, and a failed install leaves it as it is.
     if agy_out plugin install "$tmp/codeo" >/dev/null 2>&1 && printf '%s\n' "$pin" >"$agy_plugins/codeo/.codeo-pin"; then
         say "installed codeo $ref"
-    else ok=; echo "plugins: codeo is not installed at $ref: check agy, then re-run this script" >&2; fi
+    else ok=; echo "plugins: codeo is not installed at $ref: check agy, then re-run $again" >&2; fi
 }
 
 pin="$repo $ref $sha"
@@ -168,13 +171,13 @@ elif [[ $have_ref != "$ref" || (-n $have_repo && $have_repo != "$repo") ]] || ! 
         ! GIT_TERMINAL_PROMPT=0 timeout 20 git ls-remote --exit-code -q "https://github.com/$repo" "$ref" >/dev/null 2>&1; then
         stays=${have_ref:-its current version}
         [[ -z $have_repo || $have_repo == "$repo" ]] || stays="$have_repo $stays"
-        ok=; echo "plugins: codeo stays at $stays: the pin $ref could not be fetched: check the network and the pin, then re-run this script" >&2
+        ok=; echo "plugins: codeo stays at $stays: the pin $ref could not be fetched: check the network and the pin, then re-run $again" >&2
     else
         claude_out plugin marketplace remove codeo >/dev/null 2>&1 || true
         if claude_out plugin marketplace add "$repo@$ref" >/dev/null 2>&1 &&
             claude_out plugin install codeo@codeo --scope user >/dev/null 2>&1; then
             say "installed codeo $ref"
-        else ok=; echo "plugins: codeo is not installed at $ref: check the network, then re-run this script" >&2; fi
+        else ok=; echo "plugins: codeo is not installed at $ref: check the network, then re-run $again" >&2; fi
     fi
 fi
 [[ -n $ok ]] || exit 1

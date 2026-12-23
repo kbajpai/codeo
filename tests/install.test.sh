@@ -17,6 +17,9 @@
 # line per problem and exits 1 otherwise.
 set -euo pipefail
 
+# The developer's own engine selection (the suite may run inside agy) must not reach any case; a case that wants one sets it.
+unset CODEO_HOST_MODE CODEO_AGY_PLUGINS_DIR ANTIGRAVITY_AGENT ANTIGRAVITY_CONVERSATION_ID
+
 repo_root() { cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd; }
 repo=$(repo_root)
 script="$repo/install.sh"
@@ -3643,6 +3646,9 @@ t_engine_agy_scope_project_is_usage_error() {
     in_agy
     in_run --engine agy --scope project
     expect_usage_error
+    # claude may well be installed (only agy has codeo): the message says how to pick it, not that it is missing.
+    [[ $in_err == *'install: --scope project is for claude, and this run installs into agy only (agy has no project scope): pass --engine claude'* ]] \
+        || fail "message: $in_err"
     in_hide claude
     in_run --scope project
     expect_usage_error

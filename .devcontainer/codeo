@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 205
+# codeo-template: 206
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -522,6 +522,9 @@ engine_resolve() {
         if [[ -n ${ANTIGRAVITY_AGENT:-}${ANTIGRAVITY_CONVERSATION_ID:-} ]] ||
             { command -v agy >/dev/null 2>&1 && ! command -v claude >/dev/null 2>&1; }; then
             v=agy
+            # The one engine nobody asked for, so it is said; the export below keeps it to once a run.
+            [[ -n ${ANTIGRAVITY_AGENT:-}${ANTIGRAVITY_CONVERSATION_ID:-} ]] ||
+                echo "codeo: engine: agy, because agy is on PATH and claude is not; to choose, run: codeo engine claude|agy" >&2
         fi
     fi
     if [[ "$v" != claude && "$v" != agy ]]; then
@@ -530,6 +533,14 @@ engine_resolve() {
     fi
     engine=$v
     export CODEO_HOST_MODE=$v
+}
+
+# engine_for_sync: resolve the engine for the home sync of shell home and open home. Only agy is passed on: a claude
+# that codeo resolved itself is not exported, so it does not reach the shell or VS Code started from here.
+engine_for_sync() {
+    local had=${CODEO_HOST_MODE:-}
+    engine_resolve ""
+    [[ -n "$had" || "$engine" == agy ]] || unset CODEO_HOST_MODE
 }
 
 # refuse_agy_sandbox <command> <kind>: a sandbox runs Claude only.
@@ -2575,7 +2586,7 @@ cmd_shell() {
     parse_target "$@"
     if [[ "$target" == home ]]; then
         [[ -z "$kind_flag" && -z "$override_words" ]] || short_usage
-        engine_resolve "" # for the home sync
+        engine_for_sync
         ensure_home
         run_script codeo-container.sh shell home
     fi
@@ -2603,7 +2614,7 @@ cmd_open() {
     parse_target "$@"
     if [[ "$target" == home ]]; then
         [[ -z "$kind_flag" && -z "$override_words" ]] || short_usage
-        engine_resolve "" # for the home sync
+        engine_for_sync
         ensure_home
         run_script codeo-container.sh open home
     fi
@@ -3773,9 +3784,11 @@ upd_sync_plugin() {
             upd_say "host plugin v$cur → $tag"
             upd_say "restart any Claude Code sessions already open to load the plugins"
         fi
-        if [[ -n "$agy" ]]; then
+        if [[ -n "$agy" && "$(upd_agy_plugin_ver)" == "$want" ]]; then
             upd_say "host agy plugin v$agy → $tag"
             upd_say "restart any agy sessions already open to load the plugins"
+        elif [[ -n "$agy" ]]; then
+            upd_note "host agy plugin was not updated to $tag; it is still v$(upd_agy_plugin_ver)"
         fi
     else
         last=$(printf '%s\n' "$out" | sed '/^[[:space:]]*$/d' | tail -n 1)
@@ -4619,6 +4632,8 @@ home_root() {
 # go_fail <step> <reason> [<result text>]: settle the active step as failed, print "codeo: go: <step>: <reason>",
 # then the run's result text indented when there is one, and exit 1.
 go_step_tag=""
+# " --engine <name>" when go was given one, so that a retry command it prints keeps it.
+go_engine_hint=""
 go_fail() {
     [[ -z "$go_step_tag" ]] || prog_step_fail "$go_step_tag" "failed"
     go_step_tag=""
@@ -4629,7 +4644,8 @@ go_fail() {
 
 # go_agy_settings <home> <tmp>: the --settings of the unattended agy init, for a home container with that $HOME and
 # $TMPDIR. It allows every command and its ask list replaces the saved one; with no deny key the saved deny rules stay.
-# Those stop agy's file tool, not a shell command, which can read the container's gh token, as under claude.
+# A saved command() deny still stops that shell command; a read_file deny stops only agy's file tool, so a shell command
+# can read the container's gh token, as under claude.
 go_agy_settings() {
     jq -cn --arg h "$1" --arg t "$2" '{permissions: {ask: ["command(sudo)"], allow: ["command(*)",
         "read_file(\($h)/.gemini/config/plugins/codeo)", "read_file(\($t))", "write_file(\($t))"]}}'
@@ -4782,6 +4798,7 @@ go_start_container() {
     local -a issue_args=(issue "$n" "$branch")
     [[ -z "$kind_flag" ]] || issue_args+=("--$kind_flag")
     [[ -z "$yes" ]] || issue_args+=(--yes)
+    [[ -z "$go_engine_hint" ]] || issue_args+=(--engine "$engine")
     go_host=local go_name=""
     if [[ "$kind" == container ]]; then
         errf=$(mktemp) || go_fail container "could not create a temporary file"
@@ -4809,7 +4826,7 @@ go_start_container() {
             reason=$(grep -h -E '^(home-launch|serve):' "$errf" | tail -n 1) || reason=""
             if go_capture_tail "$errf"; then rm -f "$errf"; fi
             go_cap_file=""
-            go_fail container "${reason:-home-launch.sh exited $rc}; the branch is pushed: retry with codeo issue $n $branch"
+            go_fail container "${reason:-home-launch.sh exited $rc}; the branch is pushed: retry with codeo issue $n $branch$go_engine_hint"
         fi
         rm -f "$errf"
         go_cap_file=""
@@ -4842,7 +4859,7 @@ go_start_container() {
         go_name=$(find_container "$n") || {
             if go_capture_tail "$errf"; then rm -f "$errf"; fi
             go_cap_file=""
-            go_fail container "the container started; see the line above; the branch is pushed, run codeo go $n again"
+            go_fail container "the container started; see the line above; the branch is pushed, run codeo go $n$go_engine_hint again"
         }
     else
         go_name=codeo-$n
@@ -4887,6 +4904,7 @@ cmd_go() {
     [[ -n "$kind" ]] || kind=$(saved_default)
     [[ "$kind" == sandbox ]] || kind=container
     engine_resolve "$flag"
+    go_engine_hint=${flag:+ --engine $flag}
     refuse_agy_sandbox go "$kind"
     go_step_tag="[1/7] home"
     prog_step_start "$go_step_tag" "checking home..."
@@ -4930,7 +4948,7 @@ cmd_go() {
     out=$(go_branches "$n" branch) || exit 1
     if [[ -n "$out" ]]; then
         mapfile -t found <<<"$out"
-        go_fail branch "#$n already has ${found[*]}; for a lost container run: codeo issue $n ${found[0]}; for a stashed workflow run /codeo:init #$n in ${hm_clone:-the home container}"
+        go_fail branch "#$n already has ${found[*]}; for a lost container run: codeo issue $n ${found[0]}$go_engine_hint; for a stashed workflow run /codeo:init #$n in ${hm_clone:-the home container}"
     fi
     prog_step_done "$go_step_tag" "no existing branch for #$n"
 
@@ -5040,7 +5058,7 @@ cmd_go() {
     fi
     mapfile -t found <<<"$out"
     [[ ${#found[@]} -eq 1 ]] ||
-        go_fail verify "several branches hold .codeo/$n/init.md (${found[*]}); pass one: codeo issue $n <branch>" "$result"
+        go_fail verify "several branches hold .codeo/$n/init.md (${found[*]}); pass one: codeo issue $n <branch>$go_engine_hint" "$result"
     branch=${found[0]}
     prog_step_done "$go_step_tag" "$branch"
     # A headless agy denial ends the turn, so a pushed branch is not a recovery there.

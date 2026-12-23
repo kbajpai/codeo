@@ -178,6 +178,37 @@ t_shell_and_open_home_resolve_the_engine() {
     done
 }
 
+t_agy_by_path_alone_says_so() {
+    local note='codeo: engine: agy, because agy is on PATH and claude is not; to choose, run: codeo engine claude|agy'
+    cm_setup "$current"
+    printf '#!/bin/bash\n' >"$cm_dir/bin/agy"
+    chmod +x "$cm_dir/bin/agy"
+    rm "$cm_dir/bin/claude"
+    cm_run engine
+    [[ "$cm_out" == agy && "$cm_err" == "$note" ]] || fail "path alone: '$cm_out' / '$cm_err'"
+    ANTIGRAVITY_AGENT=1 cm_run engine
+    [[ -z "$cm_err" ]] || fail "ANTIGRAVITY_AGENT: $cm_err"
+    CODEO_HOST_MODE=agy cm_run engine
+    [[ -z "$cm_err" ]] || fail "environment: $cm_err"
+    cm_run home --engine agy
+    [[ "$cm_err" != *'codeo: engine:'* ]] || fail "flag: $cm_err"
+    echo agy >"$cm_home/engine"
+    cm_run engine
+    [[ -z "$cm_err" ]] || fail "saved: $cm_err"
+}
+
+t_shell_and_open_home_export_only_agy() {
+    cm_setup "$current"
+    local c
+    for c in shell open; do
+        rm -f "$cm_dir/host_mode"
+        cm_run "$c" home
+        expect_host_mode unset "$c home under claude"
+        CODEO_HOST_MODE=claude cm_run "$c" home
+        expect_host_mode claude "$c home keeps the caller's own value"
+    done
+}
+
 t_gate_honours_the_saved_agy_engine() {
     cm_setup "$current"
     local agy="$cm_dir/agy"
@@ -2850,6 +2881,8 @@ cases=(
     t_engine_rejects_other_values
     t_issue_sandbox_agy_is_refused
     t_shell_and_open_home_resolve_the_engine
+    t_agy_by_path_alone_says_so
+    t_shell_and_open_home_export_only_agy
     t_gate_honours_the_saved_agy_engine
     t_gate_execs_the_plugin_gate_sh
     t_gate_without_a_plugin_exits_4

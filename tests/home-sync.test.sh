@@ -6,6 +6,9 @@
 #       Exits non-zero and names the failing cases; prints "all cases passed" otherwise.
 set -euo pipefail
 
+# The developer's own engine selection (the suite may run inside agy) must not reach any case; a case that wants one sets it.
+unset CODEO_HOST_MODE CODEO_AGY_PLUGINS_DIR ANTIGRAVITY_AGENT ANTIGRAVITY_CONVERSATION_ID
+
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck source=tests/fixtures/path-without.sh
 source "$plugin_root/tests/fixtures/path-without.sh"
@@ -321,6 +324,15 @@ case_plugins_failure_is_one_notice() {
     assert_eq last_line "home: plugins.sh did not finish: run bash .devcontainer/scripts/plugins.sh" "$(tail -n 1 <<<"$out")"
     assert_eq status 0 "$status"
 }
+case_plugins_failure_under_agy_names_the_engine() {
+    new_case plugins_failure_agy
+    : >"$cdir/dockerenv"
+    cp "$script_src/host-mode.sh" "$clone/.devcontainer/scripts/host-mode.sh"
+    plugins_stub 1
+    push_pin v2 aaa
+    CODEO_HOST_MODE=agy CODEO_DOCKERENV="$cdir/dockerenv" run_sync
+    assert_eq last_line "home: plugins.sh did not finish: run CODEO_HOST_MODE=agy bash .devcontainer/scripts/plugins.sh" "$(tail -n 1 <<<"$out")"
+}
 case_usage_error() {
     new_case usage_error
     run_sync --bogus
@@ -346,7 +358,7 @@ cases=(
     ahead_is_skipped diverged_is_skipped offline_unreachable_origin fetch_timeout default_and_invalid_bound bound_leading_zero_falls_back ff_merge_failure_is_one_notice
     no_timeout_binary gtimeout_fallback off_switch off_base_branch not_home_is_silent
     pin_moved_runs_plugins_in_container pin_unchanged_or_no_plugins_flag_or_host
-    plugins_failure_is_one_notice usage_error bounded_under_load
+    plugins_failure_is_one_notice plugins_failure_under_agy_names_the_engine usage_error bounded_under_load
 )
 for c in "${cases[@]}"; do "case_$c"; done
 

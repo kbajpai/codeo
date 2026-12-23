@@ -1396,6 +1396,16 @@ t_go_agy_in_a_home_checkout_is_refused() {
     ! grep -qE '^(agy|claude|board\.sh|config\.sh|intake\.sh|home-launch\.sh|home-sync\.sh) ' "$cm_dir/calls" || fail "something ran: $(cat "$cm_dir/calls")"
 }
 
+# A retry hint keeps the engine that was given for this run only.
+t_go_retry_hint_keeps_a_one_run_engine() {
+    go_agy_setup "$current"
+    echo 1 >"$cm_dir/hl_rc"
+    echo 'home-launch: boom' >"$cm_dir/hl_err"
+    done_run go 5 --engine agy
+    grep -qxF 'codeo: go: container: home-launch: boom; the branch is pushed: retry with codeo issue 5 feat/5-x --engine agy' "$cm_dir/err" ||
+        fail "stderr: $cm_err"
+}
+
 t_go_agy_sandbox_is_refused() {
     go_agy_setup "$current"
     done_run go 5 --engine agy --sandbox
@@ -2260,6 +2270,7 @@ cases=(
     t_go_agy_missing_in_the_home_stops_at_home
     t_go_agy_in_a_home_checkout_is_refused
     t_go_agy_sandbox_is_refused
+    t_go_retry_hint_keeps_a_one_run_engine
 )
 
 for current in "${cases[@]}"; do

@@ -373,7 +373,7 @@ else
             pin_repo=$(cfg '.plugin.repo // empty | select(type == "string")')
             pin_repo=${pin_repo:-kbajpai/codeo}
             if [[ -e ${CODEO_DOCKERENV:-/.dockerenv} || -e ${CODEO_CONTAINERENV:-/run/.containerenv} ]]; then
-                report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; another project's container may have installed it, because agy's plugin folder is shared: run bash .devcontainer/scripts/plugins.sh"
+                report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; another project's container may have installed it, because agy's plugin folder is shared: run CODEO_HOST_MODE=agy bash .devcontainer/scripts/plugins.sh"
             else
                 report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; install the pinned release with: curl -fsSL https://raw.githubusercontent.com/$pin_repo/main/install.sh | bash -s -- --plugin-only --version $pin_ref --engine agy; for a private repository: gh api 'repos/$pin_repo/contents/install.sh?ref=main' -H 'Accept: application/vnd.github.raw' | bash -s -- --plugin-only --version $pin_ref --engine agy (see docs/updating.md, Moving a project's pin)"
             fi

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 10
+# codeo-template: 11
 # The dev container's postCreateCommand. Trusts the clone (and takes ownership of it when it is on a Docker volume), records the clone as trusted in Claude Code, installs the Claude Code
 # plugins, writes the window title, turns on Claude Code Remote Control (remoteControlAtStartup in the user
 # settings), restores the executable bit the index records on tracked files and turns core.fileMode back on, only on a clone on a Docker volume where the filesystem keeps the bit as set, wires git to the GitHub login, and prints what is still left for the engineer to do
@@ -9,6 +9,8 @@
 # It also lists each command in the config's tools that is not installed (not in a sandbox).
 # The engine is what host-mode.sh says. Under agy, Claude is never run: Remote Control, Claude's folder trust and its login are skipped, and a
 # missing agy sign-in is a TODO with `agy` in the login list. A bad CODEO_HOST_MODE is one TODO, and no plugins, lock or engine setup follows.
+# Under agy every command it prints starts with CODEO_HOST_MODE=agy, because a codeo shell carries none; with TODOs and no login list it
+# also prints the command that re-runs it.
 # It always exits 0, so it never fails the container's creation; what is undone is reported instead.
 # The home container (on the base branch) takes no workflow lock; an issue container takes it with codeo's lock.sh from the init.md
 # on its branch, and its clone folder is checked against the lock. A .codeo/active that names no issue, or cannot be read, or is empty and cannot be removed, is reported and left alone.
@@ -190,8 +192,12 @@ if ! mode=$(bash .devcontainer/scripts/host-mode.sh 2>/dev/null); then
     add_todo "${mode_why//$'\n'/ / }: unset it or correct it, then re-run this script; until then no plugins are installed, no lock is taken and no engine is set up"
 fi
 
+# What goes before a printed command: under agy it names the engine, since a codeo shell carries no CODEO_HOST_MODE.
+as_mode=
+[[ $mode != agy ]] || as_mode='CODEO_HOST_MODE=agy '
+
 # 3. Plugins.
-[[ -z $mode ]] || bash .devcontainer/scripts/plugins.sh || add_todo "plugins.sh did not finish: fix what it printed, then run bash .devcontainer/scripts/plugins.sh"
+[[ -z $mode ]] || bash .devcontainer/scripts/plugins.sh || add_todo "plugins.sh did not finish: fix what it printed, then run ${as_mode}bash .devcontainer/scripts/plugins.sh"
 
 # 3a. The workflow lock: .codeo/active, taken by codeo's own lock.sh from the .codeo/<N>/init.md that
 # names this branch. The home container is on the base branch (.codeo/config.json's baseBranch, else
@@ -317,7 +323,7 @@ if [[ ! -e $mark && -f .codeo/config.json ]]; then
 fi
 
 # 3b. Window title: write this clone's title into .vscode/settings.json. Cmd mode (CODEO_CMD_MODE set) skips it: there is no VS Code to name.
-[[ -n ${CODEO_CMD_MODE:-} ]] || bash .devcontainer/scripts/window-title.sh || add_todo "window-title.sh did not finish: fix what it printed, then run bash .devcontainer/scripts/window-title.sh"
+[[ -n ${CODEO_CMD_MODE:-} ]] || bash .devcontainer/scripts/window-title.sh || add_todo "window-title.sh did not finish: fix what it printed, then run ${as_mode}bash .devcontainer/scripts/window-title.sh"
 
 # 3b'. Host record placeholder. None is written when a record already exists (a launcher wrote it before this script ran, and it is never
 # touched), when CODEO_CMD_MODE is set (both launchers set it and VS Code never does, so a missing record is the launcher's to write, late,
@@ -586,10 +592,12 @@ else
     if ((${#need_login[@]} > 0)); then
         echo "devcontainer-start: what is left to do, in this order:" >&2
         n=0
-        for item in "${need_login[@]}" "bash .devcontainer/scripts/devcontainer-start.sh"; do
+        for item in "${need_login[@]}" "${as_mode}bash .devcontainer/scripts/devcontainer-start.sh"; do
             n=$((n + 1))
             echo "  $n. $item" >&2
         done
+    elif [[ -n $as_mode ]]; then
+        echo "devcontainer-start: to re-run this script: ${as_mode}bash .devcontainer/scripts/devcontainer-start.sh" >&2
     fi
 fi
 exit 0

@@ -31,6 +31,9 @@
 # line per problem and exits 1 otherwise.
 set -euo pipefail
 
+# The developer's own engine selection (the suite may run inside agy) must not reach any case; a case that wants one sets it.
+unset CODEO_HOST_MODE CODEO_AGY_PLUGINS_DIR ANTIGRAVITY_AGENT ANTIGRAVITY_CONVERSATION_ID
+
 repo_root() { cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd; }
 repo=$(repo_root)
 
@@ -909,6 +912,7 @@ plugins_agy_offline_keeps_codeo() {
     pl_agy_untouched
     grep -qF 'codeo stays at v1.0.2' <<<"$pl_err" || fail "stderr does not say codeo stays: $pl_err"
     [[ -z $(ls -A "$pl_dir/tmp") ]] || fail "the clone folder was left behind: $(ls -A "$pl_dir/tmp")"
+    grep -qF 'then re-run CODEO_HOST_MODE=agy bash .devcontainer/scripts/plugins.sh' <<<"$pl_err" || fail "retry command: $pl_err"
 }
 
 plugins_agy_refuses_a_repo_the_base_does_not_allow() {
@@ -2324,13 +2328,25 @@ start_agy_signed_out_lists_agy_login() {
     grep -qxE '  [0-9]+\. agy' <<<"$ds_err" || fail "agy is not in the login list: $ds_err"
     # After GitHub, before the re-run line.
     DS_SET=CODEO_HOST_MODE=agy STUB_GH_RC=1 ds_run
-    [[ $ds_err == *$'  1. gh auth login -s project\n  2. agy\n  3. bash .devcontainer/scripts/devcontainer-start.sh'* ]] \
+    [[ $ds_err == *$'  1. gh auth login -s project\n  2. agy\n  3. CODEO_HOST_MODE=agy bash .devcontainer/scripts/devcontainer-start.sh'* ]] \
         || fail "wrong login order: $ds_err"
     for rc in 0 127; do
         DS_SET=CODEO_HOST_MODE=agy ds_agy_run "$rc"
         n=$(ds_todos 'agy is not signed in'); ((n == 0)) || fail "usage exit $rc: said not signed in: $ds_err"
     done
     n=$(ds_todos 'agy is not verified as signed in: run `agy` and sign in$'); ((n == 1)) || fail "wanted one not-verified TODO: $ds_err"
+}
+
+# A codeo shell carries no CODEO_HOST_MODE, so a command printed under agy names the engine itself.
+start_agy_recovery_commands_name_the_engine() {
+    ds_setup agyrecovery || return 0
+    ds_identity || { fail 'could not set the scratch git identity'; return 0; }
+    DS_SET=CODEO_HOST_MODE=agy STUB_PLUGINS_RC=1 STUB_GH_RC=0 STUB_GH_OUT="'project'" ds_agy_run 0
+    [[ $ds_err == *'then run CODEO_HOST_MODE=agy bash .devcontainer/scripts/plugins.sh'* ]] || fail "plugins TODO: $ds_err"
+    [[ $ds_err == *'devcontainer-start: to re-run this script: CODEO_HOST_MODE=agy bash .devcontainer/scripts/devcontainer-start.sh'* ]] \
+        || fail "no re-run command: $ds_err"
+    STUB_PLUGINS_RC=1 ds_ready_run
+    [[ $ds_err != *CODEO_HOST_MODE* && $ds_err == *'then run bash .devcontainer/scripts/plugins.sh'* ]] || fail "claude wording changed: $ds_err"
 }
 
 start_claude_todos_unchanged() {
@@ -4080,6 +4096,7 @@ cases=(
     devcontainer_json_passes_the_host_mode
     start_agy_never_calls_claude
     start_agy_signed_out_lists_agy_login
+    start_agy_recovery_commands_name_the_engine
     start_claude_todos_unchanged
     start_reports_a_bad_host_mode
 )

@@ -341,7 +341,7 @@ for ref in v1.5.0 v1.7.0; do
     row=$(agy_pin_row "$ref" "$scratch/dockerenv")
     assert_contains "$ref in a container fails" "fail plugin-pin: this plugin is 1.6.0 but plugin.ref pins ${ref#v}; " "$row"
     assert_contains "$ref in a container names the other container" "another project's container may have installed it" "$row"
-    assert_contains "$ref in a container names plugins.sh" "bash .devcontainer/scripts/plugins.sh" "$row"
+    assert_contains "$ref in a container names plugins.sh" "run CODEO_HOST_MODE=agy bash .devcontainer/scripts/plugins.sh" "$row"
     assert_lacks "$ref in a container does not move the pin" "move it forward" "$row"
     row=$(agy_pin_row "$ref" "$scratch/no-dockerenv")
     assert_contains "$ref on a host fails" "fail plugin-pin: this plugin is 1.6.0 but plugin.ref pins ${ref#v}; " "$row"

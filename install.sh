@@ -255,7 +255,7 @@ if [ "$want_plugins" = 1 ]; then
             fi ;;
     esac
     if [ "$scope" = project ] && [ "$want_claude$want_agy" = 01 ]; then
-        usage "--scope project needs claude: agy has no project scope"
+        usage "--scope project is for claude, and this run installs into agy only (agy has no project scope): pass --engine claude"
     fi
 fi
 if [ "$want_plugins" = 1 ]; then

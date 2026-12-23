@@ -752,6 +752,8 @@ agy_update_setup() {
     fi
     printf '#!/bin/bash\necho "install.sh $*" >>"%s/calls"\necho "install.sh mode=${CODEO_HOST_MODE-unset}" >>"%s/calls"\n' \
         "$cm_dir" "$cm_dir" >"$cm_dir/body_install.sh"
+    [[ "${3:-}" == stuck ]] ||
+        printf 'f="$HOME/.gemini/config/plugins/codeo/plugin.json"\n[[ ! -f "$f" ]] || printf '\''{"version":"%%s"}\\n'\'' "${3#v}" >"$f"\n' >>"$cm_dir/body_install.sh"
 }
 
 t_update_syncs_an_agy_only_install() {
@@ -764,6 +766,16 @@ t_update_syncs_an_agy_only_install() {
     grep -qF 'restart any agy sessions already open' <<<"$cm_out" || fail "no restart reminder: $cm_out"
     ! grep -qF 'Claude Code sessions' <<<"$cm_out" || fail "Claude reminder without claude: $cm_out"
     ! grep -q '^agy ' "$cm_dir/calls" || fail "update ran agy itself: $(cat "$cm_dir/calls")"
+}
+
+# install.sh can exit 0 and leave agy as it was (it did not pick agy): no update is claimed.
+t_update_does_not_claim_an_agy_update_that_did_not_happen() {
+    agy_update_setup "$current" 1.0.13 stuck
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    ! grep -qF 'host agy plugin v' <<<"$cm_out" || fail "claimed an update: $cm_out"
+    ! grep -qF 'restart any agy sessions' <<<"$cm_out" || fail "restart reminder: $cm_out"
+    grep -q '^codeo: note: .*agy plugin.*v1\.0\.14' <<<"$cm_err" || fail "no note: $cm_err"
 }
 
 t_update_check_reports_a_stale_agy_plugin() {
@@ -854,6 +866,7 @@ cases=(
     t_update_passes_the_agy_engine_to_the_home_container_sync
     t_update_syncs_host_plugin_and_honours_cli_only
     t_update_syncs_an_agy_only_install
+    t_update_does_not_claim_an_agy_update_that_did_not_happen
     t_update_check_reports_a_stale_agy_plugin
     t_update_leaves_agy_alone_without_codeo
     t_update_syncs_a_stale_agy_beside_a_current_claude

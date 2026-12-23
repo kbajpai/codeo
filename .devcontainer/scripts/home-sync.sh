@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 3
+# codeo-template: 4
 # Fast-forwards the home checkout's base branch to origin/<base> when that is safe, and tells the
 # engineer in one line when it is not. Run by the launcher before it enters the home checkout and
 # by the home skills' overlays; it acts only in the home role (role.sh answers "home"), so issue
@@ -26,6 +26,7 @@
 # .codeo/config.json), plugins.sh runs once, then one more line:
 #   home: plugin pin moved to <ref>; plugins.sh ran, restart any open session
 #   home: plugins.sh did not finish: run bash .devcontainer/scripts/plugins.sh
+#       (under agy, as host-mode.sh says, the command starts with CODEO_HOST_MODE=agy)
 # Exits 0 whatever happened, 2 with one "home-sync: usage: ..." line on stderr for an unknown argument.
 #
 # The whole body is main(), called last: a fast-forward that rewrites this very file is harmless.
@@ -127,7 +128,9 @@ main() {
         if (cd "$root" && bash .devcontainer/scripts/plugins.sh >/dev/null 2>&1); then
             echo "home: plugin pin moved to $ref; plugins.sh ran, restart any open session"
         else
-            echo "home: plugins.sh did not finish: run bash .devcontainer/scripts/plugins.sh"
+            local as_mode=
+            [[ $(bash "$root/.devcontainer/scripts/host-mode.sh" 2>/dev/null) != agy ]] || as_mode='CODEO_HOST_MODE=agy '
+            echo "home: plugins.sh did not finish: run ${as_mode}bash .devcontainer/scripts/plugins.sh"
         fi
     fi
     exit 0
