@@ -34,7 +34,9 @@ done
 patterns=(^gnu-free.test ^inflight ^intake ^qc-verdict ^dossier-check ^release ^portable-time ^serve-portable ^cmd-mode ^host.test ^install.test ^review-redact ^codeo-command)
 
 suite_start=$SECONDS
-if CODEO_TEST_TIMES=1 bash tests/run.sh "${patterns[@]}"; then
+# The merge gate starts this script with INT and QUIT ignored, which bash cannot undo and every child inherits,
+# so perl restores the defaults for the suites that send those signals.
+if CODEO_TEST_TIMES=1 perl -e '$SIG{INT} = $SIG{QUIT} = "DEFAULT"; exec @ARGV or die "mac-check: exec: $!\n"' bash tests/run.sh "${patterns[@]}"; then
   echo "mac-check: suites ok ($((SECONDS - suite_start))s)"
 else
   echo "mac-check: suites FAILED ($((SECONDS - suite_start))s)"
