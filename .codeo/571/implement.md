@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-The plan's three tasks are done and committed, and the branch builds. Nothing is open. Next is `/codeo:qc`.
+Round 1 (tasks 1-3) is built. `/codeo:qc` round 1 sent it back to resolve a conflict with #572, which lands first. Waiting for PR #574 to be merged; no code has changed since round 1.
 
 ## Questions
 
@@ -42,3 +42,4 @@ None.
 ## Log
 
 - 2026-12-23 — implemented: tasks 1-3, build ok, load proof 20/20 · cost: codeo 1.7.0 · 288m · sonnet-5-6 824k in + 10.2M cached / 64k out ·  · time: model 219m34s · tools 0m17s · network 0m04s · engineer 68m21s · idle 0m00s · wall 288m16s · on linux-x86_64
+- 2026-12-23 — stopped: PR #574 (#572) not merged yet, nothing to resolve · cost: codeo 1.7.0 · 0m · sonnet-5-6 168k in + 212k cached / 1k out · time: model 0m09s · tools 0m00s · network 0m06s · engineer 0m00s · idle 0m00s · wall 0m15s · on linux-x86_64
