@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1 is (a). The plan is drafted and waits for the engineer's approval (the draft is `.codeo/571/plan-draft.md`, not committed). Q4, the overlap with #570, is open.
+Planned: `docs/plans/2026-12-23-event-driven-go-tests-571.md`. Q1-Q4 are answered, the footprint is recorded, nothing is open. Next is `/codeo:implement`, once the plan file is committed.
 
 ## Questions
 
@@ -86,6 +86,26 @@ Proceed and coordinate (separate files under `changelog.d/`).
 - Promised later work, no issue yet: `tests/gate.test.sh` `t_term_kills_the_gates_grandchildren` asserts with `pgrep -f 'sleep 61.457'`, a pattern that matches the same grandchild of any other run of that file on the machine, so `grandchild gone` can fail when two runs overlap. Same class as this issue, another file; to be filed with `/codeo:issue` in a home checkout (the role check refuses `/codeo:issue` in this issue's container).
 - Promised later work, no issue yet: `tests/agy-boundary-real.test.sh` fails when two full suite runs overlap on one machine (2026-12-23: many `FAIL` lines in both runs, among them `session returned 3: reaped: codeo-agy-…`; the file alone then passed, exit 0, and no test user was left). My reading, not traced in the code: one run's `agy-boundary.sh reap` removes the other run's throwaway user. Another file, not one of the five tests; to be filed with `/codeo:issue` in a home checkout.
 
+## Outcome
+
+**Plan:** `docs/plans/2026-12-23-event-driven-go-tests-571.md`, approved as drafted on 2026-12-23. Shape: an executable plan only, no reference doc (test code, no architectural choice).
+
+**Decisions.**
+- Fix the five named cases and the seven sibling spinner cases (Q1); the two duplicate-list cases share the changed wrapper.
+- One helper, `waitfor <file> <pattern>`, replaces the fixed sleeps; a single 120 s ceiling only bounds a hang and always ends in a `FAIL` line.
+- The TERM goes to the case's recorded process ID. The `pkill -f` pattern, which killed other runs' `codeo go`, goes.
+- Every `script` call gets `-f`, so a running case can read its own transcript.
+- Only the test file and `changelog.d/571.md` change. No product change.
+- Proof: 20 runs of the file beside a looping full suite, then one full suite run alone.
+
+**Rejected.** Fixing the five only (Q1); longer sleeps in place of event waits; a single-case runner in the test file.
+
+**Documentation pages:** none; the change is to tests only.
+
+**Intake questions:** none were open.
+
+**For triage (not filed):** the `gate.test.sh` and `agy-boundary-real.test.sh` concurrent-run clashes, under `## Notes`.
+
 ### Footprint
 
 ```
@@ -95,11 +115,9 @@ exclusive:  none
 sequenced:  beside #568 — glob:tests/**, glob:docs/** (Q2); beside #572 — glob:tests/codeo-command*.test.sh, glob:changelog.d/** (Q3); beside #570 — glob:changelog.d/** (Q4)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
 
 ## Log
 
 - 2026-12-23 — Q1-Q1 raised · cost: codeo 1.7.0 · 18m · fable-5-2 145k in + 1.7M cached / 20k out · time: model 3m29s · tools 14m58s · network 0m00s · engineer 0m00s · idle 0m00s · wall 18m27s · on linux-x86_64
 - 2026-12-23 — Q2-Q4 raised, plan drafted for approval · cost: codeo 1.7.0 · 46m · fable-5-2 149k in + 1.8M cached / 21k out · sonnet-5-6 181k in + 2.2M cached / 29k out · time: model 17m40s · tools 18m25s · network 0m19s · engineer 9m13s · idle 0m00s · wall 45m37s · on linux-x86_64
+- 2026-12-23 — planned: docs/plans/2026-12-23-event-driven-go-tests-571.md · cost: codeo 1.7.0 · 47m · fable-5-2 149k in + 1.8M cached / 21k out · sonnet-5-6 187k in + 3M cached / 32k out · time: model 18m02s · tools 18m25s · network 0m30s · engineer 9m52s · idle 0m00s · wall 46m49s · on linux-x86_64
