@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q5 are answered. Q6 is open (what the post-merge `apply` does to the `default branch` ruleset); the plan is drafted once it is answered. Next: answer Q6, then run `/codeo:plan` again.
+Q1-Q6 are answered and the plan is drafted (working draft `.codeo/566/plan-draft.md`, not committed). Waiting for the engineer to approve it, ask for changes or reject it. On approval: write `docs/plans/2026-12-23-gate-commit-status-required-check-566.md`, check the footprint and write the outcome.
 
 ## Questions
 
@@ -77,6 +77,7 @@ Neither (`queue` stays label-only; any `ruleset-gate` doctor row can be a separa
 - **C: set `default-branch.json` to 0 approvals and no code-owner review.** Smallest change, but `github` mode then has no review rule in the file, and `/codeo:doctor`'s `ruleset-review` row would fail after an `apply` there.
 
 **Answer:**
+A — under committed `gate.mode: "local"`, have `tools/rulesets.sh` expect and apply 0 approvals and no code-owner review on `default branch` (keeping 1 approval + code-owner review under `github` mode), so a plain `apply` is safe and `check` passes. _(The engineer's words, given in the conversation on 2026-12-23 and copied here.)_
 
 ## Notes
 
@@ -95,3 +96,4 @@ _Pending — written at the hand-off._
 
 - 2026-12-23 — Q1-Q5 raised · cost: codeo 1.7.0 · 2m · fable-5-2 100k in + 804k cached / 11k out · time: model 1m49s · tools 0m04s · network 0m01s · engineer 0m00s · idle 0m00s · wall 1m54s · on linux-x86_64
 - 2026-12-23 — Q1-Q5 answered, Q6-Q6 raised · cost: codeo 1.7.0 · 7m · fable-5-2 105k in + 924k cached / 11k out · sonnet-5-6 148k in + 726k cached / 8k out · time: model 2m46s · tools 0m10s · network 0m09s · engineer 4m22s · idle 0m00s · wall 7m27s · on linux-x86_64
+- 2026-12-23 — Q6 answered; plan drafted, awaiting approval · cost: codeo 1.7.0 · 11m · fable-5-2 105k in + 924k cached / 11k out · sonnet-5-6 199k in + 1.8M cached / 30k out · time: model 4m58s · tools 0m11s · network 0m11s · engineer 5m26s · idle 0m00s · wall 10m46s · on linux-x86_64
