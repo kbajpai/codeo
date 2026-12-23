@@ -326,6 +326,30 @@ dout_agy_nosp=$(cd "$drepo" && CODEO_HOST_MODE=agy CODEO_AGY_PLUGINS_DIR="$agy_p
     AGY_STUB_MODE=ok bash "$plugin_root/scripts/doctor.sh" 2>&1 || true)
 assert_contains "agy doctor missing superpowers suggests agy install" "agy plugin install https://github.com/obra/superpowers" "$dout_agy_nosp"
 
+# Installed agy codeo differs from the pin, in either direction: in a container name plugins.sh (another project's
+# container may have installed it into the shared folder), on a host name install.sh --engine agy.
+case_desc=doctor_agy_newer_than_pin_names_plugins_sh
+: >"$scratch/dockerenv"
+agy_pin_row() { # <plugin.ref> <dockerenv file>
+    jq --arg r "$1" '.plugin.ref = $r' "$drepo/.codeo/config.json" >"$drepo/.codeo/config.tmp"
+    mv "$drepo/.codeo/config.tmp" "$drepo/.codeo/config.json"
+    { cd "$drepo" && CODEO_HOST_MODE=agy CODEO_AGY_PLUGINS_DIR="$agy_plugs" CODEO_PLUGINS_FILE="$scratch/nonexistent.json" \
+        CODEO_DOCKERENV=$2 CODEO_CONTAINERENV="$scratch/no-containerenv" \
+        AGY_STUB_MODE=ok bash "$plugin_root/scripts/doctor.sh" 2>&1 || true; } | grep ' plugin-pin: ' || true
+}
+for ref in v1.5.0 v1.7.0; do
+    row=$(agy_pin_row "$ref" "$scratch/dockerenv")
+    assert_contains "$ref in a container fails" "fail plugin-pin: this plugin is 1.6.0 but plugin.ref pins ${ref#v}; " "$row"
+    assert_contains "$ref in a container names the other container" "another project's container may have installed it" "$row"
+    assert_contains "$ref in a container names plugins.sh" "bash .devcontainer/scripts/plugins.sh" "$row"
+    assert_lacks "$ref in a container does not move the pin" "move it forward" "$row"
+    row=$(agy_pin_row "$ref" "$scratch/no-dockerenv")
+    assert_contains "$ref on a host fails" "fail plugin-pin: this plugin is 1.6.0 but plugin.ref pins ${ref#v}; " "$row"
+    assert_contains "$ref on a host names install.sh" "/o/codeo/main/install.sh | bash -s -- --plugin-only --version $ref --engine agy" "$row"
+    assert_lacks "$ref on a host skips .claude/settings.json" ".claude/settings.json" "$row"
+    assert_lacks "$ref on a host skips plugins.sh" "plugins.sh" "$row"
+done
+
 if [[ $failures -gt 0 ]]; then
     echo "$failures assertion(s) failed" >&2
     exit 1

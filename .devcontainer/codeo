@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 201
+# codeo-template: 203
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -1356,9 +1356,10 @@ DESCRIPTION
   files already moved back, and so does an interrupt during the install, even inside a move
   (it prints "interrupted; nothing was changed" and exits 130 or 143); an interrupt before it installs
   nothing and exits 130 or 143 without a message, and one after it keeps the new files.
-  After the CLI files, unless --cli-only is given, update also brings a host codeo@codeo Claude Code
-  plugin in line with the release tag when claude is installed on the host and has codeo@codeo installed
-  at another version (skipping quietly when claude or the plugin is absent), safely fast-forwards a
+  After the CLI files, unless --cli-only is given, update also brings the host codeo plugin, in Claude
+  Code, agy or both, in line with the release tag when claude or agy is installed on the host and has
+  codeo installed at another version (skipping quietly when the CLI or the plugin is absent), safely
+  fast-forwards a
   clean running home container or CODEO_HOME_CLONE checkout (unless CODEO_HOME_SYNC=off), and prints
   concise drift hints if the running home container's image needs codeo home --rebuild or reachable
   pool workers are behind; any failure in these post-CLI steps is a non-fatal note and never rolls back
@@ -3662,16 +3663,17 @@ upd_plugin_root() {
 }
 
 # upd_plugin_line <new-version>: one "codeo:" line on stdout when the installed plugin's version (the root
-# upd_plugin_root finds, its .claude-plugin/plugin.json; looked for only in a codeo project, a directory holding
+# upd_plugin_root finds, its .claude-plugin/plugin.json, or under agy the plugin.json at its top; looked for only in a codeo project, a directory holding
 # .devcontainer/scripts/codeo-root.sh, which is never run) or plugin.ref (in .codeo/config.json) differs from
 # v<new-version>. Nothing when a source or jq is missing.
 upd_plugin_line() {
-    local new=${1#v} root p="" r="" msg
+    local new=${1#v} root p="" r="" msg manifest=.claude-plugin/plugin.json
     command -v jq >/dev/null 2>&1 || return 0
     if [[ -f .devcontainer/scripts/codeo-root.sh ]]; then
         root=$(upd_plugin_root)
-        if [[ -n "$root" && -f "$root/.claude-plugin/plugin.json" ]]; then
-            p=$(jq -r '.version // empty' "$root/.claude-plugin/plugin.json" 2>/dev/null) || p=""
+        [[ ${CODEO_HOST_MODE:-} != agy ]] || manifest=plugin.json
+        if [[ -n "$root" && -f "$root/$manifest" ]]; then
+            p=$(jq -r '.version // empty' "$root/$manifest" 2>/dev/null) || p=""
         fi
     fi
     if [[ -f .codeo/config.json ]]; then
@@ -3714,24 +3716,41 @@ upd_host_plugin_ver() {
     printf '%s\n' "${v#v}"
 }
 
-# upd_sync_plugin <tag>: bring the host codeo@codeo Claude Code plugin into line with <tag> when claude is
-# installed on the host and already has codeo@codeo at a different version. Under --check, reports what would
+# upd_agy_plugin_ver: when agy and jq are installed on the host and agy's plugins folder holds codeo, print that
+# plugin's version (without a leading v); print nothing otherwise. agy records no source, so this is all there is.
+upd_agy_plugin_ver() {
+    local manifest="${CODEO_AGY_PLUGINS_DIR:-${HOME:-}/.gemini/config/plugins}/codeo/plugin.json" v
+    command -v agy >/dev/null 2>&1 || return 0
+    command -v jq >/dev/null 2>&1 || return 0
+    [[ -f "$manifest" ]] || return 0
+    v=$(jq -r '.version // empty' "$manifest" 2>/dev/null || true)
+    [[ -z "$v" ]] || printf '%s\n' "${v#v}"
+}
+
+# upd_sync_plugin <tag>: bring the host codeo plugin into line with <tag> in each of Claude Code and agy that is
+# installed on the host and already has codeo at a different version. The downloaded installer runs once, with no
+# --engine and no CODEO_HOST_MODE, so that it picks every CLI that has codeo. Under --check, reports what would
 # update and sets upd_extra_changes=1 without writing. Never fails or rolls back the CLI update.
 upd_extra_changes=0
 upd_home_c=""
 upd_sync_plugin() {
-    local tag=$1 cur want inst out rc=0 last got want_hash
+    local tag=$1 cur agy want what inst out rc=0 last got want_hash
     [[ -z "$upd_cli_only" && "$(upd_mode)" == releases && -n "$tag" ]] || return 0
     cur=$(upd_host_plugin_ver)
-    [[ -n "$cur" ]] || return 0
+    agy=$(upd_agy_plugin_ver)
     want=${tag#v}
-    [[ "$cur" != "$want" ]] || return 0
+    [[ "$cur" != "$want" ]] || cur=""
+    [[ "$agy" != "$want" ]] || agy=""
+    [[ -n "$cur$agy" ]] || return 0
     if [[ -n "$upd_check" ]]; then
         upd_extra_changes=1
-        upd_say "$(upd_paint get "Would update host plugin") v$cur → $tag"
+        [[ -z "$cur" ]] || upd_say "$(upd_paint get "Would update host plugin") v$cur → $tag"
+        [[ -z "$agy" ]] || upd_say "$(upd_paint get "Would update host agy plugin") v$agy → $tag"
         return 0
     fi
-    [[ -n "$upd_quiet" ]] || prog_transient_start "updating host Claude plugin to $tag..."
+    what="Claude plugin"
+    [[ -n "$cur" ]] || what="agy plugin"
+    [[ -n "$upd_quiet" ]] || prog_transient_start "updating host $what to $tag..."
     inst=$upd_tmp/install.sh
     if ! upd_fetch install.sh "$inst" || [[ ! -s "$inst" || "$(head -c2 "$inst")" != "#!" ]]; then
         prog_transient_clear
@@ -3747,11 +3766,17 @@ upd_sync_plugin() {
             return 0
         fi
     fi
-    out=$(bash "$inst" --plugin-only --version "$tag" 2>&1 </dev/null) || rc=$?
+    out=$(env -u CODEO_HOST_MODE bash "$inst" --plugin-only --version "$tag" 2>&1 </dev/null) || rc=$?
     prog_transient_clear
     if [[ $rc -eq 0 ]]; then
-        upd_say "host plugin v$cur → $tag"
-        upd_say "restart any Claude Code sessions already open to load the plugins"
+        if [[ -n "$cur" ]]; then
+            upd_say "host plugin v$cur → $tag"
+            upd_say "restart any Claude Code sessions already open to load the plugins"
+        fi
+        if [[ -n "$agy" ]]; then
+            upd_say "host agy plugin v$agy → $tag"
+            upd_say "restart any agy sessions already open to load the plugins"
+        fi
     else
         last=$(printf '%s\n' "$out" | sed '/^[[:space:]]*$/d' | tail -n 1)
         upd_note "could not update host plugin to $tag${last:+: $last}"
@@ -5428,7 +5453,7 @@ List what \fBupdate\fR would change, a missing or differing completion, host plu
 With \fBgate run\fR, \fB\-\-dry\-run\fR validates without writing to GitHub or merging.
 .TP
 \fB\-\-cli\-only\fR
-Update only the CLI, helper scripts, man page and completions; skip host Claude plugin sync (\fBupdate\fR).
+Update only the CLI, helper scripts, man page and completions; skip host plugin sync (\fBupdate\fR).
 .TP
 \fB\-\-no\-merge\fR
 With \fBgate run\fR: validate and post a comment, but never merge.

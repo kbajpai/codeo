@@ -17,7 +17,8 @@
 # plugin.ref: read from the installed-plugins file, CODEO_PLUGINS_FILE, else
 # $CLAUDE_CONFIG_DIR/plugins/installed_plugins.json, else ~/.claude/plugins/installed_plugins.json, the project's own
 # entry before the user's; the running tree's version when that file has no usable codeo entry: absent, unreadable,
-# no codeo@... key, or no version), plugin-allow (the pin against the default branch's allow-list), codename,
+# no codeo@... key, or no version; under agy the plugin.json in agy's plugins folder, where any mismatch is a
+# reinstall), plugin-allow (the pin against the default branch's allow-list), codename,
 # config-keys (every key in the config against lib/config-keys.tsv), gh-auth, gh-scopes, board, ruleset,
 # ruleset-base, ruleset-review, ruleset-bypass, ruleset-branches, ruleset-tags (judged only when plugin.repo names
 # this repository), ruleset-claims (no active branch ruleset blocks codeo-claim/** or codeo-live/**; judged under
@@ -367,11 +368,17 @@ else
     elif [[ $(codeo_version_cmp "$running" "${pin_ref#v}") == 0 ]]; then
         report ok plugin-pin "this plugin is $running, as plugin.ref pins"
     else
-        if [[ $(codeo_version_cmp "$running" "${pin_ref#v}") == 1 ]]; then
-            report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; the pin is behind, so move it forward instead of downgrading: set plugin.ref to v$running; when plugin.sha is set, set it to the commit v$running points at (not to the tag), or remove it; set ref under extraKnownMarketplaces.codeo.source in .claude/settings.json to v$running; commit (see docs/updating.md, Moving a project's pin)"
-        elif [[ $host_mode == agy ]]; then
+        if [[ $host_mode == agy ]]; then
+            # agy's plugin folder is shared by every project of one owner, so either direction is a reinstall here.
             pin_repo=$(cfg '.plugin.repo // empty | select(type == "string")')
-            report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; update the agy codeo plugin from https://github.com/${pin_repo:-kbajpai/codeo} at $pin_ref (for example: git clone --branch $pin_ref --depth 1 https://github.com/${pin_repo:-kbajpai/codeo}.git /tmp/codeo-$pin_ref && agy plugin install /tmp/codeo-$pin_ref)"
+            pin_repo=${pin_repo:-kbajpai/codeo}
+            if [[ -e ${CODEO_DOCKERENV:-/.dockerenv} || -e ${CODEO_CONTAINERENV:-/run/.containerenv} ]]; then
+                report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; another project's container may have installed it, because agy's plugin folder is shared: run bash .devcontainer/scripts/plugins.sh"
+            else
+                report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; install the pinned release with: curl -fsSL https://raw.githubusercontent.com/$pin_repo/main/install.sh | bash -s -- --plugin-only --version $pin_ref --engine agy; for a private repository: gh api 'repos/$pin_repo/contents/install.sh?ref=main' -H 'Accept: application/vnd.github.raw' | bash -s -- --plugin-only --version $pin_ref --engine agy (see docs/updating.md, Moving a project's pin)"
+            fi
+        elif [[ $(codeo_version_cmp "$running" "${pin_ref#v}") == 1 ]]; then
+            report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; the pin is behind, so move it forward instead of downgrading: set plugin.ref to v$running; when plugin.sha is set, set it to the commit v$running points at (not to the tag), or remove it; set ref under extraKnownMarketplaces.codeo.source in .claude/settings.json to v$running; commit (see docs/updating.md, Moving a project's pin)"
         else
             pin_repo=$(cfg '.plugin.repo // empty | select(type == "string")')
             report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; install the pinned release with: curl -fsSL https://raw.githubusercontent.com/${pin_repo:-kbajpai/codeo}/main/install.sh | bash -s -- --plugin-only --version $pin_ref; for a private repository: gh api 'repos/${pin_repo:-kbajpai/codeo}/contents/install.sh?ref=main' -H 'Accept: application/vnd.github.raw' | bash -s -- --plugin-only --version $pin_ref (see docs/updating.md, Moving a project's pin)"

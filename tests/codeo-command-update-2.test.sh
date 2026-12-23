@@ -738,6 +738,74 @@ t_update_syncs_host_plugin_and_honours_cli_only() {
     grep -qF 'restart any Claude Code sessions already open' <<<"$cm_out" || fail "no restart reminder: $cm_out"
 }
 
+# agy_update_setup <name> <installed-version-or-empty>: update_setup plus an agy stub that logs its calls, the codeo
+# plugin of that version in agy's default plugins folder (none when empty), and an install.sh that logs its
+# arguments and the CODEO_HOST_MODE it got.
+agy_update_setup() {
+    update_setup "$1"
+    rm -f "$cm_dir/bin/jq"
+    printf '#!/bin/bash\necho "agy $*" >>"%s/calls"\n' "$cm_dir" >"$cm_dir/bin/agy"
+    chmod +x "$cm_dir/bin/agy"
+    if [[ -n "$2" ]]; then
+        mkdir -p "$cm_dir/h/.gemini/config/plugins/codeo"
+        printf '{"version":"%s"}\n' "$2" >"$cm_dir/h/.gemini/config/plugins/codeo/plugin.json"
+    fi
+    printf '#!/bin/bash\necho "install.sh $*" >>"%s/calls"\necho "install.sh mode=${CODEO_HOST_MODE-unset}" >>"%s/calls"\n' \
+        "$cm_dir" "$cm_dir" >"$cm_dir/body_install.sh"
+}
+
+t_update_syncs_an_agy_only_install() {
+    agy_update_setup "$current" 1.0.13
+    CODEO_HOST_MODE=claude cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    grep -qxF 'install.sh --plugin-only --version v1.0.14' "$cm_dir/calls" || fail "install.sh not run: $(cat "$cm_dir/calls")"
+    grep -qxF 'install.sh mode=unset' "$cm_dir/calls" || fail "CODEO_HOST_MODE reached install.sh: $(cat "$cm_dir/calls")"
+    grep -qF 'host agy plugin v1.0.13 → v1.0.14' <<<"$cm_out" || fail "no plugin line: $cm_out"
+    grep -qF 'restart any agy sessions already open' <<<"$cm_out" || fail "no restart reminder: $cm_out"
+    ! grep -qF 'Claude Code sessions' <<<"$cm_out" || fail "Claude reminder without claude: $cm_out"
+    ! grep -q '^agy ' "$cm_dir/calls" || fail "update ran agy itself: $(cat "$cm_dir/calls")"
+}
+
+t_update_check_reports_a_stale_agy_plugin() {
+    agy_update_setup "$current" 1.0.13
+    cm_run update --check
+    [[ "$cm_status" -eq 100 ]] || fail "exit $cm_status: $cm_err"
+    grep -qF 'Would update host agy plugin v1.0.13 → v1.0.14' <<<"$cm_out" || fail "--check stdout: $cm_out"
+    ! grep -q '^install.sh ' "$cm_dir/calls" || fail "--check ran install.sh"
+}
+
+t_update_leaves_agy_alone_without_codeo() {
+    agy_update_setup "$current" ""
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    ! grep -q '^install.sh ' "$cm_dir/calls" || fail "install.sh ran: $(cat "$cm_dir/calls")"
+    ! grep -qF 'agy plugin' <<<"$cm_out" || fail "agy plugin line: $cm_out"
+}
+
+t_update_syncs_a_stale_agy_beside_a_current_claude() {
+    agy_update_setup "$current" 1.0.13
+    printf '#!/bin/bash\n' >"$cm_dir/bin/claude"
+    chmod +x "$cm_dir/bin/claude"
+    mkdir -p "$cm_dir/h/.claude/plugins"
+    printf '{"plugins":{"codeo@codeo":[{"installPath":"%s","version":"1.0.14"}]}}\n' "$cm_dir/plug" >"$cm_dir/h/.claude/plugins/installed_plugins.json"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ "$(grep -c '^install.sh --' "$cm_dir/calls")" -eq 1 ]] || fail "install.sh not run once: $(cat "$cm_dir/calls")"
+    grep -qF 'host agy plugin v1.0.13 → v1.0.14' <<<"$cm_out" || fail "no agy line: $cm_out"
+    ! grep -qF 'host plugin v' <<<"$cm_out" || fail "current claude reported: $cm_out"
+}
+
+t_update_skew_line_reads_the_agy_plugin_json() {
+    local new=9.9.9
+    update_setup "$current"
+    update_codeo_body "$new" >"$cm_dir/body_codeo"
+    skew_project 1.0.11 v1.0.13
+    printf '{"version":"1.0.13"}\n' >"$cm_dir/plug/plugin.json"
+    CODEO_HOST_MODE=agy cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ "$(tail -n 1 <<<"$cm_out")" == "codeo: this host command is v$new, the installed plugin is v1.0.13 and plugin.ref is v1.0.13; see docs/updating.md" ]] || fail "skew line: $cm_out"
+}
+
 t_update_syncs_home_clone_and_reports_worker_drift() {
     update_setup "$current"
     update_codeo_body 1.0.14 >"$cm_dir/body_codeo"
@@ -785,6 +853,11 @@ t_update_passes_the_agy_engine_to_the_home_container_sync() {
 cases=(
     t_update_passes_the_agy_engine_to_the_home_container_sync
     t_update_syncs_host_plugin_and_honours_cli_only
+    t_update_syncs_an_agy_only_install
+    t_update_check_reports_a_stale_agy_plugin
+    t_update_leaves_agy_alone_without_codeo
+    t_update_syncs_a_stale_agy_beside_a_current_claude
+    t_update_skew_line_reads_the_agy_plugin_json
     t_update_syncs_home_clone_and_reports_worker_drift
     t_update_through_symlink
     t_update_through_symlink_without_readlink_f
