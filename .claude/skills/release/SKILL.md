@@ -10,7 +10,7 @@ This is a **repo-local** release skill for `kbajpai/codeo` (`tools/release.sh`, 
 
 ## Non-negotiable invariants
 
-- **Never merge the release PR.** Merging (or queueing it for `codeo gate` with `codeo gate queue <PR#>` / `ready-to-merge`) is always the engineer's action.
+- **Never merge the release PR.** Queueing it for `codeo gate` (`codeo gate queue <PR#>` / `ready-to-merge`), which merges it, is always the engineer's action.
 - **Never run `tools/release.sh publish`.** Tagging, pushing `vX.Y.Z`, and creating the immutable GitHub Release are always executed by the engineer on the host.
 - **Never use `Closes #<N>` in the release PR body.** Always use `Refs #<N>` so merging the release PR does not close the release issue before publishing and post-publish verification complete.
 - **Never edit `CHANGELOG.md` by hand.** `tools/release.sh prepare vX.Y.Z` assembles it from `changelog.d/*.md`.
@@ -59,12 +59,12 @@ Route strictly from those facts:
 4. **Open the release PR with `Refs #<N>` (never `Closes #<N>`):**
    - Open the PR targeting `main` referencing the release issue (if one is tracked) with `Refs #<N>` — **never** `Closes #<N>`.
    - Print the PR URL and the single exact next action for the engineer:
-     - Queue it for local `codeo gate`: `codeo gate queue <PR#>` (or apply `ready-to-merge` / merge the PR on GitHub).
+     - Queue it for local `codeo gate`: `codeo gate queue <PR#>` (or apply `ready-to-merge`).
    - Stop.
 
 ## Phase 2 — Publish (Engineer-Triggered Gate)
 
-- **Phase 2a (PR still open):** Report the PR URL and its current `codeo gate` status (`scripts/github.sh pr gate-status <PR#>`). Remind the engineer to run `codeo gate queue <PR#>` (or merge the PR) and re-run this skill once merged. Stop.
+- **Phase 2a (PR still open):** Report the PR URL and its current `codeo gate` status (`scripts/github.sh pr gate-status <PR#>`). Remind the engineer to run `codeo gate queue <PR#>` and re-run this skill once merged. Stop.
 - **Phase 2b (PR merged, tag absent):** Print the single exact host command for the engineer to run — **never execute `publish` yourself**:
   ```bash
   bash tools/release.sh publish vX.Y.Z
