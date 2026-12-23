@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-The plan is approved and written to `docs/plans/2026-12-23-gate-commit-status-required-check-566.md` (unstaged, for the engineer to review and commit). Q8 (overlap with #570, found by the footprint check) is open; the hand-off waits for it.
+Planned and approved; Q1-Q8 are answered. Next: review and commit `docs/plans/2026-12-23-gate-commit-status-required-check-566.md`, then `/codeo:implement`.
 
 ## Questions
 
@@ -103,12 +103,32 @@ Proceed and coordinate _(The engineer's words, given in the conversation on 2026
 
 ## Notes
 
+- Later work, not filed: a `/codeo:doctor` `ruleset-gate` row that reports, without failing, whether the base branch requires `codeo/gate` under `gate.mode` `local` (Q5).
 - Engine cue: none typed; `CODEO_REVIEW_DEFAULT` unset, so no agy review.
 - No invariants document, no shared environment and no `wiki` module are configured: no invariants check, no lease marker, footprint `wiki: none`.
 - Known limit, not a question: the gatekeeper posts the status with its own `gh` token, so the ruleset entry can carry no `integration_id`, and any account or app with write access to commit statuses can post `codeo/gate`. Closing that needs the dedicated GitHub App the issue puts out of scope; the docs task will state it.
 - The `default-branch.json` review difference noted in the first round is now Q6, because the post-merge `apply` would act on it.
 - Follows from Q1, not a question: with `codeo-gate` active the gate is the only way into `main`. A fork pull request (which the gate refuses) cannot be merged until its commits are pushed to a branch of this repository, and release pull requests must go through `codeo gate` too, so `.claude/skills/release/SKILL.md` no longer offers a plain GitHub merge. Both get documentation tasks.
 - One pull request; shape will be a plan under `docs/plans/` (`2026-12-23-gate-commit-status-required-check-566.md`), with documentation tasks for `docs/gate.md`, `docs/release-checklist.md`, `CONTRIBUTING.md`, `docs/troubleshooting.md` and `changelog.d/566.md`.
+
+## Outcome
+
+Plan: `docs/plans/2026-12-23-gate-commit-status-required-check-566.md`, approved by the engineer as drafted on 2026-12-23. Shape: an implementation plan of six tasks (with a short decision record) under `docs/plans/`; `docs/gate.md` stays the reference and Task 4 updates it.
+
+**Decided.**
+- A new `.github/rulesets/codeo-gate.json` requires `codeo/gate` on the default branch, with no bypass, not strict, no `integration_id` (Q1). The context is fixed (Q2).
+- `tools/rulesets.sh` follows the committed `gate.mode`, including 0 approvals and no code-owner review on `default branch` under `local` (Q1, Q6).
+- `--no-merge` never posts `success` (Q3). Only a refused `success` write stops a run (exit 4); descriptions are capped at 140 characters (Q4).
+- `codeo gate queue` and `/codeo:doctor` do not change (Q5).
+- The plan adds a bounded merge retry for the moment before GitHub counts the status, and an `error` status over `success` when a run stops before the merge.
+
+**Rejected.** A mode-blind tool; adding the check to `default-branch.json`; a configurable context; `success` from `--no-merge`; a doctor row in this issue.
+
+**Intake's open items** are all resolved by Q1-Q5.
+
+**Documentation.** `docs/gate.md`, `docs/troubleshooting.md`, `docs/configuration.md`, `docs/handoff.md`, `docs/release-checklist.md`, `CONTRIBUTING.md`, `.claude/skills/release/SKILL.md`, `changelog.d/566.md`.
+
+**Order after merge.** `codeo-gate` is applied only once the gatekeeper's installed codeo posts the status; applied earlier, it blocks every merge.
 
 ### Footprint
 
@@ -119,13 +139,10 @@ exclusive:  none
 sequenced:  beside #568 — glob:docs/**, glob:tests/** (Q7); beside #570 — glob:changelog.d/**, glob:docs/troubleshooting.md (Q8)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-23 — Q1-Q5 raised · cost: codeo 1.7.0 · 2m · fable-5-2 100k in + 804k cached / 11k out · time: model 1m49s · tools 0m04s · network 0m01s · engineer 0m00s · idle 0m00s · wall 1m54s · on linux-x86_64
 - 2026-12-23 — Q1-Q5 answered, Q6-Q6 raised · cost: codeo 1.7.0 · 7m · fable-5-2 105k in + 924k cached / 11k out · sonnet-5-6 148k in + 726k cached / 8k out · time: model 2m46s · tools 0m10s · network 0m09s · engineer 4m22s · idle 0m00s · wall 7m27s · on linux-x86_64
 - 2026-12-23 — Q6 answered; plan drafted, Q7-Q7 raised, awaiting approval · cost: codeo 1.7.0 · 11m · fable-5-2 105k in + 924k cached / 11k out · sonnet-5-6 199k in + 1.8M cached / 30k out · time: model 4m58s · tools 0m11s · network 0m11s · engineer 5m26s · idle 0m00s · wall 10m46s · on linux-x86_64
 - 2026-12-23 — Q7 answered, plan approved and written; Q8-Q8 raised · cost: codeo 1.7.0 · 14m · fable-5-2 105k in + 924k cached / 11k out · sonnet-5-6 206k in + 3.4M cached / 36k out · time: model 5m36s · tools 0m26s · network 0m30s · engineer 7m31s · idle 0m00s · wall 14m03s · on linux-x86_64
+- 2026-12-23 — planned: docs/plans/2026-12-23-gate-commit-status-required-check-566.md · cost: codeo 1.7.0 · 15m · fable-5-2 105k in + 924k cached / 11k out · sonnet-5-6 211k in + 4.1M cached / 39k out · time: model 5m52s · tools 0m26s · network 0m40s · engineer 7m44s · idle 0m00s · wall 14m42s · on linux-x86_64
