@@ -49,12 +49,13 @@ None of these was seen to fail, in the two QC passes or in my load runs. They ar
 
 - **Events, not windows.** A stub or wrapper waits until the transcript (or the label file) shows what the assertion needs, then moves on. Every wait has one long ceiling (120 s) that only bounds a hang and ends in a `FAIL` line that says what never appeared; no assertion passes or fails because of where an event fell inside it.
 - **The TERM goes to a recorded process ID**, never to a command-line pattern: the wrapper runs `bash -c 'echo $$ >pidfile; exec bash codeo go 5'`, so the file holds the ID of that case's own `codeo go`. This also removes the case's need for `pkill` (and its `skip` line when `pkill` is missing).
-- **Proof is the house rule** (`CONTRIBUTING.md`, "A change to a test's timing is checked under load"): `taskset -c 0-3 env CODEO_TEST_JOBS=8 bash tests/run.sh codeo-command-go-done-serve`, 20 times, and one full-suite run the same way, with a second `bash tests/run.sh` looping beside it, which is the condition the issue names and the one that reproduces the kill. No single-case runner is added to the test file.
+- **Proof is the house rule** (`CONTRIBUTING.md`, "A change to a test's timing is checked under load"): `taskset -c 0-3 env CODEO_TEST_JOBS=8 bash tests/run.sh codeo-command-go-done-serve`, 20 times, and one full-suite run the same way, with a second `bash tests/run.sh` looping beside it, which is the condition the issue names and the one that reproduces the kill. The second run is only load: its own result is not read, and the one full-suite run that must pass runs with no other full run beside it (see the `agy-boundary-real` line under Out of scope). No single-case runner is added to the test file.
 - **Shape:** a plan under `docs/plans/`, no reference doc. Files: `tests/codeo-command-go-done-serve.test.sh`, `changelog.d/571.md`. No page under `docs/` moves: the change is to tests only.
 
 ### Out of scope
 
 - Promised later work, no issue yet: `tests/gate.test.sh` `t_term_kills_the_gates_grandchildren` asserts with `pgrep -f 'sleep 61.457'`, a pattern that matches the same grandchild of any other run of that file on the machine, so `grandchild gone` can fail when two runs overlap. Same class as this issue, another file; to be filed with `/codeo:issue` in a home checkout (the role check refuses `/codeo:issue` in this issue's container).
+- Promised later work, no issue yet: `tests/agy-boundary-real.test.sh` fails when two full suite runs overlap on one machine (2026-12-23: many `FAIL` lines in both runs, among them `session returned 3: reaped: codeo-agy-…`; the file alone then passed, exit 0, and no test user was left). My reading, not traced in the code: one run's `agy-boundary.sh reap` removes the other run's throwaway user. Another file, not one of the five tests; to be filed with `/codeo:issue` in a home checkout.
 
 ## Outcome
 
