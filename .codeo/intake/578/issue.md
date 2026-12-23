@@ -1,4 +1,4 @@
-# Draft — issue
+# Issue #578 — issue
 
 ## Questions
 
@@ -8,6 +8,7 @@
 **Options:** drop it (recommended) · keep it, written before `success`
 
 **Answer:**
+Drop it (the draft's pick). The engineer approved with "Go ahead" on 2026-12-23.
 
 ### Q2 — Does this issue wait for #566 (PR #577, open)?
 
@@ -15,6 +16,7 @@
 **Options:** wait, with a firm criterion (recommended) · do not wait, conditional criterion
 
 **Answer:**
+Wait for #566, with a firm criterion (the draft's pick). The engineer approved with "Go ahead" on 2026-12-23.
 
 ## Draft
 
@@ -112,3 +114,4 @@ Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/code
 ## Log
 
 - 2026-12-23 — drafted with Q1-Q2 raised, at the review gate
+- 2026-12-23 — approved; filing
