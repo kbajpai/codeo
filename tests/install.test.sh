@@ -2,8 +2,10 @@
 # Guards install.sh, the one-command installer for the codeo and superpowers Claude Code plugins.
 # Each case is a function named in the final cases=( ... ) array; add a case by writing a function
 # and listing it. install.sh runs with PATH holding only a scratch bin/ (stubs for claude, git, gh
-# and the system package managers, plus symlinks to the real basic utilities), so no real tool is
-# ever called. A stub git ls-remote exits with the number in $STUB_DIR/ls-fail when that file exists,
+# and the system package managers, plus symlinks to the real basic utilities; in_agy adds the fake agy
+# of tests/fixtures/agy), so no real tool is ever called. A stub git clone builds a local repository
+# tagged at the asked ref, or fails when $STUB_DIR/clone-fail exists ($STUB_DIR/clone-branch: its HEAD
+# is one commit past the tag). A stub git ls-remote exits with the number in $STUB_DIR/ls-fail when that file exists,
 # and exits 2 under --exit-code when the tag is not in $STUB_DIR/tags. Every stub claude call is logged, space-joined, to $STUB_DIR/calls; every stub git
 # call to $STUB_DIR/git-calls; any package-manager or sudo call to $STUB_DIR/pkg-calls. This file
 # covers the usage errors (exit 2 before any claude or git call) and the prerequisite check (exit 1,
@@ -35,7 +37,7 @@ fail() {
 scratch=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$scratch"' EXIT
 
-usage_line='install: usage: install.sh [--version vX.Y.Z] [--scope user|project] [--cli-only | --plugin-only] [--replace-command]'
+usage_line='install: usage: install.sh [--version vX.Y.Z] [--scope user|project] [--engine claude|agy|both] [--cli-only | --plugin-only] [--replace-command]'
 closing='install: nothing was installed. Install the tools above with your system'"'"'s package manager, then run this again.'
 
 # in_setup <name>: a scratch directory in_dir whose bin/ is the whole PATH: stubs for claude, git
@@ -64,6 +66,7 @@ in_sed() {
 
 in_setup() {
     # in_run forwards CODEO_HOME, so one exported in the contributor's shell would send a case's writes to their real helper directory.
+    unset CODEO_HOST_MODE ANTIGRAVITY_AGENT ANTIGRAVITY_CONVERSATION_ID
     unset CODEO_HOME CODEO_NO_GH_AUTH GH_TOKEN GITHUB_TOKEN GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
     in_dir="$scratch/$1"
     in_mode=--plugin-only
@@ -161,6 +164,17 @@ if [[ \${1:-} == ls-remote ]]; then
         grep -q "\${*: -1}\$" "\$STUB_DIR/tags" || exit 2
     fi
     cat "\$STUB_DIR/tags"
+    exit 0
+fi
+if [[ \${1:-} == clone ]]; then
+    [[ ! -f "\$STUB_DIR/clone-fail" ]] || exit 128
+    ref="" dest="\${*: -1}"
+    while ((\$#)); do [[ \$1 != --branch ]] || ref=\$2; shift; done
+    mkdir -p "\$dest"
+    printf '{"name":"codeo","version":"%s"}\n' "\${ref#v}" >"\$dest/plugin.json"
+    g() { "$real_git" -C "\$dest" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c tag.gpgsign=false "\$@"; }
+    g init -q && g add plugin.json && g commit -qm release && g tag "\$ref"
+    [[ ! -f "\$STUB_DIR/clone-branch" ]] || g commit -q --allow-empty -m branch
     exit 0
 fi
 exec "$real_git" "\$@"
@@ -337,6 +351,7 @@ in_hide() {
 in_run() {
     in_rc=0
     (cd "${in_cwd:-$in_dir/work}" && env -i PATH="$in_dir/bin${IN_PATH_EXTRA:+:$IN_PATH_EXTRA}" HOME="$in_dir/home" STUB_DIR="$STUB_DIR" \
+        CODEO_AGY_PLUGINS_DIR="$in_dir/agy-plugins" ${CODEO_HOST_MODE:+CODEO_HOST_MODE="$CODEO_HOST_MODE"} \
         CLAUDE_CONFIG_DIR="$CLAUDE_CONFIG_DIR" ${CODEO_TEST_BASH_VERSION:+CODEO_TEST_BASH_VERSION="$CODEO_TEST_BASH_VERSION"} \
         ${CODEO_HOME:+CODEO_HOME="$CODEO_HOME"} ${CODEO_NO_GH_AUTH:+CODEO_NO_GH_AUTH="$CODEO_NO_GH_AUTH"} ${GH_TOKEN:+GH_TOKEN="$GH_TOKEN"} ${GITHUB_TOKEN:+GITHUB_TOKEN="$GITHUB_TOKEN"} ${GIT_CONFIG_COUNT:+GIT_CONFIG_COUNT="$GIT_CONFIG_COUNT" GIT_CONFIG_KEY_0="$GIT_CONFIG_KEY_0" GIT_CONFIG_VALUE_0="$GIT_CONFIG_VALUE_0"} "$bash_abs" "$script" ${in_mode:+"$in_mode"} "$@") >"$in_dir/out" 2>"$in_dir/err" || in_rc=$?
     in_out=$(cat "$in_dir/out")
@@ -3457,6 +3472,239 @@ t_509_dangling_man_page_prints_setup_hint() {
     [[ $in_out == *'for man codeo and tab completion, set your shell up once'* ]] || fail "missing setup hint for dangling man link: $in_out"
 }
 
+# in_agy: after in_setup, puts the fake agy on the scratch PATH. Calls are logged to $STUB_DIR/agy-calls and the
+# token variables it sees to $STUB_DIR/agy-env; installing from a URL (superpowers) only makes the folder.
+in_agy() {
+    cp "$repo/tests/fixtures/agy/stub-agy-plugin.sh" "$STUB_DIR/agy-plugin.sh"
+    : >"$STUB_DIR/agy-calls"
+    cat >"$in_dir/bin/agy" <<'STUB'
+#!/usr/bin/env bash
+export STUB_AGY_LOG="$STUB_DIR/agy-calls"
+env | grep -E '^(GH_TOKEN=|GITHUB_TOKEN=)' >>"$STUB_DIR/agy-env" || true
+if [[ "${1:-} ${2:-}" == "plugin install" && ${3:-} == https://* ]]; then
+    echo "$*" >>"$STUB_AGY_LOG"
+    mkdir -p "$CODEO_AGY_PLUGINS_DIR/${3##*/}"
+    exit 0
+fi
+exec bash "$STUB_DIR/agy-plugin.sh" "$@"
+STUB
+    chmod +x "$in_dir/bin/agy"
+    printf 'a\trefs/tags/v1.0.14\n' >"$STUB_DIR/tags"
+}
+
+# seed_agy_codeo <version>: agy already has codeo at that version.
+seed_agy_codeo() {
+    mkdir -p "$in_dir/agy-plugins/codeo"
+    printf '{"name":"codeo","version":"%s"}\n' "$1" >"$in_dir/agy-plugins/codeo/plugin.json"
+}
+
+# seed_claude_codeo_record: Claude Code's record that codeo is installed, which the engine selection reads.
+seed_claude_codeo_record() {
+    echo '{"version":2,"plugins":{"codeo@codeo":[]}}' >"$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+}
+
+agy_version() { jq -r .version "$in_dir/agy-plugins/codeo/plugin.json" 2>/dev/null || echo none; }
+
+expect_no_claude() { [[ ! -s $STUB_DIR/calls ]] || fail "claude was called: $(cat "$STUB_DIR/calls")"; }
+expect_no_agy() { [[ ! -s $STUB_DIR/agy-calls ]] || fail "agy was called: $(cat "$STUB_DIR/agy-calls")"; }
+
+t_engine_agy_installs_without_claude() {
+    in_setup agy_alone
+    in_agy
+    in_hide claude
+    mkdir -p "$in_dir/tmp"
+    in_run --engine agy
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ $(agy_version) == 1.0.14 ]] || fail "agy codeo: $(agy_version)"
+    grep -qxF 'plugin install https://github.com/obra/superpowers' "$STUB_DIR/agy-calls" || fail "no superpowers: $(cat "$STUB_DIR/agy-calls")"
+    ! grep -q 'plugin uninstall' "$STUB_DIR/agy-calls" || fail "uninstalled"
+    grep -q '^clone -q --depth 1 --branch v1.0.14 https://github.com/kbajpai/codeo ' "$STUB_DIR/git-calls" || fail "clone: $(cat "$STUB_DIR/git-calls")"
+    local dest
+    dest=$(sed -n 's|^clone .* https://github.com/kbajpai/codeo ||p' "$STUB_DIR/git-calls")
+    [[ -n $dest && ! -e ${dest%/*} ]] || fail "the temporary clone was left: $dest"
+    [[ $in_out == *'install: done - codeo v1.0.14 in agy'* ]] || fail "summary: $in_out"
+    [[ ${in_out##*$'\n'} == 'install: restart any agy sessions already open to load the plugins' ]] || fail "restart hint: $in_out"
+    : >"$STUB_DIR/agy-calls"
+    : >"$STUB_DIR/git-calls"
+    in_run --engine agy
+    [[ $in_rc -eq 0 ]] || fail "rerun: exit $in_rc (stderr: $in_err)"
+    expect_no_agy
+    ! grep -q '^clone' "$STUB_DIR/git-calls" || fail "rerun cloned"
+    [[ $in_out == *'install: nothing changed - codeo v1.0.14 in agy'* && $in_out != *restart* ]] || fail "rerun: $in_out"
+}
+
+t_engine_claude_never_calls_agy() {
+    in_setup engine_claude
+    in_agy
+    seed_agy_codeo 1.0.13
+    in_run --engine claude
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    expect_no_agy
+    [[ $(agy_version) == 1.0.13 ]] || fail "agy codeo changed"
+    grep -q 'plugin install codeo@codeo' "$STUB_DIR/calls" || fail "no claude install"
+}
+
+t_engine_both_installs_both() {
+    in_setup engine_both
+    in_agy
+    in_run --engine both
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    grep -q 'plugin install codeo@codeo' "$STUB_DIR/calls" || fail "no claude install"
+    [[ $(agy_version) == 1.0.14 ]] || fail "agy codeo: $(agy_version)"
+    [[ $in_out == *'install: done - codeo v1.0.14, user scope, superpowers 7.0.2, codeo v1.0.14 in agy'* ]] || fail "summary: $in_out"
+    [[ ${in_out##*$'\n'} == 'install: restart any Claude Code and agy sessions already open to load the plugins' ]] || fail "restart hint: $in_out"
+    in_setup engine_both_project
+    in_agy
+    project_repo
+    in_run --engine both --scope project
+    [[ $in_rc -eq 0 ]] || fail "project: exit $in_rc (stderr: $in_err)"
+    grep -q 'plugin install codeo@codeo --scope project' "$STUB_DIR/calls" || fail "project: no project install"
+    [[ $(agy_version) == 1.0.14 ]] || fail "project: agy codeo: $(agy_version)"
+}
+
+t_default_with_both_clis_and_no_codeo_installs_claude_only() {
+    in_setup def_both_fresh
+    in_agy
+    in_run
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    grep -q 'plugin install codeo@codeo' "$STUB_DIR/calls" || fail "no claude install"
+    expect_no_agy
+}
+
+t_default_updates_the_agy_install_it_finds() {
+    in_setup def_agy_found
+    in_agy
+    seed_agy_codeo 1.0.13
+    in_run
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ $(agy_version) == 1.0.14 ]] || fail "agy codeo: $(agy_version)"
+    [[ $in_out == *'install: codeo v1.0.13 -> v1.0.14 (agy)'* ]] || fail "stdout: $in_out"
+    expect_no_claude
+    in_setup def_both_found
+    in_agy
+    seed_agy_codeo 1.0.13
+    seed_claude_codeo_record
+    in_run
+    [[ $in_rc -eq 0 ]] || fail "both: exit $in_rc (stderr: $in_err)"
+    [[ $(agy_version) == 1.0.14 ]] || fail "both: agy codeo: $(agy_version)"
+    grep -q 'plugin install codeo@codeo' "$STUB_DIR/calls" || fail "both: no claude install"
+}
+
+t_default_agy_only_machine_installs_agy() {
+    in_setup def_agy_only; in_mode=''
+    in_agy
+    in_release v1.1.1
+    in_hide claude
+    in_run
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ $(agy_version) == 1.1.1 ]] || fail "agy codeo: $(agy_version)"
+    [[ $in_out != *'skipped'* ]] || fail "skip note: $in_out"
+    [[ -x $in_dir/home/.local/bin/codeo ]] || fail "codeo not installed"
+}
+
+t_host_mode_selects_the_engine() {
+    in_setup env_engine
+    in_agy
+    CODEO_HOST_MODE=agy
+    in_run
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    expect_no_claude
+    [[ $(agy_version) == 1.0.14 ]] || fail "agy codeo: $(agy_version)"
+    : >"$STUB_DIR/agy-calls"
+    in_run --engine claude
+    [[ $in_rc -eq 0 ]] || fail "--engine over the variable: exit $in_rc (stderr: $in_err)"
+    expect_no_agy
+    CODEO_HOST_MODE=both
+    : >"$STUB_DIR/calls"
+    : >"$STUB_DIR/git-calls"
+    in_run
+    expect_usage_error
+    unset CODEO_HOST_MODE
+}
+
+t_engine_named_without_its_cli_is_an_error() {
+    local e hide want
+    for e in claude agy both; do
+        in_setup "named_missing_$e"; in_mode=''
+        in_release v1.1.1
+        case $e in
+            claude) in_agy; in_hide claude; want='claude (Claude Code)' ;;
+            *) want='agy (Antigravity CLI)' ;;
+        esac
+        in_run --engine "$e"
+        [[ $in_rc -eq 1 ]] || fail "$e: exit $in_rc, want 1"
+        [[ $in_err == *"install: $want is not installed"* ]] || fail "$e: stderr: $in_err"
+        [[ ! -e $in_dir/home/.local ]] || fail "$e: something was installed"
+    done
+}
+
+t_engine_agy_scope_project_is_usage_error() {
+    in_setup agy_project
+    in_agy
+    in_run --engine agy --scope project
+    expect_usage_error
+    in_hide claude
+    in_run --scope project
+    expect_usage_error
+    expect_no_agy
+}
+
+t_engine_bad_value_is_usage_error() {
+    in_setup engine_bad
+    in_run --engine gemini
+    expect_usage_error
+    in_run --engine
+    expect_usage_error
+    in_mode=''
+    in_run --cli-only --engine agy
+    expect_usage_error
+}
+
+t_agy_clone_failure_keeps_the_installed_codeo() {
+    in_setup agy_clone_fail
+    in_agy
+    seed_agy_codeo 1.0.13
+    : >"$STUB_DIR/clone-fail"
+    in_run --engine agy
+    [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1"
+    [[ $in_err == *'install: codeo stays at v1.0.13 in agy: '* ]] || fail "stderr: $in_err"
+    [[ $(agy_version) == 1.0.13 ]] || fail "agy codeo: $(agy_version)"
+    ! grep -qE 'plugin (un)?install .*codeo' "$STUB_DIR/agy-calls" || fail "agy calls: $(cat "$STUB_DIR/agy-calls")"
+}
+
+t_agy_branch_named_like_the_tag_is_refused() {
+    in_setup agy_branch
+    in_agy
+    seed_agy_codeo 1.0.13
+    : >"$STUB_DIR/clone-branch"
+    in_run --engine agy
+    [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1"
+    [[ $in_err == *'is not at the tag v1.0.14'* ]] || fail "stderr: $in_err"
+    [[ $(agy_version) == 1.0.13 ]] || fail "agy codeo: $(agy_version)"
+}
+
+t_agy_install_failure_keeps_the_installed_codeo() {
+    in_setup agy_install_fail
+    in_agy
+    seed_agy_codeo 1.0.13
+    mkdir -p "$in_dir/agy-plugins/superpowers"
+    in_sed 's/^exec bash/STUB_AGY_FAIL=install exec bash/' "$in_dir/bin/agy"
+    in_run --engine agy
+    [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1"
+    [[ $in_err == *'install: codeo stays at v1.0.13 in agy: stub agy: install failed'* ]] || fail "stderr: $in_err"
+    [[ $(agy_version) == 1.0.13 ]] || fail "agy codeo: $(agy_version)"
+}
+
+t_agy_private_token_stays_out_of_agy() {
+    in_setup agy_token
+    in_agy
+    GH_TOKEN=tok_secret123 in_run --engine agy
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    [[ ! -s $STUB_DIR/agy-env ]] || fail "agy saw a token variable"
+    grep -A6 '^--- clone' "$STUB_DIR/git-env" | grep -q 'credential-helper' || fail "clone ran without the credential helper"
+    [[ $in_out != *tok_secret123* && $in_err != *tok_secret123* ]] || fail "token printed"
+}
+
 cases=(
     t_launcher_foreign_is_refused
     t_launcher_fork_with_codeo_codename_is_refused
@@ -3658,6 +3906,20 @@ cases=(
     t_pages_say_the_installer_refuses_another_projects_command
     t_docs_describe_private_repositories
     t_help_names_the_token_variables
+    t_engine_agy_installs_without_claude
+    t_engine_claude_never_calls_agy
+    t_engine_both_installs_both
+    t_default_with_both_clis_and_no_codeo_installs_claude_only
+    t_default_updates_the_agy_install_it_finds
+    t_default_agy_only_machine_installs_agy
+    t_host_mode_selects_the_engine
+    t_engine_named_without_its_cli_is_an_error
+    t_engine_agy_scope_project_is_usage_error
+    t_engine_bad_value_is_usage_error
+    t_agy_clone_failure_keeps_the_installed_codeo
+    t_agy_branch_named_like_the_tag_is_refused
+    t_agy_install_failure_keeps_the_installed_codeo
+    t_agy_private_token_stays_out_of_agy
 )
 
 for current in "${cases[@]}"; do
