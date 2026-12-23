@@ -3,9 +3,17 @@
 # This repository only, not part of the shipped plugin scripts. Run it from any directory; it works at
 # the repository root. The default repository comes from .repo.owner and .repo.name of .codeo/config.json.
 #
+# The rulesets follow the committed .gate.mode of .codeo/config.json ("github" or "local"; absent is
+# "github"; a person's own gate settings are not read). check and apply use copies of the files changed
+# as follows, every other value and file as it is:
+#   codeo-gate.json      enforcement: local active, github disabled
+#   main-checks.json     enforcement: local disabled, github active
+#   default-branch.json  pull_request: local requires 0 approvals and no code-owner review,
+#                        github keeps what the file says
+#
 #   rulesets.sh check [--repo <owner/name>]
-#       Read-only. For each file, finds the live ruleset by name and compares name, target, enforcement,
-#       conditions and rules and bypass_actors. target, enforcement and bypass_actors must be equal;
+#       Read-only. For each file (as the mode wants it), finds the live ruleset by name and compares name,
+#       target, enforcement, conditions and rules and bypass_actors. target, enforcement and bypass_actors must be equal;
 #       conditions and rules compare by meaning: the live ref patterns must apply to a probe ref of each
 #       pattern in the file (lib/refmatch.jq, the matcher doctor uses) and no live exclude may remove one,
 #       and each file rule needs a live rule of the same type whose parameters cover the file's.
@@ -49,6 +57,30 @@ fi
 shopt -s nullglob
 files=("$root"/.github/rulesets/*.json)
 [[ ${#files[@]} -gt 0 ]] || { echo "rulesets: no ruleset files under .github/rulesets" >&2; exit 1; }
+
+# A config that is there but unreadable stops the run: read as "github" it would re-enable main-checks.
+mode=github
+if [[ -e "$root/.codeo/config.json" ]]; then
+    mode=$(jq -r 'if .gate.mode == null then "github" else .gate.mode end' "$root/.codeo/config.json") \
+        || { echo "rulesets: cannot read gate.mode of .codeo/config.json" >&2; exit 1; }
+fi
+[[ "$mode" == github || "$mode" == local ]] || { echo 'rulesets: gate.mode must be "github" or "local"' >&2; exit 1; }
+
+# The copies keep the file names; check and apply read only these.
+copies=$(mktemp -d)
+trap 'rm -rf "$copies"' EXIT
+for i in "${!files[@]}"; do
+    f=${files[$i]}
+    copy="$copies/${f##*/}"
+    jq --arg mode "$mode" --arg file "${f##*/}" '
+        if $file == "codeo-gate.json" then .enforcement = (if $mode == "local" then "active" else "disabled" end)
+        elif $file == "main-checks.json" then .enforcement = (if $mode == "local" then "disabled" else "active" end)
+        elif $file == "default-branch.json" and $mode == "local" then
+            (.rules[] | select(.type == "pull_request") | .parameters) |=
+                (.required_approving_review_count = 0 | .require_code_owner_review = false)
+        else . end' "$f" > "$copy" || { echo "rulesets: cannot read ${f##*/}" >&2; exit 1; }
+    files[i]=$copy
+done
 
 owner=$(jq -r '.repo.owner // empty' "$root/.codeo/config.json" 2>/dev/null) || owner=""
 [[ -n "$owner" ]] || owner=${repo%%/*}
