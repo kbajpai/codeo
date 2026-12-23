@@ -36,17 +36,17 @@ flowchart TD
   C -- busy --> X75["exit 75"]
   C -- held --> D["gh pr view; trust check"]
   D -- refused --> X2
-  D --> P["post codeo/gate pending"]
+  D --> P["post codeo/gate pending (not under --dry-run)"]
   P --> E["fetch origin main and the PR head; two worktrees; trial merge"]
-  E -- conflict --> F["exit 1: post failure, label off, comment"]
+  E -- conflict --> F["exit 1: post failure, label off, comment (none under --dry-run)"]
   E --> G["qc-verdict (main copy), containers --check, shellcheck: first failure stops"]
   G -- fail --> F
   G --> H["tests/run.sh  ||  Mac: bundle over ssh, tests/mac-check.sh"]
   H --> I["agy review if gate.prReview is not off"]
   I -- fail --> F
   I --> J{"head or origin/main moved?"}
-  J -- yes --> X3["exit 3: post pending, label kept"]
-  J -- no --> S["post codeo/gate success"]
+  J -- yes --> X3["exit 3: post pending (not under --dry-run), label kept"]
+  J -- no --> S["post codeo/gate success (not under --dry-run or --no-merge)"]
   S --> K["gh pr merge --squash --delete-branch --match-head-commit"]
   K --> L["proof comment; exit 0"]
 ```
@@ -128,7 +128,7 @@ If the user file cannot be used, `codeo gate` says so and names the file. Invali
 
 Each person's mode is their own: one person can be the gatekeeper in `local` mode while another stays in `github` mode, on the same repository.
 
-With `codeo-gate` active (the repository's committed `gate.mode` is `local`), nobody merges by hand: only a head the gate has passed can be merged, so a person in `github` mode queues the pull request for the gatekeeper too. `codeo gate queue` works in either mode.
+With `codeo-gate` active (the repository's committed `gate.mode` is `local` and `apply` has run), nobody merges by hand: only a head the gate has passed can be merged, so a person in `github` mode queues the pull request for the gatekeeper too. `codeo gate queue` works in either mode.
 
 ```mermaid
 sequenceDiagram
@@ -206,7 +206,7 @@ stateDiagram-v2
 | `pending` | `validated with --no-merge; not merged` | A `--no-merge` run passed. |
 | `failure` | `gate <name> failed` | A gate failed, or the trial merge conflicted (exit 1). |
 | `success` | `all gates passed` | Only in a merging run, after the last re-check of the head and `origin/main`, just before `gh pr merge`. |
-| `error` | `run stopped before the merge; not merged` | The run ends with exit 4, or stops with a non-zero exit after `success` and before the merge. |
+| `error` | `run stopped before the merge; not merged` | The run ends with exit 4, or stops with a non-zero exit after `success` and before the merge. A head or `origin/main` that moves at the merge (exit 3) posts `pending` instead. |
 
 A run stopped by `TERM`, `INT` or `HUP` after `success` posts `error`; stopped before `success`, its status stays `pending`. `SIGKILL` or a power loss runs no cleanup, so the status stays as last written, `success` included.
 
@@ -237,16 +237,18 @@ The tool follows the committed `gate.mode`, never a person's own setting:
 
 `apply` writes `codeo-gate` first under `local` and last under `github`, so a partial run leaves the required check in place. It stops at the first failed write: fix the cause and run it again.
 
+### Switching the repository between local and github
+
 `tools/rulesets.sh` is this repository's own tool, not part of the plugin. Another project sets the two rulesets, its required CI checks and `codeo/gate`, by hand.
 
-### Switching the repository between local and github
+Before switching to `local`, meet step 1 of [Turning it on](#turning-it-on): a `codeo-gate` ruleset that no installed gate posts to blocks every merge. To recover from that lockout, disable the `codeo-gate` ruleset in the repository settings; the next `apply` under `local` activates it again.
 
 1. Change `gate.mode` in `.codeo/config.json` in a pull request.
 2. Merge it under the mode still in force: through the gate when the repository is `local`, through GitHub CI when it is `github`.
 3. Disable the `ci` and `qc-verdict` workflows for `local`, or enable them for `github` (`gh workflow disable <name>`, `gh workflow enable <name>`).
 4. From an up-to-date `main`, run `bash tools/rulesets.sh apply`, then `bash tools/rulesets.sh check`.
 
-Before switching to `local`, meet step 1 of [Turning it on](#turning-it-on). After switching to `github`, a pull request that is already open needs a new push for the workflows to run on it.
+When switching to `local`, merges are blocked from the moment the workflows are disabled until `apply` succeeds, because `main-checks` still requires their checks. Update the gatekeeper's checkout after either switch: the gate reads `.codeo/config.json` from it. After switching to `github`, a pull request that is already open needs a new push for the workflows to run on it.
 
 ## What runs from where
 
