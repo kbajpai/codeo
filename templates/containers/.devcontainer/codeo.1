@@ -1,4 +1,4 @@
-.\" codeo-template: 87
+.\" codeo-template: 88
 .TH CODEO 1 "2026-12-23" "codeo 1.7.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container or an sbx sandbox
@@ -112,6 +112,7 @@ It runs only on the controller of a pool; a worker refuses it.
 \fB\-\-sandbox\fR is refused (exit 1) when the engine is \fBagy\fR.
 Under \fBagy\fR the init step runs \fBagy \-\-print\fR, only in the home container; with a home checkout \fBcodeo go\fR stops at the home step.
 That run allows every command without asking, in place of the saved ask list (\fBsudo\fR still asks; the saved deny rules stay, but they do not stop a shell command): as under \fBclaude\fR, a shell command there can read the container's \fBgh\fR token.
+A denial ends that run: with the branch pushed, \fBcodeo go\fR starts the container and notes that init stopped early, so check the issue's card and record.
 .TP
 \fBcodeo done\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR]
 Prove issue \fIN\fR is finished (issue closed, pull request merged, branch gone from origin), in the home container (a home checkout when \fBCODEO_HOME_CLONE\fR names one; the current directory when it is a home checkout and there is no home container), and only then remove its container or sandbox, as \fBcodeo rm\fR does without \fB\-\-force\fR.

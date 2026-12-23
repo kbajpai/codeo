@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 200
+# codeo-template: 201
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -1166,7 +1166,8 @@ DESCRIPTION
   Under agy the init step runs agy --print, only in the home container; with a home checkout go stops at the home
   step. That run allows every command without asking, in place of the saved ask list (sudo still asks; the saved
   deny rules stay, but they do not stop a shell command): as under claude, a shell command there can read the
-  container's gh token.
+  container's gh token. A denial ends that run: with the branch pushed, go starts the container and notes that init
+  stopped early, so check the issue's card and record.
 
 OPTIONS
   --container  start a dev container
@@ -4972,6 +4973,9 @@ cmd_go() {
     berr=$(grep -v '^[[:space:]]*$' "$errf" | tail -n 1) || berr=""
     rm -f "$errf"
     result=$(jq -r "if ($text_key | type) == \"string\" then $text_key else \"\" end" <<<"$out" 2>/dev/null) || result=""
+    if [[ "$engine" == agy && -z "$result" ]] && jq -e '.status == "ERROR"' >/dev/null 2>&1 <<<"$out"; then
+        result=$(jq -r 'if (.error | type) == "string" then .error else "" end' <<<"$out" 2>/dev/null) || result=""
+    fi
     go_init_fail() {
         [[ -z "$go_step_tag" ]] || prog_step_fail "$go_step_tag" "failed"
         go_step_tag=""
@@ -5014,7 +5018,12 @@ cmd_go() {
         go_fail verify "several branches hold .codeo/$n/init.md (${found[*]}); pass one: codeo issue $n <branch>" "$result"
     branch=${found[0]}
     prog_step_done "$go_step_tag" "$branch"
-    [[ -z "$denied" ]] || echo "codeo: note: go: init: recovered from permission denial(s) (${denied})" >&2
+    # A headless agy denial ends the turn, so a pushed branch is not a recovery there.
+    if [[ -n "$denied" && "$engine" == agy ]]; then
+        echo "codeo: note: go: init: init stopped early on a denied ${denied}; check the issue's card and record" >&2
+    elif [[ -n "$denied" ]]; then
+        echo "codeo: note: go: init: recovered from permission denial(s) (${denied})" >&2
+    fi
 
     go_step_tag="[7/7] container"
     if verbose_on; then
@@ -5225,6 +5234,7 @@ It runs only on the controller of a pool; a worker refuses it.
 \fB\-\-sandbox\fR is refused (exit 1) when the engine is \fBagy\fR.
 Under \fBagy\fR the init step runs \fBagy \-\-print\fR, only in the home container; with a home checkout \fBcodeo go\fR stops at the home step.
 That run allows every command without asking, in place of the saved ask list (\fBsudo\fR still asks; the saved deny rules stay, but they do not stop a shell command): as under \fBclaude\fR, a shell command there can read the container's \fBgh\fR token.
+A denial ends that run: with the branch pushed, \fBcodeo go\fR starts the container and notes that init stopped early, so check the issue's card and record.
 .TP
 \fBcodeo done\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR]
 Prove issue \fIN\fR is finished (issue closed, pull request merged, branch gone from origin), in the home container (a home checkout when \fBCODEO_HOME_CLONE\fR names one; the current directory when it is a home checkout and there is no home container), and only then remove its container or sandbox, as \fBcodeo rm\fR does without \fB\-\-force\fR.

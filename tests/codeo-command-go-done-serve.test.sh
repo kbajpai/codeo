@@ -1353,8 +1353,27 @@ t_go_agy_denied_but_pushed_is_a_note() {
     echo '{"status":"SUCCESS","response":"all done","denied_actions":[{"action":"command","display_name":"Bash"}]}' >"$cm_dir/agy_out"
     done_run go 5 --engine agy
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    grep -qxF 'codeo: note: go: init: recovered from permission denial(s) (Bash)' "$cm_dir/err" || fail "stderr: $cm_err"
+    grep -qxF "codeo: note: go: init: init stopped early on a denied Bash; check the issue's card and record" "$cm_dir/err" || fail "stderr: $cm_err"
+    ! grep -q 'recovered from' "$cm_dir/err" || fail "claims recovery: $cm_err"
     grep -q '^home-launch.sh start 5 feat/5-x' "$cm_dir/calls" || fail "container not started"
+}
+
+t_go_agy_error_without_response_shows_the_error() {
+    go_agy_setup "$current"
+    rm -f "$cm_dir/has_after" "$cm_dir/branches_after"
+    echo '{"status":"ERROR","response":"","error":"quota exhausted"}' >"$cm_dir/agy_out"
+    done_run go 5 --engine agy
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
+    grep -qxF 'codeo: go: init: the run did not succeed (ERROR)' "$cm_dir/err" || fail "stderr: $cm_err"
+    grep -qxF '    quota exhausted' "$cm_dir/err" || fail "no error text: $cm_err"
+}
+
+t_go_agy_with_codeo_home_clone_is_refused() {
+    go_agy_setup "$current"
+    CODEO_HOME_CLONE="$cm_dir/clone" done_run go 5 --engine agy
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
+    grep -q '^codeo: go: home: unattended agy init runs only in the home container; ' "$cm_dir/err" || fail "stderr: $cm_err"
+    ! grep -qE '^(agy|board\.sh|codeo-container\.sh) ' "$cm_dir/calls" || fail "something ran: $(cat "$cm_dir/calls")"
 }
 
 t_go_agy_missing_in_the_home_stops_at_home() {
@@ -2236,6 +2255,8 @@ cases=(
     t_go_agy_status_error_stops_at_init
     t_go_agy_denied_without_branch_stops_at_init
     t_go_agy_denied_but_pushed_is_a_note
+    t_go_agy_error_without_response_shows_the_error
+    t_go_agy_with_codeo_home_clone_is_refused
     t_go_agy_missing_in_the_home_stops_at_home
     t_go_agy_in_a_home_checkout_is_refused
     t_go_agy_sandbox_is_refused
