@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q6 are answered and the plan is drafted (working draft `.codeo/566/plan-draft.md`, not committed). Waiting for the engineer to approve it, ask for changes or reject it. On approval: write `docs/plans/2026-12-23-gate-commit-status-required-check-566.md`, check the footprint and write the outcome.
+Q1-Q6 are answered and the plan is drafted (working draft `.codeo/566/plan-draft.md`, not committed). Q7 (overlap with #568) is open, and the draft awaits approval.
 
 ## Questions
 
@@ -79,6 +79,16 @@ Neither (`queue` stays label-only; any `ruleset-gate` doctor row can be a separa
 **Answer:**
 A — under committed `gate.mode: "local"`, have `tools/rulesets.sh` expect and apply 0 approvals and no code-owner review on `default branch` (keeping 1 approval + code-owner review under `github` mode), so a plain `apply` is safe and `check` passes. _(The engineer's words, given in the conversation on 2026-12-23 and copied here.)_
 
+### Q7 — This plan's footprint overlaps #568 on `glob:docs/**` and `glob:tests/**`. How do the two proceed?
+
+**Why it matters:** #568 (`feat/568-wire-single-engine-host-modes`, assignee kbajpai, step `init`, plan not finished) wires host modes into the container templates, `install.sh`, the host CLI and the docs. Its footprint claims all of `docs/**` and `tests/**`; it has changed no files yet. It does not list `scripts/gate.sh`, `tools/rulesets.sh` or the rulesets. The answer decides what the footprint's `sequenced:` line says and when this plan is implemented.
+**Options:**
+- **Proceed and coordinate (recommended).** Both claims are whole directories; this plan touches `tests/gate*`, `tests/rulesets.test.sh` and the gate passages of the docs. Whichever merges second resolves any conflict.
+- **Sequence after #568.** No conflicts, but `main` stays unprotected until #568 has merged.
+- **Re-scope.** Drop the documentation tasks here and do them after #568. The acceptance criteria require the mode-switching docs, so I do not recommend it.
+
+**Answer:**
+
 ## Notes
 
 - Engine cue: none typed; `CODEO_REVIEW_DEFAULT` unset, so no agy review.
@@ -88,6 +98,15 @@ A — under committed `gate.mode: "local"`, have `tools/rulesets.sh` expect and 
 - Follows from Q1, not a question: with `codeo-gate` active the gate is the only way into `main`. A fork pull request (which the gate refuses) cannot be merged until its commits are pushed to a branch of this repository, and release pull requests must go through `codeo gate` too, so `.claude/skills/release/SKILL.md` no longer offers a plain GitHub merge. Both get documentation tasks.
 - One pull request; shape will be a plan under `docs/plans/` (`2026-12-23-gate-commit-status-required-check-566.md`), with documentation tasks for `docs/gate.md`, `docs/release-checklist.md`, `CONTRIBUTING.md`, `docs/troubleshooting.md` and `changelog.d/566.md`.
 
+### Footprint
+
+```
+files:      scripts/gate.sh, tools/rulesets.sh, .github/rulesets/codeo-gate.json, tests/gate.test.sh, tests/fixtures/gate-lib.sh, tests/rulesets.test.sh, docs/gate.md, docs/troubleshooting.md, docs/configuration.md, docs/handoff.md, docs/release-checklist.md, CONTRIBUTING.md, .claude/skills/release/SKILL.md, changelog.d/566.md, docs/plans/2026-12-23-gate-commit-status-required-check-566.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
@@ -96,4 +115,4 @@ _Pending — written at the hand-off._
 
 - 2026-12-23 — Q1-Q5 raised · cost: codeo 1.7.0 · 2m · fable-5-2 100k in + 804k cached / 11k out · time: model 1m49s · tools 0m04s · network 0m01s · engineer 0m00s · idle 0m00s · wall 1m54s · on linux-x86_64
 - 2026-12-23 — Q1-Q5 answered, Q6-Q6 raised · cost: codeo 1.7.0 · 7m · fable-5-2 105k in + 924k cached / 11k out · sonnet-5-6 148k in + 726k cached / 8k out · time: model 2m46s · tools 0m10s · network 0m09s · engineer 4m22s · idle 0m00s · wall 7m27s · on linux-x86_64
-- 2026-12-23 — Q6 answered; plan drafted, awaiting approval · cost: codeo 1.7.0 · 11m · fable-5-2 105k in + 924k cached / 11k out · sonnet-5-6 199k in + 1.8M cached / 30k out · time: model 4m58s · tools 0m11s · network 0m11s · engineer 5m26s · idle 0m00s · wall 10m46s · on linux-x86_64
+- 2026-12-23 — Q6 answered; plan drafted, Q7-Q7 raised, awaiting approval · cost: codeo 1.7.0 · 11m · fable-5-2 105k in + 924k cached / 11k out · sonnet-5-6 199k in + 1.8M cached / 30k out · time: model 4m58s · tools 0m11s · network 0m11s · engineer 5m26s · idle 0m00s · wall 10m46s · on linux-x86_64
