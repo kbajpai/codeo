@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2. Q1-Q5 are answered. The draft plan is in `.codeo/568/plan-draft.md`, waiting for approval.
+Round 2. Q1-Q5 are answered. Planned and approved; nothing is open. Next is `/codeo:implement`.
 
 ## Questions
 
@@ -80,6 +80,22 @@ Round 2. Q1-Q5 are answered. The draft plan is in `.codeo/568/plan-draft.md`, wa
   - `docs/setting-up.md:187` wrongly says `~/.gemini` is not on a volume.
 - My calls unless you say otherwise: the version pin (`plugin.repo`, `plugin.ref`, `plugin.sha`, `plugin.allow`) keeps being read from `.codeo/config.json` in both modes (corrected 2026-12-23 by the engineer; this note first named `.claude/settings.json`); both CLIs stay baked into the dev container image; an existing seeded agy settings file is not rewritten.
 
+## Outcome
+
+Plan: `docs/plans/2026-12-23-single-engine-host-modes-568.md` (an implementation plan, nine tasks; no reference doc). Approved by the engineer on 2026-12-23. The plan file is left uncommitted for review.
+
+**Decided.**
+- Engine precedence: `--engine` > `CODEO_HOST_MODE` > saved `codeo engine` > auto-detect.
+- `codeo go` under `agy` runs `agy --print` with `--mode accept-edits` and per-run `--settings`; Task 1 proves this first and stops the work if the saved `ask` rules cannot be overridden.
+- One shared `agy` plugin folder: the last container started installs its project's pin; `doctor` reports a mismatch.
+- `install.sh` and `codeo update` act on whichever engine already has codeo, else Claude.
+- `--sandbox` with `agy` is refused. The pin stays in `.codeo/config.json`.
+- The engine does not travel to a host service or pool host.
+
+**Rejected.** A project-level engine setting; `--dangerously-skip-permissions`; a per-project `agy` plugin volume; installing into both engines by default; an `agy` sandbox.
+
+**Documentation to change.** `README.md`, `docs/quickstart.md`, `docs/installing.md`, `docs/setting-up.md`, `docs/updating.md`, `docs/review-engine.md`, `docs/skills.md`, `.devcontainer/README.md`, `codeo.1`. The GitHub Wiki is refreshed with `/codeo:wiki` after merge.
+
 ### Footprint
 
 ```
@@ -89,11 +105,8 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-23 — Q1-Q5 raised · cost: codeo 1.7.0 · 3m · fable-5-2 84k in + 668k cached / 5k out · sonnet-5-6 372k in + 2.5M cached / 27k out · time: model 3m21s · tools 0m07s · network 0m01s · engineer 0m00s · idle 0m00s · wall 3m29s · on linux-x86_64
 - 2026-12-23 — Q1-Q5 answered, draft presented for approval · cost: codeo 1.7.0 · 7m · fable-5-2 84k in + 668k cached / 5k out · sonnet-5-6 463k in + 3.6M cached / 49k out · time: model 5m37s · tools 0m07s · network 0m05s · engineer 1m18s · idle 0m00s · wall 7m07s · on linux-x86_64
+- 2026-12-23 — planned: docs/plans/2026-12-23-single-engine-host-modes-568.md (engineering:architecture and system-design structure not invoked; decisions recorded in Q1-Q5) · cost: codeo 1.7.0 · 8m · fable-5-2 84k in + 668k cached / 5k out · sonnet-5-6 466k in + 4.3M cached / 52k out · time: model 5m55s · tools 0m07s · network 0m15s · engineer 1m40s · idle 0m00s · wall 7m57s · on linux-x86_64
