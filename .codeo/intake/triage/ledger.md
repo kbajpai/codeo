@@ -1344,3 +1344,26 @@
 | `implement:570:deferred-minors` | Minor edge case from #570 | dismissed — unobserved minor edge cases | 2026-12-23 |
 | `issue:576` | Filed by this triage run | backlog | 2026-12-23 |
 | `scan:570` | every item decided | scanned | 2026-12-23 |
+| `qc:566:F1` | Signal during succeeding gh pr merge posts error not merged on merged head | filed #579 | 2026-12-23 |
+| `implement:566:signal-during-merge` | Signal during succeeding gh pr merge posts error not merged on merged head | filed #579 | 2026-12-23 |
+| `qc:566:F2` | tools/rulesets.sh check accepts extra live keys and elements on codeo-gate | filed #579 | 2026-12-23 |
+| `qc:566:F3` | Token lacking commit-status write permission only warns at pending and fails after all gates | filed #579 | 2026-12-23 |
+| `qc:572:F2` | tests/gnu-free.test.sh bsd_re misses script -q -c, script --command, stat --format/--printf, and stat -f skips whole check | filed #580 | 2026-12-23 |
+| `qc:572:F8` | tests/gnu-free.test.sh macos_tests hard-codes the seven codeo-command suites | filed #580 | 2026-12-23 |
+| `qc:572:F9` | tests/mac-check.sh exits 1 on missing flock, blamed on PR instead of infrastructure | filed #580 | 2026-12-23 |
+| `implement:566:doctor-ruleset-gate` | Optional /codeo:doctor ruleset-gate row under gate.mode local | dismissed — tools/rulesets.sh check already verifies codeo-gate directly | 2026-12-23 |
+| `qc:572:F1` | go_pty_setup BSD script EOF race in t_go_quiet_prompt_is_not_held_back | already #571 | 2026-12-23 |
+| `qc:566:F4` | docs/gate.md Known limit omits post-revert reuse of a success SHA | dismissed — minor doc note; exercised when turning codeo-gate on after release | 2026-12-23 |
+| `implement:566:untested-runbook-commands` | Hand gh api commands in Turning codeo-gate on runbook section not run against GitHub | dismissed — one-time runbook commands exercised when turning codeo-gate on after release | 2026-12-23 |
+| `qc:572:F3` | cm_sys_shared comment in codeo-command-lib.sh says every link comes from mirror | dismissed — minor comment, doc phrasing, and test-assertion polish | 2026-12-23 |
+| `qc:572:F4` | CONTRIBUTING.md gives no macOS timing that includes added codeo-command suites | dismissed — minor comment, doc phrasing, and test-assertion polish | 2026-12-23 |
+| `qc:572:F5` | Minor implementation points from #572 (harness skip, perl alarm child kill, redundant make_pty_run) | dismissed — minor comment, doc phrasing, and test-assertion polish | 2026-12-23 |
+| `qc:572:F6` | docs/gate.md does not note that tests/mac-check.sh resets SIGINT and SIGQUIT | dismissed — minor comment, doc phrasing, and test-assertion polish | 2026-12-23 |
+| `qc:572:F7` | CONTRIBUTING.md quotes macos suites call without perl wrapper | dismissed — minor comment, doc phrasing, and test-assertion polish | 2026-12-23 |
+| `qc:572:F10` | tests/ci-workflow.test.sh signal case minors (exit status only, CODEO_TEST_TIMES, temp dir trap) | dismissed — minor comment, doc phrasing, and test-assertion polish | 2026-12-23 |
+| `implement:572:signal-case-minors` | tests/ci-workflow.test.sh signal case minors from implement round 2 review | dismissed — minor comment, doc phrasing, and test-assertion polish | 2026-12-23 |
+| `issue:578` | Show live test counts, early failure notices and the current phase in codeo gate | ready | 2026-12-23 |
+| `issue:579` | Filed by this triage run (#566 gate and rulesets follow-ups) | ready | 2026-12-23 |
+| `issue:580` | Filed by this triage run (#572 gnu-free and gate-mac flock follow-ups) | ready | 2026-12-23 |
+| `scan:566` | every item decided | scanned | 2026-12-23 |
+| `scan:572` | every item decided | scanned | 2026-12-23 |
