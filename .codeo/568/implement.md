@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1, implementing `docs/plans/2026-12-23-single-engine-host-modes-568.md`. Both overlap questions are answered.
+Round 1, implementing `docs/plans/2026-12-23-single-engine-host-modes-568.md`. Q1-Q3 are answered. Task 1 is done; `agy` did read past the 24000-byte skill cut in both trial runs.
 
 ## Questions
 
@@ -28,6 +28,15 @@ Proceed and coordinate.
 
 **Answer:**
 Proceed and coordinate.
+(Answered in the conversation, 2026-12-23; recorded here.)
+
+### Q3 — `codeo go` under `agy`: the override needs every command allowed. Accept it?
+
+**Why it matters:** plan.md Q2 approved per-run settings "allowing only what init needs". Task 1 (`docs/plans/2026-12-23-agy-headless-init-568-findings.md`) found that a command-name list is refused on init's `$(...)` calls; the working JSON allows `command(*)` and replaces the saved `ask` list with `command(sudo)`. Saved `deny` rules stay.
+**Options:** allow all commands · containers only · no unattended init.
+
+**Answer:**
+Allow all commands.
 (Answered in the conversation, 2026-12-23; recorded here.)
 
 ## Notes
