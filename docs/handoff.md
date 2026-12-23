@@ -616,7 +616,8 @@ What is enforced is what the project's ruleset on the base branch requires — o
   `qc-verdict` check fails closed on a live dossier the head still carries, so the open PR stays
   unmergeable until `/codeo:close` archives it to `done/` again.
 - **Admin bypass only through a pull request.** The default-branch ruleset lets the admin role
-  bypass in `pull_request` mode; `main-checks` has no bypass actor. `/codeo:doctor`'s
+  bypass in `pull_request` mode; `main-checks` has no bypass actor, and `codeo-gate`, which requires the
+  [`codeo/gate` status](gate.md#the-codeogate-status-and-ruleset), has none either. `/codeo:doctor`'s
   `ruleset-bypass` check fails any `always` bypass on the base branch.
 - **Review and code-owner rule.** The base branch requires a pull request with an approving review
   and code-owner review; `.github/CODEOWNERS` names the owner for the paths that decide what ships
