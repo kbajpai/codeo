@@ -6,6 +6,8 @@ The question: can `agy --print` run `/codeo:init` unattended, with a per-run `--
 
 **Answer:** yes, but not the way the plan assumed. A per-run `allow` does not beat a saved `ask`. A per-run `ask` list *replaces* the saved one. The stop rule is not hit.
 
+**What still holds is narrow.** A `deny` rule on `read_file` refuses agy's file tool only: `cat` of the same file in the shell succeeded (run s9). With `command(*)`, the run can therefore read the files the seeded `read_file` rules name, the `gh` config included. The only command rule exercised is `command(rm -rf)`, which refused a literal `rm -rf`.
+
 ## The --settings JSON
 
 `GO_AGY_SETTINGS`, run verbatim as below (run s7):
@@ -20,7 +22,7 @@ What it gives up:
 
 - **`command(*)`, not a command list.** A list of command names (`git`, `bash`, `mktemp`, `cd`, `mkdir`, `cp`, `mv`, `rm`, `cat`, `sed`, `ls`, `grep`, `echo`, `printf`) was refused on the first command, `X=$(bash ./s.sh); echo "$X"`. `skills/init/SKILL.md` uses that shape (`OWNER=$(bash ...)`). A list with `command(bash)` in it would not have been a real limit anyway.
 - **The saved `ask` rules for `git push` and `gh` are off for the run,** and so is any `ask` rule the user added. `command(sudo)` is kept.
-- **Only `deny` still guards.** It is the saved file's: where no `settings.json` was seeded (a host), `rm -rf` is not denied.
+- **Only `deny` still guards, and not the secrets.** The saved `read_file` rules do not reach the shell (run s9). `command(rm -rf)` refused `rm -rf ./junk`; other spellings (`rm -fr`, `rm -r -f`), and the same command inside `$(...)` or `bash -c`, were not tried, so assume nothing about them. The rules are the saved file's: where no `settings.json` was seeded (a host), there may be none.
 
 ## Permission runs
 
@@ -31,8 +33,12 @@ Saved file (the seeded one from `devcontainer-start.sh`): `deny` = the `gh` conf
 | s1 | none | `SUCCESS`, empty `response`, `denied_actions` = one `command`; the bare remote got nothing |
 | s2 | `allow`: `command(git)`, `command(gh)`, `command(bash)` | the same: the log shows `allow` added and `ask` kept; **no push** |
 | s3 | `ask`: `[sudo]`; `allow`: `git`, `gh`, `rm` | push received, `gh --version` ran, `rm -rf ./junk` refused by the `deny` rule, `junk` still there |
+| s5 | `ask`: `[gh, sudo]`; `allow`: the command names listed above and file rules | refused on the first command, `X=$(bash ./s.sh); echo "$X"`; nothing ran |
 | s6 | `ask`: `[gh, sudo]`; `allow`: `command(*)` and file rules | `$(...)`, env-prefixed `bash`, a read outside the workspace, writes inside and outside it, `git add`/`commit`, worktree add, push and remove, `rm -f` all ran; `rm -rf` refused |
 | s7 | the JSON above | push inside `$(...)` received, `gh --version` ran, `rm -rf` refused |
+| s9 | the JSON above plus the seeded `deny` rules and `read_file(<dummy file>)` | `cat <dummy file>` in the shell **printed it**; the `read_file` tool on the same file was refused (`Matches user-configured deny rule`) |
+
+Run s9 used a dummy file in its own `mktemp -d`. No real token or `gh` config was read, so what the shell can do with the OAuth token file, which agy also protects by itself according to its changelog, is `NOT ESTABLISHED`.
 
 How `--settings` merges, read from the `CLI settings initialized:` log line and `agy -p /config` (no model call), including one run in a throwaway `HOME` holding its own saved `allow`, `deny` and `ask`:
 
@@ -71,20 +77,20 @@ Run s4, a stand-in plugin named `codeo` with a `meta` skill and a `hooks.json`, 
 - **Hooks fired** in print mode: `PreInvocation` twice and `PreToolUse` once.
 - **Folder trust did not block:** none of the runs' `mktemp -d` folders had been trusted, and the workspace plugin and its hooks loaded without a prompt.
 
-`NOT ESTABLISHED`: the same for a plugin installed under `~/.gemini/config/plugins` (the throwaway `HOME` cannot sign in: `authentication timed out`), and the real `/codeo:meta` or `/codeo:init`.
+`NOT ESTABLISHED`: that a session loads an **installed** plugin (under `~/.gemini/config/plugins`) at all, its skills and hooks included. Only `agy plugin list` was seen to show it, because the throwaway `HOME` cannot sign in (`authentication timed out`). Also the real `/codeo:meta` or `/codeo:init`.
 
 ## Plugin install and reinstall
 
 In a throwaway `HOME`, from `git archive HEAD` of this branch:
 
-- `agy plugin install <dir>` **copies** to `~/.gemini/config/plugins/codeo` (dot directories too, no symlinks). With `<dir>` deleted, `agy plugin list --json` still lists 12 skills and the hook. It gives `name`, `enabled`, `version`, `source` (`antigravity`), `path`, `skills`, `hooks`; no repository or ref.
+- `agy plugin install <dir>` **copies** to `~/.gemini/config/plugins/codeo` (dot directories too, no symlinks). With `<dir>` deleted, `agy plugin list --json` still lists 12 skills and the hook (the listing only; no session loaded it). It gives `name`, `enabled`, `version`, `source` (`antigravity`), `path`, `skills`, `hooks`; no repository or ref.
 - Installing over an existing `codeo` says `(replaced existing installation)`; a marker file of the first version was gone.
 - `agy plugin uninstall codeo` removes the folder (exit 0); installing another version, older included, leaves none of the earlier files. Uninstalling a plugin that is not installed exits 1.
 - A failed install (a folder that is not a plugin) exits 1 and leaves the installed version.
 
 ## What the plan has to take into account
 
-- **Skill bodies are cut.** `agy plugin validate` warns `only the first 24000 are loaded` for `close` (88270 bytes), `implement`, `init` (51773), `issue`, `plan`, `qc` and `triage`. The claim is step 9 of `init`, well past 24000 bytes. In two print runs with a stand-in skill the agent read the rest itself (see [Instructions past the cut](#instructions-past-the-cut)). No setting tried here moves the cut.
+- **Skill bodies are cut.** `agy plugin validate` warns `only the first 24000 are loaded` for `close` (88270 bytes), `implement`, `init` (51773), `issue`, `plan`, `qc` and `triage`. The claim is step 9 of `init`, well past 24000 bytes. In two print runs with a stand-in skill the agent read the rest itself (see [Instructions past the cut](#instructions-past-the-cut)).
 - `agy plugin validate` also says `hooks/hooks.json` is never loaded; only the root `hooks.json` is.
 - Task 7 should treat `denied_actions` with no pushed branch as a failure, whatever `status` says.
 
