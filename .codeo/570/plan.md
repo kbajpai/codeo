@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Explored the code; Q1-Q4 are raised and nothing is drafted yet. The plan is drafted once they are answered.
+Q1-Q5 are answered. The draft is at `.codeo/570/plan-draft.md` (not committed), waiting for the engineer to approve, change or reject it. No outcome or footprint is written yet.
 
 What the code shows today:
 
@@ -31,6 +31,8 @@ My calls, stated so they can be corrected: one pull request; the template `templ
 - **(d) no preference, you pick.**
 
 **Answer:**
+(a). Carry the last stderr line of `plugins.sh` in the TODO, plus the command that shows the full output; with empty stderr, leave no blank segment.
+(Answered in the conversation, 2026-12-23; recorded here.)
 
 ### Q2 — Line 258 says "fix what plugins.sh printed above". Fix it here too?
 
@@ -40,6 +42,8 @@ My calls, stated so they can be corrected: one pull request; the template `templ
 - **(b) Out of scope**: leave it and file it with `/codeo:issue`.
 
 **Answer:**
+(a). In scope: reword line 258 to point to the `plugins.sh` TODO above it.
+(Answered in the conversation, 2026-12-23; recorded here.)
 
 ### Q3 — Should the three new `die` messages carry Docker's own error line?
 
@@ -50,6 +54,8 @@ My calls, stated so they can be corrected: one pull request; the template `templ
 - **(c) no preference, you pick.**
 
 **Answer:**
+(a). The step plus Docker's last stderr line, redacted; omit the `: <reason>` suffix when stderr is empty.
+(Answered in the conversation, 2026-12-23; recorded here.)
 
 ### Q4 — The `window-title.sh` TODO (l.308) is accurate as it stands. Leave its wording, or reword it to match Q1?
 
@@ -59,8 +65,21 @@ My calls, stated so they can be corrected: one pull request; the template `templ
 - **(b) Reword to the Q1 form** (`window-title.sh did not finish: <its last stderr line> — run bash .devcontainer/scripts/window-title.sh …`) so the two TODOs read alike and stay true if the line is ever reached under a capture.
 
 **Answer:**
+(a). Leave the `window-title.sh` wording; add the test and the explanatory comment at line 308.
+(Answered in the conversation, 2026-12-23; recorded here.)
+
+### Q5 — #568 (`feat/568-wire-single-engine-host-modes`, kbajpai, `plan`) edits files this plan edits. Proceed, sequence or re-scope?
+
+**Why it matters:** overlapping paths: `glob:templates/containers/**`, `templates/containers.manifest`, `glob:.devcontainer/**`, `glob:tests/**`, `glob:docs/**`.
+**Options:** proceed and coordinate · sequence after #568 · re-scope.
+
+**Answer:**
+Proceed and coordinate; #570 is small and will likely land first.
+(Given in the conversation with the Q1-Q4 answers, 2026-12-23; recorded here.)
 
 ## Notes
+
+- 2026-12-23 — the engineer: the calls under "Where this stands" are accepted; #568 also plans edits to `devcontainer-start.sh`, `codeo-container.sh` and `templates/containers.manifest` — proceed and coordinate, #570 likely lands first.
 
 ## Outcome
 
@@ -69,3 +88,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-23 — Q1-Q4 raised · cost: codeo 1.7.0 · 2m · fable-5-2 112k in + 1.1M cached / 11k out · time: model 1m51s · tools 0m08s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m59s · on linux-x86_64
+- 2026-12-23 — Q1-Q5 answered; draft at the review gate (engineering skills not used: no new component or technology choice) · cost: codeo 1.7.0 · 5m · fable-5-2 115k in + 1.2M cached / 11k out · sonnet-5-6 153k in + 1.1M cached / 15k out · time: model 3m21s · tools 0m22s · network 0m03s · engineer 1m43s · idle 0m00s · wall 5m29s · on linux-x86_64
