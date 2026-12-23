@@ -8,9 +8,8 @@
 
 ## Where this stands
 
-Round 1. Exploration is done: adding the pattern to `tests/mac-check.sh` is one line, but the seven
-`codeo-command` suites would fail on a Mac as written, mostly because of the shared test harness.
-The plan is drafted once Q1-Q3 are answered.
+Round 1. Q1-Q7 are answered. The draft plan is at `.codeo/572/plan-draft.md` (not committed),
+waiting for the engineer's approval.
 
 ## Questions
 
@@ -27,6 +26,8 @@ every merge. The CI `macos` job already installs it.
   absent. The branch lookup in `go` and `issue` then gets no Mac coverage on such a Mac.
 
 **Answer:**
+(given in conversation, 2026-12-23)
+Require `flock` — document `brew install flock` in `docs/gate.md` (`studio.lan` already has `flock` installed, and CI `macos` installs it too).
 
 ### Q2 — Port the Linux-only test code so those cases run on a Mac, or skip them there?
 
@@ -41,6 +42,8 @@ about a dozen terminal cases among them. Some of these abort a whole file on a M
   a smaller change, but the spinner and prompt behaviour is never checked against BSD tools.
 
 **Answer:**
+(given in conversation, 2026-12-23)
+Port everything that can be ported to BSD/macOS (including `sed`, `stat`, `find`, `shasum`, `script`, `gtimeout`, and `TMPDIR` symlink resolution), and skip with a written reason only what truly cannot run on macOS.
 
 ### Q3 — If a Mac run shows a real bug in `.devcontainer/codeo`, fix it here or file it?
 
@@ -53,6 +56,44 @@ whether the plan's footprint includes `.devcontainer/codeo` and the docs for it.
 - Test files only: file every product bug and skip its case.
 
 **Answer:**
+(given in conversation, 2026-12-23)
+Fix small bugs in `.devcontainer/codeo` here; file anything larger as its own issue and skip that case citing the issue number.
+
+### Q4 — Overlap with #566
+
+**Why it matters:** #566 (`feat/566-enforce-local-codeo-gate-results`, kbajpai, at plan) also changes `glob:docs/gate.md`, `glob:CONTRIBUTING.md` and `glob:changelog.d/566.md` (the last only through `changelog.d/**`; the files differ).
+**Options:** proceed and coordinate · sequence after it · re-scope.
+
+**Answer:**
+(given in conversation, 2026-12-23)
+Proceed and coordinate. "#571 is also editing `tests/codeo-command-go-done-serve.test.sh`, #568 touches `templates/containers/.devcontainer/codeo` and `tests/fixtures/codeo-command-lib.sh`, and #566 touches `docs/gate.md` (fine to proceed and coordinate)."
+
+### Q5 — Overlap with #568
+
+**Why it matters:** #568 (`feat/568-wire-single-engine-host-modes`, kbajpai, at plan) also changes `glob:.devcontainer/**`, `glob:changelog.d/568.md`, `glob:docs/**`, `glob:templates/containers.manifest`, `glob:templates/containers/**` and `glob:tests/**`; its plan edits the harness, the `codeo` template and several `codeo-command` suites.
+**Options:** proceed and coordinate · sequence after it · re-scope.
+
+**Answer:**
+(given in conversation, 2026-12-23)
+Proceed and coordinate. "#571 is also editing `tests/codeo-command-go-done-serve.test.sh`, #568 touches `templates/containers/.devcontainer/codeo` and `tests/fixtures/codeo-command-lib.sh`, and #566 touches `docs/gate.md` (fine to proceed and coordinate)."
+
+### Q6 — Overlap with #571
+
+**Why it matters:** #571 (`fix/571-timing-sensitive-codeo-go-tests`, kbajpai, at init, no footprint yet) rewrites the terminal cases in `tests/codeo-command-go-done-serve.test.sh`, including `go_pty_setup` and the TERM case that this plan also edits.
+**Options:** proceed and coordinate · sequence after it · re-scope.
+
+**Answer:**
+(given in conversation, 2026-12-23)
+Proceed and coordinate. "#571 is also editing `tests/codeo-command-go-done-serve.test.sh`, #568 touches `templates/containers/.devcontainer/codeo` and `tests/fixtures/codeo-command-lib.sh`, and #566 touches `docs/gate.md` (fine to proceed and coordinate)."
+
+### Q7 — Overlap with #570
+
+**Why it matters:** #570 (`fix/570-quiet-output-can-hide-real`, kbajpai, at plan) also changes `glob:templates/containers.manifest`; this change touches it only if a Mac run exposes a bug in `codeo`.
+**Options:** proceed and coordinate · sequence after it · re-scope.
+
+**Answer:**
+(given in conversation, 2026-12-23)
+Proceed and coordinate (chosen at the question prompt).
 
 ## Notes
 
@@ -66,6 +107,15 @@ whether the plan's footprint includes `.devcontainer/codeo` and the docs for it.
   `Runs on: the engineer's host` for `bash tests/mac-check.sh`, and expect more than one round.
 - Runtime, an estimate: the seven suites add about 300 Linux file-seconds, perhaps 2 to 4 minutes
   on the CI `macos` job (341-679 s today, against the project's 900 s bar).
+
+### Footprint
+
+```
+files:      tests/mac-check.sh, tests/codeo-command*.test.sh, tests/fixtures/codeo-command-lib.sh, tests/portable-helpers.sh, tests/gnu-free.test.sh, tests/ci-workflow.test.sh, templates/containers/.devcontainer/codeo, .devcontainer/codeo, templates/containers.manifest, docs/gate.md, CONTRIBUTING.md, changelog.d/**, docs/plans/2026-12-23-mac-check-codeo-command-suites-572.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #566 — glob:docs/gate.md, glob:CONTRIBUTING.md (Q4); beside #568 — glob:templates/containers/**, glob:tests/** (Q5); beside #571 — tests/codeo-command-go-done-serve.test.sh (Q6); beside #570 — glob:templates/containers.manifest (Q7)
+```
 
 ## Outcome
 
