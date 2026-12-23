@@ -1313,3 +1313,24 @@
 | `implement:554:doctor-3-flake` | #554 doctor-3 failed once and did not reproduce | dismissed — did not reproduce in 5 reruns or full QC; likely checkout interference during review; file if it flakes in an isolated run | 2026-12-22 |
 | `issue:558` | Port codeo plugin, hooks, and skills to Antigravity (agy), filed, no branch, board Status Backlog | ready | 2026-12-22 |
 | `scan:554` | every item decided | scanned | 2026-12-22 |
+| `qc:556:H7` | #556 failed start can end on a build log line | filed #570 | 2026-12-23 |
+| `qc:556:H4` | #556 fix-what-it-printed TODO points at hidden output | filed #570 | 2026-12-23 |
+| `qc:555:F4-flaky` | Timing-sensitive codeo go tests | filed #571 | 2026-12-23 |
+| `qc:556:G8` | Timing-sensitive codeo go tests | filed #571 | 2026-12-23 |
+| `qc:556:H5` | Timing-sensitive codeo go tests | filed #571 | 2026-12-23 |
+| `qc:555:F8` | mac-check runs no codeo-command suites | filed #572 | 2026-12-23 |
+| `qc:556:F5` | Standalone codeo issue and home silent during a slow build | filed #573 | 2026-12-23 |
+| `qc:555:minors` | Remaining polish from #555 and #556 | dismissed — unverified non-blocking minors; revisit only if observed | 2026-12-23 |
+| `implement:555:deferred-minors` | Remaining polish from #555 and #556 | dismissed — unverified non-blocking minors; revisit only if observed | 2026-12-23 |
+| `qc:556:minors` | Remaining polish from #555 and #556 | dismissed — unverified non-blocking minors; revisit only if observed | 2026-12-23 |
+| `implement:556:deferred-minors` | Remaining polish from #555 and #556 | dismissed — unverified non-blocking minors; revisit only if observed | 2026-12-23 |
+| `issue:566` | Require the local gate before merge | ready | 2026-12-23 |
+| `issue:567` | Parse agy transcripts | backlog | 2026-12-23 |
+| `issue:568` | Wire single-engine host modes | ready | 2026-12-23 |
+| `issue:569` | claude -p review backend | backlog | 2026-12-23 |
+| `issue:570` | Filed by this triage run | ready | 2026-12-23 |
+| `issue:571` | Filed by this triage run | ready | 2026-12-23 |
+| `issue:572` | Filed by this triage run | ready | 2026-12-23 |
+| `issue:573` | Filed by this triage run | backlog | 2026-12-23 |
+| `scan:555` | every item decided | scanned | 2026-12-23 |
+| `scan:556` | every item decided | scanned | 2026-12-23 |
