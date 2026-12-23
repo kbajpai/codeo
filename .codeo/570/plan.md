@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q5 are answered. The draft is at `.codeo/570/plan-draft.md` (not committed), waiting for the engineer to approve, change or reject it. No outcome or footprint is written yet.
+The draft was approved and saved to `docs/plans/2026-12-23-quiet-output-hides-reason-570.md` (unstaged). The footprint is committed. The footprint check found an overlap with #566: Q6 is open, and the outcome is written once it is answered.
 
 What the code shows today:
 
@@ -77,6 +77,21 @@ My calls, stated so they can be corrected: one pull request; the template `templ
 Proceed and coordinate; #570 is small and will likely land first.
 (Given in the conversation with the Q1-Q4 answers, 2026-12-23; recorded here.)
 
+### Q6 — #566 (`feat/566-enforce-local-codeo-gate-results`, kbajpai, `init`) also edits `docs/troubleshooting.md`. Proceed, sequence or re-scope?
+
+**Why it matters:** #566 overlap: `glob:docs/troubleshooting.md`, `glob:changelog.d/566.md`. The first is a shared page: task 3 adds two sentences to its "printed no build output" section. The second only matches this footprint's `changelog.d/**`; #570 writes `changelog.d/570.md` alone.
+**Options:** proceed and coordinate (recommended: the edit is small and in one existing section) · sequence after #566 · re-scope (drop the troubleshooting edit).
+
+**Answer:**
+
+### Q7 — #568: `glob:templates/containers.manifest` and `glob:changelog.d/568.md`
+
+**Why it matters:** the footprint check prints these two for #568 in a form Q5 does not quote.
+**Options:** covered by the Q5 answer · ask again.
+
+**Answer:**
+Proceed and coordinate, as at Q5: the engineer's note named `templates/containers.manifest`; `changelog.d/568.md` is #568's own file, matched only by the `changelog.d/**` glob. (Recorded by `/codeo:plan` from the Q5 answer, not asked again.)
+
 ## Notes
 
 - 2026-12-23 — the engineer: the calls under "Where this stands" are accepted; #568 also plans edits to `devcontainer-start.sh`, `codeo-container.sh` and `templates/containers.manifest` — proceed and coordinate, #570 likely lands first.
@@ -98,3 +113,4 @@ _Pending — written at the hand-off._
 
 - 2026-12-23 — Q1-Q4 raised · cost: codeo 1.7.0 · 2m · fable-5-2 112k in + 1.1M cached / 11k out · time: model 1m51s · tools 0m08s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m59s · on linux-x86_64
 - 2026-12-23 — Q1-Q5 answered; draft at the review gate (engineering skills not used: no new component or technology choice) · cost: codeo 1.7.0 · 5m · fable-5-2 115k in + 1.2M cached / 11k out · sonnet-5-6 153k in + 1.1M cached / 15k out · time: model 3m21s · tools 0m22s · network 0m03s · engineer 1m43s · idle 0m00s · wall 5m29s · on linux-x86_64
+- 2026-12-23 — draft approved, plan saved, footprint committed; Q6 raised (Q7 recorded) · cost: codeo 1.7.0 · 7m · fable-5-2 115k in + 1.2M cached / 11k out · sonnet-5-6 161k in + 1.6M cached / 17k out · time: model 3m44s · tools 0m27s · network 0m15s · engineer 2m19s · idle 0m00s · wall 6m45s · on linux-x86_64
