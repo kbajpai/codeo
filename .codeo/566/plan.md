@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Explored `scripts/gate.sh`, `tools/rulesets.sh`, `.github/rulesets/`, `scripts/doctor.sh` and the gate docs. Q1-Q5 are open; nothing is drafted until they are answered. Next: answer them under each `**Answer:**`, then run `/codeo:plan` again.
+Q1-Q5 are answered. Q6 is open (what the post-merge `apply` does to the `default branch` ruleset); the plan is drafted once it is answered. Next: answer Q6, then run `/codeo:plan` again.
 
 ## Questions
 
@@ -21,6 +21,7 @@ Explored `scripts/gate.sh`, `tools/rulesets.sh`, `.github/rulesets/`, `scripts/d
 - **C: add the check to `default-branch.json`.** Not recommended: that ruleset lets the Admin role bypass in `pull_request` mode, so the owner could still merge an unvalidated PR, which is the gap this issue closes.
 
 **Answer:**
+A — add `.github/rulesets/codeo-gate.json` (`bypass_actors: []`, `strict_required_status_checks_policy: false`, `{"context": "codeo/gate"}` with `integration_id` omitted so `covers()` works regardless of GitHub's response shape) and make `tools/rulesets.sh` follow the committed `gate.mode` (`local` => `codeo-gate` active and `main-checks` disabled; `github` => reverse). _(The engineer's words, given in the conversation on 2026-12-23 and copied here.)_
 
 ### Q2 — Is the status context fixed as `codeo/gate`, or configurable (`gate.statusContext`)?
 
@@ -30,6 +31,7 @@ Explored `scripts/gate.sh`, `tools/rulesets.sh`, `.github/rulesets/`, `scripts/d
 - **Configurable, default `codeo/gate`.** `tools/rulesets.sh check` would also compare the file's context with the setting.
 
 **Answer:**
+Fixed `codeo/gate` (no config key). _(The engineer's words, given in the conversation on 2026-12-23 and copied here.)_
 
 ### Q3 — What does `codeo gate run <PR#> --no-merge` leave on the head commit when every gate passes?
 
@@ -39,6 +41,7 @@ Explored `scripts/gate.sh`, `tools/rulesets.sh`, `.github/rulesets/`, `scripts/d
 - **B: `success`, like a merging run.** `--no-merge` becomes "validate, then let me press Merge myself". Simpler to explain, but a hand merge is no longer tied to the base that was validated.
 
 **Answer:**
+A — `--no-merge` never posts `success`; ends as `pending` (`validated with --no-merge; not merged`). _(The engineer's words, given in the conversation on 2026-12-23 and copied here.)_
 
 ### Q4 — What does a run do when the status call itself fails (network, token without status permission)?
 
@@ -51,6 +54,7 @@ Explored `scripts/gate.sh`, `tools/rulesets.sh`, `.github/rulesets/`, `scripts/d
 Along with either: a run that ends 3 (head or `main` moved) leaves `pending` with `re-validation pending`; a run that ends 4 after the first write posts `error`, best effort, and so does a merge that fails after `success` was posted; a killed run leaves the `pending` it wrote, which the next run overwrites. `--dry-run` writes nothing. The status is posted in every project under `gate.mode` `local`, with or without the ruleset.
 
 **Answer:**
+A — fail closed on `success` only (exit 4, nothing merged, label kept), plus the stated exit-3 / exit-4 / post-success-merge-failure / `--dry-run` behaviour. Note: cap/truncate the Commit Status `description` to ≤ 140 characters so GitHub's API never returns 422. _(The engineer's words, given in the conversation on 2026-12-23 and copied here.)_
 
 ### Q5 — Do `codeo gate queue` and `/codeo:doctor` change in this issue?
 
@@ -62,13 +66,25 @@ Along with either: a run that ends 3 (head or `main` moved) leaves `pending` wit
 - **Both.**
 
 **Answer:**
+Neither (`queue` stays label-only; any `ruleset-gate` doctor row can be a separate follow-up issue). _(The engineer's words, given in the conversation on 2026-12-23 and copied here.)_
+
+### Q6 — The post-merge `bash tools/rulesets.sh apply` would also tighten the live `default branch` ruleset. How should the plan handle that?
+
+**Why it matters:** `apply` rewrites every file under `.github/rulesets/`. The live `default branch` ruleset requires 0 approvals and no code-owner review (checked today with `gh api`), while `default-branch.json` requires 1 approval and code-owner review. So the post-merge step for this issue would also turn review on, and with one collaborator the gate's `gh pr merge` (no `--admin`) would likely be refused on every pull request. It also means what I wrote in Q1 was wrong: following `gate.mode` for the two check rulesets alone does not make `check` pass on this repository; `default branch: rules differ` remains. The answer decides what `tools/rulesets.sh` does with that file and what the post-merge instruction is.
+**Options:**
+- **A: under a committed `local`, the tool also expects the relaxed review rule (recommended).** For `default branch`, `check` and `apply` use 0 approvals and no code-owner review under `local`, and the file's values under `github`. The plain `bash tools/rulesets.sh apply` of the issue is then safe, matches what `CONTRIBUTING.md` already describes, and `check` passes.
+- **B: `check` and `apply` take ruleset names.** The post-merge step becomes `bash tools/rulesets.sh apply codeo-gate`. Nothing else live is touched, but a later plain `apply` still turns review on, and plain `check` still reports the difference.
+- **C: set `default-branch.json` to 0 approvals and no code-owner review.** Smallest change, but `github` mode then has no review rule in the file, and `/codeo:doctor`'s `ruleset-review` row would fail after an `apply` there.
+
+**Answer:**
 
 ## Notes
 
 - Engine cue: none typed; `CODEO_REVIEW_DEFAULT` unset, so no agy review.
 - No invariants document, no shared environment and no `wiki` module are configured: no invariants check, no lease marker, footprint `wiki: none`.
 - Known limit, not a question: the gatekeeper posts the status with its own `gh` token, so the ruleset entry can carry no `integration_id`, and any account or app with write access to commit statuses can post `codeo/gate`. Closing that needs the dedicated GitHub App the issue puts out of scope; the docs task will state it.
-- Found while exploring, outside this issue: `.github/rulesets/default-branch.json` requires 1 approving review while `CONTRIBUTING.md` and `docs/release-checklist.md` say the live ruleset requires 0 under the local gate, so `tools/rulesets.sh check` reports a difference there too. A later issue should settle which is right.
+- The `default-branch.json` review difference noted in the first round is now Q6, because the post-merge `apply` would act on it.
+- Follows from Q1, not a question: with `codeo-gate` active the gate is the only way into `main`. A fork pull request (which the gate refuses) cannot be merged until its commits are pushed to a branch of this repository, and release pull requests must go through `codeo gate` too, so `.claude/skills/release/SKILL.md` no longer offers a plain GitHub merge. Both get documentation tasks.
 - One pull request; shape will be a plan under `docs/plans/` (`2026-12-23-gate-commit-status-required-check-566.md`), with documentation tasks for `docs/gate.md`, `docs/release-checklist.md`, `CONTRIBUTING.md`, `docs/troubleshooting.md` and `changelog.d/566.md`.
 
 ## Outcome
@@ -78,3 +94,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-23 — Q1-Q5 raised · cost: codeo 1.7.0 · 2m · fable-5-2 100k in + 804k cached / 11k out · time: model 1m49s · tools 0m04s · network 0m01s · engineer 0m00s · idle 0m00s · wall 1m54s · on linux-x86_64
+- 2026-12-23 — Q1-Q5 answered, Q6-Q6 raised · cost: codeo 1.7.0 · 7m · fable-5-2 105k in + 924k cached / 11k out · sonnet-5-6 148k in + 726k cached / 8k out · time: model 2m46s · tools 0m10s · network 0m09s · engineer 4m22s · idle 0m00s · wall 7m27s · on linux-x86_64
