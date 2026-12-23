@@ -1656,8 +1656,8 @@ t_go_quiet_redacts_before_writing() {
 }
 
 # go_pty_setup <name>: go_setup, with cm_script pointed at a wrapper that runs the launcher on a pty (script(1)): the
-# transcript lands in $cm_dir/tty, $cm_dir/typed (when present) is typed after PTY_DELAY seconds, and the launcher's
-# exit status is the wrapper's.
+# transcript lands in $cm_dir/tty, $cm_dir/typed (when present) is typed once the [y/N] prompt is in the transcript,
+# and the launcher's exit status is the wrapper's.
 go_pty_setup() {
     go_setup "$1"
     cm_tmp="$cm_dir/tmp"
@@ -1667,7 +1667,7 @@ go_pty_setup() {
     cat >"$cm_dir/pty.sh" <<WRAP
 #!/bin/bash
 cmd=\$(printf '%q ' "$bash_abs" "$script" "\$@")
-{ sleep 3; [[ ! -e "$cm_dir/typed" ]] || cat "$cm_dir/typed"; } | "$script_abs" -qefc "\$cmd" "$cm_dir/tty" >/dev/null &
+{ [[ ! -e "$cm_dir/typed" ]] || { "$scratch/waitfor" "$cm_dir/tty" 'Create another\? \[y/N\]' && cat "$cm_dir/typed"; }; } | "$script_abs" -qefc "\$cmd" "$cm_dir/tty" >/dev/null &
 wait \$!
 WRAP
     cm_script="$cm_dir/pty.sh"
@@ -1731,10 +1731,10 @@ t_go_quiet_prompt_shows_the_duplicate_list_first() {
     [[ "$(cat "$cm_dir/answer" 2>/dev/null)" == "answer=y" ]] || fail "no answer: $(cat -v "$cm_dir/tty")"
     local tty_lines p h r a
     tty_lines=$(tr '\r' '\n' <"$cm_dir/tty")
-    p=$(grep -n 'Create another? \[y/N\]' <<<"$tty_lines" | head -n 1 | cut -d: -f1)
-    h=$(grep -n 'Issue #5 already has containers on record:' <<<"$tty_lines" | head -n 1 | cut -d: -f1)
-    r=$(grep -n '  - codeo-5b on hostB' <<<"$tty_lines" | head -n 1 | cut -d: -f1)
-    a=$(grep -n 'A row on another host is not proof' <<<"$tty_lines" | head -n 1 | cut -d: -f1)
+    p=$(grep -n 'Create another? \[y/N\]' <<<"$tty_lines" | head -n 1 | cut -d: -f1) || true
+    h=$(grep -n 'Issue #5 already has containers on record:' <<<"$tty_lines" | head -n 1 | cut -d: -f1) || true
+    r=$(grep -n '  - codeo-5b on hostB' <<<"$tty_lines" | head -n 1 | cut -d: -f1) || true
+    a=$(grep -n 'A row on another host is not proof' <<<"$tty_lines" | head -n 1 | cut -d: -f1) || true
     [[ -n "$p" && -n "$h" && -n "$r" && -n "$a" ]] || fail "list or prompt missing: $(cat -v "$cm_dir/tty")"
     [[ "$h" -lt "$r" && "$r" -lt "$a" && "$a" -le "$p" ]] || fail "list not before the prompt: $(cat -v "$cm_dir/tty")"
     ! grep -qx '#6 CACHED' <<<"$tty_lines" || fail "unrelated capture shown: $(cat -v "$cm_dir/tty")"
@@ -1808,36 +1808,39 @@ t_go_term_stops_spinner_and_removes_label_file() {
     cat >"$cm_dir/clone/.devcontainer/scripts/home-launch.sh" <<'STUB'
 #!/usr/bin/env bash
 echo "#6 CACHED" >&2
-sleep 20
+echo $$ >"${PWD%/clone}/hl.pid"
+exec sleep 120
 STUB
     chmod +x "$cm_dir/clone/.devcontainer/scripts/home-launch.sh"
-    # The wrapper TERMs the launcher itself (its exact command line) once the spinner has drawn a frame.
-    local script_abs pkill_abs
+    # The wrapper records the launcher's PID and TERMs that one process once the spinner has drawn a frame.
+    local script_abs
     script_abs=$(command -v script)
-    pkill_abs=$(command -v pkill) || { echo "skip $current: no pkill"; return 0; }
     cat >"$cm_dir/pty.sh" <<WRAP
 #!/bin/bash
-cmd=\$(printf '%q ' "$bash_abs" "$script" "\$@")
-"$script_abs" -qec "\$cmd" "$cm_dir/tty" </dev/null >/dev/null &
+cmd=\$(printf '%q ' "$bash_abs" -c 'echo \$\$ >"\$0"; exec "\$@"' "$cm_dir/go.pid" "$bash_abs" "$script" "\$@")
+"$script_abs" -qefc "\$cmd" "$cm_dir/tty" </dev/null >/dev/null &
 sp=\$!
-for _ in {1..40}; do
-    [[ -e "$cm_dir/tty" && "\$(<"$cm_dir/tty")" == *"starting container"* ]] && break
-    sleep 0.25
-done
-sleep 1
+"$scratch/waitfor" "$cm_dir/tty" 'starting container\.\.\. — #6 CACHED'
 compgen -G "$cm_dir/tmp/codeo-go-label.*" >"$cm_dir/label_seen" || true
-"$pkill_abs" -TERM -f "^$bash_abs $script go 5\$" || true
+kill -TERM "\$(cat "$cm_dir/go.pid")"
 wait \$sp
 WRAP
+    # Another run of this file has a "codeo go 5" of its own with this command line: the TERM must not reach it.
+    mkfifo "$cm_dir/5"
+    (cd "$cm_dir" && exec -a "$bash_abs $script go" cat 5) &
+    local decoy=$!
     done_run go 5
     cm_script=""
+    kill -0 "$decoy" 2>/dev/null || fail "the TERM reached a codeo go 5 this case did not start"
+    kill "$decoy" 2>/dev/null || true
+    wait "$decoy" 2>/dev/null || true
     [[ "$cm_status" -eq 143 ]] || fail "exit $cm_status, want 143; tty: $(cat -v "$cm_dir/tty")"
     [[ -s "$cm_dir/label_seen" ]] || fail "no codeo-go-label.* file existed before TERM (the check below would be vacuous)"
     local left
     left=$(find "$cm_dir/tmp" -name 'codeo-go-label.*' 2>/dev/null)
     cm_tmp=""
     [[ -z "$left" ]] || fail "label file left behind: $left"
-    pkill -f "$cm_dir/clone/.devcontainer/scripts/home-launch.sh" 2>/dev/null || true
+    kill "$(cat "$cm_dir/hl.pid")" 2>/dev/null || true
 }
 
 t_go_tty_fallback_spinner_shows_the_build_line() {
