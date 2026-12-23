@@ -187,18 +187,19 @@ codeo_run_bounded() {
         trap '[ -z "${spid:-}" ] || kill "$spid" 2>/dev/null || true; exit 0' TERM INT
         sleep "$secs" &
         spid=$!
-        wait "$spid" 2> /dev/null || true
+        wait "$spid" 2> /dev/null || exit 0
         spid=
         printf '1\n' > "$flag"
         _codeo_kill_tree TERM "$cmd_pid"
         sleep 5 &
         spid=$!
-        wait "$spid" 2> /dev/null || true
+        wait "$spid" 2> /dev/null || exit 0
         spid=
         _codeo_kill_tree KILL "$cmd_pid"
     ) &
     wd_pid=$!
     wait "$cmd_pid" || rc=$?
+    kill -TERM "$wd_pid" 2> /dev/null || true
     _codeo_kill_tree TERM "$wd_pid"
     wait "$wd_pid" 2> /dev/null || true
     if [[ -s "$flag" ]]; then

@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.7.0 — 2026-12-23
+
+Config schema: 1 (unchanged)
+Shared state: none
+Safe to bump mid-workflow: yes
+
+- Fixed `/codeo:doctor`'s `gate` row failing inside every dev container and sandbox when `gate.macMode` is `required`: inside a container or sandbox the row validates the gate settings and the user `gate.json` and is ⚠️ (`ok` in plain text) with `host-only checks skipped inside a container`, never running `ssh` or the other host probes; on the host nothing changes (`#554`).
+- Fixed `codeo go` and `codeo done` stopping on a locked macOS login keychain when nothing they run on the host needs it: `done` never checks it; `go` checks only for host `claude` (a home checkout), `sbx` (a sandbox) and `docker` (a container started on this machine through a Docker config that reaches the keychain), and names the program; managed templates are re-stamped, so run `codeo update` / `scripts/containers.sh --force`; `go` checks again before it starts a container on this machine after a service start fell through, and the refusal is a `go` step failure (`codeo: go: home:` or `codeo: go: container:`) (`#555`).
+- `codeo go`, `codeo issue` and `codeo home` keep Docker build, clone and start output in a temporary log by default and print only the compact progress lines, `TODO`, `warning` and `plugins:` failure lines; the captured output is printed when a step fails, and `--verbose` or `CODEO_VERBOSE=1` streams it live as before (#556).
+- Native Antigravity (`agy`) plugin support alongside Claude Code: root `plugin.json` and `hooks.json` manifests (with `tools/release.sh` version sync), `agy` camelCase hook adapters for `home-guard`, `subagent-model` (`models.agy.{subagent,reviewer}` and automatic tier mapping), and `live-signal`, host-neutral plugin-root resolution and tool guidance across all 12 skills, and isolated single-engine host modes (`claude` vs `agy`, with explicit cross-engine opt-in via `CODEO_CROSS_ENGINE=1` or `review.crossEngine: true`) across `lib/engine.sh`, `scripts/host.sh`, `doctor.sh`, `review.sh`, `wiki.sh`, and `gate.sh` (`#558`).
+- Fixed `codeo gate status` requiring Linux-only `setsid`, `tar`, or `flock`: `status` now needs only `gh`, `git`, and `jq` so it works on macOS and in dev containers, reporting `lock: unknown (flock is not on PATH)` when `gate.lock` exists without `flock` (`#559`).
+
 ## v1.6.0 — 2026-12-21
 
 Config schema: 1 (unchanged)
