@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 10
+# codeo-template: 11
 # Installs the two plugins the project's issue containers need, into claude or agy as host-mode.sh says:
 # superpowers, and codeo at the
 # version pinned in .codeo/config.json (plugin.repo and plugin.ref). Safe to re-run: what is already
@@ -133,8 +133,7 @@ install_codeo_agy() {
             return 0
         fi
     fi
-    # agy exits 1 on uninstalling what is not installed.
-    [[ ! -d $agy_plugins/codeo ]] || agy_out plugin uninstall codeo >/dev/null 2>&1 || true
+    # No uninstall first: install replaces the installed codeo, and a failed install leaves it as it is.
     if agy_out plugin install "$tmp/codeo" >/dev/null 2>&1 && printf '%s\n' "$pin" >"$agy_plugins/codeo/.codeo-pin"; then
         say "installed codeo $ref"
     else ok=; echo "plugins: codeo is not installed at $ref: check agy, then re-run this script" >&2; fi

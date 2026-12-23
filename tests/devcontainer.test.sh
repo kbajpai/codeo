@@ -831,7 +831,6 @@ plugins_agy_installs_without_claude() {
     pl_agy_has_codeo 1.0.3 'kbajpai/codeo v1.0.3 '
     grep -qE '^git clone .*--depth 1 --branch v1\.0\.3 https://github\.com/kbajpai/codeo ' "$pl_dir/stub/order" \
         || fail "no shallow clone of the tag: $(cat "$pl_dir/stub/order")"
-    ! grep -q 'plugin uninstall' "$pl_dir/stub/agy-calls" || fail 'uninstalled a codeo that was not there'
     [[ -z $(ls -A "$pl_dir/tmp") ]] || fail "the clone was left behind: $(ls -A "$pl_dir/tmp")"
 }
 
@@ -858,7 +857,7 @@ plugins_agy_pin_change_replaces_codeo() {
         pl_agy_run
         ((pl_rc == 0)) || fail "$ref: exit $pl_rc, stderr: $pl_err"
         pl_agy_has_codeo "${ref#v}" "kbajpai/codeo $ref "
-        [[ $(grep -c '^plugin uninstall codeo$' "$pl_dir/stub/agy-calls") == 1 ]] || fail "$ref: not uninstalled once"
+        ! grep -q '^plugin uninstall' "$pl_dir/stub/agy-calls" || fail "$ref: uninstalled before installing"
         ! grep -q superpowers "$pl_dir/stub/agy-calls" || fail "$ref: superpowers was reinstalled"
     done
 }
@@ -870,6 +869,15 @@ plugins_agy_repo_change_reinstalls() {
     ((pl_rc == 0)) || fail "exit $pl_rc, stderr: $pl_err"
     grep -qE '^git clone .* https://github\.com/kbajpai/codeo ' "$pl_dir/stub/order" || fail 'the pinned repo was not cloned'
     pl_agy_has_codeo 1.0.3 'kbajpai/codeo v1.0.3 '
+}
+
+plugins_agy_failed_install_keeps_codeo() {
+    pl_agy_setup agyfail "$pl_pin" || return 0
+    pl_agy_preinstall 1.0.2 'kbajpai/codeo v1.0.2 '
+    STUB_AGY_FAIL=install pl_agy_run
+    ((pl_rc == 1)) || fail "exit $pl_rc, wanted 1; stderr: $pl_err"
+    pl_agy_has_codeo 1.0.2 'kbajpai/codeo v1.0.2 '
+    grep -qF 'codeo is not installed at v1.0.3' <<<"$pl_err" || fail "stderr does not report the failure: $pl_err"
 }
 
 # pl_agy_untouched: exit 1, the v1.0.2 codeo is still installed and agy was asked to change nothing.
@@ -3966,6 +3974,7 @@ cases=(
     plugins_agy_pin_change_replaces_codeo
     plugins_agy_repo_change_reinstalls
     plugins_agy_offline_keeps_codeo
+    plugins_agy_failed_install_keeps_codeo
     plugins_agy_refuses_a_repo_the_base_does_not_allow
     plugins_agy_sha_mismatch_installs_nothing
 )
