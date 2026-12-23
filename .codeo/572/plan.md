@@ -8,8 +8,7 @@
 
 ## Where this stands
 
-Round 1. Q1-Q7 are answered. The draft plan is at `.codeo/572/plan-draft.md` (not committed),
-waiting for the engineer's approval.
+Round 1. The plan is approved and saved; nothing is open. Next is `/codeo:implement`.
 
 ## Questions
 
@@ -108,6 +107,27 @@ Proceed and coordinate (chosen at the question prompt).
 - Runtime, an estimate: the seven suites add about 300 Linux file-seconds, perhaps 2 to 4 minutes
   on the CI `macos` job (341-679 s today, against the project's 900 s bar).
 
+## Outcome
+
+**Plan:** `docs/plans/2026-12-23-mac-check-codeo-command-suites-572.md`, a scoped plan with no
+reference doc. Approved by the engineer on 2026-12-23.
+
+**Decisions.**
+- `^codeo-command` joins the patterns in `tests/mac-check.sh`; the Mac that runs it needs `flock` (Q1).
+- All GNU-only test code is ported; only what cannot run on macOS is skipped, with its reason (Q2).
+- Small `codeo` bugs a Mac run exposes are fixed here, in
+  `templates/containers/.devcontainer/codeo`; larger ones are filed and their case skipped (Q3).
+- The portability scan in `tests/gnu-free.test.sh` covers the seven suites, so a new GNU-only call
+  fails in Linux CI too.
+
+**Rejected:** skipping the lock or terminal cases on a Mac; test-only changes that never touch
+`codeo`; `/bin/bash -n` on `.devcontainer/codeo` (out of scope in the issue).
+
+**Documentation:** `docs/gate.md` ("Setting up the Mac"), `CONTRIBUTING.md` ("Shellcheck and the
+macOS job"), `changelog.d/572.md`.
+
+**Still to happen on a Mac:** Task 10 runs on the engineer's host, likely more than once.
+
 ### Footprint
 
 ```
@@ -117,9 +137,6 @@ exclusive:  none
 sequenced:  beside #566 — glob:docs/gate.md, glob:CONTRIBUTING.md (Q4); beside #568 — glob:templates/containers/**, glob:tests/** (Q5); beside #571 — tests/codeo-command-go-done-serve.test.sh (Q6); beside #570 — glob:templates/containers.manifest (Q7)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 - 2026-12-23 — Q1-Q3 raised · cost: codeo 1.7.0 · 5m · fable-5-2 86k in + 498k cached / 5k out · sonnet-5-6 372k in + 1.9M cached / 37k out ·  · time: model 4m32s · tools 0m04s · network 0m01s · engineer 0m00s · idle 0m00s · wall 4m37s · on linux-x86_64
+- 2026-12-23 — planned: docs/plans/2026-12-23-mac-check-codeo-command-suites-572.md · cost: codeo 1.7.0 · 39m · fable-5-2 86k in + 498k cached / 5k out · sonnet-5-6 440k in + 4.2M cached / 65k out · time: model 7m24s · tools 0m15s · network 0m18s · engineer 30m59s · idle 0m00s · wall 38m56s · on linux-x86_64
