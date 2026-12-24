@@ -316,7 +316,7 @@ else
     grep -qiF "is public" <<<"$adopting" || fail adopting-paths "the Adopting section does not say the repository must be public"
     grep -qF "<codename>-home" <<<"$adopting" || fail adopting-paths "the Adopting section does not name the <codename>-home folder"
     grep -qF "CODEO_HOME" <<<"$adopting" || fail adopting-paths "the Adopting section does not name CODEO_HOME"
-    grep -qiF 'one `codeo` command serves one project per machine' <<<"$adopting" || fail adopting-paths "the Adopting section does not state the one codeo command per machine condition"
+    grep -qiF 'one `codeo` command can manage multiple projects' <<<"$adopting" || fail adopting-paths "the Adopting section does not state multi-project codeo usage"
     grep -qF "](../.devcontainer/README.md#using-this-in-another-project)" <<<"$adopting" || fail adopting-paths "the Adopting section does not link the project install line in .devcontainer/README.md"
     ! grep -qF "bash scripts/containers.sh" <<<"$adopting" || fail adopting-paths "the Adopting section shows bash scripts/containers.sh, which a project does not have"
 fi

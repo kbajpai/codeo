@@ -71,7 +71,7 @@ case_bash_behaviour() {
     cmds=$(command_names)
     gen bash
     got=$(complete_with codeo "")
-    want=$(printf '%s\n' $cmds --help --version -h -v | sort)
+    want=$(printf '%s\n' $cmds --help --project --version -h -v | sort)
     [[ "$got" == "$want" ]] || fail "codeo <TAB> offers: $(tr '\n' ' ' <<<"$got")"
     got=$(complete_with codeo he)
     [[ "$got" == help ]] || fail "codeo he offers: $(tr '\n' ' ' <<<"$got")"
@@ -84,7 +84,7 @@ case_bash_behaviour() {
     got=$(complete_with codeo default "")
     [[ "$got" == $'container\nsandbox' ]] || fail "codeo default <TAB> offers: $(tr '\n' ' ' <<<"$got")"
     got=$(complete_with codeo serve "")
-    [[ "$got" == $'add\ncheck\nhosts\ninstall\nremove\nuninstall' ]] || fail "codeo serve <TAB> offers: $(tr '\n' ' ' <<<"$got")"
+    [[ "$got" == $'add\ncheck\nhosts\ninstall\nremove\nsync\nuninstall' ]] || fail "codeo serve <TAB> offers: $(tr '\n' ' ' <<<"$got")"
     got=$(complete_with codeo shell "")
     [[ "$got" == home ]] || fail "codeo shell <TAB> offers: $(tr '\n' ' ' <<<"$got")"
     got=$(complete_with codeo open "")

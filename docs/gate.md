@@ -168,6 +168,8 @@ With `codeo-gate` disabled (the committed `gate.mode` is `github`), one person c
 
 Every line it prints starts `codeo gate: `.
 
+When using one `~/.local/bin/codeo` across multiple registered projects (`codeo project add`), run `codeo gate --project <codename> <subcommand>` from any directory to operate against that project's recorded checkout, config, lock, and queue without colliding with other projects.
+
 ### Exit codes
 
 | Code | Meaning | On the pull request |

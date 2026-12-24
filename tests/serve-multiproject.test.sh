@@ -1,0 +1,354 @@
+#!/usr/bin/env bash
+# Guards multi-project shared host service and pool support (issue #591):
+# - codeo-serve.sh register / sync / project-scoped status, start, and holds
+# - codeo-pool.sh add auto-registering projects and holder/run forwarding project codename
+# - home-launch.sh reading $CODEO_SERVE_DIR/project and forwarding it in single-host and pool requests
+#
+#   bash tests/serve-multiproject.test.sh
+#
+# Exits 0 and prints "all cases passed"; prints one "FAIL <case>: <detail>" line per problem and exits 1.
+set -euo pipefail
+
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+serve="$repo/.devcontainer/codeo-serve.sh"
+pool="$repo/.devcontainer/codeo-pool.sh"
+launch="$repo/.devcontainer/scripts/home-launch.sh"
+
+failures=0
+current=""
+fail() {
+    printf 'FAIL %s: %s\n' "$current" "$1"
+    failures=$((failures + 1))
+}
+
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+
+setup_case() {
+    cdir="$scratch/$1"
+    chome="$cdir/serve-home"
+    cbin="$cdir/bin"
+    cxdg_data="$cdir/xdg-data"
+    cxdg_cfg="$cdir/xdg-cfg"
+    mkdir -p "$chome" "$cbin" "$cxdg_data" "$cxdg_cfg" "$cdir/h"
+    : >"$cdir/calls"
+
+    cat >"$chome/serve.conf" <<EOF
+repo_url=https://github.com/kbajpai/codeo.git
+container_script=$chome/codeo-container.sh
+user=dev
+port=22
+name=local
+owner=tester
+role=controller
+EOF
+    printf '#!/bin/bash\necho "codeo-container: $*" >>"%s/calls"\nexit 0\n' "$cdir" >"$chome/codeo-container.sh"
+    chmod +x "$chome/codeo-container.sh"
+    printf '#!/bin/bash\n[[ -n "${STUB_LOGIN:-}" ]] || exit 1\necho "$STUB_LOGIN"\n' >"$cbin/gh"
+    chmod +x "$cbin/gh"
+}
+
+t_serve_register_and_project_scoped_status() {
+    setup_case "$current"
+    cat >"$cbin/docker" <<'STUB'
+#!/bin/bash
+echo "docker $*" >>"$CDIR/calls"
+if [[ "$1" == inspect && "$*" == *"backend-tester-12"* ]]; then
+    echo "true"
+    exit 0
+fi
+if [[ "$1" == exec && "$2" == "backend-tester-12" ]]; then
+    exit 0
+fi
+echo "Error: No such container: $*" >&2
+exit 1
+STUB
+    chmod +x "$cbin/docker"
+
+    # Unknown project is refused (exit 2) without calling docker
+    local rc=0 out=""
+    out=$(CDIR="$cdir" HOME="$cdir/h" XDG_DATA_HOME="$cxdg_data" CODEO_SERVE_HOME="$chome" \
+        PATH="$cbin:$PATH" SSH_ORIGINAL_COMMAND="status 12 unknownproj" \
+        bash "$serve" request 2>&1) || rc=$?
+    [[ $rc -eq 2 && "$out" == *"serve: refused: unknown project unknownproj"* ]] ||
+        fail "unknown project status: rc=$rc out='$out'"
+    [[ ! -s "$cdir/calls" ]] || fail "unknown project ran docker: $(cat "$cdir/calls")"
+
+    # Register backend
+    out=$(HOME="$cdir/h" CODEO_SERVE_HOME="$chome" bash "$serve" register backend acme/backend develop 2>&1) ||
+        fail "register failed: $out"
+    [[ "$out" == "serve: registered backend" ]] || fail "register out: $out"
+
+    # Re-registering updates in place (no duplicate line)
+    HOME="$cdir/h" CODEO_SERVE_HOME="$chome" bash "$serve" register backend acme/backend main >/dev/null
+    [[ "$(grep -c '^backend ' "$chome/serve-projects.conf")" -eq 1 ]] || fail "duplicate register entry"
+    grep -qxF 'backend acme/backend main' "$chome/serve-projects.conf" || fail "register not updated"
+
+    # Project-scoped status checks backend-tester-12 and its /workspaces/backend-12 lock
+    rc=0
+    out=$(CDIR="$cdir" HOME="$cdir/h" XDG_DATA_HOME="$cxdg_data" CODEO_SERVE_HOME="$chome" \
+        PATH="$cbin:$PATH" SSH_ORIGINAL_COMMAND="status 12 backend" \
+        bash "$serve" request 2>&1) || rc=$?
+    [[ $rc -eq 0 && "$out" == "serve: backend-tester-12 running lock taken" ]] ||
+        fail "backend status: rc=$rc out='$out'"
+    grep -qF '/workspaces/backend-12/.codeo/active' "$cdir/calls" ||
+        fail "wrong lock path: $(cat "$cdir/calls")"
+}
+
+t_serve_project_scoped_start_and_holds() {
+    setup_case "$current"
+    # Create backend's isolated container script
+    mkdir -p "$cxdg_data/backend"
+    cat >"$cxdg_data/backend/codeo-container.sh" <<'STUB'
+#!/bin/bash
+echo "backend-container repo=$CODEO_REPO_URL args=$*" >>"$CDIR/calls"
+exit 0
+STUB
+    chmod +x "$cxdg_data/backend/codeo-container.sh"
+    printf '#!/bin/bash\nexit 0\n' >"$cxdg_data/backend/codeo-host.sh"
+    printf '#!/bin/bash\nexit 0\n' >"$cxdg_data/backend/codeo-track.sh"
+    chmod +x "$cxdg_data/backend/codeo-host.sh" "$cxdg_data/backend/codeo-track.sh"
+
+    # Create a real local git bare repo so origin_has_branch passes cleanly, or stub git
+    cat >"$cbin/git" <<'STUB'
+#!/bin/bash
+echo "git $*" >>"$CDIR/calls"
+case "$*" in
+    *ls-remote*) echo "1111111111111111111111111111111111111111	refs/heads/feat/12-api"; exit 0 ;;
+    *rev-parse*) echo "1111111111111111111111111111111111111111"; exit 0 ;;
+    *) exit 0 ;;
+esac
+STUB
+    cat >"$cbin/docker" <<'STUB'
+#!/bin/bash
+echo "docker $*" >>"$CDIR/calls"
+case "$1" in
+    exec) exit 0 ;;
+    ps)
+        if [[ "$*" == *"backend-tester-12"* ]]; then echo "backend-tester-12"; fi
+        exit 0
+        ;;
+esac
+exit 0
+STUB
+    chmod +x "$cbin/git" "$cbin/docker"
+
+    HOME="$cdir/h" CODEO_SERVE_HOME="$chome" bash "$serve" register backend acme/backend main >/dev/null
+
+    # Start for backend uses backend's isolated container script and repo URL
+    local rc=0 out=""
+    out=$(CDIR="$cdir" HOME="$cdir/h" XDG_DATA_HOME="$cxdg_data" CODEO_SERVE_HOME="$chome" \
+        CODEO_SERVE_LOCK_TRIES=1 CODEO_SERVE_LOCK_SLEEP=0 \
+        PATH="$cbin:$PATH" SSH_ORIGINAL_COMMAND="start 12 feat/12-api backend" \
+        bash "$serve" request 2>&1) || rc=$?
+    [[ $rc -eq 0 && "$out" == *"serve: started backend-tester-12"* ]] ||
+        fail "backend start: rc=$rc out='$out' calls=$(cat "$cdir/calls")"
+    grep -qF 'backend-container repo=https://github.com/acme/backend.git args=issue 12 feat/12-api --login-from-serve' "$cdir/calls" ||
+        fail "wrong container call: $(cat "$cdir/calls")"
+
+    # holds 12 backend finds backend-tester-12; holds 12 (codeo) prints none
+    out=$(CDIR="$cdir" HOME="$cdir/h" CODEO_SERVE_HOME="$chome" PATH="$cbin:$PATH" bash "$serve" holds 12 backend 2>&1)
+    [[ "$out" == "serve: holds backend-tester-12" ]] || fail "holds backend: $out"
+    out=$(CDIR="$cdir" HOME="$cdir/h" CODEO_SERVE_HOME="$chome" PATH="$cbin:$PATH" bash "$serve" holds 12 2>&1)
+    [[ "$out" == "serve: none" ]] || fail "holds default: $out"
+}
+
+t_serve_sync_populates_volume_and_registers_workers() {
+    setup_case "$current"
+    printf 'spark me spark.lan 22\nstudio me studio.lan 2222\n' >"$chome/pool.conf"
+    cat >"$cbin/docker" <<'STUB'
+#!/bin/bash
+echo "docker $*" >>"$CDIR/calls"
+case "$1" in
+    image | volume) exit 0 ;;
+    run)
+        if [[ "$*" == *"--entrypoint id"* ]]; then echo "1000"; fi
+        exit 0
+        ;;
+esac
+exit 0
+STUB
+    cat >"$cbin/ssh" <<'STUB'
+#!/bin/bash
+echo "ssh $*" >>"$CDIR/calls"
+echo "serve: registered backend"
+exit 0
+STUB
+    chmod +x "$cbin/docker" "$cbin/ssh"
+
+    # With default XDG_DATA_HOME (unset), target volume is unsuffixed backend-serve-tester
+    local rc=0 out=""
+    out=$(CDIR="$cdir" STUB_LOGIN=tester HOME="$cdir/h" CODEO_SERVE_HOME="$chome" \
+        PATH="$cbin:$PATH" bash "$serve" sync backend acme/backend develop 2>&1) || rc=$?
+    [[ $rc -eq 0 && "$out" == "serve: synced backend" ]] ||
+        fail "sync: rc=$rc out='$out' calls=$(cat "$cdir/calls")"
+    grep -qxF 'backend acme/backend develop' "$chome/serve-projects.conf" || fail "not registered locally"
+    grep -qF -- '-v backend-serve-tester:/dst' "$cdir/calls" || fail "target volume not populated: $(cat "$cdir/calls")"
+    grep -qF "me@spark.lan bash -lc 'codeo serve register backend acme/backend develop'" "$cdir/calls" ||
+        fail "spark not registered: $(cat "$cdir/calls")"
+    grep -qF -- "-p 2222 -- me@studio.lan bash -lc 'codeo serve register backend acme/backend develop'" "$cdir/calls" ||
+        fail "studio not registered: $(cat "$cdir/calls")"
+
+    # With custom XDG_DATA_HOME, target volume gets matching 8-hex suffix
+    : >"$cdir/calls"
+    out=$(CDIR="$cdir" STUB_LOGIN=tester HOME="$cdir/h" XDG_DATA_HOME="$cxdg_data" CODEO_SERVE_HOME="$chome" \
+        PATH="$cbin:$PATH" bash "$serve" sync backend acme/backend develop 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || fail "sync custom xdg: rc=$rc out='$out'"
+    grep -qE -- '-v backend-serve-tester-[0-9a-f]{8}:/dst' "$cdir/calls" ||
+        fail "custom xdg target volume missing hash suffix: $(cat "$cdir/calls")"
+}
+
+t_pool_add_auto_registers_projects_and_holder_forwards_codename() {
+    setup_case "$current"
+    printf 'backend acme/backend develop\n' >"$chome/serve-projects.conf"
+    mkdir -p "$cxdg_cfg/codeo"
+    printf '{"projects":{"frontend":{"repo":"acme/frontend","baseBranch":"main"}}}\n' >"$cxdg_cfg/codeo/projects.json"
+    printf 'host.docker.internal ssh-ed25519 AAAAHOST\n' >"$chome/serve.known_hosts"
+
+    cat >"$cbin/docker" <<'STUB'
+#!/bin/bash
+echo "docker $*" >>"$CDIR/calls"
+case "$1" in
+    image) exit 0 ;;
+    ps) exit 0 ;;
+    run)
+        if [[ "$*" == *":/d:ro"* ]]; then echo "ssh-ed25519 AAAAPUBKEY"; fi
+        exit 0
+        ;;
+esac
+exit 0
+STUB
+    cat >"$cbin/ssh" <<'STUB'
+#!/bin/bash
+echo "ssh $*" >>"$CDIR/calls"
+case "$*" in
+    *authorize*)
+        printf 'serve: platform linux\nserve: hostkey ssh-ed25519 AAAAWKHOST\nserve: authorized spark\n'
+        ;;
+    *'holds 12 backend'*)
+        echo "serve: holds backend-tester-12"
+        ;;
+    *register*)
+        echo "serve: registered"
+        ;;
+esac
+exit 0
+STUB
+    chmod +x "$cbin/docker" "$cbin/ssh"
+
+    local rc=0 out=""
+    out=$(CDIR="$cdir" STUB_LOGIN=tester HOME="$cdir/h" XDG_CONFIG_HOME="$cxdg_cfg" CODEO_SERVE_HOME="$chome" \
+        PATH="$cbin:$PATH" bash "$pool" add spark me@spark.lan 2>&1) || rc=$?
+    [[ $rc -eq 0 && "$out" == "pool: added spark (linux)" ]] || fail "pool add: rc=$rc out='$out'"
+    grep -qF "codeo serve register backend acme/backend develop" "$cdir/calls" ||
+        fail "backend not auto-registered on add: $(cat "$cdir/calls")"
+    grep -qF "codeo serve register frontend acme/frontend main" "$cdir/calls" ||
+        fail "frontend not auto-registered on add: $(cat "$cdir/calls")"
+
+    # holder 12 backend forwards `holds 12 backend` and returns spark
+    out=$(CDIR="$cdir" STUB_LOGIN=tester HOME="$cdir/h" CODEO_SERVE_HOME="$chome" \
+        PATH="$cbin:$PATH" bash "$pool" holder 12 backend 2>&1) || rc=$?
+    [[ $rc -eq 0 && "$out" == "spark" ]] || fail "holder backend: rc=$rc out='$out'"
+    grep -qF "codeo serve holds 12 backend" "$cdir/calls" || fail "holds lacked codename: $(cat "$cdir/calls")"
+}
+
+t_home_launch_forwards_project_marker() {
+    setup_case "$current"
+    local sdir="$cdir/serve-dir"
+    mkdir -p "$sdir"
+    printf 'user=me\nhost=host.docker.internal\nport=22\n' >"$sdir/client.conf"
+    : >"$sdir/id_ed25519"
+    : >"$sdir/known_hosts"
+    printf 'backend\n' >"$sdir/project"
+
+    cat >"$cbin/ssh" <<'STUB'
+#!/bin/bash
+echo "ssh $*" >>"$CDIR/calls"
+case "$*" in
+    *'status 12 backend'*) echo "serve: backend-tester-12 missing" ;;
+    *'start 12 feat/12-api backend'*) echo "serve: started backend-tester-12" ;;
+    *) echo "serve: unexpected: $*" >&2; exit 1 ;;
+esac
+exit 0
+STUB
+    chmod +x "$cbin/ssh"
+
+    # Single-host mode forwards backend
+    local rc=0 out=""
+    out=$(CDIR="$cdir" CODEO_SERVE_DIR="$sdir" PATH="$cbin:$PATH" bash "$launch" start 12 feat/12-api 2>&1) || rc=$?
+    [[ $rc -eq 0 && "$out" == *"home-launch: started on host.docker.internal"* ]] ||
+        fail "single-host start: rc=$rc out='$out'"
+    grep -qF 'start 12 feat/12-api backend' "$cdir/calls" || fail "single-host lacked project: $(cat "$cdir/calls")"
+
+    # Pool mode forwards backend on both status probe and start
+    : >"$cdir/calls"
+    printf 'spark me spark.lan 22\n' >"$sdir/pool.conf"
+    out=$(CDIR="$cdir" CODEO_SERVE_DIR="$sdir" CODEO_POOL_STATE="$cdir/pool-state" \
+        PATH="$cbin:$PATH" bash "$launch" start 12 feat/12-api 2>&1) || rc=$?
+    [[ $rc -eq 0 && "$out" == *"home-launch: started on spark"* ]] ||
+        fail "pool start: rc=$rc out='$out'"
+    grep -qF 'status 12 backend' "$cdir/calls" || fail "pool status lacked project: $(cat "$cdir/calls")"
+    grep -qF 'start 12 feat/12-api backend' "$cdir/calls" || fail "pool start lacked project: $(cat "$cdir/calls")"
+}
+
+t_pool_list_forwards_project_and_sync_updates_secondary_volumes() {
+    setup_case "$current"
+    printf 'spark me spark.lan 22\n' >"$chome/pool.conf"
+    printf 'backend acme/backend develop\n' >"$chome/serve-projects.conf"
+    printf 'host.docker.internal ssh-ed25519 AAAAHOST\n' >"$chome/serve.known_hosts"
+
+    cat >"$cbin/docker" <<'STUB'
+#!/bin/bash
+echo "docker $*" >>"$CDIR/calls"
+case "$1" in
+    image | volume) exit 0 ;;
+    run) cat >/dev/null; exit 0 ;;
+esac
+exit 0
+STUB
+    cat >"$cbin/ssh" <<'STUB'
+#!/bin/bash
+echo "ssh $*" >>"$CDIR/calls"
+case "$*" in
+    *'codeo serve env'*) exit 0 ;;
+    *'codeo --project backend list --pool-rows'*)
+        printf '1\t12\t#12\tcontainer\tbackend-tester-12\tbackend-tester-12\trunning\t1h\tclean\tfeat/12\n'
+        exit 0
+        ;;
+esac
+exit 0
+STUB
+    chmod +x "$cbin/docker" "$cbin/ssh"
+
+    # pool list --project backend forwards --project backend to workers
+    local rc=0 out=""
+    out=$(CDIR="$cdir" STUB_LOGIN=tester HOME="$cdir/h" CODEO_SERVE_HOME="$chome" \
+        PATH="$cbin:$PATH" bash "$pool" list --project backend 2>&1) || rc=$?
+    [[ $rc -eq 0 && "$out" == *"spark"$'\t'*"backend-tester-12"* ]] ||
+        fail "pool list --project: rc=$rc out='$out' calls=$(cat "$cdir/calls")"
+    grep -qF "codeo --project backend list --pool-rows" "$cdir/calls" ||
+        fail "pool list omitted --project: $(cat "$cdir/calls")"
+
+    # pool sync updates existing backend-serve-tester volume alongside primary volume
+    : >"$cdir/calls"
+    rc=0
+    out=$(CDIR="$cdir" STUB_LOGIN=tester HOME="$cdir/h" CODEO_SERVE_HOME="$chome" \
+        PATH="$cbin:$PATH" bash "$pool" sync 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || fail "pool sync secondary: rc=$rc out='$out'"
+    grep -qF -- '-v backend-serve-tester:/d' "$cdir/calls" ||
+        fail "pool sync did not update backend-serve-tester: $(cat "$cdir/calls")"
+}
+
+cases=(
+    t_serve_register_and_project_scoped_status
+    t_serve_project_scoped_start_and_holds
+    t_serve_sync_populates_volume_and_registers_workers
+    t_pool_add_auto_registers_projects_and_holder_forwards_codename
+    t_home_launch_forwards_project_marker
+    t_pool_list_forwards_project_and_sync_updates_secondary_volumes
+)
+for current in "${cases[@]}"; do
+    "$current"
+done
+if ((failures > 0)); then exit 1; fi
+echo "all cases passed"

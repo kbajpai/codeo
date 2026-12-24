@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 65
+# codeo-template: 67
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -122,6 +122,46 @@ valid_login() {
     [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,38}$ ]]
 }
 
+# valid_codename <name>: 2-30 lowercase letters, digits and single hyphens, starting with a letter.
+valid_codename() {
+    [[ "$1" =~ ^[a-z][a-z0-9]*(-[a-z0-9]+)*$ && ${#1} -ge 2 && ${#1} -le 30 ]]
+}
+
+# valid_repo_slug <owner/name>: GitHub owner/name, rejecting TODO-set-me and dot/dotdot path segments.
+valid_repo_slug() {
+    local name=${1#*/}
+    [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9._-]+$ && "$1" != *TODO-set-me* ]] || return 1
+    [[ "$name" != . && "$name" != .. && "$1" != *..* ]]
+}
+
+# valid_base_branch <branch>: a valid branch name, rejecting TODO-set-me.
+valid_base_branch() {
+    valid_branch "$1" && [[ "$1" != TODO-set-me ]]
+}
+
+req_codename=@CODENAME@
+proj_base_branch=@BASE_BRANCH@
+proj_repo_slug=@REPO_SLUG@
+
+serve_projects_file() {
+    printf '%s/serve-projects.conf\n' "$(serve_home)"
+}
+
+default_home_for() {
+    local cn=$1 xdg
+    if [[ -n "${HOME:-}" && -d "$HOME/$cn" && ! -e "$HOME/$cn/.git" ]]; then
+        printf '%s\n' "$HOME/$cn"
+        return 0
+    fi
+    if [[ "${XDG_DATA_HOME:-}" == /* ]]; then
+        xdg=$XDG_DATA_HOME
+        while [[ "$xdg" == */ && "$xdg" != / ]]; do xdg=${xdg%/}; done
+        printf '%s\n' "${xdg%/}/$cn"
+        return 0
+    fi
+    printf '%s\n' "${HOME:-}/.local/share/$cn"
+}
+
 # caller_login: the login owner_raw has already read, so the commands ask gh once (set by a command's first
 # `caller_login=$(owner_raw)`, never taken from the environment).
 caller_login=''
@@ -175,14 +215,14 @@ request_login() {
     printf '%s\n' "$o"
 }
 
-# serve_name <N>: the name of the dev container of issue N: @CODENAME@-<owner slug>-<N>, the owner being the login serve.conf
-# records. Keep in step with container_name in .devcontainer/codeo-container.sh, which cannot be sourced here. The only
-# place in this script that knows it.
+# serve_name <N> [<codename>]: the name of the dev container of issue N: <codename>-<owner slug>-<N>, the owner being the
+# login serve.conf records. Keep in step with container_name in .devcontainer/codeo-container.sh, which cannot be sourced
+# here. The only place in this script that knows it.
 serve_name() {
-    local raw slug
+    local raw slug cn=${2:-$req_codename}
     raw=$(request_login) || exit 1
     slug=$(owner_slug "$raw") || exit 1
-    echo "@CODENAME@-$slug-$1"
+    echo "$cn-$slug-$1"
 }
 
 conf_repo_url=""
@@ -201,6 +241,117 @@ read_conf() {
     done <"$conf"
     [[ -n "$conf_repo_url" && "$conf_repo_url" != -* ]] || refuse "serve.conf has no usable repo_url"
     [[ -n "$conf_container_script" && -f "$conf_container_script" ]] || refuse "serve.conf has no usable container_script"
+}
+
+# project_lookup <codename>: resolve a trusted project entry from serve-projects.conf (or serve.conf when <codename> is
+# @CODENAME@) and set req_codename, proj_repo_slug, proj_base_branch, conf_repo_url and conf_container_script; refuses
+# any unregistered codename so an untrusted request can never direct a worker to an arbitrary repository.
+project_lookup() {
+    local want=$1 pf line cn repo base extra found=0
+    valid_codename "$want" || refuse "bad project codename"
+    pf=$(serve_projects_file)
+    if [[ -r "$pf" && -f "$pf" ]]; then
+        while IFS= read -r line || [[ -n "$line" ]]; do
+            line=${line//$'\r'/}
+            [[ -n "${line//[[:space:]]/}" && "$line" != '#'* ]] || continue
+            cn="" repo="" base="" extra=""
+            read -r cn repo base extra <<<"$line" || true
+            if [[ "$cn" == "$want" ]]; then
+                [[ -z "$extra" ]] && valid_repo_slug "$repo" && valid_base_branch "$base" ||
+                    refuse "serve-projects.conf has an invalid entry for $want"
+                req_codename=$cn
+                proj_repo_slug=$repo
+                proj_base_branch=$base
+                conf_repo_url="https://github.com/$repo.git"
+                conf_container_script="$(default_home_for "$cn")/codeo-container.sh"
+                found=1
+                break
+            fi
+        done <"$pf"
+    fi
+    if ((found)); then return 0; fi
+    if [[ "$want" == "@CODENAME@" ]]; then
+        req_codename="@CODENAME@"
+        proj_repo_slug="@REPO_SLUG@"
+        proj_base_branch="@BASE_BRANCH@"
+        read_conf
+        return 0
+    fi
+    refuse "unknown project $want"
+}
+
+# serve_gh_token: print a validated GitHub token (GH_TOKEN, GITHUB_TOKEN, or timed gh auth token) or nothing.
+serve_gh_token() {
+    local raw="" t="" tmo=""
+    if [[ -n "${CODEO_NO_GH_AUTH:-}" && "${CODEO_NO_GH_AUTH}" != 0 ]]; then
+        return 0
+    fi
+    for raw in "${GH_TOKEN:-}" "${GITHUB_TOKEN:-}"; do
+        raw=${raw//$'\r'/}
+        raw=${raw//$'\n'/}
+        raw="${raw#"${raw%%[![:space:]]*}"}"
+        raw="${raw%"${raw##*[![:space:]]}"}"
+        if [[ -n "$raw" && "$raw" =~ ^[A-Za-z0-9_.~+/=-]+$ ]]; then
+            printf '%s\n' "$raw"
+            return 0
+        fi
+    done
+    if command -v gh >/dev/null 2>&1; then
+        if command -v timeout >/dev/null 2>&1; then
+            tmo=timeout
+        elif command -v gtimeout >/dev/null 2>&1; then
+            tmo=gtimeout
+        fi
+        if [[ -n "$tmo" ]]; then
+            t=$("$tmo" 10 gh auth token --hostname github.com 2>/dev/null </dev/null || true)
+        else
+            t=$(gh auth token --hostname github.com 2>/dev/null </dev/null || true)
+        fi
+        t=${t//$'\r'/}
+        t=${t//$'\n'/}
+        t="${t#"${t%%[![:space:]]*}"}"
+        t="${t%"${t##*[![:space:]]}"}"
+        if [[ -n "$t" && "$t" =~ ^[A-Za-z0-9_.~+/=-]+$ ]]; then
+            printf '%s\n' "$t"
+            return 0
+        fi
+    fi
+}
+
+# ensure_project_scripts: download missing helper scripts for a registered project into its isolated home directory
+# before launching its container on a worker (uses a validated GitHub token for private repos when available).
+ensure_project_scripts() {
+    local dir f name tmp tok="" url api_url
+    dir=$(dirname -- "$conf_container_script")
+    mkdir -p "$dir" 2>/dev/null || die "failed: could not create $dir"
+    tok=$(serve_gh_token)
+    tmp_dir=$(mktemp -d "$dir/.fetch.XXXXXX") || die "failed: could not create a temporary directory in $dir"
+    trap cleanup_exit EXIT
+    for f in .devcontainer/codeo-container.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh; do
+        name=${f##*/}
+        [[ -s "$dir/$name" ]] && continue
+        command -v curl >/dev/null 2>&1 || die "failed: $name is missing for project $req_codename and curl is not installed"
+        tmp="$tmp_dir/$name"
+        url="https://raw.githubusercontent.com/$proj_repo_slug/$proj_base_branch/$f"
+        api_url="https://api.github.com/repos/$proj_repo_slug/contents/$f?ref=$proj_base_branch"
+        if [[ -n "$tok" ]]; then
+            if ! printf 'header = "Authorization: Bearer %s"\nheader = "Accept: application/vnd.github.raw"\n' "$tok" |
+                curl --connect-timeout 10 --max-time 60 -fsSL -K - -o "$tmp" "$api_url" 2>/dev/null; then
+                curl --connect-timeout 10 --max-time 60 -fsSL -o "$tmp" "$url" 2>/dev/null ||
+                    die "failed: could not download $name for project $req_codename"
+            fi
+        else
+            curl --connect-timeout 10 --max-time 60 -fsSL -o "$tmp" "$url" 2>/dev/null ||
+                die "failed: could not download $name for project $req_codename"
+        fi
+        if [[ "$(head -c2 "$tmp")" != "#!" ]]; then
+            die "failed: downloaded $name for project $req_codename is not a script"
+        fi
+        chmod +x "$tmp" 2>/dev/null || true
+        mv -f "$tmp" "$dir/$name" || die "failed: could not install $name for project $req_codename"
+    done
+    cleanup_tmp
+    tmp_dir=""
 }
 
 # valid_conf_path <value>: a non-empty, colon-separated list of absolute paths of A-Za-z0-9._/+- (no leading dash).
@@ -259,9 +410,10 @@ cleanup_exit() {
 # lock is checked to be the stale one still (not a live lock another request made in between) before it is removed.
 # start_lock is set only once this request made the lock and wrote its pid, so no request releases a lock it does not own.
 take_start_lock() {
-    local lock holder="" again="" i nap=${CODEO_SERVE_LOCK_SLEEP:-1} moved
-    lock="$(serve_home)/.start-$1.lock"
-    moved="$(serve_home)/.start-$1.lock.stale.$$"
+    local lock holder="" again="" i nap=${CODEO_SERVE_LOCK_SLEEP:-1} moved key="$1"
+    [[ -z "${2:-}" || "${2:-}" == "@CODENAME@" ]] || key="$2-$1"
+    lock="$(serve_home)/.start-$key.lock"
+    moved="$(serve_home)/.start-$key.lock.stale.$$"
     [[ "$nap" =~ ^[0-9]+$ ]] || nap=1
     nap=$((10#$nap))
     if ! mkdir "$lock" 2>/dev/null; then
@@ -342,15 +494,22 @@ origin_has_branch() {
 # is not this one's). The clone folder is @CODENAME@-<N>,
 # not the container's name (which carries the owner).
 lock_taken() {
-    docker exec "$1" grep -Eq "^issue: +#?$2[[:space:]]*\$" "/workspaces/@CODENAME@-$2/.codeo/active" >/dev/null 2>&1
+    docker exec "$1" grep -Eq "^issue: +#?$2[[:space:]]*\$" "/workspaces/$req_codename-$2/.codeo/active" >/dev/null 2>&1
 }
 
-# do_start <N> <branch>: start the dev container of issue N on branch.
+# do_start <N> <branch> [<codename>]: start the dev container of issue N on branch.
 do_start() {
-    local n=$1 branch=$2 name log rc=0 tries sleep_for i track_host
-    read_conf
-    apply_host_env
-    name=$(serve_name "$n") # no recorded login refuses, touching nothing
+    local n=$1 branch=$2 proj=${3:-} name log rc=0 tries sleep_for i track_host
+    if [[ -n "$proj" ]]; then
+        project_lookup "$proj"
+        apply_host_env
+        ensure_project_scripts
+    else
+        req_codename=@CODENAME@
+        read_conf
+        apply_host_env
+    fi
+    name=$(serve_name "$n" "$req_codename") # no recorded login refuses, touching nothing
     track_host=$(conf_value name)
     if [[ -n "$track_host" ]]; then valid_pool_name "$track_host" || refuse "serve.conf has a bad name"; fi
     # `install` names a machine local, which would make every installed machine one host in the shared tracking comment:
@@ -361,7 +520,7 @@ do_start() {
     if [[ "$track_host" != "$(conf_value name)" ]]; then
         [[ "$track_host" =~ ^[A-Za-z0-9._-]{1,255}$ ]] || track_host=
     fi
-    take_start_lock "$n"
+    take_start_lock "$n" "$proj"
     origin_has_branch "$n" "$branch"
     log=$(mktemp)
     tmp_dir=$log
@@ -419,10 +578,11 @@ label_is_mine() {
     [[ "$a" == "$b" ]]
 }
 
-# legacy_is_mine <N>: for the legacy container @CODENAME@-<N> that exists: 0 when its codeo.owner label is the caller's, 1 when it is empty or it is another owner's, 2 when docker could not read the label.
+# legacy_is_mine <N> [<codename>]: for the legacy container <codename>-<N> that exists: 0 when its codeo.owner label is
+# the caller's, 1 when it is empty or it is another owner's, 2 when docker could not read the label.
 legacy_is_mine() {
-    local label
-    label=$(docker inspect --type container --format '{{ index .Config.Labels "codeo.owner" }}' "@CODENAME@-$1" 2>/dev/null </dev/null) || return 2
+    local label cn=${2:-$req_codename}
+    label=$(docker inspect --type container --format '{{ index .Config.Labels "codeo.owner" }}' "$cn-$1" 2>/dev/null </dev/null) || return 2
     label=${label//$'\r'/}
     label=${label//$'\n'/}
     if [[ "$label" == '<no value>' ]]; then label=''; fi
@@ -446,14 +606,19 @@ inspect_state() {
     if ((state_rc == 1)) && [[ "$lowered" == *"no such object"* || "$lowered" == *"no such container"* ]]; then state_gone=1; fi
 }
 
-# do_status <N>: report the first dev container of issue N that is the caller's (named for the login, or the
-# legacy @CODENAME@-<N> when its owner label is the caller's): missing, stopped or running (with its lock), or docker
+# do_status <N> [<codename>]: report the first dev container of issue N that is the caller's (named for the login, or the
+# legacy <codename>-<N> when its owner label is the caller's): missing, stopped or running (with its lock), or docker
 # unavailable when docker cannot answer (a stopped daemon, no docker on the PATH): that is not "missing".
 do_status() {
-    local name cand rc
+    local n=$1 proj=${2:-} name cand rc
+    if [[ -n "$proj" ]]; then
+        project_lookup "$proj"
+    else
+        req_codename=@CODENAME@
+    fi
     apply_host_env
-    name=$(serve_name "$1")
-    for cand in "$name" "@CODENAME@-$1"; do
+    name=$(serve_name "$n" "$req_codename")
+    for cand in "$name" "$req_codename-$n"; do
         [[ -n "$cand" ]] || continue
         inspect_state "$cand"
         if ((state_rc != 0)); then
@@ -461,10 +626,10 @@ do_status() {
             echo "serve: $cand docker unavailable"
             return 0
         fi
-        if [[ "$cand" == "@CODENAME@-$1" ]]; then
+        if [[ "$cand" == "$req_codename-$n" ]]; then
             # a legacy container: its label is read only now that it exists
             rc=0
-            legacy_is_mine "$1" || rc=$?
+            legacy_is_mine "$n" "$req_codename" || rc=$?
             if ((rc == 2)); then
                 echo "serve: $cand docker unavailable"
                 return 0
@@ -473,7 +638,7 @@ do_status() {
         fi
         if [[ "$state_running" != true ]]; then
             echo "serve: $cand stopped"
-        elif lock_taken "$cand" "$1"; then
+        elif lock_taken "$cand" "$n"; then
             echo "serve: $cand running lock taken"
         else
             echo "serve: $cand running lock not taken"
@@ -497,15 +662,25 @@ request() {
             echo "serve: ok"
             ;;
         status)
-            ((${#words[@]} == 2)) || refuse "usage: status <N>"
+            ((${#words[@]} == 2 || ${#words[@]} == 3)) || refuse "usage: status <N> [<project>]"
             valid_number "${words[1]}" || refuse "bad issue number"
-            do_status "${words[1]}"
+            if ((${#words[@]} == 3)); then
+                valid_codename "${words[2]}" || refuse "bad project codename"
+                do_status "${words[1]}" "${words[2]}"
+            else
+                do_status "${words[1]}"
+            fi
             ;;
         start)
-            ((${#words[@]} == 3)) || refuse "usage: start <N> <branch>"
+            ((${#words[@]} == 3 || ${#words[@]} == 4)) || refuse "usage: start <N> <branch> [<project>]"
             valid_number "${words[1]}" || refuse "bad issue number"
             valid_branch "${words[2]}" || refuse "bad branch name"
-            do_start "${words[1]}" "${words[2]}"
+            if ((${#words[@]} == 4)); then
+                valid_codename "${words[3]}" || refuse "bad project codename"
+                do_start "${words[1]}" "${words[2]}" "${words[3]}"
+            else
+                do_start "${words[1]}" "${words[2]}"
+            fi
             ;;
         *) refuse "unknown request" ;;
     esac
@@ -519,11 +694,11 @@ legacy_home_image="@CODENAME@-dev:@CODENAME@-home"
 # serve_suffix <serve home>: empty for a standard default home ($HOME/@CODENAME@ or $HOME/.local/share/@CODENAME@), else
 # "-" and the first 8 hex characters of the SHA-256 of the home's path, so installs with different homes keep separate
 # volumes. The same text is in codeo-serve.sh, codeo-pool.sh and codeo-container.sh (the home container's mount): they must agree.
-serve_suffix() {
-    local sum home=$1
+serve_suffix_for() {
+    local cn=$1 home=$2 sum
     # Trailing slashes name the same directory (a lone / stays).
     while [[ "$home" == ?*/ ]]; do home=${home%/}; done
-    [[ "$home" != "$HOME/@CODENAME@" && "$home" != "$HOME/.local/share/@CODENAME@" ]] || return 0
+    [[ "$home" != "$HOME/$cn" && "$home" != "$HOME/.local/share/$cn" ]] || return 0
     if command -v shasum >/dev/null 2>&1; then
         sum=$(printf '%s' "$home" | shasum -a 256) || sum=''
     elif command -v sha256sum >/dev/null 2>&1; then
@@ -534,6 +709,9 @@ serve_suffix() {
     # Callers run this in a command substitution and must test its status: an empty hash would share one volume.
     [[ -n "$sum" ]] || { echo 'need shasum or sha256sum to name the volume' >&2; return 1; }
     printf -- '-%s' "${sum:0:8}"
+}
+serve_suffix() {
+    serve_suffix_for "@CODENAME@" "$1"
 }
 init_names() {
     local slug raw sfx
@@ -1022,20 +1200,111 @@ cmd_deauthorize() {
     echo "serve: deauthorized"
 }
 
-# cmd_holds <N>: print the container of issue N on this host, or none; fail when docker cannot answer. The set do_status
-# looks in: named for the login, or the legacy @CODENAME@-<N> of the caller's.
+# cmd_register <codename> <owner/repo> <baseBranch>: record a trusted project mapping in serve-projects.conf.
+cmd_register() {
+    local cn=$1 repo=$2 base=$3 pf dir tmp line old_cn
+    valid_codename "$cn" || die "bad project codename"
+    valid_repo_slug "$repo" || die "bad repo slug"
+    valid_base_branch "$base" || die "bad base branch"
+    pf=$(serve_projects_file)
+    [[ ! -L "$pf" ]] || die "serve-projects.conf ($pf) is a symbolic link; refusing to write"
+    dir=$(dirname -- "$pf")
+    mkdir -p "$dir" || die "cannot create $dir"
+    tmp_dir=$(mktemp -d "$dir/.serve-projects.XXXXXX") || die "cannot create temporary directory in $dir"
+    trap cleanup_exit EXIT
+    tmp="$tmp_dir/serve-projects.conf"
+    : >"$tmp"
+    if [[ -r "$pf" && -f "$pf" ]]; then
+        while IFS= read -r line || [[ -n "$line" ]]; do
+            old_cn=${line%% *}
+            [[ "$old_cn" == "$cn" ]] || printf '%s\n' "$line" >>"$tmp"
+        done <"$pf"
+    fi
+    printf '%s %s %s\n' "$cn" "$repo" "$base" >>"$tmp"
+    chmod 600 "$tmp" 2>/dev/null || true
+    mv -f "$tmp" "$pf" || die "cannot write $pf"
+    cleanup_tmp
+    tmp_dir=""
+    echo "serve: registered $cn"
+}
+
+# cmd_sync <codename> <owner/repo> <baseBranch>: on a controller, register <codename> locally and on all enrolled pool
+# workers, and copy the controller's shared key/known_hosts/client.conf/pool.conf into <codename>-serve-<owner> with
+# a `project` marker so the project's home container reuses the single host service and pool.
+cmd_sync() {
+    local cn=$1 repo=$2 base=$3 role slug tsfx target_vol src_vol pc line wname wuser waddr wport img_uid
+    valid_codename "$cn" || die "bad project codename"
+    valid_repo_slug "$repo" || die "bad repo slug"
+    valid_base_branch "$base" || die "bad base branch"
+    role=$(machine_role)
+    [[ "$role" == controller ]] || die "sync runs only on the controller (run codeo serve install first)"
+    cmd_register "$cn" "$repo" "$base" >/dev/null
+    init_names
+    slug=$(owner_slug "$(owner_raw)") || exit 1
+    src_vol=$serve_volume
+    tsfx=$(serve_suffix_for "$cn" "$(default_home_for "$cn")") || exit 1
+    target_vol="$cn-serve-$slug$tsfx"
+    if [[ "$cn" != "@CODENAME@" ]]; then
+        command -v docker >/dev/null 2>&1 || die "docker is missing; install it first"
+        choose_image || die "the controller home image $home_image is missing; run codeo home --rebuild first"
+        has_volume || die "controller serve volume $src_vol is missing; run codeo serve install first"
+        img_uid=$(docker run --rm --entrypoint id "$home_image" -u dev 2>/dev/null) || img_uid=
+        [[ "$img_uid" =~ ^[0-9]+$ ]] || img_uid=1000
+        # shellcheck disable=SC2016 # variables expand inside the container
+        if ! docker run --rm -u 0 -v "$src_vol":/src:ro -v "$target_vol":/dst --entrypoint bash "$home_image" -c \
+            'set -e; umask 077; cp -f /src/id_ed25519 /src/known_hosts /src/client.conf /dst/; [ ! -f /src/pool.conf ] || cp -f /src/pool.conf /dst/; printf "%s\n" "$1" >/dst/project; chmod 600 /dst/id_ed25519 /dst/known_hosts /dst/client.conf /dst/project; [ ! -f /dst/pool.conf ] || chmod 600 /dst/pool.conf; chown -R "$2:$2" /dst' \
+            sync "$cn" "$img_uid" >/dev/null; then
+            die "could not populate shared serve volume $target_vol from $src_vol"
+        fi
+    else
+        bash "$(dirname -- "$self")/codeo-pool.sh" sync || die "could not write the pool to the volume $serve_volume"
+    fi
+    pc="$(serve_home)/pool.conf"
+    if [[ -r "$pc" && -f "$pc" ]]; then
+        local wrc=0
+        while IFS= read -r line || [[ -n "$line" ]]; do
+            line=${line//$'\r'/}
+            [[ -n "${line//[[:space:]]/}" && "$line" != '#'* ]] || continue
+            wname="" wuser="" waddr="" wport=""
+            read -r wname wuser waddr wport _ <<<"$line" || true
+            [[ -n "$wname" && -n "$wuser" && -n "$waddr" ]] || continue
+            wport=${wport:-22}
+            [[ "$wuser" =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ && "$waddr" =~ ^[A-Za-z0-9._:-]+$ && "$waddr" != -* && "$wport" =~ ^[1-9][0-9]{0,4}$ ]] || continue
+            if [[ "$wport" == 22 ]]; then
+                ssh -o BatchMode=yes -o ConnectTimeout=10 -- "$wuser@$waddr" "bash -lc 'codeo serve register $cn $repo $base'" </dev/null >/dev/null || {
+                    echo "serve: warning: could not register $cn on pool worker $wname" >&2
+                    wrc=1
+                }
+            else
+                ssh -o BatchMode=yes -o ConnectTimeout=10 -p "$wport" -- "$wuser@$waddr" "bash -lc 'codeo serve register $cn $repo $base'" </dev/null >/dev/null || {
+                    echo "serve: warning: could not register $cn on pool worker $wname" >&2
+                    wrc=1
+                }
+            fi
+        done <"$pc"
+        if ((wrc != 0)); then
+            echo "serve: synced $cn (some pool workers did not answer; rerun codeo --project $cn serve sync once reachable)"
+            return 1
+        fi
+    fi
+    echo "serve: synced $cn"
+}
+
+# cmd_holds <N> [<codename>]: print the container of issue N on this host, or none; fail when docker cannot answer.
 cmd_holds() {
     valid_number "$1" || die "bad issue number"
-    local name found cand rc
+    local cn=${2:-@CODENAME@} name found cand rc
+    [[ -z "${2:-}" ]] || valid_codename "$2" || die "bad project codename"
+    req_codename=$cn
     apply_host_env
-    name=$(serve_name "$1")
-    for cand in "$name" "@CODENAME@-$1"; do
+    name=$(serve_name "$1" "$cn")
+    for cand in "$name" "$cn-$1"; do
         [[ -n "$cand" ]] || continue
         found=$(docker ps -a --filter "name=^/$cand\$" --format '{{.Names}}' 2>/dev/null) || die "docker cannot answer"
         [[ -n "$found" ]] || continue
-        if [[ "$cand" == "@CODENAME@-$1" ]]; then
+        if [[ "$cand" == "$cn-$1" ]]; then
             rc=0
-            legacy_is_mine "$1" || rc=$?
+            legacy_is_mine "$1" "$cn" || rc=$?
             if ((rc == 2)); then die "docker cannot answer"; fi
             if ((rc != 0)); then continue; fi
         fi
@@ -1327,9 +1596,17 @@ main() {
             [[ $# -eq 3 ]] || usage
             cmd_deauthorize "$2" "$3"
             ;;
+        register)
+            [[ $# -eq 4 ]] || usage
+            cmd_register "$2" "$3" "$4"
+            ;;
+        sync)
+            [[ $# -eq 4 ]] || usage
+            cmd_sync "$2" "$3" "$4"
+            ;;
         holds)
-            [[ $# -eq 2 ]] || usage
-            cmd_holds "$2"
+            [[ $# -eq 2 || $# -eq 3 ]] || usage
+            cmd_holds "${@:2}"
             ;;
         env)
             [[ $# -eq 1 ]] || usage

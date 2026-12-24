@@ -1,9 +1,10 @@
-.\" codeo-template: 93
+.\" codeo-template: 95
 .TH CODEO 1 "2026-12-24" "codeo 1.8.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container or an sbx sandbox
 .SH SYNOPSIS
 .B codeo
+[\fB\-\-project\fR \fIcodename\fR]
 .I command
 [\fIargs\fR]
 .br
@@ -208,7 +209,13 @@ It exits 100 for a newer release, the same version with a differing file,
 a missing or differing completion, a host plugin or home checkout update,
 or (in codeo's own repository) a host ahead of the latest release, which \fBupdate\fR moves back.
 .TP
-\fBcodeo serve\fR \fBinstall\fR|\fBuninstall\fR|\fBcheck\fR
+\fBcodeo project\fR \fBadd\fR [\fIpath\fR] [\fB\-\-codename\fR \fIname\fR] [\fB\-\-repo\fR \fIowner/name\fR] [\fB\-\-base\fR \fIbranch\fR]
+.br
+\fBcodeo project\fR \fBlist\fR | \fBls\fR | \fBuse\fR \fIcodename\fR | \fBuse \-\-unset\fR | \fBremove\fR \fIcodename\fR | \fBrm\fR \fIcodename\fR | \fBcurrent\fR
+Manage the per\-user project registry (\fB${XDG_CONFIG_HOME:\-~/.config}/codeo/projects.json\fR) so one \fB~/.local/bin/codeo\fR installation can operate multiple repositories without overwriting binaries, man pages, completions, or per\-project state.
+When running another command, the target project resolves in order: \fB\-\-project\fR \fIcodename\fR, an enclosing checkout's \fB.codeo/config.json\fR, the saved default project, or the sole registered project; with multiple projects registered and no default outside a checkout, codeo stops and lists them.
+.TP
+\fBcodeo serve\fR \fBinstall\fR|\fBuninstall\fR|\fBcheck\fR|\fBsync\fR
 .br
 \fBcodeo serve add\fR \fIname\fR \fIuser\fR@\fIaddress\fR[:\fIport\fR]
 .br
@@ -231,11 +238,12 @@ The pool is the file \fBpool.conf\fR in the serve home (\fB$CODEO_HOME\fR), one 
 A host has one role, \fBcontroller\fR, \fBworker\fR or \fBunconfigured\fR: a pool has one controller; every other host is a worker, and \fBadd\fR, \fBremove\fR, \fBhosts\fR, \fBhome\fR, \fBgo\fR and \fBdone\fR run only on the controller.
 \fBcheck\fR prints a \fBrole:\fR line with the role it finds; \fBuninstall\fR on a worker with a name needs neither \fBgh\fR nor Docker, and on an unnamed worker it also clears the volume when \fBgh\fR and Docker answer.
 \fBauthorize\fR \fItype\fR \fIblob\fR \fIname\fR [\fIlogin\fR] and \fBdeauthorize\fR \fItype\fR \fIblob\fR are the verbs \fBadd\fR and \fBremove\fR run over SSH on the other host.
-\fBholds\fR \fIN\fR is what the holder lookup of \fBcodeo shell\fR, \fBrm\fR and \fBdone\fR asks each host.
+\fBholds\fR \fIN\fR is what the holder lookup of \fBcodeo shell\fR, \fBrm\fR and \fBdone\fR asks each host (with an optional \fIcodename\fR for multi\-project pools).
+\fBregister\fR \fIcodename\fR \fIowner/name\fR \fIbaseBranch\fR records a trusted project mapping on the host over SSH, and \fBsync\fR pushes registered projects and the shared controller key and pool to volumes and enrolled workers.
 \fBenv\fR prints the docker settings the host recorded; \fBshell\fR and \fBrm\fR on a pool host read it over SSH.
 None of them is run by hand.
 .TP
-\fBcodeo gate\fR \fBrun\fR \fIPR#\fR [\fB\-\-dry\-run\fR|\fB\-\-no\-merge\fR]
+\fBcodeo gate\fR [\fB\-\-project\fR \fIcodename\fR] \fBrun\fR \fIPR#\fR [\fB\-\-dry\-run\fR|\fB\-\-no\-merge\fR]
 .br
 \fBcodeo gate\fR \fBqueue\fR|\fBunqueue\fR [\fIPR#\fR]
 .br
@@ -262,6 +270,21 @@ zsh finds its file when the directory is on \fBfpath\fR before \fBcompinit\fR ru
 With no argument, print the overview of codeo and its commands.
 With a command name, print that command's help, the same text \fBcodeo \fIcommand\fB \-\-help\fR prints.
 .SH OPTIONS
+.TP
+\fB\-\-project\fR \fIcodename\fR
+Target a registered project instead of auto\-detecting from the current directory or the saved default.
+.TP
+\fB\-\-codename\fR \fIname\fR
+Supply or override the project codename (\fBproject add\fR).
+.TP
+\fB\-\-repo\fR \fIowner/name\fR
+Supply or override the GitHub repository slug (\fBproject add\fR).
+.TP
+\fB\-\-base\fR \fIbranch\fR
+Supply or override the base branch (\fBproject add\fR, default \fBmain\fR).
+.TP
+\fB\-\-unset\fR
+Clear the saved default project (\fBproject use\fR).
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help and exit.

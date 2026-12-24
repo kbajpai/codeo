@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 12
+# codeo-template: 13
 # The home container's client for the host service (codeo-serve.sh on the host). It asks the host over
 # ssh to start or report an issue's dev container, with the key, known_hosts and client.conf that the
 # host's `codeo-serve.sh install` put on the volume mounted at ~/.config/codeo-serve. It needs only ssh
@@ -92,6 +92,9 @@ valid_branch() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && "$1" != *..* ]]; }
 # valid_name <word>: only A-Za-z0-9._- and no leading dash (a user or host name).
 valid_name() { [[ "$1" =~ ^[A-Za-z0-9._][A-Za-z0-9._-]*$ ]]; }
 
+# valid_codename <name>: 2-30 lowercase letters, digits and single hyphens, starting with a letter.
+valid_codename() { [[ "$1" =~ ^[a-z][a-z0-9]*(-[a-z0-9]+)*$ && ${#1} -ge 2 && ${#1} -le 30 ]]; }
+
 # Arguments: help wins anywhere before a lone --.
 for a in "$@"; do
     [[ "$a" == -- ]] && break
@@ -143,6 +146,20 @@ fi
 if ! command -v ssh >/dev/null 2>&1; then
     echo "home-launch: ssh is not installed" >&2
     exit 3
+fi
+
+# Optional project codename written into the mounted serve volume for multi-project shared host services.
+proj=""
+if [[ -r "$dir/project" && -f "$dir/project" ]]; then
+    IFS= read -r proj <"$dir/project" || true
+    proj=${proj//$'\r'/}
+    [[ -z "$proj" ]] || valid_codename "$proj" || refuse "project file has an invalid codename"
+fi
+if [[ -n "$proj" ]]; then
+    case "$verb" in
+        start) words[3]=$proj ;;
+        status) words[2]=$proj ;;
+    esac
 fi
 
 # bounded <seconds> <command...>: run the command, and stop it after that many seconds (status 124). A background
@@ -222,10 +239,13 @@ pool_main() {
         printf '%s' "$l"
     }
 
-    # Ask every host: status <N> for start and status, ping for ping.
+    # Ask every host: status <N> [<project>] for start and status, ping for ping.
     local answered=0 last_err usable=0
     qwords[0]=$verb
-    if [[ "$verb" != ping ]]; then qwords[0]=status qwords[1]=${words[1]}; fi
+    if [[ "$verb" != ping ]]; then
+        qwords[0]=status qwords[1]=${words[1]}
+        [[ -z "$proj" ]] || qwords[2]=$proj
+    fi
     for ((i = 0; i < n; i++)); do
         pool_ssh "$i" "${qwords[@]}"
         pline[i]=$(serve_line "$i")
