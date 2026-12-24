@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is clear on `73eb5a7`. Next is `/codeo:close`.
+Round 2 is clear on `4d9a530`. Next is `/codeo:close` / `codeo gate`.
 
 ## Questions
 
@@ -67,6 +67,28 @@ None (all Round 1 review findings resolved on `73eb5a7`).
 
 **Verdict: clear — forward to `/codeo:close`.**
 
+### Round 2 — 2026-12-24
+
+Graded base: a711dc334815b7a738248a53d5e46a1abeda4aec
+
+Graded commit: `4d9a530`.
+
+#### Commands
+
+- `bash scripts/containers.sh --check`: all 21 managed files `ok`, exit 0.
+- `bash tools/shellcheck.sh`: exit 0.
+- `bash tests/host-launch.test.sh`: `all cases passed`, exit 0.
+- `bash tests/container-runtime.test.sh`: `all cases passed`, exit 0.
+- `bash tests/release.test.sh`: `all cases passed`, exit 0.
+- `bash tests/gnu-free-release.test.sh`: `all cases passed`, exit 0.
+
+#### Findings
+
+None (fixed `t_quiet_failed_chown_names_the_step` by keeping `docker_step`'s `die` in the parent shell via `created_cleanup_name` instead of a subshell).
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-24 — round 1: clear on 73eb5a7 (after 2 independent review passes) · cost: unavailable · time: unavailable
+- 2026-12-24 — round 2: clear on 4d9a530 (gate fix for `host-launch.test.sh` `chown` error line) · cost: unavailable · time: unavailable
