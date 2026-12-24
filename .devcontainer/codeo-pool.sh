@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 34
+# codeo-template: 35
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -106,6 +106,42 @@ valid_user() { [[ "$1" =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ ]]; }
 valid_login() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,38}$ ]]; }
 valid_address() { [[ "$1" =~ ^[A-Za-z0-9._:-]+$ && "$1" != -* ]]; }
 valid_port() { [[ "$1" =~ ^[1-9][0-9]{0,4}$ ]] && (($1 <= 65535)); }
+valid_codename() { [[ "$1" =~ ^[a-z][a-z0-9]*(-[a-z0-9]+)*$ && ${#1} -ge 2 && ${#1} -le 30 ]]; }
+valid_repo_slug() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9._-]+$ && "$1" != *TODO-set-me* ]]; }
+valid_base_branch() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && "$1" != *..* && "$1" != TODO-set-me ]]; }
+
+# register_projects_on <user> <address> <port> <name>: register all known projects (from serve-projects.conf and
+# projects.json) on a newly enrolled pool worker; non-fatal warning on stderr if any registration fails.
+register_projects_on() {
+    local u=$1 a=$2 p=$3 wname=$4 pf xbase pjson line cn repo base extra seen=" "
+    pf="$(serve_home)/serve-projects.conf"
+    if [[ -r "$pf" && -f "$pf" ]]; then
+        while IFS= read -r line || [[ -n "$line" ]]; do
+            line=${line//$'\r'/}
+            [[ -n "${line//[[:space:]]/}" && "$line" != '#'* ]] || continue
+            cn="" repo="" base="" extra=""
+            # shellcheck disable=SC2162
+            read cn repo base extra <<<"$line" || true
+            [[ -z "$extra" ]] && valid_codename "$cn" && valid_repo_slug "$repo" && valid_base_branch "$base" || continue
+            [[ "$seen" != *" $cn "* ]] || continue
+            seen="$seen$cn "
+            remote "$u" "$a" "$p" "register $cn $repo $base" >/dev/null 2>&1 ||
+                echo "pool: warning: could not register project $cn on $wname" >&2
+        done <"$pf"
+    fi
+    xbase=${XDG_CONFIG_HOME:-}
+    [[ "$xbase" == /* ]] || xbase="${HOME:-}/.config"
+    pjson="$xbase/codeo/projects.json"
+    if [[ -r "$pjson" && -f "$pjson" ]] && command -v jq >/dev/null 2>&1; then
+        while IFS=$'\t' read -r cn repo base; do
+            valid_codename "$cn" && valid_repo_slug "$repo" && valid_base_branch "$base" || continue
+            [[ "$seen" != *" $cn "* ]] || continue
+            seen="$seen$cn "
+            remote "$u" "$a" "$p" "register $cn $repo $base" >/dev/null 2>&1 ||
+                echo "pool: warning: could not register project $cn on $wname" >&2
+        done < <(jq -r '(.projects // {}) | to_entries[] | [.key, .value.repo, (.value.baseBranch // "main")] | @tsv' "$pjson" 2>/dev/null || true)
+    fi
+}
 
 # default_home, serve_home: where serve.conf and the pool files live. Keep in step with codeo-serve.sh.
 default_home() {
@@ -469,6 +505,7 @@ cmd_add() {
     fi
     trap - INT TERM HUP
     rm -rf "$snap"
+    register_projects_on "$user" "$address" "$port" "$name"
     echo "pool: added $name ($platform)"
 }
 
@@ -530,15 +567,15 @@ cmd_hosts() {
 # or the legacy codeo-<N> whose codeo.owner label is the login (any case; the rule `owner_is_mine` in .devcontainer/codeo
 # uses). A machine with no docker has none (1); a docker that does not answer is 2.
 local_has() {
-    local listing slug raw label a b
+    local cn=${2:-codeo} listing slug raw label a b
     command -v docker >/dev/null 2>&1 || return 1
     raw=$(owner_raw) || exit 1
     slug=$(owner_slug "$raw") || exit 1
     listing=$(docker ps -a --format '{{.Names}}' 2>/dev/null </dev/null) || return 2
-    if grep -qxF -e "codeo-$slug-$1" <<<"$listing"; then return 0; fi
-    grep -qxF -e "codeo-$1" <<<"$listing" || return 1
+    if grep -qxF -e "$cn-$slug-$1" <<<"$listing"; then return 0; fi
+    grep -qxF -e "$cn-$1" <<<"$listing" || return 1
     # the legacy container exists: its owner label says whose it is
-    label=$(docker inspect --type container --format '{{ index .Config.Labels "codeo.owner" }}' "codeo-$1" 2>/dev/null </dev/null) || return 2
+    label=$(docker inspect --type container --format '{{ index .Config.Labels "codeo.owner" }}' "$cn-$1" 2>/dev/null </dev/null) || return 2
     label=${label//$'\r'/}
     label=${label//$'\n'/}
     if [[ "$label" == '<no value>' ]]; then label=''; fi
@@ -592,32 +629,34 @@ pool_timeout() {
     [[ "$t" =~ ^[0-9]+$ ]] && ((10#$t > 0)) || t=20
     printf '%s' "$((10#$t))"
 }
-# holds_on <user> <address> <port> <N>: succeed when that host says it holds the container; 2 when it did not answer,
-# 6 when it was reached but its docker did not answer within CODEO_POOL_TIMEOUT seconds.
+# holds_on <user> <address> <port> <N> [<codename>]: succeed when that host says it holds the container; 2 when it did
+# not answer, 6 when it was reached but its docker did not answer within CODEO_POOL_TIMEOUT seconds.
 holds_on() {
-    local ans brc=0
+    local ans brc=0 hcmd="codeo serve holds $4"
+    [[ -z "${5:-}" ]] || hcmd="codeo serve holds $4 $5"
     # ssh itself is the backgrounded command (not the remote function around it), so the bound kills it and nothing keeps
     # the output open; no pkill is needed.
     if [[ "$3" == 22 ]]; then
-        ans=$(bounded "$(pool_timeout)" ssh -o BatchMode=yes -o ConnectTimeout=10 -- "$1@$2" "bash -lc 'codeo serve holds $4'" </dev/null 2>/dev/null) || brc=$?
+        ans=$(bounded "$(pool_timeout)" ssh -o BatchMode=yes -o ConnectTimeout=10 -- "$1@$2" "bash -lc '$hcmd'" </dev/null 2>/dev/null) || brc=$?
     else
-        ans=$(bounded "$(pool_timeout)" ssh -o BatchMode=yes -o ConnectTimeout=10 -p "$3" -- "$1@$2" "bash -lc 'codeo serve holds $4'" </dev/null 2>/dev/null) || brc=$?
+        ans=$(bounded "$(pool_timeout)" ssh -o BatchMode=yes -o ConnectTimeout=10 -p "$3" -- "$1@$2" "bash -lc '$hcmd'" </dev/null 2>/dev/null) || brc=$?
     fi
     if [[ "$brc" == 124 ]]; then return 6; fi
     if [[ "$brc" != 0 ]]; then return 2; fi
     case "$ans" in *'serve: holds '*) return 0 ;; *) return 1 ;; esac
 }
 
-# cmd_holder <N>: print local or the pool name of the host that holds the issue's container. Exit 3 when no host holds
+# cmd_holder <N> [<codename>]: print local or the pool name of the host that holds the issue's container. Exit 3 when no host holds
 # it (every host answered), 4 when none does and this machine's docker did not answer, 5 when none answered yes but a
 # host did not answer (it may hold it), 1 for several holders or any other failure.
 cmd_holder() {
-    local n=$1 entries tracked name user address port rc held="" down="" count=0 lrc=0 trc=""
+    local n=$1 proj=${2:-} entries tracked name user address port rc held="" down="" count=0 lrc=0 trc=""
     valid_issue "$n" || die "bad issue number"
+    [[ -z "$proj" ]] || valid_codename "$proj" || die "bad project codename"
     [[ -f "$(pool_conf)" ]] || { echo local; return 0; }
     entries=$(pool_lines) || exit 1
     [[ -n "$entries" ]] || { echo local; return 0; }
-    local_has "$n" || lrc=$?
+    local_has "$n" "$proj" || lrc=$?
     if [[ "$lrc" == 0 ]]; then echo local; return 0; fi
     tracked=$(tracked_holder "$n")
     # A tracked local is not believed here: local_has said no above, and every installed machine can be recorded as local.
@@ -626,7 +665,7 @@ cmd_holder() {
         while read -r name user address port; do
             [[ "$name" == "$tracked" ]] || continue
             rc=0
-            holds_on "$user" "$address" "$port" "$n" || rc=$?
+            holds_on "$user" "$address" "$port" "$n" "$proj" || rc=$?
             if [[ "$rc" == 0 ]]; then echo "$name"; return 0; fi
             trc=$rc # (its answer stands: the loop below does not ask this host again)
         done <<<"$entries"
@@ -637,7 +676,7 @@ cmd_holder() {
         if [[ -n "$tracked" && "$name" == "$tracked" && -n "$trc" ]]; then
             rc=$trc
         else
-            holds_on "$user" "$address" "$port" "$n" || rc=$?
+            holds_on "$user" "$address" "$port" "$n" "$proj" || rc=$?
         fi
         case "$rc" in
             0) held="$held $name"; count=$((count + 1)) ;;
@@ -673,9 +712,18 @@ valid_conf_setting() {
     [[ "$1" =~ ^[A-Za-z0-9._/+:][A-Za-z0-9._/+:-]*$ ]]
 }
 
-# cmd_run <host> shell|rm <N> [--force]: run codeo on the pool host over the engineer's own ssh login and return ssh's
-# status. The verb and the flag are chosen here from a fixed list; the number and the host's fields are validated.
+# cmd_run [--project <codename>] <host> shell|rm <N> [--force]: run codeo on the pool host over the engineer's own ssh
+# login and return ssh's status. The verb and flags are chosen here from a fixed list; every field is validated.
 cmd_run() {
+    local proj="" pflag=""
+    if [[ "${1:-}" == --project ]]; then
+        [[ $# -ge 2 ]] || usage
+        valid_codename "$2" || die "bad project codename"
+        proj=$2
+        pflag="--project $proj "
+        shift 2
+    fi
+    [[ $# -eq 3 || $# -eq 4 ]] || usage
     local host=$1 verb=$2 n=$3 flag="" entries name user address port found=0
     valid_pool_name "$host" || die "bad host name"
     valid_issue "$n" || die "bad issue number"
@@ -709,9 +757,9 @@ cmd_run() {
     set -- -o BatchMode=yes -o ConnectTimeout=10
     [[ "$port" == 22 ]] || set -- "$@" -p "$port"
     if [[ "$verb" == shell ]]; then
-        ssh -t "$@" -- "$user@$address" "bash -lc '${exports}codeo shell $n --container'"
+        ssh -t "$@" -- "$user@$address" "bash -lc '${exports}codeo ${pflag}shell $n --container'"
     else
-        ssh "$@" -- "$user@$address" "bash -lc '${exports}codeo rm $n$flag --container'" </dev/null
+        ssh "$@" -- "$user@$address" "bash -lc '${exports}codeo ${pflag}rm $n$flag --container'" </dev/null
     fi
 }
 
@@ -861,11 +909,11 @@ main() {
             cmd_remove "$1"
             ;;
         holder)
-            [[ $# -eq 1 ]] || usage
-            cmd_holder "$1"
+            [[ $# -eq 1 || $# -eq 2 ]] || usage
+            cmd_holder "$@"
             ;;
         run)
-            [[ $# -eq 3 || $# -eq 4 ]] || usage
+            [[ $# -ge 3 && $# -le 6 ]] || usage
             cmd_run "$@"
             ;;
         list)

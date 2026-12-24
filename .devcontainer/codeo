@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 211
+# codeo-template: 215
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -135,7 +135,7 @@ gh_git_run() {
 
 # src_raw_url <ref> <repo-path>: the public raw URL of a release file, which no token ever goes to.
 src_raw_url() {
-    printf 'https://raw.githubusercontent.com/kbajpai/codeo/%s/%s\n' "$1" "$2"
+    printf 'https://raw.githubusercontent.com/%s/%s/%s\n' "$proj_repo_slug" "$1" "$2"
 }
 
 # src_url <ref> <repo-path>: the URL a release file is fetched from. CODEO_RAW_URL names the whole base (trailing
@@ -147,7 +147,7 @@ src_url() {
         while [[ "$base" == */ ]]; do base=${base%/}; done
         printf '%s/%s\n' "$base" "$2"
     elif [[ -n "$gh_tok" ]]; then
-        printf 'https://api.github.com/repos/kbajpai/codeo/contents/%s?ref=%s\n' "$2" "$1"
+        printf 'https://api.github.com/repos/%s/contents/%s?ref=%s\n' "$proj_repo_slug" "$2" "$1"
     else
         src_raw_url "$1" "$2"
     fi
@@ -422,7 +422,7 @@ wants_help() {
         fi
         case "$a" in
             --) return 1 ;;
-            --override) skip=1 ;;
+            --override | --project) skip=1 ;;
             -h | --help) return 0 ;;
         esac
     done
@@ -454,27 +454,395 @@ valid_branch() {
     [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && "$1" != *..* ]]
 }
 
-# default_home: print the default internal directory when CODEO_HOME is unset: legacy $HOME/codeo when it
-# already exists as a directory and is not a git checkout, else ${XDG_DATA_HOME:-$HOME/.local/share}/codeo
-# (honouring XDG_DATA_HOME when absolute). Keep in step with codeo-serve.sh, codeo-pool.sh, codeo-container.sh
-# and codeo-host.sh.
-default_home() {
-    local xdg
-    if [[ -n "${HOME:-}" && -d "$HOME/codeo" && ! -e "$HOME/codeo/.git" ]]; then
-        printf '%s\n' "$HOME/codeo"
+# Active project settings: initialized from the rendered template defaults and overridden by project_resolve
+# from --project, an enclosing .codeo/config.json, or the per-user project registry (projects.json).
+# upd_codename stays on its own line for install.sh's cli_launcher_own and adopted-command tooling.
+upd_codename=codeo
+proj_builtin_codename=$upd_codename
+proj_codename=$upd_codename
+proj_repo_slug=kbajpai/codeo
+proj_base_branch=main
+proj_raw_default="https://raw.githubusercontent.com/kbajpai/codeo/main"
+proj_path=""
+proj_source=builtin
+proj_flag=""
+
+# valid_codename <name>: 2-30 lowercase letters, digits and single hyphens, starting with a letter.
+valid_codename() {
+    [[ "$1" =~ ^[a-z][a-z0-9]*(-[a-z0-9]+)*$ && ${#1} -ge 2 && ${#1} -le 30 ]]
+}
+
+# valid_repo_slug <owner/name>: GitHub owner/name, rejecting TODO-set-me.
+valid_repo_slug() {
+    [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9._-]+$ && "$1" != *TODO-set-me* ]]
+}
+
+# valid_base_branch <branch>: a valid branch name, rejecting TODO-set-me.
+valid_base_branch() {
+    valid_branch "$1" && [[ "$1" != TODO-set-me ]]
+}
+
+# projects_file: print the per-user project registry path (${XDG_CONFIG_HOME:-$HOME/.config}/codeo/projects.json),
+# ignoring a relative XDG_CONFIG_HOME; returns 1 when both XDG_CONFIG_HOME and HOME are unusable.
+projects_file() {
+    local base=${XDG_CONFIG_HOME:-}
+    [[ "$base" == /* ]] || base=""
+    if [[ -z "$base" ]]; then
+        [[ -n "${HOME:-}" ]] || return 1
+        base=$HOME/.config
+    fi
+    while [[ "$base" == */ && "$base" != / ]]; do base=${base%/}; done
+    printf '%s/codeo/projects.json\n' "$base"
+}
+
+# projects_need_jq: die clearly when jq is missing for registry operations.
+projects_need_jq() {
+    command -v jq >/dev/null 2>&1 || die "jq is required to read or write the project registry"
+}
+
+# projects_check_json <file>: verify <file> is a valid projects.json object; dies on corruption.
+projects_check_json() {
+    local f=$1
+    [[ -e "$f" ]] || return 0
+    projects_need_jq
+    jq -e 'type == "object" and ((has("projects") | not) or (.projects | type) == "object") and ((has("default") | not) or (.default | type) == "string")' \
+        "$f" >/dev/null 2>&1 || die "project registry $f is invalid JSON or has the wrong shape"
+}
+
+# projects_refuse_link <file>: refuse writing through a symlink (live or dangling).
+projects_refuse_link() {
+    if [[ -L "$1" ]]; then
+        die "project registry $1 is a symbolic link (to $(readlink "$1")); edit the target or remove the link"
+    fi
+}
+
+# projects_write <file> <jq-program> [<jq-args>...]: atomically rewrite <file> under umask 077 (0700 dir, 0600 file).
+projects_write() {
+    local f=$1 prog=$2 dir tmp
+    shift 2
+    projects_need_jq
+    projects_refuse_link "$f"
+    projects_check_json "$f"
+    dir=$(dirname "$f")
+    (
+        umask 077
+        mkdir -p "$dir" || exit 1
+        tmp=$(mktemp "$dir/.projects.json.XXXXXX") || exit 1
+        if { if [[ -e "$f" ]]; then jq "$@" "$prog" "$f"; else printf '{"projects":{}}\n' | jq "$@" "$prog"; fi; } >"$tmp"; then
+            mv -f "$tmp" "$f"
+        else
+            rm -f "$tmp"
+            exit 1
+        fi
+    ) || die "could not write project registry $f"
+}
+
+# projects_load_entry <file> <codename>: load project <codename> from <file> into proj_*; returns 1 if absent.
+projects_load_entry() {
+    local f=$1 name=$2 repo base path
+    projects_need_jq
+    jq -e --arg c "$name" '(.projects // {}) | has($c)' "$f" >/dev/null 2>&1 || return 1
+    repo=$(jq -r --arg c "$name" '.projects[$c].repo // ""' "$f" 2>/dev/null) || return 1
+    base=$(jq -r --arg c "$name" '.projects[$c].baseBranch // "main"' "$f" 2>/dev/null) || return 1
+    path=$(jq -r --arg c "$name" '.projects[$c].path // ""' "$f" 2>/dev/null) || return 1
+    valid_repo_slug "$repo" || die "project '$name' in $f has an invalid repo '$repo'"
+    valid_base_branch "$base" || die "project '$name' in $f has an invalid baseBranch '$base'"
+    if [[ -n "$path" && "$path" != /* ]]; then
+        die "project '$name' in $f has a non-absolute path '$path'"
+    fi
+    proj_codename=$name
+    proj_repo_slug=$repo
+    proj_base_branch=$base
+    proj_path=$path
+    upd_codename=$proj_codename
+    return 0
+}
+
+# project_detect_cwd: walk up from $PWD for .codeo/config.json; when found and usable, set proj_* and return 0.
+project_detect_cwd() {
+    local d=$PWD cfg cn owner name base f=""
+    [[ -n "${HOME:-}" || -n "${CODEO_HOME:-}" ]] || return 1
+    # When CODEO_HOME is pinned and no registry exists, keep the pinned home without forking jq.
+    f=$(projects_file 2>/dev/null) || f=""
+    if [[ -n "${CODEO_HOME:-}" && ( -z "$f" || ! -e "$f" ) ]]; then
+        return 1
+    fi
+    command -v jq >/dev/null 2>&1 || return 1
+    while :; do
+        if [[ -f "$d/.codeo/config.json" && -r "$d/.codeo/config.json" ]]; then
+            cfg="$d/.codeo/config.json"
+            break
+        fi
+        [[ "$d" != / && -n "$d" ]] || return 1
+        d=${d%/*}
+        [[ -n "$d" ]] || d=/
+    done
+    IFS=$'\t' read -r cn owner name base < <(
+        jq -r '[((.codename // "") | tostring), ((.repo | objects | .owner // "") | tostring), ((.repo | objects | .name // "") | tostring), ((.baseBranch // "main") | tostring)] | @tsv' \
+            "$cfg" 2>/dev/null
+    ) || return 1
+    valid_codename "$cn" || return 1
+    valid_repo_slug "$owner/$name" || return 1
+    valid_base_branch "$base" || return 1
+    proj_codename=$cn
+    proj_repo_slug="$owner/$name"
+    proj_base_branch=$base
+    proj_path=$d
+    proj_source=cwd
+    upd_codename=$proj_codename
+    return 0
+}
+
+# project_resolve: determine the active project in order: --project, cwd .codeo/config.json, saved default or sole
+# registered project in projects.json, else built-in defaults when no registry is populated.
+project_resolve() {
+    local f="" def="" count=0 sole="" names=""
+    f=$(projects_file 2>/dev/null) || f=""
+    if [[ -n "$proj_flag" ]]; then
+        if [[ -n "$f" && -e "$f" ]]; then
+            projects_check_json "$f"
+            if projects_load_entry "$f" "$proj_flag"; then
+                proj_source=flag
+                return 0
+            fi
+        fi
+        if [[ "$proj_flag" == "$proj_builtin_codename" ]]; then
+            proj_codename=$proj_builtin_codename
+            proj_repo_slug=kbajpai/codeo
+            proj_base_branch=main
+            proj_path=""
+            proj_source=flag
+            upd_codename=$proj_codename
+            return 0
+        fi
+        die "project '$proj_flag' is not registered; run 'codeo project list' or 'codeo project add'"
+    fi
+    if project_detect_cwd; then
+        return 0
+    fi
+    if [[ -n "$f" && -e "$f" ]] && command -v jq >/dev/null 2>&1; then
+        projects_check_json "$f"
+        def=$(jq -r '.default // ""' "$f" 2>/dev/null) || def=""
+        count=$(jq -r '(.projects // {}) | length' "$f" 2>/dev/null) || count=0
+        if [[ -n "$def" ]]; then
+            projects_load_entry "$f" "$def" ||
+                die "default project '$def' in $f is not registered; run 'codeo project use <codename>' or 'codeo project use --unset'"
+            proj_source=default
+            return 0
+        fi
+        if ((count == 1)); then
+            sole=$(jq -r '(.projects // {}) | keys[0]' "$f" 2>/dev/null) || sole=""
+            if [[ -n "$sole" ]] && projects_load_entry "$f" "$sole"; then
+                proj_source=sole
+                return 0
+            fi
+        fi
+        if ((count > 1)); then
+            names=$(jq -r '(.projects // {}) | keys | join(", ")' "$f" 2>/dev/null) || names=""
+            die "multiple projects registered ($names); pass --project <codename>, run inside a project checkout, or set a default with: codeo project use <codename>"
+        fi
+    fi
+    proj_source=builtin
+    upd_codename=$proj_codename
+    return 0
+}
+
+# extract_project_flag <args...>: remove --project <codename> occurrences before -- from ARGS, setting proj_flag.
+extract_project_flag() {
+    local -a epf_in=("$@") epf_out=()
+    local i=0 seen="" a val
+    while ((i < ${#epf_in[@]})); do
+        a=${epf_in[i]}
+        if [[ -z "$seen" && "$a" == -- ]]; then
+            seen=1
+            epf_out+=("$a")
+            i=$((i + 1))
+            continue
+        fi
+        if [[ -z "$seen" && "$a" == --project ]]; then
+            ((i + 1 < ${#epf_in[@]})) || short_usage "--project needs a codename"
+            val=${epf_in[i + 1]}
+            valid_codename "$val" || short_usage "--project must be a valid codename (2-30 lowercase letters, digits and single hyphens)"
+            proj_flag=$val
+            i=$((i + 2))
+            continue
+        fi
+        epf_out+=("$a")
+        i=$((i + 1))
+    done
+    ARGS=(${epf_out[@]+"${epf_out[@]}"})
+}
+
+# cmd_project add|list|ls|use|remove|rm|current: manage registered projects in projects.json.
+cmd_project() {
+    [[ $# -ge 1 ]] || short_usage
+    local sub=$1 f
+    shift
+    case "$sub" in
+        add)
+            local path="" cn="" repo="" base="" cfg="" existed=0
+            while [[ $# -gt 0 ]]; do
+                case "$1" in
+                    --codename)
+                        [[ $# -ge 2 ]] || short_usage "--codename needs a value"
+                        cn=$2
+                        shift
+                        ;;
+                    --repo)
+                        [[ $# -ge 2 ]] || short_usage "--repo needs <owner/name>"
+                        repo=$2
+                        shift
+                        ;;
+                    --base)
+                        [[ $# -ge 2 ]] || short_usage "--base needs a branch name"
+                        base=$2
+                        shift
+                        ;;
+                    -*) short_usage ;;
+                    *)
+                        [[ -z "$path" ]] || short_usage
+                        path=$1
+                        ;;
+                esac
+                shift
+            done
+            if [[ -n "$path" ]]; then
+                [[ -d "$path" ]] || die "project add: directory does not exist: $path"
+                path=$(cd "$path" && pwd -P) || die "project add: cannot resolve path: $path"
+                [[ -f "$path/.codeo/config.json" ]] || die "project add: no .codeo/config.json in $path"
+                cfg="$path/.codeo/config.json"
+            elif [[ -z "$cn" && -z "$repo" ]]; then
+                local d=$PWD
+                while :; do
+                    if [[ -f "$d/.codeo/config.json" ]]; then
+                        path=$d
+                        cfg="$d/.codeo/config.json"
+                        break
+                    fi
+                    [[ "$d" != / && -n "$d" ]] || break
+                    d=${d%/*}
+                    [[ -n "$d" ]] || d=/
+                done
+                [[ -n "$cfg" ]] || die "project add: not inside a codeo project checkout; pass <path> or --codename <name> --repo <owner/name>"
+            fi
+            projects_need_jq
+            if [[ -n "$cfg" ]]; then
+                local c_cn c_owner c_name c_base
+                c_cn=$(jq -r '(.codename // "") | tostring' "$cfg" 2>/dev/null) || die "project add: cannot read $cfg"
+                c_owner=$(jq -r '(.repo | objects | .owner // "") | tostring' "$cfg" 2>/dev/null) || c_owner=""
+                c_name=$(jq -r '(.repo | objects | .name // "") | tostring' "$cfg" 2>/dev/null) || c_name=""
+                c_base=$(jq -r '(.baseBranch // "main") | tostring' "$cfg" 2>/dev/null) || c_base="main"
+                [[ -n "$cn" ]] || cn=$c_cn
+                if [[ -z "$repo" && -n "$c_owner" && -n "$c_name" ]]; then repo="$c_owner/$c_name"; fi
+                [[ -n "$base" ]] || base=$c_base
+            fi
+            [[ -n "$base" ]] || base=main
+            [[ -n "$cn" ]] || die "project add: missing codename (set codename in .codeo/config.json or pass --codename)"
+            [[ -n "$repo" ]] || die "project add: missing repository (set repo.owner/repo.name in .codeo/config.json or pass --repo <owner/name>)"
+            valid_codename "$cn" || die "project add: invalid codename '$cn' (2-30 lowercase letters, digits and single hyphens)"
+            valid_repo_slug "$repo" || die "project add: invalid repo '$repo' (expected <owner/name>)"
+            valid_base_branch "$base" || die "project add: invalid base branch '$base'"
+            f=$(projects_file) || die "set XDG_CONFIG_HOME or HOME"
+            if [[ -e "$f" ]] && jq -e --arg c "$cn" '(.projects // {}) | has($c)' "$f" >/dev/null 2>&1; then
+                existed=1
+            fi
+            projects_write "$f" \
+                '.projects = ((.projects // {}) + {($c): ({repo: $r, baseBranch: $b} + (if $p != "" then {path: $p} else {} end))})' \
+                --arg c "$cn" --arg r "$repo" --arg b "$base" --arg p "$path"
+            if ((existed)); then
+                echo "project: updated $cn ($repo, base $base${path:+, path $path})"
+            else
+                echo "project: added $cn ($repo, base $base${path:+, path $path})"
+            fi
+            ;;
+        list | ls)
+            [[ $# -eq 0 ]] || short_usage
+            f=$(projects_file) || die "set XDG_CONFIG_HOME or HOME"
+            if [[ ! -e "$f" ]]; then
+                echo "no projects registered (built-in: $proj_builtin_codename)"
+                return 0
+            fi
+            projects_check_json "$f"
+            local count def
+            count=$(jq -r '(.projects // {}) | length' "$f")
+            if ((count == 0)); then
+                echo "no projects registered (built-in: $proj_builtin_codename)"
+                return 0
+            fi
+            def=$(jq -r '.default // ""' "$f")
+            printf '%-2s %-18s %-30s %-12s %s\n' "" "CODENAME" "REPO" "BASE" "PATH"
+            while IFS=$'\t' read -r c r b p; do
+                local mark=" "
+                [[ "$c" != "$def" ]] || mark="*"
+                printf '%-2s %-18s %-30s %-12s %s\n' "$mark" "$c" "$r" "$b" "${p:--}"
+            done < <(jq -r '(.projects // {}) | to_entries | sort_by(.key)[] | [.key, .value.repo, (.value.baseBranch // "main"), (.value.path // "-")] | @tsv' "$f")
+            ;;
+        use)
+            [[ $# -eq 1 ]] || short_usage
+            f=$(projects_file) || die "set XDG_CONFIG_HOME or HOME"
+            if [[ "$1" == --unset ]]; then
+                if [[ -e "$f" ]]; then
+                    projects_write "$f" 'del(.default)'
+                fi
+                echo "project: default unset"
+                return 0
+            fi
+            valid_codename "$1" || short_usage "invalid codename '$1'"
+            [[ -e "$f" ]] || die "project '$1' is not registered; run 'codeo project add' first"
+            projects_check_json "$f"
+            jq -e --arg c "$1" '(.projects // {}) | has($c)' "$f" >/dev/null 2>&1 ||
+                die "project '$1' is not registered; run 'codeo project list' or 'codeo project add'"
+            projects_write "$f" '.default = $c' --arg c "$1"
+            echo "project: default set to $1"
+            ;;
+        remove | rm)
+            [[ $# -eq 1 ]] || short_usage
+            valid_codename "$1" || short_usage "invalid codename '$1'"
+            f=$(projects_file) || die "set XDG_CONFIG_HOME or HOME"
+            [[ -e "$f" ]] || die "project '$1' is not registered"
+            projects_check_json "$f"
+            jq -e --arg c "$1" '(.projects // {}) | has($c)' "$f" >/dev/null 2>&1 ||
+                die "project '$1' is not registered"
+            projects_write "$f" 'del(.projects[$c]) | if .default == $c then del(.default) else . end' --arg c "$1"
+            echo "project: removed $1"
+            ;;
+        current)
+            [[ $# -eq 0 ]] || short_usage
+            project_resolve
+            local h
+            h=$(home_dir 2>/dev/null) || h="-"
+            printf 'codename=%s\nrepo=%s\nbase=%s\nsource=%s\nhome=%s\npath=%s\n' \
+                "$proj_codename" "$proj_repo_slug" "$proj_base_branch" "$proj_source" "$h" "${proj_path:--}"
+            ;;
+        *) short_usage ;;
+    esac
+}
+
+# default_home_for <codename>: default internal directory for <codename>: legacy $HOME/<codename> when it already
+# exists as a directory and is not a git checkout, else ${XDG_DATA_HOME:-$HOME/.local/share}/<codename>.
+default_home_for() {
+    local cn=$1 xdg
+    if [[ -n "${HOME:-}" && -d "$HOME/$cn" && ! -e "$HOME/$cn/.git" ]]; then
+        printf '%s\n' "$HOME/$cn"
         return 0
     fi
     if [[ "${XDG_DATA_HOME:-}" == /* ]]; then
         xdg=$XDG_DATA_HOME
         while [[ "$xdg" == */ && "$xdg" != / ]]; do xdg=${xdg%/}; done
-        printf '%s\n' "${xdg%/}/codeo"
+        printf '%s\n' "${xdg%/}/$cn"
         return 0
     fi
     [[ -n "${HOME:-}" ]] || return 1
-    printf '%s\n' "$HOME/.local/share/codeo"
+    printf '%s\n' "$HOME/.local/share/$cn"
 }
 
-# home_dir: print the directory holding the scripts and sandbox clones.
+# default_home: print the default internal directory for the active project when CODEO_HOME is unset.
+# Keep in step with codeo-serve.sh, codeo-pool.sh, codeo-container.sh and codeo-host.sh.
+default_home() {
+    default_home_for "$proj_codename"
+}
+
+# home_dir: print the directory holding the active project's scripts and sandbox clones.
 home_dir() {
     local d=${CODEO_HOME:-}
     if [[ -z "$d" ]]; then
@@ -484,11 +852,30 @@ home_dir() {
     printf '%s\n' "$d"
 }
 
-# serve_home: print the directory holding serve.conf and pool.conf (never dies).
+# shared_serve_home: print the primary codeo serve home when it already holds a serve.conf (shared host service).
+shared_serve_home() {
+    local d
+    d=$(default_home_for codeo 2>/dev/null) || return 1
+    [[ -r "$d/serve.conf" && -f "$d/serve.conf" ]] || return 1
+    printf '%s\n' "$d"
+}
+
+# serve_home: print the directory holding serve.conf and pool.conf (never dies). When neither CODEO_SERVE_HOME nor
+# CODEO_HOME is set and the active project has no serve.conf of its own, falls back to an installed shared host service
+# in codeo's primary home directory so one controller/worker setup serves every registered project.
 serve_home() {
+    local d s
     if [[ -n "${CODEO_SERVE_HOME:-}" ]]; then printf '%s\n' "$CODEO_SERVE_HOME"
     elif [[ -n "${CODEO_HOME:-}" ]]; then printf '%s\n' "$CODEO_HOME"
-    else default_home 2>/dev/null || printf '%s\n' "/nonexistent/codeo"
+    else
+        d=$(default_home 2>/dev/null) || { printf '%s\n' "/nonexistent/$proj_codename"; return 0; }
+        if [[ -r "$d/serve.conf" && -f "$d/serve.conf" ]]; then
+            printf '%s\n' "$d"
+        elif [[ "$proj_codename" != codeo ]] && s=$(shared_serve_home); then
+            printf '%s\n' "$s"
+        else
+            printf '%s\n' "$d"
+        fi
     fi
 }
 
@@ -581,7 +968,7 @@ NAME
   codeo - work a GitHub issue in a dev container or an sbx sandbox
 
 SYNOPSIS
-  codeo <command> [args]
+  codeo [--project <codename>] <command> [args]
   codeo -h | --help | help [<command>]
   codeo --version | -v
 
@@ -603,6 +990,7 @@ DESCRIPTION
     done        prove the issue finished and remove its container or sandbox
     default     show or set the default kind for issue
     engine      show or set the engine, claude or agy
+    project     manage registered projects for multi-repo use
     update      update codeo and its scripts
     serve       let the home container start issue containers (Linux, macOS or WSL2 host)
     gate        validate and merge pull requests on this machine
@@ -610,6 +998,7 @@ DESCRIPTION
     help        show help for codeo or one of its commands
 
 OPTIONS
+  --project <codename>  target a registered project instead of auto-detecting from cwd or the default
   -h, --help     print this help and exit
   --version, -v  print the codeo version
 
@@ -646,6 +1035,7 @@ ENVIRONMENT
                     unset or empty, the saved engine, else agy when ANTIGRAVITY_AGENT or ANTIGRAVITY_CONVERSATION_ID
                     is set or agy is on PATH and claude is not, else claude
   CODEO_AGY_PLUGINS_DIR  agy's installed plugins directory (default $HOME/.gemini/config/plugins)
+  XDG_CONFIG_HOME   where per-user config files (codeo/projects.json and codeo/gate.json) live when absolute (default ~/.config)
   GH_TOKEN, GITHUB_TOKEN
                     a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
                     API and git runs under a scoped credential helper, so a private repository works;
@@ -656,13 +1046,58 @@ EXAMPLES
   codeo help rm
 HELP
             ;;
+        project)
+            cat <<'HELP'
+NAME
+  codeo project - manage registered projects for multi-repo use
+
+SYNOPSIS
+  codeo project add [<path>] [--codename <name>] [--repo <owner/name>] [--base <branch>] | list | ls | use <codename> | use --unset | remove <codename> | rm <codename> | current
+
+DESCRIPTION
+  Manage the per-user project registry (${XDG_CONFIG_HOME:-~/.config}/codeo/projects.json) so one
+  ~/.local/bin/codeo installation can operate multiple codeo repositories without overwriting binaries,
+  man pages, completions, or per-project state. When running another codeo command, the target project
+  is chosen in order: --project <codename>, an enclosing checkout's .codeo/config.json, the saved default
+  project, or the sole registered project; when multiple projects are registered with no default outside
+  a checkout, codeo stops and lists them.
+
+OPTIONS
+  add          register a project from a checkout path (or cwd) or from --codename and --repo
+  list         list registered projects, marking the saved default
+  ls           alias of list
+  use          set the default project (<codename>) or clear it (--unset)
+  remove       unregister a project (leaves containers, clones, and $CODEO_HOME untouched)
+  rm           alias of remove
+  current      print the resolved active project, its source, home directory, and checkout path
+  --codename <name>    with add: override or supply the project codename
+  --repo <owner/name>  with add: override or supply the GitHub owner/name
+  --base <branch>      with add: override or supply the base branch (default main)
+  --unset      with use: clear the saved default project
+  -h, --help   print this help and exit
+
+EXIT STATUS
+  0  success
+  1  invalid registry, missing config, unregistered project, or write failure
+  2  usage error
+
+ENVIRONMENT
+  XDG_CONFIG_HOME  where codeo/projects.json lives when absolute (default ~/.config)
+
+EXAMPLES
+  codeo project list
+  codeo project current
+  codeo project add --codename backend --repo acme/backend --base main
+  codeo project use backend
+HELP
+            ;;
         gate)
             cat <<'HELP'
 NAME
   codeo gate - validate and merge pull requests on this machine
 
 SYNOPSIS
-  codeo gate run <PR#> [--dry-run|--no-merge] | next | watch [--interval <s>] [--once] | queue [<PR#>] | unqueue [<PR#>]
+  codeo gate [--project <codename>] run <PR#> [--dry-run|--no-merge] | next | watch [--interval <s>] [--once] | queue [<PR#>] | unqueue [<PR#>]
   | status | settings [--sources] | config set <key> <value> | config unset <key> | config get <key> | config show
 
 DESCRIPTION
@@ -670,13 +1105,16 @@ DESCRIPTION
   pull request against a fresh trial merge with the configured base branch on origin on this machine (optionally on a Mac over ssh)
   and merges it with gh pr merge --squash, one pull request at a time. run takes one PR, next takes the
   oldest queued one, watch loops next (re-reading its settings on each cycle), queue and unqueue add or remove gate.queueLabel via the GitHub REST API, and
-  status prints the effective settings (with sources), the lock holder and the queue. Merging needs
+  status prints the effective settings (with sources), the lock holder and the queue. Pass --project <codename>
+  to run against a registered project's recorded checkout path (useful for systemd template units such as
+  codeo-gate@<codename>.timer). Merging needs
   the effective gate.mode to be "local": your own setting (codeo gate config set mode local), else
   .codeo/config.json; --dry-run, queue, unqueue, status, settings and config work without it (and queue, unqueue
   and status need only gh, git and jq, so they work on macOS and in dev containers). The arguments and the exit
   status are those of gate.sh; codeo only finds the plugin (CODEO_ROOT, else the plugin registry).
 
 OPTIONS
+  --project <codename>  run against the recorded checkout path of registered project <codename>
   run <PR#>        validate and merge one pull request
   next             take the oldest queued pull request and run it
   watch            loop next until interrupted (re-reads settings each cycle); --interval <s> sets the pause (default 60), --once runs one cycle
@@ -795,7 +1233,7 @@ NAME
   codeo serve - let the home container start issue containers on this host, and on a pool of hosts
 
 SYNOPSIS
-  codeo serve install|uninstall|check
+  codeo serve install|uninstall|check|sync
   codeo serve add <name> <user>@<address>[:<port>]
   codeo serve remove <name>
   codeo serve hosts
@@ -825,12 +1263,14 @@ OPTIONS
   install      install the service
   uninstall    remove the service
   check        report whether the service is installed (does not contact sshd)
+  sync         sync registered projects and the shared controller key/pool to volumes and enrolled workers
   add          enrol the host <name> (<user>@<address>[:<port>], port 22 by default) in the pool
   remove       take the host <name> out of the pool
   hosts        list the pool, one "<name> <user>@<address>:<port>" per host
   authorize    <type> <blob> <name> [<login>]: authorize a pool key on this host (used over SSH by add)
   deauthorize  <type> <blob>: remove a pool key from this host (used over SSH by remove)
-  holds        <N>: report whether this host holds issue N's container (used over SSH)
+  register     <codename> <owner/repo> <baseBranch>: record a trusted project mapping on this host (used over SSH)
+  holds        <N> [<codename>]: report whether this host holds issue N's container (used over SSH)
   env          print the docker settings this host recorded (used over SSH by shell and rm on a pool host)
   -h, --help  print this help and exit
   --          end of options; an argument after it that begins with - is a usage error
@@ -1528,7 +1968,7 @@ comp_values() {
         [[ -n "$cur_val" ]] || return 0
         if [[ "$page" == serve ]]; then
             case "$cur_val" in
-                authorize | deauthorize | holds | env) return 0 ;;
+                authorize | deauthorize | register | holds | env) return 0 ;;
             esac
         fi
         printf '%s\t%s\n' "$cur_val" "$cur_desc"
@@ -1556,7 +1996,7 @@ comp_words() {
 # comp_single_value <cmd>: succeed when <cmd> takes at most one subcommand/value positional word.
 comp_single_value() {
     case "$1" in
-        help | default | engine | completion | serve | shell | open) return 0 ;;
+        help | default | engine | project | completion | serve | shell | open) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -1593,7 +2033,7 @@ HEAD
                 skip=0
             else
                 case "${COMP_WORDS[i]}" in
-                    --version | --override | --engine) skip=1 ;;
+                    --version | --override | --engine | --project | --codename | --repo | --base) skip=1 ;;
                     -*) ;;
                     *) pos=$((pos + 1)) ;;
                 esac
@@ -1602,7 +2042,7 @@ HEAD
         i=$((i + 1))
     done
     case "$prev" in
-        --version | --override) return 0 ;;
+        --version | --override | --project | --codename | --repo | --base) return 0 ;;
         --engine)
             _codeo_reply "claude agy" "$cur"
             return 0
@@ -1679,7 +2119,7 @@ comp_zsh() {
         '    done' \
         '    prev=$words[CURRENT-1]' \
         '    case "$prev" in' \
-        '        --version | --override) return 0 ;;' \
+        '        --version | --override | --project | --codename | --repo | --base) return 0 ;;' \
         '        --engine) compadd claude agy; return ;;' \
         '    esac' \
         '    for w in "${(@)words[3,CURRENT-1]}"; do' \
@@ -1687,7 +2127,7 @@ comp_zsh() {
         '            skip=0' \
         '        else' \
         '            case "$w" in' \
-        '                --version | --override | --engine) skip=1 ;;' \
+        '                --version | --override | --engine | --project | --codename | --repo | --base) skip=1 ;;' \
         '                -*) ;;' \
         '                *) pos=$((pos + 1)) ;;' \
         '            esac' \
@@ -1744,7 +2184,13 @@ cmd_help() {
 
 # raw_base: print the base URL the scripts are downloaded from.
 raw_base() {
-    printf '%s\n' "${CODEO_RAW_URL:-https://raw.githubusercontent.com/kbajpai/codeo/main}"
+    if [[ -n "${CODEO_RAW_URL:-}" ]]; then
+        printf '%s\n' "$CODEO_RAW_URL"
+    elif [[ "$proj_repo_slug" == "kbajpai/codeo" && "$proj_base_branch" == "main" ]]; then
+        printf '%s\n' "$proj_raw_default"
+    else
+        printf 'https://raw.githubusercontent.com/%s/%s\n' "$proj_repo_slug" "$proj_base_branch"
+    fi
 }
 
 # home_fetch <base> <repo-path> <dest>: download one script of the home directory, silently. With CODEO_RAW_URL
@@ -1753,7 +2199,7 @@ home_fetch() {
     if [[ -n "${CODEO_RAW_URL:-}" ]]; then
         fetch_curl -fsSL -o "$3" "$1/$2" 2>/dev/null
     else
-        fetch_src main "$2" -fsSL -o "$3" 2>/dev/null
+        fetch_src "$proj_base_branch" "$2" -fsSL -o "$3" 2>/dev/null
     fi
 }
 
@@ -1819,7 +2265,7 @@ branches_for() {
     local n=$1 dir repo_url b refs tmp
     local -a found=()
     dir=$(home_dir)
-    repo_url=${CODEO_REPO_URL:-https://github.com/kbajpai/codeo.git}
+    repo_url=${CODEO_REPO_URL:-https://github.com/$proj_repo_slug.git}
     gh_token_load || true
     exec 9>"$dir/.lookup.lock" || die "could not open the lookup lock in $dir"
     flock 9 || die "could not take the lookup lock in $dir"
@@ -1926,9 +2372,9 @@ container_name() {
     local raw slug
     raw=$(owner_raw) || exit 1
     slug=$(owner_slug "$raw") || exit 1
-    echo "codeo-$slug-$1"
+    echo "$proj_codename-$slug-$1"
 }
-legacy_name() { echo "codeo-$1"; }
+legacy_name() { echo "$proj_codename-$1"; }
 
 # url_norm <url>: print the url as host/path: lowercased, without the scheme, user[:password]@, a leading www., a
 # trailing / or .git, and with an scp-style host:path colon read as a slash.
@@ -1971,7 +2417,7 @@ redact_url() {
 # own) as url_norm reads it, without a leading github.com/, the same rule as the launcher's.
 repo_id() {
     local r
-    r=$(url_norm "${CODEO_REPO_URL:-https://github.com/kbajpai/codeo.git}")
+    r=$(url_norm "${CODEO_REPO_URL:-https://github.com/$proj_repo_slug.git}")
     printf '%s\n' "${r#github.com/}"
 }
 
@@ -2060,7 +2506,7 @@ commit_override() {
     tracker=${CODEO_TRACK:-$home/codeo-track.sh}
     [[ -f "$tracker" ]] || die "codeo-track.sh is not in $home, so the override cannot be recorded on the issue; nothing was touched (codeo update fetches it)"
     local rc=0
-    CODEO_REPO_URL="${CODEO_REPO_URL:-https://github.com/kbajpai/codeo.git}" "$BASH" "$tracker" override "$1" "$override_owner" "$override_words" </dev/null || rc=$?
+    CODEO_REPO_URL="${CODEO_REPO_URL:-https://github.com/$proj_repo_slug.git}" "$BASH" "$tracker" override "$1" "$override_owner" "$override_words" </dev/null || rc=$?
     if [[ "$rc" -eq 2 ]]; then
         die "codeo-track.sh refused the override command, so it was not recorded on issue #$1 (it may predate override: run codeo update); nothing was touched"
     elif [[ "$rc" -ne 0 ]]; then
@@ -2115,7 +2561,7 @@ local_checkout() {
     top=$(git rev-parse --show-toplevel 2>/dev/null) || return 0
     [[ -n "$top" && -f "$top/.devcontainer/Dockerfile" ]] || return 0
     origin=$(git remote get-url origin 2>/dev/null) || return 0
-    [[ "$(repo_slug "$origin")" == "$(repo_slug "https://github.com/kbajpai/codeo.git")" ]] || return 0
+    [[ "$(repo_slug "$origin")" == "$(repo_slug "https://github.com/$proj_repo_slug.git")" ]] || return 0
     printf '%s\n' "$top"
 }
 
@@ -2159,10 +2605,15 @@ holder_known=""
 pool_holder() {
     local n=$1 force=${2:-} script rc=0 kinds home
     [[ -z "$holder_known" && "$kind_flag" != sandbox ]] || return 0
+    local shome
     home=$(home_dir 2>/dev/null) || return 0 # a refused home directory is no pool; the local path says why
+    shome=$(serve_home)
     script="$home/codeo-pool.sh"
+    if [[ ! -f "$script" && -f "$shome/codeo-pool.sh" ]]; then
+        script="$shome/codeo-pool.sh"
+    fi
     if [[ ! -f "$script" ]]; then
-        if [[ -f "$home/pool.conf" ]]; then
+        if [[ -f "$shome/pool.conf" || -f "$home/pool.conf" ]]; then
             echo "codeo: pool.conf exists but codeo-pool.sh is not installed; run codeo serve hosts to fetch it" >&2
         fi
         return 0
@@ -2176,7 +2627,9 @@ pool_holder() {
     trap 'holder_restore; exit 143' TERM
     # (bash runs a trap only once the foreground child has ended, so an interrupt is answered after the lookup returns.)
     prog_transient_start "locating #$n across pool hosts..."
-    holder_host=$(cd "$home" && bash "$script" holder "$n" 2>"$holder_errf" </dev/null) || rc=$?
+    local -a hargs=(holder "$n")
+    [[ "$proj_codename" == "$proj_builtin_codename" ]] || hargs+=("$proj_codename")
+    holder_host=$(cd "$home" && CODEO_SERVE_HOME="$shome" CODEO_REPO_URL="${CODEO_REPO_URL:-https://github.com/$proj_repo_slug.git}" bash "$script" "${hargs[@]}" 2>"$holder_errf" </dev/null) || rc=$?
     prog_transient_clear
     if [[ "$rc" -ne 0 ]]; then
         holder_host=local
@@ -2200,18 +2653,24 @@ pool_holder() {
     # listing that fails or a missing sbx is no sandbox, and never blocks the remote holder.
     if [[ "$holder_host" != local && -z "$kind_flag" ]]; then
         local sbx listing
-        if sbx=$(sbx_prog) && listing=$("$sbx" ls 2>/dev/null) && sbx_has "codeo-$n" "$listing"; then
+        if sbx=$(sbx_prog) && listing=$("$sbx" ls 2>/dev/null) && sbx_has "$proj_codename-$n" "$listing"; then
             local remote=$holder_host
             holder_host=local
-            die "both a container (on $remote) and a sandbox (codeo-$n) exist; add --container or --sandbox to pick one"
+            die "both a container (on $remote) and a sandbox ($proj_codename-$n) exist; add --container or --sandbox to pick one"
         fi
     fi
 }
 
 # pool_run <host> shell|rm <N> [--force]: run the command on the pool host; its exit status is the result.
 pool_run() {
-    local rc=0
-    (cd "$(home_dir)" && bash "$(home_dir)/codeo-pool.sh" run "$@") || rc=$?
+    local rc=0 home shome script
+    local -a pargs=()
+    home=$(home_dir)
+    shome=$(serve_home)
+    script="$home/codeo-pool.sh"
+    [[ -f "$script" ]] || script="$shome/codeo-pool.sh"
+    [[ "$proj_codename" == "$proj_builtin_codename" ]] || pargs=(--project "$proj_codename")
+    (cd "$home" && CODEO_SERVE_HOME="$shome" bash "$script" run ${pargs[@]+"${pargs[@]}"} "$@") || rc=$?
     return "$rc"
 }
 
@@ -2317,7 +2776,7 @@ cmd_serve() {
     [[ $# -ge 1 ]] || short_usage
     local script=codeo-serve.sh
     case "$1" in
-        install | uninstall | check | hosts) [[ $# -eq 1 ]] || short_usage ;;
+        install | uninstall | check | hosts | sync) [[ $# -eq 1 ]] || short_usage ;;
         add)
             [[ $# -eq 3 ]] && serve_valid_name "$2" && serve_valid_target "$3" || short_usage
             ;;
@@ -2331,8 +2790,12 @@ cmd_serve() {
         deauthorize)
             [[ $# -eq 3 && "$2" =~ ^[a-z0-9@.-]+$ && "$3" =~ ^[A-Za-z0-9+/=]+$ ]] || short_usage
             ;;
+        register)
+            [[ $# -eq 4 ]] && valid_codename "$2" && valid_repo_slug "$3" && valid_base_branch "$4" || short_usage
+            ;;
         holds)
-            [[ $# -eq 2 && "$2" =~ ^[1-9][0-9]*$ ]] || short_usage
+            [[ $# -eq 2 || $# -eq 3 ]] && [[ "$2" =~ ^[1-9][0-9]*$ ]] || short_usage
+            [[ $# -eq 2 ]] || valid_codename "$3" || short_usage
             ;;
         env) [[ $# -eq 1 ]] || short_usage ;;
         *) short_usage ;;
@@ -2345,11 +2808,19 @@ cmd_serve() {
         *) ensure_home codeo-serve.sh codeo-pool.sh ;;
     esac
     case "$1" in
-        install | uninstall | check | add | remove)
+        install | uninstall | check | sync | add | remove)
             prog_transient_start "running codeo serve $1..."
             prog_transient_clear
             ;;
     esac
+    if [[ "$1" == sync ]]; then
+        CODEO_SERVE_HOME="$(serve_home)" run_script codeo-serve.sh sync "$proj_codename" "$proj_repo_slug" "$proj_base_branch"
+        return $?
+    fi
+    if [[ -z "${CODEO_SERVE_HOME:-}" && "$proj_codename" != "$proj_builtin_codename" ]]; then
+        CODEO_SERVE_HOME="$(serve_home)" run_script "$script" "$@"
+        return $?
+    fi
     run_script "$script" "$@"
 }
 
@@ -2358,6 +2829,17 @@ cmd_serve() {
 cmd_gate() {
     [[ $# -ge 1 ]] || short_usage
     local root
+    # When targeting a registered project outside its checkout, switch to its recorded path first.
+    if [[ -n "$proj_path" && "$proj_source" != cwd ]]; then
+        [[ -d "$proj_path" && -f "$proj_path/.codeo/config.json" ]] || {
+            echo "codeo: gate: recorded checkout path for project '$proj_codename' is missing ($proj_path); update it with: codeo project add <path>" >&2
+            exit 2
+        }
+        cd "$proj_path" || { echo "codeo: gate: cannot enter $proj_path" >&2; exit 2; }
+    elif [[ -n "$proj_flag" && -z "$proj_path" ]]; then
+        echo "codeo: gate: project '$proj_codename' has no recorded checkout path; run 'codeo project add <path>' or run 'codeo gate' inside its checkout" >&2
+        exit 2
+    fi
     # A set CODEO_HOST_MODE is left to upd_plugin_root, which finds nothing for any value but claude and agy.
     [[ -n "${CODEO_HOST_MODE:-}" ]] || engine_resolve ""
     root=$(upd_plugin_root)
@@ -2420,7 +2902,7 @@ sbx_has() {
 # or cannot be read (owner_gate then gives the verdict); another owner's legacy container does not count. A sandbox
 # counts only when the first column of a row of sbx ls is exactly codeo-<N>.
 host_kinds() {
-    local name="codeo-$1" cname lname listing failed=0 sbx label
+    local name="$proj_codename-$1" cname lname listing failed=0 sbx label
     cname=$(container_name "$1") || exit 1
     lname=$(legacy_name "$1")
     if command -v docker >/dev/null 2>&1; then
@@ -2465,9 +2947,9 @@ detect_kind() {
             ;;
         "")
             ((failed == 0)) || die "could not ask docker or sbx whether $cname exists; fix that, or pick one with --container or --sandbox"
-            die "no container $cname or sandbox codeo-$n found; start one with: codeo issue $n"
+            die "no container $cname or sandbox $proj_codename-$n found; start one with: codeo issue $n"
             ;;
-        *) die "both a container ($cname) and a sandbox (codeo-$n) exist; add --container or --sandbox to pick one" ;;
+        *) die "both a container ($cname) and a sandbox ($proj_codename-$n) exist; add --container or --sandbox to pick one" ;;
     esac
 }
 
@@ -2597,7 +3079,7 @@ cmd_shell() {
     ensure_home
     pool_holder "$target"
     if [[ "$holder_host" != local ]]; then
-        [[ -z "$override_words" ]] || die "--override cannot reach $holder_host, which holds codeo-$target; run codeo shell $target --override there"
+        [[ -z "$override_words" ]] || die "--override cannot reach $holder_host, which holds $proj_codename-$target; run codeo shell $target --override there"
         pool_run "$holder_host" shell "$target"
         exit $?
     fi
@@ -2624,7 +3106,7 @@ cmd_open() {
     [[ "$kind_flag" != sandbox || -z "$override_words" ]] || short_usage "--override applies only to a container, and the kind here is a sandbox"
     ensure_home
     pool_holder "$target"
-    [[ "$holder_host" == local ]] || die "codeo-$target is on pool host $holder_host; open does not support pool hosts"
+    [[ "$holder_host" == local ]] || die "$proj_codename-$target is on pool host $holder_host; open does not support pool hosts"
     local kind
     if [[ "$kind_flag" != sandbox ]]; then need_login; fi
     kind=$(detect_kind "$target" "$kind_flag")
@@ -2865,15 +3347,15 @@ cmd_list() {
         slug=$(owner_slug "$caller_login") || exit 1
         names=$(cut -f1 <<<"$listing")
         while IFS=$'\t' read -r name state status; do
-            if [[ "$name" == "codeo-$slug-home" ]]; then
+            if [[ "$name" == "$proj_codename-$slug-home" ]]; then
                 if ((pool_rows)); then continue; fi
                 # The caller's own home container, first in the table; nobody else's home is listed.
-                list_row "$name" "$state" "$status" "/workspaces/codeo-home"
+                list_row "$name" "$state" "$status" "/workspaces/$proj_codename-home"
                 kept+=("$name")
                 pre+=("0"$'\t'"0"$'\t'"home"$'\t'"container"$'\t'"$name"$'\t'"$list_state"$'\t'"$list_up"$'\t'"$list_tree"$'\t'"$list_fresh"$'\t'"$list_lock"$'\t'"$list_branch")
                 continue
             fi
-            [[ "$name" =~ ^codeo-($slug-)?([0-9]+)$ ]] || continue
+            [[ "$name" =~ ^$proj_codename-($slug-)?([0-9]+)$ ]] || continue
             n=${BASH_REMATCH[2]}
             kind=container
             if [[ -z "${BASH_REMATCH[1]}" ]]; then
@@ -2887,13 +3369,13 @@ cmd_list() {
                     kind=unowned
                 elif ! owner_is_mine "$owner"; then
                     continue
-                elif grep -qxF "codeo-$slug-$n" <<<"$names"; then
+                elif grep -qxF "$proj_codename-$slug-$n" <<<"$names"; then
                     continue # the same issue is listed under the login's name
                 fi
             fi
             # an unowned container is never probed
             dir=""
-            if [[ "$kind" != unowned ]]; then dir="/workspaces/codeo-$n"; fi
+            if [[ "$kind" != unowned ]]; then dir="/workspaces/$proj_codename-$n"; fi
             list_row "$name" "$state" "$status" "$dir"
             kept+=("$name")
             i=1
@@ -2999,7 +3481,7 @@ cmd_list() {
                 failed=1
             else
                 while IFS= read -r name; do
-                    [[ "$name" =~ ^codeo-$slug-([0-9]+|home)$ ]] || continue
+                    [[ "$name" =~ ^$proj_codename-$slug-([0-9]+|home)$ ]] || continue
                     ! grep -qxF "$name" <<<"$names" || continue
                     n=${BASH_REMATCH[1]}
                     if ((pool_rows)) && [[ "$n" == home ]]; then continue; fi
@@ -3031,7 +3513,7 @@ cmd_list() {
         failed=1
     else
         while read -r name agent status; do
-            [[ "$name" =~ ^codeo-([0-9]+)$ && "$agent" != AGENT ]] || continue
+            [[ "$name" =~ ^$proj_codename-([0-9]+)$ && "$agent" != AGENT ]] || continue
             n=${BASH_REMATCH[1]}
             [[ "$status" == [a-z]* ]] || status=${status#* }
             case "$status" in
@@ -3125,7 +3607,7 @@ stop_started() {
 # per kind found (up to 10 lines each) and returns 0 when clean, 1 when something would be lost, 2 when a docker exec
 # failed. Does not fetch, start or stop anything.
 container_read() {
-    local name="$1" dirty=0 out kind folder="/workspaces/codeo-${1##*-}" # the clone folder is named for the suffix, not the owner
+    local name="$1" dirty=0 out kind folder="/workspaces/${proj_codename:-codeo}-${1##*-}" # suffix, not owner
     local -A found=()
     local -a kinds=(status stash branch revs)
     found[status]=$(docker exec "$name" git -C "$folder" status --porcelain --untracked-files=normal 2>/dev/null </dev/null) || return 2
@@ -3190,7 +3672,7 @@ proof_fetch() {
 # With --no-restart the container is read once and never restarted. With --no-restart the caller is about to
 # refuse whatever the read finds, so a container it started is stopped again on a clean read too.
 container_check() {
-    local name=$1 listing state="" row rest started=0 listed=0 rc=0 quiet="" folder="/workspaces/codeo-${1##*-}"
+    local name=$1 listing state="" row rest started=0 listed=0 rc=0 quiet="" folder="/workspaces/${proj_codename:-codeo}-${1##*-}"
     [[ "${3:-}" == --quiet-stop ]] && quiet=1
     if listing=$(docker ps -a --format '{{.Names}} {{.State}}' 2>/dev/null); then
         listed=1
@@ -3237,7 +3719,7 @@ track_note=""
 track_mark() {
     local home tracker
     # shellcheck disable=SC2088 # the tilde is text for the message below; the fallback is not expanded
-    home=$(home_dir 2>/dev/null) || home="~/.local/share/codeo" # a missing HOME must not stop a removal
+    home=$(home_dir 2>/dev/null) || home="~/.local/share/$proj_codename" # a missing HOME must not stop a removal
     tracker=${CODEO_TRACK:-$home/codeo-track.sh}
     if [[ ! -f "$tracker" ]]; then
         [[ -n "$track_note" ]] ||
@@ -3246,7 +3728,7 @@ track_mark() {
         return 0
     fi
     local rc=0
-    CODEO_REPO_URL="${CODEO_REPO_URL:-https://github.com/kbajpai/codeo.git}" "$BASH" "$tracker" mark "$1" "$2" "$3" removed </dev/null || rc=$?
+    CODEO_REPO_URL="${CODEO_REPO_URL:-https://github.com/$proj_repo_slug.git}" "$BASH" "$tracker" mark "$1" "$2" "$3" removed </dev/null || rc=$?
     [[ "$rc" -eq 0 ]] || echo "note: the tracking comment was not updated (track mark exited $rc); see the track: line above" >&2
     return 0
 }
@@ -3288,7 +3770,7 @@ cmd_rm() {
     [[ -n "$n" ]] && valid_number "$n" || short_usage
     pool_holder "$n" "$force"
     if [[ "$holder_host" != local ]]; then
-        [[ -z "$override_words" ]] || die "--override cannot reach $holder_host, which holds codeo-$n; run codeo rm $n --override there"
+        [[ -z "$override_words" ]] || die "--override cannot reach $holder_host, which holds $proj_codename-$n; run codeo rm $n --override there"
         pool_run "$holder_host" rm "$n" ${force:+--force}
         exit $?
     fi
@@ -3315,15 +3797,15 @@ cmd_rm() {
                 # and codeo words that one itself because the script's "end <N> --force" is not a command a codeo
                 # user can type. The space after the number keeps codeo-15's line from matching 1.
                 if ! grep -q '^codeo-sandbox: ' "$errf"; then
-                    echo "codeo: codeo rm $n --force removes it anyway; its unpushed commits are kept in $(home_dir)/codeo-$n, its uncommitted work is not" >&2
+                    echo "codeo: codeo rm $n --force removes it anyway; its unpushed commits are kept in $(home_dir)/$proj_codename-$n, its uncommitted work is not" >&2
                 elif grep -qE "end $n --force removes it anyway" "$errf"; then
                     echo "codeo: codeo rm $n --force removes it anyway" >&2
                 fi
-            elif ! grep -qE "rm --force codeo-$n([^0-9]|$)" "$errf"; then
+            elif ! grep -qE "rm --force $proj_codename-$n([^0-9]|$)" "$errf"; then
                 # After a failed end --force, a sandbox that sbx ls no longer lists has nothing left to remove.
                 local sbx listing
-                if ! sbx=$(sbx_prog) || ! listing=$("$sbx" ls 2>&1) || sbx_has "codeo-$n" "$listing"; then
-                    echo "codeo: to remove it anyway, discarding whatever it holds: sbx rm --force codeo-$n" >&2
+                if ! sbx=$(sbx_prog) || ! listing=$("$sbx" ls 2>&1) || sbx_has "$proj_codename-$n" "$listing"; then
+                    echo "codeo: to remove it anyway, discarding whatever it holds: sbx rm --force $proj_codename-$n" >&2
                 fi
             fi
         fi
@@ -3438,11 +3920,11 @@ cmd_rm() {
         fi
         die "could not remove volume $name"
     fi
-    if docker rmi "codeo-dev:$name" >/dev/null 2>&1 </dev/null; then
+    if docker rmi "$proj_codename-dev:$name" >/dev/null 2>&1 </dev/null; then
         removed_image=1
-        track_mark "$n" image "codeo-dev:$name"
+        track_mark "$n" image "$proj_codename-dev:$name"
     elif [[ -n "$removed_container$removed_volume" ]]; then
-        echo "codeo: warning: could not remove image codeo-dev:$name" >&2
+        echo "codeo: warning: could not remove image $proj_codename-dev:$name" >&2
     fi
     if [[ -n "$removed_container" && -n "$removed_volume" ]]; then
         echo "removed $name (the Claude Code login on its volume is gone with it)"
@@ -3451,7 +3933,7 @@ cmd_rm() {
     [[ -n "$removed_container$removed_volume$removed_image" ]] || die "nothing named $name to remove"
     [[ -z "$removed_container" ]] || went+=("container $name")
     [[ -z "$removed_volume" ]] || went+=("volume $name")
-    [[ -z "$removed_image" ]] || went+=("image codeo-dev:$name")
+    [[ -z "$removed_image" ]] || went+=("image $proj_codename-dev:$name")
     printf -v report '%s, ' "${went[@]}"
     echo "removed ${report%, }"
 }
@@ -3477,9 +3959,6 @@ upd_quiet=""
 upd_color=auto
 upd_check=""
 upd_cli_only=""
-# upd_codename: the codename this command was rendered for. codeo's own repository (codename codeo) follows its
-# release tags; any other project downloads from its base branch.
-upd_codename=codeo
 # upd_mode: "releases" for codeo's own repository, else "branch".
 upd_mode() {
     if [[ "$upd_codename" == codeo ]]; then echo releases; else echo branch; fi
@@ -3535,7 +4014,7 @@ upd_git() {
 # the highest tag that is exactly vX.Y.Z (as install.sh does), and the base is the raw URL of that tag. Dies with
 # exit 1 on failure.
 upd_resolve() {
-    local url=${CODEO_REPO_URL:-https://github.com/kbajpai/codeo.git} out rc=0
+    local url=${CODEO_REPO_URL:-https://github.com/$proj_repo_slug.git} out rc=0
     upd_tag=""
     if [[ -n "${CODEO_RAW_URL:-}" ]]; then
         upd_base=$CODEO_RAW_URL
@@ -3543,7 +4022,7 @@ upd_resolve() {
         return 0
     fi
     if [[ "$(upd_mode)" == branch ]]; then
-        upd_base="https://raw.githubusercontent.com/kbajpai/codeo/main"
+        upd_base="https://raw.githubusercontent.com/$proj_repo_slug/$proj_base_branch"
         return 0
     fi
     command -v git >/dev/null 2>&1 || die "git is needed to find the release; install git, or set CODEO_RAW_URL"
@@ -3554,7 +4033,7 @@ upd_resolve() {
         upd_git ls-remote --exit-code --tags "$url" "refs/tags/$upd_tag" >/dev/null 2>&1 || rc=$?
         case $rc in
             0) ;;
-            2) die "release $upd_tag not found in kbajpai/codeo" ;;
+            2) die "release $upd_tag not found in $proj_repo_slug" ;;
             *) die "cannot read the releases: check the network and try again" ;;
         esac
     else
@@ -3565,7 +4044,7 @@ upd_resolve() {
             sort -t. -k1.2,1n -k2,2n -k3,3n | tail -n 1)
         [[ -n "$upd_tag" ]] || die "cannot read the releases: no release tag found"
     fi
-    upd_base="https://raw.githubusercontent.com/kbajpai/codeo/$upd_tag"
+    upd_base="https://raw.githubusercontent.com/$proj_repo_slug/$upd_tag"
 }
 
 # upd_note <text>: one "codeo: note:" line on stderr, none under -q. A failed write is harmless: a note must
@@ -3807,18 +4286,18 @@ upd_find_running_home() {
     upd_home_c=""
     command -v docker >/dev/null 2>&1 || return 0
     running=$(docker ps --filter status=running --format '{{.Names}}' 2>/dev/null </dev/null) || return 0
-    cand=$(grep -E '^codeo-(.+-)?home$' <<<"$running" || true)
+    cand=$(grep -E "^$proj_codename-(.+-)?home\$" <<<"$running" || true)
     [[ -n "$cand" ]] || return 0
     if need_login 2>/dev/null; then
         slug=$(owner_slug "$caller_login" 2>/dev/null) || slug=""
-        if [[ -n "$slug" ]] && grep -qxF "codeo-$slug-home" <<<"$cand"; then
-            upd_home_c="codeo-$slug-home"
+        if [[ -n "$slug" ]] && grep -qxF "$proj_codename-$slug-home" <<<"$cand"; then
+            upd_home_c="$proj_codename-$slug-home"
             return 0
         fi
-        if grep -qxF "codeo-home" <<<"$cand"; then
-            owner=$(container_label "codeo-home" codeo.owner 2>/dev/null) || owner=""
+        if grep -qxF "$proj_codename-home" <<<"$cand"; then
+            owner=$(container_label "$proj_codename-home" codeo.owner 2>/dev/null) || owner=""
             if [[ -n "$owner" ]] && owner_is_mine "$owner"; then
-                upd_home_c="codeo-home"
+                upd_home_c="$proj_codename-home"
                 return 0
             fi
         fi
@@ -3826,16 +4305,16 @@ upd_find_running_home() {
     return 0
 }
 
-# upd_clone_behind <dir>: return 0 when <dir> is clean on main and behind origin/main (read-only).
+# upd_clone_behind <dir>: return 0 when <dir> is clean on base branch and behind origin/<base> (read-only).
 upd_clone_behind() {
     local d=$1 br head remote
     command -v git >/dev/null 2>&1 || return 1
     [[ -d "$d/.git" || -f "$d/.git" ]] || return 1
     br=$(git -C "$d" symbolic-ref --quiet --short HEAD 2>/dev/null) || return 1
-    [[ "$br" == "main" ]] || return 1
+    [[ "$br" == "$proj_base_branch" ]] || return 1
     [[ -z "$(git -C "$d" status --porcelain 2>/dev/null)" ]] || return 1
     head=$(git -C "$d" rev-parse HEAD 2>/dev/null) || return 1
-    remote=$(git -C "$d" rev-parse "refs/remotes/origin/main" 2>/dev/null) || return 1
+    remote=$(git -C "$d" rev-parse "refs/remotes/origin/$proj_base_branch" 2>/dev/null) || return 1
     [[ "$head" != "$remote" ]] && git -C "$d" merge-base --is-ancestor "$head" "$remote" 2>/dev/null
 }
 
@@ -3865,14 +4344,14 @@ upd_sync_homes() {
     fi
     if [[ -n "$upd_home_c" ]]; then
         if [[ -n "$upd_check" ]]; then
-            br=$(docker exec "$upd_home_c" git -C "/workspaces/codeo-home" symbolic-ref --quiet --short HEAD 2>/dev/null </dev/null) || br=""
-            if [[ "$br" == "main" ]]; then
-                dirty=$(docker exec "$upd_home_c" git -C "/workspaces/codeo-home" status --porcelain 2>/dev/null </dev/null) || dirty="x"
+            br=$(docker exec "$upd_home_c" git -C "/workspaces/$proj_codename-home" symbolic-ref --quiet --short HEAD 2>/dev/null </dev/null) || br=""
+            if [[ "$br" == "$proj_base_branch" ]]; then
+                dirty=$(docker exec "$upd_home_c" git -C "/workspaces/$proj_codename-home" status --porcelain 2>/dev/null </dev/null) || dirty="x"
                 if [[ -z "$dirty" ]]; then
-                    head=$(docker exec "$upd_home_c" git -C "/workspaces/codeo-home" rev-parse HEAD 2>/dev/null </dev/null) || head=""
-                    remote=$(docker exec "$upd_home_c" git -C "/workspaces/codeo-home" rev-parse "refs/remotes/origin/main" 2>/dev/null </dev/null) || remote=""
+                    head=$(docker exec "$upd_home_c" git -C "/workspaces/$proj_codename-home" rev-parse HEAD 2>/dev/null </dev/null) || head=""
+                    remote=$(docker exec "$upd_home_c" git -C "/workspaces/$proj_codename-home" rev-parse "refs/remotes/origin/$proj_base_branch" 2>/dev/null </dev/null) || remote=""
                     if [[ -n "$head" && -n "$remote" && "$head" != "$remote" ]] &&
-                        docker exec "$upd_home_c" git -C "/workspaces/codeo-home" merge-base --is-ancestor "$head" "$remote" 2>/dev/null </dev/null; then
+                        docker exec "$upd_home_c" git -C "/workspaces/$proj_codename-home" merge-base --is-ancestor "$head" "$remote" 2>/dev/null </dev/null; then
                         upd_extra_changes=1
                         upd_say "$(upd_paint get "Would fast-forward home container") ($upd_home_c)"
                     fi
@@ -3884,7 +4363,7 @@ upd_sync_homes() {
             local -a mode_env=()
             [[ "${CODEO_HOST_MODE:-}" != agy ]] || mode_env=(-e CODEO_HOST_MODE=agy)
             out=$(docker exec -e "CODEO_HOME_SYNC=${CODEO_HOME_SYNC:-}" -e "CODEO_HOME_SYNC_TIMEOUT=${CODEO_HOME_SYNC_TIMEOUT:-}" ${mode_env[@]+"${mode_env[@]}"} \
-                "$upd_home_c" bash "/workspaces/codeo-home/.devcontainer/scripts/home-sync.sh" 2>&1 </dev/null) || rc=$?
+                "$upd_home_c" bash "/workspaces/$proj_codename-home/.devcontainer/scripts/home-sync.sh" 2>&1 </dev/null) || rc=$?
             prog_transient_clear
             if [[ $rc -ne 0 ]]; then
                 upd_note "home sync failed ($upd_home_c)${out:+: ${out%%$'\n'*}}"
@@ -3904,7 +4383,7 @@ upd_drift_summary() {
     local -a behind=()
     [[ -z "$upd_quiet" ]] || return 0
     if [[ -n "$upd_home_c" ]]; then
-        fresh=$(docker exec "$upd_home_c" bash "/workspaces/codeo-home/.devcontainer/scripts/image-check.sh" 2>/dev/null </dev/null) || fresh=""
+        fresh=$(docker exec "$upd_home_c" bash "/workspaces/$proj_codename-home/.devcontainer/scripts/image-check.sh" 2>/dev/null </dev/null) || fresh=""
         if [[ "${fresh%% *}" == mismatch ]]; then
             upd_say "codeo: home container $upd_home_c image is out of date; run codeo home --rebuild"
         fi
@@ -3935,7 +4414,7 @@ upd_drift_summary() {
 # upd_fetch <repo-path> <dest>: download $upd_base/<repo-path> into <dest>; non-zero, and silent, on failure.
 upd_fetch() {
     [[ -n "${CODEO_RAW_URL:-}" ]] || gh_token_load || true
-    fetch_src "${upd_tag:-main}" "$1" -fsSL -o "$2" 2>/dev/null
+    fetch_src "${upd_tag:-$proj_base_branch}" "$1" -fsSL -o "$2" 2>/dev/null
 }
 
 # upd_skip: the files (by name) that the release does not hold (a 404 for codeo-serve.sh or codeo-pool.sh under
@@ -3950,9 +4429,9 @@ upd_fetch_opt() {
     # The public retry of a rejected token reports its own outcome through this file, which survives the $( ).
     src_retry_file=${upd_tmp:-${TMPDIR:-/tmp}}/.opt-retry.$$
     rm -f "$src_retry_file"
-    code=$(fetch_src "${upd_tag:-main}" "$1" -sSL -o "$2" -w '%{http_code}' 2>/dev/null) || crc=$?
+    code=$(fetch_src "${upd_tag:-$proj_base_branch}" "$1" -sSL -o "$2" -w '%{http_code}' 2>/dev/null) || crc=$?
     # The $( ) above lost what fetch_src recorded: say what it asked for, and the status when it was a rejection.
-    src_last_url=$(src_url "${upd_tag:-main}" "$1")
+    src_last_url=$(src_url "${upd_tag:-$proj_base_branch}" "$1")
     src_last_code=""
     [[ "$code" != 401 && "$code" != 403 ]] || src_last_code=$code
     # A rejected token whose public retry answered 404 is the no-token outcome: the file is not in the release.
@@ -3987,7 +4466,7 @@ upd_fetch_sums() {
     # The public retry of a rejected token reports its own outcome through this file, which survives the $( ).
     src_retry_file=$upd_tmp/.sums-retry
     rm -f "$src_retry_file"
-    code=$(fetch_src "${upd_tag:-main}" SHA256SUMS -sSL -o "$upd_tmp/SHA256SUMS" -w '%{http_code}' 2>/dev/null) || rc=$?
+    code=$(fetch_src "${upd_tag:-$proj_base_branch}" SHA256SUMS -sSL -o "$upd_tmp/SHA256SUMS" -w '%{http_code}' 2>/dev/null) || rc=$?
     src_retry_file=""
     # The $( ) above lost what fetch_src recorded: keep the status when it was a rejection, for the hint.
     src_last_code=""
@@ -4005,7 +4484,7 @@ upd_fetch_sums() {
             # is refused, never read as "unverified". Branch mode (an adopted project) is exempt: a base branch
             # publishes no SHA256SUMS, so its 404 stays silent.
             if [[ -n "$gh_tok" && -z "${CODEO_RAW_URL:-}" && "$(upd_mode)" != branch ]]; then
-                die "could not fetch SHA256SUMS: HTTP 404 (a token without access to kbajpai/codeo also gives 404; set CODEO_NO_GH_AUTH=1 to use the public URL); nothing changed"
+                die "could not fetch SHA256SUMS: HTTP 404 (a token without access to $proj_repo_slug also gives 404; set CODEO_NO_GH_AUTH=1 to use the public URL); nothing changed"
             fi
             return 1
             ;;
@@ -4272,7 +4751,8 @@ cmd_update() {
     upd_parse_args "$@"
     # Before upd_plugin_line and the home sync; a set CODEO_HOST_MODE is left to upd_plugin_root, as in cmd_gate.
     [[ -n "${CODEO_HOST_MODE:-}" ]] || engine_resolve ""
-    local dir self self_dir f name new_ver rc fnum=0
+    local dir self self_dir f name new_ver rc fnum=0 helpers_only=0
+    if [[ "$proj_codename" != "$proj_builtin_codename" ]]; then helpers_only=1; fi
     upd_extra_changes=0
     upd_home_c=""
     dir=$(home_dir)
@@ -4309,10 +4789,16 @@ cmd_update() {
             [[ "$(upd_mode)" == branch ]] || upd_note "this release publishes no SHA256SUMS; the downloads were not verified"
         fi
     fi
-    for f in .devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo; do
+    local -a fetch_files=(.devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh)
+    local fetch_total=6
+    if ((helpers_only == 0)); then
+        fetch_files+=(.devcontainer/codeo)
+        fetch_total=8
+    fi
+    for f in "${fetch_files[@]}"; do
         name=${f##*/}
         fnum=$((fnum + 1))
-        [[ -n "$upd_quiet" ]] || prog_transient_start "fetching $fnum/8: $name..."
+        [[ -n "$upd_quiet" ]] || prog_transient_start "fetching $fnum/$fetch_total: $name..."
         if [[ -n "$upd_version" && ( "$name" == codeo-serve.sh || "$name" == codeo-pool.sh ) ]]; then
             rc=0
             upd_fetch_opt "$f" "$upd_tmp/$name" || rc=$?
@@ -4332,25 +4818,36 @@ cmd_update() {
         [[ "$(head -c2 "$upd_tmp/$name")" == "#!" ]] || die "$(src_named "$upd_base/$f") is not a script; nothing changed"
     done
     upd_man_ok=""
-    [[ -n "$upd_quiet" ]] || prog_transient_start "fetching 8/8: codeo.1..."
-    if ! upd_fetch .devcontainer/codeo.1 "$upd_tmp/codeo.1"; then
-        prog_transient_clear
-        upd_man_note "could not download $(src_named "$upd_base/.devcontainer/codeo.1")$(src_hint)"
-    else
-        prog_transient_clear
-        upd_verify .devcontainer/codeo.1 "$upd_tmp/codeo.1"
-        if [[ ! -s "$upd_tmp/codeo.1" || "$(head -c1 "$upd_tmp/codeo.1")" != "." ]]; then
-            upd_man_note "$(src_named "$upd_base/.devcontainer/codeo.1") is not a man page"
+    if ((helpers_only == 0)); then
+        [[ -n "$upd_quiet" ]] || prog_transient_start "fetching 8/8: codeo.1..."
+        if ! upd_fetch .devcontainer/codeo.1 "$upd_tmp/codeo.1"; then
+            prog_transient_clear
+            upd_man_note "could not download $(src_named "$upd_base/.devcontainer/codeo.1")$(src_hint)"
         else
-            upd_man_ok=1
+            prog_transient_clear
+            upd_verify .devcontainer/codeo.1 "$upd_tmp/codeo.1"
+            if [[ ! -s "$upd_tmp/codeo.1" || "$(head -c1 "$upd_tmp/codeo.1")" != "." ]]; then
+                upd_man_note "$(src_named "$upd_base/.devcontainer/codeo.1") is not a man page"
+            else
+                upd_man_ok=1
+            fi
         fi
+        new_ver=$(sed -n 's/^CODEO_VERSION=//p' "$upd_tmp/codeo" | head -n 1)
+        [[ -n "$new_ver" ]] || new_ver=unknown
+    else
+        new_ver=$CODEO_VERSION
     fi
-    new_ver=$(sed -n 's/^CODEO_VERSION=//p' "$upd_tmp/codeo" | head -n 1)
-    [[ -n "$new_ver" ]] || new_ver=unknown
     upd_hit=()
     local i=0 gets=0 bytes=0 inst size man_size=""
     local -a labels=() rests=() kinds=()
-    for name in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo-serve.sh codeo-pool.sh codeo codeo.1; do
+    local -a cmp_names=(codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo-serve.sh codeo-pool.sh)
+    if ((helpers_only == 0)); then
+        cmp_names+=(codeo codeo.1)
+    else
+        upd_hit[codeo]=1
+        upd_hit[codeo.1]=1
+    fi
+    for name in "${cmp_names[@]}"; do
         [[ -z "${upd_skip[$name]-}" ]] || continue
         i=$((i + 1))
         case "$name" in
@@ -4374,12 +4871,14 @@ cmd_update() {
     if [[ "$gets" -eq 0 && -n "$upd_check" ]]; then
         # Every file is current, so the installed codeo is the release's: it generates the completions to compare.
         local -a stale=()
-        if [[ -z "${HOME:-}" ]]; then
-            if [[ -n "$upd_check" ]]; then upd_note "HOME is not set; the bash and zsh completions would not be updated"; else upd_note "HOME is not set; the bash and zsh completions were not updated"; fi
-        else
-            for name in bash zsh; do
-                ! upd_comp_stale "$name" "$self" || stale+=("$name")
-            done
+        if ((helpers_only == 0)); then
+            if [[ -z "${HOME:-}" ]]; then
+                if [[ -n "$upd_check" ]]; then upd_note "HOME is not set; the bash and zsh completions would not be updated"; else upd_note "HOME is not set; the bash and zsh completions were not updated"; fi
+            else
+                for name in bash zsh; do
+                    ! upd_comp_stale "$name" "$self" || stale+=("$name")
+                done
+            fi
         fi
         upd_find_running_home
         if [[ "${#stale[@]}" -gt 0 ]]; then
@@ -4408,7 +4907,7 @@ cmd_update() {
     fi
     if [[ "$gets" -eq 0 ]]; then
         upd_say "codeo is already the newest version (v$new_ver)."
-        [[ -n "$upd_check" ]] || upd_completions "$self"
+        [[ -n "$upd_check" || "$helpers_only" -ne 0 ]] || upd_completions "$self"
         if [[ -z "$upd_check" ]]; then
             upd_find_running_home
             upd_sync_plugin "$upd_tag"
@@ -4470,7 +4969,7 @@ cmd_update() {
     else
         upd_say "$(upd_paint bold "codeo v$CODEO_VERSION → v$new_ver")"
     fi
-    upd_completions "$self"
+    ((helpers_only)) || upd_completions "$self"
     upd_find_running_home
     upd_sync_plugin "$upd_tag"
     upd_sync_homes
@@ -4569,7 +5068,7 @@ home_pick() {
         c=$CODEO_HOME_CLONE
         role=$(bash "$c/.devcontainer/scripts/role.sh" "$c" 2>/dev/null </dev/null) || role=unknown
         if [[ "$role" != home ]]; then
-            hm_err="$c is not a codeo home checkout (its role is ${role:-unknown}); run this in your codeo-home clone, set CODEO_HOME_CLONE, or unset CODEO_HOME_CLONE to use the home container"
+            hm_err="$c is not a codeo home checkout (its role is ${role:-unknown}); run this in your $proj_codename-home clone, set CODEO_HOME_CLONE, or unset CODEO_HOME_CLONE to use the home container"
             return 1
         fi
         hm_mode=clone
@@ -4588,6 +5087,14 @@ home_pick() {
         hm_mode=clone
         hm_clone=$PWD
         return 0
+    fi
+    if [[ -n "$proj_path" && "$proj_path" != "$PWD" && -d "$proj_path" ]]; then
+        role=$(bash "$proj_path/.devcontainer/scripts/role.sh" "$proj_path" 2>/dev/null </dev/null) || role=unknown
+        if [[ "$role" == home ]]; then
+            hm_mode=clone
+            hm_clone=$proj_path
+            return 0
+        fi
     fi
     hm_err="no home container and no home checkout: run codeo home, sign in to $engine in it with codeo shell home, then run this again"
     return 1
@@ -4802,6 +5309,8 @@ go_start_container() {
     [[ -z "$kind_flag" ]] || issue_args+=("--$kind_flag")
     [[ -z "$yes" ]] || issue_args+=(--yes)
     [[ -z "$go_engine_hint" ]] || issue_args+=(--engine "$engine")
+    local -a child_proj=()
+    [[ "$proj_source" == builtin ]] || child_proj=(--project "$proj_codename")
     go_host=local go_name=""
     if [[ "$kind" == container ]]; then
         errf=$(mktemp) || go_fail container "could not create a temporary file"
@@ -4845,7 +5354,7 @@ go_start_container() {
     # Both streams are captured (stdout stays the three go lines); the capture is read for the lookup below. The child
     # alone gets CODEO_VERBOSE=1, so it streams its build output raw to go_capture_loop (the spinner's live label, one
     # redaction, one failure view) instead of keeping a private log; go's own verbose_on stays as the caller set it.
-    go_run_captured "$errf" env CODEO_VERBOSE=1 CODEO_ISSUE_QUIET_POOL_NOTE=1 "$BASH" "${BASH_SOURCE[0]}" "${issue_args[@]}" || rc=$?
+    go_run_captured "$errf" env CODEO_VERBOSE=1 CODEO_ISSUE_QUIET_POOL_NOTE=1 "$BASH" "${BASH_SOURCE[0]}" ${child_proj[@]+"${child_proj[@]}"} "${issue_args[@]}" || rc=$?
     if [[ $rc -ne 0 ]]; then
         reason=$(grep -h -m1 'it may be on a host that did not answer:' "$errf") || reason=""
         if go_capture_tail "$errf"; then rm -f "$errf"; fi
@@ -4865,7 +5374,7 @@ go_start_container() {
             go_fail container "the container started; see the line above; the branch is pushed, run codeo go $n$go_engine_hint again"
         }
     else
-        go_name=codeo-$n
+        go_name=$proj_codename-$n
     fi
 }
 
@@ -5172,6 +5681,7 @@ codeo_man_page() {
 codeo \- work a GitHub issue in a dev container or an sbx sandbox
 .SH SYNOPSIS
 .B codeo
+[\fB\-\-project\fR \fIcodename\fR]
 .I command
 [\fIargs\fR]
 .br
@@ -5376,7 +5886,13 @@ It exits 100 for a newer release, the same version with a differing file,
 a missing or differing completion, a host plugin or home checkout update,
 or (in codeo's own repository) a host ahead of the latest release, which \fBupdate\fR moves back.
 .TP
-\fBcodeo serve\fR \fBinstall\fR|\fBuninstall\fR|\fBcheck\fR
+\fBcodeo project\fR \fBadd\fR [\fIpath\fR] [\fB\-\-codename\fR \fIname\fR] [\fB\-\-repo\fR \fIowner/name\fR] [\fB\-\-base\fR \fIbranch\fR]
+.br
+\fBcodeo project\fR \fBlist\fR | \fBls\fR | \fBuse\fR \fIcodename\fR | \fBuse \-\-unset\fR | \fBremove\fR \fIcodename\fR | \fBrm\fR \fIcodename\fR | \fBcurrent\fR
+Manage the per\-user project registry (\fB${XDG_CONFIG_HOME:\-~/.config}/codeo/projects.json\fR) so one \fB~/.local/bin/codeo\fR installation can operate multiple repositories without overwriting binaries, man pages, completions, or per\-project state.
+When running another command, the target project resolves in order: \fB\-\-project\fR \fIcodename\fR, an enclosing checkout's \fB.codeo/config.json\fR, the saved default project, or the sole registered project; with multiple projects registered and no default outside a checkout, codeo stops and lists them.
+.TP
+\fBcodeo serve\fR \fBinstall\fR|\fBuninstall\fR|\fBcheck\fR|\fBsync\fR
 .br
 \fBcodeo serve add\fR \fIname\fR \fIuser\fR@\fIaddress\fR[:\fIport\fR]
 .br
@@ -5399,11 +5915,12 @@ The pool is the file \fBpool.conf\fR in the serve home (\fB$CODEO_HOME\fR), one 
 A host has one role, \fBcontroller\fR, \fBworker\fR or \fBunconfigured\fR: a pool has one controller; every other host is a worker, and \fBadd\fR, \fBremove\fR, \fBhosts\fR, \fBhome\fR, \fBgo\fR and \fBdone\fR run only on the controller.
 \fBcheck\fR prints a \fBrole:\fR line with the role it finds; \fBuninstall\fR on a worker with a name needs neither \fBgh\fR nor Docker, and on an unnamed worker it also clears the volume when \fBgh\fR and Docker answer.
 \fBauthorize\fR \fItype\fR \fIblob\fR \fIname\fR [\fIlogin\fR] and \fBdeauthorize\fR \fItype\fR \fIblob\fR are the verbs \fBadd\fR and \fBremove\fR run over SSH on the other host.
-\fBholds\fR \fIN\fR is what the holder lookup of \fBcodeo shell\fR, \fBrm\fR and \fBdone\fR asks each host.
+\fBholds\fR \fIN\fR is what the holder lookup of \fBcodeo shell\fR, \fBrm\fR and \fBdone\fR asks each host (with an optional \fIcodename\fR for multi\-project pools).
+\fBregister\fR \fIcodename\fR \fIowner/name\fR \fIbaseBranch\fR records a trusted project mapping on the host over SSH, and \fBsync\fR pushes registered projects and the shared controller key and pool to volumes and enrolled workers.
 \fBenv\fR prints the docker settings the host recorded; \fBshell\fR and \fBrm\fR on a pool host read it over SSH.
 None of them is run by hand.
 .TP
-\fBcodeo gate\fR \fBrun\fR \fIPR#\fR [\fB\-\-dry\-run\fR|\fB\-\-no\-merge\fR]
+\fBcodeo gate\fR [\fB\-\-project\fR \fIcodename\fR] \fBrun\fR \fIPR#\fR [\fB\-\-dry\-run\fR|\fB\-\-no\-merge\fR]
 .br
 \fBcodeo gate\fR \fBqueue\fR|\fBunqueue\fR [\fIPR#\fR]
 .br
@@ -5430,6 +5947,21 @@ zsh finds its file when the directory is on \fBfpath\fR before \fBcompinit\fR ru
 With no argument, print the overview of codeo and its commands.
 With a command name, print that command's help, the same text \fBcodeo \fIcommand\fB \-\-help\fR prints.
 .SH OPTIONS
+.TP
+\fB\-\-project\fR \fIcodename\fR
+Target a registered project instead of auto\-detecting from the current directory or the saved default.
+.TP
+\fB\-\-codename\fR \fIname\fR
+Supply or override the project codename (\fBproject add\fR).
+.TP
+\fB\-\-repo\fR \fIowner/name\fR
+Supply or override the GitHub repository slug (\fBproject add\fR).
+.TP
+\fB\-\-base\fR \fIbranch\fR
+Supply or override the base branch (\fBproject add\fR, default \fBmain\fR).
+.TP
+\fB\-\-unset\fR
+Clear the saved default project (\fBproject use\fR).
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help and exit.
@@ -5714,6 +6246,12 @@ main() {
     abs_path_env CODEO_CONTEXT always
     abs_path_env CODEO_SBX_IMAGE always
     abs_path_env CODEO_SBX slash
+    while [[ $# -gt 0 && "$1" == --project ]]; do
+        [[ $# -ge 2 ]] || short_usage "--project needs a codename"
+        valid_codename "$2" || short_usage "--project must be a valid codename (2-30 lowercase letters, digits and single hyphens)"
+        proj_flag=$2
+        shift 2
+    done
     [[ $# -gt 0 ]] || short_usage
     local cmd=$1
     shift
@@ -5727,7 +6265,21 @@ main() {
                 help_text "$cmd" || short_usage
                 return 0
             fi
-            strip_dashdash "$@"
+            case "$cmd" in
+                project | completion)
+                    strip_dashdash "$@"
+                    ;;
+                *)
+                    extract_project_flag "$@"
+                    strip_dashdash ${ARGS[@]+"${ARGS[@]}"}
+                    ;;
+            esac
+            ;;
+    esac
+    case "$cmd" in
+        help | -h | --help | --version | -v | completion | project) ;;
+        serve | home | issue | shell | open | list | ls | rm | go | done | default | engine | update | gate)
+            project_resolve
             ;;
     esac
     case "$cmd" in
@@ -5742,6 +6294,7 @@ main() {
         done) cmd_done ${ARGS[@]+"${ARGS[@]}"} ;;
         default) cmd_default ${ARGS[@]+"${ARGS[@]}"} ;;
         engine) cmd_engine ${ARGS[@]+"${ARGS[@]}"} ;;
+        project) cmd_project ${ARGS[@]+"${ARGS[@]}"} ;;
         update) cmd_update ${ARGS[@]+"${ARGS[@]}"} ;;
         gate) cmd_gate ${ARGS[@]+"${ARGS[@]}"} ;;
         completion) cmd_completion ${ARGS[@]+"${ARGS[@]}"} ;;
