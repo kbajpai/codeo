@@ -420,13 +420,47 @@ a_private_repository_gets_a_note_and_the_wizard_goes_on() {
     local d
     d=$(new_clone privrepo git@github.com:acme-co/shop.git)
     (cd "$d" && GH_MODE=private bash "$init" --yes --skip-install >"$work/out" 2>&1) || true
-    grep -qxF 'init: note: acme-co/shop is private; the container route and the codeo command fetch GitHub URLs without credentials and fail for a private repository (docs/container-templates.md in the codeo plugin, Adopting the templates)' "$work/out" || fail "no note: $(cat "$work/out")"
+    grep -qxF 'init: note: acme-co/shop is private; sign in with gh auth login (or set GH_TOKEN) so codeo and containers can fetch it' "$work/out" || fail "no accurate private note: $(cat "$work/out")"
+    ! grep -q 'fail for a private repository' "$work/out" || fail "stale private failure warning still printed: $(cat "$work/out")"
     [[ $(grep -c 'init: note: acme-co/shop is private' "$work/out") == 1 && -e $d/.codeo/config.json ]] || fail "one note, and the wizard goes on"
     d=$(new_clone pubrepo git@github.com:acme-co/shop.git)
     (cd "$d" && GH_MODE=public bash "$init" --yes --skip-install >"$work/out" 2>&1) || true
     ! grep -q 'is private' "$work/out" || fail "note on a public repository"
     (cd "$d" && bash "$init" --yes --skip-install >"$work/out" 2>&1) || true
     ! grep -q 'is private' "$work/out" || fail "note when gh says nothing"
+}
+
+the_wizard_accepts_engine_and_handles_agy_scope() {
+    local d stub_root rc
+    d=$(new_clone engagy git@github.com:acme-co/shop.git)
+    # --engine agy with --scope project is refused cleanly (exit 2) before writing anything
+    rc=0
+    (cd "$d" && bash "$init" --yes --skip-install --engine agy --scope project >"$work/out" 2>&1) || rc=$?
+    [[ $rc -eq 2 ]] || fail "--engine agy --scope project exit $rc, want 2: $(cat "$work/out")"
+    [[ ! -e $d/.codeo ]] || fail "wrote .codeo on --engine agy --scope project"
+    # Invalid --engine is a usage error (exit 2)
+    rc=0
+    (cd "$d" && bash "$init" --yes --skip-install --engine bogus >"$work/out" 2>&1) || rc=$?
+    [[ $rc -eq 2 ]] || fail "--engine bogus exit $rc, want 2"
+    # --engine agy forwards --engine agy without --scope project to install.sh
+    stub_root="$work/stub-init-root"
+    mkdir -p "$stub_root/scripts" "$stub_root/lib"
+    cp "$plugin_root/scripts/codeo-init.sh" "$plugin_root/scripts/setup.sh" "$plugin_root/scripts/doctor.sh" "$stub_root/scripts/"
+    cp "$plugin_root/lib/prompt.sh" "$plugin_root/lib/codename.sh" "$plugin_root/lib/env.sh" "$plugin_root/lib/engine.sh" "$stub_root/lib/"
+    cat >"$stub_root/install.sh" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >"$STUB_INSTALL_ARGS"
+exit 0
+STUB
+    chmod +x "$stub_root/install.sh"
+    (cd "$d" && STUB_INSTALL_ARGS="$work/install-agy.args" bash "$stub_root/scripts/codeo-init.sh" --yes --engine agy >"$work/out" 2>&1) || true
+    grep -q '^init: ok install: plugins (agy)$' "$work/out" || fail "agy install line: $(cat "$work/out")"
+    [[ "$(cat "$work/install-agy.args")" == "--plugin-only --engine agy" ]] || fail "agy install args: $(cat "$work/install-agy.args")"
+    # --engine both forwards both --scope and --engine both
+    d=$(new_clone engboth git@github.com:acme-co/shop.git)
+    (cd "$d" && STUB_INSTALL_ARGS="$work/install-both.args" bash "$stub_root/scripts/codeo-init.sh" --yes --scope project --engine both >"$work/out" 2>&1) || true
+    grep -q '^init: ok install: plugins (project, engine both)$' "$work/out" || fail "both install line: $(cat "$work/out")"
+    [[ "$(cat "$work/install-both.args")" == "--plugin-only --scope project --engine both" ]] || fail "both install args: $(cat "$work/install-both.args")"
 }
 
 the_wizard_stops_on_a_todo_base_branch_before_any_write() {
@@ -513,7 +547,7 @@ for c in the_wizard_installs_the_plugins_only refuses_without_an_origin refuses_
     an_invalid_explicit_codename_states_the_rule a_flag_without_a_value_is_a_usage_error a_setup_failure_names_its_reason \
     a_kept_config_without_a_codename_gets_the_answer_written_into_it a_kept_config_without_a_codename_and_an_underivable_name_fails_before_writing \
     a_failed_suite_write_is_reported_and_the_next_suite_is_tried the_wizard_fills_only_the_missing_plugin_key init_pins_plugin_sha_beside_the_ref the_wizard_notes_kept_seeds_once the_wizard_takes_the_ref_from_the_forks_repository_and_refuses_invalid_json \
-    a_flag_codename_that_the_config_overrules_is_called_the_answer a_version_that_is_not_a_release_tag_is_a_usage_error a_private_repository_gets_a_note_and_the_wizard_goes_on the_wizard_stops_on_a_todo_base_branch_before_any_write the_wizard_stops_on_a_bad_base_branch_before_any_write \
+    a_flag_codename_that_the_config_overrules_is_called_the_answer a_version_that_is_not_a_release_tag_is_a_usage_error a_private_repository_gets_a_note_and_the_wizard_goes_on the_wizard_accepts_engine_and_handles_agy_scope the_wizard_stops_on_a_todo_base_branch_before_any_write the_wizard_stops_on_a_bad_base_branch_before_any_write \
     a_rerun_uses_the_kept_codename_when_the_repo_name_gives_none an_interactive_rerun_defaults_to_the_kept_codename an_invalid_flag_codename_does_not_stop_a_rerun_with_a_kept_one the_wizard_stops_on_a_bad_codename_before_any_write; do
     "$c"
 done
