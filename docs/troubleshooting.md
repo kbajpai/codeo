@@ -506,6 +506,10 @@ ok host-service: home: serve: ok
 fail image: the image was built from a different Dockerfile than this clone's (image 9be1a7c04d52, built from 3f9c2ab41d07; clone 41d0e7a2c5b8): rebuild it with codeo home --rebuild
 ```
 
+**container-config.** Printed only when `.container` is present in `.codeo/config.json`. Validates `container.memory`, `cpus`, `shmSize`, `ports`, `envFile`, `cacheVolumes`, `dockerSocket`, `devices`, `mounts`, and `composeFile` (including that `composeFile` exists in the repository), and notes when privileged options require per-host opt-in (`${XDG_CONFIG_HOME:-~/.config}/codeo/privileged.json` or `--allow-privileged`).
+
+**cloud-gcp.** Printed when `.cloud.gcp` is configured in `.codeo/config.json` or when GCP credentials/project variables are active inside a container. Validates `cloud.gcp.allowedProjects` and fails closed if GCP credentials are active without an allowlist or if the active GCP project (`CLOUDSDK_CORE_PROJECT`, `GOOGLE_CLOUD_PROJECT`, `GCLOUD_PROJECT`, `~/.config/gcloud`, or `gcloud`) is unset or outside the allowed dev/sandbox project list.
+
 </details>
 
 ## Installing and the pin

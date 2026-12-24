@@ -122,6 +122,20 @@ The table runs in five groups, in this order: required keys, project and suites,
 | `clock.chat` | no | `summary` | What the clock prints in chat ([the clock](clock.md#the-settings)): `off` prints no clock table; `summary` prints nothing per step and the workflow summary once at `/codeo:close`; `step` also prints the compact table at every step. Anything else makes `clock.sh` stop with `clock.sh: clock.chat must be off, summary or step`. |
 | `clock.comment` | no | `summary` | `summary` posts the workflow total, with its per-model Tokens table, on the issue at `/codeo:close`; `off` posts nothing, so `clock.sh compare` without `--file` skips that issue; anything else makes `clock.sh` stop with `clock.sh: clock.comment must be off or summary` ([the clock](clock.md#the-settings)). |
 | `clock.stepTokens` | no | `false` | `true` adds the per-model Tokens table under the compact step table when `clock.chat` is `step`; a JSON boolean, anything else is refused ([the clock](clock.md#the-settings)). |
+| `container.memory` | no | `4g` | Memory cap passed to `docker run --memory` for issue containers, as a positive size string such as `"8g"` or `"4096m"`. Read only from the committed base-branch `.codeo/config.json`. |
+| `container.cpus` | no | unset | CPU cap passed to `docker run --cpus` for issue containers, as a positive number (e.g. `4` or `2.5`). |
+| `container.shmSize` | no | unset | Shared-memory size passed to `docker run --shm-size` for issue containers (e.g. `"2g"`). |
+| `container.ports` | no | none | Array of port mappings (`"[bind:][hostPort:]containerPort[/tcp\|udp]"`). Bare container ports bind to an ephemeral localhost port (`127.0.0.1::<port>`) so concurrent issue containers do not collide. |
+| `container.envFile` | no | none | Safe repo-relative path to a gitignored local env file (no leading `/` or `-`, no `..`) passed via `--env-file` when present in the host checkout. |
+| `container.cacheVolumes[].name` | yes, per cache volume | none | Cache volume slug (`^[a-z][a-z0-9-]{0,30}$`); creates and shares `<codename>-cache-<name>-<owner>` across an owner's issue containers. |
+| `container.cacheVolumes[].target` | yes, per cache volume | none | Absolute container mount path for the shared dependency cache volume (not `/` or `/workspaces`). |
+| `container.dockerSocket` | no | `false` | Privileged boolean option mounting the host Docker socket (`/var/run/docker.sock`) with its GID for Testcontainers/builds. Read only from committed base-branch config and refused unless opted in on the host (`${XDG_CONFIG_HOME:-~/.config}/codeo/privileged.json` or `--allow-privileged`). |
+| `container.devices` | no | none | Privileged array of `/dev/...` device pass-through specs (e.g. `["/dev/kvm"]`). Requires committed base-branch config and host opt-in. |
+| `container.mounts[].source` | yes, per mount | none | Privileged host source path starting with `~/` or `/` (no `..` or `:`). Requires committed base-branch config and host opt-in; mounting GCP credentials also requires `cloud.gcp.allowedProjects`. |
+| `container.mounts[].target` | yes, per mount | none | Absolute container mount path (not `/` or `/workspaces`). |
+| `container.mounts[].readonly` | no | `false` | Boolean; when `true`, mounts the host path read-only (`:ro`). |
+| `container.composeFile` | no | none | Safe repo-relative path to a Docker Compose file read from the committed base branch; `codeo issue` starts isolated per-issue sidecars (`docker compose -p <container> up -d`) on `<container>_default`, and `codeo rm` / `codeo done` tears them down cleanly. |
+| `cloud.gcp.allowedProjects` | no | none | Array of allowed GCP dev/sandbox project IDs (6–30 lowercase letters, digits, hyphens). Checked fail-closed by host launch (when mounting `~/.config/gcloud`), container start (`.devcontainer/scripts/gcp-guard.sh`), and `/codeo:doctor` (`cloud-gcp`). |
 
 </details>
 
