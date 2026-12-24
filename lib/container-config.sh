@@ -2,6 +2,56 @@
 # Validation for .codeo/config.json `container.*` and `cloud.gcp.*` sections, plus GCP dev-project guardrail checks.
 # Sourced by scripts/doctor.sh (safe under set -uo pipefail).
 
+# codeo_valid_port_spec <spec>: validate [ip:][hostPort:]containerPort[/tcp|udp] with strict 0..255 IPv4 and
+# 0..65535 / 1..65535 port bounds.
+codeo_valid_port_spec() {
+    local spec=$1 ip="" hport="" cport="" rest="" o1="" o2="" o3="" o4=""
+    case "$spec" in
+        */tcp) spec=${spec%/tcp} ;;
+        */udp) spec=${spec%/udp} ;;
+        */*) return 1 ;;
+    esac
+    case "$spec" in
+        *:*:*:*) return 1 ;;
+        *:*:*)
+            ip=${spec%%:*}
+            rest=${spec#*:}
+            hport=${rest%%:*}
+            cport=${rest#*:}
+            ;;
+        *:*)
+            hport=${spec%%:*}
+            cport=${spec#*:}
+            ;;
+        *)
+            cport=$spec
+            ;;
+    esac
+    if [[ -n "$ip" ]]; then
+        [[ "$ip" =~ ^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$ ]] || return 1
+        IFS='.' read -r o1 o2 o3 o4 <<<"$ip"
+        ((o1 <= 255 && o2 <= 255 && o3 <= 255 && o4 <= 255)) || return 1
+    fi
+    if [[ -n "$hport" ]]; then
+        [[ "$hport" =~ ^(0|[1-9][0-9]{0,4})$ ]] || return 1
+        ((hport <= 65535)) || return 1
+    fi
+    [[ "$cport" =~ ^[1-9][0-9]{0,4}$ ]] || return 1
+    ((cport <= 65535)) || return 1
+    return 0
+}
+
+# codeo_valid_rel_file <path>: safe repo-relative file path (no leading / or -, no //, no trailing /, no . or .. segment).
+codeo_valid_rel_file() {
+    local p=$1 seg=""
+    [[ -n "$p" && "$p" != /* && "$p" != -* && "$p" != */ && "$p" != *//* && "$p" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$ ]] || return 1
+    local IFS='/'
+    for seg in $p; do
+        [[ "$seg" != . && "$seg" != .. ]] || return 1
+    done
+    return 0
+}
+
 # codeo_validate_container_config <config-file> <project-root>:
 # Validates `.container` in <config-file>. Prints a concise summary on stdout (exit 0) or an error list on stdout (exit 1).
 # Returns 2 (prints nothing) when `.container` is absent/null.
@@ -59,8 +109,8 @@ codeo_validate_container_config() {
                 local pt pv
                 pt=$(jq -r 'type' <<<"$item")
                 pv=$(jq -r 'if type == "string" then . else "" end' <<<"$item")
-                if [[ "$pt" != string || -z "$pv" || ! "$pv" =~ ^(([0-9]{1,3}(\.[0-9]{1,3}){3}:)?([0-9]{1,5}:))?[1-9][0-9]{0,4}(/(tcp|udp))?$ ]]; then
-                    add_err "container.ports entry $item is invalid (expected \"[bind:][hostPort:]containerPort[/tcp|udp]\")"
+                if [[ "$pt" != string || -z "$pv" ]] || ! codeo_valid_port_spec "$pv"; then
+                    add_err "container.ports entry $item is invalid (expected \"[ipv4:][hostPort:]containerPort[/tcp|udp]\" with ports 1-65535)"
                     break
                 fi
             done < <(jq -c '.container.ports[]' "$cfg" 2>/dev/null)
@@ -71,8 +121,8 @@ codeo_validate_container_config() {
     t=$(jq -r 'if .container | has("envFile") then (.container.envFile | type) else "absent" end' "$cfg")
     if [[ "$t" != absent ]]; then
         v=$(jq -r '.container.envFile // ""' "$cfg")
-        if [[ "$t" != string || -z "$v" || "$v" == /* || "$v" == -* || "$v" == *..* || ! "$v" =~ ^[A-Za-z0-9._/-]+$ ]]; then
-            add_err "container.envFile must be a safe repo-relative path (no leading / or -, no ..)"
+        if [[ "$t" != string ]] || ! codeo_valid_rel_file "$v"; then
+            add_err "container.envFile must be a safe repo-relative path (no leading / or -, no .. or trailing /)"
         fi
     fi
 
@@ -99,7 +149,7 @@ codeo_validate_container_config() {
                     break
                 fi
                 seen_names="$seen_names$name "
-                if [[ -z "$target" || "$target" != /* || "$target" == / || "$target" == /workspaces || "$target" == /workspaces/* || "$target" == *..* || "$target" == *:* || ! "$target" =~ ^/[A-Za-z0-9._/@+-]+(/[A-Za-z0-9._/@+-]+)*$ ]]; then
+                if [[ -z "$target" || "$target" == / || "$target" == /workspaces || "$target" == /workspaces/* || "$target" == *..* || "$target" == *:* || ! "$target" =~ ^/[A-Za-z0-9._@+-]+(/[A-Za-z0-9._@+-]+)*$ ]]; then
                     add_err "container.cacheVolumes target '$target' must be an absolute container path (not / or /workspaces)"
                     break
                 fi
@@ -153,11 +203,11 @@ codeo_validate_container_config() {
                 source=$(jq -r 'if (.source | type) == "string" then .source else "" end' <<<"$item")
                 target=$(jq -r 'if (.target | type) == "string" then .target else "" end' <<<"$item")
                 ro=$(jq -r 'if has("readonly") then (.readonly | type) else "absent" end' <<<"$item")
-                if [[ -z "$source" || ( "$source" != \~/* && "$source" != /* ) || "$source" == / || "$source" == *..* || "$source" == *:* || ! "$source" =~ ^[~]?/[A-Za-z0-9._/@+-]+(/[A-Za-z0-9._/@+-]+)*$ ]]; then
-                    add_err "container.mounts source '$source' must start with ~/ or / (no .., :, or whitespace)"
+                if [[ -z "$source" || ( "$source" != \~/* && "$source" != /* ) || "$source" == / || "$source" == *..* || "$source" == *:* || ! "$source" =~ ^[~]?/[A-Za-z0-9._@+-]+(/[A-Za-z0-9._@+-]+)*$ ]]; then
+                    add_err "container.mounts source '$source' must start with ~/ or / (no .., //, :, or whitespace)"
                     break
                 fi
-                if [[ -z "$target" || "$target" != /* || "$target" == / || "$target" == /workspaces || "$target" == /workspaces/* || "$target" == *..* || "$target" == *:* || ! "$target" =~ ^/[A-Za-z0-9._/@+-]+(/[A-Za-z0-9._/@+-]+)*$ ]]; then
+                if [[ -z "$target" || "$target" == / || "$target" == /workspaces || "$target" == /workspaces/* || "$target" == *..* || "$target" == *:* || ! "$target" =~ ^/[A-Za-z0-9._@+-]+(/[A-Za-z0-9._@+-]+)*$ ]]; then
                     add_err "container.mounts target '$target' must be an absolute container path (not / or /workspaces)"
                     break
                 fi
@@ -175,8 +225,8 @@ codeo_validate_container_config() {
     t=$(jq -r 'if .container | has("composeFile") then (.container.composeFile | type) else "absent" end' "$cfg")
     if [[ "$t" != absent ]]; then
         v=$(jq -r '.container.composeFile // ""' "$cfg")
-        if [[ "$t" != string || -z "$v" || "$v" == /* || "$v" == -* || "$v" == *..* || ! "$v" =~ ^[A-Za-z0-9._/-]+$ ]]; then
-            add_err "container.composeFile must be a safe repo-relative path (no leading / or -, no ..)"
+        if [[ "$t" != string ]] || ! codeo_valid_rel_file "$v"; then
+            add_err "container.composeFile must be a safe repo-relative path (no leading / or -, no .. or trailing /)"
         elif [[ -n "$root" && ! -f "$root/$v" ]]; then
             add_err "container.composeFile '$v' not found in repository"
         fi
@@ -244,10 +294,10 @@ codeo_gcp_active_project() {
 # codeo_gcp_creds_present: return 0 when GCP credentials or gcloud configuration are mounted/active.
 codeo_gcp_creds_present() {
     local cfg_dir=${CLOUDSDK_CONFIG:-${HOME:-}/.config/gcloud}
-    if [[ -n "${GOOGLE_APPLICATION_CREDENTIALS:-}" ]]; then return 0; fi
+    if [[ -n "${GOOGLE_APPLICATION_CREDENTIALS:-}" || -n "${CLOUDSDK_AUTH_ACCESS_TOKEN:-}" || -n "${CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE:-}" || -n "${CLOUDSDK_ACTIVE_CONFIG_NAME:-}" ]]; then return 0; fi
     if [[ -n "${CLOUDSDK_CORE_PROJECT:-}" || -n "${GOOGLE_CLOUD_PROJECT:-}" || -n "${GCLOUD_PROJECT:-}" ]]; then return 0; fi
     if [[ -d "$cfg_dir" ]]; then
-        if [[ -f "$cfg_dir/application_default_credentials.json" || -f "$cfg_dir/credentials.db" || -f "$cfg_dir/active_config" || -d "$cfg_dir/configurations" ]]; then
+        if [[ -f "$cfg_dir/application_default_credentials.json" || -f "$cfg_dir/credentials.db" || -f "$cfg_dir/active_config" || -d "$cfg_dir/configurations" || -d "$cfg_dir/legacy_credentials" ]]; then
             return 0
         fi
     fi

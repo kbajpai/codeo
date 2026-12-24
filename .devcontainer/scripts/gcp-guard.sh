@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# codeo-template: 1
+# codeo-template: 2
 # Fail-closed GCP dev-project guardrail for dev containers (issue #592).
-# Reads cloud.gcp.allowedProjects from .codeo/config.json and checks the active GCP project when
-# GCP credentials or project env vars are mounted/active. Exits 0 on ok/none, 1 on fail.
+# Reads cloud.gcp.allowedProjects from the committed base branch (refs/remotes/origin/<base>:.codeo/config.json)
+# when available — never trusting an unmerged PR branch to widen the allowlist — falling back to .codeo/config.json
+# only outside a git repo with origin/<base>. Exits 0 on ok/none, 1 on fail.
 #
 #   bash .devcontainer/scripts/gcp-guard.sh [<project-root>]
 set -euo pipefail
 
 root=${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)}
-cfg="$root/.codeo/config.json"
 
 gcp_active_project() {
     local p="" cfg_dir active_cfg cfg_file
@@ -22,12 +22,12 @@ gcp_active_project() {
     done
     cfg_dir=${CLOUDSDK_CONFIG:-${HOME:-}/.config/gcloud}
     if [[ -d "$cfg_dir" ]]; then
-        active_cfg="default"
-        if [[ -r "$cfg_dir/active_config" ]]; then
+        active_cfg=${CLOUDSDK_ACTIVE_CONFIG_NAME:-}
+        if [[ -z "$active_cfg" && -r "$cfg_dir/active_config" ]]; then
             IFS= read -r active_cfg <"$cfg_dir/active_config" || active_cfg="default"
-            active_cfg=${active_cfg//$'\r'/}
-            [[ -n "$active_cfg" ]] || active_cfg="default"
         fi
+        active_cfg=${active_cfg//$'\r'/}
+        [[ -n "$active_cfg" ]] || active_cfg="default"
         cfg_file="$cfg_dir/configurations/config_$active_cfg"
         if [[ -r "$cfg_file" ]]; then
             p=$(awk '
@@ -57,12 +57,39 @@ gcp_active_project() {
 
 gcp_creds_present() {
     local cfg_dir=${CLOUDSDK_CONFIG:-${HOME:-}/.config/gcloud}
-    if [[ -n "${GOOGLE_APPLICATION_CREDENTIALS:-}" ]]; then return 0; fi
+    if [[ -n "${GOOGLE_APPLICATION_CREDENTIALS:-}" || -n "${CLOUDSDK_AUTH_ACCESS_TOKEN:-}" || -n "${CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE:-}" || -n "${CLOUDSDK_ACTIVE_CONFIG_NAME:-}" ]]; then return 0; fi
     if [[ -n "${CLOUDSDK_CORE_PROJECT:-}" || -n "${GOOGLE_CLOUD_PROJECT:-}" || -n "${GCLOUD_PROJECT:-}" ]]; then return 0; fi
     if [[ -d "$cfg_dir" ]]; then
-        if [[ -f "$cfg_dir/application_default_credentials.json" || -f "$cfg_dir/credentials.db" || -f "$cfg_dir/active_config" || -d "$cfg_dir/configurations" ]]; then
+        if [[ -f "$cfg_dir/application_default_credentials.json" || -f "$cfg_dir/credentials.db" || -f "$cfg_dir/active_config" || -d "$cfg_dir/configurations" || -d "$cfg_dir/legacy_credentials" ]]; then
             return 0
         fi
+    fi
+    return 1
+}
+
+# Read committed base-branch .codeo/config.json whenever origin/<base> exists so an unmerged PR cannot widen
+# cloud.gcp.allowedProjects. Fall back to working tree .codeo/config.json only when no origin/<base> exists.
+read_trusted_config() {
+    local base="main" sym="" out=""
+    if command -v git >/dev/null 2>&1 && git -C "$root" rev-parse --git-dir >/dev/null 2>&1; then
+        sym=$(git -C "$root" symbolic-ref -q refs/remotes/origin/HEAD 2>/dev/null || true)
+        if [[ "$sym" == refs/remotes/origin/* ]]; then
+            base=${sym#refs/remotes/origin/}
+        elif [[ -f "$root/.codeo/config.json" ]] && command -v jq >/dev/null 2>&1; then
+            base=$(jq -r '.baseBranch // "main"' "$root/.codeo/config.json" 2>/dev/null || echo main)
+            [[ -n "$base" ]] || base=main
+        fi
+        if git -C "$root" rev-parse --verify -q "refs/remotes/origin/$base" >/dev/null 2>&1; then
+            if out=$(git -C "$root" show "refs/remotes/origin/$base:.codeo/config.json" 2>/dev/null); then
+                printf '%s\n' "$out"
+                return 0
+            fi
+            return 1
+        fi
+    fi
+    if [[ -f "$root/.codeo/config.json" ]]; then
+        cat "$root/.codeo/config.json"
+        return 0
     fi
     return 1
 }
@@ -70,29 +97,58 @@ gcp_creds_present() {
 creds=0
 if gcp_creds_present; then creds=1; fi
 
-has_cloud=0
-if [[ -f "$cfg" ]] && command -v jq >/dev/null 2>&1 && jq -e 'has("cloud") and .cloud != null' "$cfg" >/dev/null 2>&1; then
-    has_cloud=1
+cfg_json=""
+cfg_found=0
+if cfg_json=$(read_trusted_config); then
+    cfg_found=1
 fi
 
-if ((has_cloud == 0)); then
+if ((cfg_found == 0)); then
     if ((creds == 1)); then
-        echo "fail: GCP credentials or project env are active in this container but cloud.gcp.allowedProjects is not configured in .codeo/config.json (fail closed)"
+        echo "fail: GCP credentials or project env are active in this container but trusted .codeo/config.json could not be read (fail closed)"
         exit 1
     fi
     echo "none: no GCP configuration or credentials detected"
     exit 0
 fi
 
-command -v jq >/dev/null 2>&1 || {
-    echo "fail: jq is required to validate cloud.gcp.allowedProjects (fail closed)"
-    exit 1
-}
+# Check for a "cloud" key or bad JSON BEFORE relying on jq silently failing.
+if ! command -v jq >/dev/null 2>&1; then
+    if ((creds == 1)) || printf '%s\n' "$cfg_json" | grep -q '"cloud"'; then
+        echo "fail: jq is required to validate cloud.gcp.allowedProjects (fail closed)"
+        exit 1
+    fi
+    echo "none: no GCP configuration or credentials detected"
+    exit 0
+fi
 
-ctype=$(jq -r '.cloud | type' "$cfg" 2>/dev/null) || ctype=""
+if ! printf '%s\n' "$cfg_json" | jq -e 'type == "object"' >/dev/null 2>&1; then
+    if ((creds == 1)) || printf '%s\n' "$cfg_json" | grep -q '"cloud"'; then
+        echo "fail: trusted .codeo/config.json is invalid JSON (fail closed)"
+        exit 1
+    fi
+    echo "none: no GCP configuration or credentials detected"
+    exit 0
+fi
+
+has_cloud=0
+if printf '%s\n' "$cfg_json" | jq -e 'has("cloud") and .cloud != null' >/dev/null 2>&1; then
+    has_cloud=1
+fi
+
+if ((has_cloud == 0)); then
+    if ((creds == 1)); then
+        echo "fail: GCP credentials or project env are active in this container but cloud.gcp.allowedProjects is not configured in base-branch .codeo/config.json (fail closed)"
+        exit 1
+    fi
+    echo "none: no GCP configuration or credentials detected"
+    exit 0
+fi
+
+ctype=$(printf '%s\n' "$cfg_json" | jq -r '.cloud | type' 2>/dev/null) || ctype=""
 [[ "$ctype" == object ]] || { echo "fail: cloud must be a JSON object (got ${ctype:-unknown})"; exit 1; }
 
-gtype=$(jq -r 'if .cloud | has("gcp") then (.cloud.gcp | type) else "absent" end' "$cfg" 2>/dev/null) || gtype=""
+gtype=$(printf '%s\n' "$cfg_json" | jq -r 'if .cloud | has("gcp") then (.cloud.gcp | type) else "absent" end' 2>/dev/null) || gtype=""
 if [[ "$gtype" == absent ]]; then
     if ((creds == 1)); then
         echo "fail: GCP credentials are active in this container but cloud.gcp.allowedProjects is not configured (fail closed)"
@@ -103,7 +159,7 @@ if [[ "$gtype" == absent ]]; then
 fi
 [[ "$gtype" == object ]] || { echo "fail: cloud.gcp must be a JSON object (got $gtype)"; exit 1; }
 
-atype=$(jq -r 'if .cloud.gcp | has("allowedProjects") then (.cloud.gcp.allowedProjects | type) else "absent" end' "$cfg" 2>/dev/null) || atype=""
+atype=$(printf '%s\n' "$cfg_json" | jq -r 'if .cloud.gcp | has("allowedProjects") then (.cloud.gcp.allowedProjects | type) else "absent" end' 2>/dev/null) || atype=""
 if [[ "$atype" == absent ]]; then
     if ((creds == 1)); then
         echo "fail: GCP credentials are active in this container but cloud.gcp.allowedProjects is unset (fail closed)"
@@ -125,7 +181,7 @@ while IFS= read -r item; do
     fi
     allowed_list="${allowed_list:+$allowed_list, }$pv"
     count=$((count + 1))
-done < <(jq -c '.cloud.gcp.allowedProjects[]' "$cfg" 2>/dev/null)
+done < <(printf '%s\n' "$cfg_json" | jq -c '.cloud.gcp.allowedProjects[]' 2>/dev/null)
 
 if ((count == 0)); then
     echo "fail: cloud.gcp.allowedProjects is empty (fail closed)"
@@ -147,7 +203,7 @@ while IFS= read -r p; do
         echo "ok: active GCP project $active is in cloud.gcp.allowedProjects"
         exit 0
     fi
-done < <(jq -r '.cloud.gcp.allowedProjects[]' "$cfg" 2>/dev/null)
+done < <(printf '%s\n' "$cfg_json" | jq -r '.cloud.gcp.allowedProjects[]' 2>/dev/null)
 
 echo "fail: active GCP project $active is not in cloud.gcp.allowedProjects ($allowed_list)"
 exit 1

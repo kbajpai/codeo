@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 74
+# codeo-template: 76
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -213,6 +213,9 @@ DESCRIPTION
 OPTIONS
   --rebuild   (home, issue) remove the container and build its image again; volumes are kept
   --yes       (issue) answer yes to the question about a duplicate on another host
+  --allow-privileged
+              (issue) allow committed base-branch privileged container.* options (dockerSocket, devices,
+              mounts) for this run, instead of recording a permanent opt-in in privileged.json
   --override <words>
               (issue, shell, open) act on the container of another owner anyway: the override and the
               words, which may not be empty, are recorded on the issue first, and when that fails
@@ -650,6 +653,16 @@ container_label() {
     echo "$value"
 }
 
+# volume_label <name> <label>: print the volume's label (empty when it has none); fail when docker cannot say.
+volume_label() {
+    local value
+    value=$(docker volume inspect --format "{{index .Labels \"$2\"}}" "$1" 2>/dev/null) || return 1
+    value=${value//$'\r'/}
+    value=${value//$'\n'/}
+    if [[ "$value" == '<no value>' ]]; then value=''; fi
+    echo "$value"
+}
+
 # owner_gate <name>: succeed when the caller may start, replace or enter the existing container <name>; otherwise die
 # before anything is touched. No owner label refuses, and neither --force nor --override lifts it. A label that is not the
 # caller's GitHub login refuses, unless --override <words> was given for an issue's container: then override_owner
@@ -976,7 +989,58 @@ add_metadata() {
     fi
 }
 
+# valid_port_spec <spec>: validate [ipv4:][hostPort:]containerPort[/tcp|udp] with strict 0..255 IPv4 and
+# 0..65535 / 1..65535 port bounds (bash 3.2 safe).
+valid_port_spec() {
+    local spec=$1 ip="" hport="" cport="" rest="" o1="" o2="" o3="" o4=""
+    case "$spec" in
+        */tcp) spec=${spec%/tcp} ;;
+        */udp) spec=${spec%/udp} ;;
+        */*) return 1 ;;
+    esac
+    case "$spec" in
+        *:*:*:*) return 1 ;;
+        *:*:*)
+            ip=${spec%%:*}
+            rest=${spec#*:}
+            hport=${rest%%:*}
+            cport=${rest#*:}
+            ;;
+        *:*)
+            hport=${spec%%:*}
+            cport=${spec#*:}
+            ;;
+        *)
+            cport=$spec
+            ;;
+    esac
+    if [[ -n "$ip" ]]; then
+        [[ "$ip" =~ ^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$ ]] || return 1
+        IFS='.' read -r o1 o2 o3 o4 <<<"$ip"
+        ((o1 <= 255 && o2 <= 255 && o3 <= 255 && o4 <= 255)) || return 1
+    fi
+    if [[ -n "$hport" ]]; then
+        [[ "$hport" =~ ^(0|[1-9][0-9]{0,4})$ ]] || return 1
+        ((hport <= 65535)) || return 1
+    fi
+    [[ "$cport" =~ ^[1-9][0-9]{0,4}$ ]] || return 1
+    ((cport <= 65535)) || return 1
+    return 0
+}
+
+# valid_rel_file <path>: safe repo-relative file path (no leading / or -, no //, no trailing /, no . or .. segment).
+valid_rel_file() {
+    local p=$1 seg=""
+    [[ -n "$p" && "$p" != /* && "$p" != -* && "$p" != */ && "$p" != *//* && "$p" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$ ]] || return 1
+    local IFS='/'
+    for seg in $p; do
+        [[ "$seg" != . && "$seg" != .. ]] || return 1
+    done
+    return 0
+}
+
 # base_checkout_dir: print the local checkout root when git is usable and its origin matches $repo_url (or empty).
+# A repository without an origin remote is never trusted as the project checkout.
 base_checkout_dir() {
     local cand="" top="" origin=""
     if [[ -n "${CODEO_CHECKOUT:-}" ]]; then
@@ -989,32 +1053,34 @@ base_checkout_dir() {
     top=$(git -C "$cand" rev-parse --show-toplevel 2>/dev/null) || return 1
     [[ -n "$top" ]] || return 1
     origin=$(git -C "$top" remote get-url origin 2>/dev/null) || origin=""
-    if [[ -n "$origin" ]]; then
-        [[ "$(url_norm "$origin")" == "$(url_norm "$repo_url")" ]] || return 1
-    fi
+    [[ -n "$origin" ]] || return 1
+    [[ "$(url_norm "$origin")" == "$(url_norm "$repo_url")" ]] || return 1
     printf '%s\n' "$top"
 }
 
-# base_file_read <rel-path>: print a file from the committed base branch ($base_ref) ONLY — never from an unmerged
-# feature branch or dirty working tree. Exits 1 when the file cannot be read from the committed base branch.
+# git_show_regular_blob <git-args...> <ref> <rel>: verify <rel> in <ref> is a regular file blob (100644/100755,
+# never a tree or symlink 120000) and print its contents.
+git_show_regular_blob() {
+    local ref=$1 rel=$2 mode="" out=""
+    shift 2
+    mode=$(git "$@" ls-tree "$ref" -- "$rel" 2>/dev/null | awk 'NR==1 { print $1 }') || mode=""
+    [[ "$mode" == 100644 || "$mode" == 100755 ]] || return 1
+    out=$(git "$@" show "$ref:$rel" 2>/dev/null) || return 1
+    printf '%s\n' "$out"
+}
+
+# base_file_read <rel-path>: print a regular file from the committed remote base branch (refs/remotes/origin/$base_ref)
+# ONLY — never from an unmerged feature branch, local unpushed refs/heads/$base_ref, or dirty working tree.
 base_file_read() {
     local rel=$1 top="" out="" slug="" api_url="" raw_url=""
     if top=$(base_checkout_dir); then
-        if out=$(git -C "$top" show "origin/$base_ref:$rel" 2>/dev/null); then
-            printf '%s\n' "$out"
-            return 0
-        fi
-        if out=$(git -C "$top" show "refs/heads/$base_ref:$rel" 2>/dev/null); then
+        if out=$(git_show_regular_blob "refs/remotes/origin/$base_ref" "$rel" -C "$top"); then
             printf '%s\n' "$out"
             return 0
         fi
     fi
     if [[ -d "$script_dir/.lookup.git" ]] && git_is_usable; then
-        if out=$(git --git-dir="$script_dir/.lookup.git" show "origin/$base_ref:$rel" 2>/dev/null); then
-            printf '%s\n' "$out"
-            return 0
-        fi
-        if out=$(git --git-dir="$script_dir/.lookup.git" show "refs/heads/$base_ref:$rel" 2>/dev/null); then
+        if out=$(git_show_regular_blob "refs/remotes/origin/$base_ref" "$rel" --git-dir="$script_dir/.lookup.git"); then
             printf '%s\n' "$out"
             return 0
         fi
@@ -1056,11 +1122,24 @@ privileged_file() {
 }
 
 # privileged_opt_in <repo-id> <kind> [item]: return 0 when --allow-privileged was passed or privileged.json opts in.
+# Refuses symlinks on privileged.json or its parent dir and refuses files wider than mode 0600 (or writable dirs).
 privileged_opt_in() {
-    local rid=$1 kind=$2 item=${3:-} pf=""
+    local rid=$1 kind=$2 item=${3:-} pf="" pdir="" fmode="" dmode=""
     if [[ "$allow_privileged" == 1 ]]; then return 0; fi
     pf=$(privileged_file 2>/dev/null) || return 1
+    pdir=$(dirname -- "$pf")
+    if [[ -L "$pf" || -L "$pdir" ]]; then
+        die "privileged opt-in path $pf (or its directory) is a symbolic link; refusing to trust it"
+    fi
     [[ -f "$pf" && -r "$pf" ]] || return 1
+    fmode=$(ls -ld "$pf" 2>/dev/null | awk '{ print $1 }') || fmode=""
+    dmode=$(ls -ld "$pdir" 2>/dev/null | awk '{ print $1 }') || dmode=""
+    if [[ "${#fmode}" -lt 10 || "${fmode:4:6}" != "------" ]]; then
+        die "privileged opt-in file $pf has unsafe permissions ($fmode); run chmod 600 $pf"
+    fi
+    if [[ "${#dmode}" -lt 10 || "${dmode:5:1}" == w || "${dmode:8:1}" == w ]]; then
+        die "privileged opt-in directory $pdir is group- or world-writable ($dmode); run chmod 700 $pdir"
+    fi
     jq -e 'type == "object"' "$pf" >/dev/null 2>&1 || die "privileged opt-in file $pf is invalid JSON"
     if jq -e --arg r "$rid" '.[$r] == true or ((.[$r] | type) == "object" and .[$r].allowAll == true)' "$pf" >/dev/null 2>&1; then
         return 0
@@ -1075,46 +1154,59 @@ privileged_opt_in() {
     return 1
 }
 
-# host_gcp_active_project: print the host's active GCP project from env, ~/.config/gcloud, or gcloud CLI.
-host_gcp_active_project() {
-    local p="" cfg_dir active_cfg cfg_file
-    for p in "${CLOUDSDK_CORE_PROJECT:-}" "${GOOGLE_CLOUD_PROJECT:-}" "${GCLOUD_PROJECT:-}"; do
-        p=${p//$'\r'/}
-        p=${p//$'\n'/}
-        if [[ -n "$p" ]]; then printf '%s\n' "$p"; return 0; fi
-    done
-    cfg_dir=${CLOUDSDK_CONFIG:-${HOME:-}/.config/gcloud}
-    if [[ -d "$cfg_dir" ]]; then
-        active_cfg="default"
-        if [[ -r "$cfg_dir/active_config" ]]; then
-            IFS= read -r active_cfg <"$cfg_dir/active_config" || active_cfg="default"
-            active_cfg=${active_cfg//$'\r'/}
-            [[ -n "$active_cfg" ]] || active_cfg="default"
-        fi
-        cfg_file="$cfg_dir/configurations/config_$active_cfg"
-        if [[ -r "$cfg_file" ]]; then
-            p=$(awk '
-                /^[[:space:]]*\[/ { in_core = ($0 ~ /^[[:space:]]*\[core\][[:space:]]*$/) ; next }
-                in_core && /^[[:space:]]*project[[:space:]]*=/ {
-                    sub(/^[^=]*=[[:space:]]*/, ""); sub(/[[:space:]]*$/, ""); print; exit
-                }
-            ' "$cfg_file" 2>/dev/null || true)
-            p=${p//$'\r'/}
-            if [[ -n "$p" ]]; then printf '%s\n' "$p"; return 0; fi
-        fi
+# gcloud_dir_project <dir>: print the active GCP project recorded inside a gcloud config directory (never reads
+# non-forwarded host env vars, so a host CLOUDSDK_CORE_PROJECT cannot mask a mounted prod gcloud config).
+gcloud_dir_project() {
+    local cfg_dir=$1 active_cfg="default" cfg_file p=""
+    [[ -d "$cfg_dir" ]] || return 0
+    if [[ -r "$cfg_dir/active_config" ]]; then
+        IFS= read -r active_cfg <"$cfg_dir/active_config" || active_cfg="default"
+        active_cfg=${active_cfg//$'\r'/}
+        [[ -n "$active_cfg" ]] || active_cfg="default"
     fi
-    if command -v gcloud >/dev/null 2>&1; then
-        p=$(gcloud config get-value core/project 2>/dev/null </dev/null || true)
+    cfg_file="$cfg_dir/configurations/config_$active_cfg"
+    if [[ -r "$cfg_file" ]]; then
+        p=$(awk '
+            /^[[:space:]]*\[/ { in_core = ($0 ~ /^[[:space:]]*\[core\][[:space:]]*$/) ; next }
+            in_core && /^[[:space:]]*project[[:space:]]*=/ {
+                sub(/^[^=]*=[[:space:]]*/, ""); sub(/[[:space:]]*$/, ""); print; exit
+            }
+        ' "$cfg_file" 2>/dev/null || true)
         p=${p//$'\r'/}
-        p=${p//$'\n'/}
-        if [[ -n "$p" && "$p" != "(unset)" ]]; then printf '%s\n' "$p"; return 0; fi
+        if [[ -n "$p" ]]; then printf '%s\n' "$p"; fi
     fi
-    return 0
 }
 
-# check_host_gcp_guard <cfg-json>: fail closed when mounting GCP credentials and active project is not allowlisted.
+# envfile_gcp_project <file>: print CLOUDSDK_CORE_PROJECT / GOOGLE_CLOUD_PROJECT / GCLOUD_PROJECT from an envFile.
+envfile_gcp_project() {
+    local ef=$1 line k v
+    [[ -r "$ef" ]] || return 0
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        line=${line//$'\r'/}
+        case "$line" in "" | \#*) continue ;; esac
+        k=${line%%=*}
+        v=${line#*=}
+        v=${v#\"}; v=${v%\"}
+        v=${v#\'}; v=${v%\'}
+        case "$k" in
+            CLOUDSDK_CORE_PROJECT | GOOGLE_CLOUD_PROJECT | GCLOUD_PROJECT)
+                if [[ -n "$v" ]]; then printf '%s\n' "$v"; return 0; fi
+                ;;
+        esac
+    done <"$ef"
+}
+
+# envfile_has_gcp_vars <file>: return 0 if envFile sets any GCP credential or project variable.
+envfile_has_gcp_vars() {
+    local ef=$1
+    [[ -r "$ef" ]] || return 1
+    grep -Eq '^[[:space:]]*(GOOGLE_APPLICATION_CREDENTIALS|CLOUDSDK_|GOOGLE_CLOUD_PROJECT|GCLOUD_PROJECT)=' "$ef" 2>/dev/null
+}
+
+# check_host_gcp_guard <cfg-json> <gcloud-dir> <env-file>: fail closed when mounting GCP credentials or injecting
+# GCP env vars and the project that will be active inside the container is not in cloud.gcp.allowedProjects.
 check_host_gcp_guard() {
-    local cfg_json=$1 count=0 active="" allowed_list="" hit=0 p
+    local cfg_json=$1 gdir=${2:-} efile=${3:-} count=0 active="" allowed_list="" hit=0 p
     count=$(printf '%s\n' "$cfg_json" | jq -r 'if (.cloud.gcp.allowedProjects | type) == "array" then (.cloud.gcp.allowedProjects | length) else 0 end' 2>/dev/null) || count=0
     if [[ "$count" == 0 ]]; then
         die "refusing to mount GCP credentials: cloud.gcp.allowedProjects is not configured in base-branch .codeo/config.json (fail closed)"
@@ -1123,9 +1215,14 @@ check_host_gcp_guard() {
         [[ "$p" =~ ^[a-z][a-z0-9-]{4,28}[a-z0-9]$ ]] || die "cloud.gcp.allowedProjects has invalid project ID '$p'"
         allowed_list="${allowed_list:+$allowed_list, }$p"
     done < <(printf '%s\n' "$cfg_json" | jq -r '.cloud.gcp.allowedProjects[]' 2>/dev/null)
-    active=$(host_gcp_active_project)
+    if [[ -n "$efile" ]]; then
+        active=$(envfile_gcp_project "$efile")
+    fi
+    if [[ -z "$active" && -n "$gdir" ]]; then
+        active=$(gcloud_dir_project "$gdir")
+    fi
     if [[ -z "$active" ]]; then
-        die "refusing to mount GCP credentials: active GCP project is unset; set CLOUDSDK_CORE_PROJECT to an allowed dev project ($allowed_list)"
+        die "refusing to mount GCP credentials: active GCP project in mounted config/envFile is unset; configure an allowed dev project ($allowed_list)"
     fi
     while IFS= read -r p; do
         if [[ "$p" == "$active" ]]; then hit=1; break; fi
@@ -1135,6 +1232,30 @@ check_host_gcp_guard() {
     fi
 }
 
+# teardown_compose <name>: tear down any Compose sidecar stack for <name> and remove its cached compose file.
+teardown_compose() {
+    local name=$1 sdir="" cfile="" cid nid
+    sdir=$(serve_home 2>/dev/null) || sdir=""
+    if [[ -n "$sdir" && -f "$sdir/.compose-$name.yml" ]]; then
+        cfile="$sdir/.compose-$name.yml"
+    fi
+    if [[ -n "$cfile" ]]; then
+        docker compose -p "$name" -f "$cfile" down -v --remove-orphans >/dev/null 2>&1 </dev/null ||
+            docker compose -p "$name" down -v --remove-orphans >/dev/null 2>&1 </dev/null || true
+        rm -f "$cfile"
+    else
+        docker compose -p "$name" down -v --remove-orphans >/dev/null 2>&1 </dev/null || true
+    fi
+    while IFS= read -r cid; do
+        [[ -n "$cid" ]] || continue
+        docker rm -f "$cid" >/dev/null 2>&1 </dev/null || true
+    done < <(docker ps -aq --filter "label=com.docker.compose.project=$name" 2>/dev/null </dev/null || true)
+    while IFS= read -r nid; do
+        [[ -n "$nid" ]] || continue
+        docker network rm "$nid" >/dev/null 2>&1 </dev/null || true
+    done < <(docker network ls -q --filter "label=com.docker.compose.project=$name" 2>/dev/null </dev/null || true)
+}
+
 # Runtime container config state populated by prepare_container_config and applied by apply_container_runtime.
 allow_privileged=0
 cont_memory=4g
@@ -1142,6 +1263,7 @@ cont_has_cfg=0
 cont_cfg_json=""
 cont_compose_file=""
 cont_compose_body=""
+cont_compose_started=0
 cont_cache_targets=""
 cont_extra_n=0
 
@@ -1153,10 +1275,12 @@ prepare_container_config() {
     cont_cfg_json=""
     cont_compose_file=""
     cont_compose_body=""
+    cont_compose_started=0
     cont_cache_targets=""
     cont_extra_n=0
     unset cont_extra
     local cfg_json="" rid pf="" missing_priv="" v t item name target source ro has_gcloud=0
+    local gcloud_src="" envfile_abs="" top="" seen_caches=" " src_exp=""
     cfg_json=$(base_file_read .codeo/config.json 2>/dev/null) || return 0
     # Existing repositories without a "container" section stay byte-for-byte identical to v1.8.0 (no jq required).
     printf '%s\n' "$cfg_json" | grep -q '"container"' || return 0
@@ -1187,26 +1311,37 @@ prepare_container_config() {
         [[ "$t" == string && "$v" =~ ^[1-9][0-9]*[bBkKmMgG]?$ ]] || die "base-branch container.shmSize '$v' is invalid"
     fi
 
-    # Validate ports
+    # Validate ports (strict IPv4 0..255 and port 1..65535 bounds)
     t=$(printf '%s\n' "$cfg_json" | jq -r 'if .container | has("ports") then (.container.ports | type) else "absent" end')
     if [[ "$t" != absent ]]; then
         [[ "$t" == array ]] || die "base-branch container.ports must be an array"
         while IFS= read -r item; do
             v=$(printf '%s\n' "$item" | jq -r 'if type == "string" then . else "" end')
-            [[ -n "$v" && "$v" =~ ^(([0-9]{1,3}(\.[0-9]{1,3}){3}:)?([0-9]{1,5}:))?[1-9][0-9]{0,4}(/(tcp|udp))?$ ]] ||
-                die "base-branch container.ports entry $item is invalid"
+            [[ -n "$v" ]] && valid_port_spec "$v" || die "base-branch container.ports entry $item is invalid"
         done < <(printf '%s\n' "$cfg_json" | jq -c '.container.ports[]')
     fi
 
-    # Validate envFile
+    # Validate envFile (must be safe repo-relative, non-symlink, untracked/gitignored when present)
     t=$(printf '%s\n' "$cfg_json" | jq -r 'if .container | has("envFile") then (.container.envFile | type) else "absent" end')
     if [[ "$t" != absent ]]; then
         v=$(printf '%s\n' "$cfg_json" | jq -r '.container.envFile // ""')
-        [[ "$t" == string && -n "$v" && "$v" != /* && "$v" != -* && "$v" != *..* && "$v" =~ ^[A-Za-z0-9._/-]+$ ]] ||
-            die "base-branch container.envFile '$v' is invalid"
+        [[ "$t" == string ]] && valid_rel_file "$v" || die "base-branch container.envFile '$v' is invalid"
+        top=$(base_checkout_dir 2>/dev/null) || top=""
+        if [[ -n "$top" && ( -e "$top/$v" || -L "$top/$v" ) ]]; then
+            [[ ! -L "$top/$v" ]] || die "container.envFile '$v' is a symbolic link; refusing to read it"
+            if git -C "$top" ls-files --error-unmatch -- "$v" >/dev/null 2>&1; then
+                die "container.envFile '$v' is tracked by git; envFile must be a local gitignored file"
+            fi
+            if [[ -f "$top/$v" && -r "$top/$v" ]]; then
+                envfile_abs="$top/$v"
+                if envfile_has_gcp_vars "$envfile_abs"; then
+                    has_gcloud=1
+                fi
+            fi
+        fi
     fi
 
-    # Validate cacheVolumes
+    # Validate cacheVolumes (no duplicate names, no // or /workspaces bypass)
     t=$(printf '%s\n' "$cfg_json" | jq -r 'if .container | has("cacheVolumes") then (.container.cacheVolumes | type) else "absent" end')
     if [[ "$t" != absent ]]; then
         [[ "$t" == array ]] || die "base-branch container.cacheVolumes must be an array"
@@ -1215,7 +1350,9 @@ prepare_container_config() {
             name=$(printf '%s\n' "$item" | jq -r 'if (.name | type) == "string" then .name else "" end')
             target=$(printf '%s\n' "$item" | jq -r 'if (.target | type) == "string" then .target else "" end')
             [[ "$name" =~ ^[a-z][a-z0-9-]{0,30}$ ]] || die "base-branch container.cacheVolumes name '$name' is invalid"
-            [[ -n "$target" && "$target" == /* && "$target" != / && "$target" != /workspaces && "$target" != /workspaces/* && "$target" != *..* && "$target" != *:* && "$target" =~ ^/[A-Za-z0-9._/@+-]+(/[A-Za-z0-9._/@+-]+)*$ ]] ||
+            [[ "$seen_caches" != *" $name "* ]] || die "base-branch container.cacheVolumes has duplicate name '$name'"
+            seen_caches="$seen_caches$name "
+            [[ -n "$target" && "$target" != / && "$target" != /workspaces && "$target" != /workspaces/* && "$target" != *..* && "$target" != *:* && "$target" =~ ^/[A-Za-z0-9._@+-]+(/[A-Za-z0-9._@+-]+)*$ ]] ||
                 die "base-branch container.cacheVolumes target '$target' is invalid"
         done < <(printf '%s\n' "$cfg_json" | jq -c '.container.cacheVolumes[]')
     fi
@@ -1248,33 +1385,46 @@ prepare_container_config() {
             source=$(printf '%s\n' "$item" | jq -r 'if (.source | type) == "string" then .source else "" end')
             target=$(printf '%s\n' "$item" | jq -r 'if (.target | type) == "string" then .target else "" end')
             ro=$(printf '%s\n' "$item" | jq -r 'if has("readonly") then (.readonly | type) else "absent" end')
-            [[ -n "$source" && ( "$source" == \~/* || "$source" == /* ) && "$source" != / && "$source" != *..* && "$source" != *:* && "$source" =~ ^[~]?/[A-Za-z0-9._/@+-]+(/[A-Za-z0-9._/@+-]+)*$ ]] ||
+            [[ -n "$source" && ( "$source" == \~/* || "$source" == /* ) && "$source" != / && "$source" != *..* && "$source" != *:* && "$source" =~ ^[~]?/[A-Za-z0-9._@+-]+(/[A-Za-z0-9._@+-]+)*$ ]] ||
                 die "base-branch container.mounts source '$source' is invalid"
-            [[ -n "$target" && "$target" == /* && "$target" != / && "$target" != /workspaces && "$target" != /workspaces/* && "$target" != *..* && "$target" != *:* && "$target" =~ ^/[A-Za-z0-9._/@+-]+(/[A-Za-z0-9._/@+-]+)*$ ]] ||
+            [[ -n "$target" && "$target" != / && "$target" != /workspaces && "$target" != /workspaces/* && "$target" != *..* && "$target" != *:* && "$target" =~ ^/[A-Za-z0-9._@+-]+(/[A-Za-z0-9._@+-]+)*$ ]] ||
                 die "base-branch container.mounts target '$target' is invalid"
             [[ "$ro" == absent || "$ro" == boolean ]] || die "base-branch container.mounts readonly must be a boolean"
             privileged_opt_in "$rid" mounts "$source" || missing_priv="${missing_priv:+$missing_priv, }mounts($source)"
-            case "$source:$target" in
-                *gcloud*) has_gcloud=1 ;;
+            src_exp=$source
+            case "$src_exp" in
+                \~/*) [[ -n "${HOME:-}" ]] && src_exp="$HOME/${src_exp#\~/}" ;;
             esac
+            case "$source:$target" in
+                *gcloud*)
+                    has_gcloud=1
+                    [[ -n "$gcloud_src" ]] || gcloud_src=$src_exp
+                    ;;
+            esac
+            if [[ -d "$src_exp/gcloud" ]]; then
+                has_gcloud=1
+                [[ -n "$gcloud_src" ]] || gcloud_src="$src_exp/gcloud"
+            elif [[ -f "$src_exp/application_default_credentials.json" || -f "$src_exp/credentials.db" || -d "$src_exp/legacy_credentials" ]]; then
+                has_gcloud=1
+                [[ -n "$gcloud_src" ]] || gcloud_src=$src_exp
+            fi
         done < <(printf '%s\n' "$cfg_json" | jq -c '.container.mounts[]')
     fi
 
     if [[ -n "$missing_priv" ]]; then
         pf=$(privileged_file 2>/dev/null) || pf='$HOME/.config/codeo/privileged.json'
-        die "base-branch .codeo/config.json requests privileged container option(s) ($missing_priv) for $rid that are not opted in on this host; pass --allow-privileged for one run, or add {\"$rid\": true} to $pf"
+        die "base-branch .codeo/config.json requests privileged container option(s) ($missing_priv) for $rid that are not opted in on this host; pass --allow-privileged for one run, or add {\"$rid\": true} to $pf (mode 0600)"
     fi
 
     if [[ "$has_gcloud" == 1 ]]; then
-        check_host_gcp_guard "$cfg_json"
+        check_host_gcp_guard "$cfg_json" "$gcloud_src" "$envfile_abs"
     fi
 
     # Validate and pre-read committed base-branch composeFile
     t=$(printf '%s\n' "$cfg_json" | jq -r 'if .container | has("composeFile") then (.container.composeFile | type) else "absent" end')
     if [[ "$t" != absent ]]; then
         v=$(printf '%s\n' "$cfg_json" | jq -r '.container.composeFile // ""')
-        [[ "$t" == string && -n "$v" && "$v" != /* && "$v" != -* && "$v" != *..* && "$v" =~ ^[A-Za-z0-9._/-]+$ ]] ||
-            die "base-branch container.composeFile '$v' is invalid"
+        [[ "$t" == string ]] && valid_rel_file "$v" || die "base-branch container.composeFile '$v' is invalid"
         cont_compose_file=$v
         cont_compose_body=$(base_file_read "$v" 2>/dev/null) ||
             die "base-branch container.composeFile '$v' could not be read from committed $base_ref"
@@ -1284,7 +1434,7 @@ prepare_container_config() {
 # apply_container_runtime <name> <slug> <owner>: create shared cache volumes, bring up per-issue Compose sidecars
 # (if configured), and append validated docker run arguments into cont_extra[].
 apply_container_runtime() {
-    local name=$1 slug=$2 owner=$3 v item cname target source ro sock gid top="" cfile=""
+    local name=$1 slug=$2 owner=$3 v item cname target source ro sock gid top="" sdir="" cfile="" cvol="" cv_owner="" cv_repo=""
     [[ "$cont_has_cfg" == 1 ]] || return 0
 
     v=$(printf '%s\n' "$cont_cfg_json" | jq -r '.container.cpus // empty')
@@ -1307,11 +1457,11 @@ apply_container_runtime() {
         esac
     done < <(printf '%s\n' "$cont_cfg_json" | jq -r '(.container.ports // [])[]')
 
-    # Local gitignored envFile (resolved from local host checkout when present).
+    # Local gitignored envFile (resolved from local host checkout when present; non-symlink and untracked verified above).
     v=$(printf '%s\n' "$cont_cfg_json" | jq -r '.container.envFile // empty')
     if [[ -n "$v" ]]; then
         top=$(base_checkout_dir 2>/dev/null) || top=""
-        if [[ -n "$top" && -f "$top/$v" && -r "$top/$v" ]]; then
+        if [[ -n "$top" && -f "$top/$v" && ! -L "$top/$v" && -r "$top/$v" ]]; then
             cont_extra[cont_extra_n++]=--env-file
             cont_extra[cont_extra_n++]="$top/$v"
         else
@@ -1319,12 +1469,19 @@ apply_container_runtime() {
         fi
     fi
 
-    # Shared owner-scoped dependency cache volumes across issue containers of this project.
+    # Shared owner-scoped dependency cache volumes across issue containers of this project (verify labels on reuse).
     while IFS= read -r item; do
         cname=$(printf '%s\n' "$item" | jq -r '.name')
         target=$(printf '%s\n' "$item" | jq -r '.target')
-        local cvol="@CODENAME@-cache-$cname-$slug"
-        if ! docker volume inspect "$cvol" >/dev/null 2>&1; then
+        cvol="@CODENAME@-cache-$cname-$slug"
+        if docker volume inspect "$cvol" >/dev/null 2>&1; then
+            cv_owner=$(volume_label "$cvol" codeo.owner) || die "could not read the labels of cache volume $cvol; not reused"
+            cv_repo=$(volume_label "$cvol" codeo.repo) || die "could not read the labels of cache volume $cvol; not reused"
+            [[ -n "$cv_owner" ]] || die "cache volume $cvol has no owner record; not reused: docker volume rm $cvol once nothing in it is needed"
+            if ! owner_is_mine "$cv_owner" || [[ "$cv_repo" != "$(repo_id)" ]]; then
+                die "cache volume $cvol belongs to $cv_owner (repo ${cv_repo:-unknown}); not reused"
+            fi
+        else
             docker_step "could not create cache volume $cvol" volume create \
                 --label "codeo.owner=$owner" --label "codeo.repo=$(repo_id)" --label "codeo.kind=cache" "$cvol" >/dev/null
         fi
@@ -1380,16 +1537,20 @@ apply_container_runtime() {
         fi
     done < <(printf '%s\n' "$cont_cfg_json" | jq -c '(.container.mounts // [])[]')
 
-    # Per-issue Docker Compose sidecars from committed base-branch composeFile.
+    # Per-issue Docker Compose sidecars from committed base-branch composeFile, cached under serve_home (never repo).
     if [[ -n "$cont_compose_file" ]]; then
-        cfile="$script_dir/.compose-$name.yml"
+        sdir=$(serve_home 2>/dev/null) || sdir=$script_dir
+        mkdir -p "$sdir" 2>/dev/null || die "could not create $sdir for sidecar compose state"
+        cfile="$sdir/.compose-$name.yml"
         (umask 077; printf '%s\n' "$cont_compose_body" >"$cfile") || die "could not write $cfile"
         cap_spin_start "starting sidecar services..."
-        if ! { docker compose -p "$name" -f "$cfile" up -d 2>&1 1>&3 | cap_sink; } 3>&1; then
+        if ! { docker compose -p "$name" -f "$cfile" up -d --remove-orphans 2>&1 1>&3 | cap_sink; } 3>&1; then
             cap_spin_stop
+            teardown_compose "$name"
             die "could not start Compose sidecars ($cont_compose_file) for $name"
         fi
         cap_spin_stop
+        cont_compose_started=1
         cont_extra[cont_extra_n++]=--network
         cont_extra[cont_extra_n++]="${name}_default"
         cont_extra[cont_extra_n++]=--label
@@ -1480,22 +1641,43 @@ ensure_container() {
         extra[1]=@CODENAME@-serve-$slug$sfx:/home/dev/.config/codeo-serve:ro
         extra[2]=--add-host=host.docker.internal:host-gateway
     else
+        # On rebuild without composeFile, tear down any stale Compose sidecar stack left from a previous config.
+        if [[ "$rebuild" == 1 && -z "$cont_compose_file" ]]; then
+            local stale_sdir=""
+            stale_sdir=$(serve_home 2>/dev/null) || stale_sdir=""
+            if [[ -n "$stale_sdir" && -f "$stale_sdir/.compose-$name.yml" ]]; then
+                teardown_compose "$name"
+            fi
+        fi
         apply_container_runtime "$name" "$slug" "$owner"
     fi
     cap_spin_start "starting container..."
+    local run_rc=0
     { docker run -d --init --name "$name" --hostname "$name" "--memory=$cont_memory" ${extra[@]+"${extra[@]}"} ${cont_extra[@]+"${cont_extra[@]}"} \
         --label "codeo.owner=$owner" --label "codeo.repo=$(repo_id)" --label "codeo.kind=$kind" \
         -v "$name:/workspaces" -v "@CODENAME@-gh-$slug:/home/dev/.config/gh" -v "@CODENAME@-git-$slug:/home/dev/.config/git" -v "@CODENAME@-gemini-$slug:/home/dev/.gemini" \
         -e GIT_CONFIG_GLOBAL=/home/dev/.config/git/config -e CLAUDE_CONFIG_DIR=/workspaces/.claude \
-        -e CODEO_CMD_MODE=1 -e "CODEO_IMAGE_DOCKERFILE_SHA256=$image_sha" -e "CODEO_IMAGE_REF=$image_ref" "@CODENAME@-dev:$name" sleep infinity 2>&1 1>&3 | cap_sink; } 3>&1
+        -e CODEO_CMD_MODE=1 -e "CODEO_IMAGE_DOCKERFILE_SHA256=$image_sha" -e "CODEO_IMAGE_REF=$image_ref" "@CODENAME@-dev:$name" sleep infinity 2>&1 1>&3 | cap_sink; } 3>&1 || run_rc=$?
     cap_spin_stop
+    if [[ "$run_rc" -ne 0 ]]; then
+        if [[ "$cont_compose_started" == 1 ]]; then teardown_compose "$name"; fi
+        exit "$run_rc"
+    fi
     created_now=1
-    docker_step "could not give dev the ownership of /workspaces and /home/dev/.gemini in $name" \
-        exec -u root "$name" chown dev:dev /workspaces /home/dev/.gemini
+    if ! (docker_step "could not give dev the ownership of /workspaces and /home/dev/.gemini in $name" \
+        exec -u root "$name" chown dev:dev /workspaces /home/dev/.gemini); then
+        docker rm -f "$name" >/dev/null 2>&1 || true
+        if [[ "$cont_compose_started" == 1 ]]; then teardown_compose "$name"; fi
+        exit 1
+    fi
     if [[ -n "$cont_cache_targets" ]]; then
         # shellcheck disable=SC2086 # validated safe absolute paths without whitespace
-        docker_step "could not give dev ownership of cache volumes in $name" \
-            exec -u root "$name" chown dev:dev $cont_cache_targets
+        if ! (docker_step "could not give dev ownership of cache volumes in $name" \
+            exec -u root "$name" chown dev:dev $cont_cache_targets); then
+            docker rm -f "$name" >/dev/null 2>&1 || true
+            if [[ "$cont_compose_started" == 1 ]]; then teardown_compose "$name"; fi
+            exit 1
+        fi
     fi
     if [[ "$tracked" == 1 ]]; then
         if [[ "$built" == 1 ]]; then track add "$n" image "@CODENAME@-dev:$name"; fi
@@ -1569,6 +1751,10 @@ run_start() {
     cap_spin_stop
     if [[ "$start_rc" -ne 0 ]]; then
         if [[ "$created_now" == 1 ]]; then
+            # Fail closed: remove newly created container and tear down sidecars so `codeo shell` cannot bypass refusal.
+            docker rm -f "$name" >/dev/null 2>&1 || true
+            if [[ "$cont_compose_started" == 1 ]]; then teardown_compose "$name"; fi
+        else
             docker stop "$name" >/dev/null 2>&1 || true
         fi
         exit "$start_rc"

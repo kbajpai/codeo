@@ -84,12 +84,22 @@ case "$1" in
         ;;
     volume)
         if [[ "$2" == inspect ]]; then
+            last=""
+            for last in "$@"; do :; done
             # Track created volumes in $CDIR/volumes
-            if [[ -f "$CDIR/volumes" ]] && grep -qxF "$3" "$CDIR/volumes"; then exit 0; fi
+            if [[ -f "$CDIR/volumes" ]] && grep -qxF "$last" "$CDIR/volumes"; then
+                case "$*" in
+                    *codeo.owner*) echo "tester" ;;
+                    *codeo.repo*) echo "kbajpai/codeo" ;;
+                    *codeo.kind*) echo "cache" ;;
+                esac
+                exit 0
+            fi
             exit 1
         fi
         if [[ "$2" == create ]]; then
-            last="${@: -1}"
+            last=""
+            for last in "$@"; do :; done
             echo "$last" >>"$CDIR/volumes"
             echo "$last"
             exit 0
@@ -98,6 +108,10 @@ case "$1" in
         ;;
     exec)
         if [[ "$*" == *"test -d /workspaces/"*"/.git"* ]]; then exit 1; fi
+        if [[ "${STUB_FAIL_START:-0}" == 1 && "$*" == *"devcontainer-start.sh"* ]]; then
+            echo "GCP guardrail REFUSED (fail closed): disallowed project" >&2
+            exit 1
+        fi
         exit 0
         ;;
     compose | run | rm | rmi | stop | network) exit 0 ;;
@@ -204,7 +218,8 @@ t_privileged_options_require_host_opt_in_and_gcp_guard() {
             }
         }
     }'
-    mkdir -p "$chome/.kube" "$chome/.config/gcloud"
+    mkdir -p "$chome/.kube" "$chome/.config/gcloud/configurations"
+    printf '[core]\nproject = acme-prod-99\n' >"$chome/.config/gcloud/configurations/config_default"
 
     # 1. Refused without --allow-privileged and without privileged.json (no docker run!)
     local rc=0 out=""
@@ -215,23 +230,56 @@ t_privileged_options_require_host_opt_in_and_gcp_guard() {
         fail "expected privileged refusal: rc=$rc out='$out'"
     ! grep -q '^docker run ' "$cdir/calls" || fail "docker run executed despite privileged refusal"
 
-    # 2. Opted in via --allow-privileged, but host GCP project is prod -> fail closed before docker run!
-    : >"$cdir/calls"
-    rc=0
-    out=$(CDIR="$cdir" HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
-        CLOUDSDK_CORE_PROJECT="acme-prod-99" CODEO_CHECKOUT="$crepo" CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
-        bash "$cxdg_data/codeo/codeo-container.sh" issue 10 feat/10-work --yes --allow-privileged 2>&1) || rc=$?
-    [[ $rc -eq 1 && "$out" == *"refusing to mount GCP credentials"* && "$out" == *"acme-prod-99"* ]] ||
-        fail "expected GCP fail-closed refusal: rc=$rc out='$out'"
-    ! grep -q '^docker run ' "$cdir/calls" || fail "docker run executed despite GCP refusal"
-
-    # 3. Opted in via privileged.json + allowed GCP project -> succeeds with all privileged args!
-    mkdir -p "$cxdg_cfg/codeo"
-    printf '{"kbajpai/codeo": true}\n' >"$cxdg_cfg/codeo/privileged.json"
+    # 2. Opted in via --allow-privileged, mounted gcloud dir is prod (even when host env says dev!) -> fail closed!
     : >"$cdir/calls"
     rc=0
     out=$(CDIR="$cdir" HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
         CLOUDSDK_CORE_PROJECT="acme-dev-01" CODEO_CHECKOUT="$crepo" CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
+        bash "$cxdg_data/codeo/codeo-container.sh" issue 10 feat/10-work --yes --allow-privileged 2>&1) || rc=$?
+    [[ $rc -eq 1 && "$out" == *"refusing to mount GCP credentials"* && "$out" == *"acme-prod-99"* ]] ||
+        fail "expected GCP fail-closed refusal on mounted prod gcloud dir: rc=$rc out='$out'"
+    ! grep -q '^docker run ' "$cdir/calls" || fail "docker run executed despite GCP refusal"
+
+    # Switch mounted gcloud config to allowed dev project for opt-in permission checks
+    printf '[core]\nproject = acme-dev-01\n' >"$chome/.config/gcloud/configurations/config_default"
+
+    # 3. privileged.json symlink or unsafe mode (0644) or granular partial opt-in or relative XDG_CONFIG_HOME -> refused!
+    mkdir -p "$cxdg_cfg/codeo"
+    chmod 700 "$cxdg_cfg/codeo"
+    printf '{"kbajpai/codeo": true}\n' >"$cdir/real-priv.json"
+    chmod 600 "$cdir/real-priv.json"
+    ln -s "$cdir/real-priv.json" "$cxdg_cfg/codeo/privileged.json"
+    rc=0
+    out=$(CDIR="$cdir" HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
+        CODEO_CHECKOUT="$crepo" CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
+        bash "$cxdg_data/codeo/codeo-container.sh" issue 10 feat/10-work --yes 2>&1) || rc=$?
+    [[ $rc -eq 1 && "$out" == *"symbolic link"* ]] || fail "symlink privileged.json should be refused: rc=$rc out='$out'"
+    rm -f "$cxdg_cfg/codeo/privileged.json"
+
+    printf '{"kbajpai/codeo": true}\n' >"$cxdg_cfg/codeo/privileged.json"
+    chmod 644 "$cxdg_cfg/codeo/privileged.json"
+    rc=0
+    out=$(CDIR="$cdir" HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
+        CODEO_CHECKOUT="$crepo" CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
+        bash "$cxdg_data/codeo/codeo-container.sh" issue 10 feat/10-work --yes 2>&1) || rc=$?
+    [[ $rc -eq 1 && "$out" == *"unsafe permissions"* ]] || fail "0644 privileged.json should be refused: rc=$rc out='$out'"
+
+    # Granular opt-in allowing only dockerSocket must still refuse devices/mounts
+    printf '{"kbajpai/codeo": {"dockerSocket": true}}\n' >"$cxdg_cfg/codeo/privileged.json"
+    chmod 600 "$cxdg_cfg/codeo/privileged.json"
+    rc=0
+    out=$(CDIR="$cdir" HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
+        CODEO_CHECKOUT="$crepo" CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
+        bash "$cxdg_data/codeo/codeo-container.sh" issue 10 feat/10-work --yes 2>&1) || rc=$?
+    [[ $rc -eq 1 && "$out" == *"not opted in"* ]] || fail "partial granular privileged.json should be refused: rc=$rc out='$out'"
+
+    # 4. Valid 0600 privileged.json + allowed mounted GCP project -> succeeds with all privileged args!
+    printf '{"kbajpai/codeo": true}\n' >"$cxdg_cfg/codeo/privileged.json"
+    chmod 600 "$cxdg_cfg/codeo/privileged.json"
+    : >"$cdir/calls"
+    rc=0
+    out=$(CDIR="$cdir" HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
+        CODEO_CHECKOUT="$crepo" CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
         bash "$cxdg_data/codeo/codeo-container.sh" issue 10 feat/10-work --yes 2>&1) || rc=$?
     [[ $rc -eq 0 ]] || fail "opted-in launch failed: rc=$rc out='$out'"
     local run_line
@@ -240,6 +288,35 @@ t_privileged_options_require_host_opt_in_and_gcp_guard() {
     [[ "$run_line" == *"--device /dev/kvm"* ]] || fail "missing /dev/kvm: $run_line"
     [[ "$run_line" == *"-v $chome/.kube:/home/dev/.kube:ro"* ]] || fail "missing kube mount: $run_line"
     [[ "$run_line" == *"-v $chome/.config/gcloud:/home/dev/.config/gcloud:ro"* ]] || fail "missing gcloud mount: $run_line"
+}
+
+t_envfile_rejects_symlinks_and_tracked_files() {
+    setup_runtime_case "$current" '{
+        "schema": 1,
+        "repo": {"owner": "kbajpai", "name": "codeo"},
+        "baseBranch": "main",
+        "container": {
+            "envFile": ".env.local"
+        }
+    }'
+    printf 'SECRET=1\n' >"$cdir/outside.env"
+    ln -s "$cdir/outside.env" "$crepo/.env.local"
+
+    local rc=0 out=""
+    out=$(CDIR="$cdir" HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
+        CODEO_CHECKOUT="$crepo" CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
+        bash "$cxdg_data/codeo/codeo-container.sh" issue 10 feat/10-work --yes 2>&1) || rc=$?
+    [[ $rc -eq 1 && "$out" == *"symbolic link"* ]] || fail "symlink envFile not refused: rc=$rc out='$out'"
+
+    rm -f "$crepo/.env.local"
+    printf 'API_KEY=tracked\n' >"$crepo/.env.local"
+    git -C "$crepo" add .env.local
+    git -C "$crepo" commit -q -m "track envfile"
+    rc=0
+    out=$(CDIR="$cdir" HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
+        CODEO_CHECKOUT="$crepo" CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
+        bash "$cxdg_data/codeo/codeo-container.sh" issue 10 feat/10-work --yes 2>&1) || rc=$?
+    [[ $rc -eq 1 && "$out" == *"tracked by git"* ]] || fail "tracked envFile not refused: rc=$rc out='$out'"
 }
 
 t_compose_sidecars_start_on_issue_and_teardown_on_rm() {
@@ -261,7 +338,7 @@ t_compose_sidecars_start_on_issue_and_teardown_on_rm() {
         CODEO_CHECKOUT="$crepo" CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
         bash "$cxdg_data/codeo/codeo-container.sh" issue 10 feat/10-work --yes 2>&1) || rc=$?
     [[ $rc -eq 0 ]] || fail "compose issue failed: rc=$rc out='$out'"
-    grep -qF "docker compose -p codeo-tester-10 -f $cxdg_data/codeo/.compose-codeo-tester-10.yml up -d" "$cdir/calls" ||
+    grep -qF "docker compose -p codeo-tester-10 -f $cxdg_data/codeo/.compose-codeo-tester-10.yml up -d --remove-orphans" "$cdir/calls" ||
         fail "compose up missing: $(cat "$cdir/calls")"
     grep -qF 'postgres:16' "$cxdg_data/codeo/.compose-codeo-tester-10.yml" || fail "base compose file not written"
     ! grep -qF 'attacker:latest' "$cxdg_data/codeo/.compose-codeo-tester-10.yml" || fail "untrusted compose file used!"
@@ -315,6 +392,96 @@ STUB
     grep -qF "docker compose -p codeo-tester-10 -f $cxdg_data/codeo/.compose-codeo-tester-10.yml down -v --remove-orphans" "$cdir/calls" ||
         fail "compose down not run on rm: $(cat "$cdir/calls")"
     [[ ! -e "$cxdg_data/codeo/.compose-codeo-tester-10.yml" ]] || fail "cached compose file not removed"
+
+    # Even if .compose-codeo-tester-10.yml is missing, codeo rm tears down sidecars when ps lists codeo-tester-10-*
+    : >"$cdir/calls"
+    cat >"$cbin/docker" <<'STUB'
+#!/bin/bash
+echo "docker $*" >>"$CDIR/calls"
+case "$1" in
+    ps)
+        if [[ "$*" == *"label=com.docker.compose.project="* ]]; then exit 0; fi
+        printf 'codeo-tester-10\ncodeo-tester-10-postgres-1\n'
+        exit 0
+        ;;
+    inspect)
+        case "$*" in
+            *codeo.owner*) echo "tester" ;;
+            *codeo.repo*) echo "kbajpai/codeo" ;;
+            *Mounts*) echo "volume codeo-tester-10" ;;
+            *) echo "true" ;;
+        esac
+        exit 0
+        ;;
+    volume)
+        if [[ "$2" == inspect ]]; then
+            case "$*" in
+                *codeo.owner*) echo "tester" ;;
+                *codeo.repo*) echo "kbajpai/codeo" ;;
+                *) echo "codeo-tester-10" ;;
+            esac
+            exit 0
+        fi
+        exit 0
+        ;;
+    compose | rm | rmi | exec | stop | restart | network) exit 0 ;;
+esac
+exit 0
+STUB
+    chmod +x "$cbin/docker"
+    rc=0
+    out=$(CDIR="$cdir" HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
+        CODEO_NO_MAN_PAGE=1 CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
+        bash "$codeo_sh" rm 10 --container --force 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || fail "codeo rm without compose file failed: rc=$rc out='$out'"
+    grep -qF "docker compose -p codeo-tester-10 down -v --remove-orphans" "$cdir/calls" ||
+        fail "compose down without compose file did not run: $(cat "$cdir/calls")"
+}
+
+t_failed_start_removes_container_and_tears_down_compose() {
+    setup_runtime_case "$current" '{
+        "schema": 1,
+        "repo": {"owner": "kbajpai", "name": "codeo"},
+        "baseBranch": "main",
+        "container": {
+            "composeFile": ".devcontainer/compose.yml"
+        }
+    }' $'services:\n  postgres:\n    image: postgres:16\n'
+
+    local rc=0 out=""
+    out=$(CDIR="$cdir" STUB_FAIL_START=1 HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
+        CODEO_CHECKOUT="$crepo" CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
+        bash "$cxdg_data/codeo/codeo-container.sh" issue 10 feat/10-work --yes 2>&1) || rc=$?
+    [[ $rc -ne 0 ]] || fail "expected non-zero exit when devcontainer-start fails"
+    grep -qF 'docker rm -f codeo-tester-10' "$cdir/calls" ||
+        fail "failed start did not remove newly created container: $(cat "$cdir/calls")"
+    grep -qF "docker compose -p codeo-tester-10 -f $cxdg_data/codeo/.compose-codeo-tester-10.yml down -v --remove-orphans" "$cdir/calls" ||
+        fail "failed start did not tear down compose sidecars: $(cat "$cdir/calls")"
+    [[ ! -e "$cxdg_data/codeo/.compose-codeo-tester-10.yml" ]] || fail "failed start left cached compose file behind"
+}
+
+t_codeo_cli_allow_privileged_forwarding_and_sandbox_refusal() {
+    setup_runtime_case "$current" '{"schema":1,"repo":{"owner":"kbajpai","name":"codeo"},"baseBranch":"main"}'
+    cat >"$cxdg_data/codeo/codeo-container.sh" <<'STUB'
+#!/bin/bash
+printf 'container-args: %s\n' "$*"
+exit 0
+STUB
+    chmod +x "$cxdg_data/codeo/codeo-container.sh"
+
+    local rc=0 out=""
+    out=$(CDIR="$cdir" HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
+        CODEO_NO_MAN_PAGE=1 CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
+        bash "$codeo_sh" issue 10 feat/10-work --sandbox --allow-privileged 2>&1) || rc=$?
+    [[ $rc -eq 2 && "$out" == *"--allow-privileged applies only to a container"* ]] ||
+        fail "sandbox --allow-privileged should exit 2: rc=$rc out='$out'"
+
+    rc=0
+    out=$(CDIR="$cdir" HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
+        CODEO_NO_MAN_PAGE=1 CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
+        bash "$codeo_sh" issue 10 feat/10-work --container --allow-privileged 2>&1) || rc=$?
+    [[ $rc -eq 0 && "$out" == *"container-args:"*"--allow-privileged"* ]] ||
+        fail "codeo issue did not forward --allow-privileged: rc=$rc out='$out'"
 }
 
 t_backward_compat_without_container_section_needs_no_jq() {
@@ -336,7 +503,10 @@ cases=(
     t_runtime_honors_resources_ports_envfile_and_shared_caches
     t_runtime_ignores_unmerged_feature_branch_container_config
     t_privileged_options_require_host_opt_in_and_gcp_guard
+    t_envfile_rejects_symlinks_and_tracked_files
     t_compose_sidecars_start_on_issue_and_teardown_on_rm
+    t_failed_start_removes_container_and_tears_down_compose
+    t_codeo_cli_allow_privileged_forwarding_and_sandbox_refusal
     t_backward_compat_without_container_section_needs_no_jq
 )
 for current in "${cases[@]}"; do

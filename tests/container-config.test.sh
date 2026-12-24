@@ -74,16 +74,26 @@ t_container_config_rejects_invalid_shapes_and_values() {
         'badcpus|{"schema":1,"container":{"cpus":0}}|container.cpus'
         'badshm|{"schema":1,"container":{"shmSize":"-1g"}}|container.shmSize'
         'badport|{"schema":1,"container":{"ports":["not-a-port"]}}|container.ports'
+        'badport_hi|{"schema":1,"container":{"ports":["70000"]}}|container.ports'
+        'badport_cport|{"schema":1,"container":{"ports":["8080:99999"]}}|container.ports'
+        'badport_cport0|{"schema":1,"container":{"ports":["8080:0"]}}|container.ports'
+        'badport_ip|{"schema":1,"container":{"ports":["999.1.1.1:8080:8080"]}}|container.ports'
         'badenv|{"schema":1,"container":{"envFile":"../secret.env"}}|container.envFile'
+        'badenv_dot|{"schema":1,"container":{"envFile":"."}}|container.envFile'
+        'badenv_trail|{"schema":1,"container":{"envFile":"dir/"}}|container.envFile'
         'badcache_name|{"schema":1,"container":{"cacheVolumes":[{"name":"BAD_NAME","target":"/tmp/c"}]}}|container.cacheVolumes name'
         'badcache_dup|{"schema":1,"container":{"cacheVolumes":[{"name":"npm","target":"/tmp/a"},{"name":"npm","target":"/tmp/b"}]}}|duplicate name'
         'badcache_tgt|{"schema":1,"container":{"cacheVolumes":[{"name":"npm","target":"/workspaces/x"}]}}|container.cacheVolumes target'
+        'badcache_slashes|{"schema":1,"container":{"cacheVolumes":[{"name":"npm","target":"//workspaces/x"}]}}|container.cacheVolumes target'
         'badsock|{"schema":1,"container":{"dockerSocket":"yes"}}|container.dockerSocket'
         'baddev|{"schema":1,"container":{"devices":["/etc/passwd"]}}|container.devices'
         'badmnt_src|{"schema":1,"container":{"mounts":[{"source":"../host","target":"/tmp/m"}]}}|container.mounts source'
+        'badmnt_src_slashes|{"schema":1,"container":{"mounts":[{"source":"~//kube","target":"/home/dev/.kube"}]}}|container.mounts source'
         'badmnt_tgt|{"schema":1,"container":{"mounts":[{"source":"~/.kube","target":"/workspaces"}]}}|container.mounts target'
+        'badmnt_tgt_slashes|{"schema":1,"container":{"mounts":[{"source":"~/.kube","target":"//workspaces"}]}}|container.mounts target'
         'badmnt_ro|{"schema":1,"container":{"mounts":[{"source":"~/.kube","target":"/home/dev/.kube","readonly":"yes"}]}}|container.mounts readonly'
         'badcomp_path|{"schema":1,"container":{"composeFile":"/abs/compose.yml"}}|container.composeFile'
+        'badcomp_dot|{"schema":1,"container":{"composeFile":"./"}}|container.composeFile'
         'badcomp_missing|{"schema":1,"container":{"composeFile":".devcontainer/missing.yml"}}|not found in repository'
     )
     local entry tag cfg want
@@ -146,6 +156,71 @@ t_gcp_guard_enforces_fail_closed_allowlist() {
     out=$(env -i HOME="$h" PATH="$PATH" bash "$gcp_guard" "$d") || rc=$?
     [[ $rc -eq 1 && "$out" == fail:* && "$out" == *"acme-prod-live"* ]] ||
         fail "disallowed gcloud file: rc=$rc out='$out'"
+
+    # 8. Auth env token without ~/.config/gcloud still counts as GCP creds -> fail closed when allowlist absent
+    local h_empty="$scratch/gcp_home_empty"
+    mkdir -p "$h_empty"
+    local d_noallow
+    d_noallow=$(make_proj gcp_noallow_tok '{"schema":1,"repo":{"owner":"acme","name":"app"},"baseBranch":"main"}')
+    rc=0
+    out=$(env -i HOME="$h_empty" CLOUDSDK_AUTH_ACCESS_TOKEN="ya29.fake" PATH="$PATH" bash "$gcp_guard" "$d_noallow") || rc=$?
+    [[ $rc -eq 1 && "$out" == fail:* && "$out" == *"fail closed"* ]] ||
+        fail "auth token without allowlist: rc=$rc out='$out'"
+}
+
+t_gcp_guard_reads_committed_base_branch_not_pr() {
+    local d="$scratch/gcp_base" h="$scratch/gcp_base_home" rc out
+    mkdir -p "$d/.codeo" "$h"
+    git -C "$d" init -q -b main
+    git -C "$d" config user.name "Test"
+    git -C "$d" config user.email "test@example.com"
+    printf '{"schema":1,"repo":{"owner":"acme","name":"app"},"baseBranch":"main","cloud":{"gcp":{"allowedProjects":["acme-dev-01"]}}}\n' >"$d/.codeo/config.json"
+    git -C "$d" add .codeo/config.json
+    git -C "$d" commit -q -m "base"
+    git -C "$d" update-ref refs/remotes/origin/main HEAD
+    git -C "$d" checkout -q -b feat/10-widen
+    # PR branch attempts to widen allowedProjects to include prod
+    printf '{"schema":1,"repo":{"owner":"acme","name":"app"},"baseBranch":"main","cloud":{"gcp":{"allowedProjects":["acme-dev-01","acme-prod-99"]}}}\n' >"$d/.codeo/config.json"
+    git -C "$d" add .codeo/config.json
+    git -C "$d" commit -q -m "widen allowlist"
+
+    rc=0
+    out=$(env -i HOME="$h" CLOUDSDK_CORE_PROJECT="acme-prod-99" PATH="$PATH" bash "$gcp_guard" "$d") || rc=$?
+    [[ $rc -eq 1 && "$out" == fail:* && "$out" == *"acme-prod-99"* ]] ||
+        fail "PR branch widened gcp allowlist: rc=$rc out='$out'"
+
+    rc=0
+    out=$(env -i HOME="$h" CLOUDSDK_CORE_PROJECT="acme-dev-01" PATH="$PATH" bash "$gcp_guard" "$d") || rc=$?
+    [[ $rc -eq 0 && "$out" == ok:* ]] ||
+        fail "base-allowed project rejected: rc=$rc out='$out'"
+}
+
+t_devcontainer_start_fails_closed_on_gcp_violation() {
+    local d="$scratch/start_proj" h="$scratch/start_home" rc out
+    mkdir -p "$d/.codeo" "$d/.devcontainer/scripts" "$h"
+    cp "$repo/.devcontainer/scripts/devcontainer-start.sh" "$d/.devcontainer/scripts/devcontainer-start.sh"
+    cp "$repo/.devcontainer/scripts/gcp-guard.sh" "$d/.devcontainer/scripts/gcp-guard.sh"
+    git -C "$d" init -q -b main
+    git -C "$d" config user.name "Test"
+    git -C "$d" config user.email "test@example.com"
+    printf '{"schema":1,"repo":{"owner":"acme","name":"app"},"baseBranch":"main","cloud":{"gcp":{"allowedProjects":["acme-dev-01"]}}}\n' >"$d/.codeo/config.json"
+    git -C "$d" add -A
+    git -C "$d" commit -q -m "base"
+    git -C "$d" update-ref refs/remotes/origin/main HEAD
+
+    rc=0
+    out=$(cd "$d" && env -i HOME="$h" CLOUDSDK_CORE_PROJECT="acme-prod-99" PATH="$PATH" \
+        bash "$d/.devcontainer/scripts/devcontainer-start.sh" 2>&1) || rc=$?
+    [[ $rc -eq 1 && "$out" == *"REFUSED (fail closed)"* && "$out" == *"acme-prod-99"* ]] ||
+        fail "devcontainer-start did not fail closed: rc=$rc out='$out'"
+
+    # Even if gcp-guard.sh is deleted from the working tree, devcontainer-start.sh must fail closed when GCP creds/env exist
+    rm -f "$d/.devcontainer/scripts/gcp-guard.sh"
+    rc=0
+    out=$(cd "$d" && env -i HOME="$h" CLOUDSDK_CORE_PROJECT="acme-prod-99" PATH="$PATH" \
+        bash "$d/.devcontainer/scripts/devcontainer-start.sh" 2>&1) || rc=$?
+    [[ $rc -eq 1 && "$out" == *"REFUSED (fail closed)"* ]] ||
+        fail "devcontainer-start did not fail closed with missing gcp-guard.sh: rc=$rc out='$out'"
 }
 
 t_doctor_reports_container_config_and_cloud_gcp() {
@@ -206,6 +281,8 @@ cases=(
     t_container_config_valid_and_absent
     t_container_config_rejects_invalid_shapes_and_values
     t_gcp_guard_enforces_fail_closed_allowlist
+    t_gcp_guard_reads_committed_base_branch_not_pr
+    t_devcontainer_start_fails_closed_on_gcp_violation
     t_doctor_reports_container_config_and_cloud_gcp
 )
 for current in "${cases[@]}"; do

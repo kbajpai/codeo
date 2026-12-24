@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Implemented and verified on `82848ff`. Next is `/codeo:qc`.
+Implemented and verified after addressing all 7 QC Round 1 blocking findings (plus non-blocking findings #1–#7). Ready for QC Round 2 verification.
 
 ## Questions
 
@@ -42,3 +42,4 @@ None.
 ## Log
 
 - 2026-12-24 — implemented #592 (`82848ff`), 19 test suites + shellcheck + template checks green · cost: unavailable · time: unavailable
+- 2026-12-24 — addressed all 7 QC Round 1 blocking findings and non-blocking #1–#7 (base-branch GCP allowlist precedence & fail-closed `docker rm -f` + sidecar teardown on failed start, mounted gcloud/envFile project validation, `privileged.json` symlink/0600 enforcement, strict port/IPv4/path/relative-file validation, `base_checkout_dir` origin matching + `refs/remotes/origin/<base>` regular-blob enforcement, `envFile` symlink/tracked refusal, cache volume owner/repo label verification, `serve_home` compose cache & fallback teardown when cache file absent, expanded tests), stamped templates, shellcheck + 11 targeted suites green · cost: unavailable · time: unavailable
