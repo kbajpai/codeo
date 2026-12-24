@@ -39,9 +39,9 @@ flowchart TD
   D --> P["post codeo/gate pending (not under --dry-run)"]
   P --> E["fetch origin main and the PR head; two worktrees; trial merge"]
   E -- conflict --> F["exit 1: post failure, label off, comment (none under --dry-run)"]
-  E --> G["qc-verdict (main copy), containers --check, shellcheck: first failure stops"]
+  E --> G["qc-verdict (plugin copy), then scope.sh selects matching suites[]"]
   G -- fail --> F
-  G --> H["tests/run.sh  ||  Mac: bundle over ssh, tests/mac-check.sh"]
+  G --> H["host & container suites  ||  macos suites (only when paths match & macMode != off)"]
   H --> I["agy review if gate.prReview is not off"]
   I -- fail --> F
   I --> J{"head or origin/main moved?"}
@@ -59,10 +59,11 @@ The gatekeeper is a Linux machine with:
 
 - `flock` and `setsid` (util-linux; Linux only); `setsid` must support `--wait` (util-linux 2.24 or later), and the gate refuses to run with exit 2 when `setsid --wait true` fails,
 - `git`, `gh` (logged in as someone who may merge and may write commit statuses) and `jq`,
-- `shellcheck` (a missing one is infrastructure, exit 4, and so is one whose version differs from the one `tools/shellcheck.sh --pin` prints in the trial tree, newer or older: exit 4, the label is kept, no comment, and `/codeo:doctor` reports it on its `gate` row; a tree without `tools/shellcheck.sh`, or one that prints no pin, is not checked; the gate never installs or upgrades it; the gatekeeper checks for it itself, so a `tools/shellcheck.sh` that exits 2 in the trial tree, for example over a tracked script shellcheck cannot open, is a failure of the pull request),
-- `tar` and `ssh`, only when `gate.macMode` is not `off` (the gate refuses to run with exit 2 without `tar`), and `timeout` or `gtimeout`, optional there; `/codeo:doctor` probes the same tools and `setsid --wait true`. These probes, the `shellcheck` pin and the `ssh` check describe the machine that runs `codeo gate`, so inside a dev container or sandbox (`/.dockerenv`, `/run/.containerenv` or the sandbox marker) the row validates the settings and the user file, and fails on a bad one, but skips every probe and prints ⚠️ (`ok` in plain text) with `host-only checks skipped inside a container`; run `/codeo:doctor` on the host for the full check.
+- `docker`, only when at least one suite uses `runner: "container"`,
+- any host suite's declared `suites[].preflight` prerequisite (for example, `bash tools/shellcheck.sh --check-host` in `kbajpai/codeo`, where a missing or mismatched tool exits 4 without touching the PR and `/codeo:doctor` reports it on the `gate` row; projects with no shellcheck preflight do not need `shellcheck` installed),
+- `tar` and `ssh`, only when `gate.macMode` is not `off` (the gate refuses to run with exit 2 without `tar`), and `timeout` or `gtimeout`, optional there; `/codeo:doctor` probes only the tools required by the project's configured runners/suites. These probes, suite preflights, and the `ssh` check describe the machine that runs `codeo gate`, so inside a dev container or sandbox (`/.dockerenv`, `/run/.containerenv` or the sandbox marker) the row validates the settings and the user file, and fails on a bad one, but skips every probe and prints ⚠️ (`ok` in plain text) with `host-only checks skipped inside a container`; run `/codeo:doctor` on the host for the full check.
 
-The Mac, only if you use one, needs `git`, `jq`, `flock` (Homebrew: `brew install flock`), bash 4.3 or later (Homebrew: `brew install bash`) and an SSH key the gatekeeper can log in with. It holds no GitHub credential and keeps no state.
+The Mac, only if you configure a `runner: "macos"` suite and `gate.macMode` is not `off`, needs `git`, `flock` (Homebrew: `brew install flock`), bash 4.3 or later (Homebrew: `brew install bash`), any toolchain your macOS suite runs (for example Xcode), and an SSH key the gatekeeper can log in with. It holds no GitHub credential and unpacks a fresh checkout for every PR; optional `suites[].cacheDirs` persist under `${XDG_CACHE_HOME:-$HOME/.cache}/codeo-gate/<repo>/<suite>/` (exported as `CODEO_GATE_CACHE_DIR`) without leaking git working-tree state between PRs. A PR whose changed files do not match any `macos` suite's `paths` skips SSH dispatch completely.
 
 ## Setting it up
 

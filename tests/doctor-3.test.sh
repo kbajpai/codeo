@@ -676,7 +676,9 @@ STUB
 chmod +x "$work/sshbin/ssh"
 gate_run() { PATH="$work/sshbin:$PATH" run "$@"; } # the stub ssh first; the PATH mirror was built before it existed
 # gate_cfg also removes the user file, so no case sees another's; gate_user <json> writes it for the fixture's repository.
+# gate_cfg_mac adds a macos suite alongside the gate config so tar/ssh Mac probes exercise the active Mac runner path.
 gate_cfg() { rm -rf "$work/xdg"; jq -c --argjson g "$1" '.gate = $g' <<<"$healthy" > .codeo/config.json; }
+gate_cfg_mac() { rm -rf "$work/xdg"; jq -c --argjson g "$1" '.gate = $g | .suites += [{"name":"mac","paths":["**"],"build":"true","test":"true","runner":"macos"}]' <<<"$healthy" > .codeo/config.json; }
 gate_user() { mkdir -p "$work/xdg/codeo"; jq -n --argjson v "$1" '{"acme/widgets": $v}' > "$work/xdg/codeo/gate.json"; }
 
 doctor_gate_local_reads_only_the_rulesets_for_claims() {
@@ -774,23 +776,30 @@ doctor_gate_local_user_github_still_judges_claims() {
 doctor_gate_row_ok() {
     gate_cfg '{"mode":"local"}'
     run
-    grep -qx 'ok gate: local; flock, setsid, git, gh, jq, shellcheck found.*' <<<"$out" || fail "no ok gate row: $out"
+    grep -qx 'ok gate: local; flock, setsid, git, gh, jq found.*' <<<"$out" || fail "no ok gate row: $out"
     grep -q '^ok gate: .*no Mac' <<<"$out" || fail "the row does not say there is no Mac: $out"
+    gate_cfg_mac '{"mode":"local","macHost":"build-mac","macMode":"required"}'
+    : > "$work/ssh.log"
+    SSH_LOG="$work/ssh.log" gate_run
+    grep -q '^ok gate: local; flock, setsid, git, gh, jq, tar found; build-mac answers ssh (macMode required)' <<<"$out" || fail "no ok gate row with a Mac: $out"
+    grep -qxF -- '-o BatchMode=yes -o ConnectTimeout=5 build-mac true' "$work/ssh.log" || fail "wrong probe: $(cat "$work/ssh.log")"
+    [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
+    # With no macos suite configured, tar/ssh are skipped even when macHost is set
     gate_cfg '{"mode":"local","macHost":"build-mac","macMode":"required"}'
     : > "$work/ssh.log"
     SSH_LOG="$work/ssh.log" gate_run
-    grep -q '^ok gate: local; flock, setsid, git, gh, jq, tar, shellcheck found; build-mac answers ssh (macMode required)' <<<"$out" || fail "no ok gate row with a Mac: $out"
-    grep -qxF -- '-o BatchMode=yes -o ConnectTimeout=5 build-mac true' "$work/ssh.log" || fail "wrong probe: $(cat "$work/ssh.log")"
-    [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
+    grep -q '^ok gate: local; flock, setsid, git, gh, jq found; no macos suite configured' <<<"$out" || fail "expected mac skipped with no macos suite: $out"
+    [[ ! -s "$work/ssh.log" ]] || fail "ssh should not run with no macos suite"
 }
 
-# A project whose tools/shellcheck.sh pins another shellcheck than the installed one fails the row, as gate.sh does.
+# A project whose host suite declares a preflight (such as tools/shellcheck.sh --check-host) fails the gate row on mismatch.
 doctor_gate_fails_on_a_shellcheck_that_differs_from_the_pin() {
     mkdir -p "$work/scbin" tools
     printf '#!/usr/bin/env bash\necho "ShellCheck - shell script analysis tool"\necho "version: 0.10.0"\n' > "$work/scbin/shellcheck"
     chmod +x "$work/scbin/shellcheck"
-    printf '#!/usr/bin/env bash\n[[ ${1:-} == --pin ]] && echo 0.11.0\n' > tools/shellcheck.sh
-    gate_cfg '{"mode":"local"}'
+    printf '#!/usr/bin/env bash\n[[ ${1:-} == --check-host ]] && { echo "shellcheck 0.10.0 is installed but tools/shellcheck.sh pins 0.11.0" >&2; exit 1; }\n' > tools/shellcheck.sh
+    rm -rf "$work/xdg"
+    jq -c '.gate = {"mode":"local"} | .suites = [{"name":"sc","paths":["**"],"preflight":"bash tools/shellcheck.sh --check-host","build":"true","test":"true","runner":"host"}]' <<<"$healthy" > .codeo/config.json
     PATH="$work/scbin:$PATH" gate_run
     rm -rf tools
     grep -qxF 'fail gate: shellcheck 0.10.0 is installed but tools/shellcheck.sh pins 0.11.0' <<<"$out" || fail "no fail gate row for the pin: $out"
@@ -818,7 +827,7 @@ doctor_gate_ignores_the_pin_when_there_is_none() {
 }
 
 doctor_gate_row_takes_the_host_from_the_environment() {
-    gate_cfg '{"mode":"local"}'
+    gate_cfg_mac '{"mode":"local"}'
     : > "$work/ssh.log"
     CODEO_GATE_MAC_HOST=env-mac SSH_LOG="$work/ssh.log" gate_run
     grep -q '^ok gate: .*env-mac answers ssh (macMode required)' <<<"$out" || fail "env host not used: $out"
@@ -834,22 +843,23 @@ doctor_gate_row_fails_without_flock() {
 }
 
 doctor_gate_row_fails_without_a_required_tool() {
-    local tool
     gate_cfg '{"mode":"local"}'
-    for tool in setsid shellcheck; do
-        PATH="$(path_without_names "$tool")" run
-        grep -qxF "fail gate: not on PATH: $tool" <<<"$out" || fail "no fail gate row for $tool: $out"
-        [[ $rc -ne 0 ]] || fail "expected non-zero without $tool"
-    done
+    PATH="$(path_without_names setsid)" run
+    grep -qxF 'fail gate: not on PATH: setsid' <<<"$out" || fail "no fail gate row for setsid: $out"
+    [[ $rc -ne 0 ]] || fail "expected non-zero without setsid"
+    # Non-shell project without a shellcheck preflight succeeds without shellcheck on PATH
+    PATH="$(path_without_names shellcheck)" run
+    grep -q '^ok gate: local; flock, setsid, git, gh, jq found' <<<"$out" || fail "non-shell repo failed without shellcheck: $out"
+    [[ $rc -eq 0 ]] || fail "non-shell repo exited $rc without shellcheck: $out"
 }
 
 # tar is the Mac gate's: required only when gate.macMode is not off (as gate.sh requires it)
 doctor_gate_row_needs_tar_only_for_a_mac() {
     gate_cfg '{"mode":"local"}'
     PATH="$(path_without_names tar)" run
-    grep -q '^ok gate: local; flock, setsid, git, gh, jq, shellcheck found' <<<"$out" || fail "a missing tar failed a gate without a Mac: $out"
+    grep -q '^ok gate: local; flock, setsid, git, gh, jq found' <<<"$out" || fail "a missing tar failed a gate without a Mac: $out"
     [[ $rc -eq 0 ]] || fail "a missing tar failed doctor without a Mac: $rc: $out"
-    gate_cfg '{"mode":"local","macHost":"build-mac","macMode":"advisory"}'
+    gate_cfg_mac '{"mode":"local","macHost":"build-mac","macMode":"advisory"}'
     PATH="$work/sshbin:$(path_without_names tar)" run
     grep -qxF 'fail gate: not on PATH: tar' <<<"$out" || fail "no fail gate row for tar with a Mac: $out"
     [[ $rc -ne 0 ]] || fail "expected non-zero without tar and with a Mac"
@@ -881,7 +891,7 @@ doctor_gate_row_warns_without_timeout() {
 }
 
 doctor_gate_row_required_mac_unreachable_fails() {
-    gate_cfg '{"mode":"local","macHost":"build-mac","macMode":"required"}'
+    gate_cfg_mac '{"mode":"local","macHost":"build-mac","macMode":"required"}'
     GATE_SSH_RC=255 gate_run
     grep -qxF 'fail gate: build-mac does not answer ssh (macMode required)' <<<"$out" || fail "no fail gate row: $out"
     [[ $rc -ne 0 ]] || fail "expected non-zero"
@@ -890,7 +900,7 @@ doctor_gate_row_required_mac_unreachable_fails() {
 }
 
 doctor_gate_row_advisory_mac_unreachable_is_unverified() {
-    gate_cfg '{"mode":"local","macHost":"build-mac","macMode":"advisory"}'
+    gate_cfg_mac '{"mode":"local","macHost":"build-mac","macMode":"advisory"}'
     GATE_SSH_RC=255 gate_run
     grep -qxF 'ok gate: build-mac does not answer ssh (macMode advisory)' <<<"$out" || fail "no unverified gate row: $out"
     [[ $rc -eq 0 ]] || fail "an advisory Mac failed doctor: $rc"
@@ -951,7 +961,7 @@ doctor_gate_in_a_container_still_validates_the_settings() {
 
 # On the host (no marker) the same config still probes ssh and fails the row.
 doctor_gate_on_the_host_still_probes_ssh() {
-    gate_cfg '{"mode":"local","macHost":"build-mac","macMode":"required"}'
+    gate_cfg_mac '{"mode":"local","macHost":"build-mac","macMode":"required"}'
     rm -f "$work/ssh.log"
     GATE_SSH_RC=255 SSH_LOG="$work/ssh.log" gate_run
     grep -qxF 'fail gate: build-mac does not answer ssh (macMode required)' <<<"$out" || fail "no fail gate row on the host: $out"
@@ -1069,7 +1079,7 @@ doctor_gate_absent_committed_mode_with_user_local_reads_the_rulesets() {
 }
 
 doctor_gate_row_takes_macmode_and_host_from_the_user_layer() {
-    gate_cfg '{"mode":"local","macHost":"build-mac","macMode":"required"}'
+    gate_cfg_mac '{"mode":"local","macHost":"build-mac","macMode":"required"}'
     gate_user '{"macMode":"off"}'
     : > "$work/ssh.log"
     SSH_LOG="$work/ssh.log" gate_run
@@ -1158,6 +1168,7 @@ helpers=(
     tools_config
     gate_run
     gate_cfg
+    gate_cfg_mac
     gate_user
     gate_marked
     gate_all_skipped

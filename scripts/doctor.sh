@@ -31,9 +31,10 @@
 #                    API permission/lookup error).
 #   gate             only when the effective gate mode is local (the user's own mode from gate.sh config get mode, else
 #                    the committed gate.mode; a fail row for an unusable user file, or for any value other than github or local): the
-#                    gatekeeper's tools (flock, setsid with --wait, git, gh, jq, shellcheck, and tar when gate.macMode is not off) are found, an
-#                    installed shellcheck other than the one tools/shellcheck.sh pins fails, a missing timeout is a warning, and
-#                    with gate.macMode not off a gate.macHost (or CODEO_GATE_MAC_HOST) answers ssh. In a container or
+#                    gatekeeper's core tools (flock, setsid with --wait, git, gh, jq) plus runner-specific tools (docker when any
+#                    suite has runner "container"; tar and ssh to gate.macHost when gate.macMode is not off and a "macos" suite is
+#                    configured; and any host suite's declared preflight check), with a missing timeout noted as a warning when
+#                    macMode is not off. In a container or
 #                    sandbox (the file CODEO_DOCKERENV, CODEO_CONTAINERENV or CODEO_SANDBOX_MARK points at exists; defaults
 #                    /.dockerenv, /run/.containerenv and ~/.codeo-sandbox) none of those probes runs: the
 #                    settings and the user file are still validated, and the row is unverified,
@@ -1024,27 +1025,32 @@ if [[ $config_ok -eq 1 && ${ap_check:-0} -eq 1 ]]; then
     fi
 fi
 
-# gate_shellcheck_pin_mismatch: when the project's tools/shellcheck.sh pins a shellcheck version other than the installed
-# one, prints "<installed> <pinned>" and returns 0; returns 1 with no output when they agree or the pin cannot be read
-# (no script, no output, a failure or a timeout). As gate.sh probes it: no lock fd, no stdin, a time bound where one exists.
-gate_shellcheck_pin_mismatch() {
-    local pinned installed tmo
-    [[ -f $CODEO_PROJECT_ROOT/tools/shellcheck.sh ]] || return 1
+# gate_host_preflight_check: run each host suite's declared preflight command (if any) in CODEO_PROJECT_ROOT
+# under a timeout. Prints "<first error line>" and returns 1 on the first failing preflight; returns 0 when all pass.
+gate_host_preflight_check() {
+    local tmo pre out rc
     tmo=$(codeo_timeout_bin)
-    pinned=$(cd "$CODEO_PROJECT_ROOT" && ${tmo:+"$tmo" 10} bash tools/shellcheck.sh --pin 2>/dev/null 9>&- </dev/null | tr -d '\r' | awk 'NR == 1 { print $1 }') || return 1
-    [[ $pinned =~ ^[0-9]+(\.[0-9]+)+$ ]] || return 1
-    installed=$(shellcheck --version 2>/dev/null 9>&- </dev/null | tr -d '\r' | awk '$1 == "version:" { print $2; exit }')
-    [[ $installed != "$pinned" ]] || return 1
-    printf '%s %s\n' "${installed:-unknown}" "$pinned"
+    while IFS= read -r pre; do
+        [[ -n $pre ]] || continue
+        rc=0
+        out=$(cd "$CODEO_PROJECT_ROOT" && ${tmo:+"$tmo" 15} bash -c "$pre" 2>&1 9>&- </dev/null) || rc=$?
+        if [[ $rc -ne 0 ]]; then
+            out=$(printf '%s\n' "$out" | tr -d '\r' | awk 'NF { print; exit }')
+            printf '%s\n' "${out:-suite preflight exited $rc ($pre)}"
+            return 1
+        fi
+    done < <(jq -r '.suites[]? | select((.runner // "host") == "host" and (.preflight // "") != "") | .preflight' "$CODEO_STATE_DIR/config.json" 2>/dev/null)
+    return 0
 }
 
 # gate: only when the effective mode is not github: the person's own mode (gate.sh config get mode), else the
 # committed gate.mode (local: the gatekeeper runs on this machine). It is also a fail row for a mode that is neither
 # github nor local, and for an unusable user settings file. The settings are read by gate.sh itself, so doctor and
 # the gatekeeper agree on them.
-# Inside a container or sandbox the row skips every host probe (tools, setsid, shellcheck pin, ssh) and is unverified.
+# Prerequisite probes match only what the project's configured runners/suites require.
+# Inside a container or sandbox the row skips every host probe (tools, setsid, preflights, ssh) and is unverified.
 if [[ $config_ok -eq 1 && ( -n $gate_user_err || ( -n $gate_mode && $gate_mode != github ) || ( ${gate_mode_set:-0} == 1 && -z $gate_mode ) ) ]]; then
-    gate_miss=() gate_msg="" gate_mac_state=ok
+    gate_miss=() gate_found=(flock setsid git gh jq) gate_msg="" gate_mac_state=ok
     if [[ -n $gate_user_err ]]; then
         report fail gate "$gate_user_err"
     elif [[ $gate_mode != local ]]; then
@@ -1057,33 +1063,50 @@ if [[ $config_ok -eq 1 && ( -n $gate_user_err || ( -n $gate_mode && $gate_mode !
     else
         gate_host=$(sed -n 's/^macHost=//p' <<<"$gate_set")
         gate_macmode=$(sed -n 's/^macMode=//p' <<<"$gate_set")
-        # tar packs the Mac's stream: needed only when the Mac gate runs, as gate.sh requires it
-        for r in flock setsid git gh jq shellcheck; do
+        gate_has_container=0
+        gate_need_mac=0
+        if jq -e '[.suites[]? | select((.runner // "host") == "container")] | length > 0' "$CODEO_STATE_DIR/config.json" >/dev/null 2>&1; then
+            gate_has_container=1
+        fi
+        for r in flock setsid git gh jq; do
             command -v "$r" >/dev/null 2>&1 || gate_miss+=("$r")
         done
+        if [[ $gate_has_container -eq 1 ]]; then
+            gate_found+=(docker)
+            command -v docker >/dev/null 2>&1 || gate_miss+=(docker)
+        fi
+        # tar and ssh are needed when gate.macMode is not off AND (a macos suite is configured, or no suites yet).
         if [[ $gate_macmode != off ]]; then
-            command -v tar >/dev/null 2>&1 || gate_miss+=(tar)
+            if jq -e '[.suites[]? | select((.runner // "host") == "macos")] | length > 0' "$CODEO_STATE_DIR/config.json" >/dev/null 2>&1 \
+                || ! jq -e '(.suites // []) | length > 0' "$CODEO_STATE_DIR/config.json" >/dev/null 2>&1; then
+                gate_need_mac=1
+                gate_found+=(tar)
+                command -v tar >/dev/null 2>&1 || gate_miss+=(tar)
+            fi
         fi
         if [[ ${#gate_miss[@]} -gt 0 ]]; then
             report fail gate "not on PATH: ${gate_miss[*]}"
         elif ! setsid --wait true >/dev/null 2>&1 </dev/null; then
             # --wait (util-linux 2.24 or later), probed as gate.sh does
             report fail gate "setsid --wait is required (util-linux 2.24 or later)"
-        elif gate_sc=$(gate_shellcheck_pin_mismatch); then
-            # the same wording as gate.sh, which exits 4 on it
-            report fail gate "shellcheck ${gate_sc% *} is installed but tools/shellcheck.sh pins ${gate_sc#* }"
+        elif ! gate_pre_err=$(gate_host_preflight_check); then
+            report fail gate "$gate_pre_err"
         else
+            gate_tools_str=$(printf '%s, ' "${gate_found[@]}")
+            gate_tools_str="${gate_tools_str%, }"
             gate_tail=""
             [[ -n $(codeo_timeout_bin) ]] || gate_tail="; warning: no timeout or gtimeout on PATH, a Mac run is not time-limited"
             if [[ $gate_macmode == off ]]; then
-                report ok gate "local; flock, setsid, git, gh, jq, shellcheck found; no Mac$gate_tail"
+                report ok gate "local; $gate_tools_str found; no Mac$gate_tail"
+            elif [[ $gate_need_mac -eq 0 ]]; then
+                report ok gate "local; $gate_tools_str found; no macos suite configured (macHost $gate_host skipped)$gate_tail"
             elif ! command -v ssh >/dev/null 2>&1; then
                 gate_msg="ssh is not installed (macMode $gate_macmode)"
                 gate_mac_state=bad
             else
                 gate_probe_bin=$(codeo_timeout_bin)
                 if ${gate_probe_bin:+"$gate_probe_bin" 20} ssh -o BatchMode=yes -o ConnectTimeout=5 "$gate_host" true >/dev/null 2>&1 </dev/null; then
-                    report ok gate "local; flock, setsid, git, gh, jq, tar, shellcheck found; $gate_host answers ssh (macMode $gate_macmode)$gate_tail"
+                    report ok gate "local; $gate_tools_str found; $gate_host answers ssh (macMode $gate_macmode)$gate_tail"
                 else
                     gate_msg="$gate_host does not answer ssh (macMode $gate_macmode)"
                     gate_mac_state=bad
@@ -1100,25 +1123,87 @@ if [[ $config_ok -eq 0 ]]; then
     report fail suites "skipped: config is unusable"
 else
     missing=()
+    bad_runner=()
+    bad_cache=()
     count=0
-    # A unit separator, not a tab: tab is IFS whitespace, so read would collapse an empty build
-    # field and shift the test command into its place.
-    while IFS=$'\x1f' read -r sname build test; do
-        [[ -n "$sname" ]] || continue
-        count=$((count + 1))
-        for cmd in "$build" "$test"; do
-            word=$(set -f; exec_word "$cmd")
-            if [[ -z "$word" ]]; then
-                missing+=("$sname:(no command)")
-            elif ! command -v "$word" >/dev/null 2>&1; then
-                missing+=("$sname:$word")
-            fi
-        done
-    done < <(jq -r '.suites[]? | [.name, (.build // ""), (.test // "")] | join("\u001f")' "$CODEO_STATE_DIR/config.json")
-    if [[ ${#missing[@]} -eq 0 ]]; then
-        report ok suites "$count suite(s), every build and test command resolves"
+    suites_err=""
+    suites_tsv=""
+    if ! suites_tsv=$(jq -r '
+        if has("suites") and .suites != null then
+            if (.suites | type) != "array" then error(".suites must be an array") else .suites end
+        else [] end
+        | .[]
+        | if type != "object" then error("suite entry must be an object") else . end
+        | if (.name | type) != "string" or (.name | length) == 0 then error("suite.name must be a non-empty string") else . end
+        | if has("runner") and .runner != null and (.runner | type) != "string" then error("suite.runner must be a string") else . end
+        | if has("build") and .build != null and (.build | type) != "string" then error("suite.build must be a string") else . end
+        | if has("test") and .test != null and (.test | type) != "string" then error("suite.test must be a string") else . end
+        | if has("cacheDirs") and .cacheDirs != null then
+            if (.cacheDirs | type) != "array" or ([.cacheDirs[] | type == "string" and length > 0 and (contains(",") | not) and (contains("\n") | not) and (contains("\u001f") | not)] | all | not)
+            then error("suite.cacheDirs must be an array of non-empty path strings without commas")
+            else . end
+          else . end
+        | [.name, (.runner // "host"), (.build // ""), (.test // ""), ((.cacheDirs // []) | join(","))]
+        | join("\u001f")
+    ' "$CODEO_STATE_DIR/config.json" 2>&1); then
+        suites_err=$(head -n 1 <<<"$suites_tsv")
+    fi
+    if [[ -n $suites_err ]]; then
+        report fail suites "invalid suites configuration: $suites_err"
     else
-        report fail suites "not installed or unset: ${missing[*]}"
+        # A unit separator, not a tab: tab is IFS whitespace, so read would collapse an empty build
+        # field and shift the test command into its place.
+        if [[ -n $suites_tsv ]]; then
+            while IFS=$'\x1f' read -r sname srunner build test scaches; do
+                [[ -n "$sname" ]] || continue
+                count=$((count + 1))
+                case $srunner in
+                    host | container | macos) ;;
+                    *) bad_runner+=("$sname:runner=$srunner"); continue ;;
+                esac
+                if [[ -n $scaches ]]; then
+                    local_ifs=$IFS
+                    IFS=,
+                    for cdir in $scaches; do
+                        IFS=$local_ifs
+                        if [[ -z $cdir || $cdir == /* || $cdir == */ || $cdir == *//* || ! $cdir =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$ ]]; then
+                            bad_cache+=("$sname:$cdir")
+                            continue
+                        fi
+                        seg_ok=1
+                        IFS=/
+                        for cseg in $cdir; do
+                            IFS=$local_ifs
+                            cseg_low=${cseg,,}
+                            if [[ $cseg_low == . || $cseg_low == .. || $cseg_low == .git || $cseg_low == .codeo ]]; then
+                                seg_ok=0
+                                break
+                            fi
+                        done
+                        IFS=$local_ifs
+                        [[ $seg_ok -eq 1 ]] || bad_cache+=("$sname:$cdir")
+                    done
+                    IFS=$local_ifs
+                fi
+                for cmd in "$build" "$test"; do
+                    word=$(set -f; exec_word "$cmd")
+                    if [[ -z "$word" ]]; then
+                        missing+=("$sname:(no command)")
+                    elif [[ $srunner == host ]] && ! command -v "$word" >/dev/null 2>&1; then
+                        missing+=("$sname:$word")
+                    fi
+                done
+            done <<<"$suites_tsv"
+        fi
+        if [[ ${#bad_runner[@]} -gt 0 ]]; then
+            report fail suites "invalid runner (expected host, container, or macos): ${bad_runner[*]}"
+        elif [[ ${#bad_cache[@]} -gt 0 ]]; then
+            report fail suites "invalid cacheDirs entry (must be a safe relative path): ${bad_cache[*]}"
+        elif [[ ${#missing[@]} -eq 0 ]]; then
+            report ok suites "$count suite(s), every build and test command resolves"
+        else
+            report fail suites "not installed or unset: ${missing[*]}"
+        fi
     fi
 fi
 

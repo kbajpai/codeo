@@ -81,7 +81,7 @@ t_mac_required_pass() {
     assert_contains "ServerAliveInterval" "-o ServerAliveInterval=30" "$(cat "$stubs/ssh.log")"
     assert_contains "ServerAliveCountMax" "-o ServerAliveCountMax=3" "$(cat "$stubs/ssh.log")"
     assert_contains "host after --" " -- studio " "$(cat "$stubs/ssh.log")"
-    assert_eq "the stream holds exactly two files" $'gate-mac.sh\nrepo.bundle' "$(tail -n +2 "$stubs/stream.tar" | tar -t -f - | sort)"
+    assert_eq "the stream holds exactly three files" $'gate-mac.sh\nrepo.bundle\nsuites.tsv' "$(tail -n +2 "$stubs/stream.tar" | tar -t -f - | sort)"
     assert_eq "mac-check ran once" 1 "$(grep -c '^MAC ' "$GATE_LOG")"
     assert_contains "mac-check ran in the checkout" "/repo " "$(grep '^MAC ' "$GATE_LOG")"
     assert_eq "no other gate ran on the mac" 4 "$(grep -vc '^MAC ' "$GATE_LOG")"

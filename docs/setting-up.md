@@ -84,6 +84,8 @@ Eight more checks print only in some places: `priority-labels` when `issue.prior
 
 Then commit `.codeo/` and `docs/plans/`; the config is shared by everyone who works on the project.
 
+For GitHub Actions CI in an adopted repository, copy `templates/workflows/qc-verdict.yml` from the codeo plugin to `.github/workflows/qc-verdict.yml` (it fetches the pinned plugin declared in `.codeo/config.json` and runs its `scripts/qc-verdict.sh` without copying that script into your repository), and use `scripts/run-suites.sh` (`--base <ref> --head <ref>`, `--runner host|container|macos`, `--suite <name>`) to run matching suites locally or in CI.
+
 ## Running on the host
 
 The home role runs `/codeo:issue`, `/codeo:init`, `/codeo:triage`, `/codeo:cleanup` and `/codeo:wiki` (once the project has added its role-guard overlay for it) in a clone named `<codename>-home`. A project with its own role guard refuses a skill outside its checkout, and the plugin's edit guard refuses project edits in a home checkout (see [The edit guard](home-checkout.md#the-edit-guard)). The project needs a GitHub repository whose `origin` remote points at it; a project board is optional.

@@ -73,13 +73,35 @@ assert_lacks() {
     fi
 }
 
+gate_default_suites='[{"name":"containers","paths":["**"],"build":"true","test":"bash scripts/containers.sh --check","runner":"host","parallel":false},{"name":"shellcheck","paths":["**"],"preflight":"bash tools/shellcheck.sh --check-host","build":"true","test":"bash tools/shellcheck.sh","runner":"host","parallel":false},{"name":"tests","paths":["**"],"build":"true","test":"bash tests/run.sh","runner":"host","parallel":false},{"name":"mac","paths":["**"],"build":"true","test":"bash tests/mac-check.sh","runner":"macos","parallel":false}]'
+
 gate_config() {
-    local gate=${1:-}
+    local gate=${1:-} suites=${2:-$gate_default_suites}
     {
-        printf '{"schema":1,"repo":{"owner":"o","name":"r"},"baseBranch":"main"'
+        printf '{"schema":1,"repo":{"owner":"o","name":"r"},"baseBranch":"main","suites":%s' "$suites"
         [[ -z $gate ]] || printf ',"gate":%s' "$gate"
         printf '}\n'
     } >"$work/.codeo/config.json"
+}
+
+# gate_make_plugin_root: create a scratch copy of the plugin (scripts/ and lib/) with a stub qc-verdict.sh
+# that logs "QC_VERDICT <script> <cwd> <args>" to $GATE_LOG (failing when FAIL_QC_VERDICT exists in cwd).
+gate_make_plugin_root() {
+    rm -rf "$scratch/root"
+    mkdir -p "$scratch/root"
+    cp -R "$plugin_root/scripts" "$plugin_root/lib" "$scratch/root/"
+    cat >"$scratch/root/scripts/qc-verdict.sh" <<'QCSTUB'
+#!/usr/bin/env bash
+echo "QC_VERDICT $0 $PWD $*" >>"$GATE_LOG"
+if [[ -e FAIL_QC_VERDICT ]]; then
+    echo "log line from QC_VERDICT"
+    code=$(cat FAIL_QC_VERDICT)
+    exit "${code:-1}"
+fi
+exit 0
+QCSTUB
+    chmod +x "$scratch/root/scripts/qc-verdict.sh"
+    gate_bin=$scratch/root/scripts/gate.sh
 }
 
 gate_setup() {
@@ -88,7 +110,7 @@ gate_setup() {
     : >"$GIT_CONFIG_GLOBAL"
     unset CODEO_GATE_MAC_HOST CODEO_PROJECT_ROOT
     rm -rf "$scratch/work" "$scratch/origin.git" "$scratch/stubs" "$scratch/ghstate" "$scratch/root" "$scratch/xdg"
-    gate_bin=$plugin_root/scripts/gate.sh
+    gate_make_plugin_root
     unset REVIEW_EXIT REVIEW_READY REVIEW_FIFO
     work=$scratch/work
     stubs=$scratch/stubs
@@ -290,7 +312,7 @@ GHSTUB
     git clone -q "$scratch/origin.git" "$work" 2>/dev/null
     git -C "$work" checkout -q -b main 2>/dev/null || true
     mkdir -p "$work/.codeo"
-    gate_config "${1:-}"
+    gate_config "${1:-}" "${2:-$gate_default_suites}"
     echo base >"$work/README"
     # stub gates: each logs "<name> <script> <cwd> <args>" to $GATE_LOG and fails (with the exit status the
     # marker file holds, 1 when empty) when FAIL_<GATE> exists in its working directory
@@ -303,7 +325,25 @@ GHSTUB
         mkdir -p "$work/$(dirname "$gpath")"
         cat >"$work/$gpath" <<STUB
 #!/usr/bin/env bash
-$([[ ${gname%%:*} != SHELLCHECK ]] || echo '[[ "${1:-}" == --pin ]] && { echo "${GATE_PIN:-}"; exit 0; }')
+$(if [[ ${gname%%:*} == SHELLCHECK ]]; then
+    cat <<'SC'
+if [[ "${1:-}" == --pin ]]; then echo "${GATE_PIN:-}"; exit 0; fi
+if [[ "${1:-}" == --check-host ]]; then
+    if ! command -v shellcheck >/dev/null 2>&1; then
+        echo "shellcheck is not installed" >&2
+        exit 1
+    fi
+    if [[ "${GATE_PIN:-}" =~ ^[0-9]+(\.[0-9]+)+$ ]]; then
+        inst=$(shellcheck --version 2>/dev/null | tr -d '\r' | awk '$1 == "version:" && !seen { print $2; seen=1 }')
+        if [[ "$inst" != "$GATE_PIN" ]]; then
+            echo "shellcheck ${inst:-unknown} is installed but tools/shellcheck.sh pins $GATE_PIN" >&2
+            exit 1
+        fi
+    fi
+    exit 0
+fi
+SC
+fi)
 echo "${gname%%:*} \$0 \$PWD \$*" >>"\$GATE_LOG"
 $([[ ${gname%%:*} != MAC ]] || echo 'echo ran >mac-ran')
 if [[ -e FAIL_${gname%%:*} ]]; then
@@ -327,8 +367,7 @@ gate_run() {
 gate_stub_review() {
     local doc=${1-'{"summary":"nothing to report","findings":[]}'}
     export CODEO_CROSS_ENGINE=1
-    mkdir -p "$scratch/root"
-    cp -R "$plugin_root/scripts" "$plugin_root/lib" "$scratch/root/"
+    [[ -d $scratch/root ]] || gate_make_plugin_root
     printf '%s' "$doc" >"$scratch/review.json"
     export REVIEW_JSON=$scratch/review.json
     cat >"$scratch/root/scripts/review.sh" <<'REVIEWSTUB'

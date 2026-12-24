@@ -14,6 +14,8 @@
 #       Prints the scope, one repository-relative path per line, sorted.
 #   tools/shellcheck.sh --pin
 #       Prints the pinned shellcheck version.
+#   tools/shellcheck.sh --check-host
+#       Verifies shellcheck is installed on PATH and matches the pinned version (exits 0 on match, 1 otherwise).
 #   tools/shellcheck.sh -h | --help
 #       Prints this text.
 #
@@ -42,6 +44,19 @@ scope() {
 case ${1:-} in
     -h | --help) usage_text; exit 0 ;;
     --pin) [[ $# -eq 1 ]] || usage_error "--pin takes no argument"; echo "$pin"; exit 0 ;;
+    --check-host)
+        [[ $# -eq 1 ]] || usage_error "--check-host takes no argument"
+        if ! command -v shellcheck >/dev/null 2>&1; then
+            echo "shellcheck is not installed" >&2
+            exit 1
+        fi
+        installed=$(shellcheck --version 2>/dev/null </dev/null | tr -d '\r' | awk '$1 == "version:" { print $2; exit }')
+        if [[ $installed != "$pin" ]]; then
+            echo "shellcheck ${installed:-unknown} is installed but tools/shellcheck.sh pins $pin" >&2
+            exit 1
+        fi
+        exit 0
+        ;;
     --list) [[ $# -eq 1 ]] || usage_error "--list takes no argument"; scope; exit 0 ;;
     -*) usage_error "unknown option $1" ;;
 esac

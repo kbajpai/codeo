@@ -1,0 +1,68 @@
+name: qc-verdict
+
+# Portable qc-verdict workflow for repositories adopting codeo (issue #593).
+# Runs on pull_request_target so it executes strictly from the committed base branch: a pull request
+# cannot modify this workflow or .codeo/config.json's plugin pin. The PR head is fetched as data
+# (by exact SHA) and inspected by the pinned codeo plugin's scripts/qc-verdict.sh without copying
+# scripts/qc-verdict.sh into this repository.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qc-verdict-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  qc-verdict:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fetch pinned codeo plugin
+        id: plugin
+        run: |
+          set -euo pipefail
+          cfg=".codeo/config.json"
+          test -r "$cfg" || { echo "qc-verdict: missing $cfg on base branch" >&2; exit 1; }
+          repo=$(jq -er '.plugin.repo // empty' "$cfg") || { echo "qc-verdict: plugin.repo is required in $cfg" >&2; exit 1; }
+          ref=$(jq -er '.plugin.ref // empty' "$cfg") || { echo "qc-verdict: plugin.ref is required in $cfg" >&2; exit 1; }
+          sha=$(jq -r '.plugin.sha // empty' "$cfg")
+          [[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "qc-verdict: invalid plugin.repo '$repo'" >&2; exit 1; }
+          owner=${repo%/*}; name=${repo#*/}
+          [[ $owner != . && $owner != .. && $name != . && $name != .. ]] || { echo "qc-verdict: invalid plugin.repo '$repo'" >&2; exit 1; }
+          [[ $ref =~ ^[A-Za-z0-9._/-]+$ && $ref != -* && $ref != *..* ]] || { echo "qc-verdict: invalid plugin.ref '$ref'" >&2; exit 1; }
+          dir=$(mktemp -d "${RUNNER_TEMP:-/tmp}/codeo-plugin.XXXXXX")
+          git init -q "$dir"
+          git -C "$dir" remote add origin "https://github.com/$repo.git"
+          git -C "$dir" fetch --depth 1 --no-tags origin "$ref"
+          # Peel annotated tags to their target commit SHA (matching plugin.sha from doctor/plugins.sh).
+          got=$(git -C "$dir" rev-parse "FETCH_HEAD^{commit}")
+          if [[ -n $sha && $got != "$sha" ]]; then
+            echo "qc-verdict: plugin.ref $ref resolved to $got, expected plugin.sha $sha" >&2
+            exit 1
+          fi
+          git -C "$dir" checkout -q --detach "$got"
+          test -f "$dir/scripts/qc-verdict.sh" || { echo "qc-verdict: $repo@$ref has no scripts/qc-verdict.sh" >&2; exit 1; }
+          printf 'dir=%s\n' "$dir" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch the pull request head as data
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          fetch --no-tags origin "$HEAD_SHA"
+
+      - name: Read the qc verdict
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PLUGIN_DIR: ${{ steps.plugin.outputs.dir }}
+        run: bash "$PLUGIN_DIR/scripts/qc-verdict.sh" "origin/$BASE_REF" "$HEAD_SHA"

@@ -64,10 +64,10 @@ config_has_codename_pin_and_suite_path() {
     jq -e '.plugin.repo == "kbajpai/codeo"' "$cfg" >/dev/null || fail 'plugin.repo is not kbajpai/codeo'
     jq -e '.plugin.ref | type == "string" and length > 0 and test("^\\S+$")' "$cfg" >/dev/null \
         || fail 'plugin.ref is not a non-empty string without whitespace'
-    jq -e '.suites[] | select(.name == "shell") | .paths | index(".devcontainer/**")' "$cfg" >/dev/null \
-        || fail 'shell suite paths lack .devcontainer/**'
-    jq -e '.suites[] | select(.name == "shell") | .paths | index(".codeo/overlays/**")' "$cfg" >/dev/null \
-        || fail 'shell suite paths lack .codeo/overlays/**'
+    jq -e '.suites[] | select(.name == "tests" or .name == "shell") | .paths | index(".devcontainer/**")' "$cfg" >/dev/null \
+        || fail 'tests suite paths lack .devcontainer/**'
+    jq -e '.suites[] | select(.name == "tests" or .name == "shell") | .paths | index(".codeo/overlays/**")' "$cfg" >/dev/null \
+        || fail 'tests suite paths lack .codeo/overlays/**'
 }
 
 dc_json() { printf '%s' "$repo/.devcontainer/devcontainer.json"; }

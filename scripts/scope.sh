@@ -2,19 +2,21 @@
 # Which test suites a change needs — one rule for CI and the local quality gate, so they cannot
 # disagree about what a change touches.
 #
-#   scope.sh <base> <head>
+#   scope.sh [--config <file>] <base> <head>
 #       Run from the project root. Diffs <base>...<head> and prints, in GITHUB_OUTPUT's key=value
 #       form, one line per configured suite:
 #         suite.<name>=true|false
 #       and, only when `environment` is configured, whether the change touches its resource:
 #         deploy=true|false
-#       followed on stderr by the paths that decided each true. With no suites configured it
+#       followed on stderr by the paths that decided each true. With --config <file>, suites,
+#       skipGlobs, environment and resources are read from <file> (e.g. the gatekeeper's trusted
+#       base-branch config) instead of $CODEO_STATE_DIR/config.json. With no suites configured it
 #       prints nothing and exits 0, before any diff. With suites configured, a revision that does
 #       not resolve prints one `scope:` line on stderr and exits 1, with nothing on stdout. Renames
 #       are off (`--no-renames`), so a rename lists both its old and its new path and a deletion
 #       counts.
 #
-#   scope.sh --delivered-since <base> <revision> <head>
+#   scope.sh [--config <file>] --delivered-since <base> <revision> <head>
 #       The same answer for the branch's own delivery since <revision> (the revision last put on
 #       the environment): only the paths that changed between <revision> and <head> and are in the
 #       branch's delivery against <base>, at <head> (`git diff <base>...<head>`) or at <revision>
@@ -43,6 +45,17 @@ set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
 
+scope_cfg_file=""
+if [[ ${1:-} == --config ]]; then
+    if [[ $# -lt 3 || -z ${2:-} ]]; then
+        echo "usage: scope.sh [--config <file>] <base> <head>" >&2
+        echo "       scope.sh [--config <file>] --delivered-since <base> <revision> <head>" >&2
+        exit 1
+    fi
+    scope_cfg_file=$2
+    shift 2
+fi
+
 delivered_base=""
 if [[ ${1:-} == --delivered-since ]]; then
     if [[ $# -ne 4 ]]; then
@@ -52,10 +65,22 @@ if [[ ${1:-} == --delivered-since ]]; then
     delivered_base=$2
     shift 2
 elif [[ $# -ne 2 ]]; then
-    echo "usage: scope.sh <base> <head>" >&2
-    echo "       scope.sh --delivered-since <base> <revision> <head>" >&2
+    echo "usage: scope.sh [--config <file>] <base> <head>" >&2
+    echo "       scope.sh [--config <file>] --delivered-since <base> <revision> <head>" >&2
     exit 1
 fi
+
+scope_cfg() {
+    if [[ -n $scope_cfg_file ]]; then
+        [[ -r $scope_cfg_file ]] || codeo_die "cannot read $scope_cfg_file"
+        local out
+        out=$(jq -er "$1" "$scope_cfg_file" 2>/dev/null) || return 1
+        [[ -n $out && $out != "null" ]] || return 1
+        printf '%s\n' "$out"
+    else
+        codeo_cfg "$1"
+    fi
+}
 
 # Translates a glob to an anchored extended regex, one character at a time so that a path
 # containing regex metacharacters or spaces is matched literally.
@@ -99,12 +124,12 @@ matches_any() {
     return 1
 }
 
-# Reads the glob list printed by a codeo_cfg filter into the named array; empty when absent.
+# Reads the glob list printed by a scope_cfg filter into the named array; empty when absent.
 read_globs() {
     local -n out=$1
     local line regexes
     out=()
-    regexes=$(codeo_cfg "$2" || true)
+    regexes=$(scope_cfg "$2" || true)
     while IFS= read -r line; do
         if [[ -n $line ]]; then out+=("$(glob_to_regex "$line")"); fi
     done <<<"$regexes"
@@ -112,10 +137,16 @@ read_globs() {
 
 # A command substitution below would swallow an unusable config's exit and skip every suite
 # silently, so the config is checked here, at the top level, where its exit ends the script.
-codeo_cfg_required .schema >/dev/null
+if [[ -n $scope_cfg_file ]]; then
+    [[ -r $scope_cfg_file ]] || codeo_die "cannot read $scope_cfg_file"
+    jq -e 'type == "object" and (.schema | type == "number")' "$scope_cfg_file" >/dev/null 2>&1 \
+        || codeo_die "invalid JSON or missing .schema in $scope_cfg_file"
+else
+    codeo_cfg_required .schema >/dev/null
+fi
 
 suite_names=()
-if names=$(codeo_cfg '.suites[]?.name'); then
+if names=$(scope_cfg '.suites[]?.name'); then
     while IFS= read -r line; do suite_names+=("$line"); done <<<"$names"
 fi
 # Nothing to decide; answering would only invent suites.
@@ -201,9 +232,10 @@ for i in "${!suite_names[@]}"; do
     fi
 done
 
-if resource=$(codeo_cfg '.environment.resource'); then
+if resource=$(scope_cfg '.environment.resource'); then
     # Escape the name for jq by passing it as an argument rather than splicing it into the filter.
-    deploy_paths=$(jq -r --arg r "$resource" '.resources[]? | select(.name == $r) | .paths[]?' "$CODEO_STATE_DIR/config.json")
+    cfg_path=${scope_cfg_file:-$CODEO_STATE_DIR/config.json}
+    deploy_paths=$(jq -r --arg r "$resource" '.resources[]? | select(.name == $r) | .paths[]?' "$cfg_path")
     deploy_res=()
     while IFS= read -r line; do
         if [[ -n $line ]]; then deploy_res+=("$(glob_to_regex "$line")"); fi
