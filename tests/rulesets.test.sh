@@ -430,6 +430,32 @@ rulesets_check_requires_the_codeo_gate_context() {
     grep -qxF 'rulesets: codeo-gate: rules differ' <<<"$out" || fail "missing context not named"
 }
 
+rulesets_check_rejects_pinned_integration_id_or_extra_context_on_codeo_gate() {
+    set_mode local
+    live_matches
+    local id
+    id=$(id_of codeo-gate)
+    # Explicit integration_id: null matches an omitted integration_id in the file.
+    jq '(.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks) = [{"context":"codeo/gate","integration_id":null}]' \
+        "$work/live/$id.json" > "$work/x" && mv "$work/x" "$work/live/$id.json"
+    run check --repo acme/widgets
+    [[ $rc -eq 0 ]] || fail "explicit null integration_id should pass, got $rc: $out"
+
+    # A pinned non-null integration_id (e.g. GitHub Actions 15368) rejects a user token's commit status.
+    jq '(.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks) = [{"context":"codeo/gate","integration_id":15368}]' \
+        "$work/live/$id.json" > "$work/x" && mv "$work/x" "$work/live/$id.json"
+    run check --repo acme/widgets
+    [[ $rc -eq 1 ]] || fail "pinned integration_id should fail, got $rc: $out"
+    grep -qxF 'rulesets: codeo-gate: rules differ' <<<"$out" || fail "pinned integration_id not named: $out"
+
+    # An extra required status check context on live codeo-gate is also caught.
+    jq '(.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks) = [{"context":"codeo/gate","integration_id":null},{"context":"ci/extra","integration_id":null}]' \
+        "$work/live/$id.json" > "$work/x" && mv "$work/x" "$work/live/$id.json"
+    run check --repo acme/widgets
+    [[ $rc -eq 1 ]] || fail "extra context should fail, got $rc: $out"
+    grep -qxF 'rulesets: codeo-gate: rules differ' <<<"$out" || fail "extra context not named: $out"
+}
+
 rulesets_ignore_the_users_own_mode() {
     mkdir -p "$work/xdg/codeo"
     echo '{"acme/widgets":{"mode":"github"}}' > "$work/xdg/codeo/gate.json"
@@ -551,6 +577,7 @@ for c in rulesets_check_passes_when_live_matches rulesets_check_names_a_missing_
     actions_policy_file_allows_only_pull_request_target_for_the_qc_workflow \
     ci_workflow_has_no_head_run_qc_verdict_job rulesets_apply_follows_local_mode rulesets_apply_follows_github_mode \
     rulesets_check_fails_under_the_other_mode rulesets_check_requires_the_codeo_gate_context \
+    rulesets_check_rejects_pinned_integration_id_or_extra_context_on_codeo_gate \
     rulesets_ignore_the_users_own_mode rulesets_invalid_mode_exits_1 rulesets_codeo_gate_file_has_no_bypass \
     rulesets_apply_stops_at_a_failed_codeo_gate_write_under_local \
     rulesets_apply_leaves_codeo_gate_alone_after_a_failure_under_github rulesets_empty_ruleset_file_exits_1; do

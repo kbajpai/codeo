@@ -173,6 +173,9 @@ case "$1 $2" in
             shift
         done
         if [[ -p $GH_STATE/merge-block ]]; then
+            if [[ -f $GH_STATE/merge-lands-before-block ]]; then
+                jq '.state="MERGED"' "$GH_STATE/pr-$n.json" >"$GH_STATE/pr-$n.tmp" && mv "$GH_STATE/pr-$n.tmp" "$GH_STATE/pr-$n.json"
+            fi
             : >"$GH_STATE/merge-blocked"
             read -r -t 60 _ <>"$GH_STATE/merge-block"
         fi
@@ -215,7 +218,11 @@ case "$1 $2" in
                 read -r -t 60 _ <>"$GH_STATE/status-block-$state"
             fi
             if [[ -f $GH_STATE/status-fail-$state ]]; then
-                echo "gh: forbidden (HTTP 403)" >&2
+                if [[ -s $GH_STATE/status-fail-$state ]]; then
+                    cat "$GH_STATE/status-fail-$state" >&2
+                else
+                    echo "gh: forbidden (HTTP 403)" >&2
+                fi
                 exit 1
             fi
             exit 0

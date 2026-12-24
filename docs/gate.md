@@ -208,14 +208,14 @@ stateDiagram-v2
 | `success` | `all gates passed` | Only in a merging run, after the last re-check of the head and `origin/main`, just before `gh pr merge`. |
 | `error` | `run stopped before the merge; not merged` | The run ends with exit 4, or stops with a non-zero exit after `success` and before the merge. A head or `origin/main` that moves at the merge (exit 3) posts `pending` instead. |
 
-A run stopped by `TERM`, `INT` or `HUP` after `success` posts `error`; stopped before `success`, its status stays `pending`. `SIGKILL` or a power loss runs no cleanup, so the status stays as last written, `success` included. A failed `error`, `pending` or `failure` write (for example a network outage that fails both the merge and the `error` write) can also leave `success` on the head until a later run overwrites it.
+A run stopped by `TERM`, `INT` or `HUP` after `success` checks GitHub first and posts `error` unless the pull request is already `MERGED`; stopped before `success`, its status stays `pending`. `SIGKILL` or a power loss runs no cleanup, so the status stays as last written, `success` included. A failed `error`, `pending` or `failure` write (for example a network outage that fails both the merge and the `error` write) can also leave `success` on the head until a later run overwrites it.
 
 GitHub can refuse a merge for a moment because it has not counted the status. The gate then waits 5 seconds, checks the head and `origin/main` again and retries, up to 3 times; after that the run ends with exit 4.
 
 A status call that fails:
 
-- A failed `success` write ends the run with exit 4: nothing is merged and the queue label is kept.
-- A failed `pending`, `failure` or `error` write prints one warning line and the run goes on. A failed gate still takes the label off and posts its comment.
+- A failed `success` write, or a permission/authentication refusal (HTTP 401/403/404) on the initial `pending` write, ends the run with exit 4: nothing is merged and the queue label is kept (the `pending` refusal stops before any gate runs).
+- Any other failed `pending`, `failure` or `error` write (such as a transient network or 5xx error) prints one warning line and the run goes on. A failed gate still takes the label off and posts its comment.
 
 **Known limit.** The ruleset accepts the context from any source, so any account or app that can write commit statuses on the repository can post `codeo/gate`.
 

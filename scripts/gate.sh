@@ -331,7 +331,13 @@ gate_cleanup() {
     fi
     # a run that stops here must not leave a success it never merged on, nor pending after an infrastructure failure
     if [[ -n $gate_status_sha ]] && { ((rc == EX_INFRA)) || { [[ $gate_status_last == success ]] && ((rc != 0)); }; }; then
-        gate_status_warn error "run stopped before the merge; not merged"
+        local pr_state=
+        if [[ $gate_status_last == success && -n $gate_pr_number && -n $gate_repo ]]; then
+            pr_state=$(gh pr view "$gate_pr_number" --repo "$gate_repo" --json state --jq .state 2> /dev/null 9>&-) || pr_state=
+        fi
+        if [[ $pr_state != MERGED ]]; then
+            gate_status_warn error "run stopped before the merge; not merged"
+        fi
         gate_status_sha=
     fi
     if ((gate_lock_held)); then
@@ -542,6 +548,15 @@ gate_status_warn() {
     gate_status "$1" "$2" ||
         echo "codeo gate: warning: could not post the $GATE_STATUS_CONTEXT $1 status on ${gate_status_sha:0:12}: $GATE_STATUS_ERR" >&2
     return 0
+}
+
+# gate_status_perm_error <msg>: returns 0 when gh's error indicates a permanent permission/scope/resource failure
+# (so running gates would only end in a failed success write), 1 for transient errors.
+gate_status_perm_error() {
+    local m=${1,,}
+    [[ $m == *"http 401"* || $m == *"http 403"* || $m == *"http 404"* || $m == *"resource not accessible"* ||
+        $m == *"forbidden"* || $m == *"unauthorized"* || $m == *"not found"* ||
+        $m == *"must have push access"* || $m == *"insufficient scope"* ]]
 }
 
 # gate_repo_load: sets gate_repo (owner/name) and gate_base_branch from the config, or dies.
@@ -1169,7 +1184,14 @@ run_pr() {
     [[ ${CODEO_PROGRESS:-} == 0 ]] || printf 'codeo gate: PR #%s (%s)\n' "$pr" "${PR_HEAD_REF:-HEAD}" >&2 2> /dev/null || true
     if [[ $mode != dry-run ]]; then
         gate_status_sha=$PR_HEAD
-        gate_status_warn pending "validating"
+        if ! gate_status pending "validating"; then
+            if gate_status_perm_error "$GATE_STATUS_ERR"; then
+                echo "codeo gate: could not post the $GATE_STATUS_CONTEXT pending status on ${gate_status_sha:0:12}: $GATE_STATUS_ERR; stopping before gates (check token permissions: statuses:write / repo scope)" >&2
+                gate_status_sha=
+                return "$EX_INFRA"
+            fi
+            echo "codeo gate: warning: could not post the $GATE_STATUS_CONTEXT pending status on ${gate_status_sha:0:12}: $GATE_STATUS_ERR" >&2
+        fi
     fi
     local phase_t
     phase_t=$SECONDS
