@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 is clear on `2c8ea28`. Next is `/codeo:close`.
+Round 3 is clear on `931514c`. Next is `/codeo:close`.
 
 ## Questions
 
@@ -82,7 +82,26 @@ None.
 
 **Verdict: clear — forward to `/codeo:close`.**
 
+### Round 3 — 2026-12-24
+
+Graded base: eedbab02c37cf7d09c690fe826a8b96b8dc68458
+
+Graded commit: `931514c`.
+
+#### Commands
+
+- `bash tests/owner.test.sh`: `all cases passed`, exit 0.
+- `bash tests/env-docs.test.sh`, `tests/home-launch.test.sh`, `tests/host-launch.test.sh`, `tests/quickstart.test.sh`, `tests/script-help.test.sh`, `tests/gh-auth.test.sh`, `tests/ci-workflow.test.sh`, `tests/example.test.sh`: all passed, exit 0.
+- `studio.lan` macOS suite (`tests/mac-check.sh`): 23/23 passed.
+
+#### Findings
+
+None.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-24 — round 1: clear on c5aa362 (after 3 independent review passes) · cost: unavailable · time: unavailable
 - 2026-12-24 — round 2: clear on 2c8ea28 (gate fixes for release.test.sh and serve.test.sh HOME isolation) · cost: unavailable · time: unavailable
+- 2026-12-24 — round 3: clear on 931514c (owner.test.sh helper_parity + 8 doc/launch suites + 23/23 Mac pass) · cost: unavailable · time: unavailable
