@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 208
+# codeo-template: 209
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -1176,10 +1176,11 @@ DESCRIPTION
   --sandbox is refused (exit 1) when the engine is agy.
   Under agy the init step runs agy --print, only in the home container; with a home checkout go stops at the home
   step. That run replaces the saved ask list with sudo alone, which an unattended run cannot answer, and allows
-  every other command without asking. The saved command() deny rules still refuse the command they name, but a
-  file-read deny rule stops only agy's file tool: as under claude, a shell command there can read the
-  container's gh token. A denial ends that run: with the branch pushed, go starts the container and notes that init
-  stopped early, so check the issue's card and record.
+  every other command without asking. The saved command() deny rules still refuse a command written as the rule
+  names it (other spellings are untested), but a file-read deny rule stops only agy's file tool: as under claude, a
+  shell command there can read the container's gh token. A command a deny rule refuses does not end the run, which
+  goes on without it. A call that needs a prompt nobody can answer, such as sudo, ends it: with the branch pushed,
+  go starts the container and notes that init stopped early, so check the issue's card and record.
 
 OPTIONS
   --container  start a dev container
@@ -4666,8 +4667,8 @@ go_branches() {
 }
 
 # go_notices <file>: print the actionable lines of a captured start (a TODO line, the "what is left to do" block with
-# its numbered lines, a warning, a plugins.sh failure message but not its success lines; never a BuildKit "#<n> "
-# progress line), and nothing else. Keep in step with cap_notices in codeo-container.sh.
+# its numbered lines, the start script's re-run line, a warning, a plugins.sh failure message but not its success lines;
+# never a BuildKit "#<n> " progress line), and nothing else. Keep in step with cap_notices in codeo-container.sh.
 go_notices() {
     awk '
         /what is left to do, in this order:/ { blk = 1; print; next }
@@ -5279,8 +5280,9 @@ It runs only on the controller of a pool; a worker refuses it.
 \fB\-\-sandbox\fR is refused (exit 1) when the engine is \fBagy\fR.
 Under \fBagy\fR the init step runs \fBagy \-\-print\fR, only in the home container; with a home checkout \fBcodeo go\fR stops at the home step.
 That run replaces the saved ask list with \fBsudo\fR alone, which an unattended run cannot answer, and allows every other command without asking.
-The saved \fBcommand()\fR deny rules still refuse the command they name, but a file\-read deny rule stops only \fBagy\fR's file tool: as under \fBclaude\fR, a shell command there can read the container's \fBgh\fR token.
-A denial ends that run: with the branch pushed, \fBcodeo go\fR starts the container and notes that init stopped early, so check the issue's card and record.
+The saved \fBcommand()\fR deny rules still refuse a command written as the rule names it (other spellings are untested), but a file\-read deny rule stops only \fBagy\fR's file tool: as under \fBclaude\fR, a shell command there can read the container's \fBgh\fR token.
+A command a deny rule refuses does not end the run, which goes on without it.
+A call that needs a prompt nobody can answer, such as \fBsudo\fR, ends it: with the branch pushed, \fBcodeo go\fR starts the container and notes that init stopped early, so check the issue's card and record.
 .TP
 \fBcodeo done\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR]
 Prove issue \fIN\fR is finished (issue closed, pull request merged, branch gone from origin), in the home container (a home checkout when \fBCODEO_HOME_CLONE\fR names one; the current directory when it is a home checkout and there is no home container), and only then remove its container or sandbox, as \fBcodeo rm\fR does without \fB\-\-force\fR.
