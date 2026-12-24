@@ -432,8 +432,7 @@ t_dry_run_green_runs_the_gates_in_order() {
     local st qc
     st=$(state_dir)
     qc=$(sed -n 1p "$GATE_LOG")
-    assert_contains "qc-verdict script from main copy" " $st/main-" "$qc"
-    assert_contains "qc-verdict script path" "/scripts/qc-verdict.sh $st/trial-7 " "$qc"
+    assert_contains "qc-verdict script from plugin root" " $scratch/root/scripts/qc-verdict.sh $st/trial-7 " "$qc"
     assert_contains "qc args" " $(git -C "$scratch/origin.git" rev-parse main) $(jq -r .headRefOid "$GH_STATE/pr-7.json")" "$qc"
     assert_contains "containers in trial" " $st/trial-7 --check" "$(sed -n 2p "$GATE_LOG")"
     assert_contains "shellcheck in trial" " $st/trial-7" "$(sed -n 3p "$GATE_LOG")"
@@ -494,8 +493,8 @@ t_a_pr_cannot_replace_the_qc_verdict_script() {
     gate_pr 7 scripts/qc-verdict.sh="exit 0" FAIL_QC_VERDICT=
     gate_run run 7 --dry-run
     assert_eq "rc" 1 "$rc"
-    assert_eq "main's copy ran and failed" "QC_VERDICT " "$(gate_log_names)"
-    assert_contains "script path is under main-*" " $(state_dir)/main-" "$(sed -n 1p "$GATE_LOG")"
+    assert_eq "plugin's copy ran and failed" "QC_VERDICT " "$(gate_log_names)"
+    assert_contains "script path is under plugin root" " $scratch/root/scripts/qc-verdict.sh " "$(sed -n 1p "$GATE_LOG")"
 }
 
 t_dry_run_failure_makes_no_github_write() {
@@ -2104,12 +2103,13 @@ t_a_pin_that_is_not_a_version_means_the_version_is_not_checked() {
 
 t_a_failing_pin_probe_means_the_version_is_not_checked() {
     gate_setup '{"mode":"local"}'
-    gate_pr 7 "tools/shellcheck.sh=if [ \"\${1:-}\" = --pin ]; then echo 0.11.0; exit 3; fi; echo \"SHELLCHECK \$0 \$PWD\" >>\"\$GATE_LOG\""
+    # A PR cannot weaken or replace the trusted base-branch preflight (runs from main_wt).
+    gate_pr 7 "tools/shellcheck.sh=if [ \"\${1:-}\" = --check-host ]; then exit 0; fi; echo \"SHELLCHECK \$0 \$PWD\" >>\"\$GATE_LOG\""
     gate_stub_shellcheck
     SC_VERSION=0.1.0 GATE_PIN=0.11.0 gate_run run 7
-    assert_eq "rc" 0 "$rc"
-    assert_contains "shellcheck.sh ran" "SHELLCHECK" "$(gate_log_names)"
-    assert_clean "failing pin probe"
+    assert_eq "rc" 4 "$rc"
+    assert_lacks "shellcheck.sh did not run" "SHELLCHECK" "$(gate_log_names)"
+    assert_clean "base preflight cannot be bypassed by PR"
 }
 
 t_gate_exec_gives_the_tests_default_sigint() {

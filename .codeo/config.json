@@ -12,7 +12,42 @@
   "baseBranch": "main",
   "suites": [
     {
-      "name": "shell",
+      "name": "containers",
+      "paths": [
+        "templates/**",
+        ".devcontainer/**",
+        ".sbx/**",
+        ".codeo/overlays/**",
+        "scripts/containers.sh",
+        "tools/man-embed.sh"
+      ],
+      "build": "true",
+      "test": "bash scripts/containers.sh --check",
+      "runner": "host",
+      "parallel": false
+    },
+    {
+      "name": "shellcheck",
+      "paths": [
+        "scripts/**",
+        "lib/**",
+        "hooks/**",
+        "tools/**",
+        "tests/**",
+        "templates/**",
+        ".devcontainer/**",
+        ".sbx/**",
+        "examples/**",
+        "install.sh"
+      ],
+      "preflight": "bash tools/shellcheck.sh --check-host",
+      "build": "true",
+      "test": "bash tools/shellcheck.sh",
+      "runner": "host",
+      "parallel": false
+    },
+    {
+      "name": "tests",
       "paths": [
         "scripts/**",
         "lib/**",
@@ -20,12 +55,32 @@
         "skills/**",
         "docs/**",
         "tests/**",
+        "tools/**",
+        "templates/**",
         ".devcontainer/**",
         ".codeo/overlays/**",
-        ".sbx/**"
+        ".sbx/**",
+        "examples/**",
+        "install.sh"
       ],
       "build": "true",
       "test": "bash tests/run.sh",
+      "runner": "host",
+      "parallel": false
+    },
+    {
+      "name": "mac",
+      "paths": [
+        "scripts/**",
+        "lib/**",
+        "templates/**",
+        ".devcontainer/**",
+        ".sbx/**",
+        "tests/**"
+      ],
+      "build": "true",
+      "test": "bash tests/mac-check.sh",
+      "runner": "macos",
       "parallel": false
     }
   ],

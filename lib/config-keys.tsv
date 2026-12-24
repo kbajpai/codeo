@@ -26,6 +26,10 @@ suites.[].build
 suites.[].test
 suites.[].filter
 suites.[].parallel
+suites.[].runner
+suites.[].preflight
+suites.[].cacheDirs
+suites.[].cacheDirs.[]
 skipGlobs
 skipGlobs.[]
 tools

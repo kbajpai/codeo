@@ -774,23 +774,24 @@ doctor_gate_local_user_github_still_judges_claims() {
 doctor_gate_row_ok() {
     gate_cfg '{"mode":"local"}'
     run
-    grep -qx 'ok gate: local; flock, setsid, git, gh, jq, shellcheck found.*' <<<"$out" || fail "no ok gate row: $out"
+    grep -qx 'ok gate: local; flock, setsid, git, gh, jq found.*' <<<"$out" || fail "no ok gate row: $out"
     grep -q '^ok gate: .*no Mac' <<<"$out" || fail "the row does not say there is no Mac: $out"
     gate_cfg '{"mode":"local","macHost":"build-mac","macMode":"required"}'
     : > "$work/ssh.log"
     SSH_LOG="$work/ssh.log" gate_run
-    grep -q '^ok gate: local; flock, setsid, git, gh, jq, tar, shellcheck found; build-mac answers ssh (macMode required)' <<<"$out" || fail "no ok gate row with a Mac: $out"
+    grep -q '^ok gate: local; flock, setsid, git, gh, jq, tar found; build-mac answers ssh (macMode required)' <<<"$out" || fail "no ok gate row with a Mac: $out"
     grep -qxF -- '-o BatchMode=yes -o ConnectTimeout=5 build-mac true' "$work/ssh.log" || fail "wrong probe: $(cat "$work/ssh.log")"
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
 }
 
-# A project whose tools/shellcheck.sh pins another shellcheck than the installed one fails the row, as gate.sh does.
+# A project whose host suite declares a preflight (such as tools/shellcheck.sh --check-host) fails the gate row on mismatch.
 doctor_gate_fails_on_a_shellcheck_that_differs_from_the_pin() {
     mkdir -p "$work/scbin" tools
     printf '#!/usr/bin/env bash\necho "ShellCheck - shell script analysis tool"\necho "version: 0.10.0"\n' > "$work/scbin/shellcheck"
     chmod +x "$work/scbin/shellcheck"
-    printf '#!/usr/bin/env bash\n[[ ${1:-} == --pin ]] && echo 0.11.0\n' > tools/shellcheck.sh
-    gate_cfg '{"mode":"local"}'
+    printf '#!/usr/bin/env bash\n[[ ${1:-} == --check-host ]] && { echo "shellcheck 0.10.0 is installed but tools/shellcheck.sh pins 0.11.0" >&2; exit 1; }\n' > tools/shellcheck.sh
+    rm -rf "$work/xdg"
+    jq -c '.gate = {"mode":"local"} | .suites = [{"name":"sc","paths":["**"],"preflight":"bash tools/shellcheck.sh --check-host","build":"true","test":"true","runner":"host"}]' <<<"$healthy" > .codeo/config.json
     PATH="$work/scbin:$PATH" gate_run
     rm -rf tools
     grep -qxF 'fail gate: shellcheck 0.10.0 is installed but tools/shellcheck.sh pins 0.11.0' <<<"$out" || fail "no fail gate row for the pin: $out"
@@ -834,20 +835,21 @@ doctor_gate_row_fails_without_flock() {
 }
 
 doctor_gate_row_fails_without_a_required_tool() {
-    local tool
     gate_cfg '{"mode":"local"}'
-    for tool in setsid shellcheck; do
-        PATH="$(path_without_names "$tool")" run
-        grep -qxF "fail gate: not on PATH: $tool" <<<"$out" || fail "no fail gate row for $tool: $out"
-        [[ $rc -ne 0 ]] || fail "expected non-zero without $tool"
-    done
+    PATH="$(path_without_names setsid)" run
+    grep -qxF 'fail gate: not on PATH: setsid' <<<"$out" || fail "no fail gate row for setsid: $out"
+    [[ $rc -ne 0 ]] || fail "expected non-zero without setsid"
+    # Non-shell project without a shellcheck preflight succeeds without shellcheck on PATH
+    PATH="$(path_without_names shellcheck)" run
+    grep -q '^ok gate: local; flock, setsid, git, gh, jq found' <<<"$out" || fail "non-shell repo failed without shellcheck: $out"
+    [[ $rc -eq 0 ]] || fail "non-shell repo exited $rc without shellcheck: $out"
 }
 
 # tar is the Mac gate's: required only when gate.macMode is not off (as gate.sh requires it)
 doctor_gate_row_needs_tar_only_for_a_mac() {
     gate_cfg '{"mode":"local"}'
     PATH="$(path_without_names tar)" run
-    grep -q '^ok gate: local; flock, setsid, git, gh, jq, shellcheck found' <<<"$out" || fail "a missing tar failed a gate without a Mac: $out"
+    grep -q '^ok gate: local; flock, setsid, git, gh, jq found' <<<"$out" || fail "a missing tar failed a gate without a Mac: $out"
     [[ $rc -eq 0 ]] || fail "a missing tar failed doctor without a Mac: $rc: $out"
     gate_cfg '{"mode":"local","macHost":"build-mac","macMode":"advisory"}'
     PATH="$work/sshbin:$(path_without_names tar)" run

@@ -183,14 +183,21 @@ gate_gh_prereqs() {
 
 # Exit 2 unless the programs a run needs are present.
 gate_prereqs() {
-    local tool
+    local tool need_tar=0
     for tool in flock gh git jq setsid; do
         command -v "$tool" > /dev/null 2>&1 || die "$tool is required but not on PATH"
     done
     # --wait (util-linux 2.24 or later) keeps the child's exit status when setsid has to fork
     setsid --wait true > /dev/null 2>&1 9>&- || die "setsid --wait is required (util-linux 2.24 or later)"
-    # tar packs the stream for the Mac (g_mac_mode is set by gate_settings, which runs first)
-    [[ $g_mac_mode == off ]] || command -v tar > /dev/null 2>&1 || die "tar is required for the mac gate (gate.macMode is \"$g_mac_mode\") but not on PATH"
+    # tar packs the stream for the Mac (g_mac_mode is set by gate_settings, which runs first):
+    # required when macMode != off and a macos suite is configured (or no suites are declared yet).
+    if [[ $g_mac_mode != off ]]; then
+        if jq -e '[.suites[]? | select((.runner // "host") == "macos")] | length > 0' "$gate_cfg_file" > /dev/null 2>&1 \
+            || ! jq -e '(.suites // []) | length > 0' "$gate_cfg_file" > /dev/null 2>&1; then
+            need_tar=1
+        fi
+    fi
+    ((need_tar == 0)) || command -v tar > /dev/null 2>&1 || die "tar is required for the mac gate (gate.macMode is \"$g_mac_mode\") but not on PATH"
 }
 
 # Refuses (exit 2) a merging subcommand unless gate.mode is "local".
@@ -201,6 +208,37 @@ gate_require_local() {
 gate_lock_held=0
 gate_run_file=
 gate_state=
+gate_active_container=
+gate_active_compose_proj=
+gate_active_compose_file=
+
+# gate_container_teardown: stop/remove any active container-runner container and Compose sidecar stack.
+gate_container_teardown() {
+    local cid nid
+    if [[ -n ${gate_active_container:-} ]]; then
+        docker rm -f "$gate_active_container" > /dev/null 2>&1 9>&- < /dev/null || true
+        gate_active_container=
+    fi
+    if [[ -n ${gate_active_compose_proj:-} ]]; then
+        if [[ -n ${gate_active_compose_file:-} && -f $gate_active_compose_file ]]; then
+            docker compose -p "$gate_active_compose_proj" -f "$gate_active_compose_file" down -v --remove-orphans > /dev/null 2>&1 9>&- < /dev/null ||
+                docker compose -p "$gate_active_compose_proj" down -v --remove-orphans > /dev/null 2>&1 9>&- < /dev/null || true
+            rm -f "$gate_active_compose_file"
+        else
+            docker compose -p "$gate_active_compose_proj" down -v --remove-orphans > /dev/null 2>&1 9>&- < /dev/null || true
+        fi
+        while IFS= read -r cid; do
+            [[ -n $cid ]] || continue
+            docker rm -f "$cid" > /dev/null 2>&1 9>&- < /dev/null || true
+        done < <(docker ps -aq --filter "label=com.docker.compose.project=$gate_active_compose_proj" 2> /dev/null 9>&- < /dev/null || true)
+        while IFS= read -r nid; do
+            [[ -n $nid ]] || continue
+            docker network rm "$nid" > /dev/null 2>&1 9>&- < /dev/null || true
+        done < <(docker network ls -q --filter "label=com.docker.compose.project=$gate_active_compose_proj" 2> /dev/null 9>&- < /dev/null || true)
+        gate_active_compose_proj=
+        gate_active_compose_file=
+    fi
+}
 
 # Removes the temporary worktrees and the refs/codeo-gate/* refs. Safe to call twice; it is the EXIT trap's
 # work and the sweep of a crashed run's leftovers.
@@ -211,7 +249,7 @@ wt_cleanup() {
         [[ -e $d ]] || continue
         git worktree remove --force "$d" > /dev/null 2>&1 || rm -rf "$d"
     done
-    rm -rf "${gate_state:?}"/macb-* # the Mac bundle directories
+    rm -rf "${gate_state:?}"/macb-* "${gate_state:?}"/compose-* # the Mac bundle and Compose temp files
     git worktree prune > /dev/null 2>&1 || true
     while read -r ref; do
         [[ -z $ref ]] || git update-ref -d "$ref" > /dev/null 2>&1 || true
@@ -366,14 +404,14 @@ gate_prog_spin_start() {
             # Build phase string for gate.run and live display line.
             rphase=$phase
             line=$base_msg
-            if [[ $phase == tests ]]; then
+            if [[ -n $llog ]]; then
                 if ((l_tot > 0)); then
                     line="$l_done/$l_tot ($l_fail failed)"
                     [[ -z $l_last ]] || line+=" · last: $l_last"
-                    rphase="tests ($l_done/$l_tot)"
+                    rphase="$phase ($l_done/$l_tot)"
                 else
-                    line="running tests/run.sh..."
-                    rphase="tests"
+                    line=$base_msg
+                    rphase=$phase
                 fi
                 if [[ -n $mlog ]]; then
                     if [[ $m_md == ok ]]; then
@@ -415,12 +453,12 @@ gate_prog_spin_start() {
                     m_fail_noted=1
                     gate_prog_notice warn mac "first failure on $mhost: $m_ff ($m_done/$m_tot, $ef)"
                 fi
-                if [[ $phase == tests && -n $mlog && -n $m_md && $m_done_noted -eq 0 ]]; then
+                if [[ -n $llog && -n $mlog && -n $m_md && $m_done_noted -eq 0 ]]; then
                     m_done_noted=1
                     if [[ $m_md == ok ]]; then
-                        gate_prog_notice pass mac "finished on $mhost while tests still running ($ef)"
+                        gate_prog_notice pass mac "finished on $mhost while $phase still running ($ef)"
                     else
-                        gate_prog_notice fail mac "failed on $mhost while tests still running ($ef)"
+                        gate_prog_notice fail mac "failed on $mhost while $phase still running ($ef)"
                     fi
                 fi
                 if ((is_tty)); then
@@ -487,6 +525,7 @@ gate_cleanup() {
         gate_kill_group "$gate_mac_child"
         gate_mac_child=
     fi
+    gate_container_teardown
     # a run that stops here must not leave a success it never merged on, nor pending after an infrastructure failure
     if [[ -n $gate_status_sha ]] && { ((rc == EX_INFRA)) || { [[ $gate_status_last == success ]] && ((rc != 0)); }; }; then
         local pr_state=
@@ -540,13 +579,21 @@ gate_refuse() {
 
 gate_pr_number=
 gate_run_mode=merge
-gate_gates=(qc-verdict containers shellcheck tests)
+gate_gates=(qc-verdict)
 gate_child=
 gate_mac_child=
 
+# gate_key <name>: normalize a gate/suite name into a safe shell identifier fragment.
+gate_key() {
+    local k=${1//[^A-Za-z0-9_]/_}
+    printf '%s' "$k"
+}
+
 # gate_res <name>: prints "<result> <seconds>s" for a gate that has a result, nothing otherwise.
 gate_res() {
-    local v=RES_${1//-/_} s=SECS_${1//-/_}
+    local k
+    k=$(gate_key "$1")
+    local v=RES_$k s=SECS_$k
     [[ -n ${!v:-} ]] || return 0
     printf '%s %ss' "${!v}" "${!s:-0}"
 }
@@ -831,25 +878,25 @@ trial_merge() {
 }
 
 # gate_exec <name> <dir> <cmd...>: runs the command in <dir> as a background child (so a TERM is handled at
-# once), output to <state>/logs/<pr>/<name>.log. Records RES_<name> (pass|fail) and SECS_<name>; returns the
+# once), output to <state>/logs/<pr>/<name>.log. Records RES_<key> (pass|fail) and SECS_<key>; returns the
 # command's status. The child never inherits the lock fd. The command starts with default INT and QUIT (a
 # background job of a non-interactive shell starts with both ignored).
 gate_exec() {
     local name=$1 dir=$2 key log start rc=0 secs msg llog="" mlog="" mhost="" status_desc=""
     shift 2
-    key=${name//-/_}
+    key=$(gate_key "$name")
     log=$gate_state/logs/$gate_pr_number/$name.log
     mkdir -p "${log%/*}"
     start=$(date +%s)
     msg="running..."
     status_desc="running $name"
-    if [[ $name == tests ]]; then
+    if [[ $name != qc-verdict && $name != review ]]; then
         llog=$log
         if [[ $MAC_STATE == running ]]; then
-            msg="running tests/run.sh... [mac: running on $g_mac_host]"
+            msg="running $name... [mac: running on $g_mac_host]"
             mlog=$gate_state/logs/$gate_pr_number/mac.log
             mhost=$g_mac_host
-            status_desc="running tests + mac ($g_mac_host)"
+            status_desc="running $name + mac ($g_mac_host)"
         fi
     elif [[ $name == review ]]; then
         status_desc="running agy review"
@@ -887,9 +934,9 @@ gate_codeo_strip() {
     done < <(compgen -e)
 }
 
-# mac_remote_cmd <sha>: the command line the Mac runs: ONE line of POSIX sh (the remote login shell may be zsh).
-# stdin carries the byte count of a tar archive on a line of its own, then the archive, then stays open for as
-# long as the run is wanted. The command makes a temporary directory, unpacks exactly that many bytes there
+# mac_remote_cmd <sha> [<repo-slug>]: the command line the Mac runs: ONE line of POSIX sh (the remote login shell
+# may be zsh). stdin carries the byte count of a tar archive on a line of its own, then the archive, then stays open
+# for as long as the run is wanted. The command makes a temporary directory, unpacks exactly that many bytes there
 # (not "until EOF": the stream is still open), starts gate-mac.sh as a background job and a watchdog that reads
 # the rest of stdin. sshd makes no pty, so when the connection goes away (the gate cancelled the run, was
 # interrupted, or the timeout killed ssh) it signals nothing and only closes the command's stdin: the watchdog's
@@ -898,13 +945,14 @@ gate_codeo_strip() {
 # (HUP/INT/TERM sent by anything else take the same path.) A network that drops without closing the
 # connection is only noticed by sshd's own keepalive.
 mac_remote_cmd() {
+    local sha=$1 slug=${2:-default}
     printf '%s' 'd=$(mktemp -d "${TMPDIR:-/tmp}/codeo-gate.XXXXXX") || exit 3; p=; w=; '
     printf '%s' 'trap '"'"'[ -z "$w" ] || kill "$w" 2>/dev/null; rm -rf "$d"'"'"' EXIT; '
     printf '%s' 'trap '"'"'[ -z "$p" ] || { kill -TERM "$p" 2>/dev/null; wait "$p" 2>/dev/null; }; exit 143'"'"' HUP INT TERM; '
     printf '%s' 'read -r n || exit 3; case $n in ""|*[!0-9]*) exit 3;; esac; '
     printf '%s' 'head -c "$n" | tar -x -f - -C "$d" || exit 3; '
     printf '%s' 'exec 3<&0; m=$$; '
-    printf '%s' 'sh "$d/gate-mac.sh" "$d" '"$1"' </dev/null 3<&- & p=$!; '
+    printf '%s' 'sh "$d/gate-mac.sh" "$d" '"$sha"' '"$slug"' </dev/null 3<&- & p=$!; '
     printf '%s' '( cat <&3 >/dev/null 2>&1; kill -TERM "$m" 2>/dev/null ) </dev/null & w=$!; '
     printf '%s' 'wait "$p"'
 }
@@ -924,7 +972,7 @@ if ! command -v ssh > /dev/null 2>&1; then
 fi
 cmd=(ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -- "$host" "$remote")
 [[ -z $tmo ]] || cmd=("$tmo" --foreground -k 10 1800 "${cmd[@]}")
-if ! tar -c -f "$dir/stream.tar" -C "$dir" gate-mac.sh repo.bundle || ! mkfifo "$dir/in" "$dir/hold"; then
+if ! tar -c -f "$dir/stream.tar" -C "$dir" gate-mac.sh repo.bundle suites.tsv || ! mkfifo "$dir/in" "$dir/hold"; then
     echo "gate-mac: could not pack the stream for the mac" >&2
     exit 3
 fi
@@ -947,21 +995,24 @@ MAC_STATE=none # none | running | prefail
 MAC_KIND=      # pass | fail | infra (what the mac gate came to, whatever macMode is)
 MAC_RC=0
 mac_start_ts=0
+gate_mac_suites_tsv=
+gate_mac_suite_names=
 
-# mac_start: bundles the trial commit and starts the Mac job in the background (its own process group), beside
-# the Linux suite. Does nothing when gate.macMode is off. Output goes to <state>/logs/<pr>/mac.log.
+# mac_start: bundles the trial commit and matched macos suites.tsv and starts the Mac job in the background
+# (its own process group). Does nothing when gate.macMode is off or no macos suite matched.
 mac_start() {
     MAC_STATE=none MAC_KIND= MAC_RC=0
-    [[ $g_mac_mode != off ]] || return 0
-    local dir=$gate_state/macb-$gate_pr_number log=$gate_state/logs/$gate_pr_number/mac.log tmo
+    [[ $g_mac_mode != off && -n ${gate_mac_suites_tsv:-} ]] || return 0
+    local dir=$gate_state/macb-$gate_pr_number log=$gate_state/logs/$gate_pr_number/mac.log tmo slug
     mac_start_ts=$(date +%s)
     rm -rf "$dir"
     mkdir -p "$dir" "${log%/*}"
     cp "$gate_script_dir/gate-mac.sh" "$dir/gate-mac.sh" || true
+    printf '%s' "$gate_mac_suites_tsv" > "$dir/suites.tsv"
     : > "$log"
     if ! { git update-ref refs/codeo-gate/trial "$TRIAL_SHA" &&
         git bundle create -q "$dir/repo.bundle" refs/codeo-gate/trial; } > "$log" 2>&1 9>&- ||
-        [[ ! -f $dir/gate-mac.sh ]]; then
+        [[ ! -f $dir/gate-mac.sh || ! -s $dir/suites.tsv ]]; then
         echo "codeo gate: could not make the bundle for the mac" >> "$log"
         MAC_STATE=prefail
         return 0
@@ -973,7 +1024,9 @@ mac_start() {
         echo "codeo gate: $tmo does not support --foreground; the mac run is not time-limited" >&2
         tmo=
     fi
-    (cd "$dir" && exec setsid --wait bash -c "$GATE_MAC_PIPELINE" _ "$dir" "$g_mac_host" "$(mac_remote_cmd "$TRIAL_SHA")" "$tmo") \
+    slug=${gate_repo//[^A-Za-z0-9._-]/-}
+    [[ -n $slug ]] || slug=default
+    (cd "$dir" && exec setsid --wait bash -c "$GATE_MAC_PIPELINE" _ "$dir" "$g_mac_host" "$(mac_remote_cmd "$TRIAL_SHA" "$slug")" "$tmo") \
         > "$log" 2>&1 9>&- &
     gate_mac_child=$!
     MAC_STATE=running
@@ -991,7 +1044,7 @@ mac_cancel() {
 }
 
 # mac_wait: collects the Mac job, sets MAC_KIND (pass, fail or infra), RES_mac and SECS_mac. A failure of
-# tests/mac-check.sh (its exit status; gate-mac.sh reports a 3, 124, 137 or 255 of the script's own as 1) is "fail";
+# a remote macos suite (its exit status; gate-mac.sh reports a 3, 124, 137 or 255 of the script's own as 1) is "fail";
 # ssh 255 (also: no local ssh), a remote that cannot run it (3), a timeout (124) and a timeout -k KILL (137) are
 # "infra"; every other status, 127 and other signals included, is the PR's own and a "fail". Under macMode advisory
 # the result is recorded as advisory-fail / advisory-infra and never blocks.
@@ -1035,7 +1088,7 @@ mac_verdict() {
     local log=$gate_state/logs/$gate_pr_number/mac.log
     case $MAC_KIND in
         fail)
-            FAIL_TEXT="gate mac failed: tests/mac-check.sh exited $MAC_RC on $g_mac_host"
+            FAIL_TEXT="gate mac failed: suite(s) ${gate_mac_suite_names:-mac} exited $MAC_RC on $g_mac_host"
             gate_fail mac "$log"
             return "$EX_FAIL"
             ;;
@@ -1048,70 +1101,313 @@ mac_verdict() {
     return 0
 }
 
-# gate_shellcheck_mismatch <tree>: when the installed shellcheck's version differs from the one <tree>/tools/shellcheck.sh
-# pins, prints "<installed> <pinned>" and returns 0; returns 1 and prints nothing when they agree, when the script is
-# missing or when it prints no pin.
-gate_shellcheck_mismatch() {
-    local tree=$1 installed pinned tmo
-    [[ -f $tree/tools/shellcheck.sh ]] || return 1
-    tmo=$(codeo_timeout_bin)
-    # PR-supplied code: like every gate child, no lock fd, no stdin, and a time bound where one exists
-    pinned=$(cd "$tree" && ${tmo:+"$tmo" 10} bash tools/shellcheck.sh --pin 2> /dev/null 9>&- < /dev/null | tr -d '\r' | awk 'NR == 1 { print $1 }') || return 1
-    [[ $pinned =~ ^[0-9]+(\.[0-9]+)+$ ]] || return 1
-    installed=$(shellcheck --version 2> /dev/null 9>&- < /dev/null | tr -d '\r' | awk '$1 == "version:" { print $2; exit }')
-    [[ $installed != "$pinned" ]] || return 1
-    printf '%s %s\n' "${installed:-unknown}" "$pinned"
+# gate_valid_rel_path <path>: returns 0 when <path> is a safe repo-relative path (no leading/trailing slash,
+# no "..", no ".", no ".git" or ".codeo" prefix).
+gate_valid_rel_path() {
+    local p=$1 seg
+    [[ -n $p && $p != /* && $p != */ && $p != *//* ]] || return 1
+    [[ $p =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$ ]] || return 1
+    case $p in
+        . | .. | .git | .git/* | .codeo | .codeo/*) return 1 ;;
+    esac
+    local IFS=/
+    for seg in $p; do
+        [[ $seg != . && $seg != .. ]] || return 1
+    done
+    return 0
 }
 
-# run_gates <pr> <mode>: qc-verdict (the main copy, against the trial tree), containers --check, shellcheck,
-# then the suite. The first failure stops the rest (they are recorded as skip).
+# gate_hash_file <file>: prints the first 12 hex characters of the file's SHA-256 digest.
+gate_hash_file() {
+    local f=$1 h=""
+    if command -v sha256sum > /dev/null 2>&1; then
+        h=$(sha256sum "$f" | awk '{print $1}')
+    elif command -v shasum > /dev/null 2>&1; then
+        h=$(shasum -a 256 "$f" | awk '{print $1}')
+    elif command -v openssl > /dev/null 2>&1; then
+        h=$(openssl dgst -sha256 "$f" | awk '{print $NF}')
+    else
+        h=$(cksum "$f" | awk '{print $1}')
+    fi
+    printf '%s' "${h:0:12}"
+}
+
+# gate_suite_script <build> <test>: builds a single shell command running build (when non-empty and not "true")
+# then test (when non-empty), stopping on build failure.
+gate_suite_script() {
+    local build=$1 test=$2 script=""
+    if [[ -n $build && $build != true ]]; then
+        script=$build
+    fi
+    if [[ -n $test ]]; then
+        script="${script:+$script && }$test"
+    fi
+    [[ -n $script ]] || script="true"
+    printf '%s' "$script"
+}
+
+# gate_run_preflight <suite-name> <preflight-cmd>: runs a host suite's declared preflight command in the trusted
+# base-branch worktree ($main_wt) with a timeout; exits EX_INFRA (4) without touching the PR on failure.
+gate_run_preflight() {
+    local sname=$1 pre=$2 tmo out rc=0
+    [[ -n $pre ]] || return 0
+    tmo=$(codeo_timeout_bin)
+    out=$(cd "$main_wt" && ${tmo:+"$tmo" 15} bash -c "$pre" 2>&1 9>&- < /dev/null) || rc=$?
+    if ((rc != 0)); then
+        out=$(printf '%s\n' "$out" | tr -d '\r' | awk 'NF { print; exit }')
+        echo "codeo gate: ${out:-preflight for suite $sname failed (exit $rc)}; nothing was reported on PR #$gate_pr_number" >&2
+        exit "$EX_INFRA"
+    fi
+}
+
+# gate_run_host_suite <name> <preflight> <build> <test>: runs optional preflight in $main_wt, then build + test
+# in $trial_wt with stripped CODEO_* env.
+gate_run_host_suite() {
+    local name=$1 pre=$2 build=$3 test=$4 script
+    gate_run_preflight "$name" "$pre"
+    gate_codeo_strip
+    script=$(gate_suite_script "$build" "$test")
+    gate_exec "$name" "$trial_wt" env ${gate_strip[@]+"${gate_strip[@]}"} CODEO_TEST_PROGRESS=1 bash -c "$script"
+}
+
+# gate_run_container_suite <name> <build> <test> <trusted-cfg>: builds/reuses the project's dev container image,
+# starts optional per-gate Compose sidecars from committed base-branch container.composeFile, runs build + test
+# mounted at /workspaces/<repo> with non-privileged container resource limits, and always tears down afterwards.
+gate_run_container_suite() {
+    local name=$1 build=$2 test=$3 tcfg=$4
+    local key slug repo_name df img sha cmem ccpus cshm comp_rel cproj cfile cname script rc=0
+    local -a drun_args=()
+    if ! command -v docker > /dev/null 2>&1; then
+        echo "codeo gate: docker is required for container suite \"$name\" but not on PATH; nothing was reported on PR #$gate_pr_number" >&2
+        exit "$EX_INFRA"
+    fi
+    key=$(gate_key "$name")
+    slug=${gate_repo//[^A-Za-z0-9._-]/-}
+    slug=${slug,,}
+    repo_name=${gate_repo#*/}
+    df=$trial_wt/.devcontainer/Dockerfile
+    [[ -f $df ]] || df=$main_wt/.devcontainer/Dockerfile
+    if [[ ! -f $df ]]; then
+        local log=$gate_state/logs/$gate_pr_number/$name.log
+        mkdir -p "${log%/*}"
+        echo "codeo gate: container suite \"$name\" requires .devcontainer/Dockerfile, which is missing" > "$log"
+        printf -v "RES_$key" fail
+        printf -v "SECS_$key" 0
+        return 1
+    fi
+    sha=$(gate_hash_file "$df")
+    img="codeo-gate-${slug}:${sha}"
+    if ! docker image inspect "$img" > /dev/null 2>&1 9>&- < /dev/null; then
+        local build_log=$gate_state/logs/$gate_pr_number/$name.log
+        mkdir -p "${build_log%/*}"
+        if ! docker build -f "$df" -t "$img" "$(dirname "$df")" > "$build_log" 2>&1 9>&- < /dev/null; then
+            printf -v "RES_$key" fail
+            printf -v "SECS_$key" 0
+            return 1
+        fi
+    fi
+
+    # Non-privileged resource limits from trusted base-branch config.
+    cmem=$(jq -r '.container.memory // "4g"' "$tcfg" 2> /dev/null || echo 4g)
+    [[ $cmem =~ ^[1-9][0-9]*([kmgKMG])?$ ]] || cmem=4g
+    drun_args+=(--memory="$cmem")
+    ccpus=$(jq -r '.container.cpus // empty' "$tcfg" 2> /dev/null || true)
+    if [[ -n $ccpus && $ccpus =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+        drun_args+=(--cpus="$ccpus")
+    fi
+    cshm=$(jq -r '.container.shmSize // empty' "$tcfg" 2> /dev/null || true)
+    if [[ -n $cshm && $cshm =~ ^[1-9][0-9]*([kmgKMG])?$ ]]; then
+        drun_args+=(--shm-size="$cshm")
+    fi
+
+    # Optional Compose sidecars from committed base-branch container.composeFile.
+    comp_rel=$(jq -r '.container.composeFile // empty' "$tcfg" 2> /dev/null || true)
+    if [[ -n $comp_rel ]]; then
+        if ! gate_valid_rel_path "$comp_rel" || [[ -L "$main_wt/$comp_rel" || ! -f "$main_wt/$comp_rel" ]]; then
+            local log=$gate_state/logs/$gate_pr_number/$name.log
+            mkdir -p "${log%/*}"
+            echo "codeo gate: base-branch container.composeFile '$comp_rel' is missing or invalid" > "$log"
+            printf -v "RES_$key" fail
+            printf -v "SECS_$key" 0
+            return 1
+        fi
+        cproj="codeo-gate-${gate_pr_number}-${key}"
+        cfile="$gate_state/compose-${gate_pr_number}-${key}.yml"
+        cp "$main_wt/$comp_rel" "$cfile"
+        gate_active_compose_proj=$cproj
+        gate_active_compose_file=$cfile
+        local clog=$gate_state/logs/$gate_pr_number/$name.log
+        mkdir -p "${clog%/*}"
+        if ! docker compose -p "$cproj" -f "$cfile" up -d --remove-orphans > "$clog" 2>&1 9>&- < /dev/null; then
+            gate_container_teardown
+            printf -v "RES_$key" fail
+            printf -v "SECS_$key" 0
+            return 1
+        fi
+        drun_args+=(--network "${cproj}_default")
+    fi
+
+    cname="codeo-gate-${gate_pr_number}-${key}-$$"
+    gate_active_container=$cname
+    script=$(gate_suite_script "$build" "$test")
+    drun_args+=(
+        --rm --init --name "$cname"
+        -v "$trial_wt:/workspaces/$repo_name"
+        -w "/workspaces/$repo_name"
+        -e CODEO_TEST_PROGRESS=1
+    )
+    if [[ -n ${CODEO_TEST_JOBS:-} ]]; then
+        drun_args+=(-e "CODEO_TEST_JOBS=$CODEO_TEST_JOBS")
+    fi
+    gate_exec "$name" "$trial_wt" docker run "${drun_args[@]}" "$img" bash -c "$script" || rc=$?
+    gate_container_teardown
+    return "$rc"
+}
+
+# run_gates <pr> <mode>: always runs qc-verdict from the installed plugin (GATE_ROOT/scripts/qc-verdict.sh),
+# then selects and executes matching suites from trusted base-branch .codeo/config.json via scripts/scope.sh.
+# Stops on the first local failure (marking remaining suites as skip and cancelling any active Mac job).
 run_gates() {
-    local pr=$1 name failed= rc mm
-    for name in "${gate_gates[@]}"; do
-        if [[ -n $failed ]]; then
-            printf -v "RES_${name//-/_}" skip
+    local pr=$1 trusted_cfg failed="" rc=0
+    local -a s_names=() s_runners=() s_preflights=() s_builds=() s_tests=() s_caches=()
+    local -a local_indices=() matched_local=()
+    local -A scope_hit=()
+    local line sname srunner spreflight sbuild stest scaches k i idx last_local_idx=""
+
+    trusted_cfg=$main_wt/.codeo/config.json
+    [[ -r $trusted_cfg ]] || trusted_cfg=$gate_cfg_file
+
+    # Read configured suites from trusted base-branch config.
+    while IFS=$'\x1f' read -r sname srunner spreflight sbuild stest scaches; do
+        [[ -n $sname ]] || continue
+        [[ $sname =~ ^[A-Za-z0-9._-]+$ ]] || die "suite name \"$sname\" is invalid"
+        case $srunner in
+            host | container | macos) ;;
+            *) die "suite \"$sname\" has invalid runner \"$srunner\" (expected host, container, or macos)" ;;
+        esac
+        if [[ -n $scaches ]]; then
+            local old_ifs=$IFS cdir
+            IFS=,
+            for cdir in $scaches; do
+                IFS=$old_ifs
+                [[ -n $cdir ]] || continue
+                gate_valid_rel_path "$cdir" || die "suite \"$sname\" has invalid cacheDirs entry \"$cdir\""
+            done
+            IFS=$old_ifs
+        fi
+        s_names+=("$sname")
+        s_runners+=("$srunner")
+        s_preflights+=("$spreflight")
+        s_builds+=("$sbuild")
+        s_tests+=("$stest")
+        s_caches+=("$scaches")
+    done < <(jq -r '.suites[]? | [.name, (.runner // "host"), (.preflight // ""), (.build // ""), (.test // ""), ((.cacheDirs // []) | join(","))] | join("\u001f")' "$trusted_cfg" 2> /dev/null)
+
+    # Populate gate_gates for results table (qc-verdict + configured local suites).
+    gate_gates=(qc-verdict)
+    for i in "${!s_names[@]}"; do
+        if [[ ${s_runners[$i]} != macos ]]; then
+            gate_gates+=("${s_names[$i]}")
+            local_indices+=("$i")
+        fi
+    done
+
+    # 1. Always run qc-verdict from the installed plugin root (never from the PR tree).
+    rc=0
+    gate_exec qc-verdict "$trial_wt" env -u CODEO_PROJECT_ROOT bash "$GATE_ROOT/scripts/qc-verdict.sh" \
+        "$BASE_SHA" "$PR_HEAD" || rc=$?
+    if ((rc != 0)); then
+        for idx in "${local_indices[@]}"; do
+            k=$(gate_key "${s_names[$idx]}")
+            printf -v "RES_$k" skip
+        done
+        FAIL_TEXT="gate qc-verdict failed"
+        gate_fail qc-verdict "$gate_state/logs/$pr/qc-verdict.log"
+        return "$EX_FAIL"
+    fi
+
+    # 2. Scope applicable suites against BASE_SHA...PR_HEAD using trusted base-branch config.
+    if ((${#s_names[@]} > 0)); then
+        local scope_out
+        if ! scope_out=$(cd "$trial_wt" && bash "$GATE_ROOT/scripts/scope.sh" --config "$trusted_cfg" "$BASE_SHA" "$PR_HEAD" 2> /dev/null 9>&-); then
+            echo "codeo gate: scope.sh failed for $BASE_SHA...$PR_HEAD" >&2
+            exit "$EX_INFRA"
+        fi
+        while IFS= read -r line; do
+            case $line in
+                suite.*=true)
+                    k=${line#suite.}
+                    scope_hit[${k%=true}]=true
+                    ;;
+                suite.*=false)
+                    k=${line#suite.}
+                    scope_hit[${k%=false}]=false
+                    ;;
+            esac
+        done <<< "$scope_out"
+    fi
+
+    # Partition matched local suites and matched macos suites.
+    gate_mac_suites_tsv=""
+    gate_mac_suite_names=""
+    for i in "${!s_names[@]}"; do
+        sname=${s_names[$i]}
+        if [[ ${scope_hit[$sname]:-true} == false ]]; then
+            if [[ ${s_runners[$i]} != macos ]]; then
+                k=$(gate_key "$sname")
+                printf -v "RES_$k" skip
+                printf -v "SECS_$k" 0
+            fi
             continue
         fi
-        rc=0
-        case $name in
-            qc-verdict)
-                gate_exec "$name" "$trial_wt" env -u CODEO_PROJECT_ROOT bash "$main_wt/scripts/qc-verdict.sh" \
-                    "$BASE_SHA" "$PR_HEAD" || rc=$?
-                ;;
-            containers) gate_exec "$name" "$trial_wt" bash scripts/containers.sh --check || rc=$? ;;
-            shellcheck)
-                # Only the gatekeeper can say the tool is missing; a trial-run exit 2 (a tracked link shellcheck cannot
-                # open, an empty scope) is the pull request's own and an ordinary failure.
-                if ! command -v shellcheck > /dev/null 2>&1; then
-                    echo "codeo gate: shellcheck is not installed; nothing was reported on PR #$pr" >&2
-                    exit "$EX_INFRA"
-                fi
-                if mm=$(gate_shellcheck_mismatch "$trial_wt"); then
-                    echo "codeo gate: shellcheck ${mm% *} is installed but tools/shellcheck.sh pins ${mm#* }; install ${mm#* } on this host; nothing was reported on PR #$pr" >&2
-                    exit "$EX_INFRA"
-                fi
-                gate_exec "$name" "$trial_wt" bash tools/shellcheck.sh || rc=$?
-                ;;
-            tests)
-                mac_start
-                gate_codeo_strip
-                gate_exec "$name" "$trial_wt" env ${gate_strip[@]+"${gate_strip[@]}"} CODEO_TEST_PROGRESS=1 bash tests/run.sh || rc=$?
-                if ((rc == 0)); then
-                    mac_wait
-                else
-                    mac_cancel
-                fi
-                ;;
-        esac
-        ((rc == 0)) && continue
-        failed=$name
+        if [[ ${s_runners[$i]} == macos ]]; then
+            gate_mac_suites_tsv+="${sname}"$'\x1f'"${s_builds[$i]}"$'\x1f'"${s_tests[$i]}"$'\x1f'"${s_caches[$i]}"$'\n'
+            gate_mac_suite_names="${gate_mac_suite_names:+$gate_mac_suite_names, }$sname"
+        else
+            matched_local+=("$i")
+        fi
     done
+
+    # 3. Execute matched local suites in order; overlap matched macos suites with the final local suite
+    # (or run macos directly when zero local suites matched).
+    if ((${#matched_local[@]} > 0)); then
+        last_local_idx=${matched_local[$((${#matched_local[@]} - 1))]}
+    fi
+    for idx in "${matched_local[@]}"; do
+        sname=${s_names[$idx]}
+        if [[ -n $failed ]]; then
+            k=$(gate_key "$sname")
+            printf -v "RES_$k" skip
+            continue
+        fi
+        if [[ $idx == "$last_local_idx" && -n $gate_mac_suites_tsv ]]; then
+            mac_start
+        fi
+        rc=0
+        case ${s_runners[$idx]} in
+            host) gate_run_host_suite "$sname" "${s_preflights[$idx]}" "${s_builds[$idx]}" "${s_tests[$idx]}" || rc=$? ;;
+            container) gate_run_container_suite "$sname" "${s_builds[$idx]}" "${s_tests[$idx]}" "$trusted_cfg" || rc=$? ;;
+        esac
+        if ((rc != 0)); then
+            failed=$sname
+            mac_cancel
+        fi
+    done
+
     if [[ -n $failed ]]; then
         FAIL_TEXT="gate $failed failed"
         gate_fail "$failed" "$gate_state/logs/$pr/$failed.log"
         return "$EX_FAIL"
     fi
-    mac_verdict || return $?
+
+    # 4. Collect (or start, when zero local suites matched) macos suites.
+    if [[ -n $gate_mac_suites_tsv ]]; then
+        [[ $MAC_STATE != none ]] || mac_start
+        mac_wait
+        mac_verdict || return $?
+    fi
+
+    # 5. Optional PR review gate.
     review_pr || return $?
     return 0
 }
@@ -1369,10 +1665,10 @@ run_pr() {
     # $1 PR number, $2 mode (merge, dry-run or no-merge)
     local pr=$1 mode=$2 rc n
     RUN_START=$SECONDS
-    for n in qc_verdict containers shellcheck tests mac review; do
-        unset "RES_$n" "SECS_$n"
-    done
-    FAIL_TEXT= TRIAL_SHA= REVIEW_MD=
+    while IFS= read -r n; do
+        [[ -n $n ]] && unset "$n"
+    done < <(compgen -v RES_ SECS_ || true)
+    FAIL_TEXT= TRIAL_SHA= REVIEW_MD= MAC_STATE=none MAC_KIND= MAC_RC=0 gate_mac_suites_tsv= gate_mac_suite_names=
     # shellcheck disable=SC2034  # gate_status_last is part of the status state, set by gate_status
     gate_status_sha= gate_status_last= GATE_STATUS_ERR=
     pr_load "$pr"

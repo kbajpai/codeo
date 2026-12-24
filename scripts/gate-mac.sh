@@ -1,28 +1,37 @@
 #!/bin/sh
 # The Mac side of `codeo gate`: runs on a Mac (or any machine ssh reaches), shipped there inside the tar stream
-# gate.sh sends, together with repo.bundle (a complete git bundle of the trial merge, ref refs/codeo-gate/trial).
-# It holds no credential and keeps no state: <dir> is a temporary directory the caller removes.
+# gate.sh sends, together with repo.bundle (a complete git bundle of the trial merge, ref refs/codeo-gate/trial)
+# and suites.tsv (unit-separator-delimited matched macos suites: name, build, test, cacheDirs).
+# It holds no credential and keeps no git working-tree state: <dir> is a temporary directory the caller removes.
+# Configured cacheDirs persist under ${XDG_CACHE_HOME:-$HOME/.cache}/codeo-gate/<repo-slug>/<suite>/ without
+# leaking git working-tree state between PRs.
 #
-#   gate-mac.sh <dir> <sha>   makes <dir>/repo from <dir>/repo.bundle, checks out <sha> there and runs
-#                             `bash tests/mac-check.sh`; its exit status is that script's, except 3, 124, 137 and 255
+#   gate-mac.sh <dir> <sha> [<repo-slug>]
 #
-# Exit codes: the status of tests/mac-check.sh (1: a test failed; 1 too when the file is missing), with 3, 124,
-# 137 and 255 (which the gatekeeper reads as "the machine cannot run it", "timed out", "timeout KILL" and
-# "ssh failed") reported as 1, because a pull request's own script must not be able to raise them; 3 the machine itself cannot run it (no bash 4.3 or
-# later, no git, no flock, a bad bundle or a wrong commit). Plain POSIX sh: the remote login shell may be zsh and `sh` is
-# bash 3.2 on macOS; only tests/mac-check.sh needs bash 4.3 or later.
+# Exit codes: 0 when all suites pass; 1 (or the failing suite's non-infra exit code) when a suite fails, with
+# 3, 124, 137 and 255 (which the gatekeeper reads as "the machine cannot run it", "timed out", "timeout KILL"
+# and "ssh failed") mapped to 1 so a PR's own script cannot spoof an infrastructure failure; 3 when the machine
+# itself cannot run it (no bash 4.3+, no git, no flock, missing/invalid bundle or suites.tsv, or wrong commit).
+# Plain POSIX sh: the remote login shell may be zsh and /bin/sh is bash 3.2 on macOS; suites run under bash 4.3+.
 PATH=/opt/homebrew/bin:/usr/local/bin:$PATH
 export PATH
 
-if [ $# -ne 2 ]; then
-    echo "gate-mac: usage: gate-mac.sh <dir> <sha>" >&2
+if [ $# -lt 2 ] || [ $# -gt 3 ]; then
+    echo "gate-mac: usage: gate-mac.sh <dir> <sha> [<repo-slug>]" >&2
     exit 3
 fi
 dir=$1
 sha=$2
+repo_slug=${3:-default}
 case $sha in
     '' | *[!0-9a-f]*)
         echo "gate-mac: not a commit id: $sha" >&2
+        exit 3
+        ;;
+esac
+case $repo_slug in
+    '' | *[!A-Za-z0-9._-]*)
+        echo "gate-mac: invalid repo slug: $repo_slug" >&2
         exit 3
         ;;
 esac
@@ -37,6 +46,10 @@ if ! command -v git > /dev/null 2>&1; then
 fi
 if ! command -v flock > /dev/null 2>&1; then
     echo "gate-mac: flock not found (try: brew install flock)" >&2
+    exit 3
+fi
+if [ ! -f "$dir/suites.tsv" ]; then
+    echo "gate-mac: suites.tsv missing from bundle" >&2
     exit 3
 fi
 
@@ -65,32 +78,95 @@ if [ "$got" != "$sha" ]; then
 fi
 
 cd "$dir/repo" || exit 3
-# A PR that deletes or renames tests/mac-check.sh is the PR's failure, not the machine's.
-if [ ! -f tests/mac-check.sh ]; then
-    echo "gate-mac: tests/mac-check.sh does not exist in the trial merge" >&2
-    exit 1
-fi
-# tests/mac-check.sh runs as a job of its own process group (bash's job control works without a terminal,
-# dash's does not), so that a TERM (the connection dropped, the run cancelled) ends all of its children, not
-# just the shell — escalating to KILL after a short grace period if the script traps or ignores TERM.
-exec bash -c 'set -m
-bash tests/mac-check.sh &
-pid=$!
+
+# Run every suite in $dir/suites.tsv inside bash 4.3+ with job control (set -m), so TERM/HUP/INT terminates
+# the active child's whole process group and escalates to KILL after a short grace period. Suites receive
+# </dev/null and 3<&- so they never inherit the list descriptor or ssh stdin.
+exec bash -c '
+set -m
+dir=$1
+repo_slug=$2
 grace=${CODEO_MAC_KILL_GRACE:-30}
 case $grace in "" | *[!0-9]*) grace=30 ;; esac
-trap '\''kill -TERM -- "-$pid" 2> /dev/null
-i=0
-while [ "$i" -lt "$grace" ]; do
-    kill -0 -- "-$pid" 2> /dev/null || break
-    rr=0
-    read -r -t 0.1 _ <> <(:) 2> /dev/null || rr=$?
-    [ "$rr" -gt 128 ] || sleep 0.1 2> /dev/null || sleep 1
-    i=$((i + 1))
-done
-kill -KILL -- "-$pid" 2> /dev/null
-wait "$pid" 2> /dev/null
+pid=""
+trap '\''if [[ -n "$pid" ]]; then
+    kill -TERM -- "-$pid" 2> /dev/null
+    i=0
+    while [ "$i" -lt "$grace" ]; do
+        kill -0 -- "-$pid" 2> /dev/null || break
+        rr=0
+        read -r -t 0.1 _ <> <(:) 2> /dev/null || rr=$?
+        [ "$rr" -gt 128 ] || sleep 0.1 2> /dev/null || sleep 1
+        i=$((i + 1))
+    done
+    kill -KILL -- "-$pid" 2> /dev/null
+    wait "$pid" 2> /dev/null
+fi
 exit 143'\'' HUP INT TERM
-wait "$pid"
-rc=$?
-case $rc in 3 | 124 | 137 | 255) exit 1 ;; esac
-exit "$rc"'
+
+cache_base=${XDG_CACHE_HOME:-}
+if [[ -z $cache_base || $cache_base != /* ]]; then
+    cache_base="${HOME:-$dir}/.cache"
+fi
+cache_base="$cache_base/codeo-gate/$repo_slug"
+
+valid_cache_rel() {
+    local p=$1 seg
+    [[ -n $p && $p != /* && $p != */ && $p != *//* ]] || return 1
+    [[ $p =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$ ]] || return 1
+    case $p in
+        . | .. | .git | .git/* | .codeo | .codeo/*) return 1 ;;
+    esac
+    local IFS=/
+    for seg in $p; do
+        [[ $seg != . && $seg != .. ]] || return 1
+    done
+    return 0
+}
+
+ran=0
+while IFS=$'\''\x1f'\'' read -r -u 3 sname sbuild stest scaches || [[ -n ${sname:-} ]]; do
+    [[ -n $sname ]] || continue
+    case $sname in
+        *[!A-Za-z0-9._-]*) echo "gate-mac: invalid suite name: $sname" >&2; exit 3 ;;
+    esac
+    suite_cache="$cache_base/$sname"
+    if [[ -n $scaches ]]; then
+        mkdir -p "$suite_cache" 2> /dev/null || { echo "gate-mac: cannot create cache dir $suite_cache" >&2; exit 3; }
+        old_ifs=$IFS
+        IFS=,
+        for cdir in $scaches; do
+            IFS=$old_ifs
+            [[ -n $cdir ]] || continue
+            valid_cache_rel "$cdir" || { echo "gate-mac: invalid cacheDir: $cdir" >&2; exit 3; }
+            mkdir -p "$suite_cache/$cdir" 2> /dev/null || { echo "gate-mac: cannot create cache dir $suite_cache/$cdir" >&2; exit 3; }
+            # Symlink persistent cache into the fresh checkout only when absent and untracked by git.
+            if [[ ! -e "$dir/repo/$cdir" && ! -L "$dir/repo/$cdir" ]] && ! git -C "$dir/repo" ls-files --error-unmatch -- "$cdir" >/dev/null 2>&1; then
+                mkdir -p "$(dirname "$dir/repo/$cdir")" 2> /dev/null || true
+                ln -s "$suite_cache/$cdir" "$dir/repo/$cdir" 2> /dev/null || true
+            fi
+        done
+        IFS=$old_ifs
+    fi
+    for cmd in "$sbuild" "$stest"; do
+        [[ -n $cmd && $cmd != true ]] || continue
+        CODEO_GATE_CACHE_DIR="$suite_cache" bash -c "$cmd" </dev/null 3<&- &
+        pid=$!
+        wait "$pid"
+        rc=$?
+        pid=""
+        if [[ $rc -ne 0 ]]; then
+            echo "gate-mac: suite $sname FAIL (exit $rc)" >&2
+            case $rc in 3 | 124 | 137 | 255) exit 1 ;; esac
+            exit "$rc"
+        fi
+    done
+    ran=$((ran + 1))
+done 3<"$dir/suites.tsv"
+
+if [[ $ran -eq 0 ]]; then
+    echo "gate-mac: no suites in suites.tsv" >&2
+    exit 3
+fi
+exit 0
+' _ "$dir" "$repo_slug"

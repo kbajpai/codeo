@@ -1,0 +1,349 @@
+#!/usr/bin/env bash
+# Exercises Phase 3 suite-driven codeo gate (host, container, macos runners), path-scoped skipping,
+# persistent Mac cacheDirs without git working-tree leakage, generic scripts/run-suites.sh, portable
+# templates/workflows/qc-verdict.yml, and runner-aware /codeo:doctor (issue #593).
+#
+#   bash tests/gate-suites.test.sh
+#
+# Exits 0 and prints "all cases passed"; prints one "FAIL <case>: <detail>" line per problem and exits 1.
+# shellcheck disable=SC2154  # out, err, rc, work and stubs come from fixtures/gate-lib.sh
+set -euo pipefail
+
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+
+plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# shellcheck source=fixtures/gate-lib.sh
+source "$plugin_root/tests/fixtures/gate-lib.sh"
+
+ssh_calls() { if [[ -f $stubs/ssh.log ]]; then grep -c . "$stubs/ssh.log"; else echo 0; fi; }
+
+t_gate_has_no_hardcoded_codeo_checks() {
+    local f
+    for f in "$plugin_root/scripts/gate.sh" "$plugin_root/scripts/gate-mac.sh"; do
+        if grep -nE 'tools/shellcheck\.sh|scripts/containers\.sh|tests/run\.sh|tests/mac-check\.sh' "$f" >/dev/null 2>&1; then
+            echo "FAIL: $case_desc — $f still contains hardcoded codeo-repo check references"
+            failures=$((failures + 1))
+        fi
+    done
+}
+
+t_adopted_repo_uses_plugin_qc_verdict_without_repo_copy() {
+    gate_setup '{"mode":"local"}' '[{"name":"app","paths":["src/**"],"build":"true","test":"echo app-ok >app.ran","runner":"host"}]'
+    # Remove every stub script from the target repo so it truly looks like an external adopted repository
+    git -C "$work" rm -rq scripts tools tests
+    git -C "$work" commit -q -m "adopted repo without codeo scripts"
+    git -C "$work" push -q origin main 2>/dev/null
+    local base_sha
+    base_sha=$(git -C "$work" rev-parse HEAD)
+
+    # Use the REAL plugin gate.sh + REAL plugin qc-verdict.sh + REAL plugin scope.sh!
+    gate_bin="$plugin_root/scripts/gate.sh"
+
+    # 1. PR with a valid archived .codeo/done/10/qc.md passes and merges
+    gate_pr 10 "src/app.py=print('ok')" ".codeo/done/10/qc.md=$(printf '# Issue #10 — qc\n\n## Outcome\n\n### Round 1 — 2026-12-24\n\nGraded base: %s\n\n**Verdict: clear — forward to `/codeo:close`.**\n' "$base_sha")"
+    gate_run run 10
+    assert_eq "adopted repo valid PR rc" 0 "$rc"
+    assert_contains "merged" "pr merge 10" "$(gh_calls)"
+    assert_contains "proof has app suite" "| app | pass |" "$(gh_comments 10)"
+
+    # 2. PR with live (unarchived) .codeo/11/qc.md fails closed at qc-verdict before running suites
+    gate_pr 11 "src/app.py=print('bad')" ".codeo/11/qc.md=**Verdict: clear**"
+    gate_run run 11 --dry-run
+    assert_eq "unarchived dossier rc" 1 "$rc"
+    assert_contains "qc-verdict failed" "qc-verdict failed" "$err"
+}
+
+t_path_scoping_skips_unmatched_suites_and_skips_macos_ssh() {
+    local suites='[
+        {"name":"backend","paths":["src/api/**"],"build":"true","test":"echo BACKEND >>\"$GATE_LOG\"","runner":"host"},
+        {"name":"docs","paths":["docs/**"],"build":"true","test":"echo DOCS >>\"$GATE_LOG\"","runner":"host"},
+        {"name":"ios","paths":["ios/**"],"build":"true","test":"echo IOS >>\"$GATE_LOG\"","runner":"macos"}
+    ]'
+    gate_setup '{"mode":"local","macHost":"studio","macMode":"required"}' "$suites"
+
+    # 1. PR touching ONLY docs/guide.md runs ONLY docs, skips backend, makes ZERO ssh calls to Mac!
+    : >"$GATE_LOG"
+    rm -f "$stubs/ssh.log"
+    gate_pr 7 "docs/guide.md=hello"
+    gate_run run 7
+    assert_eq "docs-only rc" 0 "$rc"
+    assert_eq "zero ssh calls when macos suite did not match" 0 "$(ssh_calls)"
+    assert_contains "docs ran" "DOCS" "$(cat "$GATE_LOG")"
+    assert_lacks "backend did not run" "BACKEND" "$(cat "$GATE_LOG")"
+    assert_lacks "ios did not run" "IOS" "$(cat "$GATE_LOG")"
+    assert_contains "backend marked skip in proof" "| backend | skip |" "$(gh_comments 7)"
+    assert_contains "docs marked pass in proof" "| docs | pass |" "$(gh_comments 7)"
+    assert_lacks "no mac row when skipped" "| mac |" "$(gh_comments 7)"
+
+    # 2. PR tries to edit .codeo/config.json to skip src/api/** — trusted base-branch config MUST still run backend!
+    : >"$GATE_LOG"
+    rm -f "$stubs/ssh.log"
+    gate_pr 8 "src/api/server.py=x=1" ".codeo/config.json={\"schema\":1,\"repo\":{\"owner\":\"o\",\"name\":\"r\"},\"baseBranch\":\"main\",\"skipGlobs\":[\"src/**\"],\"suites\":[]}"
+    gate_run run 8 --dry-run
+    assert_eq "base-config wins rc" 0 "$rc"
+    assert_contains "backend still ran despite PR tampering with skipGlobs" "BACKEND" "$(cat "$GATE_LOG")"
+}
+
+t_container_runner_builds_runs_compose_and_cleans_up() {
+    local suites='[{"name":"api","paths":["api/**"],"build":"echo build-api","test":"echo test-api","runner":"container"}]'
+    gate_setup '{"mode":"local"}' "$suites"
+    # Add .devcontainer/Dockerfile, compose.yml, and container.* limits to base branch
+    mkdir -p "$work/.devcontainer"
+    printf 'FROM ubuntu:24.04\n' >"$work/.devcontainer/Dockerfile"
+    printf 'services:\n  db:\n    image: postgres:16\n' >"$work/.devcontainer/compose.yml"
+    jq '.container = {"memory":"6g","cpus":2,"shmSize":"1g","composeFile":".devcontainer/compose.yml"}' \
+        "$work/.codeo/config.json" >"$work/.codeo/config.tmp"
+    mv "$work/.codeo/config.tmp" "$work/.codeo/config.json"
+    git -C "$work" add -A
+    git -C "$work" commit -q -m "add container runner config"
+    git -C "$work" push -q origin main 2>/dev/null
+
+    # Stub docker recording every invocation
+    export DOCKER_LOG="$scratch/docker.log"
+    : >"$DOCKER_LOG"
+    cat >"$stubs/docker" <<'DSTUB'
+#!/usr/bin/env bash
+printf 'docker %s\n' "$*" >>"$DOCKER_LOG"
+case "$1" in
+    image)
+        if [[ $2 == inspect ]]; then
+            [[ -f "${DOCKER_LOG}.built" ]] && exit 0
+            exit 1
+        fi
+        ;;
+    build)
+        : >"${DOCKER_LOG}.built"
+        exit 0
+        ;;
+    run)
+        if [[ ${STUB_DOCKER_FAIL:-0} == 1 ]]; then
+            echo "container test failed!"
+            exit 1
+        fi
+        echo "[1/1] api.test ok (0s)"
+        exit 0
+        ;;
+    compose | rm | ps | network)
+        exit 0
+        ;;
+esac
+exit 0
+DSTUB
+    chmod +x "$stubs/docker"
+
+    # 1. Green container run with Compose sidecars
+    gate_pr 7 "api/main.py=ok"
+    gate_run run 7
+    assert_eq "container pass rc" 0 "$rc"
+    local dlog
+    dlog=$(cat "$DOCKER_LOG")
+    assert_contains "docker build ran" "docker build -f " "$dlog"
+    assert_contains "compose up ran" "docker compose -p codeo-gate-7-api -f " "$dlog"
+    assert_contains "compose up --remove-orphans" "up -d --remove-orphans" "$dlog"
+    assert_contains "docker run resource limits" "--memory=6g --cpus=2 --shm-size=1g" "$dlog"
+    assert_contains "docker run compose network" "--network codeo-gate-7-api_default" "$dlog"
+    assert_contains "docker run build && test" "echo build-api && echo test-api" "$dlog"
+    assert_contains "compose down ran" "down -v --remove-orphans" "$dlog"
+    assert_contains "proof has api pass" "| api | pass |" "$(gh_comments 7)"
+
+    # 2. Failed container suite still tears down Compose sidecars and reports failure
+    : >"$DOCKER_LOG"
+    gate_pr 8 "api/main.py=bad"
+    STUB_DOCKER_FAIL=1 gate_run run 8 --dry-run
+    assert_eq "container fail rc" 1 "$rc"
+    assert_contains "container fail log" "container test failed!" "$err"
+    assert_contains "compose down after fail" "down -v --remove-orphans" "$(cat "$DOCKER_LOG")"
+    assert_lacks "cached image reused without rebuild" "docker build -f " "$(cat "$DOCKER_LOG")"
+
+    # 3. Missing docker exits 4 (EX_INFRA) with zero GitHub writes
+    rm -f "$stubs/docker"
+    local nodocker
+    nodocker="$stubs:$(PATH=$gate_path path_without "$scratch/nodocker" docker)"
+    gate_path=$nodocker
+    gate_run run 8
+    assert_eq "missing docker rc" 4 "$rc"
+    assert_contains "missing docker message" "docker is required for container suite" "$err"
+}
+
+t_macos_runner_custom_commands_persistent_cache_and_zero_git_leak() {
+    local suites='[{"name":"ios","paths":["ios/**"],"build":"bash ios/build.sh","test":"bash ios/test.sh","runner":"macos","cacheDirs":["DerivedData"]}]'
+    gate_setup '{"mode":"local","macHost":"studio","macMode":"required"}' "$suites"
+    mkdir -p "$work/ios"
+    cat >"$work/ios/build.sh" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ -n "${CODEO_GATE_CACHE_DIR:-}" ]] || { echo "CODEO_GATE_CACHE_DIR unset" >&2; exit 1; }
+[[ -L DerivedData ]] || { echo "DerivedData symlink missing" >&2; exit 1; }
+if [[ -f DerivedData/warm.txt ]]; then
+    echo "CACHE_HIT:$(cat DerivedData/warm.txt)" >>"$GATE_LOG"
+else
+    echo "CACHE_MISS" >>"$GATE_LOG"
+    echo "from-pr7" >DerivedData/warm.txt
+fi
+if [[ -e leaked.txt ]]; then
+    echo "GIT_LEAK_DETECTED" >>"$GATE_LOG"
+    exit 1
+fi
+echo "dirty" >leaked.txt
+EOF
+    printf '#!/usr/bin/env bash\necho "IOS_TEST_OK" >>"$GATE_LOG"\n' >"$work/ios/test.sh"
+    chmod +x "$work/ios/build.sh" "$work/ios/test.sh"
+    git -C "$work" add -A
+    git -C "$work" commit -q -m "add ios macos suite"
+    git -C "$work" push -q origin main 2>/dev/null
+
+    # PR 7 warms the persistent cache and drops an untracked file in the checkout
+    : >"$GATE_LOG"
+    gate_pr 7 "ios/App.swift=struct A {}"
+    gate_run run 7 --dry-run
+    assert_eq "PR 7 ios rc" 0 "$rc"
+    assert_contains "PR 7 cache miss" "CACHE_MISS" "$(cat "$GATE_LOG")"
+    assert_contains "PR 7 test ok" "IOS_TEST_OK" "$(cat "$GATE_LOG")"
+
+    # PR 8 hits the persistent cache from PR 7 AND sees zero leaked git files!
+    : >"$GATE_LOG"
+    gate_pr 8 "ios/App.swift=struct B {}"
+    gate_run run 8 --dry-run
+    assert_eq "PR 8 ios rc" 0 "$rc"
+    assert_contains "PR 8 cache hit" "CACHE_HIT:from-pr7" "$(cat "$GATE_LOG")"
+    assert_lacks "PR 8 zero git leak" "GIT_LEAK_DETECTED" "$(cat "$GATE_LOG")"
+
+    # Suite returning exit 3 or 255 maps to PR failure (1), never infra (4)
+    gate_pr 9 "ios/test.sh=exit 3"
+    gate_run run 9 --dry-run
+    assert_eq "macos suite exit 3 mapped to PR fail 1" 1 "$rc"
+}
+
+t_run_suites_generic_scoping_filtering_and_dry_run() {
+    local d="$scratch/rs_proj" out_rs rc_rs
+    mkdir -p "$d/.codeo" "$d/src" "$d/docs"
+    git -C "$d" init -q -b main
+    git -C "$d" config user.name Test
+    git -C "$d" config user.email test@example.com
+    cat >"$d/.codeo/config.json" <<'EOF'
+{
+  "schema": 1,
+  "repo": {"owner": "acme", "name": "demo"},
+  "baseBranch": "main",
+  "suites": [
+    {"name": "api", "paths": ["src/**"], "build": "echo api-build", "test": "echo api-test", "runner": "host"},
+    {"name": "ios", "paths": ["ios/**"], "build": "echo ios-build", "test": "echo ios-test", "runner": "macos"},
+    {"name": "docs", "paths": ["docs/**"], "build": "true", "test": "echo docs-test", "runner": "host"}
+  ]
+}
+EOF
+    echo base >"$d/README.md"
+    git -C "$d" add -A
+    git -C "$d" commit -q -m base
+    git -C "$d" checkout -q -b feat/docs
+    echo hi >"$d/docs/page.md"
+    git -C "$d" add -A
+    git -C "$d" commit -q -m docs
+
+    # 1. Scoped run: only docs runs, api and ios skip
+    rc_rs=0
+    out_rs=$(cd "$d" && bash "$plugin_root/scripts/run-suites.sh" --base main --head HEAD 2>&1) || rc_rs=$?
+    assert_eq "scoped run-suites rc" 0 "$rc_rs"
+    assert_contains "api skipped" "suite: api skip" "$out_rs"
+    assert_contains "ios skipped" "suite: ios skip" "$out_rs"
+    assert_contains "docs ok" "suite: docs ok" "$out_rs"
+
+    # 2. --runner host --dry-run selects only host suites without executing
+    rc_rs=0
+    out_rs=$(cd "$d" && bash "$plugin_root/scripts/run-suites.sh" --runner host --dry-run 2>&1) || rc_rs=$?
+    assert_eq "runner host dry-run rc" 0 "$rc_rs"
+    assert_contains "api dry-run" "suite: api dry-run (runner=host)" "$out_rs"
+    assert_contains "docs dry-run" "suite: docs dry-run (runner=host)" "$out_rs"
+    assert_lacks "ios excluded" "suite: ios" "$out_rs"
+
+    # 3. --suite api runs only api
+    rc_rs=0
+    out_rs=$(cd "$d" && bash "$plugin_root/scripts/run-suites.sh" --suite api 2>&1) || rc_rs=$?
+    assert_eq "suite filter rc" 0 "$rc_rs"
+    assert_contains "api-build" "api-build" "$out_rs"
+    assert_contains "api-test" "api-test" "$out_rs"
+    assert_contains "api ok" "suite: api ok" "$out_rs"
+    assert_lacks "docs not run" "docs-test" "$out_rs"
+}
+
+t_portable_qc_verdict_workflow_template() {
+    local wf="$plugin_root/templates/workflows/qc-verdict.yml"
+    [[ -f $wf ]] || { echo "FAIL: $case_desc — missing $wf"; failures=$((failures + 1)); return 0; }
+    local body
+    body=$(cat "$wf")
+    assert_contains "uses pull_request_target" "pull_request_target:" "$body"
+    assert_contains "reads plugin.repo" ".plugin.repo" "$body"
+    assert_contains "reads plugin.ref" ".plugin.ref" "$body"
+    assert_contains "checks plugin.sha" ".plugin.sha" "$body"
+    assert_contains "fetches PR head by SHA" 'fetch --no-tags origin "$HEAD_SHA"' "$body"
+    assert_contains "runs plugin qc-verdict.sh" 'bash "$PLUGIN_DIR/scripts/qc-verdict.sh" "origin/$BASE_REF" "$HEAD_SHA"' "$body"
+}
+
+t_doctor_checks_only_configured_runner_prerequisites() {
+    local d="$scratch/doc_runner" h="$scratch/doc_home" doc_out doc_rc
+    mkdir -p "$d/.codeo" "$h"
+    git -C "$d" init -q -b main
+    git -C "$d" config user.name Test
+    git -C "$d" config user.email test@example.com
+    # Container-runner suite with a command that does NOT exist on host PATH
+    cat >"$d/.codeo/config.json" <<'EOF'
+{
+  "schema": 1,
+  "repo": {"owner": "acme", "name": "backend"},
+  "baseBranch": "main",
+  "suites": [
+    {"name": "dotnet", "paths": ["src/**"], "build": "dotnet-not-on-host build", "test": "dotnet-not-on-host test", "runner": "container"},
+    {"name": "ios", "paths": ["ios/**"], "build": "xcodebuild-not-on-linux build", "test": "xcodebuild-not-on-linux test", "runner": "macos", "cacheDirs": ["DerivedData"]}
+  ],
+  "gate": {"mode": "local"}
+}
+EOF
+    # Without docker or shellcheck on PATH: suites row passes (non-host binaries skipped), gate row fails for docker (NOT shellcheck!)
+    local nodock_nosc
+    nodock_nosc=$(PATH="$gate_path" path_without "$scratch/nodock_nosc" docker shellcheck)
+    doc_rc=0
+    doc_out=$(cd "$d" && env HOME="$h" XDG_CONFIG_HOME="$h/.config" CODEO_DOCTOR_SERIAL_READS=1 \
+        CODEO_DOCKERENV="$scratch/no-dockerenv" CODEO_CONTAINERENV="$scratch/no-containerenv" CODEO_SANDBOX_MARK="$scratch/no-sbx" \
+        PATH="$nodock_nosc" bash "$plugin_root/scripts/doctor.sh" 2>&1) || doc_rc=$?
+    assert_contains "suites ok for container+macos commands" "ok suites: 2 suite(s), every build and test command resolves" "$doc_out"
+    assert_contains "gate fails only for docker" "fail gate: not on PATH: docker" "$doc_out"
+    assert_lacks "gate does not ask for shellcheck" "shellcheck" "$doc_out"
+
+    # Now provide stub docker (still NO shellcheck): gate row passes!
+    mkdir -p "$scratch/dockbin"
+    printf '#!/bin/sh\nexit 0\n' >"$scratch/dockbin/docker"
+    chmod +x "$scratch/dockbin/docker"
+    doc_out=$(cd "$d" && env HOME="$h" XDG_CONFIG_HOME="$h/.config" CODEO_DOCTOR_SERIAL_READS=1 \
+        CODEO_DOCKERENV="$scratch/no-dockerenv" CODEO_CONTAINERENV="$scratch/no-containerenv" CODEO_SANDBOX_MARK="$scratch/no-sbx" \
+        PATH="$scratch/dockbin:$nodock_nosc" bash "$plugin_root/scripts/doctor.sh" 2>&1) || true
+    assert_contains "gate passes with docker and without shellcheck" "ok gate: local; flock, setsid, git, gh, jq, docker found; no Mac" "$doc_out"
+
+    # Invalid cacheDirs fails suites row
+    jq '.suites[1].cacheDirs = ["../escape"]' "$d/.codeo/config.json" >"$d/.codeo/config.tmp"
+    mv "$d/.codeo/config.tmp" "$d/.codeo/config.json"
+    doc_out=$(cd "$d" && env HOME="$h" XDG_CONFIG_HOME="$h/.config" CODEO_DOCTOR_SERIAL_READS=1 \
+        PATH="$scratch/dockbin:$nodock_nosc" bash "$plugin_root/scripts/doctor.sh" 2>&1) || true
+    assert_contains "invalid cacheDirs fails suites" "fail suites: invalid cacheDirs entry" "$doc_out"
+}
+
+cases=(
+    t_gate_has_no_hardcoded_codeo_checks
+    t_adopted_repo_uses_plugin_qc_verdict_without_repo_copy
+    t_path_scoping_skips_unmatched_suites_and_skips_macos_ssh
+    t_container_runner_builds_runs_compose_and_cleans_up
+    t_macos_runner_custom_commands_persistent_cache_and_zero_git_leak
+    t_run_suites_generic_scoping_filtering_and_dry_run
+    t_portable_qc_verdict_workflow_template
+    t_doctor_checks_only_configured_runner_prerequisites
+)
+for c in "${cases[@]}"; do
+    case_desc=$c
+    "$c"
+done
+
+if ((failures > 0)); then
+    echo "$failures failure(s)"
+    exit 1
+fi
+echo "all cases passed"

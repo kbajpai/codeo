@@ -446,8 +446,8 @@ t_executable_bash() {
 }
 
 t_suite_covers() {
-    jq -e '.suites[] | select(.name == "shell") | .paths | any(. == ".devcontainer/**" or . == ".devcontainer/codeo")' \
-        "$repo/.codeo/config.json" >/dev/null || fail "shell suite does not cover .devcontainer/codeo"
+    jq -e '.suites[] | select(.name == "tests" or .name == "shell") | .paths | any(. == ".devcontainer/**" or . == ".devcontainer/codeo")' \
+        "$repo/.codeo/config.json" >/dev/null || fail "tests suite does not cover .devcontainer/codeo"
 }
 
 t_exit_status_passthrough() {

@@ -39,12 +39,19 @@
 #                           option name.
 #   labelTypes{}            issue label -> branch type
 #   issue{priority}         optional; priority is a bool, default false: true makes /codeo:issue give every issue it files exactly one priority label (priority: blocker, high, medium or low) and makes /codeo:doctor check the four labels exist
-#   suites[]{name,paths[],build,test,filter,parallel} test suites and the paths that trigger them.
+#   suites[]{name,paths[],build,test,filter,parallel,runner,preflight,cacheDirs[]} test suites and the paths that trigger them.
 #                           parallel is a bool, default false: true means the suite may run together
 #                           with other parallel suites.
 #                           filter is a command template that runs ONE test, {} standing for the
 #                           test's name (e.g. pytest -k {}); absent means the suite has no
-#                           single-test form and its whole test command is the proof
+#                           single-test form and its whole test command is the proof.
+#                           runner is optional ("host" default, "container", or "macos"); codeo gate
+#                           uses it to dispatch suites on the host, inside the project's container
+#                           (with optional Compose sidecars), or over SSH to gate.macHost.
+#                           preflight is an optional host prerequisite command checked by doctor and
+#                           gate (non-zero in gate is infrastructure exit 4, label kept).
+#                           cacheDirs[] is an optional list of safe repo-relative cache directories
+#                           persisted across PR runs on macos workers without leaking git state.
 #   skipGlobs[]             paths that never trigger a suite
 #   tools[]                 optional; command names the dev container must provide (checked by the container start and by /codeo:doctor)
 #   resources[]{name,paths[],parameterised}           exclusive resources (locks) and their footprints
