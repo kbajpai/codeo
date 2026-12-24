@@ -32,6 +32,8 @@ trap 'rm -rf "$scratch"' EXIT
 
 # shellcheck source=fixtures/system-mirror.sh
 source "$repo/tests/fixtures/system-mirror.sh"
+# shellcheck source=portable-helpers.sh
+source "$repo/tests/portable-helpers.sh"
 mirror="$scratch/system"
 system_mirror "$mirror"
 
@@ -313,6 +315,7 @@ case "$1" in
                 exit 0 ;;
         esac
         if [[ -f "$d/build_noise" ]]; then printf '%s\n' '#6 CACHED' '#7 CACHED' '#8 exporting layers' 'fetch https://user:secret@example.test/r.git' >&2; fi
+        if [[ -f "$d/build_delay" ]]; then sleep "$(<"$d/build_delay")"; fi
         if [[ -f "$d/build_fail_lines" ]]; then
             i=1
             n=$(<"$d/build_fail_lines")
@@ -1211,6 +1214,101 @@ t_readme_gives_one_answer_per_setup() {
     fi
 }
 
+t_standalone_tty_home_and_issue_show_build_spinner_and_erase() {
+    command -v script >/dev/null 2>&1 || return 0
+    local sub
+    for sub in home issue; do
+        pv_setup "tty-spin-$sub"
+        echo 1.3 >"$pv_dir/build_delay"
+        : >"$pv_dir/build_noise"
+        : >"$pv_dir/gitconfig"
+        make_pty_run "$pv_dir/pty_run" "$bash_abs"
+        local args_str="home"
+        [[ "$sub" == home ]] || args_str="issue 42 feat/42-demo --yes"
+        cat >"$pv_dir/run.sh" <<RUN
+#!/bin/bash
+exec env -i CODEO_REPO_URL=https://github.com/kbajpai/codeo.git TMPDIR="$pv_dir/tmp" \\
+    PATH="$pv_dir/bin:$mirror" HOME="$pv_dir" GIT_CONFIG_GLOBAL="$pv_dir/gitconfig" \\
+    CODEO_TRACK="$pv_dir/track.sh" CODEO_HOST="$host_script" "$bash_abs" "$container_script" $args_str
+RUN
+        chmod +x "$pv_dir/run.sh"
+        "$pv_dir/pty_run" "$pv_dir/tty" "$bash_abs $pv_dir/run.sh" </dev/null >/dev/null 2>&1 || fail "$sub pty run failed"
+        grep -qE 'building image\.\.\. \([0-9]+s\)' "$pv_dir/tty" || fail "$sub tty transcript lacked build spinner: $(cat -v "$pv_dir/tty")"
+        grep -q $'\033\[K' "$pv_dir/tty" || fail "$sub tty transcript did not erase spinner line: $(cat -v "$pv_dir/tty")"
+        ! grep -qF '#6 CACHED' "$pv_dir/tty" || fail "$sub quiet tty leaked raw docker noise: $(cat -v "$pv_dir/tty")"
+    done
+}
+
+t_standalone_non_tty_emits_no_ansi_or_cr() {
+    local sub
+    for sub in home issue; do
+        pv_setup "nontty-spin-$sub"
+        echo 1.1 >"$pv_dir/build_delay"
+        : >"$pv_dir/build_noise"
+        if [[ "$sub" == home ]]; then
+            pv_run "" home
+        else
+            pv_run "" issue 42 feat/42-demo --yes
+        fi
+        [[ "$pv_rc" == 0 ]] || fail "$sub non-tty exited $pv_rc: $pv_err"
+        ! grep -q $'\033' "$pv_dir/err" || fail "$sub non-tty stderr contained ANSI escape: $(cat -v "$pv_dir/err")"
+        ! grep -q $'\r' "$pv_dir/err" || fail "$sub non-tty stderr contained CR: $(cat -v "$pv_dir/err")"
+        ! grep -qF 'building image...' "$pv_dir/err" || fail "$sub non-tty stderr printed spinner: $pv_err"
+    done
+}
+
+t_standalone_tty_progress_off_and_no_color() {
+    command -v script >/dev/null 2>&1 || return 0
+    pv_setup tty-progoff
+    echo 1.1 >"$pv_dir/build_delay"
+    : >"$pv_dir/gitconfig"
+    make_pty_run "$pv_dir/pty_run" "$bash_abs"
+    cat >"$pv_dir/run.sh" <<RUN
+#!/bin/bash
+exec env -i CODEO_PROGRESS=0 CODEO_REPO_URL=https://github.com/kbajpai/codeo.git TMPDIR="$pv_dir/tmp" \\
+    PATH="$pv_dir/bin:$mirror" HOME="$pv_dir" GIT_CONFIG_GLOBAL="$pv_dir/gitconfig" \\
+    CODEO_TRACK="$pv_dir/track.sh" CODEO_HOST="$host_script" "$bash_abs" "$container_script" home
+RUN
+    chmod +x "$pv_dir/run.sh"
+    "$pv_dir/pty_run" "$pv_dir/tty" "$bash_abs $pv_dir/run.sh" </dev/null >/dev/null 2>&1 || fail "CODEO_PROGRESS=0 pty run failed"
+    ! grep -qF 'building image...' "$pv_dir/tty" || fail "CODEO_PROGRESS=0 drew spinner: $(cat -v "$pv_dir/tty")"
+    ! grep -q $'\033' "$pv_dir/tty" || fail "CODEO_PROGRESS=0 emitted ANSI escape: $(cat -v "$pv_dir/tty")"
+
+    pv_setup tty-nocolor
+    echo 1.3 >"$pv_dir/build_delay"
+    : >"$pv_dir/gitconfig"
+    make_pty_run "$pv_dir/pty_run" "$bash_abs"
+    cat >"$pv_dir/run.sh" <<RUN
+#!/bin/bash
+exec env -i NO_COLOR=1 CODEO_REPO_URL=https://github.com/kbajpai/codeo.git TMPDIR="$pv_dir/tmp" \\
+    PATH="$pv_dir/bin:$mirror" HOME="$pv_dir" GIT_CONFIG_GLOBAL="$pv_dir/gitconfig" \\
+    CODEO_TRACK="$pv_dir/track.sh" CODEO_HOST="$host_script" "$bash_abs" "$container_script" home
+RUN
+    chmod +x "$pv_dir/run.sh"
+    "$pv_dir/pty_run" "$pv_dir/tty" "$bash_abs $pv_dir/run.sh" </dev/null >/dev/null 2>&1 || fail "NO_COLOR pty run failed"
+    grep -qE 'building image\.\.\.[[:space:]]+\([0-9]+s\)' "$pv_dir/tty" || fail "NO_COLOR tty transcript lacked build spinner: $(cat -v "$pv_dir/tty")"
+    ! grep -q $'\033' "$pv_dir/tty" || fail "NO_COLOR tty emitted ANSI escape: $(cat -v "$pv_dir/tty")"
+}
+
+t_standalone_tty_verbose_streams_without_spinner() {
+    command -v script >/dev/null 2>&1 || return 0
+    pv_setup tty-verbose
+    echo 1.1 >"$pv_dir/build_delay"
+    : >"$pv_dir/build_noise"
+    : >"$pv_dir/gitconfig"
+    make_pty_run "$pv_dir/pty_run" "$bash_abs"
+    cat >"$pv_dir/run.sh" <<RUN
+#!/bin/bash
+exec env -i CODEO_VERBOSE=1 CODEO_REPO_URL=https://github.com/kbajpai/codeo.git TMPDIR="$pv_dir/tmp" \\
+    PATH="$pv_dir/bin:$mirror" HOME="$pv_dir" GIT_CONFIG_GLOBAL="$pv_dir/gitconfig" \\
+    CODEO_TRACK="$pv_dir/track.sh" CODEO_HOST="$host_script" "$bash_abs" "$container_script" home
+RUN
+    chmod +x "$pv_dir/run.sh"
+    "$pv_dir/pty_run" "$pv_dir/tty" "$bash_abs $pv_dir/run.sh" </dev/null >/dev/null 2>&1 || fail "verbose pty run failed"
+    grep -qF '#6 CACHED' "$pv_dir/tty" || fail "verbose tty did not stream build output: $(cat -v "$pv_dir/tty")"
+    ! grep -qF 'building image...' "$pv_dir/tty" || fail "verbose tty drew spinner: $(cat -v "$pv_dir/tty")"
+}
+
 cases=(
     t_home_creation_writes_the_record_once
     t_second_run_does_not_rewrite
@@ -1242,6 +1340,10 @@ cases=(
     t_verbose_streams_everything_live
     t_quiet_interrupt_keeps_a_long_log
     t_standalone_stdout_is_untouched
+    t_standalone_tty_home_and_issue_show_build_spinner_and_erase
+    t_standalone_non_tty_emits_no_ansi_or_cr
+    t_standalone_tty_progress_off_and_no_color
+    t_standalone_tty_verbose_streams_without_spinner
     t_public_build_keeps_the_remote_context
     t_private_clone_forwards_the_token_by_name
     t_private_clone_uses_container_credentials_first

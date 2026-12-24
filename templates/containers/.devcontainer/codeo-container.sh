@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 68
+# codeo-template: 69
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -151,6 +151,7 @@ gh_git_run() {
 # die <message> [exit-code]: print the message as one line on stderr and exit (1 by default).
 cap_die_msg=''
 die() {
+    cap_spin_stop
     echo "codeo-container: $1" >&2
     cap_die_msg="codeo-container: $1"
     exit "${2:-1}"
@@ -242,6 +243,7 @@ ENVIRONMENT
   CODEO_HOME      the home of codeo's files (see CODEO_SERVE_HOME)
   CODEO_VERBOSE   1 (or any value but 0): the raw docker build, clone and start output streams live instead of being
                   captured to a log that is shown when the run fails (not for a container a host service starts)
+  CODEO_PROGRESS  0 suppresses the terminal progress spinner shown while build and start output is captured
   CODEO_TRACK     the tracker script (default: codeo-track.sh beside this script); an issue container,
                   its image and volume are recorded on the issue, and a duplicate on another host is
                   asked about first
@@ -304,9 +306,9 @@ cleanup_export() {
 }
 cap_rc=0
 # The EXIT trap also settles the captured log (cap_exit); INT and TERM reach it through exit 130 / 143.
-trap 'cap_rc=$?; cleanup_export; cap_exit "$cap_rc"' EXIT
-trap 'cleanup_export; exit 130' INT
-trap 'cleanup_export; exit 143' TERM
+trap 'cap_rc=$?; cap_spin_stop; cleanup_export; cap_exit "$cap_rc"' EXIT
+trap 'cap_spin_stop; cleanup_export; exit 130' INT
+trap 'cap_spin_stop; cleanup_export; exit 143' TERM
 
 # track_present: succeed when the tracker exists; otherwise say so once per run and fail.
 track_present() {
@@ -461,6 +463,54 @@ redact_stream() {
 # Capture: unless CODEO_VERBOSE is on, the stderr of the named noisy commands (docker build, git clone, docker run, the
 # start script) goes through redact_stream into one temp log, so no credential reaches the disk. cap_exit settles it at exit.
 cap_file=''
+cap_spin_pid=''
+# cap_spin_tty: succeed when captured output should show a live spinner on stderr (terminal only, not CODEO_PROGRESS=0).
+cap_spin_tty() {
+    [[ -n "$cap_file" && -t 2 && "${CODEO_PROGRESS:-}" != 0 ]]
+}
+# cap_spin_stop: terminate any active spinner cleanly and erase its transient line on the terminal.
+cap_spin_stop() {
+    if [[ -n "$cap_spin_pid" ]]; then
+        kill "$cap_spin_pid" 2>/dev/null || true
+        wait "$cap_spin_pid" 2>/dev/null || true
+        cap_spin_pid=''
+        if cap_spin_tty; then
+            if [[ -z "${NO_COLOR:-}" ]]; then
+                printf '\r\033[K' >&2 2>/dev/null || true
+            else
+                printf '\r%*s\r' 64 '' >&2 2>/dev/null || true
+            fi
+        fi
+    fi
+}
+# cap_spin_start <label>: on a terminal while output is captured, show a transient spinner with elapsed seconds on
+# stderr; emits nothing when stderr is not a terminal, when CODEO_VERBOSE is on, or when CODEO_PROGRESS=0.
+cap_spin_start() {
+    local label=$1
+    cap_spin_stop
+    cap_spin_tty || return 0
+    command -v sleep >/dev/null 2>&1 || return 0
+    (
+        sp=''
+        trap '[ -z "$sp" ] || kill "$sp" 2>/dev/null || true; exit 0' INT TERM HUP
+        local frames='-\|/' i=0 elapsed=0 f
+        while :; do
+            f=${frames:$((i % 4)):1}
+            if [[ -z "${NO_COLOR:-}" ]]; then
+                printf '\r\033[K  \033[36m%s\033[0m %s (%ds)' "$f" "$label" "$elapsed" >&2 2>/dev/null || exit 0
+            else
+                printf '\r  %s %-46s (%ds)   ' "$f" "$label" "$elapsed" >&2 2>/dev/null || exit 0
+            fi
+            sleep 1 &
+            sp=$!
+            wait "$sp" || exit 0
+            sp=''
+            i=$((i + 1))
+            elapsed=$((elapsed + 1))
+        done
+    ) </dev/null &
+    cap_spin_pid=$!
+}
 # Quiet unless CODEO_VERBOSE is set to something other than empty or 0. Keep in step with verbose_on in codeo.
 cap_init() {
     [[ -z "${CODEO_VERBOSE:-}" || "${CODEO_VERBOSE}" == 0 ]] || return 0
@@ -489,6 +539,7 @@ cap_notices() {
 # The failure's reason stays the last line: Docker's own last line, or the die message printed again.
 cap_exit() {
     local rc=$1 n line
+    cap_spin_stop
     [[ -n "$cap_file" && -e "$cap_file" ]] || return 0
     if [[ "$rc" -eq 0 ]]; then
         cap_notices "$cap_file" >&2 || true
@@ -973,12 +1024,14 @@ ensure_container() {
     if [[ "$reuse" == 0 ]]; then
         choose_context "$ref" "@CODENAME@-dev:$name"
         record_of "$ref" "$repo_url#$ref:.devcontainer"
+        cap_spin_start "building image..."
         if [[ -n "$label_sha" ]]; then
             { docker build -t "@CODENAME@-dev:$name" --label "codeo.dockerfile.sha256=$label_sha" --label "codeo.ref=$label_ref" --label "codeo.owner=$owner" --label "codeo.repo=$(repo_id)" "$build_context" 2>&1 1>&3 | cap_sink; } 3>&1 || rc=$?
         else
             { docker build -t "@CODENAME@-dev:$name" --label "codeo.ref=$label_ref" --label "codeo.owner=$owner" --label "codeo.repo=$(repo_id)" "$build_context" 2>&1 1>&3 | cap_sink; } 3>&1 || rc=$?
         fi
         if [[ "$rc" -eq 0 ]]; then add_metadata "$name" "/workspaces/@CODENAME@-$suffix"; fi
+        cap_spin_stop
         cleanup_export
         if [[ "$rc" -ne 0 ]]; then exit "$rc"; fi
         echo "codeo-container: $(short_record "$label_ref" "${label_sha:-unknown}")" >&2
@@ -1004,11 +1057,13 @@ ensure_container() {
         extra[1]=@CODENAME@-serve-$slug$sfx:/home/dev/.config/codeo-serve:ro
         extra[2]=--add-host=host.docker.internal:host-gateway
     fi
+    cap_spin_start "starting container..."
     { docker run -d --init --name "$name" --hostname "$name" --memory=4g ${extra[@]+"${extra[@]}"} \
         --label "codeo.owner=$owner" --label "codeo.repo=$(repo_id)" --label "codeo.kind=$kind" \
         -v "$name:/workspaces" -v "@CODENAME@-gh-$slug:/home/dev/.config/gh" -v "@CODENAME@-git-$slug:/home/dev/.config/git" -v "@CODENAME@-gemini-$slug:/home/dev/.gemini" \
         -e GIT_CONFIG_GLOBAL=/home/dev/.config/git/config -e CLAUDE_CONFIG_DIR=/workspaces/.claude \
         -e CODEO_CMD_MODE=1 -e "CODEO_IMAGE_DOCKERFILE_SHA256=$image_sha" -e "CODEO_IMAGE_REF=$image_ref" "@CODENAME@-dev:$name" sleep infinity 2>&1 1>&3 | cap_sink; } 3>&1
+    cap_spin_stop
     created_now=1
     docker_step "could not give dev the ownership of /workspaces and /home/dev/.gemini in $name" \
         exec -u root "$name" chown dev:dev /workspaces /home/dev/.gemini
@@ -1028,6 +1083,7 @@ ensure_clone() {
     cloned_now=0
     gh_token_load || true
     if ! docker exec "$name" test -d "/workspaces/$folder/.git"; then
+        cap_spin_start "cloning repository..."
         if [[ -z "$gh_tok" ]]; then
             { docker exec "$name" git clone --branch "$ref" "$repo_url" "/workspaces/$folder" 2>&1 1>&3 | cap_sink; } 3>&1 \
                 || die "could not clone branch $ref of $(redact_url "$repo_url") into $name"
@@ -1041,6 +1097,7 @@ ensure_clone() {
             { GH_TOKEN="$gh_tok" docker exec "$@" "$name" git -c http.proxy= -c http.sslVerify=true -c core.hooksPath=/dev/null -c core.fsmonitor=false clone --branch "$ref" "$repo_url" "/workspaces/$folder" 2>&1 1>&3 | cap_sink; } 3>&1 \
                 || die "could not clone branch $ref of $(redact_url "$repo_url") into $name"
         fi
+        cap_spin_stop
         cloned_now=1
     elif [[ "$check_branch" == 1 ]]; then
         current=$(docker exec "$name" git -C "/workspaces/$folder" branch --show-current) || current=''
@@ -1076,7 +1133,9 @@ run_start() {
     if [[ -n "$git_email" ]]; then set -- "$@" -e "GIT_AUTHOR_EMAIL=$git_email"; fi
     sync_env_args
     set -- "$@" ${sync_env[@]+"${sync_env[@]}"} -w "/workspaces/$folder" "$name" bash .devcontainer/scripts/devcontainer-start.sh
+    cap_spin_start "configuring container..."
     { docker "$@" 2>&1 1>&3 | cap_sink; } 3>&1
+    cap_spin_stop
 }
 
 # sync_env_args: set the array sync_env to -e CODEO_HOME_SYNC=<v> and -e CODEO_HOME_SYNC_TIMEOUT=<v> for each of the two
