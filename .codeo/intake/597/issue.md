@@ -1,14 +1,14 @@
-# Issue draft — issue
+# Issue #597 — issue
 
 | | |
 |---|---|
-| Issue | not filed yet |
+| Issue | https://github.com/kbajpai/codeo/issues/597 |
 | Branch | none |
 | Updated | 2026-12-24 |
 
 ## Where this stands
 
-Q1-Q4 answered. Two drafts are at the review gate: this one (first) and `new-cli-ux-plugin-scripts` (second). Nothing is filed.
+Q1-Q4 answered. Two drafts are at the review gate: this one (first) and `new-cli-ux-plugin-scripts` (second). Filed as #597.
 
 ## Questions
 
@@ -143,9 +143,10 @@ silent for you in the first two groups: say which command and when.
 
 ## Outcome
 
-_Pending — written at the hand-off._
+Filed as #597 with labels enhancement and priority: low, approved by the engineer.
 
 ## Log
 
 - 2026-12-24 — Q1-Q4 raised · cost: codeo 1.7.0 · 1m · opus-5-6 92k in + 406k cached / 7k out
 - 2026-12-24 — Q1-Q4 answered, two drafts presented
+- 2026-12-24 — filed as #597
