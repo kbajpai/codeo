@@ -1897,6 +1897,7 @@ scenario_lines() {
         cli-old-release) in_mode=''; in_release v1.3.0 --omit .devcontainer/codeo-serve.sh --no-sums; in_run --cli-only ;;
         cli-foreign-launcher) in_mode=''; in_release v1.3.0; seed_launcher acme acme/widgets; in_run ;;
         cli-scope-project-noclaude) in_mode=''; in_release v1.3.0; in_hide claude; in_run --scope project ;;
+        cli-scope-project-agy) in_mode=''; in_release v1.3.0; in_agy; in_run --engine agy --scope project ;;
         cli-old-release-refused) in_mode=''; in_release v1.0.11; in_run --version v1.0.11 ;;
         cli-required-file-missing) in_mode=''; in_release v1.3.0 --omit .devcontainer/codeo-host.sh; in_run --version v1.3.0 ;;
         *) fail "unknown scenario $n" ;;
@@ -1922,7 +1923,7 @@ t_readme_install_blocks_match_the_script() {
         # the host command transcript of a plain run on a host without claude
         cli-noclaude)
     local -a fail_names=(replace-add-fails replace-add-fails-with-drops project-replace-user-install-fails project-replace-project-install-fails)
-    local -a cli_names=(cli-all-fresh cli-noclaude cli-noclaude-rerun cli-all-rerun cli-missing-tools cli-git-home cli-nosums cli-missing-curl cli-old-release cli-foreign-launcher cli-scope-project-noclaude cli-old-release-refused cli-required-file-missing)
+    local -a cli_names=(cli-all-fresh cli-noclaude cli-noclaude-rerun cli-all-rerun cli-missing-tools cli-git-home cli-nosums cli-missing-curl cli-old-release cli-foreign-launcher cli-scope-project-noclaude cli-old-release-refused cli-required-file-missing cli-scope-project-agy)
     local -a got_blocks=()
     for s in "${cli_names[@]}"; do
         all+="$(scenario_lines "$s")"$'\n'
