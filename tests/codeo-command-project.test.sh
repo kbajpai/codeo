@@ -269,6 +269,94 @@ t_project_registry_symlink_and_bad_json_refused() {
     [[ "$cm_status" -eq 1 && "$cm_err" == *"invalid JSON"* ]] ||
         fail "corrupt add: rc=$cm_status err='$cm_err'"
     [[ "$(cat "$regdir/projects.json")" == "{not valid json" ]] || fail "corrupt file was overwritten"
+
+    # Non-object entry under .projects is rejected cleanly
+    printf '{"projects":{"bad":"not-an-object"}}\n' >"$regdir/projects.json"
+    prj_run "$outside" project list
+    [[ "$cm_status" -eq 1 && "$cm_err" == *"invalid JSON or has the wrong shape"* ]] ||
+        fail "non-object entry: rc=$cm_status err='$cm_err'"
+    rm -f "$regdir/projects.json"
+
+    # Dot/dotdot repo names are rejected (path traversal guard)
+    prj_run "$outside" project add --codename badrepo --repo acme/.. --base main
+    [[ "$cm_status" -eq 1 && "$cm_err" == *"invalid repo"* ]] ||
+        fail "dotdot repo accepted: rc=$cm_status err='$cm_err'"
+
+    # Relative XDG_CONFIG_HOME is ignored (falls back to $HOME/.config/codeo/projects.json) with 0700/0600 perms
+    cm_status=0
+    (
+        cd "$outside"
+        env -i HOME="$cm_dir/h" XDG_CONFIG_HOME="relative/cfg" XDG_DATA_HOME="$cm_dir/xdg-data" \
+            PATH="$cm_dir/bin:$cm_dir/sys" CODEO_NO_MAN_PAGE=1 \
+            "$bash_abs" "$script" project add --codename reltest --repo acme/rel --base main
+    ) >"$cm_dir/out" 2>"$cm_dir/err" || cm_status=$?
+    [[ "$cm_status" -eq 0 && -f "$cm_dir/h/.config/codeo/projects.json" && ! -e "$outside/relative" ]] ||
+        fail "relative XDG_CONFIG_HOME not ignored: rc=$cm_status"
+    local dperm fperm
+    dperm=$(stat -c '%a' "$cm_dir/h/.config/codeo" 2>/dev/null || stat -f '%Lp' "$cm_dir/h/.config/codeo" 2>/dev/null)
+    fperm=$(stat -c '%a' "$cm_dir/h/.config/codeo/projects.json" 2>/dev/null || stat -f '%Lp' "$cm_dir/h/.config/codeo/projects.json" 2>/dev/null)
+    [[ "$dperm" == 700 && "$fperm" == 600 ]] || fail "perms d=$dperm f=$fperm (want 700/600)"
+}
+
+t_project_shared_serve_rpc_pool_and_home_pick() {
+    prj_setup "$current"
+    local outside="$cm_dir/outside" other_home="$cm_dir/codeo-home"
+    mkdir -p "$outside" "$other_home/.devcontainer/scripts"
+    # Fake a home checkout for codeo itself in $other_home
+    printf '#!/bin/bash\necho home\n' >"$other_home/.devcontainer/scripts/role.sh"
+    chmod +x "$other_home/.devcontainer/scripts/role.sh"
+
+    # Set up controller serve home under XDG_DATA_HOME/codeo with serve.conf + pool.conf + stub scripts
+    seed_project_helpers codeo
+    seed_project_helpers backend
+    printf 'role=controller\n' >"$cm_dir/xdg-data/codeo/serve.conf"
+    printf 'spark me spark.lan 22\n' >"$cm_dir/xdg-data/codeo/pool.conf"
+
+    # Register 2 projects with NO default
+    prj_run "$outside" project add --codename backend --repo acme/backend --base develop
+    prj_run "$outside" project add --codename frontend --repo acme/frontend --base main
+
+    # 1. Host-wide SSH RPC verbs succeed even with 2+ projects and no default, dispatching to controller serve home
+    prj_run "$outside" serve register backend acme/backend develop
+    [[ "$cm_status" -eq 0 ]] || fail "rpc register ambiguous: rc=$cm_status err='$cm_err'"
+    prj_run "$outside" serve holds 12 backend
+    [[ "$cm_status" -eq 0 ]] || fail "rpc holds ambiguous: rc=$cm_status err='$cm_err'"
+    prj_run "$outside" serve env
+    [[ "$cm_status" -eq 0 ]] || fail "rpc env ambiguous: rc=$cm_status err='$cm_err'"
+    grep -qF "proj=codeo script=codeo-serve.sh args=register backend acme/backend develop" "$cm_dir/calls" ||
+        fail "rpc register used wrong script: $(cat "$cm_dir/calls")"
+
+    # 2. `codeo --project backend serve sync` runs controller's codeo-serve.sh (proj=codeo), not backend's
+    : >"$cm_dir/calls"
+    prj_run "$outside" --project backend serve sync
+    [[ "$cm_status" -eq 0 ]] || fail "shared serve sync: rc=$cm_status err='$cm_err'"
+    grep -qF "proj=codeo script=codeo-serve.sh args=sync backend acme/backend develop pwd=$cm_dir/xdg-data/codeo" "$cm_dir/calls" ||
+        fail "serve sync ran wrong script: $(cat "$cm_dir/calls")"
+
+    # 3. `codeo --project backend ls` invokes controller's codeo-pool.sh with --project backend
+    : >"$cm_dir/calls"
+    rm -f "$cm_dir/xdg-data/backend/codeo-pool.sh"
+    STUB_LOGIN=tester prj_run "$outside" --project backend ls
+    [[ "$cm_status" -eq 0 ]] || fail "pooled ls: rc=$cm_status err='$cm_err'"
+    grep -qF "proj=codeo script=codeo-pool.sh args=list --project backend" "$cm_dir/calls" ||
+        fail "pooled ls wrong call: $(cat "$cm_dir/calls")"
+
+    # 4. Worker fallback: with NO projects.json, serve-projects.conf resolves `--project workerproj`
+    rm -f "$cm_dir/xdg-cfg/codeo/projects.json"
+    printf 'workerproj acme/worker main\n' >"$cm_dir/xdg-data/codeo/serve-projects.conf"
+    prj_run "$outside" --project workerproj project current
+    [[ "$cm_status" -eq 0 && "$cm_out" == *"codename=workerproj"* && "$cm_out" == *"repo=acme/worker"* ]] ||
+        fail "worker serve-projects.conf resolve: rc=$cm_status out='$cm_out' err='$cm_err'"
+
+    # 5. `codeo project current --project workerproj` (after subcommand) works too
+    prj_run "$outside" project current --project workerproj
+    [[ "$cm_status" -eq 0 && "$cm_out" == *"codename=workerproj"* ]] ||
+        fail "project current --project: rc=$cm_status out='$cm_out' err='$cm_err'"
+
+    # 6. `home_pick` must NOT use $other_home ($PWD) when `--project workerproj` targets a different project
+    prj_run "$other_home" --project workerproj done 9
+    [[ "$cm_status" -eq 1 && "$cm_err" == *"no home container and no home checkout"* ]] ||
+        fail "home_pick leaked wrong PWD home checkout: rc=$cm_status err='$cm_err'"
 }
 
 cases=(
@@ -278,6 +366,7 @@ cases=(
     t_project_gate_switches_to_recorded_checkout
     t_project_update_keeps_universal_cli_intact
     t_project_registry_symlink_and_bad_json_refused
+    t_project_shared_serve_rpc_pool_and_home_pick
 )
 for current in "${cases[@]}"; do
     "$current"

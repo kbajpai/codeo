@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 215
+# codeo-template: 216
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -472,9 +472,11 @@ valid_codename() {
     [[ "$1" =~ ^[a-z][a-z0-9]*(-[a-z0-9]+)*$ && ${#1} -ge 2 && ${#1} -le 30 ]]
 }
 
-# valid_repo_slug <owner/name>: GitHub owner/name, rejecting TODO-set-me.
+# valid_repo_slug <owner/name>: GitHub owner/name, rejecting TODO-set-me and dot/dotdot path segments.
 valid_repo_slug() {
-    [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9._-]+$ && "$1" != *TODO-set-me* ]]
+    local name=${1#*/}
+    [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9._-]+$ && "$1" != *TODO-set-me* ]] || return 1
+    [[ "$name" != . && "$name" != .. && "$1" != *..* ]]
 }
 
 # valid_base_branch <branch>: a valid branch name, rejecting TODO-set-me.
@@ -505,7 +507,7 @@ projects_check_json() {
     local f=$1
     [[ -e "$f" ]] || return 0
     projects_need_jq
-    jq -e 'type == "object" and ((has("projects") | not) or (.projects | type) == "object") and ((has("default") | not) or (.default | type) == "string")' \
+    jq -e 'type == "object" and ((has("projects") | not) or ((.projects | type) == "object" and (.projects | all(type == "object")))) and ((has("default") | not) or (.default | type) == "string")' \
         "$f" >/dev/null 2>&1 || die "project registry $f is invalid JSON or has the wrong shape"
 }
 
@@ -593,6 +595,41 @@ project_detect_cwd() {
     return 0
 }
 
+# projects_load_from_serve_conf <codename>: fallback lookup in serve-projects.conf so pool workers can execute
+# `codeo --project <codename> shell|rm|list` using projects registered via `codeo serve register` without projects.json.
+projects_load_from_serve_conf() {
+    local want=$1 d pf line cn repo base extra
+    local -a dirs=()
+    if [[ -n "${CODEO_SERVE_HOME:-}" ]]; then
+        dirs+=("$CODEO_SERVE_HOME")
+    elif [[ -n "${CODEO_HOME:-}" ]]; then
+        dirs+=("$CODEO_HOME")
+    else
+        d=$(default_home_for "$proj_builtin_codename" 2>/dev/null) && dirs+=("$d") || true
+    fi
+    for d in ${dirs[@]+"${dirs[@]}"}; do
+        pf="$d/serve-projects.conf"
+        [[ -r "$pf" && -f "$pf" ]] || continue
+        while IFS= read -r line || [[ -n "$line" ]]; do
+            line=${line//$'\r'/}
+            [[ -n "${line//[[:space:]]/}" && "$line" != '#'* ]] || continue
+            cn="" repo="" base="" extra=""
+            read -r cn repo base extra <<<"$line" || true
+            if [[ "$cn" == "$want" ]]; then
+                [[ -z "$extra" ]] && valid_repo_slug "$repo" && valid_base_branch "$base" ||
+                    die "serve-projects.conf ($pf) has an invalid entry for '$want'"
+                proj_codename=$cn
+                proj_repo_slug=$repo
+                proj_base_branch=$base
+                proj_path=""
+                upd_codename=$proj_codename
+                return 0
+            fi
+        done <"$pf"
+    done
+    return 1
+}
+
 # project_resolve: determine the active project in order: --project, cwd .codeo/config.json, saved default or sole
 # registered project in projects.json, else built-in defaults when no registry is populated.
 project_resolve() {
@@ -613,6 +650,10 @@ project_resolve() {
             proj_path=""
             proj_source=flag
             upd_codename=$proj_codename
+            return 0
+        fi
+        if projects_load_from_serve_conf "$proj_flag"; then
+            proj_source=flag
             return 0
         fi
         die "project '$proj_flag' is not registered; run 'codeo project list' or 'codeo project add'"
@@ -852,17 +893,17 @@ home_dir() {
     printf '%s\n' "$d"
 }
 
-# shared_serve_home: print the primary codeo serve home when it already holds a serve.conf (shared host service).
+# shared_serve_home: print the built-in home when it already holds serve.conf or pool.conf (shared host service).
 shared_serve_home() {
     local d
-    d=$(default_home_for codeo 2>/dev/null) || return 1
-    [[ -r "$d/serve.conf" && -f "$d/serve.conf" ]] || return 1
+    d=$(default_home_for "$proj_builtin_codename" 2>/dev/null) || return 1
+    [[ -r "$d/serve.conf" && -f "$d/serve.conf" ]] || [[ -r "$d/pool.conf" && -f "$d/pool.conf" ]] || return 1
     printf '%s\n' "$d"
 }
 
 # serve_home: print the directory holding serve.conf and pool.conf (never dies). When neither CODEO_SERVE_HOME nor
 # CODEO_HOME is set and the active project has no serve.conf of its own, falls back to an installed shared host service
-# in codeo's primary home directory so one controller/worker setup serves every registered project.
+# in the built-in home directory so one controller/worker setup serves every registered project.
 serve_home() {
     local d s
     if [[ -n "${CODEO_SERVE_HOME:-}" ]]; then printf '%s\n' "$CODEO_SERVE_HOME"
@@ -871,7 +912,7 @@ serve_home() {
         d=$(default_home 2>/dev/null) || { printf '%s\n' "/nonexistent/$proj_codename"; return 0; }
         if [[ -r "$d/serve.conf" && -f "$d/serve.conf" ]]; then
             printf '%s\n' "$d"
-        elif [[ "$proj_codename" != codeo ]] && s=$(shared_serve_home); then
+        elif [[ "$proj_codename" != "$proj_builtin_codename" ]] && s=$(shared_serve_home); then
             printf '%s\n' "$s"
         else
             printf '%s\n' "$d"
@@ -2800,6 +2841,43 @@ cmd_serve() {
         env) [[ $# -eq 1 ]] || short_usage ;;
         *) short_usage ;;
     esac
+    local shome hdir
+    shome=$(serve_home)
+    hdir=$(home_dir)
+    if [[ "$shome" != "$hdir" ]]; then
+        # Shared host service lives in the built-in home (e.g. ~/.local/share/codeo); ensure and run the controller's
+        # own codeo-serve.sh / codeo-pool.sh from there so @CODENAME@ and serve_volume match the controller.
+        local saved_cn=$proj_codename saved_repo=$proj_repo_slug saved_base=$proj_base_branch
+        local saved_path=$proj_path saved_upd=$upd_codename
+        proj_codename=$proj_builtin_codename
+        proj_repo_slug=@REPO_SLUG@
+        proj_base_branch=@BASE_BRANCH@
+        proj_path=""
+        upd_codename=$proj_builtin_codename
+        case "$1" in
+            add | remove | hosts)
+                script=codeo-pool.sh
+                ensure_home codeo-pool.sh
+                ;;
+            *) ensure_home codeo-serve.sh codeo-pool.sh ;;
+        esac
+        proj_codename=$saved_cn
+        proj_repo_slug=$saved_repo
+        proj_base_branch=$saved_base
+        proj_path=$saved_path
+        upd_codename=$saved_upd
+        case "$1" in
+            install | uninstall | check | sync | add | remove)
+                prog_transient_start "running codeo serve $1..."
+                prog_transient_clear
+                ;;
+        esac
+        cd "$shome"
+        if [[ "$1" == sync ]]; then
+            CODEO_SERVE_HOME="$shome" exec bash "$shome/codeo-serve.sh" sync "$proj_codename" "$proj_repo_slug" "$proj_base_branch"
+        fi
+        CODEO_SERVE_HOME="$shome" exec bash "$shome/$script" "$@"
+    fi
     case "$1" in
         add | remove | hosts)
             script=codeo-pool.sh
@@ -2814,11 +2892,7 @@ cmd_serve() {
             ;;
     esac
     if [[ "$1" == sync ]]; then
-        CODEO_SERVE_HOME="$(serve_home)" run_script codeo-serve.sh sync "$proj_codename" "$proj_repo_slug" "$proj_base_branch"
-        return $?
-    fi
-    if [[ -z "${CODEO_SERVE_HOME:-}" && "$proj_codename" != "$proj_builtin_codename" ]]; then
-        CODEO_SERVE_HOME="$(serve_home)" run_script "$script" "$@"
+        CODEO_SERVE_HOME="$shome" run_script codeo-serve.sh sync "$proj_codename" "$proj_repo_slug" "$proj_base_branch"
         return $?
     fi
     run_script "$script" "$@"
@@ -2828,7 +2902,7 @@ cmd_serve() {
 # (0, 1, 2, 3, 4, 75). It finds the plugin with upd_plugin_root; with none, or one without scripts/gate.sh, it exits 4.
 cmd_gate() {
     [[ $# -ge 1 ]] || short_usage
-    local root
+    local root cwd_cn=""
     # When targeting a registered project outside its checkout, switch to its recorded path first.
     if [[ -n "$proj_path" && "$proj_source" != cwd ]]; then
         [[ -d "$proj_path" && -f "$proj_path/.codeo/config.json" ]] || {
@@ -2837,8 +2911,13 @@ cmd_gate() {
         }
         cd "$proj_path" || { echo "codeo: gate: cannot enter $proj_path" >&2; exit 2; }
     elif [[ -n "$proj_flag" && -z "$proj_path" ]]; then
-        echo "codeo: gate: project '$proj_codename' has no recorded checkout path; run 'codeo project add <path>' or run 'codeo gate' inside its checkout" >&2
-        exit 2
+        if [[ -f "$PWD/.codeo/config.json" ]] && command -v jq >/dev/null 2>&1; then
+            cwd_cn=$(jq -r '(.codename // "") | tostring' "$PWD/.codeo/config.json" 2>/dev/null) || cwd_cn=""
+        fi
+        if [[ "$cwd_cn" != "$proj_codename" ]]; then
+            echo "codeo: gate: project '$proj_codename' has no recorded checkout path; run 'codeo project add <path>' or run 'codeo gate' inside its checkout" >&2
+            exit 2
+        fi
     fi
     # A set CODEO_HOST_MODE is left to upd_plugin_root, which finds nothing for any value but claude and agy.
     [[ -n "${CODEO_HOST_MODE:-}" ]] || engine_resolve ""
@@ -3540,12 +3619,19 @@ cmd_list() {
         done <<<"$listing"
     fi
     if ((pooled)); then
-        local pscript="$dir/codeo-pool.sh" pout="" prc=0 phost prow
+        local shome pscript="$dir/codeo-pool.sh" pout="" prc=0 phost prow
+        local -a lpargs=(list)
+        shome=$(serve_home)
+        if [[ ! -f "$pscript" && -f "$shome/codeo-pool.sh" ]]; then
+            pscript="$shome/codeo-pool.sh"
+        fi
         if [[ ! -f "$pscript" ]]; then
             echo "codeo: pool.conf exists but codeo-pool.sh is not installed; run codeo serve hosts to fetch it" >&2
             failed=1
         else
-            pout=$(cd "$dir" && bash "$pscript" list ${verbose:+--verbose} </dev/null) || prc=$?
+            ((verbose)) && lpargs+=(--verbose)
+            [[ "$proj_codename" == "$proj_builtin_codename" ]] || lpargs+=(--project "$proj_codename")
+            pout=$(cd "$dir" && CODEO_SERVE_HOME="$shome" bash "$pscript" "${lpargs[@]}" </dev/null) || prc=$?
             if ((prc != 0)); then failed=1; fi
             while IFS= read -r l; do
                 [[ -n "$l" ]] || continue
@@ -5082,13 +5168,15 @@ home_pick() {
             return 0
         fi
     fi
-    role=$(bash "$PWD/.devcontainer/scripts/role.sh" "$PWD" 2>/dev/null </dev/null) || role=unknown
-    if [[ "$role" == home ]]; then
-        hm_mode=clone
-        hm_clone=$PWD
-        return 0
+    if [[ "$proj_source" == cwd || "$proj_source" == builtin ]]; then
+        role=$(bash "$PWD/.devcontainer/scripts/role.sh" "$PWD" 2>/dev/null </dev/null) || role=unknown
+        if [[ "$role" == home ]]; then
+            hm_mode=clone
+            hm_clone=$PWD
+            return 0
+        fi
     fi
-    if [[ -n "$proj_path" && "$proj_path" != "$PWD" && -d "$proj_path" ]]; then
+    if [[ -n "$proj_path" && -d "$proj_path" ]]; then
         role=$(bash "$proj_path/.devcontainer/scripts/role.sh" "$proj_path" 2>/dev/null </dev/null) || role=unknown
         if [[ "$role" == home ]]; then
             hm_mode=clone
@@ -6266,7 +6354,7 @@ main() {
                 return 0
             fi
             case "$cmd" in
-                project | completion)
+                completion)
                     strip_dashdash "$@"
                     ;;
                 *)
@@ -6278,7 +6366,15 @@ main() {
     esac
     case "$cmd" in
         help | -h | --help | --version | -v | completion | project) ;;
-        serve | home | issue | shell | open | list | ls | rm | go | done | default | engine | update | gate)
+        serve)
+            # Host-wide SSH RPC verbs never depend on a per-user projects.json selection and must work even when
+            # multiple projects are registered with no default.
+            case "${ARGS[0]:-}" in
+                authorize | deauthorize | register | holds | env) ;;
+                *) project_resolve ;;
+            esac
+            ;;
+        home | issue | shell | open | list | ls | rm | go | done | default | engine | update | gate)
             project_resolve
             ;;
     esac

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 35
+# codeo-template: 38
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -107,7 +107,11 @@ valid_login() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,38}$ ]]; }
 valid_address() { [[ "$1" =~ ^[A-Za-z0-9._:-]+$ && "$1" != -* ]]; }
 valid_port() { [[ "$1" =~ ^[1-9][0-9]{0,4}$ ]] && (($1 <= 65535)); }
 valid_codename() { [[ "$1" =~ ^[a-z][a-z0-9]*(-[a-z0-9]+)*$ && ${#1} -ge 2 && ${#1} -le 30 ]]; }
-valid_repo_slug() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9._-]+$ && "$1" != *TODO-set-me* ]]; }
+valid_repo_slug() {
+    local name=${1#*/}
+    [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9._-]+$ && "$1" != *TODO-set-me* ]] || return 1
+    [[ "$name" != . && "$name" != .. && "$1" != *..* ]]
+}
 valid_base_branch() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && "$1" != *..* && "$1" != TODO-set-me ]]; }
 
 # register_projects_on <user> <address> <port> <name>: register all known projects (from serve-projects.conf and
@@ -120,8 +124,7 @@ register_projects_on() {
             line=${line//$'\r'/}
             [[ -n "${line//[[:space:]]/}" && "$line" != '#'* ]] || continue
             cn="" repo="" base="" extra=""
-            # shellcheck disable=SC2162
-            read cn repo base extra <<<"$line" || true
+            read -r cn repo base extra <<<"$line" || true
             [[ -z "$extra" ]] && valid_codename "$cn" && valid_repo_slug "$repo" && valid_base_branch "$base" || continue
             [[ "$seen" != *" $cn "* ]] || continue
             seen="$seen$cn "
@@ -394,6 +397,40 @@ cmd_sync() {
         printf '%s' "$hosts_text"
     } | docker run --rm -i -u 0 -v "$serve_volume":/d --entrypoint bash "$home_image" -c "$sync_script" >/dev/null; then
         die "could not write the pool to the volume $serve_volume"
+    fi
+    # Keep already-synced secondary project serve volumes in step whenever workers are added or removed.
+    local pf pline pcn prepo pbase pextra pslug psfx pvol pdir
+    pf="$(serve_home)/serve-projects.conf"
+    if [[ -r "$pf" && -f "$pf" ]]; then
+        pslug=$(owner_slug "$(owner_raw)") || pslug=""
+        while IFS= read -r pline || [[ -n "$pline" ]]; do
+            pline=${pline//$'\r'/}
+            [[ -n "${pline//[[:space:]]/}" && "$pline" != '#'* ]] || continue
+            pcn="" prepo="" pbase="" pextra=""
+            read -r pcn prepo pbase pextra <<<"$pline" || true
+            [[ -z "$pextra" ]] && valid_codename "$pcn" && valid_repo_slug "$prepo" && valid_base_branch "$pbase" && [[ "$pcn" != "@CODENAME@" ]] || continue
+            [[ -n "$pslug" ]] || continue
+            pdir=""
+            if [[ -n "${HOME:-}" && -d "$HOME/$pcn" && ! -e "$HOME/$pcn/.git" ]]; then
+                pdir="$HOME/$pcn"
+            elif [[ -n "${XDG_DATA_HOME:-}" && "$XDG_DATA_HOME" == /* ]]; then
+                pdir="${XDG_DATA_HOME%/}/$pcn"
+            elif [[ -n "${HOME:-}" ]]; then
+                pdir="$HOME/.local/share/$pcn"
+            fi
+            psfx=""
+            if [[ -n "$pdir" && "$pdir" != "$HOME/$pcn" && "$pdir" != "$HOME/.local/share/$pcn" ]]; then
+                psfx=$(serve_suffix "$pdir" 2>/dev/null) || continue
+            fi
+            pvol="$pcn-serve-$pslug$psfx"
+            docker volume inspect "$pvol" >/dev/null 2>&1 || continue
+            {
+                printf '%s\n' "$count"
+                printf '%s' "$lines"
+                printf '%s' "$hosts_text"
+            } | docker run --rm -i -u 0 -v "$pvol":/d --entrypoint bash "$home_image" -c "$sync_script" >/dev/null ||
+                echo "pool: warning: could not update pool on volume $pvol" >&2
+        done <"$pf"
     fi
 }
 
@@ -763,17 +800,24 @@ cmd_run() {
     fi
 }
 
-# cmd_list [--verbose]: query every worker in pool.conf for its caller-owned issue containers over the engineer's
-# own ssh login (bounded by CODEO_POOL_TIMEOUT), printing "<host>\t<row>" lines on stdout. A worker that does not
-# answer or times out is reported on stderr and causes exit 1 while still printing rows from responding hosts.
+# cmd_list [--verbose] [--project <codename>]: query every worker in pool.conf for its caller-owned issue containers
+# over the engineer's own ssh login (bounded by CODEO_POOL_TIMEOUT), printing "<host>\t<row>" lines on stdout. A worker
+# that does not answer or times out is reported on stderr and causes exit 1 while still printing rows from responding hosts.
 cmd_list() {
-    local entries name user address port tmo failed=0 vflag=""
+    local entries name user address port tmo failed=0 vflag="" pflag="" proj=""
     local envout erc k v exports bad_env lrc out errf first line row_re
-    if [[ $# -eq 1 && "$1" == --verbose ]]; then
-        vflag=" --verbose"
-    elif [[ $# -ne 0 ]]; then
-        usage
-    fi
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --verbose) vflag=" --verbose"; shift ;;
+            --project)
+                [[ $# -ge 2 ]] && valid_codename "$2" || usage
+                proj=$2
+                shift 2
+                ;;
+            *) usage ;;
+        esac
+    done
+    [[ -z "$proj" || "$proj" == "@CODENAME@" ]] || pflag="--project $proj "
     [[ -f "$(pool_conf)" ]] || return 0
     entries=$(pool_lines) || exit 1
     [[ -n "$entries" ]] || return 0
@@ -829,9 +873,9 @@ cmd_list() {
         errf=$(mktemp) || die "could not create a temporary file"
         lrc=0
         if [[ "$port" == 22 ]]; then
-            out=$(bounded "$tmo" ssh -o BatchMode=yes -o ConnectTimeout=10 -- "$user@$address" "bash -lc '${exports}codeo list --pool-rows${vflag}'" </dev/null 2>"$errf") || lrc=$?
+            out=$(bounded "$tmo" ssh -o BatchMode=yes -o ConnectTimeout=10 -- "$user@$address" "bash -lc '${exports}codeo ${pflag}list --pool-rows${vflag}'" </dev/null 2>"$errf") || lrc=$?
         else
-            out=$(bounded "$tmo" ssh -o BatchMode=yes -o ConnectTimeout=10 -p "$port" -- "$user@$address" "bash -lc '${exports}codeo list --pool-rows${vflag}'" </dev/null 2>"$errf") || lrc=$?
+            out=$(bounded "$tmo" ssh -o BatchMode=yes -o ConnectTimeout=10 -p "$port" -- "$user@$address" "bash -lc '${exports}codeo ${pflag}list --pool-rows${vflag}'" </dev/null 2>"$errf") || lrc=$?
         fi
         if [[ "$lrc" == 124 ]]; then
             rm -f "$errf"
@@ -917,7 +961,7 @@ main() {
             cmd_run "$@"
             ;;
         list)
-            [[ $# -eq 0 || $# -eq 1 ]] || usage
+            [[ $# -le 3 ]] || usage
             cmd_list "$@"
             ;;
         hosts | sync)

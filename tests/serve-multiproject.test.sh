@@ -176,8 +176,9 @@ exit 0
 STUB
     chmod +x "$cbin/docker" "$cbin/ssh"
 
+    # With default XDG_DATA_HOME (unset), target volume is unsuffixed backend-serve-tester
     local rc=0 out=""
-    out=$(CDIR="$cdir" STUB_LOGIN=tester HOME="$cdir/h" XDG_DATA_HOME="$cxdg_data" CODEO_SERVE_HOME="$chome" \
+    out=$(CDIR="$cdir" STUB_LOGIN=tester HOME="$cdir/h" CODEO_SERVE_HOME="$chome" \
         PATH="$cbin:$PATH" bash "$serve" sync backend acme/backend develop 2>&1) || rc=$?
     [[ $rc -eq 0 && "$out" == "serve: synced backend" ]] ||
         fail "sync: rc=$rc out='$out' calls=$(cat "$cdir/calls")"
@@ -187,6 +188,14 @@ STUB
         fail "spark not registered: $(cat "$cdir/calls")"
     grep -qF -- "-p 2222 -- me@studio.lan bash -lc 'codeo serve register backend acme/backend develop'" "$cdir/calls" ||
         fail "studio not registered: $(cat "$cdir/calls")"
+
+    # With custom XDG_DATA_HOME, target volume gets matching 8-hex suffix
+    : >"$cdir/calls"
+    out=$(CDIR="$cdir" STUB_LOGIN=tester HOME="$cdir/h" XDG_DATA_HOME="$cxdg_data" CODEO_SERVE_HOME="$chome" \
+        PATH="$cbin:$PATH" bash "$serve" sync backend acme/backend develop 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || fail "sync custom xdg: rc=$rc out='$out'"
+    grep -qE -- '-v backend-serve-tester-[0-9a-f]{8}:/dst' "$cdir/calls" ||
+        fail "custom xdg target volume missing hash suffix: $(cat "$cdir/calls")"
 }
 
 t_pool_add_auto_registers_projects_and_holder_forwards_codename() {
@@ -282,12 +291,61 @@ STUB
     grep -qF 'start 12 feat/12-api backend' "$cdir/calls" || fail "pool start lacked project: $(cat "$cdir/calls")"
 }
 
+t_pool_list_forwards_project_and_sync_updates_secondary_volumes() {
+    setup_case "$current"
+    printf 'spark me spark.lan 22\n' >"$chome/pool.conf"
+    printf 'backend acme/backend develop\n' >"$chome/serve-projects.conf"
+    printf 'host.docker.internal ssh-ed25519 AAAAHOST\n' >"$chome/serve.known_hosts"
+
+    cat >"$cbin/docker" <<'STUB'
+#!/bin/bash
+echo "docker $*" >>"$CDIR/calls"
+case "$1" in
+    image | volume) exit 0 ;;
+    run) cat >/dev/null; exit 0 ;;
+esac
+exit 0
+STUB
+    cat >"$cbin/ssh" <<'STUB'
+#!/bin/bash
+echo "ssh $*" >>"$CDIR/calls"
+case "$*" in
+    *'codeo serve env'*) exit 0 ;;
+    *'codeo --project backend list --pool-rows'*)
+        printf '1\t12\t#12\tcontainer\tbackend-tester-12\tbackend-tester-12\trunning\t1h\tclean\tfeat/12\n'
+        exit 0
+        ;;
+esac
+exit 0
+STUB
+    chmod +x "$cbin/docker" "$cbin/ssh"
+
+    # pool list --project backend forwards --project backend to workers
+    local rc=0 out=""
+    out=$(CDIR="$cdir" STUB_LOGIN=tester HOME="$cdir/h" CODEO_SERVE_HOME="$chome" \
+        PATH="$cbin:$PATH" bash "$pool" list --project backend 2>&1) || rc=$?
+    [[ $rc -eq 0 && "$out" == *"spark"$'\t'*"backend-tester-12"* ]] ||
+        fail "pool list --project: rc=$rc out='$out' calls=$(cat "$cdir/calls")"
+    grep -qF "codeo --project backend list --pool-rows" "$cdir/calls" ||
+        fail "pool list omitted --project: $(cat "$cdir/calls")"
+
+    # pool sync updates existing backend-serve-tester volume alongside primary volume
+    : >"$cdir/calls"
+    rc=0
+    out=$(CDIR="$cdir" STUB_LOGIN=tester HOME="$cdir/h" CODEO_SERVE_HOME="$chome" \
+        PATH="$cbin:$PATH" bash "$pool" sync 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || fail "pool sync secondary: rc=$rc out='$out'"
+    grep -qF -- '-v backend-serve-tester:/d' "$cdir/calls" ||
+        fail "pool sync did not update backend-serve-tester: $(cat "$cdir/calls")"
+}
+
 cases=(
     t_serve_register_and_project_scoped_status
     t_serve_project_scoped_start_and_holds
     t_serve_sync_populates_volume_and_registers_workers
     t_pool_add_auto_registers_projects_and_holder_forwards_codename
     t_home_launch_forwards_project_marker
+    t_pool_list_forwards_project_and_sync_updates_secondary_volumes
 )
 for current in "${cases[@]}"; do
     "$current"
