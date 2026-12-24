@@ -2092,12 +2092,40 @@ prog_spin_stop'
 t_redact_line_strips_userinfo() {
     go_driver 'redact_line "fetch https://user:secret@example.test/r.git ok"
 redact_line "plain line, no url"
-redact_line "a https://u:p@h/x and ssh://git@h2/y done"'
+redact_line "a https://u:p@h/x and ssh://git@h2/y done"
+redact_line "see https://github.com for codeo@codeo"'
     local out
     out=$("$bash_abs" "$scratch/go-tty/driver.sh")
     [[ "$(sed -n 1p <<<"$out")" == "fetch https://example.test/r.git ok" ]] || fail "one url: $out"
     [[ "$(sed -n 2p <<<"$out")" == "plain line, no url" ]] || fail "unchanged line: $out"
     [[ "$(sed -n 3p <<<"$out")" == "a https://h/x and ssh://h2/y done" ]] || fail "two urls: $out"
+    [[ "$(sed -n 4p <<<"$out")" == "see https://github.com for codeo@codeo" ]] || fail "cross-space: $out"
+}
+
+t_redact_stream_never_crosses_whitespace() {
+    local f fn got
+    for f in .devcontainer/codeo .devcontainer/codeo-container.sh .devcontainer/codeo-serve.sh .sbx/codeo-sandbox.sh; do
+        fn=$(sed -n '/^redact_stream() {/,/^}/p' "$repo/$f")
+        [[ -n "$fn" ]] || { fail "$f: redact_stream not found"; continue; }
+        got=$(bash -c "$fn; redact_stream" <<< 'see https://github.com for codeo@codeo')
+        [[ "$got" == 'see https://github.com for codeo@codeo' ]] || fail "$f preserved: $got"
+        got=$(bash -c "$fn; redact_stream" <<< 'https://user:token@host/path')
+        [[ "$got" == 'https://host/path' ]] || fail "$f user:token: $got"
+        got=$(bash -c "$fn; redact_stream" <<< 'https://token@host/path')
+        [[ "$got" == 'https://host/path' ]] || fail "$f token: $got"
+        got=$(bash -c "$fn; redact_stream" <<< 'a https://u:p@h/x and ssh://git@h2/y')
+        [[ "$got" == 'a https://h/x and ssh://h2/y' ]] || fail "$f two urls: $got"
+    done
+    local ds_line ds_sed
+    ds_line=$(grep -F 'plugins_last=' "$repo/.devcontainer/scripts/devcontainer-start.sh" | grep -F 's#://' || true)
+    [[ -n "$ds_line" ]] || { fail "devcontainer-start.sh: redaction line not found"; return; }
+    ds_sed=$(sed -E "s/.*tail -n 1 \| sed '([^']+)'.*/\1/" <<<"$ds_line")
+    got=$(sed "$ds_sed" <<< 'see https://github.com for codeo@codeo')
+    [[ "$got" == 'see https://github.com for codeo@codeo' ]] || fail "devcontainer-start.sh preserved: $got"
+    got=$(sed "$ds_sed" <<< 'https://user:token@host/path')
+    [[ "$got" == 'https://host/path' ]] || fail "devcontainer-start.sh user:token: $got"
+    got=$(sed "$ds_sed" <<< 'https://token@host/path')
+    [[ "$got" == 'https://host/path' ]] || fail "devcontainer-start.sh token: $got"
 }
 
 t_spinner_stops_on_term_and_removes_nothing_it_does_not_own() {
@@ -2176,6 +2204,7 @@ cases=(
     t_spinner_restart_keeps_elapsed
     t_spinner_label_no_color_has_no_escapes
     t_redact_line_strips_userinfo
+    t_redact_stream_never_crosses_whitespace
     t_spinner_stops_on_term_and_removes_nothing_it_does_not_own
     t_spinner_term_exits_143
     t_spinner_no_color_frame_has_fixed_width

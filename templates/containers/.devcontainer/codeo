@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 209
+# codeo-template: 210
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -1948,7 +1948,7 @@ url_norm() {
 
 # redact_stream: copy stdin to stdout without the user[:password]@ of any scheme:// url in it.
 redact_stream() {
-    sed 's#://[^/]*@#://#g'
+    sed 's#://[^/[:space:]]*@#://#g'
 }
 
 # redact_url <url>: print the url without the user[:password]@ of a scheme:// url; an scp-style url is unchanged.

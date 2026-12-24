@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 67
+# codeo-template: 68
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -455,7 +455,7 @@ url_norm() {
 
 # redact_stream: copy stdin to stdout without the user[:password]@ of any scheme:// url in it.
 redact_stream() {
-    sed 's#://[^/]*@#://#g'
+    sed 's#://[^/[:space:]]*@#://#g'
 }
 
 # Capture: unless CODEO_VERBOSE is on, the stderr of the named noisy commands (docker build, git clone, docker run, the

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 10
+# codeo-template: 11
 # Starts, opens and ends one Docker Sandboxes (sbx) sandbox per GitHub issue. It runs on a Linux, macOS
 # or WSL2 host under bash 4.3 or later, and drives sbx, or sbx.exe from WSL2.
 #
@@ -268,7 +268,7 @@ sandbox_path() {
 
 # redact_stream: copy stdin to stdout without the user[:password]@ of any scheme:// url in it.
 redact_stream() {
-    sed 's#://[^/]*@#://#g'
+    sed 's#://[^/[:space:]]*@#://#g'
 }
 
 # ensure_host_clone <N> <branch>: make ./@CODENAME@-N a clone on <branch>, or refuse one that is not; an existing
