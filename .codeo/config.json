@@ -76,7 +76,8 @@
         "templates/**",
         ".devcontainer/**",
         ".sbx/**",
-        "tests/**"
+        "tests/**",
+        "install.sh"
       ],
       "build": "true",
       "test": "bash tests/mac-check.sh",

@@ -221,9 +221,10 @@ gate_container_teardown() {
     fi
     if [[ -n ${gate_active_compose_proj:-} ]]; then
         if [[ -n ${gate_active_compose_file:-} && -f $gate_active_compose_file ]]; then
-            docker compose -p "$gate_active_compose_proj" -f "$gate_active_compose_file" down -v --remove-orphans > /dev/null 2>&1 9>&- < /dev/null ||
+            docker compose -p "$gate_active_compose_proj" -f "$gate_active_compose_file" \
+                --project-directory "$(dirname "$gate_active_compose_file")" \
+                down -v --remove-orphans > /dev/null 2>&1 9>&- < /dev/null ||
                 docker compose -p "$gate_active_compose_proj" down -v --remove-orphans > /dev/null 2>&1 9>&- < /dev/null || true
-            rm -f "$gate_active_compose_file"
         else
             docker compose -p "$gate_active_compose_proj" down -v --remove-orphans > /dev/null 2>&1 9>&- < /dev/null || true
         fi
@@ -323,8 +324,8 @@ gate_parse_progress() {
             }
             next
         }
-        /^mac-check: suites ok / { mac_done = "ok"; next }
-        /^mac-check: suites FAILED / { mac_done = "FAILED"; next }
+        /^mac-check: suites ok / || /^gate-mac: suites ok$/ { mac_done = "ok"; next }
+        /^mac-check: suites FAILED / || /^gate-mac: suite .* FAIL/ { mac_done = "FAILED"; next }
         END { printf "%d\t%d\t%d\t%s\t%s\t%s\n", done + 0, total + 0, failed + 0, last, first_fail, mac_done }
     ' "$f" 2> /dev/null || printf '0\t0\t0\t\t\t\n'
 }
@@ -1102,48 +1103,72 @@ mac_verdict() {
 }
 
 # gate_valid_rel_path <path>: returns 0 when <path> is a safe repo-relative path (no leading/trailing slash,
-# no "..", no ".", no ".git" or ".codeo" prefix).
+# no "..", no ".", no ".git" or ".codeo" segment in any case, no commas).
 gate_valid_rel_path() {
-    local p=$1 seg
-    [[ -n $p && $p != /* && $p != */ && $p != *//* ]] || return 1
+    local p=$1 seg low
+    [[ -n $p && $p != /* && $p != */ && $p != *//* && $p != *,* ]] || return 1
     [[ $p =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$ ]] || return 1
-    case $p in
-        . | .. | .git | .git/* | .codeo | .codeo/*) return 1 ;;
-    esac
     local IFS=/
     for seg in $p; do
-        [[ $seg != . && $seg != .. ]] || return 1
+        low=${seg,,}
+        [[ $low != . && $low != .. && $low != .git && $low != .codeo ]] || return 1
     done
     return 0
 }
 
-# gate_hash_file <file>: prints the first 12 hex characters of the file's SHA-256 digest.
-gate_hash_file() {
-    local f=$1 h=""
-    if command -v sha256sum > /dev/null 2>&1; then
-        h=$(sha256sum "$f" | awk '{print $1}')
-    elif command -v shasum > /dev/null 2>&1; then
-        h=$(shasum -a 256 "$f" | awk '{print $1}')
-    elif command -v openssl > /dev/null 2>&1; then
-        h=$(openssl dgst -sha256 "$f" | awk '{print $NF}')
-    else
-        h=$(cksum "$f" | awk '{print $1}')
+# gate_hash_context <worktree> <dockerfile>: prints a 12-hex content digest covering the entire Dockerfile
+# build context directory (using git's tree object when available, else hashing all regular files under it).
+gate_hash_context() {
+    local wt=$1 df=$2 ctx h=""
+    ctx=$(dirname "$df")
+    if [[ $ctx == "$wt/.devcontainer" ]]; then
+        h=$(git -C "$wt" rev-parse "HEAD:.devcontainer" 2> /dev/null || true)
+    fi
+    if [[ ! $h =~ ^[0-9a-f]{12,}$ ]]; then
+        local manifest="" f fh
+        while IFS= read -r f; do
+            [[ -n $f && ! -L $f && -f $f ]] || continue
+            if command -v sha256sum > /dev/null 2>&1; then
+                fh=$(sha256sum "$f" | awk '{print $1}')
+            elif command -v shasum > /dev/null 2>&1; then
+                fh=$(shasum -a 256 "$f" | awk '{print $1}')
+            elif command -v openssl > /dev/null 2>&1; then
+                fh=$(openssl dgst -sha256 "$f" | awk '{print $NF}')
+            else
+                fh=$(cksum "$f" | awk '{print $1}')
+            fi
+            manifest+="${f#"$ctx"/}:$fh"$'\n'
+        done < <(find "$ctx" -type f 2> /dev/null | LC_ALL=C sort)
+        if command -v sha256sum > /dev/null 2>&1; then
+            h=$(printf '%s' "$manifest" | sha256sum | awk '{print $1}')
+        elif command -v shasum > /dev/null 2>&1; then
+            h=$(printf '%s' "$manifest" | shasum -a 256 | awk '{print $1}')
+        elif command -v openssl > /dev/null 2>&1; then
+            h=$(printf '%s' "$manifest" | openssl dgst -sha256 | awk '{print $NF}')
+        else
+            h=$(printf '%s' "$manifest" | cksum | awk '{print $1}')
+        fi
     fi
     printf '%s' "${h:0:12}"
 }
 
-# gate_suite_script <build> <test>: builds a single shell command running build (when non-empty and not "true")
-# then test (when non-empty), stopping on build failure.
-gate_suite_script() {
-    local build=$1 test=$2 script=""
-    if [[ -n $build && $build != true ]]; then
-        script=$build
-    fi
-    if [[ -n $test ]]; then
-        script="${script:+$script && }$test"
-    fi
-    [[ -n $script ]] || script="true"
-    printf '%s' "$script"
+# GATE_STEP_WRAPPER: runs build ($1, when non-empty and not "true") then test ($2, when non-empty) as two
+# independent bash -c invocations so operator precedence (||, ;) or trailing comments (#) in build/test never
+# mask a failing build or skip test.
+# shellcheck disable=SC2016  # positional args evaluated inside inner bash -c
+GATE_STEP_WRAPPER='if [[ -n $1 && $1 != true ]]; then bash -c "$1" </dev/null || exit $?; fi; if [[ -n $2 ]]; then bash -c "$2" </dev/null || exit $?; fi'
+
+# gate_run_bg <dir> <log> <cmd...>: run a foreground-interruptible step (e.g. docker build / compose up) in a
+# background setsid --wait child tracked by gate_child so SIGTERM terminates its process group immediately.
+gate_run_bg() {
+    local dir=$1 log=$2 rc=0
+    shift 2
+    mkdir -p "${log%/*}"
+    (cd "$dir" && trap - INT QUIT && exec setsid --wait "$@") > "$log" 2>&1 9>&- < /dev/null &
+    gate_child=$!
+    wait "$gate_child" || rc=$?
+    gate_child=
+    return "$rc"
 }
 
 # gate_run_preflight <suite-name> <preflight-cmd>: runs a host suite's declared preflight command in the trusted
@@ -1161,13 +1186,13 @@ gate_run_preflight() {
 }
 
 # gate_run_host_suite <name> <preflight> <build> <test>: runs optional preflight in $main_wt, then build + test
-# in $trial_wt with stripped CODEO_* env.
+# sequentially in $trial_wt with stripped CODEO_* env.
 gate_run_host_suite() {
-    local name=$1 pre=$2 build=$3 test=$4 script
+    local name=$1 pre=$2 build=$3 test=$4
     gate_run_preflight "$name" "$pre"
     gate_codeo_strip
-    script=$(gate_suite_script "$build" "$test")
-    gate_exec "$name" "$trial_wt" env ${gate_strip[@]+"${gate_strip[@]}"} CODEO_TEST_PROGRESS=1 bash -c "$script"
+    gate_exec "$name" "$trial_wt" env ${gate_strip[@]+"${gate_strip[@]}"} CODEO_TEST_PROGRESS=1 \
+        bash -c "$GATE_STEP_WRAPPER" _ "$build" "$test"
 }
 
 # gate_run_container_suite <name> <build> <test> <trusted-cfg>: builds/reuses the project's dev container image,
@@ -1175,32 +1200,46 @@ gate_run_host_suite() {
 # mounted at /workspaces/<repo> with non-privileged container resource limits, and always tears down afterwards.
 gate_run_container_suite() {
     local name=$1 build=$2 test=$3 tcfg=$4
-    local key slug repo_name df img sha cmem ccpus cshm comp_rel cproj cfile cname script rc=0
+    local key key_low slug repo_name df df_wt img sha cmem ccpus cshm comp_rel cproj cname rc=0
+    local log=$gate_state/logs/$gate_pr_number/$name.log
     local -a drun_args=()
     if ! command -v docker > /dev/null 2>&1; then
         echo "codeo gate: docker is required for container suite \"$name\" but not on PATH; nothing was reported on PR #$gate_pr_number" >&2
         exit "$EX_INFRA"
     fi
+    if ! docker info > /dev/null 2>&1 9>&- < /dev/null; then
+        echo "codeo gate: docker daemon is not reachable for container suite \"$name\"; nothing was reported on PR #$gate_pr_number" >&2
+        exit "$EX_INFRA"
+    fi
     key=$(gate_key "$name")
+    key_low=${key,,}
     slug=${gate_repo//[^A-Za-z0-9._-]/-}
     slug=${slug,,}
     repo_name=${gate_repo#*/}
+    df_wt=$trial_wt
     df=$trial_wt/.devcontainer/Dockerfile
-    [[ -f $df ]] || df=$main_wt/.devcontainer/Dockerfile
-    if [[ ! -f $df ]]; then
-        local log=$gate_state/logs/$gate_pr_number/$name.log
+    if [[ -L $df ]]; then
         mkdir -p "${log%/*}"
-        echo "codeo gate: container suite \"$name\" requires .devcontainer/Dockerfile, which is missing" > "$log"
+        echo "codeo gate: .devcontainer/Dockerfile must not be a symbolic link" > "$log"
         printf -v "RES_$key" fail
         printf -v "SECS_$key" 0
         return 1
     fi
-    sha=$(gate_hash_file "$df")
+    if [[ ! -f $df ]]; then
+        df_wt=$main_wt
+        df=$main_wt/.devcontainer/Dockerfile
+    fi
+    if [[ -L $df || ! -f $df ]]; then
+        mkdir -p "${log%/*}"
+        echo "codeo gate: container suite \"$name\" requires a regular .devcontainer/Dockerfile, which is missing" > "$log"
+        printf -v "RES_$key" fail
+        printf -v "SECS_$key" 0
+        return 1
+    fi
+    sha=$(gate_hash_context "$df_wt" "$df")
     img="codeo-gate-${slug}:${sha}"
     if ! docker image inspect "$img" > /dev/null 2>&1 9>&- < /dev/null; then
-        local build_log=$gate_state/logs/$gate_pr_number/$name.log
-        mkdir -p "${build_log%/*}"
-        if ! docker build -f "$df" -t "$img" "$(dirname "$df")" > "$build_log" 2>&1 9>&- < /dev/null; then
+        if ! gate_run_bg "$df_wt" "$log" docker build -f "$df" -t "$img" "$(dirname "$df")"; then
             printf -v "RES_$key" fail
             printf -v "SECS_$key" 0
             return 1
@@ -1220,25 +1259,23 @@ gate_run_container_suite() {
         drun_args+=(--shm-size="$cshm")
     fi
 
-    # Optional Compose sidecars from committed base-branch container.composeFile.
+    # Optional Compose sidecars from committed base-branch container.composeFile (run with --project-directory
+    # inside $main_wt so relative volumes/env_file/build paths resolve against the trusted base branch).
     comp_rel=$(jq -r '.container.composeFile // empty' "$tcfg" 2> /dev/null || true)
     if [[ -n $comp_rel ]]; then
         if ! gate_valid_rel_path "$comp_rel" || [[ -L "$main_wt/$comp_rel" || ! -f "$main_wt/$comp_rel" ]]; then
-            local log=$gate_state/logs/$gate_pr_number/$name.log
             mkdir -p "${log%/*}"
             echo "codeo gate: base-branch container.composeFile '$comp_rel' is missing or invalid" > "$log"
             printf -v "RES_$key" fail
             printf -v "SECS_$key" 0
             return 1
         fi
-        cproj="codeo-gate-${gate_pr_number}-${key}"
-        cfile="$gate_state/compose-${gate_pr_number}-${key}.yml"
-        cp "$main_wt/$comp_rel" "$cfile"
+        # Docker Compose v2 normalizes project names to lowercase; use lowercase everywhere for network/labels.
+        cproj="codeo-gate-${gate_pr_number}-${key_low}"
         gate_active_compose_proj=$cproj
-        gate_active_compose_file=$cfile
-        local clog=$gate_state/logs/$gate_pr_number/$name.log
-        mkdir -p "${clog%/*}"
-        if ! docker compose -p "$cproj" -f "$cfile" up -d --remove-orphans > "$clog" 2>&1 9>&- < /dev/null; then
+        gate_active_compose_file="$main_wt/$comp_rel"
+        if ! gate_run_bg "$main_wt" "$log" docker compose -p "$cproj" -f "$main_wt/$comp_rel" \
+            --project-directory "$(dirname "$main_wt/$comp_rel")" up -d --remove-orphans; then
             gate_container_teardown
             printf -v "RES_$key" fail
             printf -v "SECS_$key" 0
@@ -1247,9 +1284,8 @@ gate_run_container_suite() {
         drun_args+=(--network "${cproj}_default")
     fi
 
-    cname="codeo-gate-${gate_pr_number}-${key}-$$"
+    cname="codeo-gate-${gate_pr_number}-${key_low}-$$"
     gate_active_container=$cname
-    script=$(gate_suite_script "$build" "$test")
     drun_args+=(
         --rm --init --name "$cname"
         -v "$trial_wt:/workspaces/$repo_name"
@@ -1259,7 +1295,8 @@ gate_run_container_suite() {
     if [[ -n ${CODEO_TEST_JOBS:-} ]]; then
         drun_args+=(-e "CODEO_TEST_JOBS=$CODEO_TEST_JOBS")
     fi
-    gate_exec "$name" "$trial_wt" docker run "${drun_args[@]}" "$img" bash -c "$script" || rc=$?
+    gate_exec "$name" "$trial_wt" docker run "${drun_args[@]}" "$img" \
+        bash -c "$GATE_STEP_WRAPPER" _ "$build" "$test" || rc=$?
     gate_container_teardown
     return "$rc"
 }
@@ -1268,40 +1305,75 @@ gate_run_container_suite() {
 # then selects and executes matching suites from trusted base-branch .codeo/config.json via scripts/scope.sh.
 # Stops on the first local failure (marking remaining suites as skip and cancelling any active Mac job).
 run_gates() {
-    local pr=$1 trusted_cfg failed="" rc=0
+    local pr=$1 trusted_cfg failed="" rc=0 suites_tsv=""
     local -a s_names=() s_runners=() s_preflights=() s_builds=() s_tests=() s_caches=()
     local -a local_indices=() matched_local=()
-    local -A scope_hit=()
+    local -A scope_hit=() seen_names=() seen_keys=()
     local line sname srunner spreflight sbuild stest scaches k i idx last_local_idx=""
 
     trusted_cfg=$main_wt/.codeo/config.json
     [[ -r $trusted_cfg ]] || trusted_cfg=$gate_cfg_file
 
-    # Read configured suites from trusted base-branch config.
-    while IFS=$'\x1f' read -r sname srunner spreflight sbuild stest scaches; do
-        [[ -n $sname ]] || continue
-        [[ $sname =~ ^[A-Za-z0-9._-]+$ ]] || die "suite name \"$sname\" is invalid"
-        case $srunner in
-            host | container | macos) ;;
-            *) die "suite \"$sname\" has invalid runner \"$srunner\" (expected host, container, or macos)" ;;
-        esac
-        if [[ -n $scaches ]]; then
-            local old_ifs=$IFS cdir
-            IFS=,
-            for cdir in $scaches; do
+    # Fail closed on any JSON/type error in .suites (never silently drop suites via process substitution).
+    if ! suites_tsv=$(jq -r '
+        if has("suites") and .suites != null then
+            if (.suites | type) != "array" then error(".suites must be an array") else .suites end
+        else [] end
+        | .[]
+        | if type != "object" then error("suite entry must be an object") else . end
+        | if (.name | type) != "string" or (.name | length) == 0 then error("suite.name must be a non-empty string") else . end
+        | if has("runner") and .runner != null and (.runner | type) != "string" then error("suite.runner must be a string") else . end
+        | if has("preflight") and .preflight != null and (.preflight | type) != "string" then error("suite.preflight must be a string") else . end
+        | if has("build") and .build != null and (.build | type) != "string" then error("suite.build must be a string") else . end
+        | if has("test") and .test != null and (.test | type) != "string" then error("suite.test must be a string") else . end
+        | if has("cacheDirs") and .cacheDirs != null then
+            if (.cacheDirs | type) != "array" or ([.cacheDirs[] | type == "string" and length > 0 and (contains(",") | not) and (contains("\n") | not) and (contains("\u001f") | not)] | all | not)
+            then error("suite.cacheDirs must be an array of non-empty path strings without commas")
+            else . end
+          else . end
+        | [.name, (.runner // "host"), (.preflight // ""), (.build // ""), (.test // ""), ((.cacheDirs // []) | join(","))]
+        | if ([.[] | (contains("\n") or contains("\u001f"))] | any) then error("suite fields must not contain newlines") else . end
+        | join("\u001f")
+    ' "$trusted_cfg" 2>&1); then
+        die "invalid suites configuration in $trusted_cfg: $(head -n 1 <<< "$suites_tsv")"
+    fi
+
+    # Read validated suites into parallel arrays, rejecting duplicates, key collisions, and reserved names.
+    if [[ -n $suites_tsv ]]; then
+        while IFS=$'\x1f' read -r sname srunner spreflight sbuild stest scaches; do
+            [[ -n $sname ]] || continue
+            [[ $sname != . && $sname != .. && $sname =~ ^[A-Za-z0-9._-]+$ ]] || die "suite name \"$sname\" is invalid"
+            [[ -z ${seen_names[$sname]:-} ]] || die "duplicate suite name \"$sname\""
+            seen_names[$sname]=1
+            case $srunner in
+                host | container | macos) ;;
+                *) die "suite \"$sname\" has invalid runner \"$srunner\" (expected host, container, or macos)" ;;
+            esac
+            if [[ $srunner != macos ]]; then
+                case $sname in
+                    qc-verdict | mac | review) die "local suite name \"$sname\" is reserved" ;;
+                esac
+                k=$(gate_key "$sname")
+                [[ -z ${seen_keys[$k]:-} ]] || die "suite \"$sname\" collides with another suite key (\"${seen_keys[$k]}\")"
+                seen_keys[$k]=$sname
+            fi
+            if [[ -n $scaches ]]; then
+                local old_ifs=$IFS cdir
+                IFS=,
+                for cdir in $scaches; do
+                    IFS=$old_ifs
+                    gate_valid_rel_path "$cdir" || die "suite \"$sname\" has invalid cacheDirs entry \"$cdir\""
+                done
                 IFS=$old_ifs
-                [[ -n $cdir ]] || continue
-                gate_valid_rel_path "$cdir" || die "suite \"$sname\" has invalid cacheDirs entry \"$cdir\""
-            done
-            IFS=$old_ifs
-        fi
-        s_names+=("$sname")
-        s_runners+=("$srunner")
-        s_preflights+=("$spreflight")
-        s_builds+=("$sbuild")
-        s_tests+=("$stest")
-        s_caches+=("$scaches")
-    done < <(jq -r '.suites[]? | [.name, (.runner // "host"), (.preflight // ""), (.build // ""), (.test // ""), ((.cacheDirs // []) | join(","))] | join("\u001f")' "$trusted_cfg" 2> /dev/null)
+            fi
+            s_names+=("$sname")
+            s_runners+=("$srunner")
+            s_preflights+=("$spreflight")
+            s_builds+=("$sbuild")
+            s_tests+=("$stest")
+            s_caches+=("$scaches")
+        done <<< "$suites_tsv"
+    fi
 
     # Populate gate_gates for results table (qc-verdict + configured local suites).
     gate_gates=(qc-verdict)

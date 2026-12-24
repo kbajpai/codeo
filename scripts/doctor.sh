@@ -1064,6 +1064,7 @@ if [[ $config_ok -eq 1 && ( -n $gate_user_err || ( -n $gate_mode && $gate_mode !
         gate_host=$(sed -n 's/^macHost=//p' <<<"$gate_set")
         gate_macmode=$(sed -n 's/^macMode=//p' <<<"$gate_set")
         gate_has_container=0
+        gate_need_mac=0
         if jq -e '[.suites[]? | select((.runner // "host") == "container")] | length > 0' "$CODEO_STATE_DIR/config.json" >/dev/null 2>&1; then
             gate_has_container=1
         fi
@@ -1074,10 +1075,14 @@ if [[ $config_ok -eq 1 && ( -n $gate_user_err || ( -n $gate_mode && $gate_mode !
             gate_found+=(docker)
             command -v docker >/dev/null 2>&1 || gate_miss+=(docker)
         fi
-        # tar and ssh are needed whenever gate.macMode is not off, as gate.sh requires them.
+        # tar and ssh are needed when gate.macMode is not off AND (a macos suite is configured, or no suites yet).
         if [[ $gate_macmode != off ]]; then
-            gate_found+=(tar)
-            command -v tar >/dev/null 2>&1 || gate_miss+=(tar)
+            if jq -e '[.suites[]? | select((.runner // "host") == "macos")] | length > 0' "$CODEO_STATE_DIR/config.json" >/dev/null 2>&1 \
+                || ! jq -e '(.suites // []) | length > 0' "$CODEO_STATE_DIR/config.json" >/dev/null 2>&1; then
+                gate_need_mac=1
+                gate_found+=(tar)
+                command -v tar >/dev/null 2>&1 || gate_miss+=(tar)
+            fi
         fi
         if [[ ${#gate_miss[@]} -gt 0 ]]; then
             report fail gate "not on PATH: ${gate_miss[*]}"
@@ -1093,6 +1098,8 @@ if [[ $config_ok -eq 1 && ( -n $gate_user_err || ( -n $gate_mode && $gate_mode !
             [[ -n $(codeo_timeout_bin) ]] || gate_tail="; warning: no timeout or gtimeout on PATH, a Mac run is not time-limited"
             if [[ $gate_macmode == off ]]; then
                 report ok gate "local; $gate_tools_str found; no Mac$gate_tail"
+            elif [[ $gate_need_mac -eq 0 ]]; then
+                report ok gate "local; $gate_tools_str found; no macos suite configured (macHost $gate_host skipped)$gate_tail"
             elif ! command -v ssh >/dev/null 2>&1; then
                 gate_msg="ssh is not installed (macMode $gate_macmode)"
                 gate_mac_state=bad
@@ -1119,46 +1126,84 @@ else
     bad_runner=()
     bad_cache=()
     count=0
-    # A unit separator, not a tab: tab is IFS whitespace, so read would collapse an empty build
-    # field and shift the test command into its place.
-    while IFS=$'\x1f' read -r sname srunner build test scaches; do
-        [[ -n "$sname" ]] || continue
-        count=$((count + 1))
-        case $srunner in
-            host | container | macos) ;;
-            *) bad_runner+=("$sname:runner=$srunner"); continue ;;
-        esac
-        if [[ -n $scaches ]]; then
-            local_ifs=$IFS
-            IFS=,
-            for cdir in $scaches; do
-                IFS=$local_ifs
-                [[ -n $cdir ]] || continue
-                if [[ $cdir == /* || $cdir == */ || $cdir == *//* || ! $cdir =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$ ]] \
-                    || [[ $cdir == . || $cdir == .. || $cdir == .git || $cdir == .git/* || $cdir == .codeo || $cdir == .codeo/* ]] \
-                    || [[ "/$cdir/" == */./* || "/$cdir/" == */../* ]]; then
-                    bad_cache+=("$sname:$cdir")
-                fi
-            done
-            IFS=$local_ifs
-        fi
-        for cmd in "$build" "$test"; do
-            word=$(set -f; exec_word "$cmd")
-            if [[ -z "$word" ]]; then
-                missing+=("$sname:(no command)")
-            elif [[ $srunner == host ]] && ! command -v "$word" >/dev/null 2>&1; then
-                missing+=("$sname:$word")
-            fi
-        done
-    done < <(jq -r '.suites[]? | [.name, (.runner // "host"), (.build // ""), (.test // ""), ((.cacheDirs // []) | join(","))] | join("\u001f")' "$CODEO_STATE_DIR/config.json")
-    if [[ ${#bad_runner[@]} -gt 0 ]]; then
-        report fail suites "invalid runner (expected host, container, or macos): ${bad_runner[*]}"
-    elif [[ ${#bad_cache[@]} -gt 0 ]]; then
-        report fail suites "invalid cacheDirs entry (must be a safe relative path): ${bad_cache[*]}"
-    elif [[ ${#missing[@]} -eq 0 ]]; then
-        report ok suites "$count suite(s), every build and test command resolves"
+    suites_err=""
+    suites_tsv=""
+    if ! suites_tsv=$(jq -r '
+        if has("suites") and .suites != null then
+            if (.suites | type) != "array" then error(".suites must be an array") else .suites end
+        else [] end
+        | .[]
+        | if type != "object" then error("suite entry must be an object") else . end
+        | if (.name | type) != "string" or (.name | length) == 0 then error("suite.name must be a non-empty string") else . end
+        | if has("runner") and .runner != null and (.runner | type) != "string" then error("suite.runner must be a string") else . end
+        | if has("build") and .build != null and (.build | type) != "string" then error("suite.build must be a string") else . end
+        | if has("test") and .test != null and (.test | type) != "string" then error("suite.test must be a string") else . end
+        | if has("cacheDirs") and .cacheDirs != null then
+            if (.cacheDirs | type) != "array" or ([.cacheDirs[] | type == "string" and length > 0 and (contains(",") | not) and (contains("\n") | not) and (contains("\u001f") | not)] | all | not)
+            then error("suite.cacheDirs must be an array of non-empty path strings without commas")
+            else . end
+          else . end
+        | [.name, (.runner // "host"), (.build // ""), (.test // ""), ((.cacheDirs // []) | join(","))]
+        | join("\u001f")
+    ' "$CODEO_STATE_DIR/config.json" 2>&1); then
+        suites_err=$(head -n 1 <<<"$suites_tsv")
+    fi
+    if [[ -n $suites_err ]]; then
+        report fail suites "invalid suites configuration: $suites_err"
     else
-        report fail suites "not installed or unset: ${missing[*]}"
+        # A unit separator, not a tab: tab is IFS whitespace, so read would collapse an empty build
+        # field and shift the test command into its place.
+        if [[ -n $suites_tsv ]]; then
+            while IFS=$'\x1f' read -r sname srunner build test scaches; do
+                [[ -n "$sname" ]] || continue
+                count=$((count + 1))
+                case $srunner in
+                    host | container | macos) ;;
+                    *) bad_runner+=("$sname:runner=$srunner"); continue ;;
+                esac
+                if [[ -n $scaches ]]; then
+                    local_ifs=$IFS
+                    IFS=,
+                    for cdir in $scaches; do
+                        IFS=$local_ifs
+                        if [[ -z $cdir || $cdir == /* || $cdir == */ || $cdir == *//* || ! $cdir =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$ ]]; then
+                            bad_cache+=("$sname:$cdir")
+                            continue
+                        fi
+                        seg_ok=1
+                        IFS=/
+                        for cseg in $cdir; do
+                            IFS=$local_ifs
+                            cseg_low=${cseg,,}
+                            if [[ $cseg_low == . || $cseg_low == .. || $cseg_low == .git || $cseg_low == .codeo ]]; then
+                                seg_ok=0
+                                break
+                            fi
+                        done
+                        IFS=$local_ifs
+                        [[ $seg_ok -eq 1 ]] || bad_cache+=("$sname:$cdir")
+                    done
+                    IFS=$local_ifs
+                fi
+                for cmd in "$build" "$test"; do
+                    word=$(set -f; exec_word "$cmd")
+                    if [[ -z "$word" ]]; then
+                        missing+=("$sname:(no command)")
+                    elif [[ $srunner == host ]] && ! command -v "$word" >/dev/null 2>&1; then
+                        missing+=("$sname:$word")
+                    fi
+                done
+            done <<<"$suites_tsv"
+        fi
+        if [[ ${#bad_runner[@]} -gt 0 ]]; then
+            report fail suites "invalid runner (expected host, container, or macos): ${bad_runner[*]}"
+        elif [[ ${#bad_cache[@]} -gt 0 ]]; then
+            report fail suites "invalid cacheDirs entry (must be a safe relative path): ${bad_cache[*]}"
+        elif [[ ${#missing[@]} -eq 0 ]]; then
+            report ok suites "$count suite(s), every build and test command resolves"
+        else
+            report fail suites "not installed or unset: ${missing[*]}"
+        fi
     fi
 fi
 

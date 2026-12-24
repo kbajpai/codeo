@@ -30,7 +30,7 @@ case $sha in
         ;;
 esac
 case $repo_slug in
-    '' | *[!A-Za-z0-9._-]*)
+    '' | . | .. | *[!A-Za-z0-9._-]*)
         echo "gate-mac: invalid repo slug: $repo_slug" >&2
         exit 3
         ;;
@@ -111,15 +111,33 @@ fi
 cache_base="$cache_base/codeo-gate/$repo_slug"
 
 valid_cache_rel() {
-    local p=$1 seg
+    local p=$1 seg low
     [[ -n $p && $p != /* && $p != */ && $p != *//* ]] || return 1
     [[ $p =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$ ]] || return 1
-    case $p in
-        . | .. | .git | .git/* | .codeo | .codeo/*) return 1 ;;
-    esac
     local IFS=/
     for seg in $p; do
-        [[ $seg != . && $seg != .. ]] || return 1
+        low=${seg,,}
+        [[ $low != . && $low != .. && $low != .git && $low != .codeo ]] || return 1
+    done
+    return 0
+}
+
+# ancestors_safe <repo-dir> <rel-path>: verify no existing ancestor prefix of <rel-path> inside <repo-dir>
+# is a symbolic link or non-directory, preventing a PR from redirecting cache symlinks outside the checkout.
+ancestors_safe() {
+    local root=$1 rel=$2 parent acc seg
+    [[ $rel == */* ]] || return 0
+    parent=${rel%/*}
+    acc=$root
+    local IFS=/
+    for seg in $parent; do
+        acc="$acc/$seg"
+        if [[ -L $acc ]]; then
+            return 1
+        fi
+        if [[ -e $acc && ! -d $acc ]]; then
+            return 1
+        fi
     done
     return 0
 }
@@ -128,7 +146,7 @@ ran=0
 while IFS=$'\''\x1f'\'' read -r -u 3 sname sbuild stest scaches || [[ -n ${sname:-} ]]; do
     [[ -n $sname ]] || continue
     case $sname in
-        *[!A-Za-z0-9._-]*) echo "gate-mac: invalid suite name: $sname" >&2; exit 3 ;;
+        . | .. | *[!A-Za-z0-9._-]*) echo "gate-mac: invalid suite name: $sname" >&2; exit 3 ;;
     esac
     suite_cache="$cache_base/$sname"
     if [[ -n $scaches ]]; then
@@ -140,8 +158,10 @@ while IFS=$'\''\x1f'\'' read -r -u 3 sname sbuild stest scaches || [[ -n ${sname
             [[ -n $cdir ]] || continue
             valid_cache_rel "$cdir" || { echo "gate-mac: invalid cacheDir: $cdir" >&2; exit 3; }
             mkdir -p "$suite_cache/$cdir" 2> /dev/null || { echo "gate-mac: cannot create cache dir $suite_cache/$cdir" >&2; exit 3; }
-            # Symlink persistent cache into the fresh checkout only when absent and untracked by git.
-            if [[ ! -e "$dir/repo/$cdir" && ! -L "$dir/repo/$cdir" ]] && ! git -C "$dir/repo" ls-files --error-unmatch -- "$cdir" >/dev/null 2>&1; then
+            # Symlink persistent cache into the fresh checkout only when absent, untracked, and no ancestor is a symlink.
+            if ancestors_safe "$dir/repo" "$cdir" \
+                && [[ ! -e "$dir/repo/$cdir" && ! -L "$dir/repo/$cdir" ]] \
+                && ! git -C "$dir/repo" ls-files --error-unmatch -- "$cdir" >/dev/null 2>&1; then
                 mkdir -p "$(dirname "$dir/repo/$cdir")" 2> /dev/null || true
                 ln -s "$suite_cache/$cdir" "$dir/repo/$cdir" 2> /dev/null || true
             fi
@@ -168,5 +188,6 @@ if [[ $ran -eq 0 ]]; then
     echo "gate-mac: no suites in suites.tsv" >&2
     exit 3
 fi
+echo "gate-mac: suites ok"
 exit 0
 ' _ "$dir" "$repo_slug"

@@ -111,6 +111,20 @@ list=$(jq -er '(.suites // error("no .suites")) | if type == "array" then . else
 }
 [[ -n $list ]] || { echo "run-suites: no suites in $config" >&2; exit 1; }
 
+# Verify every requested --suite exists in .suites[] before applying --base/--head scoping.
+if [[ ${#suite_filters[@]} -gt 0 ]]; then
+    declare -A known_suites=()
+    while IFS=$'\x1f' read -r kname _ _ _; do
+        [[ -n $kname ]] && known_suites[$kname]=1
+    done <<<"$list"
+    for f in "${suite_filters[@]}"; do
+        if [[ -z ${known_suites[$f]:-} ]]; then
+            echo "run-suites: unknown suite: $f" >&2
+            exit 1
+        fi
+    done
+fi
+
 # Optional path scoping via scripts/scope.sh.
 declare -A scope_want=()
 scoped=0
@@ -173,7 +187,7 @@ while IFS=$'\x1f' read -r -u 3 name runner build test; do
     fi
     for cmd in "$build" "$test"; do
         [[ -n $cmd ]] || continue
-        if ! bash -c "$cmd" </dev/null; then
+        if ! bash -c "$cmd" </dev/null 3<&-; then
             echo "suite: $name FAIL"
             exit 1
         fi
