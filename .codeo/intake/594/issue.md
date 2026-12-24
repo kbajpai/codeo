@@ -1,13 +1,13 @@
-# Issue #draft — issue
+# Issue #594 — issue
 
 | | |
 |---|---|
-| Draft | `new-macos-worktree-and-pool-caps.kbajpai` |
+| Issue | https://github.com/kbajpai/codeo/issues/594 |
 | Updated | 2026-12-24 |
 
 ## Where this stands
 
-Round 1 Q&A for Phase 4 (pool host capability tags and native macOS worktree workspaces for iOS). Q1–Q3 answered (engineer picked all recommended options). Full draft prepared and presented at the Step 6 review gate; waiting on explicit approval to file on GitHub.
+Round 1 Q&A for Phase 4 (pool host capability tags and native macOS worktree workspaces for iOS). Filed as https://github.com/kbajpai/codeo/issues/594. Ready for `/codeo:triage` (to mark Ready) and `/codeo:init #594`.
 
 ## Questions
 
@@ -114,9 +114,12 @@ Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/code
 
 ## Outcome
 
-_Pending — written at filing._
+- **Issue:** https://github.com/kbajpai/codeo/issues/594
+- **Title:** Phase 4: Add pool host capability tags and OS-neutral native git-worktree issue workspaces for macOS/iOS
+- **Labels:** `enhancement`, `priority: high`
 
 ## Log
 
 - 2026-12-24 — Q1-Q3 raised · cost: codeo 1.8.0 · 1m · gemini-4-neon-high 19k in + 922k cached / 2k out
 - 2026-12-24 — Q1-Q3 answered and draft prepared for Step 6 review gate · cost: codeo 1.8.0
+- 2026-12-24 — filed as #594 (https://github.com/kbajpai/codeo/issues/594) · cost: codeo 1.8.0
