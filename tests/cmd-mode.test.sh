@@ -16,6 +16,9 @@
 # line per problem and exits 1 otherwise.
 set -euo pipefail
 
+# The developer's own engine selection (the suite may run inside agy) must not reach any case; a case that wants one sets it.
+unset CODEO_HOST_MODE CODEO_AGY_PLUGINS_DIR ANTIGRAVITY_AGENT ANTIGRAVITY_CONVERSATION_ID
+
 repo_root() { cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd; }
 repo=$(repo_root)
 script="$repo/.devcontainer/codeo-container.sh"
@@ -135,6 +138,7 @@ case "$1" in
             *" exit-with-7") exit 7 ;;
             *devcontainer-start.sh*)
                 echo "devcontainer-start: ready"
+                [[ -z "${STUB_START_ERR:-}" ]] || echo "$STUB_START_ERR" >&2
                 case "$*" in *codeo-tester-113*) echo "lock: took the lock for #113 on ${STUB_BRANCH:-}" ;; esac
                 ;;
         esac
@@ -195,7 +199,7 @@ cm_run() {
     # The script runs from a copy in s/, so no Dockerfile sits beside it unless a case creates one there.
     mkdir -p "$cm_dir/s"
     cp "$script" "$cm_dir/s/codeo-container.sh"
-    env -u GIT_SSH -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_REPO_URL -u GIT_SSH_COMMAND -u GIT_TERMINAL_PROMPT -u SSH_CONNECTION -u CODEO_SSH_HOST -u CODEO_CODE -u CODEO_HOME_SYNC -u CODEO_HOME_SYNC_TIMEOUT ${CM_HOME_SYNC+CODEO_HOME_SYNC="$CM_HOME_SYNC"} ${CM_HOME_SYNC_TIMEOUT+CODEO_HOME_SYNC_TIMEOUT="$CM_HOME_SYNC_TIMEOUT"} ${CM_CODE:+CODEO_CODE="$CM_CODE"} ${CM_SSH_CONN:+SSH_CONNECTION="$CM_SSH_CONN"} ${CM_SSH_HOST:+CODEO_SSH_HOST="$CM_SSH_HOST"} TMPDIR="$cm_dir/tmp" GIT_ALLOW_PROTOCOL=file GIT_CONFIG_NOSYSTEM=1 ${CM_REPO:+CODEO_REPO_URL="$CM_REPO"} ${CM_SSH:+GIT_SSH_COMMAND="$CM_SSH"} ${CM_GIT_SSH:+GIT_SSH="$CM_GIT_SSH"} \
+    env -u GIT_SSH -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_REPO_URL -u GIT_SSH_COMMAND -u GIT_TERMINAL_PROMPT -u SSH_CONNECTION -u CODEO_SSH_HOST -u CODEO_CODE -u CODEO_HOME_SYNC -u CODEO_HOME_SYNC_TIMEOUT -u CODEO_HOST_MODE ${CM_HOST_MODE+CODEO_HOST_MODE="$CM_HOST_MODE"} ${CM_HOME_SYNC+CODEO_HOME_SYNC="$CM_HOME_SYNC"} ${CM_HOME_SYNC_TIMEOUT+CODEO_HOME_SYNC_TIMEOUT="$CM_HOME_SYNC_TIMEOUT"} ${CM_CODE:+CODEO_CODE="$CM_CODE"} ${CM_SSH_CONN:+SSH_CONNECTION="$CM_SSH_CONN"} ${CM_SSH_HOST:+CODEO_SSH_HOST="$CM_SSH_HOST"} TMPDIR="$cm_dir/tmp" GIT_ALLOW_PROTOCOL=file GIT_CONFIG_NOSYSTEM=1 ${CM_REPO:+CODEO_REPO_URL="$CM_REPO"} ${CM_SSH:+GIT_SSH_COMMAND="$CM_SSH"} ${CM_GIT_SSH:+GIT_SSH="$CM_GIT_SSH"} \
         CODEO_TRACK="${CM_TRACK-$cm_dir/track.sh}" PATH="$cm_dir/bin${cm_git_bin:+:$cm_git_bin}" HOME="$cm_dir" GIT_CONFIG_GLOBAL="$cm_dir/gitconfig" \
         ${CM_GIT_NAME:+GIT_AUTHOR_NAME="$CM_GIT_NAME"} ${CM_GIT_EMAIL:+GIT_AUTHOR_EMAIL="$CM_GIT_EMAIL"} \
         ${CM_CONTEXT:+CODEO_CONTEXT="$CM_CONTEXT"} ${CM_CHECKOUT:+CODEO_CHECKOUT="$CM_CHECKOUT"} \
@@ -1669,6 +1673,87 @@ issue_does_not_sync() {
     if grep -q 'home-sync.sh' <(cm_calls); then fail "shell 113 synced: $(cm_calls)"; fi
 }
 
+# start_line <name> [<-e flags>]: the start script's exec of container codeo-tester-<name>.
+start_line() { printf 'exec %s-w /workspaces/codeo-%s codeo-tester-%s bash .devcontainer/scripts/devcontainer-start.sh' "${2:-}" "$1" "$1"; }
+
+t_issue_agy_passes_host_mode_to_start() {
+    cm_setup hostmodeagy
+    CM_HOST_MODE=agy cm_run issue 5 fix/x
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    grep -qx "$(start_line 5 '-e CODEO_HOST_MODE=agy ')" <(cm_calls) || fail "start exec: $(cm_calls)"
+    # CODEO_HOST_MODE unset or empty: the engine file beside the script says
+    local v
+    for v in unset empty; do
+        cm_setup "hostmodefile$v"
+        mkdir -p "$cm_dir/s"
+        echo agy >"$cm_dir/s/engine"
+        if [[ $v == empty ]]; then CM_HOST_MODE='' cm_run issue 5 fix/x; else cm_run issue 5 fix/x; fi
+        ((cm_rc == 0)) || fail "$v: exited $cm_rc: $cm_err"
+        grep -qx "$(start_line 5 '-e CODEO_HOST_MODE=agy ')" <(cm_calls) || fail "$v: start exec: $(cm_calls)"
+    done
+}
+
+t_issue_claude_passes_no_host_mode() {
+    cm_setup hostmodeclaude
+    cm_run issue 5 fix/x
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    grep -qx "$(start_line 5)" <(cm_calls) || fail "start exec: $(cm_calls)"
+    if grep -q 'CODEO_HOST_MODE' <(cm_calls); then fail "passed: $(cm_calls)"; fi
+    # CODEO_HOST_MODE=claude beats an agy engine file
+    cm_setup hostmodeclaudefile
+    mkdir -p "$cm_dir/s"
+    echo agy >"$cm_dir/s/engine"
+    CM_HOST_MODE=claude cm_run issue 5 fix/x
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    if grep -q 'CODEO_HOST_MODE' <(cm_calls); then fail "passed over CODEO_HOST_MODE=claude: $(cm_calls)"; fi
+}
+
+t_shell_never_passes_host_mode() {
+    cm_setup hostmodeshell
+    echo running >"$cm_dir/state"
+    CM_HOST_MODE=agy cm_run shell home
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    grep -qx 'exec -i -w /workspaces/codeo-home codeo-tester-home bash -l' <(cm_calls) || fail "shell exec: $(cm_calls)"
+    grep -qx 'exec -e CODEO_HOST_MODE=agy -w /workspaces/codeo-home codeo-tester-home bash .devcontainer/scripts/home-sync.sh' <(cm_calls) || fail "sync exec: $(cm_calls)"
+    : >"$cm_dir/calls"
+    mkdir -p "$cm_dir/s"
+    echo agy >"$cm_dir/s/engine"
+    cm_run shell home
+    if grep -q CODEO_HOST_MODE <(grep 'bash -l' <(cm_calls)); then fail "shell exec from the engine file: $(cm_calls)"; fi
+    : >"$cm_dir/calls"
+    cm_run exec home true
+    grep -qx 'exec -i -e CODEO_HOST_MODE=agy -w /workspaces/codeo-home codeo-tester-home true' <(cm_calls) || fail "exec verb: $(cm_calls)"
+}
+
+# A pool or service host: its narrowed PATH says nothing about the engine, only the saved engine file does.
+t_service_host_ignores_path() {
+    cm_setup hostmodepath
+    printf '#!/bin/bash\nexit 0\n' >"$cm_dir/bin/agy"
+    chmod +x "$cm_dir/bin/agy"
+    cm_run issue 5 fix/x
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    if grep -q 'CODEO_HOST_MODE' <(cm_calls); then fail "detected from PATH: $(cm_calls)"; fi
+    cm_setup hostmodepathfile
+    printf '#!/bin/bash\nexit 0\n' >"$cm_dir/bin/agy"
+    chmod +x "$cm_dir/bin/agy"
+    mkdir -p "$cm_dir/s"
+    echo agy >"$cm_dir/s/engine"
+    cm_run issue 5 fix/x
+    ((cm_rc == 0)) || fail "file: exited $cm_rc: $cm_err"
+    grep -qx "$(start_line 5 '-e CODEO_HOST_MODE=agy ')" <(cm_calls) || fail "file: start exec: $(cm_calls)"
+}
+
+t_quiet_shows_rerun_line() {
+    cm_setup rerunline
+    # cap_notices filters the captured log with awk.
+    ln -sf "$(command -v awk)" "$cm_dir/bin/awk"
+    local line='devcontainer-start: to re-run this script: CODEO_HOST_MODE=agy bash .devcontainer/scripts/devcontainer-start.sh'
+    STUB_START_ERR=$'start noise\n'"$line" CM_HOST_MODE=agy cm_run issue 5 fix/x
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ $cm_err == *"$line"* ]] || fail "no re-run line: $cm_err"
+    [[ $cm_err != *'start noise'* ]] || fail "the output was not quiet: $cm_err"
+}
+
 env_forwarded_when_set() {
     local e='-e CODEO_HOME_SYNC=off -e CODEO_HOME_SYNC_TIMEOUT=3'
     cm_setup envfwd
@@ -1786,6 +1871,11 @@ open_runtime_notes_cover_override_inspect_fail_and_bad_code() {
 }
 
 cases=(
+    t_issue_agy_passes_host_mode_to_start
+    t_issue_claude_passes_no_host_mode
+    t_shell_never_passes_host_mode
+    t_service_host_ignores_path
+    t_quiet_shows_rerun_line
     build_adds_the_devcontainer_metadata_label
     metadata_is_skipped_with_one_note_when_jq_fails
     a_reused_image_is_not_rebuilt_for_metadata

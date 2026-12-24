@@ -13,6 +13,9 @@
 # line per problem and exits 1 otherwise.
 set -euo pipefail
 
+# The developer's own engine selection (the suite may run inside agy) must not reach any case; a case that wants one sets it.
+unset CODEO_HOST_MODE CODEO_AGY_PLUGINS_DIR ANTIGRAVITY_AGENT ANTIGRAVITY_CONVERSATION_ID
+
 repo_root() { cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd; }
 repo=$(repo_root)
 
@@ -380,6 +383,16 @@ stale_lock_lost_without_a_close() {
     check_matrix stale:67 67
 }
 
+# Under agy the command names the engine: a codeo shell carries no CODEO_HOST_MODE.
+stale_lock_lost_under_agy_names_the_engine() {
+    mk lostagy codeo-67 main || return 0
+    mkdir -p "$dir/.codeo/67"
+    printf 'issue: 67\n' >"$dir/.codeo/67/init.md"
+    cp "$repo/.devcontainer/scripts/host-mode.sh" "$dir/.devcontainer/scripts/host-mode.sh"
+    CODEO_HOST_MODE=agy run --check plan "$dir"
+    [[ $out == *'re-run CODEO_HOST_MODE=agy bash .devcontainer/scripts/devcontainer-start.sh'* ]] || fail "agy: '$out'"
+}
+
 stale_resumed_stash_is_lock_lost() {
     stale_with resumed lost 67/close.md '### Round 1 — stashed\n' \
         67/init.md '- 2026-11-01 — resumed: by someone after the stash of 2026-10-30\n' || return 0
@@ -422,6 +435,7 @@ cases=(
     stale_stashed
     stale_abandoned
     stale_lock_lost_without_a_close
+    stale_lock_lost_under_agy_names_the_engine
     stale_resumed_stash_is_lock_lost
     stale_stashed_twice_resumed_once_is_stashed
     stale_abandoned_after_a_resumed_stash

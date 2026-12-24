@@ -1298,6 +1298,145 @@ t_go_home_root_error_has_one_prefix() {
     grep -qxF "codeo: could not download the plugin" "$cm_dir/err" || fail "done stderr: $cm_err"
 }
 
+# go_agy_setup <name>: a home-container host with an agy stub beside the claude one. The home's exec runs with its own
+# HOME and TMPDIR ($d/chome, $d/ctmp), so the --settings paths can be told from the host's, and it logs the
+# CODEO_HOST_MODE codeo-container.sh was run with to $d/exec_mode.
+go_agy_setup() {
+    go_container_setup "$1"
+    cm_cwd="$cm_dir/h"
+    mkdir -p "$cm_dir/chome" "$cm_dir/ctmp"
+    cat >"$cm_dir/bin/agy" <<'STUB'
+#!/bin/bash
+d=${0%/bin/*}
+echo "agy $* pwd=$(pwd)" >>"$d/calls"
+echo "${CODEO_LAUNCH-unset} ${CODEO_HOST_MODE-unset}" >"$d/agy_env"
+printf '%s\n' "$@" >"$d/agy_argv"
+if [[ -e "$d/has_after" ]]; then cp "$d/has_after" "$d/has"; cp "$d/branches_after" "$d/branches"; fi
+cat "$d/agy_out"
+exit "$(cat "$d/agy_rc" 2>/dev/null || echo 0)"
+STUB
+    chmod +x "$cm_dir/bin/agy"
+    printf '{"status":"SUCCESS","response":"all done"}\n' >"$cm_dir/agy_out"
+    edit_in_place 's|cd "\$d/clone" \&\& exec "\$@"|echo "${CODEO_HOST_MODE-unset}" >>"$d/exec_mode"; cd "$d/clone" \&\& HOME="$d/chome" TMPDIR="$d/ctmp" exec "$@"|' "$cm_home/codeo-container.sh"
+    grep -q exec_mode "$cm_home/codeo-container.sh" || fail "stub not patched"
+}
+
+t_go_agy_runs_init_and_never_claude() {
+    go_agy_setup "$current"
+    done_run go 5 --engine agy
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
+    ! grep -q '^claude ' "$cm_dir/calls" || fail "claude was run"
+    local settings want
+    settings="{\"permissions\":{\"ask\":[\"command(sudo)\"],\"allow\":[\"command(*)\",\"read_file($cm_dir/chome/.gemini/config/plugins/codeo)\",\"read_file($cm_dir/ctmp)\",\"write_file($cm_dir/ctmp)\"]}}"
+    want=$(printf '%s\n' --print "/codeo:init #5 --approved" --output-format json --mode accept-edits --settings "$settings")
+    [[ "$(cat "$cm_dir/agy_argv" 2>/dev/null)" == "$want" ]] || fail "argv: $(cat "$cm_dir/agy_argv" 2>/dev/null)"
+    [[ "$(cat "$cm_dir/agy_env" 2>/dev/null)" == "caller agy" ]] || fail "env: $(cat "$cm_dir/agy_env" 2>/dev/null)"
+    [[ -s "$cm_dir/exec_mode" && "$(sort -u "$cm_dir/exec_mode")" == agy ]] || fail "the engine did not reach the home exec: $(cat "$cm_dir/exec_mode" 2>/dev/null)"
+    [[ "$(done_execs)" == *"env CODEO_LAUNCH=caller CODEO_HOST_MODE=agy agy --print /codeo:init #5"* ]] || fail "execs: $(done_execs)"
+}
+
+t_go_agy_status_error_stops_at_init() {
+    local c want
+    for c in error timeout nonjson exit; do
+        go_agy_setup "$current-$c"
+        rm -f "$cm_dir/has_after" "$cm_dir/branches_after"
+        case $c in
+            error) want="the run did not succeed (ERROR)"
+                echo '{"status":"ERROR","response":"ran out","error":"boom"}' >"$cm_dir/agy_out" ;;
+            timeout) want="the run did not succeed (print_timeout)"
+                echo '{"status":"SUCCESS","finished_reason":"print_timeout","response":"ran out"}' >"$cm_dir/agy_out" ;;
+            nonjson) want="agy's output is not JSON"
+                echo 'not json at all' >"$cm_dir/agy_out" ;;
+            exit) want="agy exited 3"
+                echo 3 >"$cm_dir/agy_rc" ;;
+        esac
+        done_run go 5 --engine agy
+        [[ "$cm_status" -eq 1 ]] || fail "$c: exit $cm_status"
+        grep -qxF "codeo: go: init: $want" "$cm_dir/err" || fail "$c: stderr: $cm_err"
+        [[ "$(tail -n 1 "$cm_dir/err")" == "codeo: go: init: if agy is signed out, sign in with codeo shell home" ]] || fail "$c: hint: $cm_err"
+        [[ "$c" != error && "$c" != timeout ]] || grep -qxF '    ran out' "$cm_dir/err" || fail "$c: no response text: $cm_err"
+        ! grep -q '^home-launch.sh start' "$cm_dir/calls" || fail "$c: container step ran"
+    done
+}
+
+t_go_agy_denied_without_branch_stops_at_init() {
+    go_agy_setup "$current"
+    rm -f "$cm_dir/has_after" "$cm_dir/branches_after"
+    echo '{"status":"SUCCESS","response":"","denied_actions":[{"action":"command","display_name":"Bash"},{"action":"write_file"},7]}' >"$cm_dir/agy_out"
+    done_run go 5 --engine agy
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
+    grep -qxF 'codeo: go: init: the run was denied permission (Bash, write_file, unknown)' "$cm_dir/err" || fail "stderr: $cm_err"
+    ! grep -q 'signed out' "$cm_dir/err" || fail "sign-out hint: $cm_err"
+    ! grep -q '^home-launch.sh start' "$cm_dir/calls" || fail "container step ran"
+}
+
+t_go_agy_denied_but_pushed_is_a_note() {
+    go_agy_setup "$current"
+    echo '{"status":"SUCCESS","response":"all done","denied_actions":[{"action":"command","display_name":"Bash"}]}' >"$cm_dir/agy_out"
+    done_run go 5 --engine agy
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    grep -qxF "codeo: note: go: init: init stopped early on a denied Bash; check the issue's card and record" "$cm_dir/err" || fail "stderr: $cm_err"
+    ! grep -q 'recovered from' "$cm_dir/err" || fail "claims recovery: $cm_err"
+    grep -q '^home-launch.sh start 5 feat/5-x' "$cm_dir/calls" || fail "container not started"
+}
+
+t_go_agy_error_without_response_shows_the_error() {
+    go_agy_setup "$current"
+    rm -f "$cm_dir/has_after" "$cm_dir/branches_after"
+    echo '{"status":"ERROR","response":"","error":"quota exhausted"}' >"$cm_dir/agy_out"
+    done_run go 5 --engine agy
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
+    grep -qxF 'codeo: go: init: the run did not succeed (ERROR)' "$cm_dir/err" || fail "stderr: $cm_err"
+    grep -qxF '    quota exhausted' "$cm_dir/err" || fail "no error text: $cm_err"
+}
+
+t_go_agy_with_codeo_home_clone_is_refused() {
+    go_agy_setup "$current"
+    CODEO_HOME_CLONE="$cm_dir/clone" done_run go 5 --engine agy
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
+    grep -q '^codeo: go: home: unattended agy init runs only in the home container; ' "$cm_dir/err" || fail "stderr: $cm_err"
+    ! grep -qE '^(agy|board\.sh|codeo-container\.sh) ' "$cm_dir/calls" || fail "something ran: $(cat "$cm_dir/calls")"
+}
+
+t_go_agy_missing_in_the_home_stops_at_home() {
+    go_agy_setup "$current"
+    rm -f "$cm_dir/bin/agy"
+    done_run go 5 --engine agy
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
+    grep -qxF "codeo: go: home: agy is not installed in the home container; run codeo home --rebuild" "$cm_dir/err" || fail "stderr: $cm_err"
+    ! grep -q '^board.sh' "$cm_dir/calls" || fail "later step ran"
+}
+
+t_go_agy_in_a_home_checkout_is_refused() {
+    go_setup "$current"
+    clone_sync_stub
+    printf '#!/bin/bash\necho "agy $*" >>"%s/calls"\n' "$cm_dir" >"$cm_dir/bin/agy"
+    chmod +x "$cm_dir/bin/agy"
+    done_run go 5 --engine agy
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
+    grep -qxF 'codeo: go: home: unattended agy init runs only in the home container; run agy in this checkout and /codeo:init #5 yourself, or use the home container (codeo home)' "$cm_dir/err" || fail "stderr: $cm_err"
+    ! grep -qE '^(agy|claude|board\.sh|config\.sh|intake\.sh|home-launch\.sh|home-sync\.sh) ' "$cm_dir/calls" || fail "something ran: $(cat "$cm_dir/calls")"
+}
+
+# A retry hint keeps the engine that was given for this run only.
+t_go_retry_hint_keeps_a_one_run_engine() {
+    go_agy_setup "$current"
+    echo 1 >"$cm_dir/hl_rc"
+    echo 'home-launch: boom' >"$cm_dir/hl_err"
+    done_run go 5 --engine agy
+    grep -qxF 'codeo: go: container: home-launch: boom; the branch is pushed: retry with codeo issue 5 feat/5-x --engine agy' "$cm_dir/err" ||
+        fail "stderr: $cm_err"
+}
+
+t_go_agy_sandbox_is_refused() {
+    go_agy_setup "$current"
+    done_run go 5 --engine agy --sandbox
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
+    grep -qxF 'codeo: go: --sandbox does not support agy; use --container' "$cm_dir/err" || fail "stderr: $cm_err"
+    ! grep -qE '^(agy|board\.sh|codeo-container\.sh) ' "$cm_dir/calls" || fail "something ran: $(cat "$cm_dir/calls")"
+}
+
 # sync_stub: make the home's codeo-container.sh answer "sync home": it logs the call, prints $d/sync_out (when
 # present) on stderr, and exits $d/sync_rc (default 0). Other verbs behave as in done_container_stubs.
 sync_stub() {
@@ -1482,12 +1621,13 @@ t_go_quiet_shows_todo_lines_beneath_the_step_line() {
         echo 'warning: x'
         echo
         echo '  2. noise'
+        echo 'devcontainer-start: to re-run this script: CODEO_HOST_MODE=agy bash .devcontainer/scripts/devcontainer-start.sh'
     } >"$cm_dir/hl_err"
     done_run go 5
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
     local after
     after=$(sed -n '/\[7\/7\] container  started/,$p' "$cm_dir/err" | tail -n +2)
-    [[ "$after" == $'devcontainer-start: TODO — add a token\ndevcontainer-start: what is left to do, in this order:\n  1. run claude auth login\nwarning: x' ]] ||
+    [[ "$after" == $'devcontainer-start: TODO — add a token\ndevcontainer-start: what is left to do, in this order:\n  1. run claude auth login\nwarning: x\ndevcontainer-start: to re-run this script: CODEO_HOST_MODE=agy bash .devcontainer/scripts/devcontainer-start.sh' ]] ||
         fail "lines after the step line: $after (stderr: $cm_err)"
     [[ "$cm_err" != *"  2. noise"* ]] || fail "unrelated numbered line shown: $cm_err"
 }
@@ -2163,6 +2303,16 @@ cases=(
     t_go_missing_claude_in_the_home_stops_at_home
     t_go_signed_out_claude_stops_at_init_with_the_hint
     t_go_home_root_error_has_one_prefix
+    t_go_agy_runs_init_and_never_claude
+    t_go_agy_status_error_stops_at_init
+    t_go_agy_denied_without_branch_stops_at_init
+    t_go_agy_denied_but_pushed_is_a_note
+    t_go_agy_error_without_response_shows_the_error
+    t_go_agy_with_codeo_home_clone_is_refused
+    t_go_agy_missing_in_the_home_stops_at_home
+    t_go_agy_in_a_home_checkout_is_refused
+    t_go_agy_sandbox_is_refused
+    t_go_retry_hint_keeps_a_one_run_engine
 )
 
 for current in "${cases[@]}"; do

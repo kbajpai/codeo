@@ -12,7 +12,7 @@ script="$repo/.devcontainer/codeo"
 # shellcheck source=fixtures/help-harness.sh
 source "$repo/tests/fixtures/help-harness.sh"
 
-commands="home issue shell open list ls rm go done default update serve gate completion help"
+commands="home issue shell open list ls rm go done default engine update serve gate completion help"
 seven=$'NAME\nSYNOPSIS\nDESCRIPTION\nOPTIONS\nEXIT STATUS\nENVIRONMENT\nEXAMPLES'
 case_name=""
 
@@ -127,7 +127,7 @@ page_section() {
     awk -v h="$2" '$0 == h { on = 1; next } /^[A-Z][A-Z ]*$/ { on = 0 } on && NF' <<<"$1"
 }
 
-hostcommands="home issue shell open list ls rm go done default update serve gate completion"
+hostcommands="home issue shell open list ls rm go done default engine update serve gate completion"
 
 case_every_command_three_ways() {
     h_setup
@@ -231,6 +231,7 @@ case_every_variable_is_in_some_page() {
             go) want="$all CODEO_OWNER CODEO_NO_GH_AUTH CODEO_VERBOSE" ;;
             done) want="CODEO_HOME_CLONE CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_SBX CODEO_NO_GH_AUTH" ;;
             default) want="CODEO_HOME" ;;
+            engine) want="CODEO_HOME CODEO_HOST_MODE" ;;
             update) want="CODEO_HOME CODEO_NO_GH_AUTH CODEO_RAW_URL CODEO_REPO_URL" ;;
             serve) want="CODEO_HOME CODEO_RAW_URL CODEO_SERVE_HOME CODEO_SERVE_PORT CODEO_NO_GH_AUTH" ;;
             gate) want="CODEO_ROOT CODEO_GATE_MAC_HOST" ;;

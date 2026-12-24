@@ -1,24 +1,29 @@
 #!/usr/bin/env bash
 # install.sh: installs the codeo host command (with its man page, completions and helper scripts) and the
-# codeo and superpowers Claude Code plugins in one command; --cli-only and --plugin-only narrow it to one half.
+# codeo and superpowers plugins (Claude Code, agy or both) in one command; --cli-only and --plugin-only narrow it
+# to one half.
+# The engine: --engine, else CODEO_HOST_MODE, else every present CLI that already has codeo, else claude, else agy.
+# Under agy, which cannot install by tag, the release tag is cloned and, when the clone's HEAD is that tag's
+# commit, installed over any installed codeo (never uninstalled first).
 # The plugin half: codeo counts as installed when the marketplace is pinned at the release and codeo has an
 # entry at the asked scope; a pin at another ref or repo is replaced, writing only the asked scope (a user-scope run
 # never touches a project's .claude/settings.json; a project-scope run also moves a user-scope copy).
 # A replace drops every codeo install the machine holds, so it names each project or local install it
 # dropped and does not reinstall, with the command that restores it.
 #
-#   install.sh [--version vX.Y.Z] [--scope user|project] [--cli-only | --plugin-only] [--replace-command]
+#   install.sh [--version vX.Y.Z] [--scope user|project] [--engine claude|agy|both] [--cli-only | --plugin-only]
+#              [--replace-command]
 #   install.sh -h | --help
 #
 # Exit codes: 0 done; 1 a prerequisite is missing or another failure; 2 a usage error, before any
 # command runs. Every message line starts with "install: ". It never installs a system package. The
-# prerequisites depend on the mode: --plugin-only needs bash 4.3, grep, jq, git, gh and claude; --cli-only needs
-# bash 4.3, grep, git, curl, cmp and a hash tool; the default mode needs the CLI's tools, and the plugin tools too
-# when claude is on PATH.
+# prerequisites depend on the mode: --plugin-only needs bash 4.3, grep, jq, git, gh and the engine's CLI (claude,
+# agy or both); --cli-only needs bash 4.3, grep, git, curl, cmp and a hash tool; the default mode needs the CLI's
+# tools, and the plugin tools too when an engine is named or claude or agy is on PATH.
 
 # The arguments are parsed before the prerequisite check, so a usage error exits 2 and --help exits 0
 # whatever else is missing. set -u is not on yet, so every variable is set; no [[ =~ ]] (the head test bans it).
-usage_text='install: usage: install.sh [--version vX.Y.Z] [--scope user|project] [--cli-only | --plugin-only] [--replace-command]'
+usage_text='install: usage: install.sh [--version vX.Y.Z] [--scope user|project] [--engine claude|agy|both] [--cli-only | --plugin-only] [--replace-command]'
 want_version=""
 scope="user"
 scope_given=0
@@ -26,20 +31,21 @@ mode="all"
 want_cli=1
 want_plugins=1
 replace_command=0
+engine=""
 
 # help_text: the help of the script on stdout.
 help_text() {
     cat <<'HELP'
 NAME
-  install.sh - install the codeo host command and the codeo and superpowers Claude Code plugins in one command
+  install.sh - install the codeo host command and the codeo and superpowers plugins in one command
 
 SYNOPSIS
-  install.sh [--version vX.Y.Z] [--scope user|project] [--cli-only | --plugin-only] [--replace-command]
+  install.sh [--version vX.Y.Z] [--scope user|project] [--engine claude|agy|both] [--cli-only | --plugin-only] [--replace-command]
   install.sh -h | --help
 
 DESCRIPTION
-  Install the codeo host command and the codeo and superpowers plugins into Claude Code.
-  The plugin half counts codeo as installed when its
+  Install the codeo host command, and the codeo and superpowers plugins into Claude Code, agy or both.
+  In Claude Code the plugin half counts codeo as installed when its
   marketplace is pinned at the release and codeo has an entry at the asked scope; a pin at another
   ref or repo is replaced, and a replace drops every codeo install the machine holds, naming each
   one and the command that restores it. It never installs a system package, and a user-scope run
@@ -53,14 +59,21 @@ DESCRIPTION
   publishes no SHA256SUMS is installed unchecked, with a note, when no token is held; with a token
   held (GH_TOKEN, GITHUB_TOKEN or gh) it is refused: exit 1, nothing changed. A token GitHub rejects
   (401 or 403) is skipped for that file and the public URL is tried once. The plugin half is the
-  Claude Code plugins above. With neither --cli-only nor --plugin-only it installs the CLI, and the
-  plugins too when claude is on PATH. --cli-only needs bash 4.3, grep, git, curl, cmp and sha256sum or
-  shasum; it never requires jq, gh or claude (gh is only asked for a token). The plugin half needs
-  bash 4.3, grep, jq, git, gh and claude: with claude on PATH the default mode needs jq and gh too and
+  codeo and superpowers plugins above. With neither --cli-only nor --plugin-only it installs the CLI, and the
+  plugins too when claude or agy is on PATH. --cli-only needs bash 4.3, grep, git, curl, cmp and sha256sum or
+  shasum; it never requires jq, gh, claude or agy (gh is only asked for a token). The plugin half needs
+  bash 4.3, grep, jq, git, gh and the engine's CLI: with an engine CLI on PATH the default mode needs jq and gh too and
   names every missing tool it can find before the release is resolved (sha256sum or shasum is checked
-  once the release's SHA256SUMS is fetched, since a release that publishes none needs neither); without claude it skips the plugins with one
-  note. --plugin-only is what this script did before the CLI half existed and writes nothing under
+  once the release's SHA256SUMS is fetched, since a release that publishes none needs neither); with neither claude nor agy it skips the
+  plugins with one note. --plugin-only is what this script did before the CLI half existed and writes nothing under
   ~/.local.
+
+  The engine is --engine, else CODEO_HOST_MODE, else every present CLI that already has codeo
+  (Claude Code's installed_plugins.json lists codeo@codeo; agy's plugins folder holds codeo/plugin.json),
+  else claude, else agy. A named engine whose CLI is missing is an error. Under agy, which cannot install
+  by tag, the release tag is cloned and installed over any installed codeo, never uninstalling it first:
+  a failed clone or install keeps what is there, and a codeo already at the release's version is left alone.
+  superpowers is installed into agy when it is absent. --scope applies to Claude Code only.
 
   The CLI half first looks at ~/.local/bin/codeo: when that path is a directory, a broken symbolic
   link, an unreadable file or not codeo's own command (another project's, or a fork's) the whole run
@@ -76,9 +89,12 @@ DESCRIPTION
 OPTIONS
   --version vX.Y.Z    install this release (default: the highest vX.Y.Z tag)
   --scope user|project
-                      where codeo is installed (default: user)
+                      where codeo is installed in Claude Code (default: user); project is a usage error when
+                      the engine is agy alone
+  --engine claude|agy|both
+                      which CLI the plugins are installed into; cannot be used with --cli-only
   --cli-only          install the codeo host command only; cannot be used with --plugin-only or --scope
-  --plugin-only       install the Claude Code plugins only; cannot be used with --cli-only
+  --plugin-only       install the plugins only; cannot be used with --cli-only
   --replace-command   replace ~/.local/bin/codeo even when it is not codeo's own command; cannot be used with --plugin-only
   --                  end of options; an argument after it is a usage error
   -h, --help          print this help and exit
@@ -90,7 +106,10 @@ EXIT STATUS
 
 ENVIRONMENT
   CLAUDE_CONFIG_DIR  Claude Code's configuration directory (default: $HOME/.claude)
+  CODEO_AGY_PLUGINS_DIR
+                     agy's plugins directory (default: $HOME/.gemini/config/plugins)
   CODEO_HOME         the directory the six helper scripts are installed in (default: $HOME/codeo)
+  CODEO_HOST_MODE    claude or agy: the engine when --engine is not given
   CODEO_NO_GH_AUTH   set (not empty or 0) ignores every token source (GH_TOKEN, GITHUB_TOKEN, `gh auth token`), so the public
                      path is used
   GH_TOKEN, GITHUB_TOKEN
@@ -101,6 +120,7 @@ EXAMPLES
   install.sh
   install.sh --version v1.0.14 --scope project
   install.sh --replace-command
+  install.sh --engine both
   curl -fsSL <url>/install.sh | bash -s -- --scope user
 HELP
 }
@@ -144,6 +164,13 @@ parse_args() {
                 esac
                 scope_given=1
                 shift 2 ;;
+            --engine)
+                [ $# -ge 2 ] || usage "missing value for --engine"
+                case $2 in
+                    claude | agy | both) engine=$2 ;;
+                    *) usage "malformed engine: $2 (want claude, agy or both)" ;;
+                esac
+                shift 2 ;;
             --cli-only | --plugin-only)
                 new_mode=${1#--}
                 new_mode=${new_mode%-only}
@@ -158,6 +185,7 @@ parse_args() {
     done
     [ "$mode" != plugin ] || [ "$replace_command" != 1 ] || usage "--replace-command cannot be used with --plugin-only"
     [ "$mode" != cli ] || [ "$scope_given" != 1 ] || usage "--cli-only takes no --scope"
+    [ "$mode" != cli ] || [ -z "$engine" ] || usage "--cli-only takes no --engine"
     [ "$mode" != plugin ] || want_cli=0
     [ "$mode" != cli ] || want_plugins=0
 }
@@ -188,11 +216,47 @@ if [ "$bash_major" -lt 4 ] || { [ "$bash_major" -eq 4 ] && [ "$bash_minor" -lt 3
     cli_blocked=1
     missing_pkg=1
 fi
-# The default mode installs the plugins only when claude is on PATH; then it needs jq, git and gh as well.
+# Which CLI the plugins go into: --engine, else CODEO_HOST_MODE, else every present CLI that already has codeo,
+# else claude, else agy. The default mode skips the plugins when there is neither; --plugin-only then asks for claude.
+agy_plugins=${CODEO_AGY_PLUGINS_DIR:-${HOME:-}/.gemini/config/plugins}
+want_claude=0
+want_agy=0
 skip_note=0
-if [ "$mode" = all ] && ! command -v claude >/dev/null 2>&1; then
-    want_plugins=0
-    skip_note=1
+if [ "$want_plugins" = 1 ]; then
+    if [ -z "$engine" ] && [ -n "${CODEO_HOST_MODE:-}" ]; then
+        case $CODEO_HOST_MODE in
+            claude | agy) engine=$CODEO_HOST_MODE ;;
+            *) usage "malformed CODEO_HOST_MODE: $CODEO_HOST_MODE (want claude or agy)" ;;
+        esac
+    fi
+    case $engine in
+        claude) want_claude=1 ;;
+        agy) want_agy=1 ;;
+        both) want_claude=1; want_agy=1 ;;
+        *)
+            if command -v claude >/dev/null 2>&1 &&
+                grep -qF '"codeo@codeo"' "${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}/plugins/installed_plugins.json" 2>/dev/null; then
+                want_claude=1
+            fi
+            if command -v agy >/dev/null 2>&1 && [ -f "$agy_plugins/codeo/plugin.json" ]; then
+                want_agy=1
+            fi
+            if [ "$want_claude$want_agy" = 00 ]; then
+                if command -v claude >/dev/null 2>&1; then
+                    want_claude=1
+                elif command -v agy >/dev/null 2>&1; then
+                    want_agy=1
+                elif [ "$mode" = all ]; then
+                    want_plugins=0
+                    skip_note=1
+                else
+                    want_claude=1
+                fi
+            fi ;;
+    esac
+    if [ "$scope" = project ] && [ "$want_claude$want_agy" = 01 ]; then
+        usage "--scope project is for claude, and this run installs into agy only (agy has no project scope): pass --engine claude"
+    fi
 fi
 if [ "$want_plugins" = 1 ]; then
     command -v jq >/dev/null 2>&1 || {
@@ -243,8 +307,13 @@ if [ "$want_plugins" = 1 ]; then
 "
         missing_pkg=1
     }
-    [ "$mode" = all ] || command -v claude >/dev/null 2>&1 || {
+    [ "$want_claude" != 1 ] || command -v claude >/dev/null 2>&1 || {
         missing="${missing}install: claude (Claude Code) is not installed
+"
+        missing_pkg=1
+    }
+    [ "$want_agy" != 1 ] || command -v agy >/dev/null 2>&1 || {
+        missing="${missing}install: agy (Antigravity CLI) is not installed
 "
         missing_pkg=1
     }
@@ -906,22 +975,15 @@ enter_project() {
 }
 
 plugins_changed=0
+agy_changed=0
 
-# claude_at <scope> <args...>: claude, never reading the script from stdin. User scope runs from $HOME,
-# so no project's settings are involved; project scope always runs from the project's top level,
-# wherever the installer was started. With a token held, git inside claude receives a temporary
-# scoped credential helper for https://github.com while GH_TOKEN and GITHUB_TOKEN are unset from
-# claude's own process environment; the helper directory is removed when the call ends.
-claude_at() {
-    local s=$1 top dir="" old_umask i q_helper
-    shift
-    if [[ $s == user ]]; then
-        top=$HOME
-    else
-        top=$(project_root) || die "project scope must run inside the project's git repository"
-    fi
+# with_git_auth <cmd...>: run the command, never reading the script from stdin. With a token held, git inside
+# it receives a temporary scoped credential helper for https://github.com while GH_TOKEN and GITHUB_TOKEN are
+# unset from its own process environment; the helper directory is removed when the call ends.
+with_git_auth() {
+    local dir="" old_umask i q_helper
     if [[ -z $gh_tok ]]; then
-        (cd "$top" && claude "$@" </dev/null)
+        "$@" </dev/null
         return
     fi
     (
@@ -951,34 +1013,57 @@ HELPER
         export "GIT_CONFIG_KEY_$((i + 1))=credential.https://github.com.helper"
         export "GIT_CONFIG_VALUE_$((i + 1))=!$q_helper"
         export "GIT_CONFIG_COUNT=$((i + 2))"
-        cd "$top" && claude "$@" </dev/null
+        "$@" </dev/null
     )
 }
 
-# last_line <text>: the last non-blank line, "claude failed" when there is none.
+# claude_at <scope> <args...>: claude under with_git_auth. User scope runs from $HOME, so no project's settings
+# are involved; project scope always runs from the project's top level, wherever the installer was started.
+claude_at() {
+    local s=$1 top
+    shift
+    if [[ $s == user ]]; then
+        top=$HOME
+    else
+        top=$(project_root) || die "project scope must run inside the project's git repository"
+    fi
+    (cd "$top" && with_git_auth claude "$@")
+}
+
+# agy_at <args...>: agy under with_git_auth, from $HOME.
+agy_at() { (cd "$HOME" && with_git_auth agy "$@"); }
+
+# last_line <text> [fallback]: the last non-blank line, the fallback ("claude failed") when there is none.
 last_line() {
     local l
     l=$(printf '%s\n' "$1" | sed '/^[[:space:]]*$/d' | tail -n 1)
-    printf '%s' "${l:-claude failed}"
+    printf '%s' "${l:-${2:-claude failed}}"
 }
 
-# claude_step <what> <scope> <args...>: claude_at, its own output passed through when it succeeds; a
-# failure dies with "<what>: <claude's last line>" (stderr's when it printed any, else stdout's).
-claude_step() {
-    local what=$1 so se rc=0 line
-    shift
+# run_step <what> <cli> <cmd...>: run the command, its own output passed through when it succeeds; a failure
+# dies with "<what>: <its last line>" (stderr's when it printed any, else stdout's).
+run_step() {
+    local what=$1 cli=$2 so se rc=0 line
+    shift 2
     so=$(mktemp) se=$(mktemp)
-    claude_at "$@" >"$so" 2>"$se" || rc=$?
+    "$@" >"$so" 2>"$se" || rc=$?
     if [[ $rc -eq 0 ]]; then
         cat "$so"
         cat "$se" >&2
         rm -f "$so" "$se"
         return 0
     fi
-    line=$(last_line "$(cat "$se")")
-    [[ -s $se ]] || line=$(last_line "$(cat "$so")")
+    line=$(last_line "$(cat "$se")" "$cli failed")
+    [[ -s $se ]] || line=$(last_line "$(cat "$so")" "$cli failed")
     rm -f "$so" "$se"
     die "$what: $line"
+}
+
+# claude_step <what> <scope> <args...>: run_step over claude_at.
+claude_step() {
+    local what=$1
+    shift
+    run_step "$what" claude claude_at "$@"
 }
 
 # plugin_list_json <scope>: prints the JSON array from `claude plugin list --json` at the scope. Notice
@@ -1196,28 +1281,97 @@ ensure_codeo() {
     say "codeo $tag installed ($scope scope)"
 }
 
-# install_plugins: the plugin half: superpowers, then codeo.
+# ---- the agy half ----
+
+# agy_codeo_version: the version in the installed agy codeo's plugin.json, nothing when codeo is not installed.
+agy_codeo_version() {
+    [[ -f $agy_plugins/codeo/plugin.json ]] || return 0
+    jq -r '.version // empty' "$agy_plugins/codeo/plugin.json" 2>/dev/null || true
+}
+
+ensure_agy_superpowers() {
+    if [[ -d $agy_plugins/superpowers ]]; then
+        say "superpowers already installed (agy), left alone"
+        return 0
+    fi
+    run_step "superpowers is not installed in agy" agy agy_at plugin install https://github.com/obra/superpowers
+    agy_changed=1
+    say "superpowers installed (agy)"
+}
+
+# clone_and_install_agy <what-failed>: in a subshell, so the temporary clone is removed however it ends. The
+# clone's HEAD must be the tag's own commit, because clone --branch takes a branch over a tag of the same name.
+# agy plugin install copies the folder over the installed codeo; nothing is uninstalled first.
+clone_and_install_agy() (
+    what=$1 rc=0
+    tmp=$(mktemp -d "${TMPDIR:-/tmp}/codeo-agy.XXXXXX") || die "$what: could not create a temporary directory"
+    trap 'rm -rf "$tmp"' EXIT
+    t=""
+    if command -v timeout >/dev/null 2>&1; then t=timeout; elif command -v gtimeout >/dev/null 2>&1; then t=gtimeout; fi
+    GIT_TERMINAL_PROMPT=0 with_git_auth ${t:+"$t" 60} git clone -q --depth 1 --branch "$tag" "$repo_url" "$tmp/codeo" >/dev/null 2>&1 || rc=$?
+    [[ $rc -eq 0 ]] || die "$what: could not fetch $tag: check the network and try again$(release_hint)"
+    head=$(git -C "$tmp/codeo" rev-parse HEAD 2>/dev/null || true)
+    commit=$(git -C "$tmp/codeo" rev-parse --verify -q "refs/tags/$tag^{commit}" 2>/dev/null || true)
+    [[ -n $commit && $head == "$commit" ]] || die "$what: the clone of $tag is not at the tag $tag"
+    run_step "$what" agy agy_at plugin install "$tmp/codeo"
+    # A .codeo-pin a container wrote no longer describes what is installed.
+    rm -f "$agy_plugins/codeo/.codeo-pin"
+)
+
+ensure_agy_codeo() {
+    local have what
+    have=$(agy_codeo_version)
+    if [[ $have == "${tag#v}" ]]; then
+        say "codeo $tag already installed (agy)"
+        return 0
+    fi
+    if [[ -n $have ]]; then
+        what="codeo stays at v$have in agy"
+    else
+        what="codeo is not installed in agy"
+    fi
+    clone_and_install_agy "$what" || exit 1
+    agy_changed=1
+    if [[ -n $have ]]; then
+        say "codeo v$have -> $tag (agy)"
+    else
+        say "codeo $tag installed (agy)"
+    fi
+}
+
+# install_plugins: the plugin half: superpowers, then codeo, for each engine asked for.
 install_plugins() {
-    ensure_superpowers
-    ensure_codeo
+    if [[ $want_claude -eq 1 ]]; then
+        ensure_superpowers
+        ensure_codeo
+    fi
+    if [[ $want_agy -eq 1 ]]; then
+        ensure_agy_superpowers
+        ensure_agy_codeo
+    fi
 }
 
 # summary: the one closing line, and the restart hint after a plugin change. The CLI part leads when the
 # CLI half ran; a --plugin-only run prints exactly what it always did.
 summary() {
-    local parts="" codeo_v sp_v verb
-    if [[ $want_plugins -eq 1 ]]; then
+    local parts="" codeo_v sp_v verb who=""
+    if [[ $want_claude -eq 1 && $want_plugins -eq 1 ]]; then
         codeo_v=$(installed_version codeo@codeo "$scope") || exit 1
         sp_v=$(installed_version 'superpowers@*' "$scope") || exit 1
         parts="codeo v$codeo_v, $scope scope, superpowers $sp_v"
     fi
+    if [[ $want_agy -eq 1 && $want_plugins -eq 1 ]]; then
+        parts="${parts:+$parts, }codeo v$(agy_codeo_version) in agy"
+    fi
     if [[ $want_cli -eq 1 ]]; then
         parts="codeo command v$cli_version${parts:+, $parts}"
     fi
-    if [[ $cli_changed -eq 1 || $plugins_changed -eq 1 ]]; then verb="done"; else verb="nothing changed"; fi
+    if [[ $cli_changed -eq 1 || $plugins_changed -eq 1 || $agy_changed -eq 1 ]]; then verb="done"; else verb="nothing changed"; fi
     say "$verb - $parts"
-    if [[ $plugins_changed -eq 1 ]]; then
-        say "restart any Claude Code sessions already open to load the plugins"
+    [[ $plugins_changed -eq 0 ]] || who="Claude Code"
+    [[ $agy_changed -eq 0 ]] || who="${who:+$who and }agy"
+    if [[ -n $who ]]; then
+        say "restart any $who sessions already open to load the plugins"
     fi
 }
 
@@ -1228,7 +1382,7 @@ main() {
         ! cli_tag_predates_host || die "$tag predates the host command files the installer needs (.devcontainer/codeo-host.sh was first published in v1.0.12); to install that release's plugins run install.sh --plugin-only --version $tag; nothing changed"
         tag=""
     fi
-    [[ $want_plugins -eq 0 ]] || enter_project
+    [[ $want_plugins -eq 0 || $want_claude -eq 0 ]] || enter_project
     gh_token_load || true
     resolve_release
     [[ $skip_note -eq 0 ]] || say "host Claude plugins skipped: claude is not installed (the containers install their own)"

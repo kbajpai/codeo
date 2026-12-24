@@ -568,6 +568,12 @@ grep -qF 'codeo issue <N> <branch>' <<<"$pool_down" || fail pool-down "the pool-
 jq_cause=$(sentence_with "$(prose docs/troubleshooting.md)" 'a host without `jq` rarely reaches that line')
 grep -qF 'only when the home is a clone' <<<"$jq_cause" || fail jq-clone "the jq parenthetical does not say it holds only when the home is a clone"
 
+# agy_native_use_is_documented: the pages that say how codeo is installed and run under agy alone
+grep -qF -- '--engine agy' docs/installing.md || fail agy_native_use_is_documented "docs/installing.md does not name --engine agy"
+grep -qF 'codeo engine' docs/quickstart.md || fail agy_native_use_is_documented "docs/quickstart.md does not name codeo engine"
+grep -qF 'codeo engine' .devcontainer/README.md || fail agy_native_use_is_documented ".devcontainer/README.md does not name codeo engine"
+grep -qF 'review.crossEngine' docs/review-engine.md || fail agy_native_use_is_documented "docs/review-engine.md does not name review.crossEngine"
+
 if [[ $failed -ne 0 ]]; then
     exit 1
 fi

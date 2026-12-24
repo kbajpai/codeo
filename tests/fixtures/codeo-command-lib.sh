@@ -16,6 +16,8 @@ bash_abs=$(command -v bash)
 
 # cm_run forwards these from the caller (a per-call prefix such as CODEO_SBX=true cm_run ...); drop what the host has set.
 unset CODEO_REPO_URL CODEO_RAW_URL CODEO_SBX CODEO_SBX_IMAGE CODEO_CHECKOUT CODEO_CONTEXT CODEO_HOME_CLONE CODEO_HOME_SYNC CODEO_SERVE_HOME CODEO_ROOT CODEO_NO_GH_AUTH
+# The developer's own engine selection must not reach a case either; a case that wants one sets it itself.
+unset CODEO_HOST_MODE CODEO_AGY_PLUGINS_DIR ANTIGRAVITY_AGENT ANTIGRAVITY_CONVERSATION_ID
 
 failures=0
 current=""
@@ -183,6 +185,7 @@ STUB
 d=${0%/home/*}
 echo "${0##*/} $* pwd=$(pwd)" >>"$d/calls"
 echo "${CODEO_VERBOSE-unset}" >"$d/verbose_seen"
+echo "${CODEO_HOST_MODE-unset}" >"$d/host_mode"
 echo "ctx=${CODEO_CONTEXT-} img=${CODEO_SBX_IMAGE-} checkout=${CODEO_CHECKOUT-} sbx=${CODEO_SBX-}" >"$d/env"
 [[ ! -e "$d/stdout_text" ]] || cat "$d/stdout_text"
 [[ ! -e "$d/stderr_text" ]] || cat "$d/stderr_text" >&2
@@ -212,7 +215,7 @@ cm_run() {
         ${CODEO_CHECKOUT:+CODEO_CHECKOUT="$CODEO_CHECKOUT"} ${CODEO_CONTEXT:+CODEO_CONTEXT="$CODEO_CONTEXT"} ${CODEO_SBX_IMAGE:+CODEO_SBX_IMAGE="$CODEO_SBX_IMAGE"} \
         ${CODEO_HOME_CLONE:+CODEO_HOME_CLONE="$CODEO_HOME_CLONE"} ${CODEO_SERVE_HOME:+CODEO_SERVE_HOME="$CODEO_SERVE_HOME"} \
         ${XDG_DATA_HOME:+XDG_DATA_HOME="$XDG_DATA_HOME"} ${CM_DOCKER_CONFIG:+DOCKER_CONFIG="$CM_DOCKER_CONFIG"} \
-        ${CODEO_ROOT:+CODEO_ROOT="$CODEO_ROOT"} ${CODEO_HOME_SYNC:+CODEO_HOME_SYNC="$CODEO_HOME_SYNC"} ${CODEO_PROGRESS:+CODEO_PROGRESS="$CODEO_PROGRESS"} ${CODEO_VERBOSE:+CODEO_VERBOSE="$CODEO_VERBOSE"} ${GH_TOKEN:+GH_TOKEN="$GH_TOKEN"} ${GITHUB_TOKEN:+GITHUB_TOKEN="$GITHUB_TOKEN"} ${STUB_GH_TOKEN:+STUB_GH_TOKEN="$STUB_GH_TOKEN"} ${CODEO_NO_GH_AUTH:+CODEO_NO_GH_AUTH="$CODEO_NO_GH_AUTH"} ${cm_tmp:+TMPDIR="$cm_tmp"} ${CM_CDPATH:+CDPATH="$CM_CDPATH"} \
+        ${CODEO_ROOT:+CODEO_ROOT="$CODEO_ROOT"} ${CODEO_HOST_MODE:+CODEO_HOST_MODE="$CODEO_HOST_MODE"} ${ANTIGRAVITY_AGENT:+ANTIGRAVITY_AGENT="$ANTIGRAVITY_AGENT"} ${ANTIGRAVITY_CONVERSATION_ID:+ANTIGRAVITY_CONVERSATION_ID="$ANTIGRAVITY_CONVERSATION_ID"} ${CODEO_AGY_PLUGINS_DIR:+CODEO_AGY_PLUGINS_DIR="$CODEO_AGY_PLUGINS_DIR"} ${CODEO_HOME_SYNC:+CODEO_HOME_SYNC="$CODEO_HOME_SYNC"} ${CODEO_PROGRESS:+CODEO_PROGRESS="$CODEO_PROGRESS"} ${CODEO_VERBOSE:+CODEO_VERBOSE="$CODEO_VERBOSE"} ${GH_TOKEN:+GH_TOKEN="$GH_TOKEN"} ${GITHUB_TOKEN:+GITHUB_TOKEN="$GITHUB_TOKEN"} ${STUB_GH_TOKEN:+STUB_GH_TOKEN="$STUB_GH_TOKEN"} ${CODEO_NO_GH_AUTH:+CODEO_NO_GH_AUTH="$CODEO_NO_GH_AUTH"} ${cm_tmp:+TMPDIR="$cm_tmp"} ${CM_CDPATH:+CDPATH="$CM_CDPATH"} \
         "$bash_abs" "${cm_script:-$script}" "$@") >"$cm_dir/out" 2>"$cm_dir/err" || cm_status=$?
     cm_out=$(cat "$cm_dir/out")
     cm_err=$(cat "$cm_dir/err")
@@ -679,7 +682,7 @@ done_setup() {
     cm_setup "$1"
     rm_stubs
     cm_clone "$cm_dir/clone" home
-    cp "$repo/.devcontainer/scripts/codeo-root.sh" "$cm_dir/clone/.devcontainer/scripts/"
+    cp "$repo/.devcontainer/scripts/codeo-root.sh" "$repo/.devcontainer/scripts/host-mode.sh" "$cm_dir/clone/.devcontainer/scripts/"
     # A silent home-sync.sh, so go and done in clone mode print no sync notice; the sync cases replace or remove it.
     printf '#!/bin/bash\nexit 0\n' >"$cm_dir/clone/.devcontainer/scripts/home-sync.sh"
     mkdir -p "$cm_dir/plug/scripts"

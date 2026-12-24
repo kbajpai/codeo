@@ -13,6 +13,9 @@
   "containerEnv": {
     "GIT_CONFIG_GLOBAL": "/home/dev/.config/git/config"
   },
+  "remoteEnv": {
+    "CODEO_HOST_MODE": "${localEnv:CODEO_HOST_MODE}"
+  },
   "postCreateCommand": "bash .devcontainer/scripts/devcontainer-start.sh",
   "postStartCommand": "bash .devcontainer/scripts/window-title.sh || true",
   "customizations": {

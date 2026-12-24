@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 2
+# codeo-template: 3
 # What role this checkout plays, and whether a codeo skill may run in it. The role comes from the
 # clone folder (the container's Docker name, see folder-check.sh), the workflow lock and the branch,
 # with the codename and the lock's issue number taken from container-name.sh. No container-engine
@@ -156,7 +156,9 @@ case $role in
                 if [[ $kind == home ]]; then
                     echo "$head this is issue #$number's checkout and it holds no lock (role $role); run it in a home checkout."
                 else
-                    echo "$head this is issue #$number's container, its workflow is live and it holds no lock (role $role); re-run bash .devcontainer/scripts/devcontainer-start.sh to take the lock."
+                    as_mode=
+                    [[ $(bash "$(dirname "${BASH_SOURCE[0]}")/host-mode.sh" 2>/dev/null) != agy ]] || as_mode='CODEO_HOST_MODE=agy '
+                    echo "$head this is issue #$number's container, its workflow is live and it holds no lock (role $role); re-run ${as_mode}bash .devcontainer/scripts/devcontainer-start.sh to take the lock."
                 fi ;;
             offbase)
                 if [[ $kind == home ]]; then
