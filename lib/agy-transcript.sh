@@ -51,7 +51,7 @@ codeo_agy_mode_active() {
 # codeo_agy_transcript_resolve: prints the active agy session's transcript path (transcript_full.jsonl
 # preferred, transcript.jsonl fallback) without reading ~/.claude/. Returns 1 when none is found.
 codeo_agy_transcript_resolve() {
-    local p cid rec line l_cid l_root l_path found="" base
+    local p cid rec l_cid l_root l_path found="" base
     if [[ -n ${ANTIGRAVITY_TRANSCRIPT_PATH:-} && -r ${ANTIGRAVITY_TRANSCRIPT_PATH} ]]; then
         printf '%s\n' "$ANTIGRAVITY_TRANSCRIPT_PATH"
         return 0
@@ -140,7 +140,7 @@ codeo_agy_subagent_paths() {
                     break
                 fi
             done
-        done < <(jq -nR '
+        done < <(jq -nrR '
             [inputs | try fromjson catch empty | select(type == "object")] |
             [ .[] | (
                 (.subagent_conversation_id // .subagentConversationId // empty),
@@ -154,7 +154,7 @@ codeo_agy_subagent_paths() {
 # /codeo:<skill> (or reading skills/<skill>/SKILL.md) in an agy JSONL transcript.
 codeo_agy_skill_since() {
     local transcript=$1 skill=$2
-    jq -nR --arg cmd "/codeo:$skill" \
+    jq -nrR --arg cmd "/codeo:$skill" \
         --arg xml "<command-name>/codeo:$skill</command-name>" \
         --arg slash "/$skill" \
         --arg skill_phrase "use the \"$skill\" skill" \
