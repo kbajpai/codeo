@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 66
+# codeo-template: 67
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -470,14 +470,15 @@ cap_init() {
 cap_sink() {
     if [[ -n "$cap_file" ]]; then redact_stream >>"$cap_file"; else redact_stream >&2; fi
 }
-# cap_notices <file>: the actionable lines of a captured log (a TODO, the what-is-left block, a warning, a plugins.sh
-# failure message, never its success lines; never a BuildKit "#<n> " progress line). Keep in step with
+# cap_notices <file>: the actionable lines of a captured log (a TODO, the what-is-left block, the re-run line, a warning,
+# a plugins.sh failure message, never its success lines; never a BuildKit "#<n> " progress line). Keep in step with
 # go_notices in codeo.
 cap_notices() {
     awk '
         /what is left to do, in this order:/ { blk = 1; print; next }
         /^#[0-9]+ / { blk = 0; next }
         /: TODO — / || /warning:/ || /WARNING/ { print; next }
+        /^devcontainer-start: to re-run this script: / { print; next }
         /^plugins: / && !/^plugins: (installed |superpowers, codeo )/ { print; next }
         blk && /^  [0-9]+\. / { print; next }
         { blk = 0 }

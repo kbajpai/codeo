@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 206
+# codeo-template: 207
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -4672,6 +4672,7 @@ go_notices() {
         /what is left to do, in this order:/ { blk = 1; print; next }
         /^#[0-9]+ / { blk = 0; next }
         /: TODO — / || /warning:/ || /WARNING/ { print; next }
+        /^devcontainer-start: to re-run this script: / { print; next }
         /^plugins: / && !/^plugins: (installed |superpowers, codeo )/ { print; next }
         blk && /^  [0-9]+\. / { print; next }
         { blk = 0 }

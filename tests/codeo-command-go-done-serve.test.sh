@@ -1598,12 +1598,13 @@ t_go_quiet_shows_todo_lines_beneath_the_step_line() {
         echo 'warning: x'
         echo
         echo '  2. noise'
+        echo 'devcontainer-start: to re-run this script: CODEO_HOST_MODE=agy bash .devcontainer/scripts/devcontainer-start.sh'
     } >"$cm_dir/hl_err"
     done_run go 5
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
     local after
     after=$(sed -n '/\[7\/7\] container  started/,$p' "$cm_dir/err" | tail -n +2)
-    [[ "$after" == $'devcontainer-start: TODO — add a token\ndevcontainer-start: what is left to do, in this order:\n  1. run claude auth login\nwarning: x' ]] ||
+    [[ "$after" == $'devcontainer-start: TODO — add a token\ndevcontainer-start: what is left to do, in this order:\n  1. run claude auth login\nwarning: x\ndevcontainer-start: to re-run this script: CODEO_HOST_MODE=agy bash .devcontainer/scripts/devcontainer-start.sh' ]] ||
         fail "lines after the step line: $after (stderr: $cm_err)"
     [[ "$cm_err" != *"  2. noise"* ]] || fail "unrelated numbered line shown: $cm_err"
 }

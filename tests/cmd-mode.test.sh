@@ -138,6 +138,7 @@ case "$1" in
             *" exit-with-7") exit 7 ;;
             *devcontainer-start.sh*)
                 echo "devcontainer-start: ready"
+                [[ -z "${STUB_START_ERR:-}" ]] || echo "$STUB_START_ERR" >&2
                 case "$*" in *codeo-tester-113*) echo "lock: took the lock for #113 on ${STUB_BRANCH:-}" ;; esac
                 ;;
         esac
@@ -1742,6 +1743,17 @@ t_service_host_ignores_path() {
     grep -qx "$(start_line 5 '-e CODEO_HOST_MODE=agy ')" <(cm_calls) || fail "file: start exec: $(cm_calls)"
 }
 
+t_quiet_shows_rerun_line() {
+    cm_setup rerunline
+    # cap_notices filters the captured log with awk.
+    ln -sf "$(command -v awk)" "$cm_dir/bin/awk"
+    local line='devcontainer-start: to re-run this script: CODEO_HOST_MODE=agy bash .devcontainer/scripts/devcontainer-start.sh'
+    STUB_START_ERR=$'start noise\n'"$line" CM_HOST_MODE=agy cm_run issue 5 fix/x
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ $cm_err == *"$line"* ]] || fail "no re-run line: $cm_err"
+    [[ $cm_err != *'start noise'* ]] || fail "the output was not quiet: $cm_err"
+}
+
 env_forwarded_when_set() {
     local e='-e CODEO_HOME_SYNC=off -e CODEO_HOME_SYNC_TIMEOUT=3'
     cm_setup envfwd
@@ -1863,6 +1875,7 @@ cases=(
     t_issue_claude_passes_no_host_mode
     t_shell_never_passes_host_mode
     t_service_host_ignores_path
+    t_quiet_shows_rerun_line
     build_adds_the_devcontainer_metadata_label
     metadata_is_skipped_with_one_note_when_jq_fails
     a_reused_image_is_not_rebuilt_for_metadata
