@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 13
+# codeo-template: 14
 # The dev container's postCreateCommand. Trusts the clone (and takes ownership of it when it is on a Docker volume), records the clone as trusted in Claude Code, installs the Claude Code
 # plugins, writes the window title, turns on Claude Code Remote Control (remoteControlAtStartup in the user
 # settings), restores the executable bit the index records on tracked files and turns core.fileMode back on, only on a clone on a Docker volume where the filesystem keeps the bit as set, wires git to the GitHub login, and prints what is still left for the engineer to do
@@ -601,6 +601,18 @@ if [[ $mode == claude ]]; then
             add_todo "$var is set, and Remote Control does not work while it is set: unset it"
         fi
     done
+fi
+
+# 6b. GCP dev-project guardrail: fail closed when GCP credentials or cloud.gcp.allowedProjects are active and
+# the active GCP project is outside the allowlist.
+if [[ -f .devcontainer/scripts/gcp-guard.sh ]]; then
+    gcp_rc=0
+    gcp_out=$(bash .devcontainer/scripts/gcp-guard.sh "$PWD" 2>&1) || gcp_rc=$?
+    if ((gcp_rc != 0)); then
+        gcp_line=${gcp_out%%$'\n'*}
+        echo "devcontainer-start: REFUSED (fail closed) — ${gcp_line#fail: }" >&2
+        exit 1
+    fi
 fi
 
 # 7. Report.
