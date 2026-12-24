@@ -13,18 +13,20 @@
 # nothing. --shard k/N keeps bin k of a greedy deal of those files into N bins (invalid: exit 2). A
 # missing table, comments, stale names and malformed lines are ignored without a word.
 #
-# Every CODEO_* variable except CODEO_TEST_JOBS and CODEO_TEST_TIMES (this runner's own knobs) is unset
-# first, so the suite stays hermetic whatever the caller's environment holds. CODEO_GOLDEN_DIR is one of
-# them: tests/replay.test.sh replays only its synthetic directory here. To replay a project's golden
-# data, run CODEO_GOLDEN_DIR=<dir> bash tests/replay.test.sh directly.
+# Every CODEO_* variable except CODEO_TEST_JOBS, CODEO_TEST_TIMES and CODEO_TEST_PROGRESS (this runner's own
+# knobs; CODEO_TEST_PROGRESS is unset before any test file runs so tests stay hermetic) is unset first.
+# CODEO_GOLDEN_DIR is one of them: tests/replay.test.sh replays only its synthetic directory here. To replay
+# a project's golden data, run CODEO_GOLDEN_DIR=<dir> bash tests/replay.test.sh directly.
 set -euo pipefail
 while IFS= read -r _var; do
     case "$_var" in
-        CODEO_TEST_JOBS | CODEO_TEST_TIMES) ;;
+        CODEO_TEST_JOBS | CODEO_TEST_TIMES | CODEO_TEST_PROGRESS) ;;
         CODEO_*) unset "$_var" ;;
     esac
 done < <(compgen -e)
 unset _var
+progress="${CODEO_TEST_PROGRESS:-}"
+unset CODEO_TEST_PROGRESS
 
 dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 patterns=()
@@ -65,7 +67,7 @@ cpu_count() {
 }
 jobs="${CODEO_TEST_JOBS:-$(cpu_count)}"
 logs=$(mktemp -d)
-mkdir -p "$logs/xdg"
+mkdir -p "$logs/xdg" "$logs/.done"
 export XDG_CONFIG_HOME="$logs/xdg"
 trap 'rm -rf "$logs"' EXIT
 
@@ -140,19 +142,45 @@ fi
 ran="${#ordered[@]}"
 
 run_one() {
-    local name
+    local name t0 rc=0 secs res n _f
     name=$(basename "$1")
-    local t0
     t0=$(date +%s)
-    bash "$1" >"$2/$name.log" 2>&1 || : >"$2/$name.failed"
+    bash "$1" >"$2/$name.log" 2>&1 || rc=$?
+    secs=$(( $(date +%s) - t0 ))
+    if ((rc != 0)); then
+        : >"$2/$name.failed"
+        res=FAIL
+    else
+        res=ok
+    fi
     if [[ -n "${CODEO_TEST_TIMES:-}" ]]; then
-        echo $(( $(date +%s) - t0 )) >"$2/$name.secs"
+        echo "$secs" >"$2/$name.secs"
+    fi
+    if [[ "${4:-}" == 1 ]]; then
+        if command -v flock >/dev/null 2>&1; then
+            (
+                flock 9
+                : >"$2/.done/$name"
+                n=0
+                for _f in "$2/.done"/*; do [[ -e "$_f" ]] && n=$((n + 1)); done
+                printf '[%d/%d] %s %s (%ds)\n' "$n" "$3" "$name" "$res" "$secs"
+            ) 9>>"$2/.progress.flock"
+        else
+            while ! mkdir "$2/.progress.lock" 2>/dev/null; do
+                read -r -t 0.02 _ <> <(:) 2>/dev/null || sleep 1
+            done
+            : >"$2/.done/$name"
+            n=0
+            for _f in "$2/.done"/*; do [[ -e "$_f" ]] && n=$((n + 1)); done
+            printf '[%d/%d] %s %s (%ds)\n' "$n" "$3" "$name" "$res" "$secs"
+            rmdir "$2/.progress.lock" 2>/dev/null || true
+        fi
     fi
 }
 export -f run_one
 
 if [[ "$ran" -gt 0 ]]; then
-    printf '%s\0' "${ordered[@]}" | xargs -0 -P "$jobs" -I{} bash -c 'run_one "$1" "$2"' _ {} "$logs"
+    printf '%s\0' "${ordered[@]}" | xargs -0 -P "$jobs" -I{} bash -c 'run_one "$1" "$2" "$3" "$4"' _ {} "$logs" "$ran" "$progress"
 fi
 
 # CODEO_TEST_TIMES=<non-empty>: print the ten slowest files (seconds, slowest first, ties by name) and totals.

@@ -244,4 +244,19 @@ done
 union=$(printf '%s\n' "$union" | sed '/^$/d' | LC_ALL=C sort)
 [[ "$union" == "$real_files" ]] || fail "the six real shards are not a partition of tests/*.test.sh"
 
+# CODEO_TEST_PROGRESS=1: opt-in per-file progress lines (ok and FAIL), hermetic (never leaks to test files),
+# and default output unchanged without it.
+printf '#!/usr/bin/env bash\n[[ -z ${CODEO_TEST_PROGRESS+set} ]] || { echo "CODEO_TEST_PROGRESS leaked"; exit 1; }\necho ok\n' > "$scratch/tests/prog_ok.test.sh"
+out=$(CODEO_TEST_PROGRESS=1 bash "$runner" alpha prog_ok 2>&1) || fail "progress passing run should exit 0: $out"
+[[ "$out" =~ \[1/2\]\ (alpha|prog_ok)\.test\.sh\ ok\ \([0-9]+s\) ]] || fail "missing [1/2] progress line: $out"
+[[ "$out" =~ \[2/2\]\ (alpha|prog_ok)\.test\.sh\ ok\ \([0-9]+s\) ]] || fail "missing [2/2] progress line: $out"
+rc=0
+out=$(CODEO_TEST_PROGRESS=1 bash "$runner" alpha beta 2>&1) || rc=$?
+[[ "$rc" -ne 0 ]] || fail "progress failing run should exit non-zero"
+[[ "$out" =~ \[[12]/2\]\ beta\.test\.sh\ FAIL\ \([0-9]+s\) ]] || fail "missing FAIL progress line: $out"
+[[ "$out" =~ \[[12]/2\]\ alpha\.test\.sh\ ok\ \([0-9]+s\) ]] || fail "missing ok progress line beside FAIL: $out"
+out=$(bash "$runner" alpha prog_ok 2>&1) || fail "default run should exit 0: $out"
+[[ "$out" != *"[1/2]"* && "$out" != *"[2/2]"* ]] || fail "without CODEO_TEST_PROGRESS no progress line should print: $out"
+rm -f "$scratch/tests/prog_ok.test.sh"
+
 echo "all cases passed"

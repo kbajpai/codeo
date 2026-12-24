@@ -19,6 +19,8 @@ trap cleanup EXIT
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck source=fixtures/gate-lib.sh
 source "$plugin_root/tests/fixtures/gate-lib.sh"
+# shellcheck source=portable-helpers.sh
+source "$plugin_root/tests/portable-helpers.sh"
 
 state_dir() { echo "$work/.git/codeo/gate"; }
 
@@ -484,7 +486,7 @@ t_tests_gate_runs_without_host_codeo_variables() {
     gate_pr 7 "tests/run.sh=$(printf 'env | grep "^CODEO_" | sort > "%s/env.seen"' "$scratch")"
     out=$(cd "$work" && CODEO_GATE_MAC_HOST=nowhere.invalid CODEO_SBX=true CODEO_TEST_JOBS=3 PATH="$gate_path" bash "$gate_bin" run 7 2>"$scratch/err") && rc=0 || rc=$?
     assert_eq "rc" 0 "$rc"
-    assert_eq "only the runner's knob survives" "CODEO_TEST_JOBS=3" "$(<"$scratch/env.seen")"
+    assert_eq "only the runner's knobs survive" $'CODEO_TEST_JOBS=3\nCODEO_TEST_PROGRESS=1' "$(<"$scratch/env.seen")"
 }
 
 t_a_pr_cannot_replace_the_qc_verdict_script() {
@@ -622,7 +624,7 @@ t_green_run_merges_with_match_head_commit() {
     assert_clean "merged"
 }
 
-status_states() { gh_statuses | awk '{print $2}' | tr '\n' ' '; }
+status_states() { gh_statuses | awk '{print $2}' | uniq | tr '\n' ' '; }
 
 t_green_run_posts_pending_then_success_before_the_merge() {
     gate_setup '{"mode":"local"}'
@@ -664,7 +666,7 @@ t_no_merge_never_posts_success() {
     gate_pr 7
     gate_run run 7 --no-merge
     assert_eq "rc" 0 "$rc"
-    assert_eq "states" "pending pending " "$(status_states)"
+    assert_eq "states" "pending " "$(status_states)"
     assert_contains "description" "validated with --no-merge; not merged" "$(gh_statuses)"
 }
 
@@ -686,7 +688,7 @@ t_moved_leaves_pending() {
         gate_pr 7 "tests/run.sh=$("$mover")"
         gate_run run 7
         assert_eq "$mover rc" 3 "$rc"
-        assert_eq "$mover states" "pending pending " "$(status_states)"
+        assert_eq "$mover states" "pending " "$(status_states)"
         assert_contains "$mover description" "re-validation pending" "$(gh_statuses)"
     done
 }
@@ -2356,6 +2358,129 @@ t_run_emits_phase_progress_on_stderr_without_ansi() {
     assert_lacks "CODEO_PROGRESS=0 silences progress" "trial merge" "$err"
 }
 
+t_live_progress_tty_counts_and_first_failure() {
+    command -v script >/dev/null 2>&1 || return 0
+    gate_setup '{"mode":"local"}'
+    gate_pr 7 'tests/run.sh=#!/usr/bin/env bash
+echo "[1/3] alpha.test.sh ok (1s)"
+read -r -t 1.2 _ <> <(:) || true
+echo "[2/3] broken.test.sh FAIL (1s)"
+read -r -t 1.2 _ <> <(:) || true
+echo "[3/3] gamma.test.sh ok (1s)"
+exit 1'
+    local pty="$scratch/pty_run" tty="$scratch/gate-tty.log" runsh="$scratch/gate-pty-run.sh"
+    make_pty_run "$pty" "$(command -v bash)"
+    cat >"$runsh" <<RUN
+#!/usr/bin/env bash
+cd "$work"
+export PATH="$gate_path" GH_STATE="$GH_STATE" GATE_LOG="$GATE_LOG"
+unset CODEO_PROGRESS
+exec bash "$plugin_root/scripts/gate.sh" run 7
+RUN
+    chmod +x "$runsh"
+    "$pty" "$tty" "bash $runsh" </dev/null >/dev/null 2>&1 || true
+    local body
+    body=$(<"$tty")
+    assert_contains "tty shows test counts" "1/3 (0 failed)" "$body"
+    assert_contains "tty shows last file" "last: alpha.test.sh" "$body"
+    assert_contains "tty shows early first failure notice" "first failure: broken.test.sh" "$body"
+}
+
+t_non_tty_heartbeat_plain_and_progress_off_silent() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7 'tests/run.sh=#!/usr/bin/env bash
+echo "[1/2] first.test.sh ok (1s)"
+read -r -t 2.2 _ <> <(:) || true
+echo "[2/2] second.test.sh ok (1s)"
+exit 0'
+    CODEO_GATE_HEARTBEAT=1 gate_run run 7
+    assert_eq "rc" 0 "$rc"
+    assert_contains "heartbeat prints counts" "1/2 (0 failed)" "$err"
+    assert_eq "no ANSI on non-tty" 0 "$(printf '%s' "$err" | grep -c $'\033' || true)"
+    assert_eq "no CR on non-tty" 0 "$(printf '%s' "$err" | grep -c $'\r' || true)"
+
+    gate_setup '{"mode":"local"}'
+    gate_pr 7 'tests/run.sh=#!/usr/bin/env bash
+echo "[1/2] first.test.sh ok (1s)"
+read -r -t 2.2 _ <> <(:) || true
+echo "[2/2] second.test.sh ok (1s)"
+exit 0'
+    CODEO_PROGRESS=0 CODEO_GATE_HEARTBEAT=1 gate_run run 7
+    assert_eq "progress=0 rc" 0 "$rc"
+    assert_eq "progress=0 prints no stderr progress" "" "$err"
+}
+
+t_older_run_sh_without_progress_passes_gate() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7 'tests/run.sh=#!/usr/bin/env bash
+# Older runner ignores CODEO_TEST_PROGRESS and emits no progress lines.
+echo "all cases passed"
+exit 0'
+    gate_run run 7
+    assert_eq "rc" 0 "$rc"
+    assert_eq "merged" 1 "$(gh_calls | grep -c '^pr merge')"
+}
+
+t_status_shows_active_phase_and_handles_older_gate_run() {
+    gate_setup '{"mode":"local"}'
+    local st
+    st=$(state_dir)
+    mkdir -p "$st"
+    # Older gate.run without phase= still works cleanly
+    start_holder
+    gate_run status
+    assert_eq "legacy status rc" 0 "$rc"
+    assert_contains "legacy busy line" "busy: PR #9, pid 4242," "$out"
+    assert_lacks "legacy has no phase field" "phase:" "$out"
+    echo x >"$holder_fifo" 2>/dev/null || true
+    holder_fifo=
+    sleep 0.2
+
+    # Active run with CODEO_PROGRESS=0 still updates gate.run with phase and live counts
+    local hold="$scratch/phase.hold" ready="$scratch/phase.ready"
+    gate_pr 7 "tests/run.sh=#!/usr/bin/env bash
+echo '[1/4] one.test.sh ok (1s)'
+: >'$ready'
+for _ in \$(seq 200); do [[ -e '$hold' ]] && break; read -r -t 0.1 _ <> <(:) || true; done
+echo '[4/4] four.test.sh ok (1s)'
+exit 0"
+    (cd "$work" && PATH="$gate_path" CODEO_PROGRESS=0 bash "$plugin_root/scripts/gate.sh" run 7 >/dev/null 2>&1) &
+    local rpid=$!
+    for _ in $(seq 100); do
+        [[ -e "$ready" ]] && grep -q '^phase=tests (1/4)' "$st/gate.run" 2>/dev/null && break
+        sleep 0.1
+    done
+    gate_run status
+    : >"$hold"
+    wait "$rpid" || true
+    assert_eq "active status rc" 0 "$rc"
+    assert_contains "active status shows phase and counts" "busy: PR #7, phase: tests (1/4), pid " "$out"
+}
+
+t_pending_phase_descriptions_never_after_success_and_dry_run_quiet() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    gate_run run 7
+    assert_eq "rc" 0 "$rc"
+    local statuses
+    statuses=$(gh_statuses)
+    assert_contains "qc-verdict pending" "pending running qc-verdict" "$statuses"
+    assert_contains "containers pending" "pending running containers" "$statuses"
+    assert_contains "shellcheck pending" "pending running shellcheck" "$statuses"
+    assert_contains "tests pending" "pending running tests" "$statuses"
+    # No pending status after success
+    local after_success
+    after_success=$(awk 'seen { print } $2 == "success" { seen = 1 }' <<<"$statuses")
+    assert_eq "nothing after success on green merge" "" "$after_success"
+
+    # --dry-run writes no statuses at all
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    gate_run run 7 --dry-run
+    assert_eq "dry-run rc" 0 "$rc"
+    assert_eq "dry-run zero statuses" "" "$(gh_statuses)"
+}
+
 cases=(
     t_run_emits_phase_progress_on_stderr_without_ansi
     t_no_args_and_unknown_subcommand_exit_2
@@ -2501,6 +2626,11 @@ cases=(
     t_signal_during_the_success_write_overwrites_it
     t_hangup_after_success_overwrites_it
     t_main_moving_during_a_merge_retry_stops_the_merge
+    t_live_progress_tty_counts_and_first_failure
+    t_non_tty_heartbeat_plain_and_progress_off_silent
+    t_older_run_sh_without_progress_passes_gate
+    t_status_shows_active_phase_and_handles_older_gate_run
+    t_pending_phase_descriptions_never_after_success_and_dry_run_quiet
 )
 ran=0
 for c in "${cases[@]}"; do

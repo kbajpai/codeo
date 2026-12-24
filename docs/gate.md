@@ -202,11 +202,19 @@ stateDiagram-v2
 | State | Description | Written when |
 |---|---|---|
 | `pending` | `validating` | A run accepts the pull request. A refused one (exit 2) gets no status, and neither does a busy lock (exit 75). |
+| `pending` | `running <phase>` (for example `running tests + mac (<host>)`, `waiting on mac (<host>)`, `running agy review`) | Updated on each major phase transition (never per test file, capped at 140 characters, warning-only on failure, never after `success`, skipped on `--dry-run`). |
 | `pending` | `re-validation pending` | The head or `origin/main` moved (exit 3). |
 | `pending` | `validated with --no-merge; not merged` | A `--no-merge` run passed. |
 | `failure` | `gate <name> failed` | A gate failed, or the trial merge conflicted (exit 1). |
 | `success` | `all gates passed` | Only in a merging run, after the last re-check of the head and `origin/main`, just before `gh pr merge`. |
 | `error` | `run stopped before the merge; not merged` | The run ends with exit 4, or stops with a non-zero exit after `success` and before the merge. A head or `origin/main` that moves at the merge (exit 3) posts `pending` instead. |
+
+### Live progress and `codeo gate status`
+
+- **Test progress (`CODEO_TEST_PROGRESS=1`):** `codeo gate` runs `tests/run.sh` (and `tests/mac-check.sh`) with `CODEO_TEST_PROGRESS=1`, which prints `[done/total] <name> ok|FAIL (<secs>s)` as each test file finishes while keeping test files hermetic (`CODEO_TEST_PROGRESS` is unset before each test file executes). Without `CODEO_TEST_PROGRESS=1`, `tests/run.sh` output is unchanged. Older trial trees whose `tests/run.sh` ignores `CODEO_TEST_PROGRESS` still pass and show elapsed time without counts.
+- **Terminal progress:** When stderr is a terminal (`CODEO_PROGRESS` not `0`), `codeo gate run`, `next`, and `watch` display live test counts, failed count, the last finished file, and the Mac's state/counts (for example `tests 42/152 (0 failed) · last: doctor-3.test.sh [mac: 6/12 on studio.lan] (1m 48s)`), honoring `NO_COLOR`. A lasting notice is printed immediately on the first failed Linux or Mac test file and when the Mac finishes while Linux tests are still running.
+- **Non-terminal heartbeats (`CODEO_GATE_HEARTBEAT`):** When stderr is not a terminal (e.g. `systemd` / `journalctl -f`), long phases emit plain heartbeat lines (no ANSI escapes and no carriage returns) every `CODEO_GATE_HEARTBEAT` seconds (positive integer, default `30`), plus plain early-failure notices. An idle `watch` prints no heartbeats. Setting `CODEO_PROGRESS=0` suppresses all progress and heartbeat output.
+- **Active phase in `codeo gate status`:** While a run holds the lock, `gate.run` is replaced atomically on every phase change and live count update (even when `CODEO_PROGRESS=0`), and `codeo gate status` reports `busy: PR #<N>, phase: <phase>, pid <pid>, since <time>`. An older `gate.run` containing only `pid`, `pr`, and `started` continues to work cleanly.
 
 A run stopped by `TERM`, `INT` or `HUP` after `success` checks GitHub first and posts `error` unless the pull request is already `MERGED`; stopped before `success`, its status stays `pending`. `SIGKILL` or a power loss runs no cleanup, so the status stays as last written, `success` included. A failed `error`, `pending` or `failure` write (for example a network outage that fails both the merge and the `error` write) can also leave `success` on the head until a later run overwrites it.
 
