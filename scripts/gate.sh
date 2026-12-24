@@ -238,6 +238,58 @@ gate_kill_group() {
 }
 
 gate_prog_spin_pid=
+gate_run_pid=
+gate_run_pr=
+gate_run_started=
+
+# gate_run_write <phase>: atomically replace gate.run with pid, pr, started, and current phase so readers
+# (codeo gate status) never see a partial file. Works regardless of CODEO_PROGRESS.
+gate_run_write() {
+    local phase=${1:-} tmp
+    [[ -n ${gate_run_file:-} && -n ${gate_run_started:-} ]] || return 0
+    tmp="$gate_run_file.tmp.${gate_run_pid:-$$}.${BASHPID:-$$}"
+    if printf 'pid=%s\npr=%s\nstarted=%s\nphase=%s\n' "${gate_run_pid:-$$}" "${gate_run_pr:-}" "$gate_run_started" "$phase" > "$tmp" 2> /dev/null; then
+        mv -f "$tmp" "$gate_run_file" 2> /dev/null || rm -f "$tmp"
+    else
+        rm -f "$tmp"
+    fi
+}
+
+# gate_fmt_secs <secs>: format elapsed seconds as "48s" or "1m 48s".
+gate_fmt_secs() {
+    local s=$1
+    if ((s >= 60)); then
+        printf '%dm %02ds' $((s / 60)) $((s % 60))
+    else
+        printf '%ds' "$s"
+    fi
+}
+
+# gate_parse_progress <log-file>: parse "[done/total] <name> ok|FAIL (<secs>s)" lines and mac completion
+# from <log-file>; prints 6 tab-separated fields: done, total, failed, last_file, first_fail, mac_done.
+gate_parse_progress() {
+    local f=$1
+    if [[ -z $f || ! -r $f ]]; then
+        printf '0\t0\t0\t\t\t\n'
+        return 0
+    fi
+    awk '
+        /^\[[0-9]+\/[0-9]+\] [^ ]+ (ok|FAIL) \([0-9]+s\)$/ {
+            s = $1; gsub(/^\[|\]$/, "", s)
+            split(s, a, "/")
+            done = a[1] + 0; total = a[2] + 0
+            last = $2
+            if ($3 == "FAIL") {
+                failed++
+                if (first_fail == "") first_fail = $2
+            }
+            next
+        }
+        /^mac-check: suites ok / { mac_done = "ok"; next }
+        /^mac-check: suites FAILED / { mac_done = "FAILED"; next }
+        END { printf "%d\t%d\t%d\t%s\t%s\t%s\n", done + 0, total + 0, failed + 0, last, first_fail, mac_done }
+    ' "$f" 2> /dev/null || printf '0\t0\t0\t\t\t\n'
+}
 
 gate_prog_is_tty() {
     [[ -t 2 && ${CODEO_PROGRESS:-} != 0 ]]
@@ -256,65 +308,171 @@ gate_prog_spin_stop() {
             if [[ -z ${NO_COLOR:-} ]]; then
                 printf '\r\033[K' >&2 2> /dev/null || true
             else
-                printf '\r%72s\r' '' >&2 2> /dev/null || true
+                printf '\r%96s\r' '' >&2 2> /dev/null || true
             fi
         fi
     fi
 }
 
+# gate_prog_notice <kind:warn|pass|fail> <phase> <text>: emit a lasting notice line (clearing the active
+# TTY spinner line first when on a terminal; plain line with no ANSI/CR otherwise).
+gate_prog_notice() {
+    local kind=$1 phase=$2 text=$3 mark='!' code=31
+    [[ ${CODEO_PROGRESS:-} != 0 ]] || return 0
+    case $kind in
+        pass) mark='✓' code=32 ;;
+        fail) mark='✗' code=31 ;;
+        *) mark='!' code=31 ;;
+    esac
+    if gate_prog_use_color; then
+        printf '\r\033[K  \033[%sm%s\033[0m %-16s %s\n' "$code" "$mark" "$phase" "$text" >&2 2> /dev/null || true
+    elif gate_prog_is_tty; then
+        printf '\r%96s\r  %s %-16s %s\n' '' "$mark" "$phase" "$text" >&2 2> /dev/null || true
+    else
+        printf 'codeo gate: %-16s %s\n' "$phase" "$text" >&2 2> /dev/null || true
+    fi
+}
+
+# gate_prog_spin_start <phase> <base_msg> [<linux_log>] [<mac_log>] [<mac_host>]:
+# Background watcher for an active phase: updates gate.run with live test/Mac counts (even when
+# CODEO_PROGRESS=0), draws live progress on a TTY, emits early-failure and Mac-finished notices, and
+# prints plain periodic heartbeats on non-TTY stderr (every CODEO_GATE_HEARTBEAT seconds, default 30).
 gate_prog_spin_start() {
-    local label=$1
+    local phase=$1 base_msg=$2 llog=${3:-} mlog=${4:-} mhost=${5:-}
     gate_prog_spin_stop
-    gate_prog_is_tty || return 0
+    # When CODEO_PROGRESS=0 and there are no progress logs to follow, no watcher is needed.
+    if [[ ${CODEO_PROGRESS:-} == 0 && -z $llog && -z $mlog ]]; then
+        return 0
+    fi
+    local hb=${CODEO_GATE_HEARTBEAT:-30}
+    [[ $hb =~ ^[1-9][0-9]*$ ]] || hb=30
     (
-        sp=""
-        trap '[ -z "$sp" ] || kill "$sp" 2>/dev/null || true; exit 0' INT TERM HUP
-        local frames='-\|/' i=0 elapsed=0 f
+        trap 'exit 0' INT TERM HUP
+        local frames='-\|/' i=0 start_s=$SECONDS elapsed=0 next_hb=$hb f ef line rphase
+        local l_done=0 l_tot=0 l_fail=0 l_last="" l_ff=""
+        local m_done=0 m_tot=0 m_fail=0 m_last="" m_ff="" m_md=""
+        local l_fail_noted=0 m_fail_noted=0 m_done_noted=0 last_rphase=""
+        local is_tty=0
+        gate_prog_is_tty && is_tty=1
         while :; do
-            f=${frames:$((i % 4)):1}
-            if [[ -z ${NO_COLOR:-} ]]; then
-                printf '\r  %s %s (%ds)\033[K' "$f" "$label" "$elapsed" >&2 2> /dev/null || exit 0
-            else
-                printf '\r  %s %s (%ds)   ' "$f" "$label" "$elapsed" >&2 2> /dev/null || exit 0
+            elapsed=$((SECONDS - start_s))
+            if [[ -n $llog ]]; then
+                IFS=$'\t' read -r l_done l_tot l_fail l_last l_ff _ <<< "$(gate_parse_progress "$llog")"
             fi
-            sleep 1 &
-            sp=$!
-            wait "$sp" || exit 0
-            sp=""
+            if [[ -n $mlog ]]; then
+                IFS=$'\t' read -r m_done m_tot m_fail m_last m_ff m_md <<< "$(gate_parse_progress "$mlog")"
+            fi
+            ef=$(gate_fmt_secs "$elapsed")
+            # Build phase string for gate.run and live display line.
+            rphase=$phase
+            line=$base_msg
+            if [[ $phase == tests ]]; then
+                if ((l_tot > 0)); then
+                    line="$l_done/$l_tot ($l_fail failed)"
+                    [[ -z $l_last ]] || line+=" · last: $l_last"
+                    rphase="tests ($l_done/$l_tot)"
+                else
+                    line="running tests/run.sh..."
+                    rphase="tests"
+                fi
+                if [[ -n $mlog ]]; then
+                    if [[ $m_md == ok ]]; then
+                        line+=" [mac: done on $mhost]"
+                        rphase+=" + mac (done)"
+                    elif [[ $m_md == FAILED ]]; then
+                        line+=" [mac: failed on $mhost]"
+                        rphase+=" + mac (failed)"
+                    elif ((m_tot > 0)); then
+                        line+=" [mac: $m_done/$m_tot on $mhost]"
+                        rphase+=" + mac ($m_done/$m_tot)"
+                    else
+                        line+=" [mac: running on $mhost]"
+                        rphase+=" + mac"
+                    fi
+                fi
+            elif [[ $phase == mac ]]; then
+                if ((m_tot > 0)); then
+                    line="$m_done/$m_tot ($m_fail failed)"
+                    [[ -z $m_last ]] || line+=" · last: $m_last"
+                    line+=" on $mhost"
+                    rphase="mac ($m_done/$m_tot)"
+                else
+                    line=$base_msg
+                    rphase="mac"
+                fi
+            fi
+            if [[ $rphase != "$last_rphase" ]]; then
+                gate_run_write "$rphase"
+                last_rphase=$rphase
+            fi
+            # Early failure and Mac-finished lasting notices (both TTY and non-TTY, when progress is enabled).
+            if [[ ${CODEO_PROGRESS:-} != 0 ]]; then
+                if ((l_fail > 0 && l_fail_noted == 0)); then
+                    l_fail_noted=1
+                    gate_prog_notice warn "$phase" "first failure: $l_ff ($l_done/$l_tot, $ef)"
+                fi
+                if ((m_fail > 0 && m_fail_noted == 0)); then
+                    m_fail_noted=1
+                    gate_prog_notice warn mac "first failure on $mhost: $m_ff ($m_done/$m_tot, $ef)"
+                fi
+                if [[ $phase == tests && -n $mlog && -n $m_md && $m_done_noted -eq 0 ]]; then
+                    m_done_noted=1
+                    if [[ $m_md == ok ]]; then
+                        gate_prog_notice pass mac "finished on $mhost while tests still running ($ef)"
+                    else
+                        gate_prog_notice fail mac "failed on $mhost while tests still running ($ef)"
+                    fi
+                fi
+                if ((is_tty)); then
+                    f=${frames:$((i % 4)):1}
+                    if [[ -z ${NO_COLOR:-} ]]; then
+                        printf '\r  %s %-16s %s (%s)\033[K' "$f" "$phase" "$line" "$ef" >&2 2> /dev/null || exit 0
+                    else
+                        printf '\r  %s %-16s %s (%s)   ' "$f" "$phase" "$line" "$ef" >&2 2> /dev/null || exit 0
+                    fi
+                elif ((elapsed >= next_hb)); then
+                    printf 'codeo gate: %-16s %s (%s)\n' "$phase" "$line" "$ef" >&2 2> /dev/null || exit 0
+                    next_hb=$((elapsed + hb))
+                fi
+            fi
+            # Pure-bash 1s tick (no external sleep child, instant signal exit, never touches test sleep stubs).
+            read -r -t 1 _ <> <(:) 2> /dev/null || true
             i=$((i + 1))
-            elapsed=$((elapsed + 1))
         done
     ) < /dev/null 9>&- &
     gate_prog_spin_pid=$!
 }
 
-# gate_prog_start <phase> <msg>: announce a phase on stderr (TTY spinner, or plain line on non-TTY).
+# gate_prog_start <phase> <msg> [<linux_log>] [<mac_log>] [<mac_host>]: announce a phase on stderr, update
+# gate.run, and start the live progress/heartbeat watcher.
 gate_prog_start() {
-    local phase=$1 msg=$2
-    [[ ${CODEO_PROGRESS:-} != 0 ]] || return 0
-    if gate_prog_is_tty; then
-        gate_prog_spin_start "$(printf '%-16s %s' "$phase" "$msg")"
-    else
-        printf 'codeo gate: %-16s %s\n' "$phase" "$msg" >&2 2> /dev/null || true
+    local phase=$1 msg=$2 llog=${3:-} mlog=${4:-} mhost=${5:-}
+    gate_run_write "$phase"
+    if [[ ${CODEO_PROGRESS:-} != 0 ]]; then
+        if ! gate_prog_is_tty; then
+            printf 'codeo gate: %-16s %s\n' "$phase" "$msg" >&2 2> /dev/null || true
+        fi
     fi
+    gate_prog_spin_start "$phase" "$msg" "$llog" "$mlog" "$mhost"
 }
 
 # gate_prog_settle <pass|fail|skip> <phase> <detail> <secs>: settle a completed phase on stderr.
 gate_prog_settle() {
-    local kind=$1 phase=$2 detail=$3 secs=$4 mark code=""
+    local kind=$1 phase=$2 detail=$3 secs=$4 mark code="" ef
     gate_prog_spin_stop
     [[ ${CODEO_PROGRESS:-} != 0 ]] || return 0
+    ef=$(gate_fmt_secs "$secs")
     case $kind in
         pass) mark='✓' code=32 ;;
         fail) mark='✗' code=31 ;;
         *) mark='-' code=33 ;;
     esac
     if gate_prog_use_color; then
-        printf '  \033[%sm%s\033[0m %-16s %s (%ss)\n' "$code" "$mark" "$phase" "$detail" "$secs" >&2 2> /dev/null || true
+        printf '  \033[%sm%s\033[0m %-16s %s (%s)\n' "$code" "$mark" "$phase" "$detail" "$ef" >&2 2> /dev/null || true
     elif gate_prog_is_tty; then
-        printf '  %s %-16s %s (%ss)\n' "$mark" "$phase" "$detail" "$secs" >&2 2> /dev/null || true
+        printf '  %s %-16s %s (%s)\n' "$mark" "$phase" "$detail" "$ef" >&2 2> /dev/null || true
     else
-        printf 'codeo gate: %-16s %s (%ss)\n' "$phase" "$detail" "$secs" >&2 2> /dev/null || true
+        printf 'codeo gate: %-16s %s (%s)\n' "$phase" "$detail" "$ef" >&2 2> /dev/null || true
     fi
 }
 
@@ -366,8 +524,11 @@ gate_lock_take() {
     gate_run_file=$state/gate.run
     gate_state=$state
     gate_lock_held=1
+    gate_run_pid=$$
+    gate_run_pr=$pr
+    gate_run_started=$(date +%s)
     wt_cleanup # sweep what a crashed run left
-    printf 'pid=%s\npr=%s\nstarted=%s\n' "$$" "$pr" "$(date +%s)" > "$gate_run_file"
+    gate_run_write "starting"
     return 0
 }
 
@@ -550,6 +711,13 @@ gate_status_warn() {
     return 0
 }
 
+# gate_status_phase <description>: update the pending codeo/gate description on a major phase transition.
+# Never writes after success, never writes on --dry-run (gate_status_sha is empty), and a failure is a warning.
+gate_status_phase() {
+    [[ -n $gate_status_sha && $gate_status_last != success ]] || return 0
+    gate_status_warn pending "$1"
+}
+
 # gate_status_perm_error <msg>: returns 0 when gh's error indicates a permanent permission/scope/resource failure
 # (so running gates would only end in a failed success write), 1 for transient errors.
 gate_status_perm_error() {
@@ -667,17 +835,27 @@ trial_merge() {
 # command's status. The child never inherits the lock fd. The command starts with default INT and QUIT (a
 # background job of a non-interactive shell starts with both ignored).
 gate_exec() {
-    local name=$1 dir=$2 key log start rc=0 secs msg
+    local name=$1 dir=$2 key log start rc=0 secs msg llog="" mlog="" mhost="" status_desc=""
     shift 2
     key=${name//-/_}
     log=$gate_state/logs/$gate_pr_number/$name.log
     mkdir -p "${log%/*}"
     start=$(date +%s)
     msg="running..."
-    if [[ $name == tests && $MAC_STATE == running ]]; then
-        msg="running tests/run.sh... [mac: running on $g_mac_host]"
+    status_desc="running $name"
+    if [[ $name == tests ]]; then
+        llog=$log
+        if [[ $MAC_STATE == running ]]; then
+            msg="running tests/run.sh... [mac: running on $g_mac_host]"
+            mlog=$gate_state/logs/$gate_pr_number/mac.log
+            mhost=$g_mac_host
+            status_desc="running tests + mac ($g_mac_host)"
+        fi
+    elif [[ $name == review ]]; then
+        status_desc="running agy review"
     fi
-    gate_prog_start "$name" "$msg"
+    gate_status_phase "$status_desc"
+    gate_prog_start "$name" "$msg" "$llog" "$mlog" "$mhost"
     (cd "$dir" && trap - INT QUIT && exec setsid --wait "$@") > "$log" 2>&1 9>&- &
     gate_child=$!
     wait "$gate_child" || rc=$?
@@ -821,7 +999,8 @@ mac_wait() {
     local rc=0 pre=
     [[ $MAC_STATE != none ]] || return 0
     if [[ $MAC_STATE == running ]]; then
-        gate_prog_start mac "waiting on $g_mac_host..."
+        gate_status_phase "waiting on mac ($g_mac_host)"
+        gate_prog_start mac "waiting on $g_mac_host..." "" "$gate_state/logs/$gate_pr_number/mac.log" "$g_mac_host"
         wait "$gate_mac_child" || rc=$?
         gate_mac_child=
     else
@@ -916,7 +1095,7 @@ run_gates() {
             tests)
                 mac_start
                 gate_codeo_strip
-                gate_exec "$name" "$trial_wt" env ${gate_strip[@]+"${gate_strip[@]}"} bash tests/run.sh || rc=$?
+                gate_exec "$name" "$trial_wt" env ${gate_strip[@]+"${gate_strip[@]}"} CODEO_TEST_PROGRESS=1 bash tests/run.sh || rc=$?
                 if ((rc == 0)); then
                     mac_wait
                 else
@@ -1542,12 +1721,18 @@ cmd_status() {
         pid=$(sed -n 's/^pid=//p' "$state/gate.run" 2> /dev/null | head -n 1)
         hpr=$(sed -n 's/^pr=//p' "$state/gate.run" 2> /dev/null | head -n 1)
         since=$(sed -n 's/^started=//p' "$state/gate.run" 2> /dev/null | head -n 1)
+        local phase
+        phase=$(sed -n 's/^phase=//p' "$state/gate.run" 2> /dev/null | head -n 1)
         if [[ $since =~ ^[0-9]+$ ]]; then
             since=$(gate_when "$since")
         else
             since=unknown
         fi
-        echo "codeo gate: lock: busy: PR #${hpr:-?}, pid ${pid:-?}, since $since"
+        if [[ -n $phase ]]; then
+            echo "codeo gate: lock: busy: PR #${hpr:-?}, phase: $phase, pid ${pid:-?}, since $since"
+        else
+            echo "codeo gate: lock: busy: PR #${hpr:-?}, pid ${pid:-?}, since $since"
+        fi
     else
         echo "codeo gate: lock: free"
     fi
