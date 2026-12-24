@@ -589,6 +589,32 @@ if [[ -n ${3:-} ]]; then
     jq -n -L "$plugin_lib" --arg s "$since" 'include "epoch"; $s | epoch' >/dev/null 2>&1 || die "--since is not an ISO-8601 time: $since"
 fi
 
+# shellcheck source=../lib/engine.sh
+source "$plugin_lib/engine.sh"
+# shellcheck source=../lib/agy-runs.sh
+source "$plugin_lib/agy-runs.sh"
+# shellcheck source=../lib/agy-transcript.sh
+source "$plugin_lib/agy-transcript.sh"
+
+if codeo_agy_mode_active; then
+    transcript=$(codeo_agy_transcript_resolve) || die "no agy transcript found for this session"
+    if [[ -z $since ]]; then
+        since=$(codeo_agy_skill_since "$transcript" "$skill")
+        [[ -n $since ]] || die "/codeo:$skill was not invoked in this session; pass --since"
+    fi
+    end=${CODEO_CLOCK_NOW:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}
+    cid=${ANTIGRAVITY_CONVERSATION_ID:-${ANTIGRAVITY_ROOT_CONVERSATION_ID:-}}
+    agy_rows=$(codeo_agy_rows "$cid" "$since" "$end" 2>/dev/null) || agy_rows='[]'
+    subagents=()
+    while IFS= read -r _sub; do
+        [[ -n $_sub ]] && subagents+=("$_sub")
+    done < <(codeo_agy_subagent_paths "$transcript" "$cid")
+    codeo_agy_jsonl_to_array "$transcript" | jq -L "$plugin_lib" -f "$plugin_lib/clock-agy.jq" \
+        --arg skill "$skill" --arg since "$since" --arg end "$end" \
+        --argjson agy "$agy_rows" --slurpfile sub <(codeo_agy_jsonl_to_array ${subagents[@]+"${subagents[@]}"})
+    exit 0
+fi
+
 sid=${CLAUDE_CODE_SESSION_ID:-}
 [[ -n $sid ]] || die "CLAUDE_CODE_SESSION_ID is unset — run this from inside Claude Code"
 transcript=$(find "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects" -maxdepth 2 -name "$sid.jsonl" -print -quit)

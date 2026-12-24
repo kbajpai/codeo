@@ -32,6 +32,13 @@ cd "$root" 2> /dev/null || exit 0
 here="$(dirname "${BASH_SOURCE[0]}")/.."
 live="$here/scripts/live.sh"
 
+# Record agy transcriptPath for usage.sh and clock.sh whenever an agy hook payload carries one.
+if [[ $input == *'"transcriptPath"'* && -f $here/lib/agy-transcript.sh ]]; then
+    # shellcheck source=../lib/agy-transcript.sh
+    source "$here/lib/agy-transcript.sh" 2> /dev/null
+    codeo_agy_transcript_record "$input" "$root" 2> /dev/null || true
+fi
+
 if [[ ! -f $root/.codeo/active ]]; then
     [[ $mode == beat && $event == UserPromptSubmit && ${CLAUDE_CODE_REMOTE:-} == true \
         && -d $root/.codeo ]] || exit 0
