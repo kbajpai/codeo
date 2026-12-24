@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is clear on `df8134fb`. Next is `/codeo:close`.
+Round 2 is clear on `4f780626`. Next is `/codeo:close` / `codeo gate`.
 
 ## Questions
 
@@ -62,6 +62,25 @@ None (all Round 1 review findings resolved on `df8134fb`).
 
 **Verdict: clear — forward to `/codeo:close`.**
 
+### Round 2 — 2026-12-24
+
+Graded base: 50d22f51a1c862ec3b298c4a84901bdad209b440
+
+Graded commit: `4f780626`.
+
+#### Commands
+
+- `bash tests/doctor-cases.test.sh`: `all cases passed`, exit 0.
+- `bash tests/pipefail-safe.test.sh`: `all cases passed`, exit 0.
+- `bash tests/readme.test.sh`: `all cases passed`, exit 0.
+
+#### Findings
+
+None (fixed 3 test-harness checks caught by `codeo gate`: `gate_cfg_mac` in `doctor-3.test.sh` `helpers`, pipefail-safe `awk` in `tests/fixtures/gate-lib.sh`, and `suites[].{runner,preflight,cacheDirs}` in `tests/readme.test.sh` `known_keys`).
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-24 — round 1: clear on df8134fb (after 2 independent review passes) · cost: unavailable · time: unavailable
+- 2026-12-24 — round 2: clear on 4f780626 (gate fixes for `doctor-cases`, `pipefail-safe`, `readme`) · cost: unavailable · time: unavailable
