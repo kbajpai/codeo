@@ -1,8 +1,18 @@
 # Issue #568 — close
 
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/568 |
+| Branch | `feat/568-wire-single-engine-host-modes` |
+| Pull request | https://github.com/kbajpai/codeo/pull/582 |
+
 ## Where this stands
 
 PR #582 is open. `main` changed one graded file since QC, so the next `/codeo:close` sends it back.
+
+## Questions
+
+None.
 
 ## Outcome
 
