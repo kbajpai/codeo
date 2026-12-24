@@ -103,8 +103,16 @@ def covers($l; $f):
   elif ($f | type) == "array" then
     ($l | type) == "array" and all($f[]; . as $e | any($l[]; covers(.; $e)))
   else $l == $f end;
+def norm_checks:
+  map({context: .context, integration_id: (.integration_id // null)}) | sort_by(.context, .integration_id);
+def rule_ok($lr; $fr):
+  $lr.type == $fr.type
+  and covers($lr.parameters // {}; $fr.parameters // {})
+  and (if $fr.type == "required_status_checks" then
+         (($lr.parameters.required_status_checks // []) | norm_checks) == (($fr.parameters.required_status_checks // []) | norm_checks)
+       else true end);
 def rules_ok($l; $f):
-  all($f[]; . as $r | any($l[]; .type == $r.type and covers(.parameters // {}; $r.parameters // {})));
+  all($f[]; . as $r | any($l[]; rule_ok(.; $r)));
 # Probe refs for one file include pattern: ** is x/y, * and ? are x. ~DEFAULT_BRANCH is probed as
 # refs/heads/main with base main, so a live include of ~DEFAULT_BRANCH, ~ALL or a pattern that matches
 # refs/heads/main satisfies it. ~ALL is probed as a branch and a tag.

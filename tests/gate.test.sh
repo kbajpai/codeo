@@ -725,11 +725,26 @@ t_success_write_failure_exit_4_nothing_merged() {
 t_pending_write_failure_is_a_warning() {
     gate_setup '{"mode":"local"}'
     gate_pr 7
-    : >"$GH_STATE/status-fail-pending"
+    echo 'gh: bad gateway (HTTP 502)' >"$GH_STATE/status-fail-pending"
     gate_run run 7
     assert_eq "rc" 0 "$rc"
     assert_eq "merged" 1 "$(gh_calls | grep -c '^pr merge')"
     assert_contains "warning" "warning: could not post the codeo/gate pending status" "$err"
+}
+
+t_pending_permission_failure_exits_4_before_gates() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    : >"$GH_STATE/status-fail-pending"
+    gate_run run 7
+    assert_eq "rc" 4 "$rc"
+    assert_eq "no gates ran" 0 "$(wc -l <"$GATE_LOG" | tr -d ' ')"
+    assert_eq "no merge" 0 "$(gh_calls | grep -c '^pr merge')"
+    assert_eq "only pending attempted" "pending " "$(status_states)"
+    assert_contains "says stopping before gates" "stopping before gates" "$err"
+    gate_run run 7 --dry-run
+    assert_eq "dry-run rc" 0 "$rc"
+    assert_eq "dry-run adds no status write" "pending " "$(status_states)"
 }
 
 t_failure_write_failure_changes_nothing_else() {
@@ -820,6 +835,16 @@ t_signal_after_success_overwrites_it() {
     signal_while_blocked merge-block merge-blocked TERM
     assert_eq "exit code" 143 "$wrc"
     assert_eq "states" "pending success error " "$(status_states)"
+}
+
+t_signal_during_merge_that_lands_keeps_success() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7
+    local wrc
+    : >"$GH_STATE/merge-lands-before-block"
+    signal_while_blocked merge-block merge-blocked TERM
+    assert_eq "exit code" 143 "$wrc"
+    assert_eq "states keep success without error" "pending success " "$(status_states)"
 }
 
 t_signal_during_the_success_write_overwrites_it() {
@@ -2464,6 +2489,7 @@ cases=(
     t_status_description_is_capped_at_140
     t_success_write_failure_exit_4_nothing_merged
     t_pending_write_failure_is_a_warning
+    t_pending_permission_failure_exits_4_before_gates
     t_failure_write_failure_changes_nothing_else
     t_infrastructure_exit_posts_error
     t_merge_failure_overwrites_success
@@ -2471,6 +2497,7 @@ cases=(
     t_merge_retries_while_github_has_not_counted_the_status
     t_merge_gives_up_after_three_retries
     t_signal_after_success_overwrites_it
+    t_signal_during_merge_that_lands_keeps_success
     t_signal_during_the_success_write_overwrites_it
     t_hangup_after_success_overwrites_it
     t_main_moving_during_a_merge_retry_stops_the_merge
