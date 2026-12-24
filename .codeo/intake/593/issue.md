@@ -1,13 +1,13 @@
-# Issue #draft — issue
+# Issue #593 — issue
 
 | | |
 |---|---|
-| Draft | `new-suite-driven-gate-and-ci.kbajpai` |
+| Issue | https://github.com/kbajpai/codeo/issues/593 |
 | Updated | 2026-12-24 |
 
 ## Where this stands
 
-Round 1 Q&A for Phase 3 (suite-driven `codeo gate` and portable CI / `qc-verdict` scaffolding). Q1–Q3 answered (engineer picked all recommended options). Full draft prepared and presented at the Step 6 review gate; waiting on explicit approval to file on GitHub.
+Round 1 Q&A for Phase 3 (suite-driven `codeo gate` and portable CI / `qc-verdict` scaffolding). Filed as https://github.com/kbajpai/codeo/issues/593. Ready for `/codeo:triage` (to mark Ready) and `/codeo:init #593`.
 
 ## Questions
 
@@ -120,9 +120,12 @@ Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/code
 
 ## Outcome
 
-_Pending — written at filing._
+- **Issue:** https://github.com/kbajpai/codeo/issues/593
+- **Title:** Phase 3: Make codeo gate suite-driven (host/container/macos runners) and ship portable CI / qc-verdict scaffolding
+- **Labels:** `enhancement`, `priority: high`
 
 ## Log
 
 - 2026-12-24 — Q1-Q3 raised · cost: codeo 1.8.0 · 1m · gemini-4-neon-high 19k in + 922k cached / 2k out
 - 2026-12-24 — Q1-Q3 answered and draft prepared for Step 6 review gate · cost: codeo 1.8.0
+- 2026-12-24 — filed as #593 (https://github.com/kbajpai/codeo/issues/593) · cost: codeo 1.8.0
