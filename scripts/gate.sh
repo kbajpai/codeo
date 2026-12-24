@@ -1017,8 +1017,10 @@ review_pr() {
         fi
     fi
     [[ -n $detail ]] || review_prepare || detail=$REVIEW_PREP_ERR
+    local -a rb_args=()
+    [[ $backend == agy ]] || rb_args=(--backend "$backend")
     [[ -n $detail ]] || gate_exec review "$trial_wt" bash -c 'e=$1; shift; exec env -u CODEO_PROJECT_ROOT bash "$@" 2> "$e"' _ "$err" \
-        "$GATE_ROOT/scripts/review.sh" run --backend "$backend" pr --base "$BASE_SHA" || rc=$?
+        "$GATE_ROOT/scripts/review.sh" run ${rb_args[@]+"${rb_args[@]}"} pr --base "$BASE_SHA" || rc=$?
     if [[ -n $detail ]]; then
         :
     elif ((rc != 0)); then
