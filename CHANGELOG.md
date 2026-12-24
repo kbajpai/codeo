@@ -1,5 +1,28 @@
 # Changelog
 
+## v1.8.0 — 2026-12-24
+
+Config schema: 1 (unchanged)
+Shared state: a `codeo/gate` commit status on each pull request head a local gate run validates
+Safe to bump mid-workflow: yes
+
+- Added a `codeo/gate` commit status to `codeo gate run`, `next` and `watch`, so a ruleset can block merging a head the gate has not passed; under `gate.mode` `local` the gate now needs permission to write commit statuses, and stops with exit 4 without merging when GitHub refuses the success status (`#566`).
+- For this repository: a `codeo-gate` ruleset, and `tools/rulesets.sh` follows the committed `gate.mode`. Apply it only once the gatekeeper runs a codeo that posts the status (`#566`).
+- Parse Antigravity (`agy`) parent and subagent transcripts (`transcript_full.jsonl` / `transcript.jsonl`) in `scripts/usage.sh` and `scripts/clock.sh` via `lib/agy-transcript.sh`, `lib/clock-agy.jq`, and hook-recorded `transcriptPath` in `hooks/live-signal.sh`, while preserving Claude Code transcript parsing (#567).
+- codeo installs and runs with `agy` alone or `claude` alone: `install.sh --engine claude|agy|both`, a saved `codeo engine` with `--engine` on `home`, `issue` and `go`, dev containers that start without Claude under `agy`, `codeo update` and `/codeo:doctor` for the `agy` plugin, and an unattended `codeo go` under `agy` in the home container (it allows every shell command there, as under `claude`). With no `--engine`, `CODEO_HOST_MODE` or saved engine, the engine is `agy` inside `agy` (an `ANTIGRAVITY_*` variable is set) or when `agy` is on `PATH` and `claude` is not (`codeo` says so on stderr), else `claude`. `--sandbox` stays Claude-only, and a host service or pool host uses the engine `codeo engine` saved on that machine, else `claude`, without looking at `PATH`: run `codeo engine agy` once on each `agy`-only one. A normal `codeo` run keeps the line that says how to re-run the start script under `agy`, and `/codeo:doctor` on a host tells you to move a stale pin forward instead of installing the older release. A project's `devcontainer.json` adds `remoteEnv.CODEO_HOST_MODE` by hand. (#568)
+- Add a read-only, hook-suppressed headless `claude -p` backend (`--backend claude` / `review.backend: "claude"` and `review.claude.*`) to `scripts/review.sh`, `scripts/wiki.sh`, and `scripts/gate.sh` (`gate.prReview`) with symmetric single-engine / cross-engine isolation, credential stripping, usage/cost recording, and canary tests (#569).
+- A start that fails under quiet output names the failing step and its reason: a failed docker rm, volume create or ownership change, and a failed plugins.sh (#570).
+- The `codeo go` terminal tests wait for events instead of fixed times, and a second run of the suite on the same machine no longer kills them (#571).
+- `tests/mac-check.sh` now runs the `codeo` command's test suites, so the Mac check covers `.devcontainer/codeo`; the Mac that runs it needs `flock` (`brew install flock`) (`#572`).
+- Show a transient terminal spinner with elapsed time during standalone `codeo home` and `codeo issue` builds and startup while Docker output is captured, leaving non-TTY stderr free of ANSI escapes and carriage returns (#573).
+- Fix URL credential redaction (`s#://[^/[:space:]]*@#://#g`) across `.devcontainer/scripts/devcontainer-start.sh`, `.devcontainer/codeo-container.sh`, `.devcontainer/codeo`, `.devcontainer/codeo-serve.sh`, and `.sbx/codeo-sandbox.sh` so a URL without a trailing `/` followed by `@` on the same line no longer deletes text across whitespace (#576).
+- Add opt-in per-file test progress (`CODEO_TEST_PROGRESS=1`) in `tests/run.sh` and `tests/mac-check.sh`, live test/Mac counts, early failure notices, non-TTY heartbeats (`CODEO_GATE_HEARTBEAT`), atomic phase tracking in `gate.run` / `codeo gate status`, and phase-specific `pending` `codeo/gate` status descriptions in `scripts/gate.sh` (#578).
+- Fix `gate_cleanup` in `scripts/gate.sh` to check whether the PR is already `MERGED` before overwriting `codeo/gate` `success` with `error` on a signal during `merge_pr` (#579).
+- Fail fast with exit 4 before running gates when the initial `pending` `codeo/gate` status write is refused for lack of permission (HTTP 401/403/404), keeping transient errors as warnings (#579).
+- Tighten `tools/rulesets.sh check` on `required_status_checks` rulesets so a pinned non-null `integration_id` or extra required status check context on `codeo-gate` fails `check` (#579).
+- Harden `tests/gnu-free.test.sh` to discover `tests/codeo-command*.test.sh` dynamically, catch `script -q -c`, `script --command`, `stat --format`, and `stat --printf`, and keep `stat -f` fallbacks from masking `find -printf` or `script` checks on the same line (#580).
+- Check for `flock` in `scripts/gate-mac.sh` (exiting 3 with `brew install flock` guidance) so a gate Mac missing `flock` is classified as infrastructure (exit 4) rather than a PR failure (#580).
+
 ## v1.7.0 — 2026-12-23
 
 Config schema: 1 (unchanged)
