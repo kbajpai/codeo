@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Implemented and verified on `77dbf0e`. Next is `/codeo:qc`.
+Implemented and verified on `c5aa362` (including QC review fix rounds `80a45de` and `c5aa362`). Next is `/codeo:qc`.
 
 ## Questions
 
@@ -43,3 +43,4 @@ None.
 ## Log
 
 - 2026-12-24 — implemented #591 (`77dbf0e`), targeted suites and checks green · cost: unavailable · time: unavailable
+- 2026-12-24 — addressed QC review rounds 1–2 (`80a45de`, `c5aa362`), re-stamped templates and verified · cost: unavailable · time: unavailable
