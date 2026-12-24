@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 64
+# codeo-template: 65
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -299,7 +299,7 @@ git_t() {
 
 # redact_stream: copy stdin to stdout without the user[:password]@ of any scheme:// url in it.
 redact_stream() {
-    sed 's#://[^/]*@#://#g'
+    sed 's#://[^/[:space:]]*@#://#g'
 }
 
 # origin_fail <status> <stderr file>: a git status of 2 is a refusal (the branch is not on origin); any other status,

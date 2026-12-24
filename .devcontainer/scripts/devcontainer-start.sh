@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 12
+# codeo-template: 13
 # The dev container's postCreateCommand. Trusts the clone (and takes ownership of it when it is on a Docker volume), records the clone as trusted in Claude Code, installs the Claude Code
 # plugins, writes the window title, turns on Claude Code Remote Control (remoteControlAtStartup in the user
 # settings), restores the executable bit the index records on tracked files and turns core.fileMode back on, only on a clone on a Docker volume where the filesystem keeps the bit as set, wires git to the GitHub login, and prints what is still left for the engineer to do
@@ -209,7 +209,7 @@ else
 fi
 if ((plugins_rc != 0)); then
     plugins_last=
-    [[ -z $plugins_log ]] || plugins_last=$(sed '/^[[:space:]]*$/d' "$plugins_log" | tail -n 1 | sed 's/[[:cntrl:]]/ /g; s/ *$//; s#://[^/]*@#://#g') || plugins_last=
+    [[ -z $plugins_log ]] || plugins_last=$(sed '/^[[:space:]]*$/d' "$plugins_log" | tail -n 1 | sed 's/[[:cntrl:]]/ /g; s/ *$//; s#://[^/[:space:]]*@#://#g') || plugins_last=
     add_todo "plugins.sh did not finish: ${plugins_last:+$plugins_last — }run ${as_mode}bash .devcontainer/scripts/plugins.sh to see its full output"
 fi
 [[ -z $plugins_log ]] || rm -f -- "$plugins_log"
