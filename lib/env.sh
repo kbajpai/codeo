@@ -96,6 +96,14 @@
 #   clock{chat,comment,stepTokens}  optional; read only by scripts/clock.sh. chat: off, summary (default) or step, what the clock prints in chat;
 #                           comment: off or summary (default), whether /codeo:close posts the workflow total on the issue;
 #                           stepTokens: a bool, default false, true adds the per-model Tokens table to the step table
+#   container{memory,cpus,shmSize,ports[],envFile,cacheVolumes[]{name,target},dockerSocket,devices[],mounts[]{source,target,readonly},composeFile}
+#                           optional dev container runtime configuration read by codeo-container.sh from the committed
+#                           base branch only (never from an unmerged PR or dirty tree) and validated by /codeo:doctor.
+#                           Privileged keys (dockerSocket, devices, mounts) require explicit per-host opt-in via
+#                           ${XDG_CONFIG_HOME:-$HOME/.config}/codeo/privileged.json or --allow-privileged.
+#   cloud{gcp{allowedProjects[]}}  optional GCP dev-project allowlist guardrail checked by host launch, container start
+#                           (gcp-guard.sh), and /codeo:doctor: fails closed when GCP credentials are mounted/active and
+#                           the active GCP project is outside cloud.gcp.allowedProjects.
 
 CODEO_PLUGIN_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # Failure leaves the root empty rather than aborting the sourcing script; codeo_cfg then says why.

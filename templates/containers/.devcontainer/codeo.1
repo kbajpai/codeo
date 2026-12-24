@@ -1,4 +1,4 @@
-.\" codeo-template: 95
+.\" codeo-template: 96
 .TH CODEO 1 "2026-12-24" "codeo 1.8.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container or an sbx sandbox
@@ -44,7 +44,7 @@ It is the container \fBcodeo shell home\fR opens a shell in.
 It first fast\-forwards the home checkout in the container to origin when that checkout is clean on the base branch; a line starting \fBhome:\fR says what it did or why it did not (\fBCODEO_HOME_SYNC=off\fR skips it).
 It runs only on the controller of a pool; a worker refuses it.
 .TP
-\fBcodeo issue\fR \fIN\fR [\fIbranch\fR] [\fB\-\-rebuild\fR] [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-engine\fR \fBclaude\fR|\fBagy\fR] [\fB\-\-yes\fR] [\fB\-\-verbose\fR] [\fB\-\-override\fR \fIwords\fR]
+\fBcodeo issue\fR \fIN\fR [\fIbranch\fR] [\fB\-\-rebuild\fR] [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-engine\fR \fBclaude\fR|\fBagy\fR] [\fB\-\-yes\fR] [\fB\-\-verbose\fR] [\fB\-\-allow\-privileged\fR] [\fB\-\-override\fR \fIwords\fR]
 Start a dev container (\fB@CODENAME@\-\fIowner\fB\-\fIN\fR) or an sbx sandbox for issue \fIN\fR on its branch.
 The owner is your GitHub login, read with \fBgh api user\fR, so \fBgh\fR must be signed in on the host; the volume has the container's name, the image is \fB@CODENAME@\-dev:\fR\fIcontainer name\fR, and the clone folder inside stays \fB@CODENAME@\-\fIN\fR.
 A container named \fB@CODENAME@\-\fIN\fR is found only when its owner label is your login; one with no owner label, or another owner's, is refused, and so is a volume with no owner label. Remove an unlabelled one with \fBdocker rm\fR or \fBdocker volume rm\fR.
@@ -95,7 +95,7 @@ It refuses (exit 1, nothing removed) a container that belongs to another owner o
 \fB\-\-override\fR \fIwords\fR acts on that owner's container anyway: the words are recorded in the issue's tracking comment, once, before anything changes, and nothing is touched when the record fails.
 \fB\-\-force\fR does not replace it, \fBcodeo home\fR has none, it is not forwarded to a pool host (run the command there), and with a sandbox it is a usage error.
 .TP
-\fBcodeo go\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-engine\fR \fBclaude\fR|\fBagy\fR] [\fB\-\-yes\fR] [\fB\-\-verbose\fR]
+\fBcodeo go\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-engine\fR \fBclaude\fR|\fBagy\fR] [\fB\-\-yes\fR] [\fB\-\-verbose\fR] [\fB\-\-allow\-privileged\fR]
 Take issue \fIN\fR through its steps: home, branch, board, leases, init, verify, container.
 The home, board, leases, init and container start steps run in the home container (\fB@CODENAME@\-\fIowner\fB\-home\fR), which starts when it is stopped; a home checkout takes its place only when \fBCODEO_HOME_CLONE\fR names one, or when there is no home container and the current directory is one.
 The leases and the container start also run in the home.
@@ -294,6 +294,9 @@ Print the codeo version; with \fBupdate\fR, \fB\-\-version\fR \fItag\fR picks th
 .TP
 \fB\-\-container\fR
 Choose the dev container kind (\fBissue\fR, \fBgo\fR), or look for the issue's container (\fBshell\fR, \fBopen\fR, \fBrm\fR, \fBdone\fR).
+.TP
+\fB\-\-allow\-privileged\fR
+Allow committed base\-branch privileged \fBcontainer.*\fR options (\fBdockerSocket\fR, \fBdevices\fR, \fBmounts\fR) for this run (\fBissue\fR, \fBgo\fR local fallback).
 .TP
 \fB\-\-sandbox\fR
 Choose the sbx sandbox kind, or the issue's sandbox.

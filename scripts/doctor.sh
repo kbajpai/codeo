@@ -95,6 +95,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../lib/engine.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/codename.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/mdcell.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/version.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/container-config.sh"
 
 failed=0
 row_status=() row_check=() row_detail=()
@@ -1447,6 +1448,35 @@ if [[ -e ${CODEO_DOCKERENV:-/.dockerenv} || -e ${CODEO_CONTAINERENV:-/run/.conta
     else
         report fail image "the image check failed: ${img_out//$'\n'/ / }"
     fi
+fi
+
+# container-config: only when .container is present in .codeo/config.json.
+if [[ $config_ok -eq 1 ]]; then
+    cc_rc=0
+    cc_out=$(codeo_validate_container_config "$CODEO_STATE_DIR/config.json" "$CODEO_PROJECT_ROOT") || cc_rc=$?
+    if [[ $cc_rc -eq 0 ]]; then
+        report ok container-config "$cc_out"
+    elif [[ $cc_rc -eq 1 ]]; then
+        report fail container-config "$cc_out"
+    fi
+fi
+
+# cloud-gcp: when .cloud.gcp is configured OR GCP credentials are active inside a container. Fails closed.
+if [[ $config_ok -eq 1 ]]; then
+    gcp_in_cont=0
+    if [[ -e ${CODEO_DOCKERENV:-/.dockerenv} || -e ${CODEO_CONTAINERENV:-/run/.containerenv} ]] \
+        && [[ ! -e ${CODEO_SANDBOX_MARK:-${HOME:-}/.codeo-sandbox} ]]; then
+        gcp_in_cont=1
+    fi
+    gcp_rc=0
+    gcp_out=$(codeo_check_cloud_gcp "$CODEO_STATE_DIR/config.json" "$gcp_in_cont") || gcp_rc=$?
+    gcp_line=${gcp_out%%$'\n'*}
+    case $gcp_line in
+        none:*) ;;
+        ok:\ *) report ok cloud-gcp "${gcp_line#ok: }" ;;
+        fail:\ *) report fail cloud-gcp "${gcp_line#fail: }" ;;
+        *) [[ $gcp_rc -eq 0 ]] || report fail cloud-gcp "${gcp_line:-cloud-gcp check failed}" ;;
+    esac
 fi
 
 if [[ $markdown -eq 1 ]]; then

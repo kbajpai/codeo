@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 13
+# codeo-template: 15
 # The dev container's postCreateCommand. Trusts the clone (and takes ownership of it when it is on a Docker volume), records the clone as trusted in Claude Code, installs the Claude Code
 # plugins, writes the window title, turns on Claude Code Remote Control (remoteControlAtStartup in the user
 # settings), restores the executable bit the index records on tracked files and turns core.fileMode back on, only on a clone on a Docker volume where the filesystem keeps the bit as set, wires git to the GitHub login, and prints what is still left for the engineer to do
@@ -11,7 +11,7 @@
 # missing agy sign-in is a TODO with `agy` in the login list. A bad CODEO_HOST_MODE is one TODO, and no plugins, lock or engine setup follows.
 # Under agy every command it prints starts with CODEO_HOST_MODE=agy, because a codeo shell carries none; with TODOs and no login list it
 # also prints the command that re-runs it.
-# It always exits 0, so it never fails the container's creation; what is undone is reported instead.
+# It exits 0 unless a fail-closed security guardrail (such as gcp-guard.sh) refuses the container; what is undone is reported instead.
 # The home container (on the base branch) takes no workflow lock; an issue container takes it with codeo's lock.sh from the init.md
 # on its branch, and its clone folder is checked against the lock. A .codeo/active that names no issue, or cannot be read, or is empty and cannot be removed, is reported and left alone.
 #
@@ -601,6 +601,22 @@ if [[ $mode == claude ]]; then
             add_todo "$var is set, and Remote Control does not work while it is set: unset it"
         fi
     done
+fi
+
+# 6b. GCP dev-project guardrail: fail closed when GCP credentials or cloud.gcp.allowedProjects are active and
+# the active GCP project is outside the allowlist (or if gcp-guard.sh was removed while GCP creds/config are active).
+if [[ -f .devcontainer/scripts/gcp-guard.sh ]]; then
+    gcp_rc=0
+    gcp_out=$(bash .devcontainer/scripts/gcp-guard.sh "$PWD" 2>&1) || gcp_rc=$?
+    if ((gcp_rc != 0)); then
+        gcp_line=${gcp_out%%$'\n'*}
+        echo "devcontainer-start: REFUSED (fail closed) — ${gcp_line#fail: }" >&2
+        exit 1
+    fi
+elif [[ -n "${GOOGLE_APPLICATION_CREDENTIALS:-}${CLOUDSDK_CORE_PROJECT:-}${GOOGLE_CLOUD_PROJECT:-}${GCLOUD_PROJECT:-}${CLOUDSDK_AUTH_ACCESS_TOKEN:-}${CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE:-}" ]] ||
+    [[ -d "${CLOUDSDK_CONFIG:-${HOME:-}/.config/gcloud}" ]]; then
+    echo "devcontainer-start: REFUSED (fail closed) — GCP credentials/env are active but .devcontainer/scripts/gcp-guard.sh is missing" >&2
+    exit 1
 fi
 
 # 7. Report.

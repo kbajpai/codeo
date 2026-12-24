@@ -1536,7 +1536,7 @@ t_usage_and_help_list_yes() {
     cm_run issue --help
     grep -qF 'issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--engine claude|agy] [--yes]' <<<"$cm_out" || fail "help lacks --yes: $cm_out"
     cm_run issue
-    expect_short_usage "$cm_err" "codeo issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--engine claude|agy] [--yes] [--verbose] [--override <words>]"
+    expect_short_usage "$cm_err" "codeo issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--engine claude|agy] [--yes] [--verbose] [--allow-privileged] [--override <words>]"
 }
 
 t_version_flags_print_the_constant() {

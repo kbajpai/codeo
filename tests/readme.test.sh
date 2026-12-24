@@ -60,7 +60,7 @@ labelTypes stacks board.owner board.gateProject board.projects board.statuses.ba
 board.statuses.inProgress board.statuses.inReview board.statuses.done issue.priority triage.parkedDays prune.keep
 resources[].name resources[].paths resources[].parameterised environment.resource environment.hooks.start
 environment.hooks.preflight gate.mode gate.macHost gate.macMode gate.prReview gate.queueLabel environment.hooks.activate environment.hooks.revoke environment.hooks.deploy
-environment.hooks.deployed hooks.onLeaseChange models.subagent models.reviewer models.agy.subagent models.agy.reviewer review.backend review.crossEngine review.agy.command review.agy.model review.agy.effort review.agy.points.<point>.model review.agy.points.<point>.effort review.agy.timeout review.agy.repoContext review.agy.mapRepos review.claude.command review.claude.model review.claude.effort review.claude.points.<point>.model review.claude.points.<point>.effort review.claude.timeout review.claude.repoContext review.claude.mapRepos ci.requiredChecks wiki.publish clock.chat clock.comment clock.stepTokens"
+environment.hooks.deployed hooks.onLeaseChange models.subagent models.reviewer models.agy.subagent models.agy.reviewer review.backend review.crossEngine review.agy.command review.agy.model review.agy.effort review.agy.points.<point>.model review.agy.points.<point>.effort review.agy.timeout review.agy.repoContext review.agy.mapRepos review.claude.command review.claude.model review.claude.effort review.claude.points.<point>.model review.claude.points.<point>.effort review.claude.timeout review.claude.repoContext review.claude.mapRepos ci.requiredChecks wiki.publish clock.chat clock.comment clock.stepTokens container.memory container.cpus container.shmSize container.ports container.envFile container.cacheVolumes[].name container.cacheVolumes[].target container.dockerSocket container.devices container.mounts[].source container.mounts[].target container.mounts[].readonly container.composeFile cloud.gcp.allowedProjects"
 
 failed=0
 fail() { printf 'FAIL %s: %s\n' "$1" "$2"; failed=1; }
@@ -330,7 +330,7 @@ Installing and the pin" ]] ||
 if ! grep -qxF '## Checks from /codeo:doctor' <<<"$trouble"; then
     fail troubleshooting-groups "Troubleshooting has no ## Checks from /codeo:doctor"
 else
-    doctor_checks="config schema plugin-pin plugin-allow codename config-keys gh-auth gh-scopes board priority-labels ruleset ruleset-base ruleset-review ruleset-bypass ruleset-branches ruleset-tags ruleset-claims actions-policy gate suites tools deps git-identity overlays superpowers agy wiki containers host-service image"
+    doctor_checks="config schema plugin-pin plugin-allow codename config-keys gh-auth gh-scopes board priority-labels ruleset ruleset-base ruleset-review ruleset-bypass ruleset-branches ruleset-tags ruleset-claims actions-policy gate suites tools deps git-identity overlays superpowers agy wiki containers host-service image container-config cloud-gcp"
     while IFS= read -r line; do
         lead=$(sed -n 's/^\*\*\([^*]*\)\*\*.*$/\1/p' <<<"$line")
         lead=${lead%.}
@@ -478,7 +478,7 @@ fi
 # transcript counts the 28 files written beside the one kept (the Dockerfile is the kept one).
 qs_links=$({ grep -oF '](docs/quickstart.md)' "$readme" || true; } | wc -l | tr -d ' ')
 [[ $qs_links -eq 2 ]] || fail quick-start "README.md links ](docs/quickstart.md) $qs_links times, want 2"
-grep -qF '28 written, 1 kept' docs/setting-up.md || fail quick-start "docs/setting-up.md does not say 28 written, 1 kept"
+grep -qF '29 written, 1 kept' docs/setting-up.md || fail quick-start "docs/setting-up.md does not say 29 written, 1 kept"
 grep -qF '23 written' "$readme" docs/setting-up.md && fail quick-start "README.md or docs/setting-up.md still says 23 written"
 
 # A pipeline whose consumer is grep -q: grep exits at its first match, a producer still writing is killed
