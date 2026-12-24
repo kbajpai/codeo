@@ -1168,6 +1168,7 @@ helpers=(
     tools_config
     gate_run
     gate_cfg
+    gate_cfg_mac
     gate_user
     gate_marked
     gate_all_skipped

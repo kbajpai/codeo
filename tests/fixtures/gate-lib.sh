@@ -334,7 +334,7 @@ if [[ "${1:-}" == --check-host ]]; then
         exit 1
     fi
     if [[ "${GATE_PIN:-}" =~ ^[0-9]+(\.[0-9]+)+$ ]]; then
-        inst=$(shellcheck --version 2>/dev/null | tr -d '\r' | awk '$1 == "version:" { print $2; exit }')
+        inst=$(shellcheck --version 2>/dev/null | tr -d '\r' | awk '$1 == "version:" && !seen { print $2; seen=1 }')
         if [[ "$inst" != "$GATE_PIN" ]]; then
             echo "shellcheck ${inst:-unknown} is installed but tools/shellcheck.sh pins $GATE_PIN" >&2
             exit 1
