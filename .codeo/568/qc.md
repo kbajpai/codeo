@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 graded 33c079f: all checks pass; F3 and F4 are blocking. Back to `/codeo:plan`.
+Round 3 graded 6cce86b: all checks pass, no blocking finding. Clear to `/codeo:close`.
 
 ## Questions
 
@@ -104,7 +104,64 @@ Claude (opus) on c23905d..33c079f, without the dossiers or the plan. No critical
 
 **Verdict: back to `/codeo:plan`.**
 
+### Round 3 — 2026-12-24
+
+Graded base: c23905dfc8388706837f301bb1a8d936204aa206
+
+HEAD 6cce86b. F3 (blocking in round 2) — fixed by 8dba31c. F4 (blocking in round 2) — fixed by 8dba31c, 58f8991, 3aabb36 and 51efa08. F5, F6, F8 and F10 — fixed (58f8991, a8ccb5e, 8bf575d). F9 — answered by F3's fix: the service uses the saved engine. F7 — left, by the engineer's choice (plan.md Q7).
+
+#### Commands
+
+| Command | Result |
+|---|---|
+| `sync-main.sh --abort-on-conflict` | `sync-main: the branch already contains origin/main` |
+| `overlap.sh 568`, `overlap.sh --outside 568` | exit 0, nothing printed |
+| `scope.sh origin/main HEAD` | `scope: suite shell needed for unclassified paths: …`, `suite.shell=true` |
+| `bash -c true` (build) | exit 0 |
+| `bash tests/run.sh` | exit 0, `all cases passed` |
+| `bash tests/mac-check.sh` (on Linux, not macOS) | exit 0, `all cases passed`, `mac-check: suites ok (585s)` |
+| `bash scripts/containers.sh --check` | exit 0 |
+| `bash tools/shellcheck.sh` | exit 0 |
+
+#### Criteria
+
+| Acceptance criterion | Verdict | Settled by |
+|---|---|---|
+| `install.sh` and `codeo update` install and update for `agy` without `claude`, and vice versa | met | the agy cases in `tests/install.test.sh` and `tests/codeo-command-update-2.test.sh`; F7 is about a host with both |
+| Start-up initializes `codeo` in `agy`-only mode without Claude auth or Claude-only TODOs | met | the agy start-up cases in `tests/devcontainer.test.sh` |
+| Docs and `codeo.1` document native `agy` use, single-engine defaults and cross-engine opt-in | met | README, quickstart, installing, `codeo.1`; F14-F16 are small inaccuracies |
+| `containers.sh --check`, `shellcheck.sh`, `mac-check.sh` and `run.sh` pass | met | the table above |
+
+No real `agy` run of `codeo go` or `/codeo:init` backs any of this. The implementer's probe shows that an unattended `agy` run loads an installed stand-in plugin; this pass did not repeat it.
+
+#### Documentation
+
+The pages this round's plan names are changed. F14-F17 are the statements that are not exact. No wiki module; no invariants file; no overlay rules.
+
+#### Review
+
+Claude (opus) on c23905d..6cce86b, without the dossiers or the plans. No Critical finding. Two were graded Important by the reviewer:
+
+- *A signed-out `agy` can hang `codeo go`* — not a finding. A signed-out print run ends by `agy`'s own 60 s authentication limit (`tests/fixtures/agy/README.md` line 66, `signed-out.txt`: `Waiting for authentication (timeout 60s)`), after which `go` reports the failure with its sign-in hint. Read from the recorded fixtures, not re-run. A call that hangs for another reason hangs `go` under either engine, as the README says.
+- *A Claude failure stops the `agy` install or update* — F7, recorded and left.
+
+The rest are F11-F16 below.
+
+#### Findings
+
+- **F11** — non-blocking, `/codeo:implement`'s. `codeo update` with only the `agy` plugin stale runs the installer with no `--engine`; a Claude Code that has `codeo@codeo` at project scope only then also gets it at user scope, unreported (`install.sh` about 238, `codeo` about 3782). The installer half was reproduced by the reviewer with stubs.
+- **F12** — non-blocking, `/codeo:implement`'s. On an `agy`-only host with no saved engine, `codeo update -q` prints the engine notice, though `-q` means errors only.
+- **F13** — non-blocking, `/codeo:plan`'s. A saved `engine` file with any other word stops `codeo update` with exit 2; the plan asked for that exit.
+- **F14** — non-blocking, `/codeo:plan`'s. `docs/review-engine.md` (about 345) says an installed plugin's hooks under `agy` "were not observed"; `.devcontainer/README.md` now says they run. The plan did not name the first page.
+- **F15** — non-blocking, `/codeo:implement`'s. The `codeo home` row of the command table (`.devcontainer/README.md` 267) omits `--engine`.
+- **F16** — non-blocking, `/codeo:implement`'s. `changelog.d/568.md` says any `ANTIGRAVITY_*` variable selects `agy`; `codeo` and `host-mode.sh` read only `ANTIGRAVITY_AGENT` and `ANTIGRAVITY_CONVERSATION_ID` (`lib/engine.sh` reads more).
+- **F17** — non-blocking, `/codeo:plan`'s. `docs/troubleshooting.md` (`plugin-pin`) says a newer plugin means moving the pin forward; in an `agy` container either direction names `plugins.sh`, as `docs/updating.md` says.
+- **F18** — non-blocking, `/codeo:plan`'s. `codeo-serve.sh` does not drop a `CODEO_HOST_MODE` set in the service host's own session, which would beat the saved engine.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-23 — round 1: stopped at step 2, conflicts with main; back to /codeo:implement · cost: codeo 1.7.0 · 1m · opus-5-6 177k in + 579k cached / 4k out · time: model 0m27s · tools 0m07s · network 0m02s · engineer 0m00s · idle 0m00s · wall 0m36s · on linux-x86_64
 - 2026-12-23 — round 2: all checks pass; F3, F4 blocking; back to /codeo:plan · cost: codeo 1.7.0 · 33m · opus-5-6 496k in + 2.3M cached / 25k out · sonnet-5-6 75k in + 1.2M cached / 7k out · time: model 32m35s · tools 0m07s · network 0m02s · engineer 0m00s · idle 0m00s · wall 32m44s · on linux-x86_64
+- 2026-12-24 — round 3: all checks pass, no blocking finding; clear · cost: codeo 1.7.0 · 41m · opus-5-6 524k in + 2.2M cached / 26k out · sonnet-5-6 58k in + 1.9M cached / 8k out · time: model 40m28s · tools 0m07s · network 0m02s · engineer 0m00s · idle 0m00s · wall 40m37s · on linux-x86_64
