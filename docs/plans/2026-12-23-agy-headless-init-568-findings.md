@@ -103,3 +103,19 @@ Runs L1 and L2: a workspace stand-in plugin, skill `probe:flow`, a `SKILL.md` of
 - One `read_file` call returns at most 46,080 bytes. L2 read from the start and called again with `ByteOffset: 46080`; L1 read lines 140-940.
 
 So the cut did not lose steps here. It is the model's choice to read on, not something agy enforces: two runs, one model (`gemini-4-neon-high` in the L2 transcript), filler steps, and a skill inside the workspace. An installed plugin's file is outside the workspace (hence its `read_file` rule, not exercised). A skill reached by another skill's instructions, not expanded from the prompt, was not tried.
+
+## Installed plugin in a print run (2026-12-24, agy 1.6.3)
+
+This settles the `NOT ESTABLISHED` above for a skill and a hook of an installed plugin. Run by hand in an issue container, signed in, with a stand-in plugin `codeo-probe`: one skill `probe` (run `echo PROBE-7Q4`, reply with its output) and a root `hooks.json` with a `PreToolUse` hook on `run_command` that appends to a marker file. `agy plugin install <dir>` put it in `~/.gemini/config/plugins/codeo-probe`. Then, from a fresh `git init` folder:
+
+```
+agy --print "/codeo-probe:probe" --mode accept-edits --output-format json --settings '{"permissions":{"allow":["command(echo)"]}}'
+```
+
+| Question | Seen |
+|---|---|
+| Did the installed skill expand from the prompt? | yes: `status` `SUCCESS`, `num_turns` 1 |
+| Did the word come back? | yes: `response` `PROBE-7Q4`; the word is only in the skill file |
+| Did the plugin's hook run? | yes: the marker file held one line |
+
+The probe was uninstalled, and `agy plugin list --json` then matched the list saved before. Still `NOT ESTABLISHED`: the real `/codeo:meta` or `/codeo:init` from an installed `codeo`, and a plugin file read outside the workspace under the `read_file` rule.
