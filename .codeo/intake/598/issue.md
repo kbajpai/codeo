@@ -1,14 +1,14 @@
-# Issue draft — issue
+# Issue #598 — issue
 
 | | |
 |---|---|
-| Issue | not filed yet |
+| Issue | https://github.com/kbajpai/codeo/issues/598 |
 | Branch | none |
 | Updated | 2026-12-24 |
 
 ## Where this stands
 
-Second of two issues split from `new-cli-ux-progress.kbajpai` (its Q3). At the review gate; filed after the first.
+Second of two issues split from `new-cli-ux-progress.kbajpai` (its Q3). Filed as #598.
 
 ## Questions
 
@@ -55,8 +55,9 @@ Second of two issues split from `new-cli-ux-progress.kbajpai` (its Q3). At the r
 
 ## Outcome
 
-_Pending — written at the hand-off._
+Filed as #598 with labels enhancement and priority: low, approved by the engineer.
 
 ## Log
 
 - 2026-12-24 — draft split from the first issue and presented
+- 2026-12-24 — filed as #598
