@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is clear on `c5aa362`. Next is `/codeo:close`.
+Round 2 is clear on `2c8ea28`. Next is `/codeo:close`.
 
 ## Questions
 
@@ -62,6 +62,27 @@ None (all Round 1–2 review findings resolved on `c5aa362`).
 
 **Verdict: clear — forward to `/codeo:close`.**
 
+### Round 2 — 2026-12-24
+
+Graded base: eedbab02c37cf7d09c690fe826a8b96b8dc68458
+
+Graded commit: `2c8ea28`.
+
+#### Commands
+
+- `bash scripts/containers.sh --check`: all 20 managed files `ok`, exit 0.
+- `bash tools/shellcheck.sh`: exit 0.
+- `bash tests/release.test.sh`: `all cases passed`, exit 0.
+- `bash tests/codeo-command-project.test.sh`: `all cases passed`, exit 0.
+- `tests/serve-portable.test.sh` on `studio.lan`: `all cases passed`, exit 0.
+
+#### Findings
+
+None.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-24 — round 1: clear on c5aa362 (after 3 independent review passes) · cost: unavailable · time: unavailable
+- 2026-12-24 — round 2: clear on 2c8ea28 (gate fixes for release.test.sh and serve.test.sh HOME isolation) · cost: unavailable · time: unavailable
