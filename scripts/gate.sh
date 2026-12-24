@@ -1126,11 +1126,24 @@ REVIEW_PREP_ERR=
 # repository copy from HEAD and leaves .codeo out of both, so the commit adds nothing to what is reviewed). A
 # relative review.agy.command with a slash would resolve against the trial tree, so it is refused. Returns 1 with
 # REVIEW_PREP_ERR set when the review cannot run.
+review_backend_cfg() {
+    local b
+    b=$(gate_cfg '.review.backend // "agy"')
+    case "$b" in
+        agy | claude) printf '%s\n' "$b" ;;
+        *)
+            REVIEW_PREP_ERR="review.backend must be agy or claude (got \"$b\")"
+            return 1
+            ;;
+    esac
+}
+
 review_prepare() {
-    local cmd dir=$trial_wt/.codeo
-    cmd=$(gate_cfg .review.agy.command)
+    local b cmd dir=$trial_wt/.codeo
+    b=$(review_backend_cfg) || return 1
+    cmd=$(gate_cfg ".review.$b.command")
     if [[ $cmd == */* && $cmd != /* ]]; then
-        REVIEW_PREP_ERR="review.agy.command \"$cmd\" is a relative path, which would resolve inside the pull request's tree; use a bare name on PATH or an absolute path"
+        REVIEW_PREP_ERR="review.$b.command \"$cmd\" is a relative path, which would resolve inside the pull request's tree; use a bare name on PATH or an absolute path"
         return 1
     fi
     # a link in the way (the PR's own) is removed, never written through
@@ -1165,7 +1178,7 @@ review_findings_md() {
         text=$(printf '%s' "$text" | head -c 20000 | sed '$d')$'\n[truncated]'
     fi
     fence=$(gate_fence "$text")
-    REVIEW_MD="**agy review:**"$'\n\n'"$fence"$'\n'"$text"$'\n'"$fence"
+    REVIEW_MD="**${REVIEW_BACKEND:-agy} review:**"$'\n\n'"$fence"$'\n'"$text"$'\n'"$fence"
 }
 
 # review_pr: the optional agy review (gate.prReview off, advisory or required), run LAST, after every other
@@ -1182,24 +1195,32 @@ review_findings_md() {
 # Returns 0 (does not block) or 1 (failed, already reported); exits 4 when a required review gave no verdict.
 review_pr() {
     [[ $g_pr_review != off ]] || return 0
-    local dir=$gate_state/logs/$gate_pr_number rc=0 detail= nblock= line allow_rc=0
+    local dir=$gate_state/logs/$gate_pr_number rc=0 detail= nblock= line allow_rc=0 backend=agy
     local log=$dir/review.log err=$dir/review.err
-    codeo_agy_allowed || allow_rc=$?
-    if ((allow_rc == 1)); then
-        detail=$(codeo_agy_single_engine_msg)
-        detail=${detail#codeo: }
-    elif ((allow_rc != 0)); then
-        detail="invalid cross-engine setting (exit $allow_rc)"
+    REVIEW_BACKEND=agy
+    if ! backend=$(review_backend_cfg); then
+        detail=$REVIEW_PREP_ERR
+    else
+        REVIEW_BACKEND=$backend
+        codeo_backend_allowed "$backend" || allow_rc=$?
+        if ((allow_rc == 1)); then
+            detail=$(codeo_backend_single_engine_msg "$backend")
+            detail=${detail#codeo: }
+        elif ((allow_rc != 0)); then
+            detail="invalid cross-engine setting (exit $allow_rc)"
+        fi
     fi
     [[ -n $detail ]] || review_prepare || detail=$REVIEW_PREP_ERR
+    local -a rb_args=()
+    [[ $backend == agy ]] || rb_args=(--backend "$backend")
     [[ -n $detail ]] || gate_exec review "$trial_wt" bash -c 'e=$1; shift; exec env -u CODEO_PROJECT_ROOT bash "$@" 2> "$e"' _ "$err" \
-        "$GATE_ROOT/scripts/review.sh" run pr --base "$BASE_SHA" || rc=$?
+        "$GATE_ROOT/scripts/review.sh" run ${rb_args[@]+"${rb_args[@]}"} pr --base "$BASE_SHA" || rc=$?
     if [[ -n $detail ]]; then
         :
     elif ((rc != 0)); then
         detail="review.sh exited $rc"
         if ((rc >= 10 && rc <= 16)); then
-            detail="agy did not run (exit $rc)"
+            detail="$backend did not run (exit $rc)"
         fi
         line=$(grep -m1 'codeo: ' "$err" 2> /dev/null | tr -cd '[:print:]') || line=
         [[ -z $line ]] || detail+=": ${line#codeo: }"
@@ -1230,7 +1251,7 @@ review_pr() {
         RES_review=pass
     elif [[ $g_pr_review == required ]]; then
         RES_review=fail
-        FAIL_TEXT="the agy review found $nblock blocking finding(s)"$'\n\n'$REVIEW_MD
+        FAIL_TEXT="the $backend review found $nblock blocking finding(s)"$'\n\n'$REVIEW_MD
         gate_fail review -
         return "$EX_FAIL"
     else

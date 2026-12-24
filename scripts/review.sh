@@ -69,7 +69,7 @@ flag_mode=--mode
 flag_disable_slash=--disable-slash-commands
 # The signed-out phrase agy prints (both streams) while it waits for a sign-in.
 signed_out_phrase='Authentication required'
-# The helper's own limit is review.agy.timeout plus this many seconds, so agy's --print-timeout
+# The helper's own limit is review.<backend>.timeout plus this many seconds, so agy's --print-timeout
 # fires first. CODEO_REVIEW_TIMEOUT_GRACE overrides it, for the tests only (not a config key).
 timeout_grace=${CODEO_REVIEW_TIMEOUT_GRACE:-30}
 [[ "$timeout_grace" =~ ^[0-9]+$ ]] || {
@@ -77,8 +77,11 @@ timeout_grace=${CODEO_REVIEW_TIMEOUT_GRACE:-30}
     exit 2
 }
 
+review_backend=
+active_backend=agy
+
 usage() {
-    echo "usage: review.sh settings [<point>] | default | status | manifest [--boundary <a|b>] <point> <file>... | run [--boundary <a|b>] <point> <file>... (point: qc, plan, issue, triage, wiki, map, tests or pr; pr takes [--base <ref>] and its files are optional)" >&2
+    echo "usage: review.sh settings [--backend <agy|claude>] [<point>] | default | status [--backend <agy|claude>] | manifest [--backend <agy|claude>] [--boundary <a|b>] <point> <file>... | run [--backend <agy|claude>] [--boundary <a|b>] <point> <file>... (point: qc, plan, issue, triage, wiki, map, tests or pr; pr takes [--base <ref>] and its files are optional)" >&2
     exit 2
 }
 
@@ -87,31 +90,43 @@ bad_setting() {
     exit 2
 }
 
-# agy_setting <key> <default>: review.agy.<key>, or the default when the key is absent or null. The
-# key's own text is read, because jq's // would treat a false or an empty value as absent: a string
-# key (command, model, effort) must be a non-empty string, timeout a number, and anything else is
-# refused with exit 2 rather than replaced by the default.
-agy_setting() {
-    local value kind=string
-    [[ "$1" == timeout ]] && kind=number
-    value=$(codeo_cfg ".review.agy.$1 | if . == null then \"absent\" elif type == \"$kind\" and . != \"\" then \"ok\" + tostring else \"bad\" end" || true)
+# resolve_backend: return review_backend (from --backend), else .review.backend from config, else agy.
+resolve_backend() {
+    if [[ -n "$review_backend" ]]; then
+        case "$review_backend" in
+            agy | claude) printf '%s\n' "$review_backend"; return 0 ;;
+            *) bad_setting "--backend must be agy or claude (got '$review_backend')" ;;
+        esac
+    fi
+    local val
+    val=$( (codeo_cfg '.review.backend | if . == null then "absent" elif . == "agy" or . == "claude" then "ok" + . else "bad" end') 2> /dev/null) || val=
+    case "$val" in
+        absent | "") printf 'agy\n' ;;
+        ok*) printf '%s\n' "${val#ok}" ;;
+        *) bad_setting "review.backend must be agy or claude" ;;
+    esac
+}
+
+# backend_setting <backend> <key> <default>: review.<backend>.<key>, or the default when absent or null.
+backend_setting() {
+    local b=$1 key=$2 def=$3 value kind=string
+    [[ "$key" == timeout ]] && kind=number
+    value=$(codeo_cfg ".review.$b.$key | if . == null then \"absent\" elif type == \"$kind\" and . != \"\" then \"ok\" + tostring else \"bad\" end" || true)
     case "$value" in
-        absent | "") printf '%s\n' "$2" ;;
+        absent | "") printf '%s\n' "$def" ;;
         ok*) printf '%s\n' "${value#ok}" ;;
         *) if [[ "$kind" == number ]]; then
-            bad_setting "review.agy.$1 must be a positive integer"
+            bad_setting "review.$b.$key must be a positive integer"
         else
-            bad_setting "review.agy.$1 must be a non-empty string"
+            bad_setting "review.$b.$key must be a non-empty string"
         fi ;;
     esac
 }
 
-# agy_command: review.agy.command. A value with a slash is a path, resolved against the caller's
-# directory here, the one place every consumer reads it from: run changes directory before it
-# starts the command. A bare name is left for PATH.
-agy_command() {
-    local command
-    command=$(agy_setting command agy) || exit $?
+# backend_command <backend>: review.<backend>.command (default <backend>). Resolves relative paths with a slash.
+backend_command() {
+    local b=$1 command
+    command=$(backend_setting "$b" command "$b") || exit $?
     if [[ "$command" == */* && "$command" != /* ]]; then
         command=$(realpath -m -- "$command" 2> /dev/null || echo "$PWD/$command")
     fi
@@ -126,7 +141,7 @@ is_valid_point() {
     esac
 }
 
-# valid_effort <value>: true for empty (unset) or one of agy's five effort levels.
+# valid_effort <value>: true for empty (unset) or one of the five effort levels.
 valid_effort() {
     case "${1:-}" in
         "" | low | medium | high | xhigh | max) return 0 ;;
@@ -134,60 +149,72 @@ valid_effort() {
     esac
 }
 
-# validate_agy_points: verify review.agy.points (when present) names only known points, each an object
-# with optional non-empty string model and valid effort.
-validate_agy_points() {
-    local pkind p p_obj k val
-    pkind=$(codeo_cfg '.review.agy.points | if . == null then "absent" else type end' || true)
+# validate_backend_points <backend>: verify review.<backend>.points (when present) names only known points,
+# each an object with optional non-empty string model and valid effort.
+validate_backend_points() {
+    local b=$1 pkind p p_obj k val
+    pkind=$(codeo_cfg ".review.$b.points | if . == null then \"absent\" else type end" || true)
     [[ "$pkind" == absent || "$pkind" == "" ]] && return 0
-    [[ "$pkind" == object ]] || bad_setting "review.agy.points must be an object"
+    [[ "$pkind" == object ]] || bad_setting "review.$b.points must be an object"
     while IFS= read -r p; do
         [[ -n "$p" ]] || continue
-        is_valid_point "$p" || bad_setting "review.agy.points.$p is not a known point (expected qc, plan, issue, triage, wiki, map, tests or pr)"
-        p_obj=$(codeo_cfg ".review.agy.points.\"$p\" | if . == null then \"absent\" else type end" || true)
+        is_valid_point "$p" || bad_setting "review.$b.points.$p is not a known point (expected qc, plan, issue, triage, wiki, map, tests or pr)"
+        p_obj=$(codeo_cfg ".review.$b.points.\"$p\" | if . == null then \"absent\" else type end" || true)
         [[ "$p_obj" == absent ]] && continue
-        [[ "$p_obj" == object ]] || bad_setting "review.agy.points.$p must be an object"
+        [[ "$p_obj" == object ]] || bad_setting "review.$b.points.$p must be an object"
         while IFS= read -r k; do
             [[ -n "$k" ]] || continue
             case "$k" in
                 model)
-                    val=$(codeo_cfg ".review.agy.points.\"$p\".model | if . == null then \"absent\" elif type == \"string\" and . != \"\" then \"ok\" + . else \"bad\" end" || true)
-                    [[ "$val" == absent || "$val" == ok* ]] || bad_setting "review.agy.points.$p.model must be a non-empty string"
+                    val=$(codeo_cfg ".review.$b.points.\"$p\".model | if . == null then \"absent\" elif type == \"string\" and . != \"\" then \"ok\" + . else \"bad\" end" || true)
+                    [[ "$val" == absent || "$val" == ok* ]] || bad_setting "review.$b.points.$p.model must be a non-empty string"
                     ;;
                 effort)
-                    val=$(codeo_cfg ".review.agy.points.\"$p\".effort | if . == null then \"absent\" elif type == \"string\" and . != \"\" then \"ok\" + . else \"bad\" end" || true)
-                    [[ "$val" == absent || "$val" == ok* ]] || bad_setting "review.agy.points.$p.effort must be a non-empty string"
+                    val=$(codeo_cfg ".review.$b.points.\"$p\".effort | if . == null then \"absent\" elif type == \"string\" and . != \"\" then \"ok\" + . else \"bad\" end" || true)
+                    [[ "$val" == absent || "$val" == ok* ]] || bad_setting "review.$b.points.$p.effort must be a non-empty string"
                     if [[ "$val" == ok* ]]; then
-                        valid_effort "${val#ok}" || bad_setting "review.agy.points.$p.effort must be one of low, medium, high, xhigh or max"
+                        valid_effort "${val#ok}" || bad_setting "review.$b.points.$p.effort must be one of low, medium, high, xhigh or max"
                     fi
                     ;;
                 *)
-                    bad_setting "review.agy.points.$p.$k is not a known setting (expected model or effort)"
+                    bad_setting "review.$b.points.$p.$k is not a known setting (expected model or effort)"
                     ;;
             esac
-        done < <(codeo_cfg ".review.agy.points.\"$p\" | keys[]" || true)
-    done < <(codeo_cfg '.review.agy.points | keys[]' || true)
+        done < <(codeo_cfg ".review.$b.points.\"$p\" | keys[]" || true)
+    done < <(codeo_cfg ".review.$b.points | keys[]" || true)
 }
 
-# agy_point_setting <point> <model|effort> <fallback>: per-point override when set, else fallback.
-agy_point_setting() {
-    local point=$1 key=$2 fallback=$3 val
-    val=$(codeo_cfg ".review.agy.points.\"$point\".\"$key\" | if . == null then \"absent\" elif type == \"string\" and . != \"\" then \"ok\" + . else \"bad\" end" || true)
+# backend_point_setting <backend> <point> <model|effort> <fallback>: per-point override when set, else fallback.
+backend_point_setting() {
+    local b=$1 point=$2 key=$3 fallback=$4 val
+    val=$(codeo_cfg ".review.$b.points.\"$point\".\"$key\" | if . == null then \"absent\" elif type == \"string\" and . != \"\" then \"ok\" + . else \"bad\" end" || true)
     case "$val" in
         absent | "") printf '%s\n' "$fallback" ;;
         ok*) printf '%s\n' "${val#ok}" ;;
-        *) bad_setting "review.agy.points.$point.$key must be a non-empty string" ;;
+        *) bad_setting "review.$b.points.$point.$key must be a non-empty string" ;;
     esac
 }
 
 # default_engine: resolve CODEO_REVIEW_DEFAULT from the engineer's environment (never from config.json).
-# In single-engine claude mode (cross-engine off), agy/both defaults are ignored cleanly with a notice.
+# In single-engine mode (cross-engine off), cross-engine defaults are ignored cleanly with a notice.
 default_engine() {
-    local val=${CODEO_REVIEW_DEFAULT:-} allow_rc=0
+    local val=${CODEO_REVIEW_DEFAULT:-} allow_rc=0 host_mode
     case "$val" in
         "") printf 'unset\n'; return 0 ;;
-        claude) printf '%s\n' "$val"; return 0 ;;
-        agy | both)
+        claude)
+            codeo_claude_allowed || allow_rc=$?
+            if ((allow_rc == 0)); then
+                printf '%s\n' "$val"
+                return 0
+            elif ((allow_rc == 1)); then
+                printf 'unset\n'
+                codeo_claude_single_engine_msg >&2
+                return 0
+            fi
+            printf 'unset\n'
+            return "$allow_rc"
+            ;;
+        agy)
             codeo_agy_allowed || allow_rc=$?
             if ((allow_rc == 0)); then
                 printf '%s\n' "$val"
@@ -195,6 +222,24 @@ default_engine() {
             elif ((allow_rc == 1)); then
                 printf 'unset\n'
                 codeo_agy_single_engine_msg >&2
+                return 0
+            fi
+            printf 'unset\n'
+            return "$allow_rc"
+            ;;
+        both)
+            codeo_cross_engine_enabled || allow_rc=$?
+            if ((allow_rc == 0)); then
+                printf '%s\n' "$val"
+                return 0
+            elif ((allow_rc == 1)); then
+                printf 'unset\n'
+                host_mode=$(codeo_host_mode 2>/dev/null) || host_mode=claude
+                if [[ "$host_mode" == agy ]]; then
+                    codeo_claude_single_engine_msg >&2
+                else
+                    codeo_agy_single_engine_msg >&2
+                fi
                 return 0
             fi
             printf 'unset\n'
@@ -209,40 +254,37 @@ default_engine() {
 }
 
 settings() {
-    local point=${1:-} command model effort timeout repo_context kind map_repos
+    local point=${1:-} b command model effort timeout repo_context kind map_repos
+    b=$(resolve_backend) || exit $?
     if [[ -n "$point" ]]; then
         is_valid_point "$point" || bad_setting "unknown review point '$point' (expected qc, plan, issue, triage, wiki, map, tests or pr)"
     fi
-    # A config that cannot be read, or a review.agy that is not an object, is not a bad value.
-    kind=$( (codeo_cfg '(.review.agy // {}) | type') 2> /dev/null) || kind=
-    [[ "$kind" == object ]] || bad_setting "cannot read review.agy settings from the config"
+    # A config that cannot be read, or a review.<backend> that is not an object, is not a bad value.
+    kind=$( (codeo_cfg "(.review.$b // {}) | type") 2> /dev/null) || kind=
+    [[ "$kind" == object ]] || bad_setting "cannot read review.$b settings from the config"
     # exit, not a bare assignment: settings runs on the left of ||, where errexit is off.
-    command=$(agy_command) || exit $?
-    model=$(agy_setting model "") || exit $?
-    effort=$(agy_setting effort "") || exit $?
-    valid_effort "$effort" || bad_setting "review.agy.effort must be one of low, medium, high, xhigh or max"
-    validate_agy_points || exit $?
+    command=$(backend_command "$b") || exit $?
+    model=$(backend_setting "$b" model "") || exit $?
+    effort=$(backend_setting "$b" effort "") || exit $?
+    valid_effort "$effort" || bad_setting "review.$b.effort must be one of low, medium, high, xhigh or max"
+    validate_backend_points "$b" || exit $?
     if [[ -n "$point" ]]; then
-        model=$(agy_point_setting "$point" model "$model") || exit $?
-        effort=$(agy_point_setting "$point" effort "$effort") || exit $?
+        model=$(backend_point_setting "$b" "$point" model "$model") || exit $?
+        effort=$(backend_point_setting "$b" "$point" effort "$effort") || exit $?
     fi
-    timeout=$(agy_setting timeout 600) || exit $?
-    [[ "$timeout" =~ ^[1-9][0-9]*$ ]] || bad_setting "review.agy.timeout must be a positive integer"
+    timeout=$(backend_setting "$b" timeout 600) || exit $?
+    [[ "$timeout" =~ ^[1-9][0-9]*$ ]] || bad_setting "review.$b.timeout must be a positive integer"
     # jq's // treats false as absent, so read the key's own text.
-    repo_context=$(codeo_cfg '.review.agy.repoContext | if . == null then "false" elif type == "boolean" then tostring else "bad" end' || true)
-    [[ "$repo_context" == true || "$repo_context" == false ]] || bad_setting "review.agy.repoContext must be true or false"
+    repo_context=$(codeo_cfg ".review.$b.repoContext | if . == null then \"false\" elif type == \"boolean\" then tostring else \"bad\" end" || true)
+    [[ "$repo_context" == true || "$repo_context" == false ]] || bad_setting "review.$b.repoContext must be true or false"
     # A list of non-empty strings (no line break: the value travels on one settings line), compact.
-    map_repos=$(codeo_cfg '.review.agy.mapRepos | if . == null then "ok[]" elif type == "array" and all(.[]; type == "string" and . != "" and (test("[\\n\\r]") | not)) then "ok" + tojson else "bad" end' || true)
-    [[ "$map_repos" == ok* ]] || bad_setting "review.agy.mapRepos must be a list of non-empty strings"
+    map_repos=$(codeo_cfg ".review.$b.mapRepos | if . == null then \"ok[]\" elif type == \"array\" and all(.[]; type == \"string\" and . != \"\" and (test(\"[\\\\n\\\\r]\") | not)) then \"ok\" + tojson else \"bad\" end" || true)
+    [[ "$map_repos" == ok* ]] || bad_setting "review.$b.mapRepos must be a list of non-empty strings"
     printf 'command=%s\nmodel=%s\neffort=%s\ntimeout=%s\nrepoContext=%s\nmapRepos=%s\n' \
         "$command" "$model" "$effort" "$timeout" "$repo_context" "${map_repos#ok}"
 }
 
-# agy_env_strip: fill agy_strip with env's -u arguments for everything agy is not handed. agy is not confined, so this
-# is the one list of what its environment never names: codeo's own variables (CODEO_PROJECT_ROOT and CODEO_STATE_DIR hold
-# the repository's absolute path), the session's (CLAUDE_PROJECT_DIR does too), Anthropic's and GitHub's credentials,
-# Antigravity's own variables (ANTIGRAVITY_*), any variable whose name contains TOKEN, and OLDPWD (the directory a call
-# started in, which run's cd sets). A named strip, not an allow-list: nothing else is removed.
+# agy_env_strip: fill agy_strip with env's -u arguments for everything agy is not handed.
 agy_strip=()
 agy_env_strip() {
     agy_strip=(-u OLDPWD -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN)
@@ -254,49 +296,83 @@ agy_env_strip() {
     done < <(compgen -e)
 }
 
-# status: never fails. The sign-in probe is `agy usage` (exit 0 signed in, 1 signed out, no model
-# call) under `timeout -k 5 20`, or `gtimeout` when `timeout` is absent, or unbounded when neither is
-# on the PATH (stock macOS). A probe that exits non-zero but not by the bound is read as "no": a
-# command that fails everything cannot be used to review, which is what the answer is for. Only the
-# bound ending it (124, or 137 when it ignored TERM) or a probe that could not run (126, 127) is
-# "unknown", as is an absent command. The probe runs with the same stripped environment as a review
-# (agy_env_strip).
+# claude_env_strip: fill claude_strip with env's -u arguments for headless claude -p. Strips GitHub tokens,
+# codeo/Antigravity/session variables, OLDPWD, and *TOKEN* while preserving CLAUDE_CONFIG_DIR,
+# CLAUDE_CODE_OAUTH_TOKEN, and ANTHROPIC_API_KEY so Claude Code's own sign-in works in containers and headless CI.
+claude_strip=()
+claude_env_strip() {
+    claude_strip=(-u OLDPWD -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN)
+    local var
+    while IFS= read -r var; do
+        case "$var" in
+            CLAUDE_CONFIG_DIR | CLAUDE_CODE_OAUTH_TOKEN) ;;
+            CODEO_* | CLAUDE_* | ANTIGRAVITY_* | *TOKEN*) claude_strip+=(-u "$var") ;;
+        esac
+    done < <(compgen -e)
+}
+
+# status: never fails. For agy, probes `agy usage`; for claude, probes `claude auth status`.
 status() {
-    local command model secs installed=no signin=unknown claude=no rc=0
+    local b command model secs installed=no signin=unknown claude=no rc=0 probe_out=""
     # status never fails: a setting that settings refuses reads as its default here.
-    command=$(agy_command 2> /dev/null) || command=agy
-    model=$(agy_setting model "" 2> /dev/null) || model=""
+    b=$(resolve_backend 2> /dev/null) || b=agy
+    command=$(backend_command "$b" 2> /dev/null) || command=$b
+    model=$(backend_setting "$b" model "" 2> /dev/null) || model=""
     if [[ "$command" == */* ]]; then
         [[ -x "$command" && -f "$command" ]] && installed=yes
     elif command -v -- "$command" > /dev/null 2>&1; then
         installed=yes
     fi
     if [[ "$installed" == yes ]]; then
-        agy_env_strip
         local bin
         secs=${CODEO_STATUS_TIMEOUT:-20}
         [[ "$secs" =~ ^[1-9][0-9]*$ ]] || secs=20
         bin=$(codeo_timeout_bin)
-        if [[ -n "$bin" ]]; then
-            env "${agy_strip[@]}" "$bin" -k 5 "$secs" "$command" usage > /dev/null 2>&1 < /dev/null || rc=$?
+        if [[ "$b" == claude ]]; then
+            claude_env_strip
+            if [[ -n "$bin" ]]; then
+                probe_out=$(env "${claude_strip[@]}" "$bin" -k 5 "$secs" "$command" auth status 2> /dev/null < /dev/null) || rc=$?
+            else
+                probe_out=$(codeo_run_bounded "$secs" env "${claude_strip[@]}" "$command" auth status 2> /dev/null < /dev/null) || rc=$?
+            fi
+            case "$rc" in
+                0)
+                    if jq -e '.loggedIn == false' <<< "$probe_out" > /dev/null 2>&1; then
+                        signin=no
+                    else
+                        signin=yes
+                    fi
+                    ;;
+                124 | 137 | 126 | 127) signin=unknown ;;
+                *) signin=no ;;
+            esac
         else
-            codeo_run_bounded "$secs" env "${agy_strip[@]}" "$command" usage > /dev/null 2>&1 < /dev/null || rc=$?
+            agy_env_strip
+            if [[ -n "$bin" ]]; then
+                env "${agy_strip[@]}" "$bin" -k 5 "$secs" "$command" usage > /dev/null 2>&1 < /dev/null || rc=$?
+            else
+                codeo_run_bounded "$secs" env "${agy_strip[@]}" "$command" usage > /dev/null 2>&1 < /dev/null || rc=$?
+            fi
+            case "$rc" in
+                0) signin=yes ;;
+                124 | 137 | 126 | 127) signin=unknown ;;
+                *) signin=no ;;
+            esac
         fi
-        case "$rc" in
-            0) signin=yes ;;
-            124 | 137 | 126 | 127) signin=unknown ;;
-            *) signin=no ;;
-        esac
     fi
-    local pmodel
-    shopt -s nocasematch
-    [[ "$model" =~ (^|[^a-z])(claude|opus|sonnet|haiku) ]] && claude=yes
-    if [[ "$claude" != yes ]]; then
-        while IFS= read -r pmodel; do
-            [[ "$pmodel" =~ (^|[^a-z])(claude|opus|sonnet|haiku) ]] && { claude=yes; break; }
-        done < <(codeo_cfg '(.review.agy.points // {}) | if type == "object" then .[] | if type == "object" then .model // empty | strings else empty end else empty end' 2>/dev/null || true)
+    if [[ "$b" == claude ]]; then
+        claude=yes
+    else
+        local pmodel
+        shopt -s nocasematch
+        [[ "$model" =~ (^|[^a-z])(claude|opus|sonnet|haiku) ]] && claude=yes
+        if [[ "$claude" != yes ]]; then
+            while IFS= read -r pmodel; do
+                [[ "$pmodel" =~ (^|[^a-z])(claude|opus|sonnet|haiku) ]] && { claude=yes; break; }
+            done < <(codeo_cfg '(.review.agy.points // {}) | if type == "object" then .[] | if type == "object" then .model // empty | strings else empty end else empty end' 2>/dev/null || true)
+        fi
+        shopt -u nocasematch
     fi
-    shopt -u nocasematch
     printf 'installed=%s\nsign-in=%s\nmodel=%s\nclaude-model=%s\n' \
         "$installed" "$signin" "${model:-default}" "$claude"
 }
@@ -305,13 +381,13 @@ status() {
 dossier_names=" init.md issue.md plan.md implement.md qc.md close.md triage.md cleanup.md "
 
 not_installed() {
-    echo "codeo: agy not run: not installed — $1 is not an executable command (set review.agy.command)" >&2
+    echo "codeo: $active_backend not run: not installed — $1 is not an executable command (set review.$active_backend.command)" >&2
     exit 10
 }
 
-# refuse <path> <why>: exit 15 before agy is touched.
+# refuse <path> <why>: exit 15 before the backend is touched.
 refuse() {
-    echo "codeo: agy not run: refused input — $1: $2" >&2
+    echo "codeo: $active_backend not run: refused input — $1: $2" >&2
     exit 15
 }
 
@@ -381,12 +457,21 @@ strip_dossiers() {
     rm -f "$list"
 }
 
+# valid_envelope <stdout-file>: true when the outer CLI JSON envelope succeeded for $active_backend.
+valid_envelope() {
+    if [[ "$active_backend" == claude ]]; then
+        jq -e '.type == "result" and (.is_error // false) == false' < "$1" > /dev/null 2>&1
+    else
+        jq -e '.status == "SUCCESS" and (.finished_reason // "") != "print_timeout"' < "$1" > /dev/null 2>&1
+    fi
+}
+
 # valid_findings <stdout-file>: true when it holds JSON with structured_output in the findings shape:
 # a summary string and a findings array whose every finding has string title, where and detail and a
 # severity of blocking or non-blocking. Anything else (not JSON, no structured_output, a findings
 # string, a finding without a severity) is false, never a crash.
 valid_findings() {
-    jq -e '.status == "SUCCESS" and (.finished_reason // "") != "print_timeout" and (.structured_output | (.findings | type == "array") and (.summary | type == "string") and
+    valid_envelope "$1" && jq -e '(.structured_output | (.findings | type == "array") and (.summary | type == "string") and
         all(.findings[]; (.title | type == "string") and (.where | type == "string") and
             (.detail | type == "string") and (.severity == "blocking" or .severity == "non-blocking")))' \
         < "$1" > /dev/null 2>&1
@@ -396,7 +481,7 @@ valid_findings() {
 # summary string and a non-empty pages array whose every page has a string name and content, the
 # names unique. Anything else is false, never a crash.
 valid_pages() {
-    jq -e '.status == "SUCCESS" and (.finished_reason // "") != "print_timeout" and (.structured_output | (.summary | type == "string") and
+    valid_envelope "$1" && jq -e '(.structured_output | (.summary | type == "string") and
         (.pages | type == "array" and length > 0) and
         all(.pages[]; type == "object" and (.name | type == "string" and . != "") and (.content | type == "string")) and
         ((.pages | map(.name) | unique | length) == (.pages | length)))' \
@@ -406,7 +491,7 @@ valid_pages() {
 # valid_map <stdout-file>: true when it holds JSON with structured_output in the map shape: a summary
 # string and a non-empty map string of at most 30000 characters. Anything else is false, never a crash.
 valid_map() {
-    jq -e '.status == "SUCCESS" and (.finished_reason // "") != "print_timeout" and (.structured_output | (.summary | type == "string") and
+    valid_envelope "$1" && jq -e '(.structured_output | (.summary | type == "string") and
         (.map | type == "string" and length > 0 and length <= 30000))' \
         < "$1" > /dev/null 2>&1
 }
@@ -415,7 +500,7 @@ valid_map() {
 # summary string and 1 to 20 files, each with a non-empty string path and a non-empty string content, the content
 # at most 100000 bytes in all. Anything else is false, never a crash.
 valid_tests() {
-    jq -e '.status == "SUCCESS" and (.finished_reason // "") != "print_timeout" and (.structured_output | (.summary | type == "string") and
+    valid_envelope "$1" && jq -e '(.structured_output | (.summary | type == "string") and
         (.files | type == "array" and length >= 1 and length <= 20) and
         all(.files[]; type == "object" and (.path | type == "string" and . != "") and (.content | type == "string" and . != "")) and
         ((.files | map(.content | utf8bytelength) | add) <= 100000))' \
@@ -454,6 +539,69 @@ print_timed_out() {
 # error text; fail otherwise.
 status_error_text() {
     jq -er 'select(.status == "ERROR") | .error | select(type == "string" and length > 0)' < "$1" 2> /dev/null
+}
+
+# claude_error_text <stdout-file>: print .result when claude JSON has is_error == true and a non-empty result string.
+claude_error_text() {
+    jq -er 'select(.is_error == true) | .result | select(type == "string" and length > 0)' < "$1" 2> /dev/null
+}
+
+# claude_failure_cause <exit-code> <stdout-file> <stderr-file>: print the cause of a failed claude call.
+claude_failure_cause() {
+    local rc=$1 out err all
+    out=$(< "$2")
+    err=$(< "$3")
+    all=$out$err
+    if [[ "$all" == *"Not logged in"* || "$all" == *"Please run /login"* || "$all" == *"Failed to authenticate"* || "$all" == *"claude auth login"* ]]; then
+        echo "not signed in"
+    elif [[ "$rc" == 127 || "$rc" == 126 ]]; then
+        echo "not installed"
+    elif [[ "$rc" == 124 || "$rc" == 137 ]]; then
+        echo "timed out"
+    elif claude_error_text "$2" > /dev/null; then
+        echo "claude error"
+    elif [[ "$rc" == 0 ]]; then
+        echo "unusable output"
+    else
+        echo "claude error"
+    fi
+}
+
+# claude_unusable_detail <stdout-file> <stderr-file>: redacted one-line detail for claude exit 14.
+claude_unusable_detail() {
+    local line text="" generic
+    generic="claude answered, but not with the expected document (summary and findings, pages, a map or files, as the point asks)"
+    line=$(jq -r '(.permission_denials // []) | if type == "array" and length > 0 then "claude denied: " + (map(.tool_name // .tool // "?")[:5] | join(", ")) else empty end' "$1" 2> /dev/null | head -n 1) || line=""
+    [[ -z "$line" ]] || text=$line
+    if [[ -z "$text" ]]; then
+        line=$(grep -m1 '[^[:space:]]' "$2" 2> /dev/null) || line=""
+        [[ -z "$line" ]] || text=$line
+    fi
+    [[ -n "$text" ]] || text=$generic
+    text=$(printf '%s' "$text" | redact_text)
+    text=${text//$'\n'/ }
+    text=${text//$'\r'/ }
+    text=${text//[^[:print:]]/ }
+    echo "${text:0:300}"
+}
+
+# claude_failure_detail <cause> <exit-code> <stdout-file> <stderr-file>: the text after the dash.
+claude_failure_detail() {
+    local cause=$1 rc=$2 text
+    case "$cause" in
+        "not installed") echo "the command could not be run (exit $rc)" ;;
+        "not signed in") echo "claude is not signed in; run claude auth login to sign in" ;;
+        "timed out") echo "no answer within the review.claude.timeout limit (exit $rc)" ;;
+        "unusable output") claude_unusable_detail "$3" "$4" ;;
+        *)
+            text=$(claude_error_text "$3" || cat "$3" "$4")
+            text=$(printf '%s' "$text" | redact_text)
+            text=${text//$'\n'/ }
+            text=${text//$'\r'/ }
+            text=${text//[^[:print:]]/ }
+            echo "${text:0:300}"
+            ;;
+    esac
 }
 
 # agy_failure_cause <exit-code> <stdout-file> <stderr-file>: print the cause of a failed call, one of
@@ -593,11 +741,11 @@ log_stream() {
     return 0
 }
 
-# write_unusable_log <exit-code> <point> <detail> <stdout-file> <stderr-file>: keeps agy's two streams, redacted and each
+# write_unusable_log <exit-code> <point> <detail> <stdout-file> <stderr-file>: keeps the backend's two streams, redacted and each
 # cut at 65536 bytes, in a new mode-600 file under ${TMPDIR:-/tmp}; prints its path, or `not kept (<why>)`. Always returns 0.
 write_unusable_log() {
     local rc=$1 point=$2 detail=$3 dir=${TMPDIR:-/tmp} path why
-    path=$(mktemp "${dir%/}/codeo-agy-unusable.XXXXXX" 2>&1) || {
+    path=$(mktemp "${dir%/}/codeo-${active_backend}-unusable.XXXXXX" 2>&1) || {
         why=${path%%$'\n'*}
         why=${why//[^[:print:]]/ }
         echo "not kept (${why:0:200})"
@@ -605,7 +753,7 @@ write_unusable_log() {
     }
     if why=$(
         {
-            printf 'codeo agy diagnostic log — %s — point %s — agy exit %s\n' "$(date -u '+%Y-%m-%d %H:%M:%SZ')" "$point" "$rc" &&
+            printf 'codeo %s diagnostic log — %s — point %s — %s exit %s\n' "$active_backend" "$(date -u '+%Y-%m-%d %H:%M:%SZ')" "$point" "$active_backend" "$rc" &&
                 printf 'cause: %s\n' "$detail" &&
                 printf 'The text below is redacted, and each stream is cut at 65536 bytes.\n' &&
                 printf '== stdout ==\n' &&
@@ -978,10 +1126,14 @@ run() {
         qc | plan | issue | triage | wiki | map | tests | pr) ;;
         *) bad_setting "unknown review point: $point (use qc, plan, issue, triage, wiki, map, tests or pr)" ;;
     esac
+    active_backend=$(resolve_backend) || exit $?
+    if [[ "$active_backend" == claude && -n "$boundary_profile" ]]; then
+        bad_setting "--boundary is only supported for the agy backend"
+    fi
     local allow_rc=0
-    codeo_agy_allowed || allow_rc=$?
+    codeo_backend_allowed "$active_backend" || allow_rc=$?
     if ((allow_rc == 1)); then
-        codeo_agy_single_engine_msg >&2
+        codeo_backend_single_engine_msg "$active_backend" >&2
         exit 16
     elif ((allow_rc != 0)); then
         exit "$allow_rc"
@@ -1046,8 +1198,8 @@ run() {
             # An entry that is not a directory keeps its raw text; the second pass below refuses it.
             dir=$( (cd "$dir" 2> /dev/null && pwd -P) || printf '%s\n' "$dir")
             name=$(basename -- "$dir")
-            [[ "$name" != *[[:space:]]* ]] || bad_setting "review.agy.mapRepos: a repository name with a space is not accepted: $entry"
-            [[ -z "${map_seen[$name]:-}" ]] || bad_setting "review.agy.mapRepos names two repositories called $name"
+            [[ "$name" != *[[:space:]]* ]] || bad_setting "review.$active_backend.mapRepos: a repository name with a space is not accepted: $entry"
+            [[ -z "${map_seen[$name]:-}" ]] || bad_setting "review.$active_backend.mapRepos names two repositories called $name"
             map_seen[$name]=1
             map_entries+=("$entry")
             map_dirs[$entry]=$dir
@@ -1063,7 +1215,7 @@ run() {
                 repo_common=
             fi
             if [[ -z "$repo_common" && ${#map_entries[@]} -gt 0 ]]; then
-                echo "codeo: review.agy.mapRepos: cannot check the entries against this repository: its git common directory could not be read" >&2
+                echo "codeo: review.$active_backend.mapRepos: cannot check the entries against this repository: its git common directory could not be read" >&2
                 exit 1
             fi
         fi
@@ -1074,15 +1226,15 @@ run() {
                 exit 1
             fi
             [[ -d "$dir" ]] || { echo "codeo: cannot export $entry for the map: no such directory" >&2; exit 1; }
-            [[ "$dir" != "$repo_top" ]] || { echo "codeo: review.agy.mapRepos: $entry is the repository itself" >&2; exit 1; }
+            [[ "$dir" != "$repo_top" ]] || { echo "codeo: review.$active_backend.mapRepos: $entry is the repository itself" >&2; exit 1; }
             # Another work tree of this repository (the main checkout, from a scratch worktree) shares its git
             # common directory; its tree is not a further repository.
             if [[ -n "$repo_common" ]] && ecommon=$(git -C "$dir" rev-parse --git-common-dir 2> /dev/null) \
                 && ecommon=$( (cd "$dir" && cd "$ecommon" && pwd -P) 2> /dev/null) && [[ "$ecommon" == "$repo_common" ]]; then
                 if [[ "$dir" == "$repo_top"/* ]]; then
-                    echo "codeo: review.agy.mapRepos: $entry is inside this repository" >&2
+                    echo "codeo: review.$active_backend.mapRepos: $entry is inside this repository" >&2
                 else
-                    echo "codeo: review.agy.mapRepos: $entry is another work tree of this repository" >&2
+                    echo "codeo: review.$active_backend.mapRepos: $entry is another work tree of this repository" >&2
                 fi
                 exit 1
             fi
@@ -1150,10 +1302,10 @@ run() {
     if [[ "$point" == pr && ! -s "$scratch/input/files.txt" ]]; then
         local note="no reviewable changes between $pr_base_used and HEAD"
         if [[ "$mode" == manifest ]]; then
-            echo "review: nothing to send to agy (pr): $note"
+            echo "review: nothing to send to $active_backend (pr): $note"
         else
-            echo "review: nothing to send to agy (pr): $note" >&2
-            jq -n --arg s "No reviewable changes between $pr_base_used and HEAD; agy was not called." '{summary: $s, findings: []}'
+            echo "review: nothing to send to $active_backend (pr): $note" >&2
+            jq -n --arg s "No reviewable changes between $pr_base_used and HEAD; $active_backend was not called." '{summary: $s, findings: []}'
         fi
         return 0
     fi
@@ -1180,18 +1332,26 @@ run() {
         [[ "$mode" == manifest ]] || write_listing "$scratch"
     fi
     if [[ "$mode" == manifest ]]; then
-        echo "review: sending to agy ($point):"
+        echo "review: sending to $active_backend ($point):"
         printf '%s\n' "${lines[@]}"
         echo "review:   total $total bytes"
-        echo "review:   agy mode: plan"
-        [[ -z "$boundary_profile" ]] || echo "review:   agy boundary: profile $boundary_profile (set up at run; copy-only when a check fails)"
+        if [[ "$active_backend" == claude ]]; then
+            echo "review:   claude mode: read-only (--setting-sources user, --tools Read,Glob,Grep, --strict-mcp-config)"
+        else
+            echo "review:   agy mode: plan"
+            [[ -z "$boundary_profile" ]] || echo "review:   agy boundary: profile $boundary_profile (set up at run; copy-only when a check fails)"
+        fi
         return 0
     fi
     {
-        echo "review: sending to agy ($point):"
+        echo "review: sending to $active_backend ($point):"
         printf '%s\n' "${lines[@]}"
         echo "review:   total $total bytes"
-        echo "review:   agy mode: plan"
+        if [[ "$active_backend" == claude ]]; then
+            echo "review:   claude mode: read-only (--setting-sources user, --tools Read,Glob,Grep, --strict-mcp-config)"
+        else
+            echo "review:   agy mode: plan"
+        fi
     } >&2
 
     local rc=0 err_file cause detail
@@ -1203,6 +1363,55 @@ run() {
         local help
         help=$(setsid --help 2>&1 || true)
         [[ "$help" != *--wait* ]] || group+=(--wait)
+    fi
+    if [[ "$active_backend" == claude ]]; then
+        argv=(
+            -p
+            --output-format json
+            --json-schema "$(jq -c . "$schema_file")"
+            --setting-sources user
+            --strict-mcp-config
+            --no-session-persistence
+            --permission-mode plan
+            --tools "Read,Glob,Grep"
+            --disallowedTools "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Agent,Task"
+        )
+        [[ -z "$model" ]] || argv+=(--model "$model")
+        [[ -z "$effort" ]] || argv+=(--effort "$effort")
+        argv+=(-- "$(compose_prompt "$prompt_file" "$listing" "${bases[@]}")")
+        local bin
+        bin=$(codeo_timeout_bin)
+        claude_env_strip
+        if [[ -n "$bin" ]]; then
+            (cd "$scratch" && exec env "${claude_strip[@]}" ${group[@]+"${group[@]}"} "$bin" -k 5 "$timeout" "$command" "${argv[@]}") > "$out_file" 2> "$err_file" < /dev/null &
+            child=$!
+            wait "$child" || rc=$?
+            [[ ${#group[@]} -eq 0 ]] || kill -KILL -- "-$child" 2> /dev/null || true
+            child=
+        else
+            (cd "$scratch" && codeo_run_bounded "$timeout" env "${claude_strip[@]}" "$command" "${argv[@]}") > "$out_file" 2> "$err_file" < /dev/null &
+            child=$!
+            wait "$child" || rc=$?
+            child=
+        fi
+        if [[ $rc -eq 0 ]] && "$valid_fn" "$out_file"; then
+            codeo_claude_record "$point" "$out_file" "$model" || true
+            jq '.structured_output' < "$out_file"
+            return 0
+        fi
+        cause=$(claude_failure_cause "$rc" "$out_file" "$err_file")
+        detail=$(claude_failure_detail "$cause" "$rc" "$out_file" "$err_file")
+        if [[ $cause == "unusable output" ]]; then
+            detail="$detail; log: $(write_unusable_log "$rc" "$point" "$detail" "$out_file" "$err_file")"
+        fi
+        echo "codeo: claude not run: $cause — $detail" >&2
+        case "$cause" in
+            "not installed") exit 10 ;;
+            "not signed in") exit 11 ;;
+            "timed out") exit 12 ;;
+            "unusable output") exit 14 ;;
+            *) exit 13 ;;
+        esac
     fi
     argv=("$flag_output_format" json "$flag_json_schema" "$(jq -c . "$schema_file")" "$flag_mode" plan "$flag_disable_slash")
     [[ -z "$model" ]] || argv+=("$flag_model" "$model")
@@ -1299,18 +1508,35 @@ case "${1:-}" in
     run | manifest)
         mode=$1
         shift
-        # --boundary <a|b> comes right after the mode word, once.
+        # --backend <agy|claude> and --boundary <a|b> come right after the mode word, each at most once.
         boundary_profile=
-        if [[ "${1:-}" == --boundary ]]; then
-            [[ $# -ge 2 && ( "$2" == a || "$2" == b ) ]] || bad_setting "--boundary needs a or b"
-            boundary_profile=$2
-            shift 2
-            [[ "${1:-}" != --boundary ]] || bad_setting "--boundary needs a or b"
-        fi
+        while [[ $# -gt 0 ]]; do
+            case "$1" in
+                --boundary)
+                    [[ -z "$boundary_profile" ]] || bad_setting "--boundary needs a or b"
+                    [[ $# -ge 2 && ( "$2" == a || "$2" == b ) ]] || bad_setting "--boundary needs a or b"
+                    boundary_profile=$2
+                    shift 2
+                    ;;
+                --backend)
+                    [[ -z "$review_backend" ]] || bad_setting "--backend is given twice"
+                    [[ $# -ge 2 && ( "$2" == agy || "$2" == claude ) ]] || bad_setting "--backend must be agy or claude"
+                    review_backend=$2
+                    shift 2
+                    ;;
+                *) break ;;
+            esac
+        done
         run "$mode" "$@"
         ;;
     status)
-        [[ $# -eq 1 ]] || usage
+        shift
+        if [[ "${1:-}" == --backend ]]; then
+            [[ $# -ge 2 && ( "$2" == agy || "$2" == claude ) ]] || bad_setting "--backend must be agy or claude"
+            review_backend=$2
+            shift 2
+        fi
+        [[ $# -eq 0 ]] || usage
         status
         ;;
     default)
@@ -1318,8 +1544,14 @@ case "${1:-}" in
         default_engine
         ;;
     settings)
-        [[ $# -le 2 ]] || usage
-        settings "${2:-}"
+        shift
+        if [[ "${1:-}" == --backend ]]; then
+            [[ $# -ge 2 && ( "$2" == agy || "$2" == claude ) ]] || bad_setting "--backend must be agy or claude"
+            review_backend=$2
+            shift 2
+        fi
+        [[ $# -le 1 ]] || usage
+        settings "${1:-}"
         ;;
     refuses)
         # refuses <file>: exit 0 and the reason on stdout when the input guard would refuse the file, 1 when not, 2 when it cannot be checked.

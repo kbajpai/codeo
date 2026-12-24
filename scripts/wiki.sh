@@ -345,19 +345,37 @@ staged_files() {
 }
 
 manifest() {
+    local -a bargs=()
+    if [[ "${1:-}" == --backend ]]; then
+        [[ $# -ge 2 && ( "$2" == agy || "$2" == claude ) ]] || {
+            echo "codeo: --backend must be agy or claude" >&2
+            exit 2
+        }
+        bargs=(--backend "$2")
+        shift 2
+    fi
     [[ $# -eq 1 ]] || usage
     local -a files
     staged_files "$1"
-    bash "$review" manifest wiki "${files[@]}"
+    bash "$review" manifest ${bargs[@]+"${bargs[@]}"} wiki "${files[@]}"
 }
 
 generate() {
+    local -a bargs=()
+    if [[ "${1:-}" == --backend ]]; then
+        [[ $# -ge 2 && ( "$2" == agy || "$2" == claude ) ]] || {
+            echo "codeo: --backend must be agy or claude" >&2
+            exit 2
+        }
+        bargs=(--backend "$2")
+        shift 2
+    fi
     [[ $# -eq 1 ]] || usage
     local dir=$1 rc=0
     rm -f -- "$dir/pages.json" "$dir/pages.json.new"
     local -a files
     staged_files "$dir"
-    bash "$review" run wiki "${files[@]}" > "$dir/pages.json.new" || rc=$?
+    bash "$review" run ${bargs[@]+"${bargs[@]}"} wiki "${files[@]}" > "$dir/pages.json.new" || rc=$?
     if [[ $rc -ne 0 ]]; then
         rm -f -- "$dir/pages.json.new"
         exit "$rc"

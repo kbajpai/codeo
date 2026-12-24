@@ -70,13 +70,15 @@
 #   models{subagent,reviewer,agy{subagent,reviewer}}  subagent and QC reviewer model names; models.agy.*
 #                           sets explicit Antigravity (agy) model tiers (flash_lite, flash, pro, inherit)
 #                           instead of mapping haiku/sonnet/opus automatically in agy host mode
-#   review{crossEngine,agy{command,model,effort,timeout,repoContext,mapRepos}}  optional; crossEngine (bool,
-#                           default false: opts into cross-engine agy usage from claude host mode); agy, the
+#   review{backend,crossEngine,agy{command,model,effort,timeout,repoContext,mapRepos,points},claude{command,model,effort,timeout,repoContext,mapRepos,points}}
+#                           optional; backend ("agy" or "claude", default "agy"); crossEngine (bool,
+#                           default false: opts into cross-engine review usage); agy, the
 #                           Antigravity CLI, as a second reviewer (scripts/review.sh): command (default agy),
 #                           model and effort (default empty: agy's own), timeout (seconds, positive integer,
 #                           default 600), repoContext (true hands agy a copy of the committed tree at HEAD,
 #                           sent to Google; agy is not confined to it either way; default false), mapRepos (a
-#                           JSON list of further local repositories the map point exports, sent to Google; default [])
+#                           JSON list of further local repositories the map point exports, sent to Google; default []);
+#                           claude, the read-only headless `claude -p` reviewer (command default claude, same keys)
 #   gate{mode,macHost,macMode,prReview,queueLabel}  optional; the local merge queue (scripts/gate.sh): mode is github
 #                           (default) or local (the gatekeeper validates and merges queued pull requests on this
 #                           machine; doctor skips the ruleset rows), macHost an ssh host (a stateless Mac; the
