@@ -372,7 +372,7 @@ Under `agy` the engine reaches the container's scripts (the start script, the ho
 
 A sandbox runs Claude Code only: with the engine `agy`, `codeo issue` and `codeo go` refuse `--sandbox`, or a saved sandbox default, with `codeo: <command>: --sandbox does not support agy; use --container`.
 
-**The engine does not reach a host service or a pool host.** A container that host starts gets the host's own engine: its `CODEO_HOST_MODE`, the engine saved beside its `codeo-container.sh`, or `agy` when `agy` is on the service's `PATH` and `claude` is not. So `codeo go <N> --engine agy` can run init under `agy` and start the issue's container under `claude`. Run `codeo engine agy` on each such machine.
+**The engine does not reach a host service or a pool host.** A container that host starts gets the engine `codeo engine` saved on that machine, else `claude`; the service reads no `CODEO_HOST_MODE` of yours and does not look at `PATH`. So `codeo go <N> --engine agy` can run init under `agy` and start the issue's container under `claude`. An `agy` user runs `codeo engine agy` once on each such machine.
 
 A container opened through VS Code takes `CODEO_HOST_MODE` from your machine's environment (`remoteEnv` in `devcontainer.json`), for the start script and the terminals.
 

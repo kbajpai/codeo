@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 65
+# codeo-template: 66
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -252,7 +252,7 @@ ENVIRONMENT
                   for github.com, so a private repository can be listed, cloned and built from; with none the public
                   path is used
   CODEO_HOST_MODE  claude or agy, the engine; agy is passed into the script execs (never into --shell). Unset or empty:
-                  the engine file beside this script, else agy when agy is on PATH and claude is not
+                  the engine file beside this script, else claude
   CODEO_HOME_SYNC  off (exactly) skips the home checkout's sync silently; forwarded into the container execs
   CODEO_HOME_SYNC_TIMEOUT  seconds the sync's fetch may take (a positive integer, default 10); forwarded
                   into the container execs
@@ -1081,7 +1081,8 @@ run_start() {
 # sync_env_args: set the array sync_env to -e CODEO_HOME_SYNC=<v> and -e CODEO_HOME_SYNC_TIMEOUT=<v> for each of the two
 # that is set in the host's environment (empty otherwise), for the docker execs that run the container's scripts.
 # It adds -e CODEO_HOST_MODE=agy when CODEO_HOST_MODE is agy, or is unset or empty and the engine file beside this
-# script (saved by codeo engine) says agy. With neither (a pool or service host), agy on PATH and no claude there is agy.
+# script (saved by codeo engine) says agy; else the engine is claude. PATH is not looked at: a pool or service host runs
+# this on a narrowed one, and codeo does its own detection and passes the result in CODEO_HOST_MODE.
 # --shell leaves that one out: a claude started from the shell is not agy.
 sync_env_args() {
     # Indexed assignments, not an array literal: the bash 3.2 check forbids it.
@@ -1098,7 +1099,6 @@ sync_env_args() {
     [[ "${1:-}" != --shell ]] || return 0
     local mode=${CODEO_HOST_MODE:-}
     if [[ -z "$mode" && -r "$script_dir/engine" ]]; then IFS= read -r mode <"$script_dir/engine" || true; fi
-    if [[ -z "$mode" ]] && command -v agy >/dev/null 2>&1 && ! command -v claude >/dev/null 2>&1; then mode=agy; fi
     if [[ "$mode" == agy ]]; then
         sync_env[n++]=-e
         sync_env[n++]=CODEO_HOST_MODE=agy

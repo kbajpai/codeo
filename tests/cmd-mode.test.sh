@@ -1724,28 +1724,22 @@ t_shell_never_passes_host_mode() {
     grep -qx 'exec -i -e CODEO_HOST_MODE=agy -w /workspaces/codeo-home codeo-tester-home true' <(cm_calls) || fail "exec verb: $(cm_calls)"
 }
 
-# A pool or service host: no CODEO_HOST_MODE and no engine file, so agy with no claude on PATH is agy.
-t_agy_alone_on_path_is_detected() {
-    cm_setup hostmodedetect
+# A pool or service host: its narrowed PATH says nothing about the engine, only the saved engine file does.
+t_service_host_ignores_path() {
+    cm_setup hostmodepath
     printf '#!/bin/bash\nexit 0\n' >"$cm_dir/bin/agy"
     chmod +x "$cm_dir/bin/agy"
     cm_run issue 5 fix/x
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
-    grep -qx "$(start_line 5 '-e CODEO_HOST_MODE=agy ')" <(cm_calls) || fail "start exec: $(cm_calls)"
-    # claude beside it, or CODEO_HOST_MODE=claude, keeps claude
-    cm_setup hostmodedetectboth
-    printf '#!/bin/bash\nexit 0\n' >"$cm_dir/bin/agy"
-    printf '#!/bin/bash\nexit 0\n' >"$cm_dir/bin/claude"
-    chmod +x "$cm_dir/bin/agy" "$cm_dir/bin/claude"
-    cm_run issue 5 fix/x
-    ((cm_rc == 0)) || fail "both: exited $cm_rc: $cm_err"
-    if grep -q 'CODEO_HOST_MODE' <(cm_calls); then fail "both on PATH: $(cm_calls)"; fi
-    cm_setup hostmodedetectenv
+    if grep -q 'CODEO_HOST_MODE' <(cm_calls); then fail "detected from PATH: $(cm_calls)"; fi
+    cm_setup hostmodepathfile
     printf '#!/bin/bash\nexit 0\n' >"$cm_dir/bin/agy"
     chmod +x "$cm_dir/bin/agy"
-    CM_HOST_MODE=claude cm_run issue 5 fix/x
-    ((cm_rc == 0)) || fail "env: exited $cm_rc: $cm_err"
-    if grep -q 'CODEO_HOST_MODE' <(cm_calls); then fail "passed over CODEO_HOST_MODE=claude: $(cm_calls)"; fi
+    mkdir -p "$cm_dir/s"
+    echo agy >"$cm_dir/s/engine"
+    cm_run issue 5 fix/x
+    ((cm_rc == 0)) || fail "file: exited $cm_rc: $cm_err"
+    grep -qx "$(start_line 5 '-e CODEO_HOST_MODE=agy ')" <(cm_calls) || fail "file: start exec: $(cm_calls)"
 }
 
 env_forwarded_when_set() {
@@ -1868,7 +1862,7 @@ cases=(
     t_issue_agy_passes_host_mode_to_start
     t_issue_claude_passes_no_host_mode
     t_shell_never_passes_host_mode
-    t_agy_alone_on_path_is_detected
+    t_service_host_ignores_path
     build_adds_the_devcontainer_metadata_label
     metadata_is_skipped_with_one_note_when_jq_fails
     a_reused_image_is_not_rebuilt_for_metadata
