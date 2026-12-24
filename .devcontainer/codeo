@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 207
+# codeo-template: 208
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -1175,8 +1175,9 @@ DESCRIPTION
   the container step, naming the host and codeo serve remove <name>, which drops it from the pool. It runs only on the controller of a pool; a worker refuses it.
   --sandbox is refused (exit 1) when the engine is agy.
   Under agy the init step runs agy --print, only in the home container; with a home checkout go stops at the home
-  step. That run allows every command without asking, in place of the saved ask list (sudo still asks; the saved
-  deny rules stay, but they do not stop a shell command): as under claude, a shell command there can read the
+  step. That run replaces the saved ask list with sudo alone, which an unattended run cannot answer, and allows
+  every other command without asking. The saved command() deny rules still refuse the command they name, but a
+  file-read deny rule stops only agy's file tool: as under claude, a shell command there can read the
   container's gh token. A denial ends that run: with the branch pushed, go starts the container and notes that init
   stopped early, so check the issue's card and record.
 
@@ -5277,7 +5278,8 @@ Without a service and with no pool, \fBcodeo go\fR starts the container on this 
 It runs only on the controller of a pool; a worker refuses it.
 \fB\-\-sandbox\fR is refused (exit 1) when the engine is \fBagy\fR.
 Under \fBagy\fR the init step runs \fBagy \-\-print\fR, only in the home container; with a home checkout \fBcodeo go\fR stops at the home step.
-That run allows every command without asking, in place of the saved ask list (\fBsudo\fR still asks; the saved deny rules stay, but they do not stop a shell command): as under \fBclaude\fR, a shell command there can read the container's \fBgh\fR token.
+That run replaces the saved ask list with \fBsudo\fR alone, which an unattended run cannot answer, and allows every other command without asking.
+The saved \fBcommand()\fR deny rules still refuse the command they name, but a file\-read deny rule stops only \fBagy\fR's file tool: as under \fBclaude\fR, a shell command there can read the container's \fBgh\fR token.
 A denial ends that run: with the branch pushed, \fBcodeo go\fR starts the container and notes that init stopped early, so check the issue's card and record.
 .TP
 \fBcodeo done\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR]

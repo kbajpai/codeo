@@ -1,4 +1,4 @@
-.\" codeo-template: 90
+.\" codeo-template: 91
 .TH CODEO 1 "2026-12-23" "codeo 1.7.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container or an sbx sandbox
@@ -111,7 +111,8 @@ Without a service and with no pool, \fBcodeo go\fR starts the container on this 
 It runs only on the controller of a pool; a worker refuses it.
 \fB\-\-sandbox\fR is refused (exit 1) when the engine is \fBagy\fR.
 Under \fBagy\fR the init step runs \fBagy \-\-print\fR, only in the home container; with a home checkout \fBcodeo go\fR stops at the home step.
-That run allows every command without asking, in place of the saved ask list (\fBsudo\fR still asks; the saved deny rules stay, but they do not stop a shell command): as under \fBclaude\fR, a shell command there can read the container's \fBgh\fR token.
+That run replaces the saved ask list with \fBsudo\fR alone, which an unattended run cannot answer, and allows every other command without asking.
+The saved \fBcommand()\fR deny rules still refuse the command they name, but a file\-read deny rule stops only \fBagy\fR's file tool: as under \fBclaude\fR, a shell command there can read the container's \fBgh\fR token.
 A denial ends that run: with the branch pushed, \fBcodeo go\fR starts the container and notes that init stopped early, so check the issue's card and record.
 .TP
 \fBcodeo done\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR]

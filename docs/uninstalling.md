@@ -44,6 +44,17 @@ Every project-scope and local install is gone afterwards, whichever project you 
 
 superpowers is separate: `claude plugin uninstall superpowers@superpowers-marketplace` (add `--scope project` for a project-scope install).
 
+Under `agy`, uninstall the two plugins:
+
+```bash
+agy plugin uninstall codeo
+agy plugin uninstall superpowers
+```
+
+Then delete the engine that `codeo engine` saves, the file `engine` in `$CODEO_HOME`. With `CODEO_HOME` unset it is `~/codeo/engine` where `~/codeo` exists and is not a git checkout, else `${XDG_DATA_HOME:-~/.local/share}/codeo/engine`.
+
+The containers that `codeo` creates for one GitHub owner share one `~/.gemini` volume, which holds the `agy` plugin folder, so uninstalling a plugin in one of them removes it from all of them.
+
 What stays in each project that used codeo, unless you ran one of the commands above inside it:
 
 - `.codeo/`, with the config and every dossier, committed to the project's repository
