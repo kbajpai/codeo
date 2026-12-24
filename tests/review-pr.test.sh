@@ -61,7 +61,7 @@ pr_prompt_states_the_four_lenses() {
     done
 }
 
-USAGE="usage: review.sh settings [<point>] | default | status | manifest [--boundary <a|b>] <point> <file>... | run [--boundary <a|b>] <point> <file>... (point: qc, plan, issue, triage, wiki, map, tests or pr; pr takes [--base <ref>] and its files are optional)"
+USAGE="usage: review.sh settings [--backend <agy|claude>] [<point>] | default | status [--backend <agy|claude>] | manifest [--backend <agy|claude>] [--boundary <a|b>] <point> <file>... | run [--backend <agy|claude>] [--boundary <a|b>] <point> <file>... (point: qc, plan, issue, triage, wiki, map, tests or pr; pr takes [--base <ref>] and its files are optional)"
 
 # pr_run <args...>: run review.sh in a fresh repo; sets rc, out (stdout) and err (stderr).
 pr_run() {

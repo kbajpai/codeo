@@ -23,6 +23,11 @@
 #   codeo_agy_allowed          return 0 when agy may be invoked (agy mode, or claude mode with cross-engine on),
 #                              1 when blocked by single-engine claude mode, 2 on invalid setting
 #   codeo_agy_single_engine_msg print the canonical single-engine refusal line
+#   codeo_claude_allowed       return 0 when headless claude may be invoked (claude mode, or agy mode with
+#                              cross-engine on), 1 when blocked by single-engine agy mode, 2 on invalid setting
+#   codeo_claude_single_engine_msg print the canonical single-engine agy refusal line
+#   codeo_backend_allowed <agy|claude>  dispatch to codeo_agy_allowed or codeo_claude_allowed
+#   codeo_backend_single_engine_msg <agy|claude>  print the single-engine refusal line for the backend
 #   codeo_agy_model_for <tier> map a Claude tier (haiku/sonnet/opus) to agy's tier (flash_lite/flash/pro),
 #                              or pass an agy model tier/name through unchanged
 #   codeo_agy_plugins_dir      print the agy installed plugins directory
@@ -109,6 +114,38 @@ codeo_agy_allowed() {
         return 0
     fi
     codeo_cross_engine_enabled
+}
+
+codeo_claude_single_engine_msg() {
+    printf '%s\n' 'codeo: single-engine agy mode is active; cross-engine claude calls are off by default (set CODEO_CROSS_ENGINE=1 or "review": {"crossEngine": true} in .codeo/config.json to opt in)'
+}
+
+codeo_claude_allowed() {
+    local mode rc=0
+    mode=$(codeo_host_mode) || rc=$?
+    ((rc == 0)) || return "$rc"
+    if [[ "$mode" == claude ]]; then
+        return 0
+    fi
+    codeo_cross_engine_enabled
+}
+
+codeo_backend_allowed() {
+    case "${1:-agy}" in
+        agy) codeo_agy_allowed ;;
+        claude) codeo_claude_allowed ;;
+        *)
+            echo "codeo: unknown review backend '${1:-}' (expected agy or claude)" >&2
+            return 2
+            ;;
+    esac
+}
+
+codeo_backend_single_engine_msg() {
+    case "${1:-agy}" in
+        agy) codeo_agy_single_engine_msg ;;
+        claude) codeo_claude_single_engine_msg ;;
+    esac
 }
 
 codeo_agy_model_for() {
