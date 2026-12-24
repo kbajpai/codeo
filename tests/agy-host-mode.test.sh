@@ -327,7 +327,8 @@ dout_agy_nosp=$(cd "$drepo" && CODEO_HOST_MODE=agy CODEO_AGY_PLUGINS_DIR="$agy_p
 assert_contains "agy doctor missing superpowers suggests agy install" "agy plugin install https://github.com/obra/superpowers" "$dout_agy_nosp"
 
 # Installed agy codeo differs from the pin, in either direction: in a container name plugins.sh (another project's
-# container may have installed it into the shared folder), on a host name install.sh --engine agy.
+# container may have installed it into the shared folder). On a host, an older one names install.sh --engine agy and
+# a newer one moves the pin, as under claude.
 case_desc=doctor_agy_newer_than_pin_names_plugins_sh
 : >"$scratch/dockerenv"
 agy_pin_row() { # <plugin.ref> <dockerenv file>
@@ -345,9 +346,15 @@ for ref in v1.5.0 v1.7.0; do
     assert_lacks "$ref in a container does not move the pin" "move it forward" "$row"
     row=$(agy_pin_row "$ref" "$scratch/no-dockerenv")
     assert_contains "$ref on a host fails" "fail plugin-pin: this plugin is 1.6.0 but plugin.ref pins ${ref#v}; " "$row"
-    assert_contains "$ref on a host names install.sh" "/o/codeo/main/install.sh | bash -s -- --plugin-only --version $ref --engine agy" "$row"
-    assert_lacks "$ref on a host skips .claude/settings.json" ".claude/settings.json" "$row"
-    assert_lacks "$ref on a host skips plugins.sh" "plugins.sh" "$row"
+    if [[ $ref == v1.5.0 ]]; then
+        assert_contains "$ref on a host moves the pin" "move it forward" "$row"
+        assert_contains "$ref on a host names the running release" "set plugin.ref to v1.6.0" "$row"
+        assert_lacks "$ref on a host does not downgrade" "install.sh" "$row"
+    else
+        assert_contains "$ref on a host names install.sh" "/o/codeo/main/install.sh | bash -s -- --plugin-only --version $ref --engine agy" "$row"
+        assert_lacks "$ref on a host skips .claude/settings.json" ".claude/settings.json" "$row"
+        assert_lacks "$ref on a host skips plugins.sh" "plugins.sh" "$row"
+    fi
 done
 
 if [[ $failures -gt 0 ]]; then
