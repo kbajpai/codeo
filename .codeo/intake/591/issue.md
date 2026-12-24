@@ -1,13 +1,13 @@
-# Issue #draft — issue
+# Issue #591 — issue
 
 | | |
 |---|---|
-| Draft | `new-multi-project-host-cli.kbajpai` |
+| Issue | https://github.com/kbajpai/codeo/issues/591 |
 | Updated | 2026-12-24 |
 
 ## Where this stands
 
-Round 1 Q&A for Phase 1 (multi-project host CLI, multi-repo `serve`/`gate`, and `codeo-init.sh` onboarding fixes). Q1–Q3 answered (engineer picked all recommended options). Full draft prepared and presented at the Step 6 review gate; waiting on explicit approval to file on GitHub.
+Round 1 Q&A for Phase 1 (multi-project host CLI, multi-repo `serve`/`gate`, and `codeo-init.sh` onboarding fixes). Filed as https://github.com/kbajpai/codeo/issues/591. Ready for `/codeo:triage` (to mark Ready) and `/codeo:init #591`.
 
 ## Questions
 
@@ -118,9 +118,12 @@ Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/code
 
 ## Outcome
 
-_Pending — written at filing._
+- **Issue:** https://github.com/kbajpai/codeo/issues/591
+- **Title:** Phase 1: Make codeo host CLI project-aware across multiple repositories and fix codeo-init.sh onboarding
+- **Labels:** `enhancement`, `priority: high`
 
 ## Log
 
 - 2026-12-24 — Q1-Q3 raised · cost: codeo 1.8.0 · 1m · gemini-4-neon-high 19k in + 922k cached / 2k out
 - 2026-12-24 — Q1-Q3 answered and draft prepared for Step 6 review gate · cost: codeo 1.8.0
+- 2026-12-24 — filed as #591 (https://github.com/kbajpai/codeo/issues/591) · cost: codeo 1.8.0
