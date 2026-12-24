@@ -486,7 +486,7 @@ t_tests_gate_runs_without_host_codeo_variables() {
     gate_pr 7 "tests/run.sh=$(printf 'env | grep "^CODEO_" | sort > "%s/env.seen"' "$scratch")"
     out=$(cd "$work" && CODEO_GATE_MAC_HOST=nowhere.invalid CODEO_SBX=true CODEO_TEST_JOBS=3 PATH="$gate_path" bash "$gate_bin" run 7 2>"$scratch/err") && rc=0 || rc=$?
     assert_eq "rc" 0 "$rc"
-    assert_eq "only the runner's knob survives" "CODEO_TEST_JOBS=3" "$(<"$scratch/env.seen")"
+    assert_eq "only the runner's knobs survive" $'CODEO_TEST_JOBS=3\nCODEO_TEST_PROGRESS=1' "$(<"$scratch/env.seen")"
 }
 
 t_a_pr_cannot_replace_the_qc_verdict_script() {
