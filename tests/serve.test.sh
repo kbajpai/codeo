@@ -1383,8 +1383,10 @@ t_a_trailing_slash_names_the_same_volume() {
         "$bash_abs" "$serve" check >"$scratch/out" 2>/dev/null || true
     [[ "$(<"$scratch/out")" == *"volume codeo-serve-tester$vsuf: "* ]] || fail "slash, non-default: $(<"$scratch/out")"
     # both standard default homes (~/<codename> and ~/.local/share/<codename>), with and without a slash, have no suffix
-    for h in "$HOME/codeo" "$HOME/codeo/" "$HOME/codeo//" "$HOME/.local/share/codeo" "$HOME/.local/share/codeo/" "$HOME/.local/share/codeo//"; do
-        CODEO_SERVE_HOME="$h" CODEO_SSH_DIR="$scratch/ssh" CODEO_SSHD_KEY="$scratch/hostkey.pub" \
+    local thome=$scratch/thome
+    mkdir -p "$thome"
+    for h in "$thome/codeo" "$thome/codeo/" "$thome/codeo//" "$thome/.local/share/codeo" "$thome/.local/share/codeo/" "$thome/.local/share/codeo//"; do
+        HOME="$thome" CODEO_SERVE_HOME="$h" CODEO_SSH_DIR="$scratch/ssh" CODEO_SSHD_KEY="$scratch/hostkey.pub" \
             CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$scratch/bin:$PATH" \
             "$bash_abs" "$serve" check >"$scratch/out" 2>/dev/null || true
         [[ "$(<"$scratch/out")" == *"volume codeo-serve-tester: "* ]] || fail "default $h: $(<"$scratch/out")"
