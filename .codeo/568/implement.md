@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 is built and pushed. Q1-Q5 are answered; Q4 replaces Q3. Next: `/codeo:qc`.
+Round 3 built the six tasks of the second plan file; the full checks pass. Next is `/codeo:qc`.
 
 ## Questions
 
@@ -98,7 +98,37 @@ F2: `mac-check.sh` (on Linux), which runs the codeo-command suites, passed on th
 
 Build: `true`, exit 0. shellcheck and `containers.sh --check` passed. `tests/run.sh` has not run on the merged tree.
 
+### Round 3 — 2026-12-24
+
+(after plan.md round 2)
+
+Plan: `docs/plans/2026-12-23-single-engine-host-modes-qc2-568.md`, committed as ed8b044. All six tasks are done. `sync-main`: the branch already contains origin/main.
+
+**Built.**
+- A host service or pool host uses the saved engine, else `claude`, with no `PATH` guess (8dba31c).
+- Quiet `codeo` and `codeo go` output keeps the start script's re-run line (a8ccb5e).
+- `doctor` on a host under `agy` says to move a stale pin forward (8bf575d).
+- Permission, `--scope` and uninstall notes corrected (58f8991, 3aabb36, 51efa08).
+- Probe: an unattended `agy --print` run (1.6.3) loaded an installed stand-in plugin; its skill expanded and its hook ran. The probe was uninstalled (43694f8).
+- Changelog (1f6d0b6).
+
+**Documentation changed.** `.devcontainer/README.md`, `docs/installing.md`, `docs/uninstalling.md`, `codeo.1`, the `agy` findings page, `changelog.d/568.md`.
+
+**Build.** `bash -c true` exits 0. Task 6's proof, run because the plan names it (not a grade): `containers.sh --check`, `shellcheck.sh`, `tests/run.sh` and `mac-check.sh` (on Linux) each exit 0.
+
+**Deviations.**
+- The first full run failed `t_readme_install_blocks_match_the_script`: no scenario printed the `agy`-only `--scope project` line the guide quotes. A scenario was added in `tests/install.test.sh` (2b1c452).
+- Task 4 words the deny-rule sentence unlike its brief, which would have failed the task's own grep.
+- One task review covered Tasks 2-4, and the sub-skill's whole-branch review was not run: `/codeo:qc`'s independent review is next on the same diff.
+
+**Left as they are.**
+- `codeo-serve.sh` does not drop a `CODEO_HOST_MODE` exported in the host's own sshd session, which would beat the saved engine.
+- A service installed from a codeo home other than the one `codeo engine` writes to does not see the saved engine.
+- `docs/troubleshooting.md` (plugin-pin) does not say that in an `agy` container either direction names `plugins.sh`.
+- `scripts/doctor.sh` repeats the install command in its two host messages.
+
 ## Log
 - 2026-12-23 — implemented: nine tasks and the final fix round · cost: codeo 1.7.0 · 421m · sonnet-5-6 5.2M in + 67.7M cached / 406k out · time: model 343m44s · tools 0m33s · network 0m20s · engineer 75m57s · idle 0m00s · wall 420m34s · on linux-x86_64
 - 2026-12-23 — round 2: merged main; Q5 raised · cost: codeo 1.7.0 · 24m · sonnet-5-6 221k in + 2.6M cached / 9k out · time: model 13m08s · tools 11m05s · network 0m01s · engineer 0m00s · idle 0m00s · wall 24m14s · on linux-x86_64
 - 2026-12-23 — round 2: Q5 answered, main merged · cost: codeo 1.7.0 · 26m · sonnet-5-6 223k in + 3.1M cached / 11k out · time: model 13m21s · tools 11m05s · network 0m11s · engineer 1m48s · idle 0m00s · wall 26m25s · on linux-x86_64
+- 2026-12-24 — round 3: six tasks done, full checks pass · cost: codeo 1.7.0 · 104m · sonnet-5-6 544k in + 15M cached / 64k out · time: model 91m12s · tools 3m15s · network 0m06s · engineer 9m06s · idle 0m00s · wall 103m39s · on linux-x86_64
