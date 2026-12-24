@@ -45,13 +45,14 @@ mtime_inode_of() { stat -c '%n %Y %i' "$1" 2>/dev/null || stat -f '%N %m %i' "$1
 file_state() { stat -c '%n %F %y %i' "$1" 2>/dev/null || stat -f '%N %HT %Fm %i' "$1"; }
 
 # make_pty_run <dest> <bash>: write "<dest> <transcript> <command>", which runs the command under script(1) so its
-# output is a terminal. BSD script takes the command as arguments and needs -t 0 to write the transcript as it comes.
+# output is a terminal. The transcript is written as the output comes, so a test can wait on it while the command runs:
+# -f for util-linux; BSD script takes the command as arguments and needs -t 0.
 make_pty_run() {
     local script_abs
     script_abs=$(command -v script) || return 1
     cat >"$1" <<PTY
 #!/bin/bash
-if "$script_abs" --version >/dev/null 2>&1; then exec "$script_abs" -qec "\$2" "\$1"; fi # gnu-free: ok
+if "$script_abs" --version >/dev/null 2>&1; then exec "$script_abs" -qefc "\$2" "\$1"; fi # gnu-free: ok
 exec "$script_abs" -q -t 0 "\$1" "$2" -c "\$2"
 PTY
     chmod +x "$1"
