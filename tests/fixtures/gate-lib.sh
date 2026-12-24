@@ -111,6 +111,7 @@ printf '%s\n' "$*" >>"$here/ssh.log"
 last=${!#}
 mkdir -p "$here/remote/home" "$here/remote/tmp"
 export HOME=$here/remote/home TMPDIR=$here/remote/tmp
+[[ -z ${REMOTE_PATH:-} ]] || PATH=$REMOTE_PATH
 [[ -z ${FAKE_OLD_BASH:-} ]] || PATH=$FAKE_OLD_BASH:$PATH
 # stdin reaches the command through a fifo, and the command's end ends the stub at once (a real ssh returns
 # when the command does, whatever stdin still holds open); a TERM to the stub closes the fifo, which is the

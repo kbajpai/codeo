@@ -9,7 +9,7 @@
 # Exit codes: the status of tests/mac-check.sh (1: a test failed; 1 too when the file is missing), with 3, 124,
 # 137 and 255 (which the gatekeeper reads as "the machine cannot run it", "timed out", "timeout KILL" and
 # "ssh failed") reported as 1, because a pull request's own script must not be able to raise them; 3 the machine itself cannot run it (no bash 4.3 or
-# later, no git, a bad bundle or a wrong commit). Plain POSIX sh: the remote login shell may be zsh and `sh` is
+# later, no git, no flock, a bad bundle or a wrong commit). Plain POSIX sh: the remote login shell may be zsh and `sh` is
 # bash 3.2 on macOS; only tests/mac-check.sh needs bash 4.3 or later.
 PATH=/opt/homebrew/bin:/usr/local/bin:$PATH
 export PATH
@@ -33,6 +33,10 @@ if ! bash -c '[ "${BASH_VERSINFO[0]}" -gt 4 ] || { [ "${BASH_VERSINFO[0]}" -eq 4
 fi
 if ! command -v git > /dev/null 2>&1; then
     echo "gate-mac: git not found" >&2
+    exit 3
+fi
+if ! command -v flock > /dev/null 2>&1; then
+    echo "gate-mac: flock not found (try: brew install flock)" >&2
     exit 3
 fi
 

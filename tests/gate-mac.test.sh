@@ -21,7 +21,7 @@ ssh_calls() { if [[ -f $stubs/ssh.log ]]; then grep -c . "$stubs/ssh.log"; else 
 
 # mac_world <required|advisory|off>: a gate.mode local project with a Mac host, PR 7, a clean ssh stub.
 mac_world() {
-    unset SSH_EXIT SSH_STREAM_COPY SSH_DETACH FAKE_OLD_BASH
+    unset SSH_EXIT SSH_STREAM_COPY SSH_DETACH FAKE_OLD_BASH REMOTE_PATH
     export OV=$scratch/ov
     rm -rf "$OV"
     mkdir -p "$OV"
@@ -164,6 +164,20 @@ t_mac_without_bash_43_is_infra() {
     assert_contains "says why" "bash 4.3 or later not found" "$err"
     assert_eq "no github write" "" "$(gh_writes)"
     assert_eq "mac-check did not run" 0 "$(grep -c '^MAC ' "$GATE_LOG")"
+}
+
+t_mac_without_flock_is_infra() {
+    mac_world required
+    local noflock
+    noflock=$(PATH="$gate_path" path_without "$scratch/noflock-mac" flock)
+    export REMOTE_PATH=$noflock
+    gate_run run 7
+    assert_eq "rc" 4 "$rc"
+    assert_contains "says why" "flock not found" "$err"
+    assert_contains "names brew install flock" "brew install flock" "$err"
+    assert_eq "no github write" "" "$(gh_writes)"
+    assert_eq "mac-check did not run" 0 "$(grep -c '^MAC ' "$GATE_LOG")"
+    rm -rf "$scratch/noflock-mac"
 }
 
 t_the_mac_log_tail_on_stderr_has_no_control_characters() {
@@ -431,6 +445,7 @@ cases=(
     t_mac_unreachable_required_exit_4_label_kept
     t_mac_unreachable_advisory_is_noted
     t_mac_without_bash_43_is_infra
+    t_mac_without_flock_is_infra
     t_mac_timeout_is_infra
     t_mac_timeout_kill_137_is_infra
     t_the_mac_log_tail_on_stderr_has_no_control_characters

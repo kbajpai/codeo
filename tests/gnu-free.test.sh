@@ -33,11 +33,25 @@ gnu_re='date[[:space:]]+((-[a-zA-Z]+)[[:space:]]+)*(-[a-zA-Z]*d|--date)|sed[[:sp
 scripts=(scripts/inflight.sh scripts/intake.sh scripts/qc-verdict.sh scripts/dossier-check.sh tools/release.sh)
 covered=(inflight intake-lease intake-lease-steal qc-verdict dossier-check release)
 libs=(intake-lease-lib)
-macos_tests=(cmd-mode codeo-command codeo-command-cases codeo-command-check codeo-command-go-done-serve
-    codeo-command-rm codeo-command-update codeo-command-update-2 serve serve-portable host install intake portable-time)
+macos_tests=(cmd-mode serve serve-portable host install intake portable-time)
+for _cc in "$repo"/tests/codeo-command*.test.sh; do
+    [[ -e "$_cc" ]] || continue
+    _cc=$(basename "$_cc" .test.sh)
+    macos_tests+=("$_cc")
+done
+unset _cc
 macos_libs=(codeo-command-lib)
-bsd_re='stat[[:space:]]+(-[a-zA-Z]+[[:space:]]+)*-c|find[[:space:]].*[[:space:]]-printf|script(_abs)?"?[[:space:]]+-[a-zA-Z]*c[[:space:]]'
+bsd_stat_re='stat[[:space:]]+((-[a-zA-Z]+)[[:space:]]+)*(-[a-zA-Z]*c|--format|--printf)([[:space:]=]|$)'
+bsd_other_re='find[[:space:]].*[[:space:]]-printf|script(_abs)?"?[[:space:]]+((-[a-zA-Z]+)[[:space:]]+)*(-[a-zA-Z]*c|--command)([[:space:]=]|$)'
+bsd_re="$bsd_stat_re|$bsd_other_re"
 sha_pipe_re='sha256sum[[:space:]]*\||\|[[:space:]]*sha256sum|\$\(sha256sum([[:space:]<]|$)|(^|[[:space:];|&(])sha256sum[[:space:]]+["'"'"'$/<-]'
+
+# bsd_gnu_hit <line>: succeeds when <line> uses a GNU-only stat/find/script form that BSD tools reject.
+# A line carrying a BSD `stat -f` fallback exempts only the stat check, never find -printf or script -c.
+bsd_gnu_hit() {
+    [[ $1 =~ $bsd_other_re ]] && return 0
+    [[ $1 =~ $bsd_stat_re && $1 != *'stat -f'* ]]
+}
 
 # scan_for_gnu_forms: comments and blank lines are dropped; each hit is named by file and line.
 scan_for_gnu_forms() {
@@ -86,7 +100,7 @@ scan_for_gnu_forms() {
                 fail "$f:$n holds a GNU-only form: ${line#*:}"
             elif [[ $line =~ $sha_pipe_re ]]; then
                 fail "$f:$n pipes through sha256sum: ${line#*:}"
-            elif [[ $line =~ $bsd_re && $line != *'stat -f'* ]]; then
+            elif bsd_gnu_hit "$line"; then
                 fail "$f:$n holds a form BSD tools reject: ${line#*:}"
             fi
         done < <(grep -n '' "$repo/$f")
@@ -126,18 +140,36 @@ scanner_catches_tricky_gnu_and_sha_forms() {
     if [[ 'for tool in shasum sha256sum; do' =~ $sha_pipe_re ]]; then
         fail "sha_pipe_re falsely flagged a tool list"
     fi
-    for s in 'stat -c %a f' "find . -printf '%p'" 'script -qec "$cmd" f' 'script -qc x f' '"$script_abs" -qec "$cmd" f'; do
-        [[ $s =~ $bsd_re ]] || fail "bsd_re missed: $s"
+    for s in 'stat -c %a f' 'stat -L -c %a f' 'stat --format=%s f' "stat --format '%s' f" "stat --printf '%s' f" 'stat --printf=%s f' \
+        "find . -printf '%p'" 'script -qec "$cmd" f' 'script -qc x f' 'script -q -c "$cmd" f' '"$script_abs" -qec "$cmd" f' \
+        '"$script_abs" -q -c "$cmd" f' 'script --command "$cmd" f' 'script --command="$cmd" f' \
+        "stat -f %z f; find . -printf '%p'" 'stat -f %z f; script -q -c x f'; do
+        bsd_gnu_hit "$s" || fail "bsd_gnu_hit missed: $s"
     done
-    for s in "printf '%s' x" 'go_need_script || return 0' 'script_abs=$(command -v script)'; do
-        [[ ! $s =~ $bsd_re ]] || fail "bsd_re falsely flagged: $s"
+    for s in "printf '%s' x" 'go_need_script || return 0' 'script_abs=$(command -v script)' \
+        'stat -f %z f 2>/dev/null || stat -c %s f' 'script -q "$out" bash -c "echo hi"'; do
+        ! bsd_gnu_hit "$s" || fail "bsd_gnu_hit falsely flagged: $s"
     done
+}
+
+# every_codeo_command_suite_is_scanned: mac-check.sh selects ^codeo-command dynamically, so macos_tests must
+# include every tests/codeo-command*.test.sh on disk (#580).
+every_codeo_command_suite_is_scanned() {
+    local f name count=0
+    for f in "$repo"/tests/codeo-command*.test.sh; do
+        [[ -e "$f" ]] || continue
+        count=$((count + 1))
+        name=$(basename "$f" .test.sh)
+        [[ " ${macos_tests[*]} " == *" $name "* ]] || fail "macos_tests omits tests/$name.test.sh"
+    done
+    ((count > 0)) || fail "no tests/codeo-command*.test.sh files found"
 }
 
 cases=(
     scan_for_gnu_forms
     every_covered_suite_has_a_wrapper
     the_intake_lease_library_is_scanned
+    every_codeo_command_suite_is_scanned
     scanner_catches_tricky_gnu_and_sha_forms
 )
 for current in "${cases[@]}"; do
