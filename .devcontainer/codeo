@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 219
+# codeo-template: 221
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -1348,7 +1348,7 @@ NAME
   codeo issue - start work on issue N
 
 SYNOPSIS
-  codeo issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--engine claude|agy] [--yes] [--verbose] [--override <words>]
+  codeo issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--engine claude|agy] [--yes] [--verbose] [--allow-privileged] [--override <words>]
 
 DESCRIPTION
   Start a dev container (codeo-<owner>-<N>) or an sbx sandbox for issue N on its branch. Without <branch>
@@ -1367,6 +1367,7 @@ OPTIONS
   --yes         answer yes to the script's question, so nothing waits for input
   --engine <claude|agy>  the engine for this run, instead of the one codeo engine or CODEO_HOST_MODE names
   --verbose     stream the raw build and start output live (not for a container a host service starts; it keeps its own default)
+  --allow-privileged  allow committed base-branch privileged container.* options (dockerSocket, devices, mounts) for this run
   --override <words>  with --rebuild, rebuild another owner's container anyway; the words are recorded on the issue first
   -h, --help    print this help and exit
   --            end of options; an argument after it that begins with - is a usage error
@@ -1629,7 +1630,7 @@ NAME
   codeo go - start the issue and open its container
 
 SYNOPSIS
-  codeo go <N> [--container|--sandbox] [--engine claude|agy] [--yes] [--verbose]
+  codeo go <N> [--container|--sandbox] [--engine claude|agy] [--yes] [--verbose] [--allow-privileged]
 
 DESCRIPTION
   Take issue N through its steps: home, branch, board, leases, init, verify, container. The home,
@@ -1669,6 +1670,7 @@ OPTIONS
   --yes        answer yes to the script's question, so nothing waits for input
   --engine <claude|agy>  the engine for this run, instead of the one codeo engine or CODEO_HOST_MODE names
   --verbose    stream the raw build and start output live (not for a container a host service starts; it keeps its own default)
+  --allow-privileged  allow committed base-branch privileged container.* options (dockerSocket, devices, mounts) on local fallback
   -h, --help   print this help and exit
   --           end of options; an argument after it that begins with - is a usage error
 
@@ -3059,7 +3061,7 @@ need_login() {
 # work on issue N; --yes and --override are passed on to the script as its last arguments.
 cmd_issue() {
     [[ $# -ge 1 ]] || short_usage
-    local n=$1 branch="" rebuild="" yes="" flag="" a kind
+    local n=$1 branch="" rebuild="" yes="" allow_priv="" flag="" a kind
     shift
     valid_number "$n" || short_usage
     while [[ $# -gt 0 ]]; do
@@ -3067,6 +3069,7 @@ cmd_issue() {
         case "$a" in
             --rebuild) rebuild=--rebuild ;;
             --yes) yes=--yes ;;
+            --allow-privileged) allow_priv=--allow-privileged ;;
             --verbose) export CODEO_VERBOSE=1 ;;
             --container | --sandbox) parse_kind_flag "$a" ;;
             --engine)
@@ -3093,6 +3096,7 @@ cmd_issue() {
         kind=$(saved_default)
     fi
     [[ "$kind" == container || -z "$rebuild" ]] || short_usage "--rebuild applies only to a container, and the kind here is a sandbox"
+    [[ "$kind" == container || -z "$allow_priv" ]] || short_usage "--allow-privileged applies only to a container, and the kind here is a sandbox"
     [[ "$kind" == container || -z "$override_words" ]] || short_usage "--override applies only to a container, and the kind here is a sandbox"
     engine_resolve "$flag"
     refuse_agy_sandbox issue "$kind"
@@ -3119,7 +3123,8 @@ cmd_issue() {
         unset CODEO_CHECKOUT
     fi
     local -a extra=()
-    if [[ -n "$override_words" ]]; then extra=(--override "$override_words"); fi
+    if [[ -n "$allow_priv" ]]; then extra+=("$allow_priv"); fi
+    if [[ -n "$override_words" ]]; then extra+=(--override "$override_words"); fi
     run_script "codeo-$kind.sh" issue "$n" "$branch" ${rebuild:+"$rebuild"} ${yes:+"$yes"} ${extra[@]+"${extra[@]}"}
 }
 
@@ -3833,6 +3838,28 @@ rm_volume_gate() {
 # container is checked for unsaved work first; --force skips the refusal and removes even when the check cannot
 # run. A container of another owner is removed only with --override, which is recorded first; --force never replaces
 # it.
+# rm_compose_sidecars <name>: tear down per-issue Compose sidecars and networks after removing the issue container
+# when a cached compose file exists in home_dir, cleaning up the cached compose file. Non-fatal on failure.
+rm_compose_sidecars() {
+    local name=$1 hdir="" cfile="" cproj="" cid nid
+    hdir=$(home_dir 2>/dev/null) || return 0
+    cfile="$hdir/.compose-$name.yml"
+    [[ -f "$cfile" ]] || return 0
+    cproj=$name
+    docker compose -p "$cproj" -f "$cfile" down -v --remove-orphans >/dev/null 2>&1 </dev/null ||
+        docker compose -p "$cproj" down -v --remove-orphans >/dev/null 2>&1 </dev/null || true
+    rm -f "$cfile"
+    # Fallback cleanup for any remaining sidecar containers or networks labelled with this Compose project.
+    while IFS= read -r cid; do
+        [[ -n "$cid" ]] || continue
+        docker rm -f "$cid" >/dev/null 2>&1 </dev/null || true
+    done < <(docker ps -aq --filter "label=com.docker.compose.project=$cproj" 2>/dev/null </dev/null || true)
+    while IFS= read -r nid; do
+        [[ -n "$nid" ]] || continue
+        docker network rm "$nid" >/dev/null 2>&1 </dev/null || true
+    done < <(docker network ls -q --filter "label=com.docker.compose.project=$cproj" 2>/dev/null </dev/null || true)
+}
+
 cmd_rm() {
     local n="" force="" gated="" a kind name rc=0 report no_restart listing keep_volume mount existed removed_container="" removed_volume="" removed_image=""
     local -a went=()
@@ -3992,6 +4019,7 @@ cmd_rm() {
         listing=$(docker ps -a --format '{{.Names}}' 2>/dev/null </dev/null) || die "could not remove container $name"
         ! grep -qxF "$name" <<<"$listing" || die "could not remove container $name"
     fi
+    rm_compose_sidecars "$name"
     if [[ -n "$keep_volume" ]]; then
         # A bind-mounted container usually has no volume of its name: say nothing then.
         if docker volume inspect "$name" >/dev/null 2>&1 </dev/null; then
@@ -5394,6 +5422,7 @@ go_start_container() {
     local -a issue_args=(issue "$n" "$branch")
     [[ -z "$kind_flag" ]] || issue_args+=("--$kind_flag")
     [[ -z "$yes" ]] || issue_args+=(--yes)
+    [[ -z "$go_allow_priv" ]] || issue_args+=(--allow-privileged)
     [[ -z "$go_engine_hint" ]] || issue_args+=(--engine "$engine")
     local -a child_proj=()
     [[ "$proj_source" == builtin ]] || child_proj=(--project "$proj_codename")
@@ -5476,6 +5505,7 @@ cmd_go() {
     local n="" arg yes="" root dir out rc status ready result branch errf berr kind row state res issue
     local -a found=()
     local flag=""
+    go_allow_priv=""
     kind_flag=""
     while [[ $# -gt 0 ]]; do
         arg=$1
@@ -5487,6 +5517,7 @@ cmd_go() {
                 shift
                 ;;
             --yes) yes=--yes ;;
+            --allow-privileged) go_allow_priv=--allow-privileged ;;
             --verbose) export CODEO_VERBOSE=1 ;;
             -*) short_usage ;;
             *) [[ -z "$n" ]] || short_usage; n=$arg ;;
@@ -5501,6 +5532,7 @@ cmd_go() {
     kind=$kind_flag
     [[ -n "$kind" ]] || kind=$(saved_default)
     [[ "$kind" == sandbox ]] || kind=container
+    [[ "$kind" == container || -z "$go_allow_priv" ]] || short_usage "--allow-privileged applies only to a container, and the kind here is a sandbox"
     engine_resolve "$flag"
     go_engine_hint=${flag:+ --engine $flag}
     refuse_agy_sandbox go "$kind"
@@ -5807,7 +5839,7 @@ It is the container \fBcodeo shell home\fR opens a shell in.
 It first fast\-forwards the home checkout in the container to origin when that checkout is clean on the base branch; a line starting \fBhome:\fR says what it did or why it did not (\fBCODEO_HOME_SYNC=off\fR skips it).
 It runs only on the controller of a pool; a worker refuses it.
 .TP
-\fBcodeo issue\fR \fIN\fR [\fIbranch\fR] [\fB\-\-rebuild\fR] [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-engine\fR \fBclaude\fR|\fBagy\fR] [\fB\-\-yes\fR] [\fB\-\-verbose\fR] [\fB\-\-override\fR \fIwords\fR]
+\fBcodeo issue\fR \fIN\fR [\fIbranch\fR] [\fB\-\-rebuild\fR] [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-engine\fR \fBclaude\fR|\fBagy\fR] [\fB\-\-yes\fR] [\fB\-\-verbose\fR] [\fB\-\-allow\-privileged\fR] [\fB\-\-override\fR \fIwords\fR]
 Start a dev container (\fBcodeo\-\fIowner\fB\-\fIN\fR) or an sbx sandbox for issue \fIN\fR on its branch.
 The owner is your GitHub login, read with \fBgh api user\fR, so \fBgh\fR must be signed in on the host; the volume has the container's name, the image is \fBcodeo\-dev:\fR\fIcontainer name\fR, and the clone folder inside stays \fBcodeo\-\fIN\fR.
 A container named \fBcodeo\-\fIN\fR is found only when its owner label is your login; one with no owner label, or another owner's, is refused, and so is a volume with no owner label. Remove an unlabelled one with \fBdocker rm\fR or \fBdocker volume rm\fR.
@@ -5858,7 +5890,7 @@ It refuses (exit 1, nothing removed) a container that belongs to another owner o
 \fB\-\-override\fR \fIwords\fR acts on that owner's container anyway: the words are recorded in the issue's tracking comment, once, before anything changes, and nothing is touched when the record fails.
 \fB\-\-force\fR does not replace it, \fBcodeo home\fR has none, it is not forwarded to a pool host (run the command there), and with a sandbox it is a usage error.
 .TP
-\fBcodeo go\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-engine\fR \fBclaude\fR|\fBagy\fR] [\fB\-\-yes\fR] [\fB\-\-verbose\fR]
+\fBcodeo go\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-engine\fR \fBclaude\fR|\fBagy\fR] [\fB\-\-yes\fR] [\fB\-\-verbose\fR] [\fB\-\-allow\-privileged\fR]
 Take issue \fIN\fR through its steps: home, branch, board, leases, init, verify, container.
 The home, board, leases, init and container start steps run in the home container (\fBcodeo\-\fIowner\fB\-home\fR), which starts when it is stopped; a home checkout takes its place only when \fBCODEO_HOME_CLONE\fR names one, or when there is no home container and the current directory is one.
 The leases and the container start also run in the home.
@@ -6057,6 +6089,9 @@ Print the codeo version; with \fBupdate\fR, \fB\-\-version\fR \fItag\fR picks th
 .TP
 \fB\-\-container\fR
 Choose the dev container kind (\fBissue\fR, \fBgo\fR), or look for the issue's container (\fBshell\fR, \fBopen\fR, \fBrm\fR, \fBdone\fR).
+.TP
+\fB\-\-allow\-privileged\fR
+Allow committed base\-branch privileged \fBcontainer.*\fR options (\fBdockerSocket\fR, \fBdevices\fR, \fBmounts\fR) for this run (\fBissue\fR, \fBgo\fR local fallback).
 .TP
 \fB\-\-sandbox\fR
 Choose the sbx sandbox kind, or the issue's sandbox.
