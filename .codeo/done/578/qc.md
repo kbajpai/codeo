@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is clear on `b5c2a69`. Next is `/codeo:close`.
+Round 2 is clear on `ada3fdd` (after updating gate.test.sh for CODEO_TEST_PROGRESS=1); earlier Round 1 was on `b5c2a69`. Next is `/codeo:close`.
 
 ## Questions
 
@@ -45,6 +45,24 @@ Graded commit: `b5c2a69`.
 | `codeo gate status` shows active phase/counts via atomic `gate.run` (even with `CODEO_PROGRESS=0`) and handles older `gate.run` without `phase` | met | `t_status_shows_active_phase_and_handles_older_gate_run` |
 | `pending` `codeo/gate` descriptions change per major phase, warn on failure, never post after `success`, and `--dry-run` makes no GitHub write | met | `t_pending_phase_descriptions_never_after_success_and_dry_run_quiet` and `status`/`pending` suites |
 | `docs/gate.md`, `containers.sh --check`, `shellcheck.sh`, `mac-check.sh`, and `run.sh` pass | met | Docs updated; `containers.sh --check` and `shellcheck.sh` passed; full Linux + Mac suites run in `codeo gate` |
+
+#### Findings
+
+None.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
+
+### Round 2 — 2026-12-24
+
+Graded base: d4482970d95e48b9edcb7e030c269b0206f9cfb4
+
+Graded commit: `ada3fdd`.
+
+#### Commands
+
+- `GATE_ONLY=without_host bash tests/gate.test.sh`: `all cases passed`, exit 0.
+- `bash tools/shellcheck.sh`: exit 0.
 
 #### Findings
 
