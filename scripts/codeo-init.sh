@@ -3,9 +3,9 @@
 # plugins, writes .codeo/config.json and (optionally) the dev container and sbx sandbox files, then runs
 # /codeo:doctor's checks. Run from inside the project's clone.
 #
-#   codeo-init.sh [--yes] [--codename <name>] [--scope user|project] [--version vX.Y.Z]
-#                 [--env none|containers] [--suite <name>:<paths,comma-separated>:<build>:<test>]…
-#                 [--skip-install]
+#   codeo-init.sh [--yes] [--codename <name>] [--scope user|project] [--engine claude|agy|both]
+#                 [--version vX.Y.Z] [--env none|containers]
+#                 [--suite <name>:<paths,comma-separated>:<build>:<test>]… [--skip-install]
 #   A suite is name:paths:build:test: name, paths and the build command are one colon-separated field each, so the
 #   build command cannot contain a colon; only the test command (the remainder) may hold colons.
 #
@@ -40,8 +40,8 @@ if [[ -z $here || ! -f $here/lib/prompt.sh ]]; then
     args=("$@")
     for ((i = 0; i < ${#args[@]}; i++)); do
         case ${args[i]} in
-            --codename | --scope | --version | --env | --suite)
-                [[ -n ${args[i + 1]:-} ]] || { echo "usage: codeo-init.sh [--yes] [--codename <name>] [--scope user|project] [--version vX.Y.Z] [--env none|containers] [--suite name:paths:build:test]... [--skip-install]" >&2; exit 2; }
+            --codename | --scope | --engine | --version | --env | --suite)
+                [[ -n ${args[i + 1]:-} ]] || { echo "usage: codeo-init.sh [--yes] [--codename <name>] [--scope user|project] [--engine claude|agy|both] [--version vX.Y.Z] [--env none|containers] [--suite name:paths:build:test]... [--skip-install]" >&2; exit 2; }
                 [[ ${args[i]} != --version ]] || { tag=${args[i + 1]}; [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "init: --version must look like v1.2.3" >&2; exit 2; }; }
                 i=$((i + 1))
                 ;;
@@ -111,22 +111,23 @@ source "$here/lib/prompt.sh"
 source "$here/lib/codename.sh"
 
 usage() {
-    echo "usage: codeo-init.sh [--yes] [--codename <name>] [--scope user|project] [--version vX.Y.Z] [--env none|containers] [--suite name:paths:build:test]... [--skip-install]" >&2
+    echo "usage: codeo-init.sh [--yes] [--codename <name>] [--scope user|project] [--engine claude|agy|both] [--version vX.Y.Z] [--env none|containers] [--suite name:paths:build:test]... [--skip-install]" >&2
     echo "a suite is name:paths:build:test; the build command cannot contain a colon (only the test command may)" >&2
     exit 2
 }
 
-codename="" scope="" version="" env="" skip_install=0
+codename="" scope="" engine="" version="" env="" skip_install=0
 suites=()
 while [[ $# -gt 0 ]]; do
     case $1 in
         --yes) export CODEO_ASSUME_YES=1 ;;
         --skip-install) skip_install=1 ;;
-        --codename | --scope | --version | --env | --suite)
+        --codename | --scope | --engine | --version | --env | --suite)
             [[ -n ${2:-} ]] || usage
             case $1 in
                 --codename) codename=$2 ;;
                 --scope) scope=$2 ;;
+                --engine) engine=$2 ;;
                 --version) [[ $2 =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "init: --version must look like v1.2.3" >&2; exit 2; }; version=$2 ;;
                 --env) env=$2 ;;
                 --suite) suites+=("$2") ;;
@@ -138,7 +139,12 @@ while [[ $# -gt 0 ]]; do
     shift
 done
 [[ -z $scope || $scope == user || $scope == project ]] || usage
+[[ -z $engine || $engine == claude || $engine == agy || $engine == both ]] || usage
 [[ -z $env || $env == none || $env == containers ]] || usage
+if [[ $engine == agy && $scope == project ]]; then
+    echo "init: --scope project is for claude, not --engine agy" >&2
+    exit 2
+fi
 
 failed=0
 base_unset=0
@@ -158,7 +164,7 @@ gh auth status >/dev/null 2>&1 || stop "preflight: gh is not logged in; run gh a
 repo_info=$(gh api "repos/$owner/$repo" --jq '"\(.private) \(.visibility // "")"' 2>/dev/null) || stop "preflight: gh cannot see $owner/$repo; it must already exist and you need access (codeo does not create it)"
 say ok "preflight: $owner/$repo exists and gh can see it"
 if [[ $repo_info == true* || $repo_info == *" private" ]]; then
-    echo "init: note: $owner/$repo is private; the container route and the codeo command fetch GitHub URLs without credentials and fail for a private repository (docs/container-templates.md in the codeo plugin, Adopting the templates)"
+    echo "init: note: $owner/$repo is private; sign in with gh auth login (or set GH_TOKEN) so codeo and containers can fetch it"
 fi
 if [[ -e .codeo/config.json ]]; then
     cfg_err=$(codeo_config_shape_error .codeo/config.json) || stop "config: .codeo/config.json $cfg_err"
@@ -180,7 +186,19 @@ fi
 codename_word=answer
 [[ -n $codename ]] || codeo_interactive || codename_word=derived
 codeo_ask codename "Codename (names containers, images and volumes)" "$default_codename"
-codeo_ask scope "Install the plugins for the user or just this project (user|project)" user
+agy_only_install=0
+if [[ $engine == agy ]]; then
+    agy_only_install=1
+elif [[ -z $engine && -z $scope ]]; then
+    if [[ ${CODEO_HOST_MODE:-} == agy ]] || { command -v agy >/dev/null 2>&1 && ! command -v claude >/dev/null 2>&1; }; then
+        agy_only_install=1
+    fi
+fi
+if ((agy_only_install)); then
+    scope=user
+else
+    codeo_ask scope "Install the plugins for the user or just this project (user|project)" user
+fi
 codeo_ask env "Dev container and sbx sandbox files (none|containers)" none
 [[ $scope == user || $scope == project ]] || stop "answer: scope must be user or project"
 [[ $env == none || $env == containers ]] || stop "answer: env must be none or containers"
@@ -206,10 +224,19 @@ fi
 if ((skip_install)); then
     say skip "install: --skip-install"
 else
-    args=(--plugin-only --scope "$scope"); [[ -z $version ]] || args+=(--version "$version")
+    args=(--plugin-only)
+    ((agy_only_install)) || args+=(--scope "$scope")
+    [[ -z $engine ]] || args+=(--engine "$engine")
+    [[ -z $version ]] || args+=(--version "$version")
     install_err=$(mktemp "${TMPDIR:-/tmp}/codeo-init.err.XXXXXX") || stop "install: cannot create a temporary file"
     if bash "$here/install.sh" "${args[@]}" >/dev/null 2>"$install_err"; then
-        say ok "install: plugins ($scope)"
+        if ((agy_only_install)); then
+            say ok "install: plugins (agy)"
+        elif [[ -n $engine ]]; then
+            say ok "install: plugins ($scope, engine $engine)"
+        else
+            say ok "install: plugins ($scope)"
+        fi
     else
         say fail "install: $(tail -n 1 "$install_err")"
     fi
