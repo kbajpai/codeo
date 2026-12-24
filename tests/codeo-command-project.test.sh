@@ -333,6 +333,31 @@ t_project_shared_serve_rpc_pool_and_home_pick() {
     grep -qF "proj=codeo script=codeo-serve.sh args=sync backend acme/backend develop pwd=$cm_dir/xdg-data/codeo" "$cm_dir/calls" ||
         fail "serve sync ran wrong script: $(cat "$cm_dir/calls")"
 
+    # 2b. Explicit CODEO_SERVE_HOME distinct from home_dir (even before dir exists) still runs from script home
+    : >"$cm_dir/calls"
+    cm_status=0
+    (
+        cd "$outside"
+        env -i HOME="$cm_dir/h" XDG_CONFIG_HOME="$cm_dir/xdg-cfg" XDG_DATA_HOME="$cm_dir/xdg-data" \
+            CODEO_SERVE_HOME="$cm_dir/custom-serve-dir" PATH="$cm_dir/bin:$cm_dir/sys" CODEO_NO_MAN_PAGE=1 \
+            "$bash_abs" "$script" --project codeo serve install
+    ) >"$cm_dir/out" 2>"$cm_dir/err" || cm_status=$?
+    [[ "$cm_status" -eq 0 ]] || fail "explicit CODEO_SERVE_HOME install: rc=$cm_status err='$(cat "$cm_dir/err")'"
+    grep -qF "proj=codeo script=codeo-serve.sh args=install pwd=$cm_dir/xdg-data/codeo" "$cm_dir/calls" ||
+        fail "explicit CODEO_SERVE_HOME wrong call: $(cat "$cm_dir/calls")"
+
+    : >"$cm_dir/calls"
+    cm_status=0
+    (
+        cd "$outside"
+        env -i HOME="$cm_dir/h" XDG_CONFIG_HOME="$cm_dir/xdg-cfg" XDG_DATA_HOME="$cm_dir/xdg-data" \
+            CODEO_SERVE_HOME="$cm_dir/custom-serve-dir" PATH="$cm_dir/bin:$cm_dir/sys" CODEO_NO_MAN_PAGE=1 \
+            "$bash_abs" "$script" --project backend serve sync
+    ) >"$cm_dir/out" 2>"$cm_dir/err" || cm_status=$?
+    [[ "$cm_status" -eq 0 ]] || fail "explicit CODEO_SERVE_HOME sync: rc=$cm_status err='$(cat "$cm_dir/err")'"
+    grep -qF "proj=codeo script=codeo-serve.sh args=sync backend acme/backend develop pwd=$cm_dir/xdg-data/codeo" "$cm_dir/calls" ||
+        fail "explicit CODEO_SERVE_HOME sync wrong call: $(cat "$cm_dir/calls")"
+
     # 3. `codeo --project backend ls` invokes controller's codeo-pool.sh with --project backend
     : >"$cm_dir/calls"
     rm -f "$cm_dir/xdg-data/backend/codeo-pool.sh"

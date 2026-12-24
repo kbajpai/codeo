@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 216
+# codeo-template: 218
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -2844,11 +2844,11 @@ cmd_serve() {
     local shome hdir
     shome=$(serve_home)
     hdir=$(home_dir)
-    if [[ "$shome" != "$hdir" ]]; then
-        # Shared host service lives in the built-in home (e.g. ~/.local/share/codeo); ensure and run the controller's
-        # own codeo-serve.sh / codeo-pool.sh from there so @CODENAME@ and serve_volume match the controller.
+    if [[ "$proj_codename" != "$proj_builtin_codename" && "$shome" != "$hdir" ]]; then
+        # Shared host service: ensure and run the built-in controller's script from its own home ($sdir) while passing
+        # CODEO_SERVE_HOME="$shome" so @CODENAME@ and serve_volume match the controller.
         local saved_cn=$proj_codename saved_repo=$proj_repo_slug saved_base=$proj_base_branch
-        local saved_path=$proj_path saved_upd=$upd_codename
+        local saved_path=$proj_path saved_upd=$upd_codename sdir
         proj_codename=$proj_builtin_codename
         proj_repo_slug=@REPO_SLUG@
         proj_base_branch=@BASE_BRANCH@
@@ -2861,6 +2861,7 @@ cmd_serve() {
                 ;;
             *) ensure_home codeo-serve.sh codeo-pool.sh ;;
         esac
+        sdir=$(home_dir)
         proj_codename=$saved_cn
         proj_repo_slug=$saved_repo
         proj_base_branch=$saved_base
@@ -2872,11 +2873,11 @@ cmd_serve() {
                 prog_transient_clear
                 ;;
         esac
-        cd "$shome"
+        cd "$sdir"
         if [[ "$1" == sync ]]; then
-            CODEO_SERVE_HOME="$shome" exec bash "$shome/codeo-serve.sh" sync "$proj_codename" "$proj_repo_slug" "$proj_base_branch"
+            CODEO_SERVE_HOME="$shome" exec bash "$sdir/codeo-serve.sh" sync "$proj_codename" "$proj_repo_slug" "$proj_base_branch"
         fi
-        CODEO_SERVE_HOME="$shome" exec bash "$shome/$script" "$@"
+        CODEO_SERVE_HOME="$shome" exec bash "$sdir/$script" "$@"
     fi
     case "$1" in
         add | remove | hosts)
