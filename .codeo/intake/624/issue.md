@@ -1,14 +1,14 @@
-# Issue (new) — issue
+# Issue #624 — issue
 
 | | |
 |---|---|
-| Issue | not filed yet |
+| Issue | https://github.com/kbajpai/codeo/issues/624 |
 | Branch | none (intake) |
 | Updated | 2026-12-25 |
 
 ## Where this stands
 
-Drafted, waiting for approval. From triage 2026-12-25 Q2.
+Filed as #624, approved by the engineer. From triage 2026-12-25 Q2.
 
 ## Notes
 
