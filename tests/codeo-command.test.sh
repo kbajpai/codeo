@@ -975,16 +975,16 @@ t_help_names_kind_flags() {
     for w in shell open rm; do
         cm_run "$w" --help
         case "$w" in
-            shell) c='shell home|<N> [--container|--sandbox]' ;;
-            open) c='open home|<N> [--container|--sandbox] [--override <words>]' ;;
-            rm) c='rm <N> [--force] [--container|--sandbox]' ;;
+            shell) c='shell home|<N> [--container|--sandbox|--worktree] [--runtime container|worktree]' ;;
+            open) c='open home|<N> [--container|--sandbox|--worktree] [--runtime container|worktree] [--override <words>]' ;;
+            rm) c='rm <N> [--force] [--container|--sandbox|--worktree] [--runtime container|worktree]' ;;
         esac
         grep -qF -- "$c" <<<"$cm_out" || fail "help $w lacks '$c'"
     done
     cm_run frob
     expect_short_usage "$cm_err"
     cm_run rm
-    expect_short_usage "$cm_err" "codeo rm <N> [--force] [--container|--sandbox] [--override <words>]"
+    expect_short_usage "$cm_err" "codeo rm <N> [--force] [--container|--sandbox|--worktree] [--runtime container|worktree] [--override <words>]"
 }
 
 t_shell_ignores_another_owners_legacy_named_container() {
@@ -1534,9 +1534,9 @@ t_yes_refused_elsewhere() {
 t_usage_and_help_list_yes() {
     cm_setup "$current"
     cm_run issue --help
-    grep -qF 'issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--engine claude|agy] [--yes]' <<<"$cm_out" || fail "help lacks --yes: $cm_out"
+    grep -qF 'issue <N> [<branch>] [--rebuild] [--container|--sandbox|--worktree] [--runtime container|worktree] [--host <name>] [--caps <c1,c2,...>] [--engine claude|agy] [--yes]' <<<"$cm_out" || fail "help lacks --yes: $cm_out"
     cm_run issue
-    expect_short_usage "$cm_err" "codeo issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--engine claude|agy] [--yes] [--verbose] [--allow-privileged] [--override <words>]"
+    expect_short_usage "$cm_err" "codeo issue <N> [<branch>] [--rebuild] [--container|--sandbox|--worktree] [--runtime container|worktree] [--host <name>] [--caps <c1,c2,...>] [--engine claude|agy] [--yes] [--verbose] [--allow-privileged] [--override <words>]"
 }
 
 t_version_flags_print_the_constant() {
@@ -1698,7 +1698,7 @@ t_usage_and_help_list_go_and_done() {
     cm_run done --help
     grep -q 'codeo done <N>' <<<"$cm_out" || fail "help done: $cm_out"
     cm_run help
-    { grep -qF "start the issue and open its container" <<<"$cm_out" && grep -qF "prove the issue finished and remove its container or sandbox" <<<"$cm_out"; } || fail "help text: $cm_out"
+    { grep -qF "start the issue and open its container" <<<"$cm_out" && grep -qF "prove the issue finished and remove its container, sandbox or worktree" <<<"$cm_out"; } || fail "help text: $cm_out"
     cm_run
     expect_short_usage "$cm_err"
 }

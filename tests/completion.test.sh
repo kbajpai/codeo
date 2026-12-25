@@ -76,7 +76,7 @@ case_bash_behaviour() {
     got=$(complete_with codeo he)
     [[ "$got" == help ]] || fail "codeo he offers: $(tr '\n' ' ' <<<"$got")"
     got=$(complete_with codeo rm 5 -)
-    want=$(printf '%s\n' --container --force --override --sandbox -h --help | sort)
+    want=$(printf '%s\n' --container --force --override --runtime --sandbox --worktree -h --help | sort)
     [[ "$got" == "$want" ]] || fail "codeo rm 5 - offers: $(tr '\n' ' ' <<<"$got")"
     got=$(complete_with codeo help "")
     want=$(printf '%s\n' $cmds | sort)
@@ -117,6 +117,16 @@ case_bash_color_depth_and_value_flags() {
     [[ -z "$got" ]] || fail "codeo update --version <TAB> offers: $got"
     got=$(complete_with codeo shell --override "")
     [[ -z "$got" ]] || fail "codeo shell --override <TAB> offers: $got"
+    got=$(complete_with codeo go --runtime "")
+    [[ "$got" == $'container\nworktree' ]] || fail "codeo go --runtime <TAB> offers: $(tr '\n' ' ' <<<"$got")"
+    got=$(complete_with codeo go --host "")
+    [[ -z "$got" ]] || fail "codeo go --host <TAB> offers: $(tr '\n' ' ' <<<"$got")"
+    got=$(complete_with codeo go --caps "")
+    [[ -z "$got" ]] || fail "codeo go --caps <TAB> offers: $(tr '\n' ' ' <<<"$got")"
+    got=$(complete_with codeo serve add --caps "")
+    [[ -z "$got" ]] || fail "codeo serve add --caps <TAB> offers: $(tr '\n' ' ' <<<"$got")"
+    got=$(complete_with codeo gate watch --interval "")
+    [[ -z "$got" ]] || fail "codeo gate watch --interval <TAB> offers: $(tr '\n' ' ' <<<"$got")"
     # generated bash script passes shellcheck when installed
     if command -v shellcheck >/dev/null 2>&1; then
         shellcheck -s bash "$h_dir/comp.bash" || fail "shellcheck failed on generated bash completion"
@@ -159,6 +169,35 @@ case_every_flag_of_every_command_is_completed() {
             grep -qF -- "$f" "$zsh_file" || fail "codeo $c: the zsh script lacks $f"
         done
     done
+}
+
+case_each_command_offers_exactly_its_flags() {
+    local c flags got want
+    gen bash
+    while IFS=: read -r c flags; do
+        got=$(complete_with codeo "$c" -)
+        # shellcheck disable=SC2086
+        want=$(printf '%s\n' $flags -h --help | sort)
+        [[ "$got" == "$want" ]] || fail "codeo $c -<TAB> offers: $(tr '\n' ' ' <<<"$got"), want: $(tr '\n' ' ' <<<"$want")"
+    done <<'TABLE'
+home:--engine --rebuild --verbose
+issue:--allow-privileged --caps --container --engine --host --override --rebuild --runtime --sandbox --verbose --worktree --yes
+shell:--container --override --runtime --sandbox --worktree
+open:--container --override --runtime --sandbox --worktree
+list:--full --verbose
+ls:--full --verbose
+rm:--container --force --override --runtime --sandbox --worktree
+go:--allow-privileged --caps --container --engine --host --runtime --sandbox --verbose --worktree --yes
+done:--container --runtime --sandbox --worktree
+default:
+engine:
+project:--base --codename --repo --unset
+update:--cli-only --color=always --color=auto --color=never --check --dry-run --quiet -q --version
+serve:--caps --plain
+gate:--dry-run --interval --no-merge --once --project --sources
+completion:
+help:
+TABLE
 }
 
 case_list_completes_verbose_and_full() {
@@ -211,6 +250,7 @@ cases=(
     case_bash_color_depth_and_value_flags
     case_zsh_descriptions_and_serve_filtering
     case_every_flag_of_every_command_is_completed
+    case_each_command_offers_exactly_its_flags
     case_list_completes_verbose_and_full
     case_the_script_runs_nothing
     case_bad_arguments
