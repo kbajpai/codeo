@@ -291,7 +291,7 @@ case_cannot_tell_list_matches_the_code() {
     for f in "$page" "$tpl"; do
         entry=$(awk '/^\.SH /{env=($0 ~ /ENVIRONMENT/)} env && /^\.B CODEO_OWNER/{on=1; next} /^\.TP/{on=0} on' "$f" | flat) # raw roff: the tokens are \fB..\fR
         [[ -n $entry ]] || fail "$f: no CODEO_OWNER entry in ENVIRONMENT"
-        for c in open list rm shell home issue "serve install" "serve check" "serve uninstall" "serve add" "serve remove"; do
+        for c in open list rm shell home issue "serve install" "serve check" "serve uninstall" "serve add" "serve remove" "serve sync"; do
             grep -qF -- "\\fB$c\\fR" <<<"$entry" || fail "$f: the CODEO_OWNER entry does not name \\fB$c\\fR"
         done
         # serve hosts, authorize, deauthorize and holds never ask gh, and serve is not named whole
@@ -299,9 +299,9 @@ case_cannot_tell_list_matches_the_code() {
             if grep -qF -- "\\fB$c\\fR" <<<"$entry"; then fail "$f: the CODEO_OWNER entry names \\fB$c\\fR, which does not ask gh"; fi
         done
         if grep -qF -- pool <<<"$entry"; then fail "$f: the CODEO_OWNER entry names pool, which is not a command"; fi
-        grep -qF -- 'and \fB\-\-container\fR is not given' <<<"$entry" || fail "$f: the CODEO_OWNER entry does not qualify the saved default with --container"
+        grep -qF -- 'when the kind it starts is a sandbox' <<<"$entry" || fail "$f: the CODEO_OWNER entry does not say issue asks unless the kind is a sandbox"
         grep -qF -- '\fBDocker is not available\fR' <<<"$entry" || fail "$f: the CODEO_OWNER entry does not say Docker is checked first"
-        grep -qF -- 'unless it starts a sandbox' <<<"$entry" || fail "$f: the CODEO_OWNER entry does not except issue on the sandbox path from the Docker check"
+        grep -qF -- 'when it starts a container' <<<"$entry" || fail "$f: the CODEO_OWNER entry does not limit issue's Docker check to a container"
     done
 }
 
@@ -423,6 +423,59 @@ case_mandoc_lint_is_silent() {
     done
 }
 
+case_serve_sync_is_a_command_of_the_controller() {
+    local f cmds internal
+    for f in "$page" "$tpl"; do
+        cmds=$(section "$f" COMMANDS | flat)
+        grep -qF 'run only on the controller. So does sync.' <<<"$cmds" ||
+            fail "$f: sync is not said to run only on the controller"
+        # the paragraph of the SSH-only verbs: from authorize to "None of them is run by hand"
+        internal=${cmds#*authorize type blob name}
+        internal=${internal%%None of them is run by hand*}
+        if grep -qw sync <<<"$internal"; then
+            fail "$f: sync is described among the verbs that are not run by hand"
+        fi
+    done
+}
+
+case_project_verbs_are_described() {
+    local f verb tags
+    for f in "$page" "$tpl"; do
+        # the line after each .TP between the codeo project tag and the next .SS
+        tags=$(awk '/^codeo project/{on=1} /^\.SS/{on=0} on && tag {print} {tag=(/^\.TP/)}' <<<"$(section "$f" COMMANDS)")
+        for verb in 'add [path]' 'list, ls' 'use codename' 'remove codename, rm codename' 'current'; do
+            grep -qF -- "$verb" <<<"$tags" || fail "$f: codeo project has no paragraph for '$verb'"
+        done
+    done
+}
+
+case_gate_exit_1_and_variables_are_described() {
+    local f one v vars
+    for f in "$page" "$tpl"; do
+        one=$(awk '/^\.B 1$/{on=1; next} /^\.TP/{on=0} on' <<<"$(section "$f" "EXIT STATUS")" | flat)
+        for v in 'gate' 'trial merge' 'config get'; do
+            grep -qF -- "$v" <<<"$one" || fail "$f: EXIT STATUS 1 lacks '$v'"
+        done
+        vars=$(section "$f" ENVIRONMENT)
+        for v in CODEO_GATE_HEARTBEAT CODEO_TEST_JOBS; do
+            grep -qxF ".B $v" <<<"$vars" || fail "$f: ENVIRONMENT has no $v entry"
+        done
+    done
+}
+
+case_rm_with_nothing_to_remove_is_a_failure() {
+    local f exits zero out
+    for f in "$page" "$tpl"; do
+        exits=$(section "$f" "EXIT STATUS")
+        zero=$(awk '/^\.B 0$/{on=1; next} /^\.TP/{on=0} on' <<<"$exits" | flat)
+        ! grep -qF 'nothing to remove' <<<"$zero" || fail "$f: EXIT STATUS 0 claims nothing to remove"
+        grep -qF 'nothing to remove' <<<"$exits" || fail "$f: EXIT STATUS lacks nothing to remove"
+    done
+    out=$(in_section "$(help_of rm)" "EXIT STATUS")
+    ! grep -qE '^  0 .*nothing to remove' <<<"$out" || fail "rm --help: status 0 claims nothing to remove"
+    grep -qE '^  1 .*nothing to remove' <<<"$out" || fail "rm --help: status 1 lacks nothing to remove"
+}
+
 cases=(
     case_page_exists_and_is_not_executable
     case_th_names_the_version
@@ -451,6 +504,10 @@ cases=(
     case_renders_when_a_renderer_exists
     case_the_render_check_judges_mandoc_by_exit_and_stderr
     case_the_dev_image_has_a_renderer
+    case_serve_sync_is_a_command_of_the_controller
+    case_project_verbs_are_described
+    case_gate_exit_1_and_variables_are_described
+    case_rm_with_nothing_to_remove_is_a_failure
 )
 for case_name in "${cases[@]}"; do
     "$case_name"
