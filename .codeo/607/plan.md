@@ -1,0 +1,101 @@
+# Issue #607 — plan
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/607 |
+| Branch | `docs/607-remove-wiki-refresh-codeo-close` |
+| Updated | 2026-12-25 |
+
+## Where this stands
+
+Exploration is done; Q1-Q6 are open. No draft until they are answered. An answer of
+"recommended" (or "go with your picks") takes the recommended option.
+
+## Questions
+
+### Q1 — Where does `/codeo:docs` run, and how do its `docs/` and man-page edits reach `main`?
+
+**Why it matters:** decides the role guard kind for `docs`, whether the skill creates a branch and
+pull request itself, and what `docs/home-checkout.md` has to say. A pull request with no dossier
+passes `qc-verdict`, so a standalone docs pull request can merge.
+**Options:**
+- (recommended) Home checkout only, as `/codeo:wiki` is today. `docs`/`man` edits are made in a
+  scratch worktree on a `docs/…` branch off `origin/main`; after you approve the diff it commits,
+  pushes and opens a pull request (never merges). The home checkout itself is never edited. `wiki`
+  publishes from `origin/main`, so a full run's wiki does not include the still-unmerged edits; the
+  skill says so.
+- `wiki` runs in home; `docs`/`man` run only inside an issue's container and leave uncommitted
+  edits on that issue's branch.
+- No role guard: it runs anywhere and only refuses to commit on `main`.
+
+**Answer:**
+
+### Q2 — Keep the config keys as they are?
+
+**Why it matters:** new `docs.*` keys or aliases add rows to `lib/config-keys.tsv`, fallback logic in
+`env.sh`/`review.sh`, and a changelog `Config schema:` note.
+**Options:** (recommended) keep `wiki.publish` and `review.*.points.wiki*` unchanged, since they
+configure the wiki surface only, and keep the name `scripts/wiki.sh` · add `docs.*` aliases.
+
+**Answer:**
+
+### Q3 — How does `/codeo:docs` find a project's man pages?
+
+**Why it matters:** codeo has no man-page notion for adopter projects today, so this is new surface.
+**Options:**
+- (recommended) Detection plus an overlay: by default, tracked files named `*.1`-`*.8` that are roff
+  (`.TH`/`.Dd`); an optional `docs/man` overlay point says which are generated or embedded and how to
+  rebuild them (codeo's own: `tools/man-embed.sh`, `scripts/containers.sh --stamp`). None found: the
+  surface is skipped with one line.
+- A config key listing the man pages and their rebuild command.
+- Detection only.
+
+**Answer:**
+
+### Q4 — Which engine does the `docs` and `man` audit?
+
+**Why it matters:** an agy route needs new review points, prompts, schemas and a send-to-Google
+consent step for two more surfaces.
+**Options:** (recommended) the active session (Claude or agy, whichever runs the skill) audits and
+drafts; only `wiki` keeps the `wiki.sh` → agy path with its own yes · route all three through
+`review.sh`.
+
+**Answer:**
+
+### Q5 — What happens to an adopter's existing `.codeo/overlays/wiki.md`?
+
+**Why it matters:** after the rename, `doctor` fails on `wiki.md` as an unknown skill, and a
+`## pages` list left there would be ignored: the next publish would fall back to the default four
+pages, which can drop pages from their wiki.
+**Options:**
+- (recommended) Hard rename to `docs role-guard` / `docs pages` (plus `docs man` if Q3), no
+  fallback; `doctor` and `wiki.sh` both refuse with one line saying to rename `wiki.md` to
+  `docs.md`; the changelog says so.
+- `wiki.sh` falls back to `wiki.md`'s `pages` when `docs.md` has none, and `doctor` only warns.
+
+**Answer:**
+
+### Q6 — #606 also changes `templates/containers.manifest`. How should the two be ordered?
+
+**Why it matters:** #606 (branch `docs/606-review-overhaul-codeo-1-man`, assignee kbajpai, step
+`qc (working)`, sent back to implement) has changed `templates/containers.manifest`. This change
+edits `.devcontainer/scripts/role.sh`, which re-stamps the same manifest. It also has `codeo.1` and
+`tests/manpage.test.sh` in flight, which this change reads but does not plan to edit.
+**Options:** (recommended) proceed and coordinate: whichever merges second re-runs
+`bash scripts/containers.sh --stamp` · sequence after #606 · re-scope.
+
+**Answer:**
+
+## Notes
+
+- Calls made without asking (say so if any is wrong): syntax is
+  `/codeo:docs [docs] [man] [wiki] [--fresh]`, all three surfaces when none is named;
+  `/codeo:close` gets no replacement hint pointing at `/codeo:docs`.
+- `engineering:*` skills not yet used; nothing drafted.
+
+## Outcome
+
+_Pending — written at the hand-off._
+
+## Log
+- 2026-12-25 — Q1-Q6 raised · cost: codeo 1.9.0 · 2m · fable-5-2 87k in + 507k cached / 5k out · sonnet-5-6 216k in + 562k cached / 13k out · time: model 2m19s · tools 0m03s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m22s · on macos-arm64
