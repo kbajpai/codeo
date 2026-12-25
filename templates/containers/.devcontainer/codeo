@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 235
+# codeo-template: 236
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -1466,7 +1466,8 @@ DESCRIPTION
   Start a dev container (@CODENAME@-<owner>-<N>), an sbx sandbox or a git worktree for issue N on its branch.
   Without <branch> codeo looks the branch up on origin. Without a flag that names the kind it uses
   workspace.runtime from .codeo/config.json, else the kind saved by codeo default, container until one is saved.
-  Without --host or --caps a container is started on this machine: codeo issue
+  Without --caps the capability tags are those of workspace.capabilities in .codeo/config.json; a sandbox is
+  refused (exit 2) when there are any. With no --host and no tags a container is started on this machine: codeo issue
   refuses when a pool host holds the container or did not answer, and names that host (a second container here
   could duplicate the one there; codeo serve remove <name> drops an unreachable host), and on a controller with
   a pool it prints a note that codeo go starts it on a pool host.
@@ -1480,7 +1481,8 @@ OPTIONS
   --worktree    start a native git worktree
   --runtime <container|worktree>  the same choice as --container or --worktree
   --host <name>  start on that pool host (local is this machine); not for a sandbox
-  --caps <c1,c2,...>  start on a host that has these capability tags; not for a sandbox
+  --caps <c1,c2,...>  start on a host that has these capability tags (default workspace.capabilities from
+                .codeo/config.json); not for a sandbox
   --yes         answer yes to the script's question, so nothing waits for input
   --engine <claude|agy>  the engine for this run, instead of the one codeo engine or CODEO_HOST_MODE names
   --verbose     stream the raw build and start output live (not for a container a host service starts; it keeps its own default)
@@ -1644,11 +1646,12 @@ DESCRIPTION
   Print a table with one row per issue container, sandbox or worktree and a header: ISSUE, KIND, NAME, WORKSPACE, STATE,
   UP/AGE, TREE (clean or dirty, then +N for N commits on no origin branch) and BRANCH. The home container comes
   first, then containers by number, then unowned ones, then sandboxes. The kind is container, sandbox, worktree or unowned.
-  It lists the caller's containers and sandboxes only: the containers whose owner label is your GitHub login,
-  each container named @CODENAME@-<N> that has no owner label (unowned), and your sandboxes. A container
-  labelled for another login is not listed, and the repository label is not read. TREE and BRANCH are read
+  It lists the caller's containers, sandboxes and worktrees only: the containers whose owner label is your GitHub
+  login, each container named @CODENAME@-<N> that has no owner label (unowned), your sandboxes, and, when
+  codeo-worktree.sh is installed, the worktrees recorded for your login (and for this repository, when the record
+  names one). A container labelled for another login is not listed, and a container's repository label is not read. TREE and BRANCH are read
   inside a running container of yours; a sandbox's BRANCH is read from its clone and its TREE is -, since the
-  clone belongs to the sandbox. Both are - for any other. It needs neither
+  clone belongs to the sandbox; a worktree's are read from its directory. Both are - for any other. It needs neither
   the scripts nor a download, and it starts nothing: it reads docker and sbx and the files they hold. A program
   that fails to list is reported on stderr and what the other shows is still printed. A detail that cannot be
   read prints - and does not change the exit status.
@@ -1777,6 +1780,8 @@ DESCRIPTION
   continues. It ends by printing the
   kind and name (container: @CODENAME@-<owner>-<N>), the branch and a host: line, the pool host's name, the
   address a single-host service answers on, or local when the container started here without a service.
+  Without --caps the capability tags are those of workspace.capabilities in .codeo/config.json; a sandbox is
+  refused (exit 2) when there are any.
   Without a service and with no pool, go starts the container on this machine. When a pool host did not
   answer, codeo issue refuses (a second container here could duplicate the one on that host) and go stops at
   the container step, naming the host and codeo serve remove <name>, which drops it from the pool. It runs only on the controller of a pool; a worker refuses it.
@@ -1795,7 +1800,8 @@ OPTIONS
   --worktree   start a native git worktree
   --runtime <container|worktree>  the same choice as --container or --worktree
   --host <name>  start on that pool host (local is this machine); not for a sandbox
-  --caps <c1,c2,...>  start on a host that has these capability tags; not for a sandbox
+  --caps <c1,c2,...>  start on a host that has these capability tags (default workspace.capabilities from
+                .codeo/config.json); not for a sandbox
   --yes        answer yes to the script's question, so nothing waits for input
   --engine <claude|agy>  the engine for this run, instead of the one codeo engine or CODEO_HOST_MODE names
   --verbose    stream the raw build and start output live (not for a container a host service starts; it keeps its own default)
