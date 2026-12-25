@@ -75,13 +75,48 @@ case_every_flag_is_described() {
     opts=$(section "$page" OPTIONS)
     for c in $commands; do
         out=$(help_of "$c")
-        flags=$(in_section "$out" OPTIONS | grep -E '^  -' | sed 's/  .*//;s/^ *//' | grep -oE -- '--?[a-zA-Z][a-zA-Z-]*' | sort -u || true)
+        flags=$(in_section "$out" OPTIONS | grep -E '^  -' | sed 's/^ *//;s/  .*//' | grep -oE -- '--?[a-zA-Z][a-zA-Z-]*' | sort -u || true)
+        [[ -n $flags ]] || fail "codeo $c: no flag was extracted from its help OPTIONS"
         for f in $flags; do
             grep -qF -- "$f" <<<"$opts" || fail "codeo $c: $f is not in OPTIONS"
         done
     done
     for f in --version -v -h --help --override --cli-only; do
         grep -qF -- "$f" <<<"$opts" || fail "$f is not in OPTIONS"
+    done
+}
+
+# tag_lines <page> <title>: the normalised tag lines of one .SH section: the line after .TP or .TQ, and each further
+# line joined to it by .br.
+tag_lines() { section "$1" "$2" | awk '/^\.T[PQ]/{tag=1; next} tag==1{print; tag=2; next} tag==2 && /^\.br/{tag=1; next} {tag=0}'; }
+
+case_synopsis_flags_have_one_option_entry() {
+    local f flag flags tags n twice line
+    for f in "$page" "$tpl"; do
+        flags=$(tag_lines "$f" COMMANDS | grep -oE -- '--[a-z][a-z-]*' | sort -u || true)
+        [[ -n $flags ]] || fail "$f: no flag on any COMMANDS tag line"
+        tags=$(tag_lines "$f" OPTIONS)
+        for flag in $flags; do
+            n=$(grep -cE -- "(^|[^a-z-])$flag([^a-z-]|\$)" <<<"$tags" || true)
+            [[ $n -eq 1 ]] || fail "$f: $flag is on $n OPTIONS tag lines, not 1"
+        done
+        twice=$(while IFS= read -r line; do grep -oE -- '--[a-z][a-z-]*' <<<"$line" | sort -u || true; done <<<"$tags" | sort | uniq -d | tr '\n' ' ')
+        [[ -z $twice ]] || fail "$f: on two OPTIONS tag lines: $twice"
+    done
+}
+
+case_commands_are_grouped() {
+    local f got want
+    want=$(printf '%s\n' '.SS Workspaces' home issue go shell open list rm done '.SS Settings' default engine project \
+        '.SS Host service and pool' serve '.SS Merge queue' gate '.SS Maintenance' update completion help)
+    for f in "$page" "$tpl"; do
+        # the .SS titles and, outside .RS, the command of each .TP tag, in page order
+        got=$(section "$f" COMMANDS | awk '
+            /^\.SS /{t=$0; sub(/^\.SS +"?/,"",t); sub(/"$/,"",t); print ".SS " t; next}
+            /^\.RS/{depth++} /^\.RE/{depth--}
+            /^\.TP/ && !depth {tag=1; next}
+            tag {print ($1=="codeo" ? $2 : $0); tag=0}')
+        [[ $got == "$want" ]] || fail "$f: COMMANDS is grouped as $(tr '\n' '|' <<<"$got")"
     done
 }
 
@@ -313,6 +348,8 @@ cases=(
     case_every_command_is_described
     case_every_flag_is_described
     case_help_synopsis_flags_are_in_options
+    case_synopsis_flags_have_one_option_entry
+    case_commands_are_grouped
     case_every_variable_is_described
     case_exit_codes_are_described
     case_files_and_lagging_summaries
