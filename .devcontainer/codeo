@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 243
+# codeo-template: 244
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -6452,8 +6452,8 @@ A worktree opens as a folder, with the \fBcode\fR program on the \fBPATH\fR (\fB
 .IP
 For \fBhome\fR, the home checkout is fast\-forwarded to origin first when it is clean on the base branch (\fBCODEO_HOME_SYNC=off\fR skips it).
 A container built before images carried a \fBdevcontainer.metadata\fR label opens without its extensions and settings, and \fBcodeo open\fR prints one note naming \fBcodeo issue\fR \fIN\fR \fB\-\-rebuild\fR (\fBcodeo home \-\-rebuild\fR for home).
-In an SSH session (\fBSSH_CONNECTION\fR set) the window opens through Remote\-SSH, to the host \fBCODEO_SSH_HOST\fR names. When a VS Code program is found, \fBCODEO_SSH_HOST\fR must be set and hold only letters, digits, \fB.\fR, \fB_\fR and \fB\-\fR, else \fBcodeo open\fR exits 1 before it starts anything; with no VS Code program it prints the message for attaching by hand and exits 1, after it has started a stopped container and written the window title.
-The VS Code program is \fBCODEO_CODE\fR when set, else \fBcode\fR on the \fBPATH\fR.
+For a container, home included, in an SSH session (\fBSSH_CONNECTION\fR set) the window opens through Remote\-SSH, to the host \fBCODEO_SSH_HOST\fR names. When a VS Code program is found, \fBCODEO_SSH_HOST\fR must be set and hold only letters, digits, \fB.\fR, \fB_\fR and \fB\-\fR, else \fBcodeo open\fR exits 1 before it starts anything; with no VS Code program it prints the message for attaching by hand and exits 1, after it has started a stopped container and written the window title.
+For a container or sandbox the VS Code program is \fBCODEO_CODE\fR when set, else \fBcode\fR on the \fBPATH\fR (a sandbox reached with \fBsbx.exe\fR starts the Windows \fBcode\fR through \fBcmd.exe\fR).
 .TP
 \fBcodeo list\fR [\fB\-\-verbose\fR | \fB\-\-full\fR], \fBcodeo ls\fR
 \fBcodeo ls\fR is the same command as \fBcodeo list\fR.
