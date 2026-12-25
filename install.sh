@@ -337,11 +337,225 @@ unset bash_major bash_minor missing cli_blocked missing_pkg
 set -euo pipefail
 
 # say <text>: one line on stdout.
-say() { printf 'install: %s\n' "$*"; }
+say() {
+    local resume_lbl="" resume_t0=0
+    if [[ -n "$inst_spin_pid" ]]; then
+        resume_lbl=$inst_spin_label
+        resume_t0=$inst_spin_t0
+        inst_spin_stop
+    fi
+    printf 'install: %s\n' "$*"
+    if [[ -n "$resume_lbl" ]]; then
+        inst_spin_start "$resume_lbl" "$resume_t0"
+    fi
+}
+
+# Progress feedback helpers (stderr only; bash 3.2 safe; matches lib/ui.sh).
+# Silent on plain non-TTY stderr unless CODEO_PROGRESS=1; CODEO_PROGRESS=0 suppresses all progress.
+inst_spin_pid=""
+inst_spin_label=""
+inst_spin_t0=0
+inst_cursor_hidden=0
+inst_tick=""
+inst_step_t=0
+inst_step_tag=""
+inst_step_msg=""
+inst_step_cur=0
+inst_step_tot=0
+inst_t0=0
+
+inst_fmt_secs() {
+    local s=${1:-0}
+    case "$s" in "" | *[!0-9]*) s=0 ;; esac
+    s=$((10#$s))
+    if ((s >= 60)); then
+        printf '%dm %02ds' "$((s / 60))" "$((s % 60))"
+    else
+        printf '%ds' "$s"
+    fi
+}
+
+inst_is_tty() {
+    [[ -t 2 && "${CODEO_PROGRESS:-}" != 0 ]]
+}
+
+inst_use_color() {
+    inst_is_tty && [[ -z "${NO_COLOR:-}" ]]
+}
+
+inst_is_utf8() {
+    local term=${TERM:-} loc=${LC_ALL:-${LC_CTYPE:-${LANG:-}}}
+    [[ -n "$term" && "$term" != dumb ]] || return 1
+    case "$loc" in
+        *[Uu][Tt][Ff]-8* | *[Uu][Tt][Ff]8*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+inst_tick_init() {
+    if [[ -n "$inst_tick" ]]; then
+        return 0
+    fi
+    if command -v sleep >/dev/null 2>&1 && sleep 0.05 >/dev/null 2>&1; then
+        inst_tick=0.12
+    else
+        inst_tick=1
+    fi
+}
+
+inst_cursor_hide() {
+    if inst_use_color && [[ "$inst_cursor_hidden" == 0 ]]; then
+        printf '\033[?25l' >&2 2>/dev/null || true
+        inst_cursor_hidden=1
+    fi
+}
+
+inst_cursor_show() {
+    if [[ "$inst_cursor_hidden" == 1 ]]; then
+        inst_cursor_hidden=0
+        if inst_use_color; then
+            printf '\033[?25h' >&2 2>/dev/null || true
+        fi
+    fi
+}
+
+inst_spin_stop() {
+    if [[ -n "$inst_spin_pid" ]]; then
+        kill "$inst_spin_pid" 2>/dev/null || true
+        wait "$inst_spin_pid" 2>/dev/null || true
+        inst_spin_pid=""
+        inst_spin_label=""
+        if inst_is_tty; then
+            if inst_use_color; then
+                inst_cursor_show
+                printf '\r\033[K' >&2 2>/dev/null || true
+            else
+                printf '\r%*s\r' 84 '' >&2 2>/dev/null || true
+            fi
+        fi
+    fi
+    inst_cursor_show
+}
+
+inst_spin_start() {
+    local label=$1 t0=${2:-$SECONDS} tick use_utf8=0 use_color=0
+    inst_spin_stop
+    [[ "${CODEO_PROGRESS:-}" != 0 ]] || return 0
+    if ! inst_is_tty; then
+        if [[ "${CODEO_PROGRESS:-}" == 1 && $# -lt 2 ]]; then
+            printf '  %s\n' "$label" >&2 2>/dev/null || true
+        fi
+        return 0
+    fi
+    inst_spin_label=$label
+    inst_spin_t0=$t0
+    inst_tick_init
+    tick=$inst_tick
+    inst_is_utf8 && use_utf8=1
+    inst_use_color && use_color=1
+    inst_cursor_hide
+    (
+        sp=""
+        trap '[ -z "$sp" ] || kill "$sp" 2>/dev/null || true; exit 0' INT TERM HUP
+        local i=0 start_s=$t0 elapsed ef f
+        while :; do
+            elapsed=$((SECONDS - start_s))
+            ef=$(inst_fmt_secs "$elapsed")
+            if [[ "$use_utf8" == 1 ]]; then
+                case $((i % 4)) in
+                    0) f='◰' ;;
+                    1) f='◳' ;;
+                    2) f='◲' ;;
+                    *) f='◱' ;;
+                esac
+            else
+                case $((i % 4)) in
+                    0) f='-' ;;
+                    1) f='\' ;;
+                    2) f='|' ;;
+                    *) f='/' ;;
+                esac
+            fi
+            if [[ "$use_color" == 1 ]]; then
+                printf '\r  \033[36m%s\033[0m %s (%s)\033[K' "$f" "$label" "$ef" >&2 2>/dev/null || exit 0
+            else
+                printf '\r  %s %-62s (%s)   ' "$f" "$label" "$ef" >&2 2>/dev/null || exit 0
+            fi
+            if command -v sleep >/dev/null 2>&1; then
+                sleep "$tick" &
+                sp=$!
+                wait "$sp" || exit 0
+                sp=""
+            elif [[ ${BASH_VERSINFO[0]:-0} -ge 4 ]]; then
+                read -r -t "$tick" _ <> <(:) 2>/dev/null || true
+            else
+                exit 0
+            fi
+            i=$((i + 1))
+        done
+    ) </dev/null &
+    inst_spin_pid=$!
+}
+
+inst_step_start() {
+    local name=$1 msg=$2
+    inst_step_cur=$((inst_step_cur + 1))
+    inst_step_t=$SECONDS
+    inst_step_tag="[$inst_step_cur/$inst_step_tot] $name"
+    inst_step_msg=$msg
+    inst_spin_start "$inst_step_tag  $msg"
+}
+
+inst_step_done() {
+    local msg=${1:-$inst_step_msg} ef
+    ef=$(inst_fmt_secs "$((SECONDS - inst_step_t))")
+    inst_spin_stop
+    if [[ -n "$inst_step_tag" && "${CODEO_PROGRESS:-}" != 0 ]]; then
+        if inst_use_color; then
+            printf '  \033[32m✓\033[0m %s  %s (%s)\n' "$inst_step_tag" "$msg" "$ef" >&2 2>/dev/null || true
+        elif inst_is_tty; then
+            printf '  ✓ %s  %s (%s)\n' "$inst_step_tag" "$msg" "$ef" >&2 2>/dev/null || true
+        elif [[ "${CODEO_PROGRESS:-}" == 1 ]]; then
+            printf '  %s  %s (%s)\n' "$inst_step_tag" "$msg" "$ef" >&2 2>/dev/null || true
+        fi
+    fi
+    inst_step_tag=""
+    inst_step_msg=""
+}
+
+inst_step_fail() {
+    local msg=${1:-failed} ef
+    ef=$(inst_fmt_secs "$((SECONDS - inst_step_t))")
+    inst_spin_stop
+    if [[ -n "$inst_step_tag" && "${CODEO_PROGRESS:-}" != 0 ]]; then
+        if inst_use_color; then
+            printf '  \033[31m✗\033[0m %s  %s (%s)\n' "$inst_step_tag" "$msg" "$ef" >&2 2>/dev/null || true
+        elif inst_is_tty; then
+            printf '  ✗ %s  %s (%s)\n' "$inst_step_tag" "$msg" "$ef" >&2 2>/dev/null || true
+        elif [[ "${CODEO_PROGRESS:-}" == 1 ]]; then
+            printf '  %s  %s (%s)\n' "$inst_step_tag" "$msg" "$ef" >&2 2>/dev/null || true
+        fi
+    fi
+    inst_step_tag=""
+    inst_step_msg=""
+}
+
+inst_done_summary() {
+    local total=${1:-0} next=${2:-} ef
+    [[ "${CODEO_PROGRESS:-}" != 0 ]] || return 0
+    inst_is_tty || [[ "${CODEO_PROGRESS:-}" == 1 ]] || return 0
+    ef=$(inst_fmt_secs "$total")
+    if [[ -n "$next" ]]; then
+        printf 'Done in %s · Next: %s\n' "$ef" "$next" >&2 2>/dev/null || true
+    else
+        printf 'Done in %s\n' "$ef" >&2 2>/dev/null || true
+    fi
+}
 
 # die <text> [code]: one line on stderr, then exit (default 1).
 die() {
     local code=${2:-1}
+    inst_step_fail "failed"
     printf 'install: %s\n' "$1" >&2
     exit "$code"
 }
@@ -479,6 +693,7 @@ release_hint() {
 # the highest vX.Y.Z tag. Tags that are not exactly vX.Y.Z are ignored. Changes nothing on failure.
 resolve_release() {
     local rc=0 out
+    inst_step_start "release" "resolving release..."
     if [[ -n $want_version ]]; then
         tag="v${want_version#v}"
         remote_git ls-remote --exit-code --tags "$repo_url" "refs/tags/$tag" >/dev/null 2>&1 || rc=$?
@@ -495,6 +710,7 @@ resolve_release() {
             | sort -t. -k1.2,1n -k2,2n -k3,3n | tail -n 1)
         [[ -n $tag ]] || die "cannot read the latest release: check the network and try again$(release_hint)"
     fi
+    inst_step_done "$tag"
     say "release $tag"
 }
 
@@ -518,6 +734,7 @@ cli_rc=0
 # directory created for this run before it succeeded.
 cli_cleanup() {
     local f i
+    inst_spin_stop
     [[ -z $cli_stage_dir ]] || rm -rf "$cli_stage_dir"
     for f in "${cli_tmps[@]+"${cli_tmps[@]}"}"; do rm -f "$f"; done
     if [[ ${#cli_created_dirs[@]} -gt 0 ]]; then
@@ -851,7 +1068,9 @@ install_cli() {
     stage=$(mktemp -d "${TMPDIR:-/tmp}/codeo-install.XXXXXX") || die "could not create a temporary directory"
     cli_stage_dir=$stage
     trap cli_cleanup EXIT
+    inst_step_start "cli" "downloading and verifying codeo command..."
     cli_stage "$stage"
+    inst_step_done "verified"
     for f in "${cli_paths[@]}" completion.bash completion.zsh; do
         name=${f##*/}
         [[ -z ${cli_skip[$name]-} ]] || continue
@@ -1043,14 +1262,22 @@ last_line() {
 # run_step <what> <cli> <cmd...>: run the command, its own output passed through when it succeeds; a failure
 # dies with "<what>: <its last line>" (stderr's when it printed any, else stdout's).
 run_step() {
-    local what=$1 cli=$2 so se rc=0 line
+    local what=$1 cli=$2 so se rc=0 line resume_lbl="" resume_t0=0
     shift 2
     so=$(mktemp) se=$(mktemp)
     "$@" >"$so" 2>"$se" || rc=$?
     if [[ $rc -eq 0 ]]; then
+        if [[ -s "$so" || -s "$se" ]] && [[ -n "$inst_spin_pid" ]]; then
+            resume_lbl=$inst_spin_label
+            resume_t0=$inst_spin_t0
+            inst_spin_stop
+        fi
         cat "$so"
         cat "$se" >&2
         rm -f "$so" "$se"
+        if [[ -n "$resume_lbl" ]]; then
+            inst_spin_start "$resume_lbl" "$resume_t0"
+        fi
         return 0
     fi
     line=$(last_line "$(cat "$se")" "$cli failed")
@@ -1341,6 +1568,7 @@ ensure_agy_codeo() {
 
 # install_plugins: the plugin half: superpowers, then codeo, for each engine asked for.
 install_plugins() {
+    inst_step_start "plugins" "installing plugins..."
     if [[ $want_claude -eq 1 ]]; then
         ensure_superpowers
         ensure_codeo
@@ -1349,6 +1577,7 @@ install_plugins() {
         ensure_agy_superpowers
         ensure_agy_codeo
     fi
+    inst_step_done "installed"
 }
 
 # summary: the one closing line, and the restart hint after a plugin change. The CLI part leads when the
@@ -1376,6 +1605,12 @@ summary() {
 }
 
 main() {
+    inst_t0=$SECONDS
+    inst_step_cur=0
+    inst_step_tot=$((1 + want_cli + want_plugins))
+    trap cli_cleanup EXIT
+    trap 'cli_cleanup; exit 130' INT
+    trap 'cli_cleanup; exit 143' TERM
     [[ $want_cli -eq 0 ]] || cli_guard_launcher
     if [[ $want_cli -eq 1 && -n $want_version ]]; then
         tag="v${want_version#v}"
@@ -1389,6 +1624,13 @@ main() {
     [[ $want_cli -eq 0 ]] || install_cli
     [[ $want_plugins -eq 0 ]] || install_plugins
     summary
+    local next_cmd=""
+    if [[ $want_cli -eq 1 && $want_plugins -eq 0 ]]; then
+        next_cmd="codeo --help"
+    else
+        next_cmd="run /codeo:doctor in a project checkout"
+    fi
+    inst_done_summary "$((SECONDS - inst_t0))" "$next_cmd"
 }
 
 main "$@"

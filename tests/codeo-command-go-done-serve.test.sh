@@ -2171,7 +2171,7 @@ prog_spin_stop'
 t_spinner_no_color_frame_fits_what_stop_erases() {
     go_need_script || return 0
     go_driver 'prog_spin_start "[7/7] container  starting container..." 99996
-waitfor "$PWD/tty" "\(99998s\)"
+waitfor "$PWD/tty" "\(1666m 3[789]s\)"
 prog_spin_stop'
     go_tty_run NO_COLOR=1
     local segs widest erase

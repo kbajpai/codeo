@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 77
+# codeo-template: 80
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -467,52 +467,179 @@ redact_stream() {
 # start script) goes through redact_stream into one temp log, so no credential reaches the disk. cap_exit settles it at exit.
 cap_file=''
 cap_spin_pid=''
+cap_cursor_hidden=0
+cap_tick=''
+cap_step_t=0
+cap_step_cur=0
+cap_step_tot=0
+cap_step_lbl=''
+cap_run_t0=0
+# cap_fmt_secs <secs>: format elapsed seconds as "45s", "1m 48s", or "12m 05s" (bash 3.2 safe).
+cap_fmt_secs() {
+    local s=${1:-0}
+    case "$s" in '' | *[!0-9]*) s=0 ;; esac
+    s=$((10#$s))
+    if ((s >= 60)); then
+        printf '%dm %02ds' "$((s / 60))" "$((s % 60))"
+    else
+        printf '%ds' "$s"
+    fi
+}
 # cap_spin_tty: succeed when captured output should show a live spinner on stderr (terminal only, not CODEO_PROGRESS=0).
 cap_spin_tty() {
     [[ -n "$cap_file" && -t 2 && "${CODEO_PROGRESS:-}" != 0 ]]
 }
-# cap_spin_stop: terminate any active spinner cleanly and erase its transient line on the terminal.
+cap_spin_color() {
+    cap_spin_tty && [[ -z "${NO_COLOR:-}" ]]
+}
+cap_is_utf8() {
+    local term=${TERM:-} loc=${LC_ALL:-${LC_CTYPE:-${LANG:-}}}
+    [[ -n "$term" && "$term" != dumb ]] || return 1
+    case "$loc" in
+        *[Uu][Tt][Ff]-8* | *[Uu][Tt][Ff]8*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+cap_tick_init() {
+    if [[ -n "$cap_tick" ]]; then
+        return 0
+    fi
+    if command -v sleep >/dev/null 2>&1 && sleep 0.05 >/dev/null 2>&1; then
+        cap_tick=0.12
+    else
+        cap_tick=1
+    fi
+}
+cap_cursor_hide() {
+    if cap_spin_color && [[ "$cap_cursor_hidden" == 0 ]]; then
+        printf '\033[?25l' >&2 2>/dev/null || true
+        cap_cursor_hidden=1
+    fi
+}
+cap_cursor_show() {
+    if [[ "$cap_cursor_hidden" == 1 ]]; then
+        cap_cursor_hidden=0
+        if cap_spin_color; then
+            printf '\033[?25h' >&2 2>/dev/null || true
+        fi
+    fi
+}
+# cap_spin_stop: terminate any active spinner cleanly, restore cursor, and erase its transient line on the terminal.
 cap_spin_stop() {
     if [[ -n "$cap_spin_pid" ]]; then
         kill "$cap_spin_pid" 2>/dev/null || true
         wait "$cap_spin_pid" 2>/dev/null || true
         cap_spin_pid=''
         if cap_spin_tty; then
-            if [[ -z "${NO_COLOR:-}" ]]; then
+            if cap_spin_color; then
+                cap_cursor_show
                 printf '\r\033[K' >&2 2>/dev/null || true
             else
-                printf '\r%*s\r' 64 '' >&2 2>/dev/null || true
+                printf '\r%*s\r' 76 '' >&2 2>/dev/null || true
             fi
         fi
     fi
+    cap_cursor_show
 }
-# cap_spin_start <label>: on a terminal while output is captured, show a transient spinner with elapsed seconds on
-# stderr; emits nothing when stderr is not a terminal, when CODEO_VERBOSE is on, or when CODEO_PROGRESS=0.
+# cap_spin_start <label>: on a terminal while output is captured, show an animated spinner with elapsed time on
+# stderr; emits plain line on non-TTY only when CODEO_PROGRESS=1; silent when CODEO_VERBOSE is on or CODEO_PROGRESS=0.
 cap_spin_start() {
-    local label=$1
+    local label=$1 tick use_utf8=0 use_color=0
     cap_spin_stop
-    cap_spin_tty || return 0
+    cap_step_t=$SECONDS
+    cap_step_lbl=$label
+    if ! cap_spin_tty; then
+        if [[ -n "$cap_file" && "${CODEO_PROGRESS:-}" == 1 ]]; then
+            printf '  %s\n' "$label" >&2 2>/dev/null || true
+        fi
+        return 0
+    fi
     command -v sleep >/dev/null 2>&1 || return 0
+    cap_tick_init
+    tick=$cap_tick
+    cap_is_utf8 && use_utf8=1
+    cap_spin_color && use_color=1
+    cap_cursor_hide
     (
         sp=''
         trap '[ -z "$sp" ] || kill "$sp" 2>/dev/null || true; exit 0' INT TERM HUP
-        local frames='-\|/' i=0 elapsed=0 f
+        local i=0 start_s=$SECONDS elapsed ef f
         while :; do
-            f=${frames:$((i % 4)):1}
-            if [[ -z "${NO_COLOR:-}" ]]; then
-                printf '\r\033[K  \033[36m%s\033[0m %s (%ds)' "$f" "$label" "$elapsed" >&2 2>/dev/null || exit 0
+            elapsed=$((SECONDS - start_s))
+            ef=$(cap_fmt_secs "$elapsed")
+            if [[ "$use_utf8" == 1 ]]; then
+                case $((i % 4)) in
+                    0) f='◰' ;;
+                    1) f='◳' ;;
+                    2) f='◲' ;;
+                    *) f='◱' ;;
+                esac
             else
-                printf '\r  %s %-46s (%ds)   ' "$f" "$label" "$elapsed" >&2 2>/dev/null || exit 0
+                case $((i % 4)) in
+                    0) f='-' ;;
+                    1) f='\' ;;
+                    2) f='|' ;;
+                    *) f='/' ;;
+                esac
             fi
-            sleep 1 &
+            if [[ "$use_color" == 1 ]]; then
+                printf '\r  \033[36m%s\033[0m %s (%s)\033[K' "$f" "$label" "$ef" >&2 2>/dev/null || exit 0
+            else
+                printf '\r  %s %-52s (%s)   ' "$f" "$label" "$ef" >&2 2>/dev/null || exit 0
+            fi
+            sleep "$tick" &
             sp=$!
             wait "$sp" || exit 0
             sp=''
             i=$((i + 1))
-            elapsed=$((elapsed + 1))
         done
     ) </dev/null &
     cap_spin_pid=$!
+}
+# cap_step_settle <pass|fail> [<label>]: settle the active step on TTY (or non-TTY when CODEO_PROGRESS=1).
+cap_step_settle() {
+    local kind=$1 lbl=${2:-$cap_step_lbl} ef
+    ef=$(cap_fmt_secs "$((SECONDS - cap_step_t))")
+    cap_spin_stop
+    cap_step_lbl=''
+    [[ -n "$lbl" ]] || return 0
+    if cap_spin_color; then
+        if [[ "$kind" == pass ]]; then
+            printf '  \033[32m✓\033[0m %s (%s)\n' "$lbl" "$ef" >&2 2>/dev/null || true
+        else
+            printf '  \033[31m✗\033[0m %s (%s)\n' "$lbl" "$ef" >&2 2>/dev/null || true
+        fi
+    elif cap_spin_tty; then
+        if [[ "$kind" == pass ]]; then
+            printf '  ✓ %s (%s)\n' "$lbl" "$ef" >&2 2>/dev/null || true
+        else
+            printf '  ✗ %s (%s)\n' "$lbl" "$ef" >&2 2>/dev/null || true
+        fi
+    elif [[ -n "$cap_file" && "${CODEO_PROGRESS:-}" == 1 ]]; then
+        printf '  %s (%s)\n' "$lbl" "$ef" >&2 2>/dev/null || true
+    fi
+}
+# cap_step_start <label>: advance the in-process [step/total] counter (when multi-step) and start the spinner.
+cap_step_start() {
+    local lbl=$1
+    if ((cap_step_tot > 1)); then
+        cap_step_cur=$((cap_step_cur + 1))
+        if ((cap_step_cur > cap_step_tot)); then cap_step_tot=$cap_step_cur; fi
+        lbl="[$cap_step_cur/$cap_step_tot] $lbl"
+    fi
+    cap_spin_start "$lbl"
+}
+# cap_done_summary <next_cmd>: print closing summary on TTY (or non-TTY with CODEO_PROGRESS=1).
+cap_done_summary() {
+    local next=${1:-} ef
+    [[ "${CODEO_PROGRESS:-}" != 0 && -n "$cap_file" ]] || return 0
+    cap_spin_tty || [[ "${CODEO_PROGRESS:-}" == 1 ]] || return 0
+    ef=$(cap_fmt_secs "$((SECONDS - cap_run_t0))")
+    if [[ -n "$next" ]]; then
+        printf 'Done in %s · Next: %s\n' "$ef" "$next" >&2 2>/dev/null || true
+    else
+        printf 'Done in %s\n' "$ef" >&2 2>/dev/null || true
+    fi
 }
 # Quiet unless CODEO_VERBOSE is set to something other than empty or 0. Keep in step with verbose_on in codeo.
 cap_init() {
@@ -1550,13 +1677,13 @@ apply_container_runtime() {
         mkdir -p "$sdir" 2>/dev/null || die "could not create $sdir for sidecar compose state"
         cfile="$sdir/.compose-$name.yml"
         (umask 077; printf '%s\n' "$cont_compose_body" >"$cfile") || die "could not write $cfile"
-        cap_spin_start "starting sidecar services..."
+        cap_step_start "starting sidecar services..."
         if ! { docker compose -p "$name" -f "$cfile" up -d --remove-orphans 2>&1 1>&3 | cap_sink; } 3>&1; then
-            cap_spin_stop
+            cap_step_settle fail
             teardown_compose "$name"
             die "could not start Compose sidecars ($cont_compose_file) for $name"
         fi
-        cap_spin_stop
+        cap_step_settle pass
         cont_compose_started=1
         cont_extra[cont_extra_n++]=--network
         cont_extra[cont_extra_n++]="${name}_default"
@@ -1612,19 +1739,27 @@ ensure_container() {
         image_repo=$(image_label "codeo-dev:$name" codeo.repo)
         if [[ -n "$image_owner" && "$image_repo" == "$(repo_id)" ]] && { owner_is_mine "$image_owner" || [[ -n "$override_owner" && "$image_owner" == "$override_owner" ]]; }; then reuse=1; fi
     fi
+    cap_step_tot=2
+    if [[ "$reuse" == 0 ]]; then cap_step_tot=$((cap_step_tot + 1)); fi
+    if [[ -n "$cont_compose_file" ]]; then cap_step_tot=$((cap_step_tot + 1)); fi
+    if [[ "$rebuild" == 0 && "$state" == missing ]]; then cap_step_tot=$((cap_step_tot + 1)); fi
     if [[ "$reuse" == 0 ]]; then
         choose_context "$ref" "codeo-dev:$name"
         record_of "$ref" "$repo_url#$ref:.devcontainer"
-        cap_spin_start "building image..."
+        cap_step_start "building image..."
         if [[ -n "$label_sha" ]]; then
             { docker build -t "codeo-dev:$name" --label "codeo.dockerfile.sha256=$label_sha" --label "codeo.ref=$label_ref" --label "codeo.owner=$owner" --label "codeo.repo=$(repo_id)" "$build_context" 2>&1 1>&3 | cap_sink; } 3>&1 || rc=$?
         else
             { docker build -t "codeo-dev:$name" --label "codeo.ref=$label_ref" --label "codeo.owner=$owner" --label "codeo.repo=$(repo_id)" "$build_context" 2>&1 1>&3 | cap_sink; } 3>&1 || rc=$?
         fi
         if [[ "$rc" -eq 0 ]]; then add_metadata "$name" "/workspaces/codeo-$suffix"; fi
-        cap_spin_stop
+        if [[ "$rc" -ne 0 ]]; then
+            cap_step_settle fail
+            cleanup_export
+            exit "$rc"
+        fi
+        cap_step_settle pass
         cleanup_export
-        if [[ "$rc" -ne 0 ]]; then exit "$rc"; fi
         echo "codeo-container: $(short_record "$label_ref" "${label_sha:-unknown}")" >&2
         built=1
     fi
@@ -1658,18 +1793,19 @@ ensure_container() {
         fi
         apply_container_runtime "$name" "$slug" "$owner"
     fi
-    cap_spin_start "starting container..."
+    cap_step_start "starting container..."
     local run_rc=0
     { docker run -d --init --name "$name" --hostname "$name" "--memory=$cont_memory" ${extra[@]+"${extra[@]}"} ${cont_extra[@]+"${cont_extra[@]}"} \
         --label "codeo.owner=$owner" --label "codeo.repo=$(repo_id)" --label "codeo.kind=$kind" \
         -v "$name:/workspaces" -v "codeo-gh-$slug:/home/dev/.config/gh" -v "codeo-git-$slug:/home/dev/.config/git" -v "codeo-gemini-$slug:/home/dev/.gemini" \
         -e GIT_CONFIG_GLOBAL=/home/dev/.config/git/config -e CLAUDE_CONFIG_DIR=/workspaces/.claude \
         -e CODEO_CMD_MODE=1 -e "CODEO_IMAGE_DOCKERFILE_SHA256=$image_sha" -e "CODEO_IMAGE_REF=$image_ref" "codeo-dev:$name" sleep infinity 2>&1 1>&3 | cap_sink; } 3>&1 || run_rc=$?
-    cap_spin_stop
     if [[ "$run_rc" -ne 0 ]]; then
+        cap_step_settle fail
         if [[ "$cont_compose_started" == 1 ]]; then teardown_compose "$name"; fi
         exit "$run_rc"
     fi
+    cap_step_settle pass
     created_now=1
     created_cleanup_name=$name
     docker_step "could not give dev the ownership of /workspaces and /home/dev/.gemini in $name" \
@@ -1696,10 +1832,11 @@ ensure_clone() {
     cloned_now=0
     gh_token_load || true
     if ! docker exec "$name" test -d "/workspaces/$folder/.git"; then
-        cap_spin_start "cloning repository..."
+        if ((cap_step_tot == 0)); then cap_step_tot=2; fi
+        cap_step_start "cloning repository..."
         if [[ -z "$gh_tok" ]]; then
             { docker exec "$name" git clone --branch "$ref" "$repo_url" "/workspaces/$folder" 2>&1 1>&3 | cap_sink; } 3>&1 \
-                || die "could not clone branch $ref of $(redact_url "$repo_url") into $name"
+                || { cap_step_settle fail; die "could not clone branch $ref of $(redact_url "$repo_url") into $name"; }
         elif ! docker exec -e GIT_TERMINAL_PROMPT=0 "$name" git clone --branch "$ref" "$repo_url" "/workspaces/$folder" >/dev/null 2>&1 </dev/null; then
             # The container's own credentials could not read the repository: fall back to the host token for
             # this one exec by name (never an argv value), with system and global git config disabled and safe
@@ -1708,9 +1845,9 @@ ensure_clone() {
             set -- -e GH_TOKEN -e GIT_CONFIG_NOSYSTEM=1 -e GIT_CONFIG_GLOBAL=/dev/null
             while IFS= read -r line; do set -- "$@" -e "$line"; done < <(gh_git_env gh 0)
             { GH_TOKEN="$gh_tok" docker exec "$@" "$name" git -c http.proxy= -c http.sslVerify=true -c core.hooksPath=/dev/null -c core.fsmonitor=false clone --branch "$ref" "$repo_url" "/workspaces/$folder" 2>&1 1>&3 | cap_sink; } 3>&1 \
-                || die "could not clone branch $ref of $(redact_url "$repo_url") into $name"
+                || { cap_step_settle fail; die "could not clone branch $ref of $(redact_url "$repo_url") into $name"; }
         fi
-        cap_spin_stop
+        cap_step_settle pass
         cloned_now=1
     elif [[ "$check_branch" == 1 ]]; then
         current=$(docker exec "$name" git -C "/workspaces/$folder" branch --show-current) || current=''
@@ -1746,11 +1883,11 @@ run_start() {
     if [[ -n "$git_email" ]]; then set -- "$@" -e "GIT_AUTHOR_EMAIL=$git_email"; fi
     sync_env_args
     set -- "$@" ${sync_env[@]+"${sync_env[@]}"} -w "/workspaces/$folder" "$name" bash .devcontainer/scripts/devcontainer-start.sh
-    cap_spin_start "configuring container..."
+    cap_step_start "configuring container..."
     local start_rc=0
     { docker "$@" 2>&1 1>&3 | cap_sink; } 3>&1 || start_rc=$?
-    cap_spin_stop
     if [[ "$start_rc" -ne 0 ]]; then
+        cap_step_settle fail
         if [[ "$created_now" == 1 ]]; then
             # Fail closed: remove newly created container and tear down sidecars so `codeo shell` cannot bypass refusal.
             docker rm -f "$name" >/dev/null 2>&1 || true
@@ -1760,6 +1897,7 @@ run_start() {
         fi
         exit "$start_rc"
     fi
+    cap_step_settle pass
 }
 
 # sync_env_args: set the array sync_env to -e CODEO_HOME_SYNC=<v> and -e CODEO_HOME_SYNC_TIMEOUT=<v> for each of the two
@@ -1837,11 +1975,19 @@ ensure_record() {
 bring_up() {
     local folder=codeo-$1
     resolve_name "$1"
+    cap_run_t0=$SECONDS
+    cap_step_cur=0
+    cap_step_tot=0
     ensure_container "$resolved_name" "$1" "$2" "$3" "$4" "${5:-0}" "$resolved_state"
     ensure_record "$resolved_name" "codeo-dev:$resolved_name" "$created_now"
     ensure_clone "$resolved_name" "$folder" "$2" "$4"
     if [[ "$1" == home && "$cloned_now" == 0 ]]; then home_sync "$resolved_name" "$folder" --no-plugins; fi
     run_start "$resolved_name" "$folder"
+    if [[ "$1" == home ]]; then
+        cap_done_summary "codeo shell home"
+    else
+        cap_done_summary "codeo shell $1"
+    fi
 }
 
 # require_docker: exit 1 with one line unless the Docker daemon answers; the line carries the first line of

@@ -33,7 +33,7 @@ gnu_re='date[[:space:]]+((-[a-zA-Z]+)[[:space:]]+)*(-[a-zA-Z]*d|--date)|sed[[:sp
 scripts=(scripts/inflight.sh scripts/intake.sh scripts/qc-verdict.sh scripts/dossier-check.sh tools/release.sh)
 covered=(inflight intake-lease intake-lease-steal qc-verdict dossier-check release)
 libs=(intake-lease-lib)
-macos_tests=(cmd-mode serve serve-portable host install intake portable-time worktree-pool)
+macos_tests=(cmd-mode serve serve-portable host install intake portable-time worktree-pool ui)
 for _cc in "$repo"/tests/codeo-command*.test.sh; do
     [[ -e "$_cc" ]] || continue
     _cc=$(basename "$_cc" .test.sh)

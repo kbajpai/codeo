@@ -43,6 +43,8 @@ source "$gate_script_dir/../lib/env.sh"
 source "$gate_script_dir/../lib/engine.sh"
 # shellcheck source=../lib/gate-user.sh
 source "$gate_script_dir/../lib/gate-user.sh"
+# shellcheck source=../lib/ui.sh
+source "$gate_script_dir/../lib/ui.sh"
 # The plugin root above this script: the gatekeeper's own installed copy of review.sh and gate-mac.sh, never a PR's.
 GATE_ROOT=$(cd "$gate_script_dir/.." && pwd)
 
@@ -280,6 +282,7 @@ gate_prog_spin_pid=
 gate_run_pid=
 gate_run_pr=
 gate_run_started=
+gate_run_t0=0
 
 # gate_run_write <phase>: atomically replace gate.run with pid, pr, started, and current phase so readers
 # (codeo gate status) never see a partial file. Works regardless of CODEO_PROGRESS.
@@ -294,14 +297,9 @@ gate_run_write() {
     fi
 }
 
-# gate_fmt_secs <secs>: format elapsed seconds as "48s" or "1m 48s".
+# gate_fmt_secs <secs>: format elapsed seconds as "48s" or "1m 48s" (delegates to lib/ui.sh).
 gate_fmt_secs() {
-    local s=$1
-    if ((s >= 60)); then
-        printf '%dm %02ds' $((s / 60)) $((s % 60))
-    else
-        printf '%ds' "$s"
-    fi
+    ui_fmt_secs "$1"
 }
 
 # gate_parse_progress <log-file>: parse "[done/total] <name> ok|FAIL (<secs>s)" lines and mac completion
@@ -344,13 +342,15 @@ gate_prog_spin_stop() {
         wait "$gate_prog_spin_pid" > /dev/null 2>&1 || true
         gate_prog_spin_pid=
         if gate_prog_is_tty; then
-            if [[ -z ${NO_COLOR:-} ]]; then
+            if gate_prog_use_color; then
+                ui_cursor_show
                 printf '\r\033[K' >&2 2> /dev/null || true
             else
                 printf '\r%96s\r' '' >&2 2> /dev/null || true
             fi
         fi
     fi
+    ui_cursor_show
 }
 
 # gate_prog_notice <kind:warn|pass|fail> <phase> <text>: emit a lasting notice line (clearing the active
@@ -385,9 +385,15 @@ gate_prog_spin_start() {
     fi
     local hb=${CODEO_GATE_HEARTBEAT:-30}
     [[ $hb =~ ^[1-9][0-9]*$ ]] || hb=30
+    local use_utf8=0 tick=1
+    if gate_prog_is_tty; then
+        ui_is_utf8 && use_utf8=1
+        tick=0.12
+        ui_cursor_hide
+    fi
     (
         trap 'exit 0' INT TERM HUP
-        local frames='-\|/' i=0 start_s=$SECONDS elapsed=0 next_hb=$hb f ef line rphase
+        local i=0 start_s=$SECONDS elapsed=0 last_poll=-1 next_hb=$hb f ef line rphase
         local l_done=0 l_tot=0 l_fail=0 l_last="" l_ff=""
         local m_done=0 m_tot=0 m_fail=0 m_last="" m_ff="" m_md=""
         local l_fail_noted=0 m_fail_noted=0 m_done_noted=0 last_rphase=""
@@ -395,11 +401,14 @@ gate_prog_spin_start() {
         gate_prog_is_tty && is_tty=1
         while :; do
             elapsed=$((SECONDS - start_s))
-            if [[ -n $llog ]]; then
-                IFS=$'\t' read -r l_done l_tot l_fail l_last l_ff _ <<< "$(gate_parse_progress "$llog")"
-            fi
-            if [[ -n $mlog ]]; then
-                IFS=$'\t' read -r m_done m_tot m_fail m_last m_ff m_md <<< "$(gate_parse_progress "$mlog")"
+            if ((elapsed != last_poll)); then
+                last_poll=$elapsed
+                if [[ -n $llog ]]; then
+                    IFS=$'\t' read -r l_done l_tot l_fail l_last l_ff _ <<< "$(gate_parse_progress "$llog")"
+                fi
+                if [[ -n $mlog ]]; then
+                    IFS=$'\t' read -r m_done m_tot m_fail m_last m_ff m_md <<< "$(gate_parse_progress "$mlog")"
+                fi
             fi
             ef=$(gate_fmt_secs "$elapsed")
             # Build phase string for gate.run and live display line.
@@ -463,9 +472,23 @@ gate_prog_spin_start() {
                     fi
                 fi
                 if ((is_tty)); then
-                    f=${frames:$((i % 4)):1}
+                    if ((use_utf8)); then
+                        case $((i % 4)) in
+                            0) f='◰' ;;
+                            1) f='◳' ;;
+                            2) f='◲' ;;
+                            *) f='◱' ;;
+                        esac
+                    else
+                        case $((i % 4)) in
+                            0) f='-' ;;
+                            1) f='\' ;;
+                            2) f='|' ;;
+                            *) f='/' ;;
+                        esac
+                    fi
                     if [[ -z ${NO_COLOR:-} ]]; then
-                        printf '\r  %s %-16s %s (%s)\033[K' "$f" "$phase" "$line" "$ef" >&2 2> /dev/null || exit 0
+                        printf '\r  \033[36m%s\033[0m %-16s %s (%s)\033[K' "$f" "$phase" "$line" "$ef" >&2 2> /dev/null || exit 0
                     else
                         printf '\r  %s %-16s %s (%s)   ' "$f" "$phase" "$line" "$ef" >&2 2> /dev/null || exit 0
                     fi
@@ -474,8 +497,8 @@ gate_prog_spin_start() {
                     next_hb=$((elapsed + hb))
                 fi
             fi
-            # Pure-bash 1s tick (no external sleep child, instant signal exit, never touches test sleep stubs).
-            read -r -t 1 _ <> <(:) 2> /dev/null || true
+            # Pure-bash tick (no external sleep child, instant signal exit, never touches test sleep stubs).
+            read -r -t "$tick" _ <> <(:) 2> /dev/null || true
             i=$((i + 1))
         done
     ) < /dev/null 9>&- &
@@ -567,6 +590,7 @@ gate_lock_take() {
     gate_run_pid=$$
     gate_run_pr=$pr
     gate_run_started=$(date +%s)
+    gate_run_t0=$SECONDS
     wt_cleanup # sweep what a crashed run left
     gate_run_write "starting"
     return 0
@@ -1793,6 +1817,7 @@ run_pr() {
     }
     gate_prog_settle pass "recheck" "unchanged" "$((SECONDS - phase_t))"
     if [[ $mode == dry-run ]]; then
+        ui_done_summary "$((SECONDS - gate_run_t0))"
         echo "codeo gate: PR #$pr validated (dry run); nothing merged or written"
         return 0
     fi
@@ -1801,6 +1826,7 @@ run_pr() {
         gate_status_sha=
         proof_comment "$gate_state/logs/$pr/proof.md" validated
         gate_post_comment "$gate_state/logs/$pr/proof.md" proof || true
+        ui_done_summary "$((SECONDS - gate_run_t0))"
         echo "codeo gate: PR #$pr validated, not merged (--no-merge)"
         return 0
     fi
@@ -1819,6 +1845,7 @@ run_pr() {
     }
     gate_status_sha=
     gate_prog_settle pass "merge" "merged PR #$pr" "$((SECONDS - phase_t))"
+    ui_done_summary "$((SECONDS - gate_run_t0))"
     echo "codeo gate: merged PR #$pr"
     proof_comment "$gate_state/logs/$pr/proof.md" merged
     gate_post_comment "$gate_state/logs/$pr/proof.md" proof || true

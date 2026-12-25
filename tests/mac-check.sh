@@ -31,7 +31,7 @@ done
 # which the real BSD tools on a Mac make redundant, and they still run in the CI shards on Linux.
 # Unanchored entries would select them again. To take an entry out of the list, write the reason beside it
 # here and file an issue for the case; never drop it silently.
-patterns=(^gnu-free.test ^inflight ^intake ^qc-verdict ^dossier-check ^release ^portable-time ^serve-portable ^cmd-mode ^host.test ^install.test ^review-redact ^codeo-command ^worktree-pool)
+patterns=(^gnu-free.test ^inflight ^intake ^qc-verdict ^dossier-check ^release ^portable-time ^serve-portable ^cmd-mode ^host.test ^install.test ^review-redact ^codeo-command ^worktree-pool ^ui.test)
 
 suite_start=$SECONDS
 # The merge gate starts this script with INT and QUIT ignored, which bash cannot undo and every child inherits,
