@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 239
+# codeo-template: 240
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -6664,16 +6664,18 @@ With a command name, print that command's help, the same text \fBcodeo \fIcomman
 .TP
 \fB\-\-project\fR \fIcodename\fR
 Target a registered project instead of auto\-detecting from the current directory or the saved default.
+Every command except \fBcompletion\fR and \fBhelp\fR takes it;
+\fBproject add\fR, \fBlist\fR, \fBuse\fR and \fBremove\fR, and the \fBserve\fR verbs \fBauthorize\fR, \fBdeauthorize\fR, \fBregister\fR, \fBholds\fR and \fBenv\fR, do not look the project up.
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help and exit (\fBcodeo\fR and every command).
 .TP
 \fB\-\-version\fR, \fB\-v\fR
-Print the codeo version; with \fBupdate\fR, \fB\-\-version\fR \fItag\fR picks the release to update to (\fBv1.0.13\fR or \fB1.0.13\fR).
+\fBcodeo \-\-version\fR prints the codeo version; with \fBupdate\fR, \fB\-\-version\fR \fItag\fR picks the release to update to (\fBv1.0.13\fR or \fB1.0.13\fR).
 .TP
 \fB\-\-\fR
 End of options; an argument after it that begins with \- is a usage error
-(\fBhome\fR, \fBissue\fR, \fBshell\fR, \fBopen\fR, \fBlist\fR, \fBrm\fR, \fBgo\fR, \fBdone\fR, \fBdefault\fR, \fBengine\fR, \fBupdate\fR, \fBserve\fR, \fBcompletion\fR).
+(every command except \fBhelp\fR).
 .TP
 \fB\-\-allow\-privileged\fR
 Allow committed base\-branch privileged \fBcontainer.*\fR options (\fBdockerSocket\fR, \fBdevices\fR, \fBmounts\fR) for this run (\fBissue\fR, \fBgo\fR local fallback).
