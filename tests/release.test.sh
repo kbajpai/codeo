@@ -277,7 +277,7 @@ assert_eq "rc second" 0 "$rc"
 assert_eq "plugin version" 99.0.1 "$(cd "$repo" && jq -r .version .claude-plugin/plugin.json)"
 
 case_desc=prepare_survives_a_schema_less_fragment_over_a_none_section
-seed_hook='rm -f changelog.d/[0-9]*.md
+seed_hook='mkdir -p changelog.d && rm -f changelog.d/[0-9]*.md
     printf "Shared state: none\nSafe to bump mid-workflow: yes\n\n- An ordinary change.\n" > changelog.d/300.md
     awk '"'"'!d && /^## v/ { h = 1 } h && !d && /^Config schema: / { print "Config schema: none"; d = 1; next } { print }'"'"' CHANGELOG.md > CHANGELOG.new && mv CHANGELOG.new CHANGELOG.md'
 repo=$(new_release_repo)

@@ -440,6 +440,7 @@ t_release_progress() {
         done < <(git -C "$repo" ls-files -- "$p")
     done
     # Ensure a changelog fragment exists for v99.0.0 assemble.
+    mkdir -p "$d/repo/changelog.d"
     printf -- '- Test progress release entry (#598).\n' >"$d/repo/changelog.d/999.md"
     git -C "$d/repo" add -A
     git -C "$d/repo" commit -q -m "seed"
