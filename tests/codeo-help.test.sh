@@ -441,7 +441,7 @@ case_single_home_wording() {
     man=$(sed -e 's/\\f[BIRP]//g' -e 's/\\-/-/g' "$repo/templates/containers/.devcontainer/codeo.1" | tr -s ' \n' '  ')
     grep -qF 'when a board is configured' <<<"$man" || fail "man page does not say Ready only when a board is configured"
     local go_needles=(
-        'leases and the container start also run in the home'
+        'The container step asks from the home for a container or worktree'
         "host: line, the pool host's name, the address a single-host service answers on, or local"
         'codeo issue refuses (a second container here could duplicate the one on that host)'
         'codeo serve remove'
@@ -460,9 +460,8 @@ case_single_home_wording() {
     h_run "$script" help issue
     grep -qF 'pool' <<<"$h_out" || fail "help issue does not name the pool"
     page=$(tr -s ' \n' '  ' <<<"$h_out")
-    needle='refuses when a pool host holds the container or did not answer'
-    grep -qF -- "$needle" <<<"$page" || fail "help issue lacks: $needle"
     needle='refuses when a pool host holds the container or worktree, or did not answer'
+    grep -qF -- "$needle" <<<"$page" || fail "help issue lacks: $needle"
     grep -qF -- "$needle" <<<"$man" || fail "man page issue lacks: $needle"
     h_run "$script" help
     grep -qF 'the explicit fallback home checkout; without it go and done use the home container' <<<"$h_out" ||

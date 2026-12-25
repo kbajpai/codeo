@@ -483,6 +483,17 @@ case_rm_with_nothing_to_remove_is_a_failure() {
     grep -qE '^  1 .*nothing to remove' <<<"$out" || fail "rm --help: status 1 lacks nothing to remove"
 }
 
+case_rendered_lines_fit_80_columns() {
+    local f long bs
+    command -v mandoc >/dev/null || { echo "skip: no mandoc"; return 0; }
+    bs=$(printf '\b')
+    for f in "$page" "$tpl"; do
+        # overstrike (bold and underline) is a character, a backspace and the character shown
+        long=$(mandoc -T ascii -O width=80 "$f" | sed "s/.$bs//g" | awk 'length > 80')
+        [[ -z $long ]] || fail "$f: $(wc -l <<<"$long") rendered line(s) over 80 columns, first: $(head -n 1 <<<"$long")"
+    done
+}
+
 cases=(
     case_page_exists_and_is_not_executable
     case_th_names_the_version
@@ -516,6 +527,7 @@ cases=(
     case_gate_exit_1_and_variables_are_described
     case_rm_with_nothing_to_remove_is_a_failure
     case_files_names_the_privileged_opt_in
+    case_rendered_lines_fit_80_columns
 )
 for case_name in "${cases[@]}"; do
     "$case_name"
