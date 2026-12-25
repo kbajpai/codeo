@@ -8,8 +8,8 @@
 
 ## Where this stands
 
-Round 1. The page, its tests, `tools/man-embed.sh` and the help texts are read. Q1-Q5 are open; nothing is drafted
-until they are answered. No other workflow is in flight, so there is no overlap to ask about.
+Round 1. Q1-Q5 are answered. The draft plan is at `.codeo/606/plan-draft.md` (not committed), waiting for the
+engineer to approve, change or reject it.
 
 ## Questions
 
@@ -24,6 +24,7 @@ That changes what `codeo update` downloads, which the issue puts out of scope.
 into their own pages, and widen the issue's scope to cover the installer and updater.
 
 **Answer:**
+Given in chat, 2026-12-25: One page (`codeo.1`) organized with `.SS` subsections.
 
 ### Q2 — Which new guards go into `tests/manpage.test.sh`?
 
@@ -39,6 +40,7 @@ page is changed; leaving one out means that property is checked once by hand and
 I recommend all five.
 
 **Answer:**
+Given in chat, 2026-12-25: All five guards (a, b, c, d, e) in `tests/manpage.test.sh`.
 
 ### Q3 — May the long entries lose detail, or only be reorganised?
 
@@ -52,6 +54,7 @@ test cases pin those phrases.
 entries may lose detail.
 
 **Answer:**
+Given in chat, 2026-12-25: (a) — reorganise and tighten wording, drop no fact.
 
 ### Q4 — Do internal flags get documented?
 
@@ -64,6 +67,7 @@ help `OPTIONS` so Tab does not offer them (recommended) · (b) leave them undocu
 "every flag a person types" · (c) document them in help `OPTIONS` too.
 
 **Answer:**
+Given in chat, 2026-12-25: (a) — document `--print-path` and `--pool-rows` in one sentence each marked internal in `codeo.1`, and keep them out of help `OPTIONS` so Tab completion does not offer them.
 
 ### Q5 — How is "renders cleanly on Linux" proved without `groff`?
 
@@ -76,8 +80,11 @@ the hyphen problem out by construction, and leaves the `groff` render as one man
 Linux host (recommended) · (b) add `groff` to the dev image and render with both in the test.
 
 **Answer:**
+Given in chat, 2026-12-25: (a) — no `groff` in the dev image; prove with `mandoc` in the container, `mac-check` on macOS, and a manual `man -l` check on Linux.
 
 ## Notes
+
+- 2026-12-25 — the engineer also wrote: "The `.SS` grouping, `OPTIONS` ordering, and extra accuracy fixes in Notes all look good."
 
 Calls I am making unless an answer above or a note from you says otherwise:
 
@@ -102,6 +109,16 @@ Found while reading, to be fixed by the plan as part of the accuracy pass:
 - The help `NAME` line and overview say "dev container or an sbx sandbox"; `open`'s help still says
   `/workspaces/codeo-N` where the page uses the codename placeholder.
 
+Corrections found while drafting:
+
+- An earlier note here is wrong: `codeo update` does not fetch `codeo-worktree.sh`. It downloads six scripts, so
+  "six scripts" and "eight files" are right. The page still needs the script in `FILES` and `SEE ALSO`.
+- English compounds in prose (`read-only`, `per-owner`) are not roff hygiene problems and keep a plain `-`.
+- `case_every_flag_is_described` in `tests/manpage.test.sh` extracts no flags (its `sed` order), so it has been
+  passing without checking anything. The draft fixes it in Task 2.
+- Found, out of scope, to file later (`/codeo:issue` is refused in this checkout): `codeo update` never refreshes an
+  installed `codeo-worktree.sh`, which is downloaded only when missing, so a host keeps the first copy it got.
+
 ## Outcome
 
 _Pending — written at the hand-off._
@@ -109,3 +126,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-25 — Q1-Q5 raised · cost: codeo 1.9.0 · 1m · fable-5-2 127k in + 1.1M cached / 6k out · time: model 1m12s · tools 0m03s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m15s · on linux-aarch64
+- 2026-12-25 — Q1-Q5 answered, draft at the review gate (engineering skills not used: no new component or open technology choice) · cost: codeo 1.9.0 · 7m · fable-5-2 134k in + 1.6M cached / 11k out · sonnet-5-6 213k in + 1.4M cached / 21k out · time: model 4m12s · tools 0m08s · network 0m02s · engineer 2m31s · idle 0m00s · wall 6m53s · on linux-aarch64
