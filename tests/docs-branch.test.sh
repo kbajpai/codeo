@@ -292,6 +292,25 @@ publish
 assert_eq "same publish again" 0 "$rc"
 assert_eq "no empty commit" "$first" "$(git -C "$origin" rev-parse "$branch^")"
 
+case_desc=publish_refuses_a_branch_that_moved_on_origin
+changed
+publish
+git clone -q -b "$branch" "$origin" "$scratch/other$n"
+echo theirs > "$scratch/other$n/theirs.md"
+git -C "$scratch/other$n" add -A
+git -C "$scratch/other$n" commit -q -m theirs
+git -C "$scratch/other$n" push -q origin "$branch"
+git -C "$repo" fetch -q origin
+echo "Second." >> "$wt/docs/alpha.md"
+run diff "$wt" "$scratch/diff"; tree=$(sed -n 's/^tree: //p' "$scratch/o")
+refs=$(remote_refs) head_before=$(git -C "$wt" rev-parse HEAD)
+publish
+assert_eq rc 2 "$rc"
+assert_one_line
+assert_has "says why" "moved on origin" "$err"
+assert_eq "origin unchanged" "$refs" "$(remote_refs)"
+assert_eq "HEAD unchanged" "$head_before" "$(git -C "$wt" rev-parse HEAD)"
+
 case_desc=publish_refuses_a_post_commit_hooks_extra_commit
 changed
 printf '#!/bin/sh\n[ -e "%s" ] && exit 0\n: > "%s"\ngit commit -q --allow-empty -m SECRET\n' "$scratch/once" "$scratch/once" > "$repo/.git/hooks/post-commit"

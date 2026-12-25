@@ -25,7 +25,8 @@
 #                                   squashed into it (a HEAD that already is one commit there with that tree is
 #                                   pushed as it is). Exit 2: no --confirmed, another tree (the worktree changed
 #                                   since the diff), a commit hook changed the tree or added commits (the commit is
-#                                   undone), a merge in progress, no marker or wrong branch. Exit 3: no change. Exit 21: push failed. Exit 22:
+#                                   undone), origin/<branch> has commits the worktree does not, a merge in
+#                                   progress, no marker or wrong branch. Exit 3: no change. Exit 21: push failed. Exit 22:
 #                                   pushed, but the pull request failed (prints the compare URL). On 21 and 22 the
 #                                   worktree and its commit are kept, and the same publish may be run again.
 #   docs-branch.sh remove <dir>     remove the worktree, discarding what was not committed; delete its local
@@ -163,7 +164,14 @@ commit_confirmed() {
         && $(git -C "$dir" rev-parse "$head^{tree}" 2>/dev/null) == "$seen" ]]; then
         return 0
     fi
-    parent=$(git -C "$dir" rev-parse -q --verify "refs/remotes/origin/$branch^{commit}" 2>/dev/null) || parent=$since
+    # A commit on origin/<branch> that the worktree never had is not in its index: committing on top of it
+    # would revert it, unseen.
+    if parent=$(git -C "$dir" rev-parse -q --verify "refs/remotes/origin/$branch^{commit}" 2>/dev/null); then
+        git -C "$dir" merge-base --is-ancestor "$parent" "$head" 2>/dev/null \
+            || fail 2 "$branch moved on origin and $dir does not have those commits; nothing done"
+    else
+        parent=$since
+    fi
     git -C "$dir" reset --quiet --soft "$parent" > /dev/null 2>&1 || fail 1 "cannot reset $branch to $parent in $dir"
     out=$(object "$parent^{tree}") || exit 1
     [[ $out != "$seen" ]] || return 0
