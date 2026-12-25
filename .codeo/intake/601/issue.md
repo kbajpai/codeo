@@ -1,14 +1,14 @@
-# Issue draft — issue
+# Issue #601 — issue
 
 | | |
 |---|---|
-| Issue | not filed yet |
+| Issue | https://github.com/kbajpai/codeo/issues/601 |
 | Branch | none |
 | Updated | 2026-12-25 |
 
 ## Where this stands
 
-Q1-Q5 answered. The draft is at the review gate. Nothing is filed.
+Q1-Q5 answered. The draft is at the review gate. Filed as #601.
 
 ## Questions
 
@@ -131,9 +131,10 @@ the column and waits for #594 to merge first.
 
 ## Outcome
 
-_Pending — written at the hand-off._
+Filed as #601 with labels enhancement and priority: medium, approved by the engineer.
 
 ## Log
 
 - 2026-12-25 — Q1-Q5 raised · cost: codeo 1.7.0 · 1m · opus-5-6 169k in + 520k cached / 5k out
 - 2026-12-25 — Q1-Q5 answered, draft presented
+- 2026-12-25 — filed as #601
