@@ -2,7 +2,7 @@
 
 ## The home checkout
 
-The home role runs `/codeo:issue`, `/codeo:init`, `/codeo:triage`, `/codeo:cleanup` and `/codeo:wiki`: the steps that work on the project rather than inside one issue's workflow. It runs on your machine in a clone named `<codename>-home` (for this repository, `codeo-home`) that sits on the base branch, or in your home dev container, `codeo-<owner>-home` ([`.devcontainer/README.md`](../.devcontainer/README.md)). `<codename>` is the optional `codename` in `.codeo/config.json` (this repository sets `codeo`); without one it is the clone's own folder name, so a host clone named `<project>-home` needs `codename` set to `<project>` to be recognised as home.
+The home role runs `/codeo:issue`, `/codeo:init`, `/codeo:triage`, `/codeo:cleanup` and `/codeo:docs`: the steps that work on the project rather than inside one issue's workflow. It runs on your machine in a clone named `<codename>-home` (for this repository, `codeo-home`) that sits on the base branch, or in your home dev container, `codeo-<owner>-home` ([`.devcontainer/README.md`](../.devcontainer/README.md)). `<codename>` is the optional `codename` in `.codeo/config.json` (this repository sets `codeo`); without one it is the clone's own folder name, so a host clone named `<project>-home` needs `codename` set to `<project>` to be recognised as home.
 
 The home container is the home environment: `codeo go` and `codeo done` run in it, and the host needs no host clone and no host `claude` (the prerequisites are in the [quick start](quickstart.md#1-prerequisites)). A host clone is the fallback. They pick the home in this order:
 
@@ -79,7 +79,7 @@ Each skill asks `.devcontainer/scripts/role.sh --check <skill>` first, and the a
 
 | Role | Means | Runs | Refused |
 |---|---|---|---|
-| `home` | a clone named `<codename>-home`, on the base branch, holding no lock | `/codeo:issue`, `/codeo:init`, `/codeo:triage`, `/codeo:cleanup`, `/codeo:wiki` | `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/codeo:close`: they run in an issue's checkout |
+| `home` | a clone named `<codename>-home`, on the base branch, holding no lock | `/codeo:issue`, `/codeo:init`, `/codeo:triage`, `/codeo:cleanup`, `/codeo:docs` | `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/codeo:close`: they run in an issue's checkout |
 | `issue:<N>` | holds the lock for issue `<N>`; in a container also in the folder `<codename>-<N>`, on the host in any folder | `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/codeo:close` | the four home skills: they run in a home checkout |
 | `stale:<N>`, `stale:?` | no lock, and not home: `stale:<N>` in a container's folder `<codename>-<N>`, `stale:?` in a `<codename>-home` (container or host clone) off the base branch | nothing | every guarded skill; the line says what became of the workflow, or to switch back to the base branch |
 | `mismatch:<N>:<folder>` | a container locked for `<N>` in another folder | nothing | every guarded skill |
@@ -165,7 +165,7 @@ flowchart TD
 
 The guard is the project's to keep. `/codeo:setup --containers` writes `.devcontainer/scripts/role.sh` as a managed script and the eight `## role-guard` overlays as seed files the project may edit; `scripts/codeo-init.sh --env containers` writes the same. Plain `/codeo:setup`, without `--containers`, writes no guard, and a project without one is never refused.
 
-The eight seeds cover the skills but `wiki`. `role.sh` guards `wiki` as home-only, yet a `--containers` project has no overlay that calls it, so `/codeo:wiki` runs wherever it is invoked. To guard it, add a `## role-guard` section to `.codeo/overlays/wiki.md` that runs `bash .devcontainer/scripts/role.sh --check wiki` and says what each exit means, as the other overlays do.
+The eight seeds cover the skills but `docs`. `role.sh` guards `docs` as home-only, yet a `--containers` project has no overlay that calls it, so `/codeo:docs` runs wherever it is invoked. To guard it, add a `## role-guard` section to `.codeo/overlays/docs.md` that runs `bash .devcontainer/scripts/role.sh --check docs` and says what each exit means, as the other overlays do.
 
 The nine guarded skills are `issue`, `init`, `triage`, `cleanup`, `wiki`, `plan`, `implement`, `qc` and `close`. Eight of them, all but `wiki`, have a seed `## role-guard` section in `.codeo/overlays/<skill>.md` that a `--containers` project gets, and this repository's own overlays carry one for `wiki` as well. Each section is plain text that tells the skill to run the project's check first and what each exit means:
 

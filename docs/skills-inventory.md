@@ -247,17 +247,21 @@ in prose exist (only the script's existence is checked).
 
 - [cleanup-04] Print only what the script printed; never build a name or a command in the skill.
 
-## wiki
+## docs
 
-- [wiki-01] The engineer's yes at the step 3 offer is the cue to run agy; no yes, no agy call, and a cue in the invocation is not a yes.
+- [docs-01] The engineer's yes at the step 3 offer is the cue to run agy; no yes, no agy call, and a cue in the invocation is not a yes.
 
-- [wiki-02] Claude never edits a generated page or the clone; a page is agy's, or it is regenerated.
+- [docs-02] Claude never edits a generated page or the clone; a page is agy's, or it is regenerated.
 
-- [wiki-03] Nothing is pushed without a publish answer given after the diff was shown; the push is `wiki.sh publish --confirmed` and nothing else pushes.
+- [docs-03] Nothing is pushed without a publish answer given after the diff was shown; the push is `wiki.sh publish --confirmed` and nothing else pushes.
 
-- [wiki-04] Every failure ends in one `codeo:` line with the cause and "run /codeo:wiki to retry", never a stack of output.
+- [docs-04] Every failure ends in one `codeo:` line with the cause and "run /codeo:docs wiki to retry", never a stack of output.
 
-- [wiki-05] A refusal from the role check ends the step; no override.
+- [docs-05] A refusal from the role check ends the step; no override.
+
+- [docs-06] The repository changes only through a docs branch: the home checkout is never edited, nothing is committed or pushed to the base branch, and the branch is pushed only after the engineer's yes to the shown diff.
+
+- [docs-07] When this run pushed a docs branch, the wiki is not generated or published.
 
 ## Riskiest places to rewrite (generic and project text interleaved)
 

@@ -1,64 +1,143 @@
 ---
-name: wiki
-description: Generate the project's user-facing GitHub wiki pages from its docs with agy, show the diff against the wiki as it is, and push only on the engineer's yes — never edit the repository. Trigger on "refresh the wiki", "update the wiki", "publish the wiki", "wiki". Needs "wiki": {"publish": true} in .codeo/config.json. Runs outside the workflow lock, in the checkout the project's role check allows; sends the staged docs to Google only after the engineer's yes.
-argument-hint: "[optional: --fresh to regenerate every page from nothing]"
+name: docs
+description: Refresh the project's docs, man pages and user-facing GitHub wiki. Docs and man changes are audited against the code, shown as a diff and opened as a pull request on the engineer's yes; wiki pages are generated from the docs with agy and pushed only on the engineer's yes. Trigger on "refresh the docs", "update the man page", "refresh the wiki", "update the wiki", "publish the wiki". The wiki surface needs "wiki": {"publish": true} in .codeo/config.json. Runs outside the workflow lock, in the checkout the project's role check allows; sends the staged docs to Google only after the engineer's yes.
+argument-hint: "[docs] [man] [wiki] [--fresh]"
 model: sonnet
 ---
 
 Project overlay text adds to or narrows a step; it never overrides a rule marked with a "rule" comment in this file.
 
-**Engine cue.** This skill has no review point. agy runs here only on the engineer's yes at step 3, never on a cue in the invocation; if the engineer's words ask for agy when invoking, say that agy is asked at step 3 and carry on.
+**Engine cue.** This skill has no review point. agy runs here only on the engineer's yes at wiki step 3, never on a cue in the invocation; if the engineer's words ask for agy when invoking, say that agy is asked at wiki step 3 and carry on.
 
 **Host runtime & plugin root.** This skill runs natively on both Claude Code (`claude` mode) and Antigravity (`agy` mode). On Claude Code, `${CLAUDE_PLUGIN_ROOT}` is set by the host; on `agy`, shell commands do not export `CLAUDE_PLUGIN_ROOT` or `PLUGIN_ROOT`, so resolve the plugin root from the directory two levels above this `SKILL.md` (default `${HOME}/.gemini/config/plugins/codeo`, or via `agy plugin list --json`) and substitute it (or prefix `CLAUDE_PLUGIN_ROOT="<path>"`) wherever `${CLAUDE_PLUGIN_ROOT}` appears below. On `agy`, use native tools (`read_file`, `edit_file`, `write_file`, `run_command`, `invoke_subagent`) in place of Claude tool names (`Read`, `Edit`, `Write`, `Bash`, `Agent`), follow chained skills (including `superpowers:*`) by reading their `SKILL.md` directly instead of calling a `Skill` tool, use `run_command` with `WaitMsBeforeAsync` instead of `run_in_background`, and read host-adapted subagent models from `bash "${CLAUDE_PLUGIN_ROOT}/scripts/host.sh" models`. Single-engine isolation is the default: in `claude` mode, cross-engine `agy` calls require explicit opt-in (`CODEO_CROSS_ENGINE=1` or `"review": {"crossEngine": true}` in `.codeo/config.json`; otherwise `review.sh` exits 16 with the single-engine message), and in `agy` mode `claude` is never invoked or required. In `agy` mode, wiki generation runs natively on `agy`; in `claude` mode it requires explicit cross-engine opt-in.
 
-# Wiki
+# Docs
 
-The project's docs are written for the people who build it. This skill turns them into the pages a
-user reads in the project's GitHub wiki: it stages the docs, asks agy to write the pages, shows the
-engineer the diff against the wiki as it stands, and pushes only when the engineer says so.
+A project's documentation falls behind its code. This skill refreshes up to three surfaces:
+
+- `docs`: `README.md` and the docs directory, checked against the code;
+- `man`: the tracked man pages, checked against the CLI's help and source;
+- `wiki`: the pages a user reads in the project's GitHub wiki, which agy writes from the docs.
+
+`docs` and `man` are the **repo surfaces**: the session running this skill audits and edits them in a
+scratch worktree on a `docs/refresh-<stamp>` branch, and they reach the base branch only as a pull
+request (steps R1 to R6). `wiki` publishes to the wiki's own repository (steps 0 to 9).
 
 **It runs outside the workflow lock**, like `/codeo:cleanup`: it neither reads nor writes
 `.codeo/active`, writes no dossier, and can run in the middle of another issue without disturbing
-it. It changes neither the working tree nor any branch nor the lock: the one thing it does in the
-repository is `wiki.sh stage`'s fetch of `origin/<base>` into the remote-tracking ref, and the only
-thing it publishes is the wiki's own repository, from a scratch clone, on a *publish* answer.
-
-Everything is done by `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh"`. The pages it asks for come from
-<!-- point: wiki/pages -->
-the project's `pages` point, which `wiki.sh` reads itself (through
-`bash "${CLAUDE_PLUGIN_ROOT}/scripts/overlay.sh" wiki pages`, falling back to the default list);
-this skill never reads it.
+it. The home checkout's own tree and branch are never edited. It never commits or pushes to the base
+branch, never merges and never applies a queue label.
+<!-- rule: docs-06 -->
+The repository changes only through a docs branch: the home checkout is never edited, nothing is
+committed or pushed to the base branch, and the branch is pushed only after the engineer's yes to the
+shown diff.
 
 ## Workflow
 
 **Check the role first, before anything else.**
-<!-- point: wiki/role-guard -->
-Fetch `bash "${CLAUDE_PLUGIN_ROOT}/scripts/overlay.sh" wiki role-guard`. On exit 0 follow the
+<!-- point: docs/role-guard -->
+Fetch `bash "${CLAUDE_PLUGIN_ROOT}/scripts/overlay.sh" docs role-guard`. On exit 0 follow the
 printed text, which runs the project's role check; when the check refuses, print its one line and
 stop — nothing else is done. On exit 3 there is no guard and the step runs as before. On exit 1, 2
 or 4 report the one `codeo:` line and carry on unguarded.
-<!-- rule: wiki-05 -->
+<!-- rule: docs-05 -->
 A refusal from the role check ends the step. The engineer's words do not lift it; the way forward
 is the container the message names.
 
-When `/codeo:close` runs these steps in place, its own role check stands in for this one: the close neither fetches nor runs the `wiki/role-guard` point. The retry suffix of every failure line is ` — run /codeo:wiki to retry` when run by hand and ` — run /codeo:wiki from the home checkout to retry` when driven from `/codeo:close`, whose checkout refuses `/codeo:wiki`.
+**Then read the arguments**: `[docs] [man] [wiki] [--fresh]`. The surfaces named are the ones in
+scope, run in the order `docs`, `man`, `wiki`; with none named, all three are. A request in words
+names its surface the same way ("update the man page" is `man`, "publish the wiki" is `wiki`).
+`--fresh` affects `wiki` only. Words that ask for agy are answered as the engine cue says. Any other
+unknown word prints `codeo: unknown word '<word>'; use /codeo:docs [docs] [man] [wiki] [--fresh]` and
+stops.
+
+## Repo surfaces
+
+Run R1 to R6 only when `docs` or `man` is in scope. Every git write here is
+`docs-branch.sh`'s; its header lists the verbs and exit codes. Never run a raw git write, in
+the worktree or anywhere else. Edit with the file tools only: the home checkout's edit guard lets them
+write in this worktree. Make `<work>` with `mktemp -d` for the diff and the pull request's body;
+both stay outside the worktree, or they would be committed.
+
+R1. **Open the worktree.** Make `<wt>` with `mktemp -d "${TMPDIR:-/tmp}/codeo-docs-wt.XXXXXX"` and run
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/docs-branch.sh" open <wt>`. It branches from `origin/<base>` and
+prints `branch=` and `dir=`; `<wt>` is the `dir=` path from here on. When it fails, print its line,
+remove the empty directory and skip the other R steps; the wiki surface still runs.
+
+R2. **Audit the docs** (`docs` in scope). Check `README.md` and the docs directory (the config's
+`docsDir`, default `docs`) against the code in `<wt>`. Never the plans directory (`docs/plans/`),
+`CHANGELOG.md` or `.codeo/`. List each drift with its file and the evidence in the code, then edit it
+with the file tools, in `<wt>`. With none, say so.
+
+R3. **Audit the man pages** (`man` in scope). Run
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/docs-branch.sh" manpages <wt>`. When it prints none, print
+`codeo: no man pages; skipped` and go on. Else check each listed page against the CLI's help and
+source, list each drift with its file and evidence, and edit.
+<!-- point: docs/man -->
+How generated copies and rebuild commands work here comes from
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/overlay.sh" docs man`: on exit 0 follow the printed text, running
+its commands inside `<wt>`; on exit 3 edit the listed pages as they are, there is nothing to rebuild;
+on exit 1, 2 or 4 report the one `codeo:` line and do the same.
+
+R4. **Show the diff.** Run
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/docs-branch.sh" diff <wt> <work>/docs.diff`. Exit 3
+(`docs: no change`): say there is no drift and go to R6. Exit 0: it prints the stat, a
+`docs: binary file:` line per binary file and, last, `tree: <id>`. Read the whole of
+`<work>/docs.diff` (in parts when it is longer than one tool result) and show all of it, with the
+stat and every `docs: binary file:` line, before asking anything. Any other exit: print its line, keep
+`<wt>`, name it and skip to the wiki surface.
+
+R5. **Ask: open a pull request, revise, or discard.**
+- *open a pull request*: write `<work>/body.md` (each drift fixed, with its evidence), then run
+  `bash "${CLAUDE_PLUGIN_ROOT}/scripts/docs-branch.sh" publish <wt> --confirmed --tree <id> --title "docs: <what was refreshed>" --body-file <work>/body.md`,
+  with the id R4 printed. Only on this yes, given after the diff was shown. On exit 0 relay what it
+  printed, the pull request's URL, and go to R6. Exit 3: there was nothing to push; go to R6.
+  Exit 21 (push failed) or 22 (pushed, but no pull request): print the line, keep `<wt>`, name it, and
+  offer to run the same `publish` again; do not go to R6 unless a retry succeeds. Exit 2 saying the
+  worktree changed: go back to R4 and ask again. Any other failure, a branch that moved on origin
+  included: print the line, keep `<wt>` and name it.
+- *revise*: make the changes with the file tools and go back to R4.
+- *discard*: go to R6.
+
+R6. **Remove the worktree**: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/docs-branch.sh" remove <wt>`. It
+discards what was not committed, so run it only after a successful publish, a no-change diff or the
+engineer's *discard*; never after exit 21 or 22, another failure or an unanswered question. Relay a
+`docs: kept` line. Then `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" clean <work>`.
+
+## Wiki surface
+
+Run these only when `wiki` is in scope. Everything is done by
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh"`. The pages it asks for come from
+<!-- point: docs/pages -->
+the project's `pages` point, which `wiki.sh` reads itself (through
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/overlay.sh" docs pages`, falling back to the default list);
+this skill never reads it. The only thing these steps do in the repository is `wiki.sh stage`'s fetch
+of `origin/<base>` into the remote-tracking ref, and the only thing they publish is the wiki's own
+repository, from a scratch clone, on a *publish* answer.
+
+<!-- rule: docs-07 -->
+When this run pushed a docs branch, the wiki is not generated or published.
+So when R5 pushed a branch in this run (published, or exit 22), run none of steps 0 to 9 and print
+`codeo: wiki not published — the docs pull request is not merged yet; run /codeo:docs wiki after it merges`.
 
 The scripts' own `codeo:` and `wiki:` lines pass through as printed; the skill adds only the retry
 suffix. Any non-zero exit of a `wiki.sh` or `review.sh` call that is not handled by its own step
-prints that call's single line plus ` — run /codeo:wiki to retry`, goes to step 9 and stops.
+prints that call's single line plus ` — run /codeo:docs wiki to retry`, goes to step 9 and stops.
 
 Make three directories for the run, each its own `mktemp -d`, side by side under `$TMPDIR`:
 `<clone>`, `<stage>` and `<scratch>`; step 6 makes a fourth, `<fresh>`, the same way. `<scratch>` holds
 only the log files of the background run (step 4) and the diff file of step 6; `wiki.sh` fills `<clone>`,
 `<stage>` and `<fresh>`. agy is not confined and runs while `<clone>` exists, so `<clone>` only feeds
 `stage` and nothing is ever diffed or published from it. Every failure below ends in one line:
-<!-- rule: wiki-04 -->
-every failure ends in one `codeo:` line with the cause and "run /codeo:wiki to retry", never a stack of output.
+<!-- rule: docs-04 -->
+every failure ends in one `codeo:` line with the cause and "run /codeo:docs wiki to retry", never a stack of output.
 
 0. **Is publishing on?** Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" settings`. When it prints
    `publish=false`, print one line saying how to turn it on (`"wiki": {"publish": true}` in
    `.codeo/config.json`) and go to step 9 and stop; no `.codeo/active` lock is read or written. A
-   non-zero exit: print its `codeo:` line, go to step 9 and stop.
+   non-zero exit: print its `codeo:` line, go to step 9 and stop. When `wiki` is in scope only because
+   no surface was named and publishing is off, that one line is the whole wiki result; the other surfaces
+   still run.
 
 1. **Clone the wiki.** `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" clone <clone>`, where `<clone>`
    is a fresh directory made with `mktemp -d`. Exit 20 means the wiki has no repository yet: print
@@ -76,7 +155,7 @@ every failure ends in one `codeo:` line with the cause and "run /codeo:wiki to r
    `generate` sends (with no current pages when the stage has none), and print what it says. It
    never calls agy: it shows the files and how many bytes go to agy. Say that they go to Google,
    and ask yes or no.
-   <!-- rule: wiki-01 -->
+   <!-- rule: docs-01 -->
    The engineer's yes at this offer is the cue to run agy: no yes, no agy call, and a cue in the
    invocation's words is not a yes.
    A no stops here: clean up (step 9) and say agy did not run.
@@ -100,7 +179,7 @@ every failure ends in one `codeo:` line with the cause and "run /codeo:wiki to r
    the global git config, the plugin's files, the `.codeo` directory or the staged files). A change the engineer makes in the checkout,
    or an edit of any fingerprinted file, while agy runs reads as agy's change and stops the step the same way:
    do not edit the checkout while it runs. On exit 22 print its one line with the retry suffix, go to step 9 and
-   stop; nothing is published, and in `/codeo:close` the close goes on. Then read the generate exit status
+   stop; nothing is published. Then read the generate exit status
    and the log. A call that ends without a status, because the tool or the session stopped it, is `timed out`.
    A failure prints `codeo: agy not run: <cause> — <detail>` (exit 10 to 15): print it, once, here (step 9
    does not print it again), and offer *retry* (the same manifest and a fresh yes, back to step 3) or *stop*.
@@ -119,31 +198,31 @@ every failure ends in one `codeo:` line with the cause and "run /codeo:wiki to r
    `wiki: no change`: say so, clean up (step 9) and stop. Exit 14: as step 5. Any exit other than 14 and 3 (and 0),
    exit 1 included: the general rule above (line, retry suffix, step 9). Exit 2 with `the wiki clone
    moved or the wiki changed since it was cloned` means the wiki is not where the clone was made:
-   print its line followed by the retry suffix, go to step 9 and stop; a fresh `/codeo:wiki` starts again from the wiki as it is.
+   print its line followed by the retry suffix, go to step 9 and stop; a fresh `/codeo:docs wiki` starts again from the wiki as it is.
 
 7. **Show the diff, and the notes beside it.** Read the whole of `<scratch>/wiki.diff` (a first publish of
    several pages can be longer than one tool result shows; read it in parts until the end) and show all of
    it with the stat and every `note:` line `diff` printed, before asking anything. Beside it,
    print Claude's notes: read each generated page against the staged `source-*` files and list every
    statement the sources do not support, citing the page and the source file; with none, say none.
-   <!-- rule: wiki-02 -->
+   <!-- rule: docs-02 -->
    Claude never edits a generated page or the clone; a page is the way agy wrote it, or it is
    regenerated.
 
 8. **Ask: publish, regenerate or discard.**
    - *publish*: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" publish <fresh> --confirmed --tree <id>`, with the id step 6 printed.
-     <!-- rule: wiki-03 -->
+     <!-- rule: docs-03 -->
      Nothing is pushed without a *publish* answer given after the diff was shown; the push is
      `wiki.sh publish --confirmed` and nothing else pushes.
      Exit 21 has two forms; read the printed line. When it says the outcome is unknown (`the wiki push
      failed and the wiki could not be asked what it holds`), the commit is kept and the wiki may have been
      updated: never offer a retry of `publish` (it would fail with exit 2 or 3); print the line, tell the
-     engineer to check the wiki on GitHub, go to step 9 and stop; a fresh `/codeo:wiki` starts again.
+     engineer to check the wiki on GitHub, go to step 9 and stop; a fresh `/codeo:docs wiki` starts again.
      Otherwise the push was refused: print the line. When the cause is transient (a network
      failure, a time-out) offer *retry*, which runs `publish` again (never `diff`, which now says no
      change), or *stop*. When the remote rejected the push because the wiki moved (git's line says
      `rejected`, `fetch first` or `non-fast-forward`) a retry fails the same way: go to step 9; only a
-     fresh `/codeo:wiki` helps. A `publish` exit 3 (`wiki: no change`): say
+     fresh `/codeo:docs wiki` helps. A `publish` exit 3 (`wiki: no change`): say
      there was nothing to push and go to step 9. A `publish` exit 1 (for one, `codeo: cannot commit
      to the wiki clone …`, which carries git's own first line): print its line with the retry suffix and go to step 9;
      it is a failure, not "nothing to push". A `publish` exit 2 (a `--tree` the clone no longer matches included, which means the pages changed after the diff was shown): the same.
@@ -160,32 +239,45 @@ every failure ends in one `codeo:` line with the cause and "run /codeo:wiki to r
    `publish` printed), no change, discarded, or, for a failure, nothing new: the failing step already printed
    its one `codeo:` line (for agy, the line step 4 printed), and it is not printed again.
 
-   End with the closing block (`${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Closing block`) for the exit
-   taken. Published: the next goal is the wiki read once on GitHub, step 1 opening
-   `https://github.com/<owner>/<name>/wiki` (the `repo.owner` and `repo.name` of the config). No
-   change or discarded: nothing further, step 1 is carrying on with the engineer's own work. A
-   failure: the goal is a refresh that finishes, step 1 is the retry the failure line named
-   (`/codeo:wiki`, after the one action it asked for).
+   When the closing block is due, it is the one under *Closing block* below.
+
+## Closing block
+
+End the run with one closing block (`${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Closing block`) for
+what happened:
+
+- **A pull request was opened** (or the branch pushed without one): the next goal is the refresh
+  merged and then in the wiki. Step 1 is merging the pull request, through the project's gate where it
+  has one (after exit 22, opening it from the printed URL first), and step 2 is `/codeo:docs wiki`.
+- **The wiki was published**: the next goal is the wiki read once on GitHub, step 1 opening
+  `https://github.com/<owner>/<name>/wiki` (the `repo.owner` and `repo.name` of the config).
+- **No change or discarded**: nothing further, step 1 is carrying on with the engineer's own work.
+- **A failure**: the goal is a refresh that finishes, step 1 is the retry the failure line named
+  (`/codeo:docs`, after the one action it asked for), or, for a kept worktree, the path it is at.
 
 ## Hand-off
 
 `${CLAUDE_PLUGIN_ROOT}/docs/handoff.md` is the protocol; this is this skill's half of it.
 
-- **Reads** the project's docs, README and skills, through `wiki.sh stage`, and the wiki's repository
-  through `wiki.sh clone`, once before agy runs and once, fresh, after it.
-- **Writes** the wiki's repository, only through `wiki.sh publish --confirmed`, and scratch directories
-  outside the repository. No dossier, no run file, no lock.
-- **Never touches** the lock, any dossier, the repository's working tree or any branch, an issue, the board or a pull request.
+- **Reads** the project's code, docs, man pages and CLI help in the docs worktree; for the wiki, the
+  base branch's docs, README and skills, through `wiki.sh stage`, and the wiki's repository through
+  `wiki.sh clone`, once before agy runs and once, fresh, after it.
+- **Writes** a docs branch and its pull request, only through `docs-branch.sh`; the wiki's repository,
+  only through `wiki.sh publish --confirmed`; and scratch directories outside the repository. No
+  dossier, no run file, no lock.
+- **Never touches** the lock, any dossier, the home checkout's working tree or branch, the base branch,
+  an issue or the board.
 - **Hands off to** nobody.
 
 ## Non-goals
 
-- Doesn't edit a generated page, the clone or the project's docs.
-- Doesn't push anywhere but the wiki, and only on a *publish* answer.
+- Doesn't commit or push to the base branch, merge a pull request or apply a queue label.
+- Doesn't edit a generated wiki page or the wiki clone.
+- Doesn't push a docs branch or the wiki without a yes given after the diff was shown.
 - Doesn't send anything to agy without the engineer's yes.
 
 ## Tips
 
-- `--fresh` rewrites every page from the docs alone; without it agy sees the pages the wiki already has and changes only what the docs changed.
-- A push refused for a transient cause is retried with *publish* again, not by running the whole skill again. A push rejected because the wiki moved is not: run `/codeo:wiki` again.
-- The pages are the project's `pages` point; with no overlay the default four are made.
+- `--fresh` rewrites every wiki page from the docs alone; without it agy sees the pages the wiki already has and changes only what the docs changed.
+- A wiki push refused for a transient cause is retried with *publish* again, not by running the whole skill again. A push rejected because the wiki moved is not: run `/codeo:docs wiki` again.
+- The wiki pages are the project's `pages` point; with no overlay the default four are made.

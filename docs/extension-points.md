@@ -630,9 +630,9 @@ command: remove-container {name}
 fallback: without remove-container, delete {name} by hand
 ```
 
-### wiki/role-guard
+### docs/role-guard
 
-**Where.** `/codeo:wiki`, the first paragraph of its workflow, "Check the role first, before
+**Where.** `/codeo:docs`, the first paragraph of its workflow, "Check the role first, before
 anything else", ahead of every other step.
 
 **May rely on.** The project root as the working directory and nothing else: nothing has been
@@ -648,13 +648,13 @@ stop on its refusal.
 ```markdown
 ## role-guard
 
-Run `bash scripts/role-check.sh wiki` from the project root. Exit 0: go on. Exit 1: print its one
+Run `bash scripts/role-check.sh docs` from the project root. Exit 0: go on. Exit 1: print its one
 line to the engineer and stop; nothing in this session lifts it.
 ```
 
-### wiki/pages
+### docs/pages
 
-**Where.** `/codeo:wiki`, through `scripts/wiki.sh`: `stage` writes the pages into the
+**Where.** The wiki surface of `/codeo:docs`, through `scripts/wiki.sh`: `stage` writes the pages into the
 instructions it sends to agy and `check` accepts only these names (plus `_Sidebar`). The skill itself
 never reads the point.
 
@@ -676,4 +676,24 @@ Home: what the project is, who it is for and where to start
 Getting-started: how to install it and run it for the first time
 Troubleshooting: the common problems and their fixes
 _Sidebar: the navigation links to every page
+```
+
+### docs/man
+
+**Where.** `/codeo:docs`, step R3, after `docs-branch.sh manpages` listed at least one page and
+before any of them is edited.
+
+**May rely on.** The docs worktree and the list of its tracked man pages; the role check has passed.
+
+**Expected back.** Which of the listed pages are copies or are embedded elsewhere, which file to edit
+instead, and the commands that rebuild the copies, run inside the docs worktree.
+
+**Default when absent.** Edit the listed pages as they are; there is nothing to rebuild.
+
+**Example.**
+
+```markdown
+## man
+
+`man/widget.1` is generated from `man/widget.1.in`: edit the source, then run `make man`.
 ```

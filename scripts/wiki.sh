@@ -190,7 +190,10 @@ page_header='Produce exactly the pages listed below and no others, at most 8 in 
 # page_list: the project's page list, the overlay's or the default.
 page_list() {
     local rc=0 body
-    body=$(bash "$CODEO_PLUGIN_ROOT/scripts/overlay.sh" wiki pages) || rc=$?
+    # The overlay of the skill's old name may hold a page list: publishing the default one instead could drop pages.
+    [[ ! -e "$CODEO_STATE_DIR/overlays/wiki.md" ]] \
+        || codeo_die ".codeo/overlays/wiki.md is no longer read — rename it to docs.md (and its role check to --check docs)"
+    body=$(bash "$CODEO_PLUGIN_ROOT/scripts/overlay.sh" docs pages) || rc=$?
     case "$rc" in
         0) printf '%s\n' "$body" ;;
         3) cat "$CODEO_PLUGIN_ROOT/lib/wiki/default-pages.txt" ;;
@@ -582,11 +585,11 @@ clone() {
     if [[ $rc -ne 0 ]]; then
         ui_step_fail "[1/2] wiki" "wiki remote check failed"
         if not_found "$errs"; then
-            printf "codeo: the wiki has no repository yet — save a first page in GitHub's wiki editor (https://github.com/%s/%s/wiki), then run /codeo:wiki again\n" "$owner" "$name" >&2
+            printf "codeo: the wiki has no repository yet — save a first page in GitHub's wiki editor (https://github.com/%s/%s/wiki), then run /codeo:docs wiki again\n" "$owner" "$name" >&2
             exit 20
         fi
         if needs_credentials "$errs"; then
-            printf "codeo: the wiki has no repository yet — save a first page in GitHub's wiki editor (https://github.com/%s/%s/wiki), then run /codeo:wiki again; if the wiki already has pages, git has no https credentials for it: run gh auth setup-git\n" "$owner" "$name" >&2
+            printf "codeo: the wiki has no repository yet — save a first page in GitHub's wiki editor (https://github.com/%s/%s/wiki), then run /codeo:docs wiki again; if the wiki already has pages, git has no https credentials for it: run gh auth setup-git\n" "$owner" "$name" >&2
             exit 20
         fi
         echo "codeo: cannot reach the wiki — $(first_line "$errs" "$rc")" >&2
@@ -893,7 +896,7 @@ publish() {
             ui_step_fail "[3/3] push" "push outcome unknown"
             # The push failed and the remote does not answer: it may have taken the commit. Keep the commit, so a retry from
             # this clone is not made at an old head, and let the engineer look at the wiki.
-            echo "codeo: the wiki push failed and the wiki could not be asked what it holds, so the outcome is unknown; the wiki may have been updated, so check the wiki on GitHub before running /codeo:wiki again" >&2
+            echo "codeo: the wiki push failed and the wiki could not be asked what it holds, so the outcome is unknown; the wiki may have been updated, so check the wiki on GitHub before running /codeo:docs wiki again" >&2
             exit 21
         fi
         if [[ "$now" != "$mine" ]]; then

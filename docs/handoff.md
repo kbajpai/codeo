@@ -210,7 +210,7 @@ A checkout has one role: it is the home checkout, an issue's checkout, or neithe
 may be called mid-flow by `plan` or `implement` without disturbing the lock: filing an issue is not
 starting work on it. `/codeo:triage` is outside the lock for the same reason: it reads across every
 issue and branch, writes only its own ledger on the intake branch, and can run in the middle of a
-workflow without touching it. `/codeo:wiki` is outside the lock too: it neither reads nor writes `.codeo/active`, writes no dossier and nothing in the repository but the fetch of `origin/<base>` that `wiki.sh stage` makes into its remote-tracking ref, and its one write elsewhere is a pushed commit to `<repo>.wiki.git`, only on the engineer's *publish* answer (see [the generated user wiki](wiki.md)).
+workflow without touching it. `/codeo:docs wiki` is outside the lock too: it neither reads nor writes `.codeo/active`, writes no dossier and nothing in the repository but the fetch of `origin/<base>` that `wiki.sh stage` makes into its remote-tracking ref, and its one write elsewhere is a pushed commit to `<repo>.wiki.git`, only on the engineer's *publish* answer (see [the generated user wiki](wiki.md)).
 
 ## Parallel workflows
 
@@ -523,7 +523,7 @@ brings up to date itself: that merge is the one commit it makes that is not its 
 | `.codeo/<N>/<step>.md` | the one step named in the filename |
 | `.codeo/intake/` and the `codeo/intake` branch | `/codeo:issue`; `/codeo:init` only reads it, copying `issue.md` out when it adopts one |
 | `.codeo/intake/triage/` — the ledger and run files | `/codeo:triage` |
-| The wiki's repository, `<repo>.wiki.git` | `/codeo:wiki`, and `/codeo:close` at step 13a through its steps; a push only on the engineer's *publish* answer |
+| The wiki's repository, `<repo>.wiki.git` | `/codeo:docs wiki`, and `/codeo:close` at step 13a through its steps; a push only on the engineer's *publish* answer |
 | `.codeo/intake/leases/` — the locks on exclusive resources and who waits for them | `/codeo:plan` takes those its footprint names; `/codeo:implement` takes `environment.resource` and is the only step that deploys to it; `/codeo:qc` re-takes only a lease its issue already holds (to activate it in its own checkout), reads what is deployed, records no waits, and releases it at a clear verdict; every other wait is recorded through `intake.sh lease` only; `/codeo:close` takes `environment.resource` only for a put-back, and releases the rest at every exit |
 | `.codeo/active`, the lock, one per issue checkout | `/codeo:init`, taken in the checkout that runs the later steps; cleared by `/codeo:close` |
 
@@ -748,7 +748,7 @@ wrong answer ships.
 **The agy review is not a subagent.** When the engineer asks for agy (see
 [the second reviewer](review-engine.md)), `/codeo:qc`, `/codeo:plan`, `/codeo:issue` and
 `/codeo:triage` run `scripts/review.sh`, and so do `/codeo:init` (`agy map`), `/codeo:implement`
-(`agy tests`) and `/codeo:wiki` (through `wiki.sh generate`). It is a script in the skill's own
+(`agy tests`) and `/codeo:docs wiki` (through `wiki.sh generate`). It is a script in the skill's own
 shell, not an `Agent` dispatch: the hook below does not see it and the models above do not apply to it. Its input is
 guarded by the script itself, which refuses a dossier file and anything under `.codeo`, and agy runs
 from a scratch directory outside the repository.
