@@ -266,17 +266,27 @@ fi
 # 4. The config.
 ui_step_start "[3/6] config" "configuring .codeo/config.json..."
 if [[ -e .codeo/config.json ]]; then
-    ui_step_done "[3/6] config" "existing config kept"
-    say skip "config: .codeo/config.json exists and is kept"
     kept_codename=$(jq -r '.codename // empty' .codeo/config.json 2>/dev/null || true)
+    codename_write_fail=0
+    if [[ -z $kept_codename ]]; then
+        if jq --arg c "$codename" '.codename = $c' .codeo/config.json >.codeo/config.json.new && mv .codeo/config.json.new .codeo/config.json; then
+            ui_step_done "[3/6] config" "wrote codename '$codename' into kept config"
+        else
+            rm -f .codeo/config.json.new
+            codename_write_fail=1
+            ui_step_fail "[3/6] config" "cannot write codename '$codename'"
+        fi
+    else
+        ui_step_done "[3/6] config" "existing config kept"
+    fi
+    say skip "config: .codeo/config.json exists and is kept"
     if [[ -n $kept_codename && $kept_codename != "$codename" ]]; then
         say skip "codename: .codeo/config.json already names '$kept_codename'; $([[ $codename_word == derived ]] && echo "the derived codename" || echo "the answer") '$codename' is ignored"
     fi
     if [[ -z $kept_codename ]]; then
-        if jq --arg c "$codename" '.codename = $c' .codeo/config.json >.codeo/config.json.new && mv .codeo/config.json.new .codeo/config.json; then
+        if ((codename_write_fail == 0)); then
             say ok "config: wrote codename '$codename' into the kept .codeo/config.json"
         else
-            rm -f .codeo/config.json.new
             say fail "config: cannot write codename '$codename' into the kept .codeo/config.json"
         fi
     fi
@@ -360,14 +370,23 @@ fi
 # 6. Containers.
 ui_step_start "[5/6] containers" "rendering container files..."
 if [[ $env == containers && -f .codeo/config.json && $base_unset == 0 ]]; then
-    if cont_out=$(bash "$here/scripts/containers.sh"); then
+    cont_err=$(mktemp "${TMPDIR:-/tmp}/codeo-init-cont.err.XXXXXX") || cont_err=""
+    cont_rc=0
+    if [[ -n $cont_err ]]; then
+        cont_out=$(bash "$here/scripts/containers.sh" 2>"$cont_err") || cont_rc=$?
+    else
+        cont_out=$(bash "$here/scripts/containers.sh") || cont_rc=$?
+    fi
+    if ((cont_rc == 0)); then
         n_wrote=$(printf '%s\n' "$cont_out" | grep -c '^containers: wrote ' || true)
         n_kept=$(printf '%s\n' "$cont_out" | grep -c '^containers: skip ' || true)
         if ((n_wrote == 0)); then
             ui_step_done "[5/6] containers" "$n_kept kept, none written"
+            [[ -z $cont_err || ! -s $cont_err ]] || cat "$cont_err" >&2
             say skip "containers: $n_kept kept, none written"
         else
             ui_step_done "[5/6] containers" "$n_wrote written, $n_kept kept"
+            [[ -z $cont_err || ! -s $cont_err ]] || cat "$cont_err" >&2
             say ok "containers: $n_wrote written, $n_kept kept"
         fi
         (( $(codeo_kept_seeds "$cont_out") == 0 )) || echo "init: note: $(codeo_kept_seeds_note)"
@@ -375,8 +394,10 @@ if [[ $env == containers && -f .codeo/config.json && $base_unset == 0 ]]; then
         [[ -z $home_cn ]] || codeo_home_lines "$home_cn" "$root" | sed 's/^/init: note: /'
     else
         ui_step_fail "[5/6] containers" "scripts/containers.sh failed"
+        [[ -z $cont_err || ! -s $cont_err ]] || cat "$cont_err" >&2
         say fail "containers: scripts/containers.sh failed"
     fi
+    [[ -z $cont_err ]] || rm -f "$cont_err"
 elif [[ $base_unset == 1 ]]; then
     ui_step_done "[5/6] containers" "skipped (baseBranch unset)"
     say skip "containers: baseBranch is not set"
@@ -387,8 +408,12 @@ fi
 
 # 7. Doctor.
 if [[ -f .codeo/config.json ]]; then
-    ui_step_start "[6/6] doctor" "running doctor checks..."
-    ui_spin_stop
+    _ui_step_t=$SECONDS
+    _ui_step_tag="[6/6] doctor"
+    _ui_step_msg="running doctor checks..."
+    if [[ "${CODEO_PROGRESS:-}" == 1 ]] && ! ui_is_tty; then
+        printf '  %s  %s\n' "$_ui_step_tag" "$_ui_step_msg" >&2 2>/dev/null || true
+    fi
     doc_rc=0
     CODEO_PROGRESS=0 bash "$here/scripts/doctor.sh" || doc_rc=$?
     if ((doc_rc == 0)); then
@@ -398,7 +423,7 @@ if [[ -f .codeo/config.json ]]; then
         ui_step_fail "[6/6] doctor" "checks failed (fix above and re-run /codeo:doctor)"
     fi
 else
-    ui_step_start "[6/6] doctor" "skipped (no config.json)"
+    _ui_step_t=$SECONDS
     ui_step_done "[6/6] doctor" "skipped"
 fi
 if ((failed)); then

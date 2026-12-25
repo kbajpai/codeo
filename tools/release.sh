@@ -39,9 +39,50 @@ source "$root/lib/version.sh"
 # shellcheck source=../lib/ui.sh
 source "$root/lib/ui.sh"
 
-trap 'ui_cleanup' EXIT
-trap 'ui_cleanup; exit 130' INT
-trap 'ui_cleanup; exit 143' TERM
+rel_cap_out=""
+rel_cap_err=""
+rel_ui_cleanup() {
+    ui_cleanup
+    rm -f ${rel_cap_out:+"$rel_cap_out"} ${rel_cap_err:+"$rel_cap_err"}
+    rel_cap_out=""
+    rel_cap_err=""
+}
+trap 'rel_ui_cleanup' EXIT
+trap 'rel_ui_cleanup; exit 130' INT
+trap 'rel_ui_cleanup; exit 143' TERM
+
+# rel_capture <cmd...>: run <cmd...> capturing stdout and stderr into rel_cap_out/rel_cap_err so
+# output never collides with an active TTY spinner. Returns the exact exit code of <cmd...>.
+rel_capture() {
+    local rc=0
+    rm -f ${rel_cap_out:+"$rel_cap_out"} ${rel_cap_err:+"$rel_cap_err"}
+    rel_cap_out=$(mktemp "${TMPDIR:-/tmp}/codeo-rel-out.XXXXXX")
+    rel_cap_err=$(mktemp "${TMPDIR:-/tmp}/codeo-rel-err.XXXXXX")
+    "$@" >"$rel_cap_out" 2>"$rel_cap_err" || rc=$?
+    return "$rc"
+}
+
+# rel_replay: replay captured stdout/stderr (after spinner has stopped) and remove the capture files.
+rel_replay() {
+    [[ -z $rel_cap_out || ! -s $rel_cap_out ]] || cat "$rel_cap_out"
+    [[ -z $rel_cap_err || ! -s $rel_cap_err ]] || cat "$rel_cap_err" >&2
+    rm -f ${rel_cap_out:+"$rel_cap_out"} ${rel_cap_err:+"$rel_cap_err"}
+    rel_cap_out=""
+    rel_cap_err=""
+}
+
+# rel_fail_passthrough <rc>: settle active step, replay captured stdout/stderr verbatim, and exit <rc>
+# without adding an extra "release:" line (preserves exact non-TTY stderr and exit codes).
+rel_fail_passthrough() {
+    local rc=$1
+    if [[ -n ${_ui_step_tag:-} ]]; then
+        ui_step_fail "$_ui_step_tag" "failed (exit $rc)"
+    else
+        ui_spin_stop
+    fi
+    rel_replay
+    exit "$rc"
+}
 
 usage_text() {
     cat <<'USAGE'
@@ -274,7 +315,7 @@ containers_supports_stamp() {
 
 # prepare <tag> <date>
 cmd_prepare() {
-    local tag=$1 date=$2 current prep_t0=$SECONDS cl_out="" st_out="" fc_out=""
+    local tag=$1 date=$2 current prep_t0=$SECONDS rc=0
     cd "$root"
     ui_step_start "[1/5] preflight" "checking branch, tag, and version agreement..."
     read_config
@@ -287,34 +328,57 @@ cmd_prepare() {
     ui_step_done "[1/5] preflight" "ready to bump $current -> ${tag#v}"
 
     # From the first write on, any failure puts the tree back.
-    trap 'rc=$?; ui_cleanup; if ((rc != 0)); then restore_tree; fi' EXIT
+    trap 'rc=$?; rel_ui_cleanup; if ((rc != 0)); then restore_tree; fi' EXIT
     ui_step_start "[2/5] versions" "bumping version files to $tag..."
     move_versions "${tag#v}" "$date"
     ui_step_done "[2/5] versions" "bumped to $tag"
 
     ui_step_start "[3/5] changelog" "assembling changelog and embedding man page..."
-    cl_out=$(bash tools/changelog.sh assemble "$tag" "$date") || die "changelog assemble failed"
+    rc=0
+    rel_capture bash tools/changelog.sh assemble "$tag" "$date" || rc=$?
+    ((rc == 0)) || rel_fail_passthrough "$rc"
+    local cl_out="" cl_err=""
+    cl_out=$(cat "$rel_cap_out" 2>/dev/null || true)
+    cl_err=$(cat "$rel_cap_err" 2>/dev/null || true)
+    rm -f ${rel_cap_out:+"$rel_cap_out"} ${rel_cap_err:+"$rel_cap_err"}
+    rel_cap_out="" rel_cap_err=""
     # The embedded man page carries the .TH line move_versions just bumped; the stamp hashes the result.
-    bash tools/man-embed.sh >/dev/null || die "could not refresh the man page embedded in the codeo template"
+    bash tools/man-embed.sh >/dev/null 2>&1 || die "could not refresh the man page embedded in the codeo template"
     ui_step_done "[3/5] changelog" "assembled"
     [[ -z $cl_out ]] || printf '%s\n' "$cl_out"
+    [[ -z $cl_err ]] || printf '%s\n' "$cl_err" >&2
 
     ui_step_start "[4/5] containers" "stamping, rendering, and verifying templates..."
+    local st_out="" st_err="" fc_out="" fc_err=""
     if containers_supports_stamp; then
-        st_out=$(bash scripts/containers.sh --stamp) || die "containers.sh --stamp failed"
+        rc=0
+        rel_capture bash scripts/containers.sh --stamp || rc=$?
+        ((rc == 0)) || rel_fail_passthrough "$rc"
+        st_out=$(cat "$rel_cap_out" 2>/dev/null || true)
+        st_err=$(cat "$rel_cap_err" 2>/dev/null || true)
+        rm -f ${rel_cap_out:+"$rel_cap_out"} ${rel_cap_err:+"$rel_cap_err"}
+        rel_cap_out="" rel_cap_err=""
     fi
-    fc_out=$(bash scripts/containers.sh --force) || die "containers.sh --force failed"
+    rc=0
+    rel_capture bash scripts/containers.sh --force || rc=$?
+    ((rc == 0)) || rel_fail_passthrough "$rc"
+    fc_out=$(cat "$rel_cap_out" 2>/dev/null || true)
+    fc_err=$(cat "$rel_cap_err" 2>/dev/null || true)
+    rm -f ${rel_cap_out:+"$rel_cap_out"} ${rel_cap_err:+"$rel_cap_err"}
+    rel_cap_out="" rel_cap_err=""
     local check_out
     check_out=$(bash scripts/containers.sh --check 2>&1) ||
         die "the containers check is not green after the bump: $check_out"
     ui_step_done "[4/5] containers" "templates synced"
     [[ -z $st_out ]] || printf '%s\n' "$st_out"
+    [[ -z $st_err ]] || printf '%s\n' "$st_err" >&2
     [[ -z $fc_out ]] || printf '%s\n' "$fc_out"
+    [[ -z $fc_err ]] || printf '%s\n' "$fc_err" >&2
 
     ui_step_start "[5/5] checksums" "writing SHA256SUMS..."
     write_sums
     ui_step_done "[5/5] checksums" "wrote SHA256SUMS"
-    trap 'ui_cleanup' EXIT
+    trap 'rel_ui_cleanup' EXIT
     echo "release: containers.sh --check is green"
     echo "release: wrote SHA256SUMS"
     echo "release: prepared $tag; review \`git diff\`, commit, open the pull request"
@@ -421,7 +485,7 @@ cmd_publish() {
     ui_step_done "[1/$pub_tot] preflight" "$tag at ${sha:0:12}"
 
     tmp=$(mktemp -d)
-    trap 'ui_cleanup; if ((keep == 0)); then rm -rf "$tmp"; fi' EXIT
+    trap 'rel_ui_cleanup; if ((keep == 0)); then rm -rf "$tmp"; fi' EXIT
     ui_step_start "[2/$pub_tot] clone" "cloning clean copy and checking checksums..."
     clone=$tmp/clone
     git clone -q "$(git remote get-url origin)" "$clone" || die "cannot clone origin"
@@ -480,7 +544,13 @@ cmd_publish() {
 
     ui_step_start "[5/7] tag" "tagging and pushing $tag..."
     git tag "$tag" "$sha"
-    git push -q origin "$tag" || { git tag -d "$tag" >/dev/null; die "cannot push $tag to origin; nothing was published"; }
+    if ! rel_capture git push -q origin "$tag"; then
+        git tag -d "$tag" >/dev/null 2>&1 || true
+        ui_step_fail "[5/7] tag" "cannot push $tag to origin"
+        rel_replay
+        die "cannot push $tag to origin; nothing was published"
+    fi
+    rel_replay
     git ls-remote --tags origin "$tag" | grep -q "refs/tags/$tag\$" ||
         die "origin does not list $tag after the push; the tag was not moved or deleted"
     ui_step_done "[5/7] tag" "pushed $tag"
@@ -490,9 +560,13 @@ cmd_publish() {
     keep=1
     ui_step_start "[6/7] release" "creating GitHub release $tag..."
     local repair="cd $clone && $create_cmd"
-    (cd "$clone" && gh release create "$tag" --verify-tag --title "$tag" --notes-file "$notes" SHA256SUMS) ||
+    if ! rel_capture bash -c 'cd "$1" && shift && "$@"' _ "$clone" gh release create "$tag" --verify-tag --title "$tag" --notes-file "$notes" SHA256SUMS; then
+        ui_step_fail "[6/7] release" "gh release create failed"
+        rel_replay
         die "gh release create failed; the tag $tag stays on origin and the clone is kept at $clone. Repair with: $repair"
+    fi
     ui_step_done "[6/7] release" "created $tag"
+    rel_replay
     echo "release: created the GitHub release $tag"
 
     ui_step_start "[7/7] verify" "verifying published release and checksums..."
@@ -501,8 +575,12 @@ cmd_publish() {
     local after="the tag $tag and its release stay; the clone is kept at $clone"
     (cd "$clone" && gh release view "$tag" >/dev/null 2>&1) ||
         die "gh release view $tag failed after creation; $after"
-    (cd "$clone" && gh release download "$tag" --pattern SHA256SUMS --dir "$dl") ||
+    if ! rel_capture bash -c 'cd "$1" && shift && "$@"' _ "$clone" gh release download "$tag" --pattern SHA256SUMS --dir "$dl"; then
+        ui_step_fail "[7/7] verify" "cannot download SHA256SUMS"
+        rel_replay
         die "cannot download SHA256SUMS from the release; $after. Check: gh release view $tag"
+    fi
+    rel_replay
     cmp -s "$dl/SHA256SUMS" "$clone/SHA256SUMS" ||
         die "the release's SHA256SUMS differs from the committed one; $after. Repair with: cd $clone && gh release upload $tag SHA256SUMS --clobber"
     local hash path got body=$tmp/fetched

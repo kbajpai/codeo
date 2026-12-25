@@ -276,6 +276,37 @@ DRV
     ! has_esc "$d/err" || fail "review.sh non-TTY emitted ANSI"
     ! has_cr "$d/err" || fail "review.sh non-TTY emitted CR"
     ! grep -Fq 'Done in ' "$d/err" || fail "review.sh non-TTY emitted Done summary"
+
+    # 4. review.sh status on TTY (spinner + ✓ + cursor restore) and non-TTY (zero stderr).
+    cat >"$d/bin/claude_auth" <<'STUB'
+#!/usr/bin/env bash
+sleep 0.3
+printf '{"loggedIn":true}\n'
+STUB
+    chmod +x "$d/bin/claude_auth"
+    jq --arg cmd "$d/bin/claude_auth" '.review.claude.command = $cmd' "$d/proj/.codeo/config.json" >"$d/proj/.codeo/config.json.new"
+    mv "$d/proj/.codeo/config.json.new" "$d/proj/.codeo/config.json"
+    cat >"$d/run_status.sh" <<DRV
+#!/usr/bin/env bash
+export HOME="$d/home" CODEO_HOST_MODE=claude
+export TERM=xterm-256color LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8
+unset NO_COLOR CODEO_PROGRESS
+cd "$d/proj"
+"$bash_abs" "$repo/scripts/review.sh" status --backend claude
+DRV
+    chmod +x "$d/run_status.sh"
+    "$pty_run" "$d/st.tty" "$bash_abs $d/run_status.sh" </dev/null >/dev/null 2>&1 || fail "review.sh status TTY failed"
+    has_utf8_spinner "$d/st.tty" || fail "review.sh status missing UTF-8 spinner"
+    LC_ALL=C grep -q $'\033\[?25h' "$d/st.tty" || fail "review.sh status missing cursor restore"
+    grep -Fq 'sign-in=yes' "$d/st.tty" || fail "review.sh status lost stdout"
+    (
+        export HOME="$d/home" CODEO_HOST_MODE=claude
+        unset CODEO_PROGRESS NO_COLOR
+        cd "$d/proj"
+        "$bash_abs" "$repo/scripts/review.sh" status --backend claude >"$d/st.out" 2>"$d/st.err"
+    ) || fail "review.sh status non-TTY failed"
+    [[ ! -s "$d/st.err" ]] || fail "review.sh status non-TTY wrote stderr: $(cat "$d/st.err")"
+    grep -Fq 'sign-in=yes' "$d/st.out" || fail "review.sh status non-TTY stdout changed"
 }
 
 t_wiki_progress() {
@@ -358,7 +389,28 @@ DRV
     grep -Fq 'Done in ' "$d/tty" || fail "wiki.sh missing Done summary"
     grep -Fq 'wiki: published 1 page(s) at ' "$d/tty" || fail "wiki.sh lost publish stdout"
 
-    # 2. Plain non-TTY stage: zero ANSI/CR, zero progress stderr.
+    # 2. TTY publish failure inside [1/3] verify settles [1/3] verify with ✗ before printing codeo: error.
+    printf 'not markdown\n' >"$d/wclone/extra.txt"
+    cat >"$d/run_pub_fail.sh" <<DRV
+#!/usr/bin/env bash
+export PATH="$d/bin:\$PATH" HOME="$d/home"
+export TERM=xterm-256color LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8
+unset NO_COLOR CODEO_PROGRESS
+cd "$d/proj"
+rc=0
+"$bash_abs" "$repo/scripts/wiki.sh" publish "$d/wclone" --confirmed --tree "\$(git -C "$d/wclone" rev-parse HEAD^{tree})" || rc=\$?
+printf '%s\n' "\$rc" >"$d/wfail.rc"
+DRV
+    chmod +x "$d/run_pub_fail.sh"
+    "$pty_run" "$d/wfail.tty" "$bash_abs $d/run_pub_fail.sh" </dev/null >/dev/null 2>&1 || true
+    [[ "$(cat "$d/wfail.rc" 2>/dev/null || true)" == "2" ]] || fail "wiki.sh verify fail rc was '$(cat "$d/wfail.rc" 2>/dev/null || true)', expected 2"
+    grep -Fq '✗' "$d/wfail.tty" || fail "wiki.sh verify fail did not settle [1/3] verify with ✗"
+    grep -Fq '[1/3] verify' "$d/wfail.tty" || fail "wiki.sh verify fail missing [1/3] verify"
+    grep -Fq 'codeo: the wiki clone has a change beyond top-level pages: extra.txt' "$d/wfail.tty" || fail "wiki.sh verify fail lost error message"
+    LC_ALL=C grep -q $'\033\[?25h' "$d/wfail.tty" || fail "wiki.sh verify fail did not restore cursor"
+    rm -f "$d/wclone/extra.txt"
+
+    # 3. Plain non-TTY stage: zero ANSI/CR, zero progress stderr.
     (
         export HOME="$d/home"
         unset CODEO_PROGRESS NO_COLOR
@@ -452,6 +504,73 @@ DRV
     ! grep -Fq '[1/5]' "$d/pub.err" || fail "release.sh non-TTY emitted progress steps"
     ! grep -Fq 'Done in ' "$d/pub.err" || fail "release.sh non-TTY emitted Done summary"
     grep -Fq 'release: dry run, every check passed for v99.0.0' "$d/pub.out" || fail "release.sh non-TTY stdout changed"
+
+    # 4. TTY live publish [5/7]..[7/7] with CODEO_RELEASE_CONFIRM=1, stub gh release create URL, and curl verification.
+    cat >"$d/bin/gh" <<STUB
+#!/usr/bin/env bash
+case "\${1:-} \${2:-}" in
+    "auth status") exit 0 ;;
+    "release create")
+        sleep 0.25
+        printf 'https://github.com/kbajpai/codeo/releases/tag/%s\n' "\$3"
+        exit 0
+        ;;
+    "release view") exit 0 ;;
+    "release download")
+        shift 2
+        local_dir=""
+        while [[ \$# -gt 0 ]]; do
+            case "\$1" in --dir) local_dir=\$2; shift 2 ;; *) shift ;; esac
+        done
+        cp "$d/repo/SHA256SUMS" "\$local_dir/SHA256SUMS"
+        exit 0
+        ;;
+    *) exit 0 ;;
+esac
+STUB
+    chmod +x "$d/bin/gh"
+    cat >"$d/bin/curl" <<STUB
+#!/usr/bin/env bash
+url="" out=""
+while [[ \$# -gt 0 ]]; do
+    case "\$1" in -o) out=\$2; shift 2 ;; -*) shift ;; *) url=\$1; shift ;; esac
+done
+rel=\${url#*/v99.0.0/}
+cp "$d/repo/\$rel" "\$out"
+STUB
+    chmod +x "$d/bin/curl"
+    cat >"$d/run_live.sh" <<DRV
+#!/usr/bin/env bash
+set -euo pipefail
+export PATH="$d/bin:\$PATH" HOME="$d/home" CODEO_RELEASE_TEST_CMD="true" CODEO_RELEASE_CONFIRM=1
+export TERM=xterm-256color LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8
+unset NO_COLOR CODEO_PROGRESS
+cd "$d/repo"
+printf 'y\n' | "$bash_abs" tools/release.sh publish v99.0.0
+DRV
+    chmod +x "$d/run_live.sh"
+    "$pty_run" "$d/live.tty" "$bash_abs $d/run_live.sh" </dev/null >/dev/null 2>&1 || fail "release.sh live publish TTY failed"
+    grep -Fq '[5/7] tag' "$d/live.tty" || fail "release.sh live publish missing [5/7] tag"
+    grep -Fq '[6/7] release' "$d/live.tty" || fail "release.sh live publish missing [6/7] release"
+    grep -Fq '[7/7] verify' "$d/live.tty" || fail "release.sh live publish missing [7/7] verify"
+    grep -Fq 'https://github.com/kbajpai/codeo/releases/tag/v99.0.0' "$d/live.tty" || fail "release.sh live publish lost gh release URL stdout"
+    grep -Fq 'release: published v99.0.0' "$d/live.tty" || fail "release.sh live publish lost final stdout"
+    grep -Fq 'Done in ' "$d/live.tty" || fail "release.sh live publish missing Done summary"
+
+    # 5. Plain non-TTY prepare subcommand failure preserves exact exit code and adds no extra release: line.
+    git -C "$d/repo" checkout -q -b release/v99.1.0
+    printf '## Unreleased\n\n- leftover\n' >"$d/repo/CHANGELOG.md"
+    git -C "$d/repo" add CHANGELOG.md
+    git -C "$d/repo" commit -q -m "add unreleased"
+    local prc=0
+    (
+        export PATH="$d/bin:$PATH" HOME="$d/home"
+        unset CODEO_PROGRESS NO_COLOR
+        cd "$d/repo"
+        "$bash_abs" tools/release.sh prepare v99.1.0 --date 2026-12-25 >"$d/pfail.out" 2>"$d/pfail.err"
+    ) || prc=$?
+    [[ "$prc" -ne 0 ]] || fail "release.sh prepare expected non-zero on leftover Unreleased"
+    ! grep -Fq 'release: changelog assemble failed' "$d/pfail.err" || fail "release.sh prepare added extra release: line on subcommand failure"
 }
 
 t_signal_cleanup_review() {

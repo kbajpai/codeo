@@ -106,13 +106,27 @@ doctor_t0=$SECONDS
 doctor_probe_label() {
     case "$1" in
         user) printf 'GitHub auth' ;;
-        rulesets*) printf 'branch rulesets' ;;
-        board*) printf 'project board' ;;
+        rulesets* | ruleset-* | rules) printf 'branch rulesets' ;;
+        board* | view-* | fields-*) printf 'project board' ;;
         hostservice) printf 'host service SSH' ;;
-        wiki) printf 'wiki remote' ;;
+        wiki*) printf 'wiki remote' ;;
         agy*) printf 'review backend' ;;
+        lsremote | pinsha) printf 'plugin pin' ;;
+        actions-polic*) printf 'Actions policy' ;;
+        contents-*) printf 'CODEOWNERS' ;;
+        labels) printf 'priority labels' ;;
         *) printf '%s' "$1" ;;
     esac
+}
+
+doctor_probe_ok() {
+    local name=$1 rc=$2
+    [[ "$rc" == 0 ]] && return 0
+    case "$name" in
+        hostservice) [[ "$rc" == 3 ]] && return 0 ;;
+        contents-*) return 0 ;;
+    esac
+    return 1
 }
 
 failed=0
@@ -205,7 +219,7 @@ fetch_start() {
             ("$@" >"$fetch_dir/$key.out" 2>&1 </dev/null; echo $? >"$fetch_dir/$key.rc")
         fi
         rc=$(cat "$fetch_dir/$key.rc" 2>/dev/null || echo 1)
-        if [[ "$rc" == 0 || ( "$name" == hostservice && "$rc" == 3 ) ]]; then
+        if doctor_probe_ok "$name" "$rc"; then
             ui_step_done "probe" "$lbl"
         else
             ui_step_fail "probe" "$lbl"
@@ -228,7 +242,7 @@ fetch_get() {
         unset 'fetch_pid[$1]' # reaped: cleanup must not signal a pid that may be reused
         fetch_rc=$(cat "$fetch_dir/$key.rc" 2>/dev/null) || fetch_rc=1
         [[ -n $fetch_rc ]] || fetch_rc=1
-        if [[ "$fetch_rc" == 0 || ( "$1" == hostservice && "$fetch_rc" == 3 ) ]]; then
+        if doctor_probe_ok "$1" "$fetch_rc"; then
             ui_step_done "probe" "$lbl"
         else
             ui_step_fail "probe" "$lbl"
