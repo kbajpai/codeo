@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 24
+# codeo-template: 25
 # Records an issue's branch, containers, images, volumes and sandboxes, and their removal, in ONE
 # comment on the issue (found by its hidden marker, created once, then edited). Bash 3.2 and
 # macOS portable; needs only `gh` (api, --paginate, --jq, -F body=@file, -X PATCH, -X DELETE), `hostname`,
@@ -12,9 +12,9 @@
 #   codeo-track.sh override <N> <owner> <words>
 #
 # -h or --help prints the help on stdout (exit 0).
-# kinds: branch container image volume sandbox.   Exit: add/mark 0 recorded or nothing to do,
+# kinds: branch container image volume sandbox worktree.   Exit: add/mark 0 recorded or nothing to do,
 # 3 not recorded (one `track:` line printed), 2 usage. confirm: 0 go on, 1 refused (also when the
-# tracking comment cannot be read). holder: read-only; prints the Host of the issue's newest container row
+# tracking comment cannot be read). holder: read-only; prints the Host of the issue's newest container or worktree row
 # that is not removed, exit 0, or one `track:` line and exit 3 when there is none or the comment cannot be read.
 # override: appends `- <date> — override: <login> over <owner>: "<words>"` below the table (the text outside it is kept);
 # the login is `gh api user`'s. Exit 0 recorded, 3 not recorded (login or comment unreadable, write unverified; one `track:`
@@ -50,7 +50,7 @@ usage() {
                 echo '       codeo-track.sh override <N> <owner> <words>'
                 ;;
         esac
-        case $cur_cmd in add | mark | '') echo 'kinds: branch container image volume sandbox' ;; esac
+        case $cur_cmd in add | mark | '') echo 'kinds: branch container image volume sandbox worktree' ;; esac
         echo "Try 'codeo-track.sh --help' for more information."
     } >&2
     exit 2
@@ -83,13 +83,13 @@ DESCRIPTION
     confirm  list the active containers and sandboxes on record for the issue and ask whether to
              create another; --yes goes on without asking
              and refuse (status 1) when the comment cannot be read; an issue with no comment is fine
-    holder   print the host of the issue's container row that is not removed (the most recently
+    holder   print the host of the issue's container or worktree row that is not removed (the most recently
              created one when there are several); read-only, writes nothing
     override append one line below the table, `- <date> — override: <login> over <owner>: "<words>"`, where
              <login> is the GitHub login `gh api user` answers; the rows and the other text are kept; each call
              adds a line
 
-  kinds: branch, container, image, volume, sandbox
+  kinds: branch, container, image, volume, sandbox, worktree
 
   A failed record must never fail a creation, so callers ignore the status of add and mark.
 
@@ -427,7 +427,7 @@ save() {
 
 max_attempts=5
 
-valid_kind() { case $1 in branch|container|image|volume|sandbox) return 0 ;; *) return 1 ;; esac; }
+valid_kind() { case $1 in branch|container|image|volume|sandbox|worktree) return 0 ;; *) return 1 ;; esac; }
 valid_text() { case $1 in ''|*'|'*|*'`'*|*$'\n'*) return 1 ;; esac; return 0; }
 valid_num() { case $1 in ''|*[!0-9]*) return 1 ;; esac; return 0; }
 
@@ -510,7 +510,7 @@ cmd_confirm() {
     if slug=$(repo_slug) && find_comment "$n" && { [[ -z $cid ]] || { body=$(read_body "$cid") && { parse_body "$body"; [[ $? -eq 0 ]]; }; }; }; then
         for r in ${rows[@]+"${rows[@]}"}; do
             IFS='|' read -r k nm h s c _ <<< "$r"
-            [[ $s == active && ( $k == container || $k == sandbox ) ]] || continue
+            [[ $s == active && ( $k == container || $k == sandbox || $k == worktree ) ]] || continue
             lines="$lines  - $k \`$nm\` on host ${h:-unknown}, created $c, status $s$nl"
         done
     else
@@ -544,7 +544,7 @@ cmd_holder() {
     load "$1" "see the tracking comment of #$1 by hand"
     for r in ${rows[@]+"${rows[@]}"}; do
         IFS='|' read -r k nm h s c _ <<< "$r"
-        [[ $k == container && $s == active ]] || continue
+        [[ ( $k == container || $k == worktree ) && $s == active ]] || continue
         if [[ -z $best_c || ! $c < $best_c ]]; then best=$h; best_c=$c; fi
     done
     [[ -n $best ]] || fail_record "no container of #$1 that is not removed is on record"

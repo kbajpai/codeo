@@ -1,4 +1,4 @@
-.\" codeo-template: 96
+.\" codeo-template: 98
 .TH CODEO 1 "2026-12-24" "codeo 1.8.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container or an sbx sandbox
@@ -44,8 +44,8 @@ It is the container \fBcodeo shell home\fR opens a shell in.
 It first fast\-forwards the home checkout in the container to origin when that checkout is clean on the base branch; a line starting \fBhome:\fR says what it did or why it did not (\fBCODEO_HOME_SYNC=off\fR skips it).
 It runs only on the controller of a pool; a worker refuses it.
 .TP
-\fBcodeo issue\fR \fIN\fR [\fIbranch\fR] [\fB\-\-rebuild\fR] [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-engine\fR \fBclaude\fR|\fBagy\fR] [\fB\-\-yes\fR] [\fB\-\-verbose\fR] [\fB\-\-allow\-privileged\fR] [\fB\-\-override\fR \fIwords\fR]
-Start a dev container (\fBcodeo\-\fIowner\fB\-\fIN\fR) or an sbx sandbox for issue \fIN\fR on its branch.
+\fBcodeo issue\fR \fIN\fR [\fIbranch\fR] [\fB\-\-rebuild\fR] [\fB\-\-container\fR|\fB\-\-sandbox\fR|\fB\-\-worktree\fR] [\fB\-\-runtime\fR \fBcontainer\fR|\fBworktree\fR] [\fB\-\-host\fR \fIname\fR] [\fB\-\-caps\fR \fIc1,c2,...\fR] [\fB\-\-engine\fR \fBclaude\fR|\fBagy\fR] [\fB\-\-yes\fR] [\fB\-\-verbose\fR] [\fB\-\-allow\-privileged\fR] [\fB\-\-override\fR \fIwords\fR]
+Start a dev container (\fBcodeo\-\fIowner\fB\-\fIN\fR), an sbx sandbox, or an OS\-neutral native git worktree (\fBcodeo\-\fIN\fR) for issue \fIN\fR on its branch.
 The owner is your GitHub login, read with \fBgh api user\fR, so \fBgh\fR must be signed in on the host; the volume has the container's name, the image is \fBcodeo\-dev:\fR\fIcontainer name\fR, and the clone folder inside stays \fBcodeo\-\fIN\fR.
 A container named \fBcodeo\-\fIN\fR is found only when its owner label is your login; one with no owner label, or another owner's, is refused, and so is a volume with no owner label. Remove an unlabelled one with \fBdocker rm\fR or \fBdocker volume rm\fR.
 \fB\-\-override\fR \fIwords\fR, with \fB\-\-rebuild\fR, rebuilds another owner's container; see \fBcodeo rm\fR.
@@ -54,14 +54,14 @@ Without \fIbranch\fR codeo looks the branch up on origin.
 Without \fB\-\-container\fR or \fB\-\-sandbox\fR it uses the kind saved by \fBcodeo default\fR, container until one is saved.
 A container starts on this machine: \fBcodeo issue\fR refuses when a pool host holds the container or did not answer, and names that host (a second container here could duplicate the one there; \fBcodeo serve remove\fR \fIname\fR drops an unreachable host), and on a controller with a pool it prints a note that \fBcodeo go\fR starts it on a pool host.
 .TP
-\fBcodeo shell\fR \fBhome\fR|\fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-override\fR \fIwords\fR]
+\fBcodeo shell\fR \fBhome\fR|\fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR|\fB\-\-worktree\fR] [\fB\-\-runtime\fR \fBcontainer\fR|\fBworktree\fR] [\fB\-\-override\fR \fIwords\fR]
 Open a shell in the home dev container, or in the container or sandbox of issue \fIN\fR.
 When both kinds exist for \fIN\fR, say which with \fB\-\-container\fR or \fB\-\-sandbox\fR.
 For \fBhome\fR, the home checkout is fast\-forwarded to origin first when it is clean on the base branch (\fBCODEO_HOME_SYNC=off\fR skips it).
 It refuses (exit 1), starting nothing, a container that belongs to another owner or another repository; \fB\-\-override\fR \fIwords\fR acts on another owner's container, as for \fBcodeo rm\fR (not for \fBhome\fR).
 The home container is \fBcodeo\-\fIowner\fB\-home\fR, and \fBcodeo home\fR refuses another owner's in the same way.
 .TP
-\fBcodeo open\fR \fBhome\fR|\fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-override\fR \fIwords\fR]
+\fBcodeo open\fR \fBhome\fR|\fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR|\fB\-\-worktree\fR] [\fB\-\-runtime\fR \fBcontainer\fR|\fBworktree\fR] [\fB\-\-override\fR \fIwords\fR]
 Open the home dev container, or the container or sandbox of issue \fIN\fR, in VS Code.
 For a container, VS Code attaches to it at its clone folder, \fB/workspaces/codeo\-\fIN\fR, in one window load.
 When both kinds exist for \fIN\fR, say which with \fB\-\-container\fR or \fB\-\-sandbox\fR.
@@ -88,14 +88,14 @@ A stopped container shows the branch its workspace volume was labelled with, as 
 \fB\-\-verbose\fR also lists the caller's workspace volumes that have no container, as rows of kind \fBvolume\fR with the state \fBno container\fR.
 On a pool controller with hosts in \fBpool.conf\fR, \fBcodeo list\fR also queries each worker over your ssh login (bounded by \fBCODEO_POOL_TIMEOUT\fR) for your issue containers and adds a \fBHOST\fR column (\fBlocal\fR for this host and its sandboxes, or the worker's pool name), sorted by issue number then host name; a worker that does not answer is reported on stderr, rows from responding hosts are still printed, and the exit status is 1.
 .TP
-\fBcodeo rm\fR \fIN\fR [\fB\-\-force\fR] [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-override\fR \fIwords\fR]
+\fBcodeo rm\fR \fIN\fR [\fB\-\-force\fR] [\fB\-\-container\fR|\fB\-\-sandbox\fR|\fB\-\-worktree\fR] [\fB\-\-runtime\fR \fBcontainer\fR|\fBworktree\fR] [\fB\-\-override\fR \fIwords\fR]
 Remove the container or sandbox of issue \fIN\fR and record the removal on the issue.
 A container is checked for unsaved work first and kept when it holds some.
 It refuses (exit 1, nothing removed) a container that belongs to another owner or another repository, with or without \fB\-\-force\fR, and with no container listed it refuses in the same way a volume of another owner or repository, or one it cannot read, and prints \fBbelongs to \fIowner\fB; nothing was touched\fR.
 \fB\-\-override\fR \fIwords\fR acts on that owner's container anyway: the words are recorded in the issue's tracking comment, once, before anything changes, and nothing is touched when the record fails.
 \fB\-\-force\fR does not replace it, \fBcodeo home\fR has none, it is not forwarded to a pool host (run the command there), and with a sandbox it is a usage error.
 .TP
-\fBcodeo go\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-engine\fR \fBclaude\fR|\fBagy\fR] [\fB\-\-yes\fR] [\fB\-\-verbose\fR] [\fB\-\-allow\-privileged\fR]
+\fBcodeo go\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR|\fB\-\-worktree\fR] [\fB\-\-runtime\fR \fBcontainer\fR|\fBworktree\fR] [\fB\-\-host\fR \fIname\fR] [\fB\-\-caps\fR \fIc1,c2,...\fR] [\fB\-\-engine\fR \fBclaude\fR|\fBagy\fR] [\fB\-\-yes\fR] [\fB\-\-verbose\fR] [\fB\-\-allow\-privileged\fR]
 Take issue \fIN\fR through its steps: home, branch, board, leases, init, verify, container.
 The home, board, leases, init and container start steps run in the home container (\fBcodeo\-\fIowner\fB\-home\fR), which starts when it is stopped; a home checkout takes its place only when \fBCODEO_HOME_CLONE\fR names one, or when there is no home container and the current directory is one.
 The leases and the container start also run in the home.
@@ -117,7 +117,7 @@ The saved \fBcommand()\fR deny rules still refuse a command written as the rule 
 A command a deny rule refuses does not end the run, which goes on without it.
 A call that needs a prompt nobody can answer, such as \fBsudo\fR, ends it: with the branch pushed, \fBcodeo go\fR starts the container and notes that init stopped early, so check the issue's card and record.
 .TP
-\fBcodeo done\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR]
+\fBcodeo done\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR|\fB\-\-worktree\fR] [\fB\-\-runtime\fR \fBcontainer\fR|\fBworktree\fR]
 Prove issue \fIN\fR is finished (issue closed, pull request merged, branch gone from origin), in the home container (a home checkout when \fBCODEO_HOME_CLONE\fR names one; the current directory when it is a home checkout and there is no home container), and only then remove its container or sandbox, as \fBcodeo rm\fR does without \fB\-\-force\fR.
 Once, before the proof, the home checkout is fast\-forwarded to origin when it is clean on the base branch; its \fBhome:\fR line goes to stderr (\fBCODEO_HOME_SYNC=off\fR skips it).
 A failed proof names the first check that failed and removes nothing.
@@ -217,7 +217,7 @@ When running another command, the target project resolves in order: \fB\-\-proje
 .TP
 \fBcodeo serve\fR \fBinstall\fR|\fBuninstall\fR|\fBcheck\fR|\fBsync\fR
 .br
-\fBcodeo serve add\fR \fIname\fR \fIuser\fR@\fIaddress\fR[:\fIport\fR]
+\fBcodeo serve add\fR \fIname\fR \fIuser\fR@\fIaddress\fR[:\fIport\fR] [\fB\-\-caps\fR \fIc1,c2,...\fR]
 .br
 \fBcodeo serve remove\fR \fIname\fR
 .br
@@ -418,6 +418,9 @@ The container's clone and the proof checks of \fBcodeo rm\fR try the container's
 .TP
 .B CODEO_SERVE_HOME
 Where \fBserve.conf\fR and \fBpool.conf\fR live (default \fB$CODEO_HOME\fR, else \fB~/codeo\fR when that already exists as a directory and is not a git checkout, else \fB${XDG_DATA_HOME:-~/.local/share}/codeo\fR).
+.TP
+.B CODEO_WORKTREE_ROOT
+Host directory holding bare mirrors and native git\-worktree issue workspaces (default \fB$CODEO_HOME/worktrees\fR).
 .TP
 .B CODEO_POOL_TIMEOUT
 Seconds a pool host gets to answer a lookup or status call before it is abandoned and reads as \fBdocker did not answer\fR (a positive number; default 20, 0 and anything else is 20).

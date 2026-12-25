@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 222
+# codeo-template: 227
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -422,7 +422,7 @@ wants_help() {
         fi
         case "$a" in
             --) return 1 ;;
-            --override | --project) skip=1 ;;
+            --override | --project | --runtime | --host | --caps) skip=1 ;;
             -h | --help) return 0 ;;
         esac
     done
@@ -1062,6 +1062,7 @@ ENVIRONMENT
                     else from the remote
   CODEO_POOL_TIMEOUT  seconds a pool host gets to answer a lookup before it is abandoned (a positive number; default 20, 0 and anything else is 20)
   CODEO_SERVE_HOME  where serve.conf and pool.conf live (default $CODEO_HOME, else ~/@CODENAME@ when that already exists and is not a git checkout, else ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@); the role of this host is read from it
+  CODEO_WORKTREE_ROOT  host directory holding bare mirrors and native git-worktree issue workspaces (default $CODEO_HOME/worktrees)
   CODEO_SBX         the sbx program to run
   CODEO_SBX_IMAGE   a file holding the one-line image pin a sandbox starts from
   CODEO_HOME_CLONE  the explicit fallback home checkout; without it go and done use the home container
@@ -2254,9 +2255,9 @@ ensure_home() {
     dir=$(home_dir)
     base=$(raw_base)
     mkdir -p "$dir" 2>/dev/null || die "could not create $dir"
-    for f in .devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh; do
+    for f in .devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo-worktree.sh; do
         name=${f##*/}
-        case "$name" in codeo-serve.sh | codeo-pool.sh) [[ "$extra" == *" $name "* ]] || continue ;; esac
+        case "$name" in codeo-serve.sh | codeo-pool.sh | codeo-worktree.sh) [[ "$extra" == *" $name "* ]] || continue ;; esac
         [[ -s "$dir/$name" ]] && continue
         # Loaded here, when a download is about to happen and outside the redirected fetch below, so a token that
         # is not valid is noted once on stderr and no lookup runs when every script is installed.
@@ -2648,9 +2649,11 @@ holder_restore() {
 # A local sandbox with no flag goes on only when no pool host may hold the container (exit 3 or 4).
 holder_host=local
 holder_known=""
+holder_kind=container
 pool_holder() {
-    local n=$1 force=${2:-} script rc=0 kinds home
+    local n=$1 force=${2:-} script rc=0 kinds home out
     [[ -z "$holder_known" && "$kind_flag" != sandbox ]] || return 0
+    holder_kind=container
     local shome
     home=$(home_dir 2>/dev/null) || return 0 # a refused home directory is no pool; the local path says why
     shome=$(serve_home)
@@ -2675,16 +2678,17 @@ pool_holder() {
     prog_transient_start "locating #$n across pool hosts..."
     local -a hargs=(holder "$n")
     [[ "$proj_codename" == "$proj_builtin_codename" ]] || hargs+=("$proj_codename")
-    holder_host=$(cd "$home" && CODEO_SERVE_HOME="$shome" CODEO_REPO_URL="${CODEO_REPO_URL:-https://github.com/$proj_repo_slug.git}" bash "$script" "${hargs[@]}" 2>"$holder_errf" </dev/null) || rc=$?
+    out=$(cd "$home" && CODEO_POOL_HOLDER_KIND=1 CODEO_SERVE_HOME="$shome" CODEO_REPO_URL="${CODEO_REPO_URL:-https://github.com/$proj_repo_slug.git}" bash "$script" "${hargs[@]}" 2>"$holder_errf" </dev/null) || rc=$?
     prog_transient_clear
     if [[ "$rc" -ne 0 ]]; then
         holder_host=local
-        if [[ "$rc" -eq 3 || "$rc" -eq 4 ]] && [[ -z "$kind_flag" ]] && kinds=$(host_kinds "$n") && [[ "$kinds" == sandbox ]]; then
+        holder_kind=container
+        if [[ "$rc" -eq 3 || "$rc" -eq 4 ]] && [[ -z "$kind_flag" ]] && kinds=$(host_kinds "$n") && [[ "$kinds" == sandbox || "$kinds" == worktree ]]; then
             cat "$holder_errf" >&2
             holder_restore
             return 0
         fi
-        if [[ "$rc" -eq 3 || "$rc" -eq 4 ]] && [[ -n "$force" || "$kind_flag" == container ]]; then
+        if [[ "$rc" -eq 3 || "$rc" -eq 4 ]] && [[ -n "$force" || "$kind_flag" == container || "$kind_flag" == worktree ]]; then
             cat "$holder_errf" >&2
             holder_restore
             return 0
@@ -2692,6 +2696,12 @@ pool_holder() {
         cat "$holder_errf" >&2
         holder_restore
         exit 1
+    fi
+    holder_host=${out%% *}
+    if [[ "$out" == *" "* ]]; then
+        holder_kind=${out#* }
+    else
+        holder_kind=container
     fi
     cat "$holder_errf" >&2
     holder_restore
@@ -2707,7 +2717,7 @@ pool_holder() {
     fi
 }
 
-# pool_run <host> shell|rm <N> [--force]: run the command on the pool host; its exit status is the result.
+# pool_run <host> shell|rm|open-path <N> [--force]: run the command on the pool host; its exit status is the result.
 pool_run() {
     local rc=0 home shome script
     local -a pargs=()
@@ -2715,7 +2725,10 @@ pool_run() {
     shome=$(serve_home)
     script="$home/codeo-pool.sh"
     [[ -f "$script" ]] || script="$shome/codeo-pool.sh"
-    [[ "$proj_codename" == "$proj_builtin_codename" ]] || pargs=(--project "$proj_codename")
+    [[ "$proj_codename" == "$proj_builtin_codename" ]] || pargs+=(--project "$proj_codename")
+    if [[ "$kind_flag" == worktree || "$holder_kind" == worktree ]]; then
+        pargs+=(--runtime worktree)
+    fi
     (cd "$home" && CODEO_SERVE_HOME="$shome" bash "$script" run ${pargs[@]+"${pargs[@]}"} "$@") || rc=$?
     return "$rc"
 }
@@ -2815,6 +2828,22 @@ serve_valid_target() {
     return 0
 }
 
+# serve_valid_caps <csv>: comma-separated capability tags matching ^[a-z][a-z0-9_-]{0,23}$ with no duplicates.
+serve_valid_caps() {
+    local csv=$1 rest tag seen=","
+    [[ -n "$csv" && "$csv" != ,* && "$csv" != *, && "$csv" != *,,* ]] || return 1
+    rest=$csv
+    while :; do
+        tag=${rest%%,*}
+        [[ "$tag" =~ ^[a-z][a-z0-9_-]{0,23}$ ]] || return 1
+        case "$seen" in *",$tag,"*) return 1 ;; esac
+        seen="$seen$tag,"
+        [[ "$rest" == *,* ]] || break
+        rest=${rest#*,}
+    done
+    return 0
+}
+
 # cmd_serve install|uninstall|check, or add|remove|hosts, or authorize|deauthorize|holds: run codeo-serve.sh (the
 # first group and the last) or codeo-pool.sh (add, remove, hosts) with the verb and its checked arguments, from the
 # home directory. The request word is the forced command's alone and is never accepted here.
@@ -2824,7 +2853,13 @@ cmd_serve() {
     case "$1" in
         install | uninstall | check | hosts | sync) [[ $# -eq 1 ]] || short_usage ;;
         add)
-            [[ $# -eq 3 ]] && serve_valid_name "$2" && serve_valid_target "$3" || short_usage
+            if [[ $# -eq 3 ]]; then
+                serve_valid_name "$2" && serve_valid_target "$3" || short_usage
+            elif [[ $# -eq 5 && "$4" == --caps ]]; then
+                serve_valid_name "$2" && serve_valid_target "$3" && serve_valid_caps "$5" || short_usage
+            else
+                short_usage
+            fi
             ;;
         remove)
             [[ $# -eq 2 ]] && serve_valid_name "$2" || short_usage
@@ -2980,17 +3015,77 @@ sbx_has() {
     return 1
 }
 
-# host_kinds <N>: print container and/or sandbox, one per line, for each that holds issue N on this host, and
-# return 3 when an installed program could not list (it says so on stderr; the other kind still counts). A
-# missing docker or sbx program is skipped silently. A container counts when it is named for the caller
-# (@CODENAME@-<owner>-<N>), or has the legacy name (@CODENAME@-<N>) and an owner label that is the caller's, is empty
-# or cannot be read (owner_gate then gives the verdict); another owner's legacy container does not count. A sandbox
-# counts only when the first column of a row of sbx ls is exactly @CODENAME@-<N>.
+# worktree_script_path: locate an installed codeo-worktree.sh without downloading.
+worktree_script_path() {
+    local d
+    d=$(home_dir 2>/dev/null) || d=""
+    if [[ -n "$d" && -f "$d/codeo-worktree.sh" ]]; then
+        printf '%s\n' "$d/codeo-worktree.sh"
+        return 0
+    fi
+    d=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+    if [[ -f "$d/codeo-worktree.sh" ]]; then
+        printf '%s\n' "$d/codeo-worktree.sh"
+        return 0
+    fi
+    return 1
+}
+
+# workspace_cfg_defaults: load default runtime and capabilities from the project's .codeo/config.json if available.
+ws_cfg_runtime=""
+ws_cfg_caps=""
+workspace_cfg_defaults() {
+    ws_cfg_runtime=""
+    ws_cfg_caps=""
+    command -v jq >/dev/null 2>&1 || return 0
+    local cfg="" d
+    if [[ -n "$proj_path" && -f "$proj_path/.codeo/config.json" ]]; then
+        cfg="$proj_path/.codeo/config.json"
+    else
+        d=$PWD
+        while :; do
+            if [[ -f "$d/.codeo/config.json" ]]; then
+                cfg="$d/.codeo/config.json"
+                break
+            fi
+            [[ "$d" != / && -n "$d" ]] || break
+            d=${d%/*}
+            [[ -n "$d" ]] || d=/
+        done
+    fi
+    [[ -n "$cfg" && -r "$cfg" ]] || return 0
+    grep -qF '"workspace"' "$cfg" 2>/dev/null || return 0
+    local rt caps has_rt has_caps
+    has_rt=$(jq -r 'if (.workspace | type) == "object" and (.workspace | has("runtime")) and .workspace.runtime != null then "1" else "0" end' "$cfg" 2>/dev/null) || has_rt=0
+    if [[ "$has_rt" == 1 ]]; then
+        rt=$(jq -r 'if (.workspace.runtime | type) == "string" then .workspace.runtime else "" end' "$cfg" 2>/dev/null) || rt=""
+        [[ "$rt" == container || "$rt" == worktree ]] || die "$cfg: workspace.runtime must be \"container\" or \"worktree\""
+        ws_cfg_runtime=$rt
+    fi
+    has_caps=$(jq -r 'if (.workspace | type) == "object" and (.workspace | has("capabilities")) and .workspace.capabilities != null then "1" else "0" end' "$cfg" 2>/dev/null) || has_caps=0
+    if [[ "$has_caps" == 1 ]]; then
+        jq -e '(.workspace.capabilities | type) == "array" and (.workspace.capabilities | all(type == "string"))' "$cfg" >/dev/null 2>&1 ||
+            die "$cfg: workspace.capabilities must be an array of capability tag strings"
+        caps=$(jq -r '.workspace.capabilities | join(",")' "$cfg" 2>/dev/null) || caps=""
+        if [[ -n "$caps" ]]; then
+            serve_valid_caps "$caps" || die "$cfg: workspace.capabilities has invalid or duplicate tag(s): '$caps'"
+            ws_cfg_caps=$caps
+        fi
+    fi
+}
+
+# host_kinds <N>: print container, sandbox, and/or worktree, one per line, for each that holds issue N on this host, and
+# return 3 when an installed program could not list (it says so on stderr; the other kind still counts).
 host_kinds() {
-    local name="$proj_codename-$1" cname lname listing failed=0 sbx label
-    cname=$(container_name "$1") || exit 1
-    lname=$(legacy_name "$1")
+    local name="$proj_codename-$1" cname lname listing failed=0 sbx label wt_script
+    if wt_script=$(worktree_script_path 2>/dev/null); then
+        if CODEO_PROJECT_CODENAME="$proj_codename" CODEO_REPO_URL="${CODEO_REPO_URL:-https://github.com/$proj_repo_slug.git}" CODEO_SERVE_HOME="$(serve_home)" bash "$wt_script" holds "$1" >/dev/null 2>&1 </dev/null; then
+            echo worktree
+        fi
+    fi
     if command -v docker >/dev/null 2>&1; then
+        cname=$(container_name "$1") || exit 1
+        lname=$(legacy_name "$1")
         if listing=$(docker ps -a --format '{{.Names}}' 2>&1); then
             if grep -qxF "$cname" <<<"$listing"; then
                 echo container
@@ -3015,7 +3110,7 @@ host_kinds() {
 }
 
 # detect_kind <N> <flag-or-empty>: print the kind to use for an existing issue environment: the flag
-# when given, else the one kind found on the host; die when none or both exist, or when none was
+# when given, else the one kind found on the host; die when none or multiple exist, or when none was
 # found and a listing failed.
 detect_kind() {
     local n=$1 flag=$2 kinds failed=0 cname
@@ -3026,25 +3121,41 @@ detect_kind() {
     cname=$(container_name "$n") || exit 1
     kinds=$(host_kinds "$n") || failed=1
     case "$kinds" in
-        container | sandbox)
-            ((failed == 0)) || die "could not ask docker or sbx whether $cname exists as the other kind; pick one with --container or --sandbox"
+        container | sandbox | worktree)
+            if ((failed != 0)); then
+                if [[ "$kinds" == worktree ]]; then
+                    die "could not ask docker or sbx whether $cname exists as the other kind; pick one with --container, --sandbox or --worktree"
+                fi
+                die "could not ask docker or sbx whether $cname exists as the other kind; pick one with --container or --sandbox"
+            fi
             echo "$kinds"
             ;;
         "")
             ((failed == 0)) || die "could not ask docker or sbx whether $cname exists; fix that, or pick one with --container or --sandbox"
             die "no container $cname or sandbox $proj_codename-$n found; start one with: codeo issue $n"
             ;;
-        *) die "both a container ($cname) and a sandbox ($proj_codename-$n) exist; add --container or --sandbox to pick one" ;;
+        *)
+            if [[ "$kinds" == *worktree* ]]; then
+                die "multiple workspaces exist for #$n ($(tr '\n' ',' <<<"$kinds" | sed 's/,$//')); add --container, --sandbox or --worktree to pick one"
+            fi
+            die "both a container ($cname) and a sandbox ($proj_codename-$n) exist; add --container or --sandbox to pick one"
+            ;;
     esac
 }
 
-# parse_kind_flag <flag>: set kind_flag from --container or --sandbox; usage when the other was
+# parse_kind_flag <flag>: set kind_flag from --container, --sandbox or --worktree; usage when another was
 # already given.
 kind_flag=""
 parse_kind_flag() {
     local k=${1#--}
     [[ -z "$kind_flag" || "$kind_flag" == "$k" ]] || short_usage
     kind_flag=$k
+}
+
+# parse_runtime_flag <val>: set kind_flag from --runtime container|worktree.
+parse_runtime_flag() {
+    [[ "$1" == container || "$1" == worktree ]] || short_usage "--runtime must be container or worktree"
+    parse_kind_flag "--$1"
 }
 
 # take_override <words>: set override_words from the word after --override; usage unless it holds a character that is
@@ -3060,11 +3171,12 @@ need_login() {
     [[ -n "$caller_login" ]] || caller_login=$(owner_raw) || exit 1
 }
 
-# cmd_issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--engine claude|agy] [--yes] [--override <words>]: start
-# work on issue N; --yes and --override are passed on to the script as its last arguments.
+# cmd_issue <N> [<branch>] [--rebuild] [--container|--sandbox|--worktree] [--runtime container|worktree]
+# [--host <name>] [--caps <c1,c2,...>] [--engine claude|agy] [--yes] [--override <words>]: start work on issue N;
+# --yes and --override are passed on to the script as its last arguments.
 cmd_issue() {
     [[ $# -ge 1 ]] || short_usage
-    local n=$1 branch="" rebuild="" yes="" allow_priv="" flag="" a kind
+    local n=$1 branch="" rebuild="" yes="" allow_priv="" flag="" req_host="" req_caps="" a kind
     shift
     valid_number "$n" || short_usage
     while [[ $# -gt 0 ]]; do
@@ -3074,7 +3186,24 @@ cmd_issue() {
             --yes) yes=--yes ;;
             --allow-privileged) allow_priv=--allow-privileged ;;
             --verbose) export CODEO_VERBOSE=1 ;;
-            --container | --sandbox) parse_kind_flag "$a" ;;
+            --container | --sandbox | --worktree) parse_kind_flag "$a" ;;
+            --runtime)
+                [[ $# -ge 2 ]] || short_usage "--runtime needs container or worktree"
+                parse_runtime_flag "$2"
+                shift
+                ;;
+            --host)
+                [[ $# -ge 2 ]] || short_usage "--host needs a pool host name"
+                [[ "$2" == local ]] || serve_valid_name "$2" || short_usage "bad host name '$2'"
+                req_host=$2
+                shift
+                ;;
+            --caps)
+                [[ $# -ge 2 ]] || short_usage "--caps needs comma-separated capability tags"
+                serve_valid_caps "$2" || short_usage "bad capabilities '$2'"
+                req_caps=$2
+                shift
+                ;;
             --engine)
                 [[ "${2:-}" == claude || "${2:-}" == agy ]] || short_usage
                 flag=$2
@@ -3093,37 +3222,90 @@ cmd_issue() {
         esac
         shift
     done
+    workspace_cfg_defaults
     kind=$kind_flag
     if [[ -z "$kind" ]]; then
-        home_dir >/dev/null # saved_default reads the home directory: a refused one ends the command here, once
-        kind=$(saved_default)
+        if [[ -n "$ws_cfg_runtime" ]]; then
+            kind=$ws_cfg_runtime
+        else
+            home_dir >/dev/null # saved_default reads the home directory: a refused one ends the command here, once
+            kind=$(saved_default)
+        fi
     fi
-    [[ "$kind" == container || -z "$rebuild" ]] || short_usage "--rebuild applies only to a container, and the kind here is a sandbox"
-    [[ "$kind" == container || -z "$allow_priv" ]] || short_usage "--allow-privileged applies only to a container, and the kind here is a sandbox"
-    [[ "$kind" == container || -z "$override_words" ]] || short_usage "--override applies only to a container, and the kind here is a sandbox"
+    if [[ -z "$req_caps" && -n "$ws_cfg_caps" ]]; then
+        req_caps=$ws_cfg_caps
+    fi
+    [[ "$kind" == container || -z "$rebuild" ]] || short_usage "--rebuild applies only to a container, and the kind here is a $kind"
+    [[ "$kind" == container || -z "$allow_priv" ]] || short_usage "--allow-privileged applies only to a container, and the kind here is a $kind"
+    [[ "$kind" != sandbox || -z "$override_words" ]] || short_usage "--override applies only to a container or worktree, and the kind here is a sandbox"
+    [[ "$kind" != sandbox || ( -z "$req_host" && -z "$req_caps" ) ]] || short_usage "--host and --caps do not apply to a sandbox"
     engine_resolve "$flag"
     refuse_agy_sandbox issue "$kind"
-    ensure_home
+    if [[ "$kind" == worktree ]]; then
+        ensure_home codeo-worktree.sh
+    else
+        ensure_home
+    fi
     if [[ -z "$branch" ]]; then
         branch=$(find_branch "$n")
         valid_branch "$branch" ||
             die "branch $branch found on origin is not a name codeo accepts; pass a branch: codeo issue $n <branch>"
     fi
-    if [[ "$kind" == container ]]; then
-        local checkout pool_home
-        # A pool host that holds the container is refused (a second one here would duplicate it); with none, the
-        # start is local, and a controller with a pool says so.
+    if [[ "$kind" == container || "$kind" == worktree ]]; then
+        local checkout pool_home picked_host="local" pscript shome
+        # A pool host that holds the issue is refused (a second one here would duplicate it).
         pool_holder "$n" force
-        [[ "$holder_host" == local ]] || die "issue: #$n's container is on $holder_host; enter it with codeo shell $n"
+        if [[ "$holder_host" != local ]]; then
+            if [[ "$holder_kind" == worktree ]]; then
+                die "issue: #$n's worktree is on $holder_host; enter it with codeo shell $n"
+            fi
+            die "issue: #$n's container is on $holder_host; enter it with codeo shell $n"
+        fi
         pool_home=$(serve_home)
+        if [[ -n "$req_host" || -n "$req_caps" ]]; then
+            if [[ "$req_host" == local && -z "$req_caps" ]]; then
+                picked_host=local
+            else
+                ensure_home codeo-pool.sh
+                shome=$pool_home
+                pscript="$(home_dir)/codeo-pool.sh"
+                [[ -f "$pscript" ]] || pscript="$shome/codeo-pool.sh"
+                local -a pick_args=(pick)
+                [[ -z "$req_host" ]] || pick_args+=(--host "$req_host")
+                [[ -z "$req_caps" ]] || pick_args+=(--caps "$req_caps")
+                picked_host=$(cd "$(home_dir)" && CODEO_SERVE_HOME="$shome" bash "$pscript" "${pick_args[@]}") || exit 1
+                if [[ "$picked_host" != local ]]; then
+                    [[ -z "$override_words" ]] || die "--override cannot reach $picked_host; run codeo issue $n $branch --override there"
+                    local -a sargs=(start)
+                    [[ "$proj_codename" == "$proj_builtin_codename" ]] || sargs+=(--project "$proj_codename")
+                    sargs+=(--runtime "$kind" "$picked_host" "$n" "$branch")
+                    (cd "$(home_dir)" && CODEO_SERVE_HOME="$shome" bash "$pscript" "${sargs[@]}")
+                    exit $?
+                fi
+            fi
+        fi
         # go's fallback passes CODEO_ISSUE_QUIET_POOL_NOTE: it has just tried the pool, so the note would mislead.
-        if [[ "$(serve_role)" == controller && -s "$pool_home/pool.conf" && ! -v CODEO_ISSUE_QUIET_POOL_NOTE ]]; then
+        if [[ "$kind" == container && "$(serve_role)" == controller && -s "$pool_home/pool.conf" && ! -v CODEO_ISSUE_QUIET_POOL_NOTE && -z "$req_host" && -z "$req_caps" ]]; then
             echo "codeo: note: starting on this machine; codeo go $n or /codeo:init starts it on a pool host" >&2
         fi
-        checkout=$(local_checkout)
-        if [[ -n "$checkout" ]]; then export CODEO_CHECKOUT="$checkout"; else unset CODEO_CHECKOUT; fi
+        if [[ "$kind" == container ]]; then
+            checkout=$(local_checkout)
+            if [[ -n "$checkout" ]]; then export CODEO_CHECKOUT="$checkout"; else unset CODEO_CHECKOUT; fi
+        else
+            unset CODEO_CHECKOUT
+        fi
     else
         unset CODEO_CHECKOUT
+    fi
+    if [[ "$kind" == worktree ]]; then
+        local wt_script
+        wt_script=$(worktree_script_path) || die "codeo-worktree.sh is not installed"
+        local -a wt_extra=()
+        if [[ -n "$yes" ]]; then wt_extra+=("$yes"); fi
+        if [[ -n "$override_words" ]]; then wt_extra+=(--override "$override_words"); fi
+        CODEO_PROJECT_CODENAME="$proj_codename" CODEO_REPO_URL="${CODEO_REPO_URL:-https://github.com/$proj_repo_slug.git}" CODEO_SERVE_HOME="$(serve_home)" \
+            bash "$wt_script" issue "$n" "$branch" ${wt_extra[@]+"${wt_extra[@]}"}
+        return $?
     fi
     local -a extra=()
     if [[ -n "$allow_priv" ]]; then extra+=("$allow_priv"); fi
@@ -3134,10 +3316,18 @@ cmd_issue() {
 # parse_target <args...>: set target (home or N) and kind_flag from one target and an optional kind
 # flag in either order; usage otherwise.
 target=""
+open_print_path=0
 parse_target() {
+    open_print_path=0
     while [[ $# -gt 0 ]]; do
         case "$1" in
-            --container | --sandbox) parse_kind_flag "$1" ;;
+            --container | --sandbox | --worktree) parse_kind_flag "$1" ;;
+            --runtime)
+                [[ $# -ge 2 ]] || short_usage "--runtime needs container or worktree"
+                parse_runtime_flag "$2"
+                shift
+                ;;
+            --print-path) open_print_path=1 ;;
             --override)
                 [[ $# -ge 2 ]] || short_usage
                 take_override "$2"
@@ -3153,9 +3343,11 @@ parse_target() {
     [[ -n "$target" ]] || short_usage
 }
 
-# cmd_shell home|<N> [--container|--sandbox]: open a shell in the home or issue environment.
+# cmd_shell home|<N> [--container|--sandbox|--worktree] [--runtime container|worktree]: open a shell in the home
+# or issue environment.
 cmd_shell() {
     parse_target "$@"
+    [[ "$open_print_path" == 0 ]] || short_usage
     if [[ "$target" == home ]]; then
         [[ -z "$kind_flag" && -z "$override_words" ]] || short_usage
         engine_for_sync
@@ -3177,15 +3369,23 @@ cmd_shell() {
     [[ "$kind" != sandbox || -z "$override_words" ]] || short_usage "--override applies only to a container, and the kind here is a sandbox"
     local -a extra=()
     if [[ -n "$override_words" ]]; then extra=(--override "$override_words"); fi
+    if [[ "$kind" == worktree ]]; then
+        ensure_home codeo-worktree.sh
+        local wt_script
+        wt_script=$(worktree_script_path) || die "codeo-worktree.sh is not installed"
+        CODEO_PROJECT_CODENAME="$proj_codename" CODEO_REPO_URL="${CODEO_REPO_URL:-https://github.com/$proj_repo_slug.git}" CODEO_SERVE_HOME="$(serve_home)" \
+            bash "$wt_script" shell "$target" ${extra[@]+"${extra[@]}"}
+        return $?
+    fi
     run_script "codeo-$kind.sh" shell "$target" ${extra[@]+"${extra[@]}"}
 }
 
-# cmd_open home|<N> [--container|--sandbox] [--override <words>]: open the home or issue container, or the issue's
-# sandbox, in VS Code.
+# cmd_open home|<N> [--container|--sandbox|--worktree] [--runtime container|worktree] [--override <words>]: open
+# the home or issue workspace in VS Code.
 cmd_open() {
     parse_target "$@"
     if [[ "$target" == home ]]; then
-        [[ -z "$kind_flag" && -z "$override_words" ]] || short_usage
+        [[ -z "$kind_flag" && -z "$override_words" && "$open_print_path" == 0 ]] || short_usage
         engine_for_sync
         ensure_home
         run_script codeo-container.sh open home
@@ -3193,14 +3393,50 @@ cmd_open() {
     valid_number "$target" || short_usage
     [[ "$kind_flag" != sandbox || -z "$override_words" ]] || short_usage "--override applies only to a container, and the kind here is a sandbox"
     ensure_home
+    if ((open_print_path)); then
+        ensure_home codeo-worktree.sh
+        local wt_script
+        wt_script=$(worktree_script_path) || die "codeo-worktree.sh is not installed"
+        CODEO_PROJECT_CODENAME="$proj_codename" CODEO_REPO_URL="${CODEO_REPO_URL:-https://github.com/$proj_repo_slug.git}" CODEO_SERVE_HOME="$(serve_home)" \
+            bash "$wt_script" path "$target"
+        return $?
+    fi
     pool_holder "$target"
-    [[ "$holder_host" == local ]] || die "$proj_codename-$target is on pool host $holder_host; open does not support pool hosts"
+    if [[ "$holder_host" != local ]]; then
+        if [[ "$holder_kind" == worktree || "$kind_flag" == worktree ]]; then
+            [[ -z "$override_words" ]] || die "--override cannot reach $holder_host, which holds $proj_codename-$target; run codeo open $target --override there"
+            local remote_info rtarget rport rpath ruser raddr authority
+            remote_info=$(pool_run "$holder_host" open-path "$target") || exit $?
+            IFS=$'\t' read -r rtarget rport rpath <<<"$remote_info"
+            [[ -n "$rtarget" && -n "$rpath" ]] || die "could not resolve remote worktree path on $holder_host"
+            command -v code >/dev/null 2>&1 || die "VS Code CLI 'code' is not on PATH; open $rpath on $rtarget via Remote-SSH"
+            ruser=${rtarget%%@*}
+            raddr=${rtarget#*@}
+            if [[ "$raddr" == *:*:* && "$raddr" != '['* ]]; then raddr="[$raddr]"; fi
+            if [[ -n "$rport" && "$rport" != 22 ]]; then
+                authority="ssh-remote+$ruser@$raddr:$rport"
+            else
+                authority="ssh-remote+$ruser@$raddr"
+            fi
+            code --remote "$authority" "$rpath"
+            return $?
+        fi
+        die "$proj_codename-$target is on pool host $holder_host; open does not support pool hosts"
+    fi
     local kind
     if [[ "$kind_flag" != sandbox ]]; then need_login; fi
     kind=$(detect_kind "$target" "$kind_flag")
     [[ "$kind" != sandbox || -z "$override_words" ]] || short_usage "--override applies only to a container, and the kind here is a sandbox"
     local -a extra=()
     if [[ -n "$override_words" ]]; then extra=(--override "$override_words"); fi
+    if [[ "$kind" == worktree ]]; then
+        ensure_home codeo-worktree.sh
+        local wt_script
+        wt_script=$(worktree_script_path) || die "codeo-worktree.sh is not installed"
+        CODEO_PROJECT_CODENAME="$proj_codename" CODEO_REPO_URL="${CODEO_REPO_URL:-https://github.com/$proj_repo_slug.git}" CODEO_SERVE_HOME="$(serve_home)" \
+            bash "$wt_script" open "$target" ${extra[@]+"${extra[@]}"}
+        return $?
+    fi
     run_script "codeo-$kind.sh" open "$target" ${extra[@]+"${extra[@]}"}
 }
 
@@ -3418,9 +3654,21 @@ cmd_list() {
         if list_pool_has_hosts; then pooled=1; fi
     fi
     local listing names name state status agent n rows="" failed=0 sbx slug owner kind ws info dir i l
-    local img owner_l repo_l kind_l mounts res b m row detail hdr running=""
+    local img owner_l repo_l kind_l mounts res b m row detail hdr running="" wt_script="" wt_out=""
     local -a kept=() pre=() lines=() stats=() f=() mt=()
-    command -v docker >/dev/null 2>&1 || ((!pool_rows && pooled)) || { ((!pool_rows)) && sbx_prog >/dev/null; } ||
+    if wt_script=$(worktree_script_path 2>/dev/null); then
+        local -a wargs=(list --pool-rows)
+        ((verbose)) && wargs+=(--verbose)
+        wt_out=$(CODEO_PROJECT_CODENAME="$proj_codename" CODEO_REPO_URL="${CODEO_REPO_URL:-https://github.com/$proj_repo_slug.git}" CODEO_SERVE_HOME="$(serve_home)" bash "$wt_script" "${wargs[@]}" 2>/dev/null </dev/null) || wt_out=""
+    fi
+    local wt_active=0 wt_root_d
+    if [[ -n "$wt_script" ]] && command -v git >/dev/null 2>&1; then
+        wt_root_d=${CODEO_WORKTREE_ROOT:-$(home_dir 2>/dev/null)/worktrees}
+        if [[ -n "$wt_out" || "$pool_rows" == 1 || ( -n "$wt_root_d" && -d "$wt_root_d" ) ]]; then
+            wt_active=1
+        fi
+    fi
+    command -v docker >/dev/null 2>&1 || ((wt_active)) || ((!pool_rows && pooled)) || { ((!pool_rows)) && sbx_prog >/dev/null; } ||
         die "neither docker nor sbx is installed: nothing to list"
     if ((!pool_rows)) && ((verbose || pooled)); then
         prog_transient_start "probing containers and pool hosts..."
@@ -3587,6 +3835,14 @@ cmd_list() {
                 done <<<"$info"
             fi
         fi
+    fi
+    if [[ -n "$wt_out" ]]; then
+        while IFS= read -r l; do
+            [[ -n "$l" ]] || continue
+            row=$l
+            if ((pooled && !pool_rows)); then row=$(list_inject_host "$row" local "$verbose"); fi
+            rows+="$row"$'\n'
+        done <<<"$wt_out"
     fi
     if ((pool_rows)); then
         printf '%s' "$rows"
@@ -3879,7 +4135,12 @@ cmd_rm() {
         a=$1
         case "$a" in
             --force) force=1 ;;
-            --container | --sandbox) parse_kind_flag "$a" ;;
+            --container | --sandbox | --worktree) parse_kind_flag "$a" ;;
+            --runtime)
+                [[ $# -ge 2 ]] || short_usage "--runtime needs container or worktree"
+                parse_runtime_flag "$2"
+                shift
+                ;;
             --override)
                 [[ $# -ge 2 ]] || short_usage
                 take_override "$2"
@@ -3903,6 +4164,17 @@ cmd_rm() {
     if [[ "$kind_flag" != sandbox ]]; then need_login; fi
     kind=$(detect_kind "$n" "$kind_flag")
     [[ "$kind" != sandbox || -z "$override_words" ]] || short_usage "--override applies only to a container, and the kind here is a sandbox"
+    if [[ "$kind" == worktree ]]; then
+        ensure_home codeo-worktree.sh
+        local wt_script
+        wt_script=$(worktree_script_path) || die "codeo-worktree.sh is not installed"
+        local -a wt_rm_args=(rm "$n")
+        [[ -z "$force" ]] || wt_rm_args+=(--force)
+        if [[ -n "$override_words" ]]; then wt_rm_args+=(--override "$override_words"); fi
+        CODEO_PROJECT_CODENAME="$proj_codename" CODEO_REPO_URL="${CODEO_REPO_URL:-https://github.com/$proj_repo_slug.git}" CODEO_SERVE_HOME="$(serve_home)" \
+            bash "$wt_script" "${wt_rm_args[@]}"
+        exit $?
+    fi
     if [[ "$kind" == sandbox ]]; then
         ensure_home
         # Stream codeo-sandbox.sh end stderr live via tee while recording it in $errf for the post-exit hint check.
@@ -5439,14 +5711,20 @@ go_start_container() {
     [[ -z "$yes" ]] || issue_args+=(--yes)
     [[ -z "$go_allow_priv" ]] || issue_args+=(--allow-privileged)
     [[ -z "$go_engine_hint" ]] || issue_args+=(--engine "$engine")
+    [[ -z "$go_req_host" ]] || issue_args+=(--host "$go_req_host")
+    [[ -z "$go_req_caps" ]] || issue_args+=(--caps "$go_req_caps")
     local -a child_proj=()
     [[ "$proj_source" == builtin ]] || child_proj=(--project "$proj_codename")
     go_host=local go_name=""
-    if [[ "$kind" == container ]]; then
+    if [[ "$kind" == container || "$kind" == worktree ]]; then
         errf=$(mktemp) || go_fail container "could not create a temporary file"
         go_cap_file=$errf
+        local -a hl_args=(start "$n" "$branch")
+        [[ "$kind" != worktree ]] || hl_args+=(--runtime worktree)
+        [[ -z "$go_req_host" ]] || hl_args+=(--host "$go_req_host")
+        [[ -z "$go_req_caps" ]] || hl_args+=(--caps "$go_req_caps")
         # home-launch.sh's output (stdout stays the three go lines) is captured; --verbose streams it as it comes.
-        go_run_captured "$errf" home_exec bash .devcontainer/scripts/home-launch.sh start "$n" "$branch" || rc=$?
+        go_run_captured "$errf" home_exec bash .devcontainer/scripts/home-launch.sh "${hl_args[@]}" || rc=$?
         if [[ $rc -eq 0 ]]; then
             line=$(grep -h -m1 '^home-launch: started on ' "$errf") || line=""
             go_host=${line#home-launch: started on }
@@ -5454,12 +5732,16 @@ go_start_container() {
                 if go_capture_tail "$errf"; then rm -f "$errf"; fi
                 go_cap_file=""
             fi
-            [[ -n "$line" && -n "$go_host" ]] || go_fail container "home-launch.sh did not say where it started the container; the branch is pushed: it may be running: enter it with codeo shell $n, or see codeo list"
-            go_name=$(container_name "$n") || {
-                if go_capture_tail "$errf"; then rm -f "$errf"; fi
-                go_cap_file=""
-                exit 1
-            }
+            [[ -n "$line" && -n "$go_host" ]] || go_fail container "home-launch.sh did not say where it started the $kind; the branch is pushed: it may be running: enter it with codeo shell $n, or see codeo list"
+            if [[ "$kind" == worktree ]]; then
+                go_name="$proj_codename-$n"
+            else
+                go_name=$(container_name "$n") || {
+                    if go_capture_tail "$errf"; then rm -f "$errf"; fi
+                    go_cap_file=""
+                    exit 1
+                }
+            fi
             return 0
         fi
         if [[ $rc -eq 127 ]]; then
@@ -5508,24 +5790,35 @@ go_start_container() {
     fi
 }
 
-# cmd_go <N> [--container|--sandbox] [--engine claude|agy] [--yes]: start issue N and open its container, running the
-# project's scripts in the home (home_pick), in steps (home, branch, board, leases, init, verify, container); a failed
-# step prints "go: <step>: <reason>" (and, for init and verify, the run's result text) and the later steps do not run.
-# Under agy, init runs only in the home container; a home checkout is refused before anything is read or claimed.
-# Only a Ready card starts; init runs with CODEO_LAUNCH=caller, so the container is started here by go_start_container.
-# Prints "container: <name>" ("sandbox:" for a sandbox), "branch: <branch>" and "host: <name>" (local, or the pool
-# host); everything else goes to stderr. A run that reports permission denials but pushed its one branch is a note,
-# not a failure; a denied run that pushed none stops at init without the sign-out hint.
 cmd_go() {
     local n="" arg yes="" root dir out rc status ready result branch errf berr kind row state res issue
     local -a found=()
     local flag=""
     go_allow_priv=""
+    go_req_host=""
+    go_req_caps=""
     kind_flag=""
     while [[ $# -gt 0 ]]; do
         arg=$1
         case "$arg" in
-            --container | --sandbox) parse_kind_flag "$arg" ;;
+            --container | --sandbox | --worktree) parse_kind_flag "$arg" ;;
+            --runtime)
+                [[ $# -ge 2 ]] || short_usage "--runtime needs container or worktree"
+                parse_runtime_flag "$2"
+                shift
+                ;;
+            --host)
+                [[ $# -ge 2 ]] || short_usage "--host needs a pool host name"
+                [[ "$2" == local ]] || serve_valid_name "$2" || short_usage "bad host name '$2'"
+                go_req_host=$2
+                shift
+                ;;
+            --caps)
+                [[ $# -ge 2 ]] || short_usage "--caps needs comma-separated capability tags"
+                serve_valid_caps "$2" || short_usage "bad capabilities '$2'"
+                go_req_caps=$2
+                shift
+                ;;
             --engine)
                 [[ "${2:-}" == claude || "${2:-}" == agy ]] || short_usage
                 flag=$2
@@ -5544,10 +5837,21 @@ cmd_go() {
     trap 'prog_spin_stop; rm -f "$prog_label_file" "$go_cap_file"' EXIT
     trap 'prog_spin_stop; rm -f "$prog_label_file" "$go_cap_file"; exit 130' INT
     trap 'prog_spin_stop; rm -f "$prog_label_file" "$go_cap_file"; exit 143' TERM
+    workspace_cfg_defaults
     kind=$kind_flag
-    [[ -n "$kind" ]] || kind=$(saved_default)
-    [[ "$kind" == sandbox ]] || kind=container
-    [[ "$kind" == container || -z "$go_allow_priv" ]] || short_usage "--allow-privileged applies only to a container, and the kind here is a sandbox"
+    if [[ -z "$kind" ]]; then
+        if [[ -n "$ws_cfg_runtime" ]]; then
+            kind=$ws_cfg_runtime
+        else
+            kind=$(saved_default)
+        fi
+    fi
+    if [[ -z "$go_req_caps" && -n "$ws_cfg_caps" ]]; then
+        go_req_caps=$ws_cfg_caps
+    fi
+    [[ "$kind" == sandbox || "$kind" == worktree ]] || kind=container
+    [[ "$kind" == container || -z "$go_allow_priv" ]] || short_usage "--allow-privileged applies only to a container, and the kind here is a $kind"
+    [[ "$kind" != sandbox || ( -z "$go_req_host" && -z "$go_req_caps" ) ]] || short_usage "--host and --caps do not apply to a sandbox"
     engine_resolve "$flag"
     go_engine_hint=${flag:+ --engine $flag}
     refuse_agy_sandbox go "$kind"
@@ -5745,11 +6049,18 @@ cmd_done() {
     local n="" arg root out line
     local -a rm_args=() fetch=(git fetch -q origin)
     kind_flag=""
-    for arg in "$@"; do
+    while [[ $# -gt 0 ]]; do
+        arg=$1
         case "$arg" in
-            --container | --sandbox)
+            --container | --sandbox | --worktree)
                 parse_kind_flag "$arg"
                 rm_args+=("$arg")
+                ;;
+            --runtime)
+                [[ $# -ge 2 ]] || short_usage "--runtime needs container or worktree"
+                parse_runtime_flag "$2"
+                rm_args+=("--$2")
+                shift
                 ;;
             -*) short_usage ;;
             *)
@@ -5757,6 +6068,7 @@ cmd_done() {
                 n=$arg
                 ;;
         esac
+        shift
     done
     [[ -n "$n" ]] && valid_number "$n" || short_usage
     need_not_worker "done"
@@ -5854,8 +6166,8 @@ It is the container \fBcodeo shell home\fR opens a shell in.
 It first fast\-forwards the home checkout in the container to origin when that checkout is clean on the base branch; a line starting \fBhome:\fR says what it did or why it did not (\fBCODEO_HOME_SYNC=off\fR skips it).
 It runs only on the controller of a pool; a worker refuses it.
 .TP
-\fBcodeo issue\fR \fIN\fR [\fIbranch\fR] [\fB\-\-rebuild\fR] [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-engine\fR \fBclaude\fR|\fBagy\fR] [\fB\-\-yes\fR] [\fB\-\-verbose\fR] [\fB\-\-allow\-privileged\fR] [\fB\-\-override\fR \fIwords\fR]
-Start a dev container (\fB@CODENAME@\-\fIowner\fB\-\fIN\fR) or an sbx sandbox for issue \fIN\fR on its branch.
+\fBcodeo issue\fR \fIN\fR [\fIbranch\fR] [\fB\-\-rebuild\fR] [\fB\-\-container\fR|\fB\-\-sandbox\fR|\fB\-\-worktree\fR] [\fB\-\-runtime\fR \fBcontainer\fR|\fBworktree\fR] [\fB\-\-host\fR \fIname\fR] [\fB\-\-caps\fR \fIc1,c2,...\fR] [\fB\-\-engine\fR \fBclaude\fR|\fBagy\fR] [\fB\-\-yes\fR] [\fB\-\-verbose\fR] [\fB\-\-allow\-privileged\fR] [\fB\-\-override\fR \fIwords\fR]
+Start a dev container (\fB@CODENAME@\-\fIowner\fB\-\fIN\fR), an sbx sandbox, or an OS\-neutral native git worktree (\fB@CODENAME@\-\fIN\fR) for issue \fIN\fR on its branch.
 The owner is your GitHub login, read with \fBgh api user\fR, so \fBgh\fR must be signed in on the host; the volume has the container's name, the image is \fB@CODENAME@\-dev:\fR\fIcontainer name\fR, and the clone folder inside stays \fB@CODENAME@\-\fIN\fR.
 A container named \fB@CODENAME@\-\fIN\fR is found only when its owner label is your login; one with no owner label, or another owner's, is refused, and so is a volume with no owner label. Remove an unlabelled one with \fBdocker rm\fR or \fBdocker volume rm\fR.
 \fB\-\-override\fR \fIwords\fR, with \fB\-\-rebuild\fR, rebuilds another owner's container; see \fBcodeo rm\fR.
@@ -5864,14 +6176,14 @@ Without \fIbranch\fR codeo looks the branch up on origin.
 Without \fB\-\-container\fR or \fB\-\-sandbox\fR it uses the kind saved by \fBcodeo default\fR, container until one is saved.
 A container starts on this machine: \fBcodeo issue\fR refuses when a pool host holds the container or did not answer, and names that host (a second container here could duplicate the one there; \fBcodeo serve remove\fR \fIname\fR drops an unreachable host), and on a controller with a pool it prints a note that \fBcodeo go\fR starts it on a pool host.
 .TP
-\fBcodeo shell\fR \fBhome\fR|\fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-override\fR \fIwords\fR]
+\fBcodeo shell\fR \fBhome\fR|\fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR|\fB\-\-worktree\fR] [\fB\-\-runtime\fR \fBcontainer\fR|\fBworktree\fR] [\fB\-\-override\fR \fIwords\fR]
 Open a shell in the home dev container, or in the container or sandbox of issue \fIN\fR.
 When both kinds exist for \fIN\fR, say which with \fB\-\-container\fR or \fB\-\-sandbox\fR.
 For \fBhome\fR, the home checkout is fast\-forwarded to origin first when it is clean on the base branch (\fBCODEO_HOME_SYNC=off\fR skips it).
 It refuses (exit 1), starting nothing, a container that belongs to another owner or another repository; \fB\-\-override\fR \fIwords\fR acts on another owner's container, as for \fBcodeo rm\fR (not for \fBhome\fR).
 The home container is \fB@CODENAME@\-\fIowner\fB\-home\fR, and \fBcodeo home\fR refuses another owner's in the same way.
 .TP
-\fBcodeo open\fR \fBhome\fR|\fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-override\fR \fIwords\fR]
+\fBcodeo open\fR \fBhome\fR|\fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR|\fB\-\-worktree\fR] [\fB\-\-runtime\fR \fBcontainer\fR|\fBworktree\fR] [\fB\-\-override\fR \fIwords\fR]
 Open the home dev container, or the container or sandbox of issue \fIN\fR, in VS Code.
 For a container, VS Code attaches to it at its clone folder, \fB/workspaces/@CODENAME@\-\fIN\fR, in one window load.
 When both kinds exist for \fIN\fR, say which with \fB\-\-container\fR or \fB\-\-sandbox\fR.
@@ -5898,14 +6210,14 @@ A stopped container shows the branch its workspace volume was labelled with, as 
 \fB\-\-verbose\fR also lists the caller's workspace volumes that have no container, as rows of kind \fBvolume\fR with the state \fBno container\fR.
 On a pool controller with hosts in \fBpool.conf\fR, \fBcodeo list\fR also queries each worker over your ssh login (bounded by \fBCODEO_POOL_TIMEOUT\fR) for your issue containers and adds a \fBHOST\fR column (\fBlocal\fR for this host and its sandboxes, or the worker's pool name), sorted by issue number then host name; a worker that does not answer is reported on stderr, rows from responding hosts are still printed, and the exit status is 1.
 .TP
-\fBcodeo rm\fR \fIN\fR [\fB\-\-force\fR] [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-override\fR \fIwords\fR]
+\fBcodeo rm\fR \fIN\fR [\fB\-\-force\fR] [\fB\-\-container\fR|\fB\-\-sandbox\fR|\fB\-\-worktree\fR] [\fB\-\-runtime\fR \fBcontainer\fR|\fBworktree\fR] [\fB\-\-override\fR \fIwords\fR]
 Remove the container or sandbox of issue \fIN\fR and record the removal on the issue.
 A container is checked for unsaved work first and kept when it holds some.
 It refuses (exit 1, nothing removed) a container that belongs to another owner or another repository, with or without \fB\-\-force\fR, and with no container listed it refuses in the same way a volume of another owner or repository, or one it cannot read, and prints \fBbelongs to \fIowner\fB; nothing was touched\fR.
 \fB\-\-override\fR \fIwords\fR acts on that owner's container anyway: the words are recorded in the issue's tracking comment, once, before anything changes, and nothing is touched when the record fails.
 \fB\-\-force\fR does not replace it, \fBcodeo home\fR has none, it is not forwarded to a pool host (run the command there), and with a sandbox it is a usage error.
 .TP
-\fBcodeo go\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-engine\fR \fBclaude\fR|\fBagy\fR] [\fB\-\-yes\fR] [\fB\-\-verbose\fR] [\fB\-\-allow\-privileged\fR]
+\fBcodeo go\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR|\fB\-\-worktree\fR] [\fB\-\-runtime\fR \fBcontainer\fR|\fBworktree\fR] [\fB\-\-host\fR \fIname\fR] [\fB\-\-caps\fR \fIc1,c2,...\fR] [\fB\-\-engine\fR \fBclaude\fR|\fBagy\fR] [\fB\-\-yes\fR] [\fB\-\-verbose\fR] [\fB\-\-allow\-privileged\fR]
 Take issue \fIN\fR through its steps: home, branch, board, leases, init, verify, container.
 The home, board, leases, init and container start steps run in the home container (\fB@CODENAME@\-\fIowner\fB\-home\fR), which starts when it is stopped; a home checkout takes its place only when \fBCODEO_HOME_CLONE\fR names one, or when there is no home container and the current directory is one.
 The leases and the container start also run in the home.
@@ -5927,7 +6239,7 @@ The saved \fBcommand()\fR deny rules still refuse a command written as the rule 
 A command a deny rule refuses does not end the run, which goes on without it.
 A call that needs a prompt nobody can answer, such as \fBsudo\fR, ends it: with the branch pushed, \fBcodeo go\fR starts the container and notes that init stopped early, so check the issue's card and record.
 .TP
-\fBcodeo done\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR]
+\fBcodeo done\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR|\fB\-\-worktree\fR] [\fB\-\-runtime\fR \fBcontainer\fR|\fBworktree\fR]
 Prove issue \fIN\fR is finished (issue closed, pull request merged, branch gone from origin), in the home container (a home checkout when \fBCODEO_HOME_CLONE\fR names one; the current directory when it is a home checkout and there is no home container), and only then remove its container or sandbox, as \fBcodeo rm\fR does without \fB\-\-force\fR.
 Once, before the proof, the home checkout is fast\-forwarded to origin when it is clean on the base branch; its \fBhome:\fR line goes to stderr (\fBCODEO_HOME_SYNC=off\fR skips it).
 A failed proof names the first check that failed and removes nothing.
@@ -6027,7 +6339,7 @@ When running another command, the target project resolves in order: \fB\-\-proje
 .TP
 \fBcodeo serve\fR \fBinstall\fR|\fBuninstall\fR|\fBcheck\fR|\fBsync\fR
 .br
-\fBcodeo serve add\fR \fIname\fR \fIuser\fR@\fIaddress\fR[:\fIport\fR]
+\fBcodeo serve add\fR \fIname\fR \fIuser\fR@\fIaddress\fR[:\fIport\fR] [\fB\-\-caps\fR \fIc1,c2,...\fR]
 .br
 \fBcodeo serve remove\fR \fIname\fR
 .br
@@ -6228,6 +6540,9 @@ The container's clone and the proof checks of \fBcodeo rm\fR try the container's
 .TP
 .B CODEO_SERVE_HOME
 Where \fBserve.conf\fR and \fBpool.conf\fR live (default \fB$CODEO_HOME\fR, else \fB~/@CODENAME@\fR when that already exists as a directory and is not a git checkout, else \fB${XDG_DATA_HOME:-~/.local/share}/@CODENAME@\fR).
+.TP
+.B CODEO_WORKTREE_ROOT
+Host directory holding bare mirrors and native git\-worktree issue workspaces (default \fB$CODEO_HOME/worktrees\fR).
 .TP
 .B CODEO_POOL_TIMEOUT
 Seconds a pool host gets to answer a lookup or status call before it is abandoned and reads as \fBdocker did not answer\fR (a positive number; default 20, 0 and anything else is 20).

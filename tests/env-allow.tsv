@@ -7,6 +7,9 @@ CODEO_DOCTOR_STATUS_TIMEOUT	test seam: seconds `doctor.sh` allows `review.sh sta
 CODEO_EXTENSION_POINTS	test seam: replaces the registry `overlay.sh` and `doctor.sh` read (`overlay.sh` says it exists for the tests only)
 CODEO_HOST_ROOT	test seam: a prefix for the absolute Docker Desktop and Homebrew plugin directories `codeo-serve.sh` looks for on macOS (default empty, so `/Applications` and `/opt/homebrew`)
 CODEO_INIT_FETCHED	set by `codeo-init.sh` before it re-runs from the fetched clone, so a second fetch does not happen
+CODEO_LAUNCH_CAPS	internal default for `home-launch.sh --caps`; named in `home-launch.sh --help`
+CODEO_LAUNCH_HOST	internal default for `home-launch.sh --host`; named in `home-launch.sh --help`
+CODEO_LAUNCH_RUNTIME	internal default for `home-launch.sh --runtime`; named in `home-launch.sh --help`
 CODEO_MAC_KILL_GRACE	test seam: tenths of a second `gate-mac.sh` waits after SIGTERM before escalating to SIGKILL (default 30); tests shorten it
 CODEO_MEMINFO	test seam: file `codeo-host.sh` reads the memory size from (default `/proc/meminfo`)
 CODEO_MOUNTINFO	test seam: file `lock.sh` and `devcontainer-start.sh` read mounts from (default `/proc/self/mountinfo`)
@@ -14,7 +17,9 @@ CODEO_NO_MAN_PAGE	set by `codeo` on its own inner calls so they do not install t
 CODEO_PLUGINS_FILE	test seam: replaces `~/.claude/plugins/installed_plugins.json` in `doctor.sh`
 CODEO_PLUGIN_BASE	test seam: stands in for `https://github.com` in `lib/codename.sh`; tests point it at local bare repositories
 CODEO_PLUGIN_ROOT	set by `lib/env.sh` for the scripts; not a setting
+CODEO_POOL_HOLDER_KIND	internal flag set by `codeo` so `codeo-pool.sh holder` prints `<host> worktree` for remote worktree holders; named in `codeo-pool.sh --help`
 CODEO_PROC_VERSION	test seam: file `codeo-serve.sh` reads to tell WSL2 from Linux (default `/proc/version`)
+CODEO_PROJECT_CODENAME	internal project codename override passed by `codeo` and `codeo-serve.sh` to `codeo-worktree.sh`; named in `codeo-worktree.sh --help`
 CODEO_PROJECT_ROOT	set by `lib/env.sh` for the scripts; not a setting
 CODEO_PROMPT_TTY	test seam: stands in for a terminal in `lib/prompt.sh`
 CODEO_RELEASE_CONFIRM	test seam: forces the interactive [y/N] prompt in `tools/release.sh publish` even without a TTY (unless `--yes`); named in that script's own `--help`
@@ -30,3 +35,4 @@ CODEO_STATUS_TIMEOUT	test seam: seconds `review.sh status` allows the `agy usage
 CODEO_TEST_BASH_VERSION	test seam: replaces `BASH_VERSINFO` in `install.sh`, for the tests only
 CODEO_TODAY	test seam: replaces today's date in `inflight.sh` and `intake.sh`
 CODEO_TRACK_TTY	test seam: makes `codeo-track.sh confirm` read stdin instead of a terminal; named in that script's own `--help`
+CODEO_WORKTREE_SHELL	test seam: overrides the login shell `codeo-worktree.sh shell` launches; named in `codeo-worktree.sh --help`

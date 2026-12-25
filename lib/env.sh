@@ -111,6 +111,9 @@
 #   cloud{gcp{allowedProjects[]}}  optional GCP dev-project allowlist guardrail checked by host launch, container start
 #                           (gcp-guard.sh), and /codeo:doctor: fails closed when GCP credentials are mounted/active and
 #                           the active GCP project is outside cloud.gcp.allowedProjects.
+#   workspace{runtime,capabilities[]}  optional default issue workspace runtime ("container" default or "worktree")
+#                           and required pool host capability tags (lowercase tags matching ^[a-z][a-z0-9_-]{0,23}$)
+#                           read by codeo issue|go and validated by /codeo:doctor.
 
 CODEO_PLUGIN_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # Failure leaves the root empty rather than aborting the sourcing script; codeo_cfg then says why.

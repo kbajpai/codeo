@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 13
+# codeo-template: 18
 # The home container's client for the host service (codeo-serve.sh on the host). It asks the host over
 # ssh to start or report an issue's dev container, with the key, known_hosts and client.conf that the
 # host's `codeo-serve.sh install` put on the volume mounted at ~/.config/codeo-serve. It needs only ssh
@@ -15,7 +15,7 @@ NAME
   home-launch.sh - ask the host service to start an issue's dev container
 
 SYNOPSIS
-  home-launch.sh start <N> <branch>
+  home-launch.sh start <N> <branch> [--runtime container|worktree] [--host <name>] [--caps <c1,c2,...>]
   home-launch.sh status <N>
   home-launch.sh ping
 
@@ -63,6 +63,9 @@ ENVIRONMENT
   CODEO_LAUNCH     "caller": start prints "home-launch: left to the caller" and exits 3 before reading any
                    configuration, so a caller that starts the container itself (codeo go) is not preempted;
                    status and ping ignore it, and any other value or none changes nothing
+  CODEO_LAUNCH_RUNTIME  default runtime ("container" or "worktree") when --runtime is not passed
+  CODEO_LAUNCH_HOST     default pool host name when --host is not passed
+  CODEO_LAUNCH_CAPS     default comma-separated capability tags when --caps is not passed
 
 EXAMPLES
   home-launch.sh ping
@@ -73,7 +76,7 @@ HELP
 # usage: print the usage on stderr and exit 2.
 usage() {
     {
-        echo 'usage: home-launch.sh start <N> <branch> | status <N> | ping'
+        echo 'usage: home-launch.sh start <N> <branch> [--runtime container|worktree] [--host <name>] [--caps <c1,c2,...>] | status <N> | ping'
         echo "Try 'home-launch.sh --help' for more information."
     } >&2
     exit 2
@@ -95,6 +98,35 @@ valid_name() { [[ "$1" =~ ^[A-Za-z0-9._][A-Za-z0-9._-]*$ ]]; }
 # valid_codename <name>: 2-30 lowercase letters, digits and single hyphens, starting with a letter.
 valid_codename() { [[ "$1" =~ ^[a-z][a-z0-9]*(-[a-z0-9]+)*$ && ${#1} -ge 2 && ${#1} -le 30 ]]; }
 
+# valid_caps <csv>: comma-separated capability tags matching ^[a-z][a-z0-9_-]{0,23}$ with no duplicates.
+valid_caps() {
+    local csv=$1 rest tag seen=","
+    [[ -n "$csv" && "$csv" != ,* && "$csv" != *, && "$csv" != *,,* ]] || return 1
+    rest=$csv
+    while :; do
+        tag=${rest%%,*}
+        [[ "$tag" =~ ^[a-z][a-z0-9_-]{0,23}$ ]] || return 1
+        case "$seen" in *",$tag,"*) return 1 ;; esac
+        seen="$seen$tag,"
+        [[ "$rest" == *,* ]] || break
+        rest=${rest#*,}
+    done
+    return 0
+}
+
+# caps_match <host-caps-csv> <req-caps-csv>: return 0 when every required capability tag appears in host-caps-csv.
+caps_match() {
+    local have=",$1," rest=$2 tag
+    [[ -n "$rest" ]] || return 0
+    while :; do
+        tag=${rest%%,*}
+        case "$have" in *",$tag,"*) ;; *) return 1 ;; esac
+        [[ "$rest" == *,* ]] || break
+        rest=${rest#*,}
+    done
+    return 0
+}
+
 # Arguments: help wins anywhere before a lone --.
 for a in "$@"; do
     [[ "$a" == -- ]] && break
@@ -103,27 +135,75 @@ for a in "$@"; do
         exit 0
     fi
 done
-if [[ "${1:-}" == -- ]]; then shift; fi
 
-verb=${1:-}
+req_runtime=${CODEO_LAUNCH_RUNTIME:-container}
+req_host=${CODEO_LAUNCH_HOST:-}
+req_caps=${CODEO_LAUNCH_CAPS:-}
+
+pos_n=0
+seen_dd=0
+while [[ $# -gt 0 ]]; do
+    if ((seen_dd == 0)); then
+        case "$1" in
+            --) seen_dd=1; shift; continue ;;
+            --runtime)
+                [[ $# -ge 2 ]] || usage
+                req_runtime=$2
+                shift 2
+                continue
+                ;;
+            --host)
+                [[ $# -ge 2 ]] || usage
+                req_host=$2
+                shift 2
+                continue
+                ;;
+            --caps)
+                [[ $# -ge 2 ]] || usage
+                req_caps=$2
+                shift 2
+                continue
+                ;;
+            --*) usage ;;
+        esac
+    fi
+    pos[pos_n]=$1
+    pos_n=$((pos_n + 1))
+    shift
+done
+
+[[ "$req_runtime" == container || "$req_runtime" == worktree ]] || refuse "invalid runtime '$req_runtime' (expected container or worktree)"
+if [[ -n "$req_host" ]]; then
+    [[ "$req_host" == local || "$req_host" =~ ^[a-z][a-z0-9-]{0,23}$ ]] || refuse "invalid host name '$req_host'"
+fi
+if [[ -n "$req_caps" ]]; then
+    valid_caps "$req_caps" || refuse "invalid capabilities '$req_caps'"
+fi
+
+verb=${pos[0]:-}
 case "$verb" in
     start)
-        [[ $# -eq 3 ]] || usage
-        valid_number "$2" || refuse "the issue number must be a positive integer"
-        valid_branch "$3" || refuse "the branch name is not valid"
-        words[0]=$verb words[1]=$2 words[2]=$3
+        [[ $pos_n -eq 3 ]] || usage
+        valid_number "${pos[1]}" || refuse "the issue number must be a positive integer"
+        valid_branch "${pos[2]}" || refuse "the branch name is not valid"
+        if [[ "$req_runtime" == worktree ]]; then
+            words[0]=start-worktree
+        else
+            words[0]=start
+        fi
+        words[1]=${pos[1]} words[2]=${pos[2]}
         if [[ "${CODEO_LAUNCH:-}" == caller ]]; then
             echo 'home-launch: left to the caller' >&2
             exit 3
         fi
         ;;
     status)
-        [[ $# -eq 2 ]] || usage
-        valid_number "$2" || refuse "the issue number must be a positive integer"
-        words[0]=$verb words[1]=$2
+        [[ $pos_n -eq 2 ]] || usage
+        valid_number "${pos[1]}" || refuse "the issue number must be a positive integer"
+        words[0]=$verb words[1]=${pos[1]}
         ;;
     ping)
-        [[ $# -eq 1 ]] || usage
+        [[ $pos_n -eq 1 ]] || usage
         words[0]=$verb
         ;;
     *) usage ;;
@@ -197,24 +277,39 @@ pool_timeout() {
 }
 # pool_main: the pool path, used when pool.conf exists. Never returns.
 pool_main() {
-    local line name user address port extra n=0 i seen=" "
-    local pname puser paddr pport pdown pline qwords
+    local line name user address port caps extra n=0 i seen=" "
+    local pname puser paddr pport pcaps pmatch pdown pline qwords
     while IFS= read -r line || [[ -n "$line" ]]; do
         [[ -n "${line//[[:space:]]/}" && "$line" != '#'* ]] || continue
-        name="" user="" address="" port="" extra=""
+        name="" user="" address="" port="" caps="" extra=""
         # shellcheck disable=SC2162 # a backslash in a line is data, and is refused below
-        read name user address port extra <<<"$line" || true
+        read name user address port caps extra <<<"$line" || true
         [[ "$name" =~ ^[a-z][a-z0-9-]{0,23}$ && "$seen" != *" $name "* ]] || refuse "pool.conf has an invalid name"
         [[ "$user" =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ ]] || refuse "pool.conf has an invalid user"
         [[ "$address" =~ ^[A-Za-z0-9._:-]+$ && "$address" != -* ]] || refuse "pool.conf has an invalid address"
         [[ "$port" =~ ^[1-9][0-9]{0,4}$ && -z "$extra" ]] || refuse "pool.conf has an invalid port"
+        if [[ -n "$caps" ]]; then
+            [[ "$caps" == caps=* ]] && valid_caps "${caps#caps=}" || refuse "pool.conf has an invalid capabilities field"
+        fi
         seen="$seen$name "
-        pname[n]=$name puser[n]=$user paddr[n]=$address pport[n]=$port
+        pname[n]=$name puser[n]=$user paddr[n]=$address pport[n]=$port pcaps[n]=${caps#caps=}
+        pmatch[n]=1
+        if [[ -n "$req_host" && "$name" != "$req_host" ]]; then pmatch[n]=0; fi
+        if [[ -n "$req_caps" ]] && ! caps_match "${pcaps[n]}" "$req_caps"; then pmatch[n]=0; fi
         n=$((n + 1))
     done <"$poolconf"
     if ((n == 0)); then
         echo "home-launch: no host service configured" >&2
         exit 3
+    fi
+    local matched_count=0
+    if [[ "$verb" == start ]]; then
+        for ((i = 0; i < n; i++)); do
+            [[ "${pmatch[i]}" != 1 ]] || matched_count=$((matched_count + 1))
+        done
+        if ((matched_count == 0)); then
+            refuse "no pool host matches${req_host:+ host '$req_host'}${req_caps:+ capabilities [$req_caps]}"
+        fi
     fi
 
     tmp=$(mktemp -d)
@@ -267,7 +362,12 @@ pool_main() {
             # A host that refuses (an older service, a key it does not accept, a refused status or ping) is up but cannot
             # take the start either: it is skipped (3), and the listings show its line as it came.
             if [[ "${pline[i]}" == "serve: "*" docker unavailable" ]]; then
-                pdown[i]=2
+                if [[ "$verb" == start && "$req_runtime" == worktree ]]; then
+                    pdown[i]=0
+                    usable=$((usable + 1))
+                else
+                    pdown[i]=2
+                fi
             elif [[ "${pline[i]}" == "serve: refused" || "${pline[i]}" == "serve: refused: "* ]]; then
                 pdown[i]=3
             else
@@ -299,6 +399,13 @@ pool_main() {
         state=${rest%% *}
         case "$state" in
             missing) ;;
+            docker)
+                # Under worktree runtime, "serve: <name> docker unavailable" means no worktree exists on the host.
+                if [[ "$req_runtime" != worktree || "$rest" != "docker unavailable" ]]; then
+                    echo "${pline[i]}" >&2
+                    refuse "${pname[i]} gave an answer that is not a container state"
+                fi
+                ;;
             stopped | running)
                 refuse "#${words[1]} is already on ${pname[i]} ($container $state)"
                 ;;
@@ -316,11 +423,14 @@ pool_main() {
         if [[ "${pdown[i]}" == 3 ]]; then echo "home-launch: skipped ${pname[i]}: ${pline[i]#serve: }" >&2; fi
     done
     if ((usable == 0)); then
+        if [[ -n "$req_host" || -n "$req_caps" ]]; then
+            refuse "no matching pool host answered${req_host:+ for host '$req_host'}${req_caps:+ for capabilities [$req_caps]}"
+        fi
         echo "home-launch: no host answered" >&2
         exit 3
     fi
 
-    # The cursor holds the name used last; the first healthy host after it in file order gets the start.
+    # The cursor holds the name used last; the first healthy matching host after it in file order gets the start.
     local state_file=${CODEO_POOL_STATE:-/workspaces/.codeo-pool} last="" first=0 chosen=-1 k
     if [[ -r "$state_file" ]]; then IFS= read -r last <"$state_file" || true; fi
     for ((i = 0; i < n; i++)); do
@@ -328,11 +438,18 @@ pool_main() {
     done
     for ((k = 0; k < n; k++)); do
         i=$(((first + k) % n))
-        if [[ "${pdown[i]}" == 0 ]]; then
+        if [[ "${pdown[i]}" == 0 && "${pmatch[i]}" == 1 ]]; then
             chosen=$i
             break
         fi
     done
+    if ((chosen < 0)); then
+        if [[ -n "$req_host" || -n "$req_caps" ]]; then
+            refuse "no matching pool host answered${req_host:+ for host '$req_host'}${req_caps:+ for capabilities [$req_caps]}"
+        fi
+        echo "home-launch: no host answered" >&2
+        exit 3
+    fi
     # The cursor moves to the chosen host before the start: a host whose start fails must not be chosen again by every
     # later start (the request is still not retried on another host).
     if ! { printf '%s\n' "${pname[chosen]}" >"$state_file"; } 2>/dev/null; then
@@ -359,17 +476,29 @@ pool_main() {
 if [[ -f "$poolconf" ]]; then pool_main; fi
 
 # client.conf is read with a line loop, never sourced.
-user="" host="" port=""
+user="" host="" port="" client_caps=""
 while IFS='=' read -r k v || [[ -n "$k" ]]; do
     case "$k" in
         user) user=$v ;;
         host) host=$v ;;
         port) port=$v ;;
+        capabilities) client_caps=$v ;;
     esac
 done <"$conf"
 valid_name "$user" || refuse "client.conf has an invalid user"
 valid_name "$host" || refuse "client.conf has an invalid host"
 [[ "$port" =~ ^[1-9][0-9]{0,4}$ ]] || refuse "client.conf has an invalid port"
+if [[ -n "$client_caps" ]]; then
+    valid_caps "$client_caps" || refuse "client.conf has invalid capabilities"
+fi
+if [[ "$verb" == start ]]; then
+    if [[ -n "$req_host" && "$req_host" != local && "$req_host" != "$host" ]]; then
+        refuse "no pool host matches host '$req_host'"
+    fi
+    if [[ -n "$req_caps" ]] && ! caps_match "$client_caps" "$req_caps"; then
+        refuse "no host matches capabilities [$req_caps]"
+    fi
+fi
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

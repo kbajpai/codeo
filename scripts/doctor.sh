@@ -55,6 +55,8 @@
 #                    directory; ok when a host answers, unverified when none does, fail on a malformed or refused
 #                    configuration.
 #   image            inside a container, whether the image was built from the Dockerfile in the clone.
+#   workspace        only when .workspace is present in .codeo/config.json: validates workspace.runtime and
+#                    workspace.capabilities[].
 # Every GitHub read is `gh api` except the board check's `gh project view`, which is GraphQL-backed; nothing uses the
 # GraphQL-backed `gh issue|pr|run`.
 # The ruleset check reads the effective rules for the base branch from
@@ -1562,6 +1564,17 @@ if [[ $config_ok -eq 1 ]]; then
         fail:\ *) report fail cloud-gcp "${gcp_line#fail: }" ;;
         *) [[ $gcp_rc -eq 0 ]] || report fail cloud-gcp "${gcp_line:-cloud-gcp check failed}" ;;
     esac
+fi
+
+# workspace: only when .workspace is present in .codeo/config.json.
+if [[ $config_ok -eq 1 ]]; then
+    ws_rc=0
+    ws_out=$(codeo_validate_workspace_config "$CODEO_STATE_DIR/config.json") || ws_rc=$?
+    if [[ $ws_rc -eq 0 ]]; then
+        report ok workspace "$ws_out"
+    elif [[ $ws_rc -eq 1 ]]; then
+        report fail workspace "$ws_out"
+    fi
 fi
 
 if [[ $markdown -eq 1 ]]; then

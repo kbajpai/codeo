@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 38
+# codeo-template: 40
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -7,7 +7,7 @@
 # material and host data reach docker only on stdin, to a constant script; nothing from pool.conf reaches a shell
 # unquoted (each field is checked against a strict rule on every read).
 #
-#   codeo-pool.sh add <name> <user>@<address>[:<port>] | remove <name> | hosts | sync | holder <N> | run <host> shell|rm <N> [--force] | list [--verbose]
+#   codeo-pool.sh add <name> <user>@<address>[:<port>] [--caps <c1,c2,...>] | remove <name> | hosts | sync | holder [--kind] <N> | run [--project <cn>] [--runtime container|worktree] <host> shell|rm|open-path <N> [--force] | start [--project <cn>] [--runtime container|worktree] <host> <N> <branch> | pick [--host <name>] [--caps <c1,c2,...>] | list [--verbose]
 set -euo pipefail
 export LC_ALL=C
 
@@ -20,7 +20,7 @@ die() {
 # usage: print the usage on stderr and exit 2.
 usage() {
     {
-        echo 'usage: codeo-pool.sh add <name> <user>@<address>[:<port>] | remove <name> | hosts | sync | holder <N> | run <host> shell|rm <N> [--force] | list [--verbose]'
+        echo 'usage: codeo-pool.sh add <name> <user>@<address>[:<port>] [--caps <c1,c2,...>] | remove <name> | hosts | sync | holder [--kind] <N> | run [--project <cn>] [--runtime container|worktree] <host> shell|rm|open-path <N> [--force] | start [--project <cn>] [--runtime container|worktree] <host> <N> <branch> | pick [--host <name>] [--caps <c1,c2,...>] | list [--verbose]'
         echo "Try 'codeo-pool.sh --help' for more information."
     } >&2
     exit 2
@@ -86,6 +86,7 @@ ENVIRONMENT
   CODEO_POOL_TIMEOUT seconds a pool host gets to answer holder's lookup before it is abandoned (a positive number of seconds; default 20, 0 and anything else is 20)
   CODEO_TRACK       the codeo-track.sh holder reads the tracking comment with (default: the one beside this script)
   CODEO_REPO_URL    the repository whose issue comments holder reads (default https://github.com/@REPO_SLUG@.git)
+  CODEO_POOL_HOLDER_KIND  set to 1 by codeo so holder prints "<host> worktree" for remote worktree holders
 
 EXAMPLES
   codeo-pool.sh add b eng@192.0.2.10
@@ -97,6 +98,22 @@ HELP
 # valid_pool_name <name>: a host's name in the pool. Keep in step with codeo-serve.sh.
 valid_pool_name() {
     [[ "$1" =~ ^[a-z][a-z0-9-]{0,23}$ ]]
+}
+
+# valid_caps <csv>: comma-separated capability tags matching ^[a-z][a-z0-9_-]{0,23}$ with no duplicates.
+valid_caps() {
+    local csv=$1 rest tag seen=","
+    [[ -n "$csv" && "$csv" != ,* && "$csv" != *, && "$csv" != *,,* ]] || return 1
+    rest=$csv
+    while :; do
+        tag=${rest%%,*}
+        [[ "$tag" =~ ^[a-z][a-z0-9_-]{0,23}$ ]] || return 1
+        case "$seen" in *",$tag,"*) return 1 ;; esac
+        seen="$seen$tag,"
+        [[ "$rest" == *,* ]] || break
+        rest=${rest#*,}
+    done
+    return 0
 }
 
 # valid_user, valid_address, valid_port: the rules for the other fields of a pool entry.
@@ -271,26 +288,33 @@ pool_conf() { echo "$(serve_home)/pool.conf"; }
 pool_known_hosts() { echo "$(serve_home)/pool.known_hosts"; }
 serve_known_hosts() { echo "$(serve_home)/serve.known_hosts"; }
 
-# pool_lines: print the entries of pool.conf ("<name> <user> <address> <port>"), each field checked, or die. Comments
+# pool_lines: print the entries of pool.conf ("<name> <user> <address> <port>[ caps=<c1,c2>]"), each field checked, or die. Comments
 # and blank lines are skipped; a name repeated or "local" is refused.
 pool_lines() {
-    local f line name user address port extra seen=" "
+    local f line name user address port caps extra seen=" "
     f=$(pool_conf)
     [[ -f "$f" ]] || return 0
     while IFS= read -r line || [[ -n "$line" ]]; do
         [[ -n "${line//[[:space:]]/}" && "$line" != '#'* ]] || continue
-        name="" user="" address="" port="" extra=""
+        name="" user="" address="" port="" caps="" extra=""
         # shellcheck disable=SC2162 # a backslash in a line is data, and is refused below
-        read name user address port extra <<<"$line" || true
+        read name user address port caps extra <<<"$line" || true
         [[ -z "$extra" && -n "$port" ]] || die "pool.conf: a line does not have four fields: $line"
         valid_pool_name "$name" || die "pool.conf: bad name '$name'"
         [[ "$name" != local ]] || die "pool.conf: the name local is reserved for this machine"
         valid_user "$user" || die "pool.conf: bad user for $name"
         valid_address "$address" || die "pool.conf: bad address for $name"
         valid_port "$port" || die "pool.conf: bad port for $name"
+        if [[ -n "$caps" ]]; then
+            [[ "$caps" == caps=* ]] && valid_caps "${caps#caps=}" || die "pool.conf: bad capabilities for $name"
+        fi
         case "$seen" in *" $name "*) die "pool.conf: the name $name is listed twice" ;; esac
         seen="$seen$name "
-        printf '%s %s %s %s\n' "$name" "$user" "$address" "$port"
+        if [[ -n "$caps" ]]; then
+            printf '%s %s %s %s %s\n' "$name" "$user" "$address" "$port" "$caps"
+        else
+            printf '%s %s %s %s\n' "$name" "$user" "$address" "$port"
+        fi
     done <"$f"
 }
 
@@ -369,16 +393,25 @@ need_local_key() {
 
 # cmd_sync: write the pool and known_hosts to the volume on stdin.
 cmd_sync() {
-    local entries lines="" count=0 line name user address port lu lp kh hosts_text="" hk
+    local entries lines="" count=0 line name user address port lu lp lcaps kh hosts_text="" hk
     entries=$(pool_lines) || exit 1
     need_local_key
     need_docker
     lu=$(local_entry) || exit 1
+    lcaps=$(conf_value capabilities)
+    lcaps=${lcaps//$'\r'/}
+    if [[ -n "$lcaps" ]]; then
+        valid_caps "$lcaps" || die "serve.conf has invalid capabilities '$lcaps'"
+    fi
     # A pool of this machine alone is the single-host path: local is written only beside another host.
     if [[ -n "$lu" && -n "$entries" ]]; then
         lp=${lu#* }
         lu=${lu% *}
-        lines="local $lu host.docker.internal $lp"$'\n'
+        if [[ -n "$lcaps" ]]; then
+            lines="local $lu host.docker.internal $lp caps=$lcaps"$'\n'
+        else
+            lines="local $lu host.docker.internal $lp"$'\n'
+        fi
         count=1
     fi
     if [[ -n "$entries" ]]; then
@@ -469,12 +502,37 @@ end_newline() {
     printf '\n' >>"$1"
 }
 
-# cmd_add <name> <user>@<address>[:<port>]
+# cmd_add <name> <user>@<address>[:<port>] [--caps <c1,c2,...>]
 cmd_add() {
     need_controller add
-    local name=$1 target=$2 user address port=22 rest entries answer line platform="" hk_type="" hk_blob="" authorized=""
+    local name="" target="" caps="" user address port=22 rest entries answer line platform="" hk_type="" hk_blob="" authorized=""
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --caps)
+                [[ $# -ge 2 ]] || usage
+                [[ -z "$caps" ]] || usage
+                caps=$2
+                shift 2
+                ;;
+            -*) usage ;;
+            *)
+                if [[ -z "$name" ]]; then
+                    name=$1
+                elif [[ -z "$target" ]]; then
+                    target=$1
+                else
+                    usage
+                fi
+                shift
+                ;;
+        esac
+    done
+    [[ -n "$name" && -n "$target" ]] || usage
     valid_pool_name "$name" || die "bad name: a lowercase letter, then lowercase letters, digits and -, at most 24 characters"
     [[ "$name" != local ]] || die "the name local is reserved for this machine"
+    if [[ -n "$caps" ]]; then
+        valid_caps "$caps" || die "bad capabilities '$caps': comma-separated tags matching ^[a-z][a-z0-9_-]{0,23}$ with no duplicates"
+    fi
     [[ "$target" == *@* ]] || die "the host is <user>@<address>[:<port>]"
     user=${target%%@*}
     rest=${target#*@}
@@ -495,8 +553,8 @@ cmd_add() {
     valid_port "$port" || die "bad port"
     entries=$(pool_lines) || exit 1
     need_local_key
-    local en ea ep
-    while read -r en _ ea ep; do
+    local en ea ep _ecaps
+    while read -r en _ ea ep _ecaps; do
         [[ "$en" != "$name" ]] || die "the name $name is already in the pool"
         [[ -z "$en" || "$(printf '%s' "$ea" | tr 'A-Z' 'a-z')" != "$(printf '%s' "$address" | tr 'A-Z' 'a-z')" || "$ep" != "$port" ]] || die "$address:$port is already in the pool as $en"
     done <<<"$entries"
@@ -533,7 +591,11 @@ cmd_add() {
     trap 'restore_pool "$snap" "$pc" "$pk"; exit 1' INT TERM HUP
     end_newline "$pc"
     end_newline "$pk"
-    printf '%s %s %s %s\n' "$name" "$user" "$address" "$port" >>"$pc"
+    if [[ -n "$caps" ]]; then
+        printf '%s %s %s %s caps=%s\n' "$name" "$user" "$address" "$port" "$caps" >>"$pc"
+    else
+        printf '%s %s %s %s\n' "$name" "$user" "$address" "$port" >>"$pc"
+    fi
     printf '%s %s %s\n' "$(spec_of "$address" "$port")" "$hk_type" "$hk_blob" >>"$pk"
     if ! (cmd_sync); then
         restore_pool "$snap" "$pc" "$pk"
@@ -543,7 +605,11 @@ cmd_add() {
     trap - INT TERM HUP
     rm -rf "$snap"
     register_projects_on "$user" "$address" "$port" "$name"
-    echo "pool: added $name ($platform)"
+    if [[ -n "$caps" ]]; then
+        echo "pool: added $name ($platform) [$caps]"
+    else
+        echo "pool: added $name ($platform)"
+    fi
 }
 
 # cmd_remove <name>
@@ -552,7 +618,7 @@ cmd_remove() {
     local name=$1 entries line n u a p="" found=0 spec new line2 f
     valid_pool_name "$name" || die "bad name"
     entries=$(pool_lines) || exit 1
-    while read -r n u a p; do
+    while read -r n u a p _caps; do
         [[ "$n" == "$name" ]] && { found=1; break; }
     done <<<"$entries"
     [[ "$found" == 1 ]] || die "$name is not in the pool"
@@ -560,8 +626,8 @@ cmd_remove() {
     need_docker
     public_key
     # Another entry on the same address and port still needs the shared key there and the host key here.
-    local shared=0 n2 a2 p2
-    while read -r n2 _ a2 p2; do
+    local shared=0 n2 a2 p2 _c2
+    while read -r n2 _ a2 p2 _c2; do
         [[ "$n2" != "$name" && "$a2" == "$a" && "$p2" == "$p" ]] && shared=1
     done <<<"$entries"
     if [[ "$shared" == 0 ]] && ! remote "$u" "$a" "$p" "deauthorize $pk_type $pk_blob" >/dev/null; then
@@ -588,23 +654,46 @@ cmd_remove() {
     echo "pool: removed $name"
 }
 
-# cmd_hosts: print "<name> <user>@<address>:<port>" per host, this machine first when it has serve.conf.
+# cmd_hosts: print "<name> <user>@<address>:<port>[ [<caps>]]" per host, this machine first when it has serve.conf.
 cmd_hosts() {
     need_controller hosts
-    local entries lu n u a p
+    local entries lu lcaps n u a p caps
     entries=$(pool_lines) || exit 1
     lu=$(local_entry) || exit 1
-    if [[ -n "$lu" ]]; then echo "local ${lu% *}@host.docker.internal:${lu#* }"; fi
-    while read -r n u a p; do
-        [[ -z "$n" ]] || echo "$n $u@$a:$p"
+    lcaps=$(conf_value capabilities)
+    lcaps=${lcaps//$'\r'/}
+    if [[ -n "$lcaps" ]]; then valid_caps "$lcaps" || die "serve.conf has invalid capabilities '$lcaps'"; fi
+    if [[ -n "$lu" ]]; then
+        if [[ -n "$lcaps" ]]; then
+            echo "local ${lu% *}@host.docker.internal:${lu#* } [$lcaps]"
+        else
+            echo "local ${lu% *}@host.docker.internal:${lu#* }"
+        fi
+    fi
+    while read -r n u a p caps; do
+        [[ -z "$n" ]] && continue
+        if [[ -n "$caps" ]]; then
+            echo "$n $u@$a:$p [${caps#caps=}]"
+        else
+            echo "$n $u@$a:$p"
+        fi
     done <<<"$entries"
 }
 
-# local_has <N>: succeed when this machine's docker lists a container of the issue that is the caller's: named for the login,
-# or the legacy @CODENAME@-<N> whose codeo.owner label is the login (any case; the rule `owner_is_mine` in .devcontainer/codeo
-# uses). A machine with no docker has none (1); a docker that does not answer is 2.
+# local_has <N> [<codename>]: succeed when this machine holds a worktree or docker container of the issue that is the
+# caller's. Sets local_has_kind to worktree or container on success. A machine with no docker and no worktree returns 1;
+# a docker that does not answer returns 2 when no local worktree holds the issue.
+local_has_kind=container
 local_has() {
-    local cn=${2:-@CODENAME@} listing slug raw label a b
+    local cn=${2:-@CODENAME@} listing slug raw label a b wt_script
+    local_has_kind=container
+    wt_script="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/codeo-worktree.sh"
+    if [[ -f "$wt_script" ]]; then
+        if CODEO_PROJECT_CODENAME="$cn" CODEO_SERVE_HOME="$(serve_home)" bash "$wt_script" holds "$1" >/dev/null 2>&1 </dev/null; then
+            local_has_kind=worktree
+            return 0
+        fi
+    fi
     command -v docker >/dev/null 2>&1 || return 1
     raw=$(owner_raw) || exit 1
     slug=$(owner_slug "$raw") || exit 1
@@ -666,10 +755,12 @@ pool_timeout() {
     [[ "$t" =~ ^[0-9]+$ ]] && ((10#$t > 0)) || t=20
     printf '%s' "$((10#$t))"
 }
-# holds_on <user> <address> <port> <N> [<codename>]: succeed when that host says it holds the container; 2 when it did
-# not answer, 6 when it was reached but its docker did not answer within CODEO_POOL_TIMEOUT seconds.
+# holds_on <user> <address> <port> <N> [<codename>]: succeed when that host says it holds the container or worktree
+# (setting holds_kind to worktree or container); 2 when it did not answer, 6 when timed out.
+holds_kind=container
 holds_on() {
     local ans brc=0 hcmd="codeo serve holds $4"
+    holds_kind=container
     [[ -z "${5:-}" ]] || hcmd="codeo serve holds $4 $5"
     # ssh itself is the backgrounded command (not the remote function around it), so the bound kills it and nothing keeps
     # the output open; no pkill is needed.
@@ -680,34 +771,76 @@ holds_on() {
     fi
     if [[ "$brc" == 124 ]]; then return 6; fi
     if [[ "$brc" != 0 ]]; then return 2; fi
-    case "$ans" in *'serve: holds '*) return 0 ;; *) return 1 ;; esac
+    case "$ans" in
+        *'serve: holds '*' worktree'*) holds_kind=worktree; return 0 ;;
+        *'serve: holds '*) holds_kind=container; return 0 ;;
+        *) return 1 ;;
+    esac
 }
 
-# cmd_holder <N> [<codename>]: print local or the pool name of the host that holds the issue's container. Exit 3 when no host holds
-# it (every host answered), 4 when none does and this machine's docker did not answer, 5 when none answered yes but a
-# host did not answer (it may hold it), 1 for several holders or any other failure.
+# cmd_holder [--kind] <N> [<codename>]: print local or the pool name of the host that holds the issue's container or worktree.
 cmd_holder() {
-    local n=$1 proj=${2:-} entries tracked name user address port rc held="" down="" count=0 lrc=0 trc=""
+    local show_kind=0
+    if [[ "${1:-}" == --kind ]]; then
+        show_kind=1
+        shift
+    fi
+    [[ $# -eq 1 || $# -eq 2 ]] || usage
+    local n=$1 proj=${2:-} entries tracked name user address port _caps rc held="" held_kind=container down="" count=0 lrc=0 trc=""
     valid_issue "$n" || die "bad issue number"
     [[ -z "$proj" ]] || valid_codename "$proj" || die "bad project codename"
-    [[ -f "$(pool_conf)" ]] || { echo local; return 0; }
+    if [[ ! -f "$(pool_conf)" ]]; then
+        if ((show_kind)); then
+            local_has "$n" "$proj" >/dev/null 2>&1 || local_has_kind=container
+            echo "local $local_has_kind"
+        else
+            echo local
+        fi
+        return 0
+    fi
     entries=$(pool_lines) || exit 1
-    [[ -n "$entries" ]] || { echo local; return 0; }
+    if [[ -z "$entries" ]]; then
+        if ((show_kind)); then
+            local_has "$n" "$proj" >/dev/null 2>&1 || local_has_kind=container
+            echo "local $local_has_kind"
+        else
+            echo local
+        fi
+        return 0
+    fi
     local_has "$n" "$proj" || lrc=$?
-    if [[ "$lrc" == 0 ]]; then echo local; return 0; fi
+    if [[ "$lrc" == 0 ]]; then
+        if ((show_kind)); then
+            echo "local $local_has_kind"
+        elif [[ "${CODEO_POOL_HOLDER_KIND:-}" == 1 && "$local_has_kind" == worktree ]]; then
+            echo "local worktree"
+        else
+            echo local
+        fi
+        return 0
+    fi
     tracked=$(tracked_holder "$n")
     # A tracked local is not believed here: local_has said no above, and every installed machine can be recorded as local.
     if [[ "$tracked" == local ]]; then tracked=""; fi
     if [[ -n "$tracked" ]]; then
-        while read -r name user address port; do
+        while read -r name user address port _caps; do
             [[ "$name" == "$tracked" ]] || continue
             rc=0
             holds_on "$user" "$address" "$port" "$n" "$proj" || rc=$?
-            if [[ "$rc" == 0 ]]; then echo "$name"; return 0; fi
+            if [[ "$rc" == 0 ]]; then
+                if ((show_kind)); then
+                    echo "$name $holds_kind"
+                elif [[ "${CODEO_POOL_HOLDER_KIND:-}" == 1 && "$holds_kind" == worktree ]]; then
+                    echo "$name worktree"
+                else
+                    echo "$name"
+                fi
+                return 0
+            fi
             trc=$rc # (its answer stands: the loop below does not ask this host again)
         done <<<"$entries"
     fi
-    while read -r name user address port; do
+    while read -r name user address port _caps; do
         [[ -n "$name" ]] || continue
         rc=0
         if [[ -n "$tracked" && "$name" == "$tracked" && -n "$trc" ]]; then
@@ -716,7 +849,7 @@ cmd_holder() {
             holds_on "$user" "$address" "$port" "$n" "$proj" || rc=$?
         fi
         case "$rc" in
-            0) held="$held $name"; count=$((count + 1)) ;;
+            0) held="$held $name"; held_kind=$holds_kind; count=$((count + 1)) ;;
             2)
                 echo "codeo: skipped $name: did not answer" >&2
                 down="$down $name"
@@ -728,7 +861,15 @@ cmd_holder() {
         esac
     done <<<"$entries"
     case "$count" in
-        1) echo "${held# }" ;;
+        1)
+            if ((show_kind)); then
+                echo "${held# } $held_kind"
+            elif [[ "${CODEO_POOL_HOLDER_KIND:-}" == 1 && "$held_kind" == worktree ]]; then
+                echo "${held# } worktree"
+            else
+                echo "${held# }"
+            fi
+            ;;
         0)
             if [[ -n "$down" ]]; then die "no pool host holds #$n (it may be on a host that did not answer:$down); codeo shell|rm|done $n --sandbox acts on a local sandbox" 5; fi
             if [[ "$lrc" == 2 ]]; then die "this machine's docker did not answer" 4; fi
@@ -749,28 +890,38 @@ valid_conf_setting() {
     [[ "$1" =~ ^[A-Za-z0-9._/+:][A-Za-z0-9._/+:-]*$ ]]
 }
 
-# cmd_run [--project <codename>] <host> shell|rm <N> [--force]: run codeo on the pool host over the engineer's own ssh
-# login and return ssh's status. The verb and flags are chosen here from a fixed list; every field is validated.
+# cmd_run [--project <codename>] [--runtime container|worktree] <host> shell|rm|open-path <N> [--force]:
+# run codeo on the pool host over the engineer's own ssh login and return ssh's status.
 cmd_run() {
-    local proj="" pflag=""
-    if [[ "${1:-}" == --project ]]; then
-        [[ $# -ge 2 ]] || usage
-        valid_codename "$2" || die "bad project codename"
-        proj=$2
-        pflag="--project $proj "
-        shift 2
-    fi
+    local proj="" pflag="" runtime=container
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --project)
+                [[ $# -ge 2 ]] || usage
+                valid_codename "$2" || die "bad project codename"
+                proj=$2
+                pflag="--project $proj "
+                shift 2
+                ;;
+            --runtime)
+                [[ $# -ge 2 && ( "$2" == container || "$2" == worktree ) ]] || usage
+                runtime=$2
+                shift 2
+                ;;
+            *) break ;;
+        esac
+    done
     [[ $# -eq 3 || $# -eq 4 ]] || usage
-    local host=$1 verb=$2 n=$3 flag="" entries name user address port found=0
+    local host=$1 verb=$2 n=$3 flag="" entries name user address port _caps found=0 rflag="--$runtime"
     valid_pool_name "$host" || die "bad host name"
     valid_issue "$n" || die "bad issue number"
-    case "$verb" in shell | rm) ;; *) die "run can only shell or rm" ;; esac
+    case "$verb" in shell | rm | open-path) ;; *) die "run can only shell, rm or open-path" ;; esac
     if [[ $# -eq 4 ]]; then
         [[ "$4" == --force && "$verb" == rm ]] || die "run takes only --force, and only with rm"
         flag=" --force"
     fi
     entries=$(pool_lines) || exit 1
-    while read -r name user address port; do
+    while read -r name user address port _caps; do
         [[ "$name" == "$host" ]] && { found=1; break; }
     done <<<"$entries"
     [[ "$found" == 1 ]] || die "$host is not in the pool"
@@ -794,10 +945,121 @@ cmd_run() {
     set -- -o BatchMode=yes -o ConnectTimeout=10
     [[ "$port" == 22 ]] || set -- "$@" -p "$port"
     if [[ "$verb" == shell ]]; then
-        ssh -t "$@" -- "$user@$address" "bash -lc '${exports}codeo ${pflag}shell $n --container'"
+        ssh -t "$@" -- "$user@$address" "bash -lc '${exports}codeo ${pflag}shell $n $rflag'"
+    elif [[ "$verb" == open-path ]]; then
+        local rpath
+        rpath=$(ssh "$@" -- "$user@$address" "bash -lc '${exports}codeo ${pflag}open $n --worktree --print-path'" </dev/null) || return $?
+        rpath=${rpath%%$'\n'*}
+        rpath=${rpath//$'\r'/}
+        [[ "$rpath" == /* && "$rpath" != *[[:cntrl:]]* ]] || die "$host did not return a valid worktree path"
+        printf '%s@%s\t%s\t%s\n' "$user" "$address" "$port" "$rpath"
     else
-        ssh "$@" -- "$user@$address" "bash -lc '${exports}codeo ${pflag}rm $n$flag --container'" </dev/null
+        ssh "$@" -- "$user@$address" "bash -lc '${exports}codeo ${pflag}rm $n$flag $rflag'" </dev/null
     fi
+}
+
+# caps_match <host-caps-csv> <req-caps-csv>: return 0 when every required capability tag appears in host-caps-csv.
+caps_match() {
+    local have=",$1," rest=$2 tag
+    [[ -n "$rest" ]] || return 0
+    while :; do
+        tag=${rest%%,*}
+        case "$have" in *",$tag,"*) ;; *) return 1 ;; esac
+        [[ "$rest" == *,* ]] || break
+        rest=${rest#*,}
+    done
+    return 0
+}
+
+# cmd_pick [--host <name>] [--caps <c1,c2,...>]: print the first pool host matching the requested host name and/or
+# capabilities (checking local when serve.conf exists, then pool.conf entries), or die clearly if none match.
+cmd_pick() {
+    local want_host="" want_caps="" entries lcaps n u a p caps
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --host)
+                [[ $# -ge 2 ]] || usage
+                want_host=$2
+                shift 2
+                ;;
+            --caps)
+                [[ $# -ge 2 ]] || usage
+                want_caps=$2
+                shift 2
+                ;;
+            *) usage ;;
+        esac
+    done
+    [[ -z "$want_host" || "$want_host" == local ]] || valid_pool_name "$want_host" || die "bad host name '$want_host'"
+    [[ -z "$want_caps" ]] || valid_caps "$want_caps" || die "bad capabilities '$want_caps'"
+    entries=$(pool_lines) || exit 1
+    lcaps=$(conf_value capabilities)
+    lcaps=${lcaps//$'\r'/}
+    if [[ -n "$lcaps" ]]; then valid_caps "$lcaps" || die "serve.conf has invalid capabilities '$lcaps'"; fi
+    if [[ -z "$want_host" || "$want_host" == local ]]; then
+        if caps_match "$lcaps" "$want_caps"; then
+            if [[ "$want_host" == local || -n "$lcaps" || -z "$want_caps" ]]; then
+                echo local
+                return 0
+            fi
+        fi
+    fi
+    while read -r n u a p caps; do
+        [[ -n "$n" ]] || continue
+        [[ -z "$want_host" || "$n" == "$want_host" ]] || continue
+        if caps_match "${caps#caps=}" "$want_caps"; then
+            echo "$n"
+            return 0
+        fi
+    done <<<"$entries"
+    die "no pool host matches${want_host:+ host '$want_host'}${want_caps:+ capabilities [$want_caps]}"
+}
+
+# cmd_start [--project <codename>] [--runtime container|worktree] <host> <N> <branch>: start an issue workspace
+# directly on a pool worker over the engineer's SSH login.
+cmd_start() {
+    local proj="" pflag="" runtime=container
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --project)
+                [[ $# -ge 2 ]] || usage
+                valid_codename "$2" || die "bad project codename"
+                proj=$2
+                pflag="--project $proj "
+                shift 2
+                ;;
+            --runtime)
+                [[ $# -ge 2 && ( "$2" == container || "$2" == worktree ) ]] || usage
+                runtime=$2
+                shift 2
+                ;;
+            *) break ;;
+        esac
+    done
+    [[ $# -eq 3 ]] || usage
+    local host=$1 n=$2 branch=$3 entries name user address port _caps found=0
+    valid_pool_name "$host" || die "bad host name"
+    valid_issue "$n" || die "bad issue number"
+    valid_base_branch "$branch" || die "bad branch name"
+    entries=$(pool_lines) || exit 1
+    while read -r name user address port _caps; do
+        [[ "$name" == "$host" ]] && { found=1; break; }
+    done <<<"$entries"
+    [[ "$found" == 1 ]] || die "$host is not in the pool"
+    local envout="" k v exports=""
+    envout=$(remote "$user" "$address" "$port" env 2>/dev/null) || envout=""
+    while IFS='=' read -r k v || [[ -n "$k" ]]; do
+        v=${v//$'\r'/}
+        [[ -n "$k" ]] || continue
+        case "$k" in
+            path) [[ -z "$v" ]] || { valid_conf_path "$v" || die "the host's docker setting is not valid"; exports="${exports}PATH=$v:\$PATH "; } ;;
+            docker_host) [[ -z "$v" ]] || { valid_conf_setting "$v" || die "the host's docker setting is not valid"; exports="${exports}DOCKER_HOST=$v "; } ;;
+            docker_config) [[ -z "$v" ]] || { valid_conf_setting "$v" || die "the host's docker setting is not valid"; exports="${exports}DOCKER_CONFIG=$v "; } ;;
+        esac
+    done <<<"$envout"
+    set -- -o BatchMode=yes -o ConnectTimeout=10
+    [[ "$port" == 22 ]] || set -- "$@" -p "$port"
+    ssh "$@" -- "$user@$address" "bash -lc '${exports}codeo ${pflag}issue $n $branch --$runtime --yes'" </dev/null
 }
 
 # cmd_list [--verbose] [--project <codename>]: query every worker in pool.conf for its caller-owned issue containers
@@ -823,7 +1085,7 @@ cmd_list() {
     [[ -n "$entries" ]] || return 0
     tmo=$(pool_timeout)
     row_re=$'^[124]\t[0-9]+\t'
-    while read -r name user address port; do
+    while read -r name user address port _caps; do
         [[ -n "$name" ]] || continue
         exports=""
         erc=0
@@ -928,7 +1190,7 @@ main() {
             help_text
             exit 0
             ;;
-        add | remove | hosts | sync | holder | run | list) ;;
+        add | remove | hosts | sync | holder | run | start | pick | list) ;;
         *) usage ;;
     esac
     local verb=$1 a seen=0
@@ -945,20 +1207,28 @@ main() {
     [[ "${1:-}" != -- ]] || shift
     case "$verb" in
         add)
-            [[ $# -eq 2 ]] || usage
-            cmd_add "$1" "$2"
+            [[ $# -eq 2 || $# -eq 4 ]] || usage
+            cmd_add "$@"
             ;;
         remove)
             [[ $# -eq 1 ]] || usage
             cmd_remove "$1"
             ;;
         holder)
-            [[ $# -eq 1 || $# -eq 2 ]] || usage
+            [[ $# -ge 1 && $# -le 3 ]] || usage
             cmd_holder "$@"
             ;;
         run)
-            [[ $# -ge 3 && $# -le 6 ]] || usage
+            [[ $# -ge 3 && $# -le 8 ]] || usage
             cmd_run "$@"
+            ;;
+        start)
+            [[ $# -ge 3 && $# -le 7 ]] || usage
+            cmd_start "$@"
+            ;;
+        pick)
+            [[ $# -le 4 ]] || usage
+            cmd_pick "$@"
             ;;
         list)
             [[ $# -le 3 ]] || usage
