@@ -1,4 +1,4 @@
-.\" codeo-template: 116
+.\" codeo-template: 117
 .TH CODEO 1 "2026-12-25" "codeo 1.9.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container, an sbx sandbox
@@ -79,10 +79,12 @@ so \fBgh\fR must be signed in on the host; the volume has the container's name,
 the image is \fBcodeo\-dev:\fR\fIcontainer name\fR,
 and the clone folder inside stays \fBcodeo\-\fIN\fR.
 .IP
-A container with the older name \fBcodeo\-\fIN\fR is used
-when its owner label is your login;
-another owner's is left alone, and your owner\-named container is used.
-One with no owner label is refused, and so is a volume with no owner label.
+A container with the older name \fBcodeo\-\fIN\fR is looked at
+only when your owner\-named container is missing:
+it is used when its owner label is your login,
+left alone when the label is another owner's,
+and refused when it has no owner label.
+A volume with no owner label is refused too.
 Remove an unlabelled one with \fBdocker rm\fR or \fBdocker volume rm\fR.
 \fB\-\-override\fR \fIwords\fR, with \fB\-\-rebuild\fR,
 rebuilds another owner's container,
@@ -229,6 +231,9 @@ There \fB\-\-container\fR does not restrict them to a container:
 a worktree held there is used, and \fBrm\fR removes it,
 with \fB\-\-force\fR even when it holds unsaved work.
 \fB\-\-worktree\fR, when the host holds only a container, fails.
+\fBopen\fR opens only a worktree on a pool host;
+for a container held there it exits 1
+with \fBopen does not support pool hosts\fR.
 \fB\-\-sandbox\fR does not ask the pool and looks only on this machine.
 .IP
 The shell of a worktree is a login shell in its directory,
@@ -593,7 +598,7 @@ When the project it targets did not come from the current directory,
 it first changes to that project's recorded checkout,
 and exits 2 when the checkout is missing.
 With \fB\-\-project\fR naming a project that has no recorded checkout,
-it exits 2 unless run inside that project's checkout.
+it exits 2 unless run from the root of that project's checkout.
 .RS
 .TP
 \fBrun\fR \fIPR#\fR

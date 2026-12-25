@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 251
+# codeo-template: 252
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -1153,7 +1153,8 @@ ENVIRONMENT
   CODEO_OWNER       not read: you are your GitHub login (gh auth login); codeo rm, shell and issue refuse another owner's
                     container unless --override "<words>" records why
   CODEO_RAW_URL     the base URL the scripts are downloaded from
-  CODEO_NO_GH_AUTH  set (not empty or 0), every token source is ignored: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
+  CODEO_NO_GH_AUTH  set (not empty or 0), codeo takes no token from GH_TOKEN, GITHUB_TOKEN or `gh auth token` for downloads
+                    and git; gh itself keeps using its own credentials
   CODEO_REPO_URL    the repository codeo clones and records removals against
   CODEO_TRACK       the tracker script that records workspaces, removals and overrides
   CODEO_CONTEXT     the build context of the dev container image; it overrides the local checkout and the remote
@@ -1254,7 +1255,7 @@ DESCRIPTION
   status prints the effective settings (with sources), the lock holder and the queue. Pass --project <codename>
   to run against a registered project's recorded checkout path (useful for systemd template units such as
   codeo-gate@<codename>.timer). A project that did not come from the current directory is run from its recorded
-  checkout (exit 2 when that is missing; with --project and none recorded, run it inside that checkout). Merging needs
+  checkout (exit 2 when that is missing; with --project and none recorded, run it from that checkout's root). Merging needs
   the effective gate.mode to be "local": your own setting (codeo gate config set mode local), else
   .codeo/config.json (run --no-merge needs it too); run --dry-run, queue, unqueue, status, settings and config work without it (and queue, unqueue
   and status need only gh, git and jq, so they work on macOS and in dev containers). The arguments and the exit
@@ -1372,7 +1373,8 @@ ENVIRONMENT
                   that has .devcontainer/Dockerfile and is on the base branch,
                   and CODEO_REPO_URL is not set, else from the remote
   CODEO_NO_GH_AUTH
-                  set (not empty or 0), every token source is ignored: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
+                  set (not empty or 0), codeo takes no token from GH_TOKEN, GITHUB_TOKEN or `gh auth token` for downloads
+                  and git; gh itself keeps using its own credentials
   GH_TOKEN, GITHUB_TOKEN
                   a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
                   API and git runs under a scoped credential helper, so a private repository works;
@@ -1436,7 +1438,7 @@ OPTIONS
   authorize    <type> <blob> <name> [<login>]: authorize a pool key on this host (used over SSH by add)
   deauthorize  <type> <blob>: remove a pool key from this host (used over SSH by remove)
   register     <codename> <owner/repo> <baseBranch>: record a trusted project mapping on this host (used over SSH)
-  holds        <N> [<codename>]: report whether this host holds issue N's container (used over SSH)
+  holds        <N> [<codename>]: report whether this host holds issue N's container or worktree (used over SSH)
   env          print the docker settings this host recorded (read over SSH by the pool)
   -h, --help  print this help and exit
   --          end of options; an argument after it that begins with - is a usage error
@@ -1457,7 +1459,8 @@ ENVIRONMENT
   CODEO_PROGRESS    0 suppresses stderr progress output; 1 prints plain progress on non-TTY stderr
   NO_COLOR          when non-empty, disables ANSI colour and cursor escapes in progress output
   CODEO_NO_GH_AUTH
-                  set (not empty or 0), every token source is ignored: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
+                  set (not empty or 0), codeo takes no token from GH_TOKEN, GITHUB_TOKEN or `gh auth token` for downloads
+                  and git; gh itself keeps using its own credentials
   GH_TOKEN, GITHUB_TOKEN
                     a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
                     API, so a private repository works; with none the public path is used; never sent to a CODEO_RAW_URL host
@@ -1488,8 +1491,8 @@ DESCRIPTION
   refused (exit 2) when there are any. With no --host and no tags the workspace starts on this machine: for
   a container or worktree codeo issue refuses when a pool host holds the container or worktree, or did not
   answer, and names that host (a second one here could duplicate the one there; codeo serve remove <name>
-  drops an unreachable host), and on a controller with a pool it prints a note that codeo go starts it on a
-  pool host.
+  drops an unreachable host), and on a controller with a pool a container start prints a note that codeo go
+  starts it on a pool host.
   --sandbox is refused (exit 1) when the engine is agy.
   The global option --project <codename> (see codeo help) names the registered project to act on.
 
@@ -1534,7 +1537,8 @@ ENVIRONMENT
   CODEO_SBX_IMAGE  a file holding the one-line image pin a sandbox starts from
   CODEO_VERBOSE    1 (or any value but 0) does the same as --verbose
   CODEO_NO_GH_AUTH
-                  set (not empty or 0), every token source is ignored: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
+                  set (not empty or 0), codeo takes no token from GH_TOKEN, GITHUB_TOKEN or `gh auth token` for downloads
+                  and git; gh itself keeps using its own credentials
   GH_TOKEN, GITHUB_TOKEN
                    a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
                    API and git runs under a scoped credential helper, so a private repository works;
@@ -1591,7 +1595,8 @@ ENVIRONMENT
   CODEO_WORKTREE_ROOT
                    host directory for bare mirrors and worktrees (default $CODEO_HOME/worktrees)
   CODEO_NO_GH_AUTH
-                  set (not empty or 0), every token source is ignored: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
+                  set (not empty or 0), codeo takes no token from GH_TOKEN, GITHUB_TOKEN or `gh auth token` for downloads
+                  and git; gh itself keeps using its own credentials
   GH_TOKEN, GITHUB_TOKEN
                    a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
                    API and git runs under a scoped credential helper, so a private repository works;
@@ -1618,9 +1623,9 @@ DESCRIPTION
   supported. For a container or sandbox the VS Code program is CODEO_CODE when set;
   a worktree opens with code. For home, the home checkout is fast-forwarded
   to origin first when it is clean on the base branch (CODEO_HOME_SYNC=off skips it).
-  When a pool host holds issue N, open acts on that host. There --container does not restrict it to a
-  container: a worktree held there is the one opened. --worktree fails when the host holds only a
-  container. --sandbox does not ask the pool.
+  When a pool host holds issue N, open opens only a worktree there; --container does not restrict it
+  to a container, so a worktree held there is the one opened. For a container held there, open exits 1
+  (open does not support pool hosts), and with --worktree it fails. --sandbox does not ask the pool.
   The global option --project <codename> (see codeo help) names the registered project to act on.
 
 OPTIONS
@@ -1656,7 +1661,8 @@ ENVIRONMENT
   CODEO_WORKTREE_ROOT
                    host directory for bare mirrors and worktrees (default $CODEO_HOME/worktrees)
   CODEO_NO_GH_AUTH
-                  set (not empty or 0), every token source is ignored: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
+                  set (not empty or 0), codeo takes no token from GH_TOKEN, GITHUB_TOKEN or `gh auth token` for downloads
+                  and git; gh itself keeps using its own credentials
   GH_TOKEN, GITHUB_TOKEN
                    a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
                    API, so a private repository works; with none the public path is used; never sent to a CODEO_RAW_URL host
@@ -1794,7 +1800,8 @@ ENVIRONMENT
   CODEO_WORKTREE_ROOT
                   host directory for bare mirrors and worktrees (default $CODEO_HOME/worktrees)
   CODEO_NO_GH_AUTH
-                  set (not empty or 0), every token source is ignored: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
+                  set (not empty or 0), codeo takes no token from GH_TOKEN, GITHUB_TOKEN or `gh auth token` for downloads
+                  and git; gh itself keeps using its own credentials
   GH_TOKEN, GITHUB_TOKEN
                   a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
                   API and git runs under a scoped credential helper, so a private repository works;
@@ -1884,7 +1891,8 @@ ENVIRONMENT
   CODEO_SBX_IMAGE   a file holding the one-line image pin a sandbox starts from
   CODEO_VERBOSE     1 (or any value but 0) does the same as --verbose, and is inherited by the local codeo issue
   CODEO_NO_GH_AUTH
-                  set (not empty or 0), every token source is ignored: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
+                  set (not empty or 0), codeo takes no token from GH_TOKEN, GITHUB_TOKEN or `gh auth token` for downloads
+                  and git; gh itself keeps using its own credentials
   GH_TOKEN, GITHUB_TOKEN
                     a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
                     API and git runs under a scoped credential helper, so a private repository works;
@@ -1940,7 +1948,8 @@ ENVIRONMENT
   CODEO_WORKTREE_ROOT
                     host directory for bare mirrors and worktrees (default $CODEO_HOME/worktrees)
   CODEO_NO_GH_AUTH
-                  set (not empty or 0), every token source is ignored: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
+                  set (not empty or 0), codeo takes no token from GH_TOKEN, GITHUB_TOKEN or `gh auth token` for downloads
+                  and git; gh itself keeps using its own credentials
   GH_TOKEN, GITHUB_TOKEN
                     a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
                     API and git runs under a scoped credential helper, so a private repository works;
@@ -2105,8 +2114,9 @@ ENVIRONMENT
                   SHA256SUMS is not checked
   CODEO_REPO_URL  the git repository the release tags are read from; the files come from
                   kbajpai/codeo at that tag (default https://github.com/kbajpai/codeo.git)
-  CODEO_NO_GH_AUTH  set (not empty or 0), every token source is ignored, so the public URLs are used and a release
-                  that publishes no SHA256SUMS gives a note instead of a refusal
+  CODEO_NO_GH_AUTH  set (not empty or 0), codeo takes no token from GH_TOKEN, GITHUB_TOKEN or `gh auth token`
+                  for downloads and git (gh itself keeps using its own credentials), so the public URLs are used
+                  and a release that publishes no SHA256SUMS gives a note instead of a refusal
   GH_TOKEN, GITHUB_TOKEN
                   a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
                   API and git runs under a scoped credential helper, so a private repository works;
@@ -6471,10 +6481,12 @@ so \fBgh\fR must be signed in on the host; the volume has the container's name,
 the image is \fBcodeo\-dev:\fR\fIcontainer name\fR,
 and the clone folder inside stays \fBcodeo\-\fIN\fR.
 .IP
-A container with the older name \fBcodeo\-\fIN\fR is used
-when its owner label is your login;
-another owner's is left alone, and your owner\-named container is used.
-One with no owner label is refused, and so is a volume with no owner label.
+A container with the older name \fBcodeo\-\fIN\fR is looked at
+only when your owner\-named container is missing:
+it is used when its owner label is your login,
+left alone when the label is another owner's,
+and refused when it has no owner label.
+A volume with no owner label is refused too.
 Remove an unlabelled one with \fBdocker rm\fR or \fBdocker volume rm\fR.
 \fB\-\-override\fR \fIwords\fR, with \fB\-\-rebuild\fR,
 rebuilds another owner's container,
@@ -6621,6 +6633,9 @@ There \fB\-\-container\fR does not restrict them to a container:
 a worktree held there is used, and \fBrm\fR removes it,
 with \fB\-\-force\fR even when it holds unsaved work.
 \fB\-\-worktree\fR, when the host holds only a container, fails.
+\fBopen\fR opens only a worktree on a pool host;
+for a container held there it exits 1
+with \fBopen does not support pool hosts\fR.
 \fB\-\-sandbox\fR does not ask the pool and looks only on this machine.
 .IP
 The shell of a worktree is a login shell in its directory,
@@ -6985,7 +7000,7 @@ When the project it targets did not come from the current directory,
 it first changes to that project's recorded checkout,
 and exits 2 when the checkout is missing.
 With \fB\-\-project\fR naming a project that has no recorded checkout,
-it exits 2 unless run inside that project's checkout.
+it exits 2 unless run from the root of that project's checkout.
 .RS
 .TP
 \fBrun\fR \fIPR#\fR
