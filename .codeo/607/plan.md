@@ -8,8 +8,8 @@
 
 ## Where this stands
 
-Planned and approved. Q1-Q7 are answered and the three skill leases are held. Next:
-`/codeo:implement`, once the plan is committed.
+Round 2, after a send-back from `/codeo:qc` (qc.md round 1). Q8 and Q9 are open; the plan's second
+round is drafted once they are answered.
 
 ## Questions
 
@@ -102,6 +102,33 @@ Q6 in its glob form. Sequencing after #606 would hold this plan's hand-off.
 **Answer:**
 (chosen at the question prompt, 2026-12-25) Proceed and coordinate.
 
+### Q8 — Which non-blocking QC findings does this round fix, besides the two blocking ones?
+
+**Why it matters:** F1 (man pages missed), F2 and F3 (stale pages) and F5 (footprint) are in this
+round whatever the answer. The others are optional, and each adds a task.
+**Options (any of):**
+- `docs-branch.sh` robustness: `remove` run from inside the worktree (F6), ignored new files
+  dropped unreported (F7), a revised publish after exit 22 in a single-branch clone (F8).
+- Skill text: clean `<work>` on every exit and name the removal command for a kept worktree (F9);
+  stop when the overlay's role check names another skill than `docs` (F10).
+- Remove the `wiki.sh touched` verb and its tests, which have no caller (F11).
+
+Recommended: all three. F4 (the `GIT_CONFIG_GLOBAL` test) predates this branch and stays a
+follow-up issue.
+
+**Answer:**
+_Pending._
+
+### Q9 — How should `docs-branch.sh manpages` recognise a man page?
+
+**Why it matters:** it reads only the first 20 lines for `.TH` or `.Dd`, so pages with a long
+header and every `pod2man` page (`.TH` on line 58) are reported as absent.
+**Options:** read the whole file (recommended: simplest, and nothing is missed) · raise the limit
+to 200 lines · skip leading comment and macro lines, then look.
+
+**Answer:**
+_Pending._
+
 ## Notes
 
 - Calls made without asking (say so if any is wrong): syntax is
@@ -151,3 +178,4 @@ sequenced:  beside #606 — templates/containers.manifest (Q6); beside #606 — 
 ## Log
 - 2026-12-25 — Q1-Q6 raised · cost: codeo 1.9.0 · 2m · fable-5-2 87k in + 507k cached / 5k out · sonnet-5-6 216k in + 562k cached / 13k out · time: model 2m19s · tools 0m03s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m22s · on macos-arm64
 - 2026-12-25 — planned: docs/plans/2026-12-25-codeo-docs-skill-607.md · cost: codeo 1.9.0 · 12m · fable-5-2 87k in + 507k cached / 5k out · sonnet-5-6 310k in + 3.2M cached / 44k out · time: model 5m23s · tools 0m03s · network 0m22s · engineer 5m48s · idle 0m00s · wall 11m36s · on macos-arm64
+- 2026-12-25 — Q8-Q9 raised · cost: codeo 1.9.0 · 2m · fable-5-2 285k in + 903k cached / 7k out · time: model 1m33s · tools 0m03s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m36s · on macos-arm64
