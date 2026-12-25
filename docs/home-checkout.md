@@ -71,7 +71,7 @@ It never stashes, resets, rebases, merges a non-fast-forward, checks out or dele
 
 Two variables control it. `CODEO_HOME_SYNC=off` (exactly `off`) skips it silently, and it also silences the launcher's no-script notice (the last row above). `CODEO_HOME_SYNC_TIMEOUT=<seconds>` bounds the fetch, a positive integer, 10 when unset or anything else; it bounds the fetch only, and `plugins.sh` keeps its own limits. Neither is a config key. `codeo-container.sh` forwards each of them, when it is set on the host, into the container commands it runs for `home`, `shell`, `open`, `exec`, `sync` and the start script, so a host override reaches the shell where you then start `claude`.
 
-Each home skill's overlay (`.codeo/overlays/init.md`, `triage.md`, `cleanup.md`, `issue.md`, and `wiki.md` when the project has one) carries one sentence after its role check: run `bash .devcontainer/scripts/home-sync.sh` from the project root, relay the one line it prints, never stop the skill on it, and say so in one line when the file is missing. The seeds for these overlays are in `templates/containers/.codeo/overlays/`; `wiki` has no seed. A project that already has its overlays adds the sentence by hand, copying it from `templates/containers/.codeo/overlays/<skill>.md`; until it does, entering the home with `codeo` still syncs, and only the skills do not.
+Each home skill's overlay (`.codeo/overlays/init.md`, `triage.md`, `cleanup.md`, `issue.md`, and `docs.md` when the project has one) carries one sentence after its role check: run `bash .devcontainer/scripts/home-sync.sh` from the project root, relay the one line it prints, never stop the skill on it, and say so in one line when the file is missing. The seeds for these overlays are in `templates/containers/.codeo/overlays/`; `docs` has no seed. A project that already has its overlays adds the sentence by hand, copying it from `templates/containers/.codeo/overlays/<skill>.md`; until it does, entering the home with `codeo` still syncs, and only the skills do not.
 
 ## The guard
 
@@ -80,7 +80,7 @@ Each skill asks `.devcontainer/scripts/role.sh --check <skill>` first, and the a
 | Role | Means | Runs | Refused |
 |---|---|---|---|
 | `home` | a clone named `<codename>-home`, on the base branch, holding no lock | `/codeo:issue`, `/codeo:init`, `/codeo:triage`, `/codeo:cleanup`, `/codeo:docs` | `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/codeo:close`: they run in an issue's checkout |
-| `issue:<N>` | holds the lock for issue `<N>`; in a container also in the folder `<codename>-<N>`, on the host in any folder | `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/codeo:close` | the four home skills: they run in a home checkout |
+| `issue:<N>` | holds the lock for issue `<N>`; in a container also in the folder `<codename>-<N>`, on the host in any folder | `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/codeo:close` | the home skills: they run in a home checkout |
 | `stale:<N>`, `stale:?` | no lock, and not home: `stale:<N>` in a container's folder `<codename>-<N>`, `stale:?` in a `<codename>-home` (container or host clone) off the base branch | nothing | every guarded skill; the line says what became of the workflow, or to switch back to the base branch |
 | `mismatch:<N>:<folder>` | a container locked for `<N>` in another folder | nothing | every guarded skill |
 | `stray` | a host checkout that is neither home nor an issue's: no lock, and not named `<codename>-home` | nothing | every guarded skill: it is neither the home clone nor an issue's |
@@ -106,11 +106,12 @@ A plugin hook, `hooks/home-guard.sh` (registered in `hooks/hooks.json`), refuses
 
 Refused in such a checkout:
 
-- `Edit`, `Write` and `NotebookEdit` of any file in the project, including a new file in a directory that does not exist yet.
+- `Edit`, `Write` and `NotebookEdit` of any file in the project, including a new file in a directory that does not exist yet, outside [a docs worktree](#the-docs-worktree).
 - These git writes run through Bash: `commit`, `push`, `merge`, `rebase`, `cherry-pick`, `revert`, `am`, `apply`, `reset`, `stash` and `tag` (even when it only lists tags), `update-index`, `update-ref`, `notes` and `sparse-checkout` (even when they only read), `add` (and its alias `stage`), `rm`, `mv` and `restore`, `checkout -b`, `-B` or `--orphan`, and `switch -c`, `-C`, `--create`, `--force-create` or `--orphan`.
 
 Allowed:
 
+- The file tools in [a docs worktree](#the-docs-worktree).
 - Any path under `.codeo/`, which is how `/codeo:issue`, `/codeo:init`, `/codeo:triage` and `/codeo:cleanup` keep their notes, drafts and ledgers; a `..` that climbs out of `.codeo/` is not under it, and a git pathspec with any `..` is refused. `git add` (and `stage`), `rm`, `mv` and `restore` pass only when every pathspec is `.codeo` or under it, relative or absolute (resolved against the directory the command addresses, so `cd <home>/.codeo && git add 192/init.md` passes; an absolute pathspec must spell the checkout's real path, since a symlinked prefix such as `/tmp` on macOS does not match it and is refused), and a redirection such as `2>&1` or `2>/dev/null` is not a pathspec, and `git commit` passes only when everything it would commit is under `.codeo/` and it names no pathspec outside it; the set it would commit lists a rename's source path as well as its target, so moving a project file into `.codeo/` is refused; `--amend`, `-i`, `--include`, `-o`, `--only`, their abbreviations (`--am`, `--ame`, `--amen` for `--amend`, and three letters or more for `--include` and `--only`: `--inc`, `--onl`) and a bare `--` are always refused.
 - Plain `git checkout` and `git switch`, `worktree`, `fetch`, `pull`, `branch` and every script, so `/codeo:init`'s scratch worktree and the `codeo` command work.
 - Every other role, a hosted web session, a repository that is neither the session's project nor a worktree of it, a project without `.devcontainer/scripts/role.sh`, and a path outside any repository.
@@ -150,7 +151,9 @@ flowchart TD
     B -- no --> C{file tool or Bash?}
     C -- file tool --> D{path under .codeo/ or outside any repo?}
     D -- yes --> Z
-    D -- no --> P
+    D -- no --> W{in a marked docs worktree?}
+    W -- yes --> Z
+    W -- no --> P
     C -- Bash --> E[split into segments, track cd and git -C]
     E --> F{git write that the exemptions do not cover?}
     F -- no --> Z
@@ -161,13 +164,36 @@ flowchart TD
     G -- "anything else, or no role.sh, or an error" --> Z
 ```
 
+### The docs worktree
+
+`/codeo:docs` refreshes the docs and man pages from the home checkout without editing it. `scripts/docs-branch.sh open` adds a scratch worktree on a new `docs/refresh-<stamp>` branch from `origin/<base>` and marks it, and the file tools may write there when all three hold:
+
+1. it is a linked worktree of the session's project, not the checkout itself;
+2. its git directory holds the `codeo-docs` marker;
+3. its branch is `docs/refresh-*`.
+
+Inside it, a path with a `..` segment, anything in or at a `.git`, and a path whose new part goes through a symlink get no exemption. The exemption is for the file tools only: a git write through Bash is judged as anywhere else. Every git write of the refresh, and the pull request, is `docs-branch.sh`'s (a script, which the guard does not judge); it never commits or pushes to the base branch and never force-pushes. The marker only says what the worktree is for. It is not a security boundary: anything that can write the git directory can create it, and the guard fails open.
+
+```mermaid
+flowchart LR
+    O["open<br/>(docs-branch.sh)"] --> E["edit<br/>(file tools)"]
+    E --> D["diff<br/>(docs-branch.sh)"]
+    D --> Y{yes?}
+    Y -- revise --> E
+    Y -- discard --> R["remove the worktree"]
+    Y -- yes --> P["push<br/>(docs-branch.sh publish)"]
+    P --> PR["pull request"]
+    PR --> M["merge<br/>(the engineer)"]
+    M --> W["/codeo:docs wiki"]
+```
+
 ## Adopting the guard in your project
 
 The guard is the project's to keep. `/codeo:setup --containers` writes `.devcontainer/scripts/role.sh` as a managed script and the eight `## role-guard` overlays as seed files the project may edit; `scripts/codeo-init.sh --env containers` writes the same. Plain `/codeo:setup`, without `--containers`, writes no guard, and a project without one is never refused.
 
 The eight seeds cover the skills but `docs`. `role.sh` guards `docs` as home-only, yet a `--containers` project has no overlay that calls it, so `/codeo:docs` runs wherever it is invoked. To guard it, add a `## role-guard` section to `.codeo/overlays/docs.md` that runs `bash .devcontainer/scripts/role.sh --check docs` and says what each exit means, as the other overlays do.
 
-The nine guarded skills are `issue`, `init`, `triage`, `cleanup`, `wiki`, `plan`, `implement`, `qc` and `close`. Eight of them, all but `wiki`, have a seed `## role-guard` section in `.codeo/overlays/<skill>.md` that a `--containers` project gets, and this repository's own overlays carry one for `wiki` as well. Each section is plain text that tells the skill to run the project's check first and what each exit means:
+The nine guarded skills are `issue`, `init`, `triage`, `cleanup`, `docs`, `plan`, `implement`, `qc` and `close`. Eight of them, all but `docs`, have a seed `## role-guard` section in `.codeo/overlays/<skill>.md` that a `--containers` project gets, and this repository's own overlays carry one for `docs` as well. Each section is plain text that tells the skill to run the project's check first and what each exit means:
 
 - 0: go on.
 - 1: print the one line and stop; nothing the engineer says lifts it.

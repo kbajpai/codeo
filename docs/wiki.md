@@ -4,7 +4,7 @@ How codeo's user-facing GitHub Wiki is made, checked and published.
 
 [README](../README.md)
 
-> **Status:** current. It describes `scripts/wiki.sh`, the `wiki` point of `scripts/review.sh`, `/codeo:docs wiki` and step 13a of `/codeo:close`.
+> **Status:** current. It describes `scripts/wiki.sh`, the `wiki` point of `scripts/review.sh`, and the `wiki` surface of `/codeo:docs`.
 
 ## Contents
 
@@ -12,12 +12,12 @@ How codeo's user-facing GitHub Wiki is made, checked and published.
 |---|---|
 | [What it is](#what-it-is) | What the wiki is for and what stays authoritative |
 | [The flow](#the-flow) | One refresh, from the offer to the push |
-| [When it runs](#when-it-runs) | The close step, the on-demand skill and the first publish |
+| [When it runs](#when-it-runs) | On demand, after a docs pull request and the first publish |
 | [What agy receives](#what-agy-receives) | The sources, what is left out, and what agy cannot do |
 | [The checks](#the-checks) | What `wiki.sh check` refuses |
 | [The review gate](#the-review-gate) | The diff, Claude's notes, the three answers and the push |
 | [The bootstrap](#the-bootstrap) | A wiki has no repository until a first page is saved |
-| [Failures](#failures) | One line per cause; a close never fails |
+| [Failures](#failures) | One line per cause |
 | [The pages](#the-pages) | The page list and how a project sets its own |
 | [Settings](#settings) | `wiki.publish` and `review.agy.*` |
 | [Limits](#limits) | What the generation does not guarantee |
@@ -31,11 +31,11 @@ The wiki at `<repo>.wiki.git` is a user-facing view of the project's documentati
 ```mermaid
 sequenceDiagram
     participant E as Engineer
-    participant S as /codeo:close or /codeo:docs wiki
+    participant S as /codeo:docs wiki
     participant W as scripts/wiki.sh
     participant A as agy (plan mode, scratch directory)
     participant K as <repo>.wiki.git
-    S->>W: settings, then touched <PR> (close only)
+    S->>W: settings
     S->>W: clone (for the current pages), then stage
     S->>E: files and bytes go to agy. Refresh the wiki?
     E-->>S: yes
@@ -51,11 +51,14 @@ sequenceDiagram
 
 ## When it runs
 
-- **`/codeo:close`**, step 13a, after a merge whose pull request changed any file under the docs directory except under the configured plans directory, at any depth and of any type (with the project root as the docs directory, any Markdown file outside `plans/`, `.codeo/` and `.github/`) (`wiki.sh touched <PR>`), when `wiki.publish` is on. It offers; a no, no answer or any failure leaves the close unchanged: one `codeo:` line and the close goes on. The close-time refresh runs in the close's own checkout (an issue's checkout): the close's own role check has already passed, so the wiki skill's role check is not run there.
-- **`/codeo:docs wiki`**, on demand, in the home checkout (the checkout the project's role check allows; run by hand it keeps that check), outside any workflow lock and with `wiki.publish` on. It updates the wiki in place; `--fresh` hands agy none of the current pages, so every page is written from the sources alone.
+The wiki is one of the three surfaces of `/codeo:docs`, beside `docs` and `man`. Nothing offers a refresh by itself: `/codeo:close` does not run one.
+
+- **`/codeo:docs wiki`** runs the wiki surface alone, in the home checkout (the checkout the project's role check allows), outside any workflow lock and with `wiki.publish` on. It updates the wiki in place; `--fresh` hands agy none of the current pages, so every page is written from the sources alone.
+- **`/codeo:docs`**, naming no surface, runs `docs`, `man` and then `wiki`. With `wiki.publish` off the wiki surface is one line saying how to turn it on.
+- **After a docs pull request** the wiki waits. A run that pushes a docs branch generates and publishes no wiki page, since the pages are read from `origin/<base>`, which does not hold the change yet. It prints `codeo: wiki not published — the docs pull request is not merged yet; run /codeo:docs wiki after it merges`.
 - **The first publish** is `/codeo:docs wiki`, once the wiki has a repository (see the bootstrap).
 
-The cue is the engineer's yes at the offer, in the close step and in the skill alike. No configuration key starts a refresh: `wiki.publish` only makes the offer appear (see [the cue](review-engine.md#the-cue)).
+The cue is the engineer's yes at the offer. No configuration key starts a refresh: `wiki.publish` only allows the surface to run (see [the cue](review-engine.md#the-cue)).
 
 ## What agy receives
 
@@ -63,7 +66,7 @@ The sources are `README.md`, the top-level pages under the docs directory and ea
 
 The prompt tells agy to read the input files with its file viewer, to run no shell command, to read nothing but `input/`, to write no file, and to answer one JSON document of at most 8 pages. agy runs in plan mode from a scratch directory (see [Limits](review-engine.md#limits) for what plan mode is). It is told to write nothing, and nothing it writes is used: `wiki.sh` writes the pages from the JSON answer.
 
-agy is not confined: it can read and write anywhere the engineer's user can, the repository and the wiki clone in the temp directory included, and the plan mode and the prompt are requests, not walls. What the step guarantees is detection: `wiki.sh fingerprint` records the watched list below right before `generate` (it writes a file and prints the same lines, the last one a `digest` line holding the sha256 of the others) and `wiki.sh fingerprint-check` compares right after (with the file, or with the printed lines given as `--baseline-text` or on standard input). A difference prints one `codeo: agy changed <what> outside its scratch copy` line and exits 22, with nothing published (in `/codeo:close` the close goes on). The watched list is the whole of what is detected:
+agy is not confined: it can read and write anywhere the engineer's user can, the repository and the wiki clone in the temp directory included, and the plan mode and the prompt are requests, not walls. What the step guarantees is detection: `wiki.sh fingerprint` records the watched list below right before `generate` (it writes a file and prints the same lines, the last one a `digest` line holding the sha256 of the others) and `wiki.sh fingerprint-check` compares right after (with the file, or with the printed lines given as `--baseline-text` or on standard input). A difference prints one `codeo: agy changed <what> outside its scratch copy` line and exits 22, with nothing published. The watched list is the whole of what is detected:
 
 - the repository's `HEAD`, and its branch, tag, stash and replace refs (remote-tracking refs and `refs/codeo/` are not read: a fetch or the live-signal beat moves them with no agy involved);
 - the working tree (its status, and the diff of its tracked files), the index (the stage and the flag of every tracked file, so a `git update-index --skip-worktree` or `--assume-unchanged` is seen, and the content of every tracked file so flagged, since an edit to it shows in neither the status nor the diff), and the contents of its untracked files that git does not ignore, the files inside an untracked nested git repository (including its `.git` directory, so a `git status` or `git fetch` inside that nested repository during the run also triggers exit 22), and, for a directory whose `.gitignore` or `.gitattributes` git itself ignores (a `.gitignore` holding `*` hides what its directory holds), those ignore files and the files in it that git or Claude Code acts on by name: `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.mcp.json`, anything under a `.claude` directory, and an executable directly inside a `hooks` or `.githooks` directory (such a directory is watched by its ignore files and those named files, not by its content, so a virtual environment or a build tree can change during the run without a refusal, and any other file planted there is the documented limit; `node_modules` is not entered) (the status and the untracked files leave out one file, `.claude/settings.local.json`, which a "don't ask again" answer to a permission prompt writes into the project with no agy involved, and nothing else under `.claude/`);
@@ -79,7 +82,7 @@ The `refs`, `stash` and `.git/config` items belong to the main repository, so ev
 
 A place outside that list is the documented limit: a file elsewhere on the machine is not watched, and an agy that targets the detector itself (it edits `wiki.sh` or the baseline file, or runs `fingerprint` again after its own changes) defeats it. The skill narrows that gap by keeping the printed lines in the session instead of reading the file, and by running `sha256sum` (`shasum -a 256` where that is missing) on `scripts/wiki.sh`, `scripts/review.sh` and `lib/env.sh` before and after `generate` and comparing the two outputs itself; an agy that changes what the session sees is not a case the step covers.
 
-A baseline that cannot be read is not a pass: `fingerprint-check` exits 2 with one `codeo:` line unless the baseline holds every key `fingerprint` prints exactly once, each with a 64-hex value, and no other key (a run of spaces or tabs separates a key from its value, so retyped lines work), and when the baseline holds the `digest` line it must match the other lines, or the line says the baseline was mistyped (exit 2, not 22). A change the engineer makes in the checkout, or an edit of any watched file, during the run is read as agy's change and stops the step with exit 22, so the checkout is not edited while agy runs. The window is the `generate` call: the engineer edits nothing in the checkout meanwhile, the `.codeo` directory included, and during a close the engineer's own steps (which write dossiers there) run before or after it, never inside it. The plugin root is the one where `wiki.sh` itself lives, not the one the environment names. `review.sh` also removes every `CODEO_*` variable and `OLDPWD` from agy's environment, so agy is not handed the repository's path that way, and its working directory holds only the staged files; the stub agy in `tests/review-wiki.test.sh` is tried with relative paths only, which shows no path is handed over and nothing more.
+A baseline that cannot be read is not a pass: `fingerprint-check` exits 2 with one `codeo:` line unless the baseline holds every key `fingerprint` prints exactly once, each with a 64-hex value, and no other key (a run of spaces or tabs separates a key from its value, so retyped lines work), and when the baseline holds the `digest` line it must match the other lines, or the line says the baseline was mistyped (exit 2, not 22). A change the engineer makes in the checkout, or an edit of any watched file, during the run is read as agy's change and stops the step with exit 22, so the checkout is not edited while agy runs. The window is the `generate` call: the engineer edits nothing in the checkout meanwhile, the `.codeo` directory included. The plugin root is the one where `wiki.sh` itself lives, not the one the environment names. `review.sh` also removes every `CODEO_*` variable and `OLDPWD` from agy's environment, so agy is not handed the repository's path that way, and its working directory holds only the staged files; the stub agy in `tests/review-wiki.test.sh` is tried with relative paths only, which shows no path is handed over and nothing more.
 
 A change inside the first wiki clone is not pushed: the wiki is cloned a second time after `generate` returns, `diff` and `publish` work on that fresh clone only, and the first clone (the one `stage` read the current pages from) is never diffed or published. No git call on a wiki clone runs a hook, and that is true because of one wrapper: `wiki.sh clone` runs `git clone` with `core.hooksPath=/dev/null`, `core.fsmonitor=false` and `--template=`, and every other git call on a clone or on its temporary index (`status`, `add`, `diff`, `read-tree`, `write-tree`, `commit`, `push`, `reset`, `ls-remote`, any verb) goes through `clone_git` (`git -C <clone> -c core.hooksPath=/dev/null -c core.fsmonitor=false`, so a global `core.fsmonitor` command, which githooks(5) counts as a hook, does not run either), so the global `core.hooksPath` of the engineer's git configuration (its `post-checkout`, `post-index-change`, `reference-transaction`, `post-commit` and the rest) and an `init.templateDir` have no effect. `tests/wiki.test.sh` runs a whole flow (clone, diff, publish, and a refused push with the undo of the commit) under a global hooks directory that holds eight hooks, each writing to a marker file, and the marker stays empty. `tests/wiki-fingerprint.test.sh` proves the detection with a stub agy that, case by case, commits to the repository, adds a file or a branch to it, edits a tracked file twice, changes the repository's config, hooks and info files, adds a hook under a `core.hooksPath` directory the repository ignores and under the global one, hides a planted file through the global ignore file, appends to `~/.gitconfig` and the XDG config, follows a linked worktree and an included config file, ignores a remote-tracking ref that moves, adds, edits, links or re-modes a file in a copy of the plugin root, and appends to `pages.md` and a source file: each ends in exit 22 and one line naming it, and with no change the check is silent. It proves the fresh clone with a stub that plants a commit and a replace ref in the first clone: the published pages are exactly the generated ones. The clone is also refused when it has a `.git/config.worktree`, since git reads that file but `git config --local --list` does not show it, and only the `extensions.objectformat` and `extensions.refstorage` extensions are accepted. The wiki point never receives the repository copy, whatever `review.agy.repoContext` says. What agy receives goes to Google.
 
@@ -103,7 +106,7 @@ GitHub creates `<repo>.wiki.git` only when a first page is saved in the wiki edi
 
 ## Failures
 
-agy not installed, signed out, timed out, an agy error, unusable output, a refused input, pages `check` refuses, no wiki repository, a refused push and a change agy made outside its scratch copy (exit 22) each end the step with one `codeo:` line and `/codeo:docs wiki` as the retry. In `/codeo:close` the line is followed by the rest of the close, which is never failed by this step. [When agy does not run](review-engine.md#when-agy-does-not-run) has the agy causes; [Troubleshooting](troubleshooting.md) has the wiki entries.
+agy not installed, signed out, timed out, an agy error, unusable output, a refused input, pages `check` refuses, no wiki repository, a refused push and a change agy made outside its scratch copy (exit 22) each end the step with one `codeo:` line and `/codeo:docs wiki` as the retry. [When agy does not run](review-engine.md#when-agy-does-not-run) has the agy causes; [Troubleshooting](troubleshooting.md) has the wiki entries.
 
 ## The pages
 
@@ -111,7 +114,7 @@ Home, Getting-started, Troubleshooting and `_Sidebar` by default (`lib/wiki/defa
 
 ## Settings
 
-`wiki.publish` (default `false`, a JSON boolean) makes the offer in `/codeo:close` appear and lets `/codeo:docs wiki` run; it never starts a refresh by itself. `/codeo:doctor` prints a `wiki` row only when it is true. agy's command, model, effort and timeout are `review.agy.*` ([Configuration](configuration.md)); each git call to the wiki (the clone, the push) is cut off after 60 seconds under `timeout`, or `gtimeout` when `timeout` is absent, and is not bounded when neither exists. On an interactive terminal, `wiki.sh` (`stage`, `clone`, `generate` via `review.sh`, and `publish`) displays live `lib/ui.sh` progress on stderr (`NO_COLOR=1`, `CODEO_PROGRESS=0|1`) while staying silent on plain non-terminal stderr.
+`wiki.publish` (default `false`, a JSON boolean) lets the wiki surface of `/codeo:docs` run; it never starts a refresh by itself. `/codeo:doctor` prints a `wiki` row only when it is true. agy's command, model, effort and timeout are `review.agy.*` ([Configuration](configuration.md)); each git call to the wiki (the clone, the push) is cut off after 60 seconds under `timeout`, or `gtimeout` when `timeout` is absent, and is not bounded when neither exists. On an interactive terminal, `wiki.sh` (`stage`, `clone`, `generate` via `review.sh`, and `publish`) displays live `lib/ui.sh` progress on stderr (`NO_COLOR=1`, `CODEO_PROGRESS=0|1`) while staying silent on plain non-terminal stderr.
 
 ## Limits
 

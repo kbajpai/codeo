@@ -9,7 +9,7 @@ The entries are in three groups. *During a workflow* covers what stops a step wh
 ## During a workflow
 
 <details>
-<summary>During a workflow (50 entries)</summary>
+<summary>During a workflow (51 entries)</summary>
 
 **A role-guard refusal.** The skill guard is the project's own: it is this project's role check, run at the start of each skill. A plain `/codeo:setup` project has none, and `/codeo:setup --containers` installs `.devcontainer/scripts/role.sh` and the role-guard overlays, so such a project can be refused. If you meet a refusal, you are in a project that has added the guard; [docs/home-checkout.md](home-checkout.md) and [.devcontainer/README.md](../.devcontainer/README.md#roles-and-the-guard) describe it. To add a guard to your own project, see [Adopting the guard in your project](home-checkout.md#adopting-the-guard-in-your-project).
 
@@ -302,9 +302,20 @@ To skip the sync for one command, set `CODEO_HOME_SYNC=off` in front of it.
 - **Cause.** agy's answer holds a file the helper will not write. A file is refused when its path is absolute, begins with a dash, holds a backslash or a control character, has an empty, `.` or `..` part, has a `.git` or `.codeo` part, or names `.gitattributes`, `.gitmodules` or `.gitignore`; when it matches no `paths` glob of any suite in `.codeo/config.json`, or no suite has `paths` (`<path>` is `(none)`); when the file already exists, or its path goes through a symlink or a parent that is not a directory; when it repeats or nests with another file of the answer; or when its content is empty. The whole answer is refused when it has no files, more than 20 files or more than 100000 bytes of content in all.
 - **Fix.** Read the `<why>`. For `outside every suite path` or `(none)`, give the suite that should run these tests a `paths` glob that covers the file ([Configuration](configuration.md)), or say where the tests belong. For `file already exists`, move or remove the file, or ask for another path. For a path or size refusal, retry, which asks agy again with the same inputs and may answer differently, or go on without the tests; or write the tests by hand. See [the spec tests](review-engine.md#roles-beyond-review).
 
+**An old wiki overlay is no longer read.**
+
+- **Symptom.** `/codeo:docs` or `wiki.sh stage` stops with the line below, and `/codeo:doctor` fails its `overlays` row, naming `wiki.md` and the rename.
+
+  ```text
+  codeo: .codeo/overlays/wiki.md is no longer read — rename it to docs.md (and its role check to --check docs)
+  ```
+
+- **Cause.** The project has an overlay named after the wiki alone. The page list and the role check of `/codeo:docs` are read from `.codeo/overlays/docs.md`, so going on would publish the default pages in place of the project's own.
+- **Fix.** Rename the file to `.codeo/overlays/docs.md`, and in its `role-guard` section change `--check wiki` to `--check docs`. Commit both.
+
 **The wiki step says the wiki has no repository.**
 
-- **Symptom.** The wiki step in `/codeo:close`, or `/codeo:docs wiki`, stops with a line saying the wiki has no repository; `/codeo:doctor` shows `wiki: no wiki repository yet: save a first page in GitHub's wiki editor, then /codeo:docs wiki` when `wiki.publish` is true.
+- **Symptom.** `/codeo:docs wiki` stops with a line saying the wiki has no repository; `/codeo:doctor` shows `wiki: no wiki repository yet: save a first page in GitHub's wiki editor, then /codeo:docs wiki` when `wiki.publish` is true.
 - **Cause.** GitHub creates `<repo>.wiki.git` only when a first page is saved in the wiki editor. The wiki feature must also be enabled in the repository's settings (Settings, Features, Wikis); until both are true the clone has nothing to answer it. Without https credentials GitHub also answers a wiki it will not show with a sign-in challenge (git's `could not read Username`, `Authentication failed` or an HTTP 401), which reads the same way: the wiki may exist and git may only lack credentials for it.
 - **Fix.** In the repository's Wiki tab, save a first page with the editor, then run `/codeo:docs wiki` again; when the wiki already has pages, run `gh auth setup-git` so git has https credentials. Nothing was written, so the retry starts clean.
 
@@ -312,11 +323,11 @@ To skip the sync for one command, set `CODEO_HOME_SYNC=off` in front of it.
 
 - **Symptom.** The wiki step prints that agy did not run and no wiki page was changed.
 - **Cause.** The wiki pages are written by the second reviewer, so any reason agy does not run stops the step; [When agy does not run](review-engine.md#when-agy-does-not-run) lists the causes and what to do about each.
-- **Fix.** Fix the cause that page names, then run `/codeo:docs wiki`. The close is never failed by it: the pull request and the merge go on, and `/codeo:docs wiki` is the retry.
+- **Fix.** Fix the cause that page names, then run `/codeo:docs wiki`.
 
 **The wiki step says agy changed something outside its scratch copy (exit 22).**
 
-- **Symptom.** `/codeo:docs wiki`, or the wiki step in `/codeo:close`, prints `codeo: agy changed <what> outside its scratch copy` and nothing is published; in `/codeo:close` the close goes on.
+- **Symptom.** `/codeo:docs wiki` prints `codeo: agy changed <what> outside its scratch copy` and nothing is published.
 - **Cause.** `wiki.sh fingerprint-check` found that something it fingerprints before `generate` differs afterwards: a place on the watched list in [the generated user wiki](wiki.md) (the repository, its index flags, its untracked files, the hooks git runs, the global ignore and hooks files, the `.codeo` directory, the git config, the plugin's files or the staged pages). It cannot tell agy's change from yours, so an edit, a commit, a checkout or a git config change you make in the checkout while agy runs stops the step too. The refs, the stash and `.git/config` are shared by every linked worktree of the repository, so a commit or a `push -u` in another worktree during the run does as well. A fetch moves remote-tracking refs and, when it follows a new tag, a tag, and a tag is on the list, so a fetch inside the window can stop the step as well; the live-signal beat of a web session moves only remote-tracking refs and `refs/codeo/` and does not.
 - **Fix.** Do not edit the checkout while agy runs, then run `/codeo:docs wiki` again. When the change was not yours, look at what the line names before you rerun.
 
