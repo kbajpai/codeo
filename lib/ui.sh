@@ -52,10 +52,9 @@ ui_is_utf8() {
     esac
 }
 
-# ui_tick_interval: echo 0.12 when fractional sleep works, else 1. Cached once per shell.
-ui_tick_interval() {
+# ui_tick_init: cache fractional sleep interval (0.12) or 1s fallback in _ui_tick (in-process).
+ui_tick_init() {
     if [[ -n "$_ui_tick" ]]; then
-        printf '%s' "$_ui_tick"
         return 0
     fi
     if command -v sleep >/dev/null 2>&1 && sleep 0.05 >/dev/null 2>&1; then
@@ -63,6 +62,11 @@ ui_tick_interval() {
     else
         _ui_tick=1
     fi
+}
+
+# ui_tick_interval: print the cached tick interval (0.12 or 1).
+ui_tick_interval() {
+    ui_tick_init
     printf '%s' "$_ui_tick"
 }
 
@@ -114,7 +118,8 @@ ui_spin_start() {
         return 0
     fi
     local tick use_utf8=0 use_color=0
-    tick=$(ui_tick_interval)
+    ui_tick_init
+    tick=$_ui_tick
     ui_is_utf8 && use_utf8=1
     ui_use_color && use_color=1
     ui_cursor_hide

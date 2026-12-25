@@ -392,9 +392,8 @@ inst_is_utf8() {
     esac
 }
 
-inst_tick_interval() {
+inst_tick_init() {
     if [[ -n "$inst_tick" ]]; then
-        printf '%s' "$inst_tick"
         return 0
     fi
     if command -v sleep >/dev/null 2>&1 && sleep 0.05 >/dev/null 2>&1; then
@@ -402,7 +401,6 @@ inst_tick_interval() {
     else
         inst_tick=1
     fi
-    printf '%s' "$inst_tick"
 }
 
 inst_cursor_hide() {
@@ -451,7 +449,8 @@ inst_spin_start() {
     fi
     inst_spin_label=$label
     inst_spin_t0=$t0
-    tick=$(inst_tick_interval)
+    inst_tick_init
+    tick=$inst_tick
     inst_is_utf8 && use_utf8=1
     inst_use_color && use_color=1
     inst_cursor_hide
@@ -1263,14 +1262,22 @@ last_line() {
 # run_step <what> <cli> <cmd...>: run the command, its own output passed through when it succeeds; a failure
 # dies with "<what>: <its last line>" (stderr's when it printed any, else stdout's).
 run_step() {
-    local what=$1 cli=$2 so se rc=0 line
+    local what=$1 cli=$2 so se rc=0 line resume_lbl="" resume_t0=0
     shift 2
     so=$(mktemp) se=$(mktemp)
     "$@" >"$so" 2>"$se" || rc=$?
     if [[ $rc -eq 0 ]]; then
+        if [[ -s "$so" || -s "$se" ]] && [[ -n "$inst_spin_pid" ]]; then
+            resume_lbl=$inst_spin_label
+            resume_t0=$inst_spin_t0
+            inst_spin_stop
+        fi
         cat "$so"
         cat "$se" >&2
         rm -f "$so" "$se"
+        if [[ -n "$resume_lbl" ]]; then
+            inst_spin_start "$resume_lbl" "$resume_t0"
+        fi
         return 0
     fi
     line=$(last_line "$(cat "$se")" "$cli failed")

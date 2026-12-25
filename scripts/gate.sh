@@ -342,7 +342,7 @@ gate_prog_spin_stop() {
         wait "$gate_prog_spin_pid" > /dev/null 2>&1 || true
         gate_prog_spin_pid=
         if gate_prog_is_tty; then
-            if [[ -z ${NO_COLOR:-} ]]; then
+            if gate_prog_use_color; then
                 ui_cursor_show
                 printf '\r\033[K' >&2 2> /dev/null || true
             else
@@ -388,7 +388,7 @@ gate_prog_spin_start() {
     local use_utf8=0 tick=1
     if gate_prog_is_tty; then
         ui_is_utf8 && use_utf8=1
-        tick=$(ui_tick_interval)
+        tick=0.12
         ui_cursor_hide
     fi
     (
@@ -1817,7 +1817,7 @@ run_pr() {
     }
     gate_prog_settle pass "recheck" "unchanged" "$((SECONDS - phase_t))"
     if [[ $mode == dry-run ]]; then
-        if gate_prog_is_tty; then ui_done_summary "$((SECONDS - gate_run_t0))"; fi
+        ui_done_summary "$((SECONDS - gate_run_t0))"
         echo "codeo gate: PR #$pr validated (dry run); nothing merged or written"
         return 0
     fi
@@ -1826,7 +1826,7 @@ run_pr() {
         gate_status_sha=
         proof_comment "$gate_state/logs/$pr/proof.md" validated
         gate_post_comment "$gate_state/logs/$pr/proof.md" proof || true
-        if gate_prog_is_tty; then ui_done_summary "$((SECONDS - gate_run_t0))"; fi
+        ui_done_summary "$((SECONDS - gate_run_t0))"
         echo "codeo gate: PR #$pr validated, not merged (--no-merge)"
         return 0
     fi
@@ -1845,7 +1845,7 @@ run_pr() {
     }
     gate_status_sha=
     gate_prog_settle pass "merge" "merged PR #$pr" "$((SECONDS - phase_t))"
-    if gate_prog_is_tty; then ui_done_summary "$((SECONDS - gate_run_t0))"; fi
+    ui_done_summary "$((SECONDS - gate_run_t0))"
     echo "codeo gate: merged PR #$pr"
     proof_comment "$gate_state/logs/$pr/proof.md" merged
     gate_post_comment "$gate_state/logs/$pr/proof.md" proof || true

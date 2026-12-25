@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 229
+# codeo-template: 231
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -284,9 +284,8 @@ prog_is_utf8() {
     esac
 }
 
-prog_tick_interval() {
+prog_tick_init() {
     if [[ -n "$prog_tick" ]]; then
-        printf '%s' "$prog_tick"
         return 0
     fi
     if command -v sleep >/dev/null 2>&1 && sleep 0.05 >/dev/null 2>&1; then
@@ -294,7 +293,6 @@ prog_tick_interval() {
     else
         prog_tick=1
     fi
-    printf '%s' "$prog_tick"
 }
 
 prog_cursor_hide() {
@@ -320,7 +318,7 @@ prog_spin_stop() {
         wait "$prog_spin_pid" 2>/dev/null || true
         prog_spin_pid=""
         if prog_is_tty; then
-            if [[ -z "${NO_COLOR:-}" ]]; then
+            if prog_use_color; then
                 prog_cursor_show
                 printf '\r\033[K' >&2 2>/dev/null || true
             else
@@ -330,6 +328,14 @@ prog_spin_stop() {
     fi
     prog_cursor_show
 }
+
+# prog_trap_default: ensure any spinner and hidden cursor are always cleaned up on EXIT/INT/TERM.
+prog_trap_default() {
+    trap 'prog_spin_stop' EXIT
+    trap 'prog_spin_stop; exit 130' INT
+    trap 'prog_spin_stop; exit 143' TERM
+}
+prog_trap_default
 
 # redact_line <text>: print the text with every "://<userinfo>@" replaced by "://", so a credential in a URL never
 # reaches a file or the spinner label (the bash form of redact_stream's rule in codeo-container.sh).
@@ -349,7 +355,8 @@ prog_spin_start() {
     local label=$1 start=${2:-0} pf=$prog_label_file tick use_utf8=0 use_color=0
     prog_spin_stop
     prog_is_tty || return 0
-    tick=$(prog_tick_interval)
+    prog_tick_init
+    tick=$prog_tick
     prog_is_utf8 && use_utf8=1
     prog_use_color && use_color=1
     prog_cursor_hide
@@ -2727,12 +2734,13 @@ run_script() {
 # holder_restore: put the caller's traps back and remove pool_holder's temporary files.
 holder_errf=""
 holder_restore() {
-    trap - EXIT INT TERM
+    prog_spin_stop
+    prog_trap_default
     if [[ -s "$holder_errf.traps" ]]; then
         # shellcheck source=/dev/null
         . "$holder_errf.traps"
     fi
-    rm -f "$holder_errf" "$holder_errf.traps"
+    rm -f ${holder_errf:+"$holder_errf"} ${holder_errf:+"$holder_errf.traps"}
 }
 # pool_holder <N> [force]: set holder_host to local, or to the pool host that holds issue N's container, asking
 # codeo-pool.sh holder in the home directory. Nothing is asked without that script (no pool, today's path), for a
@@ -2765,9 +2773,9 @@ pool_holder() {
     # The caller's own traps are kept in a file next to it (a subshell would not see them in bash 3.2) and put back on
     # every way out; an interrupt must not leave either file in the home directory.
     trap -p EXIT INT TERM >"$holder_errf.traps"
-    trap 'rm -f "$holder_errf" "$holder_errf.traps"' EXIT
-    trap 'holder_restore; exit 130' INT
-    trap 'holder_restore; exit 143' TERM
+    trap 'prog_spin_stop; rm -f ${holder_errf:+"$holder_errf"} ${holder_errf:+"$holder_errf.traps"}' EXIT
+    trap 'prog_spin_stop; holder_restore; exit 130' INT
+    trap 'prog_spin_stop; holder_restore; exit 143' TERM
     # (bash runs a trap only once the foreground child has ended, so an interrupt is answered after the lookup returns.)
     prog_transient_start "locating #$n across pool hosts..."
     local -a hargs=(holder "$n")
@@ -2940,20 +2948,28 @@ serve_valid_caps() {
 
 # serve_run_with_progress <verb> <cmd...>: run a serve subcommand while keeping a live spinner visible on
 # stderr, replaying stdout/stderr verbatim and returning the subcommand's exact exit code.
+serve_outf=""
+serve_errf=""
+serve_prog_cleanup() {
+    prog_spin_stop
+    rm -f ${serve_outf:+"$serve_outf"} ${serve_errf:+"$serve_errf"}
+    serve_outf=""
+    serve_errf=""
+}
 serve_run_with_progress() {
-    local verb=$1 rc=0 outf errf t0=$SECONDS ef
+    local verb=$1 rc=0 t0=$SECONDS ef
     shift
     case "$verb" in
         install | uninstall | check | sync | add | remove)
             if prog_is_tty || [[ "${CODEO_PROGRESS:-}" == 1 ]]; then
-                outf=$(mktemp "${TMPDIR:-/tmp}/@CODENAME@-serve-out.XXXXXX") || outf=""
-                errf=$(mktemp "${TMPDIR:-/tmp}/@CODENAME@-serve-err.XXXXXX") || errf=""
-                if [[ -n "$outf" && -n "$errf" ]]; then
-                    trap 'prog_spin_stop; rm -f "$outf" "$errf"' EXIT
-                    trap 'prog_spin_stop; rm -f "$outf" "$errf"; exit 130' INT
-                    trap 'prog_spin_stop; rm -f "$outf" "$errf"; exit 143' TERM
+                serve_outf=$(mktemp "${TMPDIR:-/tmp}/@CODENAME@-serve-out.XXXXXX") || serve_outf=""
+                serve_errf=$(mktemp "${TMPDIR:-/tmp}/@CODENAME@-serve-err.XXXXXX") || serve_errf=""
+                if [[ -n "$serve_outf" && -n "$serve_errf" ]]; then
+                    trap 'serve_prog_cleanup' EXIT
+                    trap 'serve_prog_cleanup; exit 130' INT
+                    trap 'serve_prog_cleanup; exit 143' TERM
                     prog_transient_start "running serve $verb..."
-                    ("$@") >"$outf" 2>"$errf" || rc=$?
+                    ("$@") >"$serve_outf" 2>"$serve_errf" || rc=$?
                     prog_transient_clear
                     ef=$(prog_fmt_secs "$((SECONDS - t0))")
                     if ((rc == 0)); then
@@ -2973,13 +2989,13 @@ serve_run_with_progress() {
                             printf '  serve %s (%s)\n' "$verb" "$ef" >&2 2>/dev/null || true
                         fi
                     fi
-                    cat "$outf"
-                    cat "$errf" >&2
-                    rm -f "$outf" "$errf"
-                    trap - EXIT INT TERM
+                    cat "$serve_outf"
+                    cat "$serve_errf" >&2
+                    serve_prog_cleanup
+                    prog_trap_default
                     return "$rc"
                 fi
-                rm -f "$outf" "$errf"
+                serve_prog_cleanup
             fi
             ;;
     esac
@@ -5294,6 +5310,10 @@ cmd_update() {
     dir=$(home_dir)
     SECONDS=0
     upd_color_resolve
+    trap upd_cleanup EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trap '' PIPE
     [[ -n "$upd_quiet" ]] || prog_transient_start "resolving latest release..."
     upd_resolve
     prog_transient_clear
@@ -5302,10 +5322,6 @@ cmd_update() {
     self=$(upd_self) || die "could not resolve the path of ${BASH_SOURCE[0]}; nothing changed"
     self_dir=${self%/*}
     [[ -n "$upd_check" ]] || mkdir -p "$dir" 2>/dev/null || die "could not create $dir"
-    trap upd_cleanup EXIT
-    trap 'exit 130' INT
-    trap 'exit 143' TERM
-    trap '' PIPE
     if [[ -n "$upd_check" ]]; then
         # --check writes nothing: its staging directory is under TMPDIR, never in the home directory.
         upd_tmp=$(mktemp -d "${TMPDIR:-/tmp}/codeo-check.XXXXXX") ||
@@ -5448,6 +5464,7 @@ cmd_update() {
         fi
         upd_drift_summary "$new_ver"
         upd_plugin_line "$new_ver"
+        [[ -n "$upd_quiet" || -n "$upd_check" ]] || prog_done_summary "$SECONDS"
         return 0
     fi
     if [[ -n "$upd_check" ]]; then
@@ -5508,6 +5525,7 @@ cmd_update() {
     upd_sync_homes
     upd_drift_summary "$new_ver"
     upd_plugin_line "$new_ver"
+    [[ -n "$upd_quiet" ]] || prog_done_summary "$SECONDS"
 }
 
 # keychain_locked: succeeds when this host is a Mac whose login keychain file exists and is locked. Any other OS, no
@@ -6172,9 +6190,7 @@ cmd_go() {
         rm -f "$go_cap_file" "$prog_label_file"
         go_cap_file="" prog_label_file=""
     fi
-    if prog_is_tty; then
-        prog_done_summary "$((SECONDS - go_t0))" "codeo shell $n"
-    fi
+    prog_done_summary "$((SECONDS - go_t0))" "codeo shell $n"
     printf '%s: %s\nbranch: %s\nhost: %s\n' "$kind" "$go_name" "$branch" "$go_host"
 }
 
@@ -6255,9 +6271,7 @@ cmd_done() {
     else
         prog_step_done "[4/4] record" "recorded on codeo/intake"
     fi
-    if prog_is_tty; then
-        prog_done_summary "$((SECONDS - done_t0))"
-    fi
+    prog_done_summary "$((SECONDS - done_t0))"
 }
 
 # man-page: begin (written by tools/man-embed.sh from codeo.1 without its stamp line; do not edit)

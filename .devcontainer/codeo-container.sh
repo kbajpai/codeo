@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 78
+# codeo-template: 80
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -500,9 +500,8 @@ cap_is_utf8() {
         *) return 1 ;;
     esac
 }
-cap_tick_interval() {
+cap_tick_init() {
     if [[ -n "$cap_tick" ]]; then
-        printf '%s' "$cap_tick"
         return 0
     fi
     if command -v sleep >/dev/null 2>&1 && sleep 0.05 >/dev/null 2>&1; then
@@ -510,7 +509,6 @@ cap_tick_interval() {
     else
         cap_tick=1
     fi
-    printf '%s' "$cap_tick"
 }
 cap_cursor_hide() {
     if cap_spin_color && [[ "$cap_cursor_hidden" == 0 ]]; then
@@ -533,7 +531,7 @@ cap_spin_stop() {
         wait "$cap_spin_pid" 2>/dev/null || true
         cap_spin_pid=''
         if cap_spin_tty; then
-            if [[ -z "${NO_COLOR:-}" ]]; then
+            if cap_spin_color; then
                 cap_cursor_show
                 printf '\r\033[K' >&2 2>/dev/null || true
             else
@@ -557,7 +555,8 @@ cap_spin_start() {
         return 0
     fi
     command -v sleep >/dev/null 2>&1 || return 0
-    tick=$(cap_tick_interval)
+    cap_tick_init
+    tick=$cap_tick
     cap_is_utf8 && use_utf8=1
     cap_spin_color && use_color=1
     cap_cursor_hide
@@ -620,15 +619,15 @@ cap_step_settle() {
         printf '  %s (%s)\n' "$lbl" "$ef" >&2 2>/dev/null || true
     fi
 }
-# cap_step_tag <label>: prefix <label> with [step/total] when a multi-step count is active.
-cap_step_tag() {
+# cap_step_start <label>: advance the in-process [step/total] counter (when multi-step) and start the spinner.
+cap_step_start() {
+    local lbl=$1
     if ((cap_step_tot > 1)); then
         cap_step_cur=$((cap_step_cur + 1))
         if ((cap_step_cur > cap_step_tot)); then cap_step_tot=$cap_step_cur; fi
-        printf '[%s/%s] %s' "$cap_step_cur" "$cap_step_tot" "$1"
-    else
-        printf '%s' "$1"
+        lbl="[$cap_step_cur/$cap_step_tot] $lbl"
     fi
+    cap_spin_start "$lbl"
 }
 # cap_done_summary <next_cmd>: print closing summary on TTY (or non-TTY with CODEO_PROGRESS=1).
 cap_done_summary() {
@@ -1678,7 +1677,7 @@ apply_container_runtime() {
         mkdir -p "$sdir" 2>/dev/null || die "could not create $sdir for sidecar compose state"
         cfile="$sdir/.compose-$name.yml"
         (umask 077; printf '%s\n' "$cont_compose_body" >"$cfile") || die "could not write $cfile"
-        cap_spin_start "$(cap_step_tag "starting sidecar services...")"
+        cap_step_start "starting sidecar services..."
         if ! { docker compose -p "$name" -f "$cfile" up -d --remove-orphans 2>&1 1>&3 | cap_sink; } 3>&1; then
             cap_step_settle fail
             teardown_compose "$name"
@@ -1747,7 +1746,7 @@ ensure_container() {
     if [[ "$reuse" == 0 ]]; then
         choose_context "$ref" "codeo-dev:$name"
         record_of "$ref" "$repo_url#$ref:.devcontainer"
-        cap_spin_start "$(cap_step_tag "building image...")"
+        cap_step_start "building image..."
         if [[ -n "$label_sha" ]]; then
             { docker build -t "codeo-dev:$name" --label "codeo.dockerfile.sha256=$label_sha" --label "codeo.ref=$label_ref" --label "codeo.owner=$owner" --label "codeo.repo=$(repo_id)" "$build_context" 2>&1 1>&3 | cap_sink; } 3>&1 || rc=$?
         else
@@ -1794,7 +1793,7 @@ ensure_container() {
         fi
         apply_container_runtime "$name" "$slug" "$owner"
     fi
-    cap_spin_start "$(cap_step_tag "starting container...")"
+    cap_step_start "starting container..."
     local run_rc=0
     { docker run -d --init --name "$name" --hostname "$name" "--memory=$cont_memory" ${extra[@]+"${extra[@]}"} ${cont_extra[@]+"${cont_extra[@]}"} \
         --label "codeo.owner=$owner" --label "codeo.repo=$(repo_id)" --label "codeo.kind=$kind" \
@@ -1833,7 +1832,8 @@ ensure_clone() {
     cloned_now=0
     gh_token_load || true
     if ! docker exec "$name" test -d "/workspaces/$folder/.git"; then
-        cap_spin_start "$(cap_step_tag "cloning repository...")"
+        if ((cap_step_tot == 0)); then cap_step_tot=2; fi
+        cap_step_start "cloning repository..."
         if [[ -z "$gh_tok" ]]; then
             { docker exec "$name" git clone --branch "$ref" "$repo_url" "/workspaces/$folder" 2>&1 1>&3 | cap_sink; } 3>&1 \
                 || { cap_step_settle fail; die "could not clone branch $ref of $(redact_url "$repo_url") into $name"; }
@@ -1883,7 +1883,7 @@ run_start() {
     if [[ -n "$git_email" ]]; then set -- "$@" -e "GIT_AUTHOR_EMAIL=$git_email"; fi
     sync_env_args
     set -- "$@" ${sync_env[@]+"${sync_env[@]}"} -w "/workspaces/$folder" "$name" bash .devcontainer/scripts/devcontainer-start.sh
-    cap_spin_start "$(cap_step_tag "configuring container...")"
+    cap_step_start "configuring container..."
     local start_rc=0
     { docker "$@" 2>&1 1>&3 | cap_sink; } 3>&1 || start_rc=$?
     if [[ "$start_rc" -ne 0 ]]; then
