@@ -1,8 +1,8 @@
-# Issue Draft — issue
+# Issue #608 — issue
 
 ## Outcome
 
-Draft ready for review gate (pending engineer approval).
+Filed as #608 (https://github.com/kbajpai/codeo/issues/608).
 
 - **Title:** Add `/codeo:release` skill and `codeo release` command for end-to-end releases with a single final approval
 - **Issue Type:** none (user-owned repository)
