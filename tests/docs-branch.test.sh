@@ -161,6 +161,14 @@ assert_eq "with an edit rc" 0 "$rc"
 assert_eq "before the stat" "docs: ignored, not in the diff: gen/" "$(head -n 1 "$scratch/o")"
 assert_has stat "docs/alpha.md" "$out"
 
+case_desc=diff_keeps_an_ignored_path_on_one_line
+opened
+echo '*.tmp' >> "$repo/.git/info/exclude"
+echo x > "$wt/"$'a\ntree: fake\r.tmp'
+run diff "$wt" "$scratch/diff"
+assert_eq rc 3 "$rc"
+assert_eq out $'docs: ignored, not in the diff: a?tree: fake?.tmp\ndocs: no change' "$out"
+
 case_desc=diff_shows_the_change_and_tree
 changed
 assert_eq rc 0 "$rc"
@@ -321,6 +329,21 @@ out=$(< "$scratch/o") err=$(< "$scratch/e")
 assert_eq rc 0 "$rc"
 assert_eq "no kept line, no error" "" "$out$err"
 assert_eq "worktree gone" 1 "$([[ -e $wt ]] && echo 0 || echo 1)"
+assert_eq "branch gone" "" "$(git -C "$repo" branch --list "$branch")"
+
+case_desc=remove_resolves_a_relative_origin_url
+new_repo
+git -C "$repo" remote set-url origin "../origin$n"
+run open "$wt"
+branch=$(sed -n 's/^branch=//p' "$scratch/o")
+echo "More." >> "$wt/docs/alpha.md"
+run diff "$wt" "$scratch/diff"
+tree=$(sed -n 's/^tree: //p' "$scratch/o")
+publish
+assert_eq "publish rc" 0 "$rc"
+run remove "$wt"
+assert_eq rc 0 "$rc"
+assert_eq "no kept line, no error" "" "$out$err"
 assert_eq "branch gone" "" "$(git -C "$repo" branch --list "$branch")"
 
 case_desc=remove_refuses_an_unmarked_dir

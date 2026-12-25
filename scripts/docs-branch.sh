@@ -24,11 +24,12 @@
 #                                   the one diff printed. What is pushed is one new commit on origin/<branch>, asked
 #                                   for and fetched first, else (not on origin) on the point the branch left the
 #                                   base; when origin cannot be asked, on the tracking ref, else on that point.
-#                                   Other commits in the worktree are squashed into it (a HEAD that already is one commit there with that tree is
-#                                   pushed as it is). Exit 2: no --confirmed, another tree (the worktree changed
-#                                   since the diff), a commit hook changed the tree or added commits (the commit is
-#                                   undone), origin/<branch> has commits the worktree does not, a merge in
-#                                   progress, no marker or wrong branch. Exit 3: no change. Exit 21: push failed. Exit 22:
+#                                   Other commits in the worktree are squashed into it (a HEAD that already is
+#                                   one commit there with that tree is pushed as it is). Exit 2: no --confirmed,
+#                                   another tree (the worktree changed since the diff), a commit hook changed
+#                                   the tree or added commits (the commit is undone), origin/<branch> has commits
+#                                   the worktree does not, a merge in progress, no marker or wrong branch.
+#                                   Exit 3: no change. Exit 21: push failed. Exit 22:
 #                                   pushed, but the pull request failed (prints the compare URL). On 21 and 22 the
 #                                   worktree and its commit are kept, and the same publish may be run again.
 #                                   Exit 1 when origin has <branch> but it cannot be fetched.
@@ -139,7 +140,8 @@ ignored() {
     git -C "$dir" status --porcelain -z --ignored --untracked-files=normal 2>/dev/null \
         | while IFS= read -r -d '' entry; do
             case $entry in
-                '!! '*) printf 'docs: ignored, not in the diff: %s\n' "${entry:3}" ;;
+                # A control character in a name must not start a line that reads as this script's own.
+                '!! '*) entry=${entry:3}; printf 'docs: ignored, not in the diff: %s\n' "${entry//[[:cntrl:]]/?}" ;;
                 # A rename or copy entry is followed by the old path as a field of its own.
                 [RC]*) IFS= read -r -d '' entry || true ;;
             esac
@@ -262,8 +264,10 @@ remove() {
     local dir branch base common out
     require_worktree "$1"
     # The current directory, and so the project root, may be the worktree that is about to go.
-    common=$(cd "$dir" && physical "$(git rev-parse --git-common-dir 2>/dev/null)") && cd "$common" \
-        || fail 1 "cannot enter the git directory of $dir"
+    # git resolves a relative origin URL from the current directory, so that is the main checkout's top, or
+    # the common git dir itself when it is not a checkout's .git.
+    common=$(cd "$dir" && physical "$(git rev-parse --git-common-dir 2>/dev/null)") && cd "${common%/.git}" \
+        || fail 1 "cannot leave $dir for the main checkout"
     out=$(git --git-dir="$common" worktree remove --force "$dir" 2>&1) \
         || fail 1 "cannot remove the docs worktree: $(why "$out")"
     if ! on_origin; then
