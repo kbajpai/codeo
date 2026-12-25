@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 68
+# codeo-template: 71
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -673,7 +673,7 @@ do_start_worktree() {
         last=$(tail -n 1 "$log" | redact_stream)
         die "failed: ${last:-the worktree script exited $rc}"
     fi
-    st_line=$(CODEO_PROJECT_CODENAME="$req_codename" CODEO_SERVE_HOME="$(serve_home)" bash "$wt_script" status "$n" --login-from-serve </dev/null 2>/dev/null) || st_line=""
+    st_line=$(CODEO_PROJECT_CODENAME="$req_codename" CODEO_REPO_URL="$conf_repo_url" CODEO_SERVE_HOME="$(serve_home)" bash "$wt_script" status "$n" --login-from-serve </dev/null 2>/dev/null) || st_line=""
     if [[ "$st_line" == *" running lock taken" ]]; then
         echo "serve: started $req_codename-$n" || true
         return 0
@@ -691,7 +691,13 @@ do_status() {
     fi
     apply_host_env
     if wt_script=$(worktree_script_path 2>/dev/null); then
-        wt_st=$(CODEO_PROJECT_CODENAME="$req_codename" CODEO_SERVE_HOME="$(serve_home)" bash "$wt_script" status "$n" --login-from-serve </dev/null 2>/dev/null) || wt_st=""
+        local rurl=${conf_repo_url:-}
+        [[ -n "$rurl" ]] || rurl=$(conf_value repo_url)
+        if [[ -n "$rurl" ]]; then
+            wt_st=$(CODEO_PROJECT_CODENAME="$req_codename" CODEO_REPO_URL="$rurl" CODEO_SERVE_HOME="$(serve_home)" bash "$wt_script" status "$n" --login-from-serve </dev/null 2>/dev/null) || wt_st=""
+        else
+            wt_st=$(CODEO_PROJECT_CODENAME="$req_codename" CODEO_SERVE_HOME="$(serve_home)" bash "$wt_script" status "$n" --login-from-serve </dev/null 2>/dev/null) || wt_st=""
+        fi
         if [[ "$wt_st" == "serve: "*" running "* ]]; then
             echo "$wt_st"
             return 0
@@ -1107,7 +1113,9 @@ write_docker_config() {
 
 # write_conf <home> <repo_url> <container_script> <user> <port> <name> <owner> <role>: write serve.conf in the serve home; the role is controller (which also records kind=installed) or worker. Everything recorded is validated here and again when read.
 write_conf() {
-    local home_d=$1 repo_url=$2 container_script=$3 user=$4 port=$5 name=$6 owner=$7 role=${8:-} kind="" tools dhost="" dcfg="" ctx
+    local home_d=$1 repo_url=$2 container_script=$3 user=$4 port=$5 name=$6 owner=$7 role=${8:-} kind="" tools dhost="" dcfg="" ctx existing_caps=""
+    existing_caps=$(conf_value capabilities)
+    existing_caps=${existing_caps//$'\r'/}
     [[ "$role" == controller || "$role" == worker ]] || die "no role to record"
     [[ "$role" != controller ]] || kind=installed
     [[ -n "$owner" && "$owner" != *[[:space:]]* && "$owner" != *[[:cntrl:]]* ]] || die "no login to record: run codeo serve install"
@@ -1132,6 +1140,7 @@ write_conf() {
         [[ -z "$tools" ]] || printf 'path=%s\n' "$tools"
         [[ -z "$dhost" ]] || printf 'docker_host=%s\n' "$dhost"
         [[ -z "$dcfg" ]] || printf 'docker_config=%s\n' "$dcfg"
+        [[ -z "$existing_caps" ]] || printf 'capabilities=%s\n' "$existing_caps"
     } >"$home_d/serve.conf"
 }
 
@@ -1389,10 +1398,21 @@ cmd_holds() {
     req_codename=$cn
     apply_host_env
     if wt_script=$(worktree_script_path 2>/dev/null); then
-        if CODEO_PROJECT_CODENAME="$cn" CODEO_SERVE_HOME="$(serve_home)" bash "$wt_script" holds "$1" --login-from-serve >/dev/null 2>&1 </dev/null; then
+        local rurl=${conf_repo_url:-}
+        [[ -n "$rurl" ]] || rurl=$(conf_value repo_url)
+        if [[ -n "$rurl" ]]; then
+            if CODEO_PROJECT_CODENAME="$cn" CODEO_REPO_URL="$rurl" CODEO_SERVE_HOME="$(serve_home)" bash "$wt_script" holds "$1" --login-from-serve >/dev/null 2>&1 </dev/null; then
+                echo "serve: holds $cn-$1 worktree"
+                return 0
+            fi
+        elif CODEO_PROJECT_CODENAME="$cn" CODEO_SERVE_HOME="$(serve_home)" bash "$wt_script" holds "$1" --login-from-serve >/dev/null 2>&1 </dev/null; then
             echo "serve: holds $cn-$1 worktree"
             return 0
         fi
+    fi
+    if ! command -v docker >/dev/null 2>&1; then
+        echo "serve: none"
+        return 0
     fi
     name=$(serve_name "$1" "$cn")
     for cand in "$name" "$cn-$1"; do

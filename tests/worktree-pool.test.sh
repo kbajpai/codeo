@@ -214,6 +214,17 @@ STUB
     [[ $rc -eq 1 && "$out" == *"no matching pool host answered"* ]] || fail "down matching host: rc=$rc out=$out"
     ! grep -qF "eng@10.0.0.1 start" "$calls" || fail "fell back to linux1 when studio down"
 
+    # When ALL hosts in pool are down and --caps is set, must still exit 1 (refuse), not exit 3.
+    printf 'studio eng 10.0.0.2 22 caps=macos,xcode,ios\n' >"$sdir/pool.conf"
+    rc=0
+    out=$(PATH="$bin:$PATH" STUB_STUDIO_DOWN=1 CODEO_SERVE_DIR="$sdir" CODEO_POOL_STATE="$state" \
+        bash "$repo/.devcontainer/scripts/home-launch.sh" start 42 feat/42-ios --runtime worktree --caps macos,xcode 2>&1) || rc=$?
+    [[ $rc -eq 1 && "$out" == *"no matching pool host answered"* ]] || fail "all-down filtered host: rc=$rc out=$out"
+    cat >"$sdir/pool.conf" <<'CONF'
+linux1 eng 10.0.0.1 22 caps=linux,docker
+studio eng 10.0.0.2 22 caps=macos,xcode,ios
+CONF
+
     # Explicit --host routes only to that host.
     : >"$calls"
     rc=0
@@ -278,6 +289,23 @@ t_worktree_lifecycle_and_isolation() {
     [[ $rc -eq 1 && "$out" == *"belongs to alice"* ]] || fail "ownership gate failed: rc=$rc out=$out"
     [[ -d "$wt_root/codeo-42" ]] || fail "bob removed alice's worktree!"
 
+    # Cross-repo refusal: another repository cannot touch #42 even with --override and --force!
+    rc=0; out=$(env PATH="$bin:$PATH" STUB_GH_LOGIN=alice CODEO_HOME="$d/home" CODEO_WORKTREE_ROOT="$wt_root" CODEO_REPO_URL="https://github.com/other/repo.git" CODEO_TRACK="$trk" CODEO_NO_GH_AUTH=1 \
+        bash "$repo/.devcontainer/codeo-worktree.sh" rm 42 --force --override "cross repo" 2>&1) || rc=$?
+    [[ $rc -eq 1 && "$out" == *"belongs to repository"* ]] || fail "cross-repo gate failed: rc=$rc out=$out"
+    [[ -d "$wt_root/codeo-42" ]] || fail "cross-repo removed worktree!"
+
+    # Symlink attack: if .codeo/active is a symlink, issue refuses to follow/clobber target
+    local canary="$d/canary.txt"
+    printf 'untouched\n' >"$canary"
+    rm -f "$wt_root/codeo-42/.codeo/active"
+    ln -s "$canary" "$wt_root/codeo-42/.codeo/active"
+    rc=0; out=$("${env_cmd[@]}" bash "$repo/.devcontainer/codeo-worktree.sh" issue 42 feat/42-ios --yes 2>&1) || rc=$?
+    [[ $rc -eq 1 && "$out" == *"symbolic link"* ]] || fail "symlink lock should fail: rc=$rc out=$out"
+    [[ "$(cat "$canary")" == "untouched" ]] || fail "symlink target was clobbered!"
+    rm -f "$wt_root/codeo-42/.codeo/active"
+    "${env_cmd[@]}" bash "$repo/.devcontainer/codeo-worktree.sh" issue 42 feat/42-ios --yes >/dev/null || fail "recreate lock failed"
+
     # Failed override recording must fail closed and touch nothing
     rc=0; out=$(env PATH="$bin:$PATH" STUB_GH_LOGIN=bob STUB_OVERRIDE_FAIL=1 CODEO_HOME="$d/home" CODEO_WORKTREE_ROOT="$wt_root" CODEO_REPO_URL="$d/origin.git" CODEO_TRACK="$trk" CODEO_NO_GH_AUTH=1 \
         bash "$repo/.devcontainer/codeo-worktree.sh" rm 42 --override "alice is OOO" 2>&1) || rc=$?
@@ -329,18 +357,35 @@ CONF
         SSH_ORIGINAL_COMMAND="start-worktree 42 feat/42-ios" bash "$shome/codeo-serve.sh" request 2>&1) || rc=$?
     [[ $rc -eq 0 && "$out" == *"serve: started codeo-42"* ]] || fail "start-worktree failed: rc=$rc out=$out"
 
+    rc=0
     out=$(PATH="$bin" CODEO_SERVE_HOME="$shome" CODEO_HOME="$shome" CODEO_WORKTREE_ROOT="$wt_root" \
         SSH_ORIGINAL_COMMAND="status 42" bash "$shome/codeo-serve.sh" request 2>&1) || rc=$?
     [[ $rc -eq 0 && "$out" == "serve: codeo-42 running lock taken" ]] || fail "status 42 failed: rc=$rc out=$out"
 
+    rc=0
     out=$(PATH="$bin" CODEO_SERVE_HOME="$shome" CODEO_HOME="$shome" CODEO_WORKTREE_ROOT="$wt_root" \
         bash "$shome/codeo-serve.sh" holds 42 2>&1) || rc=$?
     [[ $rc -eq 0 && "$out" == "serve: holds codeo-42 worktree" ]] || fail "holds 42 failed: rc=$rc out=$out"
 
+    # holds for an absent issue on a Docker-less worker must print "serve: none" (exit 0), not fail the pool!
+    rc=0
+    out=$(PATH="$bin" CODEO_SERVE_HOME="$shome" CODEO_HOME="$shome" CODEO_WORKTREE_ROOT="$wt_root" \
+        bash "$shome/codeo-serve.sh" holds 99 2>&1) || rc=$?
+    [[ $rc -eq 0 && "$out" == "serve: none" ]] || fail "holds 99 without docker failed: rc=$rc out=$out"
+
     # codeo ls must list the worktree even with NO docker and NO sbx on PATH!
-    out=$(PATH="$bin" STUB_GH_LOGIN=alice CODEO_HOME="$shome" CODEO_SERVE_HOME="$shome" CODEO_WORKTREE_ROOT="$wt_root" CODEO_NO_MAN_PAGE=1 \
+    rc=0
+    out=$(PATH="$bin" STUB_GH_LOGIN=alice CODEO_HOME="$shome" CODEO_SERVE_HOME="$shome" CODEO_REPO_URL="$d/origin.git" CODEO_WORKTREE_ROOT="$wt_root" CODEO_NO_MAN_PAGE=1 \
         bash "$repo/.devcontainer/codeo" ls 2>&1) || rc=$?
     [[ $rc -eq 0 && "$out" == *"worktree"*"codeo-42"*"feat/42-ios"* ]] || fail "codeo ls without docker failed: rc=$rc out=$out"
+
+    # codeo ls on a Docker-less host with 0 worktrees must succeed (exit 0) instead of dying.
+    local empty_wt="$d/empty-wt"
+    mkdir -p "$empty_wt"
+    rc=0
+    out=$(PATH="$bin" STUB_GH_LOGIN=alice CODEO_HOME="$shome" CODEO_SERVE_HOME="$shome" CODEO_REPO_URL="$d/origin.git" CODEO_WORKTREE_ROOT="$empty_wt" CODEO_NO_MAN_PAGE=1 \
+        bash "$repo/.devcontainer/codeo" ls 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || fail "codeo ls with 0 worktrees without docker failed: rc=$rc out=$out"
 
     # Local codeo open 42 --worktree invokes code <wt_dir>
     local code_log="$d/code.calls"
@@ -349,7 +394,8 @@ CONF
 printf '%s\n' "\$*" >>"$code_log"
 STUB
     chmod +x "$bin/code"
-    out=$(PATH="$bin" STUB_GH_LOGIN=alice CODEO_HOME="$shome" CODEO_SERVE_HOME="$shome" CODEO_WORKTREE_ROOT="$wt_root" CODEO_NO_MAN_PAGE=1 \
+    rc=0
+    out=$(PATH="$bin" STUB_GH_LOGIN=alice CODEO_HOME="$shome" CODEO_SERVE_HOME="$shome" CODEO_REPO_URL="$d/origin.git" CODEO_WORKTREE_ROOT="$wt_root" CODEO_NO_MAN_PAGE=1 \
         bash "$repo/.devcontainer/codeo" open 42 --worktree 2>&1) || rc=$?
     [[ $rc -eq 0 ]] || fail "codeo open 42 --worktree failed: rc=$rc out=$out"
     grep -qF "$wt_root/codeo-42" "$code_log" || fail "code not invoked with worktree dir: $(cat "$code_log" 2>&1 || true)"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 15
+# codeo-template: 16
 # The home container's client for the host service (codeo-serve.sh on the host). It asks the host over
 # ssh to start or report an issue's dev container, with the key, known_hosts and client.conf that the
 # host's `codeo-serve.sh install` put on the volume mounted at ~/.config/codeo-serve. It needs only ssh
@@ -419,6 +419,9 @@ pool_main() {
         if [[ "${pdown[i]}" == 3 ]]; then echo "home-launch: skipped ${pname[i]}: ${pline[i]#serve: }" >&2; fi
     done
     if ((usable == 0)); then
+        if [[ -n "$req_host" || -n "$req_caps" ]]; then
+            refuse "no matching pool host answered${req_host:+ for host '$req_host'}${req_caps:+ for capabilities [$req_caps]}"
+        fi
         echo "home-launch: no host answered" >&2
         exit 3
     fi

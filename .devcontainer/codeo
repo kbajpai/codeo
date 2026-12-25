@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 224
+# codeo-template: 226
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -3054,14 +3054,22 @@ workspace_cfg_defaults() {
     fi
     [[ -n "$cfg" && -r "$cfg" ]] || return 0
     grep -qF '"workspace"' "$cfg" 2>/dev/null || return 0
-    local rt caps
-    rt=$(jq -r 'if (.workspace | type) == "object" and (.workspace.runtime | type) == "string" then .workspace.runtime else "" end' "$cfg" 2>/dev/null) || rt=""
-    if [[ "$rt" == container || "$rt" == worktree ]]; then
+    local rt caps has_rt has_caps
+    has_rt=$(jq -r 'if (.workspace | type) == "object" and (.workspace | has("runtime")) and .workspace.runtime != null then "1" else "0" end' "$cfg" 2>/dev/null) || has_rt=0
+    if [[ "$has_rt" == 1 ]]; then
+        rt=$(jq -r 'if (.workspace.runtime | type) == "string" then .workspace.runtime else "" end' "$cfg" 2>/dev/null) || rt=""
+        [[ "$rt" == container || "$rt" == worktree ]] || die "$cfg: workspace.runtime must be \"container\" or \"worktree\""
         ws_cfg_runtime=$rt
     fi
-    caps=$(jq -r 'if (.workspace | type) == "object" and (.workspace.capabilities | type) == "array" then (.workspace.capabilities | map(select(type == "string")) | join(",")) else "" end' "$cfg" 2>/dev/null) || caps=""
-    if [[ -n "$caps" ]] && serve_valid_caps "$caps"; then
-        ws_cfg_caps=$caps
+    has_caps=$(jq -r 'if (.workspace | type) == "object" and (.workspace | has("capabilities")) and .workspace.capabilities != null then "1" else "0" end' "$cfg" 2>/dev/null) || has_caps=0
+    if [[ "$has_caps" == 1 ]]; then
+        jq -e '(.workspace.capabilities | type) == "array" and (.workspace.capabilities | all(type == "string"))' "$cfg" >/dev/null 2>&1 ||
+            die "$cfg: workspace.capabilities must be an array of capability tag strings"
+        caps=$(jq -r '.workspace.capabilities | join(",")' "$cfg" 2>/dev/null) || caps=""
+        if [[ -n "$caps" ]]; then
+            serve_valid_caps "$caps" || die "$cfg: workspace.capabilities has invalid or duplicate tag(s): '$caps'"
+            ws_cfg_caps=$caps
+        fi
     fi
 }
 
@@ -3070,7 +3078,7 @@ workspace_cfg_defaults() {
 host_kinds() {
     local name="$proj_codename-$1" cname lname listing failed=0 sbx label wt_script
     if wt_script=$(worktree_script_path 2>/dev/null); then
-        if CODEO_PROJECT_CODENAME="$proj_codename" CODEO_SERVE_HOME="$(serve_home)" bash "$wt_script" holds "$1" >/dev/null 2>&1 </dev/null; then
+        if CODEO_PROJECT_CODENAME="$proj_codename" CODEO_REPO_URL="${CODEO_REPO_URL:-https://github.com/$proj_repo_slug.git}" CODEO_SERVE_HOME="$(serve_home)" bash "$wt_script" holds "$1" >/dev/null 2>&1 </dev/null; then
             echo worktree
         fi
     fi
@@ -3266,6 +3274,7 @@ cmd_issue() {
                 [[ -z "$req_caps" ]] || pick_args+=(--caps "$req_caps")
                 picked_host=$(cd "$(home_dir)" && CODEO_SERVE_HOME="$shome" bash "$pscript" "${pick_args[@]}") || exit 1
                 if [[ "$picked_host" != local ]]; then
+                    [[ -z "$override_words" ]] || die "--override cannot reach $picked_host; run codeo issue $n $branch --override there"
                     local -a sargs=(start)
                     [[ "$proj_codename" == "$proj_builtin_codename" ]] || sargs+=(--project "$proj_codename")
                     sargs+=(--runtime "$kind" "$picked_host" "$n" "$branch")
@@ -3394,15 +3403,19 @@ cmd_open() {
     pool_holder "$target"
     if [[ "$holder_host" != local ]]; then
         if [[ "$holder_kind" == worktree || "$kind_flag" == worktree ]]; then
-            local remote_info rtarget rport rpath authority
+            [[ -z "$override_words" ]] || die "--override cannot reach $holder_host, which holds $proj_codename-$target; run codeo open $target --override there"
+            local remote_info rtarget rport rpath ruser raddr authority
             remote_info=$(pool_run "$holder_host" open-path "$target") || exit $?
             IFS=$'\t' read -r rtarget rport rpath <<<"$remote_info"
             [[ -n "$rtarget" && -n "$rpath" ]] || die "could not resolve remote worktree path on $holder_host"
             command -v code >/dev/null 2>&1 || die "VS Code CLI 'code' is not on PATH; open $rpath on $rtarget via Remote-SSH"
+            ruser=${rtarget%%@*}
+            raddr=${rtarget#*@}
+            if [[ "$raddr" == *:*:* && "$raddr" != '['* ]]; then raddr="[$raddr]"; fi
             if [[ -n "$rport" && "$rport" != 22 ]]; then
-                authority="ssh-remote+$rtarget:$rport"
+                authority="ssh-remote+$ruser@$raddr:$rport"
             else
-                authority="ssh-remote+$rtarget"
+                authority="ssh-remote+$ruser@$raddr"
             fi
             code --remote "$authority" "$rpath"
             return $?
@@ -3640,14 +3653,21 @@ cmd_list() {
         if list_pool_has_hosts; then pooled=1; fi
     fi
     local listing names name state status agent n rows="" failed=0 sbx slug owner kind ws info dir i l
-    local img owner_l repo_l kind_l mounts res b m row detail hdr running="" wt_script wt_out=""
+    local img owner_l repo_l kind_l mounts res b m row detail hdr running="" wt_script="" wt_out=""
     local -a kept=() pre=() lines=() stats=() f=() mt=()
     if wt_script=$(worktree_script_path 2>/dev/null); then
         local -a wargs=(list --pool-rows)
         ((verbose)) && wargs+=(--verbose)
-        wt_out=$(CODEO_PROJECT_CODENAME="$proj_codename" CODEO_SERVE_HOME="$(serve_home)" bash "$wt_script" "${wargs[@]}" 2>/dev/null </dev/null) || wt_out=""
+        wt_out=$(CODEO_PROJECT_CODENAME="$proj_codename" CODEO_REPO_URL="${CODEO_REPO_URL:-https://github.com/$proj_repo_slug.git}" CODEO_SERVE_HOME="$(serve_home)" bash "$wt_script" "${wargs[@]}" 2>/dev/null </dev/null) || wt_out=""
     fi
-    command -v docker >/dev/null 2>&1 || [[ -n "$wt_out" ]] || ((!pool_rows && pooled)) || { ((!pool_rows)) && sbx_prog >/dev/null; } ||
+    local wt_active=0 wt_root_d
+    if [[ -n "$wt_script" ]] && command -v git >/dev/null 2>&1; then
+        wt_root_d=${CODEO_WORKTREE_ROOT:-$(home_dir 2>/dev/null)/worktrees}
+        if [[ -n "$wt_out" || "$pool_rows" == 1 || ( -n "$wt_root_d" && -d "$wt_root_d" ) ]]; then
+            wt_active=1
+        fi
+    fi
+    command -v docker >/dev/null 2>&1 || ((wt_active)) || ((!pool_rows && pooled)) || { ((!pool_rows)) && sbx_prog >/dev/null; } ||
         die "neither docker nor sbx is installed: nothing to list"
     if ((!pool_rows)) && ((verbose || pooled)); then
         prog_transient_start "probing containers and pool hosts..."

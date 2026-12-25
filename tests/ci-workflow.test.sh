@@ -152,7 +152,7 @@ mac_check_runs_every_pattern_in_one_call() {
 mac_check_checks_host_scripts_with_bin_bash_first() {
     local f n_call n_file
     n_call=$(grep -n 'tests/run\.sh' "$repo/tests/mac-check.sh" | head -1 | cut -d: -f1)
-    for f in .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/scripts/home-launch.sh .devcontainer/codeo-container.sh .devcontainer/codeo-track.sh .devcontainer/codeo-host.sh; do
+    for f in .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/scripts/home-launch.sh .devcontainer/codeo-container.sh .devcontainer/codeo-track.sh .devcontainer/codeo-host.sh .devcontainer/codeo-worktree.sh; do
         grep -Fq "$f" "$repo/tests/mac-check.sh" || { fail "mac-check.sh does not check $f"; continue; }
         n_file=$(grep -nF "$f" "$repo/tests/mac-check.sh" | head -1 | cut -d: -f1)
         [[ -n $n_call && $n_file -lt $n_call ]] || fail "$f is not checked before the suites call"
@@ -177,7 +177,7 @@ mac_check_suites_get_default_int_and_quit() {
     d=$(mktemp -d)
     mkdir -p "$d/tests" "$d/.devcontainer/scripts"
     cp "$repo/tests/mac-check.sh" "$d/tests/"
-    for f in codeo-serve.sh codeo-pool.sh scripts/home-launch.sh codeo-container.sh codeo-track.sh codeo-host.sh; do
+    for f in codeo-serve.sh codeo-pool.sh scripts/home-launch.sh codeo-container.sh codeo-track.sh codeo-host.sh codeo-worktree.sh; do
         : >"$d/.devcontainer/$f"
     done
     # A signal ignored on entry cannot be trapped, so the handlers only run when it is at its default.
