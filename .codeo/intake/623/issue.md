@@ -1,14 +1,14 @@
-# Issue (new) — issue
+# Issue #623 — issue
 
 | | |
 |---|---|
-| Issue | not filed yet |
+| Issue | https://github.com/kbajpai/codeo/issues/623 |
 | Branch | none (intake) |
 | Updated | 2026-12-25 |
 
 ## Where this stands
 
-Drafting. Reproduced on `main` 08abfd8 with a stub `codeo-pool.sh` whose holder lookup answers `spark worktree`:
+Filed as #623, approved by the engineer. Reproduced on `main` 08abfd8 with a stub `codeo-pool.sh` whose holder lookup answers `spark worktree`:
 
 - `codeo rm 5 --container` runs `run --runtime worktree spark rm 5`
 - `codeo rm 5 --container --force` runs `run --runtime worktree spark rm 5 --force`
