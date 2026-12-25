@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.9.0 — 2026-12-25
+
+Config schema: 1 (unchanged)
+Shared state: none
+Safe to bump mid-workflow: yes
+
+- Make `~/.local/bin/codeo` project-aware across multiple repositories via a per-user registry (`${XDG_CONFIG_HOME:-~/.config}/codeo/projects.json`), `codeo project add|list|use|remove|current`, automatic cwd `.codeo/config.json` detection, global `--project <codename>` (including `codeo gate --project <codename>`), helper-only `codeo update` for adopted projects, and shared multi-project host service / worker pool support (`codeo serve sync`, `codeo serve register`, `codeo serve holds <N> [<codename>]`); update `scripts/codeo-init.sh` with `--engine claude|agy|both` and replace its stale private-repository failure warning (`#591`).
+- Add per-project configurable container runtime (`container.memory`, `cpus`, `shmSize`, `ports`, `envFile`, shared owner-scoped `cacheVolumes`, privileged `dockerSocket`/`devices`/`mounts`, and per-issue Docker Compose sidecars via `composeFile`), strictly reading `container.*` and `composeFile` from the committed base branch, gating privileged options on per-host opt-in (`${XDG_CONFIG_HOME:-~/.config}/codeo/privileged.json` or `--allow-privileged`), tearing down Compose sidecars on `codeo rm`/`codeo done`, and enforcing fail-closed GCP dev-project guardrails (`cloud.gcp.allowedProjects`) across host launch, container start (`.devcontainer/scripts/gcp-guard.sh`), and `/codeo:doctor` (`container-config` and `cloud-gcp`) (`#592`).
+- Made `codeo gate` fully suite-driven (`host`, `container`, and `macos` runners filtered by `scripts/scope.sh`, persistent `cacheDirs` on Mac workers, and runner-aware `/codeo:doctor`), migrated `kbajpai/codeo` onto the generic engine, and shipped `scripts/run-suites.sh` plus the portable `templates/workflows/qc-verdict.yml` workflow template (#593).
+- Added pool host capability tags (`codeo serve add --caps`, `caps=` in `pool.conf`, `[<caps>]` in `codeo serve hosts`), capability/`--host` routing, OS-neutral native git-worktree issue workspaces (`codeo-worktree.sh`, `--runtime worktree`), and `.codeo/config.json` `workspace.{runtime,capabilities}` validation (#594).
+- Unified animated terminal progress across `lib/ui.sh`, `install.sh`, `codeo-container.sh`, `codeo` (including `go`, `done`, and `serve`), and `scripts/gate.sh` with rotating-square UTF-8 spinner (ASCII fallback), `✓`/`✗`/`!` status marks, `45s`/`1m 48s` durations, cursor hide/restore on exit and signals, `[step/total]` and `Done in ...` summaries, and full `NO_COLOR`/`CODEO_PROGRESS` compliance (#597).
+- Added live `lib/ui.sh` terminal progress (animated spinner, `[step/total]`, `✓`/`✗`, elapsed durations, `Done in ...` summaries, cursor/signal cleanup, `NO_COLOR`/`CODEO_PROGRESS` support, and clean non-TTY output) to `scripts/codeo-init.sh`, `scripts/doctor.sh`, `scripts/review.sh`, `scripts/wiki.sh`, and `tools/release.sh` (#598).
+- `codeo serve hosts` now probes all configured pool hosts in parallel using the `codeo-serve` key and prints an aligned status table (`HOST`, `TARGET`, `ROLE`, `STATUS`, `DOCKER`, `CONTAINERS`, `PLATFORM`, `CODEO`) with a live TTY spinner; pass `--plain` for the previous unprobed plain output (#601).
+
 ## v1.8.0 — 2026-12-24
 
 Config schema: 1 (unchanged)
