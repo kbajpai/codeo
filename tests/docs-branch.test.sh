@@ -131,17 +131,35 @@ printf '.\\" c\n.TH A 1\n' > "$wt/man/a.1"
 printf '.Dd May 1, 2026\n.Dt B 8\n' > "$wt/man/b=c.8"
 printf 'log line\n' > "$wt/app.log.1"
 { for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do echo x; done; echo '.TH LATE 1'; } > "$wt/late.1"
+{ i=1; while [[ $i -le 57 ]]; do echo x; i=$((i + 1)); done; echo '.TH POD 1'; } > "$wt/pod.1"
 printf '.TH U 1\n' > "$wt/untracked.1"
-git -C "$wt" add man app.log.1 late.1
+git -C "$wt" add man app.log.1 late.1 pod.1
 run manpages "$wt"
 assert_eq rc 0 "$rc"
-assert_eq list $'man/a.1\nman/b=c.8' "$out"
+assert_eq list $'late.1\nman/a.1\nman/b=c.8\npod.1' "$out"
 
 case_desc=diff_reports_no_change
 opened
 run diff "$wt" "$scratch/diff"
 assert_eq rc 3 "$rc"
 assert_eq out "docs: no change" "$out"
+
+case_desc=diff_names_ignored_files
+new_repo
+echo 'gen/' > "$repo/.gitignore"
+git -C "$repo" add .gitignore
+git -C "$repo" commit -q -m ignore
+git -C "$repo" push -q origin main
+run open "$wt"
+mkdir "$wt/gen" && echo x > "$wt/gen/x.md"
+run diff "$wt" "$scratch/diff"
+assert_eq "only ignored rc" 3 "$rc"
+assert_eq "only ignored out" $'docs: ignored, not in the diff: gen/\ndocs: no change' "$out"
+echo "More." >> "$wt/docs/alpha.md"
+run diff "$wt" "$scratch/diff"
+assert_eq "with an edit rc" 0 "$rc"
+assert_eq "before the stat" "docs: ignored, not in the diff: gen/" "$(head -n 1 "$scratch/o")"
+assert_has stat "docs/alpha.md" "$out"
 
 case_desc=diff_shows_the_change_and_tree
 changed
@@ -232,6 +250,78 @@ assert_has "compare URL" "https://github.com/acme/widget/compare/main...$branch"
 assert_has "says where" "$wt" "$err"
 assert_eq "pushed" "$tree" "$(git -C "$origin" rev-parse "$branch^{tree}")"
 assert_eq "worktree kept" 0 "$([[ -d $wt ]] && echo 0 || echo 1)"
+
+# single_branch: changed, with a home checkout that fetches only main.
+single_branch() {
+    new_repo
+    git clone -q --single-branch "$origin" "$scratch/single$n"
+    repo="$scratch/single$n"
+    run open "$wt"
+    branch=$(sed -n 's/^branch=//p' "$scratch/o")
+    echo "More." >> "$wt/docs/alpha.md"
+    run diff "$wt" "$scratch/diff"
+    tree=$(sed -n 's/^tree: //p' "$scratch/o")
+}
+
+case_desc=publish_again_after_a_pr_failure_in_a_single_branch_clone
+single_branch
+: > "$scratch/gh-fail"
+publish
+assert_eq "first rc" 22 "$rc"
+first=$(git -C "$origin" rev-parse "$branch")
+rm "$scratch/gh-fail"
+echo "Second." >> "$wt/docs/alpha.md"
+run diff "$wt" "$scratch/diff"; tree=$(sed -n 's/^tree: //p' "$scratch/o")
+publish
+assert_eq "second rc" 0 "$rc"
+assert_eq "on the first" "$first" "$(git -C "$origin" rev-parse "$branch^")"
+assert_eq "two commits" 2 "$(git -C "$origin" rev-list --count "main..$branch")"
+
+case_desc=publish_reports_a_failed_fetch_of_its_branch
+single_branch
+publish
+git -C "$repo" update-ref -d "refs/remotes/origin/$branch"
+mkdir -p "$repo/.git/refs/remotes/origin/docs"
+: > "$repo/.git/refs/remotes/origin/$branch.lock"
+echo "Second." >> "$wt/docs/alpha.md"
+run diff "$wt" "$scratch/diff"; tree=$(sed -n 's/^tree: //p' "$scratch/o")
+refs=$(remote_refs) head_before=$(git -C "$wt" rev-parse HEAD)
+publish
+assert_eq rc 1 "$rc"
+assert_one_line
+assert_has "says why" "cannot fetch origin/$branch: " "$err"
+assert_has "nothing done" "; nothing done" "$err"
+assert_eq "origin unchanged" "$refs" "$(remote_refs)"
+assert_eq "HEAD unchanged" "$head_before" "$(git -C "$wt" rev-parse HEAD)"
+
+case_desc=publish_starts_over_when_origin_no_longer_has_the_branch
+changed
+publish
+git -C "$origin" update-ref -d "refs/heads/$branch"
+echo "Second." >> "$wt/docs/alpha.md"
+run diff "$wt" "$scratch/diff"; tree=$(sed -n 's/^tree: //p' "$scratch/o")
+publish
+assert_eq rc 0 "$rc"
+assert_eq "on the base" "$base_sha" "$(git -C "$origin" rev-parse "$branch^")"
+
+case_desc=publish_exits_21_when_origin_cannot_be_asked
+changed
+git -C "$repo" remote set-url origin "$scratch/nowhere"
+publish
+assert_eq rc 21 "$rc"
+assert_one_line
+assert_eq "commit kept" "$tree" "$(git -C "$wt" rev-parse 'HEAD^{tree}')"
+
+case_desc=remove_works_from_inside_the_worktree
+changed
+publish
+rc=0
+(cd "$wt" && bash "$script" remove "$wt" > "$scratch/o" 2> "$scratch/e") || rc=$?
+out=$(< "$scratch/o") err=$(< "$scratch/e")
+assert_eq rc 0 "$rc"
+assert_eq "no kept line, no error" "" "$out$err"
+assert_eq "worktree gone" 1 "$([[ -e $wt ]] && echo 0 || echo 1)"
+assert_eq "branch gone" "" "$(git -C "$repo" branch --list "$branch")"
 
 case_desc=remove_refuses_an_unmarked_dir
 new_repo

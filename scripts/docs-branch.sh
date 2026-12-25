@@ -9,29 +9,33 @@
 #                                   worktree at <dir> on a new branch docs/refresh-<YYYYmmdd-HHMMSS> from it,
 #                                   writes the marker and prints branch=<b> and dir=<d>.
 #   docs-branch.sh manpages <dir>   print the tracked *.1 .. *.8 files of <dir> that are roff (a line starting
-#                                   ".TH " or ".Dd " in the first 20), one path per line; none prints nothing
+#                                   ".TH " or ".Dd ", on any line), one path per line; none prints nothing
 #                                   and exits 0. Reads only.
 #   docs-branch.sh diff <dir> <out-file>
 #                                   stage every change, write the full diff since the branch left origin/<base>
 #                                   to <out-file> (binary and "-diff" files as text) and print its stat and one
 #                                   "docs: binary file: <path> ..." line per file git takes for binary; the last
 #                                   line is "tree: <id>", the tree publish takes. Exit 3 and "docs: no change"
-#                                   when there is none.
+#                                   when there is none. Before either, one "docs: ignored, not in the diff:
+#                                   <path>" line per path an ignore rule keeps out of the commit.
 #   docs-branch.sh publish <dir> --confirmed --tree <id> --title <t> --body-file <f>
 #                                   stage, commit as <t>, push HEAD to the same-named branch of origin, create
 #                                   the pull request (github.sh pr create) and print its output. The tree <id> is
-#                                   the one diff printed. What is pushed is one new commit on origin/<branch>, else
-#                                   on the point the branch left the base: other commits in the worktree are
-#                                   squashed into it (a HEAD that already is one commit there with that tree is
+#                                   the one diff printed. What is pushed is one new commit on origin/<branch>, asked
+#                                   for and fetched first, else (not on origin) on the point the branch left the
+#                                   base; when origin cannot be asked, on the tracking ref, else on that point.
+#                                   Other commits in the worktree are squashed into it (a HEAD that already is one commit there with that tree is
 #                                   pushed as it is). Exit 2: no --confirmed, another tree (the worktree changed
 #                                   since the diff), a commit hook changed the tree or added commits (the commit is
 #                                   undone), origin/<branch> has commits the worktree does not, a merge in
 #                                   progress, no marker or wrong branch. Exit 3: no change. Exit 21: push failed. Exit 22:
 #                                   pushed, but the pull request failed (prints the compare URL). On 21 and 22 the
 #                                   worktree and its commit are kept, and the same publish may be run again.
+#                                   Exit 1 when origin has <branch> but it cannot be fetched.
 #   docs-branch.sh remove <dir>     remove the worktree, discarding what was not committed; delete its local
 #                                   branch only when origin, asked with ls-remote, has every commit on it; else,
-#                                   or when origin cannot be asked, print that it was kept.
+#                                   or when origin cannot be asked, print that it was kept. Works from any current
+#                                   directory, the worktree included.
 #
 # Every failure is one "codeo:" line. A usage error exits 2, any other failure not listed above exits 1.
 set -euo pipefail
@@ -123,10 +127,23 @@ manpages() {
     git -C "$dir" ls-files -z -- '*.[1-8]' 2>/dev/null | while IFS= read -r -d '' f; do
         [[ -f $dir/$f && ! -L $dir/$f ]] || continue
         # Read from stdin: awk would take a path holding "=" for an assignment.
-        if LC_ALL=C awk 'NR > 20 { exit } /^\.(TH|Dd) / { found = 1; exit } END { exit !found }' 2>/dev/null < "$dir/$f"; then
+        if LC_ALL=C awk '/^\.(TH|Dd) / { found = 1; exit } END { exit !found }' 2>/dev/null < "$dir/$f"; then
             printf '%s\n' "$f"
         fi
     done || fail 1 "cannot list the tracked files of $dir"
+}
+
+# ignored: print one line per path of $dir that an ignore rule keeps out of the commit.
+ignored() {
+    local entry
+    git -C "$dir" status --porcelain -z --ignored --untracked-files=normal 2>/dev/null \
+        | while IFS= read -r -d '' entry; do
+            case $entry in
+                '!! '*) printf 'docs: ignored, not in the diff: %s\n' "${entry:3}" ;;
+                # A rename or copy entry is followed by the old path as a field of its own.
+                [RC]*) IFS= read -r -d '' entry || true ;;
+            esac
+        done || fail 1 "cannot list the ignored files of $dir"
 }
 
 show_diff() {
@@ -134,6 +151,7 @@ show_diff() {
     local dir branch base tree since
     require_worktree "$1"
     stage
+    ignored
     if no_change; then
         echo "docs: no change"
         exit 3
@@ -157,7 +175,7 @@ show_diff() {
 # origin already has. Commits made in the worktree by anyone else are never pushed, as their contents were not
 # shown. Uses publish's dir, branch, since and seen.
 commit_confirmed() {
-    local head parent out made
+    local head parent out made asked=0
     head=$(object HEAD) || exit 1
     if [[ $(git -C "$dir" rev-list --count "$since..$head" 2>/dev/null) == 1 \
         && $(git -C "$dir" rev-parse -q --verify "$head^" 2>/dev/null) == "$since" \
@@ -166,7 +184,14 @@ commit_confirmed() {
     fi
     # A commit on origin/<branch> that the worktree never had is not in its index: committing on top of it
     # would revert it, unseen.
-    if parent=$(git -C "$dir" rev-parse -q --verify "refs/remotes/origin/$branch^{commit}" 2>/dev/null); then
+    # Origin is asked, since a single-branch clone keeps no tracking ref for the branch and a tracking ref
+    # outlives a branch deleted there. When it cannot be asked, the tracking ref stands and the push fails.
+    git -C "$dir" ls-remote --exit-code origin "refs/heads/$branch" > /dev/null 2>&1 || asked=$?
+    if [[ $asked -eq 0 ]]; then
+        out=$(git -C "$dir" fetch --quiet origin "+refs/heads/$branch:refs/remotes/origin/$branch" 2>&1) \
+            || fail 1 "cannot fetch origin/$branch: $(why "$out"); nothing done"
+    fi
+    if [[ $asked -ne 2 ]] && parent=$(git -C "$dir" rev-parse -q --verify "refs/remotes/origin/$branch^{commit}" 2>/dev/null); then
         git -C "$dir" merge-base --is-ancestor "$parent" "$head" 2>/dev/null \
             || fail 2 "$branch moved on origin and $dir does not have those commits; nothing done"
     else
@@ -234,33 +259,36 @@ publish() {
 
 remove() {
     [[ $# -eq 1 ]] || usage
-    local dir branch base out
+    local dir branch base common out
     require_worktree "$1"
-    out=$(git -C "$CODEO_PROJECT_ROOT" worktree remove --force "$dir" 2>&1) \
+    # The current directory, and so the project root, may be the worktree that is about to go.
+    common=$(cd "$dir" && physical "$(git rev-parse --git-common-dir 2>/dev/null)") && cd "$common" \
+        || fail 1 "cannot enter the git directory of $dir"
+    out=$(git --git-dir="$common" worktree remove --force "$dir" 2>&1) \
         || fail 1 "cannot remove the docs worktree: $(why "$out")"
     if ! on_origin; then
         echo "docs: kept $branch ($why_kept)"
         return 0
     fi
-    out=$(git -C "$CODEO_PROJECT_ROOT" branch --quiet -D "$branch" 2>&1) \
+    out=$(git --git-dir="$common" branch --quiet -D "$branch" 2>&1) \
         || fail 1 "removed $dir but cannot delete $branch: $(why "$out")"
 }
 
 # on_origin: succeeds when origin has, right now, every commit of $branch; else sets why_kept. The remote
-# is asked, since a tracking ref outlives a branch deleted there.
+# is asked, since a tracking ref outlives a branch deleted there. Uses remove's common, branch and base.
 on_origin() {
     local heads sha ref ahead
     local -a have=()
     why_kept="cannot reach origin to check it"
     # So that the base's current head is here to compare with; ls-remote below decides.
-    git -C "$CODEO_PROJECT_ROOT" fetch --quiet origin "+refs/heads/$base:refs/remotes/origin/$base" > /dev/null 2>&1 || true
-    heads=$(git -C "$CODEO_PROJECT_ROOT" ls-remote origin "refs/heads/$base" "refs/heads/$branch" 2>/dev/null) || return 1
+    git --git-dir="$common" fetch --quiet origin "+refs/heads/$base:refs/remotes/origin/$base" > /dev/null 2>&1 || true
+    heads=$(git --git-dir="$common" ls-remote origin "refs/heads/$base" "refs/heads/$branch" 2>/dev/null) || return 1
     while read -r sha ref; do
-        [[ -n $sha ]] && git -C "$CODEO_PROJECT_ROOT" cat-file -e "$sha^{commit}" 2>/dev/null && have+=("$sha")
+        [[ -n $sha ]] && git --git-dir="$common" cat-file -e "$sha^{commit}" 2>/dev/null && have+=("$sha")
     done <<< "$heads"
     why_kept="it has commits origin does not"
     [[ ${#have[@]} -gt 0 ]] || return 1
-    ahead=$(git -C "$CODEO_PROJECT_ROOT" rev-list --count "refs/heads/$branch" --not "${have[@]}" 2>/dev/null) || return 1
+    ahead=$(git --git-dir="$common" rev-list --count "refs/heads/$branch" --not "${have[@]}" 2>/dev/null) || return 1
     [[ $ahead -eq 0 ]]
 }
 
