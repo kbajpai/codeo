@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1: not clear. Two blocking findings, both from the plan. Next: `/codeo:plan`.
+Round 2: clear, no blocking finding. Next: `/codeo:close`.
 
 ## Questions
 
@@ -104,5 +104,89 @@ verdict was "with fixes": no Critical, one Important (F1), six minor.
 
 **Verdict: back to `/codeo:plan`.**
 
+### Round 2 — 2026-12-25
+
+Graded base: 08abfd8396627898cfddc80a59ba39d6b3cc0d70
+Behind: merged 1 commit(s) from origin/main before grading
+
+Graded head: `34cada3` (the merge). `sync-main: also changed on main: templates/containers.manifest`;
+re-checked: the manifest keeps this branch's `role.sh` template 4 line and `containers.sh --check`
+passes. No overlaps; `overlap.sh --outside 607` printed nothing. No engine cue: Claude review alone.
+No shared environment, no invariants file, no documentation overlay.
+
+#### Commands
+
+`scope.sh origin/main HEAD` printed `suite.containers=true`, `suite.shellcheck=true`,
+`suite.tests=true`, `suite.mac=true`. Every suite's `build` is `true` (exit 0). This ran on Linux;
+nothing here was run on macOS or bash 3.2, and `/codeo:docs` has not been run live by an agent.
+
+| Command | Result |
+|---|---|
+| `bash scripts/containers.sh --check` | exit 0 |
+| `bash tools/shellcheck.sh` | exit 0 |
+| `bash tests/run.sh` (as this container sets the environment) | exit 1, `failed: script-progress.test.sh` |
+| `env -u GIT_CONFIG_GLOBAL bash tests/run.sh` | exit 0, `all cases passed` |
+| `env -u GIT_CONFIG_GLOBAL bash tests/mac-check.sh` | exit 0, `mac-check: suites ok (78s)` |
+
+The one failure is F4 below. At the graded base `08abfd8`, in a temporary worktree, the same file
+fails with the variable set and prints `all cases passed` with it unset.
+
+#### Criteria
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| close no longer mentions, offers or runs wiki refreshes; `close-skill.test.sh` passes | met | `grep -ci wiki skills/close/SKILL.md` = 0; `tests/run.sh` with the variable unset |
+| `skills/docs/SKILL.md` refreshes docs, man pages when present, and the wiki with diff and confirmation | met | `skills/wiki` gone; steps R2, R3 and 0-9; `manpages` reads whole files (`tests/docs-branch.test.sh`) and lists this repository's two pages. See F12 |
+| repo changes respect branch protection and role guards; wiki keeps confirmation and fingerprint | met | `docs-branch.sh` pushes only `HEAD:refs/heads/docs/refresh-*`; `tests/docs-branch.test.sh`, `tests/home-guard.test.sh`; wiki steps keep `publish --confirmed --tree` and `fingerprint-check`; the reviewer found no way to push unseen content or write the base branch |
+| active docs, overlays, `role.sh`, `doctor.sh` and inventories name `/codeo:docs` | met | the leftover grep finds only the rename messages, their troubleshooting entry, tests and the changelog |
+| the four commands pass | met | with `GIT_CONFIG_GLOBAL` unset, on Linux (table above); see F4 |
+
+#### Documentation check
+
+The three pages of F2 and F3 are corrected, and the pages in the diff match the code except
+`docs/wiki.md:57-58` (F12). No page in the diff talks about the issue instead of the system. No
+diagram is out of step with the flow.
+
+#### Earlier findings
+
+- F1 (blocking in round 1) — fixed by `0337778`.
+- F2 (blocking in round 1) — fixed by `336b1c0`.
+- F3 fixed by `336b1c0`; F5 by the round 2 footprint; F6, F7 and F8 by `0337778`, `3d43206` and
+  `52ce667`; F9 and F10 by `4888819`; F11 by `681561e`.
+
+#### Review
+
+The independent reviewer (opus) got the criteria and the diff, not the plan or the dossiers. Its
+verdict was "with fixes": no Critical, one Important (F12), three minor (F13-F15). It would fix F12
+before merge.
+
+#### Findings
+
+- **F4 — non-blocking · `/codeo:plan`'s.** `tests/script-progress.test.sh` fails when
+  `GIT_CONFIG_GLOBAL` is set. It predates this branch, which does not touch it.
+- **F12 — non-blocking · `/codeo:plan`'s.** After a docs pull request, `skills/docs/SKILL.md:143-146`
+  skips wiki steps 0-9, so `wiki.publish` is never read: a project that publishes no wiki is told
+  `wiki not published — … run /codeo:docs wiki after it merges`, and the closing block (`:274-279`)
+  names that command too, also for a run that named only `docs` or `man`. Running it prints only how
+  to turn publishing on; nothing is lost. `docs/wiki.md:57-58` says both behaviours. The code does
+  what the plan says. Non-blocking because the advice is wrong but harmless.
+- **F13 — non-blocking · `/codeo:implement`'s.** `docs-branch.sh open`: when `git worktree add` fails
+  on a `post-checkout` hook, the worktree and the `docs/refresh-*` branch are left behind, `remove`
+  refuses them (no marker), and the line ends `cannot add the docs worktree: ` with no cause.
+  Reproduced here with a hook of `exit 1`.
+- **F14 — non-blocking · `/codeo:implement`'s.** Edits reverted after exit 22 give `docs: no change`;
+  the worktree and local branch are removed silently while the pushed branch stays on origin with no
+  pull request. Reviewer reproduced.
+- **F15 — non-blocking · `/codeo:implement`'s.** `skills/docs/SKILL.md:116-119`: "a commit hook's
+  refusal included" reads as covering a `pre-commit` hook that refuses, which exits 1 and falls under
+  "Any other failure"; exit 2 is a hook that changed the commit. Reviewer reproduced the exit code.
+- **F16 — non-blocking · `/codeo:implement`'s.** Small leftovers: `clean <work>` is stated twice on
+  the R6 path; "One refusal" introduces two stops; the R6 `remove` assertion in
+  `tests/docs-skill.test.sh` is also satisfied by the next paragraph; `docs/clock.md:280` has a comma
+  splice.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 - 2026-12-25 — round 1: back to plan, F1 and F2 blocking · cost: codeo 1.9.0 · 11m · opus-5-6 405k in + 2.9M cached / 25k out · sonnet-5-6 253k in + 1.6M cached / 9k out · time: model 6m31s · tools 4m58s · network 0m00s · engineer 0m00s · idle 0m00s · wall 11m29s · on macos-arm64
+- 2026-12-25 — round 2: clear, no blocking finding · cost: codeo 1.9.0 · 10m · opus-5-6 493k in + 2.1M cached / 26k out · sonnet-5-6 66k in + 1.4M cached / 6k out · time: model 9m59s · tools 0m24s · network 0m00s · engineer 0m00s · idle 0m00s · wall 10m23s · on macos-arm64
