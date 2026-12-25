@@ -1,4 +1,4 @@
-.\" codeo-template: 114
+.\" codeo-template: 115
 .TH CODEO 1 "2026-12-25" "codeo 1.9.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container, an sbx sandbox
@@ -340,12 +340,14 @@ and record the removal on the issue;
 the kind is chosen as for \fBcodeo shell\fR.
 The container, sandbox or worktree is checked for unsaved work first
 and kept when it holds some, or when the check cannot run.
-In a sandbox, unsaved work is a commit on no origin branch
-or pull\-request head, an uncommitted change, a stash or a detached HEAD,
+In a sandbox, unsaved work is a commit on one of its branches
+that is on no origin branch or pull\-request head,
+an uncommitted change, a stash or a detached HEAD,
 and a sandbox with no branches to compare is kept too.
 \fB\-\-force\fR removes it anyway;
-a sandbox's unpushed commits are then kept under \fBrefs/codeo/ended/\fR
-in its clone, and its uncommitted work is not.
+the commits on a sandbox's branches are then kept
+under \fBrefs/codeo/ended/\fR in its clone;
+uncommitted work, stashes and commits only on a detached HEAD are not.
 \fB\-\-force\fR does not get past a failed check of a sandbox:
 one that cannot be started or read, whose branches or origin cannot be fetched,
 or whose clone is missing is kept
@@ -744,7 +746,8 @@ or is missing,
 plus host plugin and home checkout status), write nothing,
 and exit 100 when an update would change something and 0 when nothing differs.
 They fetch nothing into a home checkout,
-and judge it by the origin branch it last fetched.
+and report one only when it has no local changes or untracked files
+and is behind the origin branch it last fetched.
 When the eight files are identical,
 \fB\-\-check\fR also lists \fBWould install\fR \fIshell\fR \fBcompletion\fR
 for a completion that is missing or differs, and exits 100 for it;
@@ -965,8 +968,10 @@ could not remove).
 \fBupdate \-\-check\fR found that an update would change something:
 a newer release, the same version with a differing file, a missing
 or differing completion,
-a home checkout, or a running home container's, that \fBupdate\fR
-would fast\-forward,
+a home checkout, or a running home container's, on the base branch
+with no local changes or untracked files
+and behind the origin branch it last fetched
+(unless \fBCODEO_HOME_SYNC=off\fR),
 or (in codeo's own repository) a host plugin at another version
 (without \fB\-\-cli\-only\fR or \fBCODEO_RAW_URL\fR)
 or a host ahead of the latest release, which \fBupdate\fR moves back;

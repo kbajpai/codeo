@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 249
+# codeo-template: 250
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -1162,7 +1162,7 @@ ENVIRONMENT
                     on the issue's branch for issue), and CODEO_REPO_URL is not set,
                     else from the remote
   CODEO_POOL_TIMEOUT  seconds a pool host gets to answer a lookup before it is abandoned (a positive number; default 20, 0 and anything else is 20)
-  CODEO_SERVE_HOME  where serve.conf and pool.conf live (default $CODEO_HOME, else ~/codeo when that already exists and is not a git checkout, else ${XDG_DATA_HOME:-~/.local/share}/codeo; another project with no serve.conf there uses an installed codeo service's home); the role of this host is read from it
+  CODEO_SERVE_HOME  where serve.conf and pool.conf live (default $CODEO_HOME, else ~/codeo when that already exists and is not a git checkout, else ${XDG_DATA_HOME:-~/.local/share}/codeo; with neither variable set, another project with no serve.conf in its default home uses codeo's default home when that holds serve.conf or pool.conf); the role of this host is read from it
   CODEO_WORKTREE_ROOT  host directory holding bare mirrors and native git-worktree issue workspaces (default $CODEO_HOME/worktrees)
   CODEO_SBX         the sbx program to run
   CODEO_SBX_IMAGE   a file holding the one-line image pin a sandbox starts from
@@ -1444,7 +1444,7 @@ EXIT STATUS
 ENVIRONMENT
   CODEO_HOME        the directory holding the scripts and sandbox clones (default ${XDG_DATA_HOME:-~/.local/share}/codeo, or ~/codeo when that already exists and is not a git checkout)
   CODEO_RAW_URL     the base URL the scripts are downloaded from
-  CODEO_SERVE_HOME  where serve.conf and pool.conf live (default $CODEO_HOME, else ~/codeo when that already exists and is not a git checkout, else ${XDG_DATA_HOME:-~/.local/share}/codeo; another project with no serve.conf there uses an installed codeo service's home)
+  CODEO_SERVE_HOME  where serve.conf and pool.conf live (default $CODEO_HOME, else ~/codeo when that already exists and is not a git checkout, else ${XDG_DATA_HOME:-~/.local/share}/codeo; with neither variable set, another project with no serve.conf in its default home uses codeo's default home when that holds serve.conf or pool.conf)
   CODEO_SERVE_PORT  the sshd port the home container connects to (default 22), read by serve install
   CODEO_POOL_TIMEOUT
                     seconds each pool host gets to answer hosts probes (positive integer, default 20)
@@ -1739,9 +1739,10 @@ SYNOPSIS
 DESCRIPTION
   Remove the container, sandbox or worktree of issue N and record the removal on the issue. It is
   checked for unsaved work first and kept when it holds some, or when the check cannot run. In a sandbox,
-  unsaved work is a commit on no origin branch or pull-request head, an uncommitted change, a stash or a
-  detached HEAD, and a sandbox with no branches to compare is kept too. After --force, a sandbox's unpushed
-  commits are kept under refs/codeo/ended/ in its clone, and its uncommitted work is not.
+  unsaved work is a commit on one of its branches that is on no origin branch or pull-request head, an
+  uncommitted change, a stash or a detached HEAD, and a sandbox with no branches to compare is kept too.
+  After --force, the commits on a sandbox's branches are kept under refs/codeo/ended/ in its clone;
+  uncommitted work, stashes and commits only on a detached HEAD are not.
   The global option --project <codename> (see codeo help) names the registered project to act on.
 
 OPTIONS
@@ -1757,9 +1758,11 @@ OPTIONS
 
 EXIT STATUS
   0    removed
-  1    a refusal, or nothing to remove, with --force too. A refusal is unsaved work, a check that cannot run,
-       or a container or worktree of another owner or repository. --force --container, or --runtime container,
-       with no container removes the volume and image left, and exits 0, or 1 when there is neither
+  1    a refusal, or nothing to remove, with --force too. Without --force, unsaved work or a check that
+       cannot run is a refusal; with it, a sandbox whose check fails is still refused. A container or worktree
+       of another owner or repository is refused with or without --force. The one exception to nothing to
+       remove: --force with --container (or --runtime container) and no container removes the volume and
+       image left behind and exits 0, or 1 when there is neither
   2    usage error
   130  interrupted by SIGINT
   143  interrupted by SIGTERM
@@ -2043,7 +2046,8 @@ DESCRIPTION
   the CLI update.
   --check also reports a missing or differing completion (when the eight files are identical), a host
   plugin or home checkout that would update, and any drift hints, without writing anything to disk;
-  a home checkout is judged by the origin branch it last fetched.
+  a home checkout is reported only when it has no local changes or untracked files and is behind the
+  origin branch it last fetched.
   The global option --project <codename> (see codeo help) names the registered project to act on.
 
 OPTIONS
@@ -2068,8 +2072,9 @@ EXIT STATUS
   2    usage error
   100  --check found that an update would change something: a newer release, the same version with a
        differing file, a missing or differing completion, a home checkout, or a running home
-       container's, that update would fast-forward, or (in codeo's own repository) a host plugin at
-       another version (without --cli-only or CODEO_RAW_URL) or a host ahead of the latest release,
+       container's, on the base branch with no local changes or untracked files and behind the origin
+       branch it last fetched (unless CODEO_HOME_SYNC=off), or (in codeo's own repository) a host plugin
+       at another version (without --cli-only or CODEO_RAW_URL) or a host ahead of the latest release,
        which update moves back (nothing is installed); 0 with --check means nothing differs
   130  interrupted by SIGINT (nothing was changed unless the install had finished)
   143  interrupted by SIGTERM (nothing was changed unless the install had finished)
@@ -6707,12 +6712,14 @@ and record the removal on the issue;
 the kind is chosen as for \fBcodeo shell\fR.
 The container, sandbox or worktree is checked for unsaved work first
 and kept when it holds some, or when the check cannot run.
-In a sandbox, unsaved work is a commit on no origin branch
-or pull\-request head, an uncommitted change, a stash or a detached HEAD,
+In a sandbox, unsaved work is a commit on one of its branches
+that is on no origin branch or pull\-request head,
+an uncommitted change, a stash or a detached HEAD,
 and a sandbox with no branches to compare is kept too.
 \fB\-\-force\fR removes it anyway;
-a sandbox's unpushed commits are then kept under \fBrefs/codeo/ended/\fR
-in its clone, and its uncommitted work is not.
+the commits on a sandbox's branches are then kept
+under \fBrefs/codeo/ended/\fR in its clone;
+uncommitted work, stashes and commits only on a detached HEAD are not.
 \fB\-\-force\fR does not get past a failed check of a sandbox:
 one that cannot be started or read, whose branches or origin cannot be fetched,
 or whose clone is missing is kept
@@ -7111,7 +7118,8 @@ or is missing,
 plus host plugin and home checkout status), write nothing,
 and exit 100 when an update would change something and 0 when nothing differs.
 They fetch nothing into a home checkout,
-and judge it by the origin branch it last fetched.
+and report one only when it has no local changes or untracked files
+and is behind the origin branch it last fetched.
 When the eight files are identical,
 \fB\-\-check\fR also lists \fBWould install\fR \fIshell\fR \fBcompletion\fR
 for a completion that is missing or differs, and exits 100 for it;
@@ -7332,8 +7340,10 @@ could not remove).
 \fBupdate \-\-check\fR found that an update would change something:
 a newer release, the same version with a differing file, a missing
 or differing completion,
-a home checkout, or a running home container's, that \fBupdate\fR
-would fast\-forward,
+a home checkout, or a running home container's, on the base branch
+with no local changes or untracked files
+and behind the origin branch it last fetched
+(unless \fBCODEO_HOME_SYNC=off\fR),
 or (in codeo's own repository) a host plugin at another version
 (without \fB\-\-cli\-only\fR or \fBCODEO_RAW_URL\fR)
 or a host ahead of the latest release, which \fBupdate\fR moves back;
