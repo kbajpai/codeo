@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 71
+# codeo-template: 72
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -1397,15 +1397,33 @@ cmd_holds() {
     [[ -z "${2:-}" ]] || valid_codename "$2" || die "bad project codename"
     req_codename=$cn
     apply_host_env
-    if wt_script=$(worktree_script_path 2>/dev/null); then
-        local rurl=${conf_repo_url:-}
+    local rurl="" pf pline pcn prepo pbase pextra
+    if [[ "$cn" != "codeo" ]]; then
+        pf=$(serve_projects_file)
+        if [[ -r "$pf" && -f "$pf" ]]; then
+            while IFS= read -r pline || [[ -n "$pline" ]]; do
+                pline=${pline//$'\r'/}
+                [[ -n "${pline//[[:space:]]/}" && "$pline" != '#'* ]] || continue
+                pcn="" prepo="" pbase="" pextra=""
+                read -r pcn prepo pbase pextra <<<"$pline" || true
+                if [[ "$pcn" == "$cn" && -z "$pextra" ]] && valid_repo_slug "$prepo" && valid_base_branch "$pbase"; then
+                    rurl="https://github.com/$prepo.git"
+                    conf_container_script="$(default_home_for "$cn")/codeo-container.sh"
+                    break
+                fi
+            done <"$pf"
+        fi
+    else
+        rurl=${conf_repo_url:-}
         [[ -n "$rurl" ]] || rurl=$(conf_value repo_url)
+    fi
+    if wt_script=$(worktree_script_path 2>/dev/null); then
         if [[ -n "$rurl" ]]; then
             if CODEO_PROJECT_CODENAME="$cn" CODEO_REPO_URL="$rurl" CODEO_SERVE_HOME="$(serve_home)" bash "$wt_script" holds "$1" --login-from-serve >/dev/null 2>&1 </dev/null; then
                 echo "serve: holds $cn-$1 worktree"
                 return 0
             fi
-        elif CODEO_PROJECT_CODENAME="$cn" CODEO_SERVE_HOME="$(serve_home)" bash "$wt_script" holds "$1" --login-from-serve >/dev/null 2>&1 </dev/null; then
+        elif [[ "$cn" == "codeo" ]] && CODEO_PROJECT_CODENAME="$cn" CODEO_SERVE_HOME="$(serve_home)" bash "$wt_script" holds "$1" --login-from-serve >/dev/null 2>&1 </dev/null; then
             echo "serve: holds $cn-$1 worktree"
             return 0
         fi
