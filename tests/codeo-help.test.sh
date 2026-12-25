@@ -223,19 +223,19 @@ case_every_variable_is_in_some_page() {
         # What the command can read: its own reads plus those of the scripts it runs, from the code of each command.
         case "$c" in
             home) want="CODEO_OWNER CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_CONTEXT CODEO_NO_GH_AUTH CODEO_VERBOSE" ;;
-            issue) want="CODEO_OWNER CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_CONTEXT CODEO_SBX CODEO_SBX_IMAGE CODEO_NO_GH_AUTH CODEO_VERBOSE" ;;
-            shell) want="CODEO_OWNER CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_CONTEXT CODEO_SBX CODEO_SBX_IMAGE CODEO_NO_GH_AUTH" ;;
-            open) want="CODEO_OWNER CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_SBX CODEO_SBX_IMAGE CODEO_CODE CODEO_SSH_HOST CODEO_NO_GH_AUTH" ;;
-            list | ls) want="CODEO_OWNER CODEO_HOME CODEO_POOL_TIMEOUT CODEO_SBX CODEO_SERVE_HOME" ;;
-            rm) want="CODEO_OWNER CODEO_HOME CODEO_RAW_URL CODEO_SBX CODEO_TRACK CODEO_REPO_URL CODEO_NO_GH_AUTH" ;;
-            go) want="$all CODEO_OWNER CODEO_NO_GH_AUTH CODEO_VERBOSE" ;;
-            done) want="CODEO_HOME_CLONE CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_SBX CODEO_NO_GH_AUTH" ;;
+            issue) want="CODEO_OWNER CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_CONTEXT CODEO_SBX CODEO_SBX_IMAGE CODEO_NO_GH_AUTH CODEO_VERBOSE CODEO_WORKTREE_ROOT" ;;
+            shell) want="CODEO_OWNER CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_CONTEXT CODEO_SBX CODEO_SBX_IMAGE CODEO_NO_GH_AUTH CODEO_WORKTREE_ROOT" ;;
+            open) want="CODEO_OWNER CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_SBX CODEO_SBX_IMAGE CODEO_CODE CODEO_SSH_HOST CODEO_NO_GH_AUTH CODEO_WORKTREE_ROOT" ;;
+            list | ls) want="CODEO_OWNER CODEO_HOME CODEO_POOL_TIMEOUT CODEO_SBX CODEO_SERVE_HOME CODEO_WORKTREE_ROOT" ;;
+            rm) want="CODEO_OWNER CODEO_HOME CODEO_RAW_URL CODEO_SBX CODEO_TRACK CODEO_REPO_URL CODEO_NO_GH_AUTH CODEO_WORKTREE_ROOT" ;;
+            go) want="$all CODEO_OWNER CODEO_NO_GH_AUTH CODEO_VERBOSE CODEO_WORKTREE_ROOT" ;;
+            done) want="CODEO_HOME_CLONE CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_SBX CODEO_NO_GH_AUTH CODEO_WORKTREE_ROOT" ;;
             default) want="CODEO_HOME" ;;
             engine) want="CODEO_HOME CODEO_HOST_MODE" ;;
             project) want="" ;;
             update) want="CODEO_HOME CODEO_NO_GH_AUTH CODEO_RAW_URL CODEO_REPO_URL" ;;
             serve) want="CODEO_HOME CODEO_RAW_URL CODEO_SERVE_HOME CODEO_SERVE_PORT CODEO_NO_GH_AUTH CODEO_POOL_TIMEOUT CODEO_PROGRESS" ;;
-            gate) want="CODEO_ROOT CODEO_GATE_MAC_HOST" ;;
+            gate) want="CODEO_ROOT CODEO_GATE_MAC_HOST CODEO_GATE_HEARTBEAT CODEO_TEST_JOBS" ;;
             completion) want="" ;;
         esac
         h_run "$script" "$c" --help
@@ -265,7 +265,7 @@ case_per_command_help_says_whose_containers_it_means() {
 case_list_says_whose_rows_it_shows() {
     h_setup
     h_run "$script" list --help
-    [[ "$h_out" == *"caller's containers and sandboxes"* ]] || fail "list --help does not say whose rows it prints"
+    [[ "$h_out" == *"caller's containers, sandboxes and worktrees"* ]] || fail "list --help does not say whose rows it prints"
     [[ "$h_out" == *unowned* ]] || fail "list --help does not name the unowned kind"
     [[ "$h_out" == *"owner label"* ]] || fail "list --help does not name the owner label"
     [[ "$h_out" != *"and this repository"* ]] || fail "list --help claims to filter by repository"
@@ -377,7 +377,7 @@ case_serve_names_who_runs_the_pool_verbs() {
     [[ "$flat" != *"run codeo home first"* ]] || fail "help serve still says run codeo home first"
     h_run "$script" help
     [[ "$h_out" == *"CODEO_POOL_TIMEOUT"* ]] || fail "help does not name CODEO_POOL_TIMEOUT"
-    [[ "$(<"$repo/.devcontainer/codeo.1")" == *"holds"*"\\fIN\\fR is what the holder lookup"* ]] || fail "man page lacks the holds sentence"
+    [[ "$(tr -s ' \n' '  ' <"$repo/.devcontainer/codeo.1")" == *"holds"*"\\fIN\\fR is what the holder lookup"* ]] || fail "man page lacks the holds sentence"
 }
 
 h_norm_login() {
@@ -437,11 +437,11 @@ case_single_home_wording() {
     page=$(tr -s ' \n' '  ' <<<"$page")
     grep -qF 'Ready on the board when a board is configured' <<<"$page" || fail "help go does not say Ready only when a board is configured"
     ! grep -qF 'Backlog' <<<"$page" || fail "help go names Backlog"
-    grep -qF 'when a board is configured' "$repo/templates/containers/.devcontainer/codeo.1" || fail "man page does not say Ready only when a board is configured"
     local man
     man=$(sed -e 's/\\f[BIRP]//g' -e 's/\\-/-/g' "$repo/templates/containers/.devcontainer/codeo.1" | tr -s ' \n' '  ')
+    grep -qF 'when a board is configured' <<<"$man" || fail "man page does not say Ready only when a board is configured"
     local go_needles=(
-        'leases and the container start also run in the home'
+        'The container step asks from the home for a container or worktree'
         "host: line, the pool host's name, the address a single-host service answers on, or local"
         'codeo issue refuses (a second container here could duplicate the one on that host)'
         'codeo serve remove'
@@ -460,7 +460,7 @@ case_single_home_wording() {
     h_run "$script" help issue
     grep -qF 'pool' <<<"$h_out" || fail "help issue does not name the pool"
     page=$(tr -s ' \n' '  ' <<<"$h_out")
-    needle='refuses when a pool host holds the container or did not answer'
+    needle='refuses when a pool host holds the container or worktree, or did not answer'
     grep -qF -- "$needle" <<<"$page" || fail "help issue lacks: $needle"
     grep -qF -- "$needle" <<<"$man" || fail "man page issue lacks: $needle"
     h_run "$script" help

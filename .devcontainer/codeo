@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 233
+# codeo-template: 252
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -1107,7 +1107,7 @@ help_text() {
         overview)
             cat <<'HELP'
 NAME
-  codeo - work a GitHub issue in a dev container or an sbx sandbox
+  codeo - work a GitHub issue in a dev container, an sbx sandbox or a git worktree
 
 SYNOPSIS
   codeo [--project <codename>] <command> [args]
@@ -1115,7 +1115,7 @@ SYNOPSIS
   codeo --version | -v
 
 DESCRIPTION
-  codeo wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default ${XDG_DATA_HOME:-~/.local/share}/codeo).
+  codeo wraps codeo-container.sh, codeo-sandbox.sh and codeo-worktree.sh, which live in $CODEO_HOME (default ${XDG_DATA_HOME:-~/.local/share}/codeo).
   A bad or missing argument, or an unknown command, prints a short usage on stderr, exits 2 and
   runs nothing. -h or --help among a command's arguments, before any --, prints that command's
   help; after a --, an argument that begins with - is a usage error.
@@ -1123,13 +1123,13 @@ DESCRIPTION
   Commands:
     home        start the home dev container
     issue       start work on issue N
-    shell       open a shell in the home or issue environment
-    open        open the issue's container or sandbox in VS Code
-    list        list issue containers and sandboxes
+    shell       open a shell in the home or in the issue's container, sandbox or worktree
+    open        open the issue's container, sandbox or worktree in VS Code
+    list        list issue containers, sandboxes and worktrees
     ls          alias of list
-    rm          remove the issue's container or sandbox
+    rm          remove the issue's container, sandbox or worktree
     go          start the issue and open its container
-    done        prove the issue finished and remove its container or sandbox
+    done        prove the issue finished and remove its container, sandbox or worktree
     default     show or set the default kind for issue
     engine      show or set the engine, claude or agy
     project     manage registered projects for multi-repo use
@@ -1153,32 +1153,33 @@ ENVIRONMENT
   CODEO_OWNER       not read: you are your GitHub login (gh auth login); codeo rm, shell and issue refuse another owner's
                     container unless --override "<words>" records why
   CODEO_RAW_URL     the base URL the scripts are downloaded from
-  CODEO_NO_GH_AUTH  set (not empty or 0), every token source is ignored: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
+  CODEO_NO_GH_AUTH  set (not empty or 0), codeo takes no token from GH_TOKEN, GITHUB_TOKEN or `gh auth token` for downloads
+                    and git; gh itself keeps using its own credentials
   CODEO_REPO_URL    the repository codeo clones and records removals against
-  CODEO_TRACK       the tracker script codeo rm marks removals with
+  CODEO_TRACK       the tracker script that records workspaces, removals and overrides
   CODEO_CONTEXT     the build context of the dev container image; it overrides the local checkout and the remote
                     otherwise the image is built from the local checkout when codeo runs in a clone of this repository
                     that has .devcontainer/Dockerfile and is on the branch being built (on the base branch for home,
                     on the issue's branch for issue), and CODEO_REPO_URL is not set,
                     else from the remote
-  CODEO_POOL_TIMEOUT  seconds a pool host gets to answer a lookup before it is abandoned (a positive number; default 20, 0 and anything else is 20)
-  CODEO_SERVE_HOME  where serve.conf and pool.conf live (default $CODEO_HOME, else ~/codeo when that already exists and is not a git checkout, else ${XDG_DATA_HOME:-~/.local/share}/codeo); the role of this host is read from it
+  CODEO_POOL_TIMEOUT  seconds a pool host gets to answer a lookup before it is abandoned (a positive whole number; default 20, 0 and anything else is 20)
+  CODEO_SERVE_HOME  where serve.conf and pool.conf live (default $CODEO_HOME, else ~/codeo when that already exists and is not a git checkout, else ${XDG_DATA_HOME:-~/.local/share}/codeo; with neither variable set, another project with no serve.conf in its default home uses codeo's default home when that holds serve.conf or pool.conf); the role of this host is read from it
   CODEO_WORKTREE_ROOT  host directory holding bare mirrors and native git-worktree issue workspaces (default $CODEO_HOME/worktrees)
   CODEO_SBX         the sbx program to run
   CODEO_SBX_IMAGE   a file holding the one-line image pin a sandbox starts from
   CODEO_HOME_CLONE  the explicit fallback home checkout; without it go and done use the home container
-  CODEO_HOME_SYNC   off (exactly) skips the fast-forward of the home checkout on entry; forwarded into the home container's execs
+  CODEO_HOME_SYNC   off (exactly) skips the fast-forward of the home checkout on entry and by update; forwarded into the home container's execs
   CODEO_HOME_SYNC_TIMEOUT  seconds the sync's fetch may take (a positive integer; default 10, anything else is 10); forwarded likewise
   CODEO_PROGRESS    0 suppresses stderr progress output; 1 forces plain transient progress lines on non-TTY stderr
   CODEO_VERBOSE     1 (or any value but 0) does the same as --verbose on go, issue and home; go's local codeo issue inherits it
-  CODEO_CODE        the VS Code program codeo open runs, instead of code
+  CODEO_CODE        the VS Code program codeo open runs, instead of code (not for a worktree)
   CODEO_SSH_HOST    the host name VS Code reaches this machine by; codeo open uses it only in an SSH session, where it must be set whenever a VS Code program is found
   CODEO_ROOT        the installed plugin's directory (it holds scripts/lock.sh); codeo update reads it for the plugin version
   CODEO_HOST_MODE   claude or agy, the engine codeo runs for, over the one codeo engine saved (see codeo help engine);
                     unset or empty, the saved engine, else agy when ANTIGRAVITY_AGENT or ANTIGRAVITY_CONVERSATION_ID
                     is set or agy is on PATH and claude is not, else claude
   CODEO_AGY_PLUGINS_DIR  agy's installed plugins directory (default $HOME/.gemini/config/plugins)
-  XDG_CONFIG_HOME   where per-user config files (codeo/projects.json and codeo/gate.json) live when absolute (default ~/.config)
+  XDG_CONFIG_HOME   where per-user config files (codeo/projects.json, codeo/gate.json and codeo/privileged.json) live when absolute (default ~/.config)
   GH_TOKEN, GITHUB_TOKEN
                     a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
                     API and git runs under a scoped credential helper, so a private repository works;
@@ -1204,6 +1205,8 @@ DESCRIPTION
   is chosen in order: --project <codename>, an enclosing checkout's .codeo/config.json, the saved default
   project, or the sole registered project; when multiple projects are registered with no default outside
   a checkout, codeo stops and lists them.
+  The global option --project <codename> (see codeo help) changes only what current reports: add, list, use
+  and remove do not look the project up.
 
 OPTIONS
   add          register a project from a checkout path (or cwd) or from --codename and --repo
@@ -1218,6 +1221,7 @@ OPTIONS
   --base <branch>      with add: override or supply the base branch (default main)
   --unset      with use: clear the saved default project
   -h, --help   print this help and exit
+  --           end of options; an argument after it that begins with - is a usage error
 
 EXIT STATUS
   0  success
@@ -1250,9 +1254,10 @@ DESCRIPTION
   oldest queued one, watch loops next (re-reading its settings on each cycle), queue and unqueue add or remove gate.queueLabel via the GitHub REST API, and
   status prints the effective settings (with sources), the lock holder and the queue. Pass --project <codename>
   to run against a registered project's recorded checkout path (useful for systemd template units such as
-  codeo-gate@<codename>.timer). Merging needs
+  codeo-gate@<codename>.timer). A project that did not come from the current directory is run from its recorded
+  checkout (exit 2 when that is missing; with --project and none recorded, run it from that checkout's root). Merging needs
   the effective gate.mode to be "local": your own setting (codeo gate config set mode local), else
-  .codeo/config.json; --dry-run, queue, unqueue, status, settings and config work without it (and queue, unqueue
+  .codeo/config.json (run --no-merge needs it too); run --dry-run, queue, unqueue, status, settings and config work without it (and queue, unqueue
   and status need only gh, git and jq, so they work on macOS and in dev containers). The arguments and the exit
   status are those of gate.sh; codeo only finds the plugin (CODEO_ROOT, else the plugin registry).
 
@@ -1260,30 +1265,38 @@ OPTIONS
   --project <codename>  run against the recorded checkout path of registered project <codename>
   run <PR#>        validate and merge one pull request
   next             take the oldest queued pull request and run it
-  watch            loop next until interrupted (re-reads settings each cycle); --interval <s> sets the pause (default 60), --once runs one cycle
+  watch            loop next until interrupted (re-reads settings each cycle)
+  --interval <s>   with watch: the pause after an idle or errored cycle (default 60)
+  --once           with watch: run one cycle
   queue            check PR eligibility and add gate.queueLabel via REST (takes <PR#>, or the current branch's PR)
   unqueue          remove gate.queueLabel from a pull request via REST (takes <PR#>, or the current branch's PR)
   status           print the effective settings, the lock holder and the queue
   settings         print the effective gate.* settings, one key=value per line
-  settings --sources  the same lines, each ending in (env), (user), (repo) or (default): where the value comes from
-  config set|unset|get|show  write your own settings for this repository (mode, macHost, macMode, prReview),
-                   read one, list them, or remove one to return to the repository's gate.*
+  --sources        with settings: end each line in (env), (user), (repo) or (default), where the value comes from
+  config set|unset|get|show  write your own settings for this repository (mode: github or local; macHost;
+                   macMode and prReview: off, advisory or required), read one, list them, or remove one to
+                   return to the repository's gate.*
   --dry-run        with run: validate, write nothing to GitHub, merge nothing
   --no-merge       with run: validate and comment, but never merge
   -h, --help       print this help and exit
+  --               end of options; an argument after it that begins with - is a usage error
 
 EXIT STATUS
   0   merged, queued or unqueued, a green --dry-run or --no-merge, or nothing queued
   1   a gate failed or the trial merge conflicted
   2   usage error, an invalid setting, a missing prerequisite, a refused PR, or the effective gate.mode is not local
   3   the PR head or the base branch moved during the run (nothing merged)
-  4   infrastructure failure: no codeo plugin found, gh or the network, shellcheck, an unreachable Mac or one without bash 4.3,
+  4   infrastructure failure, such as: no codeo plugin found (also with a CODEO_HOST_MODE that is neither claude
+      nor agy and no CODEO_ROOT), gh or the network, shellcheck, an unreachable Mac or one without bash 4.3,
       a required review that did not run, a failed merge call, or (next and watch) a failed gate whose label gh could not remove
   75  another run holds the lock
+  gate watch exits 0 on SIGINT or SIGTERM.
 
 ENVIRONMENT
   CODEO_ROOT           the installed plugin's directory (it holds scripts/lock.sh and scripts/gate.sh)
-  CODEO_GATE_MAC_HOST  the Mac to run tests/mac-check.sh on over ssh; it overrides gate.macHost
+  CODEO_GATE_MAC_HOST  the Mac, over ssh, for the project's suites[] whose runner is macos; it overrides gate.macHost
+  CODEO_GATE_HEARTBEAT seconds between the plain progress lines on non-TTY stderr (a positive integer, else 30)
+  CODEO_TEST_JOBS      passed on to the suites run on this machine, not to the Mac
   XDG_CONFIG_HOME      where the per-user settings file lives (codeo/gate.json under it when it is an absolute path; else ~/.config)
 
 EXAMPLES
@@ -1331,8 +1344,9 @@ DESCRIPTION
   Start the home dev container from the scripts in $CODEO_HOME (default ${XDG_DATA_HOME:-~/.local/share}/codeo), downloading any
   that are missing. It is the container codeo shell home opens a shell in. It first fast-forwards the home
   checkout in the container to origin when that checkout is clean on the base branch (a line starting home:
-  says what it did or why it did not; CODEO_HOME_SYNC=off skips it). It runs only on the controller of a
-  pool; a worker refuses it.
+  says what it did or why it did not; CODEO_HOME_SYNC=off skips it). In a pool it runs only on the
+  controller; a worker refuses it.
+  The global option --project <codename> (see codeo help) names the registered project to act on.
 
 OPTIONS
   --rebuild   rebuild the container image instead of reusing it
@@ -1353,13 +1367,14 @@ ENVIRONMENT
   CODEO_VERBOSE   1 (or any value but 0) does the same as --verbose
   CODEO_RAW_URL   the base URL the scripts are downloaded from
   CODEO_REPO_URL  the repository codeo clones and records removals against
-  CODEO_TRACK     the tracker script codeo rm marks removals with
+  CODEO_TRACK     the tracker script that records workspaces, removals and overrides
   CODEO_CONTEXT   the build context of the dev container image; it overrides the local checkout and the remote
                   the image is built from the local checkout when codeo runs in a clone of this repository
                   that has .devcontainer/Dockerfile and is on the base branch,
                   and CODEO_REPO_URL is not set, else from the remote
   CODEO_NO_GH_AUTH
-                  set (not empty or 0), every token source is ignored: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
+                  set (not empty or 0), codeo takes no token from GH_TOKEN, GITHUB_TOKEN or `gh auth token` for downloads
+                  and git; gh itself keeps using its own credentials
   GH_TOKEN, GITHUB_TOKEN
                   a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
                   API and git runs under a scoped credential helper, so a private repository works;
@@ -1377,46 +1392,54 @@ NAME
 
 SYNOPSIS
   codeo serve install|uninstall|check|sync
-  codeo serve add <name> <user>@<address>[:<port>]
+  codeo serve add <name> <user>@<address>[:<port>] [--caps <c1,c2,...>]
   codeo serve remove <name>
   codeo serve hosts [--plain]
 
 DESCRIPTION
   Linux, macOS or WSL2 host. install sets up the host service the home container asks to start an issue's
-  container: it needs sshd, adds one restricted key line to ~/.ssh/authorized_keys, and fills the
+  container: it needs sshd, Docker and the home container's image (codeo home builds it), adds one restricted key line to ~/.ssh/authorized_keys, and fills the
   codeo-serve-<owner> volume the home container mounts read-only; for a home container without the mount, run codeo home --rebuild. check reports
-  whether the service is installed (the authorized_keys line, serve.conf and the volume are present; it does not contact sshd), and changes nothing. uninstall removes the authorized_keys line, serve.conf and the volume (or, when a container still uses the volume, the key files on it);
+  whether the service is installed (the authorized_keys line, serve.conf and, except on a worker, the volume are present; it does not contact sshd), and changes nothing; it exits 1 when something it checks is missing or wrong. uninstall removes the authorized_keys line, serve.conf (on macOS also the Docker configuration install wrote) and the volume (or, when a container still uses the volume, the key files on it);
   nothing else is touched. The scripts come from $CODEO_HOME (default ${XDG_DATA_HOME:-~/.local/share}/codeo), downloaded when missing. No request
   words are accepted from the command line: the service answers requests from the home container only.
   The pool is more hosts that start issue containers too. add enrols a host over your own ssh login (no prompt: the
   login must work with BatchMode), and the home container's starts then rotate across the pool; the host needs codeo
   installed and codeo update run on it. add sends your GitHub login; authorize records it when the host has none and refuses when the host
-  records another. remove takes a host out, and hosts lists the pool. The pool is the file pool.conf
-  in the serve home ($CODEO_HOME), one "<name> <user> <address> <port>" line per host; codeo-pool.sh keeps it. <name> is
+  records another. add also registers the projects this controller knows on the new host, and warns when it
+  cannot. remove takes a host out, and hosts lists the pool. The pool is the file pool.conf
+  in the serve home ($CODEO_SERVE_HOME, default $CODEO_HOME), one "<name> <user> <address> <port> [caps=<c1,c2>]" line per host; codeo-pool.sh keeps it. <name> is
   a lowercase letter, then lowercase letters, digits and -, at most 24 characters; local is the home machine's own name.
-  codeo shell, rm and done act on the host that holds the container.
+  codeo shell, rm and done act on the host that holds the container or worktree, and codeo open on one
+  that holds a worktree.
   A host has one role, controller, worker or unconfigured: a pool has one controller; every other host is a
   worker, and add, remove, hosts, home, go and done run only on the controller. check prints a role: line
   with the role it finds; uninstall on a worker with a name needs neither gh nor Docker (an unnamed worker also
-  clears the volume when gh and Docker answer). authorize and deauthorize are the verbs
+  clears the volume when gh and Docker answer). sync runs only on the controller too. authorize and deauthorize are the verbs
   add and remove use over SSH on the host being enrolled or removed; holds is what the holder lookup of
   codeo shell, rm and done asks each host; you do not run them yourself.
+  The global option --project <codename> (see codeo help) names the registered project to act on. authorize,
+  deauthorize, register, holds and env do not look it up.
 
 OPTIONS
   install      install the service
   uninstall    remove the service
   check        report whether the service is installed (does not contact sshd)
-  sync         sync registered projects and the shared controller key/pool to volumes and enrolled workers
+  sync         register the targeted project on the controller and the pool workers, and write the pool to its
+               serve volume (for another project than codeo, with the service's key; for codeo, also
+               update the pool on the other synced projects' volumes)
   add          enrol the host <name> (<user>@<address>[:<port>], port 22 by default) in the pool
+  --caps <c1,c2,...>  (add) the capability tags the host is given
   remove       take the host <name> out of the pool
   hosts        probe every configured host in parallel using the codeo-serve key and print an aligned status table
                (HOST, TARGET, ROLE, STATUS, DOCKER, CONTAINERS, PLATFORM, CODEO), local first
-  --plain      (hosts) print plain "<name> <user>@<address>:<port>" lines without probing
+  --plain      (hosts) print plain "<name> <user>@<address>:<port>" lines, with "[<caps>]" when the host has tags,
+               without probing
   authorize    <type> <blob> <name> [<login>]: authorize a pool key on this host (used over SSH by add)
   deauthorize  <type> <blob>: remove a pool key from this host (used over SSH by remove)
   register     <codename> <owner/repo> <baseBranch>: record a trusted project mapping on this host (used over SSH)
-  holds        <N> [<codename>]: report whether this host holds issue N's container (used over SSH)
-  env          print the docker settings this host recorded (used over SSH by shell and rm on a pool host)
+  holds        <N> [<codename>]: report whether this host holds issue N's container or worktree (used over SSH)
+  env          print the docker settings this host recorded (read over SSH by the pool)
   -h, --help  print this help and exit
   --          end of options; an argument after it that begins with - is a usage error
 
@@ -1429,14 +1452,15 @@ EXIT STATUS
 ENVIRONMENT
   CODEO_HOME        the directory holding the scripts and sandbox clones (default ${XDG_DATA_HOME:-~/.local/share}/codeo, or ~/codeo when that already exists and is not a git checkout)
   CODEO_RAW_URL     the base URL the scripts are downloaded from
-  CODEO_SERVE_HOME  where serve.conf and pool.conf live (default $CODEO_HOME, else ~/codeo when that already exists and is not a git checkout, else ${XDG_DATA_HOME:-~/.local/share}/codeo)
+  CODEO_SERVE_HOME  where serve.conf and pool.conf live (default $CODEO_HOME, else ~/codeo when that already exists and is not a git checkout, else ${XDG_DATA_HOME:-~/.local/share}/codeo; with neither variable set, another project with no serve.conf in its default home uses codeo's default home when that holds serve.conf or pool.conf)
   CODEO_SERVE_PORT  the sshd port the home container connects to (default 22), read by serve install
   CODEO_POOL_TIMEOUT
                     seconds each pool host gets to answer hosts probes (positive integer, default 20)
   CODEO_PROGRESS    0 suppresses stderr progress output; 1 prints plain progress on non-TTY stderr
   NO_COLOR          when non-empty, disables ANSI colour and cursor escapes in progress output
   CODEO_NO_GH_AUTH
-                  set (not empty or 0), every token source is ignored: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
+                  set (not empty or 0), codeo takes no token from GH_TOKEN, GITHUB_TOKEN or `gh auth token` for downloads
+                  and git; gh itself keeps using its own credentials
   GH_TOKEN, GITHUB_TOKEN
                     a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
                     API, so a private repository works; with none the public path is used; never sent to a CODEO_RAW_URL host
@@ -1457,27 +1481,37 @@ NAME
   codeo issue - start work on issue N
 
 SYNOPSIS
-  codeo issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--engine claude|agy] [--yes] [--verbose] [--allow-privileged] [--override <words>]
+  codeo issue <N> [<branch>] [--rebuild] [--container|--sandbox|--worktree] [--runtime container|worktree] [--host <name>] [--caps <c1,c2,...>] [--engine claude|agy] [--yes] [--verbose] [--allow-privileged] [--override <words>]
 
 DESCRIPTION
-  Start a dev container (codeo-<owner>-<N>) or an sbx sandbox for issue N on its branch. Without <branch>
-  codeo looks the branch up on origin. Without --container or --sandbox it uses the kind saved by
-  codeo default, container until one is saved. A container is started on this machine: codeo issue
-  refuses when a pool host holds the container or did not answer, and names that host (a second container here
-  could duplicate the one there; codeo serve remove <name> drops an unreachable host), and on a controller with
-  a pool it prints a note that codeo go starts it on a pool host.
+  Start a dev container (codeo-<owner>-<N>), an sbx sandbox or a git worktree for issue N on its branch.
+  Without <branch> codeo looks the branch up on origin. Without a flag that names the kind it uses
+  workspace.runtime from .codeo/config.json, else the kind saved by codeo default, container until one is saved.
+  Without --caps the capability tags are those of workspace.capabilities in .codeo/config.json; a sandbox is
+  refused (exit 2) when there are any. With no --host and no tags the workspace starts on this machine: for
+  a container or worktree codeo issue refuses when a pool host holds the container or worktree, or did not
+  answer, and names that host (a second one here could duplicate the one there; codeo serve remove <name>
+  drops an unreachable host), and on a controller with a pool a container start prints a note that codeo go
+  starts it on a pool host.
   --sandbox is refused (exit 1) when the engine is agy.
+  The global option --project <codename> (see codeo help) names the registered project to act on.
 
 OPTIONS
   <branch>      the branch to work on, when it cannot be found from the issue number
   --rebuild     rebuild the container image; a container only
   --container   start a dev container
   --sandbox     start an sbx sandbox
+  --worktree    start a native git worktree
+  --runtime <container|worktree>  the same choice as --container or --worktree
+  --host <name>  start on that pool host (local is this machine); not for a sandbox
+  --caps <c1,c2,...>  start on a host that has these capability tags (default workspace.capabilities from
+                .codeo/config.json); not for a sandbox
   --yes         answer yes to the script's question, so nothing waits for input
   --engine <claude|agy>  the engine for this run, instead of the one codeo engine or CODEO_HOST_MODE names
   --verbose     stream the raw build and start output live (not for a container a host service starts; it keeps its own default)
   --allow-privileged  allow committed base-branch privileged container.* options (dockerSocket, devices, mounts) for this run
-  --override <words>  with --rebuild, rebuild another owner's container anyway; the words are recorded on the issue first
+  --override <words>  act on another owner's worktree, or with --rebuild on another owner's container, anyway; the
+                words are recorded on the issue first
   -h, --help    print this help and exit
   --            end of options; an argument after it that begins with - is a usage error
 
@@ -1492,16 +1526,19 @@ ENVIRONMENT
   CODEO_HOME       the directory holding the scripts and sandbox clones (default ${XDG_DATA_HOME:-~/.local/share}/codeo, or ~/codeo when that already exists and is not a git checkout)
   CODEO_RAW_URL    the base URL the scripts are downloaded from
   CODEO_REPO_URL   the repository codeo clones and records removals against
-  CODEO_TRACK      the tracker script codeo rm marks removals with
+  CODEO_TRACK      the tracker script that records workspaces, removals and overrides
   CODEO_CONTEXT    the build context of the dev container image; it overrides the local checkout and the remote
                    the image is built from the local checkout when codeo runs in a clone of this repository
                    that has .devcontainer/Dockerfile and is on the issue's branch,
                    and CODEO_REPO_URL is not set, else from the remote
+  CODEO_WORKTREE_ROOT
+                   host directory for bare mirrors and worktrees (default $CODEO_HOME/worktrees)
   CODEO_SBX        the sbx program to run
   CODEO_SBX_IMAGE  a file holding the one-line image pin a sandbox starts from
   CODEO_VERBOSE    1 (or any value but 0) does the same as --verbose
   CODEO_NO_GH_AUTH
-                  set (not empty or 0), every token source is ignored: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
+                  set (not empty or 0), codeo takes no token from GH_TOKEN, GITHUB_TOKEN or `gh auth token` for downloads
+                  and git; gh itself keeps using its own credentials
   GH_TOKEN, GITHUB_TOKEN
                    a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
                    API and git runs under a scoped credential helper, so a private repository works;
@@ -1519,18 +1556,24 @@ NAME
   codeo shell - open a shell in the home or issue environment
 
 SYNOPSIS
-  codeo shell home|<N> [--container|--sandbox] [--override <words>]
+  codeo shell home|<N> [--container|--sandbox|--worktree] [--runtime container|worktree] [--override <words>]
 
 DESCRIPTION
-  Open a shell in the home dev container (home) or in the container or sandbox of issue N. When
-  both kinds exist for N, say which with --container or --sandbox. For home, the home checkout is
+  Open a shell in the home dev container (home) or in the container, sandbox or worktree of issue N. When
+  more than one kind exists for N, say which with --container, --sandbox or --worktree. For home, the home checkout is
   fast-forwarded to origin first when it is clean on the base branch (CODEO_HOME_SYNC=off skips it).
+  When a pool host holds issue N, shell acts on that host. There --container does not restrict it to a
+  container: a worktree held there is the one entered. --worktree fails when the host holds only a
+  container. --sandbox does not ask the pool.
+  The global option --project <codename> (see codeo help) names the registered project to act on.
 
 OPTIONS
   home         the home dev container
   --container  the issue's container
   --sandbox    the issue's sandbox
-  --override <words>  enter another owner's container anyway; the words are recorded on the issue first (not for home)
+  --worktree   the issue's worktree (a native git worktree)
+  --runtime <container|worktree>  the same choice as --container or --worktree
+  --override <words>  enter another owner's container or worktree anyway; the words are recorded on the issue first (not for home or a sandbox)
   -h, --help   print this help and exit
   --           end of options; an argument after it that begins with - is a usage error
 
@@ -1545,12 +1588,15 @@ ENVIRONMENT
   CODEO_HOME       the directory holding the scripts and sandbox clones (default ${XDG_DATA_HOME:-~/.local/share}/codeo, or ~/codeo when that already exists and is not a git checkout)
   CODEO_RAW_URL    the base URL the scripts are downloaded from
   CODEO_REPO_URL   the repository codeo clones and records removals against
-  CODEO_TRACK      the tracker script codeo rm marks removals with
+  CODEO_TRACK      the tracker script that records workspaces, removals and overrides
   CODEO_CONTEXT    the build context of the dev container image; it overrides the local checkout and the remote
   CODEO_SBX        the sbx program to run
   CODEO_SBX_IMAGE  a file holding the one-line image pin a sandbox starts from
+  CODEO_WORKTREE_ROOT
+                   host directory for bare mirrors and worktrees (default $CODEO_HOME/worktrees)
   CODEO_NO_GH_AUTH
-                  set (not empty or 0), every token source is ignored: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
+                  set (not empty or 0), codeo takes no token from GH_TOKEN, GITHUB_TOKEN or `gh auth token` for downloads
+                  and git; gh itself keeps using its own credentials
   GH_TOKEN, GITHUB_TOKEN
                    a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
                    API and git runs under a scoped credential helper, so a private repository works;
@@ -1565,30 +1611,37 @@ HELP
         open)
             cat <<'HELP'
 NAME
-  codeo open - open the issue's container or sandbox in VS Code
+  codeo open - open the issue's container, sandbox or worktree in VS Code
 
 SYNOPSIS
-  codeo open home|<N> [--container|--sandbox] [--override <words>]
+  codeo open home|<N> [--container|--sandbox|--worktree] [--runtime container|worktree] [--override <words>]
 
 DESCRIPTION
-  Open the home dev container (home) or the container or sandbox of issue N in VS Code. For a
-  container, VS Code attaches to it at its clone folder, /workspaces/codeo-N. When both kinds exist
-  for N, say which with --container or --sandbox. A container on a remote pool host is not
-  supported. The VS Code program is CODEO_CODE when set. For home, the home checkout is fast-forwarded
+  Open the home dev container (home) or the container, sandbox or worktree of issue N in VS Code. For a
+  container, VS Code attaches to it at its clone folder, /workspaces/codeo-N. When more than one kind
+  exists for N, say which with --container, --sandbox or --worktree. A container on a remote pool host is not
+  supported. For a container or sandbox the VS Code program is CODEO_CODE when set;
+  a worktree opens with code. For home, the home checkout is fast-forwarded
   to origin first when it is clean on the base branch (CODEO_HOME_SYNC=off skips it).
+  When a pool host holds issue N, open opens only a worktree there; --container does not restrict it
+  to a container, so a worktree held there is the one opened. For a container held there, open exits 1
+  (open does not support pool hosts), and with --worktree it fails. --sandbox does not ask the pool.
+  The global option --project <codename> (see codeo help) names the registered project to act on.
 
 OPTIONS
   home         the home dev container
   --container  the issue's container
   --sandbox    the issue's sandbox
-  --override <words>  open another owner's container anyway; the words are recorded on the issue first (not for home or a sandbox)
+  --worktree   the issue's worktree (a native git worktree)
+  --runtime <container|worktree>  the same choice as --container or --worktree
+  --override <words>  open another owner's container or worktree anyway; the words are recorded on the issue first (not for home or a sandbox)
   -h, --help   print this help and exit
   --           end of options; an argument after it that begins with - is a usage error
 
 EXIT STATUS
   0  success
-  1  no container or sandbox codeo-N was found; both a container and a sandbox codeo-N exist and no
-     flag picks one; the container is on a pool host, or belongs to another owner; could not ask docker or sbx
+  1  no container or sandbox codeo-N, and no worktree of N, was found; both a container and a sandbox
+     exist, or one of them and a worktree, and no flag picks one; the container is on a pool host, or belongs to another owner; could not ask docker or sbx
      whether codeo-N exists and no flag names the kind; in an SSH session CODEO_SSH_HOST is not set or is not a plain host name;
      no VS Code program was found (after the container is started);
      could not download a script, or could not create CODEO_HOME
@@ -1602,11 +1655,14 @@ ENVIRONMENT
   CODEO_REPO_URL   the repository codeo records overrides against
   CODEO_SBX        the sbx program to run
   CODEO_SBX_IMAGE  a file holding the one-line image pin a sandbox starts from
-  CODEO_CODE       the VS Code program codeo open runs, instead of code
+  CODEO_CODE       the VS Code program codeo open runs, instead of code (not for a worktree)
   CODEO_SSH_HOST   the host name VS Code reaches this machine by; used only in an SSH session,
                    where it must be set whenever a VS Code program is found
+  CODEO_WORKTREE_ROOT
+                   host directory for bare mirrors and worktrees (default $CODEO_HOME/worktrees)
   CODEO_NO_GH_AUTH
-                  set (not empty or 0), every token source is ignored: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
+                  set (not empty or 0), codeo takes no token from GH_TOKEN, GITHUB_TOKEN or `gh auth token` for downloads
+                  and git; gh itself keeps using its own credentials
   GH_TOKEN, GITHUB_TOKEN
                    a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
                    API, so a private repository works; with none the public path is used; never sent to a CODEO_RAW_URL host
@@ -1621,23 +1677,24 @@ HELP
         list)
             cat <<'HELP'
 NAME
-  codeo list - list issue containers and sandboxes
+  codeo list - list issue containers, sandboxes and worktrees
 
 SYNOPSIS
   codeo list [--verbose | --full]
 
 DESCRIPTION
-  Print a table with one row per issue container or sandbox and a header: ISSUE, KIND, NAME, WORKSPACE, STATE,
+  Print a table with one row per issue container, sandbox or worktree and a header: ISSUE, KIND, NAME, WORKSPACE, STATE,
   UP/AGE, TREE (clean or dirty, then +N for N commits on no origin branch) and BRANCH. The home container comes
-  first, then containers by number, then unowned ones, then sandboxes. The kind is container, sandbox or unowned.
-  It lists the caller's containers and sandboxes only: the containers whose owner label is your GitHub login,
-  each container named codeo-<N> that has no owner label (unowned), and your sandboxes. A container
-  labelled for another login is not listed, and the repository label is not read. TREE and BRANCH are read
+  first, then containers and worktrees by number, then unowned ones, then sandboxes, then (with --verbose) volumes. The kind is container, sandbox, worktree or unowned.
+  It lists the caller's containers, sandboxes and worktrees only: the containers whose owner label is your GitHub
+  login, each container named codeo-<N> that has no owner label (unowned), your sandboxes, and, when
+  codeo-worktree.sh is installed, the worktrees recorded for your login (and for this repository, when the record
+  names one). A container labelled for another login is not listed, and a container's repository label is not read. TREE and BRANCH are read
   inside a running container of yours; a sandbox's BRANCH is read from its clone and its TREE is -, since the
-  clone belongs to the sandbox. Both are - for any other. It needs neither
-  the scripts nor a download, and it starts nothing: it reads docker and sbx and the files they hold. A program
-  that fails to list is reported on stderr and what the other shows is still printed. A detail that cannot be
-  read prints - and does not change the exit status.
+  clone belongs to the sandbox; a worktree's are read from its directory. Both are - for any other. Apart from a pool's
+  workers, which codeo-pool.sh lists, it needs neither the scripts nor a download, and it starts nothing: it reads docker and sbx and the files they hold. Docker or sbx
+  failing to list is reported on stderr and what the other shows is still printed; a failure to list worktrees is
+  silent. A detail that cannot be read prints - and does not change the exit status.
 
   --verbose adds IMAGE, FRESH (match, mismatch, unverifiable, other-route or no-dockerfile, from image-check.sh
   run in a running container), RESOURCES (CPU and memory from one docker stats call) and LOCK (the workspace lock,
@@ -1647,9 +1704,10 @@ DESCRIPTION
   container, as kind volume rows with the state no container.
 
   On a pool controller with hosts in pool.conf, list also queries each worker over your ssh login (bounded by
-  CODEO_POOL_TIMEOUT) for your issue containers and adds a HOST column (local for this host and its sandboxes,
-  or the worker's pool name), sorted by issue number then host name. A worker that does not answer is reported
+  CODEO_POOL_TIMEOUT) for your issue containers and worktrees and adds a HOST column (local for this host and its sandboxes,
+  or the worker's pool name), sorted in that kind order, then by issue number, then by host name. A worker that does not answer is reported
   on stderr, rows from responding hosts are still printed, and the exit status is 1.
+  The global option --project <codename> (see codeo help) names the registered project to act on.
 
 OPTIONS
   --verbose, --full  also show the image, its freshness, resources, lock, labels and mounts; the two are the same
@@ -1658,7 +1716,8 @@ OPTIONS
 
 EXIT STATUS
   0  success
-  1  docker, sbx or a pool worker could not list, or neither docker nor sbx is installed
+  1  docker, sbx or a pool worker could not list, or neither docker nor sbx is installed and there is
+     no pool to query and no worktree directory
   2  usage error
 
 ENVIRONMENT
@@ -1667,6 +1726,8 @@ ENVIRONMENT
   CODEO_SERVE_HOME   where serve.conf and pool.conf live (default $CODEO_HOME, else the default home)
   CODEO_POOL_TIMEOUT seconds a pool worker gets to answer before it is skipped (positive integer, default 20)
   CODEO_SBX          the sbx program to run
+  CODEO_WORKTREE_ROOT
+                     host directory for bare mirrors and worktrees (default $CODEO_HOME/worktrees)
 
 EXAMPLES
   codeo list
@@ -1689,26 +1750,41 @@ HELP
         rm)
             cat <<'HELP'
 NAME
-  codeo rm - remove the issue's container or sandbox
+  codeo rm - remove the issue's container, sandbox or worktree
 
 SYNOPSIS
-  codeo rm <N> [--force] [--container|--sandbox] [--override <words>]
+  codeo rm <N> [--force] [--container|--sandbox|--worktree] [--runtime container|worktree] [--override <words>]
 
 DESCRIPTION
-  Remove the container or sandbox of issue N and record the removal on the issue. A container is
-  checked for unsaved work first and kept when it holds some.
+  Remove the container, sandbox or worktree of issue N and record the removal on the issue. It is
+  checked for unsaved work first and kept when it holds some, or when the check cannot run. In a sandbox,
+  unsaved work is a commit on one of its branches that is on no origin branch or pull-request head, an
+  uncommitted change, a stash or a detached HEAD, and a sandbox with no branches to compare is kept too.
+  After --force, the commits on a sandbox's branches are kept under refs/codeo/ended/ in its clone;
+  uncommitted work, stashes and commits only on a detached HEAD are not.
+  When a pool host holds issue N, rm acts on that host. There --container does not restrict it to a
+  container: a worktree held there is removed, with --force even when it holds unsaved work.
+  --worktree fails when the host holds only a container. --sandbox does not ask the pool.
+  The global option --project <codename> (see codeo help) names the registered project to act on.
 
 OPTIONS
-  --force      remove even when it holds unsaved work, or when the check cannot run
+  --force      remove even when it holds unsaved work, and a container or worktree also when the check
+               cannot run (a sandbox that cannot be read or fetched is still kept; sbx rm --force removes it)
   --container  the issue's container
   --sandbox    the issue's sandbox
-  --override <words>  remove another owner's container anyway; the words are recorded on the issue first, and --force does not replace them
+  --worktree   the issue's worktree (a native git worktree)
+  --runtime <container|worktree>  the same choice as --container or --worktree
+  --override <words>  remove another owner's container or worktree anyway; the words are recorded on the issue first, and --force does not replace them
   -h, --help   print this help and exit
   --           end of options; an argument after it that begins with - is a usage error
 
 EXIT STATUS
-  0    removed, or nothing to remove
-  1    a refusal: unsaved work, nothing found, or a container of another owner or repository
+  0    removed
+  1    a refusal, or nothing to remove, with --force too. Without --force, unsaved work or a check that
+       cannot run is a refusal; with it, a sandbox whose check fails is still refused. A container or worktree
+       of another owner or repository is refused with or without --force. The one exception to nothing to
+       remove: --force with --container (or --runtime container) and no container removes the volume and
+       image left behind and exits 0, or 1 when there is neither
   2    usage error
   130  interrupted by SIGINT
   143  interrupted by SIGTERM
@@ -1719,10 +1795,13 @@ ENVIRONMENT
   CODEO_HOME      the directory holding the scripts and sandbox clones (default ${XDG_DATA_HOME:-~/.local/share}/codeo, or ~/codeo when that already exists and is not a git checkout)
   CODEO_RAW_URL   the base URL the scripts are downloaded from
   CODEO_REPO_URL  the repository codeo clones and records removals against; it also decides which repository's containers count
-  CODEO_TRACK     the tracker script codeo rm marks removals with
+  CODEO_TRACK     the tracker script that records workspaces, removals and overrides
   CODEO_SBX       the sbx program to run
+  CODEO_WORKTREE_ROOT
+                  host directory for bare mirrors and worktrees (default $CODEO_HOME/worktrees)
   CODEO_NO_GH_AUTH
-                  set (not empty or 0), every token source is ignored: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
+                  set (not empty or 0), codeo takes no token from GH_TOKEN, GITHUB_TOKEN or `gh auth token` for downloads
+                  and git; gh itself keeps using its own credentials
   GH_TOKEN, GITHUB_TOKEN
                   a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
                   API and git runs under a scoped credential helper, so a private repository works;
@@ -1739,13 +1818,14 @@ NAME
   codeo go - start the issue and open its container
 
 SYNOPSIS
-  codeo go <N> [--container|--sandbox] [--engine claude|agy] [--yes] [--verbose] [--allow-privileged]
+  codeo go <N> [--container|--sandbox|--worktree] [--runtime container|worktree] [--host <name>] [--caps <c1,c2,...>] [--engine claude|agy] [--yes] [--verbose] [--allow-privileged]
 
 DESCRIPTION
-  Take issue N through its steps: home, branch, board, leases, init, verify, container. The home,
-  board, leases, init and container start steps run in the home container (codeo-<owner>-home), which starts when it is
+  Take issue N through its steps: home, branch, board, leases, init, verify, container. The home, board,
+  leases and init steps run in the home container (codeo-<owner>-home), which starts when it is
   stopped; a home checkout takes its place only when CODEO_HOME_CLONE names one, or when there is no
-  home container and the current directory is one. The leases and the container start also run in the home.
+  home container and the current directory, or the registered project's recorded path, is one. The container step asks from the home
+  for a container or worktree; a sandbox, and a start with no service, run codeo issue on this machine.
   Once, before the home step, the home checkout is fast-forwarded to origin when it is clean on the base
   branch; its home: line goes to stderr (CODEO_HOME_SYNC=off skips it).
   On macOS, a locked login keychain stops go at the home step only when a program on this host needs it, and the
@@ -1761,9 +1841,12 @@ DESCRIPTION
   continues. It ends by printing the
   kind and name (container: codeo-<owner>-<N>), the branch and a host: line, the pool host's name, the
   address a single-host service answers on, or local when the container started here without a service.
-  Without a service and with no pool, go starts the container on this machine. When a pool host did not
+  Without --caps the capability tags are those of workspace.capabilities in .codeo/config.json; a sandbox is
+  refused (exit 2) when there are any.
+  Without a service and with no pool, go starts the container or worktree on this machine. A start through the host
+  service's pool skips a host that does not answer. When go starts on this machine instead and a pool host did not
   answer, codeo issue refuses (a second container here could duplicate the one on that host) and go stops at
-  the container step, naming the host and codeo serve remove <name>, which drops it from the pool. It runs only on the controller of a pool; a worker refuses it.
+  the container step, naming the host and codeo serve remove <name>, which drops it from the pool. In a pool it runs only on the controller; a worker refuses it.
   --sandbox is refused (exit 1) when the engine is agy.
   Under agy the init step runs agy --print, only in the home container; with a home checkout go stops at the home
   step. That run replaces the saved ask list with sudo alone, which an unattended run cannot answer, and allows
@@ -1772,10 +1855,16 @@ DESCRIPTION
   shell command there can read the container's gh token. A command a deny rule refuses does not end the run, which
   goes on without it. A call that needs a prompt nobody can answer, such as sudo, ends it: with the branch pushed,
   go starts the container and notes that init stopped early, so check the issue's card and record.
+  The global option --project <codename> (see codeo help) names the registered project to act on.
 
 OPTIONS
   --container  start a dev container
   --sandbox    start an sbx sandbox
+  --worktree   start a native git worktree
+  --runtime <container|worktree>  the same choice as --container or --worktree
+  --host <name>  start on that pool host (local is this machine); not for a sandbox
+  --caps <c1,c2,...>  start on a host that has these capability tags (default workspace.capabilities from
+                .codeo/config.json); not for a sandbox
   --yes        answer yes to the script's question, so nothing waits for input
   --engine <claude|agy>  the engine for this run, instead of the one codeo engine or CODEO_HOST_MODE names
   --verbose    stream the raw build and start output live (not for a container a host service starts; it keeps its own default)
@@ -1794,13 +1883,16 @@ ENVIRONMENT
   CODEO_HOME        the directory holding the scripts and sandbox clones (default ${XDG_DATA_HOME:-~/.local/share}/codeo, or ~/codeo when that already exists and is not a git checkout)
   CODEO_RAW_URL     the base URL the scripts are downloaded from
   CODEO_REPO_URL    the repository codeo clones and records removals against
-  CODEO_TRACK       the tracker script codeo rm marks removals with
+  CODEO_TRACK       the tracker script that records workspaces, removals and overrides
   CODEO_CONTEXT     the build context of the dev container image; it overrides the local checkout and the remote
+  CODEO_WORKTREE_ROOT
+                    host directory for bare mirrors and worktrees (default $CODEO_HOME/worktrees)
   CODEO_SBX         the sbx program to run
   CODEO_SBX_IMAGE   a file holding the one-line image pin a sandbox starts from
   CODEO_VERBOSE     1 (or any value but 0) does the same as --verbose, and is inherited by the local codeo issue
   CODEO_NO_GH_AUTH
-                  set (not empty or 0), every token source is ignored: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
+                  set (not empty or 0), codeo takes no token from GH_TOKEN, GITHUB_TOKEN or `gh auth token` for downloads
+                  and git; gh itself keeps using its own credentials
   GH_TOKEN, GITHUB_TOKEN
                     a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
                     API and git runs under a scoped credential helper, so a private repository works;
@@ -1814,23 +1906,29 @@ HELP
         done)
             cat <<'HELP'
 NAME
-  codeo done - prove the issue finished and remove its container or sandbox
+  codeo done - prove the issue finished and remove its container, sandbox or worktree
 
 SYNOPSIS
-  codeo done <N> [--container|--sandbox]
+  codeo done <N> [--container|--sandbox|--worktree] [--runtime container|worktree]
 
 DESCRIPTION
   Prove issue N is finished (issue closed, pull request merged, branch gone from origin), in the home
   container (a home checkout when CODEO_HOME_CLONE names one; the current directory when it is a home checkout
-  and there is no home container), and only then remove its container or
-  sandbox, as codeo rm does without
+  and there is no home container, or else the registered project's recorded path when that is one), and only then remove its container,
+  sandbox or worktree, as codeo rm does without
   --force. Once, before the proof, the home checkout is fast-forwarded to origin when it is clean on the
-  base branch; its home: line goes to stderr (CODEO_HOME_SYNC=off skips it). A failed proof names the first check that failed and removes nothing. codeo done needs no keychain check, even when the macOS login keychain is locked; removing a sandbox (done --sandbox) runs sbx, which may read the keychain itself. It runs only on the
-  controller of a pool; a worker refuses it.
+  base branch; its home: line goes to stderr (CODEO_HOME_SYNC=off skips it). A failed proof names the first check that failed and removes nothing. codeo done needs no keychain check, even when the macOS login keychain is locked; removing a sandbox (done --sandbox) runs sbx, which may read the keychain itself. In a pool it runs only on the
+  controller; a worker refuses it.
+  When a pool host holds issue N, done acts on that host. There --container does not restrict it to a
+  container: a worktree held there is removed. --worktree fails when the host holds only a container.
+  --sandbox does not ask the pool.
+  The global option --project <codename> (see codeo help) names the registered project to act on.
 
 OPTIONS
   --container  the issue's container
   --sandbox    the issue's sandbox
+  --worktree   the issue's worktree (a native git worktree)
+  --runtime <container|worktree>  the same choice as --container or --worktree
   -h, --help   print this help and exit
   --           end of options; an argument after it that begins with - is a usage error
 
@@ -1845,10 +1943,13 @@ ENVIRONMENT
   CODEO_HOME        the directory holding the scripts and sandbox clones (default ${XDG_DATA_HOME:-~/.local/share}/codeo, or ~/codeo when that already exists and is not a git checkout)
   CODEO_RAW_URL     the base URL the scripts are downloaded from
   CODEO_REPO_URL    the repository codeo clones and records removals against
-  CODEO_TRACK       the tracker script codeo rm marks removals with
+  CODEO_TRACK       the tracker script that records workspaces, removals and overrides
   CODEO_SBX         the sbx program to run
+  CODEO_WORKTREE_ROOT
+                    host directory for bare mirrors and worktrees (default $CODEO_HOME/worktrees)
   CODEO_NO_GH_AUTH
-                  set (not empty or 0), every token source is ignored: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
+                  set (not empty or 0), codeo takes no token from GH_TOKEN, GITHUB_TOKEN or `gh auth token` for downloads
+                  and git; gh itself keeps using its own credentials
   GH_TOKEN, GITHUB_TOKEN
                     a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
                     API and git runs under a scoped credential helper, so a private repository works;
@@ -1873,6 +1974,7 @@ DESCRIPTION
   ANTIGRAVITY_AGENT or ANTIGRAVITY_CONVERSATION_ID is set, or agy is on PATH and claude is not; else claude.
   Under agy the dev container's scripts run for agy; codeo shell does not pass the engine into the shell.
   A host service or pool host uses its own engine.
+  The global option --project <codename> (see codeo help) names the registered project to act on.
 
 OPTIONS
   claude      save claude as the engine
@@ -1905,6 +2007,7 @@ SYNOPSIS
 DESCRIPTION
   With no argument, print the saved default kind, container until one is saved. With one, save it
   in $CODEO_HOME/default; codeo issue and codeo go start that kind unless told otherwise.
+  The global option --project <codename> (see codeo help) names the registered project to act on.
 
 OPTIONS
   container   save container as the default kind
@@ -1943,6 +2046,7 @@ DESCRIPTION
   a project that downloads from its base branch); any other status, a timeout or any other failure to
   fetch SHA256SUMS is refused. With CODEO_RAW_URL set, SHA256SUMS is not checked (one note). Every
   download waits at most 10 s to connect and 60 s in all.
+  codeo-worktree.sh is not one of the six: an installed copy is not refreshed.
   With a token (GH_TOKEN, else GITHUB_TOKEN, else `gh auth token --hostname github.com`) the files come from the GitHub API,
   so a private repository updates: git runs under a credential helper set for that one command, nothing
   is written to ~/.gitconfig, and a 404 for SHA256SUMS in a release is refused (exit 1, nothing changed:
@@ -1961,16 +2065,19 @@ DESCRIPTION
   files already moved back, and so does an interrupt during the install, even inside a move
   (it prints "interrupted; nothing was changed" and exits 130 or 143); an interrupt before it installs
   nothing and exits 130 or 143 without a message, and one after it keeps the new files.
-  After the CLI files, unless --cli-only is given, update also brings the host codeo plugin, in Claude
-  Code, agy or both, in line with the release tag when claude or agy is installed on the host and has
-  codeo installed at another version (skipping quietly when the CLI or the plugin is absent), safely
-  fast-forwards a
-  clean running home container or CODEO_HOME_CLONE checkout (unless CODEO_HOME_SYNC=off), and prints
-  concise drift hints if the running home container's image needs codeo home --rebuild or reachable
-  pool workers are behind; any failure in these post-CLI steps is a non-fatal note and never rolls back
+  After the CLI files, in codeo's own repository, unless --cli-only is given or CODEO_RAW_URL is set,
+  update also brings the host codeo plugin, in Claude Code, agy or both, in line with the release tag
+  when claude or agy is installed on the host and has codeo installed at another version (skipping quietly
+  when the CLI or the plugin is absent). With or without --cli-only, it fast-forwards your running home
+  container's checkout and the CODEO_HOME_CLONE checkout, each when clean on the base branch (unless
+  CODEO_HOME_SYNC=off), and prints drift hints (not with -q) when the running home container's image needs
+  codeo home --rebuild or a pool worker runs another codeo version; any failure in these post-CLI steps is a non-fatal note and never rolls back
   the CLI update.
   --check also reports a missing or differing completion (when the eight files are identical), a host
-  plugin or home checkout that would update, and any drift hints, without writing anything to disk.
+  plugin or home checkout that would update, and any drift hints, without writing anything to disk;
+  a home checkout is reported only when it has no local changes or untracked files and is behind the
+  origin branch it last fetched.
+  The global option --project <codename> (see codeo help) names the registered project to act on.
 
 OPTIONS
   --version <tag>     update to this release (v1.0.13 or 1.0.13) instead of the highest one;
@@ -1980,9 +2087,9 @@ OPTIONS
   --dry-run, --check  download and verify as update does, list what would change (Would get:N for a
                       file that differs or is missing, Hit:N for an identical one; with the eight
                       files identical, also Would install <shell> completion for a completion that
-                      is missing or differs, plus host plugin and home checkout status), write nothing
+                      is missing or differs), plus host plugin and home checkout status, write nothing
                       and install nothing; the same option under two names
-  --cli-only          update only the CLI, scripts, man page and completions (skip host plugin sync)
+  --cli-only          skip the host plugin sync (home checkouts are still fast-forwarded)
   -h, --help          print this help and exit
   --                  end of options; an argument after it that begins with - is a usage error
 
@@ -1993,9 +2100,11 @@ EXIT STATUS
        back; if one cannot be, the message names the files that are new and those still old)
   2    usage error
   100  --check found that an update would change something: a newer release, the same version with a
-       differing file, a missing or differing completion, or (in codeo's own repository) a host ahead
-       of the latest release, which update moves back (nothing is installed); 0 with --check means
-       nothing differs
+       differing file, a missing or differing completion, a home checkout, or a running home
+       container's, on the base branch with no local changes or untracked files and behind the origin
+       branch it last fetched (unless CODEO_HOME_SYNC=off), or (in codeo's own repository) a host plugin
+       at another version (without --cli-only or CODEO_RAW_URL) or a host ahead of the latest release,
+       which update moves back (nothing is installed); 0 with --check means nothing differs
   130  interrupted by SIGINT (nothing was changed unless the install had finished)
   143  interrupted by SIGTERM (nothing was changed unless the install had finished)
 
@@ -2005,8 +2114,9 @@ ENVIRONMENT
                   SHA256SUMS is not checked
   CODEO_REPO_URL  the git repository the release tags are read from; the files come from
                   kbajpai/codeo at that tag (default https://github.com/kbajpai/codeo.git)
-  CODEO_NO_GH_AUTH  set (not empty or 0), every token source is ignored, so the public URLs are used and a release
-                  that publishes no SHA256SUMS gives a note instead of a refusal
+  CODEO_NO_GH_AUTH  set (not empty or 0), codeo takes no token from GH_TOKEN, GITHUB_TOKEN or `gh auth token`
+                  for downloads and git (gh itself keeps using its own credentials), so the public URLs are used
+                  and a release that publishes no SHA256SUMS gives a note instead of a refusal
   GH_TOKEN, GITHUB_TOKEN
                   a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
                   API and git runs under a scoped credential helper, so a private repository works;
@@ -2031,7 +2141,8 @@ SYNOPSIS
 DESCRIPTION
   Print a completion script for the shell named, built from codeo's own help texts: Tab completes
   the commands, each command's options (including --color=auto|always|never) and, for codeo default,
-  codeo help, codeo completion, codeo serve, codeo shell and codeo open, their values. It offers
+  codeo engine, --engine, codeo project, codeo help, codeo completion, codeo serve, codeo shell,
+  codeo open and codeo gate (not run or config), their values. It offers
   nothing after a --, and it never runs codeo, docker, sbx or git. The install line
   and codeo update write the script to these files:
     bash  ~/.local/share/bash-completion/completions/codeo
@@ -2185,7 +2296,7 @@ HEAD
                 skip=0
             else
                 case "${COMP_WORDS[i]}" in
-                    --version | --override | --engine | --project | --codename | --repo | --base) skip=1 ;;
+                    --version | --override | --engine | --project | --codename | --repo | --base | --runtime | --host | --caps | --interval) skip=1 ;;
                     -*) ;;
                     *) pos=$((pos + 1)) ;;
                 esac
@@ -2194,9 +2305,13 @@ HEAD
         i=$((i + 1))
     done
     case "$prev" in
-        --version | --override | --project | --codename | --repo | --base) return 0 ;;
+        --version | --override | --project | --codename | --repo | --base | --host | --caps | --interval) return 0 ;;
         --engine)
             _codeo_reply "claude agy" "$cur"
+            return 0
+            ;;
+        --runtime)
+            _codeo_reply "container worktree" "$cur"
             return 0
             ;;
     esac
@@ -2271,15 +2386,16 @@ comp_zsh() {
         '    done' \
         '    prev=$words[CURRENT-1]' \
         '    case "$prev" in' \
-        '        --version | --override | --project | --codename | --repo | --base) return 0 ;;' \
+        '        --version | --override | --project | --codename | --repo | --base | --host | --caps | --interval) return 0 ;;' \
         '        --engine) compadd claude agy; return ;;' \
+        '        --runtime) compadd container worktree; return ;;' \
         '    esac' \
         '    for w in "${(@)words[3,CURRENT-1]}"; do' \
         '        if (( skip )); then' \
         '            skip=0' \
         '        else' \
         '            case "$w" in' \
-        '                --version | --override | --engine | --project | --codename | --repo | --base) skip=1 ;;' \
+        '                --version | --override | --engine | --project | --codename | --repo | --base | --runtime | --host | --caps | --interval) skip=1 ;;' \
         '                -*) ;;' \
         '                *) pos=$((pos + 1)) ;;' \
         '            esac' \
@@ -6287,7 +6403,8 @@ codeo_man_page() {
     cat <<'CODEO_MAN_PAGE'
 .TH CODEO 1 "2026-12-25" "codeo 1.9.0" "codeo manual"
 .SH NAME
-codeo \- work a GitHub issue in a dev container or an sbx sandbox
+codeo \- work a GitHub issue in a dev container, an sbx sandbox
+or a git worktree
 .SH SYNOPSIS
 .B codeo
 [\fB\-\-project\fR \fIcodename\fR]
@@ -6308,228 +6425,557 @@ codeo \- work a GitHub issue in a dev container or an sbx sandbox
 .B \-v
 .SH DESCRIPTION
 .B codeo
-wraps
-.B codeo-container.sh
+works one GitHub issue at a time, each in a workspace of its own,
+of one of three kinds:
+a dev container, an sbx sandbox or a native git worktree.
+It wraps
+.BR codeo\-container.sh ,
+.B codeo\-sandbox.sh
 and
-.BR codeo-sandbox.sh ,
+.BR codeo\-worktree.sh ,
 which live in
 .B $CODEO_HOME
 (default
-.BR ${XDG_DATA_HOME:-~/.local/share}/codeo ,
+.BR ${XDG_DATA_HOME:\-~/.local/share}/codeo ,
 or
 .B ~/codeo
 when that already exists as a directory and is not a git checkout).
-A bad or missing argument, or an unknown command, prints a short usage on stderr, exits 2 and runs nothing.
-\fB\-h\fR or \fB\-\-help\fR among a command's arguments, before any \fB\-\-\fR, prints that command's help;
+.PP
+One installation can serve several repositories
+.RB ( "codeo project" ),
+a pool of hosts can start issues' containers and worktrees for one controller
+.RB ( "codeo serve" ),
+and a local merge queue validates and merges pull requests
+.RB ( "codeo gate" ).
+.PP
+A bad or missing argument, or an unknown command,
+prints a short usage on stderr, exits 2 and runs nothing.
+\fB\-h\fR or \fB\-\-help\fR among a command's arguments, before any \fB\-\-\fR,
+prints that command's help;
 after a \fB\-\-\fR, an argument that begins with \- is a usage error.
 .SH COMMANDS
+.SS Workspaces
 .TP
-\fBcodeo home\fR [\fB\-\-rebuild\fR] [\fB\-\-verbose\fR] [\fB\-\-engine\fR \fBclaude\fR|\fBagy\fR]
-Start the home dev container from the scripts in \fB$CODEO_HOME\fR, downloading any that are missing.
+\fBcodeo home\fR [\fB\-\-rebuild\fR] [\fB\-\-verbose\fR] \c
+[\fB\-\-engine\fR \fBclaude\fR|\fBagy\fR]
+Start the home dev container from the scripts in \fB$CODEO_HOME\fR,
+downloading any that are missing.
 It is the container \fBcodeo shell home\fR opens a shell in.
-It first fast\-forwards the home checkout in the container to origin when that checkout is clean on the base branch; a line starting \fBhome:\fR says what it did or why it did not (\fBCODEO_HOME_SYNC=off\fR skips it).
-It runs only on the controller of a pool; a worker refuses it.
+It first fast\-forwards the home checkout in the container to origin
+when that checkout is clean on the base branch;
+a line starting \fBhome:\fR says what it did or why it did not
+(\fBCODEO_HOME_SYNC=off\fR skips it).
+In a pool it runs only on the controller; a worker refuses it.
 .TP
-\fBcodeo issue\fR \fIN\fR [\fIbranch\fR] [\fB\-\-rebuild\fR] [\fB\-\-container\fR|\fB\-\-sandbox\fR|\fB\-\-worktree\fR] [\fB\-\-runtime\fR \fBcontainer\fR|\fBworktree\fR] [\fB\-\-host\fR \fIname\fR] [\fB\-\-caps\fR \fIc1,c2,...\fR] [\fB\-\-engine\fR \fBclaude\fR|\fBagy\fR] [\fB\-\-yes\fR] [\fB\-\-verbose\fR] [\fB\-\-allow\-privileged\fR] [\fB\-\-override\fR \fIwords\fR]
-Start a dev container (\fBcodeo\-\fIowner\fB\-\fIN\fR), an sbx sandbox, or an OS\-neutral native git worktree (\fBcodeo\-\fIN\fR) for issue \fIN\fR on its branch.
-The owner is your GitHub login, read with \fBgh api user\fR, so \fBgh\fR must be signed in on the host; the volume has the container's name, the image is \fBcodeo\-dev:\fR\fIcontainer name\fR, and the clone folder inside stays \fBcodeo\-\fIN\fR.
-A container named \fBcodeo\-\fIN\fR is found only when its owner label is your login; one with no owner label, or another owner's, is refused, and so is a volume with no owner label. Remove an unlabelled one with \fBdocker rm\fR or \fBdocker volume rm\fR.
-\fB\-\-override\fR \fIwords\fR, with \fB\-\-rebuild\fR, rebuilds another owner's container; see \fBcodeo rm\fR.
+\fBcodeo issue\fR \fIN\fR [\fIbranch\fR] [\fB\-\-rebuild\fR] \c
+[\fB\-\-container\fR|\fB\-\-sandbox\fR|\fB\-\-worktree\fR] \c
+[\fB\-\-runtime\fR \fBcontainer\fR|\fBworktree\fR] \c
+[\fB\-\-host\fR \fIname\fR] [\fB\-\-caps\fR \fIc1,c2,...\fR] \c
+[\fB\-\-engine\fR \fBclaude\fR|\fBagy\fR] [\fB\-\-yes\fR] [\fB\-\-verbose\fR] \c
+[\fB\-\-allow\-privileged\fR] [\fB\-\-override\fR \fIwords\fR]
+Start a dev container (\fBcodeo\-\fIowner\fB\-\fIN\fR),
+an sbx sandbox, or an OS\-neutral native git worktree
+(\fBcodeo\-\fIN\fR) for issue \fIN\fR on its branch.
+The owner is your GitHub login, read with \fBgh api user\fR,
+so \fBgh\fR must be signed in on the host; the volume has the container's name,
+the image is \fBcodeo\-dev:\fR\fIcontainer name\fR,
+and the clone folder inside stays \fBcodeo\-\fIN\fR.
+.IP
+A container with the older name \fBcodeo\-\fIN\fR is looked at
+only when your owner\-named container is missing:
+it is used when its owner label is your login,
+left alone when the label is another owner's,
+and refused when it has no owner label.
+A volume with no owner label is refused too.
+Remove an unlabelled one with \fBdocker rm\fR or \fBdocker volume rm\fR.
+\fB\-\-override\fR \fIwords\fR, with \fB\-\-rebuild\fR,
+rebuilds another owner's container,
+and without it takes over another owner's worktree; see \fBcodeo rm\fR.
+.IP
 \fB\-\-rebuild\fR builds the new image before it removes the old container.
 Without \fIbranch\fR codeo looks the branch up on origin.
-Without \fB\-\-container\fR or \fB\-\-sandbox\fR it uses the kind saved by \fBcodeo default\fR, container until one is saved.
-A container starts on this machine: \fBcodeo issue\fR refuses when a pool host holds the container or did not answer, and names that host (a second container here could duplicate the one there; \fBcodeo serve remove\fR \fIname\fR drops an unreachable host), and on a controller with a pool it prints a note that \fBcodeo go\fR starts it on a pool host.
+The kind is the one \fB\-\-container\fR, \fB\-\-sandbox\fR, \fB\-\-worktree\fR
+or \fB\-\-runtime\fR names, else \fBworkspace.runtime\fR from
+\fB.codeo/config.json\fR, else the kind saved by \fBcodeo default\fR,
+container until one is saved.
+.IP
+\fB\-\-host\fR \fIname\fR starts the container or worktree on that pool host
+(\fBlocal\fR is this machine),
+and \fB\-\-caps\fR \fIc1,c2,...\fR on a host that has all those capability tags,
+this machine first.
+Without \fB\-\-caps\fR the tags are those of \fBworkspace.capabilities\fR in
+\fB.codeo/config.json\fR, so a run with no flags can start on a pool host.
+It exits 1 when no host matches.
+Neither applies to a sandbox: there the flags, and tags from the config,
+are a usage error.
+A start on a remote pool host sends the worker only the project, the kind,
+the issue and the branch (plus \-\-yes), so \-\-rebuild,
+\-\-allow\-privileged, \-\-engine and \-\-verbose do not reach it;
+likewise the last three do not reach a start that \fBcodeo go\fR makes
+through a host service or on a pool host.
+.IP
+With no \fB\-\-host\fR and no tags the workspace starts on this machine.
+For a container or worktree, \fBcodeo issue\fR refuses
+when a pool host holds the container or worktree, or did not answer,
+and names that host (a second container here could duplicate the one there;
+\fBcodeo serve remove\fR \fIname\fR drops an unreachable host).
+On a controller with a pool, a container started with no \fB\-\-host\fR
+and no tags prints a note that \fBcodeo go\fR starts it on a pool host.
 .TP
-\fBcodeo shell\fR \fBhome\fR|\fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR|\fB\-\-worktree\fR] [\fB\-\-runtime\fR \fBcontainer\fR|\fBworktree\fR] [\fB\-\-override\fR \fIwords\fR]
-Open a shell in the home dev container, or in the container or sandbox of issue \fIN\fR.
-When both kinds exist for \fIN\fR, say which with \fB\-\-container\fR or \fB\-\-sandbox\fR.
-For \fBhome\fR, the home checkout is fast\-forwarded to origin first when it is clean on the base branch (\fBCODEO_HOME_SYNC=off\fR skips it).
-It refuses (exit 1), starting nothing, a container that belongs to another owner or another repository; \fB\-\-override\fR \fIwords\fR acts on another owner's container, as for \fBcodeo rm\fR (not for \fBhome\fR).
-The home container is \fBcodeo\-\fIowner\fB\-home\fR, and \fBcodeo home\fR refuses another owner's in the same way.
+\fBcodeo go\fR \fIN\fR \c
+[\fB\-\-container\fR|\fB\-\-sandbox\fR|\fB\-\-worktree\fR] \c
+[\fB\-\-runtime\fR \fBcontainer\fR|\fBworktree\fR] \c
+[\fB\-\-host\fR \fIname\fR] [\fB\-\-caps\fR \fIc1,c2,...\fR] \c
+[\fB\-\-engine\fR \fBclaude\fR|\fBagy\fR] [\fB\-\-yes\fR] [\fB\-\-verbose\fR] \c
+[\fB\-\-allow\-privileged\fR]
+Take issue \fIN\fR through its steps: home, branch, board, leases, init, verify,
+container.
+.IP
+The last step starts the kind of workspace that \fBcodeo issue\fR would choose:
+the flag's, else \fBworkspace.runtime\fR from \fB.codeo/config.json\fR,
+else the kind \fBcodeo default\fR saved.
+\fB\-\-host\fR \fIname\fR starts the container or worktree on that pool host,
+and \fB\-\-caps\fR \fIc1,c2,...\fR on a host that has all those capability tags;
+without \fB\-\-caps\fR the tags are those of \fBworkspace.capabilities\fR in
+\fB.codeo/config.json\fR.
+Neither applies to a sandbox: there the flags, and tags from the config,
+are a usage error.
+.IP
+The home, board, leases and init steps run in the home
+container (\fBcodeo\-\fIowner\fB\-home\fR),
+which starts when it is stopped; a home checkout takes its place only
+when \fBCODEO_HOME_CLONE\fR names one, or when there is no home container
+and the current directory, or the registered project's recorded path, is one.
+The container step asks from the home for a container or worktree;
+a sandbox, and a start with no service,
+run \fBcodeo issue\fR on this machine.
+Once, before the home step, the home checkout is fast\-forwarded to origin
+when it is clean on the base branch; its \fBhome:\fR line goes to stderr
+(\fBCODEO_HOME_SYNC=off\fR skips it).
+.IP
+On macOS, a locked login keychain stops \fBcodeo go\fR at the home step only
+when a program on this host needs it, and the line names which: \fBclaude\fR
+(a home checkout, \fBCODEO_HOME_CLONE\fR), \fBsbx\fR (a sandbox) or \fBdocker\fR
+(a container started on this machine,
+when Docker's config reaches the keychain); the line starts \fBcodeo: go:
+home:\fR and the home step settles as failed.
+A start through the host service or a pool host never needs it.
+When a start falls back to this machine after that check passed,
+\fBgo\fR checks again at the container step and stops there with \fBcodeo: go:
+container:\fR and the retry command, \fBcodeo issue\fR \fI<N>\fR \fI<branch>\fR
+(not \fBgo\fR, because the branch is already pushed).
+.IP
+The issue's card must be Ready on the board when a board is configured,
+and nothing else starts it.
+A failed step prints "codeo: go: \fIstep\fR: \fIreason\fR",
+followed by the run's result text, indented, for init and verify,
+and the later steps do not run.
+Under \fBclaude\fR, when an init run reports permission denials
+but still pushed its branch, \fBcodeo go\fR notes \fBrecovered from permission
+denial(s)\fR on stderr and continues.
+.IP
+Live step progress is written to stderr (animated on a TTY, plain lines
+when piped) while stdout keeps the three summary lines.
+It ends by printing the kind and name, the branch and a \fBhost:\fR line,
+the pool host's name, the address a single-host service answers on,
+or \fBlocal\fR when the container or worktree started here without a service.
+.IP
+Without a service and with no pool,
+\fBcodeo go\fR starts the container or worktree on this machine
+(with tags that this machine does not have, that step fails).
+A start through the host service's pool skips a host that does not answer.
+When \fBgo\fR starts on this machine instead and a pool host did not answer,
+\fBcodeo issue\fR refuses
+(a second container here could duplicate the one on that host)
+and \fBcodeo go\fR stops at the container step, naming the host
+and \fBcodeo serve remove\fR \fIname\fR, which drops it from the pool.
+In a pool it runs only on the controller; a worker refuses it.
+.IP
+\fB\-\-sandbox\fR is refused (exit 1) when the engine is \fBagy\fR.
+Under \fBagy\fR the init step runs \fBagy \-\-print\fR,
+only in the home container; with a home checkout \fBcodeo go\fR stops at the
+home step.
+That run replaces the saved ask list with \fBsudo\fR alone,
+which an unattended run cannot answer,
+and allows every other command without asking.
+The saved \fBcommand()\fR deny rules still refuse a command written as the rule
+names it (other spellings are untested),
+but a file\-read deny rule stops only \fBagy\fR's file tool:
+as under \fBclaude\fR, a shell command there can read the container's \fBgh\fR
+token.
+A command a deny rule refuses does not end the run, which goes on without it.
+A call that needs a prompt nobody can answer, such as \fBsudo\fR, ends it:
+with the branch pushed, \fBcodeo go\fR starts the container
+and notes that init stopped early, so check the issue's card and record.
 .TP
-\fBcodeo open\fR \fBhome\fR|\fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR|\fB\-\-worktree\fR] [\fB\-\-runtime\fR \fBcontainer\fR|\fBworktree\fR] [\fB\-\-override\fR \fIwords\fR]
-Open the home dev container, or the container or sandbox of issue \fIN\fR, in VS Code.
-For a container, VS Code attaches to it at its clone folder, \fB/workspaces/codeo\-\fIN\fR, in one window load.
-When both kinds exist for \fIN\fR, say which with \fB\-\-container\fR or \fB\-\-sandbox\fR.
-It starts a stopped container, and refuses (exit 1), starting nothing, a container that belongs to another owner or another repository; \fB\-\-override\fR \fIwords\fR acts on another owner's container, as for \fBcodeo shell\fR (not for \fBhome\fR or a sandbox).
+\fBcodeo shell\fR \fBhome\fR|\fIN\fR \c
+[\fB\-\-container\fR|\fB\-\-sandbox\fR|\fB\-\-worktree\fR] \c
+[\fB\-\-runtime\fR \fBcontainer\fR|\fBworktree\fR] \c
+[\fB\-\-override\fR \fIwords\fR]
+Open a shell in the home dev container, or in the container, sandbox
+or worktree of issue \fIN\fR.
+.IP
+For issue \fIN\fR, with no kind flag, \fBshell\fR, \fBopen\fR, \fBrm\fR
+and \fBdone\fR use the one kind found for it: a container, a sandbox
+or a worktree of yours on this host, else the workspace a pool host holds.
+When more than one kind exists for \fIN\fR they exit 1; say
+which with \fB\-\-container\fR, \fB\-\-sandbox\fR or \fB\-\-worktree\fR
+(\fB\-\-runtime container\fR and \fB\-\-runtime worktree\fR are the same as
+\fB\-\-container\fR and \fB\-\-worktree\fR).
+With no kind flag a worktree is found only
+when \fBcodeo\-worktree.sh\fR is installed and its owner is your login,
+so another owner's needs \fB\-\-worktree\fR.
+.IP
+When a pool host holds issue \fIN\fR,
+\fBshell\fR, \fBopen\fR, \fBrm\fR and \fBdone\fR
+act on the workspace on that host.
+There \fB\-\-container\fR does not restrict them to a container:
+a worktree held there is used, and \fBrm\fR removes it,
+with \fB\-\-force\fR even when it holds unsaved work.
+\fB\-\-worktree\fR, when the host holds only a container, fails.
+\fBopen\fR opens only a worktree on a pool host;
+for a container held there it exits 1
+with \fBopen does not support pool hosts\fR.
+\fB\-\-sandbox\fR does not ask the pool and looks only on this machine.
+.IP
+The shell of a worktree is a login shell in its directory,
+run with \fBCODEO_WORKTREE_SHELL\fR, else \fBSHELL\fR, else \fB/bin/bash\fR.
+For \fBhome\fR, the home checkout is fast\-forwarded to origin first
+when it is clean on the base branch (\fBCODEO_HOME_SYNC=off\fR skips it).
+It refuses (exit 1), starting nothing, a container
+or worktree that belongs to another owner or another repository;
+\fB\-\-override\fR \fIwords\fR acts on another owner's container or worktree,
+as for \fBcodeo rm\fR (not for \fBhome\fR or a sandbox).
+The home container is \fBcodeo\-\fIowner\fB\-home\fR,
+and \fBcodeo home\fR refuses another owner's in the same way.
+.TP
+\fBcodeo open\fR \fBhome\fR|\fIN\fR \c
+[\fB\-\-container\fR|\fB\-\-sandbox\fR|\fB\-\-worktree\fR] \c
+[\fB\-\-runtime\fR \fBcontainer\fR|\fBworktree\fR] \c
+[\fB\-\-override\fR \fIwords\fR]
+Open the home dev container, or the container, sandbox
+or worktree of issue \fIN\fR, in VS Code;
+the kind is chosen as for \fBcodeo shell\fR.
+For a container, VS Code attaches to it at its clone folder,
+\fB/workspaces/codeo\-\fIN\fR, in one window load.
+It starts a stopped container, and refuses (exit 1), starting nothing,
+a container or worktree that belongs to another owner or another repository;
+\fB\-\-override\fR \fIwords\fR acts on another owner's container or worktree,
+as for \fBcodeo shell\fR (not for \fBhome\fR or a sandbox).
 A container on a remote pool host is not supported.
-For \fBhome\fR, the home checkout is fast\-forwarded to origin first when it is clean on the base branch (\fBCODEO_HOME_SYNC=off\fR skips it).
-A container built before images carried a \fBdevcontainer.metadata\fR label opens without its extensions and settings, and \fBcodeo open\fR prints one note naming \fBcodeo issue\fR \fIN\fR \fB\-\-rebuild\fR (\fBcodeo home \-\-rebuild\fR for home).
-In an SSH session (\fBSSH_CONNECTION\fR set) the window opens through Remote\-SSH, to the host \fBCODEO_SSH_HOST\fR names. When a VS Code program is found, \fBCODEO_SSH_HOST\fR must be set and hold only letters, digits, \fB.\fR, \fB_\fR and \fB\-\fR, else \fBcodeo open\fR exits 1 before it starts anything; with no VS Code program it prints the message for attaching by hand and exits 1, after it has started a stopped container and written the window title.
-The VS Code program is \fBCODEO_CODE\fR when set, else \fBcode\fR on the \fBPATH\fR.
+.IP
+A worktree opens as a folder, with the \fBcode\fR program on the \fBPATH\fR
+(\fBCODEO_CODE\fR and \fBCODEO_SSH_HOST\fR are not read for it);
+one on a pool host opens through Remote\-SSH.
+\fB\-\-print\-path\fR, which prints the path of issue \fIN\fR's worktree
+and opens nothing, is internal: the pool runs it on a pool host,
+and it is not run by hand.
+.IP
+For \fBhome\fR, the home checkout is fast\-forwarded to origin first
+when it is clean on the base branch (\fBCODEO_HOME_SYNC=off\fR skips it).
+A container built before images carried a \fBdevcontainer.metadata\fR label
+opens without its extensions and settings,
+and \fBcodeo open\fR prints one note naming \fBcodeo issue\fR \fIN\fR
+\fB\-\-rebuild\fR (\fBcodeo home \-\-rebuild\fR for home).
+For a container, home included, in an SSH session (\fBSSH_CONNECTION\fR set)
+the window opens through Remote\-SSH, to the host \fBCODEO_SSH_HOST\fR names.
+There, when a VS Code program is found, \fBCODEO_SSH_HOST\fR must be set
+and hold only letters, digits, \fB.\fR, \fB_\fR and \fB\-\fR,
+else \fBcodeo open\fR exits 1 before it starts anything;
+with no VS Code program it prints the message for attaching by hand and exits 1,
+after it has started a stopped container and written the window title.
+For a container or sandbox the VS Code program is \fBCODEO_CODE\fR when set,
+else \fBcode\fR on the \fBPATH\fR
+(a sandbox reached with \fBsbx.exe\fR starts the Windows \fBcode\fR through
+\fBcmd.exe\fR).
 .TP
 \fBcodeo list\fR [\fB\-\-verbose\fR | \fB\-\-full\fR], \fBcodeo ls\fR
 \fBcodeo ls\fR is the same command as \fBcodeo list\fR.
-Print a table with a header and one row per issue container or sandbox: \fBISSUE\fR, \fBKIND\fR, \fBNAME\fR, \fBWORKSPACE\fR, \fBSTATE\fR, \fBUP/AGE\fR, \fBTREE\fR (\fBclean\fR or \fBdirty\fR, then \fB+\fIN\fR for \fIN\fR commits on no origin branch) and \fBBRANCH\fR.
-The home container comes first, then containers by number, then unowned ones, then sandboxes.
-The kind is \fBcontainer\fR, \fBsandbox\fR, \fBunowned\fR, or (with \fB\-\-verbose\fR) \fBvolume\fR.
-It lists the caller's containers and sandboxes only: the containers whose owner label is your GitHub login, each container named \fBcodeo\-\fIN\fR that has no owner label (kind \fBunowned\fR), and your sandboxes.
-A container labelled for another login is not listed, and the repository label is not read.
-\fBTREE\fR and \fBBRANCH\fR are read inside a running container of yours; a sandbox's \fBBRANCH\fR is read from its clone and its \fBTREE\fR is \fB\-\fR, since the clone belongs to the sandbox. Both are \fB\-\fR for any other.
-It needs neither the scripts nor a download, and it starts nothing.
-A program that fails to list is reported on stderr and what the other shows is still printed.
-A detail that cannot be read prints \fB\-\fR and does not change the exit status.
-\fB\-\-verbose\fR (\fB\-\-full\fR is the same) adds \fBIMAGE\fR, \fBFRESH\fR (\fBmatch\fR, \fBmismatch\fR, \fBunverifiable\fR, \fBother\-route\fR or \fBno\-dockerfile\fR, from \fBimage\-check.sh\fR run in a running container), \fBRESOURCES\fR (CPU and memory, from one \fBdocker stats\fR call) and \fBLOCK\fR (the workspace lock, \fIuser\fB@\fIhost\fB since \fItime\fR) before \fBBRANCH\fR, and under each container its \fBlabels:\fR and \fBmounts:\fR (a mount other than \fB/workspaces\fR is marked \fBshared\fR).
-A stopped container shows the branch its workspace volume was labelled with, as \fIbranch\fR \fB(label)\fR, without being started.
-\fB\-\-verbose\fR also lists the caller's workspace volumes that have no container, as rows of kind \fBvolume\fR with the state \fBno container\fR.
-On a pool controller with hosts in \fBpool.conf\fR, \fBcodeo list\fR also queries each worker over your ssh login (bounded by \fBCODEO_POOL_TIMEOUT\fR) for your issue containers and adds a \fBHOST\fR column (\fBlocal\fR for this host and its sandboxes, or the worker's pool name), sorted by issue number then host name; a worker that does not answer is reported on stderr, rows from responding hosts are still printed, and the exit status is 1.
+Print a table with a header and one row per issue container, sandbox
+or worktree: \fBISSUE\fR, \fBKIND\fR, \fBNAME\fR, \fBWORKSPACE\fR, \fBSTATE\fR,
+\fBUP/AGE\fR, \fBTREE\fR (\fBclean\fR or \fBdirty\fR,
+then \fB+\fIN\fR for \fIN\fR commits on no origin branch) and \fBBRANCH\fR.
+The home container comes first, then containers and worktrees by number,
+then unowned containers, then sandboxes, then (with \fB\-\-verbose\fR) volumes.
+The kind is \fBcontainer\fR, \fBsandbox\fR, \fBworktree\fR, \fBunowned\fR, or
+(with \fB\-\-verbose\fR) \fBvolume\fR.
+A worktree's \fBWORKSPACE\fR is its directory, its \fBSTATE\fR is \fBready\fR
+and its \fBUP/AGE\fR is when it was created.
+.IP
+It lists the caller's containers, sandboxes and worktrees only:
+the containers whose owner label is your GitHub login,
+each container named \fBcodeo\-\fIN\fR that has no
+owner label (kind \fBunowned\fR), your sandboxes, and,
+when \fBcodeo\-worktree.sh\fR is installed,
+the worktrees recorded for your login (and for this repository,
+when the record names one).
+A container labelled for another login is not listed,
+and a container's repository label is not read.
+.IP
+\fBTREE\fR and \fBBRANCH\fR are read inside a running container of yours;
+a sandbox's \fBBRANCH\fR is read from its clone and its \fBTREE\fR is \fB\-\fR,
+since the clone belongs to the sandbox;
+a worktree's are read from its directory.
+Both are \fB\-\fR for any other.
+.IP
+Apart from a pool's workers, which \fBcodeo\-pool.sh\fR lists,
+it needs no script (worktrees are listed only
+when \fBcodeo\-worktree.sh\fR is installed) and no download,
+and it starts nothing.
+Docker or sbx failing to list is reported on stderr
+and what the other shows is still printed;
+a failure to list worktrees is silent.
+A detail that cannot be read prints \fB\-\fR
+and does not change the exit status.
+.IP
+\fB\-\-verbose\fR (\fB\-\-full\fR is the same) adds \fBIMAGE\fR, \fBFRESH\fR
+(\fBmatch\fR, \fBmismatch\fR, \fBunverifiable\fR, \fBother\-route\fR
+or \fBno\-dockerfile\fR, from \fBimage\-check.sh\fR run in a running container),
+\fBRESOURCES\fR (CPU and memory, from one \fBdocker stats\fR call)
+and \fBLOCK\fR (the workspace lock, \fIuser\fB@\fIhost\fB since \fItime\fR)
+before \fBBRANCH\fR, and under each container its \fBlabels:\fR
+and \fBmounts:\fR (a mount other than \fB/workspaces\fR is marked \fBshared\fR).
+A stopped container shows the branch its workspace volume was labelled with,
+as \fIbranch\fR \fB(label)\fR, without being started.
+\fB\-\-verbose\fR also lists the caller's workspace volumes that have no
+container, as rows of kind \fBvolume\fR with the state \fBno container\fR.
+.IP
+On a pool controller with hosts in \fBpool.conf\fR,
+\fBcodeo list\fR also queries each worker over your ssh login
+(bounded by \fBCODEO_POOL_TIMEOUT\fR) for your issue containers and worktrees
+and adds a \fBHOST\fR column (\fBlocal\fR for this host and its sandboxes,
+or the worker's pool name), sorted in the kind order above,
+then by issue number, then by host name;
+a worker that does not answer is reported on stderr,
+rows from responding hosts are still printed, and the exit status is 1.
+.IP
+\fB\-\-pool\-rows\fR, which prints this host's rows as raw tab\-separated
+fields, is internal: the pool runs it on each worker, and it is not run by hand.
 .TP
-\fBcodeo rm\fR \fIN\fR [\fB\-\-force\fR] [\fB\-\-container\fR|\fB\-\-sandbox\fR|\fB\-\-worktree\fR] [\fB\-\-runtime\fR \fBcontainer\fR|\fBworktree\fR] [\fB\-\-override\fR \fIwords\fR]
-Remove the container or sandbox of issue \fIN\fR and record the removal on the issue.
-A container is checked for unsaved work first and kept when it holds some.
-It refuses (exit 1, nothing removed) a container that belongs to another owner or another repository, with or without \fB\-\-force\fR, and with no container listed it refuses in the same way a volume of another owner or repository, or one it cannot read, and prints \fBbelongs to \fIowner\fB; nothing was touched\fR.
-\fB\-\-override\fR \fIwords\fR acts on that owner's container anyway: the words are recorded in the issue's tracking comment, once, before anything changes, and nothing is touched when the record fails.
-\fB\-\-force\fR does not replace it, \fBcodeo home\fR has none, it is not forwarded to a pool host (run the command there), and with a sandbox it is a usage error.
+\fBcodeo rm\fR \fIN\fR [\fB\-\-force\fR] \c
+[\fB\-\-container\fR|\fB\-\-sandbox\fR|\fB\-\-worktree\fR] \c
+[\fB\-\-runtime\fR \fBcontainer\fR|\fBworktree\fR] \c
+[\fB\-\-override\fR \fIwords\fR]
+Remove the container, sandbox or worktree of issue \fIN\fR
+and record the removal on the issue;
+the kind is chosen as for \fBcodeo shell\fR.
+The container, sandbox or worktree is checked for unsaved work first
+and kept when it holds some, or when the check cannot run.
+In a sandbox, unsaved work is a commit on one of its branches
+that is on no origin branch or pull\-request head,
+an uncommitted change, a stash or a detached HEAD,
+and a sandbox with no branches to compare is kept too.
+\fB\-\-force\fR removes it anyway;
+the commits on a sandbox's branches are then kept
+under \fBrefs/codeo/ended/\fR in its clone;
+uncommitted work, stashes and commits only on a detached HEAD are not.
+\fB\-\-force\fR does not get past a failed check of a sandbox:
+one that cannot be started or read, whose branches or origin cannot be fetched,
+or whose clone is missing is kept
+(\fBsbx rm \-\-force\fR removes it).
+It refuses (exit 1, nothing removed) a container that belongs to another owner
+or another repository, with or without \fB\-\-force\fR,
+and with no container listed it refuses in the same way a volume of another
+owner or repository, or one it cannot read,
+and prints \fBbelongs to \fIowner\fB; nothing was touched\fR.
+A worktree of another owner or repository is refused too.
+\fB\-\-override\fR \fIwords\fR acts on that owner's container or worktree anyway
+(and takes over a worktree with no recorded owner;
+it never lifts the repository refusal):
+the words are recorded in the issue's tracking comment, once,
+before anything changes, and nothing is touched when the record fails.
+\fB\-\-force\fR does not replace it, \fBcodeo home\fR has none,
+it is not forwarded to a pool host (run the command there),
+and with a sandbox it is a usage error.
+.IP
+With nothing to remove, \fBrm\fR exits 1, with \fB\-\-force\fR too:
+when no container, sandbox or worktree of \fIN\fR is found,
+or none of the kind the flag names
+(for a workspace on a pool host, see \fBcodeo shell\fR).
+The one exception is \fB\-\-force\fR with \fB\-\-container\fR
+(or \fB\-\-runtime container\fR) and no container: it removes the volume
+and image left behind and exits 0, or 1 when there is neither.
 .TP
-\fBcodeo go\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR|\fB\-\-worktree\fR] [\fB\-\-runtime\fR \fBcontainer\fR|\fBworktree\fR] [\fB\-\-host\fR \fIname\fR] [\fB\-\-caps\fR \fIc1,c2,...\fR] [\fB\-\-engine\fR \fBclaude\fR|\fBagy\fR] [\fB\-\-yes\fR] [\fB\-\-verbose\fR] [\fB\-\-allow\-privileged\fR]
-Take issue \fIN\fR through its steps: home, branch, board, leases, init, verify, container.
-The home, board, leases, init and container start steps run in the home container (\fBcodeo\-\fIowner\fB\-home\fR), which starts when it is stopped; a home checkout takes its place only when \fBCODEO_HOME_CLONE\fR names one, or when there is no home container and the current directory is one.
-The leases and the container start also run in the home.
-Once, before the home step, the home checkout is fast\-forwarded to origin when it is clean on the base branch; its \fBhome:\fR line goes to stderr (\fBCODEO_HOME_SYNC=off\fR skips it).
-On macOS, a locked login keychain stops \fBcodeo go\fR at the home step only when a program on this host needs it, and the line names which: \fBclaude\fR (a home checkout, \fBCODEO_HOME_CLONE\fR), \fBsbx\fR (a sandbox) or \fBdocker\fR (a container started on this machine, when Docker's config reaches the keychain); the line starts \fBcodeo: go: home:\fR and the home step settles as failed.
-A start through the host service or a pool host never needs it.
-When a start falls back to this machine after that check passed, \fBgo\fR checks again at the container step and stops there with \fBcodeo: go: container:\fR and the retry command, \fBcodeo issue\fR \fI<N>\fR \fI<branch>\fR (not \fBgo\fR, because the branch is already pushed).
-The issue's card must be Ready on the board when a board is configured, and nothing else starts it.
-A failed step prints "codeo: go: \fIstep\fR: \fIreason\fR", followed by the run's result text, indented, for init and verify, and the later steps do not run.
-Under \fBclaude\fR, when an init run reports permission denials but still pushed its branch, \fBcodeo go\fR notes \fBrecovered from permission denial(s)\fR on stderr and continues.
-Live step progress is written to stderr (animated on a TTY, plain lines when piped) while stdout keeps the three summary lines.
-It ends by printing the kind and name, the branch and a \fBhost:\fR line, the pool host's name, the address a single-host service answers on, or \fBlocal\fR when the container started here without a service.
-Without a service and with no pool, \fBcodeo go\fR starts the container on this machine. When a pool host did not answer, \fBcodeo issue\fR refuses (a second container here could duplicate the one on that host) and \fBcodeo go\fR stops at the container step, naming the host and \fBcodeo serve remove\fR \fIname\fR, which drops it from the pool.
-It runs only on the controller of a pool; a worker refuses it.
-\fB\-\-sandbox\fR is refused (exit 1) when the engine is \fBagy\fR.
-Under \fBagy\fR the init step runs \fBagy \-\-print\fR, only in the home container; with a home checkout \fBcodeo go\fR stops at the home step.
-That run replaces the saved ask list with \fBsudo\fR alone, which an unattended run cannot answer, and allows every other command without asking.
-The saved \fBcommand()\fR deny rules still refuse a command written as the rule names it (other spellings are untested), but a file\-read deny rule stops only \fBagy\fR's file tool: as under \fBclaude\fR, a shell command there can read the container's \fBgh\fR token.
-A command a deny rule refuses does not end the run, which goes on without it.
-A call that needs a prompt nobody can answer, such as \fBsudo\fR, ends it: with the branch pushed, \fBcodeo go\fR starts the container and notes that init stopped early, so check the issue's card and record.
-.TP
-\fBcodeo done\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR|\fB\-\-worktree\fR] [\fB\-\-runtime\fR \fBcontainer\fR|\fBworktree\fR]
-Prove issue \fIN\fR is finished (issue closed, pull request merged, branch gone from origin), in the home container (a home checkout when \fBCODEO_HOME_CLONE\fR names one; the current directory when it is a home checkout and there is no home container), and only then remove its container or sandbox, as \fBcodeo rm\fR does without \fB\-\-force\fR.
-Once, before the proof, the home checkout is fast\-forwarded to origin when it is clean on the base branch; its \fBhome:\fR line goes to stderr (\fBCODEO_HOME_SYNC=off\fR skips it).
+\fBcodeo done\fR \fIN\fR \c
+[\fB\-\-container\fR|\fB\-\-sandbox\fR|\fB\-\-worktree\fR] \c
+[\fB\-\-runtime\fR \fBcontainer\fR|\fBworktree\fR]
+Prove issue \fIN\fR is finished (issue closed, pull request merged,
+branch gone from origin), in the home container (a home checkout
+when \fBCODEO_HOME_CLONE\fR names one; the current directory
+when it is a home checkout and there is no home container,
+or else the registered project's recorded path when that is one),
+and only then remove its container, sandbox or worktree,
+as \fBcodeo rm\fR does without \fB\-\-force\fR.
+Once, before the proof, the home checkout is fast\-forwarded to origin
+when it is clean on the base branch; its \fBhome:\fR line goes to stderr
+(\fBCODEO_HOME_SYNC=off\fR skips it).
 A failed proof names the first check that failed and removes nothing.
-\fBcodeo done\fR needs no keychain check, even when the macOS login keychain is locked; removing a sandbox (\fBdone \-\-sandbox\fR) runs \fBsbx\fR, which may read the keychain itself.
-It runs only on the controller of a pool; a worker refuses it.
+\fBcodeo done\fR needs no keychain check, even
+when the macOS login keychain is locked; removing a sandbox
+(\fBdone \-\-sandbox\fR) runs \fBsbx\fR, which may read the keychain itself.
+In a pool it runs only on the controller; a worker refuses it.
+.SS Settings
 .TP
 \fBcodeo default\fR [\fBcontainer\fR|\fBsandbox\fR]
 With no argument, print the saved default kind, container until one is saved.
-With one, save it in \fB$CODEO_HOME/default\fR; \fBcodeo issue\fR and \fBcodeo go\fR start that kind unless told otherwise.
+With one, save it in \fB$CODEO_HOME/default\fR; \fBcodeo issue\fR
+and \fBcodeo go\fR start that kind unless a flag
+or \fBworkspace.runtime\fR in \fB.codeo/config.json\fR says otherwise.
 .TP
 \fBcodeo engine\fR [\fBclaude\fR|\fBagy\fR]
 With no argument, print the engine in effect.
 With one, save it in \fB$CODEO_HOME/engine\fR.
-The engine is the first of: \fB\-\-engine\fR (on \fBgo\fR, \fBissue\fR and \fBhome\fR), \fBCODEO_HOST_MODE\fR, the saved engine; else \fBagy\fR when \fBANTIGRAVITY_AGENT\fR or \fBANTIGRAVITY_CONVERSATION_ID\fR is set, or \fBagy\fR is on \fBPATH\fR and \fBclaude\fR is not; else \fBclaude\fR.
-Under \fBagy\fR the dev container's scripts run for \fBagy\fR; \fBcodeo shell\fR does not pass the engine into the shell.
+The engine is the first of: \fB\-\-engine\fR (on \fBgo\fR, \fBissue\fR
+and \fBhome\fR), \fBCODEO_HOST_MODE\fR, the saved engine; else \fBagy\fR
+when \fBANTIGRAVITY_AGENT\fR or \fBANTIGRAVITY_CONVERSATION_ID\fR is set,
+or \fBagy\fR is on \fBPATH\fR and \fBclaude\fR is not; else \fBclaude\fR.
+Under \fBagy\fR the dev container's scripts run for \fBagy\fR;
+\fBcodeo shell\fR does not pass the engine into the shell.
 A host service or pool host uses its own engine.
 .TP
-\fBcodeo update\fR [\fB\-\-version\fR \fItag\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-color\fR=\fIwhen\fR] [\fB\-\-dry\-run\fR|\fB\-\-check\fR] [\fB\-\-cli\-only\fR]
-Download codeo, its six scripts and this man page.
-In codeo's own repository they come from the highest release tag (\fBvX.Y.Z\fR),
-or from the release \fB\-\-version\fR names, never from \fBmain\fR;
-in any other project (an adopted project) they come from its base branch (\fBmain\fR),
-which has no releases, and \fB\-\-version\fR is a usage error.
-.IP
-Each download is checked against the \fBSHA256SUMS\fR published beside it:
-a hash that does not match, or a file the sums leave out, is refused.
-Only a 404 means that none is published:
-a release that publishes no \fBSHA256SUMS\fR prints one note and goes on unverified
-(a project that downloads from its base branch prints no note);
-any other status, a timeout or any other failure to fetch \fBSHA256SUMS\fR is refused,
-\fB\-\-check\fR included, with exit 1.
-With \fBCODEO_RAW_URL\fR set, \fBSHA256SUMS\fR is not fetched or checked and one note says so.
-With a token held (\fBGH_TOKEN\fR, else \fBGITHUB_TOKEN\fR,
-else \fBgh auth token \-\-hostname github.com\fR) the files, \fBSHA256SUMS\fR included,
-come from the GitHub API, so a private repository updates;
-git runs under a credential helper set for that one command and nothing is written to \fB~/.gitconfig\fR.
-There a 404 for \fBSHA256SUMS\fR in a release is refused with exit 1 and \fBnothing changed\fR,
-because a token without access to the repository also gets 404;
-a base branch's 404 stays silent.
-With \fBCODEO_NO_GH_AUTH=1\fR set, that refusal gives way to the note that the release publishes no \fBSHA256SUMS\fR.
-A token GitHub rejects (HTTP 401 or 403) is skipped for that file and the public URL is tried once;
-a private repository then still fails, with a hint at the token.
-In a project that downloads from its base branch, a rejected token whose public retry finds no \fBSHA256SUMS\fR goes on as with no token.
-The token is never sent to a \fBCODEO_RAW_URL\fR host.
-Every download waits at most 10 seconds to connect and 60 seconds in all.
-.IP
-Each script must also be non-empty and start with \fB#!\fR;
-only then are the files moved into place, codeo last, and a failed download, check or install leaves the installed files as they were:
-a move that fails puts the files already moved back,
-an interrupt during the install, inside a move too, does the same and exits 130 (SIGINT) or 143 (SIGTERM)
-(one before it installs nothing and exits the same way, one after it keeps the new files),
-and only when one cannot be put back does the message name the files that are new and those still old.
-The man page is installed as \fB$HOME/.local/share/man/man1/codeo.1\fR;
-a missing, invalid or unwritable page is one note on stderr and the update continues,
-but a page whose checksum does not match, or that \fBSHA256SUMS\fR omits, is refused like any other file.
-It then writes the bash and zsh completions, generated by the new codeo,
-to \fB$HOME/.local/share/bash\-completion/completions/codeo\fR and \fB$HOME/.local/share/zsh/site\-functions/_codeo\fR;
-a completion that is missing or differs is written and an identical one is left alone,
-and a problem with the page or with a completion is one note on stderr and the update continues.
-.IP
-The output is apt-style: \fBGet:\fR\fIN\fR \fIfile\fR [\fIsize\fR] for a file that is written,
-\fBHit:\fR\fIN\fR \fIfile\fR for an identical one,
-\fBFetched\fR \fIN\fR \fBfiles\fR (\fIsize\fR) \fBin\fR \fIN\fR\fBs\fR,
-then \fBcodeo v\fR\fIA\fR \(-> \fBv\fR\fIB\fR.
-When every file is identical it prints \fBcodeo is already the newest version (v\fR\fIX.Y.Z\fR\fB).\fR
-and changes no script or man page; a completion that is missing or differs is still written.
-A completion that is written adds \fBinstalling\fR \fIshell\fR \fBcompletion\fR and \fBinstalled\fR \fIshell\fR \fBcompletion\fR lines
-after the version line, before the plugin line; \fB\-\-check\fR never writes one.
-.IP
-Unless \fB\-\-cli\-only\fR is given, \fBcodeo update\fR also updates the host codeo plugin, in Claude Code, \fBagy\fR or both,
-when \fBclaude\fR or \fBagy\fR is installed on the host and has codeo at a different version
-(skipping quietly when absent),
-safely fast-forwards a clean running home container or \fBCODEO_HOME_CLONE\fR checkout
-(unless \fBCODEO_HOME_SYNC=off\fR),
-and prints concise drift hints if the running home container's image needs \fBcodeo home \-\-rebuild\fR
-or reachable pool workers are behind.
-Any failure in these post-CLI steps is a non-fatal note and never rolls back the CLI update.
-.IP
-\fB\-q\fR, \fB\-\-quiet\fR print only errors.
-\fB\-\-color\fR=\fBauto\fR|\fBalways\fR|\fBnever\fR colours the output; \fBauto\fR colours a terminal unless \fBNO_COLOR\fR is set.
-\fB\-\-dry\-run\fR and \fB\-\-check\fR are one option: they download and verify as above,
-list what would change (\fBWould get:\fR\fIN\fR for a file that differs or is missing,
-plus host plugin and home checkout status), write nothing,
-and exit 100 when an update would change something and 0 when nothing differs.
-When the eight files are identical, \fB\-\-check\fR also lists \fBWould install\fR \fIshell\fR \fBcompletion\fR
-for a completion that is missing or differs, and exits 100 for it;
-when any of the eight differs it does not look at the completions.
-It exits 100 for a newer release, the same version with a differing file,
-a missing or differing completion, a host plugin or home checkout update,
-or (in codeo's own repository) a host ahead of the latest release, which \fBupdate\fR moves back.
-.TP
-\fBcodeo project\fR \fBadd\fR [\fIpath\fR] [\fB\-\-codename\fR \fIname\fR] [\fB\-\-repo\fR \fIowner/name\fR] [\fB\-\-base\fR \fIbranch\fR]
+\fBcodeo project\fR \fBadd\fR [\fIpath\fR] [\fB\-\-codename\fR \fIname\fR] \c
+[\fB\-\-repo\fR \fIowner/name\fR] [\fB\-\-base\fR \fIbranch\fR]
 .br
-\fBcodeo project\fR \fBlist\fR | \fBls\fR | \fBuse\fR \fIcodename\fR | \fBuse \-\-unset\fR | \fBremove\fR \fIcodename\fR | \fBrm\fR \fIcodename\fR | \fBcurrent\fR
-Manage the per\-user project registry (\fB${XDG_CONFIG_HOME:\-~/.config}/codeo/projects.json\fR) so one \fB~/.local/bin/codeo\fR installation can operate multiple repositories without overwriting binaries, man pages, completions, or per\-project state.
-When running another command, the target project resolves in order: \fB\-\-project\fR \fIcodename\fR, an enclosing checkout's \fB.codeo/config.json\fR, the saved default project, or the sole registered project; with multiple projects registered and no default outside a checkout, codeo stops and lists them.
+\fBcodeo project\fR \fBlist\fR | \fBls\fR | \fBuse\fR \fIcodename\fR | \fBuse \c
+\-\-unset\fR | \fBremove\fR \fIcodename\fR | \fBrm\fR \fIcodename\fR | \c
+\fBcurrent\fR
+.IP
+Manage the per\-user project registry
+(\fB${XDG_CONFIG_HOME:\-~/.config}/codeo/projects.json\fR)
+so one \fB~/.local/bin/codeo\fR installation can operate multiple repositories
+without overwriting binaries, man pages, completions, or per\-project state.
+.IP
+When running another command, the target project resolves in order:
+\fB\-\-project\fR \fIcodename\fR,
+an enclosing checkout's \fB.codeo/config.json\fR, the saved default project,
+or the sole registered project; with multiple projects registered
+and no default outside a checkout, codeo stops and lists them.
+.RS
+.TP
+\fBadd\fR [\fIpath\fR]
+Register the checkout at \fIpath\fR, which must hold \fB.codeo/config.json\fR,
+or, with neither \fIpath\fR nor \fB\-\-codename\fR nor \fB\-\-repo\fR,
+the checkout the current directory is in.
+The flags override what the config says; with no \fIpath\fR,
+\fB\-\-codename\fR and \fB\-\-repo\fR together register a project
+with no checkout.
+Adding a registered codename replaces its entry.
+.TP
+\fBlist\fR, \fBls\fR
+List the registered projects (codename, repository, base branch and path),
+marking the saved default with \fB*\fR.
+.TP
+\fBuse\fR \fIcodename\fR, \fBuse \-\-unset\fR
+Save a registered project as the default, or clear the default.
+.TP
+\fBremove\fR \fIcodename\fR, \fBrm\fR \fIcodename\fR
+Unregister a project, and clear the default when it was that project.
+Its containers, clones and \fBCODEO_HOME\fR are left alone.
+.TP
+\fBcurrent\fR
+Print the project \fBcodeo\fR would target here, with its repository,
+base branch, what chose it, its \fBCODEO_HOME\fR and its checkout path.
+.RE
+.SS "Host service and pool"
 .TP
 \fBcodeo serve\fR \fBinstall\fR|\fBuninstall\fR|\fBcheck\fR|\fBsync\fR
 .br
-\fBcodeo serve add\fR \fIname\fR \fIuser\fR@\fIaddress\fR[:\fIport\fR] [\fB\-\-caps\fR \fIc1,c2,...\fR]
+\fBcodeo serve add\fR \fIname\fR \fIuser\fR@\fIaddress\fR[:\fIport\fR] \c
+[\fB\-\-caps\fR \fIc1,c2,...\fR]
 .br
 \fBcodeo serve remove\fR \fIname\fR
 .br
 \fBcodeo serve hosts\fR [\fB\-\-plain\fR]
-Let the home container start issue containers on this host, and on a pool of hosts.
+.IP
+Let the home container start issue containers on this host,
+and on a pool of hosts.
 Linux, macOS or WSL2 host.
-\fBinstall\fR sets up the host service: it needs sshd, adds one restricted key line to \fB~/.ssh/authorized_keys\fR, and fills the \fBcodeo\-serve\-<owner>\fR volume the home container mounts read-only; for a home container without the mount, run \fBcodeo home \-\-rebuild\fR.
-\fBcheck\fR reports whether the service is installed (the \fBauthorized_keys\fR line, \fBserve.conf\fR and the volume are present), does not contact \fBsshd\fR, and changes nothing.
-\fBuninstall\fR removes the \fBauthorized_keys\fR line, \fBserve.conf\fR and the volume, or, when a container still uses the volume, the key files on it; nothing else is touched.
-No request words are accepted from the command line; the service answers requests from the home container only.
+No request words are accepted from the command line;
+the service answers requests from the home container only.
+.IP
+\fBinstall\fR sets up the host service: it needs sshd, Docker
+and the home container's image (\fBcodeo home\fR builds it),
+adds one restricted key line to \fB~/.ssh/authorized_keys\fR,
+and fills the \fBcodeo\-serve\-<owner>\fR volume the
+home container mounts read-only; for a home container without the mount,
+run \fBcodeo home \-\-rebuild\fR.
+.IP
+\fBcheck\fR reports whether the service is installed
+(the \fBauthorized_keys\fR line, \fBserve.conf\fR
+and, except on a worker, the volume are present),
+does not contact \fBsshd\fR, and changes nothing.
+It exits 1 when something it checks is missing or wrong,
+which includes the login \fBserve.conf\fR records, Docker,
+the home container's mount and, on macOS,
+the Docker configuration and \fBgh\fR token.
+.IP
+\fBuninstall\fR removes the \fBauthorized_keys\fR line, \fBserve.conf\fR
+(on macOS also the Docker configuration \fBinstall\fR wrote)
+and the volume, or, when a container still uses the volume, the key files on it;
+nothing else is touched.
 .IP
 The pool is more hosts that start issue containers too.
-\fBadd\fR enrols a host over your own ssh login (no prompt: the login must work in BatchMode), and the home container's starts then rotate across the pool; the host needs codeo installed and \fBcodeo update\fR run on it; \fBadd\fR sends your GitHub login; \fBauthorize\fR records it when the host has none and refuses when the host records another.
-\fBremove\fR takes a host out and \fBhosts\fR probes every configured host in parallel with the \fBcodeo\-serve\fR key (bounded by \fBCODEO_POOL_TIMEOUT\fR) and prints an aligned status table (\fBHOST\fR, \fBTARGET\fR, \fBROLE\fR, \fBSTATUS\fR, \fBDOCKER\fR, \fBCONTAINERS\fR, \fBPLATFORM\fR, \fBCODEO\fR), \fBlocal\fR first; \fBhosts \-\-plain\fR prints the raw \fIpool.conf\fR lines without probing.
-The pool is the file \fBpool.conf\fR in the serve home (\fB$CODEO_HOME\fR), one "\fIname\fR \fIuser\fR \fIaddress\fR \fIport\fR" line per host, kept by \fBcodeo\-pool.sh\fR; \fIname\fR is a lowercase letter, then lowercase letters, digits and \-, at most 24 characters, and \fBlocal\fR is the home machine's own name.
-\fBcodeo shell\fR, \fBrm\fR and \fBdone\fR act on the host that holds the container.
+\fBadd\fR enrols a host over your own ssh login (no prompt:
+the login must work in BatchMode),
+and the home container's starts then rotate across the pool;
+the host needs codeo installed and \fBcodeo update\fR run on it;
+\fBadd\fR sends your GitHub login; \fBauthorize\fR records it
+when the host has none and refuses when the host records another.
+It also registers on the new host the projects this controller knows,
+and warns when it cannot.
 .IP
-A host has one role, \fBcontroller\fR, \fBworker\fR or \fBunconfigured\fR: a pool has one controller; every other host is a worker, and \fBadd\fR, \fBremove\fR, \fBhosts\fR, \fBhome\fR, \fBgo\fR and \fBdone\fR run only on the controller.
-\fBcheck\fR prints a \fBrole:\fR line with the role it finds; \fBuninstall\fR on a worker with a name needs neither \fBgh\fR nor Docker, and on an unnamed worker it also clears the volume when \fBgh\fR and Docker answer.
-\fBauthorize\fR \fItype\fR \fIblob\fR \fIname\fR [\fIlogin\fR] and \fBdeauthorize\fR \fItype\fR \fIblob\fR are the verbs \fBadd\fR and \fBremove\fR run over SSH on the other host.
-\fBholds\fR \fIN\fR is what the holder lookup of \fBcodeo shell\fR, \fBrm\fR and \fBdone\fR asks each host (with an optional \fIcodename\fR for multi\-project pools).
-\fBregister\fR \fIcodename\fR \fIowner/name\fR \fIbaseBranch\fR records a trusted project mapping on the host over SSH, and \fBsync\fR pushes registered projects and the shared controller key and pool to volumes and enrolled workers.
-\fBenv\fR prints the docker settings the host recorded; \fBshell\fR and \fBrm\fR on a pool host read it over SSH.
+\fBremove\fR takes a host out and \fBhosts\fR probes every configured host in
+parallel with the \fBcodeo\-serve\fR key (bounded by \fBCODEO_POOL_TIMEOUT\fR)
+and prints an aligned status table (\fBHOST\fR, \fBTARGET\fR, \fBROLE\fR,
+\fBSTATUS\fR, \fBDOCKER\fR, \fBCONTAINERS\fR, \fBPLATFORM\fR, \fBCODEO\fR),
+\fBlocal\fR first; \fBhosts \-\-plain\fR prints one "\fIname\fR
+\fIuser\fR@\fIaddress\fR:\fIport\fR" line per host without probing,
+with "[\fIc1,c2\fR]" after it when the host has capability tags.
+.IP
+The pool is the file \fBpool.conf\fR in the serve home (\fB$CODEO_SERVE_HOME\fR,
+see \fBENVIRONMENT\fR), one "\fIname\fR \fIuser\fR \fIaddress\fR \fIport\fR
+[caps=\fIc1,c2\fR]" line per host, kept by \fBcodeo\-pool.sh\fR;
+\fIname\fR is a lowercase letter, then lowercase letters, digits and \-,
+at most 24 characters, and \fBlocal\fR is the home machine's own name.
+Each capability tag matches \fB^[a\-z][a\-z0\-9_\-]{0,23}$\fR,
+and a list holds no tag twice.
+\fBcodeo shell\fR, \fBrm\fR and \fBdone\fR act on the host that holds the
+container or worktree, and \fBcodeo open\fR on one that holds a worktree.
+.IP
+A host has one role, \fBcontroller\fR, \fBworker\fR or \fBunconfigured\fR:
+a pool has one controller; every other host is a worker, and \fBadd\fR,
+\fBremove\fR, \fBhosts\fR, \fBhome\fR, \fBgo\fR
+and \fBdone\fR run only on the controller.
+So does \fBsync\fR.
+\fBcheck\fR prints a \fBrole:\fR line with the role it finds;
+\fBuninstall\fR on a worker with a name needs neither \fBgh\fR nor Docker,
+and on an unnamed worker it also clears the volume when \fBgh\fR
+and Docker answer.
+.IP
+\fBsync\fR, after \fBinstall\fR, registers the project \fBcodeo\fR targets
+on this controller and on each pool worker,
+and writes the pool to that project's serve volume
+(for a project other than \fBcodeo\fR,
+with the service's key and connection settings).
+For \fBcodeo\fR itself it also updates the pool on the serve volumes
+of the other projects already synced.
+It exits 1 when a worker could not be registered.
+.IP
+\fBauthorize\fR \fItype\fR \fIblob\fR \fIname\fR [\fIlogin\fR]
+and \fBdeauthorize\fR \fItype\fR \fIblob\fR are the verbs \fBadd\fR
+and \fBremove\fR run over SSH on the other host.
+\fBholds\fR \fIN\fR is what the holder lookup of \fBcodeo shell\fR, \fBrm\fR
+and \fBdone\fR asks each host (with an optional \fIcodename\fR for
+multi\-project pools).
+\fBregister\fR \fIcodename\fR \fIowner/name\fR \fIbaseBranch\fR records a
+trusted project mapping on the host over SSH.
+\fBenv\fR prints the docker settings the host recorded;
+the pool reads it over SSH.
 None of them is run by hand.
+.SS "Merge queue"
 .TP
-\fBcodeo gate\fR [\fB\-\-project\fR \fIcodename\fR] \fBrun\fR \fIPR#\fR [\fB\-\-dry\-run\fR|\fB\-\-no\-merge\fR]
+\fBcodeo gate\fR [\fB\-\-project\fR \fIcodename\fR] \fBrun\fR \fIPR#\fR \c
+[\fB\-\-dry\-run\fR|\fB\-\-no\-merge\fR]
 .br
 \fBcodeo gate\fR \fBqueue\fR|\fBunqueue\fR [\fIPR#\fR]
 .br
@@ -6537,193 +6983,596 @@ None of them is run by hand.
 .br
 \fBcodeo gate\fR \fBsettings\fR [\fB\-\-sources\fR]
 .br
-\fBcodeo gate config set\fR \fIkey\fR \fIvalue\fR | \fBconfig unset\fR \fIkey\fR | \fBconfig get\fR \fIkey\fR | \fBconfig show\fR
+\fBcodeo gate config set\fR \fIkey\fR \fIvalue\fR | \fBconfig unset\fR \c
+\fIkey\fR | \fBconfig get\fR \fIkey\fR | \fBconfig show\fR
 .br
 \fBcodeo gate watch\fR [\fB\-\-interval\fR \fIseconds\fR] [\fB\-\-once\fR]
-A local, serialized merge queue: it validates a pull request against a fresh trial merge with the configured base branch on origin on this machine, optionally on a Mac over ssh, and merges it with \fBgh pr merge \-\-squash\fR, one pull request at a time.
-It runs \fBscripts/gate.sh\fR of the installed codeo plugin (found through \fBCODEO_ROOT\fR, else the plugin registry) with the arguments unchanged and exits with its status; with no plugin it prints \fBcannot find the codeo plugin\fR and exits 4.
-\fBrun\fR takes one pull request, \fBnext\fR the oldest queued one, \fBwatch\fR loops \fBnext\fR and re\-reads its settings on each cycle (every \fB\-\-interval\fR seconds, default 60; \fB\-\-once\fR runs one cycle), \fBqueue\fR validates pull request eligibility and adds \fBgate.queueLabel\fR via the GitHub REST API (defaulting to the current branch's open PR when \fIPR#\fR is omitted), \fBunqueue\fR removes \fBgate.queueLabel\fR via REST, and \fBstatus\fR prints the effective settings, who holds the lock and what is queued.
-Merging needs the effective \fBgate.mode\fR to be \fBlocal\fR: your own setting (\fBcodeo gate config set mode local\fR), else \fB.codeo/config.json\fR; \fB\-\-dry\-run\fR writes nothing to GitHub and merges nothing, and \fB\-\-no\-merge\fR validates and comments but never merges.
-\fBqueue\fR, \fBunqueue\fR and \fBstatus\fR need only \fBgh\fR, \fBgit\fR and \fBjq\fR (no \fBflock\fR, \fBsetsid\fR, \fBtar\fR or \fBlocal\fR mode), so they work from macOS and dev containers.
+.IP
+A local, serialized merge queue:
+it validates a pull request against a fresh trial merge with the configured base
+branch on origin on this machine, optionally on a Mac over ssh,
+and merges it with \fBgh pr merge \-\-squash\fR, one pull request at a time.
+It runs \fBscripts/gate.sh\fR of the installed codeo plugin
+(found through \fBCODEO_ROOT\fR, else the plugin registry)
+with the arguments unchanged and exits with its status;
+with no plugin it prints \fBcannot find the codeo plugin\fR and exits 4.
+When the project it targets did not come from the current directory,
+it first changes to that project's recorded checkout,
+and exits 2 when the checkout is missing.
+With \fB\-\-project\fR naming a project that has no recorded checkout,
+it exits 2 unless run from the root of that project's checkout.
+.RS
+.TP
+\fBrun\fR \fIPR#\fR
+Takes one pull request.
+\fB\-\-dry\-run\fR writes nothing to GitHub and merges nothing.
+\fB\-\-no\-merge\fR validates and comments but never merges.
+.TP
+\fBnext\fR
+Takes the oldest queued pull request.
+.TP
+\fBwatch\fR
+Loops \fBnext\fR and re\-reads its settings on each cycle.
+It pauses \fB\-\-interval\fR seconds (default 60) only after a cycle that
+found nothing to validate or ended with a status other than 0 and 1;
+\fB\-\-once\fR runs one cycle.
+.TP
+\fBqueue\fR [\fIPR#\fR]
+Validates pull request eligibility
+and adds \fBgate.queueLabel\fR via the GitHub REST API
+(defaulting to the current branch's open PR when \fIPR#\fR is omitted).
+.TP
+\fBunqueue\fR [\fIPR#\fR]
+Removes \fBgate.queueLabel\fR via REST.
+.TP
+\fBstatus\fR
+Prints the effective settings, who holds the lock and what is queued.
+.TP
+\fBsettings\fR
+Prints the effective \fBgate.*\fR settings, one key=value per line.
+With \fB\-\-sources\fR, each line ends with the source of its value (\fBenv\fR,
+\fBuser\fR, \fBrepo\fR or \fBdefault\fR; \fBenv\fR is \fBCODEO_GATE_MAC_HOST\fR,
+for \fBmacHost\fR only).
+.TP
+\fBconfig set\fR \fIkey\fR \fIvalue\fR
+Write your own setting for this repository:
+\fBmode\fR (\fBgithub\fR or \fBlocal\fR),
+\fBmacHost\fR (a host that does not begin with \-),
+\fBmacMode\fR or \fBprReview\fR
+(\fBoff\fR, \fBadvisory\fR or \fBrequired\fR).
+.TP
+\fBconfig unset\fR \fIkey\fR
+Remove one, so the repository's \fBgate.*\fR applies again.
+.TP
+\fBconfig get\fR \fIkey\fR
+Read one.
+.TP
+\fBconfig show\fR
+List them.
+.RE
+.IP
+\fBnext\fR, \fBwatch\fR and \fBrun\fR without \fB\-\-dry\-run\fR
+(with \fB\-\-no\-merge\fR too)
+need the effective \fBgate.mode\fR to be \fBlocal\fR: your own setting
+(\fBcodeo gate config set mode local\fR), else \fB.codeo/config.json\fR.
+.IP
+\fBqueue\fR, \fBunqueue\fR and \fBstatus\fR need only \fBgh\fR, \fBgit\fR
+and \fBjq\fR (no \fBflock\fR, \fBsetsid\fR, \fBtar\fR or \fBlocal\fR mode),
+so they work from macOS and dev containers.
+.SS Maintenance
+.TP
+\fBcodeo update\fR [\fB\-\-version\fR \fItag\fR] [\fB\-q\fR|\fB\-\-quiet\fR] \c
+[\fB\-\-color\fR=\fIwhen\fR] [\fB\-\-dry\-run\fR|\fB\-\-check\fR] \c
+[\fB\-\-cli\-only\fR]
+Download codeo, its six scripts and this man page.
+In codeo's own repository they come from the highest release tag (\fBvX.Y.Z\fR),
+or from the release \fB\-\-version\fR names, never from \fBmain\fR;
+in any other project (an adopted project) they come from its base branch
+(\fBmain\fR),
+which has no releases, and \fB\-\-version\fR is a usage error.
+With a project other than the built\-in \fBcodeo\fR, only the six
+scripts are compared and installed; \fBcodeo\fR, this page
+and the completions are left as they are.
+\fBcodeo\-worktree.sh\fR is not among the six:
+an installed copy is not refreshed
+(remove it, and the next \fBcodeo issue\fR \fIN\fR \fB\-\-worktree\fR
+downloads it again).
+With \fB\-\-version\fR, a release without \fBcodeo\-serve.sh\fR
+or \fBcodeo\-pool.sh\fR leaves the installed copy as it is and says so.
+.IP
+Each download is checked against the \fBSHA256SUMS\fR published beside it:
+a hash that does not match, or a file the sums leave out, is refused.
+Only a 404 means that none is published:
+a release that publishes no \fBSHA256SUMS\fR prints one note
+and goes on unverified
+(a project that downloads from its base branch prints no note);
+any other status, a timeout or any other failure to fetch \fBSHA256SUMS\fR is
+refused,
+\fB\-\-check\fR included, with exit 1.
+With \fBCODEO_RAW_URL\fR set, \fBSHA256SUMS\fR is not fetched or checked
+and one note says so.
+.IP
+With a token held (\fBGH_TOKEN\fR, else \fBGITHUB_TOKEN\fR,
+else \fBgh auth token \-\-hostname github.com\fR) the files,
+\fBSHA256SUMS\fR included,
+come from the GitHub API, so a private repository updates;
+git runs under a credential helper set for that one command
+and nothing is written to \fB~/.gitconfig\fR.
+There a 404 for \fBSHA256SUMS\fR in a release is refused with exit 1
+and \fBnothing changed\fR,
+because a token without access to the repository also gets 404;
+a base branch's 404 stays silent.
+With \fBCODEO_NO_GH_AUTH=1\fR set,
+that refusal gives way to the note that the release publishes no
+\fBSHA256SUMS\fR.
+A token GitHub rejects (HTTP 401 or 403) is skipped for that file
+and the public URL is tried once;
+a private repository then still fails, with a hint at the token.
+In a project that downloads from its base branch,
+a rejected token whose public retry finds no \fBSHA256SUMS\fR goes on as with no
+token.
+The token is never sent to a \fBCODEO_RAW_URL\fR host.
+Every download waits at most 10 seconds to connect and 60 seconds in all.
+.IP
+Each script must also be non-empty and start with \fB#!\fR;
+only then are the files moved into place, codeo last, and a failed download,
+check or install leaves the installed files as they were:
+a move that fails puts the files already moved back,
+an interrupt during the install, inside a move too, does the same and exits 130
+(SIGINT) or 143 (SIGTERM)
+(one before it installs nothing and exits the same way,
+one after it keeps the new files),
+and only when one cannot be put back does the message name the files that are
+new and those still old.
+The man page is installed as \fB$HOME/.local/share/man/man1/codeo.1\fR;
+a missing, invalid or unwritable page is one note on stderr
+and the update continues,
+but a page whose checksum does not match, or that \fBSHA256SUMS\fR omits,
+is refused like any other file.
+It then writes the bash and zsh completions, generated by the new codeo,
+to \fB$HOME/.local/share/bash\-completion/completions/codeo\fR
+and \fB$HOME/.local/share/zsh/site\-functions/_codeo\fR;
+a completion that is missing or differs is written
+and an identical one is left alone,
+and a problem with the page or with a completion is one note on stderr
+and the update continues.
+.IP
+The output is apt-style: \fBGet:\fR\fIN\fR \fIfile\fR [\fIsize\fR] for a file
+that is written,
+\fBHit:\fR\fIN\fR \fIfile\fR for an identical one,
+\fBFetched\fR \fIN\fR \fBfiles\fR (\fIsize\fR) \fBin\fR \fIN\fR\fBs\fR,
+then \fBcodeo v\fR\fIA\fR \(-> \fBv\fR\fIB\fR.
+When every file is identical it prints \fBcodeo is already the newest version
+(v\fR\fIX.Y.Z\fR\fB).\fR
+and changes no script or man page; a completion that is missing
+or differs is still written
+(\fB\-\-check\fR prints that line only when it finds nothing to change).
+A completion that is written adds \fBinstalling\fR \fIshell\fR \fBcompletion\fR
+and \fBinstalled\fR \fIshell\fR \fBcompletion\fR lines
+after the version line, before the plugin line;
+\fB\-\-check\fR never writes one.
+.IP
+In codeo's own repository, unless \fB\-\-cli\-only\fR is given
+or \fBCODEO_RAW_URL\fR is set,
+\fBcodeo update\fR also updates the host codeo plugin, in Claude Code, \fBagy\fR
+or both,
+when \fBclaude\fR or \fBagy\fR is installed on the host
+and has codeo at a different version
+(skipping quietly when absent).
+With or without \fB\-\-cli\-only\fR,
+it fast\-forwards your running home container's checkout
+and the \fBCODEO_HOME_CLONE\fR checkout,
+each when it is clean on the base branch
+(unless \fBCODEO_HOME_SYNC=off\fR),
+and prints drift hints, not with \fB\-q\fR,
+when the running home container's image needs
+\fBcodeo home \-\-rebuild\fR
+or a pool worker runs another codeo version.
+Any failure in these post-CLI steps is a non-fatal note
+and never rolls back the CLI update.
+.IP
+\fB\-q\fR, \fB\-\-quiet\fR print only errors.
+\fB\-\-color\fR=\fBauto\fR|\fBalways\fR|\fBnever\fR colours the output;
+\fBauto\fR colours a terminal unless \fBNO_COLOR\fR is set.
+.IP
+\fB\-\-dry\-run\fR and \fB\-\-check\fR are one option: they download
+and verify as above,
+list what would change (\fBWould get:\fR\fIN\fR for a file that differs
+or is missing,
+plus host plugin and home checkout status), write nothing,
+and exit 100 when an update would change something and 0 when nothing differs.
+They fetch nothing into a home checkout,
+and report one only when it has no local changes or untracked files
+and is behind the origin branch it last fetched.
+When the eight files are identical,
+\fB\-\-check\fR also lists \fBWould install\fR \fIshell\fR \fBcompletion\fR
+for a completion that is missing or differs, and exits 100 for it;
+when any of the eight differs it does not look at the completions.
+It exits 100 for a newer release, the same version with a differing file,
+a missing or differing completion, a host plugin or home checkout update,
+or (in codeo's own repository) a host ahead of the latest release,
+which \fBupdate\fR moves back.
 .TP
 \fBcodeo completion\fR \fBbash\fR|\fBzsh\fR
 Print the completion script of that shell, built from the help texts.
-Tab then completes the commands, each command's options (including \fB\-\-color=auto\fR, \fB\-\-color=always\fR and \fB\-\-color=never\fR) and the values of \fBcodeo default\fR, \fBcodeo engine\fR, \fB\-\-engine\fR, \fBcodeo help\fR, \fBcodeo completion\fR, \fBcodeo serve\fR (excluding internal SSH\-only verbs), \fBcodeo shell\fR (\fBhome\fR) and \fBcodeo open\fR (\fBhome\fR), and offers nothing after a \fB\-\-\fR.
+Tab then completes the commands, each command's options
+(including \fB\-\-color=auto\fR, \fB\-\-color=always\fR
+and \fB\-\-color=never\fR) and the values of \fBcodeo default\fR,
+\fBcodeo engine\fR, \fB\-\-engine\fR, \fBcodeo project\fR, \fBcodeo help\fR,
+\fBcodeo completion\fR,
+\fBcodeo serve\fR (excluding internal SSH\-only verbs), \fBcodeo shell\fR
+(\fBhome\fR), \fBcodeo open\fR (\fBhome\fR)
+and \fBcodeo gate\fR (\fBnext\fR, \fBwatch\fR, \fBqueue\fR, \fBunqueue\fR,
+\fBstatus\fR and \fBsettings\fR, not \fBrun\fR or \fBconfig\fR),
+and offers nothing after a \fB\-\-\fR.
 It never runs \fBcodeo\fR, \fBdocker\fR, \fBsbx\fR or \fBgit\fR.
-zsh finds its file when the directory is on \fBfpath\fR before \fBcompinit\fR runs, which \fBfpath=(~/.local/share/zsh/site\-functions $fpath)\fR in \fB~/.zshrc\fR does; \fBcompinit\fR must run after it.
+zsh finds its file when the directory is on \fBfpath\fR before \fBcompinit\fR
+runs, which \fBfpath=(~/.local/share/zsh/site\-functions $fpath)\fR in
+\fB~/.zshrc\fR does; \fBcompinit\fR must run after it.
 .TP
 \fBcodeo help\fR [\fIcommand\fR]
 With no argument, print the overview of codeo and its commands.
-With a command name, print that command's help, the same text \fBcodeo \fIcommand\fB \-\-help\fR prints.
+With a command name, print that command's help,
+the same text \fBcodeo \fIcommand\fB \-\-help\fR prints.
 .SH OPTIONS
 .TP
 \fB\-\-project\fR \fIcodename\fR
-Target a registered project instead of auto\-detecting from the current directory or the saved default.
+Target a registered project instead of auto\-detecting from the current
+directory or the saved default.
+\fBcompletion\fR and \fBhelp\fR ignore it before the command
+and reject it after it; every other command takes it;
+\fBproject add\fR, \fBlist\fR, \fBuse\fR and \fBremove\fR,
+and the \fBserve\fR verbs \fBauthorize\fR, \fBdeauthorize\fR, \fBregister\fR,
+\fBholds\fR and \fBenv\fR, do not look the project up.
 .TP
-\fB\-\-codename\fR \fIname\fR
-Supply or override the project codename (\fBproject add\fR).
+\fB\-h\fR, \fB\-\-help\fR
+Print help and exit (\fBcodeo\fR and every command).
 .TP
-\fB\-\-repo\fR \fIowner/name\fR
-Supply or override the GitHub repository slug (\fBproject add\fR).
+\fB\-\-version\fR, \fB\-v\fR
+\fBcodeo \-\-version\fR prints the codeo version; with \fBupdate\fR,
+\fB\-\-version\fR \fItag\fR picks the release to update to (\fBv1.0.13\fR
+or \fB1.0.13\fR).
+.TP
+\fB\-\-\fR
+End of options; an argument after it that begins with \- is a usage error
+(every command except \fBhelp\fR).
+.TP
+\fB\-\-allow\-privileged\fR
+Allow committed base\-branch privileged \fBcontainer.*\fR options
+(\fBdockerSocket\fR, \fBdevices\fR, \fBmounts\fR) for this run,
+without the opt\-in in \fBcodeo/privileged.json\fR
+(see \fBFILES\fR) (\fBissue\fR,
+\fBgo\fR local fallback); a container only.
 .TP
 \fB\-\-base\fR \fIbranch\fR
 Supply or override the base branch (\fBproject add\fR, default \fBmain\fR).
 .TP
-\fB\-\-unset\fR
-Clear the saved default project (\fBproject use\fR).
-.TP
-\fB\-h\fR, \fB\-\-help\fR
-Print help and exit.
-.TP
-\fB\-\-version\fR, \fB\-v\fR
-Print the codeo version; with \fBupdate\fR, \fB\-\-version\fR \fItag\fR picks the release to update to (\fBv1.0.13\fR or \fB1.0.13\fR).
-.TP
-\fB\-\-container\fR
-Choose the dev container kind (\fBissue\fR, \fBgo\fR), or look for the issue's container (\fBshell\fR, \fBopen\fR, \fBrm\fR, \fBdone\fR).
-.TP
-\fB\-\-allow\-privileged\fR
-Allow committed base\-branch privileged \fBcontainer.*\fR options (\fBdockerSocket\fR, \fBdevices\fR, \fBmounts\fR) for this run (\fBissue\fR, \fBgo\fR local fallback).
-.TP
-\fB\-\-sandbox\fR
-Choose the sbx sandbox kind, or the issue's sandbox.
-.TP
-\fB\-\-engine\fR \fBclaude\fR|\fBagy\fR
-The engine for this run (\fBhome\fR, \fBissue\fR, \fBgo\fR), over \fBCODEO_HOST_MODE\fR and the engine \fBcodeo engine\fR saved.
-\fB\-\-sandbox\fR is refused with \fBagy\fR.
-.TP
-\fB\-\-rebuild\fR
-Rebuild the container image instead of reusing it (\fBhome\fR, \fBissue\fR); a container only.
-.TP
-\fB\-\-yes\fR
-Answer yes to the script's question, so nothing waits for input (\fBissue\fR, \fBgo\fR).
-.TP
-\fB\-\-verbose\fR
-Stream the raw build and start output live instead of capturing it. It applies to the local \fBcodeo issue\fR that \fBcodeo go\fR falls back to and to \fBcodeo issue\fR and \fBcodeo home\fR; a container started through a host service (a pool host, or a single\-host service on this machine) keeps the service's own default, and its failure output comes back through ssh into the capture.
-.TP
-\fB\-\-force\fR
-Remove even when the container holds unsaved work, or when the check cannot run (\fBrm\fR).
-.TP
-\fB\-\-override\fR \fIwords\fR
-Act on another owner's container anyway (\fBrm\fR, \fBshell\fR, \fBopen\fR, and \fBissue \-\-rebuild\fR); the words are recorded on the issue before anything changes (\fB\-\-force\fR does not replace it).
-.TP
-\fB\-\-verbose\fR, \fB\-\-full\fR
-Show extra columns (image, freshness, resources, lock), per\-container label and mount lines, and unattached workspace volumes (\fBlist\fR, \fBls\fR).
-.TP
-\fB\-q\fR, \fB\-\-quiet\fR
-Print only errors (\fBupdate\fR); notes are silenced too.
-.TP
-\fB\-\-color\fR=\fIwhen\fR
-Colour the output: \fBauto\fR (a terminal, unless \fBNO_COLOR\fR is set), \fBalways\fR or \fBnever\fR (\fBupdate\fR).
-.TP
-\fB\-\-dry\-run\fR, \fB\-\-check\fR
-List what \fBupdate\fR would change, a missing or differing completion, host plugin or home checkout included, and write nothing; exit 100 when it would change something, 0 when nothing differs.
-With \fBgate run\fR, \fB\-\-dry\-run\fR validates without writing to GitHub or merging.
+\fB\-\-caps\fR \fIc1,c2,...\fR
+Start on a host that has these capability tags,
+by default \fBworkspace.capabilities\fR from \fB.codeo/config.json\fR;
+not for a sandbox (\fBissue\fR, \fBgo\fR).
+With \fBserve add\fR, the capability tags the host is given.
 .TP
 \fB\-\-cli\-only\fR
-Update only the CLI, helper scripts, man page and completions; skip host plugin sync (\fBupdate\fR).
+Skip the host plugin sync (\fBupdate\fR);
+home checkouts are still fast\-forwarded and drift hints printed.
+.TP
+\fB\-\-codename\fR \fIname\fR
+Supply or override the project codename (\fBproject add\fR).
+.TP
+\fB\-\-color\fR=\fIwhen\fR
+Colour the output: \fBauto\fR (a terminal, unless \fBNO_COLOR\fR is set),
+\fBalways\fR or \fBnever\fR (\fBupdate\fR).
+.TP
+\fB\-\-container\fR
+Choose the dev container kind (\fBissue\fR, \fBgo\fR),
+or look for the issue's container (\fBshell\fR, \fBopen\fR, \fBrm\fR,
+\fBdone\fR; for a workspace on a pool host, see \fBcodeo shell\fR).
+.TP
+\fB\-\-dry\-run\fR, \fB\-\-check\fR
+List what \fBupdate\fR would change, host plugin or home checkout included
+(a missing or differing completion only when no file differs),
+and write nothing; exit 100
+when it would change something, 0 when nothing differs.
+With \fBgate run\fR, \fB\-\-dry\-run\fR validates without writing to GitHub
+or merging.
+.TP
+\fB\-\-engine\fR \fBclaude\fR|\fBagy\fR
+The engine for this run (\fBhome\fR, \fBissue\fR, \fBgo\fR),
+over \fBCODEO_HOST_MODE\fR and the engine \fBcodeo engine\fR saved.
+\fB\-\-sandbox\fR is refused with \fBagy\fR.
+.TP
+\fB\-\-force\fR
+Remove even when the container, sandbox or worktree holds unsaved work
+(\fBrm\fR),
+and a container or worktree also when the check cannot run.
+A sandbox whose check fails is still kept (see \fBcodeo rm\fR),
+and it never lifts an owner or repository refusal.
+.TP
+\fB\-\-host\fR \fIname\fR
+Start on that pool host (\fBlocal\fR is this machine); not for a sandbox
+(\fBissue\fR, \fBgo\fR).
+.TP
+\fB\-\-interval\fR \fIseconds\fR
+With \fBgate watch\fR: seconds to pause after an idle or errored cycle
+(default 60).
 .TP
 \fB\-\-no\-merge\fR
 With \fBgate run\fR: validate and post a comment, but never merge.
 .TP
-\fB\-\-interval\fR \fIseconds\fR
-With \fBgate watch\fR: seconds to pause between idle cycles (default 60).
-.TP
 \fB\-\-once\fR
 With \fBgate watch\fR: run one cycle and exit.
 .TP
-\fB\-\-\fR
-End of options; an argument after it that begins with \- is a usage error.
+\fB\-\-override\fR \fIwords\fR
+Act on another owner's container or worktree anyway (\fBrm\fR, \fBshell\fR,
+\fBopen\fR, \fBissue \-\-rebuild\fR for a container,
+and \fBissue\fR for a worktree);
+the words are recorded on the issue before anything changes
+(\fB\-\-force\fR does not replace it).
 .TP
-\fBconfig set\fR \fIkey\fR \fIvalue\fR, \fBconfig unset\fR \fIkey\fR, \fBconfig get\fR \fIkey\fR, \fBconfig show\fR
-With \fBgate\fR: write your own settings for this repository (\fBmode\fR, \fBmacHost\fR, \fBmacMode\fR, \fBprReview\fR), read one, remove one so the repository's \fBgate.*\fR applies again, or list them.
+\fB\-\-plain\fR
+Print plain "<name> <user>@<address>:<port>" lines, with "[caps]"
+when the host has tags, without probing (\fBserve hosts\fR).
 .TP
-\fBsettings\fR \fB\-\-sources\fR
-With \fBgate\fR: print the settings with the source of each value (\fBenv\fR, \fBuser\fR, \fBrepo\fR or \fBdefault\fR; \fBenv\fR is \fBCODEO_GATE_MAC_HOST\fR, for \fBmacHost\fR only).
+\fB\-q\fR, \fB\-\-quiet\fR
+Print only errors (\fBupdate\fR); notes are silenced too.
+.TP
+\fB\-\-rebuild\fR
+Rebuild the container image instead of reusing it (\fBhome\fR, \fBissue\fR);
+a container only.
+.TP
+\fB\-\-repo\fR \fIowner/name\fR
+Supply or override the GitHub repository slug (\fBproject add\fR).
+.TP
+\fB\-\-runtime\fR \fBcontainer\fR|\fBworktree\fR
+The same choice as \fB\-\-container\fR or \fB\-\-worktree\fR (\fBissue\fR,
+\fBgo\fR, \fBshell\fR, \fBopen\fR, \fBrm\fR, \fBdone\fR).
+.TP
+\fB\-\-sandbox\fR
+Choose the sbx sandbox kind (\fBissue\fR, \fBgo\fR),
+or look for the issue's sandbox (\fBshell\fR, \fBopen\fR, \fBrm\fR, \fBdone\fR).
+.TP
+\fB\-\-sources\fR
+With \fBgate settings\fR: end each line with where its value comes from.
+.TP
+\fB\-\-unset\fR
+Clear the saved default project (\fBproject use\fR).
+.TP
+\fB\-\-verbose\fR, \fB\-\-full\fR
+With \fBhome\fR, \fBissue\fR and \fBgo\fR,
+\fB\-\-verbose\fR streams the raw build
+and start output live instead of capturing it.
+That applies to the local \fBcodeo issue\fR that \fBcodeo go\fR falls back to
+and to \fBcodeo issue\fR and \fBcodeo home\fR;
+a container started through a host service (a pool host,
+or a single\-host service on this machine) keeps the service's own default,
+and its failure output comes back through ssh into the capture.
+.IP
+With \fBlist\fR and \fBls\fR, either name shows extra columns (image, freshness,
+resources, lock), per\-container label and mount lines,
+and unattached workspace volumes.
+.TP
+\fB\-\-worktree\fR
+Choose a native git worktree (\fBissue\fR, \fBgo\fR),
+or look for the issue's worktree (\fBshell\fR, \fBopen\fR, \fBrm\fR,
+\fBdone\fR).
+.TP
+\fB\-\-yes\fR
+Answer yes to the script's question, so nothing waits for input (\fBissue\fR,
+\fBgo\fR).
 .SH EXIT STATUS
 .TP
 .B 0
-Success; for \fBrm\fR, removed or nothing to remove.
+Success.
 .TP
 .B 1
-A failure: a refusal, a failed download or lookup, a \fBSHA256SUMS\fR that cannot be fetched, a failed step of \fBgo\fR, a failed proof of \fBdone\fR, or docker or sbx failing to list in \fBcodeo list\fR or \fBcodeo ls\fR, which still prints what it can.
+A failure: a refusal, a failed download or lookup,
+a \fBSHA256SUMS\fR that cannot be fetched, a failed step of \fBgo\fR,
+a failed proof of \fBdone\fR, or docker, sbx
+or a pool host failing to list in \fBcodeo list\fR or \fBcodeo ls\fR,
+which still prints what it can
+(also when neither docker nor sbx is installed
+and there is no pool to query and no worktree directory).
+For \fBserve check\fR, something missing or wrong.
+For \fBrm\fR also nothing to remove (see \fBcodeo rm\fR);
+for \fBgate\fR a failed gate, a trial merge that conflicts,
+or \fBconfig get\fR of a key your own settings do not hold.
 .TP
 .B 2
-A usage error; for \fBgate\fR also an invalid setting, a missing prerequisite, a refused pull request, or that the effective \fBgate.mode\fR is not \fBlocal\fR.
+A usage error, or an engine in \fBCODEO_HOST_MODE\fR or saved
+that is neither \fBclaude\fR nor \fBagy\fR
+(\fBgate\fR and \fBupdate\fR do not exit 2 for such a \fBCODEO_HOST_MODE\fR);
+for \fBgate\fR also an invalid setting, a missing prerequisite,
+a refused pull request, or that the effective \fBgate.mode\fR is not
+\fBlocal\fR.
 .TP
 .B 3
-\fBgate\fR: the pull request head or the base branch moved during the run; nothing was merged.
+\fBgate\fR: the pull request head or the base branch moved during the run;
+nothing was merged.
 .TP
 .B 4
-\fBgate\fR: an infrastructure failure (no codeo plugin found, \fBgh\fR or the network, \fBshellcheck\fR, an unreachable Mac, a required review that did not run, the merge call itself).
+\fBgate\fR: an infrastructure failure, such as no codeo plugin found
+(as with a \fBCODEO_HOST_MODE\fR that is neither \fBclaude\fR nor \fBagy\fR
+and no \fBCODEO_ROOT\fR), \fBgh\fR
+or the network, \fBshellcheck\fR, an unreachable Mac
+or one without bash 4.3,
+a required review that did not run, the merge call itself,
+or, for \fBnext\fR and \fBwatch\fR, a failed gate whose label \fBgh\fR
+could not remove).
 .TP
 .B 75
 \fBgate\fR: another run holds the lock.
 .TP
 .B 100
-\fBupdate \-\-check\fR found that an update would change something: a newer release, the same version with a differing file, a missing or differing completion, or (in codeo's own repository) a host ahead of the latest release, which \fBupdate\fR moves back; nothing is installed.
+\fBupdate \-\-check\fR found that an update would change something:
+a newer release, the same version with a differing file, a missing
+or differing completion,
+a home checkout, or a running home container's, on the base branch
+with no local changes or untracked files
+and behind the origin branch it last fetched
+(unless \fBCODEO_HOME_SYNC=off\fR),
+or (in codeo's own repository) a host plugin at another version
+(without \fB\-\-cli\-only\fR or \fBCODEO_RAW_URL\fR)
+or a host ahead of the latest release, which \fBupdate\fR moves back;
+nothing is installed.
 \fBupdate\fR \fB\-\-check\fR exits 0 when nothing differs.
 .TP
 .B 130
-Interrupted by SIGINT (\fBrm\fR, \fBupdate\fR).
+Interrupted by SIGINT
+(\fBgate watch\fR exits 0 instead).
 .TP
 .B 143
-Interrupted by SIGTERM (\fBrm\fR, \fBupdate\fR).
+Interrupted by SIGTERM
+(\fBgate watch\fR exits 0 instead).
 .PP
 Otherwise, the status of the script that ran.
 .SH ENVIRONMENT
-The dev container image is built from the first of these that applies: \fBCODEO_CONTEXT\fR; then the local checkout, when \fBcodeo\fR runs in a clone of this repository that has \fB.devcontainer/Dockerfile\fR and is on the branch being built (on the base branch for \fBcodeo home\fR, on the issue's branch for \fBcodeo issue\fR), and \fBCODEO_REPO_URL\fR is not set; then the remote.
+The dev container image is built from the first of these that applies:
+\fBCODEO_CONTEXT\fR; then the local checkout,
+when \fBcodeo\fR runs in a clone of this repository that has
+\fB.devcontainer/Dockerfile\fR and is on the branch being built
+(on the base branch for \fBcodeo home\fR,
+on the issue's branch for \fBcodeo issue\fR),
+and \fBCODEO_REPO_URL\fR is not set; then the remote.
 The build says which source it used.
 .TP
-.B CODEO_HOME
-The directory holding the scripts and sandbox clones (default \fB${XDG_DATA_HOME:-~/.local/share}/codeo\fR, or \fB~/codeo\fR when that already exists as a directory and is not a git checkout).
+.B CODEO_AGY_PLUGINS_DIR
+agy's installed plugins directory (default \fB$HOME/.gemini/config/plugins\fR).
 .TP
-.B CODEO_OWNER
-Ignored. Your dev containers belong to your GitHub login (\fBgh api user\fR); with no login \fBlist\fR (when \fBdocker\fR is installed and answers), \fBhome\fR, \fBopen\fR, \fBrm\fR, \fBshell\fR, \fBissue\fR, \fBserve install\fR, \fBserve check\fR, \fBserve uninstall\fR, \fBserve add\fR and \fBserve remove\fR print \fBcannot tell who you are: gh could not answer. Sign in with gh auth login; on a macOS host reached over ssh the token must not sit in the locked login keychain (gh auth login \-\-insecure\-storage)\fR (\fBrm\fR and \fBshell\fR do not ask with \fB\-\-sandbox\fR, \fBopen\fR does not ask with \fB\-\-sandbox\fR, and \fBissue\fR does not ask with \fB\-\-sandbox\fR or when \fBcodeo default sandbox\fR saved the sandbox as the default and \fB\-\-container\fR is not given). \fBhome\fR and \fBshell home\fR, and \fBissue\fR unless it starts a sandbox, print \fBDocker is not available\fR before they ask, when Docker is missing or does not answer. The other serve verbs (hosts, authorize, deauthorize and holds) do not ask, and neither does \fBserve uninstall\fR on a worker with a name. A refusal prints \fBnote: CODEO_OWNER is ignored\fR when it is set.
-The login names the containers (\fBcodeo\-\fIowner\fB\-\fIN\fR) and the per-owner \fBgh\fR, \fBgit\fR and \fBgemini\fR credential volumes (\fBcodeo\-gh\-\fIowner\fR, \fBcodeo\-git\-\fIowner\fR, \fBcodeo\-gemini\-\fIowner\fR).
+.B CLAUDE_CONFIG_DIR
+Claude Code's configuration directory (default \fB$HOME/.claude\fR),
+where \fBcodeo gate\fR and \fBcodeo update\fR look up the installed plugin.
 .TP
-.B CODEO_RAW_URL
-The whole base URL \fBcodeo update\fR downloads from, the scripts and the man page; no release is looked up, \fBSHA256SUMS\fR is not checked, and \fB\-\-version\fR with it is a usage error.
-The command also uses it, defaulting to the repository's main branch, to fetch a script that is missing from the home directory.
-.TP
-.B CODEO_NO_GH_AUTH
-When set to anything but empty or 0, \fBinstall.sh\fR and every codeo command that talks to GitHub ignore every token source (\fBGH_TOKEN\fR, \fBGITHUB_TOKEN\fR and \fBgh auth token\fR), so the public URLs are used and a release that publishes no \fBSHA256SUMS\fR prints the unverified note instead of a refusal.
-Use it to install or update to a release older than v1.1.0 while signed in to \fBgh\fR; a private repository then fails, since no token is sent.
-An environment variable only; there is no \fB.codeo/config.json\fR key.
-.TP
-.B GH_TOKEN
-.TQ
-.B GITHUB_TOKEN
-A GitHub token; with neither, \fBgh auth token --hostname github.com\fR is tried when \fBgh\fR is installed.
-With one, the files of \fBcodeo update\fR come from the GitHub API, git runs under a credential helper for \fBhttps://github.com\fR set for that one command through \fBGIT_CONFIG_*\fR (needs git 2.31 or newer; nothing is written to \fB~/.gitconfig\fR; on older git use \fBgh auth setup\-git\fR), the container's clone falls back to the token for that one command when the container's own credentials cannot read the repository, and an image Docker cannot fetch is built from a clone the host's git makes, so a private repository works.
-A value is trimmed of leading and trailing whitespace, a trailing newline included, and used; one with a space, a quote or another character a token cannot hold inside it is ignored with a note that names the variable.
-The token reaches no image layer, build argument, label or log.
-A token GitHub rejects (HTTP 401 or 403) is skipped for that file and the public URL is tried once; a private repository then still fails, with a hint at the token. In a project that downloads from its base branch, a rejected token whose public retry finds no \fBSHA256SUMS\fR goes on as with no token.
-With none the public path is unchanged.
-The container's clone and the proof checks of \fBcodeo rm\fR try the container's own credentials first and only on failure forward the host token by name through \fBdocker exec \-e GH_TOKEN\fR (with system and global git config disabled and safe \fB\-c\fR overrides; \fBcodeo rm\fR also refuses to forward the host token if the repository's local git config sets any key that could redirect or capture it).
-\fBcodeo done\fR fetches in the home container (or the host clone, when that is the home) under that environment's own credentials; only the sandbox route clones with the host's git and its credentials.
-.TP
-.B CODEO_SERVE_HOME
-Where \fBserve.conf\fR and \fBpool.conf\fR live (default \fB$CODEO_HOME\fR, else \fB~/codeo\fR when that already exists as a directory and is not a git checkout, else \fB${XDG_DATA_HOME:-~/.local/share}/codeo\fR).
-.TP
-.B CODEO_WORKTREE_ROOT
-Host directory holding bare mirrors and native git\-worktree issue workspaces (default \fB$CODEO_HOME/worktrees\fR).
-.TP
-.B CODEO_POOL_TIMEOUT
-Seconds a pool host gets to answer a lookup or status call before it is abandoned and reads as \fBdocker did not answer\fR (a positive number; default 20, 0 and anything else is 20).
-.TP
-.B CODEO_SERVE_PORT
-The sshd port the home container connects to (default 22), read by \fBcodeo serve install\fR.
-.TP
-.B CODEO_REPO_URL
-The repository codeo clones and records removals against, and the one \fBcodeo update\fR reads the release tags from in codeo's own repository; the files come from kbajpai/codeo at that tag.
-When set, the image is built from the remote unless \fBCODEO_CONTEXT\fR is set.
-.TP
-.B CODEO_TRACK
-The tracker script \fBcodeo rm\fR marks removals with.
+.B CODEO_CODE
+The VS Code program \fBcodeo open\fR starts for a container or sandbox,
+instead of \fBcode\fR.
 .TP
 .B CODEO_CONTEXT
 The build context of the dev container image.
 It overrides the local checkout and the remote.
+.TP
+.B CODEO_GATE_HEARTBEAT
+Seconds between the plain progress lines \fBcodeo gate\fR prints while a phase
+runs, when stderr is not a terminal (a positive integer, else 30);
+\fBCODEO_PROGRESS=0\fR suppresses them.
+.TP
+.B CODEO_GATE_MAC_HOST
+The Mac, over ssh, on which \fBcodeo gate\fR runs the project's
+\fBsuites[]\fR whose runner is \fBmacos\fR;
+it overrides \fBgate.macHost\fR.
+.TP
+.B CODEO_HOME
+The directory holding the scripts and sandbox clones
+(default \fB${XDG_DATA_HOME:\-~/.local/share}/codeo\fR,
+or \fB~/codeo\fR when that already exists as a
+directory and is not a git checkout).
+.TP
+.B CODEO_HOME_CLONE
+The explicit fallback home checkout; without it \fBcodeo go\fR
+and \fBcodeo done\fR use the home container, or, when there is none,
+a home checkout as described under \fBcodeo go\fR.
+.TP
+.B CODEO_HOME_SYNC
+When exactly \fBoff\fR, the home checkout is not fast\-forwarded on entry
+(\fBcodeo home\fR, \fBshell home\fR, \fBopen home\fR, \fBgo\fR, \fBdone\fR),
+nor by \fBupdate\fR;
+forwarded into the container execs that \fBcodeo\-container.sh\fR runs.
+.TP
+.B CODEO_HOME_SYNC_TIMEOUT
+Seconds the sync's fetch may take: a positive integer, else 10;
+forwarded like \fBCODEO_HOME_SYNC\fR.
+.TP
+.B CODEO_HOST
+The host\-record script that \fBcodeo\-container.sh\fR
+and \fBcodeo\-sandbox.sh\fR run (default \fBcodeo\-host.sh\fR beside them).
+.TP
+.B CODEO_HOST_MODE
+\fBclaude\fR or \fBagy\fR: the engine \fBcodeo\fR runs for,
+over the one \fBcodeo engine\fR saved.
+Unset or empty, it is the saved engine, else \fBagy\fR
+when \fBANTIGRAVITY_AGENT\fR or \fBANTIGRAVITY_CONVERSATION_ID\fR is set
+or \fBagy\fR is on \fBPATH\fR and \fBclaude\fR is not, else \fBclaude\fR.
+.TP
+.B CODEO_NO_GH_AUTH
+When set to anything but empty or 0, \fBinstall.sh\fR and \fBcodeo\fR
+take no token from \fBGH_TOKEN\fR, \fBGITHUB_TOKEN\fR
+or \fBgh auth token\fR for downloads and git
+(\fBgh\fR itself, which \fBcodeo gate\fR and the login lookup run,
+keeps using its own credentials),
+so the public URLs are used and a release that publishes no \fBSHA256SUMS\fR
+prints the unverified note instead of a refusal.
+Use it to install or update to a release older than v1.1.0 while signed in to
+\fBgh\fR; a private repository then fails, since no token is sent.
+An environment variable only; there is no \fB.codeo/config.json\fR key.
+.TP
+.B CODEO_NO_MAN_PAGE
+When non\-empty, no command installs the missing man page
+(\fBcodeo update\fR still installs the one it downloads).
+.TP
+.B CODEO_OWNER
+Ignored.
+Your dev containers belong to your GitHub login (\fBgh api user\fR);
+with no login \fBlist\fR (when \fBdocker\fR is installed and answers),
+\fBhome\fR, \fBopen\fR, \fBrm\fR, \fBshell\fR, \fBissue\fR, \fBserve install\fR,
+\fBserve check\fR, \fBserve uninstall\fR, \fBserve add\fR,
+\fBserve remove\fR and \fBserve sync\fR print
+\fBcannot tell who you are: gh could not answer.
+Sign in with gh auth login; on a macOS host reached over ssh the token must not
+sit in the locked login keychain (gh auth login \-\-insecure\-storage)\fR
+(\fBrm\fR and \fBshell\fR do not ask with \fB\-\-sandbox\fR,
+\fBopen\fR does not ask with \fB\-\-sandbox\fR,
+and \fBissue\fR does not ask when the kind it starts is a sandbox,
+whether a flag or the saved default chose it).
+\fBhome\fR, \fBshell home\fR and \fBopen home\fR,
+and \fBissue\fR when it starts a container on this machine,
+print \fBDocker is not available\fR before they ask, when Docker is missing
+or does not answer
+(on a controller with other hosts,
+\fBissue\fR asks first, to find which of them holds the issue,
+when \fBdocker\fR is installed).
+The other serve verbs (hosts, authorize, deauthorize, register, holds and env)
+do not ask,
+and neither does \fBserve uninstall\fR on a worker with a name.
+A refusal prints \fBnote: CODEO_OWNER is ignored\fR when it is set.
+The login names the containers
+(\fBcodeo\-\fIowner\fB\-\fIN\fR)
+and the per-owner \fBgh\fR, \fBgit\fR and \fBgemini\fR credential volumes
+(\fBcodeo\-gh\-\fIowner\fR,
+\fBcodeo\-git\-\fIowner\fR,
+\fBcodeo\-gemini\-\fIowner\fR).
+.TP
+.B CODEO_POOL_TIMEOUT
+Seconds a pool host gets to answer a lookup
+or status call before it is abandoned and reads as \fBdocker did not answer\fR
+(a positive whole number; default 20, 0 and anything else is 20).
+.TP
+.B CODEO_PROGRESS
+When \fB0\fR, suppresses stderr progress output; when \fB1\fR,
+emits plain progress lines even when stderr is not a terminal.
+On interactive terminals, progress uses an animated rotating-square spinner
+(ASCII \fB\-\\|/\fR on \fBTERM=dumb\fR or non-UTF-8 locales),
+\fB[step/total]\fR progress with a check mark or a cross and elapsed durations,
+cursor hide/restore on \fBEXIT\fR/\fBINT\fR/\fBTERM\fR,
+and a closing \fBDone in ...\fR summary.
+.TP
+.B CODEO_RAW_URL
+The whole base URL \fBcodeo update\fR downloads from, the scripts
+and the man page; no release is looked up, \fBSHA256SUMS\fR is not checked,
+and \fB\-\-version\fR with it is a usage error.
+The command also uses it, defaulting to the project's base branch,
+to fetch a script that is missing from the home directory.
+.TP
+.B CODEO_REPO_URL
+The repository codeo clones and records removals against,
+and the one \fBcodeo update\fR reads the release tags from in codeo's own
+repository; the files come from
+kbajpai/codeo at that tag.
+When set, the image is built from the remote unless \fBCODEO_CONTEXT\fR is set.
+.TP
+.B CODEO_ROOT
+The installed plugin's directory (it holds \fBscripts/lock.sh\fR);
+\fBcodeo update\fR reads it for the plugin version
+and \fBcodeo gate\fR runs its \fBscripts/gate.sh\fR.
 .TP
 .B CODEO_SBX
 The sbx program to run.
@@ -6731,107 +7580,281 @@ The sbx program to run.
 .B CODEO_SBX_IMAGE
 A file holding the one-line image pin a sandbox starts from.
 .TP
-.B CODEO_HOME_CLONE
-The explicit fallback home checkout; without it \fBcodeo go\fR and \fBcodeo done\fR use the home container.
+.B CODEO_SERVE_HOME
+Where \fBserve.conf\fR and \fBpool.conf\fR live (default \fB$CODEO_HOME\fR,
+else \fB~/codeo\fR when that already exists as a
+directory and is not a git checkout,
+else \fB${XDG_DATA_HOME:\-~/.local/share}/codeo\fR).
+For a project other than \fBcodeo\fR,
+with neither variable set and no \fBserve.conf\fR in its default home,
+it is \fBcodeo\fR's default home when that holds
+\fBserve.conf\fR or \fBpool.conf\fR.
 .TP
-.B CODEO_HOME_SYNC
-When exactly \fBoff\fR, the home checkout is not fast\-forwarded on entry (\fBcodeo home\fR, \fBshell home\fR, \fBopen home\fR, \fBgo\fR, \fBdone\fR); forwarded into the container execs that \fBcodeo\-container.sh\fR runs.
-.TP
-.B CODEO_HOME_SYNC_TIMEOUT
-Seconds the sync's fetch may take: a positive integer, else 10; forwarded like \fBCODEO_HOME_SYNC\fR.
-.TP
-.B CODEO_CODE
-The VS Code program \fBcodeo open\fR starts, instead of \fBcode\fR.
+.B CODEO_SERVE_PORT
+The sshd port the home container connects to (default 22),
+read by \fBcodeo serve install\fR.
 .TP
 .B CODEO_SSH_HOST
 The host name VS Code reaches this machine by.
-\fBcodeo open\fR of a container uses it only in an SSH session, where it must be set whenever a VS Code program is found.
+\fBcodeo open\fR of a container uses it only in an SSH session,
+where it must be set whenever a VS Code program is found.
 .TP
-.B CODEO_ROOT
-The installed plugin's directory (it holds \fBscripts/lock.sh\fR); \fBcodeo update\fR reads it for the plugin version.
+.B CODEO_TEST_JOBS
+\fBcodeo gate\fR passes it on to the suites it runs on this machine,
+on the host or in a container, not to the Mac;
+codeo's own \fBtests/run.sh\fR reads it as the number of test files
+to run at once.
 .TP
-.B CODEO_HOST_MODE
-\fBclaude\fR or \fBagy\fR: the engine \fBcodeo\fR runs for, over the one \fBcodeo engine\fR saved.
-Unset or empty, it is the saved engine, else \fBagy\fR when \fBANTIGRAVITY_AGENT\fR or \fBANTIGRAVITY_CONVERSATION_ID\fR is set or \fBagy\fR is on \fBPATH\fR and \fBclaude\fR is not, else \fBclaude\fR.
-.TP
-.B CODEO_AGY_PLUGINS_DIR
-agy's installed plugins directory (default \fB$HOME/.gemini/config/plugins\fR).
-.TP
-.B CODEO_GATE_MAC_HOST
-The Mac \fBcodeo gate\fR runs \fBtests/mac\-check.sh\fR on over ssh; it overrides \fBgate.macHost\fR.
-.TP
-.B CODEO_PROGRESS
-When \fB0\fR, suppresses stderr progress output; when \fB1\fR, emits plain progress lines even when stderr is not a terminal.
-On interactive terminals, progress uses an animated rotating-square spinner (ASCII \fB\-\\|/\fR on \fBTERM=dumb\fR or non-UTF-8 locales), \fB[step/total]\fR progress with \fB✓\fR/\fB✗\fR and elapsed durations, cursor hide/restore on \fBEXIT\fR/\fBINT\fR/\fBTERM\fR, and a closing \fBDone in ...\fR summary.
+.B CODEO_TRACK
+The tracker script that records workspaces, removals and overrides
+on the issue (default \fBcodeo\-track.sh\fR in \fB$CODEO_HOME\fR).
 .TP
 .B CODEO_VERBOSE
-When set to anything but empty or \fB0\fR, does the same as \fB\-\-verbose\fR: it applies to the local \fBcodeo issue\fR that \fBcodeo go\fR falls back to and to \fBcodeo issue\fR and \fBcodeo home\fR, not to a container started through a host service.
+When set to anything but empty or \fB0\fR, does the same as \fB\-\-verbose\fR:
+it applies to the local \fBcodeo issue\fR that \fBcodeo go\fR falls back to
+and to \fBcodeo issue\fR and \fBcodeo home\fR,
+not to a container started through a host service.
 .TP
-.B NO_COLOR
-When set to any non\-empty value, disables ANSI colour output in \fBcodeo update \-\-color=auto\fR and in TTY progress indicators.
+.B CODEO_WORKTREE_ROOT
+Host directory holding bare mirrors and native git\-worktree issue workspaces
+(default \fB$CODEO_HOME/worktrees\fR); an absolute path.
 .TP
-.B XDG_CONFIG_HOME
-Where \fBcodeo gate config\fR keeps your own gate settings: \fBcodeo/gate.json\fR under it when it is an absolute path, else under \fB$HOME/.config\fR.
+.B CODEO_WORKTREE_SHELL
+The shell \fBcodeo shell\fR runs in a worktree, instead of \fBSHELL\fR
+(else \fB/bin/bash\fR).
 .TP
-.B XDG_DATA_HOME
-Where \fBcodeo\fR keeps its default internal state directory (\fBcodeo\fR under it when it is an absolute path, else under \fB$HOME/.local/share\fR) when \fBCODEO_HOME\fR is unset and legacy \fB~/codeo\fR is absent or a git checkout.
+.B DOCKER_CONFIG
+The Docker configuration directory (default \fB$HOME/.docker\fR)
+that \fBcodeo go\fR reads on macOS, with a locked login keychain,
+to see whether \fBdocker\fR would need the keychain.
+.TP
+.B GH_CONFIG_DIR
+\fBgh\fR's configuration directory, where \fBcodeo serve check\fR on macOS
+looks for \fBhosts.yml\fR
+(default \fB$XDG_CONFIG_HOME/gh\fR, else \fB~/.config/gh\fR).
+.TP
+.B GH_TOKEN
+.TQ
+.B GITHUB_TOKEN
+A GitHub token; with neither, \fBgh auth token \-\-hostname github.com\fR is
+tried when \fBgh\fR is installed.
+With one, the files of \fBcodeo update\fR come from the GitHub API,
+git runs under a credential helper for \fBhttps://github.com\fR set for that one
+command through \fBGIT_CONFIG_*\fR (needs git 2.31 or newer;
+nothing is written to \fB~/.gitconfig\fR;
+on older git use \fBgh auth setup\-git\fR),
+the container's clone falls back to the token for that one command
+when the container's own credentials cannot read the repository,
+and an image Docker cannot fetch is built from a clone the host's git makes,
+so a private repository works.
+A value is trimmed of leading and trailing whitespace,
+a trailing newline included, and used; one with a space, a quote
+or another character a token cannot hold inside it is ignored with a note that
+names the variable.
+The token reaches no image layer, build argument, label or log.
+A token GitHub rejects (HTTP 401 or 403) is skipped for that file
+and the public URL is tried once; a private repository then still fails,
+with a hint at the token.
+In a project that downloads from its base branch,
+a rejected token whose public retry finds no \fBSHA256SUMS\fR goes on as with no
+token.
+With none the public path is unchanged.
+The container's clone and the proof checks of \fBcodeo rm\fR try the container's
+own credentials first and only on failure forward the host token by name through
+\fBdocker exec \-e GH_TOKEN\fR (with system and global git config disabled
+and safe \fB\-c\fR overrides; \fBcodeo rm\fR also refuses to forward the host
+token if the repository's local git config sets any key that could redirect
+or capture it).
+\fBcodeo done\fR fetches in the home container (or the host clone,
+when that is the home) under that environment's own credentials;
+only the sandbox route clones with the host's git and its credentials.
+.TP
+.B GIT_AUTHOR_NAME
+.TQ
+.B GIT_AUTHOR_EMAIL
+The git identity given to a dev container or sandbox at its start,
+each used when the host's \fBgit config \-\-global\fR
+\fBuser.name\fR or \fBuser.email\fR is not set.
 .TP
 .B HOME
-Where \fBcodeo update\fR installs this page (\fB$HOME/.local/share/man/man1\fR) and the completions (\fB$HOME/.local/share/bash\-completion/completions\fR, \fB$HOME/.local/share/zsh/site\-functions\fR).
-Any other \fBcodeo\fR command installs the page there when it is missing.
+Where \fBcodeo update\fR installs this page (\fB$HOME/.local/share/man/man1\fR)
+and the completions (\fB$HOME/.local/share/bash\-completion/completions\fR,
+\fB$HOME/.local/share/zsh/site\-functions\fR).
+Any other \fBcodeo\fR command installs the page there when it is missing,
+unless \fBCODEO_NO_MAN_PAGE\fR is set.
+.TP
+.B NO_COLOR
+When set to any non\-empty value,
+disables ANSI colour output in \fBcodeo update \-\-color=auto\fR
+and in TTY progress indicators.
+.TP
+.B TMPDIR
+Where \fBupdate \-\-check\fR stages its downloads,
+and where other temporary files such as progress output go (default \fB/tmp\fR).
+.TP
+.B XDG_CONFIG_HOME
+Where the per\-user files \fBcodeo/projects.json\fR (\fBcodeo project\fR),
+\fBcodeo/gate.json\fR (\fBcodeo gate config\fR)
+and \fBcodeo/privileged.json\fR (see \fBFILES\fR) are kept: under it
+when it is an absolute path, else under \fB$HOME/.config\fR.
+.TP
+.B XDG_DATA_HOME
+Where \fBcodeo\fR keeps its default internal state directory
+(\fBcodeo\fR under it when it is an absolute path,
+else under \fB$HOME/.local/share\fR) when \fBCODEO_HOME\fR is unset
+and legacy \fB~/codeo\fR is absent or a git checkout.
+.PP
+\fBcodeo\fR also sets these for the programs it runs; they are internal
+and not to be set by hand:
+.BR CODEO_CHECKOUT ,
+.BR CODEO_ISSUE_QUIET_POOL_NOTE ,
+.BR CODEO_LAUNCH ,
+.B CODEO_POOL_HOLDER_KIND
+and
+.BR CODEO_PROJECT_CODENAME .
 .SH FILES
 .TP
-.B ~/.local/bin/codeo
-The command.
+.B .codeo/config.json
+In a project's checkout: its codename, repository and base branch,
+the default \fBworkspace.runtime\fR and \fBworkspace.capabilities\fR,
+the \fBgate.*\fR settings, \fBplugin.ref\fR
+and the \fBcontainer.*\fR options of issue containers.
 .TP
 .B $CODEO_HOME
-Default \fB${XDG_DATA_HOME:-~/.local/share}/codeo\fR (or legacy \fB~/codeo\fR when it already exists as a directory and is not a git checkout).
-Holds \fBcodeo-container.sh\fR, \fBcodeo-host.sh\fR, \fBcodeo-track.sh\fR, \fBcodeo-serve.sh\fR, \fBcodeo-pool.sh\fR and \fBcodeo-sandbox.sh\fR, the file \fBpool.conf\fR, and the sandbox clones.
+Default \fB${XDG_DATA_HOME:\-~/.local/share}/codeo\fR
+(or legacy \fB~/codeo\fR when it already exists as a
+directory and is not a git checkout).
+Holds \fBcodeo\-container.sh\fR, \fBcodeo\-host.sh\fR, \fBcodeo\-track.sh\fR,
+\fBcodeo\-serve.sh\fR, \fBcodeo\-pool.sh\fR and \fBcodeo\-sandbox.sh\fR,
+the sandbox clones, and \fB.lookup.git\fR,
+the clone used to look up an issue's branch.
+It also holds \fBcodeo\-worktree.sh\fR,
+downloaded the first time a worktree command needs it.
 .TP
-.B $CODEO_HOME/engine
-The saved engine, written by \fBcodeo engine\fR.
+.B $CODEO_SERVE_HOME/.compose\-\fIcontainer\fB.yml
+The Compose file of an issue container's sidecar services,
+written when the project sets \fBcontainer.composeFile\fR.
 .TP
 .B $CODEO_HOME/default
 The saved default kind, written by \fBcodeo default\fR.
 .TP
-.B $CODEO_SERVE_HOME/serve.conf
-Host service role, name and docker configuration written by \fBcodeo serve install\fR or \fBcodeo serve add\fR.
+.B $CODEO_SERVE_HOME/docker\-config/config.json
+On macOS, the Docker configuration with no credential helper that \fBcodeo serve
+install\fR writes for the host service.
 .TP
-.B $CODEO_SERVE_HOME/serve.known_hosts
-SSH host key recorded by \fBcodeo serve install\fR for the home container.
+.B $CODEO_HOME/engine
+The saved engine, written by \fBcodeo engine\fR.
+.TP
+.B $CODEO_SERVE_HOME/pool.conf
+The pool, one host per line (see \fBcodeo serve\fR).
 .TP
 .B $CODEO_SERVE_HOME/pool.known_hosts
 SSH host keys of enrolled pool workers, recorded by \fBcodeo serve add\fR.
 .TP
-.B $CODEO_HOME/docker\-config/config.json
-Per\-command Docker configuration directory used when invoking Docker from helper scripts.
+.B $CODEO_SERVE_HOME/serve.conf
+Host service role, name and docker configuration written by \fBcodeo serve
+install\fR or \fBcodeo serve add\fR.
+A \fBcapabilities=\fIc1,c2\fR line, which \fBinstall\fR keeps,
+gives this machine capability tags.
+.TP
+.B $CODEO_SERVE_HOME/serve.known_hosts
+SSH host key recorded by \fBcodeo serve install\fR for the home container.
+.TP
+.B $CODEO_SERVE_HOME/serve\-projects.conf
+The project mappings \fBserve register\fR records: on a pool host,
+and on the controller by \fBserve sync\fR;
+\fB\-\-project\fR reads it when the registry has no such project.
+.TP
+.B $CODEO_WORKTREE_ROOT
+The worktree root (default \fB$CODEO_HOME/worktrees\fR):
+a bare mirror \fB.mirror\-\fIcodename\fB.git\fR per project,
+the worktrees \fIcodename\fB\-\fIN\fR,
+and for each a record \fB.meta\-\fIcodename\fB\-\fIN\fR of its owner, repository
+and branch.
+.TP
+.B $XDG_CONFIG_HOME/codeo/gate.json
+Your own gate settings, written by \fBcodeo gate config\fR
+(default under \fB~/.config\fR).
+.TP
+.B $XDG_CONFIG_HOME/codeo/privileged.json
+Your permanent opt\-in to the privileged \fBcontainer.*\fR options
+(\fBdockerSocket\fR, \fBdevices\fR, \fBmounts\fR), written by hand
+on the host that starts the container
+(default under \fB~/.config\fR).
+\fBcodeo issue\fR refuses a config that asks for an option not opted in here,
+unless \fB\-\-allow\-privileged\fR is given.
+It is a JSON object keyed by the repository's \fIowner/name\fR in lowercase.
+A value is \fBtrue\fR or \fB{"allowAll":true}\fR, for every option,
+or an object such as
+.RS
+.PP
+.nf
+\fB{"dockerSocket":true,
+ "devices":["/dev/kvm"],
+ "mounts":["~/.config/gcloud"]}\fR
+.fi
+.RE
+.IP
+naming each device and mount source as the config writes it.
+The file must give group and others no access (\fBchmod 600\fR),
+its directory must not be writable by them,
+and neither may be a symbolic link.
+.TP
+.B $XDG_CONFIG_HOME/codeo/projects.json
+The project registry, written by \fBcodeo project\fR
+(default under \fB~/.config\fR).
+.TP
+.B ~/.local/bin/codeo
+The command.
+.TP
+.B ~/.local/share/bash\-completion/completions/codeo
+The bash completion, printed by \fBcodeo completion bash\fR; the install line
+and \fBcodeo update\fR write it.
 .TP
 .B ~/.local/share/man/man1/codeo.1
 This page.
 .TP
-.B ~/.local/share/bash\-completion/completions/codeo
-The bash completion, printed by \fBcodeo completion bash\fR; the install line and \fBcodeo update\fR write it.
-.TP
 .B ~/.local/share/zsh/site\-functions/_codeo
-The zsh completion, printed by \fBcodeo completion zsh\fR; the install line and \fBcodeo update\fR write it.
+The zsh completion, printed by \fBcodeo completion zsh\fR; the install line
+and \fBcodeo update\fR write it.
 .SH EXAMPLES
 .nf
+# Workspaces
 codeo home
+codeo home \-\-verbose
 codeo go 42
+codeo go 42 \-\-caps gpu
 codeo issue 42
 codeo issue 42 \-\-sandbox \-\-yes
+codeo issue 42 \-\-worktree
 codeo shell home
 codeo shell 42
 codeo list \-\-verbose
-codeo serve check
-codeo update \-\-check
 codeo done 42
+
+# Projects and settings
+codeo project add
+codeo project use backend
+codeo engine agy
+
+# Host service and pool
+codeo serve check
+codeo serve add buildbox me@buildbox.example \-\-caps gpu
+codeo serve hosts
+
+# Merge queue
+codeo gate status
+codeo gate run 12 \-\-dry\-run
+
+# Maintenance
+codeo update \-\-check
 codeo help rm
 .fi
 .SH SEE ALSO
 .BR codeo " \-\-help" ,
 .BR codeo\-container.sh " \-\-help" ,
 .BR codeo\-sandbox.sh " \-\-help" ,
+.BR codeo\-worktree.sh " \-\-help" ,
 .BR codeo\-serve.sh " \-\-help" ,
 .BR codeo\-pool.sh " \-\-help" ,
 .BR docker (1),
