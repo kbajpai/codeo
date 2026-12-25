@@ -1368,3 +1368,5 @@
 | `scan:566` | every item decided | scanned | 2026-12-23 |
 | `scan:572` | every item decided | scanned | 2026-12-23 |
 | `issue:606` | Filed 2026-12-25: codeo(1) man page overhaul | ready | 2026-12-25 |
+| `issue:607` | Filed 2026-12-25: remove wiki refresh from /codeo:close and replace /codeo:wiki with /codeo:docs | ready | 2026-12-25 |
+| `issue:608` | Filed 2026-12-25: add /codeo:release skill and codeo release command | backlog | 2026-12-25 |
