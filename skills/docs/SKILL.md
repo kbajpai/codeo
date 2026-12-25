@@ -44,6 +44,10 @@ or 4 report the one `codeo:` line and carry on unguarded.
 A refusal from the role check ends the step. The engineer's words do not lift it; the way forward
 is the container the message names.
 
+**Then look for the old overlay.** When `.codeo/overlays/wiki.md` exists in the project root, print
+`codeo: .codeo/overlays/wiki.md is no longer read — rename it to docs.md (and its role check to --check docs)`
+and stop, before any surface.
+
 **Then read the arguments**: `[docs] [man] [wiki] [--fresh]`. The surfaces named are the ones in
 scope, run in the order `docs`, `man`, `wiki`; with none named, all three are. A request in words
 names its surface the same way ("update the man page" is `man`, "publish the wiki" is `wiki`).
@@ -65,7 +69,7 @@ prints `branch=` and `dir=`; `<wt>` is the `dir=` path from here on. When it fai
 remove the empty directory and skip the other R steps; the wiki surface still runs.
 
 R2. **Audit the docs** (`docs` in scope). Check `README.md` and the docs directory (the config's
-`docsDir`, default `docs`) against the code in `<wt>`. Never the plans directory (`docs/plans/`),
+`docsDir`, default `docs`) against the code in `<wt>`. Never the plans directory (the config's `plansDir`, default `docs/plans/`),
 `CHANGELOG.md` or `.codeo/`. List each drift with its file and the evidence in the code, then edit it
 with the file tools, in `<wt>`. With none, say so.
 
@@ -93,9 +97,11 @@ R5. **Ask: open a pull request, revise, or discard.**
   with the id R4 printed. Only on this yes, given after the diff was shown. On exit 0 relay what it
   printed, the pull request's URL, and go to R6. Exit 3: there was nothing to push; go to R6.
   Exit 21 (push failed) or 22 (pushed, but no pull request): print the line, keep `<wt>`, name it, and
-  offer to run the same `publish` again; do not go to R6 unless a retry succeeds. Exit 2 saying the
+  offer to run the same `publish` again. A retry that succeeds goes to R6; with none, keep `<wt>` and go
+  to the wiki surface (after exit 22 its skip rule applies). Exit 2 saying the
   worktree changed: go back to R4 and ask again. Any other failure, a branch that moved on origin
-  included: print the line, keep `<wt>` and name it.
+  included: print the line, keep `<wt>`, name it and go to the wiki
+  surface.
 - *revise*: make the changes with the file tools and go back to R4.
 - *discard*: go to R6.
 
@@ -130,7 +136,7 @@ only the log files of the background run (step 4) and the diff file of step 6; `
 `<stage>` and `<fresh>`. agy is not confined and runs while `<clone>` exists, so `<clone>` only feeds
 `stage` and nothing is ever diffed or published from it. Every failure below ends in one line:
 <!-- rule: docs-04 -->
-every failure ends in one `codeo:` line with the cause and "run /codeo:docs wiki to retry", never a stack of output.
+every wiki failure ends in one `codeo:` line with the cause and "run /codeo:docs wiki to retry", never a stack of output.
 
 0. **Is publishing on?** Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" settings`. When it prints
    `publish=false`, print one line saying how to turn it on (`"wiki": {"publish": true}` in
@@ -212,8 +218,8 @@ every failure ends in one `codeo:` line with the cause and "run /codeo:docs wiki
 8. **Ask: publish, regenerate or discard.**
    - *publish*: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" publish <fresh> --confirmed --tree <id>`, with the id step 6 printed.
      <!-- rule: docs-03 -->
-     Nothing is pushed without a *publish* answer given after the diff was shown; the push is
-     `wiki.sh publish --confirmed` and nothing else pushes.
+     Nothing is pushed to the wiki without a *publish* answer given after the diff was shown; the push is
+     `wiki.sh publish --confirmed` and nothing else pushes to the wiki.
      Exit 21 has two forms; read the printed line. When it says the outcome is unknown (`the wiki push
      failed and the wiki could not be asked what it holds`), the commit is kept and the wiki may have been
      updated: never offer a retry of `publish` (it would fail with exit 2 or 3); print the line, tell the
@@ -243,17 +249,18 @@ every failure ends in one `codeo:` line with the cause and "run /codeo:docs wiki
 
 ## Closing block
 
-End the run with one closing block (`${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Closing block`) for
-what happened:
+End the run with one closing block (`${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Closing block`): the
+first of these that applies.
 
-- **A pull request was opened** (or the branch pushed without one): the next goal is the refresh
+- **A failure**: the goal is a refresh that finishes, step 1 is the retry the failure line named
+  (`/codeo:docs`, after the one action it asked for), or, for a kept worktree, the path it is at. After exit 22 the branch is pushed: step 1 is opening the pull
+  request from the printed URL, step 2 merging it, step 3 `/codeo:docs wiki`.
+- **A pull request was opened**: the next goal is the refresh
   merged and then in the wiki. Step 1 is merging the pull request, through the project's gate where it
-  has one (after exit 22, opening it from the printed URL first), and step 2 is `/codeo:docs wiki`.
+  has one, and step 2 is `/codeo:docs wiki`.
 - **The wiki was published**: the next goal is the wiki read once on GitHub, step 1 opening
   `https://github.com/<owner>/<name>/wiki` (the `repo.owner` and `repo.name` of the config).
 - **No change or discarded**: nothing further, step 1 is carrying on with the engineer's own work.
-- **A failure**: the goal is a refresh that finishes, step 1 is the retry the failure line named
-  (`/codeo:docs`, after the one action it asked for), or, for a kept worktree, the path it is at.
 
 ## Hand-off
 

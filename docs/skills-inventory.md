@@ -253,9 +253,9 @@ in prose exist (only the script's existence is checked).
 
 - [docs-02] Claude never edits a generated page or the clone; a page is agy's, or it is regenerated.
 
-- [docs-03] Nothing is pushed without a publish answer given after the diff was shown; the push is `wiki.sh publish --confirmed` and nothing else pushes.
+- [docs-03] Nothing is pushed to the wiki without a publish answer given after the diff was shown; the push is `wiki.sh publish --confirmed` and nothing else pushes to the wiki.
 
-- [docs-04] Every failure ends in one `codeo:` line with the cause and "run /codeo:docs wiki to retry", never a stack of output.
+- [docs-04] Every wiki failure ends in one `codeo:` line with the cause and "run /codeo:docs wiki to retry", never a stack of output.
 
 - [docs-05] A refusal from the role check ends the step; no override.
 

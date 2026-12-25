@@ -161,17 +161,29 @@ rule() { grep -F -A4 -- "<!-- rule: docs-$1 -->" "$skill" | tail -n +2; }
 r1=$(rule 01) r2=$(rule 02) r3=$(rule 03) r4=$(rule 04) r5=$(rule 05) r6=$(rule 06) r7=$(rule 07)
 need "$r1" "rule docs-01" 'yes' 'cue' 'no agy call'
 need "$r2" "rule docs-02" 'never edits' 'generated page' 'clone'
-need "$r3" "rule docs-03" 'after the diff was shown' '--confirmed' 'nothing else pushes'
-need "$r4" "rule docs-04" 'one `codeo:` line' 'run /codeo:docs wiki to retry'
+need "$r3" "rule docs-03" 'pushed to the wiki' 'after the diff was shown' '--confirmed' 'nothing else pushes to the wiki'
+need "$r4" "rule docs-04" 'every wiki failure' 'one `codeo:` line' 'run /codeo:docs wiki to retry'
 need "$r5" "rule docs-05" "The engineer's words do not lift it"
 need "$r6" "rule docs-06" 'only through a docs branch' 'never edited' 'base branch' "after the engineer's yes"
 need "$r7" "rule docs-07" 'pushed a docs branch' 'not generated or published'
+
+# A left-over overlay of the old name stops the run before any surface, with wiki.sh's line.
+rename='codeo: .codeo/overlays/wiki.md is no longer read — rename it to docs.md (and its role check to --check docs)'
+guard_part=$(awk '/^## Workflow/{f=1} /^## Repo surfaces/{f=0} f' "$skill")
+need "$guard_part" "the role-guard paragraph" 'When `.codeo/overlays/wiki.md` exists' "$rename" 'stop, before any surface'
+grep -qF -- "${rename#codeo: }" "$repo/scripts/wiki.sh" || check_fail "wiki.sh's refusal is not the skill's line"
+
+# The closing block takes the first that applies.
+closing=$(awk '/^## Closing block/{f=1;next} /^## /{f=0} f' "$skill")
+need "$closing" "the closing block" $'the\nfirst of these that applies'
+[[ $(grep -o '^- \*\*[^*]*\*\*' <<<"$closing" | paste -sd'|') == '- **A failure**|- **A pull request was opened**|- **The wiki was published**|- **No change or discarded**' ]] || check_fail "the closing block's cases are out of order"
+need "$(awk '/^R5\. /{f=1} /^R6\. /{f=0} f' "$skill")" "step R5 without a retry" $'go\n  to the wiki surface (after exit 22 its skip rule applies)'
 
 # The repo steps R1-R6, in order, each with its docs-branch.sh verb.
 rstep() { awk -v n="R$1" '$0 ~ "^" n "\\. \\*\\*" {f=1; print; next} /^R[0-9]+\. \*\*/{f=0} /^## /{f=0} f' "$skill"; }
 for n in 1 2 3 4 5 6; do [[ -n $(rstep "$n") ]] || check_fail "step R$n is missing"; done
 need "$(rstep 1)" "step R1" 'docs-branch.sh" open <wt>' 'mktemp -d' 'TMPDIR'
-need "$(rstep 2)" "step R2" 'README.md' 'docs/plans/' 'CHANGELOG.md' '.codeo/' 'evidence' 'file tools'
+need "$(rstep 2)" "step R2" 'README.md' '`plansDir`' 'docs/plans/' 'CHANGELOG.md' '.codeo/' 'evidence' 'file tools'
 need "$(rstep 3)" "step R3" 'docs-branch.sh" manpages <wt>' 'codeo: no man pages; skipped' 'overlay.sh" docs man' 'there is nothing to rebuild'
 need "$(rstep 4)" "step R4" 'docs-branch.sh" diff <wt>' 'Exit 3' 'docs: binary file:' 'tree: <id>' 'the whole of'
 need "$(rstep 5)" "step R5" 'open a pull request' 'revise' 'discard' 'publish <wt> --confirmed --tree <id>' 'Exit 21' '22' 'keep `<wt>`'
