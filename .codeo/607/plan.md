@@ -8,8 +8,8 @@
 
 ## Where this stands
 
-Round 2, after a send-back from `/codeo:qc` (qc.md round 1). Q8 and Q9 are answered; the round 2
-draft is at `.codeo/607/plan-draft.md`, awaiting approval.
+Round 2 is planned and approved; the three skill leases are held. Next: `/codeo:implement`, once
+the round 2 plan is committed.
 
 ## Questions
 
@@ -137,15 +137,6 @@ to 200 lines · skip leading comment and macro lines, then look.
   `/codeo:close` gets no replacement hint pointing at `/codeo:docs`.
 - The draft was approved by the engineer on 2026-12-25; `engineering:architecture` and `engineering:system-design` were not invoked, since Q1-Q6 had settled the choices.
 
-### Footprint
-
-```
-files:      hooks/home-guard.sh, scripts/docs-branch.sh, scripts/wiki.sh, scripts/doctor.sh, skills/docs/**, skills/wiki/**, skills/close/**, lib/env.sh, lib/extension-points.tsv, .devcontainer/scripts/role.sh, .devcontainer/README.md, .codeo/overlays/docs.md, .codeo/overlays/wiki.md, templates/containers.manifest, docs/wiki.md, docs/home-checkout.md, docs/handoff.md, docs/troubleshooting.md, docs/configuration.md, docs/review-engine.md, docs/setting-up.md, docs/container-templates.md, docs/extension-points.md, docs/skills.md, docs/skills-inventory.md, docs/plans/2026-12-25-codeo-docs-skill-607.md, README.md, CONTRIBUTING.md, tests/home-guard.test.sh, tests/docs-branch.test.sh, tests/docs-skill.test.sh, tests/wiki-skill.test.sh, tests/role.test.sh, tests/role-guard.test.sh, tests/home-sync-overlays.test.sh, tests/inventory.test.sh, tests/agy-cue.test.sh, tests/skills.test.sh, tests/wiki.test.sh, tests/doctor.test.sh, tests/close-skill.test.sh, tests/fixtures/wiki-lib.sh, tests/fixtures/skills-inventory.rules.sha256, changelog.d/607.md, docs/first-workflow.md, docs/clock.md, tests/clock-skills.test.sh, docs/plans/2026-12-25-codeo-docs-skill-607-round-2.md
-wiki:       none
-exclusive:  skill:close, skill:docs, skill:wiki
-sequenced:  beside #606 — templates/containers.manifest (Q6); beside #606 — glob:templates/containers.manifest (Q7)
-```
-
 ## Outcome
 
 **Plan:** `docs/plans/2026-12-25-codeo-docs-skill-607.md` — an implementation plan of seven tasks,
@@ -176,7 +167,36 @@ sequencing after #606.
 **Intake questions resolved:** the role and branch model (Q1), config keys (Q2), man-page discovery
 (Q3) and the engine (Q4).
 
+### Round 2
+2026-12-25
+(send-back from qc.md round 1)
+
+**Plan:** `docs/plans/2026-12-25-codeo-docs-skill-607-round-2.md` — an implementation plan of four
+tasks, approved by the engineer on 2026-12-25. It is left unstaged for the engineer to review and
+commit. The round 1 plan is built and stays as written.
+
+**Decisions**
+- Fix all the optional findings as well as the blocking ones: the `docs-branch.sh` fixes (F6-F8), the
+  skill text (F9, F10) and removing `wiki.sh touched` (F11) (Q8).
+- `manpages` reads the whole file for `.TH` or `.Dd` (Q9).
+- F4, the `GIT_CONFIG_GLOBAL` test failure, predates the branch and stays a follow-up issue.
+- No rule text changes, so the inventory hashes stand.
+
+**Rejected:** a 200-line limit or preamble skipping for man pages; leaving any optional finding.
+
+**Documentation changed:** `docs/first-workflow.md`, `clock.md`, `review-engine.md`, `skills.md`.
+
+### Footprint
+
+```
+files:      hooks/home-guard.sh, scripts/docs-branch.sh, scripts/wiki.sh, scripts/doctor.sh, skills/docs/**, skills/wiki/**, skills/close/**, lib/env.sh, lib/extension-points.tsv, .devcontainer/scripts/role.sh, .devcontainer/README.md, .codeo/overlays/docs.md, .codeo/overlays/wiki.md, templates/containers.manifest, docs/wiki.md, docs/home-checkout.md, docs/handoff.md, docs/troubleshooting.md, docs/configuration.md, docs/review-engine.md, docs/setting-up.md, docs/container-templates.md, docs/extension-points.md, docs/skills.md, docs/skills-inventory.md, docs/plans/2026-12-25-codeo-docs-skill-607.md, README.md, CONTRIBUTING.md, tests/home-guard.test.sh, tests/docs-branch.test.sh, tests/docs-skill.test.sh, tests/wiki-skill.test.sh, tests/role.test.sh, tests/role-guard.test.sh, tests/home-sync-overlays.test.sh, tests/inventory.test.sh, tests/agy-cue.test.sh, tests/skills.test.sh, tests/wiki.test.sh, tests/doctor.test.sh, tests/close-skill.test.sh, tests/fixtures/wiki-lib.sh, tests/fixtures/skills-inventory.rules.sha256, changelog.d/607.md, docs/first-workflow.md, docs/clock.md, tests/clock-skills.test.sh, docs/plans/2026-12-25-codeo-docs-skill-607-round-2.md
+wiki:       none
+exclusive:  skill:close, skill:docs, skill:wiki
+sequenced:  beside #606 — templates/containers.manifest (Q6); beside #606 — glob:templates/containers.manifest (Q7)
+```
+
 ## Log
 - 2026-12-25 — Q1-Q6 raised · cost: codeo 1.9.0 · 2m · fable-5-2 87k in + 507k cached / 5k out · sonnet-5-6 216k in + 562k cached / 13k out · time: model 2m19s · tools 0m03s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m22s · on macos-arm64
 - 2026-12-25 — planned: docs/plans/2026-12-25-codeo-docs-skill-607.md · cost: codeo 1.9.0 · 12m · fable-5-2 87k in + 507k cached / 5k out · sonnet-5-6 310k in + 3.2M cached / 44k out · time: model 5m23s · tools 0m03s · network 0m22s · engineer 5m48s · idle 0m00s · wall 11m36s · on macos-arm64
 - 2026-12-25 — Q8-Q9 raised · cost: codeo 1.9.0 · 2m · fable-5-2 285k in + 903k cached / 7k out · time: model 1m33s · tools 0m03s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m36s · on macos-arm64
+- 2026-12-25 — planned: docs/plans/2026-12-25-codeo-docs-skill-607-round-2.md (engineering skills not invoked: no new component or choice) · cost: codeo 1.9.0 · 10m · fable-5-2 300k in + 2.5M cached / 19k out · sonnet-5-6 295k in + 339k cached / 3k out · time: model 3m29s · tools 0m03s · network 0m09s · engineer 5m59s · idle 0m00s · wall 9m40s · on macos-arm64
