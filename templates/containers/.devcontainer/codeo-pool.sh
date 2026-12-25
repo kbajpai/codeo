@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 39
+# codeo-template: 40
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -86,6 +86,7 @@ ENVIRONMENT
   CODEO_POOL_TIMEOUT seconds a pool host gets to answer holder's lookup before it is abandoned (a positive number of seconds; default 20, 0 and anything else is 20)
   CODEO_TRACK       the codeo-track.sh holder reads the tracking comment with (default: the one beside this script)
   CODEO_REPO_URL    the repository whose issue comments holder reads (default https://github.com/@REPO_SLUG@.git)
+  CODEO_POOL_HOLDER_KIND  set to 1 by codeo so holder prints "<host> worktree" for remote worktree holders
 
 EXAMPLES
   codeo-pool.sh add b eng@192.0.2.10

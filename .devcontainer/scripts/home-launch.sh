@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 17
+# codeo-template: 18
 # The home container's client for the host service (codeo-serve.sh on the host). It asks the host over
 # ssh to start or report an issue's dev container, with the key, known_hosts and client.conf that the
 # host's `codeo-serve.sh install` put on the volume mounted at ~/.config/codeo-serve. It needs only ssh
@@ -63,6 +63,9 @@ ENVIRONMENT
   CODEO_LAUNCH     "caller": start prints "home-launch: left to the caller" and exits 3 before reading any
                    configuration, so a caller that starts the container itself (codeo go) is not preempted;
                    status and ping ignore it, and any other value or none changes nothing
+  CODEO_LAUNCH_RUNTIME  default runtime ("container" or "worktree") when --runtime is not passed
+  CODEO_LAUNCH_HOST     default pool host name when --host is not passed
+  CODEO_LAUNCH_CAPS     default comma-separated capability tags when --caps is not passed
 
 EXAMPLES
   home-launch.sh ping

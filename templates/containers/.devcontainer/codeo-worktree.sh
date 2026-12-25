@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 4
+# codeo-template: 5
 # OS-neutral native git-worktree issue workspace runtime (macOS and Linux, bash 3.2 and BSD portable).
 # Maintains one bare mirror per project under ${CODEO_WORKTREE_ROOT:-$(home_dir)/worktrees} and creates
 # isolated per-issue worktrees at <root>/<codename>-<N> with out-of-tree 0600 metadata (.meta-<codename>-<N>)
@@ -67,6 +67,7 @@ ENVIRONMENT
   CODEO_REPO_URL          origin git URL (default https://github.com/@REPO_SLUG@.git)
   CODEO_PROJECT_CODENAME  project codename override (default @CODENAME@)
   CODEO_TRACK             path to codeo-track.sh (default beside this script)
+  CODEO_WORKTREE_SHELL    shell program for `shell` (default $SHELL, else /bin/bash)
 HELP
 }
 
