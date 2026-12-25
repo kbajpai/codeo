@@ -168,10 +168,14 @@ need "$r6" "rule docs-06" 'only through a docs branch' 'never edited' 'base bran
 need "$r7" "rule docs-07" 'pushed a docs branch' 'not generated or published'
 
 # A left-over overlay of the old name stops the run before any surface, with wiki.sh's line.
-rename='codeo: .codeo/overlays/wiki.md is no longer read — rename it to docs.md (and its role check to --check docs)'
+rename='codeo: .codeo/overlays/wiki.md is no longer read — rename it to docs.md (and its role check to --check docs), and refresh the container files'
 guard_part=$(awk '/^## Workflow/{f=1} /^## Repo surfaces/{f=0} f' "$skill")
 need "$guard_part" "the role-guard paragraph" 'When `.codeo/overlays/wiki.md` exists' "$rename" 'stop, before any surface'
 grep -qF -- "${rename#codeo: }" "$repo/scripts/wiki.sh" || check_fail "wiki.sh's refusal is not the skill's line"
+
+# A role.sh from before this skill answers exit 2, which the overlay passes over: the skill stops.
+need "$guard_part" "the role-guard paragraph" "exits 2 with \`role: unknown skill 'docs'\`" 'refresh the container files' 'containers.sh" --force' 'stop — nothing else is done'
+need "$(awk '/^R5\. /{f=1} /^R6\. /{f=0} f' "$skill")" "step R5" $'Exit 2 saying to\n  run diff again, or that the worktree changed'
 
 # The closing block takes the first that applies.
 closing=$(awk '/^## Closing block/{f=1;next} /^## /{f=0} f' "$skill")

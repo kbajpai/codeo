@@ -166,7 +166,7 @@ doctor_overlays_name_the_wiki_rename() {
     run
     rm -rf .codeo/overlays
     [[ $rc -ne 0 ]] || fail "expected non-zero"
-    grep -qxF 'fail overlays: wiki.md: /codeo:wiki is now /codeo:docs — rename it to docs.md (and its role check to --check docs)' <<<"$out" || fail "no rename row: $out"
+    grep -qxF 'fail overlays: wiki.md: /codeo:wiki is now /codeo:docs — rename it to docs.md (and its role check to --check docs), and refresh the container files' <<<"$out" || fail "no rename row: $out"
 }
 
 doctor_agy_absent_prints_nothing() {

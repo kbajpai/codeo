@@ -40,12 +40,16 @@ Fetch `bash "${CLAUDE_PLUGIN_ROOT}/scripts/overlay.sh" docs role-guard`. On exit
 printed text, which runs the project's role check; when the check refuses, print its one line and
 stop — nothing else is done. On exit 3 there is no guard and the step runs as before. On exit 1, 2
 or 4 report the one `codeo:` line and carry on unguarded.
+One refusal is not the overlay's to pass over: when the check exits 2 with `role: unknown skill 'docs'`,
+the project's `role.sh` predates this skill and cannot guard it. Print
+`codeo: role.sh predates /codeo:docs — refresh the container files with: bash "${CLAUDE_PLUGIN_ROOT}/scripts/containers.sh" --force (it overwrites a locally edited file, so review its diff first)`
+with the plugin root written out, and stop — nothing else is done.
 <!-- rule: docs-05 -->
 A refusal from the role check ends the step. The engineer's words do not lift it; the way forward
 is the container the message names.
 
 **Then look for the old overlay.** When `.codeo/overlays/wiki.md` exists in the project root, print
-`codeo: .codeo/overlays/wiki.md is no longer read — rename it to docs.md (and its role check to --check docs)`
+`codeo: .codeo/overlays/wiki.md is no longer read — rename it to docs.md (and its role check to --check docs), and refresh the container files`
 and stop, before any surface.
 
 **Then read the arguments**: `[docs] [man] [wiki] [--fresh]`. The surfaces named are the ones in
@@ -98,8 +102,8 @@ R5. **Ask: open a pull request, revise, or discard.**
   printed, the pull request's URL, and go to R6. Exit 3: there was nothing to push; go to R6.
   Exit 21 (push failed) or 22 (pushed, but no pull request): print the line, keep `<wt>`, name it, and
   offer to run the same `publish` again. A retry that succeeds goes to R6; with none, keep `<wt>` and go
-  to the wiki surface (after exit 22 its skip rule applies). Exit 2 saying the
-  worktree changed: go back to R4 and ask again. Any other failure, a branch that moved on origin
+  to the wiki surface (after exit 22 its skip rule applies). Exit 2 saying to
+  run diff again, or that the worktree changed (a commit hook's refusal included): go back to R4 and ask again. Any other failure, a branch that moved on origin
   included: print the line, keep `<wt>`, name it and go to the wiki
   surface.
 - *revise*: make the changes with the file tools and go back to R4.

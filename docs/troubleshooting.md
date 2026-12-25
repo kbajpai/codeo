@@ -307,11 +307,11 @@ To skip the sync for one command, set `CODEO_HOME_SYNC=off` in front of it.
 - **Symptom.** `/codeo:docs` or `wiki.sh stage` stops with the line below, and `/codeo:doctor` fails its `overlays` row, naming `wiki.md` and the rename.
 
   ```text
-  codeo: .codeo/overlays/wiki.md is no longer read — rename it to docs.md (and its role check to --check docs)
+  codeo: .codeo/overlays/wiki.md is no longer read — rename it to docs.md (and its role check to --check docs), and refresh the container files
   ```
 
 - **Cause.** The project has an overlay named after the wiki alone. The page list and the role check of `/codeo:docs` are read from `.codeo/overlays/docs.md`, so going on would publish the default pages in place of the project's own.
-- **Fix.** Rename the file to `.codeo/overlays/docs.md`, and in its `role-guard` section change `--check wiki` to `--check docs`. Commit both.
+- **Fix.** Rename the file to `.codeo/overlays/docs.md`, and in its `role-guard` section change `--check wiki` to `--check docs`. Then refresh the container files with `bash <plugin>/scripts/containers.sh --force` (it overwrites a locally edited file, so review its diff first): a `.devcontainer/scripts/role.sh` from before `/codeo:docs` does not know the skill, and `/codeo:docs` stops until it is refreshed. Commit the changes.
 
 **The wiki step says the wiki has no repository.**
 

@@ -72,7 +72,7 @@ stage_refuses_a_leftover_wiki_overlay() {
     dir="$scratch/stage-leftover"
     run_wiki stage "$dir" --fresh
     assert_eq exit 1 "$rc"
-    assert_eq line "codeo: .codeo/overlays/wiki.md is no longer read — rename it to docs.md (and its role check to --check docs)" "$err"
+    assert_eq line "codeo: .codeo/overlays/wiki.md is no longer read — rename it to docs.md (and its role check to --check docs), and refresh the container files" "$err"
     assert_eq no-pages no "$([[ -e "$dir/pages.md" ]] && echo yes || echo no)"
 }
 

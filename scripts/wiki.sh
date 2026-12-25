@@ -192,7 +192,7 @@ page_list() {
     local rc=0 body
     # The overlay of the skill's old name may hold a page list: publishing the default one instead could drop pages.
     [[ ! -e "$CODEO_STATE_DIR/overlays/wiki.md" ]] \
-        || codeo_die ".codeo/overlays/wiki.md is no longer read — rename it to docs.md (and its role check to --check docs)"
+        || codeo_die ".codeo/overlays/wiki.md is no longer read — rename it to docs.md (and its role check to --check docs), and refresh the container files"
     body=$(bash "$CODEO_PLUGIN_ROOT/scripts/overlay.sh" docs pages) || rc=$?
     case "$rc" in
         0) printf '%s\n' "$body" ;;

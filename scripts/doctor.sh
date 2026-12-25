@@ -1342,7 +1342,7 @@ else
         nfiles=$((nfiles + 1))
         skill=$(basename "$f" .md)
         if [[ $skill == wiki ]]; then
-            bad+=("wiki.md: /codeo:wiki is now /codeo:docs — rename it to docs.md (and its role check to --check docs)")
+            bad+=("wiki.md: /codeo:wiki is now /codeo:docs — rename it to docs.md (and its role check to --check docs), and refresh the container files")
             continue
         fi
         known_pts=$(awk -F'\t' -v s="$skill" '$1 == s { print $2 }' "$registry" | paste -sd, - | sed 's/,/, /g')
