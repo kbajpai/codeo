@@ -99,6 +99,7 @@ Q6 in its glob form. Sequencing after #606 would hold this plan's hand-off.
 **Options:** proceed and coordinate · sequence after #606 · re-scope.
 
 **Answer:**
+(chosen at the question prompt, 2026-12-25) Proceed and coordinate.
 
 ## Notes
 
@@ -113,7 +114,7 @@ Q6 in its glob form. Sequencing after #606 would hold this plan's hand-off.
 files:      hooks/home-guard.sh, scripts/docs-branch.sh, scripts/wiki.sh, scripts/doctor.sh, skills/docs/**, skills/wiki/**, skills/close/**, lib/env.sh, lib/extension-points.tsv, .devcontainer/scripts/role.sh, .devcontainer/README.md, .codeo/overlays/docs.md, .codeo/overlays/wiki.md, templates/containers.manifest, docs/wiki.md, docs/home-checkout.md, docs/handoff.md, docs/troubleshooting.md, docs/configuration.md, docs/review-engine.md, docs/setting-up.md, docs/container-templates.md, docs/extension-points.md, docs/skills.md, docs/skills-inventory.md, docs/plans/2026-12-25-codeo-docs-skill-607.md, README.md, CONTRIBUTING.md, tests/home-guard.test.sh, tests/docs-branch.test.sh, tests/docs-skill.test.sh, tests/wiki-skill.test.sh, tests/role.test.sh, tests/role-guard.test.sh, tests/home-sync-overlays.test.sh, tests/inventory.test.sh, tests/agy-cue.test.sh, tests/skills.test.sh, tests/wiki.test.sh, tests/doctor.test.sh, tests/close-skill.test.sh, tests/fixtures/wiki-lib.sh, tests/fixtures/skills-inventory.rules.sha256, changelog.d/607.md
 wiki:       none
 exclusive:  skill:close, skill:docs, skill:wiki
-sequenced:  beside #606 — templates/containers.manifest (Q6)
+sequenced:  beside #606 — templates/containers.manifest (Q6); beside #606 — glob:templates/containers.manifest (Q7)
 ```
 
 ## Outcome
