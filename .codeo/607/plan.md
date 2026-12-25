@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q6 are answered. The plan is being drafted for approval.
+Q1-Q6 are answered and the plan is approved. Checking the footprint before the hand-off.
 
 ## Questions
 
@@ -96,7 +96,16 @@ edits `.devcontainer/scripts/role.sh`, which re-stamps the same manifest. It als
 - Calls made without asking (say so if any is wrong): syntax is
   `/codeo:docs [docs] [man] [wiki] [--fresh]`, all three surfaces when none is named;
   `/codeo:close` gets no replacement hint pointing at `/codeo:docs`.
-- `engineering:*` skills not yet used; nothing drafted.
+- The draft was approved by the engineer on 2026-12-25; `engineering:architecture` and `engineering:system-design` were not invoked, since Q1-Q6 had settled the choices.
+
+### Footprint
+
+```
+files:      hooks/home-guard.sh, scripts/docs-branch.sh, scripts/wiki.sh, scripts/doctor.sh, skills/docs/**, skills/wiki/**, skills/close/**, lib/env.sh, lib/extension-points.tsv, .devcontainer/scripts/role.sh, .devcontainer/README.md, .codeo/overlays/**, templates/containers.manifest, docs/*.md, docs/plans/2026-12-25-codeo-docs-skill-607.md, README.md, CONTRIBUTING.md, tests/**, changelog.d/**
+wiki:       none
+exclusive:  skill:close, skill:docs, skill:wiki
+sequenced:  beside #606 — templates/containers.manifest (Q6)
+```
 
 ## Outcome
 
