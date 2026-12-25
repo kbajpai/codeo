@@ -377,7 +377,7 @@ case_serve_names_who_runs_the_pool_verbs() {
     [[ "$flat" != *"run codeo home first"* ]] || fail "help serve still says run codeo home first"
     h_run "$script" help
     [[ "$h_out" == *"CODEO_POOL_TIMEOUT"* ]] || fail "help does not name CODEO_POOL_TIMEOUT"
-    [[ "$(<"$repo/.devcontainer/codeo.1")" == *"holds"*"\\fIN\\fR is what the holder lookup"* ]] || fail "man page lacks the holds sentence"
+    [[ "$(tr -s ' \n' '  ' <"$repo/.devcontainer/codeo.1")" == *"holds"*"\\fIN\\fR is what the holder lookup"* ]] || fail "man page lacks the holds sentence"
 }
 
 h_norm_login() {
@@ -437,9 +437,9 @@ case_single_home_wording() {
     page=$(tr -s ' \n' '  ' <<<"$page")
     grep -qF 'Ready on the board when a board is configured' <<<"$page" || fail "help go does not say Ready only when a board is configured"
     ! grep -qF 'Backlog' <<<"$page" || fail "help go names Backlog"
-    grep -qF 'when a board is configured' "$repo/templates/containers/.devcontainer/codeo.1" || fail "man page does not say Ready only when a board is configured"
     local man
     man=$(sed -e 's/\\f[BIRP]//g' -e 's/\\-/-/g' "$repo/templates/containers/.devcontainer/codeo.1" | tr -s ' \n' '  ')
+    grep -qF 'when a board is configured' <<<"$man" || fail "man page does not say Ready only when a board is configured"
     local go_needles=(
         'leases and the container start also run in the home'
         "host: line, the pool host's name, the address a single-host service answers on, or local"
@@ -462,6 +462,7 @@ case_single_home_wording() {
     page=$(tr -s ' \n' '  ' <<<"$h_out")
     needle='refuses when a pool host holds the container or did not answer'
     grep -qF -- "$needle" <<<"$page" || fail "help issue lacks: $needle"
+    needle='refuses when a pool host holds the container or worktree, or did not answer'
     grep -qF -- "$needle" <<<"$man" || fail "man page issue lacks: $needle"
     h_run "$script" help
     grep -qF 'the explicit fallback home checkout; without it go and done use the home container' <<<"$h_out" ||
