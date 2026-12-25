@@ -109,6 +109,13 @@ if [[ -z $here || ! -f $here/lib/prompt.sh ]]; then
 fi
 source "$here/lib/prompt.sh"
 source "$here/lib/codename.sh"
+# shellcheck source=../lib/ui.sh
+source "$here/lib/ui.sh"
+
+trap 'ui_cleanup' EXIT
+trap 'ui_cleanup; exit 130' INT
+trap 'ui_cleanup; exit 143' TERM
+init_t0=$SECONDS
 
 usage() {
     echo "usage: codeo-init.sh [--yes] [--codename <name>] [--scope user|project] [--engine claude|agy|both] [--version vX.Y.Z] [--env none|containers] [--suite name:paths:build:test]... [--skip-install]" >&2
@@ -148,10 +155,15 @@ fi
 
 failed=0
 base_unset=0
-say() { printf 'init: %s %s\n' "$1" "$2"; [[ $1 != fail ]] || failed=1; }
-stop() { say fail "$1"; exit 1; }
+say() { ui_spin_stop; printf 'init: %s %s\n' "$1" "$2"; [[ $1 != fail ]] || failed=1; }
+stop() {
+    if [[ -n "${_ui_step_tag:-}" ]]; then ui_step_fail "$_ui_step_tag" "$1"; else ui_spin_stop; fi
+    say fail "$1"
+    exit 1
+}
 
 # 1. The prerequisites: a clone of an existing GitHub repository.
+ui_step_start "[1/6] preflight" "checking git, gh, and repository access..."
 root=$(git rev-parse --show-toplevel 2>/dev/null) || stop "preflight: not inside a git clone; clone your GitHub repository first (codeo does not create it)"
 cd "$root" || exit 1
 url=$(git remote get-url origin 2>/dev/null) || stop "preflight: this clone has no origin remote; the repository must exist on GitHub first (codeo does not create it)"
@@ -162,6 +174,7 @@ command -v jq >/dev/null || stop "preflight: jq is required"
 command -v gh >/dev/null || stop "preflight: gh is required (https://cli.github.com)"
 gh auth status >/dev/null 2>&1 || stop "preflight: gh is not logged in; run gh auth login"
 repo_info=$(gh api "repos/$owner/$repo" --jq '"\(.private) \(.visibility // "")"' 2>/dev/null) || stop "preflight: gh cannot see $owner/$repo; it must already exist and you need access (codeo does not create it)"
+ui_step_done "[1/6] preflight" "$owner/$repo accessible"
 say ok "preflight: $owner/$repo exists and gh can see it"
 if [[ $repo_info == true* || $repo_info == *" private" ]]; then
     echo "init: note: $owner/$repo is private; sign in with gh auth login (or set GH_TOKEN) so codeo and containers can fetch it"
@@ -221,7 +234,9 @@ if [[ ${#suites[@]} == 0 ]] && codeo_interactive; then
 fi
 
 # 3. Install the plugins.
+ui_step_start "[2/6] install" "installing plugins..."
 if ((skip_install)); then
+    ui_step_done "[2/6] install" "skipped (--skip-install)"
     say skip "install: --skip-install"
 else
     args=(--plugin-only)
@@ -229,22 +244,29 @@ else
     [[ -z $engine ]] || args+=(--engine "$engine")
     [[ -z $version ]] || args+=(--version "$version")
     install_err=$(mktemp "${TMPDIR:-/tmp}/codeo-init.err.XXXXXX") || stop "install: cannot create a temporary file"
-    if bash "$here/install.sh" "${args[@]}" >/dev/null 2>"$install_err"; then
+    if CODEO_PROGRESS=0 bash "$here/install.sh" "${args[@]}" >/dev/null 2>"$install_err"; then
         if ((agy_only_install)); then
+            ui_step_done "[2/6] install" "plugins installed (agy)"
             say ok "install: plugins (agy)"
         elif [[ -n $engine ]]; then
+            ui_step_done "[2/6] install" "plugins installed ($scope, engine $engine)"
             say ok "install: plugins ($scope, engine $engine)"
         else
+            ui_step_done "[2/6] install" "plugins installed ($scope)"
             say ok "install: plugins ($scope)"
         fi
     else
-        say fail "install: $(tail -n 1 "$install_err")"
+        inst_tail=$(tail -n 1 "$install_err")
+        ui_step_fail "[2/6] install" "$inst_tail"
+        say fail "install: $inst_tail"
     fi
     rm -f "$install_err"
 fi
 
 # 4. The config.
+ui_step_start "[3/6] config" "configuring .codeo/config.json..."
 if [[ -e .codeo/config.json ]]; then
+    ui_step_done "[3/6] config" "existing config kept"
     say skip "config: .codeo/config.json exists and is kept"
     kept_codename=$(jq -r '.codename // empty' .codeo/config.json 2>/dev/null || true)
     if [[ -n $kept_codename && $kept_codename != "$codename" ]]; then
@@ -260,22 +282,28 @@ if [[ -e .codeo/config.json ]]; then
     fi
 elif setup_err=$(bash "$here/scripts/setup.sh" --codename "$codename" 2>&1 >/dev/null); then
     if [[ $(jq -r .baseBranch .codeo/config.json 2>/dev/null) == TODO-set-me ]]; then
+        ui_step_fail "[3/6] config" "baseBranch is TODO-set-me"
         say fail "config: baseBranch is TODO-set-me (the clone has no origin/HEAD: set baseBranch in .codeo/config.json)"
         base_unset=1
     else
+        ui_step_done "[3/6] config" ".codeo/config.json written"
         say ok "config: .codeo/config.json written"
     fi
 else
-    say fail "config: scripts/setup.sh failed: $(printf '%s' "$setup_err" | tail -n 1); run it directly to see more"
+    setup_tail=$(printf '%s' "$setup_err" | tail -n 1)
+    ui_step_fail "[3/6] config" "setup.sh failed"
+    say fail "config: scripts/setup.sh failed: $setup_tail; run it directly to see more"
 fi
 
 # 5. Suites and the plugin pin, into the config. A suite is name:paths:build:test (the build command
 #    cannot hold a colon, the test command may: name, paths and build are one colon-separated field each and the
 #    test command is the remainder).
+ui_step_start "[4/6] suites" "configuring suites and plugin pin..."
+step4_fail=0
 if [[ -f .codeo/config.json ]]; then
     for s in ${suites[@]+"${suites[@]}"}; do
         IFS=: read -r n p b t <<<"$s"
-        if [[ -z $n || -z $t ]]; then say fail "suite: '$s' is not name:paths:build:test"; continue; fi
+        if [[ -z $n || -z $t ]]; then step4_fail=1; say fail "suite: '$s' is not name:paths:build:test"; continue; fi
         if jq -e --arg n "$n" '.suites | any(.name == $n)' .codeo/config.json >/dev/null; then say skip "suite: $n exists"; continue; fi
         if jq --arg n "$n" --arg p "$p" --arg b "${b:-true}" --arg t "$t" \
             '.suites += [{name:$n, paths:($p | split(",")), build:$b, test:$t, parallel:false}]' .codeo/config.json >.codeo/config.json.new \
@@ -283,18 +311,21 @@ if [[ -f .codeo/config.json ]]; then
             say ok "suite: $n"
         else
             rm -f .codeo/config.json.new
+            step4_fail=1
             say fail "suite: $n: could not write .codeo/config.json"
         fi
     done
     pin_missing=
     [[ $env != containers ]] || pin_missing=$(codeo_pin_missing .codeo/config.json)
     if [[ -n $pin_missing ]]; then
+        ui_spin_start "[4/6] suites  resolving plugin pin..."
         pin=
         if [[ $pin_missing == *ref* ]]; then
             pin=$version
             [[ -n $pin ]] || pin=$(codeo_latest_release "$(codeo_pin_url .codeo/config.json)" || true)
         fi
         if [[ $pin_missing == *ref* && -z $pin ]]; then
+            step4_fail=1
             say fail "config: no codeo release found to pin; set plugin.repo and plugin.ref in .codeo/config.json"
         else
             pin_repo=
@@ -302,8 +333,10 @@ if [[ -f .codeo/config.json ]]; then
             # plugin.sha is recorded beside the plugin.ref written here (and only then), from the repo the pin names.
             pin_sha=
             if [[ -n $pin ]]; then
-                pin_sha=$(codeo_pin_sha "${pin_repo:-$(jq -r '(.plugin | objects | .repo) // ""' .codeo/config.json 2>/dev/null || true)}" "$pin" 2>/dev/null) ||
+                pin_sha=$(codeo_pin_sha "${pin_repo:-$(jq -r '(.plugin | objects | .repo) // ""' .codeo/config.json 2>/dev/null || true)}" "$pin" 2>/dev/null) || {
+                    ui_spin_stop
                     echo "init: note: could not resolve plugin.sha for $pin, so plugin.ref is written alone; add plugin.sha to .codeo/config.json to pin the commit"
+                }
             fi
             if codeo_pin_fill .codeo/config.json "$pin_repo" "$pin" "$pin_sha"; then
                 if [[ -n $pin ]]; then
@@ -312,36 +345,67 @@ if [[ -f .codeo/config.json ]]; then
                     say ok "config: plugin.repo $pin_repo (the container installs it)"
                 fi
             else
+                step4_fail=1
                 say fail "config: cannot write the plugin pin into .codeo/config.json"
             fi
         fi
     fi
 fi
+if ((step4_fail)); then
+    ui_step_fail "[4/6] suites" "failed"
+else
+    ui_step_done "[4/6] suites" "configured"
+fi
 
 # 6. Containers.
+ui_step_start "[5/6] containers" "rendering container files..."
 if [[ $env == containers && -f .codeo/config.json && $base_unset == 0 ]]; then
     if cont_out=$(bash "$here/scripts/containers.sh"); then
         n_wrote=$(printf '%s\n' "$cont_out" | grep -c '^containers: wrote ' || true)
         n_kept=$(printf '%s\n' "$cont_out" | grep -c '^containers: skip ' || true)
         if ((n_wrote == 0)); then
+            ui_step_done "[5/6] containers" "$n_kept kept, none written"
             say skip "containers: $n_kept kept, none written"
         else
+            ui_step_done "[5/6] containers" "$n_wrote written, $n_kept kept"
             say ok "containers: $n_wrote written, $n_kept kept"
         fi
         (( $(codeo_kept_seeds "$cont_out") == 0 )) || echo "init: note: $(codeo_kept_seeds_note)"
         home_cn=$(jq -r '.codename // empty' .codeo/config.json 2>/dev/null || true)
         [[ -z $home_cn ]] || codeo_home_lines "$home_cn" "$root" | sed 's/^/init: note: /'
     else
+        ui_step_fail "[5/6] containers" "scripts/containers.sh failed"
         say fail "containers: scripts/containers.sh failed"
     fi
 elif [[ $base_unset == 1 ]]; then
+    ui_step_done "[5/6] containers" "skipped (baseBranch unset)"
     say skip "containers: baseBranch is not set"
 else
+    ui_step_done "[5/6] containers" "skipped (env is none)"
     say skip "containers: env is none"
 fi
 
 # 7. Doctor.
 if [[ -f .codeo/config.json ]]; then
-    bash "$here/scripts/doctor.sh" || failed=1
+    ui_step_start "[6/6] doctor" "running doctor checks..."
+    ui_spin_stop
+    doc_rc=0
+    CODEO_PROGRESS=0 bash "$here/scripts/doctor.sh" || doc_rc=$?
+    if ((doc_rc == 0)); then
+        ui_step_done "[6/6] doctor" "passed"
+    else
+        failed=1
+        ui_step_fail "[6/6] doctor" "checks failed (fix above and re-run /codeo:doctor)"
+    fi
+else
+    ui_step_start "[6/6] doctor" "skipped (no config.json)"
+    ui_step_done "[6/6] doctor" "skipped"
+fi
+if ((failed)); then
+    ui_done_summary "$((SECONDS - init_t0))" "fix the failures above and re-run codeo-init.sh"
+elif [[ $env == containers ]]; then
+    ui_done_summary "$((SECONDS - init_t0))" "commit .codeo/ and .devcontainer/, then run codeo home"
+else
+    ui_done_summary "$((SECONDS - init_t0))" "commit .codeo/config.json and run /codeo:doctor"
 fi
 exit "$failed"

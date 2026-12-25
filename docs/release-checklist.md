@@ -292,7 +292,7 @@ row.
 
 A pushed tag is never moved. A fix ships as the next version. The tag ruleset's admin bypass would
 let the owner move one by mistake, so this rule is a convention that GitHub does not enforce.
-`publish` is the engineer's action, never an agent's.
+`publish` is the engineer's action, never an agent's. On an interactive terminal, both `prepare` (`[1/5]`–`[5/5]`) and `publish` (`[1/5]`–`[5/5]` for `--dry-run`, `[1/7]`–`[7/7]` for a live release) show live `lib/ui.sh` step progress on stderr (`NO_COLOR=1`, `CODEO_PROGRESS=0|1`) while leaving stdout, exit codes, and plain non-terminal stderr unchanged.
 
 9. Housekeeping, any time after a release: run `bash scripts/prune.sh`; for an issue held back with
    `no removal record`, run `/codeo:cleanup` (it proves a container is gone first), or for a record

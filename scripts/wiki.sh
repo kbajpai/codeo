@@ -103,6 +103,12 @@
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
+# shellcheck source=../lib/ui.sh
+source "$CODEO_PLUGIN_ROOT/lib/ui.sh"
+
+trap 'ui_cleanup' EXIT
+trap 'ui_cleanup; exit 130' INT
+trap 'ui_cleanup; exit 143' TERM
 
 usage() {
     echo "usage: wiki.sh settings | status | stage <dir> [<clone>] [--fresh] | manifest <dir> | generate <dir> | check <pages.json> | touched <N> | clone <dir> | diff <pages.json> <clone> | publish <clone> --confirmed --tree <id> | fingerprint <out-file> <stage> | fingerprint-check <before-file | - | --baseline-text <text>> <stage> | push-url-ok <fetch-url> <push-url> | clean <dir>" >&2
@@ -203,7 +209,12 @@ stage() {
     docs=${docs#./}
     [[ -n "$docs" ]] || docs=.
     ref=origin/$base
-    git -C "$CODEO_PROJECT_ROOT" fetch -q origin "$base" || codeo_die "cannot fetch origin $base"
+    ui_step_start "wiki" "fetching origin/$base..."
+    if ! git -C "$CODEO_PROJECT_ROOT" fetch -q origin "$base"; then
+        ui_step_fail "wiki" "cannot fetch origin $base"
+        codeo_die "cannot fetch origin $base"
+    fi
+    ui_step_done "wiki" "fetched origin/$base"
 
     local -a want=()
     if git -C "$CODEO_PROJECT_ROOT" cat-file -e "$ref:README.md" 2> /dev/null; then
@@ -235,7 +246,7 @@ stage() {
     done < <(git -C "$CODEO_PROJECT_ROOT" --literal-pathspecs ls-tree -r -z "$ref" -- skills)
 
     tree=$(mktemp -d)
-    trap '[[ -z "${tree:-}" ]] || rm -rf -- "$tree"' EXIT
+    trap 'ui_cleanup; [[ -z "${tree:-}" ]] || rm -rf -- "$tree"' EXIT
     if [[ ${#want[@]} -gt 0 ]]; then
         git -C "$CODEO_PROJECT_ROOT" --literal-pathspecs archive --format=tar "$ref" -- "${want[@]}" | tar -x -f - -C "$tree" \
             || codeo_die "cannot read the project's files from $ref"
@@ -548,9 +559,12 @@ clone() {
     owner=$(codeo_cfg_required .repo.owner)
     name=$(codeo_cfg_required .repo.name)
     url=https://github.com/$owner/$name.wiki.git
+    local clone_t0=$SECONDS
+    ui_step_start "[1/2] wiki" "checking wiki remote..."
     rc=0
     errs=$(net_git ls-remote -q -- "$url" HEAD 2>&1 > /dev/null) || rc=$?
     if [[ $rc -ne 0 ]]; then
+        ui_step_fail "[1/2] wiki" "wiki remote check failed"
         if not_found "$errs"; then
             printf "codeo: the wiki has no repository yet — save a first page in GitHub's wiki editor (https://github.com/%s/%s/wiki), then run /codeo:wiki again\n" "$owner" "$name" >&2
             exit 20
@@ -562,16 +576,21 @@ clone() {
         echo "codeo: cannot reach the wiki — $(first_line "$errs" "$rc")" >&2
         exit 1
     fi
+    ui_step_done "[1/2] wiki" "remote reachable"
+    ui_step_start "[2/2] wiki" "cloning wiki repository..."
     rc=0
     # -c core.hooksPath=/dev/null keeps every hook out of the clone, the engineer's global core.hooksPath included (the checkout
     # would run its post-checkout), and, given before the verb, is not written into the clone's config; --template= keeps the
     # init.templateDir hooks out, so a hook found later was planted; --no-tags keeps tags out;
     # --origin origin keeps a global clone.defaultRemoteName from naming the remote something the checks do not know.
     errs=$(net_git -c core.hooksPath=/dev/null -c core.fsmonitor=false clone -q --origin origin --template= --no-tags -- "$url" "$dir" 2>&1 > /dev/null) || rc=$?
-    [[ $rc -eq 0 ]] || {
+    if [[ $rc -ne 0 ]]; then
+        ui_step_fail "[2/2] wiki" "clone failed"
         echo "codeo: cannot clone the wiki — $(first_line "$errs" "$rc")" >&2
         exit 1
-    }
+    fi
+    ui_step_done "[2/2] wiki" "cloned wiki repository"
+    ui_done_summary "$((SECONDS - clone_t0))"
 }
 
 # remote_head <clone>: sets remote_sha and remote_branch to the commit and the branch the wiki's own remote has at HEAD,
@@ -823,43 +842,54 @@ publish() {
         echo "codeo: publishing the wiki needs --confirmed, after the engineer has seen the diff and said yes" >&2
         exit 2
     }
+    local pub_t0=$SECONDS
+    ui_step_start "[1/3] verify" "verifying wiki clone and tree..."
     require_clone "$clone"
     local base short errs count hint
     base=$(codeo_base_branch)
     short=$(git -C "$CODEO_PROJECT_ROOT" rev-parse --short "origin/$base" 2> /dev/null) \
-        || short=$(git -C "$CODEO_PROJECT_ROOT" rev-parse --short HEAD) || codeo_die "cannot name the project commit"
+        || short=$(git -C "$CODEO_PROJECT_ROOT" rev-parse --short HEAD) || { ui_step_fail "[1/3] verify" "cannot name project commit"; codeo_die "cannot name the project commit"; }
     only_pages "$clone"
     [[ -n "$tree_want" ]] || {
+        ui_step_fail "[1/3] verify" "missing --tree"
         echo "codeo: publishing the wiki needs --tree <id>, the tree diff printed for the diff the engineer saw" >&2
         exit 2
     }
     clone_tree "$clone"
     [[ "$clone_tree_id" == "$tree_want" ]] || {
+        ui_step_fail "[1/3] verify" "tree mismatch"
         echo "codeo: the wiki clone no longer holds the pages the diff showed" >&2
         exit 2
     }
-    clone_git "$clone" add -A || codeo_die "cannot stage the pages in the wiki clone"
+    clone_git "$clone" add -A || { ui_step_fail "[1/3] verify" "cannot stage pages"; codeo_die "cannot stage the pages in the wiki clone"; }
     # The tree of the clone's real index, the one the commit takes, so what is committed is what the diff showed.
-    clone_tree_id=$(clone_git "$clone" write-tree 2> /dev/null) || codeo_die "cannot read the tree of the wiki clone $clone"
+    clone_tree_id=$(clone_git "$clone" write-tree 2> /dev/null) || { ui_step_fail "[1/3] verify" "cannot read tree"; codeo_die "cannot read the tree of the wiki clone $clone"; }
     [[ "$clone_tree_id" == "$tree_want" ]] || {
+        ui_step_fail "[1/3] verify" "tree mismatch"
         echo "codeo: the wiki clone no longer holds the pages the diff showed" >&2
         exit 2
     }
+    ui_step_done "[1/3] verify" "clone verified"
+    ui_step_start "[2/3] commit" "committing wiki pages..."
     if ! clone_git "$clone" diff --cached --quiet; then
         count=$(clone_git "$clone" diff --cached --no-renames --name-only -z HEAD | tr -cd '\0' | wc -c | tr -d ' ')
         # useConfigOnly: the identity git is configured with, never one guessed from the host name. No hook runs, the
         # engineer's global core.hooksPath included.
         errs=$(clone_git "$clone" -c user.useConfigOnly=true commit -q --no-verify -m "docs(wiki): refresh from $base at $short" 2>&1) || {
+            ui_step_fail "[2/3] commit" "commit failed"
             hint=
             [[ "$errs" != *[Uu]ser.name* && "$errs" != *[Uu]ser.email* && "$errs" != *"empty ident"* && "$errs" != *"tell me who you are"* && "$errs" != *"unable to auto-detect"* ]] \
                 || hint=" (is user.name and user.email set?)"
             echo "codeo: cannot commit to the wiki clone$hint — $(first_line "$errs")" >&2
             exit 1
         }
+        ui_step_done "[2/3] commit" "committed $count page(s)"
     else
+        ui_step_done "[2/3] commit" "no change"
         echo "wiki: no change"
         return 3
     fi
+    ui_step_start "[3/3] push" "pushing wiki to origin..."
     local rc=0
     errs=$(clone_net_git "$clone" push -q --no-verify origin "HEAD:refs/heads/$remote_branch" 2>&1) || rc=$?
     if [[ $rc -ne 0 ]]; then
@@ -869,19 +899,25 @@ publish() {
         mine=$(clone_git "$clone" rev-parse HEAD)
         now=$(clone_net_git "$clone" ls-remote origin "refs/heads/$remote_branch" 2> /dev/null | awk '{ print $1; exit }') || now=
         if [[ -z "$now" ]]; then
+            ui_step_fail "[3/3] push" "push outcome unknown"
             # The push failed and the remote does not answer: it may have taken the commit. Keep the commit, so a retry from
             # this clone is not made at an old head, and let the engineer look at the wiki.
             echo "codeo: the wiki push failed and the wiki could not be asked what it holds, so the outcome is unknown; the wiki may have been updated, so check the wiki on GitHub before running /codeo:wiki again" >&2
             exit 21
         fi
         if [[ "$now" != "$mine" ]]; then
+            ui_step_fail "[3/3] push" "push refused"
             # Undo the commit, keeping the pages, so the clone is at the wiki's head again and a retry starts clean.
             clone_git "$clone" reset -q --soft HEAD^ 2> /dev/null || true
             echo "codeo: the wiki push was refused — $(first_line "$errs" "$rc")" >&2
             exit 21
         fi
     fi
-    printf 'wiki: published %s page(s) at %s\n' "$count" "$(clone_git "$clone" rev-parse --short HEAD)"
+    local pub_sha
+    pub_sha=$(clone_git "$clone" rev-parse --short HEAD)
+    ui_step_done "[3/3] push" "published $count page(s) at $pub_sha"
+    ui_done_summary "$((SECONDS - pub_t0))"
+    printf 'wiki: published %s page(s) at %s\n' "$count" "$pub_sha"
 }
 
 # hash_stdin: the sha256 of standard input, as one word.

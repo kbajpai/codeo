@@ -56,6 +56,8 @@ source "$plugin_root/lib/engine.sh"
 source "$plugin_root/lib/agy-runs.sh"
 # shellcheck source=../lib/agy-boundary.sh
 source "$plugin_root/lib/agy-boundary.sh"
+# shellcheck source=../lib/ui.sh
+source "$plugin_root/lib/ui.sh"
 
 # agy's flag names, as tests/fixtures/agy/README.md records them for agy 1.5.25, plus --mode (accept-edits, auto, plan) and --disable-slash-commands ("Disable slash command and skill expansion in print mode"), which help.txt there lists too. The prompt is the
 # single argument --print=<prompt>.
@@ -324,10 +326,14 @@ status() {
         installed=yes
     fi
     if [[ "$installed" == yes ]]; then
+        trap 'ui_cleanup' EXIT
+        trap 'ui_cleanup; exit 130' INT
+        trap 'ui_cleanup; exit 143' TERM
         local bin
         secs=${CODEO_STATUS_TIMEOUT:-20}
         [[ "$secs" =~ ^[1-9][0-9]*$ ]] || secs=20
         bin=$(codeo_timeout_bin)
+        ui_step_start "$b" "checking $b sign-in..."
         if [[ "$b" == claude ]]; then
             claude_env_strip
             if [[ -n "$bin" ]]; then
@@ -358,6 +364,11 @@ status() {
                 124 | 137 | 126 | 127) signin=unknown ;;
                 *) signin=no ;;
             esac
+        fi
+        if [[ "$signin" == yes ]]; then
+            ui_step_done "$b" "signed in"
+        else
+            ui_step_fail "$b" "sign-in $signin"
         fi
     fi
     if [[ "$b" == claude ]]; then
@@ -913,6 +924,7 @@ remove_tree() {
 }
 
 cleanup() {
+    ui_cleanup
     # First end the agy child's process group (TERM, then KILL): a sudo -> runuser chain that is still starting
     # is gone before the uid-based steps run, and the group kill cannot reach another user's processes.
     if [[ -n "$child" ]]; then
@@ -1354,7 +1366,7 @@ run() {
         fi
     } >&2
 
-    local rc=0 err_file cause detail
+    local rc=0 err_file cause detail run_t0=$SECONDS
     err_file=$(mktemp)
     err_file_global=$err_file
     local -a group=() argv=()
@@ -1382,6 +1394,7 @@ run() {
         local bin
         bin=$(codeo_timeout_bin)
         claude_env_strip
+        ui_step_start "claude" "running claude review ($point)..."
         if [[ -n "$bin" ]]; then
             (cd "$scratch" && exec env "${claude_strip[@]}" ${group[@]+"${group[@]}"} "$bin" -k 5 "$timeout" "$command" "${argv[@]}") > "$out_file" 2> "$err_file" < /dev/null &
             child=$!
@@ -1395,11 +1408,14 @@ run() {
             child=
         fi
         if [[ $rc -eq 0 ]] && "$valid_fn" "$out_file"; then
+            ui_step_done "claude" "review complete ($point)"
+            ui_done_summary "$((SECONDS - run_t0))"
             codeo_claude_record "$point" "$out_file" "$model" || true
             jq '.structured_output' < "$out_file"
             return 0
         fi
         cause=$(claude_failure_cause "$rc" "$out_file" "$err_file")
+        ui_step_fail "claude" "$cause"
         detail=$(claude_failure_detail "$cause" "$rc" "$out_file" "$err_file")
         if [[ $cause == "unusable output" ]]; then
             detail="$detail; log: $(write_unusable_log "$rc" "$point" "$detail" "$out_file" "$err_file")"
@@ -1455,6 +1471,7 @@ run() {
             echo "codeo: agy boundary not set up: $bfail; running copy-only" >&2
         fi
     fi
+    ui_step_start "agy" "running agy review ($point)..."
     if [[ -n "$boundary_on" ]]; then
         # agy's state lives in the user's home and goes with it: no brain listing, no removal. The
         # prefix is `sudo -n runuser -u <user> -- env -i ...`, so no agy_env_strip either. The user's
@@ -1485,11 +1502,14 @@ run() {
     # The answer is in $out_file; end the user's processes and give the scratch directory back now.
     boundary_down || true
     if [[ $rc -eq 0 ]] && "$valid_fn" "$out_file"; then
+        ui_step_done "agy" "review complete ($point)"
+        ui_done_summary "$((SECONDS - run_t0))"
         codeo_agy_record "$point" "$out_file" "$model" || true
         jq '.structured_output' < "$out_file"
         return 0
     fi
     cause=$(agy_failure_cause "$rc" "$out_file" "$err_file")
+    ui_step_fail "agy" "$cause"
     detail=$(agy_failure_detail "$cause" "$rc" "$out_file" "$err_file")
     if [[ $cause == "unusable output" ]]; then
         detail="$detail; log: $(write_unusable_log "$rc" "$point" "$detail" "$out_file" "$err_file")"
