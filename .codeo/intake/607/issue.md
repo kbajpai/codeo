@@ -1,8 +1,8 @@
-# Issue Draft — issue
+# Issue #607 — issue
 
 ## Outcome
 
-Draft ready for review gate (pending engineer approval).
+Filed as #607 (https://github.com/kbajpai/codeo/issues/607).
 
 - **Title:** Remove wiki refresh from `/codeo:close` and replace `/codeo:wiki` with an independent `/codeo:docs` skill (docs, wiki, and man pages)
 - **Issue Type:** none (user-owned repository)
