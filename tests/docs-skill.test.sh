@@ -177,6 +177,11 @@ grep -qF -- "${rename#codeo: }" "$repo/scripts/wiki.sh" || check_fail "wiki.sh's
 need "$guard_part" "the role-guard paragraph" "exits 2 with \`role: unknown skill 'docs'\`" 'refresh the container files' 'containers.sh" --force' 'stop — nothing else is done'
 need "$(awk '/^R5\. /{f=1} /^R6\. /{f=0} f' "$skill")" "step R5" $'Exit 2 saying to\n  run diff again, or that the worktree changed'
 
+# A role check naming any other skill stops too, after the role.sh case.
+wrong="codeo: .codeo/overlays/docs.md checks the role of '<name>', not docs — change its role check to --check docs"
+need "$guard_part" "the role-guard paragraph" "\`role: unknown skill '<name>'\` for any other name" "$wrong"
+[[ $guard_part == *"unknown skill 'docs'"*'stop — nothing else is done'*"$wrong"*'stop — nothing else is done'* ]] || check_fail "the wrong-skill stop does not follow the unknown skill 'docs' stop"
+
 # The closing block takes the first that applies.
 closing=$(awk '/^## Closing block/{f=1;next} /^## /{f=0} f' "$skill")
 need "$closing" "the closing block" $'the\nfirst of these that applies'
@@ -192,6 +197,13 @@ need "$(rstep 3)" "step R3" 'docs-branch.sh" manpages <wt>' 'codeo: no man pages
 need "$(rstep 4)" "step R4" 'docs-branch.sh" diff <wt>' 'Exit 3' 'docs: binary file:' 'tree: <id>' 'the whole of'
 need "$(rstep 5)" "step R5" 'open a pull request' 'revise' 'discard' 'publish <wt> --confirmed --tree <id>' 'Exit 21' '22' 'keep `<wt>`'
 need "$(rstep 6)" "step R6" 'docs-branch.sh" remove <wt>' 'successful publish' 'no-change diff' '*discard*' 'never after exit 21 or 22'
+need "$(rstep 3)" "step R3" '`(cd <wt> && <command>)`' 'never stays inside `<wt>`'
+need "$(rstep 4)" "step R4" 'Every `docs: ignored, not in the diff:` line' 'ask whether to discard the worktree'
+# <work> goes on every exit, and a kept worktree comes with the command that removes it.
+repo_part=$(awk '/^## Repo surfaces/{f=1} /^## Wiki surface/{f=0} f' "$skill")
+need "$repo_part" "the repo steps" 'wiki.sh" clean <work>` runs whenever the repo steps end' 'after R6, after a failed R1' '`<wt>` is kept and no retry is still on offer'
+need "$(rstep 1)" "step R1" 'clean `<work>`'
+need "$repo_part" "the kept-worktree text" 'Wherever `<wt>` is kept' 'with the plugin root' 'docs-branch.sh" remove <wt>' 'discards what is not committed'
 prev=0
 for needle in 'docs-branch.sh" open' 'docs-branch.sh" manpages' 'docs-branch.sh" diff' 'docs-branch.sh" publish' 'docs-branch.sh" remove' 'wiki.sh" settings'; do
     p=$(grep -nF -- "$needle" "$skill" | head -1 | cut -d: -f1)

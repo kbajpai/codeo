@@ -44,6 +44,10 @@ One refusal is not the overlay's to pass over: when the check exits 2 with `role
 the project's `role.sh` predates this skill and cannot guard it. Print
 `codeo: role.sh predates /codeo:docs — refresh the container files with: bash "${CLAUDE_PLUGIN_ROOT}/scripts/containers.sh" --force (it overwrites a locally edited file, so review its diff first)`
 with the plugin root written out, and stop — nothing else is done.
+When the check exits 2 with `role: unknown skill '<name>'` for any other name, the overlay checks the
+wrong skill. Print
+`codeo: .codeo/overlays/docs.md checks the role of '<name>', not docs — change its role check to --check docs`
+and stop — nothing else is done.
 <!-- rule: docs-05 -->
 A refusal from the role check ends the step. The engineer's words do not lift it; the way forward
 is the container the message names.
@@ -66,11 +70,13 @@ Run R1 to R6 only when `docs` or `man` is in scope. Every git write here is
 the worktree or anywhere else. Edit with the file tools only: the home checkout's edit guard lets them
 write in this worktree. Make `<work>` with `mktemp -d` for the diff and the pull request's body;
 both stay outside the worktree, or they would be committed.
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" clean <work>` runs whenever the repo steps end, whichever
+way: after R6, after a failed R1, and when `<wt>` is kept and no retry is still on offer.
 
 R1. **Open the worktree.** Make `<wt>` with `mktemp -d "${TMPDIR:-/tmp}/codeo-docs-wt.XXXXXX"` and run
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/docs-branch.sh" open <wt>`. It branches from `origin/<base>` and
 prints `branch=` and `dir=`; `<wt>` is the `dir=` path from here on. When it fails, print its line,
-remove the empty directory and skip the other R steps; the wiki surface still runs.
+remove the empty directory, clean `<work>` and skip the other R steps; the wiki surface still runs.
 
 R2. **Audit the docs** (`docs` in scope). Check `README.md` and the docs directory (the config's
 `docsDir`, default `docs`) against the code in `<wt>`. Never the plans directory (the config's `plansDir`, default `docs/plans/`),
@@ -84,15 +90,19 @@ source, list each drift with its file and evidence, and edit.
 <!-- point: docs/man -->
 How generated copies and rebuild commands work here comes from
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/overlay.sh" docs man`: on exit 0 follow the printed text, running
-its commands inside `<wt>`; on exit 3 edit the listed pages as they are, there is nothing to rebuild;
+each of its commands as one call of the form `(cd <wt> && <command>)`, so the session's shell
+never stays inside `<wt>`; on exit 3 edit the listed pages as they are, there is nothing to rebuild;
 on exit 1, 2 or 4 report the one `codeo:` line and do the same.
 
 R4. **Show the diff.** Run
-`bash "${CLAUDE_PLUGIN_ROOT}/scripts/docs-branch.sh" diff <wt> <work>/docs.diff`. Exit 3
-(`docs: no change`): say there is no drift and go to R6. Exit 0: it prints the stat, a
-`docs: binary file:` line per binary file and, last, `tree: <id>`. Read the whole of
-`<work>/docs.diff` (in parts when it is longer than one tool result) and show all of it, with the
-stat and every `docs: binary file:` line, before asking anything. Any other exit: print its line, keep
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/docs-branch.sh" diff <wt> <work>/docs.diff`.
+Every `docs: ignored, not in the diff:` line is shown with the diff: an ignore rule matches that file,
+so no pull request carries it. Exit 3 (`docs: no change`): say there is no drift and go to R6; with
+such lines, show them first and ask whether to discard the worktree, and on a no keep `<wt>`, name it
+and skip to the wiki surface. Exit 0: it prints the stat, a `docs: binary file:` line per binary file
+and, last, `tree: <id>`. Read the whole of `<work>/docs.diff` (in parts when it is longer than one tool
+result) and show all of it, with the stat and every `docs: binary file:` and
+`docs: ignored, not in the diff:` line, before asking anything. Any other exit: print its line, keep
 `<wt>`, name it and skip to the wiki surface.
 
 R5. **Ask: open a pull request, revise, or discard.**
@@ -113,6 +123,10 @@ R6. **Remove the worktree**: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/docs-branch.sh
 discards what was not committed, so run it only after a successful publish, a no-change diff or the
 engineer's *discard*; never after exit 21 or 22, another failure or an unanswered question. Relay a
 `docs: kept` line. Then `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" clean <work>`.
+
+Wherever `<wt>` is kept and named, also print the command that removes it later, with the plugin root
+written out: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/docs-branch.sh" remove <wt>`, and say that it
+discards what is not committed.
 
 ## Wiki surface
 
