@@ -8,8 +8,8 @@
 
 ## Where this stands
 
-Round 2 is stopped at step 2, before the build and the suites: an overlap with #607 needs an answer (Q1). Round 1's
-findings F1-F9 are reported fixed in `8073bb8`; that is not graded yet.
+Round 2 is written under `## Outcome`: back to `/codeo:implement` for F13-F15. Round 1's F1-F9 are fixed. Nothing is
+open.
 
 ## Questions
 
@@ -25,6 +25,7 @@ re-runs `scripts/containers.sh --stamp`. Sequencing holds this issue, which is b
 **Options:** proceed and coordinate (recommended) · sequence after #607 · re-scope.
 
 **Answer:**
+Proceed and coordinate. (The engineer's words in the conversation, transcribed by qc on 2026-12-25.)
 
 ## Notes
 
@@ -112,7 +113,84 @@ same files and cheap to take in the same round.
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 2 — 2026-12-25
+
+Graded base: 087a6b95e18ea2adb146c98cd0a64ee361e8d67f
+
+Graded head `b347a91b` (code as of `8073bb8`; later commits are dossiers). The branch already contained `origin/main`.
+`overlap.sh 606` first printed `#607` on `templates/containers.manifest`; Q1 answered it, and it now prints nothing.
+`overlap.sh --outside 606` printed `tests/env-allow.tsv`. No invariants file, overlay rules, wiki or shared
+environment. Review by Claude.
+
+`scope.sh origin/main HEAD` printed `suite.containers=true`, `suite.shellcheck=true`, `suite.tests=true`,
+`suite.mac=true`. All four builds are `true`. The two shell suites ran side by side, with `CODEO_TEST_JOBS=10`.
+
+| Command | Result |
+|---|---|
+| `bash scripts/containers.sh --check` | exit 0 |
+| `bash tools/shellcheck.sh` | exit 0 |
+| `bash tools/man-embed.sh --check` | exit 0 |
+| `bash tests/run.sh` | exit 1: `failed: script-progress.test.sh` (7 `t_wiki_progress` lines) |
+| `bash tests/mac-check.sh` (on Linux aarch64, bash 5.3.9) | exit 1: the same file, `mac-check: suites FAILED (163s)` |
+| the same two, `GIT_CONFIG_GLOBAL` unset | `all cases passed`; `mac-check: suites ok (161s)`; both exit 0 |
+| `script-progress.test.sh` on a clone of `087a6b95` | exit 1, 7 `FAIL` lines |
+| `mandoc -T lint` on both pages | exit 0, no output |
+| `mandoc -T ascii -O width=80 .devcontainer/codeo.1` | 1136 lines, none over 80 columns |
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| Every command, flag, exit code, variable and file accurately documented | not met | F13-F15 |
+| Help lists every flag; `pool.conf` described as read; completion offers added flags | met | `completion.test.sh`, `codeo-help.test.sh`, `manpage.test.sh` pass; reviewer sourced the bash completion. zsh was not run (not installed). `help update`'s text is wrong, see F13 |
+| `NAME`, `DESCRIPTION`, prose and `EXAMPLES` cover the listed features | met | `manpage.test.sh` |
+| `.SS` subsections; renders cleanly at 80 columns on Linux and macOS | not yet checkable — macOS not rendered | Linux `mandoc` render above; the plan's Task 6 is the engineer's |
+| `mandoc -T lint` prints nothing for both pages | met | the run above |
+| Literal flags and filenames use `\-`; no raw `✓`/`✗` | met | `manpage.test.sh`; no non-ASCII byte in the page |
+| The five check commands pass | not yet checkable — `mac-check.sh` ran only on Linux | all five pass with `GIT_CONFIG_GLOBAL` unset; two fail with it set, on the base too (F10) |
+
+Documentation: `docs/` is unchanged, as the plan says, and nothing read there contradicts the page.
+
+#### Findings
+
+Recap of round 1, checked against the fix's diff: F1 (blocking in round 1) — fixed by 8073bb8. F2 (blocking in round
+1) — fixed by 8073bb8. F3 (blocking in round 1) — fixed by 8073bb8. F4 (blocking in round 1) — fixed by 8073bb8. F5
+(blocking in round 1) — fixed by 8073bb8. F6 (blocking in round 1) — fixed by 8073bb8. F7-F9 (non-blocking) — changed
+by 8073bb8.
+
+Page paths below are `templates/containers/.devcontainer/codeo.1`. F13-F15 were not found in round 1.
+
+- **F13, blocking, implement.** `--cli-only` is said to skip more than it does (`:693-706`, and `help update`): both
+  put the home checkout fast-forward and the drift hints under "unless `--cli-only`". Only `upd_sync_plugin` tests the
+  flag (`codeo:4859`); `upd_sync_homes` and `upd_drift_summary` run regardless (`codeo:5514-5515`). A user passing it
+  to leave the checkout alone still has it fast-forwarded.
+- **F14, blocking, implement.** `OPTIONS --force` (`:811-813`) says removal happens "when the check cannot run",
+  including for a sandbox. `codeo-sandbox.sh:637-662` refuses with `--force` too when the sandbox cannot be started
+  or fetched, or origin cannot be fetched. The `rm` prose also omits that a sandbox is checked (`:341`).
+- **F15, blocking, implement.** `privileged.json`, the permanent opt-in that `--allow-privileged` stands in for
+  (`codeo-container.sh:1246-1263`), is nowhere on the page: not in `FILES`, under `XDG_CONFIG_HOME` or at the option.
+  The first criterion asks for every file.
+- **F16, non-blocking, implement.** `EXIT STATUS` 100 (and `help update`) omits a host plugin or home checkout that
+  would be updated (`codeo:4867,4959,4984`). The `update` section says it.
+- **F17, non-blocking, implement.** Smaller page gaps: the plugin sync happens only in codeo's own repository
+  (`codeo:4859`, checked); `CODEO_HOST` has no entry (read by `codeo-container.sh:299`, checked). Reviewer's, not
+  re-checked: `GH_CONFIG_DIR` and the `GIT_AUTHOR_*` fallbacks have none; `codeo-worktree.sh` is not refreshed by
+  `update`, unsaid; `FILES` omits `container.*` under `.codeo/config.json`; exit 1 of `list` and `serve check`; the
+  `CODEO_SERVE_HOME` default for another project; `gate run --no-merge` also needs `gate.mode` local.
+- **F18, non-blocking, implement.** From `implement.md` round 2's own list, not re-checked here: completion
+  description omits `gate`'s values; `help rm` says less than the page about `--force --container`; `issue` with `gh`
+  and Docker both down on a pooled controller reports `gh`; the `sync` paragraph omits the serve volume refresh;
+  `help gate` omits `CODEO_GATE_HEARTBEAT` and `CODEO_TEST_JOBS`.
+- **F10, non-blocking, plan.** `t_wiki_progress` under `GIT_CONFIG_GLOBAL`, unchanged; not this change's.
+- **F11, non-blocking, plan.** `tests/env-allow.tsv` is still outside the footprint.
+- **F12, non-blocking, implement.** The lint case still skips without `mandoc`; `manpage.test.sh` guards only the dev
+  image.
+
+To change: fix F13-F15 in the template page (and F13's help text), regenerate, and re-run the checks. F16-F17 are text
+in the same files and cheap to take in the same round.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-25 — round 1: back to /codeo:implement, 6 blocking findings · cost: codeo 1.9.0 · 13m · opus-5-6 590k in + 4.2M cached / 34k out · sonnet-5-6 250k in + 1.3M cached / 9k out · time: model 6m33s · tools 6m25s · network 0m31s · engineer 0m00s · idle 0m00s · wall 13m29s · on linux-aarch64
 - 2026-12-25 — round 2 stopped at step 2: Q1 raised (overlap with #607) · cost: codeo 1.9.0 · 0m · opus-5-6 312k in + 682k cached / 3k out · time: model 0m22s · tools 0m08s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m30s · on linux-aarch64
+- 2026-12-25 — round 2: back to implement (F13-F15) · cost: codeo 1.9.0 · 14m · opus-5-6 445k in + 1.3M cached / 20k out · sonnet-5-6 230k in + 2.7M cached / 12k out · time: model 13m38s · tools 0m04s · network 0m11s · engineer 0m00s · idle 0m00s · wall 13m53s · on linux-aarch64
