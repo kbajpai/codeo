@@ -84,10 +84,10 @@ for s in 'criteria.md' 'approved-plan.md' 'conventions.md' 'scripts/review.sh" m
     grep -qF -- "$s" "$file" || fail "implement — no [$s]"
 done
 
-# close has no review point and its wiki step is not one: agy runs there only on the engineer's yes.
+# close has no review point, and agy never runs there.
 file="$plugin_root/skills/close/SKILL.md"
-want='**Engine cue.** This skill has no review point, and its wiki step (13a) is not one either: agy runs there only on the engineer'"'"'s yes at the wiki offer, never on a cue in the invocation. If the engineer'"'"'s words ask for agy, print `codeo: /codeo:close has no review point; say "claude" or leave the cue out` and stop, before anything else is done.'
-grep -qxF -- "$want" "$file" || fail "close — no reworded Engine cue paragraph"
+want='**Engine cue.** This skill has no review point, and agy never runs here. If the engineer'"'"'s words ask for agy, print `codeo: /codeo:close has no review point; say "claude" or leave the cue out` and stop, before anything else is done.'
+grep -qxF -- "$want" "$file" || fail "close — no Engine cue paragraph"
 first=$(awk 'BEGIN{n=0} /^---$/{n++; next} n>=2 && NF{print; exit}' "$file")
 [[ "$first" == "$precedence" ]] || fail "close — precedence sentence is not the first body line"
 

@@ -7,9 +7,9 @@ model: sonnet
 
 Project overlay text adds to or narrows a step; it never overrides a rule marked with a "rule" comment in this file.
 
-**Engine cue.** This skill has no review point, and its wiki step (13a) is not one either: agy runs there only on the engineer's yes at the wiki offer, never on a cue in the invocation. If the engineer's words ask for agy, print `codeo: /codeo:close has no review point; say "claude" or leave the cue out` and stop, before anything else is done.
+**Engine cue.** This skill has no review point, and agy never runs here. If the engineer's words ask for agy, print `codeo: /codeo:close has no review point; say "claude" or leave the cue out` and stop, before anything else is done.
 
-**Host runtime & plugin root.** This skill runs natively on both Claude Code (`claude` mode) and Antigravity (`agy` mode). On Claude Code, `${CLAUDE_PLUGIN_ROOT}` is set by the host; on `agy`, shell commands do not export `CLAUDE_PLUGIN_ROOT` or `PLUGIN_ROOT`, so resolve the plugin root from the directory two levels above this `SKILL.md` (default `${HOME}/.gemini/config/plugins/codeo`, or via `agy plugin list --json`) and substitute it (or prefix `CLAUDE_PLUGIN_ROOT="<path>"`) wherever `${CLAUDE_PLUGIN_ROOT}` appears below. On `agy`, use native tools (`read_file`, `edit_file`, `write_file`, `run_command`, `invoke_subagent`) in place of Claude tool names (`Read`, `Edit`, `Write`, `Bash`, `Agent`), follow chained skills (including `superpowers:*`) by reading their `SKILL.md` directly instead of calling a `Skill` tool, use `run_command` with `WaitMsBeforeAsync` instead of `run_in_background`, and read host-adapted subagent models from `bash "${CLAUDE_PLUGIN_ROOT}/scripts/host.sh" models`. Single-engine isolation is the default: in `claude` mode, cross-engine `agy` calls require explicit opt-in (`CODEO_CROSS_ENGINE=1` or `"review": {"crossEngine": true}` in `.codeo/config.json`; otherwise `review.sh` exits 16 with the single-engine message), and in `agy` mode `claude` is never invoked or required. In `agy` mode, the optional wiki refresh (step 13a) runs natively on `agy`; in `claude` mode it requires explicit cross-engine opt-in.
+**Host runtime & plugin root.** This skill runs natively on both Claude Code (`claude` mode) and Antigravity (`agy` mode). On Claude Code, `${CLAUDE_PLUGIN_ROOT}` is set by the host; on `agy`, shell commands do not export `CLAUDE_PLUGIN_ROOT` or `PLUGIN_ROOT`, so resolve the plugin root from the directory two levels above this `SKILL.md` (default `${HOME}/.gemini/config/plugins/codeo`, or via `agy plugin list --json`) and substitute it (or prefix `CLAUDE_PLUGIN_ROOT="<path>"`) wherever `${CLAUDE_PLUGIN_ROOT}` appears below. On `agy`, use native tools (`read_file`, `edit_file`, `write_file`, `run_command`, `invoke_subagent`) in place of Claude tool names (`Read`, `Edit`, `Write`, `Bash`, `Agent`), follow chained skills (including `superpowers:*`) by reading their `SKILL.md` directly instead of calling a `Skill` tool, use `run_command` with `WaitMsBeforeAsync` instead of `run_in_background`, and read host-adapted subagent models from `bash "${CLAUDE_PLUGIN_ROOT}/scripts/host.sh" models`. Single-engine isolation is the default: in `claude` mode, cross-engine `agy` calls require explicit opt-in (`CODEO_CROSS_ENGINE=1` or `"review": {"crossEngine": true}` in `.codeo/config.json`; otherwise `review.sh` exits 16 with the single-engine message), and in `agy` mode `claude` is never invoked or required.
 
 # Closing the workflow
 
@@ -589,29 +589,6 @@ is the container the message names.
       says nothing about CI; on exit 1, 2 or 4, report the one `codeo:` line it printed and carry
       on. Whatever it shows is reported, never a blocker.
 
-13a. **Offer a wiki refresh** — only when the project publishes one, and never a blocker.
-    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" settings` must print `publish=true`; a failure
-    there is one `codeo:` line, and on to step 14. Then
-    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" touched <PR>`, with `<PR>` the merged pull
-    request's number from step 1's lookup: exit 1, say nothing and go on; exit 2, one `codeo:`
-    line and go on; exit 0, ask in one message: "The merged change touched the docs. Refresh the
-    wiki? (it takes a few minutes; a first publish is better run with `/codeo:wiki`)". On a yes,
-    read `${CLAUDE_PLUGIN_ROOT}/skills/wiki/SKILL.md` and follow its workflow preamble except its role check, and steps 1-9, in place: this skill's own role guard has already passed, so the wiki skill's `wiki/role-guard` point is not fetched or run from here (`/codeo:wiki` run by hand keeps its home-only role check). Also EXCEPT the closing block at the end of its step 9: this skill's own step 17 block replaces it, and no closing block is printed mid-close. The refresh runs before step 14's lease release and holds any lease and the lock for its duration (up to `review.agy.timeout` + 30 s plus the engineer's review of the diff), so a first publish is better run with `/codeo:wiki`. The wiki skill's failure lines take the retry suffix ` — run /codeo:wiki from the home checkout to retry` here, since `/codeo:wiki` is refused in this checkout. A no, or no answer, runs nothing
-    and prints one line: `codeo: wiki not refreshed — run /codeo:wiki when you want it`.
-    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" clean <clone>`,
-    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" clean <stage>`,
-    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" clean <scratch>` and, when the wiki skill's step 6 made one,
-    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" clean <fresh>` (one call per
-    directory the step made, each its own `mktemp -d` under `$TMPDIR`) run on every exit of this step; it never keeps the lock, and a
-    failure never changes whether step 16 runs. The wiki skill's exit 22 (`wiki.sh fingerprint-check`: agy changed something outside its scratch copy)
-    is such a failure: its one `codeo:` line, nothing published, and the close goes on. A re-run of `/codeo:close` after step 16 kept the
-    lock goes through 13a again and asks again: a yes is a refresh, a no costs one line.
-
-    <!-- rule: close-19 -->
-    A failure of the wiki step, whatever its cause (agy not installed, signed out, timed out, a
-    refused input, no wiki repository, a refused push, a declined offer), is one `codeo:` line and
-    the close goes on; nothing in step 13a can keep the lock, skip a release or stop step 14 or 16.
-
 14. **Release what the workflow holds, then confirm and delete the branch.**
     - `bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" lease release-all <N>` — every lease this
       issue holds and every wait it still has queued: the environment, when neither qc nor the
@@ -657,7 +634,7 @@ is the container the message names.
     comment: the earlier comment stands, and the new one records only what is new — the release or
     deletion that failed before, and how it went this time.
 
-    <!-- rule: close-20 -->
+    <!-- rule: close-19 -->
     The workflow ends here, so post its total, once: one Bash command that builds the body and posts it, because shell variables do not survive between Bash calls:
     `BODY=$(mktemp) && bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" run <N> --state merged --comment >"$BODY" && if [[ -s "$BODY" ]]; then bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue comment <N> "$BODY"; fi; rm -f "$BODY"`. The `mktemp` file is outside the working tree and is removed whether or not the post succeeded. A skipped post under `clock.comment: off` is not a failure: the body is empty, nothing is posted and the close carries on.
     Then print the output of `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" run <N> --state merged --chat` in your own message text, which is empty when `clock.chat` is `off`; the workflow summary is printed immediately above the closing block, after the step table. A failed `run` is reported with its one line and never stops the close. Nothing is committed after the merge, so the
@@ -665,7 +642,7 @@ is the container the message names.
     recorded only on its own PR comment line above. A re-run that reaches this point again posts a new
     comment that carries the steps as they now stand: the earlier comment stands, and
     `clock.sh compare` reads the newest.
-    <!-- rule: close-21 -->
+    <!-- rule: close-20 -->
     A failed `run` or post is reported loudly, with the body (or the error) in the report so the engineer can
     post it by hand, and never stops the close, skips a release or keeps the lock.
 
@@ -844,9 +821,9 @@ last, with the signal cleared and its web branches swept, in one command:
 That command does not run `claim.sh --release`, which step 16's does: a stash does not release the claim, since the
 workflow is parked, not finished, and `codeo-claim/<N>` keeps naming the branch `/codeo:init` resumes it on. When the release or a push failed, keep the lock, say what failed, and that running
 `/codeo:close --stash` again in this checkout finishes the stash. When the lock is gone, the workflow
-has ended: post its total, once, as close-20 says for a merge:
+has ended: post its total, once, as close-19 says for a merge:
 one Bash command, body built and posted together:
-`BODY=$(mktemp) && bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" run <N> --state stashed --comment >"$BODY" && if [[ -s "$BODY" ]]; then bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue comment <N> "$BODY"; fi; rm -f "$BODY"` (close-21 applies). A skipped post under `clock.comment: off` is not a failure: the body is empty, nothing is posted and the close carries on.
+`BODY=$(mktemp) && bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" run <N> --state stashed --comment >"$BODY" && if [[ -s "$BODY" ]]; then bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue comment <N> "$BODY"; fi; rm -f "$BODY"` (close-20 applies). A skipped post under `clock.comment: off` is not a failure: the body is empty, nothing is posted and the close carries on.
 Then print the output of `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" run <N> --state stashed --chat` in your own message text, which is empty when `clock.chat` is `off`; the workflow summary is printed immediately above the closing block, after the step table. A failed `run` is reported with its one line and never stops the close. An interrupted stash posts nothing; the re-run does.
 Once the lock is gone, everything
 is pushed, so this checkout holds nothing the branch lacks: say what is left of it as step 17
@@ -896,7 +873,7 @@ close-10 does on the merge path, and running
 
 When the lock is gone, the workflow has ended: post its total, once, as a stash does, with
 one Bash command, body built and posted together:
-`BODY=$(mktemp) && bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" run <N> --state abandoned --comment >"$BODY" && if [[ -s "$BODY" ]]; then bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue comment <N> "$BODY"; fi; rm -f "$BODY"` (close-21 applies). A skipped post under `clock.comment: off` is not a failure: the body is empty, nothing is posted and the close carries on.
+`BODY=$(mktemp) && bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" run <N> --state abandoned --comment >"$BODY" && if [[ -s "$BODY" ]]; then bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue comment <N> "$BODY"; fi; rm -f "$BODY"` (close-20 applies). A skipped post under `clock.comment: off` is not a failure: the body is empty, nothing is posted and the close carries on.
 Then print the output of `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" run <N> --state abandoned --chat` in your own message text, which is empty when `clock.chat` is `off`; the workflow summary is printed immediately above the closing block, after the step table. A failed `run` is reported with its one line and never stops the close. An interrupted abandon posts nothing; the re-run does.
 Once the lock is gone, say what is left of the checkout as step 17 does, by the lock's host, read
 before the lock goes. With the branch kept, the checkout holds nothing the branch lacks. Fetch the project's `close/host-workflow` as step 17 does, with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/overlay.sh" close host-workflow` and its exits handled the same way, and relay the part that is for this exit. When the
@@ -947,7 +924,6 @@ ran.
 - **Moves** the issue's board card through `board.sh`, with a board: In review when the pull
   request opens or is readied again, In progress on a send-back, Ready on a stash, Backlog on an
   abandon, Done once the merge is verified. Each move is part of its step, never a gate on it.
-- **Runs** `wiki.sh` at step 13a; that step may push to `<repo>.wiki.git`, only on the engineer's publish answer, through `/codeo:wiki`'s steps.
 - **Never touches** code, tests, documentation pages, the plan's text, the issue's text, another
   skill's dossier file, or the base branch.
 - **Hands off to** `/codeo:implement` when review asks for changes, the branch conflicts with
@@ -972,7 +948,6 @@ ran.
   after the same confirmation, and except the caller's own `codeo-live/<issue>/<login>/*` live-signal
   branches and its `codeo-claim/<N>` branch, which step 16's `live.sh sweep` and
   `claim.sh --release` delete without asking: they hold an empty signal commit, never work — and never deletes the base branch, force-pushes, or rewrites history.
-- Doesn't edit documentation pages or the wiki's pages: agy writes them, the script mirrors them, and Claude edits nothing there.
 - Doesn't commit to the base branch. Its last commit is on the branch, before the merge.
 - Doesn't start the next workflow. Releasing the lock is the invitation; `/codeo:init` is still
   the engineer's to run.
