@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 is written under `## Outcome`: back to `/codeo:implement` for F13-F15. Round 1's F1-F9 are fixed. Nothing is
+Round 3 is written under `## Outcome`: back to `/codeo:implement` for F19-F21. Round 2's F13-F18 are fixed. Nothing is
 open.
 
 ## Questions
@@ -33,6 +33,9 @@ Proceed and coordinate. (The engineer's words in the conversation, transcribed b
   `t_wiki_progress` fails wherever `GIT_CONFIG_GLOBAL` is set, as this dev container sets it
   (`.devcontainer/devcontainer.json:14`): git then ignores the test's `$HOME/.gitconfig` and its `insteadOf` rewrite.
 - Out of scope, to file later: `codeo gate <Tab>` does not offer `run` or `config`.
+- Out of scope, to file with `/codeo:issue` from a home checkout: `pool_run` sends `--runtime worktree` whenever the
+  pool holder is a worktree, whatever kind flag was given, so `codeo rm <N> --container` (with `--force`, unsaved work
+  too) can remove a pool host's worktree. Found by reading; not run.
 
 ## Outcome
 
@@ -189,8 +192,81 @@ in the same files and cheap to take in the same round.
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 3 — 2026-12-25
+
+Graded base: 087a6b95e18ea2adb146c98cd0a64ee361e8d67f
+
+Graded head `56c192bc` (code as of `11d0e30`). The branch already contained `origin/main`. `overlap.sh 606` printed
+nothing; `overlap.sh --outside 606` printed `tests/env-allow.tsv`. No invariants file, overlay rules, wiki or shared
+environment. Review by Claude.
+
+`scope.sh origin/main HEAD` printed `suite.containers=true`, `suite.shellcheck=true`, `suite.tests=true`,
+`suite.mac=true`. All four builds are `true`. The two shell suites ran side by side, with `CODEO_TEST_JOBS=10`.
+
+| Command | Result |
+|---|---|
+| `bash scripts/containers.sh --check` | exit 0 |
+| `bash tools/shellcheck.sh` | exit 0 |
+| `bash tools/man-embed.sh --check` | exit 0 |
+| `bash tests/run.sh` | exit 1: `failed: script-progress.test.sh` (7 `t_wiki_progress` lines) |
+| `bash tests/mac-check.sh` (on Linux aarch64, bash 5.3.9) | exit 1: the same file, `mac-check: suites FAILED (163s)` |
+| the same two, `GIT_CONFIG_GLOBAL` unset | `all cases passed`; `mac-check: suites ok (161s)`; both exit 0 |
+| `script-progress.test.sh` on a clone of `087a6b95` | exit 1, 7 `FAIL` lines |
+| `mandoc -T lint` on both pages | exit 0, no output |
+| `mandoc -T ascii -O width=80 .devcontainer/codeo.1` | 1208 lines, 1 over 80 columns (F19) |
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| Every command, flag, exit code, variable and file accurately documented | not met | F20, F21 |
+| Help lists every flag; `pool.conf` described as read; completion offers added flags | met | `completion.test.sh`, `codeo-help.test.sh`, `manpage.test.sh` pass. zsh was not run (not installed) |
+| `NAME`, `DESCRIPTION`, prose and `EXAMPLES` cover the listed features | met | `manpage.test.sh` |
+| `.SS` subsections; renders cleanly at 80 columns on Linux and macOS | not met | F19, on Linux; macOS was not rendered |
+| `mandoc -T lint` prints nothing for both pages | met | the run above |
+| Literal flags and filenames use `\-`; no raw `✓`/`✗` | met | `manpage.test.sh`; no non-ASCII byte in the page |
+| The five check commands pass | not yet checkable — `mac-check.sh` ran only on Linux | all five pass with `GIT_CONFIG_GLOBAL` unset; two fail with it set, on the base too (F10) |
+
+Documentation: `docs/` is unchanged, as the plan says.
+
+#### Findings
+
+Recap: F13 (blocking in round 2) — fixed by a2e298d. F14 (blocking in round 2) — fixed by a2e298d and 11d0e30. F15
+(blocking in round 2) — fixed by a2e298d. F16-F18 (non-blocking) — changed by the same two commits.
+
+Page paths below are `templates/containers/.devcontainer/codeo.1`.
+
+- **F19, blocking, implement.** The `privileged.json` example (`:1339-1340`) is joined with `\c` into one unbreakable
+  word and renders 89 columns wide at width 80. Added by `a2e298d`. `manpage.test.sh` renders the page but checks no
+  line width, which is why the suite passes.
+- **F20, blocking, implement.** With the issue's holder on a pool host, the page is wrong about the kind flag
+  (`:370-375`): `rm <N> --container` does not stop when that host has only a worktree. `pool_run` passes `--runtime
+  worktree` whenever the holder is a worktree (`codeo:2924`) and `cmd_rm` returns through it before any kind check, so
+  the worktree is removed, with `--force` even with unsaved work. The behaviour is older than this branch and out of
+  scope (see Notes); the page has to say what happens. Found by reading; not run.
+- **F21, blocking, implement.** `CODEO_GATE_MAC_HOST` (`:1018-1020`) says the gate runs `tests/mac-check.sh` on the
+  Mac. It runs the project's `suites[]` with `runner: "macos"` (`scripts/gate.sh:1447-1461`), and with none matching
+  does not use the Mac. A reader of another project would believe they had Mac coverage. The claim is older than this
+  branch; the first criterion asks for accurate entries.
+- **F22, non-blocking, implement.** `:82-84` says another owner's `<codename>-<N>` container is refused;
+  `resolve_name` ignores it and the new owner-qualified name is used. Older than this branch.
+- **F23, non-blocking, implement.** Reviewer's, not re-checked: `list` sorts by kind group before number and host
+  (`:322-330` and its help); `gate --project` changes to the recorded checkout and exits 2 without one, unsaid;
+  `config set` lists keys without their values; `serve install` needs Docker and the home image; `uninstall` also
+  deletes `docker-config` on macOS; `home`, `go`, `done` also run on an unconfigured host.
+- **F24, non-blocking, implement.** Reviewer's, not re-checked: exit 4 for a bad `CODEO_HOST_MODE` in `gate` and exit 0
+  for `gate watch` on a signal; `help issue`'s pool refusal omits worktrees; `serve add` registering projects, the
+  `CODEO_TRACK` entry, `update --version` keeping the serve or pool script and `.compose-<container>.yml` are unsaid.
+- **F10, non-blocking, plan.** `t_wiki_progress` under `GIT_CONFIG_GLOBAL`, unchanged; not this change's.
+- **F11, non-blocking, plan.** `tests/env-allow.tsv` is still outside the footprint.
+- **F12, non-blocking, implement.** The lint case still skips without `mandoc`.
+
+To change: fix F19-F21 in the template page, add a width check to `manpage.test.sh`, regenerate, and re-run the checks.
+F22-F24 are text in the same files and cheap to take in the same round.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-25 — round 1: back to /codeo:implement, 6 blocking findings · cost: codeo 1.9.0 · 13m · opus-5-6 590k in + 4.2M cached / 34k out · sonnet-5-6 250k in + 1.3M cached / 9k out · time: model 6m33s · tools 6m25s · network 0m31s · engineer 0m00s · idle 0m00s · wall 13m29s · on linux-aarch64
 - 2026-12-25 — round 2 stopped at step 2: Q1 raised (overlap with #607) · cost: codeo 1.9.0 · 0m · opus-5-6 312k in + 682k cached / 3k out · time: model 0m22s · tools 0m08s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m30s · on linux-aarch64
 - 2026-12-25 — round 2: back to implement (F13-F15) · cost: codeo 1.9.0 · 14m · opus-5-6 445k in + 1.3M cached / 20k out · sonnet-5-6 230k in + 2.7M cached / 12k out · time: model 13m38s · tools 0m04s · network 0m11s · engineer 0m00s · idle 0m00s · wall 13m53s · on linux-aarch64
+- 2026-12-25 — round 3: back to implement (F19-F21) · cost: codeo 1.9.0 · 15m · opus-5-6 747k in + 3M cached / 24k out · sonnet-5-6 46k in + 1.8M cached / 8k out · time: model 14m53s · tools 0m06s · network 0m02s · engineer 0m00s · idle 0m00s · wall 15m01s · on linux-aarch64
