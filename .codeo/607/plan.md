@@ -8,8 +8,7 @@
 
 ## Where this stands
 
-Exploration is done; Q1-Q6 are open. No draft until they are answered. An answer of
-"recommended" (or "go with your picks") takes the recommended option.
+Q1-Q6 are answered. The plan is being drafted for approval.
 
 ## Questions
 
@@ -29,6 +28,7 @@ passes `qc-verdict`, so a standalone docs pull request can merge.
 - No role guard: it runs anywhere and only refuses to commit on `main`.
 
 **Answer:**
+(given in chat, 2026-12-25) Recommended: home checkout only, with docs/man edits in a scratch worktree on a docs/ branch and a pull request. Also: "account for home-guard.sh when editing in the scratch worktree, and when running all three scopes, skip the wiki publish step if a docs/man PR was just opened (tell me to run /codeo:docs wiki after it merges so the wiki isn't generated from stale origin/main)."
 
 ### Q2 — Keep the config keys as they are?
 
@@ -38,6 +38,7 @@ passes `qc-verdict`, so a standalone docs pull request can merge.
 configure the wiki surface only, and keep the name `scripts/wiki.sh` · add `docs.*` aliases.
 
 **Answer:**
+(given in chat, 2026-12-25) Recommended: keep the keys and scripts/wiki.sh unchanged.
 
 ### Q3 — How does `/codeo:docs` find a project's man pages?
 
@@ -51,6 +52,7 @@ configure the wiki surface only, and keep the name `scripts/wiki.sh` · add `doc
 - Detection only.
 
 **Answer:**
+(given in chat, 2026-12-25) Recommended: detection plus an optional docs/man overlay point.
 
 ### Q4 — Which engine does the `docs` and `man` audit?
 
@@ -61,6 +63,7 @@ drafts; only `wiki` keeps the `wiki.sh` → agy path with its own yes · route a
 `review.sh`.
 
 **Answer:**
+(given in chat, 2026-12-25) Recommended: the active session audits docs and man; only wiki goes to agy.
 
 ### Q5 — What happens to an adopter's existing `.codeo/overlays/wiki.md`?
 
@@ -74,6 +77,7 @@ pages, which can drop pages from their wiki.
 - `wiki.sh` falls back to `wiki.md`'s `pages` when `docs.md` has none, and `doctor` only warns.
 
 **Answer:**
+(given in chat, 2026-12-25) Recommended: hard rename, with doctor and wiki.sh refusing and saying to rename.
 
 ### Q6 — #606 also changes `templates/containers.manifest`. How should the two be ordered?
 
@@ -85,6 +89,7 @@ edits `.devcontainer/scripts/role.sh`, which re-stamps the same manifest. It als
 `bash scripts/containers.sh --stamp` · sequence after #606 · re-scope.
 
 **Answer:**
+(given in chat, 2026-12-25) Recommended: proceed and coordinate.
 
 ## Notes
 
