@@ -1341,6 +1341,10 @@ else
         [[ -f "$f" ]] || continue
         nfiles=$((nfiles + 1))
         skill=$(basename "$f" .md)
+        if [[ $skill == wiki ]]; then
+            bad+=("wiki.md: /codeo:wiki is now /codeo:docs — rename it to docs.md (and its role check to --check docs), and refresh the container files")
+            continue
+        fi
         known_pts=$(awk -F'\t' -v s="$skill" '$1 == s { print $2 }' "$registry" | paste -sd, - | sed 's/,/, /g')
         if [[ -z "$known_pts" ]]; then
             bad+=("$(basename "$f"): no extension points for skill $skill")
@@ -1460,7 +1464,7 @@ if [[ $config_ok -eq 1 ]] && jq -e '(.wiki // {}) | type == "object" and .publis
             if [[ "$(sed -n 's/^reason=//p' <<<"$wiki_status" | head -n 1)" == credentials ]]; then
                 report ok wiki 'no wiki found, or not reachable without credentials — save a first page, or run `gh auth setup-git`'
             else
-                report ok wiki "no wiki repository yet: save a first page in GitHub's wiki editor, then /codeo:wiki"
+                report ok wiki "no wiki repository yet: save a first page in GitHub's wiki editor, then /codeo:docs wiki"
             fi
             ;;
         *) report unverified wiki "not verified (checked on first use)" ;;

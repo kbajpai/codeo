@@ -118,7 +118,7 @@ grep -qF 'carries the steps as they now stand' "$c" || fail "close: no sentence 
 grep -qF 'the earlier comment stands' "$c" || fail "close: no sentence that the earlier total comment stands"
 grep -qF 'recorded only on its own' "$c" || fail "close: the post-merge phase is not said to be only on its own PR comment"
 # The total waits until the close's own Log line is on disk: it is called after the dossier is written.
-[[ $(grep -c '<!-- rule: close-2[01] -->' "$c") -eq 2 ]] || fail "close: the two new rule markers close-20 and close-21 are not each present"
+[[ $(grep -cE '<!-- rule: close-(19|20) -->' "$c") -eq 2 ]] || fail "close: the two new rule markers close-19 and close-20 are not each present"
 
 # Exits without a clock: each skill names its own at the table step, and the docs list the same ones.
 clockdoc="$root/docs/clock.md"
@@ -236,10 +236,10 @@ done
 hclock=$(grep -F 'The clock tables go above the rule.' "$root/docs/handoff.md")
 grep -qF 'also prints the workflow summary there at its three ends, unless `clock.chat` is `off`' <<<"$hclock" || fail "docs/handoff.md: the clock bullet does not say the workflow summary is unless clock.chat is off"
 
-# docs/skills-inventory.md: rule close-20 follows clock.comment and clock.chat (#463).
-c20=$(grep -F -- '- [close-20] ' "$root/docs/skills-inventory.md")
+# docs/skills-inventory.md: rule close-19 follows clock.comment and clock.chat (#463).
+c19=$(grep -F -- '- [close-19] ' "$root/docs/skills-inventory.md")
 for want in 'clock.sh run <N> --comment' 'only when the body is not empty' '`clock.comment` is `off`' 'clock.sh run <N> --chat' '`clock.chat` is `off`'; do
-    grep -qF -- "$want" <<<"$c20" || fail "skills-inventory close-20: missing '$want'"
+    grep -qF -- "$want" <<<"$c19" || fail "skills-inventory close-19: missing '$want'"
 done
 
 # docs/clock.md: the table gate and the empty config; the changelog notes the stricter arguments (#463).

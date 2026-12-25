@@ -504,6 +504,74 @@ rc=0
 printf '%s' "$(bash_json "$good" "git -C $good status; git -C $bad push")" | env CODEO_DOCKERENV="$scratch_root/no-dockerenv" CODEO_CONTAINERENV="$scratch_root/no-containerenv" bash "$hook" >/dev/null 2>&1 || rc=$?
 assert_eq "exit status" 0 "$rc"
 
+# dwt <name>: a home clone plus a linked worktree of it on docs/refresh-20260101-000000, in a folder
+# without the codename, not yet marked; sets $h and $wt.
+dwt() {
+    h=$(clone "$1" codeo-home main)
+    wt="$scratch_root/$1-wt"
+    git -C "$h" worktree add -q "$wt" -b docs/refresh-20260101-000000
+}
+mark() { : >"$(git -C "$1" rev-parse --absolute-git-dir)/codeo-docs"; }
+# fcheck <want> <label> <cwd> <path>: the decision of every Claude file tool for that path.
+fcheck() {
+    local t out
+    for t in "${tools[@]}"; do
+        out=$(hook "$(file_json "$t" "$3" "$4")")
+        assert_eq "$2 $t" "$1" "$(decision "$out")"
+    done
+}
+
+case_desc=docs_worktree_allows_file_tools
+dwt dw1
+for t in "${tools[@]}"; do
+    out=$(hook "$(file_json "$t" "$h" "$wt/src/a.txt")")
+    assert_eq "unmarked $t" deny "$(decision "$out")"
+    assert_contains "unmarked role $t" "role is stray," "$out"
+done
+mark "$wt"
+fcheck allow "marked" "$h" "$wt/src/a.txt"
+fcheck allow "marked, new file in missing dirs" "$h" "$wt/docs/new/deep.md"
+fcheck allow "marked, relative path" "$wt" "src/a.txt"
+agy_json() { jq -nc --arg c "$1" --arg p "$2" '{cwd: $c, workspacePaths: [$c], toolCall: {name: "write_to_file", args: {TargetFile: $p}}}'; }
+out=$(hook "$(agy_json "$h" "$wt/src/a.txt")" ANTIGRAVITY_CONVERSATION_ID=c)
+assert_eq "agy marked" allow "$(jq -r '.decision // "allow"' <<<"${out:-null}")"
+out=$(hook "$(agy_json "$h" "$h/src/a.txt")" ANTIGRAVITY_CONVERSATION_ID=c)
+assert_eq "agy control: home file" deny "$(jq -r '.decision // "allow"' <<<"${out:-null}")"
+
+case_desc=docs_worktree_exemption_is_narrow
+dwt dw2
+mark "$wt"
+git -C "$wt" checkout -q -b other
+fcheck deny "other branch" "$h" "$wt/src/a.txt"
+git -C "$wt" checkout -q -b docs/refreshed
+fcheck deny "near-miss branch" "$h" "$wt/src/a.txt"
+git -C "$wt" checkout -q --detach
+fcheck deny "detached" "$h" "$wt/src/a.txt"
+h=$(clone dw3 codeo-home docs/refresh-20260101-000000)
+: >"$h/.git/codeo-docs"
+fcheck deny "marker in the main clone" "$h" "$h/src/a.txt"
+dwt dw4
+: >"$h/.git/codeo-docs"
+fcheck deny "marker in the common dir only" "$h" "$wt/src/a.txt"
+dwt dw5
+mark "$wt"
+fcheck deny "the worktree's .git" "$h" "$wt/.git"
+fcheck deny "the worktree's .git, other case" "$h" "$wt/.GIT"
+fcheck deny "under a nested .git" "$h" "$wt/src/.git/config"
+fcheck deny "dot-dot out of the worktree" "$h" "$wt/nope/../../dw5/codeo-home/src/a.txt"
+ln -s "$h/src/a.txt" "$wt/src/link.txt"
+fcheck deny "file symlink into the home checkout" "$h" "$wt/src/link.txt"
+ln -s "$h/src/gone" "$wt/dangling"
+fcheck deny "dangling symlink" "$h" "$wt/dangling/f.txt"
+ln -s "$h/src" "$wt/dirlink"
+fcheck deny "directory symlink into the home checkout" "$h" "$wt/dirlink/a.txt"
+fcheck deny "home checkout beside a marked worktree" "$h" "$h/src/a.txt"
+echo m >>"$wt/src/a.txt"
+for cmd in "git -C $wt commit -am x" "git -C $wt push"; do
+    out=$(hook "$(bash_json "$h" "$cmd")")
+    assert_eq "[$cmd]" deny "$(decision "$out")"
+done
+
 if [[ $failures -gt 0 ]]; then
     echo "$failures assertion(s) failed" >&2
     exit 1

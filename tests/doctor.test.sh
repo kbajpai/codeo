@@ -144,7 +144,7 @@ doctor_wiki_reports_each_state_as_ok() {
     printf '#!/usr/bin/env bash\ncase " $* " in\n    *" ls-remote "*) echo "remote: Repository not found." >&2; exit 128 ;;\nesac\nexec %s "$@"\n' "$(command -v git)" > "$work/gbin/git"
     chmod +x "$work/gbin/git"
     PATH="$work/gbin:$PATH" run
-    grep -qxF "ok wiki: no wiki repository yet: save a first page in GitHub's wiki editor, then /codeo:wiki" <<<"$out" || fail "no missing row: $out"
+    grep -qxF "ok wiki: no wiki repository yet: save a first page in GitHub's wiki editor, then /codeo:docs wiki" <<<"$out" || fail "no missing row: $out"
     [[ $rc -eq $base_rc ]] || fail "a missing wiki changed doctor's exit status: $rc vs $base_rc"
     # No https credentials: GitHub answers a missing wiki with a sign-in challenge, which reads the same way.
     printf '#!/usr/bin/env bash\ncase " $* " in\n    *" ls-remote "*) echo "fatal: could not read Username for '"'"'https://github.com'"'"': terminal prompts disabled" >&2; exit 128 ;;\nesac\nexec %s "$@"\n' "$(command -v git)" > "$work/gbin/git"
@@ -157,6 +157,16 @@ doctor_wiki_reports_each_state_as_ok() {
     grep -qxF 'ok wiki: not verified (checked on first use)' <<<"$out" || fail "no unknown row: $out"
     PATH="$work/tbin:$PATH" run --markdown
     grep -qF '| wiki | ⚠️ |' <<<"$out" || fail "no markdown wiki row: $out"
+}
+
+doctor_overlays_name_the_wiki_rename() {
+    echo "$healthy" > .codeo/config.json
+    mkdir -p .codeo/overlays
+    printf '## wiki-rules\nx\n' > .codeo/overlays/wiki.md
+    run
+    rm -rf .codeo/overlays
+    [[ $rc -ne 0 ]] || fail "expected non-zero"
+    grep -qxF 'fail overlays: wiki.md: /codeo:wiki is now /codeo:docs — rename it to docs.md (and its role check to --check docs), and refresh the container files' <<<"$out" || fail "no rename row: $out"
 }
 
 doctor_agy_absent_prints_nothing() {
@@ -723,6 +733,7 @@ cases=(
     doctor_with_a_todo_config_reports_schema_ok_and_no_priority_labels
     doctor_wiki_prints_no_row_unless_publish_is_true
     doctor_wiki_reports_each_state_as_ok
+    doctor_overlays_name_the_wiki_rename
     doctor_agy_absent_prints_nothing
     doctor_agy_installed_reports_ok
     doctor_agy_configured_but_missing_is_ok_not_fail

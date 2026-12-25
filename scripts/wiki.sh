@@ -48,9 +48,6 @@
 #   wiki.sh check <pages.json>      exit 0 silent when the pages document may be written; otherwise exit 14 and
 #                                   one line "codeo: wiki pages refused — <first problem>". Reads the allowed
 #                                   names from pages.md beside the document, above any "## Guidance" heading.
-#   wiki.sh touched <N>             exit 0 and print "touched" when pull request <N> changes a file under the docs
-#                                   dir other than under the configured plans directory; exit 1 and print nothing when it does not; exit 2
-#                                   and one "codeo:" line when the file list or the config cannot be read.
 #   wiki.sh clone <dir>             clone the wiki (remote= of settings) into <dir>, which must not exist or be
 #                                   empty, with no hook run (git clone -c core.hooksPath=/dev/null -c core.fsmonitor=false, so a global hooksPath's post-checkout does not
 #                                   run) and none copied in (--template=), and no tags. Exit 20 with one line when git says the repository does not
@@ -125,7 +122,7 @@ wiki_fail() {
 codeo_die() { wiki_fail 1 "codeo: $*"; }
 
 usage() {
-    echo "usage: wiki.sh settings | status | stage <dir> [<clone>] [--fresh] | manifest <dir> | generate <dir> | check <pages.json> | touched <N> | clone <dir> | diff <pages.json> <clone> | publish <clone> --confirmed --tree <id> | fingerprint <out-file> <stage> | fingerprint-check <before-file | - | --baseline-text <text>> <stage> | push-url-ok <fetch-url> <push-url> | clean <dir>" >&2
+    echo "usage: wiki.sh settings | status | stage <dir> [<clone>] [--fresh] | manifest <dir> | generate <dir> | check <pages.json> | clone <dir> | diff <pages.json> <clone> | publish <clone> --confirmed --tree <id> | fingerprint <out-file> <stage> | fingerprint-check <before-file | - | --baseline-text <text>> <stage> | push-url-ok <fetch-url> <push-url> | clean <dir>" >&2
     exit 2
 }
 
@@ -190,7 +187,10 @@ page_header='Produce exactly the pages listed below and no others, at most 8 in 
 # page_list: the project's page list, the overlay's or the default.
 page_list() {
     local rc=0 body
-    body=$(bash "$CODEO_PLUGIN_ROOT/scripts/overlay.sh" wiki pages) || rc=$?
+    # The overlay of the skill's old name may hold a page list: publishing the default one instead could drop pages.
+    [[ ! -e "$CODEO_STATE_DIR/overlays/wiki.md" ]] \
+        || codeo_die ".codeo/overlays/wiki.md is no longer read — rename it to docs.md (and its role check to --check docs), and refresh the container files"
+    body=$(bash "$CODEO_PLUGIN_ROOT/scripts/overlay.sh" docs pages) || rc=$?
     case "$rc" in
         0) printf '%s\n' "$body" ;;
         3) cat "$CODEO_PLUGIN_ROOT/lib/wiki/default-pages.txt" ;;
@@ -482,43 +482,6 @@ check() {
     [[ -z "$problem" ]] || refused "$problem"
 }
 
-# touched <N>
-touched() {
-    [[ $# -eq 1 && "$1" =~ ^[0-9]+$ ]] || usage
-    local files docs f plans
-    files=$(bash "$CODEO_PLUGIN_ROOT/scripts/github.sh" pr files "$1" 2> /dev/null) || {
-        echo "codeo: cannot read the files of pull request $1" >&2
-        exit 2
-    }
-    # Under the caller's || this function runs with errexit off, so each setting is checked here: an empty value
-    # would read as the project root and offer a refresh for any Markdown change.
-    docs=$(codeo_docs_dir) || {
-        echo "codeo: cannot read the docs directory from .codeo/config.json" >&2
-        exit 2
-    }
-    docs=${docs%/}
-    docs=${docs#./}
-    plans=$(codeo_plans_dir) || {
-        echo "codeo: cannot read the plans directory from .codeo/config.json" >&2
-        exit 2
-    }
-    plans=${plans%/}
-    plans=${plans#./}
-    while IFS= read -r f; do
-        [[ -n "$f" ]] || continue
-        [[ -z "$plans" || "$f" != "$plans"/* ]] || continue
-        if [[ -z "$docs" || "$docs" == . ]]; then
-            # The project root as docs dir: only Markdown pages, and not plans, dossiers or workflows.
-            [[ "$f" == *.md && "$f" != plans/* && "$f" != .codeo/* && "$f" != .github/* ]] || continue
-        else
-            [[ "$f" == "$docs"/* ]] || continue
-        fi
-        echo touched
-        return 0
-    done <<< "$files"
-    return 1
-}
-
 # net_git <git args>: git with no credential prompt and a time limit (net_limit seconds, default 60) under timeout, or
 # gtimeout when timeout is absent; no limit when neither exists.
 net_git() {
@@ -582,11 +545,11 @@ clone() {
     if [[ $rc -ne 0 ]]; then
         ui_step_fail "[1/2] wiki" "wiki remote check failed"
         if not_found "$errs"; then
-            printf "codeo: the wiki has no repository yet — save a first page in GitHub's wiki editor (https://github.com/%s/%s/wiki), then run /codeo:wiki again\n" "$owner" "$name" >&2
+            printf "codeo: the wiki has no repository yet — save a first page in GitHub's wiki editor (https://github.com/%s/%s/wiki), then run /codeo:docs wiki again\n" "$owner" "$name" >&2
             exit 20
         fi
         if needs_credentials "$errs"; then
-            printf "codeo: the wiki has no repository yet — save a first page in GitHub's wiki editor (https://github.com/%s/%s/wiki), then run /codeo:wiki again; if the wiki already has pages, git has no https credentials for it: run gh auth setup-git\n" "$owner" "$name" >&2
+            printf "codeo: the wiki has no repository yet — save a first page in GitHub's wiki editor (https://github.com/%s/%s/wiki), then run /codeo:docs wiki again; if the wiki already has pages, git has no https credentials for it: run gh auth setup-git\n" "$owner" "$name" >&2
             exit 20
         fi
         echo "codeo: cannot reach the wiki — $(first_line "$errs" "$rc")" >&2
@@ -893,7 +856,7 @@ publish() {
             ui_step_fail "[3/3] push" "push outcome unknown"
             # The push failed and the remote does not answer: it may have taken the commit. Keep the commit, so a retry from
             # this clone is not made at an old head, and let the engineer look at the wiki.
-            echo "codeo: the wiki push failed and the wiki could not be asked what it holds, so the outcome is unknown; the wiki may have been updated, so check the wiki on GitHub before running /codeo:wiki again" >&2
+            echo "codeo: the wiki push failed and the wiki could not be asked what it holds, so the outcome is unknown; the wiki may have been updated, so check the wiki on GitHub before running /codeo:docs wiki again" >&2
             exit 21
         fi
         if [[ "$now" != "$mine" ]]; then
@@ -1271,12 +1234,6 @@ case "${1:-}" in
     status)
         [[ $# -eq 1 ]] || usage
         status
-        ;;
-    touched)
-        shift
-        rc=0
-        touched "$@" || rc=$?
-        exit "$rc"
         ;;
     clone)
         shift

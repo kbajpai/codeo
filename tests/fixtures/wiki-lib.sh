@@ -22,8 +22,8 @@ source "$plugin_root/tests/fixtures/path-without.sh"
 PATH="$(path_without "$scratch/realpath" agy)"
 export PATH
 
-# A registry holding only the row this script reads; the real rows arrive with the wiki skill.
-printf 'wiki\tpages\tdefault\n' > "$scratch/points.tsv"
+# A registry holding only the row this script reads; the real rows arrive with the docs skill.
+printf 'docs\tpages\tdefault\n' > "$scratch/points.tsv"
 export CODEO_EXTENSION_POINTS="$scratch/points.tsv"
 
 failures=0

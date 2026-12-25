@@ -5,6 +5,7 @@
 # refused there, and so are git writes run through Bash / run_command (bash_guard). The role comes from
 # the checkout's own role.sh, never a copy of its rules. Every other role, a path under <root>/.codeo/,
 # a path outside any repository and every failure to find out allows the call: the guard fails open.
+# The file tools may also write in a docs worktree (docs_worktree_p), which /codeo:docs works in.
 # CODEO_HOME_EDITS=allow in the hook's own environment switches it off.
 # An abnormal fail-open (no jq, a role.sh that errors, a command over 16384 characters) still exits 0
 # and in Claude Code says so in a systemMessage; under agy (which fails open on non-zero exit or non-JSON
@@ -40,6 +41,27 @@ in_project_p() {
     a=$(common_dir_of "$1") || return 1
     b=$(common_dir_of "$2") || return 1
     [[ -n $a && $a == "$b" ]]
+}
+
+# docs_worktree_p <root>: succeeds only when <root> is a linked worktree (its git dir is not the common
+# dir) whose git dir holds the codeo-docs marker and whose branch is docs/refresh-*.
+docs_worktree_p() {
+    local gitdir common ref
+    gitdir=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null) || return 1
+    gitdir=$(cd "$gitdir" 2>/dev/null && pwd -P) || return 1
+    common=$(common_dir_of "$1") || return 1
+    [[ -n $gitdir && -n $common && $gitdir != "$common" && -f $gitdir/codeo-docs ]] || return 1
+    ref=$(git -C "$1" symbolic-ref -q HEAD 2>/dev/null) || return 1
+    [[ $ref == refs/heads/docs/refresh-* ]]
+}
+
+# own_file_p <path> <dir> <rest>: succeeds when a write to <path>, split into its existing directory <dir>
+# and the tail <rest>, stays inside the worktree that holds <dir>: no ".." segment, nothing in or at a
+# .git, and the tail does not go through a symlink.
+own_file_p() {
+    local first=${3#/}
+    first=${first%%/*}
+    [[ "/$1/" != */../* && "$3/" != */.[gG][iI][tT]/* && ! -L ${2%/}/$first ]]
 }
 
 # say_not_checking <reason>: prints the one-line notice that a check was skipped, as the systemMessage the
@@ -335,6 +357,8 @@ main() {
     # that does not exist yet could climb out of .codeo/, so it is never exempt.
     [[ "/$rest/" != */../* && "${real%/}$rest" == "$root"/.codeo/* ]] && return 0
     in_project_p "$root" "$proj" || return 0
+    # File tools only: bash_guard has no such exemption.
+    own_file_p "$path" "$real" "$rest" && docs_worktree_p "$root" && return 0
     rc=0
     role=$(guarded_role "$root") || rc=$?
     if [[ $rc == 2 ]]; then

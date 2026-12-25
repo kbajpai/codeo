@@ -1,8 +1,8 @@
 # Skills inventory — the rules that must survive the move
 
 Source: the nine skills: the seven of the pipeline codeo was extracted from (`issue`, `init`, `plan`,
-`implement`, `qc`, `close`, `triage`), read in October 2026, and `cleanup` and `wiki`, which were written for codeo
-and have their own `## cleanup` and `## wiki` sections. This file holds only the generic part.
+`implement`, `qc`, `close`, `triage`), read in October 2026, and `cleanup` and `docs`, which were written for codeo
+and have their own `## cleanup` and `## docs` sections. This file holds only the generic part.
 Anything specific to a project (its paths, tools and domain rules) belongs in that project's own
 repository, never here.
 
@@ -207,11 +207,9 @@ in prose exist (only the script's existence is checked).
 
 - [close-18] Before a moved base is merged, or when the branch already holds it, `base-moved.sh` names the graded files the base changed since; any path is a send-back to `/codeo:implement` as a `— base moved` round, never a merge.
 
-- [close-19] A failure of the wiki step (13a), whatever its cause, is one `codeo:` line and the close goes on; nothing in it can keep the lock, skip a release or stop step 14 or 16.
+- [close-19] At each of the workflow's three ends (after the merged close's step 15 and before step 16, at the end of a completed stash, and at the end of a completed abandon) the workflow's total is built once with `clock.sh run <N> --comment` and posted with `github.sh issue comment` only when the body is not empty: when `clock.comment` is `off` the body is empty, nothing is posted and that is not a failure. The workflow summary (`clock.sh run <N> --chat`) is then printed above the closing block, and is empty when `clock.chat` is `off`. A re-run that reaches the end again posts a new comment and the earlier one stands.
 
-- [close-20] At each of the workflow's three ends (after the merged close's step 15 and before step 16, at the end of a completed stash, and at the end of a completed abandon) the workflow's total is built once with `clock.sh run <N> --comment` and posted with `github.sh issue comment` only when the body is not empty: when `clock.comment` is `off` the body is empty, nothing is posted and that is not a failure. The workflow summary (`clock.sh run <N> --chat`) is then printed above the closing block, and is empty when `clock.chat` is `off`. A re-run that reaches the end again posts a new comment and the earlier one stands.
-
-- [close-21] A failed total run or post is reported loudly with the body (or the error) and never stops the close, skips a release or keeps the lock.
+- [close-20] A failed total run or post is reported loudly with the body (or the error) and never stops the close, skips a release or keeps the lock.
 
 ## triage
 
@@ -247,17 +245,21 @@ in prose exist (only the script's existence is checked).
 
 - [cleanup-04] Print only what the script printed; never build a name or a command in the skill.
 
-## wiki
+## docs
 
-- [wiki-01] The engineer's yes at the step 3 offer is the cue to run agy; no yes, no agy call, and a cue in the invocation is not a yes.
+- [docs-01] The engineer's yes at the step 3 offer is the cue to run agy; no yes, no agy call, and a cue in the invocation is not a yes.
 
-- [wiki-02] Claude never edits a generated page or the clone; a page is agy's, or it is regenerated.
+- [docs-02] Claude never edits a generated page or the clone; a page is agy's, or it is regenerated.
 
-- [wiki-03] Nothing is pushed without a publish answer given after the diff was shown; the push is `wiki.sh publish --confirmed` and nothing else pushes.
+- [docs-03] Nothing is pushed to the wiki without a publish answer given after the diff was shown; the push is `wiki.sh publish --confirmed` and nothing else pushes to the wiki.
 
-- [wiki-04] Every failure ends in one `codeo:` line with the cause and "run /codeo:wiki to retry", never a stack of output.
+- [docs-04] Every wiki failure ends in one `codeo:` line with the cause and "run /codeo:docs wiki to retry", never a stack of output.
 
-- [wiki-05] A refusal from the role check ends the step; no override.
+- [docs-05] A refusal from the role check ends the step; no override.
+
+- [docs-06] The repository changes only through a docs branch: the home checkout is never edited, nothing is committed or pushed to the base branch, and the branch is pushed only after the engineer's yes to the shown diff.
+
+- [docs-07] When this run pushed a docs branch, the wiki is not generated or published.
 
 ## Riskiest places to rewrite (generic and project text interleaved)
 

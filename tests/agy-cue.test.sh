@@ -84,20 +84,20 @@ for s in 'criteria.md' 'approved-plan.md' 'conventions.md' 'scripts/review.sh" m
     grep -qF -- "$s" "$file" || fail "implement — no [$s]"
 done
 
-# close has no review point and its wiki step is not one: agy runs there only on the engineer's yes.
+# close has no review point, and agy never runs there.
 file="$plugin_root/skills/close/SKILL.md"
-want='**Engine cue.** This skill has no review point, and its wiki step (13a) is not one either: agy runs there only on the engineer'"'"'s yes at the wiki offer, never on a cue in the invocation. If the engineer'"'"'s words ask for agy, print `codeo: /codeo:close has no review point; say "claude" or leave the cue out` and stop, before anything else is done.'
-grep -qxF -- "$want" "$file" || fail "close — no reworded Engine cue paragraph"
+want='**Engine cue.** This skill has no review point, and agy never runs here. If the engineer'"'"'s words ask for agy, print `codeo: /codeo:close has no review point; say "claude" or leave the cue out` and stop, before anything else is done.'
+grep -qxF -- "$want" "$file" || fail "close — no Engine cue paragraph"
 first=$(awk 'BEGIN{n=0} /^---$/{n++; next} n>=2 && NF{print; exit}' "$file")
 [[ "$first" == "$precedence" ]] || fail "close — precedence sentence is not the first body line"
 
-# wiki has no review point either, but asks for agy itself, at step 3, on the engineer's yes.
-file="$plugin_root/skills/wiki/SKILL.md"
-want='**Engine cue.** This skill has no review point. agy runs here only on the engineer'"'"'s yes at step 3, never on a cue in the invocation; if the engineer'"'"'s words ask for agy when invoking, say that agy is asked at step 3 and carry on.'
-grep -qxF -- "$want" "$file" || fail "wiki — no Engine cue paragraph"
+# docs has no review point either, but asks for agy itself, at wiki step 3, on the engineer's yes.
+file="$plugin_root/skills/docs/SKILL.md"
+want='**Engine cue.** This skill has no review point. agy runs here only on the engineer'"'"'s yes at wiki step 3, never on a cue in the invocation; if the engineer'"'"'s words ask for agy when invoking, say that agy is asked at wiki step 3 and carry on.'
+grep -qxF -- "$want" "$file" || fail "docs — no Engine cue paragraph"
 first=$(awk 'BEGIN{n=0} /^---$/{n++; next} n>=2 && NF{print; exit}' "$file")
-[[ "$first" == "$precedence" ]] || fail "wiki — precedence sentence is not the first body line"
-grep -qF -- 'scripts/wiki.sh" manifest <stage>' "$file" || fail "wiki — step 3 does not show the manifest through wiki.sh manifest"
+[[ "$first" == "$precedence" ]] || fail "docs — precedence sentence is not the first body line"
+grep -qF -- 'scripts/wiki.sh" manifest <stage>' "$file" || fail "docs — step 3 does not show the manifest through wiki.sh manifest"
 
 if ((failures)); then
     echo "$failures case(s) failed"
