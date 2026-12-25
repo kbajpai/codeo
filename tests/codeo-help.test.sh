@@ -234,7 +234,7 @@ case_every_variable_is_in_some_page() {
             engine) want="CODEO_HOME CODEO_HOST_MODE" ;;
             project) want="" ;;
             update) want="CODEO_HOME CODEO_NO_GH_AUTH CODEO_RAW_URL CODEO_REPO_URL" ;;
-            serve) want="CODEO_HOME CODEO_RAW_URL CODEO_SERVE_HOME CODEO_SERVE_PORT CODEO_NO_GH_AUTH" ;;
+            serve) want="CODEO_HOME CODEO_RAW_URL CODEO_SERVE_HOME CODEO_SERVE_PORT CODEO_NO_GH_AUTH CODEO_POOL_TIMEOUT CODEO_PROGRESS" ;;
             gate) want="CODEO_ROOT CODEO_GATE_MAC_HOST" ;;
             completion) want="" ;;
         esac

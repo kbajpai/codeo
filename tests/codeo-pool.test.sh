@@ -363,7 +363,7 @@ t_an_authorize_only_machine_has_no_local_entry() {
     [[ "$rc" == 1 && "$err" == "pool: this host is a worker (box): run codeo serve hosts on the controller" ]] || fail "legacy worker: rc=$rc err=$err"
     [[ -z "$out" ]] || fail "legacy worker printed: $out"
     printf 'kind=installed\n' >>"$home/serve.conf"
-    run_pool hosts
+    run_pool hosts --plain
     [[ "$out" == $'local eng@host.docker.internal:22\nb eng@10.0.0.5:22' ]] || fail "installed: $out"
 }
 
@@ -406,7 +406,7 @@ t_hosts_on_an_unconfigured_host_lists_the_pool_only() {
     reset
     rm -f "$home/serve.conf" "$home/serve.known_hosts"
     printf 'b eng 10.0.0.5 22\n' >"$home/pool.conf"
-    run_pool hosts
+    run_pool hosts --plain
     [[ "$rc" == 0 && "$out" == "b eng@10.0.0.5:22" ]] || fail "rc=$rc out=$out err=$err"
 }
 
@@ -415,7 +415,7 @@ t_an_install_from_before_kind_keeps_its_local_line() {
     printf 'repo_url=x\nuser=eng\nport=22\nowner=tester\nname=local\n' >"$home/serve.conf"
     run_pool add b eng@10.0.0.5
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
-    run_pool hosts
+    run_pool hosts --plain
     [[ "$out" == $'local eng@host.docker.internal:22\nb eng@10.0.0.5:22' ]] || fail "hosts: $out"
 }
 
@@ -434,7 +434,7 @@ t_a_lone_install_writes_no_pool_conf() {
     [[ "$(<"$POOL_CTL/run_stdin")" == $'0\nhost.docker.internal ssh-ed25519 LOCALHOSTKEY' ]] || fail "stdin: $(<"$POOL_CTL/run_stdin")"
     # The writer removes the file when it has no lines: an empty pool.conf on the volume would send home-launch.sh down the pool path and end it with "no host service configured".
     grep -qF 'rm -f /d/pool.conf' "$POOL_CALLS" || fail "the writer does not remove a stale pool.conf"
-    run_pool hosts
+    run_pool hosts --plain
     [[ "$out" == "local eng@host.docker.internal:22" ]] || fail "hosts: $out"
 }
 
@@ -450,10 +450,10 @@ t_hosts_lists_local_and_pool() {
     run_pool add b eng@10.0.0.5
     answer linux c
     run_pool add c eng@h.example:2200
-    run_pool hosts
+    run_pool hosts --plain
     [[ "$out" == $'local eng@host.docker.internal:22\nb eng@10.0.0.5:22\nc eng@h.example:2200' ]] || fail "out=$out"
     rm -f "$home/serve.conf"
-    run_pool hosts
+    run_pool hosts --plain
     [[ "$out" == $'b eng@10.0.0.5:22\nc eng@h.example:2200' ]] || fail "without serve.conf: out=$out"
 }
 

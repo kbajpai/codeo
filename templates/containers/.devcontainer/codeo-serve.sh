@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# codeo-template: 72
+# codeo-template: 74
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
-# request is one of three fixed phrases; anything else is refused with one line. A malformed request runs no docker or git command, and
+# request is one of five fixed phrases; anything else is refused with one line. A malformed request runs no docker or git command, and
 # a request for a branch the checks cannot find runs only the read-only git checks: a branch not on origin is a
 # refusal, an origin that cannot be reached is a failure. No word of the request
 # reaches a shell: each is checked against a strict rule and then used only as a quoted argument.
@@ -57,6 +57,7 @@ DESCRIPTION
     start <N> <branch> [<project>]           start the dev container of issue N on <branch>
     start-worktree <N> <branch> [<project>]  start a native git worktree of issue N on <branch>
     status <N> [<project>]                   report the dev container or worktree of issue N
+    info                                     report read-only host status (docker, containers, platform, codeo)
     ping                                     answer "serve: ok"
   <N> is a positive integer without a leading zero; <branch> starts with a letter or digit, holds
   only A-Z a-z 0-9 . _ / - and has no "..". A control character, a missing or empty request, an
@@ -734,6 +735,58 @@ do_status() {
     echo "serve: $name missing"
 }
 
+# do_info: read-only host status for `codeo serve hosts` (never calls gh, never mutates anything).
+do_info() {
+    local os arch plat cver="unknown" cand v docker_st="ok" c_run="-" c_stop="-" owner ps_out counts
+    apply_host_env
+    case "$(uname -s 2>/dev/null || true)" in
+        Darwin) os=macos ;;
+        Linux) os=linux ;;
+        *) os=$(uname -s 2>/dev/null | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-') || os=unknown; [[ -n "$os" ]] || os=unknown ;;
+    esac
+    case "$(uname -m 2>/dev/null || true)" in
+        x86_64 | amd64) arch=amd64 ;;
+        aarch64 | arm64) arch=arm64 ;;
+        *) arch=$(uname -m 2>/dev/null | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-') || arch=unknown; [[ -n "$arch" ]] || arch=unknown ;;
+    esac
+    plat="$os/$arch"
+    for cand in "$(dirname -- "$self")/codeo" "${HOME:-}/.local/bin/codeo" "$(command -v codeo 2>/dev/null || true)"; do
+        [[ -n "$cand" && -r "$cand" && -f "$cand" ]] || continue
+        v=$(sed -n -e '/^CODEO_VERSION=/{s///p;q;}' "$cand" 2>/dev/null) || v=""
+        v=${v//$'\r'/}
+        v=${v#\"}; v=${v%\"}; v=${v#\'}; v=${v%\'}
+        if [[ "$v" =~ ^[0-9A-Za-z._-]+$ ]]; then
+            cver=$v
+            break
+        fi
+    done
+    if ! command -v docker >/dev/null 2>&1; then
+        docker_st=missing
+    elif ! docker info >/dev/null 2>&1 </dev/null; then
+        docker_st=unavailable
+    else
+        owner=$(conf_value owner)
+        owner=${owner//$'\r'/}
+        if ps_out=$(docker ps -a --filter 'label=codeo.owner' --filter 'label=codeo.kind' --format $'{{.Label "codeo.owner"}}\t{{.State}}' 2>/dev/null </dev/null); then
+            if [[ -n "$owner" ]]; then
+                counts=$(awk -F'\t' -v want="$owner" '
+                    BEGIN { w = tolower(want); r = 0; s = 0 }
+                    NF >= 2 && tolower($1) == w {
+                        if (tolower($2) == "running") r++; else s++
+                    }
+                    END { printf "%d %d\n", r, s }
+                ' <<<"$ps_out")
+                c_run=${counts%% *}
+                c_stop=${counts#* }
+            fi
+        else
+            docker_st=unavailable
+        fi
+    fi
+    printf 'serve: info\ndocker=%s\nrunning=%s\nstopped=%s\nplatform=%s\ncodeo=%s\n' \
+        "$docker_st" "$c_run" "$c_stop" "$plat" "$cver"
+}
+
 # request: read the request from SSH_ORIGINAL_COMMAND, validate it and run the one fixed operation it names.
 request() {
     local cmd=${SSH_ORIGINAL_COMMAND:-}
@@ -746,6 +799,10 @@ request() {
         ping)
             ((${#words[@]} == 1)) || refuse "ping takes no argument"
             echo "serve: ok"
+            ;;
+        info)
+            ((${#words[@]} == 1)) || refuse "info takes no argument"
+            do_info
             ;;
         status)
             ((${#words[@]} == 2 || ${#words[@]} == 3)) || refuse "usage: status <N> [<project>]"

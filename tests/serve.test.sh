@@ -146,7 +146,11 @@ esac
 STUB
 cat >"$scratch/bin/uname" <<'STUB'
 #!/bin/bash
-cat "$SERVE_CTL/uname" 2>/dev/null || echo Linux
+if [[ "${1:-}" == -m ]]; then
+    cat "$SERVE_CTL/uname_m" 2>/dev/null || echo x86_64
+else
+    cat "$SERVE_CTL/uname" 2>/dev/null || echo Linux
+fi
 STUB
 cat >"$scratch/bin/ssh-keygen" <<'STUB'
 #!/bin/bash
@@ -238,6 +242,59 @@ t_ping_answers_ok() {
     req "  ping  "
     [[ "$rc" == 0 && "$out" == "serve: ok" ]] || fail "padded ping: rc=$rc out=$out"
     expect_refused "ping now"
+}
+
+t_info_reports_healthy_host_and_caller_containers_across_projects() {
+    # Mixed owners and case-insensitive match for serve.conf owner=tester across multiple projects.
+    printf 'tester\trunning\nTester\trunning\ntester\texited\nalice\trunning\n\trunning\n' >"$SERVE_CTL/ps"
+    printf 'Darwin\n' >"$SERVE_CTL/uname"
+    printf 'arm64\n' >"$SERVE_CTL/uname_m"
+    local gh_dir="$scratch/info-nogh" gh_log="$scratch/info-gh.log"
+    rm -rf "$gh_dir" "$gh_log"
+    mkdir -p "$gh_dir"
+    printf '#!/bin/bash\necho "gh $*" >>%q\nexit 99\n' "$gh_log" >"$gh_dir/gh"
+    chmod +x "$gh_dir/gh"
+    run_path="$gh_dir:$scratch/bin:$PATH" req "info"
+    run_path=""
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    [[ ! -s "$gh_log" ]] || fail "info called gh: $(<"$gh_log")"
+    local expected_ver
+    expected_ver=$(sed -n 's/^CODEO_VERSION=//p' "$repo/.devcontainer/codeo" | head -n 1)
+    [[ "$out" == *"serve: info"* ]] || fail "missing header: $out"
+    [[ "$out" == *"docker=ok"* ]] || fail "missing docker=ok: $out"
+    [[ "$out" == *"running=2"* ]] || fail "expected running=2: $out"
+    [[ "$out" == *"stopped=1"* ]] || fail "expected stopped=1: $out"
+    [[ "$out" == *"platform=macos/arm64"* ]] || fail "expected platform=macos/arm64: $out"
+    [[ "$out" == *"codeo=$expected_ver"* ]] || fail "expected codeo=$expected_ver: $out"
+    grep -qF -- '--filter label=codeo.owner --filter label=codeo.kind' "$calls" ||
+        fail "info did not filter by both codeo.owner and codeo.kind (ephemeral helpers would self-count): $(<"$calls")"
+}
+
+t_info_reports_zero_containers_and_missing_or_unavailable_docker() {
+    : >"$SERVE_CTL/ps"
+    printf 'Linux\n' >"$SERVE_CTL/uname"
+    printf 'x86_64\n' >"$SERVE_CTL/uname_m"
+    req "info"
+    [[ "$rc" == 0 && "$out" == *"docker=ok"* && "$out" == *"running=0"* && "$out" == *"stopped=0"* && "$out" == *"platform=linux/amd64"* ]] ||
+        fail "zero containers: rc=$rc out=$out err=$err"
+
+    echo 1 >"$SERVE_CTL/docker_info_rc"
+    req "info"
+    rm -f "$SERVE_CTL/docker_info_rc"
+    [[ "$rc" == 0 && "$out" == *"docker=unavailable"* && "$out" == *"running=-"* && "$out" == *"stopped=-"* ]] ||
+        fail "docker unavailable: rc=$rc out=$out err=$err"
+
+    local nodock
+    nodock=$(mk_nodocker)
+    run_path="$nodock" req "info"
+    run_path=""
+    [[ "$rc" == 0 && "$out" == *"docker=missing"* && "$out" == *"running=-"* && "$out" == *"stopped=-"* ]] ||
+        fail "docker missing: rc=$rc out=$out err=$err"
+}
+
+t_info_refuses_extra_arguments() {
+    expect_refused "info extra"
+    expect_refused "info --json"
 }
 
 t_start_rejects_bad_number() {
@@ -2730,6 +2787,9 @@ cases=(
     t_starts_for_different_issues_do_not_block_each_other
     t_start_under_local_exports_a_dotted_mixed_case_hostname
     t_ping_answers_ok
+    t_info_reports_healthy_host_and_caller_containers_across_projects
+    t_info_reports_zero_containers_and_missing_or_unavailable_docker
+    t_info_refuses_extra_arguments
     t_start_rejects_bad_number
     t_start_rejects_bad_branch
     t_start_rejects_extra_words

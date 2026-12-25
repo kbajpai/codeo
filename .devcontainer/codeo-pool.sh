@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 40
+# codeo-template: 43
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -7,8 +7,9 @@
 # material and host data reach docker only on stdin, to a constant script; nothing from pool.conf reaches a shell
 # unquoted (each field is checked against a strict rule on every read).
 #
-#   codeo-pool.sh add <name> <user>@<address>[:<port>] [--caps <c1,c2,...>] | remove <name> | hosts | sync | holder [--kind] <N> | run [--project <cn>] [--runtime container|worktree] <host> shell|rm|open-path <N> [--force] | start [--project <cn>] [--runtime container|worktree] <host> <N> <branch> | pick [--host <name>] [--caps <c1,c2,...>] | list [--verbose]
+#   codeo-pool.sh add <name> <user>@<address>[:<port>] [--caps <c1,c2,...>] | remove <name> | hosts [--plain] | sync | holder [--kind] <N> | run [--project <cn>] [--runtime container|worktree] <host> shell|rm|open-path <N> [--force] | start [--project <cn>] [--runtime container|worktree] <host> <N> <branch> | pick [--host <name>] [--caps <c1,c2,...>] | list [--verbose]
 set -euo pipefail
+_pool_orig_locale=${LC_ALL:-${LC_CTYPE:-${LANG:-}}}
 export LC_ALL=C
 
 # die <message> [exit-code]: print the message as one line on stderr and exit (1 by default).
@@ -20,7 +21,7 @@ die() {
 # usage: print the usage on stderr and exit 2.
 usage() {
     {
-        echo 'usage: codeo-pool.sh add <name> <user>@<address>[:<port>] [--caps <c1,c2,...>] | remove <name> | hosts | sync | holder [--kind] <N> | run [--project <cn>] [--runtime container|worktree] <host> shell|rm|open-path <N> [--force] | start [--project <cn>] [--runtime container|worktree] <host> <N> <branch> | pick [--host <name>] [--caps <c1,c2,...>] | list [--verbose]'
+        echo 'usage: codeo-pool.sh add <name> <user>@<address>[:<port>] [--caps <c1,c2,...>] | remove <name> | hosts [--plain] | sync | holder [--kind] <N> | run [--project <cn>] [--runtime container|worktree] <host> shell|rm|open-path <N> [--force] | start [--project <cn>] [--runtime container|worktree] <host> <N> <branch> | pick [--host <name>] [--caps <c1,c2,...>] | list [--verbose]'
         echo "Try 'codeo-pool.sh --help' for more information."
     } >&2
     exit 2
@@ -35,7 +36,7 @@ NAME
 SYNOPSIS
   codeo-pool.sh add <name> <user>@<address>[:<port>]
   codeo-pool.sh remove <name>
-  codeo-pool.sh hosts
+  codeo-pool.sh hosts [--plain]
   codeo-pool.sh sync
   codeo-pool.sh holder <N>
   codeo-pool.sh run <host> shell|rm <N> [--force]
@@ -53,8 +54,9 @@ DESCRIPTION
            and sync. The host must have codeo installed and answer "codeo serve authorize".
   remove   remove the key from the host (a host that does not answer is a warning with the line to
            run there), drop the entry and its host key, and sync.
-  hosts    print "<name> <user>@<address>:<port>" per host, "local" first when this machine has
-           serve.conf.
+  hosts    probe every configured host in parallel using the codeo-serve key (bounded by
+           CODEO_POOL_TIMEOUT) and print an aligned status table, "local" first; with --plain,
+           print "<name> <user>@<address>:<port>" per host without probing.
   sync     write the pool and known_hosts to the volume codeo-serve-<owner>, which the home
            container mounts read-only. "codeo-serve.sh install" runs it last.
   holder   print "local", or the name of the pool host that holds issue <N>'s container: "local" with
@@ -83,7 +85,9 @@ ENVIRONMENT
   CODEO_SERVE_HOME  where serve.conf, pool.conf and the known_hosts files live (default $CODEO_HOME, else ~/codeo when that already exists and is not a git checkout, else ${XDG_DATA_HOME:-~/.local/share}/codeo)
   CODEO_HOME        the codeo home when CODEO_SERVE_HOME is not set
   Who the containers belong to is your GitHub login, as gh api user answers it; CODEO_OWNER is not read.
-  CODEO_POOL_TIMEOUT seconds a pool host gets to answer holder's lookup before it is abandoned (a positive number of seconds; default 20, 0 and anything else is 20)
+  CODEO_POOL_TIMEOUT seconds a pool host gets to answer holder, list or hosts probes before it is abandoned (a positive number of seconds; default 20, 0 and anything else is 20)
+  CODEO_PROGRESS    0 suppresses the stderr spinner while hosts probes; 1 prints plain progress on non-TTY stderr
+  NO_COLOR          when non-empty, disables ANSI colour and cursor escapes in the stderr spinner
   CODEO_TRACK       the codeo-track.sh holder reads the tracking comment with (default: the one beside this script)
   CODEO_REPO_URL    the repository whose issue comments holder reads (default https://github.com/kbajpai/codeo.git)
   CODEO_POOL_HOLDER_KIND  set to 1 by codeo so holder prints "<host> worktree" for remote worktree holders
@@ -654,8 +658,294 @@ cmd_remove() {
     echo "pool: removed $name"
 }
 
-# cmd_hosts: print "<name> <user>@<address>:<port>[ [<caps>]]" per host, this machine first when it has serve.conf.
+# Progress spinner helpers for `hosts` probing (stderr only; bash 3.2 safe; matches lib/ui.sh).
+pool_spin_pid=""
+pool_cursor_hidden=0
+pool_tick=""
+pool_fmt_secs() {
+    local s=${1:-0}
+    case "$s" in '' | *[!0-9]*) s=0 ;; esac
+    s=$((10#$s))
+    if ((s >= 60)); then
+        printf '%dm %02ds' "$((s / 60))" "$((s % 60))"
+    else
+        printf '%ds' "$s"
+    fi
+}
+pool_is_tty() { [[ -t 2 && "${CODEO_PROGRESS:-}" != 0 ]]; }
+pool_use_color() { pool_is_tty && [[ -z "${NO_COLOR:-}" ]]; }
+pool_is_utf8() {
+    local term=${TERM:-}
+    [[ -n "$term" && "$term" != dumb ]] || return 1
+    case "$_pool_orig_locale" in
+        *[Uu][Tt][Ff]-8* | *[Uu][Tt][Ff]8*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+pool_tick_init() {
+    [[ -z "$pool_tick" ]] || return 0
+    if command -v sleep >/dev/null 2>&1 && sleep 0.05 >/dev/null 2>&1; then
+        pool_tick=0.12
+    else
+        pool_tick=1
+    fi
+}
+pool_cursor_hide() {
+    if pool_use_color && [[ "$pool_cursor_hidden" == 0 ]]; then
+        printf '\033[?25l' >&2 2>/dev/null || true
+        pool_cursor_hidden=1
+    fi
+}
+pool_cursor_show() {
+    if [[ "$pool_cursor_hidden" == 1 ]]; then
+        pool_cursor_hidden=0
+        if pool_use_color; then
+            printf '\033[?25h' >&2 2>/dev/null || true
+        fi
+    fi
+}
+pool_spin_stop() {
+    if [[ -n "$pool_spin_pid" ]]; then
+        kill "$pool_spin_pid" 2>/dev/null || true
+        wait "$pool_spin_pid" 2>/dev/null || true
+        pool_spin_pid=""
+        if pool_is_tty; then
+            if pool_use_color; then
+                pool_cursor_show
+                printf '\r\033[K' >&2 2>/dev/null || true
+            else
+                printf '\r%*s\r' 80 '' >&2 2>/dev/null || true
+            fi
+        fi
+    fi
+    pool_cursor_show
+}
+pool_spin_start() {
+    local label=$1 tick use_utf8=0 use_color=0
+    pool_spin_stop
+    [[ "${CODEO_PROGRESS:-}" != 0 ]] || return 0
+    if ! pool_is_tty; then
+        if [[ "${CODEO_PROGRESS:-}" == 1 ]]; then
+            printf '  %s\n' "$label" >&2 2>/dev/null || true
+        fi
+        return 0
+    fi
+    command -v sleep >/dev/null 2>&1 || return 0
+    pool_tick_init
+    tick=$pool_tick
+    pool_is_utf8 && use_utf8=1
+    pool_use_color && use_color=1
+    pool_cursor_hide
+    (
+        sp=""
+        trap '[ -z "$sp" ] || kill "$sp" 2>/dev/null || true; exit 0' INT TERM HUP
+        local i=0 start_s=$SECONDS elapsed ef f
+        while :; do
+            elapsed=$((SECONDS - start_s))
+            ef=$(pool_fmt_secs "$elapsed")
+            if [[ "$use_utf8" == 1 ]]; then
+                case $((i % 4)) in
+                    0) f='◰' ;;
+                    1) f='◳' ;;
+                    2) f='◲' ;;
+                    *) f='◱' ;;
+                esac
+            else
+                case $((i % 4)) in
+                    0) f='-' ;;
+                    1) f='\' ;;
+                    2) f='|' ;;
+                    *) f='/' ;;
+                esac
+            fi
+            if [[ "$use_color" == 1 ]]; then
+                printf '\r  \033[36m%s\033[0m %s (%s)\033[K' "$f" "$label" "$ef" >&2 2>/dev/null || exit 0
+            else
+                printf '\r  %s %-58s (%s)   ' "$f" "$label" "$ef" >&2 2>/dev/null || exit 0
+            fi
+            sleep "$tick" &
+            sp=$!
+            wait "$sp" || exit 0
+            sp=""
+            i=$((i + 1))
+        done
+    ) </dev/null &
+    pool_spin_pid=$!
+}
+
+# The fixed script run inside the controller's home image (with the serve volume mounted read-only at /d) to
+# probe every configured host in parallel using the codeo-serve key. Stdin holds line 1 = timeout seconds,
+# followed by "<name> <user> <address> <port>" lines. Emits "PROBE_ERR <reason>" when the key or known_hosts
+# is absent, else "<name>\t<status>\t<docker>\t<containers>\t<platform>\t<codeo>" lines in input order.
+# shellcheck disable=SC2016 # the dollar signs are for the container's shell
+probe_script='set -u
+export LC_ALL=C
+if [ ! -r /d/id_ed25519 ] || [ ! -s /d/id_ed25519 ]; then printf "PROBE_ERR key missing or unreadable on serve volume\n"; exit 0; fi
+if [ ! -r /d/known_hosts ] || [ ! -s /d/known_hosts ]; then printf "PROBE_ERR known_hosts missing or unreadable on serve volume\n"; exit 0; fi
+IFS= read -r tmo || exit 0
+case "$tmo" in "" | *[!0-9]* | 0) tmo=20 ;; esac
+ctmo=$tmo
+if [ "$ctmo" -gt 10 ]; then ctmo=10; fi
+td=$(mktemp -d) || { printf "PROBE_ERR cannot create temporary directory\n"; exit 0; }
+trap "rm -rf \"$td\"" EXIT
+tbin=""
+if command -v timeout >/dev/null 2>&1; then tbin=timeout; elif command -v gtimeout >/dev/null 2>&1; then tbin=gtimeout; fi
+run_ssh() {
+    local u=$1 a=$2 p=$3 req=$4 outf=$5 errf=$6 rc=0 pid wd fired=""
+    if [ -n "$tbin" ]; then
+        if [ "$p" = 22 ]; then
+            "$tbin" -k 2 "$tmo" ssh -F /dev/null -i /d/id_ed25519 -o UserKnownHostsFile=/d/known_hosts -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout="$ctmo" -- "$u@$a" "$req" </dev/null >"$outf" 2>"$errf" || rc=$?
+        else
+            "$tbin" -k 2 "$tmo" ssh -F /dev/null -i /d/id_ed25519 -o UserKnownHostsFile=/d/known_hosts -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout="$ctmo" -p "$p" -- "$u@$a" "$req" </dev/null >"$outf" 2>"$errf" || rc=$?
+        fi
+        return "$rc"
+    fi
+    if [ "$p" = 22 ]; then
+        ssh -F /dev/null -i /d/id_ed25519 -o UserKnownHostsFile=/d/known_hosts -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout="$ctmo" -- "$u@$a" "$req" </dev/null >"$outf" 2>"$errf" &
+    else
+        ssh -F /dev/null -i /d/id_ed25519 -o UserKnownHostsFile=/d/known_hosts -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout="$ctmo" -p "$p" -- "$u@$a" "$req" </dev/null >"$outf" 2>"$errf" &
+    fi
+    pid=$!
+    exec 9< <(bash -c '\''sleep "$1" & sp=$!; trap "kill \$sp 2>/dev/null; exit 1" TERM; echo "$$"; wait "$sp" || exit 1; echo fired; kill "$2" 2>/dev/null; exit 0'\'' watchdog "$tmo" "$pid" 2>/dev/null)
+    read -r wd <&9 || true
+    wait "$pid" 2>/dev/null || rc=$?
+    [ -z "$wd" ] || kill "$wd" 2>/dev/null || true
+    read -r fired <&9 || true
+    exec 9<&-
+    if [ "$fired" = fired ]; then return 124; fi
+    return "$rc"
+}
+clean_field() {
+    printf "%s" "$1" | tr -d "\r\n\t" | LC_ALL=C tr -d "[:cntrl:]"
+}
+classify_err() {
+    local rc=$1 errf=$2 low=""
+    if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+        printf "timeout\n"
+        return 0
+    fi
+    if [ "$rc" -eq 2 ]; then
+        printf "refused\n"
+        return 0
+    fi
+    if [ -r "$errf" ]; then
+        low=$(tr "[:upper:]" "[:lower:]" <"$errf" 2>/dev/null || true)
+    fi
+    case "$low" in
+        *"timed out"*) printf "timeout\n" ;;
+        *"permission denied"* | *"host key verification failed"* | *"serve: refused:"*) printf "refused\n" ;;
+        *) printf "down\n" ;;
+    esac
+}
+cr=$(printf "\r")
+probe_one() {
+    local idx=$1 name=$2 u=$3 a=$4 p=$5
+    local outf="$td/$idx.out" errf="$td/$idx.err" rc=0 first="" k="" v=""
+    local st="down" dck="-" run="-" stp="-" cont="-" plat="-" ver="-"
+    run_ssh "$u" "$a" "$p" info "$outf" "$errf" || rc=$?
+    IFS= read -r first <"$outf" 2>/dev/null || first=""
+    first=${first%"$cr"}
+    if [ "$rc" -eq 0 ] && [ "$first" = "serve: info" ]; then
+        st=up
+        while IFS="=" read -r k v || [ -n "$k" ]; do
+            v=$(clean_field "$v")
+            case "$k" in
+                docker) [ -n "$v" ] && dck=$v ;;
+                running) [ -n "$v" ] && run=$v ;;
+                stopped) [ -n "$v" ] && stp=$v ;;
+                platform) [ -n "$v" ] && plat=$v ;;
+                codeo) [ -n "$v" ] && ver=$v ;;
+            esac
+        done <"$outf"
+        if [ "$dck" = ok ]; then
+            case "$run:$stp" in
+                *[!0-9:]*) cont="-" ;;
+                0:0) cont="0" ;;
+                0:*) cont="$stp stopped" ;;
+                *:0) cont="$run running" ;;
+                *) cont="$run running, $stp stopped" ;;
+            esac
+        fi
+    elif [ "$rc" -eq 2 ] && grep -q "unknown request" "$errf" 2>/dev/null; then
+        rc=0
+        run_ssh "$u" "$a" "$p" ping "$outf" "$errf" || rc=$?
+        IFS= read -r first <"$outf" 2>/dev/null || first=""
+        first=${first%"$cr"}
+        if [ "$rc" -eq 0 ] && [ "$first" = "serve: ok" ]; then
+            st=up
+        else
+            st=$(classify_err "$rc" "$errf")
+        fi
+    else
+        st=$(classify_err "$rc" "$errf")
+    fi
+    printf "%s\t%s\t%s\t%s\t%s\t%s\n" "$name" "$st" "$dck" "$cont" "$plat" "$ver" >"$td/$idx.row"
+}
+n=0
+pids=""
+while read -r name u a p; do
+    [ -n "$name" ] || continue
+    n=$((n + 1))
+    probe_one "$n" "$name" "$u" "$a" "$p" </dev/null &
+    pids="$pids $!"
+done
+for pid in $pids; do wait "$pid" 2>/dev/null || true; done
+i=1
+while [ "$i" -le "$n" ]; do
+    if [ -f "$td/$i.row" ]; then cat "$td/$i.row"; fi
+    i=$((i + 1))
+done'
+
+# format_hosts_table: read tab-separated 8-column rows on stdin and print an aligned table in the style of codeo ls.
+format_hosts_table() {
+    awk -F'\t' '
+        {
+            nrows++
+            for (c = 1; c <= 8; c++) {
+                val = (c <= NF && $c != "" ? $c : "-")
+                cell[nrows, c] = val
+                if (length(val) > w[c]) w[c] = length(val)
+            }
+        }
+        END {
+            for (r = 1; r <= nrows; r++) {
+                line = ""
+                for (c = 1; c <= 8; c++) {
+                    if (c < 8) {
+                        line = line sprintf("%-*s  ", w[c], cell[r, c])
+                    } else {
+                        line = line cell[r, c]
+                    }
+                }
+                print line
+            }
+        }
+    '
+}
+
+# print_unprobed_hosts <host_rows_tsv> <reason>: print every configured host as unprobed and explain why on stderr.
+print_unprobed_hosts() {
+    local host_rows=$1 reason=$2 name target role
+    {
+        printf 'HOST\tTARGET\tROLE\tSTATUS\tDOCKER\tCONTAINERS\tPLATFORM\tCODEO\n'
+        while IFS=$'\t' read -r name target role; do
+            [[ -n "$name" ]] || continue
+            printf '%s\t%s\t%s\tunprobed\t-\t-\t-\t-\n' "$name" "$target" "$role"
+        done <<<"$host_rows"
+    } | format_hosts_table
+    echo "pool: could not probe hosts: $reason" >&2
+}
+
+# cmd_hosts [--plain]: print aligned status table of pool hosts (local first), or today's plain lines with --plain.
+# Refused on a worker; prints nothing on an unconfigured host with no entries; never calls gh; never mutates the pool.
 cmd_hosts() {
+    local plain=0
+    if [[ $# -eq 1 ]]; then
+        [[ "$1" == --plain ]] || usage
+        plain=1
+    elif [[ $# -gt 1 ]]; then
+        usage
+    fi
     need_controller hosts
     local entries lu lcaps n u a p caps
     entries=$(pool_lines) || exit 1
@@ -663,21 +953,124 @@ cmd_hosts() {
     lcaps=$(conf_value capabilities)
     lcaps=${lcaps//$'\r'/}
     if [[ -n "$lcaps" ]]; then valid_caps "$lcaps" || die "serve.conf has invalid capabilities '$lcaps'"; fi
-    if [[ -n "$lu" ]]; then
-        if [[ -n "$lcaps" ]]; then
-            echo "local ${lu% *}@host.docker.internal:${lu#* } [$lcaps]"
-        else
-            echo "local ${lu% *}@host.docker.internal:${lu#* }"
+    if ((plain == 1)); then
+        if [[ -n "$lu" ]]; then
+            if [[ -n "$lcaps" ]]; then
+                echo "local ${lu% *}@host.docker.internal:${lu#* } [$lcaps]"
+            else
+                echo "local ${lu% *}@host.docker.internal:${lu#* }"
+            fi
         fi
+        while read -r n u a p caps; do
+            [[ -z "$n" ]] && continue
+            if [[ -n "$caps" ]]; then
+                echo "$n $u@$a:$p [${caps#caps=}]"
+            else
+                echo "$n $u@$a:$p"
+            fi
+        done <<<"$entries"
+        return 0
+    fi
+    local host_rows="" probe_in="" host_count=0
+    if [[ -n "$lu" ]]; then
+        host_rows="local"$'\t'"${lu% *}@host.docker.internal:${lu#* }"$'\t'"controller"$'\n'
+        probe_in="local ${lu% *} host.docker.internal ${lu#* }"$'\n'
+        host_count=1
     fi
     while read -r n u a p caps; do
-        [[ -z "$n" ]] && continue
-        if [[ -n "$caps" ]]; then
-            echo "$n $u@$a:$p [${caps#caps=}]"
-        else
-            echo "$n $u@$a:$p"
-        fi
+        [[ -n "$n" ]] || continue
+        host_rows="$host_rows$n"$'\t'"$u@$a:$p"$'\t'"worker"$'\n'
+        probe_in="$probe_in$n $u $a $p"$'\n'
+        host_count=$((host_count + 1))
     done <<<"$entries"
+    [[ "$host_count" -gt 0 ]] || return 0
+
+    local reason="" owner="" slug="" sfx=""
+    if [[ -z "$lu" ]]; then
+        reason="host is not configured (no serve.conf)"
+    else
+        owner=$(conf_value owner)
+        owner=${owner//$'\r'/}
+        if [[ -z "$owner" || "$owner" == *[[:space:]]* || "$owner" == *[[:cntrl:]]* ]]; then
+            reason="no usable owner recorded in serve.conf"
+        elif ! command -v docker >/dev/null 2>&1; then
+            reason="docker is not installed"
+        elif ! docker info >/dev/null 2>&1 </dev/null; then
+            reason="docker is not available"
+        else
+            slug=$(owner_slug "$owner" 2>/dev/null) || slug=""
+            if [[ -z "$slug" ]]; then
+                reason="owner '$owner' in serve.conf is not usable"
+            elif ! sfx=$(serve_suffix "$(serve_home)" 2>/dev/null); then
+                reason="cannot name serve volume (shasum/sha256sum missing)"
+            else
+                serve_volume="codeo-serve-$slug$sfx"
+                home_image="codeo-dev:codeo-$slug-home"
+                if ! docker volume inspect "$serve_volume" >/dev/null 2>&1 </dev/null; then
+                    reason="serve volume $serve_volume is missing"
+                elif ! choose_image; then
+                    reason="home image $home_image is missing"
+                fi
+            fi
+        fi
+    fi
+    if [[ -n "$reason" ]]; then
+        print_unprobed_hosts "$host_rows" "$reason"
+        return 0
+    fi
+
+    local tmo probe_out="" probe_rc=0 p_label="probing $host_count pool host"
+    [[ "$host_count" -eq 1 ]] || p_label="${p_label}s"
+    tmo=$(pool_timeout)
+    trap 'pool_spin_stop' EXIT
+    trap 'pool_spin_stop; exit 130' INT
+    trap 'pool_spin_stop; exit 143' TERM
+    pool_spin_start "${p_label}..."
+    probe_out=$(
+        {
+            printf '%s\n' "$tmo"
+            printf '%s' "$probe_in"
+        } | docker run --rm -i --label codeo.owner= -v "$serve_volume":/d:ro --add-host=host.docker.internal:host-gateway \
+            --entrypoint bash "$home_image" -c "$probe_script" 2>/dev/null
+    ) || probe_rc=$?
+    pool_spin_stop
+    trap - EXIT INT TERM
+
+    if [[ "$probe_rc" -ne 0 ]]; then
+        print_unprobed_hosts "$host_rows" "probe container failed (exit $probe_rc)"
+        return 0
+    fi
+    if [[ -z "$probe_out" ]]; then
+        print_unprobed_hosts "$host_rows" "probe container produced no output"
+        return 0
+    fi
+    case "$probe_out" in
+        'PROBE_ERR '*)
+            print_unprobed_hosts "$host_rows" "${probe_out#PROBE_ERR }"
+            return 0
+            ;;
+    esac
+
+    local name target role rname rst rdck rcont rplat rver st dck cont plat ver
+    {
+        printf 'HOST\tTARGET\tROLE\tSTATUS\tDOCKER\tCONTAINERS\tPLATFORM\tCODEO\n'
+        while IFS=$'\t' read -r name target role; do
+            [[ -n "$name" ]] || continue
+            st="down" dck="-" cont="-" plat="-" ver="-"
+            while IFS=$'\t' read -r rname rst rdck rcont rplat rver; do
+                if [[ "$rname" == "$name" ]]; then
+                    st=${rst:-down}
+                    dck=${rdck:--}
+                    cont=${rcont:--}
+                    plat=${rplat:--}
+                    ver=${rver:--}
+                    break
+                fi
+            done <<<"$probe_out"
+            printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$name" "$target" "$role" "$st" "$dck" "$cont" "$plat" "$ver"
+        done <<<"$host_rows"
+    } | format_hosts_table
+    return 0
 }
 
 # local_has <N> [<codename>]: succeed when this machine holds a worktree or docker container of the issue that is the
@@ -1234,9 +1627,13 @@ main() {
             [[ $# -le 3 ]] || usage
             cmd_list "$@"
             ;;
-        hosts | sync)
+        hosts)
+            [[ $# -le 1 ]] || usage
+            cmd_hosts "$@"
+            ;;
+        sync)
             [[ $# -eq 0 ]] || usage
-            "cmd_$verb"
+            cmd_sync
             ;;
     esac
 }
