@@ -1,4 +1,4 @@
-.\" codeo-template: 117
+.\" codeo-template: 118
 .TH CODEO 1 "2026-12-25" "codeo 1.9.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container, an sbx sandbox
@@ -227,12 +227,13 @@ so another owner's needs \fB\-\-worktree\fR.
 When a pool host holds issue \fIN\fR,
 \fBshell\fR, \fBopen\fR, \fBrm\fR and \fBdone\fR
 act on the workspace on that host.
-There \fB\-\-container\fR does not restrict them to a container:
-a worktree held there is used, and \fBrm\fR removes it,
-with \fB\-\-force\fR even when it holds unsaved work.
-\fB\-\-worktree\fR, when the host holds only a container, fails.
-\fBopen\fR opens only a worktree on a pool host;
-for a container held there it exits 1
+An explicit \fB\-\-container\fR or \fB\-\-worktree\fR
+(or \fB\-\-runtime\fR) is passed to that host as given,
+so each acts only on that kind and fails when the host holds only the other
+(for \fBrm\fR, with \fB\-\-force\fR too).
+\fBopen\fR opens only a worktree on a pool host
+(with no kind flag or \fB\-\-worktree\fR);
+with \fB\-\-container\fR, or when only a container is held there, it exits 1
 with \fBopen does not support pool hosts\fR.
 \fB\-\-sandbox\fR does not ask the pool and looks only on this machine.
 .IP

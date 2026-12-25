@@ -1,6 +1,6 @@
 # Issue #623 — init
 
-| Field | Value |
+| | |
 |---|---|
 | Issue | [#623](https://github.com/kbajpai/codeo/issues/623) — `` `codeo rm --container` removes a pool host's worktree, unsaved work too with `--force` `` |
 | Step | init |

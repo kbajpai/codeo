@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 252
+# codeo-template: 253
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -1562,9 +1562,9 @@ DESCRIPTION
   Open a shell in the home dev container (home) or in the container, sandbox or worktree of issue N. When
   more than one kind exists for N, say which with --container, --sandbox or --worktree. For home, the home checkout is
   fast-forwarded to origin first when it is clean on the base branch (CODEO_HOME_SYNC=off skips it).
-  When a pool host holds issue N, shell acts on that host. There --container does not restrict it to a
-  container: a worktree held there is the one entered. --worktree fails when the host holds only a
-  container. --sandbox does not ask the pool.
+  When a pool host holds issue N, shell acts on that host. An explicit --container or --worktree is
+  passed to that host as given, so each acts only on that kind and fails when the host holds only the
+  other. --sandbox does not ask the pool.
   The global option --project <codename> (see codeo help) names the registered project to act on.
 
 OPTIONS
@@ -1623,9 +1623,9 @@ DESCRIPTION
   supported. For a container or sandbox the VS Code program is CODEO_CODE when set;
   a worktree opens with code. For home, the home checkout is fast-forwarded
   to origin first when it is clean on the base branch (CODEO_HOME_SYNC=off skips it).
-  When a pool host holds issue N, open opens only a worktree there; --container does not restrict it
-  to a container, so a worktree held there is the one opened. For a container held there, open exits 1
-  (open does not support pool hosts), and with --worktree it fails. --sandbox does not ask the pool.
+  When a pool host holds issue N, open opens only a worktree there (with no kind flag or --worktree);
+  with --container, or when only a container is held there, open exits 1 (open does not support pool
+  hosts), and --worktree fails when the host holds only a container. --sandbox does not ask the pool.
   The global option --project <codename> (see codeo help) names the registered project to act on.
 
 OPTIONS
@@ -1762,9 +1762,9 @@ DESCRIPTION
   uncommitted change, a stash or a detached HEAD, and a sandbox with no branches to compare is kept too.
   After --force, the commits on a sandbox's branches are kept under refs/codeo/ended/ in its clone;
   uncommitted work, stashes and commits only on a detached HEAD are not.
-  When a pool host holds issue N, rm acts on that host. There --container does not restrict it to a
-  container: a worktree held there is removed, with --force even when it holds unsaved work.
-  --worktree fails when the host holds only a container. --sandbox does not ask the pool.
+  When a pool host holds issue N, rm acts on that host. An explicit --container or --worktree is passed
+  to that host as given, so each acts only on that kind and fails when the host holds only the other
+  (with --force too). --sandbox does not ask the pool.
   The global option --project <codename> (see codeo help) names the registered project to act on.
 
 OPTIONS
@@ -1919,9 +1919,9 @@ DESCRIPTION
   --force. Once, before the proof, the home checkout is fast-forwarded to origin when it is clean on the
   base branch; its home: line goes to stderr (CODEO_HOME_SYNC=off skips it). A failed proof names the first check that failed and removes nothing. codeo done needs no keychain check, even when the macOS login keychain is locked; removing a sandbox (done --sandbox) runs sbx, which may read the keychain itself. In a pool it runs only on the
   controller; a worker refuses it.
-  When a pool host holds issue N, done acts on that host. There --container does not restrict it to a
-  container: a worktree held there is removed. --worktree fails when the host holds only a container.
-  --sandbox does not ask the pool.
+  When a pool host holds issue N, done acts on that host. An explicit --container or --worktree is
+  passed to that host as given, so each acts only on that kind and fails when the host holds only the
+  other. --sandbox does not ask the pool.
   The global option --project <codename> (see codeo help) names the registered project to act on.
 
 OPTIONS
@@ -2951,7 +2951,7 @@ pool_run() {
     script="$home/codeo-pool.sh"
     [[ -f "$script" ]] || script="$shome/codeo-pool.sh"
     [[ "$proj_codename" == "$proj_builtin_codename" ]] || pargs+=(--project "$proj_codename")
-    if [[ "$kind_flag" == worktree || "$holder_kind" == worktree ]]; then
+    if [[ "$kind_flag" == worktree || ( -z "$kind_flag" && "$holder_kind" == worktree ) ]]; then
         pargs+=(--runtime worktree)
     fi
     (cd "$home" && CODEO_SERVE_HOME="$shome" bash "$script" run ${pargs[@]+"${pargs[@]}"} "$@") || rc=$?
@@ -3677,7 +3677,7 @@ cmd_open() {
     fi
     pool_holder "$target"
     if [[ "$holder_host" != local ]]; then
-        if [[ "$holder_kind" == worktree || "$kind_flag" == worktree ]]; then
+        if [[ "$kind_flag" == worktree || ( -z "$kind_flag" && "$holder_kind" == worktree ) ]]; then
             [[ -z "$override_words" ]] || die "--override cannot reach $holder_host, which holds $proj_codename-$target; run codeo open $target --override there"
             local remote_info rtarget rport rpath ruser raddr authority
             remote_info=$(pool_run "$holder_host" open-path "$target") || exit $?
@@ -6629,12 +6629,13 @@ so another owner's needs \fB\-\-worktree\fR.
 When a pool host holds issue \fIN\fR,
 \fBshell\fR, \fBopen\fR, \fBrm\fR and \fBdone\fR
 act on the workspace on that host.
-There \fB\-\-container\fR does not restrict them to a container:
-a worktree held there is used, and \fBrm\fR removes it,
-with \fB\-\-force\fR even when it holds unsaved work.
-\fB\-\-worktree\fR, when the host holds only a container, fails.
-\fBopen\fR opens only a worktree on a pool host;
-for a container held there it exits 1
+An explicit \fB\-\-container\fR or \fB\-\-worktree\fR
+(or \fB\-\-runtime\fR) is passed to that host as given,
+so each acts only on that kind and fails when the host holds only the other
+(for \fBrm\fR, with \fB\-\-force\fR too).
+\fBopen\fR opens only a worktree on a pool host
+(with no kind flag or \fB\-\-worktree\fR);
+with \fB\-\-container\fR, or when only a container is held there, it exits 1
 with \fBopen does not support pool hosts\fR.
 \fB\-\-sandbox\fR does not ask the pool and looks only on this machine.
 .IP

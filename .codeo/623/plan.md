@@ -37,4 +37,4 @@ sequenced:  beside #607 — templates/containers.manifest (re-stamp if #607 merg
 
 ## Log
 
-- 2026-12-25 — planned: docs/plans/2026-12-25-pool-kind-flag-623.md (autonomous `/goal` execution; no open questions)
+- 2026-12-25 — planned: docs/plans/2026-12-25-pool-kind-flag-623.md (autonomous `/goal` execution; no open questions) · cost: unavailable · time: unavailable

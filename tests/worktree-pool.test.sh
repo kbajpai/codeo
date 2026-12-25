@@ -435,12 +435,272 @@ STUB
         fail "code --remote not invoked as expected: $(cat "$code_log" 2>&1 || true)"
 }
 
+t_pool_explicit_container_flag_honored_over_worktree_holder() {
+    local d="$work/pkind" bin="$work/pkind/bin" chome="$work/pkind/home"
+    local pool_log="$work/pkind/pool.calls" code_log="$work/pkind/code.calls"
+    mkdir -p "$d" "$bin" "$chome"
+    make_stub_bin "$bin"
+    cat >"$bin/code" <<STUB
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >>"$code_log"
+STUB
+    chmod +x "$bin/code"
+    cat >"$chome/codeo-pool.sh" <<STUB
+#!/usr/bin/env bash
+if [[ "\$1" == holder ]]; then
+    echo "spark worktree"
+    exit 0
+fi
+if [[ "\$1" == run ]]; then
+    printf '%s\n' "\$*" >>"$pool_log"
+    case "\$*" in
+        *' open-path '*)
+            printf 'eng@spark.lan\t22\t/home/eng/.local/share/codeo/worktrees/codeo-5\n'
+            ;;
+    esac
+    exit 0
+fi
+exit 1
+STUB
+    chmod +x "$chome/codeo-pool.sh"
+    for s in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh; do
+        printf '#!/usr/bin/env bash\nexit 0\n' >"$chome/$s"
+        chmod +x "$chome/$s"
+    done
+
+    local env_cmd=(env PATH="$bin:$PATH" STUB_GH_LOGIN=alice CODEO_HOME="$chome" CODEO_SERVE_HOME="$chome" CODEO_NO_MAN_PAGE=1)
+    local out rc=0
+
+    # Explicit --container / --runtime container must NOT send --runtime worktree on rm or shell.
+    : >"$pool_log"
+    out=$("${env_cmd[@]}" bash "$repo/.devcontainer/codeo" rm 5 --container 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || fail "rm 5 --container: rc=$rc out=$out"
+    [[ "$(cat "$pool_log")" == "run spark rm 5" ]] || fail "rm 5 --container sent: $(cat "$pool_log")"
+
+    : >"$pool_log"; rc=0
+    out=$("${env_cmd[@]}" bash "$repo/.devcontainer/codeo" rm 5 --runtime container 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || fail "rm 5 --runtime container: rc=$rc out=$out"
+    [[ "$(cat "$pool_log")" == "run spark rm 5" ]] || fail "rm 5 --runtime container sent: $(cat "$pool_log")"
+
+    : >"$pool_log"; rc=0
+    out=$("${env_cmd[@]}" bash "$repo/.devcontainer/codeo" rm 5 --container --force 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || fail "rm 5 --container --force: rc=$rc out=$out"
+    [[ "$(cat "$pool_log")" == "run spark rm 5 --force" ]] || fail "rm 5 --container --force sent: $(cat "$pool_log")"
+
+    : >"$pool_log"; rc=0
+    out=$("${env_cmd[@]}" bash "$repo/.devcontainer/codeo" shell 5 --container 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || fail "shell 5 --container: rc=$rc out=$out"
+    [[ "$(cat "$pool_log")" == "run spark shell 5" ]] || fail "shell 5 --container sent: $(cat "$pool_log")"
+
+    : >"$pool_log"; rc=0
+    out=$("${env_cmd[@]}" bash "$repo/.devcontainer/codeo" shell 5 --runtime container 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || fail "shell 5 --runtime container: rc=$rc out=$out"
+    [[ "$(cat "$pool_log")" == "run spark shell 5" ]] || fail "shell 5 --runtime container sent: $(cat "$pool_log")"
+
+    # open --container / --runtime container must NOT open the pool worktree; it exits 1 naming pool hosts.
+    : >"$pool_log"; : >"$code_log"; rc=0
+    out=$("${env_cmd[@]}" bash "$repo/.devcontainer/codeo" open 5 --container 2>&1) || rc=$?
+    [[ $rc -eq 1 && "$out" == *"on pool host spark; open does not support pool hosts"* ]] || fail "open 5 --container: rc=$rc out=$out"
+    [[ ! -s "$pool_log" && ! -s "$code_log" ]] || fail "open 5 --container invoked pool/code: pool=$(cat "$pool_log") code=$(cat "$code_log")"
+
+    : >"$pool_log"; : >"$code_log"; rc=0
+    out=$("${env_cmd[@]}" bash "$repo/.devcontainer/codeo" open 5 --runtime container 2>&1) || rc=$?
+    [[ $rc -eq 1 && "$out" == *"on pool host spark; open does not support pool hosts"* ]] || fail "open 5 --runtime container: rc=$rc out=$out"
+    [[ ! -s "$pool_log" && ! -s "$code_log" ]] || fail "open 5 --runtime container invoked pool/code"
+
+    # No flag and --worktree continue acting on the worktree as before.
+    : >"$pool_log"; rc=0
+    out=$("${env_cmd[@]}" bash "$repo/.devcontainer/codeo" rm 5 2>&1) || rc=$?
+    [[ $rc -eq 0 && "$(cat "$pool_log")" == "run --runtime worktree spark rm 5" ]] || fail "unflagged rm 5: rc=$rc log=$(cat "$pool_log")"
+
+    : >"$pool_log"; rc=0
+    out=$("${env_cmd[@]}" bash "$repo/.devcontainer/codeo" rm 5 --worktree 2>&1) || rc=$?
+    [[ $rc -eq 0 && "$(cat "$pool_log")" == "run --runtime worktree spark rm 5" ]] || fail "rm 5 --worktree: rc=$rc log=$(cat "$pool_log")"
+
+    : >"$pool_log"; rc=0
+    out=$("${env_cmd[@]}" bash "$repo/.devcontainer/codeo" shell 5 2>&1) || rc=$?
+    [[ $rc -eq 0 && "$(cat "$pool_log")" == "run --runtime worktree spark shell 5" ]] || fail "unflagged shell 5: rc=$rc log=$(cat "$pool_log")"
+
+    : >"$pool_log"; rc=0
+    out=$("${env_cmd[@]}" bash "$repo/.devcontainer/codeo" shell 5 --worktree 2>&1) || rc=$?
+    [[ $rc -eq 0 && "$(cat "$pool_log")" == "run --runtime worktree spark shell 5" ]] || fail "shell 5 --worktree: rc=$rc log=$(cat "$pool_log")"
+
+    : >"$pool_log"; : >"$code_log"; rc=0
+    out=$("${env_cmd[@]}" bash "$repo/.devcontainer/codeo" open 5 --worktree 2>&1) || rc=$?
+    [[ $rc -eq 0 && "$(cat "$pool_log")" == "run --runtime worktree spark open-path 5" ]] || fail "open 5 --worktree: rc=$rc log=$(cat "$pool_log")"
+    grep -qF -- "--remote ssh-remote+eng@spark.lan /home/eng/.local/share/codeo/worktrees/codeo-5" "$code_log" || fail "open 5 --worktree did not call code"
+
+    # Help and man page must no longer say that --container does not restrict pool commands.
+    local sub
+    for sub in shell open rm done; do
+        out=$("${env_cmd[@]}" bash "$repo/.devcontainer/codeo" "$sub" --help 2>&1)
+        [[ "$out" != *"--container does not restrict"* ]] || fail "$sub --help still has old --container pool text"
+    done
+    ! grep -qF 'does not restrict' "$repo/.devcontainer/codeo.1" || fail "codeo.1 still has old --container pool text"
+}
+
+t_pool_end_to_end_rm_container_vs_worktree_on_worker() {
+    local d="$work/pe2e" bin="$work/pe2e/bin" chome="$work/pe2e/ctrl" whome="$work/pe2e/worker"
+    local wt_root="$work/pe2e/worktrees" trk="$work/pe2e/track.sh" trk_log="$work/pe2e/track.log"
+    local dlog="$work/pe2e/docker.calls" cstate="$work/pe2e/container.exists"
+    mkdir -p "$d" "$bin" "$chome" "$whome" "$wt_root"
+    make_origin_repo "$d"
+    make_stub_bin "$bin"
+    make_stub_tracker "$trk" "$trk_log"
+
+    # Install real codeo scripts for controller and simulated remote worker.
+    cp "$repo/.devcontainer/codeo-pool.sh" "$chome/codeo-pool.sh"
+    cp "$repo/.devcontainer/codeo-worktree.sh" "$whome/codeo-worktree.sh"
+    chmod +x "$chome/codeo-pool.sh" "$whome/codeo-worktree.sh"
+    printf 'spark eng 10.0.0.5 22\n' >"$chome/pool.conf"
+    for s in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh; do
+        printf '#!/usr/bin/env bash\nexit 0\n' >"$chome/$s"
+        printf '#!/usr/bin/env bash\nexit 0\n' >"$whome/$s"
+        chmod +x "$chome/$s" "$whome/$s"
+    done
+
+    # Create a real worktree #42 on the simulated worker with unsaved dirty work.
+    local out rc=0
+    out=$(PATH="$bin:$PATH" STUB_GH_LOGIN=alice CODEO_HOME="$whome" CODEO_SERVE_HOME="$whome" \
+        CODEO_WORKTREE_ROOT="$wt_root" CODEO_REPO_URL="$d/origin.git" CODEO_TRACK="$trk" CODEO_NO_GH_AUTH=1 \
+        bash "$whome/codeo-worktree.sh" issue 42 feat/42-ios --yes 2>&1) || rc=$?
+    [[ $rc -eq 0 && -d "$wt_root/codeo-42" ]] || fail "worker worktree setup failed: rc=$rc out=$out"
+    printf 'unsaved work\n' >"$wt_root/codeo-42/dirty.txt"
+
+    # Stub docker on the worker: toggles presence of container codeo-alice-42 via $cstate.
+    local repo_id_val
+    repo_id_val=$(printf '%s' "$d/origin" | tr '[:upper:]' '[:lower:]')
+    cat >"$bin/docker" <<STUB
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >>"$dlog"
+case "\$1" in
+    ps)
+        if [[ -f "$cstate" ]]; then
+            case "\$*" in
+                *State*) echo "codeo-alice-42 exited" ;;
+                *) echo "codeo-alice-42" ;;
+            esac
+        fi
+        exit 0
+        ;;
+    inspect)
+        if [[ -f "$cstate" ]]; then
+            case "\$*" in
+                *codeo.owner*) echo "alice" ;;
+                *codeo.repo*) echo "$repo_id_val" ;;
+                *Mounts*) echo "volume codeo-alice-42" ;;
+                *State.Running*) echo "false" ;;
+                *Config.Image*) echo "codeo-img:test" ;;
+                *) echo "alice" ;;
+            esac
+            exit 0
+        fi
+        exit 1
+        ;;
+    volume)
+        if [[ -f "$cstate" ]]; then
+            case "\$2" in
+                inspect)
+                    case "\$*" in
+                        *codeo.repo*) echo "$repo_id_val" ;;
+                        *) echo "alice" ;;
+                    esac
+                    exit 0
+                    ;;
+                rm) exit 0 ;;
+            esac
+        fi
+        exit 1
+        ;;
+    image|rmi)
+        exit 1
+        ;;
+    start)
+        [[ -f "$cstate" ]] && exit 0
+        exit 1
+        ;;
+    rm)
+        [[ -f "$cstate" ]] || exit 1
+        rm -f "$cstate"
+        exit 0
+        ;;
+    exec)
+        case "\$*" in
+            *'branch --show-current'*) echo "feat/42-ios" ;;
+        esac
+        exit 0
+        ;;
+    stop|restart|network)
+        exit 0
+        ;;
+esac
+exit 1
+STUB
+    chmod +x "$bin/docker"
+
+    # Stub ssh: answers 'codeo serve holds 42' as worktree (matching cmd_holds worktree-first),
+    # answers 'codeo serve env' empty, and executes real codeo on the simulated worker for rm/shell.
+    cat >"$bin/ssh" <<STUB
+#!/usr/bin/env bash
+remote_cmd=""
+for a in "\$@"; do remote_cmd=\$a; done
+case "\$remote_cmd" in
+    *'codeo serve holds 42'*)
+        echo "serve: holds codeo-42 worktree"
+        exit 0
+        ;;
+    *'codeo serve env'*)
+        exit 0
+        ;;
+    *'codeo rm 42'*)
+        # Extract the exact inner command after "bash -lc '" and run real codeo on worker home.
+        inner=\${remote_cmd#bash -lc \'}
+        inner=\${inner%\'}
+        # shellcheck disable=SC2086
+        set -- \$inner
+        shift # drop 'codeo'
+        PATH="$bin:\$PATH" STUB_GH_LOGIN=alice CODEO_HOME="$whome" CODEO_SERVE_HOME="$whome" \
+            CODEO_WORKTREE_ROOT="$wt_root" CODEO_REPO_URL="$d/origin.git" CODEO_TRACK="$trk" \
+            CODEO_NO_GH_AUTH=1 CODEO_NO_MAN_PAGE=1 bash "$repo/.devcontainer/codeo" "\$@"
+        exit \$?
+        ;;
+esac
+exit 1
+STUB
+    chmod +x "$bin/ssh"
+
+    local ctrl_env=(env PATH="$bin:$PATH" STUB_GH_LOGIN=alice CODEO_HOME="$chome" CODEO_SERVE_HOME="$chome"
+        CODEO_REPO_URL="$d/origin.git" CODEO_TRACK="$trk" CODEO_NO_GH_AUTH=1 CODEO_NO_MAN_PAGE=1)
+
+    # Case A: only a worktree exists on spark — rm --container --force must fail and preserve worktree + dirty file.
+    rm -f "$cstate"
+    rc=0
+    out=$("${ctrl_env[@]}" bash "$repo/.devcontainer/codeo" rm 42 --container --force 2>&1) || rc=$?
+    [[ $rc -ne 0 ]] || fail "only-worktree rm --container --force unexpectedly succeeded: $out"
+    [[ -d "$wt_root/codeo-42" && -f "$wt_root/codeo-42/dirty.txt" && -f "$wt_root/.meta-codeo-42" ]] ||
+        fail "only-worktree rm --container --force deleted worktree!"
+
+    # Case B: both container codeo-alice-42 and worktree codeo-42 exist on spark —
+    # rm --container removes the container and leaves the worktree intact.
+    : >"$cstate"
+    : >"$dlog"
+    rc=0
+    out=$("${ctrl_env[@]}" bash "$repo/.devcontainer/codeo" rm 42 --container 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || fail "both-present rm --container failed: rc=$rc out=$out"
+    [[ ! -f "$cstate" ]] || fail "both-present rm --container did not remove the container"
+    grep -qE '^rm .*codeo-alice-42' "$dlog" || fail "docker rm not called for codeo-alice-42: $(cat "$dlog")"
+    [[ -d "$wt_root/codeo-42" && -f "$wt_root/codeo-42/dirty.txt" && -f "$wt_root/.meta-codeo-42" ]] ||
+        fail "both-present rm --container deleted the worktree!"
+}
+
 run_case t_workspace_config_validation
 run_case t_pool_caps_hosts_and_pick
 run_case t_home_launch_capability_and_host_routing
 run_case t_worktree_lifecycle_and_isolation
 run_case t_serve_start_worktree_without_docker
 run_case t_remote_worktree_open_ssh
+run_case t_pool_explicit_container_flag_honored_over_worktree_holder
+run_case t_pool_end_to_end_rm_container_vs_worktree_on_worker
 
 if [[ $failed -ne 0 ]]; then
     exit 1
