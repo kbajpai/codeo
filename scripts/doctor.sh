@@ -99,6 +99,35 @@ source "$(dirname "${BASH_SOURCE[0]}")/../lib/codename.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/mdcell.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/version.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/container-config.sh"
+# shellcheck source=../lib/ui.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/ui.sh"
+
+doctor_t0=$SECONDS
+doctor_probe_label() {
+    case "$1" in
+        user) printf 'GitHub auth' ;;
+        rulesets* | ruleset-* | rules) printf 'branch rulesets' ;;
+        board* | view-* | fields-*) printf 'project board' ;;
+        hostservice) printf 'host service SSH' ;;
+        wiki*) printf 'wiki remote' ;;
+        agy*) printf 'review backend' ;;
+        lsremote | pinsha) printf 'plugin pin' ;;
+        actions-polic*) printf 'Actions policy' ;;
+        contents-*) printf 'CODEOWNERS' ;;
+        labels) printf 'priority labels' ;;
+        *) printf '%s' "$1" ;;
+    esac
+}
+
+doctor_probe_ok() {
+    local name=$1 rc=$2
+    [[ "$rc" == 0 ]] && return 0
+    case "$name" in
+        hostservice) [[ "$rc" == 3 ]] && return 0 ;;
+        contents-*) return 0 ;;
+    esac
+    return 1
+}
 
 failed=0
 row_status=() row_check=() row_detail=()
@@ -161,6 +190,7 @@ fetch_kill_tree() { # recursively stop a background read and every descendant (e
     kill "$p" 2>/dev/null || true
 }
 fetch_cleanup() { # stop the reads nobody consumed (and all their descendants) without waiting for them, then remove the directory
+    ui_cleanup
     local pid
     for pid in ${fetch_pid[@]+"${fetch_pid[@]}"}; do
         if kill -0 "$pid" 2>/dev/null; then
@@ -171,19 +201,28 @@ fetch_cleanup() { # stop the reads nobody consumed (and all their descendants) w
     rm -rf "$fetch_dir"
 }
 trap fetch_cleanup EXIT
-trap 'exit 130' INT TERM
+trap 'exit 130' INT
+trap 'exit 143' TERM
 fetch_out="" fetch_rc=0
 fetch_start() {
-    local quiet=0 name key
+    local quiet=0 name key lbl rc=0
     if [[ ${1:-} == -q ]]; then quiet=1; shift; fi
     name=$1
     shift
     key=${name//[^A-Za-z0-9._-]/_}
     if [[ $fetch_parallel -eq 0 ]]; then
+        lbl=$(doctor_probe_label "$name")
+        ui_step_start "probe" "checking $lbl..."
         if [[ $quiet -eq 1 ]]; then
             ("$@" >"$fetch_dir/$key.out" 2>/dev/null </dev/null; echo $? >"$fetch_dir/$key.rc")
         else
             ("$@" >"$fetch_dir/$key.out" 2>&1 </dev/null; echo $? >"$fetch_dir/$key.rc")
+        fi
+        rc=$(cat "$fetch_dir/$key.rc" 2>/dev/null || echo 1)
+        if doctor_probe_ok "$name" "$rc"; then
+            ui_step_done "probe" "$lbl"
+        else
+            ui_step_fail "probe" "$lbl"
         fi
         return 0
     fi
@@ -195,14 +234,24 @@ fetch_start() {
     fetch_pid[$name]=$!
 }
 fetch_get() {
-    local key=${1//[^A-Za-z0-9._-]/_}
+    local key=${1//[^A-Za-z0-9._-]/_} lbl
     if [[ $fetch_parallel -eq 1 && -n ${fetch_pid[$1]:-} ]]; then
+        lbl=$(doctor_probe_label "$1")
+        ui_step_start "probe" "checking $lbl..."
         wait "${fetch_pid[$1]}" 2>/dev/null || true
         unset 'fetch_pid[$1]' # reaped: cleanup must not signal a pid that may be reused
+        fetch_rc=$(cat "$fetch_dir/$key.rc" 2>/dev/null) || fetch_rc=1
+        [[ -n $fetch_rc ]] || fetch_rc=1
+        if doctor_probe_ok "$1" "$fetch_rc"; then
+            ui_step_done "probe" "$lbl"
+        else
+            ui_step_fail "probe" "$lbl"
+        fi
+    else
+        fetch_rc=$(cat "$fetch_dir/$key.rc" 2>/dev/null) || fetch_rc=1
+        [[ -n $fetch_rc ]] || fetch_rc=1
     fi
     fetch_out=$(cat "$fetch_dir/$key.out" 2>/dev/null) || fetch_out=""
-    fetch_rc=$(cat "$fetch_dir/$key.rc" 2>/dev/null) || fetch_rc=1
-    [[ -n $fetch_rc ]] || fetch_rc=1
 }
 
 # Wave 1: what the config allows to be read now. Values are computed once here and the checks below reuse them.
@@ -1107,9 +1156,12 @@ if [[ $config_ok -eq 1 && ( -n $gate_user_err || ( -n $gate_mode && $gate_mode !
                 gate_mac_state=bad
             else
                 gate_probe_bin=$(codeo_timeout_bin)
+                ui_step_start "ssh" "probing $gate_host..."
                 if ${gate_probe_bin:+"$gate_probe_bin" 20} ssh -o BatchMode=yes -o ConnectTimeout=5 "$gate_host" true >/dev/null 2>&1 </dev/null; then
+                    ui_step_done "ssh" "$gate_host reachable"
                     report ok gate "local; $gate_tools_str found; $gate_host answers ssh (macMode $gate_macmode)$gate_tail"
                 else
+                    ui_step_fail "ssh" "$gate_host did not answer"
                     gate_msg="$gate_host does not answer ssh (macMode $gate_macmode)"
                     gate_mac_state=bad
                 fi
@@ -1587,6 +1639,12 @@ if [[ $markdown -eq 1 ]]; then
         esac
         printf '| %s | %s | %s |\n' "${row_check[i]}" "$mark" "$(codeo_md_cell "${row_detail[i]}")"
     done
+fi
+
+if ((failed == 0)); then
+    ui_done_summary "$((SECONDS - doctor_t0))"
+else
+    ui_done_summary "$((SECONDS - doctor_t0))" "fix failed checks above and re-run /codeo:doctor"
 fi
 
 exit "$failed"
