@@ -13,18 +13,24 @@
 #                                   and exits 0. Reads only.
 #   docs-branch.sh diff <dir> <out-file>
 #                                   stage every change, write the full diff since the branch left origin/<base>
-#                                   to <out-file> and print its stat; the last line is "tree: <id>", the tree
-#                                   publish takes. Exit 3 and "docs: no change" when there is none.
+#                                   to <out-file> (binary and "-diff" files as text) and print its stat and one
+#                                   "docs: binary file: <path> ..." line per file git takes for binary; the last
+#                                   line is "tree: <id>", the tree publish takes. Exit 3 and "docs: no change"
+#                                   when there is none.
 #   docs-branch.sh publish <dir> --confirmed --tree <id> --title <t> --body-file <f>
 #                                   stage, commit as <t>, push HEAD to the same-named branch of origin, create
 #                                   the pull request (github.sh pr create) and print its output. The tree <id> is
-#                                   the one diff printed. Exit 2: no --confirmed, another tree (the worktree
-#                                   changed since the diff, or a commit hook changed it: the commit is undone),
-#                                   no marker or wrong branch. Exit 3: no change. Exit 21: push failed. Exit 22:
+#                                   the one diff printed. What is pushed is one new commit on origin/<branch>, else
+#                                   on the point the branch left the base: other commits in the worktree are
+#                                   squashed into it (a HEAD that already is one commit there with that tree is
+#                                   pushed as it is). Exit 2: no --confirmed, another tree (the worktree changed
+#                                   since the diff), a commit hook changed the tree or added commits (the commit is
+#                                   undone), a merge in progress, no marker or wrong branch. Exit 3: no change. Exit 21: push failed. Exit 22:
 #                                   pushed, but the pull request failed (prints the compare URL). On 21 and 22 the
 #                                   worktree and its commit are kept, and the same publish may be run again.
 #   docs-branch.sh remove <dir>     remove the worktree, discarding what was not committed; delete its local
-#                                   branch only when every commit on it is on origin, else print that it was kept.
+#                                   branch only when origin, asked with ls-remote, has every commit on it; else,
+#                                   or when origin cannot be asked, print that it was kept.
 #
 # Every failure is one "codeo:" line. A usage error exits 2, any other failure not listed above exits 1.
 set -euo pipefail
@@ -52,10 +58,11 @@ require_worktree() {
     dir=$(physical "$1") || fail 2 "not a docs worktree (no such directory): $1"
     top=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || fail 2 "not a docs worktree: $1"
     [[ $(physical "$top") == "$dir" ]] || fail 2 "not the top of a docs worktree: $1"
-    gitdir=$(git -C "$dir" rev-parse --absolute-git-dir) || fail 2 "not a docs worktree: $1"
-    gitdir=$(physical "$gitdir")
-    common=$(cd "$dir" && physical "$(git rev-parse --git-common-dir)")
-    ours=$(cd "$CODEO_PROJECT_ROOT" && physical "$(git rev-parse --git-common-dir)")
+    gitdir=$(git -C "$dir" rev-parse --absolute-git-dir 2>/dev/null) && gitdir=$(physical "$gitdir") \
+        || fail 2 "not a docs worktree: $1"
+    common=$(cd "$dir" && physical "$(git rev-parse --git-common-dir 2>/dev/null)") || fail 2 "not a docs worktree: $1"
+    ours=$(cd "$CODEO_PROJECT_ROOT" && physical "$(git rev-parse --git-common-dir 2>/dev/null)") \
+        || fail 1 "cannot find the git directory of $CODEO_PROJECT_ROOT"
     [[ $common == "$ours" && $gitdir != "$common" && -f $gitdir/$marker ]] \
         || fail 2 "not a docs worktree (no $marker marker for this project): $1"
     ref=$(git -C "$dir" symbolic-ref -q HEAD) || fail 2 "the docs worktree has no branch checked out: $1"
@@ -73,14 +80,21 @@ stage() {
         || fail 1 "origin/$base and $branch share no history"
 }
 
+# object <rev>: the object id <rev> names in the worktree.
+object() { git -C "$dir" rev-parse -q --verify "$1" 2>/dev/null || fail 1 "cannot read $1 in $dir"; }
+
 # no_change: succeeds when the staged tree is the one the branch started from.
-no_change() { [[ $tree == "$(git -C "$dir" rev-parse "$since^{tree}")" ]]; }
+no_change() {
+    local start
+    start=$(object "$since^{tree}") || exit 1
+    [[ $tree == "$start" ]]
+}
 
 open_worktree() {
     [[ $# -eq 1 ]] || usage
     local want=$1 base branch out gitdir
     if [[ -e $want || -L $want ]]; then
-        [[ -d $want && -z $(ls -A "$want") ]] || fail 2 "not an empty directory: $want"
+        [[ -d $want && -r $want && -z $(ls -A "$want" 2>/dev/null) ]] || fail 2 "not an empty directory: $want"
     fi
     base=$(codeo_base_branch) || exit 1
     # Made absolute here: git -C would read a relative path from the project root.
@@ -90,23 +104,28 @@ open_worktree() {
     branch=docs/refresh-$(date +%Y%m%d-%H%M%S)
     out=$(git -C "$CODEO_PROJECT_ROOT" worktree add --quiet --no-track -b "$branch" "$want" "refs/remotes/origin/$base" 2>&1) \
         || fail 1 "cannot add the docs worktree: $(why "$out")"
-    gitdir=$(git -C "$want" rev-parse --absolute-git-dir) && : > "$gitdir/$marker" \
-        || fail 1 "cannot mark the docs worktree at $want"
+    if ! { gitdir=$(git -C "$want" rev-parse --absolute-git-dir 2>/dev/null) && : 2>/dev/null > "$gitdir/$marker"; }; then
+        git -C "$CODEO_PROJECT_ROOT" worktree remove --force "$want" > /dev/null 2>&1 \
+            && git -C "$CODEO_PROJECT_ROOT" branch --quiet -D "$branch" > /dev/null 2>&1 \
+            || fail 1 "cannot mark the docs worktree at $want, nor remove it and $branch"
+        fail 1 "cannot mark the docs worktree at $want; removed it and $branch"
+    fi
     echo "branch=$branch"
-    echo "dir=$(physical "$want")"
+    want=$(physical "$want") || fail 1 "cannot enter the docs worktree at $want"
+    echo "dir=$want"
 }
 
 manpages() {
     [[ $# -eq 1 ]] || usage
     local dir=$1 f
     git -C "$dir" rev-parse --git-dir > /dev/null 2>&1 || fail 2 "not a git checkout: $dir"
-    git -C "$dir" ls-files -z -- '*.[1-8]' | while IFS= read -r -d '' f; do
+    git -C "$dir" ls-files -z -- '*.[1-8]' 2>/dev/null | while IFS= read -r -d '' f; do
         [[ -f $dir/$f && ! -L $dir/$f ]] || continue
         # Read from stdin: awk would take a path holding "=" for an assignment.
-        if LC_ALL=C awk 'NR > 20 { exit } /^\.(TH|Dd) / { found = 1; exit } END { exit !found }' < "$dir/$f"; then
+        if LC_ALL=C awk 'NR > 20 { exit } /^\.(TH|Dd) / { found = 1; exit } END { exit !found }' 2>/dev/null < "$dir/$f"; then
             printf '%s\n' "$f"
         fi
-    done
+    done || fail 1 "cannot list the tracked files of $dir"
 }
 
 show_diff() {
@@ -118,10 +137,46 @@ show_diff() {
         echo "docs: no change"
         exit 3
     fi
-    git -C "$dir" diff --cached --no-color --no-ext-diff --no-textconv "$since" > "$2" \
-        || fail 1 "cannot write the diff to $2"
-    git -C "$dir" diff --cached --no-color --no-ext-diff --stat "$since"
+    # Nothing may be hidden from the engineer: no external or textconv filter, no "-diff" attribute, no
+    # ignored submodule. 2>/dev/null comes first so that an unwritable out-file is reported once.
+    local -a all=(--cached --no-color --no-ext-diff --no-textconv --ignore-submodules=none)
+    local stat numstat added deleted path
+    git -C "$dir" diff "${all[@]}" --text "$since" 2>/dev/null > "$2" || fail 1 "cannot write the diff to $2"
+    stat=$(git -C "$dir" diff "${all[@]}" --stat "$since" 2>/dev/null) \
+        && numstat=$(git -C "$dir" diff "${all[@]}" --no-renames --numstat "$since" 2>/dev/null) \
+        || fail 1 "cannot read the changes of $dir"
+    printf '%s\n' "$stat"
+    while IFS=$'\t' read -r added deleted path; do
+        [[ $added == - && $deleted == - ]] && echo "docs: binary file: $path (shown as text in $2; show it to the engineer)"
+    done <<< "$numstat"
     echo "tree: $tree"
+}
+
+# commit_confirmed <title>: leave HEAD as what may be pushed: nothing but the confirmed tree on top of what
+# origin already has. Commits made in the worktree by anyone else are never pushed, as their contents were not
+# shown. Uses publish's dir, branch, since and seen.
+commit_confirmed() {
+    local head parent out made
+    head=$(object HEAD) || exit 1
+    if [[ $(git -C "$dir" rev-list --count "$since..$head" 2>/dev/null) == 1 \
+        && $(git -C "$dir" rev-parse -q --verify "$head^" 2>/dev/null) == "$since" \
+        && $(git -C "$dir" rev-parse "$head^{tree}" 2>/dev/null) == "$seen" ]]; then
+        return 0
+    fi
+    parent=$(git -C "$dir" rev-parse -q --verify "refs/remotes/origin/$branch^{commit}" 2>/dev/null) || parent=$since
+    git -C "$dir" reset --quiet --soft "$parent" > /dev/null 2>&1 || fail 1 "cannot reset $branch to $parent in $dir"
+    out=$(object "$parent^{tree}") || exit 1
+    [[ $out != "$seen" ]] || return 0
+    out=$(git -C "$dir" commit --quiet -m "$1" 2>&1) || fail 1 "cannot commit in $dir: $(why "$out")"
+    # A commit hook may have changed the tree, added commits or switched the branch.
+    require_worktree "$dir"
+    made=$(object HEAD) || exit 1
+    if [[ $(git -C "$dir" rev-parse -q --verify "$made^" 2>/dev/null) != "$parent" \
+        || $(git -C "$dir" rev-parse "$made^{tree}" 2>/dev/null) != "$seen" ]]; then
+        git -C "$dir" reset --quiet --soft "$parent" > /dev/null 2>&1 \
+            || fail 2 "a commit hook changed what was committed, and the commit could not be undone in $dir"
+        fail 2 "a commit hook changed what was committed, so the commit was undone; run diff again"
+    fi
 }
 
 publish() {
@@ -141,55 +196,64 @@ publish() {
     [[ -n $seen && -n $title && -n $body ]] || usage
     [[ -f $body && -r $body ]] || fail 2 "not a readable file: $body"
 
-    local dir branch base tree since out parent owner name
+    local dir branch base tree since out owner name
     require_worktree "$want"
     # Read before anything is written, so a bad config cannot fail after the push.
     owner=$(codeo_cfg_required .repo.owner) || exit 1
     name=$(codeo_cfg_required .repo.name) || exit 1
+    if git -C "$dir" rev-parse -q --verify MERGE_HEAD > /dev/null 2>&1; then
+        fail 2 "a merge is in progress in $dir; nothing done"
+    fi
     stage
     [[ $tree == "$seen" ]] || fail 2 "the docs worktree changed since the diff was shown; run diff again"
     if no_change; then
         echo "docs: no change"
         exit 3
     fi
-    parent=$(git -C "$dir" rev-parse HEAD)
-    if [[ $tree != "$(git -C "$dir" rev-parse 'HEAD^{tree}')" ]]; then
-        out=$(git -C "$dir" commit --quiet -m "$title" 2>&1) || fail 1 "cannot commit in $dir: $(why "$out")"
-    fi
-    # A commit hook may have changed what was committed, or switched the branch.
-    require_worktree "$dir"
-    if [[ $(git -C "$dir" rev-parse 'HEAD^{tree}') != "$seen" ]]; then
-        git -C "$dir" reset --quiet --soft "$parent"
-        fail 2 "a commit hook changed the tree, so the commit was undone; run diff again"
-    fi
+    # Made before anything is committed or pushed, so that failing to make it leaves nothing half done.
+    errfile=$(mktemp "${TMPDIR:-/tmp}/codeo-docs.XXXXXX" 2>/dev/null) || fail 1 "cannot create a temporary file"
+    trap 'rm -f -- "$errfile"' EXIT
+    commit_confirmed "$title"
     out=$(git -C "$dir" push --quiet --no-follow-tags origin "HEAD:refs/heads/$branch" 2>&1) \
         || fail 21 "push of $branch failed ($(why "$out")); the commit is kept in $dir"
-    local errfile
-    errfile=$(mktemp "${TMPDIR:-/tmp}/codeo-docs.XXXXXX")
     if out=$(bash "$CODEO_PLUGIN_ROOT/scripts/github.sh" pr create "$title" "$body" "$branch" "$base" 2> "$errfile"); then
-        rm -f -- "$errfile"
         printf '%s\n' "$out"
     else
         out=$(< "$errfile")
-        rm -f -- "$errfile"
         fail 22 "pushed $branch but the pull request failed ($(why "$out")); open it at https://github.com/$owner/$name/compare/$base...$branch?expand=1; the worktree is kept in $dir"
     fi
 }
 
 remove() {
     [[ $# -eq 1 ]] || usage
-    local dir branch base out ahead
+    local dir branch base out
     require_worktree "$1"
     out=$(git -C "$CODEO_PROJECT_ROOT" worktree remove --force "$dir" 2>&1) \
         || fail 1 "cannot remove the docs worktree: $(why "$out")"
-    ahead=$(git -C "$CODEO_PROJECT_ROOT" rev-list --count "refs/heads/$branch" --not --remotes=origin) \
-        || fail 1 "removed $dir but cannot tell whether $branch is on origin; kept it"
-    if [[ $ahead -eq 0 ]]; then
-        out=$(git -C "$CODEO_PROJECT_ROOT" branch --quiet -D "$branch" 2>&1) \
-            || fail 1 "removed $dir but cannot delete $branch: $(why "$out")"
-    else
-        echo "docs: kept $branch (it has commits origin does not)"
+    if ! on_origin; then
+        echo "docs: kept $branch ($why_kept)"
+        return 0
     fi
+    out=$(git -C "$CODEO_PROJECT_ROOT" branch --quiet -D "$branch" 2>&1) \
+        || fail 1 "removed $dir but cannot delete $branch: $(why "$out")"
+}
+
+# on_origin: succeeds when origin has, right now, every commit of $branch; else sets why_kept. The remote
+# is asked, since a tracking ref outlives a branch deleted there.
+on_origin() {
+    local heads sha ref ahead
+    local -a have=()
+    why_kept="cannot reach origin to check it"
+    # So that the base's current head is here to compare with; ls-remote below decides.
+    git -C "$CODEO_PROJECT_ROOT" fetch --quiet origin "+refs/heads/$base:refs/remotes/origin/$base" > /dev/null 2>&1 || true
+    heads=$(git -C "$CODEO_PROJECT_ROOT" ls-remote origin "refs/heads/$base" "refs/heads/$branch" 2>/dev/null) || return 1
+    while read -r sha ref; do
+        [[ -n $sha ]] && git -C "$CODEO_PROJECT_ROOT" cat-file -e "$sha^{commit}" 2>/dev/null && have+=("$sha")
+    done <<< "$heads"
+    why_kept="it has commits origin does not"
+    [[ ${#have[@]} -gt 0 ]] || return 1
+    ahead=$(git -C "$CODEO_PROJECT_ROOT" rev-list --count "refs/heads/$branch" --not "${have[@]}" 2>/dev/null) || return 1
+    [[ $ahead -eq 0 ]]
 }
 
 verb=${1:-}

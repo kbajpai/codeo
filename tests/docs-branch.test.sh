@@ -267,6 +267,104 @@ assert_eq rc 0 "$rc"
 assert_eq "worktree gone" 1 "$([[ -e $wt ]] && echo 0 || echo 1)"
 assert_eq "branch gone" "" "$(git -C "$repo" branch --list "$branch")"
 
+history() { git -C "$origin" log -p --all --text; }
+
+case_desc=publish_drops_commits_nobody_saw
+changed
+echo SECRET > "$wt/s.txt"; git -C "$wt" add -A; git -C "$wt" commit -q -m add
+rm "$wt/s.txt"; git -C "$wt" add -A; git -C "$wt" commit -q -m remove
+run diff "$wt" "$scratch/diff"; tree=$(sed -n 's/^tree: //p' "$scratch/o")
+publish
+assert_eq rc 0 "$rc"
+assert_eq "no SECRET on origin" 0 "$(history | grep -c SECRET || true)"
+assert_eq "one commit on base" "$base_sha" "$(git -C "$origin" rev-parse "$branch^")"
+assert_eq "confirmed tree" "$tree" "$(git -C "$origin" rev-parse "$branch^{tree}")"
+echo "Second." >> "$wt/docs/alpha.md"
+first=$(git -C "$origin" rev-parse "$branch")
+echo SECRET > "$wt/s.txt"; git -C "$wt" add -A; git -C "$wt" commit -q -m add
+git -C "$wt" rm -q s.txt; git -C "$wt" commit -q -m remove
+run diff "$wt" "$scratch/diff"; tree=$(sed -n 's/^tree: //p' "$scratch/o")
+publish
+assert_eq "second rc" 0 "$rc"
+assert_eq "on the pushed commit" "$first" "$(git -C "$origin" rev-parse "$branch^")"
+assert_eq "still no SECRET" 0 "$(history | grep -c SECRET || true)"
+publish
+assert_eq "same publish again" 0 "$rc"
+assert_eq "no empty commit" "$first" "$(git -C "$origin" rev-parse "$branch^")"
+
+case_desc=publish_refuses_a_post_commit_hooks_extra_commit
+changed
+printf '#!/bin/sh\n[ -e "%s" ] && exit 0\n: > "%s"\ngit commit -q --allow-empty -m SECRET\n' "$scratch/once" "$scratch/once" > "$repo/.git/hooks/post-commit"
+chmod +x "$repo/.git/hooks/post-commit"
+refs=$(remote_refs)
+publish
+assert_eq rc 2 "$rc"
+assert_one_line
+assert_eq "origin unchanged" "$refs" "$(remote_refs)"
+
+case_desc=publish_refuses_a_merge_in_progress
+changed
+git -C "$wt" rev-parse HEAD > "$(git -C "$wt" rev-parse --absolute-git-dir)/MERGE_HEAD"
+refs=$(remote_refs)
+publish
+assert_eq rc 2 "$rc"
+assert_one_line
+assert_eq "origin unchanged" "$refs" "$(remote_refs)"
+
+case_desc=diff_hides_nothing
+opened
+printf '*.svg -diff\n' > "$wt/.gitattributes"
+echo '<svg>VISIBLE</svg>' > "$wt/a.svg"
+printf 'before\0AFTER\n' > "$wt/n.bin"
+run diff "$wt" "$scratch/diff"
+assert_eq rc 0 "$rc"
+assert_eq "svg contents" 1 "$(grep -ac VISIBLE "$scratch/diff" || true)"
+assert_eq "NUL file contents" 1 "$(grep -ac AFTER "$scratch/diff" || true)"
+assert_has "svg flagged" "docs: binary file: a.svg" "$out"
+assert_has "NUL flagged" "docs: binary file: n.bin" "$out"
+
+case_desc=failures_are_one_line
+changed
+run diff "$wt" "$scratch/nope/diff"
+assert_eq "unwritable out-file" 1 "$rc"
+assert_one_line
+refs=$(remote_refs)
+TMPDIR="$scratch/nope" publish
+assert_eq "no temp file" 1 "$rc"
+assert_one_line
+assert_eq "nothing pushed" "$refs" "$(remote_refs)"
+
+case_desc=open_cleans_up_when_the_marker_fails
+new_repo
+printf '#!/bin/sh\nmkdir "$(git rev-parse --absolute-git-dir)/codeo-docs"\n' > "$repo/.git/hooks/post-checkout"
+chmod +x "$repo/.git/hooks/post-checkout"
+run open "$wt"
+assert_eq rc 1 "$rc"
+assert_one_line
+assert_eq "no worktree" 1 "$([[ -e $wt ]] && echo 0 || echo 1)"
+assert_eq "no branch" "" "$(git -C "$repo" branch --list 'docs/*')"
+
+case_desc=remove_asks_the_remote
+changed
+publish
+git -C "$origin" update-ref -d "refs/heads/$branch"
+run remove "$wt"
+assert_eq rc 0 "$rc"
+assert_has "stale tracking ref" "kept $branch" "$out"
+changed
+publish
+git -C "$repo" remote set-url origin "$scratch/nowhere"
+run remove "$wt"
+assert_eq "unreachable rc" 0 "$rc"
+assert_has "unreachable" "kept $branch" "$out"
+assert_eq "branch kept" 0 "$(git -C "$repo" rev-parse -q --verify "refs/heads/$branch" >/dev/null && echo 0 || echo 1)"
+opened
+git clone -q "$origin" "$scratch/other$n"
+git -C "$scratch/other$n" commit -q --allow-empty -m ahead
+git -C "$scratch/other$n" push -q origin main
+run remove "$wt"
+assert_eq "base moved on" "" "$(git -C "$repo" branch --list "$branch")"
+
 case_desc=usage
 new_repo
 run frob
