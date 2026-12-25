@@ -8,9 +8,7 @@
 
 ## Where this stands
 
-Round 4's build, suites and independent review have run on `04d0a70e` and found no blocking finding; the results are
-under Notes. No verdict is written until Q2 is answered: neither the page's rendering nor `mac-check.sh` has been
-checked on macOS.
+Round 4 is written under `## Outcome`: clear, forward to `/codeo:close`. Nothing is open.
 
 ## Questions
 
@@ -41,6 +39,8 @@ is not a required check, and it renders nothing.
 the Linux results, leaving the Mac suite to CI on the pull request and the rendering unchecked.
 
 **Answer:**
+Run on a Mac. The engineer pasted the runs from `~/Downloads/codeo-606` (Darwin arm64); they are quoted in round 4.
+(Transcribed by qc on 2026-12-25.)
 
 ## Notes
 
@@ -51,25 +51,6 @@ the Linux results, leaving the Mac suite to CI on the pull request and the rende
 - Out of scope, to file with `/codeo:issue` from a home checkout: `pool_run` sends `--runtime worktree` whenever the
   pool holder is a worktree, whatever kind flag was given, so `codeo rm <N> --container` (with `--force`, unsaved work
   too) can remove a pool host's worktree. Found by reading; not run.
-- Round 4 results so far, on head `04d0a70e`, `Graded base: 087a6b95e18ea2adb146c98cd0a64ee361e8d67f`, to be written
-  into the round once Q2 is answered. `overlap.sh` printed nothing; `--outside` printed `tests/env-allow.tsv`.
-  `scope.sh` printed all four suites `true`. containers, shellcheck and man-embed checks exit 0. `run.sh` and
-  `mac-check.sh` (Linux) exit 1 on `script-progress.test.sh` alone, which fails on the base too; with
-  `GIT_CONFIG_GLOBAL` unset, `all cases passed` and `mac-check: suites ok (160s)`. `mandoc -T lint` prints nothing on
-  both pages; 1251 rendered lines, none over 80 columns; no non-ASCII byte.
-- F19, F20, F21 (blocking in round 3) — fixed by e3e587c and 03661f9. F22-F24 (non-blocking) — changed by the same.
-- F25, non-blocking, implement: a stray `)` ends the `EXIT STATUS` 4 entry (checked).
-- F26, non-blocking, implement: `EXIT STATUS` 4 names `shellcheck` but not a suite's failed preflight or a missing
-  Docker in general (reviewer's).
-- F27, non-blocking, implement: the `CODEO_HOME` default is given for `@CODENAME@` only; another project's is its own
-  codename (reviewer's).
-- F28, non-blocking, implement: `DOCKER_HOST` has no entry; with `container.dockerSocket` its `unix://` socket is the
-  one mounted (`codeo-container.sh:1630`, checked). Graded as Docker's own variable, not one of codeo's.
-- F29, non-blocking, implement: the `serve hosts` `STATUS` values are unexplained, and the `CODEO_POOL_TIMEOUT` entry's
-  `docker did not answer` is not what `hosts` prints (reviewer's).
-- F30, non-blocking, implement: two help texts omit "otherwise" after "it overrides the local checkout and the remote"
-  (checked).
-- F10, F11 (non-blocking, plan) and F12 (non-blocking, implement) stand.
 
 ## Outcome
 
@@ -298,6 +279,75 @@ F22-F24 are text in the same files and cheap to take in the same round.
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 4 — 2026-12-25
+
+Graded base: 087a6b95e18ea2adb146c98cd0a64ee361e8d67f
+
+Graded head `04d0a70e` (code as of `03661f9`; nothing outside `.codeo/` changed up to `817f7bb`). The branch already
+contained `origin/main`. `overlap.sh 606` printed nothing; `overlap.sh --outside 606` printed `tests/env-allow.tsv`.
+No invariants file, overlay rules, wiki or shared environment. Review by Claude.
+
+`scope.sh origin/main HEAD` printed `suite.containers=true`, `suite.shellcheck=true`, `suite.tests=true`,
+`suite.mac=true`. All four builds are `true`. The two shell suites ran side by side, with `CODEO_TEST_JOBS=10`.
+
+| Command, here (Linux aarch64, bash 5.3.9) | Result |
+|---|---|
+| `bash scripts/containers.sh --check` | exit 0 |
+| `bash tools/shellcheck.sh` | exit 0 |
+| `bash tools/man-embed.sh --check` | exit 0 |
+| `bash tests/run.sh` | exit 1: `failed: script-progress.test.sh` (7 `t_wiki_progress` lines) |
+| `bash tests/mac-check.sh` | exit 1: the same file, `mac-check: suites FAILED (165s)` |
+| the same two, `GIT_CONFIG_GLOBAL` unset | `all cases passed`; `mac-check: suites ok (160s)`; both exit 0 |
+| `script-progress.test.sh` on a clone of `087a6b95` | exit 1, 7 `FAIL` lines |
+| `mandoc -T lint` on both pages | exit 0, no output |
+| `mandoc -T ascii` and `-T utf8`, `-O width=80` | 1251 lines each, none over 80 columns; no non-ASCII byte in the page |
+
+The engineer's runs on macOS (Darwin arm64, bash 5.3.20 first on the path and 3.2.57 as the system's), pasted into the
+conversation:
+
+| Command | Result |
+|---|---|
+| `bash tests/mac-check.sh` | `bash -n` ok on 7 scripts; 27 of 27 files ok; `all cases passed`; `mac-check: suites ok (232s)` |
+| `git log --oneline -1` (run after it) | `817f7bb (HEAD -> docs/606-review-overhaul-codeo-1-man, origin/…)` |
+| `mandoc -T ascii -O width=80 .devcontainer/codeo.1 \| col -b \| awk 'length > 80'` | no output |
+| `mandoc -a .devcontainer/codeo.1` | ran and returned; the engineer pasted it without reporting a problem |
+
+`man -l`, the command this pass and the plan's Task 6 first named, does not exist on macOS.
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| Every command, flag, exit code, variable and file accurately documented | met | the review found nothing blocking; F25-F29 are small gaps |
+| Help lists every flag; `pool.conf` described as read; completion offers added flags | met | `completion.test.sh`, `codeo-help.test.sh`, `manpage.test.sh`. zsh was not run here |
+| `NAME`, `DESCRIPTION`, prose and `EXAMPLES` cover the listed features | met | `manpage.test.sh` |
+| `.SS` subsections; renders cleanly at 80 columns on Linux and macOS | met | the Linux renders above and the engineer's two `mandoc` runs; `groff` rendered neither |
+| `mandoc -T lint` prints nothing for both pages | met | the run above |
+| Literal flags and filenames use `\-`; no raw `✓`/`✗` | met | `manpage.test.sh`; no non-ASCII byte |
+| The five check commands pass | met | the first three here; `mac-check.sh` on macOS; `run.sh` here with `GIT_CONFIG_GLOBAL` unset (F10) |
+
+Documentation: `docs/` is unchanged, as the plan says, and the review found no summary that contradicts the page.
+
+#### Findings
+
+Recap: F19 (blocking in round 3) — fixed by e3e587c. F20 (blocking in round 3) — fixed by e3e587c and 03661f9. F21
+(blocking in round 3) — fixed by e3e587c. F22-F24 (non-blocking) — changed by the same two commits.
+
+- **F25, non-blocking, implement.** A stray `)` ends the `EXIT STATUS` 4 entry (checked).
+- **F26, non-blocking, implement.** `EXIT STATUS` 4 names `shellcheck` but not a suite's failed preflight or a missing
+  Docker in general (reviewer's).
+- **F27, non-blocking, implement.** The `CODEO_HOME` default is given for `@CODENAME@` only; another project's uses its
+  own codename (reviewer's).
+- **F28, non-blocking, implement.** `DOCKER_HOST` has no entry; with `container.dockerSocket` the socket its `unix://`
+  value names is the one mounted (`codeo-container.sh:1630`, checked). Graded as Docker's variable, not one of codeo's.
+- **F29, non-blocking, implement.** The `serve hosts` `STATUS` values are unexplained, and the `CODEO_POOL_TIMEOUT`
+  entry's `docker did not answer` is not what `hosts` prints (reviewer's).
+- **F30, non-blocking, implement.** Two help texts omit "otherwise" after "it overrides the local checkout and the
+  remote" (checked).
+- **F10, non-blocking, plan.** `t_wiki_progress` under `GIT_CONFIG_GLOBAL`; not this change's.
+- **F11, non-blocking, plan.** `tests/env-allow.tsv` is outside the footprint.
+- **F12, non-blocking, implement.** The lint case skips without `mandoc`.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-25 — round 1: back to /codeo:implement, 6 blocking findings · cost: codeo 1.9.0 · 13m · opus-5-6 590k in + 4.2M cached / 34k out · sonnet-5-6 250k in + 1.3M cached / 9k out · time: model 6m33s · tools 6m25s · network 0m31s · engineer 0m00s · idle 0m00s · wall 13m29s · on linux-aarch64
@@ -305,3 +355,4 @@ F22-F24 are text in the same files and cheap to take in the same round.
 - 2026-12-25 — round 2: back to implement (F13-F15) · cost: codeo 1.9.0 · 14m · opus-5-6 445k in + 1.3M cached / 20k out · sonnet-5-6 230k in + 2.7M cached / 12k out · time: model 13m38s · tools 0m04s · network 0m11s · engineer 0m00s · idle 0m00s · wall 13m53s · on linux-aarch64
 - 2026-12-25 — round 3: back to implement (F19-F21) · cost: codeo 1.9.0 · 15m · opus-5-6 747k in + 3M cached / 24k out · sonnet-5-6 46k in + 1.8M cached / 8k out · time: model 14m53s · tools 0m06s · network 0m02s · engineer 0m00s · idle 0m00s · wall 15m01s · on linux-aarch64
 - 2026-12-25 — round 4: Q2 raised (macOS not checked) · cost: codeo 1.9.0 · 15m · opus-5-6 813k in + 3.1M cached / 22k out · sonnet-5-6 39k in + 3.1M cached / 7k out · time: model 14m32s · tools 0m05s · network 0m01s · engineer 0m09s · idle 0m00s · wall 14m47s · on linux-aarch64
+- 2026-12-25 — round 4: clear · cost: codeo 1.9.0 · 28m · opus-5-6 813k in + 3.1M cached / 22k out · sonnet-5-6 47k in + 4.5M cached / 14k out · time: model 15m14s · tools 0m09s · network 0m07s · engineer 12m08s · idle 0m00s · wall 27m38s · on linux-aarch64
