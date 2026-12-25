@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 231
+# codeo-template: 232
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -1379,7 +1379,7 @@ SYNOPSIS
   codeo serve install|uninstall|check|sync
   codeo serve add <name> <user>@<address>[:<port>]
   codeo serve remove <name>
-  codeo serve hosts
+  codeo serve hosts [--plain]
 
 DESCRIPTION
   Linux, macOS or WSL2 host. install sets up the host service the home container asks to start an issue's
@@ -1409,7 +1409,9 @@ OPTIONS
   sync         sync registered projects and the shared controller key/pool to volumes and enrolled workers
   add          enrol the host <name> (<user>@<address>[:<port>], port 22 by default) in the pool
   remove       take the host <name> out of the pool
-  hosts        list the pool, one "<name> <user>@<address>:<port>" per host
+  hosts        probe every configured host in parallel using the codeo-serve key and print an aligned status table
+               (HOST, TARGET, ROLE, STATUS, DOCKER, CONTAINERS, PLATFORM, CODEO), local first
+  --plain      (hosts) print plain "<name> <user>@<address>:<port>" lines without probing
   authorize    <type> <blob> <name> [<login>]: authorize a pool key on this host (used over SSH by add)
   deauthorize  <type> <blob>: remove a pool key from this host (used over SSH by remove)
   register     <codename> <owner/repo> <baseBranch>: record a trusted project mapping on this host (used over SSH)
@@ -1429,6 +1431,10 @@ ENVIRONMENT
   CODEO_RAW_URL     the base URL the scripts are downloaded from
   CODEO_SERVE_HOME  where serve.conf and pool.conf live (default $CODEO_HOME, else ~/@CODENAME@ when that already exists and is not a git checkout, else ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@)
   CODEO_SERVE_PORT  the sshd port the home container connects to (default 22), read by serve install
+  CODEO_POOL_TIMEOUT
+                    seconds each pool host gets to answer hosts probes (positive integer, default 20)
+  CODEO_PROGRESS    0 suppresses stderr progress output; 1 prints plain progress on non-TTY stderr
+  NO_COLOR          when non-empty, disables ANSI colour and cursor escapes in progress output
   CODEO_NO_GH_AUTH
                   set (not empty or 0), every token source is ignored: GH_TOKEN, GITHUB_TOKEN and `gh auth token`
   GH_TOKEN, GITHUB_TOKEN
@@ -1441,6 +1447,7 @@ EXAMPLES
   codeo serve uninstall
   codeo serve add buildbox me@buildbox.example:2222
   codeo serve hosts
+  codeo serve hosts --plain
   codeo serve remove buildbox
 HELP
             ;;
@@ -3010,7 +3017,8 @@ cmd_serve() {
     [[ $# -ge 1 ]] || short_usage
     local script=codeo-serve.sh
     case "$1" in
-        install | uninstall | check | hosts | sync) [[ $# -eq 1 ]] || short_usage ;;
+        install | uninstall | check | sync) [[ $# -eq 1 ]] || short_usage ;;
+        hosts) [[ $# -eq 1 || ( $# -eq 2 && "$2" == --plain ) ]] || short_usage ;;
         add)
             if [[ $# -eq 3 ]]; then
                 serve_valid_name "$2" && serve_valid_target "$3" || short_usage
@@ -6499,7 +6507,7 @@ When running another command, the target project resolves in order: \fB\-\-proje
 .br
 \fBcodeo serve remove\fR \fIname\fR
 .br
-\fBcodeo serve hosts\fR
+\fBcodeo serve hosts\fR [\fB\-\-plain\fR]
 Let the home container start issue containers on this host, and on a pool of hosts.
 Linux, macOS or WSL2 host.
 \fBinstall\fR sets up the host service: it needs sshd, adds one restricted key line to \fB~/.ssh/authorized_keys\fR, and fills the \fB@CODENAME@\-serve\-<owner>\fR volume the home container mounts read-only; for a home container without the mount, run \fBcodeo home \-\-rebuild\fR.
@@ -6509,7 +6517,7 @@ No request words are accepted from the command line; the service answers request
 .IP
 The pool is more hosts that start issue containers too.
 \fBadd\fR enrols a host over your own ssh login (no prompt: the login must work in BatchMode), and the home container's starts then rotate across the pool; the host needs codeo installed and \fBcodeo update\fR run on it; \fBadd\fR sends your GitHub login; \fBauthorize\fR records it when the host has none and refuses when the host records another.
-\fBremove\fR takes a host out and \fBhosts\fR lists the pool.
+\fBremove\fR takes a host out and \fBhosts\fR probes every configured host in parallel with the \fBcodeo\-serve\fR key (bounded by \fBCODEO_POOL_TIMEOUT\fR) and prints an aligned status table (\fBHOST\fR, \fBTARGET\fR, \fBROLE\fR, \fBSTATUS\fR, \fBDOCKER\fR, \fBCONTAINERS\fR, \fBPLATFORM\fR, \fBCODEO\fR), \fBlocal\fR first; \fBhosts \-\-plain\fR prints the raw \fIpool.conf\fR lines without probing.
 The pool is the file \fBpool.conf\fR in the serve home (\fB$CODEO_HOME\fR), one "\fIname\fR \fIuser\fR \fIaddress\fR \fIport\fR" line per host, kept by \fBcodeo\-pool.sh\fR; \fIname\fR is a lowercase letter, then lowercase letters, digits and \-, at most 24 characters, and \fBlocal\fR is the home machine's own name.
 \fBcodeo shell\fR, \fBrm\fR and \fBdone\fR act on the host that holds the container.
 .IP

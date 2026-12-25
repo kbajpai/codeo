@@ -130,7 +130,7 @@ CONF
 linux2 eng 10.0.0.2 22
 studio eng 10.0.0.3 2222 caps=macos,xcode,ios
 CONF
-    out=$(CODEO_SERVE_HOME="$shome" bash "$repo/.devcontainer/codeo-pool.sh" hosts 2>&1) || rc=$?
+    out=$(CODEO_SERVE_HOME="$shome" bash "$repo/.devcontainer/codeo-pool.sh" hosts --plain 2>&1) || rc=$?
     [[ $rc -eq 0 ]] || fail "hosts failed: rc=$rc out=$out"
     [[ "$out" == *"local eng@host.docker.internal:22 [linux,docker]"* ]] || fail "missing local caps: $out"
     [[ "$out" == *"linux2 eng@10.0.0.2:22"* ]] || fail "missing untagged linux2: $out"

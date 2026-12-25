@@ -1,4 +1,4 @@
-.\" codeo-template: 99
+.\" codeo-template: 100
 .TH CODEO 1 "2026-12-24" "codeo 1.8.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container or an sbx sandbox
@@ -221,7 +221,7 @@ When running another command, the target project resolves in order: \fB\-\-proje
 .br
 \fBcodeo serve remove\fR \fIname\fR
 .br
-\fBcodeo serve hosts\fR
+\fBcodeo serve hosts\fR [\fB\-\-plain\fR]
 Let the home container start issue containers on this host, and on a pool of hosts.
 Linux, macOS or WSL2 host.
 \fBinstall\fR sets up the host service: it needs sshd, adds one restricted key line to \fB~/.ssh/authorized_keys\fR, and fills the \fBcodeo\-serve\-<owner>\fR volume the home container mounts read-only; for a home container without the mount, run \fBcodeo home \-\-rebuild\fR.
@@ -231,7 +231,7 @@ No request words are accepted from the command line; the service answers request
 .IP
 The pool is more hosts that start issue containers too.
 \fBadd\fR enrols a host over your own ssh login (no prompt: the login must work in BatchMode), and the home container's starts then rotate across the pool; the host needs codeo installed and \fBcodeo update\fR run on it; \fBadd\fR sends your GitHub login; \fBauthorize\fR records it when the host has none and refuses when the host records another.
-\fBremove\fR takes a host out and \fBhosts\fR lists the pool.
+\fBremove\fR takes a host out and \fBhosts\fR probes every configured host in parallel with the \fBcodeo\-serve\fR key (bounded by \fBCODEO_POOL_TIMEOUT\fR) and prints an aligned status table (\fBHOST\fR, \fBTARGET\fR, \fBROLE\fR, \fBSTATUS\fR, \fBDOCKER\fR, \fBCONTAINERS\fR, \fBPLATFORM\fR, \fBCODEO\fR), \fBlocal\fR first; \fBhosts \-\-plain\fR prints the raw \fIpool.conf\fR lines without probing.
 The pool is the file \fBpool.conf\fR in the serve home (\fB$CODEO_HOME\fR), one "\fIname\fR \fIuser\fR \fIaddress\fR \fIport\fR" line per host, kept by \fBcodeo\-pool.sh\fR; \fIname\fR is a lowercase letter, then lowercase letters, digits and \-, at most 24 characters, and \fBlocal\fR is the home machine's own name.
 \fBcodeo shell\fR, \fBrm\fR and \fBdone\fR act on the host that holds the container.
 .IP
