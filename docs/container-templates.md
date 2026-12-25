@@ -52,6 +52,7 @@ A project that is not codeo therefore carries its own name, its repository and i
 - `.devcontainer/codeo-host.sh`
 - `.devcontainer/codeo-serve.sh`
 - `.devcontainer/codeo-pool.sh`
+- `.devcontainer/codeo-worktree.sh`
 - `.devcontainer/codeo-track.sh`
 - `.sbx/codeo-sandbox.sh`
 - `.devcontainer/codeo.1`

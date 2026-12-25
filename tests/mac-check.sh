@@ -16,7 +16,7 @@ if ! command -v flock >/dev/null; then
   echo "mac-check: flock not found (brew install flock)"
   failed=1
 fi
-for file in .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/scripts/home-launch.sh .devcontainer/codeo-container.sh .devcontainer/codeo-track.sh .devcontainer/codeo-host.sh; do
+for file in .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/scripts/home-launch.sh .devcontainer/codeo-container.sh .devcontainer/codeo-track.sh .devcontainer/codeo-host.sh .devcontainer/codeo-worktree.sh; do
   if /bin/bash -n "$file"; then
     echo "mac-check: bash -n $file ok"
   else
@@ -31,7 +31,7 @@ done
 # which the real BSD tools on a Mac make redundant, and they still run in the CI shards on Linux.
 # Unanchored entries would select them again. To take an entry out of the list, write the reason beside it
 # here and file an issue for the case; never drop it silently.
-patterns=(^gnu-free.test ^inflight ^intake ^qc-verdict ^dossier-check ^release ^portable-time ^serve-portable ^cmd-mode ^host.test ^install.test ^review-redact ^codeo-command)
+patterns=(^gnu-free.test ^inflight ^intake ^qc-verdict ^dossier-check ^release ^portable-time ^serve-portable ^cmd-mode ^host.test ^install.test ^review-redact ^codeo-command ^worktree-pool)
 
 suite_start=$SECONDS
 # The merge gate starts this script with INT and QUIT ignored, which bash cannot undo and every child inherits,

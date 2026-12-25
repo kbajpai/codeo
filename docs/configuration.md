@@ -139,6 +139,8 @@ The table runs in five groups, in this order: required keys, project and suites,
 | `container.mounts[].readonly` | no | `false` | Boolean; when `true`, mounts the host path read-only (`:ro`). |
 | `container.composeFile` | no | none | Safe repo-relative path to a Docker Compose file read from the committed base branch; `codeo issue` starts isolated per-issue sidecars (`docker compose -p <container> up -d`) on `<container>_default`, and `codeo rm` / `codeo done` tears them down cleanly. |
 | `cloud.gcp.allowedProjects` | no | none | Array of allowed GCP dev/sandbox project IDs (6–30 lowercase letters, digits, hyphens). Checked fail-closed by host launch (when mounting `~/.config/gcloud`), container start (`.devcontainer/scripts/gcp-guard.sh`), and `/codeo:doctor` (`cloud-gcp`). |
+| `workspace.runtime` | no | `container` | Default issue workspace runtime (`"container"` or `"worktree"`). Overridden per command with `--runtime container\|worktree` (or `--container` / `--worktree`) on `codeo issue` and `codeo go`. |
+| `workspace.capabilities` | no | none | Optional array of required pool host capability tags (`^[a-z][a-z0-9_-]{0,23}$`, e.g. `["macos","xcode","ios"]`). Issue starts route only to pool hosts tagged with all listed capabilities (overridden by `--caps`). |
 
 </details>
 

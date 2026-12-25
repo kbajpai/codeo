@@ -245,6 +245,75 @@ codeo_validate_container_config() {
     return 0
 }
 
+# codeo_valid_capability_tag <tag>: lowercase host capability tag (^[a-z][a-z0-9_-]{0,23}$).
+codeo_valid_capability_tag() {
+    [[ "$1" =~ ^[a-z][a-z0-9_-]{0,23}$ ]]
+}
+
+# codeo_validate_workspace_config <config-file>:
+# Validates `.workspace` in <config-file>. Prints a concise summary on stdout (exit 0) or an error list (exit 1).
+# Returns 2 (prints nothing) when `.workspace` is absent/null.
+codeo_validate_workspace_config() {
+    local cfg=$1
+    local has_w wtype errs="" rt="container" caps_summary="" t v item seen=" "
+    has_w=$(jq -r 'if has("workspace") and .workspace != null then "1" else "0" end' "$cfg" 2>/dev/null) || return 2
+    [[ "$has_w" == 1 ]] || return 2
+
+    wtype=$(jq -r '.workspace | type' "$cfg" 2>/dev/null) || wtype=""
+    if [[ "$wtype" != object ]]; then
+        printf 'workspace must be a JSON object (got %s)\n' "${wtype:-unknown}"
+        return 1
+    fi
+
+    add_werr() { errs="${errs:+$errs; }$1"; }
+
+    # runtime
+    t=$(jq -r 'if .workspace | has("runtime") then (.workspace.runtime | type) else "absent" end' "$cfg")
+    if [[ "$t" != absent ]]; then
+        v=$(jq -r '.workspace.runtime // ""' "$cfg")
+        if [[ "$t" != string || ( "$v" != container && "$v" != worktree ) ]]; then
+            add_werr "workspace.runtime must be \"container\" or \"worktree\""
+        else
+            rt=$v
+        fi
+    fi
+
+    # capabilities
+    t=$(jq -r 'if .workspace | has("capabilities") then (.workspace.capabilities | type) else "absent" end' "$cfg")
+    if [[ "$t" != absent ]]; then
+        if [[ "$t" != array ]]; then
+            add_werr "workspace.capabilities must be an array of capability tag strings"
+        else
+            while IFS= read -r item; do
+                local ct cv
+                ct=$(jq -r 'type' <<<"$item")
+                cv=$(jq -r 'if type == "string" then . else "" end' <<<"$item")
+                if [[ "$ct" != string || -z "$cv" ]] || ! codeo_valid_capability_tag "$cv"; then
+                    add_werr "workspace.capabilities entry $item must match ^[a-z][a-z0-9_-]{0,23}$"
+                    break
+                fi
+                if [[ "$seen" == *" $cv "* ]]; then
+                    add_werr "workspace.capabilities has duplicate tag '$cv'"
+                    break
+                fi
+                seen="$seen$cv "
+                caps_summary="${caps_summary:+$caps_summary,}$cv"
+            done < <(jq -c '.workspace.capabilities[]' "$cfg" 2>/dev/null)
+        fi
+    fi
+
+    if [[ -n "$errs" ]]; then
+        printf '%s\n' "$errs"
+        return 1
+    fi
+    if [[ -n "$caps_summary" ]]; then
+        printf 'runtime=%s; capabilities=%s\n' "$rt" "$caps_summary"
+    else
+        printf 'runtime=%s\n' "$rt"
+    fi
+    return 0
+}
+
 # codeo_gcp_active_project: print the active GCP project ID from env, gcloud, or ~/.config/gcloud, or empty if none.
 codeo_gcp_active_project() {
     local p="" cfg_dir active_cfg cfg_file

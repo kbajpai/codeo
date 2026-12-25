@@ -180,3 +180,7 @@ cloud
 cloud.gcp
 cloud.gcp.allowedProjects
 cloud.gcp.allowedProjects.[]
+workspace
+workspace.runtime
+workspace.capabilities
+workspace.capabilities.[]

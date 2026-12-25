@@ -1,0 +1,8 @@
+# Implementation Log: #594
+
+- Added `workspace`, `workspace.runtime`, `workspace.capabilities`, and `workspace.capabilities.[]` to `lib/config-keys.tsv` and `lib/env.sh`, plus `codeo_validate_workspace_config` in `lib/container-config.sh` and the conditional `workspace` check in `scripts/doctor.sh`.
+- Added `worktree` kind support (`add`, `mark`, `confirm`, `holder`) to `templates/containers/.devcontainer/codeo-track.sh`.
+- Implemented bash 3.2 & BSD/macOS-portable `templates/containers/.devcontainer/codeo-worktree.sh` (`issue`, `shell`, `open`, `check`, `rm`, `list`, `holds`, `status`, `path`) with shared per-project bare mirror, isolated `<root>/<codename>-<N>` worktrees, `.codeo/active` locks (`role.sh` = `issue:<N>`), out-of-tree `0600` metadata, ownership gate + fail-closed `--override`, unsaved-work proofs, and `codeo-track.sh` hooks.
+- Extended `codeo-pool.sh`, `codeo-serve.sh`, `.devcontainer/scripts/home-launch.sh`, `codeo`, and `codeo.1` with optional `caps=<c1,c2,...>` capability tags in `pool.conf`, `codeo serve add --caps`, `[<caps>]` in `codeo serve hosts`, `start-worktree` host-service requests, capability & `--host` routing, local & remote worktree `shell`/`open` (VS Code Remote-SSH)/`ls`/`rm`/`done`.
+- Updated `docs/configuration.md`, `docs/setting-up.md`, `docs/troubleshooting.md`, `docs/container-templates.md`, `.devcontainer/README.md`, `changelog.d/594.md`, `tests/containers.test.sh`, `tests/readme.test.sh`, `tests/mac-check.sh`, and added `tests/worktree-pool.test.sh`.
+- Embedded man page, stamped & rendered templates, verified `scripts/containers.sh --check`, `tools/shellcheck.sh`, and 25/25 affected test suites.

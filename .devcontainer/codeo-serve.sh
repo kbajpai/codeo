@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 67
+# codeo-template: 68
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -54,9 +54,10 @@ DESCRIPTION
   Answer one request from the home container. The request is read from SSH_ORIGINAL_COMMAND, which
   sshd sets when this script is the forced command of a key, and never from the arguments. It is
   split on spaces only and must be one of:
-    start <N> <branch>   start the dev container of issue N on <branch>
-    status <N>           report the dev container of issue N
-    ping                 answer "serve: ok"
+    start <N> <branch> [<project>]           start the dev container of issue N on <branch>
+    start-worktree <N> <branch> [<project>]  start a native git worktree of issue N on <branch>
+    status <N> [<project>]                   report the dev container or worktree of issue N
+    ping                                     answer "serve: ok"
   <N> is a positive integer without a leading zero; <branch> starts with a letter or digit, holds
   only A-Z a-z 0-9 . _ / - and has no "..". A control character, a missing or empty request, an
   unknown word or an extra word is refused: one "serve: refused: <reason>" line on stderr, exit
@@ -327,24 +328,32 @@ ensure_project_scripts() {
     tok=$(serve_gh_token)
     tmp_dir=$(mktemp -d "$dir/.fetch.XXXXXX") || die "failed: could not create a temporary directory in $dir"
     trap cleanup_exit EXIT
-    for f in .devcontainer/codeo-container.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh; do
+    for f in .devcontainer/codeo-container.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh .devcontainer/codeo-worktree.sh; do
         name=${f##*/}
         [[ -s "$dir/$name" ]] && continue
-        command -v curl >/dev/null 2>&1 || die "failed: $name is missing for project $req_codename and curl is not installed"
+        command -v curl >/dev/null 2>&1 || {
+            [[ "$name" == codeo-worktree.sh ]] && continue
+            die "failed: $name is missing for project $req_codename and curl is not installed"
+        }
         tmp="$tmp_dir/$name"
         url="https://raw.githubusercontent.com/$proj_repo_slug/$proj_base_branch/$f"
         api_url="https://api.github.com/repos/$proj_repo_slug/contents/$f?ref=$proj_base_branch"
         if [[ -n "$tok" ]]; then
             if ! printf 'header = "Authorization: Bearer %s"\nheader = "Accept: application/vnd.github.raw"\n' "$tok" |
                 curl --connect-timeout 10 --max-time 60 -fsSL -K - -o "$tmp" "$api_url" 2>/dev/null; then
-                curl --connect-timeout 10 --max-time 60 -fsSL -o "$tmp" "$url" 2>/dev/null ||
+                curl --connect-timeout 10 --max-time 60 -fsSL -o "$tmp" "$url" 2>/dev/null || {
+                    [[ "$name" == codeo-worktree.sh ]] && continue
                     die "failed: could not download $name for project $req_codename"
+                }
             fi
         else
-            curl --connect-timeout 10 --max-time 60 -fsSL -o "$tmp" "$url" 2>/dev/null ||
+            curl --connect-timeout 10 --max-time 60 -fsSL -o "$tmp" "$url" 2>/dev/null || {
+                [[ "$name" == codeo-worktree.sh ]] && continue
                 die "failed: could not download $name for project $req_codename"
+            }
         fi
         if [[ "$(head -c2 "$tmp")" != "#!" ]]; then
+            [[ "$name" == codeo-worktree.sh ]] && { rm -f "$tmp"; continue; }
             die "failed: downloaded $name for project $req_codename is not a script"
         fi
         chmod +x "$tmp" 2>/dev/null || true
@@ -606,17 +615,88 @@ inspect_state() {
     if ((state_rc == 1)) && [[ "$lowered" == *"no such object"* || "$lowered" == *"no such container"* ]]; then state_gone=1; fi
 }
 
-# do_status <N> [<codename>]: report the first dev container of issue N that is the caller's (named for the login, or the
-# legacy <codename>-<N> when its owner label is the caller's): missing, stopped or running (with its lock), or docker
-# unavailable when docker cannot answer (a stopped daemon, no docker on the PATH): that is not "missing".
+# worktree_script_path: locate codeo-worktree.sh for the current request's project, or beside this script.
+worktree_script_path() {
+    local d
+    if [[ -n "$conf_container_script" ]]; then
+        d=$(dirname -- "$conf_container_script")
+        if [[ -f "$d/codeo-worktree.sh" ]]; then
+            printf '%s\n' "$d/codeo-worktree.sh"
+            return 0
+        fi
+    fi
+    d=$(dirname -- "$self")
+    if [[ -f "$d/codeo-worktree.sh" ]]; then
+        printf '%s\n' "$d/codeo-worktree.sh"
+        return 0
+    fi
+    return 1
+}
+
+# do_start_worktree <N> <branch> [<codename>]: start a native git worktree of issue N on branch.
+do_start_worktree() {
+    local n=$1 branch=$2 proj=${3:-} wt_script track_host log rc=0 st_line
+    if [[ -n "$proj" ]]; then
+        project_lookup "$proj"
+        apply_host_env
+        ensure_project_scripts
+    else
+        req_codename=codeo
+        read_conf
+        apply_host_env
+    fi
+    request_login >/dev/null || exit 1
+    wt_script=$(worktree_script_path) || die "failed: codeo-worktree.sh is not installed on this host"
+    track_host=$(conf_value name)
+    if [[ -n "$track_host" ]]; then valid_pool_name "$track_host" || refuse "serve.conf has a bad name"; fi
+    if [[ "$track_host" == local ]]; then track_host=$({ hostname || uname -n; } 2>/dev/null || true); fi
+    if [[ "$track_host" != "$(conf_value name)" ]]; then
+        [[ "$track_host" =~ ^[A-Za-z0-9._-]{1,255}$ ]] || track_host=
+    fi
+    take_start_lock "$n" "$proj"
+    origin_has_branch "$n" "$branch"
+    log=$(mktemp)
+    tmp_dir=$log
+    trap cleanup_exit EXIT
+    trap '' HUP PIPE
+    set +e
+    # shellcheck disable=SC2086 # optional validated env word
+    env -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_TRACK -u CODEO_HOST -u CODEO_TRACK_HOST -u CODEO_OWNER \
+        ${track_host:+CODEO_TRACK_HOST=$track_host} CODEO_PROJECT_CODENAME="$req_codename" \
+        CODEO_REPO_URL="$conf_repo_url" CODEO_SERVE_HOME="$(serve_home)" \
+        bash "$wt_script" issue "$n" "$branch" --login-from-serve </dev/null >"$log" 2>&1
+    rc=$?
+    set -e
+    cat "$log" 2>/dev/null || true
+    if ((rc != 0)); then
+        local last
+        last=$(tail -n 1 "$log" | redact_stream)
+        die "failed: ${last:-the worktree script exited $rc}"
+    fi
+    st_line=$(CODEO_PROJECT_CODENAME="$req_codename" CODEO_SERVE_HOME="$(serve_home)" bash "$wt_script" status "$n" --login-from-serve </dev/null 2>/dev/null) || st_line=""
+    if [[ "$st_line" == *" running lock taken" ]]; then
+        echo "serve: started $req_codename-$n" || true
+        return 0
+    fi
+    die "failed: the worktree was created but its lock was not taken"
+}
+
+# do_status <N> [<codename>]: report the first dev container or worktree of issue N that is the caller's.
 do_status() {
-    local n=$1 proj=${2:-} name cand rc
+    local n=$1 proj=${2:-} name cand rc wt_script wt_st
     if [[ -n "$proj" ]]; then
         project_lookup "$proj"
     else
         req_codename=codeo
     fi
     apply_host_env
+    if wt_script=$(worktree_script_path 2>/dev/null); then
+        wt_st=$(CODEO_PROJECT_CODENAME="$req_codename" CODEO_SERVE_HOME="$(serve_home)" bash "$wt_script" status "$n" --login-from-serve </dev/null 2>/dev/null) || wt_st=""
+        if [[ "$wt_st" == "serve: "*" running "* ]]; then
+            echo "$wt_st"
+            return 0
+        fi
+    fi
     name=$(serve_name "$n" "$req_codename")
     for cand in "$name" "$req_codename-$n"; do
         [[ -n "$cand" ]] || continue
@@ -680,6 +760,17 @@ request() {
                 do_start "${words[1]}" "${words[2]}" "${words[3]}"
             else
                 do_start "${words[1]}" "${words[2]}"
+            fi
+            ;;
+        start-worktree)
+            ((${#words[@]} == 3 || ${#words[@]} == 4)) || refuse "usage: start-worktree <N> <branch> [<project>]"
+            valid_number "${words[1]}" || refuse "bad issue number"
+            valid_branch "${words[2]}" || refuse "bad branch name"
+            if ((${#words[@]} == 4)); then
+                valid_codename "${words[3]}" || refuse "bad project codename"
+                do_start_worktree "${words[1]}" "${words[2]}" "${words[3]}"
+            else
+                do_start_worktree "${words[1]}" "${words[2]}"
             fi
             ;;
         *) refuse "unknown request" ;;
@@ -1290,13 +1381,19 @@ cmd_sync() {
     echo "serve: synced $cn"
 }
 
-# cmd_holds <N> [<codename>]: print the container of issue N on this host, or none; fail when docker cannot answer.
+# cmd_holds <N> [<codename>]: print the container or worktree of issue N on this host, or none; fail when docker cannot answer.
 cmd_holds() {
     valid_number "$1" || die "bad issue number"
-    local cn=${2:-codeo} name found cand rc
+    local cn=${2:-codeo} name found cand rc wt_script
     [[ -z "${2:-}" ]] || valid_codename "$2" || die "bad project codename"
     req_codename=$cn
     apply_host_env
+    if wt_script=$(worktree_script_path 2>/dev/null); then
+        if CODEO_PROJECT_CODENAME="$cn" CODEO_SERVE_HOME="$(serve_home)" bash "$wt_script" holds "$1" --login-from-serve >/dev/null 2>&1 </dev/null; then
+            echo "serve: holds $cn-$1 worktree"
+            return 0
+        fi
+    fi
     name=$(serve_name "$1" "$cn")
     for cand in "$name" "$cn-$1"; do
         [[ -n "$cand" ]] || continue

@@ -510,6 +510,8 @@ fail image: the image was built from a different Dockerfile than this clone's (i
 
 **cloud-gcp.** Printed when `.cloud.gcp` is configured in `.codeo/config.json` or when GCP credentials/project variables are active inside a container. Validates `cloud.gcp.allowedProjects` and fails closed if GCP credentials are active without an allowlist or if the active GCP project (`CLOUDSDK_CORE_PROJECT`, `GOOGLE_CLOUD_PROJECT`, `GCLOUD_PROJECT`, `~/.config/gcloud`, or `gcloud`) is unset or outside the allowed dev/sandbox project list.
 
+**workspace.** Printed only when `.workspace` is present in `.codeo/config.json`. Validates `workspace.runtime` (`"container"` or `"worktree"`) and `workspace.capabilities` (array of unique lowercase tags matching `^[a-z][a-z0-9_-]{0,23}$`).
+
 </details>
 
 ## Installing and the pin
