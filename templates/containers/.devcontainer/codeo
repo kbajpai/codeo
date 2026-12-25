@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 245
+# codeo-template: 246
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -1171,7 +1171,7 @@ ENVIRONMENT
   CODEO_HOME_SYNC_TIMEOUT  seconds the sync's fetch may take (a positive integer; default 10, anything else is 10); forwarded likewise
   CODEO_PROGRESS    0 suppresses stderr progress output; 1 forces plain transient progress lines on non-TTY stderr
   CODEO_VERBOSE     1 (or any value but 0) does the same as --verbose on go, issue and home; go's local codeo issue inherits it
-  CODEO_CODE        the VS Code program codeo open runs, instead of code
+  CODEO_CODE        the VS Code program codeo open runs, instead of code (not for a worktree)
   CODEO_SSH_HOST    the host name VS Code reaches this machine by; codeo open uses it only in an SSH session, where it must be set whenever a VS Code program is found
   CODEO_ROOT        the installed plugin's directory (it holds scripts/lock.sh); codeo update reads it for the plugin version
   CODEO_HOST_MODE   claude or agy, the engine codeo runs for, over the one codeo engine saved (see codeo help engine);
@@ -1394,7 +1394,7 @@ DESCRIPTION
   login must work with BatchMode), and the home container's starts then rotate across the pool; the host needs codeo
   installed and codeo update run on it. add sends your GitHub login; authorize records it when the host has none and refuses when the host
   records another. remove takes a host out, and hosts lists the pool. The pool is the file pool.conf
-  in the serve home ($CODEO_HOME), one "<name> <user> <address> <port> [caps=<c1,c2>]" line per host; codeo-pool.sh keeps it. <name> is
+  in the serve home ($CODEO_SERVE_HOME, default $CODEO_HOME), one "<name> <user> <address> <port> [caps=<c1,c2>]" line per host; codeo-pool.sh keeps it. <name> is
   a lowercase letter, then lowercase letters, digits and -, at most 24 characters; local is the home machine's own name.
   codeo shell, rm and done act on the host that holds the container.
   A host has one role, controller, worker or unconfigured: a pool has one controller; every other host is a
@@ -1487,7 +1487,8 @@ OPTIONS
   --engine <claude|agy>  the engine for this run, instead of the one codeo engine or CODEO_HOST_MODE names
   --verbose     stream the raw build and start output live (not for a container a host service starts; it keeps its own default)
   --allow-privileged  allow committed base-branch privileged container.* options (dockerSocket, devices, mounts) for this run
-  --override <words>  with --rebuild, rebuild another owner's container anyway; the words are recorded on the issue first
+  --override <words>  act on another owner's worktree, or with --rebuild on another owner's container, anyway; the
+                words are recorded on the issue first
   -h, --help    print this help and exit
   --            end of options; an argument after it that begins with - is a usage error
 
@@ -1544,7 +1545,7 @@ OPTIONS
   --sandbox    the issue's sandbox
   --worktree   the issue's worktree (a native git worktree)
   --runtime <container|worktree>  the same choice as --container or --worktree
-  --override <words>  enter another owner's container anyway; the words are recorded on the issue first (not for home)
+  --override <words>  enter another owner's container or worktree anyway; the words are recorded on the issue first (not for home or a sandbox)
   -h, --help   print this help and exit
   --           end of options; an argument after it that begins with - is a usage error
 
@@ -1588,7 +1589,8 @@ DESCRIPTION
   Open the home dev container (home) or the container, sandbox or worktree of issue N in VS Code. For a
   container, VS Code attaches to it at its clone folder, /workspaces/@CODENAME@-N. When more than one kind
   exists for N, say which with --container, --sandbox or --worktree. A container on a remote pool host is not
-  supported. The VS Code program is CODEO_CODE when set. For home, the home checkout is fast-forwarded
+  supported. For a container or sandbox the VS Code program is CODEO_CODE when set;
+  a worktree opens with code. For home, the home checkout is fast-forwarded
   to origin first when it is clean on the base branch (CODEO_HOME_SYNC=off skips it).
 
 OPTIONS
@@ -1597,7 +1599,7 @@ OPTIONS
   --sandbox    the issue's sandbox
   --worktree   the issue's worktree (a native git worktree)
   --runtime <container|worktree>  the same choice as --container or --worktree
-  --override <words>  open another owner's container anyway; the words are recorded on the issue first (not for home or a sandbox)
+  --override <words>  open another owner's container or worktree anyway; the words are recorded on the issue first (not for home or a sandbox)
   -h, --help   print this help and exit
   --           end of options; an argument after it that begins with - is a usage error
 
@@ -1618,7 +1620,7 @@ ENVIRONMENT
   CODEO_REPO_URL   the repository codeo records overrides against
   CODEO_SBX        the sbx program to run
   CODEO_SBX_IMAGE  a file holding the one-line image pin a sandbox starts from
-  CODEO_CODE       the VS Code program codeo open runs, instead of code
+  CODEO_CODE       the VS Code program codeo open runs, instead of code (not for a worktree)
   CODEO_SSH_HOST   the host name VS Code reaches this machine by; used only in an SSH session,
                    where it must be set whenever a VS Code program is found
   CODEO_NO_GH_AUTH
@@ -1652,9 +1654,9 @@ DESCRIPTION
   names one). A container labelled for another login is not listed, and a container's repository label is not read. TREE and BRANCH are read
   inside a running container of yours; a sandbox's BRANCH is read from its clone and its TREE is -, since the
   clone belongs to the sandbox; a worktree's are read from its directory. Both are - for any other. It needs neither
-  the scripts nor a download, and it starts nothing: it reads docker and sbx and the files they hold. A program
-  that fails to list is reported on stderr and what the other shows is still printed. A detail that cannot be
-  read prints - and does not change the exit status.
+  the scripts nor a download, and it starts nothing: it reads docker and sbx and the files they hold. Docker or sbx
+  failing to list is reported on stderr and what the other shows is still printed; a failure to list worktrees is
+  silent. A detail that cannot be read prints - and does not change the exit status.
 
   --verbose adds IMAGE, FRESH (match, mismatch, unverifiable, other-route or no-dockerfile, from image-check.sh
   run in a running container), RESOURCES (CPU and memory from one docker stats call) and LOCK (the workspace lock,
@@ -1721,7 +1723,7 @@ OPTIONS
   --sandbox    the issue's sandbox
   --worktree   the issue's worktree (a native git worktree)
   --runtime <container|worktree>  the same choice as --container or --worktree
-  --override <words>  remove another owner's container anyway; the words are recorded on the issue first, and --force does not replace them
+  --override <words>  remove another owner's container or worktree anyway; the words are recorded on the issue first, and --force does not replace them
   -h, --help   print this help and exit
   --           end of options; an argument after it that begins with - is a usage error
 
@@ -6424,6 +6426,11 @@ Without \fB\-\-caps\fR the tags are those of \fBworkspace.capabilities\fR in
 It exits 1 when no host matches.
 Neither applies to a sandbox: there the flags, and tags from the config,
 are a usage error.
+A start on a remote pool host sends the worker only the project, the kind,
+the issue and the branch (plus \-\-yes), so \-\-rebuild,
+\-\-allow\-privileged, \-\-engine and \-\-verbose do not reach it;
+likewise the last three do not reach a start that \fBcodeo go\fR makes
+through a host service or on a pool host.
 .IP
 With no \fB\-\-host\fR and no tags the workspace starts on this machine.
 For a container or worktree, \fBcodeo issue\fR refuses
@@ -6887,6 +6894,9 @@ or from the release \fB\-\-version\fR names, never from \fBmain\fR;
 in any other project (an adopted project) they come from its base branch
 (\fB@BASE_BRANCH@\fR),
 which has no releases, and \fB\-\-version\fR is a usage error.
+With a project other than the built\-in \fB@CODENAME@\fR, only the six
+scripts are compared and installed; \fBcodeo\fR, this page
+and the completions are left as they are.
 .IP
 Each download is checked against the \fBSHA256SUMS\fR published beside it:
 a hash that does not match, or a file the sums leave out, is refused.
@@ -7077,7 +7087,7 @@ over \fBCODEO_HOST_MODE\fR and the engine \fBcodeo engine\fR saved.
 \fB\-\-sandbox\fR is refused with \fBagy\fR.
 .TP
 \fB\-\-force\fR
-Remove even when the container or worktree holds unsaved work, or
+Remove even when the container, sandbox or worktree holds unsaved work, or
 when the check cannot run (\fBrm\fR).
 .TP
 \fB\-\-host\fR \fIname\fR
@@ -7173,8 +7183,11 @@ nothing was merged.
 .TP
 .B 4
 \fBgate\fR: an infrastructure failure (no codeo plugin found, \fBgh\fR
-or the network, \fBshellcheck\fR, an unreachable Mac,
-a required review that did not run, the merge call itself).
+or the network, \fBshellcheck\fR, an unreachable Mac
+or one without bash 4.3,
+a required review that did not run, the merge call itself,
+or, for \fBnext\fR and \fBwatch\fR, a failed gate whose label \fBgh\fR
+could not remove).
 .TP
 .B 75
 \fBgate\fR: another run holds the lock.

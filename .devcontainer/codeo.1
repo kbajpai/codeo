@@ -1,4 +1,4 @@
-.\" codeo-template: 110
+.\" codeo-template: 111
 .TH CODEO 1 "2026-12-25" "codeo 1.9.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container, an sbx sandbox
@@ -103,6 +103,11 @@ Without \fB\-\-caps\fR the tags are those of \fBworkspace.capabilities\fR in
 It exits 1 when no host matches.
 Neither applies to a sandbox: there the flags, and tags from the config,
 are a usage error.
+A start on a remote pool host sends the worker only the project, the kind,
+the issue and the branch (plus \-\-yes), so \-\-rebuild,
+\-\-allow\-privileged, \-\-engine and \-\-verbose do not reach it;
+likewise the last three do not reach a start that \fBcodeo go\fR makes
+through a host service or on a pool host.
 .IP
 With no \fB\-\-host\fR and no tags the workspace starts on this machine.
 For a container or worktree, \fBcodeo issue\fR refuses
@@ -566,6 +571,9 @@ or from the release \fB\-\-version\fR names, never from \fBmain\fR;
 in any other project (an adopted project) they come from its base branch
 (\fBmain\fR),
 which has no releases, and \fB\-\-version\fR is a usage error.
+With a project other than the built\-in \fBcodeo\fR, only the six
+scripts are compared and installed; \fBcodeo\fR, this page
+and the completions are left as they are.
 .IP
 Each download is checked against the \fBSHA256SUMS\fR published beside it:
 a hash that does not match, or a file the sums leave out, is refused.
@@ -756,7 +764,7 @@ over \fBCODEO_HOST_MODE\fR and the engine \fBcodeo engine\fR saved.
 \fB\-\-sandbox\fR is refused with \fBagy\fR.
 .TP
 \fB\-\-force\fR
-Remove even when the container or worktree holds unsaved work, or
+Remove even when the container, sandbox or worktree holds unsaved work, or
 when the check cannot run (\fBrm\fR).
 .TP
 \fB\-\-host\fR \fIname\fR
@@ -852,8 +860,11 @@ nothing was merged.
 .TP
 .B 4
 \fBgate\fR: an infrastructure failure (no codeo plugin found, \fBgh\fR
-or the network, \fBshellcheck\fR, an unreachable Mac,
-a required review that did not run, the merge call itself).
+or the network, \fBshellcheck\fR, an unreachable Mac
+or one without bash 4.3,
+a required review that did not run, the merge call itself,
+or, for \fBnext\fR and \fBwatch\fR, a failed gate whose label \fBgh\fR
+could not remove).
 .TP
 .B 75
 \fBgate\fR: another run holds the lock.
