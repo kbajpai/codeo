@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 16
+# codeo-template: 17
 # The home container's client for the host service (codeo-serve.sh on the host). It asks the host over
 # ssh to start or report an issue's dev container, with the key, known_hosts and client.conf that the
 # host's `codeo-serve.sh install` put on the volume mounted at ~/.config/codeo-serve. It needs only ssh
@@ -137,7 +137,7 @@ req_runtime=${CODEO_LAUNCH_RUNTIME:-container}
 req_host=${CODEO_LAUNCH_HOST:-}
 req_caps=${CODEO_LAUNCH_CAPS:-}
 
-pos=()
+pos_n=0
 seen_dd=0
 while [[ $# -gt 0 ]]; do
     if ((seen_dd == 0)); then
@@ -164,7 +164,8 @@ while [[ $# -gt 0 ]]; do
             --*) usage ;;
         esac
     fi
-    pos[${#pos[@]}]=$1
+    pos[pos_n]=$1
+    pos_n=$((pos_n + 1))
     shift
 done
 
@@ -179,7 +180,7 @@ fi
 verb=${pos[0]:-}
 case "$verb" in
     start)
-        [[ ${#pos[@]} -eq 3 ]] || usage
+        [[ $pos_n -eq 3 ]] || usage
         valid_number "${pos[1]}" || refuse "the issue number must be a positive integer"
         valid_branch "${pos[2]}" || refuse "the branch name is not valid"
         if [[ "$req_runtime" == worktree ]]; then
@@ -194,12 +195,12 @@ case "$verb" in
         fi
         ;;
     status)
-        [[ ${#pos[@]} -eq 2 ]] || usage
+        [[ $pos_n -eq 2 ]] || usage
         valid_number "${pos[1]}" || refuse "the issue number must be a positive integer"
         words[0]=$verb words[1]=${pos[1]}
         ;;
     ping)
-        [[ ${#pos[@]} -eq 1 ]] || usage
+        [[ $pos_n -eq 1 ]] || usage
         words[0]=$verb
         ;;
     *) usage ;;

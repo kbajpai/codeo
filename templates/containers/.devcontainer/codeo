@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 226
+# codeo-template: 227
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -1062,6 +1062,7 @@ ENVIRONMENT
                     else from the remote
   CODEO_POOL_TIMEOUT  seconds a pool host gets to answer a lookup before it is abandoned (a positive number; default 20, 0 and anything else is 20)
   CODEO_SERVE_HOME  where serve.conf and pool.conf live (default $CODEO_HOME, else ~/@CODENAME@ when that already exists and is not a git checkout, else ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@); the role of this host is read from it
+  CODEO_WORKTREE_ROOT  host directory holding bare mirrors and native git-worktree issue workspaces (default $CODEO_HOME/worktrees)
   CODEO_SBX         the sbx program to run
   CODEO_SBX_IMAGE   a file holding the one-line image pin a sandbox starts from
   CODEO_HOME_CLONE  the explicit fallback home checkout; without it go and done use the home container
@@ -6539,6 +6540,9 @@ The container's clone and the proof checks of \fBcodeo rm\fR try the container's
 .TP
 .B CODEO_SERVE_HOME
 Where \fBserve.conf\fR and \fBpool.conf\fR live (default \fB$CODEO_HOME\fR, else \fB~/@CODENAME@\fR when that already exists as a directory and is not a git checkout, else \fB${XDG_DATA_HOME:-~/.local/share}/@CODENAME@\fR).
+.TP
+.B CODEO_WORKTREE_ROOT
+Host directory holding bare mirrors and native git\-worktree issue workspaces (default \fB$CODEO_HOME/worktrees\fR).
 .TP
 .B CODEO_POOL_TIMEOUT
 Seconds a pool host gets to answer a lookup or status call before it is abandoned and reads as \fBdocker did not answer\fR (a positive number; default 20, 0 and anything else is 20).

@@ -1,4 +1,4 @@
-.\" codeo-template: 97
+.\" codeo-template: 98
 .TH CODEO 1 "2026-12-24" "codeo 1.8.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container or an sbx sandbox
@@ -418,6 +418,9 @@ The container's clone and the proof checks of \fBcodeo rm\fR try the container's
 .TP
 .B CODEO_SERVE_HOME
 Where \fBserve.conf\fR and \fBpool.conf\fR live (default \fB$CODEO_HOME\fR, else \fB~/@CODENAME@\fR when that already exists as a directory and is not a git checkout, else \fB${XDG_DATA_HOME:-~/.local/share}/@CODENAME@\fR).
+.TP
+.B CODEO_WORKTREE_ROOT
+Host directory holding bare mirrors and native git\-worktree issue workspaces (default \fB$CODEO_HOME/worktrees\fR).
 .TP
 .B CODEO_POOL_TIMEOUT
 Seconds a pool host gets to answer a lookup or status call before it is abandoned and reads as \fBdocker did not answer\fR (a positive number; default 20, 0 and anything else is 20).
