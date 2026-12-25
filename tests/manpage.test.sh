@@ -24,6 +24,9 @@ fail() { h_fail "$case_name" "$1"; }
 # text <page>: the page with roff escapes and font changes removed, as plain text.
 text() { sed -e 's/\\-/-/g' -e 's/\\f[BIRP]//g' -e 's/\\&//g' "$1"; }
 
+# flat: stdin on one line with runs of spaces squeezed, so wrapping cannot break a phrase.
+flat() { tr '\n' ' ' | tr -s ' '; }
+
 # section <page> <title>: the normalised text of one .SH section.
 section() { text "$1" | awk -v t="$2" '/^\.SH /{s=$0; sub(/^\.SH +"?/,"",s); sub(/"$/,"",s); on=(s==t); next} on'; }
 
@@ -315,11 +318,49 @@ case_list_says_whose_rows_it_shows() {
     local f
     for f in "$page" "$tpl"; do
         local text
-        text="$(section "$f" DESCRIPTION)$(section "$f" COMMANDS)"
-        grep -qF "caller's containers and sandboxes" <<<"$text" || fail "$f: the list paragraph does not say whose rows it prints"
+        text=$({ section "$f" DESCRIPTION; section "$f" COMMANDS; } | flat)
+        grep -qF "caller's containers, sandboxes and worktrees" <<<"$text" || fail "$f: the list paragraph does not say whose rows it prints"
         grep -qF "unowned" <<<"$text" || fail "$f: the list paragraph does not name the unowned kind"
         grep -qF "owner label" <<<"$text" || fail "$f: the list paragraph does not name the owner label"
         ! grep -qF "and this repository" <<<"$text" || fail "$f: the list paragraph claims to filter by repository"
+    done
+}
+
+case_content_is_complete() {
+    local f name body phrase flag sentence
+    for f in "$page" "$tpl"; do
+        while IFS='|' read -r name phrase; do
+            body=$(section "$f" "$name" | flat)
+            grep -qF -- "$phrase" <<<"$body" || fail "$f: $name lacks '$phrase'"
+        done <<'PHRASES'
+NAME|git worktree
+DESCRIPTION|worktree
+DESCRIPTION|codeo project
+DESCRIPTION|codeo gate
+DESCRIPTION|pool
+COMMANDS|--print-path
+COMMANDS|--pool-rows
+COMMANDS|caps=
+EXAMPLES|codeo project
+EXAMPLES|codeo engine
+EXAMPLES|codeo gate
+EXAMPLES|codeo serve hosts
+EXAMPLES|--worktree
+EXAMPLES|--caps
+EXAMPLES|codeo home --verbose
+ENVIRONMENT|CODEO_NO_MAN_PAGE
+ENVIRONMENT|TMPDIR
+FILES|codeo-worktree.sh
+FILES|projects.json
+FILES|gate.json
+FILES|pool.conf
+FILES|worktrees
+SEE ALSO|codeo-worktree.sh
+PHRASES
+        for flag in --print-path --pool-rows; do
+            sentence=$(section "$f" COMMANDS | flat | sed 's/\. /.\n/g' | grep -F -- "$flag" || true)
+            grep -qw internal <<<"$sentence" || fail "$f: the sentence naming $flag does not say it is internal"
+        done
     done
 }
 
@@ -359,6 +400,7 @@ cases=(
     case_serve_variables_are_in_help_and_page
     case_serve_install_names_the_rebuild_and_the_pool_timeout_is_listed
     case_list_says_whose_rows_it_shows
+    case_content_is_complete
     case_list_entry_names_the_verbose_flags
     case_template_matches_the_live_page
     case_no_placeholder_survives_a_render
