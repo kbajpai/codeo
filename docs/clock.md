@@ -277,7 +277,7 @@ A bucket is `unmeasured` when the transcript cannot show it, and it is never pri
 - agy's seconds stay in the Tools bucket: the snapshot does not move them to Model, so the buckets and `compare` mean what they meant without agy. The duration beside an agy row is shown there and added to no bucket.
 - There is no money for agy, in any line or table.
 - Only a successful `review.sh run` is recorded. A run that failed, timed out or answered unusably adds no row and no tokens.
-- An agy run counts for a skill's snapshot when it is in the same repository, has the same session and its time lies inside the window (`clock.sh snap` also ends it at the snapshot's end time). The review point is not the skill: the map runs under init, the spec tests under implement, the wiki pages under close or wiki.
+- An agy run counts for a skill's snapshot when it is in the same repository, has the same session and its time lies inside the window (`clock.sh snap` also ends it at the snapshot's end time). The review point is not the skill: the map runs under init, the spec tests under implement, the wiki pages are written by `/codeo:docs`, which is outside the workflow and takes no snapshot.
 - The token formula is applied when a record is read, from the one check in `cache-result.txt` (agy 1.5.31, 2026-12-15): `input_tokens` 14842 and `cache_read_tokens` 18253 were separate, and `total_tokens` 19744 is the input and output only. The formula is verified for that agy version; a later agy that changes the meaning of its figures changes it.
 - A figure is a measure of this session: the time before the skill's invocation and any other session on the workflow are not in it.
 
