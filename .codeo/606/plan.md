@@ -8,8 +8,8 @@
 
 ## Where this stands
 
-Round 1. Q1-Q5 are answered. The draft plan is at `.codeo/606/plan-draft.md` (not committed), waiting for the
-engineer to approve, change or reject it.
+Planned. The approved plan is at `docs/plans/2026-12-25-man-page-overhaul-606.md`, left unstaged for the engineer to
+review and commit. Next: `/codeo:implement`. No open questions.
 
 ## Questions
 
@@ -119,6 +119,25 @@ Corrections found while drafting:
 - Found, out of scope, to file later (`/codeo:issue` is refused in this checkout): `codeo update` never refreshes an
   installed `codeo-worktree.sh`, which is downloaded only when missing, so a host keeps the first copy it got.
 
+## Outcome
+
+Plan: `docs/plans/2026-12-25-man-page-overhaul-606.md` (a scoped implementation plan, approved as drafted on
+2026-12-25; no separate reference doc).
+
+Decisions:
+
+- One page with `.SS` subsections; separate `gate` and `serve` pages rejected (Q1).
+- All five guards in `tests/manpage.test.sh` (Q2).
+- Reorganise and tighten, drop no fact; condensing rejected (Q3).
+- `--print-path` and `--pool-rows` get one internal sentence each in the page and stay out of help and completion (Q4).
+- No `groff` in the dev image; `mandoc` in the container, `mac-check`, and a manual render check by the engineer on
+  Linux and macOS (Q5).
+- Order: help texts and completions, then page structure, content, roff hygiene, changelog and checks, manual look.
+
+Documentation pages changed under `docs/`: none.
+
+Intake questions resolved here: one page or several (Q1); which new test guards (Q2).
+
 ### Footprint
 
 ```
@@ -128,11 +147,8 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-25 — Q1-Q5 raised · cost: codeo 1.9.0 · 1m · fable-5-2 127k in + 1.1M cached / 6k out · time: model 1m12s · tools 0m03s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m15s · on linux-aarch64
 - 2026-12-25 — Q1-Q5 answered, draft at the review gate (engineering skills not used: no new component or open technology choice) · cost: codeo 1.9.0 · 7m · fable-5-2 134k in + 1.6M cached / 11k out · sonnet-5-6 213k in + 1.4M cached / 21k out · time: model 4m12s · tools 0m08s · network 0m02s · engineer 2m31s · idle 0m00s · wall 6m53s · on linux-aarch64
+- 2026-12-25 — planned: docs/plans/2026-12-25-man-page-overhaul-606.md (engineering skills not used: no new component or open technology choice; /codeo:issue refused in this checkout, one finding left under Notes) · cost: codeo 1.9.0 · 9m · fable-5-2 134k in + 1.6M cached / 11k out · sonnet-5-6 223k in + 2.8M cached / 26k out · time: model 4m38s · tools 0m10s · network 0m07s · engineer 3m37s · idle 0m00s · wall 8m32s · on linux-aarch64
