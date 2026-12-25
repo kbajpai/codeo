@@ -24,8 +24,18 @@ No blocking findings remain. Two minor non-blocking notes recorded.
 
 **Verdict: clear — forward to `/codeo:close`.**
 
+### Round 3 — 2026-12-25
+
+Graded base: 89c8e801dc0d3dea9a524f76352eec4ff569dbe8
+Graded head: 3752d1a1cd6711f8d53355dbd1a0d6bf57a8988d
+
+Fixed pre-existing BSD `sed` syntax error in `scripts/wiki.sh:329,429` caught by `studio.lan` macOS gate (`tests/script-progress.test.sh` running `wiki.sh stage`). Re-verified against `studio.lan` BSD `sed`, `tools/shellcheck.sh`, `tests/script-progress.test.sh`, and `tests/wiki.test.sh`. Independent reviewer confirmed no blocking or non-blocking findings.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-25: Round 1 adversarial review by independent `research` subagent returned `VERDICT: BLOCKING`.
 - 2026-12-25: Fixed all findings in commit `b5ba49e`; re-verified `tools/shellcheck.sh`, `tests/gnu-free.test.sh`, `tests/script-progress.test.sh`, `tests/init.test.sh`, `tests/wiki.test.sh`, `tests/release.test.sh`, and `tests/gnu-free-release.test.sh`.
 - 2026-12-25: Round 2 independent adversarial review returned `VERDICT: CLEAR`.
+- 2026-12-25: PR #603 gate passed 163/163 Linux, failed 1/26 on `studio.lan` macOS (`wiki.sh stage` BSD `sed`); fixed in `3752d1a`; Round 3 independent QC returned `VERDICT: CLEAR`.
