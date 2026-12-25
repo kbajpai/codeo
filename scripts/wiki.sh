@@ -326,7 +326,7 @@ stage() {
         exit 2
     }
     # check allows [A-Za-z0-9_.-] names only, so a "Name:" line with another character would be refused for good, its cause unnamed.
-    bad=$(LC_ALL=C sed -nE '/^## Guidance/q; /^[-*]?[[:space:]]*[A-Za-z0-9_.-]+:[[:space:]]/d; /^[-*]?[[:space:]]*[^[:space:]:]+:[[:space:]]/{p;q}' <<< "$list")
+    bad=$(LC_ALL=C sed -nE -e '/^## Guidance/q' -e '/^[-*]?[[:space:]]*[A-Za-z0-9_.-]+:[[:space:]]/d' -e '/^[-*]?[[:space:]]*[^[:space:]:]+:[[:space:]]/{p;q;}' <<< "$list")
     [[ -z "$bad" ]] || {
         echo "codeo: the wiki page list has a page name outside ASCII letters, digits, _, . and -: $bad" >&2
         exit 2
@@ -426,7 +426,7 @@ check() {
     [[ -f "$list" ]] || codeo_die "no pages.md beside $doc"
     command -v iconv > /dev/null 2>&1 || codeo_die "iconv is not installed; wiki.sh check needs it to read the answer"
     iconv -f UTF-8 -t UTF-8 < "$doc" > /dev/null 2>&1 || refused "the document is not valid UTF-8"
-    listed=$(sed -nE '/^## Guidance/q; s/^[-*]?[[:space:]]*([A-Za-z0-9_.-]+):[[:space:]].*$/\1/p' "$list" | jq -R . | jq -s -c '. + ["_Sidebar"] | unique')
+    listed=$(sed -nE -e '/^## Guidance/q' -e 's/^[-*]?[[:space:]]*([A-Za-z0-9_.-]+):[[:space:]].*$/\1/p' "$list" | jq -R . | jq -s -c '. + ["_Sidebar"] | unique')
     allowed=$listed
     problem=$(jq -r --argjson allowed "$allowed" --argjson listed "$listed" --argjson max "$max_pages" --argjson maxbytes "$max_bytes" '
         def refuse_name: (.name | test("[/\\\\]|\\.\\.|^\\.|\\s"));
