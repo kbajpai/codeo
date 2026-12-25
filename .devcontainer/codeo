@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 233
+# codeo-template: 235
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -1107,7 +1107,7 @@ help_text() {
         overview)
             cat <<'HELP'
 NAME
-  codeo - work a GitHub issue in a dev container or an sbx sandbox
+  codeo - work a GitHub issue in a dev container, an sbx sandbox or a git worktree
 
 SYNOPSIS
   codeo [--project <codename>] <command> [args]
@@ -1123,13 +1123,13 @@ DESCRIPTION
   Commands:
     home        start the home dev container
     issue       start work on issue N
-    shell       open a shell in the home or issue environment
-    open        open the issue's container or sandbox in VS Code
-    list        list issue containers and sandboxes
+    shell       open a shell in the home or in the issue's container, sandbox or worktree
+    open        open the issue's container, sandbox or worktree in VS Code
+    list        list issue containers, sandboxes and worktrees
     ls          alias of list
-    rm          remove the issue's container or sandbox
+    rm          remove the issue's container, sandbox or worktree
     go          start the issue and open its container
-    done        prove the issue finished and remove its container or sandbox
+    done        prove the issue finished and remove its container, sandbox or worktree
     default     show or set the default kind for issue
     engine      show or set the engine, claude or agy
     project     manage registered projects for multi-repo use
@@ -1260,12 +1260,14 @@ OPTIONS
   --project <codename>  run against the recorded checkout path of registered project <codename>
   run <PR#>        validate and merge one pull request
   next             take the oldest queued pull request and run it
-  watch            loop next until interrupted (re-reads settings each cycle); --interval <s> sets the pause (default 60), --once runs one cycle
+  watch            loop next until interrupted (re-reads settings each cycle)
+  --interval <s>   with watch: the pause between cycles (default 60)
+  --once           with watch: run one cycle
   queue            check PR eligibility and add gate.queueLabel via REST (takes <PR#>, or the current branch's PR)
   unqueue          remove gate.queueLabel from a pull request via REST (takes <PR#>, or the current branch's PR)
   status           print the effective settings, the lock holder and the queue
   settings         print the effective gate.* settings, one key=value per line
-  settings --sources  the same lines, each ending in (env), (user), (repo) or (default): where the value comes from
+  --sources        with settings: end each line in (env), (user), (repo) or (default), where the value comes from
   config set|unset|get|show  write your own settings for this repository (mode, macHost, macMode, prReview),
                    read one, list them, or remove one to return to the repository's gate.*
   --dry-run        with run: validate, write nothing to GitHub, merge nothing
@@ -1377,7 +1379,7 @@ NAME
 
 SYNOPSIS
   codeo serve install|uninstall|check|sync
-  codeo serve add <name> <user>@<address>[:<port>]
+  codeo serve add <name> <user>@<address>[:<port>] [--caps <c1,c2,...>]
   codeo serve remove <name>
   codeo serve hosts [--plain]
 
@@ -1392,7 +1394,7 @@ DESCRIPTION
   login must work with BatchMode), and the home container's starts then rotate across the pool; the host needs codeo
   installed and codeo update run on it. add sends your GitHub login; authorize records it when the host has none and refuses when the host
   records another. remove takes a host out, and hosts lists the pool. The pool is the file pool.conf
-  in the serve home ($CODEO_HOME), one "<name> <user> <address> <port>" line per host; codeo-pool.sh keeps it. <name> is
+  in the serve home ($CODEO_HOME), one "<name> <user> <address> <port> [caps=<c1,c2>]" line per host; codeo-pool.sh keeps it. <name> is
   a lowercase letter, then lowercase letters, digits and -, at most 24 characters; local is the home machine's own name.
   codeo shell, rm and done act on the host that holds the container.
   A host has one role, controller, worker or unconfigured: a pool has one controller; every other host is a
@@ -1408,6 +1410,7 @@ OPTIONS
   check        report whether the service is installed (does not contact sshd)
   sync         sync registered projects and the shared controller key/pool to volumes and enrolled workers
   add          enrol the host <name> (<user>@<address>[:<port>], port 22 by default) in the pool
+  --caps <c1,c2,...>  (add) the capability tags the host is given
   remove       take the host <name> out of the pool
   hosts        probe every configured host in parallel using the codeo-serve key and print an aligned status table
                (HOST, TARGET, ROLE, STATUS, DOCKER, CONTAINERS, PLATFORM, CODEO), local first
@@ -1457,12 +1460,13 @@ NAME
   codeo issue - start work on issue N
 
 SYNOPSIS
-  codeo issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--engine claude|agy] [--yes] [--verbose] [--allow-privileged] [--override <words>]
+  codeo issue <N> [<branch>] [--rebuild] [--container|--sandbox|--worktree] [--runtime container|worktree] [--host <name>] [--caps <c1,c2,...>] [--engine claude|agy] [--yes] [--verbose] [--allow-privileged] [--override <words>]
 
 DESCRIPTION
-  Start a dev container (codeo-<owner>-<N>) or an sbx sandbox for issue N on its branch. Without <branch>
-  codeo looks the branch up on origin. Without --container or --sandbox it uses the kind saved by
-  codeo default, container until one is saved. A container is started on this machine: codeo issue
+  Start a dev container (codeo-<owner>-<N>), an sbx sandbox or a git worktree for issue N on its branch.
+  Without <branch> codeo looks the branch up on origin. Without a flag that names the kind it uses
+  workspace.runtime from .codeo/config.json, else the kind saved by codeo default, container until one is saved.
+  Without --host or --caps a container is started on this machine: codeo issue
   refuses when a pool host holds the container or did not answer, and names that host (a second container here
   could duplicate the one there; codeo serve remove <name> drops an unreachable host), and on a controller with
   a pool it prints a note that codeo go starts it on a pool host.
@@ -1473,6 +1477,10 @@ OPTIONS
   --rebuild     rebuild the container image; a container only
   --container   start a dev container
   --sandbox     start an sbx sandbox
+  --worktree    start a native git worktree
+  --runtime <container|worktree>  the same choice as --container or --worktree
+  --host <name>  start on that pool host (local is this machine); not for a sandbox
+  --caps <c1,c2,...>  start on a host that has these capability tags; not for a sandbox
   --yes         answer yes to the script's question, so nothing waits for input
   --engine <claude|agy>  the engine for this run, instead of the one codeo engine or CODEO_HOST_MODE names
   --verbose     stream the raw build and start output live (not for a container a host service starts; it keeps its own default)
@@ -1497,6 +1505,8 @@ ENVIRONMENT
                    the image is built from the local checkout when codeo runs in a clone of this repository
                    that has .devcontainer/Dockerfile and is on the issue's branch,
                    and CODEO_REPO_URL is not set, else from the remote
+  CODEO_WORKTREE_ROOT
+                   host directory for bare mirrors and worktrees (default $CODEO_HOME/worktrees)
   CODEO_SBX        the sbx program to run
   CODEO_SBX_IMAGE  a file holding the one-line image pin a sandbox starts from
   CODEO_VERBOSE    1 (or any value but 0) does the same as --verbose
@@ -1519,17 +1529,19 @@ NAME
   codeo shell - open a shell in the home or issue environment
 
 SYNOPSIS
-  codeo shell home|<N> [--container|--sandbox] [--override <words>]
+  codeo shell home|<N> [--container|--sandbox|--worktree] [--runtime container|worktree] [--override <words>]
 
 DESCRIPTION
-  Open a shell in the home dev container (home) or in the container or sandbox of issue N. When
-  both kinds exist for N, say which with --container or --sandbox. For home, the home checkout is
+  Open a shell in the home dev container (home) or in the container, sandbox or worktree of issue N. When
+  more than one kind exists for N, say which with --container, --sandbox or --worktree. For home, the home checkout is
   fast-forwarded to origin first when it is clean on the base branch (CODEO_HOME_SYNC=off skips it).
 
 OPTIONS
   home         the home dev container
   --container  the issue's container
   --sandbox    the issue's sandbox
+  --worktree   the issue's worktree (a native git worktree)
+  --runtime <container|worktree>  the same choice as --container or --worktree
   --override <words>  enter another owner's container anyway; the words are recorded on the issue first (not for home)
   -h, --help   print this help and exit
   --           end of options; an argument after it that begins with - is a usage error
@@ -1565,15 +1577,15 @@ HELP
         open)
             cat <<'HELP'
 NAME
-  codeo open - open the issue's container or sandbox in VS Code
+  codeo open - open the issue's container, sandbox or worktree in VS Code
 
 SYNOPSIS
-  codeo open home|<N> [--container|--sandbox] [--override <words>]
+  codeo open home|<N> [--container|--sandbox|--worktree] [--runtime container|worktree] [--override <words>]
 
 DESCRIPTION
-  Open the home dev container (home) or the container or sandbox of issue N in VS Code. For a
-  container, VS Code attaches to it at its clone folder, /workspaces/codeo-N. When both kinds exist
-  for N, say which with --container or --sandbox. A container on a remote pool host is not
+  Open the home dev container (home) or the container, sandbox or worktree of issue N in VS Code. For a
+  container, VS Code attaches to it at its clone folder, /workspaces/codeo-N. When more than one kind
+  exists for N, say which with --container, --sandbox or --worktree. A container on a remote pool host is not
   supported. The VS Code program is CODEO_CODE when set. For home, the home checkout is fast-forwarded
   to origin first when it is clean on the base branch (CODEO_HOME_SYNC=off skips it).
 
@@ -1581,14 +1593,16 @@ OPTIONS
   home         the home dev container
   --container  the issue's container
   --sandbox    the issue's sandbox
+  --worktree   the issue's worktree (a native git worktree)
+  --runtime <container|worktree>  the same choice as --container or --worktree
   --override <words>  open another owner's container anyway; the words are recorded on the issue first (not for home or a sandbox)
   -h, --help   print this help and exit
   --           end of options; an argument after it that begins with - is a usage error
 
 EXIT STATUS
   0  success
-  1  no container or sandbox codeo-N was found; both a container and a sandbox codeo-N exist and no
-     flag picks one; the container is on a pool host, or belongs to another owner; could not ask docker or sbx
+  1  no container or sandbox codeo-N, and no worktree of N, was found; both a container and a sandbox
+     exist, or one of them and a worktree, and no flag picks one; the container is on a pool host, or belongs to another owner; could not ask docker or sbx
      whether codeo-N exists and no flag names the kind; in an SSH session CODEO_SSH_HOST is not set or is not a plain host name;
      no VS Code program was found (after the container is started);
      could not download a script, or could not create CODEO_HOME
@@ -1621,15 +1635,15 @@ HELP
         list)
             cat <<'HELP'
 NAME
-  codeo list - list issue containers and sandboxes
+  codeo list - list issue containers, sandboxes and worktrees
 
 SYNOPSIS
   codeo list [--verbose | --full]
 
 DESCRIPTION
-  Print a table with one row per issue container or sandbox and a header: ISSUE, KIND, NAME, WORKSPACE, STATE,
+  Print a table with one row per issue container, sandbox or worktree and a header: ISSUE, KIND, NAME, WORKSPACE, STATE,
   UP/AGE, TREE (clean or dirty, then +N for N commits on no origin branch) and BRANCH. The home container comes
-  first, then containers by number, then unowned ones, then sandboxes. The kind is container, sandbox or unowned.
+  first, then containers by number, then unowned ones, then sandboxes. The kind is container, sandbox, worktree or unowned.
   It lists the caller's containers and sandboxes only: the containers whose owner label is your GitHub login,
   each container named codeo-<N> that has no owner label (unowned), and your sandboxes. A container
   labelled for another login is not listed, and the repository label is not read. TREE and BRANCH are read
@@ -1689,19 +1703,21 @@ HELP
         rm)
             cat <<'HELP'
 NAME
-  codeo rm - remove the issue's container or sandbox
+  codeo rm - remove the issue's container, sandbox or worktree
 
 SYNOPSIS
-  codeo rm <N> [--force] [--container|--sandbox] [--override <words>]
+  codeo rm <N> [--force] [--container|--sandbox|--worktree] [--runtime container|worktree] [--override <words>]
 
 DESCRIPTION
-  Remove the container or sandbox of issue N and record the removal on the issue. A container is
-  checked for unsaved work first and kept when it holds some.
+  Remove the container, sandbox or worktree of issue N and record the removal on the issue. A container or
+  worktree is checked for unsaved work first and kept when it holds some.
 
 OPTIONS
   --force      remove even when it holds unsaved work, or when the check cannot run
   --container  the issue's container
   --sandbox    the issue's sandbox
+  --worktree   the issue's worktree (a native git worktree)
+  --runtime <container|worktree>  the same choice as --container or --worktree
   --override <words>  remove another owner's container anyway; the words are recorded on the issue first, and --force does not replace them
   -h, --help   print this help and exit
   --           end of options; an argument after it that begins with - is a usage error
@@ -1739,7 +1755,7 @@ NAME
   codeo go - start the issue and open its container
 
 SYNOPSIS
-  codeo go <N> [--container|--sandbox] [--engine claude|agy] [--yes] [--verbose] [--allow-privileged]
+  codeo go <N> [--container|--sandbox|--worktree] [--runtime container|worktree] [--host <name>] [--caps <c1,c2,...>] [--engine claude|agy] [--yes] [--verbose] [--allow-privileged]
 
 DESCRIPTION
   Take issue N through its steps: home, branch, board, leases, init, verify, container. The home,
@@ -1776,6 +1792,10 @@ DESCRIPTION
 OPTIONS
   --container  start a dev container
   --sandbox    start an sbx sandbox
+  --worktree   start a native git worktree
+  --runtime <container|worktree>  the same choice as --container or --worktree
+  --host <name>  start on that pool host (local is this machine); not for a sandbox
+  --caps <c1,c2,...>  start on a host that has these capability tags; not for a sandbox
   --yes        answer yes to the script's question, so nothing waits for input
   --engine <claude|agy>  the engine for this run, instead of the one codeo engine or CODEO_HOST_MODE names
   --verbose    stream the raw build and start output live (not for a container a host service starts; it keeps its own default)
@@ -1796,6 +1816,8 @@ ENVIRONMENT
   CODEO_REPO_URL    the repository codeo clones and records removals against
   CODEO_TRACK       the tracker script codeo rm marks removals with
   CODEO_CONTEXT     the build context of the dev container image; it overrides the local checkout and the remote
+  CODEO_WORKTREE_ROOT
+                    host directory for bare mirrors and worktrees (default $CODEO_HOME/worktrees)
   CODEO_SBX         the sbx program to run
   CODEO_SBX_IMAGE   a file holding the one-line image pin a sandbox starts from
   CODEO_VERBOSE     1 (or any value but 0) does the same as --verbose, and is inherited by the local codeo issue
@@ -1814,16 +1836,16 @@ HELP
         done)
             cat <<'HELP'
 NAME
-  codeo done - prove the issue finished and remove its container or sandbox
+  codeo done - prove the issue finished and remove its container, sandbox or worktree
 
 SYNOPSIS
-  codeo done <N> [--container|--sandbox]
+  codeo done <N> [--container|--sandbox|--worktree] [--runtime container|worktree]
 
 DESCRIPTION
   Prove issue N is finished (issue closed, pull request merged, branch gone from origin), in the home
   container (a home checkout when CODEO_HOME_CLONE names one; the current directory when it is a home checkout
-  and there is no home container), and only then remove its container or
-  sandbox, as codeo rm does without
+  and there is no home container), and only then remove its container,
+  sandbox or worktree, as codeo rm does without
   --force. Once, before the proof, the home checkout is fast-forwarded to origin when it is clean on the
   base branch; its home: line goes to stderr (CODEO_HOME_SYNC=off skips it). A failed proof names the first check that failed and removes nothing. codeo done needs no keychain check, even when the macOS login keychain is locked; removing a sandbox (done --sandbox) runs sbx, which may read the keychain itself. It runs only on the
   controller of a pool; a worker refuses it.
@@ -1831,6 +1853,8 @@ DESCRIPTION
 OPTIONS
   --container  the issue's container
   --sandbox    the issue's sandbox
+  --worktree   the issue's worktree (a native git worktree)
+  --runtime <container|worktree>  the same choice as --container or --worktree
   -h, --help   print this help and exit
   --           end of options; an argument after it that begins with - is a usage error
 
@@ -2185,7 +2209,7 @@ HEAD
                 skip=0
             else
                 case "${COMP_WORDS[i]}" in
-                    --version | --override | --engine | --project | --codename | --repo | --base) skip=1 ;;
+                    --version | --override | --engine | --project | --codename | --repo | --base | --runtime | --host | --caps | --interval) skip=1 ;;
                     -*) ;;
                     *) pos=$((pos + 1)) ;;
                 esac
@@ -2194,9 +2218,13 @@ HEAD
         i=$((i + 1))
     done
     case "$prev" in
-        --version | --override | --project | --codename | --repo | --base) return 0 ;;
+        --version | --override | --project | --codename | --repo | --base | --host | --caps | --interval) return 0 ;;
         --engine)
             _codeo_reply "claude agy" "$cur"
+            return 0
+            ;;
+        --runtime)
+            _codeo_reply "container worktree" "$cur"
             return 0
             ;;
     esac
@@ -2271,15 +2299,16 @@ comp_zsh() {
         '    done' \
         '    prev=$words[CURRENT-1]' \
         '    case "$prev" in' \
-        '        --version | --override | --project | --codename | --repo | --base) return 0 ;;' \
+        '        --version | --override | --project | --codename | --repo | --base | --host | --caps | --interval) return 0 ;;' \
         '        --engine) compadd claude agy; return ;;' \
+        '        --runtime) compadd container worktree; return ;;' \
         '    esac' \
         '    for w in "${(@)words[3,CURRENT-1]}"; do' \
         '        if (( skip )); then' \
         '            skip=0' \
         '        else' \
         '            case "$w" in' \
-        '                --version | --override | --engine | --project | --codename | --repo | --base) skip=1 ;;' \
+        '                --version | --override | --engine | --project | --codename | --repo | --base | --runtime | --host | --caps | --interval) skip=1 ;;' \
         '                -*) ;;' \
         '                *) pos=$((pos + 1)) ;;' \
         '            esac' \

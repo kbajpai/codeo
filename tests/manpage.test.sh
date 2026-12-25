@@ -85,6 +85,19 @@ case_every_flag_is_described() {
     done
 }
 
+case_help_synopsis_flags_are_in_options() {
+    local c out rows flags f
+    for c in overview $commands; do
+        if [[ $c == overview ]]; then out=$(help_of); else out=$(help_of "$c"); fi
+        # one flag per line from the start of each OPTIONS row: "--verbose, --full" gives both, values are dropped
+        rows=$(in_section "$out" OPTIONS | grep -E '^  -' | sed 's/^ *//;s/  .*//;s/ <[^>]*>//' | tr ',' '\n' | sed 's/^ *//;s/=.*//' || true)
+        flags=$(in_section "$out" SYNOPSIS | grep -oE -- '--[a-z][a-z-]*' | sort -u || true)
+        for f in $flags; do
+            grep -qxF -- "$f" <<<"$rows" || fail "codeo $c: $f is in SYNOPSIS but starts no OPTIONS row"
+        done
+    done
+}
+
 case_every_variable_is_described() {
     local v
     for v in $(in_section "$(help_of)" ENVIRONMENT | grep -oE '^  CODEO_[A-Z_]+' | tr -d ' ') CODEO_CODE NO_COLOR; do
@@ -299,6 +312,7 @@ cases=(
     case_sections_in_order
     case_every_command_is_described
     case_every_flag_is_described
+    case_help_synopsis_flags_are_in_options
     case_every_variable_is_described
     case_exit_codes_are_described
     case_files_and_lagging_summaries
