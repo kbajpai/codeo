@@ -60,9 +60,9 @@ case "$1" in
         ;;
     run)
         [[ ! -f "$SH_CTL/probe_run_rc" ]] || exit "$(cat "$SH_CTL/probe_run_rc")"
-        # The last argument is probe_script. Rewrite /d paths to $SH_VOL and run it under our PATH (with stub ssh).
-        script_arg="${*: -1}"
-        rewritten=$(printf '%s' "$script_arg" | sed -e "s#/d/#$SH_VOL/#g")
+        # The last argument is probe_script (use ${!#} for Bash 3.2 compatibility on macOS).
+        script_arg="${!#}"
+        rewritten=$(printf '%s\n' "$script_arg" | sed -e "s#/d/#$SH_VOL/#g")
         exec "$SH_BASH" -c "$rewritten"
         ;;
 esac
@@ -170,6 +170,8 @@ t_healthy_table_columns_alignment_and_key_only_auth() {
     grep -qF "[-F] [/dev/null] [-i] [$SH_VOL/id_ed25519] [-o] [UserKnownHostsFile=$SH_VOL/known_hosts] [-o] [StrictHostKeyChecking=yes] [-o] [IdentitiesOnly=yes] [-o] [BatchMode=yes]" "$SH_CTL/ssh.log" ||
         fail "ssh did not use serve key strictly: $(<"$SH_CTL/ssh.log")"
     grep -qF "[-p] [2222] [--] [eng@10.0.0.2] [info]" "$SH_CTL/ssh.log" || fail "custom port 2222 not passed: $(<"$SH_CTL/ssh.log")"
+    # Defense-in-depth: probe container clears inherited codeo.owner label so it cannot self-count on local.
+    grep -qF -- '--label codeo.owner=' "$SH_CTL/docker.log" || fail "probe container did not clear codeo.owner label: $(<"$SH_CTL/docker.log")"
 }
 
 t_mixed_failures_older_worker_ping_fallback_and_docker_down() {
@@ -232,7 +234,7 @@ CONF
 
 t_unprobed_when_controller_cannot_use_key() {
     local case_name
-    for case_name in docker_down volume_missing image_missing key_missing no_serve_conf; do
+    for case_name in docker_down volume_missing image_missing key_missing probe_run_fail no_serve_conf; do
         reset_env
         printf 'w1 eng 10.0.0.2 22\n' >"$home/pool.conf"
         case "$case_name" in
@@ -240,6 +242,7 @@ t_unprobed_when_controller_cannot_use_key() {
             volume_missing) : >"$SH_CTL/volume_missing" ;;
             image_missing) : >"$SH_CTL/image_missing" ;;
             key_missing) rm -f "$SH_VOL/id_ed25519" ;;
+            probe_run_fail) echo 125 >"$SH_CTL/probe_run_rc" ;;
             no_serve_conf) rm -f "$home/serve.conf" "$home/serve.known_hosts" ;;
         esac
         run_hosts
@@ -335,6 +338,23 @@ t_tty_spinner_no_color_and_progress_off() {
         "$pty" "$tr_off" "CODEO_SERVE_HOME='$home' PATH='$scratch/bin:$PATH' '$bash_abs' '$pool' hosts >'$stdout_off'" >/dev/null 2>&1 || true
     ! grep -q 'probing 2 pool hosts' "$tr_off" || fail "CODEO_PROGRESS=0 emitted spinner: $(cat -v "$tr_off")"
     grep -q '^HOST' "$stdout_off" || fail "CODEO_PROGRESS=0 stdout missing table"
+
+    # 4. ASCII fallback on LC_ALL=C / TERM=dumb TTY: no UTF-8 quadrant glyphs.
+    local tr_ascii="$scratch/tty_ascii" stdout_ascii="$scratch/stdout_ascii"
+    TERM=dumb LC_ALL=C LANG=C NO_COLOR=1 CODEO_PROGRESS= \
+        "$pty" "$tr_ascii" "CODEO_SERVE_HOME='$home' PATH='$scratch/bin:$PATH' '$bash_abs' '$pool' hosts >'$stdout_ascii'" >/dev/null 2>&1 || true
+    grep -q 'probing 2 pool hosts' "$tr_ascii" || fail "ASCII TTY missing spinner label: $(cat -v "$tr_ascii")"
+    ! grep -Eq '◰|◳|◲|◱' "$tr_ascii" || fail "ASCII TTY emitted UTF-8 glyphs"
+
+    # 5. CODEO_PROGRESS=1 on non-TTY: plain progress line on stderr, clean stdout table.
+    rc=0
+    CODEO_PROGRESS=1 CODEO_SERVE_HOME="$home" PATH="$scratch/bin:$PATH" "$bash_abs" "$pool" hosts >"$scratch/out" 2>"$scratch/err" || rc=$?
+    out=$(<"$scratch/out")
+    err=$(<"$scratch/err")
+    [[ "$rc" -eq 0 ]] || fail "CODEO_PROGRESS=1 non-TTY rc=$rc"
+    [[ "$err" == *"probing 2 pool hosts..."* ]] || fail "CODEO_PROGRESS=1 non-TTY stderr: $err"
+    ! grep -q $'\033' <<<"$err" || fail "CODEO_PROGRESS=1 non-TTY emitted ANSI escapes"
+    grep -q '^HOST' <<<"$out" || fail "CODEO_PROGRESS=1 non-TTY stdout missing table"
 }
 
 cases=(

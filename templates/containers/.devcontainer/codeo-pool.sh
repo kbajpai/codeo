@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 42
+# codeo-template: 43
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -780,8 +780,8 @@ pool_spin_start() {
 # shellcheck disable=SC2016 # the dollar signs are for the container's shell
 probe_script='set -u
 export LC_ALL=C
-if [ ! -s /d/id_ed25519 ]; then printf "PROBE_ERR key missing on serve volume\n"; exit 0; fi
-if [ ! -s /d/known_hosts ]; then printf "PROBE_ERR known_hosts missing on serve volume\n"; exit 0; fi
+if [ ! -r /d/id_ed25519 ] || [ ! -s /d/id_ed25519 ]; then printf "PROBE_ERR key missing or unreadable on serve volume\n"; exit 0; fi
+if [ ! -r /d/known_hosts ] || [ ! -s /d/known_hosts ]; then printf "PROBE_ERR known_hosts missing or unreadable on serve volume\n"; exit 0; fi
 IFS= read -r tmo || exit 0
 case "$tmo" in "" | *[!0-9]* | 0) tmo=20 ;; esac
 ctmo=$tmo
@@ -886,7 +886,7 @@ pids=""
 while read -r name u a p; do
     [ -n "$name" ] || continue
     n=$((n + 1))
-    probe_one "$n" "$name" "$u" "$a" "$p" &
+    probe_one "$n" "$name" "$u" "$a" "$p" </dev/null &
     pids="$pids $!"
 done
 for pid in $pids; do wait "$pid" 2>/dev/null || true; done
@@ -1030,7 +1030,7 @@ cmd_hosts() {
         {
             printf '%s\n' "$tmo"
             printf '%s' "$probe_in"
-        } | docker run --rm -i -v "$serve_volume":/d:ro --add-host=host.docker.internal:host-gateway \
+        } | docker run --rm -i --label codeo.owner= -v "$serve_volume":/d:ro --add-host=host.docker.internal:host-gateway \
             --entrypoint bash "$home_image" -c "$probe_script" 2>/dev/null
     ) || probe_rc=$?
     pool_spin_stop
@@ -1038,6 +1038,10 @@ cmd_hosts() {
 
     if [[ "$probe_rc" -ne 0 ]]; then
         print_unprobed_hosts "$host_rows" "probe container failed (exit $probe_rc)"
+        return 0
+    fi
+    if [[ -z "$probe_out" ]]; then
+        print_unprobed_hosts "$host_rows" "probe container produced no output"
         return 0
     fi
     case "$probe_out" in

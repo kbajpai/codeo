@@ -266,6 +266,8 @@ t_info_reports_healthy_host_and_caller_containers_across_projects() {
     [[ "$out" == *"stopped=1"* ]] || fail "expected stopped=1: $out"
     [[ "$out" == *"platform=macos/arm64"* ]] || fail "expected platform=macos/arm64: $out"
     [[ "$out" == *"codeo=$expected_ver"* ]] || fail "expected codeo=$expected_ver: $out"
+    grep -qF -- '--filter label=codeo.owner --filter label=codeo.kind' "$calls" ||
+        fail "info did not filter by both codeo.owner and codeo.kind (ephemeral helpers would self-count): $(<"$calls")"
 }
 
 t_info_reports_zero_containers_and_missing_or_unavailable_docker() {

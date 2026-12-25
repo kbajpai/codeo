@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 73
+# codeo-template: 74
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -752,7 +752,7 @@ do_info() {
     plat="$os/$arch"
     for cand in "$(dirname -- "$self")/codeo" "${HOME:-}/.local/bin/codeo" "$(command -v codeo 2>/dev/null || true)"; do
         [[ -n "$cand" && -r "$cand" && -f "$cand" ]] || continue
-        v=$(sed -n 's/^CODEO_VERSION=//p' "$cand" 2>/dev/null | head -n 1) || v=""
+        v=$(sed -n -e '/^CODEO_VERSION=/{s///p;q;}' "$cand" 2>/dev/null) || v=""
         v=${v//$'\r'/}
         v=${v#\"}; v=${v%\"}; v=${v#\'}; v=${v%\'}
         if [[ "$v" =~ ^[0-9A-Za-z._-]+$ ]]; then
@@ -767,7 +767,7 @@ do_info() {
     else
         owner=$(conf_value owner)
         owner=${owner//$'\r'/}
-        if ps_out=$(docker ps -a --filter 'label=codeo.owner' --format $'{{.Label "codeo.owner"}}\t{{.State}}' 2>/dev/null </dev/null); then
+        if ps_out=$(docker ps -a --filter 'label=codeo.owner' --filter 'label=codeo.kind' --format $'{{.Label "codeo.owner"}}\t{{.State}}' 2>/dev/null </dev/null); then
             if [[ -n "$owner" ]]; then
                 counts=$(awk -F'\t' -v want="$owner" '
                     BEGIN { w = tolower(want); r = 0; s = 0 }
