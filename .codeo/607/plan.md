@@ -8,8 +8,8 @@
 
 ## Where this stands
 
-Round 2, after a send-back from `/codeo:qc` (qc.md round 1). Q8 and Q9 are open; the plan's second
-round is drafted once they are answered.
+Round 2, after a send-back from `/codeo:qc` (qc.md round 1). Q8 and Q9 are answered; the round 2
+draft is at `.codeo/607/plan-draft.md`, awaiting approval.
 
 ## Questions
 
@@ -117,7 +117,8 @@ Recommended: all three. F4 (the `GIT_CONFIG_GLOBAL` test) predates this branch a
 follow-up issue.
 
 **Answer:**
-_Pending._
+(chosen at the question prompt, 2026-12-25) All three: the `docs-branch.sh` fixes (F6-F8), the skill
+text fixes (F9, F10) and removing `wiki.sh touched` (F11).
 
 ### Q9 — How should `docs-branch.sh manpages` recognise a man page?
 
@@ -127,7 +128,7 @@ header and every `pod2man` page (`.TH` on line 58) are reported as absent.
 to 200 lines · skip leading comment and macro lines, then look.
 
 **Answer:**
-_Pending._
+(chosen at the question prompt, 2026-12-25) Read the whole file.
 
 ## Notes
 
