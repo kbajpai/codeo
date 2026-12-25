@@ -1,14 +1,14 @@
-# Issue #new — issue
+# Issue #606 — issue
 
 | | |
 |---|---|
-| Issue | not filed yet |
+| Issue | https://github.com/kbajpai/codeo/issues/606 |
 | Branch | none |
 | Updated | 2026-12-25 |
 
 ## Where this stands
 
-Q1-Q2 answered; the engineer accepted the four corrections. The draft below is at the review gate; nothing is filed.
+Q1-Q2 answered; the engineer accepted the four corrections. The draft was approved and filed as #606.
 
 ## Questions
 
@@ -143,9 +143,10 @@ Labels: documentation, priority: medium (effect is limited and `--help` is a par
 
 ## Outcome
 
-_Pending — written at the hand-off._
+Filed #606 with `documentation` and `priority: medium`, approved as drafted.
 
 ## Log
 
 - 2026-12-25 — Q1-Q2 raised · cost: codeo 1.9.0 · 1m · opus-5-6 103k in + 420k cached / 7k out
 - 2026-12-25 — Q1-Q2 answered, draft at the review gate · cost: codeo 1.9.0 · 2m · opus-5-6 104k in + 543k cached / 7k out · sonnet-5-6 107k in + 144k cached / 5k out
+- 2026-12-25 — approved and filed as #606 · cost: codeo 1.9.0 · 4m · opus-5-6 104k in + 543k cached / 7k out · sonnet-5-6 116k in + 538k cached / 10k out
