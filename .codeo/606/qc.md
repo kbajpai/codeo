@@ -8,11 +8,23 @@
 
 ## Where this stands
 
-Round 1: back to `/codeo:implement`. Six blocking findings, all wrong or missing text in the page. No open questions.
+Round 2 is stopped at step 2, before the build and the suites: an overlap with #607 needs an answer (Q1). Round 1's
+findings F1-F9 are reported fixed in `8073bb8`; that is not graded yet.
 
 ## Questions
 
-None.
+### Q1 — #607 also changes `templates/containers.manifest`: how should the two proceed?
+
+`overlap.sh` printed `#607` with `glob:templates/containers.manifest` and `templates/containers.manifest`. #607 is on
+`docs/607-remove-wiki-refresh-codeo-close`, assignee kbajpai, step `plan`, waiting for `/codeo:implement`; its branch
+has not changed the file yet. Its own dossier already records `beside #606` for both tokens. The file is generated: this
+branch changes the `.devcontainer/codeo` and `.devcontainer/codeo.1` rows, and #607 plans neither of those files.
+
+**Why it matters:** proceeding lets this round be graded now, and whichever branch merges second merges `main` and
+re-runs `scripts/containers.sh --stamp`. Sequencing holds this issue, which is built, behind one that is not started.
+**Options:** proceed and coordinate (recommended) · sequence after #607 · re-scope.
+
+**Answer:**
 
 ## Notes
 
@@ -103,3 +115,4 @@ same files and cheap to take in the same round.
 ## Log
 
 - 2026-12-25 — round 1: back to /codeo:implement, 6 blocking findings · cost: codeo 1.9.0 · 13m · opus-5-6 590k in + 4.2M cached / 34k out · sonnet-5-6 250k in + 1.3M cached / 9k out · time: model 6m33s · tools 6m25s · network 0m31s · engineer 0m00s · idle 0m00s · wall 13m29s · on linux-aarch64
+- 2026-12-25 — round 2 stopped at step 2: Q1 raised (overlap with #607) · cost: codeo 1.9.0 · 0m · opus-5-6 312k in + 682k cached / 3k out · time: model 0m22s · tools 0m08s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m30s · on linux-aarch64
