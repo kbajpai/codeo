@@ -1,4 +1,4 @@
-.\" codeo-template: 98
+.\" codeo-template: 99
 .TH CODEO 1 "2026-12-24" "codeo 1.8.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container or an sbx sandbox
@@ -475,7 +475,8 @@ agy's installed plugins directory (default \fB$HOME/.gemini/config/plugins\fR).
 The Mac \fBcodeo gate\fR runs \fBtests/mac\-check.sh\fR on over ssh; it overrides \fBgate.macHost\fR.
 .TP
 .B CODEO_PROGRESS
-When \fB0\fR, suppresses stderr progress output; when \fB1\fR, emits plain transient wait lines even when stderr is not a terminal.
+When \fB0\fR, suppresses stderr progress output; when \fB1\fR, emits plain progress lines even when stderr is not a terminal.
+On interactive terminals, progress uses an animated rotating-square spinner (ASCII \fB\-\\|/\fR on \fBTERM=dumb\fR or non-UTF-8 locales), \fB[step/total]\fR progress with \fB✓\fR/\fB✗\fR and elapsed durations, cursor hide/restore on \fBEXIT\fR/\fBINT\fR/\fBTERM\fR, and a closing \fBDone in ...\fR summary.
 .TP
 .B CODEO_VERBOSE
 When set to anything but empty or \fB0\fR, does the same as \fB\-\-verbose\fR: it applies to the local \fBcodeo issue\fR that \fBcodeo go\fR falls back to and to \fBcodeo issue\fR and \fBcodeo home\fR, not to a container started through a host service.
