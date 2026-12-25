@@ -51,4 +51,4 @@ vs. `docs.*` aliases); man-page discovery for adopter projects; which engine ref
 and `man` vs. `wiki`.
 
 ## Log
-- 2026-12-25 — initialized: branch docs/607-remove-wiki-refresh-codeo-close off main at 087a6b95e18ea2adb146c98cd0a64ee361e8d67f · cost: codeo 1.9.0 · 1m · sonnet-5-6 67k in + 421k cached / 4k out · time:  · time: model 0m26s · tools 0m00s · network 0m09s · engineer 0m00s · idle 0m00s · wall 0m35s · on linux-x86_64
+- 2026-12-25 — initialized: branch docs/607-remove-wiki-refresh-codeo-close off main at 087a6b95e18ea2adb146c98cd0a64ee361e8d67f · cost: codeo 1.9.0 · 1m · sonnet-5-6 67k in + 421k cached / 4k out · time: model 0m26s · tools 0m00s · network 0m09s · engineer 0m00s · idle 0m00s · wall 0m35s · on linux-x86_64
