@@ -183,7 +183,7 @@ case_no_placeholder_survives_a_render() {
     grep -qF '~/acme' <<<"$plain" || fail "a render with codename acme has no ~/acme"
     ! grep -qF '~/codeo' <<<"$plain" || fail "a render with codename acme still names ~/codeo"
     ! grep -qF 'codeo-home' <<<"$plain" || fail "a render with codename acme still names codeo-home"
-    ! grep -q 'kbajpai\|codeo-[0-9<]' "$tpl" || fail "the template names codeo's own repository or containers"
+    ! grep -q 'kbajpai\|codeo-[0-9<]' <<<"$(sed 's/\\-/-/g' "$tpl")" || fail "the template names codeo's own repository or containers"
     for f in "$page" "$tpl"; do
         see_also=$(section "$f" "SEE ALSO")
         ! grep -q quickstart <<<"$see_also" || fail "$f: SEE ALSO names the quickstart, which an adopter does not have"
