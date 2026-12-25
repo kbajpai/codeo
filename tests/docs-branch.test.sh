@@ -346,6 +346,32 @@ assert_eq rc 0 "$rc"
 assert_eq "no kept line, no error" "" "$out$err"
 assert_eq "branch gone" "" "$(git -C "$repo" branch --list "$branch")"
 
+case_desc=publish_resolves_a_relative_origin_url_from_a_worktree_elsewhere
+new_repo
+git -C "$repo" remote set-url origin "../origin$n"
+# As the skill makes it: under $TMPDIR, where ../origin<n> names nothing.
+wt=$(mktemp -d "$TMPDIR/codeo-docs-wt.XXXXXX")
+run open "$wt"
+branch=$(sed -n 's/^branch=//p' "$scratch/o")
+printf '#!/bin/sh\n{ git symbolic-ref HEAD; pwd -P; } > "%s"\n' "$scratch/pre-push.log" > "$repo/.git/hooks/pre-push"
+chmod +x "$repo/.git/hooks/pre-push"
+echo "More." >> "$wt/docs/alpha.md"
+run diff "$wt" "$scratch/diff"
+tree=$(sed -n 's/^tree: //p' "$scratch/o")
+publish
+assert_eq "publish rc" 0 "$rc"
+assert_eq "on origin" "$tree" "$(git -C "$origin" rev-parse -q --verify "$branch^{tree}" || true)"
+assert_eq "hook runs in the docs worktree" "refs/heads/$branch"$'\n'"$wt" "$(cat "$scratch/pre-push.log" 2>/dev/null || true)"
+first=$(git -C "$origin" rev-parse -q --verify "$branch" || true)
+# Without a tracking ref, only asking and fetching origin finds the first commit.
+git -C "$repo" update-ref -d "refs/remotes/origin/$branch"
+echo "Second." >> "$wt/docs/alpha.md"
+run diff "$wt" "$scratch/diff"; tree=$(sed -n 's/^tree: //p' "$scratch/o")
+publish
+assert_eq "second rc" 0 "$rc"
+assert_eq "second on origin" "$tree" "$(git -C "$origin" rev-parse -q --verify "$branch^{tree}" || true)"
+assert_eq "on the first" "$first" "$(git -C "$origin" rev-parse -q --verify "$branch^" || true)"
+
 case_desc=remove_refuses_an_unmarked_dir
 new_repo
 git -C "$repo" worktree add -q -b docs/refresh-manual "$wt"

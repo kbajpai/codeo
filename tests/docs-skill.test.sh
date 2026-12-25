@@ -199,13 +199,14 @@ need "$(rstep 5)" "step R5" 'open a pull request' 'revise' 'discard' 'publish <w
 need "$(rstep 6)" "step R6" 'docs-branch.sh" remove <wt>' 'successful publish' 'no-change diff' '*discard*' 'never after exit 21 or 22'
 need "$(rstep 3)" "step R3" '`(cd <wt> && <command>)`' 'never stays inside `<wt>`'
 need "$(rstep 4)" "step R4" 'Every `docs: ignored, not in the diff:` line' 'ask whether to discard the worktree'
+need "$(rstep 4)" "step R4 on only ignored files" $'With such lines, do not say there is no drift:\nsay there is nothing a pull request can carry' 'show the lines and ask' 'before going to R6'
 # <work> goes on every exit, and a kept worktree comes with the command that removes it.
 repo_part=$(awk '/^## Repo surfaces/{f=1} /^## Wiki surface/{f=0} f' "$skill")
 need "$repo_part" "the repo steps" 'wiki.sh" clean <work>` runs whenever the repo steps end' 'after R6, after a failed R1' '`<wt>` is kept and no retry is still on offer'
 need "$(rstep 1)" "step R1" 'clean `<work>`'
 # Only that paragraph: R6 names the same command.
 kept_part=$(awk '/^Wherever `<wt>`/{f=1} /^$/{f=0} f' "$skill")
-need "$kept_part" "the kept-worktree text" 'Wherever `<wt>` is kept' 'with the plugin root' 'docs-branch.sh" remove <wt>' 'discards what is not committed'
+need "$kept_part" "the kept-worktree text" 'Wherever `<wt>` is kept' 'with the plugin root' 'docs-branch.sh" remove <wt>' 'discards what is not committed' 'run from the project'
 prev=0
 for needle in 'docs-branch.sh" open' 'docs-branch.sh" manpages' 'docs-branch.sh" diff' 'docs-branch.sh" publish' 'docs-branch.sh" remove' 'wiki.sh" settings'; do
     p=$(grep -nF -- "$needle" "$skill" | head -1 | cut -d: -f1)

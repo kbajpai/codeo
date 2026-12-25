@@ -97,9 +97,10 @@ on exit 1, 2 or 4 report the one `codeo:` line and do the same.
 R4. **Show the diff.** Run
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/docs-branch.sh" diff <wt> <work>/docs.diff`.
 Every `docs: ignored, not in the diff:` line is shown with the diff: an ignore rule matches that file,
-so no pull request carries it. Exit 3 (`docs: no change`): say there is no drift and go to R6; with
-such lines, show them first and ask whether to discard the worktree, and on a no keep `<wt>`, name it
-and skip to the wiki surface. Exit 0: it prints the stat, a `docs: binary file:` line per binary file
+so no pull request carries it. Exit 3 (`docs: no change`) with no such line: say there is no drift and
+go to R6. With such lines, do not say there is no drift:
+say there is nothing a pull request can carry, show the lines and ask whether to discard the worktree
+before going to R6; on a no keep `<wt>`, name it and skip to the wiki surface. Exit 0: it prints the stat, a `docs: binary file:` line per binary file
 and, last, `tree: <id>`. Read the whole of `<work>/docs.diff` (in parts when it is longer than one tool
 result) and show all of it, with the stat and every `docs: binary file:` and
 `docs: ignored, not in the diff:` line, before asking anything. Any other exit: print its line, keep
@@ -125,8 +126,8 @@ engineer's *discard*; never after exit 21 or 22, another failure or an unanswere
 `docs: kept` line. Then `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" clean <work>`.
 
 Wherever `<wt>` is kept and named, also print the command that removes it later, with the plugin root
-written out: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/docs-branch.sh" remove <wt>`, and say that it
-discards what is not committed.
+written out: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/docs-branch.sh" remove <wt>`, and say that it is
+run from the project and discards what is not committed.
 
 ## Wiki surface
 

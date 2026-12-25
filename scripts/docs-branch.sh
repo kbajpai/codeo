@@ -35,8 +35,8 @@
 #                                   Exit 1 when origin has <branch> but it cannot be fetched.
 #   docs-branch.sh remove <dir>     remove the worktree, discarding what was not committed; delete its local
 #                                   branch only when origin, asked with ls-remote, has every commit on it; else,
-#                                   or when origin cannot be asked, print that it was kept. Works from any current
-#                                   directory, the worktree included.
+#                                   or when origin cannot be asked, print that it was kept. Run from the project or
+#                                   from the worktree itself.
 #
 # Every failure is one "codeo:" line. A usage error exits 2, any other failure not listed above exits 1.
 set -euo pipefail
@@ -173,6 +173,28 @@ show_diff() {
     echo "tree: $tree"
 }
 
+# to_origin <args>...: git in the docs worktree, for a command that reaches origin; uses publish's dir. git
+# resolves a relative origin URL from the current directory, which names another place from the worktree
+# than from the main checkout, so each one is rewritten to what the main checkout's top means by it. -C
+# stays on the worktree, so that a pre-push hook sees the docs branch.
+to_origin() {
+    local common main url i=0
+    local -a rewrite=()
+    common=$(cd "$dir" && physical "$(git rev-parse --git-common-dir 2>/dev/null)") \
+        || fail 1 "cannot find the git directory of $dir"
+    main=${common%/.git}
+    while IFS= read -r url; do
+        # Not a path when absolute, under ~, or with a colon before any slash (a scheme or host:path).
+        case $url in ''|/*|'~'*) continue ;; esac
+        [[ ${url%%/*} != *:* && ( -e $main/$url || -e $main/$url.git ) ]] || continue
+        # --config-env, not -c: the path may hold "=".
+        export "CODEO_ORIGIN_URL_$i=$url"
+        rewrite+=("--config-env=url.$main/$url.insteadOf=CODEO_ORIGIN_URL_$i")
+        i=$((i + 1))
+    done <<< "$(git -C "$dir" config --get-regexp '^remote\.origin\.(push)?url$' 2>/dev/null | cut -d ' ' -f 2-)"
+    git -C "$dir" ${rewrite[@]+"${rewrite[@]}"} "$@"
+}
+
 # commit_confirmed <title>: leave HEAD as what may be pushed: nothing but the confirmed tree on top of what
 # origin already has. Commits made in the worktree by anyone else are never pushed, as their contents were not
 # shown. Uses publish's dir, branch, since and seen.
@@ -188,9 +210,9 @@ commit_confirmed() {
     # would revert it, unseen.
     # Origin is asked, since a single-branch clone keeps no tracking ref for the branch and a tracking ref
     # outlives a branch deleted there. When it cannot be asked, the tracking ref stands and the push fails.
-    git -C "$dir" ls-remote --exit-code origin "refs/heads/$branch" > /dev/null 2>&1 || asked=$?
+    to_origin ls-remote --exit-code origin "refs/heads/$branch" > /dev/null 2>&1 || asked=$?
     if [[ $asked -eq 0 ]]; then
-        out=$(git -C "$dir" fetch --quiet origin "+refs/heads/$branch:refs/remotes/origin/$branch" 2>&1) \
+        out=$(to_origin fetch --quiet origin "+refs/heads/$branch:refs/remotes/origin/$branch" 2>&1) \
             || fail 1 "cannot fetch origin/$branch: $(why "$out"); nothing done"
     fi
     if [[ $asked -ne 2 ]] && parent=$(git -C "$dir" rev-parse -q --verify "refs/remotes/origin/$branch^{commit}" 2>/dev/null); then
@@ -249,7 +271,7 @@ publish() {
     errfile=$(mktemp "${TMPDIR:-/tmp}/codeo-docs.XXXXXX" 2>/dev/null) || fail 1 "cannot create a temporary file"
     trap 'rm -f -- "$errfile"' EXIT
     commit_confirmed "$title"
-    out=$(git -C "$dir" push --quiet --no-follow-tags origin "HEAD:refs/heads/$branch" 2>&1) \
+    out=$(to_origin push --quiet --no-follow-tags origin "HEAD:refs/heads/$branch" 2>&1) \
         || fail 21 "push of $branch failed ($(why "$out")); the commit is kept in $dir"
     if out=$(bash "$CODEO_PLUGIN_ROOT/scripts/github.sh" pr create "$title" "$body" "$branch" "$base" 2> "$errfile"); then
         printf '%s\n' "$out"
