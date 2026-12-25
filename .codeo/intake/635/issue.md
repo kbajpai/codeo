@@ -1,11 +1,11 @@
-# Issue — gate status shows PR #- for a next/watch run
+# Issue #635 — issue
 
 ## Notes
 
 - Evidence: the engineer's `codeo gate status` output (`PR #-`) and `pstree` (`gate.sh next`, trial-633) on 2026-12-25; code read in `scripts/gate.sh`.
 - No duplicate found by issue search.
 
-## Draft (awaiting approval)
+## Draft (approved and filed)
 
 Title: `codeo gate status` shows `PR #-` for a `gate next` or `watch` run
 Labels: bug, priority: low (display only; the number can be read from the running terminal)
