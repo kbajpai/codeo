@@ -119,6 +119,15 @@ Corrections found while drafting:
 - Found, out of scope, to file later (`/codeo:issue` is refused in this checkout): `codeo update` never refreshes an
   installed `codeo-worktree.sh`, which is downloaded only when missing, so a host keeps the first copy it got.
 
+### Footprint
+
+```
+files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, .devcontainer/codeo, .devcontainer/codeo.1, templates/containers.manifest, tests/manpage.test.sh, tests/completion.test.sh, tests/codeo-help.test.sh, tests/codeo-command*.test.sh, changelog.d/606.md, docs/plans/2026-12-25-man-page-overhaul-606.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
