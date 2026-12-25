@@ -1,0 +1,111 @@
+# Issue #606 — plan
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/606 |
+| Branch | `docs/606-review-overhaul-codeo-1-man` |
+| Updated | 2026-12-25 |
+
+## Where this stands
+
+Round 1. The page, its tests, `tools/man-embed.sh` and the help texts are read. Q1-Q5 are open; nothing is drafted
+until they are answered. No other workflow is in flight, so there is no overlap to ask about.
+
+## Questions
+
+### Q1 — One page, or separate pages for `gate` and `serve`?
+
+**Why it matters:** this is the first question intake left open. One page keeps `tools/man-embed.sh`, the single
+embedded heredoc, `codeo update`'s eight-file download and `SHA256SUMS` as they are; the plan is then a rewrite of
+one file plus tests. Separate pages (`codeo-gate(1)`, `codeo-serve(1)`) mean a second and third embed block, more
+files for `codeo update` and `install.sh` to fetch, verify and install, and new `containers.sh` template entries.
+That changes what `codeo update` downloads, which the issue puts out of scope.
+**Options:** (a) one page, `COMMANDS` grouped with `.SS` subsections (recommended) · (b) split `gate` and `serve`
+into their own pages, and widen the issue's scope to cover the installer and updater.
+
+**Answer:**
+
+### Q2 — Which new guards go into `tests/manpage.test.sh`?
+
+**Why it matters:** the second question intake left open. Today the test compares the page's `OPTIONS` with the
+help `OPTIONS`, so a flag missing from both passes. Each guard below is one more test case written before the
+page is changed; leaving one out means that property is checked once by hand and can drift again.
+**Options:** any subset of
+(a) every `--flag` in a `COMMANDS` synopsis line has an `OPTIONS` entry, and no flag has two;
+(b) every `--flag` in each help `SYNOPSIS` is in that help's `OPTIONS` (this is what makes completions offer it);
+(c) no unescaped `-` in a flag or in a filename set in bold, and no non-ASCII byte in the page;
+(d) `mandoc -T lint` prints nothing for both pages, skipped with a notice where `mandoc` is absent;
+(e) `COMMANDS` has `.SS` subsections and every command sits under one.
+I recommend all five.
+
+**Answer:**
+
+### Q3 — May the long entries lose detail, or only be reorganised?
+
+**Why it matters:** `update` (about 70 source lines), `go`, `list`, `serve` and the `CODEO_OWNER` and `GH_TOKEN`
+entries are what make the page hard to scan. Reorganising keeps every sentence's fact and splits it into tagged
+paragraphs and `.SS` blocks; the page stays about as long. Condensing would cut edge-case detail (the 401/403
+token retry, the interrupt-during-move rules, the keychain cases) down to a line each and point to the Markdown
+docs, giving a much shorter page, but an adopter's project does not have codeo's `docs/`, and several existing
+test cases pin those phrases.
+**Options:** (a) reorganise and tighten wording, drop no fact (recommended) · (b) condense, and name which
+entries may lose detail.
+
+**Answer:**
+
+### Q4 — Do internal flags get documented?
+
+**Why it matters:** the first acceptance criterion says every flag. The code accepts two that no text mentions:
+`--print-path` on `codeo open` and `codeo shell` (the pool uses it to resolve a remote worktree path) and
+`--pool-rows` on `codeo list` (a controller runs it on each worker). The page already lists the internal `serve`
+verbs with "None of them is run by hand".
+**Options:** (a) name both in the page the same way, one sentence each marked internal, and keep them out of the
+help `OPTIONS` so Tab does not offer them (recommended) · (b) leave them undocumented and read the criterion as
+"every flag a person types" · (c) document them in help `OPTIONS` too.
+
+**Answer:**
+
+### Q5 — How is "renders cleanly on Linux" proved without `groff`?
+
+**Why it matters:** the dev container has `mandoc` only; a stock Linux host renders with `groff` through
+`man-db`, and the unescaped-hyphen problem only shows there. Adding `groff` to `.devcontainer/Dockerfile` makes
+the test able to render with both, but grows the dev image and needs a rebuild of every container. Without it,
+the plan proves the 80-column render with `mandoc -T ascii -O width=80` here, relies on guard (c) of Q2 to rule
+the hyphen problem out by construction, and leaves the `groff` render as one manual check you run on a Linux host.
+**Options:** (a) no `groff` in the image; `mandoc` here, the `mac` suite on macOS, one manual `man -l` check on a
+Linux host (recommended) · (b) add `groff` to the dev image and render with both in the test.
+
+**Answer:**
+
+## Notes
+
+Calls I am making unless an answer above or a note from you says otherwise:
+
+- One pull request. The page, the embedded copy, the help texts and the tests only pass their checks together.
+- Output is a plan under `docs/plans/`, no separate reference doc: nothing here is a standing design decision.
+- `.SS` groups for `COMMANDS`: Workspaces (`home`, `issue`, `go`, `shell`, `open`, `list`, `rm`, `done`) ·
+  Settings (`default`, `engine`, `project`) · Host service and pool (`serve`) · Merge queue (`gate`) ·
+  Maintenance (`update`, `completion`, `help`).
+- `OPTIONS` sorted: global options first, then alphabetical, each naming the commands it applies to. The `gate`
+  subcommand rows move from `OPTIONS` to the `gate` entry.
+- The top-level `.SH` list stays as `case_sections_in_order` pins it.
+
+Found while reading, to be fixed by the plan as part of the accuracy pass:
+
+- `--worktree` and `--runtime` are accepted by `issue`, `shell`, `open`, `rm`, `go` and `done`; `--host` and
+  `--caps` by `issue` and `go`; `serve add` takes `--caps`. None is in any help `SYNOPSIS` or `OPTIONS`.
+- `codeo update` now fetches `codeo-worktree.sh` as well; the page says "its six scripts" and "the eight files",
+  and `FILES` and `SEE ALSO` do not name it. The plan's first task counts what the code downloads.
+- `FILES` lacks `projects.json`, `gate.json`, `pool.conf` as its own entry and the worktree root.
+- Unescaped hyphens are in `${XDG_DATA_HOME:-...}`, `codeo-container.sh` and the other script names, `apt-style`,
+  `read-only`, `single-host`, `per-owner` and `gh auth token --hostname`.
+- The help `NAME` line and overview say "dev container or an sbx sandbox"; `open`'s help still says
+  `/workspaces/codeo-N` where the page uses the codename placeholder.
+
+## Outcome
+
+_Pending — written at the hand-off._
+
+## Log
+
+- 2026-12-25 — Q1-Q5 raised · cost: codeo 1.9.0 · 1m · fable-5-2 127k in + 1.1M cached / 6k out · time: model 1m12s · tools 0m03s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m15s · on linux-aarch64
