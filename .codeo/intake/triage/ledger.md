@@ -1370,3 +1370,64 @@
 | `issue:606` | Filed 2026-12-25: codeo(1) man page overhaul | ready | 2026-12-25 |
 | `issue:607` | Filed 2026-12-25: remove wiki refresh from /codeo:close and replace /codeo:wiki with /codeo:docs | ready | 2026-12-25 |
 | `issue:608` | Filed 2026-12-25: add /codeo:release skill and codeo release command | backlog | 2026-12-25 |
+| `implement:606:pool-rm-container` | codeo rm --container removes a pool host worktree | filed #623 | 2026-12-25 |
+| `qc:606:wiki-progress-git-config` | Test suite depends on caller git settings | filed #624 | 2026-12-25 |
+| `implement:606:pool-start-drops-flags` | Pool start drops flags | filed #625 | 2026-12-25 |
+| `implement:568:pool-start-engine` | Pool start drops flags | filed #625 | 2026-12-25 |
+| `qc:568:F7` | Claude failure stops the agy install or update | filed #626 | 2026-12-25 |
+| `implement:571:gate-term-pgrep` | Tests fail when suite runs overlap | filed #627 | 2026-12-25 |
+| `implement:571:agy-boundary-overlap` | Tests fail when suite runs overlap | filed #627 | 2026-12-25 |
+| `implement:606:cmd-mode-label-flake` | Tests fail when suite runs overlap | filed #627 | 2026-12-25 |
+| `implement:606:list-drops-worktree-rows` | codeo list drops worktree rows | filed #628 | 2026-12-25 |
+| `implement:606:rm-sandbox-hint` | codeo rm sandbox hint overstates what is kept | filed #629 | 2026-12-25 |
+| `intake:new-prefer-fast-workers-load-aware-pool-and-gate.kbajpai` | Unfiled draft on pool scheduling and gate offload | already #622 | 2026-12-25 |
+| `qc:594:worktree-script-provisioning` | codeo-worktree.sh not installed or refreshed | already #609 | 2026-12-25 |
+| `implement:606:update-worktree-script` | codeo-worktree.sh not installed or refreshed | already #609 | 2026-12-25 |
+| `qc:594:pool-pick-unreachable` | Pool pick skipping unreachable hosts | already #622 | 2026-12-25 |
+| `qc:594:client-conf-capabilities` | Single-host client.conf capabilities propagation | deferred | 2026-12-25 |
+| `qc:592:cache-owner-override` | Container runtime leftovers | filed #630 | 2026-12-25 |
+| `qc:592:sidecars-after-clone-fail` | Container runtime leftovers | filed #630 | 2026-12-25 |
+| `qc:592:sidecar-name-hint` | Container runtime leftovers | filed #630 | 2026-12-25 |
+| `qc:568:F11` | Engine-mode leftovers | filed #631 | 2026-12-25 |
+| `qc:568:F12` | Engine-mode leftovers | filed #631 | 2026-12-25 |
+| `qc:568:F14` | Engine-mode leftovers | filed #631 | 2026-12-25 |
+| `qc:568:F15` | Engine-mode leftovers | filed #631 | 2026-12-25 |
+| `qc:568:F17` | Engine-mode leftovers | filed #631 | 2026-12-25 |
+| `qc:568:F18` | Engine-mode leftovers | filed #631 | 2026-12-25 |
+| `implement:568:service-other-home` | Engine-mode leftovers | filed #631 | 2026-12-25 |
+| `qc:568:F16` | Wrong sentence about ANTIGRAVITY variables in the 568 changelog entry | dismissed — the entry is already released | 2026-12-25 |
+| `implement:568:agy-live-unproven` | codeo go under agy never run for real | already #339 | 2026-12-25 |
+| `qc:606:gate-tab-completion` | Man page, help and completion gaps | filed #632 | 2026-12-25 |
+| `qc:606:man-help-polish` | Man page, help and completion gaps | filed #632 | 2026-12-25 |
+| `qc:571:F3` | Minor test and code notes | dismissed — engineer picked dismiss (triage suggestion: very little effect) | 2026-12-25 |
+| `qc:571:F4` | Minor test and code notes | dismissed — engineer picked dismiss (triage suggestion: very little effect) | 2026-12-25 |
+| `qc:571:F5` | Minor test and code notes | dismissed — engineer picked dismiss (triage suggestion: very little effect) | 2026-12-25 |
+| `qc:571:F6` | Minor test and code notes | dismissed — engineer picked dismiss (triage suggestion: very little effect) | 2026-12-25 |
+| `qc:571:F7` | Minor test and code notes | dismissed — engineer picked dismiss (triage suggestion: very little effect) | 2026-12-25 |
+| `qc:593:seen-keys-underscore` | Minor test and code notes | dismissed — engineer picked dismiss (triage suggestion: very little effect) | 2026-12-25 |
+| `issue:623` | Filed by this triage run | ready | 2026-12-25 |
+| `issue:624` | Filed by this triage run | backlog | 2026-12-25 |
+| `issue:625` | Filed by this triage run | backlog | 2026-12-25 |
+| `issue:626` | Filed by this triage run | backlog | 2026-12-25 |
+| `issue:627` | Filed by this triage run | backlog | 2026-12-25 |
+| `issue:628` | Filed by this triage run | backlog | 2026-12-25 |
+| `issue:629` | Filed by this triage run | backlog | 2026-12-25 |
+| `issue:630` | Filed by this triage run | backlog | 2026-12-25 |
+| `issue:631` | Filed by this triage run | backlog | 2026-12-25 |
+| `issue:632` | Filed by this triage run | backlog | 2026-12-25 |
+| `scan:567` | every item decided | scanned | 2026-12-25 |
+| `scan:568` | every item decided | scanned | 2026-12-25 |
+| `scan:569` | every item decided | scanned | 2026-12-25 |
+| `scan:571` | every item decided | scanned | 2026-12-25 |
+| `scan:573` | every item decided | scanned | 2026-12-25 |
+| `scan:576` | every item decided | scanned | 2026-12-25 |
+| `scan:578` | every item decided | scanned | 2026-12-25 |
+| `scan:579` | every item decided | scanned | 2026-12-25 |
+| `scan:580` | every item decided | scanned | 2026-12-25 |
+| `scan:591` | every item decided | scanned | 2026-12-25 |
+| `scan:592` | every item decided | scanned | 2026-12-25 |
+| `scan:593` | every item decided | scanned | 2026-12-25 |
+| `scan:597` | every item decided | scanned | 2026-12-25 |
+| `scan:598` | every item decided | scanned | 2026-12-25 |
+| `scan:601` | every item decided | scanned | 2026-12-25 |
+| `scan:606` | every item decided | scanned | 2026-12-25 |
