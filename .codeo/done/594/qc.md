@@ -1,5 +1,7 @@
 # QC Report: #594
 
+## Outcome
+
 ### Round 1 — verdict: CLEAR
 
 - **Graded HEAD:** `a8a248b6`
