@@ -8,7 +8,8 @@
 
 ## Where this stands
 
-Q1-Q6 are answered and the plan is approved. Checking the footprint before the hand-off.
+Planned and approved. Q1-Q7 are answered and the three skill leases are held. Next:
+`/codeo:implement`, once the plan is committed.
 
 ## Questions
 
@@ -108,6 +109,36 @@ Q6 in its glob form. Sequencing after #606 would hold this plan's hand-off.
   `/codeo:close` gets no replacement hint pointing at `/codeo:docs`.
 - The draft was approved by the engineer on 2026-12-25; `engineering:architecture` and `engineering:system-design` were not invoked, since Q1-Q6 had settled the choices.
 
+## Outcome
+
+**Plan:** `docs/plans/2026-12-25-codeo-docs-skill-607.md` — an implementation plan of seven tasks,
+approved by the engineer on 2026-12-25. It is left unstaged for the engineer to review and commit.
+
+**Decisions**
+- `/codeo:docs [docs] [man] [wiki] [--fresh]` runs from the home checkout only. Docs and man edits
+  are made in a marked scratch worktree on a `docs/refresh-<stamp>` branch and reach `main` by pull
+  request (Q1).
+- `hooks/home-guard.sh` allows the file tools in that worktree only; every git write there goes
+  through a new `scripts/docs-branch.sh`.
+- A run that pushed a docs branch skips the wiki and says to run `/codeo:docs wiki` after the merge (Q1).
+- Config keys and `scripts/wiki.sh` keep their names (Q2).
+- Man pages are detected, with an optional `docs/man` overlay point for rebuilding them (Q3).
+- The active session audits docs and man pages; only the wiki goes to agy (Q4).
+- Hard rename: `wiki.sh` and `doctor` refuse a leftover `wiki.md` overlay (Q5).
+- Proceed and coordinate with #606 on `templates/containers.manifest` (Q6, Q7).
+
+**Rejected:** running docs/man inside an issue container, or with no role guard; `docs.*` config
+aliases; a config key for man pages; routing all three surfaces through agy; a `wiki.md` fallback;
+sequencing after #606.
+
+**Documentation changed:** `docs/wiki.md`, `home-checkout.md`, `handoff.md`, `troubleshooting.md`,
+`configuration.md`, `review-engine.md`, `setting-up.md`, `container-templates.md`,
+`extension-points.md`, `skills.md`, `skills-inventory.md`, `README.md`, `.devcontainer/README.md`,
+`CONTRIBUTING.md`.
+
+**Intake questions resolved:** the role and branch model (Q1), config keys (Q2), man-page discovery
+(Q3) and the engine (Q4).
+
 ### Footprint
 
 ```
@@ -117,9 +148,6 @@ exclusive:  skill:close, skill:docs, skill:wiki
 sequenced:  beside #606 — templates/containers.manifest (Q6); beside #606 — glob:templates/containers.manifest (Q7)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 - 2026-12-25 — Q1-Q6 raised · cost: codeo 1.9.0 · 2m · fable-5-2 87k in + 507k cached / 5k out · sonnet-5-6 216k in + 562k cached / 13k out · time: model 2m19s · tools 0m03s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m22s · on macos-arm64
+- 2026-12-25 — planned: docs/plans/2026-12-25-codeo-docs-skill-607.md · cost: codeo 1.9.0 · 12m · fable-5-2 87k in + 507k cached / 5k out · sonnet-5-6 310k in + 3.2M cached / 44k out · time: model 5m23s · tools 0m03s · network 0m22s · engineer 5m48s · idle 0m00s · wall 11m36s · on macos-arm64
