@@ -167,6 +167,13 @@ case_files_and_lagging_summaries() {
     done
 }
 
+case_files_names_the_privileged_opt_in() {
+    local f
+    for f in "$page" "$tpl"; do
+        grep -qF -- 'codeo/privileged.json' <<<"$(section "$f" FILES | flat)" || fail "$f: FILES lacks privileged.json"
+    done
+}
+
 case_template_matches_the_live_page() {
     (cd "$repo" && bash scripts/containers.sh --check >"$h_scratch/check.out" 2>&1) || { cat "$h_scratch/check.out" >&2; fail "containers.sh --check failed"; }
     grep -qxF 'containers: ok .devcontainer/codeo.1' "$h_scratch/check.out" || fail "no 'containers: ok .devcontainer/codeo.1' line"
@@ -508,6 +515,7 @@ cases=(
     case_project_verbs_are_described
     case_gate_exit_1_and_variables_are_described
     case_rm_with_nothing_to_remove_is_a_failure
+    case_files_names_the_privileged_opt_in
 )
 for case_name in "${cases[@]}"; do
     "$case_name"

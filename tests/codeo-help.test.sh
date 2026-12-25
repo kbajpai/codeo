@@ -235,7 +235,7 @@ case_every_variable_is_in_some_page() {
             project) want="" ;;
             update) want="CODEO_HOME CODEO_NO_GH_AUTH CODEO_RAW_URL CODEO_REPO_URL" ;;
             serve) want="CODEO_HOME CODEO_RAW_URL CODEO_SERVE_HOME CODEO_SERVE_PORT CODEO_NO_GH_AUTH CODEO_POOL_TIMEOUT CODEO_PROGRESS" ;;
-            gate) want="CODEO_ROOT CODEO_GATE_MAC_HOST" ;;
+            gate) want="CODEO_ROOT CODEO_GATE_MAC_HOST CODEO_GATE_HEARTBEAT CODEO_TEST_JOBS" ;;
             completion) want="" ;;
         esac
         h_run "$script" "$c" --help
