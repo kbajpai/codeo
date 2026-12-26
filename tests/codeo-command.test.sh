@@ -883,6 +883,101 @@ t_list_sbx_down() {
     [[ "$cm_err" == $'codeo: could not list sbx sandboxes\n  daemon not running' ]] || fail "stderr: $cm_err"
 }
 
+t_list_worktree_down() {
+    # 1. Failing worktree script (multi-line stderr) alongside docker container and sbx sandbox rows.
+    cm_setup "$current"
+    list_stubs
+    printf 'codeo-alice-4\trunning\tUp 1 hour\n' >"$cm_dir/docker_out"
+    printf 'NAME AGENT STATUS\ncodeo-133 claude running\n' >"$cm_dir/sbx_out"
+    cat >"$cm_home/codeo-worktree.sh" <<'STUB'
+#!/bin/bash
+printf 'worktree: cannot tell who you are\nsecond line\n' >&2
+exit 1
+STUB
+    chmod +x "$cm_home/codeo-worktree.sh"
+    cm_run list
+    [[ "$cm_status" -eq 1 ]] || fail "multi-line failure: exit $cm_status, want 1"
+    [[ "$(list_cell "$(list_line '#4')" KIND NAME)" == container ]] || fail "missing container row: $cm_out"
+    [[ "$(list_cell "$(list_line '#133')" KIND NAME)" == sandbox ]] || fail "missing sandbox row: $cm_out"
+    [[ "$cm_err" == $'codeo: could not list worktrees\n  worktree: cannot tell who you are' ]] || fail "stderr: $cm_err"
+
+    # 2. Partial stdout row followed by stderr failure: partial worktree row is dropped and stderr reason is reported.
+    cat >"$cm_home/codeo-worktree.sh" <<'STUB'
+#!/bin/bash
+printf '1\t9\t#9\tworktree\tcodeo-9\t/tmp/wt/codeo-9\tready\t1h\tclean\tfeat/9\n'
+printf 'worktree: metadata corrupt\n' >&2
+exit 1
+STUB
+    chmod +x "$cm_home/codeo-worktree.sh"
+    cm_run list
+    [[ "$cm_status" -eq 1 ]] || fail "partial stdout failure: exit $cm_status, want 1"
+    [[ "$(list_cell "$(list_line '#4')" KIND NAME)" == container ]] || fail "partial: missing container: $cm_out"
+    [[ "$(list_cell "$(list_line '#133')" KIND NAME)" == sandbox ]] || fail "partial: missing sandbox: $cm_out"
+    ! grep -qF '#9' <<<"$cm_out" || fail "partial worktree row leaked into output: $cm_out"
+    [[ "$cm_err" == $'codeo: could not list worktrees\n  worktree: metadata corrupt' ]] || fail "partial stderr: $cm_err"
+
+    # 3. Failing worktree script with empty stderr and empty docker/sbx: empty stdout, single warning line, exit 1.
+    : >"$cm_dir/docker_out"
+    printf 'NAME AGENT STATUS\n' >"$cm_dir/sbx_out"
+    cat >"$cm_home/codeo-worktree.sh" <<'STUB'
+#!/bin/bash
+exit 1
+STUB
+    chmod +x "$cm_home/codeo-worktree.sh"
+    cm_run list
+    [[ "$cm_status" -eq 1 ]] || fail "silent failure: exit $cm_status, want 1"
+    [[ -z "$cm_out" ]] || fail "silent failure printed stdout: $cm_out"
+    [[ "$cm_err" == "codeo: could not list worktrees" ]] || fail "silent failure stderr: $cm_err"
+
+    # 4. Neither docker nor sbx installed, worktree script fails: reports worktree error, not missing programs.
+    cm_setup "$current-no-progs"
+    rm -f "$cm_dir/bin/docker" "$cm_dir/bin/sbx"
+    cat >"$cm_home/codeo-worktree.sh" <<'STUB'
+#!/bin/bash
+printf 'worktree: CODEO_WORKTREE_ROOT must be an absolute path\n' >&2
+exit 1
+STUB
+    chmod +x "$cm_home/codeo-worktree.sh"
+    cm_run list
+    [[ "$cm_status" -eq 1 ]] || fail "no-progs failure: exit $cm_status, want 1"
+    [[ -z "$cm_out" ]] || fail "no-progs failure printed stdout: $cm_out"
+    [[ "$cm_err" == $'codeo: could not list worktrees\n  worktree: CODEO_WORKTREE_ROOT must be an absolute path' ]] || fail "no-progs stderr: $cm_err"
+
+    # 5. --pool-rows mode: container rows still print, worktree error reported on stderr, exit 1.
+    cm_setup "$current-pool-rows"
+    list_stubs
+    printf 'codeo-alice-4\trunning\tUp 1 hour\n' >"$cm_dir/docker_out"
+    cat >"$cm_home/codeo-worktree.sh" <<'STUB'
+#!/bin/bash
+printf 'worktree: pool worker failure\n' >&2
+exit 1
+STUB
+    chmod +x "$cm_home/codeo-worktree.sh"
+    cm_run list --pool-rows
+    [[ "$cm_status" -eq 1 ]] || fail "pool-rows failure: exit $cm_status, want 1"
+    grep -qF $'\t#4\tcontainer\tcodeo-alice-4\t' <<<"$cm_out" || fail "pool-rows missing container: $cm_out"
+    [[ "$cm_err" == $'codeo: could not list worktrees\n  worktree: pool worker failure' ]] || fail "pool-rows stderr: $cm_err"
+
+    # 6. Succeeding worktree script (even with stray stderr): exit 0, empty stderr, all three kinds listed cleanly.
+    cm_setup "$current-ok"
+    list_stubs
+    printf 'codeo-alice-4\trunning\tUp 1 hour\n' >"$cm_dir/docker_out"
+    printf 'NAME AGENT STATUS\ncodeo-133 claude running\n' >"$cm_dir/sbx_out"
+    cat >"$cm_home/codeo-worktree.sh" <<'STUB'
+#!/bin/bash
+printf 'hint: stray git note\n' >&2
+printf '1\t9\t#9\tworktree\tcodeo-9\t/tmp/wt/codeo-9\tready\t1h\tclean\tfeat/9\n'
+exit 0
+STUB
+    chmod +x "$cm_home/codeo-worktree.sh"
+    cm_run list
+    [[ "$cm_status" -eq 0 ]] || fail "success case: exit $cm_status, err: $cm_err"
+    [[ -z "$cm_err" ]] || fail "success case wrote stderr: $cm_err"
+    [[ "$(list_cell "$(list_line '#4')" KIND NAME)" == container ]] || fail "ok: missing container: $cm_out"
+    [[ "$(list_cell "$(list_line '#9')" KIND NAME)" == worktree ]] || fail "ok: missing worktree: $cm_out"
+    [[ "$(list_cell "$(list_line '#133')" KIND NAME)" == sandbox ]] || fail "ok: missing sandbox: $cm_out"
+}
+
 t_list_one_down_nothing_shown() {
     cm_setup "$current"
     list_stubs
@@ -2973,6 +3068,7 @@ cases=(
     t_list_no_programs
     t_list_docker_down
     t_list_sbx_down
+    t_list_worktree_down
     t_list_one_down_nothing_shown
     t_shell_listing_down_nothing_found
     t_shell_docker_down_sandbox_found

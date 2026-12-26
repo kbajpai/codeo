@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 264
+# codeo-template: 265
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -1744,9 +1744,9 @@ DESCRIPTION
   names one). A container labelled for another login is not listed, and a container's repository label is not read. TREE and BRANCH are read
   inside a running container of yours; a sandbox's BRANCH is read from its clone and its TREE is -, since the
   clone belongs to the sandbox; a worktree's are read from its directory. Both are - for any other. Apart from a pool's
-  workers, which codeo-pool.sh lists, it needs neither the scripts nor a download, and it starts nothing: it reads docker and sbx and the files they hold. Docker or sbx
-  failing to list is reported on stderr and what the other shows is still printed; a failure to list worktrees is
-  silent. A detail that cannot be read prints - and does not change the exit status.
+  workers, which codeo-pool.sh lists, it needs neither the scripts nor a download, and it starts nothing: it reads docker, sbx, worktrees and the files they hold. Docker, sbx or
+  worktrees failing to list is reported on stderr, what the others show is still printed, and the exit status is 1.
+  A detail that cannot be read prints - and does not change the exit status.
 
   --verbose adds IMAGE, FRESH (match, mismatch, unverifiable, other-route or no-dockerfile, from image-check.sh
   run in a running container), RESOURCES (CPU and memory from one docker stats call) and LOCK (the workspace lock,
@@ -1768,7 +1768,7 @@ OPTIONS
 
 EXIT STATUS
   0  success
-  1  docker, sbx or a pool worker could not list, or neither docker nor sbx is installed and there is
+  1  docker, sbx, worktrees or a pool worker could not list, or neither docker nor sbx is installed and there is
      no pool to query and no worktree directory
   2  usage error
 
@@ -3961,10 +3961,10 @@ list_row() {
 # exec into a running container of the caller's. The caller's home container is first, then containers by
 # number, then unowned containers, then sandboxes, then (--verbose) the caller's workspace volumes that have no
 # container, as kind volume rows with STATE no container (one docker volume ls). Needs neither the scripts nor a
-# download. A missing program is skipped; both programs missing is an error. A program that is installed but fails
-# to list is reported on stderr, what the other shows is still printed, and the exit status is 1. Nothing is started,
-# stopped or fetched, and nothing runs in a container that is not running or not the caller's: its TREE and BRANCH are
-# "-", and its state is paused or restarting when docker says so, else stopped.
+# download. A missing program is skipped; both programs missing (with no pool or active worktrees) is an error. Docker,
+# sbx or worktrees failing to list is reported on stderr, what the others show is still printed, and the exit status is
+# 1. Nothing is started, stopped or fetched, and nothing runs in a container that is not running or not the caller's:
+# its TREE and BRANCH are "-", and its state is paused or restarting when docker says so, else stopped.
 # list_pool_has_hosts: succeed when this host is a pool controller with at least one host in pool.conf.
 list_pool_has_hosts() {
     local conf line
@@ -4011,20 +4011,37 @@ cmd_list() {
     fi
     local listing names name state status agent n rows="" failed=0 sbx slug owner kind ws info dir i l
     local img owner_l repo_l kind_l mounts res b m row detail hdr running="" wt_script="" wt_out=""
+    local wt_failed=0 wt_err="" wt_errf=""
     local -a kept=() pre=() lines=() stats=() f=() mt=()
     if wt_script=$(worktree_script_path 2>/dev/null); then
         local -a wargs=(list --pool-rows)
         ((verbose)) && wargs+=(--verbose)
-        wt_out=$(CODEO_PROJECT_CODENAME="$proj_codename" CODEO_REPO_URL="${CODEO_REPO_URL:-https://github.com/$proj_repo_slug.git}" CODEO_SERVE_HOME="$(serve_home)" bash "$wt_script" "${wargs[@]}" 2>/dev/null </dev/null) || wt_out=""
+        if wt_errf=$(mktemp "${TMPDIR:-/tmp}/@CODENAME@-wt-err.XXXXXX" 2>/dev/null); then
+            trap 'prog_spin_stop; [[ -z "${wt_errf:-}" ]] || rm -f "$wt_errf"' EXIT
+            trap 'prog_spin_stop; [[ -z "${wt_errf:-}" ]] || rm -f "$wt_errf"; exit 130' INT
+            trap 'prog_spin_stop; [[ -z "${wt_errf:-}" ]] || rm -f "$wt_errf"; exit 143' TERM
+            if ! wt_out=$(CODEO_PROJECT_CODENAME="$proj_codename" CODEO_REPO_URL="${CODEO_REPO_URL:-https://github.com/$proj_repo_slug.git}" CODEO_SERVE_HOME="$(serve_home)" bash "$wt_script" "${wargs[@]}" 2>"$wt_errf" </dev/null); then
+                wt_err=$(cat "$wt_errf" 2>/dev/null || true)
+                [[ -n "$wt_err" ]] || wt_err=$wt_out
+                wt_out=""
+                wt_failed=1
+            fi
+            rm -f "$wt_errf"
+            prog_trap_default
+        elif ! wt_out=$(CODEO_PROJECT_CODENAME="$proj_codename" CODEO_REPO_URL="${CODEO_REPO_URL:-https://github.com/$proj_repo_slug.git}" CODEO_SERVE_HOME="$(serve_home)" bash "$wt_script" "${wargs[@]}" 2>&1 </dev/null); then
+            wt_err=$wt_out
+            wt_out=""
+            wt_failed=1
+        fi
     fi
     local wt_active=0 wt_root_d
     if [[ -n "$wt_script" ]] && command -v git >/dev/null 2>&1; then
         wt_root_d=${CODEO_WORKTREE_ROOT:-$(home_dir 2>/dev/null)/worktrees}
-        if [[ -n "$wt_out" || "$pool_rows" == 1 || ( -n "$wt_root_d" && -d "$wt_root_d" ) ]]; then
+        if [[ -n "$wt_out" || "$wt_failed" == 1 || "$pool_rows" == 1 || ( -n "$wt_root_d" && -d "$wt_root_d" ) ]]; then
             wt_active=1
         fi
     fi
-    command -v docker >/dev/null 2>&1 || ((wt_active)) || ((!pool_rows && pooled)) || { ((!pool_rows)) && sbx_prog >/dev/null; } ||
+    command -v docker >/dev/null 2>&1 || ((wt_active || wt_failed)) || ((!pool_rows && pooled)) || { ((!pool_rows)) && sbx_prog >/dev/null; } ||
         die "neither docker nor sbx is installed: nothing to list"
     if ((!pool_rows)) && ((verbose || pooled)); then
         prog_transient_start "probing containers and pool hosts..."
@@ -4192,7 +4209,10 @@ cmd_list() {
             fi
         fi
     fi
-    if [[ -n "$wt_out" ]]; then
+    if ((wt_failed)); then
+        warn_listing "worktrees" "$wt_err"
+        failed=1
+    elif [[ -n "$wt_out" ]]; then
         while IFS= read -r l; do
             [[ -n "$l" ]] || continue
             row=$l
@@ -6878,9 +6898,9 @@ Apart from a pool's workers, which \fBcodeo\-pool.sh\fR lists,
 it needs no script (worktrees are listed only
 when \fBcodeo\-worktree.sh\fR is installed) and no download,
 and it starts nothing.
-Docker or sbx failing to list is reported on stderr
-and what the other shows is still printed;
-a failure to list worktrees is silent.
+Docker, sbx or worktrees failing to list is reported on stderr,
+what the others show is still printed,
+and the exit status is 1.
 A detail that cannot be read prints \fB\-\fR
 and does not change the exit status.
 .IP
@@ -7574,7 +7594,7 @@ Success.
 .B 1
 A failure: a refusal, a failed download or lookup,
 a \fBSHA256SUMS\fR that cannot be fetched, a failed step of \fBgo\fR,
-a failed proof of \fBdone\fR, or docker, sbx
+a failed proof of \fBdone\fR, or docker, sbx, worktrees
 or a pool host failing to list in \fBcodeo list\fR or \fBcodeo ls\fR,
 which still prints what it can
 (also when neither docker nor sbx is installed
