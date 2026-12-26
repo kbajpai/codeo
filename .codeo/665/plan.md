@@ -8,8 +8,9 @@
 
 ## Where this stands
 
-Planned and approved; the `skill:docs` lease is held. Next: `/codeo:implement`, once the plan is
-committed.
+Round 2, after a send-back from `/codeo:qc` (qc.md round 1: F1, F2, F4 blocking, and F3). The round 2
+draft waits at the review gate: `.codeo/665/plan-draft.md` (uncommitted, a working file). On
+approval it becomes `docs/plans/2026-12-26-close-docs-leftovers-665-round-2.md`. No new question.
 
 ## Questions
 
@@ -38,6 +39,12 @@ delete), with its header, tests and the skill's wording, or only prints one more
   - F15: a test pins that a refusing `pre-commit` hook is exit 1.
 - `engineering:system-design` and `engineering:architecture` were not needed: no new component and
   no technology choice.
+
+- Round 2, decided without a question: F2 is reported by `remove` from a marker `publish` writes
+  at exit 22 (not by a skill-only rule, which would miss a `remove` run by hand); F3 keeps rule
+  docs-07 and prints a different line that names `/codeo:docs wiki`; F1 drops the prune. F5, F6 and
+  F7 ride along.
+- #676 and #677 overlap only as already answered in `qc.md` Q1 and Q2 (proceed and coordinate).
 
 ## Outcome
 
@@ -69,3 +76,4 @@ sequenced:  none
 
 - 2026-12-26 — Q1 raised and answered at the question prompt; draft at the review gate · cost: codeo 1.12.0 · 6m · fable-5-2 133k in + 1.4M cached / 25k out · time: model 4m15s · tools 0m06s · network 0m00s · engineer 1m35s · idle 0m00s · wall 5m56s · on linux-x86_64
 - 2026-12-26 — planned: docs/plans/2026-12-26-close-docs-leftovers-665.md · cost: codeo 1.12.0 · 11m · fable-5-2 147k in + 1.7M cached / 27k out · sonnet-5-6 139k in + 333k cached / 3k out · time: model 4m39s · tools 0m08s · network 0m11s · engineer 6m21s · idle 0m00s · wall 11m19s · on linux-x86_64
+- 2026-12-26 — round 2 draft at the review gate, no question raised · cost: codeo 1.12.0 · 1m · fable-5-2 324k in + 688k cached / 11k out · time: model 1m52s · tools 0m00s · network 0m06s · engineer 0m00s · idle 0m00s · wall 1m58s · on linux-x86_64
