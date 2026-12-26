@@ -6,10 +6,11 @@
 # The rulesets follow the committed .gate.mode of .codeo/config.json ("github" or "local"; absent is
 # "github"; a person's own gate settings are not read). check and apply use copies of the files changed
 # as follows, every other value and file as it is:
-#   codeo-gate.json      enforcement: local active, github disabled
+#   codeo-gate.json      enforcement: local active, github disabled; pins codeo/gate integration_id
+#                        to gate.appId when set in .codeo/config.json
 #   main-checks.json     enforcement: local disabled, github active
-#   default-branch.json  pull_request: local requires 0 approvals and no code-owner review,
-#                        github keeps what the file says
+#   default-branch.json  keeps required_approving_review_count and require_code_owner_review as
+#                        declared in the file in both local and github modes
 #
 #   rulesets.sh check [--repo <owner/name>]
 #       Read-only. For each file (as the mode wants it), finds the live ruleset by name and compares name,
@@ -70,18 +71,29 @@ if [[ -e "$root/.codeo/config.json" ]]; then
 fi
 [[ "$mode" == github || "$mode" == local ]] || { echo 'rulesets: gate.mode must be "github" or "local"' >&2; exit 1; }
 
+app_id_json='null'
+if [[ -e "$root/.codeo/config.json" ]]; then
+    app_id_json=$(jq -c 'if (.gate | type) == "object" and (.gate | has("appId")) and .gate.appId != null then
+        if (.gate.appId | type) == "number" and (.gate.appId | floor) == .gate.appId and .gate.appId >= 1 then .gate.appId
+        else error("bad") end
+      else null end' "$root/.codeo/config.json" 2>/dev/null) \
+        || { echo "rulesets: gate.appId must be a positive integer" >&2; exit 1; }
+fi
+
 # The copies keep the file names; check and apply read only these.
 copies=$(mktemp -d)
 trap 'rm -rf "$copies"' EXIT
 for i in "${!files[@]}"; do
     f=${files[$i]}
     copy="$copies/${f##*/}"
-    jq --arg mode "$mode" --arg file "${f##*/}" '
-        if $file == "codeo-gate.json" then .enforcement = (if $mode == "local" then "active" else "disabled" end)
+    jq --arg mode "$mode" --arg file "${f##*/}" --argjson app_id "$app_id_json" '
+        if $file == "codeo-gate.json" then
+            .enforcement = (if $mode == "local" then "active" else "disabled" end)
+            | if $app_id != null then
+                (.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks) |=
+                  map(if .context == "codeo/gate" then . + {integration_id: $app_id} else . end)
+              else . end
         elif $file == "main-checks.json" then .enforcement = (if $mode == "local" then "disabled" else "active" end)
-        elif $file == "default-branch.json" and $mode == "local" then
-            (.rules[] | select(.type == "pull_request") | .parameters) |=
-                (.required_approving_review_count = 0 | .require_code_owner_review = false)
         else . end' "$f" > "$copy" && [[ -s "$copy" ]] || { echo "rulesets: cannot read ${f##*/}" >&2; exit 1; }
     files[i]=$copy
 done

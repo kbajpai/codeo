@@ -2,7 +2,7 @@
 # codeo gate: a local, serialized merge queue. It validates a pull request against a fresh trial merge
 # with the configured base branch on origin on this machine and merges it, one PR at a time.
 #
-#   gate.sh run <PR#> [--dry-run|--no-merge]   validate one PR and merge it
+#   gate.sh run <PR#> [--dry-run|--no-merge] [--allow-pr-dockerfile]   validate one PR and merge it
 #   gate.sh next                               take the oldest queued PR and run it
 #   gate.sh watch [--interval <s>] [--once]    loop next
 #   gate.sh queue [<PR#>]                      validate PR eligibility and add the queue label via REST
@@ -16,9 +16,13 @@
 #   gate.sh -h | --help                        this text
 #
 # Settings (.codeo/config.json under gate): mode (github, the default, or local), macHost, macMode (off,
-# advisory or required), prReview (off, advisory or required) and queueLabel (default ready-to-merge);
-# CODEO_GATE_MAC_HOST overrides gate.macHost. run (without --dry-run), next and watch refuse unless
-# gate.mode is "local"; queue, unqueue and status need only gh, git and jq (no flock, setsid, tar or local mode).
+# advisory or required), prReview (off, advisory or required), queueLabel (default ready-to-merge),
+# appId (optional GitHub App integration_id for codeo/gate), requireApproval (optional bool; defaults to true
+# when .github/rulesets/default-branch.json requires >= 1 approval with no bypass_actors, else false), and
+# allowHostRunner (optional bool, default false, opting in to runner: "host" when requireApproval is active);
+# CODEO_GATE_MAC_HOST overrides gate.macHost. During a run, gate.* and review.* are read strictly from
+# $main_wt/.codeo/config.json (never the invoking working tree). run (without --dry-run), next and watch refuse
+# unless gate.mode is "local"; queue, unqueue and status need only gh, git and jq (no flock, setsid, tar or local mode).
 #
 # Every run except --dry-run reports a codeo/gate commit status on the PR head: pending at the start, failure when a
 # gate or the trial merge fails, pending again when the head or base moved or under --no-merge, and success only in a
@@ -57,17 +61,25 @@ die() {
 
 usage() {
     cat >&2 <<'USAGE'
-codeo gate: usage: gate.sh run <PR#> [--dry-run|--no-merge] | next | watch [--interval <s>] [--once] | queue [<PR#>] | unqueue [<PR#>] | status | settings | config set <key> <value> | config unset <key> | config show
+codeo gate: usage: gate.sh run <PR#> [--dry-run|--no-merge] [--allow-pr-dockerfile] | next | watch [--interval <s>] [--once] | queue [<PR#>] | unqueue [<PR#>] | status | settings | config set <key> <value> | config unset <key> | config show
 USAGE
     exit "$EX_USAGE"
 }
 
-# The gatekeeper's own config file (the checkout the gate was started in): the one trusted source of every setting.
+# The active config file and tree root: starts at the invoking checkout for pre-run commands (settings, status,
+# queue, unqueue) and switches strictly to $main_wt/.codeo/config.json as soon as wt_setup creates $main_wt.
 gate_cfg_file=
+gate_cfg_root=
 
-# Prints the value of a config key, empty when absent.
+# Prints the value of a config key from $gate_cfg_file (falling back to codeo_cfg if unset), empty when absent.
 gate_cfg() {
     local v
+    if [[ -n $gate_cfg_file ]]; then
+        v=$(jq -r "$1" "$gate_cfg_file" 2> /dev/null) || return 0
+        [[ -n $v && $v != null ]] || return 0
+        printf '%s' "$v"
+        return 0
+    fi
     v=$(codeo_cfg "$1") || true
     printf '%s' "$v"
 }
@@ -93,15 +105,11 @@ gate_layer() {
     fi
 }
 
-# Sets g_mode, g_mac_host, g_mac_mode, g_pr_review and g_label, and the matching g_src_* (env, user, repo or
-# default), or dies naming the bad key. Per-user keys: user layer, then gate.*, then the built-in default;
-# CODEO_GATE_MAC_HOST beats both for macHost; queueLabel is repository-wide.
-gate_settings() {
-    # codeo_die exits, so the probe runs in a subshell: it is the die below that must speak, and exit 2.
-    [[ -n $CODEO_PROJECT_ROOT ]] || die "not inside a git repository"
-    (_codeo_config_file) > /dev/null 2>&1 || die "no usable .codeo/config.json (is this a codeo project?)"
-    gate_cfg_file=$(_codeo_config_file)
-    local r why mac_mode_set
+# Sets g_mode, g_mac_host, g_mac_mode, g_pr_review, g_label, g_app_id, g_require_approval, g_allow_host_runner,
+# and the matching g_src_* (env, user, repo or default), or dies naming the bad key. Reads repo-level settings
+# from $gate_cfg_file (and default-branch.json from $gate_cfg_root when requireApproval is omitted).
+gate_settings_load() {
+    local r why mac_mode_set raw
     r=$(gate_layer mode) || exit "$?"
     g_src_mode=${r%% *}
     g_mode=
@@ -137,6 +145,39 @@ gate_settings() {
         g_src_label=default
     fi
 
+    # Optional positive integer gate.appId (GitHub App integration_id pinning for codeo/gate).
+    raw=$(jq -r 'if (.gate | type) == "object" and (.gate | has("appId")) and .gate.appId != null then
+        if (.gate.appId | type) == "number" and (.gate.appId | floor) == .gate.appId and .gate.appId >= 1 then (.gate.appId | tostring)
+        else "BAD" end
+      else "" end' "$gate_cfg_file" 2> /dev/null) || raw=BAD
+    [[ $raw != BAD ]] || die "gate.appId must be a positive integer"
+    g_app_id=$raw
+
+    # Optional boolean gate.requireApproval; defaults to true when .github/rulesets/default-branch.json requires
+    # >= 1 approval with no bypass_actors (multi-developer repo), else false (preserving solo repos).
+    raw=$(jq -r 'if (.gate | type) == "object" and (.gate | has("requireApproval")) and .gate.requireApproval != null then
+        if (.gate.requireApproval | type) == "boolean" then (.gate.requireApproval | tostring)
+        else "BAD" end
+      else "" end' "$gate_cfg_file" 2> /dev/null) || raw=BAD
+    [[ $raw != BAD ]] || die "gate.requireApproval must be a boolean (true or false)"
+    if [[ -n $raw ]]; then
+        g_require_approval=$raw
+    elif [[ -n $gate_cfg_root && ! -L "$gate_cfg_root/.github/rulesets/default-branch.json" && -f "$gate_cfg_root/.github/rulesets/default-branch.json" ]] \
+        && jq -e '([.rules[]? | select(.type == "pull_request") | .parameters.required_approving_review_count // 0] | max // 0) >= 1 and ((.bypass_actors // []) | length) == 0' \
+            "$gate_cfg_root/.github/rulesets/default-branch.json" > /dev/null 2>&1; then
+        g_require_approval=true
+    else
+        g_require_approval=false
+    fi
+
+    # Optional boolean gate.allowHostRunner (default false): explicit opt-in for runner: "host" in multi-dev repos.
+    raw=$(jq -r 'if (.gate | type) == "object" and (.gate | has("allowHostRunner")) and .gate.allowHostRunner != null then
+        if (.gate.allowHostRunner | type) == "boolean" then (.gate.allowHostRunner | tostring)
+        else "BAD" end
+      else "" end' "$gate_cfg_file" 2> /dev/null) || raw=BAD
+    [[ $raw != BAD ]] || die "gate.allowHostRunner must be a boolean (true or false)"
+    g_allow_host_runner=${raw:-false}
+
     why=$(gate_check_value mode "$g_mode") || die "$why"
     why=$(gate_check_value prReview "$g_pr_review") || die "$why"
     why=$(gate_check_value macHost "$g_mac_host") || die "$why"
@@ -153,6 +194,39 @@ gate_settings() {
     if [[ $g_mac_mode == required && -z $g_mac_host ]]; then
         die "gate.macMode is \"required\" but gate.macHost (or CODEO_GATE_MAC_HOST) is not set"
     fi
+}
+
+gate_settings() {
+    # codeo_die exits, so the probe runs in a subshell: it is the die below that must speak, and exit 2.
+    [[ -n $CODEO_PROJECT_ROOT ]] || die "not inside a git repository"
+    (_codeo_config_file) > /dev/null 2>&1 || die "no usable .codeo/config.json (is this a codeo project?)"
+    gate_cfg_file=$(_codeo_config_file)
+    gate_cfg_root=$CODEO_PROJECT_ROOT
+    gate_settings_load
+}
+
+# gate_reload_trusted_settings <pr> <mode>: switch gate_cfg_file strictly to $main_wt/.codeo/config.json,
+# reload gate.* settings from the trusted base branch, and re-verify mode and PR trust before any PR code runs.
+gate_reload_trusted_settings() {
+    local pr=$1 mode=$2 prev_label=$g_label
+    local trusted="$main_wt/.codeo/config.json"
+    if [[ -L $trusted || ! -f $trusted ]] || ! jq empty "$trusted" > /dev/null 2>&1; then
+        die "trusted base branch ($gate_base_branch) has no usable .codeo/config.json"
+    fi
+    gate_cfg_file=$trusted
+    gate_cfg_root=$main_wt
+    gate_settings_load
+    if [[ $mode != dry-run ]]; then
+        gate_require_local "run"
+    fi
+    if [[ $g_label != "$prev_label" && -n ${PR_JSON:-} ]]; then
+        if jq -e --arg l "$g_label" '(.labels // []) | any(.name == $l)' <<< "$PR_JSON" > /dev/null 2>&1; then
+            PR_HAS_LABEL=1
+        else
+            PR_HAS_LABEL=0
+        fi
+    fi
+    pr_trust "$pr"
 }
 
 # gate_print_settings [--sources]: the five settings lines; with --sources each ends " (<source>)".
@@ -215,8 +289,12 @@ gate_state=
 gate_active_container=
 gate_active_compose_proj=
 gate_active_compose_file=
+gate_active_suite_wt=
+gate_allow_pr_dockerfile=0
+gate_require_labeler=0
 
-# gate_container_teardown: stop/remove any active container-runner container and Compose sidecar stack.
+# gate_container_teardown: stop/remove any active container-runner container, Compose sidecar stack,
+# and per-suite isolated worktree.
 gate_container_teardown() {
     local cid nid
     if [[ -n ${gate_active_container:-} ]]; then
@@ -242,6 +320,10 @@ gate_container_teardown() {
         done < <(docker network ls -q --filter "label=com.docker.compose.project=$gate_active_compose_proj" 2> /dev/null 9>&- < /dev/null || true)
         gate_active_compose_proj=
         gate_active_compose_file=
+    fi
+    if [[ -n ${gate_active_suite_wt:-} ]]; then
+        git worktree remove --force "$gate_active_suite_wt" > /dev/null 2>&1 9>&- || rm -rf "$gate_active_suite_wt"
+        gate_active_suite_wt=
     fi
 }
 
@@ -820,21 +902,24 @@ gate_repo_load() {
     gate_base_branch=${gate_base_branch:-main}
 }
 
-# pr_load <pr>: reads the PR once; sets PR_HEAD, PR_BASE_REF, PR_AUTHOR, PR_STATE, PR_DRAFT, PR_CROSS, PR_HAS_LABEL.
+# pr_load <pr>: reads the PR once; sets PR_JSON, PR_HEAD, PR_BASE_REF, PR_AUTHOR, PR_STATE, PR_DRAFT, PR_CROSS,
+# PR_HAS_LABEL, PR_REVIEW_DECISION.
 pr_load() {
     local pr=$1 json
     gate_repo_load
     json=$(gh pr view "$pr" --repo "$gate_repo" \
-        --json number,state,isDraft,baseRefName,headRefOid,isCrossRepository,author,labels 2> /dev/null) || {
+        --json number,state,isDraft,baseRefName,headRefOid,isCrossRepository,author,labels,reviewDecision 2> /dev/null) || {
         echo "codeo gate: gh could not read PR #$pr" >&2
         exit "$EX_INFRA"
     }
+    PR_JSON=$json
     PR_STATE=$(jq -r '.state // ""' <<< "$json" 2> /dev/null) || PR_STATE=
     PR_DRAFT=$(jq -r '.isDraft // false' <<< "$json" 2> /dev/null) || PR_DRAFT=
     PR_BASE_REF=$(jq -r '.baseRefName // ""' <<< "$json" 2> /dev/null) || PR_BASE_REF=
     PR_HEAD=$(jq -r '.headRefOid // ""' <<< "$json" 2> /dev/null) || PR_HEAD=
     PR_CROSS=$(jq -r '.isCrossRepository // false' <<< "$json" 2> /dev/null) || PR_CROSS=
     PR_AUTHOR=$(jq -r '.author.login // ""' <<< "$json" 2> /dev/null) || PR_AUTHOR=
+    PR_REVIEW_DECISION=$(jq -r '.reviewDecision // ""' <<< "$json" 2> /dev/null) || PR_REVIEW_DECISION=
     if jq -e --arg l "$g_label" '(.labels // []) | any(.name == $l)' <<< "$json" > /dev/null 2>&1; then
         PR_HAS_LABEL=1
     else
@@ -846,9 +931,64 @@ pr_load() {
     fi
 }
 
-# pr_trust: the gatekeeper runs the PR's own test code, so only same-repository PRs by a writer are accepted.
+GATE_PERM=
+
+# gate_collaborator_perm <login>: queries the collaborator permission for <login> on $gate_repo.
+# Sets GATE_PERM and returns 0 when found; sets GATE_PERM=not-collaborator and returns 1 on HTTP 404
+# (e.g. dependabot[bot] or non-collaborator users, which callers skip cleanly with EX_USAGE); exits EX_INFRA
+# (failing closed) on 5xx, rate-limit, auth, or transport errors.
+gate_collaborator_perm() {
+    local login=$1 enc out low rc=0
+    GATE_PERM=
+    enc=$(jq -rn --arg u "$login" '$u | @uri')
+    out=$(gh api "repos/$gate_repo/collaborators/$enc/permission" --jq .permission 2>&1 9>&-) || rc=$?
+    if ((rc == 0)); then
+        GATE_PERM=$out
+        return 0
+    fi
+    low=$(printf '%s' "$out" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    if [[ $low == *"http 404"* || $low == *"404 not found"* || $low == *'"status":"404"'* || $low == *"is not a user"* ]]; then
+        GATE_PERM=not-collaborator
+        return 1
+    fi
+    echo "codeo gate: could not read the permission of $login (failing closed)" >&2
+    exit "$EX_INFRA"
+}
+
+# pr_check_labeler <pr>: verifies via the GitHub issue events API that the user who most recently applied
+# gate.queueLabel holds write, maintain, or admin permission (rejecting triage/read/non-collaborator labels).
+pr_check_labeler() {
+    local pr=$1 events_raw labeler
+    if ! events_raw=$(gh api --paginate "repos/$gate_repo/issues/$pr/events?per_page=100" 2> /dev/null 9>&-); then
+        echo "codeo gate: could not read label events for PR #$pr (failing closed)" >&2
+        exit "$EX_INFRA"
+    fi
+    if ! labeler=$(jq -rs --arg l "$g_label" \
+        '(add // []) | [.[] | select(.event == "labeled" and (.label.name // "") == $l)] | last | .actor.login // ""' \
+        <<< "$events_raw" 2> /dev/null); then
+        echo "codeo gate: could not parse label events for PR #$pr (failing closed)" >&2
+        exit "$EX_INFRA"
+    fi
+    [[ -n $labeler ]] ||
+        gate_refuse "PR #$pr label \"$g_label\" has no verifiable actor in issue events"
+    [[ $labeler =~ ^[A-Za-z0-9][A-Za-z0-9-]*(\[bot\])?$ ]] ||
+        gate_refuse "PR #$pr label \"$g_label\" has no usable actor login"
+    if [[ $labeler != "$PR_AUTHOR" ]]; then
+        if ! gate_collaborator_perm "$labeler"; then
+            gate_refuse "PR #$pr label \"$g_label\" was applied by non-collaborator $labeler; write, maintain or admin is required"
+        fi
+        case $GATE_PERM in
+            write | maintain | admin) ;;
+            *) gate_refuse "PR #$pr label \"$g_label\" was applied by $labeler with \"$GATE_PERM\" permission; write, maintain or admin is required" ;;
+        esac
+    fi
+}
+
+# pr_trust: the gatekeeper runs the PR's own test code, so only same-repository PRs by a writer are accepted,
+# plus APPROVED reviewDecision when gate.requireApproval is active and writer/maintainer/admin labeler verification
+# whenever gate.queueLabel is present or selected from the queue.
 pr_trust() {
-    local pr=$1 perm
+    local pr=$1
     [[ $PR_STATE == OPEN ]] || gate_refuse "PR #$pr is not open (state: ${PR_STATE:-unknown})"
     [[ $PR_DRAFT != true ]] || gate_refuse "PR #$pr is a draft"
     [[ $PR_BASE_REF == "$gate_base_branch" ]] ||
@@ -856,14 +996,19 @@ pr_trust() {
     [[ $PR_CROSS != true ]] || gate_refuse "PR #$pr comes from a fork"
     [[ $PR_AUTHOR =~ ^[A-Za-z0-9][A-Za-z0-9-]*(\[bot\])?$ ]] ||
         gate_refuse "PR #$pr has no usable author login"
-    if ! perm=$(gh api "repos/$gate_repo/collaborators/$PR_AUTHOR/permission" --jq .permission 2> /dev/null 9>&-); then
-        echo "codeo gate: could not read the permission of $PR_AUTHOR (failing closed)" >&2
-        exit "$EX_INFRA"
+    if ! gate_collaborator_perm "$PR_AUTHOR"; then
+        gate_refuse "$PR_AUTHOR is not a collaborator on $gate_repo; write, maintain or admin is required"
     fi
-    case $perm in
+    case $GATE_PERM in
         write | maintain | admin) ;;
-        *) gate_refuse "$PR_AUTHOR has \"$perm\" permission; write, maintain or admin is required" ;;
+        *) gate_refuse "$PR_AUTHOR has \"$GATE_PERM\" permission; write, maintain or admin is required" ;;
     esac
+    if [[ ${g_require_approval:-false} == true && $PR_REVIEW_DECISION != APPROVED ]]; then
+        gate_refuse "PR #$pr is not approved (reviewDecision: ${PR_REVIEW_DECISION:-none}); gate.requireApproval requires APPROVED"
+    fi
+    if ((PR_HAS_LABEL || gate_require_labeler)); then
+        pr_check_labeler "$pr"
+    fi
 }
 
 # wt_setup <pr>: fetches the base and the PR head, checks the head is the one the API named, and makes the
@@ -954,17 +1099,18 @@ gate_exec() {
     return "$rc"
 }
 
-# gate_codeo_strip: fill gate_strip with env's -u arguments for every exported CODEO_* variable except the test
-# runner's own knobs (CODEO_TEST_JOBS, CODEO_TEST_TIMES), so the suite the gate launches never reads the host's or the
-# gate's own settings. Only the child's environment changes.
-gate_strip=()
-gate_codeo_strip() {
-    gate_strip=()
+# gate_host_env_strip: build a strict `env -i` allowlist for host-runner suites, stripping GH_TOKEN,
+# GITHUB_TOKEN, SSH_AUTH_SOCK, cloud credentials, and all non-allowlisted host/CODEO_* variables while
+# keeping safe OS/locale/path vars and the test runner's own knobs (CODEO_TEST_JOBS, CODEO_TEST_TIMES).
+gate_host_env=()
+gate_host_env_strip() {
+    gate_host_env=(-i)
     local var
     while IFS= read -r var; do
         case "$var" in
-            CODEO_TEST_JOBS | CODEO_TEST_TIMES) ;;
-            CODEO_*) gate_strip+=(-u "$var") ;;
+            PATH | HOME | LANG | LC_* | TERM | TMPDIR | USER | LOGNAME | XDG_* | TZ | SHELL | NO_COLOR | CI | CODEO_TEST_JOBS | CODEO_TEST_TIMES)
+                gate_host_env+=("$var=${!var}")
+                ;;
         esac
     done < <(compgen -e)
 }
@@ -1219,22 +1365,32 @@ gate_run_preflight() {
     fi
 }
 
-# gate_run_host_suite <name> <preflight> <build> <test>: runs optional preflight in $main_wt, then build + test
-# sequentially in $trial_wt with stripped CODEO_* env.
+# gate_run_host_suite <name> <preflight> <build> <test>: enforces multi-dev host-runner opt-in when
+# gate.requireApproval is active, runs optional preflight in $main_wt, then runs build + test sequentially
+# in $trial_wt under a strict `env -i` allowlist.
 gate_run_host_suite() {
     local name=$1 pre=$2 build=$3 test=$4
+    if [[ ${g_require_approval:-false} == true ]]; then
+        if [[ ${g_allow_host_runner:-false} != true ]]; then
+            gate_refuse "suite \"$name\" uses runner \"host\" in a multi-developer repository (gate.requireApproval is active); switch to runner \"container\", gate.mode \"github\", or explicitly set gate.allowHostRunner: true"
+        fi
+        echo "codeo gate: warning: running suite \"$name\" on the gatekeeper host (runner: \"host\"); prefer runner: \"container\" or gate.mode: \"github\" for multi-developer repositories" >&2
+    fi
     gate_run_preflight "$name" "$pre"
-    gate_codeo_strip
-    gate_exec "$name" "$trial_wt" env ${gate_strip[@]+"${gate_strip[@]}"} CODEO_TEST_PROGRESS=1 \
+    gate_host_env_strip
+    gate_exec "$name" "$trial_wt" env "${gate_host_env[@]}" CODEO_TEST_PROGRESS=1 \
         bash -c "$GATE_STEP_WRAPPER" _ "$build" "$test"
 }
 
-# gate_run_container_suite <name> <build> <test> <trusted-cfg>: builds/reuses the project's dev container image,
-# starts optional per-gate Compose sidecars from committed base-branch container.composeFile, runs build + test
-# mounted at /workspaces/<repo> with non-privileged container resource limits, and always tears down afterwards.
+# gate_run_container_suite <name> <build> <test> <trusted-cfg>: builds/reuses the project's dev container image
+# strictly from $main_wt/.devcontainer/Dockerfile by default (or $trial_wt only with --allow-pr-dockerfile),
+# prunes stale codeo-gate-<slug>:* images, starts optional per-gate Compose sidecars from committed base-branch
+# container.composeFile, mounts an isolated per-suite worktree at /workspaces/<repo> with dropped capabilities,
+# no-new-privileges, pids-limit, network isolation (when no Compose stack is used), and resource limits, and
+# always tears down afterwards.
 gate_run_container_suite() {
     local name=$1 build=$2 test=$3 tcfg=$4
-    local key key_low slug repo_name df df_wt img sha cmem ccpus cshm comp_rel cproj cname rc=0
+    local key key_low slug repo_name df df_wt img sha cmem ccpus cshm comp_rel cproj cname suite_wt old_img rc=0
     local log=$gate_state/logs/$gate_pr_number/$name.log
     local -a drun_args=()
     if ! command -v docker > /dev/null 2>&1; then
@@ -1250,16 +1406,21 @@ gate_run_container_suite() {
     slug=${gate_repo//[^A-Za-z0-9._-]/-}
     slug=${slug,,}
     repo_name=${gate_repo#*/}
-    df_wt=$trial_wt
-    df=$trial_wt/.devcontainer/Dockerfile
-    if [[ -L $df ]]; then
-        mkdir -p "${log%/*}"
-        echo "codeo gate: .devcontainer/Dockerfile must not be a symbolic link" > "$log"
-        printf -v "RES_$key" fail
-        printf -v "SECS_$key" 0
-        return 1
-    fi
-    if [[ ! -f $df ]]; then
+    if ((gate_allow_pr_dockerfile)); then
+        df_wt=$trial_wt
+        df=$trial_wt/.devcontainer/Dockerfile
+        if [[ -L $df ]]; then
+            mkdir -p "${log%/*}"
+            echo "codeo gate: .devcontainer/Dockerfile must not be a symbolic link" > "$log"
+            printf -v "RES_$key" fail
+            printf -v "SECS_$key" 0
+            return 1
+        fi
+        if [[ ! -f $df ]]; then
+            df_wt=$main_wt
+            df=$main_wt/.devcontainer/Dockerfile
+        fi
+    else
         df_wt=$main_wt
         df=$main_wt/.devcontainer/Dockerfile
     fi
@@ -1278,9 +1439,15 @@ gate_run_container_suite() {
             printf -v "SECS_$key" 0
             return 1
         fi
+        # Prune stale images for this repository so old build layers do not accumulate indefinitely.
+        while IFS= read -r old_img; do
+            [[ -n $old_img && $old_img != "$img" && $old_img != *":<none>" ]] || continue
+            docker rmi "$old_img" > /dev/null 2>&1 9>&- < /dev/null || true
+        done < <(docker images --format '{{.Repository}}:{{.Tag}}' "codeo-gate-${slug}" 2> /dev/null 9>&- < /dev/null || true)
     fi
 
-    # Non-privileged resource limits from trusted base-branch config.
+    # Non-privileged hardening and resource limits from trusted base-branch config.
+    drun_args+=(--cap-drop=ALL --security-opt=no-new-privileges --pids-limit=512)
     cmem=$(jq -r '.container.memory // "4g"' "$tcfg" 2> /dev/null || echo 4g)
     [[ $cmem =~ ^[1-9][0-9]*([kmgKMG])?$ ]] || cmem=4g
     drun_args+=(--memory="$cmem")
@@ -1316,20 +1483,32 @@ gate_run_container_suite() {
             return 1
         fi
         drun_args+=(--network "${cproj}_default")
+    else
+        drun_args+=(--network=none)
     fi
+
+    # Isolate each container suite in its own worktree at TRIAL_SHA so suites cannot mutate each other's files.
+    suite_wt="$gate_state/trial-${gate_pr_number}-${key_low}"
+    rm -rf "$suite_wt"
+    if ! git worktree add -q --detach "$suite_wt" "$TRIAL_SHA" > /dev/null 2>&1 9>&-; then
+        gate_container_teardown
+        echo "codeo gate: cannot create isolated worktree for container suite \"$name\"" >&2
+        exit "$EX_INFRA"
+    fi
+    gate_active_suite_wt=$suite_wt
 
     cname="codeo-gate-${gate_pr_number}-${key_low}-$$"
     gate_active_container=$cname
     drun_args+=(
         --rm --init --name "$cname"
-        -v "$trial_wt:/workspaces/$repo_name"
+        -v "$suite_wt:/workspaces/$repo_name"
         -w "/workspaces/$repo_name"
         -e CODEO_TEST_PROGRESS=1
     )
     if [[ -n ${CODEO_TEST_JOBS:-} ]]; then
         drun_args+=(-e "CODEO_TEST_JOBS=$CODEO_TEST_JOBS")
     fi
-    gate_exec "$name" "$trial_wt" docker run "${drun_args[@]}" "$img" \
+    gate_exec "$name" "$suite_wt" docker run "${drun_args[@]}" "$img" \
         bash -c "$GATE_STEP_WRAPPER" _ "$build" "$test" || rc=$?
     gate_container_teardown
     return "$rc"
@@ -1475,10 +1654,12 @@ run_gates() {
     done
 
     # 3. Execute matched local suites in order; overlap matched macos suites with the final local suite
-    # (or run macos directly when zero local suites matched).
+    # (or run macos directly when zero local suites matched). Reset $trial_wt between host suites so no
+    # earlier suite's file mutations leak into a subsequent suite or review.
     if ((${#matched_local[@]} > 0)); then
         last_local_idx=${matched_local[$((${#matched_local[@]} - 1))]}
     fi
+    local host_ran=0
     for idx in "${matched_local[@]}"; do
         sname=${s_names[$idx]}
         if [[ -n $failed ]]; then
@@ -1491,7 +1672,14 @@ run_gates() {
         fi
         rc=0
         case ${s_runners[$idx]} in
-            host) gate_run_host_suite "$sname" "${s_preflights[$idx]}" "${s_builds[$idx]}" "${s_tests[$idx]}" || rc=$? ;;
+            host)
+                if ((host_ran > 0)); then
+                    git -C "$trial_wt" reset -q --hard "$TRIAL_SHA" > /dev/null 2>&1 9>&- || true
+                    git -C "$trial_wt" clean -q -fdx > /dev/null 2>&1 9>&- || true
+                fi
+                gate_run_host_suite "$sname" "${s_preflights[$idx]}" "${s_builds[$idx]}" "${s_tests[$idx]}" || rc=$?
+                host_ran=$((host_ran + 1))
+                ;;
             container) gate_run_container_suite "$sname" "${s_builds[$idx]}" "${s_tests[$idx]}" "$trusted_cfg" || rc=$? ;;
         esac
         if ((rc != 0)); then
@@ -1513,7 +1701,11 @@ run_gates() {
         mac_verdict || return $?
     fi
 
-    # 5. Optional PR review gate.
+    # 5. Optional PR review gate (reset $trial_wt if host suites ran so review sees clean TRIAL_SHA).
+    if ((host_ran > 0)); then
+        git -C "$trial_wt" reset -q --hard "$TRIAL_SHA" > /dev/null 2>&1 9>&- || true
+        git -C "$trial_wt" clean -q -fdx > /dev/null 2>&1 9>&- || true
+    fi
     review_pr || return $?
     return 0
 }
@@ -1690,13 +1882,30 @@ recheck_moved() {
         echo "codeo gate: $PR_BASE_REF moved during the run (${BASE_SHA:0:12} -> ${now:0:12}); nothing merged" >&2
         return "$EX_MOVED"
     fi
-    head=$(gh pr view "$gate_pr_number" --repo "$gate_repo" --json headRefOid --jq .headRefOid 2> /dev/null 9>&-) || {
-        echo "codeo gate: gh could not re-read PR #$gate_pr_number before the merge" >&2
-        return "$EX_INFRA"
-    }
-    if [[ $head != "$PR_HEAD" ]]; then
-        echo "codeo gate: PR #$gate_pr_number head moved during the run (${PR_HEAD:0:12} -> ${head:0:12}); nothing merged" >&2
-        return "$EX_MOVED"
+    if [[ ${g_require_approval:-false} == true ]]; then
+        local rjson rdec
+        rjson=$(gh pr view "$gate_pr_number" --repo "$gate_repo" --json headRefOid,reviewDecision 2> /dev/null 9>&-) || {
+            echo "codeo gate: gh could not re-read PR #$gate_pr_number before the merge" >&2
+            return "$EX_INFRA"
+        }
+        head=$(jq -r '.headRefOid // ""' <<< "$rjson" 2> /dev/null) || head=
+        rdec=$(jq -r '.reviewDecision // ""' <<< "$rjson" 2> /dev/null) || rdec=
+        if [[ $head != "$PR_HEAD" ]]; then
+            echo "codeo gate: PR #$gate_pr_number head moved during the run (${PR_HEAD:0:12} -> ${head:0:12}); nothing merged" >&2
+            return "$EX_MOVED"
+        fi
+        if [[ $rdec != APPROVED ]]; then
+            gate_refuse "PR #$gate_pr_number is no longer approved (reviewDecision: ${rdec:-none}); nothing merged"
+        fi
+    else
+        head=$(gh pr view "$gate_pr_number" --repo "$gate_repo" --json headRefOid --jq .headRefOid 2> /dev/null 9>&-) || {
+            echo "codeo gate: gh could not re-read PR #$gate_pr_number before the merge" >&2
+            return "$EX_INFRA"
+        }
+        if [[ $head != "$PR_HEAD" ]]; then
+            echo "codeo gate: PR #$gate_pr_number head moved during the run (${PR_HEAD:0:12} -> ${head:0:12}); nothing merged" >&2
+            return "$EX_MOVED"
+        fi
     fi
     return 0
 }
@@ -1839,6 +2048,7 @@ run_pr() {
         return "$rc"
     }
     gate_prog_settle pass "fetch & worktree" "$gate_base_branch@${BASE_SHA:0:7}, PR #$pr@${PR_HEAD:0:7}" "$((SECONDS - phase_t))"
+    gate_reload_trusted_settings "$pr" "$mode"
     phase_t=$SECONDS
     gate_prog_start "trial merge" "merging PR #$pr into $gate_base_branch..."
     rc=0
@@ -1904,11 +2114,15 @@ gate_install_traps() {
 
 cmd_run() {
     local pr= mode=merge arg
+    gate_allow_pr_dockerfile=0
     for arg in "$@"; do
         case $arg in
             --dry-run | --no-merge)
                 [[ $mode == merge ]] || die "--dry-run and --no-merge are exclusive"
                 mode=${arg#--}
+                ;;
+            --allow-pr-dockerfile)
+                gate_allow_pr_dockerfile=1
                 ;;
             -*) die "unknown option for run: $arg" ;;
             *)
@@ -1953,6 +2167,7 @@ queued_pr() {
         [[ -n $n ]] || continue
         rc=0
         out=$( (
+            gate_require_labeler=1
             pr_load "$n"
             pr_trust "$n"
         ) 2>&1 9>&-) || rc=$?
@@ -2001,6 +2216,7 @@ cmd_next() {
     gate_run_started=$(date +%s)
     gate_run_write "starting"
     echo "codeo gate: next: PR #$pr"
+    gate_require_labeler=1
     run_pr "$pr" merge || rc=$?
     # A failure whose label could not be taken off leaves the PR at the head of the queue: it is the same kind of
     # problem as a failed gh call (4), which watch answers with a nap, not an immediate re-pick and a second comment.
@@ -2172,6 +2388,7 @@ cmd_status() {
     printf 'codeo gate: %s\n' "mode=$g_mode ($g_src_mode)" "label=$g_label ($g_src_label)" \
         "macHost=$g_mac_host ($g_src_mac_host)" "macMode=$g_mac_mode ($g_src_mac_mode)" \
         "prReview=$g_pr_review ($g_src_pr_review)"
+    [[ -z ${g_app_id:-} ]] || printf 'codeo gate: appId=%s (repo)\n' "$g_app_id"
     # gate.run alone cannot be trusted (a run killed with SIGKILL leaves it behind): ask the lock itself, on a
     # second descriptor, and let it go again at once. Without flock on PATH, an existing lock file cannot be probed.
     if [[ ! -e $lock ]]; then

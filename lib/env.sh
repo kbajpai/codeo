@@ -89,14 +89,20 @@
 #                           sent to Google; agy is not confined to it either way; default false), mapRepos (a
 #                           JSON list of further local repositories the map point exports, sent to Google; default []);
 #                           claude, the read-only headless `claude -p` reviewer (command default claude, same keys)
-#   gate{mode,macHost,macMode,prReview,queueLabel,gatekeeper}  optional; the local merge queue (scripts/gate.sh): mode is github
+#   gate{mode,macHost,macMode,prReview,queueLabel,gatekeeper,appId,requireApproval,allowHostRunner}  optional; the local merge queue (scripts/gate.sh): mode is github
 #                           (default) or local (the gatekeeper validates and merges queued pull requests on this
-#                           machine; doctor skips the ruleset rows), macHost an ssh host (a stateless Mac; the
+#                           machine; doctor keeps verifying rulesets when available on the repository plan), macHost an ssh host (a stateless Mac; the
 #                           environment variable CODEO_GATE_MAC_HOST overrides it), macMode off, advisory or required
 #                           (default required with a host, else off), prReview off (default), advisory or required
 #                           (either sends the trial tree to Google), queueLabel the label that queues a pull request
 #                           (default ready-to-merge), gatekeeper an optional GitHub login whose `<!-- codeo-gate -->`
-#                           comments are trusted (when unset, any repository writer/maintainer/admin is accepted)
+#                           comments are trusted (when unset, any repository writer/maintainer/admin is accepted),
+#                           appId an optional positive integer GitHub App integration_id pinned on codeo/gate in
+#                           codeo-gate.json and verified by doctor, requireApproval an optional bool requiring
+#                           reviewDecision == "APPROVED" before gate.sh executes or merges a PR (defaults to true
+#                           when .github/rulesets/default-branch.json requires >= 1 approval with no bypass_actors,
+#                           else false), allowHostRunner an optional bool (default false) explicitly opting in to
+#                           runner: "host" suites when requireApproval is active in a multi-developer repository.
 #                           A person's own ${XDG_CONFIG_HOME:-$HOME/.config}/codeo/gate.json (keys mode, macHost, macMode,
 #                           prReview, under their lowercase owner/name) overrides these per user; lib/gate-user.sh reads it
 #   wiki{publish}           optional; publish is a bool, default false: true lets /codeo:docs wiki publish the generated user wiki. Not the wiki entry of modules[]

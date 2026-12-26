@@ -104,10 +104,8 @@ row.
    them, or requires signatures. Its `board` row also checks that the gate project's Status field
    has the five column names; another synced project without them is noted and skipped.
 
-   With the committed `gate.mode` `local`, which this repository sets, `doctor` does not read the base branch's rules, whatever a person's own setting is: its `ruleset` row
-   and five `ruleset-*` rows print `ok` with `not checked, gate.mode is local`, while `ruleset-claims`
-   is judged, so `doctor`'s exit 0 proves only that no ruleset blocks the claim and signal branches.
-   On `kbajpai/codeo` under local `codeo gate`, the GitHub Actions workflows (`ci`, `qc-verdict`) are disabled, `main-checks` is `disabled` and `default branch` requires 0 approvals and no code-owner review (`issue branches` and `release tags` stay `active`). Once `codeo-gate` has been turned on by the [one-time step](#turning-codeo-gate-on), it is `active`, the gate is the only way into `main` and `bash tools/rulesets.sh check` passes; until then `check` reports `codeo-gate: not found live`. `doctor` is run here on the Linux gatekeeper for its other rows (`board`, `gh-scopes`, `gate`):
+   With the committed `gate.mode` `local`, which this repository sets, `doctor` keeps all ruleset rows active, whatever a person's own setting is: `ruleset` verifies `codeo/gate` (and optional `gate.appId`), while `ruleset-base`, `ruleset-review`, `ruleset-bypass`, `ruleset-branches`, `ruleset-tags`, `ruleset-claims`, and `commit-signing` remain judged (degrading gracefully to `unverified` only on GitHub Free private repositories where rulesets return HTTP 403).
+   On `kbajpai/codeo` under local `codeo gate`, the GitHub Actions workflows (`ci`, `qc-verdict`) are disabled, `main-checks` is `disabled`, and `default branch` preserves its `required_approving_review_count` and `require_code_owner_review` settings (`issue branches` and `release tags` stay `active`). Once `codeo-gate` has been turned on by the [one-time step](#turning-codeo-gate-on), it is `active`, the gate is the only way into `main` and `bash tools/rulesets.sh check` passes; until then `check` reports `codeo-gate: not found live`. `doctor` is run here on the Linux gatekeeper for its other rows (`board`, `gh-scopes`, `gate`):
    on a macOS host checkout of this repository its `gate` row fails (stock macOS has neither `flock`
    nor `setsid`) and `doctor` exits 1 whatever the rulesets are.
 

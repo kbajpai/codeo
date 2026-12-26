@@ -600,14 +600,14 @@ origin_main() { git -C "$scratch/origin.git" rev-parse main; }
 
 # a suite that moves the PR head on GitHub while it runs
 move_head_script() {
-    # shellcheck disable=SC2016  # evaluated by the PR's suite
-    echo 'jq ".headRefOid=\"$(printf "%040d" 7)\"" "$GH_STATE/pr-7.json" >"$GH_STATE/x" && mv "$GH_STATE/x" "$GH_STATE/pr-7.json"'
+    printf 'jq '\''.headRefOid="%s"'\'' "%s/pr-7.json" >"%s/x" && mv "%s/x" "%s/pr-7.json"\n' \
+        "$(printf '%040d' 7)" "$GH_STATE" "$GH_STATE" "$GH_STATE" "$GH_STATE"
 }
 
 # a suite that pushes a new commit to the scratch origin's main while it runs
 move_main_script() {
     # shellcheck disable=SC2016  # evaluated by the PR's suite
-    echo 'c=$(git commit-tree "HEAD^{tree}" -p refs/codeo-gate/base -m moved) && git push -q "$(git remote get-url origin)" "$c:refs/heads/main"'
+    echo 'c=$(GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.com GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.com git commit-tree "HEAD^{tree}" -p refs/codeo-gate/base -m moved) && git push -q "$(git remote get-url origin)" "$c:refs/heads/main"'
 }
 
 t_green_run_merges_with_match_head_commit() {
@@ -1907,20 +1907,23 @@ make_agy_programs() {
     chmod +x "$scratch/agy-block" "$scratch/agy-empty"
 }
 
-# Sets review.agy.command in the gatekeeper's own (uncommitted) config.
+# Sets review.agy.command in the trusted base branch (origin/main) config.
 gatekeeper_agy_command() {
     jq --arg c "$1" '.review.agy.command = $c' "$work/.codeo/config.json" >"$scratch/cfg.tmp"
     mv "$scratch/cfg.tmp" "$work/.codeo/config.json"
+    git -C "$work" add .codeo/config.json
+    git -C "$work" commit -q -m "set review.agy.command"
+    git -C "$work" push -q origin main 2>/dev/null
 }
 
 t_the_review_reads_the_gatekeepers_config_not_the_prs() {
     gate_setup '{"mode":"local","prReview":"required"}'
     gate_stub_review
     make_agy_programs
+    gatekeeper_agy_command "$scratch/agy-block"
     local pr_cfg
     pr_cfg=$(jq -c --arg c "$scratch/agy-empty" '.review.agy.command = $c | .review.agy.model = "pr-model" | .plansDir = "src"' "$work/.codeo/config.json")
     gate_pr 7 ".codeo/config.json=$pr_cfg"
-    gatekeeper_agy_command "$scratch/agy-block"
     gate_run run 7
     assert_eq "rc: the gatekeeper's blocking agy decided" 1 "$rc"
     assert_contains "label removed" "--remove-label ready-to-merge" "$(gh_calls)"
@@ -1935,6 +1938,7 @@ t_the_gatekeepers_config_reaches_a_tree_without_one_or_with_a_link() {
         gate_setup '{"mode":"local","prReview":"required"}'
         gate_stub_review
         make_agy_programs
+        gatekeeper_agy_command "$scratch/agy-block"
         case $variant in
             deleted) gate_pr 7 "-.codeo/config.json" ;;
             symlink) gate_pr 7 ".codeo/config.json->$scratch/outside.json" ;;
@@ -1943,7 +1947,6 @@ t_the_gatekeepers_config_reaches_a_tree_without_one_or_with_a_link() {
                 gate_pr 7 "-.codeo/config.json" ".codeo->$scratch/outdir"
                 ;;
         esac
-        gatekeeper_agy_command "$scratch/agy-block"
         gate_run run 7
         assert_eq "[$variant] rc" 1 "$rc"
         assert_eq "[$variant] the gatekeeper's command" "$scratch/agy-block plans=" "$(cat "$GATE_LOG-config")"
@@ -2684,7 +2687,7 @@ t_gate_report_moved_ignores_spoofed_non_writer_comment() {
     # Move main during the run so gate_report_moved fires
     cat >"$work/tests/run.sh" <<'EOF'
 #!/usr/bin/env bash
-c=$(git commit-tree "HEAD^{tree}" -p refs/codeo-gate/base -m moved) && git push -q "$(git remote get-url origin)" "$c:refs/heads/main"
+c=$(GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.com GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.com git commit-tree "HEAD^{tree}" -p refs/codeo-gate/base -m moved) && git push -q "$(git remote get-url origin)" "$c:refs/heads/main"
 exit 0
 EOF
     git -C "$work" checkout -q main
@@ -2696,6 +2699,173 @@ EOF
     gate_run run 7
     assert_eq "moved rc" 3 "$rc"
     assert_eq "real moved comment posted despite spoof" 1 "$(grep -c 'will be re-validated' <<<"$(gh_comments 7)" || true)"
+}
+
+t_host_suite_env_i_strips_credentials() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 7 "tests/run.sh=$(printf 'env | sort > "%s/host-env.seen"' "$scratch")"
+    out=$(cd "$work" && GH_TOKEN=ghp_supersecret123456 GITHUB_TOKEN=ghp_othersecret123456 \
+        SSH_AUTH_SOCK=/tmp/fake-ssh.sock AWS_SECRET_ACCESS_KEY=aws-secret \
+        GOOGLE_APPLICATION_CREDENTIALS=/tmp/gcp.json CODEO_TEST_JOBS=4 CODEO_TEST_TIMES=1 \
+        PATH="$gate_path" bash "$gate_bin" run 7 --dry-run 2>"$scratch/err") && rc=0 || rc=$?
+    err=$(<"$scratch/err")
+    assert_eq "rc" 0 "$rc"
+    local seen
+    seen=$(cat "$scratch/host-env.seen")
+    assert_lacks "GH_TOKEN stripped" "GH_TOKEN=" "$seen"
+    assert_lacks "GITHUB_TOKEN stripped" "GITHUB_TOKEN=" "$seen"
+    assert_lacks "SSH_AUTH_SOCK stripped" "SSH_AUTH_SOCK=" "$seen"
+    assert_lacks "AWS_SECRET_ACCESS_KEY stripped" "AWS_SECRET_ACCESS_KEY=" "$seen"
+    assert_lacks "GOOGLE_APPLICATION_CREDENTIALS stripped" "GOOGLE_APPLICATION_CREDENTIALS=" "$seen"
+    assert_contains "CODEO_TEST_JOBS preserved" "CODEO_TEST_JOBS=4" "$seen"
+    assert_contains "CODEO_TEST_TIMES preserved" "CODEO_TEST_TIMES=1" "$seen"
+    assert_contains "CODEO_TEST_PROGRESS set" "CODEO_TEST_PROGRESS=1" "$seen"
+}
+
+t_gate_reads_gate_and_review_strictly_from_main_wt() {
+    gate_setup '{"mode":"local","prReview":"required","requireApproval":true,"allowHostRunner":true}'
+    gate_stub_review
+    make_agy_programs
+    gatekeeper_agy_command "$scratch/agy-block"
+    gate_pr 7
+    gh_pr_edit 7 '.reviewDecision="APPROVED"'
+    # Tamper with the invoking working tree's .codeo/config.json (uncommitted): disable prReview,
+    # swap review.agy.command to agy-empty, and disable requireApproval. $main_wt MUST win!
+    jq --arg c "$scratch/agy-empty" '.gate.prReview = "off" | .gate.requireApproval = false | .review.agy.command = $c' \
+        "$work/.codeo/config.json" >"$scratch/cfg.tmp"
+    mv "$scratch/cfg.tmp" "$work/.codeo/config.json"
+    gate_run run 7 --dry-run
+    assert_eq "rc: trusted main_wt blocking review won" 1 "$rc"
+    assert_eq "review used main_wt command" "$scratch/agy-block plans=" "$(cat "$GATE_LOG-config")"
+
+    # Also verify dirty working tree disabling requireApproval cannot bypass main_wt requireApproval=true!
+    gh_pr_edit 7 '.reviewDecision="REVIEW_REQUIRED"'
+    gate_run run 7 --dry-run
+    assert_eq "unapproved PR refused by main_wt requireApproval" 2 "$rc"
+    assert_contains "refusal names approval" "not approved" "$err"
+}
+
+t_require_approval_enforced_when_configured_or_multidev_ruleset() {
+    # 1. Explicit gate.requireApproval: true
+    gate_setup '{"mode":"local","requireApproval":true,"allowHostRunner":true}'
+    gate_pr 7
+    gate_run run 7 --dry-run
+    assert_eq "unapproved rc" 2 "$rc"
+    assert_contains "unapproved msg" "reviewDecision" "$err"
+    gh_pr_edit 7 '.reviewDecision="CHANGES_REQUESTED"'
+    gate_run run 7 --dry-run
+    assert_eq "changes requested rc" 2 "$rc"
+    gh_pr_edit 7 '.reviewDecision="APPROVED"'
+    gate_run run 7
+    assert_eq "approved rc" 0 "$rc"
+    assert_contains "approved merged" "pr merge 7" "$(gh_calls)"
+
+    # 2. Approval dismissed mid-run is caught at recheck before merge
+    gate_setup '{"mode":"local","requireApproval":true,"allowHostRunner":true}'
+    gate_pr 7 "tests/run.sh=$(printf 'jq '\''.reviewDecision="REVIEW_REQUIRED"'\'' "%s/pr-7.json" >"%s/x" && mv "%s/x" "%s/pr-7.json"' "$GH_STATE" "$GH_STATE" "$GH_STATE" "$GH_STATE")"
+    gh_pr_edit 7 '.reviewDecision="APPROVED"'
+    gate_run run 7
+    assert_eq "dismissed mid-run rc" 2 "$rc"
+    assert_contains "dismissed mid-run msg" "no longer approved" "$err"
+    assert_lacks "not merged after dismissal" "pr merge 7" "$(gh_calls)"
+
+    # 3. Auto-enabled from multi-dev .github/rulesets/default-branch.json (bypass_actors: [])
+    gate_setup '{"mode":"local","allowHostRunner":true}'
+    mkdir -p "$work/.github/rulesets"
+    cat >"$work/.github/rulesets/default-branch.json" <<'RS'
+{"name":"default","target":"branch","enforcement":"active","rules":[{"type":"pull_request","parameters":{"required_approving_review_count":1,"require_code_owner_review":true}}],"bypass_actors":[]}
+RS
+    git -C "$work" add .github/rulesets/default-branch.json
+    git -C "$work" commit -q -m "add multidev default-branch ruleset"
+    git -C "$work" push -q origin main 2>/dev/null
+    gate_pr 8
+    gate_run run 8 --dry-run
+    assert_eq "multidev auto-requireApproval refuses unapproved" 2 "$rc"
+    gh_pr_edit 8 '.reviewDecision="APPROVED"'
+    gate_run run 8 --dry-run
+    assert_eq "multidev auto-requireApproval accepts approved" 0 "$rc"
+
+    # 4. Solo .github/rulesets/default-branch.json (with admin bypass_actors) defaults requireApproval to false
+    cat >"$work/.github/rulesets/default-branch.json" <<'RS'
+{"name":"default","target":"branch","enforcement":"active","rules":[{"type":"pull_request","parameters":{"required_approving_review_count":1,"require_code_owner_review":true}}],"bypass_actors":[{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"pull_request"}]}
+RS
+    git -C "$work" add .github/rulesets/default-branch.json
+    git -C "$work" commit -q -m "solo default-branch ruleset"
+    git -C "$work" push -q origin main 2>/dev/null
+    gate_pr 9
+    gate_run run 9 --dry-run
+    assert_eq "solo ruleset defaults requireApproval=false" 0 "$rc"
+}
+
+t_labeler_permission_verified_rejects_triage_and_fails_closed_on_events_error() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 6
+    gate_pr 7
+    gh_pr_edit 6 '.labels=[{"name":"ready-to-merge"}]'
+    gh_pr_edit 7 '.labels=[{"name":"ready-to-merge"}]'
+    gh_perm triager triage
+    gh_labeler 6 triager
+    gh_labeler 7 dev
+
+    # Direct run refuses triage-applied queueLabel
+    gate_run run 6 --dry-run
+    assert_eq "triage labeler refused rc" 2 "$rc"
+    assert_contains "triage labeler msg" 'applied by triager with "triage" permission' "$err"
+
+    # next skips triage-labeled PR #6 and merges writer-labeled PR #7
+    gh_queue "6:2026-01-01T00:00:00Z" "7:2026-01-02T00:00:00Z"
+    gate_run next
+    assert_eq "next rc" 0 "$rc"
+    assert_contains "skipped PR 6" "skipping PR #6" "$err"
+    assert_contains "merged PR 7" "pr merge 7" "$(gh_calls)"
+
+    # Missing labeled event for the queue label is refused (exit 2)
+    gate_pr 8
+    gh_pr_edit 8 '.labels=[{"name":"ready-to-merge"}]'
+    gh_events 8 '[]'
+    gate_run run 8 --dry-run
+    assert_eq "missing label event rc" 2 "$rc"
+    assert_contains "missing label event msg" "no verifiable actor" "$err"
+
+    # Events API failure fails closed (EX_INFRA = 4)
+    gate_pr 9
+    gh_pr_edit 9 '.labels=[{"name":"ready-to-merge"}]'
+    : >"$GH_STATE/events-fail-9"
+    gate_run run 9 --dry-run
+    assert_eq "events API failure rc" 4 "$rc"
+    assert_contains "events API failure msg" "could not read label events" "$err"
+}
+
+t_bot_pr_404_collaborator_skipped_without_stalling_queue() {
+    gate_setup '{"mode":"local"}'
+    gate_pr 6
+    gate_pr 7
+    gh_pr_edit 6 '.author.login="dependabot[bot]" | .labels=[{"name":"ready-to-merge"}]'
+    gh_pr_edit 7 '.labels=[{"name":"ready-to-merge"}]'
+    gh_perm 'dependabot[bot]' 404
+    gh_queue "6:2026-01-01T00:00:00Z" "7:2026-01-02T00:00:00Z"
+    gate_run next
+    assert_eq "next skips bot 404 and merges PR 7" 0 "$rc"
+    assert_contains "skipped bot PR 6" "skipping PR #6" "$err"
+    assert_contains "not a collaborator reason" "not a collaborator" "$err"
+    assert_contains "PR 7 merged" "pr merge 7" "$(gh_calls)"
+    assert_lacks "PR 6 not merged" "pr merge 6" "$(gh_calls)"
+}
+
+t_multidev_host_runner_requires_allow_host_runner_opt_in() {
+    gate_setup '{"mode":"local","requireApproval":true}'
+    gate_pr 7
+    gh_pr_edit 7 '.reviewDecision="APPROVED"'
+    gate_run run 7 --dry-run
+    assert_eq "multidev host runner refused without opt-in" 2 "$rc"
+    assert_contains "names allowHostRunner" "gate.allowHostRunner" "$err"
+
+    gate_setup '{"mode":"local","requireApproval":true,"allowHostRunner":true}'
+    gate_pr 7
+    gh_pr_edit 7 '.reviewDecision="APPROVED"'
+    gate_run run 7 --dry-run
+    assert_eq "multidev host runner allowed with opt-in" 0 "$rc"
+    assert_contains "emits host runner warning" 'warning: running suite' "$err"
 }
 
 cases=(
@@ -2853,6 +3023,12 @@ cases=(
     t_pending_phase_descriptions_never_after_success_and_dry_run_quiet
     t_pr_comments_redact_secrets_in_review_and_logs_preserving_shas
     t_gate_report_moved_ignores_spoofed_non_writer_comment
+    t_host_suite_env_i_strips_credentials
+    t_gate_reads_gate_and_review_strictly_from_main_wt
+    t_require_approval_enforced_when_configured_or_multidev_ruleset
+    t_labeler_permission_verified_rejects_triage_and_fails_closed_on_events_error
+    t_bot_pr_404_collaborator_skipped_without_stalling_queue
+    t_multidev_host_runner_requires_allow_host_runner_opt_in
 )
 ran=0
 for c in "${cases[@]}"; do

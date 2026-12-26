@@ -140,6 +140,9 @@ gate.macMode
 gate.prReview
 gate.queueLabel
 gate.gatekeeper
+gate.appId
+gate.requireApproval
+gate.allowHostRunner
 modules
 modules.[]
 wiki
