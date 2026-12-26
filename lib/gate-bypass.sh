@@ -11,9 +11,11 @@
 # It reads GitHub live and fails closed: an API error, an unexpected shape or a missing field refuses. A PR
 # whose review is not required (reviewDecision empty or APPROVED) costs one read. Otherwise the bypass holds
 # only when the base branch's review is still just required, the config has no team, requireApproval is off,
-# exactly one user can push, the admin can bypass the review rulesets and those hold nothing else the bypass
-# would skip, codeo/gate (with <require_gate>) cannot be bypassed, no review thread is open, and every
-# required check but codeo/gate succeeded on <head_sha>.
+# exactly one user can push, the admin can bypass the review rulesets (those with a pull request rule that
+# demands a review), no ruleset the admin can bypass holds anything else the bypass would skip (another rule
+# type, a strict status check policy, merge methods without squash), codeo/gate (with <require_gate>) cannot be
+# bypassed, no review thread is open, and every required check but codeo/gate succeeded on <head_sha>, from the
+# app it is pinned to by a ruleset or by classic protection.
 
 # shellcheck disable=SC2034  # GATE_BYPASS, GATE_BYPASS_USER and GATE_BYPASS_REASON are read by the caller
 gate_bypass_eval() {
@@ -94,6 +96,9 @@ _gate_bypass_check() {
             ruleset=$(jq -ces 'select(length == 1) | .[0] | select((.rules | type) == "array" and (.bypass_actors | type) == "array"
                   and (.current_user_can_bypass | type) == "string"
                   and all(.rules[]; (.type | type) == "string"
+                      and (.type != "pull_request"
+                          or ((.parameters | type) == "object"
+                              and (.parameters.required_approving_review_count | type) == "number"))
                       and (.type != "required_status_checks"
                           or ((.parameters.required_status_checks | type) == "array"
                               and all(.parameters.required_status_checks[]; (.context | type) == "string")))))' \
@@ -102,18 +107,29 @@ _gate_bypass_check() {
         rulesets+="$ruleset"$'\n'
     done
     out=$(printf '%s' "$rulesets" | jq -rs --arg gate "$require_gate" '
-        def reviews: any(.rules[]; .type == "pull_request");
+        def demands: .required_approving_review_count > 0 or .require_code_owner_review == true
+            or .require_last_push_approval == true
+            or (.required_reviewers | type == "array" and length > 0);
+        def reviews: any(.rules[] | select(.type == "pull_request") | .parameters; demands);
         def gates: any(.rules[] | select(.type == "required_status_checks")
             | .parameters.required_status_checks[]; .context == "codeo/gate");
         ([.[] | select(reviews)]) as $review
         | ([.[] | select(.current_user_can_bypass != "never") | .rules[].type
               | select(IN("pull_request", "required_status_checks", "non_fast_forward", "deletion") | not)]) as $other
+        | ([.[] | select(.current_user_can_bypass != "never") | .rules[]]) as $skipped
         | ([.[] | select(gates)]) as $gated
         | if ($review | length) == 0
               or any($review[]; .current_user_can_bypass | IN("always", "pull_requests_only") | not)
           then "no admin bypass of the required review"
           elif ($other | length) > 0
           then "the admin merge would skip the \($other[0]) rule unchecked"
+          elif any($skipped[]; .type == "required_status_checks"
+              and .parameters.strict_required_status_checks_policy != false)
+          then "the admin merge would skip strict_required_status_checks_policy unchecked"
+          elif any($skipped[]; .type == "pull_request" and (.parameters
+              | has("allowed_merge_methods")
+                  and (.allowed_merge_methods | type != "array" or all(.[]; . != "squash"))))
+          then "the admin merge would skip allowed_merge_methods, which does not include squash"
           elif $gate != "false" and (($gated | length) == 0
               or any($gated[]; .bypass_actors != [] or .current_user_can_bypass != "never"))
           then "codeo/gate is not required by a ruleset without any bypass"
@@ -135,9 +151,17 @@ _gate_bypass_check() {
 
     # 6. Every required context has a result on the head, and all of its results succeeded. A context pinned
     # to an app needs a check run of that app: a commit status does not say which app wrote it.
+    # Classic protection lists a check in checks[], with the app it is pinned to (null or -1: none), and may
+    # list a context in contexts[] alone.
     raw=$(_gate_bypass_api "repos/$repo/branches/$enc_base") &&
-        branch=$(jq -ces 'select(length == 1) | .[0].protection.required_status_checks.contexts
-            | select(type == "array" and all(.[]; type == "string"))' <<< "$raw" 2> /dev/null) ||
+        branch=$(jq -ces 'select(length == 1) | .[0].protection.required_status_checks
+            | select((.contexts | type) == "array" and all(.contexts[]; type == "string")
+                and (.checks | type) == "array"
+                and all(.checks[]; type == "object" and (.context | type) == "string" and has("app_id")
+                    and (.app_id | type | IN("number", "null"))))
+            | [.checks[].context] as $listed
+            | [(.checks[] | {context, app: (if .app_id != null and .app_id > 0 then .app_id else null end)}),
+               (.contexts[] | select(IN($listed[]) | not) | {context: ., app: null})]' <<< "$raw" 2> /dev/null) ||
         { _gate_bypass_refuse "could not read the protection of $base"; return 1; }
     raw=$(_gate_bypass_api --paginate "repos/$repo/commits/$head/check-runs?per_page=100") &&
         runs=$(jq -cs 'if length > 0 and all(.[]; (.check_runs | type) == "array")
@@ -153,7 +177,7 @@ _gate_bypass_check() {
         . as [$rules, $classic, $runs, $statuses]
         | [($rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[]
               | {context, app: .integration_id}),
-           ($classic[] | {context: ., app: null})]
+           $classic[]]
         | [.[] | select(.context != "codeo/gate")
               | . as $want
               | [$runs[] | select(.name == $want.context and ($want.app == null or .app == $want.app))

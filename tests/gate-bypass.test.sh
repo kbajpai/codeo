@@ -95,14 +95,14 @@ setup() {
     echo '{"gate":{}}' >"$cfg"
     fix pr "{\"reviewDecision\":\"REVIEW_REQUIRED\",\"headRefOid\":\"$sha\",\"baseRefName\":\"main\"}"
     fix collaborators "[$(user alice User true)]"
-    fix rules '[{"type":"pull_request","ruleset_id":1,"parameters":{}},
+    fix rules '[{"type":"pull_request","ruleset_id":1,"parameters":{"required_approving_review_count":1}},
         {"type":"deletion","ruleset_id":1},
         {"type":"required_status_checks","ruleset_id":2,"parameters":{"required_status_checks":[{"context":"codeo/gate"}]}},
         {"type":"required_status_checks","ruleset_id":3,"parameters":{"required_status_checks":[{"context":"tests","integration_id":15368},{"context":"lint"}]}}]'
-    fix ruleset-1 '{"id":1,"rules":[{"type":"pull_request"},{"type":"deletion"},{"type":"non_fast_forward"}],"bypass_actors":[{"actor_id":5}],"current_user_can_bypass":"pull_requests_only"}'
-    fix ruleset-2 '{"id":2,"rules":[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"codeo/gate"}]}}],"bypass_actors":[],"current_user_can_bypass":"never"}'
+    fix ruleset-1 '{"id":1,"rules":[{"type":"pull_request","parameters":{"required_approving_review_count":1}},{"type":"deletion"},{"type":"non_fast_forward"}],"bypass_actors":[{"actor_id":5}],"current_user_can_bypass":"pull_requests_only"}'
+    fix ruleset-2 '{"id":2,"rules":[{"type":"required_status_checks","parameters":{"strict_required_status_checks_policy":false,"required_status_checks":[{"context":"codeo/gate"}]}}],"bypass_actors":[],"current_user_can_bypass":"never"}'
     fix ruleset-3 '{"id":3,"rules":[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"tests","integration_id":15368},{"context":"lint"}]}}],"bypass_actors":[],"current_user_can_bypass":"never"}'
-    fix branch '{"name":"main","protection":{"enabled":false,"required_status_checks":{"contexts":[]}}}'
+    fix branch '{"name":"main","protection":{"enabled":false,"required_status_checks":{"contexts":[],"checks":[]}}}'
     fix check-runs '{"total_count":1,"check_runs":[{"name":"tests","conclusion":"success","app":{"id":15368}}]}'
     fix status '{"statuses":[{"context":"lint","state":"success"}]}'
     fix threads "$(threads_page false '[{"isResolved":true}]')"
@@ -434,6 +434,119 @@ t_empty_pr_response() { refuses_empty pr; }
 t_empty_ruleset_response() { refuses_empty ruleset-2; }
 t_empty_branch_response() { refuses_empty branch; }
 
+t_classic_check_pinned_to_app() {
+    setup "classic check pinned to an app"
+    edit branch '.protection.required_status_checks.checks=[{"context":"sec","app_id":15368}]'
+    fix status '{"statuses":[{"context":"lint","state":"success"},{"context":"sec","state":"success"}]}'
+    refuses sec
+    fix check-runs '{"check_runs":[{"name":"tests","conclusion":"success","app":{"id":15368}},{"name":"sec","conclusion":"success","app":{"id":15368}}]}'
+    passes 1
+    setup "classic check of any app"
+    edit branch '.protection.required_status_checks.checks=[{"context":"sec","app_id":-1}]'
+    fix status '{"statuses":[{"context":"lint","state":"success"},{"context":"sec","state":"success"}]}'
+    passes 1
+    edit branch '.protection.required_status_checks.checks[0].app_id=null'
+    passes 1
+}
+
+t_classic_context_outside_checks() {
+    setup "classic context outside checks"
+    edit branch '.protection.required_status_checks.contexts=["legacy/ci"]'
+    refuses legacy/ci
+}
+
+t_classic_protection_without_checks() {
+    setup "classic protection without checks"
+    edit branch 'del(.protection.required_status_checks.checks)'
+    refuses "could not read"
+    setup "classic check without app_id"
+    edit branch '.protection.required_status_checks.checks=[{"context":"lint"}]'
+    refuses "could not read"
+}
+
+# add_pull_request_rule <ruleset> <parameters-json>
+add_pull_request_rule() { edit "ruleset-$1" ".rules += [{\"type\":\"pull_request\",\"parameters\":$2}]"; }
+reviewless='{"required_approving_review_count":0,"require_code_owner_review":false,"require_last_push_approval":false}'
+
+t_pull_request_rule_without_review_is_not_a_review_rule() {
+    setup "reviewless pull request rule"
+    add_pull_request_rule 2 "$reviewless"
+    passes 1
+}
+
+t_only_reviewless_pull_request_rule() {
+    setup "only a reviewless pull request rule"
+    edit ruleset-1 ".rules[0].parameters=$reviewless"
+    refuses "no admin bypass"
+}
+
+t_pull_request_rule_without_parameters() {
+    setup "pull request rule without parameters"
+    edit ruleset-1 '.rules[0].parameters=null'
+    refuses "could not read"
+    setup "pull request rule without a review count"
+    edit ruleset-1 '.rules[0].parameters={}'
+    refuses "could not read"
+}
+
+t_code_owner_review_alone_is_a_review_rule() {
+    local demand
+    for demand in '"require_code_owner_review":true' '"require_last_push_approval":true' '"required_reviewers":[{}]'; do
+        setup "$demand alone"
+        add_pull_request_rule 2 "{\"required_approving_review_count\":0,$demand}"
+        refuses "no admin bypass"
+    done
+}
+
+t_strict_policy_in_bypassable_ruleset() {
+    setup "strict policy"
+    edit ruleset-3 '.current_user_can_bypass="always" | .rules[0].parameters.strict_required_status_checks_policy=true'
+    refuses strict_required_status_checks_policy
+    edit ruleset-3 '.current_user_can_bypass="never"'
+    passes 1
+    edit ruleset-3 '.current_user_can_bypass="always" | .rules[0].parameters.strict_required_status_checks_policy=false'
+    passes 1
+}
+
+t_merge_methods_without_squash() {
+    setup "merge methods"
+    edit ruleset-1 '.rules[0].parameters.allowed_merge_methods=["merge"]'
+    refuses allowed_merge_methods
+    edit ruleset-1 '.rules[0].parameters.allowed_merge_methods=["merge","squash","rebase"]'
+    passes 1
+}
+
+t_second_review_ruleset_cannot_be_bypassed() {
+    setup "second review ruleset"
+    add_pull_request_rule 2 '{"required_approving_review_count":1}'
+    refuses "no admin bypass"
+}
+
+t_second_gate_ruleset_has_bypass_actor() {
+    setup "second gate ruleset"
+    edit rules '. + [{"type":"required_status_checks","ruleset_id":4,"parameters":{"required_status_checks":[{"context":"codeo/gate"}]}}]'
+    fix ruleset-4 '{"id":4,"rules":[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"codeo/gate"}]}}],"bypass_actors":[{"actor_id":5}],"current_user_can_bypass":"never"}'
+    refuses codeo/gate
+}
+
+t_review_ruleset_exempt() {
+    setup "review ruleset exempt"
+    edit ruleset-1 '.current_user_can_bypass="exempt"'
+    refuses "no admin bypass"
+}
+
+t_head_moved_while_checks_were_read() {
+    setup "head moved while checks were read"
+    edit rollup '.data.repository.pullRequest.commits.nodes[0].commit.oid="2222222222222222222222222222222222222222"'
+    refuses "head moved"
+}
+
+t_thread_query_errors() {
+    setup "thread query errors"
+    edit threads '.errors=[{"message":"boom"}]'
+    refuses "could not read"
+}
+
 cases=(
     t_base_differs t_empty_pr_response t_empty_ruleset_response t_empty_branch_response
     t_approved_needs_no_bypass_and_no_further_call t_no_review_rule_needs_no_bypass t_solo_passes_with_user
@@ -444,6 +557,12 @@ cases=(
     t_required_check_never_reported t_required_check_pending t_required_check_failing
     t_required_check_from_wrong_app t_classic_protection_check_missing t_is_required_entry_not_success
     t_codeo_gate_itself_ignored t_no_checks_on_the_head t_base_branch_is_url_encoded
+    t_classic_check_pinned_to_app t_classic_context_outside_checks t_classic_protection_without_checks
+    t_pull_request_rule_without_review_is_not_a_review_rule t_only_reviewless_pull_request_rule
+    t_pull_request_rule_without_parameters t_code_owner_review_alone_is_a_review_rule
+    t_strict_policy_in_bypassable_ruleset t_merge_methods_without_squash t_second_review_ruleset_cannot_be_bypassed
+    t_second_gate_ruleset_has_bypass_actor t_review_ruleset_exempt t_head_moved_while_checks_were_read
+    t_thread_query_errors
 )
 for c in "${cases[@]}"; do "$c"; done
 

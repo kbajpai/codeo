@@ -150,11 +150,11 @@ if [[ "${1:-}" == "api" ]]; then
             exit 0
             ;;
         "GET repos/"*"/rules/branches/"*)
-            echo "[{\"type\":\"pull_request\",\"ruleset_id\":1,\"parameters\":{}},{\"ruleset_id\":2,${gate_rule#\{}]"
+            echo "[{\"type\":\"pull_request\",\"ruleset_id\":1,\"parameters\":{\"required_approving_review_count\":1}},{\"ruleset_id\":2,${gate_rule#\{}]"
             exit 0
             ;;
         "GET repos/"*"/rulesets/1")
-            echo '{"rules":[{"type":"pull_request"}],"bypass_actors":[{"actor_id":5}],"current_user_can_bypass":"pull_requests_only"}'
+            echo '{"rules":[{"type":"pull_request","parameters":{"required_approving_review_count":1}}],"bypass_actors":[{"actor_id":5}],"current_user_can_bypass":"pull_requests_only"}'
             exit 0
             ;;
         "GET repos/"*"/rulesets/2")
@@ -162,7 +162,7 @@ if [[ "${1:-}" == "api" ]]; then
             exit 0
             ;;
         "GET repos/"*"/branches/"*)
-            echo '{"protection":{"required_status_checks":{"contexts":[]}}}'
+            echo '{"protection":{"required_status_checks":{"contexts":[],"checks":[]}}}'
             exit 0
             ;;
         "GET repos/"*"/check-runs"*)

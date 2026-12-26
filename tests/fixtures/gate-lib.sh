@@ -542,10 +542,10 @@ gh_solo() {
     gh_pr_edit "$n" '.reviewDecision="REVIEW_REQUIRED"'
     sha=$(jq -r .headRefOid "$GH_STATE/pr-$n.json")
     echo '[{"login":"dev","type":"User","permissions":{"push":true}}]' >"$GH_STATE/bypass-collaborators"
-    echo '[{"type":"pull_request","ruleset_id":1},{"type":"required_status_checks","ruleset_id":2,"parameters":{"required_status_checks":[{"context":"codeo/gate"}]}}]' >"$GH_STATE/bypass-rules"
-    echo '{"rules":[{"type":"pull_request"}],"bypass_actors":[{"actor_id":5}],"current_user_can_bypass":"pull_requests_only"}' >"$GH_STATE/bypass-ruleset-1"
+    echo '[{"type":"pull_request","ruleset_id":1,"parameters":{"required_approving_review_count":1}},{"type":"required_status_checks","ruleset_id":2,"parameters":{"required_status_checks":[{"context":"codeo/gate"}]}}]' >"$GH_STATE/bypass-rules"
+    echo '{"rules":[{"type":"pull_request","parameters":{"required_approving_review_count":1}}],"bypass_actors":[{"actor_id":5}],"current_user_can_bypass":"pull_requests_only"}' >"$GH_STATE/bypass-ruleset-1"
     echo '{"rules":[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"codeo/gate"}]}}],"bypass_actors":[],"current_user_can_bypass":"never"}' >"$GH_STATE/bypass-ruleset-2"
-    echo '{"protection":{"required_status_checks":{"contexts":[]}}}' >"$GH_STATE/bypass-branch"
+    echo '{"protection":{"required_status_checks":{"contexts":[],"checks":[]}}}' >"$GH_STATE/bypass-branch"
     echo '{"check_runs":[]}' >"$GH_STATE/bypass-check-runs"
     echo '{"statuses":[]}' >"$GH_STATE/bypass-status"
     printf '{"data":{"repository":{"pullRequest":{"commits":{"nodes":[{"commit":{"oid":"%s","statusCheckRollup":null}}]}}}}}\n' "$sha" >"$GH_STATE/bypass-rollup"
