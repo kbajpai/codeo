@@ -177,7 +177,10 @@ grep -qF -- "${rename#codeo: }" "$repo/scripts/wiki.sh" || check_fail "wiki.sh's
 
 # A role.sh from before this skill answers exit 2, which the overlay passes over: the skill stops.
 need "$guard_part" "the role-guard paragraph" "exits 2 with \`role: unknown skill 'docs'\`" 'refresh the container files' 'containers.sh" --force' 'stop — nothing else is done'
-need "$(awk '/^R5\. /{f=1} /^R6\. /{f=0} f' "$skill")" "step R5" $'Exit 2 saying to\n  run diff again, or that the worktree changed'
+need "$(awk '/^R5\. /{f=1} /^R6\. /{f=0} f' "$skill")" "step R5" 'Exit 2 saying to run diff again (the worktree changed since the diff was shown'
+
+need "$guard_part" "the role-guard paragraph" "Two refusals are not the overlay's to pass over."
+! grep -qF 'One refusal' "$skill" || check_fail "the role guard still announces one refusal for two stops"
 
 # A role check naming any other skill stops too, after the role.sh case.
 wrong="codeo: .codeo/overlays/docs.md checks the role of '<name>', not docs — change its role check to --check docs"
@@ -198,7 +201,16 @@ need "$(rstep 2)" "step R2" 'README.md' '`plansDir`' 'docs/plans/' 'CHANGELOG.md
 need "$(rstep 3)" "step R3" 'docs-branch.sh" manpages <wt>' 'codeo: no man pages; skipped' 'overlay.sh" docs man' 'there is nothing to rebuild'
 need "$(rstep 4)" "step R4" 'docs-branch.sh" diff <wt>' 'Exit 3' 'docs: binary file:' 'tree: <id>' 'the whole of'
 need "$(rstep 5)" "step R5" 'open a pull request' 'revise' 'discard' 'publish <wt> --confirmed --tree <id>' 'Exit 21' '22' 'keep `<wt>`'
-need "$(rstep 6)" "step R6" 'docs-branch.sh" remove <wt>' 'successful publish' 'no-change diff' '*discard*' 'never after exit 21 or 22'
+# R6 ends at its first blank line: the paragraph after it is about a kept worktree. <work> is cleaned
+# by the paragraph above R1, once.
+r6=$(rstep 6 | awk '/^$/{exit} {print}')
+need "$r6" "step R6" 'docs-branch.sh" remove <wt>' 'successful publish' 'no-change diff' '*discard*' 'never after exit 21 or 22'
+[[ $r6 != *'clean <work>'* ]] || check_fail "step R6 cleans <work> again"
+[[ $(grep -cF 'wiki.sh" clean <work>' "$skill") -eq 1 ]] || check_fail "wiki.sh\" clean <work> does not appear exactly once"
+need "$(rstep 1)" "step R1" 'when it is still there'
+need "$(rstep 4)" "step R4" 'docs: left on origin:'
+need "$(rstep 5)" "step R5" 'a commit hook changed what was committed' 'a commit hook that refused the commit (exit 1)' 'docs: left on origin:'
+! grep -qF "a commit hook's refusal included" "$skill" || check_fail "step R5 still sends a refused commit back to R4"
 need "$(rstep 3)" "step R3" '`(cd <wt> && <command>)`' 'never stays inside `<wt>`'
 need "$(rstep 4)" "step R4" 'Every `docs: ignored, not in the diff:` line' 'ask whether to discard the worktree'
 need "$(rstep 4)" "step R4 on only ignored files" $'With such lines, do not say there is no drift:\nsay there is nothing a pull request can carry' 'show the lines and ask' 'before going to R6'
@@ -220,6 +232,9 @@ grep -qF -- 'codeo: wiki not published — the docs pull request is not merged y
 p_skip=$(grep -nF -- 'codeo: wiki not published' "$skill" | head -1 | cut -d: -f1)
 p_zero=$(grep -nF -- '0. **Is publishing on?**' "$skill" | head -1 | cut -d: -f1)
 [[ -n $p_skip && -n $p_zero && $p_skip -lt $p_zero ]] || check_fail "the skip paragraph is not before wiki step 0"
+skip_part=$(awk '/^<!-- rule: docs-07 -->/{getline; f=1; next} f && /^$/{exit} f' "$skill")
+need "$skip_part" "the skip paragraph" 'run step 0 and nothing after it' 'run none of steps 1 to 9' 'its line is the whole wiki result'
+need "$closing" "the closing block" 'only when this run printed the wiki not published line' 'and then in the wiki when this run printed the wiki not published line' 'docs: left on origin:'
 need "$text" "the skill" 'with none named, all three are' '`--fresh` affects `wiki` only' 'unknown word' 'Step 1 is merging the pull request'
 ! grep -qF '/codeo:close' "$skill" || check_fail "the skill still names /codeo:close"
 ! grep -qF '/codeo:wiki' "$skill" || check_fail "the skill still names /codeo:wiki"
