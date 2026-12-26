@@ -8,8 +8,7 @@
 
 ## Where this stands
 
-Round 1 is run and waits on Q3; no verdict yet. There are blocking findings (F1, F2, F4), all of them
-the plan's, so the round is expected to go back to `/codeo:plan`.
+Round 1: back to `/codeo:plan` for F1, F2, F4 and F3.
 
 ## Questions
 
@@ -42,10 +41,19 @@ round has to fix them.
 **Options:** pre-existing, not blocking #665 (recommended) · #665 must fix them before it passes.
 
 **Answer:**
+(given in chat, 2026-12-26) Pre-existing / not blocking #665 (all three pass on a624fb84 on the host
+and mac-check passes 31/31 on studio.lan, so they are container-environment failures; file
+separately if needed). Go ahead with the verdict and send back to /codeo:plan for F1, F2, F4 (and F3).
 
 ## Notes
 
-Round 1 evidence, to move into `## Outcome` once Q3 is answered.
+
+Also to file the same way if wanted: `authz`, `manpage` and `worktree-pool` fail in an issue
+container (Q3).
+
+## Outcome
+
+### Round 1 — 2026-12-26
 
 Graded base: a624fb84d01cf99a61970b5455cde831dc79bdc4
 
@@ -73,7 +81,7 @@ Head graded: `4bb872e7`. No shared environment, no invariants file, no overlay r
 | Revert after exit 22 does not silently orphan the branch | met | `diff_names_a_pushed_branch_with_nothing_to_carry`; see F2 for discard |
 | Exit 1 and exit 2 distinguished | met | R5 text; `publish_reports_a_refusing_commit_hook` |
 | Four F16 leftovers | met | skill, test and `docs/clock.md` diff |
-| shellcheck, mac-check, run.sh pass | not met | commands above; Q3 |
+| shellcheck, mac-check, run.sh pass | not met | commands above; pre-existing in the container, not blocking (Q3) |
 
 **Documentation:** the five pages match the code, apart from the path in F3.
 
@@ -94,13 +102,14 @@ Head graded: `4bb872e7`. No shared environment, no invariants file, no overlay r
 - F6 — non-blocking, `/codeo:plan`'s. A worktree the hook locked is not removed; the message says so.
 - F7 — non-blocking, `/codeo:implement`'s. No test covers F1-F4.
 
-Later work, not in this change (file with `/codeo:issue` in the home checkout; the role check
-refuses it here): `serve-multiproject.test.sh` fails under a full parallel run and passes alone.
+The engineer reports that `authz`, `manpage` and `worktree-pool` pass on `a624fb84` on the host and
+that `mac-check` passes 31/31 on `studio.lan` (Q3). This pass did not run either.
 
-## Outcome
+**To the next plan round:** F1, F2 and F4 (blocking), and F3. F7's tests go with them.
 
-_Pending — written at the hand-off._
+**Verdict: back to `/codeo:plan`.**
 
 ## Log
 
 - 2026-12-26 — Q3 raised · cost: codeo 1.12.0 · 36m · opus-5-6 355k in + 2.2M cached / 18k out · sonnet-5-6 276k in + 2.1M cached / 8k out · time: model 4m11s · tools 0m23s · network 0m06s · engineer 31m01s · idle 0m00s · wall 35m41s · on linux-x86_64
+- 2026-12-26 — round 1: back to /codeo:plan (F1, F2, F4, F3) · cost: codeo 1.12.0 · 44m · opus-5-6 355k in + 2.2M cached / 18k out · sonnet-5-6 280k in + 2.7M cached / 10k out · time: model 4m27s · tools 0m30s · network 0m09s · engineer 39m23s · idle 0m00s · wall 44m29s · on linux-x86_64
