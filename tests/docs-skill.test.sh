@@ -203,7 +203,7 @@ need "$(rstep 4)" "step R4" 'docs-branch.sh" diff <wt>' 'Exit 3' 'docs: binary f
 need "$(rstep 5)" "step R5" 'open a pull request' 'revise' 'discard' 'publish <wt> --confirmed --tree <id>' 'Exit 21' '22' 'keep `<wt>`'
 # R6 ends at its first blank line: the paragraph after it is about a kept worktree. <work> is cleaned
 # by the paragraph above R1, once.
-r6=$(rstep 6 | awk '/^$/{exit} {print}')
+r6=$(awk '/^$/{exit} {print}' <(rstep 6))
 need "$r6" "step R6" 'docs-branch.sh" remove <wt>' 'successful publish' 'no-change diff' '*discard*' 'never after exit 21 or 22'
 [[ $r6 != *'clean <work>'* ]] || check_fail "step R6 cleans <work> again"
 [[ $(grep -cF 'wiki.sh" clean <work>' "$skill") -eq 1 ]] || check_fail "wiki.sh\" clean <work> does not appear exactly once"
