@@ -39,9 +39,14 @@ None.
   - `tests/agy-boundary-real.test.sh` — 20/20 consecutive host runs passed with concurrent overlap (host lacks passwordless `sudo -n`), plus 20/20 overlapping shimmed `flock` serialization pairs passed with 0 cross-reaps
   - Process-matcher audit (`grep -rnE 'pgrep|pkill|pidof|killall' tests/`) — 0 un-scoped matchers remaining
 - Acceptance criteria:
+
+| # | Criterion | Evidence | Status |
+|---|---|---|---|
+| 1 | Each test passes 20 consecutive runs with a second full suite run looping beside it | `t_term_kills_the_gates_grandchildren` 20/20 beside `sleep 61.457`; `tests/gate.test.sh` 20/20 overlapping full runs (5×4); `tests/gate-mac.test.sh` 20/20 overlapping; `tests/cmd-mode.test.sh` 20/20 overlapping under `taskset -c 0-3` (+ 2,400/2,400 here-string stress runs); `tests/agy-boundary-real.test.sh` 20/20 overlapping host runs + 20/20 overlapping shimmed `flock` pairs with 0 cross-reaps | met |
+| 2 | No test matches a process belonging to another run | `grep -rnE 'pgrep\|pkill\|pidof\|killall' tests/` shows 0 un-scoped matchers; `tests/gate.test.sh` and `tests/gate-mac.test.sh` scope strictly to recorded PIDs via `ps -o stat=... -p "$pid"` | met |
+
+- Additional checks:
   - [x] Causes that were only suspected are confirmed and reproduced before being fixed (documented in `plan.md` and `implement.md`).
-  - [x] Each of the three tests (plus sibling `tests/gate-mac.test.sh`) passes 20 consecutive runs with concurrent load / a second overlapping run beside it.
-  - [x] No test matches a process belonging to another run.
   - [x] Bash 3.2 + BSD/macOS portable; passes `bash tools/shellcheck.sh` and `bash scripts/containers.sh --check`.
 - Documentation pages changed under `docs/`: none (plan added under `docs/plans/`).
 - **Verdict: clear — forward to `/codeo:close`.**
