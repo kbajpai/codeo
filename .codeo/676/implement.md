@@ -24,6 +24,27 @@ None.
 
 - Later work: doctor reads the checkout's config and `default-branch.json`, while `gate.sh run` reads the base branch's trusted copy, so they can differ on a branch that changes either.
 
+### Q1 — The gate failure does not come from this branch. How should #676 get past it?
+
+`close.md` Round 2: local gate failed on the remote Linux worker.
+
+Evidence (2026-12-26, dev container): `tests/run.sh` for the seven files the gate log names, in a checkout made as `scripts/gate-linux.sh` makes it (init, fetch, detached; no `origin`) with SIGINT ignored:
+
+- `HEAD`: `gate`, `gnu-free-intake-lease`, `home-sync-overlays`, `init-overlay`, `intake-lease`, `role-guard` fail.
+- `origin/main`: the same six fail.
+- Normal checkout of `HEAD`: all seven pass.
+- `serve-multiproject` did not fail here in any run; its gate failure is not explained.
+
+Cause: `linux_remote_cmd` starts `gate-linux.sh` as a background job of a non-interactive shell, so SIGINT stays ignored (the local path resets it), and `unpack_ref` leaves no `origin/main` for overlays to be read from. The log is `tests/run.sh` output although the table marks `containers` as failed.
+
+**Why it matters:** #676 cannot merge while the gate fails, and no change in this branch fixes it: the gate ships `gate-linux.sh` from its installed plugin.
+
+**Options:**
+- a. Run the Linux suites on the gatekeeper for now (`codeo gate config set linuxMode off`), queue #678 again, and file the gate defect as its own issue (recommended).
+- b. File and fix the gate defect first, install the fix on the gate machine, then queue #678 again.
+
+**Answer:**
+
 ## Outcome
 
 **Built.** `ruleset-review` is exempt for a repository with one push-capable collaborator under committed `gate.mode` `local` with 0 required approvals (8b12b032): `scripts/doctor.sh`, the gh stub and `tests/doctor-3.test.sh`.
@@ -55,3 +76,4 @@ None.
 
 - 2026-12-26 — built both tasks (`superpowers:subagent-driven-development`) · cost: codeo 1.12.0 · 18m · sonnet-5-6 311k in + 4.9M cached / 31k out · time: model 17m40s · tools 0m05s · network 0m15s · engineer 0m00s · idle 0m00s · wall 18m00s · on linux-x86_64
 - 2026-12-26 — round 2: built both tasks (`superpowers:subagent-driven-development`, `receiving-code-review`) · cost: codeo 1.12.0 · 29m · sonnet-5-6 285k in + 6.5M cached / 33k out · time: model 26m56s · tools 0m04s · network 0m02s · engineer 2m02s · idle 0m00s · wall 29m04s · on linux-x86_64
+- 2026-12-26 — gate failure checked, not from this branch; question raised (`receiving-code-review`, `systematic-debugging`) · cost: codeo 1.12.0 · 9m · sonnet-5-6 57k in + 2.2M cached / 7k out · time: model 0m51s · tools 0m05s · network 7m44s · engineer 0m00s · idle 0m00s · wall 8m40s · on linux-x86_64
