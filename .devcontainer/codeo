@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 263
+# codeo-template: 264
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -1031,13 +1031,14 @@ abs_path_env() {
     export "$1=$PWD/$v"
 }
 
-# engine_resolve <flag-or-empty>: set engine to claude or agy and export CODEO_HOST_MODE with it. The first of these
-# that is non-empty wins: the --engine value, CODEO_HOST_MODE, the engine codeo engine saved in the home directory;
+# engine_resolve <flag-or-empty> [--quiet]: set engine to claude or agy and export CODEO_HOST_MODE with it. The first
+# non-empty value wins: the --engine flag, CODEO_HOST_MODE, or the engine codeo engine saved in the home directory;
 # with none, agy when ANTIGRAVITY_AGENT or ANTIGRAVITY_CONVERSATION_ID is set, or agy is on PATH and claude is not,
-# else claude. Any other value exits 2. codeo-container.sh hands agy on to the container's scripts, never to a shell.
+# else claude. Any other value exits 2. --quiet suppresses only the informational PATH-fallback notice (errors still
+# print). codeo-container.sh hands agy on to the container's scripts, never to a shell.
 engine=""
 engine_resolve() {
-    local v=$1 from=--engine d
+    local v=$1 quiet=${2:-} from=--engine d
     if [[ -z "$v" ]]; then v=${CODEO_HOST_MODE:-} from=CODEO_HOST_MODE; fi
     if [[ -z "$v" ]]; then
         d=$(home_dir 2>/dev/null) || d=""
@@ -1052,7 +1053,7 @@ engine_resolve() {
             { command -v agy >/dev/null 2>&1 && ! command -v claude >/dev/null 2>&1; }; then
             v=agy
             # The one engine nobody asked for, so it is said; the export below keeps it to once a run.
-            [[ -n ${ANTIGRAVITY_AGENT:-}${ANTIGRAVITY_CONVERSATION_ID:-} ]] ||
+            [[ -n ${ANTIGRAVITY_AGENT:-}${ANTIGRAVITY_CONVERSATION_ID:-} || "$quiet" == --quiet ]] ||
                 echo "codeo: engine: agy, because agy is on PATH and claude is not; to choose, run: codeo engine claude|agy" >&2
         fi
     fi
@@ -4984,17 +4985,18 @@ upd_agy_plugin_ver() {
 }
 
 # upd_sync_plugin <tag>: bring the host codeo plugin into line with <tag> in each of Claude Code and agy that is
-# installed on the host and already has codeo at a different version. On a single-engine host, the downloaded
-# installer runs once with no --engine and no CODEO_HOST_MODE and never fails the CLI update. When both engines
-# have codeo installed, each stale engine runs its own installer invocation (--engine claude, then --engine agy)
-# so a failure in one does not stop the other; the output names which engine updated and which failed, and
-# upd_plugin_failed=1 makes cmd_update exit non-zero without rolling back the CLI update. Under --check, reports
-# what would update and sets upd_extra_changes=1 without writing.
+# installed on the host and already has codeo at a different version. Always passes --engine (claude or agy) for
+# each stale engine, with no CODEO_HOST_MODE, so a current or absent engine is never touched (e.g. a project-scope
+# Claude install is never duplicated at user scope when only agy is stale). On a single-engine host, a failure
+# never fails the CLI update. When both engines have codeo installed, each stale engine runs its own installer
+# invocation (--engine claude, then --engine agy) so a failure in one does not stop the other; the output names
+# which engine updated and which failed, and upd_plugin_failed=1 makes cmd_update exit non-zero without rolling
+# back the CLI update. Under --check, reports what would update and sets upd_extra_changes=1 without writing.
 upd_extra_changes=0
 upd_plugin_failed=0
 upd_home_c=""
 upd_sync_plugin() {
-    local tag=$1 cur_raw agy_raw cur agy both_engines=0 want what inst out rc=0 last got want_hash
+    local tag=$1 cur_raw agy_raw cur agy both_engines=0 want what eng inst out rc=0 last got want_hash
     [[ -z "$upd_cli_only" && "$(upd_mode)" == releases && -n "$tag" ]] || return 0
     cur_raw=$(upd_host_plugin_ver)
     agy_raw=$(upd_agy_plugin_ver)
@@ -5011,8 +5013,16 @@ upd_sync_plugin() {
         [[ -z "$agy" ]] || upd_say "$(upd_paint get "Would update host agy plugin") v$agy → $tag"
         return 0
     fi
-    what="Claude plugin"
-    [[ -n "$cur" ]] || what="agy plugin"
+    if [[ -n "$cur" && -n "$agy" ]]; then
+        what="plugins"
+        eng=both
+    elif [[ -n "$cur" ]]; then
+        what="Claude plugin"
+        eng=claude
+    else
+        what="agy plugin"
+        eng=agy
+    fi
     [[ -n "$upd_quiet" ]] || prog_transient_start "updating host $what to $tag..."
     inst=$upd_tmp/install.sh
     if ! upd_fetch install.sh "$inst" || [[ ! -s "$inst" || "$(head -c2 "$inst")" != "#!" ]]; then
@@ -5072,7 +5082,7 @@ upd_sync_plugin() {
         fi
         return 0
     fi
-    out=$(env -u CODEO_HOST_MODE bash "$inst" --plugin-only --version "$tag" 2>&1 </dev/null) || rc=$?
+    out=$(env -u CODEO_HOST_MODE bash "$inst" --plugin-only --version "$tag" --engine "$eng" 2>&1 </dev/null) || rc=$?
     prog_transient_clear
     if [[ $rc -eq 0 ]]; then
         if [[ -n "$cur" ]]; then
@@ -5564,7 +5574,7 @@ upd_self() {
 cmd_update() {
     upd_parse_args "$@"
     # Before upd_plugin_line and the home sync; a set CODEO_HOST_MODE is left to upd_plugin_root, as in cmd_gate.
-    [[ -n "${CODEO_HOST_MODE:-}" ]] || engine_resolve ""
+    [[ -n "${CODEO_HOST_MODE:-}" ]] || engine_resolve "" ${upd_quiet:+--quiet}
     local dir self self_dir f name new_ver rc fnum=0 helpers_only=0
     if [[ "$proj_codename" != "$proj_builtin_codename" ]]; then helpers_only=1; fi
     upd_extra_changes=0
