@@ -36,8 +36,10 @@ usage_text() { sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p;}' "${BASH_SO
 usage_error() { echo "rulesets: $*" >&2; usage_text >&2; exit 2; }
 
 required_paths=(/.codeo/config.json /.codeo/overlays/ /.github/ /scripts/qc-verdict.sh /scripts/overlap.sh
-    /lib/env.sh /tests/ /.devcontainer/ /templates/containers/ /tools/
-    /lib/version.sh /scripts/inflight.sh /hooks/ /.claude/settings.json /.claude-plugin/ /install.sh)
+    /lib/env.sh /tests/ /.devcontainer/ /templates/ /templates/containers/ /tools/
+    /lib/version.sh /lib/gate-user.sh /scripts/inflight.sh /scripts/gate*.sh /scripts/run-suites.sh
+    /scripts/scope.sh /scripts/doctor.sh /scripts/setup.sh /scripts/codeo-init.sh /scripts/review.sh
+    /scripts/rulesets.sh /hooks/ /.claude/settings.json /.claude-plugin/ /install.sh)
 
 cmd=""
 repo=""
@@ -113,14 +115,19 @@ def rule_ok($lr; $fr):
        else true end);
 def rules_ok($l; $f):
   all($f[]; . as $r | any($l[]; rule_ok(.; $r)));
-# Probe refs for one file include pattern: ** is x/y, * and ? are x. ~DEFAULT_BRANCH is probed as
+# Probe refs for one file include/exclude pattern: ** is x/y, * and ? are x. ~DEFAULT_BRANCH is probed as
 # refs/heads/main with base main, so a live include of ~DEFAULT_BRANCH, ~ALL or a pattern that matches
-# refs/heads/main satisfies it. ~ALL is probed as a branch and a tag.
-def probes: if . == "~ALL" then ["refs/heads/x", "refs/tags/x"]
+# refs/heads/main satisfies it. ~ALL probes branch refs for branch targets and tag refs for tag targets.
+def probes($target):
+  if . == "~ALL" then
+    if $target == "branch" then ["refs/heads/x", "refs/heads/x/y"]
+    elif $target == "tag" then ["refs/tags/x"]
+    else ["refs/heads/x", "refs/tags/x"] end
   elif . == "~DEFAULT_BRANCH" then ["refs/heads/main"]
   else [gsub("\\*\\*"; "x/y") | gsub("[*?]"; "x")] end;
-def conditions_ok($l; $f):
-  all(($f.ref_name.include // [])[] | probes[]; . as $p | rs_applies({conditions: $l}; $p; "main"));
+def conditions_ok($l; $f; $target):
+  all(($f.ref_name.include // [])[] | probes($target)[]; . as $p | rs_applies({conditions: $l}; $p; "main"))
+  and all(($f.ref_name.exclude // [])[] | probes($target)[]; . as $p | (rs_applies({conditions: $l}; $p; "main") | not));
 '
 
 do_check() {
@@ -136,7 +143,7 @@ do_check() {
                 || { echo "rulesets: $name: $key differs"; bad=1; }
         done
         jq -n -e -L "$root/lib" --slurpfile l <(echo "$live") --slurpfile f "$f" "$cmp_defs"'
-            conditions_ok($l[0].conditions // {}; $f[0].conditions // {})' >/dev/null \
+            conditions_ok($l[0].conditions // {}; $f[0].conditions // {}; $f[0].target // "")' >/dev/null \
             || { echo "rulesets: $name: conditions differ"; bad=1; }
         jq -n -e -L "$root/lib" --slurpfile l <(echo "$live") --slurpfile f "$f" "$cmp_defs"'
             rules_ok($l[0].rules // []; $f[0].rules // [])' >/dev/null \
@@ -146,7 +153,7 @@ do_check() {
             || { echo "rulesets: $name: bypass_actors differ"; bad=1; }
     done
     for p in "${required_paths[@]}"; do
-        line=$(grep -E "^${p//./\\.}[[:space:]]+@" "$root/.github/CODEOWNERS" 2>/dev/null | head -n 1) || line=""
+        line=$(awk -v p="$p" '$1 == p && $2 ~ /^@/ { print; exit }' "$root/.github/CODEOWNERS" 2>/dev/null) || line=""
         if [[ -z "$line" ]]; then
             echo "rulesets: .github/CODEOWNERS: lacks $p"; bad=1
         elif ! tr -s '[:space:]' '\n' <<<"$line" | tail -n +2 | grep -qxF "@$owner"; then

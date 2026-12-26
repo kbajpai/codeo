@@ -135,8 +135,10 @@ rulesets_check_fails_when_a_rule_differs() {
 rulesets_check_fails_when_codeowners_lacks_a_path() {
     local p
     for p in /.codeo/config.json /.codeo/overlays/ /.github/ /scripts/qc-verdict.sh /scripts/overlap.sh \
-             /lib/env.sh /tests/ /.devcontainer/ /templates/containers/ /tools/ \
-             /lib/version.sh /scripts/inflight.sh /hooks/ /.claude/settings.json /.claude-plugin/ /install.sh; do
+             /lib/env.sh /tests/ /.devcontainer/ /templates/ /templates/containers/ /tools/ \
+             /lib/version.sh /lib/gate-user.sh /scripts/inflight.sh /scripts/gate*.sh /scripts/run-suites.sh \
+             /scripts/scope.sh /scripts/doctor.sh /scripts/setup.sh /scripts/codeo-init.sh /scripts/review.sh \
+             /scripts/rulesets.sh /hooks/ /.claude/settings.json /.claude-plugin/ /install.sh; do
         live_matches
         cp "$plugin_root/.github/CODEOWNERS" "$work/root/.github/CODEOWNERS"
         grep -vxF -e "$p @kbajpai" "$work/root/.github/CODEOWNERS" > "$work/co.tmp" || true
@@ -223,25 +225,30 @@ rulesets_check_and_doctor_agree_on_one_live_fixture() {
     git init -q "$proj"
     echo '{"schema":1,"repo":{"owner":"acme","name":"widgets"},"baseBranch":"main","plugin":{"repo":"acme/widgets"},"suites":[{"name":"s","paths":["a"],"build":"git status","test":"jq --version"}]}' > "$proj/.codeo/config.json"
     ib_name=$(jq -r .name "$plugin_root/.github/rulesets/issue-branches.json")
-    # live: a wildcard include, an exclude that removes nothing, and refs/tags/*
+    # live: a wildcard include covering all non-excluded branches, excluding main + claim + live, and refs/tags/*
     live_matches
     ib_id=$(id_of "$ib_name"); tg_id=$(id_of "$tags_name")
-    jq '.conditions.ref_name = {include: ["refs/heads/*/**"], exclude: ["refs/heads/codeo-claim/**"]}' "$work/live/$ib_id.json" > "$work/x" && mv "$work/x" "$work/live/$ib_id.json"
+    jq '.conditions.ref_name = {include: ["refs/heads/**"], exclude: ["refs/heads/main", "refs/heads/codeo-claim/**", "refs/heads/codeo-live/**"]}' "$work/live/$ib_id.json" > "$work/x" && mv "$work/x" "$work/live/$ib_id.json"
     jq '.conditions.ref_name = {include: ["refs/tags/*"], exclude: []}' "$work/live/$tg_id.json" > "$work/x" && mv "$work/x" "$work/live/$tg_id.json"
     run check --repo acme/widgets
     [[ $rc -eq 0 ]] || fail "check rejected the agreeing-ok fixture: $out"
     dout=$(cd "$proj" && bash "$plugin_root/scripts/doctor.sh" 2>&1) || true
     grep -q '^ok ruleset-branches: ' <<<"$dout" || fail "doctor: ruleset-branches not ok on the agreeing-ok fixture: $dout"
     grep -qxF 'ok ruleset-tags: v* tags restrict creation, update and deletion' <<<"$dout" || fail "doctor: ruleset-tags not ok on the agreeing-ok fixture: $dout"
-    # live: the exclude removes feat/** from the branches and v* from the tags
-    jq '.conditions.ref_name.exclude = ["refs/heads/feat/**"]' "$work/live/$ib_id.json" > "$work/x" && mv "$work/x" "$work/live/$ib_id.json"
+    # live: missing the codeo-live/** exclusion fails both check and doctor's ruleset-claims
+    jq '.conditions.ref_name.exclude = ["refs/heads/main", "refs/heads/codeo-claim/**"]' "$work/live/$ib_id.json" > "$work/x" && mv "$work/x" "$work/live/$ib_id.json"
+    run check --repo acme/widgets
+    [[ $rc -eq 1 ]] || fail "check accepted missing codeo-live/** exclusion"
+    grep -qxF "rulesets: $ib_name: conditions differ" <<<"$out" || fail "check did not flag missing exclusion: $out"
+    # live: the exclude removes feat/** from the branches (using a narrower live include) and v* from the tags
+    jq '.conditions.ref_name = {include: ["refs/heads/fix/**"], exclude: ["refs/heads/main", "refs/heads/codeo-claim/**", "refs/heads/codeo-live/**"]}' "$work/live/$ib_id.json" > "$work/x" && mv "$work/x" "$work/live/$ib_id.json"
     jq '.conditions.ref_name.exclude = ["refs/tags/v*"]' "$work/live/$tg_id.json" > "$work/x" && mv "$work/x" "$work/live/$tg_id.json"
     run check --repo acme/widgets
     [[ $rc -eq 1 ]] || fail "check accepted the agreeing-fail fixture: $out"
     grep -qxF "rulesets: $ib_name: conditions differ" <<<"$out" || fail "check did not name the branch ruleset: $out"
     grep -qxF "rulesets: $tags_name: conditions differ" <<<"$out" || fail "check did not name the tag ruleset: $out"
     dout=$(cd "$proj" && bash "$plugin_root/scripts/doctor.sh" 2>&1) || true
-    grep -qxF 'fail ruleset-branches: no active ruleset blocks deletion and force-push on: feat/**' <<<"$dout" || fail "doctor: ruleset-branches did not fail on the agreeing-fail fixture: $dout"
+    grep -qxF 'fail ruleset-branches: no active ruleset blocks deletion and force-push on: chore/** docs/** feat/**' <<<"$dout" || fail "doctor: ruleset-branches did not fail on the agreeing-fail fixture: $dout"
     grep -qxF 'fail ruleset-tags: no active tag ruleset restricts creation, update and deletion of v* tags' <<<"$dout" || fail "doctor: ruleset-tags did not fail on the agreeing-fail fixture: $dout"
 }
 
@@ -352,9 +359,30 @@ rulesets_files_keep_main_checks_free_of_a_review_rule() {
 
 rulesets_issue_branches_file_covers_every_prefix_codeo_cuts() {
     local f="$plugin_root/.github/rulesets/issue-branches.json" p
-    for p in feat fix docs chore issue; do
-        jq -e --arg p "refs/heads/$p/**" '.conditions.ref_name.include | index($p) != null' "$f" >/dev/null || fail "issue-branches.json does not include refs/heads/$p/**"
+    jq -e '.conditions.ref_name.include == ["~ALL"]' "$f" >/dev/null || fail "issue-branches.json does not target ~ALL"
+    for p in feat fix docs chore issue custom-branch; do
+        jq -e -L "$plugin_root/lib" --arg r "refs/heads/$p/123" 'include "refmatch"; rs_applies(.; $r; "main")' "$f" >/dev/null \
+            || fail "issue-branches.json does not cover refs/heads/$p/123"
     done
+    for p in refs/heads/main refs/heads/codeo-claim/1 refs/heads/codeo-live/1/a/b; do
+        jq -e -L "$plugin_root/lib" --arg r "$p" 'include "refmatch"; rs_applies(.; $r; "main") | not' "$f" >/dev/null \
+            || fail "issue-branches.json must exclude $p"
+    done
+}
+
+rulesets_files_enforce_hardening_defaults() {
+    local db="$plugin_root/.github/rulesets/default-branch.json"
+    local mc="$plugin_root/.github/rulesets/main-checks.json"
+    jq -e '[.rules[] | select(.type == "pull_request") | .parameters] | length == 1
+        and .[0].dismiss_stale_reviews_on_push == true
+        and .[0].require_last_push_approval == true
+        and .[0].required_review_thread_resolution == true
+        and .[0].require_code_owner_review == true
+        and .[0].required_approving_review_count >= 1' "$db" >/dev/null \
+        || fail "default-branch.json does not enable PR hardening defaults"
+    jq -e '[.rules[] | select(.type == "required_status_checks") | .parameters] | length == 1
+        and .[0].strict_required_status_checks_policy == true' "$mc" >/dev/null \
+        || fail "main-checks.json does not enable strict_required_status_checks_policy"
 }
 
 rulesets_files_are_valid_gh_bodies() {
@@ -577,7 +605,7 @@ for c in rulesets_check_passes_when_live_matches rulesets_check_names_a_missing_
     rulesets_check_fails_when_codeowners_names_another_owner \
     rulesets_apply_posts_a_missing_ruleset_and_puts_an_existing_one rulesets_check_and_apply_read_every_page_of_the_listing rulesets_apply_names_the_failing_ruleset \
     rulesets_usage_errors_exit_two rulesets_files_keep_main_checks_free_of_a_review_rule \
-    rulesets_issue_branches_file_covers_every_prefix_codeo_cuts rulesets_files_are_valid_gh_bodies qc_workflow_triggers_on_pull_request_target \
+    rulesets_issue_branches_file_covers_every_prefix_codeo_cuts rulesets_files_enforce_hardening_defaults rulesets_files_are_valid_gh_bodies qc_workflow_triggers_on_pull_request_target \
     qc_workflow_never_checks_out_the_head qc_workflow_passes_untrusted_values_through_env \
     qc_workflow_job_is_named_qc_verdict qc_workflow_cancels_superseded_runs_per_pr qc_workflow_fetch_step_gets_its_token_through_env \
     actions_policy_file_allows_only_pull_request_target_for_the_qc_workflow \

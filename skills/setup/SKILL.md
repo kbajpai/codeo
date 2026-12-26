@@ -1,6 +1,6 @@
 ---
 name: setup
-description: Set up codeo in this project — create .codeo/ with a starter config.json and docs/plans/, and with --containers the dev container and sbx sandbox files. Trigger on "set up codeo", "setup codeo", "initialise codeo", "install codeo in this repo".
+description: Set up codeo in this project — create .codeo/ with a starter config.json and docs/plans/, with --containers the dev container and sbx sandbox files, and with --github the portable GitHub workflows, CODEOWNERS, Actions policy, and starter rulesets. Trigger on "set up codeo", "setup codeo", "initialise codeo", "install codeo in this repo".
 model: sonnet
 ---
 
@@ -12,5 +12,5 @@ Project overlay text adds to or narrows a step; it never overrides a rule marked
 
 # Setup
 
-Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/setup.sh"` from the project root. Pass through any `--stack <name>`, `--codename <name>` or `--containers` the engineer gave (`--containers` also writes the dev container and sbx sandbox files, named from the config). The GitHub repository and its `origin` remote must already exist: setup never creates a repository.
+Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/setup.sh"` from the project root. Pass through any `--stack <name>`, `--codename <name>`, `--containers`, or `--github` the engineer gave (`--containers` writes the dev container and sbx sandbox files named from the config; `--github` installs the portable GitHub workflows `ci.yml` and `qc-verdict.yml`, `CODEOWNERS`, `.github/actions-policies/qc-verdict.json`, and starter `.github/rulesets/*.json`, which can be checked or applied with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/rulesets.sh" --check` / `apply`). The GitHub repository and its `origin` remote must already exist: setup never creates a repository.
 Report its output verbatim, then end with the closing block (`${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Closing block`) and nothing else: the next goal is `/codeo:doctor`. Read the template with the Read tool, not with a Bash command. If it exits non-zero, say so, give the block with the failure as the goal and its fix as the steps, and stop.

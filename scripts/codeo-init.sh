@@ -4,7 +4,7 @@
 # /codeo:doctor's checks. Run from inside the project's clone.
 #
 #   codeo-init.sh [--yes] [--codename <name>] [--scope user|project] [--engine claude|agy|both]
-#                 [--version vX.Y.Z] [--env none|containers]
+#                 [--version vX.Y.Z] [--env none|containers] [--github]
 #                 [--suite <name>:<paths,comma-separated>:<build>:<test>]… [--skip-install]
 #   A suite is name:paths:build:test: name, paths and the build command are one colon-separated field each, so the
 #   build command cannot contain a colon; only the test command (the remainder) may hold colons.
@@ -41,7 +41,7 @@ if [[ -z $here || ! -f $here/lib/prompt.sh ]]; then
     for ((i = 0; i < ${#args[@]}; i++)); do
         case ${args[i]} in
             --codename | --scope | --engine | --version | --env | --suite)
-                [[ -n ${args[i + 1]:-} ]] || { echo "usage: codeo-init.sh [--yes] [--codename <name>] [--scope user|project] [--engine claude|agy|both] [--version vX.Y.Z] [--env none|containers] [--suite name:paths:build:test]... [--skip-install]" >&2; exit 2; }
+                [[ -n ${args[i + 1]:-} ]] || { echo "usage: codeo-init.sh [--yes] [--codename <name>] [--scope user|project] [--engine claude|agy|both] [--version vX.Y.Z] [--env none|containers] [--github] [--suite name:paths:build:test]... [--skip-install]" >&2; exit 2; }
                 [[ ${args[i]} != --version ]] || { tag=${args[i + 1]}; [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "init: --version must look like v1.2.3" >&2; exit 2; }; }
                 i=$((i + 1))
                 ;;
@@ -118,17 +118,18 @@ trap 'ui_cleanup; exit 143' TERM
 init_t0=$SECONDS
 
 usage() {
-    echo "usage: codeo-init.sh [--yes] [--codename <name>] [--scope user|project] [--engine claude|agy|both] [--version vX.Y.Z] [--env none|containers] [--suite name:paths:build:test]... [--skip-install]" >&2
+    echo "usage: codeo-init.sh [--yes] [--codename <name>] [--scope user|project] [--engine claude|agy|both] [--version vX.Y.Z] [--env none|containers] [--github] [--suite name:paths:build:test]... [--skip-install]" >&2
     echo "a suite is name:paths:build:test; the build command cannot contain a colon (only the test command may)" >&2
     exit 2
 }
 
-codename="" scope="" engine="" version="" env="" skip_install=0
+codename="" scope="" engine="" version="" env="" skip_install=0 github=0
 suites=()
 while [[ $# -gt 0 ]]; do
     case $1 in
         --yes) export CODEO_ASSUME_YES=1 ;;
         --skip-install) skip_install=1 ;;
+        --github) github=1 ;;
         --codename | --scope | --engine | --version | --env | --suite)
             [[ -n ${2:-} ]] || usage
             case $1 in
@@ -215,9 +216,9 @@ fi
 codeo_ask env "Dev container and sbx sandbox files (none|containers)" none
 [[ $scope == user || $scope == project ]] || stop "answer: scope must be user or project"
 [[ $env == none || $env == containers ]] || stop "answer: env must be none or containers"
-if [[ $env == containers && -e .codeo/config.json ]]; then
+if [[ ( $env == containers || $github == 1 ) && -e .codeo/config.json ]]; then
     cfg_err=$(codeo_base_error .codeo/config.json) || stop "config: $cfg_err"
-    cfg_err=$(codeo_containers_error .codeo/config.json) || stop "config: $cfg_err"
+    [[ $env != containers ]] || { cfg_err=$(codeo_containers_error .codeo/config.json) || stop "config: $cfg_err"; }
 fi
 [[ -n $codename ]] || stop "answer: cannot derive a codename from '$repo'; pass --codename <name>"
 # A kept codename is the one in force (step 4 says so when the answer differs), so only a codename about to be written is checked.
@@ -326,7 +327,7 @@ if [[ -f .codeo/config.json ]]; then
         fi
     done
     pin_missing=
-    [[ $env != containers ]] || pin_missing=$(codeo_pin_missing .codeo/config.json)
+    [[ $env != containers && $github != 1 ]] || pin_missing=$(codeo_pin_missing .codeo/config.json)
     if [[ -n $pin_missing ]]; then
         ui_spin_start "[4/6] suites  resolving plugin pin..."
         pin=
@@ -404,6 +405,37 @@ elif [[ $base_unset == 1 ]]; then
 else
     ui_step_done "[5/6] containers" "skipped (env is none)"
     say skip "containers: env is none"
+fi
+
+# 6b. GitHub templates (only when --github is requested).
+if ((github)); then
+    if [[ -f .codeo/config.json && $base_unset == 0 ]]; then
+        gh_err=$(mktemp "${TMPDIR:-/tmp}/codeo-init-gh.err.XXXXXX") || gh_err=""
+        gh_rc=0
+        if [[ -n $gh_err ]]; then
+            gh_out=$(bash "$here/scripts/setup.sh" --github 2>"$gh_err") || gh_rc=$?
+        else
+            gh_out=$(bash "$here/scripts/setup.sh" --github) || gh_rc=$?
+        fi
+        if ((gh_rc == 0)); then
+            n_gh_wrote=$(printf '%s\n' "$gh_out" | grep -c '^codeo: github: wrote ' || true)
+            n_gh_kept=$(printf '%s\n' "$gh_out" | grep -c '^codeo: github: skip ' || true)
+            [[ -z $gh_err || ! -s $gh_err ]] || cat "$gh_err" >&2
+            if ((n_gh_wrote == 0)); then
+                say skip "github: $n_gh_kept kept, none written"
+            else
+                say ok "github: $n_gh_wrote written, $n_gh_kept kept"
+            fi
+        else
+            [[ -z $gh_err || ! -s $gh_err ]] || cat "$gh_err" >&2
+            say fail "github: scripts/setup.sh --github failed"
+        fi
+        [[ -z $gh_err ]] || rm -f "$gh_err"
+    elif [[ $base_unset == 1 ]]; then
+        say skip "github: baseBranch is not set"
+    else
+        say skip "github: config.json missing"
+    fi
 fi
 
 # 7. Doctor.
