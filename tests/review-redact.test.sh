@@ -93,11 +93,55 @@ redacts_core_forms_and_one_level_json_escaping() {
     assert_absent challenge "code_challenge=XYZ" "$out"
 }
 
+redacts_expanded_secret_formats_617() {
+    local pem out jwt
+    pem=$'before\n-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAsecretline1\nsecretline2base64data\n-----END RSA PRIVATE KEY-----\nafter'
+    out=$(redact_credentials <<< "$pem")
+    assert_absent pem-begin "BEGIN RSA PRIVATE KEY" "$out"
+    assert_absent pem-body1 "secretline1" "$out"
+    assert_absent pem-body2 "secretline2base64data" "$out"
+    assert_eq pem-shape $'before\n<redacted>\nafter' "$out"
+
+    # Single-line / JSON-escaped PEM and truncated PEM (no END before EOF)
+    out=$(redact_credentials <<< '{"k":"-----BEGIN EC PRIVATE KEY-----\nABCDSECRET\n-----END EC PRIVATE KEY-----"}')
+    assert_absent pem-json "ABCDSECRET" "$out"
+    assert_eq pem-json-shape '{"k":"<redacted>"}' "$out"
+
+    out=$(redact_credentials <<< $'lead -----BEGIN PRIVATE KEY-----\nTRUNCATEDSECRET1\nTRUNCATEDSECRET2')
+    assert_absent pem-trunc1 "TRUNCATEDSECRET1" "$out"
+    assert_absent pem-trunc2 "TRUNCATEDSECRET2" "$out"
+    assert_eq pem-trunc-shape 'lead <redacted>' "$out"
+
+    jwt='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c'
+    out=$(redact_credentials <<< "aws=AKIAIOSFODNN7EXAMPLE asia=ASIA1234567890ABCDEF stripe=sk_live_1234567890abcdef rk=rk_live_9876543210fedcba ant=sk-ant-api03-secretvalue12345 oai=sk-proj-1234567890abcdefghij12345 oai2=sk-1234567890abcdefghij12345 slack=xoxb-1234567890-abcdefghij npm=npm_1234567890abcdef pypi=pypi-AgEIcHlwaS5vcmcsecret123 jwt=$jwt")
+    assert_absent akia "AKIAIOSFODNN7EXAMPLE" "$out"
+    assert_absent asia "ASIA1234567890ABCDEF" "$out"
+    assert_absent sk-live "sk_live_1234567890abcdef" "$out"
+    assert_absent rk-live "rk_live_9876543210fedcba" "$out"
+    assert_absent sk-ant "sk-ant-api03-secretvalue12345" "$out"
+    assert_absent sk-proj "sk-proj-1234567890abcdefghij12345" "$out"
+    assert_absent sk-oai "sk-1234567890abcdefghij12345" "$out"
+    assert_absent slack "xoxb-1234567890-abcdefghij" "$out"
+    assert_absent npm "npm_1234567890abcdef" "$out"
+    assert_absent pypi "pypi-AgEIcHlwaS5vcmcsecret123" "$out"
+    assert_absent jwt "$jwt" "$out"
+
+    out=$(redact_credentials <<< 'PRIVATE_KEY="rawpriv1" PASSPHRASE=mysecretpass CREDENTIAL=credval1 credentials: "credval2"')
+    assert_absent privkey "rawpriv1" "$out"
+    assert_absent passphrase "mysecretpass" "$out"
+    assert_absent cred1 "credval1" "$out"
+    assert_absent cred2 "credval2" "$out"
+    assert_eq assign-shape 'PRIVATE_KEY="<redacted>" PASSPHRASE=<redacted> CREDENTIAL=<redacted> credentials: "<redacted>"' "$out"
+}
+
 parity_with_codeo_track() {
-    local mine
+    local mine mine_text
     mine=$(fn_body "$repo/scripts/review.sh" redact_credentials)
+    mine_text=$(fn_body "$repo/scripts/review.sh" redact_text)
     assert_eq devcontainer "$(fn_body "$repo/.devcontainer/codeo-track.sh" redact_credentials)" "$mine"
     assert_eq template "$(fn_body "$repo/templates/containers/.devcontainer/codeo-track.sh" redact_credentials)" "$mine"
+    assert_eq lib-redact-creds "$(fn_body "$repo/lib/redact.sh" redact_credentials)" "$mine"
+    assert_eq lib-redact-text "$(fn_body "$repo/lib/redact.sh" redact_text)" "$mine_text"
 }
 
 for c in home_escape_handles_slashes_spaces_and_regex_metachars \
@@ -106,6 +150,7 @@ for c in home_escape_handles_slashes_spaces_and_regex_metachars \
     redacts_short_json_access_refresh_id_tokens_f15 \
     unquoted_value_ends_at_tab_f21 \
     redacts_core_forms_and_one_level_json_escaping \
+    redacts_expanded_secret_formats_617 \
     parity_with_codeo_track; do
     case_desc=$c
     "$c"

@@ -157,11 +157,21 @@ left_out() {
 }
 
 # stage_file <tree-file> <repo-path> <dest>: copy the file to <dest> unless the review input guard refuses it.
+# Dossier exclusions are left out with a notice; sensitive files and secret-bearing files fail closed (exit 15).
 stage_file() {
     local reason rc=0
-    reason=$(bash "$review" refuses "$1") || rc=$?
+    reason=$(bash "$review" refuses --path "$2" "$1") || rc=$?
     case "$rc" in
-        0) left_out "$2" "$reason" ;;
+        0)
+            case "$reason" in
+                *"sensitive file"* | *"contain a secret"*)
+                    wiki_fail 15 "codeo: wiki refused input — $2: $reason"
+                    ;;
+                *)
+                    left_out "$2" "$reason"
+                    ;;
+            esac
+            ;;
         1) cp -- "$1" "$3" ;;
         *) codeo_die "cannot check $2 against the review input guard" ;;
     esac
@@ -371,17 +381,43 @@ staged_files() {
     return 0
 }
 
+# wiki_review_backend <explicit-backend>: resolve the effective review backend (explicit, else config, else agy).
+wiki_review_backend() {
+    if [[ -n "${1:-}" ]]; then
+        printf '%s\n' "$1"
+        return 0
+    fi
+    local b
+    b=$(codeo_cfg '.review.backend // "agy"' 2> /dev/null || true)
+    [[ -n "$b" ]] || b=agy
+    printf '%s\n' "$b"
+}
+
 manifest() {
     local -a bargs=()
-    if [[ "${1:-}" == --backend ]]; then
-        [[ $# -ge 2 && ( "$2" == agy || "$2" == claude ) ]] || {
-            echo "codeo: --backend must be agy or claude" >&2
-            exit 2
-        }
-        bargs=(--backend "$2")
-        shift 2
-    fi
+    local backend_opt="" allow_unconfined=0
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --backend)
+                [[ $# -ge 2 && ( "$2" == agy || "$2" == claude ) ]] || {
+                    echo "codeo: --backend must be agy or claude" >&2
+                    exit 2
+                }
+                backend_opt=$2
+                bargs+=(--backend "$2")
+                shift 2
+                ;;
+            --allow-unconfined)
+                allow_unconfined=1
+                shift
+                ;;
+            *) break ;;
+        esac
+    done
     [[ $# -eq 1 ]] || usage
+    if [[ $allow_unconfined -eq 0 && "$(wiki_review_backend "$backend_opt")" == agy ]]; then
+        bargs+=(--boundary b --require-boundary)
+    fi
     local -a files
     staged_files "$1"
     bash "$review" manifest ${bargs[@]+"${bargs[@]}"} wiki "${files[@]}"
@@ -389,15 +425,29 @@ manifest() {
 
 generate() {
     local -a bargs=()
-    if [[ "${1:-}" == --backend ]]; then
-        [[ $# -ge 2 && ( "$2" == agy || "$2" == claude ) ]] || {
-            echo "codeo: --backend must be agy or claude" >&2
-            exit 2
-        }
-        bargs=(--backend "$2")
-        shift 2
-    fi
+    local backend_opt="" allow_unconfined=0
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --backend)
+                [[ $# -ge 2 && ( "$2" == agy || "$2" == claude ) ]] || {
+                    echo "codeo: --backend must be agy or claude" >&2
+                    exit 2
+                }
+                backend_opt=$2
+                bargs+=(--backend "$2")
+                shift 2
+                ;;
+            --allow-unconfined)
+                allow_unconfined=1
+                shift
+                ;;
+            *) break ;;
+        esac
+    done
     [[ $# -eq 1 ]] || usage
+    if [[ $allow_unconfined -eq 0 && "$(wiki_review_backend "$backend_opt")" == agy ]]; then
+        bargs+=(--boundary b --require-boundary)
+    fi
     local dir=$1 rc=0
     rm -f -- "$dir/pages.json" "$dir/pages.json.new"
     local -a files

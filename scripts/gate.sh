@@ -45,6 +45,8 @@ source "$gate_script_dir/../lib/engine.sh"
 source "$gate_script_dir/../lib/gate-user.sh"
 # shellcheck source=../lib/ui.sh
 source "$gate_script_dir/../lib/ui.sh"
+# shellcheck source=../lib/redact.sh
+source "$gate_script_dir/../lib/redact.sh"
 # The plugin root above this script: the gatekeeper's own installed copy of review.sh and gate-mac.sh, never a PR's.
 GATE_ROOT=$(cd "$gate_script_dir/.." && pwd)
 
@@ -669,7 +671,7 @@ gate_compose_comment() {
     local max=60000 tail_txt= fence pre post fixed allow
     local LC_ALL=C # byte semantics for ${#...} and the cuts below; restored when the function returns
     if [[ $log != - && -f $log ]]; then
-        tail_txt=$(tail -n "$lines" "$log" | tr -d '\0')
+        tail_txt=$(tail -n "$lines" "$log" | tr -d '\0' | redact_text)
     fi
     if [[ -z $tail_txt ]]; then
         printf '%s\n' "${head:0:$max}" > "$file"
@@ -709,7 +711,11 @@ gate_comment_body() {
     head+="- base (\`$gate_base_branch\`): \`${BASE_SHA:-unknown}\`"$'\n'
     head+="- PR head: \`${PR_HEAD:-unknown}\`"
     [[ -z ${TRIAL_SHA:-} ]] || head+=$'\n'"- trial merge: \`$TRIAL_SHA\`"
-    [[ -z ${FAIL_TEXT:-} ]] || head+=$'\n\n'"$FAIL_TEXT"
+    if [[ -n ${FAIL_TEXT:-} ]]; then
+        local fail_red
+        fail_red=$(printf '%s' "$FAIL_TEXT" | redact_text)
+        head+=$'\n\n'"$fail_red"
+    fi
     table=$(gate_results_table)
     [[ -z $table ]] || head+=$'\n\n'"$table"
     gate_compose_comment "$file" "$head" "Last lines of the \`$gate\` log:" "$log" 40
@@ -1570,6 +1576,7 @@ review_findings_md() {
          elif (.findings | length) > 40 then "(\((.findings | length) - 40) more findings not shown)" else empty end)' "$1" \
         2> /dev/null) || return 1
     [[ -n $text ]] || return 1
+    text=$(printf '%s' "$text" | redact_text)
     if ((${#text} > 20000)); then
         text=$(printf '%s' "$text" | head -c 20000 | sed '$d')$'\n[truncated]'
     fi
@@ -1608,7 +1615,11 @@ review_pr() {
     fi
     [[ -n $detail ]] || review_prepare || detail=$REVIEW_PREP_ERR
     local -a rb_args=()
-    [[ $backend == agy ]] || rb_args=(--backend "$backend")
+    if [[ $backend == agy ]]; then
+        rb_args=(--boundary b --require-boundary)
+    else
+        rb_args=(--backend "$backend")
+    fi
     [[ -n $detail ]] || gate_exec review "$trial_wt" bash -c 'e=$1; shift; exec env -u CODEO_PROJECT_ROOT bash "$@" 2> "$e"' _ "$err" \
         "$GATE_ROOT/scripts/review.sh" run ${rb_args[@]+"${rb_args[@]}"} pr --base "$BASE_SHA" || rc=$?
     if [[ -n $detail ]]; then
@@ -1690,15 +1701,42 @@ recheck_moved() {
     return 0
 }
 
+# gate_comment_author_trusted <login>: returns 0 when <login> matches gate.gatekeeper (when set)
+# or holds write/maintain/admin repository permission; fails closed otherwise.
+gate_comment_author_trusted() {
+    local login=${1:-} gk low_l low_g enc perm
+    [[ -n $login ]] || return 1
+    gk=$(gate_cfg .gate.gatekeeper)
+    if [[ -n $gk ]]; then
+        low_l=$(printf '%s' "$login" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+        low_g=$(printf '%s' "$gk" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+        [[ $low_l == "$low_g" ]]
+        return $?
+    fi
+    enc=$(jq -rn --arg u "$login" '$u | @uri')
+    perm=$(gh api "repos/$gate_repo/collaborators/$enc/permission" --jq .permission 2> /dev/null 9>&-) || return 1
+    [[ $perm == write || $perm == maintain || $perm == admin ]]
+}
+
 # gate_report_moved: the PR keeps its label and gets one comment saying it will be re-validated (none in
-# --dry-run, and skipped when the latest codeo-gate comment on the PR is already a moved notice). Returns 3.
+# --dry-run, and skipped when the latest authenticated codeo-gate comment on the PR is already a moved
+# notice). Returns 3.
 gate_report_moved() {
     if [[ $gate_run_mode != dry-run ]]; then
         gate_status_warn pending "re-validation pending"
-        local last_gate
-        last_gate=$(gh pr view "$gate_pr_number" --repo "$gate_repo" --json comments \
-            --jq '[.comments[]? | select((.body // "") | contains("<!-- codeo-gate"))] | last | .body // ""' \
-            2> /dev/null 9>&-) || last_gate=
+        local last_gate="" comments_json count i author cbody
+        comments_json=$(gh pr view "$gate_pr_number" --repo "$gate_repo" --json comments \
+            --jq '[.comments[]? | select((.body // "") | contains("<!-- codeo-gate"))] | reverse' \
+            2> /dev/null 9>&-) || comments_json='[]'
+        count=$(jq -r 'length' <<< "$comments_json" 2> /dev/null || echo 0)
+        for ((i = 0; i < count; i++)); do
+            author=$(jq -r --argjson idx "$i" '.[$idx].author.login // ""' <<< "$comments_json" 2> /dev/null || true)
+            if gate_comment_author_trusted "$author"; then
+                cbody=$(jq -r --argjson idx "$i" '.[$idx].body // ""' <<< "$comments_json" 2> /dev/null || true)
+                last_gate=$cbody
+                break
+            fi
+        done
         if [[ $last_gate != *"<!-- codeo-gate:moved -->"* ]]; then
             local body=$gate_state/logs/$gate_pr_number/moved.md
             gate_compose_comment "$body" "<!-- codeo-gate -->"$'\n'"<!-- codeo-gate:moved -->"$'\n'"**codeo gate:** the PR head or \`$gate_base_branch\` moved while PR #$gate_pr_number was being validated, so nothing was merged. The PR keeps its label and will be re-validated." "" -
