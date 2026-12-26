@@ -689,6 +689,29 @@ run diff "$wt" "$scratch/diff"
 assert_eq rc 3 "$rc"
 assert_has line "docs: left on origin: $branch" "$out"
 
+case_desc=remove_names_the_pushed_branch_when_it_cannot_delete_it
+changed
+: > "$scratch/gh-fail"
+publish
+assert_eq "publish rc" 22 "$rc"
+: > "$repo/.git/refs/heads/$branch.lock"
+run remove "$wt"
+assert_eq rc 1 "$rc"
+assert_one_line
+assert_has "says why" "codeo: removed $wt but cannot delete $branch: " "$err"
+assert_eq out "docs: left on origin: $branch, pushed without a pull request; when no pull request uses it, delete it with: git push origin --delete $branch" "$out"
+
+case_desc=remove_names_the_pushed_branch_when_origin_cannot_be_asked
+changed
+: > "$scratch/gh-fail"
+publish
+assert_eq "publish rc" 22 "$rc"
+git -C "$repo" remote set-url origin "$scratch/nowhere"
+run remove "$wt"
+assert_eq rc 0 "$rc"
+assert_has kept "docs: kept $branch (cannot reach origin to check it)" "$out"
+assert_has left "docs: left on origin: $branch, pushed without a pull request" "$out"
+
 case_desc=usage
 new_repo
 run frob

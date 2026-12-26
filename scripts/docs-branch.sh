@@ -353,7 +353,7 @@ publish() {
 
 remove() {
     [[ $# -eq 1 ]] || usage
-    local dir branch base common out gitdir unopened=0
+    local dir branch base common out gitdir unopened=0 failed=0
     require_worktree "$1"
     # Noted now: the marker goes with the worktree.
     gitdir=$(git -C "$dir" rev-parse --absolute-git-dir 2>/dev/null) && [[ -f $gitdir/$nopr ]] && unopened=1
@@ -366,10 +366,12 @@ remove() {
         || fail 1 "cannot remove the docs worktree: $(why "$out")"
     if ! on_origin; then
         echo "docs: kept $branch ($why_kept)"
-    elif ! out=$(git --git-dir="$common" branch --quiet -D "$branch" 2>&1); then
-        fail 1 "removed $dir but cannot delete $branch: $(why "$out")"
+    else
+        # Reported after without_pr: the marker is gone with the worktree, so no later run can name the branch.
+        out=$(git --git-dir="$common" branch --quiet -D "$branch" 2>&1) || failed=1
     fi
     [[ $unopened -eq 0 ]] || without_pr
+    [[ $failed -eq 0 ]] || fail 1 "removed $dir but cannot delete $branch: $(why "$out")"
 }
 
 # without_pr: name $branch, pushed with no pull request, unless origin says it no longer has it. Uses remove's
