@@ -1472,3 +1472,4 @@
 | `implement:670:macos-boundary-backend` | macOS has no sandbox boundary backend | dismissed — engineer took the pick: nothing that works today breaks | 2026-12-26 |
 | `scan:667` | every item decided | scanned | 2026-12-26 |
 | `scan:670` | every item decided | scanned | 2026-12-26 |
+| `issue:677` | gate cannot merge on a solo repository whose base branch requires a review | ready | 2026-12-26 |
