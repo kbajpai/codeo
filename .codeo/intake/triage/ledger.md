@@ -1467,3 +1467,8 @@
 | `scan:632` | every item decided | scanned | 2026-12-26 |
 | `scan:635` | every item decided | scanned | 2026-12-26 |
 | `scan:642` | every item decided | scanned | 2026-12-26 |
+| `issue:676` | doctor ruleset-review fails for a solo repository under the local gate | ready | 2026-12-26 |
+| `qc:667:F1` | Empty serve volume left by v1.11.0 is not recovered on the pool and container fast path | dismissed — engineer took the pick: only hits a controller that ran codeo home on v1.11.0, and codeo serve install recovers it | 2026-12-26 |
+| `implement:670:macos-boundary-backend` | macOS has no sandbox boundary backend | dismissed — engineer took the pick: nothing that works today breaks | 2026-12-26 |
+| `scan:667` | every item decided | scanned | 2026-12-26 |
+| `scan:670` | every item decided | scanned | 2026-12-26 |
