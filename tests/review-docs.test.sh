@@ -15,6 +15,8 @@
 #
 # Exits 0 and prints "all cases passed"; prints one "FAIL <case>: <detail>" line per problem and exits 1.
 set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$repo"

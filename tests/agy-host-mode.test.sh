@@ -7,6 +7,8 @@
 #   agy-host-mode.test.sh
 #       Exits non-zero and names every failing assertion; prints "all cases passed" otherwise.
 set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
 
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 scratch=$(mktemp -d)

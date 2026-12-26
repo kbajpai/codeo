@@ -4,6 +4,8 @@
 # giving the IDs reworded nothing. It lives apart from the lint because the lint checks skills
 # against the inventory, while this checks the inventory itself.
 set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 inv="$repo/docs/skills-inventory.md"

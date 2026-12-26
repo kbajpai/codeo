@@ -6,6 +6,8 @@
 #       Exits non-zero and names the failing cases; prints "all cases passed" otherwise.
 # shellcheck disable=SC2016  # the ledger rows hold literal backticks
 set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
 
 plugin_src=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 script=$plugin_src/scripts/triage-scan.sh

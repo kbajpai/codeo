@@ -14,6 +14,8 @@
 # Exits 0 and prints "all cases passed" when every assertion holds; prints one "FAIL <what>: <detail>" line
 # per problem (and sshd's log when it would not start) and exits 1 otherwise.
 set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 serve="$repo/.devcontainer/codeo-serve.sh"

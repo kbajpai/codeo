@@ -9,6 +9,8 @@
 #       Exits non-zero and names the first failing case; prints "all cases passed" otherwise.
 # shellcheck disable=SC2016  # backticks in single quotes are literal Markdown here
 set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
 
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 start_sh="$plugin_root/scripts/issue-start.sh"

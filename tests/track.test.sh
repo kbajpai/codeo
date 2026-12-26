@@ -6,6 +6,8 @@
 #   track.test.sh
 #       Exits non-zero naming the first failing case; prints "all cases passed" otherwise.
 set -uo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 script="$root/.devcontainer/codeo-track.sh"

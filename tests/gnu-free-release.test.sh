@@ -5,6 +5,8 @@
 # tests/release.test.sh runs it once, on the real tools, and repeating it under stubs adds nothing the plain
 # pass does not cover.
 set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
 # shellcheck source=tests/gnu-free-run.sh
 source "$(dirname "${BASH_SOURCE[0]}")/gnu-free-run.sh"
 gnu_free_run release CODEO_RELEASE_TEST_NESTED=1

@@ -3,6 +3,8 @@
 # install may fail. The mutation cases prove the checks notice a dropped or misplaced checksum. Run: bash tests/run.sh image-verify
 # shellcheck disable=SC2016  # the Dockerfile text holds literal ${sum} and $(...), which must not expand
 set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 files=(
     "$repo/templates/containers/.devcontainer/Dockerfile"
